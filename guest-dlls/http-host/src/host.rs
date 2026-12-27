@@ -6,40 +6,60 @@ use nt_types::abi::Plain;
 use nt_types::http::{self as nh, Completion, Outcome, SendHeader, Timeouts, op};
 use nt_types::{NtStatus, RawCall, Sysno};
 
-use crate::handle::{HInternet, Handle};
-use crate::ptr;
+use guest_common::handle::Handle;
+use guest_common::ptr;
+
 use crate::text::{Bytes, push, remove_first, room};
-use crate::{ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER, ERROR_WINHTTP_INTERNAL_ERROR};
+use crate::{ERROR_INTERNAL_ERROR, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER};
 
 /// A session of the host. It names one, and does not keep it open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SessionId(u64);
+pub struct SessionId(u64);
 
 /// A request of the host, likewise.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct RequestId(u64);
+pub struct RequestId(u64);
 
 /// An open session, closed when dropped.
-pub(crate) struct HostSession(SessionId);
+#[derive(Debug)]
+pub struct HostSession(SessionId);
 
 /// An open request, closed when dropped: its future goes, with its
 /// connection, a completion still queued for it is discarded, and a
 /// synchronous call that waits on it ends (D751 item 5).
-pub(crate) struct HostRequest(RequestId);
+#[derive(Debug)]
+pub struct HostRequest(RequestId);
 
-/// Why an operation failed.
+/// Why the host did not do an operation. It is no plain error code, so that a
+/// DLL says what it makes of `secure`: winhttp tells its status callback, and
+/// wininet has an error for each fault of a certificate (D835 item 6).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Failure {
+pub struct Failure {
     pub error: u32,
     /// `WINHTTP_CALLBACK_STATUS_FLAG_*` bits of a TLS failure.
     pub secure: u32,
 }
 
+/// An error that has nothing to do with TLS.
+impl From<u32> for Failure {
+    fn from(error: u32) -> Failure {
+        Failure { error, secure: 0 }
+    }
+}
+
+impl Failure {
+    fn check(o: Outcome) -> Result<(), Failure> {
+        if o.error == 0 { Ok(()) } else { Err(Failure { error: o.error, secure: o.secure }) }
+    }
+}
+
 /// An asynchronous operation that ended.
-pub(crate) struct Completed {
-    /// The request's handle, as [`SessionId::open_request`] gave it. By now it
-    /// may be another request's, so look it up together with `id`.
-    pub handle: HInternet,
+#[derive(Debug)]
+pub struct Completed {
+    /// The `tag` that [`SessionId::open_request`] was given: the request's
+    /// handle. By now it may be another request's, so look it up together with
+    /// `id`.
+    pub tag: u64,
     pub id: RequestId,
     /// An [`op`].
     pub operation: u32,
@@ -49,7 +69,8 @@ pub(crate) struct Completed {
 }
 
 /// What the completion queue had.
-pub(crate) enum Drained {
+#[derive(Debug)]
+pub enum Drained {
     Completed(Completed),
     /// Nothing: wait for its event, for at most so many milliseconds unless
     /// that is 0.
@@ -58,7 +79,7 @@ pub(crate) enum Drained {
 
 /// The output that lets the host answer an operation in the call which
 /// starts it (D1025), with `data` bytes of a read.
-pub(crate) const fn room_for_completion(data: usize) -> usize {
+pub const fn room_for_completion(data: usize) -> usize {
     Outcome::SIZE + Completion::SIZE + data
 }
 
@@ -88,7 +109,7 @@ fn gate(object: u64, operation: u32, input: &[u8], out: &mut [u8]) -> Result<usi
         }
         NtStatus::INVALID_HANDLE => Err(Refused::Error(ERROR_INVALID_HANDLE)),
         NtStatus::INVALID_PARAMETER | NtStatus::ACCESS_VIOLATION => Err(Refused::Error(ERROR_INVALID_PARAMETER)),
-        s if !s.is_success() => Err(Refused::Error(ERROR_WINHTTP_INTERNAL_ERROR)),
+        s if !s.is_success() => Err(Refused::Error(ERROR_INTERNAL_ERROR)),
         _ => Ok(len.clamp(Outcome::SIZE, out.len())),
     }
 }
@@ -101,7 +122,7 @@ fn call(object: u64, operation: u32, input: &[u8], hint: usize) -> Result<(Outco
         let mut out = room(size)?;
         match gate(object, operation, input, &mut out) {
             Ok(len) => {
-                let outcome = Outcome::read_from(&out).ok_or(ERROR_WINHTTP_INTERNAL_ERROR)?;
+                let outcome = Outcome::read_from(&out).ok_or(ERROR_INTERNAL_ERROR)?;
                 // In place: what the host gave is gone there, so nothing may
                 // fail from here on.
                 out.truncate(len);
@@ -118,16 +139,16 @@ fn call(object: u64, operation: u32, input: &[u8], hint: usize) -> Result<(Outco
 fn outcome(object: u64, operation: u32, input: &[u8]) -> Outcome {
     let mut out = [0u8; Outcome::SIZE];
     match gate(object, operation, input, &mut out) {
-        Ok(_) => Outcome::read_from(&out).unwrap_or(Outcome::error(ERROR_WINHTTP_INTERNAL_ERROR)),
-        Err(Refused::TooSmall(_)) => Outcome::error(ERROR_WINHTTP_INTERNAL_ERROR),
+        Ok(_) => Outcome::read_from(&out).unwrap_or(Outcome::error(ERROR_INTERNAL_ERROR)),
+        Err(Refused::TooSmall(_)) => Outcome::error(ERROR_INTERNAL_ERROR),
         Err(Refused::Error(e)) => Outcome::error(e),
     }
 }
 
 /// [`outcome`]'s count, or its error.
-fn count(object: u64, operation: u32, input: &[u8]) -> Result<u32, u32> {
+fn count(object: u64, operation: u32, input: &[u8]) -> Result<u32, Failure> {
     let o = outcome(object, operation, input);
-    if o.error == 0 { Ok(o.value) } else { Err(o.error) }
+    Failure::check(o).map(|()| o.value)
 }
 
 /// A record's bytes, for the strings that follow it.
@@ -140,18 +161,16 @@ fn record<T: Plain>(r: &T, strings: &[&[u8]]) -> Result<Bytes, u32> {
     Ok(v)
 }
 
-fn set_timeouts(object: u64, t: Timeouts) -> Result<(), u32> {
+fn set_timeouts(object: u64, t: Timeouts) -> Result<(), Failure> {
     let mut rec = [0u8; <Timeouts as Plain>::SIZE];
     t.write_to(&mut rec);
     count(object, op::SET_TIMEOUTS, &rec).map(|_| ())
 }
 
 /// The id that an operation answered.
-fn new_id((o, rest): (Outcome, Bytes)) -> Result<u64, u32> {
-    if o.error != 0 {
-        return Err(o.error);
-    }
-    u64::read_from(&rest).ok_or(ERROR_WINHTTP_INTERNAL_ERROR)
+fn new_id((o, rest): (Outcome, Bytes)) -> Result<u64, Failure> {
+    Failure::check(o)?;
+    Ok(u64::read_from(&rest).ok_or(ERROR_INTERNAL_ERROR)?)
 }
 
 const ID_ROOM: usize = Outcome::SIZE + size_of::<u64>();
@@ -159,17 +178,17 @@ const ID_ROOM: usize = Outcome::SIZE + size_of::<u64>();
 impl HostSession {
     /// `strings` are the ones that `header` counts: the agent, the proxy list
     /// and the bypass list.
-    pub(crate) fn open(header: &nh::SessionHeader, strings: &[&[u8]]) -> Result<HostSession, u32> {
+    pub fn open(header: &nh::SessionHeader, strings: &[&[u8]]) -> Result<HostSession, Failure> {
         let input = record(header, strings)?;
         Ok(HostSession(SessionId(new_id(call(0, op::OPEN_SESSION, &input, ID_ROOM)?)?)))
     }
 
-    pub(crate) fn id(&self) -> SessionId {
+    pub fn id(&self) -> SessionId {
         self.0
     }
 
     /// Trust the DER certificate `cert` for TLS (D750 item 7).
-    pub(crate) fn add_root(&self, cert: &[u8]) {
+    pub fn add_root(&self, cert: &[u8]) {
         outcome(self.0.0, op::ADD_ROOT, cert);
     }
 }
@@ -181,20 +200,20 @@ impl Drop for HostSession {
 }
 
 impl SessionId {
-    pub(crate) fn set_timeouts(self, t: Timeouts) -> Result<(), u32> {
+    pub fn set_timeouts(self, t: Timeouts) -> Result<(), Failure> {
         set_timeouts(self.0, t)
     }
 
     /// `strings` are the ones that `header` counts: the server, the verb, the
     /// object, the referrer and the accepted types.
-    pub(crate) fn open_request(self, header: &nh::RequestHeader, strings: &[&[u8]]) -> Result<HostRequest, u32> {
+    pub fn open_request(self, header: &nh::RequestHeader, strings: &[&[u8]]) -> Result<HostRequest, Failure> {
         let input = record(header, strings)?;
         Ok(HostRequest(RequestId(new_id(call(self.0, op::OPEN_REQUEST, &input, ID_ROOM)?)?)))
     }
 }
 
 impl HostRequest {
-    pub(crate) fn id(&self) -> RequestId {
+    pub fn id(&self) -> RequestId {
         self.0
     }
 }
@@ -206,67 +225,81 @@ impl Drop for HostRequest {
 }
 
 /// `SEND`'s input: the record, the extra headers, the body.
-pub(crate) fn send_input(headers: &[u8], body: &[u8], total: u32) -> Result<Bytes, u32> {
+pub fn send_input(headers: &[u8], body: &[u8], total: u32) -> Result<Bytes, u32> {
     record(&SendHeader { headers_len: headers.len() as u32, total }, &[headers, body])
 }
 
 /// A synchronous request's operations wait for their completion inside the
 /// call (D751 item 4).
 impl RequestId {
-    /// No request: an [`Inet`](crate::object::Inet)'s until the host made its.
-    pub(crate) const NONE: RequestId = RequestId(0);
+    /// No request, until the host made one.
+    pub const NONE: RequestId = RequestId(0);
 
-    pub(crate) fn set_timeouts(self, t: Timeouts) -> Result<(), u32> {
+    pub fn set_timeouts(self, t: Timeouts) -> Result<(), Failure> {
         set_timeouts(self.0, t)
     }
 
     /// `policy` is an `nh::redirect`.
-    pub(crate) fn set_redirects(self, policy: u32) -> Result<(), u32> {
+    pub fn set_redirects(self, policy: u32) -> Result<(), Failure> {
         count(self.0, op::SET_REDIRECTS, &policy.to_le_bytes()).map(|_| ())
     }
 
     /// Send [`send_input`].
-    pub(crate) fn send(self, input: &[u8]) -> Result<(), Failure> {
-        let o = outcome(self.0, op::SEND, input);
-        if o.error == 0 { Ok(()) } else { Err(Failure { error: o.error, secure: o.secure }) }
+    pub fn send(self, input: &[u8]) -> Result<(), Failure> {
+        Failure::check(outcome(self.0, op::SEND, input))
     }
 
     /// Give the host body bytes, and how many it took.
-    pub(crate) fn write(self, bytes: &[u8]) -> Result<u32, u32> {
+    pub fn write(self, bytes: &[u8]) -> Result<u32, Failure> {
         count(self.0, op::WRITE, bytes)
     }
 
     /// Wait for the response: its `HEADERS` answer.
-    pub(crate) fn receive(self) -> Result<Bytes, u32> {
-        let checked = |(o, rest): (Outcome, Bytes)| if o.error == 0 { Ok(rest) } else { Err(o.error) };
+    pub fn receive(self) -> Result<Bytes, Failure> {
+        let checked = |(o, rest): (Outcome, Bytes)| Failure::check(o).map(|()| rest);
         // A receive answers the headers too, unless they did not fit.
         let rest = checked(call(self.0, op::RECEIVE, &[], 0x1_0000)?)?;
         if rest.is_empty() { checked(call(self.0, op::HEADERS, &[], 4096)?) } else { Ok(rest) }
     }
 
     /// How many bytes there are to read, 0 at the end.
-    pub(crate) fn available(self) -> Result<u32, u32> {
+    pub fn available(self) -> Result<u32, Failure> {
         count(self.0, op::AVAILABLE, &[])
     }
 
     /// At most `len` bytes of the body, and at most one transfer; the rest
     /// stays for the next read.
-    pub(crate) fn read(self, len: u32) -> Result<Bytes, u32> {
+    pub fn read(self, len: u32) -> Result<Bytes, Failure> {
         let max = len.min(nh::MAX_TRANSFER - Outcome::SIZE as u32);
         let (o, data) = call(self.0, op::READ, &max.to_le_bytes(), Outcome::SIZE + max as usize)?;
-        if o.error == 0 { Ok(data) } else { Err(o.error) }
+        Failure::check(o).map(|()| data)
     }
 
     /// Start an asynchronous operation. `Ok(None)`: its completion will come
     /// through the queue. With [`room_for_completion`], one that is ready is
     /// answered here, as [`drain`] would (D1025); its outcome may be the
     /// operation's error. `Err`: the host refused it, and nothing follows.
-    pub(crate) fn start(self, operation: u32, input: &[u8], room: usize) -> Result<Option<Completed>, u32> {
+    pub fn start(self, operation: u32, input: &[u8], room: usize) -> Result<Option<Completed>, Failure> {
         let (o, rest) = call(self.0, operation, input, room)?;
         match completion(o, rest) {
             Some(Drained::Completed(c)) => Ok(Some(c)),
-            _ if o.error == 0 => Ok(None),
-            _ => Err(o.error),
+            _ => Failure::check(o).map(|()| None),
+        }
+    }
+}
+
+/// Which of the host's objects a handle's timeouts are for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostObject {
+    Session(SessionId),
+    Request(RequestId),
+}
+
+impl HostObject {
+    pub fn set_timeouts(self, t: Timeouts) -> Result<(), Failure> {
+        match self {
+            HostObject::Session(s) => s.set_timeouts(t),
+            HostObject::Request(r) => r.set_timeouts(t),
         }
     }
 }
@@ -278,18 +311,18 @@ fn completion(outcome: Outcome, mut rest: Bytes) -> Option<Drained> {
         return Some(Drained::Empty(c.wait_ms));
     }
     remove_first(&mut rest, Completion::SIZE);
-    let (handle, id) = (HInternet::from_wide(c.tag), RequestId(c.id));
-    Some(Drained::Completed(Completed { handle, id, operation: c.operation, outcome, data: rest }))
+    let id = RequestId(c.id);
+    Some(Drained::Completed(Completed { tag: c.tag, id, operation: c.operation, outcome, data: rest }))
 }
 
 /// The oldest completion of the process's queue. `None`: there was no memory
 /// for it, and it is still there.
-pub(crate) fn drain() -> Option<Drained> {
+pub fn drain() -> Option<Drained> {
     let (outcome, rest) = call(0, op::DRAIN, &[], 0x1_0000).ok()?;
     completion(outcome, rest)
 }
 
 /// Have `event` set when a completion comes into the queue.
-pub(crate) fn queue(event: Handle) -> Result<(), u32> {
+pub fn queue(event: Handle) -> Result<(), Failure> {
     count(0, op::QUEUE, &event.wide().to_le_bytes()).map(|_| ())
 }

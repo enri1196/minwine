@@ -2327,6 +2327,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   timeouts set by several threads are all kept, and a new request hears nothing of the
   closed one whose handle it got. 32-bit programs can use handles above 2 GB. Cases
   `m11_winhttp_threads`, `m11_wow64_winhttp_threads` and `m11_wow64_winhttp_high`.
+- WinINet in programs with several threads (M11, D1352), in both widths: a download that
+  is cut off fails where it looked complete, a refused send keeps the response that is
+  still being read, headers and timeouts set by several threads are all kept, and two
+  threads that read one request neither lose bytes nor wait without end, the last for
+  WinHTTP too. Cases `m11_wininet_threads` and `m11_wow64_wininet_threads`.
 - 32-bit programs, the C runtimes (M11, D1150): `ucrtbase.dll`,
   `vcruntime140.dll` and `msvcrt.dll`, the last with the names Visual C++ 6
   programs import. The x86 compilers' `__try` and C++ exceptions, the x87

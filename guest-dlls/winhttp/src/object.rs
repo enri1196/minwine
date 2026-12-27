@@ -4,14 +4,14 @@
 use alloc::boxed::Box;
 
 use guest_common::handles::{HandleTable, Locked, Owner};
+use http_host::host::{HostObject, HostRequest, HostSession, RequestId, SessionId};
+use http_host::text::{Bytes, bytes};
 use nt_types::http::{self as nh, Timeouts, op};
 
 use crate::callback::Callback;
 use crate::handle::{HInternet, Handle};
-use crate::host::{HostRequest, HostSession, RequestId, SessionId};
 use crate::imports::{ProcessHeap, RwLock};
 use crate::ptr::{GuestPtr, GuestSlice};
-use crate::text::{Bytes, bytes};
 use crate::{
     ERROR_INVALID_HANDLE, ERROR_NOT_ENOUGH_MEMORY, ERROR_WINHTTP_INCORRECT_HANDLE_STATE,
     ERROR_WINHTTP_INCORRECT_HANDLE_TYPE,
@@ -280,22 +280,6 @@ pub(crate) struct SessionKey {
 pub(crate) struct RequestKey {
     pub handle: HInternet,
     pub id: RequestId,
-}
-
-/// Which of the host's objects a handle's settings are for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum HostObject {
-    Session(SessionId),
-    Request(RequestId),
-}
-
-impl HostObject {
-    pub(crate) fn set_timeouts(self, t: Timeouts) -> Result<(), u32> {
-        match self {
-            HostObject::Session(s) => s.set_timeouts(t),
-            HostObject::Request(r) => r.set_timeouts(t),
-        }
-    }
 }
 
 impl Inet {

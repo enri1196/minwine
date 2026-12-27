@@ -3,41 +3,21 @@
 //! War target program import. Each works on the handles and host objects of
 //! lib.rs; nothing here talks to the network.
 
-use inet::wininet::add_header;
+use http_host::headers::add_lines;
+use http_host::host::HostObject;
+use http_host::text::{copy, utf8};
 use nt_types::http::{self as nh, Timeouts};
 
 use crate::handle::{Context, HInternet};
-use crate::object::{HANDLES, HostObject, Object, RequestKey, SETTINGS};
+use crate::object::{HANDLES, Object, RequestKey, SETTINGS};
 use crate::ptr::{self, GuestPtr, GuestSlice, IeProxyConfig, ProxyInfo};
-use crate::text::{Bytes, bytes, copy, utf8};
 use crate::{
-    ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY, ERROR_NOT_SUPPORTED,
-    ERROR_WINHTTP_INCORRECT_HANDLE_TYPE, succeeded,
+    ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_WINHTTP_INCORRECT_HANDLE_TYPE, code,
+    succeeded,
 };
 
 /// `ERROR_WINHTTP_INVALID_OPTION`.
 const ERROR_WINHTTP_INVALID_OPTION: u32 = nh::error::INVALID_OPTION;
-
-/// Apply each header line of `text` (CRLF or LF separated; empty lines
-/// skipped) to `block` with `modifiers` (`inet::wininet::add_header`,
-/// D835 item 4). The first line that fails stops the rest; the lines
-/// before it stay.
-pub(crate) fn add_lines(block: &mut Bytes, text: &[u8], modifiers: u32) -> Result<(), u32> {
-    let text = core::str::from_utf8(text).map_err(|_| nh::error::INVALID_HEADER)?;
-    for line in text.split('\n').map(|l| l.trim_end_matches('\r')).filter(|l| !l.trim().is_empty()) {
-        let edit = add_header(core::str::from_utf8(block).unwrap_or(""), line, modifiers)?;
-        let Some(e) = edit else { continue };
-        let mut next = bytes();
-        next.try_reserve(block.len() + line.len() + 4).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
-        next.extend_from_slice(&block[..e.start]);
-        for p in e.parts {
-            next.extend_from_slice(p.as_bytes());
-        }
-        next.extend_from_slice(&block[e.end..]);
-        *block = next;
-    }
-    Ok(())
-}
 
 /// `BOOL WinHttpAddRequestHeaders(HINTERNET hRequest, LPCWSTR
 /// lpszHeaders, DWORD dwHeadersLength, DWORD dwModifiers)` (D835 item 4):
@@ -146,7 +126,7 @@ pub(crate) fn change_timeouts(h: HInternet, change: impl FnOnce(&mut Timeouts) -
         (object, settings.timeouts)
     };
     change(&mut timeouts)?;
-    object.set_timeouts(timeouts)?;
+    object.set_timeouts(timeouts).map_err(code)?;
     let mut handles = HANDLES.lock();
     if let Some(Ok((same, settings))) = handles.any(h).map(|inet| inet.settings())
         && same == object
@@ -162,7 +142,7 @@ fn change_redirects(h: HInternet, policy: u32) -> Result<(), u32> {
     let _changing = SETTINGS.write();
     let object = HANDLES.lock().open(h)?.settings()?.0;
     if let HostObject::Request(request) = object {
-        request.set_redirects(policy)?;
+        request.set_redirects(policy).map_err(code)?;
     }
     let mut handles = HANDLES.lock();
     let (same, settings) = handles.open(h)?.settings()?;

@@ -192,4 +192,18 @@ impl<O: Owner, const N: usize, H: Key> Locked<'_, O, N, H> {
         let i = Table::<O, N>::slot(&self.slots, h.wide())?;
         self.slots[i].as_mut()
     }
+
+    /// As [`Table::insert`], in the step that this lock makes (D1352).
+    pub fn insert(&mut self, owner: O) -> Result<H, O> {
+        match self.slots.iter_mut().find(|s| s.is_none()) {
+            Some(free) => Ok(H::from_wide(<O as Owner>::handle(free.insert(owner)))),
+            None => Err(owner),
+        }
+    }
+
+    /// Take out the first object that `f` picks. Its handle is not live any
+    /// more; drop it once the table is unlocked (D1352).
+    pub fn take(&mut self, mut f: impl FnMut(&O) -> bool) -> Option<O> {
+        self.slots.iter_mut().find(|s| s.as_ref().is_some_and(&mut f))?.take()
+    }
 }

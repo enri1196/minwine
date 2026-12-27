@@ -6,8 +6,6 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
-    fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
     fn RtlAcquireSRWLockShared(lock: Ptr) -> ();
     fn RtlReleaseSRWLockShared(lock: Ptr) -> ();
     fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();
@@ -31,9 +29,8 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetCurrentThreadId() -> u32;
 }
 
-// winhttp.dll's ProcessHeap over the two heap imports above (D682 item 2):
-// its handle objects, scratch buffers and copies of request bodies.
-guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
+/// Its handle objects, scratch buffers and copies of request bodies.
+pub(crate) use http_host::ProcessHeap;
 
 // Its RwLock, for what stays locked across a call of the host (D1335).
 guest_common::srw_locks!(

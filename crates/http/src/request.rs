@@ -397,6 +397,9 @@ pub struct Request {
     reader: Option<Group>,
     buf: VecDeque<Bytes>,
     eof: bool,
+    /// How the body's connection failed. Every later read fails so too: a
+    /// body that was cut off never looks like one that ended (D1352).
+    broken: Option<Fail>,
     redirects: Vec<String>,
     request_text: String,
     cancel: Arc<Signal>,
@@ -556,6 +559,7 @@ impl Request {
             reader: None,
             buf: VecDeque::new(),
             eof: false,
+            broken: None,
             redirects: Vec::new(),
             request_text: String::new(),
             cancel: Arc::default(),
@@ -599,6 +603,7 @@ impl Request {
         self.reader = None;
         self.buf.clear();
         self.eof = false;
+        self.broken = None;
         self.redirects.clear();
     }
 
@@ -611,8 +616,10 @@ impl Request {
         let state = || Fail::err(error::INCORRECT_HANDLE_STATE);
         match op {
             Op::Send { headers, body, more } => {
-                // A new send after a whole response: the request starts again.
-                if self.phase == Phase::Sent || (self.phase == Phase::Received && !self.eof) {
+                // A new send after a whole response, or one that broke off:
+                // the request starts again.
+                let over = self.eof || self.broken.is_some();
+                if self.phase == Phase::Sent || (self.phase == Phase::Received && !over) {
                     return Err(state());
                 }
                 let extra = parse_headers(headers).map_err(Fail::err)?;
@@ -936,6 +943,9 @@ impl Request {
     async fn fill(&mut self, exec: &Arc<Exec>) -> Result<(), Fail> {
         let ms = self.timeouts.receive;
         while self.buf.is_empty() && !self.eof {
+            if let Some(f) = self.broken {
+                return Err(f);
+            }
             if self.reader.is_none() {
                 return Err(Fail::err(error::INCORRECT_HANDLE_STATE));
             }
@@ -957,7 +967,11 @@ impl Request {
                         self.buf.push_back(d);
                     }
                 }
-                Some(Err(e)) => return Err(hyper_fail(&e)),
+                Some(Err(e)) => {
+                    let f = hyper_fail(&e);
+                    self.broken = Some(f);
+                    return Err(f);
+                }
             }
         }
         Ok(())

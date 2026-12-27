@@ -1,0 +1,5 @@
+# m11_wininet_threads in a 32-bit process (D1352), over the i686 wininet.dll.
+exe = m11_wow64_wininet_threads.exe
+since = M11
+oracle = no
+timeout-seconds = 60

@@ -856,6 +856,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "http-host"
+version = "0.0.1"
+dependencies = [
+ "guest-common",
+ "inet",
+ "nt-types",
+]
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1985,6 +1994,7 @@ version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
+ "http-host",
  "inet",
  "machine-roots",
  "nt-types",
@@ -1996,6 +2006,7 @@ version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
+ "http-host",
  "inet",
  "machine-roots",
  "nt-types",

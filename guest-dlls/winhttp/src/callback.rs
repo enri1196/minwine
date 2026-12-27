@@ -1,16 +1,17 @@
 //! Status callbacks, the asynchronous operations that end in them (D751,
 //! D1025), and the close of a handle, whose last callback is `HANDLE_CLOSING`.
 
+use http_host::headers::Answer;
+use http_host::host::{self, Completed, Drained};
+use http_host::text::{bytes, copy, copy_in, utf16};
 use nt_types::Ptr;
 use nt_types::http::{self as nh, Outcome};
 
 use crate::handle::{self, Context, Event, HInternet, Handle, StatusCallback};
-use crate::host::{self, Completed, Drained};
 use crate::imports::{self as k, RwLock};
 use crate::object::{Common, HANDLES, Object, Operation, Phase, Request, RequestKey};
 use crate::ptr::{AsyncResult, GuestPtr, GuestSlice, start_of_mut};
-use crate::text::{bytes, copy, copy_in, utf16};
-use crate::{ERROR_NOT_ENOUGH_MEMORY, ERROR_WINHTTP_OPERATION_CANCELLED, query};
+use crate::{ERROR_NOT_ENOUGH_MEMORY, ERROR_WINHTTP_OPERATION_CANCELLED, code};
 
 /// A handle's status callback, the notifications it asks for, and its context.
 #[derive(Clone, Copy, Debug)]
@@ -117,7 +118,7 @@ impl RequestKey {
         let urls = {
             let mut handles = HANDLES.lock();
             let headers = handles.find(self).and_then(|(_, request)| request.headers.as_ref());
-            headers.and_then(|b| query::redirects(b)).filter(|urls| !urls.is_empty()).map(copy)
+            headers.and_then(|b| Answer::parse(b)).map(|a| a.redirects).filter(|urls| !urls.is_empty()).map(copy)
         };
         let Some(Ok(urls)) = urls else { return };
         for url in urls.split(|&b| b == b'\n').filter(|u| !u.is_empty()) {
@@ -159,7 +160,7 @@ fn start_callbacks() -> Result<(), u32> {
     }
     if callbacks.event.is_none() {
         let event = Event::new().ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
-        host::queue(event.handle())?;
+        host::queue(event.handle()).map_err(code)?;
         callbacks.event = Some(event);
     }
     let Some(event) = callbacks.event.as_ref().map(Event::handle) else { return Err(ERROR_NOT_ENOUGH_MEMORY) };
@@ -225,7 +226,7 @@ impl Drop for Calling {
 /// start the next one (as OpenTTD does). `drained`: the callback thread took
 /// it from the queue; else it completes inline on the calling thread (D1025).
 pub(crate) fn deliver(c: Completed, drained: bool) {
-    let request = RequestKey { handle: c.handle, id: c.id };
+    let request = RequestKey { handle: HInternet::from_wide(c.tag), id: c.id };
     let Completed { mut outcome, data, .. } = c;
     // An asynchronous write's next piece goes to the host before any
     // callback: one WRITE_COMPLETE for the whole buffer (D962).
@@ -318,7 +319,7 @@ fn write_on(request: RequestKey, n: u32) -> Next {
         }
         next_piece(left)
     };
-    match copy_in(piece).and_then(|bytes| request.id.start(nh::op::WRITE, &bytes, 0)) {
+    match copy_in(piece).and_then(|bytes| request.id.start(nh::op::WRITE, &bytes, 0).map_err(code)) {
         Ok(_) => Next::Follows,
         Err(e) => Next::Refused(e),
     }
@@ -368,12 +369,12 @@ impl RequestKey {
         match self.id.start(operation.code(), input, room) {
             Ok(Some(c)) => deliver(c, false),
             Ok(None) => {}
-            Err(e) => {
+            Err(failure) => {
                 let mut handles = HANDLES.lock();
                 // If a close took it meanwhile, its REQUEST_ERROR says how it
                 // ended, and the call does not.
                 if handles.find(self).and_then(|(_, request)| request.running.take()).is_some() {
-                    return Err(e);
+                    return Err(failure.error);
                 }
             }
         }

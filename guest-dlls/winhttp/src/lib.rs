@@ -16,10 +16,11 @@
 //!   callbacks. An asynchronous QueryDataAvailable or ReadData whose answer
 //!   is ready when it is called completes inside the call, its callback on
 //!   the calling thread (D1025).
-//! - [`handle`], [`ptr`] and [`text`]: the types of what the program passes
-//!   (D1351); [`object`]: what a handle names, and the table that finds it;
-//!   [`host`]: the host's sessions and requests; [`callback`]: the
-//!   asynchronous operations, the callbacks and the close.
+//! - [`handle`] and [`ptr`]: the types of what the program passes (D1351);
+//!   [`object`]: what a handle names, and the table that finds it;
+//!   [`callback`]: the asynchronous operations, the callbacks and the close;
+//!   the `http-host` crate: the host's sessions and requests, shared with
+//!   wininet (D1352).
 //! - [`crack`]: `WinHttpCrackUrl`; [`query`]: `WinHttpQueryHeaders`;
 //!   the `machine-roots` crate: the prefix's machine root store for TLS
 //!   (shared with wininet, D835); [`options`]:
@@ -34,26 +35,24 @@ extern crate alloc;
 mod callback;
 mod crack;
 mod handle;
-mod host;
 mod imports;
 mod object;
 mod options;
 mod ptr;
 mod query;
-mod text;
 
+use http_host::host::{Failure, HostSession, send_input};
+use http_host::text::{bytes, copy, copy_in, push, utf8, utf8_or_empty};
 use nt_types::Ptr;
 use nt_types::abi::UrlComponents;
 use nt_types::http::{self as nh, request_flags};
 
 use callback::{Callback, Start, created, next_piece, put};
 use handle::{Context, HInternet, StatusCallback};
-use host::{HostSession, send_input};
 use object::{Connect, HANDLES, Handles, Inet, Object, Operation, Phase, Request, RequestKey, SETTINGS, SessionKey};
 use object::{Session, Settings};
 use options::{change_timeouts, milliseconds};
 use ptr::{GuestPtr, GuestSlice};
-use text::{bytes, copy, copy_in, push, utf8, utf8_or_empty};
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -100,6 +99,12 @@ pub(crate) fn succeeded(r: Result<(), u32>) -> u32 {
             0
         }
     }
+}
+
+/// The host's error as a WinHTTP function's. The TLS failure flags are for the
+/// status callback.
+pub(crate) fn code(failure: Failure) -> u32 {
+    failure.error
 }
 
 /// The handle of a call, or NULL with its error in the last error.
@@ -157,7 +162,7 @@ fn open(
         bypass_len: skip.len() as u32,
         timeouts: Settings::DEFAULT.timeouts,
     };
-    let host = HostSession::open(&header, &[&agent, &list, &skip])?;
+    let host = HostSession::open(&header, &[&agent, &list, &skip]).map_err(code)?;
     // The prefix's machine roots for TLS (D750 item 7).
     machine_roots::for_each_server_root(|cert| host.add_root(cert));
     let session = Object::Session(Session { host, settings: Settings::DEFAULT });
@@ -292,10 +297,11 @@ fn open_request(
         // does this DLL, with the redirect policy (D835).
         let _unchanged = SETTINGS.read();
         let settings = HANDLES.lock().settings_of(session).unwrap_or(Settings::DEFAULT);
-        (session.id.open_request(&header, &[&server, &verb, &object, &referrer, &types])?, settings)
+        let host = session.id.open_request(&header, &[&server, &verb, &object, &referrer, &types]);
+        (host.map_err(code)?, settings)
     };
     if settings.redirects != nh::redirect::NOT_TO_HTTP {
-        host.id().set_redirects(settings.redirects)?;
+        host.id().set_redirects(settings.redirects).map_err(code)?;
     }
     if let Object::Request(request) = &mut inet.object {
         request.attach(host, settings);
@@ -459,7 +465,7 @@ fn write_data(h: HInternet, mut left: GuestSlice<u8>, written: GuestPtr<u32>) ->
     loop {
         // Again with what the host did not take.
         let mut rest = left;
-        let n = request.id.write(&copy_in(next_piece(&mut rest))?)?;
+        let n = request.id.write(&copy_in(next_piece(&mut rest))?).map_err(code)?;
         done += n;
         let n = (n as usize).min(left.len());
         left = GuestSlice::new(left.ptr().add(n), left.len() - n);
@@ -487,7 +493,7 @@ fn receive_response(h: HInternet, reserved: Ptr) -> Result<(), u32> {
         let start = Start { operation: Operation::Receive, input: &[], inline: None };
         return request.start(start, |_, r| r.ready(Phase::Sent));
     }
-    let headers = request.id.receive()?;
+    let headers = request.id.receive().map_err(code)?;
     if let Some((_, request)) = HANDLES.lock().find(request) {
         request.headers = Some(headers);
         request.phase = Phase::Received;
@@ -514,7 +520,7 @@ fn query_data_available(h: HInternet, available: GuestPtr<u32>) -> Result<(), u3
         let start = Start { operation: Operation::Available { count: available }, input: &[], inline: Some(0) };
         return request.start(start, |_, r| r.ready(Phase::Received));
     }
-    put(available, request.id.available()?);
+    put(available, request.id.available().map_err(code)?);
     Ok(())
 }
 
@@ -539,7 +545,7 @@ fn read_data(h: HInternet, buffer: GuestPtr<u8>, len: u32, count: GuestPtr<u32>)
         // before READ_COMPLETE (D1017, inferred as for
         // WinHttpQueryDataAvailable). One whose bytes are buffered completes
         // in this call (D1025).
-        let max = len.min(nh::MAX_TRANSFER - host::room_for_completion(0) as u32);
+        let max = len.min(nh::MAX_TRANSFER - http_host::host::room_for_completion(0) as u32);
         let start = Start {
             operation: Operation::Read { buffer, count },
             input: &max.to_le_bytes(),
@@ -547,7 +553,7 @@ fn read_data(h: HInternet, buffer: GuestPtr<u8>, len: u32, count: GuestPtr<u32>)
         };
         return request.start(start, |_, r| r.ready(Phase::Received));
     }
-    let data = request.id.read(len)?;
+    let data = request.id.read(len).map_err(code)?;
     GuestSlice::new(buffer, data.len()).copy_from(&data);
     put(count, data.len() as u32);
     Ok(())

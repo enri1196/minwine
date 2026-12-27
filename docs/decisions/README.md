@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1252 entries: 1239 active, 13 superseded.
+1253 entries: 1240 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1277,5 +1277,6 @@ is in `claude.md`, section "Decisions".
 | D1349 | M11: msvcp140 is typed, and a stream function that throws unlocks its buffer | active | M11 | — | — | [D1349-m11-msvcp140-is-typed-and-a-stream-function-that-throws-unlocks-its-buffer.md](D1349-m11-msvcp140-is-typed-and-a-stream-function-that-throws-unlocks-its-buffer.md) |
 | D1350 | M11: msi is typed, and a package stays open while something uses it | active | M11 | — | — | [D1350-m11-msi-is-typed-and-a-package-stays-open-while-something-uses-it.md](D1350-m11-msi-is-typed-and-a-package-stays-open-while-something-uses-it.md) |
 | D1351 | M11: winhttp is typed, and of two threads one starts an operation | active | M11 | — | — | [D1351-m11-winhttp-is-typed-and-of-two-threads-one-starts-an-operation.md](D1351-m11-winhttp-is-typed-and-of-two-threads-one-starts-an-operation.md) |
+| D1352 | M11: wininet is typed and shares winhttp's host code | active | M11 | — | — | [D1352-m11-wininet-is-typed-and-shares-winhttps-host-code.md](D1352-m11-wininet-is-typed-and-shares-winhttps-host-code.md) |
 
 <!-- index:end -->

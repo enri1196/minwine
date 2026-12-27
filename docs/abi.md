@@ -4216,7 +4216,11 @@ No NT call is added.
   request's completion and answers it. For an asynchronous one it answers
   at once (error 0: accepted) and the completion goes to the process's
   queue, which sets the QUEUE event; DRAIN, also off the lock, takes the
-  oldest. CANCEL ends the operation in flight with
+  oldest. One operation at a time runs on a request: another is
+  `ERROR_WINHTTP_INCORRECT_HANDLE_STATE` until the first one's answer was
+  taken, by its waiting call or by DRAIN (D1352). After a body that broke
+  off, READ and AVAILABLE answer the same error until the next SEND
+  (D1352). CANCEL ends the operation in flight with
   `ERROR_WINHTTP_OPERATION_CANCELLED`; CLOSE drops the request's future,
   discards a queued completion and ends a synchronous call waiting on it
   with that error. Without a ring the waiting thread (the synchronous
@@ -4247,6 +4251,8 @@ No NT call is added.
   `HttpQueryInfo` HEADERS, `InternetReadFile` READ, `InternetCloseHandle`
   CLOSE. Every call is synchronous. An `HINTERNET` is the address of one
   of wininet's own objects, checked against its table of live handles.
+  One send or read at a time uses a request, and the host layer is the
+  crate that winhttp.dll links too, `guest-dlls/http-host` (D1352).
 
 ## M9 private fonts and glyph data (D439)
 
