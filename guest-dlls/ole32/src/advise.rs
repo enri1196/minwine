@@ -11,11 +11,11 @@ use nt_types::abi::{
 };
 use nt_types::{Ptr, narrow, wide};
 
-use crate::base::{HEAP, Vector, enumerate, give, push};
 use crate::clipboard::asked;
 use crate::enums::Format;
 use crate::imports::{CoTaskBlock, ProcessHeap};
 use crate::medium::Medium;
+use crate::old::base::{HEAP, Vector, enumerate, give, push};
 use crate::ptr::{self, Monitor, addr_of};
 
 pub const ADVF_NODATA: u32 = 1;

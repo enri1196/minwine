@@ -21,6 +21,7 @@ mod create;
 mod dragdrop;
 mod embed;
 mod enums;
+mod handle;
 mod iconic;
 mod imports;
 mod keep;
@@ -30,6 +31,7 @@ mod medium;
 mod menu;
 mod metafile;
 mod moniker;
+mod old;
 mod parse;
 mod propset;
 mod ptr;
@@ -200,7 +202,7 @@ pub extern "system" fn ReleaseStgMedium(m: Ptr) {
         match ty {
             TYMED_HGLOBAL => drop(k::GlobalBlock::from_raw(nt_types::wide(h))),
             TYMED_FILE => {
-                k::DeleteFileW(nt_types::wide(h));
+                k::DeleteFileW(GuestPtr::new(nt_types::wide(h)));
                 drop(k::CoTaskBlock::from_raw(nt_types::wide(h)));
             }
             TYMED_ISTREAM | TYMED_ISTORAGE => release(nt_types::wide(h)),

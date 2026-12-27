@@ -11,10 +11,10 @@ use nt_types::abi::{Bitmap, IconInfo, MetafilePict};
 use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
 use ole_core::picture;
 
-use crate::base::{HEAP, Vector, copied, last_error, push, text, to_bytes, with_nul};
 use crate::classes;
 use crate::imports as k;
 use crate::medium::{GMEM_MOVEABLE, Screen, free_gdi, made, need, new_global};
+use crate::old::base::{HEAP, Vector, copied, last_error, push, text, to_bytes, with_nul};
 use crate::ptr::{self, GuestPtr, addr_of};
 use crate::{parse, reg};
 

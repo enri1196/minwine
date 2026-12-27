@@ -23,13 +23,13 @@ use nt_types::abi::{
 use ole_core::moniker::{self as wire, FileData};
 use ole_core::path::{self, Common, hash_text, same_text, upper_text};
 
-use crate::base::{self, HEAP, Vector, append, copied, give, push, task_text, text, with_nul};
 use crate::bind::{self, OneMoniker, is_equal};
 use crate::imports::{self as k, CoTaskBlock, ProcessHeap};
+use crate::old::base::{self, HEAP, Vector, append, copied, give, push, task_text, text, with_nul};
+use crate::old::stamps::{class_in_stream, read_all};
+use crate::old::storage::{open_storage, open_storage_as_told, write_all};
 use crate::ptr::{self, GuestPtr, Monitor, addr_of};
 use crate::source::{Disk, How, OPEN_EXISTING, Others};
-use crate::stamps::{class_in_stream, read_all};
-use crate::storage::{open_storage, open_storage_as_told, write_all};
 use crate::variant::System;
 use crate::{counted, parse};
 
@@ -1182,7 +1182,7 @@ pub extern "system" fn CreateObjrefMoniker(unk: Ptr, out: Ptr) -> u32 {
             MSHLFLAGS_TABLEWEAK,
         ))?;
         invoke!(s.addr(), IStreamVtbl.seek(Arg64(0), 0u32, 0u64))?;
-        let bytes = crate::stamps::read_rest(s.addr())?;
+        let bytes = crate::old::stamps::read_rest(s.addr())?;
         new(Kind::ObjRef(bytes, Com::of(nt_types::wide(unk))))
     })
 }

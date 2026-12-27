@@ -26,10 +26,10 @@ use guest_common::{interface, invoke};
 use nt_types::abi::{FormatEtc, IDataObjectVtbl, IEnumVtbl, IOleObjectVtbl, WndClassExW};
 use nt_types::{Ptr, SPtr, narrow, wide};
 
-use crate::base::{Vector, append, enumerate, give, push};
 use crate::enums::Format;
 use crate::imports::{self as k, ProcessHeap};
 use crate::medium::{self, HGLOBAL, ISTORAGE, ISTREAM, Medium};
+use crate::old::base::{Vector, append, enumerate, give, push};
 use crate::ptr::{self, GuestPtr, Monitor, addr_of};
 
 const WM_DESTROY: u32 = 0x2;
@@ -73,11 +73,11 @@ fn units<const N: usize>(name: &str) -> [u16; N] {
 }
 
 fn data_object_format() -> u32 {
-    k::RegisterClipboardFormatW(addr_of(&mut units::<16>("DataObject")))
+    k::RegisterClipboardFormatW(GuestPtr::of(&mut units::<16>("DataObject")).cast())
 }
 
 fn private_format() -> u32 {
-    k::RegisterClipboardFormatW(addr_of(&mut units::<20>("Ole Private Data")))
+    k::RegisterClipboardFormatW(GuestPtr::of(&mut units::<20>("Ole Private Data")).cast())
 }
 
 /// The open clipboard.
@@ -205,7 +205,7 @@ fn set(cf: u32, h: u64) -> Result<(), u32> {
 }
 
 fn render_all(w: u64) {
-    let mut done = Vector::new_in(crate::base::HEAP);
+    let mut done = Vector::new_in(crate::old::base::HEAP);
     let all = SOURCE.with(|s| {
         let s = s.as_ref().filter(|s| s.window == w)?;
         distinct(&s.formats, &mut done).ok()
@@ -250,7 +250,7 @@ pub fn formats_of(object: &Com) -> Result<Vector<Format>, u32> {
         return crate::classes::formats(&clsid, DATADIR_GET);
     }
     let list = list.ok_or(hr::E_POINTER)?;
-    let mut v = Vector::new_in(crate::base::HEAP);
+    let mut v = Vector::new_in(crate::old::base::HEAP);
     while v.len() < MAX_FORMATS {
         let (mut etc, mut n) = (FormatEtc::default(), 0u32);
         if invoke!(list.addr(), IEnumVtbl.next(1u32, addr_of(&mut etc), addr_of(&mut n))) != OK {
@@ -267,7 +267,7 @@ pub fn formats_of(object: &Com) -> Result<Vector<Format>, u32> {
 /// The words of `Ole Private Data`: a version, then format, aspect, index
 /// and media of each entry that is for no particular device.
 fn private_data(v: &[Format]) -> Result<Vector<u32>, u32> {
-    let mut words = Vector::new_in(crate::base::HEAP);
+    let mut words = Vector::new_in(crate::old::base::HEAP);
     push(&mut words, PRIVATE_VERSION)?;
     for f in v.iter().filter(|f| !f.has_device()) {
         let e = &f.etc;
@@ -297,7 +297,7 @@ fn set_clipboard(object: Option<Com>) -> Result<(), u32> {
         return Err(hr::CLIPBRD_E_CANT_EMPTY);
     }
     if let (Some(object), Some(formats)) = (object, formats) {
-        let mut each = Vector::new_in(crate::base::HEAP);
+        let mut each = Vector::new_in(crate::old::base::HEAP);
         distinct(&formats, &mut each)?;
         let words = private_data(&formats)?;
         let own = window_block(w)?;
@@ -381,7 +381,7 @@ impl Class for Paste {
 /// The formats on the open clipboard: the media `OleSetClipboard` told, and
 /// whether it did; else what a handle of each format can be made into.
 fn clipboard_formats() -> Result<(Vector<Format>, bool), u32> {
-    let mut v = Vector::new_in(crate::base::HEAP);
+    let mut v = Vector::new_in(crate::old::base::HEAP);
     let private = private_format();
     let of = |cf: u32, aspect: u32, lindex: i32, tymed: u32| {
         Format::of(FormatEtc { cf_format: cf as u16, aspect, lindex, tymed, ..Default::default() })
@@ -389,7 +389,7 @@ fn clipboard_formats() -> Result<(Vector<Format>, bool), u32> {
     let h = k::GetClipboardData(private);
     if h != 0 {
         let told = medium::with_global(h, |p, n| {
-            let words = crate::base::array::<u32>(p, (n / 4) as usize);
+            let words = crate::old::base::array::<u32>(p, (n / 4) as usize);
             let mut words = words.iter();
             if words.next() != Some(PRIVATE_VERSION) {
                 return Ok::<_, u32>(false);

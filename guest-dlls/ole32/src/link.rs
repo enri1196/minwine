@@ -15,12 +15,13 @@ use nt_types::{Ptr, narrow, wide};
 use ole_core::oleds::{self, FLAG_LINK, Ole};
 
 use crate::advise::clear;
-use crate::base::{HEAP, Vector, append, now, text, with_nul};
 use crate::cache::ALL_BUT_NODATA;
 use crate::embed::{Embedded, container_moniker};
 use crate::imports::{self as k, CoTaskBlock, ProcessHeap};
+use crate::old::base::{HEAP, Vector, append, now, text, with_nul};
+use crate::old::{stamps, storage};
 use crate::ptr::{self, addr_of};
-use crate::{bind, moniker, parse, stamps, storage};
+use crate::{bind, moniker, parse};
 
 const NULL_CLASS: [u8; 16] = [0; 16];
 const OLEUPDATE_ALWAYS: u32 = 1;

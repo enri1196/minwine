@@ -17,18 +17,20 @@ use nt_types::{Ptr, narrow, wide};
 use ole_core::doc;
 
 use crate::advise::{ADVF_PRIMEFIRST, clear};
-use crate::base::{self, Vector, give, text, to_units, with_nul};
+use crate::base::Wide;
 use crate::cache::PICTURES;
 use crate::clipboard::formats_of;
 use crate::dragdrop::log;
 use crate::enums::Format;
-use crate::imports::{self as k, CoTaskBlock};
+use crate::imports as k;
 use crate::medium::{
     CF_DIB, CF_ENHMETAFILE, CF_METAFILEPICT, HGLOBAL, ISTORAGE, ISTREAM, Medium, natural, with_global,
 };
+use crate::old::base::{self, Vector, give, text, to_units, with_nul};
+use crate::old::stamps::class_of_storage;
+use crate::old::{stamps, storage};
 use crate::ptr::{self, GuestPtr, addr_of};
-use crate::stamps::class_of_storage;
-use crate::{classes, embed, moniker, parse, stamps, storage};
+use crate::{classes, embed, moniker, parse};
 
 const CLSCTX_INPROC: u32 = 3;
 const NULL_CLASS: [u8; 16] = [0; 16];
@@ -331,8 +333,7 @@ fn from_file(path: &[u16], w: &Wanted, out: u64) -> Answer {
         log(b"ole32: no object of a file without a class: there is no packager");
         if e == hr::E_OUTOFMEMORY { e } else { hr::OLE_E_CANT_BINDTOSOURCE }
     })?;
-    let nul = with_nul(path)?;
-    if storage::StgIsStorageFile(narrow(nul.as_ptr() as u64)) == hr::S_OK {
+    if crate::storage::StgIsStorageFile(Wide::of(path)?.ptr()) == hr::S_OK {
         const MODE: u32 = doc::STGM_READ | doc::STGM_SHARE_DENY_WRITE;
         let from = storage::open_storage(path, MODE)?;
         invoke!(from.addr(), IStorageVtbl.copy_to(0u32, 0u64, 0u64, w.storage))?;
@@ -355,7 +356,7 @@ fn from_file(path: &[u16], w: &Wanted, out: u64) -> Answer {
 
 /// The registered format `name`.
 fn format(name: &str) -> Result<u32, u32> {
-    match k::RegisterClipboardFormatW(with_nul(&crate::reg::ascii(name)?)?.as_ptr() as u64) {
+    match k::RegisterClipboardFormatW(Wide::from_str(name)?.ptr()) {
         0 => Err(hr::DV_E_CLIPFORMAT),
         cf => Ok(cf),
     }
@@ -804,15 +805,13 @@ fn convert(storage: u64) -> Result<[u8; 16], u32> {
     if new == old {
         return Ok(new);
     }
-    let (mut cf, mut name) = (0u16, 0);
     // The format of its data stays what it was.
-    stamps::ReadFmtUserTypeStg(narrow(storage), narrow(addr_of(&mut cf)), narrow(addr_of(&mut name)));
-    drop(CoTaskBlock::from_raw(wide(name)));
+    let cf = crate::stamps::read_user_type(GuestPtr::new(storage)).map_or(0, |(cf, _)| cf);
     invoke!(storage, IStorageVtbl.set_class(addr_of(&mut new)))?;
     const FULL: u32 = 1;
     let name = classes::user_type(&new, FULL).unwrap_or(Vector::new_in(base::HEAP));
     stamps::write_user_type(storage, u32::from(cf), &name)?;
-    object::check(stamps::SetConvertStg(narrow(storage), 1))?;
+    object::check(crate::stamps::SetConvertStg(GuestPtr::new(storage), 1))?;
     Ok(new)
 }
 

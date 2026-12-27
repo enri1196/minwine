@@ -1,197 +1,239 @@
 //! `CreateILockBytesOnHGlobal`: a byte array in a movable global block
-//! (D1318).
+//! (D1318, D1482).
+//!
+//! Several threads may use one array. The program's buffers are read and
+//! written with no lock held: one that faults stops nobody else.
 
-use com::guid::IID_ILOCKBYTES;
 use com::hr;
-use guest_common::interface;
-use guest_common::object::{self, Class, OK, create};
-use nt_types::Ptr;
-use nt_types::abi::{ILockBytesVtbl, StatStg};
+use guest_common::com::ILockBytes;
+use guest_common::object::{self, Answer, OK, Shared, create};
+use guest_common::{class, implement};
+use nt_types::abi::StatStg;
 
-use crate::base::is_ours;
-use crate::imports::{self as k, GlobalBlock, ProcessHeap};
-use crate::ptr::{self, GuestPtr, Monitor};
+use crate::base::{give, parts, touch};
+use crate::handle::HGlobal;
+use crate::imports::{self as k, GlobalBlock, ProcessHeap, RwLock};
+use crate::ptr::{self, GuestPtr, GuestSlice, start_of, start_of_mut, write_bytes};
 
 const GMEM_MOVEABLE: u32 = 2;
 const STGTY_LOCKBYTES: u32 = 3;
 
-#[derive(Debug)]
-struct Global {
-    h: u64,
+/// An HGLOBAL and how many of its bytes are the array's.
+struct Memory {
+    /// `None` only while it drops.
+    block: Option<GlobalBlock>,
     size: u64,
-    /// The last release frees the block.
+    /// Is the HGLOBAL freed with the array? If not it is the program's.
     delete: bool,
 }
 
-impl Drop for Global {
-    fn drop(&mut self) {
-        if self.delete {
-            drop(GlobalBlock::from_raw(self.h));
-        }
-    }
-}
-
-impl Global {
-    /// Run `f` with the address of the block's bytes.
-    fn locked<R>(&self, f: impl FnOnce(u64) -> R) -> Result<R, u32> {
-        let p = k::GlobalLock(self.h);
-        if p == 0 {
-            return Err(hr::STG_E_INVALIDHANDLE);
-        }
-        let r = f(p);
-        k::GlobalUnlock(self.h);
-        Ok(r)
+impl Memory {
+    fn handle(&self) -> HGlobal {
+        HGlobal::from_wide(self.block.as_ref().map_or(0, GlobalBlock::addr))
     }
 
-    fn resize(&mut self, size: u64) -> Result<(), u32> {
-        let old = k::GlobalSize(self.h);
-        if size > old {
+    fn lock(&self) -> Result<Bytes, u32> {
+        let hglobal = self.handle();
+        let start = k::GlobalLock(hglobal);
+        if start.is_null() { Err(hr::STG_E_INVALIDHANDLE) } else { Ok(Bytes { hglobal, start }) }
+    }
+
+    /// The bytes from `at` on into `to`; how many there were. The program can
+    /// have made the HGLOBAL smaller itself.
+    fn read(&self, at: u64, to: &mut [u8]) -> Result<usize, u32> {
+        let end = self.size.min(k::GlobalSize(self.handle()));
+        let n = end.saturating_sub(at).min(to.len() as u64) as usize;
+        if n != 0 {
+            let bytes = self.lock()?;
+            ptr::copy(start_of_mut(to).addr(), bytes.start.add(at as usize).addr(), n as u64);
+        }
+        Ok(n)
+    }
+
+    /// `from` over the bytes from `at` on, which are the array's after it.
+    fn write(&mut self, at: u64, from: &[u8]) -> Result<(), u32> {
+        self.grow(at + from.len() as u64)?;
+        let bytes = self.lock()?;
+        ptr::copy(bytes.start.add(at as usize).addr(), start_of(from).addr(), from.len() as u64);
+        Ok(())
+    }
+
+    /// Make the array at least `size` bytes long; the new ones are zeros.
+    fn grow(&mut self, size: u64) -> Result<(), u32> {
+        let room = k::GlobalSize(self.handle());
+        if size > room {
             if usize::try_from(size).is_err() {
                 return Err(hr::STG_E_MEDIUMFULL);
             }
-            match GlobalBlock::borrowed(self.h, |b| b.reallocate(GMEM_MOVEABLE, size)) {
-                Some((h, true)) => self.h = h,
-                _ => return Err(hr::STG_E_INSUFFICIENTMEMORY),
+            if !self.block.as_mut().is_some_and(|b| b.reallocate(GMEM_MOVEABLE, size)) {
+                return Err(hr::STG_E_INSUFFICIENTMEMORY);
             }
         }
-        if size > self.size {
-            let (from, n) = (self.size, size - self.size);
-            self.locked(|p| ptr::fill(p + from, n, 0))?;
+        let old = self.size.min(room);
+        if size > old {
+            let bytes = self.lock()?;
+            ptr::fill(bytes.start.add(old as usize).addr(), size - old, 0);
         }
-        self.size = size;
+        self.size = self.size.max(size);
         Ok(())
     }
 }
 
-#[derive(Debug)]
-struct LockBytes(Monitor<Global>);
-
-impl Class for LockBytes {
-    type Heads = [Ptr; 1];
-    type Heap = ProcessHeap;
-    fn heads() -> [Ptr; 1] {
-        [Vt::vtable()]
-    }
-    fn find(&self, iid: &[u8; 16]) -> Option<usize> {
-        (*iid == IID_ILOCKBYTES).then_some(0)
+impl Drop for Memory {
+    fn drop(&mut self) {
+        if !self.delete {
+            core::mem::forget(self.block.take());
+        }
     }
 }
 
-impl LockBytes {
-    fn with<R>(&self, f: impl FnOnce(&mut Global) -> Result<R, u32>) -> Result<R, u32> {
-        self.0.with(f).unwrap_or(Err(hr::STG_E_ACCESSDENIED))
+/// The memory of an HGLOBAL, locked until this drops.
+struct Bytes {
+    hglobal: HGlobal,
+    start: GuestPtr<u8>,
+}
+
+impl Drop for Bytes {
+    fn drop(&mut self) {
+        k::GlobalUnlock(self.hglobal);
     }
 }
 
-interface! {
-    Vt: ILockBytesVtbl for LockBytes[0] {
-        fn read_at(s, at: u64, buf: P, n: u32, got: P) {
-            if got != 0 {
-                ptr::write_u32(got, 0);
+struct LockBytes {
+    memory: RwLock<Memory>,
+}
+
+class! { LockBytes in ProcessHeap { ILockBytes } }
+
+implement! {
+    ILockBytes for LockBytes {
+        fn read_at(s: Uncounted, at: u64, data: GuestPtr<u8>, len: u32, read: GuestPtr<u32>) {
+            if !read.is_null() {
+                read.write(0);
             }
-            if buf == 0 {
+            if data.is_null() {
                 return Err(hr::STG_E_INVALIDPOINTER);
             }
-            let read = s.with(|g| {
-                let n = g.size.saturating_sub(at).min(u64::from(n));
-                if n != 0 {
-                    g.locked(|p| ptr::copy(buf, p + at, n))?;
-                }
-                Ok(n as u32)
+            let done = parts(len.into(), |done, piece| {
+                let n = {
+                    let memory = s.memory.read();
+                    memory.read(at.saturating_add(done), piece)?
+                };
+                write_bytes(data.add(done as usize), &piece[..n]);
+                Ok(n)
             })?;
-            if got != 0 {
-                ptr::write_u32(got, read);
+            if !read.is_null() {
+                read.write(done as u32);
             }
             OK
         }
-        fn write_at(s, at: u64, buf: P, n: u32, put: P) {
-            if put != 0 {
-                ptr::write_u32(put, 0);
+        fn write_at(s: Uncounted, at: u64, data: GuestPtr<u8>, len: u32, written: GuestPtr<u32>) {
+            if !written.is_null() {
+                written.write(0);
             }
-            if buf == 0 {
+            if data.is_null() {
                 return Err(hr::STG_E_INVALIDPOINTER);
             }
-            if n != 0 {
-                s.with(|g| {
-                    let end = at.checked_add(u64::from(n)).ok_or(hr::STG_E_MEDIUMFULL)?;
-                    if end > g.size {
-                        g.resize(end)?;
-                    }
-                    g.locked(|p| ptr::copy(p + at, buf, u64::from(n)))
+            if len != 0 {
+                let end = at.checked_add(len.into()).ok_or(hr::STG_E_MEDIUMFULL)?;
+                // A bad buffer and too little memory come before any change.
+                touch(GuestSlice::new(data, len as usize));
+                {
+                    let mut memory = s.memory.write();
+                    memory.grow(end)?;
+                }
+                parts(len.into(), |done, piece| {
+                    ptr::read_bytes_into(data.add(done as usize), piece);
+                    let mut memory = s.memory.write();
+                    memory.write(at + done, piece)?;
+                    Ok(piece.len())
                 })?;
             }
-            if put != 0 {
-                ptr::write_u32(put, n);
+            if !written.is_null() {
+                written.write(len);
             }
             OK
         }
-        fn flush(s) {
+        fn flush(s: Uncounted) {
             OK
         }
-        fn set_size(s, size: u64) {
-            s.with(|g| g.resize(size))?;
+        fn set_size(s: Uncounted, size: u64) {
+            let mut memory = s.memory.write();
+            memory.grow(size)?;
+            memory.size = size;
             OK
         }
-        // Nobody else has the bytes, and Windows takes the lock too (native
-        // run r2; that it lets go of one is inferred).
-        fn lock_region(s, _at: u64, _n: u64, _kind: u32) {
+        /// Nobody else has the bytes, and Windows takes the lock too (native
+        /// run r2; that it lets go of one is inferred).
+        fn lock_region(s: Uncounted, _at: u64, _len: u64, _kind: u32) {
             OK
         }
-        fn unlock_region(s, _at: u64, _n: u64, _kind: u32) {
+        fn unlock_region(s: Uncounted, _at: u64, _len: u64, _kind: u32) {
             OK
         }
-        fn stat(s, out: P, flag: u32) {
-            if out == 0 {
+        fn stat(s: Uncounted, out: GuestPtr<StatStg>, flag: u32) {
+            if out.is_null() {
                 return Err(hr::STG_E_INVALIDPOINTER);
             }
             if flag > 1 {
                 return Err(hr::STG_E_INVALIDFLAG);
             }
-            let size = s.with(|g| Ok(g.size))?;
-            let st = StatStg { kind: STGTY_LOCKBYTES, size, ..Default::default() };
-            GuestPtr::<StatStg>::new(out).write(st);
+            let size = {
+                let memory = s.memory.read();
+                memory.size
+            };
+            out.write(StatStg { kind: STGTY_LOCKBYTES, size, ..Default::default() });
             OK
         }
     }
 }
 
+/// A byte array over `hglobal`, or over an HGLOBAL made here for NULL, which a
+/// failure frees again. One of the program's it leaves alone then.
+fn on_hglobal(hglobal: HGlobal, delete: bool) -> Result<Shared<LockBytes>, u32> {
+    let made = hglobal.is_null();
+    let block = if made { GlobalBlock::with_flags(GMEM_MOVEABLE, 0) } else { GlobalBlock::from_raw(hglobal.wide()) };
+    let size = if made { 0 } else { k::GlobalSize(hglobal) };
+    let memory = Memory { block: Some(block.ok_or(hr::E_OUTOFMEMORY)?), size, delete: made };
+    let array = create(LockBytes { memory: RwLock::new(memory) })?;
+    // The program has it now, and says who frees the HGLOBAL.
+    let mut memory = array.memory.write();
+    memory.delete = delete;
+    drop(memory);
+    Ok(array)
+}
+
 /// `HRESULT CreateILockBytesOnHGlobal(HGLOBAL hGlobal, BOOL
 /// fDeleteOnRelease, LPLOCKBYTES *pplkbyt)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateILockBytesOnHGlobal(h: Ptr, delete: u32, out: Ptr) -> u32 {
-    let (h, out) = (nt_types::wide(h), nt_types::wide(out));
-    if out == 0 {
+pub extern "system" fn CreateILockBytesOnHGlobal(
+    hglobal: HGlobal,
+    delete: u32,
+    out: GuestPtr<GuestPtr<ILockBytes>>,
+) -> u32 {
+    if out.is_null() {
         return hr::E_INVALIDARG;
     }
-    ptr::write_ptr(out, 0);
-    let made = || {
-        let g = if h == 0 {
-            let b = GlobalBlock::with_flags(GMEM_MOVEABLE, 0).ok_or(hr::E_OUTOFMEMORY)?;
-            Global { h: b.into_raw(), size: 0, delete: delete != 0 }
-        } else {
-            Global { h, size: k::GlobalSize(h), delete: delete != 0 }
-        };
-        Ok(create(LockBytes(Monitor::new(g)))?.into_interface(0))
-    };
-    object::code(crate::base::give(made(), out))
+    out.write(GuestPtr::null());
+    object::code(give(on_hglobal(hglobal, delete != 0).map(Shared::into_com), out))
 }
 
 /// `HRESULT GetHGlobalFromILockBytes(LPLOCKBYTES plkbyt, HGLOBAL *phglobal)`:
 /// of the function's own byte arrays only.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetHGlobalFromILockBytes(this: Ptr, out: Ptr) -> u32 {
-    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
-    if out != 0 {
-        ptr::write_ptr(out, 0);
-    }
-    if this == 0 || out == 0 || !is_ours(this, Vt::vtable()) {
-        return hr::E_INVALIDARG;
-    }
-    match object::at::<LockBytes, 0>(nt_types::narrow(this)).with(|g| Ok(g.h)) {
-        Ok(h) => {
-            ptr::write_ptr(out, h);
-            hr::S_OK
+pub extern "system" fn GetHGlobalFromILockBytes(bytes: GuestPtr<ILockBytes>, out: GuestPtr<HGlobal>) -> u32 {
+    let answer = || -> Answer {
+        if out.is_null() {
+            return Err(hr::E_INVALIDARG);
         }
-        Err(e) => e,
-    }
+        out.write(HGlobal::NULL);
+        let array = Shared::<LockBytes>::of_ptr(bytes).ok_or(hr::E_INVALIDARG)?;
+        let hglobal = {
+            let memory = array.memory.read();
+            memory.handle()
+        };
+        out.write(hglobal);
+        OK
+    };
+    object::code(answer())
 }

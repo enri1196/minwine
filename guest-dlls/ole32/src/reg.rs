@@ -2,8 +2,8 @@
 
 use com::hr;
 
-use crate::base::{self, HEAP, Vector, with_nul};
 use crate::imports as k;
+use crate::old::base::{self, HEAP, Vector, with_nul};
 use crate::ptr::addr_of;
 
 /// `HKEY_CLASSES_ROOT`.

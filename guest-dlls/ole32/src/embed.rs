@@ -22,17 +22,17 @@ use nt_types::abi::{
     FormatEtc, IDataObjectVtbl, IOleClientSiteVtbl, IOleObjectVtbl, IPersistStorageVtbl, IRunnableObjectVtbl,
     IStorageVtbl, StgMedium,
 };
-use nt_types::{Ptr, narrow, wide};
+use nt_types::{Ptr, wide};
 
 use crate::advise::{DataSinks, OleSinks, clear};
-use crate::base::{enumerate, give, task_text};
 use crate::cache::{self, ALL_BUT_NODATA, Cache};
+use crate::classes;
 use crate::clipboard::asked;
 use crate::imports::{self as k, CoTaskBlock, ProcessHeap};
 use crate::keep::Kept;
 use crate::link::{Link, LinkVt, Watch};
-use crate::ptr::{self, GuestPtr, Monitor, addr_of};
-use crate::{classes, stamps};
+use crate::old::base::{enumerate, give, task_text};
+use crate::ptr::{self, GuestPtr, Monitor};
 
 const OLEMISC_STATIC: u32 = 8;
 const OLEMISC_CANTLINKINSIDE: u32 = 0x10;
@@ -203,9 +203,8 @@ impl Embedded {
     /// The user type in the object's storage.
     fn stored_user_type(&self) -> Option<CoTaskBlock> {
         let storage = self.state(|s| s.kept.storage()).ok()??;
-        let mut name: Ptr = 0;
-        let r = stamps::ReadFmtUserTypeStg(narrow(storage.addr()), 0, narrow(addr_of(&mut name)));
-        CoTaskBlock::from_raw(wide(name)).filter(|_| r == hr::S_OK)
+        let (_, name) = crate::stamps::read_user_type(GuestPtr::new(storage.addr())).ok()?;
+        crate::base::task_text(&name).ok()
     }
 
     fn save(&self, storage: u64, same: bool) -> Answer {
@@ -224,7 +223,12 @@ impl Embedded {
                     // The object's own data, which only its server knows.
                     invoke!(own.addr(), IStorageVtbl.copy_to(0u32, 0u64, 0u64, storage))?;
                 }
-                object::check(stamps::WriteOleStg(narrow(storage), 0, 0, 0))?;
+                object::check(crate::stamps::WriteOleStg(
+                    GuestPtr::new(storage),
+                    GuestPtr::null(),
+                    0,
+                    GuestPtr::null(),
+                ))?;
             }
             Kind::Link => {
                 self.refresh_automatic()?;

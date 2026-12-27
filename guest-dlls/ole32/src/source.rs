@@ -1,5 +1,5 @@
-//! Where a compound file's bytes are (D1318): a file, or the program's
-//! `ILockBytes`.
+//! Where a compound file's bytes are (D1318, D1482): a file, or the
+//! program's `ILockBytes`.
 //!
 //! Those who have the same bytes open take turns with locks on the bytes a
 //! compound file keeps unused for that ([MS-CFB] 2.6.1 calls it the range
@@ -12,23 +12,22 @@
 //! not documented, so that these are minwine's own.
 
 use com::hr;
-use guest_common::invoke;
-use guest_common::object::Com;
-use guest_common::ptr::Arg64;
-use nt_types::abi::{ILockBytesVtbl, Overlapped, StatStg};
+use guest_common::com::{Com, ILockBytes};
+use guest_common::handle::FileHandle;
+use guest_common::object::check;
+use nt_types::abi::{Overlapped, StatStg};
 use ole_core::Bytes;
 use ole_core::cfb::RANGE_LOCK;
 
-use crate::base::{Vector, copied, text, with_nul};
+use crate::base::{Vector, Wide, copied, place, taken, text};
 use crate::imports::{self as k, CoTaskBlock};
-use crate::ptr::addr_of;
+use crate::ptr::{GuestPtr, start_of, start_of_mut};
 
 pub const GENERIC_READ: u32 = 0x8000_0000;
 pub const GENERIC_WRITE: u32 = 0x4000_0000;
 const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
 const FILE_FLAG_NO_BUFFERING: u32 = 0x2000_0000;
 const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
-const INVALID_HANDLE: u64 = nt_types::wide_s(nt_types::narrow(u64::MAX));
 
 /// `CreateFile`'s dispositions.
 pub const CREATE_NEW: u32 = 1;
@@ -70,20 +69,20 @@ fn last() -> u32 {
     stg_error(k::GetLastError())
 }
 
-/// A file handle, closed with the value.
+/// A file of this value's own, closed with it.
 #[derive(Debug)]
-pub struct Handle(u64);
+struct Opened(FileHandle);
 
-impl Drop for Handle {
+impl Drop for Opened {
     fn drop(&mut self) {
-        k::CloseHandle(self.0);
+        k::CloseHandle(self.0.into());
     }
 }
 
 /// An open file and its full path.
 #[derive(Debug)]
 pub struct Disk {
-    handle: Handle,
+    file: Opened,
     pub path: Vector<u16>,
     /// Others may have the file open too.
     shared: bool,
@@ -111,13 +110,13 @@ pub struct How {
 }
 
 pub fn full_path(name: &[u16]) -> Result<Vector<u16>, u32> {
-    let name = with_nul(name)?;
+    let name = Wide::of(name)?;
     let mut n = 260u32;
     loop {
         let mut buf = copied(&[0u16; 0])?;
         buf.try_reserve(n as usize).map_err(|_| hr::STG_E_INSUFFICIENTMEMORY)?;
         buf.resize(n as usize, 0);
-        let got = k::GetFullPathNameW(name.as_ptr() as u64, n, buf.as_mut_ptr() as u64, 0);
+        let got = k::GetFullPathNameW(name.ptr(), n, start_of_mut(&mut buf), GuestPtr::null());
         if got == 0 {
             return Err(last());
         }
@@ -132,30 +131,38 @@ pub fn full_path(name: &[u16]) -> Result<Vector<u16>, u32> {
 /// A new name for a temporary file, in the user's directory for them.
 pub fn temporary() -> Result<Vector<u16>, u32> {
     let mut dir = [0u16; 262];
-    let n = k::GetTempPathW(262, addr_of(&mut dir));
+    let n = k::GetTempPathW(262, start_of_mut(&mut dir));
     if n == 0 || n > 261 {
         return Err(hr::STG_E_PATHNOTFOUND);
     }
     let mut name = [0u16; 262];
-    let mut prefix = [0x7E, 0x44, 0x46, 0]; // "~DF"
-    if k::GetTempFileNameW(addr_of(&mut dir), addr_of(&mut prefix), 0, addr_of(&mut name)) == 0 {
+    let prefix = Wide::from_str("~DF")?;
+    if k::GetTempFileNameW(start_of(&dir), prefix.ptr(), 0, start_of_mut(&mut name)) == 0 {
         return Err(last());
     }
-    text(addr_of(&mut name))
+    text(start_of(&name))
 }
 
 impl Disk {
     pub fn open(name: &[u16], how: How) -> Result<Disk, u32> {
         let path = full_path(name)?;
-        let named = with_nul(&path)?;
+        let named = Wide::of(&path)?;
         let delete = if how.delete { FILE_FLAG_DELETE_ON_CLOSE } else { 0 };
         let direct = if how.unbuffered { FILE_FLAG_NO_BUFFERING } else { 0 };
         let flags = FILE_ATTRIBUTE_NORMAL | delete | direct;
-        let h = k::CreateFileW(named.as_ptr() as u64, how.access, how.share, 0, how.disposition, flags, 0);
-        if h == INVALID_HANDLE || h == u64::MAX || h == u64::from(u32::MAX) {
+        let file = k::CreateFileW(
+            named.ptr(),
+            how.access,
+            how.share,
+            GuestPtr::null(),
+            how.disposition,
+            flags,
+            FileHandle::NULL,
+        );
+        if file.is_invalid() {
             return Err(last());
         }
-        let d = Disk { handle: Handle(h), path, shared: how.others == Others::Readers, locked: false };
+        let d = Disk { file: Opened(file), path, shared: how.others == Others::Readers, locked: false };
         let alone = if how.others == Others::Nobody { LOCKFILE_EXCLUSIVE_LOCK } else { 0 };
         if how.others != Others::Any
             && let Err(e) = d.lock_byte(READERS, alone | LOCKFILE_FAIL_IMMEDIATELY)
@@ -169,13 +176,13 @@ impl Disk {
     }
 
     fn lock_byte(&self, at: u64, flags: u32) -> Result<(), u32> {
-        let mut o = Overlapped { offset: at as u32, offset_high: (at >> 32) as u32, ..Default::default() };
-        if k::LockFileEx(self.handle.0, flags, 0, 1, 0, addr_of(&mut o)) == 0 { Err(last()) } else { Ok(()) }
+        let mut o = place_in_file(at);
+        if k::LockFileEx(self.file.0, flags, 0, 1, 0, GuestPtr::of(&mut o)) == 0 { Err(last()) } else { Ok(()) }
     }
 
     fn unlock_byte(&self, at: u64) {
-        let mut o = Overlapped { offset: at as u32, offset_high: (at >> 32) as u32, ..Default::default() };
-        k::UnlockFileEx(self.handle.0, 0, 1, 0, addr_of(&mut o));
+        let mut o = place_in_file(at);
+        k::UnlockFileEx(self.file.0, 0, 1, 0, GuestPtr::of(&mut o));
     }
 
     /// For `STGM_PRIORITY`: nobody saves to the file until it is closed.
@@ -184,28 +191,29 @@ impl Disk {
     }
 
     fn seek(&self, to: u64) -> Result<(), u32> {
-        if k::SetFilePointerEx(self.handle.0, to, 0, 0) == 0 { Err(last()) } else { Ok(()) }
+        if k::SetFilePointerEx(self.file.0, to, GuestPtr::null(), 0) == 0 { Err(last()) } else { Ok(()) }
     }
 
     /// The file's times: created, accessed, written.
     pub fn times(&self) -> [u64; 3] {
         let mut t = [0u64; 3];
-        let at = addr_of(&mut t);
-        k::GetFileTime(self.handle.0, at, at + 8, at + 16);
+        let at = start_of_mut(&mut t);
+        k::GetFileTime(self.file.0, at, at.add(1), at.add(2));
         t
     }
 
+    /// `SetFileTime`, a `None` left as it is.
     pub fn set_times(&self, t: [Option<u64>; 3]) -> Result<(), u32> {
-        set_times(self.handle.0, t)
+        let mut v = t.map(Option::unwrap_or_default);
+        let at = start_of_mut(&mut v);
+        let place = |i: usize| if t[i].is_some() { at.add(i) } else { GuestPtr::null() };
+        if k::SetFileTime(self.file.0, place(0), place(1), place(2)) == 0 { Err(last()) } else { Ok(()) }
     }
 }
 
-/// `SetFileTime`, a `None` left as it is.
-fn set_times(h: u64, t: [Option<u64>; 3]) -> Result<(), u32> {
-    let mut v = t.map(Option::unwrap_or_default);
-    let at = |i: usize, v: &mut [u64; 3]| if t[i].is_some() { addr_of(v) + 8 * i as u64 } else { 0 };
-    let (c, a, m) = (at(0, &mut v), at(1, &mut v), at(2, &mut v));
-    if k::SetFileTime(h, c, a, m) == 0 { Err(last()) } else { Ok(()) }
+/// Byte `at` of a file, as the functions that lock one take it.
+fn place_in_file(at: u64) -> Overlapped {
+    Overlapped { offset: at as u32, offset_high: (at >> 32) as u32, ..Default::default() }
 }
 
 impl Bytes for Disk {
@@ -215,7 +223,8 @@ impl Bytes for Disk {
         while done < buf.len() {
             let n = (buf.len() - done).min(1 << 30) as u32;
             let mut got = 0u32;
-            if k::ReadFile(self.handle.0, buf[done..].as_mut_ptr() as u64, n, addr_of(&mut got), 0) == 0 {
+            let to = start_of_mut(&mut buf[done..]);
+            if k::ReadFile(self.file.0, to, n, GuestPtr::of(&mut got), GuestPtr::null()) == 0 {
                 return Err(last());
             }
             if got == 0 {
@@ -231,7 +240,7 @@ impl Bytes for Disk {
         for part in data.chunks(1 << 30) {
             let mut put = 0u32;
             let n = part.len() as u32;
-            if k::WriteFile(self.handle.0, part.as_ptr() as u64, n, addr_of(&mut put), 0) == 0 {
+            if k::WriteFile(self.file.0, start_of(part), n, GuestPtr::of(&mut put), GuestPtr::null()) == 0 {
                 return Err(last());
             }
             if put != n {
@@ -243,16 +252,16 @@ impl Bytes for Disk {
 
     fn size(&mut self) -> Result<u64, u32> {
         let mut n = 0u64;
-        if k::GetFileSizeEx(self.handle.0, addr_of(&mut n)) == 0 { Err(last()) } else { Ok(n) }
+        if k::GetFileSizeEx(self.file.0, GuestPtr::of(&mut n)) == 0 { Err(last()) } else { Ok(n) }
     }
 
     fn set_size(&mut self, size: u64) -> Result<(), u32> {
         self.seek(size)?;
-        if k::SetEndOfFile(self.handle.0) == 0 { Err(last()) } else { Ok(()) }
+        if k::SetEndOfFile(self.file.0) == 0 { Err(last()) } else { Ok(()) }
     }
 
     fn flush(&mut self) -> Result<(), u32> {
-        if k::FlushFileBuffers(self.handle.0) == 0 { Err(last()) } else { Ok(()) }
+        if k::FlushFileBuffers(self.file.0) == 0 { Err(last()) } else { Ok(()) }
     }
 
     fn lock(&mut self, alone: bool) -> Result<(), u32> {
@@ -284,10 +293,15 @@ impl Bytes for Disk {
     }
 }
 
+/// The name in a `STATSTG` that a method filled in: it is ole32's to free.
+pub fn stat_name(st: &StatStg) -> Option<CoTaskBlock> {
+    taken::<u16>(GuestPtr::new(nt_types::wide(st.name)))
+}
+
 /// The program's `ILockBytes`.
 #[derive(Debug)]
 pub struct Program {
-    bytes: Com,
+    bytes: Com<ILockBytes>,
     /// Others may have a storage in it too.
     shared: bool,
     locked: bool,
@@ -300,13 +314,13 @@ impl Drop for Program {
 }
 
 impl Program {
-    pub fn new(bytes: Com, shared: bool) -> Self {
+    pub fn new(bytes: Com<ILockBytes>, shared: bool) -> Self {
         Program { bytes, shared, locked: false }
     }
 
     fn stat(&self, flag: u32) -> Result<StatStg, u32> {
         let mut st = StatStg::default();
-        invoke!(self.bytes.addr(), ILockBytesVtbl.stat(addr_of(&mut st), flag))?;
+        check(self.bytes.ptr().stat(GuestPtr::of(&mut st), flag))?;
         Ok(st)
     }
 }
@@ -318,7 +332,7 @@ impl Bytes for Program {
         if !self.shared || self.stat(1)?.locks_supported & LOCK_ONLYONCE == 0 {
             return Ok(());
         }
-        match invoke!(self.bytes.addr(), ILockBytesVtbl.lock_region(Arg64(SAVING), Arg64(1), LOCK_ONLYONCE)) {
+        match check(self.bytes.ptr().lock_region(SAVING, 1, LOCK_ONLYONCE)) {
             Ok(_) => self.locked = true,
             Err(hr::STG_E_LOCKVIOLATION) => return Err(hr::STG_E_LOCKVIOLATION),
             Err(_) => {}
@@ -329,7 +343,7 @@ impl Bytes for Program {
     fn unlock(&mut self) {
         if core::mem::take(&mut self.locked) {
             // It is the program's to say what a failure means.
-            let _ = invoke!(self.bytes.addr(), ILockBytesVtbl.unlock_region(Arg64(SAVING), Arg64(1), LOCK_ONLYONCE));
+            let _ = self.bytes.ptr().unlock_region(SAVING, 1, LOCK_ONLYONCE);
         }
     }
 
@@ -338,8 +352,8 @@ impl Bytes for Program {
         while done < buf.len() {
             let n = (buf.len() - done).min(1 << 30) as u32;
             let mut got = 0u32;
-            let to = buf[done..].as_mut_ptr() as u64;
-            invoke!(self.bytes.addr(), ILockBytesVtbl.read_at(Arg64(at + done as u64), to, n, addr_of(&mut got)))?;
+            let to = start_of_mut(&mut buf[done..]);
+            check(self.bytes.ptr().read_at(at + done as u64, to, n, GuestPtr::of(&mut got)))?;
             if got == 0 {
                 break;
             }
@@ -353,8 +367,8 @@ impl Bytes for Program {
         while done < data.len() {
             let n = (data.len() - done).min(1 << 30) as u32;
             let mut put = 0u32;
-            let from = data[done..].as_ptr() as u64;
-            invoke!(self.bytes.addr(), ILockBytesVtbl.write_at(Arg64(at + done as u64), from, n, addr_of(&mut put)))?;
+            let from = start_of(&data[done..]);
+            check(self.bytes.ptr().write_at(at + done as u64, from, n, GuestPtr::of(&mut put)))?;
             if put == 0 {
                 return Err(hr::STG_E_WRITEFAULT);
             }
@@ -368,11 +382,11 @@ impl Bytes for Program {
     }
 
     fn set_size(&mut self, size: u64) -> Result<(), u32> {
-        invoke!(self.bytes.addr(), ILockBytesVtbl.set_size(Arg64(size))).map(|_| ())
+        check(self.bytes.ptr().set_size(size)).map(|_| ())
     }
 
     fn flush(&mut self) -> Result<(), u32> {
-        invoke!(self.bytes.addr(), ILockBytesVtbl.flush()).map(|_| ())
+        check(self.bytes.ptr().flush()).map(|_| ())
     }
 }
 
@@ -409,9 +423,7 @@ impl Source {
             return Ok(Some(copied(&d.path)?));
         }
         let Source::Program(p) = self else { return Ok(None) };
-        let name = nt_types::wide(p.stat(0)?.name);
-        let Some(owned) = CoTaskBlock::from_raw(name) else { return Ok(None) };
-        text(owned.addr()).map(Some)
+        stat_name(&p.stat(0)?).map(|name| text(place(&name))).transpose()
     }
 
     /// The times of the file: created, accessed, written.
@@ -450,8 +462,8 @@ impl Bytes for Source {
 
 /// Remove a file that could not be finished.
 pub fn remove(path: &[u16]) {
-    if let Ok(p) = with_nul(path) {
-        k::DeleteFileW(p.as_ptr() as u64);
+    if let Ok(p) = Wide::of(path) {
+        k::DeleteFileW(p.ptr());
     }
 }
 

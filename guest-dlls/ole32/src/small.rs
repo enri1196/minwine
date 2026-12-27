@@ -3,6 +3,7 @@
 
 use com::guid::IID_IFOREGROUNDTRANSFER;
 use com::hr;
+use guest_common::handle::{HModule, Handle};
 use guest_common::invoke;
 use guest_common::object::{code, query};
 use nt_types::abi::IForegroundTransferVtbl;
@@ -73,9 +74,9 @@ pub extern "system" fn CoFileTimeToDosDateTime(from: Ptr, date: Ptr, time: Ptr) 
 /// `HINSTANCE CoLoadLibrary(LPOLESTR lpszLibName, BOOL bAutoFree)`:
 /// `LoadLibraryEx`, here with the DLL's own folder first (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn CoLoadLibrary(name: Ptr, _auto_free: u32) -> u64 {
+pub extern "system" fn CoLoadLibrary(name: GuestPtr<u16>, _auto_free: u32) -> HModule {
     const LOAD_WITH_ALTERED_SEARCH_PATH: u32 = 8;
-    k::LoadLibraryExW(wide(name), 0, LOAD_WITH_ALTERED_SEARCH_PATH)
+    k::LoadLibraryExW(name, Handle::NULL, LOAD_WITH_ALTERED_SEARCH_PATH)
 }
 
 /// `void CoFreeLibrary(HINSTANCE hInst)`

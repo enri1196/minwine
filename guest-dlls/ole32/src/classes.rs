@@ -6,9 +6,9 @@ use guest_common::object::{self, Answer, OK, read_guid, write_guid};
 use nt_types::Ptr;
 use nt_types::abi::FormatEtc;
 
-use crate::base::{self, HEAP, Vector, give, push, task_text, with_nul};
 use crate::enums::{Format, Verb};
 use crate::imports as k;
+use crate::old::base::{self, HEAP, Vector, give, push, task_text};
 use crate::parse::class_of_text;
 use crate::ptr;
 use crate::reg::{self, Key, class_path};
@@ -206,7 +206,7 @@ pub fn formats(clsid: &[u8; 16], direction: u32) -> Result<Vector<Format>, u32> 
         }
         let cf = match number(name) {
             Some(n) => n as u32,
-            None => k::RegisterClipboardFormatW(with_nul(name)?.as_ptr() as u64),
+            None => k::RegisterClipboardFormatW(crate::base::Wide::of(name)?.ptr()),
         };
         let cf_format = u16::try_from(cf).ok().filter(|&c| c != 0).ok_or(hr::REGDB_E_INVALIDVALUE)?;
         let etc = FormatEtc { cf_format, aspect: aspect as u32, lindex: -1, tymed: tymed as u32, ..Default::default() };

@@ -14,13 +14,13 @@ use ole_core::Bytes;
 use ole_core::moniker::{self as wire, Pattern};
 use ole_core::path::{is_absolute, same_text};
 
-use crate::base::{self, HEAP, give, text, with_nul, zeroed};
 use crate::imports::{self as k, ProcessHeap};
+use crate::old::base::{self, HEAP, give, text, with_nul, zeroed};
+use crate::old::stamps::{class_in_stream, class_of_storage};
+use crate::old::storage::{is_storage, open_storage};
 use crate::ptr::{self, addr_of};
 use crate::reg::{Key, ascii};
 use crate::source::{Disk, GENERIC_READ, How, OPEN_EXISTING, Others};
-use crate::stamps::{class_in_stream, class_of_storage};
-use crate::storage::{is_storage, open_storage};
 use crate::{bind, embed, moniker};
 
 const NULL_CLASS: [u8; 16] = [0; 16];
@@ -471,7 +471,7 @@ pub extern "system" fn OleSaveToStream(object: Ptr, stream: Ptr) -> u32 {
         }
         let mut clsid = NULL_CLASS;
         invoke!(object, IPersistStreamVtbl.get_class_id(addr_of(&mut clsid)))?;
-        crate::storage::write_all(stream, &clsid)?;
+        crate::old::storage::write_all(stream, &clsid)?;
         invoke!(object, IPersistStreamVtbl.save(stream, 1u32))
     };
     object::code(run())

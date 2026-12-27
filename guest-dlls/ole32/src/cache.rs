@@ -28,7 +28,6 @@ use ole_core::picture;
 use crate::advise::{
     ADVF_DATAONSTOP, ADVF_NODATA, ADVF_ONLYONCE, ADVF_PRIMEFIRST, ADVFCACHE_ONSAVE, Stat, clear, tell,
 };
-use crate::base::{HEAP, Vector, copied, enumerate, give, push, to_bytes};
 use crate::clipboard::asked;
 use crate::enums::Format;
 use crate::imports::{CoTaskBlock, ProcessHeap};
@@ -37,8 +36,9 @@ use crate::medium::{
     self, CF_BITMAP, CF_DIB, CF_ENHMETAFILE, CF_METAFILEPICT, Flat, HGLOBAL, ISTORAGE, ISTREAM, Medium,
 };
 use crate::metafile::{self, Place};
+use crate::old::base::{HEAP, Vector, copied, enumerate, give, push, to_bytes};
+use crate::old::stamps;
 use crate::ptr::{self, GuestPtr, Monitor, addr_of};
-use crate::stamps;
 
 const READ: u32 = doc::STGM_READ | doc::STGM_SHARE_EXCLUSIVE;
 /// A static object's picture, as a file.
@@ -793,7 +793,7 @@ fn node_of(i: u32, p: &Presentation<'_>) -> Result<Node, u32> {
     };
     let device = p.target.map(|t| {
         let mut d = copied(&(t.len() as u32 + 4).to_le_bytes())?;
-        crate::base::append(&mut d, t).map(|()| d)
+        crate::old::base::append(&mut d, t).map(|()| d)
     });
     let cf_format = u16::try_from(cf).map_err(|_| hr::DV_E_CLIPFORMAT)?;
     let etc =
@@ -1029,10 +1029,10 @@ fn palette_of(dib: &[u8]) -> Result<Option<CoTaskBlock>, u32> {
     }
     let n = colours.len() / 4;
     let mut log = copied(&VERSION.to_le_bytes())?;
-    crate::base::append(&mut log, &(n as u16).to_le_bytes())?;
+    crate::old::base::append(&mut log, &(n as u16).to_le_bytes())?;
     for c in colours.as_chunks::<4>().0 {
         // An RGBQUAD is blue, green, red; a PALETTEENTRY the other way.
-        crate::base::append(&mut log, &[c[2], c[1], c[0], 0])?;
+        crate::old::base::append(&mut log, &[c[2], c[1], c[0], 0])?;
     }
     let b = CoTaskBlock::new(log.len() as u64).ok_or(hr::E_OUTOFMEMORY)?;
     ptr::copy(b.addr(), log.as_ptr() as u64, log.len() as u64);

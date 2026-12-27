@@ -12,13 +12,15 @@ use nt_types::abi::{
 use nt_types::{Ptr, SPtr, narrow, wide};
 use ole_core::{dib::Dib, doc};
 
-use crate::base::{Vector, copied};
+use crate::handle::HGlobal;
 use crate::imports::{self as k, GlobalBlock};
 use crate::lockbytes::{CreateILockBytesOnHGlobal, GetHGlobalFromILockBytes};
 use crate::metafile;
+use crate::old::base::{Vector, copied};
+use crate::old::stamps;
 use crate::ptr::{self, GuestPtr, addr_of};
-use crate::stamps;
 use crate::storage::{StgCreateDocfileOnILockBytes, StgOpenStorageOnILockBytes};
+use guest_common::handle::{HModule, Handle};
 
 pub const HGLOBAL: u32 = 1;
 pub const ISTREAM: u32 = 4;
@@ -57,10 +59,10 @@ pub fn gdi(name: &[u8]) -> Option<u64> {
     }
     let at = addr_of(&mut dll);
     let m = match k::GetModuleHandleW(at) {
-        0 => k::LoadLibraryExW(at, 0, LOAD_LIBRARY_SEARCH_SYSTEM32),
-        m => m,
+        0 => k::LoadLibraryExW(GuestPtr::new(at), Handle::NULL, LOAD_LIBRARY_SEARCH_SYSTEM32),
+        m => HModule::from_wide(m),
     };
-    let f = if m == 0 { 0 } else { k::GetProcAddress(m, name.as_ptr() as u64) };
+    let f = if m.is_null() { 0 } else { k::GetProcAddress(m, ptr::start_of(name)) };
     if f == 0 {
         static NOTED: AtomicBool = AtomicBool::new(false);
         if !NOTED.swap(true, Ordering::Relaxed) {
@@ -109,7 +111,8 @@ fn metafile_of(p: u64, n: u64) -> u64 {
 
 /// Run `f` with the address and size of the bytes of the global block `h`.
 pub fn with_global<R>(h: u64, f: impl FnOnce(u64, u64) -> R) -> Result<R, u32> {
-    let p = if h == 0 { 0 } else { k::GlobalLock(h) };
+    let h = HGlobal::from_wide(h);
+    let p = if h.is_null() { 0 } else { k::GlobalLock(h).addr() };
     if p == 0 {
         return Err(hr::DV_E_STGMEDIUM);
     }
@@ -164,7 +167,7 @@ fn duplicate_bitmap(h: u64) -> Result<u64, u32> {
     }
     let size = u64::from(b.width_bytes.unsigned_abs()) * u64::from(b.height.unsigned_abs()) * u64::from(b.planes);
     let size = u32::try_from(size).map_err(|_| hr::E_OUTOFMEMORY)?;
-    let mut bits = crate::base::zeroed(size as usize)?;
+    let mut bits = crate::old::base::zeroed(size as usize)?;
     let at = bits.as_mut_ptr() as u64;
     if ptr::call3(need(b"GetBitmapBits\0")?, h, u64::from(size), at) as u32 != size {
         return Err(hr::DV_E_STGMEDIUM);
@@ -182,7 +185,7 @@ fn duplicate_palette(h: u64) -> Result<u64, u32> {
     if ptr::call3(need(b"GetObjectW\0")?, h, 2, addr_of(&mut count)) as u32 != 2 || count == 0 {
         return Err(hr::DV_E_STGMEDIUM);
     }
-    let mut log = crate::base::copied(&[VERSION, count])?;
+    let mut log = crate::old::base::copied(&[VERSION, count])?;
     log.try_reserve_exact(usize::from(count) * 2).map_err(|_| hr::E_OUTOFMEMORY)?;
     log.resize(2 + usize::from(count) * 2, 0);
     let entries = log[2..].as_mut_ptr() as u64;
@@ -194,16 +197,17 @@ fn duplicate_palette(h: u64) -> Result<u64, u32> {
 
 /// The storage as a compound file, in a new global block.
 fn storage_image(storage: u64) -> Result<u64, u32> {
-    let bytes = received(|p| check(CreateILockBytesOnHGlobal(0, 0, narrow(p))))?;
-    let mut h: Ptr = 0;
+    let bytes = received(|p| check(CreateILockBytesOnHGlobal(HGlobal::NULL, 0, GuestPtr::new(p))))?;
+    let mut h = HGlobal::NULL;
     let made = (|| {
         let mode = PRIVATE | doc::STGM_CREATE;
-        let to = received(|p| check(StgCreateDocfileOnILockBytes(narrow(bytes.addr()), mode, 0, narrow(p))))?;
+        let to =
+            received(|p| check(StgCreateDocfileOnILockBytes(GuestPtr::new(bytes.addr()), mode, 0, GuestPtr::new(p))))?;
         invoke!(storage, IStorageVtbl.copy_to(0u32, 0u64, 0u64, &to))?;
         invoke!(to.addr(), IStorageVtbl.commit(0u32))
     })();
-    check(GetHGlobalFromILockBytes(narrow(bytes.addr()), narrow(addr_of(&mut h))))?;
-    let h = GlobalBlock::from_raw(wide(h)).ok_or(hr::E_OUTOFMEMORY)?;
+    check(GetHGlobalFromILockBytes(GuestPtr::new(bytes.addr()), GuestPtr::of(&mut h)))?;
+    let h = GlobalBlock::from_raw(h.wide()).ok_or(hr::E_OUTOFMEMORY)?;
     made?;
     Ok(h.into_raw())
 }
@@ -293,7 +297,7 @@ fn dib_of(h: u64) -> Result<Vector<u8>, u32> {
         ..Default::default()
     };
     let at = head.size as usize;
-    let mut dib = crate::base::zeroed(at + size as usize)?;
+    let mut dib = crate::old::base::zeroed(at + size as usize)?;
     let screen = Screen::get()?;
     let bits = dib[at..].as_mut_ptr() as u64;
     let get = ptr::GuestFn::<GetDiBits>::new(need(b"GetDIBits\0")?);
@@ -445,9 +449,13 @@ impl Medium {
             copy.into_raw();
             return Ok(Medium::of(ISTREAM, s.into_raw()));
         }
-        let bytes = received(|p| check(CreateILockBytesOnHGlobal(narrow(copy.addr()), 1, narrow(p))))?;
+        let bytes =
+            received(|p| check(CreateILockBytesOnHGlobal(HGlobal::from_wide(copy.addr()), 1, GuestPtr::new(p))))?;
         copy.into_raw();
-        let s = received(|p| check(StgOpenStorageOnILockBytes(narrow(bytes.addr()), 0, PRIVATE, 0, 0, narrow(p))))?;
+        let s = received(|p| {
+            let (bytes, none) = (GuestPtr::new(bytes.addr()), GuestPtr::null());
+            check(StgOpenStorageOnILockBytes(bytes, none, PRIVATE, GuestPtr::null(), 0, GuestPtr::new(p)))
+        })?;
         Ok(Medium::of(ISTORAGE, s.into_raw()))
     }
 
@@ -483,7 +491,7 @@ impl Medium {
                 })?
             })?,
             (HGLOBAL, ISTREAM) => {
-                with_global(self.handle(), |p, n| crate::storage::write_all(place, ptr::bytes(p, n as usize)))??;
+                with_global(self.handle(), |p, n| crate::old::storage::write_all(place, ptr::bytes(p, n as usize)))??;
                 Ok(())
             }
             (ISTORAGE, ISTORAGE) => {

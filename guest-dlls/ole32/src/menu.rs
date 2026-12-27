@@ -7,9 +7,9 @@ use guest_common::object::code;
 use nt_types::abi::{Accel, IOleInPlaceFrameVtbl, Msg, OleInPlaceFrameInfo};
 use nt_types::{Ptr, SPtr, wide, wide_s};
 
-use crate::base::{self, HEAP, Vector, push};
 use crate::imports::{self as k, GlobalBlock};
 use crate::medium::{GMEM_MOVEABLE, new_global, with_global};
+use crate::old::base::{self, HEAP, Vector, push};
 use crate::ptr::{self, GuestPtr, Monitor};
 
 const GWLP_WNDPROC: i32 = -4;

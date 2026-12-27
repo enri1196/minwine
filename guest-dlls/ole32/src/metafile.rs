@@ -6,8 +6,8 @@ use nt_types::abi::MetafilePict;
 use nt_types::{narrow, wide};
 use ole_core::picture;
 
-use crate::base::{Vector, zeroed};
 use crate::medium::{CF_ENHMETAFILE, Flat, GMEM_MOVEABLE, Screen, free_gdi, need, new_global, with_global};
+use crate::old::base::{Vector, zeroed};
 use crate::ptr::{self, GuestPtr, addr_of};
 
 const MM_ANISOTROPIC: i32 = 8;
@@ -209,7 +209,7 @@ fn stretched(data: &[u8], size: [u32; 2], place: &Place) -> Result<bool, u32> {
 /// are invalid (native run r2).
 fn nested(data: &[u8], size: [u32; 2], place: &Place) -> Result<bool, u32> {
     let window = place.window.ok_or(hr::E_INVALIDARG)?;
-    let mf = windows_of(&picture::nested(&crate::base::HEAP, data, size, place.to, window)?)?;
+    let mf = windows_of(&picture::nested(&crate::old::base::HEAP, data, size, place.to, window)?)?;
     let play = need(b"PlayMetaFile\0")?;
     saved(place.dc, || Ok(ptr::call2(play, place.dc, mf.h) as u32 != 0))
 }

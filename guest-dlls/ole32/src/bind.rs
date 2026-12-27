@@ -17,8 +17,8 @@ use nt_types::abi::{BindOpts, FileTime, IBindCtxVtbl, IEnumVtbl, IMonikerVtbl, I
 use ole_core::doc;
 use ole_core::path::same_text;
 
-use crate::base::{self, HEAP, Vector, give, push, text};
 use crate::imports::{self as k, ProcessHeap};
+use crate::old::base::{self, HEAP, Vector, give, push, text};
 use crate::ptr::{self, GuestPtr, Monitor, addr_of};
 
 /// `CLSCTX_SERVER`.

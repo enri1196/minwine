@@ -1,14 +1,16 @@
 //! What every part of ole32 uses: vectors on the process heap, the
-//! program's texts, and the lists enumerators go through.
+//! program's texts and buffers, and the lists enumerators go through.
 
 use alloc::vec::Vec;
+use core::hint::black_box;
 
 use com::hr;
-use guest_common::object::{self, Answer, Com, Item};
+use guest_common::com::{Com, Interface};
+use guest_common::object::{self, Answer, Class, Item, inner_vtable};
 use nt_types::Ptr;
 
 use crate::imports::{self as k, CoTaskBlock, ProcessHeap};
-use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::ptr::{GuestPtr, GuestSlice, start_of, start_of_mut};
 
 pub const HEAP: ProcessHeap = ProcessHeap::new();
 /// A vector on the process heap.
@@ -40,32 +42,77 @@ pub fn zeroed(n: usize) -> Result<Vector<u8>, u32> {
     Ok(v)
 }
 
-/// The program's text at `p`, without its NUL; unaligned texts too.
-pub fn text(p: u64) -> Result<Vector<u16>, u32> {
-    let n = ptr::wcslen(p);
+// ------------------------------------------------------------ texts
+
+/// The program's text at `p`, without its NUL; unaligned texts too. Each unit
+/// is read once, so the program can change it meanwhile without harm.
+pub fn text(p: GuestPtr<u16>) -> Result<Vector<u16>, u32> {
     let mut v = Vec::new_in(HEAP);
-    v.try_reserve_exact(n).map_err(|_| hr::E_OUTOFMEMORY)?;
-    v.extend(array::<u16>(p, n).iter());
-    Ok(v)
+    let mut at = p;
+    loop {
+        match at.read() {
+            0 => return Ok(v),
+            c => push(&mut v, c)?,
+        }
+        at = at.add(1);
+    }
 }
 
-/// The text and a NUL, for a call that takes an address.
-pub fn with_nul(s: &[u16]) -> Result<Vector<u16>, u32> {
-    let mut v = Vec::new_in(HEAP);
-    v.try_reserve_exact(s.len() + 1).map_err(|_| hr::E_OUTOFMEMORY)?;
-    v.extend_from_slice(s);
-    v.push(0);
-    Ok(v)
+/// A text with a NUL at its end, for a call that takes a pointer to one.
+#[derive(Debug)]
+pub struct Wide(Vector<u16>);
+
+impl Wide {
+    pub fn of(s: &[u16]) -> Result<Wide, u32> {
+        let mut v = Vec::new_in(HEAP);
+        v.try_reserve_exact(s.len() + 1).map_err(|_| hr::E_OUTOFMEMORY)?;
+        v.extend_from_slice(s);
+        v.push(0);
+        Ok(Wide(v))
+    }
+
+    pub fn from_str(s: &str) -> Result<Wide, u32> {
+        let mut v = Vec::new_in(HEAP);
+        s.encode_utf16().chain([0]).try_for_each(|c| push(&mut v, c))?;
+        Ok(Wide(v))
+    }
+
+    pub fn ptr(&self) -> GuestPtr<u16> {
+        start_of(&self.0)
+    }
+
+    /// The text without its NUL.
+    pub fn units(&self) -> &[u16] {
+        &self.0[..self.0.len() - 1]
+    }
 }
 
-/// The program's `n` `T`s at `p`.
-pub fn array<T>(p: u64, n: usize) -> GuestSlice<T> {
-    GuestSlice::new(GuestPtr::new(p), n)
+/// A copy of the text for the program, which frees it with `CoTaskMemFree`.
+pub fn task_text(s: &[u16]) -> Result<CoTaskBlock, u32> {
+    CoTaskBlock::from_units(s.iter().copied()).ok_or(hr::E_OUTOFMEMORY)
 }
 
-/// A copy of the text the program frees with `CoTaskMemFree`.
-pub fn task_text(s: &[u16]) -> Result<u64, u32> {
-    Ok(CoTaskBlock::from_units(s.iter().copied()).ok_or(hr::E_OUTOFMEMORY)?.into_raw())
+/// A copy of `b` for the program, as [`task_text`]'s; of no bytes, an empty
+/// block.
+pub fn task_bytes(b: &[u8]) -> Result<CoTaskBlock, u32> {
+    let block = CoTaskBlock::new(b.len().max(1) as u64).ok_or(hr::E_OUTOFMEMORY)?;
+    GuestSlice::new(place(&block), b.len()).copy_from(b);
+    Ok(block)
+}
+
+/// Where the block is, whose contents are a `T`.
+pub fn place<T>(block: &CoTaskBlock) -> GuestPtr<T> {
+    GuestPtr::new(block.addr())
+}
+
+/// The block is the program's from now on.
+pub fn handed<T>(block: CoTaskBlock) -> GuestPtr<T> {
+    GuestPtr::new(block.into_raw())
+}
+
+/// The block at `p` is ole32's from now on, which frees it; `None` for NULL.
+pub fn taken<T>(p: GuestPtr<T>) -> Option<CoTaskBlock> {
+    CoTaskBlock::from_raw(p.addr())
 }
 
 /// `s` in code page `cp`; a character it does not have is its default one.
@@ -74,9 +121,12 @@ pub fn to_bytes(cp: u32, s: &[u16]) -> Result<Vector<u8>, u32> {
     if len == 0 {
         return zeroed(0);
     }
-    let call = |out: u64, room: i32| k::WideCharToMultiByte(cp, 0, s.as_ptr() as u64, len, out, room, 0, 0);
-    let mut v = zeroed(call(0, 0).max(0) as usize)?;
-    let n = call(v.as_mut_ptr() as u64, v.len() as i32);
+    let none = GuestPtr::null();
+    let call =
+        |out, room| k::WideCharToMultiByte(cp, 0, start_of(s), len, out, room, GuestPtr::null(), GuestPtr::null());
+    let mut v = zeroed(call(none, 0).max(0) as usize)?;
+    let room = v.len() as i32;
+    let n = call(start_of_mut(&mut v), room);
     if n <= 0 {
         return Err(last_error());
     }
@@ -91,20 +141,20 @@ pub fn to_units(cp: u32, s: &[u8]) -> Result<Vector<u16>, u32> {
     if len == 0 {
         return Ok(v);
     }
-    let call = |out: u64, room: i32| k::MultiByteToWideChar(cp, 0, s.as_ptr() as u64, len, out, room);
-    let n = call(0, 0);
+    let call = |out, room| k::MultiByteToWideChar(cp, 0, start_of(s), len, out, room);
+    let n = call(GuestPtr::null(), 0);
     if n <= 0 {
         return Err(last_error());
     }
     v.try_reserve_exact(n as usize).map_err(|_| hr::E_OUTOFMEMORY)?;
     v.resize(n as usize, 0);
-    call(v.as_mut_ptr() as u64, n);
+    call(start_of_mut(&mut v), n);
     Ok(v)
 }
 
 pub fn now() -> u64 {
     let mut t = 0u64;
-    k::GetSystemTimeAsFileTime(ptr::addr_of(&mut t));
+    k::GetSystemTimeAsFileTime(GuestPtr::of(&mut t));
     t
 }
 
@@ -116,15 +166,62 @@ pub fn last_error() -> u32 {
     }
 }
 
+// ------------------------------------------------------------ the program's buffers
+
+const PAGE: usize = 4096;
+
+/// Read a byte of each page of the program's buffer, so that a bad one faults
+/// here, before anything has changed and while nothing is held.
+pub fn touch(data: GuestSlice<u8>) {
+    for page in data.chunks(PAGE) {
+        let _ = black_box((page.ptr().read(), page.ptr().add(page.len() - 1).read()));
+    }
+}
+
+/// As [`touch`], for a buffer that will be written.
+pub fn probe(out: GuestSlice<u8>) {
+    for page in out.chunks(PAGE) {
+        page.ptr().probe_write();
+        page.ptr().add(page.len() - 1).probe_write();
+    }
+}
+
+/// Call `f` with parts of a buffer of ole32's of up to `n` bytes: where each
+/// begins, and its bytes. The program's memory is not touched while a lock is
+/// held, so a bad address in it leaves nothing locked. `f` answers how many
+/// bytes it did, fewer than asked at the end.
+pub fn parts(n: u64, mut f: impl FnMut(u64, &mut [u8]) -> Result<usize, u32>) -> Result<u64, u32> {
+    const SMALL: usize = 512;
+    const BIG: u64 = 1 << 16;
+    let mut small = [0u8; SMALL];
+    let mut big = Vector::new_in(HEAP);
+    if n > SMALL as u64 {
+        big = zeroed(n.min(BIG) as usize).map_err(|_| hr::STG_E_INSUFFICIENTMEMORY)?;
+    }
+    let mut done = 0;
+    while done < n {
+        let buf = if big.is_empty() { &mut small[..] } else { &mut big[..] };
+        let want = (n - done).min(buf.len() as u64) as usize;
+        let got = f(done, &mut buf[..want])?;
+        done += got as u64;
+        if got < want {
+            break;
+        }
+    }
+    Ok(done)
+}
+
+// ------------------------------------------------------------ objects
+
 /// The items an enumerator goes through: a list its clones share.
 #[derive(Debug)]
 pub struct Items<T>(Vector<T>);
 
-impl<T: Sync + 'static> object::Class for Items<T> {
+impl<T: Sync + 'static> Class for Items<T> {
     type Heads = [Ptr; 1];
     type Heap = ProcessHeap;
     fn heads() -> [Ptr; 1] {
-        [object::inner_vtable::<Self>()]
+        [inner_vtable::<Self>()]
     }
     fn find(&self, _iid: &[u8; 16]) -> Option<usize> {
         None
@@ -138,42 +235,12 @@ impl<T> AsRef<[T]> for Items<T> {
 }
 
 /// `IEnumXXX` over `v`.
-pub fn enumerate<T: Item>(v: Vector<T>) -> Result<Com, u32> {
-    object::Enum::start(object::create(Items(v))?).map(Com::from)
+pub fn enumerate<T: Item>(v: Vector<T>) -> Result<Com<T::Enumerates>, u32> {
+    object::Enum::start(object::create(Items(v))?)
 }
 
 /// The [`Answer`] of giving `r` to the program at `out`.
-pub fn give(r: Result<Com, u32>, out: u64) -> Answer {
+pub fn give<I: Interface>(r: Result<Com<I>, u32>, out: GuestPtr<GuestPtr<I>>) -> Answer {
     r?.give(out);
     object::OK
-}
-
-/// Whether the interface pointer `p` is one of ole32's with the vtable `vt`.
-pub fn is_ours(p: u64, vt: Ptr) -> bool {
-    GuestPtr::<Ptr>::new(p).read() == vt
-}
-
-/// A counted value without an interface of its own, and what it does at its
-/// end.
-#[macro_export]
-macro_rules! counted {
-    ($t:ty) => {
-        $crate::counted!($t, |_e| {});
-    };
-    ($t:ty, |$e:ident| $end:block) => {
-        impl guest_common::object::Class for $t {
-            type Heads = [nt_types::Ptr; 1];
-            type Heap = $crate::imports::ProcessHeap;
-            fn heads() -> [nt_types::Ptr; 1] {
-                [guest_common::object::inner_vtable::<Self>()]
-            }
-            fn find(&self, _iid: &[u8; 16]) -> Option<usize> {
-                None
-            }
-            fn end(&self) {
-                let $e = self;
-                $end
-            }
-        }
-    };
 }
