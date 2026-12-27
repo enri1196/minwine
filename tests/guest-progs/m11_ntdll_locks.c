@@ -344,17 +344,20 @@ static __attribute__((aligned(16))) SLIST_HEADER head;
 static BYTE *entries;
 static volatile LONG passes;
 static volatile BOOL list_ends;
-static volatile int list_round;
-static const char *volatile list_at = "the start";
 
-/// Says where the test below stands, should one of its calls not come back.
-static DWORD WINAPI watches(void *unused) {
+/// Pops the entry and gives its memory back, each time `list_asked` moves.
+static volatile LONG list_asked, list_answered;
+static SLIST_ENTRY *volatile list_taken;
+
+static DWORD WINAPI pops_and_frees(void *unused) {
     (void)unused;
-    Sleep(40000);
-    printf("  round %d stands in %s\n", list_round, list_at);
-    check(FALSE, "slist.freed-entry");
-    TerminateProcess(GetCurrentProcess(), 1);
-    return 0;
+    for (LONG n = 0;; n++) {
+        while (list_asked == n) YieldProcessor();
+        SLIST_ENTRY *e = InterlockedPopEntrySList(&head);
+        if (e) VirtualFree(e, 4096, MEM_DECOMMIT);
+        list_taken = e;
+        list_answered = n + 1;
+    }
 }
 
 static DWORD WINAPI pops_and_pushes(void *unused) {
@@ -367,41 +370,41 @@ static DWORD WINAPI pops_and_pushes(void *unused) {
     return 0;
 }
 
+/// Does `*word` differ from `old` within `ms`?
+static BOOL moves(volatile LONG *word, LONG old, DWORD ms) {
+    for (ULONGLONG since = GetTickCount64(); *word == old;) {
+        YieldProcessor();
+        if (GetTickCount64() - since > ms) return FALSE;
+    }
+    return TRUE;
+}
+
 /// A thread is stopped while it pops, and another one pops the entry and gives
-/// its memory back: the stopped thread finds the list empty.
+/// its memory back: the stopped thread finds the list empty. In a 32-bit process
+/// on Windows the pops share a lock, which the stopped thread may hold (native run
+/// A16): the other one gets no further then until that goes on.
 static void list_freed(void) {
     int taken = 0;
     entries = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     InitializeSListHead(&head);
     InterlockedPushEntrySList(&head, (SLIST_ENTRY *)entries);
     HANDLE t = start(pops_and_pushes, NULL);
+    start(pops_and_frees, NULL);
     ULONGLONG begin = GetTickCount64();
-    start(watches, NULL);
     for (int i = 0; i < 5000 && GetTickCount64() - begin < 15000; i++) {
-        list_round = i;
-        list_at = "SuspendThread";
         SuspendThread(t);
         // Stopped for sure once its context can be read.
         CONTEXT c = {.ContextFlags = CONTEXT_CONTROL};
-        list_at = "GetThreadContext";
         GetThreadContext(t, &c);
-        list_at = "InterlockedPopEntrySList";
-        SLIST_ENTRY *e = InterlockedPopEntrySList(&head);
-        list_at = "VirtualFree";
-        if (e) VirtualFree(e, 4096, MEM_DECOMMIT);
+        list_asked++;
+        moves(&list_answered, i, 50);
         LONG seen = passes;
-        list_at = "ResumeThread";
         ResumeThread(t);
-        list_at = "the wait for the other thread";
-        ULONGLONG since = GetTickCount64();
-        while (passes - seen < 2) {
-            YieldProcessor();
-            if (GetTickCount64() - since < 20000) continue;
-            printf("  round %d, the entry %s taken: the other thread stands\n", i, e ? "was" : "was not");
-            check(FALSE, "slist.freed-entry");
-            return;
+        if (!moves(&list_answered, i, 10000) || !moves(&passes, seen, 10000) || !moves(&passes, seen + 1, 10000)) {
+            printf("  round %d does not end\n", i);
+            return check(FALSE, "slist.freed-entry");
         }
-        if (!e) continue;
+        if (!list_taken) continue;
         taken++;
         VirtualAlloc(entries, 4096, MEM_COMMIT, PAGE_READWRITE);
         InterlockedPushEntrySList(&head, (SLIST_ENTRY *)entries);
