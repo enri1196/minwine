@@ -27,6 +27,9 @@ guest_common::handle_types! {
     ScLock;
     /// `SERVICE_STATUS_HANDLE`: a running service's, of which there is none.
     ServiceStatusHandle;
+    /// The `HANDLE` of an event log, a backup of one or an event source, a number
+    /// of its table and no kernel object's.
+    EventLogHandle;
 }
 
 /// A kernel object's handle that this DLL opened, closed when dropped.
