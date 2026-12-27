@@ -2,6 +2,7 @@
 //! hold (D1421).
 
 pub use guest_common::ptr::*;
+use guest_common::win32::Win32;
 
 macro_rules! structures {
     ($( $(#[$doc:meta])* $name:ident { $( $(#[$fdoc:meta])* $field:ident: $ty:ty ),* $(,)? } )*) => { $(
@@ -36,12 +37,16 @@ structures! {
     }
     /// `SERVICE_STATUS_PROCESS`.
     ServiceStatusProcess { status: ServiceStatus, process: u32, flags: u32 }
+    /// `CERT_CREDENTIAL_INFO`.
+    CertCredential { size: u32, hash: [u8; 20] }
     /// `SC_ACTION`.
     ScAction { kind: u32, delay: u32 }
     /// `SERVICE_TABLE_ENTRYW` / `A`.
     ServiceTableEntry { name: nt_types::Ptr, main: nt_types::Ptr }
     /// `OBJECT_TYPE_LIST`.
     ObjectTypeEntry { level: u16, sbz: u16, object_type: nt_types::Ptr }
+    /// The start of `EVENT_TRACE_HEADER` and `EVENT_INSTANCE_HEADER`.
+    TraceEventHeader { size: u16 }
 }
 
 /// `CRYPT_DATA_BLOB`.
@@ -56,6 +61,55 @@ const _: () = assert!(size_of::<DataBlob>() == 2 * size_of::<usize>());
 
 // SAFETY: a `#[repr(C)]` integer and address: every bit pattern is a value.
 unsafe impl Pod for DataBlob {}
+
+/// `HW_PROFILE_INFOW` and `HW_PROFILE_INFOA`.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct HwProfile<T> {
+    pub dock: u32,
+    pub guid: [T; 39],
+    pub name: [T; 80],
+}
+
+impl<T> HwProfile<T> {
+    /// `HW_PROFILE_GUIDLEN` and `MAX_PROFILE_LEN`, NULs included.
+    pub const GUID: usize = 39;
+    pub const NAME: usize = 80;
+}
+
+const _: () = assert!(size_of::<HwProfile<u16>>() == 244 && size_of::<HwProfile<u8>>() == 124);
+
+// SAFETY: a `#[repr(C)]` structure of integers and arrays of them: every bit
+// pattern is a value.
+unsafe impl Pod for HwProfile<u16> {}
+// SAFETY: the same.
+unsafe impl Pod for HwProfile<u8> {}
+
+/// `EVENT_INSTANCE_INFO`.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct EventInstanceInfo {
+    pub class: crate::handle::ClassHandle,
+    pub id: u32,
+}
+
+// SAFETY: a `#[repr(C)]` handle and integer: every bit pattern is a value.
+unsafe impl Pod for EventInstanceInfo {}
+
+/// `TRACE_GUID_REGISTRATION`.
+#[derive(Clone, Copy)]
+#[repr(C)]
+#[allow(dead_code, reason = "ntdll's to read")]
+pub struct TraceGuidRegistration {
+    pub guid: GuestPtr<nt_types::abi::Guid>,
+    pub class: crate::handle::ClassHandle,
+}
+
+/// `PEVENT_CALLBACK`.
+pub type EventCallback = extern "system" fn(GuestPtr<u8>);
+/// `WMIDPREQUEST`: the request's code, the program's context, the buffer's size
+/// and the buffer.
+pub type TraceRequest = extern "system" fn(u32, nt_types::Ptr, GuestPtr<u32>, GuestPtr<u8>) -> Win32;
 
 /// `PFN_SC_NOTIFY_CALLBACK`: it gets the program's buffer.
 pub type NotifyCallback = extern "system" fn(GuestPtr<nt_types::abi::ServiceNotify>);
@@ -83,9 +137,9 @@ unsafe impl Pod for Notice {}
 
 macro_rules! handles {
     ($($name:ident),* $(,)?) => { $(
-        // SAFETY: a `#[repr(transparent)]` pointer-sized integer.
+        // SAFETY: a `#[repr(transparent)]` integer.
         unsafe impl Pod for crate::handle::$name {}
     )* };
 }
 
-handles!(HCryptProv, HCryptHash, HCryptKey, LsaHandle);
+handles!(HCryptProv, HCryptHash, HCryptKey, LsaHandle, ClassHandle, SessionId, TraceHandle);

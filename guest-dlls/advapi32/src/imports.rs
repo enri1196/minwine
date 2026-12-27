@@ -44,8 +44,11 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
         key: (crate::handle::HKey), name: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>),
     ) -> nt_types::NtStatus;
     fn EtwRegisterTraceGuidsW(
-        request: Ptr, context: Ptr, control: Ptr, count: u32, guids: Ptr, image: Ptr, resource: Ptr, out: Ptr,
-    ) -> u32;
+        request: (crate::ptr::FnPtr<crate::ptr::TraceRequest>), context: Ptr, control: (crate::ptr::GuestPtr<nt_types::abi::Guid>),
+        count: u32, guids: (crate::ptr::GuestPtr<crate::ptr::TraceGuidRegistration>),
+        image: (crate::ptr::GuestPtr<u16>), resource: (crate::ptr::GuestPtr<u16>),
+        out: (crate::ptr::GuestPtr<crate::handle::TraceHandle>),
+    ) -> (guest_common::win32::Win32);
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;

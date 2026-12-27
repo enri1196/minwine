@@ -32,6 +32,34 @@ guest_common::handle_types! {
     EventLogHandle;
     /// `LSA_HANDLE`: the policy or an account, a number of its table.
     LsaHandle;
+    /// `TRACE_GUID_REGISTRATION::RegHandle`: a provider's event class, only passed
+    /// on.
+    ClassHandle;
+}
+
+/// `CONTROLTRACE_ID`: a trace session's number, of 64 bits to a 32-bit program
+/// too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct SessionId(pub u64);
+
+impl SessionId {
+    pub const NULL: SessionId = SessionId(0);
+}
+
+/// `PROCESSTRACE_HANDLE` and `TRACEGUIDREGISTRATIONHANDLE`: likewise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct TraceHandle(pub u64);
+
+impl guest_common::handles::Key for TraceHandle {
+    fn from_wide(h: u64) -> TraceHandle {
+        TraceHandle(h)
+    }
+
+    fn wide(self) -> u64 {
+        self.0
+    }
 }
 
 /// A kernel object's handle that this DLL opened, closed when dropped.

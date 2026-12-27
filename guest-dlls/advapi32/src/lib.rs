@@ -55,7 +55,6 @@ mod logon;
 mod lsa;
 mod object;
 mod objsec;
-mod old;
 mod privname;
 mod ptr;
 mod registry;
