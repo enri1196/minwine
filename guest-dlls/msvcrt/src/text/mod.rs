@@ -33,6 +33,7 @@ macro_rules! text_l {
 
 pub mod classes;
 pub mod format;
+pub mod locales;
 pub mod multibyte;
 pub mod numbers;
 pub mod strings;
@@ -49,8 +50,8 @@ use crate::errno::{self, ENOMEM, Ptd};
 use crate::imports::{GetACP, GetLocalTime, MultiByteToWideChar};
 
 /// msvcrt's state, in the locale of the `_locale_t` it holds, or its own for
-/// NULL. msvcrt exports no `_create_locale`; a `_locale_t` a program has is
-/// one of ucrtbase's ([`LocaleObject`]).
+/// NULL. [`locales::_create_locale`] makes one; ucrtbase's have the same form
+/// here ([`LocaleObject`]), though natively msvcrt faults on them (r1, D1332).
 #[derive(Clone, Copy)]
 pub struct Msvcrt(pub u64);
 
@@ -59,6 +60,7 @@ pub struct Msvcrt(pub u64);
 pub const Vc: Msvcrt = Msvcrt(0);
 
 impl crt_text::Crt for Msvcrt {
+    const LEGACY_TEXT: bool = true;
     const LEGACY_FLOATS: bool = true;
     const LEGACY_DATES: bool = true;
 

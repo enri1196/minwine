@@ -9,7 +9,9 @@
 //
 // Not here, but in m11_b_p16_learn: a buffer too small for _swprintf_c or
 // wcsftime, NULL arguments, the time zone's name and the conversions that came
-// with Visual Studio 2015.
+// with Visual Studio 2015. Nor `%n` in swprintf and swscanf of an empty text,
+// which native run 51923981536 answers with -1 and 0, Wine with 4 and -1; the rest
+// is what that run gave too (D1332).
 #define MODULE L"msvcrt.dll"
 #include <wchar.h>
 #include <time.h>
@@ -64,10 +66,6 @@ static void format(void) {
     FORMAT("%%|100%%")
     FORMAT("no conversion")
     FORMAT("")
-    int n = -1, m = -1;
-    FILL(out);
-    show("abc%nd", p_swprintf(out[0], L"abc%nd", &n), p__swprintf_c(out[1], 80, L"abc%nd", &m));
-    printf("%%n %d %d\n", n, m);
     FILL(out);
     show("exact room", p__swprintf_c(out[0], 4, L"%s", L"abc"), p_swprintf_s(out[1], 4, L"%s", L"abc"));
     FILL(out);
@@ -101,7 +99,7 @@ static void scan(void) {
     FILL(a), FILL(b);
     r = p_swscanf(L"abc123-x]", L"%[a-c]%[^-]-%*c%n%[]]", a, b, i, n);
     printf("swscanf sets: %d %s %s at %d\n", r, units(a, 5), units(b, 5), i[0]);
-    printf("swscanf none: %d %d %d\n", p_swscanf(L"", L"%d", i), p_swscanf(L"x", L"%d", i), p_swscanf(L"1 x", L"%d %d", i, i));
+    printf("swscanf none: %d %d\n", p_swscanf(L"x", L"%d", i), p_swscanf(L"1 x", L"%d %d", i, i));
     printf("swscanf literal: %d %d\n", p_swscanf(L"a 5", L"a%d", i), p_swscanf(L"b5", L"a%d", i));
     FILL(a), FILL(b);
     r = p_swscanf_s(L"one two 7", L"%s %3s %d", a, 8u, b, 8u, i);

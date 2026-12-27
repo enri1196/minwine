@@ -2,21 +2,23 @@
 //
 // M11 (D1322, D1323): what msvcrt's text functions do where Wine's msvcrt lacks
 // the function or answers otherwise than Microsoft Learn or the C standard, so
-// there is no golden (tests/conformance/m11_b_p16_learn, no native run). Each
-// line names a value, what minwine gave and what the contract says; the exit
-// code counts the differences.
+// there is no golden (tests/conformance/m11_b_p16_learn). Each line names a
+// value, what minwine gave and what is wanted; the exit code counts the
+// differences. Native run 51923981536
+// (docs/m11-evidence/base-api-waves/r1/cases/m11_b_p16_learn-stdout.txt) shows
+// the lines up to `mbs.ismbbkprint.1252` as they are wanted here (D1332); it
+// ended there in an access violation, so what follows is not confirmed.
 //
 //   text.*     _strerror_s, _strset_s, _strnset's result, errno after a failed
 //              _s function, the messages of 0, 34 and 42
 //   class.*    the characters the golden case leaves out: a tab does not print,
 //              0xAA, 0xAD, 0xB2, 0xB3, 0xB5, 0xB9 and 0xBA on 1252, some wide
-//              ones, EOF through tolower and toupper. Observed is the lower case
-//              of 0xAA, 0xB5 and 0xBA only (`_SBLOW` of `_mbctype`, native run r3
-//              of m11_os_twins_probe3); the other values are inferred (D1323)
-//   number.*   "0x" without a digit, negative text for an unsigned type,
-//              saturation, a short buffer; numbers as before Visual Studio 2015:
-//              no hexadecimal, infinity or NaN, but a `d` exponent (Learn);
-//              a float rounded once; _isnanf in 64-bit programs only (Learn)
+//              ones, EOF through tolower and toupper
+//   number.*   "0x" without a digit is no number, negative text below an unsigned
+//              type is 1, atoi wraps, a short buffer; numbers as before Visual
+//              Studio 2015: no hexadecimal, infinity or NaN, but a `d` exponent
+//              (Learn); a float from the first digits of a long text; _isnanf in
+//              64-bit programs only (Learn)
 //   mbs.*      _mbcasemap (native run r3's page 1252), _ismbb* and _ismbc* above
 //              0x7F in both locales, and the functions Wine lacks. That single
 //              bytes follow LC_CTYPE rather than _mbctype is inferred.
@@ -24,8 +26,8 @@
 //              a truncated mbsrtowcs_s
 //   format.*   _swprintf_c (what a cut text leaves is inferred), a wcsftime that
 //              does not fit, its conversions before Visual Studio 2015, NULL
-//   locale.*   the _l forms with a _locale_t made by ucrtbase: msvcrt exports
-//              no function that makes one, so this is minwine's own rule
+//   locale.*   the _l forms with a _locale_t of msvcrt's _create_locale, which
+//              Windows exports (run 51923981536)
 #define MODULE L"msvcrt.dll"
 #include <math.h>
 #include <time.h>
@@ -38,7 +40,7 @@ typedef const wchar_t *W;
 #define BYTE_CLASSES(Y) Y(alnum) Y(alpha) Y(graph) Y(print) Y(punct) Y(kalnum) Y(kprint) Y(kpunct)
 #define FUNCTIONS \
     X(int *, _errno, (void)) \
-    X(char *, setlocale, (int, S)) \
+    X(char *, setlocale, (int, S)) X(_locale_t, _create_locale, (int, S)) \
     X(int, _strerror_s, (char *, size_t, S)) \
     X(int, _strset_s, (char *, size_t, int)) \
     X(char *, _strnset, (char *, int, size_t)) \
@@ -47,7 +49,7 @@ typedef const wchar_t *W;
     X(wchar_t *, _wcserror, (int)) \
     X(int, isprint, (int)) X(int, isalpha, (int)) X(int, isalnum, (int)) X(int, isdigit, (int)) X(int, ispunct, (int)) \
     X(int, islower, (int)) X(int, iswalpha, (wint_t)) X(int, iswpunct, (wint_t)) X(int, tolower, (int)) \
-    X(int, toupper, (int)) \
+    X(int, toupper, (int)) X(wint_t, towupper, (wint_t)) X(int, isgraph, (int)) \
     X(long, strtol, (S, char **, int)) \
     X(unsigned long, strtoul, (S, char **, int)) \
     X(unsigned long long, _strtoui64, (S, char **, int)) \
@@ -56,7 +58,7 @@ typedef const wchar_t *W;
     X(errno_t, _ui64toa_s, (unsigned long long, char *, size_t, int)) \
     X(errno_t, _ui64tow_s, (unsigned long long, wchar_t *, size_t, int)) \
     X(double, strtod, (S, char **)) X(double, wcstod, (W, wchar_t **)) X(double, atof, (S)) \
-    X(int, _atoflt_l, (float *, S, _locale_t)) X(int, _atodbl, (double *, char *)) \
+    X(int, _atoflt_l, (float *, S, _locale_t)) X(int, _atodbl, (double *, char *)) X(int, _atoldbl, (_LDOUBLE *, char *)) \
     BYTE_CLASSES(BYTE_CLASS) \
     TWO(int, _ismbcalpha, unsigned) TWO(int, _ismbcdigit, unsigned) TWO(int, _ismbcpunct, unsigned) \
     TWO(int, _ismbcprint, unsigned) TWO(int, _ismbcsymbol, unsigned) \
@@ -74,6 +76,7 @@ typedef const wchar_t *W;
     TWO(errno_t, _mbsnbset_s, U *, size_t, unsigned, size_t) \
     TWO(U *, _mbsnset, U *, unsigned, size_t) \
     TWO(U *, _mbsnbset, U *, unsigned, size_t) \
+    TWO(U *, _mbslwr, U *) TWO(U *, _mbsupr, U *) \
     X(size_t, _mbslen, (const U *)) X(int, _mbscmp, (const U *, const U *)) \
     TWO(size_t, _mbstrlen, S) TWO(size_t, _mbstrnlen, S, size_t) \
     X(int, mblen, (S, size_t)) X(int, mbtowc, (wchar_t *, S, size_t)) \
@@ -125,13 +128,13 @@ static wchar_t w[80];
 static void texts(void) {
     *p__errno() = 2;
     check("text.strerror_s", p__strerror_s(b, 80, "open"), 0);
-    same("text.strerror_s.buffer", b, "open: No such file or directory\n", 33);
+    same("text.strerror_s.buffer", b, "open: No such file or directory", 32);
     *p__errno() = 2;
     p__strerror_s(b, 80, NULL);
-    same("text.strerror_s.null", b, "No such file or directory\n", 27);
+    same("text.strerror_s.null", b, "No such file or directory", 26);
     *p__errno() = 2;
     p__strerror_s(b, 8, "open");
-    same("text.strerror_s.cut", b, "open: N", 8);
+    same("text.strerror_s.cut", b, "No such", 8);
     ERR("text.strerror_s.no_buffer", p__strerror_s(NULL, 8, "open"), 22, 22)
     ERR("text.strerror_s.no_size", p__strerror_s(b, 0, "open"), 22, 22)
 
@@ -159,24 +162,28 @@ static void classes(void) {
     static const struct {
         unsigned char c;
         char alpha, alnum, digit, punct, lower;
-    } rows[] = {{0xaa, 1, 1, 0, 0, 1}, {0xad, 0, 0, 0, 0, 0}, {0xb2, 0, 0, 0, 1, 0}, {0xb3, 0, 0, 0, 1, 0},
-                {0xb5, 1, 1, 0, 0, 1}, {0xb9, 0, 0, 0, 1, 0}, {0xba, 1, 1, 0, 0, 1}};
-    for (int i = 0; i < 7; i++) {
+    } rows[] = {{0x88, 0, 0, 0, 0, 0}, {0xaa, 1, 1, 0, 1, 1}, {0xad, 0, 0, 0, 1, 0}, {0xb2, 0, 1, 1, 1, 0}, {0xb3, 0, 1, 1, 1, 0},
+                {0xb5, 1, 1, 0, 1, 1}, {0xb9, 0, 1, 1, 1, 0}, {0xba, 1, 1, 0, 1, 1}};
+    for (int i = 0; i < 8; i++) {
         int c = rows[i].c;
         char name[32], got[5] = {p_isalpha(c) != 0, p_isalnum(c) != 0, p_isdigit(c) != 0, p_ispunct(c) != 0, p_islower(c) != 0};
         sprintf(name, "class.narrow.%x", c);
         same(name, got, &rows[i].alpha, 5);
     }
+    check("class.print.88", p_isprint(0x88) != 0 || p_isgraph(0x88) != 0, 0);
+    // As the byte 0xFF of 1252, not U+0178.
+    check("class.towupper.ff", p_towupper(0xff), 0x9f);
     p_setlocale(LC_CTYPE, "C");
-    check("class.wide.aa", p_iswalpha(0xaa) != 0, 1);
+    check("class.wide.aa", p_iswalpha(0xaa) != 0, 0);
     check("class.wide.b2", p_iswpunct(0xb2) != 0, 1);
     check("class.wide.20ac", p_iswpunct(0x20ac) != 0, 0);
     check("class.wide.301", p_iswpunct(0x301) != 0, 0);
     check("class.wide.2122", p_iswpunct(0x2122) != 0, 0);
     check("class.wide.2dc", p_iswpunct(0x2dc) != 0, 0);
-    check("class.wide.20bf", p_iswpunct(0x20bf) != 0, 1);
-    check("class.lower.eof", p_tolower(-1), -1);
-    check("class.upper.eof", p_toupper(-1), -1);
+    check("class.wide.20bf", p_iswpunct(0x20bf) != 0, 0);
+    // Byte 0xFF of 1252, also in the "C" locale.
+    check("class.lower.eof", p_tolower(-1), 0xff);
+    check("class.upper.eof", p_toupper(-1), 0x9f);
 }
 
 static double narrow(S s, int *n) {
@@ -192,19 +199,42 @@ static void numbers(void) {
     int n;
     float f = 1;
     double d = 1;
-    // C99 7.20.1.4: the longest initial part that is a number, here "0".
-    check("number.0x", p_strtol("0x", &end, 16) == 0 && end[0] == 'x', 1);
-    check("number.0xg", p_strtol("0xg", &end, 0) == 0 && end[0] == 'x', 1);
-    ERR("number.strtoul.below", p_strtoul("-4294967296", NULL, 10) == ULONG_MAX, 1, 34)
-    ERR("number.wcstoul.below", p_wcstoul(L"-4294967296", &wide_end, 10) == ULONG_MAX, 1, 34)
-    ERR("number.strtoui64.below", p__strtoui64("-18446744073709551616", NULL, 10) == ~0ull, 1, 34)
-    // Learn: INT_MAX or INT_MIN and ERANGE.
-    ERR("number.atoi.above", p_atoi("5000000000"), INT_MAX, 34)
-    ERR("number.wtoi.below", p__wtoi(L"-5000000000"), INT_MIN, 34)
+    // C99 7.20.1.4 takes the "0"; msvcrt takes nothing.
+    S hex = "0x", bad_hex = "0xg";
+    check("number.0x", p_strtol(hex, &end, 16) == 0 && end == hex, 1);
+    check("number.0xg", p_strtol(bad_hex, &end, 0) == 0 && end == bad_hex, 1);
+    // The largest value, negated.
+    ERR("number.strtoul.below", p_strtoul("-4294967296", NULL, 10), 1, 34)
+    ERR("number.wcstoul.below", p_wcstoul(L"-4294967296", &wide_end, 10), 1, 34)
+    ERR("number.strtoui64.below", p__strtoui64("-18446744073709551616", NULL, 10), 1, 34)
+    // Learn has INT_MAX or INT_MIN and ERANGE.
+    ERR("number.atoi.above", p_atoi("5000000000"), 705032704, 0)
+    ERR("number.wtoi.below", p__wtoi(L"-5000000000"), -705032704, 0)
     ERR("number.strtol.base", p_strtol("5", NULL, 1), 0, 22)
     ERR("number.strtol.null", p_strtol(NULL, NULL, 10), 0, 22)
-    ERR("number.atoi.null", p_atoi(NULL), 0, 22)
+    ERR("number.atoi.null", p_atoi(NULL), 0, 0)
     ERR("number.strtod.null", p_strtod(NULL, NULL) == 0, 1, 22)
+    // A sign without a number: strtod gives 0, the others -0.
+    static const S signs[] = {"-.", "- 1", "--1"};
+    for (int i = 0; i < 3; i++) {
+        _LDOUBLE l;
+        double plain = p_strtod(signs[i], NULL);
+        check("number.sign", p__atodbl(&d, (char *)signs[i]) + p__atoflt_l(&f, signs[i], NULL) + p__atoldbl(&l, (char *)signs[i]), 0);
+        check("number.sign.values", !signbit(plain) && d == 0 && signbit(d) && f == 0 && signbit(f), 1);
+        same("number.sign.extended", &l, "\0\0\0\0\0\0\0\0\0\x80", 10);
+    }
+    // Between two numbers the smaller one, though the first is odd; what the
+    // 29th digit adds is not read.
+    check("number.strtod.tie", p_strtod("9007199254740995", NULL) == 9007199254740994.0, 1);
+    check("number.strtod.late", p_strtod("9007199254740993.0000000000000000000000000001", NULL) == 9007199254740992.0, 1);
+    static const S large[] = {"1.7976931348623159e308", "-1e309", "1e99999"};
+    for (int i = 0; i < 3; i++) {
+        *p__errno() = 0;
+        double v = p_strtod(large[i], NULL);
+        check("number.strtod.above", isinf(v) && !signbit(v) == (i != 1) && *p__errno() == 34, 1);
+        // The infinity too, but without an error.
+        ERR("number.atof.above", p_atof(large[i]) == v, 1, 0)
+    }
     // The code is that of the _s siblings Wine has: inferred.
     FILL(b), FILL(w);
     ERR("number.ui64toa_s.short", p__ui64toa_s(12345, b, 4, 10), 34, 34)
@@ -220,10 +250,11 @@ static void numbers(void) {
     check("number.wcstod.inf", p_wcstod(L"infinity", &wide_end) == 0 && *wide_end == 'i', 1);
     check("number.atof.d", p_atof("1d1") == 10, 1);
     check("number.atoflt.d", p__atoflt_l(&f, "1d1", NULL) == 0 && f == 10, 1);
-    // 1 + 2^-24 and a little, and 1 + 3 2^-24 less a little.
+    // 1 + 2^-24 and a little in the 35th digit, which is not read, and
+    // 1 + 3 2^-24 less a little.
     static const S middles[] = {"1.0000000596046447753906250000000001", "1.00000017881393432617187499"};
     for (int i = 0; i < 2; i++)
-        check("number.atoflt.once", p__atoflt_l(&f, middles[i], NULL) == 0 && f == 1 + 0x1p-23f, 1);
+        check("number.atoflt.once", p__atoflt_l(&f, middles[i], NULL) == 0 && f == (i ? 1 + 0x1p-23f : 1), 1);
     f = 9;
     check("number.atoflt.underflow", p__atoflt_l(&f, "-7e-46", NULL) == _UNDERFLOW && f == 0, 1);
     int(__cdecl * isnanf_)(float) = (void *)GetProcAddress(LoadLibraryW(MODULE), "_isnanf");
@@ -256,7 +287,8 @@ static void multibyte(void) {
         static const U c[] = {0xe9, '5', '.', '\t'}; \
         int alnum = strstr(#n, "alnum") || strstr(#n, "graph") || strstr(#n, "print"), punct = strstr(#n, "punct") != NULL; \
         int kana = #n[0] == 'k'; /* Learn: characters that are not ASCII, on page 932 */ \
-        char is[4] = {k && !punct, alnum, punct || strstr(#n, "graph") || strstr(#n, "print"), 0}; \
+        /* On 1252 a tab prints (its blank bit), in "C" not. */ \
+        char is[4] = {k && !punct, alnum, punct || strstr(#n, "graph") || strstr(#n, "print"), k && strstr(#n, "print")}; \
         int apart = 0; \
         if (kana) \
             memset(is, 0, 4); \
@@ -270,13 +302,21 @@ static void multibyte(void) {
 #undef Y
         check("mbs.ismbcalpha.e9", p__ismbcalpha(0xe9) != 0 && p__ismbcalpha_l(0xe9, NULL) != 0, k);
         check("mbs.ismbcpunct.a9", p__ismbcpunct(0xa9) != 0 && p__ismbcpunct_l(0xa9, NULL) != 0, k);
-        check("mbs.ismbcdigit.b2", p__ismbcdigit(0xb2) || p__ismbcdigit_l(0xb2, NULL), 0);
-        check("mbs.ismbcprint.tab", p__ismbcprint('\t') || p__ismbcprint_l('\t', NULL), 0);
+        // As isdigit, which says yes there on 1252 (class.narrow.b2).
+        check("mbs.ismbcdigit.b2", p__ismbcdigit(0xb2) && p__ismbcdigit_l(0xb2, NULL), k);
+        check("mbs.ismbcprint.tab", p__ismbcprint('\t') || p__ismbcprint_l('\t', NULL), k);
         check("mbs.ismbcsymbol", p__ismbcsymbol(' ') || p__ismbcsymbol_l('.', NULL), 0);
-        check("mbs.mbctolower.c9", p__mbctolower(0xc9) == p__mbctolower_l(0xc9, NULL) ? p__mbctolower(0xc9) : 0, k ? 0xe9 : 0xc9);
-        check("mbs.mbctoupper.e9", p__mbctoupper(0xe9) == p__mbctoupper_l(0xe9, NULL) ? p__mbctoupper(0xe9) : 0, k ? 0xc9 : 0xe9);
+        // By _mbcasemap, whatever the locale.
+        check("mbs.mbctolower.c9", p__mbctolower(0xc9) == p__mbctolower_l(0xc9, NULL) ? p__mbctolower(0xc9) : 0, 0xe9);
+        check("mbs.mbctoupper.e9", p__mbctoupper(0xe9) == p__mbctoupper_l(0xe9, NULL) ? p__mbctoupper(0xe9) : 0, 0xc9);
     }
     p_setlocale(LC_CTYPE, "C");
+    // By _mbcasemap in the "C" locale too.
+    FILL(b), strcpy(b, "Z\xc9\xe9");
+    p__mbslwr((U *)b);
+    same("mbs.lwr", b, "z\xe9\xe9\0#", 5);
+    p__mbsupr_l((U *)b, NULL);
+    same("mbs.upr_l", b, "Z\xc9\xc9\0#", 5);
 
 #define M(s) ((const U *)(s))
     check("mbs.ncoll", SIGN(p__mbsncoll(M("abc"), M("abd"), 3)) * 4 + p__mbsncoll(M("abc"), M("abd"), 2), -4);
@@ -328,9 +368,10 @@ static void multibyte(void) {
 }
 
 static void conversions(void) {
-    // Learn: -1 where the first count bytes hold no character.
-    check("conv.mblen.0", p_mblen("a", 0), -1);
-    check("conv.mbtowc.0", p_mbtowc(w, "a", 0), -1);
+    // Learn has -1 where the first count bytes hold no character; probe crt of
+    // the native run has 0.
+    check("conv.mblen.0", p_mblen("a", 0), 0);
+    check("conv.mbtowc.0", p_mbtowc(w, "a", 0), 0);
     check("conv.mblen.null", p_mblen(NULL, 5), 0);
     check("conv.mbtowc.null", p_mbtowc(w, NULL, 5), 0);
     ERR("conv.wcstombs.length", (int)p_wcstombs(NULL, L"q\x20ac", 0), -1, 42)
@@ -399,19 +440,25 @@ static void formats(void) {
 }
 
 static void locales(void) {
-    _locale_t(__cdecl * make)(int, S);
-    make = (void *)GetProcAddress(LoadLibraryW(L"ucrtbase.dll"), "_create_locale");
-    _locale_t loc = make(LC_CTYPE, ".1252");
+    _locale_t loc = p__create_locale(LC_CTYPE, ".1252");
+    check("locale.made", loc != NULL, 1);
+    check("locale.unknown", p__create_locale(LC_CTYPE, "no such locale") == NULL, 1);
     check("locale.isalpha", p__isalpha_l(0xe9, loc) != 0 && !p__isalpha_l(0xe9, NULL), 1);
     check("locale.toupper", p__toupper_l(0xe9, loc), 0xc9);
     check("locale.wcstombs", p__wcstombs_l(b, L"\x20ac", 2, loc) == 1 && (U)b[0] == 0x80, 1);
     check("locale.ismbcalpha", p__ismbcalpha_l(0xe9, loc) != 0, 1);
     check("locale.swprintf_s", p__swprintf_s_l(w, 9, L"%hs", loc, "\x80"), 1);
     check("locale.swprintf_s.unit", w[0], 0x20ac);
+    void(__cdecl * release)(_locale_t) = (void *)GetProcAddress(LoadLibraryW(MODULE), "_free_locale");
+    printf("locale.free.exported: %d (asked, not known)\n", release != NULL);
+    if (release)
+        release(loc);
 }
 
 int main(void) {
     (void)units;
+    // So that a run that ends early shows how far it came.
+    setvbuf(stdout, NULL, _IONBF, 0);
     load();
     if (missing)
         return 100;

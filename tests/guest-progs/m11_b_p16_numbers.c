@@ -10,8 +10,10 @@
 // Not here, because Wine answers otherwise than C, Learn or its own other
 // functions, but in m11_b_p16_learn: "0x" without a digit, a negative number out
 // of an unsigned type's range, atoi's saturation, _ui64toa_s and _ui64tow_s with
-// a buffer too small, and the text of floating-point numbers that only one of
-// the old and the new C runtimes reads.
+// a buffer too small, the text of floating-point numbers that only one of the
+// old and the new C runtimes reads, a sign without a number, a tie decided by
+// more than 25 digits or halfway between two numbers, and overflow in atof. The
+// rest is what native run 51923981536 gave too (D1332).
 #define MODULE L"msvcrt.dll"
 #define TO_TEXT(name, type) \
     X(char *, _##name##toa, (type, char *, int)) \
@@ -229,18 +231,17 @@ static void real(const char *s) {
 static void reals(void) {
     static const char *const texts[] = {
         // The grammar: sign, digits, point, digits, exponent; each alone or missing.
-        "", "+", ".", "e5", "-.", ".e5", "0", "-0", "1", "+1", "-1", "1.", ".5", "-.5", "1.5", "  \t1.5", "1.5 ",
-        "- 1", "--1", "1e2", "1E2", "1e+2", "1e-2", "1.e2", ".5e1", "1e", "1e+", "1e-", "1ex", "1.5.5", "1,5", "1f",
+        "", "+", ".", "e5", ".e5", "0", "-0", "1", "+1", "-1", "1.", ".5", "-.5", "1.5", "  \t1.5", "1.5 ",
+        "1e2", "1E2", "1e+2", "1e-2", "1.e2", ".5e1", "1e", "1e+", "1e-", "1ex", "1.5.5", "1,5", "1f",
         "1e2.5", "0001.500", "0e999",
         // Rounding: exact ties, a bit more and a bit less than one.
-        "9007199254740992", "9007199254740993", "9007199254740993.0000000000000000000000000001", "9007199254740995",
-        "0.1", "3.14159265358979323846264338327950288419716939937510",
+        "9007199254740992", "9007199254740993", "0.1", "3.14159265358979323846264338327950288419716939937510",
         "123456789012345678901234567890123456789012345678901234567890",
         "0.000000000000000000000000000000000123456789",
     };
     // The limits of double and of float.
     static const char *const limits[] = {
-        "1.7976931348623157e308", "1.7976931348623159e308", "-1e309", "1e99999", "2.2250738585072014e-308",
+        "1.7976931348623157e308", "2.2250738585072014e-308",
         "3.4028234e38", "3.4028236e38", "1.17549435e-38", "1e-46",
     };
     for (int i = 0; i < (int)(sizeof texts / sizeof *texts); i++)

@@ -3,17 +3,19 @@
 // M11 (D1323): what ucrtbase's text functions do where P16 touched the code they
 // share with msvcrt and Wine's ucrtbase is no measure: it answers otherwise than
 // Microsoft Learn, or nothing says what Windows does
-// (tests/conformance/m11_b_p16_ucrt_learn, no native run). Each line names a
-// value, what minwine gave and what is wanted; the exit code counts the
-// differences.
+// (tests/conformance/m11_b_p16_ucrt_learn). Each line names a value, what
+// minwine gave and what is wanted; the exit code counts the differences. Every
+// line is what native run 51923981536 gave
+// (docs/m11-evidence/base-api-waves/r1/cases/m11_b_p16_ucrt_learn-stdout.txt,
+// D1332).
 //
 //   float.*   a float is the nearest one to the text, not to the double next to
-//             it; ERANGE for overflow and underflow (Learn, strtof)
+//             it; ERANGE for overflow and underflow (Learn, strtof). A
+//             hexadecimal text below the smallest normal float that rounds up to
+//             it gives 0 without an error, as Windows does
 //   time.*    the E and O modifiers are "parsed but ignored" (Learn, "Visual C++
 //             change history 2003 - 2015")
-//   class.*   islower of 0xAA, 0xB5 and 0xBA on 1252 (`_SBLOW` of `_mbctype`,
-//             native run r3 of m11_os_twins_probe3). The others are the classes
-//             ucrtbase had before it shared code with msvcrt: inferred
+//   class.*   islower of 0xAA, 0xB5 and 0xBA on 1252, and some wide characters
 #define MODULE L"ucrtbase.dll"
 #include <math.h>
 #include <time.h>
@@ -76,7 +78,7 @@ static void floats(void) {
         {"-16777217.000000000000000000001", 0xcb800001, 0},
         {"0x1.00000100000000001p0", 0x3f800001, 0},
         {"0x1.7fffffffffffffffp-149", 1, 0},
-        {"0x0.ffffffp-126", 0x00800000, 0},
+        {"0x0.ffffffp-126", 0, 0},
         {"340282356779733661637539395458142568447", 0x7f7fffff, 0},
         {"340282356779733661637539395458142568448", 0x7f800000, _OVERFLOW},
         {"-1e999", 0xff800000, _OVERFLOW},
@@ -141,7 +143,7 @@ static void classes(void) {
     check("class.iswlower.aa", p_iswlower(0xaa) != 0, 1);
     check("class.iswspace.85", p_iswspace(0x85) != 0, 1);
     static const wchar_t symbols[] = {0xb2, 0xbd, 0x2dc, 0x301, 0x20ac, 0x20bf, 0x2122, 0x2192};
-    static const char punct[] = {0, 0, 1, 1, 1, 1, 1, 1};
+    static const char punct[] = {1, 1, 0, 0, 0, 0, 0, 0};
     for (int i = 0; i < 8; i++) {
         char name[40];
         sprintf(name, "class.iswpunct.%x", symbols[i]);
@@ -151,6 +153,7 @@ static void classes(void) {
 
 int main(void) {
     (void)units, (void)bytes;
+    setvbuf(stdout, NULL, _IONBF, 0);
     load();
     if (missing)
         return 100;

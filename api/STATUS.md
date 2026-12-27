@@ -86,7 +86,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | msftedit.dll | 14 | 0 | 0 | 1 | 0 | 13 | 13 | 0.0% |
 | msi.dll | 291 | 0 | 7 | 75 | 0 | 209 | 0 | 0.0% |
 | msimg32.dll | 5 | 0 | 0 | 3 | 0 | 2 | 0 | 0.0% |
-| msvcrt.dll | 1255 | 500 | 8 | 116 | 0 | 631 | 0 | 39.8% |
+| msvcrt.dll | 1256 | 500 | 8 | 117 | 0 | 631 | 0 | 39.8% |
 | ncrypt.dll | 150 | 0 | 0 | 2 | 0 | 148 | 0 | 0.0% |
 | normaliz.dll | 5 | 0 | 0 | 0 | 0 | 5 | 0 | 0.0% |
 | ntdsapi.dll | 123 | 2 | 0 | 1 | 0 | 120 | 0 | 1.6% |
@@ -128,7 +128,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14690 | 1901 | 159 | 2135 | 118 | 10377 | 666 | 12.9% |
+| **total** | 14691 | 1901 | 159 | 2136 | 118 | 10377 | 666 | 12.9% |
 
 ### Later tier by target milestone
 
@@ -138,7 +138,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M9 | 1337 | 335 | 107 | 895 | 0 | 0 |
 | M10 | 110 | 36 | 1 | 58 | 15 | 0 |
 | M11 | 3318 | 1075 | 21 | 851 | 78 | 1293 |
-| later | 9088 | 328 | 23 | 300 | 25 | 8412 |
+| later | 9089 | 328 | 23 | 301 | 25 | 8412 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 666 | 0 | 0 | 0 | 0 | 666 |
 

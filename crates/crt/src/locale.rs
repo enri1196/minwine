@@ -35,6 +35,21 @@ impl Locale {
             _ => None,
         }
     }
+    /// The names msvcrt's `setlocale` takes besides [`Self::lookup`]'s (D1332,
+    /// run 51923981536), all of them this locale: natively also other
+    /// languages and code pages, which there is no data for. That the case of
+    /// the letters does not count is inferred from "english".
+    pub fn lookup_old(name: &[u8]) -> Option<Self> {
+        if let Some(locale) = Self::lookup(name) {
+            return Some(locale);
+        }
+        let dot = name.iter().position(|&c| c == b'.').unwrap_or(name.len());
+        let (language, page) = name.split_at(dot);
+        let is = |s: &[u8], w: &[u8]| s.eq_ignore_ascii_case(w);
+        let english = is(language, b"English_United States") || is(language, b"English") || is(language, b"USA");
+        let ansi = page == b".1252" || is(page, b".ACP");
+        (if language.is_empty() { ansi } else { english && (page.is_empty() || ansi) }).then_some(Self::Ansi)
+    }
     /// D203: Windows runs 42117821746 and 42215027991, UCRT names.
     pub fn lookup_ucrt(name: &[u8]) -> Option<Self> {
         match name {
@@ -65,6 +80,8 @@ impl Locale {
         if matches!(self, Self::Utf8) { 4 } else { 1 }
     }
 }
+/// The categories in the LC_ALL syntax, `LC_COLLATE` (1) first.
+const CATEGORIES: [&[u8]; 5] = [b"LC_COLLATE=", b"LC_CTYPE=", b"LC_MONETARY=", b"LC_NUMERIC=", b"LC_TIME="];
 /// Five categories in a single atomic word in the DLL (LC_ALL is not stored).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct State(pub u32);
@@ -83,6 +100,19 @@ impl State {
         let shift = 2 * (category - 1);
         Self((self.0 & !(3 << shift)) | ((locale as u32) << shift))
     }
+    /// msvcrt's `setlocale(category, name)` (D1332): `None` if it refuses the
+    /// name. For `LC_ALL` also what [`Self::describe`] writes, or a part of
+    /// it, which leaves the other categories as they are (inferred).
+    pub fn set_old(self, category: i32, name: &[u8]) -> Option<Self> {
+        if category != 0 || !name.contains(&b'=') {
+            return Some(self.set(category, Locale::lookup_old(name)?));
+        }
+        name.split(|&c| c == b';').try_fold(self, |state, part| {
+            let at = part.iter().position(|&c| c == b'=')?;
+            let category = CATEGORIES.iter().position(|&c| c == &part[..=at])?;
+            Some(state.set(category as i32 + 1, Locale::lookup_old(&part[at + 1..])?))
+        })
+    }
     /// The Windows LC_ALL query syntax; caller supplies its own storage.
     pub fn describe(self, out: &mut [u8; 256]) -> usize {
         let mut at = 0;
@@ -93,10 +123,7 @@ impl State {
         if (2..=5).all(|c| self.get(c) == self.get(1)) {
             append(self.get(1).name());
         } else {
-            for (i, prefix) in [b"LC_COLLATE=".as_slice(), b"LC_CTYPE=", b"LC_MONETARY=", b"LC_NUMERIC=", b"LC_TIME="]
-                .iter()
-                .enumerate()
-            {
+            for (i, prefix) in CATEGORIES.iter().enumerate() {
                 if i != 0 {
                     append(b";");
                 }
@@ -223,6 +250,28 @@ mod tests {
         ] {
             assert_eq!(Locale::lookup(name), None);
         }
+    }
+    /// Run 51923981536's rows of msvcrt's `setlocale` (D1332).
+    #[test]
+    fn msvcrt_names() {
+        let us = State(0).set(0, Locale::Ansi);
+        for name in
+            [&b""[..], b"English_United States.1252", b"English_United States", b"english", b"USA", b".1252", b".ACP"]
+        {
+            assert_eq!(State(0).set_old(0, name), Some(us), "{name:?}");
+        }
+        for name in [&b"en-US"[..], b"en_US", b"en-US.1252", b".65001", b".UTF-8", b"nowhere"] {
+            assert_eq!(State(0).set_old(0, name), None, "{name:?}");
+        }
+        assert_eq!(State(0).set_old(0, b"LC_CTYPE=C"), Some(State(0)));
+        let mixed = b"LC_COLLATE=C;LC_CTYPE=English_United States.1252;LC_MONETARY=C;LC_NUMERIC=C;LC_TIME=C";
+        assert_eq!(State(0).set_old(0, mixed), Some(State(0).set(2, Locale::Ansi)));
+        assert_eq!(us.set_old(0, mixed), Some(State(0).set(2, Locale::Ansi)));
+        for name in [&b"LC_CTYPE="[..], b"LC_CTYPE=nowhere", b"LC_ALL=C", b"=C", b"LC_CTYPE=C;"] {
+            let want = (name == b"LC_CTYPE=").then_some(State(0).set(2, Locale::Ansi));
+            assert_eq!(State(0).set_old(0, name), want, "{name:?}");
+        }
+        assert_eq!(State(0).set_old(2, b"LC_CTYPE=C"), None);
     }
     #[test]
     fn independent_categories() {

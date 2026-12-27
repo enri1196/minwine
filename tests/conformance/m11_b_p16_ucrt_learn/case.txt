@@ -1,7 +1,7 @@
-# M11, D1322, D1323: ucrtbase's floats, rounded once, the E and O modifiers of
-# strftime, and the character classes it keeps; by Microsoft Learn, and by native
-# run r3 of m11_os_twins_probe3 (docs/m11-evidence/os-twins) for the lower case of
-# 0xAA, 0xB5 and 0xBA (tests/guest-progs/m11_b_p16_ucrt_learn.c).
+# M11, D1322, D1323, D1332: ucrtbase's floats, rounded once, the E and O
+# modifiers of strftime, and character classes, all as native run 51923981536
+# gives them (docs/m11-evidence/base-api-waves/r1/cases;
+# tests/guest-progs/m11_b_p16_ucrt_learn.c).
 exe = m11_b_p16_ucrt_learn.exe
 since = M11
 timeout-seconds = 60

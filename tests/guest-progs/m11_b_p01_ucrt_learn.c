@@ -2,9 +2,10 @@
 //
 // M11 (D1271): what ucrtbase lacked, where Wine's is a stub, leaves the
 // answer to a file system's state or does otherwise than Microsoft Learn, so
-// there is no golden (tests/conformance/m11_b_p01_ucrt_learn, no native
-// run). Each line names a value, what minwine gave and what the contract
-// says; the exit code counts the differences.
+// there is no golden (tests/conformance/m11_b_p01_ucrt_learn). Each line
+// names a value, what minwine gave and what the contract says; the exit code
+// counts the differences. Not confirmed: in native run 51923981536 the program
+// ended in an access violation with its output still in the buffer (D1332).
 //
 //   c16.*, c32.*  c16rtomb, c32rtomb: UTF-8, a pair in two calls, EILSEQ, and
 //                 the initial state after a NULL buffer or a null character
@@ -15,7 +16,8 @@
 //   heap.*        _heapwalk finds a block and ends
 //   mode.*        _set_error_mode's bad argument
 //   signal.*      __pxcptinfoptrs while a signal handler runs
-//   unexpected.*  the handler runs
+//   unexpected.*  the handler runs; without one _get_unexpected still gives one
+//                 (native run 51923981536, m11_b_p01_ucrt-stdout.txt)
 //   forward.*     setjmp and _local_unwind are ntdll's, the second 64-bit only
 //
 // Prints values and comparisons, never an address.
@@ -53,6 +55,7 @@ typedef struct {
     X(int, _seh_filter_exe, (unsigned long, EXCEPTION_POINTERS *)) \
     X(void **, __pxcptinfoptrs, (void)) \
     X(void *, set_unexpected, (void *)) \
+    X(void *, _get_unexpected, (void)) \
     X(void, unexpected, (void)) \
     X(int *, _errno, (void)) \
     X(void *, _set_invalid_parameter_handler, (void *))
@@ -193,7 +196,9 @@ static void heap(void) {
 }
 
 static void *during;
-static EXCEPTION_POINTERS given;
+static EXCEPTION_RECORD record = {.ExceptionCode = EXCEPTION_ACCESS_VIOLATION};
+static CONTEXT context;
+static EXCEPTION_POINTERS given = {&record, &context};
 
 static void __cdecl on_signal(int s) {
     during = *p___pxcptinfoptrs();
@@ -210,6 +215,8 @@ static void __cdecl leave(void) {
 }
 
 int main(void) {
+    // So that a run that ends early shows how far it came.
+    setvbuf(stdout, NULL, _IONBF, 0);
     load();
     if (missing)
         return 100;
@@ -233,6 +240,8 @@ int main(void) {
     WaitForSingleObject(t, INFINITE);
     GetExitCodeThread(t, &code);
     check("unexpected.handler", code, 7);
+    p_set_unexpected(NULL);
+    check("unexpected.default", p__get_unexpected() != NULL, 1);
     HMODULE u = GetModuleHandleW(L"ucrtbase.dll"), n = GetModuleHandleW(L"ntdll.dll");
     check("forward.setjmp", GetProcAddress(u, "setjmp") == GetProcAddress(n, "_setjmp"), 1);
 #ifdef _WIN64

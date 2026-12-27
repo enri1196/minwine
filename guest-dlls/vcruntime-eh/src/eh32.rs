@@ -100,7 +100,7 @@ fn thrown(record: u32) -> Option<Thrown32> {
 /// [`crate::is_type_of`].
 pub(crate) fn is_type_of(record: u32, td: u32) -> Option<bool> {
     if record == 0 || !is_cxx(&record_at(record)) {
-        return Some(false);
+        return None;
     }
     thrown(record).map(|t| t.is_a(&Memory, td).unwrap_or_else(bad))
 }

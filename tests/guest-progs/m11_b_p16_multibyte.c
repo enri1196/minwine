@@ -12,7 +12,9 @@
 // Not here, but in m11_b_p16_learn: what Wine's msvcrt does not implement
 // (_ismbb* but kana, lead and trail, _mbsncoll, _mbsnicoll, _mbsninc_l,
 // _mbsstr_l, _mbsncat_s, _mbsncpy_s, the _s fills, _mbcasemap) or answers
-// otherwise (_ismbcsymbol, 0x80 to 0xFF, _TRUNCATE, what the fills return).
+// otherwise (_ismbcsymbol, 0x80 to 0xFF, also of _mbslwr and _mbsupr in the "C"
+// locale, _TRUNCATE, what the fills return). The rest is what native run
+// 51923981536 gave too (D1332).
 #define MODULE L"msvcrt.dll"
 typedef const unsigned char *U8;
 #define BYTE_CLASS(n) X(int, _ismbb##n, (unsigned)) X(int, _ismbb##n##_l, (unsigned, _locale_t))
@@ -258,7 +260,7 @@ static unsigned char s[24], t[24];
 
 static void change(void) {
     what = "case";
-    W(lwr, "ABC xyz_\xc9\xe9") W(upr, "ABC xyz_\xc9\xe9") W(lwr, "") E(lwr_s, "AbC", 4) E(upr_s, "AbC", 4) E(upr_s, "AbC", 9)
+    W(lwr, "ABC xyz_") W(upr, "ABC xyz_") W(lwr, "") E(lwr_s, "AbC", 4) E(upr_s, "AbC", 4) E(upr_s, "AbC", 9)
     what = "turned";
     W(rev, "") W(rev, "a") W(rev, "abcd") W(rev, "\x81\x40z")
     what = "filled";
@@ -322,7 +324,9 @@ int main(void) {
         classes();
         maps();
         what = "case";
-        W(lwr, "Z\xc9\xe9") W(upr, "z\xc9\xe9")
+        if (k) {
+            W(lwr, "Z\xc9\xe9") W(upr, "z\xc9\xe9")
+        }
         C(icmp, B("\xc9"), B("\xe9"))
         printf("\n");
     }

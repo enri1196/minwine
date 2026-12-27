@@ -14086,6 +14086,7 @@ msvcrt.dll	_cprintf_p_l	later	M11	missing	POST	post-M9	broad-api-p19-m11-post-m9
 msvcrt.dll	_cputs	later	M11	missing	POST	post-M9	broad-api-p19-m11-post-m9	m11-breadth-p19-msvcrt
 msvcrt.dll	_cputws	later	M11	missing	POST	post-M9	broad-api-p19-m11-post-m9	m11-breadth-p19-msvcrt
 msvcrt.dll	_creat	later	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
+msvcrt.dll	_create_locale	later	later	partial	POST	post-M9	broad-api-p16-m11-post-m9	m11-breadth-p16-msvcrt
 msvcrt.dll	_crtAssertBusy	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 msvcrt.dll	_crtBreakAlloc	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 msvcrt.dll	_crtDbgFlag	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

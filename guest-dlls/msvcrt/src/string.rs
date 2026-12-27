@@ -8,7 +8,9 @@ use guest_common::ptr::{self, GuestPtr};
 use nt_types::Ptr;
 
 use crate::text::Vc;
-use crt_text::string::{narrow, strdup_in, stricmp_in, strnicmp_in, strtok_in, tolower_in, toupper_in, wcsnicmp_in};
+use crt_text::string::{
+    narrow, strcoll_in, strdup_in, stricmp_in, strnicmp_in, strtok_in, tolower_in, toupper_in, wcsnicmp_in,
+};
 
 /// The NUL-terminated string at `addr`, without its terminator.
 fn cstr<'a>(addr: u64) -> &'a [u8] {
@@ -157,13 +159,11 @@ pub extern "C" fn strpbrk(s: Ptr, accept: Ptr) -> u64 {
     cstr(s).iter().position(|&b| set[usize::from(b)]).map_or(0, |i| s + i as u64)
 }
 
-/// `int strcoll(const char *a, const char *b)`: byte order, as in the "C"
-/// collation; D107's other locales get no linguistic collation (D177).
+/// `int strcoll(const char *a, const char *b)`: byte order in the "C"
+/// locale, the language's in an English one (D1332).
 #[unsafe(no_mangle)]
 pub extern "C" fn strcoll(a: Ptr, b: Ptr) -> i32 {
-    let a = nt_types::wide(a);
-    let b = nt_types::wide(b);
-    strcmp(nt_types::narrow(a), nt_types::narrow(b))
+    strcoll_in(Vc, nt_types::wide(a), nt_types::wide(b))
 }
 
 /// `char *_strdup(const char *s)`: NULL gives NULL.
@@ -298,10 +298,11 @@ pub extern "C" fn toupper(c: i32) -> i32 {
 }
 
 // M9 Task 46 step 2 (D738): busybox's case-insensitive compares and
-// `strtok`, in the "C" locale (ASCII folding), as ucrtbase's. A NULL string
-// sets `EINVAL` and returns `_NLSCMPERROR` (D177: no handler ABI here).
+// `strtok`. A NULL string sets `EINVAL` and returns `_NLSCMPERROR` (D177: no
+// handler ABI here).
 
-/// `int _stricmp(const char *a, const char *b)`: -1, 0 or 1.
+/// `int _stricmp(const char *a, const char *b)`: the difference of the first
+/// two bytes that differ in the locale's lowercase (D1332).
 #[unsafe(no_mangle)]
 pub extern "C" fn _stricmp(a: Ptr, b: Ptr) -> i32 {
     stricmp_in(Vc, nt_types::wide(a), nt_types::wide(b))
@@ -313,8 +314,7 @@ pub extern "C" fn _strnicmp(a: Ptr, b: Ptr, n: Ptr) -> i32 {
     strnicmp_in(Vc, nt_types::wide(a), nt_types::wide(b), nt_types::wide(n))
 }
 
-/// `int _wcsnicmp(const wchar_t *a, const wchar_t *b, size_t n)`: A to Z
-/// folded.
+/// `int _wcsnicmp(const wchar_t *a, const wchar_t *b, size_t n)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _wcsnicmp(a: Ptr, b: Ptr, n: Ptr) -> i32 {
     wcsnicmp_in(Vc, nt_types::wide(a), nt_types::wide(b), nt_types::wide(n))

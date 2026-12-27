@@ -6,9 +6,10 @@
 // Of the results only zero or not is shown, which is all Learn gives. A set is
 // printed as ranges of its members, EOF (-1, WEOF) as "eof".
 //
-// Not here, because Wine's answers are not Unicode's and Learn's: the
-// characters in `apart`, and EOF to tolower and toupper. Both are in
-// m11_b_p16_learn.
+// Not here, because Wine's answers are not Windows': the characters in `apart`,
+// byte 0x88 of the narrow classes, the upper case of U+00FF, and EOF to tolower
+// and toupper. They are in m11_b_p16_learn. The rest is what native run
+// 51923981536 gave too (D1332).
 #define MODULE L"msvcrt.dll"
 #define NARROW(Y) Y(alpha) Y(upper) Y(lower) Y(digit) Y(xdigit) Y(space) Y(punct) Y(alnum) Y(print) Y(graph) Y(cntrl)
 #define CLASS(c) \
@@ -74,12 +75,13 @@ static const wchar_t apart[] = L"\t\u00aa\u00ad\u00b2\u00b3\u00b5\u00b9\u00ba";
 
 // The members among 0 to last, but for `apart`, of what `in` says.
 typedef int (*Test)(int c, int which);
+static int narrow(int c, int which);
 static void set(const char *name, Test in, int which, int last) {
     printf("%s:", name);
     if (in(-1, which))
         printf(" eof");
     for (int c = 0, from = -1; c <= last + 1; c++) {
-        int is = c <= last && in(c, which) && !(c && wcschr(apart, (wchar_t)c));
+        int is = c <= last && in(c, which) && !(c && wcschr(apart, (wchar_t)c)) && !(c == 0x88 && in == narrow);
         if (is && from < 0)
             from = c;
         if (!is && from >= 0) {
@@ -206,11 +208,14 @@ static void wide_classes(void) {
 
 // What a case function changes: runs of characters moved by the same distance.
 typedef int (*Map)(int c);
+static int wide_upper(int c);
+static int wide_upper_l(int c);
 static void moves(const char *name, Map map, int last) {
     int from = 0, by = 0;
     printf("%s:", name);
     for (int c = 0; c <= last + 1; c++) {
-        int d = c <= last && !(c && wcschr(apart, (wchar_t)c)) ? map(c) - c : 0;
+        int not_here = (c && wcschr(apart, (wchar_t)c)) || (c == 0xff && (map == wide_upper || map == wide_upper_l));
+        int d = c <= last && !not_here ? map(c) - c : 0;
         if (d == by)
             continue;
         if (by)

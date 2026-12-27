@@ -53,7 +53,7 @@ impl From<f64> for Extended {
 
 /// Parse a number as `strtod` in `syntax` does, for its [`Extended`] value;
 /// `true` if it is out of range, the value then infinite or 0. Decimal numbers
-/// are rounded to nearest even; the hexadecimal ones of [`Syntax::C99`] are
+/// are rounded to nearest, in the middle to even or as [`Syntax::Old`] says; the hexadecimal ones of [`Syntax::C99`] are
 /// [`strto::float_in`]'s, so they have a double's precision.
 pub fn parse(at: impl Fn(usize) -> u32, syntax: Syntax) -> (Extended, bool) {
     match strto::decimal_in(&at, syntax) {
@@ -63,6 +63,50 @@ pub fn parse(at: impl Fn(usize) -> u32, syntax: Syntax) -> (Extended, bool) {
             (r.value.into(), r.range)
         }
     }
+}
+
+/// What msvcrt's `_atodbl` and `_atoflt` read (D1332), and what they return.
+/// The value goes through the 80-bit format: too small for it is 0 and no
+/// underflow, and text without a number is 0 with the sign it has. A float
+/// below the normal numbers is an underflow (r1's "1e-40"); that a double is
+/// too is inferred.
+pub fn old_real<T: strto::Real>(at: impl Fn(usize) -> u32) -> (T, OldRange) {
+    let old = Syntax::Old { d_exponent: true };
+    let (x, _) = old_extended(&at);
+    let r = strto::float_in::<T>(&at, old);
+    if x.mantissa == 0 {
+        return (if x.exponent == 0 { T::ZERO } else { -T::ZERO }, OldRange::In);
+    }
+    let range = if r.value == T::INFINITY || r.value == -T::INFINITY {
+        OldRange::Over
+    } else if r.value == T::ZERO || r.value.subnormal() {
+        OldRange::Under
+    } else {
+        OldRange::In
+    };
+    (r.value, range)
+}
+
+/// What msvcrt's `_atoldbl` reads; see [`old_real`].
+pub fn old_extended(at: impl Fn(usize) -> u32) -> (Extended, OldRange) {
+    let old = Syntax::Old { d_exponent: true };
+    let Some(d) = strto::decimal_in(&at, old) else {
+        let mut i = 0;
+        while strto::is_space(at(i)) {
+            i += 1;
+        }
+        return (Extended::new(at(i) == u32::from(b'-'), 0, 0), OldRange::In);
+    };
+    let (x, _) = from_decimal(&d);
+    (x, if x.is_infinite() { OldRange::Over } else { OldRange::In })
+}
+
+/// How [`old_real`] and [`old_extended`] fared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OldRange {
+    In,
+    Over,
+    Under,
 }
 
 /// Decimal exponents, of the first digit, beyond the format's range.
@@ -168,11 +212,13 @@ fn from_decimal(d: &Decimal) -> (Extended, bool) {
         q = q << 1 | u128::from(num.take(&den));
         num.scale(2, 0);
     }
-    round(d.neg, q, exp - shift - 65, !num.is_zero())
+    round(d, q, exp - shift - 65, !num.is_zero())
 }
 
-/// `q * 2^exp`, and a bit more if `more`, rounded to nearest even.
-fn round(neg: bool, q: u128, exp: i32, more: bool) -> (Extended, bool) {
+/// `q * 2^exp`, and a bit more if `more`, rounded to nearest, in the middle to
+/// even or as `d` says.
+fn round(d: &Decimal, q: u128, exp: i32, more: bool) -> (Extended, bool) {
+    let neg = d.neg;
     let zeros = q.leading_zeros();
     let (q, e) = (q << zeros, exp + 127 - zeros as i32);
     // 64 bits, fewer below the normal numbers.
@@ -183,7 +229,7 @@ fn round(neg: bool, q: u128, exp: i32, more: bool) -> (Extended, bool) {
         _ => (0, 1),
     };
     const HALF: u128 = 1 << 127;
-    let up = rest > HALF || rest == HALF && (more || kept & 1 == 1);
+    let up = rest > HALF || rest == HALF && (more || !d.half_down && kept & 1 == 1);
     let kept = kept + u128::from(up);
     // One more bit than there were: 2^64, or the smallest normal number.
     let (mantissa, e) = if kept >> 64 != 0 { (1 << 63, e + 1) } else { (kept as u64, e) };
@@ -198,10 +244,13 @@ fn round(neg: bool, q: u128, exp: i32, more: bool) -> (Extended, bool) {
 mod tests {
     use super::*;
 
-    fn of(s: &str) -> (u16, u64, bool) {
-        let old = Syntax::Old { d_exponent: true };
-        let (v, range) = parse(|i| s.as_bytes().get(i).copied().map_or(0, u32::from), old);
+    fn in_syntax(s: &str, syntax: Syntax) -> (u16, u64, bool) {
+        let (v, range) = parse(|i| s.as_bytes().get(i).copied().map_or(0, u32::from), syntax);
         (v.exponent, v.mantissa, range)
+    }
+
+    fn of(s: &str) -> (u16, u64, bool) {
+        in_syntax(s, Syntax::C99)
     }
 
     #[test]
@@ -222,6 +271,41 @@ mod tests {
         assert_eq!(Extended::from(f64::from_bits(1)), Extended::new(false, (BIAS - 1074) as u16, 1 << 63));
     }
 
+    /// The native run r1's `_atodbl`, `_atoflt_l` and `_atoldbl` rows (D1332).
+    #[test]
+    fn as_msvcrt() {
+        use OldRange::*;
+        let at = |s: &'static str| move |i: usize| s.as_bytes().get(i).copied().map_or(0, u32::from);
+        for (s, d, dr, f, fr, x, xr) in [
+            ("1d3", 0x408f_4000_0000_0000, In, 0x447a_0000, In, (0x4008, 0xfa00_0000_0000_0000), In),
+            ("1e39", 0x4807_8287_f49c_4a1d, In, 0x7f80_0000, Over, (0x4080, 0xbc14_3fa4_e250_eb31), In),
+            ("1e-40", 0x37a1_6c26_2777_579c, In, 0x0001_16c2, Under, (0x3f7a, 0x8b61_313b_babc_e2c6), In),
+            ("1e400", 0x7ff0_0000_0000_0000, Over, 0x7f80_0000, Over, (0x452f, 0xda76_3fc8_cb9f_f9e6), In),
+            ("1e5000", 0x7ff0_0000_0000_0000, Over, 0x7f80_0000, Over, (0x7fff, 1 << 63), Over),
+            ("1e-400", 0, Under, 0, Under, (0x3ace, 0x95fe_7e07_c91e_fafa), In),
+            ("1e-5000", 0, In, 0, In, (0, 0), In),
+            ("x", 0, In, 0, In, (0, 0), In),
+            ("-.", 1 << 63, In, 1 << 31, In, (0x8000, 0), In),
+            ("- 1", 1 << 63, In, 1 << 31, In, (0x8000, 0), In),
+            (
+                "3.14159265358979323846264338327950288",
+                0x4009_21fb_5444_2d18,
+                In,
+                0x4049_0fdb,
+                In,
+                (0x4000, 0xc90f_daa2_2168_c235),
+                In,
+            ),
+        ] {
+            let (v, r) = old_real::<f64>(at(s));
+            assert_eq!((v.to_bits(), r), (d, dr), "{s}");
+            let (v, r) = old_real::<f32>(at(s));
+            assert_eq!((v.to_bits(), r), (f, fr), "{s}");
+            let (v, r) = old_extended(at(s));
+            assert_eq!(((v.exponent, v.mantissa), r), (x, xr), "{s}");
+        }
+    }
+
     /// 1/10 and 10^27 by hand: 0.1 is 0xCCCC...CCCD after rounding, and
     /// 10^27 = 5^27 * 2^27, whose 63 bits fit; 2^64 + 1 is a tie.
     #[test]
@@ -234,6 +318,8 @@ mod tests {
         assert_eq!(of("18446744073709551617.00001"), (e, (1 << 63) + 1, false));
         assert_eq!(of("18446744073709551619"), (e, (1 << 63) + 2, false));
         assert_eq!(of("18446744073709551615.5"), (e, 1 << 63, false));
+        let old = Syntax::Old { d_exponent: true };
+        assert_eq!(in_syntax("18446744073709551619", old), (e, (1 << 63) + 1, false));
     }
 
     /// float.h's x87 limits: LDBL_MAX, LDBL_MIN and LDBL_TRUE_MIN.

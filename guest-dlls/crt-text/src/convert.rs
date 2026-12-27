@@ -2,6 +2,7 @@
 //! `long` is 32 bits. Out-of-range values saturate with `ERANGE`; a NULL
 //! string or a bad base is an invalid parameter.
 
+use crt::longdouble::{self, OldRange};
 use crt::strto;
 use guest_common::ptr::{self, GuestPtr};
 
@@ -16,17 +17,19 @@ pub fn at16(s: u64) -> impl Fn(usize) -> u32 {
     move |i| u32::from(GuestPtr::<u16>::new(s).add(i).read())
 }
 
-pub fn integer(st: impl Crt, s: u64, end: u64, base: i32, signed: bool, bits: u32, wide: bool) -> u64 {
+pub fn integer<S: Crt>(st: S, s: u64, end: u64, base: i32, signed: bool, bits: u32, wide: bool) -> u64 {
     if end != 0 {
         ptr::write_ptr(end, s);
     }
     if s == 0 || base == 1 || !(0..=36).contains(&base) {
         return invalid::fail_in(st, 0);
     }
-    let r = if wide {
+    let r = if wide && S::LEGACY_TEXT {
+        strto::int_in(old_at16(s), base as u32, signed, bits, true)
+    } else if wide {
         strto::int(at16(s), base as u32, signed, bits)
     } else {
-        strto::int(at8(s), base as u32, signed, bits)
+        strto::int_in(at8(s), base as u32, signed, bits, S::LEGACY_TEXT)
     };
     if end != 0 && r.end > 0 {
         ptr::write_ptr(end, s + r.end as u64 * if wide { 2 } else { 1 });
@@ -37,8 +40,28 @@ pub fn integer(st: impl Crt, s: u64, end: u64, base: i32, signed: bool, bits: u3
     r.value
 }
 
+/// [`at16`] as msvcrt reads digits and white space (D1332).
+fn old_at16(s: u64) -> impl Fn(usize) -> u32 {
+    let at = at16(s);
+    move |i| strto::old_wide(at(i))
+}
+
+/// `atoi` and its wide and `long` forms. msvcrt's take a value out of range
+/// modulo 2^32 and a NULL string as 0, and leave `errno` alone (D1332).
+fn atoi<S: Crt>(st: S, s: u64, wide: bool) -> i32 {
+    if !S::LEGACY_TEXT {
+        integer(st, s, 0, 10, true, 32, wide) as i32
+    } else if s == 0 {
+        0
+    } else if wide {
+        strto::old_atoi(old_at16(s))
+    } else {
+        strto::old_atoi(at8(s))
+    }
+}
+
 pub fn atoi_in(st: impl Crt, s: u64) -> i32 {
-    integer(st, s, 0, 10, true, 32, false) as i32
+    atoi(st, s, false)
 }
 
 pub fn atoll_in(st: impl Crt, s: u64) -> i64 {
@@ -46,7 +69,7 @@ pub fn atoll_in(st: impl Crt, s: u64) -> i64 {
 }
 
 pub fn wtoi_in(st: impl Crt, s: u64) -> i32 {
-    integer(st, s, 0, 10, true, 32, true) as i32
+    atoi(st, s, true)
 }
 
 pub fn wtoi64_in(st: impl Crt, s: u64) -> i64 {
@@ -101,7 +124,19 @@ pub fn strtof_in(st: impl Crt, s: u64, end: u64) -> f32 {
 }
 
 pub fn atof_in(st: impl Crt, s: u64) -> f64 {
-    floating(st, s, 0, false)
+    atof(st, s, false)
+}
+
+/// `atof` and `_wtof`. msvcrt's leave `errno` alone when the number is out of
+/// range (D1332).
+fn atof<S: Crt>(st: S, s: u64, wide: bool) -> f64 {
+    if !S::LEGACY_TEXT || s == 0 {
+        floating(st, s, 0, wide)
+    } else if wide {
+        strto::float_in(at16(s), float_syntax(st)).value
+    } else {
+        strto::float_in(at8(s), float_syntax(st)).value
+    }
 }
 
 pub fn wcstod_in(st: impl Crt, s: u64, end: u64) -> f64 {
@@ -109,7 +144,7 @@ pub fn wcstod_in(st: impl Crt, s: u64, end: u64) -> f64 {
 }
 
 pub fn wtof_in(st: impl Crt, s: u64) -> f64 {
-    floating(st, s, 0, true)
+    atof(st, s, true)
 }
 
 /// Write `v` in `radix` to `buf`, with a minus sign when `neg`; a bad
@@ -206,8 +241,9 @@ pub fn itow_in(st: impl Crt, value: i32, buf: u64, radix: i32) -> u64 {
 /// A NULL buffer, a zero size or a radix outside 2 to 36 is `EINVAL`, a
 /// buffer too small for the digits and terminator `ERANGE`; both report an
 /// invalid parameter and leave an empty string when there is a buffer
-/// ("_itoa_s, _itow_s functions", Microsoft Learn).
-pub fn to_text_s(st: impl Crt, v: u64, neg: bool, buf: u64, size: u64, radix: i32) -> i32 {
+/// ("_itoa_s, _itow_s functions", Microsoft Learn). After its terminator
+/// msvcrt's leaves [`leftover`].
+pub fn to_text_s<S: Crt>(st: S, v: u64, neg: bool, buf: u64, size: u64, radix: i32) -> i32 {
     if buf == 0 || size == 0 {
         return invalid::fail_in(st, EINVAL);
     }
@@ -222,12 +258,28 @@ pub fn to_text_s(st: impl Crt, v: u64, neg: bool, buf: u64, size: u64, radix: i3
         x /= radix as u64;
     }
     if digits + u64::from(neg) + 1 > size {
+        if S::LEGACY_TEXT {
+            leftover(v, neg, radix as u32, size, |i, c| GuestPtr::<u8>::new(buf).add(i).write(c));
+        }
         invalid::parameter_for(st);
         errno::set_in(st, ERANGE);
         return ERANGE;
     }
     to_text(st, v, neg, buf, radix);
     0
+}
+
+/// What msvcrt's `_itoa_s` forms leave in a buffer too small (D1332, r1's
+/// "<0>543" of 12345 in 4): the sign and the digits, the last one first, up
+/// to the buffer's end, the first unit 0. That the wide forms do too is
+/// inferred.
+fn leftover(v: u64, neg: bool, radix: u32, size: u64, mut put: impl FnMut(usize, u8)) {
+    let mut text = [0u8; 66];
+    let n = crt::secure::int_text(v, neg, radix, &mut text);
+    text[usize::from(neg)..n].reverse();
+    for (i, &c) in text[..n].iter().enumerate().take(size as usize).skip(1) {
+        put(i, c);
+    }
 }
 
 pub fn itoa_s_in(st: impl Crt, value: i32, buf: u64, size: u64, radix: i32) -> i32 {
@@ -257,7 +309,7 @@ pub fn ui64tow_s_in(st: impl Crt, value: u64, buf: u64, size: u64, radix: i32) -
 /// The wide `_s` forms (D796, D865): `crt::secure::int_text_s`'s checks and
 /// `crt::secure::int_text`'s digits, in UTF-16 units, `size` counted in
 /// them ("_itoa_s, _itow_s functions", Microsoft Learn).
-pub fn to_wide_text_s(st: impl Crt, v: u64, neg: bool, buf: u64, size: u64, radix: i32) -> i32 {
+pub fn to_wide_text_s<S: Crt>(st: S, v: u64, neg: bool, buf: u64, size: u64, radix: i32) -> i32 {
     let mut text = [0u8; 66];
     let len = if (2..=36).contains(&radix) { crt::secure::int_text(v, neg, radix as u32, &mut text) } else { 0 };
     let out = GuestPtr::<u16>::new(buf);
@@ -272,6 +324,9 @@ pub fn to_wide_text_s(st: impl Crt, v: u64, neg: bool, buf: u64, size: u64, radi
         crt::secure::Outcome::Fail { errno: e, clear } => {
             if clear {
                 out.write(0);
+                if S::LEGACY_TEXT && e == ERANGE {
+                    leftover(v, neg, radix as u32, size, |i, c| out.add(i).write(c.into()));
+                }
             }
             invalid::parameter_for(st);
             errno::set_in(st, e);
@@ -337,39 +392,60 @@ fn range_code<T: strto::Real>(r: &strto::Float<T>) -> i32 {
     }
 }
 
-pub fn atodbl_in(st: impl Crt, value: u64, s: u64) -> i32 {
+/// [`range_code`] of what msvcrt's read.
+fn old_code(range: OldRange) -> i32 {
+    match range {
+        OldRange::In => 0,
+        OldRange::Over => OVERFLOW,
+        OldRange::Under => UNDERFLOW,
+    }
+}
+
+pub fn atodbl_in<S: Crt>(st: S, value: u64, s: u64) -> i32 {
     if value == 0 || s == 0 {
         return invalid::fail_in(st, EINVAL);
+    }
+    if S::LEGACY_FLOATS {
+        let (v, range) = longdouble::old_real::<f64>(at8(s));
+        ptr::write_u64(value, v.to_bits());
+        return old_code(range);
     }
     let r = strto::float_in::<f64>(at8(s), float_syntax(st));
     ptr::write_u64(value, r.value.to_bits());
     range_code(&r)
 }
 
-pub fn atoflt_in(st: impl Crt, value: u64, s: u64) -> i32 {
+pub fn atoflt_in<S: Crt>(st: S, value: u64, s: u64) -> i32 {
     if value == 0 || s == 0 {
         return invalid::fail_in(st, EINVAL);
+    }
+    if S::LEGACY_FLOATS {
+        let (v, range) = longdouble::old_real::<f32>(at8(s));
+        ptr::write_u32(value, v.to_bits());
+        return old_code(range);
     }
     let r = strto::float_in::<f32>(at8(s), float_syntax(st));
     ptr::write_u32(value, r.value.to_bits());
     range_code(&r)
 }
 
-pub fn atoldbl_in(st: impl Crt, value: u64, s: u64) -> i32 {
+pub fn atoldbl_in<S: Crt>(st: S, value: u64, s: u64) -> i32 {
     if value == 0 || s == 0 {
         return invalid::fail_in(st, EINVAL);
     }
-    let (d, range) = crt::longdouble::parse(at8(s), float_syntax(st));
+    let (d, code) = if S::LEGACY_FLOATS {
+        let (d, range) = longdouble::old_extended(at8(s));
+        (d, old_code(range))
+    } else {
+        match longdouble::parse(at8(s), float_syntax(st)) {
+            (d, false) => (d, 0),
+            (d, true) => (d, if d.is_infinite() { OVERFLOW } else { UNDERFLOW }),
+        }
+    };
     // `_LDOUBLE` is ten bytes, so its two parts go in as its bytes.
     let out = GuestPtr::<u8>::new(value);
     for (i, b) in d.mantissa.to_le_bytes().into_iter().chain(d.exponent.to_le_bytes()).enumerate() {
         out.add(i).write(b);
     }
-    if d.is_infinite() && range {
-        OVERFLOW
-    } else if range {
-        UNDERFLOW
-    } else {
-        0
-    }
+    code
 }

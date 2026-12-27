@@ -191,7 +191,8 @@ static void runtime(void) {
     printf(" %d\n", p__set_purecall_handler(NULL) == handler);
     p_set_unexpected(handler);
     printf("unexpected: %d", p__get_unexpected() == handler);
-    printf(" %d %d\n", p_set_unexpected(NULL) == handler, p__get_unexpected() == NULL);
+    // What _get_unexpected gives then is in m11_b_p01_ucrt_learn.
+    printf(" %d\n", p_set_unexpected(NULL) == handler);
     printf("translator: %d", p__set_se_translator(handler) == NULL);
     printf(" %d\n", p__set_se_translator(NULL) == handler);
     // __std_type_info_data: a cached name's pointer, then the raw name.

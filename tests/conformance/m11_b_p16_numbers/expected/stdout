@@ -372,8 +372,6 @@
     _atodbl 0 as strtod 1, _atoflt_l 0 00000000, _atoldbl 0 \00\00\00\00\00\00\00\00\00\00 others 0
 "e5" 0000000000000000 end 0 errno 0 other 0
     _atodbl 0 as strtod 1, _atoflt_l 0 00000000, _atoldbl 0 \00\00\00\00\00\00\00\00\00\00 others 0
-"-." 0000000000000000 end 0 errno 0 other 0
-    _atodbl 0 as strtod 1, _atoflt_l 0 00000000, _atoldbl 0 \00\00\00\00\00\00\00\00\00\00 others 0
 ".e5" 0000000000000000 end 0 errno 0 other 0
     _atodbl 0 as strtod 1, _atoflt_l 0 00000000, _atoldbl 0 \00\00\00\00\00\00\00\00\00\00 others 0
 "0" 0000000000000000 end 1 errno 0 other 0
@@ -398,10 +396,6 @@
     _atodbl 0 as strtod 1, _atoflt_l 0 3fc00000, _atoldbl 0 \00\00\00\00\00\00\00\c0\ff? others 0
 "1.5 " 3ff8000000000000 end 3 errno 0 other 0
     _atodbl 0 as strtod 1, _atoflt_l 0 3fc00000, _atoldbl 0 \00\00\00\00\00\00\00\c0\ff? others 0
-"- 1" 0000000000000000 end 0 errno 0 other 0
-    _atodbl 0 as strtod 1, _atoflt_l 0 00000000, _atoldbl 0 \00\00\00\00\00\00\00\00\00\00 others 0
-"--1" 0000000000000000 end 0 errno 0 other 0
-    _atodbl 0 as strtod 1, _atoflt_l 0 00000000, _atoldbl 0 \00\00\00\00\00\00\00\00\00\00 others 0
 "1e2" 4059000000000000 end 3 errno 0 other 0
     _atodbl 0 as strtod 1, _atoflt_l 0 42c80000, _atoldbl 0 \00\00\00\00\00\00\00\c8\05@ others 0
 "1E2" 4059000000000000 end 3 errno 0 other 0
@@ -438,10 +432,6 @@
     _atodbl 0 as strtod 1, _atoflt_l 0 5a000000, _atoldbl 0 \00\00\00\00\00\00\00\804@ others 0
 "9007199254740993" 4340000000000000 end 16 errno 0 other 0
     _atodbl 0 as strtod 1, _atoflt_l 0 5a000000, _atoldbl 0 \00\04\00\00\00\00\00\804@ others 0
-"9007199254740993.0000000000000000000000000001" 4340000000000001 end 45 errno 0 other 0
-    _atodbl 0 as strtod 1, _atoflt_l 0 5a000000, _atoldbl 0 \00\04\00\00\00\00\00\804@ others 0
-"9007199254740995" 4340000000000002 end 16 errno 0 other 0
-    _atodbl 0 as strtod 1, _atoflt_l 0 5a000000, _atoldbl 0 \00\0c\00\00\00\00\00\804@ others 0
 "0.1" 3fb999999999999a end 3 errno 0 other 0
     _atodbl 0 as strtod 1, _atoflt_l 0 3dcccccd, _atoldbl 0 \cd\cc\cc\cc\cc\cc\cc\cc\fb? others 0
 "3.14159265358979323846264338327950288419716939937510" 400921fb54442d18 end 52 errno 0 other 0
@@ -452,12 +442,6 @@
     _atodbl 0 as strtod 1, _atoflt_l 0 07241a2b, _atoldbl 0 \04\ce\8b\84\1a+\1a\a4\8e? others 0
 "1.7976931348623157e308" 7fefffffffffffff end 22 errno 0 other 0
     _atodbl 0 as strtod 1, _atoflt_l 3 7f800000, _atoldbl 0 \ac\f7\ff\ff\ff\ff\ff\ff\feC others 0
-"1.7976931348623159e308" 7ff0000000000000 end 22 errno 34 other 0
-    _atodbl 3 as strtod 1, _atoflt_l 3 7f800000, _atoldbl 0 \b1\ff\ff\ff\ff\ff\ff\ff\feC others 0
-"-1e309" fff0000000000000 end 6 errno 34 other 0
-    _atodbl 3 as strtod 1, _atoflt_l 3 ff800000, _atoldbl 0 s?\d65;\83\01\b2\01\c4 others 0
-"1e99999" 7ff0000000000000 end 7 errno 34 other 0
-    _atodbl 3 as strtod 1, _atoflt_l 3 7f800000, _atoldbl 3 \00\00\00\00\00\00\00\80\ff\7f others 0
 "2.2250738585072014e-308" 0010000000000000 end 23 errno 0 other 0
     _atodbl 0 as strtod 1, _atoflt_l 4 00000000, _atoldbl 0 F\00\00\00\00\00\00\80\01< others 0
 "3.4028234e38" 47efffffd586b834 end 12 errno 0 other 0

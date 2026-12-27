@@ -13,8 +13,6 @@
 "%%|100%%": 6 %|100%\0000
 "no conversion": 13 no conversion\0000
 "": 0 \0000
-abc%nd: 4 abcd\0000
-%n 3 3
 exact room: 3 abc\0000
 _swprintf_p_l: 5 x-5-x\0000
 _swprintf_p_l: 3 5 x\0000
@@ -24,7 +22,7 @@ swscanf floats: 2 15.000 -2.250
 swscanf words: 2 one\0000\2323 two\0000\2323
 swscanf narrow: 3 one\00#w## t
 swscanf sets: 3 abc\0000\2323 123\0000\2323 at 8
-swscanf none: -1 0 1
+swscanf none: 0 1
 swscanf literal: 1 0
 swscanf_s: 3 one\0000\2323 two\0000\2323 7
 _swscanf_s_l: 2 x yz\0000\2323

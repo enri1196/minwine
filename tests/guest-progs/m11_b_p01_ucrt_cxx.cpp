@@ -9,7 +9,8 @@
 //   rtti         __RTDynamicCast (down, across, refused), __RTCastToVoid,
 //                __RTtypeid
 //   typeof       _is_exception_typeof in a filter: the thrown type, its base
-//                class, another type; a structured exception
+//                class, another type; a structured exception ends the process
+//                with 0xC0000409, in a child
 //   state        __uncaught_exceptions and __processing_throw in a destructor
 //                the unwind runs, __current_exception in a catch
 //   translator   _set_se_translator: a structured exception becomes the C++
@@ -18,7 +19,11 @@
 //   purecall     _purecall runs the _set_purecall_handler handler
 //
 // It is a self-check (D49): each line is `label yes|no`, and the exit code
-// is the number of `no` lines.
+// is the number of `no` lines. Native run 51923981536
+// (docs/m11-evidence/base-api-waves/r1/cases/m11_b_p01_ucrt_cxx-stdout.txt)
+// gave `yes` up to `typeof-other` and ended in the structured exception's
+// _is_exception_typeof (D1332); the lines after `typeof-structured` are not
+// confirmed.
 
 #include "msvc_abi.h"
 
@@ -55,6 +60,10 @@ __declspec(dllimport) Translator _set_se_translator(Translator);
 __declspec(dllimport) void __stdcall RaiseException(DWORD, DWORD, DWORD, const void *);
 __declspec(dllimport) __declspec(noreturn) void __stdcall ExitThread(DWORD);
 __declspec(dllimport) int __stdcall GetExitCodeThread(HANDLE, DWORD *);
+__declspec(dllimport) const char *__stdcall GetCommandLineA(void);
+__declspec(dllimport) DWORD __stdcall GetModuleFileNameA(void *, char *, DWORD);
+__declspec(dllimport) int __stdcall GetExitCodeProcess(HANDLE, DWORD *);
+__declspec(dllimport) int __stdcall CreateProcessA(const char *, char *, void *, void *, int, DWORD, void *, const char *, void *, void *);
 }
 
 struct A {
@@ -126,14 +135,43 @@ __declspec(noinline) static void filtered(bool cxx) {
     }
 }
 
+// The exit code of this program asked for the structured exception alone.
+static DWORD structured_child() {
+    static char path[1024], line[] = "child structured";
+    // STARTUPINFOA, whose first field is its size, and PROCESS_INFORMATION.
+    static union {
+        DWORD size;
+        char bytes[104];
+    } startup;
+    static struct {
+        HANDLE process, thread;
+        DWORD ids[2];
+    } made;
+    startup.size = ABI(104, 68);
+    GetModuleFileNameA(nullptr, path, sizeof path);
+    if (!CreateProcessA(path, line, nullptr, nullptr, 0, 0, nullptr, nullptr, &startup, &made))
+        return 0;
+    DWORD exit = 0;
+    WaitForSingleObject(made.process, 0xFFFFFFFF);
+    GetExitCodeProcess(made.process, &exit);
+    CloseHandle(made.thread);
+    CloseHandle(made.process);
+    return exit;
+}
+
+static bool is_child() {
+    const char *s = GetCommandLineA();
+    while (*s)
+        s++;
+    return s[-1] == 'd' && s[-2] == 'e' && s[-3] == 'r';
+}
+
 static void type_of() {
     filtered(true);
     check("typeof-thrown", is_derived);
     check("typeof-base", is_base);
     check("typeof-other", !is_int);
-    is_derived = is_base = is_int = true;
-    filtered(false);
-    check("typeof-structured", !is_derived && !is_base && !is_int);
+    check("typeof-structured", structured_child() == 0xC0000409);
 }
 
 static int in_destructor, processing;
@@ -234,6 +272,10 @@ static DWORD __stdcall pure(void *) {
 }
 
 extern "C" void entry() {
+    if (is_child()) {
+        filtered(false);
+        ExitProcess(0);
+    }
     rtti();
     type_of();
     state();

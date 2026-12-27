@@ -31,7 +31,7 @@ _wsopen: 1 write 3 shared 0 errno 13 handler 0 unlink 0 missing -1 errno 2 handl
 _set_error_mode: 0 0 1 1
 thread: 1 1
 purecall: 1 1 1 1
-unexpected: 1 1 1
+unexpected: 1 1
 translator: 1 1
 type_info: -1 1 0 1 0
 exception: 1 1 1 0

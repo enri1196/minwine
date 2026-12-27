@@ -29,6 +29,43 @@ fn lower(c: u32) -> u32 {
     if (0x41..=0x5a).contains(&c) { c + 0x20 } else { c }
 }
 
+/// The unit `c` as msvcrt's wide conversions read it (D1332): the decimal
+/// digits of every script are digits, and the no-break and the ideographic
+/// space are white space. The native run r1 shows U+0665, U+0967, U+0E53 and
+/// U+FF15, U+00A0 and U+3000; that the other scripts are as these is inferred.
+pub fn old_wide(c: u32) -> u32 {
+    if c < 0x80 {
+        return c;
+    }
+    if c == 0xa0 || c == 0x3000 {
+        return 0x20;
+    }
+    let zeros = crate::classification::ctype1_data::DIGIT_ZEROS;
+    match zeros[..zeros.partition_point(|&z| u32::from(z) <= c)].last() {
+        Some(&z) if c - u32::from(z) < 10 => c - u32::from(z) + 0x30,
+        _ => c,
+    }
+}
+
+/// msvcrt's `atoi`: the digits' value modulo 2^32, whatever their number
+/// (D1332).
+pub fn old_atoi(at: impl Fn(usize) -> u32) -> i32 {
+    let mut i = 0;
+    while is_space(at(i)) {
+        i += 1;
+    }
+    let neg = at(i) == u32::from(b'-');
+    if neg || at(i) == u32::from(b'+') {
+        i += 1;
+    }
+    let mut v = 0i32;
+    while let Some(d) = digit(at(i)).filter(|&d| d < 10) {
+        v = v.wrapping_mul(10).wrapping_add(d as i32);
+        i += 1;
+    }
+    if neg { v.wrapping_neg() } else { v }
+}
+
 /// The result of an integer conversion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Int {
@@ -43,6 +80,13 @@ pub struct Int {
 /// Parse an integer of `bits` bits (32 or 64), `signed` or not. `base` is
 /// 0 or 2 to 36 (the caller rejects others).
 pub fn int(at: impl Fn(usize) -> u32, base: u32, signed: bool, bits: u32) -> Int {
+    int_in(at, base, signed, bits, false)
+}
+
+/// [`int`], or as msvcrt does it if `old` (D1332): "0x" without a digit is no
+/// number, and what is too small for an unsigned type is its largest value
+/// negated, 1.
+pub fn int_in(at: impl Fn(usize) -> u32, base: u32, signed: bool, bits: u32, old: bool) -> Int {
     let none = Int { value: 0, end: 0, overflow: false };
     let mut i = 0;
     while is_space(at(i)) {
@@ -59,6 +103,8 @@ pub fn int(at: impl Fn(usize) -> u32, base: u32, signed: bool, bits: u32) -> Int
         if digit(at(i + 2)).is_some_and(|d| d < 16) {
             i += 2;
             base = 16;
+        } else if old {
+            return none;
         } else {
             return Int { value: 0, end: i + 1, overflow: false };
         }
@@ -89,7 +135,7 @@ pub fn int(at: impl Fn(usize) -> u32, base: u32, signed: bool, bits: u32) -> Int
         Int { value: sext(v & umax, bits), end: i, overflow: false }
     } else {
         if wrapped || mag > umax {
-            return Int { value: umax, end: i, overflow: true };
+            return Int { value: if old && neg { 1 } else { umax }, end: i, overflow: true };
         }
         let v = if neg { mag.wrapping_neg() & umax } else { mag };
         Int { value: v, end: i, overflow: false }
@@ -114,13 +160,21 @@ pub struct Float<T = f64> {
 /// sticky digit: more than enough to round any double correctly.
 const KEEP: usize = 800;
 
+/// The digits the old conversions read; those after them count as 0 (D1332).
+/// The native run r1 shows the cut between 25 digits, which `"1.000000059
+/// 604644775390625"` needs, and the 30th; that it is after the 25th is
+/// inferred.
+const OLD_KEEP: usize = 25;
+
 /// How a floating-point number may be written (D1322).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Syntax {
     /// C99's: decimal and hexadecimal numbers, infinities and NaNs.
     C99,
     /// The C runtimes' before Visual Studio 2015 (Learn, "Microsoft Visual C++
-    /// change history 2003 - 2015"): decimal numbers only.
+    /// change history 2003 - 2015"): decimal numbers only. A number in the
+    /// middle of two goes to the one nearer 0, and only the first
+    /// [`OLD_KEEP`] digits count (D1332).
     Old {
         /// `d` and `D` start an exponent as `e` and `E` do: `strtod`'s
         /// documented form, `[{d | D | e | E}[sign]digits]`; `scanf`'s has
@@ -138,6 +192,8 @@ pub trait Real: Copy + PartialEq + core::str::FromStr + core::ops::Neg<Output = 
     /// exponent.
     const DIGITS: u32;
     const MAX_EXP: i64;
+    /// Not 0 and less than the smallest normal number.
+    fn subnormal(self) -> bool;
     fn from_low_bits(bits: u64) -> Self;
 }
 
@@ -149,6 +205,9 @@ macro_rules! real {
             const NAN: Self = $t::NAN;
             const DIGITS: u32 = $t::MANTISSA_DIGITS;
             const MAX_EXP: i64 = $t::MAX_EXP as i64 - 1;
+            fn subnormal(self) -> bool {
+                self.is_subnormal()
+            }
             fn from_low_bits(bits: u64) -> Self {
                 $t::from_bits(bits as $bits)
             }
@@ -213,11 +272,26 @@ pub fn float_in<T: Real>(at: impl Fn(usize) -> u32, syntax: Syntax) -> Float<T> 
     let mut buf = [0u8; KEEP + 32];
     buf[..d.n].copy_from_slice(d.digits());
     let mut n = d.n;
+    let mut exp = d.exp;
+    if !c99 {
+        // Less by one part in 10^100, far under the distance of 25 digits from
+        // any middle but one they hit, which goes down this way.
+        for c in buf[..n].iter_mut().rev() {
+            if *c != b'0' {
+                *c -= 1;
+                break;
+            }
+            *c = b'9';
+        }
+        buf[n..n + 100].fill(b'9');
+        n += 100;
+        exp -= 100;
+    }
     buf[n] = b'e';
     n += 1;
     let mut e = [0u8; 24];
     let mut k = 0;
-    let mut v = d.exp.unsigned_abs();
+    let mut v = exp.unsigned_abs();
     loop {
         e[k] = b'0' + (v % 10) as u8;
         v /= 10;
@@ -226,7 +300,7 @@ pub fn float_in<T: Real>(at: impl Fn(usize) -> u32, syntax: Syntax) -> Float<T> 
             break;
         }
     }
-    if d.exp < 0 {
+    if exp < 0 {
         buf[n] = b'-';
         n += 1;
     }
@@ -249,6 +323,8 @@ pub struct Decimal {
     n: usize,
     pub exp: i64,
     pub neg: bool,
+    /// In the middle of two values it goes to the one nearer 0.
+    pub half_down: bool,
     /// Units consumed.
     pub end: usize,
 }
@@ -281,6 +357,8 @@ pub fn decimal_in(at: &impl Fn(usize) -> u32, syntax: Syntax) -> Option<Decimal>
 /// [`KEEP`], then one sticky digit) as an integer, and the power of ten that
 /// scales it.
 fn decimal(at: &impl Fn(usize) -> u32, mut i: usize, neg: bool, syntax: Syntax) -> Option<Decimal> {
+    let old = syntax != Syntax::C99;
+    let keep = if old { OLD_KEEP } else { KEEP };
     let mut buf = [0u8; KEEP + 1];
     let mut n = 0;
     let mut dexp: i64 = 0;
@@ -295,7 +373,7 @@ fn decimal(at: &impl Fn(usize) -> u32, mut i: usize, neg: bool, syntax: Syntax) 
                 if seen_point {
                     dexp -= 1;
                 }
-            } else if n < KEEP {
+            } else if n < keep {
                 buf[n] = b'0' + d as u8;
                 n += 1;
                 if seen_point {
@@ -318,7 +396,7 @@ fn decimal(at: &impl Fn(usize) -> u32, mut i: usize, neg: bool, syntax: Syntax) 
     if !any {
         return None;
     }
-    if sticky {
+    if sticky && !old {
         // Past the kept digits only "nonzero or not" matters.
         buf[n] = b'1';
         n += 1;
@@ -343,7 +421,7 @@ fn decimal(at: &impl Fn(usize) -> u32, mut i: usize, neg: bool, syntax: Syntax) 
             i = k;
         }
     }
-    Some(Decimal { buf, n, exp: exp + dexp, neg, end: i })
+    Some(Decimal { buf, n, exp: exp + dexp, neg, half_down: old, end: i })
 }
 
 /// A hexadecimal float after the "0x" at `i`, or `None` without digits.
@@ -396,16 +474,19 @@ fn hex<T: Real>(at: &impl Fn(usize) -> u32, mut i: usize) -> Option<Float<T>> {
             i = k;
         }
     }
-    let nonzero = mant != 0 || sticky;
-    let value: T = compose(mant, exp, sticky);
-    Some(Float { value, end: i, range: value == T::INFINITY || (value == T::ZERO && nonzero) })
+    let (value, range) = compose(mant, exp, sticky);
+    Some(Float { value, end: i, range })
 }
 
 /// `mant * 2^exp` (plus a sticky bit below `mant`), rounded to nearest
-/// even, with subnormals and overflow.
-fn compose<T: Real>(mant: u64, exp: i64, sticky: bool) -> T {
+/// even, with subnormals and overflow; `true` if it is out of range.
+///
+/// What is less than the smallest normal number and rounds to it is 0, and in
+/// range, as ucrtbase has it (D1332: r1's "0x0.ffffffp-126" as a `float`; that
+/// a `double` does the same is inferred).
+fn compose<T: Real>(mant: u64, exp: i64, sticky: bool) -> (T, bool) {
     if mant == 0 {
-        return T::ZERO;
+        return (T::ZERO, false);
     }
     let digits = i64::from(T::DIGITS);
     let min_exp = 1 - T::MAX_EXP;
@@ -415,7 +496,7 @@ fn compose<T: Real>(mant: u64, exp: i64, sticky: bool) -> T {
     // Value = m * 2^(e - 63).
     let e = exp + 63 - i64::from(shift);
     if e > T::MAX_EXP {
-        return T::INFINITY;
+        return (T::INFINITY, true);
     }
     // Bits to keep: all the digits for normals, fewer for subnormals.
     let keep = if e >= min_exp { digits } else { digits - (min_exp - e) };
@@ -423,7 +504,7 @@ fn compose<T: Real>(mant: u64, exp: i64, sticky: bool) -> T {
         // Below half the smallest subnormal, or exactly half: rounds to 0
         // unless above half.
         let half = keep == 0 && (m > 1 << 63 || (m == 1 << 63 && sticky));
-        return T::from_low_bits(half.into());
+        return (T::from_low_bits(half.into()), !half);
     }
     let drop = 64 - keep as u32;
     let kept = m >> drop;
@@ -432,19 +513,21 @@ fn compose<T: Real>(mant: u64, exp: i64, sticky: bool) -> T {
     let up = rem > halfway || (rem == halfway && (sticky || kept & 1 == 1));
     let mut k = kept + u64::from(up);
     if keep < digits {
-        // A subnormal's bits are its value in units of the smallest one; a
-        // carry out of them is the smallest normal, which has the same bits.
-        return T::from_low_bits(k);
+        // A subnormal's bits are its value in units of the smallest one.
+        if k >> (digits - 1) != 0 {
+            return (T::ZERO, false);
+        }
+        return (T::from_low_bits(k), k == 0);
     }
     let mut e = e;
     if k >> digits != 0 {
         k >>= 1;
         e += 1;
         if e > T::MAX_EXP {
-            return T::INFINITY;
+            return (T::INFINITY, true);
         }
     }
-    T::from_low_bits(((e + T::MAX_EXP) as u64) << (digits - 1) | (k & ((1u64 << (digits - 1)) - 1)))
+    (T::from_low_bits(((e + T::MAX_EXP) as u64) << (digits - 1) | (k & ((1u64 << (digits - 1)) - 1))), false)
 }
 
 #[cfg(test)]
@@ -533,7 +616,8 @@ mod tests {
             ("0x1.000000000000001p-150", 1),
             ("1.4e-45", 1),
             ("0x0.fffffep-126", 0x007f_ffff),
-            ("0x0.ffffffp-126", 0x0080_0000),
+            // Rounds up to 2^-126; natively 0 (run r1, D1332).
+            ("0x0.ffffffp-126", 0),
         ] {
             assert_eq!(bits(s), (want, false), "{s}");
         }
@@ -566,6 +650,70 @@ mod tests {
         assert_eq!(old("8e400", true), (f64::INFINITY, 5, true));
         assert_eq!(old("-8e400", true), (f64::NEG_INFINITY, 6, true));
         assert_eq!(old("8e-400", true), (0.0, 6, true));
+    }
+
+    /// msvcrt in the native run r1 (D1332): `strtod`'s and `_atoflt_l`'s rows.
+    #[test]
+    fn old_floats_round_down_in_the_middle() {
+        let old = Syntax::Old { d_exponent: true };
+        for (s, want) in [
+            ("9007199254740993", 0x4340_0000_0000_0000),
+            ("9007199254740995", 0x4340_0000_0000_0001),
+            ("9007199254740993.00000000000001", 0x4340_0000_0000_0000),
+            ("1.00000000000000011102230246251565404236316680908203125", 0x3ff0_0000_0000_0000),
+            ("0.1000000000000000055511151231257827021181583404541015625", 0x3fb9_9999_9999_999a),
+            ("2.2250738585072011e-308", 0x000f_ffff_ffff_ffff),
+            ("4.9e-324", 1),
+            ("2e-324", 0),
+            ("1000", 0x408f_4000_0000_0000),
+            ("1e23", 0x44b5_2d02_c7e1_4af6),
+        ] {
+            assert_eq!(float_in::<f64>(at(s), old).value.to_bits(), want, "{s}");
+        }
+        for (s, want) in [
+            ("1.0000000596046447753906250000000001", 0x3f80_0000),
+            ("1.00000005960464477540", 0x3f80_0001),
+            ("16777217", 0x4b80_0000),
+            ("16777219", 0x4b80_0001),
+        ] {
+            assert_eq!(float_in::<f32>(at(s), old).value.to_bits(), want, "{s}");
+        }
+    }
+
+    /// The same run's `strtol` and `atoi` rows.
+    #[test]
+    fn old_integers() {
+        let r = |s: &str, base, signed, bits| {
+            let r = int_in(at(s), base, signed, bits, true);
+            (r.value, r.end, r.overflow)
+        };
+        assert_eq!(r("0x", 0, true, 32), (0, 0, false));
+        assert_eq!(r("0xg", 16, true, 64), (0, 0, false));
+        assert_eq!(r("0x", 10, true, 32), (0, 1, false));
+        assert_eq!(r("0x1F", 0, false, 32), (31, 4, false));
+        assert_eq!(r("08", 0, false, 32), (0, 1, false));
+        assert_eq!(r("4294967296", 0, false, 32), (0xffff_ffff, 10, true));
+        assert_eq!(r("-4294967296", 0, false, 32), (1, 11, true));
+        assert_eq!(r("-18446744073709551615", 16, false, 64), (1, 21, true));
+        assert_eq!(r("-2147483649", 10, false, 32), (0x7fff_ffff, 11, false));
+        for (s, want) in [
+            (" \t\r\n5", 5),
+            ("+-1", 0),
+            ("2147483648", i32::MIN),
+            ("-2147483649", i32::MAX),
+            ("4294967296", 0),
+            ("9223372036854775808", 0),
+            ("-18446744073709551615", 1),
+            ("12z", 12),
+        ] {
+            assert_eq!(old_atoi(at(s)), want, "{s}");
+        }
+        for (s, want) in [("\u{664}\u{665}", 45), ("\u{ff15}", 5), ("\u{a0}5", 5), ("\u{3000}5", 5), ("\u{ff0d}5", 0)] {
+            let units: std::vec::Vec<u16> = s.encode_utf16().collect();
+            let wide = |i: usize| old_wide(units.get(i).copied().unwrap_or(0).into());
+            assert_eq!(int_in(wide, 10, true, 32, true).value, want);
+        }
+        assert_eq!((old_wide(0x967), old_wide(0xe53)), (0x31, 0x33));
     }
 
     #[test]

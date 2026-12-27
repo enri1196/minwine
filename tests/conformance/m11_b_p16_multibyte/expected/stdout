@@ -36,8 +36,6 @@ _mbctohira:
 _mbctokata:
 _mbcjistojms:
 _mbcjmstojis:
-case lwr: 0 "z\c9\e9\00##########"
-case upr: 0 "Z\c9\e9\00##########"
  icmp -1
 locale 1252
 _ismbbkana:
@@ -182,8 +180,8 @@ case upr: 0 "Z\c9\c9\00##########"
 "_" "\81@": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
 "_" "_": cmp 0 icmp 0 ncmp 0 ncmp 0 nicmp 0 nbcmp 0 nbcmp 0 nbicmp 0 nbicmp 0 ncmp 0 nbicmp 0
  coll -1 coll 0 icoll 0 icoll 1 nbcoll 0 nbcoll -1 nbicoll 0 nbicoll -1 nbcoll 0
-case lwr: 0 "abc xyz_\c9\e9\00###"
-case upr: 0 "ABC XYZ_\c9\e9\00###"
+case lwr: 0 "abc xyz_\00#####"
+case upr: 0 "ABC XYZ_\00#####"
 case lwr: 0 "\00#############"
 case lwr_s: 0 "abc\00##########"
 case upr_s: 0 "ABC\00##########"

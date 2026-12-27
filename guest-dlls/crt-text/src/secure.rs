@@ -48,9 +48,14 @@ pub fn apply(st: impl Crt, o: Outcome, dst: u64, src: u64, unit: u64) -> i32 {
     }
 }
 
-pub fn copy_s(st: impl Crt, dst: u64, size: u64, src: u64, unit: u64) -> i32 {
+/// `strcpy_s` and `wcscpy_s`. msvcrt's has copied what fits when it finds the
+/// buffer too small, and clears the first unit only (r1, D1332).
+pub fn copy_s<S: Crt>(st: S, dst: u64, size: u64, src: u64, unit: u64) -> i32 {
     let len = (src != 0 && dst != 0 && size != 0).then(|| bounded(src, size, unit));
     let o = secure::copy(dst != 0, size, if src == 0 { None } else { Some(len.unwrap_or(0)) });
+    if S::LEGACY_TEXT && matches!(o, Outcome::Fail { errno: errno::ERANGE, .. }) {
+        ptr::copy(dst, src, unit * size);
+    }
     apply(st, o, dst, src, unit)
 }
 
@@ -63,9 +68,14 @@ pub fn ncopy_s(st: impl Crt, dst: u64, size: u64, src: u64, count: u64, unit: u6
     apply(st, secure::ncopy(dst != 0, size, avail, count), dst, src, unit)
 }
 
-pub fn concat_s(st: impl Crt, dst: u64, size: u64, src: u64, unit: u64) -> i32 {
+/// `strcat_s` and `wcscat_s`. msvcrt's also clears a destination without an
+/// end (r1, D1332).
+pub fn concat_s<S: Crt>(st: S, dst: u64, size: u64, src: u64, unit: u64) -> i32 {
     let dst_len = if dst != 0 && size != 0 && src != 0 { bounded(dst, size, unit) } else { 0 };
     let src_len = (src != 0).then(|| if dst_len < size { bounded(src, secure::room(size, dst_len), unit) } else { 0 });
+    if S::LEGACY_TEXT && dst_len != 0 && dst_len == size {
+        clear(dst, unit);
+    }
     apply(st, secure::concat(dst != 0, size, dst_len, src_len), dst, src, unit)
 }
 

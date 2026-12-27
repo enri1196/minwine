@@ -1,4 +1,6 @@
-# M11, D1322, D1323: msvcrt's text functions where Wine's lacks them or departs from Learn; no native run
+# M11, D1322, D1323, D1332: msvcrt's text functions where Wine's lacks them or
+# departs from Windows. Native run 51923981536 (docs/m11-evidence/base-api-waves/r1)
+# gives the values up to `mbs.ismbbkprint.1252`; the later ones are not confirmed
 # (tests/guest-progs/m11_b_p16_learn.c).
 exe = m11_b_p16_learn.exe
 since = M11

@@ -85,10 +85,7 @@ fn is_ours(record: u64) -> bool {
 
 /// [`crate::is_type_of`].
 pub(crate) fn is_type_of(record: u64, td: u64) -> Option<bool> {
-    if record == 0 || !is_cxx(record) {
-        return Some(false);
-    }
-    if param_of(record, 2) == 0 {
+    if record == 0 || !is_cxx(record) || param_of(record, 2) == 0 {
         return None;
     }
     let thrown = Thrown::read(&Pointee, param_of(record, 1), param_of(record, 2), param_of(record, 3));
