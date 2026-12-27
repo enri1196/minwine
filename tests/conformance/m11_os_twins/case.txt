@@ -115,6 +115,10 @@
 # errors in the OS errno and no handler (mbrtoc-c16-then-c32-twin); and
 # _mbbtombc, _mbctombb, _ismbcspace and _ismbcalpha under each state's page,
 # a passed locale's page winning (mbctombb-*).
+# The errors of _putenv, _wputenv, _wputenv_s, getenv_s, _findclose, wctomb_s
+# and _wctomb_s_l are native run C10's (m11_os_twins_probe4, GitHub run
+# 52159816937, docs/m11-evidence/typed/C10/, D1461); before, they were expected
+# by analogy.
 # Self-checking (D49): Wine is not the reference for the OS state; FAIL
 # lines name the twin and the check.
 exe = m11_os_twins.exe

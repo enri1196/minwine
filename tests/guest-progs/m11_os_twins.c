@@ -908,7 +908,8 @@ static void descriptors(void) {
         wchar_t small[2];
         OS_ERR(_wfullpath, ERANGE, 0, 0, O(WFullpath, _wfullpath)(small, L"x", 2));
     }
-    OS_ERR(_findclose, ENOENT, 0, 0, O(Findclose, _findclose)(0));
+    // Native run C10.
+    OS_ERR(_findclose, EINVAL, 0, 0, O(Findclose, _findclose)(0));
     APP_ERR(_wunlink, ENOENT, 0, P(WPath, _wunlink)(missing));
 }
 
@@ -1620,16 +1621,19 @@ static void environment(void) {
     APP_ERR(getenv, EINVAL, 1, P(Getenv, getenv)(NULL));
     OS_ERR(_wgetenv, EINVAL, 1, 0, ow(NULL));
     OS_ERR(getenv_s, EINVAL, 1, 0, O(GetenvS, getenv_s)(NULL, buf, sizeof buf, "MWOSE"));
-    OS_ERR(getenv_s.small, ERANGE, 0, 0, O(GetenvS, getenv_s)(&n, small, sizeof small, "MWOSE"));
+    // Native run C10 (docs/m11-evidence/typed/C10/): ERANGE only as the result,
+    // and no handler for a text without a name or a '='.
+    OS_ERR(getenv_s.small, OS_ERRNO, 0, 0, O(GetenvS, getenv_s)(&n, small, sizeof small, "MWOSE"));
     OS_ERR(_wgetenv_s, EINVAL, 1, 0, O(WgetenvS, _wgetenv_s)(&n, wbuf, 8, NULL));
     OS_ERR(_dupenv_s, EINVAL, 1, 0, O(DupenvS, _dupenv_s)(NULL, &n, "MWOSE"));
     OS_ERR(_wdupenv_s, EINVAL, 1, 0, O(WdupenvS, _wdupenv_s)(&wdup, &n, NULL));
     OS_ERR(_putenv, EINVAL, 1, 0, op(NULL));
-    OS_ERR(_putenv.noequals, EINVAL, 1, 0, op("MWOSX"));
+    OS_ERR(_putenv.noequals, EINVAL, 0, 0, op("MWOSX"));
     APP_ERR(_putenv, EINVAL, 1, pp(NULL));
-    OS_ERR(_wputenv, EINVAL, 1, 0, O(Wputenv, _wputenv)(L"=x"));
+    OS_ERR(_wputenv.noname, EINVAL, 0, 0, O(Wputenv, _wputenv)(L"=x"));
+    OS_ERR(_wputenv, EINVAL, 1, 0, O(Wputenv, _wputenv)(NULL));
     OS_ERR(_putenv_s, EINVAL, 1, 0, O(PutenvS, _putenv_s)(NULL, "x"));
-    OS_ERR(_wputenv_s, EINVAL, 1, 0, O(WputenvS, _wputenv_s)(L"", L"x"));
+    OS_ERR(_wputenv_s.noname, EINVAL, 0, 0, O(WputenvS, _wputenv_s)(L"", L"x"));
 
     // Unset every variable in both states' tables and the process.
     static const char *const names[] = {"MWOSA", "MWOSB", "MWOSC", "MWOSD", "MWOSE", "MWOSF", "MWOSG"};
@@ -4129,7 +4133,10 @@ static void slice3_group3(void) {
     OS_ERR(wctomb_s.eilseq, EILSEQ, 0, 0, O(G3WctombS, wctomb_s)(&ir, mb, sizeof mb, 0x3042));
     OS_ERR(wcrtomb_s.eilseq, EILSEQ, 0, 0, O(G3WcrtombS, wcrtomb_s)(&n, mb, sizeof mb, 0x3042, NULL));
     APP_ERR(wctomb_s.eilseq, EILSEQ, 0, P(G3WctombS, wctomb_s)(&ir, mb, sizeof mb, 0x20AC));
-    OS_ERR(wctomb_s, EINVAL, 1, 0, O(G3WctombS, wctomb_s)(&ir, NULL, 4, L'a'));
+    // Native run C10: a NULL buffer with a size is no error, a buffer without
+    // room is one.
+    OS_ERR(wctomb_s.null, OS_ERRNO, 0, 0, O(G3WctombS, wctomb_s)(&ir, NULL, 4, L'a'));
+    OS_ERR(wctomb_s, ERANGE, 1, 0, O(G3WctombS, wctomb_s)(&ir, mb, 0, L'a'));
     OS_ERR(wcsrtombs_s, EINVAL, 1, 0, O(G3WcsrtombsS, wcsrtombs_s)(&n, mb, sizeof mb, NULL, 1, NULL));
     OS_ERR(mbsrtowcs_s, EINVAL, 1, 0, O(G3MbsrtowcsS, mbsrtowcs_s)(&n, u1, 8, NULL, 1, NULL));
     OS_ERR(_wsetlocale, EINVAL, 1, 0, ows(9, NULL));
@@ -4417,7 +4424,8 @@ static void slice3_group4(void) {
     OS_ERR(_wcstombs_l, EINVAL, 1, 0, O(G4WcstombsL, _wcstombs_l)(mb, NULL, 8, NULL));
     OS_ERR(_mbstowcs_s_l, EINVAL, 1, 0, O(G4MbstowcsSL, _mbstowcs_s_l)(&n, wb, 8, NULL, 1, c));
     OS_ERR(_wcstombs_s_l, EINVAL, 1, 0, O(G4WcstombsSL, _wcstombs_s_l)(&n, mb, 8, NULL, 1, ansi));
-    OS_ERR(_wctomb_s_l, EINVAL, 1, 0, O(G4WctombSL, _wctomb_s_l)(&r, NULL, 4, L'a', ansi));
+    OS_ERR(_wctomb_s_l.null, OS_ERRNO, 0, 0, O(G4WctombSL, _wctomb_s_l)(&r, NULL, 4, L'a', ansi));
+    OS_ERR(_wctomb_s_l, ERANGE, 1, 0, O(G4WctombSL, _wctomb_s_l)(&r, mb, 0, L'a', ansi));
     OS_ERR(_wcstombs_s_l.eilseq, EILSEQ, 0, 0, O(G4WcstombsSL, _wcstombs_s_l)(&n, mb, 8, L"\x3042", 1, NULL));
     APP_ERR(_mbstowcs_l, EINVAL, 1, P(G4MbstowcsL, _mbstowcs_l)(wb, NULL, 8, ansi));
 
