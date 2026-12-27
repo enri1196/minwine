@@ -241,6 +241,7 @@ static void __cdecl on_terminate() {
     }
     value("terminate", "current", *__current_exception() != 0);
     value("terminate", "uncaught", __uncaught_exceptions());
+    value("terminate", "destructors", ran);
     ExitProcess(78);
 }
 
@@ -288,6 +289,14 @@ __declspec(noinline) static void nothing_to_throw() {
     throw;
 }
 
+__declspec(noinline) static void nothing_to_catch() {
+    try {
+        throw;
+    } catch (...) {
+        out("catch (...) took it\n");
+    }
+}
+
 static int filter() {
     out("a filter further out was asked\n");
     return 1;
@@ -323,6 +332,8 @@ __declspec(noinline) static void child(char which) {
             out_of_noexcept();
         else if (which == 'r')
             nothing_to_throw();
+        else if (which == 'R')
+            nothing_to_catch();
         else
             by_value();
     } __except (filter()) {
@@ -396,6 +407,7 @@ extern "C" void entry() {
     run("child.thrown-from-object", 'o');
     run("child.thrown-from-noexcept", 'n');
     run("child.nothing-to-throw", 'r');
+    run("child.nothing-to-throw-in-try", 'R');
     out("done\n");
     ExitProcess(0);
 }
