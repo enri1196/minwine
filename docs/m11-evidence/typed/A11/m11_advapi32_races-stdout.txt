@@ -1,0 +1,57 @@
+check container.pair yes
+check container.replaced-pair yes
+check key.replaced yes
+check key.no-memory-under-lock yes
+check container.no-memory-under-lock yes
+check sd.from-string.wide yes
+check sd.from-string.ansi yes
+check sd.to-string yes
+check acl.explicit-entries yes
+check acl.set-named yes
+check condition.add yes
+check condition.text yes
+check service.created-once yes
+check service.tags yes
+check service.enumeration yes
+check service.security yes
+check service.notify-closed yes
+check service.callback-of-the-buffer yes
+check service.two-requests yes
+check service.closed-before-the-call yes
+check service.type yes
+check service.no-name yes
+check service.one-try yes
+check service.no-memory-under-lock yes
+check eventlog.event-handle yes
+check eventlog.sequential-read yes
+check lsa.rights yes
+check lsa.created-once yes
+check lsa.accounts yes
+check credential.two-writers yes
+check profile.one-guid yes
+check service.held-heap yes
+check eventlog.held-heap yes
+check service.change-and-environment yes
+check service.create-and-environment yes
+check service.query-and-environment yes
+check eventlog.report-and-environment yes
+check credential.and-environment yes
+check lsa.rights-and-environment yes
+check profile.and-environment yes
+check key.iv-replaced yes
+  faults 1 handle again 1 set 1: 20 bytes of 32
+check hash.value-replaced no
+check key.copy-of-replaced yes
+part key-again: exit code 0x1
+check service.notify-replaced yes
+check eventlog.read-replaced yes
+  ready 1 handle again 1 the second account's: 0xc0030004
+check lsa.delete-replaced no
+part lsa-again: exit code 0x1
+check fault.source-name yes
+check fault.event-text yes
+check fault.service-name yes
+check fault.credential yes
+check fault.logon yes
+check fault.descriptor yes
+done failures=2

@@ -1,0 +1,12 @@
+check registry.set-value.wide no
+check registry.set-value.ansi no
+check container.pair no
+check container.replaced-pair no
+check key.no-memory-under-lock no
+check container.no-memory-under-lock no
+check sd.from-string.wide yes
+check sd.from-string.ansi yes
+check sd.to-string yes
+check sd.build no
+check acl.set-entries no
+check acl.explicit-entries yes

@@ -1,4 +1,4 @@
-# m11_small_edges in a 32-bit process (D1440).
+# m11_small_edges in a 32-bit process (D1440, D1442); native run B3.
 exe = m11_wow64_small_edges.exe
 since = M11
 oracle = no

@@ -1,0 +1,31 @@
+spn.overlap.name 0 length 12 [Host/server]
+spn.overlap.class 0 length 24 [Host/instance:80/server]
+spn.changed 0 count 2 faults 1
+spn.changed.0 [http/a/svc]
+spn.changed.1 [http/b.example/svc]
+sspi.wide protection 0x4 type 0x1000000
+sspi.ansi protection 0x4 type 0x1000000
+sspi.same-functions 0 0 0 1 1 0 1 1 1 1 0 1 1 1 1 1 0 1 1 1 0 0 1 1 1 1 1 1 1 1 1
+sspi.same-table-again 1
+ncrypt.free.null 0x80090026
+ncrypt.get.null-handle 0x80090026
+ncrypt.get.null-handle-and-name 0x80090026
+ncrypt.get.null-handle-and-result 0x80090026
+ncrypt.get.null-handle-and-flags 0x80090026 result 7
+tbs.create.nulls 0x80284002
+tbs.create.null-out 0x80284003
+tbs.create.version-3 0x8028400f
+tbs.create 0x8028400f
+gen.read-only.16 result 0 faults 1 code 0xc0000005 parameters 2 kind 1 inside 1 filled 1
+gen.read-only.256 result 0 faults 1 code 0xc0000005 parameters 2 kind 1 inside 1 filled 1
+gen.read-only.4096 result 0 faults 1 code 0xc0000005 parameters 2 kind 1 inside 1 filled 1
+gen.no-access.16 result 0 faults 1 code 0xc0000005 parameters 2 kind 1 inside 1 filled 1
+gen.no-access.256 result 0 faults 1 code 0xc0000005 parameters 2 kind 1 inside 1 filled 1
+gen.no-access.4096 result 0 faults 1 code 0xc0000005 parameters 2 kind 1 inside 1 filled 1
+prng.read-only.16 result 0x1 faults 1 code 0xc0000005 parameters 2 kind 1 inside 1 filled 1
+prng.read-only.256 result 0x1 faults 1 code 0xc0000005 parameters 2 kind 1 inside 1 filled 1
+prng.read-only.4096 result 0x1 faults 1 code 0xc0000005 parameters 2 kind 1 inside 1 filled 1
+prng.no-access.16 result 0x1 faults 1 code 0xc0000005 parameters 2 kind 1 inside 1 filled 1
+prng.no-access.256 result 0x1 faults 1 code 0xc0000005 parameters 2 kind 1 inside 1 filled 1
+prng.no-access.4096 result 0x1 faults 1 code 0xc0000005 parameters 2 kind 1 inside 1 filled 1
+done

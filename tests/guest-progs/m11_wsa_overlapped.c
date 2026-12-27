@@ -15,7 +15,9 @@
 // - A completion routine run as an APC in an alertable SleepEx.
 // - An overlapped WSASend.
 // - closesocket ending a pending WSARecv: WSA_OPERATION_ABORTED (995).
-// - Flag errors: MSG_PARTIAL on WSASend.
+// - MSG_PARTIAL on a WSASend of a stream: it is sent as without the flag. D914
+//   had inferred WSAEOPNOTSUPP; native run B10 (docs/m11-evidence/typed/B10,
+//   "flags 0x8000, stream: WSASend: ok") shows what Windows does (D1441).
 //
 // Self-checking (D49): "FAIL <name> got <value> want <value>" for each
 // difference and the failure count as the exit code. Values D914 marks
@@ -132,7 +134,10 @@ static void blocking(void) {
     expect_true("scatter first", bytes_eq(a, "ab", 2));
     expect_true("scatter second", bytes_eq(b, "cdefg", 5));
     expect_fail("zero count", WSARecv(s, in2, 0, &n, &flags, 0, 0), SOCKET_ERROR, WSAEINVAL);
-    expect_fail("partial send", WSASend(c, out3, 1, &n, MSG_PARTIAL, 0, 0), SOCKET_ERROR, WSAEOPNOTSUPP);
+    expect("partial send", WSASend(c, out3, 1, &n, MSG_PARTIAL, 0, 0), 0);
+    expect("partial sent", n, 3);
+    expect("partial read", WSARecv(s, in2, 2, &n, &flags, 0, 0), 0);
+    expect("partial read count", n, 3);
     u_long on = 1;
     expect("FIONBIO", ioctlsocket(s, FIONBIO, &on), 0);
     flags = 0;

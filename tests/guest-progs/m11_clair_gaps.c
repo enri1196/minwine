@@ -32,8 +32,10 @@
 //               interface gets a reference; an unknown type fails
 //   ShellExecuteExW  of a file nobody can open fails; the error, hInstApp
 //               and a bad cbSize are observed
-//   InetNtopW   IPv4 and IPv6 text, a short buffer WSA_INVALID_PARAMETER,
-//               a bad family WSAEAFNOSUPPORT (Learn)
+//   InetNtopW   IPv4 and IPv6 text, a short buffer WSAEINVAL (native run B9,
+//               docs/m11-evidence/typed/B9, "asks: InetNtopW, short: error
+//               10022"; Learn has WSA_INVALID_PARAMETER, D1441), a bad family
+//               WSAEAFNOSUPPORT (Learn)
 //   __RTtypeid  of an object whose complete object locator is built here:
 //               its type descriptor
 //   setupapi    SetupDiGetClassDevsExW of the monitor interfaces on this
@@ -312,7 +314,7 @@ static void inet_ntop_w(void) {
     check("ntop-v4", ntop(AF_INET, v4, buf, 64) == buf && wcscmp(buf, L"127.0.0.1") == 0);
     check("ntop-v6", ntop(AF_INET6, v6, buf, 64) == buf && wcscmp(buf, L"::1") == 0);
     WSASetLastError(0);
-    check("ntop-short", ntop(AF_INET, v4, buf, 9) == NULL && WSAGetLastError() == ERROR_INVALID_PARAMETER);
+    check("ntop-short", ntop(AF_INET, v4, buf, 9) == NULL && WSAGetLastError() == WSAEINVAL);
     WSASetLastError(0);
     check("ntop-family", ntop(7, v4, buf, 64) == NULL && WSAGetLastError() == WSAEAFNOSUPPORT);
 }

@@ -2,15 +2,17 @@
 // cflags: -fms-extensions -D_WIN32_WINNT=0x0A00
 // link: avrt cfgmgr32 imagehlp iphlpapi mpr powrprof sensapi userenv wsock32 wtsapi32 user32 advapi32
 //
-// Observation only (M11, D1440): what the small system DLLs answer where
+// Observation only (M11, D1440, D1442): what the small system DLLs answer where
 // Learn is silent or minwine's answer is inferred. It checks nothing. Every line
 // is "observe <DLL> <what>: <result> error <last error>", or "exception <code>".
 // The last error is set to 12345 before each call. It prints no address, handle,
 // name or index of the machine, only how they compare.
 //
 //   avrt      TaskIndex on input and output, a second association, ends by
-//             another thread, twice and after the thread, priorities
-//   imagehlp  the file pointer after each call; overlapped, write-only and empty
+//             another thread, twice and after the thread, priorities, and how
+//             long an index is good
+//   imagehlp  on this program's own file, with two certificates after it: the
+//             file pointer after each call; overlapped, write-only and empty
 //             files; outputs that cannot be written; two threads on one handle
 //   iphlpapi  ICMP handles that are none and the lengths of a reply buffer (to
 //             127.0.0.1 only); rows and tables; compartments
@@ -37,6 +39,7 @@
 #include <wtsapi32.h>
 
 #include "fault_code.h"
+#include "own_image.h"
 
 // netioapi.h needs winsock2.h, which winsock.h excludes.
 DWORD WINAPI GetIfTable2(void **);
@@ -58,12 +61,13 @@ static void result(const char *what, DWORD code, long long r, DWORD error) {
 
 #define CALL(what, expr)                                                                                               \
     do {                                                                                                               \
+        const char *volatile what_ = what; /* a jump out of a fault may lose it */                                     \
         DWORD code_ = 0, error_;                                                                                       \
         long long r_ = 0;                                                                                              \
         SetLastError(12345);                                                                                           \
         FAULT_CODE(code_, r_ = (long long)(expr));                                                                     \
         error_ = GetLastError();                                                                                       \
-        result(what, code_, r_, error_);                                                                               \
+        result(what_, code_, r_, error_);                                                                              \
     } while (0)
 
 #define SAY(what, ...)                                                                                                 \
@@ -120,15 +124,79 @@ static DWORD WINAPI leaves(void *p) {
     return left != NULL;
 }
 
+// Each in a thread of its own.
 static DWORD WINAPI no_index(void *p) {
-    const WCHAR *name = p;
-    CALL("NULL TaskIndex", AvSetMmThreadCharacteristicsW(name, NULL) != NULL);
-    CALL("TaskIndex that cannot be read", AvSetMmThreadCharacteristicsW(name, nowhere) != NULL);
-    DWORD old, *ro = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    DWORD i = 0, old, *ro = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     VirtualProtect(ro, 4096, PAGE_READONLY, &old);
-    CALL("TaskIndex that cannot be written", AvSetMmThreadCharacteristicsW(name, ro) != NULL);
-    DWORD i = 0;
-    CALL("the call after", AvSetMmThreadCharacteristicsW(name, &i) != NULL);
+    if (p == nowhere)
+        CALL("TaskIndex that cannot be read", AvSetMmThreadCharacteristicsW(L"Games", nowhere) != NULL);
+    else if (p)
+        CALL("TaskIndex that cannot be written", AvSetMmThreadCharacteristicsW(L"Games", ro) != NULL);
+    else
+        CALL("NULL TaskIndex", AvSetMmThreadCharacteristicsW(L"Games", NULL) != NULL);
+    CALL("the call after", AvSetMmThreadCharacteristicsW(L"Games", &i) != NULL);
+    return 0;
+}
+
+static DWORD left_index;
+static HANDLE goes_on;
+
+static void use_index(const char *what, const WCHAR *task) {
+    DWORD i = left_index;
+    SetLastError(12345);
+    HANDLE h = AvSetMmThreadCharacteristicsW(task, &i);
+    DWORD e = GetLastError();
+    SAY(what, "%d error %lu, kept %d", h != NULL, e, i == left_index);
+    if (h)
+        AvRevertMmThreadCharacteristics(h);
+}
+
+static DWORD WINAPI another_task(void *p) {
+    (void)p;
+    use_index("an index in use with another task", L"Audio");
+    return 0;
+}
+
+static DWORD WINAPI leaves_index(void *p) {
+    (void)p;
+    left_index = 0;
+    left = AvSetMmThreadCharacteristicsW(L"Games", &left_index);
+    return 0;
+}
+
+static DWORD WINAPI holds_index(void *p) {
+    DWORD i = left_index;
+    HANDLE h = AvSetMmThreadCharacteristicsW(L"Games", &i);
+    SetEvent(p);
+    WaitForSingleObject(goes_on, 10000);
+    AvRevertMmThreadCharacteristics(h);
+    return 0;
+}
+
+static DWORD WINAPI indices(void *p) {
+    (void)p;
+    left_index = 0;
+    HANDLE h = AvSetMmThreadCharacteristicsW(L"Games", &left_index);
+    DWORD i = 9999;
+    CALL("a second one with a bad index", AvSetMmThreadCharacteristicsW(L"Games", &i) != NULL);
+    CALL("a second one of no such task", AvSetMmThreadCharacteristicsW(L"No Such Task", &i) != NULL);
+    in_thread(another_task, NULL);
+    CALL("end INVALID_HANDLE_VALUE with one", AvRevertMmThreadCharacteristics(INVALID_HANDLE_VALUE));
+    i = 0;
+    CALL("a second one after that", AvSetMmThreadCharacteristicsW(L"Games", &i) != NULL);
+    HANDLE ready = CreateEventW(NULL, TRUE, FALSE, NULL);
+    goes_on = CreateEventW(NULL, TRUE, FALSE, NULL);
+    HANDLE t = CreateThread(NULL, 0, holds_index, ready, 0, NULL);
+    WaitForSingleObject(ready, 10000);
+    CALL("end the one", AvRevertMmThreadCharacteristics(h));
+    use_index("its index while another thread has it", L"Games");
+    SetEvent(goes_on);
+    WaitForSingleObject(t, 10000);
+    use_index("its index once nobody has it", L"Games");
+    in_thread(leaves_index, NULL);
+    use_index("the index of one whose thread has ended", L"Games");
+    CALL("the end of that one", AvRevertMmThreadCharacteristics(left));
+    use_index("its index then", L"Games");
     return 0;
 }
 
@@ -217,41 +285,15 @@ static void avrt(void) {
     for (int k = 0; k < 300; k++)
         n += in_thread(leaves, L"Games") == 1;
     SAY("300 threads that leave theirs", "%d", n);
-    in_thread(no_index, L"Games");
+    in_thread(no_index, NULL);
+    in_thread(no_index, nowhere);
+    in_thread(no_index, L"");
+    in_thread(indices, NULL);
 }
 
 // ---------------------------------------------------------------- imagehlp
 
-#define CERT_A 40
-#define CERT_B 4096
-#define FILE_SIZE (0x400 + CERT_A + CERT_B)
-static BYTE image[FILE_SIZE];
 static const WCHAR name[] = L"m11_small_probe.bin";
-
-static void make_image(void) {
-    IMAGE_DOS_HEADER *dos = (void *)image;
-    dos->e_magic = IMAGE_DOS_SIGNATURE;
-    dos->e_lfanew = 0x80;
-    IMAGE_NT_HEADERS64 *nt = (void *)(image + 0x80);
-    nt->Signature = IMAGE_NT_SIGNATURE;
-    nt->FileHeader.Machine = IMAGE_FILE_MACHINE_AMD64;
-    nt->FileHeader.Characteristics = IMAGE_FILE_EXECUTABLE_IMAGE;
-    nt->FileHeader.SizeOfOptionalHeader = sizeof nt->OptionalHeader;
-    nt->OptionalHeader.Magic = IMAGE_NT_OPTIONAL_HDR64_MAGIC;
-    nt->OptionalHeader.SectionAlignment = 0x1000;
-    nt->OptionalHeader.FileAlignment = 0x200;
-    nt->OptionalHeader.SizeOfHeaders = 0x400;
-    nt->OptionalHeader.SizeOfImage = 0x1000;
-    nt->OptionalHeader.NumberOfRvaAndSizes = 16;
-    nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_SECURITY].VirtualAddress = 0x400;
-    nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_SECURITY].Size = CERT_A + CERT_B;
-    for (int i = 0x400; i < FILE_SIZE; i++)
-        image[i] = (BYTE)(i * 7 + i / 256);
-    WIN_CERTIFICATE *a = (void *)(image + 0x400), *b = (void *)(image + 0x400 + CERT_A);
-    a->dwLength = CERT_A, b->dwLength = CERT_B;
-    a->wRevision = b->wRevision = WIN_CERT_REVISION_2_0;
-    a->wCertificateType = b->wCertificateType = WIN_CERT_TYPE_PKCS_SIGNED_DATA;
-}
 
 static HANDLE open_image(DWORD access, DWORD flags) { return CreateFileW(name, access, 7, NULL, OPEN_EXISTING, flags, NULL); }
 
@@ -277,7 +319,7 @@ static DWORD WINAPI certificates(void *p) {
     for (int i = 0; i < 2000; i++) {
         DWORD n = sizeof got;
         if (!ImageGetCertificateData(shared, which, (void *)got, &n) || n != len ||
-            memcmp(got, image + 0x400 + (which ? CERT_A : 0), len))
+            memcmp(got, image + (which ? second_at : table_at), len))
             InterlockedIncrement(&wrong);
     }
     return 0;
@@ -288,7 +330,7 @@ static void imagehlp(void) {
     make_image();
     DWORD n = 0;
     HANDLE h = CreateFileW(name, GENERIC_WRITE, 7, NULL, CREATE_ALWAYS, 0, NULL);
-    WriteFile(h, image, FILE_SIZE, &n, NULL);
+    WriteFile(h, image, image_size, &n, NULL);
     CloseHandle(h);
     h = open_image(GENERIC_READ, 0);
     SetFilePointer(h, 77, NULL, FILE_BEGIN);
@@ -299,7 +341,7 @@ static void imagehlp(void) {
     place(h, "the file pointer after header");
     n = sizeof cert;
     CALL("data", ImageGetCertificateData(h, 1, (void *)cert, &n));
-    SAY("data's length and bytes", "%lu %d", n, !memcmp(cert, image + 0x400 + CERT_A, CERT_B));
+    SAY("data's length and bytes", "%lu %d", n, !memcmp(cert, image + second_at, CERT_B));
     place(h, "the file pointer after data");
     n = 8;
     CALL("data with too little room", ImageGetCertificateData(h, 1, (void *)cert, &n));
@@ -447,6 +489,11 @@ static void powrprof(void) {
     }
     CALL("exact room", CallNtPowerInformation(ProcessorInformation, NULL, 0, out, all));
     CALL("one byte short", CallNtPowerInformation(ProcessorInformation, NULL, 0, out, all - 1));
+    for (int l = 97; l <= 128; l++) {
+        char what[64];
+        sprintf(what, "level %d, which no header names", l);
+        CALL(what, CallNtPowerInformation(l, NULL, 0, out, sizeof out));
+    }
     CALL("level 9999", CallNtPowerInformation(9999, NULL, 0, out, sizeof out));
 }
 
@@ -462,10 +509,12 @@ static void property(const char *what, DEVINST node, const DEVPROPKEY *key, int 
 static void cfgmgr32(void) {
     dll = "cfgmgr32";
     static const WCHAR *const ids[] = {NULL, L"", L"HTREE\\ROOT\\0", L"htree\\root\\0", L"HTREE\\ROOT\\1", L"HTREE\\ROOT",
-                                       L"NOSUCH\\THING\\0", L"no backslash", L"\\"};
+                                       L"NOSUCH\\THING\\0", L"no backslash", L"\\",
+                                       L"\\\\", L"NOSUCH\\\\0", L"NOSUCH\\THING\\", L"\\THING\\0", L"NOSUCH\\THING\\0\\1",
+                                       L"NOSUCH\\TH ING\\0", L"NOSUCH\\TH,ING\\0"};
     DEVINST root = 0, node;
     CM_Locate_DevNodeW(&root, NULL, 0);
-    for (int i = 0; i < 9; i++) {
+    for (int i = 0; i < 16; i++) {
         node = 0x77;
         CONFIGRET r = CM_Locate_DevNodeW(&node, (WCHAR *)ids[i], 0);
         printf("observe cfgmgr32 locate %ls: %lu, node 0 %d kept %d the root %d\n", ids[i] ? ids[i] : L"NULL", r, node == 0,
@@ -496,6 +545,13 @@ static void cfgmgr32(void) {
         r = CM_Get_Device_ID_ListW(L"NoSuchEnumerator", b, 4, filters[i]);
         printf("observe cfgmgr32 list, flags %#lx, a filter of nothing: %lu, first %d second %d\n", filters[i], r, b[0], b[1]);
     }
+    static const WCHAR *const classes[] = {L"{11111111-2222-3333-4444-555555555555}", L"11111111-2222-3333-4444-555555555555", L"",
+                                           L"{11111111-2222-3333-4444-555555555555"};
+    for (int i = 0; i < 4; i++) {
+        ULONG len = 0x77;
+        CONFIGRET r = CM_Get_Device_ID_List_SizeW(&len, classes[i], 0x200);
+        printf("observe cfgmgr32 list size, class \"%ls\": %lu, length %lu\n", classes[i], r, len);
+    }
     WCHAR b[4] = {7, 7, 7, 7};
     CALL("list, no room", CM_Get_Device_ID_ListW(NULL, b, 0, 0));
     CALL("list, room for one", CM_Get_Device_ID_ListW(NULL, b, 1, 0));
@@ -516,6 +572,10 @@ static void cfgmgr32(void) {
     property("no such property, no room", root, &none, 1, NULL, 0, 0);
     property("no such property, no buffer but a size", root, &none, 1, NULL, 64, 0);
     property("no key", root, NULL, 1, v, sizeof v, 0);
+    property("no key, no room", root, NULL, 1, NULL, 0, 0);
+    property("no key, no buffer but a size", root, NULL, 1, NULL, 64, 0);
+    property("no key, no such node", 0x7ffffff0, NULL, 1, v, sizeof v, 0);
+    property("no key, flags", root, NULL, 1, v, sizeof v, 1);
     property("no type", root, &none, 0, v, sizeof v, 0);
     property("no size", root, &none, 1, v, 0x77, 0);
     property("flags", root, &none, 1, v, sizeof v, 1);
@@ -533,8 +593,13 @@ static void profile(const char *what, HANDLE token, DWORD room) {
     SetLastError(12345);
     BOOL r = GetUserProfileDirectoryW(token, room == 0xffffffff ? NULL : b, &n);
     e = GetLastError();
+    static DWORD need;
+    if (r)
+        need = wcslen(b) + 1;
     SAY(what, "%d error %lu, size kept %d, the length and one %d, buffer untouched %d", r, e, n == room,
         n == wcslen(b) + 1, b[0] == 7);
+    if (!r && need && n != room)
+        SAY(what, "the size less the length and one is %ld", (long)(n - need));
 }
 
 static void userenv(void) {
@@ -544,6 +609,19 @@ static void userenv(void) {
     OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_DEFAULT, &no_query);
     profile("a token", token, 1024);
     profile("too little room", token, 3);
+    static WCHAR path[1024], part[1024];
+    DWORD whole = 1024, some;
+    GetUserProfileDirectoryW(token, path, &whole);
+    for (int less = 1; less <= 3; less++) {
+        memset(part, 7, sizeof part);
+        some = wcslen(path) + 1 - less;
+        BOOL r = GetUserProfileDirectoryW(token, part, &some);
+        size_t same = 0;
+        while (same < whole && part[same] == path[same])
+            same++;
+        SAY("room for some of it", "%d less: %d, the size less the length and one is %ld, %ld units written, then %#x", less, r,
+            (long)(some - whole), (long)(same - wcslen(path)), part[same]);
+    }
     profile("no room", token, 0);
     profile("no buffer", token, 0xffffffff);
     profile("NULL", NULL, 1024);
@@ -567,7 +645,7 @@ static void userenv(void) {
 
 static void wtsapi32(void) {
     dll = "wtsapi32";
-    HWND w = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL);
+    HWND w = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
     CALL("unregister what never registered", WTSUnRegisterSessionNotification(w));
     CALL("register, flags 2", WTSRegisterSessionNotification(w, 2));
     CALL("register, flags -1", WTSRegisterSessionNotification(w, 0xffffffff));
@@ -577,6 +655,12 @@ static void wtsapi32(void) {
     CALL("unregister", WTSUnRegisterSessionNotification(w));
     CALL("unregister again", WTSUnRegisterSessionNotification(w));
     CALL("unregister a third time", WTSUnRegisterSessionNotification(w));
+    CALL("unregister a fourth time", WTSUnRegisterSessionNotification(w));
+    HWND w2 = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+    CALL("another window: unregister", WTSUnRegisterSessionNotification(w2));
+    CALL("another window: register", WTSRegisterSessionNotification(w2, 0));
+    CALL("another window: unregister then", WTSUnRegisterSessionNotification(w2));
+    CALL("another window: unregister again", WTSUnRegisterSessionNotification(w2));
     CALL("register NULL", WTSRegisterSessionNotification(NULL, 0));
     CALL("unregister NULL", WTSUnRegisterSessionNotification(NULL));
     CALL("register NULL, flags 2", WTSRegisterSessionNotification(NULL, 2));
@@ -593,8 +677,9 @@ static void wtsapi32(void) {
 static void mpr(void) {
     dll = "mpr";
     static const WCHAR *const names[] = {L"C:", L"c:", L"Q:", L"C", L"C:\\", L"C:x", L"CC:", L"1:", L"LPT1", L"LPT1:", L"lpt9",
-                                         L"COM1", L"NUL", L"PRN", L"", L":", L"x", L"\\\\server\\share"};
-    for (int i = 0; i < 18; i++) {
+                                         L"COM1", L"NUL", L"PRN", L"", L":", L"x", L"\\\\server\\share",
+                                         L"LPT0", L"LPT10", L"LPT1x", L"LPT1:x", L"LPT", L"COM9:", L"COM10", L"LPTx", L"LPT:", L"COMx", L"COM0"};
+    for (int i = 0; i < 29; i++) {
         WCHAR remote[64] = {7};
         DWORD n = 64;
         DWORD r = WNetGetConnectionW(names[i], remote, &n);
@@ -611,9 +696,9 @@ static void mpr(void) {
     CALL("connection of what cannot be read", WNetGetConnectionW(nowhere, remote, &n));
     CALL("connection, a length that cannot be read", WNetGetConnectionW(L"C:", remote, nowhere));
 
-    static const WCHAR *const paths[] = {L"C:\\x", L"c:/x", L"C:x", L"C:", L"Q:\\x", L"x", L"\\x", L"", L"\\\\server\\share\\x", L"1:\\x"};
+    static const WCHAR *const paths[] = {L"C:\\x", L"c:/x", L"C:x", L"C:", L"Q:\\x", L"x", L"\\x", L"", L"\\\\server\\share\\x", L"1:\\x", L"LPT1", L"C:\\x\\*"};
     static BYTE b[256];
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < 12; i++) {
         n = sizeof b;
         DWORD one = WNetGetUniversalNameW(paths[i], 1, b, &n), two;
         n = sizeof b;
@@ -629,8 +714,8 @@ static void mpr(void) {
     CALL("universal name, no size", WNetGetUniversalNameW(L"C:\\x", 1, b, NULL));
     CALL("universal name, no buffer", WNetGetUniversalNameW(L"C:\\x", 1, NULL, &n));
 
-    static const DWORD scopes[] = {RESOURCE_CONNECTED, RESOURCE_REMEMBERED, 77};
-    for (int i = 0; i < 3; i++) {
+    static const DWORD scopes[] = {RESOURCE_CONNECTED, RESOURCE_REMEMBERED, 77, 0, RESOURCE_RECENT, 6, 7};
+    for (int i = 0; i < 7; i++) {
         HANDLE h = nowhere;
         char what[64];
         sprintf(what, "enumeration of scope %lu", scopes[i]);
@@ -640,7 +725,6 @@ static void mpr(void) {
             DWORD count = 0xffffffff, size = sizeof b;
             CALL("its next entries", WNetEnumResourceW(h, &count, b, &size));
             CALL("its end", WNetCloseEnum(h));
-            CALL("its end again", WNetCloseEnum(h));
         }
     }
     CALL("enumeration without an output", WNetOpenEnumW(RESOURCE_CONNECTED, RESOURCETYPE_ANY, 0, NULL, NULL));
@@ -703,6 +787,17 @@ static void wsock32(void) {
     CALL("recvfrom of too long a datagram", recvfrom(s, b, 4, 0, NULL, NULL));
     CALL("recvfrom with MSG_PARTIAL", recvfrom(s, b, 8, 0x8000, NULL, NULL));
     CALL("recv on no socket", recv(0, b, 4, 0));
+    int(WINAPI * recv2)(SOCKET, char *, int, int) = (void *)GetProcAddress(ws2, "recv");
+    int(WINAPI * recvfrom2)(SOCKET, char *, int, int, void *, int *) = (void *)GetProcAddress(ws2, "recvfrom");
+    for (int i = 0; i < 8; i++)
+        sendto(s, "abcdefgh", 8, 0, (void *)&a, sizeof a);
+    CALL("recvfrom with MSG_PARTIAL of too long a datagram", recvfrom(s, b, 4, 0x8000, NULL, NULL));
+    CALL("recv with MSG_PARTIAL of a whole datagram", recv(s, b, 8, 0x8000));
+    CALL("ws2_32's recv with MSG_PARTIAL", recv2(s, b, 8, 0x8000));
+    CALL("ws2_32's recv with MSG_PARTIAL of too long a datagram", recv2(s, b, 4, 0x8000));
+    CALL("ws2_32's recvfrom with MSG_PARTIAL", recvfrom2(s, b, 8, 0x8000, NULL, NULL));
+    CALL("ws2_32's recvfrom with MSG_PARTIAL of too long a datagram", recvfrom2(s, b, 4, 0x8000, NULL, NULL));
+    CALL("ws2_32's recv with a flag that is none", recv2(s, b, 8, 0x10000));
     closesocket(s);
     WSACleanup();
 }

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-19
 - **Milestone:** M11
-- **Amended by:** D983
+- **Amended by:** D983, D1441
 - **Superseded by:** —
 
 ws2_32.dll exports `WSAConnect` at ordinal 46. A call without caller

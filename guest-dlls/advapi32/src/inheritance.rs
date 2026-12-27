@@ -2,193 +2,201 @@
 //! `GetInheritanceSource` reads the DACL of each container above it, the
 //! nearest first, and `rtl::aclinfo::came_from` tells which holds the entry.
 
-use guest_common::ptr::{self, GuestPtr, wcslen};
-use nt_types::abi::InheritedFrom;
-use nt_types::{Ptr, narrow, wide};
+use alloc::vec::Vec;
+
+use nt_types::Ptr;
+use nt_types::abi::{Guid, InheritedFrom};
 use rtl::aclinfo::{Heir, came_from};
-use rtl::secdesc::{FILE_MAPPING, KEY_MAPPING, Mapping};
+use rtl::descriptor::{DACL, GROUP, OWNER, SACL};
+use rtl::secdesc::Mapping;
 
-use crate::aclentries::acl_at;
-use crate::imports::{HeapBlock, LocalBlock};
-use crate::secinfo::{self, DACL, GROUP, Kind, OWNER, Parent, Part, READ_CONTROL, SACL};
+use crate::descriptor::{AclCopy, sid_bytes};
+use crate::error::{self, Win32};
+use crate::imports::{LocalBlock, ProcessHeap};
+use crate::object::{self, Kind, ObjectType, READ_CONTROL, open_named, readable};
+use crate::ptr::{self, Acl, GenericMapping, GuestPtr, GuestSlice};
+use crate::store;
 
-const SUCCESS: u32 = 0;
-const NOT_ENOUGH_MEMORY: u32 = 8;
-const INVALID_PARAMETER: u32 = 87;
-const CALL_NOT_IMPLEMENTED: u32 = 120;
-const PRIVILEGE_NOT_HELD: u32 = 1314;
-/// `INHERITED_ACE`.
-const INHERITED: u8 = 0x10;
+/// The container's `name` (with its NUL) in a `LocalAlloc` block. A
+/// directory's ends with a backslash, as Windows' dialogs show it: run
+/// 52106714478 had another end than the directory's name (D1417), run
+/// 52150693778 this one (D1421).
+fn copy_name(name: &[u16], kind: Kind) -> Result<LocalBlock, Win32> {
+    const SLASH: u16 = b'\\' as u16;
+    let mut v = store::copy_units(name)?;
+    if kind == Kind::Nt && !v.ends_with(&[SLASH, 0]) {
+        v.pop();
+        v.try_reserve(2).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
+        v.extend([SLASH, 0]);
+    }
+    store::local(&v)
+}
 
-/// The name of the container of the object `name`: a file's full path up to
-/// its last part, a key's name up to its last part.
-fn parent_name(name: u64, kind: Kind) -> Option<HeapBlock> {
-    if kind == Kind::Nt {
-        return match secinfo::file_parent(name)? {
-            Parent::File(path) => Some(path),
-            Parent::Key(..) => None,
+/// What is known of an entry: `GenerationGap`, and the ancestor's name once it
+/// is found.
+struct Source {
+    gap: i32,
+    name: Option<LocalBlock>,
+}
+
+impl Source {
+    /// Learn's value for an ancestor that cannot be determined.
+    const UNKNOWN: i32 = -1;
+}
+
+struct Question {
+    name: store::Units,
+    ty: ObjectType,
+    kind: Kind,
+    container: bool,
+    acl: AclCopy,
+    mapping: Mapping,
+}
+
+impl Question {
+    /// The DACL of the object `name` as it is, `None` for one that has none.
+    fn dacl(&self, name: &[u16]) -> Result<Option<AclCopy>, Win32> {
+        let sd = open_named(name, self.ty, READ_CONTROL)?.query(DACL)?;
+        let dacl = sd.dacl();
+        if dacl.is_null() { Ok(None) } else { AclCopy::sized(dacl).map(Some) }
+    }
+
+    /// How many entries the ACL has.
+    fn aces(&self) -> usize {
+        rtl::acl::entries(self.acl.bytes()).filter(Result::is_ok).count()
+    }
+
+    /// The source of each entry of the ACL. An entry of the object's owner or
+    /// group may come from a CREATOR one; the object must be readable for that
+    /// (inferred), and it must be there (native run 52146788941, D1421). An ancestor that cannot be read ends the search there
+    /// (inferred): the entries not yet found stay [`Source::UNKNOWN`].
+    fn answer(&self) -> Result<Vec<Source, ProcessHeap>, Win32> {
+        /// `INHERITED_ACE`.
+        const INHERITED: u8 = 0x10;
+        let aces = || rtl::acl::entries(self.acl.bytes()).filter_map(Result::ok).map(|(_, ace)| ace);
+        let mut found: Vec<Source, ProcessHeap> = Vec::new_in(ProcessHeap::new());
+        found.try_reserve_exact(self.aces()).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
+        found.extend(
+            aces().map(|ace| Source { gap: if ace[1] & INHERITED != 0 { Source::UNKNOWN } else { 0 }, name: None }),
+        );
+        let object = match open_named(&self.name, self.ty, READ_CONTROL) {
+            Err(Win32::ACCESS_DENIED) => None,
+            object => readable(object?.query(OWNER | GROUP))?,
         };
+        let owner = object.as_ref().and_then(|d| d.owner());
+        let group = object.as_ref().and_then(|d| d.group());
+        let heir = Heir {
+            container: self.container,
+            mapping: &self.mapping,
+            owner: owner.as_ref().map(sid_bytes),
+            group: group.as_ref().map(sid_bytes),
+        };
+        let mut above = object::parent(&self.name, self.kind)?;
+        for gap in 1.. {
+            let Some(name) = above.filter(|_| found.iter().any(|s| s.gap == Source::UNKNOWN)) else { break };
+            let Some(dacl) = readable(self.dacl(&name))? else { break };
+            if let Some(dacl) = dacl {
+                for (ace, source) in aces().zip(&mut found) {
+                    if source.gap == Source::UNKNOWN && came_from(ace, dacl.bytes(), gap, &heir) {
+                        *source = Source { gap: gap as i32, name: Some(copy_name(&name, self.kind)?) };
+                    }
+                }
+            }
+            above = object::parent(&name, self.kind)?;
+        }
+        Ok(found)
     }
-    const SLASH: u16 = b'\\' as u16;
-    let units = ptr::units(name, wcslen(name));
-    let end = units.iter().rposition(|&u| u != SLASH)? + 1;
-    let cut = units[..end].iter().rposition(|&u| u == SLASH)?;
-    HeapBlock::from_units(units[..cut].iter().copied())
 }
 
-/// The container's `name` in a `LocalAlloc` block. A directory's ends with a
-/// backslash, as Windows' dialogs show it: run 52106714478 had another end than
-/// the directory's name (D1417; that it is this one is inferred).
-fn copy_name(name: u64, kind: Kind) -> Option<LocalBlock> {
-    const SLASH: u16 = b'\\' as u16;
-    let units = ptr::units(name, wcslen(name));
-    let slash = kind != Kind::Key && units.last() != Some(&SLASH);
-    let block = LocalBlock::new(2 * (units.len() as u64 + 2))?;
-    let out = GuestPtr::<u16>::new(block.addr());
-    for (i, u) in units.iter().copied().chain(slash.then_some(SLASH)).chain([0]).enumerate() {
-        out.add(i).write(u);
+/// Only the DACL can be asked for: a SACL needs `SeSecurityPrivilege`, as in
+/// `GetNamedSecurityInfo`. The program's array has every entry as unknown until
+/// all of them are found, and after an error (native run 52146788941, D1421).
+fn source(
+    name: GuestPtr<u16>,
+    ty: ObjectType,
+    info: u32,
+    container: bool,
+    acl: GuestPtr<Acl>,
+    mapping: GuestPtr<GenericMapping>,
+    out: GuestPtr<InheritedFrom>,
+) -> Result<(), Win32> {
+    if name.is_null() || acl.is_null() || out.is_null() {
+        return Err(Win32::INVALID_PARAMETER);
     }
-    Some(block)
-}
-
-/// The DACL of `name` as it is, in its descriptor's block.
-fn with_dacl<T>(name: u64, kind: Kind, ty: u32, f: impl FnOnce(&[u8]) -> T) -> Result<Option<T>, u32> {
-    let object = secinfo::open_named(name, kind, ty, READ_CONTROL)?;
-    let sd = secinfo::query(&object, DACL)?;
-    let dacl = secinfo::part(sd.addr(), Part::Dacl);
-    if dacl == 0 { Ok(None) } else { acl_at(dacl).map(|a| Some(f(a))) }
-}
-
-/// An entry of the object's owner or group may come from a CREATOR one; the
-/// object must be readable for that (inferred). An ancestor that cannot be
-/// read ends the search there (inferred): the entries not yet found keep
-/// `GenerationGap` -1, Learn's value for an ancestor that cannot be
-/// determined. Only the DACL can be asked for: a SACL needs
-/// `SeSecurityPrivilege`, as in `GetNamedSecurityInfo`.
-#[allow(clippy::too_many_arguments)]
-fn source(name: u64, ty: u32, info: u32, container: bool, acl: Ptr, mapping: Ptr, out: Ptr) -> u32 {
-    if name == 0 || acl == 0 || out == 0 {
-        return INVALID_PARAMETER;
-    }
-    let kind = match secinfo::kind_of(ty, true) {
-        Ok(kind) => kind,
-        Err(e) => return e,
-    };
+    let kind = ty.kind(true)?;
     match info {
         DACL => {}
-        SACL => return PRIVILEGE_NOT_HELD,
-        _ => return INVALID_PARAMETER,
+        SACL => return Err(error::PRIVILEGE_NOT_HELD),
+        _ => return Err(Win32::INVALID_PARAMETER),
     }
-    let acl = match acl_at(wide(acl)) {
-        Ok(a) if rtl::acl::valid(a) => a,
-        Ok(_) => return rtl::acl::Error::InvalidAcl.win32(),
-        Err(e) => return e,
-    };
-    let mapping = if mapping == 0 {
-        if kind == Kind::Key { KEY_MAPPING } else { FILE_MAPPING }
+    let acl = AclCopy::sized(acl)?;
+    if !rtl::acl::valid(acl.bytes()) {
+        return Err(Win32(rtl::acl::Error::InvalidAcl.win32()));
+    }
+    let mapping = if mapping.is_null() {
+        *kind.mapping()
     } else {
-        let word = |i: usize| GuestPtr::<u32>::new(wide(mapping)).add(i).read();
-        Mapping { read: word(0), write: word(1), execute: word(2), all: word(3) }
+        let GenericMapping { read, write, execute, all } = mapping.read();
+        Mapping { read, write, execute, all }
     };
-    let aces = || rtl::acl::entries(acl).filter_map(Result::ok).map(|(_, ace)| ace).enumerate();
-    let slot = |i: usize| GuestPtr::<InheritedFrom>::new(wide(out)).add(i);
-    let mut left = 0;
-    for (i, ace) in aces() {
-        let inherited = ace[1] & INHERITED != 0;
-        left += usize::from(inherited);
-        slot(i).write(InheritedFrom { generation_gap: if inherited { -1 } else { 0 }, ..Default::default() });
+    let question = Question { name: object::name(name.into())?, ty, kind, container, acl, mapping };
+    for i in 0..question.aces() {
+        out.add(i).write(InheritedFrom { generation_gap: Source::UNKNOWN, ..Default::default() });
     }
-    let sd = secinfo::open_named(name, kind, ty, READ_CONTROL).and_then(|o| secinfo::query(&o, OWNER | GROUP)).ok();
-    let part = |p: Part| sd.as_ref().and_then(|b| secinfo::read_sid_part(b.addr(), p));
-    let (owner, group) = (part(Part::Owner), part(Part::Group));
-    let heir = Heir {
-        container,
-        mapping: &mapping,
-        owner: owner.as_ref().map(|s| &s.0[..s.1]),
-        group: group.as_ref().map(|s| &s.0[..s.1]),
-    };
-    let mut above = parent_name(name, kind);
-    let mut gap = 1;
-    while let Some(at) = above.filter(|_| left != 0) {
-        let found = with_dacl(at.addr(), kind, ty, |dacl| {
-            for (i, ace) in aces() {
-                let open = slot(i).read().generation_gap == -1;
-                if !open || !came_from(ace, dacl, gap, &heir) {
-                    continue;
-                }
-                let Some(name) = copy_name(at.addr(), kind) else { return Err(NOT_ENOUGH_MEMORY) };
-                let ancestor_name = narrow(name.into_raw());
-                slot(i).write(InheritedFrom { generation_gap: gap as i32, ancestor_name, ..Default::default() });
-                left -= 1;
-            }
-            Ok(())
-        });
-        match found {
-            Ok(Some(Err(e))) => {
-                free(out, aces().count());
-                return e;
-            }
-            Ok(_) => {}
-            Err(_) => break,
-        }
-        above = parent_name(at.addr(), kind);
-        gap += 1;
+    for (i, s) in question.answer()?.into_iter().enumerate() {
+        let ancestor_name = s.name.map_or(GuestPtr::null(), ptr::block_given::<_, u16>).arg();
+        out.add(i).write(InheritedFrom { generation_gap: s.gap, ancestor_name, ..Default::default() });
     }
-    SUCCESS
+    Ok(())
 }
 
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn GetInheritanceSourceW(
-    name: Ptr,
-    ty: u32,
+    name: GuestPtr<u16>,
+    ty: ObjectType,
     info: u32,
     container: u32,
-    _guids: Ptr,
+    _guids: GuestPtr<GuestPtr<Guid>>,
     _guid_count: u32,
-    acl: Ptr,
-    _functions: Ptr,
-    mapping: Ptr,
-    out: Ptr,
-) -> u32 {
-    source(wide(name), ty, info, container != 0, acl, mapping, out)
+    acl: GuestPtr<Acl>,
+    _functions: Ptr, // raw-address: reserved (Learn), not read
+    mapping: GuestPtr<GenericMapping>,
+    out: GuestPtr<InheritedFrom>,
+) -> Win32 {
+    source(name, ty, info, container != 0, acl, mapping, out).into()
 }
 
 /// Windows has only the UTF-16 form (run 52106714478, D1417).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn GetInheritanceSourceA(
-    _name: Ptr,
-    _ty: u32,
+    _name: GuestPtr<u8>,
+    _ty: ObjectType,
     _info: u32,
     _container: u32,
-    _guids: Ptr,
+    _guids: GuestPtr<GuestPtr<Guid>>,
     _guid_count: u32,
-    _acl: Ptr,
-    _functions: Ptr,
-    _mapping: Ptr,
-    _out: Ptr,
-) -> u32 {
-    CALL_NOT_IMPLEMENTED
-}
-
-fn free(array: Ptr, count: usize) {
-    for i in 0..count {
-        let slot = GuestPtr::<InheritedFrom>::new(wide(array)).add(i);
-        let from = slot.read();
-        if from.ancestor_name != 0 {
-            drop(LocalBlock::from_raw(wide(from.ancestor_name)));
-            slot.write(InheritedFrom { ancestor_name: 0, ..from });
-        }
-    }
+    _acl: GuestPtr<Acl>,
+    _functions: Ptr, // raw-address: reserved (Learn), not read
+    _mapping: GuestPtr<GenericMapping>,
+    _out: GuestPtr<InheritedFrom>,
+) -> Win32 {
+    Win32::CALL_NOT_IMPLEMENTED
 }
 
 /// The names only: the array is the caller's (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn FreeInheritedFromArray(array: Ptr, count: u16, _functions: Ptr) -> u32 {
-    if array == 0 && count != 0 {
-        return INVALID_PARAMETER;
+pub extern "system" fn FreeInheritedFromArray(array: GuestPtr<InheritedFrom>, count: u16, _functions: Ptr) -> Win32 {
+    if array.is_null() && count != 0 {
+        return Win32::INVALID_PARAMETER;
     }
-    free(array, count.into());
-    SUCCESS
+    for slot in GuestSlice::new(array, count.into()).chunks(1) {
+        let from = slot.get(0);
+        if from.ancestor_name != 0 {
+            slot.set(0, InheritedFrom { ancestor_name: 0, ..from });
+            drop(LocalBlock::from_raw(nt_types::wide(from.ancestor_name))); // raw-address: nt_types' structures hold addresses
+        }
+    }
+    Win32::SUCCESS
 }

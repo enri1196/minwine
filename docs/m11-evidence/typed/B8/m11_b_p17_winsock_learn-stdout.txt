@@ -1,0 +1,8 @@
+before: ok
+before-list: ok
+startup: ok
+defer: ok
+defer-again: ok
+defer-accepted: ok
+defer-works: ok
+invalid: ok

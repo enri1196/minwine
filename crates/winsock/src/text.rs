@@ -37,8 +37,11 @@ fn bsd_part(s: &[u8]) -> Option<u64> {
 /// decimal, hex or octal, as the `IN_ADDR` value (network order in memory,
 /// so `u32::from_le_bytes([a, b, c, d])`). The text ends at its end or at
 /// a space, tab or newline (inferred). Anything else, the empty string
-/// included, is `INADDR_NONE`.
+/// included, is `INADDR_NONE`; a single space is 0 (native run B15).
 pub fn inet_addr(s: &[u8]) -> u32 {
+    if s == b" " {
+        return 0;
+    }
     let end = s.iter().position(|c| matches!(c, b' ' | b'\t' | b'\n' | b'\r')).unwrap_or(s.len());
     let s = &s[..end];
     if s.is_empty() {
@@ -209,6 +212,41 @@ fn whole<T>(s: &[u8], parsed: prefix::Parsed<T>) -> Option<T> {
     parsed.ok().filter(|&(_, end)| end == s.len()).map(|(ip, _)| ip)
 }
 
+/// What the calls that read an address store of it, also when the text turns out
+/// to be none (native run B15; D1400 for ntdll's).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stored {
+    ip: [u8; 16],
+    len: usize,
+    /// All of the text was the address.
+    pub whole: bool,
+}
+
+impl Stored {
+    pub fn bytes(&self) -> &[u8] {
+        &self.ip[..self.len]
+    }
+
+    /// `inet_pton`'s address of neutral family `fam` in `s`.
+    pub fn of(s: &[u8], fam: u32) -> Stored {
+        let at = prefix::text(s);
+        let mut ip = [0; 16];
+        match fam {
+            family::V4 => prefix::v4(&at, 0, true).map_or_else(
+                |_| Stored::default(),
+                |(four, end)| {
+                    ip[..4].copy_from_slice(&four);
+                    Stored { ip, len: 4, whole: end == s.len() }
+                },
+            ),
+            _ => {
+                let six = prefix::v6_stored(&at, 0);
+                Stored { ip: six.ip, len: six.stored, whole: six.end == Ok(s.len()) }
+            }
+        }
+    }
+}
+
 /// The bytes of the longest [`sockaddr_text`]: `[`, 45 of IPv6 text, `%`
 /// and a scope of 10 digits, `]:`, a port of 5 digits, and the NUL.
 pub const SOCKADDR_TEXT: usize = 65;
@@ -243,53 +281,51 @@ pub fn sockaddr_text(a: &Addr) -> Option<([u8; SOCKADDR_TEXT], usize)> {
     w.ok.then_some((out, n))
 }
 
-/// The port after an address: decimal, `0x` hex or leading-`0` octal.
-fn port(s: &[u8]) -> Option<u16> {
-    // `bsd_part` takes a bare `0x` as 0, as `inet_addr` does.
-    if matches!(s, b"0x" | b"0X") {
+/// A host that is given as a number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NumericHost<'a> {
+    /// The text, without the brackets that an IPv6 address may have.
+    pub text: &'a [u8],
+    pub addr: Addr,
+    /// An IPv4 address in one of the forms that only [`inet_addr`] knows, `127.1`
+    /// or `0x7f000001`: a number for `AI_NUMERICHOST`, and no host at all
+    /// without it (native runs B10 and B15).
+    pub loose: bool,
+}
+
+/// `s` as `getaddrinfo` takes a numeric address; `None` for a name (native run
+/// B10).
+pub fn numeric_host(s: &[u8]) -> Option<NumericHost<'_>> {
+    if let Some(ip) = pton4(s) {
+        return Some(NumericHost { text: s, addr: Addr::v4(ip, 0), loose: false });
+    }
+    if let Some((ip, _)) = prefix::v4(&prefix::text(s), 0, false).ok().filter(|&(_, end)| end == s.len()) {
+        return Some(NumericHost { text: s, addr: Addr::v4(ip, 0), loose: true });
+    }
+    let bare = s.strip_prefix(b"[").and_then(|s| s.strip_suffix(b"]")).unwrap_or(s);
+    if bare.starts_with(b"[") {
         return None;
     }
-    u16::try_from(bsd_part(s)?).ok()
+    Some(NumericHost { text: bare, addr: sockaddr_parse(bare, family::V6)?, loose: false })
 }
 
 /// `WSAStringToAddress`'s address of neutral family `fam` in `s`: the forms
-/// of [`sockaddr_text`], and `[v6]` without a port. The address itself is
-/// `inet_pton`'s strict text (inferred).
+/// of [`sockaddr_text`], and `[v6]` without a port. An IPv4 address may have any
+/// of [`inet_addr`]'s forms (native run B15).
 pub fn sockaddr_parse(s: &[u8], fam: u32) -> Option<Addr> {
-    if fam == family::V4 {
-        let (ip, p) = match s.iter().position(|&c| c == b':') {
-            Some(i) => (&s[..i], port(&s[i + 1..])?),
-            None => (s, 0),
-        };
-        return Some(Addr::v4(pton4(ip)?, p));
-    }
-    if fam != family::V6 {
-        return None;
-    }
-    let (ip, p) = match s.strip_prefix(b"[") {
-        Some(rest) => {
-            let end = rest.iter().position(|&c| c == b']')?;
-            let p = match &rest[end + 1..] {
-                [] => 0,
-                [b':', digits @ ..] => port(digits)?,
-                _ => return None,
-            };
-            (&rest[..end], p)
+    let at = prefix::text(s);
+    match fam {
+        family::V4 => {
+            let (ip, port) = prefix::v4_port(&at, false)?;
+            Some(Addr::v4(ip, port?))
         }
-        None => (s, 0),
-    };
-    let (ip, scope) = match ip.iter().position(|&c| c == b'%') {
-        Some(i) => {
-            let digits = &ip[i + 1..];
-            if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
-                return None;
-            }
-            let v = digits.iter().try_fold(0u32, |v, &c| v.checked_mul(10)?.checked_add(u32::from(c - b'0')))?;
-            (&ip[..i], v)
+        family::V6 => {
+            let (six, rest) = prefix::v6_scope_port(&at);
+            let (scope, port) = rest?;
+            Some(Addr::v6(six.ip, port, 0, scope))
         }
-        None => (ip, 0),
-    };
-    Some(Addr::v6(pton6(ip)?, p, 0, scope))
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -311,6 +347,7 @@ mod tests {
         assert_eq!(addr("3232235777"), [192, 168, 1, 1]);
         assert_eq!(addr("1.2.3.4 trailing"), [1, 2, 3, 4]);
         assert_eq!(inet_addr(b""), INADDR_NONE);
+        assert_eq!(inet_addr(b" "), 0);
         assert_eq!(inet_addr(b"1.2.3.256"), INADDR_NONE);
         assert_eq!(inet_addr(b"1.2.3.4.5"), INADDR_NONE);
         assert_eq!(inet_addr(b"1..3.4"), INADDR_NONE);
@@ -339,6 +376,39 @@ mod tests {
     }
 
     #[test]
+    fn numbers_and_names_of_hosts() {
+        let here = Addr::v4([127, 0, 0, 1], 0);
+        for (s, addr, loose) in [
+            ("127.0.0.1", here, false),
+            ("127.1", here, true),
+            ("0x7f000001", here, true),
+            ("2130706433", here, true),
+            ("0177.0.0.1", here, true),
+            ("255.255.255.255", Addr::v4([255; 4], 0), false),
+            ("::1", sockaddr_parse(b"::1", family::V6).unwrap(), false),
+            ("::1%1", sockaddr_parse(b"::1%1", family::V6).unwrap(), false),
+        ] {
+            assert_eq!(numeric_host(s.as_bytes()), Some(NumericHost { text: s.as_bytes(), addr, loose }), "{s}");
+        }
+        assert_eq!(numeric_host(b"[::1]"), numeric_host(b"::1"));
+        for s in [
+            "",
+            "localhost",
+            "127.0.0.1 ",
+            " 127.0.0.1",
+            "[127.0.0.1]",
+            "[::1]:80",
+            "[[::1]]",
+            "[::1",
+            "::1]",
+            "beef",
+            "1.2.3.4.5",
+        ] {
+            assert_eq!(numeric_host(s.as_bytes()), None, "{s}");
+        }
+    }
+
+    #[test]
     fn socket_addresses_round_trip_with_scope_and_port() {
         let six = |t: &str, port, scope| Addr::v6(pton6(t.as_bytes()).unwrap(), port, 0, scope);
         let longest = "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff";
@@ -359,17 +429,20 @@ mod tests {
     }
 
     #[test]
-    fn socket_address_text_is_strict() {
+    fn socket_address_text() {
+        // Native run B15.
         let v4 = |s: &str| sockaddr_parse(s.as_bytes(), family::V4);
         assert_eq!(v4("1.2.3.4:0x50"), Some(Addr::v4([1, 2, 3, 4], 80)));
-        assert_eq!(v4("1.2.3.4:0"), Some(Addr::v4([1, 2, 3, 4], 0)));
-        for bad in ["", "1.2.3", "1.2.3.4:", "1.2.3.4:0x", "1.2.3.4:65536", "1.2.3.4:x", "1.2.3.4:1:2", "::1", "host"] {
+        assert_eq!(v4("1.2.3"), Some(Addr::v4([1, 2, 0, 3], 0)));
+        assert_eq!(v4("0x7f.1:82"), Some(Addr::v4([127, 0, 0, 1], 82)));
+        assert_eq!(v4("010.1.1.1"), Some(Addr::v4([8, 1, 1, 1], 0)));
+        for bad in ["", "1.2.3.4:", "1.2.3.4:0x", "1.2.3.4:65536", "1.2.3.4:x", "1.2.3.4:1:2", "::1", "host"] {
             assert_eq!(v4(bad), None, "{bad}");
         }
         let v6 = |s: &str| sockaddr_parse(s.as_bytes(), family::V6);
         assert_eq!(v6("[::1]"), v6("::1"));
         assert!(v6("::1").is_some());
-        for bad in ["", "[]", "[::1", "::1]", "[::1]80", "[::1]:", "::1%", "::1%eth0", "::1%4294967296", "1.2.3.4"] {
+        for bad in ["", "[]", "[::1", "::1]", "[::1]80", "::1%", "::1%eth0", "::1%4294967296", "1.2.3.4"] {
             assert_eq!(v6(bad), None, "{bad}");
         }
         assert_eq!(sockaddr_parse(b"1.2.3.4", family::UNSPEC), None);

@@ -1460,6 +1460,9 @@ unsafe impl<T> Pod for GuestPtr<T> {}
 unsafe impl Pod for crate::handle::Handle {}
 
 // SAFETY: a `#[repr(transparent)]` `SPtr`.
+unsafe impl Pod for crate::handle::HKey {}
+
+// SAFETY: a `#[repr(transparent)]` `SPtr`.
 unsafe impl Pod for crate::hwnd::Hwnd {}
 
 // SAFETY: a `#[repr(transparent)]` `Ptr`.
@@ -1564,6 +1567,18 @@ impl<T: Pod> GuestPtr<T> {
         // SAFETY: guest-pointer contract above; any bit pattern is a `T`
         // (`Pod`), and the read is unaligned.
         unsafe { core::ptr::read_unaligned(self.addr as *const T) }
+    }
+
+    /// Copy the `T` out of guest memory, each byte once: for a header that says
+    /// how much follows, which another thread may change. The compiler may do a
+    /// [`GuestPtr::read`] again where the value is used a second time.
+    pub fn read_once(self) -> T {
+        #[repr(C, packed)]
+        struct Anywhere<T>(T);
+        // SAFETY: guest-pointer contract above; any bit pattern is a `T`
+        // (`Pod`), and `Anywhere` needs no alignment.
+        let Anywhere(t) = unsafe { core::ptr::read_volatile(self.addr as *const Anywhere<T>) };
+        t
     }
 
     /// Copy `v` into guest memory.
@@ -2151,6 +2166,11 @@ impl Arg32 for Arg64 {}
 impl Arg32 for () {}
 #[cfg(target_arch = "x86")]
 impl<T> Arg32 for GuestPtr<T> {}
+/// The answer of a function that returns its status.
+#[cfg(target_arch = "x86")]
+impl Arg32 for nt_types::NtStatus {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for crate::win32::Win32 {}
 /// By value, its 20 bytes on the stack.
 #[cfg(target_arch = "x86")]
 impl Arg32 for nt_types::abi::PropertyKey {}

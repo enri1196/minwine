@@ -1,0 +1,293 @@
+event: a receive with an invalid hEvent: refused, error 6, Internal 0x00000103
+event: a plain recv afterwards finds the byte: ok
+event: closed while the receive waits, its duplicate is set
+event: set before the call, during it not set
+event: a receive done: event set, Internal 0x00000000, InternalHigh 1, WSAGetOverlappedResult ok 0, 1 bytes
+event: with a routine: not set, 1 routines, error 0, 1 bytes
+event: an invalid one with a routine: taken, error 0
+part event: exit code 0x0
+end: closesocket: 0, after it the event is set
+end: of closesocket, tcp: event set, Internal 0xC0000241, InternalHigh 0, WSAGetOverlappedResult error 10038, 0 bytes
+end: of closesocket, udp: event set, Internal 0xC0000120, InternalHigh 0, WSAGetOverlappedResult error 10038, 0 bytes
+end: of closesocket, with a routine: 1 routines, error 10053, 0 bytes, Internal 0xC0000241
+end: shutdown(SD_RECEIVE): 0
+end: of shutdown(SD_RECEIVE): event not set, Internal 0x00000103, InternalHigh 0, WSAGetOverlappedResult error 996, 0 bytes
+end: and closesocket: event set, Internal 0xC0000241, InternalHigh 0, WSAGetOverlappedResult error 10038, 0 bytes
+end: of the peer's closesocket: event set, Internal 0x00000000, InternalHigh 0, WSAGetOverlappedResult ok 0, 0 bytes
+end: of the peer's reset: event set, Internal 0xC000020D, InternalHigh 0, WSAGetOverlappedResult error 10054, 0 bytes
+end: CancelIoEx: ok
+end: of CancelIoEx: event set, Internal 0xC0000120, InternalHigh 0, WSAGetOverlappedResult error 995, 0 bytes
+end: CancelIo: ok
+end: of CancelIo: event set, Internal 0xC0000120, InternalHigh 0, WSAGetOverlappedResult error 995, 0 bytes
+end: of CloseHandle: event set, Internal 0xC0000241, InternalHigh 0, WSAGetOverlappedResult error 10053, 0 bytes
+part ends: exit code 0x0
+thread: its receive: event set, Internal 0xC0000120, InternalHigh 0, WSAGetOverlappedResult error 995, 0 bytes
+thread: its receive: event set, Internal 0xC0000120, InternalHigh 0, WSAGetOverlappedResult error 995, 0 bytes
+thread: its send that waits: event set
+thread: the peer gets all of it
+thread: its send: event set, Internal 0x00000000, InternalHigh 6291456, WSAGetOverlappedResult ok 0, 6291456 bytes
+part thread: exit code 0x0
+behind: a non-blocking recv: error 10035
+behind: it again after the receive: ok
+behind: first 1111, second 2222
+behind: a recv with a time limit: error 10060
+behind: the receive before it: event set, Internal 0xC0000120, InternalHigh 0, WSAGetOverlappedResult error 995, 0 bytes
+part behind: exit code 0xDEAD
+bad: recv into nowhere: error 10053
+bad: a recv after it: error 10053
+bad: it got 
+bad: send from nowhere: error 10014
+bad: a receive into nowhere: refused, error 10053, exception 0x00000000
+bad: VirtualProtect of a waiting receive's buffer: 1
+bad: a receive whose buffer cannot be written any more: event not set, Internal 0x00000103, InternalHigh 0, WSAGetOverlappedResult error 996, 0 bytes
+bad: a recv after that one: error 10053
+bad: it got 
+bad: WSARecv with a bad overlapped block: error 10014
+bad: WSARecv with bad buffers: error 10053
+bad: WSARecv with a bad count: error 10053
+bad: a recv after the bad count: error 10053
+bad: it got 
+condition: an exception in it: exception 0xC0000005
+condition: WSAAccept again: error 10035
+part bad: exit code 0x0
+records: WSAEnumNetworkEvents into nowhere: error 10014
+records: the event is not set
+records: the next one says 0x0
+records: WSAEventSelect with an invalid event: error 10038
+records: the event of the selection before it is set
+records: WSALookupServiceBegin to nowhere: error 10014
+records: WSALookupServiceBegin: ok
+records: WSALookupServiceNext into nowhere: exception 0xC0000005
+records: WSALookupServiceNext again: error 10110
+part records: exit code 0x0
+lookup: GetAddrInfoExW with a bad lpHandle: exception 0xC0000005, answer 0
+lookup: its event is not set
+part lookup: exit code 0x0
+fromlen 0, recvfrom: error 10014
+fromlen 0 is now 0, a recv after it: ok
+fromlen 0, WSARecvFrom: error 10014
+a recv after it: ok
+fromlen 4, recvfrom: error 10014
+fromlen 4 is now 4, a recv after it: ok
+fromlen 4, WSARecvFrom: error 10014
+a recv after it: ok
+fromlen 15, recvfrom: error 10014
+fromlen 15 is now 15, a recv after it: ok
+fromlen 15, WSARecvFrom: error 10014
+a recv after it: ok
+fromlen: recvfrom to a bad address: error 10014
+fromlen: a recv after it: ok
+duplicate: into nowhere: error 10014
+duplicate: the first socket: ok
+duplicate: the second: ok
+duplicate: the second once the first is closed: ok
+accept, to a bad address: error 10014
+accept: again: error 10035
+accept, with room for 4 bytes: error 10014
+accept: again: ok
+WSAAccept, to a bad address: error 10014
+accept: again: error 10035
+WSAAccept, with room for 4 bytes: error 10014
+accept: again: ok
+part address: exit code 0x0
+option SO_ no such, room -1: -1, error 10014, length -1, 0 bytes written
+option SO_ no such, room 0: -1, error 10014, length 0, 0 bytes written
+option SO_ no such, room 1: -1, error 10022, length 0, 0 bytes written
+option SO_ no such, room 2: -1, error 10022, length 0, 0 bytes written
+option SO_ no such, room 3: -1, error 10022, length 0, 0 bytes written
+option SO_ no such, room 4: -1, error 10022, length 0, 0 bytes written
+option SO_ no such, room 5: -1, error 10022, length 0, 0 bytes written
+option IP_ no such, room -1: -1, error 10014, length -1, 0 bytes written
+option IP_ no such, room 0: -1, error 10014, length 0, 0 bytes written
+option IP_ no such, room 1: -1, error 10042, length 0, 0 bytes written
+option IP_ no such, room 2: -1, error 10042, length 0, 0 bytes written
+option IP_ no such, room 3: -1, error 10042, length 0, 0 bytes written
+option IP_ no such, room 4: -1, error 10042, length 0, 0 bytes written
+option IP_ no such, room 5: -1, error 10042, length 0, 0 bytes written
+option TCP_ no such, room -1: -1, error 10014, length -1, 0 bytes written
+option TCP_ no such, room 0: -1, error 10014, length 0, 0 bytes written
+option TCP_ no such, room 1: -1, error 10042, length 0, 0 bytes written
+option TCP_ no such, room 2: -1, error 10042, length 0, 0 bytes written
+option TCP_ no such, room 3: -1, error 10042, length 0, 0 bytes written
+option TCP_ no such, room 4: -1, error 10042, length 0, 0 bytes written
+option TCP_ no such, room 5: -1, error 10042, length 0, 0 bytes written
+option no such level, room -1: -1, error 10014, length -1, 0 bytes written
+option no such level, room 0: -1, error 10014, length 0, 0 bytes written
+option no such level, room 1: -1, error 10022, length 0, 0 bytes written
+option no such level, room 2: -1, error 10022, length 0, 0 bytes written
+option no such level, room 3: -1, error 10022, length 0, 0 bytes written
+option no such level, room 4: -1, error 10022, length 0, 0 bytes written
+option no such level, room 5: -1, error 10022, length 0, 0 bytes written
+option SO_REUSEADDR, room -1: -1, error 10014, length -1, 0 bytes written
+option SO_REUSEADDR, room 0: -1, error 10014, length 0, 0 bytes written
+option SO_REUSEADDR, room 1: 0, error 0, length 1, 1 bytes written
+option SO_REUSEADDR, room 2: 0, error 0, length 1, 2 bytes written
+option SO_REUSEADDR, room 3: 0, error 0, length 1, 3 bytes written
+option SO_REUSEADDR, room 4: 0, error 0, length 4, 4 bytes written
+option SO_REUSEADDR, room 5: 0, error 0, length 4, 5 bytes written
+option SO_TYPE, room -1: -1, error 10014, length -1, 0 bytes written
+option SO_TYPE, room 0: -1, error 10014, length 0, 0 bytes written
+option SO_TYPE, room 1: -1, error 10014, length 1, 1 bytes written
+option SO_TYPE, room 2: -1, error 10014, length 2, 2 bytes written
+option SO_TYPE, room 3: -1, error 10014, length 3, 3 bytes written
+option SO_TYPE, room 4: 0, error 0, length 4, 4 bytes written
+option SO_TYPE, room 5: 0, error 0, length 4, 5 bytes written
+option SO_LINGER, room -1: -1, error 10014, length -1, 0 bytes written
+option SO_LINGER, room 0: -1, error 10014, length 0, 0 bytes written
+option SO_LINGER, room 1: -1, error 10014, length 1, 1 bytes written
+option SO_LINGER, room 2: -1, error 10014, length 2, 2 bytes written
+option SO_LINGER, room 3: -1, error 10014, length 3, 3 bytes written
+option SO_LINGER, room 4: 0, error 0, length 4, 4 bytes written
+option SO_LINGER, room 5: 0, error 0, length 4, 5 bytes written
+option TCP_NODELAY, room -1: -1, error 10014, length -1, 0 bytes written
+option TCP_NODELAY, room 0: -1, error 10014, length 0, 0 bytes written
+option TCP_NODELAY, room 1: 0, error 0, length 1, 1 bytes written
+option TCP_NODELAY, room 2: 0, error 0, length 1, 1 bytes written
+option TCP_NODELAY, room 3: 0, error 0, length 1, 1 bytes written
+option TCP_NODELAY, room 4: 0, error 0, length 1, 1 bytes written
+option TCP_NODELAY, room 5: 0, error 0, length 1, 1 bytes written
+option TCP_NODELAY of a datagram socket, room -1: -1, error 10014, length -1, 0 bytes written
+option TCP_NODELAY of a datagram socket, room 0: -1, error 10014, length 0, 0 bytes written
+option TCP_NODELAY of a datagram socket, room 1: -1, error 10022, length 0, 0 bytes written
+option TCP_NODELAY of a datagram socket, room 2: -1, error 10022, length 0, 0 bytes written
+option TCP_NODELAY of a datagram socket, room 3: -1, error 10022, length 0, 0 bytes written
+option TCP_NODELAY of a datagram socket, room 4: -1, error 10022, length 0, 0 bytes written
+option TCP_NODELAY of a datagram socket, room 5: -1, error 10022, length 0, 0 bytes written
+option IPV6_V6ONLY of an IPv4 socket, room -1: -1, error 10014, length -1, 0 bytes written
+option IPV6_V6ONLY of an IPv4 socket, room 0: -1, error 10014, length 0, 0 bytes written
+option IPV6_V6ONLY of an IPv4 socket, room 1: 0, error 0, length 1, 1 bytes written
+option IPV6_V6ONLY of an IPv4 socket, room 2: 0, error 0, length 1, 1 bytes written
+option IPV6_V6ONLY of an IPv4 socket, room 3: 0, error 0, length 1, 1 bytes written
+option IPV6_V6ONLY of an IPv4 socket, room 4: 0, error 0, length 1, 1 bytes written
+option IPV6_V6ONLY of an IPv4 socket, room 5: 0, error 0, length 1, 1 bytes written
+option IP_OPTIONS, room -1: -1, error 10014, length -1, 0 bytes written
+option IP_OPTIONS, room 0: -1, error 10014, length 0, 0 bytes written
+option IP_OPTIONS, room 1: 0, error 0, length 0, 0 bytes written
+option IP_OPTIONS, room 2: 0, error 0, length 0, 0 bytes written
+option IP_OPTIONS, room 3: 0, error 0, length 0, 0 bytes written
+option IP_OPTIONS, room 4: 0, error 0, length 0, 0 bytes written
+option IP_OPTIONS, room 5: 0, error 0, length 0, 0 bytes written
+option IP_HDRINCL, room -1: -1, error 10014, length -1, 0 bytes written
+option IP_HDRINCL, room 0: -1, error 10014, length 0, 0 bytes written
+option IP_HDRINCL, room 1: -1, error 10022, length 0, 0 bytes written
+option IP_HDRINCL, room 2: -1, error 10022, length 0, 0 bytes written
+option IP_HDRINCL, room 3: -1, error 10022, length 0, 0 bytes written
+option IP_HDRINCL, room 4: -1, error 10022, length 0, 0 bytes written
+option IP_HDRINCL, room 5: -1, error 10022, length 0, 0 bytes written
+option IP_TOS, room -1: -1, error 10014, length -1, 0 bytes written
+option IP_TOS, room 0: -1, error 10014, length 0, 0 bytes written
+option IP_TOS, room 1: 0, error 0, length 1, 1 bytes written
+option IP_TOS, room 2: 0, error 0, length 1, 1 bytes written
+option IP_TOS, room 3: 0, error 0, length 1, 1 bytes written
+option IP_TOS, room 4: 0, error 0, length 4, 4 bytes written
+option IP_TOS, room 5: 0, error 0, length 4, 4 bytes written
+option IP_MULTICAST_LOOP, room -1: -1, error 10014, length -1, 0 bytes written
+option IP_MULTICAST_LOOP, room 0: -1, error 10014, length 0, 0 bytes written
+option IP_MULTICAST_LOOP, room 1: 0, error 0, length 1, 1 bytes written
+option IP_MULTICAST_LOOP, room 2: 0, error 0, length 1, 1 bytes written
+option IP_MULTICAST_LOOP, room 3: 0, error 0, length 1, 1 bytes written
+option IP_MULTICAST_LOOP, room 4: 0, error 0, length 4, 4 bytes written
+option IP_MULTICAST_LOOP, room 5: 0, error 0, length 4, 4 bytes written
+option IP_DONTFRAGMENT, room -1: -1, error 10014, length -1, 0 bytes written
+option IP_DONTFRAGMENT, room 0: -1, error 10014, length 0, 0 bytes written
+option IP_DONTFRAGMENT, room 1: 0, error 0, length 1, 1 bytes written
+option IP_DONTFRAGMENT, room 2: 0, error 0, length 1, 1 bytes written
+option IP_DONTFRAGMENT, room 3: 0, error 0, length 1, 1 bytes written
+option IP_DONTFRAGMENT, room 4: 0, error 0, length 4, 4 bytes written
+option IP_DONTFRAGMENT, room 5: 0, error 0, length 4, 4 bytes written
+option IP_ADD_MEMBERSHIP, room -1: -1, error 10014, length -1, 0 bytes written
+option IP_ADD_MEMBERSHIP, room 0: -1, error 10014, length 0, 0 bytes written
+option IP_ADD_MEMBERSHIP, room 1: -1, error 10042, length 0, 0 bytes written
+option IP_ADD_MEMBERSHIP, room 2: -1, error 10042, length 0, 0 bytes written
+option IP_ADD_MEMBERSHIP, room 3: -1, error 10042, length 0, 0 bytes written
+option IP_ADD_MEMBERSHIP, room 4: -1, error 10042, length 0, 0 bytes written
+option IP_ADD_MEMBERSHIP, room 5: -1, error 10042, length 0, 0 bytes written
+option of no socket, room 4: -1, error 10038, length 4, 0 bytes written
+option into nowhere: error 10014
+option: its length 4
+option into NULL: error 10014
+option: its length 4
+option with a NULL length: error 10014
+option SO_REUSEADDR set to 1 in 1 bytes: 0, error 0, then 1
+option SO_REUSEADDR set to 256 in 4 bytes: 0, error 0, then 1
+option SO_REUSEADDR set to 1 in 0 bytes: 0, error 0, then 1
+option SO_RCVTIMEO set to 700 in 2 bytes: -1, error 10014, then 0
+option SO_TYPE set to 1 in 4 bytes: -1, error 10022, then 2
+option IP_TTL set to 9 in 1 bytes: 0, error 0, then 9
+option IP_TTL set to 9 in 4 bytes: 0, error 0, then 9
+option IP_TTL set to 256 in 4 bytes: -1, error 10022, then 9
+option IP_DONTFRAGMENT set to 1 in 4 bytes: 0, error 0, then 1
+option IP_HDRINCL set to 1 in 4 bytes: -1, error 10022, then -1
+option TCP_NODELAY set to 1 in 1 bytes: 0, error 0, then -255
+part options: exit code 0x0
+flags 0x8000, datagram: send: error 10045
+flags 0x8000, datagram: WSASend: error 10045
+flags 0x8000, datagram: recv: ok
+flags 0x8000, datagram: WSARecv: ok
+flags 0x8000, datagram: WSARecv: 8 bytes, flags then 0x0
+flags 0x8000, stream: send: ok
+flags 0x8000, stream: WSASend: ok
+flags 0x8000, stream: recv: ok
+flags 0x8000, stream: WSARecv: ok
+flags 0x8000, stream: WSARecv: 8 bytes, flags then 0x0
+flags 0x20, datagram: send: error 10045
+flags 0x20, datagram: WSASend: error 10045
+flags 0x20, datagram: recv: ok
+flags 0x20, datagram: WSARecv: ok
+flags 0x20, datagram: WSARecv: 8 bytes, flags then 0x0
+flags 0x20, stream: send: error 10045
+flags 0x20, stream: WSASend: error 10045
+flags 0x20, stream: recv: ok
+flags 0x20, stream: WSARecv: ok
+flags 0x20, stream: WSARecv: 8 bytes, flags then 0x0
+flags 0x2, datagram: send: error 10045
+flags 0x2, datagram: WSASend: error 10045
+flags 0x2, datagram: recv: ok
+flags 0x2, datagram: WSARecv: ok
+flags 0x2, datagram: WSARecv: 8 bytes, flags then 0x0
+flags 0x2, stream: send: error 10045
+flags 0x2, stream: WSASend: error 10045
+flags 0x2, stream: recv: ok
+flags 0x2, stream: WSARecv: ok
+flags 0x2, stream: WSARecv: 8 bytes, flags then 0x0
+flags 0x8, datagram: send: error 10045
+flags 0x8, datagram: WSASend: error 10045
+flags 0x8, datagram: recv: error 10045
+flags 0x8, datagram: WSARecv: error 10045
+flags 0x8, datagram: WSARecv: 0 bytes, flags then 0x0
+flags 0x8, stream: send: error 10045
+flags 0x8, stream: WSASend: error 10045
+flags 0x8, stream: recv: ok
+flags 0x8, stream: WSARecv: ok
+flags 0x8, stream: WSARecv: 8 bytes, flags then 0x0
+flags 0x10000, datagram: send: error 10045
+flags 0x10000, datagram: WSASend: error 10045
+flags 0x10000, datagram: recv: error 10045
+flags 0x10000, datagram: WSARecv: error 10045
+flags 0x10000, datagram: WSARecv: 0 bytes, flags then 0x10000
+flags 0x10000, stream: send: error 10045
+flags 0x10000, stream: WSASend: error 10045
+flags 0x10000, stream: recv: error 10045
+flags 0x10000, stream: WSARecv: error 10045
+flags 0x10000, stream: WSARecv: 0 bytes, flags then 0x10000
+flags 0x400, datagram: send: error 10045
+flags 0x400, datagram: WSASend: error 10045
+flags 0x400, datagram: recv: error 10045
+flags 0x400, datagram: WSARecv: error 10045
+flags 0x400, datagram: WSARecv: 0 bytes, flags then 0x400
+flags 0x400, stream: send: error 10045
+flags 0x400, stream: WSASend: error 10045
+flags 0x400, stream: recv: error 10045
+flags 0x400, stream: WSARecv: error 10045
+flags 0x400, stream: WSARecv: 0 bytes, flags then 0x400
+part flags: exit code 0x0
+cleanup: WSACleanup: 0
+cleanup: fewer handles than before it
+cleanup: the sockets' handles are closed
+cleanup: the receive's event is set, Internal 0xC000020D
+cleanup: send without WSAStartup: error 10093
+cleanup: closesocket without WSAStartup: error 10093
+cleanup: socket without WSAStartup: error 10093
+cleanup: send on a socket of the use before: error 10038
+cleanup: closesocket of it: error 10038
+part cleanup: exit code 0x0

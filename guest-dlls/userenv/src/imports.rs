@@ -14,7 +14,6 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
         token: (crate::handle::Handle), class: u32, info: (crate::ptr::GuestPtr<crate::IntegrityLevel>), length: u32,
         ret: (crate::ptr::GuestPtr<u32>),
     ) -> (nt_types::NtStatus);
-    fn RtlNtStatusToDosError(status: (nt_types::NtStatus)) -> u32;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
