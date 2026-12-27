@@ -1,0 +1,11 @@
+# M11, D1481 (tests/guest-progs/m11_typed_combase.c): combase's apartments, marshal data, proxies, class objects and error
+# objects under several threads, by Learn's pages and native run D2 (52150303458).
+# Self-checking: it must exit 0 (D49).
+exe = m11_typed_combase.exe
+args = ours
+files = m9_com_server.dll
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 300
+release-profiles = no-display

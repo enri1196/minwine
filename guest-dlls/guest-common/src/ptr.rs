@@ -2132,6 +2132,8 @@ impl Arg32 for u32 {}
 #[cfg(target_arch = "x86")]
 impl Arg32 for i32 {}
 #[cfg(target_arch = "x86")]
+impl Arg32 for usize {}
+#[cfg(target_arch = "x86")]
 impl Arg32 for u16 {}
 #[cfg(target_arch = "x86")]
 impl Arg32 for i16 {}
@@ -2782,6 +2784,13 @@ _minwine_call_this32:
             let _ = (method, this, args);
             crate::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
         }
+    }
+}
+
+/// NULL.
+impl<T> Default for GuestPtr<T> {
+    fn default() -> GuestPtr<T> {
+        GuestPtr::null()
     }
 }
 

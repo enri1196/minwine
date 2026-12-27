@@ -2930,9 +2930,9 @@ combase.dll CoUnmarshalInterface                       partial  tests=conformanc
 combase.dll CoWaitForMultipleHandles                   partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # no window messages until Task 23 (D320)
 combase.dll CoWaitForMultipleObjects                   partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # no window messages until Task 23 (D320)
 combase.dll CreateErrorInfo                            partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D321)
-combase.dll CreateStreamOnHGlobal                      partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D321)
+combase.dll CreateStreamOnHGlobal                      partial  tests=conformance:m9_com,conformance:m9_com_nowindow,conformance:m11_typed_com,conformance:m11_wow64_typed_com   # (D321, D1480)
 combase.dll GetErrorInfo                               partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D321)
-combase.dll GetHGlobalFromStream                       partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D321)
+combase.dll GetHGlobalFromStream                       partial  tests=conformance:m9_com,conformance:m9_com_nowindow,conformance:m11_typed_com,conformance:m11_wow64_typed_com   # (D321, D1480)
 combase.dll IIDFromString                              partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D318 to D322)
 combase.dll ProgIDFromCLSID                            partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D318 to D322)
 combase.dll SetErrorInfo                               partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D321)
@@ -9424,7 +9424,7 @@ combase.dll CoLockObjectExternal                         tested   tests=conforma
 combase.dll CoMarshalHresult                             tested   tests=conformance:m11_b_p14_call,conformance:m11_b_p14_wow64_call   # (D1319)
 combase.dll CoQueryAuthenticationServices                partial  tests=conformance:m11_b_p14_call,conformance:m11_b_p14_wow64_call   # NTLM alone, inferred (D1319)
 combase.dll CoQueryClientBlanket                         partial  tests=conformance:m11_b_p14_call,conformance:m11_b_p14_wow64_call   # callers are threads of the same process (D1319)
-combase.dll CoRegisterMessageFilter                      partial  tests=conformance:m11_b_p14_call,conformance:m11_b_p14_wow64_call   # MessagePending is never called (D1319, D1403)
+combase.dll CoRegisterMessageFilter                      partial  tests=conformance:m11_b_p14_call,conformance:m11_b_p14_wow64_call,conformance:m11_typed_com,conformance:m11_wow64_typed_com   # MessagePending is never called (D1319, D1403, D1480)
 combase.dll CoRegisterPSClsid                            partial  tests=conformance:m11_b_p14_call,conformance:m11_b_p14_wow64_call   # marshaling does not use the class (D1319)
 combase.dll CoResumeClassObjects                         tested   tests=conformance:m11_b_p14_call,conformance:m11_b_p14_wow64_call   # (D1319)
 combase.dll CoRevertToSelf                               tested   tests=conformance:m11_b_p14_call,conformance:m11_b_p14_wow64_call   # (D1319)
@@ -11423,3 +11423,8 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 # wctomb_s, strcoll): conformance:m11_crt_races, conformance:m11_wow64_crt_races, conformance:m11_crt_edges,
 # conformance:m11_wow64_crt_edges; over exceptions that leave the program's code:
 # conformance:m11_cxxeh_unwinds, conformance:m11_wow64_cxxeh_unwinds.
+
+# Typed DLLs, agent D (D1481): combase's lines above stand. New cases over apartments, class objects, marshal data,
+# proxies, the free-threaded marshaler, error objects and server DLLs: conformance:m11_typed_combase,
+# conformance:m11_wow64_typed_combase; over ole32's and oleaut32's enumerators and aggregated objects:
+# conformance:m11_typed_object, conformance:m11_wow64_typed_object.

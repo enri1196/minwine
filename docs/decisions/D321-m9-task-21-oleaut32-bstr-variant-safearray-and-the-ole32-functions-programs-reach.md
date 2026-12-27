@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-15
 - **Milestone:** M9
-- **Amended by:** D373, D399, D693
+- **Amended by:** D373, D399, D693, D1480, D1481
 - **Superseded by:** —
 
 **Decision.** oleaut32 exports, at Windows' ordinals, the BSTR, VARIANT,

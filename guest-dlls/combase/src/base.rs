@@ -1,179 +1,217 @@
-//! combase's shared helpers: the lock, the heap, vtables, calls through
-//! interface pointers, and each thread's state (D318).
+//! combase's shared helpers: lists, strings and each thread's state (D318,
+//! D1481).
 
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use core::iter::Chain;
+use core::ops::{Deref, DerefMut};
+use core::sync::atomic::{AtomicU32, Ordering};
 
-use guest_common::field;
-use nt_types::abi::IUnknownVtbl;
+use alloc::vec::Vec;
+use com::hr;
+use guest_common::com::{Com, Guid, IErrorInfo, IMessageFilter, IUnknown, Interface};
+use guest_common::object::Answer;
 
-use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, GuestPtr, Pod, addr_of, vtbl};
+use crate::apt::Apt;
+use crate::imports::{self as k, HeapBlock, ProcessHeap};
+use crate::ptr::{GuestPtr, Pod, wide_str};
 
-// ------------------------------------------------------------ the lock
+// ------------------------------------------------------------ lists
 
-/// One SRW lock for combase's tables.
-static LOCK: AtomicU64 = AtomicU64::new(0);
+/// A list without a limit, empty at first. It is behind a lock where threads
+/// share it, and a reference to an object of the program's never drops while
+/// that lock is held: whoever takes an element out lets go of the lock first.
+#[derive(Debug)]
+pub struct List<T>(Option<Vec<T, ProcessHeap>>);
 
-pub struct Guard;
+impl<T> List<T> {
+    pub const fn new() -> List<T> {
+        List(None)
+    }
 
-pub fn lock() -> Guard {
-    k::RtlAcquireSRWLockExclusive(LOCK.as_ptr() as u64);
-    Guard
-}
+    /// Without memory `x` comes back.
+    pub fn push(&mut self, x: T) -> Result<(), T> {
+        let all = self.0.get_or_insert_with(|| Vec::new_in(ProcessHeap::new()));
+        if all.try_reserve(1).is_err() {
+            return Err(x);
+        }
+        all.push(x);
+        Ok(())
+    }
 
-impl Drop for Guard {
-    fn drop(&mut self) {
-        k::RtlReleaseSRWLockExclusive(LOCK.as_ptr() as u64);
+    /// Take out the first element that is `wanted`.
+    pub fn take(&mut self, wanted: impl FnMut(&T) -> bool) -> Option<T> {
+        let i = self.iter().position(wanted)?;
+        Some(self.remove(i))
+    }
+
+    /// Take out element `i`, which is there.
+    pub fn remove(&mut self, i: usize) -> T {
+        self.0.as_mut().expect("a list with elements").remove(i)
     }
 }
 
-// ------------------------------------------------------------ vtables
+impl<T> Default for List<T> {
+    fn default() -> List<T> {
+        List::new()
+    }
+}
 
-/// A vtable on the heap holding `fns`, built once, at attach, for the
-/// rest of the process; 0 without memory.
-pub fn vtable(fns: &[u64]) -> u64 {
-    HeapBlock::new_zeroed(ptr::PTR_BYTES * fns.len() as u64).map_or(0, |v| {
-        let slots = GuestPtr::<nt_types::Ptr>::new(v.addr());
-        for (i, &f) in fns.iter().enumerate() {
-            slots.add(i).write(nt_types::narrow(f));
-        }
-        v.into_raw()
-    })
+impl<T> Deref for List<T> {
+    type Target = [T];
+    fn deref(&self) -> &[T] {
+        self.0.as_deref().unwrap_or_default()
+    }
+}
+
+impl<T> DerefMut for List<T> {
+    fn deref_mut(&mut self) -> &mut [T] {
+        self.0.as_deref_mut().unwrap_or_default()
+    }
+}
+
+// ------------------------------------------------------------ strings
+
+/// A NUL-terminated UTF-16 string on the heap.
+#[derive(Debug)]
+pub struct Wide(HeapBlock);
+
+impl Wide {
+    /// `None` without memory.
+    pub fn of(units: impl Iterator<Item = u16> + Clone) -> Option<Wide> {
+        HeapBlock::from_units(units).map(Wide)
+    }
+
+    pub fn ptr(&self) -> GuestPtr<u16> {
+        GuestPtr::new(self.0.addr())
+    }
+
+    pub fn units(&self) -> impl Iterator<Item = u16> + Clone {
+        units(self.ptr())
+    }
+}
+
+/// The units of the program's string at `p`.
+pub fn units(p: GuestPtr<u16>) -> impl Iterator<Item = u16> + Clone {
+    wide_str(p).iter()
+}
+
+/// `before`, the text of `id` with its braces, and `after`: a key's path.
+pub fn path_with(before: &str, id: &Guid, after: &str) -> impl Iterator<Item = u16> + Clone {
+    let id = com::guid::format(id).into_iter().take(com::guid::TEXT_UNITS - 1);
+    let path: Chain<_, _> = before.encode_utf16().chain(id);
+    path.chain(after.encode_utf16())
 }
 
 // ------------------------------------------------------------ interfaces
 
-/// The `IUnknown` methods of interface pointer `obj` (D693: every vtable
-/// starts with them).
-pub fn unknown(obj: u64) -> GuestPtr<IUnknownVtbl> {
-    vtbl(obj)
+/// The object that a success gives in its last argument; `E_NOINTERFACE` for a
+/// success that gives none.
+pub fn made<I: Interface>(f: impl FnOnce(GuestPtr<GuestPtr<I>>) -> Answer) -> Result<Com<I>, u32> {
+    let mut out = GuestPtr::null();
+    f(GuestPtr::of(&mut out))?;
+    Com::from_raw(out).ok_or(hr::E_NOINTERFACE)
 }
 
-pub fn add_ref(obj: u64) -> u32 {
-    ptr::call1(nt_types::wide(field!(unknown(obj), IUnknownVtbl.add_ref).read()), obj) as u32
+/// `table!(NAME: IStream [query_interface, add_ref, release] {
+/// ISequentialStreamVtbl::read_bytes(read), … })`: the vtable of an interface
+/// that `implement!` cannot make. Each function after the first three has its
+/// method's type, and is at the method's place.
+macro_rules! table {
+    ($name:ident: $iface:ident [$query:path, $add_ref:path, $release:path] {
+        $($vtbl:ident::$method:ident($f:path)),* $(,)?
+    }) => {
+        static $name: $crate::ptr::VTable<
+            { size_of::<<$iface as guest_common::com::Interface>::Vtbl>() / size_of::<nt_types::Ptr>() },
+        > = $crate::ptr::VTable([
+            $query as *const (), $add_ref as *const (), $release as *const (), $( $vtbl::$method($f), )*
+        ]);
+        const _: () = {
+            #[allow(unused_mut)]
+            let mut place = 3;
+            $(
+                assert!(core::mem::offset_of!($vtbl, $method) == place * size_of::<nt_types::Ptr>(), stringify!($method));
+                place += 1;
+            )*
+            let whole = size_of::<<$iface as guest_common::com::Interface>::Vtbl>();
+            assert!(whole == place * size_of::<nt_types::Ptr>(), stringify!($iface));
+        };
+    };
 }
-
-pub fn release(obj: u64) -> u32 {
-    ptr::call1(nt_types::wide(field!(unknown(obj), IUnknownVtbl.release).read()), obj) as u32
-}
-
-/// `obj->QueryInterface(iid)`: the interface or the HRESULT.
-pub fn qi(obj: u64, iid: &[u8; 16]) -> Result<u64, u32> {
-    let mut g = *iid;
-    let mut out = 0u64;
-    let query = field!(unknown(obj), IUnknownVtbl.query_interface).read();
-    let hr = ptr::call3(nt_types::wide(query), obj, addr_of(&mut g), addr_of(&mut out)) as u32;
-    if hr & 0x8000_0000 != 0 {
-        Err(hr)
-    } else if out == 0 {
-        Err(com::hr::E_NOINTERFACE)
-    } else {
-        Ok(out)
-    }
-}
-
-/// The object's identity (its IUnknown), with a reference.
-pub fn identity(obj: u64) -> Result<u64, u32> {
-    qi(obj, &com::guid::IID_IUNKNOWN)
-}
-
-pub fn read_guid(addr: u64) -> [u8; 16] {
-    let mut g = [0u8; 16];
-    let bytes = GuestPtr::<u8>::new(addr);
-    for (i, b) in g.iter_mut().enumerate() {
-        *b = bytes.add(i).read();
-    }
-    g
-}
-
-pub fn write_guid(addr: u64, g: &[u8; 16]) {
-    let bytes = GuestPtr::<u8>::new(addr);
-    for (i, &b) in g.iter().enumerate() {
-        bytes.add(i).write(b);
-    }
-}
-
-pub fn failed(hr: u32) -> bool {
-    hr & 0x8000_0000 != 0
-}
+pub(crate) use table;
 
 // ------------------------------------------------------------ thread state
 
-nt_types::abi_struct! {
-    #[layout(size = 96, no_padding)]
-    /// Each thread's state: a zeroed 96-byte process-heap block found through
-    /// a TLS slot, which only its own thread uses. It is reached through
-    /// `GuestPtr` projections ([`ts`], [`ts_get`], [`ts_set`]), never a Rust
-    /// reference: the program's code runs between its uses.
-    #[repr(C)]
-    pub struct ThreadState {
-        /// Apartment index + 1, 0 for none.
-        pub apt: u64 = 0,
-        /// `CoInitialize(Ex)` count.
-        pub init: u32 = 8,
-        pub _pad0: u32 = 12,
-        /// The thread's error object (`SetErrorInfo`).
-        pub errinfo: u64 = 16,
-        /// `CoRegisterMessageFilter`'s filter.
-        pub filter: u64 = 24,
-        /// The calling thread of the incoming call this thread runs (0 for none
-        /// or an MTA caller).
-        pub caller: u32 = 32,
-        /// 1 on combase's MTA worker threads.
-        pub worker: u32 = 36,
-        /// 1 on minwine's own DLL worker threads (`minwine_com_internal_thread`,
-        /// D561): their MTA membership is not the program's.
-        pub internal: u32 = 40,
-        /// How many calls of its own the thread waits for.
-        pub waiting: u32 = 44,
-        /// `CoSwitchCallContext`'s object, which has no reference.
-        pub context: u64 = 48,
-        /// COM's own context of the call being served, made when asked for.
-        pub call_object: u64 = 56,
-        /// How many calls the thread serves, one inside the other.
-        pub serving: u32 = 64,
-        pub _pad1: u32 = 68,
-        /// The logical thread's GUID, zero until it is asked for.
-        pub logical: [u64; 2] = 72,
-        pub _pad2: u64 = 88,
-    }
+/// Each thread's state: a zeroed process-heap block found through a TLS slot,
+/// which only its own thread uses. It is reached through `GuestPtr`
+/// projections ([`ts`], [`ts_get`], [`ts_set`]), never a Rust reference: the
+/// program's code runs between its uses.
+#[repr(C)]
+pub struct ThreadState {
+    /// The apartment that the thread is in; the implicit MTA does not count.
+    pub apt: Apt,
+    /// `CoInitialize(Ex)` count.
+    pub init: u32,
+    /// The thread's error object (`SetErrorInfo`), a reference of its own.
+    pub errinfo: GuestPtr<IErrorInfo>,
+    /// `CoRegisterMessageFilter`'s filter, a reference of the thread's.
+    pub filter: GuestPtr<IMessageFilter>,
+    /// The calling thread of the incoming call this thread runs (0 for none
+    /// or an MTA caller).
+    pub caller: u32,
+    /// 1 on combase's MTA worker threads.
+    pub worker: u32,
+    /// 1 on minwine's own DLL worker threads (`minwine_com_internal_thread`,
+    /// D561): their MTA membership is not the program's.
+    pub internal: u32,
+    /// How many calls of its own the thread waits for.
+    pub waiting: u32,
+    /// `CoSwitchCallContext`'s object, which has no reference.
+    pub context: GuestPtr<IUnknown>,
+    /// COM's own context of the call being served, made when asked for; a
+    /// reference of the thread's.
+    pub call_object: GuestPtr<IUnknown>,
+    /// How many calls the thread serves, one inside the other.
+    pub serving: u32,
+    /// The logical thread's GUID, zero until it is asked for.
+    pub logical: Guid,
 }
 
 /// [`ThreadState`]'s fields, as the projections [`ts_get`] and [`ts_set`]
 /// take.
 pub mod ts {
+    use guest_common::com::{Guid, IErrorInfo, IMessageFilter, IUnknown};
     use guest_common::field;
 
     use super::ThreadState;
+    use crate::apt::Apt;
     use crate::ptr::GuestPtr;
 
     type State = GuestPtr<ThreadState>;
 
-    pub fn apt(s: State) -> GuestPtr<u64> {
+    pub fn apt(s: State) -> GuestPtr<Apt> {
         field!(s, ThreadState.apt)
     }
     pub fn init(s: State) -> GuestPtr<u32> {
         field!(s, ThreadState.init)
     }
-    pub fn errinfo(s: State) -> GuestPtr<u64> {
+    pub fn errinfo(s: State) -> GuestPtr<GuestPtr<IErrorInfo>> {
         field!(s, ThreadState.errinfo)
     }
-    pub fn filter(s: State) -> GuestPtr<u64> {
+    pub fn filter(s: State) -> GuestPtr<GuestPtr<IMessageFilter>> {
         field!(s, ThreadState.filter)
     }
     pub fn waiting(s: State) -> GuestPtr<u32> {
         field!(s, ThreadState.waiting)
     }
-    pub fn context(s: State) -> GuestPtr<u64> {
+    pub fn context(s: State) -> GuestPtr<GuestPtr<IUnknown>> {
         field!(s, ThreadState.context)
     }
-    pub fn call_object(s: State) -> GuestPtr<u64> {
+    pub fn call_object(s: State) -> GuestPtr<GuestPtr<IUnknown>> {
         field!(s, ThreadState.call_object)
     }
     pub fn serving(s: State) -> GuestPtr<u32> {
         field!(s, ThreadState.serving)
     }
-    pub fn logical(s: State) -> GuestPtr<[u64; 2]> {
+    pub fn logical(s: State) -> GuestPtr<Guid> {
         field!(s, ThreadState.logical)
     }
     pub fn caller(s: State) -> GuestPtr<u32> {
@@ -195,96 +233,60 @@ pub fn init_tls() -> bool {
     s != u32::MAX
 }
 
-/// This thread's state, made on first use; 0 if it cannot be.
-pub fn state() -> u64 {
+/// This thread's state if it has one (does not make it), else NULL.
+pub fn state_if_any() -> GuestPtr<ThreadState> {
     let slot = SLOT.load(Ordering::Relaxed);
     if slot == u32::MAX {
-        return 0;
+        return GuestPtr::null();
     }
     let saved = k::GetLastError();
-    let mut b = k::TlsGetValue(slot);
-    if b == 0 {
-        // The slot owns it until `drop_state`.
-        b = HeapBlock::new_zeroed(core::mem::size_of::<ThreadState>() as u64).map_or(0, HeapBlock::into_raw);
-        if b != 0 {
-            k::TlsSetValue(slot, b);
-        }
-    }
+    let state = k::TlsGetValue(slot);
     k::SetLastError(saved);
-    b
+    state
 }
 
-/// This thread's state if it has one (does not make it).
-pub fn state_if_any() -> u64 {
+/// This thread's state, made on first use; NULL without memory.
+pub fn state() -> GuestPtr<ThreadState> {
+    let there = state_if_any();
     let slot = SLOT.load(Ordering::Relaxed);
-    if slot == u32::MAX {
-        return 0;
+    if !there.is_null() || slot == u32::MAX {
+        return there;
     }
     let saved = k::GetLastError();
-    let b = k::TlsGetValue(slot);
+    let block = HeapBlock::new_zeroed(size_of::<ThreadState>() as u64);
+    // The slot owns it until `drop_state`.
+    let made = GuestPtr::new(block.map_or(0, HeapBlock::into_raw));
+    if !made.is_null() {
+        k::TlsSetValue(slot, made);
+    }
     k::SetLastError(saved);
-    b
+    made
 }
 
 pub fn drop_state() {
-    let slot = SLOT.load(Ordering::Relaxed);
-    if let Some(b) = HeapBlock::from_raw(state_if_any()) {
-        k::TlsSetValue(slot, 0);
-        drop(b);
+    if let Some(block) = HeapBlock::from_raw(state_if_any().addr()) {
+        k::TlsSetValue(SLOT.load(Ordering::Relaxed), GuestPtr::null());
+        drop(block);
     }
 }
 
 /// A field ([`ts`]) of this thread's state; 0 if it has none.
 pub fn ts_get<F: Pod + Default>(field: fn(GuestPtr<ThreadState>) -> GuestPtr<F>) -> F {
-    let b = state_if_any();
-    if b == 0 { F::default() } else { field(GuestPtr::new(b)).read() }
+    let state = state_if_any();
+    if state.is_null() { F::default() } else { field(state).read() }
 }
 
 /// Set a field ([`ts`]) of this thread's state, made on first use.
 pub fn ts_set<F: Pod>(field: fn(GuestPtr<ThreadState>) -> GuestPtr<F>, v: F) {
-    let b = state();
-    if b != 0 {
-        field(GuestPtr::new(b)).write(v);
+    let state = state();
+    if !state.is_null() {
+        field(state).write(v);
     }
 }
 
-// ------------------------------------------------------------ strings
-
-/// A NUL-terminated UTF-16 string on the heap.
-pub struct Wide(HeapBlock);
-
-impl Wide {
-    pub fn of(units: impl Iterator<Item = u16>) -> Option<Wide> {
-        let mut buf = [0u16; 600];
-        let mut n = 0;
-        for u in units {
-            if n + 1 >= buf.len() {
-                return None;
-            }
-            buf[n] = u;
-            n += 1;
-        }
-        let b = HeapBlock::new_zeroed(2 * (n as u64 + 1))?;
-        let units = GuestPtr::<u16>::new(b.addr());
-        for (i, &u) in buf[..n].iter().enumerate() {
-            units.add(i).write(u);
-        }
-        Some(Wide(b))
-    }
-
-    /// The string's address.
-    pub fn addr(&self) -> u64 {
-        self.0.addr()
-    }
-}
-
-/// The units of the NUL-terminated string at `p`.
-pub fn units(p: u64) -> impl Iterator<Item = u16> + Clone {
-    let n = if p == 0 { 0 } else { ptr::wcslen(p) };
-    ptr::GuestSlice::new(GuestPtr::<u16>::new(p), n).iter()
-}
-
-/// A static counter's next value (never 0).
-pub fn next(c: &AtomicU64) -> u64 {
-    c.fetch_add(1, Ordering::Relaxed) + 1
+/// Set a field ([`ts`]) of this thread's state: what it was.
+pub fn ts_replace<F: Pod + Default>(field: fn(GuestPtr<ThreadState>) -> GuestPtr<F>, v: F) -> F {
+    let was = ts_get(field);
+    ts_set(field, v);
+    was
 }
