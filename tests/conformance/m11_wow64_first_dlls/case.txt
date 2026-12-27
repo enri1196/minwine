@@ -1,4 +1,4 @@
-# m11_first_dlls in a 32-bit process (D1420, D1151).
+# m11_first_dlls in a 32-bit process (D1420, D1422, D1151).
 exe = m11_wow64_first_dlls.exe
 since = M11
 oracle = no

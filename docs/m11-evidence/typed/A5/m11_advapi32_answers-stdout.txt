@@ -1,0 +1,2 @@
+most lines are Windows': yes
+done failures=0

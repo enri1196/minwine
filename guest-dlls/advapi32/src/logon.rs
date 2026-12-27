@@ -5,24 +5,23 @@
 //! than at the console its policy forbids, and the password a program gives
 //! is not even read.
 
-use guest_common::ptr::{self, GuestPtr, addr_of};
-use nt_types::{Ptr, SPtr, wide, wide_s};
+use guest_common::field;
+use nt_types::abi::{ProcessInformation, SecurityAttributes};
+use nt_types::{Ptr, wide};
 
 use crate::account::account_of_name;
+use crate::descriptor::{SidBytes, sid};
+use crate::error::{self, Win32, done, fail};
+use crate::exclusive::Exclusive;
+use crate::handle::{HKey, Handle, Owned};
 use crate::imports as k;
-use crate::keyset::Part;
-use crate::security;
-use crate::store::{self, HKLM, Key, NO_MEMORY, Units, done};
+use crate::ptr::{self, GuestPtr, HwProfile, Pod, PrivilegeSet, Sid};
+use crate::store::{self, Key, Part, REG_SZ, Text, Units};
 
-type R<T> = Result<T, u32>;
-
-const ERROR_INVALID_HANDLE: u32 = 6;
-const ERROR_INVALID_PARAMETER: u32 = 87;
-const ERROR_PRIVILEGE_NOT_HELD: u32 = 1314;
-const ERROR_LOGON_FAILURE: u32 = 1326;
-const ERROR_ACCOUNT_RESTRICTION: u32 = 1327;
-const ERROR_FILE_READ_ONLY: u32 = 6009;
-const ERROR_VOLUME_NOT_SUPPORT_EFS: u32 = 6014;
+const LOGON_FAILURE: Win32 = Win32(1326);
+const ACCOUNT_RESTRICTION: Win32 = Win32(1327);
+const FILE_READ_ONLY: Win32 = Win32(6009);
+const VOLUME_NOT_SUPPORT_EFS: Win32 = Win32(6014);
 
 /// The longest name taken: a user's, a domain's (`CREDUI_MAX_USERNAME_LENGTH`
 /// is 513).
@@ -33,69 +32,83 @@ const MAX_NAME: usize = 513;
 
 /// The error for a logon of `user`: that the account may not log on so for
 /// this prefix's user, that there is no such account for any other.
-fn denied(user: Ptr, domain: Ptr, ansi: bool) -> R<u32> {
-    let name = |p: Ptr| store::text(wide(p), ansi, MAX_NAME, ERROR_INVALID_PARAMETER);
-    let user = name(user)?.ok_or(ERROR_INVALID_PARAMETER)?;
+fn denied(user: Text, domain: Text) -> Result<Win32, Win32> {
+    let name = |p: Text| p.copy(MAX_NAME, Win32::INVALID_PARAMETER);
+    [user, domain].into_iter().for_each(|p| p.touch(MAX_NAME));
+    let user = name(user)?.ok_or(Win32::INVALID_PARAMETER)?;
     let mut full = name(domain)?.filter(|d| !d.is_empty() && **d != [u16::from(b'.')]).unwrap_or(store::new_units());
-    full.try_reserve(1 + user.len()).map_err(|_| NO_MEMORY)?;
+    full.try_reserve(1 + user.len()).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
     if !full.is_empty() {
         full.push(b'\\'.into());
     }
     full.extend_from_slice(&user);
     let ours = account_of_name(&full).is_some_and(|a| a.use_ == rtl::account::USE_USER);
-    Ok(if ours { ERROR_ACCOUNT_RESTRICTION } else { ERROR_LOGON_FAILURE })
+    Ok(if ours { ACCOUNT_RESTRICTION } else { LOGON_FAILURE })
 }
 
-fn logon(user: Ptr, domain: Ptr, ty: u32, provider: u32, ansi: bool) -> u32 {
-    done((|| {
-        /// `LOGON32_PROVIDER_WINNT50`.
-        const LAST_PROVIDER: u32 = 3;
-        if user == 0 || provider > LAST_PROVIDER {
-            return Err(ERROR_INVALID_PARAMETER);
-        }
-        // `LOGON32_LOGON_INTERACTIVE` to `LOGON32_LOGON_NEW_CREDENTIALS`.
-        if !matches!(ty, 2..=5 | 7..=9) {
-            return Err(ERROR_INVALID_PARAMETER);
-        }
-        Err(denied(user, domain, ansi)?)
-    })())
+fn logon(user: Text, domain: Text, ty: u32, provider: u32) -> u32 {
+    /// `LOGON32_PROVIDER_WINNT50`.
+    const LAST_PROVIDER: u32 = 3;
+    // `LOGON32_LOGON_INTERACTIVE` to `LOGON32_LOGON_NEW_CREDENTIALS`.
+    if user.is_null() || provider > LAST_PROVIDER || !matches!(ty, 2..=5 | 7..=9) {
+        return fail(Win32::INVALID_PARAMETER);
+    }
+    fail(denied(user, domain).unwrap_or_else(|e| e))
 }
 
 /// `BOOL LogonUserW(LPCWSTR lpszUsername, LPCWSTR lpszDomain, LPCWSTR
 /// lpszPassword, DWORD dwLogonType, DWORD dwLogonProvider, PHANDLE phToken)`:
 /// always refused. An unknown type is `ERROR_INVALID_PARAMETER` (native run
-/// 52106714478, D1417).
+/// 52106714478, D1417). `*phToken` is NULL then, and a bad `phToken` faults
+/// (native run 52152108655, D1421).
 #[unsafe(no_mangle)]
-pub extern "system" fn LogonUserW(user: Ptr, domain: Ptr, _password: Ptr, ty: u32, provider: u32, token: Ptr) -> u32 {
-    if token == 0 { store::fail(ERROR_INVALID_PARAMETER) } else { logon(user, domain, ty, provider, false) }
+pub extern "system" fn LogonUserW(
+    user: GuestPtr<u16>,
+    domain: GuestPtr<u16>,
+    _password: GuestPtr<u16>,
+    ty: u32,
+    provider: u32,
+    token: GuestPtr<Handle>,
+) -> u32 {
+    token.write(Handle::NULL);
+    logon(user.into(), domain.into(), ty, provider)
 }
 
 /// `BOOL LogonUserA(LPCSTR lpszUsername, LPCSTR lpszDomain, LPCSTR
 /// lpszPassword, DWORD dwLogonType, DWORD dwLogonProvider, PHANDLE phToken)`
 #[unsafe(no_mangle)]
-pub extern "system" fn LogonUserA(user: Ptr, domain: Ptr, _password: Ptr, ty: u32, provider: u32, token: Ptr) -> u32 {
-    if token == 0 { store::fail(ERROR_INVALID_PARAMETER) } else { logon(user, domain, ty, provider, true) }
+pub extern "system" fn LogonUserA(
+    user: GuestPtr<u8>,
+    domain: GuestPtr<u8>,
+    _password: GuestPtr<u8>,
+    ty: u32,
+    provider: u32,
+    token: GuestPtr<Handle>,
+) -> u32 {
+    token.write(Handle::NULL);
+    logon(user.into(), domain.into(), ty, provider)
 }
 
 /// `BOOL LogonUserExW(LPCWSTR lpszUsername, LPCWSTR lpszDomain, LPCWSTR
 /// lpszPassword, DWORD dwLogonType, DWORD dwLogonProvider, PHANDLE phToken,
 /// PSID *ppLogonSid, PVOID *ppProfileBuffer, LPDWORD pdwProfileLength,
-/// PQUOTA_LIMITS pQuotaLimits)`, whose outputs are optional.
+/// PQUOTA_LIMITS pQuotaLimits)`, whose outputs are optional. A refused logon
+/// leaves `*phToken` as it was (native run 52166444813, D1421).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn LogonUserExW(
-    user: Ptr,
-    domain: Ptr,
-    _password: Ptr,
+    user: GuestPtr<u16>,
+    domain: GuestPtr<u16>,
+    _password: GuestPtr<u16>,
     ty: u32,
     provider: u32,
-    _token: Ptr,
-    _sid: Ptr,
-    _profile: Ptr,
-    _profile_size: Ptr,
-    _quotas: Ptr,
+    _token: GuestPtr<Handle>,
+    _sid: GuestPtr<GuestPtr<Sid>>,
+    _profile: Ptr, // raw-address: not read
+    _profile_size: GuestPtr<u32>,
+    _quotas: Ptr, // raw-address: not read
 ) -> u32 {
-    logon(user, domain, ty, provider, false)
+    logon(user.into(), domain.into(), ty, provider)
 }
 
 /// `BOOL LogonUserExA(LPCSTR lpszUsername, LPCSTR lpszDomain, LPCSTR
@@ -105,77 +118,83 @@ pub extern "system" fn LogonUserExW(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn LogonUserExA(
-    user: Ptr,
-    domain: Ptr,
-    _password: Ptr,
+    user: GuestPtr<u8>,
+    domain: GuestPtr<u8>,
+    _password: GuestPtr<u8>,
     ty: u32,
     provider: u32,
-    _token: Ptr,
-    _sid: Ptr,
-    _profile: Ptr,
-    _profile_size: Ptr,
-    _quotas: Ptr,
+    _token: GuestPtr<Handle>,
+    _sid: GuestPtr<GuestPtr<Sid>>,
+    _profile: Ptr, // raw-address: not read
+    _profile_size: GuestPtr<u32>,
+    _quotas: Ptr, // raw-address: not read
 ) -> u32 {
-    logon(user, domain, ty, provider, true)
+    logon(user.into(), domain.into(), ty, provider)
 }
 
 /// `BOOL LogonUserExExW(LPCWSTR lpszUsername, LPCWSTR lpszDomain, LPCWSTR
 /// lpszPassword, DWORD dwLogonType, DWORD dwLogonProvider, PTOKEN_GROUPS
 /// pTokenGroups, PHANDLE phToken, PSID *ppLogonSid, PVOID *ppProfileBuffer,
-/// LPDWORD pdwProfileLength, PQUOTA_LIMITS pQuotaLimits)`
+/// LPDWORD pdwProfileLength, PQUOTA_LIMITS pQuotaLimits)`. Unlike the two
+/// above, this one clears `*phToken` (the same run); that it may be NULL is
+/// inferred.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn LogonUserExExW(
-    user: Ptr,
-    domain: Ptr,
-    _password: Ptr,
+    user: GuestPtr<u16>,
+    domain: GuestPtr<u16>,
+    _password: GuestPtr<u16>,
     ty: u32,
     provider: u32,
-    _groups: Ptr,
-    _token: Ptr,
-    _sid: Ptr,
-    _profile: Ptr,
-    _profile_size: Ptr,
-    _quotas: Ptr,
+    _groups: Ptr, // raw-address: not read
+    token: GuestPtr<Handle>,
+    _sid: GuestPtr<GuestPtr<Sid>>,
+    _profile: Ptr, // raw-address: not read
+    _profile_size: GuestPtr<u32>,
+    _quotas: Ptr, // raw-address: not read
 ) -> u32 {
-    logon(user, domain, ty, provider, false)
+    if !token.is_null() {
+        token.write(Handle::NULL);
+    }
+    logon(user.into(), domain.into(), ty, provider)
 }
 
 /// `BOOL CreateProcessWithLogonW(LPCWSTR lpUsername, LPCWSTR lpDomain,
 /// LPCWSTR lpPassword, DWORD dwLogonFlags, LPCWSTR lpApplicationName, LPWSTR
 /// lpCommandLine, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR
 /// lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION
-/// lpProcessInformation)`: refused as the logon is.
+/// lpProcessInformation)`: refused as the logon is, whatever the last two are
+/// (native run 52150693778, D1421).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn CreateProcessWithLogonW(
-    user: Ptr,
-    domain: Ptr,
-    _password: Ptr,
+    user: GuestPtr<u16>,
+    domain: GuestPtr<u16>,
+    _password: GuestPtr<u16>,
     logon_flags: u32,
-    app: Ptr,
-    command: Ptr,
+    app: GuestPtr<u16>,
+    command: GuestPtr<u16>,
     _flags: u32,
-    _env: Ptr,
-    _dir: Ptr,
-    startup: Ptr,
-    info: Ptr,
+    _env: Ptr, // raw-address: not read
+    _dir: GuestPtr<u16>,
+    _startup: Ptr, // raw-address: not read
+    _info: GuestPtr<ProcessInformation>,
 ) -> u32 {
-    done((|| {
-        if logon_flags > MAX_LOGON_FLAGS || (app == 0 && command == 0) || startup == 0 || info == 0 {
-            return Err(ERROR_INVALID_PARAMETER);
-        }
-        Err(denied(user, domain, false)?)
-    })())
+    if logon_flags > MAX_LOGON_FLAGS || (app.is_null() && command.is_null()) {
+        return fail(Win32::INVALID_PARAMETER);
+    }
+    // Without a name too (the same run).
+    let name = if user.is_null() { ptr::start_of(&[0u16]) } else { user };
+    fail(denied(name.into(), domain.into()).unwrap_or_else(|e| e))
 }
 
-/// `LOGON_WITH_PROFILE` or `LOGON_NETCREDENTIALS_ONLY`.
-const MAX_LOGON_FLAGS: u32 = 2;
+/// `LOGON_WITH_PROFILE` and `LOGON_NETCREDENTIALS_ONLY`.
+const MAX_LOGON_FLAGS: u32 = 3;
 
 // ---------------------------------------------------------------------------
 // Processes for a token.
 
-const CURRENT_PROCESS: u64 = u64::MAX;
+const CURRENT_PROCESS: Handle = Handle::from_wide(u64::MAX);
 const TOKEN_QUERY: u32 = 8;
 const TOKEN_USER: u32 = 1;
 const TOKEN_TYPE: u32 = 8;
@@ -186,41 +205,45 @@ type Info = [u64; 16];
 
 /// Read a token's information into `info`, which its pointers point into: it
 /// must stay where it is while they are used.
-fn query(token: u64, class: u32, info: &mut Info) -> R<()> {
+fn query(token: Handle, class: u32, info: &mut Info) -> Result<(), Win32> {
     let mut n = 0u32;
-    match k::NtQueryInformationToken(token, class, addr_of(info), size_of::<Info>() as u32, addr_of(&mut n)) {
-        0 => Ok(()),
-        e => Err(k::RtlNtStatusToDosError(e)),
-    }
+    let (at, size) = (GuestPtr::of(info).cast(), size_of::<Info>() as u32);
+    let status = k::NtQueryInformationToken(token, class, at, size, GuestPtr::of(&mut n));
+    if status.is_success() { Ok(()) } else { Err(k::RtlNtStatusToDosError(status)) }
 }
 
 /// Do both tokens have the same SID as `class`?
-fn same_sid(a: u64, b: u64, class: u32) -> R<bool> {
-    let sid = |t: u64| -> R<rtl::secdesc::Sid> {
+fn same_sid(a: Handle, b: Handle, class: u32) -> Result<bool, Win32> {
+    let of = |t: Handle| -> Result<SidBytes, Win32> {
         let mut info = [0; 16];
         query(t, class, &mut info)?;
-        security::read_sid(ptr::read_ptr(addr_of(&mut info))).ok_or(ERROR_INVALID_HANDLE)
+        // `SID_AND_ATTRIBUTES`: the SID's address first.
+        let at = GuestPtr::of(&mut info).cast::<GuestPtr<Sid>>().read();
+        sid(at).ok_or(Win32::INVALID_HANDLE)
     };
-    Ok(sid(a)? == sid(b)?)
+    Ok(of(a)? == of(b)?)
 }
 
 /// Can minwine start a process for `token`? Every process has the prefix's
 /// user and integrity level, so only for a primary token with those; else
 /// `ERROR_PRIVILEGE_NOT_HELD` (Learn).
-fn usable(token: u64) -> R<()> {
+fn usable(token: Handle) -> Result<(), Win32> {
     /// `TokenPrimary`.
     const PRIMARY: u64 = 1;
     let mut kind = [0; 16];
     query(token, TOKEN_TYPE, &mut kind)?;
-    let mut own = 0u64;
-    match k::NtOpenProcessToken(CURRENT_PROCESS, TOKEN_QUERY, addr_of(&mut own)) {
-        0 => {}
-        e => return Err(k::RtlNtStatusToDosError(e)),
+    let mut own = Handle::NULL;
+    let status = k::NtOpenProcessToken(CURRENT_PROCESS, TOKEN_QUERY, GuestPtr::of(&mut own));
+    if !status.is_success() {
+        return Err(k::RtlNtStatusToDosError(status));
     }
-    let same =
-        same_sid(token, own, TOKEN_USER).and_then(|user| Ok(user && same_sid(token, own, TOKEN_INTEGRITY_LEVEL)?));
-    k::NtClose(own);
-    if kind[0] == PRIMARY && same? { Ok(()) } else { Err(ERROR_PRIVILEGE_NOT_HELD) }
+    let own = Owned::new(own)?;
+    let same = |class| same_sid(token, own.handle(), class);
+    if kind[0] == PRIMARY && same(TOKEN_USER)? && same(TOKEN_INTEGRITY_LEVEL)? {
+        Ok(())
+    } else {
+        Err(error::PRIVILEGE_NOT_HELD)
+    }
 }
 
 /// `BOOL CreateProcessAsUserW(HANDLE hToken, LPCWSTR lpApplicationName, LPWSTR
@@ -234,24 +257,24 @@ fn usable(token: u64) -> R<()> {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn CreateProcessAsUserW(
-    token: SPtr,
-    app: Ptr,
-    command: Ptr,
-    process: Ptr,
-    thread: Ptr,
+    token: Handle,
+    app: GuestPtr<u16>,
+    command: GuestPtr<u16>,
+    process: GuestPtr<SecurityAttributes>,
+    thread: GuestPtr<SecurityAttributes>,
     inherit: u32,
     flags: u32,
-    env: Ptr,
-    dir: Ptr,
-    startup: Ptr,
-    info: Ptr,
+    env: Ptr, // raw-address: a block without a layout, passed on
+    dir: GuestPtr<u16>,
+    startup: Ptr, // raw-address: STARTUPINFO or its longer form, passed on
+    info: GuestPtr<ProcessInformation>,
 ) -> u32 {
-    if let Err(e) = if token == 0 { Ok(()) } else { usable(wide_s(token)) } {
-        return store::fail(e);
+    if !token.is_null()
+        && let Err(e) = usable(token)
+    {
+        return fail(e);
     }
-    let [app, command, process, thread] = [app, command, process, thread].map(wide);
-    let [env, dir, startup, info] = [env, dir, startup, info].map(wide);
-    k::CreateProcessW(app, command, process, thread, inherit, flags, env, dir, startup, info)
+    k::CreateProcessW(app, command, process, thread, inherit, flags, wide(env), dir, wide(startup), info)
 }
 
 /// `BOOL CreateProcessAsUserA(HANDLE hToken, LPCSTR lpApplicationName, LPSTR
@@ -262,24 +285,24 @@ pub extern "system" fn CreateProcessAsUserW(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn CreateProcessAsUserA(
-    token: SPtr,
-    app: Ptr,
-    command: Ptr,
-    process: Ptr,
-    thread: Ptr,
+    token: Handle,
+    app: GuestPtr<u8>,
+    command: GuestPtr<u8>,
+    process: GuestPtr<SecurityAttributes>,
+    thread: GuestPtr<SecurityAttributes>,
     inherit: u32,
     flags: u32,
-    env: Ptr,
-    dir: Ptr,
-    startup: Ptr,
-    info: Ptr,
+    env: Ptr, // raw-address: a block without a layout, passed on
+    dir: GuestPtr<u8>,
+    startup: Ptr, // raw-address: STARTUPINFO or its longer form, passed on
+    info: GuestPtr<ProcessInformation>,
 ) -> u32 {
-    if let Err(e) = if token == 0 { Ok(()) } else { usable(wide_s(token)) } {
-        return store::fail(e);
+    if !token.is_null()
+        && let Err(e) = usable(token)
+    {
+        return fail(e);
     }
-    let [app, command, process, thread] = [app, command, process, thread].map(wide);
-    let [env, dir, startup, info] = [env, dir, startup, info].map(wide);
-    k::CreateProcessA(app, command, process, thread, inherit, flags, env, dir, startup, info)
+    k::CreateProcessA(app, command, process, thread, inherit, flags, wide(env), dir, wide(startup), info)
 }
 
 /// `BOOL CreateProcessWithTokenW(HANDLE hToken, DWORD dwLogonFlags, LPCWSTR
@@ -290,15 +313,15 @@ pub extern "system" fn CreateProcessAsUserA(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn CreateProcessWithTokenW(
-    token: SPtr,
+    token: Handle,
     logon_flags: u32,
-    app: Ptr,
-    command: Ptr,
+    app: GuestPtr<u16>,
+    command: GuestPtr<u16>,
     flags: u32,
-    env: Ptr,
-    dir: Ptr,
-    startup: Ptr,
-    info: Ptr,
+    env: Ptr, // raw-address: a block without a layout, passed on
+    dir: GuestPtr<u16>,
+    startup: Ptr, // raw-address: STARTUPINFO or its longer form, passed on
+    info: GuestPtr<ProcessInformation>,
 ) -> u32 {
     /// `CREATE_DEFAULT_ERROR_MODE | CREATE_NEW_PROCESS_GROUP`.
     const DEFAULT: u32 = 0x0400_0200;
@@ -306,14 +329,18 @@ pub extern "system" fn CreateProcessWithTokenW(
     /// `DETACHED_PROCESS | CREATE_NO_WINDOW`: no new console either.
     const NO_CONSOLE: u32 = 0x0800_0008;
     if logon_flags > MAX_LOGON_FLAGS {
-        return store::fail(ERROR_INVALID_PARAMETER);
+        return fail(Win32::INVALID_PARAMETER);
     }
-    if let Err(e) = usable(wide_s(token)) {
-        return store::fail(e);
+    if token.is_null() {
+        // Native run 52150693778, D1421.
+        return fail(LOGON_FAILURE);
+    }
+    if let Err(e) = usable(token) {
+        return fail(e);
     }
     let console = if flags & NO_CONSOLE == 0 { NEW_CONSOLE } else { 0 };
-    let [app, command, env, dir, startup, info] = [app, command, env, dir, startup, info].map(wide);
-    k::CreateProcessW(app, command, 0, 0, 0, flags | DEFAULT | console, env, dir, startup, info)
+    let same = GuestPtr::null();
+    k::CreateProcessW(app, command, same, same, 0, flags | DEFAULT | console, wide(env), dir, wide(startup), info)
 }
 
 // ---------------------------------------------------------------------------
@@ -321,58 +348,64 @@ pub extern "system" fn CreateProcessWithTokenW(
 // `GetVolumeInformation` says, so no file is encrypted and none can be.
 
 /// The attributes of the file a program names.
-fn attributes(name: Ptr, ansi: bool) -> R<u32> {
-    let mut name = store::text(wide(name), ansi, 32767, ERROR_INVALID_PARAMETER)?.ok_or(ERROR_INVALID_PARAMETER)?;
-    name.try_reserve(1).map_err(|_| NO_MEMORY)?;
+fn attributes(name: Text) -> Result<u32, Win32> {
+    const LONGEST: usize = 32767;
+    let mut name = name.copy(LONGEST, Win32::INVALID_PARAMETER)?.ok_or(Win32::INVALID_PARAMETER)?;
+    name.try_reserve(1).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
     name.push(0);
-    match k::GetFileAttributesW(name.as_ptr() as u64) {
+    match k::GetFileAttributesW(ptr::start_of(&name)) {
         u32::MAX => Err(k::GetLastError()),
         a => Ok(a),
     }
 }
 
-/// A read-only file cannot be encrypted (Learn); a directory's attribute means
-/// another thing.
-fn writable(name: Ptr, ansi: bool) -> R<()> {
+/// Are these a read-only file's? A directory's attribute means another thing.
+fn read_only_file(attributes: u32) -> bool {
     const READ_ONLY: u32 = 1;
     const DIRECTORY: u32 = 0x10;
-    if attributes(name, ansi)? & (READ_ONLY | DIRECTORY) == READ_ONLY { Err(ERROR_FILE_READ_ONLY) } else { Ok(()) }
+    attributes & (READ_ONLY | DIRECTORY) == READ_ONLY
+}
+
+/// `EncryptFile`. A read-only file cannot be encrypted (Learn).
+fn encrypt(name: Text) -> Result<(), Win32> {
+    Err(if read_only_file(attributes(name)?) { FILE_READ_ONLY } else { VOLUME_NOT_SUPPORT_EFS })
 }
 
 /// `BOOL EncryptFileW(LPCWSTR lpFileName)`: `ERROR_VOLUME_NOT_SUPPORT_EFS`.
 #[unsafe(no_mangle)]
-pub extern "system" fn EncryptFileW(name: Ptr) -> u32 {
-    done(writable(name, false).and(Err(ERROR_VOLUME_NOT_SUPPORT_EFS)))
+pub extern "system" fn EncryptFileW(name: GuestPtr<u16>) -> u32 {
+    done(encrypt(name.into()))
 }
 
 /// `BOOL EncryptFileA(LPCSTR lpFileName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn EncryptFileA(name: Ptr) -> u32 {
-    done(writable(name, true).and(Err(ERROR_VOLUME_NOT_SUPPORT_EFS)))
+pub extern "system" fn EncryptFileA(name: GuestPtr<u8>) -> u32 {
+    done(encrypt(name.into()))
 }
 
 /// `BOOL DecryptFileW(LPCWSTR lpFileName, DWORD dwReserved)`: a file that is
 /// not encrypted is a success (Learn), a read-only one too, and the second
 /// argument is not looked at (native run 52106714478, D1417).
 #[unsafe(no_mangle)]
-pub extern "system" fn DecryptFileW(name: Ptr, _reserved: u32) -> u32 {
-    done(attributes(name, false).map(drop))
+pub extern "system" fn DecryptFileW(name: GuestPtr<u16>, _reserved: u32) -> u32 {
+    done(attributes(name.into()).map(drop))
 }
 
 /// `BOOL DecryptFileA(LPCSTR lpFileName, DWORD dwReserved)`
 #[unsafe(no_mangle)]
-pub extern "system" fn DecryptFileA(name: Ptr, _reserved: u32) -> u32 {
-    done(attributes(name, true).map(drop))
+pub extern "system" fn DecryptFileA(name: GuestPtr<u8>, _reserved: u32) -> u32 {
+    done(attributes(name.into()).map(drop))
 }
 
-fn encryption_status(name: Ptr, status: Ptr, ansi: bool) -> R<()> {
+fn encryption_status(name: Text, status: GuestPtr<u32>) -> Result<(), Win32> {
     /// `FILE_SYSTEM_NOT_SUPPORT`.
     const NOT_SUPPORTED: u32 = 6;
-    if status == 0 {
-        return Err(ERROR_INVALID_PARAMETER);
+    /// `FILE_READ_ONLY`, which comes first (native run 52150693778, D1421).
+    const READ_ONLY: u32 = 8;
+    if status.is_null() {
+        return Err(Win32::INVALID_PARAMETER);
     }
-    attributes(name, ansi)?;
-    ptr::write_u32(wide(status), NOT_SUPPORTED);
+    status.write(if read_only_file(attributes(name)?) { READ_ONLY } else { NOT_SUPPORTED });
     Ok(())
 }
 
@@ -381,14 +414,14 @@ fn encryption_status(name: Ptr, status: Ptr, ansi: bool) -> R<()> {
 /// 52106714478 says `FILE_READ_ONLY` of a read-only file, on a volume that has
 /// encryption.
 #[unsafe(no_mangle)]
-pub extern "system" fn FileEncryptionStatusW(name: Ptr, status: Ptr) -> u32 {
-    done(encryption_status(name, status, false))
+pub extern "system" fn FileEncryptionStatusW(name: GuestPtr<u16>, status: GuestPtr<u32>) -> u32 {
+    done(encryption_status(name.into(), status))
 }
 
 /// `BOOL FileEncryptionStatusA(LPCSTR lpFileName, LPDWORD lpStatus)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FileEncryptionStatusA(name: Ptr, status: Ptr) -> u32 {
-    done(encryption_status(name, status, true))
+pub extern "system" fn FileEncryptionStatusA(name: GuestPtr<u8>, status: GuestPtr<u32>) -> u32 {
+    done(encryption_status(name.into(), status))
 }
 
 // ---------------------------------------------------------------------------
@@ -396,81 +429,93 @@ pub extern "system" fn FileEncryptionStatusA(name: Ptr, status: Ptr) -> u32 {
 
 /// The first and only profile's key, which Windows' setup makes.
 const PROFILE: &str = "SYSTEM\\CurrentControlSet\\Control\\IDConfigDB\\Hardware Profiles\\0001";
-/// `HW_PROFILE_GUIDLEN` and `MAX_PROFILE_LEN`, NULs included.
-const GUID_LEN: usize = 39;
-const NAME_LEN: usize = 80;
+
+/// A new GUID's text, in braces.
+fn new_guid() -> [u16; HwProfile::<u16>::GUID - 1] {
+    let mut b = [0u8; 16];
+    k::ProcessPrng(ptr::start_of_mut(&mut b), b.len() as u64);
+    // RFC 9562: version 4, its variant.
+    b[6] = b[6] & 0x0F | 0x40;
+    b[8] = b[8] & 0x3F | 0x80;
+    let mut text = [b'{'.into(); _];
+    let mut at = 1;
+    for (i, b) in b.iter().enumerate() {
+        if matches!(i, 4 | 6 | 8 | 10) {
+            text[at] = b'-'.into();
+            at += 1;
+        }
+        for d in [b >> 4, b & 15] {
+            text[at] = b"0123456789abcdef"[usize::from(d)].into();
+            at += 1;
+        }
+    }
+    text[at] = b'}'.into();
+    text
+}
+
+/// The text `name` of the profile, of less than `room` units; `make`'s the first
+/// time one asks. Of several that ask at once one makes it, and all get that
+/// one (D1421).
+fn text(key: &Key, name: &str, room: usize, make: impl FnOnce() -> Result<Units, Win32>) -> Result<Units, Win32> {
+    let read = || key.string(name).map(|s| s.filter(|s| !s.is_empty() && s.len() < room));
+    if let Some(s) = read()? {
+        return Ok(s);
+    }
+    let _stores = Exclusive::lock()?;
+    if let Some(s) = read()? {
+        return Ok(s);
+    }
+    let s = make()?;
+    key.set_text(name, REG_SZ, &s)?;
+    Ok(s)
+}
 
 /// The profile's GUID and name; the GUID is made at random the first time
 /// one asks ("the system generates a GUID for each hardware profile and
 /// stores it", Learn).
-fn profile() -> R<(Units, Units)> {
-    let (key, _) = Key::create(HKLM, &[Part::Text(PROFILE)])?;
-    let read = |name, room: usize| key.string(name).filter(|s| !s.is_empty() && s.len() < room);
-    if read("HwProfileGuid", GUID_LEN).is_none() {
-        let mut b = [0u8; 16];
-        k::ProcessPrng(b.as_mut_ptr() as u64, 16);
-        // RFC 9562: version 4, its variant.
-        b[6] = b[6] & 0x0F | 0x40;
-        b[8] = b[8] & 0x3F | 0x80;
-        let mut text = [0u16; GUID_LEN - 1];
-        text[0] = b'{'.into();
-        let mut at = 1;
-        for (i, b) in b.iter().enumerate() {
-            if matches!(i, 4 | 6 | 8 | 10) {
-                text[at] = b'-'.into();
-                at += 1;
-            }
-            for d in [b >> 4, b & 15] {
-                text[at] = b"0123456789abcdef"[usize::from(d)].into();
-                at += 1;
-            }
-        }
-        text[at] = b'}'.into();
-        key.set_text("HwProfileGuid", store::REG_SZ, &text)?;
-    }
-    if read("FriendlyName", NAME_LEN).is_none() {
-        let mut name = store::new_units();
-        name.try_reserve(16).map_err(|_| NO_MEMORY)?;
-        name.extend("Undocked Profile".encode_utf16());
-        key.set_text("FriendlyName", store::REG_SZ, &name)?;
-    }
-    let get = |name, room| read(name, room).ok_or(NO_MEMORY);
-    Ok((get("HwProfileGuid", GUID_LEN)?, get("FriendlyName", NAME_LEN)?))
-}
-
-fn hardware_profile(out: Ptr, ansi: bool) -> R<()> {
+fn hardware_profile<T: Pod + Default + TryFrom<u16>>(out: GuestPtr<HwProfile<T>>) -> Result<(), Win32>
+where
+    HwProfile<T>: Pod,
+{
     /// `DOCKINFO_UNDOCKED`: "always set for desktop systems" (Learn).
     const UNDOCKED: u32 = 1;
-    if out == 0 {
-        return Err(ERROR_INVALID_PARAMETER);
+    if out.is_null() {
+        return Err(Win32::INVALID_PARAMETER);
     }
-    let (guid, name) = profile()?;
-    let out = wide(out);
-    ptr::write_u32(out, UNDOCKED);
-    // Two arrays of characters after it, filled up with NULs.
-    let text = guid.iter().chain(&[0; GUID_LEN]).take(GUID_LEN).chain(name.iter().chain(&[0; NAME_LEN]).take(NAME_LEN));
-    if ansi {
-        let to = GuestPtr::<u8>::new(out).add(4);
-        let byte = |u| rtl::cp1252::from_unicode(u).unwrap_or(rtl::cp1252::DEFAULT_CHAR);
-        text.enumerate().for_each(|(i, &u)| to.add(i).write(byte(u)));
-    } else {
-        let to = GuestPtr::<u16>::new(out).add(2);
-        text.enumerate().for_each(|(i, &u)| to.add(i).write(u));
-    }
+    let (key, _) = Key::create(HKey::LOCAL_MACHINE, &[Part::Text(PROFILE)])?;
+    let guid = text(&key, "HwProfileGuid", HwProfile::<T>::GUID, || store::copy_units(&new_guid()))?;
+    let name = text(&key, "FriendlyName", HwProfile::<T>::NAME, || {
+        let mut name = store::new_units();
+        name.try_reserve(16).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
+        name.extend("Undocked Profile".encode_utf16());
+        Ok(name)
+    })?;
+    field!(out, HwProfile<T>.dock).write(UNDOCKED);
+    put(field!(out, HwProfile<T>.guid).cast::<T>(), &guid);
+    put(field!(out, HwProfile<T>.name).cast::<T>(), &name);
     Ok(())
 }
 
+/// Write `text` in characters of the width that `T` has, and a NUL. What follows
+/// stays the program's (native run 52152108655, D1421).
+fn put<T: Pod + Default + TryFrom<u16>>(out: GuestPtr<T>, text: &[u16]) {
+    for (i, &u) in text.iter().chain(&[0]).enumerate() {
+        let narrow = || rtl::cp1252::from_unicode(u).unwrap_or(rtl::cp1252::DEFAULT_CHAR);
+        out.add(i).write(T::try_from(if size_of::<T>() == 1 { narrow().into() } else { u }).unwrap_or_default());
+    }
+}
+
 /// `BOOL GetCurrentHwProfileW(LPHW_PROFILE_INFOW lpHwProfileInfo)` (Learn).
-/// The name is inferred.
+/// The name is Windows' (native run 52146788941, D1421).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentHwProfileW(out: Ptr) -> u32 {
-    done(hardware_profile(out, false))
+pub extern "system" fn GetCurrentHwProfileW(out: GuestPtr<HwProfile<u16>>) -> u32 {
+    done(hardware_profile(out))
 }
 
 /// `BOOL GetCurrentHwProfileA(LPHW_PROFILE_INFOA lpHwProfileInfo)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentHwProfileA(out: Ptr) -> u32 {
-    done(hardware_profile(out, true))
+pub extern "system" fn GetCurrentHwProfileA(out: GuestPtr<HwProfile<u8>>) -> u32 {
+    done(hardware_profile(out))
 }
 
 // ---------------------------------------------------------------------------
@@ -481,23 +526,23 @@ pub extern "system" fn GetCurrentHwProfileA(out: Ptr) -> u32 {
 /// kernelbase's audits (D1281).
 #[unsafe(no_mangle)]
 pub extern "system" fn PrivilegedServiceAuditAlarmW(
-    _subsystem: Ptr,
-    _service: Ptr,
-    _token: SPtr,
-    _privileges: Ptr,
+    _subsystem: GuestPtr<u16>,
+    _service: GuestPtr<u16>,
+    _token: Handle,
+    _privileges: GuestPtr<PrivilegeSet>,
     _granted: u32,
 ) -> u32 {
-    store::fail(ERROR_PRIVILEGE_NOT_HELD)
+    fail(error::PRIVILEGE_NOT_HELD)
 }
 
 /// `BOOL PrivilegedServiceAuditAlarmA(...)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn PrivilegedServiceAuditAlarmA(
-    _subsystem: Ptr,
-    _service: Ptr,
-    _token: SPtr,
-    _privileges: Ptr,
+    _subsystem: GuestPtr<u8>,
+    _service: GuestPtr<u8>,
+    _token: Handle,
+    _privileges: GuestPtr<PrivilegeSet>,
     _granted: u32,
 ) -> u32 {
-    store::fail(ERROR_PRIVILEGE_NOT_HELD)
+    fail(error::PRIVILEGE_NOT_HELD)
 }

@@ -1,14 +1,16 @@
 // level: crt
 // link: tbs ntdsapi
 //
-// M11, D1420, self-checking (D49, oracle = no): bcryptprimitives.dll,
-// ntdsapi.dll and tbs.dll when the program's memory or handles change while a
+// M11, D1420 and D1422, self-checking (D49, oracle = no):
+// bcryptprimitives.dll, bcrypt.dll, ntdsapi.dll and tbs.dll when the program's memory or handles change while a
 // call runs. A page that the call touches has no access or no memory yet, so
 // that the program's handler runs in the middle of the call, on every run, and
 // changes there what another thread could have changed.
 //
-//   prng.*  a write that the handler lets go on fills the buffer; one that it
-//           does not is the access violation of a write, with its address
+//   prng.*  ProcessPrng: a write that the handler lets go on fills the buffer;
+//           one that it does not is the access violation of a write, with its
+//           address
+//   gen.*   BCryptGenRandom the same (that Windows' call goes on is inferred)
 //   spn.*   a name that changes while DsGetSpnA reads the names; DsMakeSpnA
 //           whose result goes over one of its arguments (inferred: no page
 //           says that they may overlap)
@@ -72,14 +74,31 @@ static int filled(const BYTE *p, size_t n) {
     return 0;
 }
 
-// ---------------------------------------------------------------- ProcessPrng
+// ------------------------------------------------ ProcessPrng, BCryptGenRandom
 
 typedef BOOL(WINAPI *Prng)(PBYTE, SIZE_T);
+typedef LONG(WINAPI *Gen)(void *, PUCHAR, ULONG, ULONG);
 static Prng prng;
+static Gen gen;
 static BYTE *reserved;
+static SIZE_T committed;
 
 static void commit(void) {
-    VirtualAlloc(reserved + 4096, 4096, MEM_COMMIT, PAGE_READWRITE);
+    VirtualAlloc(reserved + committed, 4096, MEM_COMMIT, PAGE_READWRITE);
+}
+
+/// Load the function that `name` stands for.
+static int random_load(const char *name) {
+    if (!strcmp(name, "prng"))
+        prng = (Prng)(void *)GetProcAddress(LoadLibraryA("bcryptprimitives.dll"), "ProcessPrng");
+    else
+        gen = (Gen)(void *)GetProcAddress(LoadLibraryA("bcrypt.dll"), "BCryptGenRandom");
+    return prng || gen;
+}
+
+static int random_bytes(BYTE *p, ULONG n) {
+    const ULONG SYSTEM_PREFERRED_RNG = 2;
+    return prng ? prng(p, n) != 0 : gen(NULL, p, n, SYSTEM_PREFERRED_RNG) == 0;
 }
 
 static BYTE *readonly;
@@ -90,33 +109,102 @@ static void allow(void) {
     VirtualProtect(readonly, 4096, PAGE_READWRITE, &old);
 }
 
-static void prng_tests(void) {
-    prng = (Prng)(void *)GetProcAddress(LoadLibraryA("bcryptprimitives.dll"), "ProcessPrng");
-    check(prng != NULL, "prng.export");
-    if (!prng) return;
+static const char *group;
+
+static void random_check(int ok, const char *what) {
+    char name[64];
+    snprintf(name, sizeof name, "%s.%s", group, what);
+    check(ok, name);
+}
+
+/// The last filter of a process whose program handles nothing.
+static LONG WINAPI last_filter(EXCEPTION_POINTERS *e) {
+    EXCEPTION_RECORD *r = e->ExceptionRecord;
+    ULONG_PTR at = (ULONG_PTR)readonly;
+    int whole = r->ExceptionCode == (DWORD)STATUS_ACCESS_VIOLATION && r->NumberParameters == 2 &&
+                r->ExceptionInformation[0] == 1 && r->ExceptionInformation[1] >= at + 100 &&
+                r->ExceptionInformation[1] < at + 164;
+    ExitProcess(whole ? 77 : 78);
+}
+
+/// In a process of its own: nobody repairs the page. `filter`: the last filter
+/// looks at the exception.
+static void random_unhandled(const char *name, int filter) {
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    if (!random_load(name)) return;
     readonly = VirtualAlloc(NULL, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READONLY);
-    faults = 0, act = allow;
-    BOOL r = prng(readonly + 100, 64);
+    if (filter) SetUnhandledExceptionFilter(last_filter);
+    random_bytes(readonly + 100, 64);
+}
+
+static DWORD child(const char *how) {
+    char self[MAX_PATH], line[MAX_PATH + 64];
+    GetModuleFileNameA(NULL, self, sizeof self);
+    snprintf(line, sizeof line, "\"%s\" %s %s", self, how, group);
+    STARTUPINFOA si = {sizeof si};
+    PROCESS_INFORMATION pi;
+    DWORD code = 0;
+    if (!CreateProcessA(self, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) return 1;
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return code;
+}
+
+/// The most one request to the random device serves (D576).
+#define REQUEST ((SIZE_T)64 << 20)
+
+static void random_tests(const char *name) {
+    group = name;
+    prng = NULL, gen = NULL;
+    random_check(random_load(name), "export");
+    if (!prng && !gen) return;
+    random_check(child("unhandled") == (DWORD)STATUS_ACCESS_VIOLATION, "unhandled.exit-code");
+    random_check(child("filtered") == 77, "unhandled.write-and-address");
+
+    readonly = VirtualAlloc(NULL, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READONLY);
+    faults = 0, kind = where = 99, act = allow;
+    int r = random_bytes(readonly + 100, 64);
     act = NULL;
-    check(r && faults == 1, "prng.read-only-once");
-    check(kind == 1 && where >= (ULONG_PTR)readonly + 100 && where < (ULONG_PTR)readonly + 164, "prng.read-only-address");
-    check(filled(readonly + 100, 64) && !filled(readonly, 100) && !filled(readonly + 164, 4096 - 164), "prng.read-only-filled");
+    random_check(r && faults == 1, "read-only-once");
+    random_check(kind == 1 && where >= (ULONG_PTR)readonly + 100 && where < (ULONG_PTR)readonly + 164, "read-only-address");
+    random_check(filled(readonly + 100, 64) && !filled(readonly, 100) && !filled(readonly + 164, 4096 - 164), "read-only-filled");
 
     // Memory that the handler commits at the first touch.
     reserved = VirtualAlloc(NULL, 8192, MEM_RESERVE, PAGE_READWRITE);
-    VirtualAlloc(reserved, 4096, MEM_COMMIT, PAGE_READWRITE);
+    committed = 4096;
+    VirtualAlloc(reserved, committed, MEM_COMMIT, PAGE_READWRITE);
     faults = 0, act = commit;
-    r = prng(reserved + 4096 - 64, 128);
+    r = random_bytes(reserved + 4096 - 64, 128);
     act = NULL;
-    check(r && faults == 1, "prng.committed-once");
-    check(filled(reserved + 4096 - 64, 64) && filled(reserved + 4096, 64), "prng.committed-filled");
+    random_check(r && faults == 1, "committed-once");
+    random_check(filled(reserved + 4096 - 64, 64) && filled(reserved + 4096, 64), "committed-filled");
 
     memset(page, 0, 4096);
     arm(nothing);
-    r = prng(page, 4096);
+    r = random_bytes(page, 4096);
     act = NULL;
-    check(r && faults == 1, "prng.no-access-once");
-    check(filled(page, 64) && filled(page + 4032, 64), "prng.no-access-filled");
+    random_check(r && faults == 1, "no-access-once");
+    random_check(filled(page, 64) && filled(page + 4032, 64), "no-access-filled");
+
+    // More than one request, of which the second meets the missing page.
+    reserved = VirtualAlloc(NULL, REQUEST + 12288, MEM_RESERVE, PAGE_READWRITE);
+    committed = REQUEST + 4096;
+    if (!reserved || !VirtualAlloc(reserved, committed, MEM_COMMIT, PAGE_READWRITE)) {
+        random_check(0, "later-request.memory");
+        return;
+    }
+    faults = 0, kind = where = 99, act = commit;
+    r = random_bytes(reserved, REQUEST + 4096 + 100);
+    act = NULL;
+    random_check(r && faults == 1, "later-request-once");
+    random_check(kind == 1 && where >= (ULONG_PTR)reserved + committed && where < (ULONG_PTR)reserved + committed + 100,
+                 "later-request-address");
+    random_check(filled(reserved, 64) && filled(reserved + REQUEST - 64, 64) && filled(reserved + REQUEST, 64) &&
+                     filled(reserved + committed, 100) && !filled(reserved + committed + 100, 4096 - 100),
+                 "later-request-filled");
+    VirtualFree(reserved, 0, MEM_RELEASE);
 }
 
 // ---------------------------------------------------------------- ntdsapi
@@ -142,20 +230,14 @@ static void spn_tests(void) {
     act = NULL;
     check(r == ERROR_SUCCESS && count == 2 && faults == 1, "spn.changed.result");
     if (r != ERROR_SUCCESS || count != 2) return;
-    SIZE_T size = HeapSize(GetProcessHeap(), 0, spns);
-    // Of the pointers only: a string that ran out of the block has overwritten
-    // what is behind it.
-    int inside = 1;
-    for (int i = 0; i < 2; i++) {
-        SIZE_T at = (SIZE_T)(spns[i] - (char *)spns);
-        inside &= at < size && strlen(spns[i]) < size - at;
-    }
-    check(inside, "spn.changed.inside-its-block");
-    if (inside) {
-        check(!strcmp(spns[0], "http/a/svc"), "spn.changed.first");
-        check(!strcmp(spns[1], "http/b.example/svc"), "spn.changed.second");
-        DsFreeSpnArrayA(count, spns);
-    }
+    // Where the strings are is Windows' own affair: it has them elsewhere than in
+    // the array's block (native run L1). What a program sees is the names, as they
+    // were when they were measured, and a heap that is whole.
+    int whole = HeapValidate(GetProcessHeap(), 0, NULL);
+    check(whole, "spn.changed.heap-is-whole");
+    check(!strcmp(spns[0], "http/a/svc"), "spn.changed.first");
+    check(!strcmp(spns[1], "http/b.example/svc"), "spn.changed.second");
+    if (whole) DsFreeSpnArrayA(count, spns);
 
     char both[64] = "server";
     DWORD len = sizeof both;
@@ -232,6 +314,11 @@ static void tbs_tests(void) {
     TBS_RESULT r = create(&context);
     if (r != TBS_SUCCESS) {
         printf("tbs: no TPM\n");
+        // That is the answer whatever version is asked for (native run L1).
+        TBS_CONTEXT_PARAMS2 other = {0};
+        TBS_HCONTEXT none = NULL;
+        other.version = 3, other.includeTpm20 = 1;
+        check(Tbsi_Context_Create((PCTBS_CONTEXT_PARAMS)&other, &none) == r, "tbs.no-tpm-before-the-version");
         return;
     }
     // The log's length is on the page without access: the context is closed after
@@ -295,10 +382,15 @@ static void tbs_tests(void) {
 /// With an argument, only that DLL's: a failing one can end the process.
 int main(int argc, char **argv) {
     const char *only = argc > 1 ? argv[1] : NULL;
+    if (argc > 2) {
+        random_unhandled(argv[2], !strcmp(only, "filtered"));
+        return 1;
+    }
     AddVectoredExceptionHandler(1, handler);
     page = VirtualAlloc(NULL, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (!only || !strcmp(only, "tbs")) tbs_tests();
-    if (!only || !strcmp(only, "prng")) prng_tests();
+    if (!only || !strcmp(only, "prng")) random_tests("prng");
+    if (!only || !strcmp(only, "gen")) random_tests("gen");
     if (!only || !strcmp(only, "spn")) spn_tests();
     printf("done failures=%d\n", failures);
     return failures ? 1 : 0;

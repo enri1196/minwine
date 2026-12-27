@@ -1,0 +1,46 @@
+  faults 1 result 0 type 1 size 12 text a much
+check registry.set-value.wide no
+  faults 1 result 0 type 1 size 12 text a much
+check registry.set-value.ansi no
+part registry: exit code 0x1
+check container.pair no
+check container.replaced-pair no
+part container: exit code 0x1
+check key.no-memory-under-lock yes
+check container.no-memory-under-lock yes
+check sd.from-string.wide yes
+check sd.from-string.ansi yes
+check sd.to-string yes
+  faults 0 result 1338 size 0 of -1
+check sd.build no
+  faults 0 result 87 size -1 of -1
+check acl.set-entries no
+check acl.explicit-entries yes
+part security: exit code 0xc0000005
+check acl.set-named no
+part named: exit code 0x1
+check condition.add yes
+check condition.text yes
+check service.created-once yes
+check service.tags yes
+check service.enumeration yes
+check service.security no
+check service.notify-closed yes
+check service.callback-of-the-buffer yes
+check service.two-requests yes
+check service.closed-before-the-call yes
+check service.type yes
+check service.no-name yes
+check service.one-try no
+part service: exit code 0x1
+check service.no-memory-under-lock yes
+check eventlog.event-handle yes
+check eventlog.sequential-read yes
+check lsa.rights yes
+check lsa.created-once yes
+check lsa.accounts yes
+check credential.read no
+check credential.two-writers yes
+part credential: exit code 0x102
+check profile.one-guid yes
+done failures=6

@@ -2555,10 +2555,11 @@ guests.
   FILE_READ_DATA`, read and write sharing, `FILE_SYNCHRONOUS_IO_NONALERT`),
   keeps the one handle for the process (a racing thread closes its own), and
   fills the buffer with `IOCTL_KSEC_RNG` requests of at most 64 MiB through
-  `NtDeviceIoControlFile` (D576 item 5). A device answer of
-  `STATUS_ACCESS_VIOLATION` (an unwritable buffer) is raised with
-  `RtlRaiseStatus`; another failure is returned. Nothing is buffered or
-  generated in the guest. bcryptprimitives.dll is not loaded (D574 item 8).
+  `NtDeviceIoControlFile` (D576 item 5). After a device answer of
+  `STATUS_ACCESS_VIOLATION` (an unwritable buffer) the calling thread writes
+  the bytes itself, from 1 KiB of its stack that is wiped after, so that the
+  exception is that of its write (D1422); another failure is returned.
+  Nothing is generated in the guest. bcryptprimitives.dll is not loaded (D574 item 8).
 - **`BCryptGetFipsAlgorithmMode`** opens
   `\Registry\Machine\System\CurrentControlSet\Control\Lsa\FipsAlgorithmPolicy`
   at every call and writes 1 for a nonzero REG_DWORD `Enabled`, else 0; the
