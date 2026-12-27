@@ -6,7 +6,7 @@
 //!
 //! - the device ID lists are empty (one NUL, size 1);
 //! - `CM_Locate_DevNodeW` of the root (a NULL or empty ID, or
-//!   `HTREE\ROOT\0`, Learn) succeeds with [`ROOT`] (observed: the root
+//!   `HTREE\ROOT\0`, Learn) succeeds with [`DevInst::ROOT`] (observed: the root
 //!   is found, native run 48516471360, D778; the handle's value is
 //!   inferred); any other ID is `CR_NO_SUCH_DEVNODE`;
 //! - `CM_Get_DevNode_PropertyW` answers `CR_INVALID_DEVNODE` for a node
@@ -22,65 +22,98 @@
 #![no_std]
 #![allow(non_snake_case)]
 
-use guest_common::ptr::{self, GuestPtr};
-use nt_types::{Ptr, SPtr};
+mod ptr;
+
+use nt_types::abi::PropertyKey;
+
+use ptr::GuestPtr;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 guest_common::dll_entry!();
 
-const CR_SUCCESS: u32 = 0x00;
-const CR_INVALID_POINTER: u32 = 0x03;
-const CR_INVALID_FLAG: u32 = 0x04;
-const CR_INVALID_DEVNODE: u32 = 0x05;
-const CR_NO_SUCH_DEVNODE: u32 = 0x0D;
-const CR_BUFFER_SMALL: u32 = 0x1A;
-const CR_NO_SUCH_VALUE: u32 = 0x25;
+/// A `CONFIGRET`. A program may pass any number to `CM_MapCrToWin32Err`, so it
+/// is no enum.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd)]
+#[repr(transparent)]
+pub struct ConfigRet(u32);
 
-/// The root device node's `DEVINST` (inferred: m10_witcher_imports
-/// observes Windows').
-pub const ROOT: u32 = 1;
+impl ConfigRet {
+    const SUCCESS: ConfigRet = ConfigRet(0x00);
+    const OUT_OF_MEMORY: ConfigRet = ConfigRet(0x02);
+    const INVALID_POINTER: ConfigRet = ConfigRet(0x03);
+    const INVALID_FLAG: ConfigRet = ConfigRet(0x04);
+    const INVALID_DEVNODE: ConfigRet = ConfigRet(0x05);
+    const NO_SUCH_DEVNODE: ConfigRet = ConfigRet(0x0D);
+    const ALREADY_SUCH_DEVNODE: ConfigRet = ConfigRet(0x10);
+    const BUFFER_SMALL: ConfigRet = ConfigRet(0x1A);
+    const NO_REGISTRY_HANDLE: ConfigRet = ConfigRet(0x1C);
+    const REGISTRY_ERROR: ConfigRet = ConfigRet(0x1D);
+    const INVALID_DEVICE_ID: ConfigRet = ConfigRet(0x1E);
+    const NO_SUCH_VALUE: ConfigRet = ConfigRet(0x25);
+    const NO_SUCH_REGISTRY_KEY: ConfigRet = ConfigRet(0x2E);
+    const INVALID_MACHINENAME: ConfigRet = ConfigRet(0x2F);
+    const REMOTE_COMM_FAILURE: ConfigRet = ConfigRet(0x30);
+    const NO_CM_SERVICES: ConfigRet = ConfigRet(0x32);
+    const ACCESS_DENIED: ConfigRet = ConfigRet(0x33);
+    const CALL_NOT_IMPLEMENTED: ConfigRet = ConfigRet(0x34);
+    const INVALID_PROPERTY: ConfigRet = ConfigRet(0x35);
+    const NO_SUCH_DEVICE_INTERFACE: ConfigRet = ConfigRet(0x37);
+    const INVALID_REFERENCE_STRING: ConfigRet = ConfigRet(0x38);
+}
+
+/// A `DEVINST`: a node of the device tree.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct DevInst(u32);
+
+impl DevInst {
+    const NONE: DevInst = DevInst(0);
+    /// The root device node's (inferred: m10_witcher_imports observes
+    /// Windows').
+    const ROOT: DevInst = DevInst(1);
+}
 
 /// The root's device instance ID (Learn, `CM_Locate_DevNodeW`).
 const ROOT_ID: &[u8] = b"HTREE\\ROOT\\0";
 
-/// `CM_MapCrToWin32Err`'s table: (CONFIGRET, Win32 error), observed on
+/// `CM_MapCrToWin32Err`'s table: (`CONFIGRET`, Win32 error), observed on
 /// Windows for every code from 0x00 to 0x3B (native run 48516471360);
 /// the codes not listed give the caller's default.
-const CR_TO_WIN32: [(u32, u32); 19] = [
-    (0x00, 0),    // CR_SUCCESS
-    (0x02, 8),    // CR_OUT_OF_MEMORY: ERROR_NOT_ENOUGH_MEMORY
-    (0x03, 1784), // CR_INVALID_POINTER: ERROR_INVALID_USER_BUFFER
-    (0x04, 1004), // CR_INVALID_FLAG: ERROR_INVALID_FLAGS
-    (0x05, 13),   // CR_INVALID_DEVNODE: ERROR_INVALID_DATA
-    (0x0D, 1168), // CR_NO_SUCH_DEVNODE: ERROR_NOT_FOUND
-    (0x10, 183),  // CR_ALREADY_SUCH_DEVNODE: ERROR_ALREADY_EXISTS
-    (0x1A, 122),  // CR_BUFFER_SMALL: ERROR_INSUFFICIENT_BUFFER
-    (0x1C, 6),    // CR_NO_REGISTRY_HANDLE: ERROR_INVALID_HANDLE
-    (0x1D, 1015), // CR_REGISTRY_ERROR: ERROR_REGISTRY_CORRUPT
-    (0x1E, 13),   // CR_INVALID_DEVICE_ID: ERROR_INVALID_DATA
-    (0x25, 1168), // CR_NO_SUCH_VALUE: ERROR_NOT_FOUND
-    (0x2E, 2),    // CR_NO_SUCH_REGISTRY_KEY: ERROR_FILE_NOT_FOUND
-    (0x2F, 13),   // CR_INVALID_MACHINENAME: ERROR_INVALID_DATA
-    (0x33, 5),    // CR_ACCESS_DENIED: ERROR_ACCESS_DENIED
-    (0x34, 120),  // CR_CALL_NOT_IMPLEMENTED: ERROR_CALL_NOT_IMPLEMENTED
-    (0x35, 13),   // CR_INVALID_PROPERTY: ERROR_INVALID_DATA
-    (0x37, 1168), // CR_NO_SUCH_DEVICE_INTERFACE: ERROR_NOT_FOUND
-    (0x38, 13),   // CR_INVALID_REFERENCE_STRING: ERROR_INVALID_DATA
+const CR_TO_WIN32: [(ConfigRet, u32); 19] = [
+    (ConfigRet::SUCCESS, 0),
+    (ConfigRet::OUT_OF_MEMORY, 8),               // ERROR_NOT_ENOUGH_MEMORY
+    (ConfigRet::INVALID_POINTER, 1784),          // ERROR_INVALID_USER_BUFFER
+    (ConfigRet::INVALID_FLAG, 1004),             // ERROR_INVALID_FLAGS
+    (ConfigRet::INVALID_DEVNODE, 13),            // ERROR_INVALID_DATA
+    (ConfigRet::NO_SUCH_DEVNODE, 1168),          // ERROR_NOT_FOUND
+    (ConfigRet::ALREADY_SUCH_DEVNODE, 183),      // ERROR_ALREADY_EXISTS
+    (ConfigRet::BUFFER_SMALL, 122),              // ERROR_INSUFFICIENT_BUFFER
+    (ConfigRet::NO_REGISTRY_HANDLE, 6),          // ERROR_INVALID_HANDLE
+    (ConfigRet::REGISTRY_ERROR, 1015),           // ERROR_REGISTRY_CORRUPT
+    (ConfigRet::INVALID_DEVICE_ID, 13),          // ERROR_INVALID_DATA
+    (ConfigRet::NO_SUCH_VALUE, 1168),            // ERROR_NOT_FOUND
+    (ConfigRet::NO_SUCH_REGISTRY_KEY, 2),        // ERROR_FILE_NOT_FOUND
+    (ConfigRet::INVALID_MACHINENAME, 13),        // ERROR_INVALID_DATA
+    (ConfigRet::ACCESS_DENIED, 5),               // ERROR_ACCESS_DENIED
+    (ConfigRet::CALL_NOT_IMPLEMENTED, 120),      // ERROR_CALL_NOT_IMPLEMENTED
+    (ConfigRet::INVALID_PROPERTY, 13),           // ERROR_INVALID_DATA
+    (ConfigRet::NO_SUCH_DEVICE_INTERFACE, 1168), // ERROR_NOT_FOUND
+    (ConfigRet::INVALID_REFERENCE_STRING, 13),   // ERROR_INVALID_DATA
 ];
 
-/// `CR_REMOTE_COMM_FAILURE` (0x30) to `CR_NO_CM_SERVICES` (0x32) all
-/// give `ERROR_SERVICE_NOT_ACTIVE` (1062, observed).
-const SERVICE_NOT_ACTIVE: (core::ops::RangeInclusive<u32>, u32) = (0x30..=0x32, 1062);
+/// What `CR_REMOTE_COMM_FAILURE` (0x30) to `CR_NO_CM_SERVICES` (0x32) all
+/// give (observed).
+const ERROR_SERVICE_NOT_ACTIVE: u32 = 1062;
 
 /// Whether the NUL-terminated wide ID at `id` names the root: NULL, empty
 /// or `HTREE\ROOT\0` without regard to case.
-fn is_root(id: u64) -> bool {
-    if id == 0 {
+fn is_root(id: GuestPtr<u16>) -> bool {
+    if id.is_null() {
         return true;
     }
-    let at = |i: usize| GuestPtr::<u16>::new(id).add(i).read();
+    let at = |i: usize| id.add(i).read();
     if at(0) == 0 {
         return true;
     }
@@ -99,85 +132,88 @@ const IDLIST_FLAGS: u32 = 0x1000_007F;
 /// `CONFIGRET CM_Locate_DevNodeW(PDEVINST pdnDevInst, DEVINSTID_W
 /// pDeviceID, ULONG ulFlags)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn CM_Locate_DevNodeW(out: Ptr, id: Ptr, flags: u32) -> u32 {
-    let out = nt_types::wide(out);
-    let id = nt_types::wide(id);
-    if out == 0 {
-        return CR_INVALID_POINTER;
+pub extern "system" fn CM_Locate_DevNodeW(out: GuestPtr<DevInst>, id: GuestPtr<u16>, flags: u32) -> ConfigRet {
+    if out.is_null() {
+        return ConfigRet::INVALID_POINTER;
     }
     if flags & !LOCATE_FLAGS != 0 {
-        return CR_INVALID_FLAG;
+        return ConfigRet::INVALID_FLAG;
     }
     if is_root(id) {
-        ptr::write_u32(out, ROOT);
-        return CR_SUCCESS;
+        out.write(DevInst::ROOT);
+        return ConfigRet::SUCCESS;
     }
-    ptr::write_u32(out, 0);
-    CR_NO_SUCH_DEVNODE
+    out.write(DevInst::NONE);
+    ConfigRet::NO_SUCH_DEVNODE
 }
 
 /// `CONFIGRET CM_Get_Device_ID_List_SizeW(PULONG pulLen, PCWSTR pszFilter,
 /// ULONG ulFlags)`: 1, the empty list's NUL.
 #[unsafe(no_mangle)]
-pub extern "system" fn CM_Get_Device_ID_List_SizeW(len: Ptr, _filter: Ptr, flags: u32) -> u32 {
-    let len = nt_types::wide(len);
-    if len == 0 {
-        return CR_INVALID_POINTER;
+pub extern "system" fn CM_Get_Device_ID_List_SizeW(
+    len: GuestPtr<u32>,
+    _filter: GuestPtr<u16>,
+    flags: u32,
+) -> ConfigRet {
+    if len.is_null() {
+        return ConfigRet::INVALID_POINTER;
     }
     if flags & !IDLIST_FLAGS != 0 {
-        return CR_INVALID_FLAG;
+        return ConfigRet::INVALID_FLAG;
     }
-    ptr::write_u32(len, 1);
-    CR_SUCCESS
+    len.write(1);
+    ConfigRet::SUCCESS
 }
 
 /// `CONFIGRET CM_Get_Device_ID_ListW(PCWSTR pszFilter, PZZWSTR Buffer,
 /// ULONG BufferLen, ULONG ulFlags)`: the empty list.
 #[unsafe(no_mangle)]
-pub extern "system" fn CM_Get_Device_ID_ListW(_filter: Ptr, buffer: Ptr, len: u32, flags: u32) -> u32 {
-    let buffer = nt_types::wide(buffer);
-    if buffer == 0 {
-        return CR_INVALID_POINTER;
+pub extern "system" fn CM_Get_Device_ID_ListW(
+    _filter: GuestPtr<u16>,
+    buffer: GuestPtr<u16>,
+    len: u32,
+    flags: u32,
+) -> ConfigRet {
+    if buffer.is_null() {
+        return ConfigRet::INVALID_POINTER;
     }
     if flags & !IDLIST_FLAGS != 0 {
-        return CR_INVALID_FLAG;
+        return ConfigRet::INVALID_FLAG;
     }
     if len == 0 {
-        return CR_BUFFER_SMALL;
+        return ConfigRet::BUFFER_SMALL;
     }
-    ptr::write_u16(buffer, 0);
-    CR_SUCCESS
+    buffer.write(0);
+    ConfigRet::SUCCESS
 }
 
 /// `CONFIGRET CM_Get_DevNode_PropertyW(DEVINST dnDevInst, const
 /// DEVPROPKEY *PropertyKey, DEVPROPTYPE *PropertyType, PBYTE
-/// PropertyBuffer, PULONG PropertyBufferSize, ULONG ulFlags)`.
+/// PropertyBuffer, PULONG PropertyBufferSize, ULONG ulFlags)`. A `DEVPROPKEY`
+/// is laid out as a `PROPERTYKEY`.
 #[unsafe(no_mangle)]
 pub extern "system" fn CM_Get_DevNode_PropertyW(
-    devinst: u32,
-    key: SPtr,
-    kind: Ptr,
-    _buffer: Ptr,
-    size: Ptr,
+    node: DevInst,
+    key: GuestPtr<PropertyKey>,
+    kind: GuestPtr<u32>,
+    _buffer: GuestPtr<u8>,
+    size: GuestPtr<u32>,
     flags: u32,
-) -> u32 {
-    let key = nt_types::wide_s(key);
-    let kind = nt_types::wide(kind);
-    let size = nt_types::wide(size);
-    if key == 0 || kind == 0 || size == 0 {
-        return CR_INVALID_POINTER;
+) -> ConfigRet {
+    if key.is_null() || kind.is_null() || size.is_null() {
+        return ConfigRet::INVALID_POINTER;
     }
     if flags != 0 {
-        return CR_INVALID_FLAG;
+        return ConfigRet::INVALID_FLAG;
     }
-    if devinst == ROOT { CR_NO_SUCH_VALUE } else { CR_INVALID_DEVNODE }
+    if node == DevInst::ROOT { ConfigRet::NO_SUCH_VALUE } else { ConfigRet::INVALID_DEVNODE }
 }
 
 /// `DWORD CM_MapCrToWin32Err(CONFIGRET CmReturnCode, DWORD DefaultErr)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn CM_MapCrToWin32Err(cr: u32, default: u32) -> u32 {
-    if SERVICE_NOT_ACTIVE.0.contains(&cr) {
-        return SERVICE_NOT_ACTIVE.1;
+pub extern "system" fn CM_MapCrToWin32Err(cr: ConfigRet, default: u32) -> u32 {
+    if (ConfigRet::REMOTE_COMM_FAILURE..=ConfigRet::NO_CM_SERVICES).contains(&cr) {
+        return ERROR_SERVICE_NOT_ACTIVE;
     }
     CR_TO_WIN32.iter().find(|&&(c, _)| c == cr).map_or(default, |&(_, e)| e)
 }

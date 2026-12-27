@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-18
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1440
 - **Superseded by:** —
 
 After D957, `scePsPcInitialize` stopped at four more places where minwine

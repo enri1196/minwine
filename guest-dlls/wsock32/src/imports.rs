@@ -2,12 +2,20 @@
 //! guest-build generates from its `exports.def`.
 //!
 //! Each import gets a safe wrapper of the same name: the arguments are
-//! integers and guest pointers (numbers). On a host `cargo check` there is
+//! integers, sockets and guest pointers. On a host `cargo check` there is
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ws2_32", raw_ws2_32;
-    fn getsockopt(s: SPtr, level: i32, name: i32, val: Ptr, lenp: Ptr) -> i32;
-    fn setsockopt(s: SPtr, level: i32, name: i32, val: Ptr, len: i32) -> i32;
-    fn recv(s: SPtr, buf: Ptr, len: i32, flags: i32) -> i32;
-    fn recvfrom(s: SPtr, buf: Ptr, len: i32, flags: i32, from: Ptr, fromlen: Ptr) -> i32;
+    fn getsockopt(
+        s: (crate::handle::Socket), level: i32, name: i32, val: (crate::ptr::GuestPtr<u8>),
+        len: (crate::ptr::GuestPtr<i32>),
+    ) -> i32;
+    fn setsockopt(
+        s: (crate::handle::Socket), level: i32, name: i32, val: (crate::ptr::GuestPtr<u8>), len: i32,
+    ) -> i32;
+    fn recv(s: (crate::handle::Socket), buf: (crate::ptr::GuestPtr<u8>), len: i32, flags: i32) -> i32;
+    fn recvfrom(
+        s: (crate::handle::Socket), buf: (crate::ptr::GuestPtr<u8>), len: i32, flags: i32,
+        from: (crate::ptr::GuestPtr<u8>), from_len: (crate::ptr::GuestPtr<i32>),
+    ) -> i32;
 }
