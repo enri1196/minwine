@@ -1,99 +1,141 @@
-//! `LookupPrivilegeNameA/W` and `LookupPrivilegeDisplayNameA/W` (M11,
-//! D1281), over `rtl::privilege`'s table. The LSA of another computer is
-//! not reached: a name that is not this computer's is
-//! `RPC_S_SERVER_UNAVAILABLE`, as `LookupPrivilegeValueW`'s (D798).
+//! `LookupPrivilegeValueA/W` (D798 item 5), `LookupPrivilegeNameA/W` and
+//! `LookupPrivilegeDisplayNameA/W` (M11, D1281), over `rtl::privilege`'s table.
+//! `lpSystemName` NULL, empty or this computer's name is the local system
+//! (Learn); another computer is `RPC_S_SERVER_UNAVAILABLE` (D1421; minwine
+//! reaches no other computer's LSA). An ANSI name is converted through the ANSI
+//! code page.
 
-use guest_common::ptr::{GuestPtr, read_u32, wcslen, write_u32};
-use nt_types::{Ptr, wide};
+use nt_types::abi::Luid;
 
-use crate::Wide;
-use crate::ansi::fail;
+use crate::error::{self, Win32, done};
+use crate::ptr::{GuestPtr, GuestSlice, Pod};
+use crate::store::{self, Text};
 
-const NOT_ENOUGH_MEMORY: u32 = 8;
-const INVALID_PARAMETER: u32 = 87;
-const INSUFFICIENT_BUFFER: u32 = 122;
-const NO_SUCH_PRIVILEGE: u32 = 1313;
-const RPC_S_SERVER_UNAVAILABLE: u32 = 1722;
-/// The display names' language, US English.
-const LANG_EN_US: u32 = 0x0409;
+/// `ERROR_NO_SUCH_PRIVILEGE` for a longer name: it names no privilege.
+const LONGEST: usize = 64;
 
-/// `text`, which is ASCII, in the caller's buffer of `*size` characters.
-/// Learn: a short buffer gets the size with the NUL, a success the length
-/// without it.
-fn put(text: &str, out: u64, size: u64, unicode: bool) -> u32 {
-    let len = text.len() as u32;
-    let room = read_u32(size);
-    if out == 0 || room <= len {
-        write_u32(size, len + 1);
-        return fail(INSUFFICIENT_BUFFER);
-    }
-    for (i, b) in text.bytes().chain([0]).enumerate() {
-        if unicode {
-            GuestPtr::<u16>::new(out).add(i).write(b.into());
-        } else {
-            GuestPtr::<u8>::new(out).add(i).write(b);
+fn on_this_computer(system: Text) -> Result<(), Win32> {
+    if store::this_computer(system)? { Ok(()) } else { Err(error::RPC_S_SERVER_UNAVAILABLE) }
+}
+
+/// The LUID of the privilege `name`, `HighPart` 0. A name not in the SDK's list
+/// is `ERROR_NO_SUCH_PRIVILEGE`, and so is NULL; a NULL LUID is an access
+/// violation (native run 52146788941, D1421).
+fn value(system: Text, name: Text, luid: GuestPtr<Luid>) -> Result<(), Win32> {
+    on_this_computer(system)?;
+    let name = name.copy(LONGEST, error::NO_SUCH_PRIVILEGE)?.ok_or(error::NO_SUCH_PRIVILEGE)?;
+    let low_part = rtl::privilege::lookup(name.iter().copied()).ok_or(error::NO_SUCH_PRIVILEGE)?;
+    luid.write(Luid { low_part, high_part: 0 });
+    Ok(())
+}
+
+/// `BOOL LookupPrivilegeValueW(LPCWSTR lpSystemName, LPCWSTR lpName, PLUID
+/// lpLuid)`: the LUID the SDK gives the privilege, ASCII case ignored
+/// (native run 52146788941, D1421).
+#[unsafe(no_mangle)]
+pub extern "system" fn LookupPrivilegeValueW(system: GuestPtr<u16>, name: GuestPtr<u16>, luid: GuestPtr<Luid>) -> u32 {
+    done(value(system.into(), name.into(), luid))
+}
+
+/// `BOOL LookupPrivilegeValueA(LPCSTR lpSystemName, LPCSTR lpName, PLUID
+/// lpLuid)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn LookupPrivilegeValueA(system: GuestPtr<u8>, name: GuestPtr<u8>, luid: GuestPtr<Luid>) -> u32 {
+    done(value(system.into(), name.into(), luid))
+}
+
+/// The program's buffer of `*size` characters.
+struct Buffer<T> {
+    out: GuestPtr<T>,
+    size: GuestPtr<u32>,
+}
+
+impl<T: Pod + From<u8>> Buffer<T> {
+    /// `text`, which is ASCII. Learn: a short buffer gets the size with the
+    /// NUL, a success the length without it.
+    fn put(self, text: &str) -> Result<(), Win32> {
+        let len = text.len() as u32;
+        if self.out.is_null() || self.size.read() <= len {
+            self.size.write(len + 1);
+            return Err(Win32::INSUFFICIENT_BUFFER);
         }
-    }
-    write_u32(size, len);
-    1
-}
-
-/// A LUID that is no privilege's is `ERROR_NO_SUCH_PRIVILEGE`; a NULL LUID
-/// or size is `ERROR_INVALID_PARAMETER` (inferred).
-fn name(system: u64, luid: Ptr, out: Ptr, size: Ptr, unicode: bool) -> u32 {
-    if luid == 0 || size == 0 {
-        return fail(INVALID_PARAMETER);
-    }
-    if !crate::local(system) {
-        return fail(RPC_S_SERVER_UNAVAILABLE);
-    }
-    let luid = GuestPtr::<u32>::new(wide(luid));
-    match rtl::privilege::name(luid.read(), luid.add(1).read() as i32) {
-        Some(n) => put(n, wide(out), wide(size), unicode),
-        None => fail(NO_SUCH_PRIVILEGE),
+        let out = GuestSlice::new(self.out, text.len() + 1);
+        text.bytes().chain([0]).enumerate().for_each(|(i, b)| out.set(i, b.into()));
+        self.size.write(len);
+        Ok(())
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "system" fn LookupPrivilegeNameW(system: Ptr, luid: Ptr, out: Ptr, size: Ptr) -> u32 {
-    name(wide(system), luid, out, size, true)
+/// A LUID that is no privilege's is `ERROR_NO_SUCH_PRIVILEGE`, a NULL one
+/// `RPC_X_NULL_REF_POINTER`; a NULL size is an access violation (native run
+/// 52146788941, D1421).
+fn name<T: Pod + From<u8>>(system: Text, luid: GuestPtr<Luid>, buffer: Buffer<T>) -> Result<(), Win32> {
+    if luid.is_null() {
+        return Err(error::RPC_X_NULL_REF_POINTER);
+    }
+    on_this_computer(system)?;
+    let Luid { low_part, high_part } = luid.read();
+    buffer.put(rtl::privilege::name(low_part, high_part).ok_or(error::NO_SUCH_PRIVILEGE)?)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn LookupPrivilegeNameA(system: Ptr, luid: Ptr, out: Ptr, size: Ptr) -> u32 {
-    let Some(system) = Wide::from_ansi(wide(system)) else { return fail(NOT_ENOUGH_MEMORY) };
-    name(system.ptr(), luid, out, size, false)
+pub extern "system" fn LookupPrivilegeNameW(
+    system: GuestPtr<u16>,
+    luid: GuestPtr<Luid>,
+    out: GuestPtr<u16>,
+    size: GuestPtr<u32>,
+) -> u32 {
+    done(name(system.into(), luid, Buffer { out, size }))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn LookupPrivilegeNameA(
+    system: GuestPtr<u8>,
+    luid: GuestPtr<Luid>,
+    out: GuestPtr<u8>,
+    size: GuestPtr<u32>,
+) -> u32 {
+    done(name(system.into(), luid, Buffer { out, size }))
 }
 
 /// The name in English, whatever the thread's language. Learn has no name
-/// for a user right that is no privilege: `ERROR_NO_SUCH_PRIVILEGE`.
-fn display(system: u64, name: u64, out: Ptr, size: Ptr, language: Ptr, unicode: bool) -> u32 {
-    if name == 0 || size == 0 {
-        return fail(INVALID_PARAMETER);
+/// for a user right that is no privilege: `ERROR_NO_SUCH_PRIVILEGE`, as without
+/// a name; a NULL size is an access violation (native run 52150693778, D1421).
+fn display<T: Pod + From<u8>>(
+    system: Text,
+    name: Text,
+    buffer: Buffer<T>,
+    language: GuestPtr<u32>,
+) -> Result<(), Win32> {
+    /// The display names' language, US English.
+    const LANG_EN_US: u32 = 0x0409;
+    on_this_computer(system)?;
+    let name = name.copy(LONGEST, error::NO_SUCH_PRIVILEGE)?.ok_or(error::NO_SUCH_PRIVILEGE)?;
+    buffer.put(rtl::privilege::display(name.iter().copied()).ok_or(error::NO_SUCH_PRIVILEGE)?)?;
+    if !language.is_null() {
+        language.write(LANG_EN_US);
     }
-    if !crate::local(system) {
-        return fail(RPC_S_SERVER_UNAVAILABLE);
-    }
-    let units = GuestPtr::<u16>::new(name);
-    let Some(text) = rtl::privilege::display((0..wcslen(name)).map(|i| units.add(i).read())) else {
-        return fail(NO_SUCH_PRIVILEGE);
-    };
-    let ok = put(text, wide(out), wide(size), unicode);
-    if ok != 0 && language != 0 {
-        write_u32(wide(language), LANG_EN_US);
-    }
-    ok
+    Ok(())
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn LookupPrivilegeDisplayNameW(system: Ptr, name: Ptr, out: Ptr, size: Ptr, language: Ptr) -> u32 {
-    display(wide(system), wide(name), out, size, language, true)
+pub extern "system" fn LookupPrivilegeDisplayNameW(
+    system: GuestPtr<u16>,
+    name: GuestPtr<u16>,
+    out: GuestPtr<u16>,
+    size: GuestPtr<u32>,
+    language: GuestPtr<u32>,
+) -> u32 {
+    done(display(system.into(), name.into(), Buffer { out, size }, language))
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn LookupPrivilegeDisplayNameA(system: Ptr, name: Ptr, out: Ptr, size: Ptr, language: Ptr) -> u32 {
-    let (Some(system), Some(name)) = (Wide::from_ansi(wide(system)), Wide::from_ansi(wide(name))) else {
-        return fail(NOT_ENOUGH_MEMORY);
-    };
-    display(system.ptr(), name.ptr(), out, size, language, false)
+pub extern "system" fn LookupPrivilegeDisplayNameA(
+    system: GuestPtr<u8>,
+    name: GuestPtr<u8>,
+    out: GuestPtr<u8>,
+    size: GuestPtr<u32>,
+    language: GuestPtr<u32>,
+) -> u32 {
+    done(display(system.into(), name.into(), Buffer { out, size }, language))
 }

@@ -2805,6 +2805,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `ProcessPrng`; `DsGetSpnA` and `DsMakeSpnA` read each name once, so one that changes meanwhile stays inside
   the result; a TBS context can be closed while another thread uses it. Cases `m11_first_dlls` and
   `m11_wow64_first_dlls`.
+- `BCryptGenRandom` fills memory that a program commits when it is first touched, as `ProcessPrng` does (D1422).
+  Cases `m11_first_dlls` and `m11_wow64_first_dlls`.
 - C++ exceptions (vcruntime140, vcruntime140_1, ucrtbase, msvcrt; D1460): an object that is thrown again and
   handled inside its own catch block lives until the outer handler ends, and is destroyed once;
   `__uncaught_exceptions` is right after a structured exception leaves a destructor; vcruntime140 can be
@@ -2814,6 +2816,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   avrt association ends once, from any thread, and a bad `TaskIndex` no longer hangs the next call;
   `IcmpCloseHandle` leaves a program's other handles alone; cfgmgr32, mpr, userenv, powrprof and wtsapi32
   refuse bad arguments with Windows' codes. Cases `m11_small_edges` and `m11_wow64_small_edges`.
+- The small system DLLs (D1440), in both widths: imagehlp reads the certificates of a file that other
+  threads are reading through the same handle; an avrt association belongs to its thread, ends with it,
+  and a bad `TaskIndex` no longer hangs the next call; `IcmpSendEcho` refuses a handle that is none.
+  Case `m11_small_edges`.
+- advapi32 with several threads and processes at once (D1421), in both widths: services, event logs, LSA
+  accounts and credentials have one writer at a time in a prefix; security descriptors, ACLs and texts
+  that change during a call stay inside their blocks; the CryptoAPI can be called while the program holds
+  its heap. About 350 answers are compared with Windows' line by line. Cases `m11_advapi32_races`,
+  `m11_advapi32_own`, `m11_advapi32_answers` and their `m11_wow64_` forms.
 - C++ exceptions leave the program's code as native runs show (D1462): which destructors run for a structured
   exception, what a copy constructor or destructor that throws does, and a `throw;` of nothing, which reaches the
   unhandled-exception filter.

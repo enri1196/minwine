@@ -6,30 +6,34 @@
 //! put in the `USERNAME` variable, so the name is read from there: partial
 //! against Windows, as a program that changes `USERNAME` changes the answer.
 
-use guest_common::ptr::{GuestPtr, read_u32, write_u32};
-
+use crate::error::{Win32, done};
 use crate::imports as k;
-use nt_types::Ptr;
+use crate::ptr::{self, GuestPtr, GuestSlice};
 
-const TRUE: u32 = 1;
-const FALSE: u32 = 0;
-const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 /// No name to give (inferred: Windows' token always has one).
-const ERROR_NONE_MAPPED: u32 = 1332;
+const NONE_MAPPED: Win32 = Win32(1332);
 /// `UNLEN`.
-pub(crate) const UNLEN: usize = 256;
+pub const UNLEN: usize = 256;
 const CP_ACP: u32 = 0;
 
-fn fail(e: u32) -> u32 {
-    k::SetLastError(e);
-    FALSE
+/// The user's name in `buf`, its length in units (no NUL), or `None`.
+pub fn name(buf: &mut [u16; UNLEN + 1]) -> Option<usize> {
+    let var: [u16; 9] = [b'U', b'S', b'E', b'R', b'N', b'A', b'M', b'E', 0].map(u16::from);
+    let size = buf.len() as u32;
+    let n = k::GetEnvironmentVariableW(ptr::start_of(&var), ptr::start_of_mut(buf), size) as usize;
+    (n != 0 && n <= UNLEN).then_some(n)
 }
 
-/// The user's name in `buf`, its length in units (no NUL), or `None`.
-pub(crate) fn name(buf: &mut [u16; UNLEN + 1]) -> Option<usize> {
-    let var: [u16; 9] = [b'U', b'S', b'E', b'R', b'N', b'A', b'M', b'E', 0].map(u16::from);
-    let n = k::GetEnvironmentVariableW(var.as_ptr() as u64, buf.as_mut_ptr() as u64, buf.len() as u32) as usize;
-    (n != 0 && n <= UNLEN).then_some(n)
+/// `name` and its NUL into the program's buffer of `*size` characters.
+fn give<T: ptr::Pod>(name: &[T], out: GuestPtr<T>, size: GuestPtr<u32>) -> Result<(), Win32> {
+    let need = name.len() as u32;
+    let room = size.read();
+    size.write(need);
+    if room < need || out.is_null() {
+        return Err(Win32::INSUFFICIENT_BUFFER);
+    }
+    GuestSlice::new(out, name.len()).copy_from(name);
+    Ok(())
 }
 
 /// `BOOL GetUserNameW(LPWSTR lpBuffer, LPDWORD pcbBuffer)`: on success
@@ -37,41 +41,26 @@ pub(crate) fn name(buf: &mut [u16; UNLEN + 1]) -> Option<usize> {
 /// with ERROR_INSUFFICIENT_BUFFER and `*pcbBuffer` the count needed, the NUL
 /// included (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetUserNameW(out: Ptr, size: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    let size = nt_types::wide(size);
+pub extern "system" fn GetUserNameW(out: GuestPtr<u16>, size: GuestPtr<u32>) -> u32 {
     let mut buf = [0u16; UNLEN + 1];
-    let Some(n) = name(&mut buf) else { return fail(ERROR_NONE_MAPPED) };
-    let need = n as u32 + 1;
-    if read_u32(size) < need || out == 0 {
-        write_u32(size, need);
-        return fail(ERROR_INSUFFICIENT_BUFFER);
-    }
-    let dst = GuestPtr::<u16>::new(out);
-    for (i, &c) in buf[..=n].iter().enumerate() {
-        dst.add(i).write(c);
-    }
-    write_u32(size, need);
-    TRUE
+    done(name(&mut buf).ok_or(NONE_MAPPED).and_then(|n| give(&buf[..=n], out, size)))
 }
 
 /// `BOOL GetUserNameA(LPSTR lpBuffer, LPDWORD pcbBuffer)`: the name in the
 /// ANSI code page, counted in bytes as `GetUserNameW` counts units.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetUserNameA(out: Ptr, size: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    let size = nt_types::wide(size);
-    let mut buf = [0u16; UNLEN + 1];
-    let Some(n) = name(&mut buf) else { return fail(ERROR_NONE_MAPPED) };
-    let w = buf.as_ptr() as u64;
-    let bytes = k::WideCharToMultiByte(CP_ACP, 0, w, n as i32, 0, 0, 0, 0);
-    let need = bytes.max(0) as u32 + 1;
-    if read_u32(size) < need || out == 0 {
-        write_u32(size, need);
-        return fail(ERROR_INSUFFICIENT_BUFFER);
-    }
-    k::WideCharToMultiByte(CP_ACP, 0, w, n as i32, out, bytes, 0, 0);
-    GuestPtr::<u8>::new(out).add(bytes as usize).write(0);
-    write_u32(size, need);
-    TRUE
+pub extern "system" fn GetUserNameA(out: GuestPtr<u8>, size: GuestPtr<u32>) -> u32 {
+    done(ansi_name(out, size))
+}
+
+fn ansi_name(out: GuestPtr<u8>, size: GuestPtr<u32>) -> Result<(), Win32> {
+    let mut wide = [0u16; UNLEN + 1];
+    let n = name(&mut wide).ok_or(NONE_MAPPED)?;
+    // No code page has more than four bytes for a unit; the last byte stays 0.
+    let mut buf = [0u8; 4 * UNLEN + 1];
+    let (no, used) = (GuestPtr::null(), GuestPtr::null());
+    let room = (4 * UNLEN) as i32;
+    let bytes =
+        k::WideCharToMultiByte(CP_ACP, 0, ptr::start_of(&wide), n as i32, ptr::start_of_mut(&mut buf), room, no, used);
+    give(&buf[..=bytes.max(0) as usize], out, size)
 }

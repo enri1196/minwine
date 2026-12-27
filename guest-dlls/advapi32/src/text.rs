@@ -1,17 +1,17 @@
 //! `IsTextUnicode` (M11, D1281) over `rtl::textuni`.
 
-use guest_common::ptr;
-use nt_types::{Ptr, wide};
+use crate::ptr::{self, GuestPtr};
 
 /// Without `result` every test is applied (Learn). A size below 0 is no text
-/// (inferred).
+/// (inferred). The text is read in place and may be large: a program that
+/// changes it meanwhile gets the answer for some of both.
 #[unsafe(no_mangle)]
-pub extern "system" fn IsTextUnicode(text: Ptr, size: i32, result: Ptr) -> u32 {
-    let text = ptr::bytes(wide(text), if text == 0 { 0 } else { usize::try_from(size).unwrap_or(0) });
-    let asked = (result != 0).then(|| ptr::read_u32(wide(result)));
-    let (yes, passed) = rtl::textuni::is_unicode(text, asked);
-    if result != 0 {
-        ptr::write_u32(wide(result), passed);
+pub extern "system" fn IsTextUnicode(text: GuestPtr<u8>, size: i32, result: GuestPtr<u32>) -> u32 {
+    let size = if text.is_null() { 0 } else { usize::try_from(size).unwrap_or(0) };
+    let asked = (!result.is_null()).then(|| result.read());
+    let (yes, passed) = rtl::textuni::is_unicode(ptr::bytes(text.addr(), size), asked);
+    if !result.is_null() {
+        result.write(passed);
     }
     yes.into()
 }

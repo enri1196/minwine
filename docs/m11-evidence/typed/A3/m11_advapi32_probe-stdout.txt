@@ -1,0 +1,304 @@
+svc.manager: yes
+svc.create.null-name: error 487
+svc.display-of-null: error 487
+svc.name-of-null: error 487
+svc.name-of-empty: error 1060
+svc.open.null-name: error 487
+svc.open.empty-name: error 123
+svc.create.dependency.a/b: error 0
+svc.config.dependency: a
+svc.create.dependency.+: error 0
+svc.config.dependency: 
+svc.create.dependency.m11_probe_absent: error 0
+svc.config.dependency: m11_probe_absent
+svc.create.tag-without-group: error 87 tag 77
+svc.create.tag.0: error 0 tag is 0: no, is 77: no
+svc.create.tag.1: error 0 tag is 0: no, is 77: no
+svc.config.path: has the variable: no
+svc.control.0: error 87
+svc.control.1: error 1062
+svc.control.4: error 1062
+svc.control.5: error 87
+svc.control.11: error 87
+svc.control.12: error 87
+svc.control.13: error 87
+svc.control.14: error 87
+svc.control.15: error 87
+svc.control.16: error 87
+svc.control.96: error 1062
+svc.control.127: error 87
+svc.control.128: error 1062
+svc.control.255: error 1062
+svc.control.256: error 87
+svc.control.not-87: 1:1062 2:1062 3:1062 4:1062 6:1062 7:1062 8:1062 9:1062 10:1062 32:5 96:1062
+svc.control.96.right-0x1: error 5
+svc.control.96.right-0x2: error 5
+svc.control.96.right-0x4: error 5
+svc.control.96.right-0x8: error 5
+svc.control.96.right-0x10: error 1062
+svc.control.96.right-0x20: error 5
+svc.control.96.right-0x40: error 5
+svc.control.96.right-0x80: error 5
+svc.control.96.right-0x100: error 5
+svc.type-changed: this handle 0x20 another 0x20
+svc.type-changed: a later handle 0x20 its configuration 0x20
+svc.type-changed: listed as shared, 0x20
+svc.descriptor: O:SYG:SYD:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)
+svc.manager-descriptor: O:SYG:SYD:(A;;LCRPRC;;;HA)(A;;CC;;;AU)(A;;CCLCRPRC;;;IU)(A;;CCLCRPRC;;;SU)(A;;CCLCRPWPRC;;;SY)(A;;KA;;;BA)(A;;CC;;;AC)(A;;CC;;;S-1-15-3-1024-528118966-3876874398-709513571-1907873084-3598227634-3698730060-278077788-3990600205)
+svc.deleted.config: error 0
+svc.deleted.status: error 0
+svc.deleted.again: error 1072
+svc.deleted.change: error 1072
+svc.wait.timeout: 0 error 1460
+svc.wait.event: 0 error 1223
+svc.wait.stopped: 1 error 1
+svc.wait.no-state: 0 error 1460
+notify.stopped: 0
+notify.stopped.before-the-wait: status filled yes, state filled yes, event filled no, calls 0
+notify.stopped.after-the-wait: status 0 state 1 event 0x1 calls 1
+notify.callback-replaced: 0, the first called 0, the second 1
+notify.closed-before-the-wait: 0, closed yes, calls 0, buffer filled yes
+notify.two-of-a-handle: 0, then 0
+notify.stopped-asked.0: 0 calls 1
+notify.stopped-asked.1: 0 calls 0
+notify.delete-pending: 0 calls 1 event 0x200 type 0x10
+notify.of-a-deleted-one: 1072
+notify.version-7: 87
+notify.without-suffix: yes
+notify.created: 0
+notify.created.before-the-wait: status filled yes, event filled no, calls 0
+notify.created.after-the-wait: status 0 event 0x80 calls 1 names /m11_probe_made type 0x10 state 1
+notify.deleted: 0
+notify.deleted.after-the-wait: status 0 event 0x100 calls 1 names m11_probe_made type 0 state 1
+svc_dispatcher: access violation
+log.source.null: error 87
+log.source.empty: error 87
+log.open.null: error 87
+log.type.0x40: error 23
+log.type.3: error 23
+log.type.taken: 0 1 2 4 8 16
+log.type.0xffff: error 23
+log.null-string: error 87
+log.null-string.read: another record is the last
+log.own-handle: error 0
+log.own-handle.source: Application
+log.seek.past-the-end: error 87
+log.seek.0: error 87
+log.read.no-way: error 87
+log.read.both-ways: error 87
+log.strings.null: error 87
+log.data.null: error 1783
+log.backup.over-a-file: error 183
+log.notify: error 0
+log.notify.handle-closed: the event is set: no
+log.notify.no-event: error 6
+lsa.right.odd-length: 0xc000000d
+lsa.right.null-text: 0xc000000d
+lsa.private.store: 0
+lsa.private.other-case: 0, there: yes
+lsa.private.same-case: 0, there: yes
+lsa.private.delete: 0
+lsa.private.delete-again: 0xc0000034
+lsa.lookup.no-name: 0xc0000073
+lsa.lookup.no-name.0: name 0000270F use 8 domain 0
+lsa.lookup.no-name.1: name S-1-5-21-1-2-3-4 use 8 domain -1
+lsa.policy-descriptor: O:BAG:SYD:(D;;0x800;;;AN)(A;;0xf1fff;;;BA)(A;;0x20801;;;WD)(A;;0x801;;;AN)(A;;0x1000;;;LS)(A;;0x1000;;;NS)(A;;0x1000;;;S-1-5-17)(A;;0x801;;;AC)(A;;0x801;;;S-1-15-2-2)
+lsa.account.create: 0
+lsa.account.create-again: 0xc0000035
+lsa.account-descriptor: O:BAG:SYD:(A;;CCDCLCSWSDRCWDWO;;;BA)(A;;RC;;;WD)
+lsa.account.add-privilege: 0
+lsa.account.remove-all: 0
+lsa.account.there-without-privileges: 0
+lsa.account.system-access.0x8000: 0xc000000d
+lsa.account.system-access.1: 0
+lsa.delete: 0
+lsa.delete.policy: 0xc000000d
+lsa.delete.policy.still-opens: yes
+cred.write: error 0
+cred.read.m11_probe_target: error 0 name m11_probe_target
+cred.read.LegacyGeneric:target=m11_probe_target: error 0 name LegacyGeneric:target=m11_probe_target
+cred.read.M11_PROBE_TARGET: error 0 name m11_probe_target
+cred.write.with-namespace: error 0
+cred.write.with-namespace.blob: 1 bytes
+cred.delete: error 0
+cred.delete-again: error 1168
+cred.protect.5: error 0 type 1, size stored is the text's: yes
+cred.protect.5.no-room: error 122, the size is told: yes
+cred.unprotect.5: error 0 size 6 same yes
+cred.protect.32768: error 0 type 1, size stored is the text's: yes
+cred.protect.32768.no-room: error 122, the size is told: yes
+cred.unprotect.32768: error 0 size 32769 same yes
+cred.protect.70000: error 0 type 1, size stored is the text's: yes
+cred.protect.70000.no-room: error 122, the size is told: yes
+cred.unprotect.70000: error 0 size 70001 same yes
+crypt.salt.import: error 0
+crypt.salt.set: error 0
+crypt.salt.hash-session-key: yes, of the key alone yes, with the salt no
+crypt.size.wrapped: error 0 size 0xffffffff
+crypt.container-of-verify-context: error 0x8009000a
+crypt.unique-container-of-verify-context: error 0
+crypt.size.block.0xfffffff0: error 0 size 0
+crypt.size.block.0xfffffff5: error 0 size 0
+crypt.size.block.0xfffffffa: error 0 size 0
+crypt.size.block.0xffffffff: error 0 size 0
+crypt.container.backslash: error 0
+crypt.container.299-characters: error 0x8009001f
+sec.entries.null: 0 count 0 list NULL yes
+sec.entries.empty: 0 count 0 list NULL yes
+sec.rights.null-acl: 0 mask 0x3ffffff
+sec.rights.null-trustee: 0
+sec_rights_null_mask: access violation
+sec_audited_null: access violation
+sec.parts.of-an-empty-one: 1337 owner NULL no group NULL no entries 77 NULL no audits 77 NULL no
+sec.condition.0: error 0 size stored yes
+sec.condition.1: error 1337 size stored yes
+sec.condition.2: error 1336 size stored yes
+sec.condition.3: error 1336 size stored yes
+sec.source: 0
+sec.source.0: gap 5 name there, ends with a backslash yes
+sec.source.1: gap 5 name there, ends with a backslash yes
+sec.source.2: gap 5 name there, ends with a backslash yes
+sec.source.no-object: 2 gap -1 touched yes
+sec.object-type.0: 87
+sec.object-type.13: 87
+sec.object-type.14: 87
+sec.object-type.99: 87
+sec.key-name.CURRENT_CONFIG\Software: 87
+sec.key-name.machine\software: 0
+sec.key-name.USERS\.DEFAULT: 0
+sec.key-name.HKEY_LOCAL_MACHINE\SOFTWARE: 87
+sec.get.nowhere-to: 87
+sec.set.no-owner: 87
+sec.privilege.unknown: error 1313
+sec.privilege.lower-case: error 0 id 20
+sec.privilege.no-id: error 1313
+sec.privilege.null-name: error 1313
+sec_privilege_null_id: access violation
+sec_privilege_null_size: access violation
+sec.privilege.name-of-null: error 1780
+sec.trustee.name-of-a-sid: the SID's address yes, NULL no
+sec.trustee.impersonate: operation 1 multiple is the client yes form 0 type 0
+sec.trustee.multiple-pointer: 0
+sec.trustee.multiple: 1332
+sec.trustee.bad-form: 87
+sec.trustee.form-of-null: 2
+sec.tree.ansi: 120
+other.rename-key.null: 87
+other.profile: yes dock 0x1 name "Undocked Profile" guid of 38 characters, the same again yes
+other.text.negative-size: 0 tests 0x1104
+other.trace.code-99: 87
+other.trace.query-of-none: 4201
+other.trace.enable.0: 87
+other.trace.enable.none: 87
+svc.dependencies: [a] [b] [c] error 0
+svc.owner.O:BA: error 0, group error 0
+svc.owner.O:SY: error 1307, group error 0
+svc.owner.O:LS: error 1307, group error 0
+svc.owner.O:S-: error 1307, group error 0
+svc.dispatcher.0: error 1063
+svc.dispatcher.1: error 1056
+lsa.domain-policy.2: 0xc0000034
+lsa.domain-policy.3: 0xc0000034
+lsa.domain-policy.1: 0xc000000d
+lsa.domain-policy.9: 0xc000000d
+cred.written-with-namespace: read plainly as m11_probe_other
+cred.enumerated: m11_probe_other
+crypt.unique-of-verify-context: error 0, a string of the size told yes, empty yes
+crypt.container-size-of-verify-context: error 0x8009000a size 0
+crypt.container.special-0: error 0
+crypt.container.special-0.name: error 0 the same yes
+crypt.container.special-0.enumerated: yes
+crypt.container.special-1: error 0
+crypt.container.special-1.name: error 0 the same yes
+crypt.container.special-1.enumerated: yes
+sec.build.absolute.0-entries: 1338
+sec.build.relative.0-entries: 0
+sec.build.made: O:BAG:BAD:(A;;CC;;;WD)
+sec.build.absolute.1-entries: 1338
+sec.build.relative.1-entries: 0
+sec.build.made: O:BAG:BAD:(A;;DC;;;S-1-5-21-1-2-3-4)(A;;CC;;;WD)
+sec.acl-at-0: valid yes error 0, set entries 0
+sec.acl-at-1: valid no error 1336, set entries 87
+sec.acl-at-2: valid yes error 0, set entries 0
+sec.acl-at-3: valid no error 1336, set entries 87
+sec.acl-at-4: valid yes error 0, set entries 0
+sec.parts.empty.owner: 1337 touched no NULL no
+sec.parts.empty.group: 1337 touched no NULL no
+sec.parts.empty.access: 0 count 0 touched yes NULL yes
+sec.parts.empty.audit: 0 count 0 touched yes NULL yes
+sec.parts.no-lists.owner: 0 touched yes NULL no
+sec.parts.no-lists.group: 0 touched yes NULL no
+sec.parts.no-lists.access: 0 count 0 touched yes NULL yes
+sec.parts.no-lists.audit: 0 count 0 touched yes NULL yes
+sec.rights.null-both: 0 mask 0x3ffffff
+sec.rights.null-trustee: 0 mask 0
+sec.audited.null-acl: 0 masks 0 0
+sec.audited.null-trustee: 0 masks 0 0
+sec.privilege.display-of-null: error 1313
+more_display_size: access violation
+sec.client.0.sid: 0 entries 1 type 0 size 36
+sec.client.0.name: 0 entries 1 type 0 size 36
+sec.client.0.unknown: 0 entries 1 type 0 size 36
+sec.client.0.null-name: 0 entries 1 type 0 size 36
+sec.client.0.absent: 0 entries 1 type 0 size 36
+sec.client.1.sid: 0 entries 1 type 4 size 68
+sec.client.1.name: 0 entries 1 type 4 size 52
+sec.client.1.unknown: 1332
+sec.client.1.null-name: 0 entries 1 type 4 size 52
+sec.client.1.absent: 87
+sec.client.2.sid: 0 entries 1 type 0 size 36
+sec.client.2.name: 0 entries 1 type 0 size 36
+sec.client.2.unknown: 0 entries 1 type 0 size 36
+sec.client.2.null-name: 0 entries 1 type 0 size 36
+sec.client.2.absent: 0 entries 1 type 0 size 36
+sec.condition-text.12: error 1336 text (none)
+sec.condition-text.12.reserved: error 1336 text (none)
+sec.condition-text.11: error 0 text (@USER.a)
+sec.condition-text.4: error 805 text (none)
+sec.condition-text.0: error 87 text (none)
+sec.source.0.name: the directory so many levels above yes
+sec.source.1.name: the directory so many levels above yes
+sec.source.2.name: the directory so many levels above yes
+sec.source.no-object.0: gap -1 name NULL yes
+sec.source.no-object.1: gap -1 name NULL yes
+sec.source.no-object.2: gap -1 name NULL yes
+sec.source.no-object.3: gap 1431655765 name NULL no
+logon.type-2.provider-0: error 1326
+logon.type-2.provider-3: error 1326
+logon.type-2.provider-4: error 87
+logon.type-1.provider-0: error 87
+logon.type-6.provider-0: error 87
+logon.type-10.provider-0: error 87
+logon.type-3.provider-0: error 1326
+logon.null-user: error 87
+logon.null-user.bad-type: error 87
+logon.process.flags-0: error 1326
+logon.process.flags-1: error 1326
+logon.process.flags-2: error 2
+logon.process.flags-3: error 2
+logon.process.flags-4: error 87
+logon.process.nothing: error 87
+logon.process.no-user: error 1326
+logon.as-user.null-token: error 2
+logon.as-user.bad-token: error 2
+logon.with-token.null-token: error 1326
+more_logon_null_token: access violation
+logon.process.no-startup: error 1326
+logon.process.no-info: error 1326
+encrypt.read-only: error 6009
+encrypt.status.read-only: error 0 status 8
+encrypt.none: error 5
+encrypt.null: error 87
+decrypt.none: error 2
+decrypt.reserved: error 2
+encrypt.status.none: error 2
+encrypt.status.null: error 87
+other.profile.null: error 87
+other.audit-service: error 1314
+more_instances: access violation
+svc.other-computer: error 1722
+log.other-computer: error 1722
+lsa.other-computer: 0xc0020017
+lsa.open-sce: 0xc0000061
+sec.privilege.other-computer: error 1722
+done

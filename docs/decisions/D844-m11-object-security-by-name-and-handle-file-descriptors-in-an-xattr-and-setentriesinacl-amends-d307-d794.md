@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-13
 - **Milestone:** M11
-- **Amended by:** D937, D951, D1401
+- **Amended by:** D937, D951, D1401, D1421
 - **Superseded by:** —
 
 minwine implements `GetNamedSecurityInfoA/W`, `GetSecurityInfo`,
