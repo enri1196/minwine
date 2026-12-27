@@ -81,7 +81,7 @@ impl Local {
         Ok(match units {
             [b'A'..=b'Z', b':', 0, ..] => Local::Drive,
             [b'A'..=b'Z', b':', ..] => Local::OnDrive,
-            [b'L', b'P', b'T', 1..] | [b'C', b'O', b'M', 1..] => Local::Port,
+            [b'L', b'P', b'T', 1..=u8::MAX] | [b'C', b'O', b'M', 1..=u8::MAX] => Local::Port,
             _ => Local::Other,
         })
     }
