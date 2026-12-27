@@ -743,7 +743,88 @@ static void unload(void) {
 
 // ------------------------------------------------------------ the parts
 
+// ------------------------------------------------------------ PROPVARIANTs
+
+static PROPVARIANT texts(const BSTR *b, int n) {
+    PROPVARIANT v = {.vt = VT_VECTOR | VT_VARIANT};
+    v.capropvar.cElems = n;
+    v.capropvar.pElems = CoTaskMemAlloc(n * sizeof *v.capropvar.pElems);
+    for (int i = 0; i < n; i++) v.capropvar.pElems[i] = (PROPVARIANT){.vt = VT_BSTR, .bstrVal = b[i]};
+    return v;
+}
+static int is_text(BSTR b, BSTR not, const WCHAR *want) {
+    return b && b != not && SysStringByteLen(b) == 2 * wcslen(want) && !memcmp(b, want, 2 * wcslen(want) + 2);
+}
+/// A BSTR is copied up to its first NUL, and an odd last byte becomes a unit
+/// (native run D9, 52177297165), wherever it is.
+static void variant_texts(void) {
+    const BSTR b[] = {SysAllocStringLen(L"a\0b", 3), SysAllocStringByteLen("abc", 3), SysAllocStringLen(L"", 0), NULL};
+    static const WCHAR *const want[] = {L"a", L"\x6261\x0063", L"", NULL};
+    PROPVARIANT s, d;
+    int one = 1, inside = 1, listed = 1;
+    for (int i = 0; i < 4; i++) {
+        s = (PROPVARIANT){.vt = VT_BSTR, .bstrVal = b[i]};
+        one &= PropVariantCopy(&d, &s) == S_OK && (want[i] ? is_text(d.bstrVal, b[i], want[i]) : !d.bstrVal);
+        PropVariantClear(&d);
+    }
+    s = texts(b, 4);
+    one &= PropVariantCopy(&d, &s) == S_OK;
+    for (int i = 0; i < 3; i++) inside &= is_text(d.capropvar.pElems[i].bstrVal, b[i], want[i]);
+    PropVariantClear(&d);
+    s = (PROPVARIANT){.vt = VT_VECTOR | VT_BSTR, .cabstr = {4, (BSTR *)b}};
+    one &= PropVariantCopy(&d, &s) == S_OK;
+    for (int i = 0; i < 3; i++) listed &= is_text(d.cabstr.pElems[i], b[i], want[i]);
+    PropVariantClear(&d);
+    expect("copied-to-the-nul", one);
+    expect("in-a-variant", inside);
+    expect("in-a-vector", listed);
+}
+static HRESULT copy_over(PROPVARIANT *d, PROPVARIANT s, int *kept) {
+    PROPVARIANT was;
+    memset(d, 0xCC, sizeof *d), was = *d;
+    HRESULT hr = PropVariantCopy(d, &s);
+    *kept = !memcmp(d, &was, sizeof was);
+    return hr;
+}
+/// A type PROPVARIANT has not is refused, and the destination stays; what was
+/// copied before it is let go; clearing takes all and tells of it (run D9).
+static void variant_types(void) {
+    PROPVARIANT d, v = {.vt = 0x7FFF};
+    int kept;
+    result("unknown", copy_over(&d, v, &kept), DISP_E_BADVARTYPE);
+    expect("unknown-stays", kept);
+    v.vt = VT_VARIANT;
+    result("variant", copy_over(&d, v, &kept), STG_E_INVALIDPARAMETER);
+    expect("variant-stays", kept);
+    v = (PROPVARIANT){.vt = VT_BLOB, .blob = {5, NULL}};
+    result("blob-without-bytes", copy_over(&d, v, &kept), STG_E_INVALIDPARAMETER);
+    expect("blob-stays", kept);
+    static LONG some[2] = {1, 2};
+    v = (PROPVARIANT){.vt = VT_VECTOR | VT_I4, .cal = {0, some}};
+    result("vector-of-none", copy_over(&d, v, &kept), S_OK);
+    expect("no-block-for-it", !d.cal.pElems);
+    v = (PROPVARIANT){.vt = VT_BYREF | VT_LPWSTR};
+    result("reference-to-a-string", copy_over(&d, v, &kept), DISP_E_BADVARTYPE);
+    v = (PROPVARIANT){.vt = VT_ARRAY | VT_I8, .parray = SafeArrayCreateVector(VT_I8, 0, 2)};
+    result("array-of-64-bits", copy_over(&d, v, &kept), S_OK);
+    expect("another-array", d.parray && d.parray != v.parray);
+    result("array-cleared", PropVariantClear(&d), S_OK);
+    PropVariantClear(&v);
+
+    v = texts((BSTR[3]){0}, 3);
+    for (int i = 0; i < 3; i++) v.capropvar.pElems[i] = (PROPVARIANT){.vt = VT_UNKNOWN, .punkVal = U(&one)};
+    v.capropvar.pElems[1] = (PROPVARIANT){.vt = 0x7FFF};
+    one.count = 3;
+    result("vector-with-one", copy_over(&d, v, &kept), DISP_E_BADVARTYPE);
+    expect("vector-stays", kept);
+    expect("first-copy-let-go", one.count == 3);
+    result("vector-cleared", PropVariantClear(&v), STG_E_INVALIDPARAMETER);
+    expect("all-let-go", one.count == 1 && v.vt == VT_EMPTY);
+}
+
 static const Part parts[] = {
+    {"variant-texts", variant_texts, 0},
+    {"variant-types", variant_types, 0},
     {"crash-in-register", crash_in_register, 0},
     {"addref-registers", addref_registers, 1},
     {"many-classes", many_classes, 0},

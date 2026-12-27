@@ -214,11 +214,12 @@ static void propvariant_copy(void) {
                            wcscmp(d.pwszVal, L"clair") == 0);
     PropVariantClear(&d);
     PropVariantClear(&s);
-    // VT_BSTR with an embedded NUL
+    // VT_BSTR with an embedded NUL: Windows copies up to it (native runs B18,
+    // 52176390013, and D9, 52177297165; D1487)
     s.vt = VT_BSTR;
     s.bstrVal = SysAllocStringLen(L"a\0b", 3);
     check("pv-bstr", copy(&d, &s) == S_OK && d.vt == VT_BSTR && d.bstrVal != s.bstrVal &&
-                         SysStringLen(d.bstrVal) == 3 && memcmp(d.bstrVal, L"a\0b", 6) == 0);
+                         SysStringLen(d.bstrVal) == 1 && memcmp(d.bstrVal, L"a", 4) == 0);
     PropVariantClear(&d);
     PropVariantClear(&s);
     // VT_CLSID
@@ -269,8 +270,7 @@ static void propvariant_copy(void) {
     check("pv-i4", copy(&d, &s) == S_OK && d.vt == VT_I4 && d.lVal == -5);
     s.vt = 0x7FFF;
     hr = copy(&d, &s);
-    check("pv-unknown-type", FAILED(hr));
-    observe("pv-unknown-type-hr", hr, d.vt);
+    check("pv-unknown-type", hr == DISP_E_BADVARTYPE && d.vt == VT_I4 && d.lVal == -5);
 }
 
 // ------------------------------------------------------------ shell32

@@ -2823,6 +2823,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   objects; a thread can register, marshal, unmarshal or disconnect while others do; an apartment that ends
   answers the calls it still gets; the free-threaded marshaler's data holds the references Windows' does; a
   class object can be revoked only by its own apartment, and a thread's error object goes with its apartment.
+  `PropVariantCopy` and `PropVariantClear` answer as Windows' for each type (D1487).
   Cases `m11_typed_combase`, `m11_typed_object` and their 32-bit twins.
 - COM's storages, property sets, monikers, data cache, clipboard and embedded objects (ole32; D1482 to D1486), in both
   widths: two threads can use one stream, set, table or cache; a program's own site, sink, stream or drop target may

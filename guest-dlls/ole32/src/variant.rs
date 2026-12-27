@@ -159,6 +159,15 @@ fn elements(t: u16, p: GuestPtr<u8>, n: u64, stride: u64, depth: u32) -> Result<
     Ok(v)
 }
 
+/// The plan for a type a property set may hold: no array of 64-bit integers or
+/// of records ([MS-OLEPS] 2.15).
+fn stored(t: u16) -> Option<pv::Plan> {
+    pv::plan(t).filter(|plan| match plan {
+        pv::Plan::SafeArray => !matches!(t & 0xFFF, pv::VT_I8 | pv::VT_UI8 | pv::VT_RECORD),
+        _ => t & pv::VT_BYREF == 0,
+    })
+}
+
 const VT_DISPATCH: u16 = 9;
 const VT_UNKNOWN: u16 = 13;
 const ERROR_INVALID_DATA: u32 = 13;
@@ -173,7 +182,7 @@ pub fn value_of(var: GuestPtr<PropVariant>, places: &dyn Elements, depth: u32) -
     if matches!(t, VT_DISPATCH | VT_UNKNOWN) {
         return Err(hr::from_win32(ERROR_INVALID_DATA));
     }
-    let plan = pv::plan(t).filter(|_| depth <= MAX_DEPTH && t & pv::VT_BYREF == 0).ok_or(UNSUPPORTED)?;
+    let plan = stored(t).filter(|_| depth <= MAX_DEPTH).ok_or(UNSUPPORTED)?;
     let count = nt_types::wide(v.value) as u32;
     let data = GuestPtr::<u8>::new(nt_types::wide(v.data));
     let pointer = GuestPtr::<u8>::new(nt_types::wide(v.value));
@@ -311,7 +320,7 @@ fn put(v: &Val, var: GuestPtr<PropVariant>, places: &dyn Elements) -> Result<(),
             put_elements(*t, list, first, size)?;
         }
         Value::Array(t, bounds, list) => {
-            if pv::plan(v.vt()).is_none() {
+            if stored(v.vt()).is_none() {
                 return Err(UNSUPPORTED);
             }
             let array = new_array(*t, bounds)?;
