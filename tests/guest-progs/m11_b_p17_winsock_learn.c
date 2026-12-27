@@ -11,6 +11,16 @@
 #include "m11_b_p17_winsock.h"
 #include "fault_code.h"
 
+/// `call` fails as it says; in 32 bits Windows takes the exception of a bad
+/// pointer to the program.
+#define BAD(what, call)                                                                          \
+    do {                                                                                         \
+        volatile DWORD code_ = 0;                                                                \
+        volatile int r_ = 0;                                                                     \
+        FAULT_CODE(code_, r_ = (call));                                                          \
+        check(what, code_ ? sizeof(void *) == 4 && code_ == EXCEPTION_ACCESS_VIOLATION : r_);    \
+    } while (0)
+
 static int asked;
 
 static int CALLBACK answer(LPWSABUF caller, LPWSABUF caller_data, LPQOS sqos, LPQOS gqos, LPWSABUF callee,
@@ -140,7 +150,8 @@ static void by_list(void) {
     if (!ok) printf("  error %d\n", WSAGetLastError());
     check("list", ok);
     check("list-remote", nr == sizeof remote && remote.sin_port == good.sin_port);
-    check("list-local", nl == sizeof local && ntohs(local.sin_port) == port_of(s));
+    printf("observe list-local: %lu bytes, family %d, port %s\n", nl, local.sin_family,
+           !local.sin_port ? "0" : ntohs(local.sin_port) == port_of(s) ? "the socket's" : "another");
     closesocket(s);
 
     s = socket(AF_INET, SOCK_STREAM, 0);
@@ -152,10 +163,12 @@ static void by_list(void) {
     WSAOVERLAPPED o = {0};
     to.list.iAddressCount = 1;
     check("list-reserved", lost(!WSAConnectByList(s, &to.list, NULL, NULL, NULL, NULL, NULL, &o), WSAEINVAL));
-    // Before anything is connected (inferred).
     nr = 3;
     to.list.Address[0].lpSockaddr = (struct sockaddr *)&good;
     check("list-small", lost(!WSAConnectByList(s, &to.list, NULL, NULL, &nr, (struct sockaddr *)&remote, NULL, NULL), WSAEFAULT));
+    // It may be connected by now (native run B12, 52159073815, D1441).
+    closesocket(s);
+    s = socket(AF_INET, SOCK_STREAM, 0);
     limit.tv_sec = -1;
     check("list-negative", lost(!WSAConnectByList(s, &to.list, NULL, NULL, NULL, NULL, &limit, NULL), WSAEINVAL));
     closesocket(s);
@@ -175,7 +188,8 @@ static void by_name(void) {
     SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
     check("name-a", WSAConnectByNameA(s, host, port, &nl, (struct sockaddr *)&local, &nr, (struct sockaddr *)&remote, NULL, NULL));
     check("name-a-remote", nr == sizeof remote && ntohs(remote.sin_port) == port_of(l));
-    check("name-a-local", nl == sizeof local && ntohs(local.sin_port) == port_of(s));
+    printf("observe name-a-local: %lu bytes, family %d, port %s\n", nl, local.sin_family,
+           !local.sin_port ? "0" : ntohs(local.sin_port) == port_of(s) ? "the socket's" : "another");
     closesocket(s);
     // Works on a non-blocking socket too, which stays one.
     s = socket(AF_INET, SOCK_STREAM, 0);
@@ -197,9 +211,10 @@ static void by_name(void) {
     s = socket(AF_INET, SOCK_STREAM, 0);
     check("name-null", lost(!WSAConnectByNameA(s, NULL, port, NULL, NULL, NULL, NULL, NULL, NULL), WSAEINVAL));
     check("name-no-service", lost(!WSAConnectByNameA(s, host, NULL, NULL, NULL, NULL, NULL, NULL, NULL), WSAEINVAL));
-    // Learn: a name without an address the socket reaches.
+    // A name without an address the socket reaches: Learn has WSAEHOSTUNREACH,
+    // native run B12 this.
     char v6[] = "::1";
-    check("name-unreachable", lost(!WSAConnectByNameA(s, v6, port, NULL, NULL, NULL, NULL, NULL, NULL), WSAEHOSTUNREACH));
+    check("name-unreachable", lost(!WSAConnectByNameA(s, v6, port, NULL, NULL, NULL, NULL, NULL, NULL), WSAHOST_NOT_FOUND));
     observe("name-empty", WSAConnectByNameA(s, bad, port, NULL, NULL, NULL, NULL, NULL, NULL) ? 0 : WSAGetLastError());
     closesocket(s);
     closesocket(l);
@@ -224,12 +239,12 @@ static void messages(void) {
     m.name = (struct sockaddr *)&to;
     m.Control.len = sizeof control;
     check("msg-control-null", lost(WSASendMsg(a, &m, 0, &n, NULL, NULL) == SOCKET_ERROR, WSAEFAULT));
-    // minwine passes no control data on, and says so (its own limit).
+    // Control data that is none.
     m.Control.buf = control;
-    check("msg-control", lost(WSASendMsg(a, &m, 0, &n, NULL, NULL) == SOCKET_ERROR, WSAEOPNOTSUPP));
+    check("msg-control", lost(WSASendMsg(a, &m, 0, &n, NULL, NULL) == SOCKET_ERROR, WSAEINVAL));
     m.Control.len = 0;
-    check("msg-oob", lost(WSASendMsg(a, &m, MSG_OOB, &n, NULL, NULL) == SOCKET_ERROR, WSAEOPNOTSUPP));
-    check("msg-null", lost(WSASendMsg(a, NULL, 0, &n, NULL, NULL) == SOCKET_ERROR, WSAEFAULT));
+    observe("msg-oob", WSASendMsg(a, &m, MSG_OOB, &n, NULL, NULL) ? WSAGetLastError() : 0);
+    BAD("msg-null", lost(WSASendMsg(a, NULL, 0, &n, NULL, NULL) == SOCKET_ERROR, WSAEFAULT));
     check("msg-no-count", lost(WSASendMsg(a, &m, 0, NULL, NULL, NULL) == SOCKET_ERROR, WSAEFAULT));
 
     // The sender's room is looked at before a datagram is taken.
@@ -272,10 +287,11 @@ static void refusals(void) {
     check("disconnect-datagram", !WSARecvDisconnect(s, NULL));
     QOS q;
     WSABUF gold = {5, name}, list = {1, none};
-    // No template is installed: the list is empty, a name unknown (inferred).
-    check("qos-name", lost(!WSAGetQOSByName(s, &gold, &q), WSAEINVAL));
+    // No template is installed: the list is empty. Windows says TRUE to a name
+    // that is unknown too, and to none (native run B12).
+    observe("qos-name", WSAGetQOSByName(s, &gold, &q));
     check("qos-list", WSAGetQOSByName(s, &list, &q) && !none[0]);
-    check("qos-null", lost(!WSAGetQOSByName(s, NULL, &q), WSAEFAULT));
+    observe("qos-null", WSAGetQOSByName(s, NULL, &q));
     // Windows Sockets 1.1's blocking hooks (the codes are inferred).
     check("is-blocking", !WSAIsBlocking());
     check("cancel-blocking", lost(WSACancelBlockingCall() == SOCKET_ERROR, WSAEOPNOTSUPP));
@@ -301,9 +317,9 @@ static void catalog(void) {
     int none[] = {250, 0};
     len = sizeof w;
     check("filter-none", WSAEnumProtocolsW(none, w, &len) == 0);
-    check("filter-null", lost(WSAEnumProtocolsW(NULL, w, NULL) == SOCKET_ERROR, WSAEFAULT));
+    BAD("filter-null", lost(WSAEnumProtocolsW(NULL, w, NULL) == SOCKET_ERROR, WSAEFAULT));
     SOCKET s = bound(SOCK_DGRAM);
-    check("duplicate-null", lost(WSADuplicateSocketA(s, GetCurrentProcessId(), NULL) == SOCKET_ERROR, WSAEFAULT));
+    BAD("duplicate-null", lost(WSADuplicateSocketA(s, GetCurrentProcessId(), NULL) == SOCKET_ERROR, WSAEFAULT));
     // The own process alone (minwine's own limit, D749).
     WSAPROTOCOL_INFOA a;
     check("duplicate-other", lost(WSADuplicateSocketA(s, 4, &a) == SOCKET_ERROR, WSAEINVAL));

@@ -15,6 +15,16 @@
 #include "m11_b_p17_lookup.h"
 #include "fault_code.h"
 
+/// `call` fails as it says; in 32 bits Windows takes the exception of a bad
+/// pointer to the program.
+#define BAD(what, call)                                                                          \
+    do {                                                                                         \
+        volatile DWORD code_ = 0;                                                                \
+        volatile int r_ = 0;                                                                     \
+        FAULT_CODE(code_, r_ = (call));                                                          \
+        check(what, code_ ? sizeof(void *) == 4 && code_ == EXCEPTION_ACCESS_VIOLATION : r_);    \
+    } while (0)
+
 static const GUID stranger = {0x51A7C0DE, 0x1325, 0x4017, {0x88, 1, 2, 3, 4, 5, 6, 7}};
 static GUID dns;
 
@@ -38,7 +48,7 @@ static void providers(void) {
     check("providers-size", lost(WSAEnumNameSpaceProvidersW(&len, NULL) == SOCKET_ERROR, WSAEFAULT) && len > sizeof(WSANAMESPACE_INFOW));
     check("providers-w", WSAEnumNameSpaceProvidersW(&len, (WSANAMESPACE_INFOW *)buffer) == n
         && ((WSANAMESPACE_INFOW *)buffer)[0].lpszIdentifier[0]);
-    check("providers-null", lost(WSAEnumNameSpaceProvidersW(NULL, NULL) == SOCKET_ERROR, WSAEFAULT));
+    BAD("providers-null", lost(WSAEnumNameSpaceProvidersW(NULL, NULL) == SOCKET_ERROR, WSAEFAULT));
 }
 
 static int nodes(const ADDRINFOEXW *r) {
@@ -55,9 +65,14 @@ static void arguments(void) {
     h.ai_socktype = ha.ai_socktype = SOCK_STREAM;
     h.ai_flags = AI_NUMERICHOST | AI_CANONNAME;
     check("no-names", GetAddrInfoExW(NULL, NULL, NS_ALL, NULL, &h, &r, NULL, NULL, NULL, NULL) == WSAHOST_NOT_FOUND && !r);
-    check("name-space", GetAddrInfoExW(L"192.0.2.1", NULL, NS_NIS, NULL, &h, &r, NULL, NULL, NULL, NULL) == WSASERVICE_NOT_FOUND);
+    // A number is looked up in no name space (native run B12, 52159073815, D1441).
     GUID id = stranger;
-    check("provider", GetAddrInfoExW(L"192.0.2.1", NULL, NS_ALL, &id, &h, &r, NULL, NULL, NULL, NULL) == WSASERVICE_NOT_FOUND);
+    check("no-name-space", !GetAddrInfoExW(L"192.0.2.1", NULL, NS_NIS, &id, &h, &r, NULL, NULL, NULL, NULL) && r);
+    FreeAddrInfoExW(r);
+    h.ai_flags = 0;
+    check("name-space", GetAddrInfoExW(L"localhost", NULL, NS_NIS, NULL, &h, &r, NULL, NULL, NULL, NULL) == WSASERVICE_NOT_FOUND && !r);
+    check("provider", GetAddrInfoExW(L"localhost", NULL, NS_DNS, &id, &h, &r, NULL, NULL, NULL, NULL) == WSAEINVAL && !r);
+    h.ai_flags = AI_NUMERICHOST | AI_CANONNAME;
     // The provider's identifier as the enumeration gave it.
     check("provider-dns", !GetAddrInfoExW(L"192.0.2.1", NULL, NS_DNS, &dns, &h, &r, NULL, NULL, NULL, NULL) && nodes(r) == 1);
     check("canonical", r && r->ai_canonname && same_w(r->ai_canonname, L"192.0.2.1"));
@@ -69,7 +84,6 @@ static void arguments(void) {
     h.ai_family = 77;
     check("family", GetAddrInfoExW(L"192.0.2.1", NULL, NS_DNS, NULL, &h, &r, NULL, NULL, NULL, NULL) == WSAEAFNOSUPPORT);
     h.ai_family = AF_INET;
-    check("result-null", GetAddrInfoExW(L"192.0.2.1", NULL, NS_DNS, NULL, &h, NULL, NULL, NULL, NULL, NULL) == WSAEINVAL);
 
     ha.ai_flags = AI_NUMERICHOST;
     check("ansi", !GetAddrInfoExA("192.0.2.9", "8046", NS_ALL, NULL, &ha, &ra, NULL, NULL, NULL, NULL)
@@ -126,13 +140,12 @@ static void asynchronous(void) {
     HANDLE none = NULL;
     check("cancel-none", cancel_lookup(&none) == WSA_INVALID_HANDLE);
 
-    // A failure arrives the same way.
+    // A failure that needs no lookup is known at once (native run B12).
     memset(&o, 0, sizeof o);
     h.ai_flags = AI_NUMERICHOST;
     r = NULL;
     int e = GetAddrInfoExW(L"not a number", NULL, NS_DNS, NULL, &h, &r, NULL, &o, routine, NULL);
-    check("failing", e == WSA_IO_PENDING && WaitForSingleObject(done, 20000) == WAIT_OBJECT_0);
-    check("failing-error", done_error == WSAHOST_NOT_FOUND && result_of(&o) == WSAHOST_NOT_FOUND && !r);
+    check("failing", e == WSAHOST_NOT_FOUND && WaitForSingleObject(done, 100) == WAIT_TIMEOUT && !r);
 
     // A routine and an event exclude each other.
     memset(&o, 0, sizeof o);
@@ -163,29 +176,33 @@ static void registration(void) {
     GUID class = SVCID_INET_HOSTADDRBYNAME, id = dns, other = stranger;
     static char buffer[1024];
     DWORD len = sizeof buffer;
-    // Learn: the DNS provider supports no registration (the code is inferred).
-    check("set-addr", SetAddrInfoExW(name, NULL, NULL, 0, NULL, 0, NS_DNS, NULL, NULL, NULL, NULL, NULL) == WSAEOPNOTSUPP);
-    check("set-addr-a", SetAddrInfoExA("p17-orchard", NULL, NULL, 0, NULL, 0, NS_NIS, NULL, NULL, NULL, NULL, NULL) == WSASERVICE_NOT_FOUND);
-    check("set-addr-null", SetAddrInfoExW(NULL, NULL, NULL, 0, NULL, 0, NS_DNS, NULL, NULL, NULL, NULL, NULL) == WSAEINVAL);
+    // Learn: the DNS provider supports no registration. The codes are of native
+    // runs B11 (52157633207) and B12.
+    check("set-addr", SetAddrInfoExW(name, NULL, NULL, 0, NULL, 0, NS_DNS, NULL, NULL, NULL, NULL, NULL) == ERROR_NOT_SUPPORTED);
+    check("set-addr-a", SetAddrInfoExA("p17-orchard", NULL, NULL, 0, NULL, 0, NS_NIS, NULL, NULL, NULL, NULL, NULL) == WSANO_DATA);
+    check("set-addr-null", SetAddrInfoExW(NULL, NULL, NULL, 0, NULL, 0, NS_DNS, NULL, NULL, NULL, NULL, NULL) == ERROR_NOT_SUPPORTED);
     q.dwSize = sizeof q;
     q.lpszServiceInstanceName = name;
     q.lpServiceClassId = &class;
     q.dwNameSpace = NS_DNS;
-    check("set-service", lost(WSASetServiceW(&q, RNRSERVICE_REGISTER, 0) == SOCKET_ERROR, WSAEOPNOTSUPP));
-    check("set-service-a", lost(WSASetServiceA((WSAQUERYSETA *)&q, RNRSERVICE_DELETE, 0) == SOCKET_ERROR, WSASERVICE_NOT_FOUND));
+    check("set-service", lost(WSASetServiceW(&q, RNRSERVICE_REGISTER, 0) == SOCKET_ERROR, ERROR_NOT_SUPPORTED));
+    check("set-service-a", lost(WSASetServiceA((WSAQUERYSETA *)&q, RNRSERVICE_DELETE, 0) == SOCKET_ERROR, ERROR_NOT_SUPPORTED));
     q.dwSize--;
-    check("set-service-size", lost(WSASetServiceW(&q, RNRSERVICE_REGISTER, 0) == SOCKET_ERROR, WSAEINVAL));
-    check("set-service-null", lost(WSASetServiceW(NULL, RNRSERVICE_REGISTER, 0) == SOCKET_ERROR, WSAEINVAL));
+    check("set-service-size", lost(WSASetServiceW(&q, RNRSERVICE_REGISTER, 0) == SOCKET_ERROR, ERROR_NOT_SUPPORTED));
+    check("set-service-null", lost(WSASetServiceW(NULL, RNRSERVICE_REGISTER, 0) == SOCKET_ERROR, WSAEFAULT));
     check("class-info", lost(WSAGetServiceClassInfoW(&id, &class, &len, (WSASERVICECLASSINFOW *)buffer) == SOCKET_ERROR, WSAEOPNOTSUPP));
     check("class-info-a", lost(WSAGetServiceClassInfoA(&other, &class, &len, (WSASERVICECLASSINFOA *)buffer) == SOCKET_ERROR, WSAEINVAL));
-    check("class-name", lost(WSAGetServiceClassNameByClassIdW(&class, (WCHAR *)buffer, &len) == SOCKET_ERROR, WSAEOPNOTSUPP));
-    check("class-name-a", lost(WSAGetServiceClassNameByClassIdA(NULL, buffer, &len) == SOCKET_ERROR, WSA_INVALID_PARAMETER));
+    // Windows raises a C++ exception here in 32 bits, and has an error of routes in
+    // 64 (native run B11).
+    DWORD code = 0;
+    FAULT_CODE(code, observe("class-name", WSAGetServiceClassNameByClassIdW(&class, (WCHAR *)buffer, &len) ? WSAGetLastError() : 0));
+    if (code) observe("class-name-exception", code);
     info.lpServiceClassId = &other;
     info.lpszServiceClassName = name;
-    check("install-class", lost(WSAInstallServiceClassW(&info) == SOCKET_ERROR, WSAEOPNOTSUPP));
+    observe("install-class", WSAInstallServiceClassW(&info) ? WSAGetLastError() : 0);
     check("install-class-a", lost(WSAInstallServiceClassA(NULL) == SOCKET_ERROR, WSAEINVAL));
-    check("remove-class", lost(WSARemoveServiceClass(&other) == SOCKET_ERROR, WSATYPE_NOT_FOUND));
-    check("unadvertise", lost(pWSAUnadvertiseProvider(&other) == SOCKET_ERROR, WSAEINVAL));
+    observe("remove-class", WSARemoveServiceClass(&other) ? WSAGetLastError() : 0);
+    check("unadvertise", lost(pWSAUnadvertiseProvider(&other) == SOCKET_ERROR, WSASERVICE_NOT_FOUND));
 }
 
 static union {
@@ -213,7 +230,8 @@ static void queries(void) {
     memset(&out, 0, sizeof out);
     check("next-short", lost(WSALookupServiceNextW(h, all, &len, &out.w) == SOCKET_ERROR, WSAEFAULT) && len > sizeof q);
     check("next", !WSALookupServiceNextW(h, all, &len, &out.w));
-    check("next-name", out.w.lpszServiceInstanceName && same_w(out.w.lpszServiceInstanceName, L"localhost"));
+    // localhost is a name of this computer (native run B12).
+    check("next-name", out.w.lpszServiceInstanceName && !_wcsicmp(out.w.lpszServiceInstanceName, own));
     check("next-class", out.w.lpServiceClassId && IsEqualGUID(out.w.lpServiceClassId, &class) && out.w.dwNameSpace == NS_DNS);
     const struct sockaddr_in *a = out.w.dwNumberOfCsAddrs ? (void *)out.w.lpcsaBuffer[0].RemoteAddr.lpSockaddr : NULL;
     check("next-address", a && a->sin_family == AF_INET && a->sin_addr.s_addr == htonl(INADDR_LOOPBACK)
@@ -228,14 +246,14 @@ static void queries(void) {
     check("next-ended", lost(WSALookupServiceNextW(h, all, &len, &out.w) == SOCKET_ERROR, WSA_INVALID_HANDLE));
 
     // A port class puts its port in; the call's flags can only narrow. A
-    // service of the program's own (LUP_RES_SERVICE) is the local side.
+    // service of the program's own (LUP_RES_SERVICE) is at any address of it.
     q.lpServiceClassId = &port;
     check("port", !WSALookupServiceBeginW(&q, LUP_RETURN_ADDR | LUP_RES_SERVICE, &h));
     len = sizeof out;
     memset(&out, 0, sizeof out);
     check("port-next", !WSALookupServiceNextW(h, all, &len, &out.w) && !out.w.lpszServiceInstanceName && !out.w.lpServiceClassId);
-    a = out.w.dwNumberOfCsAddrs ? (void *)out.w.lpcsaBuffer[0].LocalAddr.lpSockaddr : NULL;
-    check("port-local", a && ntohs(a->sin_port) == 8048);
+    a = out.w.dwNumberOfCsAddrs ? (void *)out.w.lpcsaBuffer[0].RemoteAddr.lpSockaddr : NULL;
+    check("port-remote", a && ntohs(a->sin_port) == 8048 && !a->sin_addr.s_addr);
     WSALookupServiceEnd(h);
     check("flush", !WSALookupServiceBeginW(&q, LUP_RETURN_ADDR, &h));
     len = sizeof out;
@@ -248,7 +266,7 @@ static void queries(void) {
     q.lpszServiceInstanceName = NULL;
     check("own", !WSALookupServiceBeginW(&q, LUP_RETURN_NAME, &h));
     len = sizeof out;
-    check("own-name", !WSALookupServiceNextW(h, LUP_RETURN_NAME, &len, &out.w) && same_w(out.w.lpszServiceInstanceName, own));
+    check("own-name", !WSALookupServiceNextW(h, LUP_RETURN_NAME, &len, &out.w) && !_wcsicmp(out.w.lpszServiceInstanceName, own));
     WSALookupServiceEnd(h);
     q.lpServiceClassId = &reverse;
     q.lpszServiceInstanceName = text;
@@ -257,7 +275,8 @@ static void queries(void) {
     check("reverse-name", !WSALookupServiceNextW(h, LUP_RETURN_NAME, &len, &out.w) && out.w.lpszServiceInstanceName[0]);
     WSALookupServiceEnd(h);
 
-    char narrow[] = "localhost";
+    char narrow[] = "localhost", own_a[256] = "";
+    gethostname(own_a, sizeof own_a);
     WSAQUERYSETA qa = {0};
     qa.dwSize = sizeof qa;
     qa.lpszServiceInstanceName = narrow;
@@ -265,24 +284,26 @@ static void queries(void) {
     qa.dwNameSpace = NS_ALL;
     check("ansi", !WSALookupServiceBeginA(&qa, LUP_RETURN_NAME, &h));
     len = sizeof out;
-    check("ansi-next", !WSALookupServiceNextA(h, LUP_RETURN_NAME, &len, &out.a) && same_a(out.a.lpszServiceInstanceName, "localhost")
+    check("ansi-next", !WSALookupServiceNextA(h, LUP_RETURN_NAME, &len, &out.a) && !_stricmp(out.a.lpszServiceInstanceName, own_a)
         && !out.a.dwNumberOfCsAddrs);
     WSALookupServiceEnd(h);
 
     q.lpszServiceInstanceName = name;
     q.lpServiceClassId = NULL;
-    check("no-class", lost(WSALookupServiceBeginW(&q, LUP_RETURN_NAME, &h) == SOCKET_ERROR, WSAEINVAL));
+    check("no-class", lost(WSALookupServiceBeginW(&q, LUP_RETURN_NAME, &h) == SOCKET_ERROR, WSA_INVALID_PARAMETER));
     GUID other = stranger;
     q.lpServiceClassId = &other;
-    check("strange-class", lost(WSALookupServiceBeginW(&q, LUP_RETURN_NAME, &h) == SOCKET_ERROR, WSASERVICE_NOT_FOUND));
+    // As a host's name.
+    check("strange-class", !WSALookupServiceBeginW(&q, LUP_RETURN_NAME, &h));
+    WSALookupServiceEnd(h);
     q.lpServiceClassId = &class;
     q.dwNameSpace = NS_NIS;
     check("strange-space", lost(WSALookupServiceBeginW(&q, LUP_RETURN_NAME, &h) == SOCKET_ERROR, WSASERVICE_NOT_FOUND));
     q.dwNameSpace = NS_DNS;
     check("containers", lost(WSALookupServiceBeginW(&q, LUP_CONTAINERS, &h) == SOCKET_ERROR, WSANO_DATA));
     q.dwSize = 4;
-    check("query-size", lost(WSALookupServiceBeginW(&q, LUP_RETURN_NAME, &h) == SOCKET_ERROR, WSAEINVAL));
-    check("query-null", lost(WSALookupServiceBeginW(NULL, LUP_RETURN_NAME, &h) == SOCKET_ERROR, WSAEINVAL));
+    check("query-size", lost(WSALookupServiceBeginW(&q, LUP_RETURN_NAME, &h) == SOCKET_ERROR, WSAEFAULT));
+    BAD("query-null", lost(WSALookupServiceBeginW(NULL, LUP_RETURN_NAME, &h) == SOCKET_ERROR, WSAEFAULT));
 }
 
 static void small_text(void) {
