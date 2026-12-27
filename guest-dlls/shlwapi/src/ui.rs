@@ -308,11 +308,13 @@ fn shell_message_box(module: u64, owner: u64, text: u64, rest: u64, wide: bool) 
 
 /// What `ShellMessageBoxA` does: `int __cdecl (HINSTANCE hAppInst, HWND hWnd,
 /// LPCSTR lpcText, LPCSTR lpcTitle, UINT fuStyle, ...)`.
+#[cfg_attr(not(windows), allow(dead_code))] // named by ptr.rs's assembly, which is Windows-only
 pub extern "system" fn shell_message_box_a(module: Ptr, owner: SPtr, text: Ptr, rest: Ptr) -> i32 {
     shell_message_box(wide(module), nt_types::wide_s(owner), wide(text), wide(rest), false)
 }
 
 /// What `ShellMessageBoxW` does.
+#[cfg_attr(not(windows), allow(dead_code))] // named by ptr.rs's assembly, which is Windows-only
 pub extern "system" fn shell_message_box_w(module: Ptr, owner: SPtr, text: Ptr, rest: Ptr) -> i32 {
     shell_message_box(wide(module), nt_types::wide_s(owner), wide(text), wide(rest), true)
 }

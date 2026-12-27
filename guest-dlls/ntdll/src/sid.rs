@@ -141,6 +141,7 @@ pub extern "system" fn RtlInitializeSid(p: Ptr, authority: Ptr, count: u8) -> u3
 
 /// `RtlInitializeSidEx`, which is C-variadic: `ptr.rs`'s thunk passes the
 /// address of its first variadic argument, one per pointer-sized slot.
+#[cfg_attr(not(windows), allow(dead_code))] // named by ptr.rs's assembly, which is Windows-only
 pub(crate) extern "C" fn initialize_sid_va(p: Ptr, authority: Ptr, count: u8, args: Ptr) -> u32 {
     let s = RtlInitializeSid(p, authority, count);
     if s == 0 {
