@@ -230,20 +230,14 @@ static void spn_tests(void) {
     act = NULL;
     check(r == ERROR_SUCCESS && count == 2 && faults == 1, "spn.changed.result");
     if (r != ERROR_SUCCESS || count != 2) return;
-    SIZE_T size = HeapSize(GetProcessHeap(), 0, spns);
-    // Of the pointers only: a string that ran out of the block has overwritten
-    // what is behind it.
-    int inside = 1;
-    for (int i = 0; i < 2; i++) {
-        SIZE_T at = (SIZE_T)(spns[i] - (char *)spns);
-        inside &= at < size && strlen(spns[i]) < size - at;
-    }
-    check(inside, "spn.changed.inside-its-block");
-    if (inside) {
-        check(!strcmp(spns[0], "http/a/svc"), "spn.changed.first");
-        check(!strcmp(spns[1], "http/b.example/svc"), "spn.changed.second");
-        DsFreeSpnArrayA(count, spns);
-    }
+    // Where the strings are is Windows' own affair: it has them elsewhere than in
+    // the array's block (native run L1). What a program sees is the names, as they
+    // were when they were measured, and a heap that is whole.
+    int whole = HeapValidate(GetProcessHeap(), 0, NULL);
+    check(whole, "spn.changed.heap-is-whole");
+    check(!strcmp(spns[0], "http/a/svc"), "spn.changed.first");
+    check(!strcmp(spns[1], "http/b.example/svc"), "spn.changed.second");
+    if (whole) DsFreeSpnArrayA(count, spns);
 
     char both[64] = "server";
     DWORD len = sizeof both;
@@ -320,6 +314,11 @@ static void tbs_tests(void) {
     TBS_RESULT r = create(&context);
     if (r != TBS_SUCCESS) {
         printf("tbs: no TPM\n");
+        // That is the answer whatever version is asked for (native run L1).
+        TBS_CONTEXT_PARAMS2 other = {0};
+        TBS_HCONTEXT none = NULL;
+        other.version = 3, other.includeTpm20 = 1;
+        check(Tbsi_Context_Create((PCTBS_CONTEXT_PARAMS)&other, &none) == r, "tbs.no-tpm-before-the-version");
         return;
     }
     // The log's length is on the page without access: the context is closed after
