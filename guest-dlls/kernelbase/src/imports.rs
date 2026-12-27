@@ -64,6 +64,7 @@ guest_common::imports! {
     fn NtCancelSynchronousIoFile(thread: SPtr, request: Ptr, iosb: Ptr) -> u32;
     fn NtCreateNamedPipeFile(handle: Ptr, access: u32, oa: Ptr, iosb: Ptr, share: u32, disposition: u32, options: u32, pipe_type: u32, read_mode: u32, completion: u32, max_instances: u32, inbound: u32, outbound: u32, timeout: Ptr) -> u32;
     fn NtFsControlFile(file: SPtr, event: SPtr, apc: Ptr, ctx: Ptr, iosb: Ptr, code: u32, input: Ptr, input_len: u32, output: Ptr, output_len: u32) -> u32;
+    fn NtDeviceIoControlFile(file: SPtr, event: SPtr, apc: Ptr, ctx: Ptr, iosb: Ptr, code: u32, input: Ptr, input_len: u32, output: Ptr, output_len: u32) -> u32;
     fn NtNotifyChangeDirectoryFileEx(file: SPtr, event: SPtr, apc: Ptr, ctx: Ptr, iosb: Ptr, buffer: Ptr, length: u32, filter: u32, watch_tree: u8, class: u32) -> u32;
     fn NtCreateIoCompletion(handle: Ptr, access: u32, oa: Ptr, count: u32) -> u32;
     fn NtSetIoCompletion(port: SPtr, key: Ptr, context: Ptr, status: u32, information: Ptr) -> u32;

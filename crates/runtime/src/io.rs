@@ -208,6 +208,8 @@ enum Command {
         sink: PollSink,
     },
     RemovePoll(PollKey),
+    /// Something about a serial port changed (D1305): its requests step.
+    Recheck(Arc<nt_layer::FileObject>),
     /// A job for the reactor's thread (D751): winhttp's executor runs its
     /// ready futures here.
     Run(Box<dyn FnOnce() + Send>),
@@ -268,6 +270,8 @@ pub(crate) struct Stats {
     pub(crate) stale: AtomicU64,
     pub(crate) most_in_flight: AtomicUsize,
     pub(crate) most_backlog: AtomicUsize,
+    /// The most requests' timers at once ([`Loop::timer`]).
+    pub(crate) most_timers: AtomicUsize,
     pub(crate) resubmitted: AtomicU64,
     pub(crate) completed: AtomicU64,
     /// Timer passes run (D722).
@@ -644,6 +648,10 @@ impl Executor for Handle {
         let _ = push(&self.0, Command::RemovePoll(PollKey(key)));
     }
 
+    fn recheck(&self, file: &Arc<nt_layer::FileObject>) {
+        let _ = push(&self.0, Command::Recheck(file.clone()));
+    }
+
     /// A job on the reactor's thread (D751), run with the next commands.
     fn post(&self, job: Box<dyn FnOnce() + Send>) -> Result<(), NtStatus> {
         start(&self.0).map_err(|_| NtStatus::NOT_SUPPORTED)?;
@@ -740,6 +748,9 @@ struct Entry {
     /// A named pipe write run step by step (D285): its file object and
     /// its progress, which holds the staging.
     pipe_write: Option<(Arc<nt_layer::FileObject>, nt_layer::pipes::PipeWrite)>,
+    /// A serial port's request (D1305), which the port keeps: it is always
+    /// parked here.
+    serial: Option<Arc<nt_layer::FileObject>>,
     /// The shared word its futex wait is armed on, for the recheck.
     armed: Option<(Arc<sys::shm::SharedMap>, usize)>,
     /// The timer that may wake it (older timers are stale).
@@ -767,6 +778,8 @@ struct Loop {
     /// The named pipe writes of each file object, in submission order: only
     /// the first may send (D285's lock rule).
     order: HashMap<usize, VecDeque<u64>>,
+    /// Serial ports whose requests are to step (D1305).
+    rechecks: VecDeque<Arc<nt_layer::FileObject>>,
     /// Rechecks of named pipe writes: (when, request, timer).
     timers: Vec<(Instant, u64, u64)>,
     next_timer: u64,
@@ -791,6 +804,7 @@ impl Loop {
             winding: false,
             held: VecDeque::new(),
             order: HashMap::new(),
+            rechecks: VecDeque::new(),
             timers: Vec::new(),
             next_timer: 0,
             timer_generation: [0; 2],
@@ -831,7 +845,12 @@ impl Loop {
                 return self.fail(e);
             }
             let next_release = self.release_held();
-            let next_timer = self.fire_timers();
+            self.fire_timers();
+            // What those steps let go on, before the wait.
+            while let Some(file) = self.rechecks.pop_front() {
+                self.recheck(&file);
+            }
+            let next_timer = self.until_timer();
             let next_release = match (next_release, next_timer) {
                 (Some(a), Some(b)) => Some(a.min(b)),
                 (a, b) => a.or(b),
@@ -1104,6 +1123,7 @@ impl Loop {
                     }
                 }
             }
+            Command::Recheck(file) => self.recheck(&file),
             Command::Run(job) => job(),
         }
     }
@@ -1118,6 +1138,9 @@ impl Loop {
     fn start_job(&mut self, job: AsyncJob) {
         let AsyncJob { job, file } = job;
         let (id, round, buffer) = (job.id, job.round.max(1), job.buffer);
+        if nt_layer::serial::is_port(&file) {
+            return self.start_serial(id, file);
+        }
         // A zero-length pipe read, a message pipe's read, a listen and a
         // directory notify request (D297) wait for readiness, then the NT
         // layer completes them without the NT-layer lock (D284).
@@ -1171,6 +1194,7 @@ impl Loop {
                 cancelled: false,
                 ready: None,
                 pipe_write: None,
+                serial: None,
                 armed: None,
                 timer: 0,
                 flush: false,
@@ -1185,6 +1209,69 @@ impl Loop {
                 self.held.push_back((Instant::now() + hold, raw));
             }
             None => self.issue(raw),
+        }
+    }
+
+    /// A serial port's request (D1305): its first step.
+    fn start_serial(&mut self, id: RequestId, file: Arc<nt_layer::FileObject>) {
+        let raw = id.to_raw();
+        self.entries.insert(
+            raw,
+            Entry {
+                id,
+                file: file.clone(),
+                write: false,
+                stream: true,
+                offset: 0,
+                len: 0,
+                done: 0,
+                base: 0,
+                round: 0,
+                buffer: 0,
+                buf: None,
+                at: At::Parked,
+                retries: 0,
+                cancelled: false,
+                ready: None,
+                pipe_write: None,
+                serial: Some(file),
+                armed: None,
+                timer: 0,
+                flush: false,
+                expired: false,
+            },
+        );
+        self.step_serial(raw);
+    }
+
+    /// One step of serial request `raw`; then wait as it asks: for a time
+    /// here, for the device or the port through [`Command::Recheck`].
+    fn step_serial(&mut self, raw: u64) {
+        let Some(e) = self.entries.get_mut(&raw) else { return };
+        let Some(file) = e.serial.clone() else { return };
+        match nt_layer::serial::step(&file, e.id, true) {
+            nt_layer::serial::Step::Done(result, staging) => {
+                e.buf = Some(staging);
+                self.finish(raw, result);
+            }
+            nt_layer::serial::Step::Wait(Some(d)) => self.timer(raw, d),
+            // An older timer has nothing to say any more.
+            nt_layer::serial::Step::Wait(None) => self.drop_timer(raw),
+        }
+        self.serial_changed(&file);
+    }
+
+    /// Have the port's requests step, if something about it changed.
+    fn serial_changed(&mut self, file: &Arc<nt_layer::FileObject>) {
+        if nt_layer::serial::take_changed(file) && !self.rechecks.iter().any(|f| Arc::ptr_eq(f, file)) {
+            self.rechecks.push_back(file.clone());
+        }
+    }
+
+    /// Step every request of a serial port, in the port's order.
+    fn recheck(&mut self, file: &Arc<nt_layer::FileObject>) {
+        for id in nt_layer::serial::requests(file) {
+            self.step_serial(id.to_raw());
         }
     }
 
@@ -1210,6 +1297,7 @@ impl Loop {
                 cancelled: false,
                 ready: None,
                 pipe_write: None,
+                serial: None,
                 armed: None,
                 timer: 0,
                 flush: true,
@@ -1250,6 +1338,7 @@ impl Loop {
                 cancelled: false,
                 ready: Some((file, op)),
                 pipe_write: None,
+                serial: None,
                 armed: None,
                 timer: 0,
                 flush: false,
@@ -1287,6 +1376,7 @@ impl Loop {
                 cancelled: false,
                 ready: None,
                 pipe_write: Some((file, nt_layer::pipes::PipeWrite::new(data))),
+                serial: None,
                 armed: None,
                 timer: 0,
                 flush: false,
@@ -1334,18 +1424,30 @@ impl Loop {
         }
     }
 
-    /// Recheck write `raw` after `d`.
+    /// Recheck request `raw` after `d`, and at no time set before: a request
+    /// has one timer at most.
     fn timer(&mut self, raw: u64, d: Duration) {
+        self.drop_timer(raw);
         self.next_timer += 1;
         let t = self.next_timer;
         if let Some(e) = self.entries.get_mut(&raw) {
             e.timer = t;
         }
         self.timers.push((Instant::now() + d, raw, t));
+        self.shared.stats.most_timers.fetch_max(self.timers.len(), Ordering::Relaxed);
     }
 
-    /// Run the timers that are due; how long until the next one.
-    fn fire_timers(&mut self) -> Option<Duration> {
+    /// Request `raw` waits for no time any more. A timer left behind would stay
+    /// until it is due, which a program's timeouts may put days away.
+    fn drop_timer(&mut self, raw: u64) {
+        let old = self.entries.get_mut(&raw).map_or(0, |e| std::mem::take(&mut e.timer));
+        if old != 0 {
+            self.timers.retain(|t| t.2 != old);
+        }
+    }
+
+    /// Run the timers that are due.
+    fn fire_timers(&mut self) {
         let now = Instant::now();
         let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.timers).into_iter().partition(|t| t.0 <= now);
         self.timers = later;
@@ -1355,6 +1457,7 @@ impl Loop {
                 continue;
             }
             match (e.at, &e.armed) {
+                (At::Parked, _) if e.serial.is_some() => self.step_serial(raw),
                 (At::Parked, _) => self.step_write(raw),
                 // The futex wait wakes and the write steps again: a reader
                 // that died wakes nobody (D285).
@@ -1365,6 +1468,10 @@ impl Loop {
                 _ => {}
             }
         }
+    }
+
+    /// How long until the next timer.
+    fn until_timer(&self) -> Option<Duration> {
         self.timers.iter().map(|t| t.0).min().map(|at| at.saturating_duration_since(Instant::now()))
     }
 
@@ -1477,6 +1584,16 @@ impl Loop {
     /// End request `raw` cancelled, with the bytes already moved.
     fn finish_cancelled(&mut self, raw: u64) {
         if let Some(e) = self.entries.get_mut(&raw)
+            && let Some(file) = e.serial.clone()
+        {
+            // With what it moved.
+            let over = || (Err(NtStatus::CANCELLED), Vec::new());
+            let (result, staging) = nt_layer::serial::cancel(&file, e.id).unwrap_or_else(over);
+            e.buf = Some(staging);
+            self.finish(raw, result);
+            return self.serial_changed(&file);
+        }
+        if let Some(e) = self.entries.get_mut(&raw)
             && let Some((file, w)) = e.pipe_write.as_mut()
         {
             let result = nt_layer::pipes::write_cancel(file, w);
@@ -1491,7 +1608,12 @@ impl Loop {
     }
 
     fn finish(&mut self, raw: u64, result: Result<(NtStatus, u64), NtStatus>) {
+        self.drop_timer(raw);
         let Some(e) = self.entries.remove(&raw) else { return };
+        if let Some(file) = &e.serial {
+            // One that ends without its port (a wind-down) leaves it too.
+            nt_layer::serial::cancel(file, e.id);
+        }
         self.shared.stats.completed.fetch_add(1, Ordering::Relaxed);
         let (staging, turn) = match e.pipe_write {
             Some((file, mut w)) => {
@@ -1698,6 +1820,7 @@ impl Loop {
                     sink(-codes::ECANCELED)
                 }
                 Command::RemovePoll(key) => self.end_poll(key.0, -codes::ECANCELED),
+                Command::Recheck(_) => {}
                 // Run, so what it wakes learns the reactor is gone.
                 Command::Run(job) => job(),
             }

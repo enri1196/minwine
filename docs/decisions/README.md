@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1273 entries: 1260 active, 13 superseded.
+1275 entries: 1262 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1273,6 +1273,7 @@ is in `claude.md`, section "Decisions".
 | D1300 | Token objects, object directories, symbolic links and private namespaces | active | M11 | D1301, D1401 | — | [D1300-m11-token-objects-and-the-object-namespace.md](D1300-m11-token-objects-and-the-object-namespace.md) |
 | D1301 | Suspended processes, extended attributes, mailslots and more NT calls | active | M11 | D1401 | — | [D1301-m11-suspended-processes-extended-attributes-mailslots-and-more-nt-calls.md](D1301-m11-suspended-processes-extended-attributes-mailslots-and-more-nt-calls.md) |
 | D1304 | M11: volumes, DOS devices, mailslots, LZ files, file names and backup streams | active | M11 | D1413 | — | [D1304-m11-volumes-dos-devices-mailslots-lz-files-file-names-and-backup-streams.md](D1304-m11-volumes-dos-devices-mailslots-lz-files-file-names-and-backup-streams.md) |
+| D1305 | Computer names, error reports, old program functions and serial ports of kernel32 | active | M11 | D1412 | — | [D1305-computer-names-error-reports-and-old-program-functions-of-kernel32.md](D1305-computer-names-error-reports-and-old-program-functions-of-kernel32.md) |
 | D1308 | The service database, the LSA's policy, credentials, event logs and tracing are advapi32's own work over the prefix (amends D880) | active | M11 | — | — | [D1308-services-in-the-prefixs-registry-the-lsa-credentials-and-event-logs.md](D1308-services-in-the-prefixs-registry-the-lsa-credentials-and-event-logs.md) |
 | D1309 | CryptoAPI keys, ciphers, blobs, signatures and key containers, and the MD4 and MD5 helpers (amends D738, D747, D904) | active | M11 | D1405 | — | [D1309-cryptoapi-keys-ciphers-containers-and-hash-helpers.md](D1309-cryptoapi-keys-ciphers-containers-and-hash-helpers.md) |
 | D1310 | M11: gdi32's regions, paths, curves, palettes, bitmaps and fonts | active | M11 | D1404 | — | [D1310-m11-gdi32-regions-paths-curves-palettes-bitmaps-and-fonts.md](D1310-m11-gdi32-regions-paths-curves-palettes-bitmaps-and-fonts.md) |
@@ -1297,6 +1298,7 @@ is in `claude.md`, section "Decisions".
 | D1404 | What a native run changed in calendars, formats, scripts and gdi32 | active | M11 | — | — | [D1404-what-a-native-run-changed-in-calendars-formats-scripts-and-gdi32.md](D1404-what-a-native-run-changed-in-calendars-formats-scripts-and-gdi32.md) |
 | D1405 | CryptGenKey reaches bcrypt.dll through a private handle value (amends D1309) | active | M11 | — | — | [D1405-cryptgenkey-reaches-bcrypt-through-a-private-handle-value.md](D1405-cryptgenkey-reaches-bcrypt-through-a-private-handle-value.md) |
 | D1410 | M11: What the review of DDE and WinEvents changed | active | M11 | — | — | [D1410-m11-what-the-review-of-dde-and-winevents-changed.md](D1410-m11-what-the-review-of-dde-and-winevents-changed.md) |
+| D1412 | Programs open only the serial ports the user gives the prefix (amends D1305) | active | M11 | — | — | [D1412-programs-open-only-the-serial-ports-the-user-gives-the-prefix.md](D1412-programs-open-only-the-serial-ports-the-user-gives-the-prefix.md) |
 | D1413 | M11: review of volumes, DOS devices, LZ files and backup streams | active | M11 | — | — | [D1413-m11-review-of-volumes-dos-devices-lz-files-and-backup-streams.md](D1413-m11-review-of-volumes-dos-devices-lz-files-and-backup-streams.md) |
 
 <!-- index:end -->

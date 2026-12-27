@@ -400,7 +400,7 @@ pub extern "system" fn SetErrorMode(mode: u32) -> u32 {
 static WER_FLAGS: AtomicU32 = AtomicU32::new(0);
 
 /// `HRESULT_FROM_WIN32`.
-fn hresult_of(e: u32) -> u32 {
+pub(crate) fn hresult_of(e: u32) -> u32 {
     if e == 0 { 0 } else { 0x8007_0000 | (e & 0xFFFF) }
 }
 
@@ -489,7 +489,7 @@ pub extern "system" fn IsProcessInJob(process: SPtr, job: SPtr, result: Ptr) -> 
 const RESTART_MAX_CMD_LINE: usize = 1024;
 /// `RESTART_NO_CRASH | RESTART_NO_HANG | RESTART_NO_PATCH | RESTART_NO_REBOOT`.
 const RESTART_FLAGS: u32 = 0xF;
-const E_INVALIDARG: u32 = 0x8007_0057;
+pub(crate) const E_INVALIDARG: u32 = 0x8007_0057;
 const ERROR_NOT_FOUND: u32 = 1168;
 
 /// This process's restart registration (D740 item 3): the command line

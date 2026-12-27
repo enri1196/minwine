@@ -58,6 +58,8 @@
 //! - P08 (D1281): [`aclinfo`], what an ACL says to advapi32;
 //!   [`condition`], the text and bytes of a conditional entry; [`textuni`],
 //!   `IsTextUnicode`.
+//! - P07 (D1305): [`computername`]; [`exetype`], what kind of program a file
+//!   is; [`wer`], what an error report may be given.
 //! - [`random`], `RtlUniform` and `RtlRandomEx` (D1400).
 
 #![no_std]
@@ -79,7 +81,9 @@ pub mod bytechar;
 pub mod case;
 pub mod claims;
 pub mod codepage;
+pub mod comm;
 pub mod compress;
+pub mod computername;
 pub mod condition;
 pub mod console;
 pub mod cp1252;
@@ -94,6 +98,7 @@ pub mod eventlog;
 // x64 unwinding and function tables; x86 has its own (D1131).
 #[cfg(not(target_arch = "x86"))]
 pub mod except;
+pub mod exetype;
 pub mod fiber;
 pub mod generic_table;
 pub mod handle_table;
@@ -154,6 +159,7 @@ pub mod unwind;
 pub mod utf8;
 pub mod version;
 pub mod volume;
+pub mod wer;
 pub mod wildcard;
 pub mod zone;
 

@@ -96,6 +96,7 @@ fn single_component(name: &[u8]) -> io::Result<CString> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stat {
     dev: u64,
+    rdev: u64,
     ino: u64,
     mode: u32,
     nlink: u64,
@@ -115,6 +116,7 @@ const S_IFMT: u32 = 0o170000;
 const S_IFLNK: u32 = 0o120000;
 const S_IFDIR: u32 = 0o040000;
 const S_IFREG: u32 = 0o100000;
+const S_IFCHR: u32 = 0o020000;
 
 impl Stat {
     pub fn dev(&self) -> u64 {
@@ -143,6 +145,13 @@ impl Stat {
     }
     pub fn is_file(&self) -> bool {
         self.mode & S_IFMT == S_IFREG
+    }
+    pub fn is_char_device(&self) -> bool {
+        self.mode & S_IFMT == S_IFCHR
+    }
+    /// The device a device file stands for.
+    pub fn rdev(&self) -> u64 {
+        self.rdev
     }
     /// A symlink's own metadata ([`lstat_in`], or an `O_PATH | O_NOFOLLOW`
     /// descriptor's).
@@ -203,6 +212,7 @@ impl From<&std::fs::Metadata> for Stat {
         });
         Stat {
             dev: m.dev(),
+            rdev: m.rdev(),
             ino: m.ino(),
             mode: m.mode(),
             nlink: m.nlink(),
@@ -223,6 +233,7 @@ impl From<&rustix::fs::Statx> for Stat {
         let has_btime = s.stx_mask & rustix::fs::StatxFlags::BTIME.bits() != 0;
         Stat {
             dev: rustix::fs::makedev(s.stx_dev_major, s.stx_dev_minor),
+            rdev: rustix::fs::makedev(s.stx_rdev_major, s.stx_rdev_minor),
             ino: s.stx_ino,
             mode: s.stx_mode as u32,
             nlink: s.stx_nlink as u64,

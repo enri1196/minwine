@@ -561,6 +561,8 @@ impl NtLayer {
             || f.hid.is_some()
             // And a TPM handle's (D955).
             || f.tpm.is_some()
+            // And a serial port's (D1305).
+            || f.serial.is_some()
         {
             return Err(unsupported());
         }

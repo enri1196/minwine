@@ -197,3 +197,17 @@ crate::abi_struct! {
         pub callback: crate::Ptr = 8 | 8,
     }
 }
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 16, no_padding, plain)]
+    /// `LOADPARMS32`, the parameter block of `LoadModule` (Learn): its three
+    /// strings, and a reserved `DWORD` with the padding after it.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LoadParms {
+        pub environment: crate::Ptr = 0 | 0,
+        pub command_line: crate::Ptr = 8 | 4,
+        pub show: crate::Ptr = 16 | 8,
+        pub reserved: crate::Ptr = 24 | 12,
+    }
+}

@@ -275,12 +275,12 @@ enum Work {
 /// ([`crate::NtLayer::hand_off`]).
 #[derive(Debug)]
 pub struct HandOff {
-    job: pending::Job,
-    file: Arc<FileObject>,
-    executor: Arc<dyn pending::Executor>,
+    pub(crate) job: pending::Job,
+    pub(crate) file: Arc<FileObject>,
+    pub(crate) executor: Arc<dyn pending::Executor>,
     /// A held asynchronous request (D392): pended on the executor, not
     /// waited for.
-    asynchronous: bool,
+    pub(crate) asynchronous: bool,
 }
 
 impl HandOff {
@@ -417,7 +417,11 @@ pub(crate) fn waited_op(
     let (object, access) = (p.file.clone(), p.access);
     let id = b.pending.prepare(p)?;
     b.pending.set_waited(id, waited).expect("a request just prepared");
-    let job = b.submit_request(id);
+    let mut job = b.submit_request(id);
+    // A serial port's requests have an order (D1305).
+    if file.serial.is_some() {
+        crate::serial::begin(&file, &mut job);
+    }
     Ok(io_op(b, object, access, Work::Wait { job, file, executor }))
 }
 
@@ -638,6 +642,7 @@ pub(crate) fn fast_io(b: &mut NtLayer, t: &nt_abi::Transfer, byte_offset: Option
     if f.pipe.is_some()
         || f.hid.is_some()
         || f.mailslot.is_some()
+        || f.serial.is_some()
         || f.is_dir
         || f.mode & sync == 0
         || f.mode & opt::FILE_NO_INTERMEDIATE_BUFFERING != 0
@@ -900,6 +905,14 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         let (apc, _) = apc_and_port(&object, notify, pending::Mode::Synchronous)?;
         let op = crate::console::input::file_read(b, ctx, c.clone(), access, io_status, buffer, *length, event, apc)?;
         return Ok(Prepared::Block(op));
+    }
+    // A serial port's waits in the port's order; offsets mean nothing to it
+    // (D1305).
+    if let Object::File(f) = &object
+        && f.serial.is_some()
+    {
+        let call = crate::serial::Call { notify, event, io_status, buffer, access };
+        return crate::serial::prepare(b, ctx, f, call, operation);
     }
     let mode = mode_of(&object);
     // The I/O manager keeps a file position only for a synchronous file
@@ -1229,10 +1242,17 @@ pub(crate) fn prepare_flush(
     // stop it, as before (D361).
     let waited = pending::Waited { close_cancels: false, file_event: false };
     b.pending.set_waited(id, waited).expect("a request just prepared");
-    let job = b.submit_request(id);
+    let mut job = b.submit_request(id);
+    if f.serial.is_some() {
+        crate::serial::begin(f, &mut job);
+    }
     // Nothing to try first: the hand-off is now, under this lock, so the
     // file's I/O mutex is never held while this lock is taken.
-    Ok(Some(hand_off(b, HandOff { job, file: f.clone(), executor, asynchronous: false })))
+    let wait = hand_off(b, HandOff { job, file: f.clone(), executor, asynchronous: false });
+    if f.serial.is_some() && matches!(wait, IoWait::Now(_)) {
+        crate::serial::cancel(f, id);
+    }
+    Ok(Some(wait))
 }
 
 /// Does a read or write of `object` run in rounds when it is longer than
@@ -1346,6 +1366,9 @@ fn wait(
     executor: Arc<dyn pending::Executor>,
     hand_off: &mut dyn FnMut(HandOff) -> IoWait,
 ) -> pending::Completion {
+    if file.serial.is_some() {
+        return crate::serial::wait(job, file, executor, hand_off);
+    }
     let notify = matches!(job.operation, pending::Operation::Notify { .. });
     let _serial = (!notify).then(|| file.io.lock().unwrap_or_else(|p| p.into_inner()));
     let op = crate::pipes::poll_op(&file, &job.operation).or(match job.operation {
@@ -1422,6 +1445,11 @@ impl Target {
     /// one terminal completion, which hands the staging back: a read's data,
     /// a write's data.
     fn execute(&self, job: pending::Job, mem: &dyn guest_mem::GuestMemory) -> pending::Completion {
+        if let Object::File(f) = &self.object
+            && f.serial.is_some()
+        {
+            return crate::serial::execute(f, job);
+        }
         let (result, staging) = match job.operation {
             op @ (pending::Operation::Read { .. } | pending::Operation::Write { .. }) => {
                 self.read_write(op, job.round, job.buffer, mem)
@@ -1744,6 +1772,7 @@ impl Target {
             Object::File(f) if f.pipe.is_some() => crate::pipes::flush(f),
             // Inferred.
             Object::File(f) if f.mailslot.is_some() => Err(NtStatus::INVALID_DEVICE_REQUEST),
+            Object::File(f) if f.serial.is_some() => crate::serial::flush(f),
             Object::File(f) => f.file.sync_data().map_err(|e| io_status(&e)),
             Object::NamedPipeRoot(_) => Err(NtStatus::INVALID_DEVICE_REQUEST),
             Object::StdStream(StdStream::Stdout | StdStream::Stderr) => self
@@ -2709,6 +2738,7 @@ pub(crate) fn query_volume(
     let device_type = match &object {
         Object::File(f) if f.pipe.is_some() => device::NAMED_PIPE,
         Object::File(f) if f.mailslot.is_some() => device::MAILSLOT,
+        Object::File(f) if f.serial.is_some() => device::SERIAL_PORT,
         Object::File(_) => device::DISK,
         Object::StdStream(s) => std_device(b, *s),
         Object::NullDevice(_) => device::NULL,
@@ -2751,7 +2781,7 @@ pub(crate) fn query_volume(
     if matches!(object, Object::CngDevice(_)) {
         return Err(NtStatus::INVALID_INFO_CLASS);
     }
-    if !matches!(&object, Object::File(f) if f.pipe.is_none() && f.mailslot.is_none()) {
+    if !matches!(&object, Object::File(f) if f.pipe.is_none() && f.mailslot.is_none() && f.serial.is_none()) {
         return Err(NtStatus::INVALID_DEVICE_REQUEST);
     }
     let (total, free) = (VOLUME_BYTES / CLUSTER, VOLUME_FREE_BYTES / CLUSTER);

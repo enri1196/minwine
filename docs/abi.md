@@ -7635,6 +7635,20 @@ metafile. A handle's type (bits 16 to 22) is `0x21` for an enhanced metafile's
 DC, `0x66` for a Windows metafile's, `0x46` for an `HENHMETAFILE` and `0x26` for
 an `HMETAFILE`. Stock object 20 is the colour space sRGB.
 
+## M11 serial ports (D1305)
+
+- **`NtCreateFile`** of a host terminal that is nobody's session's gives a
+  serial port: a file object of device type `FILE_DEVICE_SERIAL_PORT` (0x1B).
+  Any other character device is refused as before. A real port must be named in
+  the prefix, by a value of `HKLM\SOFTWARE\minwine\SerialPorts` (`COM1` =
+  `/dev/ttyUSB0`, `REG_SZ`), which also makes `\??\COM1` open it; one that is not
+  is refused with `STATUS_ACCESS_DENIED` and not opened at all (D1412).
+- **`NtDeviceIoControlFile`** (call 153) on it serves `ntddser.h`'s codes
+  (`nt_types::serial::ioctl`), with the records of `nt_types::serial`, the
+  same in both widths. `IOCTL_SERIAL_WAIT_ON_MASK` waits, as a pending
+  request on an asynchronous file object. An unknown code, and one the device
+  cannot carry out, is `STATUS_INVALID_DEVICE_REQUEST`; a short buffer
+  `STATUS_BUFFER_TOO_SMALL`.
 ## user32: Dynamic Data Exchange between processes (M11, P13, D1316)
 
 A WM_DDE_* message for a window of another process of the prefix is private message `0x7FFF_000E`

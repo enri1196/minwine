@@ -148,7 +148,11 @@ pub extern "system" fn WTSGetActiveConsoleSessionId() -> u32 {
 /// the program's first `GetMessage` is a time-out this call leaves out.
 #[unsafe(no_mangle)]
 pub extern "system" fn WinExec(command: Ptr, show: u32) -> u32 {
-    let command = nt_types::wide(command);
+    start(0, nt_types::wide(command), 0, show as u16)
+}
+
+/// `CreateProcessA` for `WinExec` and `LoadModule`, with their results.
+pub(crate) fn start(app: u64, command: u64, environment: u64, show: u16) -> u32 {
     const STARTF_USESHOWWINDOW: u32 = 1;
     const ERROR_BAD_FORMAT: u32 = 11;
     const ERROR_BAD_EXE_FORMAT: u32 = 193;
@@ -156,12 +160,12 @@ pub extern "system" fn WinExec(command: Ptr, show: u32) -> u32 {
     let mut si = StartupInfoW {
         cb: size_of::<StartupInfoW>() as u32,
         flags: STARTF_USESHOWWINDOW,
-        show_window: show as u16,
+        show_window: show,
         ..Default::default()
     };
     let mut pi = ProcessInformation::default();
     let (si, out) = (addr_of(&mut si), addr_of(&mut pi));
-    if imports::CreateProcessA(0, command, 0, 0, 0, 0, 0, 0, si, out) == 0 {
+    if imports::CreateProcessA(app, command, 0, 0, 0, 0, environment, 0, si, out) == 0 {
         return match imports::GetLastError() {
             // The documented "invalid .exe"; a file that is no program has
             // 216 (D281), which Windows answers with 0 (observed, D1157).

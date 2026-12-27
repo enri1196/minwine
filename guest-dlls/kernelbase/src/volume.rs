@@ -476,9 +476,10 @@ pub extern "system" fn GetVolumePathNamesForVolumeNameW(name: Ptr, out: Ptr, siz
 /// LPDWORD lpBytesReturned, LPOVERLAPPED lpOverlapped)` (D302): a file system
 /// code goes to `NtFsControlFile`, with an `OVERLAPPED`'s request as
 /// `ReadFile`'s (D260); `*lpBytesReturned` gets `Information` unless the
-/// status is an error (r1: `ERROR_MORE_DATA` reports 16). Other device
-/// types need `NtDeviceIoControlFile` (`later`): `ERROR_INVALID_PARAMETER`,
-/// as Windows answers them on a disk file (r1).
+/// status is an error (r1: `ERROR_MORE_DATA` reports 16). A serial port's
+/// code goes to `NtDeviceIoControlFile` (D1305). Other device types have no
+/// device here: `ERROR_INVALID_PARAMETER`, as Windows answers them on a disk
+/// file (r1).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn DeviceIoControl(
@@ -498,27 +499,18 @@ pub extern "system" fn DeviceIoControl(
     let overlapped = nt_types::wide(overlapped);
     const STATUS_PENDING: u32 = 0x103;
     const ERROR_IO_PENDING: u32 = 997;
-    if code >> 16 != nt_types::file::fsctl::DEVICE_FILE_SYSTEM {
-        return fail(err::INVALID_PARAMETER);
-    }
+    let control = match code >> 16 {
+        nt_types::file::fsctl::DEVICE_FILE_SYSTEM => imports::NtFsControlFile,
+        nt_types::file::device::SERIAL_PORT => imports::NtDeviceIoControlFile,
+        _ => return fail(err::INVALID_PARAMETER),
+    };
     let not_error = |s: u32| s >> 30 != 3;
     if overlapped != 0 {
         let o = GuestPtr::<Overlapped>::new(overlapped);
         let event = field!(o, Overlapped.event).read();
         let ctx = if event & 1 != 0 { 0 } else { overlapped };
         field!(o, Overlapped.internal).write(nt_types::narrow(STATUS_PENDING as u64));
-        let s = imports::NtFsControlFile(
-            device,
-            nt_types::wide(event),
-            0,
-            ctx,
-            overlapped,
-            code,
-            input,
-            in_len,
-            output,
-            out_len,
-        );
+        let s = control(device, nt_types::wide(event), 0, ctx, overlapped, code, input, in_len, output, out_len);
         if s == STATUS_PENDING {
             return fail(ERROR_IO_PENDING);
         }
@@ -528,7 +520,7 @@ pub extern "system" fn DeviceIoControl(
         return bool_of(s);
     }
     let mut iosb = IoStatusBlock { status: nt_types::narrow(STATUS_PENDING as u64), information: 0 };
-    let mut s = imports::NtFsControlFile(device, 0, 0, 0, addr_of(&mut iosb), code, input, in_len, output, out_len);
+    let mut s = control(device, 0, 0, 0, addr_of(&mut iosb), code, input, in_len, output, out_len);
     if s == STATUS_PENDING {
         // An asynchronous handle with no OVERLAPPED: wait on the file.
         imports::NtWaitForSingleObject(device, 0, 0);

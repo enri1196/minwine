@@ -680,7 +680,7 @@ pub extern "system" fn GetFileType(h: SPtr) -> u32 {
     let h = nt_types::wide_s(h);
     match device_type(h) {
         Ok(device::DISK) => 1,
-        Ok(device::NULL | device::CONSOLE) => 2,
+        Ok(device::NULL | device::CONSOLE | device::SERIAL_PORT) => 2,
         Ok(device::NAMED_PIPE) => 3,
         Ok(_) => {
             base::set_error(err::SUCCESS);

@@ -98,6 +98,7 @@ pub mod random;
 pub mod residency;
 pub mod resolver;
 pub mod sdl;
+pub mod serial;
 pub mod shm;
 pub mod signals;
 pub mod socket;

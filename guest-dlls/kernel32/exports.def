@@ -1234,6 +1234,85 @@ LZOpenFileW
 LZRead
 LZSeek
 LZStart
+; P07 (D1305): the computer's names. The first are code of kernel32's own, the
+; others kernelbase's (native run 49606840429).
+AddLocalAlternateComputerNameA
+AddLocalAlternateComputerNameW
+DnsHostnameToComputerNameA
+DnsHostnameToComputerNameW
+EnumerateLocalComputerNamesA
+EnumerateLocalComputerNamesW
+GetNamedPipeClientComputerNameA
+RemoveLocalAlternateComputerNameA
+RemoveLocalAlternateComputerNameW
+SetLocalPrimaryComputerNameA
+SetLocalPrimaryComputerNameW
+DnsHostnameToComputerNameExW = k32_DnsHostnameToComputerNameExW
+GetNamedPipeClientComputerNameW = k32_GetNamedPipeClientComputerNameW
+SetComputerNameA = k32_SetComputerNameA
+SetComputerNameEx2W = k32_SetComputerNameEx2W
+SetComputerNameExA = k32_SetComputerNameExA
+SetComputerNameExW = k32_SetComputerNameExW
+SetComputerNameW = k32_SetComputerNameW
+; P07 (D1305): programs, recovery, error reporting and callbacks, by the same
+; run.
+AddSecureMemoryCacheCallback
+ApplicationRecoveryFinished
+ApplicationRecoveryInProgress
+CreateProcessInternalA
+GetBinaryType
+GetBinaryTypeA
+GetBinaryTypeW
+InitAtomTable
+LoadModule
+RegisterApplicationRecoveryCallback
+RemoveSecureMemoryCacheCallback
+UnregisterApplicationRecoveryCallback
+DelayLoadFailureHook = k32_DelayLoadFailureHook
+GetApplicationRecoveryCallback = k32_GetApplicationRecoveryCallback
+RegisterBadMemoryNotification = k32_RegisterBadMemoryNotification
+UnregisterBadMemoryNotification = k32_UnregisterBadMemoryNotification
+WerRegisterAdditionalProcess = k32_WerRegisterAdditionalProcess
+WerRegisterAppLocalDump = k32_WerRegisterAppLocalDump
+WerRegisterCustomMetadata = k32_WerRegisterCustomMetadata
+WerRegisterExcludedMemoryBlock = k32_WerRegisterExcludedMemoryBlock
+WerRegisterFile = k32_WerRegisterFile
+WerRegisterMemoryBlock = k32_WerRegisterMemoryBlock
+WerUnregisterAdditionalProcess = k32_WerUnregisterAdditionalProcess
+WerUnregisterAppLocalDump = k32_WerUnregisterAppLocalDump
+WerUnregisterCustomMetadata = k32_WerUnregisterCustomMetadata
+WerUnregisterExcludedMemoryBlock = k32_WerUnregisterExcludedMemoryBlock
+WerUnregisterFile = k32_WerUnregisterFile
+WerUnregisterMemoryBlock = k32_WerUnregisterMemoryBlock
+; D1305: serial ports: kernelbase's, and device definitions (comm.rs).
+ClearCommBreak = k32_ClearCommBreak
+ClearCommError = k32_ClearCommError
+EscapeCommFunction = k32_EscapeCommFunction
+GetCommConfig = k32_GetCommConfig
+GetCommMask = k32_GetCommMask
+GetCommModemStatus = k32_GetCommModemStatus
+GetCommProperties = k32_GetCommProperties
+GetCommState = k32_GetCommState
+GetCommTimeouts = k32_GetCommTimeouts
+PurgeComm = k32_PurgeComm
+SetCommBreak = k32_SetCommBreak
+SetCommConfig = k32_SetCommConfig
+SetCommMask = k32_SetCommMask
+SetCommState = k32_SetCommState
+SetCommTimeouts = k32_SetCommTimeouts
+SetupComm = k32_SetupComm
+TransmitCommChar = k32_TransmitCommChar
+WaitCommEvent = k32_WaitCommEvent
+BuildCommDCBA
+BuildCommDCBAndTimeoutsA
+BuildCommDCBAndTimeoutsW
+BuildCommDCBW
+CommConfigDialogA
+CommConfigDialogW
+GetDefaultCommConfigA
+GetDefaultCommConfigW
+SetDefaultCommConfigA
+SetDefaultCommConfigW
 ; Volumes and DOS device names: the wide ones of kernelbase's list are its
 ; functions, the rest are here.
 DefineDosDeviceA

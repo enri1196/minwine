@@ -129,6 +129,43 @@ const MODIFIED: u32 = n::ACTION_MODIFIED;
 const OLD: u32 = n::ACTION_RENAMED_OLD_NAME;
 const NEW: u32 = n::ACTION_RENAMED_NEW_NAME;
 
+/// The host queues a rename's two halves one after the other; a look between
+/// them once made a removal and an addition of it.
+#[test]
+fn a_rename_is_a_pair_whenever_the_watch_is_looked_at() {
+    const TIMES: usize = 3000;
+    let t = T::new("dn-halves");
+    let dir = t._dirs.path("work/halves");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a"), b"").unwrap();
+    let watch = Watch::new(&std::fs::File::open(&dir).unwrap(), NAMES, false, 1 << 20).unwrap();
+    let mover = std::thread::spawn(move || {
+        for i in 0..TIMES {
+            let (from, to) = if i % 2 == 0 { ("a", "b") } else { ("b", "a") };
+            std::fs::rename(dir.join(from), dir.join(to)).unwrap();
+            // The reader sleeps again, so the next half wakes it.
+            std::thread::sleep(Duration::from_micros(50));
+        }
+    });
+    let mut actions = std::collections::BTreeMap::<u32, usize>::new();
+    let start = Instant::now();
+    while actions.values().sum::<usize>() < 2 * TIMES && start.elapsed() < Duration::from_secs(20) {
+        sys::notify::wait_readable(&watch, Some(Duration::from_secs(1))).unwrap();
+        let Some((_, data)) = watch.take(1 << 20) else { continue };
+        let mut at = 0;
+        loop {
+            let word = |o: usize| u32::from_le_bytes(data[at + o..at + o + 4].try_into().unwrap());
+            *actions.entry(word(4)).or_default() += 1;
+            if word(0) == 0 {
+                break;
+            }
+            at += word(0) as usize;
+        }
+    }
+    mover.join().unwrap();
+    assert_eq!(actions, [(OLD, TIMES), (NEW, TIMES)].into());
+}
+
 #[test]
 fn an_asynchronous_request_pends_then_reports_external_changes_with_its_event_and_apc() {
     let (mut t, fake, h) = T::with_dir("dn-async", "work/w");

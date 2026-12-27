@@ -924,6 +924,7 @@ mod m11_p05;
 mod m11_p07;
 mod m11_pspc_ntcalls;
 mod m11_reparse;
+mod m11_serial;
 mod m11_sysinfo;
 mod m11_tpm;
 mod m4;

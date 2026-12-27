@@ -48,7 +48,8 @@ static void same(const char *what, unsigned long long got, unsigned long long wa
 static void observe(const char *what, unsigned long long value) { printf("observe %s: %llu\n", what, value); }
 
 // kernel32's function `name`, of the type `type`.
-#define PROC(type, name) type p_##name = (type)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), #name)
+#define PROC(type, name)                                                                                               \
+    __typeof__(type) p_##name = (__typeof__(type))(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), #name)
 
 static wchar_t before[MAX_PATH], here[MAX_PATH + 32];
 static int made; // whether this process created `here`

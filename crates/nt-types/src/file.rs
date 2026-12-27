@@ -161,6 +161,8 @@ pub mod device {
     pub const MAILSLOT: u32 = 0x0C;
     pub const NAMED_PIPE: u32 = 0x11;
     pub const NULL: u32 = 0x15;
+    /// `FILE_DEVICE_SERIAL_PORT` (D1305).
+    pub const SERIAL_PORT: u32 = 0x1B;
     pub const UNKNOWN: u32 = 0x22;
     pub const CONSOLE: u32 = 0x50;
     /// `FILE_DEVICE_CRYPT_PROVIDER`: `\Device\CNG`'s type (D575).

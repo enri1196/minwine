@@ -186,6 +186,14 @@ fn name_a(table: u64, atom: u16, out: u64, size: i32) -> u32 {
 
 // ------------------------------------------------------------ global atoms
 
+/// `BOOL InitAtomTable(DWORD nSize)` (D1305): the local table is there from
+/// the start and has no buckets to number, which is the call's documented
+/// success for a table already made.
+#[unsafe(no_mangle)]
+pub extern "system" fn InitAtomTable(_size: u32) -> u32 {
+    1
+}
+
 /// `ATOM GlobalAddAtomW(LPCWSTR lpString)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn GlobalAddAtomW(name: Ptr) -> u32 {

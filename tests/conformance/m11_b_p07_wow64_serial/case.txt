@@ -1,0 +1,10 @@
+# M11, D1305 (tests/guest-progs/m11_b_p07_wow64_serial.c): the same built for x86.
+# The port is a pseudoterminal the runner makes; no real one is opened. "observe"
+# lines are inferred rules, for a native run to settle.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p07_wow64_serial.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60
+serial = loopback

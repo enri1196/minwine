@@ -26,6 +26,7 @@ pub mod procinfo;
 pub mod redist;
 pub mod registry;
 pub mod section;
+pub mod serial;
 pub mod socket;
 pub mod status;
 pub mod sync;

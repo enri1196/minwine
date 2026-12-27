@@ -30,6 +30,7 @@ mod oracle;
 mod package;
 mod physical;
 mod privatesink;
+mod serialport;
 mod steamcheck;
 mod steamgen;
 mod sway;

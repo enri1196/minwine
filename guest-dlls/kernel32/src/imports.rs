@@ -25,6 +25,8 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtSetInformationFile(file: SPtr, iosb: Ptr, info: Ptr, length: u32, class: u32) -> u32;
     fn RtlDosPathNameToNtPathName_U_WithStatus(name: Ptr, nt: Ptr, file_part: Ptr, rel: Ptr) -> u32;
     fn RtlFreeUnicodeString(s: Ptr) -> ();
+    fn RtlRegisterSecureMemoryCacheCallback(callback: Ptr) -> u32;
+    fn RtlDeregisterSecureMemoryCacheCallback(callback: Ptr) -> u8;
     fn NtOpenFile(handle: Ptr, access: u32, oa: Ptr, iosb: Ptr, share: u32, options: u32) -> u32;
     fn NtOpenProcessToken(process: SPtr, access: u32, token: Ptr) -> u32;
     fn NtQueryInformationToken(token: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
@@ -150,6 +152,15 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetGeoInfoW(location: i32, kind: u32, buf: Ptr, cch: i32, langid: u16) -> i32;
     fn GetNumberFormatW(lcid: u32, flags: u32, value: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32;
     fn GetCurrencyFormatW(lcid: u32, flags: u32, value: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32;
+    fn RegCreateKeyExW(key: SPtr, sub: Ptr, reserved: u32, class: Ptr, options: u32, access: u32, sa: Ptr, out: Ptr, disposition: Ptr) -> u32;
+    fn RegQueryValueExW(key: SPtr, name: Ptr, reserved: Ptr, kind: Ptr, data: Ptr, size: Ptr) -> u32;
+    fn RegSetValueExW(key: SPtr, name: Ptr, reserved: u32, kind: u32, data: Ptr, size: u32) -> u32;
+    fn RegCloseKey(key: SPtr) -> u32;
+    fn GetComputerNameExW(format: u32, buf: Ptr, size: Ptr) -> u32;
+    fn SetComputerNameExW(format: u32, name: Ptr) -> u32;
+    fn DnsHostnameToComputerNameExW(host: Ptr, out: Ptr, size: Ptr) -> u32;
+    fn minwine_application_recovery(callback: Ptr, parameter: Ptr, ping: u32, flags: u32) -> ();
+    fn GetNamedPipeClientComputerNameW(pipe: SPtr, out: Ptr, length: u32) -> u32;
     fn GetDurationFormatEx(name: Ptr, flags: u32, time: Ptr, total: u64, fmt: Ptr, buf: Ptr, cch: i32) -> i32;
 }
 

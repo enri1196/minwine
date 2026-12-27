@@ -103,6 +103,7 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_0098, 1006),        // FILE_INVALID -> ERROR_FILE_INVALID (D313)
     (0xC000_0099, 1344),        // ALLOTTED_SPACE_EXCEEDED (D1281)
     (0xC000_009A, 1450),        // INSUFFICIENT_RESOURCES -> ERROR_NO_SYSTEM_RESOURCES
+    (0xC000_009D, 1167),        // DEVICE_NOT_CONNECTED (D1412, inferred from the names)
     (0xC000_009F, 487),         // FREE_VM_NOT_AT_BASE -> ERROR_INVALID_ADDRESS
     (0xC000_00A0, 487),         // MEMORY_NOT_ALLOCATED -> ERROR_INVALID_ADDRESS
     (0xC000_00A1, 1453),        // WORKING_SET_QUOTA -> ERROR_WORKING_SET_QUOTA
@@ -237,6 +238,7 @@ mod tests {
         assert_eq!(dos_error(0xC000_012F), 216, "a non-image file (D281)");
         assert_eq!(dos_error(0xC000_00A3), 21, "an unusable share catalog (D294)");
         assert_eq!(dos_error(0xC000_0278), 4392, "an empty symlink target (D833)");
+        assert_eq!(dos_error(0xC000_009D), 1167, "a serial port that is gone (D1412)");
         assert_eq!(dos_error(0xC000_0056), 5, "a delete pending (D292)");
         assert_eq!(dos_error(0xC000_005D), 1310, "a mandatory group disabled (D1301)");
         assert_eq!(dos_error(0xC000_02B3), 629, "a deny-only group enabled (D1301)");

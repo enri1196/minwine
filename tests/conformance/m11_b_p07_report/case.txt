@@ -1,0 +1,8 @@
+# M11, D1305 (tests/guest-progs/m11_b_p07_report.c): what error reports are given, the recovery and memory callbacks.
+# "observe" lines are inferred rules, for a native run to settle.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p07_report.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

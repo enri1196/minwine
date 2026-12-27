@@ -2667,6 +2667,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Objects of servers in other processes stay unloaded (`REGDB_E_CLASSNOTREG`), OLE data on the
   clipboard and running objects are seen within their process only, and metafile pictures
   are kept but not drawn until gdi32 has metafiles.
+- kernel32's computer names, error report and old program functions (P07, D1305), in both widths:
+  a program may name the computer for its prefix, from the next start on, and give it alternate
+  names; blocks, files, metadata and processes for error reports, and the recovery callback, are
+  kept and told back (minwine makes no reports); `GetBinaryType`, `LoadModule`,
+  `CreateProcessInternalA`, `InitAtomTable`; the callbacks for secured and for bad memory.
 - P07, first half (D1304), in both widths: volumes, DOS device names and mounted folders of
   the prefix (`DefineDosDevice`, `SetVolumeMountPoint`, `SetVolumeLabel` and the functions
   that list them), mailslots, LZ files, the names of a file with hard links, and
@@ -2682,6 +2687,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   interpreter ships. Unicode text streams (`ccs=`) are refused; `_winput_s` and
   `_woutput_s` are missing. `ReadConsoleInput` and `PeekConsoleInput` now give 32-bit
   programs the number of records.
+- Serial ports (P07, D1305, D1412), in both widths: a port the user names in the prefix's
+  `HKLM\SOFTWARE\minwine\SerialPorts` (`COM1` = `/dev/ttyUSB0`), or a pseudoterminal by its path, is one with the
+  communication functions, overlapped requests that really wait, and its settings back at the end.
+  Terminals in use, consoles and ports nobody named stay refused. There are no automatic COM names.
 - user32's Dynamic Data Exchange, WinEvents, desktops and pointer functions (P13, D1316, D1317), in both
   widths: DDE and its management library between the threads and processes of a prefix (not a
   monitor, no bitmap or metafile data between processes); `SetWinEventHook` for the events windows,

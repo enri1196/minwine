@@ -787,6 +787,58 @@ pub(crate) fn set_user_text(path: &str, name: &str, text: &[u16]) -> u32 {
     r
 }
 
+/// The machine's `CurrentControlSet`.
+const CONTROL_SET: &str = r"\REGISTRY\MACHINE\SYSTEM\CurrentControlSet";
+
+/// The string `name` of the key `path` below [`CONTROL_SET`], as
+/// [`user_text`] (D1305).
+pub(crate) fn system_text(path: &str, name: &str, out: &mut [u16]) -> Option<usize> {
+    let mut whole = ascii(CONTROL_SET);
+    let rest = ascii(path);
+    if !whole.push_u16(BACKSLASH) || !whole.push(rest.p(), rest.len) {
+        return None;
+    }
+    let h = open_abs(&whole, ka::QUERY_VALUE).ok()?;
+    let n = user_text(h, name, out);
+    base::close(h);
+    n
+}
+
+/// Set strings of the key `path` below [`CONTROL_SET`], creating the key with
+/// `options`: its disposition, or the Win32 error (D1305).
+pub(crate) fn set_system_text(path: &str, options: u32, values: &[(&str, &[u16])]) -> Result<u32, u32> {
+    let root = open_abs(&ascii(CONTROL_SET), ka::CREATE_SUB_KEY).map_err(st)?;
+    // The keys above it are kept whatever `options` say.
+    let made = match path.rsplit_once('\\') {
+        Some((above, last)) => {
+            let (above, last) = (ascii(above), ascii(last));
+            create_path(root, (above.p(), above.units()), ka::CREATE_SUB_KEY, 0, 0, 0).and_then(|(h, _)| {
+                let made = nt_create(h, (last.p(), last.units()), ka::SET_VALUE, options, 0, 0);
+                base::close(h);
+                made
+            })
+        }
+        None => {
+            let path = ascii(path);
+            nt_create(root, (path.p(), path.units()), ka::SET_VALUE, options, 0, 0)
+        }
+    };
+    base::close(root);
+    let (h, disposition) = made.map_err(st)?;
+    let r = values.iter().try_for_each(|(name, text)| {
+        let (mut name, mut data) = (ascii(name), Buf::new());
+        if !name.push_u16(0) || !text.iter().chain(&[0]).all(|&c| data.push_u16(c)) {
+            return Err(e::NOT_ENOUGH_MEMORY);
+        }
+        match set_value(h, name.p(), ty::SZ, data.p(), data.len as u32) {
+            0 => Ok(()),
+            e => Err(e),
+        }
+    });
+    base::close(h);
+    r.map(|()| disposition)
+}
+
 fn open_user(classes: bool, sam: u32, out: u64) -> u32 {
     if out == 0 {
         return e::INVALID_PARAMETER;

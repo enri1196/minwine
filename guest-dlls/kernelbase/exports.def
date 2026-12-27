@@ -1219,6 +1219,33 @@ DuplicateTokenEx
 ImpersonateAnonymousToken
 PrivilegeCheck
 SetTokenInformation
+; D1305: the computer's names (computername.rs).
+DnsHostnameToComputerNameExW
+GetNamedPipeClientComputerNameW
+SetComputerNameA
+SetComputerNameEx2W
+SetComputerNameExA
+SetComputerNameExW
+SetComputerNameW
+; D1305: error reporting (wer.rs) and callbacks (hooks.rs).
+; minwine_application_recovery is private: kernel32 registers through it.
+DelayLoadFailureHook
+GetApplicationRecoveryCallback
+RegisterBadMemoryNotification
+UnregisterBadMemoryNotification
+WerRegisterAdditionalProcess
+WerRegisterAppLocalDump
+WerRegisterCustomMetadata
+WerRegisterExcludedMemoryBlock
+WerRegisterFile
+WerRegisterMemoryBlock
+WerUnregisterAdditionalProcess
+WerUnregisterAppLocalDump
+WerUnregisterCustomMetadata
+WerUnregisterExcludedMemoryBlock
+WerUnregisterFile
+WerUnregisterMemoryBlock
+minwine_application_recovery
 ; P07 (D1304): DOS device names and volumes.
 DefineDosDeviceW
 DeleteVolumeMountPointW
@@ -1370,3 +1397,22 @@ SHRegQueryUSValueW
 SHRegSetUSValueA
 SHRegSetUSValueW
 QISearch
+; D1305: serial ports (comm.rs).
+ClearCommBreak
+ClearCommError
+EscapeCommFunction
+GetCommConfig
+GetCommMask
+GetCommModemStatus
+GetCommProperties
+GetCommState
+GetCommTimeouts
+PurgeComm
+SetCommBreak
+SetCommConfig
+SetCommMask
+SetCommState
+SetCommTimeouts
+SetupComm
+TransmitCommChar
+WaitCommEvent

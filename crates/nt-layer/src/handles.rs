@@ -208,6 +208,8 @@ pub struct FileObject {
     pub hid: Option<crate::hid::HidEnd>,
     /// A `\Device\TPM` handle's end (D955); `None` for anything else.
     pub tpm: Option<crate::tpm::TpmEnd>,
+    /// A serial port's end (D1305); `None` for anything else.
+    pub(crate) serial: Option<crate::serial::SerialEnd>,
     /// A mailslot's end (D1301); `None` for anything else.
     pub(crate) mailslot: Option<crate::base::mailslot::Mailslot>,
     /// A file of the `--system32` overlay itself
@@ -249,6 +251,7 @@ impl FileObject {
             watch: Mutex::new(None),
             hid: None,
             tpm: None,
+            serial: None,
             mailslot: None,
             overlay: false,
             ea_scan: std::sync::atomic::AtomicU32::new(0),

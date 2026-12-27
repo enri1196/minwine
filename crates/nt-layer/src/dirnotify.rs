@@ -18,7 +18,7 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use guest_mem::to_bytes;
 use nt_types::abi::{FileNotifyExtendedInformation, FileNotifyInformation};
@@ -37,6 +37,10 @@ pub const MAX_BUFFER: usize = 1 << 20;
 /// How often a synchronous request waiting on another thread looks for its
 /// handle's close (D297).
 const CLOSE_RECHECK: Duration = Duration::from_millis(50);
+
+/// How long a rename's second half may come after its first (`inotify(7)`: "a
+/// timeout on the order of milliseconds").
+const RENAME_HALF: Duration = Duration::from_millis(5);
 
 /// Names reported by a new subdirectory's scan that inotify may report
 /// again; past this many the oldest are forgotten.
@@ -573,9 +577,17 @@ impl Watch {
                 }
             }
         }
-        // A rename's second half may not be queued yet: one more read.
-        if events.last().is_some_and(|e| e.mask & m::MOVED_FROM != 0) {
-            let _ = sys::notify::read_events(&self.inotify, &mut events);
+        // A rename's second half may not be queued yet: the host queues the
+        // two one after the other, and a read can fall between them. Nothing
+        // follows a move out of the tree, so the wait has an end.
+        let until = Instant::now() + RENAME_HALF;
+        while events.last().is_some_and(|e| e.mask & m::MOVED_FROM != 0) {
+            let left = until.saturating_duration_since(Instant::now());
+            if !sys::notify::wait_readable(&self.inotify, Some(left)).unwrap_or(false)
+                || !sys::notify::read_events(&self.inotify, &mut events).unwrap_or(false)
+            {
+                break;
+            }
         }
         let mut i = 0;
         while i < events.len() {

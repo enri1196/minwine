@@ -76,6 +76,7 @@ mod procinfo;
 pub mod registry;
 mod reparse;
 pub mod sections;
+pub mod serial;
 pub mod share;
 pub mod sockets;
 pub mod sync;
@@ -1549,6 +1550,9 @@ impl NtLayer {
                     hid::prepare(self, ctx, req)
                 } else if tpm::serves(self, &req) {
                     tpm::prepare(self, ctx, req)
+                } else if serial::serves(self, &req) {
+                    // A serial port's codes (D1305).
+                    serial::prepare_control(self, ctx, req)
                 } else {
                     cng::prepare(self, ctx, req)
                 };
@@ -2245,13 +2249,17 @@ impl NtLayer {
         files::dispose(&f, nt_types::file::disposition_ex::DELETE)
     }
 
-    /// The open of a name that is no file's: a pipe or mailslot by a DOS
-    /// device name a program defined (D1304), else the failure `s`.
+    /// The open of a name that is no file's: a pipe, a mailslot or a port of
+    /// the prefix (D1412) by a DOS device name a program defined (D1304), else
+    /// the failure `s`.
     fn create_defined(&mut self, ctx: &CallCtx, mut cf: CreateFile, s: NtStatus) -> Result<NtReply, NtStatus> {
         let name = cf.object.name.as_deref().filter(|_| cf.object.root == Handle::NULL);
         let name = name.and_then(|n| String::from_utf16(n).ok()).and_then(|n| self.defined_name(&n)).ok_or(s)?;
         let name: Vec<u16> = name.encode_utf16().collect();
-        if named::absolute_pipe_name(&name).is_none() && base::mailslot::absolute_name(&name).is_none() {
+        if named::absolute_pipe_name(&name).is_none()
+            && base::mailslot::absolute_name(&name).is_none()
+            && serial::named(&mut self.registry, &name).is_none()
+        {
             return Err(s);
         }
         cf.object.name = Some(name);
@@ -2337,7 +2345,14 @@ impl NtLayer {
             Some((path, id)) => (path, Some(id)),
             None => match self.normalize(&cf.object) {
                 Ok(path) => (path, None),
-                Err(s) => return self.create_defined(ctx, cf, s),
+                Err(s) => {
+                    // A serial port the user gave the prefix (D1412).
+                    let name = cf.object.name.as_deref().filter(|_| cf.object.root == Handle::NULL);
+                    match name.and_then(|n| serial::named(&mut self.registry, n)) {
+                        Some(port) => (port, None),
+                        None => return self.create_defined(ctx, cf, s),
+                    }
+                }
             },
         };
 
@@ -2380,7 +2395,7 @@ impl NtLayer {
                 }
                 (Object::File(std::sync::Arc::new(object)), nt_types::file::created::FILE_OPENED)
             }
-            path => {
+            path => 'file: {
                 let mode = vfs::OpenMode {
                     disposition: cf.disposition,
                     directory: o & opt::FILE_DIRECTORY_FILE != 0,
@@ -2405,7 +2420,25 @@ impl NtLayer {
                 }
                 let (opened, meta, rec) = loop {
                     let linked = if link_only { self.vfs.open_link(&path, &mode)? } else { None };
-                    let opened = match linked.map_or_else(|| self.vfs.open(&path, &mode), Ok) {
+                    let mut may_open = |rdev| serial::may_open(&mut self.registry, rdev);
+                    let mut devices = vfs::Devices { may_open: &mut may_open, found: None };
+                    let opened = linked.map_or_else(|| self.vfs.open_or_device(&path, &mode, &mut devices), Ok);
+                    let device = devices.found;
+                    // A terminal that is nobody's is a serial port (D1305):
+                    // no file of the drives, so in no catalog.
+                    if let Some(device) = device {
+                        let (file, end) = serial::open(self, &device, mode.write)?;
+                        let mut object = FileObject::new(file, path, false, sync, None);
+                        object.opened_access = access;
+                        object.share_access = cf.share_access;
+                        object.serial = Some(end);
+                        if sync == 0 {
+                            object.signal = Some(self.file_signal()?);
+                        }
+                        let object = Object::File(std::sync::Arc::new(object));
+                        break 'file (object, nt_types::file::created::FILE_OPENED);
+                    }
+                    let opened = match opened {
                         // The name of a file whose delete is pending (D292 rule 5).
                         Err(NtStatus::OBJECT_NAME_COLLISION) => {
                             let Ok(m) = self.vfs.stat(&path) else { return Err(NtStatus::OBJECT_NAME_COLLISION) };

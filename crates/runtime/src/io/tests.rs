@@ -1881,3 +1881,4 @@ fn a_posted_job_runs_on_the_reactor_thread() {
 
 mod http;
 mod rounds;
+mod serial;

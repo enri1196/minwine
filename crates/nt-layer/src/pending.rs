@@ -360,6 +360,11 @@ pub trait Executor: Send + Sync + std::fmt::Debug {
         drop(job);
         Err(NtStatus::NOT_SUPPORTED)
     }
+    /// Step the requests of a serial port again (D1305): something about the
+    /// port changed. An executor that has none (the default) does nothing.
+    fn recheck(&self, file: &std::sync::Arc<crate::FileObject>) {
+        let _ = file;
+    }
     /// Stop a watch; after this returns, `readable` is called at most once
     /// more (a readiness already being handled) and the watch is not armed
     /// again.

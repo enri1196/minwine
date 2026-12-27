@@ -572,6 +572,11 @@ impl<H: Host> Runtime<H> {
         }
         // The pseudoconsoles it holds close with it (D655 item 4).
         nt_layer::console::pseudo::close_all_at_exit();
+        // The settings the serial ports had (D1305). They are the process's:
+        // a unit test's process has other runtimes, whose ports stay open.
+        if !cfg!(test) {
+            sys::serial::restore_all();
+        }
     }
 
     /// The process's console changed (`FreeConsole`, `AllocConsole`,

@@ -44,6 +44,8 @@ pub mod ansi;
 pub mod audit;
 mod base;
 pub mod beep;
+pub mod comm;
+pub mod computername;
 pub mod console;
 mod copy;
 pub mod cpu;
@@ -62,6 +64,7 @@ pub mod file_version;
 pub mod fileops;
 pub mod find;
 pub mod firmware;
+pub mod hooks;
 mod imports;
 pub mod iocp;
 pub mod mapping;
@@ -100,6 +103,7 @@ pub mod tokens;
 pub mod uilang;
 pub mod version;
 pub mod volume;
+pub mod wer;
 pub mod working_set;
 
 #[cfg(windows)]
