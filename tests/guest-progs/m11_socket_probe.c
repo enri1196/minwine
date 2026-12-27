@@ -1902,6 +1902,71 @@ static void spaces(void) {
     CloseHandle(event);
 }
 
+// ------------------------------------------------------------- what run B13 left open
+
+static void by_list_with(SOCKET s, struct sockaddr_in *to, struct timeval *limit, const char *what) {
+    struct {
+        SOCKET_ADDRESS_LIST list;
+        SOCKET_ADDRESS more[1];
+    } l = {.list.iAddressCount = 1, .list.Address = {{(struct sockaddr *)to, sizeof *to}}};
+    TRY(what, != 0, WSAConnectByList(s, &l.list, NULL, NULL, NULL, NULL, limit, NULL));
+}
+
+// Limits of time, good and senseless, with what is there and what is not.
+static void limits(void) {
+    static struct timeval T[] = {{20, 0}, {0, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 2000000}, {-1, 2000000}, {0x7FFFFFFF, 0}};
+    ADDRINFOEXW h = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM};
+    ADDRINFOEXA ha = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM};
+    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    struct sockaddr_in to, gone = loopback();
+    char what[120], port[8];
+    WCHAR wide[8];
+    SOCKET l = listener(&to), d = socket(AF_INET, SOCK_STREAM, 0);
+    int n = sizeof gone;
+    bind(d, (struct sockaddr *)&gone, sizeof gone);
+    getsockname(d, (struct sockaddr *)&gone, &n); // bound, and nobody listens
+    sprintf(port, "%d", ntohs(to.sin_port));
+    for (int i = 0; i < 8; i++)
+        wide[i] = port[i];
+    for (int i = 0; i < 8; i++) {
+        static const WCHAR *const NODE[] = {L"localhost", L"127.0.0.1", L""};
+        for (int k = 0; k < 6; k++) {
+            ADDRINFOEXW *r = NULL;
+            OVERLAPPED ov = {0};
+            ov.hEvent = event;
+            ResetEvent(event);
+            int e = GetAddrInfoExW(NODE[k % 3], L"80", NS_DNS, NULL, &h, &r, &T[i], k < 3 ? NULL : &ov, NULL, NULL);
+            SAY("limits: %ld s %ld us, GetAddrInfoExW of '%ls'%s: %d, %s", T[i].tv_sec, T[i].tv_usec, NODE[k % 3], k < 3 ? "" : ", overlapped", e,
+                r ? "an answer" : "none");
+            if (e == WSA_IO_PENDING) {
+                e = WaitForSingleObject(event, 5000);
+                SAY("limits:   its end: %d, %d, %s", e, GetAddrInfoExOverlappedResult(&ov), r ? "an answer" : "none");
+            }
+            if (r)
+                FreeAddrInfoExW(r);
+        }
+        ADDRINFOEXA *ra = NULL;
+        int e = GetAddrInfoExA("127.0.0.1", "80", NS_DNS, NULL, &ha, &ra, &T[i], NULL, NULL, NULL);
+        SAY("limits: %ld s %ld us, GetAddrInfoExA: %d, %s", T[i].tv_sec, T[i].tv_usec, e, ra ? "an answer" : "none");
+        for (int k = 0; k < 2; k++) {
+            SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+            sprintf(what, "limits: %ld s %ld us, WSAConnectByList, %s", T[i].tv_sec, T[i].tv_usec, k ? "nobody listens" : "somebody listens");
+            by_list_with(s, k ? &gone : &to, &T[i], what);
+            closesocket(s);
+        }
+        SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+        sprintf(what, "limits: %ld s %ld us, WSAConnectByNameW", T[i].tv_sec, T[i].tv_usec);
+        TRY(what, != 0, WSAConnectByNameW(s, L"127.0.0.1", wide, NULL, NULL, NULL, NULL, &T[i], NULL));
+        closesocket(s);
+        s = socket(AF_INET, SOCK_STREAM, 0);
+        sprintf(what, "limits: %ld s %ld us, WSAConnectByNameA", T[i].tv_sec, T[i].tv_usec);
+        TRY(what, != 0, WSAConnectByNameA(s, "127.0.0.1", port, NULL, NULL, NULL, NULL, &T[i], NULL));
+        closesocket(s);
+    }
+    closesocket(d);
+    closesocket(l);
+}
+
 int main(int argc, char **argv) {
     static const struct {
         const char *name;
@@ -1926,7 +1991,7 @@ int main(int argc, char **argv) {
                  {"datagrams", datagrams},
                  {"more-options", more_options},
                  {"messages", messages},
-                 {"lookups", lookups}, {"last", last}, {"asks", asks}, {"refused", refused}, {"rest", rest}, {"spaces", spaces}};
+                 {"lookups", lookups}, {"last", last}, {"asks", asks}, {"refused", refused}, {"rest", rest}, {"spaces", spaces}, {"limits", limits}};
     if (argc > 3)
         return cleans(atoi(argv[2]), atoi(argv[3]));
     nowhere = VirtualAlloc(NULL, 4096, MEM_RESERVE, PAGE_NOACCESS);

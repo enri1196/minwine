@@ -9,17 +9,7 @@
 // Native run 52106714478 confirmed nothing here: the program hung on Windows
 // before its buffered output was written (D1418).
 #include "m11_b_p17_winsock.h"
-#include "fault_code.h"
-
-/// `call` fails as it says; in 32 bits Windows takes the exception of a bad
-/// pointer to the program.
-#define BAD(what, call)                                                                          \
-    do {                                                                                         \
-        volatile DWORD code_ = 0;                                                                \
-        volatile int r_ = 0;                                                                     \
-        FAULT_CODE(code_, r_ = (call));                                                          \
-        check(what, code_ ? sizeof(void *) == 4 && code_ == EXCEPTION_ACCESS_VIOLATION : r_);    \
-    } while (0)
+#include "fault_part.h"
 
 static int asked;
 
@@ -326,13 +316,6 @@ static void catalog(void) {
     closesocket(s);
 }
 
-/// One part; an exception ends it alone.
-static void part(const char *name, void (*run)(void)) {
-    DWORD code = 0;
-    FAULT_CODE(code, run());
-    if (code) printf("  exception %#lx\n", code), check(name, 0);
-}
-
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     WSADATA d;
@@ -340,15 +323,15 @@ int main(void) {
     check("before", lost(WSAAccept(1, NULL, NULL, NULL, 0) == INVALID_SOCKET, WSANOTINITIALISED));
     check("before-list", lost(WSAEnumProtocolsW(NULL, NULL, &n) == SOCKET_ERROR, WSANOTINITIALISED));
     check("startup", !WSAStartup(MAKEWORD(2, 2), &d));
-    part("deferred", deferred);
-    part("closed_while_asked", closed_while_asked);
-    part("extensions", extensions);
-    part("accept_errors", accept_errors);
-    part("by_list", by_list);
-    part("by_name", by_name);
-    part("messages", messages);
-    part("refusals", refusals);
-    part("catalog", catalog);
+    PART(deferred);
+    PART(closed_while_asked);
+    PART(extensions);
+    PART(accept_errors);
+    PART(by_list);
+    PART(by_name);
+    PART(messages);
+    PART(refusals);
+    PART(catalog);
     check("cleanup", !WSACleanup());
     printf("failures: %d\n", fails);
     return fails != 0;

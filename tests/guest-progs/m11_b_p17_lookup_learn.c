@@ -13,17 +13,7 @@
 #include <initguid.h>
 #include <svcguid.h>
 #include "m11_b_p17_lookup.h"
-#include "fault_code.h"
-
-/// `call` fails as it says; in 32 bits Windows takes the exception of a bad
-/// pointer to the program.
-#define BAD(what, call)                                                                          \
-    do {                                                                                         \
-        volatile DWORD code_ = 0;                                                                \
-        volatile int r_ = 0;                                                                     \
-        FAULT_CODE(code_, r_ = (call));                                                          \
-        check(what, code_ ? sizeof(void *) == 4 && code_ == EXCEPTION_ACCESS_VIOLATION : r_);    \
-    } while (0)
+#include "fault_part.h"
 
 static const GUID stranger = {0x51A7C0DE, 0x1325, 0x4017, {0x88, 1, 2, 3, 4, 5, 6, 7}};
 static GUID dns;
@@ -194,14 +184,12 @@ static void registration(void) {
     check("class-info-a", lost(WSAGetServiceClassInfoA(&other, &class, &len, (WSASERVICECLASSINFOA *)buffer) == SOCKET_ERROR, WSAEINVAL));
     // Windows raises a C++ exception here in 32 bits, and has an error of routes in
     // 64 (native run B11).
-    DWORD code = 0;
-    FAULT_CODE(code, observe("class-name", WSAGetServiceClassNameByClassIdW(&class, (WCHAR *)buffer, &len) ? WSAGetLastError() : 0));
-    if (code) observe("class-name-exception", code);
+    SEEN("class-name", WSAGetServiceClassNameByClassIdW(&class, (WCHAR *)buffer, &len) ? WSAGetLastError() : 0);
     info.lpServiceClassId = &other;
     info.lpszServiceClassName = name;
-    observe("install-class", WSAInstallServiceClassW(&info) ? WSAGetLastError() : 0);
-    check("install-class-a", lost(WSAInstallServiceClassA(NULL) == SOCKET_ERROR, WSAEINVAL));
-    observe("remove-class", WSARemoveServiceClass(&other) ? WSAGetLastError() : 0);
+    SEEN("install-class", WSAInstallServiceClassW(&info) ? WSAGetLastError() : 0);
+    BAD("install-class-a", lost(WSAInstallServiceClassA(NULL) == SOCKET_ERROR, WSAEINVAL));
+    SEEN("remove-class", WSARemoveServiceClass(&other) ? WSAGetLastError() : 0);
     check("unadvertise", lost(pWSAUnadvertiseProvider(&other) == SOCKET_ERROR, WSASERVICE_NOT_FOUND));
 }
 
@@ -315,13 +303,6 @@ static void small_text(void) {
     check("pton-wide", !InetPtonW(AF_INET, L"192.0.2.\x0661", &a));
 }
 
-/// One part; an exception ends it alone.
-static void part(const char *name, void (*run)(void)) {
-    DWORD code = 0;
-    FAULT_CODE(code, run());
-    if (code) printf("  exception %#lx\n", code), check(name, 0);
-}
-
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     WSADATA d;
@@ -331,12 +312,12 @@ int main(void) {
     check("before", GetAddrInfoExW(L"127.0.0.1", NULL, NS_DNS, NULL, NULL, &r, NULL, NULL, NULL, NULL) == WSANOTINITIALISED);
     check("before-query", lost(WSALookupServiceBeginW(&q, 0, &h) == SOCKET_ERROR, WSANOTINITIALISED));
     check("startup", !WSAStartup(MAKEWORD(2, 2), &d));
-    part("small_text", small_text);
-    part("providers", providers);
-    part("arguments", arguments);
-    part("asynchronous", asynchronous);
-    part("registration", registration);
-    part("queries", queries);
+    PART(small_text);
+    PART(providers);
+    PART(arguments);
+    PART(asynchronous);
+    PART(registration);
+    PART(queries);
     check("cleanup", !WSACleanup());
     printf("failures: %d\n", fails);
     return fails != 0;
