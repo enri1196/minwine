@@ -488,10 +488,7 @@ pub extern "system" fn WSAAsyncGetServByName(
     len: i32,
 ) -> HTask {
     ask(Target { hwnd, msg }, Buffer { at, len }, || {
-        let found = needed(name).and_then(|n| {
-            let proto = optional(proto)?;
-            Entry::service(database::service_by_name(&n, proto.as_deref()))
-        });
+        let found = names::service_named(name, proto).and_then(Entry::service);
         Ok(found.map(Question::Entry))
     })
 }

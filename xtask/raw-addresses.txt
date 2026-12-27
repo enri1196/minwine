@@ -53,6 +53,6 @@ winhttp 1 18
 wininet 1 7
 winmm 45 166
 wintrust 6 27
-ws2_32 18 115
+ws2_32 18 114
 wsock32 0 0
 wtsapi32 0 0

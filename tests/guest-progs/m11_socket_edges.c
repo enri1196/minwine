@@ -26,6 +26,12 @@
 //   check O-ends      what a call that waits ends with: closesocket, CloseHandle,
 //                     the peer's reset
 //   check O-datagram  the same of a datagram cut short, and of one to nobody
+//   check O-block     calls whose OVERLAPPED cannot be written any more once they are
+//                     on their way: the socket can still be closed
+//   check O-watch     who watches Internal sees the call pending or ended, and no
+//                     value between the two
+//   check O-loader    a DllMain (here a TLS callback) closes a socket whose first
+//                     overlapped call another thread is making
 //   check S-duplicate what WSADuplicateSocket gave is one socket, however often
 //                     WSASocket is given it, and one handle
 //   check S-accept    an accept whose address has no room leaves no handle, and one
@@ -48,6 +54,9 @@
 //   check S-refused   a refused connection as WSAPoll sees it
 //   check N-begin     WSALookupServiceBegin with a bad pointer leaves no query
 //   check N-handle    GetAddrInfoExW with a bad lpHandle leaves no lookup
+//   check N-again     a query that another thread ends, and one with a longer name
+//                     that gets its handle, while WSALookupServiceNext is at it
+//   check N-texts     of two names of which the second is bad, no copy stays
 //   check N-number    GetAddrInfoExW of an address has the answer at once
 //   check N-event     at the end of a lookup the event is set that hEvent names then
 //   check N-entries   what getaddrinfo lists for each type, protocol and service
@@ -578,6 +587,166 @@ static void o_gone(void) {
     }
     closesocket(idle);
     CloseHandle(event);
+}
+
+// 1: the page changes; 2: it rests, writable, and `resting` says so.
+static volatile LONG turning, resting;
+
+static DWORD WINAPI protects(void *page) {
+    DWORD old;
+    while (turning) {
+        if (turning == 2) {
+            resting = 1;
+            YieldProcessor();
+            continue;
+        }
+        VirtualProtect(page, 4096, PAGE_READONLY, &old);
+        VirtualProtect(page, 4096, PAGE_READWRITE, &old);
+    }
+    return 0;
+}
+
+// The block that `watches` looks at, NULL for none, and what it saw first that was
+// not STATUS_PENDING.
+static WSAOVERLAPPED *volatile watched;
+static volatile ULONG_PTR seen;
+
+static DWORD WINAPI watches(void *done) {
+    for (;;) {
+        WSAOVERLAPPED *ov = watched;
+        if (ov == (void *)done)
+            return 0;
+        if (!ov) {
+            YieldProcessor();
+            continue;
+        }
+        volatile ULONG_PTR *status = &ov->Internal;
+        ULONG_PTR v;
+        do
+            v = *status;
+        while (v == STATUS_PENDING);
+        seen = v;
+        watched = NULL;
+    }
+}
+
+static void o_watch(void) {
+    enum { ROUNDS = 20000 };
+    static WSAOVERLAPPED ov, end;
+    static char buf[8];
+    SOCKET c, s;
+    pair(&c, &s);
+    BOOL on = TRUE;
+    setsockopt(c, IPPROTO_TCP, TCP_NODELAY, (const char *)&on, sizeof on);
+    HANDLE t = CreateThread(NULL, 0, watches, &end, 0, NULL);
+    int pending = 0, between = 0;
+    for (int i = 0; i < ROUNDS; i++) {
+        if (!post(s, buf, 1, &ov, NULL)) {
+            check(0, "O-watch WSARecv");
+            break;
+        }
+        pending += ov.Internal == STATUS_PENDING;
+        watched = &ov;
+        if (send(c, "x", 1, 0) != 1)
+            check(0, "O-watch send");
+        while (watched)
+            YieldProcessor();
+        if (seen != 0 && !between++)
+            printf("  the status was seen as %#Ix\n", (size_t)seen);
+    }
+    watched = &end;
+    WaitForSingleObject(t, 5000);
+    CloseHandle(t);
+    check(pending > ROUNDS / 2, "O-watch the receives wait");
+    check(!between, "O-watch");
+    closesocket(c);
+    closesocket(s);
+}
+
+static DWORD WINAPI closes(void *s) {
+    return closesocket((SOCKET)s);
+}
+
+static void o_block(void) {
+    WSAOVERLAPPED *ov = VirtualAlloc(NULL, 4096, MEM_COMMIT, PAGE_READWRITE);
+    static char buf[8];
+    turning = 1;
+    HANDLE t = CreateThread(NULL, 0, protects, ov, 0, NULL);
+    ULONGLONG until = GetTickCount64() + 4000;
+    int closed = 1, rounds = 0;
+    for (; closed && rounds < 2000 && GetTickCount64() < until; rounds++) {
+        struct sockaddr_in a;
+        SOCKET u = datagram(&a);
+        for (int i = 0; i < 8; i++) {
+            WSABUF b = {sizeof buf, buf};
+            DWORD n, flags = 0, code = 0;
+            FAULT_CODE(code, WSARecv(u, &b, 1, &n, &flags, ov, NULL));
+            (void)code;
+        }
+        // The end of a call is written to a block that is there again: taking it
+        // away then is the program's fault.
+        resting = 0;
+        turning = 2;
+        while (!resting)
+            YieldProcessor();
+        HANDLE c = CreateThread(NULL, 0, closes, (void *)u, 0, NULL);
+        closed = WaitForSingleObject(c, 5000) == WAIT_OBJECT_0;
+        CloseHandle(c);
+        turning = 1;
+    }
+    turning = 0;
+    if (!closed)
+        printf("  closesocket %d never returns\n", rounds);
+    check(closed, "O-block");
+    WaitForSingleObject(t, 5000);
+    CloseHandle(t);
+}
+
+static volatile LONG at_loader;
+static HANDLE entered, departed;
+static SOCKET shared;
+
+// Runs under the loader's lock.
+static void NTAPI attaches(void *module, DWORD reason, void *reserved) {
+    (void)module, (void)reserved;
+    if (reason == DLL_THREAD_ATTACH && InterlockedExchange(&at_loader, 0)) {
+        SetEvent(entered);
+        Sleep(300);
+        closesocket(shared);
+        SetEvent(departed);
+    }
+}
+// The CRT's TLS directory is linked when something refers to it.
+extern const IMAGE_TLS_DIRECTORY _tls_used;
+__attribute__((used)) static const void *const tls_directory = &_tls_used;
+__attribute__((used, section(".CRT$XLM"))) static const PIMAGE_TLS_CALLBACK callback = attaches;
+
+static DWORD WINAPI posts(void *p) {
+    static WSAOVERLAPPED ov;
+    static char buf[8];
+    (void)p;
+    WaitForSingleObject(entered, 5000);
+    post(shared, buf, sizeof buf, &ov, NULL);
+    return 0;
+}
+
+static DWORD WINAPI nothing(void *p) {
+    (void)p;
+    return 0;
+}
+
+static void o_loader(void) {
+    struct sockaddr_in a;
+    shared = datagram(&a);
+    entered = CreateEventW(NULL, TRUE, FALSE, NULL);
+    departed = CreateEventW(NULL, TRUE, FALSE, NULL);
+    HANDLE t = CreateThread(NULL, 0, posts, NULL, 0, NULL);
+    Sleep(50);
+    at_loader = 1;
+    CreateThread(NULL, 0, nothing, NULL, 0, NULL);
+    check(WaitForSingleObject(entered, 5000) == WAIT_OBJECT_0, "O-loader the callback runs");
+    check(WaitForSingleObject(departed, 5000) == WAIT_OBJECT_0, "O-loader closesocket returns");
+    check(WaitForSingleObject(t, 5000) == WAIT_OBJECT_0, "O-loader the call returns");
 }
 
 static void o_datagram(void) {
@@ -1404,6 +1573,135 @@ static void n_event(void) {
     CloseHandle(own);
 }
 
+// A query of `name`, which is this computer's.
+static HANDLE begins(const WCHAR *name) {
+    static GUID address = {0x0002A803, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+    WSAQUERYSETW q = {0};
+    HANDLE h = NULL;
+    q.dwSize = sizeof q;
+    q.lpServiceClassId = &address;
+    q.dwNameSpace = NS_DNS;
+    q.lpszServiceInstanceName = (WCHAR *)name;
+    return WSALookupServiceBeginW(&q, LUP_RETURN_NAME | LUP_RES_SERVICE, &h) ? NULL : h;
+}
+
+static WCHAR longer[220];
+static HANDLE query, touched, replaced;
+static BYTE *result;
+static int again;
+
+static DWORD WINAPI replaces(void *p) {
+    (void)p;
+    WaitForSingleObject(touched, INFINITE);
+    WSALookupServiceEnd(query);
+    // Others come and go until one gets the handle, or it is not used again.
+    HANDLE other[20] = {0};
+    unsigned random = 1;
+    for (int i = 0; i < 500 && !again; i++) {
+        random = random * 1103515245 + 12345;
+        HANDLE *h = &other[(random >> 16) % 20];
+        if (*h)
+            WSALookupServiceEnd(*h);
+        *h = *h ? NULL : begins(random & 0x100 ? longer : L"localhost.");
+        again = *h == query;
+    }
+    SetEvent(replaced);
+    return 0;
+}
+
+// The first touch of the result lets the other thread go on.
+static LONG CALLBACK touches(EXCEPTION_POINTERS *p) {
+    DWORD old;
+    EXCEPTION_RECORD *r = p->ExceptionRecord;
+    if (r->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || (BYTE *)r->ExceptionInformation[1] - result >= 4096ULL)
+        return EXCEPTION_CONTINUE_SEARCH;
+    SetEvent(touched);
+    WaitForSingleObject(replaced, 1000);
+    VirtualProtect(result, 4096, PAGE_READWRITE, &old);
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+static void n_again(void) {
+    static const WCHAR number[] = L"127.0.0.1";
+    // Not every host knows names below localhost; "localhost." is longer too.
+    for (int i = 0; i < 190; i++)
+        longer[i] = i % 50 == 49 ? L'.' : L'a';
+    wcscpy(longer + 190, L".localhost");
+    touched = CreateEventW(NULL, TRUE, FALSE, NULL);
+    replaced = CreateEventW(NULL, TRUE, FALSE, NULL);
+    result = VirtualAlloc(NULL, 4096, MEM_COMMIT, PAGE_READWRITE);
+    query = begins(number);
+    check(query != NULL, "N-again begin");
+    DWORD need = 0, len, old;
+    check(WSALookupServiceNextW(query, LUP_RETURN_NAME, &need, NULL) == SOCKET_ERROR && need > sizeof(WSAQUERYSETW), "N-again the size");
+    CloseHandle(CreateThread(NULL, 0, replaces, NULL, 0, NULL));
+    AddVectoredExceptionHandler(1, touches);
+    VirtualProtect(result, 4096, PAGE_NOACCESS, &old);
+    WSASetLastError(0);
+    int r = WSALookupServiceNextW(query, LUP_RETURN_NAME, (len = need, &len), (WSAQUERYSETW *)result);
+    int e = r ? WSAGetLastError() : 0;
+    VirtualProtect(result, 4096, PAGE_READWRITE, &old);
+    // Of the query that was there when it began, or none.
+    WSAQUERYSETW *q = (WSAQUERYSETW *)result;
+    printf("observe N-again: the handle is %s, error %d\n", again ? "used again" : "another", e);
+    check(r || (q->lpszServiceInstanceName && !wcscmp(q->lpszServiceInstanceName, number)), "N-again one answer");
+    check(!r || e != WSAEFAULT || len > need, "N-again the size needed now");
+    check(HeapValidate(GetProcessHeap(), 0, NULL), "N-again the heap");
+}
+
+static SIZE_T heap_blocks(void) {
+    PROCESS_HEAP_ENTRY e = {0};
+    SIZE_T n = 0;
+    while (HeapWalk(GetProcessHeap(), &e))
+        n += (e.wFlags & PROCESS_HEAP_ENTRY_BUSY) != 0;
+    return n;
+}
+
+// A call with a good name and a bad one.
+static void two_names(int which, SOCKET s, char *name, WCHAR *wide) {
+    struct addrinfo *a;
+    ADDRINFOW *w;
+    ADDRINFOEXA *xa;
+    ADDRINFOEXW *xw;
+    switch (which) {
+    case 0: getaddrinfo(name, nowhere, NULL, &a); break;
+    case 1: GetAddrInfoW(wide, nowhere, NULL, &w); break;
+    case 2: GetAddrInfoExA(name, nowhere, NS_DNS, NULL, NULL, &xa, NULL, NULL, NULL, NULL); break;
+    case 3: GetAddrInfoExW(wide, nowhere, NS_DNS, NULL, NULL, &xw, NULL, NULL, NULL, NULL); break;
+    case 4: getservbyname(name, nowhere); break;
+    case 5: WSAConnectByNameA(s, name, nowhere, NULL, NULL, NULL, NULL, NULL, NULL); break;
+    case 6: WSAConnectByNameW(s, wide, nowhere, NULL, NULL, NULL, NULL, NULL, NULL); break;
+    case 7: WSAAsyncGetServByName(NULL, 0, name, nowhere, NULL, 0); break;
+    }
+}
+
+static void n_texts(void) {
+    static WCHAR wide[4000];
+    static char narrow[4000];
+    static const char *const NAMES[] = {"getaddrinfo", "GetAddrInfoW", "GetAddrInfoExA", "GetAddrInfoExW",
+                                        "getservbyname", "WSAConnectByNameA", "WSAConnectByNameW",
+                                        "WSAAsyncGetServByName"};
+    SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+    for (int i = 0; i < 3999; i++)
+        wide[i] = narrow[i] = 'a';
+    for (int which = 0; which < 8; which++) {
+        SIZE_T before = 0;
+        for (int i = 0; i < 220; i++) {
+            DWORD code = 0;
+            if (i == 20)
+                before = heap_blocks();
+            FAULT_CODE(code, two_names(which, s, narrow, wide));
+            (void)code;
+        }
+        SIZE_T after = heap_blocks();
+        if (after > before + 20) {
+            printf("  %s: 200 calls leave %u blocks\n", NAMES[which], (unsigned)(after - before));
+            check(0, "N-texts");
+        }
+    }
+    closesocket(s);
+}
+
 // ---------------------------------------------------------------- windows
 
 #define SOCKET_MESSAGE (WM_USER + 1)
@@ -1458,12 +1756,13 @@ static const struct {
 } CHECKS[] = {
     {"O-number", o_number}, {"O-order", o_order}, {"O-stream", o_stream}, {"O-shutdown", o_shutdown},
     {"O-routines", o_routines}, {"O-event", o_event}, {"O-thread", o_thread}, {"O-bind", o_bind},
-    {"O-plain", o_plain}, {"O-ends", o_ends}, {"O-gone", o_gone}, {"O-datagram", o_datagram}, {"S-duplicate", s_duplicate},
+    {"O-plain", o_plain}, {"O-ends", o_ends}, {"O-gone", o_gone}, {"O-datagram", o_datagram},
+    {"O-block", o_block}, {"O-watch", o_watch}, {"O-loader", o_loader}, {"S-duplicate", s_duplicate},
     {"S-accept", s_accept}, {"S-fromlen", s_fromlen}, {"S-condition", s_condition}, {"S-cleanup", s_cleanup},
     {"S-options", s_options}, {"S-flags", s_flags}, {"S-arguments", s_arguments}, {"S-refused", s_refused},
     {"S-state", s_state}, {"S-mark", s_mark}, {"S-poll", s_poll}, {"S-text", s_text}, {"N-numbers", n_numbers},
     {"S-listener", s_listener}, {"N-entries", n_entries}, {"N-room", n_room}, {"N-begin", n_begin}, {"N-handle", n_handle},
-    {"N-number", n_number}, {"N-event", n_event}, {"A-failed", a_failed},
+    {"N-again", n_again}, {"N-texts", n_texts}, {"N-number", n_number}, {"N-event", n_event}, {"A-failed", a_failed},
 };
 
 // The check `name` in a process of its own: how many of its lines fail.

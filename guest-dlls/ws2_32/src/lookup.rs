@@ -32,9 +32,8 @@ use crate::imports::ProcessHeap;
 use crate::kernel;
 use crate::names::{self, Found, Hints, Resolved, asked, host_or_own, named, official};
 use crate::ptr::{self, FnPtr, GuestFn, GuestPtr, GuestSlice};
-use crate::sock;
 use crate::started;
-use crate::text::{Bytes, Place, Unit, bytes, optional, str_of};
+use crate::text::{Bytes, Place, Unit, bytes, optional, str_of, touch};
 
 guest_common::handle_types! {
     /// An asynchronous `GetAddrInfoEx`, as `lpHandle` names it: its number,
@@ -175,8 +174,8 @@ static JOBS: HandleTable<Box<Job, ProcessHeap>, 256, HJob> = HandleTable::new();
 
 /// Start `job` on a thread; the thread's handle. ws2_32 stays loaded from
 /// then on: a cancelled lookup's thread may run on for long.
-fn start(job: Job) -> R<kernel::Owned> {
-    let h = JOBS.insert(Box::new_in(job, ProcessHeap::new())).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?;
+fn start(job: Box<Job, ProcessHeap>) -> R<kernel::Owned> {
+    let h = JOBS.insert(job).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?;
     kernel::pin();
     kernel::thread(lookup_thread, h.wide()).ok_or_else(|| {
         drop(JOBS.remove(h));
@@ -191,7 +190,7 @@ extern "system" fn lookup_thread(h: Ptr) -> u32 {
         complete(id, job.query.run(job.query.hints));
         return 0;
     };
-    match start(*job) {
+    match start(job) {
         Ok(t) => {
             // Anything but the end of the lookup, a failed wait too, ends it
             // here.
@@ -254,6 +253,7 @@ fn addrinfo<T: Unit>(node: GuestPtr<T>, service: GuestPtr<T>, x: &Extra, asynchr
     if [h.addrlen, h.canonname, h.addr, h.next].iter().any(|v| *v != 0) {
         return Err(WSANO_RECOVERY);
     }
+    touch([node, service]);
     let (node, service) = (optional(node)?, optional(service)?);
     if node.is_none() && service.is_none() {
         return Err(WSAHOST_NOT_FOUND);
@@ -301,13 +301,15 @@ fn pending(query: Query, x: &Extra, limit: Option<u32>) -> R<()> {
         completion::reset_event(x.block)?;
         Notify::Event
     };
+    let job = Job { query, id: HNameLookup::NULL, limit };
+    let mut job = guest_common::try_box!(job, ProcessHeap::new()).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?;
     let id = register(Destination { block: x.block, result: x.result, notify })?;
-    completion::begin(x.block);
-    // Before the thread runs: its completion may read it.
-    if !x.handle.is_null() {
-        x.handle.write(id);
-    }
-    match start(Job { query, id, limit }) {
+    job.id = id;
+    // Before the thread runs: its completion may read them. Not with an exception
+    // if they are gone by now, which would leave the lookup registered.
+    let there =
+        completion::begin(x.block) && (x.handle.is_null() || completion::write_value(x.handle.cast(), id.raw()));
+    match if there { start(job) } else { Err(WSAEFAULT) } {
         Ok(_) => Err(WSA_IO_PENDING),
         Err(e) => {
             claim(id);
@@ -494,16 +496,17 @@ fn begin<T: Unit>(query: GuestPtr<WsaQuerySet>, flags: u32, handle: GuestPtr<HLo
         let protocols = GuestPtr::<[i32; 2]>::new(nt_types::wide(q.protocols));
         // A count without a list is none.
         let count = if protocols.is_null() { 0 } else { q.protocol_count as usize };
-        if count != 0 {
-            let size = count.checked_mul(size_of::<[i32; 2]>()).ok_or(WSA_NOT_ENOUGH_MEMORY)?;
-            sock::touch(GuestSlice::new(protocols.cast(), size));
+        let size = count.checked_mul(size_of::<[i32; 2]>()).ok_or(WSA_NOT_ENOUGH_MEMORY)?;
+        for byte in one_of_each_page(GuestSlice::new(protocols.cast(), size)) {
+            byte.read();
         }
         let name = optional(GuestPtr::<T>::new(nt_types::wide(q.instance_name)))?;
         let mut allowed: Vec<(i32, i32), ProcessHeap> = Vec::new_in(ProcessHeap::new());
         allowed.try_reserve_exact(count).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?;
         allowed.extend((0..count).map(|i| <(i32, i32)>::from(protocols.add(i).read())));
         let answer = answer(known, name, &allowed, flags & namespace::LUP_RES_SERVICE != 0)?;
-        let lookup = Box::new_in(Lookup { flags, class, answer, given: false }, ProcessHeap::new());
+        let lookup = Lookup { flags, class, answer, given: false };
+        let lookup = guest_common::try_box!(lookup, ProcessHeap::new()).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?;
         handle.write(LOOKUPS.insert(lookup).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?);
         Ok(())
     }))
@@ -551,30 +554,46 @@ fn next<T: Unit>(h: HLookup, flags: u32, len: GuestPtr<u32>, out: GuestPtr<WsaQu
             return Err(WSAEINVAL);
         }
         let room = len.read() as usize;
-        let need = ungiven(h, flags, |l, flags| Shape::new::<T>(l, flags).size)?;
-        if out.is_null() || room < need {
-            len.write(need as u32);
-            return Err(WSAEFAULT);
+        let mut need = ungiven(h, flags, |l, flags| Shape::new::<T>(l, flags).size)?;
+        loop {
+            if out.is_null() || room < need {
+                len.write(need as u32);
+                return Err(WSAEFAULT);
+            }
+            // A bad buffer faults here, before the result counts as given.
+            for byte in one_of_each_page(GuestSlice::new(out.cast(), need)) {
+                byte.probe_write();
+            }
+            // Filled in under the table's lock, copied out after.
+            let mut image = bytes();
+            image.try_reserve_exact(need).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?;
+            image.resize(need, 0);
+            // The handle may be another query's by now: a thread that ended the
+            // first one began it, and it got the same memory.
+            let size = ungiven(h, flags, |l, flags| {
+                let shape = Shape::new::<T>(l, flags);
+                if shape.size == need {
+                    shape.fill::<T>(l, flags, Place::image(&mut image, out.cast()));
+                    l.given = true;
+                }
+                shape.size
+            })?;
+            if size == need {
+                ptr::write_bytes(out.cast(), &image);
+                return Ok(());
+            }
+            need = size;
         }
-        // A bad buffer faults here, before the result counts as given.
-        for at in (0..need).step_by(PAGE).chain([need - 1]) {
-            out.cast::<u8>().add(at).probe_write();
-        }
-        // Filled in under the table's lock, copied out after.
-        let mut image = bytes();
-        image.try_reserve_exact(need).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?;
-        image.resize(need, 0);
-        ungiven(h, flags, |l, flags| {
-            Shape::new::<T>(l, flags).fill::<T>(l, flags, Place::image(&mut image, out.cast()));
-            l.given = true;
-        })?;
-        ptr::write_bytes(out.cast(), &image);
-        Ok(())
     }))
 }
 
 /// A page of memory, the unit in which some of a buffer may be missing.
 const PAGE: usize = 4096;
+
+/// What to touch of `bytes` for a bad buffer to fault.
+fn one_of_each_page(bytes: GuestSlice<u8>) -> impl Iterator<Item = GuestPtr<u8>> {
+    (0..bytes.len()).step_by(PAGE).chain(bytes.len().checked_sub(1)).map(move |at| bytes.ptr().add(at))
+}
 
 /// The places in a result: the structure, the two GUIDs, the addresses'
 /// records, their `sockaddr`s (two of 28 bytes and 4 of padding each), the
@@ -612,10 +631,10 @@ impl Shape {
         let pointer = |offset: usize, there: bool| if there { to.pointer(offset) } else { 0 };
         let with_addrs = has(namespace::LUP_RETURN_ADDR);
         let addrs = if with_addrs { &l.answer.addrs[..] } else { &[] };
-        to.part(self.provider).write(PROVIDER);
-        to.part(self.class).write(l.class);
+        to.put(self.provider, PROVIDER);
+        to.put(self.class, l.class);
         if has(namespace::LUP_RETURN_NAME) {
-            T::put(to.part(self.name), str_of(&l.answer.name));
+            to.put_text::<T>(self.name, str_of(&l.answer.name));
         }
         for (i, found) in addrs.iter().enumerate() {
             // The host is the remote side, and the local one any address (Learn:
@@ -625,29 +644,30 @@ impl Shape {
             let side = |which: usize, addr: &Addr| {
                 let at = self.sockaddrs + (2 * i + which) * Self::SOCKADDR;
                 let (sockaddr, length) = proto::sockaddr_to(addr);
-                ptr::write_bytes(to.part(at), &sockaddr[..length]);
+                to.put_bytes(at, &sockaddr[..length]);
                 SocketAddress { sockaddr: to.pointer(at), length: length as i32 }
             };
             let own = Addr { port: found.addr.port, ..any };
             let host = if has(namespace::LUP_RES_SERVICE) { &own } else { &found.addr };
             let (remote, local) = (side(0, host), side(1, &any));
-            to.part::<CsAddrInfo>(self.records).add(i).write(CsAddrInfo {
-                local,
-                remote,
-                socket_type: found.socket_type,
-                protocol: found.protocol,
-            });
+            to.put(
+                self.records + i * size_of::<CsAddrInfo>(),
+                CsAddrInfo { local, remote, socket_type: found.socket_type, protocol: found.protocol },
+            );
         }
-        to.part(0).write(WsaQuerySet {
-            size: size_of::<WsaQuerySet>() as u32,
-            instance_name: pointer(self.name, has(namespace::LUP_RETURN_NAME)),
-            class_id: pointer(self.class, has(namespace::LUP_RETURN_TYPE)),
-            name_space: namespace::NS_DNS,
-            provider: pointer(self.provider, true),
-            address_count: addrs.len() as u32,
-            addresses: pointer(self.records, with_addrs),
-            ..WsaQuerySet::default()
-        });
+        to.put(
+            0,
+            WsaQuerySet {
+                size: size_of::<WsaQuerySet>() as u32,
+                instance_name: pointer(self.name, has(namespace::LUP_RETURN_NAME)),
+                class_id: pointer(self.class, has(namespace::LUP_RETURN_TYPE)),
+                name_space: namespace::NS_DNS,
+                provider: pointer(self.provider, true),
+                address_count: addrs.len() as u32,
+                addresses: pointer(self.records, with_addrs),
+                ..WsaQuerySet::default()
+            },
+        );
     }
 }
 

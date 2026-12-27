@@ -7,7 +7,8 @@
 # ShellExecuteExW's failure, InetNtopW, __RTtypeid over a locator built by
 # the program, SetupDiGetClassDevsExW / SetupDiGetDevicePropertyW /
 # CM_Get_Device_IDW against SetupDiGetDeviceInstanceIdW, and the ICMP
-# handle. What D907 infers is printed as "observe" lines for a native run.
+# handle. InetNtopW's error without room is that of native run B9 (D1441), not
+# Learn's. What D907 infers is printed as "observe" lines for a native run.
 # No golden: Wine lacks several and answers others differently.
 exe = m11_clair_gaps.exe
 since = M11

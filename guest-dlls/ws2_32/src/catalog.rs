@@ -9,7 +9,7 @@ use winsock::{catalog, namespace};
 
 use crate::error::*;
 use crate::handle::Socket;
-use crate::ptr::{GuestPtr, Pod};
+use crate::ptr::{GuestPtr, GuestSlice, Pod};
 use crate::sock::{self, Qos, WsaProtocolInfoA};
 use crate::started;
 use crate::text::{Place, Unit};
@@ -93,8 +93,8 @@ fn providers<T: Unit, S: Pod>(len: GuestPtr<u32>, buffer: GuestPtr<S>, of: impl 
             len.write(need as u32);
             return Err(WSAEFAULT);
         }
-        let place = Place::here(buffer);
-        T::put(place.part(name_at), name);
+        let place = Place::here(GuestSlice::new(buffer.cast(), need));
+        place.put_text::<T>(name_at, name);
         buffer.write(of(WsaNamespaceInfo {
             provider: namespace::PROVIDER,
             name_space: namespace::NS_DNS,
