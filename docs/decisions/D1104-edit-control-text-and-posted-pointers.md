@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D1314
 - **Superseded by:** —
 
 **Decision.** user32 converts the text of `EM_REPLACESEL`, `EM_GETLINE` and

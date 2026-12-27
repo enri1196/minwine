@@ -95,8 +95,8 @@ pub extern "system" fn GetScaleFactorForDevice(device: u32) -> u32 {
 /// process (NULL or the current-process pseudo-handle); any other handle
 /// is E_INVALIDARG with -1 written (run r1, bad-handle).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessDpiAwareness(process: Ptr, out: Ptr) -> u32 {
-    let process = nt_types::wide(process);
+pub extern "system" fn GetProcessDpiAwareness(process: nt_types::SPtr, out: Ptr) -> u32 {
+    let process = nt_types::wide_s(process);
     let out = nt_types::wide(out);
     if process != 0 && process != u64::MAX {
         ptr::write_u32(out, u32::MAX);

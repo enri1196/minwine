@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1314
 - **Superseded by:** —
 
 **Decision.** Native run 51756426351 (Windows Server 2025, `docs/m11-evidence/wow64-games/run-51756426351/`) printed FAILED for the checks below, in both widths. Its programs printed no values, so the run says that Windows does something else, and not what. minwine keeps its behaviour, and the programs `m11_user_ansi`, `m11_gdi_ansi`, `m11_shell_folder` and `m11_game_calls` now print the values as "observe" lines. Until a run shows them, none of the rules here may be called Windows' behaviour.

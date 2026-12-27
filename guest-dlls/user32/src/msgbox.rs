@@ -17,6 +17,12 @@ use nt_types::{Ptr, SPtr};
 
 const WM_INITDIALOG: u32 = 0x110;
 const WM_COMMAND: u32 = 0x111;
+const WM_TIMER: u32 = 0x113;
+/// The timer of a box that closes by itself, and what it answers then
+/// (phnt: `MB_TIMEDOUT`).
+const TIMEOUT_TIMER: Ptr = 0x7FFF;
+const MB_TIMEDOUT: SPtr = 32000;
+const NEVER: u32 = u32::MAX;
 const WM_NEXTDLGCTL: u32 = 0x28;
 const WM_GETFONT: u32 = 0x31;
 const WM_HELP: u32 = 0x53;
@@ -64,7 +70,8 @@ fn buttons(kind: u32) -> &'static [(&'static str, u16)] {
 nt_types::abi_struct! {
     // Before: `read`'s literals, the type at 0 and the owner, icon, help id
     // and callback at 8, 16, 24 and 32; the hole at 4 is the local's own, as
-    // before (the struct is only read through a GuestPtr).
+    // before (the struct is only read through a GuestPtr); since D1314 the
+    // timeout is there.
     #[layout(size = 40)]
     /// What the box procedure knows: the type, the owner, the icon, the help
     /// id and callback. `message_box`'s local, whose address is the dialog's
@@ -74,6 +81,9 @@ nt_types::abi_struct! {
     #[repr(C)]
     pub(crate) struct MsgBoxInit {
         kind: u32 = 0,
+        /// Milliseconds until the box closes by itself; u32::MAX: never
+        /// (D1314).
+        timeout: u32 = 4,
         owner: u64 = 8,
         icon: u64 = 16,
         help_id: u64 = 24,
@@ -82,24 +92,31 @@ nt_types::abi_struct! {
 }
 
 /// A template being written, by unit.
-struct Writer {
+pub(crate) struct Writer {
     b: HeapBlock,
     n: usize,
     cap: usize,
 }
 
 impl Writer {
-    fn w(&mut self, v: u16) {
+    /// A template in `b`, which holds `cap` units.
+    pub(crate) fn new(b: HeapBlock, cap: usize) -> Writer {
+        Writer { b, n: 0, cap }
+    }
+    pub(crate) fn addr(&self) -> u64 {
+        self.b.addr()
+    }
+    pub(crate) fn w(&mut self, v: u16) {
         if self.n < self.cap {
             GuestPtr::<u16>::new(self.b.addr()).add(self.n).write(v);
             self.n += 1;
         }
     }
-    fn dw(&mut self, v: u32) {
+    pub(crate) fn dw(&mut self, v: u32) {
         self.w(v as u16);
         self.w((v >> 16) as u16);
     }
-    fn s(&mut self, t: &str) {
+    pub(crate) fn s(&mut self, t: &str) {
         for c in t.encode_utf16() {
             self.w(c);
         }
@@ -119,7 +136,7 @@ impl Writer {
         }
         self.w(0);
     }
-    fn align(&mut self) {
+    pub(crate) fn align(&mut self) {
         if self.n % 2 == 1 {
             self.w(0);
         }
@@ -195,6 +212,7 @@ fn message_box(
     user_icon: u64,
     help: u64,
     callback: u64,
+    timeout: u32,
 ) -> i32 {
     let list = buttons(kind & MB_TYPEMASK);
     let with_help = kind & MB_HELP != 0;
@@ -258,7 +276,7 @@ fn message_box(
     wr.item(TEXT_STYLE, TEXT_ID, 0x82);
     wr.ws(text);
     wr.w(0);
-    let mut info = MsgBoxInit { kind, owner, icon, help_id: help, callback };
+    let mut info = MsgBoxInit { kind, timeout, owner, icon, help_id: help, callback };
     let p = box_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
     let r = crate::dialog::modal(inst, wr.b.addr(), owner, p as usize as u64, ptr::addr_of(&mut info), false);
     ptr::set_last_error(0);
@@ -382,10 +400,17 @@ pub extern "system" fn box_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
                 crate::SendMessageW(nt_types::narrow(h), DM_SETDEFID, nt_types::narrow(u64::from(id)), 0);
                 crate::SendMessageW(nt_types::narrow(h), WM_NEXTDLGCTL, nt_types::narrow(btn), 1);
             }
+            if b.timeout != NEVER {
+                crate::SetTimer(nt_types::narrow(h), TIMEOUT_TIMER, b.timeout, 0);
+            }
             if b.kind & MB_ICONMASK != 0 {
                 crate::cursor::MessageBeep(b.kind & MB_ICONMASK);
             }
             0
+        }
+        WM_TIMER if wp == nt_types::wide(TIMEOUT_TIMER) => {
+            crate::dialog::EndDialog(nt_types::narrow(h), MB_TIMEDOUT);
+            1
         }
         WM_COMMAND => {
             let b = read(crate::GetWindowLongPtrW(h, DWLP_USER));
@@ -444,7 +469,7 @@ pub extern "system" fn MessageBoxW(owner: SPtr, text: Ptr, caption: Ptr, kind: u
     let owner = nt_types::wide_s(owner);
     let text = nt_types::wide(text);
     let caption = nt_types::wide(caption);
-    message_box(owner, text, caption, kind, 0, 0, 0, 0)
+    message_box(owner, text, caption, kind, 0, 0, 0, 0, NEVER)
 }
 
 #[unsafe(no_mangle)]
@@ -452,7 +477,7 @@ pub extern "system" fn MessageBoxExW(owner: SPtr, text: Ptr, caption: Ptr, kind:
     let owner = nt_types::wide_s(owner);
     let text = nt_types::wide(text);
     let caption = nt_types::wide(caption);
-    message_box(owner, text, caption, kind, 0, 0, 0, 0)
+    message_box(owner, text, caption, kind, 0, 0, 0, 0, NEVER)
 }
 
 fn wide(p: u64) -> Option<HeapBlock> {
@@ -465,7 +490,7 @@ pub extern "system" fn MessageBoxA(owner: SPtr, text: Ptr, caption: Ptr, kind: u
     let text = nt_types::wide(text);
     let caption = nt_types::wide(caption);
     let (t, c) = (wide(text), wide(caption));
-    message_box(owner, t.as_ref().map_or(0, |b| b.addr()), c.as_ref().map_or(0, |b| b.addr()), kind, 0, 0, 0, 0)
+    message_box(owner, t.as_ref().map_or(0, |b| b.addr()), c.as_ref().map_or(0, |b| b.addr()), kind, 0, 0, 0, 0, NEVER)
 }
 
 #[unsafe(no_mangle)]
@@ -504,6 +529,7 @@ fn indirect(p: u64, ansi: bool) -> i32 {
             ic.as_ref().map_or(nt_types::wide(icon), |b| b.addr()),
             nt_types::wide(help),
             nt_types::wide(callback),
+            NEVER,
         );
     }
     message_box(
@@ -515,6 +541,7 @@ fn indirect(p: u64, ansi: bool) -> i32 {
         nt_types::wide(icon),
         nt_types::wide(help),
         nt_types::wide(callback),
+        NEVER,
     )
 }
 
@@ -528,4 +555,20 @@ pub extern "system" fn MessageBoxIndirectW(p: Ptr) -> i32 {
 pub extern "system" fn MessageBoxIndirectA(p: Ptr) -> i32 {
     let p = nt_types::wide(p);
     indirect(p, true)
+}
+
+/// `int MessageBoxTimeoutW(HWND, LPCWSTR text, LPCWSTR caption, UINT type, WORD
+/// language, DWORD milliseconds)` (phnt, D1314): MessageBoxEx, which answers
+/// MB_TIMEDOUT when nobody chose a button in time. INFINITE never ends it
+/// (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn MessageBoxTimeoutW(owner: SPtr, text: Ptr, caption: Ptr, kind: u32, _lang: u16, ms: u32) -> i32 {
+    message_box(nt_types::wide_s(owner), nt_types::wide(text), nt_types::wide(caption), kind, 0, 0, 0, 0, ms)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn MessageBoxTimeoutA(owner: SPtr, text: Ptr, caption: Ptr, kind: u32, lang: u16, ms: u32) -> i32 {
+    let (t, c) = (wide(nt_types::wide(text)), wide(nt_types::wide(caption)));
+    let at = |b: &Option<HeapBlock>| b.as_ref().map_or(0, |b| nt_types::narrow(b.addr()));
+    MessageBoxTimeoutW(owner, at(&t), at(&c), kind, lang, ms)
 }

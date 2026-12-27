@@ -582,6 +582,14 @@ fn output_faults_precede_side_effects_and_quit_is_not_a_dispatch() {
     assert_eq!(win(&t, op::DISPATCH, &[0, 0x12, 99, 0, rec]), (0, 0));
     // A message whose parameters are pointers is never posted (run r1).
     assert_eq!(win(&t, op::POST, &[0, 0x0C, 0, 0x1000]), (0, 1159));
+    // LB_DIR and CB_DIR go only with user32's own copy, whatever wParam says
+    // (D1315); no other message does.
+    for m in [0x18D, 0x145] {
+        assert_eq!(win(&t, op::POST, &[0, m, 0x8000_0010, 0x1000]), (0, 1159));
+        assert_eq!(win(&t, op::POST, &[0, m, 0x10, 0x1000, 1]), (1, 0));
+        assert_eq!(win(&t, op::PEEK, &[msg, 0, m, m, 1, rec]), (1, 0));
+    }
+    assert_eq!(win(&t, op::POST, &[0, 0x0C, 0, 0x1000, 1]), (0, 1159));
     // Status bits: posted, then seen.
     assert_eq!(win(&t, op::POST, &[0, 0x8000, 0, 0]), (1, 0));
     assert_eq!(win(&t, op::QUEUE_STATUS, &[0x4FF]), (0x80008, 0));

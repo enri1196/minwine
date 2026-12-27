@@ -823,7 +823,7 @@ impl<H: Host> Runtime<H> {
         }
         let mut ui = lock(&self.windows);
         let mut regions = Vec::new();
-        for h in tree.into_iter().rev() {
+        for h in tree.iter().rev().copied() {
             // Its window region's handle goes with it (D443).
             if let Some((_, r)) = ui.windows.get(h).ok().and_then(|w| w.region.as_ref()) {
                 regions.push(*r);
@@ -853,6 +853,7 @@ impl<H: Host> Runtime<H> {
             crate::geometry::queue_private(&mut ui, next, private::FOREGROUND, 0, 0, now);
         }
         drop(ui);
+        lock(&self.gdi).windows_destroyed(&tree);
         self.drop_region_handles(regions);
     }
 
@@ -1062,6 +1063,17 @@ impl<H: Host> Runtime<H> {
 
     fn create_window(&self, a: [u64; 12]) -> Result<u64> {
         let made = self.make_window(a);
+        if let Ok(h) = made {
+            // The window keeps its thread's hosting behaviour (Learn, D1314).
+            let tid = self.caller_tid();
+            let mut ui = lock(&self.windows);
+            let hosting = ui.display.hosting.get(&tid).copied().unwrap_or(0);
+            if hosting != 0
+                && let Ok(w) = ui.windows.get_mut(h)
+            {
+                w.notes[op::note::DPI_HOSTING as usize] = hosting;
+            }
+        }
         // A window that is not a top-level one of its own has no other line.
         crate::window_trace::trace_window!("CreateWindowEx {} is {made:x?}", self.asked_window(a[0]));
         made
@@ -2123,6 +2135,10 @@ impl<H: Host> Runtime<H> {
             return Ok(if a[1] == op::swap::KIND { self.dc_kind(a[0]) } else { self.pace_swap(a[0], a[1]).into() });
         }
         let ctx = self.window_ctx();
+        // IsGUIThread asks before the call makes it one (D1314).
+        if operation == op::MESSAGE_INFO && a[0] == 4 && a[1] == 0 {
+            return Ok(u64::from(lock(&self.windows).queues.has(ctx.tid)));
+        }
         // A thread's first user32 call gives it its queue, as Windows makes a
         // thread a GUI thread at its first win32k call (run r2,
         // com-left-*-thread-message: a thread message to the caller itself).
@@ -2222,7 +2238,9 @@ impl<H: Host> Runtime<H> {
             op::SHOW => self.show_window(a[0], a[1]),
             op::POST => {
                 let (hwnd, message) = (a[0], a[1] as u32);
-                if sync_only(message) {
+                // user32's own copy of a list box's path may be posted (D1315).
+                let copied = controls::pointers::is_directory(message) && a[4] == 1;
+                if sync_only(message) && !copied {
                     return Err(Error::Win(SYNC_ONLY));
                 }
                 let now = self.now_ms();
@@ -2418,6 +2436,24 @@ impl<H: Host> Runtime<H> {
                 let tid = if hwnd == 0 { ctx.tid } else { ui.windows.get(hwnd)?.owner.tid };
                 Ok(u64::from(ui.queues.kill_timer(tid, hwnd, id)))
             }
+            op::MESSAGE_INFO if a[0] == 3 => {
+                // SetMessageExtraInfo (D1314).
+                self.ensure_queue(ctx.tid);
+                Ok(lock(&self.windows).queues.set_extra(ctx.tid, a[1]))
+            }
+            op::MESSAGE_INFO if a[0] == 5 => {
+                let now = self.now_ms();
+                Ok(u64::from(lock(&self.windows).queues.hung(a[1] as u32, now)))
+            }
+            op::MESSAGE_INFO if a[0] == 8 => {
+                // RegisterPowerSettingNotification's first notification
+                // (D1314).
+                let now = self.now_ms();
+                let mut ui = lock(&self.windows);
+                ui.windows.get(a[1])?;
+                crate::geometry::queue_private(&mut ui, a[1], op::private::POWER, a[2], 0, now);
+                Ok(1)
+            }
             op::MESSAGE_INFO => {
                 let ui = lock(&self.windows);
                 let Some(q) = ui.queues.queue(ctx.tid) else { return Ok(0) };
@@ -2426,6 +2462,14 @@ impl<H: Host> Runtime<H> {
                     1 => u64::from((q.last.x as u32 & 0xffff) | ((q.last.y as u32 & 0xffff) << 16)),
                     // GetMessageExtraInfo (M9 Task 28, D429).
                     2 => q.last.extra,
+                    // IsGUIThread(TRUE), GetCurrentInputMessageSource and
+                    // GetSendMessageReceiver (D1314).
+                    4 => 1,
+                    6 => {
+                        let (device, origin) = ui.queues.input_source(ctx.tid);
+                        u64::from(device) | u64::from(origin) << 32
+                    }
+                    7 => ui.queues.send_receiver(a[1] as u32),
                     _ => 0,
                 })
             }

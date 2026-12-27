@@ -13,14 +13,15 @@ use crate::paint::{RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE};
 use crate::{Runtime, dispatch::lock, vm::Host};
 use gdi::region::Region;
 use guest_mem::{GuestMemoryExt, GuestPtr, field};
-use nt_layer::windows::{LWA_ALPHA, LWA_COLORKEY, Layered, WS_EX_LAYERED};
+use nt_layer::windows::{LWA_ALPHA, LWA_COLORKEY, Layered, Surface, WS_EX_LAYERED};
 use nt_types::abi::ChangeFilterStruct;
 use nt_types::window::{self as op, LayeredAttributes, shape as sel};
-use platform::video::{Command as Video, Shape};
+use platform::video::{Command as Video, Picture, Shape};
 
 type R = std::result::Result<u64, u32>;
 
 const INVALID_HANDLE: u32 = 6;
+const NOT_SUPPORTED: u32 = 50;
 const INVALID_PARAMETER: u32 = 87;
 const BAD_POINTER: u32 = 998;
 
@@ -54,7 +55,8 @@ impl<H: Host> Runtime<H> {
                     // Only after SetLayeredWindowAttributes (Learn); the
                     // error code is memory.
                     match w.layered {
-                        Some(l) if w.ex_style & WS_EX_LAYERED != 0 => l,
+                        // Nor for a window that UpdateLayeredWindow draws.
+                        Some(l) if w.ex_style & WS_EX_LAYERED != 0 && w.surface.is_none() => l,
                         _ => return Err(INVALID_PARAMETER),
                     }
                 };
@@ -84,8 +86,54 @@ impl<H: Host> Runtime<H> {
                 Ok(u64::from(lock(&self.windows).windows.hit_shape(hwnd, a[2] as i32, a[3] as i32, &keyed)?))
             })(),
             sel::MSG_FILTER => self.message_filter(hwnd, a[2] as u32, a[3] as u32, a[4]),
+            sel::UPDATE => self.update_layered(&a[1..8]),
             _ => Err(INVALID_PARAMETER),
         })
+    }
+
+    /// UpdateLayeredWindow's host part (Learn, D1314). ERROR_INVALID_PARAMETER
+    /// for a window that is not layered, and for one whose attributes came
+    /// from SetLayeredWindowAttributes, until its WS_EX_LAYERED is set anew.
+    fn update_layered(&self, a: &[u64]) -> R {
+        let (hwnd, flags) = (a[0], a[4]);
+        let was_hidden = {
+            let mut ui = lock(&self.windows);
+            let w = ui.windows.get_mut(hwnd)?;
+            if w.ex_style & WS_EX_LAYERED == 0 || (w.layered.is_some() && w.surface.is_none()) {
+                return Err(INVALID_PARAMETER);
+            }
+            if w.parent != 0 {
+                drop(ui);
+                self.limit("update-layered-child", "UpdateLayeredWindow does not draw a child window");
+                return Err(NOT_SUPPORTED);
+            }
+            if flags & sel::UPDATE_CHECK != 0 {
+                return Ok(1);
+            }
+            if a[1] != 0 {
+                let g = lock(&self.gdi);
+                let b = g.bitmap(a[1]).ok_or(INVALID_PARAMETER)?;
+                let gdi::objects::Store::Owned(pixels) = &b.store else { return Err(INVALID_PARAMETER) };
+                if b.pixel.bpp() != 32 {
+                    return Err(INVALID_PARAMETER);
+                }
+                let key = (flags & sel::UPDATE_KEY != 0).then(|| rgb_of(a[2] as u32));
+                let part = [a[5] as i32, (a[5] >> 32) as i32, a[6] as i32, (a[6] >> 32) as i32];
+                let part = (flags & sel::UPDATE_PART != 0).then_some(part);
+                let size = (b.layout.width, b.layout.height);
+                w.surface =
+                    Some(Surface::of(size, pixels, key, flags & sel::UPDATE_ALPHA != 0, part, w.surface.as_ref()));
+            }
+            let was = w.layered_hidden();
+            if w.surface.is_some() {
+                let alpha =
+                    if flags & sel::UPDATE_CONSTANT != 0 { a[3] as u8 } else { w.layered.map_or(255, |l| l.alpha) };
+                w.layered = Some(Layered { key: 0, alpha, flags: LWA_ALPHA });
+            }
+            was
+        };
+        self.layering_changed(hwnd, was_hidden);
+        Ok(1)
     }
 
     /// Whether the pixel at (x, y) of window `root`'s frame is `rgb`
@@ -113,6 +161,7 @@ impl<H: Host> Runtime<H> {
             }
             let was = w.layered_hidden();
             w.layered = Some(Layered { key, alpha, flags });
+            w.surface = None;
             was
         };
         self.layering_changed(hwnd, was_hidden);
@@ -208,16 +257,18 @@ impl<H: Host> Runtime<H> {
             let key = l.filter(|l| l.flags & LWA_COLORKEY != 0).map(|l| rgb_of(l.key));
             // The window region in frame coordinates: from the window's
             // top-left, which the frame (its native rectangle) is offset from.
-            let (decorated, region) = match ui.windows.rect_in_root(hwnd) {
+            let surface = w.surface.clone().filter(|_| w.ex_style & WS_EX_LAYERED != 0);
+            let picture = |at| surface.map(|s| Picture { at, width: s.width, height: s.height, argb: s.argb });
+            let (decorated, region, picture) = match ui.windows.rect_in_root(hwnd) {
                 Ok((_, r)) => {
                     let n = w.geo.native_rect();
                     let decorated = (r.left, r.top, r.width(), r.height()) != (n.left, n.top, n.width(), n.height());
                     let region = w.region.as_ref().map(|(rgn, _)| {
                         rgn.offset(r.left, r.top).rects().iter().map(|x| [x.left, x.top, x.right, x.bottom]).collect()
                     });
-                    (decorated, region)
+                    (decorated, region, picture((r.left, r.top)))
                 }
-                Err(_) => (false, None),
+                Err(_) => (false, None, None),
             };
             let through = w.mouse_through() && w.layered.is_some();
             let release = w.native.held.filter(|_| !(w.ex_style & WS_EX_LAYERED != 0 && w.layered.is_none()));
@@ -227,9 +278,9 @@ impl<H: Host> Runtime<H> {
             if release.is_some() {
                 w.native.held = None;
             }
-            (alpha, key, region, decorated, through, release, native, visible)
+            (alpha, key, region, picture, decorated, through, release, native, visible)
         };
-        let (alpha, key, region, decorated, through, release, native, visible) = s;
+        let (alpha, key, region, picture, decorated, through, release, native, visible) = s;
         // The opacity, through the compositor's wp_alpha_modifier_v1.
         let mut refused = native.alpha_refused;
         if alpha != native.alpha {
@@ -250,21 +301,23 @@ impl<H: Host> Runtime<H> {
         }
         let buffer_alpha = if refused && native.transparent { alpha } else { 255 };
         let shaped = key.is_some() || region.is_some();
-        let shape = (native.transparent && (shaped || buffer_alpha != 255)).then(|| Shape {
+        let drawn = picture.is_some();
+        let shape = (drawn || (native.transparent && (shaped || buffer_alpha != 255))).then(|| Shape {
             key,
             region: region.clone(),
             alpha: buffer_alpha,
+            picture,
         });
-        if shaped && !native.transparent {
+        if (shaped || drawn) && !native.transparent {
             self.restriction(
                 "shape-opaque-window",
                 "absent (SDL)",
-                "a colour key or window region given to a top-level window made without WS_EX_LAYERED is kept \
+                "a colour key, window region or picture given to a top-level window made without WS_EX_LAYERED is kept \
                  for drawing and hit testing, but its SDL window has no alpha channel (SDL_WINDOW_TRANSPARENT \
                  is fixed at creation), so the compositor shows those pixels",
             );
         }
-        if shaped || through {
+        if shaped || drawn || through {
             self.restriction(
                 "shape-input",
                 "absent (SDL)",

@@ -97,7 +97,7 @@ fn window_dcs_belong_to_their_thread_and_go_with_the_window() {
     assert!(g.live_dc(d).is_none(), "kept for the window's next GetDC");
     assert_eq!(g.release_dc(d, TID), Err(0));
     let kept = g.window_dc(0x4d57_0000_0001_0001, None, false, TID).unwrap();
-    g.window_destroyed(0x4d57_0000_0001_0001);
+    g.windows_destroyed(&[0x4d57_0000_0001_0001]);
     assert!(g.live_dc(kept).is_none());
     let m = VecMemory::new();
     let black = g.stock(4);
@@ -265,6 +265,32 @@ fn coverage_on_a_dib_section() {
 
 /// M9 Task 26 (D387): GetSysColorBrush's shared brushes (run r3
 /// help-syscolorbrush-*).
+#[test]
+fn a_changed_system_colour_changes_its_brush() {
+    let mut g = Gdi::new();
+    let brush = g.sys_color_brush(5);
+    assert!(g.set_sys_color(5, 0x0012_3456) && g.set_sys_color(15, 7));
+    assert_eq!((g.sys_color_brush(5), g.sys_color(5), g.sys_color(99)), (brush, 0x0012_3456, 0));
+    assert_eq!(g.object_bytes(brush, 16, true, false).unwrap().1[4..8], 0x0012_3456u32.to_le_bytes());
+    let later = g.sys_color_brush(15);
+    assert_eq!(g.object_bytes(later, 16, true, false).unwrap().1[4..8], 7u32.to_le_bytes());
+    assert!(!g.set_sys_color(31, 0));
+}
+
+#[test]
+fn objects_are_counted_without_the_stock_ones() {
+    let mut g = Gdi::new();
+    assert_eq!(g.tally(), (0, 0));
+    let a = g.create_bitmap(1, 1, 1, 1, None).unwrap();
+    let b = g.create_bitmap(1, 1, 1, 1, None).unwrap();
+    g.sys_color_brush(3);
+    assert_eq!(g.tally(), (2, 2));
+    g.delete_object(a).unwrap();
+    g.delete_object(b).unwrap();
+    g.create_bitmap(1, 1, 1, 1, None).unwrap();
+    assert_eq!(g.tally(), (1, 2));
+}
+
 #[test]
 fn system_colour_brushes() {
     let mut g = Gdi::new();

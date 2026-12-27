@@ -230,7 +230,7 @@ fn admitted(ui: &Desktop, i: &Injected) -> bool {
 pub(crate) fn deliver(ui: &mut Desktop, i: &Injected, now: u64, errors: &mut Vec<String>) {
     let time = i.stamp(now);
     let from = Source { device: 0, extra: i.extra as u32, time };
-    let mark = (i.extra, time);
+    let mark = (i.extra, time, true);
     let mouse_data = |flags: u16, buttons: u16, data: u16, x: i32, y: i32| Data::Mouse { flags, buttons, data, x, y };
     match i.act {
         Act::Key(k) => {
@@ -239,7 +239,7 @@ pub(crate) fn deliver(ui: &mut Desktop, i: &Injected, now: u64, errors: &mut Vec
                 keys.inject(input, windows, k, now)
             };
             for (_, m) in &mut messages {
-                (m.extra, m.time) = mark;
+                (m.extra, m.time, m.synthetic) = mark;
             }
             // The last message is the key's own; AltGr's fake Ctrl makes no
             // record (D431).

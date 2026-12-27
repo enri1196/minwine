@@ -266,6 +266,7 @@ pub extern "system" fn DefDlgProcA(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
 }
 
 fn def_dlg(h: u64, m: u32, wp: u64, lp: u64, ansi: bool) -> u64 {
+    crate::query::told(h, m, crate::query::Control::Dialog);
     let proc = crate::GetWindowLongPtrW(h, DWLP_DLGPROC);
     if proc != 0 {
         crate::SetWindowLongPtrW(h, DWLP_MSGRESULT, 0);
@@ -1120,6 +1121,48 @@ pub extern "system" fn CreateDialogIndirectParamA(inst: Ptr, tpl: Ptr, owner: SP
         return 0;
     }
     create(inst, tpl, owner, proc, param, true, false)
+}
+
+/// The one bit of their flags that the AorW functions look at, by phnt. That
+/// it picks the A form is inferred: phnt names the bit's value only, and the
+/// functions' name says what there is to pick.
+const DIALOG_ANSI: u32 = 2;
+
+/// `HWND CreateDialogIndirectParamAorW(HINSTANCE, LPCDLGTEMPLATE, HWND,
+/// DLGPROC, LPARAM, ULONG Flags)` (phnt; D1314): the A form with
+/// [`DIALOG_ANSI`], else the W one.
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateDialogIndirectParamAorW(
+    inst: Ptr,
+    tpl: Ptr,
+    owner: SPtr,
+    proc: Ptr,
+    param: SPtr,
+    flags: u32,
+) -> u64 {
+    if flags & DIALOG_ANSI != 0 {
+        CreateDialogIndirectParamA(inst, tpl, owner, proc, param)
+    } else {
+        CreateDialogIndirectParamW(inst, tpl, owner, proc, param)
+    }
+}
+
+/// `INT_PTR DialogBoxIndirectParamAorW(...)`: as
+/// [`CreateDialogIndirectParamAorW`].
+#[unsafe(no_mangle)]
+pub extern "system" fn DialogBoxIndirectParamAorW(
+    inst: Ptr,
+    tpl: Ptr,
+    owner: SPtr,
+    proc: Ptr,
+    param: SPtr,
+    flags: u32,
+) -> i64 {
+    if flags & DIALOG_ANSI != 0 {
+        DialogBoxIndirectParamA(inst, tpl, owner, proc, param)
+    } else {
+        DialogBoxIndirectParamW(inst, tpl, owner, proc, param)
+    }
 }
 
 /// CreateDialogParam: a missing RT_DIALOG keeps FindResource's error (run

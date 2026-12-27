@@ -274,6 +274,15 @@ impl<H: Host> Runtime<H> {
             sel::AVAILABLE => Ok(u64::from(lock(&self.windows).clipboard.available(a[1] as u32))),
             sel::COUNT => Ok(lock(&self.windows).clipboard.count(tid)? as u64),
             sel::ENUM => Ok(u64::from(lock(&self.windows).clipboard.next_format(tid, a[1] as u32)?)),
+            sel::FORMATS => {
+                let all = lock(&self.windows).clipboard.all_formats();
+                let n = all.len().min(a[2] as usize);
+                let b: Vec<u8> = all[..n].iter().flat_map(|f| f.to_le_bytes()).collect();
+                if !b.is_empty() {
+                    self.mem.write(a[1], &b).map_err(|_| BAD_POINTER)?;
+                }
+                Ok(all.len() as u64)
+            }
             sel::OWNER => Ok(lock(&self.windows).clipboard.owner),
             sel::OPEN_WINDOW => Ok(lock(&self.windows).clipboard.open_window()),
             sel::SEQUENCE => Ok(u64::from(lock(&self.windows).clipboard.seq)),

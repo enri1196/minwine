@@ -78,8 +78,8 @@ pub extern "system" fn IsProcessDPIAware() -> u32 {
 /// `BOOL SetProcessDpiAwarenessContext(ctx)` (run r1): ERROR_INVALID_PARAMETER
 /// for an invalid context, ERROR_ACCESS_DENIED once the awareness is set.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessDpiAwarenessContext(ctx: Ptr) -> u32 {
-    let ctx = nt_types::wide(ctx);
+pub extern "system" fn SetProcessDpiAwarenessContext(ctx: SPtr) -> u32 {
+    let ctx = nt_types::wide_s(ctx);
     call(op::DPI, &[sel::SET_PROCESS, ctx]) as u32
 }
 
@@ -90,8 +90,8 @@ pub extern "system" fn GetThreadDpiAwarenessContext() -> u64 {
 
 /// The old context, or NULL with ERROR_INVALID_PARAMETER (run r1, set-thread-bad).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadDpiAwarenessContext(ctx: Ptr) -> u64 {
-    let ctx = nt_types::wide(ctx);
+pub extern "system" fn SetThreadDpiAwarenessContext(ctx: SPtr) -> u64 {
+    let ctx = nt_types::wide_s(ctx);
     call(op::DPI, &[sel::SET_THREAD, ctx])
 }
 
@@ -103,8 +103,8 @@ pub extern "system" fn GetWindowDpiAwarenessContext(hwnd: SPtr) -> u64 {
 
 /// -1 with ERROR_INVALID_PARAMETER for an invalid context (run r1).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetAwarenessFromDpiAwarenessContext(ctx: Ptr) -> i32 {
-    let ctx = nt_types::wide(ctx);
+pub extern "system" fn GetAwarenessFromDpiAwarenessContext(ctx: SPtr) -> i32 {
+    let ctx = nt_types::wide_s(ctx);
     let (v, e) = dpi(sel::AWARENESS, ctx, 0);
     if e != 0 {
         ptr::set_last_error(e);
@@ -114,21 +114,21 @@ pub extern "system" fn GetAwarenessFromDpiAwarenessContext(ctx: Ptr) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDpiFromDpiAwarenessContext(ctx: Ptr) -> u32 {
-    let ctx = nt_types::wide(ctx);
+pub extern "system" fn GetDpiFromDpiAwarenessContext(ctx: SPtr) -> u32 {
+    let ctx = nt_types::wide_s(ctx);
     call(op::DPI, &[sel::CONTEXT_DPI, ctx]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn IsValidDpiAwarenessContext(ctx: Ptr) -> u32 {
-    let ctx = nt_types::wide(ctx);
+pub extern "system" fn IsValidDpiAwarenessContext(ctx: SPtr) -> u32 {
+    let ctx = nt_types::wide_s(ctx);
     call(op::DPI, &[sel::VALID, ctx]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn AreDpiAwarenessContextsEqual(a: Ptr, b: Ptr) -> u32 {
-    let a = nt_types::wide(a);
-    let b = nt_types::wide(b);
+pub extern "system" fn AreDpiAwarenessContextsEqual(a: SPtr, b: SPtr) -> u32 {
+    let a = nt_types::wide_s(a);
+    let b = nt_types::wide_s(b);
     call(op::DPI, &[sel::EQUAL, a, b]) as u32
 }
 
@@ -341,6 +341,14 @@ pub extern "system" fn EnumDisplaySettingsA(name: Ptr, mode: u32, dm: Ptr) -> u3
     let name = nt_types::wide(name);
     let dm = nt_types::wide(dm);
     call(op::DISPLAY_SETTINGS, &[name, u64::from(mode), dm, 0, 0, 1]) as u32
+}
+
+/// EnumDisplaySettingsExA (D1314): the Ex call with an ANSI device name and a
+/// DEVMODEA.
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumDisplaySettingsExA(name: Ptr, mode: u32, dm: Ptr, flags: u32) -> u32 {
+    let (name, dm) = (nt_types::wide(name), nt_types::wide(dm));
+    call(op::DISPLAY_SETTINGS, &[name, u64::from(mode), dm, u64::from(flags), 1, 1]) as u32
 }
 
 /// ChangeDisplaySettingsExW (D342): the mode is emulated for this process.
@@ -1058,6 +1066,10 @@ pub(crate) fn serve_private(hwnd: u64, message: u32, wp: u64, lp: u64) -> u64 {
         }
         private::PLAN => {
             crate::focus::send_steps(wp);
+            0
+        }
+        private::POWER => {
+            crate::devnotify::tell_setting(hwnd, wp);
             0
         }
         private::IME => {
