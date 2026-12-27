@@ -113,7 +113,9 @@ fn create(
     {
         return Err(Win32::INVALID_PARAMETER);
     }
-    database::check_account(n.ty, account, &Names::now())?;
+    if scm::account(account) == Account::Other {
+        database::check_account(n.ty, account, &Names::now())?;
+    }
     if texts.account.as_ref().is_none_or(|a| a.is_empty()) && !scm::is_driver(n.ty) {
         texts.account = Some(database::local_system()?);
     }
@@ -210,7 +212,12 @@ pub extern "system" fn CreateServiceA(
 fn change(h: ScHandle, n: &Numbers, texts: Result<Texts, Win32>) -> Result<(), Win32> {
     let name = h.service(scm::CHANGE_CONFIG)?.name;
     let texts = texts?;
-    let names = Names::now();
+    // The names are read before the lock, and only for an account that needs
+    // them: a program may call with its heap locked, which reading them waits
+    // for (D1421). The service's own account was checked when it was set, but
+    // not a driver's.
+    let named = |a: &[u16]| scm::account(a) == Account::Other;
+    let names = texts.account.as_deref().map_or(n.ty != scm::NO_CHANGE, named).then(Names::now);
     let database = Database::lock()?;
     let (old, k) = database.held_config(&name, true)?;
     let or = |new: u32, old: u32| if new == scm::NO_CHANGE { old } else { new };
@@ -221,7 +228,9 @@ fn change(h: ScHandle, n: &Numbers, texts: Result<Texts, Win32>) -> Result<(), W
     {
         return Err(Win32::INVALID_PARAMETER);
     }
-    database::check_account(ty, account, &names)?;
+    if let Some(names) = &names {
+        database::check_account(ty, account, names)?;
+    }
     let all = database.all()?;
     if let Some(d) = texts.display.as_deref().filter(|d| !d.is_empty()) {
         database::unique(&all, &name, d)?;
