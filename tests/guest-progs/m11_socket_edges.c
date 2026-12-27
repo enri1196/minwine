@@ -42,7 +42,8 @@
 //   check A-buffer    a request whose buffer cannot be written brings WSAEFAULT
 //                     (Learn), and the next one its answer
 //
-// Self-checking (D49). With arguments, only the checks named.
+// Self-checking (D49). Each check runs in a process of its own; with an argument,
+// only the one named.
 #define _WIN32_WINNT 0x0A00
 #define _WINSOCK_DEPRECATED_NO_WARNINGS
 #include <winsock2.h>
@@ -53,13 +54,11 @@
 
 #include "fault_code.h"
 
-static int passed, failures;
+static int failures;
 
 static void check(int cond, const char *what) {
     int e = WSAGetLastError();
-    if (cond) {
-        passed++;
-    } else {
+    if (!cond) {
         failures++;
         printf("FAIL %s (error %d)\n", what, e);
     }
@@ -743,15 +742,6 @@ static void a_failed(void) {
     DestroyWindow(w);
 }
 
-static DWORD WINAPI stuck(void *p) {
-    (void)p;
-    Sleep(8000);
-    printf("FAIL a call never came back\n");
-    fflush(stdout);
-    TerminateProcess(GetCurrentProcess(), 99);
-    return 0;
-}
-
 static void a_buffer(void) {
     HWND w = window();
     MSG m;
@@ -776,20 +766,46 @@ static const struct {
     {"A-buffer", a_buffer},
 };
 
+// The check `name` in a process of its own: how many of its lines fail.
+static int alone(const char *name) {
+    char self[MAX_PATH], line[MAX_PATH + 32];
+    GetModuleFileNameA(NULL, self, MAX_PATH);
+    sprintf(line, "\"%s\" %s", self, name);
+    STARTUPINFOA si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    DWORD code = 1;
+    if (!CreateProcessA(self, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+        return 1;
+    if (WaitForSingleObject(pi.hProcess, 30000) != WAIT_OBJECT_0) {
+        printf("FAIL %s never ends\n", name);
+        TerminateProcess(pi.hProcess, 1);
+        WaitForSingleObject(pi.hProcess, 5000);
+    }
+    GetExitCodeProcess(pi.hProcess, &code);
+    if (code > 100)
+        printf("FAIL %s ends with 0x%lX\n", name, code);
+    fflush(stdout);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    return code != 0;
+}
+
 int main(int argc, char **argv) {
+    enum { ALL = sizeof CHECKS / sizeof *CHECKS };
+    if (argc < 2) {
+        int bad = 0;
+        for (int i = 0; i < ALL; i++)
+            bad += alone(CHECKS[i].name);
+        printf("m11_socket_edges %s, %d of %d parts\n", bad ? "failed" : "ok", ALL - bad, ALL);
+        return bad;
+    }
     WSADATA d;
     nowhere = VirtualAlloc(NULL, 4096, MEM_RESERVE, PAGE_NOACCESS);
+    SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);
     check(!WSAStartup(MAKEWORD(2, 2), &d), "WSAStartup");
-    if (argc > 1)
-        CloseHandle(CreateThread(NULL, 0, stuck, NULL, 0, NULL));
-    for (size_t i = 0; i < sizeof CHECKS / sizeof *CHECKS; i++) {
-        int wanted = argc < 2;
-        for (int k = 1; k < argc; k++)
-            wanted |= !strcmp(argv[k], CHECKS[i].name);
-        if (wanted)
+    for (int i = 0; i < ALL; i++)
+        if (!strcmp(argv[1], CHECKS[i].name))
             CHECKS[i].run();
-    }
-    printf("m11_socket_edges %s, %d checks\n", failures ? "failed" : "ok", passed + failures);
     fflush(stdout);
-    ExitProcess(failures);
+    TerminateProcess(GetCurrentProcess(), failures);
 }

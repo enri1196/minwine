@@ -318,9 +318,9 @@ static void thread_end(void) {
 
 // ---------------------------------------------------------------- behind a call
 
-static void behind(void) {
+static void behind_receives(void) {
     SOCKET c, s;
-    char first[4], second[4];
+    char first[5] = "", second[5] = "";
     WSAOVERLAPPED ov, later;
     HANDLE e = new_event(), f = new_event();
 
@@ -332,37 +332,40 @@ static void behind(void) {
     WaitForSingleObject(e, 1000);
     Sleep(50);
     TRY("behind: it again after the receive", == 4, recv(s, second, 4, 0));
-    SAY("behind: first %.4s, second %.4s", first, second);
-    nonblocking(s, 0);
+    SAY("behind: first %s, second %s", first, second);
 
+    pair(&c, &s);
     ResetEvent(e);
     post(s, first, 4, &ov, e);
     limit(s, 200);
     TRY("behind: a recv with a time limit", > 0, recv(s, second, 4, 0));
-    send(c, "1111", 4, 0);
-    ended("behind: the receive before it", s, &ov, e);
-    limit(s, 0);
+    SAY("behind: after it the event of the receive before is %s, Internal 0x%08lX", is_set(e, 0), (DWORD)ov.Internal);
 
+    pair(&c, &s);
+    limit(s, 200);
+    TRY("behind: recv(MSG_OOB) with a time limit and no data", > 0, recv(s, second, 4, MSG_OOB));
+    nonblocking(s, 1);
+    TRY("behind: recv(MSG_OOB), non-blocking", > 0, recv(s, second, 4, MSG_OOB));
+
+    pair(&c, &s);
     ResetEvent(e);
     post(s, first, 4, &ov, e);
-    TRY("behind: recv(MSG_OOB)", > 0, recv(s, second, 4, MSG_OOB));
     nonblocking(s, 1);
     send(c, "33334444", 8, 0);
     Sleep(50);
-    memset(second, 0, 4);
     TRY("behind: recv(MSG_PEEK) after data", == 4, recv(s, second, 4, MSG_PEEK));
-    SAY("behind: it saw %.4s", second);
-    recv(s, second, 4, 0);
-    nonblocking(s, 0);
+    SAY("behind: first %s, it saw %s", first, second);
 
-    // A receive for what is there already, behind nothing.
+    // For what is there already, behind nothing.
+    pair(&c, &s);
     send(c, "5", 1, 0);
     Sleep(50);
     ResetEvent(e);
     int r = post(s, first, 4, &ov, e);
     SAY("behind: a receive with data there: %s, event %s", r ? "pending" : "done at once", is_set(e, 0));
 
-    // A receive of nothing.
+    // Of nothing.
+    pair(&c, &s);
     ResetEvent(e);
     r = post(s, first, 0, &ov, e);
     SAY("behind: a receive of 0 bytes without data: %s", r == 1 ? "pending" : r ? "refused" : "done at once");
@@ -370,18 +373,23 @@ static void behind(void) {
     send(c, "6666", 4, 0);
     ended("behind: the receive of 0 bytes", s, &ov, e);
     ended("behind: the one behind it", s, &later, f);
-    closesocket(c);
-    closesocket(s);
+}
 
-    // Sends.
-    pair(&c, &s);
+static void behind_sends(void) {
+    SOCKET c, s;
+    WSAOVERLAPPED ov[4];
+    HANDLE e = new_event();
     WSABUF b = {BIG, big};
     DWORD n;
-    memset(&ov, 0, sizeof ov);
-    ResetEvent(e);
-    ov.hEvent = e;
-    r = WSASend(c, &b, 1, &n, 0, &ov, NULL);
-    SAY("behind: a send of 6 MiB: %s", !r ? "done at once" : WSAGetLastError() == WSA_IO_PENDING ? "pending" : "refused");
+    pair(&c, &s);
+    memset(ov, 0, sizeof ov);
+    int r = 1, posted = 0;
+    for (int i = 0; i < 4; i++) {
+        ov[i].hEvent = new_event();
+        r = WSASend(c, &b, 1, &n, 0, &ov[i], NULL);
+        posted++;
+        SAY("behind: send %d of 6 MiB: %s", i, !r ? "done at once" : WSAGetLastError() == WSA_IO_PENDING ? "pending" : "refused");
+    }
     nonblocking(c, 1);
     TRY("behind: a non-blocking send", > 0, send(c, "x", 1, 0));
     fd_set w;
@@ -390,25 +398,112 @@ static void behind(void) {
     struct timeval now = {0, 0};
     SAY("behind: select says writable: %d", select(0, NULL, &w, NULL, &now));
     DWORD got = drain(s, 1000);
-    SAY("behind: the peer gets 6 MiB and %ld", (long)got - (long)BIG);
-    ended("behind: the send of 6 MiB", c, &ov, e);
-    closesocket(c);
-    closesocket(s);
+    SAY("behind: the peer gets them and %ld", (long)got - (long)BIG * posted);
+    ended("behind: the last of them", c, &ov[3], ov[3].hEvent);
 
     // closesocket with a send pending.
     pair(&c, &s);
-    memset(&ov, 0, sizeof ov);
-    ResetEvent(e);
-    ov.hEvent = e;
-    WSASend(c, &b, 1, &n, 0, &ov, NULL);
+    memset(ov, 0, sizeof ov);
+    ov[0].hEvent = e;
+    ov[1].hEvent = new_event();
+    WSASend(c, &b, 1, &n, 0, &ov[0], NULL);
+    WSASend(c, &b, 1, &n, 0, &ov[1], NULL);
     closesocket(c);
-    SAY("behind: a send at closesocket: event %s", is_set(e, 200));
-    SAY("behind: the peer gets %s of it", part_of(drain(s, 1000)));
-    ended("behind: the send of a closed socket", c, &ov, e);
-    closesocket(s);
+    SAY("behind: two sends at closesocket: events %s, %s", is_set(e, 200), is_set(ov[1].hEvent, 200));
+    got = drain(s, 1000);
+    SAY("behind: the peer gets %s", got == 2 * BIG ? "both" : got >= BIG ? "the first" : part_of(got));
+    ended("behind: the second send of a closed socket", c, &ov[1], ov[1].hEvent);
 }
 
 // ---------------------------------------------------------------- bad pointers
+
+static struct {
+    SOCKET s;
+    char buf[16];
+    DWORD n, flags;
+    WSABUF b, into;
+    WSAOVERLAPPED ov;
+    struct sockaddr_in to;
+} bad;
+
+static int bad_call(int which) {
+    SOCKET s = bad.s;
+    int size = sizeof bad.to;
+    switch (which) {
+    case 0: return send(s, nowhere, 4, 0) == 4;
+    case 1: return sendto(s, "abcd", 4, 0, nowhere, size) == 4;
+    case 2: return !WSASend(s, &bad.into, 1, &bad.n, 0, NULL, NULL);
+    case 3: return !WSASend(s, nowhere, 1, &bad.n, 0, NULL, NULL);
+    case 4: return !WSASend(s, &bad.b, 1, nowhere, 0, NULL, NULL);
+    case 5: return !WSASend(s, &bad.b, 1, NULL, 0, NULL, NULL);
+    case 6: return !WSASend(s, &bad.b, 1, &bad.n, 0, nowhere, NULL);
+    case 7: return !WSASend(s, &bad.into, 1, &bad.n, 0, &bad.ov, NULL);
+    case 8: return recv(s, nowhere, 4, 0) == 4;
+    case 9: return !WSARecv(s, &bad.into, 1, &bad.n, &bad.flags, NULL, NULL);
+    case 10: return !WSARecv(s, nowhere, 1, &bad.n, &bad.flags, NULL, NULL);
+    case 11: return !WSARecv(s, &bad.b, 1, nowhere, &bad.flags, NULL, NULL);
+    case 12: return !WSARecv(s, &bad.b, 1, NULL, &bad.flags, NULL, NULL);
+    case 13: return !WSARecv(s, &bad.b, 1, &bad.n, nowhere, NULL, NULL);
+    case 14: return !WSARecv(s, &bad.b, 1, &bad.n, NULL, NULL, NULL);
+    case 15: return !WSARecv(s, &bad.b, 1, &bad.n, &bad.flags, nowhere, NULL);
+    case 16: return !WSARecv(s, &bad.into, 1, &bad.n, &bad.flags, &bad.ov, NULL);
+    default: return !WSARecv(s, nowhere, 1, &bad.n, &bad.flags, &bad.ov, NULL);
+    }
+}
+
+static const char *const BAD[] = {"send from nowhere", "sendto to a bad address", "WSASend from nowhere", "WSASend of bad buffers",
+                                  "WSASend with a bad count", "WSASend with a NULL count", "WSASend with a bad overlapped block",
+                                  "overlapped WSASend from nowhere", "recv into nowhere", "WSARecv into nowhere",
+                                  "WSARecv of bad buffers", "WSARecv with a bad count", "WSARecv with a NULL count",
+                                  "WSARecv with bad flags", "WSARecv with NULL flags", "WSARecv with a bad overlapped block",
+                                  "overlapped WSARecv into nowhere", "overlapped WSARecv of bad buffers"};
+
+static void bad_pointers(void) {
+    for (int stream = 1; stream >= 0; stream--) {
+        for (int i = 0; i < 18; i++) {
+            SOCKET other;
+            char what[96], got[16] = "";
+            struct sockaddr_in a;
+            if (stream) {
+                pair(&other, &bad.s);
+            } else {
+                bad.s = other = datagram(&bad.to);
+                connect(other, (struct sockaddr *)&bad.to, sizeof bad.to);
+            }
+            (void)a;
+            limit(bad.s, 200);
+            limit(other, 200);
+            if (i >= 8)
+                send(other, "12345678", 8, 0);
+            Sleep(10);
+            bad.b.len = bad.into.len = 4;
+            bad.b.buf = bad.buf;
+            bad.into.buf = nowhere;
+            memcpy(bad.buf, "wxyz", 4);
+            bad.flags = 0;
+            memset(&bad.ov, 0, sizeof bad.ov);
+            sprintf(what, "bad: %s, %s", stream ? "stream" : "datagram", BAD[i]);
+            TRY(what, != 0, bad_call(i));
+            // What there is to be received then, here or at the other end.
+            WSASetLastError(0);
+            int n = recv(i >= 8 ? bad.s : other, got, 8, 0);
+            SAY("bad: then recv %d, error %d, %s, Internal 0x%08lX", n, n < 0 ? WSAGetLastError() : 0, got, (DWORD)bad.ov.Internal);
+            closesocket(bad.s);
+            if (stream)
+                closesocket(other);
+        }
+    }
+    char *page = VirtualAlloc(NULL, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    SOCKET c, s;
+    WSAOVERLAPPED ov;
+    HANDLE e = new_event();
+    DWORD was;
+    pair(&c, &s);
+    post(s, page, 4, &ov, e);
+    SAY("bad: VirtualProtect of a waiting receive's buffer: %d", VirtualProtect(page, 4096, PAGE_NOACCESS, &was) != 0);
+    send(c, "abcd", 4, 0);
+    ended("bad: a receive whose buffer cannot be written any more", s, &ov, e);
+}
 
 static int CALLBACK faults(LPWSABUF caller, LPWSABUF data, LPQOS s, LPQOS g, LPWSABUF callee, LPWSABUF answer,
                            GROUP *group, DWORD_PTR given) {
@@ -418,63 +513,18 @@ static int CALLBACK faults(LPWSABUF caller, LPWSABUF data, LPQOS s, LPQOS g, LPW
     return CF_ACCEPT;
 }
 
-static void bad(void) {
-    SOCKET c, s;
+static void condition(void) {
     struct sockaddr_in a;
-    char buf[16];
-    DWORD n, flags = 0;
-    pair(&c, &s);
-
-    send(c, "12345678", 8, 0);
-    Sleep(50);
-    TRY("bad: recv into nowhere", > 0, recv(s, nowhere, 4, 0));
-    limit(s, 300);
-    memset(buf, 0, sizeof buf);
-    TRY("bad: a recv after it", > 0, recv(s, buf, 8, 0));
-    SAY("bad: it got %s", buf);
-    TRY("bad: send from nowhere", > 0, send(c, nowhere, 4, 0));
-
-    HANDLE e = new_event();
-    WSAOVERLAPPED ov;
-    volatile int r = 3;
-    volatile DWORD code = 0;
-    FAULT_CODE(code, r = post(s, nowhere, 4, &ov, e));
-    int error = WSAGetLastError();
-    SAY("bad: a receive into nowhere: %s, error %d, exception 0x%08lX", r == 3 ? "left" : r == 2 ? "refused" : r ? "pending" : "done",
-        r == 1 || r == 2 ? error : 0, code);
-    if (r == 1) {
-        send(c, "1234", 4, 0);
-        ended("bad: that receive", s, &ov, e);
-    }
-    char *page = VirtualAlloc(NULL, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    ResetEvent(e);
-    post(s, page, 4, &ov, e);
-    DWORD was;
-    SAY("bad: VirtualProtect of a waiting receive's buffer: %d", VirtualProtect(page, 4096, PAGE_NOACCESS, &was) != 0);
-    send(c, "abcd", 4, 0);
-    ended("bad: a receive whose buffer cannot be written any more", s, &ov, e);
-    memset(buf, 0, sizeof buf);
-    TRY("bad: a recv after that one", > 0, recv(s, buf, 8, 0));
-    SAY("bad: it got %s", buf);
-
-    WSABUF b = {4, buf};
-    TRY("bad: WSARecv with a bad overlapped block", == 0, WSARecv(s, &b, 1, &n, &flags, nowhere, NULL));
-    TRY("bad: WSARecv with bad buffers", == 0, WSARecv(s, nowhere, 1, &n, &flags, NULL, NULL));
-    send(c, "wxyz", 4, 0);
-    Sleep(50);
-    TRY("bad: WSARecv with a bad count", == 0, WSARecv(s, &b, 1, nowhere, &flags, NULL, NULL));
-    memset(buf, 0, sizeof buf);
-    TRY("bad: a recv after the bad count", > 0, recv(s, buf, 8, 0));
-    SAY("bad: it got %s", buf);
-    closesocket(c);
-    closesocket(s);
-
-    // As m11_socket_edges' S-condition does, once.
-    SOCKET l = listener(&a);
-    c = client(&a);
+    SOCKET l = listener(&a), c = client(&a);
     TRY("condition: an exception in it", != INVALID_SOCKET, WSAAccept(l, NULL, NULL, faults, (DWORD_PTR)nowhere));
     nonblocking(l, 1);
-    TRY("condition: WSAAccept again", != INVALID_SOCKET, (s = WSAAccept(l, NULL, NULL, faults, 0)));
+    TRY("condition: WSAAccept again", != INVALID_SOCKET, WSAAccept(l, NULL, NULL, faults, 0));
+    char b;
+    limit(c, 300);
+    TRY("condition: the client's recv", > 0, recv(c, &b, 1, 0));
+    c = client(&a);
+    TRY("condition: WSAAccept of another client", != INVALID_SOCKET, WSAAccept(l, NULL, NULL, faults, 0));
+    closesocket(c);
 }
 
 static void bad_address(void) {
@@ -505,24 +555,15 @@ static void bad_address(void) {
     TRY("fromlen: recvfrom to a bad address", == 3, recvfrom(u, buf, 8, 0, nowhere, &len));
     TRY("fromlen: a recv after it", == 3, recv(u, buf, 8, 0));
 
-    WSAPROTOCOL_INFOW info;
-    TRY("duplicate: into nowhere", == 0, WSADuplicateSocketW(u, GetCurrentProcessId(), nowhere));
-    WSADuplicateSocketW(u, GetCurrentProcessId(), &info);
-    SOCKET one = WSASocketW(-1, -1, -1, &info, 0, 0);
-    SAY("duplicate: the first socket: %s", one != INVALID_SOCKET ? "ok" : "none");
-    TRY("duplicate: the second", != INVALID_SOCKET, WSASocketW(-1, -1, -1, &info, 0, 0));
-    if (one != INVALID_SOCKET)
-        closesocket(one);
-    TRY("duplicate: the second once the first is closed", != INVALID_SOCKET, WSASocketW(-1, -1, -1, &info, 0, 0));
     closesocket(u);
 
-    SOCKET l = listener(&a), c, s;
+    SOCKET l, c, s;
     for (int ws = 0; ws < 2; ws++) {
         for (int small = 0; small < 2; small++) {
+            l = listener(&a);
             c = client(&a);
             len = small ? 4 : sizeof from;
             struct sockaddr *to = small ? (struct sockaddr *)&from : nowhere;
-            nonblocking(l, 0);
             printf("%s, ", ws ? "WSAAccept" : "accept");
             if (ws)
                 TRY(small ? "with room for 4 bytes" : "to a bad address", != INVALID_SOCKET, WSAAccept(l, to, &len, NULL, 0));
@@ -534,9 +575,59 @@ static void bad_address(void) {
             if (s != INVALID_SOCKET)
                 closesocket(s);
             closesocket(c);
+            closesocket(l);
         }
     }
-    closesocket(l);
+    u = datagram(&a);
+    int size = sizeof a;
+    TRY("address: getsockname into nowhere", == 0, getsockname(u, nowhere, &size));
+    TRY("address: getsockname with a bad length", == 0, getsockname(u, (struct sockaddr *)&a, nowhere));
+    size = 4;
+    TRY("address: getsockname with room for 4 bytes", == 0, getsockname(u, (struct sockaddr *)&a, &size));
+    SAY("address: its length %d", size);
+    TRY("address: bind to nowhere", == 0, bind(socket(AF_INET, SOCK_DGRAM, 0), nowhere, sizeof a));
+    TRY("address: connect to nowhere", == 0, connect(socket(AF_INET, SOCK_STREAM, 0), nowhere, sizeof a));
+}
+
+// What WSADuplicateSocket gives, used again.
+static void duplicate(void) {
+    struct sockaddr_in a, name;
+    int len = sizeof name;
+    WSAPROTOCOL_INFOW info;
+    SOCKET u = datagram(&a), made[4];
+    WSADuplicateSocketW(u, GetCurrentProcessId(), &info);
+    for (int i = 0; i < 4; i++) {
+        if (i == 2)
+            closesocket(made[0]);
+        if (i == 3)
+            closesocket(u);
+        WSASetLastError(0);
+        made[i] = WSASocketW(-1, -1, -1, &info, 0, 0);
+        int e = WSAGetLastError();
+        len = sizeof name;
+        int works = made[i] != INVALID_SOCKET && !getsockname(made[i], (struct sockaddr *)&name, &len) && name.sin_port == a.sin_port;
+        SAY("duplicate: socket %d: error %d, the source %d, the first %d, the one before %d, works %d", i, e, made[i] == u,
+            i && made[i] == made[0], i && made[i] == made[i - 1], works);
+    }
+    for (int i = 1; i < 4; i++)
+        SAY("duplicate: closesocket of socket %d: %d", i, closesocket(made[i]));
+    WSASetLastError(0);
+    SOCKET last = WSASocketW(-1, -1, -1, &info, 0, 0);
+    int e = WSAGetLastError();
+    SAY("duplicate: one more once all are closed: error %d, %d", e, last != INVALID_SOCKET);
+    DWORD before, after;
+    u = datagram(&a);
+    GetProcessHandleCount(GetCurrentProcess(), &before);
+    for (int i = 0; i < 10; i++)
+        WSADuplicateSocketW(u, GetCurrentProcessId(), &info);
+    GetProcessHandleCount(GetCurrentProcess(), &after);
+    SAY("duplicate: 10 that nobody used: %ld handles", (long)(after - before));
+}
+
+static void duplicate_nowhere(void) {
+    struct sockaddr_in a;
+    SOCKET u = datagram(&a);
+    TRY("duplicate: into nowhere", == 0, WSADuplicateSocketW(u, GetCurrentProcessId(), nowhere));
 }
 
 // ---------------------------------------------------------------- events and names
@@ -635,6 +726,39 @@ static void options(void) {
                  {"IP_MULTICAST_LOOP", 0, IPPROTO_IP, IP_MULTICAST_LOOP},
                  {"IP_DONTFRAGMENT", 0, IPPROTO_IP, IP_DONTFRAGMENT},
                  {"IP_ADD_MEMBERSHIP", 0, IPPROTO_IP, IP_ADD_MEMBERSHIP}};
+    static const struct {
+        const char *what;
+        int level, name;
+    } ALL[] = {
+#define O(level, name) {#name, level, name}
+        O(SOL_SOCKET, SO_REUSEADDR), O(SOL_SOCKET, SO_EXCLUSIVEADDRUSE), O(SOL_SOCKET, SO_KEEPALIVE), O(SOL_SOCKET, SO_BROADCAST),
+        O(SOL_SOCKET, SO_LINGER), O(SOL_SOCKET, SO_DONTLINGER), O(SOL_SOCKET, SO_OOBINLINE), O(SOL_SOCKET, SO_DONTROUTE),
+        O(SOL_SOCKET, SO_SNDTIMEO), O(SOL_SOCKET, SO_RCVTIMEO), O(SOL_SOCKET, SO_ERROR), O(SOL_SOCKET, SO_TYPE),
+        O(SOL_SOCKET, SO_ACCEPTCONN), O(SOL_SOCKET, SO_DEBUG), O(IPPROTO_TCP, TCP_NODELAY), O(IPPROTO_IP, IP_TOS),
+        O(IPPROTO_IP, IP_TTL), O(IPPROTO_IP, IP_MULTICAST_TTL), O(IPPROTO_IP, IP_MULTICAST_LOOP), O(IPPROTO_IP, IP_MULTICAST_IF),
+        O(IPPROTO_IP, IP_DONTFRAGMENT), O(IPPROTO_IPV6, IPV6_V6ONLY), O(IPPROTO_IPV6, IPV6_UNICAST_HOPS),
+        O(IPPROTO_IPV6, IPV6_MULTICAST_HOPS), O(IPPROTO_IPV6, IPV6_MULTICAST_LOOP), O(IPPROTO_IPV6, IPV6_MULTICAST_IF),
+        O(IPPROTO_IPV6, IPV6_ADD_MEMBERSHIP), O(IPPROTO_IPV6, 77)};
+    SOCKET six[] = {t, u, socket(AF_INET6, SOCK_STREAM, 0), socket(AF_INET6, SOCK_DGRAM, 0)};
+    static const char *const KIND[] = {"tcp", "udp", "tcp6", "udp6"};
+    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
+        for (int k = 0; k < 4; k++) {
+            for (int room = 1; room <= 4; room += 3) {
+                DWORD v = 0xEEEEEEEE;
+                int len = room;
+                WSASetLastError(0);
+                int r = getsockopt(six[k], ALL[i].level, ALL[i].name, (char *)&v, &len);
+                SAY("get %s of %s, room %d: %d, error %d, length %d, value 0x%lX", ALL[i].what, KIND[k], room, r, WSAGetLastError(),
+                    len, v);
+            }
+            int one = 1;
+            for (int size = 0; size <= 4; size += size ? 3 : 1) {
+                WSASetLastError(0);
+                int r = setsockopt(six[k], ALL[i].level, ALL[i].name, (char *)&one, size);
+                SAY("set %s of %s, %d bytes: %d, error %d", ALL[i].what, KIND[k], size, r, WSAGetLastError());
+            }
+        }
+    }
     for (size_t i = 0; i < sizeof ASKED / sizeof *ASKED; i++)
         for (int room = -1; room <= 5; room++)
             one_option(ASKED[i].what, ASKED[i].stream ? t : u, ASKED[i].level, ASKED[i].name, room);
@@ -734,9 +858,21 @@ int main(int argc, char **argv) {
     static const struct {
         const char *name;
         void (*run)(void);
-    } PARTS[] = {{"event", the_event}, {"ends", ends},     {"thread", thread_end},      {"behind", behind},
-                 {"bad", bad},         {"records", records}, {"lookup", lookup},        {"address", bad_address},
-                 {"options", options}, {"flags", flags},          {"cleanup", cleanup}};
+    } PARTS[] = {{"event", the_event},
+                 {"ends", ends},
+                 {"thread", thread_end},
+                 {"behind-receives", behind_receives},
+                 {"behind-sends", behind_sends},
+                 {"bad", bad_pointers},
+                 {"condition", condition},
+                 {"records", records},
+                 {"lookup", lookup},
+                 {"address", bad_address},
+                 {"duplicate", duplicate},
+                 {"duplicate-nowhere", duplicate_nowhere},
+                 {"options", options},
+                 {"flags", flags},
+                 {"cleanup", cleanup}};
     nowhere = VirtualAlloc(NULL, 4096, MEM_RESERVE, PAGE_NOACCESS);
     for (size_t i = 0; i < sizeof PARTS / sizeof *PARTS; i++) {
         if (argc > 1) {

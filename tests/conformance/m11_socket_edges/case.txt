@@ -1,0 +1,7 @@
+# M11, D1441, self-checking (tests/guest-progs/m11_socket_edges.c).
+exe = m11_socket_edges.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display
+release-profiles = no-display
