@@ -2813,3 +2813,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   threads are reading through the same handle; an avrt association belongs to its thread, ends with it,
   and a bad `TaskIndex` no longer hangs the next call; `IcmpSendEcho` refuses a handle that is none.
   Case `m11_small_edges`.
+- COM's runtime (combase; D1481), in both widths: any number of apartments, class objects and marshalled
+  objects; a thread can register, marshal, unmarshal or disconnect while others do; an apartment that ends
+  answers the calls it still gets; the free-threaded marshaler's data holds the references Windows' does; a
+  class object can be revoked only by its own apartment, and a thread's error object goes with its apartment.
+  Cases `m11_typed_combase`, `m11_typed_object` and their 32-bit twins.

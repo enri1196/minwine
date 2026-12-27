@@ -11417,3 +11417,8 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 # _CxxThrowException, __CxxFrameHandler3, __current_exception and __uncaught_exceptions:
 # conformance:m11_cxxeh_edges, conformance:m11_wow64_cxxeh_edges; over the DLL's unload:
 # conformance:m11_vcrt_unload, conformance:m11_wow64_vcrt_unload.
+
+# Typed DLLs, agent D (D1481): combase's lines above stand. New cases over apartments, class objects, marshal data,
+# proxies, the free-threaded marshaler, error objects and server DLLs: conformance:m11_typed_combase,
+# conformance:m11_wow64_typed_combase; over ole32's and oleaut32's enumerators and aggregated objects:
+# conformance:m11_typed_object, conformance:m11_wow64_typed_object.

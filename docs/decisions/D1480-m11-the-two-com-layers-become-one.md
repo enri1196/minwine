@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1481
 - **Superseded by:** —
 
 **Decision.** An owned COM reference says which interface it is: `Com<IStream>`. `guest_common::com` (D1334) has the interface lists, and objects of our own are written against the same lists. `object::Com`, an address with no interface, goes when its last user has moved, and so do `object.rs`'s `invoke!`, its `Arg` and its `interface!`. `Class`, `Object`, `Shared`, `Weak` and `create` stay: they count references correctly, and only what they give and take is typed. combase's `context.rs` and `stream.rs` are converted with this decision, to prove it. ole32 is not: the lead reviews this first (`docs/plans/typed-guest-dlls.md`, section 3).

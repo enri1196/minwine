@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-15
 - **Milestone:** M9
-- **Amended by:** D322
+- **Amended by:** D322, D1481
 - **Superseded by:** —
 
 **Decision.** `CoGetClassObject`, `CoCreateInstance(Ex)` and
