@@ -1,7 +1,7 @@
 //! The handles that combase takes, hands out and owns (D1480, D1481).
 
 use com::hr;
-pub use guest_common::handle::{HModule, Handle};
+pub use guest_common::handle::{HKey, HModule, Handle};
 
 use crate::base::Wide;
 use crate::imports as k;
@@ -10,8 +10,6 @@ use crate::ptr::{FnPtr, GuestFn, GuestPtr, GuestSlice, Signature};
 guest_common::handle_types! {
     /// An `HGLOBAL`: moveable global memory.
     HGlobal;
-    /// An `HKEY`: an open key of the registry, or one of the predefined ones.
-    HKey;
 }
 
 /// What `CoRegisterClassObject` gives for `CoRevokeClassObject`; 0 is none.
@@ -105,11 +103,10 @@ pub struct Key(HKey);
 impl Key {
     /// `HKEY_CLASSES_ROOT\path`; `None` if there is none.
     pub fn class(path: impl Iterator<Item = u16> + Clone) -> Option<Key> {
-        const HKEY_CLASSES_ROOT: HKey = HKey::from_wide(0xFFFF_FFFF_8000_0000);
         const KEY_READ: u32 = 0x2_0019;
         let path = Wide::of(path)?;
         let mut key = HKey::NULL;
-        (k::RegOpenKeyExW(HKEY_CLASSES_ROOT, path.ptr(), 0, KEY_READ, GuestPtr::of(&mut key)) == 0).then(|| Key(key))
+        (k::RegOpenKeyExW(HKey::CLASSES_ROOT, path.ptr(), 0, KEY_READ, GuestPtr::of(&mut key)) == 0).then(|| Key(key))
     }
 
     /// The string value `name` (NULL: the key's default value), its variables

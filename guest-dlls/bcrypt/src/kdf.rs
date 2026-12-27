@@ -16,12 +16,13 @@
 //!   them (D585, D592).
 
 use crate::handle::{HBcryptAlg, HBcryptKey};
-use crate::object::{Header, NewObject, Object, Retired, block_of, probe_place};
+use crate::object::{Contents, Header, NewObject, Object, Retired, block_of, probe_place};
 use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::{Get, Set, algorithm, fault, router, units};
 use alloc::vec::Vec;
 use cng::hash::{self as ch, object_flag, object_kind};
 use cng::kdf::{self as ck, BCryptBuffer, BCryptBufferDesc, Hkdf, Kdf, KdfKey, List, Param, Prf, SetKey};
+use cng::prop::Prop;
 use cng::state::{self, State};
 use cng::status::*;
 use cng::tag;
@@ -32,12 +33,11 @@ use guest_common::{field, locked_field};
 /// `None`.
 fn key_object(h: HBcryptKey) -> Option<(Object<KdfKey>, Kdf)> {
     let key = Object::named(h, tag::KEY)?.downcast::<KdfKey>()?;
-    Some((key, Kdf::of_alg(key.alg().load() as usize)?))
+    Some((key, Kdf::of_alg(key.alg as usize)?))
 }
 
 /// The key's HKDF state.
-fn hkdf_state(key: Object<KdfKey>) -> Hkdf {
-    let _state = key.lock();
+fn hkdf_state(key: &Contents<KdfKey>) -> Hkdf {
     let f = key.flags().load();
     Hkdf {
         prf: Prf::from_code(key.extra().load()),
@@ -81,7 +81,7 @@ pub fn generate(
         Ok(b) => b,
         Err(e) => return e,
     };
-    let key = match NewObject::<KdfKey>::new(place, object_length) {
+    let key = match NewObject::<KdfKey>::new(place, buffer, object_length) {
         Ok(o) => o,
         Err(e) => return e,
     };
@@ -96,7 +96,7 @@ pub fn generate(
         extra: 0,
     });
     key.zero_body();
-    out.write(key.publish().handle());
+    out.write(key.publish());
     SUCCESS
 }
 
@@ -105,30 +105,13 @@ pub fn generate(
 /// provider object freed.
 pub fn destroy(key: Retired<KdfKey>) {
     drop(key.take_block());
-    let used = key.object().used().load();
+    let used = key.used();
     key.free(used);
 }
 
 /// The `ObjectLength` of a KDF key's algorithm (for duplication).
 pub fn object_length(key: Object<KdfKey>) -> u32 {
-    ch::object_length(&State::open(key.alg().load() as usize, 0))
-}
-
-/// `BCryptDuplicateKey`'s copy of `key` into `to` (placed and touched; r1
-/// `kdfkey-sp800-108-key dup=0x0 dup-keylen=256`): the header, the HKDF state
-/// and PRK, and a copy of the secret's block.
-pub fn duplicate(key: Object<KdfKey>, to: &NewObject<KdfKey>) -> u32 {
-    let from = key.lock();
-    let block = match from.copy_block() {
-        Ok(b) => b,
-        Err(e) => return e,
-    };
-    let flags = key.flags().load() & !object_flag::PROVIDER_ALLOCATED;
-    to.copy_of(&from, flags | to.allocated());
-    drop(from);
-    // The copy's: `destroy` takes it back.
-    to.set_block(block);
-    SUCCESS
+    ch::object_length(&State::open(key.alg as usize, 0))
 }
 
 /// The first buffer of each type of the `BCryptBufferDesc` at `list`
@@ -190,9 +173,14 @@ pub extern "system" fn BCryptKeyDerivation(
         Err(e) => return e,
     }
     let l = read_list(list);
-    let hkdf = hkdf_state(key);
+    // HKDF's PRK does not change once its state is final, which the plan asks
+    // for.
+    let (hkdf, prk_len) = match key.lock() {
+        Ok(state) => (hkdf_state(&state), locked_field!(state, KdfKey.prk_len).read()),
+        Err(e) => return e,
+    };
     let read = &mut |p: Param, i: usize| param(p).ptr().cast::<u16>().add(i).read();
-    let plan = match ck::plan(kdf, &l, cb, flags, key.count().load(), hkdf, read, &mut read_int) {
+    let plan = match ck::plan(kdf, &l, cb, flags, key.count, hkdf, read, &mut read_int) {
         Ok(p) => p,
         Err(ACCESS_VIOLATION) => {
             fault();
@@ -213,11 +201,7 @@ pub extern "system" fn BCryptKeyDerivation(
     ptr::probe_write(ptr::buffer(out, plan.out_len));
     // The key: HKDF's PRK (in the object) unless the secret is the PRK.
     let from_object = kdf == Kdf::Hkdf && !hkdf.prk_is_secret;
-    let key_len = if from_object {
-        locked_field!(key.lock(), KdfKey.prk_len).read() as usize
-    } else {
-        key.count().load() as usize
-    };
+    let key_len = if from_object { prk_len } else { key.count } as usize;
     // One scratch buffer (bcrypt.dll's heap, wiped when it is freed): the
     // key, then the parameters the plan reads, in order.
     let mut scratch = Vec::new();
@@ -226,7 +210,10 @@ pub extern "system" fn BCryptKeyDerivation(
     }
     scratch.resize(key_len + params_len, 0);
     let (key_bytes, mut rest) = scratch.split_at_mut(key_len);
-    let state = key.lock();
+    let state = match key.lock() {
+        Ok(state) => state,
+        Err(e) => return e,
+    };
     if from_object {
         locked_field!(state, KdfKey.prk).read_first(key_bytes);
     } else {
@@ -313,9 +300,9 @@ pub extern "system" fn BCryptDeriveKeyPBKDF2(
 pub fn get_property(h: HBcryptKey, get: &Get) -> u32 {
     let Some((key, _)) = key_object(h) else { return INVALID_HANDLE };
     let g = ck::key_get(
-        key.alg().load() as usize,
-        key.count().load(),
-        key.provider().wide(),
+        key.alg as usize,
+        key.count,
+        key.provider.wide(),
         units(get.name),
         get.name.is_null(),
         get.result.is_null(),
@@ -339,42 +326,57 @@ pub fn set_property(h: HBcryptKey, set: &Set) -> u32 {
         Ok(p) => p,
         Err(e) => return e,
     };
-    let hk = hkdf_state(key);
+    // Another thread that sets one meanwhile was first: this one starts over.
+    loop {
+        if let Some(status) = set_hkdf(key, prop, set) {
+            return status;
+        }
+    }
+}
+
+/// `None`, and nothing is set, if the key's HKDF state changes meanwhile.
+fn set_hkdf(key: Object<KdfKey>, prop: Prop, set: &Set) -> Option<u32> {
+    let hk = match key.lock() {
+        Ok(state) => hkdf_state(&state),
+        Err(e) => return Some(e),
+    };
+    // The key, if it is still as it was.
+    let commit = |change: &dyn Fn(&Contents<KdfKey>)| match key.lock() {
+        Ok(state) if hkdf_state(&state) == hk => {
+            change(&state);
+            Some(SUCCESS)
+        }
+        Ok(_) => None,
+        Err(e) => Some(e),
+    };
+    let add = |state: &Contents<KdfKey>, flags: u32| state.flags().store(state.flags().load() | flags);
     match ck::key_set(prop, set.flags, set.input.is_null(), ptr::cb(set.input), hk, set.string()) {
         Err(ACCESS_VIOLATION) => {
             fault();
-            ACCESS_VIOLATION
+            Some(ACCESS_VIOLATION)
         }
-        Err(e) => e,
-        Ok(SetKey::Hash(prf)) => {
-            let _state = key.lock();
-            key.extra().store(prf.code());
-            SUCCESS
-        }
-        Ok(SetKey::Prk) => {
-            let _state = key.lock();
-            key.flags().store(key.flags().load() | object_flag::HKDF_FINAL | object_flag::HKDF_PRK_IS_SECRET);
-            SUCCESS
-        }
+        Err(e) => Some(e),
+        Ok(SetKey::Hash(prf)) => commit(&|state| state.extra().store(prf.code())),
+        Ok(SetKey::Prk) => commit(&|state| add(state, object_flag::HKDF_FINAL | object_flag::HKDF_PRK_IS_SECRET)),
         Ok(SetKey::Salt) => {
-            let Some(prf) = hk.prf else { return INVALID_PARAMETER };
-            let ikm = match ptr::copy_in(key.lock().block()) {
-                Ok(v) => v,
-                Err(e) => return e,
+            let Some(prf) = hk.prf else { return Some(INVALID_PARAMETER) };
+            let ikm = match key.look(|_| ()) {
+                Ok((v, ())) => v,
+                Err(e) => return Some(e),
             };
             let salt = match ptr::copy_in(set.input) {
                 Ok(v) => v,
-                Err(e) => return e,
+                Err(e) => return Some(e),
             };
             let mut prk = [0u8; 64];
             let n = ck::hkdf_extract(prf, &salt, &ikm, &mut prk);
-            let state = key.lock();
-            locked_field!(state, KdfKey.prk).write_first(&prk[..n]);
-            locked_field!(state, KdfKey.prk_len).write(n as u32);
-            key.flags().store(key.flags().load() | object_flag::HKDF_FINAL);
-            drop(state);
+            let status = commit(&|state| {
+                locked_field!(state, KdfKey.prk).write_first(&prk[..n]);
+                locked_field!(state, KdfKey.prk_len).write(n as u32);
+                add(state, object_flag::HKDF_FINAL);
+            });
             ch::wipe(&mut prk);
-            SUCCESS
+            status
         }
     }
 }

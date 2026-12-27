@@ -1,0 +1,153 @@
+nul-inside source: 00000000, type 0008, another, 3 units, 6 bytes: 61 00 00 00 62 00 00 00
+  copy: 00000000, type 0008, another, 1 units, 2 bytes: 61 00 00 00
+  VariantCopy: 00000000, type 0008, another, 3 units, 6 bytes: 61 00 00 00 62 00 00 00
+nul-first source: 00000000, type 0008, another, 3 units, 6 bytes: 00 00 61 00 62 00 00 00
+  copy: 00000000, type 0008, another, 0 units, 0 bytes: 00 00
+  VariantCopy: 00000000, type 0008, another, 3 units, 6 bytes: 00 00 61 00 62 00 00 00
+nul-last source: 00000000, type 0008, another, 3 units, 6 bytes: 61 00 62 00 00 00 00 00
+  copy: 00000000, type 0008, another, 2 units, 4 bytes: 61 00 62 00 00 00
+  VariantCopy: 00000000, type 0008, another, 3 units, 6 bytes: 61 00 62 00 00 00 00 00
+odd-1 source: 00000000, type 0008, another, 0 units, 1 bytes: 61 00 00 00
+  copy: 00000000, type 0008, another, 1 units, 2 bytes: 61 00 00 00
+  VariantCopy: 00000000, type 0008, another, 0 units, 1 bytes: 61 00 00 00
+odd-5 source: 00000000, type 0008, another, 2 units, 5 bytes: 61 62 63 64 65 00 00 00
+  copy: 00000000, type 0008, another, 3 units, 6 bytes: 61 62 63 64 65 00 00 00
+  VariantCopy: 00000000, type 0008, another, 2 units, 5 bytes: 61 62 63 64 65 00 00 00
+odd-nul-inside source: 00000000, type 0008, another, 3 units, 7 bytes: 61 62 00 00 63 64 65 00 00 00
+  copy: 00000000, type 0008, another, 1 units, 2 bytes: 61 62 00 00
+  VariantCopy: 00000000, type 0008, another, 3 units, 7 bytes: 61 62 00 00 63 64 65 00 00 00
+even-bytes source: 00000000, type 0008, another, 3 units, 6 bytes: 61 62 00 00 63 64 00 00
+  copy: 00000000, type 0008, another, 1 units, 2 bytes: 61 62 00 00
+  VariantCopy: 00000000, type 0008, another, 3 units, 6 bytes: 61 62 00 00 63 64 00 00
+empty source: 00000000, type 0008, another, 0 units, 0 bytes: 00 00
+  copy: 00000000, type 0008, another, 0 units, 0 bytes: 00 00
+  VariantCopy: 00000000, type 0008, another, 0 units, 0 bytes: 00 00
+plain source: 00000000, type 0008, another, 5 units, 10 bytes: 70 00 6c 00 61 00 69 00 6e 00 00 00
+  copy: 00000000, type 0008, another, 5 units, 10 bytes: 70 00 6c 00 61 00 69 00 6e 00 00 00
+  VariantCopy: 00000000, type 0008, another, 5 units, 10 bytes: 70 00 6c 00 61 00 69 00 6e 00 00 00
+null source: 00000000, type 0008, NULL
+  copy: 00000000, type 0008, NULL
+  VariantCopy: 00000000, type 0008, another, 0 units, 0 bytes: 00 00
+vector: 00000000, type 1008, 10
+nul-inside: 00000000, type 0000, another, 1 units, 2 bytes: 61 00 00 00
+nul-first: 00000000, type 0000, another, 0 units, 0 bytes: 00 00
+nul-last: 00000000, type 0000, another, 2 units, 4 bytes: 61 00 62 00 00 00
+odd-1: 00000000, type 0000, another, 1 units, 2 bytes: 61 00 00 00
+odd-5: 00000000, type 0000, another, 3 units, 6 bytes: 61 62 63 64 65 00 00 00
+odd-nul-inside: 00000000, type 0000, another, 1 units, 2 bytes: 61 62 00 00
+even-bytes: 00000000, type 0000, another, 1 units, 2 bytes: 61 62 00 00
+empty: 00000000, type 0000, another, 0 units, 0 bytes: 00 00
+plain: 00000000, type 0000, another, 5 units, 10 bytes: 70 00 6c 00 61 00 69 00 6e 00 00 00
+null: 00000000, type 0000, NULL
+variants: 00000000, type 100c, 10
+nul-inside: 00000000, type 0008, another, 1 units, 2 bytes: 61 00 00 00
+nul-first: 00000000, type 0008, another, 0 units, 0 bytes: 00 00
+nul-last: 00000000, type 0008, another, 2 units, 4 bytes: 61 00 62 00 00 00
+odd-1: 00000000, type 0008, another, 1 units, 2 bytes: 61 00 00 00
+odd-5: 00000000, type 0008, another, 3 units, 6 bytes: 61 62 63 64 65 00 00 00
+odd-nul-inside: 00000000, type 0008, another, 1 units, 2 bytes: 61 62 00 00
+even-bytes: 00000000, type 0008, another, 1 units, 2 bytes: 61 62 00 00
+empty: 00000000, type 0008, another, 0 units, 0 bytes: 00 00
+plain: 00000000, type 0008, another, 5 units, 10 bytes: 70 00 6c 00 61 00 69 00 6e 00 00 00
+null: 00000000, type 0008, NULL
+two-deep: 00000000, type 100c
+two-deep nul-inside: 00000000, type 100c, another, 1 units, 2 bytes: 61 00 00 00
+type 7fff: copy 80020008, as it was; clear 80030057, type 0000, reserved 0 0 0
+type 000f: copy 80020008, as it was; clear 80030057, type 0000, reserved 0 0 0
+type 001a: copy 80020008, as it was; clear 80030057, type 0000, reserved 0 0 0
+type 004a: copy 80020008, as it was; clear 80030057, type 0000, reserved 0 0 0
+type 0fff: copy 00000000, written; clear 00000000, type 0000, reserved 0 0 0
+type 100d: copy 80020008, as it was; clear 80030057, type 0000, reserved 0 0 0
+type 100f: copy 80020008, as it was; clear 80030057, type 0000, reserved 0 0 0
+type 201f: copy 80020008, as it was; clear 80030057, type 0000, reserved 0 0 0
+type 3003: copy 80020008, as it was; clear 80030057, type 0000, reserved 0 0 0
+type 000c: copy 80030057, as it was; clear 00000000, type 0000, reserved 0 0 0
+type 8003: copy 80020008, as it was; clear 80030057, type 0000, reserved 0 0 0
+type 0018: copy 80020008, as it was; clear 80030057, type 0000, reserved 0 0 0
+type 0019: copy 80020008, as it was; clear 80030057, type 0000, reserved 0 0 0
+type 001a: copy 80020008, as it was; clear 80030057, type 0000, reserved 0 0 0
+type 001b: copy 80020008, as it was; clear 80030057, type 0000, reserved 0 0 0
+type 001d: copy 80020008, as it was; clear 80030057, type 0000, reserved 0 0 0
+type 0024: copy 00000000, written; clear 00000000, type 0000, reserved 0 0 0
+type 0025: copy 80020008, as it was; clear 80030057, type 0000, reserved 0 0 0
+type 100e: copy 80020008, as it was; clear 80030057, type 0000, reserved 0 0 0
+clear: 80030057, type 0000, value: 00 00 00 00 00 00 00 00
+array: 80030057, types 0000 0000 0000, values 0 0 0
+unknown at 0: copy 80020008, as it was, references 3; clear 80030057, type 0000, references 1
+unknown at 1: copy 80020008, as it was, references 3; clear 80030057, type 0000, references 1
+unknown at 2: copy 80020008, as it was, references 3; clear 80030057, type 0000, references 1
+whole 0000: 00000000, 00 00 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f
+whole 0001: 00000000, 01 00 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f
+whole 0002: 00000000, 02 00 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f
+whole 0003: 00000000, 03 00 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f
+whole 000b: 00000000, 0b 00 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f
+whole 0014: 00000000, 14 00 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f
+whole 000e: 00000000, 0e 00 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f
+NULL 001e: 00000000, type 001e, written
+NULL 001f: 00000000, type 001f, written
+NULL 0048: 00000000, type 0048, written
+NULL 000d: 00000000, type 000d, written
+NULL 0047: 00000000, type 0047, written
+NULL 0042: 00000000, type 0042, written
+NULL 4003: 00000000, type 4003, written
+NULL 2003: 00000000, type 2003, written
+NULL 0049: 00000000, type 0049, written
+NULL blob of 5: 80030057, type cccc, as it was
+  3435973836, a block
+blob of 0: 00000000, 0, a block
+vector of 0: 00000000, 0, NULL
+NULL vector of 2: 00000000, written
+types 0000 to 000b: copy 00000000 c, clear 00000000
+types 000c to 000c: copy 80030057 a, clear 00000000
+types 000d to 000e: copy 00000000 c, clear 00000000
+types 000f to 000f: copy 80020008 a, clear 80030057
+types 0010 to 0017: copy 00000000 c, clear 00000000
+types 0018 to 001d: copy 80020008 a, clear 80030057
+types 001e to 001f: copy 00000000 c, clear 00000000
+types 0020 to 0023: copy 80020008 a, clear 80030057
+types 0024 to 0024: copy 00000000 c, clear 00000000
+types 0025 to 003f: copy 80020008 a, clear 80030057
+types 0040 to 0049: copy 00000000 c, clear 00000000
+types 004a to 0ffe: copy 80020008 a, clear 80030057
+types 0fff to 0fff: copy 00000000 c, clear 00000000
+types 1000 to 1001: copy 80030057 a, clear 80030057
+types 1002 to 1008: copy 00000000 c, clear 00000000
+types 1009 to 1009: copy 80020008 a, clear 80030057
+types 100a to 100c: copy 00000000 c, clear 00000000
+types 100d to 100f: copy 80020008 a, clear 80030057
+types 1010 to 1015: copy 00000000 c, clear 00000000
+types 1016 to 101d: copy 80020008 a, clear 80030057
+types 101e to 101f: copy 00000000 c, clear 00000000
+types 1020 to 103f: copy 80020008 a, clear 80030057
+types 1040 to 1040: copy 00000000 c, clear 00000000
+types 1041 to 1046: copy 80030057 a, clear 80030057
+types 1047 to 1048: copy 00000000 c, clear 00000000
+types 1049 to 1049: copy 80030057 a, clear 80030057
+types 104a to 1ffe: copy 80020008 a, clear 80030057
+types 1fff to 1fff: copy 00000000 c, clear 00000000
+types 2000 to 2001: copy 80020008 a, clear 80030057
+types 2002 to 200e: copy 00000000 c, clear 00000000
+types 200f to 200f: copy 80020008 a, clear 80030057
+types 2010 to 2017: copy 00000000 c, clear 00000000
+types 2018 to 2023: copy 80020008 a, clear 80030057
+types 2024 to 2024: copy 00000000 c, clear 00000000
+types 2025 to 2047: copy 80020008 a, clear 80030057
+types 2048 to 2048: copy 80020008 a, clear 00000000
+types 2049 to 4001: copy 80020008 a, clear 80030057
+types 4002 to 400e: copy 00000000 c, clear 00000000
+types 400f to 400f: copy 80020008 a, clear 80030057
+types 4010 to 4017: copy 00000000 c, clear 00000000
+types 4018 to 4023: copy 80020008 a, clear 80030057
+types 4024 to 4024: copy 00000000 c, clear 00000000
+types 4025 to 4047: copy 80020008 a, clear 80030057
+types 4048 to 4048: copy 80020008 a, clear 00000000
+types 4049 to 6001: copy 80020008 a, clear 80030057
+types 6002 to 600e: copy 00000000 c, clear 00000000
+types 600f to 600f: copy 80020008 a, clear 80030057
+types 6010 to 6017: copy 00000000 c, clear 00000000
+types 6018 to 6023: copy 80020008 a, clear 80030057
+types 6024 to 6024: copy 00000000 c, clear 00000000
+types 6025 to 6047: copy 80020008 a, clear 80030057
+types 6048 to 6048: copy 80020008 a, clear 00000000
+types 6049 to fffe: copy 80020008 a, clear 80030057
+types ffff to ffff: copy 80020008 a, clear 00000000

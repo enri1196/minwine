@@ -13,13 +13,7 @@
 // With `ours`, also the parts that Windows' own COM does not pass (native run
 // D2, 52150303458): it hangs or crashes where the program does what they do,
 // or keeps an object that minwine releases.
-#include "m11_b_p14.h"
-
-static void expect(const char *what, int ok) {
-    printf("%s: %s\n", what, ok ? "ok" : "FAIL");
-    fflush(stdout);
-    if (!ok) InterlockedIncrement((LONG *)&fails);
-}
+#include "m11_typed.h"
 
 // ------------------------------------------------------------ an object that counts
 
@@ -44,11 +38,6 @@ static HRESULT STDMETHODCALLTYPE thing_qi(IClassFactory *this, REFIID iid, void 
     }
     *out = NULL;
     return E_NOINTERFACE;
-}
-static void once(void (**hook)(void)) {
-    void (*f)(void) = *hook;
-    *hook = NULL;
-    if (f) f();
 }
 static ULONG STDMETHODCALLTYPE thing_addref(IClassFactory *this) {
     ULONG n = InterlockedIncrement(&((Thing *)this)->count);
@@ -76,11 +65,6 @@ static Thing one = THING, two = THING;
 DEFINE_GUID(CLSID_Mine, 0x5a1c0de1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
 
 // ------------------------------------------------------------ threads and streams
-
-static HANDLE event(void) { return CreateEventW(NULL, FALSE, FALSE, NULL); }
-static HANDLE start(LPTHREAD_START_ROUTINE f, void *data) { return CreateThread(NULL, 0, f, data, 0, NULL); }
-/// It ended by itself, soon.
-static int ends(HANDLE thread) { return WaitForSingleObject(thread, 8000) == WAIT_OBJECT_0; }
 
 /// A thread with an apartment that serves its calls until it is told to leave.
 typedef struct {
@@ -128,47 +112,6 @@ static HRESULT take(IStream *s, IUnknown **out) {
 static HRESULT forget(IStream *s) {
     rewind_stream(s);
     return CoReleaseMarshalData(s);
-}
-
-/// Two threads of the MTA that do `f` at one moment, round after round.
-static volatile LONG gate;
-static LONG rounds;
-static void (*pair[2])(int round);
-static HANDLE both[4];
-
-static DWORD WINAPI pair_main(void *data) {
-    const int k = (int)(ULONG_PTR)data;
-    CoInitializeEx(NULL, COINIT_MULTITHREADED);
-    for (int r = 0;; r++) {
-        WaitForSingleObject(both[k], INFINITE);
-        if (r == rounds) break;
-        InterlockedIncrement(&gate);
-        while (gate < 2) YieldProcessor();
-        pair[k](r);
-        SetEvent(both[2 + k]);
-    }
-    CoUninitialize();
-    return 0;
-}
-/// `before` and `after` run between the rounds, on this thread.
-static void together(int n, void (*a)(int), void (*b)(int), void (*before)(int), void (*after)(int)) {
-    HANDLE t[2];
-    pair[0] = a, pair[1] = b, rounds = n;
-    for (int k = 0; k < 4; k++) both[k] = event();
-    for (int k = 0; k < 2; k++) t[k] = start(pair_main, (void *)(ULONG_PTR)k);
-    for (int r = 0; r < n; r++) {
-        if (before) before(r);
-        gate = 0;
-        SetEvent(both[0]), SetEvent(both[1]);
-        // A crash ends its thread, and with it the part.
-        if (WaitForMultipleObjects(2, both + 2, TRUE, 5000) != WAIT_OBJECT_0) {
-            expect("every round ended", 0);
-            return;
-        }
-        if (after) after(r);
-    }
-    SetEvent(both[0]), SetEvent(both[1]);
-    WaitForMultipleObjects(2, t, TRUE, 5000);
 }
 
 // ------------------------------------------------------------ class objects
@@ -501,7 +444,8 @@ static void dropped(int r UNUSED) {
     wrong += one.count != 1;
     one.count = 1;
 }
-/// The data is unmarshalled while the object is disconnected.
+/// The data is unmarshalled while the object is disconnected. Windows crashed in
+/// one of ten runs (D10, 52178669410).
 static void disconnect_meanwhile(void) {
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     data[0] = memory();
@@ -800,11 +744,88 @@ static void unload(void) {
 
 // ------------------------------------------------------------ the parts
 
-static const struct {
-    const char *name;
-    void (*run)(void);
-    int ours;
-} parts[] = {
+// ------------------------------------------------------------ PROPVARIANTs
+
+static PROPVARIANT texts(const BSTR *b, int n) {
+    PROPVARIANT v = {.vt = VT_VECTOR | VT_VARIANT};
+    v.capropvar.cElems = n;
+    v.capropvar.pElems = CoTaskMemAlloc(n * sizeof *v.capropvar.pElems);
+    for (int i = 0; i < n; i++) v.capropvar.pElems[i] = (PROPVARIANT){.vt = VT_BSTR, .bstrVal = b[i]};
+    return v;
+}
+static int is_text(BSTR b, BSTR not, const WCHAR *want) {
+    return b && b != not && SysStringByteLen(b) == 2 * wcslen(want) && !memcmp(b, want, 2 * wcslen(want) + 2);
+}
+/// A BSTR is copied up to its first NUL, and an odd last byte becomes a unit
+/// (native run D9, 52177297165), wherever it is.
+static void variant_texts(void) {
+    const BSTR b[] = {SysAllocStringLen(L"a\0b", 3), SysAllocStringByteLen("abc", 3), SysAllocStringLen(L"", 0), NULL};
+    static const WCHAR *const want[] = {L"a", L"\x6261\x0063", L"", NULL};
+    PROPVARIANT s, d;
+    int one = 1, inside = 1, listed = 1;
+    for (int i = 0; i < 4; i++) {
+        s = (PROPVARIANT){.vt = VT_BSTR, .bstrVal = b[i]};
+        one &= PropVariantCopy(&d, &s) == S_OK && (want[i] ? is_text(d.bstrVal, b[i], want[i]) : !d.bstrVal);
+        PropVariantClear(&d);
+    }
+    s = texts(b, 4);
+    one &= PropVariantCopy(&d, &s) == S_OK;
+    for (int i = 0; i < 3; i++) inside &= is_text(d.capropvar.pElems[i].bstrVal, b[i], want[i]);
+    PropVariantClear(&d);
+    s = (PROPVARIANT){.vt = VT_VECTOR | VT_BSTR, .cabstr = {4, (BSTR *)b}};
+    one &= PropVariantCopy(&d, &s) == S_OK;
+    for (int i = 0; i < 3; i++) listed &= is_text(d.cabstr.pElems[i], b[i], want[i]);
+    PropVariantClear(&d);
+    expect("copied-to-the-nul", one);
+    expect("in-a-variant", inside);
+    expect("in-a-vector", listed);
+}
+static HRESULT copy_over(PROPVARIANT *d, PROPVARIANT s, int *kept) {
+    PROPVARIANT was;
+    memset(d, 0xCC, sizeof *d), was = *d;
+    HRESULT hr = PropVariantCopy(d, &s);
+    *kept = !memcmp(d, &was, sizeof was);
+    return hr;
+}
+/// A type PROPVARIANT has not is refused, and the destination stays; what was
+/// copied before it is let go; clearing takes all and tells of it (run D9).
+static void variant_types(void) {
+    PROPVARIANT d, v = {.vt = 0x7FFF};
+    int kept;
+    result("unknown", copy_over(&d, v, &kept), DISP_E_BADVARTYPE);
+    expect("unknown-stays", kept);
+    v.vt = VT_VARIANT;
+    result("variant", copy_over(&d, v, &kept), STG_E_INVALIDPARAMETER);
+    expect("variant-stays", kept);
+    v = (PROPVARIANT){.vt = VT_BLOB, .blob = {5, NULL}};
+    result("blob-without-bytes", copy_over(&d, v, &kept), STG_E_INVALIDPARAMETER);
+    expect("blob-stays", kept);
+    static LONG some[2] = {1, 2};
+    v = (PROPVARIANT){.vt = VT_VECTOR | VT_I4, .cal = {0, some}};
+    result("vector-of-none", copy_over(&d, v, &kept), S_OK);
+    expect("no-block-for-it", !d.cal.pElems);
+    v = (PROPVARIANT){.vt = VT_BYREF | VT_LPWSTR};
+    result("reference-to-a-string", copy_over(&d, v, &kept), DISP_E_BADVARTYPE);
+    v = (PROPVARIANT){.vt = VT_ARRAY | VT_I8, .parray = SafeArrayCreateVector(VT_I8, 0, 2)};
+    result("array-of-64-bits", copy_over(&d, v, &kept), S_OK);
+    expect("another-array", d.parray && d.parray != v.parray);
+    result("array-cleared", PropVariantClear(&d), S_OK);
+    PropVariantClear(&v);
+
+    v = texts((BSTR[3]){0}, 3);
+    for (int i = 0; i < 3; i++) v.capropvar.pElems[i] = (PROPVARIANT){.vt = VT_UNKNOWN, .punkVal = U(&one)};
+    v.capropvar.pElems[1] = (PROPVARIANT){.vt = 0x7FFF};
+    one.count = 3;
+    result("vector-with-one", copy_over(&d, v, &kept), DISP_E_BADVARTYPE);
+    expect("vector-stays", kept);
+    expect("first-copy-let-go", one.count == 3);
+    result("vector-cleared", PropVariantClear(&v), STG_E_INVALIDPARAMETER);
+    expect("all-let-go", one.count == 1 && v.vt == VT_EMPTY);
+}
+
+static const Part parts[] = {
+    {"variant-texts", variant_texts, 0},
+    {"variant-types", variant_types, 0},
     {"crash-in-register", crash_in_register, 0},
     {"addref-registers", addref_registers, 1},
     {"many-classes", many_classes, 0},
@@ -815,7 +836,7 @@ static const struct {
     {"other-apartment", other_apartment, 0},
     {"taken-once", taken_once, 1},
     {"two-data", two_data, 0},
-    {"disconnect-meanwhile", disconnect_meanwhile, 0},
+    {"disconnect-meanwhile", disconnect_meanwhile, 1},
     {"disconnect-all", disconnect_all, 0},
     {"many-data", many_data, 0},
     {"many-proxies", many_proxies, 0},
@@ -832,39 +853,4 @@ static const struct {
 #endif
 };
 
-/// Run part `name` in a process of its own.
-static void apart(const char *name) {
-    char exe[MAX_PATH], line[2 * MAX_PATH];
-    STARTUPINFOA si = {.cb = sizeof si};
-    PROCESS_INFORMATION pi;
-    DWORD code = 1;
-    GetModuleFileNameA(NULL, exe, MAX_PATH);
-    snprintf(line, sizeof line, "\"%s\" %s", exe, name);
-    printf("-- %s\n", name);
-    fflush(stdout);
-    if (!CreateProcessA(NULL, line, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) return check("process", 0);
-    if (WaitForSingleObject(pi.hProcess, 20000) != WAIT_OBJECT_0) {
-        TerminateProcess(pi.hProcess, 1);
-        WaitForSingleObject(pi.hProcess, INFINITE);
-        printf("%s: FAIL (it hangs)\n", name);
-    }
-    GetExitCodeProcess(pi.hProcess, &code);
-    check(name, code == 0);
-    CloseHandle(pi.hProcess);
-    CloseHandle(pi.hThread);
-}
-
-int main(int argc, char **argv) {
-    const int ours = argc > 1 && !strcmp(argv[1], "ours");
-    for (size_t i = 0; i < sizeof parts / sizeof *parts; i++) {
-        if (ours || (argc < 2 && !parts[i].ours))
-            apart(parts[i].name);
-        else if (argc > 1 && !strcmp(argv[1], parts[i].name)) {
-            part(parts[i].name, parts[i].run);
-            fflush(stdout);
-            // Threads that wait for ever may be left.
-            TerminateProcess(GetCurrentProcess(), fails != 0);
-        }
-    }
-    return finish();
-}
+int main(int argc, char **argv) { return run_parts(parts, sizeof parts / sizeof *parts, argc, argv); }

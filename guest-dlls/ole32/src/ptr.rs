@@ -5,19 +5,26 @@ pub use guest_common::ptr::*;
 
 use core::cell::UnsafeCell;
 use core::fmt;
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::AtomicU64;
 
+use crate::base::{Call, Holder};
+use crate::handle::HGlobal;
 use crate::imports as k;
+
+// SAFETY: a `#[repr(transparent)]` `Ptr`: no padding, and any bits are a value.
+unsafe impl Pod for HGlobal {}
 
 /// A `T` one thread at a time uses. Unlike a spin lock it may be held over
 /// file accesses and over calls into the program (a program's `ILockBytes`
 /// under a storage); a call that comes back to the same object on the same
-/// thread gets `None` instead of waiting for itself.
+/// thread gets `None` instead of waiting for itself. When the program ended the
+/// call that held it with a crash, and caught that, the thread's next call takes
+/// over: Windows goes on too (native runs 52162518846 and 52174655094).
 pub struct Monitor<T> {
     /// An `SRWLOCK`.
     lock: AtomicU64,
-    /// The thread that holds it, or 0.
-    owner: AtomicU32,
+    /// The call that holds it.
+    holder: Holder,
     value: UnsafeCell<T>,
 }
 
@@ -26,32 +33,34 @@ pub struct Monitor<T> {
 // time; giving it to another thread needs `T: Send`.
 unsafe impl<T: Send> Sync for Monitor<T> {}
 
-struct Held<'a>(&'a AtomicU64, &'a AtomicU32);
+struct Held<'a>(&'a AtomicU64, &'a Holder);
 
 impl Drop for Held<'_> {
     fn drop(&mut self) {
-        self.1.store(0, Ordering::Relaxed);
+        self.1.clear();
         k::RtlReleaseSRWLockExclusive(self.0.as_ptr() as u64);
     }
 }
 
 impl<T> Monitor<T> {
     pub const fn new(value: T) -> Monitor<T> {
-        Monitor { lock: AtomicU64::new(0), owner: AtomicU32::new(0), value: UnsafeCell::new(value) }
+        Monitor { lock: AtomicU64::new(0), holder: Holder::new(), value: UnsafeCell::new(value) }
     }
 
     /// Run `f` on the value; `None` when this thread already does.
     pub fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
-        let me = k::GetCurrentThreadId();
-        // Only this thread stores its own id, so the read is exact.
-        if self.owner.load(Ordering::Relaxed) == me {
-            return None;
+        let mut mark = 0;
+        let own = Call::new(GuestPtr::of(&mut mark));
+        match self.holder.on_thread_of(&own) {
+            Some(outer) if outer.encloses(&own) => return None,
+            // It has ended, and the lock is still this thread's.
+            Some(_) => {}
+            None => k::RtlAcquireSRWLockExclusive(self.lock.as_ptr() as u64),
         }
-        k::RtlAcquireSRWLockExclusive(self.lock.as_ptr() as u64);
-        self.owner.store(me, Ordering::Relaxed);
-        let _held = Held(&self.lock, &self.owner);
-        // SAFETY: the lock is held exclusively, and by no outer `with` of
-        // this thread (checked above): the only reference to the value.
+        self.holder.set(&own);
+        let _held = Held(&self.lock, &self.holder);
+        // SAFETY: this thread has the lock exclusively, and no `with` of its own
+        // that still runs (checked above): the only reference to the value.
         Some(f(unsafe { &mut *self.value.get() }))
     }
 }

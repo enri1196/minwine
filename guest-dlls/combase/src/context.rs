@@ -21,7 +21,7 @@ use crate::base::{self, ts};
 use crate::call::{self, Ask, Call, To};
 use crate::guid;
 use crate::imports::{self as k, ProcessHeap};
-use crate::marshal;
+use crate::marshal::{self, give_size};
 use crate::ptr::{GuestFn, GuestPtr};
 use crate::stub;
 
@@ -655,6 +655,9 @@ class! { Marshaler in ProcessHeap { IUnknown, IMarshal }
     fn outer(&self) -> u64 {
         self.outer.addr()
     }
+    /// Its end may call its marshaler once more, and Windows' takes no reference
+    /// then (native run 52174655094).
+    const HOLDS_OUTER: bool = false;
 }
 
 impl Marshaler {
@@ -681,7 +684,16 @@ implement! {
             s, iid: GuestPtr<Guid>, object: GuestPtr<IUnknown>, context: u32, dest: GuestPtr<u8>, flags: u32,
             out: GuestPtr<u32>,
         ) {
-            check(marshal::CoGetMarshalSizeMax(out, iid, s.object(object)?, context, dest, flags))
+            if s.outer.is_null() {
+                return check(marshal::CoGetMarshalSizeMax(out, iid, s.object(object)?, context, dest, flags));
+            }
+            if out.is_null() || iid.is_null() || !objref::context_known(context) || !objref::flags_known(flags) {
+                return Err(hr::E_INVALIDARG);
+            }
+            if apt::current().is_none() {
+                return Err(hr::CO_E_NOTINITIALIZED);
+            }
+            give_size(out, marshal::standard_size(&iid.read()).ok_or(hr::REGDB_E_IIDNOTREG)?)
         }
         fn marshal_interface(
             s, stream: GuestPtr<IStream>, iid: GuestPtr<Guid>, object: GuestPtr<IUnknown>, context: u32,
@@ -699,7 +711,14 @@ implement! {
             check(marshal::CoReleaseMarshalData(stream))
         }
         fn disconnect_object(s, reserved: u32) {
-            check(stub::CoDisconnectObject(s.object(GuestPtr::null())?, reserved))
+            if s.outer.is_null() {
+                return check(stub::CoDisconnectObject(s.object(GuestPtr::null())?, reserved));
+            }
+            // It is the object's own `IUnknown`, which need not be asked for.
+            if let Some(here) = apt::current() {
+                stub::disconnect(s.outer, here);
+            }
+            OK
         }
     }
 }

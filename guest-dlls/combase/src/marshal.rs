@@ -332,11 +332,17 @@ fn read_marshaled(stream: GuestPtr<IStream>) -> Result<Marshaled, u32> {
 pub fn size_max(object: GuestPtr<IUnknown>, iid: &Guid) -> Result<u32, u32> {
     if ftm::is_free(object) {
         Ok(objref::CUSTOM_FREE_SIZE as u32)
-    } else if has_proxies(iid) || Proxy::of(object).is_some() {
+    } else if Proxy::of(object).is_some() {
         Ok(objref::SIZE as u32)
     } else {
-        Err(hr::REGDB_E_IIDNOTREG)
+        standard_size(iid).map(|size| size as u32).ok_or(hr::REGDB_E_IIDNOTREG)
     }
+}
+
+/// How many bytes interface `iid` of an object that has the standard marshaler
+/// takes, if there are proxies for it.
+pub fn standard_size(iid: &Guid) -> Option<usize> {
+    has_proxies(iid).then_some(objref::SIZE)
 }
 
 // ------------------------------------------------------------ the functions

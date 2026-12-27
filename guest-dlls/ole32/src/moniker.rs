@@ -1,41 +1,50 @@
-//! The system's monikers (D1319): file, item, anti, pointer, class, OBJREF
-//! and generic composite monikers, and what makes and compares them. Each
-//! method answers for each class as Learn's page of the `IMoniker` method
+//! The system's monikers (D1319, D1483): file, item, anti, pointer, class,
+//! OBJREF and generic composite monikers, and what makes and compares them.
+//! Each method answers for each class as Learn's page of the `IMoniker` method
 //! says.
+
+use core::mem;
 
 use com::guid::{
     CLSID_ANTIMONIKER, CLSID_CLASSMONIKER, CLSID_COMPOSITEMONIKER, CLSID_FILEMONIKER, CLSID_ITEMMONIKER,
-    CLSID_OBJREFMONIKER, CLSID_POINTERMONIKER, IID_ICLASSACTIVATOR, IID_ICLASSFACTORY, IID_ILOCKBYTES, IID_IMONIKER,
-    IID_IOLEITEMCONTAINER, IID_IPARSEDISPLAYNAME, IID_IPERSIST, IID_IPERSISTFILE, IID_IPERSISTSTORAGE,
-    IID_IPERSISTSTREAM, IID_IROTDATA, IID_ISEQUENTIALSTREAM, IID_ISTORAGE, IID_ISTREAM, IID_IUNKNOWN,
+    CLSID_OBJREFMONIKER, CLSID_POINTERMONIKER,
 };
 use com::hr;
-use guest_common::object::{
-    self, Answer, Class, Com, FALSE, OK, Shared, query, read_guid, received, same_object, write_guid,
+use guest_common::com::{
+    Com, Guid, IBindCtx, IClassActivator, IClassFactory, IEnumMoniker, ILockBytes, IMoniker, IOleItemContainer,
+    IParseDisplayName, IPersist, IPersistFile, IPersistStorage, IPersistStream, IROTData, ISequentialStream, IStorage,
+    IStream, IUnknown, Identified, received, stream_seek,
 };
-use guest_common::ptr::Arg64;
-use guest_common::{interface, invoke};
+use guest_common::object::{Answer, Class, FALSE, Implements, OK, Shared, Table, check, code, create};
+use guest_common::{class, implement};
 use nt_types::Ptr;
-use nt_types::abi::{
-    IBindCtxVtbl, IClassActivatorVtbl, IClassFactoryVtbl, IMonikerVtbl, IOleItemContainerVtbl, IParseDisplayNameVtbl,
-    IPersistFileVtbl, IPersistStorageVtbl, IRotDataVtbl, IRunningObjectTableVtbl, IStreamVtbl,
-};
+use nt_types::abi::{BindOpts, FileTime};
 use ole_core::moniker::{self as wire, FileData};
 use ole_core::path::{self, Common, hash_text, same_text, upper_text};
 
-use crate::base::{self, HEAP, Vector, append, copied, give, push, task_text, text, with_nul};
+use crate::base::{
+    self, HEAP, Vector, Wide, append, cleared, copied, file_time, give, handed, place, push, taken, task_text, text,
+    touch_object, touch_text, wanted, wanted_as,
+};
 use crate::bind::{self, OneMoniker, is_equal};
-use crate::imports::{self as k, CoTaskBlock, ProcessHeap};
-use crate::ptr::{self, GuestPtr, Monitor, addr_of};
+use crate::handle::HGlobal;
+use crate::imports::{self as k, ProcessHeap, RwLock};
+use crate::parse;
+use crate::ptr::{GuestPtr, GuestSlice, start_of_mut};
 use crate::source::{Disk, How, OPEN_EXISTING, Others};
-use crate::stamps::{class_in_stream, read_all};
+use crate::stamps::{class_in_stream, go_to, read_all, read_rest};
 use crate::storage::{open_storage, open_storage_as_told, write_all};
 use crate::variant::System;
-use crate::{counted, parse};
 
 /// `MKSYS_*`.
 const GENERIC_COMPOSITE: u32 = 1;
+const FILE: u32 = 2;
 const ANTI: u32 = 3;
+const ITEM: u32 = 4;
+const POINTER: u32 = 5;
+const CLASS: u32 = 7;
+const OBJREF: u32 = 8;
+
 /// How deep composites within composites may be in a stream; those ole32
 /// makes are flat.
 const MAX_DEPTH: u32 = 16;
@@ -51,50 +60,61 @@ enum Kind {
     },
     /// How many monikers to its left it removes.
     Anti(u32),
-    Pointer(Option<Com>),
+    Pointer(Option<Com<IUnknown>>),
     Class {
-        clsid: [u8; 16],
+        clsid: Guid,
         params: Vector<u16>,
     },
     /// The components, none of them one of ole32's composites.
-    Composite(Vector<Com>),
+    Composite(Vector<Com<IMoniker>>),
     /// Marshal data. Its registration outlives the moniker: a server gives
     /// the display name away and releases the moniker (Learn). A moniker
     /// that was made from the object still finds it when the object is
     /// disconnected (native run r2): it has the object, which is inferred.
-    ObjRef(Vector<u8>, Option<Com>),
+    ObjRef(Vector<u8>, Option<Com<IUnknown>>),
 }
-counted!(Kind);
+
+class! { Kind in ProcessHeap { IUnknown } }
+
 type Data = Shared<Kind>;
 
 /// A moniker: its data, which `Load` replaces.
 #[derive(Debug)]
-struct Moniker(Monitor<Data>);
+struct Moniker(RwLock<Data>);
 
+/// Its interfaces depend on its kind, so that `class!` cannot list them.
 impl Class for Moniker {
     type Heads = [Ptr; 2];
     type Heap = ProcessHeap;
     fn heads() -> [Ptr; 2] {
-        [MonikerVt::vtable(), RotDataVt::vtable()]
+        [<Moniker as Table<IMoniker>>::vtable(), <Moniker as Table<IROTData>>::vtable()]
     }
-    fn find(&self, iid: &[u8; 16]) -> Option<usize> {
-        match *iid {
-            IID_IMONIKER | IID_IPERSISTSTREAM | IID_IPERSIST => Some(0),
-            // A pointer moniker names nothing another process could compare.
-            IID_IROTDATA if !matches!(self.data().ok().as_ref().map(|d| &***d), Some(Kind::Pointer(_))) => Some(1),
-            _ => None,
+    fn find(&self, iid: &Guid) -> Option<usize> {
+        if IMoniker::is(iid) {
+            return Some(<Moniker as Implements<IMoniker>>::PLACE);
         }
+        // A pointer moniker names nothing another process could compare.
+        let comparable = || !matches!(**self.data(), Kind::Pointer(_));
+        (IROTData::is(iid) && comparable()).then_some(<Moniker as Implements<IROTData>>::PLACE)
     }
+}
+
+impl Implements<IMoniker> for Moniker {
+    const PLACE: usize = 0;
+}
+impl Implements<IROTData> for Moniker {
+    const PLACE: usize = 1;
 }
 
 impl Moniker {
-    fn data(&self) -> Result<Data, u32> {
-        self.0.with(|d| d.clone()).ok_or(hr::E_UNEXPECTED)
+    fn data(&self) -> Data {
+        let data = self.0.read();
+        data.clone()
     }
 }
 
-fn new(kind: Kind) -> Result<Com, u32> {
-    Ok(object::create(Moniker(Monitor::new(object::create(kind)?)))?.into_interface(0))
+fn new(kind: Kind) -> Result<Com<IMoniker>, u32> {
+    create(Moniker(RwLock::new(create(kind)?))).map(Shared::into_com)
 }
 
 fn empty<T>() -> Vector<T> {
@@ -102,45 +122,42 @@ fn empty<T>() -> Vector<T> {
 }
 
 /// The data of `p` when it is one of ole32's monikers.
-fn ours(p: u64) -> Option<Data> {
-    if p == 0 || !base::is_ours(p, MonikerVt::vtable()) {
-        return None;
-    }
-    object::at::<Moniker, 0>(nt_types::narrow(p)).data().ok()
+fn ours(p: GuestPtr<IMoniker>) -> Option<Data> {
+    Shared::<Moniker>::of_ptr(p).map(|m| m.data())
 }
 
-pub fn file_path(p: u64) -> Option<Vector<u16>> {
+pub fn file_path(p: GuestPtr<IMoniker>) -> Option<Vector<u16>> {
     match &**ours(p)? {
         Kind::File(path) => copied(path).ok(),
         _ => None,
     }
 }
 
-pub fn file(path: &[u16]) -> Result<Com, u32> {
+pub fn file(path: &[u16]) -> Result<Com<IMoniker>, u32> {
     new(Kind::File(copied(path)?))
 }
 
-pub fn class(clsid: [u8; 16], params: &[u16]) -> Result<Com, u32> {
+pub fn class(clsid: Guid, params: &[u16]) -> Result<Com<IMoniker>, u32> {
     new(Kind::Class { clsid, params: copied(params)? })
 }
 
 /// The OBJREF moniker of marshal data that came as text.
-pub fn objref(bytes: Vector<u8>) -> Result<Com, u32> {
+pub fn objref(bytes: Vector<u8>) -> Result<Com<IMoniker>, u32> {
     new(Kind::ObjRef(bytes, None))
 }
 
-fn anti(n: u32) -> Result<Com, u32> {
+fn anti(n: u32) -> Result<Com<IMoniker>, u32> {
     new(Kind::Anti(n))
 }
 
 /// The `MKSYS_*` of a moniker, 0 for one of the program's.
-fn system_kind(p: u64) -> u32 {
+fn system_kind(p: GuestPtr<IMoniker>) -> u32 {
     let mut n = 0u32;
-    if invoke!(p, IMonikerVtbl.is_system_moniker(addr_of(&mut n))) == Ok(hr::S_OK) { n } else { 0 }
+    if p.is_system_moniker(GuestPtr::of(&mut n)) == hr::S_OK { n } else { 0 }
 }
 
 /// The components of a moniker, itself if it is no composite.
-fn parts(p: u64) -> Result<Vector<Com>, u32> {
+fn parts(p: GuestPtr<IMoniker>) -> Result<Vector<Com<IMoniker>>, u32> {
     let mut v = empty();
     if let Some(d) = ours(p) {
         if let Kind::Composite(list) = &**d {
@@ -148,9 +165,9 @@ fn parts(p: u64) -> Result<Vector<Com>, u32> {
             return Ok(v);
         }
     } else if system_kind(p) == GENERIC_COMPOSITE
-        && let Ok(e) = received(|out| invoke!(p, IMonikerVtbl.enumerate(1u32, out)))
+        && let Ok(list) = received(|out| p.enumerate(1, out))
     {
-        while let Some(c) = bind::next_moniker(&e)? {
+        while let Some(c) = bind::next_moniker(&list)? {
             push(&mut v, c)?;
         }
         return Ok(v);
@@ -160,12 +177,12 @@ fn parts(p: u64) -> Result<Vector<Com>, u32> {
 }
 
 /// The moniker of components that do not simplify any more.
-fn joined(mut v: Vector<Com>) -> Result<Option<Com>, u32> {
+fn joined(mut v: Vector<Com<IMoniker>>) -> Result<Option<Com<IMoniker>>, u32> {
     if v.len() < 2 { Ok(v.pop()) } else { new(Kind::Composite(v)).map(Some) }
 }
 
 /// Put `right` to the right of `left`, with all simplifications.
-fn compose_parts(mut left: Vector<Com>, right: Vector<Com>) -> Result<Vector<Com>, u32> {
+fn compose_parts(mut left: Vector<Com<IMoniker>>, right: Vector<Com<IMoniker>>) -> Result<Vector<Com<IMoniker>>, u32> {
     for r in right {
         let mut rest = Some(r);
         while let Some(r) = rest.take() {
@@ -173,10 +190,10 @@ fn compose_parts(mut left: Vector<Com>, right: Vector<Com>) -> Result<Vector<Com
                 push(&mut left, r)?;
                 break;
             };
-            let mut out: Ptr = 0;
-            match invoke!(l.addr(), IMonikerVtbl.compose_with(&r, 1u32, addr_of(&mut out))) {
+            let mut out = GuestPtr::null();
+            match check(l.ptr().compose_with(r.ptr(), 1, GuestPtr::of(&mut out))) {
                 // What they became may simplify with what is left of it.
-                Ok(_) => rest = Com::from_raw(nt_types::wide(out)),
+                Ok(_) => rest = Com::from_raw(out),
                 Err(hr::MK_E_NEEDGENERIC) => {
                     push(&mut left, l)?;
                     push(&mut left, r)?;
@@ -188,48 +205,63 @@ fn compose_parts(mut left: Vector<Com>, right: Vector<Com>) -> Result<Vector<Com
     Ok(left)
 }
 
-/// `left` and `right` composed; either may be 0, and nothing may be left.
-fn compose(left: u64, right: u64) -> Result<Option<Com>, u32> {
-    match (left, right) {
-        (l, 0) => Ok(Com::of(l)),
-        (0, r) => Ok(Com::of(r)),
-        (l, r) => joined(compose_parts(parts(l)?, parts(r)?)?),
+/// `left` and `right` composed; either may be NULL, and nothing may be left.
+fn compose(left: GuestPtr<IMoniker>, right: GuestPtr<IMoniker>) -> Result<Option<Com<IMoniker>>, u32> {
+    if right.is_null() {
+        Ok(Com::of(left))
+    } else if left.is_null() {
+        Ok(Com::of(right))
+    } else {
+        joined(compose_parts(parts(left)?, parts(right)?)?)
     }
 }
 
+/// Where the program wants a moniker.
+type Out = GuestPtr<GuestPtr<IMoniker>>;
+
 /// Give what may be nothing.
-fn give_or_null(c: Option<Com>, out: u64) -> Answer {
+fn give_or_null(c: Option<Com<IMoniker>>, out: Out) -> Answer {
     if let Some(c) = c {
         c.give(out);
     }
     OK
 }
 
+/// Give the program its own `p` again, and answer `code`.
+fn give_again(p: GuestPtr<IMoniker>, out: Out, code: u32) -> Answer {
+    Com::of(p).ok_or(hr::E_INVALIDARG)?.give(out);
+    Ok(code)
+}
+
 /// `S_OK` or `S_FALSE`.
 fn yes(b: bool) -> Answer {
-    Ok(u32::from(!b))
+    if b { OK } else { FALSE }
 }
 
 // ------------------------------------------------------------ in a stream
 
-fn memory_stream(b: &[u8]) -> Result<Com, u32> {
-    let s = received(|p| object::check(k::CreateStreamOnHGlobal(0, 1, p)))?;
-    write_all(s.addr(), b)?;
-    invoke!(s.addr(), IStreamVtbl.seek(Arg64(0), 0u32, 0u64))?;
+pub fn memory_stream(b: &[u8]) -> Result<Com<IStream>, u32> {
+    let s = received(|out| k::CreateStreamOnHGlobal(HGlobal::NULL, 1, out))?;
+    write_all(s.ptr().base(), b)?;
+    go_to(s.ptr(), 0)?;
     Ok(s)
 }
 
+/// `GetClassID` of any moniker.
+fn class_id(m: GuestPtr<IMoniker>) -> Result<Guid, u32> {
+    let mut clsid = Guid::default();
+    check(m.base().base().get_class_id(GuestPtr::of(&mut clsid)))?;
+    Ok(clsid)
+}
+
 /// `OleSaveToStream` for a moniker.
-fn save_part(stream: u64, m: &Com) -> Result<(), u32> {
-    let mut clsid = [0u8; 16];
-    invoke!(m.addr(), IMonikerVtbl.get_class_id(addr_of(&mut clsid)))?;
-    write_all(stream, &clsid)?;
-    invoke!(m.addr(), IMonikerVtbl.save(stream, 0u32))?;
-    Ok(())
+fn save_part(stream: GuestPtr<IStream>, m: &Com<IMoniker>) -> Result<(), u32> {
+    write_all(stream.base(), &class_id(m.ptr())?)?;
+    check(m.ptr().base().save(stream, 0)).map(|_| ())
 }
 
 impl Kind {
-    fn clsid(&self) -> [u8; 16] {
+    fn clsid(&self) -> Guid {
         match self {
             Kind::File(_) => CLSID_FILEMONIKER,
             Kind::Item { .. } => CLSID_ITEMMONIKER,
@@ -241,21 +273,34 @@ impl Kind {
         }
     }
 
+    /// Its `MKSYS_*`.
+    fn number(&self) -> u32 {
+        match self {
+            Kind::Composite(_) => GENERIC_COMPOSITE,
+            Kind::File(_) => FILE,
+            Kind::Anti(_) => ANTI,
+            Kind::Item { .. } => ITEM,
+            Kind::Pointer(_) => POINTER,
+            Kind::Class { .. } => CLASS,
+            Kind::ObjRef(..) => OBJREF,
+        }
+    }
+
     /// What a new object of a class is before `Load`.
-    fn blank(clsid: &[u8; 16]) -> Option<Kind> {
+    fn blank(clsid: &Guid) -> Option<Kind> {
         Some(match *clsid {
             CLSID_FILEMONIKER => Kind::File(empty()),
             CLSID_ITEMMONIKER => Kind::Item { delimiter: empty(), name: empty() },
             CLSID_ANTIMONIKER => Kind::Anti(1),
             CLSID_POINTERMONIKER => Kind::Pointer(None),
-            CLSID_CLASSMONIKER => Kind::Class { clsid: [0; 16], params: empty() },
+            CLSID_CLASSMONIKER => Kind::Class { clsid: Guid::default(), params: empty() },
             CLSID_COMPOSITEMONIKER => Kind::Composite(empty()),
             CLSID_OBJREFMONIKER => Kind::ObjRef(empty(), None),
             _ => return None,
         })
     }
 
-    fn read(&self, stream: u64, depth: u32) -> Result<Kind, u32> {
+    fn read(&self, stream: GuestPtr<IStream>, depth: u32) -> Result<Kind, u32> {
         let from = &mut |b: &mut [u8]| read_all(stream, b);
         Ok(match self {
             Kind::File(_) => {
@@ -292,7 +337,7 @@ impl Kind {
         })
     }
 
-    fn write(&self, stream: u64) -> Result<(), u32> {
+    fn write(&self, stream: GuestPtr<IStream>) -> Result<(), u32> {
         let b = match self {
             Kind::File(p) => {
                 let (n, rest) = path::split_up(p);
@@ -305,12 +350,12 @@ impl Kind {
             Kind::Pointer(_) => return Err(hr::E_NOTIMPL),
             Kind::Class { clsid, params } => wire::write_class(&HEAP, clsid, params)?,
             Kind::Composite(v) => {
-                write_all(stream, &(v.len() as u32).to_le_bytes())?;
+                write_all(stream.base(), &(v.len() as u32).to_le_bytes())?;
                 return v.iter().try_for_each(|c| save_part(stream, c));
             }
             Kind::ObjRef(d, _) => wire::write_block(&HEAP, d)?,
         };
-        write_all(stream, &b).map(|_| ())
+        write_all(stream.base(), &b).map(|_| ())
     }
 
     /// The number of bytes [`write`](Self::write) writes.
@@ -319,15 +364,15 @@ impl Kind {
             let mut sum = 4u64;
             for c in v {
                 let mut n = 0u64;
-                invoke!(c.addr(), IMonikerVtbl.get_size_max(addr_of(&mut n)))?;
+                check(c.ptr().base().get_size_max(GuestPtr::of(&mut n)))?;
                 sum = sum.saturating_add(16).saturating_add(n);
             }
             return Ok(sum);
         }
         let s = memory_stream(&[])?;
-        self.write(s.addr())?;
+        self.write(s.ptr())?;
         let mut n = 0u64;
-        invoke!(s.addr(), IStreamVtbl.seek(Arg64(0), 1u32, addr_of(&mut n)))?;
+        check(s.ptr().seek(0, stream_seek::CUR, GuestPtr::of(&mut n)))?;
         Ok(n)
     }
 }
@@ -337,18 +382,18 @@ const UP: [u16; 3] = [0x2E, 0x2E, 0x5C];
 
 /// The moniker whose data is next in the stream; `None` when `clsid` is no
 /// class of ole32's.
-pub fn load(clsid: &[u8; 16], stream: u64, depth: u32) -> Option<Result<Com, u32>> {
+pub fn load(clsid: &Guid, stream: GuestPtr<IStream>, depth: u32) -> Option<Result<Com<IMoniker>, u32>> {
     Some(Kind::blank(clsid)?.read(stream, depth).and_then(new))
 }
 
 /// The moniker whose class and data are next in the stream.
-pub fn component(stream: u64, depth: u32) -> Result<Com, u32> {
+pub fn component(stream: GuestPtr<IStream>, depth: u32) -> Result<Com<IMoniker>, u32> {
     let clsid = class_in_stream(stream)?;
-    load(&clsid, stream, depth).unwrap_or_else(|| parse::load_object(&clsid, stream)?.query(&IID_IMONIKER))
+    load(&clsid, stream, depth).unwrap_or_else(|| parse::load_object(&clsid, stream)?.query())
 }
 
 /// A new object of one of the moniker classes.
-pub fn instance(clsid: &[u8; 16]) -> Option<Result<Com, u32>> {
+pub fn instance(clsid: &Guid) -> Option<Result<Com<IMoniker>, u32>> {
     Kind::blank(clsid).map(new)
 }
 
@@ -363,12 +408,12 @@ impl Kind {
             }
             (Kind::Anti(a), Kind::Anti(b)) => a == b,
             (Kind::Pointer(a), Kind::Pointer(b)) => match (a, b) {
-                (Some(a), Some(b)) => same_object(a.addr(), b.addr()),
+                (Some(a), Some(b)) => a.ptr().is_same_object(b.ptr()),
                 (a, b) => a.is_none() && b.is_none(),
             },
             (Kind::Class { clsid: a, params: p }, Kind::Class { clsid: b, params: q }) => a == b && same_text(p, q),
             (Kind::Composite(a), Kind::Composite(b)) => {
-                a.len() == b.len() && a.iter().zip(b).all(|(a, b)| is_equal(a.addr(), b.addr()))
+                a.len() == b.len() && a.iter().zip(b).all(|(a, b)| is_equal(a.ptr(), b.ptr()))
             }
             (Kind::ObjRef(a, _), Kind::ObjRef(b, _)) => a == b,
             _ => false,
@@ -386,16 +431,13 @@ impl Kind {
             Kind::Item { name, .. } => hash_text(name),
             Kind::Anti(n) => 0x8000_0000 | n,
             Kind::Pointer(None) => 0,
-            Kind::Pointer(Some(c)) => {
-                let a = c.query(&IID_IUNKNOWN)?.addr();
-                (a >> 4) as u32
-            }
+            Kind::Pointer(Some(c)) => (c.query::<IUnknown>()?.ptr().addr() >> 4) as u32,
             Kind::Class { clsid: [a, b, c, d, ..], params } => u32::from_le_bytes([*a, *b, *c, *d]) ^ hash_text(params),
             Kind::Composite(v) => {
                 let mut h = 0u32;
                 for c in v {
                     let mut n = 0u32;
-                    invoke!(c.addr(), IMonikerVtbl.hash(addr_of(&mut n)))?;
+                    check(c.ptr().hash(GuestPtr::of(&mut n)))?;
                     h ^= n;
                 }
                 h
@@ -441,49 +483,47 @@ impl Kind {
 
 /// The comparison data of a component; for a moniker without `IROTData` its
 /// class and display name, as Learn says the table does.
-fn comparison_of(m: &Com) -> Result<Vector<u8>, u32> {
-    if let Some(d) = ours(m.addr()) {
+fn comparison_of(m: &Com<IMoniker>) -> Result<Vector<u8>, u32> {
+    if let Some(d) = ours(m.ptr()) {
         return d.comparison();
     }
-    if let Ok(r) = m.query(&IID_IROTDATA) {
+    if let Ok(data) = m.query::<IROTData>() {
         let mut b = base::zeroed(2048)?;
-        let mut n = 0u32;
-        invoke!(r.addr(), IRotDataVtbl.get_comparison_data(b.as_mut_ptr() as u64, b.len() as u32, addr_of(&mut n)))?;
+        let (room, mut n) = (b.len() as u32, 0u32);
+        check(data.ptr().get_comparison_data(start_of_mut(&mut b), room, GuestPtr::of(&mut n)))?;
         b.truncate(n as usize);
         return Ok(b);
     }
-    let mut clsid = [0u8; 16];
-    invoke!(m.addr(), IMonikerVtbl.get_class_id(addr_of(&mut clsid)))?;
-    let mut v = copied(&clsid)?;
-    let name = display_name(&bind::new_context()?, m)?;
+    let mut v = copied(&class_id(m.ptr())?)?;
+    let name = display_name(bind::new_context()?.ptr(), m)?;
     upper_text(&name).try_for_each(|c| append(&mut v, &c.to_le_bytes()))?;
     Ok(v)
 }
 
-fn display_name(pbc: &Com, m: &Com) -> Result<Vector<u16>, u32> {
-    let mut out: Ptr = 0;
-    invoke!(m.addr(), IMonikerVtbl.get_display_name(pbc, 0u64, addr_of(&mut out)))?;
-    let b = CoTaskBlock::from_raw(nt_types::wide(out)).ok_or(hr::E_UNEXPECTED)?;
-    text(b.addr())
+fn display_name(context: GuestPtr<IBindCtx>, m: &Com<IMoniker>) -> Result<Vector<u16>, u32> {
+    let mut out = GuestPtr::null();
+    check(m.ptr().get_display_name(context, GuestPtr::null(), GuestPtr::of(&mut out)))?;
+    text(place(&taken(out).ok_or(hr::E_UNEXPECTED)?))
 }
 
-/// The components both begin with.
-fn shared(a: &[Com], b: &[Com]) -> usize {
-    a.iter().zip(b).take_while(|(a, b)| is_equal(a.addr(), b.addr())).count()
+/// How many components both begin with.
+fn shared(a: &[Com<IMoniker>], b: &[Com<IMoniker>]) -> usize {
+    a.iter().zip(b).take_while(|(a, b)| is_equal(a.ptr(), b.ptr())).count()
 }
 
-fn common_prefix(this: u64, other: u64, out: u64) -> Answer {
+/// The path of the first component, if that is one of ole32's file monikers.
+fn first_path(v: &[Com<IMoniker>]) -> Option<Vector<u16>> {
+    file_path(v.first()?.ptr())
+}
+
+fn common_prefix(this: GuestPtr<IMoniker>, other: GuestPtr<IMoniker>, out: Out) -> Answer {
     let (a, b) = (parts(this)?, parts(other)?);
     let n = shared(&a, &b);
-    let whole = |p: u64, code: u32| {
-        Com::of(p).ok_or(hr::E_INVALIDARG)?.give(out);
-        Ok(code)
-    };
     if n > 0 {
         return match (n == a.len(), n == b.len()) {
-            (true, true) => whole(this, hr::MK_S_US),
-            (true, false) => whole(this, hr::MK_S_ME),
-            (false, true) => whole(other, hr::MK_S_HIM),
+            (true, true) => give_again(this, out, hr::MK_S_US),
+            (true, false) => give_again(this, out, hr::MK_S_ME),
+            (false, true) => give_again(other, out, hr::MK_S_HIM),
             _ => {
                 let mut v = empty();
                 a[..n].iter().try_for_each(|c| push(&mut v, c.clone()))?;
@@ -491,38 +531,32 @@ fn common_prefix(this: u64, other: u64, out: u64) -> Answer {
             }
         };
     }
-    let first = |v: &[Com]| v.first().and_then(|c| file_path(c.addr()));
-    let (Some(p), Some(q)) = (first(&a), first(&b)) else { return Err(hr::MK_E_NOPREFIX) };
+    let (Some(p), Some(q)) = (first_path(&a), first_path(&b)) else { return Err(hr::MK_E_NOPREFIX) };
     match path::common(&p, &q) {
         Common::None => Err(hr::MK_E_NOPREFIX),
-        Common::Same | Common::First if a.len() == 1 => whole(this, hr::MK_S_ME),
-        Common::Second if b.len() == 1 => whole(other, hr::MK_S_HIM),
+        Common::Same | Common::First if a.len() == 1 => give_again(this, out, hr::MK_S_ME),
+        Common::Second if b.len() == 1 => give_again(other, out, hr::MK_S_HIM),
         Common::Same | Common::First => give(file(&p), out),
         Common::Second => give(file(&q), out),
         Common::Part(n) => give(file(&p[..n]), out),
     }
 }
 
-fn relative_path(from: u64, to: u64, out: u64) -> Answer {
+fn relative_path(from: GuestPtr<IMoniker>, to: GuestPtr<IMoniker>, out: Out) -> Answer {
     let (a, b) = (parts(from)?, parts(to)?);
-    let him = || {
-        Com::of(to).ok_or(hr::E_INVALIDARG)?.give(out);
-        Ok(hr::MK_S_HIM)
-    };
     let mut n = shared(&a, &b);
     let mut middle = None;
     if n == 0 {
-        let Some(p) = a.first().and_then(|c| file_path(c.addr())) else { return Err(hr::MK_E_NOTBINDABLE) };
-        let other = b.first().and_then(|c| file_path(c.addr()));
-        match other.map(|q| path::relative(&HEAP, &p, &q)).transpose()?.flatten() {
+        let Some(p) = first_path(&a) else { return Err(hr::MK_E_NOTBINDABLE) };
+        match first_path(&b).map(|q| path::relative(&HEAP, &p, &q)).transpose()?.flatten() {
             Some(rel) => middle = Some(file(&rel)?),
-            None => return him(),
+            None => return give_again(to, out, hr::MK_S_HIM),
         }
         n = 1;
     }
     let mut v = empty();
     for c in a[n..].iter().rev() {
-        push(&mut v, received(|p| invoke!(c.addr(), IMonikerVtbl.inverse(p)))?)?;
+        push(&mut v, received(|out| c.ptr().inverse(out))?)?;
     }
     let mut tail = empty();
     middle.map_or(Ok(()), |m| push(&mut tail, m))?;
@@ -532,216 +566,258 @@ fn relative_path(from: u64, to: u64, out: u64) -> Answer {
 
 // ------------------------------------------------------------ binding
 
-/// An object in one interface to the program.
-fn give_as(o: &Com, iid: &[u8; 16], out: u64) -> Answer {
-    give(o.query(iid), out)
-}
-
-fn is_running(pbc: u64, m: u64) -> Answer {
-    let rot = bind::table_of(pbc)?;
-    invoke!(rot.addr(), IRunningObjectTableVtbl.is_running(m))
-}
-
-/// The time the table has for `m`, given to the program.
-fn running_time(pbc: u64, m: u64, out: u64) -> Result<bool, u32> {
-    let rot = bind::table_of(pbc)?;
-    Ok(invoke!(rot.addr(), IRunningObjectTableVtbl.get_time_of_last_change(m, out))? == hr::S_OK)
-}
-
-/// `BindToObject` of the moniker to the left, for an interface the one to
-/// its right needs.
-fn bind_left(pbc: u64, left: u64, iid: &[u8; 16]) -> Result<Com, u32> {
-    let mut iid = *iid;
-    received(|p| invoke!(left, IMonikerVtbl.bind_to_object(pbc, 0u64, addr_of(&mut iid), p)))
-        .map_err(|e| if e == hr::E_NOINTERFACE { hr::MK_E_INTERMEDIATEINTERFACENOTSUPPORTED } else { e })
-}
-
-/// `BINDSPEED_*` for the time the context leaves.
-fn speed(pbc: u64) -> Result<u32, u32> {
-    let deadline = bind::options(pbc)?.deadline;
-    Ok(match deadline.wrapping_sub(k::GetTickCount()) as i32 {
-        _ if deadline == 0 => 1,
-        ..=2500 => 3,
-        _ => 2,
-    })
-}
-
-/// The object of a file: running, or made now and loaded from it.
-fn bind_file(pbc: u64, left: u64, this: u64, path: &[u16], iid: &[u8; 16], out: u64) -> Answer {
-    if left == 0
-        && let Some(o) = bind::running_object(pbc, this)?
-    {
-        return give_as(&o, iid, out);
-    }
-    let opts = bind::options(pbc)?;
-    let o = if left == 0 {
-        let clsid = parse::class_of_file(path)?;
-        parse::create(&clsid, opts.class_context, &IID_IUNKNOWN)?
-    } else {
-        let factory = match bind_left(pbc, left, &IID_ICLASSFACTORY) {
-            Err(hr::MK_E_INTERMEDIATEINTERFACENOTSUPPORTED) => {
-                let a = bind_left(pbc, left, &IID_ICLASSACTIVATOR)?;
-                activate(&a, &parse::class_of_file(path)?, &opts, &IID_ICLASSFACTORY)
-            }
-            r => r,
-        }?;
-        let mut unk = IID_IUNKNOWN;
-        received(|p| invoke!(factory.addr(), IClassFactoryVtbl.create_instance(0u64, addr_of(&mut unk), p)))?
-    };
-    load_file(&o, path, opts.mode)?;
-    if pbc != 0 {
-        invoke!(pbc, IBindCtxVtbl.register_object_bound(&o))?;
-    }
-    give_as(&o, iid, out)
-}
-
 /// Load `o` from a file: by `IPersistFile`, or by `IPersistStorage` for an
 /// object that has only that.
-pub fn load_file(o: &Com, path: &[u16], mode: u32) -> Result<(), u32> {
-    match o.query(&IID_IPERSISTFILE) {
-        Ok(f) => {
-            let path = with_nul(path)?;
-            invoke!(f.addr(), IPersistFileVtbl.load(path.as_ptr() as u64, mode))?;
-        }
+pub fn load_file(o: &Com<IUnknown>, path: &[u16], mode: u32) -> Result<(), u32> {
+    match o.query::<IPersistFile>() {
+        Ok(f) => check(f.ptr().load_from(Wide::of(path)?.ptr(), mode))?,
         Err(hr::E_NOINTERFACE) => {
-            let p = o.query(&IID_IPERSISTSTORAGE)?;
-            let s = open_storage(path, mode)?;
-            invoke!(p.addr(), IPersistStorageVtbl.load(&s))?;
+            let p = o.query::<IPersistStorage>()?;
+            check(p.ptr().load_from(open_storage(path, mode)?.ptr()))?
         }
         Err(e) => return Err(e),
-    }
+    };
     Ok(())
 }
 
-fn activate(a: &Com, clsid: &[u8; 16], opts: &nt_types::abi::BindOpts, iid: &[u8; 16]) -> Result<Com, u32> {
-    let (mut c, mut i) = (*clsid, *iid);
-    let (c, i) = (addr_of(&mut c), addr_of(&mut i));
-    received(|p| invoke!(a.addr(), IClassActivatorVtbl.get_class_object(c, opts.class_context, opts.locale, i, p)))
+/// The class object of `clsid` that the program's activator has.
+fn activate(
+    activator: &Com<IClassActivator>,
+    mut clsid: Guid,
+    opts: &BindOpts,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+) -> u32 {
+    activator.ptr().get_class_object(GuestPtr::of(&mut clsid), opts.class_context, opts.locale, iid, out)
 }
 
 /// The object an OBJREF names, while it lives.
-fn unmarshal(d: &[u8], object: &Option<Com>) -> Result<Com, u32> {
+fn unmarshal(d: &[u8], object: &Option<Com<IUnknown>>) -> Result<Com<IUnknown>, u32> {
     if let Some(o) = object {
         return Ok(o.clone());
     }
     let s = memory_stream(d)?;
-    let mut unk = IID_IUNKNOWN;
-    received(|p| object::check(k::CoUnmarshalInterface(s.addr(), addr_of(&mut unk), p))).map_err(|_| hr::E_UNEXPECTED)
+    wanted(|iid, out| k::CoUnmarshalInterface(s.ptr(), iid, out)).map_err(|_| hr::E_UNEXPECTED)
+}
+
+/// `m`, or NULL for none.
+fn or_null(m: &Option<Com<IMoniker>>) -> GuestPtr<IMoniker> {
+    m.as_ref().map_or(GuestPtr::null(), Com::ptr)
+}
+
+/// A composite as all but its last component, and that one.
+struct Split {
+    rest: Option<Com<IMoniker>>,
+    last: Com<IMoniker>,
+}
+
+impl Split {
+    fn of(whole: &Com<IMoniker>) -> Result<Split, u32> {
+        let mut v = parts(whole.ptr())?;
+        let last = v.pop().ok_or(hr::E_UNEXPECTED)?;
+        // One component alone would call itself.
+        if v.is_empty() && ours(last.ptr()).is_some_and(|d| matches!(**d, Kind::Composite(_))) {
+            return Err(hr::E_UNEXPECTED);
+        }
+        Ok(Split { rest: joined(v)?, last })
+    }
+}
+
+/// Which moniker a method was called on, and with what: the program's bind
+/// context and the moniker to the left, both of which may be NULL.
+#[derive(Clone, Copy)]
+struct Call {
+    this: GuestPtr<IMoniker>,
+    context: GuestPtr<IBindCtx>,
+    left: GuestPtr<IMoniker>,
+}
+
+impl Call {
+    /// The object under the same moniker in the table of the context.
+    fn running_object(self) -> Result<Option<Com<IUnknown>>, u32> {
+        bind::running_object(self.context, self.this)
+    }
+
+    fn is_in_table(self) -> Answer {
+        check(bind::table_of(self.context)?.ptr().is_running(self.this))
+    }
+
+    /// The time the table has for `m`, given to the program.
+    fn running_time(self, m: GuestPtr<IMoniker>, out: GuestPtr<FileTime>) -> Result<bool, u32> {
+        Ok(check(bind::table_of(self.context)?.ptr().get_time_of_last_change(m, out))? == hr::S_OK)
+    }
+
+    /// `BindToObject` of the moniker to the left, for an interface the one to
+    /// its right needs.
+    fn bind_left<I: Identified>(self) -> Result<Com<I>, u32> {
+        wanted(|iid, out| self.left.bind_to_object(self.context, GuestPtr::null(), iid, out))
+            .map_err(|e| if e == hr::E_NOINTERFACE { hr::MK_E_INTERMEDIATEINTERFACENOTSUPPORTED } else { e })
+    }
+
+    /// The container that the moniker to the left is.
+    fn container(self) -> Result<Com<IOleItemContainer>, u32> {
+        self.bind_left()
+    }
+
+    /// The moniker itself bound, with nothing to its left.
+    fn bind_this<I: Identified>(self) -> Result<Com<I>, u32> {
+        wanted(|iid, out| self.this.bind_to_object(self.context, GuestPtr::null(), iid, out))
+    }
+
+    /// `BINDSPEED_*` for the time the context leaves.
+    fn speed(self) -> Result<u32, u32> {
+        let deadline = bind::options(self.context)?.deadline;
+        Ok(match deadline.wrapping_sub(k::GetTickCount()) as i32 {
+            _ if deadline == 0 => 1,
+            ..=2500 => 3,
+            _ => 2,
+        })
+    }
+
+    /// The two together.
+    fn whole(self) -> Result<Option<Com<IMoniker>>, u32> {
+        compose(self.left, self.this)
+    }
+
+    /// The composite, with what is to its left before it, in two.
+    fn split(self) -> Result<Split, u32> {
+        Split::of(&self.whole()?.ok_or(hr::MK_E_NOTBINDABLE)?)
+    }
+
+    /// The object of a file: running, or made now and loaded from it.
+    fn bind_file(self, path: &[u16]) -> Result<Com<IUnknown>, u32> {
+        if self.left.is_null()
+            && let Some(o) = self.running_object()?
+        {
+            return Ok(o);
+        }
+        let opts = bind::options(self.context)?;
+        let o = if self.left.is_null() {
+            parse::create(&parse::class_of_file(path)?, opts.class_context)?
+        } else {
+            let factory: Com<IClassFactory> = match self.bind_left() {
+                Err(hr::MK_E_INTERMEDIATEINTERFACENOTSUPPORTED) => {
+                    let activator = self.bind_left()?;
+                    let clsid = parse::class_of_file(path)?;
+                    wanted(|iid, out| activate(&activator, clsid, &opts, iid, out))
+                }
+                r => r,
+            }?;
+            wanted(|iid, out| factory.ptr().create_instance(GuestPtr::null(), iid, out))?
+        };
+        load_file(&o, path, opts.mode)?;
+        if !self.context.is_null() {
+            check(self.context.register_object_bound(o.ptr()))?;
+        }
+        Ok(o)
+    }
 }
 
 impl Kind {
-    fn bind(&self, this: u64, pbc: u64, left: u64, iid: &[u8; 16], out: u64) -> Answer {
+    fn bind(&self, call: Call, iid: &Guid, out: GuestPtr<GuestPtr<IUnknown>>) -> Answer {
+        let Call { context, left, .. } = call;
         match self {
-            Kind::File(p) => bind_file(pbc, left, this, p, iid, out),
+            Kind::File(p) => give(call.bind_file(p)?.ptr().query_as(iid), out),
             Kind::Item { name, .. } => {
-                if left == 0 {
+                if left.is_null() {
                     return Err(hr::E_INVALIDARG);
                 }
-                let c = bind_left(pbc, left, &IID_IOLEITEMCONTAINER)?;
-                let (name, mut iid) = (with_nul(name)?, *iid);
-                let (name, iid) = (name.as_ptr() as u64, addr_of(&mut iid));
-                invoke!(c.addr(), IOleItemContainerVtbl.get_object(name, speed(pbc)?, pbc, iid, out))
+                let (container, name, mut iid) = (call.container()?, Wide::of(name)?, *iid);
+                let speed = call.speed()?;
+                check(container.ptr().get_object(name.ptr(), speed, context, GuestPtr::of(&mut iid), out))
             }
             Kind::Anti(_) => Err(hr::E_NOTIMPL),
-            Kind::Pointer(c) => give_as(c.as_ref().ok_or(hr::E_UNEXPECTED)?, iid, out),
+            Kind::Pointer(c) => give(c.as_ref().ok_or(hr::E_UNEXPECTED)?.ptr().query_as(iid), out),
             Kind::Class { clsid, .. } => {
-                let opts = bind::options(pbc)?;
-                if left == 0 {
-                    return give(parse::class_object(clsid, opts.class_context, iid), out);
+                let opts = bind::options(context)?;
+                if left.is_null() {
+                    return give(parse::class_object_as(clsid, opts.class_context, iid), out);
                 }
-                give(activate(&bind_left(pbc, left, &IID_ICLASSACTIVATOR)?, clsid, &opts, iid), out)
+                let activator = call.bind_left()?;
+                give(wanted_as(iid, |iid, out| activate(&activator, *clsid, &opts, iid, out)), out)
             }
             Kind::Composite(_) => {
-                if left == 0
-                    && let Some(o) = bind::running_object(pbc, this)?
+                if left.is_null()
+                    && let Some(o) = call.running_object()?
                 {
-                    return give_as(&o, iid, out);
+                    return give(o.ptr().query_as(iid), out);
                 }
-                let (rest, last) = split(this, left)?;
-                let mut iid = *iid;
-                invoke!(last.addr(), IMonikerVtbl.bind_to_object(pbc, addr(&rest), addr_of(&mut iid), out))
+                let (Split { rest, last }, mut iid) = (call.split()?, *iid);
+                check(last.ptr().bind_to_object(context, or_null(&rest), GuestPtr::of(&mut iid), out))
             }
             Kind::ObjRef(d, o) => {
-                if left != 0 {
+                if !left.is_null() {
                     return Err(hr::E_INVALIDARG);
                 }
-                give_as(&unmarshal(d, o)?, iid, out)
+                give(unmarshal(d, o)?.ptr().query_as(iid), out)
             }
         }
     }
 
-    fn bind_storage(&self, this: u64, pbc: u64, left: u64, iid: &[u8; 16], out: u64) -> Answer {
+    fn bind_storage(&self, call: Call, iid: &Guid, out: GuestPtr<GuestPtr<IUnknown>>) -> Answer {
+        let Call { context, left, .. } = call;
         match self {
             Kind::File(p) => match *iid {
-                IID_ISTORAGE => give(open_storage_as_told(p, bind::options(pbc)?.mode), out),
+                IStorage::IID => give(open_storage_as_told(p, bind::options(context)?.mode).map(Com::into_base), out),
                 // Learn's "E_UNSPEC", which no header has.
-                IID_ISTREAM | IID_ILOCKBYTES | IID_ISEQUENTIALSTREAM => Err(hr::E_FAIL),
+                IStream::IID | ILockBytes::IID | ISequentialStream::IID => Err(hr::E_FAIL),
                 _ => Err(hr::E_NOINTERFACE),
             },
             Kind::Item { name, .. } => {
-                if left == 0 {
+                if left.is_null() {
                     return Err(hr::E_INVALIDARG);
                 }
-                let c = bind_left(pbc, left, &IID_IOLEITEMCONTAINER)?;
-                let (name, mut iid) = (with_nul(name)?, *iid);
-                let (name, iid) = (name.as_ptr() as u64, addr_of(&mut iid));
-                invoke!(c.addr(), IOleItemContainerVtbl.get_object_storage(name, pbc, iid, out))
+                let (container, name, mut iid) = (call.container()?, Wide::of(name)?, *iid);
+                check(container.ptr().get_object_storage(name.ptr(), context, GuestPtr::of(&mut iid), out))
             }
             Kind::Composite(_) => {
-                let (rest, last) = split(this, left)?;
-                let mut iid = *iid;
-                invoke!(last.addr(), IMonikerVtbl.bind_to_storage(pbc, addr(&rest), addr_of(&mut iid), out))
+                let (Split { rest, last }, mut iid) = (call.split()?, *iid);
+                check(last.ptr().bind_to_storage(context, or_null(&rest), GuestPtr::of(&mut iid), out))
             }
-            _ => self.bind(this, pbc, left, iid, out),
+            _ => self.bind(call, iid, out),
         }
     }
 
-    fn is_running(&self, this: u64, pbc: u64, left: u64, newly: u64) -> Answer {
-        let is_new = newly != 0 && is_equal(newly, this);
+    fn is_running(&self, call: Call, newly: GuestPtr<IMoniker>) -> Answer {
+        let Call { this, context, left } = call;
+        let is_new = !newly.is_null() && is_equal(newly, this);
         match self {
-            Kind::Anti(_) => is_running(pbc, this),
+            Kind::Anti(_) => call.is_in_table(),
             Kind::Class { .. } => Err(hr::E_NOTIMPL),
             Kind::Pointer(_) => OK,
             Kind::ObjRef(d, o) => yes(unmarshal(d, o).is_ok()),
-            Kind::File(_) => {
+            Kind::Item { name, .. } if !left.is_null() => {
+                let (container, name) = (call.container()?, Wide::of(name)?);
+                check(container.ptr().is_running(name.ptr()))
+            }
+            Kind::File(_) | Kind::Item { .. } => {
                 if is_new {
                     OK
                 } else {
-                    is_running(pbc, this)
+                    call.is_in_table()
                 }
             }
-            Kind::Item { .. } if left == 0 => {
-                if is_new {
-                    OK
-                } else {
-                    is_running(pbc, this)
-                }
-            }
-            Kind::Item { name, .. } => {
-                let c = bind_left(pbc, left, &IID_IOLEITEMCONTAINER)?;
-                let name = with_nul(name)?;
-                invoke!(c.addr(), IOleItemContainerVtbl.is_running(name.as_ptr() as u64))
-            }
-            Kind::Composite(_) if left != 0 => match compose(left, this)? {
-                Some(all) => invoke!(all.addr(), IMonikerVtbl.is_running(pbc, 0u64, newly)),
+            Kind::Composite(_) if !left.is_null() => match call.whole()? {
+                Some(all) => check(all.ptr().is_running(context, GuestPtr::null(), newly)),
                 None => FALSE,
             },
             Kind::Composite(_) => {
-                if is_new || is_running(pbc, this)? == hr::S_OK {
+                if is_new || call.is_in_table()? == hr::S_OK {
                     return OK;
                 }
-                let (rest, last) = split(this, 0)?;
-                invoke!(last.addr(), IMonikerVtbl.is_running(pbc, addr(&rest), newly))
+                let Split { rest, last } = call.split()?;
+                check(last.ptr().is_running(context, or_null(&rest), newly))
             }
         }
     }
 
-    fn time(&self, this: u64, pbc: u64, left: u64, out: u64) -> Answer {
+    fn time(&self, call: Call, out: GuestPtr<FileTime>) -> Answer {
+        let Call { this, context, left } = call;
         match self {
             Kind::Anti(_) | Kind::Pointer(_) | Kind::ObjRef(..) => Err(hr::E_NOTIMPL),
             Kind::Class { .. } => Err(hr::MK_E_UNAVAILABLE),
             Kind::File(p) => {
-                if !running_time(pbc, this, out)? {
+                if !call.running_time(this, out)? {
                     const READ_ATTRIBUTES: u32 = 0x80;
                     let how = How {
                         others: Others::Any,
@@ -751,33 +827,33 @@ impl Kind {
                         delete: false,
                         unbuffered: false,
                     };
-                    let f = Disk::open(p, how).map_err(|_| hr::MK_E_NOOBJECT)?;
-                    bind::write_time(out, f.times()[2]);
+                    let [_, _, written] = Disk::open(p, how).map_err(|_| hr::MK_E_NOOBJECT)?.times();
+                    out.write(file_time(written));
                 }
                 OK
             }
             Kind::Item { .. } => {
-                if left == 0 {
+                if left.is_null() {
                     return Err(hr::MK_E_NOTBINDABLE);
                 }
-                let all = compose(left, this)?.ok_or(hr::MK_E_NOTBINDABLE)?;
-                if running_time(pbc, all.addr(), out)? {
+                let all = call.whole()?.ok_or(hr::MK_E_NOTBINDABLE)?;
+                if call.running_time(all.ptr(), out)? {
                     return OK;
                 }
-                invoke!(left, IMonikerVtbl.get_time_of_last_change(pbc, 0u64, out))
+                check(left.get_time_of_last_change(context, GuestPtr::null(), out))
             }
             Kind::Composite(_) => {
-                let all = compose(left, this)?.ok_or(hr::MK_E_NOTBINDABLE)?;
-                if running_time(pbc, all.addr(), out)? {
+                let all = call.whole()?.ok_or(hr::MK_E_NOTBINDABLE)?;
+                if call.running_time(all.ptr(), out)? {
                     return OK;
                 }
-                let (rest, last) = split(all.addr(), 0)?;
-                invoke!(last.addr(), IMonikerVtbl.get_time_of_last_change(pbc, addr(&rest), out))
+                let Split { rest, last } = Split::of(&all)?;
+                check(last.ptr().get_time_of_last_change(context, or_null(&rest), out))
             }
         }
     }
 
-    fn display(&self, pbc: u64) -> Result<Vector<u16>, u32> {
+    fn display(&self, context: GuestPtr<IBindCtx>) -> Result<Vector<u16>, u32> {
         Ok(match self {
             Kind::File(p) => copied(p)?,
             Kind::Item { delimiter, name } => {
@@ -793,10 +869,10 @@ impl Kind {
             Kind::Pointer(_) => return Err(hr::E_NOTIMPL),
             Kind::Class { clsid, params } => wire::class_name(&HEAP, clsid, params)?,
             Kind::Composite(list) => {
-                let context = Com::of(pbc).map_or_else(bind::new_context, Ok)?;
+                let context = Com::of(context).map_or_else(bind::new_context, Ok)?;
                 let mut v = empty();
                 for c in list {
-                    append(&mut v, &display_name(&context, c)?)?;
+                    append(&mut v, &display_name(context.ptr(), c)?)?;
                 }
                 v
             }
@@ -804,46 +880,42 @@ impl Kind {
         })
     }
 
-    fn parse(&self, this: u64, pbc: u64, left: u64, name: u64, eaten: u64, out: u64) -> Answer {
-        let whole = |iid: &[u8; 16]| {
-            let mut iid = *iid;
-            received(|p| invoke!(this, IMonikerVtbl.bind_to_object(pbc, 0u64, addr_of(&mut iid), p)))
-        };
-        let parser = match self {
+    fn parse(&self, call: Call, name: GuestPtr<u16>, eaten: GuestPtr<u32>, out: Out) -> Answer {
+        let Call { context, left, .. } = call;
+        let parser: Com<IParseDisplayName> = match self {
             Kind::Anti(_) => return Err(hr::E_NOTIMPL),
-            Kind::Pointer(c) => query(c.as_ref().ok_or(hr::E_UNEXPECTED)?.addr(), &IID_IPARSEDISPLAYNAME)?,
+            Kind::Pointer(c) => c.as_ref().ok_or(hr::E_UNEXPECTED)?.query()?,
             Kind::Composite(_) => {
-                let (rest, last) = split(this, left)?;
-                return invoke!(last.addr(), IMonikerVtbl.parse_display_name(pbc, addr(&rest), name, eaten, out));
+                let Split { rest, last } = call.split()?;
+                return check(last.ptr().parse_display_name(context, or_null(&rest), name, eaten, out));
             }
             Kind::Item { name, .. } => {
-                if left == 0 {
+                if left.is_null() {
                     return Err(hr::MK_E_SYNTAX);
                 }
-                let c = bind_left(pbc, left, &IID_IOLEITEMCONTAINER)?;
-                let (name, mut iid) = (with_nul(name)?, IID_IPARSEDISPLAYNAME);
-                let (name, iid, speed) = (name.as_ptr() as u64, addr_of(&mut iid), speed(pbc)?);
-                received(|p| invoke!(c.addr(), IOleItemContainerVtbl.get_object(name, speed, pbc, iid, p)))?
+                let (container, name) = (call.container()?, Wide::of(name)?);
+                let speed = call.speed()?;
+                wanted(|iid, out| container.ptr().get_object(name.ptr(), speed, context, iid, out))?
             }
-            _ if left != 0 => return Err(hr::MK_E_SYNTAX),
+            _ if !left.is_null() => return Err(hr::MK_E_SYNTAX),
             Kind::File(p) => {
                 let class = parse::class_of_file(p)
-                    .and_then(|c| parse::class_object(&c, bind::options(pbc)?.class_context, &IID_IPARSEDISPLAYNAME));
-                class.or_else(|_| whole(&IID_IPARSEDISPLAYNAME))?
+                    .and_then(|c| parse::class_object(&c, bind::options(context)?.class_context));
+                class.or_else(|_| call.bind_this())?
             }
-            Kind::Class { .. } | Kind::ObjRef(..) => whole(&IID_IPARSEDISPLAYNAME)?,
+            Kind::Class { .. } | Kind::ObjRef(..) => call.bind_this()?,
         };
-        invoke!(parser.addr(), IParseDisplayNameVtbl.parse_display_name(pbc, name, eaten, out))
+        check(parser.ptr().parse_display_name(context, name, eaten, out))
     }
 
     /// `ComposeWith` without a generic composite; `MK_E_NEEDGENERIC` when
     /// that is what it takes.
-    fn compose_with(&self, right: u64) -> Result<Option<Com>, u32> {
+    fn compose_with(&self, right: GuestPtr<IMoniker>) -> Result<Option<Com<IMoniker>>, u32> {
         if matches!(self, Kind::Anti(_) | Kind::Composite(_)) {
             return Err(hr::MK_E_NEEDGENERIC);
         }
         let all = parts(right)?;
-        let first = all.first().ok_or(hr::MK_E_NEEDGENERIC)?.addr();
+        let first = all.first().ok_or(hr::MK_E_NEEDGENERIC)?.ptr();
         let count = match ours(first).as_ref().map(|d| &***d) {
             Some(Kind::Anti(n)) => *n,
             Some(_) => 0,
@@ -867,245 +939,261 @@ impl Kind {
     }
 }
 
-fn addr(c: &Option<Com>) -> u64 {
-    c.as_ref().map_or(0, Com::addr)
-}
-
-/// A composite, with `left` before it, as all but its last component and
-/// that one.
-fn split(this: u64, left: u64) -> Result<(Option<Com>, Com), u32> {
-    let all = compose(left, this)?.ok_or(hr::MK_E_NOTBINDABLE)?;
-    let mut v = parts(all.addr())?;
-    let last = v.pop().ok_or(hr::E_UNEXPECTED)?;
-    // One component alone would call itself.
-    if v.is_empty() && ours(last.addr()).is_some_and(|d| matches!(&**d, Kind::Composite(_))) {
-        return Err(hr::E_UNEXPECTED);
-    }
-    Ok((joined(v)?, last))
-}
-
-/// A NULL out-parameter is `E_INVALIDARG`; it is NULL until there is
-/// something to give.
-fn out_ptr(p: u64) -> Result<(), u32> {
-    if p == 0 {
-        return Err(hr::E_INVALIDARG);
-    }
-    ptr::write_ptr(p, 0);
-    Ok(())
-}
-
-interface! {
-    MonikerVt: IMonikerVtbl for Moniker[0] {
-        fn get_class_id(s, clsid: P) {
-            if clsid == 0 {
-                return Err(hr::E_INVALIDARG);
-            }
-            write_guid(clsid, &s.data()?.clsid());
-            OK
-        }
-        fn is_dirty(s) {
-            // A moniker does not change.
-            FALSE
-        }
-        fn load(s, stream: P) {
-            if stream == 0 {
-                return Err(hr::E_INVALIDARG);
-            }
-            let new = object::create(s.data()?.read(stream, 0)?)?;
-            let old = s.0.with(|d| core::mem::replace(d, new));
-            drop(old);
-            OK
-        }
-        fn save(s, stream: P, _clear: u32) {
-            if stream == 0 {
-                return Err(hr::E_INVALIDARG);
-            }
-            s.data()?.write(stream)?;
-            OK
-        }
-        fn get_size_max(s, size: P) {
-            if size == 0 {
-                return Err(hr::E_INVALIDARG);
-            }
-            let n = s.data()?.size()?;
-            GuestPtr::<[u8; 8]>::new(size).write(n.to_le_bytes());
-            OK
-        }
-        fn bind_to_object(s, pbc: P, left: P, iid: P, out: P) {
-            out_ptr(out)?;
-            if iid == 0 {
-                return Err(hr::E_INVALIDARG);
-            }
-            s.data()?.bind(s.head(0), pbc, left, &read_guid(iid), out)
-        }
-        fn bind_to_storage(s, pbc: P, left: P, iid: P, out: P) {
-            out_ptr(out)?;
-            if iid == 0 {
-                return Err(hr::E_INVALIDARG);
-            }
-            s.data()?.bind_storage(s.head(0), pbc, left, &read_guid(iid), out)
-        }
-        fn reduce(s, pbc: P, how: u32, _left: P, out: P) {
-            out_ptr(out)?;
-            let d = s.data()?;
-            let mut changed = false;
-            let mut all = empty();
-            if let Kind::Composite(list) = &**d {
-                for (i, c) in list.iter().enumerate() {
-                    // What is to the left of the component, in and out. The
-                    // same moniker may be there more than once.
-                    let mut copy = empty();
-                    list[..i].iter().try_for_each(|o| push(&mut copy, o.clone()))?;
-                    let mut left: Ptr = joined(copy)?.map_or(0, |c| nt_types::narrow(c.into_raw()));
-                    let mut new: Ptr = 0;
-                    let r = invoke!(c.addr(), IMonikerVtbl.reduce(pbc, how, addr_of(&mut left), addr_of(&mut new)));
-                    drop(Com::from_raw(nt_types::wide(left)));
-                    let new = Com::from_raw(nt_types::wide(new));
-                    changed |= r? != hr::MK_S_REDUCED_TO_SELF;
-                    if let Some(new) = new {
-                        push(&mut all, new)?;
-                    }
-                }
-            }
-            if changed {
-                return give_or_null(joined(compose_parts(empty(), all)?)?, out);
-            }
-            s.interface(0).give(out);
-            Ok(hr::MK_S_REDUCED_TO_SELF)
-        }
-        fn compose_with(s, right: P, only: u32, out: P) {
-            out_ptr(out)?;
-            if right == 0 {
-                return Err(hr::E_INVALIDARG);
-            }
-            match s.data()?.compose_with(right) {
-                Err(hr::MK_E_NEEDGENERIC) if only == 0 => give_or_null(compose(s.head(0), right)?, out),
-                r => give_or_null(r?, out),
-            }
-        }
-        fn enumerate(s, forward: u32, out: P) {
-            out_ptr(out)?;
-            match &**s.data()? {
-                Kind::Pointer(_) => Err(hr::E_NOTIMPL),
-                Kind::Composite(list) => {
-                    let mut v = empty();
-                    list.iter().try_for_each(|c| push(&mut v, OneMoniker(c.clone())))?;
-                    if forward == 0 {
-                        v.reverse();
-                    }
-                    give(base::enumerate(v), out)
-                }
-                _ => OK,
-            }
-        }
-        fn is_equal(s, other: P) {
-            if other == 0 {
-                return Err(hr::E_INVALIDARG);
-            }
-            let mine = s.data()?;
-            yes(ours(other).is_some_and(|o| mine.is_equal(&o)))
-        }
-        fn hash(s, out: P) {
-            if out == 0 {
-                return Err(hr::E_INVALIDARG);
-            }
-            ptr::write_u32(out, s.data()?.hash()?);
-            OK
-        }
-        fn is_running(s, pbc: P, left: P, newly: P) {
-            s.data()?.is_running(s.head(0), pbc, left, newly)
-        }
-        fn get_time_of_last_change(s, pbc: P, left: P, time: P) {
-            if time == 0 {
-                return Err(hr::E_INVALIDARG);
-            }
-            s.data()?.time(s.head(0), pbc, left, time)
-        }
-        fn inverse(s, out: P) {
-            out_ptr(out)?;
-            match &**s.data()? {
-                Kind::Anti(_) => Err(hr::MK_E_NOINVERSE),
-                Kind::Composite(list) => {
-                    let mut v = empty();
-                    for c in list.iter().rev() {
-                        push(&mut v, received(|p| invoke!(c.addr(), IMonikerVtbl.inverse(p)))?)?;
-                    }
-                    give_or_null(joined(v)?, out)
-                }
-                _ => give(anti(1), out),
-            }
-        }
-        fn common_prefix_with(s, other: P, out: P) {
-            out_ptr(out)?;
-            if other == 0 {
-                return Err(hr::E_INVALIDARG);
-            }
-            let mine = s.data()?;
-            let equal = ours(other).is_some_and(|o| mine.is_equal(&o));
-            match &**mine {
-                Kind::ObjRef(..) if equal => Ok(hr::MK_S_US),
-                Kind::Pointer(_) if !equal => Err(hr::MK_E_NOPREFIX),
-                _ => common_prefix(s.head(0), other, out),
-            }
-        }
-        fn relative_path_to(s, other: P, out: P) {
-            out_ptr(out)?;
-            if other == 0 {
-                return Err(hr::E_INVALIDARG);
-            }
-            match &**s.data()? {
-                Kind::Anti(_) => {
-                    Com::of(other).ok_or(hr::E_INVALIDARG)?.give(out);
-                    Ok(hr::MK_S_HIM)
-                }
-                Kind::Item { .. } => Err(hr::MK_E_NOTBINDABLE),
-                Kind::ObjRef(..) | Kind::Pointer(_) => Err(hr::E_NOTIMPL),
-                _ => relative_path(s.head(0), other, out),
-            }
-        }
-        fn get_display_name(s, pbc: P, _left: P, out: P) {
-            out_ptr(out)?;
-            ptr::write_ptr(out, task_text(&s.data()?.display(pbc)?)?);
-            OK
-        }
-        fn parse_display_name(s, pbc: P, left: P, name: P, eaten: P, out: P) {
-            out_ptr(out)?;
-            if name == 0 || eaten == 0 {
-                return Err(hr::E_INVALIDARG);
-            }
-            ptr::write_u32(eaten, 0);
-            s.data()?.parse(s.head(0), pbc, left, name, eaten, out)
-        }
-        fn is_system_moniker(s, out: P) {
-            if out == 0 {
-                return Err(hr::E_INVALIDARG);
-            }
-            ptr::write_u32(out, match &**s.data()? {
-                Kind::Composite(_) => GENERIC_COMPOSITE,
-                Kind::File(_) => 2,
-                Kind::Anti(_) => ANTI,
-                Kind::Item { .. } => 4,
-                Kind::Pointer(_) => 5,
-                Kind::Class { .. } => 7,
-                Kind::ObjRef(..) => 8,
-            });
-            OK
+/// `list` reduced, each component with what is to its left; `None` when none
+/// of them changed.
+fn reduced(
+    list: &[Com<IMoniker>],
+    context: GuestPtr<IBindCtx>,
+    how_far: u32,
+) -> Result<Option<Vector<Com<IMoniker>>>, u32> {
+    let mut changed = false;
+    let mut all = empty();
+    for (i, c) in list.iter().enumerate() {
+        // The left goes in and out. The same moniker may be there more than
+        // once.
+        let mut copy = empty();
+        list[..i].iter().try_for_each(|o| push(&mut copy, o.clone()))?;
+        let mut left = joined(copy)?.map_or(GuestPtr::null(), Com::into_raw);
+        let mut new = GuestPtr::null();
+        let r = check(c.ptr().reduce(context, how_far, GuestPtr::of(&mut left), GuestPtr::of(&mut new)));
+        drop(Com::from_raw(left));
+        changed |= r? != hr::MK_S_REDUCED_TO_SELF;
+        if let Some(new) = Com::from_raw(new) {
+            push(&mut all, new)?;
         }
     }
+    Ok(changed.then_some(all))
 }
 
-interface! {
-    RotDataVt: IRotDataVtbl for Moniker[1] {
-        fn get_comparison_data(s, out: P, room: u32, size: P) {
-            if out == 0 || size == 0 {
+implement! {
+    IMoniker for Moniker {
+        IPersist {
+            fn get_class_id(s: Uncounted, out: GuestPtr<Guid>) {
+                if out.is_null() {
+                    return Err(hr::E_INVALIDARG);
+                }
+                let clsid = s.data().clsid();
+                out.write(clsid);
+                OK
+            }
+        }
+        IPersistStream {
+            fn is_dirty(s: Uncounted) {
+                // A moniker does not change.
+                FALSE
+            }
+            fn load_from(s: Uncounted, stream: GuestPtr<IStream>) {
+                if stream.is_null() {
+                    return Err(hr::E_INVALIDARG);
+                }
+                touch_object(stream);
+                let s = s.shared();
+                let new = create(s.data().read(stream, 0)?)?;
+                let _old = {
+                    let mut data = s.0.write();
+                    mem::replace(&mut *data, new)
+                };
+                OK
+            }
+            fn save(s: Uncounted, stream: GuestPtr<IStream>, _clear_dirty: u32) {
+                if stream.is_null() {
+                    return Err(hr::E_INVALIDARG);
+                }
+                touch_object(stream);
+                s.shared().data().write(stream)?;
+                OK
+            }
+            fn get_size_max(s: Uncounted, out: GuestPtr<u64>) {
+                if out.is_null() {
+                    return Err(hr::E_INVALIDARG);
+                }
+                let size = s.shared().data().size()?;
+                out.write(size);
+                OK
+            }
+        }
+        IMoniker {
+            fn bind_to_object(
+                s: Uncounted, context: GuestPtr<IBindCtx>, left: GuestPtr<IMoniker>, iid: GuestPtr<Guid>,
+                out: GuestPtr<GuestPtr<IUnknown>>,
+            ) {
+                cleared(out)?;
+                if iid.is_null() {
+                    return Err(hr::E_INVALIDARG);
+                }
+                let iid = iid.read();
+                let s = s.shared();
+                s.data().bind(Call { this: s.as_ptr(), context, left }, &iid, out)
+            }
+            fn bind_to_storage(
+                s: Uncounted, context: GuestPtr<IBindCtx>, left: GuestPtr<IMoniker>, iid: GuestPtr<Guid>,
+                out: GuestPtr<GuestPtr<IUnknown>>,
+            ) {
+                cleared(out)?;
+                if iid.is_null() {
+                    return Err(hr::E_INVALIDARG);
+                }
+                let iid = iid.read();
+                let s = s.shared();
+                s.data().bind_storage(Call { this: s.as_ptr(), context, left }, &iid, out)
+            }
+            fn reduce(
+                s: Uncounted, context: GuestPtr<IBindCtx>, how_far: u32, _left: GuestPtr<GuestPtr<IMoniker>>, out: Out,
+            ) {
+                cleared(out)?;
+                let s = s.shared();
+                if let Kind::Composite(list) = &**s.data()
+                    && let Some(all) = reduced(list, context, how_far)?
+                {
+                    return give_or_null(joined(compose_parts(empty(), all)?)?, out);
+                }
+                s.as_com::<IMoniker>().give(out);
+                Ok(hr::MK_S_REDUCED_TO_SELF)
+            }
+            fn compose_with(s: Uncounted, right: GuestPtr<IMoniker>, only_if_not_generic: u32, out: Out) {
+                cleared(out)?;
+                if right.is_null() {
+                    return Err(hr::E_INVALIDARG);
+                }
+                touch_object(right);
+                let s = s.shared();
+                let all = match s.data().compose_with(right) {
+                    Err(hr::MK_E_NEEDGENERIC) if only_if_not_generic == 0 => compose(s.as_ptr(), right),
+                    r => r,
+                };
+                give_or_null(all?, out)
+            }
+            fn enumerate(s: Uncounted, forward: u32, out: GuestPtr<GuestPtr<IEnumMoniker>>) {
+                cleared(out)?;
+                match &**s.shared().data() {
+                    Kind::Pointer(_) => Err(hr::E_NOTIMPL),
+                    Kind::Composite(list) => {
+                        let mut v = empty();
+                        list.iter().try_for_each(|c| push(&mut v, OneMoniker(c.clone())))?;
+                        if forward == 0 {
+                            v.reverse();
+                        }
+                        give(base::enumerate(v), out)
+                    }
+                    _ => OK,
+                }
+            }
+            fn is_equal(s: Uncounted, other: GuestPtr<IMoniker>) {
+                if other.is_null() {
+                    return Err(hr::E_INVALIDARG);
+                }
+                touch_object(other);
+                let s = s.shared();
+                yes(ours(other).is_some_and(|o| s.data().is_equal(&o)))
+            }
+            fn hash(s: Uncounted, out: GuestPtr<u32>) {
+                if out.is_null() {
+                    return Err(hr::E_INVALIDARG);
+                }
+                let hash = s.shared().data().hash()?;
+                out.write(hash);
+                OK
+            }
+            fn is_running(
+                s, context: GuestPtr<IBindCtx>, left: GuestPtr<IMoniker>, newly: GuestPtr<IMoniker>,
+            ) {
+                s.data().is_running(Call { this: s.as_ptr(), context, left }, newly)
+            }
+            fn get_time_of_last_change(
+                s, context: GuestPtr<IBindCtx>, left: GuestPtr<IMoniker>, out: GuestPtr<FileTime>,
+            ) {
+                if out.is_null() {
+                    return Err(hr::E_INVALIDARG);
+                }
+                s.data().time(Call { this: s.as_ptr(), context, left }, out)
+            }
+            fn inverse(s: Uncounted, out: Out) {
+                cleared(out)?;
+                match &**s.shared().data() {
+                    Kind::Anti(_) => Err(hr::MK_E_NOINVERSE),
+                    Kind::Composite(list) => {
+                        let mut v = empty();
+                        for c in list.iter().rev() {
+                            push(&mut v, received(|out| c.ptr().inverse(out))?)?;
+                        }
+                        give_or_null(joined(v)?, out)
+                    }
+                    _ => give(anti(1), out),
+                }
+            }
+            fn common_prefix_with(s: Uncounted, other: GuestPtr<IMoniker>, out: Out) {
+                cleared(out)?;
+                if other.is_null() {
+                    return Err(hr::E_INVALIDARG);
+                }
+                touch_object(other);
+                let s = s.shared();
+                let mine = s.data();
+                let equal = ours(other).is_some_and(|o| mine.is_equal(&o));
+                match &**mine {
+                    Kind::ObjRef(..) if equal => Ok(hr::MK_S_US),
+                    Kind::Pointer(_) if !equal => Err(hr::MK_E_NOPREFIX),
+                    _ => common_prefix(s.as_ptr(), other, out),
+                }
+            }
+            fn relative_path_to(s: Uncounted, other: GuestPtr<IMoniker>, out: Out) {
+                cleared(out)?;
+                if other.is_null() {
+                    return Err(hr::E_INVALIDARG);
+                }
+                touch_object(other);
+                let s = s.shared();
+                match &**s.data() {
+                    Kind::Anti(_) => give_again(other, out, hr::MK_S_HIM),
+                    Kind::Item { .. } => Err(hr::MK_E_NOTBINDABLE),
+                    Kind::ObjRef(..) | Kind::Pointer(_) => Err(hr::E_NOTIMPL),
+                    _ => relative_path(s.as_ptr(), other, out),
+                }
+            }
+            fn get_display_name(
+                s: Uncounted, context: GuestPtr<IBindCtx>, _left: GuestPtr<IMoniker>, out: GuestPtr<GuestPtr<u16>>,
+            ) {
+                cleared(out)?;
+                let name = s.shared().data().display(context)?;
+                out.write(handed(task_text(&name)?));
+                OK
+            }
+            fn parse_display_name(
+                s: Uncounted, context: GuestPtr<IBindCtx>, left: GuestPtr<IMoniker>, name: GuestPtr<u16>,
+                eaten: GuestPtr<u32>, out: Out,
+            ) {
+                cleared(out)?;
+                if name.is_null() || eaten.is_null() {
+                    return Err(hr::E_INVALIDARG);
+                }
+                eaten.write(0);
+                let s = s.shared();
+                s.data().parse(Call { this: s.as_ptr(), context, left }, name, eaten, out)
+            }
+            fn is_system_moniker(s: Uncounted, kind: GuestPtr<u32>) {
+                if kind.is_null() {
+                    return Err(hr::E_INVALIDARG);
+                }
+                let number = s.data().number();
+                kind.write(number);
+                OK
+            }
+        }
+    }
+}
+
+implement! {
+    IROTData for Moniker {
+        fn get_comparison_data(s: Uncounted, data: GuestPtr<u8>, max: u32, len: GuestPtr<u32>) {
+            if data.is_null() || len.is_null() {
                 return Err(hr::E_INVALIDARG);
             }
-            let v = s.data()?.comparison()?;
-            ptr::write_u32(size, v.len() as u32);
-            if v.len() > room as usize {
+            let v = s.shared().data().comparison()?;
+            len.write(v.len() as u32);
+            if v.len() > max as usize {
                 return Err(hr::E_OUTOFMEMORY);
             }
-            ptr::copy(out, v.as_ptr() as u64, v.len() as u64);
+            GuestSlice::new(data, v.len()).copy_from(&v);
             OK
         }
     }
@@ -1114,128 +1202,126 @@ interface! {
 // ------------------------------------------------------------ the exports
 
 /// Run `f` for an export whose last argument is an out-parameter.
-fn made(out: Ptr, f: impl FnOnce() -> Result<Com, u32>) -> u32 {
-    let out = nt_types::wide(out);
-    object::code(out_ptr(out).and_then(|()| give(f(), out)))
-}
-
-fn arg_text(p: Ptr) -> Result<Vector<u16>, u32> {
-    if p == 0 { Err(hr::E_INVALIDARG) } else { text(nt_types::wide(p)) }
+fn made(out: Out, f: impl FnOnce() -> Result<Com<IMoniker>, u32>) -> u32 {
+    code(cleared(out).and_then(|()| give(f(), out)))
 }
 
 /// `HRESULT CreateFileMoniker(LPCOLESTR lpszPathName, LPMONIKER *ppmk)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateFileMoniker(path: Ptr, out: Ptr) -> u32 {
+pub extern "system" fn CreateFileMoniker(path: GuestPtr<u16>, out: GuestPtr<GuestPtr<IMoniker>>) -> u32 {
     // The one text whose absence is a syntax error (native run r1).
-    made(out, || if path == 0 { Err(hr::MK_E_SYNTAX) } else { file(&arg_text(path)?) })
+    made(out, || if path.is_null() { Err(hr::MK_E_SYNTAX) } else { new(Kind::File(text(path)?)) })
 }
 
 /// `HRESULT CreateItemMoniker(LPCOLESTR lpszDelim, LPCOLESTR lpszItem,
 /// LPMONIKER *ppmk)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateItemMoniker(delimiter: Ptr, name: Ptr, out: Ptr) -> u32 {
+pub extern "system" fn CreateItemMoniker(
+    delimiter: GuestPtr<u16>,
+    name: GuestPtr<u16>,
+    out: GuestPtr<GuestPtr<IMoniker>>,
+) -> u32 {
     made(out, || {
-        let delimiter = if delimiter == 0 { empty() } else { arg_text(delimiter)? };
-        new(Kind::Item { delimiter, name: arg_text(name)? })
+        if name.is_null() {
+            return Err(hr::E_INVALIDARG);
+        }
+        touch_text(name);
+        let delimiter = if delimiter.is_null() { empty() } else { text(delimiter)? };
+        new(Kind::Item { delimiter, name: text(name)? })
     })
 }
 
 /// `HRESULT CreateAntiMoniker(LPMONIKER *ppmk)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateAntiMoniker(out: Ptr) -> u32 {
+pub extern "system" fn CreateAntiMoniker(out: GuestPtr<GuestPtr<IMoniker>>) -> u32 {
     made(out, || anti(1))
 }
 
 /// `HRESULT CreatePointerMoniker(LPUNKNOWN punk, LPMONIKER *ppmk)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreatePointerMoniker(unk: Ptr, out: Ptr) -> u32 {
-    made(out, || new(Kind::Pointer(Com::of(nt_types::wide(unk)))))
+pub extern "system" fn CreatePointerMoniker(object: GuestPtr<IUnknown>, out: GuestPtr<GuestPtr<IMoniker>>) -> u32 {
+    made(out, || new(Kind::Pointer(Com::of(object))))
 }
 
 /// `HRESULT CreateClassMoniker(REFCLSID rclsid, LPMONIKER *ppmk)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateClassMoniker(clsid: Ptr, out: Ptr) -> u32 {
-    made(out, || {
-        if clsid == 0 {
-            return Err(hr::E_INVALIDARG);
-        }
-        class(read_guid(nt_types::wide(clsid)), &[])
-    })
+pub extern "system" fn CreateClassMoniker(clsid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IMoniker>>) -> u32 {
+    made(out, || if clsid.is_null() { Err(hr::E_INVALIDARG) } else { class(clsid.read(), &[]) })
 }
 
 /// `HRESULT CreateObjrefMoniker(LPUNKNOWN punk, LPMONIKER *ppmk)`: by its
 /// display name the object is found until it is disconnected.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateObjrefMoniker(unk: Ptr, out: Ptr) -> u32 {
+pub extern "system" fn CreateObjrefMoniker(object: GuestPtr<IUnknown>, out: GuestPtr<GuestPtr<IMoniker>>) -> u32 {
     made(out, || {
-        if unk == 0 {
-            return Err(hr::E_INVALIDARG);
-        }
-        let s = memory_stream(&[])?;
-        let mut iid = IID_IUNKNOWN;
-        object::check(k::CoMarshalInterface(
-            s.addr(),
-            addr_of(&mut iid),
-            nt_types::wide(unk),
-            MSHCTX_INPROC,
-            0,
-            MSHLFLAGS_TABLEWEAK,
-        ))?;
-        invoke!(s.addr(), IStreamVtbl.seek(Arg64(0), 0u32, 0u64))?;
-        let bytes = crate::stamps::read_rest(s.addr())?;
-        new(Kind::ObjRef(bytes, Com::of(nt_types::wide(unk))))
+        let own = Com::of(object).ok_or(hr::E_INVALIDARG)?;
+        let (s, mut iid) = (memory_stream(&[])?, IUnknown::IID);
+        let (iid, none) = (GuestPtr::of(&mut iid), GuestPtr::null());
+        check(k::CoMarshalInterface(s.ptr(), iid, object, MSHCTX_INPROC, none, MSHLFLAGS_TABLEWEAK))?;
+        go_to(s.ptr(), 0)?;
+        new(Kind::ObjRef(read_rest(s.ptr())?, Some(own)))
     })
 }
 
 /// `HRESULT CreateGenericComposite(LPMONIKER pmkFirst, LPMONIKER pmkRest,
 /// LPMONIKER *ppmkComposite)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateGenericComposite(first: Ptr, rest: Ptr, out: Ptr) -> u32 {
-    let (first, rest, out) = (nt_types::wide(first), nt_types::wide(rest), nt_types::wide(out));
-    object::code(out_ptr(out).and_then(|()| give_or_null(compose(first, rest)?, out)))
+pub extern "system" fn CreateGenericComposite(
+    first: GuestPtr<IMoniker>,
+    rest: GuestPtr<IMoniker>,
+    out: GuestPtr<GuestPtr<IMoniker>>,
+) -> u32 {
+    code(cleared(out).and_then(|()| give_or_null(compose(first, rest)?, out)))
 }
 
-/// Whether both have one component only. The two functions are what a
-/// moniker calls for composites, and look into no path: two file monikers
-/// that are not equal have no prefix, and only the whole second one leads to
-/// it (native run r2).
-fn are_single(a: u64, b: u64) -> Result<bool, u32> {
-    Ok(parts(a)?.len() == 1 && parts(b)?.len() == 1)
+/// Whether both have one component only, and not the same. The two functions
+/// are what a moniker calls for composites, and look into no path: two file
+/// monikers that are not equal have no prefix, and only the whole second one
+/// leads to it (native run r2).
+fn are_two_single(a: GuestPtr<IMoniker>, b: GuestPtr<IMoniker>) -> Result<bool, u32> {
+    let (a, b) = (parts(a)?, parts(b)?);
+    Ok(a.len() == 1 && b.len() == 1 && shared(&a, &b) == 0)
 }
 
 /// `HRESULT MonikerCommonPrefixWith(LPMONIKER pmkThis, LPMONIKER pmkOther,
 /// LPMONIKER *ppmkCommon)`
 #[unsafe(no_mangle)]
-pub extern "system" fn MonikerCommonPrefixWith(this: Ptr, other: Ptr, out: Ptr) -> u32 {
-    let (this, other, out) = (nt_types::wide(this), nt_types::wide(other), nt_types::wide(out));
+pub extern "system" fn MonikerCommonPrefixWith(
+    this: GuestPtr<IMoniker>,
+    other: GuestPtr<IMoniker>,
+    out: GuestPtr<GuestPtr<IMoniker>>,
+) -> u32 {
     let run = || {
-        out_ptr(out)?;
-        if this == 0 || other == 0 {
+        cleared(out)?;
+        if this.is_null() || other.is_null() {
             return Err(hr::E_INVALIDARG);
         }
-        if are_single(this, other)? && shared(&parts(this)?, &parts(other)?) == 0 {
+        if are_two_single(this, other)? {
             return Err(hr::MK_E_NOPREFIX);
         }
         common_prefix(this, other, out)
     };
-    object::code(run())
+    code(run())
 }
 
 /// `HRESULT MonikerRelativePathTo(LPMONIKER pmkSrc, LPMONIKER pmkDest,
 /// LPMONIKER *ppmkRelPath, BOOL dwReserved)`
 #[unsafe(no_mangle)]
-pub extern "system" fn MonikerRelativePathTo(from: Ptr, to: Ptr, out: Ptr, reserved: u32) -> u32 {
-    let (from, to, out) = (nt_types::wide(from), nt_types::wide(to), nt_types::wide(out));
+pub extern "system" fn MonikerRelativePathTo(
+    from: GuestPtr<IMoniker>,
+    to: GuestPtr<IMoniker>,
+    out: GuestPtr<GuestPtr<IMoniker>>,
+    reserved: u32,
+) -> u32 {
     let run = || {
-        out_ptr(out)?;
-        if from == 0 || to == 0 || reserved == 0 {
+        cleared(out)?;
+        if from.is_null() || to.is_null() || reserved == 0 {
             return Err(hr::E_INVALIDARG);
         }
-        if are_single(from, to)? && shared(&parts(from)?, &parts(to)?) == 0 {
-            Com::of(to).ok_or(hr::E_INVALIDARG)?.give(out);
-            return Ok(hr::MK_S_HIM);
+        if are_two_single(from, to)? {
+            return give_again(to, out, hr::MK_S_HIM);
         }
         relative_path(from, to, out)
     };
-    object::code(run())
+    code(run())
 }

@@ -1,7 +1,9 @@
 //! The BSTR block both combase (error objects' strings) and oleaut32
 //! allocate and free (D321, run r5): a process-heap block, 16-aligned,
 //! whose first 8 bytes are a [`Header`]; the BSTR points past them (8 mod
-//! 16), and the string is followed by a NUL unit.
+//! 16), and the string is followed by a NUL unit. An odd count of bytes is filled
+//! up to a whole unit before that, which the count does not say (native run D6,
+//! 52162518846): who reads units up to the NUL stays in the block.
 
 use core::mem::{offset_of, size_of};
 
@@ -34,5 +36,19 @@ pub fn block_size(bytes: u64) -> Option<u64> {
     // Windows' bound: the length word, the string and the NUL, rounded up
     // to 16, within 32 bits.
     let need = bytes.checked_add(4 + 2)?.checked_add(15)? & !15;
-    (need <= u64::from(u32::MAX)).then_some(bytes + HEADER + 2)
+    (need <= u64::from(u32::MAX)).then_some(HEADER + bytes.next_multiple_of(2) + 2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_block_holds_whole_units_and_the_nul() {
+        for (bytes, size) in [(0, 10), (1, 12), (2, 12), (3, 14), (6, 16)] {
+            assert_eq!(block_size(bytes), Some(size), "{bytes}");
+        }
+        assert_eq!(block_size(u64::from(u32::MAX) - 1), None);
+        assert_eq!(block_size(u64::MAX), None);
+    }
 }

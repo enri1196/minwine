@@ -101,7 +101,7 @@ impl<T: Sync + 'static> AsRef<[T]> for Items<T> {
 
 /// An enumerator of the items, at its start.
 pub fn enumerate<T: Item>(v: Vector<T>) -> Result<Com, u32> {
-    object::Enum::start(object::create(Items(v))?)
+    object::Enum::start(object::create(Items(v))?).map(Com::from)
 }
 
 // ------------------------------------------------------------ streams
