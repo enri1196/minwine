@@ -1527,6 +1527,146 @@ static void refused(void) {
     }
 }
 
+// ------------------------------------------------------------- what run B9 left open
+
+static void looked_up_ex(const WCHAR *node, const WCHAR *service, int flags, int family, int type, int protocol) {
+    ADDRINFOEXW h = {.ai_flags = flags, .ai_family = family, .ai_socktype = type, .ai_protocol = protocol}, *r = NULL;
+    int e = GetAddrInfoExW(node, service, NS_DNS, NULL, &h, &r, NULL, NULL, NULL, NULL);
+    printf("rest: GetAddrInfoExW %ls %ls, flags 0x%X, family %d, type %d, protocol %d: %d;", node ? node : L"NULL", service ? service : L"NULL",
+           flags, family, type, protocol, e);
+    for (ADDRINFOEXW *i = r; i; i = i->ai_next)
+        printf(" (flags 0x%X %d %d %d%s port %d)", i->ai_flags, i->ai_family, i->ai_socktype, i->ai_protocol, i->ai_canonname ? " named" : "",
+               ntohs(((struct sockaddr_in *)i->ai_addr)->sin_port));
+    SAY("");
+    if (r)
+        FreeAddrInfoExW(r);
+}
+
+static void rest(void) {
+    looked_up_ex(L"127.0.0.1", L"80", 0, AF_UNSPEC, 0, 0);
+    looked_up_ex(L"127.0.0.1", L"80", 0, AF_UNSPEC, SOCK_STREAM, IPPROTO_TCP);
+    looked_up_ex(L"127.0.0.1", L"http", 0, AF_UNSPEC, 0, 0);
+    looked_up_ex(L"127.0.0.1", L"http", 0, AF_UNSPEC, SOCK_DGRAM, 0);
+    looked_up_ex(L"127.0.0.1", L"80", 0, AF_UNSPEC, 99, 0);
+    looked_up_ex(L"127.0.0.1", L"80", 0x10, AF_UNSPEC, 0, 0);
+    looked_up_ex(L"127.0.0.1", L"80", AI_CANONNAME, AF_UNSPEC, 0, 0);
+    looked_up_ex(L"localhost", L"80", 0, AF_UNSPEC, 0, 0);
+    looked_up_ex(NULL, L"80", 0, AF_UNSPEC, 0, 0);
+    looked_up_ex(NULL, L"80", AI_PASSIVE, AF_UNSPEC, SOCK_STREAM, 0);
+
+    static const char *const SERVICE[] = {"nosuchservice", "HTTP", "www", "80 ", " 80", "080", "70000", "-1", "+80", "0x50", "80x", "0"};
+    for (size_t i = 0; i < sizeof SERVICE / sizeof *SERVICE; i++) {
+        looked_up("127.0.0.1", SERVICE[i], 0, AF_INET, 0, 0);
+        looked_up("127.0.0.1", SERVICE[i], AI_NUMERICSERV, AF_INET, SOCK_STREAM, 0);
+    }
+    static const int TYPES[] = {4, 5, 6, -1};
+    for (size_t i = 0; i < sizeof TYPES / sizeof *TYPES; i++)
+        looked_up("127.0.0.1", "80", 0, AF_INET, TYPES[i], 0);
+    looked_up("127.0.0.1", "80", 0, 99, 0, 0);
+    looked_up("127.0.0.1", "80", 0, AF_UNIX, 0, 0);
+    looked_up("127.0.0.1", "80", 0, AF_INET6, 0, 0);
+    looked_up("::1", "80", 0, AF_INET, 0, 0);
+    looked_up("127.0.0.1", "80", 0, 99, 99, 0);
+    looked_up("127.0.0.1", "nosuchservice", 0, 99, 0, 0);
+    looked_up("localhost", "80", AI_NUMERICHOST, AF_INET, 0, 0);
+    looked_up("localhost", "nosuchservice", AI_NUMERICHOST, AF_INET, 0, 0);
+    looked_up(NULL, NULL, 0, 99, 0, 0);
+    looked_up(NULL, NULL, 0, AF_INET, 99, 0);
+    static const char *const NODE[] = {"127.1", "0x7f000001", "2130706433", "127.0.0.1 ", " 127.0.0.1", "0177.0.0.1", "::1%1", "[::1]", "::ffff:127.0.0.1"};
+    for (size_t i = 0; i < sizeof NODE / sizeof *NODE; i++)
+        looked_up(NODE[i], "80", AI_NUMERICHOST, AF_UNSPEC, 0, 0);
+
+    // The end of a connection's sides, of sockets in each state.
+    char room[8] = "";
+    for (int state = 0; state < 4; state++) {
+        static const char *const STATE[] = {"a connected stream", "a stream not connected", "a connected datagram", "a datagram not connected"};
+        for (int call = 0; call < 7; call++) {
+            static const char *const CALL[] = {"shutdown 0", "shutdown 1", "shutdown 2", "WSARecvDisconnect", "WSASendDisconnect",
+                                               "WSARecvDisconnect with room", "WSASendDisconnect with data"};
+            struct sockaddr_in a;
+            SOCKET s, other = INVALID_SOCKET;
+            WSABUF data = {3, room};
+            char what[96];
+            if (state == 0)
+                pair(&other, &s);
+            else if (state == 1)
+                s = socket(AF_INET, SOCK_STREAM, 0);
+            else
+                s = datagram(&a);
+            if (state == 2)
+                connect(s, (struct sockaddr *)&a, sizeof a);
+            sprintf(what, "rest: %s of %s", CALL[call], STATE[state]);
+            if (call < 3)
+                TRY(what, == 0, shutdown(s, call));
+            else if (call & 1)
+                TRY(what, == 0, WSARecvDisconnect(s, call == 5 ? &data : NULL));
+            else
+                TRY(what, == 0, WSASendDisconnect(s, call == 6 ? &data : NULL));
+            if (call > 4)
+                SAY("rest: length afterwards %lu", data.len);
+            if (state == 0 && (call & 1) == 0 && call) {
+                limit(other, 1000);
+                WSASetLastError(0);
+                int k = recv(other, room, 4, 0);
+                SAY("rest: its peer receives %d, error %d", k, WSAGetLastError());
+            }
+            closesocket(s);
+            closesocket(other);
+        }
+    }
+
+    // What a socket of no family or type is.
+    static const int TRIPLES[][3] = {{AF_INET, 0, 0}, {AF_INET, 0, IPPROTO_UDP}, {AF_INET, 0, 99}, {0, SOCK_STREAM, IPPROTO_TCP}, {0, 0, IPPROTO_TCP},
+                                     {0, 0, IPPROTO_UDP}, {0, SOCK_DGRAM, 0}, {0, SOCK_DGRAM, IPPROTO_TCP}, {0, 99, 0}, {99, 0, 0}, {99, 0, IPPROTO_TCP},
+                                     {AF_INET6, 0, 0}, {0, SOCK_STREAM, 99}, {-1, SOCK_STREAM, 0}, {AF_INET, -1, 0}, {AF_INET, SOCK_STREAM, -1}};
+    for (size_t i = 0; i < sizeof TRIPLES / sizeof *TRIPLES; i++) {
+        WSASetLastError(0);
+        SOCKET s = socket(TRIPLES[i][0], TRIPLES[i][1], TRIPLES[i][2]);
+        int e = WSAGetLastError(), type = 0, n = 4;
+        struct sockaddr_in a = loopback();
+        getsockopt(s, SOL_SOCKET, SO_TYPE, (char *)&type, &n);
+        SAY("rest: socket(%d, %d, %d): error %d, type %d, %s", TRIPLES[i][0], TRIPLES[i][1], TRIPLES[i][2], s == INVALID_SOCKET ? e : 0, type,
+            s != INVALID_SOCKET && !bind(s, (struct sockaddr *)&a, sizeof a) ? "of IPv4" : "not of IPv4");
+    }
+
+    // Overlapped controls.
+    SOCKET c, s;
+    pair(&c, &s);
+    send(c, "ab", 2, 0);
+    Sleep(50);
+    for (int i = 0; i < 7; i++) {
+        static const char *const HOW[] = {"FIONREAD, no length wanted", "FIONREAD with a routine", "FIONBIO", "an unknown one", "FIONREAD without room",
+                                          "FIONREAD, a bad event", "FIONREAD, a routine and no block"};
+        WSAOVERLAPPED ov = {.hEvent = i == 1 ? NULL : i == 5 ? (HANDLE)(ULONG_PTR)0x7FF0 : new_event(), .Internal = 0x77, .InternalHigh = 0x77};
+        u_long there = 1;
+        DWORD n = 77, code = i == 2 ? FIONBIO : i == 3 ? 0x12345 : FIONREAD;
+        routines = 0;
+        WSASetLastError(0);
+        int r = WSAIoctl(s, code, &there, 4, &there, i == 4 ? 2 : 4, i == 0 ? NULL : &n, i == 6 ? NULL : &ov, i == 1 || i == 6 ? routine : NULL);
+        int e = WSAGetLastError();
+        SleepEx(0, TRUE);
+        SAY("rest: WSAIoctl %s: %d, error %d, answer %lu, length %lu, event %s, routines %d, Internal 0x%lX, InternalHigh %lu", HOW[i], r, e, there, n,
+            i == 1 || i == 5 || WaitForSingleObject(ov.hEvent, 0) ? "not set" : "set", routines, (unsigned long)ov.Internal,
+            (unsigned long)ov.InternalHigh);
+    }
+
+    // What a name that does not fit leaves.
+    struct sockaddr_in to = loopback();
+    to.sin_port = htons(80);
+    for (int size = 1; size < 11; size += 4) {
+        char host[17] = "xxxxxxxxxxxxxxxx", service[5] = "xxxx";
+        int e = getnameinfo((struct sockaddr *)&to, sizeof to, host, size, service, 2, NI_NUMERICHOST | NI_NUMERICSERV);
+        printf("rest: getnameinfo with room for %d and 2: %d,", size, e);
+        for (int i = 0; i < 12; i++)
+            printf(" %02X", (unsigned char)host[i]);
+        SAY(", %02X %02X %02X", (unsigned char)service[0], (unsigned char)service[1], (unsigned char)service[2]);
+    }
+    WCHAR wide[17] = L"xxxxxxxxxxxxxxxx", wide_service[5] = L"xxxx";
+    int e = GetNameInfoW((struct sockaddr *)&to, sizeof to, wide, 16, wide_service, 2, NI_NUMERICHOST | NI_NUMERICSERV);
+    SAY("rest: GetNameInfoW with room for 16 and 2: %d, %04X %04X %04X, %04X %04X %04X", e, wide[0], wide[1], wide[9], wide_service[0], wide_service[1],
+        wide_service[2]);
+}
+
 int main(int argc, char **argv) {
     static const struct {
         const char *name;
@@ -1551,7 +1691,7 @@ int main(int argc, char **argv) {
                  {"datagrams", datagrams},
                  {"more-options", more_options},
                  {"messages", messages},
-                 {"lookups", lookups}, {"last", last}, {"asks", asks}, {"refused", refused}};
+                 {"lookups", lookups}, {"last", last}, {"asks", asks}, {"refused", refused}, {"rest", rest}};
     if (argc > 3)
         return cleans(atoi(argv[2]), atoi(argv[3]));
     nowhere = VirtualAlloc(NULL, 4096, MEM_RESERVE, PAGE_NOACCESS);
