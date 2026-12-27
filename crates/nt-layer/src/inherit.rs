@@ -94,9 +94,8 @@ pub mod kind {
     pub const LINK: u16 = 18;
     /// `\KnownDlls`, `\KnownDlls32` or the link in it (D984).
     pub const KNOWN_DLLS: u16 = 19;
-    /// The session, and a process activity reference (D1301).
+    /// The session (D1301).
     pub const SESSION: u16 = 20;
-    pub const ACTIVITY: u16 = 21;
     /// A mailslot's end (D1301): its socket and its file cross.
     pub const MAILSLOT: u16 = 22;
 }

@@ -45,9 +45,10 @@ pub(crate) struct Ea {
 }
 
 impl Ea {
-    /// What it takes in a file's list.
-    fn packed(&self) -> usize {
-        4 + self.name.len() + 1 + self.value.len()
+    /// What it takes in a list of `FILE_FULL_EA_INFORMATION` entries, whose
+    /// next one is at a multiple of four.
+    fn listed(&self) -> usize {
+        (HEAD + self.name.len() + 1 + self.value.len()).next_multiple_of(4)
     }
 }
 
@@ -149,10 +150,11 @@ fn store(file: &File, all: &[Ea]) -> Result<(), NtStatus> {
     })
 }
 
-/// `EaSize` of `all`: the list as it is kept, behind its own length
-/// (inferred), and 0 for none.
+/// `EaSize` of `all`: 0x28 for two entries of 0x11 and 0x13 bytes in run
+/// 51923981536 (D1331). That it is the length of their whole list, and not the
+/// bytes behind a length of four, is inferred.
 fn size_of(all: &[Ea]) -> u32 {
-    if all.is_empty() { 0 } else { 4 + all.iter().map(Ea::packed).sum::<usize>() as u32 }
+    all.iter().map(Ea::listed).sum::<usize>() as u32
 }
 
 /// `EaSize` of the file `f`.

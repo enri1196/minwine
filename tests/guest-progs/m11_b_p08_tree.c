@@ -36,6 +36,13 @@ static WCHAR *text_of(const WCHAR *name, SE_OBJECT_TYPE type) {
     return out;
 }
 
+/// Did `e`, a GetInheritanceSource's, fill the `count` entries of `from`? If
+/// not, they are emptied: FreeInheritedFromArray must see no old bytes.
+static int filled(DWORD e, INHERITED_FROMW *from, int count) {
+    if (e) printf("  error %lu\n", e), memset(from, 0, count * sizeof *from);
+    return e == 0;
+}
+
 /// The entries of `name`'s access list are `want`, whatever its flags.
 static int entries_are(const WCHAR *name, SE_OBJECT_TYPE type, const WCHAR *want) {
     WCHAR *have = wcschr(text_of(name, type), L'(');
@@ -108,8 +115,9 @@ static void files(void) {
     INHERITED_FROMW from[8];
     INHERITED_FROMA from_a[8];
     memset(from, 0xCC, sizeof from);
-    check("source", GetInheritanceSourceW(leaf, SE_FILE_OBJECT, DACL, FALSE, NULL, 0, acl, NULL, &mapping, from) == 0);
+    check("source", filled(GetInheritanceSourceW(leaf, SE_FILE_OBJECT, DACL, FALSE, NULL, 0, acl, NULL, &mapping, from), from, 8));
     check("source-count", acl->AceCount == 4);
+    if (acl->AceCount != 4) memset(from, 0, sizeof from);
     check("source-own", from[0].GenerationGap == 0 && from[0].AncestorName == NULL);
     WCHAR *slash = from[1].AncestorName ? wcsrchr(from[1].AncestorName, L'\\') : NULL;
     check("source-parent", from[1].GenerationGap == 1 && slash && !wcscmp(slash, L"\\in"));
@@ -117,8 +125,9 @@ static void files(void) {
     check("source-grandparent", from[2].GenerationGap == 2 && from[3].GenerationGap == 2 && slash && !wcscmp(slash + 1, TOP));
     check("source-free", FreeInheritedFromArray(from, 4, NULL) == 0);
     char leaf_a[] = "m11_b_p08_tree.tmp\\in\\leaf";
-    check("source-a", GetInheritanceSourceA(leaf_a, SE_FILE_OBJECT, DACL, FALSE, NULL, 0, acl, NULL, &mapping, from_a) == 0 &&
-                          from_a[1].GenerationGap == 1 && strstr(from_a[1].AncestorName, "\\in"));
+    check("source-a", filled(GetInheritanceSourceA(leaf_a, SE_FILE_OBJECT, DACL, FALSE, NULL, 0, acl, NULL, &mapping, from_a),
+                             (INHERITED_FROMW *)from_a, 8) &&
+                          from_a[1].GenerationGap == 1 && from_a[1].AncestorName && strstr(from_a[1].AncestorName, "\\in"));
     FreeInheritedFromArray((INHERITED_FROMW *)from_a, 4, NULL);
     // An entry marked inherited that no container holds (Learn: -1, NULL).
     PSECURITY_DESCRIPTOR stray = parse(L"D:(A;ID;0x40;;;S-1-5-21-1-2-3-4)");
@@ -175,14 +184,17 @@ static void creators(void) {
     set_dacl(TOP L"\\in", SE_FILE_OBJECT, L"D:(A;OICIIO;FR;;;CO)", UNPROTECTED_DACL_SECURITY_INFORMATION);
     file(leaf);
     GENERIC_MAPPING mapping = {FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
-    INHERITED_FROMW from[4];
+    INHERITED_FROMW from[16];
     PSECURITY_DESCRIPTOR sd = NULL;
     PSID owner = NULL;
     ACL *acl = NULL;
     GetNamedSecurityInfoW(leaf, SE_FILE_OBJECT, DACL | OWNER_SECURITY_INFORMATION, &owner, NULL, &acl, NULL, &sd);
-    check("creator-source", acl->AceCount == 2 && GetInheritanceSourceW(leaf, SE_FILE_OBJECT, DACL, FALSE, NULL, 0, acl, NULL,
-                                                                        &mapping, from) == 0);
-    for (DWORD i = 0; i < 2; i++) {
+    int two = acl->AceCount == 2;
+    check("creator-entries", two);
+    memset(from, 0, sizeof from);
+    check("creator-source", two && filled(GetInheritanceSourceW(leaf, SE_FILE_OBJECT, DACL, FALSE, NULL, 0, acl, NULL, &mapping, from),
+                                          from, 16));
+    for (DWORD i = 0; two && i < 2; i++) {
         ACCESS_ALLOWED_ACE *ace;
         GetAce(acl, i, (void **)&ace);
         int owners = EqualSid(&ace->SidStart, owner);
@@ -448,11 +460,12 @@ static void keys(void) {
                           seen.calls == 3 && seen.set == 3);
     check("keys-leaf", entries_are(leaf, SE_REGISTRY_KEY, L"(A;CIID;KA;;;WD)"));
     GENERIC_MAPPING mapping = {KEY_READ, KEY_WRITE, KEY_EXECUTE, KEY_ALL_ACCESS};
-    INHERITED_FROMW from[4];
+    INHERITED_FROMW from[16] = {0};
     PSECURITY_DESCRIPTOR leaf_sd = NULL;
     ACL *acl = NULL;
     GetNamedSecurityInfoW(leaf, SE_REGISTRY_KEY, DACL, NULL, NULL, &acl, NULL, &leaf_sd);
-    check("keys-source", GetInheritanceSourceW(leaf, SE_REGISTRY_KEY, DACL, TRUE, NULL, 0, acl, NULL, &mapping, from) == 0 &&
+    check("keys-source", acl->AceCount == 1 &&
+                             filled(GetInheritanceSourceW(leaf, SE_REGISTRY_KEY, DACL, TRUE, NULL, 0, acl, NULL, &mapping, from), from, 16) &&
                              from[0].GenerationGap == 2);
     if (from[0].AncestorName)
         printf("observe keys-source-name: %ls\n", from[0].AncestorName);
@@ -463,6 +476,10 @@ static void keys(void) {
 }
 
 int main(void) {
+    // Run 51923981536 ended early, without a line: with a corrupt heap, or a
+    // fault in 32 bits. The entries of a failed GetInheritanceSource were freed
+    // then, which had been filled with 0xCC; whether it was that is not known.
+    setvbuf(stdout, NULL, _IONBF, 0);
     files();
     creators();
     trouble();

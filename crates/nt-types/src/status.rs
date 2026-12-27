@@ -191,6 +191,7 @@ impl NtStatus {
     pub const FILE_CLOSED: Self = Self(0xC000_0128);
     pub const TOO_MANY_THREADS: Self = Self(0xC000_0129);
     pub const NOT_FOUND: Self = Self(0xC000_0225);
+    pub const DUPLICATE_OBJECTID: Self = Self(0xC000_022A);
     pub const HANDLE_NOT_CLOSABLE: Self = Self(0xC000_0235);
     /// M9 Task 17 (D302): `FSCTL_GET_REPARSE_POINT` on a file that is not
     /// one (`ERROR_NOT_A_REPARSE_POINT`, 4390).
@@ -274,6 +275,7 @@ impl NtStatus {
     pub const INVALID_PRIMARY_GROUP: Self = Self(0xC000_005B);
     pub const NO_SUCH_PRIVILEGE: Self = Self(0xC000_0060);
     pub const BAD_DESCRIPTOR_FORMAT: Self = Self(0xC000_00E7);
+    pub const INVALID_USER_BUFFER: Self = Self(0xC000_00E8);
     // Tokens and object names (D1300).
     pub const CANT_DISABLE_MANDATORY: Self = Self(0xC000_005D);
     pub const NO_SUCH_LOGON_SESSION: Self = Self(0xC000_005F);
@@ -445,6 +447,7 @@ impl NtStatus {
             0xC000_0128 => "STATUS_FILE_CLOSED",
             0xC000_0129 => "STATUS_TOO_MANY_THREADS",
             0xC000_0225 => "STATUS_NOT_FOUND",
+            0xC000_022A => "STATUS_DUPLICATE_OBJECTID",
             0xC000_0235 => "STATUS_HANDLE_NOT_CLOSABLE",
             0xC000_0275 => "STATUS_NOT_A_REPARSE_POINT",
             0x8000_0001 => "STATUS_GUARD_PAGE_VIOLATION",
@@ -500,6 +503,7 @@ impl NtStatus {
             0xC000_005B => "STATUS_INVALID_PRIMARY_GROUP",
             0xC000_0060 => "STATUS_NO_SUCH_PRIVILEGE",
             0xC000_00E7 => "STATUS_BAD_DESCRIPTOR_FORMAT",
+            0xC000_00E8 => "STATUS_INVALID_USER_BUFFER",
             0xC000_005D => "STATUS_CANT_DISABLE_MANDATORY",
             0xC000_005F => "STATUS_NO_SUCH_LOGON_SESSION",
             0xC000_0446 => "STATUS_INVALID_LABEL",

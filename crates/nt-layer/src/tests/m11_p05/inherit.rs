@@ -162,8 +162,7 @@ fn the_system_objects_cross_and_a_process_state_does_not() {
     let root = open(Sysno::NtOpenDirectoryObject, r"\", 1);
     let link = open(Sysno::NtOpenSymbolicLinkObject, r"\KnownDlls\KnownDllPath", 1);
     let session = open(Sysno::NtOpenSession, r"\KernelObjects\Session1", 1);
-    let activity = p.new_handle(Sysno::NtAcquireProcessActivityReference, &[OUT, ME, 0]);
-    let all = [dlls, root, link, session, activity];
+    let all = [dlls, root, link, session];
     p.passes(&all);
     let mut c = p.child("p05-inh-known-c");
     for h in all {

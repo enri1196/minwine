@@ -1,11 +1,12 @@
 // level: crt
+// link: user32
 //
 // M11, D1301, self-checking (D49, oracle = no: the state change objects are
 // newer than Wine): the global atom table's NT calls, NtSuspendProcess,
 // NtResumeProcess and the state change objects of processes and threads.
 // Prototypes are phnt's; what the calls do is Learn's for GlobalAddAtom,
-// SuspendThread and ResumeThread. "observe" lines are inferred rules, for a
-// native run. With an argument the program is its own child.
+// SuspendThread and ResumeThread, and run 51923981536's (D1331). "observe"
+// lines are inferred rules, for a native run. With an argument the program is its own child.
 #include "m11_b_p05.h"
 
 typedef struct {
@@ -123,6 +124,9 @@ static void finish(const char *what, PROCESS_INFORMATION *pi) {
 int main(int argc, char **argv) {
     if (argc > 1) return 21;
     setvbuf(stdout, NULL, _IONBF, 0);
+    // The global atoms are the window station's: every call was refused
+    // (STATUS_ACCESS_DENIED) to a program that had none.
+    check("a window station", GetDesktopWindow() != NULL);
     atoms();
     static const char *const names[] = {"SuspendProcess",     "ResumeProcess",      "CreateProcessStateChange",
                                         "ChangeProcessState", "CreateThreadStateChange", "ChangeThreadState"};
@@ -156,8 +160,11 @@ int main(int argc, char **argv) {
     if (!start(argv[0], &pi)) return 1;
     WANT(of_process(&s, all, NULL, pi.hProcess, 0), OK);
     WANT(process(s, pi.hProcess, 0, NULL, 0, 0), OK);
-    check("suspended by the object", ResumeThread(pi.hThread) == 2);
+    // Windows did not say 2: perhaps it freezes the process, which the
+    // thread's count does not have.
+    observe("suspended by the object", ResumeThread(pi.hThread));
     check("held by the object", WaitForSingleObject(pi.hProcess, 100) == WAIT_TIMEOUT);
+    observe("another action", (ULONG)process(s, pi.hProcess, 9, NULL, 0, 0));
     observe("another process", (ULONG)process(s, GetCurrentProcess(), 0, NULL, 0, 0));
     WANT(CloseHandle(s) ? OK : -1, OK);
     finish("the child ran when the object went", &pi);
@@ -166,7 +173,7 @@ int main(int argc, char **argv) {
     HANDLE t = CreateThread(NULL, 0, spin, NULL, 0, NULL);
     check("the thread runs", counts());
     WANT(of_thread(&s, all, NULL, t, 0), OK);
-    observe("resume first", (ULONG)thread(s, t, 1, NULL, 0, 0));
+    WANT(thread(s, t, 1, NULL, 0, 0), E_PARAM);
     WANT(thread(s, t, 0, NULL, 0, 0), OK);
     check("the thread stands", stands());
     WANT(thread(s, t, 1, NULL, 0, 0), OK);
@@ -189,7 +196,8 @@ int main(int argc, char **argv) {
     WANT(thread(event, t, 0, NULL, 0, 0), E_TYPE);
     WANT(thread(STALE_HANDLE, t, 0, NULL, 0, 0), E_HANDLE_);
     WANT(thread(s, STALE_HANDLE, 0, NULL, 0, 0), E_HANDLE_);
-    WANT(thread(s, t, 9, NULL, 0, 0), E_PARAM);
+    WANT(thread(s, t, 9, NULL, 0, 0), OK);
+    check("nothing happened", counts());
     WANT(of_thread(NULL, all, NULL, t, 0), E_AV);
     HANDLE none = NULL;
     WANT(of_thread(&none, all, NULL, event, 0), E_TYPE);

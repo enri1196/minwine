@@ -1116,14 +1116,15 @@ pub(crate) fn blocking_listen(f: &FileObject) -> Result<(NtStatus, u64), NtStatu
 /// May the server end `f` impersonate its client (`FSCTL_PIPE_IMPERSONATE`,
 /// D1281)? The documented rules are that only the server end may, and that
 /// something must have been read from the client first
-/// (`ERROR_CANNOT_IMPERSONATE`'s text). The other refusals are inferred:
-/// those of a disconnect, and of I/O on a listening instance.
+/// (`ERROR_CANNOT_IMPERSONATE`'s text), which an instance without a client is
+/// refused with too (run 51923981536, D1331). That of a disconnected one is
+/// inferred.
 pub(crate) fn may_impersonate(f: &FileObject) -> Result<(), NtStatus> {
     let ne = named_of(f).ok_or(NtStatus::ILLEGAL_FUNCTION)?;
     match ne.settle(f) {
         None => return Err(NtStatus::ILLEGAL_FUNCTION),
         Some(ServerState::Disconnected) => return Err(NtStatus::PIPE_DISCONNECTED),
-        Some(ServerState::Listening) => return Err(NtStatus::PIPE_LISTENING),
+        Some(ServerState::Listening) => return Err(NtStatus::CANNOT_IMPERSONATE),
         Some(ServerState::Connected | ServerState::Closed) => {}
     }
     let read = ne.flow().is_some_and(|fl| fl.consumed(ne.read_dir()) != 0);

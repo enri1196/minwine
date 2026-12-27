@@ -1,6 +1,7 @@
 # M11, D1300 (tests/guest-progs/m11_b_p05_wow64_token.c): the token calls of
 # ntdll, CheckTokenMembership and CheckTokenMembershipEx built for x86.
 # Self-checking, no goldens: it must exit 0 (D49).
+# Corrected by native run 51923981536 (docs/m11-evidence/base-api-waves/r1, D1331).
 exe = m11_b_p05_wow64_token.exe
 since = M11
 oracle = no

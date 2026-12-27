@@ -5,8 +5,9 @@
 // default, group list or restricted token as Learn describes): the token calls
 // of ntdll, by Learn's contracts of the Win32 functions over them
 // (DuplicateTokenEx, CreateRestrictedToken, AdjustTokenGroups,
-// SetTokenInformation, PrivilegeCheck, AccessCheckByType). "observe" lines are
-// inferred rules, for a native run.
+// SetTokenInformation, PrivilegeCheck, AccessCheckByType), and what Windows
+// gave (run 51923981536, D1331). "observe" lines are inferred rules, for a
+// native run.
 #include "m11_b_p05.h"
 
 #ifndef CTMF_INCLUDE_APPCONTAINER
@@ -169,21 +170,27 @@ int main(void) {
     TOKEN_GROUPS_AND_PRIVILEGES *both = (TOKEN_GROUPS_AND_PRIVILEGES *)info;
     check("groups-and-privileges", both->SidCount == groups && both->PrivilegeCount == privileges &&
                                        IsValidSid(both->Sids[0].Sid) && IsValidSid(both->Sids[groups - 1].Sid) &&
-                                       both->RestrictedSidCount == 0 && !both->RestrictedSids &&
-                                       both->PrivilegeLength == 12 * privileges);
+                                       both->RestrictedSidCount == 0);
+    // Windows' answer differed from minwine's in one of these at least.
+    observe("no-restricted-sids", both->RestrictedSids != NULL);
+    observe("sids-length", both->SidLength != 0);
+    observe("privileges-length-is-their-entries", both->PrivilegeLength == 12 * privileges);
     int notify = 0;
     for (DWORD i = 0; i < privileges; i++) notify |= both->Privileges[i].Luid.LowPart == 23;
     check("privileges-of-both", notify);
     WANT(ask(own, TokenLogonSid, sizeof info), OK);
     check("logon-sid", info[0] == 1 && (((TOKEN_GROUPS *)info)->Groups[0].Attributes & SE_GROUP_LOGON_ID) ==
                                            (DWORD)SE_GROUP_LOGON_ID);
-    check("numbers", number(own, TokenType) == TokenPrimary && number(own, TokenHasRestrictions) == 0 &&
+    check("numbers", number(own, TokenType) == TokenPrimary && ask(own, TokenHasRestrictions, 1) == OK && *(BYTE *)info == 0 &&
                          number(own, TokenIsAppContainer) == 0 && number(own, TokenUIAccess) == 0);
     WANT(ask(own, TokenImpersonationLevel, 4), E_INFO_CLASS);
     WANT(ask(own, 0, 4), E_INFO_CLASS);
     observe("origin", ask(own, TokenOrigin, 8) == OK ? info[0] : 0);
     observe("mandatory-policy", number(own, TokenMandatoryPolicy));
-    observe("source", ask(query, TokenSource, 16));
+    observe("source", (DWORD)ask(query, TokenSource, 16));
+    // A TOKEN_ELEVATION's length only, and one byte.
+    check("elevation-length", ask(own, TokenElevation, sizeof info) == E_INFO_LENGTH && need == 4);
+    check("has-restrictions-length", ask(own, TokenHasRestrictions, sizeof info) == OK && need == 1);
 
     // Copies.
     HANDLE client = copy(own, 0, SecurityImpersonation, TokenImpersonation, OK);
@@ -225,12 +232,21 @@ int main(void) {
     check("deny-only", group(r, &users, TokenGroups) == SE_GROUP_USE_FOR_DENY_ONLY &&
                            group(own, &users, TokenGroups) == 7);
     check("deleted", privilege(r, 19) == -1 && privilege(r, 23) == 3);
-    check("restricted-sids", ask(r, TokenRestrictedSids, sizeof info) == OK && info[0] == 2 && number(r, 40) == 1);
+    // Windows' 32-bit ntdll does not have TokenIsRestricted (40).
+    check("restricted-sids", ask(r, TokenRestrictedSids, sizeof info) == OK && info[0] == 2 &&
+                                 (sizeof(void *) == 8 ? number(r, 40) == 1 : ask(r, 40, 4) == E_INFO_CLASS));
     HANDLE least = NULL;
     WANT(NtFilterToken(own, DISABLE_MAX_PRIVILEGE, NULL, NULL, NULL, &least), OK);
     check("max-privilege", ask(least, TokenPrivileges, sizeof info) == OK && info[0] == 1);
     restrict_to.g[0].Attributes = 4;
     WANT(NtFilterToken(own, 0, NULL, NULL, &restrict_to, &r), E_PARAM);
+    // Nothing in both lists: no such token.
+    Groups none = {1, {{&stranger, 0}}};
+    restrict_to.g[0].Attributes = 0;
+    HANDLE strict = NULL;
+    WANT(NtFilterToken(own, 0, NULL, NULL, &restrict_to, &strict), OK);
+    WANT(NtFilterToken(strict, 0, NULL, NULL, &none, &r), E_PARAM);
+    WANT(NtFilterToken(strict, WRITE_RESTRICTED, NULL, NULL, &restrict_to, &r), E_PARAM);
     WANT(NtFilterToken(query, 0, NULL, NULL, NULL, &r), E_DENIED);
     WANT(NtFilterToken(event, 0, NULL, NULL, NULL, &r), E_TYPE);
 

@@ -39,13 +39,11 @@ fn ty(p: Ptr) -> u32 {
     get(p).trustee_type
 }
 
-/// `ptstrName`, and NULL for a SID trustee (Learn's `GetTrusteeName`). Learn
-/// says nothing of the other forms there: theirs is what its `TRUSTEE` page
-/// says the member points to, an `OBJECTS_AND_SID` or `OBJECTS_AND_NAME`
-/// (inferred).
+/// `ptstrName`, whatever the form. Learn's `GetTrusteeName` says NULL for a SID
+/// trustee; run 51923981536 gave something else for one, which is inferred to
+/// be the member as it is for the object forms (D1331).
 fn name(p: Ptr) -> Ptr {
-    let t = get(p);
-    if t.trustee_form == IS_SID { 0 } else { t.name }
+    get(p).name
 }
 
 /// Learn has no page for the impersonation forms, and says of `TRUSTEE`

@@ -1,6 +1,5 @@
-//! Conditional access entries (M11, D1281), over `rtl::condition`. A
-//! condition is stored and read back; the access check does not evaluate it
-//! (`rtl::access`, D909, D1282).
+//! Conditional access entries (M11, D1281), over `rtl::condition`; the access
+//! check works a condition out (`rtl::access`, D1331).
 
 use guest_common::ptr::{self, GuestPtr, write_ptr, write_u32};
 use nt_types::{Ptr, wide};
@@ -31,10 +30,10 @@ fn condition(text: u64) -> Result<(HeapBlock, usize), u32> {
     Ok((block, size))
 }
 
-/// The ACL's size, or with `ERROR_INSUFFICIENT_BUFFER` the size it would
-/// need, goes to `length` when there is one. A malformed condition is
-/// `ERROR_INVALID_PARAMETER`, a SID in it that is none `ERROR_INVALID_SID`
-/// (inferred: Learn names only the first error).
+/// The bytes of the ACL in use, or with `ERROR_INSUFFICIENT_BUFFER` the bytes
+/// it would need, go to `length` when there is one; another failure stores 0.
+/// A malformed condition is `ERROR_INVALID_ACL` (run 51923981536, D1331), a
+/// SID in it that is none `ERROR_INVALID_SID` (inferred).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn AddConditionalAce(
@@ -58,10 +57,8 @@ pub extern "system" fn AddConditionalAce(
         let ace = Ace::plain(ty, flags, mask, &sid.0[..sid.1]).with_tail(ptr::bytes(tail.addr(), size));
         let there = acl_at(wide(acl))?;
         let used = acl::free_offset(there).ok_or(acl::Error::InvalidAcl.win32())?;
-        let (room, need) = (there.len(), used + ace.size());
-        let fits = need <= room;
         if length != 0 && u16::try_from(ace.size()).is_ok() {
-            write_u32(wide(length), if fits { room } else { need } as u32);
+            write_u32(wide(length), (used + ace.size()) as u32);
         }
         let bytes = GuestPtr::<u8>::new(wide(acl));
         let put = &mut |at: usize, b: &[u8]| ptr::write_bytes(bytes.add(at), b);
@@ -70,12 +67,26 @@ pub extern "system" fn AddConditionalAce(
             e => e.win32(),
         })
     })();
-    done.map_or_else(fail, |()| 1)
+    done.map_or_else(
+        |e| {
+            if length != 0 && e != INSUFFICIENT_BUFFER {
+                write_u32(wide(length), 0);
+            }
+            fail(e)
+        },
+        |()| 1,
+    )
 }
 
-struct Words(HeapBlock);
+/// The numbers `rtl::condition` keeps while it writes a condition's text.
+pub(crate) struct Words(HeapBlock);
 
 impl Words {
+    /// Enough for conditions of `size` bytes.
+    pub(crate) fn new(size: usize) -> Option<Words> {
+        HeapBlock::new(4 * (WORDS * size.max(1)) as u64).map(Words)
+    }
+
     fn at(&self, i: usize) -> u64 {
         self.0.addr() + 4 * i as u64
     }
@@ -86,8 +97,9 @@ impl Scratch for Words {
         ptr::read_u32(self.at(i))
     }
 
-    fn set(&mut self, i: usize, v: u32) {
+    fn set(&mut self, i: usize, v: u32) -> Option<()> {
         write_u32(self.at(i), v);
+        Some(())
     }
 }
 
@@ -102,8 +114,7 @@ pub extern "system" fn GetStringConditionFromBinary(bytes: Ptr, size: u32, reser
     }
     let made = (|| {
         let bytes = ptr::bytes(wide(bytes), size as usize);
-        let words = HeapBlock::new(4 * (WORDS as u64) * u64::from(size).max(1)).ok_or(NOT_ENOUGH_MEMORY)?;
-        let mut words = Words(words);
+        let mut words = Words::new(size as usize).ok_or(NOT_ENOUGH_MEMORY)?;
         let mut units = 0u64;
         condition::format(bytes, &mut words, &mut |_| units += 1).map_err(rtl::sddl::Error::win32)?;
         let text = LocalBlock::new(2 * (units + 1)).ok_or(NOT_ENOUGH_MEMORY)?;

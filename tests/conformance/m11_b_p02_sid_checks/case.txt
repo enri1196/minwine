@@ -2,6 +2,7 @@
 # what Wine lacks of ntdll's SIDs and access control lists, or answers
 # differently, by phnt's and Learn's contracts.
 # Self-checking, no goldens: it must exit 0 (D49).
+# Corrected by native run 51923981536 (docs/m11-evidence/base-api-waves/r1, D1331).
 exe = m11_b_p02_sid_checks.exe
 since = M11
 oracle = no

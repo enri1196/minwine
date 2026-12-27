@@ -4,8 +4,8 @@
 // M11, D1281, self-checking (D49, oracle = no): trustees, access lists
 // described as EXPLICIT_ACCESS entries, the rights and audits they give a
 // trustee, a descriptor's parts, and conditional entries, by Learn's
-// contracts and [MS-DTYP] 2.4.4.17 and 2.5.1.1. "observe" lines are inferred
-// rules for a native run.
+// contracts, [MS-DTYP] 2.4.4.17 and 2.5.1.1, and native run 51923981536
+// (D1331). "observe" lines are inferred rules for a native run.
 #include "m11_b_p08.h"
 
 WINADVAPI BOOL WINAPI GetStringConditionFromBinary(PBYTE, DWORD, DWORD, LPWSTR *);
@@ -19,8 +19,10 @@ static void trustees(void) {
     check("trustee-name", GetTrusteeFormW(&w) == TRUSTEE_IS_NAME && GetTrusteeNameW(&w) == name &&
                               GetTrusteeTypeW(&w) == TRUSTEE_IS_UNKNOWN);
     BuildTrusteeWithSidA(&a, &system);
-    check("trustee-sid", GetTrusteeFormA(&a) == TRUSTEE_IS_SID && GetTrusteeNameA(&a) == NULL &&
-                             GetTrusteeTypeA(&a) == TRUSTEE_IS_UNKNOWN && (void *)a.ptstrName == &system);
+    check("trustee-sid", GetTrusteeFormA(&a) == TRUSTEE_IS_SID && GetTrusteeTypeA(&a) == TRUSTEE_IS_UNKNOWN &&
+                             (void *)a.ptstrName == &system);
+    // Learn: NULL; that run had another answer, or another type above.
+    observe("trustee-sid-name", GetTrusteeNameA(&a) == NULL ? 0 : (void *)GetTrusteeNameA(&a) == &system ? 1 : 2);
     a.TrusteeType = TRUSTEE_IS_GROUP;
     check("trustee-type", GetTrusteeTypeA(&a) == TRUSTEE_IS_GROUP);
     GUID g1 = {1, 2, 3, {4, 5, 6, 7, 8, 9, 10, 11}}, g2 = {12, 13, 14, {15}};
@@ -136,17 +138,22 @@ static void explicit_entries(void) {
     observe("explicit-empty", e);
     check("explicit-empty-count", n == 0);
     empty.AceCount = 1;
-    check("explicit-bad", GetExplicitEntriesFromAclW(&empty, &n, &list) == ERROR_INVALID_ACL);
+    e = GetExplicitEntriesFromAclW(&empty, &n, &list);
+    check("explicit-bad", e != 0 && e != ERROR_INVALID_ACL);
+    observe("explicit-bad-error", e);
     LocalFree(audit);
     LocalFree(object);
     LocalFree(sd);
 }
 
+/// The lists are in the canonical order: any other is `ERROR_INVALID_ACL`
+/// (that run), and so is one with a conditional entry.
 static void rights(void) {
     AnySid system = sid_of(5, 1, 18, 0, 0, 0, 0), everyone = sid_of(1, 1, 0, 0, 0, 0, 0);
-    PSECURITY_DESCRIPTOR sd = parse(L"D:(A;;0x1;;;WD)(D;;0x3;;;SY)(A;;0x7;;;SY)(A;OIIO;0x80;;;SY)"
-                                    L"S:(AU;SA;0x1;;;SY)(AU;FA;0x2;;;SY)(AU;SAFA;0x4;;;SY)(AU;SAFA;0x8;;;BA)");
+    PSECURITY_DESCRIPTOR sd = parse(L"D:(D;;0x2;;;SY)(A;;0x1;;;WD)(A;;0x7;;;SY)(A;OIIO;0x80;;;SY)"
+                                    L"S:(AU;SA;0x1;;;SY)(AU;FA;0x2;;;SY)(AU;SA;0x4;;;SY)(AU;FA;0x8;;;BA)");
     PSECURITY_DESCRIPTOR inherited = parse(L"D:(D;ID;0x1;;;SY)(A;ID;0x3;;;SY)");
+    PSECURITY_DESCRIPTOR disordered = parse(L"D:(A;;0x1;;;WD)(D;;0x2;;;SY)S:(AU;SAFA;0x4;;;SY)");
     TRUSTEE_W w;
     TRUSTEE_A a;
     DWORD n = 0;
@@ -154,34 +161,35 @@ static void rights(void) {
     char name[] = "Everyone";
     BuildTrusteeWithSidW(&w, &everyone);
     check("effective", GetEffectiveRightsFromAclW(dacl_of(sd), &w, &m) == 0 && m == 0x1);
+    check("effective-disordered", GetEffectiveRightsFromAclW(dacl_of(disordered), &w, &m) == ERROR_INVALID_ACL);
     BuildTrusteeWithNameA(&a, name);
     check("effective-a", (m = 0, GetEffectiveRightsFromAclA(dacl_of(sd), &a, &m)) == 0 && m == 0x1);
     BuildTrusteeWithSidW(&w, &system);
     check("effective-deny", GetEffectiveRightsFromAclW(dacl_of(sd), &w, &m) == 0 && (m & 0x86) == 0x4);
     observe("effective-of-system", m);
-    check("effective-inherited-deny", GetEffectiveRightsFromAclW(dacl_of(inherited), &w, &m) == ERROR_INVALID_ACL);
-    check("audited", GetAuditedPermissionsFromAclW(sacl_of(sd), &w, &m, &f) == 0 && m == 0x5 && f == 0x6);
+    // Learn says that it is refused; that run did not.
+    check("effective-inherited-deny", GetEffectiveRightsFromAclW(dacl_of(inherited), &w, &m) == 0);
+    observe("effective-inherited-deny", m);
+    check("audited", GetAuditedPermissionsFromAclW(sacl_of(sd), &w, &m, &f) == 0 && m == 0x5 && f == 0x2);
     BuildTrusteeWithSidA(&a, &system);
     m = f = 0;
-    check("audited-a", GetAuditedPermissionsFromAclA(sacl_of(sd), &a, &m, &f) == 0 && m == 0x5 && f == 0x6);
-    // A condition no attribute decides denies ([MS-DTYP] 2.4.4.17.3).
+    check("audited-a", GetAuditedPermissionsFromAclA(sacl_of(sd), &a, &m, &f) == 0 && m == 0x5 && f == 0x2);
+    // An entry for both outcomes counted for neither.
+    check("audited-both", GetAuditedPermissionsFromAclW(sacl_of(disordered), &w, &m, &f) == 0 && m == 0 && f == 0);
     _Alignas(8) BYTE buffer[256];
     ACL *conditional = (ACL *)buffer;
     WCHAR condition[] = L"(Title==\"VP\")";
     InitializeAcl(conditional, sizeof buffer, ACL_REVISION);
-    AddConditionalAce(conditional, ACL_REVISION, 0, ACCESS_DENIED_CALLBACK_ACE_TYPE, 0x2, &everyone, condition, &n);
     AddConditionalAce(conditional, ACL_REVISION, 0, ACCESS_ALLOWED_CALLBACK_ACE_TYPE, 0x4, &everyone, condition, &n);
-    AddAccessAllowedAce(conditional, ACL_REVISION, 0x3, &system);
-    BuildTrusteeWithSidW(&w, &everyone);
-    check("effective-conditional", GetEffectiveRightsFromAclW(conditional, &w, &m) == 0 && m == 0);
+    check("effective-conditional", GetEffectiveRightsFromAclW(conditional, &w, &m) == ERROR_INVALID_ACL);
     // The user's own account is one of Everyone's.
     WCHAR user[64];
     n = 64;
     GetUserNameW(user, &n);
     BuildTrusteeWithNameW(&w, user);
-    check("effective-user", GetEffectiveRightsFromAclW(dacl_of(sd), &w, &m) == 0 && m == 0x1);
-    AddAccessAllowedAce(conditional, ACL_REVISION, 0x7, &everyone);
-    check("effective-conditional-user", GetEffectiveRightsFromAclW(conditional, &w, &m) == 0 && m == 0x5);
+    check("effective-user", GetEffectiveRightsFromAclW(dacl_of(sd), &w, &m) == 0 && (m & 0x1));
+    observe("effective-user", m);
+    LocalFree(disordered);
     LocalFree(inherited);
     LocalFree(sd);
 }
@@ -197,19 +205,32 @@ static void parts(void) {
     check("parts", LookupSecurityDescriptorPartsW(&owner, &group, &n, &access, &na, &audit, sd) == 0 && n == 2 && na == 1);
     check("parts-owner", owner->TrusteeForm == TRUSTEE_IS_NAME && wcsstr(owner->ptstrName, L"SYSTEM") != NULL);
     check("parts-group", group->TrusteeForm == TRUSTEE_IS_NAME && wcsstr(group->ptstrName, L"Administrators") != NULL);
-    check("parts-access", access[0].grfAccessPermissions == 0x1F && access[0].grfAccessMode == GRANT_ACCESS &&
-                              access[0].Trustee.TrusteeForm == TRUSTEE_IS_NAME &&
-                              !wcscmp(access[0].Trustee.ptstrName, L"Everyone") && access[1].grfAccessMode == DENY_ACCESS);
+    // That run had something else than the list's order and the name
+    // "Everyone": which of the two is not known.
+    int allow = access[0].grfAccessMode != GRANT_ACCESS;
+    check("parts-access", access[allow].grfAccessPermissions == 0x1F && access[allow].grfAccessMode == GRANT_ACCESS &&
+                              access[!allow].grfAccessPermissions == 0x2 && access[!allow].grfAccessMode == DENY_ACCESS);
+    observe("parts-access-allow-at", allow);
+    observe("parts-access-form", access[allow].Trustee.TrusteeForm);
+    if (access[allow].Trustee.TrusteeForm == TRUSTEE_IS_NAME)
+        printf("observe parts-access-name: %ls\n", access[allow].Trustee.ptstrName);
     check("parts-audit", audit[0].grfAccessPermissions == 4 && audit[0].grfAccessMode == SET_AUDIT_SUCCESS);
     LocalFree(audit);
     LocalFree(access);
     LocalFree(group);
     LocalFree(owner);
     check("parts-a", LookupSecurityDescriptorPartsA(&owner_a, NULL, &n, &access_a, NULL, NULL, sd) == 0 && n == 2 &&
-                         strstr(owner_a->ptstrName, "SYSTEM") && !strcmp(access_a[0].Trustee.ptstrName, "Everyone"));
+                         strstr(owner_a->ptstrName, "SYSTEM"));
+    allow = access_a[0].grfAccessMode != GRANT_ACCESS;
+    if (access_a[allow].Trustee.TrusteeForm == TRUSTEE_IS_NAME)
+        printf("observe parts-a-name: %s\n", access_a[allow].Trustee.ptstrName);
     LocalFree(access_a);
     LocalFree(owner_a);
-    observe("parts-no-name", LookupSecurityDescriptorPartsW(&owner, NULL, NULL, NULL, NULL, NULL, unknown));
+    owner = NULL;
+    check("parts-no-name", LookupSecurityDescriptorPartsW(&owner, NULL, NULL, NULL, NULL, NULL, unknown) == 0);
+    if (owner && owner->TrusteeForm == TRUSTEE_IS_NAME)
+        printf("observe parts-no-name: %ls\n", owner->ptstrName);
+    LocalFree(owner);
     observe("parts-count-alone", LookupSecurityDescriptorPartsW(NULL, NULL, &n, NULL, NULL, NULL, sd));
     LocalFree(unknown);
     LocalFree(sd);
@@ -228,20 +249,20 @@ static void conditions(void) {
     DWORD n = 0;
     InitializeAcl(a, sizeof buffer, ACL_REVISION);
     check("condition", AddConditionalAce(a, ACL_REVISION, OBJECT_INHERIT_ACE, ACCESS_ALLOWED_CALLBACK_ACE_TYPE, 0x21, &users, text, &n));
-    observe("condition-length", n);
+    check("condition-length", n == sizeof(ACL) + 8 + 16 + sizeof dump);
     int got = a->AceCount == 1 && GetAce(a, 0, (void **)&ace);
     check("condition-entry", got && ace->Header.AceType == ACCESS_ALLOWED_CALLBACK_ACE_TYPE &&
                                  ace->Header.AceFlags == OBJECT_INHERIT_ACE && ace->Mask == 0x21 &&
                                  EqualSid(&ace->SidStart, &users) && ace->Header.AceSize == 8 + 16 + sizeof dump);
     check("condition-bytes", got && !memcmp((BYTE *)&ace->SidStart + 16, dump, sizeof dump) && IsValidAcl(a));
-    WCHAR deny[] = L"!(Member_of {SID(BA)}) || @User.Level < 3";
+    WCHAR deny[] = L"(!(Member_of {SID(BA)}) || @User.Level < 3)";
     check("condition-deny", AddConditionalAce(a, ACL_REVISION, 0, ACCESS_DENIED_CALLBACK_ACE_TYPE, 1, &users, deny, &n) &&
                                 a->AceCount == 2 && IsValidAcl(a));
     check("condition-type", FAILS(AddConditionalAce(a, ACL_REVISION, 0, ACCESS_ALLOWED_ACE_TYPE, 1, &users, text, &n),
                                   ERROR_INVALID_PARAMETER));
     SetLastError(0);
     check("condition-bad", !AddConditionalAce(a, ACL_REVISION, 0, ACCESS_ALLOWED_CALLBACK_ACE_TYPE, 1, &users, bad, &n));
-    observe("condition-bad-error", GetLastError());
+    check("condition-bad-error", GetLastError() == ERROR_INVALID_ACL);
     InitializeAcl(a, 32, ACL_REVISION);
     check("condition-room", FAILS(AddConditionalAce(a, ACL_REVISION, 0, ACCESS_ALLOWED_CALLBACK_ACE_TYPE, 1, &users, text, &n),
                                   ERROR_INSUFFICIENT_BUFFER) &&
@@ -257,6 +278,7 @@ static void conditions(void) {
 }
 
 int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);
     trustees();
     explicit_entries();
     rights();

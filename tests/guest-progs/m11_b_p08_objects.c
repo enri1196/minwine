@@ -24,7 +24,8 @@ static void descriptors(void) {
     // Neither has a Learn page.
     check("relative-valid", IsValidRelativeSecurityDescriptor(room, size, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION));
     check("relative-cut", !IsValidRelativeSecurityDescriptor(room, size - 4, 0));
-    check("relative-no-part", !IsValidRelativeSecurityDescriptor(room, size, SACL_SECURITY_INFORMATION));
+    // A list that is not there is as good as one (run 51923981536, D1331).
+    check("relative-no-part", IsValidRelativeSecurityDescriptor(room, size, SACL_SECURITY_INFORMATION));
     n = size;
     SetLastError(0);
     if (!MakeAbsoluteSD2(room, &n)) {
@@ -51,8 +52,7 @@ static void pipes(void) {
     BYTE byte = 7, got = 0;
     DWORD n;
     HANDLE server = CreateNamedPipeW(name, PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE, 1, 64, 64, 0, NULL);
-    check("pipe-no-client", !ImpersonateNamedPipeClient(server));
-    observe("pipe-no-client-error", GetLastError());
+    check("pipe-no-client", FAILS(ImpersonateNamedPipeClient(server), ERROR_CANNOT_IMPERSONATE));
     HANDLE client = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
     ConnectNamedPipe(server, NULL);
     check("pipe-nothing-read", FAILS(ImpersonateNamedPipeClient(server), ERROR_CANNOT_IMPERSONATE));
@@ -69,6 +69,16 @@ static void pipes(void) {
 static DWORD value_of(HKEY root, const WCHAR *key, DWORD *v) {
     DWORD n = sizeof *v;
     return RegGetValueW(root, key, L"v", RRF_RT_REG_DWORD, NULL, v, &n);
+}
+
+/// Saving and loading a key need these enabled on Windows (that run: 1314).
+static void enable(const WCHAR *privilege) {
+    TOKEN_PRIVILEGES p = {1, {{{0, 0}, SE_PRIVILEGE_ENABLED}}};
+    HANDLE t = NULL;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &t) &&
+        LookupPrivilegeValueW(NULL, privilege, &p.Privileges[0].Luid))
+        AdjustTokenPrivileges(t, FALSE, &p, 0, NULL, NULL);
+    CloseHandle(t);
 }
 
 static void keys(void) {
@@ -92,6 +102,8 @@ static void keys(void) {
 
     // A saved key loaded below HKEY_USERS, and unloaded.
     const WCHAR *hive = L"m11_b_p08_objects.hiv";
+    enable(L"SeBackupPrivilege");
+    enable(L"SeRestorePrivilege");
     DeleteFileW(hive);
     check("save", RegSaveKeyW(k, hive, NULL) == 0);
     RegCloseKey(k);
@@ -126,6 +138,12 @@ static void time_zones(void) {
         return;
     }
     RegSetValueExW(k, L"TZI", 0, REG_BINARY, (BYTE *)&t, sizeof t);
+    // Run 51923981536 did not list a zone without the texts an installer
+    // writes: perhaps for that.
+    RegSetValueExW(k, L"Display", 0, REG_SZ, (BYTE *)L"(UTC+01:30) P08", 32);
+    RegSetValueExW(k, L"MUI_Display", 0, REG_SZ, (BYTE *)L"@tzres.dll,-320", 32);
+    RegSetValueExW(k, L"MUI_Std", 0, REG_SZ, (BYTE *)L"@tzres.dll,-322", 32);
+    RegSetValueExW(k, L"MUI_Dlt", 0, REG_SZ, (BYTE *)L"@tzres.dll,-321", 32);
     RegSetValueExW(k, L"Std", 0, REG_SZ, (BYTE *)L"P08 Standard", 26);
     RegSetValueExW(k, L"Dlt", 0, REG_SZ, (BYTE *)L"P08 Daylight", 26);
     RegCreateKeyW(k, L"Dynamic DST", &dynamic);
@@ -140,6 +158,8 @@ static void time_zones(void) {
     while ((e = EnumDynamicTimeZoneInformation(i, &z)) == 0 && i++ < 1000)
         if (!wcscmp(z.TimeZoneKeyName, L"m11_b_p08 Time"))
             mine = z;
+    observe("zones-listed-any", i > 0);
+    observe("zones-error", e);
     check("zones-end", e == ERROR_NO_MORE_ITEMS && i > 0);
     check("zone", mine.Bias == -90 && mine.DaylightBias == -60 && mine.StandardDate.wMonth == 10 && mine.DaylightDate.wMonth == 3 &&
                       !wcscmp(mine.StandardName, L"P08 Standard") && !wcscmp(mine.DaylightName, L"P08 Daylight") &&
@@ -154,11 +174,16 @@ static void time_zones(void) {
 static void untrusted(void) {
     HANDLE t = NULL;
     OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &t);
-    check("trusted", !IsTokenUntrusted(t));
+    // Windows said yes to an administrator's token opened for this alone.
+    observe("untrusted", IsTokenUntrusted(t));
+    CloseHandle(t);
+    OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &t);
+    observe("untrusted-all-access", IsTokenUntrusted(t));
     CloseHandle(t);
 }
 
 int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);
     descriptors();
     pipes();
     keys();

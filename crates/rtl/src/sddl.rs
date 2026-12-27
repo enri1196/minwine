@@ -12,22 +12,25 @@
 //!
 //! Object ACEs (`OA`, `OD`, `OU`, `OL`) carry their object and inherited
 //! object type GUIDs; an ACL holding one has `ACL_REVISION_DS` (4).
-//! Conditional and resource-attribute ACEs are refused
-//! ([`Error::Syntax`]); so are the aliases of a domain's SIDs (`DA`, `DU`,
-//! `LA`, …), which need a domain minwine does not have, as on a machine in
-//! no domain ([`Error::InvalidSid`]).
+//! Conditional ACEs (`XA`, `XD`, `XU`, `ZA`) have their condition as a seventh
+//! field ([`condition`], D1331). Resource-attribute ACEs are refused
+//! ([`Error::InvalidDatatype`]); so are the aliases of a domain's SIDs (`DA`,
+//! `DU`, `LA`, …), which need a domain minwine does not have, as on a machine
+//! in no domain ([`Error::InvalidSid`]).
 //!
 //! Observed (native run 48656215886, D802): the order of the parts after
 //! the header (SACL, DACL, owner, group); a space after `D:`; a lowercase
 //! SID alias; an object ACE's layout and ACL revision; and the errors of
-//! the malformed strings `m11_security_probe` gives (see [`Error`]).
+//! the malformed strings `m11_security_probe` gives (see [`Error`]). Native
+//! run 51923981536 shows `XA` and `XD` entries read, written back and with a
+//! malformed condition; `XU` and `ZA` are \[MS-DTYP\] 2.5.1.1's.
 //! Inferred: spaces elsewhere between tokens (they are skipped wherever a
 //! token starts or ends), and the errors of malformed strings the probe
 //! does not give.
 
 use nt_types::abi::{AccessAllowedAce, Acl as AclHeader, Plain, SecurityDescriptorRelative};
 
-use crate::sid;
+use crate::{condition, sid};
 
 /// Why a string has no descriptor, as Windows told them apart (D802,
 /// observed for the cases named).
@@ -82,7 +85,7 @@ const SE_SACL_PROTECTED: u16 = 0x2000;
 const SE_SELF_RELATIVE: u16 = 0x8000;
 
 /// ACE types by SDDL name (`winnt.h` `*_ACE_TYPE`).
-const ACE_TYPES: [(&str, u8); 9] = [
+const ACE_TYPES: [(&str, u8); 13] = [
     ("A", 0x00),  // ACCESS_ALLOWED
     ("D", 0x01),  // ACCESS_DENIED
     ("AU", 0x02), // SYSTEM_AUDIT
@@ -91,12 +94,21 @@ const ACE_TYPES: [(&str, u8); 9] = [
     ("OD", 0x06), // ACCESS_DENIED_OBJECT
     ("OU", 0x07), // SYSTEM_AUDIT_OBJECT
     ("OL", 0x08), // SYSTEM_ALARM_OBJECT
+    ("XA", 0x09), // ACCESS_ALLOWED_CALLBACK
+    ("XD", 0x0A), // ACCESS_DENIED_CALLBACK
+    ("ZA", 0x0B), // ACCESS_ALLOWED_CALLBACK_OBJECT
+    ("XU", 0x0D), // SYSTEM_AUDIT_CALLBACK
     ("ML", 0x11), // SYSTEM_MANDATORY_LABEL
 ];
 
 /// Is an ACE type one of the object ACEs (with a flags word and GUIDs)?
 const fn is_object_ace(ty: u8) -> bool {
-    matches!(ty, 0x05..=0x08)
+    matches!(ty, 0x05..=0x08 | 0x0B)
+}
+
+/// Is an ACE type one of those with a condition after the SID?
+const fn is_conditional(ty: u8) -> bool {
+    matches!(ty, 0x09..=0x0B | 0x0D)
 }
 
 /// ACE flags by SDDL name.
@@ -251,17 +263,36 @@ impl Src<'_> {
         (s.start..s.end).find(|&i| self.unit(i) == u16::from(c)).unwrap_or(s.end)
     }
 
-    /// `s` split at each `c`.
-    fn fields<const N: usize>(&self, s: Span, c: u8) -> Option<[Span; N]> {
+    /// `s` split at the first `N` of its `c`, and what is after them; without
+    /// so many the last field ends `s`.
+    fn fields<const N: usize>(&self, s: Span, c: u8) -> Option<([Span; N], Option<Span>)> {
         let mut out = [Span { start: s.end, end: s.end }; N];
         let mut at = s.start;
         for (n, f) in out.iter_mut().enumerate() {
             let end = self.find(Span { start: at, end: s.end }, c);
             *f = self.trim(Span { start: at, end });
             if end == s.end {
-                return (n == N - 1).then_some(out);
+                return (n == N - 1).then_some((out, None));
             }
             at = end + 1;
+        }
+        Some((out, Some(self.trim(Span { start: at, end: s.end }))))
+    }
+
+    /// One past the `)` that closes the `(` at `s.start`, for the strings of a
+    /// condition do not count.
+    fn closed(&self, s: Span) -> Option<usize> {
+        let (mut depth, mut text) = (0u32, false);
+        for i in s.start..s.end {
+            match self.unit(i) {
+                0x22 => text = !text,
+                0x28 if !text => depth += 1,
+                0x29 if !text => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                return Some(i + 1);
+            }
         }
         None
     }
@@ -406,13 +437,13 @@ fn acl(src: &Src, s: Span, out: &mut Out) -> Result<usize, Error> {
         if src.unit(at) != u16::from(b'(') {
             return Err(Error::InvalidAcl);
         }
-        let close = src.find(Span { start: at, end: s.end }, b')');
-        if close == s.end {
-            return Err(Error::InvalidAcl);
-        }
-        let [ty, flags, rights, object, inherit, sid_s] =
+        let close = src.closed(Span { start: at, end: s.end }).ok_or(Error::InvalidAcl)? - 1;
+        let ([ty, flags, rights, object, inherit, sid_s], rest) =
             src.fields::<6>(Span { start: at + 1, end: close }, b';').ok_or(Error::Syntax)?;
         let ty = ACE_TYPES.iter().find(|(n, _)| src.is(ty, n)).ok_or(Error::InvalidDatatype)?.1;
+        if rest.is_some() && !is_conditional(ty) {
+            return Err(Error::Syntax);
+        }
         let object_ace = is_object_ace(ty);
         if !object_ace && (object.start != object.end || inherit.start != inherit.end) {
             return Err(Error::InvalidAcl);
@@ -427,12 +458,20 @@ fn acl(src: &Src, s: Span, out: &mut Out) -> Result<usize, Error> {
         let (sid, len) = parse_sid(src, sid_s)?;
         let body =
             if object_ace { 4 + 16 * (usize::from(object.is_some()) + usize::from(inherit.is_some())) } else { 0 };
-        let size = u16::try_from(8 + body + len).map_err(|_| Error::InvalidAcl)?;
+        // A conditional type without a condition is refused (inferred).
+        let when = if is_conditional(ty) { Some(rest.ok_or(Error::InvalidAcl)?) } else { None };
+        let mut tail = 0;
+        if let Some(w) = when {
+            tail = condition::parse_at(src.at, w.start..w.end, &mut |_, _| {})?.next_multiple_of(4);
+        }
+        let size = u16::try_from(8 + body + len + tail).map_err(|_| Error::InvalidAcl)?;
         out.bytes(&[ty, flags]);
         out.bytes(&size.to_le_bytes());
         out.bytes(&mask.to_le_bytes());
         if object_ace {
-            revision = ACL_REVISION_DS;
+            if ty <= 0x08 {
+                revision = ACL_REVISION_DS;
+            }
             let present = if object.is_some() { ACE_OBJECT_TYPE_PRESENT } else { 0 }
                 | if inherit.is_some() { ACE_INHERITED_OBJECT_TYPE_PRESENT } else { 0 };
             out.bytes(&present.to_le_bytes());
@@ -441,6 +480,12 @@ fn acl(src: &Src, s: Span, out: &mut Out) -> Result<usize, Error> {
             }
         }
         out.bytes(&sid[..len]);
+        if let Some(w) = when {
+            let start = out.at;
+            let n = condition::parse_at(src.at, w.start..w.end, &mut |o, b| (out.put)(start + o, b))?;
+            out.at += n;
+            out.bytes(&[0; 3][..tail - n]);
+        }
         count = count.checked_add(1).ok_or(Error::InvalidAcl)?;
         at = close + 1;
     }
@@ -496,10 +541,14 @@ pub fn convert(at: &dyn Fn(usize) -> u16, len: usize, put: &mut dyn FnMut(usize,
     let mut parts: [Option<Span>; 4] = [None; 4]; // O, G, D, S
     let mut current: Option<usize> = None;
     let mut depth = 0u32;
+    // In a string of a condition.
+    let mut text = false;
     let mut i = 0;
     while i < len {
         let c = src.unit(i);
         match c {
+            0x22 if depth != 0 => text = !text,
+            _ if text => {}
             0x28 => depth += 1,
             0x29 => depth = depth.checked_sub(1).ok_or(Error::InvalidAcl)?,
             _ => {}
@@ -526,7 +575,7 @@ pub fn convert(at: &dyn Fn(usize) -> u16, len: usize, put: &mut dyn FnMut(usize,
         }
         i += 1;
     }
-    if depth != 0 {
+    if depth != 0 || text {
         return Err(Error::InvalidAcl);
     }
     let owner = parts[0].map(|s| parse_sid(&src, s)).transpose()?;
@@ -759,6 +808,7 @@ fn write_acl(
     acl: Option<&[u8]>,
     labels_only: bool,
     domain: Option<&[u8]>,
+    words: &mut dyn condition::Scratch,
 ) -> Result<(), Error> {
     t.str(tag);
     for (on, name) in flags.into_iter().zip(["P", "AR", "AI"]) {
@@ -812,7 +862,17 @@ fn write_acl(
         } else {
             t.str(";;");
         }
-        write_sid(t, ace.get(sid_at..).ok_or(Error::InvalidAcl)?, domain)?;
+        let who = ace.get(sid_at..).ok_or(Error::InvalidAcl)?;
+        write_sid(t, who, domain)?;
+        if is_conditional(ty) {
+            let when = &who[sid::first(who).ok_or(Error::InvalidSid)?.len()..];
+            t.str(";");
+            let mut out = |u: u16| {
+                (t.out)(u);
+                t.units += 1;
+            };
+            condition::format(when, words, &mut out).map_err(|_| Error::InvalidAcl)?;
+        }
         t.str(")");
         t.extra += 1;
     }
@@ -840,7 +900,16 @@ fn write_acl(
 ///
 /// Inferred: object ACEs' GUIDs in lower case; `SACL_…` writes every ACE
 /// of the SACL, `LABEL_…` alone only its label ACEs.
-pub fn format(sd: &[u8], info: u32, domain: Option<&[u8]>, out: &mut dyn FnMut(u16)) -> Result<usize, Error> {
+///
+/// `words` has room for [`condition::WORDS`] numbers for each byte of `sd`, for
+/// the conditions of its entries.
+pub fn format(
+    sd: &[u8],
+    info: u32,
+    domain: Option<&[u8]>,
+    words: &mut dyn condition::Scratch,
+    out: &mut dyn FnMut(u16),
+) -> Result<usize, Error> {
     let head = SecurityDescriptorRelative::read_from(sd).ok_or(Error::Syntax)?;
     if head.revision != 1 {
         return Err(Error::Syntax);
@@ -861,7 +930,7 @@ pub fn format(sd: &[u8], info: u32, domain: Option<&[u8]>, out: &mut dyn FnMut(u
             control & SE_DACL_AUTO_INHERIT_REQ != 0,
             control & SE_DACL_AUTO_INHERITED != 0,
         ];
-        write_acl(&mut t, "D:", flags, sd_part(sd, 16), false, domain)?;
+        write_acl(&mut t, "D:", flags, sd_part(sd, 16), false, domain, words)?;
     }
     if info & (SACL | LABEL) != 0 && control & SE_SACL_PRESENT != 0 {
         let flags = [
@@ -869,7 +938,7 @@ pub fn format(sd: &[u8], info: u32, domain: Option<&[u8]>, out: &mut dyn FnMut(u
             control & SE_SACL_AUTO_INHERIT_REQ != 0,
             control & SE_SACL_AUTO_INHERITED != 0,
         ];
-        write_acl(&mut t, "S:", flags, sd_part(sd, 12), info & SACL == 0, domain)?;
+        write_acl(&mut t, "S:", flags, sd_part(sd, 12), info & SACL == 0, domain, words)?;
     }
     Ok(t.units + t.extra)
 }
@@ -986,7 +1055,11 @@ mod tests {
         let b = sd(s).unwrap();
         let domain = sid::encode([0, 0, 0, 0, 0, 5], &[21, 1, 2, 3]);
         let mut out = Vec::new();
-        let n = format(&b, info, Some(&domain.0[..domain.1]), &mut |u| out.push(u)).unwrap();
+        let n =
+            format(&b, info, Some(&domain.0[..domain.1]), &mut std::vec![0; condition::WORDS * b.len()], &mut |u| {
+                out.push(u)
+            })
+            .unwrap();
         (std::string::String::from_utf16(&out).unwrap(), n)
     }
 
@@ -1039,6 +1112,41 @@ mod tests {
         for (input, out, len) in cases {
             assert_eq!(back(input, ALL), (out.into(), len), "{input}");
         }
+    }
+
+    /// Native run 51923981536, sections `lists` and `conditions`.
+    #[test]
+    fn conditional_entries_as_windows_reads_and_writes_them() {
+        for (s, want) in [
+            ("D:(XA;;0x1;;;WD;(Member_of {SID(WD)}))", "D:(XA;;CC;;;WD;(Member_of {SID(WD)}))"),
+            ("D:(XA;;0x1;;;WD;(@User.a == \"x\"))", "D:(XA;;CC;;;WD;(@USER.a == \"x\"))"),
+            ("D:(XA;;0x1;;;WD;(a == 5 && b != 6))", "D:(XA;;CC;;;WD;((a == 5) && (b != 6)))"),
+            ("D:(XA;;0x1;;;WD;(a > 5 || !b))", "D:(XA;;CC;;;WD;((a > 5) || (!(b))))"),
+            // Not in the run: what a string holds ends nothing, and the types
+            // of MS-DTYP's grammar.
+            ("D:(XD;;0x1;;;WD;(a == \")D:;(\"))(A;;0x3;;;WD)", "D:(XD;;CC;;;WD;(a == \")D:;(\"))(A;;CCDC;;;WD)"),
+            ("S:(XU;SA;0x1;;;WD;(a))", "S:(XU;SA;CC;;;WD;(a))"),
+            (
+                "D:(ZA;;0x1;01020304-0506-0708-090a-0b0c0d0e0f10;;WD;(a))",
+                "D:(ZA;;CC;01020304-0506-0708-090a-0b0c0d0e0f10;;WD;(a))",
+            ),
+        ] {
+            assert_eq!(back(s, ALL).0, want);
+            let b = sd(s).unwrap();
+            assert!(b.len().is_multiple_of(4) && b[HEADER] == ACL_REVISION, "{s}");
+        }
+        // The bytes `AddConditionalAce` wrote in the same run.
+        let b = sd("D:(XA;;0x1;;;WD;(Exists a))").unwrap();
+        let entry = [9, 0, 32, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+        assert_eq!(b[HEADER + ACL_HEADER..], [&entry[..], b"artx\xF8\x02\0\0\0a\0\x87"].concat());
+        for bad in ["(a", "", "a == 5", "(5 == a)", "(@Bad.a == 5)", "(%0061 == 1)", "(Exists @User.minwine)"] {
+            assert_eq!(sd(&std::format!("D:(XA;;0x1;;;WD;{bad})")), Err(Error::InvalidAcl), "{bad}");
+        }
+        for bad in ["D:(XA;;0x1;;;WD)", "D:(XA;;0x1;;;WD;(a == \"b))"] {
+            assert_eq!(sd(bad), Err(Error::InvalidAcl), "{bad}");
+        }
+        assert_eq!(sd("D:(A;;0x1;;;WD;(a))"), Err(Error::Syntax));
+        assert_eq!(sd("S:(RA;;;;;WD;(\"a\",TI,0,1))"), Err(Error::InvalidDatatype));
     }
 
     #[test]

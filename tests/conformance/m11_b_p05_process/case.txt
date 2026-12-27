@@ -1,6 +1,8 @@
 # M11, D1301 (tests/guest-progs/m11_b_p05_process.c): the global atom table's NT
 # calls, suspended processes and state change objects.
 # Self-checking, no goldens: it must exit 0 (D49).
+# Corrected by native run 51923981536 (docs/m11-evidence/base-api-waves/r1, D1331).
+# The atoms are not confirmed: the process had no window station there.
 exe = m11_b_p05_process.exe
 since = M11
 oracle = no

@@ -797,11 +797,6 @@ pub extern "system" fn SetSecurityInfo(
 // ---------------------------------------------------------------------------
 // SetEntriesInAcl.
 
-/// `NOT_USED_ACCESS`, `SET_AUDIT_SUCCESS`, `SET_AUDIT_FAILURE`.
-const NOT_USED_ACCESS: u32 = 0;
-const SET_AUDIT_SUCCESS: u32 = 5;
-const SET_AUDIT_FAILURE: u32 = 6;
-
 fn set_entries_in_acl(count: u32, list: u64, old: u64, new_out: u64, wide: bool) -> u32 {
     if new_out == 0 || (count != 0 && list == 0) {
         return ERROR_INVALID_PARAMETER;
@@ -811,12 +806,6 @@ fn set_entries_in_acl(count: u32, list: u64, old: u64, new_out: u64, wide: bool)
     let mut n = 0;
     for i in 0..count as usize {
         let e = GuestPtr::<ExplicitAccess>::new(list).add(i).read();
-        match e.access_mode {
-            NOT_USED_ACCESS => continue,
-            // An audit entry belongs in a SACL: `limit set-entries-audit`.
-            SET_AUDIT_SUCCESS | SET_AUDIT_FAILURE => return ERROR_CALL_NOT_IMPLEMENTED,
-            _ => {}
-        }
         let entry = match explicit_entry(&e, wide) {
             Ok(entry) => entry,
             Err(err) => return err,
@@ -852,8 +841,8 @@ fn set_entries_in_acl(count: u32, list: u64, old: u64, new_out: u64, wide: bool)
 /// `DWORD SetEntriesInAclW(ULONG cCountOfExplicitEntries,
 /// PEXPLICIT_ACCESS_W pListOfExplicitEntries, PACL OldAcl, PACL *NewAcl)`
 /// (Learn): the entries merged into a copy of `OldAcl`
-/// (`rtl::secdesc::set_entries`, the merge of `BuildSecurityDescriptorW`),
-/// in canonical order, in `LocalAlloc` memory. Trustees as
+/// (`rtl::secdesc::set_entries`, the merge of `BuildSecurityDescriptorW`, by
+/// what native run 51923981536 shows, D1331), in `LocalAlloc` memory. Trustees as
 /// `BuildSecurityDescriptorW`'s (D794, D844, D1282); at most 32 entries.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetEntriesInAclW(count: u32, list: Ptr, old: Ptr, new_acl: Ptr) -> u32 {

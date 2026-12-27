@@ -6,7 +6,8 @@
 // functions over the token calls, by Learn's pages of DuplicateToken,
 // DuplicateTokenEx, SetTokenInformation, PrivilegeCheck, AdjustTokenGroups,
 // CreateRestrictedToken, ImpersonateAnonymousToken, ImpersonateLoggedOnUser,
-// IsTokenRestricted, AccessCheckByType and AccessCheckByTypeResultList.
+// IsTokenRestricted, AccessCheckByType and AccessCheckByTypeResultList, and by
+// what Windows gave (run 51923981536, D1331).
 // "observe" lines are inferred rules, for a native run.
 #include "m11_b_p08.h"
 
@@ -52,6 +53,16 @@ static HANDLE of_thread(void) {
     return OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &t) ? t : NULL;
 }
 
+/// A failure leaves the handle alone in a 64-bit program. In a 32-bit one
+/// Windows wrote something there (run 51923981536, D1331).
+static void no_handle(const char *what, HANDLE none) {
+#ifdef _WIN64
+    check(what, none == (HANDLE)1);
+#else
+    observe(what, (ULONG_PTR)none);
+#endif
+}
+
 static void copies(HANDLE own, HANDLE query) {
     HANDLE h = NULL, event = CreateEventW(NULL, TRUE, FALSE, NULL);
     check("duplicate", DuplicateToken(own, SecurityIdentification, &h) && h && !inherits(h));
@@ -61,7 +72,7 @@ static void copies(HANDLE own, HANDLE query) {
     HANDLE none = (HANDLE)1;
     check("duplicate-rights", SetThreadToken(NULL, h) && RevertToSelf() &&
                                   FAILS(DuplicateToken(h, SecurityIdentification, &none), ERROR_ACCESS_DENIED));
-    check("duplicate-no-handle", none == (HANDLE)1);
+    no_handle("duplicate-no-handle", none);
     check("duplicate-query-only", FAILS(DuplicateToken(query, SecurityImpersonation, &none), ERROR_ACCESS_DENIED));
     check("duplicate-stale", FAILS(DuplicateToken(STALE, SecurityImpersonation, &none), ERROR_INVALID_HANDLE));
     check("duplicate-event", FAILS(DuplicateToken(event, SecurityImpersonation, &none), ERROR_INVALID_HANDLE));
@@ -138,7 +149,9 @@ static void privileges(HANDLE own) {
     two.set.Control = 0;
     check("privileges-any", PrivilegeCheck(client, &two.set, &yes) && yes == TRUE);
     yes = 99;
-    check("privileges-stale", FAILS(PrivilegeCheck(STALE, &two.set, &yes), ERROR_INVALID_HANDLE) && yes == 99);
+    // The result is written on failure too.
+    check("privileges-stale", FAILS(PrivilegeCheck(STALE, &two.set, &yes), ERROR_INVALID_HANDLE) && yes != 99);
+    observe("privileges-stale-result", yes);
     CloseHandle(client);
     DuplicateToken(own, SecurityAnonymous, &client);
     check("privileges-anonymous-level", FAILS(PrivilegeCheck(client, &two.set, &yes), ERROR_BAD_IMPERSONATION_LEVEL));
@@ -157,7 +170,7 @@ static void groups(HANDLE own, HANDLE query) {
     check("groups-enabled", AdjustTokenGroups(own, FALSE, &one, sizeof before, (void *)before, &need) &&
                                 ((TOKEN_GROUPS *)before)->GroupCount == 0);
     observe("groups-enabled-error", GetLastError());
-    observe("groups-previous-size", need);
+    check("groups-previous-size", need == sizeof(void *));
     one.Groups[0].Sid = &stranger;
     check("groups-stranger", AdjustTokenGroups(own, FALSE, &one, 0, NULL, NULL));
     observe("groups-stranger-error", GetLastError());
@@ -189,7 +202,10 @@ static void restricted(HANDLE own, HANDLE query) {
     check("restrict-off", CreateRestrictedToken(own, 0, 2, off, 1, gone, 0, NULL, &r) &&
                               group(r, &users) == SE_GROUP_USE_FOR_DENY_ONLY && has_privilege(own, 19) == 1 &&
                               has_privilege(r, 19) == 0 && has_privilege(r, 23) == 1 &&
-                              number(r, TokenType) == TokenPrimary && FAILS(IsTokenRestricted(r), 0));
+                              number(r, TokenType) == TokenPrimary);
+    // FALSE is an answer, and leaves the last error alone.
+    SetLastError(0xDEAD);
+    check("restrict-off-not-restricted", !IsTokenRestricted(r) && GetLastError() == 0xDEAD);
     // A deny-only group is not enabled again (Learn).
     TOKEN_GROUPS on = {1, {{&users, SE_GROUP_ENABLED}}};
     check("restrict-deny-only", FAILS(AdjustTokenGroups(r, FALSE, &on, 0, NULL, NULL), ERROR_CANT_ENABLE_DENY_ONLY));
@@ -216,11 +232,11 @@ static void restricted(HANDLE own, HANDLE query) {
     only[0].Attributes = SE_GROUP_ENABLED;
     check("restrict-attributes",
           FAILS(CreateRestrictedToken(own, 0, 0, NULL, 0, NULL, 1, only, &none), ERROR_INVALID_PARAMETER));
-    check("restrict-flags",
-          FAILS(CreateRestrictedToken(own, 0x100, 0, NULL, 0, NULL, 0, NULL, &none), ERROR_INVALID_PARAMETER));
+    // A flag that has no meaning is ignored.
+    check("restrict-flags", CreateRestrictedToken(own, 0x100, 0, NULL, 0, NULL, 0, NULL, &r) && CloseHandle(r));
     check("restrict-query-only",
           FAILS(CreateRestrictedToken(query, 0, 0, NULL, 0, NULL, 0, NULL, &none), ERROR_ACCESS_DENIED));
-    check("restrict-no-handle", none == (HANDLE)1);
+    no_handle("restrict-no-handle", none);
     LocalFree(sd);
     LocalFree(denied);
 }
@@ -268,7 +284,7 @@ static void by_type(HANDLE own) {
     check("list", AccessCheckByTypeResultList(sd, NULL, client, 3, list, 3, &map, (void *)set, &size, got, status) &&
                       status[1] == 0 && got[1] == 3 && status[0] && status[2]);
     observe("list-status", status[0]);
-    observe("list-granted", got[0]);
+    check("list-granted", got[0] == 1);
     status[0] = got[0] = 9;
     types[2].level = 3;
     check("list-no-tree",

@@ -146,8 +146,9 @@ pub(super) fn create(
 }
 
 /// `NtChangeProcessState` and `NtChangeThreadState`. The target must be the
-/// object's, and only a suspension of this object is resumed with it
-/// (inferred: `STATUS_INVALID_PARAMETER`, `STATUS_UNSUCCESSFUL`).
+/// object's, and only a suspension of this object is resumed with it. An
+/// action there is not does nothing to a thread, without an error (both run
+/// 51923981536, D1331); that it is refused for a process is inferred.
 pub(super) fn change(
     b: &NtLayer,
     ctx: &CallCtx,
@@ -178,13 +179,14 @@ pub(super) fn change(
             *held += 1;
             Ok(done)
         }
-        state_change::RESUME if *held == 0 => Err(NtStatus::UNSUCCESSFUL),
+        state_change::RESUME if *held == 0 => Err(NtStatus::INVALID_PARAMETER),
         state_change::RESUME => {
             resume(b, &s.target)?;
             *held -= 1;
             Ok(Done::Reply(NtReply::Status(NtStatus::SUCCESS)))
         }
-        _ => Err(NtStatus::INVALID_PARAMETER),
+        _ if process => Err(NtStatus::INVALID_PARAMETER),
+        _ => Ok(Done::Reply(NtReply::Status(NtStatus::SUCCESS))),
     }
 }
 

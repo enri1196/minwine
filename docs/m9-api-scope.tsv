@@ -529,10 +529,10 @@ advapi32.dll	NotifyServiceStatusChange	later	M11	partial	POST	post-M9	broad-api-
 advapi32.dll	NotifyServiceStatusChangeA	later	M11	partial	POST	post-M9	broad-api-p09-m11-post-m9	m11-breadth-p09-advapi32
 advapi32.dll	NotifyServiceStatusChangeW	later	M11	partial	POST	post-M9	broad-api-p09-m11-post-m9	m11-breadth-p09-advapi32
 advapi32.dll	NpGetUserName	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-advapi32.dll	ObjectCloseAuditAlarmA	later	M11	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
-advapi32.dll	ObjectCloseAuditAlarmW	later	M11	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
-advapi32.dll	ObjectDeleteAuditAlarmA	later	M11	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
-advapi32.dll	ObjectDeleteAuditAlarmW	later	M11	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
+advapi32.dll	ObjectCloseAuditAlarmA	later	M11	partial	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
+advapi32.dll	ObjectCloseAuditAlarmW	later	M11	partial	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
+advapi32.dll	ObjectDeleteAuditAlarmA	later	M11	partial	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
+advapi32.dll	ObjectDeleteAuditAlarmW	later	M11	partial	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
 advapi32.dll	ObjectOpenAuditAlarmA	later	M11	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
 advapi32.dll	ObjectOpenAuditAlarmW	later	M11	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
 advapi32.dll	ObjectPrivilegeAuditAlarmA	later	M11	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
@@ -5160,8 +5160,8 @@ api-ms-win-downlevel-advapi32-l1-1-0.dll	IsWellKnownSid	later	later	tested	POST	
 api-ms-win-downlevel-advapi32-l1-1-0.dll	MakeAbsoluteSD	later	later	tested	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
 api-ms-win-downlevel-advapi32-l1-1-0.dll	MakeSelfRelativeSD	later	later	tested	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
 api-ms-win-downlevel-advapi32-l1-1-0.dll	MapGenericMask	later	later	tested	POST	post-M9	import-gaps-m11-post-m9	m11-import-gaps
-api-ms-win-downlevel-advapi32-l1-1-0.dll	ObjectCloseAuditAlarmW	later	later	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
-api-ms-win-downlevel-advapi32-l1-1-0.dll	ObjectDeleteAuditAlarmW	later	later	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
+api-ms-win-downlevel-advapi32-l1-1-0.dll	ObjectCloseAuditAlarmW	later	later	partial	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
+api-ms-win-downlevel-advapi32-l1-1-0.dll	ObjectDeleteAuditAlarmW	later	later	partial	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
 api-ms-win-downlevel-advapi32-l1-1-0.dll	ObjectOpenAuditAlarmW	later	later	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
 api-ms-win-downlevel-advapi32-l1-1-0.dll	ObjectPrivilegeAuditAlarmW	later	later	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
 api-ms-win-downlevel-advapi32-l1-1-0.dll	OpenProcessToken	later	later	partial	POST	post-M9	notepadpp-handover-m10-post-m9	m10-notepadpp-handover
@@ -5911,8 +5911,8 @@ api-ms-win-security-base-l1-1-0.dll	IsWellKnownSid	later	later	tested	POST	post-
 api-ms-win-security-base-l1-1-0.dll	MakeAbsoluteSD	later	later	tested	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
 api-ms-win-security-base-l1-1-0.dll	MakeSelfRelativeSD	later	later	tested	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
 api-ms-win-security-base-l1-1-0.dll	MapGenericMask	later	later	tested	POST	post-M9	import-gaps-m11-post-m9	m11-import-gaps
-api-ms-win-security-base-l1-1-0.dll	ObjectCloseAuditAlarmW	later	later	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
-api-ms-win-security-base-l1-1-0.dll	ObjectDeleteAuditAlarmW	later	later	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
+api-ms-win-security-base-l1-1-0.dll	ObjectCloseAuditAlarmW	later	later	partial	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
+api-ms-win-security-base-l1-1-0.dll	ObjectDeleteAuditAlarmW	later	later	partial	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
 api-ms-win-security-base-l1-1-0.dll	ObjectOpenAuditAlarmW	later	later	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
 api-ms-win-security-base-l1-1-0.dll	ObjectPrivilegeAuditAlarmW	later	later	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
 api-ms-win-security-base-l1-1-0.dll	PrivilegeCheck	later	later	tested	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
@@ -12152,8 +12152,8 @@ kernelbase.dll	MultiByteToWideChar	core	M4	tested	POST	post-M9	tier-default-post
 kernelbase.dll	NeedCurrentDirectoryForExePathA	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	NeedCurrentDirectoryForExePathW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	NormalizeString	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
-kernelbase.dll	ObjectCloseAuditAlarmW	core	unplanned	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
-kernelbase.dll	ObjectDeleteAuditAlarmW	core	unplanned	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
+kernelbase.dll	ObjectCloseAuditAlarmW	core	unplanned	partial	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
+kernelbase.dll	ObjectDeleteAuditAlarmW	core	unplanned	partial	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
 kernelbase.dll	ObjectOpenAuditAlarmW	core	unplanned	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
 kernelbase.dll	ObjectPrivilegeAuditAlarmW	core	unplanned	stub	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
 kernelbase.dll	OfferVirtualMemory	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15505,7 +15505,7 @@ ntdll.dll	NtAccessCheckByTypeResultList	core	M11	partial	POST	post-M9	broad-api-
 ntdll.dll	NtAccessCheckByTypeResultListAndAuditAlarm	core	M11	stub	POST	post-M9	broad-api-p05-m11-post-m9	m11-breadth-p05-ntdll
 ntdll.dll	NtAccessCheckByTypeResultListAndAuditAlarmByHandle	core	M11	stub	POST	post-M9	broad-api-p05-m11-post-m9	m11-breadth-p05-ntdll
 ntdll.dll	NtAcquireCrossVmMutant	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtAcquireProcessActivityReference	core	M11	partial	POST	post-M9	broad-api-p05-m11-post-m9	m11-breadth-p05-ntdll
+ntdll.dll	NtAcquireProcessActivityReference	core	M11	stub	POST	post-M9	broad-api-p05-m11-post-m9	m11-breadth-p05-ntdll
 ntdll.dll	NtAddAtom	core	M11	tested	POST	post-M9	broad-api-p05-m11-post-m9	m11-breadth-p05-ntdll
 ntdll.dll	NtAddAtomEx	core	M11	partial	POST	post-M9	broad-api-p05-m11-post-m9	m11-breadth-p05-ntdll
 ntdll.dll	NtAddBootEntry	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17130,7 +17130,7 @@ ntdll.dll	ZwAccessCheckByTypeResultList	core	M11	partial	POST	post-M9	broad-api-
 ntdll.dll	ZwAccessCheckByTypeResultListAndAuditAlarm	core	M11	stub	POST	post-M9	broad-api-p05-m11-post-m9	m11-breadth-p05-ntdll
 ntdll.dll	ZwAccessCheckByTypeResultListAndAuditAlarmByHandle	core	M11	stub	POST	post-M9	broad-api-p05-m11-post-m9	m11-breadth-p05-ntdll
 ntdll.dll	ZwAcquireCrossVmMutant	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwAcquireProcessActivityReference	core	M11	partial	POST	post-M9	broad-api-p05-m11-post-m9	m11-breadth-p05-ntdll
+ntdll.dll	ZwAcquireProcessActivityReference	core	M11	stub	POST	post-M9	broad-api-p05-m11-post-m9	m11-breadth-p05-ntdll
 ntdll.dll	ZwAddAtom	core	M11	tested	POST	post-M9	broad-api-p05-m11-post-m9	m11-breadth-p05-ntdll
 ntdll.dll	ZwAddAtomEx	core	M11	partial	POST	post-M9	broad-api-p05-m11-post-m9	m11-breadth-p05-ntdll
 ntdll.dll	ZwAddBootEntry	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked

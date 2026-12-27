@@ -132,14 +132,15 @@ pub extern "system" fn ConvertSecurityDescriptorToStringSecurityDescriptorW(
     let domain = crate::account::machine_domain();
     let domain = domain.as_ref().map(|d| &d.0[..d.1]);
     let mut units = 0usize;
-    let reported = match rtl::sddl::format(bytes, info, domain, &mut |_| units += 1) {
+    let Some(mut words) = crate::condition::Words::new(bytes.len()) else { return fail(ERROR_NOT_ENOUGH_MEMORY) };
+    let reported = match rtl::sddl::format(bytes, info, domain, &mut words, &mut |_| units += 1) {
         Ok(n) => n,
         Err(e) => return fail(e.win32()),
     };
     let Some(block) = LocalBlock::new(2 * (units as u64 + 1)) else { return fail(ERROR_NOT_ENOUGH_MEMORY) };
     let dst = GuestPtr::<u16>::new(block.addr());
     let mut at = 0;
-    let _ = rtl::sddl::format(bytes, info, domain, &mut |u| {
+    let _ = rtl::sddl::format(bytes, info, domain, &mut words, &mut |u| {
         dst.add(at).write(u);
         at += 1;
     });

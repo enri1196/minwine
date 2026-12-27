@@ -12,13 +12,16 @@ pub const DENY_ACCESS: u32 = 3;
 pub const SET_AUDIT_SUCCESS: u32 = 5;
 pub const SET_AUDIT_FAILURE: u32 = 6;
 
+/// What [`effective`] and [`audited`] refuse a list with:
+/// `ERROR_INVALID_ACL`, `ERROR_UNKNOWN_PROPERTY`.
+const INVALID_ACL: u32 = 1336;
+const UNKNOWN_PROPERTY: u32 = 1608;
+
 const INHERIT_ONLY: u8 = 0x08;
 /// `INHERITED_ACE`.
 const INHERITED: u8 = 0x10;
 
-/// What an entry does. The callback forms count with the plain ones where
-/// only the entry is described; where rights are worked out,
-/// [`crate::access::effect`] says what they do.
+/// What an entry does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Does {
     Allow,
@@ -26,14 +29,11 @@ enum Does {
     Audit,
 }
 
-fn does(ty: u8, callbacks: bool) -> Option<Does> {
+fn does(ty: u8) -> Option<Does> {
     match ty {
         acl::ACCESS_ALLOWED_ACE_TYPE | acl::ALLOWED_OBJECT => Some(Does::Allow),
         acl::ACCESS_DENIED | acl::DENIED_OBJECT => Some(Does::Deny),
         acl::SYSTEM_AUDIT | acl::AUDIT_OBJECT => Some(Does::Audit),
-        0x09 | 0x0B if callbacks => Some(Does::Allow),
-        0x0A | 0x0C if callbacks => Some(Does::Deny),
-        acl::AUDIT_CALLBACK | acl::AUDIT_CALLBACK_OBJECT if callbacks => Some(Does::Audit),
         _ => None,
     }
 }
@@ -66,18 +66,21 @@ pub struct Explicit<'a> {
     pub sid: &'a [u8],
 }
 
-/// The entries of `acl` in order. An audit entry for both successes and
-/// failures is described twice, as `ACCESS_MODE` holds one of them
-/// (inferred); entries that allow, deny and audit nothing (a mandatory
-/// label) are left out.
+/// The explicit entries of `acl` in order: the inherited ones are left out.
+/// An audit entry for both successes and failures is described twice. A list
+/// with a conditional entry is `ERROR_INVALID_PARAMETER` (all observed in run
+/// 51923981536, D1331); so is a malformed one (inferred: the run shows that it
+/// is not `ERROR_INVALID_ACL`). Entries that allow, deny and audit nothing (a
+/// mandatory label) are left out (inferred).
 pub fn explicit(bytes: &[u8]) -> Result<impl Iterator<Item = Explicit<'_>> + Clone, Error> {
-    if !acl::valid(bytes) {
-        return Err(Error::InvalidAcl);
+    if !acl::valid(bytes) || any(bytes, |ace| is_callback(ace[0])) {
+        return Err(Error::InvalidParameter);
     }
-    Ok(acl::entries(bytes).filter_map(Result::ok).flat_map(|(_, ace)| {
+    let own = |ace: &&[u8]| ace[1] & INHERITED == 0;
+    Ok(acl::entries(bytes).filter_map(Result::ok).map(|(_, ace)| ace).filter(own).flat_map(|ace| {
         let (ty, flags) = (ace[0], ace[1]);
         let audits = |bit: u32| u32::from(flags) & bit != 0;
-        let modes = match does(ty, true) {
+        let modes = match does(ty) {
             Some(Does::Allow) => [Some(GRANT_ACCESS), None],
             Some(Does::Deny) => [Some(DENY_ACCESS), None],
             Some(Does::Audit) => [
@@ -98,55 +101,80 @@ pub fn explicit(bytes: &[u8]) -> Result<impl Iterator<Item = Explicit<'_>> + Clo
     }))
 }
 
-/// The entries that say something about the object itself and of a trustee
-/// `holds` accepts: not the inherit-only ones. Those that allow and deny
-/// are `AccessCheck`'s (D1282); an audit entry with a condition, or for one
-/// of the object's properties, is left out (inferred).
+/// Is one of the entries such a one?
+fn any(bytes: &[u8], is: impl Fn(&[u8]) -> bool) -> bool {
+    acl::entries(bytes).filter_map(Result::ok).any(|(_, ace)| is(ace))
+}
+
+/// An entry with a condition or an application's data after its SID.
+fn is_callback(ty: u8) -> bool {
+    matches!(ty, 0x09..=0x10)
+}
+
+/// The place of an entry in the canonical order: explicit deny entries,
+/// explicit allow entries, inherited ones (Learn's "Order of ACEs in a
+/// DACL").
+pub(crate) fn rank(ty: u8, flags: u8) -> u8 {
+    match does(ty) {
+        _ if flags & INHERITED != 0 => 2,
+        Some(Does::Deny) => 0,
+        _ => 1,
+    }
+}
+
+/// The entries that are for the object itself and for a trustee `holds`
+/// accepts: not the inherit-only ones.
 fn applying<'a>(
     bytes: &'a [u8],
     holds: &'a dyn Fn(&[u8]) -> bool,
-) -> Result<impl Iterator<Item = (Does, u8, u32)> + 'a, Error> {
-    if !acl::valid(bytes) {
-        return Err(Error::InvalidAcl);
-    }
-    Ok(acl::entries(bytes).filter_map(Result::ok).filter_map(move |(_, ace)| {
-        let property = || objects(ace).is_some_and(|(flags, ..)| flags & acl::OBJECT_TYPE_PRESENT != 0);
-        let what = match crate::access::effect(ace) {
-            Some(true) => Does::Allow,
-            Some(false) => Does::Deny,
-            None => does(ace[0], false).filter(|&d| d == Does::Audit && !property())?,
-        };
+) -> impl Iterator<Item = (Option<Does>, u32, u32)> + 'a {
+    acl::entries(bytes).filter_map(Result::ok).filter_map(move |(_, ace)| {
         let applies = ace[1] & INHERIT_ONLY == 0 && holds(acl::sid_of(ace)?);
-        applies.then(|| (what, ace[1], mask(ace)))
-    }))
+        applies.then(|| (does(ace[0]), ace[1].into(), mask(ace)))
+    })
 }
 
 /// The rights the ACL grants a trustee who is, or is a member of, the SIDs
-/// `holds` accepts: each right as the first entry for it says. An inherited
-/// access-denied entry anywhere is `ERROR_INVALID_ACL` (Learn).
-pub fn effective(bytes: &[u8], holds: &dyn Fn(&[u8]) -> bool) -> Result<u32, Error> {
-    let inherited_deny = |ace: &[u8]| does(ace[0], true) == Some(Does::Deny) && ace[1] & INHERITED != 0;
-    if acl::entries(bytes).filter_map(Result::ok).any(|(_, ace)| inherited_deny(ace)) {
-        return Err(Error::InvalidAcl);
+/// `holds` accepts: each right as the first entry for it says. A list out of
+/// the canonical order, or with an entry that is conditional or audits, is
+/// `ERROR_INVALID_ACL`, one with an object entry `ERROR_UNKNOWN_PROPERTY`; an
+/// inherited access-denied entry, which Learn says is refused, is not (run
+/// 51923981536, D1331). What is inside the inherited entries is not ordered
+/// (inferred: each ancestor's are in the order of their own).
+pub fn effective(bytes: &[u8], holds: &dyn Fn(&[u8]) -> bool) -> Result<u32, u32> {
+    let ranks = || acl::entries(bytes).filter_map(Result::ok).map(|(_, ace)| rank(ace[0], ace[1]));
+    let grants = |ace: &[u8]| matches!(does(ace[0]), Some(Does::Allow | Does::Deny));
+    if !acl::valid(bytes) || !ranks().is_sorted() || any(bytes, |ace| !grants(ace)) {
+        return Err(INVALID_ACL);
+    }
+    if any(bytes, |ace| acl::is_object(ace[0])) {
+        return Err(UNKNOWN_PROPERTY);
     }
     let (mut granted, mut denied) = (0, 0);
-    for (what, _, mask) in applying(bytes, holds)? {
+    for (what, _, mask) in applying(bytes, holds) {
         match what {
-            Does::Allow => granted |= mask & !denied,
-            Does::Deny => denied |= mask & !granted,
-            Does::Audit => {}
+            Some(Does::Allow) => granted |= mask & !denied,
+            _ => denied |= mask & !granted,
         }
     }
     Ok(granted)
 }
 
-/// The rights whose use, and whose refused use, by that trustee is audited.
-pub fn audited(bytes: &[u8], holds: &dyn Fn(&[u8]) -> bool) -> Result<(u32, u32), Error> {
+/// The rights whose use, and whose refused use, by that trustee is audited. A
+/// list with an entry that does not audit is `ERROR_INVALID_ACL`. An entry
+/// that audits both outcomes counted for neither in run 51923981536 (D1331);
+/// that one for a single outcome counts is Learn's word, that an object
+/// entry's rights are left out is inferred.
+pub fn audited(bytes: &[u8], holds: &dyn Fn(&[u8]) -> bool) -> Result<(u32, u32), u32> {
+    if !acl::valid(bytes) || any(bytes, |ace| does(ace[0]) != Some(Does::Audit)) {
+        return Err(INVALID_ACL);
+    }
     let (mut success, mut failure) = (0, 0);
-    for (what, flags, mask) in applying(bytes, holds)? {
-        if what == Does::Audit {
-            success |= if u32::from(flags) & acl::AUDIT_SUCCESS != 0 { mask } else { 0 };
-            failure |= if u32::from(flags) & acl::AUDIT_FAILURE != 0 { mask } else { 0 };
+    for (_, flags, mask) in applying(bytes, holds) {
+        match (flags & acl::AUDIT_SUCCESS != 0, flags & acl::AUDIT_FAILURE != 0) {
+            (true, false) => success |= mask,
+            (false, true) => failure |= mask,
+            _ => {}
         }
     }
     Ok((success, failure))
@@ -263,16 +291,17 @@ mod tests {
         middle.extend([0xAB; 16]);
         let b = acl_of(&[
             ace(1, 0, 0x2, &[], &user()),
-            ace(0, 0x13, 0x1F, &[], &who),
+            ace(0, 0x03, 0x1F, &[], &who),
             ace(0x11, 0, 1, &[], &sid(16, &[0x2000])),
             ace(2, 0xC0, 0x4, &[], &who),
             ace(5, 0, 0x100, &middle, &who),
+            ace(0, 0x10, 0x8, &[], &who),
         ]);
         let all: Vec<_> = explicit(&b).unwrap().map(|e| (e.mode, e.mask, e.inheritance, e.objects)).collect();
         let object = Some((2, [0; 16], [0xAB; 16]));
         let want = [
             (DENY_ACCESS, 0x2, 0, None),
-            (GRANT_ACCESS, 0x1F, 0x13, None),
+            (GRANT_ACCESS, 0x1F, 0x03, None),
             (SET_AUDIT_SUCCESS, 0x4, 0, None),
             (SET_AUDIT_FAILURE, 0x4, 0, None),
             (GRANT_ACCESS, 0x100, 0, object),
@@ -286,10 +315,10 @@ mod tests {
         let mut long = b.clone();
         long[10] = 0xFF;
         for bad in [&short[..], &long[..], &b[..6], &[]] {
-            assert!(explicit(bad).is_err());
-            assert_eq!(effective(bad, &|_| true), Err(Error::InvalidAcl));
-            assert_eq!(audited(bad, &|_| true), Err(Error::InvalidAcl));
+            assert_eq!(explicit(bad).err(), Some(Error::InvalidParameter));
+            assert_eq!((effective(bad, &|_| true), audited(bad, &|_| true)), (Err(1336), Err(1336)));
         }
+        assert_eq!(explicit(&acl_of(&[ace(9, 0, 1, &[], &who)])).err(), Some(Error::InvalidParameter));
     }
 
     #[test]
@@ -297,26 +326,26 @@ mod tests {
         let (u, who) = (user(), sid(1, EVERYONE));
         let of = |t: Vec<u8>, b: &[u8]| effective(b, &|s| is_member(&t, s, &user()));
         let b = acl_of(&[
+            ace(1, 0, 0x2, &[], &u),
             ace(0, 0, 0x1, &[], &who),
-            ace(1, 0, 0x3, &[], &u),
             ace(0, 0, 0x6, &[], &sid(5, &[32, 545])),
             ace(0, 0x0B, 0x80, &[], &u),
-            ace(9, 0, 0x100, &[], &u),
+            ace(1, 0x10, 0x9, &[], &u),
+            ace(0, 0x10, 0x18, &[], &u),
         ]);
-        assert_eq!(of(u.clone(), &b), Ok(0x5));
+        assert_eq!(of(u.clone(), &b), Ok(0x15));
         assert_eq!(of(who.clone(), &b), Ok(0x1));
         assert_eq!(of(sid(5, &[18]), &b), Ok(0));
-        // A condition is not worked out: its deny entry denies (9 above did
-        // not grant). An object type is that of a property: the same.
-        let all = || ace(0, 0, 0xFF, &[], &u);
-        assert_eq!(of(u.clone(), &acl_of(&[ace(0x0A, 0, 0x2, &[], &who), all()])), Ok(0xFD));
-        let typed = [&[1, 0, 0, 0][..], &[0xCD; 16]].concat();
-        for ty in [0x06, 0x0C] {
-            assert_eq!(of(u.clone(), &acl_of(&[ace(ty, 0, 0x4, &typed, &u), all()])), Ok(0xFB));
+        // Out of order, explicit after inherited, a condition, an audit.
+        let of_types = |entries: &[(u8, u8)]| {
+            let middle = |ty| if acl::is_object(ty) { [0u8; 4].to_vec() } else { Vec::new() };
+            let aces: Vec<_> = entries.iter().map(|&(ty, flags)| ace(ty, flags, 1, &middle(ty), &who)).collect();
+            of(who.clone(), &acl_of(&aces))
+        };
+        for bad in [&[(0, 0), (1, 0)][..], &[(0, 0x10), (1, 0)], &[(9, 0)], &[(0x0A, 0)], &[(2, 0x40)]] {
+            assert_eq!(of_types(bad), Err(1336), "{bad:?}");
         }
-        assert_eq!(of(u.clone(), &acl_of(&[ace(0x05, 0, 0x4, &typed, &u)])), Ok(0));
-        assert_eq!(of(u.clone(), &acl_of(&[ace(0x05, 0, 0x4, &[0; 4], &u)])), Ok(0x4));
-        assert_eq!(of(u, &acl_of(&[ace(1, 0x10, 1, &[], &sid(5, &[18]))])), Err(Error::InvalidAcl));
+        assert_eq!((of_types(&[(5, 0)]), of_types(&[(6, 0)])), (Err(1608), Err(1608)));
     }
 
     #[test]
@@ -326,11 +355,11 @@ mod tests {
             ace(2, 0x40, 0x1, &[], &who),
             ace(2, 0x80, 0x2, &[], &user()),
             ace(2, 0xC0, 0x4, &[], &user()),
-            ace(2, 0xC8, 0x8, &[], &user()),
-            ace(0, 0, 0x10, &[], &user()),
+            ace(2, 0x48, 0x8, &[], &user()),
         ]);
-        assert_eq!(audited(&b, &|s| is_member(&user(), s, &user())), Ok((0x5, 0x6)));
+        assert_eq!(audited(&b, &|s| is_member(&user(), s, &user())), Ok((0x1, 0x2)));
         assert_eq!(audited(&b, &|s| is_member(&who, s, &user())), Ok((0x1, 0)));
+        assert_eq!(audited(&acl_of(&[ace(0, 0, 0x10, &[], &who)]), &|_| true), Err(1336));
     }
 
     #[test]

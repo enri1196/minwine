@@ -196,17 +196,18 @@ pub extern "system" fn RtlAddCompoundAce(p: Ptr, revision: u32, kind: u8, mask: 
 
 /// The mandatory label's entry: the argument order is phnt's. The type must
 /// be the label's, the SID one of authority 16, the mask of the three
-/// `SYSTEM_MANDATORY_LABEL_NO_*_UP` bits.
+/// `SYSTEM_MANDATORY_LABEL_NO_*_UP` bits. The SID is read last: a wrong type
+/// or mask with a SID that is none is refused, not a fault (D1331).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAddMandatoryAce(p: Ptr, revision: u32, flags: u32, s: Ptr, ty: u8, mask: u32) -> u32 {
-    let label = match checked(wide(s)) {
-        Err(e) => return e.status(),
-        Ok(s) => rtl::sid::label_level(s).is_some(),
-    };
-    if !label || ty != acl::MANDATORY_LABEL || mask & !acl::LABEL_MASK != 0 {
+    if ty != acl::MANDATORY_LABEL || mask & !acl::LABEL_MASK != 0 {
         return NtStatus::INVALID_PARAMETER.0;
     }
-    plain(p, revision, ty, (flags, 0), mask, s)
+    match checked(wide(s)) {
+        Err(e) => e.status(),
+        Ok(sid) if rtl::sid::label_level(sid).is_none() => NtStatus::INVALID_PARAMETER.0,
+        Ok(_) => plain(p, revision, ty, (flags, 0), mask, s),
+    }
 }
 
 /// The access filter's entry (type 0x15): `buffer`, the condition, follows

@@ -9,9 +9,7 @@ use nt_abi::base::BaseRequest;
 use nt_abi::{NtReply, Output};
 use nt_types::file::OBJ_VALID_ATTRIBUTES;
 use nt_types::file::access::DELETE;
-use nt_types::sync::{
-    Mapping, activity_reference, directory, memory_reserve, session as sn, state_change, symbolic_link,
-};
+use nt_types::sync::{Mapping, directory, memory_reserve, session as sn, state_change, symbolic_link};
 use nt_types::{Handle, NtStatus};
 
 use crate::waits::new_entry;
@@ -40,8 +38,6 @@ pub enum BaseObject {
     Reserve(Reserve),
     /// The session.
     Session,
-    /// A process activity reference.
-    Activity,
 }
 
 impl BaseObject {
@@ -55,7 +51,6 @@ impl BaseObject {
             BaseObject::Reserve(Reserve(Backs::Apc(_))) => "UserApcReserve",
             BaseObject::Reserve(_) => "IoCompletionReserve",
             BaseObject::Session => "Session",
-            BaseObject::Activity => "ActivityReference",
         }
     }
 
@@ -74,7 +69,7 @@ impl BaseObject {
             BaseObject::Directory(d) if !d.named() => "",
             BaseObject::Directory(_) | BaseObject::Link(_) => self.path().unwrap_or_default(),
             BaseObject::Session => session::NAME,
-            BaseObject::StateChange(_) | BaseObject::Reserve(_) | BaseObject::Activity => "",
+            BaseObject::StateChange(_) | BaseObject::Reserve(_) => "",
         }
     }
 
@@ -99,7 +94,6 @@ impl BaseObject {
             BaseObject::StateChange(_) => &state_change::MAPPING,
             BaseObject::Reserve(_) => &memory_reserve::MAPPING,
             BaseObject::Session => &sn::MAPPING,
-            BaseObject::Activity => &activity_reference::MAPPING,
         }
     }
 }
@@ -138,7 +132,7 @@ pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: BaseRequest) -> Result
         }
         BaseRequest::OpenSession { handle_out, access, object } => session::open(b, handle_out, access, &object),
         BaseRequest::NotifySession { session, payload } => session::notify(b, session, payload),
-        BaseRequest::AcquireActivity { handle_out, process, kind } => session::activity(b, handle_out, process, kind),
+        BaseRequest::AcquireActivity { kind, .. } => Err(session::activity(kind)),
         BaseRequest::SetEa { file, io_status, list } => ea::set(b, file, io_status, &list),
         BaseRequest::SuspendProcess { process, resume } => return suspend::process(b, ctx, process, resume),
         BaseRequest::ChangeState { process, state_change, target, action } => {

@@ -1,7 +1,6 @@
 //! Reserve objects, sections made larger, the session and activity references
 //! (D1301).
 
-use super::super::m9_process::{kid, reap};
 use super::*;
 use crate::threads::UserApc;
 use nt_types::section as s;
@@ -213,7 +212,7 @@ fn the_session_is_looked_at_only() {
     for (h, payload, want) in [
         (h, 0, NtStatus::ACCESS_DENIED),
         (h, 0x100, NtStatus::ACCESS_DENIED),
-        (STALE, 0x101, NtStatus::INVALID_PARAMETER),
+        (STALE, 0x101, NtStatus::INVALID_PARAMETER_6),
         (STALE, 0, NtStatus::INVALID_HANDLE),
         (e, 0, NtStatus::OBJECT_TYPE_MISMATCH),
         (ME, 0, NtStatus::OBJECT_TYPE_MISMATCH),
@@ -223,24 +222,12 @@ fn the_session_is_looked_at_only() {
 }
 
 #[test]
-fn an_activity_reference_needs_its_process() {
+fn an_activity_reference_is_refused() {
     let mut t = T::new("p05-activity");
     let nr = Sysno::NtAcquireProcessActivityReference;
-    t.new_handle(nr, &[OUT, ME, 0]);
-    let (c, ph, th) = t.insert(kid("exit 0", 132, true));
-    let h = t.new_handle(nr, &[OUT, ph.0, 0]);
-    assert_eq!(t.nt(Sysno::NtClose, &[h]), NtStatus::SUCCESS);
-    let weak = t.dup_with(ph, 0x1000);
-    for (h, kind, want) in [
-        (ME, 1, NtStatus::INVALID_PARAMETER),
-        (weak.0, 0, NtStatus::ACCESS_DENIED),
-        (th.0, 0, NtStatus::OBJECT_TYPE_MISMATCH),
-        (MY_THREAD, 0, NtStatus::OBJECT_TYPE_MISMATCH),
-        (STALE, 0, NtStatus::INVALID_HANDLE),
-    ] {
-        assert_eq!(t.nt(nr, &[OUT, h, kind]), want, "{h:x}");
+    for h in [ME, MY_THREAD, STALE] {
+        assert_eq!(t.nt(nr, &[OUT, h, 0]), NtStatus::ACCESS_DENIED, "{h:x}");
+        assert_eq!(t.nt(nr, &[OUT, h, 1]), NtStatus::INVALID_PARAMETER_3, "{h:x}");
     }
     assert_eq!(t.nt(nr, &[0, ME, 0]), NtStatus::ACCESS_VIOLATION);
-    c.terminate(1).unwrap();
-    reap(&c);
 }

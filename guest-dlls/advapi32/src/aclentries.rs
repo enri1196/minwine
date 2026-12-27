@@ -8,7 +8,7 @@ use nt_types::{Ptr, narrow, wide};
 use rtl::aclinfo::{self, Explicit};
 use rtl::secdesc::Sid;
 
-use crate::account::full_name;
+use crate::account::{FULL_NAME, full_name};
 use crate::ansi::to_ansi;
 use crate::imports::LocalBlock;
 use crate::security::{current_user, relative_copy, trustee_sid};
@@ -39,11 +39,12 @@ enum Named {
 }
 
 /// The name of `sid` at `out` (0: only measured), and its size in bytes with
-/// the NUL; `ERROR_NONE_MAPPED` for a SID without one.
+/// the NUL. A SID without a name is no error (run 51923981536, D1331); that
+/// its string stands for the name is inferred.
 fn put_name(sid: &[u8], how: Named, out: u64) -> Result<u32, u32> {
     let mut s: Sid = ([0; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)], sid.len());
     s.0.get_mut(..sid.len()).ok_or(NONE_MAPPED)?.copy_from_slice(sid);
-    let (mut name, len) = full_name(&s).ok_or(NONE_MAPPED)?;
+    let (mut name, len) = full_name(&s).or_else(|| text_of(sid)).ok_or(NONE_MAPPED)?;
     if how == Named::Ansi {
         let need = to_ansi(addr_of(&mut name), 0, 0);
         return Ok(if out == 0 { need } else { to_ansi(addr_of(&mut name), out, need) });
@@ -53,6 +54,20 @@ fn put_name(sid: &[u8], how: Named, out: u64) -> Result<u32, u32> {
         ptr::copy(out, addr_of(&mut name), bytes.into());
     }
     Ok(bytes)
+}
+
+/// The string of `sid`.
+fn text_of(sid: &[u8]) -> Option<([u16; FULL_NAME], usize)> {
+    let (mut out, mut n) = ([0; FULL_NAME], 0);
+    rtl::sidstr::format(sid, &mut |u| {
+        // The last one stays the NUL.
+        if n + 1 < FULL_NAME {
+            out[n] = u;
+            n += 1;
+        }
+    })
+    .ok()?;
+    Some((out, n))
 }
 
 /// The SID, or its name, that an entry's trustee points to.
@@ -148,7 +163,7 @@ fn rights<T>(
     acl: Ptr,
     trustee: Ptr,
     unicode: bool,
-    f: impl FnOnce(&[u8], &dyn Fn(&[u8]) -> bool) -> Result<T, rtl::acl::Error>,
+    f: impl FnOnce(&[u8], &dyn Fn(&[u8]) -> bool) -> Result<T, u32>,
 ) -> Result<T, u32> {
     if acl == 0 || trustee == 0 {
         return Err(INVALID_PARAMETER);
@@ -157,7 +172,7 @@ fn rights<T>(
     let sid = trustee_sid(wide(t.multiple_trustee), t.trustee_form, wide(t.name), unicode)?;
     let user = current_user().ok_or(NONE_MAPPED)?;
     let holds = |s: &[u8]| aclinfo::is_member(&sid.0[..sid.1], s, &user.0[..user.1]);
-    f(acl_at(wide(acl))?, &holds).map_err(rtl::acl::Error::win32)
+    f(acl_at(wide(acl))?, &holds)
 }
 
 fn effective(acl: Ptr, trustee: Ptr, access: Ptr, unicode: bool) -> u32 {
@@ -211,8 +226,7 @@ fn named_trustee(sid: &[u8], how: Named) -> Result<LocalBlock, u32> {
 }
 
 /// Nothing is stored unless every part asked for was found. A part the
-/// descriptor lacks is NULL (inferred), a SID without a name
-/// `ERROR_NONE_MAPPED` (inferred). The object types of an object entry have
+/// descriptor lacks is NULL (inferred). The object types of an object entry have
 /// no place in the name form Learn gives, and are dropped.
 #[allow(clippy::too_many_arguments)]
 fn parts(owner: Ptr, group: Ptr, n: Ptr, access: Ptr, audit_n: Ptr, audit: Ptr, sd: Ptr, how: Named) -> u32 {

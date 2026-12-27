@@ -87,13 +87,15 @@ static void lists_and_sids(void) {
                                   a->AclRevision == ACL_REVISION_DS && a->AceCount == 1);
     a->AclRevision = 9;
     SetLastError(0xDEAD);
-    check("invalid-acl", !IsValidAcl(a) && GetLastError() == 0xDEAD);
+    // Learn: no extended error information; run 51923981536 (D1331) had some.
+    check("invalid-acl", !IsValidAcl(a) && GetLastError() != 0xDEAD);
+    observe("invalid-acl-error", GetLastError());
     a->AclRevision = ACL_REVISION;
     a->AceCount = 9;
     ace = &fails;
     SetLastError(0);
     check("free-of-invalid", !FindFirstFreeAce(a, &ace) && !ace);
-    observe("free-of-invalid-error", GetLastError());
+    check("free-of-invalid-error", GetLastError() == ERROR_INVALID_ACL);
 
     check("domain-builtin", EqualDomainSid(&admins, &users, &same) && same == TRUE);
     check("domain-mixed", EqualDomainSid(&admins, &user, &same) && same == FALSE);
@@ -139,7 +141,8 @@ static void descriptors(void) {
           FAILS(SetSecurityDescriptorControl(&sd, SE_DACL_PRESENT, SE_DACL_PRESENT), ERROR_INVALID_PARAMETER));
     sd.Revision = 5;
     SetLastError(0xDEAD);
-    check("invalid-descriptor", !IsValidSecurityDescriptor(&sd) && GetLastError() == 0xDEAD);
+    check("invalid-descriptor", !IsValidSecurityDescriptor(&sd) && GetLastError() != 0xDEAD);
+    observe("invalid-descriptor-error", GetLastError());
     check("control-revision",
           FAILS(GetSecurityDescriptorControl(&sd, &control, &revision), ERROR_UNKNOWN_REVISION) && revision == 5);
     PSECURITY_DESCRIPTOR rel = parse(L"O:SYG:BAD:(A;;0x3;;;WD)");
@@ -211,6 +214,7 @@ static void files_and_objects(void) {
     links_allowed(0);
     SetFileSecurityW(name, DACL_SECURITY_INFORMATION, sd);
     SetLastError(0);
+    // It succeeds on Windows; minwine has nowhere to keep a link's own.
     observe("link-set", SetFileSecurityW(link, DACL_SECURITY_INFORMATION, other));
     observe("link-set-error", GetLastError());
     check("link-target-kept", GetFileSecurityW(name, DACL_SECURITY_INFORMATION, room, sizeof room, &n) &&
@@ -232,17 +236,19 @@ static DWORD level_of(HANDLE t) {
 static void tokens(void) {
     HANDLE primary = NULL, own = NULL, low = NULL, now = NULL, me = GetCurrentThread();
     OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &primary);
-    check("restricted-no", FAILS(IsTokenRestricted(primary), 0));
+    check("restricted-no", FAILS(IsTokenRestricted(primary), 0xDEAD));
     check("restricted-bad-handle", FAILS(IsTokenRestricted((HANDLE)0x7770), ERROR_INVALID_HANDLE));
     check("impersonate-no-duplicate", FAILS(ImpersonateLoggedOnUser(primary), ERROR_ACCESS_DENIED));
-    check("thread-primary", FAILS(SetThreadToken(NULL, primary), ERROR_BAD_TOKEN_TYPE) ||
-                                GetLastError() == ERROR_ACCESS_DENIED);
+    check("thread-primary", FAILS(SetThreadToken(NULL, primary), ERROR_ACCESS_DENIED));
     ImpersonateSelf(SecurityIdentification);
     OpenThreadToken(me, TOKEN_QUERY | TOKEN_IMPERSONATE, TRUE, &low);
     RevertToSelf();
-    SetLastError(0);
-    check("impersonate-low", !ImpersonateLoggedOnUser(low));
-    observe("impersonate-low-error", GetLastError());
+    // Given to the thread as it is (that run). A thread that identifies only
+    // cannot open its process, so it ends before the next part.
+    check("impersonate-low", ImpersonateLoggedOnUser(low) && OpenThreadToken(me, TOKEN_QUERY, TRUE, &now) &&
+                                 level_of(now) == SecurityIdentification);
+    CloseHandle(now);
+    RevertToSelf();
     ImpersonateSelf(SecurityImpersonation);
     OpenThreadToken(me, TOKEN_QUERY | TOKEN_IMPERSONATE, TRUE, &own);
     RevertToSelf();
@@ -317,10 +323,11 @@ static void audits(void) {
                                ERROR_PRIVILEGE_NOT_HELD));
     check("audit-check-type", FAILS(AccessCheckByTypeAndAuditAlarmW(server, &id, type, name, sd, NULL, 1, AuditEventObjectAccess, 0, NULL, 0, &mapping, FALSE, &granted, &status, &on_close),
                                     ERROR_PRIVILEGE_NOT_HELD));
+    // Without types (that run).
     check("audit-check-list", FAILS(AccessCheckByTypeResultListAndAuditAlarmW(server, &id, type, name, sd, NULL, 1, AuditEventObjectAccess, 0, NULL, 0, &mapping, FALSE, &granted, (DWORD *)&status, &on_close),
-                                    ERROR_PRIVILEGE_NOT_HELD));
+                                    ERROR_INVALID_PARAMETER));
     check("audit-check-handle", FAILS(AccessCheckByTypeResultListAndAuditAlarmByHandleW(server, &id, token, type, name, sd, NULL, 1, AuditEventObjectAccess, 0, NULL, 0, &mapping, FALSE, &granted, (DWORD *)&status, &on_close),
-                                      ERROR_PRIVILEGE_NOT_HELD));
+                                      ERROR_INVALID_PARAMETER));
     check("audit-open", FAILS(ObjectOpenAuditAlarmW(server, &id, type, name, sd, token, 1, 1, NULL, FALSE, TRUE, &on_close),
                               ERROR_PRIVILEGE_NOT_HELD));
     check("audit-close", FAILS(ObjectCloseAuditAlarmW(server, &id, TRUE), ERROR_PRIVILEGE_NOT_HELD));

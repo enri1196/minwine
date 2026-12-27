@@ -237,7 +237,7 @@ fn a_server_impersonates_the_client_it_has_read_from() {
     let imp = pipe::FSCTL_PIPE_IMPERSONATE;
     let level = |t: &T| crate::threads::impersonation(&t.b, &CTX, Handle::CURRENT_THREAD, 0).unwrap().map(|t| t.kind);
     let (_, s) = t.server("p", dup(1));
-    assert_eq!(t.fsctl(s, imp, &[], 0), NtStatus::PIPE_LISTENING, "no client");
+    assert_eq!(t.fsctl(s, imp, &[], 0), NtStatus::CANNOT_IMPERSONATE, "no client");
     let (_, c) = t.client("p", RW, SYNC);
     assert_eq!(t.fsctl(c, imp, &[], 0), NtStatus::ILLEGAL_FUNCTION, "a client end");
     assert_eq!(t.write(c, b"abc", None), NtStatus::SUCCESS);

@@ -1,6 +1,7 @@
 # M11, D1301 (tests/guest-progs/m11_b_p05_files.c): the extended
 # attributes of a file and sections made larger.
 # Self-checking, no goldens: it must exit 0 (D49).
+# Corrected by native run 51923981536 (docs/m11-evidence/base-api-waves/r1, D1331).
 exe = m11_b_p05_files.exe
 since = M11
 oracle = no

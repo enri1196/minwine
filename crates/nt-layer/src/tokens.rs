@@ -726,13 +726,15 @@ fn default_dacl(user_sid: &[u8]) -> Vec<u8> {
 }
 
 /// The token to impersonate with, for `ThreadImpersonationToken` (D909): the
-/// handle needs `TOKEN_IMPERSONATE`; a primary token is
-/// `STATUS_BAD_TOKEN_TYPE` (Learn's `SetThreadToken`).
+/// handle needs `TOKEN_IMPERSONATE`, asked for first (run 51923981536, D1331);
+/// a primary token is `STATUS_BAD_TOKEN_TYPE` (Learn's `SetThreadToken`).
 pub(crate) fn to_impersonate(b: &NtLayer, token: Handle) -> Result<Arc<TokenObject>, NtStatus> {
     let (t, access) = token_and_access(b, token)?;
+    if access & ta::IMPERSONATE == 0 {
+        return Err(NtStatus::ACCESS_DENIED);
+    }
     match t.kind {
         TokenKind::Primary => Err(NtStatus::BAD_TOKEN_TYPE),
-        TokenKind::Impersonation(_) if access & ta::IMPERSONATE == 0 => Err(NtStatus::ACCESS_DENIED),
         TokenKind::Impersonation(_) => Ok(t),
     }
 }

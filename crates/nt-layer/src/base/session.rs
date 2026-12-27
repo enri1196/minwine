@@ -6,15 +6,15 @@
 //!   (inferred), so `NtNotifyChangeSession`, which the session manager calls,
 //!   ends at its access check.
 //! - An activity reference keeps a process from being suspended because
-//!   nothing of it is seen. minwine never does that, so a reference holds
-//!   nothing.
+//!   nothing of it is seen. Windows gave none, not even to an administrator
+//!   (run 51923981536, D1331).
 
 use std::sync::Arc;
 
 use guest_mem::GuestPtr;
 use nt_abi::{NtReply, ObjectAttributes};
 use nt_types::file::access::MAXIMUM_ALLOWED;
-use nt_types::sync::{SESSION_ID, activity_reference, process as pr, session};
+use nt_types::sync::{SESSION_ID, session};
 use nt_types::{Handle, NtStatus};
 
 use super::{BaseObject, check_attributes, names, reply};
@@ -66,25 +66,16 @@ fn in_directory(name: &str) -> bool {
 /// `NtNotifyChangeSession`, whose payload is at most 0x100 bytes (phnt).
 pub(super) fn notify(b: &NtLayer, h: Handle, payload: u32) -> Result<NtReply, NtStatus> {
     if payload > session::MAX_PAYLOAD {
-        return Err(NtStatus::INVALID_PARAMETER);
+        // Windows names the sixth parameter (run 51923981536, D1331).
+        return Err(NtStatus::INVALID_PARAMETER_6);
     }
     names::base_of(b, h, session::MODIFY, |o| matches!(o, BaseObject::Session).then_some(()))?;
     // No handle has the right.
     Err(NtStatus::ACCESS_DENIED)
 }
 
-/// `NtAcquireProcessActivityReference`. That the process handle needs
-/// `PROCESS_SET_LIMITED_INFORMATION` is inferred, and so are the rights of the
-/// new one.
-pub(super) fn activity(
-    b: &mut NtLayer,
-    handle_out: GuestPtr<Handle>,
-    process: Handle,
-    kind: u32,
-) -> Result<NtReply, NtStatus> {
-    if kind != AUDIO {
-        return Err(NtStatus::INVALID_PARAMETER);
-    }
-    crate::process::process_of(b, process, pr::SET_LIMITED_INFORMATION)?;
-    reply(b, NtStatus::SUCCESS, Arc::new(BaseObject::Activity), activity_reference::ALL_ACCESS, 0, handle_out)
+/// `NtAcquireProcessActivityReference`: refused before the process handle is
+/// looked at (run 51923981536, D1331). Who gets one is not known.
+pub(super) fn activity(kind: u32) -> NtStatus {
+    if kind == AUDIO { NtStatus::ACCESS_DENIED } else { NtStatus::INVALID_PARAMETER_3 }
 }

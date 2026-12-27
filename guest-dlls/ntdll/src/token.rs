@@ -434,7 +434,9 @@ pub extern "system" fn RtlCheckSandboxedToken(token: Ptr, sandboxed: Ptr) -> u32
 /// An object whose mandatory label is below medium is untrusted; one
 /// without a label is medium (Learn's "Mandatory Integrity Control").
 /// `object` is a kernel address, which no program has: it is
-/// `STATUS_INVALID_PARAMETER` without a handle (inferred).
+/// `STATUS_INVALID_PARAMETER` without a handle. An object of a type minwine
+/// keeps no descriptor for, an event for one, has no label (Windows answers
+/// for an event: run 51923981536, D1331).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlIsUntrustedObject(handle: Ptr, _object: Ptr, untrusted: Ptr) -> u32 {
     write_u8(wide(untrusted), 0);
@@ -444,6 +446,9 @@ pub extern "system" fn RtlIsUntrustedObject(handle: Ptr, _object: Ptr, untrusted
     code((|| {
         let mut need = 0u32;
         let s = stubs::NtQuerySecurityObject(handle, descriptor::LABEL, 0, 0, out(&mut need));
+        if NtStatus(s) == NtStatus::OBJECT_TYPE_MISMATCH {
+            return Ok(());
+        }
         if NtStatus(s) != NtStatus::BUFFER_TOO_SMALL {
             check(s)?;
         }
