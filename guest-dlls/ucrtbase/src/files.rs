@@ -20,10 +20,12 @@ use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use nt_types::abi::{ByHandleFileInformation, FileTime, SecurityAttributes, Win32FileAttributeData};
 
+use crt_text::block::Block;
+use crt_text::names::wide_result;
 use crt_text::names::{MAX_PATH, os};
 use crt_text::names::{mktemp_at, mktemp_plain};
-pub(crate) use crt_text::names::{wide_result, with_wide_in};
 use crt_text::stat::{store_stat32, store_stat32i64, store_stat64i32};
+use crt_text::unit::copy_units;
 
 use crate::errno::{self, EACCES, EINVAL, ENOENT, ERANGE, State};
 use crate::imports::{
@@ -45,6 +47,16 @@ static UMASK: AtomicI32 = AtomicI32::new(0);
 /// Run `f` on the wide form of the narrow name `path`.
 pub(crate) fn with_wide<T>(path: u64, fail: T, f: impl FnOnce(u64) -> T) -> T {
     with_wide_in(State::App, path, fail, f)
+}
+
+/// [`crt_text::names::with_wide_in`] over addresses.
+pub(crate) fn with_wide_in<T>(st: State, path: u64, fail: T, f: impl FnOnce(u64) -> T) -> T {
+    crt_text::names::with_wide_in(st, GuestPtr::new(path), fail, |wide| f(wide.addr()))
+}
+
+/// The current directory; a failure is recorded in `st`.
+pub(crate) fn current_directory(st: State) -> Option<Block<State, u16>> {
+    wide_result(st, |n, buffer| GetCurrentDirectoryW(n, buffer.addr()))
 }
 
 // ------------------------------------------------------------- opening
@@ -328,7 +340,7 @@ fn fstat64i32_in(st: State, fd: i32, buffer: u64) -> i32 {
     if fstat64_in(st, fd, ptr::addr_of(&mut full)) != 0 {
         return -1;
     }
-    store_stat64i32(st, &full, buffer)
+    store_stat64i32(st, &full, GuestPtr::new(buffer))
 }
 
 twin! {
@@ -348,7 +360,7 @@ fn fstat32_in(st: State, fd: i32, buffer: u64) -> i32 {
     if fstat64_in(st, fd, ptr::addr_of(&mut full)) != 0 {
         return -1;
     }
-    store_stat32(st, &full, buffer)
+    store_stat32(st, &full, GuestPtr::new(buffer))
 }
 
 twin! {
@@ -365,7 +377,7 @@ fn fstat32i64_in(st: State, fd: i32, buffer: u64) -> i32 {
     if fstat64_in(st, fd, ptr::addr_of(&mut full)) != 0 {
         return -1;
     }
-    store_stat32i64(st, &full, buffer)
+    store_stat32i64(st, &full, GuestPtr::new(buffer))
 }
 
 twin! {
@@ -386,18 +398,9 @@ pub(crate) fn drive_of(st: State, w: u64) -> u32 {
     {
         return d;
     }
-    match wide_result(st, GetCurrentDirectoryW) {
-        Some(cwd) => {
-            let d = if GuestPtr::<u16>::new(cwd).add(1).read() == u16::from(b':') {
-                letter(ptr::read_u16(cwd))
-            } else {
-                None
-            };
-            heap::release(cwd);
-            d.unwrap_or(0)
-        }
-        None => 0,
-    }
+    let Some(cwd) = current_directory(st) else { return 0 };
+    let cwd = cwd.ptr();
+    if cwd.add(1).read() == u16::from(b':') { letter(cwd.read()).unwrap_or(0) } else { 0 }
 }
 
 /// The lowercase extension of the wide name at `w`, up to three letters.
@@ -600,55 +603,37 @@ twin! {
     _utime64, _o__utime64 => utime64_in(path: Ptr, times: Ptr) -> i32
 }
 
-/// `errno_t _mktemp_s(char *nameTemplate, size_t sizeInChars)` (D796),
-/// Learn "_mktemp_s, _wmktemp_s": the template `baseXXXXXX` (checked by
-/// `crt::fileinfo::mktemp_template`) becomes `base`, a letter from `a`,
-/// and five digits of the calling thread's id; the letter advances while a
-/// file of that name exists. A NULL template is `EINVAL`; a wrong form or
-/// a size at or below the `X`s is `EINVAL` with an empty string; both
-/// through the invalid-parameter handler. When `a` to `z` all exist the
-/// result is `EEXIST` with an empty string, without the handler
-/// (inferred: Learn says only that 26 names are the most). The probe's
-/// errors do not change `errno`. Lead bytes are not told apart from a
-/// trailing `X` (unobserved for DBCS pages, which minwine's locales do
-/// not use).
-fn mktemp_s_in(st: State, template: u64, size: u64) -> i32 {
-    mktemp_at(st, template, size, false)
-}
-
-fn wmktemp_s_in(st: State, template: u64, size: u64) -> i32 {
-    mktemp_at(st, template, size, true)
-}
-
 twin! {
     /// `errno_t _wmktemp_s(wchar_t *nameTemplate, size_t sizeInChars)`
     /// (D893): see [`mktemp_at`].
-    _wmktemp_s, _o__wmktemp_s => wmktemp_s_in(template: Ptr, size: Ptr) -> i32
-}
-
-fn mktemp_in(st: State, template: u64) -> u64 {
-    mktemp_plain(st, template, false)
-}
-
-fn wmktemp_in(st: State, template: u64) -> u64 {
-    mktemp_plain(st, template, true)
+    _wmktemp_s, _o__wmktemp_s => mktemp_at(template: GuestPtr<u16>, size: usize) -> i32
 }
 
 twin! {
     /// `char *_mktemp(char *nameTemplate)`: see [`mktemp_plain`]; the twin
     /// converts the name in the OS locale.
-    _mktemp, _o__mktemp => mktemp_in(template: Ptr) -> u64
+    _mktemp, _o__mktemp => mktemp_plain(template: GuestPtr<u8>) -> GuestPtr<u8>
 }
 
 twin! {
     /// `wchar_t *_wmktemp(wchar_t *nameTemplate)`: see [`mktemp_plain`].
-    _wmktemp, _o__wmktemp => wmktemp_in(template: Ptr) -> u64
+    _wmktemp, _o__wmktemp => mktemp_plain(template: GuestPtr<u16>) -> GuestPtr<u16>
 }
 
 twin! {
-    /// `errno_t _mktemp_s(char *nameTemplate, size_t sizeInChars)`: see
-    /// [`mktemp_s_in`].
-    _mktemp_s, _o__mktemp_s => mktemp_s_in(template: Ptr, size: Ptr) -> i32
+    /// `errno_t _mktemp_s(char *nameTemplate, size_t sizeInChars)` (D796),
+    /// Learn "_mktemp_s, _wmktemp_s": the template `baseXXXXXX` (checked by
+    /// `crt::fileinfo::mktemp_template`) becomes `base`, a letter from `a`,
+    /// and five digits of the calling thread's id; the letter advances while a
+    /// file of that name exists. A NULL template is `EINVAL`; a wrong form or
+    /// a size at or below the `X`s is `EINVAL` with an empty string; both
+    /// through the invalid-parameter handler. When `a` to `z` all exist the
+    /// result is `EEXIST` with an empty string, without the handler
+    /// (inferred: Learn says only that 26 names are the most). The probe's
+    /// errors do not change `errno`. Lead bytes are not told apart from a
+    /// trailing `X` (unobserved for DBCS pages, which minwine's locales do
+    /// not use).
+    _mktemp_s, _o__mktemp_s => mktemp_at(template: GuestPtr<u8>, size: usize) -> i32
 }
 
 twin! {
@@ -827,18 +812,19 @@ twin! {
 /// `ERANGE` when the result does not fit.
 fn fullpath_in(st: State, abs: u64, rel: u64, max: u64) -> u64 {
     let full = if rel == 0 || ptr::read_u8(rel) == 0 {
-        wide_result(st, GetCurrentDirectoryW)
+        current_directory(st)
     } else {
-        with_wide_in(st, rel, None, |w| wide_result(st, |n, b| GetFullPathNameW(w, n, b, 0)))
+        with_wide_in(st, rel, None, |w| wide_result(st, |n, b| GetFullPathNameW(w, n, b.addr(), 0)))
     };
-    let Some(w) = full else { return 0 };
+    let Some(full) = full else { return 0 };
+    let w = full.ptr().addr();
     let cp = crate::locale::file_codepage_in(st);
     let need = WideCharToMultiByte(cp, 0, w, -1, 0, 0, 0, 0);
-    let out = if need <= 0 {
+    if need <= 0 {
         lowio::set_os_error_in(st, GetLastError());
         0
     } else if abs == 0 {
-        let b = heap::alloc_in(st, (need as u64).max(MAX_PATH), false);
+        let b = heap::alloc_in(st, (need as u64).max(MAX_PATH as u64), false);
         if b != 0 {
             WideCharToMultiByte(cp, 0, w, -1, b, need, 0, 0);
         }
@@ -849,9 +835,7 @@ fn fullpath_in(st: State, abs: u64, rel: u64, max: u64) -> u64 {
     } else {
         WideCharToMultiByte(cp, 0, w, -1, abs, need, 0, 0);
         abs
-    };
-    heap::release(w);
-    out
+    }
 }
 
 twin! {
@@ -863,35 +847,31 @@ twin! {
 twin! {
     /// `wchar_t *_wfullpath(wchar_t *absPath, const wchar_t *relPath, size_t
     /// maxLength)`: `maxLength` counts wide characters.
-    _wfullpath, _o__wfullpath => wfullpath_in(abs: Ptr, rel: Ptr, max: Ptr) -> u64
+    _wfullpath, _o__wfullpath => wfullpath_in(abs: GuestPtr<u16>, rel: GuestPtr<u16>, max: usize) -> GuestPtr<u16>
 }
 
-fn wfullpath_in(st: State, abs: u64, rel: u64, max: u64) -> u64 {
-    let full = if rel == 0 || ptr::read_u16(rel) == 0 {
-        wide_result(st, GetCurrentDirectoryW)
+fn wfullpath_in(st: State, abs: GuestPtr<u16>, rel: GuestPtr<u16>, max: usize) -> GuestPtr<u16> {
+    let full = if rel.is_null() || rel.read() == 0 {
+        current_directory(st)
     } else {
-        wide_result(st, |n, b| GetFullPathNameW(rel, n, b, 0))
+        wide_result(st, |n, b| GetFullPathNameW(rel.addr(), n, b.addr(), 0))
     };
-    let Some(w) = full else { return 0 };
-    let len = ptr::wcslen(w) as u64 + 1;
-    if abs == 0 {
-        if len >= MAX_PATH {
-            return w;
+    let Some(full) = full else { return GuestPtr::null() };
+    let len = ptr::wcslen(full.ptr().addr()) + 1;
+    let new = if !abs.is_null() {
+        if len > max {
+            errno::set_in(st, ERANGE);
+            return GuestPtr::null();
         }
-        let b = heap::alloc_in(st, 2 * MAX_PATH, false);
-        if b != 0 {
-            ptr::copy(b, w, 2 * len);
-        }
-        heap::release(w);
-        return b;
-    }
-    let out = if len > max {
-        errno::set_in(st, ERANGE);
-        0
-    } else {
-        ptr::copy(abs, w, 2 * len);
         abs
+    } else if len >= MAX_PATH {
+        return full.into_raw();
+    } else {
+        match Block::new(st, MAX_PATH) {
+            Some(block) => block.into_raw(),
+            None => return GuestPtr::null(),
+        }
     };
-    heap::release(w);
-    out
+    copy_units(new, full.ptr(), len);
+    new
 }

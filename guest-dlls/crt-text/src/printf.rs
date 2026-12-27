@@ -1,30 +1,38 @@
 //! `printf` into the caller's buffer: `crt::printf` over guest memory (D106).
 
-use crt::printf::{self, Config, Env, Error, Out, STANDARD_SNPRINTF_BEHAVIOR, Unit};
-use guest_common::ptr::{self, GuestPtr, PTR_BYTES, VaList};
+use crt::printf::{self, Config, Env, Error, Out, STANDARD_SNPRINTF_BEHAVIOR};
+use guest_common::ptr::{self, GuestPtr, PTR_BYTES, VaList, start_of};
 
 use crate::errno::{self, EILSEQ, ERANGE};
+use crate::unit::Unit;
 use crate::{Crt, invalid, locale};
+
+/// What a `va_list` points to: the arguments' slots, each of a pointer's size or
+/// two of them (D1150), whose types only the format knows.
+pub enum VaSlot {}
+
+/// A `va_list`.
+pub type VaPtr = GuestPtr<VaSlot>;
 
 /// The arguments of a `printf` call at a `va_list`.
 pub struct GuestEnv<S: Crt> {
     args: VaList,
     /// The `va_list`'s first slot, for positional parameters (D182).
-    base: u64,
+    base: VaPtr,
     /// The CRT state whose locale converts `%ls`, `%S` and `%C` (D888, D890).
     st: S,
 }
 
 impl<S: Crt> GuestEnv<S> {
     /// The arguments at `va`, converted in CRT state `st`'s locale.
-    pub fn new_in(st: S, va: u64) -> GuestEnv<S> {
-        GuestEnv { args: VaList::new(va), base: va, st }
+    pub fn new_in(st: S, va: VaPtr) -> GuestEnv<S> {
+        GuestEnv { args: VaList::new(va.addr()), base: va, st }
     }
 }
 
 impl<S: Crt> Env for GuestEnv<S> {
     fn seek(&mut self, slot: usize) {
-        self.args = VaList::new(self.base + PTR_BYTES * slot as u64);
+        self.args = VaList::new(self.base.addr() + PTR_BYTES * slot as u64);
     }
     // A `va_list` slot is a pointer's size (D1150).
     const X86: bool = cfg!(target_arch = "x86");
@@ -60,35 +68,39 @@ impl<S: Crt> Env for GuestEnv<S> {
     }
 }
 
-/// Copy `n` bytes that do not overlap. A few go one by one, as they were just
-/// written: a wider read, `memcpy`'s too, has to wait for those writes.
+/// Copy `from`, which is not there yet, to `to`. A few bytes go unit by unit, as
+/// they were just written: a wider read, `memcpy`'s too, has to wait for those
+/// writes.
 #[inline]
-pub fn copy_text(to: u64, from: u64, n: u64) {
-    if n > 32 {
-        return ptr::copy(to, from, n);
+pub fn copy_text<C: Unit>(to: GuestPtr<C>, from: &[C]) {
+    if size_of_val(from) > 32 {
+        return ptr::copy(to.addr(), start_of(from).addr(), size_of_val(from) as u64);
     }
-    let (to, from) = (GuestPtr::<u8>::new(to), GuestPtr::<u8>::new(from));
-    for i in 0..n as usize {
-        to.add(i).write(from.add(i).read());
+    for (i, &c) in from.iter().enumerate() {
+        to.add(i).write(c);
     }
 }
 
 /// Output to a caller's buffer of `cap` units, counting everything.
-pub struct BufOut {
-    pub buf: u64,
-    pub cap: u64,
-    pub n: u64,
-    pub unit: u64,
+pub struct BufOut<C> {
+    buf: GuestPtr<C>,
+    cap: usize,
+    n: usize,
 }
 
-impl<C: Unit> Out<C> for BufOut {
+impl<C: Unit> BufOut<C> {
+    pub fn new(buf: GuestPtr<C>, cap: usize) -> BufOut<C> {
+        BufOut { buf, cap, n: 0 }
+    }
+}
+
+impl<C: Unit> Out<C> for BufOut<C> {
     fn put(&mut self, s: &[C]) {
-        let room = self.cap.saturating_sub(self.n);
-        let k = (s.len() as u64).min(room);
+        let k = s.len().min(self.cap.saturating_sub(self.n));
         if k > 0 {
-            copy_text(self.buf + self.unit * self.n, s.as_ptr() as u64, k * self.unit);
+            copy_text(self.buf.add(self.n), &s[..k]);
         }
-        self.n += s.len() as u64;
+        self.n += s.len();
     }
 }
 
@@ -106,23 +118,22 @@ pub fn to_result(st: impl Crt, r: Result<usize, Error>) -> i32 {
     }
 }
 
-pub fn common_vsprintf_with<C: Unit>(st: impl Crt, cfg: &Config, buf: u64, count: u64, format: u64, va: u64) -> i32 {
+pub fn common_vsprintf_with<C: Unit>(
+    st: impl Crt,
+    cfg: &Config,
+    buf: GuestPtr<C>,
+    count: usize,
+    format: GuestPtr<C>,
+    va: VaPtr,
+) -> i32 {
     let options = cfg.options;
-    if format == 0 || (buf == 0 && count != 0) {
+    if format.is_null() || (buf.is_null() && count != 0) {
         return invalid::fail_in(st, -1);
     }
-    let unit = if C::WIDE { 2 } else { 1 };
-    let terminate = |at: u64| {
-        if C::WIDE {
-            GuestPtr::<u16>::new(buf).add(at as usize).write(0)
-        } else {
-            GuestPtr::<u8>::new(buf).add(at as usize).write(0)
-        }
-    };
-    let mut out = BufOut { buf, cap: count, n: 0, unit };
-    let r = printf::format::<C, _, _>(format, &mut GuestEnv::new_in(st, va), &mut out, cfg);
-    let len = match r {
-        Ok(n) => n as u64,
+    let terminate = |at: usize| buf.add(at).write(C::NUL);
+    let mut out = BufOut::new(buf, count);
+    let len = match printf::format::<C, _, _>(format.addr(), &mut GuestEnv::new_in(st, va), &mut out, cfg) {
+        Ok(len) => len,
         Err(e) => {
             if count > 0 {
                 terminate(0);
@@ -134,7 +145,7 @@ pub fn common_vsprintf_with<C: Unit>(st: impl Crt, cfg: &Config, buf: u64, count
         if count > 0 {
             terminate(len.min(count - 1));
         }
-        return len.min(i32::MAX as u64) as i32;
+        return len.min(i32::MAX as usize) as i32;
     }
     if len < count {
         terminate(len);
@@ -152,23 +163,22 @@ pub fn common_vsprintf_with<C: Unit>(st: impl Crt, cfg: &Config, buf: u64, count
 /// ("sprintf_s", Microsoft Learn). The rest of the buffer then holds the cut
 /// text with its terminator, and without a format nothing is written: msvcrt's
 /// in native run 51923981536, inferred for ucrtbase.
-pub fn common_vsprintf_s<C: Unit>(st: impl Crt, cfg: &Config, buf: u64, count: u64, format: u64, va: u64) -> i32 {
-    let unit = if C::WIDE { 2 } else { 1 };
-    let terminate = |at: u64| {
-        if C::WIDE {
-            GuestPtr::<u16>::new(buf).add(at as usize).write(0)
-        } else {
-            GuestPtr::<u8>::new(buf).add(at as usize).write(0)
-        }
-    };
-    if format == 0 || buf == 0 || count == 0 {
+pub fn common_vsprintf_s<C: Unit>(
+    st: impl Crt,
+    cfg: &Config,
+    buf: GuestPtr<C>,
+    count: usize,
+    format: GuestPtr<C>,
+    va: VaPtr,
+) -> i32 {
+    let terminate = |at: usize| buf.add(at).write(C::NUL);
+    if format.is_null() || buf.is_null() || count == 0 {
         return invalid::fail_in(st, -1);
     }
-    let mut out = BufOut { buf, cap: count - 1, n: 0, unit };
-    let r = printf::format::<C, _, _>(format, &mut GuestEnv::new_in(st, va), &mut out, cfg);
-    match r {
-        Ok(n) if (n as u64) < count => {
-            terminate(n as u64);
+    let mut out = BufOut::new(buf, count - 1);
+    match printf::format::<C, _, _>(format.addr(), &mut GuestEnv::new_in(st, va), &mut out, cfg) {
+        Ok(n) if n < count => {
+            terminate(n);
             n as i32
         }
         Ok(_) => {
@@ -193,39 +203,32 @@ pub fn common_vsprintf_s<C: Unit>(st: impl Crt, cfg: &Config, buf: u64, count: u
 pub fn common_vsnprintf_s<C: Unit>(
     st: impl Crt,
     cfg: &Config,
-    buf: u64,
-    size: u64,
-    count: u64,
-    format: u64,
-    va: u64,
+    buf: GuestPtr<C>,
+    size: usize,
+    count: usize,
+    format: GuestPtr<C>,
+    va: VaPtr,
 ) -> i32 {
-    if format == 0 {
+    if format.is_null() {
         return invalid::fail_in(st, -1);
     }
-    if buf == 0 {
+    if buf.is_null() {
         return if size == 0 && count == 0 { 0 } else { invalid::fail_in(st, -1) };
     }
     if size == 0 {
         return invalid::fail_in(st, -1);
     }
-    let unit = if C::WIDE { 2 } else { 1 };
-    let terminate = |at: u64| {
-        if C::WIDE {
-            GuestPtr::<u16>::new(buf).add(at as usize).write(0)
-        } else {
-            GuestPtr::<u8>::new(buf).add(at as usize).write(0)
-        }
-    };
+    let terminate = |at: usize| buf.add(at).write(C::NUL);
     if count == 0 {
         terminate(0);
         return -1;
     }
-    let truncate = count == crt::secure::TRUNCATE;
+    let truncate = count == crt::secure::TRUNCATE as usize;
     // What may be stored before the terminator.
     let cap = if truncate || count >= size { size - 1 } else { count };
-    let mut out = BufOut { buf, cap, n: 0, unit };
-    let len = match printf::format::<C, _, _>(format, &mut GuestEnv::new_in(st, va), &mut out, cfg) {
-        Ok(n) => n as u64,
+    let mut out = BufOut { buf, cap, n: 0 };
+    let len = match printf::format::<C, _, _>(format.addr(), &mut GuestEnv::new_in(st, va), &mut out, cfg) {
+        Ok(len) => len,
         Err(e) => {
             terminate(out.n.min(cap));
             return to_result(st, Err(e));
@@ -233,7 +236,7 @@ pub fn common_vsnprintf_s<C: Unit>(
     };
     if len <= cap {
         terminate(len);
-        return len.min(i32::MAX as u64) as i32;
+        return len.min(i32::MAX as usize) as i32;
     }
     if truncate || count < size {
         terminate(cap);

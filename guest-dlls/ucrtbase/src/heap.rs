@@ -10,7 +10,8 @@ use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use nt_types::Ptr;
 
 use crt::allocation::HEAP_MAXREQ;
-use crt_text::memory::{expand_in, heapchk, heapwalk_in, msize_in};
+use crt_text::memory::{HeapInfo, expand_in, heapchk, heapwalk_in, msize_in};
+use guest_common::ptr::GuestPtr;
 use nt_types::abi::Teb;
 
 use crate::errno::{self, ENOMEM};
@@ -155,7 +156,7 @@ twin! {
 
 twin! {
     /// `size_t _msize(void *block)`
-    _msize, _o__msize => msize_in(block: Ptr) -> u64
+    _msize, _o__msize => msize_in(block: GuestPtr<u8>) -> usize
 }
 
 /// `void *_recalloc(void *block, size_t count, size_t size)` (D865, Learn
@@ -188,7 +189,7 @@ twin! {
 
 twin! {
     /// `void *_expand(void *block, size_t size)`: see [`crt_text::memory::expand_in`].
-    _expand, _o__expand => expand_in(block: Ptr, size: Ptr) -> u64
+    _expand, _o__expand => expand_in(block: GuestPtr<u8>, size: usize) -> GuestPtr<u8>
 }
 
 /// The page size.
@@ -283,8 +284,8 @@ pub extern "C" fn _heapchk() -> i32 {
 /// `int _heapwalk(_HEAPINFO *entryinfo)` (D1271): see
 /// [`crt_text::memory::heapwalk_in`].
 #[unsafe(no_mangle)]
-pub extern "C" fn _heapwalk(info: Ptr) -> i32 {
-    heapwalk_in(errno::State::App, nt_types::wide(info))
+pub extern "C" fn _heapwalk(info: GuestPtr<HeapInfo>) -> i32 {
+    heapwalk_in(errno::State::App, info)
 }
 
 /// `void __std_type_info_destroy_list(__type_info_node *root)` (D892):

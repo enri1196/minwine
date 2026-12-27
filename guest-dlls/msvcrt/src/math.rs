@@ -6,27 +6,28 @@
 //! What has neither (`_chgsign`, `_copysign`, `_finite`, `_fpclass`,
 //! `abs`, `div`, the rotations) is forwarded to ucrtbase (D1150).
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::AtomicU64;
 
 use crt::math::{Format, Function};
-use crt_text::math;
+use crt_text::math::{self, MathErr};
+use guest_common::atomic::Atomic;
+use guest_common::ptr::{FnPtr, GuestPtr};
 use guest_common::{field, intrinsics};
-use nt_types::Ptr;
 
 use crate::errno::{self, EINVAL, Ptd};
 use crate::text::Vc;
 
-static USER_MATHERR: AtomicU64 = AtomicU64::new(0);
+static USER_MATHERR: Atomic<FnPtr<MathErr>> = Atomic::zero();
 
-/// `__setusermatherr`'s function, 0 for none.
-pub fn user_matherr() -> u64 {
-    USER_MATHERR.load(Ordering::Relaxed)
+/// `__setusermatherr`'s function, NULL for none.
+pub fn user_matherr() -> FnPtr<MathErr> {
+    USER_MATHERR.load()
 }
 
 /// `void __setusermatherr(int (*handler)(struct _exception *))`
 #[unsafe(no_mangle)]
-pub extern "C" fn __setusermatherr(handler: Ptr) {
-    USER_MATHERR.store(nt_types::wide(handler), Ordering::Relaxed);
+pub extern "C" fn __setusermatherr(handler: FnPtr<MathErr>) {
+    USER_MATHERR.store(handler);
 }
 
 /// `double _HUGE`: what `HUGE_VAL` names, positive infinity (Learn, "Math
@@ -168,20 +169,20 @@ pub extern "C" fn _cabs(z: Complex) -> f64 {
 
 /// `double frexp(double x, int *expptr)`
 #[unsafe(no_mangle)]
-pub extern "C" fn frexp(x: f64, output: Ptr) -> f64 {
-    f64::from_bits(math::frexp(Vc, x.to_bits(), nt_types::wide(output)))
+pub extern "C" fn frexp(x: f64, output: GuestPtr<i32>) -> f64 {
+    math::frexp(Vc, x, output)
 }
 
 /// `double modf(double x, double *intptr)`
 #[unsafe(no_mangle)]
-pub extern "C" fn modf(x: f64, output: Ptr) -> f64 {
-    f64::from_bits(math::modf(Vc, Format::Binary64, x.to_bits(), nt_types::wide(output)))
+pub extern "C" fn modf(x: f64, output: GuestPtr<f64>) -> f64 {
+    math::modf(Vc, x, output)
 }
 
 /// `float modff(float x, float *intptr)`
 #[unsafe(no_mangle)]
-pub extern "C" fn modff(x: f32, output: Ptr) -> f32 {
-    f32::from_bits(math::modf(Vc, Format::Binary32, u64::from(x.to_bits()), nt_types::wide(output)) as u32)
+pub extern "C" fn modff(x: f32, output: GuestPtr<f32>) -> f32 {
+    math::modf(Vc, x, output)
 }
 
 // ------------------------------------------------- floating-point control

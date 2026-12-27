@@ -2,12 +2,17 @@
 //! `_matherr`, the clock, the environment, child processes and signals that
 //! ucrtbase and msvcrt each keep for themselves.
 
+use crt::calendar::Tm;
 use crt::fdinherit::Entry;
-use guest_common::ptr::GuestPtr;
-use guest_common::sync::AtomicPointer;
+use guest_common::handle::Handle;
+use guest_common::ptr::{FnPtr, GuestPtr};
+use guest_common::sync::CriticalSectionStorage;
+use nt_types::abi::ExceptionPointers;
 
 use crate::Crt;
 use crate::clock::ZoneSlots;
+use crate::environ::{self, EnvUnit, Environment};
+use crate::math::MathErr;
 
 /// A C runtime's state, as its runtime functions need it.
 pub trait Runtime: Crt {
@@ -17,32 +22,30 @@ pub trait Runtime: Crt {
     /// `tanh`; all of that is known only from Wine (D1329).
     const LEGACY: bool = false;
 
-    /// `__setusermatherr`'s function, 0 for none.
-    fn user_matherr(self) -> u64;
+    /// `__setusermatherr`'s function, NULL for none.
+    fn user_matherr(self) -> FnPtr<MathErr>;
 
     /// The time zone's variables.
     fn zone_slots(self) -> ZoneSlots;
-    /// The value of the variable `name` in the runtime's narrow environment,
-    /// 0 for none.
-    fn getenv(self, name: u64) -> u64;
     /// This thread's `tm`, and its `asctime` and `_wasctime` texts.
-    fn tm_buf(self) -> u64;
-    fn asctime_buf(self) -> u64;
-    fn wasctime_buf(self) -> u64;
+    fn tm_buf(self) -> GuestPtr<Tm>;
+    fn asctime_buf(self) -> GuestPtr<u8>;
+    fn wasctime_buf(self) -> GuestPtr<u16>;
 
     /// This thread's `_ecvt` and `_fcvt` digits: 352 bytes.
-    fn cvt_buf(self) -> u64;
+    fn cvt_buf(self) -> GuestPtr<[u8; 352]>;
 
-    /// Resize a block of [`Crt::alloc`], or allocate for 0; 0, with `errno`, when there is no room.
-    fn realloc(self, block: u64, size: u64) -> u64;
+    /// Resize a block of [`Crt::alloc`], or allocate for NULL; NULL, with `errno`, when there is no room.
+    fn realloc(self, block: GuestPtr<u8>, size: usize) -> GuestPtr<u8>;
 
-    /// `_environ` or `_wenviron`: the table of a width, 0 before it is made.
-    fn env_slot(self, wide: bool) -> &'static AtomicPointer;
-    /// Make the table of a width if there is none: 0, or -1.
-    fn make_environment(self, wide: bool) -> i32;
-    /// Free a table or a string of it that a change replaced.
-    fn drop_environment(self, block: u64) {
-        self.free(block);
+    /// `_environ` and `_wenviron`.
+    fn environment(self) -> Environment;
+    /// Held while the environment's tables are read or changed.
+    fn environment_lock(self) -> &'static CriticalSectionStorage;
+    /// Make the table of a width if there is none; whether there is one now.
+    /// The caller holds the lock.
+    fn make_environment<U: EnvUnit>(self) -> bool {
+        environ::make_from_os::<U>(self)
     }
 
     /// The code page of narrow file names and command lines.
@@ -59,9 +62,9 @@ pub trait Runtime: Crt {
     fn abort(self) -> !;
 
     /// This thread's slot for the handle `_endthread` closes: the one of a
-    /// thread `_beginthread` made, or 0.
-    fn thread_handle() -> GuestPtr<u64>;
+    /// thread `_beginthread` made, or NULL.
+    fn thread_handle() -> GuestPtr<Handle>;
     /// This thread's `_fpecode` and `_pxcptinfoptrs`.
     fn fpecode(self) -> GuestPtr<i32>;
-    fn exception_pointers(self) -> GuestPtr<u64>;
+    fn exception_pointers(self) -> GuestPtr<GuestPtr<ExceptionPointers>>;
 }

@@ -3,7 +3,8 @@
 //! in the `_locale_t`'s `LC_CTYPE` locale, or in the application's for NULL
 //! (D895); the wide ones read no locale, as their plain functions (D889).
 
-use nt_types::Ptr;
+use crt_text::locale::LocalePtr;
+use guest_common::ptr::GuestPtr;
 
 use crate::errno::State;
 use crate::string::{ALPHA, BLANK, CONTROL, DIGIT, HEX, LOWER, PUNCT, SPACE, UPPER, iswctype_in, narrow_at};
@@ -13,14 +14,14 @@ macro_rules! narrow_l {
     ($($name:ident = $mask:expr;)*) => {$(
         #[doc = concat!("`int ", stringify!($name), "(int c, _locale_t locale)`")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(c: i32, locale: Ptr) -> i32 {
+        pub extern "C" fn $name(c: i32, locale: LocalePtr) -> i32 {
             narrow_l(c, $mask, locale)
         }
     )*};
 }
 
-fn narrow_l(c: i32, mask: u32, locale: Ptr) -> i32 {
-    narrow_at(State::App, crate::locale::ctype_of(State::App, nt_types::wide(locale)), c, mask)
+fn narrow_l(c: i32, mask: u32, locale: LocalePtr) -> i32 {
+    narrow_at(State::App, crate::locale::ctype_of(State::App, locale), c, mask)
 }
 
 narrow_l! {
@@ -40,7 +41,7 @@ narrow_l! {
 /// `int _isblank_l(int c, _locale_t locale)`: the tab too, whose class bits
 /// have no `_BLANK`.
 #[unsafe(no_mangle)]
-pub extern "C" fn _isblank_l(c: i32, locale: Ptr) -> i32 {
+pub extern "C" fn _isblank_l(c: i32, locale: LocalePtr) -> i32 {
     if c == 0x09 { BLANK as i32 } else { narrow_l(c, BLANK, locale) }
 }
 
@@ -52,7 +53,7 @@ macro_rules! wide_l {
     ($($name:ident = $mask:expr;)*) => {$(
         #[doc = concat!("`int ", stringify!($name), "(wint_t c, _locale_t locale)`")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(c: u16, _locale: Ptr) -> i32 {
+        pub extern "C" fn $name(c: u16, _locale: LocalePtr) -> i32 {
             wide(c, $mask)
         }
     )*};
@@ -74,7 +75,7 @@ wide_l! {
 
 /// `int _iswblank_l(wint_t c, _locale_t locale)`: see [`_isblank_l`].
 #[unsafe(no_mangle)]
-pub extern "C" fn _iswblank_l(c: u16, _locale: Ptr) -> i32 {
+pub extern "C" fn _iswblank_l(c: u16, _locale: LocalePtr) -> i32 {
     if c == 0x09 { BLANK as i32 } else { wide(c, BLANK) }
 }
 
@@ -88,13 +89,13 @@ fn symbol(class: i32, c: u32) -> i32 {
 /// `int __iscsym(int c)`
 #[unsafe(no_mangle)]
 pub extern "C" fn __iscsym(c: i32) -> i32 {
-    symbol(narrow_l(c, ALPHA | DIGIT, nt_types::narrow(0)), c as u32)
+    symbol(narrow_l(c, ALPHA | DIGIT, GuestPtr::null()), c as u32)
 }
 
 /// `int __iscsymf(int c)`
 #[unsafe(no_mangle)]
 pub extern "C" fn __iscsymf(c: i32) -> i32 {
-    symbol(narrow_l(c, ALPHA, nt_types::narrow(0)), c as u32)
+    symbol(narrow_l(c, ALPHA, GuestPtr::null()), c as u32)
 }
 
 /// `int __iswcsym(wint_t c)`
@@ -111,13 +112,13 @@ pub extern "C" fn __iswcsymf(c: u16) -> i32 {
 
 /// `int _iswcsym_l(wint_t c, _locale_t locale)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _iswcsym_l(c: u16, _locale: Ptr) -> i32 {
+pub extern "C" fn _iswcsym_l(c: u16, _locale: LocalePtr) -> i32 {
     __iswcsym(c)
 }
 
 /// `int _iswcsymf_l(wint_t c, _locale_t locale)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _iswcsymf_l(c: u16, _locale: Ptr) -> i32 {
+pub extern "C" fn _iswcsymf_l(c: u16, _locale: LocalePtr) -> i32 {
     __iswcsymf(c)
 }
 
@@ -136,8 +137,8 @@ pub extern "C" fn __toascii(c: i32) -> i32 {
 /// `wctrans_t wctrans(const char *property)`: 2 for "tolower", 1 for
 /// "toupper", 0 for any other name. A NULL name faults, as `wctype`'s does.
 #[unsafe(no_mangle)]
-pub extern "C" fn wctrans(name: Ptr) -> u16 {
-    crt::classification::wctrans(crate::ptr::cstr(nt_types::wide(name)))
+pub extern "C" fn wctrans(name: GuestPtr<u8>) -> u16 {
+    crt::classification::wctrans(crate::ptr::cstr(name))
 }
 
 /// `wint_t towctrans(wint_t c, wctrans_t category)`: `towupper` for

@@ -8,44 +8,119 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use crt::abi::Diskfree;
 use crt::fileinfo;
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::field;
+use guest_common::ptr::{GuestPtr, start_of, start_of_mut};
 
-use crate::errno::{self, EACCES, EEXIST, EINVAL, ENOENT, ENOMEM, ERANGE};
+use crate::block::Block;
+use crate::environ::NoMemory;
+use crate::errno::{self, EACCES, EEXIST, EINVAL, ENOENT, ERANGE};
 use crate::imports::*;
 use crate::locale::file_codepage_in;
-use crate::{Crt, heap, invalid};
+use crate::unit::{Unit, copy_units, length_within};
+use crate::{Crt, invalid};
 
 const INVALID_ATTRIBUTES: u32 = u32::MAX;
 
 /// `MAX_PATH`, the size `_fullpath` allocates when given no buffer.
-pub const MAX_PATH: u64 = 260;
+pub const MAX_PATH: usize = 260;
 
-/// The narrow name at `path` in UTF-16, in a heap block the caller frees, or 0:
-/// the file code page of `st`'s locale, a
+/// The ANSI code page.
+pub const CP_ACP: u32 = 0;
+
+/// A block with the narrow `text`, in the code page `cp`, in UTF-16; a failure
+/// is recorded in `st`.
+pub fn widen_text<S: Crt>(st: S, cp: u32, text: GuestPtr<u8>) -> Option<Block<S, u16>> {
+    let n = MultiByteToWideChar(cp, 0, text, -1, GuestPtr::null(), 0);
+    let wide = if n > 0 { Some(Block::new(st, n as usize)?) } else { None };
+    // The program may have changed the text since: then it need not fit.
+    if let Some(wide) = wide
+        && MultiByteToWideChar(cp, 0, text, -1, wide.ptr(), n) > 0
+    {
+        return Some(wide);
+    }
+    st.os_error(GetLastError());
+    None
+}
+
+/// A block with the wide `text` in the code page `cp`; a failure is recorded in
+/// `st`.
+pub fn narrow_text<S: Crt>(st: S, cp: u32, text: GuestPtr<u16>) -> Option<Block<S, u8>> {
+    let n = needed::<u8>(cp, text);
+    let narrow = if n > 0 { Some(Block::new(st, n)?) } else { None };
+    if let Some(narrow) = narrow
+        && u8::store(cp, narrow.ptr(), n, text)
+    {
+        return Some(narrow);
+    }
+    st.os_error(GetLastError());
+    None
+}
+
+/// The narrow name at `path` in UTF-16: the file code page of `st`'s locale, a
 /// failure recorded in `st` (D888, D890).
-pub fn widen_in(st: impl Crt, path: u64) -> u64 {
-    let cp = file_codepage_in(st);
-    let n = MultiByteToWideChar(cp, 0, path, -1, 0, 0);
-    if n <= 0 {
-        st.os_error(GetLastError());
-        return 0;
-    }
-    let w = heap::alloc_in(st, 2 * n as u64, false);
-    if w != 0 {
-        MultiByteToWideChar(cp, 0, path, -1, w, n);
-    }
-    w
+pub fn widen_in<S: Crt>(st: S, path: GuestPtr<u8>) -> Option<Block<S, u16>> {
+    widen_text(st, file_codepage_in(st), path)
 }
 
 /// Run `f` on the wide form of the narrow name `path` ([`widen_in`]).
-pub fn with_wide_in<T>(st: impl Crt, path: u64, fail: T, f: impl FnOnce(u64) -> T) -> T {
-    let w = widen_in(st, path);
-    if w == 0 {
-        return fail;
+pub fn with_wide_in<T>(st: impl Crt, path: GuestPtr<u8>, fail: T, f: impl FnOnce(GuestPtr<u16>) -> T) -> T {
+    match widen_in(st, path) {
+        Some(wide) => f(wide.ptr()),
+        None => fail,
     }
-    let r = f(w);
-    st.free(w);
-    r
+}
+
+/// The width of a file's name.
+pub trait NameUnit: Unit {
+    /// Run `f` on `name` in UTF-16: a narrow one converts as every narrow name
+    /// ([`with_wide_in`]), a wide one is used as it is. `None`, recorded in `st`,
+    /// when it does not convert.
+    fn with_wide<T>(st: impl Crt, name: GuestPtr<Self>, f: impl FnOnce(GuestPtr<u16>) -> T) -> Option<T>;
+    /// The units `text` takes in this width with its NUL, in the code page `cp`;
+    /// 0 when it does not convert.
+    fn needed(cp: u32, text: GuestPtr<u16>) -> usize;
+    /// `text` into the `room` units at `to`; false when it does not fit or
+    /// convert.
+    fn store(cp: u32, to: GuestPtr<Self>, room: usize, text: GuestPtr<u16>) -> bool;
+}
+
+impl NameUnit for u8 {
+    fn with_wide<T>(st: impl Crt, name: GuestPtr<u8>, f: impl FnOnce(GuestPtr<u16>) -> T) -> Option<T> {
+        widen_in(st, name).map(|wide| f(wide.ptr()))
+    }
+
+    fn needed(cp: u32, text: GuestPtr<u16>) -> usize {
+        WideCharToMultiByte(cp, 0, text, -1, GuestPtr::null(), 0, GuestPtr::null(), GuestPtr::null()).max(0) as usize
+    }
+
+    fn store(cp: u32, to: GuestPtr<u8>, room: usize, text: GuestPtr<u16>) -> bool {
+        // Room for 0 would ask for the size.
+        let room = i32::try_from(room).unwrap_or(i32::MAX);
+        room > 0 && WideCharToMultiByte(cp, 0, text, -1, to, room, GuestPtr::null(), GuestPtr::null()) > 0
+    }
+}
+
+impl NameUnit for u16 {
+    fn with_wide<T>(_: impl Crt, name: GuestPtr<u16>, f: impl FnOnce(GuestPtr<u16>) -> T) -> Option<T> {
+        Some(f(name))
+    }
+
+    fn needed(_: u32, text: GuestPtr<u16>) -> usize {
+        u16::length(text) + 1
+    }
+
+    fn store(cp: u32, to: GuestPtr<u16>, room: usize, text: GuestPtr<u16>) -> bool {
+        let n = u16::needed(cp, text);
+        if n <= room {
+            copy_units(to, text, n);
+        }
+        n <= room
+    }
+}
+
+/// [`NameUnit::needed`] for `U`.
+fn needed<U: NameUnit>(cp: u32, text: GuestPtr<u16>) -> usize {
+    U::needed(cp, text)
 }
 
 /// 0 if the call succeeded, else -1 with the OS error recorded in `st`.
@@ -59,39 +134,32 @@ pub fn os(st: impl Crt, ok: u32) -> i32 {
 }
 
 /// A wide string from `get(n, buffer)`, a Win32 "fill this buffer or say
-/// how big it must be" call, in a heap block the caller frees; a failure is
-/// recorded in `st`.
-pub fn wide_result(st: impl Crt, get: impl Fn(u32, u64) -> u32) -> Option<u64> {
+/// how big it must be" call; a failure is recorded in `st`.
+pub fn wide_result<S: Crt>(st: S, get: impl Fn(u32, GuestPtr<u16>) -> u32) -> Option<Block<S, u16>> {
     let mut size = MAX_PATH as u32;
     loop {
-        let w = heap::alloc_in(st, 2 * u64::from(size), false);
-        if w == 0 {
-            return None;
-        }
-        let n = get(size, w);
+        let w = Block::new(st, size as usize)?;
+        let n = get(size, w.ptr());
         if n == 0 {
-            st.free(w);
+            drop(w);
             st.os_error(GetLastError());
             return None;
         }
         if n < size {
             return Some(w);
         }
-        st.free(w);
         size = n + 1;
     }
 }
 
 pub fn getdrive_in(st: impl Crt) -> i32 {
     let Some(cwd) = wide_result(st, GetCurrentDirectoryW) else { return 0 };
-    let c = ptr::read_u16(cwd) as u8;
-    let d = if GuestPtr::<u16>::new(cwd).add(1).read() == u16::from(b':') && c.is_ascii_alphabetic() {
+    let c = cwd.ptr().read() as u8;
+    if cwd.ptr().add(1).read() == u16::from(b':') && c.is_ascii_alphabetic() {
         i32::from(c.to_ascii_uppercase() - b'A') + 1
     } else {
         0
-    };
-    st.free(cwd);
-    d
+    }
 }
 
 /// `ERROR_INVALID_DRIVE`.
@@ -109,7 +177,7 @@ pub fn chdrive_in(st: impl Crt, drive: i32) -> i32 {
         return -1;
     }
     let name = [u16::from(b'A') + drive as u16 - 1, u16::from(b':'), 0];
-    os(st, SetCurrentDirectoryW(name.as_ptr() as u64))
+    os(st, SetCurrentDirectoryW(start_of(&name)))
 }
 
 const ERROR_INVALID_PARAMETER: u32 = 87;
@@ -120,175 +188,120 @@ const ERROR_INVALID_PARAMETER: u32 = 87;
 /// A NULL `driveinfo` or a drive above 26 is an invalid parameter
 /// returning `EINVAL`, in msvcrt `ERROR_INVALID_PARAMETER` (native run
 /// 52106714478, D1418).
-pub fn getdiskfree_in<S: Crt>(st: S, drive: u32, out: u64) -> u32 {
-    if out == 0 || drive > 26 {
+pub fn getdiskfree_in<S: Crt>(st: S, drive: u32, out: GuestPtr<Diskfree>) -> u32 {
+    if out.is_null() || drive > 26 {
         return invalid::fail_in(st, if S::LEGACY_TEXT { ERROR_INVALID_PARAMETER } else { EINVAL as u32 });
     }
     let root = [u16::from(b'A') + drive as u16 - 1, u16::from(b':'), u16::from(b'\\'), 0];
-    let at = if drive == 0 { 0 } else { root.as_ptr() as u64 };
+    let at = if drive == 0 { GuestPtr::null() } else { start_of(&root) };
     let mut d = Diskfree::default();
+    let free = GuestPtr::of(&mut d);
     if GetDiskFreeSpaceW(
         at,
-        ptr::addr_of(&mut d.sectors_per_cluster),
-        ptr::addr_of(&mut d.bytes_per_sector),
-        ptr::addr_of(&mut d.avail_clusters),
-        ptr::addr_of(&mut d.total_clusters),
+        field!(free, Diskfree.sectors_per_cluster),
+        field!(free, Diskfree.bytes_per_sector),
+        field!(free, Diskfree.avail_clusters),
+        field!(free, Diskfree.total_clusters),
     ) == 0
     {
         let e = GetLastError();
         st.os_error(e);
         return e;
     }
-    GuestPtr::<Diskfree>::new(out).write(d);
+    out.write(d);
     0
 }
 
-/// The wide directory `dir` (a heap block, freed here) into `buffer`, or a
-/// new block of at least `maxlen` units if `buffer` is NULL; `ERANGE` when
-/// it does not fit (`_wgetcwd`, `_wgetdcwd`).
-pub fn wide_dir_into(st: impl Crt, buffer: u64, maxlen: i32, dir: Option<u64>) -> u64 {
-    let Some(cwd) = dir else { return 0 };
-    let n = ptr::wcslen(cwd) as u64 + 1;
-    let r = if buffer == 0 {
-        let size = n.max(maxlen.max(0) as u64);
-        let p = heap::alloc_in(st, 2 * size, false);
-        if p == 0 {
-            errno::set_in(st, ENOMEM);
-        } else {
-            ptr::copy(p, cwd, 2 * n);
-        }
-        p
-    } else if n > maxlen as u64 {
-        errno::set_in(st, ERANGE);
-        0
-    } else {
-        ptr::copy(buffer, cwd, 2 * n);
-        buffer
-    };
-    st.free(cwd);
-    r
-}
-
-/// The wide directory `dir` (a heap block, freed here) converted with the
-/// file code page of `st`'s locale into `buffer`, or a new block of at
-/// least `maxlen` bytes if `buffer` is NULL; `ERANGE` when it does not fit
-/// (`_getcwd`, `_getdcwd`).
-pub fn narrow_dir_into(st: impl Crt, buffer: u64, maxlen: i32, dir: Option<u64>) -> u64 {
-    let Some(cwd) = dir else { return 0 };
+/// The wide directory `dir` into `buffer`, or into a new block of at least
+/// `maxlen` units if `buffer` is NULL, a narrow one converted with the file code
+/// page of `st`'s locale; `ERANGE` when it does not fit (`_getcwd`,
+/// `_getdcwd` and their wide forms).
+pub fn dir_into<S: Crt, U: NameUnit>(
+    st: S,
+    buffer: GuestPtr<U>,
+    maxlen: i32,
+    dir: Option<Block<S, u16>>,
+) -> GuestPtr<U> {
+    let Some(cwd) = dir else { return GuestPtr::null() };
     let cp = file_codepage_in(st);
-    let need = WideCharToMultiByte(cp, 0, cwd, -1, 0, 0, 0, 0);
-    let r = if need <= 0 {
+    let need = U::needed(cp, cwd.ptr());
+    if need == 0 {
         st.os_error(GetLastError());
-        0
-    } else if buffer == 0 {
-        let p = heap::alloc_in(st, (need as u64).max(maxlen.max(0) as u64), false);
-        if p != 0 {
-            WideCharToMultiByte(cp, 0, cwd, -1, p, need, 0, 0);
-        }
-        p
-    } else if need > maxlen {
+        return GuestPtr::null();
+    }
+    let room = maxlen.max(0) as usize;
+    if buffer.is_null() {
+        let Some(own) = Block::new(st, need.max(room)) else { return GuestPtr::null() };
+        U::store(cp, own.ptr(), need, cwd.ptr());
+        return own.into_raw();
+    }
+    if need > room {
         errno::set_in(st, ERANGE);
-        0
-    } else {
-        WideCharToMultiByte(cp, 0, cwd, -1, buffer, need, 0, 0);
-        buffer
-    };
-    st.free(cwd);
-    r
+        return GuestPtr::null();
+    }
+    U::store(cp, buffer, need, cwd.ptr());
+    buffer
 }
 
 /// `GetDriveTypeW`'s `DRIVE_NO_ROOT_DIR`: no such drive.
 const DRIVE_NO_ROOT_DIR: u32 = 1;
 
-/// The current directory of `drive` (0 the current drive's) as a wide heap
-/// block, or `None` with the failure reported in `st` (`_wgetdcwd`,
+/// The current directory of `drive` (0 the current drive's) in UTF-16, or `None` with the failure reported in `st` (`_wgetdcwd`,
 /// `_getdcwd`): a drive outside A: to Z: or one that does not exist is an
 /// invalid parameter with `EACCES`.
-pub fn drive_dir(st: impl Crt, drive: i32) -> Option<u64> {
+pub fn drive_dir<S: Crt>(st: S, drive: i32) -> Option<Block<S, u16>> {
     if drive == 0 {
         return wide_result(st, GetCurrentDirectoryW);
     }
     let letter = if (1..=26).contains(&drive) { u16::from(b'A') + drive as u16 - 1 } else { 0 };
     let root = [letter, u16::from(b':'), u16::from(b'\\'), 0];
-    if letter == 0 || GetDriveTypeW(root.as_ptr() as u64) <= DRIVE_NO_ROOT_DIR {
+    if letter == 0 || GetDriveTypeW(start_of(&root)) <= DRIVE_NO_ROOT_DIR {
         invalid::parameter_for(st);
         errno::set_in(st, EACCES);
         return None;
     }
     let name = [letter, u16::from(b':'), u16::from(b'.'), 0];
-    wide_result(st, |n, b| GetFullPathNameW(name.as_ptr() as u64, n, b, 0))
+    wide_result(st, |n, b| GetFullPathNameW(start_of(&name), n, b, GuestPtr::null()))
 }
 
 /// `wchar_t *_wgetcwd(wchar_t *buffer, int maxlen)`: with a NULL buffer, a
 /// new block of at least `maxlen` units the caller frees; `ERANGE` when the
-/// directory does not fit.
-pub fn wgetcwd_in(st: impl Crt, buffer: u64, maxlen: i32) -> u64 {
-    if buffer != 0 && maxlen <= 0 {
-        return invalid::fail_in(st, 0);
+/// directory does not fit. `char *_getcwd(char *buffer, int maxlen)` (D892) is
+/// the same with the directory converted as every narrow name is (the file code
+/// page of the state's locale, D888, D890); its `maxlen` counts bytes.
+pub fn getcwd_in<U: NameUnit>(st: impl Crt, buffer: GuestPtr<U>, maxlen: i32) -> GuestPtr<U> {
+    if !buffer.is_null() && maxlen <= 0 {
+        return invalid::fail_in(st, GuestPtr::null());
     }
-    wide_dir_into(st, buffer, maxlen, wide_result(st, GetCurrentDirectoryW))
+    dir_into(st, buffer, maxlen, wide_result(st, GetCurrentDirectoryW))
 }
 
-/// `char *_getcwd(char *buffer, int maxlen)` (D892): `_wgetcwd` with the
-/// directory converted as every narrow name is (the file code page of the
-/// state's locale, D888, D890); `maxlen` counts bytes.
-pub fn getcwd_in(st: impl Crt, buffer: u64, maxlen: i32) -> u64 {
-    if buffer != 0 && maxlen <= 0 {
-        return invalid::fail_in(st, 0);
-    }
-    narrow_dir_into(st, buffer, maxlen, wide_result(st, GetCurrentDirectoryW))
-}
-
-/// `wchar_t *_wgetdcwd(int drive, wchar_t *buffer, int maxlen)` (D892): the
+/// `wchar_t *_wgetdcwd(int drive, wchar_t *buffer, int maxlen)` (D892) and
+/// `_getdcwd` (D893): the
 /// current directory of `drive` (A: is 1, 0 the current drive's, which is
 /// `_wgetcwd`). A drive outside A: to Z: or one that does not exist is an
 /// invalid parameter with `EACCES` (Learn "_getdcwd, _wgetdcwd"); the rest
 /// as `_wgetcwd`, but in msvcrt a buffer of 0 is one too small, `ERANGE` (native
 /// run 52106714478 for the narrow form, D1418). The directory is
 /// `GetFullPathNameW` of "X:.".
-pub fn wgetdcwd_in<S: Crt>(st: S, drive: i32, buffer: u64, maxlen: i32) -> u64 {
-    if buffer != 0 && maxlen < i32::from(!S::LEGACY_TEXT) {
-        return invalid::fail_in(st, 0);
+pub fn getdcwd_in<S: Crt, U: NameUnit>(st: S, drive: i32, buffer: GuestPtr<U>, maxlen: i32) -> GuestPtr<U> {
+    if !buffer.is_null() && maxlen < i32::from(!S::LEGACY_TEXT) {
+        return invalid::fail_in(st, GuestPtr::null());
     }
-    wide_dir_into(st, buffer, maxlen, drive_dir(st, drive))
+    dir_into(st, buffer, maxlen, drive_dir(st, drive))
 }
 
-/// `_getdcwd` (D893): `_wgetdcwd` with the directory converted as
-/// `_getcwd`'s; `maxlen` counts bytes.
-pub fn getdcwd_in<S: Crt>(st: S, drive: i32, buffer: u64, maxlen: i32) -> u64 {
-    if buffer != 0 && maxlen < i32::from(!S::LEGACY_TEXT) {
-        return invalid::fail_in(st, 0);
-    }
-    narrow_dir_into(st, buffer, maxlen, drive_dir(st, drive))
-}
-
-/// `_mktemp_s` on a narrow or (`wide`) UTF-16 template, `size` in its
-/// units (D893: `_wmktemp_s`, Learn "_mktemp_s, _wmktemp_s").
-pub fn mktemp_at(st: impl Crt, template: u64, size: u64, wide: bool) -> i32 {
-    if template == 0 {
+/// `_mktemp_s` and `_wmktemp_s` (D893, Learn "_mktemp_s, _wmktemp_s"): `size`
+/// counts the template's units.
+pub fn mktemp_at<U: NameUnit>(st: impl Crt, template: GuestPtr<U>, size: usize) -> i32 {
+    if template.is_null() {
         return invalid::fail_in(st, EINVAL);
     }
-    let unit = |i: usize| -> u16 {
-        if wide {
-            GuestPtr::<u16>::new(template).add(i).read()
-        } else {
-            u16::from(GuestPtr::<u8>::new(template).add(i).read())
-        }
-    };
-    let put = |i: usize, c: u8| {
-        if wide {
-            GuestPtr::<u16>::new(template).add(i).write(u16::from(c));
-        } else {
-            GuestPtr::<u8>::new(template).add(i).write(c);
-        }
-    };
-    let mut len = 0u64;
-    while len < size && unit(len as usize) != 0 {
-        len += 1;
-    }
-    let tail = len.saturating_sub(fileinfo::MKTEMP_XS as u64) as usize;
-    let xs = (tail..len as usize).filter(|&i| unit(i) == u16::from(b'X')).count();
-    let Some(at) = fileinfo::mktemp_template(len, size, xs) else {
+    let put = |i: usize, c: u8| template.add(i).write(U::of(c.into()));
+    let len = length_within(template, size);
+    let tail = len.saturating_sub(fileinfo::MKTEMP_XS);
+    let xs = (tail..len).filter(|&i| template.add(i).read() == U::of(b'X'.into())).count();
+    let Some(at) = fileinfo::mktemp_template(len as u64, size as u64, xs) else {
         if size != 0 {
             put(0, 0);
         }
@@ -300,12 +313,8 @@ pub fn mktemp_at(st: impl Crt, template: u64, size: u64, wide: bool) -> i32 {
     let saved = errno::get_in(st);
     for letter in b'a'..=b'z' {
         put(at, letter);
-        let taken = if wide {
-            GetFileAttributesW(template) != INVALID_ATTRIBUTES
-        } else {
-            with_wide_in(st, template, false, |w| GetFileAttributesW(w) != INVALID_ATTRIBUTES)
-        };
-        if !taken {
+        let taken = U::with_wide(st, template, |w| GetFileAttributesW(w) != INVALID_ATTRIBUTES);
+        if taken != Some(true) {
             errno::set_in(st, saved);
             return 0;
         }
@@ -320,13 +329,9 @@ pub fn mktemp_at(st: impl Crt, template: u64, size: u64, wide: bool) -> i32 {
 /// `EINVAL`, all 26 names taken `EEXIST` with an empty template). The
 /// invalid-parameter handler runs where the `_s` form runs it (inferred:
 /// Learn names no handler).
-pub fn mktemp_plain(st: impl Crt, template: u64, wide: bool) -> u64 {
-    let size = match template {
-        0 => 0,
-        t if wide => ptr::wcslen(t) as u64 + 1,
-        t => ptr::strlen(t) as u64 + 1,
-    };
-    if mktemp_at(st, template, size, wide) == 0 { template } else { 0 }
+pub fn mktemp_plain<U: NameUnit>(st: impl Crt, template: GuestPtr<U>) -> GuestPtr<U> {
+    let size = if template.is_null() { 0 } else { U::length(template) + 1 };
+    if mktemp_at(st, template, size) == 0 { template } else { GuestPtr::null() }
 }
 
 /// `tmpnam_s`'s and `_wtmpnam_s`'s counters, the next suffix each tries:
@@ -372,7 +377,7 @@ fn next_tmpnam<S: Crt>(out: &mut [u16; 300], wide: bool) -> Option<usize> {
         out[0] = u16::from(b'\\');
         1
     } else {
-        GetTempPathW(260, ptr::addr_of(out)) as usize
+        GetTempPathW(260, start_of_mut(out)) as usize
     };
     if n == 0 || n >= 260 {
         return None;
@@ -387,7 +392,7 @@ fn next_tmpnam<S: Crt>(out: &mut [u16; 300], wide: bool) -> Option<usize> {
         let k = TMPNAM[usize::from(wide)].fetch_add(1, Ordering::Relaxed);
         let end = if S::LEGACY_NAMES && k == 0 { dot + 1 } else { base32(k, out, dot + 1) };
         out[end] = 0;
-        if GetFileAttributesW(ptr::addr_of(out)) == u32::MAX {
+        if GetFileAttributesW(start_of(out)) == INVALID_ATTRIBUTES {
             return Some(end);
         }
     }
@@ -399,30 +404,22 @@ fn next_tmpnam<S: Crt>(out: &mut [u16; 300], wide: bool) -> Option<usize> {
 /// (Learn's table names no handler for it; inferred). The narrow name is
 /// in the file code page of `st`'s locale. The twins share the plain
 /// functions' counters (D897).
-pub fn tmpnam_s_at<S: Crt>(st: S, str: u64, size: u64, wide: bool) -> i32 {
-    if str == 0 {
+pub fn tmpnam_s_at<S: Crt, U: NameUnit>(st: S, str: GuestPtr<U>, size: usize) -> i32 {
+    if str.is_null() {
         return invalid::fail_in(st, EINVAL);
     }
     let mut name = [0u16; 300];
-    let Some(len) = next_tmpnam::<S>(&mut name, wide) else {
+    if next_tmpnam::<S>(&mut name, U::WIDE).is_none() {
         st.os_error(GetLastError());
         return errno::get_in(st);
-    };
-    if wide {
-        if len as u64 + 1 > size {
-            errno::set_in(st, errno::ERANGE);
-            return errno::ERANGE;
-        }
-        ptr::copy(str, ptr::addr_of(&mut name), 2 * (len as u64 + 1));
-        return 0;
     }
+    // Asked first: a conversion that does not fit writes a part.
     let cp = file_codepage_in(st);
-    let need = WideCharToMultiByte(cp, 0, ptr::addr_of(&mut name), -1, 0, 0, 0, 0);
-    if need <= 0 || need as u64 > size {
-        errno::set_in(st, errno::ERANGE);
-        return errno::ERANGE;
+    let need = U::needed(cp, start_of(&name));
+    if need == 0 || need > size || !U::store(cp, str, need, start_of(&name)) {
+        errno::set_in(st, ERANGE);
+        return ERANGE;
     }
-    WideCharToMultiByte(cp, 0, ptr::addr_of(&mut name), -1, str, need, 0, 0);
     0
 }
 
@@ -431,8 +428,8 @@ const SEARCH_MAX: usize = 1024;
 
 /// What a search for a file found.
 enum Search {
-    /// The path, its length without the terminator in the buffer.
-    Found(usize),
+    /// The path is in the buffer.
+    Found,
     /// Not in the current directory, and the variable is not defined.
     NoVariable,
     NotFound,
@@ -441,47 +438,46 @@ enum Search {
 /// Look for the wide name `file` (D893, Learn "_searchenv_s"): first in
 /// the current directory (its full path), then in each `;`-separated
 /// directory of the wide list `dirs` (that directory, a `\` when it has no
-/// separator at its end, and the name). `dirs` is 0 when the variable is
+/// separator at its end, and the name). `dirs` is NULL when the variable is
 /// not defined.
-fn search_wide(file: u64, dirs: u64, out: &mut [u16; SEARCH_MAX]) -> Search {
-    let at = ptr::addr_of(out);
-    let n = GetFullPathNameW(file, SEARCH_MAX as u32, at, 0) as usize;
+fn search_wide(file: GuestPtr<u16>, dirs: GuestPtr<u16>, out: &mut [u16; SEARCH_MAX]) -> Search {
+    let at = start_of_mut(out);
+    let n = GetFullPathNameW(file, SEARCH_MAX as u32, at, GuestPtr::null()) as usize;
     if n > 0 && n < SEARCH_MAX && GetFileAttributesW(at) != INVALID_ATTRIBUTES {
-        return Search::Found(n);
+        return Search::Found;
     }
-    if dirs == 0 {
+    if dirs.is_null() {
         return Search::NoVariable;
     }
-    let flen = ptr::wcslen(file);
-    let list = GuestPtr::<u16>::new(dirs);
+    let flen = u16::length(file);
     let mut i = 0usize;
     loop {
         let start = i;
-        while !matches!(list.add(i).read(), 0 | 0x3b) {
+        while !matches!(dirs.add(i).read(), 0 | 0x3b) {
             i += 1;
         }
         let end = i;
         if end > start {
-            let last = list.add(end - 1).read();
+            let last = dirs.add(end - 1).read();
             let sep = usize::from(last != u16::from(b'\\') && last != u16::from(b'/'));
             let len = end - start + sep + flen;
             if len < SEARCH_MAX {
                 for k in start..end {
-                    out[k - start] = list.add(k).read();
+                    out[k - start] = dirs.add(k).read();
                 }
                 if sep == 1 {
                     out[end - start] = u16::from(b'\\');
                 }
                 for k in 0..flen {
-                    out[end - start + sep + k] = GuestPtr::<u16>::new(file).add(k).read();
+                    out[end - start + sep + k] = file.add(k).read();
                 }
                 out[len] = 0;
                 if GetFileAttributesW(at) != INVALID_ATTRIBUTES {
-                    return Search::Found(len);
+                    return Search::Found;
                 }
             }
         }
-        if list.add(i).read() == 0 {
+        if dirs.add(i).read() == 0 {
             return Search::NotFound;
         }
         i += 1;
@@ -491,60 +487,49 @@ fn search_wide(file: u64, dirs: u64, out: &mut [u16; SEARCH_MAX]) -> Search {
 /// `_searchenv_s` and `_wsearchenv_s` in `st` (D893, Learn "_searchenv_s,
 /// _wsearchenv_s"). A NULL `pathname` or `filename`, or a size of 0, is an
 /// invalid parameter (`EINVAL`, the buffer unchanged). An empty `filename`
-/// is `ENOENT`. `value` is the variable's, of `file`'s width; 0, one that is
+/// is `ENOENT`. `value` is the variable's, a copy; `None`, one that is
 /// not defined, leaves `pathname` unchanged and returns 0 (Learn), but in msvcrt
 /// is a file found nowhere (native run 52106714478, D1418). A file found nowhere
 /// leaves an empty string and returns `ENOENT` (inferred: Learn says only
 /// the empty string). A path too long for `pathname` leaves an empty
 /// string and is `ERANGE` through the handler (inferred, as `_wmakepath_s`).
 /// Narrow names convert with the file code page of `st`'s locale (D890).
-pub fn searchenv_s_at<S: Crt>(st: S, file: u64, value: impl FnOnce() -> u64, path: u64, size: u64, wide: bool) -> i32 {
-    if path == 0 || file == 0 || size == 0 {
+pub fn searchenv_s_at<S: Crt, U: NameUnit>(
+    st: S,
+    file: GuestPtr<U>,
+    value: impl FnOnce() -> Result<Option<Block<S, U>>, NoMemory>,
+    path: GuestPtr<U>,
+    size: usize,
+) -> i32 {
+    if path.is_null() || file.is_null() || size == 0 {
         return invalid::fail_in(st, EINVAL);
     }
-    let empty = |p: u64| if wide { ptr::write_u16(p, 0) } else { ptr::write_u8(p, 0) };
-    if (if wide { u32::from(ptr::read_u16(file)) } else { u32::from(ptr::read_u8(file)) }) == 0 {
-        empty(path);
+    let empty = || path.write(U::NUL);
+    if file.read() == U::NUL {
+        empty();
         errno::set_in(st, ENOENT);
         return ENOENT;
     }
-    let value = value();
-    let mut out = [0u16; SEARCH_MAX];
-    let found = if wide {
-        search_wide(file, value, &mut out)
-    } else {
-        with_wide_in(st, file, None, |wf| {
-            Some(if value == 0 {
-                search_wide(wf, 0, &mut out)
-            } else {
-                with_wide_in(st, value, None, |wv| Some(search_wide(wf, wv, &mut out)))?
-            })
-        })
-        .unwrap_or(Search::NotFound)
+    let Ok(value) = value() else {
+        empty();
+        return errno::ENOMEM;
     };
-    let n = match found {
-        Search::Found(n) => n,
+    let mut out = [0u16; SEARCH_MAX];
+    let found = U::with_wide(st, file, |file| match &value {
+        None => Some(search_wide(file, GuestPtr::null(), &mut out)),
+        Some(value) => U::with_wide(st, value.ptr(), |dirs| search_wide(file, dirs, &mut out)),
+    });
+    match found.flatten().unwrap_or(Search::NotFound) {
+        Search::Found => {}
         Search::NoVariable if !S::LEGACY_TEXT => return 0,
         Search::NoVariable | Search::NotFound => {
-            empty(path);
+            empty();
             errno::set_in(st, ENOENT);
             return ENOENT;
         }
-    };
-    let fits = if wide {
-        if (n as u64) < size {
-            ptr::copy(path, ptr::addr_of(&mut out), 2 * (n as u64 + 1));
-            true
-        } else {
-            false
-        }
-    } else {
-        let cp = file_codepage_in(st);
-        let cap = i32::try_from(size).unwrap_or(i32::MAX);
-        WideCharToMultiByte(cp, 0, ptr::addr_of(&mut out), -1, path, cap, 0, 0) > 0
-    };
-    if !fits {
-        empty(path);
+    }
+    if !U::store(file_codepage_in(st), path, size, start_of(&out)) {
+        empty();
         invalid::parameter_for(st);
         errno::set_in(st, ERANGE);
         return ERANGE;

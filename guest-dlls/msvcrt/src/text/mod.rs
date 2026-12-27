@@ -17,24 +17,30 @@ pub mod tables;
 
 use core::sync::atomic::AtomicU8;
 
-use crt::abi::LocaleObject;
-use crt::calendar::Zone;
+use crt::calendar::{Tm, Zone};
 use crt::locale::State;
+use crt_text::clock::ZoneName;
+use crt_text::environ::Environment;
+use crt_text::locale::LocalePtr;
+use crt_text::math::MathErr;
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::handle::Handle;
+use guest_common::ptr::{self, FnPtr, GuestPtr};
+use guest_common::sync::CriticalSectionStorage;
+use nt_types::abi::ExceptionPointers;
 
 use crate::errno::{self, Ptd};
 use crate::imports::{GetLocalTime, MultiByteToWideChar};
 
 /// msvcrt's state, in the locale of the `_locale_t` it holds, or its own for
 /// NULL. [`locales::_create_locale`] makes one; ucrtbase's have the same form
-/// here ([`LocaleObject`]), though natively msvcrt faults on them (r1, D1402).
+/// here ([`LocalePtr`]), though natively msvcrt faults on them (r1, D1402).
 #[derive(Clone, Copy)]
-pub struct Msvcrt(pub u64);
+pub struct Msvcrt(pub LocalePtr);
 
 /// msvcrt in its own locale.
 #[allow(non_upper_case_globals)]
-pub const Vc: Msvcrt = Msvcrt(0);
+pub const Vc: Msvcrt = Msvcrt(GuestPtr::null());
 
 impl crt_text::Crt for Msvcrt {
     const LEGACY_TEXT: bool = true;
@@ -65,31 +71,28 @@ impl crt_text::Crt for Msvcrt {
         0
     }
 
-    fn strtok_slot(self) -> u64 {
-        field!(errno::ptd(), Ptd.strtok).addr()
+    fn strtok_slot(self) -> GuestPtr<GuestPtr<u8>> {
+        field!(errno::ptd(), Ptd.strtok).cast()
     }
 
-    fn wcstok_slot(self) -> u64 {
-        field!(errno::ptd(), Ptd.wcstok).addr()
+    fn wcstok_slot(self) -> GuestPtr<GuestPtr<u16>> {
+        field!(errno::ptd(), Ptd.wcstok).cast()
     }
 
-    fn mbstok_slot(self) -> u64 {
-        field!(errno::ptd(), Ptd.mbstok).addr()
+    fn mbstok_slot(self) -> GuestPtr<GuestPtr<u8>> {
+        field!(errno::ptd(), Ptd.mbstok).cast()
     }
 
-    fn strerror_buf(self) -> u64 {
-        field!(errno::ptd(), Ptd.strerror_buf).addr()
+    fn strerror_buf(self) -> GuestPtr<[u8; 136]> {
+        field!(errno::ptd(), Ptd.strerror_buf)
     }
 
-    fn wcserror_buf(self) -> u64 {
-        field!(errno::ptd(), Ptd.wcserror_buf).addr()
+    fn wcserror_buf(self) -> GuestPtr<[u16; 136]> {
+        field!(errno::ptd(), Ptd.wcserror_buf)
     }
 
     fn locale(self) -> State {
-        match self.0 {
-            0 => crate::locale::state(),
-            at => State(GuestPtr::<LocaleObject>::new(at).read().state),
-        }
+        if self.0.is_null() { crate::locale::state() } else { State(self.0.read().state) }
     }
 
     /// `_setmbcp`'s. It starts as the system's ANSI one (Learn, "_setmbcp");
@@ -106,20 +109,17 @@ impl crt_text::Crt for Msvcrt {
         &multibyte::_mbcasemap
     }
 
-    fn alloc(self, size: u64, zero: bool) -> u64 {
-        crate::heap::program_block(size, || crate::heap::alloc(size, zero))
+    fn alloc(self, size: usize, zero: bool) -> GuestPtr<u8> {
+        let size = size as u64;
+        GuestPtr::new(crate::heap::program_block(size, || crate::heap::alloc(size, zero)))
     }
 
-    fn free(self, block: u64) {
-        crate::heap::release(block);
+    fn free(self, block: GuestPtr<u8>) {
+        crate::heap::release(block.addr());
     }
 
-    fn zone(self) -> Zone {
-        crate::time::zone()
-    }
-
-    fn zone_name(self, daylight: usize) -> u64 {
-        crate::time::name_addr(daylight)
+    fn zone(self) -> (Zone, [ZoneName; 2]) {
+        crt_text::clock::named_zone_in(self)
     }
 
     fn local_time(self) -> [u16; 6] {
@@ -129,15 +129,15 @@ impl crt_text::Crt for Msvcrt {
         [f.month, f.day, f.year, f.hour, f.minute, f.second]
     }
 
-    fn ansi_to_wide(self, src: u64, n: i32, dst: u64, room: i32) -> i32 {
-        MultiByteToWideChar(0, 0, src, n, dst, room)
+    fn ansi_to_wide(self, src: GuestPtr<u8>, n: i32, dst: GuestPtr<u16>, room: i32) -> i32 {
+        MultiByteToWideChar(0, 0, src.addr(), n, dst.addr(), room)
     }
 }
 
 impl crt_text::runtime::Runtime for Msvcrt {
     const LEGACY: bool = true;
 
-    fn user_matherr(self) -> u64 {
+    fn user_matherr(self) -> FnPtr<MathErr> {
         crate::math::user_matherr()
     }
 
@@ -145,40 +145,32 @@ impl crt_text::runtime::Runtime for Msvcrt {
         crate::time::slots()
     }
 
-    fn getenv(self, name: u64) -> u64 {
-        crate::startup::getenv(nt_types::narrow(name))
+    fn tm_buf(self) -> GuestPtr<Tm> {
+        field!(errno::ptd(), Ptd.tm)
     }
 
-    fn tm_buf(self) -> u64 {
-        field!(errno::ptd(), Ptd.tm).addr()
+    fn asctime_buf(self) -> GuestPtr<u8> {
+        field!(errno::ptd(), Ptd.asctime).cast()
     }
 
-    fn asctime_buf(self) -> u64 {
-        field!(errno::ptd(), Ptd.asctime).addr()
+    fn wasctime_buf(self) -> GuestPtr<u16> {
+        field!(errno::ptd(), Ptd.wasctime).cast()
     }
 
-    fn wasctime_buf(self) -> u64 {
-        field!(errno::ptd(), Ptd.wasctime).addr()
+    fn cvt_buf(self) -> GuestPtr<[u8; 352]> {
+        field!(errno::ptd(), Ptd.cvt_buf)
     }
 
-    fn cvt_buf(self) -> u64 {
-        field!(errno::ptd(), Ptd.cvt_buf).addr()
+    fn realloc(self, block: GuestPtr<u8>, size: usize) -> GuestPtr<u8> {
+        GuestPtr::new(crate::heap::realloc(block.arg(), nt_types::narrow(size as u64)))
     }
 
-    fn realloc(self, block: u64, size: u64) -> u64 {
-        crate::heap::realloc(nt_types::narrow(block), nt_types::narrow(size))
+    fn environment(self) -> Environment {
+        crate::startup::environment()
     }
 
-    fn env_slot(self, wide: bool) -> &'static guest_common::sync::AtomicPointer {
-        crate::startup::env_slot(wide)
-    }
-
-    fn make_environment(self, wide: bool) -> i32 {
-        crate::startup::make_environment(wide)
-    }
-
-    fn drop_environment(self, block: u64) {
-        crate::startup::drop_environment(block);
+    fn environment_lock(self) -> &'static CriticalSectionStorage {
+        crate::lock::entry(crate::lock::ENV_LOCK)
     }
 
     fn file_codepage(self) -> u32 {
@@ -205,15 +197,15 @@ impl crt_text::runtime::Runtime for Msvcrt {
         crate::utility::abort()
     }
 
-    fn thread_handle() -> GuestPtr<u64> {
-        field!(errno::ptd(), Ptd.thread_handle)
+    fn thread_handle() -> GuestPtr<Handle> {
+        field!(errno::ptd(), Ptd.thread_handle).cast()
     }
 
     fn fpecode(self) -> GuestPtr<i32> {
         field!(errno::ptd(), Ptd.fpecode)
     }
 
-    fn exception_pointers(self) -> GuestPtr<u64> {
-        field!(errno::ptd(), Ptd.exception_pointers)
+    fn exception_pointers(self) -> GuestPtr<GuestPtr<ExceptionPointers>> {
+        field!(errno::ptd(), Ptd.exception_pointers).cast()
     }
 }

@@ -4,189 +4,182 @@
 use crt::secure::{self, Outcome};
 use guest_common::ptr::{self, GuestPtr};
 
+use crate::locale::LocalePtr;
+use crate::string::{in_wide_set, wide_map_case};
+use crate::unit::{Unit, copy_units, length_within};
 use crate::{Crt, errno, invalid};
 
-pub fn unit_at(s: u64, i: u64, unit: u64) -> u32 {
-    let i = i as usize;
-    if unit == 2 {
-        u32::from(GuestPtr::<u16>::new(s).add(i).read())
-    } else {
-        u32::from(GuestPtr::<u8>::new(s).add(i).read())
-    }
-}
-
-/// The length of `s` in units, but at most `max`.
-pub fn bounded(s: u64, max: u64, unit: u64) -> u64 {
-    let mut k = 0;
-    while k < max && unit_at(s, k, unit) != 0 {
-        k += 1;
-    }
-    k
-}
-
-pub fn clear(dst: u64, unit: u64) {
-    if unit == 2 { ptr::write_u16(dst, 0) } else { ptr::write_u8(dst, 0) }
-}
-
-/// Carry out `o`: copy and terminate, or report the invalid parameter in
-/// `st`.
-pub fn apply(st: impl Crt, o: Outcome, dst: u64, src: u64, unit: u64) -> i32 {
+/// Carry out `o`: copy `src` and terminate `dst`, or report the invalid
+/// parameter in `st`.
+fn apply<U: Unit>(st: impl Crt, o: Outcome, dst: GuestPtr<U>, src: GuestPtr<U>) -> i32 {
     match o {
         Outcome::Write { at, n, ret } => {
-            ptr::copy(dst + unit * at, src, unit * n);
-            clear(dst + unit * (at + n), unit);
+            let (end, n) = (dst.add(at as usize), n as usize);
+            copy_units(end, src, n);
+            end.add(n).write(U::NUL);
             ret
         }
-        Outcome::Fail { errno: e, clear: c } => {
-            if c {
-                clear(dst, unit);
+        Outcome::Fail { errno: e, clear } => {
+            if clear {
+                dst.write(U::NUL);
             }
-            invalid::parameter_for(st);
-            errno::set_in(st, e);
-            e
+            invalid::fail_with(st, e, e)
         }
     }
 }
 
 /// `strcpy_s` and `wcscpy_s`. msvcrt's has copied what fits when it finds the
 /// buffer too small, and clears the first unit only (r1, D1402).
-pub fn copy_s<S: Crt>(st: S, dst: u64, size: u64, src: u64, unit: u64) -> i32 {
-    let len = (src != 0 && dst != 0 && size != 0).then(|| bounded(src, size, unit));
-    let o = secure::copy(dst != 0, size, if src == 0 { None } else { Some(len.unwrap_or(0)) });
+pub fn copy_s<S: Crt, U: Unit>(st: S, dst: GuestPtr<U>, size: usize, src: GuestPtr<U>) -> i32 {
+    let measured = !src.is_null() && !dst.is_null() && size != 0;
+    let len = if measured { length_within(src, size) } else { 0 };
+    let o = secure::copy(!dst.is_null(), size as u64, (!src.is_null()).then_some(len as u64));
     if S::LEGACY_TEXT && matches!(o, Outcome::Fail { errno: errno::ERANGE, .. }) {
-        ptr::copy(dst, src, unit * size);
+        copy_units(dst, src, size);
     }
-    apply(st, o, dst, src, unit)
+    apply(st, o, dst, src)
 }
 
-pub fn ncopy_s(st: impl Crt, dst: u64, size: u64, src: u64, count: u64, unit: u64) -> i32 {
-    let avail = if src == 0 || dst == 0 || size == 0 {
-        if src == 0 { None } else { Some(0) }
-    } else {
-        Some(bounded(src, secure::ncopy_limit(size, count), unit))
-    };
-    apply(st, secure::ncopy(dst != 0, size, avail, count), dst, src, unit)
+/// `strncpy_s` and `wcsncpy_s`.
+pub fn ncopy_s<U: Unit>(st: impl Crt, dst: GuestPtr<U>, size: usize, src: GuestPtr<U>, count: usize) -> i32 {
+    let (room, count) = (size as u64, count as u64);
+    let measured = !src.is_null() && !dst.is_null() && size != 0;
+    let avail = if measured { length_within(src, secure::ncopy_limit(room, count) as usize) } else { 0 };
+    let o = secure::ncopy(!dst.is_null(), room, (!src.is_null()).then_some(avail as u64), count);
+    apply(st, o, dst, src)
 }
 
 /// `strcat_s` and `wcscat_s`. msvcrt's also clears a destination without an
 /// end (r1, D1402).
-pub fn concat_s<S: Crt>(st: S, dst: u64, size: u64, src: u64, unit: u64) -> i32 {
-    let dst_len = if dst != 0 && size != 0 && src != 0 { bounded(dst, size, unit) } else { 0 };
-    let src_len = (src != 0).then(|| if dst_len < size { bounded(src, secure::room(size, dst_len), unit) } else { 0 });
+pub fn concat_s<S: Crt, U: Unit>(st: S, dst: GuestPtr<U>, size: usize, src: GuestPtr<U>) -> i32 {
+    let measured = !dst.is_null() && size != 0 && !src.is_null();
+    let dst_len = if measured { length_within(dst, size) } else { 0 };
+    let src_len = (!src.is_null()).then(|| if dst_len < size { length_within(src, size - dst_len) } else { 0 });
     if S::LEGACY_TEXT && dst_len != 0 && dst_len == size {
-        clear(dst, unit);
+        dst.write(U::NUL);
     }
-    apply(st, secure::concat(dst != 0, size, dst_len, src_len), dst, src, unit)
+    let o = secure::concat(!dst.is_null(), size as u64, dst_len as u64, src_len.map(|n| n as u64));
+    apply(st, o, dst, src)
 }
 
-pub fn nconcat_s(st: impl Crt, dst: u64, size: u64, src: u64, count: u64, unit: u64) -> i32 {
-    let dst_len = if dst != 0 && size != 0 && src != 0 { bounded(dst, size, unit) } else { 0 };
-    let src_avail = (src != 0).then(|| {
-        if dst != 0 && dst_len < size { bounded(src, secure::nconcat_limit(size, dst_len, count), unit) } else { 0 }
-    });
-    apply(st, secure::nconcat(dst != 0, size, dst_len, src_avail, count), dst, src, unit)
+/// `strncat_s` and `wcsncat_s`.
+pub fn nconcat_s<U: Unit>(st: impl Crt, dst: GuestPtr<U>, size: usize, src: GuestPtr<U>, count: usize) -> i32 {
+    let (room, count) = (size as u64, count as u64);
+    let measured = !dst.is_null() && size != 0 && !src.is_null();
+    let dst_len = if measured { length_within(dst, size) as u64 } else { 0 };
+    let avail = if !dst.is_null() && dst_len < room && !src.is_null() {
+        length_within(src, secure::nconcat_limit(room, dst_len, count) as usize)
+    } else {
+        0
+    };
+    let o = secure::nconcat(!dst.is_null(), room, dst_len, (!src.is_null()).then_some(avail as u64), count);
+    apply(st, o, dst, src)
 }
 
-/// `_wcslwr_s` and `_wcsupr_s` (D865): `crt::secure::in_place`'s checks,
-/// then each unit through `towlower` or `towupper` in place, as `_wcsupr`
-/// (D796).
+/// The checks of the `_s` functions that change a string in place
+/// (`crt::secure::in_place`): the length of `s`, or the `errno` of the invalid
+/// parameter to report. A string not terminated within its `size` is emptied.
+///
+/// The caller changes no more than that length. When the program's other
+/// threads move the terminator meanwhile, what lies past `size` stays as it is
+/// (D1461).
+pub(crate) fn in_place<U: Unit>(s: GuestPtr<U>, size: usize) -> Result<usize, i32> {
+    let len = if !s.is_null() && size != 0 { length_within(s, size) } else { 0 };
+    match secure::in_place(!s.is_null(), size as u64, len as u64) {
+        Err(Outcome::Fail { errno, clear }) => {
+            if clear {
+                s.write(U::NUL);
+            }
+            Err(errno)
+        }
+        _ => Ok(len),
+    }
+}
+
+/// `_wcslwr_s` and `_wcsupr_s` (D865): [`in_place`]'s checks, then each unit
+/// through `towlower` or `towupper` in place, as `_wcsupr` (D796).
 /// The `_l` forms (D895) map in the `_locale_t`'s `LC_CTYPE` locale, or the
 /// calling state's for NULL; the plain functions are them with NULL.
-pub fn wide_case_s(st: impl Crt, s: u64, size: u64, upper: bool, locale: u64) -> i32 {
-    let len = if s != 0 && size != 0 { bounded(s, size, 2) } else { 0 };
-    if let Err(o) = secure::in_place(s != 0, size, len) {
-        return apply(st, o, s, 0, 2);
-    }
-    let ctype = crate::locale::ctype_of(st, locale);
-    let p = GuestPtr::<u16>::new(s);
-    for i in 0..len as usize {
-        let c = p.add(i).read();
-        let m = crate::string::wide_case_at(ctype, c, upper);
-        if m != c {
-            p.add(i).write(m);
+pub fn wide_case_s(st: impl Crt, s: GuestPtr<u16>, size: usize, upper: bool, locale: LocalePtr) -> i32 {
+    match in_place(s, size) {
+        Ok(len) => {
+            wide_map_case(st, s, len, upper, locale);
+            0
         }
+        Err(e) => invalid::fail_with(st, e, e),
     }
-    0
 }
 
-pub fn wcslwr_s_in(st: impl Crt, s: u64, size: u64) -> i32 {
-    wcslwr_s_l_in(st, s, size, 0)
+pub fn wcslwr_s_in(st: impl Crt, s: GuestPtr<u16>, size: usize) -> i32 {
+    wcslwr_s_l_in(st, s, size, LocalePtr::null())
 }
 
-pub fn wcslwr_s_l_in(st: impl Crt, s: u64, size: u64, locale: u64) -> i32 {
+pub fn wcslwr_s_l_in(st: impl Crt, s: GuestPtr<u16>, size: usize, locale: LocalePtr) -> i32 {
     wide_case_s(st, s, size, false, locale)
 }
 
-pub fn wcsupr_s_in(st: impl Crt, s: u64, size: u64) -> i32 {
-    wcsupr_s_l_in(st, s, size, 0)
+pub fn wcsupr_s_in(st: impl Crt, s: GuestPtr<u16>, size: usize) -> i32 {
+    wcsupr_s_l_in(st, s, size, LocalePtr::null())
 }
 
-pub fn wcsupr_s_l_in(st: impl Crt, s: u64, size: u64, locale: u64) -> i32 {
+pub fn wcsupr_s_l_in(st: impl Crt, s: GuestPtr<u16>, size: usize, locale: LocalePtr) -> i32 {
     wide_case_s(st, s, size, true, locale)
 }
 
-pub fn wmemcpy_s_in(st: impl Crt, dst: u64, size: u64, src: u64, count: u64) -> i32 {
-    match secure::mem_copy(dst != 0, size, src != 0, count) {
+pub fn wmemcpy_s_in(st: impl Crt, dst: GuestPtr<u16>, size: usize, src: GuestPtr<u16>, count: usize) -> i32 {
+    mem_copy_s(st, dst, size, src, count)
+}
+
+pub fn memcpy_s_in(st: impl Crt, dst: GuestPtr<u8>, size: usize, src: GuestPtr<u8>, count: usize) -> i32 {
+    mem_copy_s(st, dst, size, src, count)
+}
+
+/// `memcpy_s` and `wmemcpy_s`: `count` units by `crt::secure::mem_copy`'s rules.
+fn mem_copy_s<U: Unit>(st: impl Crt, dst: GuestPtr<U>, size: usize, src: GuestPtr<U>, count: usize) -> i32 {
+    match secure::mem_copy(!dst.is_null(), size as u64, !src.is_null(), count as u64) {
         secure::MemCopy::Nothing => 0,
         secure::MemCopy::Copy => {
-            ptr::copy(dst, src, count.saturating_mul(2));
+            copy_units(dst, src, count);
             0
         }
         secure::MemCopy::Fail { errno: e, zero } => {
             if zero {
-                ptr::fill(dst, size.saturating_mul(2), 0);
+                ptr::fill(dst.addr(), size.saturating_mul(size_of::<U>()) as u64, 0);
             }
-            invalid::parameter_for(st);
-            errno::set_in(st, e);
-            e
+            invalid::fail_with(st, e, e)
         }
     }
 }
 
-pub fn memcpy_s_in(st: impl Crt, dst: u64, size: u64, src: u64, count: u64) -> i32 {
-    match secure::mem_copy(dst != 0, size, src != 0, count) {
-        secure::MemCopy::Nothing => 0,
-        secure::MemCopy::Copy => {
-            ptr::copy(dst, src, count);
-            0
-        }
-        secure::MemCopy::Fail { errno: e, zero } => {
-            if zero {
-                ptr::fill(dst, size, 0);
-            }
-            invalid::parameter_for(st);
-            errno::set_in(st, e);
-            e
-        }
-    }
-}
-
-pub fn wmemmove_s_in(st: impl Crt, dst: u64, size: u64, src: u64, count: u64) -> i32 {
-    move_s(st, dst, size, src, count, 2)
-}
-
-/// Move `count` units of `unit` bytes, by the rules at [`wmemmove_s`].
-pub fn move_s(st: impl Crt, dst: u64, size: u64, src: u64, count: u64, unit: u64) -> i32 {
+/// `memmove_s` and `wmemmove_s` (D894, D1271).
+pub fn move_s<U: Unit>(st: impl Crt, dst: GuestPtr<U>, size: usize, src: GuestPtr<U>, count: usize) -> i32 {
     let e = if count == 0 {
         return 0;
-    } else if dst == 0 || src == 0 {
+    } else if dst.is_null() || src.is_null() {
         errno::EINVAL
     } else if size < count {
         errno::ERANGE
     } else {
-        ptr::copy(dst, src, count.saturating_mul(unit));
+        copy_units(dst, src, count);
         return 0;
     };
-    invalid::parameter_for(st);
-    errno::set_in(st, e);
-    e
+    invalid::fail_with(st, e, e)
 }
 
-pub fn wcstok_s_in(st: impl Crt, s: u64, delim: u64, context: u64) -> u64 {
-    if delim == 0 || context == 0 || (s == 0 && ptr::read_ptr(context) == 0) {
-        return invalid::fail_in(st, 0);
+pub fn wcstok_s_in(
+    st: impl Crt,
+    s: GuestPtr<u16>,
+    delim: GuestPtr<u16>,
+    context: GuestPtr<GuestPtr<u16>>,
+) -> GuestPtr<u16> {
+    if delim.is_null() || context.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
-    wide_token(s, delim, context)
+    let start = if s.is_null() { context.read() } else { s };
+    if start.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
+    }
+    wide_token(start, delim, context)
 }
 
 /// `wchar_t *wcstok(wchar_t *str, const wchar_t *delimiters, wchar_t
@@ -197,51 +190,48 @@ pub fn wcstok_s_in(st: impl Crt, s: u64, delim: u64, context: u64) -> u64 {
 /// here; a NULL `str` with nothing saved is the end, NULL without the
 /// handler (unlike `wcstok_s`). The twin's NULL context is the OS state's
 /// own position (D888, r1 `token-*`).
-pub fn wcstok_in(st: impl Crt, s: u64, delim: u64, context: u64) -> u64 {
-    if delim == 0 {
-        return invalid::fail_in(st, 0);
+pub fn wcstok_in(
+    st: impl Crt,
+    s: GuestPtr<u16>,
+    delim: GuestPtr<u16>,
+    context: GuestPtr<GuestPtr<u16>>,
+) -> GuestPtr<u16> {
+    if delim.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
-    let context = if context != 0 { context } else { st.wcstok_slot() };
-    if s == 0 && ptr::read_ptr(context) == 0 {
-        return 0;
+    let context = if context.is_null() { st.wcstok_slot() } else { context };
+    let start = if s.is_null() { context.read() } else { s };
+    if start.is_null() {
+        return start;
     }
-    wide_token(s, delim, context)
+    wide_token(start, delim, context)
 }
 
-/// The next token from `s`, or from the position saved at `context`; the
-/// position after it is saved there (at the terminator after the last).
-pub fn wide_token(s: u64, delim: u64, context: u64) -> u64 {
-    let set = GuestPtr::<u16>::new(delim);
-    let is_delim = |c: u16| {
-        let mut i = 0usize;
-        loop {
-            let d = set.add(i).read();
-            if d == 0 {
-                return false;
+/// The next token from `start` on; the position after it is saved in `context`
+/// (at the terminator after the last).
+fn wide_token(start: GuestPtr<u16>, delim: GuestPtr<u16>, context: GuestPtr<GuestPtr<u16>>) -> GuestPtr<u16> {
+    let mut start = start;
+    loop {
+        match start.read() {
+            0 => {
+                context.write(start);
+                return GuestPtr::null();
             }
-            if d == c {
-                return true;
-            }
-            i += 1;
+            c if in_wide_set(delim, c) => start = start.add(1),
+            _ => break,
+        }
+    }
+    let mut end = start;
+    let last = loop {
+        match end.read() {
+            c if c == 0 || in_wide_set(delim, c) => break c,
+            _ => end = end.add(1),
         }
     };
-    let base = GuestPtr::<u16>::new(if s != 0 { s } else { ptr::read_ptr(context) });
-    let mut i = 0usize;
-    while base.add(i).read() != 0 && is_delim(base.add(i).read()) {
-        i += 1;
+    if last != 0 {
+        end.write(0);
+        end = end.add(1);
     }
-    if base.add(i).read() == 0 {
-        ptr::write_ptr(context, base.add(i).addr());
-        return 0;
-    }
-    let start = base.add(i).addr();
-    while base.add(i).read() != 0 && !is_delim(base.add(i).read()) {
-        i += 1;
-    }
-    if base.add(i).read() != 0 {
-        base.add(i).write(0);
-        i += 1;
-    }
-    ptr::write_ptr(context, base.add(i).addr());
+    context.write(end);
     start
 }

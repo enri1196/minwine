@@ -20,7 +20,7 @@ use nt_types::abi::SecurityAttributes;
 use guest_common::ptr::{self, GuestPtr};
 use guest_common::sync::CriticalSectionStorage;
 
-use crt_text::names::{tmpnam_s_at, widen_in};
+use crt_text::names::{tmpnam_s_at, widen_in, with_wide_in};
 
 use crate::errno::{self, EBADF, EINVAL, State};
 use crate::imports::{
@@ -1978,12 +1978,6 @@ fn open_shared(st: State, path: u64, mode: Mode, share: u32) -> u64 {
     }
 }
 
-/// A narrow path converted to UTF-16 with ACP or the selected UTF-8 locale, in a heap
-/// block the caller frees.
-pub fn widen(path: u64) -> u64 {
-    widen_in(State::App, path)
-}
-
 /// The wide mode string at `mode`, parsed with `st`'s `_fmode`.
 fn wide_mode(st: State, mode: u64) -> Option<Mode> {
     parse_mode(st, |i| u32::from(GuestPtr::<u16>::new(mode).add(i).read()))
@@ -2017,13 +2011,7 @@ fn fopen_in(st: State, path: u64, mode: u64) -> u64 {
         return invalid::fail_in(st, 0);
     }
     let Some(m) = narrow_mode(st, mode) else { return invalid::fail_in(st, 0) };
-    let w = widen_in(st, path);
-    if w == 0 {
-        return 0;
-    }
-    let r = open(st, w, m);
-    heap::release(w);
-    r
+    with_wide_in(st, GuestPtr::new(path), 0, |w| open(st, w.addr(), m))
 }
 
 twin! {
@@ -2079,13 +2067,7 @@ fn fsopen_in(st: State, path: u64, mode: u64, shflag: i32) -> u64 {
     }
     let Some(m) = narrow_mode(st, mode) else { return invalid::fail_in(st, 0) };
     let Some(share) = share_of(shflag) else { return invalid::fail_in(st, 0) };
-    let w = widen_in(st, path);
-    if w == 0 {
-        return 0;
-    }
-    let r = open_shared(st, w, m, share);
-    heap::release(w);
-    r
+    with_wide_in(st, GuestPtr::new(path), 0, |w| open_shared(st, w.addr(), m, share))
 }
 
 twin! {
@@ -2149,10 +2131,12 @@ fn reopen(st: State, path: u64, mode: u64, file: u64, wide: bool) -> i32 {
         return invalid::fail_in(st, EINVAL);
     };
     let Some(s) = checked_in(st, file) else { return EINVAL };
-    let w = if wide { path } else { widen_in(st, path) };
-    if w == 0 {
-        return errno::get_in(st);
-    }
+    let widened = if wide { None } else { widen_in(st, GuestPtr::new(path)) };
+    let w = match &widened {
+        Some(w) => w.ptr().addr(),
+        None if wide => path,
+        None => return errno::get_in(st),
+    };
     RtlEnterCriticalSection(TABLE_LOCK.addr());
     s.lock();
     s.close();
@@ -2169,9 +2153,6 @@ fn reopen(st: State, path: u64, mode: u64, file: u64, wide: bool) -> i32 {
     }
     s.unlock();
     RtlLeaveCriticalSection(TABLE_LOCK.addr());
-    if !wide {
-        heap::release(w);
-    }
     if fd < 0 {
         return errno::get_in(st);
     }
@@ -2270,8 +2251,8 @@ twin! {
 
 /// The length of the root of the wide path `p`: `X:` or `\\server\share`
 /// (without the separator after it), or `None`.
-fn root_len(p: u64) -> Option<usize> {
-    let u = |i: usize| GuestPtr::<u16>::new(p).add(i).read();
+fn root_len(p: GuestPtr<u16>) -> Option<usize> {
+    let u = |i: usize| p.add(i).read();
     let sep = |c: u16| c == u16::from(b'\\') || c == u16::from(b'/');
     if u(0) != 0 && u(1) == u16::from(b':') {
         return Some(2);
@@ -2306,9 +2287,8 @@ const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
 /// ends), as a `TEMP` stream; or 0 with the error in `st`. The file is made
 /// by `GetTempFileNameW` and opened to be deleted on close.
 fn open_temp(st: State) -> u64 {
-    let Some(cwd) = crate::files::wide_result(st, crate::imports::GetCurrentDirectoryW) else { return 0 };
-    let Some(len) = root_len(cwd) else {
-        heap::release(cwd);
+    let Some(cwd) = crate::files::current_directory(st) else { return 0 };
+    let Some(len) = root_len(cwd.ptr()) else {
         errno::set_in(st, EINVAL);
         return 0;
     };
@@ -2316,9 +2296,8 @@ fn open_temp(st: State) -> u64 {
     let mut name = [0u16; 272];
     let len = len.min(root.len() - 2);
     for (i, r) in root.iter_mut().enumerate().take(len) {
-        *r = GuestPtr::<u16>::new(cwd).add(i).read();
+        *r = cwd.ptr().add(i).read();
     }
-    heap::release(cwd);
     root[len] = u16::from(b'\\');
     let prefix = [u16::from(b't'), 0];
     if crate::imports::GetTempFileNameW(ptr::addr_of(&mut root), prefix.as_ptr() as u64, 0, ptr::addr_of(&mut name))
@@ -2408,24 +2387,16 @@ twin! {
     _rmtmp, _o__rmtmp => rmtmp_in() -> i32
 }
 
-fn tmpnam_s_in(st: State, str: u64, size: u64) -> i32 {
-    tmpnam_s_at(st, str, size, false)
-}
-
-fn wtmpnam_s_in(st: State, str: u64, size: u64) -> i32 {
-    tmpnam_s_at(st, str, size, true)
-}
-
 twin! {
     /// `errno_t tmpnam_s(char *str, size_t sizeInChars)`: see
     /// [`tmpnam_s_at`].
-    tmpnam_s, _o_tmpnam_s => tmpnam_s_in(str: Ptr, size: Ptr) -> i32
+    tmpnam_s, _o_tmpnam_s => tmpnam_s_at(str: GuestPtr<u8>, size: usize) -> i32
 }
 
 twin! {
     /// `errno_t _wtmpnam_s(wchar_t *str, size_t sizeInChars)`: see
     /// [`tmpnam_s_at`].
-    _wtmpnam_s, _o__wtmpnam_s => wtmpnam_s_in(str: Ptr, size: Ptr) -> i32
+    _wtmpnam_s, _o__wtmpnam_s => tmpnam_s_at(str: GuestPtr<u16>, size: usize) -> i32
 }
 
 /// `int _set_printf_count_output(int enable)`: returns the old setting.

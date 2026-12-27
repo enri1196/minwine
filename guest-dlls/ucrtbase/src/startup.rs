@@ -3,26 +3,26 @@
 //! the default modes, and the onexit tables `exit` runs.
 
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+use guest_common::atomic::Atomic;
 use guest_common::ptr::PTR_BYTES;
-use guest_common::sync::AtomicPointer;
+use guest_common::sync::CriticalSectionStorage;
 use nt_types::Ptr;
 
 use crt::abi::OnexitTable;
 use crt::argv;
 // argv and the environment, which this DLL shares with msvcrt.dll (D1329).
 pub(crate) use crt_text::environ::*;
+use crt_text::math::MathErr;
+use crt_text::names::{CP_ACP, MAX_PATH, NameUnit, narrow_text, searchenv_s_at};
+use crt_text::unit::Unit;
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::ptr::{self, FnPtr, GuestPtr};
 
 use crate::errno::{self, EINVAL, ENOMEM};
 use crate::heap;
-use crate::imports::{
-    FreeEnvironmentStringsW, GetCommandLineA, GetCommandLineW, GetEnvironmentStringsW, WideCharToMultiByte,
-};
+use crate::imports::{GetCommandLineA, GetCommandLineW, HeapBlock, RtlInitializeCriticalSection};
 use crate::invalid;
 use crate::lowio::{O_BINARY, O_TEXT};
-
-const CP_ACP: u32 = 0;
 
 static APP_TYPE: AtomicI32 = AtomicI32::new(0);
 /// `_fmode` of each CRT state ([`errno::State::index`]). The OS state's is
@@ -30,13 +30,13 @@ static APP_TYPE: AtomicI32 = AtomicI32::new(0);
 /// `fmode-p-fmode-twin-vs-plain`).
 static FMODE: [AtomicI32; 2] = [AtomicI32::new(0), AtomicI32::new(O_TEXT)];
 static COMMODE: AtomicI32 = AtomicI32::new(0);
-static USER_MATHERR: AtomicU64 = AtomicU64::new(0);
+static USER_MATHERR: Atomic<FnPtr<MathErr>> = Atomic::zero();
 
 static ARGC: AtomicI32 = AtomicI32::new(0);
-static ARGV: AtomicPointer = AtomicPointer::new(0);
-static WARGV: AtomicPointer = AtomicPointer::new(0);
-static ENVIRON: AtomicPointer = AtomicPointer::new(0);
-static WENVIRON: AtomicPointer = AtomicPointer::new(0);
+static ARGV: TableSlot<u8> = Atomic::zero();
+static WARGV: TableSlot<u16> = Atomic::zero();
+static ENVIRON: TableSlot<u8> = Atomic::zero();
+static WENVIRON: TableSlot<u16> = Atomic::zero();
 
 /// The application's `_fmode` default for new descriptors and streams.
 pub fn fmode() -> i32 {
@@ -109,13 +109,12 @@ twin! {
 
 /// `void __setusermatherr(_UserMathErrorFunctionPointer f)`
 #[unsafe(no_mangle)]
-pub extern "C" fn __setusermatherr(f: Ptr) {
-    let f = nt_types::wide(f);
-    USER_MATHERR.store(f, Ordering::Relaxed);
+pub extern "C" fn __setusermatherr(f: FnPtr<MathErr>) {
+    USER_MATHERR.store(f);
 }
 
-pub(crate) fn user_matherr() -> u64 {
-    USER_MATHERR.load(Ordering::Relaxed)
+pub(crate) fn user_matherr() -> FnPtr<MathErr> {
+    USER_MATHERR.load()
 }
 
 // ------------------------------------------------------------------ argv
@@ -126,32 +125,26 @@ const ARGV_EXPANDED: i32 = 2;
 
 /// The one argument table of both CRT states (D888), built with the
 /// errors of `st` (D154).
-fn configure_argv(st: errno::State, mode: i32, wide: bool) -> i32 {
+fn configure_argv<U: EnvUnit>(st: errno::State, mode: i32, slot: &TableSlot<U>) -> i32 {
     match mode {
         0 => return 0,
         ARGV_UNEXPANDED => {}
         ARGV_EXPANDED => {}
         _ => return invalid::fail_in(st, EINVAL),
     }
-    let (line, unit, slot) = if wide { (GetCommandLineW(), 2, &WARGV) } else { (GetCommandLineA(), 1, &ARGV) };
-    let built = build_argv(st, line, unit);
-    let built = if mode == ARGV_EXPANDED { built.and_then(|(argc, t)| expand(st, argc, t, unit)) } else { built };
-    match built {
-        Some((argc, table)) => {
-            ARGC.store(argc as i32, Ordering::Relaxed);
-            let old = slot.swap(table, Ordering::AcqRel);
-            heap::release(old);
-            0
-        }
-        None => {
-            errno::set_in(st, ENOMEM);
-            ENOMEM
-        }
-    }
+    let built = build_argv::<_, U>(st);
+    let built = if mode == ARGV_EXPANDED { built.and_then(|argv| expand(st, argv)) } else { built };
+    let Some(argv) = built else {
+        errno::set_in(st, ENOMEM);
+        return ENOMEM;
+    };
+    ARGC.store(argv.count() as i32, Ordering::Relaxed);
+    heap::release(slot.swap(argv.into_raw()).addr());
+    0
 }
 
 fn configure_narrow_argv_in(st: errno::State, mode: i32) -> i32 {
-    configure_argv(st, mode, false)
+    configure_argv(st, mode, &ARGV)
 }
 
 twin! {
@@ -164,7 +157,7 @@ twin! {
 }
 
 fn configure_wide_argv_in(st: errno::State, mode: i32) -> i32 {
-    configure_argv(st, mode, true)
+    configure_argv(st, mode, &WARGV)
 }
 
 twin! {
@@ -181,206 +174,184 @@ pub extern "C" fn __p___argc() -> u64 {
 
 /// `char ***__p___argv(void)`
 #[unsafe(no_mangle)]
-pub extern "C" fn __p___argv() -> u64 {
-    ARGV.addr()
+pub extern "C" fn __p___argv() -> GuestPtr<Table<u8>> {
+    ARGV.ptr()
 }
 
 /// `wchar_t ***__p___wargv(void)`
 #[unsafe(no_mangle)]
-pub extern "C" fn __p___wargv() -> u64 {
-    WARGV.addr()
+pub extern "C" fn __p___wargv() -> GuestPtr<Table<u16>> {
+    WARGV.ptr()
 }
 
 /// `_acmdln`: the narrow command line, kernelbase's `GetCommandLineA`
 /// buffer, set at the first `__p__acmdln` (UCRT sets it at startup; the
 /// value is the same, and a program's own store into it is kept).
-static ACMDLN: AtomicPointer = AtomicPointer::new(0);
+static ACMDLN: Atomic<GuestPtr<u8>> = Atomic::zero();
 
 /// `char **__p__acmdln(void)` (D435)
 #[unsafe(no_mangle)]
-pub extern "C" fn __p__acmdln() -> u64 {
-    if ACMDLN.load(Ordering::Acquire) == 0 {
-        let _ = ACMDLN.compare_exchange(0, GetCommandLineA(), Ordering::AcqRel, Ordering::Acquire);
+pub extern "C" fn __p__acmdln() -> GuestPtr<GuestPtr<u8>> {
+    if ACMDLN.load().is_null() {
+        let _ = ACMDLN.compare_exchange(GuestPtr::null(), GuestPtr::new(GetCommandLineA()));
     }
-    ACMDLN.addr()
+    ACMDLN.ptr()
 }
 
 /// `_wcmdln`: the wide command line, `GetCommandLineW`'s buffer, set at the
 /// first `__p__wcmdln` as `_acmdln` (D894).
-static WCMDLN: AtomicPointer = AtomicPointer::new(0);
+static WCMDLN: Atomic<GuestPtr<u16>> = Atomic::zero();
 
 /// `wchar_t **__p__wcmdln(void)` (D894): `_wcmdln`'s address. Its twin is
 /// an alias: the OS state shares the startup data (D888).
 #[unsafe(no_mangle)]
-pub extern "C" fn __p__wcmdln() -> u64 {
-    if WCMDLN.load(Ordering::Acquire) == 0 {
-        let _ = WCMDLN.compare_exchange(0, GetCommandLineW(), Ordering::AcqRel, Ordering::Acquire);
+pub extern "C" fn __p__wcmdln() -> GuestPtr<GuestPtr<u16>> {
+    if WCMDLN.load().is_null() {
+        let _ = WCMDLN.compare_exchange(GuestPtr::null(), GuestPtr::new(GetCommandLineW()));
     }
-    WCMDLN.addr()
+    WCMDLN.ptr()
 }
 
 /// `_pgmptr` and `_wpgmptr` (D894): the executable's full path,
 /// `GetModuleFileNameW(NULL)`'s, and its ANSI form; built at the first use.
 /// Inferred: Windows' UCRT sets one of them while it configures argv, and a
 /// program with the other entry point may see NULL; ours are both set.
-static PGMPTR: AtomicPointer = AtomicPointer::new(0);
-static WPGMPTR: AtomicPointer = AtomicPointer::new(0);
+static PGMPTR: Atomic<GuestPtr<u8>> = Atomic::zero();
+static WPGMPTR: Atomic<GuestPtr<u16>> = Atomic::zero();
 
-fn wpgmptr() -> u64 {
-    let have = WPGMPTR.load(Ordering::Acquire);
-    if have != 0 {
+fn wpgmptr() -> GuestPtr<u16> {
+    let have = WPGMPTR.load();
+    if !have.is_null() {
         return have;
     }
-    let path = module_path(errno::State::App);
-    if path == 0 { 0 } else { publish_path(errno::State::App, &WPGMPTR, path) }
+    module_path(errno::State::App).map_or(GuestPtr::null(), |path| publish_path(&WPGMPTR, path))
 }
 
-fn pgmptr() -> u64 {
-    let have = PGMPTR.load(Ordering::Acquire);
-    if have != 0 {
+fn pgmptr() -> GuestPtr<u8> {
+    let have = PGMPTR.load();
+    if !have.is_null() {
         return have;
     }
     let wide = wpgmptr();
-    if wide == 0 {
-        return 0;
+    if wide.is_null() {
+        return GuestPtr::null();
     }
-    let size = WideCharToMultiByte(CP_ACP, 0, wide, -1, 0, 0, 0, 0);
-    let copy = if size > 0 { heap::alloc_in(errno::State::App, size as u64, true) } else { 0 };
-    if copy == 0 {
-        return 0;
-    }
-    WideCharToMultiByte(CP_ACP, 0, wide, -1, copy, size, 0, 0);
-    publish_path(errno::State::App, &PGMPTR, copy)
+    narrow_text(errno::State::App, CP_ACP, wide).map_or(GuestPtr::null(), |path| publish_path(&PGMPTR, path))
 }
 
 /// `char **__p__pgmptr(void)` (D894): `_pgmptr`'s address. Its twin is an
 /// alias (shared startup data, D888).
 #[unsafe(no_mangle)]
-pub extern "C" fn __p__pgmptr() -> u64 {
+pub extern "C" fn __p__pgmptr() -> GuestPtr<GuestPtr<u8>> {
     pgmptr();
-    PGMPTR.addr()
+    PGMPTR.ptr()
 }
 
 /// `wchar_t **__p__wpgmptr(void)` (D894): `_wpgmptr`'s address.
 #[unsafe(no_mangle)]
-pub extern "C" fn __p__wpgmptr() -> u64 {
+pub extern "C" fn __p__wpgmptr() -> GuestPtr<GuestPtr<u16>> {
     wpgmptr();
-    WPGMPTR.addr()
+    WPGMPTR.ptr()
 }
 
-fn get_pgmptr_in(st: errno::State, out: u64) -> i32 {
-    if out == 0 {
+fn get_pgmptr_in(st: errno::State, out: GuestPtr<GuestPtr<u8>>) -> i32 {
+    if out.is_null() {
         return invalid::fail_in(st, EINVAL);
     }
     pgmptr();
-    ptr::write_ptr(out, PGMPTR.load(Ordering::Acquire));
+    out.write(PGMPTR.load());
     0
 }
 
 twin! {
     /// `errno_t _get_pgmptr(char **pValue)` (D894, Learn "_get_pgmptr"): a
     /// NULL `pValue` is an invalid parameter, `EINVAL`.
-    _get_pgmptr, _o__get_pgmptr => get_pgmptr_in(out: Ptr) -> i32
+    _get_pgmptr, _o__get_pgmptr => get_pgmptr_in(out: GuestPtr<GuestPtr<u8>>) -> i32
 }
 
-fn get_wpgmptr_in(st: errno::State, out: u64) -> i32 {
-    if out == 0 {
+fn get_wpgmptr_in(st: errno::State, out: GuestPtr<GuestPtr<u16>>) -> i32 {
+    if out.is_null() {
         return invalid::fail_in(st, EINVAL);
     }
     wpgmptr();
-    ptr::write_ptr(out, WPGMPTR.load(Ordering::Acquire));
+    out.write(WPGMPTR.load());
     0
 }
 
 twin! {
     /// `errno_t _get_wpgmptr(wchar_t **pValue)` (D894): as `_get_pgmptr`.
-    _get_wpgmptr, _o__get_wpgmptr => get_wpgmptr_in(out: Ptr) -> i32
+    _get_wpgmptr, _o__get_wpgmptr => get_wpgmptr_in(out: GuestPtr<GuestPtr<u16>>) -> i32
+}
+
+/// `line` past the program name and the blanks after it; NULL is NULL.
+fn winmain_line<U: Unit>(line: GuestPtr<U>) -> GuestPtr<U> {
+    if line.is_null() {
+        return line;
+    }
+    line.add(argv::winmain_start(|i| line.add(i).read().code().into()))
 }
 
 /// `char *_get_narrow_winmain_command_line(void)` (D790): `_acmdln` past
 /// the program name and the blanks after it, WinMain's `lpCmdLine`
 /// (`crt::argv::winmain_start`).
 #[unsafe(no_mangle)]
-pub extern "C" fn _get_narrow_winmain_command_line() -> u64 {
-    let line = ptr::read_ptr(__p__acmdln());
-    if line == 0 {
-        return 0;
-    }
-    let units = GuestPtr::<u8>::new(line);
-    line + argv::winmain_start(|i| u32::from(units.add(i).read())) as u64
+pub extern "C" fn _get_narrow_winmain_command_line() -> GuestPtr<u8> {
+    winmain_line(__p__acmdln().read())
 }
 
 /// `wchar_t *_get_wide_winmain_command_line(void)` (D790): the wide
 /// command line past the program name and the blanks after it.
 #[unsafe(no_mangle)]
-pub extern "C" fn _get_wide_winmain_command_line() -> u64 {
-    let line = GetCommandLineW();
-    if line == 0 {
-        return 0;
-    }
-    let units = GuestPtr::<u16>::new(line);
-    line + 2 * argv::winmain_start(|i| u32::from(units.add(i).read())) as u64
+pub extern "C" fn _get_wide_winmain_command_line() -> GuestPtr<u16> {
+    winmain_line(GuestPtr::new(GetCommandLineW()))
 }
 
 // ----------------------------------------------------------- environment
 
-fn initialize_environment(wide: bool) -> i32 {
-    let slot = if wide { &WENVIRON } else { &ENVIRON };
-    if slot.load(Ordering::Acquire) != 0 {
-        return 0;
-    }
-    match build_environment(errno::State::App, wide) {
-        Some(t) => {
-            if slot.compare_exchange(0, t, Ordering::AcqRel, Ordering::Acquire).is_err() {
-                // Another thread got there first; keep its copy.
-                let mut k = 0;
-                while table_slot(t, k).read() != 0 {
-                    heap::release(table_slot(t, k).read());
-                    k += 1;
-                }
-                heap::release(t);
-            }
-            0
-        }
-        None => -1,
+/// Held while an environment table is read or changed, of either state: a
+/// change frees what it replaces.
+pub(crate) static ENVIRONMENT_LOCK: CriticalSectionStorage = CriticalSectionStorage::new();
+
+/// The tables `main` may have been given (D1461).
+static FIRST: [FirstTables; 2] = [const { FirstTables::new() }; 2];
+
+/// `st`'s environment tables: the application's, or the OS state's own (D888, r1
+/// `env-environ-twin-vs-plain`).
+pub(crate) fn environment(st: errno::State) -> Environment {
+    let first = &FIRST[st.index()];
+    match st {
+        errno::State::App => Environment { narrow: &ENVIRON, wide: &WENVIRON, first },
+        errno::State::Os => Environment { narrow: &OS_ENVIRON, wide: &OS_WENVIRON, first },
     }
 }
 
-/// `st`'s narrow (`wide == false`) or wide environment table slot: the
-/// application's, or the OS state's own (D888, r1 `env-environ-twin-vs-plain`).
-pub(crate) fn env_slot(st: errno::State, wide: bool) -> &'static AtomicPointer {
-    match (st, wide) {
-        (errno::State::App, false) => &ENVIRON,
-        (errno::State::App, true) => &WENVIRON,
-        (errno::State::Os, false) => &OS_ENVIRON,
-        (errno::State::Os, true) => &OS_WENVIRON,
+/// Make `st`'s table of the width `U` if there is none; whether there is one.
+/// The caller holds [`ENVIRONMENT_LOCK`].
+pub(crate) fn make_environment<U: EnvUnit>(st: errno::State) -> bool {
+    if st == errno::State::App {
+        return make_from_os::<U>(st);
     }
+    // The OS state's narrow table exists from startup (D676), so a wide change
+    // reaches it too.
+    let snapshot = OS_SNAPSHOT.load();
+    if OS_ENVIRON.load().is_null() && !snapshot.is_null() {
+        let Some(table) = build_environment::<_, u8>(st, snapshot) else { return false };
+        table.publish(&environment(st));
+    }
+    make_from_os::<u8>(st) && make_from_os::<U>(st)
 }
 
 /// Make `st`'s table of the width if it is not there yet: 0, or -1.
-pub(crate) fn initialize_environment_in(st: errno::State, wide: bool) -> i32 {
-    match st {
-        errno::State::App => initialize_environment(wide),
-        errno::State::Os => {
-            // The narrow table exists from startup (D676), so a wide change
-            // reaches it too.
-            if wide && table_of(st, false) == 0 {
-                -1
-            } else if table_of(st, wide) != 0 {
-                0
-            } else {
-                -1
-            }
-        }
-    }
+fn initialize_environment_in<U: EnvUnit>(st: errno::State) -> i32 {
+    if table_of::<U>(st).is_null() { -1 } else { 0 }
 }
 
 fn initialize_narrow_in(st: errno::State) -> i32 {
-    initialize_environment_in(st, false)
+    initialize_environment_in::<u8>(st)
 }
 
 fn initialize_wide_in(st: errno::State) -> i32 {
-    initialize_environment_in(st, true)
+    initialize_environment_in::<u16>(st)
 }
 
 twin! {
@@ -398,53 +369,51 @@ twin! {
 
 /// The initial table, one for both states (D888, r1
 /// `env-initial-table-twin-vs-plain same`).
-fn initial_narrow_in(_st: errno::State) -> u64 {
-    initialize_environment(false);
-    ENVIRON.load(Ordering::Acquire)
+fn initial_narrow_in(_st: errno::State) -> Table<u8> {
+    table_of(errno::State::App)
 }
 
 /// As [`initial_narrow_in`], wide: one for both states (inferred from the
 /// narrow one; r1 compared only that).
-fn initial_wide_in(_st: errno::State) -> u64 {
-    initialize_environment(true);
-    WENVIRON.load(Ordering::Acquire)
+fn initial_wide_in(_st: errno::State) -> Table<u16> {
+    table_of(errno::State::App)
 }
 
 twin! {
     /// `char **_get_initial_narrow_environment(void)`
-    _get_initial_narrow_environment, _o__get_initial_narrow_environment => initial_narrow_in() -> u64
+    _get_initial_narrow_environment, _o__get_initial_narrow_environment => initial_narrow_in() -> Table<u8>
 }
 
 twin! {
     /// `wchar_t **_get_initial_wide_environment(void)`
-    _get_initial_wide_environment, _o__get_initial_wide_environment => initial_wide_in() -> u64
+    _get_initial_wide_environment, _o__get_initial_wide_environment => initial_wide_in() -> Table<u16>
 }
 
 /// `st`'s `_environ`. The OS state's table exists from startup (D676: a
 /// copy of the environment then), so its pointer is never NULL; the
 /// application's is made by the program's CRT startup.
-fn p_environ_in(st: errno::State) -> u64 {
+fn p_environ_in(st: errno::State) -> GuestPtr<Table<u8>> {
     if st == errno::State::Os {
-        table_of(st, false);
+        table_of::<u8>(st);
     }
-    addr(env_slot(st, false))
+    environment(st).narrow.ptr()
 }
 
 /// `st`'s `_wenviron`: NULL until the table is first used (D676 item 3).
-fn p_wenviron_in(st: errno::State) -> u64 {
-    addr(env_slot(st, true))
+fn p_wenviron_in(st: errno::State) -> GuestPtr<Table<u16>> {
+    environment(st).wide.ptr()
 }
 
 twin! {
     /// `char ***__p__environ(void)`: the twin's is the OS state's own
     /// (D888, r1 `env-environ-twin-vs-plain other`, `process-p-environ`).
-    __p__environ, _o___p__environ => p_environ_in() -> u64
+    __p__environ, _o___p__environ => p_environ_in() -> GuestPtr<Table<u8>>
 }
 
 twin! {
     /// `wchar_t ***__p__wenviron(void)`: the twin's is the OS state's own
     /// (D888, r1 `process-p-wenviron other`).
-    __p__wenviron, _o___p__wenviron => p_wenviron_in() -> u64
+    __p__wenviron, _o___p__wenviron => p_wenviron_in() -> GuestPtr<Table<u16>>
 }
 
 // ------------------------------------------- the OS state's environment
@@ -456,81 +425,41 @@ twin! {
 /// `SystemRoot` there; the OS-mode environment twins read and change them
 /// (D888): `_o__putenv` reaches them and the process environment, never the
 /// application's tables (r1 `env-after-os-putenv`).
-static OS_SNAPSHOT: AtomicU64 = AtomicU64::new(0);
-static OS_ENVIRON: AtomicPointer = AtomicPointer::new(0);
-static OS_WENVIRON: AtomicPointer = AtomicPointer::new(0);
+static OS_SNAPSHOT: Atomic<GuestPtr<u16>> = Atomic::zero();
+static OS_ENVIRON: TableSlot<u8> = Atomic::zero();
+static OS_WENVIRON: TableSlot<u16> = Atomic::zero();
 
 /// Called from `DLL_PROCESS_ATTACH`, after the heap: copy the OS block for
 /// the OS state's narrow table (its strings as they are at startup).
 pub fn init() {
-    let block = GetEnvironmentStringsW();
-    if block == 0 {
-        return;
-    }
-    let mut units = 0u64;
-    loop {
-        let n = ptr::wcslen(block + 2 * units) as u64;
-        units += n + 1;
-        if n == 0 {
-            break;
-        }
-    }
-    let copy = heap::alloc(2 * units.max(2), true);
-    if copy != 0 {
-        ptr::copy(copy, block, 2 * units);
-        OS_SNAPSHOT.store(copy, Ordering::Release);
-    }
-    FreeEnvironmentStringsW(block);
-}
-
-/// The narrow (`wide == false`) or wide environment table of `state`
-/// (D676 items 2 and 3), made on first use; 0 if it cannot be made.
-pub fn table_of(state: errno::State, wide: bool) -> u64 {
-    match (state, wide) {
-        (errno::State::App, _) => {
-            initialize_environment(wide);
-            if wide { WENVIRON.load(Ordering::Acquire) } else { ENVIRON.load(Ordering::Acquire) }
-        }
-        (errno::State::Os, false) => {
-            let t = OS_ENVIRON.load(Ordering::Acquire);
-            if t != 0 {
-                return t;
-            }
-            let snapshot = OS_SNAPSHOT.load(Ordering::Acquire);
-            let built = if snapshot != 0 {
-                build_environment_from(state, snapshot, false)
-            } else {
-                build_environment(state, false)
-            };
-            publish(state, &OS_ENVIRON, built)
-        }
-        (errno::State::Os, true) => {
-            let t = OS_WENVIRON.load(Ordering::Acquire);
-            if t != 0 {
-                return t;
-            }
-            publish(state, &OS_WENVIRON, build_environment(state, true))
-        }
+    RtlInitializeCriticalSection(ENVIRONMENT_LOCK.addr());
+    let Some(os) = OsStrings::get() else { return };
+    // The strings and the NUL that ends them, two for none.
+    let units: usize = block_strings(os.ptr()).map(|s| u16::length(s) + 1).sum::<usize>().max(1) + 1;
+    let copy = HeapBlock::new_zeroed(2 * units as u64);
+    if let Some(copy) = copy {
+        ptr::copy(copy.addr(), os.ptr().addr(), 2 * (units as u64 - 1));
+        OS_SNAPSHOT.store(GuestPtr::new(copy.into_raw()));
     }
 }
 
 twin! {
     /// `char *getenv(const char *name)`: the twin reads the OS state's
     /// narrow table, a copy of the environment at startup (D676, D888).
-    getenv, _o_getenv => getenv_in(name: Ptr) -> u64
+    getenv, _o_getenv => getenv_in(name: GuestPtr<u8>) -> GuestPtr<u8>
 }
 
 twin! {
     /// `wchar_t *_wgetenv(const wchar_t *name)`: the twin reads the OS
     /// state's wide table, made from the process environment on first use
     /// (D676 item 3, r3 `osenv-getenv-*`).
-    _wgetenv, _o__wgetenv => wgetenv_in(name: Ptr) -> u64
+    _wgetenv, _o__wgetenv => getenv_in(name: GuestPtr<u16>) -> GuestPtr<u16>
 }
 
 twin! {
     /// `errno_t getenv_s(size_t *required, char *buffer, size_t size, const
     /// char *name)`: the twin reads the OS state's table (D888).
-    getenv_s, _o_getenv_s => getenv_s_in(required: Ptr, buffer: Ptr, size: Ptr, name: Ptr) -> i32
+    getenv_s, _o_getenv_s => getenv_s_in(required: GuestPtr<usize>, buffer: GuestPtr<u8>, size: usize, name: GuestPtr<u8>) -> i32
 }
 
 twin! {
@@ -538,64 +467,19 @@ twin! {
     /// const wchar_t *name)` (M10, D780): `getenv_s` in UTF-16 units;
     /// `required` and `size` count wide characters (Learn). The twin reads
     /// the OS state's table (D888).
-    _wgetenv_s, _o__wgetenv_s => wgetenv_s_in(required: Ptr, buffer: Ptr, size: Ptr, name: Ptr) -> i32
-}
-
-/// `_dupenv_s` and `_wdupenv_s` (M10, D780): the value copied into a
-/// `malloc` block the caller frees, and its length in elements with the
-/// terminator (inferred: Learn says "size"); not found is NULL, 0 and
-/// success; NULL `buffer` or `varname` is the invalid parameter (Learn).
-/// On EINVAL a given `buffer` and `numberOfElements` are NULL and 0
-/// (inferred).
-/// In `st` (D154): its table, its `errno` and handler, and its `malloc`
-/// (the OS new mode and handler, D888).
-fn dupenv(st: errno::State, buffer: u64, count: u64, name: u64, wide: bool) -> i32 {
-    let put = |p: u64, n: u64| {
-        if buffer != 0 {
-            ptr::write_ptr(buffer, p);
-        }
-        if count != 0 {
-            ptr::write_ptr(count, n);
-        }
-    };
-    put(0, 0);
-    if buffer == 0 || name == 0 {
-        return invalid::fail_in(st, EINVAL);
-    }
-    let v = getenv_impl(st, name, wide);
-    if v == 0 {
-        return 0;
-    }
-    let unit = if wide { 2 } else { 1 };
-    let n = if wide { ptr::wcslen(v) } else { ptr::strlen(v) } as u64 + 1;
-    let p = heap::alloc_in(st, n * unit, false);
-    if p == 0 {
-        errno::set_in(st, ENOMEM);
-        return ENOMEM;
-    }
-    ptr::copy(p, v, n * unit);
-    put(p, n);
-    0
-}
-
-fn dupenv_s_in(st: errno::State, buffer: u64, count: u64, name: u64) -> i32 {
-    dupenv(st, buffer, count, name, false)
-}
-
-fn wdupenv_s_in(st: errno::State, buffer: u64, count: u64, name: u64) -> i32 {
-    dupenv(st, buffer, count, name, true)
+    _wgetenv_s, _o__wgetenv_s => getenv_s_in(required: GuestPtr<usize>, buffer: GuestPtr<u16>, size: usize, name: GuestPtr<u16>) -> i32
 }
 
 twin! {
     /// `errno_t _dupenv_s(char **buffer, size_t *numberOfElements, const
     /// char *varname)`: the twin reads the OS state's table (D888).
-    _dupenv_s, _o__dupenv_s => dupenv_s_in(buffer: Ptr, count: Ptr, name: Ptr) -> i32
+    _dupenv_s, _o__dupenv_s => dupenv_s_in(buffer: GuestPtr<GuestPtr<u8>>, count: GuestPtr<usize>, name: GuestPtr<u8>) -> i32
 }
 
 twin! {
     /// `errno_t _wdupenv_s(wchar_t **buffer, size_t *numberOfElements, const
     /// wchar_t *varname)`: the twin reads the OS state's table (D888).
-    _wdupenv_s, _o__wdupenv_s => wdupenv_s_in(buffer: Ptr, count: Ptr, name: Ptr) -> i32
+    _wdupenv_s, _o__wdupenv_s => dupenv_s_in(buffer: GuestPtr<GuestPtr<u16>>, count: GuestPtr<usize>, name: GuestPtr<u16>) -> i32
 }
 
 // ------------------------------------------------------------ initializers
@@ -777,76 +661,70 @@ pub extern "C" fn _register_thread_local_exe_atexit_callback(cb: Ptr) {
 twin! {
     /// `int _putenv(const char *envstring)`: the twin changes the OS
     /// state's tables and the process environment (D888).
-    _putenv, _o__putenv => putenv_in(text: Ptr) -> i32
+    _putenv, _o__putenv => putenv_in(text: GuestPtr<u8>) -> i32
 }
 
 twin! {
     /// `int _wputenv(const wchar_t *envstring)`: the twin changes the OS
     /// state's tables and the process environment (D888).
-    _wputenv, _o__wputenv => wputenv_in(text: Ptr) -> i32
+    _wputenv, _o__wputenv => putenv_in(text: GuestPtr<u16>) -> i32
 }
 
 twin! {
     /// `errno_t _putenv_s(const char *varname, const char *value_string)`:
     /// the twin changes the OS state's tables and the process environment
     /// (D888).
-    _putenv_s, _o__putenv_s => putenv_s_in(name: Ptr, value: Ptr) -> i32
+    _putenv_s, _o__putenv_s => putenv_s_in(name: GuestPtr<u8>, value: GuestPtr<u8>) -> i32
 }
 
 twin! {
     /// `errno_t _wputenv_s(const wchar_t *varname, const wchar_t
     /// *value_string)`: the twin changes the OS state's tables and the
     /// process environment (D888).
-    _wputenv_s, _o__wputenv_s => wputenv_s_in(name: Ptr, value: Ptr) -> i32
+    _wputenv_s, _o__wputenv_s => putenv_s_in(name: GuestPtr<u16>, value: GuestPtr<u16>) -> i32
 }
 
 // ------------------------------------------------------------- _searchenv
 
 /// [`searchenv_s_at`] over the variable `var` of `st`'s own environment table
 /// (D888), so the twin sees the OS state's.
-fn searchenv_at(st: errno::State, file: u64, var: u64, path: u64, size: u64, wide: bool) -> i32 {
-    let value = || if var == 0 { 0 } else { getenv_impl(st, var, wide) };
-    crt_text::names::searchenv_s_at(st, file, value, path, size, wide)
-}
-
-fn searchenv_s_in(st: errno::State, file: u64, var: u64, path: u64, size: u64) -> i32 {
-    searchenv_at(st, file, var, path, size, false)
-}
-
-fn wsearchenv_s_in(st: errno::State, file: u64, var: u64, path: u64, size: u64) -> i32 {
-    searchenv_at(st, file, var, path, size, true)
+fn searchenv_s_in<U: EnvUnit + NameUnit>(
+    st: errno::State,
+    file: GuestPtr<U>,
+    var: GuestPtr<U>,
+    path: GuestPtr<U>,
+    size: usize,
+) -> i32 {
+    let value = || if var.is_null() { Ok(None) } else { value_copy(st, var) };
+    searchenv_s_at(st, file, value, path, size)
 }
 
 twin! {
     /// `errno_t _searchenv_s(const char *filename, const char *varname, char
     /// *pathname, size_t numberOfElements)`: see [`searchenv_s_at`].
-    _searchenv_s, _o__searchenv_s => searchenv_s_in(file: Ptr, var: Ptr, path: Ptr, size: Ptr) -> i32
+    _searchenv_s, _o__searchenv_s => searchenv_s_in(file: GuestPtr<u8>, var: GuestPtr<u8>, path: GuestPtr<u8>, size: usize) -> i32
 }
 
 twin! {
     /// `errno_t _wsearchenv_s(const wchar_t *filename, const wchar_t
     /// *varname, wchar_t *pathname, size_t numberOfElements)`
-    _wsearchenv_s, _o__wsearchenv_s => wsearchenv_s_in(file: Ptr, var: Ptr, path: Ptr, size: Ptr) -> i32
+    _wsearchenv_s, _o__wsearchenv_s => searchenv_s_in(file: GuestPtr<u16>, var: GuestPtr<u16>, path: GuestPtr<u16>, size: usize) -> i32
 }
 
 /// `_searchenv` and `_wsearchenv` (D893, Learn "_searchenv, _wsearchenv"):
 /// the `_s` form into a buffer the caller sized `_MAX_PATH` (260).
-fn searchenv_in(st: errno::State, file: u64, var: u64, path: u64) {
-    searchenv_at(st, file, var, path, 260, false);
-}
-
-fn wsearchenv_in(st: errno::State, file: u64, var: u64, path: u64) {
-    searchenv_at(st, file, var, path, 260, true);
+fn searchenv_in<U: EnvUnit + NameUnit>(st: errno::State, file: GuestPtr<U>, var: GuestPtr<U>, path: GuestPtr<U>) {
+    searchenv_s_in(st, file, var, path, MAX_PATH);
 }
 
 twin! {
     /// `void _searchenv(const char *filename, const char *varname, char
     /// *pathname)`: see [`searchenv_in`].
-    _searchenv, _o__searchenv => searchenv_in(file: Ptr, var: Ptr, path: Ptr)
+    _searchenv, _o__searchenv => searchenv_in(file: GuestPtr<u8>, var: GuestPtr<u8>, path: GuestPtr<u8>)
 }
 
 twin! {
     /// `void _wsearchenv(const wchar_t *filename, const wchar_t *varname,
     /// wchar_t *pathname)`
-    _wsearchenv, _o__wsearchenv => wsearchenv_in(file: Ptr, var: Ptr, path: Ptr)
+    _wsearchenv, _o__wsearchenv => searchenv_in(file: GuestPtr<u16>, var: GuestPtr<u16>, path: GuestPtr<u16>)
 }

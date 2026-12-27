@@ -12,9 +12,13 @@
 //! mode"); Unicode stream modes are not supported (D183, partial). Each
 //! entry point has an `_o_` twin over the same core (D154, D888, D890).
 
+use guest_common::ptr::GuestPtr;
 use nt_types::Ptr;
 
 use crt::scanf::{Config, EOF};
+use crt_text::locale::LocalePtr;
+use crt_text::printf::VaPtr;
+use crt_text::unit::Unit;
 // The cores this DLL shares with msvcrt.dll (D1322).
 pub(crate) use crt_text::scanf::*;
 
@@ -70,12 +74,12 @@ impl Source for StreamInput<'_> {
     }
 }
 
-fn common_vfscanf(st: State, options: u64, file: u64, format: u64, va: u64, wide: bool) -> i32 {
-    if file == 0 || format == 0 {
+fn vfscanf_in<U: Unit>(st: State, options: u64, file: u64, format: GuestPtr<U>, _locale: LocalePtr, va: VaPtr) -> i32 {
+    if file == 0 || format.is_null() {
         return invalid::fail_in(st, EOF);
     }
     stdio::with_in(st, file, EOF, |stream| {
-        scan_source(st, Config::ucrt(options, wide), &StreamInput { st, stream, wide }, format, va)
+        scan_source(st, Config::ucrt(options, U::WIDE), &StreamInput { st, stream, wide: U::WIDE }, format, va)
     })
 }
 
@@ -83,46 +87,42 @@ fn common_vfscanf(st: State, options: u64, file: u64, format: u64, va: u64, wide
 // first (D154, D888, D890): the twin converts in the OS locale and reports
 // through the OS `errno` and handler; the stream table is shared (D888).
 
-fn vsscanf_in(st: State, options: u64, input: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
-    common_vsscanf(st, Config::ucrt(options, false), input, count, format, va)
+fn vsscanf_in<U: Unit>(
+    st: State,
+    options: u64,
+    input: GuestPtr<U>,
+    count: usize,
+    format: GuestPtr<U>,
+    _locale: LocalePtr,
+    va: VaPtr,
+) -> i32 {
+    common_vsscanf(st, Config::ucrt(options, U::WIDE), input, count, format, va)
 }
 
 twin! {
     /// `int __stdio_common_vsscanf(unsigned __int64 options, const char *input,
     /// size_t count, const char *format, _locale_t locale, va_list args)`
     __stdio_common_vsscanf, _o___stdio_common_vsscanf =>
-        vsscanf_in(options: u64, input: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
-}
-
-fn vswscanf_in(st: State, options: u64, input: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
-    common_vsscanf(st, Config::ucrt(options, true), input, count, format, va)
+        vsscanf_in(options: u64, input: GuestPtr<u8>, count: usize, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 twin! {
     /// `int __stdio_common_vswscanf(unsigned __int64 options, const wchar_t
     /// *input, size_t count, const wchar_t *format, _locale_t locale, va_list args)`
     __stdio_common_vswscanf, _o___stdio_common_vswscanf =>
-        vswscanf_in(options: u64, input: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
-}
-
-fn vfscanf_in(st: State, options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
-    common_vfscanf(st, options, file, format, va, false)
+        vsscanf_in(options: u64, input: GuestPtr<u16>, count: usize, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 twin! {
     /// `int __stdio_common_vfscanf(unsigned __int64 options, FILE *stream,
     /// const char *format, _locale_t locale, va_list args)`
     __stdio_common_vfscanf, _o___stdio_common_vfscanf =>
-        vfscanf_in(options: u64, file: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
-}
-
-fn vfwscanf_in(st: State, options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
-    common_vfscanf(st, options, file, format, va, true)
+        vfscanf_in(options: u64, file: Ptr, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 twin! {
     /// `int __stdio_common_vfwscanf(unsigned __int64 options, FILE *stream,
     /// const wchar_t *format, _locale_t locale, va_list args)`
     __stdio_common_vfwscanf, _o___stdio_common_vfwscanf =>
-        vfwscanf_in(options: u64, file: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
+        vfscanf_in(options: u64, file: Ptr, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
 }

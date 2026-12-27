@@ -9,19 +9,19 @@
 //! wide one when something first needs it. The tables `main` was given stay
 //! valid after `_putenv`.
 
-use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 
-use crt_text::environ::{self, table_slot};
+use crt_text::environ::*;
+use crt_text::names::{CP_ACP, narrow_text};
+use guest_common::atomic::Atomic;
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, PTR_BYTES};
-use guest_common::sync::AtomicPointer;
+use guest_common::ptr::{self, GuestPtr, PTR_BYTES, Pod};
 use nt_types::Ptr;
 use nt_types::abi::OsVersionInfoExW;
 
 use crate::errno::{self, EINVAL};
 use crate::heap;
-use crate::imports::{GetCommandLineA, GetCommandLineW, GetVersionExW, WideCharToMultiByte};
-use crate::lock;
+use crate::imports::{GetCommandLineA, GetCommandLineW, GetVersionExW};
 use crate::text::Vc;
 
 /// The variables startup code and programs read, and may write.
@@ -30,67 +30,77 @@ macro_rules! data {
         $(#[$doc])*
         #[allow(non_upper_case_globals)]
         #[unsafe(no_mangle)]
-        pub static $name: $t = <$t>::new($v);
+        pub static $name: $t = $v;
     )*};
 }
 
 data! {
     /// `__initenv` (`char **`): the environment `main` received, set at process
     /// attach. The program's startup code stores `envp` here too.
-    __initenv: AtomicPointer = 0;
+    __initenv: TableSlot<u8> = Atomic::zero();
     /// `__winitenv` (`wchar_t **`): the same for `wmain`, NULL until
     /// `__wgetmainargs` (both known only from Wine).
-    __winitenv: AtomicPointer = 0;
+    __winitenv: TableSlot<u16> = Atomic::zero();
     /// `_commode` (`int`): the default commit mode of new streams, 0 (no
     /// `_IOCOMMIT`). Startup code may overwrite it.
-    _commode: AtomicI32 = 0;
+    _commode: AtomicI32 = AtomicI32::new(0);
     /// `__argc` (`int`).
-    __argc: AtomicI32 = 0;
+    __argc: AtomicI32 = AtomicI32::new(0);
     /// `__argv` (`char **`): the argv table, NULL until `__getmainargs`
     /// builds it, as on Windows, whose msvcrt builds argv there too.
-    __argv: AtomicPointer = 0;
+    __argv: TableSlot<u8> = Atomic::zero();
     /// `__wargv` (`wchar_t **`): `__wgetmainargs`'.
-    __wargv: AtomicPointer = 0;
+    __wargv: TableSlot<u16> = Atomic::zero();
     /// `_acmdln` (`char *`): the command line, `GetCommandLineA`'s string
     /// itself, stored at process attach as Windows' msvcrt does.
-    _acmdln: AtomicPointer = 0;
+    _acmdln: Atomic<GuestPtr<u8>> = Atomic::zero();
     /// `_wcmdln` (`wchar_t *`): `GetCommandLineW`'s.
-    _wcmdln: AtomicPointer = 0;
+    _wcmdln: Atomic<GuestPtr<u16>> = Atomic::zero();
     /// `_environ` (`char **`): the environment table, `NAME=value` strings,
     /// NULL-terminated. `_putenv` replaces the table; the one built at attach
     /// (which `__getmainargs` hands to `main`) and its strings stay valid.
-    _environ: AtomicPointer = 0;
+    _environ: TableSlot<u8> = Atomic::zero();
     /// `_wenviron` (`wchar_t **`): NULL until `__wgetmainargs`, `_wgetenv` or
     /// `_wputenv` makes the wide table (Learn, "_environ, _wenviron").
-    _wenviron: AtomicPointer = 0;
+    _wenviron: TableSlot<u16> = Atomic::zero();
     /// `_pgmptr` and `_wpgmptr`: the executable's path, both set at process
     /// attach (Learn, "_pgmptr": one of them is NULL, by `main`'s width;
     /// ours are both set, as in D894).
-    _pgmptr: AtomicPointer = 0;
-    _wpgmptr: AtomicPointer = 0;
+    _pgmptr: Atomic<GuestPtr<u8>> = Atomic::zero();
+    _wpgmptr: Atomic<GuestPtr<u16>> = Atomic::zero();
     /// `_osplatform`, `_osver`, `_winmajor`, `_winminor` and `_winver`
     /// (`unsigned int`): what `GetVersionEx` tells this program: the platform
     /// id, the build, the version's halves and `_winmajor << 8 | _winminor`.
-    _osplatform: AtomicU32 = 0;
-    _osver: AtomicU32 = 0;
-    _winmajor: AtomicU32 = 0;
-    _winminor: AtomicU32 = 0;
-    _winver: AtomicU32 = 0;
+    _osplatform: AtomicU32 = AtomicU32::new(0);
+    _osver: AtomicU32 = AtomicU32::new(0);
+    _winmajor: AtomicU32 = AtomicU32::new(0);
+    _winminor: AtomicU32 = AtomicU32::new(0);
+    _winver: AtomicU32 = AtomicU32::new(0);
 }
 
 /// `_UNKNOWN_APP` until the startup code says `_CONSOLE_APP` (1) or
 /// `_GUI_APP` (2).
 static APP_TYPE: AtomicI32 = AtomicI32::new(0);
 
-/// argc and argv of each width, without and with the wildcards expanded, as
-/// `__getmainargs` first made them.
-static ARGC: [[AtomicI32; 2]; 2] = [const { [const { AtomicI32::new(0) }; 2] }; 2];
-static ARGV: [[AtomicU64; 2]; 2] = [const { [const { AtomicU64::new(0) }; 2] }; 2];
+/// argc and argv as `__getmainargs` first made them.
+struct Built<U> {
+    argc: AtomicI32,
+    argv: TableSlot<U>,
+}
 
-/// The first environment table of each width.
-static INITIAL_ENVIRON: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
-/// `_ENV_LOCK`, the lock-table entry around the environment.
-const ENV_LOCK: i32 = 7;
+/// [`Built`] without and with the wildcards expanded.
+type Tables<U> = [Built<U>; 2];
+
+static ARGS: Tables<u8> = [const { Built { argc: AtomicI32::new(0), argv: Atomic::zero() } }; 2];
+static WARGS: Tables<u16> = [const { Built { argc: AtomicI32::new(0), argv: Atomic::zero() } }; 2];
+
+/// The first environment tables: `main` was given them.
+static FIRST: FirstTables = FirstTables::new();
+
+/// The environment's tables, for `crt-text`.
+pub fn environment() -> Environment {
+    Environment { narrow: &_environ, wide: &_wenviron, first: &FIRST }
+}
 
 /// The app type `__set_app_type` stored.
 pub fn app_type() -> i32 {
@@ -107,52 +117,59 @@ pub extern "C" fn __set_app_type(kind: i32) {
 
 /// argv of a width and argc, its wildcards expanded or not, each built once; a
 /// thread that loses the race frees its copy.
-fn argv_table(wide: bool, wildcards: bool) -> Option<(u64, i32)> {
-    let (w, x) = (usize::from(wide), usize::from(wildcards));
-    let (slot, argc) = (&ARGV[w][x], &ARGC[w][x]);
-    let have = slot.load(Ordering::Acquire);
-    if have != 0 {
-        return Some((have, argc.load(Ordering::Acquire)));
+fn argv_table<U: EnvUnit>(tables: &'static Tables<U>, wildcards: bool) -> Option<(Table<U>, i32)> {
+    let built = &tables[usize::from(wildcards)];
+    let have = built.argv.load();
+    if !have.is_null() {
+        return Some((have, built.argc.load(Ordering::Acquire)));
     }
-    let (line, unit) = if wide { (GetCommandLineW(), 2) } else { (GetCommandLineA(), 1) };
-    let (mut n, mut table) = environ::build_argv(Vc, line, unit)?;
+    let mut argv = build_argv::<_, U>(Vc)?;
     if wildcards {
-        (n, table) = environ::expand(Vc, n, table, unit)?;
+        argv = expand(Vc, argv)?;
     }
+    let count = argv.count() as i32;
     // Every racer parses the same command line, so argc can go first.
-    argc.store(n as i32, Ordering::Release);
-    match slot.compare_exchange(0, table, Ordering::AcqRel, Ordering::Acquire) {
-        Ok(_) => Some((table, n as i32)),
+    built.argc.store(count, Ordering::Release);
+    let table = argv.into_raw();
+    match built.argv.compare_exchange(GuestPtr::null(), table) {
+        Ok(()) => Some((table, count)),
         Err(other) => {
-            heap::release(table);
-            Some((other, n as i32))
+            heap::release(table.addr());
+            Some((other, count))
         }
     }
 }
 
-fn main_args(wide: bool, pargc: u64, pargv: u64, penvp: u64, wildcards: bool, startinfo: u64) -> i32 {
-    let built = argv_table(wide, wildcards);
-    let (table, argc) = built.unwrap_or_default();
+/// Where `__getmainargs` puts what it has for `main`.
+struct MainArgs<U> {
+    argc: GuestPtr<i32>,
+    argv: GuestPtr<Table<U>>,
+    envp: GuestPtr<Table<U>>,
+}
+
+/// `variable` is `__argv` or `__wargv`; `start` a `_startupinfo`, which is one
+/// `int`: `newmode`, malloc's new-handler mode.
+fn main_args<U: EnvUnit>(
+    (tables, variable): (&'static Tables<U>, &'static TableSlot<U>),
+    environ: Table<U>,
+    out: MainArgs<U>,
+    wildcards: bool,
+    start: GuestPtr<i32>,
+) -> i32 {
+    let built = argv_table(tables, wildcards);
+    let (table, argc) = built.unwrap_or((GuestPtr::null(), 0));
     if built.is_some() {
         __argc.store(argc, Ordering::Release);
-        (if wide { &__wargv } else { &__argv }).store(table, Ordering::Release);
+        variable.store(table);
     }
-    let environment = !wide || locked(|| make_environment(true)) == 0;
-    let environ = env_slot(wide).load(Ordering::Acquire);
-    if wide {
-        let _ = __winitenv.compare_exchange(0, environ, Ordering::AcqRel, Ordering::Acquire);
-    }
-    ptr::write_u32(pargc, argc as u32);
-    ptr::write_ptr(pargv, table);
-    ptr::write_ptr(penvp, environ);
-    if built.is_none() || !environment {
+    out.argc.write(argc);
+    out.argv.write(table);
+    out.envp.write(environ);
+    if built.is_none() || environ.is_null() {
         return -1;
     }
-    if startinfo != 0 {
-        // `_startupinfo.newmode`: malloc's new-handler mode.
-        if ptr::read_u32(startinfo) != 0 {
-            heap::set_new_mode(1);
-        }
+    if !start.is_null() && start.read() != 0 {
+        heap::set_new_mode(1);
     }
     0
 }
@@ -163,17 +180,30 @@ fn main_args(wide: bool, pargc: u64, pargv: u64, penvp: u64, wildcards: bool, st
 /// files it matches (Learn, "__getmainargs"). A later call may ask otherwise, and
 /// gets the environment as it is then (both known only from Wine).
 #[unsafe(no_mangle)]
-pub extern "C" fn __getmainargs(pargc: Ptr, pargv: Ptr, penvp: Ptr, do_wildcard: i32, startinfo: Ptr) -> i32 {
-    let wide = nt_types::wide;
-    main_args(false, wide(pargc), wide(pargv), wide(penvp), do_wildcard != 0, wide(startinfo))
+pub extern "C" fn __getmainargs(
+    argc: GuestPtr<i32>,
+    argv: GuestPtr<Table<u8>>,
+    envp: GuestPtr<Table<u8>>,
+    do_wildcard: i32,
+    startinfo: GuestPtr<i32>,
+) -> i32 {
+    let environ = table_of::<u8>(Vc);
+    main_args((&ARGS, &__argv), environ, MainArgs { argc, argv, envp }, do_wildcard != 0, startinfo)
 }
 
 /// `int __wgetmainargs(int *argc, wchar_t ***argv, wchar_t ***envp, int
 /// doWildCard, _startupinfo *startinfo)`: the same for `wmain`.
 #[unsafe(no_mangle)]
-pub extern "C" fn __wgetmainargs(pargc: Ptr, pargv: Ptr, penvp: Ptr, do_wildcard: i32, startinfo: Ptr) -> i32 {
-    let wide = nt_types::wide;
-    main_args(true, wide(pargc), wide(pargv), wide(penvp), do_wildcard != 0, wide(startinfo))
+pub extern "C" fn __wgetmainargs(
+    argc: GuestPtr<i32>,
+    argv: GuestPtr<Table<u16>>,
+    envp: GuestPtr<Table<u16>>,
+    do_wildcard: i32,
+    startinfo: GuestPtr<i32>,
+) -> i32 {
+    let environ = table_of::<u16>(Vc);
+    let _ = __winitenv.compare_exchange(GuestPtr::null(), environ);
+    main_args((&WARGS, &__wargv), environ, MainArgs { argc, argv, envp }, do_wildcard != 0, startinfo)
 }
 
 // ------------------------------------------------------------ initializers
@@ -196,60 +226,16 @@ pub extern "C" fn _initterm(first: Ptr, last: Ptr) {
 
 // ----------------------------------------------------------- environment
 
-/// Run `f` with the environment to itself.
-fn locked<T>(f: impl FnOnce() -> T) -> T {
-    lock::_lock(ENV_LOCK);
-    let r = f();
-    lock::_unlock(ENV_LOCK);
-    r
-}
-
-/// The table of a width.
-pub fn env_slot(wide: bool) -> &'static AtomicPointer {
-    if wide { &_wenviron } else { &_environ }
-}
-
-/// Make the table of a width from the OS environment if there is none: 0, or
-/// -1 when memory runs out.
-pub fn make_environment(wide: bool) -> i32 {
-    let slot = env_slot(wide);
-    if slot.load(Ordering::Acquire) != 0 {
-        return 0;
-    }
-    let table = environ::publish(Vc, slot, environ::build_environment(Vc, wide));
-    if table == 0 {
-        return -1;
-    }
-    let _ = INITIAL_ENVIRON[usize::from(wide)].compare_exchange(0, table, Ordering::AcqRel, Ordering::Acquire);
-    0
-}
-
-/// Free a table or a string `_putenv` replaced, unless `main` was given it.
-pub fn drop_environment(block: u64) {
-    let given = INITIAL_ENVIRON
-        .iter()
-        .map(|t| t.load(Ordering::Acquire))
-        .filter(|&t| t != 0)
-        .any(|t| t == block || (0..).map(|k| table_slot(t, k).read()).take_while(|&s| s != 0).any(|s| s == block));
-    if !given {
-        heap::release(block);
-    }
-}
-
 /// Called from `DLL_PROCESS_ATTACH`, last; false when the environment
 /// copy cannot be made.
 pub fn init() -> bool {
-    _acmdln.store(GetCommandLineA(), Ordering::Relaxed);
-    _wcmdln.store(GetCommandLineW(), Ordering::Relaxed);
-    let path = environ::module_path(Vc);
-    if path != 0 {
-        _wpgmptr.store(path, Ordering::Relaxed);
-        let size = WideCharToMultiByte(0, 0, path, -1, 0, 0, 0, 0);
-        let narrow = if size > 0 { heap::alloc(size as u64, true) } else { 0 };
-        if narrow != 0 {
-            WideCharToMultiByte(0, 0, path, -1, narrow, size, 0, 0);
-            _pgmptr.store(narrow, Ordering::Relaxed);
+    _acmdln.store(GuestPtr::new(GetCommandLineA()));
+    _wcmdln.store(GuestPtr::new(GetCommandLineW()));
+    if let Some(path) = module_path(Vc) {
+        if let Some(narrow) = narrow_text(Vc, CP_ACP, path.ptr()) {
+            _pgmptr.store(narrow.into_raw());
         }
+        _wpgmptr.store(path.into_raw());
     }
     let mut room = [0u32; size_of::<OsVersionInfoExW>() / 4];
     let v = GuestPtr::<OsVersionInfoExW>::new(ptr::addr_of(&mut room));
@@ -263,68 +249,78 @@ pub fn init() -> bool {
         _winminor.store(minor, Ordering::Relaxed);
         _winver.store(major << 8 | minor, Ordering::Relaxed);
     }
-    let made = make_environment(false) == 0;
-    __initenv.store(_environ.load(Ordering::Relaxed), Ordering::Relaxed);
-    made
+    let environ = table_of::<u8>(Vc);
+    __initenv.store(environ);
+    !environ.is_null()
 }
 
-/// Exports over `crt_text::environ`'s functions, the environment to
-/// themselves.
-macro_rules! environment {
-    ($($(#[$doc:meta])* $name:ident => $core:ident($($a:ident),*) -> $r:ty;)*) => {$(
-        $(#[$doc])*
-        #[unsafe(no_mangle)]
-        pub extern "C" fn $name($($a: Ptr),*) -> $r {
-            locked(|| environ::$core(Vc $(, nt_types::wide($a))*))
-        }
-    )*};
-}
-
-environment! {
+// Exports over `crt_text::environ`'s functions, which take the lock around the
+// environment.
+text! {
     /// `char *getenv(const char *name)`: the value in msvcrt's copy, the
     /// name compared without ASCII case; NULL if there is none.
-    getenv => getenv_in(name) -> u64;
+    getenv => getenv_in(name: GuestPtr<u8>) -> GuestPtr<u8>;
     /// `wchar_t *_wgetenv(const wchar_t *name)`
-    _wgetenv => wgetenv_in(name) -> u64;
+    _wgetenv => getenv_in(name: GuestPtr<u16>) -> GuestPtr<u16>;
     /// `errno_t _wgetenv_s(size_t *needed, wchar_t *buffer, size_t size, const
     /// wchar_t *name)`
-    _wgetenv_s => wgetenv_s_in(needed, buffer, size, name) -> i32;
+    _wgetenv_s => getenv_s_in(needed: GuestPtr<usize>, buffer: GuestPtr<u16>, size: usize, name: GuestPtr<u16>) -> i32;
     /// `int _putenv(const char *envstring)`: `NAME=value` sets the variable
     /// in msvcrt's copies and the OS environment; `NAME=` removes it. 0, or -1
     /// for a string without a name or an `=`, or when memory runs out.
-    _putenv => putenv_in(text) -> i32;
+    _putenv => putenv_in(text: GuestPtr<u8>) -> i32;
     /// `int _wputenv(const wchar_t *envstring)`
-    _wputenv => wputenv_in(text) -> i32;
+    _wputenv => putenv_in(text: GuestPtr<u16>) -> i32;
     /// `errno_t _putenv_s(const char *name, const char *value)`
-    _putenv_s => putenv_s_in(name, value) -> i32;
+    _putenv_s => putenv_s_in(name: GuestPtr<u8>, value: GuestPtr<u8>) -> i32;
     /// `errno_t _wputenv_s(const wchar_t *name, const wchar_t *value)`
-    _wputenv_s => wputenv_s_in(name, value) -> i32;
+    _wputenv_s => putenv_s_in(name: GuestPtr<u16>, value: GuestPtr<u16>) -> i32;
+}
+
+/// The value of an exported variable, whichever kind of atomic it is.
+trait Variable<T> {
+    fn value(&self) -> T;
+}
+
+impl Variable<u32> for AtomicU32 {
+    fn value(&self) -> u32 {
+        self.load(Ordering::Acquire)
+    }
+}
+
+impl<U> Variable<Table<U>> for TableSlot<U> {
+    fn value(&self) -> Table<U> {
+        self.load()
+    }
+}
+
+fn store_to<T: Pod>(out: GuestPtr<T>, value: T) -> i32 {
+    if out.is_null() {
+        errno::set(EINVAL);
+        return EINVAL;
+    }
+    out.write(value);
+    0
 }
 
 /// Functions that store a variable's value: `EINVAL` for a NULL pointer
 /// (Learn, "_get_osver" and its kin).
 macro_rules! getter {
-    ($($name:ident => $var:ident, $write:path;)*) => {$(
+    ($($name:ident => $var:ident: $t:ty;)*) => {$(
         #[doc = concat!("`errno_t ", stringify!($name), "(out)`: `", stringify!($var), "`")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(out: Ptr) -> i32 {
-            let out = nt_types::wide(out);
-            if out == 0 {
-                errno::set(EINVAL);
-                return EINVAL;
-            }
-            $write(out, $var.load(Ordering::Acquire));
-            0
+        pub extern "C" fn $name(out: GuestPtr<$t>) -> i32 {
+            store_to(out, $var.value())
         }
     )*};
 }
 
 getter! {
-    _get_environ => _environ, ptr::write_ptr;
-    _get_wenviron => _wenviron, ptr::write_ptr;
-    _get_osplatform => _osplatform, ptr::write_u32;
-    _get_osver => _osver, ptr::write_u32;
-    _get_winmajor => _winmajor, ptr::write_u32;
-    _get_winminor => _winminor, ptr::write_u32;
-    _get_winver => _winver, ptr::write_u32;
+    _get_environ => _environ: Table<u8>;
+    _get_wenviron => _wenviron: Table<u16>;
+    _get_osplatform => _osplatform: u32;
+    _get_osver => _osver: u32;
+    _get_winmajor => _winmajor: u32;
+    _get_winminor => _winminor: u32;
+    _get_winver => _winver: u32;
 }
