@@ -4,7 +4,7 @@
 //! function each (D1461).
 
 use crt::longdouble::{self, OldRange};
-use crt::secure::{Outcome, int_text, int_text_s};
+use crt::secure::{Outcome, int_text_s};
 use crt::strto;
 use guest_common::ptr::GuestPtr;
 
@@ -172,11 +172,58 @@ impl Digits {
         Digits { value, minus: false }
     }
 
-    /// The text in `radix`, 2 to 36, and its length.
-    fn text(self, radix: i32) -> ([u8; 66], usize) {
-        let mut text = [0u8; 66];
-        let n = int_text(self.value, self.minus, radix as u32, &mut text);
-        (text, n)
+    /// The text in `radix`, 2 to 36.
+    fn text(self, radix: i32) -> Text {
+        let mut text = Text::EMPTY;
+        let mut rest = self.value;
+        // Most values have 32 bits, which divide sooner.
+        while rest > u32::MAX.into() {
+            text.before((rest % radix as u64) as u32);
+            rest /= radix as u64;
+        }
+        let mut rest = rest as u32;
+        loop {
+            text.before(rest % radix as u32);
+            rest /= radix as u32;
+            if rest == 0 {
+                break;
+            }
+        }
+        if self.minus {
+            text.sign();
+        }
+        text
+    }
+}
+
+/// The text of an integer, which grows from its last digit to its first:
+/// 64 digits and a sign at most.
+struct Text {
+    units: [u8; 65],
+    from: usize,
+}
+
+impl Text {
+    const EMPTY: Text = Text { units: [0; 65], from: 65 };
+
+    /// Put `digit`, below 36, before the others, in lowercase.
+    fn before(&mut self, digit: u32) {
+        self.put(if digit < 10 { b'0' + digit as u8 } else { b'a' + digit as u8 - 10 });
+    }
+
+    fn sign(&mut self) {
+        self.put(b'-');
+    }
+
+    fn put(&mut self, c: u8) {
+        if let Some(from) = self.from.checked_sub(1) {
+            self.units[from] = c;
+            self.from = from;
+        }
+    }
+
+    fn units(&self) -> &[u8] {
+        &self.units[self.from..]
     }
 }
 
@@ -188,8 +235,7 @@ fn to_text<U: Unit>(st: impl Crt, v: Digits, buf: GuestPtr<U>, radix: i32) -> Gu
         answer(buf, U::NUL);
         return invalid::fail_in(st, buf);
     }
-    let (text, n) = v.text(radix);
-    put_ascii(buf, &text[..n]);
+    put_ascii(buf, v.text(radix).units());
     buf
 }
 
@@ -217,17 +263,18 @@ pub fn ui64toa_in<U: Unit>(st: impl Crt, value: u64, buf: GuestPtr<U>, radix: i3
 /// ("_itoa_s, _itow_s functions", Microsoft Learn). After its terminator
 /// msvcrt's leaves [`leftover`].
 fn to_text_s<S: Crt, U: Unit>(st: S, v: Digits, buf: GuestPtr<U>, size: usize, radix: i32) -> i32 {
-    let (text, n) = if (2..=36).contains(&radix) { v.text(radix) } else { ([0; 66], 0) };
-    match int_text_s(!buf.is_null(), size as u64, radix, n as u64) {
+    let text = if (2..=36).contains(&radix) { v.text(radix) } else { Text::EMPTY };
+    let text = text.units();
+    match int_text_s(!buf.is_null(), size as u64, radix, text.len() as u64) {
         Outcome::Write { .. } => {
-            put_ascii(buf, &text[..n]);
+            put_ascii(buf, text);
             0
         }
         Outcome::Fail { errno: e, clear } => {
             if clear {
                 buf.write(U::NUL);
                 if S::LEGACY_TEXT && e == ERANGE {
-                    leftover(v.minus, text, n, buf, size);
+                    leftover(v.minus, text, buf, size);
                 }
             }
             invalid::fail_with(st, e, e)
@@ -239,9 +286,9 @@ fn to_text_s<S: Crt, U: Unit>(st: S, v: Digits, buf: GuestPtr<U>, size: usize, r
 /// "<0>543" of 12345 in 4): the sign and the digits, the last one first, up
 /// to the buffer's end, the first unit 0. That the wide forms do too is
 /// inferred.
-fn leftover<U: Unit>(minus: bool, mut text: [u8; 66], n: usize, buf: GuestPtr<U>, size: usize) {
-    text[usize::from(minus)..n].reverse();
-    for (i, &c) in text[..n].iter().enumerate().take(size).skip(1) {
+fn leftover<U: Unit>(minus: bool, text: &[u8], buf: GuestPtr<U>, size: usize) {
+    let (sign, digits) = text.split_at(usize::from(minus));
+    for (i, &c) in sign.iter().chain(digits.iter().rev()).enumerate().take(size).skip(1) {
         buf.add(i).write(U::of(c.into()));
     }
 }

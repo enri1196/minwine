@@ -9,12 +9,11 @@
 //! 0x7F have no class in the "C" locale; wide characters above 0x7F are
 //! classified by Unicode (partial: Windows uses its own NLS tables).
 
-use alloc::vec::Vec;
-
 use crt::errtext::message;
 use crt::locale::Locale;
 use guest_common::ptr::{self, GuestPtr, GuestSlice};
 
+use crate::block::Block;
 use crate::errno::{self, EINVAL, ERANGE};
 use crate::locale::LocalePtr;
 use crate::ptr::{cstr, strlen};
@@ -240,6 +239,37 @@ fn collation_flags(ignore_case: bool) -> u32 {
     0x1000 | u32::from(ignore_case)
 }
 
+/// A UTF-8 string's UTF-16 units.
+struct Utf16<S: Crt> {
+    units: Block<S, u16>,
+    len: usize,
+}
+
+impl<S: Crt> Utf16<S> {
+    /// Of `s`, with U+FFFD for what is no UTF-8; `None` with `ENOMEM` in `st`. In a
+    /// block, for the runtimes have no global allocator (D1461).
+    fn of(st: S, s: &[u8]) -> Option<Utf16<S>> {
+        // No character has more units than bytes.
+        let units = Block::new(st, s.len())?;
+        let mut len = 0;
+        let mut put = |u| {
+            units.ptr().add(len).write(u);
+            len += 1;
+        };
+        for chunk in s.utf8_chunks() {
+            chunk.valid().encode_utf16().for_each(&mut put);
+            if !chunk.invalid().is_empty() {
+                put(0xFFFD);
+            }
+        }
+        Some(Utf16 { units, len })
+    }
+
+    fn at(&self, i: usize) -> u16 {
+        self.units.ptr().add(i).read()
+    }
+}
+
 /// `strcoll`'s and `_stricoll`'s order of `a` and `b`, and that of the
 /// functions with a count. In the "C" locale it is that of the functions that
 /// know no locale, and the 32-bit msvcrt's `_strncoll` gives the difference
@@ -249,9 +279,8 @@ fn collate<S: Crt>(st: S, a: &[u8], b: &[u8], ignore_case: bool, counted: bool, 
         Some(page) => {
             let flags = collation_flags(ignore_case);
             if page.codepage() == 65001 {
-                let units = |s: &[u8]| alloc::string::String::from_utf8_lossy(s).encode_utf16().collect::<Vec<u16>>();
-                let (a, b) = (units(a), units(b));
-                return sign(crt::collation::compare(|i| a[i], a.len(), |i| b[i], b.len(), flags));
+                let (Some(a), Some(b)) = (Utf16::of(st, a), Utf16::of(st, b)) else { return NLSCMPERROR };
+                return sign(crt::collation::compare(|i| a.at(i), a.len, |i| b.at(i), b.len, flags));
             }
             let at = |s: &[u8], i: usize| rtl::cp1252::to_unicode(s[i]);
             sign(crt::collation::compare(|i| at(a, i), a.len(), |i| at(b, i), b.len(), flags))
