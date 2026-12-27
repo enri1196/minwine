@@ -24,7 +24,9 @@ use ole_core::cfb::{self, Kind, Make};
 use ole_core::doc::{self, Doc, ROOT, Stat};
 use ole_core::names::Name;
 
-use crate::base::{self, HEAP, Vector, Wide, give, handed, parts, place, probe, push, task_text, text, touch};
+use crate::base::{
+    self, HEAP, Vector, Wide, file_time, give, handed, parts, place, probe, push, task_text, text, touch,
+};
 use crate::imports::ProcessHeap;
 use crate::propset;
 use crate::ptr::{GuestPtr, GuestSlice, Monitor, read_bytes_into, start_of};
@@ -83,10 +85,6 @@ impl Element {
     fn is_of(&self, file: &Shared<Document>) -> bool {
         self.file.as_ptr::<IUnknown>() == file.as_ptr::<IUnknown>()
     }
-}
-
-fn file_time(t: u64) -> FileTime {
-    FileTime { low_date_time: t as u32, high_date_time: (t >> 32) as u32 }
 }
 
 /// The time at `p`; `None` for NULL.

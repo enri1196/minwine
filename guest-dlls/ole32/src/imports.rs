@@ -58,14 +58,14 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetCurrentThreadId() -> u32;
     fn GetTickCount() -> u32;
     fn GetThreadLocale() -> u32;
-    fn GetFileAttributesW(name: Ptr) -> u32;
-    fn RegCloseKey(key: SPtr) -> u32;
-    fn RegCreateKeyExW(key: SPtr, sub: Ptr, reserved: u32, class: Ptr, options: u32, access: u32, security: Ptr, out: Ptr, how: Ptr) -> u32;
-    fn RegDeleteTreeW(key: SPtr, sub: Ptr) -> u32;
-    fn RegEnumKeyExW(key: SPtr, i: u32, name: Ptr, n: Ptr, reserved: Ptr, class: Ptr, class_n: Ptr, time: Ptr) -> u32;
-    fn RegOpenKeyExW(key: SPtr, sub: Ptr, options: u32, access: u32, out: Ptr) -> u32;
-    fn RegQueryValueExW(key: SPtr, name: Ptr, reserved: Ptr, kind: Ptr, data: Ptr, n: Ptr) -> u32;
-    fn RegSetValueExW(key: SPtr, name: Ptr, reserved: u32, kind: u32, data: Ptr, n: u32) -> u32;
+    fn GetFileAttributesW(name: (crate::ptr::GuestPtr<u16>)) -> u32;
+    fn RegCloseKey(key: (crate::handle::HKey)) -> u32;
+    fn RegCreateKeyExW(key: (crate::handle::HKey), sub: (crate::ptr::GuestPtr<u16>), reserved: u32, class: (crate::ptr::GuestPtr<u16>), options: u32, access: u32, security: (crate::ptr::GuestPtr<nt_types::abi::SecurityAttributes>), out: (crate::ptr::GuestPtr<crate::handle::HKey>), how: (crate::ptr::GuestPtr<u32>)) -> u32;
+    fn RegDeleteTreeW(key: (crate::handle::HKey), sub: (crate::ptr::GuestPtr<u16>)) -> u32;
+    fn RegEnumKeyExW(key: (crate::handle::HKey), i: u32, name: (crate::ptr::GuestPtr<u16>), n: (crate::ptr::GuestPtr<u32>), reserved: (crate::ptr::GuestPtr<u32>), class: (crate::ptr::GuestPtr<u16>), class_n: (crate::ptr::GuestPtr<u32>), time: (crate::ptr::GuestPtr<nt_types::abi::FileTime>)) -> u32;
+    fn RegOpenKeyExW(key: (crate::handle::HKey), sub: (crate::ptr::GuestPtr<u16>), options: u32, access: u32, out: (crate::ptr::GuestPtr<crate::handle::HKey>)) -> u32;
+    fn RegQueryValueExW(key: (crate::handle::HKey), name: (crate::ptr::GuestPtr<u16>), reserved: (crate::ptr::GuestPtr<u32>), kind: (crate::ptr::GuestPtr<u32>), data: (crate::ptr::GuestPtr<u8>), n: (crate::ptr::GuestPtr<u32>)) -> u32;
+    fn RegSetValueExW(key: (crate::handle::HKey), name: (crate::ptr::GuestPtr<u16>), reserved: u32, kind: u32, data: (crate::ptr::GuestPtr<u8>), n: u32) -> u32;
 }
 
 guest_common::imports! { "minwine_combase", raw_combase;
@@ -77,14 +77,14 @@ guest_common::imports! { "minwine_combase", raw_combase;
     fn PropVariantClear(v: (crate::ptr::GuestPtr<nt_types::abi::PropVariant>)) -> u32;
     fn ProgIDFromCLSID(clsid: (crate::ptr::GuestPtr<guest_common::com::Guid>), out: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<u16>>)) -> u32;
     fn CoGetApartmentType(ty: Ptr, qualifier: Ptr) -> u32;
-    fn CLSIDFromString(s: Ptr, out: Ptr) -> u32;
-    fn CoCreateInstance(clsid: Ptr, outer: Ptr, context: u32, iid: Ptr, out: Ptr) -> u32;
-    fn CoCreateInstanceEx(clsid: Ptr, outer: Ptr, context: u32, server: Ptr, n: u32, results: Ptr) -> u32;
-    fn CoGetClassObject(clsid: Ptr, context: u32, server: Ptr, iid: Ptr, out: Ptr) -> u32;
-    fn CoMarshalInterface(stream: Ptr, iid: Ptr, object: Ptr, context: u32, reserved: Ptr, flags: u32) -> u32;
-    fn CoUnmarshalInterface(stream: Ptr, iid: Ptr, out: Ptr) -> u32;
+    fn CLSIDFromString(s: (crate::ptr::GuestPtr<u16>), out: (crate::ptr::GuestPtr<guest_common::com::Guid>)) -> u32;
+    fn CoCreateInstance(clsid: (crate::ptr::GuestPtr<guest_common::com::Guid>), outer: (crate::ptr::GuestPtr<guest_common::com::IUnknown>), context: u32, iid: (crate::ptr::GuestPtr<guest_common::com::Guid>), out: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<guest_common::com::IUnknown>>)) -> u32;
+    fn CoCreateInstanceEx(clsid: (crate::ptr::GuestPtr<guest_common::com::Guid>), outer: (crate::ptr::GuestPtr<guest_common::com::IUnknown>), context: u32, server: (crate::ptr::GuestPtr<crate::parse::ServerInfo>), n: u32, results: (crate::ptr::GuestPtr<nt_types::abi::MultiQi>)) -> u32;
+    fn CoGetClassObject(clsid: (crate::ptr::GuestPtr<guest_common::com::Guid>), context: u32, server: (crate::ptr::GuestPtr<crate::parse::ServerInfo>), iid: (crate::ptr::GuestPtr<guest_common::com::Guid>), out: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<guest_common::com::IUnknown>>)) -> u32;
+    fn CoMarshalInterface(stream: (crate::ptr::GuestPtr<guest_common::com::IStream>), iid: (crate::ptr::GuestPtr<guest_common::com::Guid>), object: (crate::ptr::GuestPtr<guest_common::com::IUnknown>), context: u32, dest: (crate::ptr::GuestPtr<u8>), flags: u32) -> u32;
+    fn CoUnmarshalInterface(stream: (crate::ptr::GuestPtr<guest_common::com::IStream>), iid: (crate::ptr::GuestPtr<guest_common::com::Guid>), out: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<guest_common::com::IUnknown>>)) -> u32;
     fn CoLockObjectExternal(unk: Ptr, lock: u32, last_releases: u32) -> u32;
-    fn CreateStreamOnHGlobal(h: Ptr, free: u32, out: Ptr) -> u32;
+    fn CreateStreamOnHGlobal(h: (crate::handle::HGlobal), free: u32, out: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<guest_common::com::IStream>>)) -> u32;
 }
 
 guest_common::imports! { "minwine_user32", raw_user32;

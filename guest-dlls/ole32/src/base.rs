@@ -5,9 +5,10 @@ use alloc::vec::Vec;
 use core::hint::black_box;
 
 use com::hr;
-use guest_common::com::{Com, Interface};
-use guest_common::object::{self, Answer, Class, Item, inner_vtable};
+use guest_common::com::{Com, Guid, IUnknown, Identified, Interface, received};
+use guest_common::object::{self, Answer, Class, Item, Shared, inner_vtable};
 use nt_types::Ptr;
+use nt_types::abi::FileTime;
 
 use crate::imports::{self as k, CoTaskBlock, ProcessHeap};
 use crate::ptr::{GuestPtr, GuestSlice, start_of, start_of_mut};
@@ -18,9 +19,16 @@ pub type Vector<T> = Vec<T, ProcessHeap>;
 
 /// `v.push(t)`, without memory `E_OUTOFMEMORY`.
 pub fn push<T>(v: &mut Vector<T>, t: T) -> Result<(), u32> {
-    v.try_reserve(1).map_err(|_| hr::E_OUTOFMEMORY)?;
+    make_room(v)?;
     v.push(t);
     Ok(())
+}
+
+/// Room for one more, so that the `v.push(t)` that follows does not fail:
+/// without memory [`push`] drops `t` where it is called, which under a lock is
+/// no place for a program's object.
+pub fn make_room<T>(v: &mut Vector<T>) -> Result<(), u32> {
+    v.try_reserve(1).map_err(|_| hr::E_OUTOFMEMORY)
 }
 
 pub fn append<T: Copy>(v: &mut Vector<T>, s: &[T]) -> Result<(), u32> {
@@ -152,6 +160,11 @@ pub fn to_units(cp: u32, s: &[u8]) -> Result<Vector<u16>, u32> {
     Ok(v)
 }
 
+/// A `FILETIME` from its number.
+pub fn file_time(t: u64) -> FileTime {
+    FileTime { low_date_time: t as u32, high_date_time: (t >> 32) as u32 }
+}
+
 pub fn now() -> u64 {
     let mut t = 0u64;
     k::GetSystemTimeAsFileTime(GuestPtr::of(&mut t));
@@ -186,6 +199,15 @@ pub fn probe(out: GuestSlice<u8>) {
     }
 }
 
+/// Read what the program's object begins with, the address of its vtable and
+/// that of its first method: a bad pointer faults here, while nothing is held.
+pub fn touch_object<I: Interface>(p: GuestPtr<I>) {
+    if !p.is_null() {
+        let table = p.cast::<Ptr>().read();
+        let _ = black_box(GuestPtr::<Ptr>::new(nt_types::wide(table)).read());
+    }
+}
+
 /// Call `f` with parts of a buffer of ole32's of up to `n` bytes: where each
 /// begins, and its bytes. The program's memory is not touched while a lock is
 /// held, so a bad address in it leaves nothing locked. `f` answers how many
@@ -212,6 +234,66 @@ pub fn parts(n: u64, mut f: impl FnMut(u64, &mut [u8]) -> Result<usize, u32>) ->
 }
 
 // ------------------------------------------------------------ objects
+
+/// An interface pointer of the program's that several calls of ours use: its
+/// `AddRef` is called when it comes and its `Release` when the last of them is
+/// done. A [`Shared`] of it can be cloned under a lock, where no code of the
+/// program's may run.
+#[derive(Debug)]
+pub struct Kept<I: Interface>(Com<I>);
+
+impl<I: Interface + 'static> Class for Kept<I> {
+    type Heads = [Ptr; 1];
+    type Heap = ProcessHeap;
+    fn heads() -> [Ptr; 1] {
+        [inner_vtable::<Self>()]
+    }
+    fn find(&self, _iid: &Guid) -> Option<usize> {
+        None
+    }
+}
+
+impl<I: Interface + 'static> Kept<I> {
+    pub fn new(p: Com<I>) -> Result<Shared<Kept<I>>, u32> {
+        object::create(Kept(p))
+    }
+
+    pub fn ptr(&self) -> GuestPtr<I> {
+        self.0.ptr()
+    }
+
+    /// One more reference to the program's object, which it is asked for.
+    pub fn com(&self) -> Com<I> {
+        self.0.clone()
+    }
+}
+
+/// Clear the program's out-parameter; NULL is `E_INVALIDARG`.
+pub fn cleared<I>(out: GuestPtr<GuestPtr<I>>) -> Result<(), u32> {
+    if out.is_null() {
+        return Err(hr::E_INVALIDARG);
+    }
+    out.write(GuestPtr::null());
+    Ok(())
+}
+
+/// What a function that takes an IID gives for the interface `I`:
+/// `wanted(|iid, out| moniker.bind_to_object(context, left, iid, out))`.
+pub fn wanted<I: Identified>(
+    f: impl FnOnce(GuestPtr<Guid>, GuestPtr<GuestPtr<IUnknown>>) -> u32,
+) -> Result<Com<I>, u32> {
+    let mut iid = I::IID;
+    received(|out: GuestPtr<GuestPtr<I>>| f(GuestPtr::of(&mut iid), out.cast()))
+}
+
+/// As [`wanted`], for an IID that the program gave.
+pub fn wanted_as(
+    iid: &Guid,
+    f: impl FnOnce(GuestPtr<Guid>, GuestPtr<GuestPtr<IUnknown>>) -> u32,
+) -> Result<Com<IUnknown>, u32> {
+    let mut iid = *iid;
+    received(|out| f(GuestPtr::of(&mut iid), out))
+}
 
 /// The items an enumerator goes through: a list its clones share.
 #[derive(Debug)]

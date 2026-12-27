@@ -16,9 +16,8 @@ use guest_common::com::{
     Com, Guid, IEnumSTATPROPSETSTG, IEnumSTATPROPSTG, IPropertySetStorage, IPropertyStorage, IStorage, IStream,
     IUnknown, Identified, Interface, received,
 };
-use guest_common::object::{Answer, Class, FALSE, Item, OK, Shared, check, code, create as object, inner_vtable};
+use guest_common::object::{Answer, FALSE, Item, OK, Shared, check, code, create as object};
 use guest_common::{class, implement};
-use nt_types::Ptr;
 use nt_types::abi::{self, FileTime, PropSpec, PropVariant, StatPropSetStg, StatPropStg, StatStg};
 use ole_core::doc;
 use ole_core::names::{self, FMTID_DOC_SUMMARY, FMTID_USER_DEFINED};
@@ -30,7 +29,7 @@ use ole_core::propset::{
 
 use core::cell::RefCell;
 
-use crate::base::{self, HEAP, Vector, Wide, give, handed, place, push, taken, task_text, text};
+use crate::base::{self, HEAP, Kept, Vector, Wide, give, handed, place, push, taken, task_text, text};
 use crate::imports::{self as k, ProcessHeap, RwLock};
 use crate::ptr::{GuestPtr, GuestSlice, Monitor};
 use crate::source::stat_name;
@@ -241,32 +240,6 @@ fn keep(making: &Making, id: u32, what: Waiting) -> Result<Vector<u16>, u32> {
         }
     }
     Ok(name)
-}
-
-/// An interface pointer of the program's that several calls of ours use: its
-/// `AddRef` is called when it comes and its `Release` when the last of them is
-/// done, never under a lock.
-struct Kept<I: Interface>(Com<I>);
-
-impl<I: Interface + 'static> Class for Kept<I> {
-    type Heads = [Ptr; 1];
-    type Heap = ProcessHeap;
-    fn heads() -> [Ptr; 1] {
-        [inner_vtable::<Self>()]
-    }
-    fn find(&self, _iid: &Guid) -> Option<usize> {
-        None
-    }
-}
-
-impl<I: Interface + 'static> Kept<I> {
-    fn new(p: Com<I>) -> Result<Shared<Kept<I>>, u32> {
-        object(Kept(p))
-    }
-
-    fn ptr(&self) -> GuestPtr<I> {
-        self.0.ptr()
-    }
 }
 
 /// An open set.

@@ -17,7 +17,7 @@ use crate::imports::{self as k, GlobalBlock};
 use crate::lockbytes::{CreateILockBytesOnHGlobal, GetHGlobalFromILockBytes};
 use crate::metafile;
 use crate::old::base::{Vector, copied};
-use crate::old::stamps;
+use crate::old::{new_stream, stamps};
 use crate::ptr::{self, GuestPtr, addr_of};
 use crate::storage::{StgCreateDocfileOnILockBytes, StgOpenStorageOnILockBytes};
 use guest_common::handle::{HModule, Handle};
@@ -445,7 +445,7 @@ impl Medium {
         }
         let copy = GlobalBlock::from_raw(duplicate(h, cf, GMEM_MOVEABLE)?).ok_or(hr::E_OUTOFMEMORY)?;
         if tymed & ISTREAM != 0 {
-            let s = received(|p| check(k::CreateStreamOnHGlobal(copy.addr(), 1, p)))?;
+            let s = new_stream(copy.addr())?;
             copy.into_raw();
             return Ok(Medium::of(ISTREAM, s.into_raw()));
         }

@@ -3,8 +3,7 @@
 
 use com::guid::{
     CLSID_PICTURE_ENHMETAFILE, CLSID_STATICDIB, CLSID_STATICMETAFILE, CLSID_STDOLELINK, IID_IDATAOBJECT, IID_IOLECACHE,
-    IID_IOLECACHE2, IID_IOLELINK, IID_IOLEOBJECT, IID_IPERSISTSTORAGE, IID_IRUNNABLEOBJECT, IID_IUNKNOWN,
-    IID_IVIEWOBJECT,
+    IID_IOLECACHE2, IID_IOLELINK, IID_IOLEOBJECT, IID_IPERSISTSTORAGE, IID_IRUNNABLEOBJECT, IID_IVIEWOBJECT,
 };
 use com::hr;
 use guest_common::invoke;
@@ -28,9 +27,9 @@ use crate::medium::{
 };
 use crate::old::base::{self, Vector, give, text, to_units, with_nul};
 use crate::old::stamps::class_of_storage;
-use crate::old::{stamps, storage};
+use crate::old::{moniker, parse, stamps, storage};
 use crate::ptr::{self, GuestPtr, addr_of};
-use crate::{classes, embed, moniker, parse};
+use crate::{classes, embed};
 
 const CLSCTX_INPROC: u32 = 3;
 const NULL_CLASS: [u8; 16] = [0; 16];
@@ -187,7 +186,7 @@ impl Wanted {
 /// An object of `clsid` in this process: its server's or handler's, or the
 /// default handler of a class without either.
 fn handler_of(clsid: &[u8; 16]) -> Result<Com, u32> {
-    match parse::create(clsid, CLSCTX_INPROC, &IID_IUNKNOWN) {
+    match parse::create(clsid, CLSCTX_INPROC) {
         Err(hr::REGDB_E_CLASSNOTREG | hr::CO_E_DLLNOTFOUND) => embed::handler(*clsid, 0),
         r => r,
     }
@@ -197,7 +196,7 @@ fn handler_of(clsid: &[u8; 16]) -> Result<Com, u32> {
 /// the storage stays as it was. An object that is there already may still be
 /// loaded, by the default handler (native run r1 of D1403).
 fn new_of(clsid: &[u8; 16]) -> Result<Com, u32> {
-    match parse::create(clsid, CLSCTX_INPROC, &IID_IUNKNOWN) {
+    match parse::create(clsid, CLSCTX_INPROC) {
         Err(hr::REGDB_E_CLASSNOTREG | hr::CO_E_DLLNOTFOUND) => {
             if !classes::has_server(clsid)? {
                 return Err(hr::REGDB_E_CLASSNOTREG);
@@ -321,7 +320,7 @@ fn file_name(name: u64) -> Result<Vector<u16>, u32> {
         return Err(hr::E_INVALIDARG);
     }
     let path = crate::source::full_path(&text(name)?).map_err(|_| hr::STG_E_FILENOTFOUND)?;
-    let a = k::GetFileAttributesW(with_nul(&path)?.as_ptr() as u64);
+    let a = k::GetFileAttributesW(Wide::of(&path)?.ptr());
     if a == INVALID || a & DIRECTORY != 0 { Err(hr::STG_E_FILENOTFOUND) } else { Ok(path) }
 }
 
@@ -340,7 +339,7 @@ fn from_file(path: &[u16], w: &Wanted, out: u64) -> Answer {
         let mut c = clsid;
         invoke!(w.storage, IStorageVtbl.set_class(addr_of(&mut c)))?;
     } else {
-        let o = parse::create(&clsid, CLSCTX_INPROC, &IID_IUNKNOWN)?;
+        let o = parse::create(&clsid, CLSCTX_INPROC)?;
         moniker::load_file(&o, path, 0)?;
         let p = o.query(&IID_IPERSISTSTORAGE)?;
         w.stamp(&clsid, 0)?;

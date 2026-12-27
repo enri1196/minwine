@@ -11,17 +11,17 @@ use nt_types::abi::{
     IAdviseSinkVtbl, IBindCtxVtbl, IMonikerVtbl, IOleClientSiteVtbl, IOleContainerVtbl, IOleLinkVtbl, IOleObjectVtbl,
     IPersistStorageVtbl, IStreamVtbl,
 };
-use nt_types::{Ptr, narrow, wide};
+use nt_types::{Ptr, wide};
 use ole_core::oleds::{self, FLAG_LINK, Ole};
 
 use crate::advise::clear;
 use crate::cache::ALL_BUT_NODATA;
 use crate::embed::{Embedded, container_moniker};
-use crate::imports::{self as k, CoTaskBlock, ProcessHeap};
+use crate::imports::{CoTaskBlock, ProcessHeap};
 use crate::old::base::{HEAP, Vector, append, now, text, with_nul};
-use crate::old::{stamps, storage};
-use crate::ptr::{self, addr_of};
-use crate::{bind, moniker, parse};
+use crate::old::{bind, moniker, new_stream, stamps, storage};
+use crate::parse;
+use crate::ptr::{self, GuestPtr, addr_of, start_of};
 
 const NULL_CLASS: [u8; 16] = [0; 16];
 const OLEUPDATE_ALWAYS: u32 = 1;
@@ -86,15 +86,15 @@ impl Default for Link {
 
 /// A saved moniker: its class and its data.
 fn moniker_of(b: &[u8]) -> Result<Com, u32> {
-    let s = received(|p| object::check(k::CreateStreamOnHGlobal(0, 1, p)))?;
+    let s = new_stream(0)?;
     storage::write_all(s.addr(), b)?;
     invoke!(s.addr(), IStreamVtbl.seek(ptr::Arg64(0), 0u32, 0u64))?;
     moniker::component(s.addr(), 0)
 }
 
 fn bytes_of(m: &Com) -> Result<Vector<u8>, u32> {
-    let s = received(|p| object::check(k::CreateStreamOnHGlobal(0, 1, p)))?;
-    object::check(parse::OleSaveToStream(narrow(m.addr()), narrow(s.addr())))?;
+    let s = new_stream(0)?;
+    object::check(parse::OleSaveToStream(GuestPtr::new(m.addr()), GuestPtr::new(s.addr())))?;
     invoke!(s.addr(), IStreamVtbl.seek(ptr::Arg64(0), 0u32, 0u64))?;
     stamps::read_rest(s.addr())
 }
@@ -447,10 +447,10 @@ interface! {
                 return Err(hr::E_INVALIDARG);
             }
             let name = with_nul(&text(name)?)?;
-            let (pbc, mut n, mut m) = (bind::new_context()?, 0u32, 0);
-            let at = narrow(name.as_ptr() as u64);
-            let r = parse::MkParseDisplayName(narrow(pbc.addr()), at, narrow(addr_of(&mut n)), narrow(addr_of(&mut m)));
-            let m = Com::from_raw(wide(m));
+            let (pbc, mut n, mut m) = (bind::new_context()?, 0u32, GuestPtr::null());
+            let (pbc, eaten) = (GuestPtr::new(pbc.addr()), GuestPtr::of(&mut n));
+            let r = parse::MkParseDisplayName(pbc, start_of(&name), eaten, GuestPtr::of(&mut m));
+            let m = Com::from_raw(m.addr());
             object::check(r)?;
             let class = s.state(|s| s.link.clsid)?;
             s.set_source(m, class)?;
