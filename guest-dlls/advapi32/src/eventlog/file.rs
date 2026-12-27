@@ -5,6 +5,7 @@ use rtl::eventlog::{self as format, Header, Log, Record};
 use super::logs::{LogName, cleared, count_cleared};
 use super::{FILE_CHANGED, FILE_CORRUPT, Kind, LOG_FILE_FULL, Open};
 use crate::error::Win32;
+use crate::exclusive::HeldHeap;
 use crate::handle::{Handle, Owned};
 use crate::imports as k;
 use crate::ptr::{self, GuestPtr};
@@ -24,6 +25,13 @@ const MAX_FILE: u64 = 1 << 26;
 
 pub struct File(Owned);
 
+/// The lock of a log: a file beside the log, open for this handle alone.
+pub struct LogLock {
+    _file: File,
+    /// Given back after the file.
+    _heap: HeldHeap,
+}
+
 impl File {
     /// `path` ends with a NUL.
     pub fn open(path: &[u16], access: u32, share: u32, how: u32) -> Result<File, Win32> {
@@ -31,16 +39,17 @@ impl File {
         Owned::new(k::CreateFileW(name, access, share, GuestPtr::null(), how, 0, Handle::NULL)).map(File)
     }
 
-    /// The lock of the log at `path`, until it is dropped: a file beside the
-    /// log, open for this handle alone. Tried again while another has it,
-    /// for a few seconds.
-    pub fn lock(path: &[u16]) -> Result<File, Win32> {
+    /// The lock of the log at `path`, until it is dropped. Tried again while
+    /// another has it, for a few seconds.
+    pub fn lock(path: &[u16]) -> Result<LogLock, Win32> {
         let path = beside(path, "lock")?;
         for _ in 0..3000 {
+            let heap = HeldHeap::hold();
             match File::open(&path, GENERIC_WRITE, 0, OPEN_ALWAYS) {
-                Err(SHARING_VIOLATION) => k::Sleep(1),
-                r => return r,
+                Err(SHARING_VIOLATION) => drop(heap),
+                r => return r.map(|file| LogLock { _file: file, _heap: heap }),
             }
+            k::Sleep(1);
         }
         Err(SHARING_VIOLATION)
     }

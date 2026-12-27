@@ -1143,6 +1143,63 @@ static void run_part(const char *name) {
     failures += code != 0;
 }
 
+/// A thread calls `held` again and again, another one with the heap locked: does
+/// neither wait for the other for ever?
+static void (*held)(void);
+
+static DWORD WINAPI with_heap(void *unused) {
+    (void)unused;
+    for (int i = 0; i < 200; i++) {
+        HeapLock(GetProcessHeap());
+        held();
+        HeapUnlock(GetProcessHeap());
+        Sleep(i % 2);
+    }
+    stop = 1;
+    return 0;
+}
+
+static void beside_heap(void (*f)(void), const char *what) {
+    held = other = f, stop = 0;
+    HANDLE t[2] = {CreateThread(NULL, 0, repeat, NULL, 0, NULL), CreateThread(NULL, 0, with_heap, NULL, 0, NULL)};
+    if (WaitForMultipleObjects(2, t, TRUE, 20000) != WAIT_TIMEOUT) {
+        CloseHandle(t[0]), CloseHandle(t[1]);
+        check(1, what);
+        return;
+    }
+    // Nothing that may need the heap: another thread has it.
+    char line[80] = "check ";
+    DWORD n;
+    lstrcatA(line, what), lstrcatA(line, " no\n");
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), line, lstrlenA(line), &n, NULL);
+    TerminateProcess(GetCurrentProcess(), 1);
+}
+
+static void make_and_delete(void) {
+    SC_HANDLE h = make_service("m11_race_heap", NULL, NULL);
+    if (!h) return;
+    DeleteService(h);
+    CloseServiceHandle(h);
+}
+
+static void service_held_heap(void) {
+    manager = OpenSCManagerW(NULL, NULL, SC_MANAGER_ALL_ACCESS);
+    beside_heap(make_and_delete, "service.held-heap");
+}
+
+static HANDLE heap_source;
+
+static void report(void) {
+    const char *text = "text";
+    ReportEventA(heap_source, EVENTLOG_INFORMATION_TYPE, 0, 1, NULL, 1, 0, &text, NULL);
+}
+
+static void eventlog_held_heap(void) {
+    heap_source = RegisterEventSourceA(NULL, "m11_race");
+    beside_heap(report, "eventlog.held-heap");
+    DeregisterEventSource(heap_source);
+}
+
 /// With an argument, only that part; with `own`, those that Windows fails.
 int main(int argc, char **argv) {
     static const struct {
@@ -1163,7 +1220,9 @@ int main(int argc, char **argv) {
                  {"eventlog", eventlog_tests, FALSE},
                  {"lsa", lsa_tests, FALSE},
                  {"credential", credential_tests, FALSE},
-                 {"profile", profile_tests, FALSE}};
+                 {"profile", profile_tests, FALSE},
+                 {"service-held", service_held_heap, FALSE},
+                 {"eventlog-held", eventlog_held_heap, FALSE}};
     BOOL own = argc > 1 && !strcmp(argv[1], "own"), all = argc < 2 || own;
     AddVectoredExceptionHandler(1, handler);
     SetUnhandledExceptionFilter(last_words);
