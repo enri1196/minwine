@@ -1,6 +1,8 @@
 //! advapi32's handles, each as a type of its own, and the owners of what it
 //! opens itself (D1421).
 
+use core::sync::atomic::{AtomicU64, Ordering};
+
 pub use guest_common::handle::{HKey, HModule, Handle};
 use guest_common::win32::Win32;
 
@@ -61,6 +63,21 @@ impl guest_common::handles::Key for TraceHandle {
 
     fn wide(self) -> u64 {
         self.0
+    }
+}
+
+/// The number of an object of our tables, which no other of its kind ever has. A
+/// handle is an address, and a new object can have it as soon as the old one is
+/// closed: a call that looks its handle up again compares this, and takes another
+/// object for a closed handle (D1421).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Id(u64);
+
+impl Id {
+    /// The next number.
+    pub fn next() -> Id {
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        Id(LAST.fetch_add(1, Ordering::Relaxed))
     }
 }
 

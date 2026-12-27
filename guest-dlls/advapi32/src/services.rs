@@ -23,7 +23,7 @@ use guest_common::handles::HandleTable;
 use rtl::scm;
 
 use crate::error::{RPC_S_SERVER_UNAVAILABLE, Win32, done, fail};
-use crate::handle::ScHandle;
+use crate::handle::{Id, ScHandle};
 use crate::imports::ProcessHeap;
 use crate::ptr::GuestPtr;
 use crate::store::{self, Text, Units};
@@ -93,6 +93,7 @@ impl Deref for Name {
 /// What a handle names. The handle is the box's address, as Windows' is an
 /// address in the process.
 struct Object {
+    id: Id,
     /// A service's name, `None` for the manager.
     service: Option<Name>,
     /// The service's type when this process last saw it: a service that is gone
@@ -116,6 +117,24 @@ static OPEN: HandleTable<Boxed, MAX_HANDLES, ScHandle> = HandleTable::new();
 struct Service {
     name: Name,
     ty: u32,
+    /// The rights that the handle was opened with.
+    access: u32,
+}
+
+/// What a handle names, all of one look: at a second one another object can have
+/// the handle.
+struct Opened {
+    id: Id,
+    /// `None` for the manager.
+    service: Option<Service>,
+    access: u32,
+}
+
+impl Opened {
+    /// Was it opened with `access`?
+    fn allows(&self, access: u32) -> Result<(), Win32> {
+        if self.access & access == access { Ok(()) } else { Err(Win32::ACCESS_DENIED) }
+    }
 }
 
 impl Object {
@@ -127,6 +146,7 @@ impl Object {
 impl ScHandle {
     fn open(service: Option<&[u16]>, ty: u32, access: u32) -> Result<ScHandle, Win32> {
         let o = Object {
+            id: Id::next(),
             service: service.map(Name::new),
             ty,
             access,
@@ -138,32 +158,30 @@ impl ScHandle {
         OPEN.insert(o).map_err(|_| Win32::NOT_ENOUGH_MEMORY)
     }
 
+    fn opened(self) -> Result<Opened, Win32> {
+        let mut open = OPEN.lock();
+        let &mut Object { id, service, ty, access, .. } = &mut **open.get(self).ok_or(Win32::INVALID_HANDLE)?;
+        Ok(Opened { id, service: service.map(|name| Service { name, ty, access }), access })
+    }
+
     /// The object, opened with `access`: a service's name, or `None` for the
     /// manager.
     fn object(self, access: u32) -> Result<Option<Name>, Win32> {
-        let mut open = OPEN.lock();
-        let o = open.get(self).ok_or(Win32::INVALID_HANDLE)?;
-        if o.access & access == access { Ok(o.service) } else { Err(Win32::ACCESS_DENIED) }
+        let o = self.opened()?;
+        o.allows(access).map(|()| o.service.map(|s| s.name))
     }
 
     /// Is it the manager's, opened with `access`?
     fn manager(self, access: u32) -> Result<(), Win32> {
-        let mut open = OPEN.lock();
-        let o = open.get(self).filter(|o| o.service.is_none()).ok_or(Win32::INVALID_HANDLE)?;
-        if o.access & access == access { Ok(()) } else { Err(Win32::ACCESS_DENIED) }
+        let o = self.opened()?;
+        if o.service.is_some() { Err(Win32::INVALID_HANDLE) } else { o.allows(access) }
     }
 
     /// The service it names, opened with `access`.
     fn service(self, access: u32) -> Result<Service, Win32> {
-        let mut open = OPEN.lock();
-        let o = open.get(self).ok_or(Win32::INVALID_HANDLE)?;
-        let name = o.service.ok_or(Win32::INVALID_HANDLE)?;
-        if o.access & access == access { Ok(Service { name, ty: o.ty }) } else { Err(Win32::ACCESS_DENIED) }
-    }
-
-    /// The rights it was opened with.
-    fn rights(self) -> Result<u32, Win32> {
-        OPEN.lock().get(self).map(|o| o.access).ok_or(Win32::INVALID_HANDLE)
+        let mut o = self.opened()?;
+        let s = o.service.take().ok_or(Win32::INVALID_HANDLE)?;
+        o.allows(access).map(|()| s)
     }
 }
 

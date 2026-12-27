@@ -122,8 +122,12 @@ fn report(h: EventLogHandle, e: &Event, ansi: bool) -> Result<(), Win32> {
         return Err(RPC_S_INVALID_BOUND);
     }
     let sid = if e.sid.is_null() { None } else { Some(descriptor::sid(e.sid).ok_or(error::INVALID_SID)?) };
+    // What ends in a fault ends the call before anything is copied.
+    let given = GuestSlice::new(e.strings, e.count.into());
+    given.iter().for_each(|p| Text::of(p, ansi).touch(MAX_STRING));
+    store::touch(GuestSlice::new(e.data, e.size as usize));
     let mut strings = store::new_bytes();
-    for p in GuestSlice::new(e.strings, e.count.into()).iter() {
+    for p in given.iter() {
         let s = Text::of(p, ansi).copy(MAX_STRING, RPC_S_INVALID_BOUND)?.ok_or(Win32::INVALID_PARAMETER)?;
         if strings.len() + 2 * s.len() + 2 > MAX_STRINGS {
             return Err(RPC_S_INVALID_BOUND);

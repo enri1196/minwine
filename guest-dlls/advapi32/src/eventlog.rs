@@ -20,7 +20,7 @@ use guest_common::sync::SpinLock;
 use rtl::eventlog::{Header, Read, Record};
 
 use crate::error::{RPC_S_SERVER_UNAVAILABLE, Win32, done, fail};
-use crate::handle::{EventLogHandle, Handle, Owned};
+use crate::handle::{EventLogHandle, Handle, Id, Owned};
 use crate::imports::{self as k, ProcessHeap};
 use crate::ptr::{self, GuestPtr};
 use crate::store::{self, Text};
@@ -60,6 +60,7 @@ enum Kind {
 /// table is locked.
 #[derive(Clone, Copy)]
 struct Open {
+    id: Id,
     kind: Kind,
     log: LogName,
     /// The source, or a backup's path.
@@ -115,7 +116,7 @@ fn register(server: Text, source: Text) -> Result<EventLogHandle, Win32> {
     if LogName::new(&source).is_some_and(|n| n.is_security()) {
         return Err(Win32::ACCESS_DENIED);
     }
-    EventLogHandle::open(Open { kind: Kind::Source, log, name, cleared: 0, at: None })
+    EventLogHandle::open(Open { id: Id::next(), kind: Kind::Source, log, name, cleared: 0, at: None })
 }
 
 /// `HANDLE RegisterEventSourceW(LPCWSTR lpUNCServerName, LPCWSTR
@@ -138,7 +139,14 @@ fn open_log(server: Text, name: Text) -> Result<EventLogHandle, Win32> {
     local(server)?;
     let name = name.copy(MAX_LONG, Win32::INVALID_PARAMETER)?.ok_or(Win32::INVALID_PARAMETER)?;
     let log = logs::log_named(&name)?.unwrap_or_else(LogName::application);
-    EventLogHandle::open(Open { kind: Kind::Log, log, name: Name::EMPTY, cleared: cleared(&log)?, at: None })
+    EventLogHandle::open(Open {
+        id: Id::next(),
+        kind: Kind::Log,
+        log,
+        name: Name::EMPTY,
+        cleared: cleared(&log)?,
+        at: None,
+    })
 }
 
 /// `HANDLE OpenEventLogW(LPCWSTR lpUNCServerName, LPCWSTR lpSourceName)`
@@ -173,7 +181,8 @@ fn full_path(path: Text) -> Result<Long, Win32> {
 
 fn open_backup(server: Text, file: Text) -> Result<EventLogHandle, Win32> {
     local(server)?;
-    let o = Open { kind: Kind::Backup, log: LogName::EMPTY, name: full_path(file)?, cleared: 0, at: None };
+    let o =
+        Open { id: Id::next(), kind: Kind::Backup, log: LogName::EMPTY, name: full_path(file)?, cleared: 0, at: None };
     load(&o)?;
     EventLogHandle::open(o)
 }
@@ -243,7 +252,7 @@ fn watch(h: EventLogHandle, event: Handle) -> Result<(), Win32> {
     /// `NtCurrentProcess()`, `DUPLICATE_SAME_ACCESS`.
     const THIS_PROCESS: Handle = Handle::from_wide(u64::MAX);
     const SAME_ACCESS: u32 = 2;
-    if event.is_null() || h.opened()?.kind == Kind::Backup {
+    if event.is_null() {
         return Err(Win32::INVALID_HANDLE);
     }
     let mut own = Handle::NULL;
@@ -254,7 +263,7 @@ fn watch(h: EventLogHandle, event: Handle) -> Result<(), Win32> {
     // The handle is open as long as the table is locked: a close comes after
     // this and finds the watch.
     let mut open = OPEN.lock();
-    let log = open.get(h).ok_or(Win32::INVALID_HANDLE)?.log;
+    let log = open.get(h).filter(|o| o.kind != Kind::Backup).ok_or(Win32::INVALID_HANDLE)?.log;
     let mut watch = Some(Watch { owner: h, event, log });
     WATCHES.with(|w| {
         if let Some(free) = w.iter_mut().find(|w| w.is_none()) {
@@ -346,7 +355,7 @@ fn read(h: EventLogHandle, flags: u32, number: u32, to: &Out) -> Result<(), Win3
         };
         // The records are this call's when no other has read them meanwhile.
         let mut open = OPEN.lock();
-        let now = open.get(h).ok_or(Win32::INVALID_HANDLE)?;
+        let now = open.get(h).filter(|now| now.id == o.id).ok_or(Win32::INVALID_HANDLE)?;
         if how.seek || now.at == o.at {
             now.at = at;
             drop(open);

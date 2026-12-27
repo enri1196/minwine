@@ -6,8 +6,8 @@ use rtl::scm::{self, Account};
 use super::database::{self, Database, Entry};
 use super::notify::{self, event};
 use super::{
-    INVALID_IMAGE_HASH, INVALID_LEVEL, MAX_TEXT, OPEN, SERVICE_EXISTS, SERVICE_MARKED_FOR_DELETE, argument, handle,
-    service_name, within,
+    INVALID_IMAGE_HASH, INVALID_LEVEL, MAX_TEXT, OPEN, SERVICE_EXISTS, SERVICE_MARKED_FOR_DELETE, Service, argument,
+    handle, service_name, within,
 };
 use crate::account::Names;
 use crate::error::{Win32, done};
@@ -33,6 +33,9 @@ impl Texts {
         // it ends one, and at the start of one the list (native runs
         // 52144912557 and 52150693778, D1421).
         const SLASH: u16 = b'/' as u16;
+        // A text that ends in a fault ends the call before any is copied.
+        [path, group, account].into_iter().for_each(|t| t.touch(MAX_TEXT));
+        display.touch(scm::MAX_NAME);
         let mut dependencies = dependencies.list(Win32::INVALID_PARAMETER)?;
         if let Some(list) = &mut dependencies {
             list.iter_mut().filter(|u| **u == SLASH).for_each(|u| *u = 0);
@@ -182,6 +185,7 @@ pub extern "system" fn CreateServiceW(
     _password: GuestPtr<u16>,
 ) -> ScHandle {
     let n = Numbers { ty, start, error, tag };
+    Text::from(name).touch(scm::MAX_NAME);
     let texts = Texts::new(path.into(), group.into(), dependencies.into(), account.into(), display.into());
     handle(create(manager, name.into(), access, &n, texts))
 }
@@ -204,6 +208,7 @@ pub extern "system" fn CreateServiceA(
     _password: GuestPtr<u8>,
 ) -> ScHandle {
     let n = Numbers { ty, start, error, tag };
+    Text::from(name).touch(scm::MAX_NAME);
     let texts = Texts::new(path.into(), group.into(), dependencies.into(), account.into(), display.into());
     handle(create(manager, name.into(), access, &n, texts))
 }
@@ -427,7 +432,13 @@ impl Failure {
         const RESTART: u32 = 1;
         const LAST: u32 = 4;
         let a = at.read_once();
-        let text = |p| argument(Text::of(ptr::field_at::<u8>(p), ansi), MAX_TEXT);
+        let text = |p| Text::of(ptr::field_at::<u8>(p), ansi);
+        [a.reboot_message, a.command].into_iter().for_each(|p| text(p).touch(MAX_TEXT));
+        if a.count as usize <= scm::MAX_ACTIONS {
+            let size = size_of::<ScAction>() * a.count as usize;
+            store::touch(GuestSlice::new(ptr::field_at::<u8>(a.actions), size));
+        }
+        let text = |p| argument(text(p), MAX_TEXT);
         let (message, command) = (text(a.reboot_message)?, text(a.command)?);
         let mut actions = None;
         if a.actions != 0 {
@@ -527,8 +538,8 @@ impl Change {
 }
 
 fn change2(h: ScHandle, level: u32, info: GuestPtr<u8>, ansi: bool) -> Result<(), Win32> {
-    let name = h.service(scm::CHANGE_CONFIG)?.name;
-    let change = Change::copy(Level::new(level)?, info, h.rights()?, ansi);
+    let Service { name, access, .. } = h.service(scm::CHANGE_CONFIG)?;
+    let change = Change::copy(Level::new(level)?, info, access, ansi);
     let database = Database::lock()?;
     // A deleted service comes before what is wrong with the change.
     let k = database.held(&name, true)?;

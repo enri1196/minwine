@@ -97,6 +97,11 @@ fn private_name(h: LsaHandle, access: u32, name: GuestPtr<UnicodeString>) -> Res
     if rules::private_data_is_ours(&name) { Ok(name) } else { Err(NtStatus::ACCESS_DENIED) }
 }
 
+/// The bytes of private data.
+fn content(d: &UnicodeString) -> GuestSlice<u8> {
+    GuestSlice::new(GuestPtr::new(d.buffer.addr()), d.length.into())
+}
+
 /// `NTSTATUS LsaStorePrivateData(LSA_HANDLE PolicyHandle,
 /// PLSA_UNICODE_STRING KeyName, PLSA_UNICODE_STRING PrivateData)` (Learn):
 /// NULL data deletes the key.
@@ -107,6 +112,10 @@ pub extern "system" fn LsaStorePrivateData(
     data: GuestPtr<UnicodeString>,
 ) -> NtStatus {
     done((|| {
+        h.policy(rules::CREATE_SECRET)?;
+        if !data.is_null() {
+            store::touch(content(&data.read_once()));
+        }
         let name = private_name(h, rules::CREATE_SECRET, name)?;
         if data.is_null() {
             let _stores = Exclusive::lock().map_err(status)?;
@@ -119,8 +128,7 @@ pub extern "system" fn LsaStorePrivateData(
         // One byte more than the data: DPAPI takes no empty blob.
         let mut plain = engine::secret(usize::from(d.length) + 1).ok_or(NtStatus::NO_MEMORY)?;
         if d.length != 0 {
-            let n = usize::from(d.length);
-            GuestSlice::new(GuestPtr::<u8>::new(d.buffer.addr()), n).read_into(&mut plain[..n]);
+            content(&d).read_into(&mut plain[..d.length.into()]);
         }
         let closed = engine::protect(&plain, true, false).ok_or(NtStatus::INSUFFICIENT_RESOURCES)?;
         let _stores = Exclusive::lock().map_err(status)?;

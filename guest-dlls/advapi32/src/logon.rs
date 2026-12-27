@@ -34,6 +34,7 @@ const MAX_NAME: usize = 513;
 /// this prefix's user, that there is no such account for any other.
 fn denied(user: Text, domain: Text) -> Result<Win32, Win32> {
     let name = |p: Text| p.copy(MAX_NAME, Win32::INVALID_PARAMETER);
+    [user, domain].into_iter().for_each(|p| p.touch(MAX_NAME));
     let user = name(user)?.ok_or(Win32::INVALID_PARAMETER)?;
     let mut full = name(domain)?.filter(|d| !d.is_empty() && **d != [u16::from(b'.')]).unwrap_or(store::new_units());
     full.try_reserve(1 + user.len()).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;

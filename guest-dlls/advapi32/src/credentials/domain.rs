@@ -24,9 +24,14 @@ fn server(p: GuestPtr<TargetInfo>, ansi: bool) -> Result<Bytes, Win32> {
         raw.dns_tree,
         raw.package,
     ];
+    let string = |p| store::Text::of(ptr::field_at::<u8>(p), ansi);
+    names.into_iter().for_each(|p| string(p).touch(rules::MAX_DOMAIN_TARGET));
+    if raw.type_count as usize <= rules::MAX_TYPES {
+        store::touch(GuestSlice::new(ptr::field_at::<u8>(raw.types), 4 * raw.type_count as usize));
+    }
     let mut strings = [const { None }; 7];
     for (s, p) in strings.iter_mut().zip(names) {
-        *s = text(store::Text::of(ptr::field_at::<u8>(p), ansi), rules::MAX_DOMAIN_TARGET, BAD)?;
+        *s = text(string(p), rules::MAX_DOMAIN_TARGET, BAD)?;
     }
     let types = ptr::field_at::<u8>(raw.types);
     if raw.type_count as usize > rules::MAX_TYPES || (raw.type_count != 0 && types.is_null()) {
@@ -38,6 +43,7 @@ fn server(p: GuestPtr<TargetInfo>, ansi: bool) -> Result<Bytes, Win32> {
 }
 
 fn write(info: GuestPtr<TargetInfo>, p: GuestPtr<Raw>, flags: u32, ansi: bool) -> Result<(), Win32> {
+    Given::touch(p, ansi);
     let b = server(info, ansi)?;
     let g = Given::read(p, ansi)?;
     let password_or_certificate = matches!(g.raw.ty, rules::ty::DOMAIN_PASSWORD | rules::ty::DOMAIN_CERTIFICATE);

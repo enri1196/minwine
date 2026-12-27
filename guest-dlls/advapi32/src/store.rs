@@ -63,6 +63,7 @@ impl Wide {
 /// The program's string at `p` with its NUL, each unit read once: what is
 /// measured is what is used.
 pub fn with_nul<T: Pod + Default + PartialEq>(p: GuestPtr<T>) -> Result<Vec<T, ProcessHeap>, Win32> {
+    let _ = (0..).find(|&i| p.add(i).read_once() == T::default());
     let mut v = Vec::new_in(ProcessHeap::new());
     loop {
         let u = p.add(v.len()).read();
@@ -108,6 +109,24 @@ impl Text {
         }
     }
 
+    /// Reads it up to its NUL, but no more than `max` characters and one, and keeps
+    /// nothing: a fault comes before anything is allocated that the program,
+    /// when it catches the fault, would be left with (D1421). A call that copies
+    /// several texts touches them all first.
+    pub fn touch(self, max: usize) {
+        if !self.is_null() {
+            let _ = (0..=max).find(|&i| self.look(i) == 0);
+        }
+    }
+
+    /// The character as it is there, read even when nobody uses it.
+    fn look(self, i: usize) -> u16 {
+        match self {
+            Text::Ansi(p) => p.add(i).read_once().into(),
+            Text::Wide(p) => p.add(i).read_once(),
+        }
+    }
+
     /// The character at index `i`.
     fn unit(self, i: usize) -> u16 {
         match self {
@@ -126,6 +145,7 @@ impl Text {
 
     /// The first `n` characters.
     pub fn chars(self, n: usize) -> Result<Units, Win32> {
+        let _ = (0..n).fold(0, |_, i| self.look(i));
         let mut v = new_units();
         v.try_reserve_exact(n).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
         v.extend((0..n).map(|i| self.unit(i)));
@@ -134,6 +154,7 @@ impl Text {
 
     /// The first `n` characters, but only those before a NUL.
     pub fn up_to(self, n: usize) -> Result<Units, Win32> {
+        let _ = (0..n).find(|&i| self.look(i) == 0);
         let mut v = new_units();
         for u in (0..n).map(|i| self.unit(i)).take_while(|&u| u != 0) {
             v.try_reserve(1).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
@@ -144,6 +165,7 @@ impl Text {
 
     /// The same for a text that is a secret, as UTF-16 bytes.
     pub fn secret(self, n: usize) -> Result<Secret, Win32> {
+        let _ = (0..n).fold(0, |_, i| self.look(i));
         let mut v = engine::secret(2 * n).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
         v.as_chunks_mut::<2>().0.iter_mut().enumerate().for_each(|(i, b)| *b = self.unit(i).to_le_bytes());
         Ok(v)
@@ -155,6 +177,7 @@ impl Text {
         if self.is_null() {
             return Ok(None);
         }
+        self.touch(max);
         let mut v = new_units();
         for i in 0.. {
             match self.unit(i) {
@@ -175,6 +198,7 @@ impl Text {
         if self.is_null() {
             return Ok(None);
         }
+        let _ = (0..MAX_LIST).find(|&i| self.look(i) == 0 && (i == 0 || self.look(i - 1) == 0));
         let mut v = new_units();
         for i in 0..MAX_LIST {
             let u = self.unit(i);
@@ -209,8 +233,17 @@ pub fn this_computer(machine: Text) -> Result<bool, Win32> {
     Ok(name.len() == own.len() && name.iter().zip(own).all(|(&a, &b)| rtl::case::upcase(a) == rtl::case::upcase(b)))
 }
 
+/// Touches every page of `b`, which a call will copy: see [`Text::touch`].
+pub fn touch(b: GuestSlice<u8>) {
+    const PAGE: usize = 4096;
+    if let Some(last) = b.len().checked_sub(1).filter(|_| !b.is_null()) {
+        let _ = (0..last).step_by(PAGE).chain([last]).fold(0, |_, i| b.ptr().add(i).read_once());
+    }
+}
+
 /// A copy of the program's `b`.
 pub fn bytes(b: GuestSlice<u8>) -> Result<Bytes, Win32> {
+    touch(b);
     let mut v = new_bytes();
     v.try_reserve_exact(b.len()).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
     v.resize(b.len(), 0);

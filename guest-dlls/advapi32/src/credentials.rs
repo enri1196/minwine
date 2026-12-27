@@ -115,9 +115,36 @@ struct Given {
 }
 
 impl Given {
+    /// Touches all that [`read`](Self::read) copies: what ends in a fault ends the
+    /// call before anything is copied.
+    fn touch(p: GuestPtr<Raw>, ansi: bool) {
+        if p.is_null() {
+            return;
+        }
+        let raw = p.read();
+        let string = |p, max| store::Text::of(ptr::field_at::<u8>(p), ansi).touch(max);
+        string(raw.target_name, MAX_NAME);
+        [raw.comment, raw.target_alias].into_iter().for_each(|p| string(p, rules::MAX_STRING));
+        string(raw.user_name, rules::MAX_USER);
+        let bytes = |at, size, max| {
+            if size as usize <= max {
+                store::touch(GuestSlice::new(ptr::field_at::<u8>(at), size as usize));
+            }
+        };
+        bytes(raw.blob, raw.blob_size, rules::MAX_BLOB);
+        let list = GuestSlice::new(ptr::field_at::<CredentialAttribute>(raw.attributes), raw.attribute_count as usize);
+        if list.len() <= rules::MAX_ATTRIBUTES && !list.is_null() {
+            for a in list.iter() {
+                string(a.keyword, rules::MAX_STRING);
+                bytes(a.value, a.value_size, rules::MAX_VALUE);
+            }
+        }
+    }
+
     fn read(p: GuestPtr<Raw>, ansi: bool) -> Result<Given, Win32> {
         const BAD: Win32 = Win32::INVALID_PARAMETER;
         not_null(p)?;
+        Given::touch(p, ansi);
         let raw = p.read();
         let string = |p| store::Text::of(ptr::field_at::<u8>(p), ansi);
         let target = Target::read(string(raw.target_name), raw.ty)?.ok_or(BAD)?.name;

@@ -4,7 +4,6 @@
 
 use alloc::boxed::Box;
 use core::cell::Cell;
-use core::sync::atomic::{AtomicU32, Ordering};
 
 use cng::capi::blob::{self, PLAINTEXTKEYBLOB, PRIVATEKEYBLOB, PUBLICKEYBLOB, SIMPLEBLOB};
 use cng::capi::keys::{self, Dir, KeyValue, Session};
@@ -14,7 +13,7 @@ use guest_common::handles::HandleTable;
 use crate::crypt::{self, give, need};
 use crate::engine::{self, Pad, Secret};
 use crate::error::{self, Win32, done, fail};
-use crate::handle::{HCryptHash, HCryptKey, HCryptProv};
+use crate::handle::{HCryptHash, HCryptKey, HCryptProv, Id};
 use crate::imports::SecretHeap;
 use crate::keyset;
 use crate::ptr::{self, GuestPtr, GuestSlice};
@@ -58,8 +57,8 @@ impl Context {
 }
 
 struct Key {
-    /// No other key's: see [`Live`].
-    id: u32,
+    /// See [`Live`].
+    id: Id,
     context: Context,
     kind: Kind,
 }
@@ -109,8 +108,7 @@ fn add(prov: HCryptProv, kind: Kind) -> Result<HCryptKey, Win32> {
 /// the one released longest ago first, which the program should have
 /// destroyed (Learn, `CryptReleaseContext`).
 fn insert(context: Context, kind: Kind) -> Result<HCryptKey, Win32> {
-    static IDS: AtomicU32 = AtomicU32::new(0);
-    let key = Key { id: IDS.fetch_add(1, Ordering::Relaxed), context, kind };
+    let key = Key { id: Id::next(), context, kind };
     let mut b = guest_common::try_box!(key, SecretHeap::new()).map_err(|_| error::NTE_NO_MEMORY)?;
     loop {
         b = match KEYS.insert(b) {
@@ -129,20 +127,21 @@ fn rsa(blob: Secret, exportable: bool) -> Result<Kind, Win32> {
     Ok(Kind::Rsa(Rsa { blob, bits: info.bits, private: info.private, perms }))
 }
 
-/// A copy of what key `h` is.
-fn copied(h: HCryptKey) -> Result<Kind, Win32> {
+/// A copy of what key `h` is, and the context of that key: both of one look, as
+/// another key may have the handle at the next.
+fn copied(h: HCryptKey) -> Result<(Context, Kind), Win32> {
     let other = Cell::new(None);
     // A session key has no blob: it is `other`, and the copy is empty.
     let blob = engine::copy_held(|copy| {
-        with(h, |k| {
-            match k {
+        with_key(h, |k| {
+            match &k.kind {
                 Kind::Session(s) => {
-                    other.set(Some(Kind::Session(s.clone())));
+                    other.set(Some((k.context, Kind::Session(s.clone()))));
                     copy(&[]);
                 }
                 Kind::Rsa(r) => {
                     let empty = Secret::new_in(SecretHeap::new());
-                    other.set(Some(Kind::Rsa(Rsa { blob: empty, ..*r })));
+                    other.set(Some((k.context, Kind::Rsa(Rsa { blob: empty, ..*r }))));
                     copy(&r.blob);
                 }
             }
@@ -150,7 +149,7 @@ fn copied(h: HCryptKey) -> Result<Kind, Win32> {
         })
     })?;
     match other.take().ok_or(no_key(h))? {
-        Kind::Rsa(r) => Ok(Kind::Rsa(Rsa { blob, ..r })),
+        (context, Kind::Rsa(r)) => Ok((context, Kind::Rsa(Rsa { blob, ..r }))),
         session => Ok(session),
     }
 }
@@ -172,7 +171,7 @@ fn what(h: HCryptKey, perm: u32) -> Result<What, Win32> {
     if let Some(session) = session {
         return Ok(session);
     }
-    match copied(h)? {
+    match copied(h)?.1 {
         // Another key by now.
         Kind::Session(_) => Err(no_key(h)),
         Kind::Rsa(r) => Ok(What::Rsa {
@@ -199,7 +198,7 @@ fn session<R>(h: HCryptKey, f: impl FnOnce(&mut Session) -> Result<R, Win32>) ->
 #[derive(Clone, Copy)]
 struct Live {
     key: HCryptKey,
-    id: u32,
+    id: Id,
 }
 
 impl Live {
@@ -348,7 +347,7 @@ pub extern "system" fn CryptDuplicateKey(
     }
     // The copy ends with the key's context, not with the next one in its
     // slot.
-    let copy = context(key).and_then(|context| insert(context, copied(key)?));
+    let copy = copied(key).and_then(|(context, kind)| insert(context, kind));
     done(copy.map(|h| out.write(h)))
 }
 
@@ -621,15 +620,16 @@ pub extern "system" fn CryptSetKeyParam(key: HCryptKey, param: u32, data: GuestP
 }
 
 fn set_param(key: HCryptKey, param: u32, data: GuestPtr<u8>, flags: u32) -> Result<(), Win32> {
-    let n = with(key, |k| {
+    let (live, n) = with_key(key, |k| {
         if flags != 0 {
             return Err(error::NTE_BAD_FLAGS);
         }
-        match k {
-            Kind::Session(_) if param == keys::KP_SALT_EX => Ok(0),
-            Kind::Session(s) => ok(s.param_len(param)),
-            Kind::Rsa(_) => Err(error::NTE_BAD_TYPE),
-        }
+        let n = match &k.kind {
+            Kind::Session(_) if param == keys::KP_SALT_EX => 0,
+            Kind::Session(s) => ok(s.param_len(param))?,
+            Kind::Rsa(_) => return Err(error::NTE_BAD_TYPE),
+        };
+        Ok((Live { key, id: k.id }, n))
     })?;
     need(data)?;
     let mut b = [0u8; keys::MAX_SALT];
@@ -640,10 +640,10 @@ fn set_param(key: HCryptKey, param: u32, data: GuestPtr<u8>, flags: u32) -> Resu
             need(salt.data)?;
             ptr::read_bytes_into(salt.data, dst);
         }
-        return session(key, |s| ok(s.set_salt(dst)));
+        return live.session(|s| ok(s.set_salt(dst)));
     }
     ptr::read_bytes_into(data, &mut b[..n]);
-    session(key, |s| ok(s.set_param(param, &b[..n])))
+    live.session(|s| ok(s.set_param(param, &b[..n])))
 }
 
 // ---------------------------------------------------------------------------

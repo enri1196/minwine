@@ -65,6 +65,9 @@ fn acquire(
         None => provider.add(i).read(),
     };
     let named = !provider.is_null() || set.is_some();
+    /// More units than the name of any provider has.
+    const LONGEST: usize = 260;
+    Text::Wide(provider).touch(LONGEST);
     // Read once; a name that is too long is an error only where one is used.
     let container = container.copy(keyset::LONGEST, error::NTE_BAD_KEYSET_PARAM);
     let given = !matches!(&container, Ok(c) if c.as_ref().is_none_or(|c| c.is_empty()));
@@ -216,9 +219,13 @@ pub fn value(h: HCryptHash) -> Result<(u32, capi::Param), Win32> {
     hash(h, |t, h| t.value(h)).map(|(alg, _, v)| (alg, v)).map_err(Win32)
 }
 
-/// The key of the HMAC `h`.
+/// The key of the HMAC `h` of the table `t`.
+fn key_of(t: &mut capi::Hashes, h: u64) -> Result<HCryptKey, u32> {
+    t.hmac_key(h).map(HCryptKey::from_wide)
+}
+
 fn hmac_key(h: HCryptHash) -> Result<HCryptKey, Win32> {
-    hash(h, |t, h| t.hmac_key(h)).map(HCryptKey::from_wide).map_err(Win32)
+    hash(h, key_of).map_err(Win32)
 }
 
 /// Hash the program's `data`, copied in 1 KiB pieces, none of them read
@@ -300,7 +307,7 @@ pub extern "system" fn CryptDestroyHash(h: HCryptHash) -> u32 {
 /// `HMAC_INFO`'s bytes: the algorithm, then the inner and the outer string,
 /// each a pointer and a count.
 fn hmac_info(h: HCryptHash, info: GuestPtr<HmacInfo>) -> Result<(), Win32> {
-    let key = hmac_key(h)?;
+    let handle = hmac_key(h)?;
     let info = info.read();
     let mut pads = [[0u8; 128]; 2];
     let mut lens = [None; 2];
@@ -314,9 +321,16 @@ fn hmac_info(h: HCryptHash, info: GuestPtr<HmacInfo>) -> Result<(), Win32> {
             lens[i] = Some(n);
         }
     }
-    let key = cryptkey::session_material(key)?;
+    let key = cryptkey::session_material(handle)?;
     let side = |i: usize| lens[i].map(|n| &pads[i][..n]);
-    hash(h, |t, h| t.set_hmac(h, info.alg, &key, side(0), side(1))).map_err(Win32)
+    hash(h, |t, h| {
+        // Another hash may have the handle by now, with a key of its own.
+        if key_of(t, h)? != handle {
+            return Err(capi::NTE_BAD_HASH);
+        }
+        t.set_hmac(h, info.alg, &key, side(0), side(1))
+    })
+    .map_err(Win32)
 }
 
 /// `BOOL CryptSetHashParam(HCRYPTHASH hHash, DWORD dwParam, const BYTE
@@ -336,14 +350,23 @@ fn set_hash_param(h: HCryptHash, param: u32, data: GuestPtr<u8>, flags: u32) -> 
     }
     // The bytes are read before the lock is taken.
     let mut value = [0u8; capi::MAX_HASH];
+    let mut size = None;
     if param == capi::HP_HASHVAL
         && flags == 0
         && let Some(n) = hash(h, |t, h| t.size_of(h))
     {
         need(data)?;
         ptr::read_bytes_into(data, &mut value[..n]);
+        size = Some(n);
     }
-    hash(h, |t, h| t.set_param(h, param, flags, |v| v.copy_from_slice(&value[..v.len()]))).map_err(Win32)
+    hash(h, |t, h| {
+        // Another hash, of another size, may have the handle by now.
+        if size.is_some() && t.size_of(h) != size {
+            return Err(capi::NTE_BAD_HASH);
+        }
+        t.set_param(h, param, flags, |v| v.copy_from_slice(&value[..v.len()]))
+    })
+    .map_err(Win32)
 }
 
 // ---------------------------------------------------------------------------

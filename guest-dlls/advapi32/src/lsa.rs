@@ -24,7 +24,7 @@ use rtl::lsa as rules;
 
 use crate::descriptor::{self, SidBytes};
 use crate::error::Win32;
-use crate::handle::{HKey, LsaHandle};
+use crate::handle::{HKey, Id, LsaHandle};
 use crate::imports::{self as k, LocalBlock, ProcessHeap};
 use crate::ptr::{self, GuestPtr, Sid};
 use crate::store::{self, Pack, Text, Units};
@@ -75,9 +75,17 @@ fn not_null<T>(p: GuestPtr<T>) -> Result<(), NtStatus> {
 // Handles.
 
 struct Object {
+    id: Id,
     /// An account's SID, `None` for the policy.
     account: Option<SidBytes>,
     access: u32,
+}
+
+impl Object {
+    /// Was it opened with `access`?
+    fn allows(&self, access: u32) -> Result<(), NtStatus> {
+        if self.access & access == access { Ok(()) } else { Err(NtStatus::ACCESS_DENIED) }
+    }
 }
 
 /// Handles open at once (`limit lsa-handles`).
@@ -88,7 +96,7 @@ struct Opened(LsaHandle);
 
 impl Opened {
     fn new(account: Option<SidBytes>, access: u32) -> Result<Opened, NtStatus> {
-        let o = guest_common::try_box!(Object { account, access }, ProcessHeap::new());
+        let o = guest_common::try_box!(Object { id: Id::next(), account, access }, ProcessHeap::new());
         let o = o.map_err(|_| NtStatus::NO_MEMORY)?;
         OPEN.insert(o).map(Opened).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)
     }
@@ -106,21 +114,27 @@ impl Drop for Opened {
 }
 
 impl LsaHandle {
+    /// Asks its object for what a call needs of it, all at once: at a second look
+    /// another object can have the handle. No wait in `f`, and no memory.
+    fn look<R>(self, f: impl FnOnce(&Object) -> Result<R, NtStatus>) -> Result<R, NtStatus> {
+        f(OPEN.lock().get(self).ok_or(NtStatus::INVALID_HANDLE)?)
+    }
+
     /// The account it names (`None`: the policy) when it has `access`.
     fn object(self, access: u32) -> Result<Option<SidBytes>, NtStatus> {
-        let mut open = OPEN.lock();
-        let o = open.get(self).ok_or(NtStatus::INVALID_HANDLE)?;
-        if o.access & access == access { Ok(o.account) } else { Err(NtStatus::ACCESS_DENIED) }
+        self.look(|o| o.allows(access).map(|()| o.account))
     }
 
     fn policy(self, access: u32) -> Result<(), NtStatus> {
         // The kind before the access: an account's handle is none of these.
-        if self.object(0)?.is_some() { Err(NtStatus::INVALID_HANDLE) } else { self.object(access).map(drop) }
+        self.look(|o| if o.account.is_some() { Err(NtStatus::INVALID_HANDLE) } else { o.allows(access) })
     }
 
     fn account(self, access: u32) -> Result<SidBytes, NtStatus> {
-        self.object(0)?.ok_or(NtStatus::INVALID_HANDLE)?;
-        self.object(access)?.ok_or(NtStatus::INVALID_HANDLE)
+        self.look(|o| {
+            let sid = o.account.ok_or(NtStatus::INVALID_HANDLE)?;
+            o.allows(access).map(|()| sid)
+        })
     }
 }
 

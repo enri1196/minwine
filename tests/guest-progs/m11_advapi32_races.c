@@ -1336,6 +1336,291 @@ static void store_names(void) {
     LsaClose(policy);
 }
 
+// ------------------------------------------------------------- handles used again
+// A handle is an address, and a new object can have it as soon as the old one is
+// closed. While a call waits, its object is closed and others are made until one
+// has its handle: the call must not finish on that one what it began on the first.
+
+/// The handle that is closed, and whether another object has it now.
+static ULONG_PTR taken;
+static BOOL again;
+
+/// Makes objects until one has the handle `taken`; those before it stay.
+static void make_again(ULONG_PTR (*make)(void)) {
+    again = FALSE;
+    for (int i = 0; !again && i < 50; i++) again = make() == taken;
+}
+
+static HCRYPTPROV context[2];
+static HCRYPTKEY copy;
+static BOOL copied;
+
+static ULONG_PTR second_pair(void) {
+    HCRYPTKEY k = 0;
+    CryptGetUserKey(context[1], AT_SIGNATURE, &k);
+    return k;
+}
+
+static void copy_key(void) { copied = CryptDuplicateKey(taken, NULL, 0, &copy); }
+
+static void second_key(void) {
+    CryptDestroyKey(taken);
+    make_again(second_pair);
+}
+
+/// The key is replaced by one of another context while CryptDuplicateKey waits.
+/// The copy lives as long as the context of the key that it is a copy of.
+static void copy_of_which(void) {
+    BYTE blob[2][256];
+    DWORD n[2] = {256, 256};
+    BOOL ok = TRUE;
+    for (int i = 0; i < 2; i++) {
+        HCRYPTKEY k = 0;
+        ok &= CryptAcquireContextA(&context[i], NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT);
+        ok &= CryptGenKey(context[i], AT_SIGNATURE, 512 << 16 | CRYPT_EXPORTABLE, &k);
+        if (i) CryptDestroyKey(k);
+        else taken = k;
+    }
+    change_held(copy_key, second_key);
+    HCRYPTKEY other_key = second_pair();
+    ok &= CryptExportKey(other_key, 0, PUBLICKEYBLOB, 0, blob[0], &n[0]);
+    BOOL second = copied && CryptExportKey(copy, 0, PUBLICKEYBLOB, 0, blob[1], &n[1]) && !memcmp(blob[0], blob[1], n[0]);
+    CryptReleaseContext(context[0], 0);
+    DWORD bits = 0, size = sizeof bits;
+    BOOL alive = CryptGetKeyParam(copy, KP_KEYLEN, (BYTE *)&bits, &size, 0);
+    SAY(ok && !(second && !alive), "ready %d handle again %d copied %d the second %d alive %d", ok, again, copied, second, alive);
+    check(ok && !(second && !alive), "key.copy-of-replaced");
+    CryptReleaseContext(context[1], 0);
+}
+
+static ULONG_PTR long_hash(void) {
+    HCRYPTHASH h = 0;
+    CryptCreateHash(aes, CALG_SHA_256, 0, 0, &h);
+    return h;
+}
+
+static void second_hash(void) {
+    CryptDestroyHash(taken);
+    make_again(long_hash);
+}
+
+/// A longer hash has the handle when CryptSetHashParam has read the value: it
+/// gets the whole value or none.
+static void value_of_which(void) {
+    HCRYPTHASH h = 0;
+    BYTE value[32] = {0};
+    DWORD n = sizeof value;
+    BOOL ok = CryptAcquireContextA(&aes, NULL, NULL, PROV_RSA_AES, CRYPT_VERIFYCONTEXT) && CryptCreateHash(aes, CALG_SHA1, 0, 0, &h);
+    taken = h;
+    memset(page, 0xAB, 32);
+    arm(second_hash);
+    BOOL set = CryptSetHashParam(h, HP_HASHVAL, page, 0);
+    act = NULL;
+    int full = 0;
+    if (CryptGetHashParam(h, HP_HASHVAL, value, &n, 0)) while (full < (int)n && value[full] == 0xAB) full++;
+    SAY(ok && faults == 1 && (!set || !full || full == (int)n), "faults %d handle again %d set %d: %d bytes of %lu", faults, again, set, full, n);
+    check(ok && faults == 1 && (!set || !full || full == (int)n), "hash.value-replaced");
+    CryptReleaseContext(aes, 0);
+}
+
+static void key_again(void) {
+    value_of_which();
+    copy_of_which();
+}
+
+static ULONG_PTR another_key(void) {
+    HCRYPTKEY k = 0;
+    CryptGenKey(aes, CALG_DES, 0, &k);
+    return k;
+}
+
+static void same_kind_of_key(void) {
+    CryptDestroyKey(taken);
+    make_again(another_key);
+}
+
+/// CryptSetKeyParam gives its IV to the key it was called for or to none.
+static void iv_of_which(void) {
+    BYTE iv[8] = {0};
+    DWORD n = sizeof iv;
+    BOOL ok = CryptAcquireContextA(&aes, NULL, NULL, PROV_RSA_AES, CRYPT_VERIFYCONTEXT);
+    taken = another_key();
+    memset(page, 0xAB, 8);
+    arm(same_kind_of_key);
+    BOOL set = CryptSetKeyParam(taken, KP_IV, page, 0);
+    act = NULL;
+    ok = ok && taken && CryptGetKeyParam(taken, KP_IV, iv, &n, 0) == again;
+    SAY(ok && faults == 1 && iv[0] != 0xAB, "ready %d faults %d handle again %d set %d", ok, faults, again, set);
+    check(ok && faults == 1 && iv[0] != 0xAB, "key.iv-replaced");
+    CryptReleaseContext(aes, 0);
+}
+
+static ULONG_PTR another_manager(void) { return (ULONG_PTR)OpenSCManagerA(NULL, NULL, SC_MANAGER_ALL_ACCESS); }
+
+static void manager_instead(void) {
+    CloseServiceHandle((SC_HANDLE)taken);
+    make_again(another_manager);
+}
+
+/// The manager has the service's handle when NotifyServiceStatusChange reads its
+/// structure. A request for a service's state is none of the manager's, and a
+/// closed handle's callback does not run.
+static void service_again(void) {
+    SERVICE_NOTIFYA *n = (SERVICE_NOTIFYA *)page;
+    manager = OpenSCManagerA(NULL, NULL, SC_MANAGER_ALL_ACCESS);
+    fixed = the_service();
+    taken = (ULONG_PTR)OpenServiceA(manager, "m11_race_zzz", SERVICE_QUERY_STATUS);
+    *n = asks();
+    arm(manager_instead);
+    DWORD r = NotifyServiceStatusChangeA((SC_HANDLE)taken, SERVICE_NOTIFY_STOPPED, n);
+    SleepEx(200, TRUE);
+    act = NULL;
+    SAY(taken && faults == 1 && !calls[0], "faults %d handle again %d result %lu told %d", faults, again, r, calls[0]);
+    check(taken && faults == 1 && !calls[0], "service.notify-replaced");
+    drop_service(fixed);
+}
+
+static ULONG_PTR another_log(void) { return (ULONG_PTR)OpenEventLogA(NULL, "Application"); }
+
+static void log_again(void) {
+    CloseEventLog((HANDLE)taken);
+    make_again(another_log);
+}
+
+/// The log is opened again while ReadEventLog works for the handle before: what
+/// that read is not read for the new one.
+static void eventlog_again(void) {
+    union { EVENTLOGRECORD record; BYTE room[4096]; } b;
+    DWORD need, got = 0, oldest = 0;
+    source = RegisterEventSourceA(NULL, "m11_race");
+    for (int i = 0; i < 3; i++) ReportEventA(source, EVENTLOG_SUCCESS, 0, 1, NULL, 0, 0, NULL, NULL);
+    taken = another_log();
+    arm(log_again);
+    BOOL r = ReadEventLogA((HANDLE)taken, EVENTLOG_SEQUENTIAL_READ | EVENTLOG_FORWARDS_READ, 0, &b, sizeof b, (DWORD *)page, &need);
+    act = NULL;
+    GetOldestEventLogRecord((HANDLE)taken, &oldest);
+    BOOL first = ReadEventLogA((HANDLE)taken, EVENTLOG_SEQUENTIAL_READ | EVENTLOG_FORWARDS_READ, 0, &b, sizeof b, &got, &need);
+    BOOL ok = taken && faults == 1 && (!again || (first && b.record.RecordNumber == oldest));
+    SAY(ok, "faults %d handle again %d read %d; then %d, record %lu of %lu on", faults, again, r, first, b.record.RecordNumber, oldest);
+    check(ok, "eventlog.read-replaced");
+    DeregisterEventSource(source);
+}
+
+static NTSTATUS(NTAPI *delete_object)(LSA_HANDLE);
+static NTSTATUS(NTAPI *open_account)(LSA_HANDLE, PSID, ACCESS_MASK, LSA_HANDLE *);
+static NTSTATUS(NTAPI *system_access)(LSA_HANDLE, ULONG *);
+
+static void delete_account(void) { delete_object((LSA_HANDLE)taken); }
+
+static ULONG_PTR second_account(void) {
+    LSA_HANDLE h = NULL;
+    open_account(policy, other_sid, 0xF000F, &h);
+    if (h) accounts[1] = h;
+    return (ULONG_PTR)h;
+}
+
+static void account_again(void) {
+    LsaClose((LSA_HANDLE)taken);
+    make_again(second_account);
+}
+
+/// Another account has the handle while LsaDelete waits: its handle stays open.
+static void lsa_again(void) {
+    LSA_OBJECT_ATTRIBUTES none = {0};
+    HMODULE dll = GetModuleHandleA("advapi32.dll");
+    ULONG bits;
+    create_account = (void *)GetProcAddress(dll, "LsaCreateAccount"), open_account = (void *)GetProcAddress(dll, "LsaOpenAccount");
+    delete_object = (void *)GetProcAddress(dll, "LsaDelete"), system_access = (void *)GetProcAddress(dll, "LsaGetSystemAccessAccount");
+    LsaOpenPolicy(NULL, &none, POLICY_ALL_ACCESS, &policy);
+    put_sid(account_sid, 2), put_sid(other_sid, 3);
+    *GetSidSubAuthority(other_sid, 0) = 900;
+    LSA_HANDLE other_account = NULL;
+    create_account(policy, other_sid, 0xF000F, &other_account);
+    make_account(0);
+    taken = (ULONG_PTR)accounts[0], accounts[1] = NULL;
+    BOOL ok = taken && other_account;
+    change_held(delete_account, account_again);
+    NTSTATUS r = accounts[1] ? system_access(accounts[1], &bits) : -1;
+    SAY(ok && r == 0, "ready %d handle again %d the second account's: %#lx", ok, again, r);
+    check(ok && r == 0, "lsa.delete-replaced");
+    LsaRemoveAccountRights(policy, other_sid, TRUE, NULL, 0);
+    LsaRemoveAccountRights(policy, account_sid, TRUE, NULL, 0);
+    LsaClose(policy);
+}
+
+// ------------------------------------------------------------- texts that fault
+// A text goes on into memory that is not there, and the program catches the
+// fault. What the call had copied by then must not stay on the heap.
+
+static void end_thread(void) { ExitThread(0); }
+
+static SIZE_T heap_in_use(void) {
+    PROCESS_HEAP_ENTRY e = {0};
+    SIZE_T n = 0;
+    HeapLock(GetProcessHeap());
+    while (HeapWalk(GetProcessHeap(), &e)) if (e.wFlags & PROCESS_HEAP_ENTRY_BUSY) n += e.cbData;
+    HeapUnlock(GetProcessHeap());
+    return n;
+}
+
+/// A text of 1000 characters, and one of which the last 1000 are there.
+static WCHAR whole[1001], *cut;
+
+static void leaks(void (*call)(void), const char *what) {
+    SIZE_T before = 0;
+    for (int i = 0; i < 101; i++) {
+        // The first call may keep something for the next.
+        if (i == 1) before = heap_in_use();
+        work[0] = call, go[0] = CreateEventA(NULL, FALSE, TRUE, NULL);
+        arm(end_thread);
+        HANDLE t = CreateThread(NULL, 0, worker, NULL, 0, NULL);
+        WaitForSingleObject(t, INFINITE);
+        CloseHandle(t), CloseHandle(go[0]);
+    }
+    act = NULL;
+    SIZE_T after = heap_in_use();
+    SAY(after < before + 50000, "%lu bytes more", (DWORD)(after - before));
+    check(after < before + 50000, what);
+}
+
+static void cut_source(void) { DeregisterEventSource(RegisterEventSourceW(NULL, cut + 600)); }
+
+static void cut_event(void) {
+    const WCHAR *texts[] = {whole, cut};
+    ReportEventW(source, EVENTLOG_SUCCESS, 0, 1, NULL, 2, 0, texts, NULL);
+}
+
+static void cut_service(void) {
+    CreateServiceW(manager, L"m11_race_cut", cut + 800, SERVICE_ALL_ACCESS, SERVICE_WIN32_OWN_PROCESS, SERVICE_DEMAND_START,
+                   SERVICE_ERROR_IGNORE, whole, NULL, NULL, NULL, NULL, NULL);
+}
+
+static void cut_credential(void) {
+    CREDENTIALW c = {.Type = CRED_TYPE_GENERIC, .Persist = CRED_PERSIST_SESSION, .TargetName = (WCHAR *)L"m11_race_cut"};
+    whole[200] = 0;
+    c.Comment = whole, c.UserName = cut + 800;
+    CredWriteW(&c, 0);
+}
+
+static void cut_logon(void) {
+    HANDLE t;
+    whole[400] = 0;
+    LogonUserW(whole, cut + 600, L"", LOGON32_LOGON_NETWORK, 0, &t);
+}
+
+static void leak_tests(void) {
+    for (int i = 0; i < 1000; i++) whole[i] = 'x';
+    cut = (WCHAR *)page - 1000;
+    memcpy(cut, whole, 2000);
+    manager = OpenSCManagerW(NULL, NULL, SC_MANAGER_ALL_ACCESS);
+    source = RegisterEventSourceW(NULL, L"m11_race");
+    leaks(cut_source, "fault.source-name");
+    leaks(cut_event, "fault.event-text");
+    leaks(cut_service, "fault.service-name");
+    leaks(cut_credential, "fault.credential");
+    leaks(cut_logon, "fault.logon");
+}
+
 /// With an argument, only that part; with `own`, those that Windows fails.
 int main(int argc, char **argv) {
     static const struct {
@@ -1360,7 +1645,13 @@ int main(int argc, char **argv) {
                  {"service-held", service_held_heap, FALSE},
                  {"eventlog-held", eventlog_held_heap, FALSE},
                  {"service-names", service_names, FALSE},
-                 {"store-names", store_names, FALSE}};
+                 {"store-names", store_names, FALSE},
+                 {"key-iv", iv_of_which, TRUE},
+                 {"key-again", key_again, FALSE},
+                 {"service-again", service_again, FALSE},
+                 {"eventlog-again", eventlog_again, FALSE},
+                 {"lsa-again", lsa_again, FALSE},
+                 {"fault", leak_tests, FALSE}};
     BOOL own = argc > 1 && !strcmp(argv[1], "own"), all = argc < 2 || own;
     AddVectoredExceptionHandler(1, handler);
     SetUnhandledExceptionFilter(last_words);

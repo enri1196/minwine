@@ -194,13 +194,14 @@ pub fn announce(of: Option<&[u16]>, event: u32, name: &[u16], ty: u32) {
 }
 
 fn notify(h: ScHandle, mask: u32, buffer: GuestPtr<ServiceNotify>) -> Result<(), Win32> {
-    let of_manager = h.object(0)?.is_none();
+    let asked = h.opened()?;
+    let of_manager = asked.service.is_none();
     let (access, events, others) = if of_manager {
         (scm::MANAGER_ENUMERATE, event::OF_MANAGER, event::OF_SERVICE)
     } else {
         (scm::QUERY_STATUS, event::OF_SERVICE, event::OF_MANAGER)
     };
-    h.object(access)?;
+    asked.allows(access)?;
     if mask == 0 || mask & !(events | others) != 0 || buffer.is_null() {
         return Err(Win32::INVALID_PARAMETER);
     }
@@ -211,10 +212,10 @@ fn notify(h: ScHandle, mask: u32, buffer: GuestPtr<ServiceNotify>) -> Result<(),
     if !matches!(version, 1 | 2) || field!(buffer, ServiceNotify.callback).read_once() == 0 {
         return Err(Win32::INVALID_PARAMETER);
     }
-    let ty = if of_manager { 0 } else { database::type_of(&h.service(access)?)? };
+    let ty = asked.service.as_ref().map_or(Ok(0), database::type_of)?;
     let request = Request::new(h, mask, buffer, version)?;
     let mut open = OPEN.lock();
-    let o: &mut Object = open.get(h).ok_or(Win32::INVALID_HANDLE)?;
+    let o: &mut Object = open.get(h).filter(|o| o.id == asked.id).ok_or(Win32::INVALID_HANDLE)?;
     if o.deleted {
         return Err(SERVICE_MARKED_FOR_DELETE);
     }

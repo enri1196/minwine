@@ -381,10 +381,14 @@ pub extern "system" fn LsaSetSystemAccessAccount(h: LsaHandle, bits: u32) -> NtS
 pub extern "system" fn LsaDelete(h: LsaHandle) -> NtStatus {
     done((|| {
         // The policy cannot be deleted (native run 52146788941, D1421).
-        h.object(0)?.ok_or(NtStatus::INVALID_PARAMETER)?;
-        let s = h.account(rtl::scm::DELETE)?;
+        let (id, s) = h.look(|o| {
+            let s = o.account.ok_or(NtStatus::INVALID_PARAMETER)?;
+            o.allows(rtl::scm::DELETE).map(|()| (o.id, s))
+        })?;
         Accounts::lock()?.remove(&s)?;
-        drop(OPEN.remove(h));
+        // Another object may have the handle by now, and keeps it.
+        let gone = OPEN.lock().take(|o| o.id == id);
+        drop(gone);
         Ok(())
     })())
 }
