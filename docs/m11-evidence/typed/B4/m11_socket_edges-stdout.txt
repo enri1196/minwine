@@ -1,0 +1,10 @@
+FAIL O-stream the first send is pending (error 0)
+FAIL O-shutdown the send is pending (error 0)
+FAIL S-once the second gets none (error 0)
+  5000 of 5000 sockets given twice, 0 never
+FAIL S-once of two threads (error 0)
+FAIL S-accept the connection is still there (error 10035)
+FAIL S-accept the connection is still there (error 10035)
+  10 handles are left
+FAIL S-fault (error 10014)
+FAIL connect (error 10061)

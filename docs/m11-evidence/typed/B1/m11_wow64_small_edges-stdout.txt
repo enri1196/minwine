@@ -1,0 +1,4 @@
+FAIL S-pointer 200 faults leave no handle open (error 0)
+  4000 of 8000 reads are wrong
+FAIL S-shared four threads (error 0)
+FAIL S-handle an empty file (error 87)

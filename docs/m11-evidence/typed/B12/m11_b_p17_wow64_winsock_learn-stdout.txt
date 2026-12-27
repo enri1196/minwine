@@ -1,0 +1,93 @@
+before: ok
+before-list: ok
+startup: ok
+defer: ok
+defer-again: ok
+defer-accepted: ok
+defer-works: ok
+invalid: ok
+invalid-gone: ok
+defer-closed: ok
+closed-0-next: ok
+closed-0: ok
+closed-1-next: ok
+closed-1: ok
+closed-2-next: ok
+closed-2: ok
+closed-3-next: ok
+closed-3: ok
+AcceptEx: ok
+ConnectEx: ok
+DisconnectEx: ok
+GetAcceptExSockaddrs: ok
+WSARecvMsg: ok
+accept-small: ok
+accept-no-length: ok
+accept-datagram: ok
+accept-none: ok
+accept-closed: ok
+list: ok
+list-remote: ok
+list-local: FAIL
+list-refused: ok
+list-empty: ok
+list-null: ok
+list-reserved: ok
+list-small: ok
+  failed 1 with 10056, want 10022
+list-negative: FAIL
+list-datagram: ok
+name-a: ok
+name-a-remote: ok
+name-a-local: FAIL
+name-nonblocking: ok
+name-stays: ok
+name-mapped: ok
+name-mapped-remote: ok
+name-null: ok
+name-no-service: ok
+  failed 1 with 11001, want 10065
+name-unreachable: FAIL
+observe name-empty: 10060
+msg-overlapped: ok
+msg-arrived: ok
+msg-name: ok
+msg-control-null: ok
+  failed 1 with 10022, want 10045
+msg-control: FAIL
+  failed 1 with 10014, want 10045
+msg-oob: FAIL
+  exception 0xc0000005
+messages: FAIL
+observe join-leaf: 10022
+join-leaf-stream: ok
+disconnect-data: ok
+disconnect-datagram: ok
+  failed 0 with 0, want 10022
+qos-name: FAIL
+qos-list: ok
+  failed 0 with 0, want 10014
+qos-null: FAIL
+is-blocking: ok
+cancel-blocking: ok
+set-hook: ok
+unhook: ok
+order-null: ok
+order-closed: ok
+observe protocol-0: 34 1 1 0x20026 0x8 0 Hyper-V RAW
+observe protocol-1: 1 1 0 0x20026 0x8 0 AF_UNIX
+observe protocol-2: 23 1 6 0x20066 0x8 0 MSAFD Tcpip [TCP/IPv6]
+observe protocol-3: 23 2 17 0x20609 0x8 65527 MSAFD Tcpip [UDP/IPv6]
+observe protocol-4: 2 1 6 0x20066 0x8 0 MSAFD Tcpip [TCP/IP]
+observe protocol-5: 2 2 17 0x20609 0x8 65527 MSAFD Tcpip [UDP/IP]
+observe protocol-6: 23 1 6 0x22066 0x8 0 RSVP TCPv6 Service Provider
+observe protocol-7: 2 1 6 0x22066 0x8 0 RSVP TCP Service Provider
+observe protocol-8: 23 2 17 0x22609 0x8 65527 RSVP UDPv6 Service Provider
+observe protocol-9: 2 2 17 0x22609 0x8 65527 RSVP UDP Service Provider
+observe protocol-10: 32 1 256 0x20006 0x8 0 MSAFD L2CAP [Bluetooth]
+observe protocol-11: 32 1 3 0x20026 0x8 0 MSAFD RfComm [Bluetooth]
+filter-none: ok
+  exception 0xc0000005
+catalog: FAIL
+cleanup: ok
+failures: 10

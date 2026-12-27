@@ -12,10 +12,8 @@
 mod imports;
 
 use guest_common::field;
-use guest_common::handle::{self, Handle};
+use guest_common::handles::HandleTable;
 use guest_common::ptr::{self, GuestPtr};
-use nt_types::NtStatus;
-use nt_types::abi::EventBasicInformation;
 
 use imports as k;
 
@@ -32,8 +30,10 @@ pub enum Win32Error {
     NotEnoughMemory = 8,
     NotSupported = 50,
     InvalidParameter = 87,
-    InsufficientBuffer = 122,
     NoData = 232,
+    NotFound = 1168,
+    /// `IP_GENERAL_FAILURE` (`ipexport.h`).
+    IpGeneralFailure = 11050,
 }
 
 impl Win32Error {
@@ -68,18 +68,18 @@ const AF_INET6: u32 = 23;
 /// parameters" (Learn), under the same `limit iphlpapi-adapters` as
 /// `GetAdaptersInfo` (D808). A Windows machine always lists its loopback
 /// interface here; minwine lists nothing. A family other than `AF_UNSPEC`,
-/// `AF_INET` and `AF_INET6`, a non-NULL `Reserved` or a NULL `SizePointer`
-/// is `ERROR_INVALID_PARAMETER` (Learn); `*SizePointer` is left as it was
-/// (inferred).
+/// `AF_INET` and `AF_INET6` or a NULL `SizePointer` is
+/// `ERROR_INVALID_PARAMETER` (Learn); `*SizePointer` is left as it was
+/// (inferred). `Reserved` is not looked at (observed, D1442).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetAdaptersAddresses(
     family: u32,
     _flags: u32,
-    reserved: GuestPtr<u8>,
+    _reserved: GuestPtr<u8>,
     _out: GuestPtr<u8>,
     size: GuestPtr<u32>,
 ) -> Win32Error {
-    if !matches!(family, AF_UNSPEC | AF_INET | AF_INET6) || !reserved.is_null() || size.is_null() {
+    if !matches!(family, AF_UNSPEC | AF_INET | AF_INET6) || size.is_null() {
         return Win32Error::InvalidParameter;
     }
     Win32Error::NoData
@@ -87,65 +87,55 @@ pub extern "system" fn GetAdaptersAddresses(
 
 /// `sizeof(ICMP_ECHO_REPLY)`: 40 on x64, 28 on x86.
 const ECHO_REPLY_SIZE: u64 = nt_types::pick(40, 28) as u64;
-const EVENT_ALL_ACCESS: u32 = 0x1F_0003;
-const NOTIFICATION_EVENT: u32 = 0;
-const EVENT_BASIC_INFORMATION: u32 = 0;
 
-/// The handle that `IcmpCreateFile` gives: an event's here.
-#[derive(Clone, Copy)]
-#[repr(transparent)]
-pub struct HIcmp(Handle);
-
-#[cfg(target_arch = "x86")]
-impl ptr::Arg32 for HIcmp {}
+guest_common::handle_types! {
+    /// The handle that `IcmpCreateFile` gives: a block's address.
+    HIcmp;
+}
 
 impl HIcmp {
     /// `INVALID_HANDLE_VALUE`.
-    const INVALID: HIcmp = HIcmp(Handle::from_wide(u64::MAX));
-
-    /// Does it name an event of this process? One that the program made itself
-    /// passes too.
-    fn is_open(self) -> bool {
-        let mut info = EventBasicInformation::default();
-        let room = size_of::<EventBasicInformation>() as u32;
-        k::NtQueryEvent(self.0, EVENT_BASIC_INFORMATION, GuestPtr::of(&mut info), room, GuestPtr::null()).is_success()
-    }
+    const INVALID: HIcmp = HIcmp::from_wide(u64::MAX);
 }
+
+/// The open ICMP handles. The most of them is a limit of minwine's.
+static ICMP: HandleTable<k::HeapBlock, 256, HIcmp> = HandleTable::new();
 
 /// `HANDLE IcmpCreateFile(void)` (D907): a handle a program closes with
-/// `IcmpCloseHandle`. Windows' is a handle to the IP driver; minwine's
-/// names an event of this process that nothing signals (inferred: no
-/// program can tell, it is only passed back to the Icmp functions).
-/// `INVALID_HANDLE_VALUE` with the error on a failure (Learn).
+/// `IcmpCloseHandle`, and which only the Icmp functions take. Nothing is
+/// behind minwine's. `INVALID_HANDLE_VALUE` with the error on a failure (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn IcmpCreateFile() -> HIcmp {
-    let mut h = Handle::NULL;
-    let status = k::NtCreateEvent(GuestPtr::of(&mut h), EVENT_ALL_ACCESS, 0, NOTIFICATION_EVENT, 0);
-    if status != NtStatus::SUCCESS {
-        ptr::set_last_error(k::RtlNtStatusToDosError(status));
-        return HIcmp::INVALID;
-    }
-    HIcmp(h)
+    let made = k::HeapBlock::new_zeroed(8).and_then(|block| ICMP.insert(block).ok());
+    made.unwrap_or_else(|| {
+        Win32Error::NotEnoughMemory.fail();
+        HIcmp::INVALID
+    })
 }
 
-/// `BOOL IcmpCloseHandle(HANDLE IcmpHandle)` (D907): closes the handle;
-/// one that is not open is FALSE with `ERROR_INVALID_HANDLE` (inferred).
+/// `BOOL IcmpCloseHandle(HANDLE IcmpHandle)` (D907): closes the handle. NULL and
+/// `INVALID_HANDLE_VALUE` are `ERROR_INVALID_PARAMETER` (observed, D1442).
+/// Another one that is not open is `ERROR_INVALID_HANDLE`, where Windows faults:
+/// it reads what the handle points to.
 #[unsafe(no_mangle)]
 pub extern "system" fn IcmpCloseHandle(h: HIcmp) -> u32 {
-    if k::NtClose(h.0) != NtStatus::SUCCESS {
-        return Win32Error::InvalidHandle.fail();
+    if h.is_null() || h == HIcmp::INVALID {
+        return Win32Error::InvalidParameter.fail();
     }
-    1
+    match ICMP.remove(h) {
+        Some(_block) => 1,
+        None => Win32Error::InvalidHandle.fail(),
+    }
 }
 
 /// `DWORD IcmpSendEcho(HANDLE IcmpHandle, IPAddr DestinationAddress, LPVOID
 /// RequestData, WORD RequestSize, PIP_OPTION_INFORMATION RequestOptions,
 /// LPVOID ReplyBuffer, DWORD ReplySize, DWORD Timeout)` (D907): 0 replies.
-/// A reply buffer smaller than Learn's minimum (one `ICMP_ECHO_REPLY`, the
-/// request's data and 8 bytes for an ICMP error) is
-/// `ERROR_INSUFFICIENT_BUFFER` (inferred code), a handle that is none
-/// `ERROR_INVALID_PARAMETER` (Learn; the order of the two is inferred, D1440);
-/// otherwise `ERROR_NOT_SUPPORTED`: minwine's sockets carry TCP and UDP only, and no
+/// A NULL reply buffer, one without room for an `ICMP_ECHO_REPLY` and a handle
+/// that is none are `ERROR_INVALID_PARAMETER`; without room for the request's
+/// data after the reply it is `IP_GENERAL_FAILURE`. The 8 bytes that Learn wants
+/// for an ICMP error are not asked for (observed, D1442).
+/// Otherwise `ERROR_NOT_SUPPORTED`: minwine's sockets carry TCP and UDP only, and no
 /// echo request is sent (`limit icmp-echo`, a stub the target needs).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
@@ -159,11 +149,12 @@ pub extern "system" fn IcmpSendEcho(
     reply_size: u32,
     _timeout: u32,
 ) -> u32 {
-    if reply.is_null() || u64::from(reply_size) < ECHO_REPLY_SIZE + u64::from(size) + 8 {
-        return Win32Error::InsufficientBuffer.fail();
-    }
-    if !h.is_open() {
+    let room = u64::from(reply_size);
+    if reply.is_null() || room < ECHO_REPLY_SIZE || !ICMP.contains(h) {
         return Win32Error::InvalidParameter.fail();
+    }
+    if room < ECHO_REPLY_SIZE + u64::from(size) {
+        return Win32Error::IpGeneralFailure.fail();
     }
     Win32Error::NotSupported.fail()
 }
@@ -174,6 +165,8 @@ pub extern "system" fn IcmpSendEcho(
 pub struct CompartmentId(u32);
 
 impl CompartmentId {
+    /// `NET_IF_COMPARTMENT_ID_UNSPECIFIED`.
+    const UNSPECIFIED: CompartmentId = CompartmentId(0);
     /// `NET_IF_COMPARTMENT_ID_PRIMARY`: the one network compartment a machine
     /// without containers has (D909).
     const PRIMARY: CompartmentId = CompartmentId(1);
@@ -189,11 +182,14 @@ pub extern "system" fn GetCurrentThreadCompartmentId() -> CompartmentId {
 
 /// `NETIO_STATUS SetCurrentThreadCompartmentId(NET_IF_COMPARTMENT_ID
 /// CompartmentId)` (D909): moving to the primary compartment, where the
-/// thread is, is `NO_ERROR`; another id names no compartment and is
-/// `ERROR_INVALID_PARAMETER` (inferred).
+/// thread is, is `NO_ERROR`, and so is the unspecified one; another id names no
+/// compartment and is `ERROR_NOT_FOUND` (observed, D1442).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetCurrentThreadCompartmentId(id: CompartmentId) -> Win32Error {
-    if id == CompartmentId::PRIMARY { Win32Error::Success } else { Win32Error::InvalidParameter }
+    match id {
+        CompartmentId::UNSPECIFIED | CompartmentId::PRIMARY => Win32Error::Success,
+        _ => Win32Error::NotFound,
+    }
 }
 
 /// `MibIfTableNormal`, the first `MIB_IF_TABLE_LEVEL`.

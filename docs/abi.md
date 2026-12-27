@@ -2555,10 +2555,11 @@ guests.
   FILE_READ_DATA`, read and write sharing, `FILE_SYNCHRONOUS_IO_NONALERT`),
   keeps the one handle for the process (a racing thread closes its own), and
   fills the buffer with `IOCTL_KSEC_RNG` requests of at most 64 MiB through
-  `NtDeviceIoControlFile` (D576 item 5). A device answer of
-  `STATUS_ACCESS_VIOLATION` (an unwritable buffer) is raised with
-  `RtlRaiseStatus`; another failure is returned. Nothing is buffered or
-  generated in the guest. bcryptprimitives.dll is not loaded (D574 item 8).
+  `NtDeviceIoControlFile` (D576 item 5). After a device answer of
+  `STATUS_ACCESS_VIOLATION` (an unwritable buffer) the calling thread writes
+  the bytes itself, from 1 KiB of its stack that is wiped after, so that the
+  exception is that of its write (D1422); another failure is returned.
+  Nothing is generated in the guest. bcryptprimitives.dll is not loaded (D574 item 8).
 - **`BCryptGetFipsAlgorithmMode`** opens
   `\Registry\Machine\System\CurrentControlSet\Control\Lsa\FipsAlgorithmPolicy`
   at every call and writes 1 for a nonzero REG_DWORD `Enabled`, else 0; the
@@ -4038,10 +4039,11 @@ extended pen, has type byte 0x50 in its handle (Windows' number).
 Two guest DLLs, at the bases in the table above, with no new operation or
 syscall:
 
-- **wtsapi32.dll** imports only user32 (`IsWindow`). It exports
+- **wtsapi32.dll** imports user32, kernelbase and ntdll (D1442). It exports
   `WTSRegisterSessionNotification` and `WTSUnRegisterSessionNotification`:
   TRUE for a window (and flags 0 or 1 for the first), else FALSE with
-  ERROR_INVALID_PARAMETER. No registration is kept and no
+  ERROR_INVALID_PARAMETER. Registrations are counted for each window: an end
+  without one is FALSE with ERROR_FILE_NOT_FOUND. No
   `WM_WTSSESSION_CHANGE` is ever sent: the session never changes.
 - **uiautomationcore.dll** imports only user32 (`IsWindow`). It
   exports `UiaClientsAreListening` (FALSE), `UiaRaiseAutomationEvent` and
@@ -4074,6 +4076,8 @@ table logic is `pe_core::certificates`):
   `*RequiredLength` set to it. A NULL buffer or one shorter than the entry:
   `ERROR_INSUFFICIENT_BUFFER` with `*RequiredLength` the length needed.
   Other failures `ERROR_INVALID_PARAMETER`.
+- An empty file, and memory that cannot be used, are `ERROR_INVALID_PARAMETER`;
+  in 32 bits such memory faults (D1442).
 - The handle's file pointer is not touched (D1440). The rest of imagehlp is
   absent (D54).
 

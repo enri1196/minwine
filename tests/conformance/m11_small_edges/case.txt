@@ -1,8 +1,6 @@
-# M11, D1440, self-checking (tests/guest-progs/m11_small_edges.c): avrt, imagehlp,
-# iphlpapi and powrprof where a pointer or a handle is bad, and where threads
-# share one file or one association. Learn's rules. Inferred until
-# m11_small_probe runs on Windows: the error for an association of another
-# thread, the status for an InputBuffer, that imagehlp leaves the file pointer.
+# M11, D1440 and D1442, self-checking (tests/guest-progs/m11_small_edges.c): the small
+# system DLLs where a pointer, a handle, a name or a level is bad. Every check passed
+# on Windows in native run B3 (docs/m11-evidence/typed/B3).
 exe = m11_small_edges.exe
 since = M11
 oracle = no

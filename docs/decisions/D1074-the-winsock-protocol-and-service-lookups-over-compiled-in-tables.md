@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-22
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1441
 - **Superseded by:** —
 
 **Decision.** ws2_32.dll exports `getprotobyname` 53, `getprotobynumber` 54,

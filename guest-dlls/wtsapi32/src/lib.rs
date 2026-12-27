@@ -7,56 +7,108 @@
 //! console or remote connection comes or goes. A window registers for
 //! `WM_WTSSESSION_CHANGE` and the message is never due, so it is never sent
 //! (the user's call, 2026-12-13). That is the answer Windows gives a
-//! session in which nothing happens, not a stub; no registration is kept,
-//! because nothing would ever read it.
+//! session in which nothing happens, not a stub.
 //!
-//! The argument checks are Learn's contract where it has one: the flags
-//! are `NOTIFY_FOR_THIS_SESSION` or `NOTIFY_FOR_ALL_SESSIONS`, and the
-//! window is a window. Learn names no error code for either; minwine
-//! answers FALSE with `ERROR_INVALID_PARAMETER` for both (inferred: no
-//! native run observes them).
+//! What is refused, and with which error, is Windows' (native run L1, D1442). The
+//! registrations are counted, for a window has to have one to end one.
 
 #![no_std]
 #![allow(non_snake_case)]
 
+extern crate alloc;
+
 mod imports;
 
+use alloc::vec::Vec;
+
 use guest_common::hwnd::{self, Hwnd};
-use guest_common::ptr;
-use imports as k;
+use guest_common::ptr::{self, GuestPtr};
+use imports::{self as k, ProcessHeap, RwLock};
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 guest_common::dll_entry!();
+guest_common::explicit_allocators_only!();
 
-const ERROR_INVALID_PARAMETER: u32 = 87;
+/// Why a function fails (`winerror.h`).
+#[derive(Clone, Copy)]
+#[repr(u32)]
+enum Error {
+    FileNotFound = 2,
+    NotEnoughMemory = 8,
+    InvalidParameter = 87,
+    WindowOfOtherThread = 1408,
+}
+
+/// TRUE, or FALSE with the last error.
+fn answer(r: Result<(), Error>) -> u32 {
+    match r {
+        Ok(()) => 1,
+        Err(e) => {
+            ptr::set_last_error(e as u32);
+            0
+        }
+    }
+}
+
 /// `NOTIFY_FOR_THIS_SESSION` (0) and `NOTIFY_FOR_ALL_SESSIONS` (1).
 const NOTIFY_FOR_ALL_SESSIONS: u32 = 1;
 
-/// FALSE with `ERROR_INVALID_PARAMETER` (inferred, D858).
-fn invalid() -> u32 {
-    ptr::set_last_error(ERROR_INVALID_PARAMETER);
-    0
+/// The registered windows of this process, each as often as it is registered.
+static REGISTERED: RwLock<Option<Vec<Hwnd, ProcessHeap>>> = RwLock::new(None);
+
+/// The process whose window `hwnd` is, if it is one.
+fn owner(hwnd: Hwnd) -> Option<u32> {
+    let mut process = 0;
+    (k::GetWindowThreadProcessId(hwnd, GuestPtr::of(&mut process)) != 0).then_some(process)
+}
+
+/// Only a window of this process may be registered.
+fn check(hwnd: Hwnd) -> Result<(), Error> {
+    match owner(hwnd) {
+        // The desktop's window is one of no process here.
+        None if k::IsWindow(hwnd) != 0 => Err(Error::WindowOfOtherThread),
+        None => Err(Error::InvalidParameter),
+        Some(process) if process != k::GetCurrentProcessId() => Err(Error::WindowOfOtherThread),
+        Some(_) => Ok(()),
+    }
+}
+
+fn register(hwnd: Hwnd, flags: u32) -> Result<(), Error> {
+    if flags > NOTIFY_FOR_ALL_SESSIONS {
+        return Err(Error::InvalidParameter);
+    }
+    check(hwnd)?;
+    let mut registered = REGISTERED.write();
+    let windows = registered.get_or_insert_with(|| Vec::new_in(ProcessHeap::new()));
+    // Those that are gone, whose handles may be given again.
+    windows.retain(|&w| owner(w).is_some());
+    windows.try_reserve(1).map_err(|_| Error::NotEnoughMemory)?;
+    windows.push(hwnd);
+    Ok(())
+}
+
+fn unregister(hwnd: Hwnd) -> Result<(), Error> {
+    check(hwnd)?;
+    let mut registered = REGISTERED.write();
+    let windows = registered.as_mut().ok_or(Error::FileNotFound)?;
+    let i = windows.iter().position(|&w| w == hwnd).ok_or(Error::FileNotFound)?;
+    windows.swap_remove(i);
+    Ok(())
 }
 
 /// `BOOL WTSRegisterSessionNotification(HWND hWnd, DWORD dwFlags)`: TRUE
-/// for a window and either flag value, the last error untouched; the
-/// session never changes, so no `WM_WTSSESSION_CHANGE` follows (D858).
+/// for a window of this process and either flag value; the session never
+/// changes, so no `WM_WTSSESSION_CHANGE` follows (D858).
 #[unsafe(no_mangle)]
 pub extern "system" fn WTSRegisterSessionNotification(hwnd: Hwnd, flags: u32) -> u32 {
-    if hwnd.is_null() || k::IsWindow(hwnd) == 0 || flags > NOTIFY_FOR_ALL_SESSIONS {
-        return invalid();
-    }
-    1
+    answer(register(hwnd, flags))
 }
 
-/// `BOOL WTSUnRegisterSessionNotification(HWND hWnd)`: TRUE for a window,
-/// whether or not it registered (no registration is kept, D858).
+/// `BOOL WTSUnRegisterSessionNotification(HWND hWnd)`: TRUE as often as the
+/// window was registered, then `ERROR_FILE_NOT_FOUND`.
 #[unsafe(no_mangle)]
 pub extern "system" fn WTSUnRegisterSessionNotification(hwnd: Hwnd) -> u32 {
-    if hwnd.is_null() || k::IsWindow(hwnd) == 0 {
-        return invalid();
-    }
-    1
+    answer(unregister(hwnd))
 }

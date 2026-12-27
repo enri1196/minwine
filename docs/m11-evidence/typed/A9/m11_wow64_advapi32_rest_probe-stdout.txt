@@ -1,0 +1,49 @@
+try_after_null: access violation
+try.then-a-table: error 1056
+try.then-again: error 1056
+try.empty-table: error 87
+try.then-a-table: error 1056
+try.then-again: error 1056
+try.no-name: error 87
+try.then-a-table: error 1056
+try.then-again: error 1056
+try.no-function: error 1063
+try.then-a-table: error 1056
+try.then-again: error 1056
+try.empty-name: error 1063
+try.then-a-table: error 1056
+try.then-again: error 1056
+try.ansi.empty-table: error 87
+try.then-a-table: error 1056
+try.then-again: error 1056
+logon-ex.wide: error 1326 token kept: yes null: no
+logon-ex.ansi: error 1326 token kept: yes null: no
+logon-ex.bad-type: error 87 token kept: yes null: no
+logon-ex.no-token: error 1326
+logon-ex-ex.wide: error 1326 token kept: no null: yes
+lookup-sid.null: error 87
+sid_no_name_size: access violation
+sid_no_domain_size: access violation
+sid_no_use: access violation
+lookup-sid.invalid: error 87
+lookup-name.null: error 0
+name_no_sid_size: access violation
+name_no_domain_size: access violation
+name_no_use: access violation
+lookup-name.null.found: error 0 sid S-1-5-32 size 68 domain BUILTIN length 7 use 3
+lookup-name.empty.found: error 0 sid S-1-5-32 size 68 domain BUILTIN length 7 use 3
+lookup-name.ansi.null.found: error 0 size 68 domain BUILTIN length 7 use 3
+lookup-name.small.no-use: error 122 sizes 12 1
+lookup-name.unknown.no-use: error 1332
+lookup-name.unknown.no-size: error 1332
+lookup-sid.small.no-use: error 122 sizes 9 1
+lookup-sid.small.use: error 122 use 77
+lookup-name.small.use: error 122 use 77
+lookup-sid.null.no-size: error 87
+lookup-sid.unknown.no-size: error 1332
+lookup-sid.unknown.no-use: error 1332
+sid-string.no-out: error 87
+sid-string.no-sid: error 87
+string-sid.no-out: error 87
+string-sid.no-string: error 87
+done

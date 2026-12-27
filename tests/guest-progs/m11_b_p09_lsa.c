@@ -76,7 +76,8 @@ static void handles(void) {
     LSA_HANDLE h = NULL;
     check("open", (policy = opened(POLICY_ALL_ACCESS)) != NULL);
     observe("open-other-computer", (DWORD)LsaOpenPolicy(&far_away, &oa, POLICY_LOOKUP_NAMES, &h));
-    check("open.sce", ST(pLsaOpenPolicySce(NULL, &oa, POLICY_LOOKUP_NAMES, &h), 0) && ST(LsaClose(h), 0));
+    // Not a program's to call, an administrator's neither (native run 52146788941, D1421).
+    check("open.sce", ST(pLsaOpenPolicySce(NULL, &oa, POLICY_LOOKUP_NAMES, &h), STATUS_PRIVILEGE_NOT_HELD));
     check("close.null", ST(LsaClose(NULL), STATUS_INVALID_HANDLE));
     check("win-error", LsaNtStatusToWinError(STATUS_ACCESS_DENIED) == ERROR_ACCESS_DENIED && LsaNtStatusToWinError(STATUS_OBJECT_NAME_NOT_FOUND) == ERROR_FILE_NOT_FOUND && LsaNtStatusToWinError(STATUS_NONE_MAPPED) == ERROR_NONE_MAPPED && LsaNtStatusToWinError(STATUS_MORE_ENTRIES) == ERROR_MORE_DATA && LsaNtStatusToWinError(STATUS_TOO_MANY_NAMES) == ERROR_TOO_MANY_NAMES && !LsaNtStatusToWinError(0));
 }

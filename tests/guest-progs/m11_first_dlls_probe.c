@@ -1,11 +1,12 @@
 // level: crt
 // link: ntdsapi ncrypt
 //
-// M11, D1420: an observing program for Windows. It prints what the answers
-// that D1420, D955 and D910 mark inferred are there; nothing is a failure.
+// M11, D1420 and D1422: an observing program for Windows. It prints what the
+// answers that D1420, D1422, D955 and D910 mark inferred are there; nothing is a failure.
 //
 //   prng.*    ProcessPrng and memory that is not writable: the exception, and
 //             whether a handler that repairs the page lets the call go on
+//   gen.*     BCryptGenRandom the same, and its status
 //   spn.*     DsMakeSpnA whose result goes over one of its strings, and a
 //             name that changes while DsGetSpnA runs
 //   sspi.*    whether the SSPI tables are writable, and the same functions in
@@ -52,11 +53,16 @@ static void arm(DWORD protection, void (*what)(void)) {
 
 static void nothing(void) {}
 
-static void prng(void) {
-    typedef BOOL(WINAPI * Prng)(PBYTE, SIZE_T);
-    Prng f = (Prng)(void *)GetProcAddress(LoadLibraryA("bcryptprimitives.dll"), "ProcessPrng");
-    if (!f) {
-        printf("prng: absent\n");
+typedef BOOL(WINAPI *Prng)(PBYTE, SIZE_T);
+typedef LONG(WINAPI *Gen)(void *, PUCHAR, ULONG, ULONG);
+
+/// ProcessPrng, or BCryptGenRandom with `gen`.
+static void prng(BOOL gen) {
+    const char *name = gen ? "gen" : "prng";
+    Prng p = (Prng)(void *)GetProcAddress(LoadLibraryA("bcryptprimitives.dll"), "ProcessPrng");
+    Gen g = (Gen)(void *)GetProcAddress(LoadLibraryA("bcrypt.dll"), "BCryptGenRandom");
+    if (gen ? !g : !p) {
+        printf("%s: absent\n", name);
         return;
     }
     static const DWORD protections[2] = {PAGE_READONLY, PAGE_NOACCESS};
@@ -64,11 +70,12 @@ static void prng(void) {
         for (int size = 16; size <= 4096; size *= 16) {
             memset(page, 0, 4096);
             arm(protections[i], nothing);
-            BOOL r = f(page, size);
+            const ULONG SYSTEM_PREFERRED_RNG = 2;
+            LONG r = gen ? g(NULL, page, size, SYSTEM_PREFERRED_RNG) : p(page, size);
             act = NULL;
             int set = 0;
             for (int b = 0; b < size; b++) set += page[b] != 0;
-            printf("prng.%s.%d result %d faults %d code %#lx parameters %lu kind %d inside %d filled %d\n",
+            printf("%s.%s.%d result %#lx faults %d code %#lx parameters %lu kind %d inside %d filled %d\n", name,
                    i ? "no-access" : "read-only", size, r, faults, code_of, parameters, (int)kind,
                    where >= (ULONG_PTR)page && where < (ULONG_PTR)page + size, set > size / 2);
             fflush(stdout);
@@ -183,8 +190,9 @@ int main(void) {
     sspi();
     ncrypt();
     tbs();
+    prng(TRUE);
     // Last: a ProcessPrng that gives up ends the process.
-    prng();
+    prng(FALSE);
     printf("done\n");
     return 0;
 }

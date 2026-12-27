@@ -95,8 +95,10 @@ pub extern "system" fn Tbsi_Context_Create(params: GuestPtr<ContextParams>, out:
         let version = field!(params, ContextParams.version).read();
         let has_bits = version == tbs_core::TPM_VERSION_20;
         let bits = if has_bits { field!(params, ContextParams.bits).read() } else { 0 };
-        let wanted = tbs_core::wanted(version, bits).map_err(TbsResult)?;
+        // Without a TPM that is the answer, whatever version is asked for (native
+        // run L1, D1423).
         let device = Device::open().map_err(TbsResult::open_failed)?;
+        let wanted = tbs_core::wanted(version, bits).map_err(TbsResult)?;
         if !device.info().is_ok_and(|i| wanted.accepts(i.version)) {
             return Err(TbsResult::TPM_NOT_FOUND);
         }

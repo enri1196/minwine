@@ -1,6 +1,7 @@
 //! [`Handle`]: a kernel object's handle as a type of its own (D1336), and
 //! [`HModule`], a loaded module's (D1339); [`FileHandle`], a file's, and [`Socket`]
-//! (D1440). [`handle_types!`](crate::handle_types) declares a DLL's own handles
+//! (D1440); [`HKey`], a registry key's (D1421).
+//! [`handle_types!`](crate::handle_types) declares a DLL's own handles
 //! (D1340).
 
 use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
@@ -126,8 +127,9 @@ impl crate::ptr::Arg32 for FileHandle {}
 
 /// A `SOCKET` of Windows Sockets. Its number is a kernel handle's, but the
 /// functions of ws2_32 take it, and there 0 is a socket like another: the value
-/// that names none is [`Socket::INVALID`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// that names none is [`Socket::INVALID`]. Their order means nothing; it serves a
+/// sorted list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(transparent)]
 pub struct Socket(SPtr);
 
@@ -152,6 +154,49 @@ impl Socket {
 
 #[cfg(target_arch = "x86")]
 impl crate::ptr::Arg32 for Socket {}
+
+/// An `HKEY`: an open registry key, or one of the predefined ones, which are
+/// numbers and never close. It widens with its sign, as they are defined
+/// (`(ULONG_PTR)(LONG)0x80000001`), and does not own the key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct HKey(SPtr);
+
+impl HKey {
+    pub const NULL: HKey = HKey(0);
+    pub const CLASSES_ROOT: HKey = HKey::predefined(0x8000_0000);
+    pub const CURRENT_USER: HKey = HKey::predefined(0x8000_0001);
+    pub const LOCAL_MACHINE: HKey = HKey::predefined(0x8000_0002);
+    pub const USERS: HKey = HKey::predefined(0x8000_0003);
+    pub const CURRENT_CONFIG: HKey = HKey::predefined(0x8000_0005);
+
+    const fn predefined(n: u32) -> HKey {
+        HKey(n as i32 as SPtr)
+    }
+
+    /// A key in the `u64` form.
+    pub const fn from_wide(h: u64) -> HKey {
+        HKey(narrow(h))
+    }
+
+    /// The `u64` form.
+    pub const fn wide(self) -> u64 {
+        wide_s(self.0)
+    }
+
+    pub const fn is_null(self) -> bool {
+        self.0 == 0
+    }
+
+    /// The kernel object that an open key is, for a function that takes any
+    /// kind of handle.
+    pub const fn object(self) -> Handle {
+        Handle(self.0)
+    }
+}
+
+#[cfg(target_arch = "x86")]
+impl crate::ptr::Arg32 for HKey {}
 
 /// `handle_types! { /// doc  HName; … }`: a type for each kind of handle a
 /// DLL hands out or passes on that is not a kernel object's: pointer-sized,

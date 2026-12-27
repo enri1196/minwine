@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1442
 - **Superseded by:** —
 
 **Decision.** psapi, version, userenv, powrprof, wtsapi32, mpr, shfolder, cfgmgr32, sensapi, imagehlp, avrt, wsock32 and iphlpapi are converted as wintrust was (D1362; `docs/plans/typed-guest-dlls.md`, row B): their exports, their imports and their own functions say in their types what a pointer or a handle is. version has only forwarders, so nothing changed in it. The defects below, in avrt, imagehlp, iphlpapi and powrprof, are repaired. It amends D770 (avrt, powrprof), D884 (how imagehlp reads the file), D907 (`IcmpSendEcho`) and D958 (`GetIfTable2`).

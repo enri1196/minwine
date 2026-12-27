@@ -1,0 +1,4 @@
+FAIL O-gone WSAPoll beside a ready one (error 0)
+  the end of its other side: error 10014
+FAIL S-arguments (error 10014)
+m11_socket_edges failed, 27 of 29 parts
