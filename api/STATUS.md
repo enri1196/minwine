@@ -106,7 +106,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | shlwapi.dll | 457 | 179 | 0 | 170 | 1 | 107 | 0 | 39.2% |
 | tbs.dll | 22 | 1 | 0 | 4 | 0 | 17 | 0 | 4.5% |
 | uiautomationcore.dll | 99 | 1 | 0 | 3 | 1 | 94 | 0 | 1.0% |
-| user32.dll | 981 | 273 | 85 | 289 | 0 | 334 | 0 | 27.8% |
+| user32.dll | 981 | 357 | 85 | 315 | 0 | 224 | 0 | 36.4% |
 | userenv.dll | 75 | 0 | 0 | 1 | 0 | 74 | 0 | 0.0% |
 | usp10.dll | 44 | 0 | 0 | 7 | 0 | 37 | 0 | 0.0% |
 | uxtheme.dll | 82 | 56 | 1 | 2 | 0 | 23 | 0 | 68.3% |
@@ -128,7 +128,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14692 | 2514 | 160 | 2186 | 118 | 9714 | 666 | 17.1% |
+| **total** | 14692 | 2598 | 160 | 2212 | 118 | 9604 | 666 | 17.7% |
 
 ### Later tier by target milestone
 
@@ -137,7 +137,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 129 | 6 | 30 | 0 | 0 |
 | M9 | 1337 | 335 | 107 | 895 | 0 | 0 |
 | M10 | 110 | 36 | 1 | 58 | 15 | 0 |
-| M11 | 3318 | 1676 | 23 | 901 | 78 | 640 |
+| M11 | 3318 | 1760 | 23 | 927 | 78 | 530 |
 | later | 9090 | 338 | 23 | 302 | 25 | 8402 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 666 | 0 | 0 | 0 | 0 | 666 |

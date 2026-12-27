@@ -1523,6 +1523,14 @@ pub mod mouse {
     /// left and right buttons change places in its messages; the setting
     /// before (D1314).
     pub const SWAP: u64 = 19;
+    /// `[x, y, time, MovePoint out*, count, high]`: GetMouseMovePointsEx
+    /// (D1317): the newest kept point at (`x`, `y`) and, unless 0, `time`, then
+    /// the older ones, at most `count`; their number. `high` 1 has them in
+    /// 0 to 65535 over the virtual screen. ERROR_POINT_NOT_FOUND (1171)
+    /// without such a point.
+    pub const HISTORY: u64 = 20;
+    /// `[block]`: BlockInput (D1317) by the calling thread.
+    pub const BLOCK: u64 = 21;
     pub const SEND_HELD: u64 = 1 << 16;
     pub const SEND_MAX: usize = 16;
     /// The hover timer's id on the tracked window (consumed by retrieval
@@ -1543,6 +1551,22 @@ crate::abi_struct! {
         pub hwnd: u64 = 8,
         /// The hover time; 0 for none.
         pub hover: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// One point of [`mouse::HISTORY`]'s answer (D1317), in one layout for both
+    /// widths: MOUSEMOVEPOINT's on x64. Written by runtime `mouse.rs`, read by
+    /// user32 `pointer.rs`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MovePoint {
+        pub x: i32 = 0,
+        pub y: i32 = 4,
+        pub time: u32 = 8,
+        pub reserved: u32 = 12,
+        pub extra: u64 = 16,
     }
 }
 
@@ -1908,7 +1932,9 @@ pub mod note {
     /// FlashWindow left the caption in the other state (1), and the window was
     /// active then (2).
     pub const FLASHED: u64 = 5;
-    pub const COUNT: usize = 6;
+    /// RegisterTouchWindow's TWF_* flags, and bit 31 (D1317).
+    pub const TOUCH: u64 = 6;
+    pub const COUNT: usize = 7;
 }
 
 pub mod gdi_ext;
@@ -2569,6 +2595,18 @@ crate::abi_struct! {
     }
 }
 
+/// What a [`private::DDE`] record is for.
+pub mod dde {
+    /// A message the receiver's thread finds in its queue.
+    pub const POSTED: u64 = 0;
+    /// WM_DDE_INITIATE, or the WM_DDE_ACK that answers it: sent.
+    pub const SENT: u64 = 1;
+    /// To a DDEML instance: a service name was registered.
+    pub const REGISTERED: u64 = 2;
+    /// To a DDEML instance: a service name was unregistered.
+    pub const UNREGISTERED: u64 = 3;
+}
+
 /// Private sent work the host queues on a window's thread (notify sends of
 /// these message numbers; user32 handles them instead of the procedure).
 pub mod private {
@@ -2615,6 +2653,17 @@ pub mod private {
     /// D1314: a power setting registered for this window (`wparam`: its place
     /// in user32's list): user32 sends its value in a WM_POWERBROADCAST.
     pub const POWER: u32 = 0x7FFF_000D;
+    /// P13 (D1316): a WM_DDE_* message for a window of another process. As
+    /// WM_COPYDATA's, wParam is the sending window and lParam a
+    /// COPYDATASTRUCT, whose data crosses: `dwData` one of [`super::dde`],
+    /// the data a record of `crates/dde`.
+    pub const DDE: u32 = 0x7FFF_000E;
+    /// P13 (D1316): a WinEvent for the thread that hooked it, sent to its
+    /// message-only window. From a window of the process wParam is the hook
+    /// and lParam a heap block with a [`crate::winevent::Event`], the
+    /// receiver's to free; from another process wParam is 0 and lParam a
+    /// COPYDATASTRUCT whose data is one.
+    pub const WIN_EVENT: u32 = 0x7FFF_000F;
     /// The first private message number.
     pub const FIRST: u32 = 0x7FFF_0000;
 }

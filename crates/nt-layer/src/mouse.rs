@@ -238,6 +238,8 @@ pub struct Mouse {
     /// The points injected moves warped to, each with the time until which
     /// the compositor's own motion there is their echo (D1208).
     echoes: Vec<((i32, i32), u64)>,
+    /// Where it was, for GetMouseMovePointsEx (D1317).
+    pub trail: crate::mouse_trail::Trail,
 }
 
 /// How long after an injected move the compositor's motion to the same
@@ -266,11 +268,17 @@ impl Default for Mouse {
             moved: (0, 0),
             warp: None,
             echoes: Vec::new(),
+            trail: Default::default(),
         }
     }
 }
 
 impl Mouse {
+    /// The mouse moved to where it is now (D1317).
+    pub fn stepped(&mut self, time: u32, extra: u64) {
+        self.trail.push(crate::mouse_trail::Step { x: self.x, y: self.y, time, extra });
+    }
+
     /// The MK_* flags of the buttons down now.
     pub fn mk(&self) -> u64 {
         let down = |i: usize| self.down & (1 << self.meant(i as u8)) != 0;

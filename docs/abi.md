@@ -4393,7 +4393,7 @@ The retrieval steps change as follows (operations 8 and 9):
   removed.
 
 user32 exports SetWindowsHookExW, SetWindowsHookExA, UnhookWindowsHookEx,
-CallNextHookEx and NotifyWinEvent; it calls the hook procedures under the
+CallNextHookEx and NotifyWinEvent (WinEvent hooks: D1316); it calls the hook procedures under the
 kernel-callback guard (D329), and converts the text they see (D1085).
 
 ## M9 layered windows, window regions and GetDCEx (D443)
@@ -7609,6 +7609,37 @@ marks a value that has `gdi_dc::OK` (bit 32) set on success.
 | 19 REMOVE_FILE | `[path*, units, flags]` |
 | 20 EXTENT_GLYPHS | `[hdc, glyphs*, count, max_extent, fit*, dx*, size*]` |
 | 21 WIDTH_INFO | `[hdc, info*]`: GetCharWidthInfo, three LONGs (D1404) |
+
+## user32: Dynamic Data Exchange between processes (M11, P13, D1316)
+
+A WM_DDE_* message for a window of another process of the prefix is private message `0x7FFF_000E`
+(`nt_types::window::private::DDE`), whose `lParam` is a COPYDATASTRUCT that the host copies as it does
+WM_COPYDATA's (D540). `dwData` is what the record is (`nt_types::window::dde`): 0 a message to post, 1
+one to send (WM_DDE_INITIATE and its answer), 2 and 3 the notice of a service name that was registered
+or unregistered. `lpData` is `crates/dde`'s `wire::Record`: atoms and registered formats as names,
+global memory as bytes. The receiving user32 makes atoms and blocks of its own from it.
+
+The window table's style bits have bit 3 (`WS_PUB_UNICODE`): the window's character set, which
+IsWindowUnicode answers for another process's window. A process's windows leave the table when another
+process asks for windows after its end, not at the next sweep.
+
+## user32: WinEvents between processes, the mouse's history and BlockInput (M11, P13, D1316, D1317, D1410)
+
+Each thread with a WinEvent hook or a shell hook window has a message-only window of class
+`MinwineWinEvents`. Private message `0x7FFF_000F` (`private::WIN_EVENT`) brings it an event
+(`nt_types::winevent::Event`). Within the process, `wParam` is the hook and `lParam` a heap block the
+receiver frees; from another process `wParam` is 0 and `lParam` a COPYDATASTRUCT the host copies (D540),
+and the event's time is the low 32 bits of the system time in milliseconds, since each process's tick
+count starts with it (D53). The section `MinwineWinEvents` in the prefix's named objects, one page, has at
+offset 0 a 32-bit count of the times a process made its first such window for a thread (D1410): a process looks
+for listeners again when it changed.
+
+Two more selectors of operation MOUSE (`nt_types::window::mouse`):
+
+| selector | arguments and answer |
+|---|---|
+| 20 HISTORY | `[point*, out*, count, high_resolution]`: the points written; `MovePoint` is 24 bytes in either width |
+| 21 BLOCK | `[on]`: the calling thread blocks or unblocks the process's input |
 
 ## M11 user32's windows, menus and settings (P12, D1314)
 

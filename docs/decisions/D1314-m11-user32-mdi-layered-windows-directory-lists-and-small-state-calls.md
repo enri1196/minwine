@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-26
 - **Milestone:** M11
-- **Amended by:** D1315
+- **Amended by:** D1315, D1317
 - **Superseded by:** —
 
 user32 exports 154 more functions of package P12 in both widths, and 19 it had already are completed or tested where Learn says more: the multiple-document interface, UpdateLayeredWindow, the directory lists, the ANSI names, window queries, icons, broadcasts, power notifications, DPI hosting, PrintWindow and its neighbours, and settings. Pure rules are in `crates/controls` (`mdi`, `caption`, `dirlist`, `tabbed`, `popup`, `proximity`); the host does its part behind new selectors of existing operations (`docs/abi.md`). There is no new NT call.

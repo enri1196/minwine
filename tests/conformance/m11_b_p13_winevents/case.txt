@@ -1,0 +1,6 @@
+# M11 (P13): WinEvent hooks in and out of context, from other threads and processes, and shell hook windows
+exe = m11_b_p13_winevents.exe
+since = M11
+oracle = no
+profiles = nested-wayland
+timeout-seconds = 60

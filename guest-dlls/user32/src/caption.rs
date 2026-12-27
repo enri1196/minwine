@@ -10,6 +10,7 @@ use controls::caption::{self as bar, ht};
 use guest_common::field;
 use nt_types::abi::{LogFontW, Msg, NonClientMetricsW, Point, Rect};
 use nt_types::window::{self as op, FreeBits, gdi_dc, gdi_text as t};
+use nt_types::winevent as we;
 use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
 
 const COLOR_ACTIVECAPTION: u64 = 2;
@@ -463,6 +464,7 @@ pub(crate) fn move_size(h: u64, wparam: u64, lparam: u64) -> bool {
         from = (p.x, p.y);
     }
     call_e(op::FOCUS, &[op::focus::MOVE_SIZE, h]);
+    crate::winevents::raise(we::event::MOVE_SIZE_START, h, we::objid::WINDOW);
     let kept = capture_loop(h, |m| {
         match m.message {
             WM_MOUSEMOVE => {
@@ -488,6 +490,7 @@ pub(crate) fn move_size(h: u64, wparam: u64, lparam: u64) -> bool {
         None
     });
     call_e(op::FOCUS, &[op::focus::MOVE_SIZE, 0]);
+    crate::winevents::raise(we::event::MOVE_SIZE_END, h, we::objid::WINDOW);
     if !kept && crate::state::IsWindow(narrow(h)) != 0 {
         place(start);
     }

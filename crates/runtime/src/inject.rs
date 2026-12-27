@@ -256,6 +256,7 @@ pub(crate) fn deliver(ui: &mut Desktop, i: &Injected, now: u64, errors: &mut Vec
             (ui.mouse.x, ui.mouse.y) = p.at;
             ui.mouse.known = true;
             ui.mouse.over = p.root;
+            ui.mouse.stepped(time, i.extra);
             if p.warp {
                 if let Some(to) = mouse::logical_of(ui, p.root, p.at.0, p.at.1) {
                     ui.mouse.injected_warp(p.root, to, p.at, now);
@@ -341,6 +342,11 @@ impl<H: Host> Runtime<H> {
         }
         // The focus and the pointer as the compositor last reported them.
         self.native_events();
+        // Learn, BlockInput: no other thread's SendInput has an effect (the
+        // error is inferred).
+        if lock(&self.windows).input.blocked.is_some_and(|t| t != self.tid()) {
+            return Ok(u64::from(ERROR_ACCESS_DENIED) << 32);
+        }
         let now = self.now_ms();
         let mut errors = Vec::new();
         let s = send(&mut lock(&self.windows), &inputs, now, &mut errors);

@@ -13,7 +13,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::field;
 use nt_types::abi::{MenuBarInfo, MenuInfo, MenuItemInfoW, MonitorInfo, Msg, Rect, WndClassExW};
 use nt_types::window::{self as op, menu as m};
-use nt_types::{Ptr, SPtr};
+use nt_types::{Ptr, SPtr, winevent as we};
 
 const MF_BITMAP: u32 = 0x4;
 const MF_POPUP: u32 = 0x10;
@@ -874,6 +874,13 @@ fn make_window(menu: u64, px: i32, py: i32, w: i32, h: i32) -> u64 {
     window
 }
 
+/// A popup's WinEvent (D1316).
+fn popup_event(event: u32, window: u64) {
+    if window != 0 {
+        crate::winevents::raise(event, window, we::objid::CLIENT);
+    }
+}
+
 /// Destroy a menu window made by [`make_window`].
 fn drop_window(window: u64) {
     if window != 0 {
@@ -1162,6 +1169,7 @@ impl Levels {
                 nt_types::narrow(lp),
             );
         }
+        popup_event(we::event::MENU_POPUP_END, o.window);
         drop_window(o.window);
     }
 
@@ -1208,6 +1216,7 @@ impl Levels {
         let mut r = [0i32; 4];
         let _ = call_e(op::MENU, &[m::ITEM_RECT, parent.window, parent.menu, i as u64, ptr::addr_of(&mut r)]);
         let window = open_cascade(sub, self.owner, parent.window, r);
+        popup_event(we::event::MENU_POPUP_START, window);
         self.open[d + 1] = Open { menu: sub, window, selected: -1, system: parent.system };
         self.n = d + 2;
         if first {
@@ -1363,8 +1372,10 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
         crate::SendMessageW(nt_types::narrow(owner), WM_INITMENU, nt_types::narrow(menu), 0);
         crate::SendMessageW(nt_types::narrow(owner), WM_INITMENUPOPUP, nt_types::narrow(menu), 0);
     }
+    crate::winevents::raise(we::event::MENU_START, owner, we::objid::MENU);
     crate::focus::SetCapture(nt_types::narrow(owner));
     let window = open_window(menu, owner, x, y, flags);
+    popup_event(we::event::MENU_POPUP_START, window);
     let mut lv = Levels::new(owner, notify);
     lv.open[0] = Open { menu, window, selected: -1, system: false };
     lv.n = 1;
@@ -1508,6 +1519,7 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
     if crate::focus::GetCapture() == owner {
         crate::focus::ReleaseCapture();
     }
+    popup_event(we::event::MENU_POPUP_END, window);
     drop_window(window);
     if notify {
         crate::SendMessageW(nt_types::narrow(owner), WM_UNINITMENUPOPUP, nt_types::narrow(menu), 0);
@@ -1516,6 +1528,7 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
     if notify {
         crate::SendMessageW(nt_types::narrow(owner), WM_EXITMENULOOP, 1, 0);
     }
+    crate::winevents::raise(we::event::MENU_END, owner, we::objid::MENU);
     let _ = call_e(op::MENU, &[m::TRACK, owner, menu, 0]);
     if let Some(b) = replay {
         let _ = call_e(op::MOUSE, &[nt_types::window::mouse::REPLAY, u64::from(b)]);
@@ -1685,6 +1698,7 @@ impl Bar {
         );
         let (x, y) = self.popup_origin(pos, system);
         let window = open_window(menu, self.owner, x, y, 0);
+        popup_event(we::event::MENU_POPUP_START, window);
         self.lv.open[0] = Open { menu, window, selected: -1, system };
         self.lv.n = 1;
         let f = next_item(menu, -1, 1);
@@ -2069,6 +2083,8 @@ fn run_bar(owner: u64, start: Start) {
     }
     crate::SendMessageW(nt_types::narrow(owner), WM_ENTERMENULOOP, 0, 0);
     crate::SendMessageW(nt_types::narrow(owner), WM_INITMENU, nt_types::narrow(top_menu), 0);
+    let bar_object = if bar != 0 { we::objid::MENU } else { we::objid::SYSMENU };
+    crate::winevents::raise(we::event::MENU_START, owner, bar_object);
     crate::focus::SetCapture(nt_types::narrow(owner));
     let mut b = Bar {
         owner,
@@ -2149,6 +2165,7 @@ fn run_bar(owner: u64, start: Start) {
     }
     crate::SendMessageW(nt_types::narrow(owner), WM_MENUSELECT, 0xFFFF_0000, 0);
     crate::SendMessageW(nt_types::narrow(owner), WM_EXITMENULOOP, 0, 0);
+    crate::winevents::raise(we::event::MENU_END, owner, bar_object);
     let _ = call_e(op::MENU, &[m::TRACK, owner, top_menu, 0]);
     let chosen = b.chosen;
     drop_wrapper(wrapper, system);

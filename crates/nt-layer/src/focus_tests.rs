@@ -477,6 +477,25 @@ fn the_caret_alone_is_the_states_caret() {
     assert_eq!(x.input.caret(T), None, "destroyed");
 }
 
+#[test]
+fn only_the_thread_that_blocked_input_unblocks_it() {
+    // BlockInput (Learn, D1317).
+    let mut x = World::new();
+    assert_eq!(x.input.block(T, false), Ok(()));
+    assert_eq!(x.input.block(T, true), Ok(()));
+    assert_eq!(x.input.block(T, true), Err(5));
+    assert_eq!(x.input.block(T + 1, true), Err(5));
+    assert_eq!(x.input.block(T + 1, false), Err(5));
+    assert_eq!(x.input.blocked, Some(T));
+    x.input.end_thread(T + 1);
+    assert_eq!(x.input.blocked, Some(T));
+    // A thread that ends takes its block with it.
+    x.input.end_thread(T);
+    assert_eq!(x.input.block(T + 1, true), Ok(()));
+    assert_eq!(x.input.block(T + 1, false), Ok(()));
+    assert_eq!(x.input.blocked, None);
+}
+
 /// D1314: what GetGUIThreadInfo and IsThreadMessageQueueAttached read.
 #[test]
 fn the_foreground_state_and_attached_threads_are_told() {

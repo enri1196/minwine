@@ -2602,6 +2602,7 @@ pub mod keys;
 pub mod menus;
 pub mod messages;
 pub mod mouse;
+pub mod mouse_trail;
 pub mod network;
 pub mod power;
 pub mod rawinput;

@@ -4,6 +4,10 @@
 //! exception policies.
 #![no_std]
 #![allow(non_snake_case)]
+
+extern crate alloc;
+guest_common::explicit_allocators_only!();
+
 mod accel;
 mod broadcast;
 mod caption;
@@ -11,6 +15,10 @@ mod clipboard;
 mod combo;
 mod controls;
 mod cursor;
+mod dde;
+mod ddeconv;
+mod ddeml;
+mod desktop;
 mod devnotify;
 mod dialog;
 mod dirlist;
@@ -35,6 +43,7 @@ mod mdi;
 mod menu;
 mod mouse;
 mod msgbox;
+mod pointer;
 mod proc;
 mod props;
 mod ptr;
@@ -50,10 +59,11 @@ mod station;
 mod surface;
 mod tabbed;
 mod text;
+mod winevents;
 
 use guest_common::field;
 use imports::{self as k, HeapBlock};
-use nt_types::{Ptr, SPtr};
+use nt_types::{Ptr, SPtr, winevent as we};
 use nt_types::{
     RawCall, Sysno,
     abi::{CbtCreateWnd, CreateStructW, MinMaxInfo, Msg, PaintStruct, Rect, WndClassExW, WndClassW},
@@ -122,6 +132,11 @@ fn serve(r: &Record) -> Receipt {
             let res = if r.hwnd == 0 {
                 // A hook call addressed to this thread (M9 Task 46, D442).
                 hooks::serve(message, r.wparam)
+            } else if message == nt_types::window::private::DDE {
+                // From another process (P13, D1316).
+                dde::arrived(r.hwnd, r.wparam, r.lparam)
+            } else if message == nt_types::window::private::WIN_EVENT {
+                winevents::arrived(r.hwnd, r.wparam, r.lparam)
             } else if message >= nt_types::window::private::FIRST {
                 in_window_context_unless(same_dpi(r), r.hwnd, || {
                     geometry::serve_private(r.hwnd, message, r.wparam, r.lparam)
@@ -420,6 +435,7 @@ fn create(cs: u64) -> u64 {
     if field!(at, CreateStructW.style).read() as u32 & WS_CHILD != 0 {
         parent_notify(h, 0x01);
     }
+    winevents::window(we::event::CREATE, h, we::shell::WINDOW_CREATED);
     // WS_MAXIMIZE or WS_MINIMIZE, then WS_VISIBLE's ShowWindow, whose
     // WM_NCPAINT and WM_ERASEBKGND come before it returns (Task 24 run r1,
     // nobrush-trace).
@@ -621,6 +637,9 @@ fn ncdestroy_post(hwnd: u64) {
         }
     }
     kernel_send(hwnd, 0x82, 0, 0);
+    winevents::window(we::event::DESTROY, hwnd, we::shell::WINDOW_DESTROYED);
+    winevents::destroyed(hwnd);
+    pointer::destroyed(hwnd);
 }
 
 /// DestroyWindow (D366, run r3 own-destroy-owner-trace,
@@ -682,9 +701,12 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
             1
         }
         proc::WM_SETTEXT => {
-            let r = state::default_settext(hwnd, lparam, ansi);
+            let v = state::default_settext(hwnd, lparam, ansi);
             caption::repaint(hwnd, None);
-            r
+            if v != 0 {
+                winevents::window(we::event::NAME_CHANGE, hwnd, we::shell::REDRAW);
+            }
+            v
         }
         proc::WM_GETTEXT => state::default_gettext(hwnd, wparam, lparam, ansi),
         0x0E => state::default_gettextlength(hwnd, ansi),
@@ -1069,6 +1091,12 @@ pub extern "system" fn PostMessageW(hwnd: SPtr, message: u32, wparam: Ptr, lpara
     let hwnd = nt_types::wide_s(hwnd);
     let wparam = nt_types::wide(wparam);
     let lparam = nt_types::wide_s(lparam);
+    // P13 (D1316): atoms and global memory do not go to another process.
+    if ::dde::is_dde(message)
+        && let Some(sent) = dde::posted_elsewhere(hwnd, message, wparam, lparam)
+    {
+        return u32::from(sent);
+    }
     call(op::POST, &[hwnd, u64::from(message), wparam, lparam]) as u32
 }
 
@@ -1309,6 +1337,12 @@ fn send(
     data: u64,
     ansi: bool,
 ) -> Option<u64> {
+    // P13 (D1316): WM_DDE_INITIATE and its answer to another process.
+    if ::dde::is_dde(message)
+        && let Some(answer) = dde::sent(hwnd, message, wp, lp, kind, smto, timeout)
+    {
+        return answer;
+    }
     let flags = u64::from(ansi) | (kind << sf::KIND_SHIFT) | (u64::from(smto) << sf::SMTO_SHIFT);
     let mut r = Record::default();
     let (v, e) = call_e(

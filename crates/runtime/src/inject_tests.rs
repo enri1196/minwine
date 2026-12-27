@@ -285,4 +285,32 @@ fn a_low_level_hook_holds_injected_events() {
     assert_eq!((ui.mouse.x, ui.mouse.y, ui.mouse.over), (120, 80, a));
 }
 
+#[test]
+fn blocked_input_is_left_out_and_injected_input_is_not() {
+    // BlockInput (D1317): the user's moves, buttons and keys do nothing, the
+    // blocking thread's SendInput does.
+    let (mut ui, a, _b, _engine) = desktop();
+    let step = |ui: &mut Desktop, x: i32| {
+        let (x, y) = (x * sys::sdl::FIXED_ONE, 30 * sys::sdl::FIXED_ONE);
+        let e = WindowEvent::PointerMotion { id: a, x, y, dx: 0, dy: 0, relative: false, source: 0 };
+        let button = WindowEvent::PointerButton { id: a, button: 0, down: true, x, y, source: 0 };
+        deliver_events(ui, vec![Event::Window(e), Event::Window(button)], 7, true);
+    };
+    ui.input.block(HOOKER, true).unwrap();
+    step(&mut ui, 40);
+    assert_eq!((ui.mouse.x, ui.mouse.y, ui.mouse.down), (120, 80, 0));
+    assert_eq!(ui.input.last_input, None);
+    assert!(drain(&mut ui).is_empty());
+    assert_eq!(inject(&mut ui, &[mouse_input(MOUSE_MOVE, 3, 4, 0)]), all(1));
+    assert_eq!((ui.mouse.x, ui.mouse.y), (123, 84));
+    assert_eq!(drain(&mut ui), [Got::Pointer(Kind::Move, a, (123, 84), 0x1234)]);
+    ui.input.block(HOOKER, false).unwrap();
+    step(&mut ui, 40);
+    assert_eq!((ui.mouse.x, ui.mouse.y, ui.mouse.down), (140, 80, 1));
+    // Both moves are in the history (GetMouseMovePointsEx), newest first.
+    let kept = ui.mouse.trail.up_to((140, 80), 0, 9, |x, y| (x, y)).unwrap();
+    let kept: Vec<_> = kept.iter().map(|s| (s.x, s.y, s.time, s.extra)).collect();
+    assert_eq!(kept, [(140, 80, 7, 0), (123, 84, 9, 0x1234)]);
+}
+
 const LLMHF_INJECTED: u32 = 1;

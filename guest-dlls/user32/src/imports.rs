@@ -8,14 +8,25 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
     fn RtlNtStatusToDosError(status: u32) -> u32;
     fn NtTestAlert() -> u32;
+    fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();
+    fn RtlReleaseSRWLockExclusive(lock: Ptr) -> ();
+    fn RtlImpersonateSelf(level: u32) -> u32;
     fn NtOpenProcessToken(process: SPtr, access: u32, token: Ptr) -> u32;
     fn NtClose(h: SPtr) -> u32;
-    fn RtlImpersonateSelf(level: u32) -> u32;
     fn RtlNewSecurityObject(parent: Ptr, creator: Ptr, out: Ptr, container: u8, token: Ptr, mapping: Ptr) -> u32;
     fn RtlMakeSelfRelativeSD(descriptor: Ptr, out: Ptr, length: Ptr) -> u32;
     fn RtlQuerySecurityObject(object: Ptr, info: u32, out: Ptr, length: u32, need: Ptr) -> u32;
     fn RtlSetSecurityObject(info: u32, change: Ptr, object: Ptr, mapping: Ptr, token: Ptr) -> u32;
     fn NtTerminateProcess(process: SPtr, status: u32) -> u32;
+    fn NtQueryInformationToken(token: SPtr, class: u32, out: Ptr, length: u32, need: Ptr) -> u32;
+    fn NtCreateDirectoryObject(out: Ptr, access: u32, oa: Ptr) -> u32;
+    fn NtOpenDirectoryObject(out: Ptr, access: u32, oa: Ptr) -> u32;
+    fn NtQueryDirectoryObject(
+        h: SPtr, out: Ptr, length: u32, single: u8, restart: u8, context: Ptr, need: Ptr
+    ) -> u32;
+    fn NtCreateEvent(out: Ptr, access: u32, oa: Ptr, kind: u32, initial: u8) -> u32;
+    fn NtOpenEvent(out: Ptr, access: u32, oa: Ptr) -> u32;
+    fn NtQueryObject(h: SPtr, class: u32, out: Ptr, length: u32, need: Ptr) -> u32;
 }
 
 #[cfg(not(target_arch = "x86"))]
@@ -33,6 +44,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetProcessHeap() -> u64;
     fn GetStartupInfoW(info: Ptr) -> ();
     fn OpenProcess(access: u32, inherit: u32, pid: u32) -> u64;
+    fn OpenThread(access: u32, inherit: u32, tid: u32) -> u64;
     fn GetSystemPowerStatus(out: Ptr) -> u32;
     fn SetHandleInformation(h: SPtr, mask: u32, flags: u32) -> u32;
     fn GetHandleInformation(h: SPtr, flags: Ptr) -> u32;
@@ -41,6 +53,9 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn SetEvent(h: SPtr) -> u32;
     fn WaitForMultipleObjects(count: u32, handles: Ptr, all: u32, ms: u32) -> u32;
     fn CloseHandle(h: SPtr) -> u32;
+    fn CreateFileMappingW(file: SPtr, sa: Ptr, protect: u32, hi: u32, lo: u32, name: Ptr) -> u64;
+    fn MapViewOfFile(section: SPtr, access: u32, hi: u32, lo: u32, size: Ptr) -> u64;
+    fn UnmapViewOfFile(address: Ptr) -> u32;
     fn TerminateProcess(process: SPtr, code: u32) -> u32;
     fn CreateEventW(attributes: Ptr, manual: u32, initial: u32, name: Ptr) -> u64;
     fn CreateFileW(name: Ptr, access: u32, share: u32, sa: Ptr, disposition: u32, flags: u32, template: SPtr) -> u64;
@@ -55,6 +70,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetCurrentProcessId() -> u32;
     fn GetCurrentThreadId() -> u32;
     fn GetTickCount() -> u32;
+    fn GetSystemTimePreciseAsFileTime(time: Ptr) -> ();
     fn FindResourceW(module: Ptr, name: Ptr, ty: Ptr) -> u64;
     fn EnumResourceNamesW(module: Ptr, ty: Ptr, each: Ptr, param: SPtr) -> u32;
     fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64;
