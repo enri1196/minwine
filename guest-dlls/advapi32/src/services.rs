@@ -213,7 +213,7 @@ fn open_manager(machine: Text, database: Text, access: u32) -> Result<ScHandle, 
 /// computer's manager. A database other than `ServicesActive` is
 /// `ERROR_INVALID_NAME` (native run 52106714478, D1417; Learn has
 /// `ERROR_DATABASE_DOES_NOT_EXIST`); another computer is
-/// `RPC_S_SERVER_UNAVAILABLE` (inferred). Every access asked for is
+/// `RPC_S_SERVER_UNAVAILABLE` (native run 52146788941, D1421). Every access asked for is
 /// granted: the user is the prefix's administrator.
 #[unsafe(no_mangle)]
 pub extern "system" fn OpenSCManagerW(machine: GuestPtr<u16>, database: GuestPtr<u16>, access: u32) -> ScHandle {

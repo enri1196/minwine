@@ -35,7 +35,8 @@ mod lookup;
 mod policy;
 
 const INTERNAL_DB_CORRUPTION: NtStatus = NtStatus(0xC000_00E4);
-/// `RPC_NT_SERVER_UNAVAILABLE`: another computer's LSA (inferred).
+/// `RPC_NT_SERVER_UNAVAILABLE`: another computer's LSA (native run
+/// 52146788941, D1421).
 const SERVER_UNAVAILABLE: NtStatus = NtStatus(0xC002_0017);
 
 const ROOT: &str = "SOFTWARE\\minwine\\LSA";

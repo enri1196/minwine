@@ -97,7 +97,8 @@ fn handle(r: Result<EventLogHandle, Win32>) -> EventLogHandle {
     })
 }
 
-/// `RPC_S_SERVER_UNAVAILABLE` for another computer (inferred).
+/// `RPC_S_SERVER_UNAVAILABLE` for another computer (native run
+/// 52146788941, D1421).
 fn local(server: Text) -> Result<(), Win32> {
     if store::this_computer(server)? { Ok(()) } else { Err(RPC_S_SERVER_UNAVAILABLE) }
 }

@@ -67,12 +67,12 @@ enum Who {
 }
 
 impl Who {
-    /// Other forms and multiple trustees are `ERROR_INVALID_PARAMETER`
-    /// (inferred).
-    fn new(multiple: Ptr, form: u32, name: Ptr, ansi: bool) -> Result<Who, Win32> {
+    /// Other forms are `ERROR_INVALID_PARAMETER` (native run 52146788941,
+    /// D1421).
+    fn new(form: u32, name: Ptr, ansi: bool) -> Result<Who, Win32> {
         let name = GuestPtr::<u8>::new(wide(name));
         match form {
-            _ if multiple != 0 || name.is_null() => Err(Win32::INVALID_PARAMETER),
+            _ if name.is_null() => Err(Win32::INVALID_PARAMETER),
             IS_SID => Ok(Who::Sid(name.cast())),
             IS_NAME => Ok(Who::Name(Text::of(name, ansi))),
             IS_OBJECTS_AND_SID => Ok(Who::Objects(name.cast())),
@@ -117,13 +117,33 @@ fn account(name: Text) -> Result<SidBytes, Win32> {
     if same(account, &mut own[..len].iter().copied()) { user() } else { Err(error::NONE_MAPPED) }
 }
 
+/// A trustee with a client (`TRUSTEE_IS_IMPERSONATE`). Another operation leaves
+/// `pMultipleTrustee` alone. With it Windows makes a compound entry of the two
+/// SIDs, of a type that Learn calls reserved: that is
+/// `ERROR_CALL_NOT_IMPLEMENTED` here (`limit trustee-client`). No client is
+/// `ERROR_INVALID_PARAMETER`, and one without a SID that error (native run
+/// 52150693778, D1421).
+fn client(operation: u32, multiple: Ptr, ansi: bool) -> Result<(), Win32> {
+    if operation != IS_IMPERSONATE {
+        return Ok(());
+    }
+    if multiple == 0 {
+        return Err(Win32::INVALID_PARAMETER);
+    }
+    let t = GuestPtr::<Trustee>::new(wide(multiple)).read();
+    Who::new(t.trustee_form, t.name, ansi)?.sid()?;
+    guest_common::log::log(&[b"SetEntriesInAcl: minwine has no compound access entries"]);
+    Err(Win32::CALL_NOT_IMPLEMENTED)
+}
+
 /// The SID of the trustee at `p`, `None` for NULL.
 pub fn trustee(p: GuestPtr<Trustee>, ansi: bool) -> Result<Option<SidBytes>, Win32> {
     if p.is_null() {
         return Ok(None);
     }
     let t = p.read();
-    Who::new(t.multiple_trustee, t.trustee_form, t.name, ansi)?.sid().map(Some)
+    client(t.multiple_trustee_operation, t.multiple_trustee, ansi)?;
+    Who::new(t.trustee_form, t.name, ansi)?.sid().map(Some)
 }
 
 /// The entries a program gives, whose trustees' names are of one width.
@@ -167,13 +187,14 @@ impl Entries {
 /// schema, which minwine has none of, and is refused (D1282, `limit
 /// trustee-objects`).
 fn entry(e: &ExplicitAccess, ansi: bool) -> Result<Entry, Win32> {
-    let who = Who::new(e.trustee_multiple_trustee, e.trustee_form, e.trustee_name, ansi)?;
+    client(e.trustee_multiple_trustee_operation, e.trustee_multiple_trustee, ansi)?;
+    let who = Who::new(e.trustee_form, e.trustee_name, ansi)?;
     let (sid, objects) = match who {
         Who::Objects(p) => {
             let o = p.read();
             let present = o.objects_present & (OBJECT | INHERITED);
             let objects = (present != 0).then_some((present, o.object_type_guid, o.inherited_object_type_guid));
-            (Who::new(0, IS_SID, o.sid, ansi)?.sid()?, objects)
+            (Who::new(IS_SID, o.sid, ansi)?.sid()?, objects)
         }
         who => (who.sid()?, None),
     };
@@ -193,7 +214,8 @@ fn put(trustee: GuestPtr<Trustee>, form: u32, name: Named) {
     trustee.write(Trustee { trustee_form: form, name: name.arg(), ..Default::default() });
 }
 
-/// The trustee at `p`; NULL is one of the form `BAD_FORM` (inferred).
+/// The trustee at `p`; NULL is one of the form `BAD_FORM` (native run
+/// 52146788941, D1421).
 fn get(p: GuestPtr<Trustee>) -> Trustee {
     if p.is_null() { Trustee { trustee_form: BAD_FORM, ..Default::default() } } else { p.read() }
 }
@@ -207,8 +229,7 @@ fn ty(p: GuestPtr<Trustee>) -> u32 {
 }
 
 /// `ptstrName`, whatever the form. Learn's `GetTrusteeName` says NULL for a SID
-/// trustee; run 51923981536 gave something else for one, which is inferred to
-/// be the member as it is for the object forms (D1401).
+/// trustee; Windows gives the SID's address (native run 52146788941, D1421).
 fn name(p: GuestPtr<Trustee>) -> Named {
     GuestPtr::new(wide(get(p).name))
 }
@@ -234,8 +255,8 @@ fn access_with_name(ea: GuestPtr<ExplicitAccess>, name: Named, permissions: u32,
 }
 
 /// Learn has no page for the impersonation forms, and says of `TRUSTEE`
-/// that `pMultipleTrustee` is not supported. What they store is inferred
-/// from the members' names.
+/// that `pMultipleTrustee` is not supported. What they store is what native
+/// run 52146788941 shows (D1421).
 fn impersonate(trustee: GuestPtr<Trustee>, client: GuestPtr<Trustee>) {
     let own = trustee.read();
     let client = client.arg();

@@ -26,7 +26,7 @@ fn condition(text: GuestPtr<u16>) -> Result<Bytes, Win32> {
 /// The bytes of the ACL in use, or with `ERROR_INSUFFICIENT_BUFFER` the bytes
 /// it would need, go to `length` when there is one; another failure stores 0.
 /// A malformed condition is `ERROR_INVALID_ACL` (run 51923981536, D1401), a
-/// SID in it that is none `ERROR_INVALID_SID` (inferred).
+/// SID in it that is none `ERROR_INVALID_SID` (native run 52146788941, D1421).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn AddConditionalAce(

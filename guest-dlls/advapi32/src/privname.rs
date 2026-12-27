@@ -1,7 +1,7 @@
 //! `LookupPrivilegeValueA/W` (D798 item 5), `LookupPrivilegeNameA/W` and
 //! `LookupPrivilegeDisplayNameA/W` (M11, D1281), over `rtl::privilege`'s table.
 //! `lpSystemName` NULL, empty or this computer's name is the local system
-//! (Learn); another computer is `RPC_S_SERVER_UNAVAILABLE` (inferred: minwine
+//! (Learn); another computer is `RPC_S_SERVER_UNAVAILABLE` (D1421; minwine
 //! reaches no other computer's LSA). An ANSI name is converted through the ANSI
 //! code page.
 
@@ -31,7 +31,7 @@ fn value(system: Text, name: Text, luid: GuestPtr<Luid>) -> Result<(), Win32> {
 
 /// `BOOL LookupPrivilegeValueW(LPCWSTR lpSystemName, LPCWSTR lpName, PLUID
 /// lpLuid)`: the LUID the SDK gives the privilege, ASCII case ignored
-/// (inferred).
+/// (native run 52146788941, D1421).
 #[unsafe(no_mangle)]
 pub extern "system" fn LookupPrivilegeValueW(system: GuestPtr<u16>, name: GuestPtr<u16>, luid: GuestPtr<Luid>) -> u32 {
     done(value(system.into(), name.into(), luid))
@@ -99,7 +99,8 @@ pub extern "system" fn LookupPrivilegeNameA(
 }
 
 /// The name in English, whatever the thread's language. Learn has no name
-/// for a user right that is no privilege: `ERROR_NO_SUCH_PRIVILEGE`.
+/// for a user right that is no privilege: `ERROR_NO_SUCH_PRIVILEGE`, as without
+/// a name; a NULL size is an access violation (native run 52150693778, D1421).
 fn display<T: Pod + From<u8>>(
     system: Text,
     name: Text,
@@ -108,11 +109,8 @@ fn display<T: Pod + From<u8>>(
 ) -> Result<(), Win32> {
     /// The display names' language, US English.
     const LANG_EN_US: u32 = 0x0409;
-    if name.is_null() || buffer.size.is_null() {
-        return Err(Win32::INVALID_PARAMETER);
-    }
     on_this_computer(system)?;
-    let name = name.copy(LONGEST, error::NO_SUCH_PRIVILEGE)?.ok_or(Win32::INVALID_PARAMETER)?;
+    let name = name.copy(LONGEST, error::NO_SUCH_PRIVILEGE)?.ok_or(error::NO_SUCH_PRIVILEGE)?;
     buffer.put(rtl::privilege::display(name.iter().copied()).ok_or(error::NO_SUCH_PRIVILEGE)?)?;
     if !language.is_null() {
         language.write(LANG_EN_US);

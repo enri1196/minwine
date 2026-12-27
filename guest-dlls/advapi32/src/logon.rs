@@ -5,6 +5,7 @@
 //! than at the console its policy forbids, and the password a program gives
 //! is not even read.
 
+use guest_common::field;
 use nt_types::abi::{ProcessInformation, SecurityAttributes};
 use nt_types::{Ptr, wide};
 
@@ -152,7 +153,8 @@ pub extern "system" fn LogonUserExExW(
 /// LPCWSTR lpPassword, DWORD dwLogonFlags, LPCWSTR lpApplicationName, LPWSTR
 /// lpCommandLine, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR
 /// lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION
-/// lpProcessInformation)`: refused as the logon is.
+/// lpProcessInformation)`: refused as the logon is, whatever the last two are
+/// (native run 52150693778, D1421).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn CreateProcessWithLogonW(
@@ -165,18 +167,19 @@ pub extern "system" fn CreateProcessWithLogonW(
     _flags: u32,
     _env: Ptr,
     _dir: GuestPtr<u16>,
-    startup: Ptr,
-    info: GuestPtr<ProcessInformation>,
+    _startup: Ptr,
+    _info: GuestPtr<ProcessInformation>,
 ) -> u32 {
-    let nothing = app.is_null() && command.is_null();
-    if logon_flags > MAX_LOGON_FLAGS || nothing || startup == 0 || info.is_null() {
+    if logon_flags > MAX_LOGON_FLAGS || (app.is_null() && command.is_null()) {
         return fail(Win32::INVALID_PARAMETER);
     }
-    fail(denied(user.into(), domain.into()).unwrap_or_else(|e| e))
+    // Without a name too (the same run).
+    let name = if user.is_null() { ptr::start_of(&[0u16]) } else { user };
+    fail(denied(name.into(), domain.into()).unwrap_or_else(|e| e))
 }
 
-/// `LOGON_WITH_PROFILE` or `LOGON_NETCREDENTIALS_ONLY`.
-const MAX_LOGON_FLAGS: u32 = 2;
+/// `LOGON_WITH_PROFILE` and `LOGON_NETCREDENTIALS_ONLY`.
+const MAX_LOGON_FLAGS: u32 = 3;
 
 // ---------------------------------------------------------------------------
 // Processes for a token.
@@ -318,6 +321,10 @@ pub extern "system" fn CreateProcessWithTokenW(
     if logon_flags > MAX_LOGON_FLAGS {
         return fail(Win32::INVALID_PARAMETER);
     }
+    if token.is_null() {
+        // Native run 52150693778, D1421.
+        return fail(LOGON_FAILURE);
+    }
     if let Err(e) = usable(token) {
         return fail(e);
     }
@@ -342,13 +349,16 @@ fn attributes(name: Text) -> Result<u32, Win32> {
     }
 }
 
-/// `EncryptFile`. A read-only file cannot be encrypted (Learn); a directory's
-/// attribute means another thing.
-fn encrypt(name: Text) -> Result<(), Win32> {
+/// Are these a read-only file's? A directory's attribute means another thing.
+fn read_only_file(attributes: u32) -> bool {
     const READ_ONLY: u32 = 1;
     const DIRECTORY: u32 = 0x10;
-    let read_only = attributes(name)? & (READ_ONLY | DIRECTORY) == READ_ONLY;
-    Err(if read_only { FILE_READ_ONLY } else { VOLUME_NOT_SUPPORT_EFS })
+    attributes & (READ_ONLY | DIRECTORY) == READ_ONLY
+}
+
+/// `EncryptFile`. A read-only file cannot be encrypted (Learn).
+fn encrypt(name: Text) -> Result<(), Win32> {
+    Err(if read_only_file(attributes(name)?) { FILE_READ_ONLY } else { VOLUME_NOT_SUPPORT_EFS })
 }
 
 /// `BOOL EncryptFileW(LPCWSTR lpFileName)`: `ERROR_VOLUME_NOT_SUPPORT_EFS`.
@@ -380,11 +390,12 @@ pub extern "system" fn DecryptFileA(name: GuestPtr<u8>, _reserved: u32) -> u32 {
 fn encryption_status(name: Text, status: GuestPtr<u32>) -> Result<(), Win32> {
     /// `FILE_SYSTEM_NOT_SUPPORT`.
     const NOT_SUPPORTED: u32 = 6;
+    /// `FILE_READ_ONLY`, which comes first (native run 52150693778, D1421).
+    const READ_ONLY: u32 = 8;
     if status.is_null() {
         return Err(Win32::INVALID_PARAMETER);
     }
-    attributes(name)?;
-    status.write(NOT_SUPPORTED);
+    status.write(if read_only_file(attributes(name)?) { READ_ONLY } else { NOT_SUPPORTED });
     Ok(())
 }
 
@@ -452,7 +463,7 @@ fn text(key: &Key, name: &str, room: usize, make: impl FnOnce() -> Result<Units,
 /// The profile's GUID and name; the GUID is made at random the first time
 /// one asks ("the system generates a GUID for each hardware profile and
 /// stores it", Learn).
-fn hardware_profile<T: Copy + Default + TryFrom<u16>>(out: GuestPtr<HwProfile<T>>) -> Result<(), Win32>
+fn hardware_profile<T: Pod + Default + TryFrom<u16>>(out: GuestPtr<HwProfile<T>>) -> Result<(), Win32>
 where
     HwProfile<T>: Pod,
 {
@@ -469,24 +480,25 @@ where
         name.extend("Undocked Profile".encode_utf16());
         Ok(name)
     })?;
-    // Filled up with NULs.
-    let mut p = HwProfile { dock: UNDOCKED, guid: [T::default(); _], name: [T::default(); _] };
-    let put = |to: &mut [T], from: &[u16]| to.iter_mut().zip(from).for_each(|(t, &u)| *t = character(u));
-    put(&mut p.guid, &guid);
-    put(&mut p.name, &name);
-    out.write(p);
+    // Each filled up with NULs.
+    field!(out, HwProfile<T>.dock).write(UNDOCKED);
+    field!(out, HwProfile<T>.guid).write(characters(&guid));
+    field!(out, HwProfile<T>.name).write(characters(&name));
     Ok(())
 }
 
-/// `u` as a character of the width that `T` has.
-fn character<T: Copy + Default + TryFrom<u16>>(u: u16) -> T {
-    let narrow = || rtl::cp1252::from_unicode(u).unwrap_or(rtl::cp1252::DEFAULT_CHAR);
-    let u = if size_of::<T>() == 1 { narrow().into() } else { u };
-    T::try_from(u).unwrap_or_default()
+/// `text` in characters of the width that `T` has, and NULs after it.
+fn characters<T: Copy + Default + TryFrom<u16>, const N: usize>(text: &[u16]) -> [T; N] {
+    let mut all = [T::default(); N];
+    for (to, &u) in all.iter_mut().zip(text) {
+        let narrow = || rtl::cp1252::from_unicode(u).unwrap_or(rtl::cp1252::DEFAULT_CHAR);
+        *to = T::try_from(if size_of::<T>() == 1 { narrow().into() } else { u }).unwrap_or_default();
+    }
+    all
 }
 
 /// `BOOL GetCurrentHwProfileW(LPHW_PROFILE_INFOW lpHwProfileInfo)` (Learn).
-/// The name is inferred.
+/// The name is Windows' (native run 52146788941, D1421).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCurrentHwProfileW(out: GuestPtr<HwProfile<u16>>) -> u32 {
     done(hardware_profile(out))

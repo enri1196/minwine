@@ -251,7 +251,8 @@ pub extern "system" fn NotifyServiceStatusChangeA(h: ScHandle, mask: u32, buffer
     notify(h, mask, buffer).into()
 }
 
-/// The name without a suffix, which no header has: the W form (inferred).
+/// The name without a suffix, which no header has: the W form (native
+/// run 52144912557, D1421).
 #[unsafe(no_mangle)]
 pub extern "system" fn NotifyServiceStatusChange(h: ScHandle, mask: u32, buffer: GuestPtr<ServiceNotify>) -> Win32 {
     notify(h, mask, buffer).into()

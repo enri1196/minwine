@@ -19,8 +19,8 @@ use crate::store;
 
 /// The container's `name` (with its NUL) in a `LocalAlloc` block. A
 /// directory's ends with a backslash, as Windows' dialogs show it: run
-/// 52106714478 had another end than the directory's name (D1417; that it is
-/// this one is inferred).
+/// 52106714478 had another end than the directory's name (D1417), run
+/// 52150693778 this one (D1421).
 fn copy_name(name: &[u16], kind: Kind) -> Result<LocalBlock, Win32> {
     const SLASH: u16 = b'\\' as u16;
     let mut v = store::copy_units(name)?;

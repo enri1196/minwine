@@ -495,7 +495,7 @@ const RENAME_ACCESS: u32 = 0x0001_0000 | 0x2_0006;
 
 /// `LSTATUS RegRenameKey(HKEY hKey, LPCWSTR lpSubKeyName, LPCWSTR
 /// lpNewKeyName)` (Learn): the subkey, or `hKey` itself without a name. A
-/// NULL new name is `ERROR_INVALID_PARAMETER` (inferred).
+/// NULL new name is `ERROR_INVALID_PARAMETER` (native run 52146788941, D1421).
 #[unsafe(no_mangle)]
 pub extern "system" fn RegRenameKey(key: HKey, sub: GuestPtr<u16>, name: GuestPtr<u16>) -> Win32 {
     rename(key, sub, name).into()

@@ -154,7 +154,8 @@ where
 
 /// `ULONG ControlTraceW(CONTROLTRACE_ID TraceId, LPCWSTR InstanceName,
 /// PEVENT_TRACE_PROPERTIES Properties, ULONG ControlCode)`: a code that is
-/// none of `EVENT_TRACE_CONTROL_*` is `ERROR_INVALID_PARAMETER` (inferred).
+/// none of `EVENT_TRACE_CONTROL_*` is `ERROR_INVALID_PARAMETER` (native run
+/// 52146788941, D1421).
 #[unsafe(no_mangle)]
 pub extern "system" fn ControlTraceW(
     id: SessionId,
@@ -269,8 +270,8 @@ pub extern "system" fn QueryAllTracesA(array: GuestPtr<Ptr>, count: u32, session
 
 /// `ULONG EnableTrace(ULONG Enable, ULONG EnableFlag, ULONG EnableLevel,
 /// LPCGUID ControlGuid, CONTROLTRACE_ID TraceId)`: no id is a session's.
-/// Learn has `ERROR_INVALID_PARAMETER` for 0; that another says the same is
-/// inferred.
+/// Learn has `ERROR_INVALID_PARAMETER` for 0; another says the same (native run
+/// 52146788941, D1421).
 #[unsafe(no_mangle)]
 pub extern "system" fn EnableTrace(
     _enable: u32,

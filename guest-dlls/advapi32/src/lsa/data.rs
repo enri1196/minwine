@@ -82,7 +82,7 @@ pub extern "system" fn LsaSetSecurityObject(h: LsaHandle, info: u32, sd: GuestPt
 
 /// The key of private data: names may be longer than a registry key's and
 /// hold any character, so it is the SHA-256 of the name in upper case
-/// (inferred: the case is ignored).
+/// (the case is ignored: native run 52144912557, D1421).
 fn at_private<T>(name: &[u16], f: impl FnOnce(&[Part]) -> T) -> Result<T, NtStatus> {
     let hash = store::hashed(name).ok_or(NtStatus::NO_MEMORY)?;
     Ok(f(&[Part::Text(ROOT), Part::Text("\\Secrets\\"), Part::Units(&hash)]))

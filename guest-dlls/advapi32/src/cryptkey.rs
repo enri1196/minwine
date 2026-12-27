@@ -437,7 +437,8 @@ fn encrypt(
                 _ if !last => n as u32,
                 Ok(v) => v,
                 // The size alone is answered, wrapped round: the call
-                // succeeds (native run 52106714478); the size is inferred.
+                // succeeds (native run 52106714478) with 0 (native run
+                // 52146788941, D1421).
                 Err(_) if data.is_null() => 0,
                 Err(e) => return Err(Win32(e)),
             };

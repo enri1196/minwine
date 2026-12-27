@@ -339,7 +339,7 @@ pub extern "system" fn LsaAddPrivilegesToAccount(h: LsaHandle, set: GuestPtr<Pri
 
 /// `NTSTATUS LsaRemovePrivilegesFromAccount(LSA_HANDLE AccountHandle,
 /// BOOLEAN AllPrivileges, PPRIVILEGE_SET Privileges)` (`ntlsa.h`). The
-/// account stays (inferred).
+/// account stays (native run 52146788941, D1421).
 #[unsafe(no_mangle)]
 pub extern "system" fn LsaRemovePrivilegesFromAccount(h: LsaHandle, all: u8, set: GuestPtr<PrivilegeSet>) -> NtStatus {
     done((|| {
@@ -363,7 +363,7 @@ pub extern "system" fn LsaGetSystemAccessAccount(h: LsaHandle, out: GuestPtr<u32
 
 /// `NTSTATUS LsaSetSystemAccessAccount(LSA_HANDLE AccountHandle, ULONG
 /// SystemAccess)` (`ntlsa.h`): an undefined bit is
-/// `STATUS_INVALID_PARAMETER` (inferred).
+/// `STATUS_INVALID_PARAMETER` (native run 52146788941, D1421).
 #[unsafe(no_mangle)]
 pub extern "system" fn LsaSetSystemAccessAccount(h: LsaHandle, bits: u32) -> NtStatus {
     done((|| {

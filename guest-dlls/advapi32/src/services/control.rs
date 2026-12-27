@@ -214,19 +214,21 @@ pub extern "system" fn ControlServiceExA(
 /// violation (native run 52144912557, D1421); a first entry without a name or a
 /// function `ERROR_INVALID_DATA` (Learn). A process has one try: later calls
 /// are `ERROR_SERVICE_ALREADY_RUNNING`, with whatever table (native run
-/// 52106714478, D1417).
+/// 52106714478, D1417), also while the first one still reads its table (native
+/// run 52150693778, D1421).
 #[unsafe(no_mangle)]
 pub extern "system" fn StartServiceCtrlDispatcherW(table: GuestPtr<ServiceTableEntry>) -> u32 {
     static TRIED: AtomicBool = AtomicBool::new(false);
-    if TRIED.load(Ordering::Relaxed) {
+    if TRIED.swap(true, Ordering::Relaxed) {
         return fail(SERVICE_ALREADY_RUNNING);
     }
     let first = table.read();
     if first.name == 0 || first.main == 0 {
+        // That is not counted as the try (inferred).
+        TRIED.store(false, Ordering::Relaxed);
         return fail(Win32::INVALID_DATA);
     }
-    // Of two calls at once one has the try.
-    fail(if TRIED.swap(true, Ordering::Relaxed) { SERVICE_ALREADY_RUNNING } else { FAILED_SERVICE_CONTROLLER_CONNECT })
+    fail(FAILED_SERVICE_CONTROLLER_CONNECT)
 }
 
 #[unsafe(no_mangle)]

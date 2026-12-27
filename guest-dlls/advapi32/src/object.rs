@@ -60,7 +60,8 @@ impl ObjectType {
     /// types minwine has no objects of (services, printers, shares, window
     /// objects, the directory service, providers, WMI) are
     /// `ERROR_CALL_NOT_IMPLEMENTED` (`limit security-object-types`); a value
-    /// outside `SE_OBJECT_TYPE` is `ERROR_INVALID_PARAMETER` (inferred).
+    /// outside `SE_OBJECT_TYPE` is `ERROR_INVALID_PARAMETER` (native run
+    /// 52146788941, D1421).
     pub fn kind(self, named: bool) -> Result<Kind, Win32> {
         match self {
             Self::FILE => Ok(Kind::Nt),

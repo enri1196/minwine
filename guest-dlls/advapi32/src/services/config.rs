@@ -29,12 +29,16 @@ impl Texts {
     /// The password is not looked at: it is not stored, and nothing logs on
     /// with it.
     fn new(path: Text, group: Text, dependencies: Text, account: Text, display: Text) -> Result<Texts, Win32> {
-        // Any text may be a dependency's name, but a slash ends one as a NUL
-        // does (native runs 52144912557 and 52146788941, D1421; that the text
-        // after it is one more is inferred).
+        // Any text may be a dependency's name, but a slash is as good as a NUL:
+        // it ends one, and at the start of one the list (native runs
+        // 52144912557 and 52150693778, D1421).
         const SLASH: u16 = b'/' as u16;
         let mut dependencies = dependencies.list(Win32::INVALID_PARAMETER)?;
-        dependencies.iter_mut().flat_map(|d| d.iter_mut()).filter(|u| **u == SLASH).for_each(|u| *u = 0);
+        if let Some(list) = &mut dependencies {
+            list.iter_mut().filter(|u| **u == SLASH).for_each(|u| *u = 0);
+            let empty = (0..list.len()).find(|&i| list[i] == 0 && (i == 0 || list[i - 1] == 0));
+            list.truncate(empty.unwrap_or(list.len()));
+        }
         Ok(Texts {
             path: argument(path, MAX_TEXT)?,
             group: argument(group, MAX_TEXT)?,
@@ -66,8 +70,8 @@ impl Texts {
 }
 
 /// A new tag in `group` for the service `name`, for `lpdwTagId`:
-/// `ERROR_INVALID_PARAMETER` without a group (inferred: a tag is unique in
-/// one).
+/// `ERROR_INVALID_PARAMETER` without a group (native run 52144912557,
+/// D1421).
 fn new_tag(all: &[Entry], name: &[u16], group: &[u16]) -> Result<u32, Win32> {
     if group.is_empty() {
         return Err(Win32::INVALID_PARAMETER);
@@ -328,7 +332,7 @@ fn query_config(h: ScHandle, buf: GuestPtr<u8>, size: u32, needed: GuestPtr<u32>
 
 /// `BOOL QueryServiceConfigW(SC_HANDLE hService, LPQUERY_SERVICE_CONFIGW
 /// lpServiceConfig, DWORD cbBufSize, LPDWORD pcbBytesNeeded)` (Learn). The
-/// path's variables are expanded (inferred). `config` is a buffer of `size`
+/// path's variables are expanded (native run 52144912557, D1421). `config` is a buffer of `size`
 /// bytes: the structure, and its strings after it.
 #[unsafe(no_mangle)]
 pub extern "system" fn QueryServiceConfigW(

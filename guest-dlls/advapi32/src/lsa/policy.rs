@@ -101,8 +101,8 @@ fn domain_class<T>(h: LsaHandle, class: u32, buffer: GuestPtr<T>, access: u32) -
 
 /// `NTSTATUS LsaQueryDomainInformationPolicy(LSA_HANDLE PolicyHandle,
 /// POLICY_DOMAIN_INFORMATION_CLASS InformationClass, PVOID *Buffer)`: a
-/// computer in no domain has neither policy (inferred:
-/// `STATUS_OBJECT_NAME_NOT_FOUND`).
+/// computer in no domain has neither policy:
+/// `STATUS_OBJECT_NAME_NOT_FOUND` (native run 52150693778, D1421).
 #[unsafe(no_mangle)]
 pub extern "system" fn LsaQueryDomainInformationPolicy(
     h: LsaHandle,

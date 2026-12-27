@@ -163,6 +163,9 @@ impl Build {
         let group = trustee(self.group, self.entries.ansi)?;
         let entries = self.entries.read(true)?;
         let parts = (!self.old.is_null()).then(|| Parts::of(self.old));
+        if parts.as_ref().is_some_and(|p| p.control & secdesc::SE_SELF_RELATIVE == 0) {
+            return Err(error::INVALID_SECURITY_DESCR);
+        }
         let copied = match &parts {
             Some(p) => {
                 let sid = |p: GuestPtr<_>| if p.is_null() { Ok(None) } else { valid_sid(p).map(Some) };
@@ -197,7 +200,8 @@ impl Build {
 /// PSECURITY_DESCRIPTOR pOldSD, PULONG pSizeNewSD, PSECURITY_DESCRIPTOR
 /// *pNewSD)` (Learn): a self-relative descriptor, the access entries merged into
 /// the old DACL (`rtl::secdesc`), the owner and group the trustees' or else the
-/// old ones'.
+/// old ones'. The old one must be self-relative too: `ERROR_INVALID_SECURITY_DESCR`
+/// (native run 52150693778, D1421).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn BuildSecurityDescriptorW(

@@ -231,7 +231,8 @@ pub extern "system" fn CryptHashData(h: HCryptHash, data: GuestPtr<u8>, len: u32
 
 /// `BOOL CryptHashSessionKey(HCRYPTHASH hHash, HCRYPTKEY hKey, DWORD
 /// dwFlags)`: the key's bytes, most significant first, or as they are kept
-/// with `CRYPT_LITTLE_ENDIAN` (Learn). Its salt is not hashed (inferred).
+/// with `CRYPT_LITTLE_ENDIAN` (Learn). Its salt is not hashed (native run
+/// 52146788941, D1421).
 #[unsafe(no_mangle)]
 pub extern "system" fn CryptHashSessionKey(h: HCryptHash, key: HCryptKey, flags: u32) -> u32 {
     const CRYPT_LITTLE_ENDIAN: u32 = 1;
@@ -497,8 +498,8 @@ fn prov_param(prov: HCryptProv, param: u32, data: GuestPtr<u8>, len: GuestPtr<u3
 }
 
 /// The parameters about the context's key container. A verification
-/// context has no container: `NTE_BAD_TYPE` for its name (native run
-/// 52146788941, D1421).
+/// context has no container: `NTE_BAD_TYPE` for its name, and an empty unique
+/// name (native run 52150693778, D1421).
 fn container_param(
     prov: HCryptProv,
     param: u32,
@@ -532,6 +533,7 @@ fn container_param(
             }
             if ansi(&name)? { position.advance() } else { Ok(()) }
         }
+        capi::PP_UNIQUE_CONTAINER if name.is_none() => ansi(&[]).map(drop),
         _ => ansi(&name.ok_or(error::NTE_BAD_TYPE)?).map(drop),
     }
 }

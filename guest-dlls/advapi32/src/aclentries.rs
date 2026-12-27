@@ -29,6 +29,10 @@ fn set_entries(entries: Entries, old: GuestPtr<Acl>, out: GuestPtr<GuestPtr<Acl>
         out.write(GuestPtr::null());
         return Ok(());
     }
+    // An ACL at an odd address is no valid one (native run 52150693778, D1421).
+    if !old.addr().is_multiple_of(2) {
+        return Err(Win32::INVALID_PARAMETER);
+    }
     let old = if old.is_null() { None } else { Some(AclCopy::read(old)?) };
     let old_at = old.as_ref().map(AclCopy::at);
     let old = old_at.as_ref().map(|at| secdesc::Acl { at });
@@ -123,7 +127,8 @@ fn put<T>(out: GuestPtr<GuestPtr<T>>, block: Option<LocalBlock>) {
 }
 
 /// The trustees are SIDs, or `OBJECTS_AND_SID`s for object entries, so both
-/// forms answer alike. No ACL, and an empty one, give 0 and NULL (inferred).
+/// forms answer alike. No ACL, and an empty one, give 0 and NULL (native run
+/// 52146788941, D1421).
 fn explicit_entries(
     acl: GuestPtr<Acl>,
     count: GuestPtr<u32>,
@@ -206,15 +211,13 @@ fn audited(
     failure: GuestPtr<u32>,
     ansi: bool,
 ) -> Result<(), Win32> {
-    if acl.is_null() {
-        return Err(Win32::INVALID_PARAMETER);
-    }
-    let (s, f) = rights(acl, who, ansi, aclinfo::audited)?;
+    let (s, f) = if acl.is_null() { (0, 0) } else { rights(acl, who, ansi, aclinfo::audited)? };
     success.write(s);
     failure.write(f);
     Ok(())
 }
 
+/// No ACL audits nothing (native run 52150693778, D1421).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetAuditedPermissionsFromAclW(
     acl: GuestPtr<Acl>,
@@ -260,8 +263,9 @@ struct PartsOut {
 impl PartsOut {
     /// Nothing is stored unless every part asked for was found: an owner or a
     /// group that the descriptor lacks is `ERROR_INVALID_SID` (native run
-    /// 52146788941, D1421). An ACL it lacks is NULL (inferred). The owner and the group are named, the
-    /// entries' trustees are SIDs, against Learn (run 52106714478, D1417).
+    /// 52146788941, D1421), and an ACL it lacks is NULL (run 52150693778). The
+    /// owner and the group are named, the entries' trustees are SIDs, against
+    /// Learn (run 52106714478, D1417).
     fn give(self, sd: GuestPtr<SecurityDescriptor>, ansi: bool) -> Result<(), Win32> {
         if sd.is_null()
             || self.count.is_null() != self.access.is_null()
