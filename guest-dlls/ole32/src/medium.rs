@@ -1,5 +1,5 @@
 //! What data objects hand over: `STGMEDIUM`s, and the clipboard handles
-//! they are made from and turned into (D1319).
+//! they are made from and turned into (D1319, D1414).
 
 use core::sync::atomic::{AtomicBool, Ordering};
 
@@ -15,6 +15,7 @@ use ole_core::{dib::Dib, doc};
 use crate::base::{Vector, copied};
 use crate::imports::{self as k, GlobalBlock};
 use crate::lockbytes::{CreateILockBytesOnHGlobal, GetHGlobalFromILockBytes};
+use crate::metafile;
 use crate::ptr::{self, GuestPtr, addr_of};
 use crate::stamps;
 use crate::storage::{StgCreateDocfileOnILockBytes, StgOpenStorageOnILockBytes};
@@ -46,34 +47,39 @@ pub fn natural(cf: u32) -> u32 {
     }
 }
 
-/// gdi32's function `name` (with its NUL). `None` when gdi32 is not loaded,
-/// so that no object of its exists, or does not have the function.
-fn gdi(name: &[u8]) -> Option<u64> {
+/// gdi32's function `name` (with its NUL). gdi32 is loaded when it is first
+/// needed: a program of storages alone has no use for it.
+pub fn gdi(name: &[u8]) -> Option<u64> {
+    const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
     let mut dll = [0u16; 10];
     for (d, c) in dll.iter_mut().zip("gdi32.dll".encode_utf16()) {
         *d = c;
     }
-    let m = k::GetModuleHandleW(addr_of(&mut dll));
+    let at = addr_of(&mut dll);
+    let m = match k::GetModuleHandleW(at) {
+        0 => k::LoadLibraryExW(at, 0, LOAD_LIBRARY_SEARCH_SYSTEM32),
+        m => m,
+    };
     let f = if m == 0 { 0 } else { k::GetProcAddress(m, name.as_ptr() as u64) };
     if f == 0 {
         static NOTED: AtomicBool = AtomicBool::new(false);
         if !NOTED.swap(true, Ordering::Relaxed) {
-            crate::dragdrop::log(b"ole32: a GDI object was left alone: gdi32 has no function for it");
+            crate::dragdrop::log(b"ole32: gdi32 has no function for a GDI object");
         }
     }
     (f != 0).then_some(f)
 }
 
 /// What a gdi32 function made.
-fn made(h: u64) -> Result<u64, u32> {
+pub fn made(h: u64) -> Result<u64, u32> {
     if h == 0 { Err(hr::E_OUTOFMEMORY) } else { Ok(h) }
 }
 
-fn need(name: &[u8]) -> Result<u64, u32> {
+pub fn need(name: &[u8]) -> Result<u64, u32> {
     gdi(name).ok_or(hr::E_OUTOFMEMORY)
 }
 
-fn free_gdi(name: &[u8], h: u64) {
+pub fn free_gdi(name: &[u8], h: u64) {
     if let Some(f) = gdi(name) {
         ptr::call1(f, h);
     }
@@ -200,29 +206,58 @@ fn storage_image(storage: u64) -> Result<u64, u32> {
     Ok(h.into_raw())
 }
 
-/// The bytes of format `cf` on a medium that stays the program's; a bitmap's
-/// are a `CF_DIB`'s. Metafiles have none: gdi32 has no functions for them.
-pub fn bytes_on(m: &StgMedium, cf: u32) -> Result<Vector<u8>, u32> {
-    let h = wide(m.handle);
-    let of_global = |h: u64| with_global(h, |p, n| copied(ptr::bytes(p, n as usize)))?;
-    match m.tymed {
-        _ if h == 0 => Err(hr::DV_E_STGMEDIUM),
-        HGLOBAL => of_global(h),
-        ISTREAM => {
-            invoke!(h, IStreamVtbl.seek(ptr::Arg64(0), 0u32, 0u64))?;
-            stamps::read_rest(h)
-        }
-        ISTORAGE => of_global(GlobalBlock::from_raw(storage_image(h)?).ok_or(hr::E_OUTOFMEMORY)?.addr()),
-        GDI if cf == CF_BITMAP => dib_of(h),
-        _ => Err(hr::DV_E_TYMED),
+/// What a medium holds, out of any handle: a bitmap as a `CF_DIB`, a
+/// metafile as its records.
+#[derive(Debug)]
+pub struct Flat {
+    pub data: Vector<u8>,
+    /// A bitmap's in pixels, a metafile's picture's in hundredths of a
+    /// millimetre; 0 for the rest.
+    pub size: [u32; 2],
+}
+
+impl Flat {
+    /// The bytes of format `cf`, which are no metafile's; those of a damaged
+    /// bitmap are none.
+    pub fn of(cf: u32, data: Vector<u8>) -> Result<Flat, u32> {
+        let size = match cf {
+            CF_BITMAP | CF_DIB => Dib::parse(&data).map(|d| [d.width, d.height]).map_err(|_| hr::DV_E_STGMEDIUM)?,
+            _ => [0; 2],
+        };
+        Ok(Flat { data, size })
+    }
+
+    pub fn try_clone(&self) -> Result<Flat, u32> {
+        Ok(Flat { data: copied(&self.data)?, size: self.size })
     }
 }
 
+/// The bytes of format `cf` on a medium that stays the program's.
+pub fn bytes_on(m: &StgMedium, cf: u32) -> Result<Flat, u32> {
+    let h = wide(m.handle);
+    let of_global = |h: u64| with_global(h, |p, n| copied(ptr::bytes(p, n as usize)))?;
+    let data = match m.tymed {
+        _ if h == 0 => return Err(hr::DV_E_STGMEDIUM),
+        MFPICT if cf == CF_METAFILEPICT => return metafile::of_picture(h),
+        ENHMF if cf == CF_ENHMETAFILE => return metafile::of_enhanced(h),
+        _ if matches!(cf, CF_METAFILEPICT | CF_ENHMETAFILE) => return Err(hr::DV_E_TYMED),
+        HGLOBAL => of_global(h)?,
+        ISTREAM => {
+            invoke!(h, IStreamVtbl.seek(ptr::Arg64(0), 0u32, 0u64))?;
+            stamps::read_rest(h)?
+        }
+        ISTORAGE => of_global(GlobalBlock::from_raw(storage_image(h)?).ok_or(hr::E_OUTOFMEMORY)?.addr())?,
+        GDI if cf == CF_BITMAP => dib_of(h)?,
+        _ => return Err(hr::DV_E_TYMED),
+    };
+    Flat::of(cf, data)
+}
+
 /// A screen's device context.
-struct Screen(u64);
+pub struct Screen(pub u64);
 
 impl Screen {
-    fn get() -> Result<Screen, u32> {
+    pub fn get() -> Result<Screen, u32> {
         made(k::GetDC(0)).map(Screen)
     }
 }
@@ -330,15 +365,24 @@ impl Medium {
     }
 
     /// What [`bytes_on`] says of it.
-    pub fn bytes(&self, cf: u32) -> Result<Vector<u8>, u32> {
+    pub fn bytes(&self, cf: u32) -> Result<Flat, u32> {
         bytes_on(&self.0, cf)
     }
 
-    /// A medium of `tymed` with `data`; as `CF_BITMAP` the picture of a
-    /// `CF_DIB`.
-    pub fn of_bytes(data: &[u8], cf: u32, tymed: u32) -> Result<Medium, u32> {
-        if cf == CF_BITMAP {
-            return if tymed & GDI == 0 { Err(hr::DV_E_TYMED) } else { Ok(Medium::of(GDI, bitmap_of(data)?)) };
+    /// The way back from [`bytes_on`]: a medium of `tymed` with `flat`.
+    pub fn of_bytes(flat: &Flat, cf: u32, tymed: u32) -> Result<Medium, u32> {
+        let (own, data) = (natural(cf), &flat.data[..]);
+        if own != HGLOBAL {
+            if tymed & own == 0 {
+                return Err(hr::DV_E_TYMED);
+            }
+            let h = match cf {
+                CF_BITMAP => bitmap_of(data)?,
+                CF_METAFILEPICT => metafile::picture(data, flat.size)?,
+                CF_ENHMETAFILE => metafile::enhanced(data)?,
+                _ => return Err(hr::DV_E_TYMED),
+            };
+            return Ok(Medium::of(own, h));
         }
         let h = GlobalBlock::from_raw(global_from(data)?).ok_or(hr::E_OUTOFMEMORY)?;
         if tymed & HGLOBAL != 0 { Ok(Medium::of(HGLOBAL, h.into_raw())) } else { Medium::copy_of(h.addr(), cf, tymed) }
@@ -450,8 +494,7 @@ impl Medium {
 }
 
 /// `HANDLE OleDuplicateData(HANDLE hSrc, CLIPFORMAT cfFormat, UINT uiFlags)`:
-/// a copy of a clipboard handle, for flags of 0 in movable memory. Metafiles
-/// need gdi32's functions for them; without those the answer is NULL.
+/// a copy of a clipboard handle, for flags of 0 in movable memory.
 #[unsafe(no_mangle)]
 pub extern "system" fn OleDuplicateData(h: SPtr, cf: u16, flags: u32) -> u64 {
     let flags = if flags == 0 { GMEM_MOVEABLE } else { flags };

@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 com = { path = "../com" }
+# Metafiles as pictures of objects (D1414).
+metafile = { path = "../metafile" }
 nt-types.workspace = true
 # The upper case of names, as Windows has it.
 rtl.workspace = true

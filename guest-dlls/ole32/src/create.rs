@@ -2,8 +2,9 @@
 //! and storages, links, and what a container does with them.
 
 use com::guid::{
-    CLSID_STATICDIB, CLSID_STDOLELINK, IID_IDATAOBJECT, IID_IOLECACHE, IID_IOLECACHE2, IID_IOLELINK, IID_IOLEOBJECT,
-    IID_IPERSISTSTORAGE, IID_IRUNNABLEOBJECT, IID_IUNKNOWN, IID_IVIEWOBJECT,
+    CLSID_PICTURE_ENHMETAFILE, CLSID_STATICDIB, CLSID_STATICMETAFILE, CLSID_STDOLELINK, IID_IDATAOBJECT, IID_IOLECACHE,
+    IID_IOLECACHE2, IID_IOLELINK, IID_IOLEOBJECT, IID_IPERSISTSTORAGE, IID_IRUNNABLEOBJECT, IID_IUNKNOWN,
+    IID_IVIEWOBJECT,
 };
 use com::hr;
 use guest_common::invoke;
@@ -17,10 +18,11 @@ use ole_core::doc;
 
 use crate::advise::{ADVF_PRIMEFIRST, clear};
 use crate::base::{self, Vector, give, text, to_units, with_nul};
+use crate::cache::PICTURES;
 use crate::dragdrop::log;
 use crate::imports::{self as k, CoTaskBlock};
 use crate::medium::{
-    CF_BITMAP, CF_DIB, CF_ENHMETAFILE, CF_METAFILEPICT, GDI, HGLOBAL, ISTORAGE, ISTREAM, Medium, natural, with_global,
+    CF_DIB, CF_ENHMETAFILE, CF_METAFILEPICT, HGLOBAL, ISTORAGE, ISTREAM, Medium, natural, with_global,
 };
 use crate::ptr::{self, GuestPtr, addr_of};
 use crate::stamps::class_of_storage;
@@ -357,9 +359,6 @@ fn has(data: &Com, cf: u32, tymed: u32) -> bool {
     invoke!(data.addr(), IDataObjectVtbl.query_get_data(addr_of(&mut etc))) == OK
 }
 
-/// The formats of a picture, the best first.
-const PICTURES: [u32; 4] = [CF_DIB, CF_BITMAP, CF_ENHMETAFILE, CF_METAFILEPICT];
-
 fn has_picture(data: &Com) -> bool {
     PICTURES.iter().any(|&cf| has(data, cf, natural(cf)))
 }
@@ -487,8 +486,8 @@ fn from_data(data: u64, w: &Wanted, out: u64) -> Answer {
 
 /// `HRESULT OleCreateStaticFromData(LPDATAOBJECT pSrcDataObj, REFIID iid,
 /// DWORD renderopt, LPFORMATETC pFormatEtc, LPOLECLIENTSITE pClientSite,
-/// LPSTORAGE pStg, LPVOID *ppvObj)`: of a bitmap. A metafile needs gdi32's
-/// functions for it, and is refused with `DV_E_FORMATETC` without them.
+/// LPSTORAGE pStg, LPVOID *ppvObj)`: of a bitmap or a metafile, whose format
+/// says of which class it is.
 #[unsafe(no_mangle)]
 pub extern "system" fn OleCreateStaticFromData(
     data: Ptr,
@@ -502,22 +501,32 @@ pub extern "system" fn OleCreateStaticFromData(
     let run = |out| {
         let data = Com::of(wide(data)).ok_or(hr::E_INVALIDARG)?;
         let w = Wanted::one(iid, render, etc, site, storage)?;
+        // There is nothing else to an object like this (the error is inferred).
+        if !w.caches() {
+            return Err(hr::E_INVALIDARG);
+        }
         let asked = if render == OLERENDER_FORMAT { GuestPtr::<FormatEtc>::new(w.etc).read().cf_format } else { 0 };
         let offers = |cf: u32| (asked == 0 || u32::from(asked) == cf) && has(&data, cf, natural(cf));
-        let Some(cf) = [CF_DIB, CF_BITMAP].into_iter().find(|&cf| offers(cf)) else {
-            if has_picture(&data) {
-                log(b"ole32: no static object of a metafile: gdi32 cannot copy it");
+        // An object may not have what it says it has.
+        let mut found = Err(hr::DV_E_FORMATETC);
+        for cf in PICTURES.into_iter().filter(|&cf| offers(cf)) {
+            found = Medium::get(&data, &etc_of(cf, natural(cf))).and_then(|m| Ok((cf, m.bytes(cf)?)));
+            if found.is_ok() {
+                break;
             }
-            return Err(hr::DV_E_FORMATETC);
+        }
+        let (cf, picture) = found?;
+        let (clsid, cf) = match cf {
+            CF_METAFILEPICT => (CLSID_STATICMETAFILE, cf),
+            CF_ENHMETAFILE => (CLSID_PICTURE_ENHMETAFILE, cf),
+            _ => (CLSID_STATICDIB, CF_DIB),
         };
-        let tymed = if cf == CF_BITMAP { GDI } else { HGLOBAL };
-        let picture = Medium::get(&data, &etc_of(cf, tymed))?.bytes(cf)?;
-        let o = embed::instance(&CLSID_STATICDIB, 0).ok_or(hr::E_UNEXPECTED)??;
-        w.init(&o, &CLSID_STATICDIB, CF_DIB)?;
+        let o = embed::instance(&clsid, 0).ok_or(hr::E_UNEXPECTED)??;
+        w.init(&o, &clsid, cf)?;
         let cache = o.query(&IID_IOLECACHE)?;
-        let mut etc = etc_of(CF_DIB, HGLOBAL);
+        let mut etc = etc_of(cf, natural(cf));
         invoke!(cache.addr(), IOleCache2Vtbl.cache(addr_of(&mut etc), 0u32, 0u64))?;
-        let m = Medium::of_bytes(&picture, CF_DIB, HGLOBAL)?;
+        let m = Medium::of_bytes(&picture, cf, natural(cf))?;
         invoke!(cache.addr(), IOleCache2Vtbl.set_data(addr_of(&mut etc), m.at(), 0u32))?;
         w.finish(o, out)
     };

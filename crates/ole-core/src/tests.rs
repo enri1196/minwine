@@ -7,6 +7,7 @@ mod moniker;
 mod names;
 mod oleds;
 mod path;
+mod picture;
 mod propset;
 mod save;
 

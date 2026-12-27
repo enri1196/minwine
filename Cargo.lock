@@ -1738,6 +1738,7 @@ name = "ole-core"
 version = "0.0.1"
 dependencies = [
  "com",
+ "metafile",
  "msi-package",
  "nt-types",
  "rtl",

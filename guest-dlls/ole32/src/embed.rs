@@ -9,8 +9,8 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use com::guid::{
-    CLSID_STATICDIB, CLSID_STATICMETAFILE, CLSID_STDOLELINK, IID_IDATAOBJECT, IID_IOLELINK, IID_IOLEOBJECT,
-    IID_IPERSIST, IID_IPERSISTSTORAGE, IID_IRUNNABLEOBJECT, IID_IUNKNOWN,
+    CLSID_PICTURE_ENHMETAFILE, CLSID_STATICDIB, CLSID_STATICMETAFILE, CLSID_STDOLELINK, IID_IDATAOBJECT, IID_IOLELINK,
+    IID_IOLEOBJECT, IID_IPERSIST, IID_IPERSISTSTORAGE, IID_IRUNNABLEOBJECT, IID_IUNKNOWN,
 };
 use com::hr;
 use guest_common::object::{
@@ -132,7 +132,7 @@ pub fn handler(clsid: [u8; 16], outer: u64) -> Result<Com, u32> {
 pub fn kind_of(clsid: &[u8; 16]) -> Option<Kind> {
     match *clsid {
         CLSID_STDOLELINK => Some(Kind::Link),
-        CLSID_STATICDIB | CLSID_STATICMETAFILE => Some(Kind::Picture),
+        CLSID_STATICDIB | CLSID_STATICMETAFILE | CLSID_PICTURE_ENHMETAFILE => Some(Kind::Picture),
         _ => None,
     }
 }

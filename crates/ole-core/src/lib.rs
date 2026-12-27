@@ -13,7 +13,8 @@
 //! - [`moniker`]: what monikers save, and their display names;
 //! - [`path`]: what file monikers do with paths;
 //! - [`dosdate`]: MS-DOS dates and times;
-//! - [`dib`]: bitmaps as pictures of objects.
+//! - [`dib`]: bitmaps as pictures of objects;
+//! - [`picture`]: metafiles as such pictures.
 //!
 //! Compound files and property sets come from anywhere: every malformed
 //! input is an error, no length or link is followed before it is checked,
@@ -33,6 +34,7 @@ pub mod moniker;
 pub mod names;
 pub mod oleds;
 pub mod path;
+pub mod picture;
 pub mod propset;
 mod view;
 mod wire;

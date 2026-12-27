@@ -7,7 +7,8 @@
 
 DEFINE_GUID(class_source, 0x7b1f0c55, 0x0014, 0x4a6e, 0x9c, 0x02, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab);
 
-enum { DIB = 1, TEXT_BLOCK = 2, EMBEDDED = 4, LINKED = 8, NAMED = 16, METAFILE = 32, PIXELS = 64 };
+enum { DIB = 1, TEXT_BLOCK = 2, EMBEDDED = 4, LINKED = 8, NAMED = 16, METAFILE = 32, PIXELS = 64, WINDOWS_MF = 128, ENHANCED_MF = 256 };
+// METAFILE is offered and not given; WINDOWS_MF and ENHANCED_MF are given.
 
 typedef struct {
     IDataObject data;
@@ -80,6 +81,40 @@ static UNUSED int colour_in(IDataObject *d) {
     return c;
 }
 
+#ifdef M11_B_P14_METAFILES
+/// The two metafiles: 20 by 10 millimetres, the left half in a grey.
+static void half_in(HDC dc, BYTE colour) {
+    HBRUSH b = CreateSolidBrush(RGB(colour, colour, colour));
+    HGDIOBJ old = SelectObject(dc, b);
+    PatBlt(dc, 0, 0, 50, 50, PATCOPY);
+    if (old) SelectObject(dc, old);
+    DeleteObject(b);
+}
+static HMETAFILE windows_metafile(BYTE colour) {
+    HDC dc = CreateMetaFileW(NULL);
+    SetWindowOrgEx(dc, 0, 0, NULL);
+    SetWindowExtEx(dc, 100, 50, NULL);
+    half_in(dc, colour);
+    return CloseMetaFile(dc);
+}
+static HGLOBAL picture_block(LONG mm, LONG x, LONG y, HMETAFILE mf) {
+    METAFILEPICT p = {mm, x, y, mf};
+    return block_of(&p, sizeof p);
+}
+static HENHMETAFILE enhanced_metafile(BYTE colour) {
+    HDC screen = GetDC(NULL);
+    RECT frame = {0, 0, 2000, 1000};
+    HDC dc = CreateEnhMetaFileW(screen, NULL, &frame, NULL);
+    SetMapMode(dc, MM_ANISOTROPIC);
+    SetWindowExtEx(dc, 100, 50, NULL);
+    SetViewportExtEx(dc, MulDiv(2000, GetDeviceCaps(screen, HORZRES), GetDeviceCaps(screen, HORZSIZE) * 100),
+                     MulDiv(1000, GetDeviceCaps(screen, VERTRES), GetDeviceCaps(screen, VERTSIZE) * 100), NULL);
+    half_in(dc, colour);
+    ReleaseDC(NULL, screen);
+    return CloseEnhMetaFile(dc);
+}
+#endif
+
 static UNUSED IStorage *memory_storage(void) {
     ILockBytes *b = NULL;
     IStorage *s = NULL;
@@ -135,10 +170,11 @@ static int source_format(Source *s, FORMATETC *f, DWORD *tymed) {
               : f->cfFormat == cf_embedded     ? EMBEDDED
               : f->cfFormat == cf_linked       ? LINKED
               : f->cfFormat == cf_named        ? NAMED
-              : f->cfFormat == CF_METAFILEPICT ? METAFILE
+              : f->cfFormat == CF_METAFILEPICT ? s->offers & WINDOWS_MF ? WINDOWS_MF : METAFILE
+              : f->cfFormat == CF_ENHMETAFILE  ? ENHANCED_MF
               : f->cfFormat == CF_BITMAP       ? PIXELS
                                                : 0;
-    *tymed = bit == EMBEDDED ? TYMED_ISTORAGE : bit == LINKED ? TYMED_ISTREAM : bit == METAFILE ? TYMED_MFPICT : bit == PIXELS ? TYMED_GDI : TYMED_HGLOBAL;
+    *tymed = bit == EMBEDDED ? TYMED_ISTORAGE : bit == LINKED ? TYMED_ISTREAM : bit == METAFILE || bit == WINDOWS_MF ? TYMED_MFPICT : bit == ENHANCED_MF ? TYMED_ENHMF : bit == PIXELS ? TYMED_GDI : TYMED_HGLOBAL;
     return bit & s->offers;
 }
 static HRESULT WINAPI source_ask(IDataObject *i, FORMATETC *f) {
@@ -185,6 +221,12 @@ static HRESULT WINAPI source_get(IDataObject *i, FORMATETC *f, STGMEDIUM *m) {
     } else if (bit == EMBEDDED) {
         m->pstg = memory_storage();
         source_here(i, f, m);
+#ifdef M11_B_P14_METAFILES
+    } else if (bit == WINDOWS_MF) {
+        m->hMetaFilePict = picture_block(MM_ANISOTROPIC, 2000, 1000, windows_metafile(s->colour));
+    } else if (bit == ENHANCED_MF) {
+        m->hEnhMetaFile = enhanced_metafile(s->colour);
+#endif
     } else
         return DV_E_FORMATETC;
     return S_OK;

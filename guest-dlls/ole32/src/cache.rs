@@ -1,9 +1,9 @@
 //! The data cache (P14, D1319): pictures and data of an object, kept in its
 //! storage for as long as the object does not run.
 //!
-//! An entry holds the bytes of its format, a bitmap those of a `CF_DIB`.
-//! gdi32 has no functions for metafiles yet: one read from a storage is kept
-//! and saved again, and cannot be drawn.
+//! An entry holds the bytes of its format, a bitmap those of a `CF_DIB` and a
+//! metafile its records (D1414). A damaged metafile in a storage is kept and
+//! saved as it is; it is its use that fails (inferred).
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -22,6 +22,7 @@ use nt_types::{Ptr, narrow, wide};
 use ole_core::dib::{self, Dib};
 use ole_core::doc;
 use ole_core::oleds::{self, Presentation};
+use ole_core::picture;
 
 use crate::advise::{
     ADVF_DATAONSTOP, ADVF_NODATA, ADVF_ONLYONCE, ADVF_PRIMEFIRST, ADVFCACHE_ONSAVE, Stat, clear, tell,
@@ -32,19 +33,24 @@ use crate::enums::Format;
 use crate::imports::{CoTaskBlock, ProcessHeap};
 use crate::keep::Kept;
 use crate::medium::{
-    self, CF_BITMAP, CF_DIB, CF_ENHMETAFILE, CF_METAFILEPICT, GDI, HGLOBAL, ISTORAGE, ISTREAM, Medium,
+    self, CF_BITMAP, CF_DIB, CF_ENHMETAFILE, CF_METAFILEPICT, Flat, HGLOBAL, ISTORAGE, ISTREAM, Medium,
 };
+use crate::metafile::{self, Place};
 use crate::ptr::{self, GuestPtr, Monitor, addr_of};
 use crate::stamps;
 
 const READ: u32 = doc::STGM_READ | doc::STGM_SHARE_EXCLUSIVE;
-/// A static object's picture, as a bitmap file.
+/// A static object's picture, as a file.
 const CONTENTS: &str = "CONTENTS";
 /// More pictures than any object has.
 const MAX_STREAMS: u32 = 1000;
 
+/// The formats of a picture, the best first (known from Wine only): a
+/// metafile is sharp at every size.
+pub const PICTURES: [u32; 4] = [CF_METAFILEPICT, CF_ENHMETAFILE, CF_DIB, CF_BITMAP];
+
 fn is_picture(cf: u32) -> bool {
-    matches!(cf, CF_DIB | CF_BITMAP | CF_METAFILEPICT | CF_ENHMETAFILE)
+    PICTURES.contains(&cf)
 }
 
 /// One entry.
@@ -55,13 +61,13 @@ struct Node {
     view: bool,
     advf: u32,
     data: Option<Vector<u8>>,
-    /// Pixels, or as a metafile's presentation says.
+    /// Of a bitmap in pixels, of a metafile in hundredths of a millimetre.
     size: [u32; 2],
     /// Its connection with the running object, or 0.
     there: u32,
     frozen: bool,
-    /// What came while it was frozen.
-    later: Option<Vector<u8>>,
+    /// What came while it was frozen, and its format.
+    later: Option<(u32, Flat)>,
     /// Which stream of the object's own storage has data of it: what is
     /// there when the data in memory are discarded.
     stream: Option<u32>,
@@ -87,19 +93,20 @@ impl Node {
     /// Whether data of `etc` can fill it.
     fn takes(&self, etc: &FormatEtc) -> bool {
         let e = &self.format.etc;
-        let open = self.view && self.data.is_none() && matches!(u32::from(etc.cf_format), CF_BITMAP | CF_DIB);
+        let open = self.view && self.data.is_none() && is_picture(etc.cf_format.into());
         self.serves(etc) || (e.aspect, e.lindex) == (etc.aspect, etc.lindex) && open
     }
 
-    fn put(&mut self, data: Vector<u8>, size: [u32; 2]) {
+    fn put(&mut self, cf: u32, flat: Flat) {
         if self.frozen {
-            self.later = Some(data);
+            self.later = Some((cf, flat));
             return;
         }
         if self.view {
-            self.format.etc = FormatEtc { cf_format: CF_DIB as u16, tymed: HGLOBAL, ..self.format.etc };
+            let cf = if cf == CF_BITMAP { CF_DIB } else { cf };
+            self.format.etc = FormatEtc { cf_format: cf as u16, tymed: medium::natural(cf), ..self.format.etc };
         }
-        (self.data, self.size) = (Some(data), size);
+        (self.data, self.size) = (Some(flat.data), flat.size);
     }
 }
 
@@ -247,16 +254,9 @@ fn cacheable(etc: &FormatEtc) -> Result<(), u32> {
     if etc.tymed & media == 0 { Err(hr::DV_E_TYMED) } else { Ok(()) }
 }
 
-/// The size a picture's bytes say; damaged ones are not kept.
-fn size_of_data(cf: u32, data: &[u8]) -> Result<[u32; 2], u32> {
-    match cf {
-        CF_BITMAP | CF_DIB => Dib::parse(data).map(|d| [d.width, d.height]).map_err(|_| hr::DV_E_STGMEDIUM),
-        _ => Ok([0; 2]),
-    }
-}
-
-/// The formats, what else is asked for, and the target device.
-type Wanted = ([u32; 2], FormatEtc, Option<Vector<u8>>);
+/// The formats, those that are 0 left out, what else is asked for, and the
+/// target device.
+type Wanted = ([u32; 4], FormatEtc, Option<Vector<u8>>);
 
 impl Cache {
     pub fn aggregate(&self, outer: u64) {
@@ -330,8 +330,11 @@ impl Cache {
     /// The formats to ask an object for, the best first.
     fn wanted(&self, id: u32) -> Result<Wanted, u32> {
         let found = self.node(id, |n| {
-            let open = n.view && n.data.is_none();
-            let cfs = if open || n.cf() == CF_DIB { [CF_DIB, CF_BITMAP] } else { [n.cf(); 2] };
+            let cfs = match n.cf() {
+                _ if n.view && n.data.is_none() => PICTURES,
+                CF_DIB => [CF_DIB, CF_BITMAP, 0, 0],
+                cf => [cf, 0, 0, 0],
+            };
             n.format.device().map(copied).transpose().map(|d| (cfs, n.format.etc, d))
         })?;
         found.ok_or(hr::OLE_E_NOCONNECTION)?
@@ -340,8 +343,7 @@ impl Cache {
     /// Run `f` with each format entry `id` can have, until one succeeds.
     fn try_each<R>(&self, id: u32, mut f: impl FnMut(u32, &mut FormatEtc) -> Result<R, u32>) -> Result<Option<R>, u32> {
         let (cfs, etc, device) = self.wanted(id)?;
-        let count = if cfs[0] == cfs[1] { 1 } else { 2 };
-        for &cf in &cfs[..count] {
+        for cf in cfs.into_iter().filter(|&cf| cf != 0) {
             let tymed = match medium::natural(cf) {
                 HGLOBAL if cf == CF_DIB || etc.tymed == 0 => HGLOBAL,
                 HGLOBAL => etc.tymed,
@@ -364,10 +366,9 @@ impl Cache {
         Ok(true)
     }
 
-    fn fill(&self, id: u32, cf: u32, data: Vector<u8>) -> Result<(), u32> {
-        let size = size_of_data(cf, &data)?;
+    fn fill(&self, id: u32, cf: u32, data: Flat) -> Result<(), u32> {
         let aspect = self.node(id, |n| {
-            n.put(data, size);
+            n.put(cf, data);
             (n.is_picture() && !n.frozen).then_some(n.format.etc.aspect)
         })?;
         self.state(|s| s.kept.touch())?;
@@ -484,13 +485,14 @@ impl Cache {
         if let Some(i) = gone {
             let storage = self.state(|s| s.kept.storage())?.ok_or(hr::OLE_E_BLANK)?;
             let (data, size) = if self.fixed {
-                (read_contents(storage.addr())?, None)
+                let (_, flat) = read_contents(storage.addr())?;
+                (flat.data, flat.size)
             } else {
                 let b = read_picture(storage.addr(), i)?.ok_or(hr::OLE_E_BLANK)?;
                 let p = Presentation::parse(&b)?;
-                (copied(p.data)?, Some(p.extent))
+                (copied(p.data)?, p.extent)
             };
-            self.node(id, |n| (n.data, n.size) = (Some(data), size.unwrap_or(n.size)))?;
+            self.node(id, |n| (n.data, n.size) = (Some(data), size))?;
         }
         Ok(self.node(id, |n| n.data.as_deref().map(|d| f(n, d)))?.flatten())
     }
@@ -511,11 +513,8 @@ impl Cache {
         let ids = self.ids(|n| n.serves(etc) && n.format.device() == format.device())?;
         let id = *ids.first().ok_or(hr::OLE_E_BLANK)?;
         let cf = u32::from(etc.cf_format);
-        let data = self.with_data(id, |_, d| copied(d))?.ok_or(hr::OLE_E_BLANK)??;
-        match cf {
-            CF_METAFILEPICT | CF_ENHMETAFILE => Err(hr::DV_E_TYMED),
-            _ => Medium::of_bytes(&data, cf, etc.tymed),
-        }
+        let flat = self.with_data(id, |n, d| Ok::<_, u32>(Flat { data: copied(d)?, size: n.size }))?;
+        Medium::of_bytes(&flat.ok_or(hr::OLE_E_BLANK)??, cf, etc.tymed)
     }
 
     /// `QueryGetData`: `S_FALSE` without the data (D1403).
@@ -523,8 +522,7 @@ impl Cache {
         let found = self.ids(|n| n.serves(etc) && (n.data.is_some() || n.stream.is_some()))?;
         let media = match medium::natural(u32::from(etc.cf_format)) {
             HGLOBAL => HGLOBAL | ISTREAM | ISTORAGE,
-            GDI => GDI,
-            _ => 0,
+            own => own,
         };
         match found.first() {
             None => FALSE,
@@ -562,11 +560,10 @@ impl Cache {
         }
         let mut nodes = Vector::new_in(HEAP);
         if self.fixed {
-            let data = read_contents(storage)?;
-            let size = size_of_data(CF_DIB, &data).map_err(|_| hr::DV_E_CLIPFORMAT)?;
-            let etc =
-                FormatEtc { cf_format: CF_DIB as u16, aspect: 1, lindex: -1, tymed: HGLOBAL, ..Default::default() };
-            push(&mut nodes, loaded(1, Format::of(etc)?, 0, (data, size)))?;
+            let (cf, flat) = read_contents(storage)?;
+            let tymed = medium::natural(cf);
+            let etc = FormatEtc { cf_format: cf as u16, aspect: 1, lindex: -1, tymed, ..Default::default() };
+            push(&mut nodes, loaded(1, Format::of(etc)?, 0, flat))?;
         } else {
             for i in 0..MAX_STREAMS {
                 let Some(b) = read_picture(storage, i)? else { break };
@@ -609,7 +606,12 @@ impl Cache {
         }
         if self.fixed {
             let id = *ids.first().ok_or(hr::OLE_E_BLANK)?;
-            let file = self.with_data(id, |_, d| dib::to_file(&HEAP, d))?.ok_or(hr::OLE_E_BLANK)??;
+            let file = self.with_data(id, |n, d| match n.cf() {
+                CF_METAFILEPICT => picture::to_placeable(&HEAP, d, n.size),
+                CF_ENHMETAFILE => copied(d),
+                _ => dib::to_file(&HEAP, d),
+            })?;
+            let file = file.ok_or(hr::OLE_E_BLANK)??;
             stamps::put_stream(storage, CONTENTS, &file)?;
             push(&mut laid, (id, 0))?;
         } else {
@@ -705,12 +707,24 @@ fn read_picture(storage: u64, i: u32) -> Result<Option<Vector<u8>>, u32> {
     }
 }
 
-fn read_contents(storage: u64) -> Result<Vector<u8>, u32> {
+/// A static object's picture and its format, which its first bytes tell. The
+/// file of an enhanced metafile is one as `CopyEnhMetaFile` writes it
+/// (inferred; Learn has only the other two, at `OleSave`).
+fn read_contents(storage: u64) -> Result<(u32, Flat), u32> {
     let s = stamps::open_stream(storage, CONTENTS, READ)?;
-    dib::from_file(&HEAP, &stamps::read_rest(s.addr())?).map_err(|_| hr::DV_E_CLIPFORMAT)
+    let file = stamps::read_rest(s.addr())?;
+    let read = || match picture::kind_of(&file).ok_or(hr::DV_E_CLIPFORMAT)? {
+        picture::Kind::Bitmap => Ok((CF_DIB, Flat::of(CF_DIB, dib::from_file(&HEAP, &file)?)?)),
+        picture::Kind::Placeable => {
+            let (wmf, size) = picture::from_placeable(&file)?;
+            Ok((CF_METAFILEPICT, Flat { data: copied(wmf)?, size }))
+        }
+        picture::Kind::Enhanced => Ok((CF_ENHMETAFILE, Flat { data: copied(&file)?, size: picture::frame(&file)? })),
+    };
+    read().map_err(|e: u32| if e == hr::E_OUTOFMEMORY { e } else { hr::DV_E_CLIPFORMAT })
 }
 
-fn loaded(id: u32, format: Format, advf: u32, (data, size): (Vector<u8>, [u32; 2])) -> Node {
+fn loaded(id: u32, format: Format, advf: u32, Flat { data, size }: Flat) -> Node {
     let stream = Some(id - 1);
     Node { id, format, view: false, advf, data: Some(data), size, there: 0, frozen: false, later: None, stream }
 }
@@ -729,9 +743,10 @@ fn node_of(i: u32, p: &Presentation<'_>) -> Result<Node, u32> {
     let etc =
         FormatEtc { cf_format, aspect: p.aspect, lindex: p.lindex, tymed: medium::natural(cf), ..Default::default() };
     if cf == CF_DIB && !p.data.is_empty() {
-        size_of_data(cf, p.data).map_err(|_| hr::DV_E_CLIPFORMAT)?;
+        Dib::parse(p.data).map_err(|_| hr::DV_E_CLIPFORMAT)?;
     }
-    let mut n = loaded(i + 1, Format::with_device(etc, device.transpose()?), p.advf, (copied(p.data)?, p.extent));
+    let flat = Flat { data: copied(p.data)?, size: p.extent };
+    let mut n = loaded(i + 1, Format::with_device(etc, device.transpose()?), p.advf, flat);
     if p.data.is_empty() {
         // An entry nothing filled; a metafile's stands for any picture.
         (n.data, n.stream, n.view) = (None, None, cf == CF_METAFILEPICT);
@@ -858,19 +873,23 @@ fn whole(lindex: i32) -> Result<(), u32> {
 
 interface! {
     ViewVt: IViewObject2Vtbl for Cache[3] {
-        fn draw(s, aspect: u32, lindex: i32, _more: P, _ptd: P, _target: P, dc: P, bounds: P, _window: P, _continue: P, _n: P) {
+        fn draw(s, aspect: u32, lindex: i32, _more: P, _ptd: P, _target: P, dc: P, bounds: P, window: P, go_on: P, state: P) {
             whole(lindex)?;
             let id = s.shown(aspect)?;
             if bounds == 0 || dc == 0 {
                 return Err(hr::E_INVALIDARG);
             }
             let to = GuestPtr::<[i32; 4]>::new(bounds).read();
+            // Before a metafile is played, and not between its records. Learn's
+            // DRAW_E_ABORT is in no header; E_ABORT is inferred.
+            let metafile = s.node(id, |n| n.cf() != CF_DIB && n.cf() != CF_BITMAP)? == Some(true);
+            if metafile && go_on != 0 && ptr::call1(go_on, state) as u32 == 0 {
+                return Err(hr::E_ABORT);
+            }
+            let window = (window != 0).then(|| GuestPtr::<[i32; 4]>::new(window).read());
             s.with_data(id, |n, d| match n.cf() {
                 CF_DIB | CF_BITMAP => medium::draw_dib(dc, to, d),
-                _ => {
-                    crate::dragdrop::log(b"ole32: a metafile of an object was not drawn: gdi32 cannot play it");
-                    Err(hr::VIEW_E_DRAW)
-                }
+                cf => metafile::draw(d, n.size, cf, &Place { dc, to, window }),
             })?
             .ok_or(hr::OLE_E_BLANK)??;
             OK
@@ -899,9 +918,8 @@ interface! {
             if was == Some(true) { Ok(VIEW_S_ALREADY_FROZEN) } else { OK }
         }
         fn unfreeze(s, key: u32) {
-            let later = s.node(key, |n| core::mem::take(&mut n.frozen).then(|| (n.cf(), n.later.take())))?.flatten();
-            let (cf, data) = later.ok_or(hr::OLE_E_NOCONNECTION)?;
-            if let Some(d) = data {
+            let later = s.node(key, |n| core::mem::take(&mut n.frozen).then(|| n.later.take()))?.flatten();
+            if let Some((cf, d)) = later.ok_or(hr::OLE_E_NOCONNECTION)? {
                 s.fill(key, cf, d)?;
             }
             OK
@@ -1081,7 +1099,7 @@ interface! {
                 let running = cache.state(|s| s.source != 0)?;
                 let hears = |n: &Node| matches!(kind_of(n.advf), UPDFCACHE_NORMALCACHE | UPDFCACHE_ONSTOPCACHE);
                 for id in cache.ids(|n| running && hears(n) && n.takes(&e))? {
-                    cache.fill(id, cf, copied(&data)?)?;
+                    cache.fill(id, cf, data.try_clone()?)?;
                     cache.node(id, |n| if n.advf & ADVF_ONLYONCE != 0 { n.there = 0 })?;
                 }
             }

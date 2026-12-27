@@ -108,9 +108,12 @@ OleCreateLinkToFileEx
 OleCreateStaticFromData
 OleDoAutoConvert
 OleDraw
+OleGetIconOfClass
+OleGetIconOfFile
 OleIsRunning
 OleLoad
 OleLockRunning
+OleMetafilePictFromIconAndLabel
 OleNoteObjectVisible
 OleQueryCreateFromData
 OleQueryLinkFromData

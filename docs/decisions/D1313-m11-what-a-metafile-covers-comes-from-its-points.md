@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1414
 - **Superseded by:** —
 
 On a metafile's DC a shape's bounds are computed from its points and its pen. Nothing is rasterised, because such a DC has no pixels. A picture in 0.01 mm can have millions of them: a polygon of 400 000 points took more than 100 seconds to record, and a damaged EMF played into another took half a minute.

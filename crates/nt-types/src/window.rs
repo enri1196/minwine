@@ -2156,7 +2156,8 @@ pub mod clipboard {
     /// Did the opener change the clipboard (CloseClipboard publishes)?
     pub const CHANGED: u64 = 21;
     /// `[format, record*]`: a format's data as it is: slot 0 is 1 (slot 1
-    /// a handle), 2 delayed, 0 otherwise.
+    /// a handle), 2 delayed, 3 (slot 1 a handle) made from another format, 0
+    /// otherwise.
     pub const PEEK: u64 = 22;
     /// Start a new offer for other clients.
     pub const SNAPSHOT_RESET: u64 = 23;
@@ -2205,7 +2206,7 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 16, no_padding, plain)]
     /// [`clipboard::PEEK`]'s answer (D706): `kind` 0 none, 1 a handle, 2
-    /// delayed. Written whole by runtime `clipboard.rs`; read by user32
+    /// delayed, 3 a handle made from another format (D1414). Written whole by runtime `clipboard.rs`; read by user32
     /// `clipboard.rs` (CloseClipboard's snapshot, `native_render`). Before:
     /// a `[u64; 2]` on each side.
     #[repr(C)]

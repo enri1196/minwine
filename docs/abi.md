@@ -3182,6 +3182,10 @@ Guest-visible details:
   GlobalFree when the clipboard releases them, and makes the synthesized
   text formats (CF_TEXT, CF_OEMTEXT, CF_UNICODETEXT, CF_LOCALE) as new
   movable globals at their first request.
+- **Metafiles** (D1414): CF_ENHMETAFILE and CF_METAFILEPICT are each made
+  from the other in the same way, and user32 frees both with the metafile in
+  them. Selector 22 (`[format, record*]`) therefore answers 3 and the handle
+  for a format that was made from another one.
 - **Code page 437** converts in kernelbase (CP_OEMCP), for CF_OEMTEXT.
 - **Other clients** (D383): selectors 21 to 30 build the offer
   (CHANGED, PEEK, SNAPSHOT_RESET, SNAPSHOT_ADD), read another client's

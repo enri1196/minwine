@@ -3,6 +3,7 @@
 //! freed and converted here, and the owner's messages are sent from here.
 
 use crate::imports::{self as k, GlobalBlock, HeapBlock};
+use crate::meta::{self, CF_ENHMETAFILE, CF_METAFILEPICT};
 use crate::proc;
 use crate::ptr::GuestPtr;
 use crate::{SendMessageW, call, call_e, ptr};
@@ -16,12 +17,10 @@ const WM_DRAWCLIPBOARD: u32 = 0x308;
 const WM_CHANGECBCHAIN: u32 = 0x30D;
 const GMEM_MOVEABLE: u32 = 2;
 const GMEM_INVALID_HANDLE: u32 = 0x8000;
-const CF_METAFILEPICT: u32 = 3;
 const CF_BITMAP: u32 = 2;
 const CF_OEMTEXT: u32 = 7;
 const CF_PALETTE: u32 = 9;
 const CF_UNICODETEXT: u32 = 13;
-const CF_ENHMETAFILE: u32 = 14;
 const CF_LOCALE: u32 = 16;
 const CP_ACP: u32 = 0;
 const CP_OEMCP: u32 = 1;
@@ -128,6 +127,12 @@ pub extern "system" fn CloseClipboard() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn EmptyClipboard() -> u32 {
     let prev = call_e(op::CLIPBOARD, &[cb::OWNER]).0;
+    // Which of the handles are metafiles.
+    let metafiles = [CF_METAFILEPICT, CF_ENHMETAFILE].map(|f| {
+        let mut r = ClipboardPeek::default();
+        call_e(op::CLIPBOARD, &[cb::PEEK, u64::from(f), ptr::addr_of(&mut r)]);
+        (f, r.handle)
+    });
     let mut buf = [0u64; 64];
     let (n, e) = call_e(op::CLIPBOARD, &[cb::EMPTY, ptr::addr_of(&mut buf), 64]);
     if e != 0 {
@@ -138,7 +143,10 @@ pub extern "system" fn EmptyClipboard() -> u32 {
         SendMessageW(nt_types::narrow(prev), WM_DESTROYCLIPBOARD, 0, 0);
     }
     for &h in &buf[..(n as usize).min(64)] {
-        free_global(h);
+        match metafiles.iter().find(|(_, m)| *m == h) {
+            Some((f, _)) => meta::free(*f, h),
+            None => free_global(h),
+        }
     }
     1
 }
@@ -164,8 +172,10 @@ pub extern "system" fn SetClipboardData(format: u32, h: SPtr) -> u64 {
         ptr::set_last_error(e);
         return 0;
     }
-    if !gdi_format(format) {
-        free_global(old);
+    match format {
+        CF_METAFILEPICT | CF_ENHMETAFILE if old != 0 => meta::free(format, old),
+        _ if gdi_format(format) => {}
+        _ => free_global(old),
     }
     if h != 0 {
         ptr::set_last_error(0);
@@ -303,11 +313,15 @@ pub extern "system" fn GetClipboardData(format: u32) -> u64 {
                 let _ = g.into_raw();
             }
             _ => {
-                let Some(h) = convert(format, r.first as u32, r.second) else { return 0 };
-                call_e(op::CLIPBOARD, &[cb::STORE_SYNTH, u64::from(format), h.addr()]);
-                ptr::set_last_error(0);
+                let h = match format {
+                    CF_METAFILEPICT | CF_ENHMETAFILE => meta::converted(format, r.second),
+                    _ => convert(format, r.first as u32, r.second).map(GlobalBlock::into_raw),
+                };
+                let Some(h) = h else { return 0 };
                 // The clipboard's: freed when emptied or replaced.
-                return h.into_raw();
+                call_e(op::CLIPBOARD, &[cb::STORE_SYNTH, u64::from(format), h]);
+                ptr::set_last_error(0);
+                return h;
             }
         }
     }

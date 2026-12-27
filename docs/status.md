@@ -2663,10 +2663,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   pointer, anti, composite and object reference monikers, `MkParseDisplayName`, bind contexts, the
   process's running object table; the clipboard with delayed data, shared menus and accelerators;
   OLE's registry functions; call contexts, cancellation and message filters; advise holders, the
-  data cache, the default handler, links, static bitmaps and `OleCreate*`, `OleLoad` and `OleSave`.
-  Objects of servers in other processes stay unloaded (`REGDB_E_CLASSNOTREG`), OLE data on the
-  clipboard and running objects are seen within their process only, and metafile pictures
-  are kept but not drawn until gdi32 has metafiles.
+  data cache, the default handler, links, static pictures and `OleCreate*`, `OleLoad` and `OleSave`.
+  Objects of servers in other processes stay unloaded (`REGDB_E_CLASSNOTREG`), and OLE data on the
+  clipboard and running objects are seen within their process only. Windows and enhanced metafiles
+  (D1414) are copied, cached, drawn, saved and loaded, make static objects, and are the pictures of
+  icons with a label (`OleGetIconOfClass`, `OleGetIconOfFile`, `OleMetafilePictFromIconAndLabel`).
 - kernel32's computer names, error report and old program functions (P07, D1305), in both widths:
   a program may name the computer for its prefix, from the next start on, and give it alternate
   names; blocks, files, metadata and processes for error reports, and the recovery callback, are

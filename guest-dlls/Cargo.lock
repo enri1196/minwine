@@ -1286,6 +1286,7 @@ name = "ole-core"
 version = "0.0.1"
 dependencies = [
  "com",
+ "metafile",
  "nt-types",
  "rtl",
 ]

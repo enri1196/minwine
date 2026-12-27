@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1278 entries: 1265 active, 13 superseded.
+1279 entries: 1266 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1278,13 +1278,13 @@ is in `claude.md`, section "Decisions".
 | D1309 | CryptoAPI keys, ciphers, blobs, signatures and key containers, and the MD4 and MD5 helpers (amends D738, D747, D904) | active | M11 | D1405 | — | [D1309-cryptoapi-keys-ciphers-containers-and-hash-helpers.md](D1309-cryptoapi-keys-ciphers-containers-and-hash-helpers.md) |
 | D1310 | M11: gdi32's regions, paths, curves, palettes, bitmaps and fonts | active | M11 | D1404 | — | [D1310-m11-gdi32-regions-paths-curves-palettes-bitmaps-and-fonts.md](D1310-m11-gdi32-regions-paths-curves-palettes-bitmaps-and-fonts.md) |
 | D1312 | M11: gdi32's metafiles, colour spaces and print jobs (amends D385, D438) | active | M11 | D1313 | — | [D1312-m11-gdi32-metafiles-colour-spaces-and-print-jobs.md](D1312-m11-gdi32-metafiles-colour-spaces-and-print-jobs.md) |
-| D1313 | M11: what a metafile covers comes from its points (amends D1312) | active | M11 | — | — | [D1313-m11-what-a-metafile-covers-comes-from-its-points.md](D1313-m11-what-a-metafile-covers-comes-from-its-points.md) |
+| D1313 | M11: what a metafile covers comes from its points (amends D1312) | active | M11 | D1414 | — | [D1313-m11-what-a-metafile-covers-comes-from-its-points.md](D1313-m11-what-a-metafile-covers-comes-from-its-points.md) |
 | D1314 | M11: user32's MDI, layered windows, directory lists and small state calls | active | M11 | D1315, D1317 | — | [D1314-m11-user32-mdi-layered-windows-directory-lists-and-small-state-calls.md](D1314-m11-user32-mdi-layered-windows-directory-lists-and-small-state-calls.md) |
 | D1315 | M11: user32 corrections after the review of MDI and the directory lists | active | M11 | — | — | [D1315-m11-user32-corrections-after-the-review-of-mdi-and-the-directory-lists.md](D1315-m11-user32-corrections-after-the-review-of-mdi-and-the-directory-lists.md) |
 | D1316 | M11: Dynamic Data Exchange, WinEvents and shell hook windows | active | M11 | D1410 | — | [D1316-m11-dynamic-data-exchange-winevents-and-shell-hook-windows.md](D1316-m11-dynamic-data-exchange-winevents-and-shell-hook-windows.md) |
 | D1317 | M11: window stations, desktops, pointer and touch functions and the shell window | active | M11 | — | — | [D1317-m11-window-stations-desktops-pointers-and-the-shell-window.md](D1317-m11-window-stations-desktops-pointers-and-the-shell-window.md) |
 | D1318 | ole32's structured storage and property sets | active | M11 | D1403 | — | [D1318-ole32-structured-storage-and-property-sets.md](D1318-ole32-structured-storage-and-property-sets.md) |
-| D1319 | ole32's monikers, clipboard and embedding | active | M11 | D1403 | — | [D1319-ole32-monikers-clipboard-and-embedding.md](D1319-ole32-monikers-clipboard-and-embedding.md) |
+| D1319 | ole32's monikers, clipboard and embedding | active | M11 | D1403, D1414 | — | [D1319-ole32-monikers-clipboard-and-embedding.md](D1319-ole32-monikers-clipboard-and-embedding.md) |
 | D1322 | msvcrt's text functions share ucrtbase's bodies, in the crate crt-text | active | M11 | D1323, D1328, D1329, D1402 | — | [D1322-msvcrt-s-text-functions-share-ucrtbase-s-bodies-in-the-crate-crt-text.md](D1322-msvcrt-s-text-functions-share-ucrtbase-s-bodies-in-the-crate-crt-text.md) |
 | D1323 | msvcrt's text functions tested, and what the tests corrected | active | M11 | D1402 | — | [D1323-msvcrt-s-text-functions-tested-and-what-the-tests-corrected.md](D1323-msvcrt-s-text-functions-tested-and-what-the-tests-corrected.md) |
 | D1324 | shlwapi's functions for programs | active | M11 | — | — | [D1324-shlwapi-s-functions-for-programs.md](D1324-shlwapi-s-functions-for-programs.md) |
@@ -1303,5 +1303,6 @@ is in `claude.md`, section "Decisions".
 | D1411 | Attaching, letting go and the end of a debuggee | active | M11 | — | — | [D1411-attaching-letting-go-and-the-end-of-a-debuggee.md](D1411-attaching-letting-go-and-the-end-of-a-debuggee.md) |
 | D1412 | Programs open only the serial ports the user gives the prefix (amends D1305) | active | M11 | — | — | [D1412-programs-open-only-the-serial-ports-the-user-gives-the-prefix.md](D1412-programs-open-only-the-serial-ports-the-user-gives-the-prefix.md) |
 | D1413 | M11: review of volumes, DOS devices, LZ files and backup streams | active | M11 | — | — | [D1413-m11-review-of-volumes-dos-devices-lz-files-and-backup-streams.md](D1413-m11-review-of-volumes-dos-devices-lz-files-and-backup-streams.md) |
+| D1414 | Metafiles in ole32 | active | M11 | — | — | [D1414-metafiles-in-ole32.md](D1414-metafiles-in-ole32.md) |
 
 <!-- index:end -->

@@ -6,7 +6,7 @@
 use crate::draw::extent;
 use crate::imports as k;
 use crate::ptr::{self, GuestFn, GuestPtr};
-use nt_types::abi::{Bitmap, BitmapInfoHeader, Rect};
+use nt_types::abi::{Bitmap, BitmapInfoHeader, MetafilePict, Rect};
 use nt_types::window::{self as op, cursor as c, gdi_dc as d, gdi_text as t};
 use nt_types::{Ptr, SPtr, narrow, wide_s};
 
@@ -292,4 +292,93 @@ fn icon(a: &[u64]) -> (u64, u32) {
             .and_then(|r| if r == 0 { None } else { blt(h, to, black.hdc, from, SRCINVERT) })
     };
     (ok.unwrap_or(0).into(), 0)
+}
+
+// ------------------------------------------------------------ on the clipboard
+
+/// The clipboard's formats for metafiles; both are gdi32's handles, the first
+/// one's in a global block (D1414).
+pub const CF_METAFILEPICT: u32 = 3;
+pub const CF_ENHMETAFILE: u32 = 14;
+
+type GetBits = extern "system" fn(SPtr, u32, Ptr) -> u32;
+type SetBits = extern "system" fn(u32, Ptr) -> SPtr;
+type Delete = extern "system" fn(SPtr) -> u32;
+
+/// The metafile in a `CF_METAFILEPICT` block.
+fn pict_of(h: u64) -> Option<MetafilePict> {
+    let p = k::GlobalLock(h);
+    if p == 0 {
+        return None;
+    }
+    let whole = k::GlobalSize(h) >= size_of::<MetafilePict>() as u64;
+    let pict = whole.then(|| GuestPtr::<MetafilePict>::new(p).read());
+    k::GlobalUnlock(h);
+    pict
+}
+
+/// Free the metafile `h` that the clipboard had as `format`.
+pub fn free(format: u32, h: u64) {
+    let (name, mf): (&[u8], _) = if format == CF_ENHMETAFILE {
+        (b"DeleteEnhMetaFile\0", narrow(h))
+    } else {
+        let mf = pict_of(h).map_or(0, |p| p.metafile);
+        drop(k::GlobalBlock::from_raw(h));
+        (b"DeleteMetaFile\0", mf)
+    };
+    if mf != 0
+        && let Some(f) = gdi32::<Delete>(name)
+    {
+        f.call((mf,));
+    }
+}
+
+/// What `get` puts into a buffer, which says how much it is without one.
+fn filled(get: impl Fn(u32, Ptr) -> u32) -> Option<(k::HeapBlock, u32)> {
+    let n = get(0, 0);
+    let b = crate::proc::buf(n.into()).filter(|_| n != 0)?;
+    (get(n, narrow(b.addr())) == n).then_some((b, n))
+}
+
+/// The metafile `source` in the other of the two formats, `to`.
+pub fn converted(to: u32, source: u64) -> Option<u64> {
+    if to == CF_ENHMETAFILE {
+        type FromWindows = extern "system" fn(u32, Ptr, SPtr, Ptr) -> SPtr;
+        let mut pict = pict_of(source)?;
+        let get = gdi32::<GetBits>(b"GetMetaFileBitsEx\0")?;
+        let (b, n) = filled(|n, at| get.call((pict.metafile, n, at)))?;
+        let set = gdi32::<FromWindows>(b"SetWinMetaFileBits\0")?;
+        let h = set.call((n, narrow(b.addr()), 0, narrow(ptr::addr_of(&mut pict))));
+        return Some(wide_s(h)).filter(|&h| h != 0);
+    }
+    type ToWindows = extern "system" fn(SPtr, u32, Ptr, i32, SPtr) -> u32;
+    const MM_ANISOTROPIC: i32 = 8;
+    // An ENHMETAHEADER up to its frame, in 0.01 mm.
+    let mut head = [0i32; 10];
+    let size = size_of_val(&head) as u32;
+    let get = gdi32::<GetBits>(b"GetEnhMetaFileHeader\0")?;
+    if get.call((narrow(source), size, narrow(ptr::addr_of(&mut head)))) != size {
+        return None;
+    }
+    let get = gdi32::<ToWindows>(b"GetWinMetaFileBits\0")?;
+    let dc = crate::GetDC(0);
+    let bits = filled(|n, at| get.call((narrow(source), n, at, MM_ANISOTROPIC, narrow(dc))));
+    crate::ReleaseDC(0, narrow(dc));
+    let (b, n) = bits?;
+    let mf = gdi32::<SetBits>(b"SetMetaFileBitsEx\0")?.call((n, narrow(b.addr())));
+    if wide_s(mf) == 0 {
+        return None;
+    }
+    let [left, top, right, bottom] = [head[6], head[7], head[8], head[9]];
+    let (width, height) = (right.wrapping_sub(left), bottom.wrapping_sub(top));
+    let pict = MetafilePict { mapping: MM_ANISOTROPIC, width, height, metafile: mf, ..Default::default() };
+    let block = k::GlobalBlock::with_flags(2, size_of::<MetafilePict>() as u64);
+    let p = block.as_ref().map_or(0, |b| k::GlobalLock(b.addr()));
+    let Some(block) = block.filter(|_| p != 0) else {
+        gdi32::<Delete>(b"DeleteMetaFile\0")?.call((mf,));
+        return None;
+    };
+    GuestPtr::<MetafilePict>::new(p).write(pict);
+    k::GlobalUnlock(block.addr());
+    Some(block.into_raw())
 }

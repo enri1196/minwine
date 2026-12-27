@@ -18134,7 +18134,7 @@ ole32.dll	CreateAntiMoniker	later	M11	tested	POST	post-M9	broad-api-p14-m11-post
 ole32.dll	CreateBindCtx	later	M11	tested	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
 ole32.dll	CreateClassMoniker	later	M11	tested	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
 ole32.dll	CreateDataAdviseHolder	later	M11	tested	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
-ole32.dll	CreateDataCache	later	M11	partial	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
+ole32.dll	CreateDataCache	later	M11	tested	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
 ole32.dll	CreateErrorInfo	later	M9	partial	T21	M9	com-apartments-factories	com
 ole32.dll	CreateFileMoniker	later	M11	tested	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
 ole32.dll	CreateGenericComposite	later	M11	tested	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
@@ -18387,13 +18387,13 @@ ole32.dll	OleCreateStaticFromData	later	M11	partial	POST	post-M9	broad-api-p14-m
 ole32.dll	OleDestroyMenuDescriptor	later	M11	tested	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
 ole32.dll	OleDoAutoConvert	later	M11	tested	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
 ole32.dll	OleDraw	later	M11	tested	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
-ole32.dll	OleDuplicateData	later	M11	partial	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
+ole32.dll	OleDuplicateData	later	M11	tested	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
 ole32.dll	OleFlushClipboard	later	M11	partial	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
 ole32.dll	OleGetAutoConvert	later	M11	tested	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
 ole32.dll	OleGetClipboard	later	M11	partial	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
 ole32.dll	OleGetClipboardWithEnterpriseInfo	later	later	missing	POST	post-M9	com-unowned-post-m9	com-rest
-ole32.dll	OleGetIconOfClass	later	M11	missing	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
-ole32.dll	OleGetIconOfFile	later	M11	missing	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
+ole32.dll	OleGetIconOfClass	later	M11	tested	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
+ole32.dll	OleGetIconOfFile	later	M11	tested	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
 ole32.dll	OleGetPackageClipboardOwner	later	later	missing	POST	post-M9	com-unowned-post-m9	com-rest
 ole32.dll	OleIconToCursorExt	later	later	missing	POST	post-M9	com-unowned-post-m9	com-rest
 ole32.dll	OleInitialize	later	M9	partial	T21	M9	com-apartments-factories	com
@@ -18406,7 +18406,7 @@ ole32.dll	OleLoadPictureExt	later	later	missing	POST	post-M9	com-unowned-post-m9
 ole32.dll	OleLoadPictureFileExt	later	later	missing	POST	post-M9	com-unowned-post-m9	com-rest
 ole32.dll	OleLoadPicturePathExt	later	later	missing	POST	post-M9	com-unowned-post-m9	com-rest
 ole32.dll	OleLockRunning	later	M11	tested	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
-ole32.dll	OleMetafilePictFromIconAndLabel	later	M11	missing	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
+ole32.dll	OleMetafilePictFromIconAndLabel	later	M11	tested	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
 ole32.dll	OleNoteObjectVisible	later	M11	tested	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
 ole32.dll	OleQueryCreateFromData	later	M11	tested	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
 ole32.dll	OleQueryLinkFromData	later	M11	tested	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
@@ -18442,7 +18442,7 @@ ole32.dll	ReadStorageProperties	later	M11	missing	POST	post-M9	broad-api-p14-m11
 ole32.dll	ReadStringStream	later	M11	partial	POST	post-M9	broad-api-p14-m11-post-m9	m11-breadth-p14-ole32
 ole32.dll	RegisterActiveObjectExt	later	later	missing	POST	post-M9	com-unowned-post-m9	com-rest
 ole32.dll	RegisterDragDrop	later	M9	partial	T21	M9	com-apartments-factories	com
-ole32.dll	ReleaseStgMedium	later	M9	partial	T21	M9	com-apartments-factories	com
+ole32.dll	ReleaseStgMedium	later	M9	tested	T21	M9	com-apartments-factories	com
 ole32.dll	RevokeActiveObjectExt	later	later	missing	POST	post-M9	com-unowned-post-m9	com-rest
 ole32.dll	RevokeDragDrop	later	M9	partial	T21	M9	com-apartments-factories	com
 ole32.dll	RoGetAgileReference	later	later	missing	POST	post-M9	com-unowned-post-m9	com-rest

@@ -90,7 +90,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | ncrypt.dll | 150 | 0 | 0 | 2 | 0 | 148 | 0 | 0.0% |
 | normaliz.dll | 5 | 0 | 0 | 0 | 0 | 5 | 0 | 0.0% |
 | ntdsapi.dll | 123 | 2 | 0 | 1 | 0 | 120 | 0 | 1.6% |
-| ole32.dll | 530 | 79 | 2 | 111 | 0 | 338 | 0 | 14.9% |
+| ole32.dll | 530 | 85 | 2 | 108 | 0 | 335 | 0 | 16.0% |
 | oleaut32.dll | 412 | 3 | 0 | 33 | 0 | 376 | 0 | 0.7% |
 | opengl32.dll | 368 | 0 | 0 | 0 | 0 | 368 | 0 | 0.0% |
 | powrprof.dll | 141 | 0 | 0 | 1 | 0 | 140 | 0 | 0.0% |
@@ -128,16 +128,16 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14692 | 2638 | 160 | 2232 | 120 | 9542 | 666 | 18.0% |
+| **total** | 14692 | 2644 | 160 | 2229 | 120 | 9539 | 666 | 18.0% |
 
 ### Later tier by target milestone
 
 | target | planned | tested | implemented | partial | stub | missing |
 |---|---:|---:|---:|---:|---:|---:|
 | M8 | 165 | 129 | 6 | 30 | 0 | 0 |
-| M9 | 1337 | 335 | 107 | 895 | 0 | 0 |
+| M9 | 1337 | 336 | 107 | 894 | 0 | 0 |
 | M10 | 110 | 36 | 1 | 58 | 15 | 0 |
-| M11 | 3318 | 1799 | 23 | 947 | 80 | 469 |
+| M11 | 3318 | 1804 | 23 | 945 | 80 | 466 |
 | later | 9090 | 339 | 23 | 302 | 25 | 8401 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 666 | 0 | 0 | 0 | 0 | 666 |

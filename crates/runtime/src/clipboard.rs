@@ -335,6 +335,7 @@ impl<H: Host> Runtime<H> {
                 let (kind, handle) = match d {
                     Some(Data::Handle(h)) => (1, h),
                     Some(Data::Delayed) => (2, 0),
+                    Some(Data::Synth(Some(h))) => (3, h),
                     _ => (0, 0),
                 };
                 self.mem.write_pod(GuestPtr::new(a[2]), &ClipboardPeek { kind, handle }).map_err(|_| BAD_POINTER)?;
