@@ -77,13 +77,13 @@ fn ecvt_fcvt_s(
     fraction: bool,
 ) -> i32 {
     if buf.is_null() || size == 0 || size > isize::MAX as usize || to.is_missing() {
-        return invalid::fail_in(st, EINVAL);
+        return invalid::fail_late(st, EINVAL);
     }
     let (out, n, dec, neg) = cvt(st, value, count, fraction);
     if n + 1 > size {
         // Inferred: a buffer too small for the digits is emptied, `ERANGE`.
         buf.write(0);
-        return invalid::fail_with(st, ERANGE, ERANGE);
+        return invalid::fail_late_with(st, ERANGE, ERANGE);
     }
     put_cvt(buf, &out[..n], dec, neg, to);
     0
@@ -143,24 +143,20 @@ pub fn gcvt_in(st: impl Runtime, value: f64, digits: i32, buf: GuestPtr<u8>) -> 
     buf
 }
 
-/// As many digits as the buffer has bytes, or more, are `ERANGE` in msvcrt (native
-/// run 52106714478, D1418).
-pub fn gcvt_s_in<R: Runtime>(st: R, buf: GuestPtr<u8>, size: usize, value: f64, digits: i32) -> i32 {
-    if buf.is_null() || size == 0 {
-        return invalid::fail_in(st, EINVAL);
+/// As many digits as the buffer has bytes, or more, are `ERANGE` (native runs
+/// 52106714478, D1418, and C11). The handler finds the old `errno`.
+pub fn gcvt_s_in(st: impl Runtime, buf: GuestPtr<u8>, size: usize, value: f64, digits: i32) -> i32 {
+    if buf.is_null() || size == 0 || digits < 0 {
+        return invalid::fail_late(st, EINVAL);
     }
-    if R::LEGACY && digits >= 0 && digits as usize >= size {
+    if digits as usize >= size {
         buf.write(0);
-        errno::set_in(st, ERANGE);
-        return ERANGE;
-    }
-    if digits < 0 || digits as usize >= size {
-        return invalid::fail_in(st, EINVAL);
+        return invalid::fail_late_with(st, ERANGE, ERANGE);
     }
     let (out, n) = gcvt_text(st, value, digits);
     if n + 1 > size {
         buf.write(0);
-        return invalid::fail_with(st, ERANGE, ERANGE);
+        return invalid::fail_late_with(st, ERANGE, ERANGE);
     }
     put_text(buf, &out[..n]);
     0

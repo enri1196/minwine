@@ -15,14 +15,14 @@ use nt_types::abi::FileTime;
 
 use crt::abi::{Timeb32, Timeb64, Timespec32, Timespec64};
 use crt::calendar::{Tm, Zone};
+use crt_text::invalid;
 use crt_text::locale::LocalePtr;
 use guest_common::ptr::{self, GuestPtr};
 // The cores this DLL shares with msvcrt.dll (D1322, D1329).
 pub(crate) use crt_text::clock::*;
 pub(crate) use crt_text::time::*;
 
-use crate::errno::{self, EINVAL, ERANGE, State};
-use crate::invalid;
+use crate::errno::{EINVAL, ERANGE, State};
 
 /// `__time64_t _time64(__time64_t *destTime)`
 #[unsafe(no_mangle)]
@@ -289,8 +289,8 @@ fn get_tzname_in(st: State, ret: GuestPtr<usize>, buf: GuestPtr<u8>, size: usize
         return 0;
     }
     if need > size {
+        // `errno` stays (native run C11).
         buf.write(0);
-        errno::set_in(st, ERANGE);
         return ERANGE;
     }
     ptr::write_bytes(buf, name);

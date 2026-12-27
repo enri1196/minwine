@@ -10,6 +10,7 @@ use core::sync::atomic::{AtomicI32, Ordering};
 
 use crt::abi::StdExceptionData;
 use crt::allocation::HEAP_MAXREQ;
+use crt_text::invalid;
 use crt_text::memory::{HeapInfo, expand_in, heapchk, heapwalk_in, msize_in};
 use guest_common::atomic::Atomic;
 use guest_common::field;
@@ -23,7 +24,6 @@ use crate::imports::{
     GetProcessHeap, RtlAllocateHeap, RtlFreeHeap, RtlInterlockedFlushSList, RtlInterlockedPushEntrySList,
     RtlReAllocateHeap, RtlSizeHeap,
 };
-use crate::invalid;
 
 /// `HEAP_ZERO_MEMORY`.
 const ZERO: u32 = 0x8;

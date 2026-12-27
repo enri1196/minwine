@@ -730,11 +730,11 @@ pub fn mbsrev_in(st: impl Crt, s: GuestPtr<u8>, locale: LocalePtr) -> GuestPtr<u
 }
 
 /// `_mbslwr` and `_mbsupr` (Learn): each single-byte character through
-/// the `LC_CTYPE` locale's `tolower` or `toupper`, in place; NULL is the
-/// invalid parameter, NULL with `EINVAL`.
+/// the `LC_CTYPE` locale's `tolower` or `toupper`, in place; NULL gives NULL, no
+/// invalid parameter (native run C11 for `_mbslwr`; Learn has one).
 pub fn mb_case(st: impl Crt, s: GuestPtr<u8>, upper: bool, locale: LocalePtr) -> GuestPtr<u8> {
     if s.is_null() {
-        return invalid::fail_in(st, GuestPtr::null());
+        return s;
     }
     mbs::map_case(&mut GuestBytes(s), strlen(s), lead_of(st, locale), |b| case_of(st, locale, b, upper));
     s

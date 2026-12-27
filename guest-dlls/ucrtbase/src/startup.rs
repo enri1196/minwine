@@ -11,6 +11,7 @@ use crt_text::block::Block;
 // argv and the environment, which this DLL shares with msvcrt.dll (D1329).
 pub(crate) use crt_text::environ::*;
 use crt_text::initterm::{self, Initializer, InitializerE};
+use crt_text::invalid;
 use crt_text::lock::{Held, hold};
 use crt_text::math::MathErr;
 use crt_text::names::{CP_ACP, MAX_PATH, NameUnit, narrow_text, searchenv_s_at};
@@ -24,7 +25,6 @@ use guest_common::sync::CriticalSectionStorage;
 use crate::errno::{self, EINVAL, ENOMEM, State};
 use crate::heap;
 use crate::imports::{GetCommandLineA, GetCommandLineW, HeapBlock, RtlInitializeCriticalSection};
-use crate::invalid;
 
 static APP_TYPE: AtomicI32 = AtomicI32::new(0);
 /// `_fmode` of each CRT state ([`State::index`]). The OS state's is

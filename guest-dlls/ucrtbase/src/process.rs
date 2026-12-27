@@ -198,6 +198,20 @@ twin! {
     _cwait, _o__cwait => cwait_in(termstat: GuestPtr<i32>, h: Handle, action: i32) -> isize
 }
 
+// ------------------------------------------------------ the interpreter
+
+twin! {
+    /// `int system(const char *command)`: the twin has the OS state's errno and
+    /// environment tables, whose narrow one is the startup snapshot (D154, D676
+    /// item 3).
+    system, _o_system => run_system(command: GuestPtr<u8>) -> i32
+}
+
+twin! {
+    /// `int _wsystem(const wchar_t *command)`: the twin as [`_o_system`].
+    _wsystem, _o__wsystem => run_system(command: GuestPtr<u16>) -> i32
+}
+
 // ------------------------------------------------- _pipe, _popen, _pclose
 
 twin! {

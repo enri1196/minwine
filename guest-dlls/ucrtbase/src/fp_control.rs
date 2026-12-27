@@ -1,16 +1,16 @@
 //! Documented control/status exports (D135): the SSE unit's, on x86 the x87
 //! unit's as well (D1150).
 use crt::abi::FEnv;
-use guest_common::ptr::{self, GuestPtr};
+use crt_text::invalid;
+use guest_common::ptr::GuestPtr;
 use guest_common::{field, intrinsics};
-use nt_types::Ptr;
 
-use crate::errno::Ptd;
+use crate::errno::{self, EINVAL, Ptd, State};
 
 fn change(value: u32, mask: u32, preserve_denormal_exception: bool) -> Option<u32> {
     let result = intrinsics::control_fp(value, mask, preserve_denormal_exception);
     if result.is_none() {
-        crate::invalid::fail(());
+        invalid::fail_in(State::App, ());
     }
     result
 }
@@ -25,23 +25,26 @@ pub extern "C" fn _controlfp(value: u32, mask: u32) -> u32 {
     change(value, mask, true).unwrap_or_else(intrinsics::control_word)
 }
 
-/// Are `bits` ones `_controlfp_s` may change? On x64 [`change`] refuses the
+/// Are `bits` ones `_controlfp_s` may change? On x64 the unit refuses the
 /// rest itself; the x86 `_controlfp` ignores them, but not this one.
 fn allowed(bits: u32) -> bool {
     !cfg!(target_arch = "x86") || bits & !crt::math::control::x87::ALL == 0
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn _controlfp_s(current: Ptr, value: u32, mask: u32) -> i32 {
-    let current = nt_types::wide(current);
-    if !allowed(value & mask) {
-        return crate::invalid::fail(crate::errno::EINVAL);
-    }
-    let Some(word) = change(value, mask, true) else { return crate::errno::EINVAL };
-    if current != 0 {
-        ptr::write_u32(current, word);
+fn controlfp_s_in(st: State, current: GuestPtr<u32>, value: u32, mask: u32) -> i32 {
+    let word = if allowed(value & mask) { intrinsics::control_fp(value, mask, true) } else { None };
+    let Some(word) = word else { return invalid::fail_in(st, EINVAL) };
+    if !current.is_null() {
+        current.write(word);
     }
     0
+}
+
+twin! {
+    /// `errno_t _controlfp_s(unsigned int *currentControl, unsigned int newControl,
+    /// unsigned int mask)`: the twin changes the same word, the thread's, and reports
+    /// in the OS state (D154).
+    _controlfp_s, _o__controlfp_s => controlfp_s_in(current: GuestPtr<u32>, value: u32, mask: u32) -> i32
 }
 
 #[unsafe(no_mangle)]
@@ -92,53 +95,31 @@ pub extern "C" fn __fpe_flt_rounds() -> i32 {
 
 /// The writable last floating-point signal code belongs to the current CRT/thread.
 #[unsafe(no_mangle)]
-pub extern "C" fn __fpecode() -> u64 {
-    field!(crate::errno::ptd(), Ptd.fpecode).addr()
+pub extern "C" fn __fpecode() -> GuestPtr<i32> {
+    field!(errno::ptd(), Ptd.fpecode)
 }
 
-/// D154 OS-state twin: controls remain hardware/thread state, while invalid
-/// parameter reporting belongs to the OS-mode CRT state explicitly.
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__controlfp_s(current: Ptr, value: u32, mask: u32) -> i32 {
-    let current = nt_types::wide(current);
-    let word = if allowed(value & mask) { intrinsics::control_fp(value, mask, true) } else { None };
-    let Some(word) = word else {
-        crate::invalid::parameter_for(crate::errno::State::Os);
-        crate::errno::set_in(crate::errno::State::Os, crate::errno::EINVAL);
-        return crate::errno::EINVAL;
-    };
-    if current != 0 {
-        ptr::write_u32(current, word);
-    }
-    0
-}
-
-fn store_environment(pointer: u64, raw: u32) {
+fn store_environment(environment: GuestPtr<FEnv>, raw: u32) {
     let [fe_ctl, fe_stat] = crt::math::private_environment::encode(raw);
-    let environment = GuestPtr::<FEnv>::new(pointer);
     field!(environment, FEnv.fe_ctl).write(fe_ctl);
     field!(environment, FEnv.fe_stat).write(fe_stat);
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn fegetenv(environment: Ptr) -> i32 {
-    let environment = nt_types::wide(environment);
+pub extern "C" fn fegetenv(environment: GuestPtr<FEnv>) -> i32 {
     store_environment(environment, intrinsics::mxcsr());
     0
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn fesetenv(environment: Ptr) -> i32 {
-    let environment = nt_types::wide(environment);
-    let environment = GuestPtr::<FEnv>::new(environment);
+pub extern "C" fn fesetenv(environment: GuestPtr<FEnv>) -> i32 {
     let encoded = [field!(environment, FEnv.fe_ctl).read(), field!(environment, FEnv.fe_stat).read()];
     let Some((control, status)) = crt::math::private_environment::decode(encoded) else { return 1 };
     i32::from(!intrinsics::restore_fp_environment(control, status))
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn feholdexcept(environment: Ptr) -> i32 {
-    let environment = nt_types::wide(environment);
+pub extern "C" fn feholdexcept(environment: GuestPtr<FEnv>) -> i32 {
     let raw = intrinsics::mxcsr();
     store_environment(environment, raw);
     let control = crt::math::control::word(raw) | crt::math::control::EXCEPTIONS;
@@ -146,16 +127,14 @@ pub extern "C" fn feholdexcept(environment: Ptr) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn fegetexceptflag(flags: Ptr, selected: i32) -> i32 {
-    let flags = nt_types::wide(flags);
-    ptr::write_u32(flags, intrinsics::status_word() & selected as u32 & 31);
+pub extern "C" fn fegetexceptflag(flags: GuestPtr<u32>, selected: i32) -> i32 {
+    flags.write(intrinsics::status_word() & selected as u32 & 31);
     0
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn fesetexceptflag(flags: Ptr, selected: i32) -> i32 {
-    let flags = nt_types::wide(flags);
-    intrinsics::set_exception_flags(ptr::read_u32(flags), selected as u32);
+pub extern "C" fn fesetexceptflag(flags: GuestPtr<u32>, selected: i32) -> i32 {
+    intrinsics::set_exception_flags(flags.read(), selected as u32);
     0
 }
 
@@ -183,20 +162,19 @@ pub extern "C" fn _set_FMA3_enable(_enable: i32) -> i32 {
 /// and reports it; a NULL leaves its unit alone. 1 for success.
 #[cfg(target_arch = "x86")]
 #[unsafe(no_mangle)]
-pub extern "C" fn __control87_2(value: u32, mask: u32, x86: Ptr, sse: Ptr) -> i32 {
+pub extern "C" fn __control87_2(value: u32, mask: u32, x86: GuestPtr<u32>, sse: GuestPtr<u32>) -> i32 {
     use crt::math::control::x87;
-    let (x86, sse) = (nt_types::wide(x86), nt_types::wide(sse));
     let (old_x87, old_sse) = (intrinsics::x87::control(), intrinsics::mxcsr());
     let _ = intrinsics::control_fp(value, mask, false);
-    if x86 == 0 {
+    if x86.is_null() {
         intrinsics::x87::load_control(old_x87);
     } else {
-        ptr::write_u32(x86, x87::word(intrinsics::x87::control()));
+        x86.write(x87::word(intrinsics::x87::control()));
     }
-    if sse == 0 {
+    if sse.is_null() {
         load_sse(old_sse);
     } else {
-        ptr::write_u32(sse, crt::math::control::word(intrinsics::mxcsr()));
+        sse.write(crt::math::control::word(intrinsics::mxcsr()));
     }
     1
 }
@@ -214,13 +192,12 @@ fn load_sse(mxcsr: u32) {
 /// a NULL not asked for.
 #[cfg(target_arch = "x86")]
 #[unsafe(no_mangle)]
-pub extern "C" fn _statusfp2(x86: Ptr, sse: Ptr) {
-    let (x86, sse) = (nt_types::wide(x86), nt_types::wide(sse));
-    if x86 != 0 {
-        ptr::write_u32(x86, crt::math::control::status(intrinsics::x87::status().into()));
+pub extern "C" fn _statusfp2(x86: GuestPtr<u32>, sse: GuestPtr<u32>) {
+    if !x86.is_null() {
+        x86.write(crt::math::control::status(intrinsics::x87::status().into()));
     }
-    if sse != 0 {
-        ptr::write_u32(sse, crt::math::control::status(intrinsics::mxcsr()));
+    if !sse.is_null() {
+        sse.write(crt::math::control::status(intrinsics::mxcsr()));
     }
 }
 

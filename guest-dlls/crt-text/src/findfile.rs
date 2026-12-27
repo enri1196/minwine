@@ -122,18 +122,15 @@ fn fill<D: FindData>(st: impl Crt, out: GuestPtr<D>, data: &mut Win32FindDataW) 
     D::Name::store(file_codepage_in(st), to.ptr(), to.len(), name)
 }
 
-/// Learn's `errno` for a failed search, in `st`: no match is `ENOENT`.
+/// Learn's `errno` for a failed search, in `st`: no match is `ENOENT`. `_doserrno` stays
+/// (native run C11).
 fn search_error(st: impl Crt) {
-    let e = GetLastError();
-    st.os_error(e);
-    errno::set_in(
-        st,
-        match e {
-            2 | 3 | 18 => ENOENT,
-            8 => ENOMEM,
-            _ => EINVAL,
-        },
-    );
+    let e = match GetLastError() {
+        2 | 3 | 18 => ENOENT,
+        8 => ENOMEM,
+        _ => EINVAL,
+    };
+    errno::set_in(st, e);
 }
 
 /// The `intptr_t` that a search's handle is to the program; -1 is none.
@@ -160,7 +157,7 @@ pub fn find_first<D: FindData>(st: impl Crt, spec: GuestPtr<D::Name>, out: Guest
 
 /// `_findnext*` filling `out` (D893).
 pub fn find_next<D: FindData>(st: impl Crt, handle: SearchHandle, out: GuestPtr<D>) -> i32 {
-    if out.is_null() || handle == -1 {
+    if out.is_null() || matches!(handle, 0 | -1) {
         return invalid::fail_in(st, -1);
     }
     let mut data = Win32FindDataW::default();

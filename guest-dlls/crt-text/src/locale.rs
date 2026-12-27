@@ -436,6 +436,10 @@ pub fn wcsrtombs_in(
 }
 
 pub fn mbrlen_in(st: impl Crt, src: GuestPtr<u8>, n: usize, ps: GuestPtr<MbState>) -> usize {
+    // No bytes are no character (native run C11; `mbrtowc` has -2 for them).
+    if n == 0 {
+        return 0;
+    }
     mbrtowc_at(st, GuestPtr::null(), src, n, state_at(ps, &MBRLEN_STATE))
 }
 

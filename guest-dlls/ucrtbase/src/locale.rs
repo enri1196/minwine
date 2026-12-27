@@ -7,6 +7,7 @@ use crt::locale::{LconvGeneration, Locale, State};
 use crt::secure::{EILSEQ, EINVAL, Pending, Step, utf8_step};
 // The cores this DLL shares with msvcrt.dll (D1322).
 use crt_text::block::Block;
+use crt_text::invalid;
 pub(crate) use crt_text::locale::*;
 use crt_text::lock;
 use guest_common::atomic::Atomic;
@@ -73,7 +74,7 @@ fn configure_in(st: errno::State, kind: i32) -> i32 {
             slot.write(1);
         }
         2 | -1 => slot.write(2),
-        _ => return crate::invalid::fail_in(st, -1),
+        _ => return invalid::fail_in(st, -1),
     }
     if kind != 0 && (if kind == 1 { 1 } else { 2 }) != old {
         refresh_lconv_in(st, generation_of(st).current());
@@ -113,7 +114,7 @@ twin! {
 /// The handler runs without the lock: it is the program's.
 fn setlocale_in(st: errno::State, category: i32, name: GuestPtr<u8>) -> GuestPtr<u8> {
     if !(0..=5).contains(&category) {
-        return crate::invalid::fail_in(st, GuestPtr::null());
+        return invalid::fail_in(st, GuestPtr::null());
     }
     let _held = lock::hold(&LOCALE_LOCK);
     if name.is_null() { query(st, category) } else { set(st, category, crate::ptr::cstr(name)) }

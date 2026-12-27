@@ -4,6 +4,7 @@
 use core::ffi::c_void;
 
 use crt::sort;
+use crt_text::invalid;
 use crt_text::search::{
     Compare, CompareWith, bsearch_in, bsearch_s_in, lfind_in, lfind_s_in, lsearch_in, lsearch_s_in, qsort_in,
     qsort_s_in,
@@ -12,7 +13,6 @@ use crt_text::stdio;
 use guest_common::ptr::{FnPtr, GuestPtr};
 
 use crate::errno::{self, ENOMEM, State};
-use crate::invalid;
 
 fn rand_in(st: State) -> i32 {
     let slot = st.rand();
@@ -220,7 +220,7 @@ pub extern "C" fn _set_error_mode(mode: i32) -> i32 {
     match mode {
         0..=OUT_TO_MSGBOX => ERROR_MODE.swap(mode, core::sync::atomic::Ordering::Relaxed),
         REPORT_ERRMODE => ERROR_MODE.load(core::sync::atomic::Ordering::Relaxed),
-        _ => crate::invalid::fail_in(State::App, -1),
+        _ => invalid::fail_in(State::App, -1),
     }
 }
 

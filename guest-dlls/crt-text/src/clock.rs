@@ -131,13 +131,15 @@ impl Time for i64 {
     }
 }
 
-/// The time at `src`, or `None` where the plain functions have an invalid
-/// parameter: NULL, or a time before 1970.
+/// The time at `src`; `None`, an invalid parameter, for NULL.
 fn time_at<T: Time>(src: GuestPtr<T>) -> Option<i64> {
-    if src.is_null() {
-        return None;
-    }
-    Some(src.read().seconds()).filter(|&t| t >= 0)
+    (!src.is_null()).then(|| src.read().seconds())
+}
+
+/// `t` in UTC, back to 1970's start in the zone farthest east: from 12 hours before 1970
+/// (native runs 52106714478 and C11 show -1 and -5; the limit is inferred; D1418).
+fn utc(t: i64) -> Option<Tm> {
+    if (-HALF_DAY..0).contains(&t) { Some(calendar::breakdown(t)) } else { calendar::gmtime(t) }
 }
 
 /// What `_ftime*` reports, in `st`: the UTC time, its milliseconds, the
@@ -235,7 +237,8 @@ pub fn getsystime_in(st: impl Runtime, tp: GuestPtr<Tm>) -> u32 {
 /// or fields no `SYSTEMTIME` holds, is an invalid parameter (inferred).
 pub fn setsystime_in(st: impl Runtime, tp: GuestPtr<Tm>, ms: u32) -> u32 {
     if tp.is_null() {
-        return invalid::fail_in(st, EINVAL as u32);
+        // Windows passes it on, and that refuses it (native run C11).
+        return ERROR_INVALID_PARAMETER;
     }
     let t = tp.read();
     let field = |v: i32| u16::try_from(v).ok();
@@ -260,13 +263,10 @@ pub fn setsystime_in(st: impl Runtime, tp: GuestPtr<Tm>, ms: u32) -> u32 {
         milliseconds: milliseconds as _,
         weekday: 0,
     });
-    if SetLocalTime(GuestPtr::of(&mut s)) != 0 {
-        return 0;
-    }
-    let e = GetLastError();
-    st.os_error(e);
-    e
+    if SetLocalTime(GuestPtr::of(&mut s)) != 0 { 0 } else { GetLastError() }
 }
+
+const ERROR_INVALID_PARAMETER: u32 = 87;
 
 /// The room of a name, its NUL included.
 const NAME_LEN: usize = 64;
@@ -506,8 +506,8 @@ fn convert_s<T: Time>(st: impl Runtime, dst: GuestPtr<Tm>, src: GuestPtr<T>, f: 
 }
 
 /// The plain conversions: the thread's `tm`, or NULL with `EINVAL` (a NULL
-/// or negative time is an invalid parameter; a time past year 3000 is not),
-/// in `st` (D154): `st`'s own `tm` of the thread (D888, r1
+/// is an invalid parameter; a time before 1970, native run C11, or past year 3000 is
+/// not), in `st` (D154): `st`'s own `tm` of the thread (D888, r1
 /// `buffers-gmtime-*`) and its errors.
 fn convert_in<T: Time>(st: impl Runtime, src: GuestPtr<T>, f: impl FnOnce(i64) -> Option<Tm>) -> GuestPtr<Tm> {
     let Some(t) = time_at(src) else { return invalid::fail_in(st, GuestPtr::null()) };
@@ -524,23 +524,13 @@ fn convert_in<T: Time>(st: impl Runtime, src: GuestPtr<T>, f: impl FnOnce(i64) -
     }
 }
 
-/// `_gmtime64` and `_gmtime32`. msvcrt converts a time shortly before 1970 too
-/// (native run 52106714478 shows it for -1; that the limit is 12 hours, the
-/// widest zone's, is inferred; D1418).
-pub fn gmtime_in<R: Runtime, T: Time>(st: R, src: GuestPtr<T>) -> GuestPtr<Tm> {
-    if R::LEGACY && !src.is_null() {
-        let t = src.read().seconds();
-        if (-HALF_DAY..0).contains(&t) {
-            let out = st.tm_buf();
-            out.write(calendar::breakdown(t));
-            return out;
-        }
-    }
-    convert_in(st, src, calendar::gmtime)
+/// `_gmtime64` and `_gmtime32`
+pub fn gmtime_in<T: Time>(st: impl Runtime, src: GuestPtr<T>) -> GuestPtr<Tm> {
+    convert_in(st, src, utc)
 }
 
 pub fn gmtime_s_in<T: Time>(st: impl Runtime, dst: GuestPtr<Tm>, src: GuestPtr<T>) -> i32 {
-    convert_s(st, dst, src, calendar::gmtime)
+    convert_s(st, dst, src, utc)
 }
 
 pub fn localtime_in<T: Time>(st: impl Runtime, src: GuestPtr<T>) -> GuestPtr<Tm> {
@@ -579,7 +569,9 @@ pub fn mktime64_in(st: impl Runtime, tm: GuestPtr<Tm>) -> i64 {
 
 pub fn difftime64_in(st: impl Runtime, end: i64, start: i64) -> f64 {
     if end < 0 || start < 0 {
-        return invalid::fail_in(st, 0.0);
+        // No invalid parameter (native run C11).
+        errno::set_in(st, EINVAL);
+        return 0.0;
     }
     (end - start) as f64
 }
@@ -612,10 +604,10 @@ fn ctime_tm<T: Time>(st: impl Runtime, t: i64) -> Option<Tm> {
 
 /// `_ctime64_s`, `_ctime32_s` and their wide forms (D893), Learn's error
 /// table: a NULL buffer or a size of 0 is `EINVAL` with the buffer
-/// untouched; a size below 26, a NULL or a negative time `EINVAL` with an
-/// empty string; all through the invalid-parameter handler. A time past
-/// the width's range is `EINVAL` with an empty string and no handler
-/// (inferred, as `_localtime64_s`).
+/// untouched; a size below 26 or a NULL time `EINVAL` with an empty string;
+/// all through the invalid-parameter handler. A time before 1970 (native run
+/// C11) or past the width's range is `EINVAL` with an empty string and no
+/// handler (that inferred, as `_localtime64_s`).
 pub fn ctime_s_in<U: Unit, T: Time>(st: impl Runtime, out: GuestPtr<U>, n: usize, src: GuestPtr<T>) -> i32 {
     if out.is_null() || n == 0 {
         return invalid::fail_in(st, EINVAL);
@@ -633,8 +625,8 @@ pub fn ctime_s_in<U: Unit, T: Time>(st: impl Runtime, out: GuestPtr<U>, n: usize
 }
 
 /// The local time at `src` in the thread's `tm`, for `_ctime32` and the wide
-/// forms (D893). A NULL or negative time is an invalid parameter (NULL,
-/// `EINVAL`); past the width's range NULL with `EINVAL`, no handler.
+/// forms (D893). A NULL time is an invalid parameter (NULL, `EINVAL`); one before
+/// 1970 (native run C11) or past the width's range NULL with `EINVAL`, no handler.
 fn ctime_tm_buf<T: Time>(st: impl Runtime, src: GuestPtr<T>) -> GuestPtr<Tm> {
     let Some(t) = time_at(src) else { return invalid::fail_in(st, GuestPtr::null()) };
     let Some(tm) = ctime_tm::<T>(st, t) else {
@@ -858,9 +850,9 @@ pub fn mkgmtime64_in(st: impl Runtime, tm: GuestPtr<Tm>) -> i64 {
 
 /// `_ctime64` (D796), Learn "ctime, ...": `asctime(_localtime64(sourceTime))`,
 /// so it shares the thread's `tm` with `gmtime` and `localtime` and its text
-/// buffer with `asctime`. A NULL or negative time is an invalid parameter
-/// (NULL, `EINVAL`); a time past 23:59:59 December 31, 3000 UTC is NULL with
-/// `EINVAL` without the handler, as `_localtime64` reports it.
+/// buffer with `asctime`. A NULL time is an invalid parameter (NULL, `EINVAL`); one
+/// before 1970 or past 23:59:59 December 31, 3000 UTC is NULL with `EINVAL`
+/// without the handler, as `_localtime64` reports it.
 pub fn ctime64_in(st: impl Runtime, src: GuestPtr<i64>) -> GuestPtr<u8> {
     let tm = localtime_in(st, src);
     if tm.is_null() { GuestPtr::null() } else { asctime_in(st, tm) }

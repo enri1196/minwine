@@ -2,12 +2,13 @@
 //! argument calls [`parameter`]: the thread's handler if it has one, else
 //! the process handler (`_set_invalid_parameter_handler`). Without either,
 //! the process ends with `__fastfail(FAST_FAIL_INVALID_ARG)`, as UCRT's
-//! default does. If a handler returns, the function fails with `EINVAL`.
+//! default does. If a handler returns, the function fails with `EINVAL`
+//! ([`crt_text::invalid`]).
 
 use guest_common::atomic::Atomic;
 use guest_common::ptr::{FnPtr, GuestPtr};
 
-use crate::errno::{self, State};
+use crate::errno::State;
 use crate::ptr::fastfail;
 
 /// `FAST_FAIL_INVALID_ARG`.
@@ -102,16 +103,4 @@ pub extern "C" fn _invoke_watson(
     _reserved: usize,
 ) -> ! {
     fastfail(FAST_FAIL_INVALID_ARG)
-}
-
-/// Fail an argument check: report, set `EINVAL`, and give `ret`.
-pub fn fail<T>(ret: T) -> T {
-    fail_in(State::App, ret)
-}
-
-/// [`fail`] in `state`: its handler and its `errno` (D154).
-pub fn fail_in<T>(state: State, ret: T) -> T {
-    parameter_for(state);
-    errno::set_in(state, errno::EINVAL);
-    ret
 }

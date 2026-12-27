@@ -1,10 +1,22 @@
 //! Exact math export adapters (D123). Algorithms live in safe crt::math.
 
-use crate::errno::{Ptd, State};
+use core::ffi::c_void;
+
+use crate::errno::{Ptd, State, Workspace};
+use crt::abi::FpieeeRecord;
+use crt::math::fpieee::{self, FORMAT_FP32, Source};
 use crt::math::{Error, Format, Function};
-use guest_common::ptr::GuestPtr;
-use guest_common::{intrinsics, ptr};
-use nt_types::Ptr;
+use crt_text::invalid;
+use crt_text::math::Float;
+use guest_common::ptr::{FnPtr, GuestPtr};
+use guest_common::{field, intrinsics};
+#[cfg(not(target_arch = "x86"))]
+use nt_types::abi::Context;
+#[cfg(target_arch = "x86")]
+use nt_types::abi::Context32 as Context;
+use nt_types::abi::{ExceptionPointers, XmmSaveArea32};
+
+use crate::ptr::cstr;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn scalbn(x: f64, exponent: i32) -> f64 {
@@ -554,42 +566,39 @@ pub extern "C" fn _fpclassf(x: f32) -> i32 {
     crt::math::fpclass(Format::Binary32, u64::from(x.to_bits()))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn remquo(x: f64, y: f64, output: Ptr) -> f64 {
-    let output = nt_types::wide(output);
-    if output == 0 {
-        return crate::invalid::fail_in(crate::errno::State::App, 0.0);
+/// `remquo`: the remainder of `x` over `y`, the quotient's low bits at
+/// `quotient`. NULL is an invalid parameter.
+fn remquo_in<T: Float>(st: State, x: T, y: T, quotient: GuestPtr<i32>, name: &[u8]) -> T {
+    if quotient.is_null() {
+        return invalid::fail_in(st, T::of(0));
     }
-    let outcome = guest_common::math::evaluate(Format::Binary64, Function::Remquo, [x.to_bits(), y.to_bits(), 0], 0);
-    ptr::write_u32(output, outcome.integer as u32);
-    // Use the existing error/handler boundary for the scalar return.
-    f64::from_bits(run(Format::Binary64, Function::Remquo, [x.to_bits(), y.to_bits(), 0], 0, b"remquo\0"))
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn remquof(x: f32, y: f32, output: Ptr) -> f32 {
-    let output = nt_types::wide(output);
-    if output == 0 {
-        return crate::invalid::fail_in(crate::errno::State::App, 0.0);
-    }
-    let args = [u64::from(x.to_bits()), u64::from(y.to_bits()), 0];
-    let outcome = guest_common::math::evaluate(Format::Binary32, Function::Remquo, args, 0);
-    ptr::write_u32(output, outcome.integer as u32);
-    f32::from_bits(run(Format::Binary32, Function::Remquo, args, 0, b"remquof\0") as u32)
+    let args = [x.bits(), y.bits(), 0];
+    quotient.write(guest_common::math::evaluate(T::FORMAT, Function::Remquo, args, 0).integer as i32);
+    // The error and its report go with the remainder.
+    T::of(run_in(T::FORMAT, Function::Remquo, args, 0, name, st))
 }
 
-fn construct_nan(format: Format, tag: u64) -> u64 {
-    let token = if tag == 0 { &[][..] } else { ptr::bytes(tag, ptr::strlen(tag)) };
-    crt::math::nan_payload(format, token)
+#[unsafe(no_mangle)]
+pub extern "C" fn remquo(x: f64, y: f64, quotient: GuestPtr<i32>) -> f64 {
+    remquo_in(State::App, x, y, quotient, b"remquo\0")
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn nan(tag: Ptr) -> f64 {
-    let tag = nt_types::wide(tag);
-    f64::from_bits(construct_nan(Format::Binary64, tag))
+pub extern "C" fn remquof(x: f32, y: f32, quotient: GuestPtr<i32>) -> f32 {
+    remquo_in(State::App, x, y, quotient, b"remquof\0")
+}
+
+/// The NaN whose payload `tag` spells; NULL is the empty string.
+fn nan_in<T: Float>(tag: GuestPtr<u8>) -> T {
+    let token = if tag.is_null() { &[][..] } else { cstr(tag) };
+    T::of(crt::math::nan_payload(T::FORMAT, token))
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn nanf(tag: Ptr) -> f32 {
-    let tag = nt_types::wide(tag);
-    f32::from_bits(construct_nan(Format::Binary32, tag) as u32)
+pub extern "C" fn nan(tag: GuestPtr<u8>) -> f64 {
+    nan_in(tag)
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn nanf(tag: GuestPtr<u8>) -> f32 {
+    nan_in(tag)
 }
 
 #[unsafe(no_mangle)]
