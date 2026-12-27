@@ -15,6 +15,11 @@ use crate::store::Name;
 /// program that calls while it holds its heap (`HeapLock`) would wait for the
 /// store, and the store's owner for the heap, for ever. So the heap comes first,
 /// and nobody waits for a store of this process with the heap.
+///
+/// Nor may the holder wait for a lock under which others use the heap: ntdll
+/// allocates with the PEB's lock (environment variables, the current
+/// directory), and the loader with its own. Names, folders and DLLs are looked
+/// up before it.
 pub struct HeldHeap(());
 
 impl HeldHeap {

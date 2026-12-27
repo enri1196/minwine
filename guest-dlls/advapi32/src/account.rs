@@ -28,6 +28,7 @@ const RID_NONE: u32 = 513;
 const MAX_NAME: usize = 256;
 
 /// A name in UTF-16 units.
+#[derive(Clone)]
 pub(crate) struct Name {
     units: [u16; MAX_NAME],
     len: usize,
@@ -141,34 +142,58 @@ fn same(a: &[u16], b: &[u16]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(&x, &y)| fold(x) == fold(y))
 }
 
-/// The account named `name`: a well-known one, the user (alone or after
-/// the computer's name) or the computer (the machine's domain). Observed:
-/// `.\user` finds nothing.
+/// The names the machine's own accounts have. The user's is an environment
+/// variable, whose lock (the PEB's) others hold while they allocate: so what
+/// works on a store takes the names before the store, which has the heap
+/// ([`HeldHeap`](crate::exclusive::HeldHeap), D1421).
+pub(crate) struct Names {
+    computer: Option<Name>,
+    user: Option<Name>,
+}
+
+impl Names {
+    pub(crate) fn now() -> Names {
+        Names { computer: computer(), user: user_name() }
+    }
+
+    /// The account named `name`, as [`account_of_name`] finds it. No lock is
+    /// taken here.
+    pub(crate) fn find(&self, name: &[u16]) -> Option<Found> {
+        well_known(name).or_else(|| self.own(name))
+    }
+
+    /// The user (alone or after the computer's name) or the computer (the
+    /// machine's domain).
+    fn own(&self, name: &[u16]) -> Option<Found> {
+        let computer = self.computer.as_ref()?;
+        let (domain, account) = match name.iter().position(|&c| c == u16::from(b'\\')) {
+            Some(i) => (Some(&name[..i]), &name[i + 1..]),
+            None => (None, name),
+        };
+        if domain.is_some_and(|d| !same(d, computer.as_slice())) {
+            return None;
+        }
+        let user = self.user.as_ref()?;
+        let found = |name: &Name, use_, sid| Found { domain: computer.clone(), name: name.clone(), use_, sid };
+        if same(account, user.as_slice()) {
+            return Some(found(user, rtl::account::USE_USER, current_user()?));
+        }
+        if domain.is_none() && same(account, computer.as_slice()) {
+            return Some(found(computer, rtl::account::USE_DOMAIN, machine_domain()?));
+        }
+        None
+    }
+}
+
+fn well_known(name: &[u16]) -> Option<Found> {
+    let (sid, a) = rtl::account::by_name(name)?;
+    Some(Found { domain: Name::from_str(a.domain), name: Name::from_str(a.name), use_: a.use_, sid })
+}
+
+/// The account named `name`: a well-known one, or one of the machine's
+/// [`Names`]. Observed: `.\user` finds nothing.
 pub(crate) fn account_of_name(name: &[u16]) -> Option<Found> {
-    if let Some((s, a)) = rtl::account::by_name(name) {
-        return Some(Found { domain: Name::from_str(a.domain), name: Name::from_str(a.name), use_: a.use_, sid: s });
-    }
-    let comp = computer()?;
-    let (domain, account) = match name.iter().position(|&c| c == u16::from(b'\\')) {
-        Some(i) => (Some(&name[..i]), &name[i + 1..]),
-        None => (None, name),
-    };
-    if domain.is_some_and(|d| !same(d, comp.as_slice())) {
-        return None;
-    }
-    let user = user_name()?;
-    if same(account, user.as_slice()) {
-        return Some(Found { domain: computer()?, name: user, use_: rtl::account::USE_USER, sid: current_user()? });
-    }
-    if domain.is_none() && same(account, comp.as_slice()) {
-        return Some(Found {
-            domain: computer()?,
-            name: computer()?,
-            use_: rtl::account::USE_DOMAIN,
-            sid: machine_domain()?,
-        });
-    }
-    None
+    well_known(name).or_else(|| Names::now().own(name))
 }
 
 /// A buffer of the program's for a text, and its size in characters.

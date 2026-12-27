@@ -11,7 +11,7 @@ use super::{
     CIRCULAR_DEPENDENCY, DUPLICATE_SERVICE_NAME, INVALID_SERVICE_ACCOUNT, SERVICE_DOES_NOT_EXIST,
     SERVICE_MARKED_FOR_DELETE, Service,
 };
-use crate::account;
+use crate::account::Names;
 use crate::error::Win32;
 use crate::exclusive::Exclusive;
 use crate::handle::HKey;
@@ -238,10 +238,10 @@ pub fn unique(all: &[Entry], name: &[u16], display: &[u16]) -> Result<(), Win32>
 }
 
 /// Does the account a service is to run in exist? `.\name` is a user of
-/// this computer (Learn).
-pub fn check_account(ty: u32, name: &[u16]) -> Result<(), Win32> {
+/// this computer (Learn). `names` were read before the database was locked.
+pub fn check_account(ty: u32, name: &[u16], names: &Names) -> Result<(), Win32> {
     let own = b".\\".map(u16::from);
-    let known = || account::account_of_name(name.strip_prefix(&own).unwrap_or(name)).is_some();
+    let known = || names.find(name.strip_prefix(&own).unwrap_or(name)).is_some();
     if scm::is_driver(ty) || scm::account(name) != Account::Other || known() {
         Ok(())
     } else {

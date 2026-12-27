@@ -25,6 +25,7 @@
 #include <ntsecapi.h>
 #include <wincred.h>
 #include <winsvc.h>
+#include <lmcons.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -1152,6 +1153,21 @@ static void run_part(const char *name) {
     failures += code != 0;
 }
 
+/// Do the `n` threads end within 20 s? If not, the process ends here.
+static void none_waits(int n, const HANDLE *t, const char *what) {
+    if (WaitForMultipleObjects(n, t, TRUE, 20000) != WAIT_TIMEOUT) {
+        for (int i = 0; i < n; i++) CloseHandle(t[i]);
+        check(1, what);
+        return;
+    }
+    // Nothing that may need the heap: another thread has it.
+    char line[80] = "check ";
+    DWORD written;
+    lstrcatA(line, what), lstrcatA(line, " no\n");
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), line, lstrlenA(line), &written, NULL);
+    TerminateProcess(GetCurrentProcess(), 1);
+}
+
 /// A thread calls `held` again and again, another one with the heap locked: does
 /// neither wait for the other for ever?
 static void (*held)(void);
@@ -1171,17 +1187,7 @@ static DWORD WINAPI with_heap(void *unused) {
 static void beside_heap(void (*f)(void), const char *what) {
     held = other = f, stop = 0;
     HANDLE t[2] = {CreateThread(NULL, 0, repeat, NULL, 0, NULL), CreateThread(NULL, 0, with_heap, NULL, 0, NULL)};
-    if (WaitForMultipleObjects(2, t, TRUE, 20000) != WAIT_TIMEOUT) {
-        CloseHandle(t[0]), CloseHandle(t[1]);
-        check(1, what);
-        return;
-    }
-    // Nothing that may need the heap: another thread has it.
-    char line[80] = "check ";
-    DWORD n;
-    lstrcatA(line, what), lstrcatA(line, " no\n");
-    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), line, lstrlenA(line), &n, NULL);
-    TerminateProcess(GetCurrentProcess(), 1);
+    none_waits(2, t, what);
 }
 
 static void make_and_delete(void) {
@@ -1210,6 +1216,94 @@ static void eventlog_held_heap(void) {
     DeregisterEventSource(heap_source);
 }
 
+/// The process's environment and current directory, which have a lock of their
+/// own: a call that looks a name up there must not have anything meanwhile that
+/// these need.
+static DWORD WINAPI environment(void *which) {
+    WCHAR text[MAX_PATH];
+    while (!stop) switch ((INT_PTR)which) {
+        case 0:
+        case 1: GetEnvironmentVariableW(L"USERNAME", text, MAX_PATH); break;
+        case 2:
+            ExpandEnvironmentStringsW(L"%USERNAME%", text, MAX_PATH);
+            SetEnvironmentVariableW(L"M11_RACE", text);
+            break;
+        default:
+            SetCurrentDirectoryW(L"C:\\");
+            GetCurrentDirectoryW(MAX_PATH, text);
+        }
+    return 0;
+}
+
+/// A thread calls `f` again and again beside those of `environment`.
+static void beside_names(void (*f)(void), const char *what) {
+    other = f, stop = 0;
+    HANDLE t[5] = {CreateThread(NULL, 0, repeat, NULL, 0, NULL)};
+    for (INT_PTR i = 0; i < 4; i++) t[i + 1] = CreateThread(NULL, 0, environment, (void *)i, 0, NULL);
+    Sleep(rest ? 2000 : 1000);
+    stop = 1;
+    none_waits(5, t, what);
+}
+
+static WCHAR own_account[UNLEN + 3] = L".\\";
+
+static BOOL set_account(void) {
+    return ChangeServiceConfigW(fixed, SERVICE_NO_CHANGE, SERVICE_NO_CHANGE, SERVICE_NO_CHANGE, NULL, NULL, NULL, NULL,
+                                own_account, L"", NULL);
+}
+
+static void change_account(void) {
+    set_account();
+}
+
+static void make_with_account(void) {
+    SC_HANDLE h = CreateServiceW(manager, L"m11_race_names", NULL, SERVICE_ALL_ACCESS, SERVICE_WIN32_OWN_PROCESS,
+                                 SERVICE_DEMAND_START, SERVICE_ERROR_IGNORE, L"x.exe", NULL, NULL, NULL, own_account, L"");
+    if (h) drop_service(h);
+}
+
+static void configuration(void) {
+    union { QUERY_SERVICE_CONFIGW c; BYTE room[8192]; } b;
+    DWORD n;
+    QueryServiceConfigW(fixed, &b.c, sizeof b, &n);
+}
+
+static void service_names(void) {
+    DWORD n = UNLEN + 1;
+    GetUserNameW(own_account + 2, &n);
+    manager = OpenSCManagerW(NULL, NULL, SC_MANAGER_ALL_ACCESS);
+    fixed = the_service();
+    rest = 1;
+    SAY(set_account(), "the account is refused: error %lu", GetLastError());
+    beside_names(change_account, "service.change-and-environment");
+    beside_names(make_with_account, "service.create-and-environment");
+    beside_names(configuration, "service.query-and-environment");
+    drop_service(fixed);
+}
+
+static void use_credential(void) {
+    put_credential(CRED_PERSIST_SESSION, "a", 0);
+    no_credential();
+}
+
+static void hardware_profile(void) {
+    ask_profile(0);
+}
+
+static void store_names(void) {
+    LSA_OBJECT_ATTRIBUTES none = {0};
+    heap_source = RegisterEventSourceA(NULL, "m11_race");
+    LsaOpenPolicy(NULL, &none, POLICY_ALL_ACCESS, &policy);
+    put_sid(account_sid, 2);
+    beside_names(report, "eventlog.report-and-environment");
+    beside_names(use_credential, "credential.and-environment");
+    beside_names(right_and_none, "lsa.rights-and-environment");
+    beside_names(hardware_profile, "profile.and-environment");
+    CredDeleteA("m11_race", CRED_TYPE_GENERIC, 0);
+    DeregisterEventSource(heap_source);
+    LsaClose(policy);
+}
+
 /// With an argument, only that part; with `own`, those that Windows fails.
 int main(int argc, char **argv) {
     static const struct {
@@ -1232,7 +1326,9 @@ int main(int argc, char **argv) {
                  {"credential", credential_tests, FALSE},
                  {"profile", profile_tests, FALSE},
                  {"service-held", service_held_heap, FALSE},
-                 {"eventlog-held", eventlog_held_heap, FALSE}};
+                 {"eventlog-held", eventlog_held_heap, FALSE},
+                 {"service-names", service_names, FALSE},
+                 {"store-names", store_names, FALSE}};
     BOOL own = argc > 1 && !strcmp(argv[1], "own"), all = argc < 2 || own;
     AddVectoredExceptionHandler(1, handler);
     SetUnhandledExceptionFilter(last_words);

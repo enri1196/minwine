@@ -10,6 +10,7 @@ use super::{
     INVALID_IMAGE_HASH, INVALID_LEVEL, MAX_TEXT, OPEN, SERVICE_EXISTS, SERVICE_MARKED_FOR_DELETE, argument, handle,
     service_name, within,
 };
+use crate::account::Names;
 use crate::error::{Win32, done};
 use crate::handle::ScHandle;
 use crate::imports as k;
@@ -112,7 +113,7 @@ fn create(
     {
         return Err(Win32::INVALID_PARAMETER);
     }
-    database::check_account(n.ty, account)?;
+    database::check_account(n.ty, account, &Names::now())?;
     if texts.account.as_ref().is_none_or(|a| a.is_empty()) && !scm::is_driver(n.ty) {
         texts.account = Some(database::local_system()?);
     }
@@ -209,6 +210,7 @@ pub extern "system" fn CreateServiceA(
 fn change(h: ScHandle, n: &Numbers, texts: Result<Texts, Win32>) -> Result<(), Win32> {
     let name = h.service(scm::CHANGE_CONFIG)?.name;
     let texts = texts?;
+    let names = Names::now();
     let database = Database::lock()?;
     let (old, k) = database.held_config(&name, true)?;
     let or = |new: u32, old: u32| if new == scm::NO_CHANGE { old } else { new };
@@ -219,7 +221,7 @@ fn change(h: ScHandle, n: &Numbers, texts: Result<Texts, Win32>) -> Result<(), W
     {
         return Err(Win32::INVALID_PARAMETER);
     }
-    database::check_account(ty, account)?;
+    database::check_account(ty, account, &names)?;
     let all = database.all()?;
     if let Some(d) = texts.display.as_deref().filter(|d| !d.is_empty()) {
         database::unique(&all, &name, d)?;
