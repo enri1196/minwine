@@ -46,7 +46,8 @@ use core::{fmt, mem};
 use nt_types::abi::IUnknownVtbl;
 use nt_types::{Ptr, narrow, wide};
 
-use crate::ptr::{self, Arg32, Arg64, GuestFn, GuestPtr, Heads, VTable, vtbl};
+use crate::com::{self, Enumerator, IUnknown, Identified};
+use crate::ptr::{self, Arg32, Arg64, GuestFn, GuestPtr, GuestSlice, Heads, VTable, vtbl};
 use crate::sync::SpinLock;
 
 /// A method's answer: a success code, or a failed `HRESULT`.
@@ -260,9 +261,14 @@ pub trait Class: Sync + Sized + 'static {
     }
     /// Whether a method holds the outer object while it runs ([`Called`]).
     const HOLDS_OUTER: bool = true;
-    /// Interface `iid` of an object this one aggregates.
-    fn part(&self, _iid: &[u8; 16]) -> Option<Com> {
-        None
+    /// Interface `iid`, which `find` does not know, of an object that this one
+    /// aggregates (D1482). A failure is what the program gets.
+    ///
+    /// The `Com<IUnknown>` holds a pointer to the interface `iid`, whose type
+    /// nobody here knows: whoever calls this hands it out as that interface
+    /// and nothing else, and does not compare it to tell objects apart.
+    fn part(&self, _iid: &com::Guid) -> Result<com::Com<IUnknown>, u32> {
+        Err(E_NOINTERFACE)
     }
     /// The last reference is gone: what the object still has to do, instead
     /// of a `Drop`, which would have a `&mut` while the program's code runs.
@@ -479,7 +485,8 @@ impl<T: Class> fmt::Debug for Weak<T> {
 }
 
 extern "system" fn inner_query<T: Class>(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    let (o, iid, out) = (at::<T, 0>(this), wide(iid), wide(out));
+    let (iid, out) = (wide(iid), wide(out));
+    // A bad pointer crashes in these lines, while nothing is held.
     if out == 0 {
         return E_POINTER;
     }
@@ -488,20 +495,16 @@ extern "system" fn inner_query<T: Class>(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
         return E_INVALIDARG;
     }
     let iid = read_guid(iid);
+    let o = at::<T, 0>(this);
     let i = if iid == IID_IUNKNOWN { Some(0) } else { o.find(&iid) };
     match i {
-        Some(i) => {
-            o.interface(i).give(out);
-            0
-        }
+        Some(i) => o.interface(i).give(out),
         None => match o.part(&iid) {
-            Some(p) => {
-                p.give(out);
-                0
-            }
-            None => E_NOINTERFACE,
+            Ok(p) => p.give(GuestPtr::new(out)),
+            Err(e) => return e,
         },
     }
+    0
 }
 
 extern "system" fn inner_add_ref<T: Class>(this: Ptr) -> u32 {
@@ -644,19 +647,23 @@ macro_rules! interface {
 // ------------------------------------------------------------ enumerators
 
 /// What an [`Enum`] enumerates.
-pub trait Item: Clone + Sync + 'static {
-    /// `IID_IEnumXXX`.
-    const IID: [u8; 16];
-    /// The size of an element in the program's array.
-    const SIZE: usize;
+pub trait Item: Sync + 'static {
+    /// The `IEnumXXX`: its IID, and what the program's array holds for each.
+    type Enumerates: Enumerator;
     /// What wrong arguments of `Next` get.
     const BAD: u32 = E_INVALIDARG;
     type Heap: Allocator + Default;
-    /// Write a copy at `at`, which the program will own.
-    fn give(&self, at: u64) -> Result<(), u32>;
-    /// Free what [`give`](Self::give) wrote, after a later one failed.
-    fn undo(at: u64);
+    /// The element for the program, which will own what it points to.
+    fn give(&self) -> Result<Element<Self>, u32>;
+    /// Free what an element points to, after a later one could not be made.
+    /// It is what the program's array has in its place by then: when the
+    /// program changed it meanwhile, that is a block of its own, which it said
+    /// is an element.
+    fn undo(element: Element<Self>);
 }
+
+/// What an array for `T`s holds.
+pub type Element<T> = <<T as Item>::Enumerates as Enumerator>::Element;
 
 /// A list of items an enumerator goes through (guest-common cannot name
 /// `Vec`).
@@ -686,7 +693,7 @@ impl<T: Item, L: List<T>> Class for Enum<T, L> {
         [Self::VT.addr()]
     }
     fn find(&self, iid: &[u8; 16]) -> Option<usize> {
-        (*iid == T::IID).then_some(0)
+        T::Enumerates::is(iid).then_some(0)
     }
 }
 
@@ -702,12 +709,21 @@ impl<T: Item, L: List<T>> Enum<T, L> {
     ]);
 
     /// The enumerator, at its start.
-    pub fn start(list: L) -> Result<Com, u32> {
+    pub fn start(list: L) -> Result<com::Com<T::Enumerates>, u32> {
         Self::from(list, 0)
     }
 
-    fn from(list: L, at: u32) -> Result<Com, u32> {
-        Ok(create(Enum { list, at: AtomicU32::new(at), _item: PhantomData })?.into_interface(0))
+    fn from(list: L, at: u32) -> Result<com::Com<T::Enumerates>, u32> {
+        let new = create(Enum { list, at: AtomicU32::new(at), _item: PhantomData })?;
+        let this = GuestPtr::new(new.head(0));
+        mem::forget(new);
+        Ok(com::Com::from_raw(this).expect("an object's address"))
+    }
+
+    /// The enumerator that `this` is a pointer to, by the caller's reference:
+    /// for what calls nothing of the program's.
+    fn uncounted(this: GuestPtr<T::Enumerates>) -> mem::ManuallyDrop<Shared<Self>> {
+        mem::ManuallyDrop::new(Shared { addr: this.addr(), _class: PhantomData })
     }
 
     /// Take up to `n` items; where they begin, and how many.
@@ -729,49 +745,65 @@ impl<T: Item, L: List<T>> Enum<T, L> {
         let _moved = self.at.compare_exchange((from + got) as u32, from as u32, Ordering::AcqRel, Ordering::Relaxed);
     }
 
-    extern "system" fn next(this: Ptr, n: u32, out: Ptr, fetched: Ptr) -> u32 {
-        let (o, out, fetched) = (at::<Self, 0>(this), wide(out), wide(fetched));
-        if out == 0 && n != 0 || fetched == 0 && n != 1 {
+    extern "system" fn next(
+        this: GuestPtr<T::Enumerates>,
+        n: u32,
+        out: GuestPtr<Element<T>>,
+        given: GuestPtr<u32>,
+    ) -> u32 {
+        if out.is_null() && n != 0 || given.is_null() && n != 1 {
             return T::BAD;
         }
-        if fetched != 0 {
-            ptr::write_u32(fetched, 0);
+        // Bad pointers crash in these lines, while nothing is held.
+        if !given.is_null() {
+            given.write(0);
         }
+        let own = Self::uncounted(this);
+        let left = own.list.items().len().saturating_sub(own.at.load(Ordering::Acquire) as usize);
+        (0..left.min(n as usize)).for_each(|k| out.add(k).probe_write());
+
+        // An element's making can call the program: an AddRef.
+        let o = own.shared();
         let (from, got) = o.take(n);
-        let place = |k: usize| out + (k * T::SIZE) as u64;
+        let places = GuestSlice::new(out, got);
         for (k, item) in o.list.items()[from..from + got].iter().enumerate() {
-            if let Err(e) = item.give(place(k)) {
-                // Learn, IEnumConnections::Next: no entry is valid then, and
-                // none is to be released. A program that looks finds nothing.
-                for k in 0..k {
-                    T::undo(place(k));
-                    ptr::fill(place(k), T::SIZE as u64, 0);
+            match item.give() {
+                Ok(element) => places.set(k, element),
+                Err(e) => {
+                    // Learn, IEnumConnections::Next: no entry is valid then,
+                    // and none is to be released. A program that looks finds
+                    // nothing.
+                    for k in 0..k {
+                        let element = places.get(k);
+                        places.set(k, Element::<T>::default());
+                        T::undo(element);
+                    }
+                    o.put_back((from, got));
+                    return e;
                 }
-                o.put_back((from, got));
-                return e;
             }
         }
-        if fetched != 0 {
-            ptr::write_u32(fetched, got as u32);
+        if !given.is_null() {
+            given.write(got as u32);
         }
         u32::from(got < n as usize)
     }
 
-    extern "system" fn skip(this: Ptr, n: u32) -> u32 {
-        u32::from(at::<Self, 0>(this).take(n).1 < n as usize)
+    extern "system" fn skip(this: GuestPtr<T::Enumerates>, n: u32) -> u32 {
+        u32::from(Self::uncounted(this).take(n).1 < n as usize)
     }
 
-    extern "system" fn reset(this: Ptr) -> u32 {
-        at::<Self, 0>(this).at.store(0, Ordering::Release);
+    extern "system" fn reset(this: GuestPtr<T::Enumerates>) -> u32 {
+        Self::uncounted(this).at.store(0, Ordering::Release);
         0
     }
 
-    extern "system" fn clone_out(this: Ptr, out: Ptr) -> u32 {
-        let (o, out) = (at::<Self, 0>(this), wide(out));
-        if out == 0 {
+    extern "system" fn clone_out(this: GuestPtr<T::Enumerates>, out: GuestPtr<GuestPtr<T::Enumerates>>) -> u32 {
+        if out.is_null() {
             return T::BAD;
         }
-        ptr::write_ptr(out, 0);
+        out.write(GuestPtr::null());
+        let o = Self::uncounted(this);
         match Self::from(o.list.clone(), o.at.load(Ordering::Acquire)) {
             Ok(c) => {
                 c.give(out);

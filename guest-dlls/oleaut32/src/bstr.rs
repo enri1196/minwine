@@ -22,6 +22,7 @@ fn header(p: u64) -> GuestPtr<Header> {
 /// nothing), NUL-terminated; 0 if it cannot be.
 pub fn make(src: u64, bytes: u64, copy: u64) -> u64 {
     let Some(size) = block_size(bytes) else { return 0 };
+    // Zero, and with that an odd count's last unit and the NUL.
     let b = k::RtlAllocateHeap(heap(), 0x8, size);
     if b == 0 {
         return 0;
@@ -31,8 +32,6 @@ pub fn make(src: u64, bytes: u64, copy: u64) -> u64 {
     if src != 0 && copy > 0 {
         ptr::copy(p, src, copy.min(bytes));
     }
-    // The NUL unit after the string's bytes (an odd count leaves it odd).
-    GuestPtr::<u8>::new(p).add(bytes as usize).cast::<u16>().write(0);
     p
 }
 

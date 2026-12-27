@@ -1,11 +1,14 @@
-//! `PropVariantClear`'s rules (D435): which VARTYPEs a PROPVARIANT may
-//! hold, and what clearing each one frees. combase does the freeing.
+//! `PropVariantClear`'s and `PropVariantCopy`'s rules (D435, D1487): which
+//! VARTYPEs a PROPVARIANT may hold, and what clearing each one frees. combase
+//! does the freeing.
+
+use crate::hr::{DISP_E_BADVARTYPE, STG_E_INVALIDPARAMETER};
 
 /// What clearing a PROPVARIANT of one type frees.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plan {
     /// A value with nothing to free (scalars, `VT_EMPTY`, `VT_NULL`,
-    /// `VT_DECIMAL`, any `VT_BYREF`).
+    /// `VT_DECIMAL`, a `VT_BYREF`).
     Nothing,
     /// The pointer at offset 8 is a BSTR (`SysFreeString`).
     Bstr,
@@ -68,6 +71,7 @@ pub const VT_INT: u16 = 22;
 pub const VT_UINT: u16 = 23;
 pub const VT_LPSTR: u16 = 30;
 pub const VT_LPWSTR: u16 = 31;
+pub const VT_RECORD: u16 = 36;
 pub const VT_FILETIME: u16 = 64;
 pub const VT_BLOB: u16 = 65;
 pub const VT_STREAM: u16 = 66;
@@ -105,9 +109,9 @@ fn scalar_size(t: u16) -> Option<u64> {
     })
 }
 
-/// The element types of a SAFEARRAY a PROPVARIANT may hold (the
-/// automation types).
-fn array_element(t: u16) -> bool {
+/// The automation types: what a SAFEARRAY in a PROPVARIANT may hold and what a
+/// `VT_BYREF` may point to (native run D9, 52177297165).
+fn automation(t: u16) -> bool {
     matches!(
         t,
         VT_I2
@@ -127,8 +131,11 @@ fn array_element(t: u16) -> bool {
             | VT_UI1
             | VT_UI2
             | VT_UI4
+            | VT_I8
+            | VT_UI8
             | VT_INT
             | VT_UINT
+            | VT_RECORD
     )
 }
 
@@ -136,12 +143,10 @@ fn array_element(t: u16) -> bool {
 /// (`STG_E_INVALIDPARAMETER`).
 pub fn plan(vt: u16) -> Option<Plan> {
     if vt & VT_BYREF != 0 {
-        let base = vt & !(VT_BYREF | VT_ARRAY);
-        let known = base == VT_VARIANT || base == VT_DECIMAL || plan(base).is_some();
-        return (known && vt & VT_VECTOR == 0).then_some(Plan::Nothing);
+        return automation(vt & !(VT_BYREF | VT_ARRAY)).then_some(Plan::Nothing);
     }
     if vt & VT_ARRAY != 0 {
-        return (vt & VT_VECTOR == 0 && array_element(vt & !VT_ARRAY)).then_some(Plan::SafeArray);
+        return automation(vt & !VT_ARRAY).then_some(Plan::SafeArray);
     }
     if vt & VT_VECTOR != 0 {
         let base = vt & !VT_VECTOR;
@@ -167,6 +172,18 @@ pub fn plan(vt: u16) -> Option<Plan> {
     })
 }
 
+/// What `PropVariantCopy` answers for `vt`, which [`plan`] has not (native run
+/// D9).
+pub fn not_copied(vt: u16) -> u32 {
+    match vt & !VT_VECTOR {
+        VT_VARIANT => STG_E_INVALIDPARAMETER,
+        VT_EMPTY | VT_NULL | VT_BLOB..=VT_BLOB_OBJECT | VT_VERSIONED_STREAM if vt & VT_VECTOR != 0 => {
+            STG_E_INVALIDPARAMETER
+        }
+        _ => DISP_E_BADVARTYPE,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,6 +205,7 @@ mod tests {
         assert_eq!(plan(VT_VERSIONED_STREAM), Some(Plan::VersionedStream));
         assert_eq!(plan(VT_ARRAY | VT_I4), Some(Plan::SafeArray));
         assert_eq!(plan(VT_ARRAY | VT_BSTR), Some(Plan::SafeArray));
+        assert_eq!(plan(VT_ARRAY | VT_I8), Some(Plan::SafeArray));
     }
 
     #[test]
@@ -202,6 +220,10 @@ mod tests {
         assert_eq!(plan(VT_BYREF | VT_I4), Some(Plan::Nothing));
         assert_eq!(plan(VT_BYREF | VT_VARIANT), Some(Plan::Nothing));
         assert_eq!(plan(VT_BYREF | VT_VECTOR | VT_I4), None);
+        assert_eq!(plan(VT_BYREF | VT_ARRAY | VT_I8), Some(Plan::Nothing));
+        for t in [VT_EMPTY, VT_NULL, VT_LPWSTR, VT_FILETIME, VT_BLOB, VT_CLSID] {
+            assert_eq!(plan(VT_BYREF | t), None, "{t}");
+        }
     }
 
     #[test]
@@ -211,5 +233,22 @@ mod tests {
         assert_eq!(plan(VT_ARRAY | VT_VECTOR | VT_I4), None);
         assert_eq!(plan(0x7FFF), None);
         assert_eq!(plan(15), None);
+    }
+
+    #[test]
+    fn what_a_copy_answers() {
+        for t in [VT_VARIANT, VT_VECTOR, VT_VECTOR | VT_NULL, VT_VECTOR | VT_BLOB, VT_VECTOR | VT_VERSIONED_STREAM] {
+            assert_eq!((plan(t), not_copied(t)), (None, STG_E_INVALIDPARAMETER), "{t:#x}");
+        }
+        for t in [
+            15,
+            0x7FFF,
+            VT_VECTOR | VT_UNKNOWN,
+            VT_VECTOR | VT_DECIMAL,
+            VT_ARRAY | VT_LPWSTR,
+            VT_ARRAY | VT_VARIANT | VT_VECTOR,
+        ] {
+            assert_eq!((plan(t), not_copied(t)), (None, DISP_E_BADVARTYPE), "{t:#x}");
+        }
     }
 }

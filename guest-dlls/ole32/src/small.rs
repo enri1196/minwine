@@ -1,14 +1,13 @@
 //! ole32's own small functions of the COM library (P14, D1319); the rest
 //! of them are combase's.
 
-use com::guid::IID_IFOREGROUNDTRANSFER;
 use com::hr;
-use guest_common::invoke;
-use guest_common::object::{code, query};
-use nt_types::abi::IForegroundTransferVtbl;
-use nt_types::{Ptr, wide};
+use guest_common::com::{IForegroundTransfer, IUnknown};
+use nt_types::abi::FileTime;
 use ole_core::dosdate;
 
+use crate::base::file_time;
+use crate::handle::{HModule, Handle};
 use crate::imports as k;
 use crate::ptr::GuestPtr;
 
@@ -31,25 +30,23 @@ pub extern "system" fn OleBuildVersion() -> u32 {
 /// asks the object's `IForegroundTransfer`, which a proxy for another
 /// process has; minwine has none, so what is left is a program's own.
 #[unsafe(no_mangle)]
-pub extern "system" fn CoAllowSetForegroundWindow(object: Ptr, reserved: Ptr) -> u32 {
-    let object = wide(object);
-    if wide(reserved) != 0 || object == 0 {
+pub extern "system" fn CoAllowSetForegroundWindow(object: GuestPtr<IUnknown>, reserved: GuestPtr<u8>) -> u32 {
+    if !reserved.is_null() || object.is_null() {
         return hr::E_INVALIDARG;
     }
-    code(
-        query(object, &IID_IFOREGROUNDTRANSFER)
-            .and_then(|f| invoke!(f.addr(), IForegroundTransferVtbl.allow_foreground_transfer(0u64))),
-    )
+    match object.query::<IForegroundTransfer>() {
+        Ok(transfer) => transfer.ptr().allow_foreground_transfer(GuestPtr::null()),
+        Err(e) => e,
+    }
 }
 
 /// `BOOL CoDosDateTimeToFileTime(WORD nDosDate, WORD nDosTime, FILETIME
 /// *lpFileTime)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoDosDateTimeToFileTime(date: u32, time: u32, out: Ptr) -> u32 {
-    let out = wide(out);
-    match dosdate::to_filetime(date as u16, time as u16) {
-        Some(t) if out != 0 => {
-            GuestPtr::<u64>::new(out).write(t);
+pub extern "system" fn CoDosDateTimeToFileTime(date: u16, time: u16, out: GuestPtr<FileTime>) -> u32 {
+    match dosdate::to_filetime(date, time) {
+        Some(t) if !out.is_null() => {
+            out.write(file_time(t));
             1
         }
         _ => 0,
@@ -59,27 +56,32 @@ pub extern "system" fn CoDosDateTimeToFileTime(date: u32, time: u32, out: Ptr) -
 /// `BOOL CoFileTimeToDosDateTime(FILETIME *lpFileTime, LPWORD lpDosDate,
 /// LPWORD lpDosTime)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoFileTimeToDosDateTime(from: Ptr, date: Ptr, time: Ptr) -> u32 {
-    let (from, date, time) = (wide(from), wide(date), wide(time));
-    if from == 0 || date == 0 || time == 0 {
+pub extern "system" fn CoFileTimeToDosDateTime(
+    from: GuestPtr<FileTime>,
+    date: GuestPtr<u16>,
+    time: GuestPtr<u16>,
+) -> u32 {
+    if from.is_null() || date.is_null() || time.is_null() {
         return 0;
     }
-    let Some((d, t)) = dosdate::from_filetime(GuestPtr::<u64>::new(from).read()) else { return 0 };
-    GuestPtr::<u16>::new(date).write(d);
-    GuestPtr::<u16>::new(time).write(t);
+    let FileTime { low_date_time, high_date_time } = from.read();
+    let t = u64::from(low_date_time) | u64::from(high_date_time) << 32;
+    let Some((d, t)) = dosdate::from_filetime(t) else { return 0 };
+    date.write(d);
+    time.write(t);
     1
 }
 
 /// `HINSTANCE CoLoadLibrary(LPOLESTR lpszLibName, BOOL bAutoFree)`:
 /// `LoadLibraryEx`, here with the DLL's own folder first (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn CoLoadLibrary(name: Ptr, _auto_free: u32) -> u64 {
+pub extern "system" fn CoLoadLibrary(name: GuestPtr<u16>, _auto_free: u32) -> HModule {
     const LOAD_WITH_ALTERED_SEARCH_PATH: u32 = 8;
-    k::LoadLibraryExW(wide(name), 0, LOAD_WITH_ALTERED_SEARCH_PATH)
+    k::LoadLibraryExW(name, Handle::NULL, LOAD_WITH_ALTERED_SEARCH_PATH)
 }
 
 /// `void CoFreeLibrary(HINSTANCE hInst)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoFreeLibrary(module: Ptr) {
-    k::FreeLibrary(wide(module));
+pub extern "system" fn CoFreeLibrary(module: HModule) {
+    k::FreeLibrary(module);
 }
