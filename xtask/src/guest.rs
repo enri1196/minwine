@@ -28,8 +28,15 @@ const WOW64_EXES: [&str; 2] = ["regsvr32", "msiexec"];
 /// (D976).
 const ALLOC_ROOT: &str = "cng";
 
+/// The variable ntdll's build script reads (D1406). Only
+/// [`build_filled_dlls`] sets it: one in the caller's environment reaches no
+/// other build.
+const FILL_FREED: &str = "MINWINE_FILL_FREED";
+
 fn cargo() -> Command {
-    Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+    let mut cmd = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    cmd.env_remove(FILL_FREED);
+    cmd
 }
 
 /// The guest workspace's `cargo metadata` for the guest target, with
@@ -203,6 +210,20 @@ pub fn clippy(root: &Path, target: &str) -> Result<()> {
 /// and copy the DLLs to `target/guest/system32/`.
 pub fn build_dlls(root: &Path, release: bool) -> Result<()> {
     build_dlls_into(root, release, &root.join(SYSTEM32), None, &|_| {})
+}
+
+/// `cargo xtask guest-dlls --fill-freed [--release]`: [`build_dlls`] with an
+/// ntdll whose heap overwrites what is freed (D1406). The set is for tests: it
+/// gets no marker, so no release run, install or package takes it (D821).
+pub fn build_filled_dlls(root: &Path, release: bool) -> Result<()> {
+    let sys32 = root.join(SYSTEM32);
+    build_dlls_into(root, release, &sys32, None, &|cmd| {
+        cmd.env(FILL_FREED, "1");
+    })?;
+    unmark(&sys32)?;
+    unmark(&syswow64(&sys32))?;
+    println!("a test set, not marked: its heap overwrites freed memory (D1406); `{REBUILD}` makes a normal one");
+    Ok(())
 }
 
 /// The Rust target of the 32-bit guest DLLs (D1125, D1126).
