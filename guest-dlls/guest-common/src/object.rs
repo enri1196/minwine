@@ -685,6 +685,12 @@ impl<T: Item, L: List<T>> Enum<T, L> {
         (from, got)
     }
 
+    /// Put back what [`take`](Self::take) gave, unless another call has moved
+    /// the enumerator since: its place is that call's then.
+    fn put_back(&self, (from, got): (usize, usize)) {
+        let _moved = self.at.compare_exchange((from + got) as u32, from as u32, Ordering::AcqRel, Ordering::Relaxed);
+    }
+
     extern "system" fn next(this: Ptr, n: u32, out: Ptr, fetched: Ptr) -> u32 {
         let (o, out, fetched) = (at::<Self, 0>(this), wide(out), wide(fetched));
         if out == 0 && n != 0 || fetched == 0 && n != 1 {
@@ -697,8 +703,13 @@ impl<T: Item, L: List<T>> Enum<T, L> {
         let place = |k: usize| out + (k * T::SIZE) as u64;
         for (k, item) in o.list.items()[from..from + got].iter().enumerate() {
             if let Err(e) = item.give(place(k)) {
-                (0..k).for_each(|k| T::undo(place(k)));
-                o.at.store(from as u32, Ordering::Release);
+                // Learn, IEnumConnections::Next: no entry is valid then, and
+                // none is to be released. A program that looks finds nothing.
+                for k in 0..k {
+                    T::undo(place(k));
+                    ptr::fill(place(k), T::SIZE as u64, 0);
+                }
+                o.put_back((from, got));
                 return e;
             }
         }
