@@ -6,8 +6,8 @@
 // through an object of the program's own. The numbers and bytes of `numbers`
 // and the answers corrected by D1403 are those of native run r1 (51923981536,
 // docs/m11-evidence/base-api-waves/r1), in which Windows ended this program at
-// `CreateFileMoniker(L"a", NULL)`: what it checks after that has not been seen
-// on Windows.
+// `CreateFileMoniker(L"a", NULL)`. Native run r2 (52106714478, D1419) went to
+// the end and gave the answers that were still missing.
 #include "m11_b_p14.h"
 #include "m11_b_p14_thing.h"
 
@@ -87,8 +87,9 @@ static void relative(const char *what, IMoniker *a, IMoniker *b, HRESULT want, c
     DROP(b);
 }
 
-/// `m` is the same after a stream; it is released.
-static void streamed(const char *what, IMoniker *m) {
+/// `m` is the same after a stream; it is released. Without its last byte it
+/// loads, or does not.
+static void streamed(const char *what, IMoniker *m, int cut) {
     IStream *s;
     IMoniker *n = NULL;
     LARGE_INTEGER zero = {{0}};
@@ -110,13 +111,13 @@ static void streamed(const char *what, IMoniker *m) {
         check("  hash", a == b);
         DROP(n);
     }
-    // One byte less is no moniker.
     if (end.QuadPart > 16) {
         end.QuadPart--;
         IStream_SetSize(s, end);
         IStream_Seek(s, zero, STREAM_SEEK_SET, NULL);
         n = (IMoniker *)-1;
-        check("  cut", FAILED(OleLoadFromStream(s, &IID_IMoniker, (void **)&n)) && !n);
+        check("  cut", SUCCEEDED(OleLoadFromStream(s, &IID_IMoniker, (void **)&n)) == cut && !n == !cut);
+        if (n) DROP(n);
     }
     DROP(s);
     DROP(m);
@@ -255,7 +256,7 @@ static void comparing(void) {
     result("equal-anti", equal(anti(), anti()), S_OK);
     result("one-anti-and-two", equal(anti(), plus(anti(), anti())), S_FALSE);
 
-    prefix("prefix-files", file(L"c:\\a\\b\\c.txt"), file(L"c:\\a\\d\\e.txt"), S_OK, L"c:\\a");
+    prefix("prefix-files", file(L"c:\\a\\b\\c.txt"), file(L"c:\\a\\d\\e.txt"), S_OK, L"c:\\a\\");
     prefix("prefix-same", file(L"c:\\a"), file(L"C:\\A"), MK_S_US, L"c:\\a");
     prefix("prefix-me", file(L"c:\\a"), file(L"c:\\a\\b"), MK_S_ME, L"c:\\a");
     prefix("prefix-him", file(L"c:\\a\\b"), file(L"c:\\a"), MK_S_HIM, L"c:\\a");
@@ -282,36 +283,37 @@ static void comparing(void) {
     a = file(L"c:\\a");
     b = file(L"c:\\b");
     result("reserved", MonikerRelativePathTo(a, b, &r, FALSE), E_INVALIDARG);
-    result("function-relative", MonikerRelativePathTo(a, b, &r, TRUE), S_OK);
-    named("function-relative-name", r, L"..\\b");
-    result("function-prefix", MonikerCommonPrefixWith(a, b, &r), S_OK);
-    named("function-prefix-name", r, L"c:");
+    // The functions look into no path.
+    result("function-relative", MonikerRelativePathTo(a, b, &r, TRUE), MK_S_HIM);
+    named("function-relative-name", r, L"c:\\b");
+    result("function-prefix", MonikerCommonPrefixWith(a, b, &r), MK_E_NOPREFIX);
+    named("function-prefix-name", r, NULL);
     DROP(a);
     DROP(b);
 }
 
 static void streams(void) {
-    streamed("stream-file", file(L"c:\\files\\ledger.bin"));
-    streamed("stream-up", file(L"..\\..\\ledger \x416.bin"));
-    streamed("stream-item", item(L"sheet \xe9"));
-    streamed("stream-anti", anti());
-    streamed("stream-class", class_moniker());
-    streamed("stream-composite", three());
+    streamed("stream-file", file(L"c:\\files\\ledger.bin"), 0);
+    streamed("stream-up", file(L"..\\..\\ledger \x416.bin"), 1);
+    streamed("stream-item", item(L"sheet \xe9"), 0);
+    streamed("stream-anti", anti(), 0);
+    streamed("stream-class", class_moniker(), 0);
+    streamed("stream-composite", three(), 0);
     IMoniker *m;
     IStream *s;
     m = pointer();
     CreateStreamOnHGlobal(NULL, TRUE, &s);
     check("pointer-not-saved", FAILED(OleSaveToStream((IPersistStream *)m, s)));
     DROP(m);
-    result("save-nothing", OleSaveToStream(NULL, s), OLE_E_BLANK);
+    result("save-nothing", OleSaveToStream(NULL, s), E_INVALIDARG);
     DROP(s);
-    // A null class is nothing.
+    // A null class is none.
     CreateStreamOnHGlobal(NULL, TRUE, &s);
     WriteClassStm(s, &zero_guid);
     LARGE_INTEGER zero = {{0}};
     IStream_Seek(s, zero, STREAM_SEEK_SET, NULL);
     m = (IMoniker *)-1;
-    result("null-class", OleLoadFromStream(s, &IID_IMoniker, (void **)&m), S_OK);
+    result("null-class", OleLoadFromStream(s, &IID_IMoniker, (void **)&m), REGDB_E_CLASSNOTREG);
     check("null-class-null", !m);
     DROP(s);
     // The class objects, though no registry has them.
@@ -555,15 +557,18 @@ static void binding(void) {
     IMoniker_AddRef(m);
     kind("is-objref", m, MKSYS_OBJREFMONIKER, &class_objref);
     CoDisconnectObject((IUnknown *)&t->file, 0);
-    result("objref-gone", BindMoniker(m, 0, &IID_IUnknown, (void **)&u), E_UNEXPECTED);
-    result("objref-stopped", IMoniker_IsRunning(m, ctx, NULL, NULL), S_FALSE);
+    // The moniker that was made from it still finds it.
+    result("objref-disconnected", BindMoniker(m, 0, &IID_IUnknown, (void **)&u), S_OK);
+    if (u) DROP(u);
+    result("objref-runs", IMoniker_IsRunning(m, ctx, NULL, NULL), S_OK);
     DROP(m);
     IPersistFile_Release(&t->file);
     check("things-released", things == 0);
 }
 
 static void anti_counts(void) {
-    result("anti-most", load_anti(1048576), S_OK);
+    // [MS-OSHARED] 2.3.7.4 has it as the most there may be.
+    result("anti-most", load_anti(1048576), E_INVALIDARG);
     check("anti-too-many", FAILED(load_anti(1048577)) && FAILED(load_anti(0xffffffff)));
 }
 

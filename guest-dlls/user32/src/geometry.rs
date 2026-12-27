@@ -573,6 +573,9 @@ impl Pos {
     fn apply(&mut self) {
         let wp = self.wp();
         self.committed = call(op::POS_COMMIT, &[wp.addr(), self.calc]);
+        if self.committed & pos::CHANGED != 0 {
+            crate::winevents::moved(self.hwnd, field!(wp, WindowPos.flags).read());
+        }
     }
 
     /// The WM_NCPAINT and WM_ERASEBKGND due after [`apply`](Self::apply).
@@ -591,7 +594,6 @@ impl Pos {
         if self.committed & pos::CHANGED != 0 {
             let wp = self.wp();
             notify(self.hwnd, WM_WINDOWPOSCHANGED, 0, wp.addr());
-            crate::winevents::moved(self.hwnd, field!(wp, WindowPos.flags).read());
         }
     }
 }
@@ -599,9 +601,23 @@ impl Pos {
 /// SetWindowPos from a program (`source` 0) or the compositor (1).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn set_window_pos(hwnd: u64, after: u64, x: i32, y: i32, cx: i32, cy: i32, flags: u32, source: u64) -> u32 {
+    set_window_pos_with(hwnd, after, [x, y, cx, cy], flags, source, 0)
+}
+
+/// [`set_window_pos`], and the event `minimized` (0 for none) once the window
+/// has its place and before an activation: a window's minimizing and restoring
+/// is told then (native run r2, D1419).
+fn set_window_pos_with(hwnd: u64, after: u64, place: [i32; 4], flags: u32, source: u64, minimized: u32) -> u32 {
+    let [x, y, cx, cy] = place;
+    let tell = || {
+        if minimized != 0 {
+            crate::winevents::raise(minimized, hwnd, we::objid::WINDOW);
+        }
+    };
     let mut p = Pos::new(hwnd);
     let r = p.prepare(after, x, y, cx, cy, flags, source);
     if p.remote {
+        tell();
         return u32::from(r.is_some());
     }
     match r {
@@ -623,6 +639,7 @@ pub(crate) fn set_window_pos(hwnd: u64, after: u64, x: i32, y: i32, cx: i32, cy:
             if changes {
                 p.apply();
             }
+            tell();
             crate::focus::plan_of(nt_types::window::focus::POS_ACTIVATE, hwnd, u64::from(now_flags));
             if changes {
                 p.paint();
@@ -734,11 +751,16 @@ pub(crate) fn show_window(hwnd: u64, cmd: u32, source: u64) -> u32 {
     }
     if bits & show::SETPOS != 0 && minimizing {
         crate::focus::plan_of(nt_types::window::focus::DROP_FOCUS, hwnd, 0);
-        crate::winevents::raise(we::event::MINIMIZE_START, hwnd, we::objid::WINDOW);
     }
     if bits & show::SETPOS != 0 {
         let src = source | pos::FROM_SHOW;
-        set_window_pos(hwnd, 0, s.x as i32, s.y as i32, s.cx as i32, s.cy as i32, s.flags as u32, src);
+        let minimized = match (minimizing, bits & show::QUERYOPEN != 0) {
+            (true, _) => we::event::MINIMIZE_START,
+            (false, true) => we::event::MINIMIZE_END,
+            (false, false) => 0,
+        };
+        let place = [s.x, s.y, s.cx, s.cy].map(|v| v as i32);
+        set_window_pos_with(hwnd, 0, place, s.flags as u32, src, minimized);
     }
     // Restored from minimized: the owned windows it hid show again
     // (SW_PARENTOPENING), then the focus and WM_ACTIVATE (run r3
@@ -746,7 +768,6 @@ pub(crate) fn show_window(hwnd: u64, cmd: u32, source: u64) -> u32 {
     if bits & show::QUERYOPEN != 0 && bits & show::SETPOS != 0 {
         owned_show(hwnd);
         crate::focus::plan_of(nt_types::window::focus::RESTORED, hwnd, 0);
-        crate::winevents::raise(we::event::MINIMIZE_END, hwnd, we::objid::WINDOW);
     }
     old as u32
 }

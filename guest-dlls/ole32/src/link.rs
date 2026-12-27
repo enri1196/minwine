@@ -64,6 +64,8 @@ pub struct Link {
     bound: Option<Bound>,
     /// How often it was given another source.
     turn: u32,
+    /// It is being bound: its source's code runs.
+    is_binding: bool,
 }
 
 impl Default for Link {
@@ -76,6 +78,7 @@ impl Default for Link {
             times: [0; 3],
             bound: None,
             turn: 0,
+            is_binding: false,
         }
     }
 }
@@ -150,6 +153,7 @@ impl Link {
             times: l.times,
             bound: None,
             turn: 0,
+            is_binding: false,
         })
     }
 }
@@ -206,11 +210,21 @@ impl Embedded {
         Ok(())
     }
 
-    /// `IOleLink::BindToSource`.
+    /// `IOleLink::BindToSource`. From the source's code, while it is bound,
+    /// it is `E_FAIL` (native run r2, from the source's `Advise`).
     pub fn bind(&self, flags: u32, pbc: u64) -> Answer {
         if self.bound()?.is_some() {
             return OK;
         }
+        if self.state(|s| core::mem::replace(&mut s.link.is_binding, true))? {
+            return Err(hr::E_FAIL);
+        }
+        let r = self.bind_now(flags, pbc);
+        self.state(|s| s.link.is_binding = false)?;
+        r
+    }
+
+    fn bind_now(&self, flags: u32, pbc: u64) -> Answer {
         let (relative, absolute, clsid, turn) =
             self.state(|s| (s.link.relative.clone(), s.link.absolute.clone(), s.link.clsid, s.link.turn))?;
         // Learn's E_UNSPEC is an old name; that it is this one is inferred.
@@ -261,8 +275,8 @@ impl Embedded {
 
     /// Connect with the running source. The program's code ran since the
     /// link was seen unbound, and runs here: false when it was bound
-    /// meanwhile, and `E_UNEXPECTED` when it has another source (inferred);
-    /// this connection is undone then.
+    /// meanwhile, and `MK_E_NOOBJECT` when it has another source (native run
+    /// r2); this connection is undone then.
     fn attach(&self, object: Com, clsid: [u8; 16], turn: u32) -> Result<bool, u32> {
         let ole = object.query(&IID_IOLEOBJECT).ok();
         let data = object.query(&IID_IDATAOBJECT).ok();
@@ -292,7 +306,7 @@ impl Embedded {
         })?;
         if let Some((new, moved)) = late {
             new.leave();
-            return if moved { Err(hr::E_UNEXPECTED) } else { Ok(false) };
+            return if moved { Err(hr::MK_E_NOOBJECT) } else { Ok(false) };
         }
         if let Some(d) = data {
             self.data.attach(&d)?;
@@ -515,11 +529,11 @@ interface! {
         fn on_view_change(s, _aspect: u32, _lindex: i32) {
             OK
         }
+        // The program's sinks are not told of it (native run r2).
         fn on_rename(s, m: P) {
             if let (Some(e), Some(m)) = (s.link(), Com::of(m)) {
                 let relative = relative_to(e.container()?.as_ref(), &m);
                 let same = e.state(|s| s.link.absolute.clone())?.is_some_and(|a| same_object(a.addr(), m.addr()));
-                let to = m.addr();
                 let _old = e.state(|s| {
                     if !same {
                         s.kept.touch();
@@ -527,7 +541,6 @@ interface! {
                     let l = &mut s.link;
                     (l.absolute.replace(m), core::mem::replace(&mut l.relative, relative))
                 })?;
-                e.sinks.renamed(to)?;
             }
             OK
         }

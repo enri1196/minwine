@@ -6,6 +6,12 @@
 // picture has. Self-checking: each value is Microsoft Learn's, [MS-OLEDS]' or
 // the SDK headers', or a rule the decision marks as inferred, checked as
 // minwine's own.
+//
+// Native run r2 (52106714478, D1419) went through all of it but for two
+// places where Windows ended a part: the rest of `statics` after "an embedded
+// object", and that of `icons` after OleGetIconOfClass(NULL), which is not
+// called here. Its answers are the ones here; what differs there and is not
+// understood is marked "minwine's own".
 #define M11_B_P14_METAFILES
 #include "m11_b_p14_source.h"
 
@@ -30,6 +36,15 @@ static Bytes enhanced_bytes(HENHMETAFILE h) {
     Bytes b = {NULL, GetEnhMetaFileBits(h, 0, NULL)};
     b.p = malloc(b.n + 1);
     GetEnhMetaFileBits(h, b.n, b.p);
+    return b;
+}
+/// The Windows metafile that has the enhanced one in it.
+static Bytes enhanced_in_windows(HENHMETAFILE h) {
+    HDC screen = GetDC(NULL);
+    Bytes b = {NULL, GetWinMetaFileBits(h, 0, NULL, MM_ANISOTROPIC, screen)};
+    b.p = malloc(b.n + 1);
+    GetWinMetaFileBits(h, b.n, b.p, MM_ANISOTROPIC, screen);
+    ReleaseDC(NULL, screen);
     return b;
 }
 /// Whether they are the same, and gone.
@@ -143,7 +158,10 @@ static void media(void) {
     // What is none.
     HGLOBAL small = block_of("few", 3), dead = picture_block(MM_ANISOTROPIC, 1, 1, (HMETAFILE)(ULONG_PTR)0x1230);
     check("no copy of a small block", !OleDuplicateData(small, CF_METAFILEPICT, 0));
-    check("no copy of a dead metafile", !OleDuplicateData(dead, CF_METAFILEPICT, 0));
+    HGLOBAL of_dead = OleDuplicateData(dead, CF_METAFILEPICT, 0);
+    check("a copy of a dead metafile's block", of_dead != NULL);
+    if (of_dead)
+        GlobalFree(of_dead);
     check("no copy of the wrong kind", !OleDuplicateData(emf, CF_METAFILEPICT, 0));
     m.tymed = TYMED_MFPICT;
     m.hMetaFilePict = small;
@@ -218,8 +236,9 @@ static void kept(int enhanced) {
     IPersistStorage_InitNew(p, s);
     FORMATETC bad = f;
     bad.tymed = TYMED_HGLOBAL;
-    result("cache in memory", IOleCache2_Cache(c, &bad, 0, &n), DV_E_TYMED);
-    result("cache", IOleCache2_Cache(c, &f, 0, &n), S_OK);
+    // The entry is there, on the medium of its format.
+    result("cache in memory", IOleCache2_Cache(c, &bad, 0, &n), CACHE_S_FORMATETC_NOTSUPPORTED);
+    result("cache", IOleCache2_Cache(c, &f, 0, &n), CACHE_S_SAMECACHE);
     result("blank", draw_in(c, dc, 0, 0, 9, 9), OLE_E_BLANK);
     result("asked while blank", IDataObject_QueryGetData(d, &f), S_FALSE);
     result("set", IOleCache2_SetData(c, &f, &m, FALSE), S_OK);
@@ -239,11 +258,12 @@ static void kept(int enhanced) {
 
     // [MS-OLEDS] 2.3.4: a format of 8 bytes, no device, the aspect, lindex,
     // the flags, a zero, the size, the length, the data, and for a Windows
-    // metafile 18 bytes more.
+    // metafile 18 bytes more. An enhanced one is kept as a Windows metafile.
+    // The run has a stream that is another, where is not known.
     result("save", IPersistStorage_Save(p, t, FALSE), S_OK);
-    Bytes st = stream_bytes(t, L"\2OlePres000"), want = enhanced ? enhanced_bytes(emf) : windows_bytes(mf);
+    Bytes st = stream_bytes(t, L"\2OlePres000"), want = enhanced ? enhanced_in_windows(emf) : windows_bytes(mf);
     DWORD head[10] = {0xFFFFFFFF, f.cfFormat, 4, DVASPECT_CONTENT, 0xFFFFFFFF, 0, 0, size.cx, size.cy, want.n};
-    check("stream", st.n == sizeof head + want.n + (enhanced ? 0 : 18) && !memcmp(st.p, head, sizeof head) &&
+    check("stream (minwine's own)", st.n == sizeof head + want.n + (enhanced ? 0 : 18) && !memcmp(st.p, head, sizeof head) &&
                         !memcmp(st.p + sizeof head, want.p, want.n));
     free(st.p);
     free(want.p);
@@ -260,15 +280,17 @@ static void kept(int enhanced) {
 
     // Given away it is the cache's.
     result("set and given", IOleCache2_SetData(c, &f, &m, TRUE), S_OK);
-    check("gone", enhanced ? !GetEnhMetaFileBits(emf, 0, NULL) : !GetMetaFileBitsEx(mf, 0, NULL));
+    // In the run it is still there: Windows' cache has the handle itself.
+    IOleCache2_Release(c);
+    IDataObject_Release(d);
+    IPersistStorage_Release(p);
+    c = NULL;
+    check("gone with the cache (inferred)", enhanced ? !GetEnhMetaFileBits(emf, 0, NULL) : !GetMetaFileBitsEx(mf, 0, NULL));
     if (enhanced)
         DeleteMetaFile(mf);
     else
         DeleteEnhMetaFile(emf);
-    DROP(d);
-    DROP(p);
     DROP(q);
-    DROP(c);
     DROP(again);
     DROP(s);
     DROP(t);
@@ -276,8 +298,9 @@ static void kept(int enhanced) {
 static void kept_windows(void) { kept(0); }
 static void kept_enhanced(void) { kept(1); }
 
-/// A view takes the picture its source has: of several a metafile first
-/// (known from Wine only).
+/// A view takes the picture its source has: of several an enhanced metafile
+/// first, then a Windows one. The first that it says to have counts, given or
+/// not.
 static void views(void) {
     static const struct {
         int offers;
@@ -286,8 +309,7 @@ static void views(void) {
         {WINDOWS_MF, CF_METAFILEPICT},
         {ENHANCED_MF, CF_ENHMETAFILE},
         {DIB | ENHANCED_MF, CF_ENHMETAFILE},
-        {DIB | WINDOWS_MF | ENHANCED_MF, CF_METAFILEPICT},
-        {DIB | METAFILE, CF_DIB},
+        {DIB | WINDOWS_MF | ENHANCED_MF, CF_ENHMETAFILE},
     };
     for (size_t i = 0; i < ARRAYSIZE(each); i++) {
         Source src;
@@ -316,9 +338,20 @@ static void views(void) {
         DROP(c);
         source_end(&src);
     }
+    Source src;
+    source_start(&src, DIB | METAFILE, 0x60);
+    IOleCache2 *c = new_cache();
+    FORMATETC any = {0, NULL, DVASPECT_CONTENT, -1, TYMED_NULL};
+    DWORD n = 0;
+    IOleCache2_Cache(c, &any, 0, &n);
+    result("one that is not given", IOleCache2_InitCache(c, &src.data), CACHE_E_NOCACHE_UPDATED);
+    result("leaves the view blank", draw_in(c, dc, 10, 5, 30, 15), OLE_E_BLANK);
+    DROP(c);
+    source_end(&src);
 }
 
-/// Pictures whose metafile has units of a fixed size, or no size.
+/// Pictures whose metafile has units of a fixed size: a cache takes only
+/// MM_ANISOTROPIC.
 static void mappings(void) {
     static const struct {
         LONG mm, x, y, unit_x, unit_y;
@@ -339,16 +372,10 @@ static void mappings(void) {
         IOleCache2 *c = new_cache();
         STGMEDIUM m = {TYMED_MFPICT, {.hMetaFilePict = h}, NULL};
         DWORD n;
-        SIZEL size = {0, 0};
         IOleCache2_Cache(c, &windows_etc, 0, &n);
-        result("set", IOleCache2_SetData(c, &windows_etc, &m, TRUE), S_OK);
-        IViewObject2 *v = view_of(c);
-        IViewObject2_GetExtent(v, DVASPECT_CONTENT, -1, NULL, &size);
-        IViewObject2_Release(v);
-        check("size", abs(size.cx - 2000) <= 30 && abs(size.cy - 1000) <= 30);
-        wipe();
-        result("draw", draw_in(c, dc, 10, 5, 30, 15), S_OK);
-        check("drawn", shows(10, 5, 30, 15, 0x30));
+        result("set", IOleCache2_SetData(c, &windows_etc, &m, FALSE), E_FAIL);
+        ReleaseStgMedium(&m);
+        result("draw", draw_in(c, dc, 10, 5, 30, 15), OLE_E_BLANK);
         DROP(c);
     }
 }
@@ -386,7 +413,7 @@ static void extremes(void) {
         IOleCache2_Cache(c, &f, 0, &n);
         IOleCache2_SetData(c, &f, &m, TRUE);
         for (size_t i = 0; i < ARRAYSIZE(places); i++)
-            observe("odd place", (unsigned long)draw_in(c, dc, places[i][0], places[i][1], places[i][2], places[i][3]));
+            result("odd place", draw_in(c, dc, places[i][0], places[i][1], places[i][2], places[i][3]), enhanced || i < 2 ? S_OK : E_FAIL);
         wipe();
         result("draw after them", draw_in(c, dc, 10, 5, 30, 15), S_OK);
         check("drawn after them", shows(10, 5, 30, 15, 0x50));
@@ -430,21 +457,24 @@ static void places(void) {
         SetWorldTransform(dc, &x);
         wipe();
         result("draw transformed", draw_in(c, dc, 16, 8, 56, 28), S_OK);
-        check("drawn transformed", shows(10, 5, 30, 15, 0x70));
+        // A Windows one was somewhere else in the run.
+        check(enhanced ? "drawn transformed" : "drawn transformed (minwine's own)", shows(10, 5, 30, 15, 0x70));
         GetWorldTransform(dc, &now);
         check("the transform is as it was", !memcmp(&x, &now, sizeof x));
         ModifyWorldTransform(dc, NULL, MWT_IDENTITY);
         SetGraphicsMode(dc, GM_COMPATIBLE);
 
-        // Learn has DRAW_E_ABORT for it, which no header has a number for.
+        // Not for a picture as short as this one; Learn has DRAW_E_ABORT for
+        // one that is stopped.
         RECTL r = {10, 5, 30, 15}, window = {0, 0, 400, 200}, inner = {100, 50, 300, 150};
         IViewObject2 *view = view_of(c);
         wipe();
         asked_to_go_on = 0;
-        result("told to stop", IViewObject2_Draw(view, DVASPECT_CONTENT, -1, NULL, NULL, NULL, dc, &r, NULL, go_on, 0), E_ABORT);
-        check("stopped", asked_to_go_on == 1 && at(13, 9) == -1);
+        result("not told to stop", IViewObject2_Draw(view, DVASPECT_CONTENT, -1, NULL, NULL, NULL, dc, &r, NULL, go_on, 0), S_OK);
+        check("nobody was asked", !asked_to_go_on && shows(10, 5, 30, 15, 0x70));
+        wipe();
         result("told to go on", IViewObject2_Draw(view, DVASPECT_CONTENT, -1, NULL, NULL, NULL, dc, &r, NULL, go_on, 1), S_OK);
-        check("went on", asked_to_go_on >= 2 && shows(10, 5, 30, 15, 0x70));
+        check("went on", !asked_to_go_on && shows(10, 5, 30, 15, 0x70));
 
         // Into metafiles.
         HDC e = CreateEnhMetaFileW(NULL, NULL, NULL, NULL);
@@ -458,8 +488,9 @@ static void places(void) {
         HDC o = CreateMetaFileW(NULL);
         SetWindowOrgEx(o, 0, 0, NULL);
         SetWindowExtEx(o, 400, 200, NULL);
-        result("draw into a windows one without its window", IViewObject2_Draw(view, DVASPECT_CONTENT, -1, NULL, NULL, NULL, o, &inner, NULL, NULL, 0), VIEW_E_DRAW);
-        result("draw into a windows one", IViewObject2_Draw(view, DVASPECT_CONTENT, -1, NULL, NULL, NULL, o, &inner, &window, NULL, 0), S_OK);
+        result("draw into a windows one without its window", IViewObject2_Draw(view, DVASPECT_CONTENT, -1, NULL, NULL, NULL, o, &inner, NULL, NULL, 0), E_INVALIDARG);
+        // Only a Windows metafile goes into another.
+        result("draw into a windows one", IViewObject2_Draw(view, DVASPECT_CONTENT, -1, NULL, NULL, NULL, o, &inner, &window, NULL, 0), enhanced ? HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW) : S_OK);
         // The outer one's window is its own again.
         SelectObject(o, GetStockObject(BLACK_BRUSH));
         PatBlt(o, 360, 160, 40, 40, PATCOPY);
@@ -474,7 +505,7 @@ static void places(void) {
         for (int y = 14; y < HIGH; y++)
             for (int i = 34; i < WIDE; i++)
                 bits[y * WIDE + i] = 0xFFFFFF;
-        check("the inner one's place", shows(10, 5, 30, 15, 0x70));
+        check("the inner one's place", enhanced ? at(13, 9) == -1 : shows(10, 5, 30, 15, 0x70));
         DeleteMetaFile(outer);
         IViewObject2_Release(view);
         DROP(c);
@@ -494,8 +525,10 @@ static IStorage *presentation(DWORD cf, LONG x, LONG y, const void *p, ULONG rea
     free(b);
     return s;
 }
-/// A cache loads it, and lives on after every use of it.
-static void survives(const char *what, IStorage *s, int good) {
+enum { BAD_WINDOWS = E_OUTOFMEMORY, BAD_ENHANCED = (HRESULT)0x80070006 };
+/// A cache loads it or does not, and lives on after every use of it. The
+/// header is looked at when it is loaded, the records are not.
+static void survives(const char *what, IStorage *s, int good, HRESULT loads) {
     IOleCache2 *c = new_cache();
     IPersistStorage *p = saver_of(c);
     IDataObject *d = data_of(c);
@@ -503,24 +536,25 @@ static void survives(const char *what, IStorage *s, int good) {
     STGMEDIUM m = {0};
     HRESULT hr = IPersistStorage_Load(p, s);
     printf("-- %s\n", what);
-    result("load", hr, S_OK);
+    result("load", hr, loads);
+    int own = loads == S_OK && !good; // The run gave and drew something.
     HRESULT w = IDataObject_GetData(d, &windows_etc, &m);
     if (w == S_OK)
         ReleaseStgMedium(&m);
     HRESULT e = IDataObject_GetData(d, &enhanced_etc, &m);
     if (e == S_OK)
         ReleaseStgMedium(&m);
-    check("given", good ? w == S_OK || e == S_OK : FAILED(w) && FAILED(e));
+    check(own ? "given (minwine's own)" : "given", good ? w == S_OK || e == S_OK : FAILED(w) && FAILED(e));
     wipe();
     hr = draw_in(c, dc, 10, 5, 30, 15);
-    check("drawn", good ? hr == S_OK : FAILED(hr) && at(13, 9) == -1);
+    check(own ? "drawn (minwine's own)" : "drawn", good ? hr == S_OK : FAILED(hr) && at(13, 9) == -1);
     SIZEL size;
     IViewObject2 *v = view_of(c);
-    check("extent", IViewObject2_GetExtent(v, DVASPECT_CONTENT, -1, NULL, &size) == S_OK);
+    check("extent", (IViewObject2_GetExtent(v, DVASPECT_CONTENT, -1, NULL, &size) == S_OK) == (loads == S_OK));
     IViewObject2_Release(v);
-    // It is saved as it was.
     result("save", IPersistStorage_Save(p, t, FALSE), S_OK);
-    check("saved", same(stream_bytes(s, L"\2OlePres000"), stream_bytes(t, L"\2OlePres000")));
+    if (loads == S_OK)
+        check("saved as it was (minwine's own)", same(stream_bytes(s, L"\2OlePres000"), stream_bytes(t, L"\2OlePres000")));
     DROP(d);
     DROP(p);
     check("let go", IOleCache2_Release(c) == 0);
@@ -533,73 +567,77 @@ static Bytes copy_of(Bytes b) {
     memcpy(c.p, b.p, b.n);
     return c;
 }
-#define ONE(cf, what, b, good) survives(what, presentation(cf, 2000, 1000, (b).p, (b).n, (b).n), good)
+#define ONE(cf, what, b, good, loads) survives(what, presentation(cf, 2000, 1000, (b).p, (b).n, (b).n), good, loads)
 
 static void damaged(void) {
     HMETAFILE mf = windows_metafile(0x90);
     HENHMETAFILE emf = enhanced_metafile(0x90);
-    Bytes w = windows_bytes(mf), e = enhanced_bytes(emf), b;
+    Bytes w = windows_bytes(mf), e = enhanced_bytes(emf), inside = enhanced_in_windows(emf), b;
     DeleteMetaFile(mf);
     DeleteEnhMetaFile(emf);
-    ONE(CF_METAFILEPICT, "a whole one", w, 1);
-    ONE(CF_ENHMETAFILE, "a whole enhanced one", e, 1);
-    survives("no size", presentation(CF_METAFILEPICT, 0, 0, w.p, w.n, w.n), 1);
-    survives("the largest size", presentation(CF_METAFILEPICT, -1, -1, w.p, w.n, w.n), 1);
-    survives("a huge size", presentation(CF_ENHMETAFILE, 0x7FFFFFFF, 0x7FFFFFFF, e.p, e.n, e.n), 1);
+    ONE(CF_METAFILEPICT, "a whole one", w, 1, S_OK);
+    ONE(CF_ENHMETAFILE, "a whole enhanced one", inside, 1, S_OK);
+    free(inside.p);
+    ONE(CF_ENHMETAFILE, "an enhanced one's own bytes", e, 0, BAD_ENHANCED);
+    survives("no size", presentation(CF_METAFILEPICT, 0, 0, w.p, w.n, w.n), 1, S_OK);
+    survives("the largest size", presentation(CF_METAFILEPICT, -1, -1, w.p, w.n, w.n), 1, S_OK);
+    survives("a huge size", presentation(CF_ENHMETAFILE, 0x7FFFFFFF, 0x7FFFFFFF, e.p, e.n, e.n), 0, BAD_ENHANCED);
 
     b = w;
     b.n = 10;
-    ONE(CF_METAFILEPICT, "half a header", b, 0);
+    ONE(CF_METAFILEPICT, "half a header", b, 0, BAD_WINDOWS);
     b.n = 18;
-    ONE(CF_METAFILEPICT, "a header alone", b, 0);
+    ONE(CF_METAFILEPICT, "a header alone", b, 0, BAD_WINDOWS);
     b.n = w.n - 3;
-    ONE(CF_METAFILEPICT, "no end", b, 0);
+    ONE(CF_METAFILEPICT, "no end", b, 0, BAD_WINDOWS);
     b.n = 1;
-    ONE(CF_METAFILEPICT, "one byte", b, 0);
+    ONE(CF_METAFILEPICT, "one byte", b, 0, BAD_WINDOWS);
     b = copy_of(w);
     put32(b, 18, 0);
-    ONE(CF_METAFILEPICT, "a record of no size", b, 0);
+    ONE(CF_METAFILEPICT, "a record of no size", b, 0, S_OK);
     put32(b, 18, 0xFFFFFFFF);
-    ONE(CF_METAFILEPICT, "a record of the largest size", b, 0);
+    ONE(CF_METAFILEPICT, "a record of the largest size", b, 0, S_OK);
     put32(b, 18, 0x80000001);
-    ONE(CF_METAFILEPICT, "a record whose size overflows", b, 0);
+    ONE(CF_METAFILEPICT, "a record whose size overflows", b, 0, S_OK);
     free(b.p);
     b = copy_of(w);
     // More handles than it makes, and a largest record that is none.
     b.p[10] = b.p[11] = 0xFF;
     put32(b, 12, 0xFFFFFFFF);
-    ONE(CF_METAFILEPICT, "counts too large", b, 1);
+    ONE(CF_METAFILEPICT, "counts too large", b, 1, S_OK);
     memset(b.p, 0xCC, b.n);
-    ONE(CF_METAFILEPICT, "noise", b, 0);
+    ONE(CF_METAFILEPICT, "noise", b, 0, BAD_WINDOWS);
     free(b.p);
 
     b = e;
     b.n = 60;
-    ONE(CF_ENHMETAFILE, "half an enhanced header", b, 0);
+    ONE(CF_ENHMETAFILE, "half an enhanced header", b, 0, BAD_ENHANCED);
     b.n = 108;
-    ONE(CF_ENHMETAFILE, "an enhanced header alone", b, 0);
+    ONE(CF_ENHMETAFILE, "an enhanced header alone", b, 0, BAD_ENHANCED);
     b.n = e.n - 4;
-    ONE(CF_ENHMETAFILE, "an enhanced one cut short", b, 0);
+    ONE(CF_ENHMETAFILE, "an enhanced one cut short", b, 0, BAD_ENHANCED);
     b = copy_of(e);
     put32(b, 48, 0xFFFFFFFF);
-    ONE(CF_ENHMETAFILE, "more bytes than there are", b, 0);
+    ONE(CF_ENHMETAFILE, "more bytes than there are", b, 0, BAD_ENHANCED);
     free(b.p);
     b = copy_of(e);
     put32(b, 4, 0xFFFFFFFC);
-    ONE(CF_ENHMETAFILE, "a header larger than all", b, 0);
+    ONE(CF_ENHMETAFILE, "a header larger than all", b, 0, BAD_ENHANCED);
     memset(b.p, 0xCC, b.n);
-    ONE(CF_ENHMETAFILE, "enhanced noise", b, 0);
+    ONE(CF_ENHMETAFILE, "enhanced noise", b, 0, BAD_ENHANCED);
     free(b.p);
-    ONE(CF_ENHMETAFILE, "the one as the other", w, 0);
-    ONE(CF_METAFILEPICT, "the other as the one", e, 0);
+    // A Windows metafile is what an enhanced one is kept as.
+    ONE(CF_ENHMETAFILE, "the one as the other", w, 1, S_OK);
+    ONE(CF_METAFILEPICT, "the other as the one", e, 0, BAD_WINDOWS);
 
-    // A length the stream does not have: no picture is made for it.
+    // A length the stream does not have: no picture is made for one that
+    // nothing can have; of another what is there is read.
     static const DWORD lengths[] = {0x7FFFFFFF, 0xFFFFFFFF, 0x10000};
     for (size_t i = 0; i < ARRAYSIZE(lengths); i++) {
         IStorage *s = presentation(CF_METAFILEPICT, 2000, 1000, w.p, w.n, lengths[i]);
         IOleCache2 *c = new_cache();
         IPersistStorage *p = saver_of(c);
-        check("a length that is not there", FAILED(IPersistStorage_Load(p, s)));
+        check("a length that is not there", FAILED(IPersistStorage_Load(p, s)) == (lengths[i] != 0x10000));
         DROP(p);
         DROP(c);
         DROP(s);
@@ -646,8 +684,8 @@ static void statics(void) {
         {DIB | WINDOWS_MF | ENHANCED_MF, CF_ENHMETAFILE, CF_ENHMETAFILE, &class_enhanced},
         {DIB | WINDOWS_MF | ENHANCED_MF, CF_METAFILEPICT, CF_METAFILEPICT, &class_metafile},
         {DIB | WINDOWS_MF | ENHANCED_MF, CF_DIB, CF_DIB, &class_dib},
-        // Known from Wine only: a metafile first.
-        {DIB | WINDOWS_MF | ENHANCED_MF, 0, CF_METAFILEPICT, &class_metafile},
+        // As a view takes them.
+        {DIB | WINDOWS_MF | ENHANCED_MF, 0, CF_ENHMETAFILE, &class_enhanced},
     };
     Source src;
     IOleObject *o = NULL;
@@ -657,9 +695,16 @@ static void statics(void) {
         source_start(&src, each[i].offers, 0xA0);
         s = memory_storage();
         FORMATETC f = etc(each[i].asked, each[i].asked == CF_DIB ? TYMED_HGLOBAL : each[i].asked == CF_METAFILEPICT ? TYMED_MFPICT : TYMED_ENHMF);
-        result("query", OleQueryCreateFromData(&src.data), OLE_S_STATIC);
+        // Without a list of its formats, for a class without a key, there is
+        // nothing to make; with its own list no run has shown it.
+        result("query", OleQueryCreateFromData(&src.data), S_FALSE);
+        result("nothing to make", OleCreateFromData(&src.data, &IID_IOleObject, OLERENDER_DRAW, NULL, NULL, s, (void **)&o), DV_E_FORMATETC);
+        src.lists = 1;
+        result("query with a list", OleQueryCreateFromData(&src.data), OLE_S_STATIC);
         result("no object of it", OleCreateFromData(&src.data, &IID_IOleObject, OLERENDER_DRAW, NULL, NULL, s, (void **)&o), OLE_E_STATIC);
-        result("create", OleCreateStaticFromData(&src.data, &IID_IOleObject, each[i].asked ? OLERENDER_FORMAT : OLERENDER_DRAW, &f, NULL, s, (void **)&o), S_OK);
+        if (!each[i].asked)
+            result("no format on a medium", OleCreateStaticFromData(&src.data, &IID_IOleObject, OLERENDER_DRAW, &f, NULL, s, (void **)&o), DV_E_TYMED);
+        result("create", OleCreateStaticFromData(&src.data, &IID_IOleObject, each[i].asked ? OLERENDER_FORMAT : OLERENDER_DRAW, each[i].asked ? &f : NULL, NULL, s, (void **)&o), S_OK);
         if (!o)
             continue;
         CLSID c = {0}, in = class_in(s);
@@ -690,11 +735,12 @@ static void statics(void) {
             for (int j = 0; j < 11; j++)
                 sum ^= word[j];
             check("contents", b.n > 22 && word[0] == 0xCDD7 && word[1] == 0x9AC6 && !sum && mf);
-            check("contents' size", word[7] && abs((word[5] - word[3]) * 2540 / word[7] - 2000) <= 2);
+            check("contents' size", word[7] && abs((word[5] - word[3]) * 2540 / word[7] - 2000) <= 20);
             DeleteMetaFile(mf);
         } else if (each[i].want == CF_ENHMETAFILE) {
             HENHMETAFILE emf = SetEnhMetaFileBits(b.n, b.p);
-            check("contents", emf != NULL);
+            // The run has other bytes, which are not known.
+            check("contents (minwine's own)", emf != NULL);
             DeleteEnhMetaFile(emf);
         } else {
             check("contents", b.n > 14 && !memcmp(b.p, "BM", 2));
@@ -705,20 +751,18 @@ static void statics(void) {
         if (each[i].want != CF_DIB)
             check("drawn after a load", shows(10, 5, 30, 15, 0xA0));
         DROP(o);
-        // Cut short, its bytes are nobody's picture.
+        // Cut short, its bytes are nobody's picture: that shows when it is
+        // drawn.
         for (UINT n = 0; n < b.n; n += n < 30 ? 7 : 40) {
             put_stream(t, L"CONTENTS", b.p, n);
             HRESULT hr = OleLoad(t, &IID_IOleObject, NULL, (void **)&o);
-            if (hr == S_OK && each[i].want == CF_ENHMETAFILE) {
-                // Its header is whole: that it is not all there shows later.
-                hr = draw_in(o, dc, 0, 0, 5, 5);
-                DROP(o);
-            }
-            if (SUCCEEDED(hr) || o) {
+            HRESULT drawn = hr == S_OK ? draw_in(o, dc, 0, 0, 5, 5) : S_OK;
+            if (hr != S_OK || SUCCEEDED(drawn)) {
                 check("a static object cut short", 0);
-                printf("  at %u of %u\n", n, b.n);
-                DROP(o);
+                printf("  at %u of %u: %08lx %08lx\n", n, b.n, (unsigned long)hr, (unsigned long)drawn);
             }
+            if (hr == S_OK)
+                DROP(o);
         }
         free(b.p);
         DROP(t);
@@ -730,20 +774,22 @@ static void statics(void) {
     s = memory_storage();
     FORMATETC f = etc(CF_ENHMETAFILE, TYMED_ENHMF);
     result("a format it does not have", OleCreateStaticFromData(&src.data, &IID_IOleObject, OLERENDER_FORMAT, &f, NULL, s, (void **)&o), DV_E_FORMATETC);
-    // Learn: the two are no use here; the error is inferred.
+    // Learn: the two are no use here.
     result("nothing drawn", OleCreateStaticFromData(&src.data, &IID_IOleObject, OLERENDER_NONE, NULL, NULL, s, (void **)&o), E_INVALIDARG);
     result("as it is", OleCreateStaticFromData(&src.data, &IID_IOleObject, OLERENDER_ASIS, NULL, NULL, s, (void **)&o), E_INVALIDARG);
     check("no object", !o);
     DROP(s);
-    // An object whose picture is a metafile.
+    // An object whose picture is a metafile (no run has shown it).
     src.offers = EMBEDDED | WINDOWS_MF;
+    src.lists = 1;
     s = memory_storage();
     result("an embedded object", OleCreateFromData(&src.data, &IID_IOleObject, OLERENDER_DRAW, NULL, NULL, s, (void **)&o), S_OK);
     src.colour = 0xB0;
     wipe();
     result("draw it", draw_in(o, dc, 10, 5, 30, 15), S_OK);
     check("it is drawn", shows(10, 5, 30, 15, 1));
-    DROP(o);
+    if (o)
+        DROP(o);
     DROP(s);
     source_end(&src);
 }
@@ -829,12 +875,17 @@ static void drop_key(const WCHAR *key) {
 static void icons(void) {
     HICON h = green();
     check("no picture of no icon", !OleMetafilePictFromIconAndLabel(NULL, L"label", NULL, 0));
-    check("no picture of what is no icon", !OleMetafilePictFromIconAndLabel((HICON)(ULONG_PTR)0x1230, L"label", NULL, 0));
-    HGLOBAL g = OleMetafilePictFromIconAndLabel(h, NULL, NULL, 0);
+    HGLOBAL g = OleMetafilePictFromIconAndLabel((HICON)(ULONG_PTR)0x1230, L"label", NULL, 0);
+    check("a picture of what is no icon", g != NULL);
+    if (g)
+        free_picture(g);
+    g = OleMetafilePictFromIconAndLabel(h, NULL, NULL, 0);
     Seen s = iconic("an icon alone", g);
-    check("nothing else", s.comments == 1 && s.texts == 0);
+    // What more there is in the run is not known; perhaps an empty text.
+    check("nothing else (minwine's own)", s.comments == 1 && s.texts == 0);
     METAFILEPICT p = pict_of(g);
-    check("as large as the icon", abs(p.xExt * GetDeviceCaps(dc, LOGPIXELSX) / 2540 - 32) <= 1 && abs(p.yExt - p.xExt) <= 30);
+    check("as wide as the icon (minwine's own)", abs(p.xExt * GetDeviceCaps(dc, LOGPIXELSX) / 2540 - 32) <= 1);
+    check("higher than wide (minwine's own)", p.yExt > p.xExt);
     // Drawn by a cache, its left half is there.
     STGMEDIUM m = {TYMED_MFPICT, {.hMetaFilePict = g}, NULL};
     FORMATETC f = windows_etc;
@@ -847,19 +898,20 @@ static void icons(void) {
     wipe();
     result("draw it", OleDraw((IUnknown *)c, DVASPECT_ICON, dc, &r), S_OK);
     GdiFlush();
-    check("it is drawn", (bits[9 * WIDE + 10] & 0xFFFFFF) == 0x00C000 && at(30, 9) == -1 && at(2, 9) == -1);
+    check("it is drawn (minwine's own)", (bits[6 * WIDE + 10] & 0xFFFFFF) == 0x00C000 && at(30, 6) == -1 && at(2, 6) == -1);
     DROP(c);
 
     g = OleMetafilePictFromIconAndLabel(h, L"a label", L"C:\\icons.dll", 7);
     s = iconic("an icon of a file", g);
     check("label", s.texts == 1 && !strcmp(s.text[0], "a label"));
     check("where it is from", s.comments == 3 && !strcmp(s.comment[1], "C:\\icons.dll") && !strcmp(s.comment[2], "7") && s.after);
-    check("larger with a label", pict_of(g).yExt > p.yExt);
+    // There is room for a label without one.
+    check("no higher with a label", pict_of(g).yExt == p.yExt);
     free_picture(g);
     // Learn: the first icon of a file has no comment.
     g = OleMetafilePictFromIconAndLabel(h, L"", L"C:\\icons.dll", 0);
     s = iconic("the first icon", g);
-    check("no comment of it", s.comments == 1 && s.texts == 0);
+    check("no comment of it (minwine's own)", s.comments == 1 && s.texts == 0);
     free_picture(g);
 
     // Labels no icon has.
@@ -881,9 +933,8 @@ static void icons(void) {
     free(many);
     DestroyIcon(h);
 
-    // By class and by file.
+    // By class and by file: no run has shown these.
     drop_key(CLASS_KEY);
-    check("no class", !OleGetIconOfClass(NULL, L"x", FALSE));
     g = OleGetIconOfClass(&class_source, NULL, TRUE);
     s = iconic("a class nobody registered", g);
     check("its label", s.texts == 1 && !strcmp(s.text[0], "Document"));

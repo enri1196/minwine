@@ -10,8 +10,6 @@ use crate::base::{Vector, zeroed};
 use crate::medium::{CF_ENHMETAFILE, Flat, GMEM_MOVEABLE, Screen, free_gdi, need, new_global, with_global};
 use crate::ptr::{self, GuestPtr, addr_of};
 
-const MM_TEXT: i32 = 1;
-const MM_ISOTROPIC: i32 = 7;
 const MM_ANISOTROPIC: i32 = 8;
 
 /// A metafile that is gone on drop, by gdi32's function `free`.
@@ -52,13 +50,11 @@ pub fn of_picture(h: u64) -> Result<Flat, u32> {
     let pict = with_global(h, |p, n| whole(n).then(|| GuestPtr::<MetafilePict>::new(p).read()))?;
     let pict = pict.filter(|p| p.metafile != 0).ok_or(hr::DV_E_STGMEDIUM)?;
     let data = bits_of(b"GetMetaFileBitsEx\0", wide(pict.metafile))?;
-    match pict.mapping {
-        MM_ISOTROPIC | MM_ANISOTROPIC => Ok(Flat { data, size: [pict.width, pict.height].map(i32::cast_unsigned) }),
-        // One whose units are fixed becomes one that fits any rectangle, which
-        // is all that a presentation can say of it (inferred).
-        MM_TEXT..MM_ISOTROPIC => scalable(&enhanced_from(&data, pict).map_err(|_| hr::DV_E_STGMEDIUM)?),
-        _ => Err(hr::DV_E_STGMEDIUM),
+    // No other mapping mode is taken (native run r2).
+    if pict.mapping != MM_ANISOTROPIC {
+        return Err(hr::E_FAIL);
     }
+    Ok(Flat { data, size: [pict.width, pict.height].map(i32::cast_unsigned) })
 }
 
 pub fn of_enhanced(h: u64) -> Result<Flat, u32> {
@@ -73,12 +69,25 @@ fn enhanced_from(data: &[u8], mut pict: MetafilePict) -> Result<Owned, u32> {
     enhanced_of(ptr::call4(f, data.len() as u64, data.as_ptr() as u64, 0, addr_of(&mut pict)))
 }
 
-/// The enhanced metafile as a Windows one in `MM_ANISOTROPIC`.
-fn scalable(emf: &Owned) -> Result<Flat, u32> {
-    let f = need(b"GetWinMetaFileBits\0")?;
+/// The enhanced metafile `data` as a storage has it: a Windows one in
+/// `MM_ANISOTROPIC`, in whose comments gdi32 keeps the enhanced one (inferred
+/// from what native run r2 refused to load and what it loaded).
+pub fn windows_with(data: &[u8]) -> Result<Vector<u8>, u32> {
+    let (emf, f) = (own_enhanced(data)?, need(b"GetWinMetaFileBits\0")?);
     let screen = Screen::get()?;
-    let data = filled(|n, at| ptr::call5(f, emf.h, n, at, MM_ANISOTROPIC as u64, screen.0))?;
-    Ok(Flat { data, size: of_enhanced(emf.h)?.size })
+    filled(|n, at| ptr::call5(f, emf.h, n, at, MM_ANISOTROPIC as u64, screen.0))
+}
+
+/// The way back from [`windows_with`]; what is no Windows metafile is an
+/// invalid handle, as on Windows.
+pub fn enhanced_in(data: &[u8], size: [u32; 2]) -> Result<Vector<u8>, u32> {
+    const INVALID_HANDLE: u32 = 0x8007_0006;
+    if !picture::is_windows(data) {
+        return Err(INVALID_HANDLE);
+    }
+    let [width, height] = size.map(u32::cast_signed);
+    let pict = MetafilePict { mapping: MM_ANISOTROPIC, width, height, ..Default::default() };
+    bits_of(b"GetEnhMetaFileBits\0", enhanced_from(data, pict).map_err(|_| INVALID_HANDLE)?.h)
 }
 
 /// A global block with the `METAFILEPICT` of the metafile `data`.
@@ -119,15 +128,17 @@ pub struct Place {
 
 /// Draw the metafile `data` of format `cf`, whose picture has the size `size`.
 pub fn draw(data: &[u8], size: [u32; 2], cf: u32, place: &Place) -> Result<(), u32> {
+    const ARITHMETIC_OVERFLOW: u32 = 0x8007_0216;
     const OBJ_METADC: u32 = 4;
     const GM_ADVANCED: u32 = 2;
     let dc = place.dc;
     let ask = |name: &[u8]| need(name).map(|f| ptr::call1(f, dc) as u32);
     let records = ask(b"GetObjectType\0")? == OBJ_METADC;
     let drawn = match (cf, records) {
+        // Windows cannot either, with this error (native run r2).
         (CF_ENHMETAFILE, true) => {
-            let w = scalable(&own_enhanced(data)?)?;
-            nested(&w.data, w.size, place)?
+            place.window.ok_or(hr::E_INVALIDARG)?;
+            return Err(ARITHMETIC_OVERFLOW);
         }
         (CF_ENHMETAFILE, false) => play(&own_enhanced(data)?, place)?,
         (_, true) => nested(data, size, place)?,
@@ -144,6 +155,10 @@ pub fn draw(data: &[u8], size: [u32; 2], cf: u32, place: &Place) -> Result<(), u
 
 fn play(emf: &Owned, place: &Place) -> Result<bool, u32> {
     let mut to = place.to;
+    // Nothing to draw is no error (native run r2).
+    if to[0] == to[2] || to[1] == to[3] {
+        return Ok(true);
+    }
     Ok(ptr::call3(need(b"PlayEnhMetaFile\0")?, place.dc, emf.h, addr_of(&mut to)) as u32 != 0)
 }
 
@@ -161,6 +176,12 @@ fn saved(dc: u64, f: impl FnOnce() -> Result<bool, u32>) -> Result<bool, u32> {
 /// Play the Windows metafile `data` in `place`: its viewport is the rectangle,
 /// and its window, until it sets one, the picture's size (inferred).
 fn stretched(data: &[u8], size: [u32; 2], place: &Place) -> Result<bool, u32> {
+    // What a device's coordinates hold (the limit is inferred; native run r2
+    // has `E_FAIL` for rectangles to the ends of a LONG).
+    const FARTHEST: u32 = 0x7FF_FFFF;
+    if place.to.iter().any(|v| v.unsigned_abs() > FARTHEST) {
+        return Err(hr::E_FAIL);
+    }
     let (dc, mf, mut at) = (place.dc, windows_of(data)?, place.to);
     let play = need(b"PlayMetaFile\0")?;
     let word = |v: i32| u64::from(v.cast_unsigned());
@@ -184,9 +205,10 @@ fn stretched(data: &[u8], size: [u32; 2], place: &Place) -> Result<bool, u32> {
 }
 
 /// Play the Windows metafile `data` into the one `place`'s DC records, which
-/// has a rectangle of its own only by its window.
+/// has a rectangle of its own only by its window: without that the arguments
+/// are invalid (native run r2).
 fn nested(data: &[u8], size: [u32; 2], place: &Place) -> Result<bool, u32> {
-    let window = place.window.ok_or(hr::VIEW_E_DRAW)?;
+    let window = place.window.ok_or(hr::E_INVALIDARG)?;
     let mf = windows_of(&picture::nested(&crate::base::HEAP, data, size, place.to, window)?)?;
     let play = need(b"PlayMetaFile\0")?;
     saved(place.dc, || Ok(ptr::call2(play, place.dc, mf.h) as u32 != 0))

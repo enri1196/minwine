@@ -8,7 +8,9 @@
 //
 //   select    a file chosen in the list of a dialog for one file, then of one
 //             for several (D1345). The list is minwine's own list box, which
-//             has the ID that dlgs.h gives it; Windows' is a list view
+//             has the ID that dlgs.h gives it; Windows' is a list view, so
+//             native run r2 (52106714478, D1419) waited in the first dialog
+//             until its time was up: nothing here is confirmed by it
 //   unadvise  an event sink that removes itself and another one during an
 //             event: none is called after Unadvise or released while its
 //             method runs (D1346)

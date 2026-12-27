@@ -1840,7 +1840,9 @@ pub extern "system" fn listbox_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
             drop(crate::dirlist::posted(lp));
             LB_ERR
         }
-        LB_DIR => crate::dirlist::lb_dir(wp, lp, |name| insert(h, None, name)),
+        LB_DIR => {
+            crate::dirlist::lb_dir(wp, lp, |name| insert(h, None, name), || load(h).map_or(0, |s| s.sel.count.into()))
+        }
         LB_ADDFILE => crate::dirlist::lb_addfile(lp, |name| insert(h, None, name)),
         _ => crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp)),
     }

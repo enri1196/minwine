@@ -32,11 +32,13 @@ impl Drop for Object {
     }
 }
 
-/// The size of an icon's image.
+/// The size of an icon's image; of what is no icon that of the system's.
 fn size_of_icon(h: u64) -> Result<[u32; 2], u32> {
     let mut info = IconInfo::default();
     if k::GetIconInfo(h, addr_of(&mut info)) == 0 {
-        return Err(hr::E_INVALIDARG);
+        const SM_CXICON: i32 = 11;
+        const SM_CYICON: i32 = 12;
+        return Ok([SM_CXICON, SM_CYICON].map(|m| k::GetSystemMetrics(m).unsigned_abs()));
     }
     let bitmaps = [info.mask, info.color].map(|h| (wide_s(h) != 0).then(|| Object(wide_s(h))));
     let [mask, colour] = &bitmaps;
@@ -54,7 +56,7 @@ fn size_of_icon(h: u64) -> Result<[u32; 2], u32> {
 struct Label<'a> {
     lines: Vector<&'a [u16]>,
     font: Object,
-    /// The widest line, and the height of each.
+    /// The widest line, and the height of each: the font's without a line.
     width: u32,
     height: u32,
 }
@@ -76,7 +78,7 @@ impl<'a> Label<'a> {
             wh
         };
         let most = k::GetSystemMetrics(SM_CXICONSPACING).max(1).unsigned_abs();
-        let mut l = Label { lines: Vector::new_in(HEAP), font, width: 0, height: 0 };
+        let mut l = Label { lines: Vector::new_in(HEAP), font, width: 0, height: measured(&[0x20])[1] };
         let broken = picture::lines(text, most, |s| measured(s)[0]).try_for_each(|line| {
             let [w, h] = measured(line);
             (l.width, l.height) = (l.width.max(w), l.height.max(h));
@@ -147,22 +149,22 @@ fn picture_of(h: u64, label: &[u16], source: Option<Source<'_>>) -> Result<u64, 
     let [icon_width, icon_height] = size_of_icon(h)?;
     let screen = Screen::get()?;
     let label = &label[..label.len().min(MAX_LABEL)];
-    let label = Some(Label::of(label, &screen)?).filter(|l| !l.lines.is_empty());
-    let below = label.as_ref().map_or(0, |l| GAP + l.height * l.lines.len() as u32);
-    let width = label.as_ref().map_or(0, |l| l.width).max(icon_width);
+    let label = Label::of(label, &screen)?;
+    // An icon without a label is as high as one with a line of it (native run
+    // r2).
+    let below = GAP + label.height * label.lines.len().max(1) as u32;
+    let width = label.width.max(icon_width);
     let size = [width, icon_height + below];
     let mut r = Recorder::new()?;
     ptr::call4(need(b"SetWindowOrgEx\0")?, r.0, 0, 0, 0);
     ptr::call4(need(b"SetWindowExtEx\0")?, r.0, size[0].into(), size[1].into(), 0);
     const DI_NORMAL: u32 = 3;
     let x = ((width - icon_width) / 2).cast_signed();
-    if k::DrawIconEx(r.0, x, 0, h, 0, 0, 0, 0, DI_NORMAL) == 0 {
-        return Err(hr::E_FAIL);
-    }
+    // What is no icon draws nothing, and has a picture all the same (native
+    // run r2).
+    k::DrawIconEx(r.0, x, 0, h, 0, 0, 0, 0, DI_NORMAL);
     r.comment(b"IconOnly")?;
-    if let Some(l) = &label {
-        l.draw(r.0, width / 2, icon_height + GAP)?;
-    }
+    label.draw(r.0, width / 2, icon_height + GAP)?;
     // Learn: only with a file and an index that is not 0.
     if let Some((file, index)) = source.filter(|s| s.1 != 0) {
         r.comment(&to_bytes(CP_ACP, file)?)?;

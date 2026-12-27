@@ -296,7 +296,7 @@ fn blocked_input_is_left_out_and_injected_input_is_not() {
         let button = WindowEvent::PointerButton { id: a, button: 0, down: true, x, y, source: 0 };
         deliver_events(ui, vec![Event::Window(e), Event::Window(button)], 7, true);
     };
-    ui.input.block(HOOKER, true).unwrap();
+    assert!(ui.input.block(HOOKER, true));
     step(&mut ui, 40);
     assert_eq!((ui.mouse.x, ui.mouse.y, ui.mouse.down), (120, 80, 0));
     assert_eq!(ui.input.last_input, None);
@@ -304,7 +304,7 @@ fn blocked_input_is_left_out_and_injected_input_is_not() {
     assert_eq!(inject(&mut ui, &[mouse_input(MOUSE_MOVE, 3, 4, 0)]), all(1));
     assert_eq!((ui.mouse.x, ui.mouse.y), (123, 84));
     assert_eq!(drain(&mut ui), [Got::Pointer(Kind::Move, a, (123, 84), 0x1234)]);
-    ui.input.block(HOOKER, false).unwrap();
+    assert!(ui.input.block(HOOKER, false));
     step(&mut ui, 40);
     assert_eq!((ui.mouse.x, ui.mouse.y, ui.mouse.down), (140, 80, 1));
     // Both moves are in the history (GetMouseMovePointsEx), newest first.

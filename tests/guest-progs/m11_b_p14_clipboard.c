@@ -9,7 +9,10 @@
 // Native run r1 (51923981536, D1403) confirms what is before OleInitialize;
 // it ended at OleGetClipboard(NULL), which Windows does not survive and is
 // not called here. The media a list has, the owner's class and the size of
-// DataObject are the probe `ole`'s of the same run. The rest is Learn's.
+// DataObject are the probe `ole`'s of the same run. Native run r2
+// (52106714478, D1419) went to the end and confirms the rest: a clipboard
+// object says of every listed format that it has it, on whatever medium, and
+// OleUninitialize takes the data away without giving the object back.
 #include "m11_b_p14_data.h"
 
 static UINT count_formats(void) {
@@ -102,12 +105,12 @@ static void read_all(IDataObject *got, const char *who) {
         IStorage_Release(again);
     ReleaseStgMedium(&m);
     f = etc(CF_BITMAP, TYMED_HGLOBAL);
-    result(SAY("the bitmap in a block"), IDataObject_QueryGetData(got, &f), DV_E_TYMED);
+    result(SAY("the bitmap in a block"), IDataObject_QueryGetData(got, &f), S_OK);
     check(SAY("is refused"), FAILED(IDataObject_GetData(got, &f, &m)));
     f = etc(CF_WAVE, TYMED_HGLOBAL);
-    result(SAY("not a format of it"), IDataObject_QueryGetData(got, &f), DV_E_FORMATETC);
+    result(SAY("not a format of it"), IDataObject_QueryGetData(got, &f), DV_E_CLIPFORMAT);
     f = etc(cf_block, TYMED_ISTORAGE);
-    result(SAY("not a medium of it"), IDataObject_QueryGetData(got, &f), DV_E_TYMED);
+    result(SAY("not a medium of it"), IDataObject_QueryGetData(got, &f), S_OK);
     check(SAY("its data refused"), FAILED(IDataObject_GetData(got, &f, &m)));
     IEnumFORMATETC *list = NULL;
     result(SAY("its formats"), IDataObject_EnumFormatEtc(got, DATADIR_GET, &list), S_OK);
@@ -125,7 +128,8 @@ static void read_all(IDataObject *got, const char *who) {
 
 static DWORD WINAPI other_thread(void *arg) {
     IDataObject *got = NULL;
-    result("another thread: OleGetClipboard before OleInitialize", OleGetClipboard(&got), CO_E_NOTINITIALIZED);
+    result("another thread: OleGetClipboard before OleInitialize", OleGetClipboard(&got), S_OK);
+    if (got) DROP(got);
     OleInitialize(NULL);
     result("another thread: OleGetClipboard", OleGetClipboard(&got), S_OK);
     if (got) {
@@ -166,7 +170,7 @@ static void before(void) {
 
 static void set_and_read(void) {
     IDataObject *got = NULL;
-    result("OleFlushClipboard with nothing set", OleFlushClipboard(), S_OK);
+    result("OleFlushClipboard with nothing set", OleFlushClipboard(), E_FAIL);
 
     result("OleSetClipboard", OleSetClipboard(&d.data), S_OK);
     check("the object is held", d.refs > 1);
@@ -239,7 +243,7 @@ static void replaced(void) {
     check("nothing is left", d.refs == 1 && count_formats() == 0);
     result("OleGetClipboard of an empty one", OleGetClipboard(&got), S_OK);
     f = etc(CF_UNICODETEXT, TYMED_HGLOBAL);
-    result("it has no text", IDataObject_QueryGetData(got, &f), DV_E_FORMATETC);
+    result("it has no text", IDataObject_QueryGetData(got, &f), DV_E_CLIPFORMAT);
     DROP(got);
 }
 
@@ -290,8 +294,8 @@ static void raw_storage(void) {
     CloseClipboard();
     result("OleGetClipboard of a raw compound file", OleGetClipboard(&got), S_OK);
     f = etc(cf_storage, TYMED_ISTORAGE);
-    result("a storage is not said to be there", IDataObject_QueryGetData(got, &f), DV_E_TYMED);
-    result("but it is given", IDataObject_GetData(got, &f, &m), S_OK);
+    result("a storage is said to be there", IDataObject_QueryGetData(got, &f), S_OK);
+    result("and is given", IDataObject_GetData(got, &f, &m), S_OK);
     check("with what it holds", m.tymed == TYMED_ISTORAGE && storage_is(m.pstg, block_text));
     ReleaseStgMedium(&m);
     DROP(got);
@@ -322,7 +326,9 @@ static void copies(void) {
     HGLOBAL h = block_of(block_text, sizeof block_text), copy = OleDuplicateData(h, cf_block, 0);
     check("a copied block", copy && copy != h && block_is(copy, block_text));
     copy = OleDuplicateData(h, CF_TEXT, GMEM_FIXED);
-    check("a copy in fixed memory", copy && !strcmp((char *)copy, block_text));
+    // GMEM_FIXED is 0, which asks for the default: a moveable block.
+    // Only such a one counts its locks.
+    check("a copy with no flags", copy && GlobalLock(copy) && (GlobalFlags(copy) & GMEM_LOCKCOUNT) == 1 && block_is(copy, block_text));
     check("a copy of nothing", OleDuplicateData(NULL, CF_TEXT, 0) == NULL);
     HBITMAP bits = CreateBitmap(3, 4, 1, 1, NULL), bits2 = OleDuplicateData(bits, CF_BITMAP, 0);
     BITMAP b = {0};
@@ -338,11 +344,12 @@ static void copies(void) {
     check("ReleaseStgMedium deletes a bitmap", GetObjectW(bits2, sizeof b, &b) == 0);
 }
 
-/// OLE ends with the object still there: the data stays.
+/// OLE ends with the object still there: it is not released, and its data is
+/// gone with OLE's window.
 static void end(void) {
     OleUninitialize();
-    check("OleUninitialize releases the object", d.refs == 1);
-    check("its data stays", block_is(raw(cf_block), block_text));
+    check("OleUninitialize does not release the object", d.refs > 1);
+    check("its data is gone", !raw(cf_block));
 }
 
 int main(void) {

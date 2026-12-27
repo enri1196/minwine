@@ -4,8 +4,8 @@
 // M11, D1317, self-checking (D49, oracle = no): pointer, touch and gesture
 // functions as on a PC without a touch screen, DefRawInputProc, WinHelp, the
 // shell window and PaintDesktop, by Microsoft Learn's pages. The errors Learn
-// doesn't name are minwine's (inferred) and printed as "observe" lines, for a
-// native run on a PC without a touch screen.
+// doesn't name are those of native run r2 (52106714478, D1419), on a machine
+// without a touch screen or a mouse.
 #define _WIN32_WINNT 0x0A00
 #include "m11_b_p13.h"
 
@@ -17,6 +17,11 @@ static void refused(const char *what, int ok) {
     printf("observe %s: error %lu\n", what, e);
     check(what, !ok && e);
     SetLastError(0);
+}
+static void refused_with(const char *what, int ok, DWORD want) {
+    DWORD e = GetLastError();
+    refused(what, ok);
+    is(what, e, want);
 }
 static DWORD WINAPI unregister(void *h) {
     SetLastError(0);
@@ -32,10 +37,13 @@ static void pointers(HWND h) {
     refused("GetPointerDevice", GetPointerDevice((HANDLE)4, (POINTER_DEVICE_INFO *)room));
     refused("GetPointerDeviceCursors", GetPointerDeviceCursors((HANDLE)4, &n, NULL));
     refused("GetPointerDeviceProperties", GetPointerDeviceProperties((HANDLE)4, &n, NULL));
-    refused("GetPointerDeviceRects", GetPointerDeviceRects((HANDLE)4, &r, &r));
+    refused_with("GetPointerDeviceRects", GetPointerDeviceRects((HANDLE)4, &r, &r), ERROR_INVALID_PARAMETER);
     check("a window may wait for one", RegisterPointerDeviceNotifications(h, TRUE));
     n = 1;
-    refused("GetPointerType", GetPointerType(1, (POINTER_INPUT_TYPE *)room));
+    // The mouse's id. Run r2 has no error for it; the type is inferred.
+    POINTER_INPUT_TYPE type = 0;
+    check("GetPointerType", GetPointerType(1, &type));
+    printf("observe pointer type: %d\n", (int)type);
     refused("GetPointerCursorId", GetPointerCursorId(1, &n));
     refused("GetPointerInfo", GetPointerInfo(1, (POINTER_INFO *)room));
     refused("GetPointerInfoHistory", GetPointerInfoHistory(1, &n, (POINTER_INFO *)room));
@@ -50,16 +58,16 @@ static void pointers(HWND h) {
     refused("GetPointerFramePenInfo", GetPointerFramePenInfo(1, &n, (POINTER_PEN_INFO *)room));
     refused("GetPointerFramePenInfoHistory", GetPointerFramePenInfoHistory(1, &m, &n, (POINTER_PEN_INFO *)room));
     refused("GetPointerInputTransform", GetPointerInputTransform(1, 1, (INPUT_TRANSFORM *)room));
-    refused("SkipPointerFrameMessages", SkipPointerFrameMessages(1));
+    refused_with("SkipPointerFrameMessages", SkipPointerFrameMessages(1), ERROR_ACCESS_DENIED);
     check("the mouse is no pointer", !IsMouseInPointerEnabled());
     // Learn: the first call succeeds and decides. minwine can only do FALSE.
     check("and may stay none", EnableMouseInPointer(FALSE) && !IsMouseInPointerEnabled());
-    refused("EnableMouseInPointer(TRUE) after that", EnableMouseInPointer(TRUE));
+    refused_with("EnableMouseInPointer(TRUE) after that", EnableMouseInPointer(TRUE), ERROR_ACCESS_DENIED);
 }
 
 static void touch(HWND h) {
     ULONG f = 77;
-    check("a window is not for touch", !IsTouchWindow(h, &f) && f == 0);
+    check("a window is not for touch", !IsTouchWindow(h, &f) && f == 77);
     check("until it is registered", RegisterTouchWindow(h, TWF_WANTPALM) && IsTouchWindow(h, &f) && f == TWF_WANTPALM);
     check("the flags may be left out", IsTouchWindow(h, NULL));
     check("registered again it has the new flags", RegisterTouchWindow(h, 0) && IsTouchWindow(h, &f) && f == 0);
@@ -78,7 +86,9 @@ static void gestures(HWND h) {
     GESTURECONFIG g[3] = {{GID_ZOOM, 9, 9}, {GID_ROTATE, 9, 9}, {GID_PAN, 9, 9}};
     UINT n = 3;
     check("gestures have a setting", GetGestureConfig(h, 0, 0, &n, g, sizeof g[0]));
-    for (int i = 0; i < 3; i++) printf("observe default gesture %lu: %lx %lx\n", g[i].dwID, g[i].dwWant, g[i].dwBlock);
+    int none = 1;
+    for (int i = 0; i < 3; i++) none &= !g[i].dwWant && !g[i].dwBlock;
+    check("which is nothing at first", none);
     GESTURECONFIG s[2] = {{GID_PAN, GC_PAN | GC_PAN_WITH_SINGLE_FINGER_VERTICALLY, GC_PAN_WITH_GUTTER}, {GID_ZOOM, 0, GC_ZOOM}};
     check("it can be changed", SetGestureConfig(h, 0, 2, s, sizeof s[0]));
     check("and is read back", GetGestureConfig(h, 0, 0, &n, g, sizeof g[0]) && g[2].dwWant == s[0].dwWant &&
@@ -94,13 +104,14 @@ static void gestures(HWND h) {
     GESTURECONFIG two[2] = {{0, GC_ALLGESTURES, 0}, {GID_PAN, 1, 0}};
     SetLastError(0);
     refused("SetGestureConfig: 0 with another", SetGestureConfig(h, 0, 2, two, sizeof two[0]));
-    refused("SetGestureConfig: a reserved value", SetGestureConfig(h, 1, 1, &all, sizeof all));
+    check("SetGestureConfig: a reserved value", SetGestureConfig(h, 1, 1, &all, sizeof all));
+    SetLastError(0);
     GESTUREINFO info = {0};
     check("a GESTUREINFO needs its size", !GetGestureInfo((HGESTUREINFO)4, &info) && GetLastError() == ERROR_INVALID_PARAMETER);
     info.cbSize = sizeof info;
     SetLastError(0);
     refused("GetGestureInfo", GetGestureInfo((HGESTUREINFO)4, &info));
-    refused("GetGestureExtraArgs", GetGestureExtraArgs((HGESTUREINFO)4, 4, (BYTE *)&n));
+    refused_with("GetGestureExtraArgs", GetGestureExtraArgs((HGESTUREINFO)4, 4, (BYTE *)&n), ERROR_NO_DATA);
     refused("CloseGestureInfoHandle", CloseGestureInfoHandle((HGESTUREINFO)4));
 }
 
@@ -108,13 +119,22 @@ static void shell(HWND h) {
     MOUSEMOVEPOINT p = {1, 1, 0, 0}, out[64];
     SetLastError(0);
     check("no mouse history, no point", GetMouseMovePointsEx(sizeof p, &p, out, 64, GMMP_USE_DISPLAY_POINTS) == -1);
+    // Run r2 had no access to the input desktop: error 5 here, and in 32 bits
+    // before the number of points is looked at.
     printf("observe GetMouseMovePointsEx of no point: error %lu\n", GetLastError());
     refused("GetMouseMovePointsEx: 65 points", GetMouseMovePointsEx(sizeof p, &p, out, 65, GMMP_USE_DISPLAY_POINTS) != -1);
-    refused("GetMouseMovePointsEx: a wrong size", GetMouseMovePointsEx(3, &p, out, 1, GMMP_USE_DISPLAY_POINTS) != -1);
+    // Without an error in 32 bits on Windows, or without a failure.
+    int wrong = GetMouseMovePointsEx(3, &p, out, 1, GMMP_USE_DISPLAY_POINTS);
+    if (sizeof(void *) == 8)
+        refused("GetMouseMovePointsEx: a wrong size", wrong != -1);
+    else
+        minwine_own("GetMouseMovePointsEx: a wrong size", wrong == -1 && GetLastError());
+    SetLastError(0);
     check("DefRawInputProc looks at the size", DefRawInputProc(NULL, 0, sizeof(RAWINPUTHEADER)) == 0);
     check("and only there", DefRawInputProc(NULL, 5, 1) == -1);
-    refused("WinHelpW", WinHelpW(h, L"p13.hlp", HELP_CONTENTS, 0));
-    refused("WinHelpA", WinHelpA(h, "p13.hlp", HELP_CONTENTS, 0));
+    // Windows has a program for it, which minwine has not: TRUE there.
+    minwine_own("WinHelpW", !WinHelpW(h, L"p13.hlp", HELP_CONTENTS, 0));
+    minwine_own("WinHelpA", !WinHelpA(h, "p13.hlp", HELP_CONTENTS, 0));
     check("no help to quit", WinHelpW(h, NULL, HELP_QUIT, 0));
     // The rest would touch the shell of a real desktop.
     if (GetShellWindow()) {

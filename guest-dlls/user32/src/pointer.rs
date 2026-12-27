@@ -45,7 +45,8 @@ pub extern "system" fn GetPointerDevices(count: Ptr, _devices: Ptr) -> u32 {
 }
 
 /// `BOOL GetPointerDevice(HANDLE, POINTER_DEVICE_INFO *)`: no handle is a
-/// pointer device's, ERROR_INVALID_HANDLE (inferred), as for the next three.
+/// pointer device's, ERROR_INVALID_HANDLE (native run r2), as for
+/// GetPointerDeviceProperties and GetPointerDeviceCursors.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetPointerDevice(_device: SPtr, _info: Ptr) -> u32 {
     fail(ERROR_INVALID_HANDLE)
@@ -58,10 +59,11 @@ pub extern "system" fn GetPointerDeviceProperties(_device: SPtr, _count: Ptr, _p
     fail(ERROR_INVALID_HANDLE)
 }
 
-/// `BOOL GetPointerDeviceRects(HANDLE, RECT *device, RECT *display)`.
+/// `BOOL GetPointerDeviceRects(HANDLE, RECT *device, RECT *display)`: another
+/// error than its neighbours (native run r2, D1419).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetPointerDeviceRects(_device: SPtr, _range: Ptr, _display: Ptr) -> u32 {
-    fail(ERROR_INVALID_HANDLE)
+    fail(ERROR_INVALID_PARAMETER)
 }
 
 /// `BOOL GetPointerDeviceCursors(HANDLE, UINT32 *,
@@ -80,7 +82,8 @@ pub extern "system" fn RegisterPointerDeviceNotifications(hwnd: SPtr, _range: u3
 
 // ------------------------------------------------------------ pointers
 
-/// No pointer has any id: ERROR_INVALID_PARAMETER (inferred).
+/// No pointer has any id: ERROR_INVALID_PARAMETER (native run r2, for the
+/// mouse's id too).
 fn no_pointer() -> u32 {
     fail(ERROR_INVALID_PARAMETER)
 }
@@ -115,12 +118,27 @@ macro_rules! about_frames {
         }
     )* };
 }
-about_a_pointer!(GetPointerType GetPointerCursorId GetPointerInfo GetPointerPenInfo GetPointerTouchInfo);
+about_a_pointer!(GetPointerCursorId GetPointerInfo GetPointerPenInfo GetPointerTouchInfo);
 about_pointers!(
     GetPointerInfoHistory GetPointerPenInfoHistory GetPointerTouchInfoHistory
     GetPointerFrameInfo GetPointerFramePenInfo GetPointerFrameTouchInfo
 );
 about_frames!(GetPointerFrameInfoHistory GetPointerFramePenInfoHistory GetPointerFrameTouchInfoHistory);
+
+/// `BOOL GetPointerType(UINT32 pointerId, POINTER_INPUT_TYPE *)`: the mouse has
+/// an id and a type also while it sends no pointer messages. Native run r2
+/// (D1419) has no failure for id 1; that this is the mouse, PT_MOUSE, is
+/// inferred.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetPointerType(id: u32, out: Ptr) -> u32 {
+    const MOUSE_POINTER: u32 = 1;
+    const PT_MOUSE: u32 = 4;
+    if id != MOUSE_POINTER || out == 0 {
+        return no_pointer();
+    }
+    ptr::write_u32(nt_types::wide(out), PT_MOUSE);
+    1
+}
 
 /// `BOOL GetPointerInputTransform(UINT32 pointerId, UINT32 count,
 /// INPUT_TRANSFORM *)`.
@@ -129,21 +147,28 @@ pub extern "system" fn GetPointerInputTransform(_id: u32, _count: u32, _out: Ptr
     no_pointer()
 }
 
-/// `BOOL SkipPointerFrameMessages(UINT32 pointerId)`.
+/// `BOOL SkipPointerFrameMessages(UINT32 pointerId)`: ERROR_ACCESS_DENIED, as
+/// the thread is handling no pointer message (native run r2, D1419; the reason
+/// is inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn SkipPointerFrameMessages(_id: u32) -> u32 {
-    no_pointer()
+    fail(ERROR_ACCESS_DENIED)
 }
 
 /// `BOOL EnableMouseInPointer(BOOL)`: the mouse sends no WM_POINTER*
 /// messages, so TRUE is refused, with ERROR_NOT_SUPPORTED and a line in the
 /// log: a program then stays with the mouse messages it gets. FALSE is how it
-/// is.
+/// is, and decides: TRUE after it is ERROR_ACCESS_DENIED (native run r2, D1419).
 #[unsafe(no_mangle)]
 pub extern "system" fn EnableMouseInPointer(enable: u32) -> u32 {
     static NOTED: AtomicBool = AtomicBool::new(false);
+    static DECIDED: AtomicBool = AtomicBool::new(false);
     if enable == 0 {
+        DECIDED.store(true, Ordering::Relaxed);
         return 1;
+    }
+    if DECIDED.load(Ordering::Relaxed) {
+        return fail(ERROR_ACCESS_DENIED);
     }
     if !NOTED.swap(true, Ordering::Relaxed) {
         guest_common::log::log(&[b"EnableMouseInPointer: refused, the mouse sends no WM_POINTER messages"]);
@@ -212,8 +237,9 @@ pub extern "system" fn UnregisterTouchWindow(hwnd: SPtr) -> u32 {
     1
 }
 
-/// `BOOL IsTouchWindow(HWND, PULONG flags)`. Another process's registrations
-/// are not known here: ERROR_ACCESS_DENIED for its windows.
+/// `BOOL IsTouchWindow(HWND, PULONG flags)`. The flags of a window that is not
+/// registered are not written (native run r2, D1419). Another process's
+/// registrations are not known here: ERROR_ACCESS_DENIED for its windows.
 #[unsafe(no_mangle)]
 pub extern "system" fn IsTouchWindow(hwnd: SPtr, flags: Ptr) -> u32 {
     let hwnd = nt_types::wide_s(hwnd);
@@ -221,7 +247,7 @@ pub extern "system" fn IsTouchWindow(hwnd: SPtr, flags: Ptr) -> u32 {
         return fail(e);
     }
     let (kept, _) = note(hwnd, op::note::TOUCH, 0, 0);
-    if flags != 0 {
+    if flags != 0 && kept & REGISTERED != 0 {
         ptr::write_u32(nt_types::wide(flags), kept & !REGISTERED);
     }
     u32::from(kept & REGISTERED != 0)
@@ -231,19 +257,13 @@ pub extern "system" fn IsTouchWindow(hwnd: SPtr, flags: Ptr) -> u32 {
 
 const GID_ZOOM: u32 = 3;
 const GID_PAN: u32 = 4;
-const GID_ROTATE: u32 = 5;
 const GID_PRESSANDTAP: u32 = 7;
 const GC_ALLGESTURES: u32 = 1;
 
-/// A gesture's setting in a window that has none of its own (inferred from
-/// Learn's "Windows Touch Gestures Overview": every gesture but rotation, a
-/// pan with one finger, a gutter and inertia).
+/// A gesture's setting in a window that has none of its own: nothing wanted and
+/// nothing blocked (native run r2 on a machine without a touch screen, D1419).
 fn default_gesture(id: u32) -> GestureConfig {
-    match id {
-        GID_PAN => GestureConfig { id, want: 0x1F, block: 0 },
-        GID_ROTATE => GestureConfig { id, want: 0, block: 1 },
-        _ => GestureConfig { id, want: 1, block: 0 },
-    }
+    GestureConfig { id, want: 0, block: 0 }
 }
 
 /// All of a gesture's flags.
@@ -274,10 +294,11 @@ fn read_config(p: GuestPtr<GestureConfig>) -> GestureConfig {
 
 /// `BOOL SetGestureConfig(HWND, DWORD, UINT count, PGESTURECONFIG, UINT
 /// cbSize)`: kept for GetGestureConfig; no gesture is ever recognized. Id 0
-/// sets all of them and stands alone (Learn). An unknown id is
-/// ERROR_INVALID_PARAMETER (inferred), and nothing is set.
+/// sets all of them and stands alone (Learn; native run r2). An unknown id is
+/// ERROR_INVALID_PARAMETER (inferred), and nothing is set. The reserved value
+/// is not looked at (native run r2, D1419).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetGestureConfig(hwnd: SPtr, reserved: u32, count: u32, configs: Ptr, size: u32) -> u32 {
+pub extern "system" fn SetGestureConfig(hwnd: SPtr, _reserved: u32, count: u32, configs: Ptr, size: u32) -> u32 {
     let hwnd = nt_types::wide_s(hwnd);
     let set = |g: GestureConfig| -> Result<(), u32> {
         gestures(|t| {
@@ -288,7 +309,7 @@ pub extern "system" fn SetGestureConfig(hwnd: SPtr, reserved: u32, count: u32, c
         })
     };
     let all = || {
-        gesture_arguments(hwnd, reserved, count, configs, size)?;
+        gesture_arguments(hwnd, 0, count, configs, size)?;
         for i in 0..count {
             let id = read_config(config_at(configs, i)).id;
             if !(GID_ZOOM..=GID_PRESSANDTAP).contains(&id) && !(id == 0 && count == 1) {
@@ -371,10 +392,12 @@ pub extern "system" fn GetGestureInfo(_h: SPtr, info: Ptr) -> u32 {
     fail(ERROR_INVALID_HANDLE)
 }
 
-/// `BOOL GetGestureExtraArgs(HGESTUREINFO, UINT, PBYTE)`.
+/// `BOOL GetGestureExtraArgs(HGESTUREINFO, UINT, PBYTE)`: ERROR_NO_DATA for
+/// what is no handle (native run r2, D1419).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetGestureExtraArgs(_h: SPtr, _size: u32, _out: Ptr) -> u32 {
-    fail(ERROR_INVALID_HANDLE)
+    const ERROR_NO_DATA: u32 = 232;
+    fail(ERROR_NO_DATA)
 }
 
 /// `BOOL CloseGestureInfoHandle(HGESTUREINFO)`.
@@ -477,8 +500,9 @@ pub extern "system" fn DefRawInputProc(_input: Ptr, _count: i32, header: u32) ->
 // ------------------------------------------------------------ the shell's
 
 /// `BOOL WinHelpW(HWND, LPCWSTR, UINT command, ULONG_PTR)`: starts Windows
-/// Help, which Windows itself no longer has (Learn); ERROR_FILE_NOT_FOUND
-/// (inferred). HELP_QUIT, with no help program to close, is TRUE (inferred).
+/// Help, which minwine has not: ERROR_FILE_NOT_FOUND. On Windows it succeeds
+/// (native run r2, D1419), where a program that only says that Help is gone
+/// is started (inferred). HELP_QUIT, with no help program to close, is TRUE (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn WinHelpW(_hwnd: SPtr, _file: Ptr, command: u32, _data: Ptr) -> u32 {
     const ERROR_FILE_NOT_FOUND: u32 = 2;

@@ -456,9 +456,15 @@ pub(crate) fn focus_sent(hwnd: u64, m: u32, wp: u64) {
     }
 }
 
-/// WM_WINDOWPOSCHANGED told window `hwnd` of a change with `flags`.
+/// Window `hwnd` has changed by `flags`: before its messages, and before those
+/// of an activation, tell of it (native run r2, D1419).
 pub(crate) fn moved(hwnd: u64, flags: u32) {
-    for (event, parent) in we::moved(flags) {
+    if heard().is_none() {
+        return;
+    }
+    const WS_CHILD: u32 = 0x4000_0000;
+    let top = crate::style_of(hwnd, -16) & WS_CHILD == 0;
+    for (event, parent) in we::moved(flags, top) {
         if parent {
             // The parent's children have another order; for a top-level window
             // that is the desktop window.
@@ -563,7 +569,8 @@ pub extern "system" fn IsWinEventHookInstalled(event: u32) -> u32 {
 }
 
 /// `void NotifyWinEvent(DWORD event, HWND, LONG object, LONG child)`. A handle
-/// that is no window, or a number above EVENT_MAX, raises nothing (inferred).
+/// that is no window raises nothing, and NULL is none (native run r2, D1419).
+/// So does a number above EVENT_MAX (inferred, as the errors are).
 #[unsafe(no_mangle)]
 pub extern "system" fn NotifyWinEvent(event: u32, hwnd: SPtr, object: i32, child: i32) {
     if event == 0 || event > ev::MAX {
@@ -571,7 +578,7 @@ pub extern "system" fn NotifyWinEvent(event: u32, hwnd: SPtr, object: i32, child
         return;
     }
     let h = nt_types::wide_s(hwnd);
-    if h != 0 && state::IsWindow(hwnd) == 0 {
+    if state::IsWindow(hwnd) == 0 {
         ptr::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
         return;
     }
@@ -583,8 +590,10 @@ pub extern "system" fn NotifyWinEvent(event: u32, hwnd: SPtr, object: i32, child
 /// `BOOL RegisterShellHookWindow(HWND)`: the window gets the registered
 /// message "SHELLHOOK" for the taskbar windows of every program of the prefix:
 /// HSHELL_WINDOWCREATED, _WINDOWDESTROYED, _WINDOWACTIVATED, _REDRAW (a new
-/// title) and _FLASH. A window of another process is ERROR_ACCESS_DENIED
-/// (inferred).
+/// title) and _FLASH. A window of another process is ERROR_ACCESS_DENIED: a
+/// limit, as Windows answers otherwise. A window that is registered already is
+/// FALSE (native run r2, D1419: both concluded from what a check of two calls
+/// said and what came of them).
 #[unsafe(no_mangle)]
 pub extern "system" fn RegisterShellHookWindow(hwnd: SPtr) -> u32 {
     if state::IsWindow(hwnd) == 0 {
@@ -597,7 +606,7 @@ pub extern "system" fn RegisterShellHookWindow(hwnd: SPtr) -> u32 {
         return 0;
     }
     if table(|t| t.shells.iter().any(|s| s.hwnd == h)) == Some(true) {
-        return 1;
+        return 0;
     }
     let sink = sink();
     if sink == 0 {
@@ -611,21 +620,20 @@ pub extern "system" fn RegisterShellHookWindow(hwnd: SPtr) -> u32 {
     1
 }
 
-/// `BOOL DeregisterShellHookWindow(HWND)`: FALSE for a window that is not
-/// registered (inferred).
+/// `BOOL DeregisterShellHookWindow(HWND)`: TRUE for a window that is not
+/// registered too (native run r2, D1419).
 #[unsafe(no_mangle)]
 pub extern "system" fn DeregisterShellHookWindow(hwnd: SPtr) -> u32 {
     let h = nt_types::wide_s(hwnd);
     let gone = table(|t| t.shells.iter().position(|s| s.hwnd == h).map(|i| t.shells.swap_remove(i)));
-    if gone.flatten().is_none() {
-        ptr::set_last_error(if state::IsWindow(hwnd) == 0 {
-            ERROR_INVALID_WINDOW_HANDLE
-        } else {
-            ERROR_INVALID_PARAMETER
-        });
+    if gone.flatten().is_some() {
+        release_sink();
+        return 1;
+    }
+    if state::IsWindow(hwnd) == 0 {
+        ptr::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
         return 0;
     }
-    release_sink();
     1
 }
 
@@ -648,26 +656,37 @@ pub(crate) fn hook_gone(hook: u64) {
     table(|t| t.older.retain(|h| h.3 != hook));
 }
 
+/// What SetWindowsHook returns for a hook `set` sets on the calling thread:
+/// NULL for the thread's first of its type, though it is set, and its handle
+/// for the others (native run r2, D1419). NULL is a failure's answer too.
+fn older(id: i32, set: impl FnOnce(u32) -> u64) -> u64 {
+    let me = k::GetCurrentThreadId();
+    let first = table(|t| !t.older.iter().any(|h| (h.0, h.2) == (id, me))) != Some(false);
+    let h = set(me);
+    if first { 0 } else { h }
+}
+
 /// `HHOOK SetWindowsHookW(int type, HOOKPROC)`. Learn has no page for it; the
 /// SDK declares it, and says to use SetWindowsHookEx: that function's hook on
-/// the calling thread (inferred).
+/// the calling thread (native run r2).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetWindowsHookW(id: i32, procedure: Ptr) -> u64 {
-    hooks::SetWindowsHookExW(id, procedure, 0, k::GetCurrentThreadId())
+    older(id, |me| hooks::SetWindowsHookExW(id, procedure, 0, me))
 }
 
 /// `HHOOK SetWindowsHookA(int type, HOOKPROC)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetWindowsHookA(id: i32, procedure: Ptr) -> u64 {
-    hooks::SetWindowsHookExA(id, procedure, 0, k::GetCurrentThreadId())
+    older(id, |me| hooks::SetWindowsHookExA(id, procedure, 0, me))
 }
 
 /// `BOOL UnhookWindowsHook(int type, HOOKPROC)`: the calling thread's newest
-/// hook with that type and procedure (inferred); ERROR_INVALID_HOOK_HANDLE
-/// when there is none.
+/// hook with that type and procedure (native run r2). When there is none it is
+/// not ERROR_INVALID_HOOK_HANDLE; that it is ERROR_HOOK_NOT_INSTALLED is
+/// inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn UnhookWindowsHook(id: i32, procedure: Ptr) -> u32 {
-    const ERROR_INVALID_HOOK_HANDLE: u32 = 1404;
+    const ERROR_HOOK_NOT_INSTALLED: u32 = 1431;
     let (procedure, me) = (nt_types::wide(procedure), k::GetCurrentThreadId());
     let newest = |t: &mut Table| {
         let i = t.older.iter().rposition(|h| (h.0, h.1, h.2) == (id, procedure, me))?;
@@ -679,7 +698,7 @@ pub extern "system" fn UnhookWindowsHook(id: i32, procedure: Ptr) -> u32 {
             return 1;
         }
     }
-    ptr::set_last_error(ERROR_INVALID_HOOK_HANDLE);
+    ptr::set_last_error(ERROR_HOOK_NOT_INSTALLED);
     0
 }
 

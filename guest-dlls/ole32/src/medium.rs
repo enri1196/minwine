@@ -144,7 +144,9 @@ pub fn duplicate(h: u64, cf: u32, flags: u32) -> Result<u64, u32> {
                 (n >= size_of::<MetafilePict>() as u64).then(|| GuestPtr::<MetafilePict>::new(p).read())
             })?;
             let from = from.ok_or(hr::DV_E_STGMEDIUM)?;
-            let copy = made(ptr::call2(need(b"CopyMetaFileW\0")?, wide(from.metafile), 0))?;
+            // A dead metafile is no error (native run r2); that the copy has
+            // none then is inferred.
+            let copy = ptr::call2(need(b"CopyMetaFileW\0")?, wide(from.metafile), 0);
             let to = MetafilePict { metafile: narrow(copy), ..from };
             new_global(flags, size_of::<MetafilePict>() as u64, |p| GuestPtr::<MetafilePict>::new(p).write(to))
                 .inspect_err(|_| free_gdi(b"DeleteMetaFile\0", copy))

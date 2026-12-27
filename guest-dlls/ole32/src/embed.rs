@@ -269,11 +269,11 @@ interface! {
             // The sinks are the running object's to tell (D1403).
             OK
         }
-        // Learn: `E_UNEXPECTED` without a site. That it does not run is no
-        // reason (D1403).
+        // Without a site it is not Learn's `E_UNEXPECTED` (native run r2). That
+        // it does not run is no reason (D1403).
         fn get_moniker(s, assign: u32, which: u32, out: P) {
             clear(out)?;
-            let site = s.site()?.ok_or(hr::E_UNEXPECTED)?;
+            let site = s.site()?.ok_or(hr::E_FAIL)?;
             invoke!(site.addr(), IOleClientSiteVtbl.get_moniker(assign, which, out))
         }
         fn init_from_data(s, data: P, creation: u32, reserved: u32) {
@@ -324,7 +324,8 @@ interface! {
             write_guid(out, &s.user_class()?);
             OK
         }
-        // The registry's; then the one in the storage; Learn names the last.
+        // The registry's; then the one in the storage; the last is not Learn's
+        // "Unknown Object" (native run r2).
         fn get_user_type(s, form: u32, out: P) {
             clear(out)?;
             if let Some(c) = s.ask(|o| invoke!(o.addr(), IOleObjectVtbl.get_user_type(form, out)))? {
@@ -335,7 +336,7 @@ interface! {
                 Err(e @ (hr::E_INVALIDARG | hr::E_OUTOFMEMORY)) => return Err(e),
                 _ => match s.stored_user_type() {
                     Some(b) => b.into_raw(),
-                    None => task_text(&crate::reg::ascii("Unknown Object")?)?,
+                    None => task_text(&crate::reg::ascii("Unknown")?)?,
                 },
             };
             ptr::write_ptr(out, name);
@@ -541,7 +542,7 @@ interface! {
             OK
         }
         fn is_dirty(s) {
-            if s.cache.is_dirty() || s.state(|s| s.kept.is_dirty())? { OK } else { FALSE }
+            if s.cache.is_new() || s.state(|s| s.kept.is_new())? { OK } else { FALSE }
         }
         fn init_new(s, storage: P) {
             let own = Com::of(storage).ok_or(hr::E_INVALIDARG)?;

@@ -6,6 +6,8 @@
 //
 // Self-checking. Each scenario comes from the function's page on Microsoft
 // Learn; what the page leaves open and minwine decided is marked "inferred".
+// Native run r2 (52106714478, D1419) ended at a DST_COMPLEX without a procedure;
+// what comes after states() was not reached there.
 // It draws into a DIB section of its own: no window is shown.
 
 #include "m11_b_p12.h"
@@ -46,10 +48,12 @@ static int width(const WCHAR *s) {
 static void tabs(void) {
     TEXTMETRICW tm;
     GetTextMetricsW(dc, &tm);
+    // Learn's "eight times the average character width" is not Windows' distance
+    // for this font (run r2); it does not say which is.
     int eight = 8 * tm.tmAveCharWidth, a = width(L"a"), b = width(L"b");
     DWORD e = GetTabbedTextExtentW(dc, L"a\tb", 3, 0, NULL);
-    check("no positions: eight average widths", LOWORD(e) == eight + b && HIWORD(e) == tm.tmHeight);
-    check("a second tab goes to the next column", LOWORD(GetTabbedTextExtentW(dc, L"a\t\tb", 4, 0, NULL)) == 2 * eight + b);
+    minwine_own("no positions: eight average widths", LOWORD(e) == eight + b && HIWORD(e) == tm.tmHeight);
+    minwine_own("a second tab goes to the next column", LOWORD(GetTabbedTextExtentW(dc, L"a\t\tb", 4, 0, NULL)) == 2 * eight + b);
     INT one = 50;
     check("one position is a distance", LOWORD(GetTabbedTextExtentW(dc, L"a\t\tb", 4, 1, &one)) == 100 + b);
     INT three[3] = {30, 45, 90};
@@ -59,12 +63,14 @@ static void tabs(void) {
     check("GetTabbedTextExtentA", GetTabbedTextExtentA(dc, "a\t\tb", 4, 1, &one) == GetTabbedTextExtentW(dc, L"a\t\tb", 4, 1, &one));
     check("a count below zero", GetTabbedTextExtentW(dc, L"ab", -3, 0, NULL) == 0);
     check("no DC", GetTabbedTextExtentW(NULL, L"ab", 2, 0, NULL) == 0);
-    // TextOut does not kern (native run 51923981536, D1404), so neither does the text between tabs.
+    // TextOut does not kern (native run 51923981536, D1404), so neither does the
+    // text between tabs: inferred, and Windows' width is another one (run r2),
+    // which is not known.
     HFONT big = CreateFontW(-40, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, NONANTIALIASED_QUALITY, 0, L"Arial");
     HGDIOBJ before = SelectObject(dc, big);
     SIZE pairs;
     GetTextExtentPoint32W(dc, L"AVAVToTo", 8, &pairs);
-    check("pairs that a font may kern are as wide as TextOut's",
+    minwine_own("pairs that a font may kern are as wide as TextOut's",
           LOWORD(GetTabbedTextExtentW(dc, L"AVAVToTo", 8, 0, NULL)) == pairs.cx);
     DeleteObject(SelectObject(dc, before));
 
@@ -109,8 +115,8 @@ static void gray(void) {
     clear();
     check("a procedure that fails", !GrayStringW(dc, red, box, 1, 5, 10, 10, 20, 20) && !INK(0, 0, SIDE, SIDE));
     // The page prints "1"; its sentence is about a count that is no length,
-    // taken as -1 (inferred).
-    check("a count of -1 shows its image as it is", GrayStringW(dc, red, box, 1, -1, 10, 10, 20, 20) && count(10, 10, 18, 18, 0xFF0000, TRUE) == 64);
+    // taken as -1 (inferred). Windows did something else (run r2).
+    minwine_own("a count of -1 shows its image as it is", GrayStringW(dc, red, box, 1, -1, 10, 10, 20, 20) && count(10, 10, 18, 18, 0xFF0000, TRUE) == 64);
     clear();
     SetTextColor(dc, RGB(0, 0, 255));
     check("a string of its own length and size", GrayStringA(dc, red, NULL, (LPARAM) "HHH", 0, 10, 10, 0, 0) && INK(10, 10, 10 + width(L"HHH"), 60) &&
@@ -187,8 +193,6 @@ static void states(void) {
     clear();
     check("a string in one colour", DrawStateA(dc, red, NULL, (LPARAM) "&Wide", 0, 10, 10, 0, 0, DST_PREFIXTEXT | DSS_MONO) &&
                                         count(0, 0, SIDE, SIDE, 0xFF0000, TRUE) > 10 && count(0, 0, SIDE, SIDE, 0xFF0000, TRUE) == INK(0, 0, SIDE, SIDE));
-    // Inferred: the error.
-    FAILS("DST_COMPLEX needs a procedure", DrawStateA(dc, NULL, NULL, 3, 4, 0, 0, 9, 9, DST_COMPLEX), ERROR_INVALID_PARAMETER);
     DestroyIcon(icon);
     DeleteObject(bm);
     DeleteObject(red);

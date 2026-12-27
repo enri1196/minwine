@@ -37,6 +37,7 @@ const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 const ERROR_INVALID_NAME: u32 = 123;
+const ERROR_BAD_PATHNAME: u32 = 161;
 const ERROR_BUSY: u32 = 170;
 
 /// The directory of the window stations, minwine's own.
@@ -245,7 +246,8 @@ fn desktop_of(h: u64) -> Option<Named> {
 }
 
 /// The name at `p`, without its NUL; empty for NULL. A backslash is
-/// ERROR_INVALID_NAME (inferred: Learn only says there can be none).
+/// ERROR_BAD_PATHNAME (native run r2 for CreateDesktop, D1419; inferred for the
+/// others: Learn only says there can be none).
 fn name_at(p: u64) -> Result<Units, u32> {
     let mut v = Vec::new_in(ProcessHeap::new());
     if p == 0 {
@@ -254,7 +256,7 @@ fn name_at(p: u64) -> Result<Units, u32> {
     let n = ptr::wcslen(p);
     v.try_reserve(n).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
     v.extend((0..n).map(|i| GuestPtr::<u16>::new(p).add(i).read()));
-    if v.contains(&u16::from(b'\\')) { Err(ERROR_INVALID_NAME) } else { Ok(v) }
+    if v.contains(&u16::from(b'\\')) { Err(ERROR_BAD_PATHNAME) } else { Ok(v) }
 }
 
 fn inherits(sa: u64) -> bool {
@@ -429,7 +431,8 @@ pub extern "system" fn CreateDesktopExW(
     reserved: Ptr,
 ) -> u64 {
     // DESKTOP_CREATEWINDOW, by itself or in GENERIC_WRITE, GENERIC_ALL and
-    // MAXIMUM_ALLOWED (Learn, "Desktop Security and Access Rights").
+    // MAXIMUM_ALLOWED (Learn, "Desktop Security and Access Rights"). Without
+    // it the error is ERROR_NOT_ENOUGH_MEMORY (native run r2, D1419).
     const MAY_CREATE_WINDOWS: u32 = 0x2 | 0x4000_0000 | 0x1000_0000 | 0x0200_0000;
     let create = || {
         let name = name_at(nt_types::wide(name))?;
@@ -437,7 +440,7 @@ pub extern "system" fn CreateDesktopExW(
             return Err(ERROR_INVALID_PARAMETER);
         }
         if access & MAY_CREATE_WINDOWS == 0 {
-            return Err(ERROR_ACCESS_DENIED);
+            return Err(ERROR_NOT_ENOUGH_MEMORY);
         }
         let h = object(station()?, &name, false, How::Create, inherits(nt_types::wide(sa)))?;
         if !desktop_of(h).is_some_and(|n| n.input()) {
@@ -528,14 +531,17 @@ pub extern "system" fn GetInputDesktop() -> u64 {
 
 /// `HDESK GetThreadDesktop(DWORD thread)`: `WinSta0\Default` for every
 /// thread, the same handle at every call; the caller does not close it
-/// (Learn). ERROR_INVALID_PARAMETER for no thread (inferred).
+/// (Learn). For no thread it is NULL, and the last error stays (native run r2,
+/// D1419).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetThreadDesktop(thread: u32) -> u64 {
     const THREAD_QUERY_LIMITED_INFORMATION: u32 = 0x800;
     if thread != k::GetCurrentThreadId() {
+        let error = ptr::last_error();
         let t = k::OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, thread);
         if t == 0 {
-            return fail(ERROR_INVALID_PARAMETER);
+            ptr::set_last_error(error);
+            return 0;
         }
         k::CloseHandle(t);
     }
@@ -554,16 +560,27 @@ fn only_default(h: SPtr, what: &[u8]) -> u32 {
 }
 
 /// `BOOL SetThreadDesktop(HDESK)`: TRUE for `WinSta0\Default`, where every
-/// thread is.
+/// thread is. A thread with a window can change to none, its own included:
+/// ERROR_BUSY (native run r2, D1419).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetThreadDesktop(h: SPtr) -> u32 {
+    if desktop_of(nt_types::wide_s(h)).is_some() {
+        let me = u64::from(k::GetCurrentThreadId());
+        if focus::snapshot(0, nt_types::window::relation::TOP_LEVEL, me).is_some_and(|(_b, l)| !l.is_empty()) {
+            return fail(ERROR_BUSY) as u32;
+        }
+    }
     only_default(h, b"SetThreadDesktop: a thread can only be on WinSta0\\Default")
 }
 
 /// `BOOL SwitchDesktop(HDESK)`: TRUE for `WinSta0\Default`, the one that is
-/// shown. The host's screen is never switched.
+/// shown. The host's screen is never switched. A desktop of an invisible
+/// window station is ERROR_ACCESS_DENIED (native run r2, D1419).
 #[unsafe(no_mangle)]
 pub extern "system" fn SwitchDesktop(h: SPtr) -> u32 {
+    if desktop_of(nt_types::wide_s(h)).is_some_and(|n| !n.interactive()) {
+        return fail(ERROR_ACCESS_DENIED) as u32;
+    }
     only_default(h, b"SwitchDesktop: only WinSta0\\Default can be shown")
 }
 

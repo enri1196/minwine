@@ -7,7 +7,11 @@
 // and are gone when it ends. What D1403 corrected is what native run r1
 // (51923981536, docs/m11-evidence/base-api-waves/r1) shows. Windows ended the
 // program there after `CoGetInstanceFromIStorage`, which refuses a MULTI_QI
-// whose pItf is not NULL: `registry` has not been seen on Windows.
+// whose pItf is not NULL. Native run r2 (52106714478, D1419) confirms the
+// rest, `registry` included, but for the lines marked "minwine's own": no
+// pattern of the machine's was found there either, for a reason that is not
+// known, and Ole32DllGetClassObject, which is not documented, gave an object
+// for a class that is not ole32's.
 #include "m11_b_p14.h"
 #include "m11_b_p14_thing.h"
 
@@ -194,8 +198,8 @@ static void files(void) {
     drop_key(PATTERN);
     put_machine(PATTERN L"\\0", L"0, 4, FFFFFF00, ABCD1200");
     put_machine(PATTERN L"\\1", L"-2, 2, , FEFE");
-    result("by-pattern", GetClassFile(shaped, &c), S_OK);
-    check("pattern-class", IsEqualCLSID(&c, &class_thing));
+    result("by-pattern (minwine's own)", GetClassFile(shaped, &c), S_OK);
+    check("pattern-class (minwine's own)", IsEqualCLSID(&c, &class_thing));
     put_machine(PATTERN L"\\1", L"-2, 2, , FEFF");
     result("other-pattern", GetClassFile(shaped, &c), MK_E_INVALIDEXTENSION);
     RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"Software\\Classes\\" PATTERN);
@@ -223,8 +227,10 @@ static void files(void) {
     if (p) DROP(p);
     result("get-nothing", CoGetObject(L"c:\\no such\\file.txt", NULL, &IID_IUnknown, (void **)&p), MK_E_CANTOPENFILE);
     check("get-null", !p);
-    // Whether that is of the full path or of `CoGetObject` is not known.
-    observe("get-relative", CoGetObject(L"no such file.p14", NULL, &IID_IUnknown, (void **)&p));
+    // It is the parsing that says so, of a full path and of one that begins
+    // in the working folder (run r2).
+    result("get-relative", CoGetObject(L"no such file.p14", NULL, &IID_IUnknown, (void **)&p), MK_E_SYNTAX);
+    result("get-from-here", CoGetObject(L".\\no such file.p14", NULL, &IID_IUnknown, (void **)&p), MK_E_CANTOPENFILE);
     CreateFileMoniker(cab, &m);
     IBindCtx *b;
     CreateBindCtx(0, &b);
@@ -255,7 +261,9 @@ static void files(void) {
     result("class-running", IMoniker_IsRunning(m, b, NULL, NULL), E_NOTIMPL);
     result("class-time", IMoniker_GetTimeOfLastChange(m, b, NULL, &t), MK_E_UNAVAILABLE);
     DROP(m);
-    observe("parse-full", MkParseDisplayName(b, L"c:\\no such\\file.txt", &eaten, &m));
+    result("parse-full", MkParseDisplayName(b, L"c:\\no such\\file.txt", &eaten, &m), MK_E_CANTOPENFILE);
+    result("parse-from-here", MkParseDisplayName(b, L".\\no such file.p14", &eaten, &m), MK_E_CANTOPENFILE);
+    result("parse-in-folder", MkParseDisplayName(b, L"no such\\file.p14", &eaten, &m), MK_E_SYNTAX);
     result("parse-relative", MkParseDisplayName(b, L"no such file.p14", &eaten, &m), MK_E_SYNTAX);
     result("parse-empty", MkParseDisplayName(b, L"", &eaten, &m), E_INVALIDARG);
     result("parse-no-progid", MkParseDisplayName(b, L"@No.Such.ProgID.P14!x", &eaten, &m), CO_E_CLASSSTRING);
@@ -301,7 +309,7 @@ static void registry(void) {
     check("unknown-null", !s);
     result("unknown-treat", CoTreatAsClass(&other, &class_thing), REGDB_E_CLASSNOTREG);
     result("unknown-convert", OleGetAutoConvert(&other, &c), REGDB_E_CLASSNOTREG);
-    check("unknown-same", IsEqualCLSID(&c, &other));
+    check("unknown-other", !IsEqualCLSID(&c, &other));
     put(CLASS_KEY, L"Minwine P14 thing");
     result("full", OleRegGetUserType(&class_thing, USERCLASSTYPE_FULL, &s), S_OK);
     check("full-name", s && !wcscmp(s, L"Minwine P14 thing"));
@@ -369,8 +377,8 @@ static void registry(void) {
     GetClass Ole32DllGetClassObject = (GetClass)(void *)GetProcAddress(GetModuleHandleW(L"ole32.dll"), "Ole32DllGetClassObject");
     result("own-class-object", Ole32DllGetClassObject(&file_class, &IID_IClassFactory, (void **)&cf), S_OK);
     if (cf) DROP(cf);
-    result("not-own", Ole32DllGetClassObject(&class_thing, &IID_IClassFactory, (void **)&cf), CLASS_E_CLASSNOTAVAILABLE);
-    check("not-own-null", !cf);
+    result("not-own (minwine's own)", Ole32DllGetClassObject(&class_thing, &IID_IClassFactory, (void **)&cf), CLASS_E_CLASSNOTAVAILABLE);
+    check("not-own-null (minwine's own)", !cf);
 }
 
 int main(void) {

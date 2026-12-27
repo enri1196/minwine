@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-26
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1419
 - **Superseded by:** —
 
 ole32 and combase answer what native run r1 (51923981536) shows of storage,

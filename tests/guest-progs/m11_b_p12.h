@@ -27,8 +27,24 @@ static void check(const char *name, BOOL ok) {
     fails += !ok;
 }
 
+// A check that Windows answered otherwise in native run r2 (52106714478, D1419),
+// and why or how is not known, or that asks for what is minwine's own; the last
+// error is shown for a later run.
+__attribute__((unused)) static void minwine_own(const char *name, BOOL ok) {
+    char digits[12];
+    DWORD e = GetLastError();
+    int n = 0;
+    put(name);
+    put(" (minwine's own, error ");
+    do digits[n++] = (char)('0' + e % 10);
+    while (e /= 10);
+    for (char one[2] = {0}; n; put(one)) one[0] = digits[--n];
+    check(")", ok);
+}
+
 // `call` failed with the last error `error`.
 #define FAILS(name, call, error) (SetLastError(0xBEEF), check(name, !(call) && GetLastError() == (error)))
+#define OWN_FAILS(name, call, error) (SetLastError(0xBEEF), minwine_own(name, !(call) && GetLastError() == (error)))
 
 // user32's `name` as a function pointer of the type `type`.
 #define USER32(type, name) ((type)(void *)GetProcAddress(GetModuleHandleA("user32.dll"), name))

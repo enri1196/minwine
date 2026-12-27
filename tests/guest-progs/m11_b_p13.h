@@ -12,6 +12,21 @@ static void check(const char *name, int ok) {
     fflush(stdout);
     failures += !ok;
 }
+/// A check that Windows answered otherwise in native run r2 (52106714478,
+/// D1419), and why or how is not known, or that asks for what is minwine's own;
+/// the last error is shown for a later run.
+static __attribute__((unused)) void minwine_own(const char *name, int ok) {
+    char line[200];
+    DWORD e = GetLastError();
+    snprintf(line, sizeof line, "%s (minwine's own, error %lu)", name, e);
+    check(line, ok);
+}
+/// A check that needs a person's desktop: run r2 had none with the input.
+static __attribute__((unused)) void at_a_desktop(const char *name, int ok) {
+    char line[200];
+    snprintf(line, sizeof line, "%s (at a person's desktop)", name);
+    check(line, ok);
+}
 /// `check`, with the value when it is not the one expected.
 static __attribute__((unused)) void is(const char *name, unsigned long long got, unsigned long long want) {
     if (got != want) printf("%s: got %llu (%#llx), wanted %llu\n", name, got, got, want);

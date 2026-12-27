@@ -504,6 +504,8 @@ static int first_instances(void) {
 }
 
 // A server whose callback ends the conversation (1) or itself (2) at `end_at`.
+// The last part: native run r2 (52106714478, D1419) answered the first of it
+// otherwise and then stood still, before anything else here was asked.
 static DWORD ender;
 static UINT end_at;
 static int end_how;
@@ -533,7 +535,7 @@ static void end_once(DWORD id, UINT at, int how, DWORD ms) {
     }
     end_at = at, end_how = how;
     HCONV c = DdeConnect(id, s, s, NULL);
-    if (at == XTYP_CONNECT && how == 2) check("end-in-connect", !c && DdeGetLastError(id) == DMLERR_NO_CONV_ESTABLISHED);
+    if (at == XTYP_CONNECT && how == 2) minwine_own("end-in-connect", !c && DdeGetLastError(id) == DMLERR_NO_CONV_ESTABLISHED);
     DdeClientTransaction(NULL, 0, c, item, CF_TEXT, XTYP_ADVSTART | XTYPF_ACKREQ, ms, &r);
     if (ender) DdePostAdvise(ender, 0, 0);
     DdeClientTransaction((LPBYTE) "poke", 5, c, item, CF_TEXT, XTYP_POKE, ms, &r);
@@ -572,7 +574,6 @@ int main(int argc, char **argv) {
         return server(name);
     }
     check("first-instances-at-once", first_instances());
-    odd_ends();
     is("init-client", DdeInitializeW(&cli, client, APPCMD_CLIENTONLY, 0), DMLERR_NO_ERROR);
     strings();
     objects();
@@ -609,6 +610,7 @@ int main(int argc, char **argv) {
     is("process-registered", got.came, 1);
     conversation(p);
     check("uninit-client", DdeUninitialize(cli));
+    odd_ends();
     printf("%d failures\n", failures);
     return failures;
 }

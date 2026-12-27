@@ -7,8 +7,8 @@
 // Self-checking. The scenarios come from Microsoft Learn's pages of the first
 // three (ICONINFOEX: the module, and the resource's id or else its name; the
 // cursor given to SetSystemCursor is destroyed) and from the declarations of
-// the other two in phnt. The error codes, and the one frame of a cursor, are
-// inferred.
+// the other two in phnt. The error codes are inferred; native run r2
+// (52106714478, D1419) answered what is marked so.
 
 #include "m11_b_p12.h"
 
@@ -54,11 +54,11 @@ static void info(void) {
     check("the ANSI form", GetIconInfoExA(named, &a));
     check("has the ANSI name", !a.wResID && !lstrcmpiA(a.szResName, "P12NAMED"));
     char *end = a.szModName + lstrlenA(a.szModName);
-    check("and the ANSI module", end - a.szModName > 4 && !lstrcmpiA(end - 4, ".exe"));
+    minwine_own("and the ANSI module", end - a.szModName > 4 && !lstrcmpiA(end - 4, ".exe"));
     DeleteObject(a.hbmMask);
     DeleteObject(a.hbmColor);
     check("a system icon", GetIconInfoExW(LoadIconW(NULL, (LPCWSTR)IDI_APPLICATION), &w));
-    check("comes from user32", w.wResID == 32512 && ends(w.szModName, L"\\user32.dll"));
+    minwine_own("comes from user32", w.wResID == 32512 && ends(w.szModName, L"\\user32.dll"));
     drop(&w);
     BYTE and[32] = {0}, xor[32] = {0};
     HICON made = CreateIcon(self, 16, 16, 1, 1, and, xor);
@@ -91,7 +91,7 @@ static void system_cursor(void) {
     HCURSOR other = CreateCursor(self, 0, 0, 16, 16, and, xor);
     check("no such system cursor", !SetSystemCursor(other, 1));
     check("leaves the cursor alone", DestroyCursor(other));
-    FAILS("no cursor", SetSystemCursor(NULL, 32515), ERROR_INVALID_CURSOR_HANDLE);
+    OWN_FAILS("no cursor", SetSystemCursor(NULL, 32515), ERROR_INVALID_CURSOR_HANDLE);
 }
 
 static void frames(void) {
@@ -102,9 +102,10 @@ static void frames(void) {
     LONG steps = 77;
     check("a plain cursor's first frame is itself", frame(arrow, NULL, 0, &rate, &steps) == arrow);
     check("and it has one, for no time", rate == 0 && steps == 1);
-    check("there is no second one", !frame(arrow, NULL, 1, &rate, &steps));
+    // Windows answers a cursor (run r2).
+    check("another step has a cursor too", frame(arrow, NULL, 1, &rate, &steps) != NULL);
     rate = steps = 77;
-    check("without a cursor the name is loaded", frame(NULL, (LPCWSTR)IDC_ARROW, 0, &rate, &steps) == arrow);
+    minwine_own("without a cursor the name is loaded", frame(NULL, (LPCWSTR)IDC_ARROW, 0, &rate, &steps) == arrow);
     check("and the numbers are not written", rate == 77 && steps == 77);
 }
 
@@ -126,7 +127,8 @@ static void extract(void) {
     small[0] = NULL;
     check("a small one alone, with an ANSI path", a(mea, 1, NULL, small, 1) == 1 && small[0]);
     DestroyIcon(small[0]);
-    check("no such file", !w(L"C:\\no\\such\\file.exe", 0, large, small, 1));
+    // Not 0 (run r2): what PrivateExtractIcons answers (inferred).
+    check("no such file", w(L"C:\\no\\such\\file.exe", 0, large, small, 1) == 0xFFFFFFFF);
 }
 
 void entry(void) {

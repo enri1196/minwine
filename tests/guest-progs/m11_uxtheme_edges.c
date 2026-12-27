@@ -17,6 +17,12 @@
 // - leaks: failed and repeated calls leave no GDI object.
 // - system: the system's values with a NULL theme and with one that is none.
 //
+// Native run r2 (52106714478, D1419) ran this without BufferedPaintInit, which
+// Learn asks of a thread first, and Windows gave no buffer at all: of the
+// buffers only what is said at a check is confirmed. The program calls it now
+// where there is one; minwine has none and needs none. `minwine_own` marks what
+// Windows answered otherwise without the rule being known.
+//
 // Self-checking (D49): "FAIL <what>" and an exit code of 1. An argument runs
 // only that group; `many` is not of the others: it makes more buffers than a
 // handle has numbers for, which takes some minutes.
@@ -35,6 +41,20 @@ static void check(const char *what, int ok) {
     }
     fails++;
     printf("FAIL %s\n", what);
+}
+
+// Windows answered otherwise in native run r2, and its rule is not known.
+static void minwine_own(const char *what, int ok) {
+    char line[160];
+    snprintf(line, sizeof line, "%s (minwine's own)", what);
+    check(line, ok);
+}
+
+// What a thread does before its first buffer (Learn), where it can.
+static void begin_thread(void) {
+    HRESULT(WINAPI * init)(void) = (void *)GetProcAddress(GetModuleHandleW(L"uxtheme.dll"), "BufferedPaintInit");
+    if (init)
+        check("BufferedPaintInit", init() == S_OK);
 }
 
 // `size` bytes that end at a page's end, with an unmapped page behind them,
@@ -176,7 +196,8 @@ static void sizes(void) {
                 printf("rectangle %d: a buffer of %ld x %ld\n", i, b.bmWidth, b.bmHeight);
                 EndBufferedAnimation(a, FALSE);
             }
-            given += a || from != (HDC)5 || to != (HDC)6;
+            // Windows wrote the outputs of a call that failed.
+            given += a || (from == (HDC)5 && to == (HDC)6);
         }
         check(names[f], given == 0);
     }
@@ -239,6 +260,7 @@ static HANIMATIONBUFFER volatile shared;
 static volatile LONG round_no, ended;
 
 static DWORD WINAPI drawer(void *arg) {
+    begin_thread();
     Target t = target();
     DWORD mine = 0x00102030u * (DWORD)(ULONG_PTR)arg;
     for (int i = 0; i < 1500; i++) {
@@ -267,6 +289,7 @@ static DWORD WINAPI drawer(void *arg) {
 #define ROUNDS 1500
 
 static DWORD WINAPI ender(void *arg) {
+    begin_thread();
     for (LONG n = 1; n <= ROUNDS; n++) {
         while (round_no < n)
             YieldProcessor();
@@ -366,9 +389,11 @@ static void leaks(void) {
 static void system_values(void) {
     HTHEME none = (HTHEME)(ULONG_PTR)0xFFFF0001u;
     SetLastError(7);
-    check("with NULL", GetThemeSysColor(NULL, COLOR_WINDOW) == GetSysColor(COLOR_WINDOW) &&
-                           GetThemeSysSize(NULL, SM_CXVSCROLL) == GetSystemMetrics(SM_CXVSCROLL) &&
-                           !GetThemeSysBool(NULL, 1) && GetLastError() == 7);
+    // One of these four was otherwise on Windows; the run does not say which.
+    minwine_own("a colour with NULL", GetThemeSysColor(NULL, COLOR_WINDOW) == GetSysColor(COLOR_WINDOW));
+    minwine_own("a size with NULL", GetThemeSysSize(NULL, SM_CXVSCROLL) == GetSystemMetrics(SM_CXVSCROLL));
+    minwine_own("a setting with NULL", !GetThemeSysBool(NULL, 1));
+    minwine_own("no error with NULL", GetLastError() == 7);
     check("a colour", GetThemeSysColor(none, COLOR_WINDOW) == 0 && GetLastError() == (DWORD)E_HANDLE);
     SetLastError(7);
     check("a brush", !GetThemeSysColorBrush(none, COLOR_WINDOW) && GetLastError() == (DWORD)E_HANDLE);
@@ -380,9 +405,11 @@ static void system_values(void) {
     check("no class list", !OpenThemeData(NULL, NULL) && GetLastError() == (DWORD)E_POINTER);
     SetThemeAppProperties(0x80000005u);
     check("the properties", GetThemeAppProperties() == 0x80000005u);
-    check("no window", SetWindowTheme((HWND)(LONG_PTR)-5, L"a", NULL) == E_HANDLE &&
-                           EnableThemeDialogTexture(NULL, ETDT_ENABLE) == HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE) &&
-                           DrawThemeParentBackground(NULL, NULL, NULL) == S_OK);
+    // The same for these three.
+    minwine_own("a theme for no window", SetWindowTheme((HWND)(LONG_PTR)-5, L"a", NULL) == E_HANDLE);
+    minwine_own("a texture for no window",
+                EnableThemeDialogTexture(NULL, ETDT_ENABLE) == HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE));
+    minwine_own("a parent's background for no window", DrawThemeParentBackground(NULL, NULL, NULL) == S_OK);
 }
 
 // ------------------------------------------------------------ many
@@ -412,6 +439,7 @@ int main(int argc, char **argv) {
         void (*run)(void);
     } groups[] = {{"handles", handles}, {"blend", blend}, {"sizes", sizes}, {"high", high}, {"threads", threads}, {"full", full}, {"leaks", leaks}, {"system", system_values}};
     setvbuf(stdout, NULL, _IONBF, 0);
+    begin_thread();
     if (argc > 1 && strcmp(argv[1], "many") == 0)
         many();
     for (int i = 0; i < (int)(sizeof groups / sizeof *groups); i++)

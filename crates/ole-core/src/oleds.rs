@@ -308,7 +308,14 @@ impl<'a> Presentation<'a> {
         let (aspect, lindex, advf) = (r.u32()?, r.u32()?.cast_signed(), r.u32()?);
         r.u32()?;
         let extent = [r.u32()?, r.u32()?];
-        let n = r.count(1)?;
+        // A stream that ends before its data do has as much as there is; the
+        // largest lengths are refused (native run r2, where the limit is one
+        // of 0x7FFFFFFF).
+        let n = r.u32()?;
+        if n >= i32::MAX.cast_unsigned() {
+            return Err(crate::wire::CORRUPT);
+        }
+        let n = r.left().min(n as usize);
         Ok(Presentation { format, target, aspect, lindex, advf, extent, data: r.take(n)? })
     }
 

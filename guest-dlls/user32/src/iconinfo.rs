@@ -104,19 +104,16 @@ pub extern "system" fn SetSystemCursor(h: SPtr, id: u32) -> u32 {
 
 /// `HICON GetCursorFrameInfo(HICON, LPCWSTR name, UINT step, PDWORD rate,
 /// PLONG steps)` (phnt). A cursor here has one image: an animated one shows
-/// its first (D430), so step 0 is the cursor itself, for no time, and there is
-/// no other step (inferred). Without a cursor the system's `name` is loaded,
-/// and neither number is written (phnt).
+/// its first (D430), so step 0 is the cursor itself, for no time. Another step
+/// has a cursor too (native run r2, D1419): the same one (inferred). Without a
+/// cursor the system's `name` is loaded, and neither number is written (phnt).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCursorFrameInfo(h: SPtr, name: Ptr, step: u32, rate: Ptr, steps: Ptr) -> u64 {
+pub extern "system" fn GetCursorFrameInfo(h: SPtr, name: Ptr, _step: u32, rate: Ptr, steps: Ptr) -> u64 {
     if wide_s(h) == 0 {
         return LoadCursorW(0, name);
     }
     if !crate::cursor::is_image(wide_s(h)) {
         return u64::from(fail(ERROR_INVALID_CURSOR_HANDLE));
-    }
-    if step != 0 {
-        return u64::from(fail(ERROR_INVALID_PARAMETER));
     }
     for (to, v) in [(wide(rate), 0), (wide(steps), 1)] {
         if to != 0 {
@@ -128,8 +125,9 @@ pub extern "system" fn GetCursorFrameInfo(h: SPtr, name: Ptr, step: u32, rate: P
 
 /// `UINT PrivateExtractIconExW(LPCWSTR file, int index, HICON *large, HICON
 /// *small, UINT count)` (phnt): the icons from the `index`th on, at the
-/// system's two sizes; how many there were of the larger of the two sets, 0 on
-/// failure (phnt).
+/// system's two sizes; how many there were of the larger of the two sets. A
+/// file that is not there is not 0 (native run r2, D1419) but PrivateExtractIcons'
+/// 0xFFFFFFFF (Learn on that function; inferred here).
 #[unsafe(no_mangle)]
 pub extern "system" fn PrivateExtractIconExW(file: Ptr, index: i32, large: Ptr, small: Ptr, count: u32) -> u32 {
     /// SM_CXICON, SM_CYICON, SM_CXSMICON and SM_CYSMICON.
@@ -143,7 +141,7 @@ pub extern "system" fn PrivateExtractIconExW(file: Ptr, index: i32, large: Ptr, 
         }
         let (cx, cy) = (geometry::GetSystemMetrics(cx), geometry::GetSystemMetrics(cy));
         match iconfile::PrivateExtractIconsW(file, index, cx, cy, icons, 0, count, 0) {
-            NO_FILE => return 0,
+            NO_FILE => return NO_FILE,
             n => most = most.max(n),
         }
     }

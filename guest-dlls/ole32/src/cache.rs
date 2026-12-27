@@ -2,14 +2,14 @@
 //! storage for as long as the object does not run.
 //!
 //! An entry holds the bytes of its format, a bitmap those of a `CF_DIB` and a
-//! metafile its records (D1414). A damaged metafile in a storage is kept and
-//! saved as it is; it is its use that fails (inferred).
+//! metafile its records (D1414). In a storage an enhanced metafile is a Windows
+//! one with the enhanced one in it (D1419).
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use com::guid::{
-    IID_IADVISESINK, IID_IDATAOBJECT, IID_IOLECACHE, IID_IOLECACHE2, IID_IOLECACHECONTROL, IID_IPERSIST,
-    IID_IPERSISTSTORAGE, IID_IVIEWOBJECT, IID_IVIEWOBJECT2,
+    CLSID_PICTURE_ENHMETAFILE, CLSID_STATICMETAFILE, IID_IADVISESINK, IID_IDATAOBJECT, IID_IOLECACHE, IID_IOLECACHE2,
+    IID_IOLECACHECONTROL, IID_IPERSIST, IID_IPERSISTSTORAGE, IID_IVIEWOBJECT, IID_IVIEWOBJECT2,
 };
 use com::hr;
 use guest_common::object::{self, Answer, Class, Com, FALSE, OK, Shared, Weak, code, create, read_guid, write_guid};
@@ -45,9 +45,10 @@ const CONTENTS: &str = "CONTENTS";
 /// More pictures than any object has.
 const MAX_STREAMS: u32 = 1000;
 
-/// The formats of a picture, the best first (known from Wine only): a
-/// metafile is sharp at every size.
-pub const PICTURES: [u32; 4] = [CF_METAFILEPICT, CF_ENHMETAFILE, CF_DIB, CF_BITMAP];
+/// The formats of a picture, in the order they are looked for: an enhanced
+/// metafile before a Windows one, and that before a bitmap (native run r2; the
+/// order of the last two is inferred).
+pub const PICTURES: [u32; 4] = [CF_ENHMETAFILE, CF_METAFILEPICT, CF_DIB, CF_BITMAP];
 
 fn is_picture(cf: u32) -> bool {
     PICTURES.contains(&cf)
@@ -238,7 +239,7 @@ fn kind_of(advf: u32) -> u32 {
     }
 }
 
-/// Whether a cache can hold what `etc` names.
+/// Whether `etc` names a view a cache can have.
 fn cacheable(etc: &FormatEtc) -> Result<(), u32> {
     if etc.lindex != -1 {
         return Err(hr::DV_E_LINDEX);
@@ -246,12 +247,17 @@ fn cacheable(etc: &FormatEtc) -> Result<(), u32> {
     if !matches!(etc.aspect, 1 | 2 | 4 | 8) {
         return Err(hr::DV_E_DVASPECT);
     }
+    Ok(())
+}
+
+/// Whether a format can be on the medium `etc` names.
+fn on_its_medium(etc: &FormatEtc) -> bool {
     let media = match (u32::from(etc.cf_format), medium::natural(u32::from(etc.cf_format))) {
-        (0, _) => return Ok(()),
+        (0, _) => return true,
         (_, HGLOBAL) => HGLOBAL | ISTREAM | ISTORAGE,
         (_, own) => own,
     };
-    if etc.tymed & media == 0 { Err(hr::DV_E_TYMED) } else { Ok(()) }
+    etc.tymed & media != 0
 }
 
 /// The formats, those that are 0 left out, what else is asked for, and the
@@ -322,7 +328,9 @@ impl Cache {
         // (native run r1 of D1403: a text and a registered format are not).
         let known = match self.state(|s| Com::of(s.source))? {
             Some(source) => self.connect(source.addr(), id)?,
-            None => is_picture(u32::from(etc.cf_format)) || etc.cf_format == 0,
+            // Nor is one on a medium it cannot be on, which is an entry all
+            // the same (native run r2).
+            None => on_its_medium(&etc) && (is_picture(u32::from(etc.cf_format)) || etc.cf_format == 0),
         };
         Ok((id, if known { hr::S_OK } else { hr::CACHE_S_FORMATETC_NOTSUPPORTED }))
     }
@@ -358,10 +366,19 @@ impl Cache {
         Ok(None)
     }
 
-    /// Fill entry `id` with an object's data now.
+    /// Fill entry `id` with an object's data now. A view has the first format
+    /// the object says it has, and nothing when it then does not give it
+    /// (native run r2).
     fn fetch(&self, object: &Com, id: u32) -> Result<bool, u32> {
-        let got = self.try_each(id, |cf, etc| Medium::get(object, etc)?.bytes(cf).map(|d| (cf, d)))?;
-        let Some((cf, data)) = got else { return Ok(false) };
+        let view = self.node(id, |n| n.view && n.data.is_none())? == Some(true);
+        let got = self.try_each(id, |cf, etc| {
+            if view && invoke!(object.addr(), IDataObjectVtbl.query_get_data(addr_of(etc))) != OK {
+                return Err(hr::DV_E_FORMATETC);
+            }
+            let data = Medium::get(object, etc).and_then(|m| m.bytes(cf)).map(|d| (cf, d));
+            if view { Ok(data.ok()) } else { data.map(Some) }
+        })?;
+        let Some((cf, data)) = got.flatten() else { return Ok(false) };
         self.fill(id, cf, data)?;
         Ok(true)
     }
@@ -398,7 +415,7 @@ impl Cache {
         let ids = self.ids(|n| n.takes(etc))?;
         let id = *ids.first().ok_or(hr::OLE_E_BLANK)?;
         cacheable(etc)?;
-        Ok(id)
+        if on_its_medium(etc) { Ok(id) } else { Err(hr::DV_E_TYMED) }
     }
 
     /// `UpdateCache`.
@@ -490,7 +507,7 @@ impl Cache {
             } else {
                 let b = read_picture(storage.addr(), i)?.ok_or(hr::OLE_E_BLANK)?;
                 let p = Presentation::parse(&b)?;
-                (copied(p.data)?, p.extent)
+                (data_in(&p)?, p.extent)
             };
             self.node(id, |n| (n.data, n.size) = (Some(data), size))?;
         }
@@ -560,10 +577,22 @@ impl Cache {
         }
         let mut nodes = Vector::new_in(HEAP);
         if self.fixed {
-            let (cf, flat) = read_contents(storage)?;
+            // Damaged contents are no error yet: it is their use that fails
+            // (native run r2).
+            let read = match read_contents(storage) {
+                Err(hr::DV_E_CLIPFORMAT) => None,
+                r => Some(r?),
+            };
+            let cf = read.as_ref().map_or(self.fixed_format(), |r| r.0);
             let tymed = medium::natural(cf);
             let etc = FormatEtc { cf_format: cf as u16, aspect: 1, lindex: -1, tymed, ..Default::default() };
-            push(&mut nodes, loaded(1, Format::of(etc)?, 0, flat))?;
+            let none = Flat { data: Vector::new_in(HEAP), size: [0; 2] };
+            let blank = read.is_none();
+            let mut n = loaded(1, Format::of(etc)?, 0, read.map_or(none, |r| r.1));
+            if blank {
+                n.data = None;
+            }
+            push(&mut nodes, n)?;
         } else {
             for i in 0..MAX_STREAMS {
                 let Some(b) = read_picture(storage, i)? else { break };
@@ -576,6 +605,15 @@ impl Cache {
             s.nodes = nodes;
         })?;
         OK
+    }
+
+    /// The format of a static object of this class.
+    fn fixed_format(&self) -> u32 {
+        match self.clsid {
+            CLSID_STATICMETAFILE => CF_METAFILEPICT,
+            CLSID_PICTURE_ENHMETAFILE => CF_ENHMETAFILE,
+            _ => CF_DIB,
+        }
     }
 
     /// `IPersistStorage::Save`. To another storage it writes a copy, which
@@ -658,6 +696,11 @@ impl Cache {
         self.state(|s| s.kept.is_dirty()).unwrap_or(false)
     }
 
+    /// Whether it changed since the last `Save`.
+    pub fn is_new(&self) -> bool {
+        self.state(|s| s.kept.is_new()).unwrap_or(false)
+    }
+
     /// `DiscardCache`. While the object must not write to its storage, it has
     /// none to save in (inferred).
     fn discard(&self, no_save: bool) -> Answer {
@@ -729,6 +772,18 @@ fn loaded(id: u32, format: Format, advf: u32, Flat { data, size }: Flat) -> Node
     Node { id, format, view: false, advf, data: Some(data), size, there: 0, frozen: false, later: None, stream }
 }
 
+/// The bytes of a presentation, as an entry has them. Whether a metafile is
+/// one is seen here (native run r2): a Windows one whose header does not fit is
+/// `E_OUTOFMEMORY`.
+fn data_in(p: &Presentation<'_>) -> Result<Vector<u8>, u32> {
+    match p.format {
+        _ if p.data.is_empty() => copied(p.data),
+        oleds::Format::Standard(CF_ENHMETAFILE) => metafile::enhanced_in(p.data, p.extent),
+        oleds::Format::Standard(CF_METAFILEPICT) if !picture::is_windows(p.data) => Err(hr::E_OUTOFMEMORY),
+        _ => copied(p.data),
+    }
+}
+
 fn node_of(i: u32, p: &Presentation<'_>) -> Result<Node, u32> {
     let cf = match p.format {
         oleds::Format::Standard(cf) => cf,
@@ -745,7 +800,7 @@ fn node_of(i: u32, p: &Presentation<'_>) -> Result<Node, u32> {
     if cf == CF_DIB && !p.data.is_empty() {
         Dib::parse(p.data).map_err(|_| hr::DV_E_CLIPFORMAT)?;
     }
-    let flat = Flat { data: copied(p.data)?, size: p.extent };
+    let flat = Flat { data: data_in(p)?, size: p.extent };
     let mut n = loaded(i + 1, Format::with_device(etc, device.transpose()?), p.advf, flat);
     if p.data.is_empty() {
         // An entry nothing filled; a metafile's stands for any picture.
@@ -770,7 +825,12 @@ fn saved(n: &mut Node) -> Result<Vector<u8>, u32> {
     };
     let FormatEtc { aspect, lindex, .. } = n.format.etc;
     let target = n.format.device().and_then(|d| d.get(4..));
-    let data = n.data.as_deref().unwrap_or(&[]);
+    let mut data = n.data.as_deref().unwrap_or(&[]);
+    let windows;
+    if n.cf() == CF_ENHMETAFILE && !data.is_empty() {
+        windows = metafile::windows_with(data)?;
+        data = &windows;
+    }
     Presentation { format, target, aspect, lindex, advf: n.advf, extent: n.size, data }.write(&HEAP)
 }
 
@@ -873,19 +933,16 @@ fn whole(lindex: i32) -> Result<(), u32> {
 
 interface! {
     ViewVt: IViewObject2Vtbl for Cache[3] {
-        fn draw(s, aspect: u32, lindex: i32, _more: P, _ptd: P, _target: P, dc: P, bounds: P, window: P, go_on: P, state: P) {
+        // Learn: `pfnContinue` is asked "periodically during a lengthy drawing
+        // operation". A short one does not ask (native run r2), and no drawing
+        // here is lengthy.
+        fn draw(s, aspect: u32, lindex: i32, _more: P, _ptd: P, _target: P, dc: P, bounds: P, window: P, _go_on: P, _state: P) {
             whole(lindex)?;
             let id = s.shown(aspect)?;
             if bounds == 0 || dc == 0 {
                 return Err(hr::E_INVALIDARG);
             }
             let to = GuestPtr::<[i32; 4]>::new(bounds).read();
-            // Before a metafile is played, and not between its records. Learn's
-            // DRAW_E_ABORT is in no header; E_ABORT is inferred.
-            let metafile = s.node(id, |n| n.cf() != CF_DIB && n.cf() != CF_BITMAP)? == Some(true);
-            if metafile && go_on != 0 && ptr::call1(go_on, state) as u32 == 0 {
-                return Err(hr::E_ABORT);
-            }
             let window = (window != 0).then(|| GuestPtr::<[i32; 4]>::new(window).read());
             s.with_data(id, |n, d| match n.cf() {
                 CF_DIB | CF_BITMAP => medium::draw_dib(dc, to, d),

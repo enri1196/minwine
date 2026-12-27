@@ -59,8 +59,10 @@ enum Kind {
     /// The components, none of them one of ole32's composites.
     Composite(Vector<Com>),
     /// Marshal data. Its registration outlives the moniker: a server gives
-    /// the display name away and releases the moniker (Learn).
-    ObjRef(Vector<u8>),
+    /// the display name away and releases the moniker (Learn). A moniker
+    /// that was made from the object still finds it when the object is
+    /// disconnected (native run r2): it has the object, which is inferred.
+    ObjRef(Vector<u8>, Option<Com>),
 }
 counted!(Kind);
 type Data = Shared<Kind>;
@@ -124,7 +126,7 @@ pub fn class(clsid: [u8; 16], params: &[u16]) -> Result<Com, u32> {
 
 /// The OBJREF moniker of marshal data that came as text.
 pub fn objref(bytes: Vector<u8>) -> Result<Com, u32> {
-    new(Kind::ObjRef(bytes))
+    new(Kind::ObjRef(bytes, None))
 }
 
 fn anti(n: u32) -> Result<Com, u32> {
@@ -235,7 +237,7 @@ impl Kind {
             Kind::Pointer(_) => CLSID_POINTERMONIKER,
             Kind::Class { .. } => CLSID_CLASSMONIKER,
             Kind::Composite(_) => CLSID_COMPOSITEMONIKER,
-            Kind::ObjRef(_) => CLSID_OBJREFMONIKER,
+            Kind::ObjRef(..) => CLSID_OBJREFMONIKER,
         }
     }
 
@@ -248,7 +250,7 @@ impl Kind {
             CLSID_POINTERMONIKER => Kind::Pointer(None),
             CLSID_CLASSMONIKER => Kind::Class { clsid: [0; 16], params: empty() },
             CLSID_COMPOSITEMONIKER => Kind::Composite(empty()),
-            CLSID_OBJREFMONIKER => Kind::ObjRef(empty()),
+            CLSID_OBJREFMONIKER => Kind::ObjRef(empty(), None),
             _ => return None,
         })
     }
@@ -286,7 +288,7 @@ impl Kind {
                 }
                 Kind::Composite(v)
             }
-            Kind::ObjRef(_) => Kind::ObjRef(wire::read_block(&HEAP, from)?),
+            Kind::ObjRef(..) => Kind::ObjRef(wire::read_block(&HEAP, from)?, None),
         })
     }
 
@@ -306,7 +308,7 @@ impl Kind {
                 write_all(stream, &(v.len() as u32).to_le_bytes())?;
                 return v.iter().try_for_each(|c| save_part(stream, c));
             }
-            Kind::ObjRef(d) => wire::write_block(&HEAP, d)?,
+            Kind::ObjRef(d, _) => wire::write_block(&HEAP, d)?,
         };
         write_all(stream, &b).map(|_| ())
     }
@@ -368,7 +370,7 @@ impl Kind {
             (Kind::Composite(a), Kind::Composite(b)) => {
                 a.len() == b.len() && a.iter().zip(b).all(|(a, b)| is_equal(a.addr(), b.addr()))
             }
-            (Kind::ObjRef(a), Kind::ObjRef(b)) => a == b,
+            (Kind::ObjRef(a, _), Kind::ObjRef(b, _)) => a == b,
             _ => false,
         }
     }
@@ -398,7 +400,7 @@ impl Kind {
                 }
                 h
             }
-            Kind::ObjRef(d) => bytes(d),
+            Kind::ObjRef(d, _) => bytes(d),
         })
     }
 
@@ -426,7 +428,7 @@ impl Kind {
             }
             Kind::Anti(n) => append(&mut v, &n.to_le_bytes())?,
             Kind::Pointer(_) => return Err(hr::E_NOTIMPL),
-            Kind::ObjRef(d) => append(&mut v, d)?,
+            Kind::ObjRef(d, _) => append(&mut v, d)?,
             Kind::Composite(list) => {
                 for c in list {
                     append(&mut v, &comparison_of(c)?)?;
@@ -618,7 +620,10 @@ fn activate(a: &Com, clsid: &[u8; 16], opts: &nt_types::abi::BindOpts, iid: &[u8
 }
 
 /// The object an OBJREF names, while it lives.
-fn unmarshal(d: &[u8]) -> Result<Com, u32> {
+fn unmarshal(d: &[u8], object: &Option<Com>) -> Result<Com, u32> {
+    if let Some(o) = object {
+        return Ok(o.clone());
+    }
     let s = memory_stream(d)?;
     let mut unk = IID_IUNKNOWN;
     received(|p| object::check(k::CoUnmarshalInterface(s.addr(), addr_of(&mut unk), p))).map_err(|_| hr::E_UNEXPECTED)
@@ -656,11 +661,11 @@ impl Kind {
                 let mut iid = *iid;
                 invoke!(last.addr(), IMonikerVtbl.bind_to_object(pbc, addr(&rest), addr_of(&mut iid), out))
             }
-            Kind::ObjRef(d) => {
+            Kind::ObjRef(d, o) => {
                 if left != 0 {
                     return Err(hr::E_INVALIDARG);
                 }
-                give_as(&unmarshal(d)?, iid, out)
+                give_as(&unmarshal(d, o)?, iid, out)
             }
         }
     }
@@ -697,7 +702,7 @@ impl Kind {
             Kind::Anti(_) => is_running(pbc, this),
             Kind::Class { .. } => Err(hr::E_NOTIMPL),
             Kind::Pointer(_) => OK,
-            Kind::ObjRef(d) => yes(unmarshal(d).is_ok()),
+            Kind::ObjRef(d, o) => yes(unmarshal(d, o).is_ok()),
             Kind::File(_) => {
                 if is_new {
                     OK
@@ -733,7 +738,7 @@ impl Kind {
 
     fn time(&self, this: u64, pbc: u64, left: u64, out: u64) -> Answer {
         match self {
-            Kind::Anti(_) | Kind::Pointer(_) | Kind::ObjRef(_) => Err(hr::E_NOTIMPL),
+            Kind::Anti(_) | Kind::Pointer(_) | Kind::ObjRef(..) => Err(hr::E_NOTIMPL),
             Kind::Class { .. } => Err(hr::MK_E_UNAVAILABLE),
             Kind::File(p) => {
                 if !running_time(pbc, this, out)? {
@@ -795,7 +800,7 @@ impl Kind {
                 }
                 v
             }
-            Kind::ObjRef(d) => wire::objref_name(&HEAP, d)?,
+            Kind::ObjRef(d, _) => wire::objref_name(&HEAP, d)?,
         })
     }
 
@@ -826,7 +831,7 @@ impl Kind {
                     .and_then(|c| parse::class_object(&c, bind::options(pbc)?.class_context, &IID_IPARSEDISPLAYNAME));
                 class.or_else(|_| whole(&IID_IPARSEDISPLAYNAME))?
             }
-            Kind::Class { .. } | Kind::ObjRef(_) => whole(&IID_IPARSEDISPLAYNAME)?,
+            Kind::Class { .. } | Kind::ObjRef(..) => whole(&IID_IPARSEDISPLAYNAME)?,
         };
         invoke!(parser.addr(), IParseDisplayNameVtbl.parse_display_name(pbc, name, eaten, out))
     }
@@ -1038,7 +1043,7 @@ interface! {
             let mine = s.data()?;
             let equal = ours(other).is_some_and(|o| mine.is_equal(&o));
             match &**mine {
-                Kind::ObjRef(_) if equal => Ok(hr::MK_S_US),
+                Kind::ObjRef(..) if equal => Ok(hr::MK_S_US),
                 Kind::Pointer(_) if !equal => Err(hr::MK_E_NOPREFIX),
                 _ => common_prefix(s.head(0), other, out),
             }
@@ -1054,7 +1059,7 @@ interface! {
                     Ok(hr::MK_S_HIM)
                 }
                 Kind::Item { .. } => Err(hr::MK_E_NOTBINDABLE),
-                Kind::ObjRef(_) | Kind::Pointer(_) => Err(hr::E_NOTIMPL),
+                Kind::ObjRef(..) | Kind::Pointer(_) => Err(hr::E_NOTIMPL),
                 _ => relative_path(s.head(0), other, out),
             }
         }
@@ -1082,7 +1087,7 @@ interface! {
                 Kind::Item { .. } => 4,
                 Kind::Pointer(_) => 5,
                 Kind::Class { .. } => 7,
-                Kind::ObjRef(_) => 8,
+                Kind::ObjRef(..) => 8,
             });
             OK
         }
@@ -1158,8 +1163,8 @@ pub extern "system" fn CreateClassMoniker(clsid: Ptr, out: Ptr) -> u32 {
     })
 }
 
-/// `HRESULT CreateObjrefMoniker(LPUNKNOWN punk, LPMONIKER *ppmk)`: the
-/// object is found until it is disconnected.
+/// `HRESULT CreateObjrefMoniker(LPUNKNOWN punk, LPMONIKER *ppmk)`: by its
+/// display name the object is found until it is disconnected.
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateObjrefMoniker(unk: Ptr, out: Ptr) -> u32 {
     made(out, || {
@@ -1178,7 +1183,7 @@ pub extern "system" fn CreateObjrefMoniker(unk: Ptr, out: Ptr) -> u32 {
         ))?;
         invoke!(s.addr(), IStreamVtbl.seek(Arg64(0), 0u32, 0u64))?;
         let bytes = crate::stamps::read_rest(s.addr())?;
-        new(Kind::ObjRef(bytes))
+        new(Kind::ObjRef(bytes, Com::of(nt_types::wide(unk))))
     })
 }
 
@@ -1190,6 +1195,14 @@ pub extern "system" fn CreateGenericComposite(first: Ptr, rest: Ptr, out: Ptr) -
     object::code(out_ptr(out).and_then(|()| give_or_null(compose(first, rest)?, out)))
 }
 
+/// Whether both have one component only. The two functions are what a
+/// moniker calls for composites, and look into no path: two file monikers
+/// that are not equal have no prefix, and only the whole second one leads to
+/// it (native run r2).
+fn are_single(a: u64, b: u64) -> Result<bool, u32> {
+    Ok(parts(a)?.len() == 1 && parts(b)?.len() == 1)
+}
+
 /// `HRESULT MonikerCommonPrefixWith(LPMONIKER pmkThis, LPMONIKER pmkOther,
 /// LPMONIKER *ppmkCommon)`
 #[unsafe(no_mangle)]
@@ -1197,7 +1210,13 @@ pub extern "system" fn MonikerCommonPrefixWith(this: Ptr, other: Ptr, out: Ptr) 
     let (this, other, out) = (nt_types::wide(this), nt_types::wide(other), nt_types::wide(out));
     let run = || {
         out_ptr(out)?;
-        if this == 0 || other == 0 { Err(hr::E_INVALIDARG) } else { common_prefix(this, other, out) }
+        if this == 0 || other == 0 {
+            return Err(hr::E_INVALIDARG);
+        }
+        if are_single(this, other)? && shared(&parts(this)?, &parts(other)?) == 0 {
+            return Err(hr::MK_E_NOPREFIX);
+        }
+        common_prefix(this, other, out)
     };
     object::code(run())
 }
@@ -1209,7 +1228,14 @@ pub extern "system" fn MonikerRelativePathTo(from: Ptr, to: Ptr, out: Ptr, reser
     let (from, to, out) = (nt_types::wide(from), nt_types::wide(to), nt_types::wide(out));
     let run = || {
         out_ptr(out)?;
-        if from == 0 || to == 0 || reserved == 0 { Err(hr::E_INVALIDARG) } else { relative_path(from, to, out) }
+        if from == 0 || to == 0 || reserved == 0 {
+            return Err(hr::E_INVALIDARG);
+        }
+        if are_single(from, to)? && shared(&parts(from)?, &parts(to)?) == 0 {
+            Com::of(to).ok_or(hr::E_INVALIDARG)?.give(out);
+            return Ok(hr::MK_S_HIM);
+        }
+        relative_path(from, to, out)
     };
     object::code(run())
 }

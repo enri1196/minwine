@@ -157,7 +157,14 @@ pub(crate) fn free_packed(m: u32, lp: u64) -> bool {
 /// `LPARAM PackDDElParam(UINT, UINT_PTR, UINT_PTR)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn PackDDElParam(message: u32, lo: Ptr, hi: Ptr) -> u64 {
-    pack(message, nt_types::wide(lo), nt_types::wide(hi))
+    signed(message, pack(message, nt_types::wide(lo), nt_types::wide(hi)))
+}
+
+/// Two words as a 64-bit program gets them: MAKELONG's LONG, sign-extended.
+/// Native run r2 (52106714478, D1419) has another value than the zero-extended
+/// one; that it is this one is inferred.
+fn signed(message: u32, lp: u64) -> u64 {
+    if packing(message) == Pack::Words { lp as u32 as i32 as i64 as u64 } else { lp }
 }
 
 /// `BOOL UnpackDDElParam(UINT, LPARAM, PUINT_PTR, PUINT_PTR)`. Either
@@ -191,7 +198,7 @@ pub extern "system" fn ReuseDDElParam(lparam: SPtr, message_in: u32, message_out
         }
         free_packed(message_in, lp);
     }
-    pack(message_out, lo, hi)
+    signed(message_out, pack(message_out, lo, hi))
 }
 
 /// An `LPARAM` that is a handle or two words: not sign-extended.

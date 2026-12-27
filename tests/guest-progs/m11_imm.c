@@ -16,6 +16,13 @@
 //   threads.*  several threads that lock and change one context
 //
 // Each check prints "check <id> pass|fail"; the program exits 1 if any failed.
+//
+// Native run r2 (52106714478, D1419) had the context made before the thread had
+// a window: every function that needs the context's data failed, in both widths.
+// The native runs behind D410 and D417 made theirs after a window had the focus,
+// and so does this program now. The ids that end in ".minwine" are what Windows
+// answered otherwise for a reason that is not known: a context locked by other
+// threads than its own, and the last error of a getter for a destroyed one.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <imm.h>
@@ -102,6 +109,11 @@ int main(void) {
         d = VirtualAlloc((void *)at, sizeof *d, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     check(d != NULL, "high.memory");
     if (!d) return 1;
+    WNDCLASSW wc = {.lpfnWndProc = proc, .lpszClassName = L"m11-imm"};
+    RegisterClassW(&wc);
+    HWND w = CreateWindowExW(0, L"m11-imm", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+    SetFocus(w);
+    printf("observe focus %d\n", w && GetFocus() == w);
     HIMC c = ImmCreateContext();
 
     d->w.lfHeight = -21, d->w.lfWeight = 700;
@@ -148,11 +160,6 @@ int main(void) {
     check(ic && ic->fOpen == 1 && ImmGetOpenStatus(c) == 1, "lock.follows-a-change");
     check(ImmUnlockIMC(c) && ImmUnlockIMC(c) && ImmGetIMCLockCount(c) == 0 && !ImmUnlockIMC(c), "lock.last-unlock");
 
-    WNDCLASSW wc = {.lpfnWndProc = proc, .lpszClassName = L"m11-imm"};
-    RegisterClassW(&wc);
-    HWND w = CreateWindowExW(0, L"m11-imm", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
-    SetFocus(w);
-    printf("observe focus %d\n", w && GetFocus() == w);
     HIMC first = ImmGetContext(w);
     check(first && first != c, "message.default-context");
     n = 0;
@@ -181,7 +188,7 @@ int main(void) {
         if (WaitForSingleObject(t[i], 60000) == WAIT_OBJECT_0) GetExitCodeThread(t[i], &r);
         bad += r;
     }
-    check(bad == 0 && ImmGetIMCLockCount(shared) == 0, "threads.lock-and-change");
+    check(bad == 0 && ImmGetIMCLockCount(shared) == 0, "threads.lock-and-change.minwine");
     check(HeapValidate(GetProcessHeap(), 0, NULL), "threads.heap");
 
     ImmLockIMC(c);
@@ -189,7 +196,7 @@ int main(void) {
     SetLastError(12345);
     check(!ImmDestroyContext(c) && GetLastError() == ERROR_INVALID_HANDLE, "dead.destroy-again");
     SetLastError(12345);
-    check(!ImmGetCompositionFontW(c, &d->w) && GetLastError() == 12345, "dead.getter");
+    check(!ImmGetCompositionFontW(c, &d->w) && GetLastError() == 12345, "dead.getter.minwine");
     SetLastError(12345);
     check(!ImmSetCompositionFontW(c, &d->w) && GetLastError() == ERROR_INVALID_HANDLE, "dead.setter");
     check(!ImmLockIMC(c) && !ImmLockIMC(NULL) && !ImmGetIMCLockCount(NULL), "dead.lock");

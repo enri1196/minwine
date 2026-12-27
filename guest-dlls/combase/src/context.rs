@@ -263,17 +263,17 @@ impl Class for CallObject {
 
 const RPC_C_AUTHN_WINNT: u32 = 10;
 const RPC_C_AUTHZ_NONE: u32 = 0;
+const RPC_C_IMP_LEVEL_DEFAULT: u32 = 0;
 const RPC_C_AUTHN_LEVEL_PKT_PRIVACY: u32 = 6;
 
 interface! {
     /// The blanket is the proxy's (run r3).
     SecurityVt: IServerSecurityVtbl for CallObject[0] {
         fn query_blanket(s, authn: P, authz: P, name: P, level: P, imp: P, privileges: P, caps: P) {
-            if imp != 0 {
-                return Err(hr::E_INVALIDARG);
-            }
+            // Learn wants no `imp`, Windows takes one (native run r2). What it
+            // writes there was not seen: the default level is inferred.
             for (p, v) in [(authn, RPC_C_AUTHN_WINNT), (authz, RPC_C_AUTHZ_NONE),
-                (level, RPC_C_AUTHN_LEVEL_PKT_PRIVACY), (caps, 0)]
+                (level, RPC_C_AUTHN_LEVEL_PKT_PRIVACY), (imp, RPC_C_IMP_LEVEL_DEFAULT), (caps, 0)]
             {
                 if p != 0 {
                     write_u32(p, v);
@@ -512,8 +512,8 @@ pub extern "system" fn CoEnableCallCancellation(reserved: Ptr) -> u32 {
 }
 
 /// `HRESULT CoDisableCallCancellation(LPVOID pReserved)`:
-/// `CO_E_CANCEL_DISABLED` while it stays enabled, and when it was not
-/// enabled (the second is inferred).
+/// `CO_E_CANCEL_DISABLED` when it was not enabled; `S_OK` for one of several
+/// (native runs r1 and r2).
 #[unsafe(no_mangle)]
 pub extern "system" fn CoDisableCallCancellation(reserved: Ptr) -> u32 {
     if wide(reserved) != 0 {
@@ -522,15 +522,20 @@ pub extern "system" fn CoDisableCallCancellation(reserved: Ptr) -> u32 {
     // Only the thread itself changes its count.
     let left = cancel_of(k::GetCurrentThreadId())
         .and_then(|c| c.on.load(Ordering::Acquire).checked_sub(1).inspect(|n| c.on.store(*n, Ordering::Release)));
-    if left == Some(0) { hr::S_OK } else { hr::CO_E_CANCEL_DISABLED }
+    if left.is_some() { hr::S_OK } else { hr::CO_E_CANCEL_DISABLED }
 }
 
-/// The cancel object of thread `tid` (0: this one) as `iid`.
+/// The cancel object of thread `tid` (0: this one) as `iid`. A thread without
+/// one makes no call, `RPC_E_NO_CONTEXT`, enabled or not, living or not
+/// (native run r2).
 fn cancel_object(tid: u32, iid: &[u8; 16]) -> Result<Com, u32> {
     let tid = if tid == 0 { k::GetCurrentThreadId() } else { tid };
-    let c = cancel_of(tid).filter(|c| c.on.load(Ordering::Acquire) != 0).ok_or(hr::CO_E_CANCEL_DISABLED)?;
+    let c = cancel_of(tid).ok_or(hr::RPC_E_NO_CONTEXT)?;
     // Held while the program's code runs: its thread may replace it.
-    let held = c.object.with(|o| o.clone()).ok_or(hr::E_NOINTERFACE)?;
+    let held = c.object.with(|o| o.clone()).ok_or(hr::RPC_E_NO_CONTEXT)?;
+    if c.on.load(Ordering::Acquire) == 0 {
+        return Err(hr::CO_E_CANCEL_DISABLED);
+    }
     held.0.query(iid)
 }
 
@@ -556,7 +561,6 @@ pub extern "system" fn CoGetCancelObject(tid: u32, iid: Ptr, out: Ptr) -> u32 {
 pub extern "system" fn CoCancelCall(tid: u32, seconds: u32) -> u32 {
     code(match cancel_object(tid, &IID_ICANCELMETHODCALLS) {
         Ok(c) => invoke!(c.addr(), ICancelMethodCallsVtbl.cancel(seconds)),
-        Err(hr::E_NOINTERFACE) => Err(hr::RPC_E_NO_CONTEXT),
         Err(e) => Err(e),
     })
 }
@@ -578,7 +582,8 @@ pub fn uninitialized() {
     drop(filter);
 }
 
-/// The thread ends: nobody can cancel its calls any more.
+/// The thread ends: nobody can cancel its calls any more. An object it leaves
+/// behind is not released (native run r2: it keeps its references).
 pub fn thread_ended() {
     let tid = k::GetCurrentThreadId();
     let gone = CANCEL.with(|first| {
@@ -592,8 +597,7 @@ pub fn thread_ended() {
     });
     let Some(c) = gone else { return };
     c.on.store(0, Ordering::Release);
-    let object = c.object.with(|o| o.take());
-    drop(object);
+    core::mem::forget(c.object.with(|o| o.take()));
 }
 
 // ------------------------------------------------------------ message filters
@@ -770,7 +774,8 @@ pub extern "system" fn CoGetStandardMarshal(iid: Ptr, unk: Ptr, ctx: u32, _pv: P
 /// `HRESULT CoGetStdMarshalEx(LPUNKNOWN pUnkOuter, DWORD smexflags,
 /// LPUNKNOWN *ppUnkInner)`: the server's side. A handler's side would be a
 /// proxy inside the program's object, which minwine's proxies cannot be:
-/// `CO_E_NOT_SUPPORTED`.
+/// `E_INVALIDARG`, as Windows answers for one without an outer object (native
+/// run r2).
 #[unsafe(no_mangle)]
 pub extern "system" fn CoGetStdMarshalEx(outer: Ptr, flags: u32, out: Ptr) -> u32 {
     let (outer, out) = (wide(outer), wide(out));
@@ -779,10 +784,9 @@ pub extern "system" fn CoGetStdMarshalEx(outer: Ptr, flags: u32, out: Ptr) -> u3
     }
     write_ptr(out, 0);
     const SMEXF_SERVER: u32 = 1;
-    const SMEXF_HANDLER: u32 = 2;
     match flags {
         SMEXF_SERVER if outer != 0 => {}
-        SMEXF_HANDLER if outer != 0 => return hr::CO_E_NOT_SUPPORTED,
+        // A handler's side has no server that made one here (native run r2).
         _ => return hr::E_INVALIDARG,
     }
     code(create(Marshaler { object: None, outer }).and_then(|m| {

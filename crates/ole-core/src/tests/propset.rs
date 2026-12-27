@@ -195,6 +195,8 @@ fn names_and_free_numbers() {
     s.set(6, Value::None(vt::NULL)).unwrap();
     assert_eq!(s.id_of(&w("COLOR")), Some(5));
     assert_eq!((s.free_id(0), s.free_id(5), s.free_id(PID_LOCALE)), (Some(2), Some(7), None));
+    s.set(0xFFFF_FFFE, Value::None(vt::NULL)).unwrap();
+    assert_eq!((s.free_id(PID_MAX_READONLY + 1), s.free_id(0xFFFF_FFFE)), (Some(0xC000_0000), None));
     // The name moves to another property.
     s.set_name(&System, 6, &w("color")).unwrap();
     assert_eq!((s.name_of(5), s.id_of(&w("Color"))), (None, Some(6)));

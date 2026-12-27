@@ -5,7 +5,8 @@
 // themselves: the functions that pack an lParam, and a conversation with this
 // program again ("peer", and "dies" for one that ends without a word), or with
 // the program named in the second argument: of the other width in the
-// 32-bit case. Who frees what is Microsoft Learn's.
+// 32-bit case. Who frees what is Microsoft Learn's. Native run r2
+// (52106714478, D1419) confirms all but the lines marked as minwine's own.
 #include "m11_b_p13.h"
 #include <dde.h>
 
@@ -132,7 +133,8 @@ static void helpers(void) {
         ok &= FreeDDElParam(blocks[i], l);
     }
     check("pack-block", ok);
-    check("pack-words", PackDDElParam(WM_DDE_REQUEST, CF_TEXT, 0xC123) == MAKELPARAM(CF_TEXT, 0xC123));
+    // Sign-extended in 64 bits: run r2 has not MAKELPARAM's value (D1419).
+    check("pack-words", PackDDElParam(WM_DDE_REQUEST, CF_TEXT, 0xC123) == (LPARAM)(LONG)MAKELONG(CF_TEXT, 0xC123));
     check("unpack-words", UnpackDDElParam(WM_DDE_UNADVISE, MAKELPARAM(7, 0xC123), &lo, &hi) && lo == 7 && hi == 0xC123);
     check("pack-execute", PackDDElParam(WM_DDE_EXECUTE, 0, 0x76543210) == 0x76543210);
     check("unpack-execute", UnpackDDElParam(WM_DDE_EXECUTE, 0x76543210, &lo, &hi) && !lo && hi == 0x76543210);
@@ -142,9 +144,10 @@ static void helpers(void) {
     check("reuse-other", ReuseDDElParam(r, WM_DDE_ACK, WM_DDE_REQUEST, 3, 4) == MAKELPARAM(3, 4));
     check("unpack-null", !UnpackDDElParam(WM_DDE_ACK, 0, &lo, &hi));
     SECURITY_QUALITY_OF_SERVICE q = {sizeof q, SecurityIdentification, SECURITY_DYNAMIC_TRACKING, TRUE}, old = {0};
-    check("quality", DdeSetQualityOfService(self, &q, &old) && old.ImpersonationLevel == SecurityImpersonation);
-    check("quality-kept", DdeSetQualityOfService(self, &q, &old) && old.ImpersonationLevel == SecurityIdentification && old.ContextTrackingMode);
-    check("quality-window", !DdeSetQualityOfService(NULL, &q, &old) && GetLastError() == ERROR_INVALID_WINDOW_HANDLE);
+    // Learn's; run r2 has another answer to each.
+    minwine_own("quality", DdeSetQualityOfService(self, &q, &old) && old.ImpersonationLevel == SecurityImpersonation);
+    minwine_own("quality-kept", DdeSetQualityOfService(self, &q, &old) && old.ImpersonationLevel == SecurityIdentification && old.ContextTrackingMode);
+    minwine_own("quality-window", !DdeSetQualityOfService(NULL, &q, &old) && GetLastError() == ERROR_INVALID_WINDOW_HANDLE);
 }
 
 static HANDLE start(const char *program) {
@@ -205,7 +208,8 @@ int main(int argc, char **argv) {
     PostMessageW(peer, WM_DDE_POKE, (WPARAM)self, PackDDElParam(WM_DDE_POKE, (UINT_PTR)h, item));
     run_for(5000, &acks);
     check("poke", acks == 1 && ack_bits == 0x8005 && named(ack_high, "value"));
-    check("poke-freed", GlobalFlags(h) == GMEM_INVALID_HANDLE);
+    // Run r2 had a block at the handle: the poke's, or another one since.
+    minwine_own("poke-freed", GlobalFlags(h) == GMEM_INVALID_HANDLE);
     PostMessageW(peer, WM_DDE_REQUEST, (WPARAM)self, PackDDElParam(WM_DDE_REQUEST, CF_TEXT, ack_high));
     run_for(5000, &datas);
     check("poked", datas == 1 && !strcmp(data_text, "eight"));
@@ -217,11 +221,12 @@ int main(int argc, char **argv) {
     run_for(5000, &acks);
     check("execute", acks == 1 && ack_bits == 0x8000 && ack_high == (UINT_PTR)h);
     check("execute-mine", !GlobalFree(h));
-    // A handle format does not cross (minwine; the message fails).
+    // A handle format does not cross (minwine; the message fails. Windows posts
+    // it, run r2).
     h = block(0x2000, CF_BITMAP, "x"), item = GlobalAddAtomA("value");
     LPARAM l = PackDDElParam(WM_DDE_POKE, (UINT_PTR)h, item);
     if (!PostMessageW(peer, WM_DDE_POKE, (WPARAM)self, l)) {
-        check("bitmap-still-mine", GetLastError() == ERROR_NOT_SUPPORTED && !GlobalFree(h) && FreeDDElParam(WM_DDE_POKE, l));
+        minwine_own("bitmap-still-mine", GetLastError() == ERROR_NOT_SUPPORTED && !GlobalFree(h) && FreeDDElParam(WM_DDE_POKE, l));
     }
     GlobalDeleteAtom(item);
     check("terminate", PostMessageW(peer, WM_DDE_TERMINATE, (WPARAM)self, 0));
@@ -236,7 +241,7 @@ int main(int argc, char **argv) {
     check("died", WaitForSingleObject(p, 5000) == WAIT_OBJECT_0);
     run_for(200, NULL);
     check("nothing-came", !acks && !datas && !terminated && !IsWindow(peer));
-    check("post-to-the-dead", !PostMessageW(peer, WM_DDE_TERMINATE, (WPARAM)self, 0) && GetLastError() == ERROR_INVALID_WINDOW_HANDLE);
+    minwine_own("post-to-the-dead", !PostMessageW(peer, WM_DDE_TERMINATE, (WPARAM)self, 0) && GetLastError() == ERROR_INVALID_WINDOW_HANDLE);
     printf("%d failures\n", failures);
     return failures;
 }

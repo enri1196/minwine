@@ -59,7 +59,15 @@ pub const PID_CODEPAGE: u32 = 1;
 pub const PID_FIRST_USABLE: u32 = 2;
 pub const PID_LOCALE: u32 = 0x8000_0000;
 pub const PID_BEHAVIOR: u32 = 0x8000_0003;
+/// The last of the read-only numbers, which begin with `PID_LOCALE`.
+pub const PID_MAX_READONLY: u32 = 0xBFFF_FFFF;
+/// No property's: a value for it is passed over (Learn, `WriteMultiple`).
 pub const PID_ILLEGAL: u32 = 0xFFFF_FFFF;
+
+/// Whether a property of the program's own may have the number.
+pub fn is_usable(id: u32) -> bool {
+    !matches!(id, PID_DICTIONARY | PID_CODEPAGE | PID_LOCALE..=PID_MAX_READONLY | PID_ILLEGAL)
+}
 
 /// `CP_WINUNICODE`: strings are UTF-16.
 pub const CP_UNICODE: u16 = 1200;
@@ -570,10 +578,10 @@ impl<A: Alloc> Section<A> {
     /// The lowest number from `first` on that no property and no name has.
     pub fn free_id(&self, first: u32) -> Option<u32> {
         let mut id = first.max(PID_FIRST_USABLE);
-        while id < PID_LOCALE && (self.get(id).is_some() || self.name_of(id).is_some()) {
+        while is_usable(id) && (self.get(id).is_some() || self.name_of(id).is_some()) {
             id += 1;
         }
-        (id < PID_LOCALE).then_some(id)
+        is_usable(id).then_some(id)
     }
 
     /// Whether nothing but the special properties is there.

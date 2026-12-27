@@ -33,7 +33,7 @@ static void templates(void) {
     check("an extended template", GetMenuItemCount(x) == 1 && is_item(x, 0, 7, "Six") && GetMenuState(x, 7, MF_BYCOMMAND) & MF_CHECKED);
     WORD bad[] = {9, 0, MF_END, 1, 'a', 0};
     SetLastError(0);
-    check("a version there is not", !LoadMenuIndirectW(bad) && GetLastError());
+    minwine_own("a version there is not", !LoadMenuIndirectW(bad) && GetLastError());
 
     // The template ends where the memory does.
     SYSTEM_INFO si;
@@ -54,7 +54,8 @@ static void templates(void) {
     HWND w = CreateWindowExW(0, L"p12.menus", L"", WS_OVERLAPPEDWINDOW, 0, 0, 200, 100, HWND_MESSAGE, NULL, NULL, NULL);
     check("HiliteMenuItem by position", HiliteMenuItem(w, m, 1, MF_BYPOSITION | MF_HILITE) && GetMenuState(m, 102, MF_BYCOMMAND) & MF_HILITE);
     check("MF_UNHILITE", HiliteMenuItem(w, m, 102, MF_BYCOMMAND | MF_UNHILITE) && !(GetMenuState(m, 102, MF_BYCOMMAND) & MF_HILITE));
-    check("an item there is not", !HiliteMenuItem(w, m, 9, MF_BYPOSITION | MF_HILITE));
+    // TRUE all the same (native run r2, D1419).
+    check("no such item to highlight", HiliteMenuItem(w, m, 9, MF_BYPOSITION | MF_HILITE));
     DestroyWindow(w);
     DestroyMenu(m), DestroyMenu(a), DestroyMenu(x), DestroyMenu(e);
 }

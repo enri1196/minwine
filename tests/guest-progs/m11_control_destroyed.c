@@ -5,7 +5,9 @@
 // takes their items out, while it is told something. Each control gets the
 // same messages again and again, and the parent acts in the first
 // notification, then in the second, and so on until a round has no more.
-// Self-checking (the case has `oracle = no`): it prints "FAIL <check>" for
+// What minwine's controls bear and Windows' do not: native run r2 (52106714478,
+// D1419) ended with an access violation in the tree view's rounds, before any
+// check had failed. Self-checking (the case has `oracle = no`): it prints "FAIL <check>" for
 // each check that does not hold and exits with the number of failures.
 // `m11_wow64_control_destroyed` is the same program built for x86.
 

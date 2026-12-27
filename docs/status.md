@@ -2796,3 +2796,5 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   input (`SetThreadDesktop` and `SwitchDesktop` fail for the others); touch, pointer and gesture
   functions as on a PC without a touch screen; `GetMouseMovePointsEx`; `BlockInput` for the program's own
   windows, never the host's input.
+- ole32, user32 (lists, layered windows, broadcasts, DDE, hooks, WinEvents, desktops, pointers) and
+  uxtheme answer as native run r2 shows (D1419), which also names what stays unconfirmed.

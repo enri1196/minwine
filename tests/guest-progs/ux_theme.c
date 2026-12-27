@@ -220,6 +220,14 @@ static void check(const char *what, int ok) {
     fails += !ok;
 }
 
+// Windows answered otherwise in native run r2 (52106714478, D1419), and its rule
+// is not known.
+static void minwine_own(const char *what, int ok) {
+    char line[160];
+    snprintf(line, sizeof line, "%s (minwine's own)", what);
+    check(line, ok);
+}
+
 static void selfcheck_themes(void) {
     const WCHAR *lists[] = {L"Button", L"Tab;Button", L"Window"};
     for (int i = 0; i < 3; i++) {
@@ -227,7 +235,11 @@ static void selfcheck_themes(void) {
         SetLastError(0xdead);
         HTHEME t = OpenThemeData(i == 2 ? NULL : lone, lists[i]);
         sprintf(b, "open class %d: NULL, E_PROP_ID_UNSUPPORTED", i);
-        check(b, t == NULL && GetLastError() == E_PROP_ID_UNSUPPORTED_);
+        // A Windows with visual styles, as the native run's was, has one.
+        if (IsThemeActive() && t)
+            CloseThemeData(t);
+        else
+            check(b, t == NULL && GetLastError() == E_PROP_ID_UNSUPPORTED_);
     }
     // A handle OpenThemeData never gave: E_HANDLE throughout.
     HTHEME bad = (HTHEME)(ULONG_PTR)0x10001;
@@ -237,7 +249,7 @@ static void selfcheck_themes(void) {
     LOGFONTW lf;
     SIZE sz;
     DWORD d;
-    check("bad theme close", CloseThemeData(bad) == E_HANDLE);
+    minwine_own("bad theme close", CloseThemeData(bad) == E_HANDLE);
     check("bad theme draw background", DrawThemeBackground(bad, dc, 1, 1, &r, NULL) == E_HANDLE);
     check("bad theme draw text ex", DrawThemeTextEx(bad, dc, 1, 1, L"x", 1, 0, &r, NULL) == E_HANDLE);
     check("bad theme content rect", GetThemeBackgroundContentRect(bad, dc, 1, 1, &r, &out) == E_HANDLE);
@@ -323,6 +335,11 @@ static void selfcheck_parent(void) {
 }
 
 static void selfcheck_animation(void) {
+    // Learn asks this of a thread first, and without it Windows gave no buffer
+    // in native run r2 (D1419). minwine has no such function and needs none.
+    HRESULT(WINAPI * init)(void) = (void *)GetProcAddress(GetModuleHandleW(L"uxtheme.dll"), "BufferedPaintInit");
+    if (init)
+        check("BufferedPaintInit", init() == S_OK);
     DWORD *bits;
     HDC target = dib_dc(&bits, 0xFF);
     HBRUSH br = CreateSolidBrush(RGB(0x77, 0x88, 0x99));

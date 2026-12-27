@@ -560,7 +560,9 @@ pub extern "system" fn SetMenuContextHelpId(h: SPtr, id: u32) -> u32 {
 
 /// `BOOL HiliteMenuItem(HWND hWnd, HMENU hMenu, UINT uIDHiliteItem, UINT
 /// uHilite)`: the item's highlight put on (MF_HILITE) or off, and the bar
-/// drawn again if the menu is the window's; FALSE when there is no such item.
+/// drawn again if the menu is the window's. TRUE for an item that is not there
+/// too, although Learn has it say whether the item is highlighted (native run
+/// r2, D1419).
 #[unsafe(no_mangle)]
 pub extern "system" fn HiliteMenuItem(hwnd: SPtr, h: SPtr, id: u32, flags: u32) -> u32 {
     const MF_HILITE: u32 = 0x80;
@@ -569,7 +571,7 @@ pub extern "system" fn HiliteMenuItem(hwnd: SPtr, h: SPtr, id: u32, flags: u32) 
         MenuItemInfoW { cb_size: size_of::<MenuItemInfoW>() as u32, mask: MIIM_STATE, ..MenuItemInfoW::default() };
     let i = GuestPtr::of(&mut i);
     if GetMenuItemInfoW(h, id, by_position, nt_types::narrow(i.addr())) == 0 {
-        return 0;
+        return IsMenu(h);
     }
     let state = field!(i, MenuItemInfoW.state);
     state.write((state.read() & !MF_HILITE) | (flags & MF_HILITE));
@@ -842,14 +844,15 @@ fn popup_size(menu: u64, owner: u64) -> (i32, i32) {
 
 /// A `#32768` window for `menu` at (`x`, `y`) by the TPM_* `flags`,
 /// shown without the activation; 0 when it could not be made.
-fn open_window(menu: u64, owner: u64, x: i32, y: i32, flags: u32) -> u64 {
+fn open_window(menu: u64, owner: u64, x: i32, y: i32, flags: u32, made: impl FnOnce()) -> u64 {
     let (w, h) = popup_size(menu, owner);
     let (px, py) = place(x, y, w, h, flags);
-    make_window(menu, px, py, w, h)
+    make_window(menu, px, py, w, h, made)
 }
 
 /// A shown `#32768` window for `menu` at (`px`, `py`), `w` by `h`.
-fn make_window(menu: u64, px: i32, py: i32, w: i32, h: i32) -> u64 {
+/// `made` is called before it is shown, and without a window too.
+fn make_window(menu: u64, px: i32, py: i32, w: i32, h: i32, made: impl FnOnce()) -> u64 {
     let window = crate::CreateWindowExW(
         MENU_EX_STYLE,
         nt_types::narrow(MENU_CLASS.as_ptr() as u64),
@@ -864,6 +867,7 @@ fn make_window(menu: u64, px: i32, py: i32, w: i32, h: i32) -> u64 {
         0,
         0,
     );
+    made();
     if window != 0 {
         crate::SetWindowLongPtrW(window, EXTRA_MENU, menu);
         crate::SetWindowLongPtrW(window, EXTRA_SELECTED, u64::MAX);
@@ -908,7 +912,7 @@ fn open_cascade(menu: u64, owner: u64, parent: u64, item: [i32; 4]) -> u64 {
         }
         py = py.max(t);
     }
-    make_window(menu, px, py, w, h)
+    make_window(menu, px, py, w, h, || ())
 }
 
 /// Show item `i` of menu window `window` highlighted.
@@ -1372,9 +1376,12 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
         crate::SendMessageW(nt_types::narrow(owner), WM_INITMENU, nt_types::narrow(menu), 0);
         crate::SendMessageW(nt_types::narrow(owner), WM_INITMENUPOPUP, nt_types::narrow(menu), 0);
     }
-    crate::winevents::raise(we::event::MENU_START, owner, we::objid::MENU);
-    crate::focus::SetCapture(nt_types::narrow(owner));
-    let window = open_window(menu, owner, x, y, flags);
+    // The menu starts once its window is made and before it is shown, and is
+    // about the owner itself: OBJID_MENU is a menu bar's (native run r2, D1419).
+    let window = open_window(menu, owner, x, y, flags, || {
+        crate::focus::SetCapture(nt_types::narrow(owner));
+        crate::winevents::raise(we::event::MENU_START, owner, we::objid::WINDOW);
+    });
     popup_event(we::event::MENU_POPUP_START, window);
     let mut lv = Levels::new(owner, notify);
     lv.open[0] = Open { menu, window, selected: -1, system: false };
@@ -1528,7 +1535,7 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
     if notify {
         crate::SendMessageW(nt_types::narrow(owner), WM_EXITMENULOOP, 1, 0);
     }
-    crate::winevents::raise(we::event::MENU_END, owner, we::objid::MENU);
+    crate::winevents::raise(we::event::MENU_END, owner, we::objid::WINDOW);
     let _ = call_e(op::MENU, &[m::TRACK, owner, menu, 0]);
     if let Some(b) = replay {
         let _ = call_e(op::MOUSE, &[nt_types::window::mouse::REPLAY, u64::from(b)]);
@@ -1697,7 +1704,7 @@ impl Bar {
             nt_types::narrow(lp),
         );
         let (x, y) = self.popup_origin(pos, system);
-        let window = open_window(menu, self.owner, x, y, 0);
+        let window = open_window(menu, self.owner, x, y, 0, || ());
         popup_event(we::event::MENU_POPUP_START, window);
         self.lv.open[0] = Open { menu, window, selected: -1, system };
         self.lv.n = 1;

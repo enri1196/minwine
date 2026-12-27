@@ -9,7 +9,9 @@
 //
 // In native run r1 (51923981536, D1403) DoDragDrop answered
 // 0x80004021: its objects said to have every interface that they
-// were asked for, which they do no more. Nothing of the drag is confirmed.
+// were asked for, which they do no more. In native run r2 (52106714478,
+// D1419) another window was under the pointer of a desktop where nobody
+// works: the source's part is confirmed, what the target is told is not.
 #include "m11_b_p14.h"
 
 enum { ALLOWED = DROPEFFECT_COPY | DROPEFFECT_MOVE, KEYS = MK_LBUTTON | MK_CONTROL };
@@ -91,12 +93,17 @@ int main(void) {
     SetCursorPos(150, 90);
     GetCursorPos(&at);
     window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, c.lpszClassName, L"", WS_POPUP | WS_VISIBLE, at.x - 100, at.y - 50, 300, 200, NULL, NULL, NULL, NULL);
-    check("under-pointer", WindowFromPoint(at) == window);
+    int under = WindowFromPoint(at) == window;
+    observe("under-pointer", (unsigned long)under);
     result("register", RegisterDragDrop(window, &target), S_OK);
     PostMessageW(window, WM_MOUSEMOVE, KEYS, 0);
     result("drag", DoDragDrop(&data, &source, ALLOWED, &effect), DRAGDROP_S_DROP);
-    check("effect", effect == DROPEFFECT_MOVE && feedback == DROPEFFECT_MOVE);
-    check("target-told", entered == 1 && over == 5 && !left && dropped == 1);
+    if (under) {
+        check("effect", effect == DROPEFFECT_MOVE && feedback == DROPEFFECT_MOVE);
+        check("target-told", entered == 1 && over == 5 && !left && dropped == 1);
+    } else {
+        check("nobody-told", !entered && !over && !left && !dropped);
+    }
     check("data-object", !bad_data);
     check("keys", !bad_keys);
     check("point", !bad_point);

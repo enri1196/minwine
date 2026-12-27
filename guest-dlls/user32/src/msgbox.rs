@@ -409,7 +409,10 @@ pub extern "system" fn box_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
             0
         }
         WM_TIMER if wp == nt_types::wide(TIMEOUT_TIMER) => {
-            crate::dialog::EndDialog(nt_types::narrow(h), MB_TIMEDOUT);
+            // A box with an OK button alone answers something else (native run
+            // r2, D1419): IDOK, as for every other end of it (inferred).
+            let b = read(crate::GetWindowLongPtrW(h, DWLP_USER));
+            crate::dialog::EndDialog(nt_types::narrow(h), if b.kind & MB_TYPEMASK == 0 { 1 } else { MB_TIMEDOUT });
             1
         }
         WM_COMMAND => {
@@ -559,8 +562,8 @@ pub extern "system" fn MessageBoxIndirectA(p: Ptr) -> i32 {
 
 /// `int MessageBoxTimeoutW(HWND, LPCWSTR text, LPCWSTR caption, UINT type, WORD
 /// language, DWORD milliseconds)` (phnt, D1314): MessageBoxEx, which answers
-/// MB_TIMEDOUT when nobody chose a button in time. INFINITE never ends it
-/// (inferred).
+/// MB_TIMEDOUT when nobody chose a button in time, and IDOK then for an MB_OK
+/// box. INFINITE never ends it (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn MessageBoxTimeoutW(owner: SPtr, text: Ptr, caption: Ptr, kind: u32, _lang: u16, ms: u32) -> i32 {
     message_box(nt_types::wide_s(owner), nt_types::wide(text), nt_types::wide(caption), kind, 0, 0, 0, 0, ms)

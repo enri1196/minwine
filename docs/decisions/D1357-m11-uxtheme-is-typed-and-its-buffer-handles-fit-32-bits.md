@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1419
 - **Superseded by:** —
 
 **Decision.** uxtheme.dll is converted as gdiplus was (D1356): its exports, its imports and its own functions say in their types what a pointer or a handle is, where they took a `u64`. The user approved the conversion on 2026-12-27. Visual styles stay off, and what the DLL does is still what D437, D438 and D1139 say, but for the three repairs below.

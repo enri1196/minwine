@@ -24,16 +24,17 @@ fn composing_and_its_ups() {
 #[test]
 fn common_prefixes() {
     let c = |a: &str, b: &str| common(&w(a), &w(b));
-    // Learn's example: "c:\projects\secret".
-    assert_eq!(c(r"c:\projects\secret\art\pict1.bmp", r"c:\projects\secret\docs\chap1.txt"), Common::Part(18));
+    // Learn's example, which is "c:\projects\secret" there; Windows has the
+    // separator too (native run r2).
+    assert_eq!(c(r"c:\projects\secret\art\pict1.bmp", r"c:\projects\secret\docs\chap1.txt"), Common::Part(19));
     assert_eq!(c(r"C:\a\b", r"c:\A\B"), Common::Same);
     assert_eq!(c(r"C:\a", r"C:\a\b"), Common::First);
     assert_eq!(c(r"C:\a\b", r"C:\a"), Common::Second);
-    assert_eq!(c(r"C:\ab", r"C:\a"), Common::Part(2));
+    assert_eq!(c(r"C:\ab", r"C:\a"), Common::Part(3));
     assert_eq!(c(r"C:\a", r"D:\a"), Common::None);
     // A machine and share are one component (Learn).
     assert_eq!(c(r"\\myserver\public\work", r"\\myserver\private\games"), Common::None);
-    assert_eq!(c(r"\\m\s\a", r"\\m\s\b"), Common::Part(5));
+    assert_eq!(c(r"\\m\s\a", r"\\m\s\b"), Common::Part(6));
 }
 
 #[test]

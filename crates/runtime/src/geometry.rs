@@ -384,17 +384,20 @@ fn iconic_place(ds: &DisplayState, windows: &Windows, hwnd: u64, size: (i32, i32
 /// The visible children that a move of `hwnd` from place `was` among its
 /// siblings brought out from under an overlapping one (D1314): `hwnd` itself
 /// where it left one's cover, or those that left its. Only the siblings it
-/// passed count.
+/// passed count, and only a window with WS_CLIPSIBLINGS was covered: one without
+/// it draws over its siblings and has nothing new to paint (native run r2,
+/// D1419: such children did not; the reason is inferred).
 fn brought_out(windows: &Windows, hwnd: u64, was: usize) -> Vec<u64> {
     let shown = |h: u64| windows.get(h).ok().filter(|w| w.visible).map(|w| w.geo.rect);
     let (Some(own), Some(now)) = (shown(hwnd), windows.child_place(hwnd)) else { return Vec::new() };
     let siblings = windows.siblings(hwnd).unwrap_or_default();
     let under = |h: &u64| shown(*h).is_some_and(|r| own.overlap(&r) > 0);
+    let clips = |h: u64| windows.get(h).is_ok_and(|w| w.style & nt_layer::windows::WS_CLIPSIBLINGS != 0);
     if now < was {
         let passed = siblings.get(now + 1..=was).unwrap_or_default();
-        return if passed.iter().any(under) { vec![hwnd] } else { Vec::new() };
+        return if clips(hwnd) && passed.iter().any(under) { vec![hwnd] } else { Vec::new() };
     }
-    siblings.get(was..now).unwrap_or_default().iter().copied().filter(|h| under(h)).collect()
+    siblings.get(was..now).unwrap_or_default().iter().copied().filter(|h| clips(*h) && under(h)).collect()
 }
 
 /// [`logical_request`] for the window module (a combo box's list popup).

@@ -330,10 +330,12 @@ impl Window {
     }
 
     /// The mouse passes through all of the window (Learn, "Layered
-    /// Windows"): a layered window with WS_EX_TRANSPARENT, or one that shows
-    /// nothing.
+    /// Windows"): a layered window with WS_EX_TRANSPARENT, or with alpha 0. One
+    /// without attributes shows nothing and takes the mouse: WindowFromPoint
+    /// finds it (native run r2, D1419).
     pub fn mouse_through(&self) -> bool {
-        self.ex_style & WS_EX_LAYERED != 0 && (self.ex_style & WS_EX_TRANSPARENT != 0 || self.layered_hidden())
+        self.ex_style & WS_EX_LAYERED != 0
+            && (self.ex_style & WS_EX_TRANSPARENT != 0 || (self.layered.is_some() && self.layered_hidden()))
     }
 
     /// Whether window point (x, y) is in the window region (no region: yes).
@@ -2512,7 +2514,7 @@ mod tests {
         s.get_mut(c2).unwrap().ex_style |= WS_EX_LAYERED;
         assert!(s.dc_place(c2).unwrap().vis.unwrap().is_empty());
         assert!(s.dc_place(top).unwrap().vis.unwrap().contains(45, 45), "C2 covers nothing");
-        assert_eq!(s.takes_point(c2, 5, 5, &never), Ok(false));
+        assert_eq!(s.takes_point(c2, 5, 5, &never), Ok(true), "it takes the mouse all the same (D1419)");
         s.get_mut(c2).unwrap().layered = Some(Layered { key: 0x030201, alpha: 255, flags: LWA_COLORKEY });
         assert!(!s.dc_place(c2).unwrap().vis.unwrap().is_empty());
         let keyed = |root: u64, x: i32, y: i32, key: u32| root == top && x < 50 && y >= 0 && key == 0x030201;

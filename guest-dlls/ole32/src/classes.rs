@@ -299,7 +299,15 @@ pub extern "system" fn OleGetAutoConvert(old: Ptr, new: Ptr) -> u32 {
             write_guid(new, &c);
             hr::S_OK
         }
-        Err(e) => e,
+        // Learn has the old class for one that is not converted. One that
+        // nobody registered does not get it (native run r2); that it is none
+        // is inferred.
+        Err(e) => {
+            if e == hr::REGDB_E_CLASSNOTREG {
+                write_guid(new, &[0; 16]);
+            }
+            e
+        }
     }
 }
 

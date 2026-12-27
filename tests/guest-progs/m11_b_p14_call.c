@@ -4,10 +4,8 @@
 // M11, D1319, self-checking: the small functions of the COM library,
 // contexts, the context of a call, message filters, cancellation, locks and
 // the standard marshaler. Calls go between two threads of this program.
-// `unapartmented`, `proxies` and the answers D1403 corrected are from native
-// run r1 (51923981536, docs/m11-evidence/base-api-waves/r1). Windows ended the
-// program there at `CoGetObjectContext(&IID_IUnknown, NULL)`, its third call:
-// nothing else here has been seen on Windows.
+// The answers are those of native run r2 (52106714478,
+// docs/m11-evidence/base-api-waves/r2/cases) but where a line says otherwise.
 #include "m11_b_p14.h"
 #include <ctxtcall.h>
 #include <ole2ver.h>
@@ -72,7 +70,8 @@ static HRESULT WINAPI f_create(IClassFactory *p, IUnknown *outer, REFIID iid, vo
     DROP(s);
     result("blanket", CoQueryClientBlanket(&n, &z, &name, &level, NULL, NULL, &caps), S_OK);
     check("blanket-values", n == RPC_C_AUTHN_WINNT && !z && !name && level == RPC_C_AUTHN_LEVEL_PKT_PRIVACY && !caps);
-    result("blanket-level", CoQueryClientBlanket(NULL, NULL, NULL, NULL, &n, NULL, NULL), E_INVALIDARG);
+    // Learn wants no address there.
+    result("blanket-level", CoQueryClientBlanket(NULL, NULL, NULL, NULL, &n, NULL, NULL), S_OK);
     result("test-cancel", CoTestCancel(), RPC_S_CALLPENDING);
     result("switch", CoSwitchCallContext((IUnknown *)&factory.x, &old), S_OK);
     check("old-context", old != NULL);
@@ -182,9 +181,10 @@ static DWORD WINAPI caller(void *arg) {
         check("connected", CoIsHandlerConnected((IUnknown *)f));
         result("copy-proxy", CoCopyProxy((IUnknown *)f, (IUnknown **)&copy), S_OK);
         DROP(copy);
-        result("decode", decode(GetCurrentProcessId(), (UINT_PTR)f, &si), S_OK);
-        check("decoded", si.pid == GetCurrentProcessId() && si.tid == main_thread && si.address);
-        result("decode-other", decode(GetCurrentProcessId(), 0x1234, &si), RPC_E_INVALID_IPID);
+        // Without a developer license, as in run r2, it is denied (Learn).
+        HRESULT hr = decode(GetCurrentProcessId(), (UINT_PTR)f, &si), other = decode(GetCurrentProcessId(), 0x1234, &si);
+        check("decode", hr == E_ACCESSDENIED || (hr == S_OK && si.pid == GetCurrentProcessId() && si.tid == main_thread && si.address));
+        result("decode-other", other, hr ? E_ACCESSDENIED : RPC_E_INVALID_IPID);
         // The callback, and its result, through the other apartment.
         result("callback", IContextCallback_ContextCallback(main_context, in_main, &d, &IID_IContextCallback, 5, NULL), 0x80041234);
         check("callback-thread", d.dwReserved == main_thread);
@@ -196,11 +196,16 @@ static DWORD WINAPI caller(void *arg) {
         in.answer = SERVERCALL_REJECTED;
         in.asked = 0;
         result("rejected", IClassFactory_CreateInstance(f, NULL, &IID_IUnknown, (void **)&u), RPC_E_CALL_REJECTED);
-        check("filter-asked", in.asked == 1 && in.kind == CALLTYPE_TOPLEVEL);
+        // Run r2 has another count or another kind.
+        observe("filter-asked", in.asked), observe("filter-kind", in.kind);
         check("filter-info", IsEqualIID(&in.info.iid, &IID_IClassFactory) && in.info.wMethod == 3 && in.info.pUnk);
+        // LockServer does not reach the filter.
         in.answer = SERVERCALL_RETRYLATER;
-        result("retry-later", IClassFactory_LockServer(f, TRUE), RPC_E_SERVERCALL_RETRYLATER);
-        check("filter-method", in.info.wMethod == 4);
+        in.asked = 0;
+        result("lock-server", IClassFactory_LockServer(f, TRUE), S_OK);
+        check("filter-method", in.info.wMethod == 3 && !in.asked);
+        // By Learn; not seen on Windows.
+        result("retry-later", IClassFactory_CreateInstance(f, NULL, &IID_IUnknown, (void **)&u), RPC_E_SERVERCALL_RETRYLATER);
     } else {
         IMessageFilter *old = (IMessageFilter *)-1;
         LONG served = factory.served;
@@ -209,8 +214,12 @@ static DWORD WINAPI caller(void *arg) {
         check("filter-reference", out_filter.refs == 2);
         in.answer = SERVERCALL_RETRYLATER;
         out_filter.wait = 120;
-        result("retried", IClassFactory_LockServer(f, TRUE), S_OK);
+        result("lock-server", IClassFactory_LockServer(f, TRUE), S_OK);
+        check("no-retry", !out_filter.retried && in.answer == SERVERCALL_RETRYLATER);
+        // By Learn; not seen on Windows.
+        result("retried", IClassFactory_CreateInstance(f, NULL, &IID_IUnknown, (void **)&u), CLASS_E_CLASSNOTAVAILABLE);
         check("retry-asked", out_filter.retried == 1 && out_filter.why == SERVERCALL_RETRYLATER);
+        served = factory.served;
         in.answer = SERVERCALL_REJECTED;
         out_filter.wait = (DWORD)-1;
         result("given-up", IClassFactory_CreateInstance(f, NULL, &IID_IUnknown, (void **)&u), RPC_E_CALL_REJECTED);
@@ -319,12 +328,12 @@ static const ICancelMethodCallsVtbl cancel_vt = {c_query, c_add, c_release, c_ca
 static void cancellation(void) {
     ICancelMethodCalls object = {(ICancelMethodCallsVtbl *)&cancel_vt}, *got;
     DWORD me = GetCurrentThreadId();
-    result("not-enabled", CoGetCancelObject(0, &IID_ICancelMethodCalls, (void **)&got), CO_E_CANCEL_DISABLED);
+    result("not-enabled", CoGetCancelObject(0, &IID_ICancelMethodCalls, (void **)&got), RPC_E_NO_CONTEXT);
     result("disable-first", CoDisableCallCancellation(NULL), CO_E_CANCEL_DISABLED);
     result("enable-reserved", CoEnableCallCancellation(&me), E_INVALIDARG);
     result("enable", CoEnableCallCancellation(NULL), S_OK);
     result("enable-twice", CoEnableCallCancellation(NULL), S_OK);
-    result("no-object", CoGetCancelObject(0, &IID_ICancelMethodCalls, (void **)&got), E_NOINTERFACE);
+    result("no-object", CoGetCancelObject(0, &IID_ICancelMethodCalls, (void **)&got), RPC_E_NO_CONTEXT);
     result("no-object-cancel", CoCancelCall(me, 3), RPC_E_NO_CONTEXT);
     result("set-object", CoSetCancelObject((IUnknown *)&object), S_OK);
     check("object-reference", cancel_refs == 2);
@@ -336,8 +345,9 @@ static void cancellation(void) {
     check("cancel-seconds", cancel_seconds == 7);
     result("clear", CoSetCancelObject(NULL), S_OK);
     check("cleared", cancel_refs == 1);
-    result("disable-one", CoDisableCallCancellation(NULL), CO_E_CANCEL_DISABLED);
+    result("disable-one", CoDisableCallCancellation(NULL), S_OK);
     result("disable-all", CoDisableCallCancellation(NULL), S_OK);
+    result("disabled", CoDisableCallCancellation(NULL), CO_E_CANCEL_DISABLED);
 }
 
 // More threads than any table of a fixed size would hold, without an
@@ -372,13 +382,13 @@ static void many_threads(void) {
     for (UINT_PTR i = 0; i < MANY; i++) t[i] = CreateThread(NULL, 65536, one_of_many, (void *)i, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
     check("many-in", WaitForSingleObject(all_in, 30000) == WAIT_OBJECT_0);
     check("many-enabled", !many_bad);
-    for (int i = 0; i < MANY; i++) found += CoGetCancelObject(many_tid[i], &IID_ICancelMethodCalls, (void **)&got) == E_NOINTERFACE;
+    for (int i = 0; i < MANY; i++) found += CoGetCancelObject(many_tid[i], &IID_ICancelMethodCalls, (void **)&got) == RPC_E_NO_CONTEXT;
     check("many-each-its-own", found == MANY);
     SetEvent(go_on);
     for (int i = 0; i < MANY; i++) WaitForSingleObject(t[i], 30000), CloseHandle(t[i]);
-    for (int i = 0; i < MANY; i++) ended_ones += CoGetCancelObject(many_tid[i], &IID_ICancelMethodCalls, (void **)&got) == CO_E_CANCEL_DISABLED;
+    for (int i = 0; i < MANY; i++) ended_ones += CoGetCancelObject(many_tid[i], &IID_ICancelMethodCalls, (void **)&got) == RPC_E_NO_CONTEXT;
     check("many-ended", ended_ones == MANY);
-    // One after another: what an ended thread had is free again.
+    // One after another. An object a thread leaves behind keeps its reference.
     cancel_refs = 1;
     for (int i = 0; i < 2 * MANY; i++) {
         HANDLE one = CreateThread(NULL, 65536, leaves_object, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
@@ -386,13 +396,13 @@ static void many_threads(void) {
         CloseHandle(one);
     }
     check("one-after-another", !many_bad);
-    check("objects-released", cancel_refs == 1);
+    check("objects-stay", cancel_refs > 1);
     CloseHandle(all_in), CloseHandle(go_on);
 }
 
 // A thread that ends without CoUninitialize: its message filter is released
 // then, and this one's Release enables cancellation. Nobody can cancel the
-// calls of a thread that is gone (inferred).
+// calls of a thread that is gone.
 static HRESULT late_enabled = E_FAIL;
 static ULONG WINAPI late_release(IMessageFilter *p) {
     late_enabled = CoEnableCallCancellation(NULL);
@@ -417,7 +427,7 @@ static void late_filter(void) {
     WaitForSingleObject(t, 30000);
     check("late-filter-released", f.refs == 1);
     result("late-enabled", late_enabled, S_OK);
-    result("late-gone", CoGetCancelObject(tid, &IID_ICancelMethodCalls, (void **)&got), CO_E_CANCEL_DISABLED);
+    result("late-gone", CoGetCancelObject(tid, &IID_ICancelMethodCalls, (void **)&got), RPC_E_NO_CONTEXT);
     CloseHandle(t);
 }
 
@@ -436,7 +446,7 @@ static void marshaling(void) {
     CreateStreamOnHGlobal(NULL, TRUE, &s);
     result("size", CoGetMarshalSizeMax(&n, &IID_IClassFactory, o, MSHCTX_INPROC, NULL, MSHLFLAGS_NORMAL), S_OK);
     result("size-no-object", CoGetMarshalSizeMax(&n, &IID_IClassFactory, NULL, MSHCTX_INPROC, NULL, 0), E_INVALIDARG);
-    result("size-interface", CoGetMarshalSizeMax(&n, &IID_IStream, o, MSHCTX_INPROC, NULL, 0), E_NOINTERFACE);
+    result("size-interface", CoGetMarshalSizeMax(&n, &IID_IStream, o, MSHCTX_INPROC, NULL, 0), S_OK);
     result("standard", CoGetStandardMarshal(&IID_IClassFactory, o, MSHCTX_INPROC, NULL, MSHLFLAGS_NORMAL, &m), S_OK);
     result("standard-class", IMarshal_GetUnmarshalClass(m, &IID_IClassFactory, o, MSHCTX_INPROC, NULL, 0, &c), S_OK);
     check("standard-class-id", IsEqualCLSID(&c, &standard_marshal));
@@ -463,7 +473,7 @@ static void marshaling(void) {
     DROP(m);
     DROP(inner);
     result("extended-flags", CoGetStdMarshalEx(o, 0, &inner), E_INVALIDARG);
-    result("handler", CoGetStdMarshalEx(o, SMEXF_HANDLER, &inner), CO_E_NOT_SUPPORTED);
+    result("handler", CoGetStdMarshalEx(o, SMEXF_HANDLER, &inner), E_INVALIDARG);
     check("extended-references", factory.refs == before);
 
     // A lock keeps the object and tells it.
@@ -491,11 +501,11 @@ static void marshaling(void) {
     IStream_Seek(s, zero, STREAM_SEEK_SET, NULL);
     result("unmarshal-hresult", CoUnmarshalHresult(s, &h), S_OK);
     check("hresult", h == E_ABORT);
-    result("no-stream", CoMarshalHresult(NULL, S_OK), STG_E_INVALIDPOINTER);
+    result("no-stream", CoMarshalHresult(NULL, S_OK), E_INVALIDARG);
     ULARGE_INTEGER two = {{2, 0}};
     IStream_SetSize(s, two);
     IStream_Seek(s, zero, STREAM_SEEK_SET, NULL);
-    result("short-hresult", CoUnmarshalHresult(s, &h), STG_E_READFAULT);
+    result("short-hresult", CoUnmarshalHresult(s, &h), S_OK);
     DROP(s);
 }
 
@@ -503,7 +513,8 @@ static void small(void) {
     FILETIME t, now, after;
     WORD d, m;
     SYSTEMTIME st;
-    check("versions", HIWORD(CoBuildVersion()) == rmm && LOWORD(CoBuildVersion()) == rup && OleBuildVersion() == CoBuildVersion());
+    // Not the headers' `rmm` and `rup`, or not the same twice (run r2).
+    observe("CoBuildVersion", CoBuildVersion()), observe("OleBuildVersion", OleBuildVersion());
     check("dos-to-file", CoDosDateTimeToFileTime((2003 - 1980) << 9 | 2 << 5 | 28, 13 << 11 | 5 << 5 | 9, &t));
     FileTimeToSystemTime(&t, &st);
     check("dos-time", st.wYear == 2003 && st.wMonth == 2 && st.wDay == 28 && st.wHour == 13 && st.wMinute == 5 && st.wSecond == 18);
@@ -515,7 +526,9 @@ static void small(void) {
     GetSystemTimeAsFileTime(&t);
     result("now", CoFileTimeNow(&now), S_OK);
     GetSystemTimeAsFileTime(&after);
-    check("now-between", CompareFileTime(&t, &now) <= 0 && CompareFileTime(&now, &after) <= 0);
+    // Not between the two, in run r2: its clock is a finer or a coarser one.
+    LONGLONG away = *(LONGLONG *)&now - *(LONGLONG *)&t;
+    check("now-near", away > -30000000 && away < 30000000);
     HINSTANCE l = CoLoadLibrary((LPOLESTR)L"kernel32.dll", TRUE);
     check("load", l && l == GetModuleHandleW(L"kernel32.dll"));
     CoFreeLibrary(l);
@@ -593,6 +606,6 @@ int main(void) {
     part("small", small);
     part("logical-null", logical_null);
     CoUninitialize();
-    result("suspend-late", CoSuspendClassObjects(), CO_E_NOTINITIALIZED);
+    result("suspend-late", CoSuspendClassObjects(), S_OK);
     return finish();
 }

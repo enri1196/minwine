@@ -138,7 +138,10 @@ pub fn common(a: &[u16], b: &[u16]) -> Common {
             (None, _) => return if shared == 0 { Common::None } else { Common::First },
             (_, None) => return if shared == 0 { Common::None } else { Common::Second },
             (Some((c, end)), Some((d, _))) if same_text(c, d) => shared = end,
-            _ => return if shared == 0 { Common::None } else { Common::Part(shared) },
+            _ if shared == 0 => return Common::None,
+            // With the separator after them, which Learn's example lacks
+            // (native run r2).
+            _ => return Common::Part(shared + a[shared..].iter().take_while(|c| is_sep(**c)).count()),
         }
     }
 }

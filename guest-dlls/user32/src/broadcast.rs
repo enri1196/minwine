@@ -6,8 +6,9 @@
 //! Inferred where Learn says nothing: a recipient is each top-level window;
 //! one that does not take the message (a pointer cannot cross processes) is
 //! passed over; BSF_QUERY with BSF_POSTMESSAGE or BSF_SENDNOTIFYMESSAGE, which
-//! Learn forbids, an unknown flag and a BSMINFO of the wrong size are
-//! ERROR_INVALID_PARAMETER; a recipient that times out ends the broadcast with
+//! Learn forbids, an unknown flag and a BSMINFO of the wrong size are 0 with
+//! ERROR_INVALID_PARAMETER (native run r2 told nobody and did not answer -1,
+//! D1419; the error is inferred); a recipient that times out ends the broadcast with
 //! -1 and ERROR_TIMEOUT unless BSF_FORCEIFHUNG is given; without a flag that
 //! speaks of time the broadcast waits as SendMessage does.
 
@@ -96,14 +97,20 @@ fn fail(error: u32) -> i32 {
     -1
 }
 
+/// A call whose arguments are wrong: nobody is told.
+fn refuse() -> i32 {
+    ptr::set_last_error(ERROR_INVALID_PARAMETER);
+    0
+}
+
 fn broadcast(flags: u32, recipients: u64, m: &Message, info: u64) -> i32 {
     let answers = flags & BSF_QUERY != 0;
     if flags & !BSF_ALL != 0 || (answers && flags & (BSF_POSTMESSAGE | BSF_SENDNOTIFYMESSAGE) != 0) {
-        return fail(ERROR_INVALID_PARAMETER);
+        return refuse();
     }
     let out = GuestPtr::<BsmInfo>::new(info);
     if info != 0 && field!(out, BsmInfo.cb_size).read() as usize != size_of::<BsmInfo>() {
-        return fail(ERROR_INVALID_PARAMETER);
+        return refuse();
     }
     if flags & BSF_LUID != 0 {
         // Every program runs in one logon session; none is told apart by it.
@@ -152,7 +159,8 @@ fn broadcast(flags: u32, recipients: u64, m: &Message, info: u64) -> i32 {
 
 /// `long BroadcastSystemMessageExW(DWORD flags, LPDWORD recipients, UINT
 /// message, WPARAM, LPARAM, PBSMINFO)`: positive when the message went out, 0
-/// when a recipient denied a query (`info` names its window), -1 on failure.
+/// when a recipient denied a query (`info` names its window) or an argument is
+/// wrong, -1 when the message could not go out.
 #[unsafe(no_mangle)]
 pub extern "system" fn BroadcastSystemMessageExW(flags: u32, to: Ptr, id: u32, wp: Ptr, lp: SPtr, info: Ptr) -> i32 {
     broadcast(flags, wide(to), &Message { id, wp, lp, ansi: false }, wide(info))

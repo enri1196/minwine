@@ -8,7 +8,9 @@
 //
 // Native run r1 (51923981536, D1403) had this program with windows for
 // messages only, where nothing reached the object's: whom each message is for
-// is Learn's, and not confirmed. The run ended at OleTranslateAccelerator
+// is Learn's, and not confirmed. Neither did it in native run r2
+// (52106714478, D1419) with these, a frame and a window in it that are not
+// shown: those lines are marked "Learn's". Run r1 ended at OleTranslateAccelerator
 // without a message, which Windows does not survive and is not called here.
 #include "m11_b_p14.h"
 
@@ -88,32 +90,32 @@ static void messages(void) {
     result("installed", OleSetMenuDescriptor(h, frame, object, NULL, NULL), S_OK);
 
     SendMessageW(frame, WM_INITMENU, (WPARAM)bar, 0);
-    check("WM_INITMENU reaches both", seen[0].inits == 1 && seen[1].inits == 1);
+    check("WM_INITMENU reaches both (Learn's)", seen[0].inits == 1 && seen[1].inits == 1);
     SendMessageW(frame, WM_INITMENUPOPUP, (WPARAM)pop[0], 0);
     check("the container's File", seen[0].popups == 1 && seen[1].popups == 0);
     check("its command", SendMessageW(frame, WM_COMMAND, 200, 0) == 100 && seen[0].last == 200 && !seen[1].commands);
     SendMessageW(frame, WM_INITMENUPOPUP, (WPARAM)pop[1], 1);
-    check("the object's Edit", seen[0].popups == 1 && seen[1].popups == 1);
+    check("the object's Edit (Learn's)", seen[0].popups == 1 && seen[1].popups == 1);
     SendMessageW(frame, WM_INITMENUPOPUP, (WPARAM)inner, 1);
-    check("a menu inside it", seen[0].popups == 1 && seen[1].popups == 2);
+    check("a menu inside it (Learn's)", seen[0].popups == 1 && seen[1].popups == 2);
     SendMessageW(frame, WM_MENUSELECT, MAKEWPARAM(201, MF_HILITE), (LPARAM)pop[1]);
-    check("an entry of it chosen", !seen[0].selects && seen[1].selects == 1);
-    check("the object's command", SendMessageW(frame, WM_COMMAND, 201, 0) == 101 && seen[1].last == 201 && seen[0].commands == 1);
+    check("an entry of it chosen (Learn's)", !seen[0].selects && seen[1].selects == 1);
+    check("the object's command (Learn's)", SendMessageW(frame, WM_COMMAND, 201, 0) == 101 && seen[1].last == 201 && seen[0].commands == 1);
     check("an accelerator is the frame's", SendMessageW(frame, WM_COMMAND, MAKEWPARAM(201, 1), 0) == 100);
     check("so is a control's", SendMessageW(frame, WM_COMMAND, 201, (LPARAM)object) == 100);
     SendMessageW(frame, WM_MENUSELECT, MAKEWPARAM(4, MF_POPUP | MF_HILITE), (LPARAM)bar);
-    check("the bar's Window", seen[0].selects == 1 && seen[1].selects == 1);
+    check("the bar's Window (Learn's)", seen[0].selects == 1 && seen[1].selects == 1);
     SendMessageW(frame, WM_MENUSELECT, MAKEWPARAM(2, MF_POPUP | MF_HILITE), (LPARAM)bar);
-    check("the bar's Insert", seen[0].selects == 1 && seen[1].selects == 2);
+    check("the bar's Insert (Learn's)", seen[0].selects == 1 && seen[1].selects == 2);
     SendMessageW(frame, WM_MENUSELECT, MAKEWPARAM(0, 0xFFFF), 0);
-    check("the menu closed: both", seen[0].selects == 2 && seen[1].selects == 3);
+    check("the menu closed: both (Learn's)", seen[0].selects == 2 && seen[1].selects == 3);
     SendMessageW(frame, WM_INITMENUPOPUP, (WPARAM)CreatePopupMenu(), MAKELPARAM(0, TRUE));
-    check("the window menu", seen[0].popups == 2 && seen[1].popups == 2);
+    check("the window menu (Learn's)", seen[0].popups == 2 && seen[1].popups == 2);
 
-    int popups = seen[1].popups;
+    int popups[2] = {seen[0].popups, seen[1].popups};
     result("taken away", OleSetMenuDescriptor(NULL, frame, NULL, NULL, NULL), S_OK);
     SendMessageW(frame, WM_INITMENUPOPUP, (WPARAM)pop[1], 1);
-    check("the frame has them all again", seen[0].popups == 3 && seen[1].popups == popups);
+    check("the frame has them all again", seen[0].popups == popups[0] + 1 && seen[1].popups == popups[1]);
     check("and its window procedure", (WNDPROC)GetWindowLongPtrW(frame, GWLP_WNDPROC) == proc);
     result("the descriptor freed", OleDestroyMenuDescriptor(h), S_OK);
 }

@@ -9,7 +9,12 @@
 // Native run r1 (51923981536, D1403) confirms the handler and that a class
 // nobody registered is refused. It ended in `creating`: OleCreate refused the
 // class, which had a key and no server or handler in it, and the program went
-// on without an object. What comes after that is not confirmed.
+// on without an object. Native run r2 (52106714478, D1419) confirms the rest,
+// but for the lines marked "minwine's own": Windows makes a package of a file
+// whose class has no server (it has a packager), and ended the program at the
+// static picture that it does not make, so what follows that is not
+// confirmed, and neither is what comes of a data object that lists its
+// formats itself.
 #include "m11_b_p14_source.h"
 #include "m11_b_p14_thing.h"
 
@@ -132,7 +137,7 @@ static void handler(void) {
     result("contained", OleSetContainedObject((IUnknown *)o, TRUE), S_OK);
     result("visible", OleNoteObjectVisible((IUnknown *)o, TRUE), E_UNEXPECTED);
     result("hidden", OleNoteObjectVisible((IUnknown *)o, FALSE), E_UNEXPECTED);
-    result("moniker without a site", IOleObject_GetMoniker(o, OLEGETMONIKER_ONLYIFTHERE, OLEWHICHMK_CONTAINER, &m), E_UNEXPECTED);
+    result("moniker without a site", IOleObject_GetMoniker(o, OLEGETMONIKER_ONLYIFTHERE, OLEWHICHMK_CONTAINER, &m), E_FAIL);
 
     result("site", IOleObject_SetClientSite(o, &site.site), S_OK);
     result("site back", IOleObject_GetClientSite(o, &back), S_OK);
@@ -152,7 +157,7 @@ static void handler(void) {
     check("class is its own", IsEqualCLSID(&c, &class_source));
     result("unknown type", IOleObject_GetUserType(o, USERCLASSTYPE_FULL, &text), S_OK);
     // Not Learn's "Unknown Object".
-    printf("observe unknown type's name: %ls\n", text ? text : L"none");
+    check("unknown type's name", text && !wcscmp(text, L"Unknown"));
     CoTaskMemFree(text);
     result("unknown verbs", IOleObject_EnumVerbs(o, &verbs), REGDB_E_CLASSNOTREG);
     result("unknown status", IOleObject_GetMiscStatus(o, DVASPECT_CONTENT, &status), REGDB_E_CLASSNOTREG);
@@ -312,9 +317,7 @@ static void creating(void) {
     result("create", OleCreate(&class_source, &IID_IOleObject, OLERENDER_NONE, NULL, &site.site, s, (void **)&o), S_OK);
     c = class_in(s);
     check("create notes the class", IsEqualCLSID(&c, &class_source) && site.refs == 2);
-    result("create notes the type", ReadFmtUserTypeStg(s, NULL, &name), S_OK);
-    check("create notes its name", name && !wcscmp(name, L"P14 source"));
-    CoTaskMemFree(name);
+    result("create does not note the type", ReadFmtUserTypeStg(s, NULL, &name), STG_E_FILENOTFOUND);
     result("fill it", paint(o, 70), S_OK);
     put_stream(s, L"native", "what it holds", 14);
     IOleObject_QueryInterface(o, &IID_IPersistStorage, (void **)&p);
@@ -328,7 +331,8 @@ static void creating(void) {
     IStorage *copy = memory_storage();
     result("save a copy", OleSave(p, copy, FALSE), S_OK);
     result("a copy completed", IPersistStorage_SaveCompleted(p, NULL), S_OK);
-    result("a copy leaves it dirty", IPersistStorage_IsDirty(p), S_OK);
+    // Unlike the cache by itself.
+    result("a copy leaves it clean", IPersistStorage_IsDirty(p), S_FALSE);
     result("completed without a save", IPersistStorage_SaveCompleted(p, NULL), S_OK);
     DROP(copy);
     paint(o, 70);
@@ -343,14 +347,15 @@ static void creating(void) {
     DROP(o);
 
     IStorage *u = memory_storage();
-    result("create for a sink", OleCreateEx(&class_source, &IID_IOleObject, 0, OLERENDER_FORMAT, 2, advf, f, &e.sink, numbers, NULL, u, (void **)&o), S_OK);
-    check("numbers for a sink", numbers[0] && numbers[1] && numbers[0] != numbers[1] && e.refs == 3);
-    DROP(o);
+    // What is to be cached is asked of the server, which must run.
+    result("create for a sink", OleCreateEx(&class_source, &IID_IOleObject, 0, OLERENDER_FORMAT, 2, advf, f, &e.sink, numbers, NULL, u, (void **)&o), REGDB_E_CLASSNOTREG);
+    check("no object without a server", !o);
     check("sinks let go", e.refs == 1);
     DROP(u);
     u = memory_storage();
-    result("numbers without a sink", OleCreateEx(&class_source, &IID_IOleObject, 0, OLERENDER_FORMAT, 2, advf, f, NULL, numbers, NULL, u, (void **)&o), E_INVALIDARG);
-    result("left running", OleCreateEx(&class_source, &IID_IOleObject, OLECREATE_LEAVERUNNING, OLERENDER_NONE, 0, NULL, NULL, NULL, NULL, NULL, u, (void **)&o), REGDB_E_CLASSNOTREG);
+    result("numbers without a sink", OleCreateEx(&class_source, &IID_IOleObject, 0, OLERENDER_FORMAT, 2, advf, f, NULL, numbers, NULL, u, (void **)&o), REGDB_E_CLASSNOTREG);
+    result("left running", OleCreateEx(&class_source, &IID_IOleObject, OLECREATE_LEAVERUNNING, OLERENDER_NONE, 0, NULL, NULL, NULL, NULL, NULL, u, (void **)&o), S_OK);
+    if (o) DROP(o);
     DROP(u);
 
     // A class that became another.
@@ -383,12 +388,12 @@ static void from(void) {
     DROP(file);
     result("from a document", OleCreateFromFile(&zero_guid, doc, &IID_IOleObject, OLERENDER_DRAW, NULL, NULL, s, (void **)&o), S_OK);
     c = class_in(s);
-    check("document's contents", IsEqualCLSID(&c, &class_source) && stream_size(s, L"native") == 12);
+    check("document's contents (minwine's own)", IsEqualCLSID(&c, &class_source) && stream_size(s, L"native") == 12);
     DROP(o);
     DROP(s);
     s = memory_storage();
     result("from a document for two", OleCreateFromFileEx(&zero_guid, doc, &IID_IOleObject, 0, OLERENDER_NONE, 0, NULL, NULL, NULL, NULL, NULL, s, (void **)&o), S_OK);
-    check("document's contents again", stream_size(s, L"native") == 12);
+    check("document's contents again (minwine's own)", stream_size(s, L"native") == 12);
     DROP(o);
     DROP(s);
 
@@ -399,23 +404,43 @@ static void from(void) {
     fputs("no class either", fp);
     fclose(fp);
     s = memory_storage();
-    result("from a file without a class", OleCreateFromFile(&zero_guid, odd, &IID_IOleObject, OLERENDER_NONE, NULL, NULL, s, (void **)&o), OLE_E_CANT_BINDTOSOURCE);
+    result("from a file without a class (minwine's own)", OleCreateFromFile(&zero_guid, odd, &IID_IOleObject, OLERENDER_NONE, NULL, NULL, s, (void **)&o), OLE_E_CANT_BINDTOSOURCE);
     put(L".p14thing", L"P14.Thing");
     put(L"P14.Thing\\CLSID", L"{7B1F0C55-0014-4A6E-9C01-0123456789AB}");
     result("register", CoRegisterClassObject(&class_thing, (IUnknown *)&thing_factory, CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE, &number), S_OK);
     result("from a server's file", OleCreateFromFile(&zero_guid, plain, &IID_IPersistFile, OLERENDER_NONE, NULL, NULL, s, (void **)&pf), S_OK);
     c = class_in(s);
-    check("server's object is loaded", IsEqualCLSID(&c, &class_thing) && things == 1 &&
+    int is_ours = things == 1;
+    check("server's object is loaded (minwine's own)", IsEqualCLSID(&c, &class_thing) && is_ours &&
                                            IsEqualCLSID(&CONTAINING_RECORD(pf, Thing, file)->storage_class, &class_thing));
     result("server's object runs", OleIsRunning((IOleObject *)pf), TRUE);
-    result("no view to draw", OleDraw((IUnknown *)pf, DVASPECT_CONTENT, NULL, NULL), DV_E_NOIVIEWOBJECT);
+    result("no view to draw (minwine's own)", OleDraw((IUnknown *)pf, DVASPECT_CONTENT, NULL, NULL), DV_E_NOIVIEWOBJECT);
     DROP(pf);
     check("server's object gone", things == 0);
     CoRevokeClassObject(number);
     DROP(s);
 
-    // Data in the clipboard's formats.
+    // Data whose formats are the class's in the registry: a CF_DIB, whatever
+    // it gives.
     source_start(&d, 0, 50);
+    s = memory_storage();
+    result("the registry has a picture", OleQueryCreateFromData(&d.data), OLE_S_STATIC);
+    result("made of nothing", OleCreateFromData(&d.data, &IID_IOleObject, OLERENDER_DRAW, NULL, NULL, s, (void **)&o), OLE_E_STATIC);
+    d.offers = DIB | EMBEDDED;
+    result("the registry has no object", OleQueryCreateFromData(&d.data), OLE_S_STATIC);
+    result("the registry has no link", OleQueryLinkFromData(&d.data), S_FALSE);
+    result("no object is made", OleCreateFromData(&d.data, &IID_IOleObject, OLERENDER_DRAW, NULL, NULL, s, (void **)&o), OLE_E_STATIC);
+    d.offers = NAMED;
+    d.file = doc;
+    result("the registry has no file", OleQueryCreateFromData(&d.data), OLE_S_STATIC);
+    result("nor one to link", OleQueryLinkFromData(&d.data), S_FALSE);
+    result("no file is made", OleCreateFromDataEx(&d.data, &IID_IOleObject, 0, OLERENDER_NONE, 0, NULL, NULL, NULL, NULL, NULL, s, (void **)&o), OLE_E_STATIC);
+    DROP(s);
+
+    // Data that lists its formats: the clipboard's (Learn's; no run has shown
+    // these).
+    d.offers = 0;
+    d.lists = 1;
     result("nothing to make", OleQueryCreateFromData(&d.data), S_FALSE);
     s = memory_storage();
     result("from nothing", OleCreateFromData(&d.data, &IID_IOleObject, OLERENDER_DRAW, NULL, NULL, s, (void **)&o), DV_E_FORMATETC);
@@ -458,7 +483,11 @@ static void pictures(void) {
     RECT r = {0, 0, 4, 4};
     source_start(&d, METAFILE, 20);
     result("static of a metafile", OleCreateStaticFromData(&d.data, &IID_IOleObject, OLERENDER_DRAW, NULL, NULL, s, (void **)&o), DV_E_FORMATETC);
+    // The first that it says to have counts, and is not given.
     d.offers = DIB | METAFILE;
+    result("static of the first format", OleCreateStaticFromData(&d.data, &IID_IOleObject, OLERENDER_DRAW, NULL, NULL, s, (void **)&o), DV_E_FORMATETC);
+    // Not confirmed from here on.
+    d.offers = DIB;
     result("static", OleCreateStaticFromData(&d.data, &IID_IOleObject, OLERENDER_DRAW, NULL, NULL, s, (void **)&o), S_OK);
     result("static class", IOleObject_GetUserClassID(o, &c), S_OK);
     check("static class is the bitmap's", IsEqualCLSID(&c, &class_dib));
@@ -490,7 +519,11 @@ static void pictures(void) {
     result("static stays", IDataObject_SetData(data, &f, &m, FALSE), OLE_E_STATIC);
     DROP(data);
     put_stream(t, L"CONTENTS", "BMx", 3);
-    check("damaged static", FAILED(OleLoad(t, &IID_IDataObject, NULL, (void **)&data)) && !data);
+    // Damaged contents are seen when they are asked for (as run r2 has it of
+    // other damaged contents, in m11_b_p14_metafile).
+    result("damaged static", OleLoad(t, &IID_IDataObject, NULL, (void **)&data), S_OK);
+    check("it has no data", data && FAILED(IDataObject_GetData(data, &f, &m)));
+    DROP(data);
     DROP(s);
     s = memory_storage();
     d.offers = PIXELS;

@@ -19,11 +19,11 @@
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use com::guid::IID_IDATAOBJECT;
+use com::guid::{IID_IDATAOBJECT, IID_IOLEOBJECT};
 use com::hr;
-use guest_common::object::{Class, Com, OK, create, received};
+use guest_common::object::{Class, Com, OK, create};
 use guest_common::{interface, invoke};
-use nt_types::abi::{FormatEtc, IDataObjectVtbl, IEnumVtbl, WndClassExW};
+use nt_types::abi::{FormatEtc, IDataObjectVtbl, IEnumVtbl, IOleObjectVtbl, WndClassExW};
 use nt_types::{Ptr, SPtr, narrow, wide};
 
 use crate::base::{Vector, append, enumerate, give, push};
@@ -131,11 +131,13 @@ fn make_window() -> Result<u64, u32> {
     Ok(w)
 }
 
-/// The thread's last `OleUninitialize`: its window goes, and what the data
-/// object still offers is put on the clipboard first, as for any window.
+/// The thread's last `OleUninitialize`: its window goes. A data object that is
+/// still there is neither asked for its data nor released, so a program that
+/// wants them to stay calls `OleFlushClipboard` (native run r2).
 pub fn end_thread() {
     let w = window();
     if w != 0 {
+        core::mem::forget(SOURCE.with(|s| if s.as_ref().is_some_and(|s| s.window == w) { s.take() } else { None }));
         k::DestroyWindow(w);
         k::TlsSetValue(WINDOW.load(Ordering::Relaxed), 0);
     }
@@ -235,9 +237,19 @@ fn window_block(w: u64) -> Result<u64, u32> {
     medium::new_global(medium::GMEM_MOVEABLE, size_of::<Ptr>() as u64, |p| ptr::write_ptr(p, w))
 }
 
-/// The formats `object` gives.
+/// The formats `object` gives; one that says so has its class's in the
+/// registry (native run r2, from `OleQueryCreateFromData`).
 pub fn formats_of(object: &Com) -> Result<Vector<Format>, u32> {
-    let list = received(|p| invoke!(object.addr(), IDataObjectVtbl.enum_format_etc(DATADIR_GET, p)))?;
+    let mut list = 0;
+    let code = invoke!(object.addr(), IDataObjectVtbl.enum_format_etc(DATADIR_GET, addr_of(&mut list)))?;
+    let list = Com::from_raw(wide(list));
+    if code == hr::OLE_S_USEREG {
+        let mut clsid = [0u8; 16];
+        let ole = object.query(&IID_IOLEOBJECT)?;
+        invoke!(ole.addr(), IOleObjectVtbl.get_user_class_id(addr_of(&mut clsid)))?;
+        return crate::classes::formats(&clsid, DATADIR_GET);
+    }
+    let list = list.ok_or(hr::E_POINTER)?;
     let mut v = Vector::new_in(crate::base::HEAP);
     while v.len() < MAX_FORMATS {
         let (mut etc, mut n) = (FormatEtc::default(), 0u32);
@@ -312,7 +324,8 @@ fn own_source() -> Option<(u64, Com)> {
 }
 
 /// `HRESULT OleFlushClipboard(void)`: what the thread's data object offers
-/// is put on the clipboard, and the object released.
+/// is put on the clipboard, and the object released. A thread without one there
+/// has `E_FAIL` (native run r2).
 #[unsafe(no_mangle)]
 pub extern "system" fn OleFlushClipboard() -> u32 {
     let flush = || {
@@ -320,7 +333,7 @@ pub extern "system" fn OleFlushClipboard() -> u32 {
         if crate::ole_count() == 0 {
             return Err(hr::E_FAIL);
         }
-        let Some((w, object)) = own_source() else { return OK };
+        let (w, object) = own_source().ok_or(hr::E_FAIL)?;
         let open = Open::by(w)?;
         render_all(w);
         // The window has nothing behind it any more.
@@ -503,20 +516,22 @@ interface! {
             s.data(&FormatEtc { tymed: from, ..e })?.fill(out)?;
             OK
         }
+        // The object behind it is not asked, and the medium is not looked at:
+        // `GetData` may still refuse it (native run r2).
         fn query_get_data(s, etc: P) {
             let e = asked(etc)?;
-            if let Some(o) = &s.direct {
-                let has = |tymed: u32| {
-                    let mut e = FormatEtc { tymed, ..e };
-                    invoke!(o.addr(), IDataObjectVtbl.query_get_data(addr_of(&mut e)))
-                };
-                let first = has(e.tymed);
-                let made = || medium::natural(u32::from(e.cf_format)) == HGLOBAL && others(e.tymed).any(|t| has(t) == OK);
-                return if first != OK && made() { OK } else { first };
+            let formats = match &s.direct {
+                Some(o) => formats_of(o)?,
+                None => {
+                    let _open = Open::by(0)?;
+                    clipboard_formats()?.0
+                }
+            };
+            match offered(&formats, &e) {
+                Err(hr::DV_E_FORMATETC) => Err(hr::DV_E_CLIPFORMAT),
+                Ok(_) | Err(hr::DV_E_TYMED) => OK,
+                Err(e) => Err(e),
             }
-            let _open = Open::by(0)?;
-            offered(&clipboard_formats()?.0, &e)?;
-            OK
         }
         fn get_canonical_format_etc(s, etc: P, out: P) {
             let e = asked(etc)?;
@@ -569,7 +584,8 @@ interface! {
     }
 }
 
-/// `HRESULT OleGetClipboard(LPDATAOBJECT *ppDataObj)`
+/// `HRESULT OleGetClipboard(LPDATAOBJECT *ppDataObj)`: also of a thread
+/// without `OleInitialize` (native run r2).
 #[unsafe(no_mangle)]
 pub extern "system" fn OleGetClipboard(out: Ptr) -> u32 {
     let out = wide(out);
@@ -577,9 +593,6 @@ pub extern "system" fn OleGetClipboard(out: Ptr) -> u32 {
         return hr::E_INVALIDARG;
     }
     ptr::write_ptr(out, 0);
-    if crate::ole_count() == 0 {
-        return hr::CO_E_NOTINITIALIZED;
-    }
     let made = create(Paste { direct: own_source().map(|(_, o)| o) }).map(|p| p.into_interface(0));
     guest_common::object::code(give(made, out))
 }

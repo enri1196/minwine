@@ -214,6 +214,12 @@ fn info_block(h: u64) -> GuestPtr<DialogInfo> {
     GuestPtr::new(call_e(op::LONG, &[h, PRIVATE, 0, 0, 6, 0]).0)
 }
 
+/// Is `h` a dialog that this module made?
+pub(crate) fn is_dialog(h: u64) -> bool {
+    let (block, e) = call_e(op::LONG, &[h, PRIVATE, 0, 0, 6, 0]);
+    e == 0 && block != 0
+}
+
 fn info(h: u64) -> Option<Info> {
     let b = info_block(h);
     if b.is_null() {

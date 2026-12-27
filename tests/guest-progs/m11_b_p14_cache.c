@@ -139,7 +139,8 @@ static void cache(void) {
     result("run", IOleCacheControl_OnRun(run, &s.data), S_OK);
     check("run connects both", s.advised == 2 && colour_in(d) == 40 && e.views == 1);
     recolour(&s, 80);
-    // How often the view's sink hears of it is not known: not once more.
+    // How often the view's sink hears of it is not known: three times in all
+    // in native run r2, for a reason that is not seen.
     check("change arrives", colour_in(d) == 80);
     observe("views told of", (unsigned long)e.views);
     check("cache draws the picture", drawn(v) == 80);
@@ -310,12 +311,13 @@ static void storages(void) {
     result("discard after it", IOleCache2_DiscardCache(c, DISCARDCACHE_NOSAVE), S_OK);
     check("read from the new one", text_is(d, &text, "two"));
 
-    // The same without a save in between. No run has shown this.
+    // The same without a save in between: a copy before it does not count
+    // (native run r2, 52106714478, D1419).
     put_text(c, &text, "three");
     IPersistStorage_Save(p, copy, FALSE);
     IPersistStorage_HandsOffStorage(p);
     result("saved as again", IPersistStorage_SaveCompleted(p, copy), S_OK);
-    observe("clean after it", IPersistStorage_IsDirty(p) == S_FALSE);
+    check("not clean after it", IPersistStorage_IsDirty(p) == S_OK);
     IOleCache2_DiscardCache(c, DISCARDCACHE_NOSAVE);
     check("read from the last one", text_is(d, &text, "three"));
     DROP(d);

@@ -23,6 +23,9 @@ typedef struct {
     IDataAdviseHolder *data_sinks;
     IOleAdviseHolder *ole_sinks;
     int gets, advised, unadvised, verbs, last_verb;
+    /// It lists what it offers itself; else the registry has the list, which
+    /// is then what counts for objects made from data (native run r2).
+    int lists;
 } Source;
 
 static CLIPFORMAT cf_text, cf_embedded, cf_linked, cf_named;
@@ -233,7 +236,49 @@ static HRESULT WINAPI source_get(IDataObject *i, FORMATETC *f, STGMEDIUM *m) {
 }
 static HRESULT WINAPI source_canonical(IDataObject *i, FORMATETC *f, FORMATETC *o) { return o->ptd = NULL, DATA_S_SAMEFORMATETC; }
 static HRESULT WINAPI source_set(IDataObject *i, FORMATETC *f, STGMEDIUM *m, BOOL r) { return S_OK; }
-static HRESULT WINAPI source_enum(IDataObject *i, DWORD d, IEnumFORMATETC **o) { return *o = NULL, OLE_S_USEREG; }
+typedef struct {
+    IEnumFORMATETC list;
+    LONG refs;
+    ULONG count, at;
+    FORMATETC all[9];
+} Lister;
+static HRESULT WINAPI l_qi(IEnumFORMATETC *e, REFIID iid, void **o) {
+    int ok = IsEqualIID(iid, &IID_IUnknown) || IsEqualIID(iid, &IID_IEnumFORMATETC);
+    if (ok) ((Lister *)e)->refs++;
+    return *o = ok ? e : NULL, ok ? S_OK : E_NOINTERFACE;
+}
+static ULONG WINAPI l_add(IEnumFORMATETC *e) { return (ULONG)++((Lister *)e)->refs; }
+static ULONG WINAPI l_release(IEnumFORMATETC *e) {
+    LONG n = --((Lister *)e)->refs;
+    if (!n) HeapFree(GetProcessHeap(), 0, e);
+    return (ULONG)n;
+}
+static HRESULT WINAPI l_next(IEnumFORMATETC *e, ULONG n, FORMATETC *f, ULONG *got) {
+    Lister *l = (Lister *)e;
+    ULONG k = 0;
+    while (k < n && l->at < l->count) f[k++] = l->all[l->at++];
+    if (got) *got = k;
+    return k == n ? S_OK : S_FALSE;
+}
+static HRESULT WINAPI l_skip(IEnumFORMATETC *e, ULONG n) { return ((Lister *)e)->at += n, S_OK; }
+static HRESULT WINAPI l_reset(IEnumFORMATETC *e) { return ((Lister *)e)->at = 0, S_OK; }
+static HRESULT WINAPI l_clone(IEnumFORMATETC *e, IEnumFORMATETC **o) { return *o = NULL, E_NOTIMPL; }
+static IEnumFORMATETCVtbl lister_vt = {l_qi, l_add, l_release, l_next, l_skip, l_reset, l_clone};
+static HRESULT WINAPI source_enum(IDataObject *i, DWORD d, IEnumFORMATETC **o) {
+    Source *s = SOURCE(i, data);
+    *o = NULL;
+    if (!s->lists) return OLE_S_USEREG;
+    if (d != DATADIR_GET) return E_NOTIMPL;
+    Lister *l = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof *l);
+    CLIPFORMAT all[] = {cf_embedded, cf_linked, cf_named, CF_METAFILEPICT, CF_ENHMETAFILE, CF_DIB, CF_BITMAP, cf_text};
+    l->list.lpVtbl = &lister_vt;
+    l->refs = 1;
+    for (int k = 0; k < 8; k++) {
+        FORMATETC f = etc(all[k], 0);
+        if (source_format(s, &f, &f.tymed)) l->all[l->count++] = f;
+    }
+    return *o = &l->list, S_OK;
+}
 static HRESULT WINAPI source_advise(IDataObject *i, FORMATETC *f, DWORD a, IAdviseSink *k, DWORD *n) {
     Source *s = SOURCE(i, data);
     s->advised++;

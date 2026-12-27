@@ -34,6 +34,13 @@ pub fn kind_of(file: &[u8]) -> Option<Kind> {
     }
 }
 
+/// Whether `b` begins as a Windows metafile and has all the bytes its header
+/// says. Its records are not looked at (native run r2).
+pub fn is_windows(b: &[u8]) -> bool {
+    let words = |h: Header| usize::try_from(h.size).ok().and_then(|n| n.checked_mul(2));
+    Header::read(b).and_then(words).is_some_and(|n| (wmf::HEADER..=b.len()).contains(&n))
+}
+
 /// The size of the picture of the enhanced metafile `b`: its frame's.
 pub fn frame(b: &[u8]) -> Result<[u32; 2]> {
     let f = emf::Header::read(b).ok_or(CORRUPT)?.frame;

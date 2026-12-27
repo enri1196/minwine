@@ -36,7 +36,7 @@ pub extern "system" fn CoFileTimeNow(out: Ptr) -> u32 {
 pub extern "system" fn CoMarshalHresult(stream: Ptr, value: u32) -> u32 {
     let stream = wide(stream);
     if stream == 0 {
-        return hr::STG_E_INVALIDPOINTER;
+        return hr::E_INVALIDARG;
     }
     let (mut value, mut n) = (value, 0u32);
     code(
@@ -46,18 +46,17 @@ pub extern "system" fn CoMarshalHresult(stream: Ptr, value: u32) -> u32 {
 }
 
 /// `HRESULT CoUnmarshalHresult(LPSTREAM pstm, HRESULT *phresult)`: a stream
-/// that ends before it is `STG_E_READFAULT` (inferred).
+/// that ends before it still gives a value.
 #[unsafe(no_mangle)]
 pub extern "system" fn CoUnmarshalHresult(stream: Ptr, out: Ptr) -> u32 {
     let (stream, out) = (wide(stream), wide(out));
     if stream == 0 || out == 0 {
-        return hr::STG_E_INVALIDPOINTER;
+        return hr::E_INVALIDARG;
     }
     let (mut value, mut n) = (0u32, 0u32);
+    // A stream that ends too soon is no error (native run r2). That what it has
+    // is the value's first bytes, and the others are 0, is inferred.
     code(invoke!(stream, ISequentialStreamVtbl.read(addr_of(&mut value), 4u32, addr_of(&mut n))).and_then(|_| {
-        if n != 4 {
-            return Err(hr::STG_E_READFAULT);
-        }
         write_u32(out, value);
         OK
     }))
@@ -77,16 +76,17 @@ pub extern "system" fn CoCopyProxy(proxy: Ptr, out: Ptr) -> u32 {
 }
 
 /// `HRESULT CoSuspendClassObjects(void)`: no other process can activate a
-/// class of this one, before and after.
+/// class of this one, before and after. Without an apartment it succeeds too
+/// (native run r2; for the other function that is inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn CoSuspendClassObjects() -> u32 {
-    if apt::current().is_none() { hr::CO_E_NOTINITIALIZED } else { hr::S_OK }
+    hr::S_OK
 }
 
 /// `HRESULT CoResumeClassObjects(void)`: as [`CoSuspendClassObjects`].
 #[unsafe(no_mangle)]
 pub extern "system" fn CoResumeClassObjects() -> u32 {
-    if apt::current().is_none() { hr::CO_E_NOTINITIALIZED } else { hr::S_OK }
+    hr::S_OK
 }
 
 /// `HRESULT CoQueryAuthenticationServices(DWORD *pcAuthSvc,

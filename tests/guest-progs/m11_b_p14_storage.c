@@ -401,7 +401,7 @@ static void byte_arrays(void) {
     at.QuadPart = 7;
     result("read-at", ILockBytes_ReadAt(b, at, buf, 8, &done), S_OK);
     check("bytes-read", done == 2 && !memcmp(buf, "bc", 2));
-    result("lock-region", ILockBytes_LockRegion(b, at, at, LOCK_WRITE), STG_E_INVALIDFUNCTION);
+    result("lock-region", ILockBytes_LockRegion(b, at, at, LOCK_WRITE), S_OK);
     result("needs-create", StgCreateDocfileOnILockBytes(b, RW, 0, &s), STG_E_FILEALREADYEXISTS);
     result("on-bytes", StgCreateDocfileOnILockBytes(b, NEW, 0, &s), S_OK);
     put(s, L"Data", "data", 4);
@@ -424,6 +424,72 @@ static void byte_arrays(void) {
     check("converted", holds(s, L"CONTENTS", "plain text", 10));
     DROP(s);
     DROP(b);
+}
+
+/// Global and local blocks of no bytes, as [blocks] of run r2.
+static void empty_blocks(void) {
+    static const struct {
+        UINT how, flags, local_flags;
+    } moveable[] = {{GMEM_MOVEABLE, GMEM_DISCARDED, LMEM_DISCARDED},
+                    {GMEM_MOVEABLE | GMEM_ZEROINIT, GMEM_DISCARDED, LMEM_DISCARDED},
+                    {GMEM_MOVEABLE | GMEM_DISCARDABLE, GMEM_DISCARDED | GMEM_DISCARDABLE, LMEM_DISCARDED | LMEM_DISCARDABLE}};
+    HGLOBAL h;
+    HLOCAL l;
+    char *p;
+    int i;
+    for (i = 0; i < 3; i++) {
+        h = GlobalAlloc(moveable[i].how, 0), l = LocalAlloc(moveable[i].how, 0);
+        SetLastError(1);
+        check("empty-size", h && l && !GlobalSize(h) && !LocalSize(l) && GetLastError() == 1);
+        check("empty-flags", GlobalFlags(h) == moveable[i].flags && LocalFlags(l) == moveable[i].local_flags);
+        check("empty-lock", !GlobalLock(h) && GetLastError() == ERROR_DISCARDED);
+        check("empty-free", !GlobalFree(h) && !LocalFree(l));
+    }
+    h = GlobalAlloc(GMEM_FIXED, 0), l = LocalAlloc(LMEM_FIXED, 0);
+    check("fixed-size", h && l && GlobalSize(h) == 1 && !LocalSize(l) && !GlobalFlags(h) && !LocalFlags(l));
+    GlobalFree(h), LocalFree(l);
+    // GlobalDiscard, and memory again for the same block (Learn).
+    h = GlobalReAlloc(GlobalAlloc(GMEM_MOVEABLE, 10), 0, GMEM_MOVEABLE);
+    check("made-empty", h && !GlobalSize(h) && GlobalFlags(h) == GMEM_DISCARDED && !GlobalLock(h));
+    h = GlobalReAlloc(h, 20, GMEM_MOVEABLE | GMEM_ZEROINIT);
+    p = GlobalLock(h);
+    check("filled-again", p && GlobalSize(h) == 20 && !p[0] && !p[19] && GlobalFlags(h) == 1);
+    GlobalUnlock(h), GlobalFree(h);
+}
+
+/// How many of its bytes make a byte array a storage: [arrays] of run r2.
+static void beginnings(void) {
+    static const struct {
+        ULONG n;
+        HRESULT is, open;
+    } sizes[] = {{0, S_FALSE, STG_E_FILEALREADYEXISTS},   {7, S_FALSE, STG_E_FILEALREADYEXISTS},
+                 {8, S_FALSE, STG_E_FILEALREADYEXISTS},   {9, S_FALSE, STG_E_FILEALREADYEXISTS},
+                 {76, S_OK, STG_E_FILEALREADYEXISTS},     {511, S_OK, STG_E_FILEALREADYEXISTS},
+                 {512, S_OK, STG_E_DOCFILECORRUPT},       {513, S_OK, STG_E_DOCFILECORRUPT},
+                 {1024, S_OK, STG_E_DOCFILECORRUPT},      {1536, S_OK, S_OK}};
+    ILockBytes *whole = NULL, *b;
+    IStorage *s = NULL;
+    HGLOBAL h;
+    ULARGE_INTEGER zero = {{0}};
+    ULONG done;
+    char line[40];
+    int i;
+    CreateILockBytesOnHGlobal(NULL, TRUE, &whole);
+    result("whole", StgCreateDocfileOnILockBytes(whole, NEW, 0, &s), S_OK);
+    IStorage_Commit(s, 0);
+    DROP(s);
+    GetHGlobalFromILockBytes(whole, &h);
+    for (i = 0; i < 10; i++) {
+        CreateILockBytesOnHGlobal(NULL, TRUE, &b);
+        if (sizes[i].n) ILockBytes_WriteAt(b, zero, GlobalLock(h), sizes[i].n, &done), GlobalUnlock(h);
+        snprintf(line, sizeof line, "first-%lu-is", sizes[i].n);
+        result(line, StgIsStorageILockBytes(b), sizes[i].is);
+        snprintf(line, sizeof line, "first-%lu-open", sizes[i].n);
+        result(line, StgOpenStorageOnILockBytes(b, NULL, RD, NULL, 0, &s), sizes[i].open);
+        DROP(s);
+        DROP(b);
+    }
+    DROP(whole);
 }
 
 static void damaged(void) {
@@ -620,6 +686,8 @@ int main(void) {
     part("other files", other_files);
     part("transactions", transactions);
     part("byte arrays", byte_arrays);
+    part("beginnings", beginnings);
+    part("empty blocks", empty_blocks);
     part("damaged", damaged);
     CoUninitialize();
     return finish();

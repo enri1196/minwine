@@ -1040,16 +1040,15 @@ impl Input {
     }
 
     /// BlockInput for thread `tid` (Learn): only the thread that blocked input
-    /// can unblock it. ERROR_ACCESS_DENIED when it is blocked already or is
-    /// another thread's to unblock (inferred); unblocking what is not blocked
+    /// can unblock it. Refused when it is blocked already or is another
+    /// thread's to unblock (native run r2); unblocking what is not blocked
     /// succeeds (inferred).
-    pub fn block(&mut self, tid: u32, block: bool) -> Result<(), u32> {
-        const ERROR_ACCESS_DENIED: u32 = 5;
+    pub fn block(&mut self, tid: u32, block: bool) -> bool {
         if self.blocked.is_some_and(|t| block || t != tid) {
-            return Err(ERROR_ACCESS_DENIED);
+            return false;
         }
         self.blocked = block.then_some(tid);
-        Ok(())
+        true
     }
 
     /// A thread ended: its links and its own state go.

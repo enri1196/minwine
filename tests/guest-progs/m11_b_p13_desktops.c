@@ -3,7 +3,8 @@
 //
 // M11, D1317, self-checking (D49, oracle = no): window stations and desktops
 // by Microsoft Learn's pages of the functions. The errors Learn doesn't name
-// are minwine's (inferred) and printed as "observe" lines, for a native run.
+// are native run r2's (52106714478, D1419), and printed as "observe" lines.
+// That run was a service's, without the desktop that has the input.
 // With an argument the program is its own second process, which finds by name
 // what the first one made.
 #define _WIN32_WINNT 0x0A00
@@ -106,32 +107,32 @@ int main(int argc, char **argv) {
     check("it is visible and its handle not inherited", flags(own, &f) && f.dwFlags == WSF_VISIBLE && !f.fInherit && !f.fReserved);
     check("the thread has a desktop", desk != NULL && desk == GetThreadDesktop(GetCurrentThreadId()));
     check("it is Default", text_is(desk, UOI_NAME, L"Default") && text_is(desk, UOI_TYPE, L"Desktop"));
-    is("it gets the input", number(desk, UOI_IO), 1);
+    at_a_desktop("it gets the input", number(desk, UOI_IO) == 1);
     check("it has a heap", number(desk, UOI_HEAPSIZE) >= 512);
     HDESK other = NULL;
     HANDLE t = CreateThread(NULL, 0, thread_desktop, &other, 0, NULL);
     WaitForSingleObject(t, 10000), CloseHandle(t);
     check("another thread is on the same", other == desk);
-    check("no thread has no desktop", !GetThreadDesktop(3));
-    observe("GetThreadDesktop of no thread", 0);
+    SetLastError(1234);
+    check("no thread has no desktop", !GetThreadDesktop(3) && GetLastError() == 1234);
     DWORD need = 0;
     wchar_t small[2];
     check("a short buffer says what it needs", !GetUserObjectInformationW(desk, UOI_NAME, small, sizeof small, &need) &&
                                                    GetLastError() == ERROR_INSUFFICIENT_BUFFER && need == 16);
     HANDLE event = CreateEventW(NULL, TRUE, FALSE, L"Default");
-    check("an event is neither", !GetUserObjectInformationW(event, UOI_NAME, small, sizeof small, &need) &&
+    minwine_own("an event is neither", !GetUserObjectInformationW(event, UOI_NAME, small, sizeof small, &need) &&
                                      GetLastError() == ERROR_INVALID_HANDLE);
     check("nor can it be closed as one", !CloseDesktop((HDESK)event) && !CloseWindowStation((HWINSTA)event));
     CloseHandle(event);
 
     // Opening.
     HDESK d = OpenInputDesktop(0, TRUE, GENERIC_READ);
-    check("the input desktop opens", d && d != desk && text_is(d, UOI_NAME, L"Default"));
-    check("and is inherited as asked", flags(d, &f) && f.fInherit == TRUE);
-    check("it closes", CloseDesktop(d));
+    at_a_desktop("the input desktop opens", d && d != desk && text_is(d, UOI_NAME, L"Default"));
+    at_a_desktop("and is inherited as asked", flags(d, &f) && f.fInherit == TRUE);
+    at_a_desktop("it closes", CloseDesktop(d));
     // Undocumented, and in no header.
     HDESK(WINAPI * input)(void) = (void *)GetProcAddress(GetModuleHandleW(L"user32"), "GetInputDesktop");
-    check("GetInputDesktop is it", input && input() && text_is(input(), UOI_NAME, L"Default"));
+    at_a_desktop("GetInputDesktop is it", input && input() && text_is(input(), UOI_NAME, L"Default"));
     check("and is closed", !CloseDesktop(d) && GetLastError() == ERROR_INVALID_HANDLE);
     check("the thread's own does not", !CloseDesktop(desk) && text_is(desk, UOI_NAME, L"Default"));
     observe("CloseDesktop of the thread's", 0);
@@ -154,7 +155,9 @@ int main(int argc, char **argv) {
     is("it gets no input", number(d, UOI_IO), 0);
     f = (USEROBJECTFLAGS){0};
     check("its handle is no longer inherited", SetUserObjectInformationW(d, UOI_FLAGS, &f, sizeof f) && flags(d, &f) && !f.fInherit);
-    check("the ANSI name", GetUserObjectInformationA(d, UOI_NAME, small, sizeof small, &need) == 0 && need == 11);
+    int cut = !GetUserObjectInformationA(d, UOI_NAME, small, sizeof small, &need);
+    printf("observe the ANSI name: %d, needs %lu\n", cut, need);
+    minwine_own("the ANSI name", cut && need == 11);
     SECURITY_INFORMATION which = DACL_SECURITY_INFORMATION;
     SECURITY_DESCRIPTOR nobody;
     ACL none;
@@ -168,6 +171,9 @@ int main(int argc, char **argv) {
     check("it has a descriptor", !GetUserObjectSecurity(d, &which, NULL, 0, &need) && GetLastError() == ERROR_INSUFFICIENT_BUFFER);
     check("of its own", SetUserObjectSecurity(d, &which, &nobody) && GetUserObjectSecurity(d, &which, kept, sizeof kept, &need) &&
                             GetSecurityDescriptorDacl(kept, &there, &acl, &defaulted) && there && acl && acl->AceCount == 0);
+    // Nobody could open it by name now: on Windows the descriptor decides.
+    SetSecurityDescriptorDacl(&nobody, TRUE, NULL, FALSE);
+    check("and another", SetUserObjectSecurity(d, &which, &nobody));
     acl = NULL;
     check("not the first desktop's", GetUserObjectSecurity(desk, &which, kept, sizeof kept, &need) &&
                                          GetSecurityDescriptorDacl(kept, &there, &acl, &defaulted) && (!there || !acl || acl->AceCount));
@@ -214,9 +220,10 @@ int main(int argc, char **argv) {
     int on = SetThreadDesktop(d);
     check("a thread with a window can't change its desktop", !on && GetLastError());
     observe("SetThreadDesktop with a window", on);
-    check("but its own is fine", SetThreadDesktop(desk));
+    check("nor choose its own again", !SetThreadDesktop(desk) && GetLastError() == ERROR_BUSY);
     DestroyWindow(top);
-    check("switching to the input desktop succeeds", SwitchDesktop(desk));
+    check("but without one", SetThreadDesktop(desk));
+    at_a_desktop("switching to the input desktop succeeds", SwitchDesktop(desk));
     check("a bad handle does not", !SwitchDesktop((HDESK)(LONG_PTR)0x7FFFFFF0) && !SetThreadDesktop(NULL));
     // minwine's limits: a native run answers 1 here, and shows the desktop, so
     // it is only asked there to stay away from it.
@@ -242,7 +249,8 @@ int main(int argc, char **argv) {
     check("a desktop is made in it", (d = CreateDesktopA("Default", NULL, NULL, 0, GENERIC_ALL, NULL)) != NULL);
     is("without input", number(d, UOI_IO), 0);
     wanted = L"Default";
-    check("listed there alone", LIST(EnumDesktopsW(NULL, each, COOKIE)) == 7 && found == 1 && calls == 1);
+    // The services of a logon session share its station: run r2 had more there.
+    check("listed there", LIST(EnumDesktopsW(NULL, each, COOKIE)) == 7 && found == 1);
     SetLastError(0);
     check("there is no input desktop there", !OpenInputDesktop(0, FALSE, GENERIC_READ));
     observe("OpenInputDesktop from another station", 0);

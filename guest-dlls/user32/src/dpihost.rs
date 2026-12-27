@@ -13,6 +13,7 @@ use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_WINDOW_NOT_DIALOG: u32 = 1420;
 
 fn dpi(args: &[u64]) -> u64 {
     call_e(op::DPI, args).0
@@ -45,12 +46,26 @@ pub extern "system" fn GetWindowDpiHostingBehavior(hwnd: SPtr) -> i32 {
     if e != 0 { HOSTING_INVALID } else { v as i32 }
 }
 
-/// Learn: a window that is none is ERROR_INVALID_HANDLE, another process's
-/// ERROR_ACCESS_DENIED; a bit past `known` in the mask is
-/// ERROR_INVALID_PARAMETER (inferred).
-fn set_behavior(hwnd: SPtr, which: u64, known: u32, mask: u32, values: u32) -> u32 {
+/// A window, and a dialog for a dialog's behaviour, or the error. Learn names
+/// ERROR_INVALID_HANDLE for a window that is none, and Windows gives another
+/// one (native run r2, D1419): user32's own (inferred). The same run refused
+/// the dialogs' functions for a window that is no dialog; ERROR_WINDOW_NOT_DIALOG
+/// is inferred.
+fn asked(hwnd: SPtr, which: u64) -> Result<(), u32> {
     if IsWindow(hwnd) == 0 {
-        return fail(ERROR_INVALID_HANDLE);
+        Err(query::ERROR_INVALID_WINDOW_HANDLE)
+    } else if which == note::DIALOG_DPI && !crate::dialog::is_dialog(wide_s(hwnd)) {
+        Err(ERROR_WINDOW_NOT_DIALOG)
+    } else {
+        Ok(())
+    }
+}
+
+/// Learn: another process's window is ERROR_ACCESS_DENIED; a bit past `known`
+/// in the mask is ERROR_INVALID_PARAMETER (inferred).
+fn set_behavior(hwnd: SPtr, which: u64, known: u32, mask: u32, values: u32) -> u32 {
+    if let Err(e) = asked(hwnd, which) {
+        return fail(e);
     }
     if let Err(e) = station::own_window(wide_s(hwnd)) {
         return fail(e);
@@ -63,8 +78,8 @@ fn set_behavior(hwnd: SPtr, which: u64, known: u32, mask: u32, values: u32) -> u
 }
 
 fn behavior(hwnd: SPtr, which: u64) -> u32 {
-    if IsWindow(hwnd) == 0 {
-        return fail(ERROR_INVALID_HANDLE);
+    if let Err(e) = asked(hwnd, which) {
+        return fail(e);
     }
     query::note(wide_s(hwnd), which, 0, 0).0
 }
@@ -135,17 +150,20 @@ pub extern "system" fn GetDpiAwarenessContextForProcess(process: SPtr) -> u64 {
 
 /// Learn, for both point functions: since Windows 8.1 they "no longer
 /// transform points", they fail on a window that has 0 width or height, and
-/// the point has to be inside the client area.
+/// the point has to be inside the client area. It is a point of the screen:
+/// native run r2 (D1419) refused (5, 6) for a window at (10, 20) (inferred from
+/// that).
 fn unconverted(hwnd: SPtr, pt: Ptr) -> u32 {
     if IsWindow(hwnd) == 0 {
-        return fail(crate::query::ERROR_INVALID_WINDOW_HANDLE);
+        return fail(query::ERROR_INVALID_WINDOW_HANDLE);
     }
     if wide(pt) == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
     let mut r = Rect::default();
     crate::GetClientRect(hwnd, narrow(crate::ptr::addr_of(&mut r)));
-    let p = GuestPtr::<Point>::new(wide(pt)).read();
+    let mut p = GuestPtr::<Point>::new(wide(pt)).read();
+    geometry::ScreenToClient(hwnd, narrow(crate::ptr::addr_of(&mut p)));
     u32::from((0..r.right).contains(&p.x) && (0..r.bottom).contains(&p.y))
 }
 

@@ -387,7 +387,13 @@ pub extern "system" fn DrawThemeParentBackground(window: Hwnd, dc: HDc, clip: Gu
 /// rectangle and through the blend function when BP_PAINTPARAMS gives
 /// them. A nonzero duration is written once as a diagnostic: no cross-fade
 /// is played. NULL is the documented failure, which the caller handles by
-/// painting the target itself (`controls::theme::Refusal`, D437).
+/// painting the target itself (`controls::theme::Refusal`, D437); both
+/// outputs are NULL then: Windows does not leave them as they were (native
+/// run r2, D1419; that it writes NULL is inferred).
+///
+/// Windows gave no buffer in that run to threads that never called
+/// BufferedPaintInit, as Learn says they must. minwine has no
+/// BufferedPaintInit and gives them one.
 #[unsafe(no_mangle)]
 pub extern "system" fn BeginBufferedAnimation(
     _window: Hwnd,
@@ -399,6 +405,11 @@ pub extern "system" fn BeginBufferedAnimation(
     from: GuestPtr<HDc>,
     to: GuestPtr<HDc>,
 ) -> HAnimationBuffer {
+    for output in [from, to] {
+        if !output.is_null() {
+            output.write(HDc::NULL);
+        }
+    }
     // Each structure is read by field, cbSize first, as the checks need.
     let args = AnimationArgs {
         target: rect(rectangle),
@@ -424,9 +435,6 @@ pub extern "system" fn BeginBufferedAnimation(
             NOTE_ANIMATION,
             &[b"uxtheme: BeginBufferedAnimation: animations are not played; the final state is drawn at once (D437)"],
         );
-    }
-    if !from.is_null() {
-        from.write(HDc::NULL);
     }
     if !to.is_null() {
         to.write(dc);

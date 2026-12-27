@@ -116,8 +116,10 @@ impl Filter {
 }
 
 /// The events SetWindowPos's `WINDOWPOS.flags` stand for once the window
-/// changed, in the order they are raised: (event, about the parent).
-pub fn moved(flags: u32) -> impl Iterator<Item = (u32, bool)> {
+/// changed, in the order they are raised (native run r2, D1419): (event,
+/// about the parent). A `top`-level window that is shown is a new one among
+/// the desktop's.
+pub fn moved(flags: u32, top: bool) -> impl Iterator<Item = (u32, bool)> {
     const NOSIZE: u32 = 0x1;
     const NOMOVE: u32 = 0x2;
     const NOZORDER: u32 = 0x4;
@@ -125,9 +127,9 @@ pub fn moved(flags: u32) -> impl Iterator<Item = (u32, bool)> {
     const HIDEWINDOW: u32 = 0x80;
     [
         (flags & HIDEWINDOW != 0, event::HIDE, false),
-        (flags & (NOSIZE | NOMOVE) != NOSIZE | NOMOVE, event::LOCATION_CHANGE, false),
-        (flags & NOZORDER == 0, event::REORDER, true),
         (flags & SHOWWINDOW != 0, event::SHOW, false),
+        (flags & NOZORDER == 0 || top && flags & SHOWWINDOW != 0, event::REORDER, true),
+        (flags & (NOSIZE | NOMOVE) != NOSIZE | NOMOVE, event::LOCATION_CHANGE, false),
     ]
     .into_iter()
     .filter(|e| e.0)
@@ -173,11 +175,15 @@ mod tests {
 
     #[test]
     fn a_position_change_is_the_events_its_flags_say() {
-        let of = |f| moved(f).collect::<Vec<_>>();
+        let of = |f| moved(f, false).collect::<Vec<_>>();
         assert_eq!(of(0x7), []);
         assert_eq!(of(0x47), [(event::SHOW, false)]);
         assert_eq!(of(0x97), [(event::HIDE, false)]);
         assert_eq!(of(0x5), [(event::LOCATION_CHANGE, false)]);
         assert_eq!(of(0x3), [(event::REORDER, true)]);
+        assert_eq!(of(0x0), [(event::REORDER, true), (event::LOCATION_CHANGE, false)]);
+        let top = |f| moved(f, true).collect::<Vec<_>>();
+        assert_eq!(top(0x47), [(event::SHOW, false), (event::REORDER, true)]);
+        assert_eq!(top(0x97), [(event::HIDE, false)]);
     }
 }

@@ -19,7 +19,9 @@ use ole_core::doc;
 use crate::advise::{ADVF_PRIMEFIRST, clear};
 use crate::base::{self, Vector, give, text, to_units, with_nul};
 use crate::cache::PICTURES;
+use crate::clipboard::formats_of;
 use crate::dragdrop::log;
+use crate::enums::Format;
 use crate::imports::{self as k, CoTaskBlock};
 use crate::medium::{
     CF_DIB, CF_ENHMETAFILE, CF_METAFILEPICT, HGLOBAL, ISTORAGE, ISTREAM, Medium, natural, with_global,
@@ -69,7 +71,7 @@ impl Wanted {
         (site, storage): (Ptr, Ptr),
     ) -> Result<Wanted, u32> {
         let formats = render != OLERENDER_FORMAT || n != 0 && etc != 0;
-        if iid == 0 || storage == 0 || render > OLERENDER_ASIS || !formats || sink == 0 && connections != 0 {
+        if iid == 0 || storage == 0 || render > OLERENDER_ASIS || !formats {
             return Err(hr::E_INVALIDARG);
         }
         Ok(Wanted {
@@ -144,10 +146,9 @@ impl Wanted {
     }
 
     /// The end of every function: the object, as the program asked for it.
+    /// `OLECREATE_LEAVERUNNING` runs a link only (native run r2), and what did
+    /// run is left so without it too (inferred).
     fn finish(&self, object: Com, out: u64) -> Answer {
-        if self.leave_running {
-            object::check(crate::OleRun(narrow(object.addr())))?;
-        }
         give(object.query(&self.iid), out)
     }
 
@@ -169,12 +170,15 @@ impl Wanted {
         Ok(o)
     }
 
-    /// A blank object of ours or a server's, in the storage.
-    fn init(&self, o: &Com, clsid: &[u8; 16], cf: u32) -> Result<(), u32> {
+    /// A blank object of ours or a server's, in the storage, which gets its
+    /// class.
+    fn init(&self, o: &Com, clsid: &[u8; 16]) -> Result<(), u32> {
         self.give_site(o)?;
         let p = o.query(&IID_IPERSISTSTORAGE)?;
         invoke!(p.addr(), IPersistStorageVtbl.init_new(self.storage))?;
-        self.stamp(clsid, cf)
+        let mut c = *clsid;
+        invoke!(self.storage, IStorageVtbl.set_class(addr_of(&mut c)))?;
+        Ok(())
     }
 }
 
@@ -227,13 +231,20 @@ pub extern "system" fn OleCreateEx(
     code(clear(wide(out)).and_then(|out| create(wide(clsid), &want()?, out)))
 }
 
+/// The storage gets the class and no user type, which is the object's to
+/// write. For its data to be cached the object has to run: a class without a
+/// server is refused then (native run r2, for `OLERENDER_FORMAT`; for
+/// `OLERENDER_DRAW` it is inferred).
 fn create(clsid: u64, w: &Wanted, out: u64) -> Answer {
     if clsid == 0 {
         return Err(hr::E_INVALIDARG);
     }
     let clsid = read_guid(clsid);
     let o = new_of(&clsid)?;
-    w.init(&o, &clsid, 0)?;
+    w.init(&o, &clsid)?;
+    if w.caches() {
+        object::check(crate::OleRun(narrow(o.addr())))?;
+    }
     w.set_up(&o)?;
     w.finish(o, out)
 }
@@ -359,19 +370,44 @@ fn has(data: &Com, cf: u32, tymed: u32) -> bool {
     invoke!(data.addr(), IDataObjectVtbl.query_get_data(addr_of(&mut etc))) == OK
 }
 
-fn has_picture(data: &Com) -> bool {
-    PICTURES.iter().any(|&cf| has(data, cf, natural(cf)))
-}
+/// The formats a data object lists: it is these that say what can be made of
+/// it, and not `QueryGetData` (native run r2). One that lists none has none.
+struct Listed(Vector<Format>);
 
-/// The first format an embedded object can be made of.
-fn embeddable(data: &Com) -> Result<Option<u32>, u32> {
-    for name in ["Embedded Object", "Embed Source"] {
-        let cf = format(name)?;
-        if has(data, cf, ISTORAGE) {
-            return Ok(Some(cf));
+impl Listed {
+    fn of(data: &Com) -> Result<Listed, u32> {
+        match formats_of(data) {
+            Err(hr::E_OUTOFMEMORY) => Err(hr::E_OUTOFMEMORY),
+            r => Ok(Listed(r.unwrap_or(Vector::new_in(base::HEAP)))),
         }
     }
-    Ok(None)
+
+    fn has(&self, cf: u32) -> bool {
+        self.0.iter().any(|f| u32::from(f.etc.cf_format) == cf)
+    }
+
+    fn has_named(&self, name: &str) -> Result<bool, u32> {
+        Ok(self.has(format(name)?))
+    }
+
+    fn has_file(&self) -> Result<bool, u32> {
+        Ok(self.has_named("FileNameW")? || self.has_named("FileName")?)
+    }
+
+    fn has_picture(&self) -> bool {
+        PICTURES.iter().any(|&cf| self.has(cf))
+    }
+
+    /// The first format an embedded object can be made of.
+    fn embeddable(&self) -> Result<Option<u32>, u32> {
+        for name in ["Embedded Object", "Embed Source"] {
+            let cf = format(name)?;
+            if self.has(cf) {
+                return Ok(Some(cf));
+            }
+        }
+        Ok(None)
+    }
 }
 
 /// The name of the file the data is.
@@ -403,11 +439,11 @@ fn file_in(data: &Com) -> Result<Option<Vector<u16>>, u32> {
 pub extern "system" fn OleQueryCreateFromData(data: Ptr) -> u32 {
     let run = || {
         let data = Com::of(wide(data)).ok_or(hr::E_INVALIDARG)?;
-        let file = has(&data, format("FileNameW")?, HGLOBAL) || has(&data, format("FileName")?, HGLOBAL);
-        if embeddable(&data)?.is_some() || file {
+        let l = Listed::of(&data)?;
+        if l.embeddable()?.is_some() || l.has_file()? {
             return OK;
         }
-        if has_picture(&data) { Ok(hr::OLE_S_STATIC) } else { FALSE }
+        if l.has_picture() { Ok(hr::OLE_S_STATIC) } else { FALSE }
     };
     code(run())
 }
@@ -417,8 +453,8 @@ pub extern "system" fn OleQueryCreateFromData(data: Ptr) -> u32 {
 pub extern "system" fn OleQueryLinkFromData(data: Ptr) -> u32 {
     let run = || {
         let data = Com::of(wide(data)).ok_or(hr::E_INVALIDARG)?;
-        let file = has(&data, format("FileNameW")?, HGLOBAL) || has(&data, format("FileName")?, HGLOBAL);
-        if has(&data, format("Link Source")?, ISTREAM) || file { OK } else { FALSE }
+        let l = Listed::of(&data)?;
+        if l.has_named("Link Source")? || l.has_file()? { OK } else { FALSE }
     };
     code(run())
 }
@@ -465,11 +501,14 @@ pub extern "system" fn OleCreateFromData(
 
 fn from_data(data: u64, w: &Wanted, out: u64) -> Answer {
     let data = Com::of(data).ok_or(hr::E_INVALIDARG)?;
-    let Some(cf) = embeddable(&data)? else {
-        if let Some(name) = file_in(&data)? {
+    let listed = Listed::of(&data)?;
+    let Some(cf) = listed.embeddable()? else {
+        if listed.has_file()?
+            && let Some(name) = file_in(&data)?
+        {
             return from_file(&file_name(name.as_ptr() as u64)?, w, out);
         }
-        return Err(if has_picture(&data) { hr::OLE_E_STATIC } else { hr::DV_E_FORMATETC });
+        return Err(if listed.has_picture() { hr::OLE_E_STATIC } else { hr::DV_E_FORMATETC });
     };
     let mut etc = etc_of(cf, ISTORAGE);
     let mut here = StgMedium { tymed: ISTORAGE, handle: narrow(w.storage), ..Default::default() };
@@ -505,24 +544,25 @@ pub extern "system" fn OleCreateStaticFromData(
         if !w.caches() {
             return Err(hr::E_INVALIDARG);
         }
-        let asked = if render == OLERENDER_FORMAT { GuestPtr::<FormatEtc>::new(w.etc).read().cf_format } else { 0 };
-        let offers = |cf: u32| (asked == 0 || u32::from(asked) == cf) && has(&data, cf, natural(cf));
-        // An object may not have what it says it has.
-        let mut found = Err(hr::DV_E_FORMATETC);
-        for cf in PICTURES.into_iter().filter(|&cf| offers(cf)) {
-            found = Medium::get(&data, &etc_of(cf, natural(cf))).and_then(|m| Ok((cf, m.bytes(cf)?)));
-            if found.is_ok() {
-                break;
-            }
+        let etc = if w.etc == 0 { FormatEtc::default() } else { GuestPtr::new(w.etc).read() };
+        // No format is on no medium (native run r2).
+        if etc.cf_format == 0 && etc.tymed != 0 {
+            return Err(hr::DV_E_TYMED);
         }
-        let (cf, picture) = found?;
+        let asked = if render == OLERENDER_FORMAT { u32::from(etc.cf_format) } else { 0 };
+        let offers = |cf: u32| (asked == 0 || asked == cf) && has(&data, cf, natural(cf));
+        // An object may not have what it says it has: then there is none, and
+        // no other format is tried (native run r2).
+        let cf = PICTURES.into_iter().find(|&cf| offers(cf)).ok_or(hr::DV_E_FORMATETC)?;
+        let picture = Medium::get(&data, &etc_of(cf, natural(cf)))?.bytes(cf)?;
         let (clsid, cf) = match cf {
             CF_METAFILEPICT => (CLSID_STATICMETAFILE, cf),
             CF_ENHMETAFILE => (CLSID_PICTURE_ENHMETAFILE, cf),
             _ => (CLSID_STATICDIB, CF_DIB),
         };
         let o = embed::instance(&clsid, 0).ok_or(hr::E_UNEXPECTED)??;
-        w.init(&o, &clsid, cf)?;
+        w.init(&o, &clsid)?;
+        w.stamp(&clsid, cf)?;
         let cache = o.query(&IID_IOLECACHE)?;
         let mut etc = etc_of(cf, natural(cf));
         invoke!(cache.addr(), IOleCache2Vtbl.cache(addr_of(&mut etc), 0u32, 0u64))?;
@@ -586,7 +626,8 @@ pub extern "system" fn OleCreateLink(
 /// source is left alone (inferred).
 fn link_to(source: &Com, clsid: [u8; 16], data: u64, w: &Wanted, out: u64) -> Answer {
     let o = embed::instance(&CLSID_STDOLELINK, 0).ok_or(hr::E_UNEXPECTED)??;
-    w.init(&o, &CLSID_STDOLELINK, 0)?;
+    w.init(&o, &CLSID_STDOLELINK)?;
+    w.stamp(&CLSID_STDOLELINK, 0)?;
     let link = o.query(&IID_IOLELINK)?;
     let mut clsid = clsid;
     if clsid == NULL_CLASS
@@ -603,10 +644,15 @@ fn link_to(source: &Com, clsid: [u8; 16], data: u64, w: &Wanted, out: u64) -> An
         match invoke!(link.addr(), IOleLinkVtbl.update(0u64)) {
             // It was bound; what it does not have stays blank.
             Err(hr::CACHE_E_NOCACHE_UPDATED) => {}
+            // Not the moniker's own error (native run r2 for a source that
+            // is not there; inferred for the others).
             r => {
-                r?;
+                r.map_err(|_| hr::OLE_E_CANT_BINDTOSOURCE)?;
             }
         }
+    }
+    if w.leave_running {
+        object::check(crate::OleRun(narrow(o.addr())))?;
     }
     w.finish(o, out)
 }

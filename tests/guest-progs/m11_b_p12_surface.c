@@ -5,8 +5,9 @@
 //
 // Self-checking. The scenarios come from Microsoft Learn's pages of the first
 // four; MessageBoxTimeout is declared in phnt, with MB_TIMEDOUT as its answer.
-// Inferred: that PrintWindow refuses a window that is not shown (a limit of
-// minwine), and the errors that Learn does not name.
+// A limit of minwine: PrintWindow refuses a window that is not shown, whose
+// picture Windows has (native run r2, 52106714478, D1419). The errors that Learn
+// does not name are inferred.
 
 #include "m11_b_p12.h"
 
@@ -129,8 +130,10 @@ static void box(void) {
     BoxW w = USER32(BoxW, "MessageBoxTimeoutW");
     BoxA a = USER32(BoxA, "MessageBoxTimeoutA");
     DWORD start = GetTickCount();
-    check("a message box that nobody answers", w(NULL, L"text", L"P12 alone", MB_OK, 0, 300) == 32000);
+    check("a message box that nobody answers", w(NULL, L"text", L"P12 alone", MB_YESNO, 0, 300) == 32000);
     DWORD took = GetTickCount() - start;
+    // Not 32000 for an OK box (run r2): IDOK (inferred).
+    check("an OK box that nobody answers", w(NULL, L"text", L"P12 alone", MB_OK, 0, 100) == IDOK);
     check("goes after its time", took >= 290 && took < 10000);
     check("the ANSI form", a(NULL, "text", "P12 alone", MB_YESNO, 0, 100) == 32000);
     UINT_PTR id = SetTimer(NULL, 0, 50, press);
@@ -139,31 +142,33 @@ static void box(void) {
 }
 
 // Learn, "Window Features", Z-Order: a window brought out from under another
-// has to paint what the other covered.
+// has to paint what the other covered. Without WS_CLIPSIBLINGS it was not
+// covered, and does not paint (run r2; the reason is inferred).
 static BOOL waits(HWND h) {
     BOOL w = GetUpdateRect(h, NULL, FALSE);
     ValidateRect(h, NULL);
     return w;
 }
 
-static void order(void) {
+static void order(DWORD clips) {
     enum { N = 5 };
     HWND k[N];
     MSG m;
+    const BOOL covered = clips != 0;
     // The last one touches none of the others.
     for (int i = 0; i < N; i++)
-        k[i] = CreateWindowExW(0, L"P12Surface", L"", WS_CHILD | WS_VISIBLE, i == N - 1 ? 200 : 5 * i, 0, 50, 50, window, NULL, NULL, NULL);
+        k[i] = CreateWindowExW(0, L"P12Surface", L"", WS_CHILD | WS_VISIBLE | clips, i == N - 1 ? 200 : 5 * i, 0, 50, 50, window, NULL, NULL, NULL);
     while (PeekMessageW(&m, NULL, WM_PAINT, WM_PAINT, PM_REMOVE)) DispatchMessageW(&m);
     BOOL quiet = TRUE;
     for (int i = 0; i < N; i++) quiet &= !waits(k[i]);
     const UINT keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
     SetWindowPos(k[2], HWND_TOP, 0, 0, 0, 0, keep);
-    check("a child raised over others paints", quiet && waits(k[2]) && !waits(k[0]) && !waits(k[1]) && !waits(k[3]) && !waits(k[4]));
+    check(clips ? "a child raised over others paints" : "no child without WS_CLIPSIBLINGS does", quiet && waits(k[2]) == covered && !waits(k[0]) && !waits(k[1]) && !waits(k[3]) && !waits(k[4]));
     SetWindowPos(k[2], HWND_TOP, 0, 0, 0, 0, keep);
     check("on top already: nothing to paint", !waits(k[2]) && !waits(k[0]));
     // 2, 0, 1, 3, 4 becomes 0, 1, 2, 3, 4.
     SetWindowPos(k[2], k[1], 0, 0, 0, 0, keep);
-    check("those it goes behind paint", waits(k[0]) && waits(k[1]) && !waits(k[2]) && !waits(k[3]) && GetWindow(k[1], GW_HWNDNEXT) == k[2]);
+    check(clips ? "those it goes behind paint" : "nor those it goes behind", waits(k[0]) == covered && waits(k[1]) == covered && !waits(k[2]) && !waits(k[3]) && GetWindow(k[1], GW_HWNDNEXT) == k[2]);
     SetWindowPos(k[4], HWND_TOP, 0, 0, 0, 0, keep);
     check("one that covers nothing does not", !waits(k[4]) && !waits(k[0]) && GetTopWindow(window) == k[4]);
     for (int i = 0; i < N; i++) DestroyWindow(k[i]);
@@ -177,7 +182,7 @@ void entry(void) {
     mem = CreateCompatibleDC(screen);
     SelectObject(mem, CreateCompatibleBitmap(screen, SIDE, SIDE));
     ReleaseDC(NULL, screen);
-    check("a window that is not shown has no picture", !PrintWindow(window, mem, 0));
+    minwine_own("a window that is not shown has no picture", !PrintWindow(window, mem, 0));
     ShowWindow(window, SW_SHOWNOACTIVATE);
     UpdateWindow(window);
     print();
@@ -185,6 +190,7 @@ void entry(void) {
     exclude();
     timer();
     box();
-    order();
+    order(0);
+    order(WS_CLIPSIBLINGS);
     end();
 }

@@ -15,6 +15,14 @@
 //   threads   four threads, each with controls of its own
 //
 // With an argument, only that group. Self-checking, from Learn.
+//
+// Native run r2 (52106714478, D1419) answered some checks otherwise, without
+// showing how: they are "minwine's own". It ended in the group gone, whose
+// first control is destroyed while it works on a key (0xC0000005): no control
+// of Windows outlives that, so the group is asked of minwine alone, and the
+// threads were not reached. The checks of the face read the format of the
+// selection now; the run had them read the default format, which SCF_ALL does
+// not change there.
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -33,6 +41,12 @@ static int destroyed;
 static void check(const char *name, BOOL ok) {
     printf("check %s %s\n", name, ok ? "ok" : "FAILED");
     fails += !ok;
+}
+
+static void minwine_own(const char *name, BOOL ok) {
+    char line[80];
+    snprintf(line, sizeof line, "%s (minwine's own)", name);
+    check(line, ok);
 }
 
 static LRESULT CALLBACK parent_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -85,7 +99,7 @@ static void test_line(HWND h, BYTE *at) {
     check("line with its end", line(h, 1, text, 4) == 4 && wmemcmp(text, L"cde\r#", 5) == 0);
     check("line after a tab", line(h, 2, text, 15) == 13 && wmemcmp(text, L"\tlong enough\r#", 14) == 0);
     check("line empty", line(h, 3, text, 1) == 1 && wmemcmp(text, L"\r#", 2) == 0);
-    check("line last", line(h, 4, text, 9) == 1 && wmemcmp(text, L"f#", 2) == 0);
+    minwine_own("line last", line(h, 4, text, 9) == 1 && wmemcmp(text, L"f#", 2) == 0);
     check("line none", line(h, 9, text, 9) == 0 && text[1] == L'#');
     // At the end of the memory: one unit more would fault.
     WCHAR *last = (WCHAR *)(at + 0x1000) - 3;
@@ -105,7 +119,7 @@ static void test_point(HWND h, BYTE *at) {
     SetWindowTextW(h, L"ab\r\ncde");
     LRESULT end = SendMessageW(h, EM_POSFROMCHAR, 5, 0);
     check("point of a position", end != -1 && (short)LOWORD(end) > 0 && (short)HIWORD(end) > 0);
-    check("point behind the text", SendMessageW(h, EM_POSFROMCHAR, 100, 0) == end);
+    minwine_own("point behind the text", SendMessageW(h, EM_POSFROMCHAR, 100, 0) == end);
     p->x = p->y = -7;
     SendMessageW(h, EM_POSFROMCHAR, (WPARAM)p, 5);
     check("point filled", p->x == (short)LOWORD(end) && p->y == (short)HIWORD(end));
@@ -171,7 +185,7 @@ static void test_high(HWND h, BYTE *at) {
     check("high selected text", SendMessageW(h, EM_GETSELTEXT, 0, (LPARAM)t) == 3 && wcscmp(t, L"e\rt") == 0);
     TEXTRANGEW *tr = (TEXTRANGEW *)(at + 0x440);
     *tr = (TEXTRANGEW){{4, -1}, t};
-    check("high text range", SendMessageW(h, EM_GETTEXTRANGE, 0, (LPARAM)tr) == 4 && wcscmp(t, L"two\u20ac") == 0);
+    minwine_own("high text range", SendMessageW(h, EM_GETTEXTRANGE, 0, (LPARAM)tr) == 4 && wcscmp(t, L"two\u20ac") == 0);
     FINDTEXTEXW *f = (FINDTEXTEXW *)(at + 0x460);
     wcscpy(t, L"TWO");
     *f = (FINDTEXTEXW){{0, -1}, t, {0, 0}};
@@ -182,14 +196,14 @@ static void test_high(HWND h, BYTE *at) {
     GETTEXTEX *g = (GETTEXTEX *)(at + 0x4A0);
     char *b = (char *)(at + 0x500);
     *g = (GETTEXTEX){9, GT_DEFAULT, CP_UTF8, NULL, NULL};
-    check("high get text", SendMessageW(h, EM_GETTEXTEX, (WPARAM)g, (LPARAM)b) == 7 && strcmp(b, "one\rtwo") == 0);
+    minwine_own("high get text", SendMessageW(h, EM_GETTEXTEX, (WPARAM)g, (LPARAM)b) == 7 && strcmp(b, "one\rtwo") == 0);
     SETTEXTEX *x = (SETTEXTEX *)(at + 0x4E0);
     *x = (SETTEXTEX){ST_DEFAULT, CP_UTF8};
     strcpy(b, "caf\xC3\xA9");
     check("high set text ex", SendMessageW(h, EM_SETTEXTEX, (WPARAM)x, (LPARAM)b) == 1 && holds(h, L"caf\u00e9"));
     GETTEXTLENGTHEX *l = (GETTEXTLENGTHEX *)(at + 0x4F0);
     *l = (GETTEXTLENGTHEX){GTL_NUMBYTES, CP_UTF8};
-    check("high length", SendMessageW(h, EM_GETTEXTLENGTHEX, (WPARAM)l, 0) == 5);
+    minwine_own("high length", SendMessageW(h, EM_GETTEXTLENGTHEX, (WPARAM)l, 0) == 5);
     EDITSTREAM *es = (EDITSTREAM *)(at + 0x600);
     Source *src = (Source *)(at + 0x640);
     check("high stream in", put_stream(h, es, src, "{\\rtf1 rich \\'e9\\par end}", SF_RTF, NULL) > 0 &&
@@ -219,7 +233,8 @@ static BOOL same_face(HWND h, const WCHAR *want) {
     CHARFORMAT2W f;
     memset(&f, 0x5A, sizeof f);
     f.cbSize = sizeof f;
-    return SendMessageW(h, EM_GETCHARFORMAT, 0, (LPARAM)&f) && wcscmp(f.szFaceName, want) == 0 && f.sSpacing == 0;
+    SendMessageW(h, EM_SETSEL, 0, -1);
+    return SendMessageW(h, EM_GETCHARFORMAT, SCF_SELECTION, (LPARAM)&f) && wcscmp(f.szFaceName, want) == 0 && f.sSpacing == 0;
 }
 
 static void test_face(HWND h, BYTE *at) {
@@ -254,25 +269,25 @@ static void test_gone(HWND h, BYTE *at) {
     destroy_at = EN_MSGFILTER;
     SendMessageW(h, EM_SETEVENTMASK, 0, ENM_KEYEVENTS | ENM_CHANGE | ENM_SELCHANGE);
     SendMessageW(h, WM_KEYDOWN, VK_ESCAPE, 1);
-    check("gone in a filter", destroyed == 1 && !IsWindow(h));
+    minwine_own("gone in a filter", destroyed == 1 && !IsWindow(h));
     h = make(L"RichEdit20W", parent);
     destroy_at = 0;
     SendMessageW(h, EM_SETEVENTMASK, 0, ENM_CHANGE | ENM_SELCHANGE);
     EDITSTREAM es;
     Source s;
     put_stream(h, &es, &s, "a text of some length", SF_TEXT, h);
-    check("gone in a stream", destroyed == 2 && !IsWindow(h));
+    minwine_own("gone in a stream", destroyed == 2 && !IsWindow(h));
     h = victim = make(L"RichEdit20W", parent);
     destroy_at = EN_CHANGE;
     SendMessageW(h, EM_SETEVENTMASK, 0, ENM_CHANGE | ENM_SELCHANGE);
     SendMessageW(h, EM_REPLACESEL, 0, (LPARAM)L"x");
-    check("gone in a change", destroyed == 3 && !IsWindow(h));
+    minwine_own("gone in a change", destroyed == 3 && !IsWindow(h));
     h = victim = make(L"RichEdit20W", parent);
     destroy_at = EN_SELCHANGE;
     SendMessageW(h, WM_SETTEXT, 0, (LPARAM)L"abc");
     SendMessageW(h, EM_SETEVENTMASK, 0, ENM_SELCHANGE);
     SendMessageW(h, EM_SETSEL, 1, 2);
-    check("gone in a selection", destroyed == 4 && !IsWindow(h));
+    minwine_own("gone in a selection", destroyed == 4 && !IsWindow(h));
     destroy_at = 0;
 }
 

@@ -4,7 +4,9 @@
 // M11, self-checking (P13, D1316): the hook functions older than
 // SetWindowsHookEx, and CallMsgFilter. Which chain CallMsgFilter calls first,
 // and that the second is skipped, is Microsoft Learn's; that SetWindowsHook
-// hooks the calling thread, and what UnhookWindowsHook answers, is inferred.
+// hooks the calling thread, and returns NULL for its first hook of a type, is
+// native run r2's (52106714478, D1419). The error codes are inferred: that run
+// has others than minwine had, but does not show them.
 #include "m11_b_p13.h"
 
 static int got, sys, msgs, sys_answer, seen_code;
@@ -44,23 +46,24 @@ static DWORD WINAPI other(void *unused) {
 
 int main(void) {
     HHOOK a = SetWindowsHookW(WH_GETMESSAGE, on_get);
-    check("set", a != NULL);
+    check("first-is-null", a == NULL);
     is("called", pump(), 1);
     HHOOK b = SetWindowsHookA(WH_GETMESSAGE, on_get_too);
+    check("second-is-not", b != NULL);
     is("both", pump(), 101);
     HANDLE t = CreateThread(NULL, 0, other, NULL, 0, NULL);
     DWORD v = 0;
     WaitForSingleObject(t, 10000), GetExitCodeThread(t, &v), CloseHandle(t);
     check("this-thread-only", v == 1);
-    check("unhook-other-type", !UnhookWindowsHook(WH_CBT, on_get) && GetLastError() == ERROR_INVALID_HOOK_HANDLE);
+    minwine_own("unhook-other-type", !UnhookWindowsHook(WH_CBT, on_get) && GetLastError() == ERROR_HOOK_NOT_INSTALLED);
     check("unhook", UnhookWindowsHook(WH_GETMESSAGE, on_get));
     is("one-left", pump(), 100);
-    check("unhook-again", !UnhookWindowsHook(WH_GETMESSAGE, on_get) && GetLastError() == ERROR_INVALID_HOOK_HANDLE);
+    minwine_own("unhook-again", !UnhookWindowsHook(WH_GETMESSAGE, on_get) && GetLastError() == ERROR_HOOK_NOT_INSTALLED);
     check("handle-gone", !UnhookWindowsHookEx(a));
     check("unhook-by-handle", UnhookWindowsHookEx(b) && !UnhookWindowsHook(WH_GETMESSAGE, on_get_too));
     is("none-left", pump(), 0);
-    check("null-procedure", !SetWindowsHookW(WH_GETMESSAGE, NULL) && GetLastError() == ERROR_INVALID_FILTER_PROC);
-    check("bad-type", !SetWindowsHookW(99, on_get) && GetLastError() == ERROR_INVALID_HOOK_FILTER);
+    minwine_own("null-procedure", !SetWindowsHookW(WH_GETMESSAGE, NULL) && GetLastError() == ERROR_INVALID_FILTER_PROC);
+    minwine_own("bad-type", !SetWindowsHookW(99, on_get) && GetLastError() == ERROR_INVALID_HOOK_FILTER);
     // The same procedure twice: one goes at a time.
     SetWindowsHookW(WH_GETMESSAGE, on_get), SetWindowsHookW(WH_GETMESSAGE, on_get);
     is("twice", pump(), 2);

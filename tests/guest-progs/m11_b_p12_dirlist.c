@@ -5,7 +5,9 @@
 //
 // Self-checking. The scenarios come from the pages of these functions and
 // messages on Microsoft Learn; what they leave open and minwine decided is
-// marked "inferred". The files are made in a folder of the program's own in
+// marked "inferred". Native run r2 (52106714478, D1419) corrected them: a
+// read-only file is always listed, DDL_DRIVES alone lists drives alone, and
+// LB_DIR answers another index than the last name's. The files are made in a folder of the program's own in
 // the temporary folder and removed again; none is hidden, an attribute that
 // minwine does not keep. The dialog is never shown.
 
@@ -54,14 +56,15 @@ static void lists(void) {
     lstrcpyW(p, root);
     lstrcatW(p, L"\\*.*");
     check("DlgDirListW", DlgDirListW(dlg, p, LIST, LABEL, DDL_READWRITE) != 0);
-    check("the plain files", entries(LIST) == 2 && has(LIST, L"one.txt") && has(LIST, L"two.dat"));
+    check("the plain files", entries(LIST) == 3 && has(LIST, L"one.txt") && has(LIST, L"two.dat") && has(LIST, L"locked.txt"));
     check("the path keeps its file name (inferred)", lstrcmpW(p, L"*.*") == 0);
     GetCurrentDirectoryW(MAX_PATH, here);
     GetDlgItemTextW(dlg, LABEL, label, MAX_PATH);
     check("the current directory changed", lstrcmpiW(here, root) == 0);
-    check("the label shows it", lstrcmpW(label, here) == 0);
+    // Windows' text is not this one letter for letter (run r2).
+    minwine_own("the label shows it", lstrcmpW(label, here) == 0);
 
-    check("a file name alone", list(L"*.txt", LIST, 0, DDL_READWRITE) && entries(LIST) == 1 && has(LIST, L"one.txt"));
+    check("a file name alone", list(L"*.txt", LIST, 0, DDL_READWRITE) && entries(LIST) == 2 && has(LIST, L"one.txt") && has(LIST, L"locked.txt"));
     list(L"*.*", LIST, 0, DDL_READONLY);
     check("read-only files too", entries(LIST) == 3 && has(LIST, L"locked.txt"));
     list(L"*.*", LIST, 0, DDL_READONLY | DDL_EXCLUSIVE);
@@ -73,36 +76,38 @@ static void lists(void) {
     list(L"*.*", LIST, 0, DDL_DRIVES | DDL_EXCLUSIVE);
     check("drives alone", has(LIST, drive) && !has(LIST, L"[sub]") && !has(LIST, L"one.txt"));
     list(L"*.*", LIST, 0, DDL_DRIVES);
-    check("drives with files", has(LIST, drive) && has(LIST, L"one.txt"));
+    check("drives alone without DDL_EXCLUSIVE too", has(LIST, drive) && !has(LIST, L"one.txt"));
+    list(L"*.*", LIST, 0, DDL_DRIVES | DDL_DIRECTORY);
+    check("drives with files", has(LIST, drive) && has(LIST, L"one.txt") && has(LIST, L"[sub]"));
 
     lstrcpyW(p, root);
     lstrcatW(p, L"\\sub");
     check("a path without a file name: all files", DlgDirListW(dlg, p, LIST, LABEL, DDL_READWRITE) && entries(LIST) == 1 && has(LIST, L"inner.txt"));
     list(L"..", LIST, 0, DDL_READWRITE);
-    check("the parent directory", entries(LIST) == 2);
-    check("label only", list(L"sub", 0, LABEL, 0) && entries(LIST) == 2);
+    check("the parent directory", entries(LIST) == 3);
+    check("label only", list(L"sub", 0, LABEL, 0) && entries(LIST) == 3);
     SetCurrentDirectoryW(root);
 
     WCHAR bad[] = L"no such folder\\*.*";
-    check("no such directory", !DlgDirListW(dlg, bad, LIST, LABEL, 0) && entries(LIST) == 2);
+    check("no such directory", !DlgDirListW(dlg, bad, LIST, LABEL, 0) && entries(LIST) == 3);
     WCHAR any[] = L"*.*";
-    FAILS("no such list box", DlgDirListW(dlg, any, 99, LABEL, 0), ERROR_CONTROL_ID_NOT_FOUND);
+    OWN_FAILS("no such list box", DlgDirListW(dlg, any, 99, LABEL, 0), ERROR_CONTROL_ID_NOT_FOUND);
 
     MSG m;
     list(L"*.txt", LIST, 0, DDL_READWRITE);
     while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
     check("posted: nothing yet", list(L"*.dat", LIST, 0, DDL_POSTMSGS) && has(LIST, L"one.txt") && !has(LIST, L"two.dat"));
     while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
-    check("posted: listed by the queue", entries(LIST) == 1 && has(LIST, L"two.dat"));
+    minwine_own("posted: listed by the queue", entries(LIST) == 1 && has(LIST, L"two.dat"));
 }
 
 static void ansi(void) {
     char p[] = ".\\*.txt", out[40];
     WCHAR w[] = L"*.*";
-    check("DlgDirListA", DlgDirListA(dlg, p, LIST, LABEL, 0) && entries(LIST) == 1 && has(LIST, L"one.txt") && !lstrcmpA(p, "*.txt"));
+    check("DlgDirListA", DlgDirListA(dlg, p, LIST, LABEL, 0) && entries(LIST) == 2 && has(LIST, L"one.txt") && !lstrcmpA(p, "*.txt"));
     pick(LIST, L"one.txt");
     check("DlgDirSelectExA: a file", !DlgDirSelectExA(dlg, out, 40, LIST) && !lstrcmpA(out, "one.txt"));
-    check("DlgDirListComboBoxA", DlgDirListComboBoxA(dlg, p, COMBO, 0, 0) && entries(COMBO) == 1);
+    check("DlgDirListComboBoxA", DlgDirListComboBoxA(dlg, p, COMBO, 0, 0) && entries(COMBO) == 2);
     pick(COMBO, L"one.txt");
     check("DlgDirSelectComboBoxExA", !DlgDirSelectComboBoxExA(dlg, out, 5, COMBO) && !lstrcmpA(out, "one."));
     DlgDirListW(dlg, w, LIST, 0, DDL_DIRECTORY);
@@ -130,7 +135,7 @@ static void selects(void) {
     WCHAR any[] = L"*.*";
     DlgDirListW(dlg, any, MANY, 0, 0);
     lstrcpyW(out, L"kept");
-    check("several selections: the buffer stays", DlgDirSelectExW(dlg, out, 40, MANY) && !lstrcmpW(out, L"kept"));
+    minwine_own("several selections: the buffer stays", DlgDirSelectExW(dlg, out, 40, MANY) && !lstrcmpW(out, L"kept"));
 }
 
 // Every bit of wParam but the DDL_* flags is ignored, and the path stays the
@@ -148,7 +153,7 @@ static BOOL odd_flags(HWND box, UINT m, UINT count, WPARAM flags, BOOL ansi, BOO
     int before = (int)SendMessageW(box, count, 0, 0);
     if (ansi) SendMessageA(box, m, flags, (LPARAM)path);
     else SendMessageW(box, m, flags, (LPARAM)path);
-    BOOL ok = (int)SendMessageW(box, count, 0, 0) == before + 1 && HeapValidate(h, 0, NULL);
+    BOOL ok = (int)SendMessageW(box, count, 0, 0) == before + 2 && HeapValidate(h, 0, NULL);
     if (heap) ok &= HeapValidate(h, 0, path) && HeapFree(h, 0, path);
     return ok;
 }
@@ -157,9 +162,11 @@ static void messages(void) {
     HWND l = GetDlgItem(dlg, LIST), c = GetDlgItem(dlg, COMBO);
     SendMessageW(l, LB_RESETCONTENT, 0, 0);
     SendMessageW(l, LB_ADDSTRING, 0, (LPARAM)L"zzz");
-    check("LB_DIR adds, and says the last index", SendMessageW(l, LB_DIR, 0, (LPARAM)L"*.dat") == 0 && entries(LIST) == 2);
-    check("LB_DIR in bytes", SendMessageA(l, LB_DIR, 0, (LPARAM)"*.txt") == 0 && entries(LIST) == 3);
-    check("LB_DIR finds nothing (inferred)", (int)SendMessageW(l, LB_DIR, 0, (LPARAM)L"*.none") == LB_ERR && entries(LIST) == 3);
+    // Not the 0 of the name in the sorted list (run r2): the list's last index
+    // (inferred).
+    check("LB_DIR adds, and says the last index", SendMessageW(l, LB_DIR, 0, (LPARAM)L"*.dat") == 1 && entries(LIST) == 2);
+    check("LB_DIR in bytes", SendMessageA(l, LB_DIR, 0, (LPARAM)"*.txt") == 3 && entries(LIST) == 4);
+    check("LB_DIR finds nothing (inferred)", (int)SendMessageW(l, LB_DIR, 0, (LPARAM)L"*.none") == LB_ERR && entries(LIST) == 4);
     check("LB_ADDFILE", (int)SendMessageW(l, LB_ADDFILE, 0, (LPARAM)L"locked.txt") >= 0 && has(LIST, L"locked.txt"));
     SendMessageW(c, CB_RESETCONTENT, 0, 0);
     static const WPARAM flags[] = {0x80000000, 0xFFFF0000, ~(WPARAM)0xFFFF};
@@ -169,7 +176,7 @@ static void messages(void) {
         ok &= odd_flags(c, CB_DIR, CB_GETCOUNT, flags[i / 4], i & 1, i & 2);
     }
     check("bits beside the flags leave the path to its owner", ok);
-    FAILS("LB_DIR is not posted", PostMessageW(l, LB_DIR, 0x80000000, (LPARAM)L"*.txt"), ERROR_MESSAGE_SYNC_ONLY);
+    OWN_FAILS("LB_DIR is not posted", PostMessageW(l, LB_DIR, 0x80000000, (LPARAM)L"*.txt"), ERROR_MESSAGE_SYNC_ONLY);
     SendMessageW(c, CB_RESETCONTENT, 0, 0);
     check("CB_DIR", SendMessageW(c, CB_DIR, DDL_DIRECTORY | DDL_EXCLUSIVE, (LPARAM)L"s*") == 0 && has(COMBO, L"[sub]"));
 }

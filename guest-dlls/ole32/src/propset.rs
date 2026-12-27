@@ -24,7 +24,7 @@ use ole_core::doc;
 use ole_core::names::{self, FMTID_DOC_SUMMARY, FMTID_USER_DEFINED};
 use ole_core::propset::{
     CP_UNICODE, Dictionary, PID_BEHAVIOR, PID_CODEPAGE, PID_DICTIONARY, PID_FIRST_USABLE, PID_ILLEGAL, PID_LOCALE,
-    Section, Set, UNSUPPORTED, Value, vt,
+    PID_MAX_READONLY, Section, Set, UNSUPPORTED, Value, is_usable, vt,
 };
 
 use core::cell::RefCell;
@@ -45,9 +45,9 @@ const PRSPEC_LPWSTR: u32 = 0;
 const PRSPEC_PROPID: u32 = 1;
 
 /// The most bytes of a property set. Learn (`WriteMultiple`) says 1 MB; run
-/// r1 shows that 4 KB more are taken and 4 MB are not. What is in between is
-/// not known.
-const MAX_SET: usize = 4 << 20;
+/// r2 shows that a value of 1.5 MB is taken and one of 2 MB is not. That the
+/// limit is 2 MB with everything is inferred.
+const MAX_SET: usize = 2 << 20;
 
 /// The stream of a set in a storage of its own ([MS-OLEPS] 2.25).
 const CONTENTS: &str = "CONTENTS";
@@ -310,12 +310,11 @@ fn good_name(n: &[u16]) -> Result<(), u32> {
 }
 
 /// The number from which a property with a new name gets its own
-/// (`propidNameFirst`; run r1's errors). `PID_ILLEGAL` is taken: that it means
-/// any number is inferred.
+/// (`propidNameFirst`; the errors of runs r1 and r2). The read-only numbers are
+/// refused (that all of them are is inferred), those above them are not.
 fn first_number(first: u32) -> Result<u32, u32> {
     match first {
-        PID_ILLEGAL => Ok(PID_FIRST_USABLE),
-        PID_LOCALE.. => Err(UNSUPPORTED),
+        PID_LOCALE..=PID_MAX_READONLY => Err(UNSUPPORTED),
         PID_FIRST_USABLE.. => Ok(first),
         _ => Err(hr::STG_E_INVALIDPARAMETER),
     }
@@ -450,7 +449,13 @@ interface! {
                             Some(id) => id,
                             None => {
                                 good_name(n)?;
-                                let id = c.free_id(first_number(first)?).ok_or(hr::STG_E_INVALIDPARAMETER)?;
+                                // From PID_ILLEGAL on there is no number: the
+                                // value is passed over, as one for that number
+                                // is (run r2 finds nothing under the name).
+                                let id = match first_number(first)? {
+                                    PID_ILLEGAL => PID_ILLEGAL,
+                                    first => c.free_id(first).ok_or(hr::STG_E_INVALIDPARAMETER)?,
+                                };
                                 c.set_name(&HEAP, id, n)?;
                                 id
                             }
@@ -471,7 +476,7 @@ interface! {
                 }
                 s.change(|c| {
                 for (i, id, v) in values {
-                    if id == PID_DICTIONARY || id == PID_CODEPAGE || id >= PID_LOCALE {
+                    if !is_usable(id) {
                         set_special(c, id, &v)?;
                         continue;
                     }
@@ -512,7 +517,7 @@ interface! {
                             None => continue,
                         },
                     };
-                    if !(PID_FIRST_USABLE..PID_LOCALE).contains(&id) {
+                    if !is_usable(id) {
                         return Err(hr::STG_E_INVALIDPARAMETER);
                     }
                     if let Some(o) = c.remove(id) {
@@ -561,7 +566,7 @@ interface! {
             for i in 0..n as usize {
                 let p = nt_types::wide(from.get(i));
                 let id = ids.get(i);
-                if p == 0 || !(PID_FIRST_USABLE..PID_LOCALE).contains(&id) {
+                if p == 0 || !is_usable(id) {
                     return Err(hr::STG_E_INVALIDPARAMETER);
                 }
                 let name = text(p)?;

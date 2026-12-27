@@ -3,10 +3,12 @@
 //! ([`sel::UPDATE`]) and shows it instead of what the window draws.
 //!
 //! Learn's rules, and where it says nothing (inferred): an unknown flag, a
-//! blend function other than AC_SRC_OVER, ULW_ALPHA without one, a size
-//! without a source and AC_SRC_ALPHA with a source that has no alpha channel
-//! are ERROR_INVALID_PARAMETER; a source with no flag is opaque; without a
-//! source the window keeps its picture, and takes a new constant alpha.
+//! blend function other than AC_SRC_OVER, ULW_ALPHA without one and a size
+//! without a source are ERROR_INVALID_PARAMETER (native run r2 confirmed it for
+//! the flag and answers otherwise for the last two, D1419); a source with no
+//! flag is opaque; without a source the window keeps its picture, and takes a
+//! new constant alpha. AC_SRC_ALPHA with a source that has no alpha channel is
+//! taken, as Windows does (the same run), and shows the source as it is.
 
 use crate::ptr::{self, GuestPtr};
 use crate::{call_e, geometry, mask, query::fail};
@@ -138,10 +140,7 @@ fn update(hwnd: u64, u: &Update) -> Result<(), u32> {
     {
         return Err(ERROR_INVALID_PARAMETER);
     }
-    let per_pixel = u.src != 0 && blend.is_some_and(|b| b.format & AC_SRC_ALPHA != 0);
-    if per_pixel && !has_alpha(u.src) {
-        return Err(ERROR_INVALID_PARAMETER);
-    }
+    let per_pixel = u.src != 0 && blend.is_some_and(|b| b.format & AC_SRC_ALPHA != 0) && has_alpha(u.src);
     let told = |v: (u64, u32)| if v.1 == 0 { Ok(()) } else { Err(v.1) };
     told(call_e(op::SHAPE, &[sel::UPDATE, hwnd, 0, 0, 0, sel::UPDATE_CHECK, 0, 0]))?;
     let mut r = Rect::default();

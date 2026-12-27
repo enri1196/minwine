@@ -136,30 +136,18 @@ pub extern "system" fn RealChildWindowFromPoint(parent: SPtr, pt: u64) -> u64 {
 
 // ------------------------------------------------------------ words
 
-/// The 16-bit window values behind negative indexes: GWW_HINSTANCE,
-/// GWW_HWNDPARENT and GWW_ID.
-fn word_index(index: i32) -> bool {
-    index >= 0 || matches!(index, -6 | -8 | -12)
-}
-
 fn window_word(hwnd: u64, index: i32, set: bool, value: u16) -> u16 {
-    if !word_index(index) {
+    // No word of the identifier behind -12 (native run r2, D1419), nor of the
+    // instance and the parent, 16-bit Windows' other ones (inferred).
+    if index < 0 {
         fail(if valid(hwnd) { ERROR_INVALID_INDEX } else { ERROR_INVALID_WINDOW_HANDLE });
         return 0;
     }
-    let width = if index >= 0 { 2 } else { crate::ptr_width(index) };
-    // A whole value takes the word in its low half (inferred).
-    let value = if set && index < 0 {
-        crate::long(hwnd, index, false, 0, width, false) & !0xFFFF | u64::from(value)
-    } else {
-        u64::from(value)
-    };
-    crate::long(hwnd, index, set, value, width, false) as u16
+    crate::long(hwnd, index, set, u64::from(value), 2, false) as u16
 }
 
 /// `WORD GetWindowWord(HWND hWnd, int nIndex)`: 16 bits of the extra window
-/// memory at a byte offset, or the low word of the instance (-6), the parent
-/// (-8) or the identifier (-12).
+/// memory at a byte offset.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetWindowWord(hwnd: SPtr, index: i32) -> u16 {
     window_word(wide_s(hwnd), index, false, 0)

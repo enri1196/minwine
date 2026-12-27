@@ -8,8 +8,8 @@
 //
 // Native run r1 (51923981536) went as far as "priority" and was stopped after
 // its time: a commit waits there for as long as a priority opening lasts, and
-// this program made both on one thread (D1403). What comes after that has not
-// been seen on Windows.
+// this program made both on one thread (D1403). Native run r2 (52106714478,
+// D1419) went to the end.
 //
 // The lines that say "minwine's own" fail there. Windows leaves a byte array
 // in a state between two when a write fails, and changes the array before the
@@ -384,13 +384,13 @@ static void files(void) {
     check("converted", holds(s, L"CONTENTS", "a letter", 8) && elements(s) == 1);
     DROP(s);
 
-    // Into a storage of its own: only without the storages.
+    // Into a storage of its own: not without the storages either.
     StgCreateDocfile(path, NEW, 0, &s);
     make_old(s);
     IStorage_CreateStorage(s, L"Own", RW, 0, 0, &a);
     result("copy-into-own", IStorage_CopyTo(s, 0, NULL, NULL, a), STG_E_ACCESSDENIED);
-    result("copy-streams-into-own", IStorage_CopyTo(s, 1, &no_storages, NULL, a), S_OK);
-    check("copied", is_old(a));
+    result("copy-streams-into-own", IStorage_CopyTo(s, 1, &no_storages, NULL, a), STG_E_ACCESSDENIED);
+    check("nothing copied", !elements(a));
     DROP(a);
 
     // A direct storage goes to another file; the first one stays as it is.

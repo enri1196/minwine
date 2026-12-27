@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1419
 - **Superseded by:** —
 
 gdi32 has metafiles since P11 (D1312, D1313), so ole32 uses them wherever

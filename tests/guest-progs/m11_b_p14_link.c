@@ -10,7 +10,11 @@
 // the link; it ended at IOleLink::SetSourceMoniker with a NULL for the class,
 // which is a REFCLSID and Windows does not survive. The runner's temporary
 // directory had a short name, so no name of a file is confirmed. A name that
-// is given to a link while its source runs binds it.
+// is given to a link while its source runs binds it. Native run r2
+// (52106714478, D1419) had the long names and confirms the rest, but for the
+// lines marked "minwine's own": Windows makes something that is no link of a
+// file whose class nobody registered (it has a packager), so nothing that
+// follows it in `creating` is confirmed.
 #include "m11_b_p14_source.h"
 
 // `CLSID_StdOleLink`, which the headers do not have.
@@ -140,7 +144,7 @@ static void link(void) {
     // The source gets another name, and closes.
     CreateFileMoniker(other_name, &m);
     result("rename source", IOleAdviseHolder_SendOnRename(s.ole_sinks, m), S_OK);
-    check("rename arrives", e.renames == 1);
+    check("the rename does not arrive", !e.renames);
     check("the link has the new name", named(l, other_name));
     DROP(m);
     result("close source", IOleAdviseHolder_SendOnClose(s.ole_sinks), S_OK);
@@ -223,13 +227,14 @@ static void creating(void) {
     DWORD advf = 0, number = 0, reg;
     IStorage *st = memory_storage();
     source_start(&s, DIB, 30);
-    result("draw a source that is not there", OleCreateLink(near_source, &IID_IOleLink, OLERENDER_DRAW, NULL, NULL, st, (void **)&l), MK_E_CANTOPENFILE);
+    result("draw a source that is not there", OleCreateLink(near_source, &IID_IOleLink, OLERENDER_DRAW, NULL, NULL, st, (void **)&l), OLE_E_CANT_BINDTOSOURCE);
     result("link to no moniker", OleCreateLink(NULL, &IID_IOleLink, OLERENDER_DRAW, NULL, NULL, st, (void **)&l), E_INVALIDARG);
     DROP(st);
     reg = announce((IUnknown *)&s.data, near_source);
     st = memory_storage();
     result("draw a source", OleCreateLink(near_source, &IID_IOleLink, OLERENDER_DRAW, NULL, NULL, st, (void **)&l), S_OK);
-    check("the source's picture", picture(l) == 30 && s.refs == 2);
+    // Windows had another picture or kept a reference; which is not known.
+    check("the source's picture (minwine's own)", picture(l) == 30 && s.refs == 2);
     DROP(l);
     DROP(st);
     st = memory_storage();
@@ -241,7 +246,7 @@ static void creating(void) {
     recolour(&s, 35);
     check("its sink hears", e.colour == 35);
     DROP(l);
-    check("it is let go", s.refs == 2 && e.refs == 1);
+    check("it is let go (minwine's own)", s.refs == 2 && e.refs == 1);
     DROP(st);
     IRunningObjectTable_Revoke(rot, reg);
 
@@ -251,7 +256,12 @@ static void creating(void) {
     StgCreateDocfile(source_name, STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, &file);
     WriteClassStg(file, &class_source);
     DROP(file);
-    result("link to a file", OleCreateLinkToFile(source_name, &IID_IOleLink, OLERENDER_NONE, NULL, NULL, st, (void **)&l), S_OK);
+    result("link to a file (minwine's own)", OleCreateLinkToFile(source_name, &IID_IOleLink, OLERENDER_NONE, NULL, NULL, st, (void **)&l), S_OK);
+    if (!l) {
+        DROP(st);
+        source_end(&s);
+        return;
+    }
     IOleObject *o = NULL;
     CLSID c;
     IOleLink_QueryInterface(l, &IID_IOleObject, (void **)&o);
@@ -270,6 +280,7 @@ static void creating(void) {
 
     // From data: the moniker, then the class.
     s.offers = DIB;
+    s.lists = 1;
     st = memory_storage();
     result("no link in data", OleCreateLinkFromData(&s.data, &IID_IOleLink, OLERENDER_DRAW, NULL, NULL, st, (void **)&l), DV_E_FORMATETC);
     s.offers = DIB | LINKED;
@@ -327,18 +338,18 @@ static void nested_binds(void) {
     IOleLink_QueryInterface(l, &IID_IOleObject, (void **)&o);
     nosy = l, nested = E_FAIL;
     result("bind", IOleLink_BindToSource(l, 0, NULL), S_OK);
-    result("bind inside it", nested, S_OK);
-    check("one connection is left", heard == 2 && unheard == 1 && site.locks == 1 && OleIsRunning(o));
+    result("bind inside it", nested, E_FAIL);
+    check("one connection", heard - unheard == 1 && site.locks == 1 && OleIsRunning(o));
     result("unbind", IOleLink_UnbindSource(l), S_OK);
     check("none is left", heard == unheard && s.advised == s.unadvised && site.locks == 0 && s.refs == 2);
 
     // The link gets another source while it is bound to this one.
     CreateFileMoniker(other_name, &other);
     nosy = l, nosy_moniker = other, nested = E_FAIL, heard = unheard = 0;
-    result("another source meanwhile (inferred)", IOleLink_BindToSource(l, 0, NULL), E_UNEXPECTED);
+    result("another source meanwhile", IOleLink_BindToSource(l, 0, NULL), MK_E_NOOBJECT);
     result("given inside it", nested, S_OK);
     check("the other source stays", named(l, other_name) && !OleIsRunning(o));
-    check("nothing is left of the first", heard == 1 && unheard == 1 && s.advised == s.unadvised && site.locks == 0 && s.refs == 2);
+    check("nothing is left of the first (minwine's own)", heard == 1 && unheard == 1 && s.advised == s.unadvised && site.locks == 0 && s.refs == 2);
     nosy_moniker = NULL;
     DROP(other);
     DROP(o);

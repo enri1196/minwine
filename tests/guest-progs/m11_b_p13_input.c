@@ -3,8 +3,11 @@
 //
 // M11, D1317, self-checking (D49, oracle = no): GetMouseMovePointsEx and
 // BlockInput with moves the program injects into its own window, by Microsoft
-// Learn's pages. "observe" lines show what Learn leaves open. It injects
-// nothing unless its own window has the foreground.
+// Learn's pages and native run r2 (D1419). "observe" lines show what neither
+// settles. It injects nothing unless its own window has the foreground.
+//
+// Windows Server's runner, which has no mouse, finds no point of the history,
+// although the window saw the moves: the program takes that on a server.
 #define _WIN32_WINNT 0x0A00
 #include "m11_b_p13.h"
 
@@ -56,7 +59,14 @@ int main(void) {
     GetCursorPos(&p);
     printf("observe the last point: %ld %ld from the one asked for\n", p.x - o.x - 40, p.y - o.y - 4);
     MOUSEMOVEPOINT at = {p.x & 0xFFFF, p.y & 0xFFFF, 0, 0}, out[64];
+    SetLastError(0);
     int n = GetMouseMovePointsEx(sizeof at, &at, out, 64, GMMP_USE_DISPLAY_POINTS);
+    OSVERSIONINFOEXW server = {sizeof server, .wProductType = VER_NT_WORKSTATION};
+    if (n == -1 && GetLastError() == ERROR_POINT_NOT_FOUND &&
+        !VerifyVersionInfoW(&server, VER_PRODUCT_TYPE, VerSetConditionMask(0, VER_PRODUCT_TYPE, VER_EQUAL))) {
+        printf("observe: this server has no history of the mouse\n");
+        goto block;
+    }
     check("the history has the moves", n >= 5 && n <= 64);
     check("the given point first", n > 0 && out[0].x == at.x && out[0].y == at.y);
     int walked = n >= 5, timed = n >= 5, i = 0;
@@ -79,6 +89,7 @@ int main(void) {
     int back = (int)((long long)out[0].x * cx / 65536) + left;
     check("in high resolution too", n == 1 && back >= p.x - 1 && back <= p.x + 1);
 
+block:
     SetLastError(0);
     int blocked = BlockInput(TRUE);
     printf("observe BlockInput: %d, error %lu\n", blocked, blocked ? 0 : GetLastError());
@@ -88,7 +99,8 @@ int main(void) {
         HANDLE t = CreateThread(NULL, 0, elsewhere, r, 0, NULL);
         WaitForSingleObject(t, 10000), CloseHandle(t);
         is("another thread can't unblock", r[0], 0);
-        printf("observe its error: %d; its SendInput %d, error %d\n", r[1], r[2], r[3]);
+        check("which sets no error", !r[1]);
+        check("its SendInput says that all went in", r[2] == 1 && !r[3]);
         run_for(50, NULL);
         GetCursorPos(&p);
         check("nor move the mouse", p.x != o.x + 90 || p.y != o.y + 90);

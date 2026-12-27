@@ -32,7 +32,7 @@ pub const M_ACTIVATE: u64 = 1;
 pub const M_RELEASE: u64 = 2;
 pub const M_QI: u64 = 3;
 pub const M_CF_CREATE: u64 = 4;
-pub const M_CF_LOCK: u64 = 5;
+// 5 was `IClassFactory::LockServer`.
 pub const M_READ: u64 = 6;
 pub const M_WRITE: u64 = 7;
 pub const M_SEEK: u64 = 8;
@@ -51,7 +51,6 @@ pub const M_CALLBACK: u64 = 16;
 pub fn slot_of(method: u64) -> Option<([u8; 16], u16)> {
     let (iid, slot) = match method {
         M_CF_CREATE => (IID_ICLASSFACTORY, 3),
-        M_CF_LOCK => (IID_ICLASSFACTORY, 4),
         M_READ => (IID_ISTREAM, 3),
         M_WRITE => (IID_ISTREAM, 4),
         M_SEEK => (IID_ISTREAM, 5),
@@ -709,9 +708,9 @@ pub extern "system" fn CoDecodeProxy(pid: u32, address: u64, out: Ptr) -> u32 {
     hr::S_OK
 }
 
-/// Whether `CoMarshalInterface` can marshal `obj` as `iid`.
+/// Whether `CoMarshalInterface` can marshal the interface `iid` of `obj`, if
+/// the object has it: that is not asked (native run r2).
 pub fn can_marshal(obj: u64, iid: &[u8; 16]) -> Result<(), u32> {
-    base::release(base::qi(obj, iid)?);
     if proxy_base(obj).is_some() || in_subset(iid) {
         return Ok(());
     }
@@ -1013,9 +1012,11 @@ extern "system" fn c_create(this: Ptr, outer: Ptr, iid: Ptr, out: Ptr) -> u32 {
         Err(e) => e,
     }
 }
-extern "system" fn c_lock(this: Ptr, lock_: u32) -> u32 {
-    let this = nt_types::wide(this);
-    invoke_hr(this - px::CF, M_CF_LOCK, &[u64::from(lock_)])
+/// Answered by the proxy: in native run r2 no message filter of the class
+/// object's thread was asked, and the answer was `S_OK`. That the class object
+/// never hears of it is inferred.
+extern "system" fn c_lock(_this: Ptr, _lock: u32) -> u32 {
+    hr::S_OK
 }
 
 // IStream: the caller's buffers are passed through (one process).
@@ -1449,9 +1450,6 @@ pub fn dispatch(r: u64) -> u32 {
             let res = if in_subset(&iid) { marshal_into_record(r, out, &iid) } else { hr::REGDB_E_IIDNOTREG };
             base::release(out);
             res
-        }),
-        M_CF_LOCK => with(&IID_ICLASSFACTORY, &|f| {
-            guarded(f, method_of(f, |v| field!(v, IClassFactoryVtbl.lock_server)), &[a(0)])
         }),
         M_READ => with(&IID_ISEQUENTIALSTREAM, &|i| {
             guarded(i, method_of(i, |v| field!(v, ISequentialStreamVtbl.read)), &[a(0), a(1), a(2)])

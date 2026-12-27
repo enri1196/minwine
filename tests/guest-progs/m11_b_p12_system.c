@@ -6,7 +6,9 @@
 // Self-checking. The scenarios come from the functions' pages on Microsoft
 // Learn: who gets a broadcast, what a query's answers do, which registration a
 // handle ends, sizes and errors of the object functions. Codes that Learn does
-// not name are inferred.
+// not name are inferred. Native run r2 (52106714478, D1419) answered some of
+// them otherwise: those are marked as minwine's own, for its desktop had other
+// programs' windows, which get a broadcast and answer it too.
 
 #include "m11_b_p12.h"
 
@@ -46,6 +48,12 @@ static void pump(void) {
     while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
 }
 
+// Runs the messages until a power setting's value came, or for two seconds: on
+// Windows it comes when it comes (run r2).
+static void pump_power(void) {
+    for (int i = 0; i < 200 && !power.count; i++, Sleep(10)) pump();
+}
+
 static BOOL counts(int a, int b) {
     BOOL ok = got_first == a && got_second == b;
     got_first = got_second = 0;
@@ -54,13 +62,15 @@ static BOOL counts(int a, int b) {
 
 static void broadcasts(void) {
     DWORD to = BSM_APPLICATIONS;
+#ifdef _WIN64
     BSMINFO info = {sizeof info};
+#endif
     HWND child = CreateWindowExW(0, L"P12System", L"", WS_CHILD, 0, 0, 1, 1, first, NULL, NULL, NULL);
     answer = TRUE;
-    check("sent", BroadcastSystemMessageW(0, &to, message, 11, 22) > 0 && counts(1, 1));
+    minwine_own("sent", BroadcastSystemMessageW(0, &to, message, 11, 22) > 0 && counts(1, 1));
     check("applications got it", to == BSM_APPLICATIONS);
     to = BSM_ALLCOMPONENTS;
-    check("to all components", BroadcastSystemMessageA(BSF_NOHANG, &to, message, 11, 22) > 0 && counts(1, 1) && (to & BSM_APPLICATIONS));
+    minwine_own("to all components", BroadcastSystemMessageA(BSF_NOHANG, &to, message, 11, 22) > 0 && counts(1, 1) && (to & BSM_APPLICATIONS));
     check("no list of recipients", BroadcastSystemMessageExA(BSF_FORCEIFHUNG, NULL, message, 11, 22, NULL) > 0 && counts(1, 1));
     to = BSM_APPLICATIONS;
     check("posted", BroadcastSystemMessageW(BSF_POSTMESSAGE, &to, message, 11, 22) > 0 && counts(0, 0));
@@ -72,22 +82,34 @@ static void broadcasts(void) {
 
     // first is behind second in z-order, so second is asked before it.
     SetWindowPos(second, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    check("query, all agree", BroadcastSystemMessageExW(BSF_QUERY | BSF_NOHANG, &to, message, 11, 22, &info) > 0);
+    // With a BSMINFO the 32-bit call ended the program on Windows (0xC0000409,
+    // run r2): only the 64-bit program makes it.
+#ifdef _WIN64
+    minwine_own("query, all agree", BroadcastSystemMessageExW(BSF_QUERY | BSF_NOHANG, &to, message, 11, 22, &info) > 0);
+#else
+    BroadcastSystemMessageW(BSF_QUERY | BSF_NOHANG, &to, message, 11, 22);
+#endif
     counts(0, 0);
     answer = BROADCAST_QUERY_DENY;
     to = BSM_APPLICATIONS;
+#ifdef _WIN64
     check("query, denied", BroadcastSystemMessageExW(BSF_QUERY, &to, message, 11, 22, &info) == 0);
-    check("the denying window is told", info.hwnd == second && counts(0, 1));
+    minwine_own("the denying window is told", info.hwnd == second && counts(0, 1));
+#endif
     long(WINAPI * plain)(DWORD, DWORD *, UINT, WPARAM, LPARAM) = USER32(long(WINAPI *)(DWORD, DWORD *, UINT, WPARAM, LPARAM), "BroadcastSystemMessage");
     check("query without a BSMINFO, by the name without A or W", plain(BSF_QUERY, &to, message, 11, 22) == 0);
     counts(0, 0);
     answer = TRUE;
 
-    SetLastError(0);
-    check("unknown flag", BroadcastSystemMessageW(0x8000, &to, message, 11, 22) == -1 && GetLastError() == ERROR_INVALID_PARAMETER);
-    check("a posted query", BroadcastSystemMessageW(BSF_QUERY | BSF_POSTMESSAGE, &to, message, 11, 22) == -1);
+    // Not -1 on Windows, and nobody is told (run r2): 0, and the error, are
+    // inferred.
+    FAILS("unknown flag", BroadcastSystemMessageW(0x8000, &to, message, 11, 22), ERROR_INVALID_PARAMETER);
+    FAILS("a posted query", BroadcastSystemMessageW(BSF_QUERY | BSF_POSTMESSAGE, &to, message, 11, 22), ERROR_INVALID_PARAMETER);
+#ifdef _WIN64
     info.cbSize = 1;
-    check("wrong cbSize", BroadcastSystemMessageExW(0, &to, message, 11, 22, &info) == -1);
+    FAILS("wrong cbSize", BroadcastSystemMessageExW(0, &to, message, 11, 22, &info), ERROR_INVALID_PARAMETER);
+#endif
+    pump();
     check("none of them was sent", counts(0, 0));
     DestroyWindow(child);
 }
@@ -106,20 +128,21 @@ static void powers(void) {
     HPOWERNOTIFY h = RegisterPowerSettingNotification(first, &source, DEVICE_NOTIFY_WINDOW_HANDLE);
     check("a power setting", h != NULL);
     check("nothing during the call", power.count == 0);
-    pump();
+    pump_power();
     check("its value comes", told(&source) && power.value == (s.ACLineStatus == 0 ? 1 : 0));
     power.count = 0;
     HPOWERNOTIFY c = RegisterPowerSettingNotification(first, &console, DEVICE_NOTIFY_WINDOW_HANDLE);
-    pump();
-    check("the console's display is on", c != h && told(&console) && power.value == 1);
+    pump_power();
+    minwine_own("the console's display is on", c != h && told(&console) && power.value == 1);
     power.count = 0;
     HPOWERNOTIFY u = RegisterPowerSettingNotification(first, &unknown, DEVICE_NOTIFY_WINDOW_HANDLE);
     pump();
     check("an unknown setting has a handle and no value", u && !power.count);
     check("unregistered", UnregisterPowerSettingNotification(h) && UnregisterPowerSettingNotification(c) && UnregisterPowerSettingNotification(u));
-    FAILS("a second time", UnregisterPowerSettingNotification(h), ERROR_INVALID_HANDLE);
-    FAILS("no window", RegisterPowerSettingNotification(NULL, &source, 0), ERROR_INVALID_WINDOW_HANDLE);
-    FAILS("no setting", RegisterPowerSettingNotification(first, NULL, 0), ERROR_INVALID_PARAMETER);
+    OWN_FAILS("a second time", UnregisterPowerSettingNotification(h), ERROR_INVALID_HANDLE);
+    OWN_FAILS("no window", RegisterPowerSettingNotification(NULL, &source, 0), ERROR_INVALID_WINDOW_HANDLE);
+    // Without a setting Windows' call faults (run r2), and the rest was not
+    // reached there.
     FAILS("unknown flags", RegisterPowerSettingNotification(first, &source, 9), ERROR_INVALID_PARAMETER);
 
     HPOWERNOTIFY w = RegisterSuspendResumeNotification(first, DEVICE_NOTIFY_WINDOW_HANDLE);

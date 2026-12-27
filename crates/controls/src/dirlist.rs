@@ -18,22 +18,23 @@ pub const DDL_EXCLUSIVE: u32 = 0x8000;
 const ATTRIBUTES: u32 = DDL_READONLY | DDL_HIDDEN | DDL_SYSTEM | DDL_DIRECTORY | DDL_ARCHIVE;
 
 /// Is a file or directory with `attributes` in the list for `flags`? One that
-/// is read-only, hidden, a system file or a directory has to be asked for;
-/// others are listed unless DDL_EXCLUSIVE asks for "only files with the
-/// specified attributes". The archive attribute, which most files have, keeps
-/// none out without DDL_EXCLUSIVE (inferred: such a file is a read/write
-/// file). DDL_EXCLUSIVE with DDL_DRIVES alone lists drives alone (inferred).
+/// is hidden, a system file or a directory has to be asked for; others are
+/// listed unless DDL_EXCLUSIVE asks for "only files with the specified
+/// attributes". Neither the archive attribute, which most files have, nor the
+/// read-only one keeps a file out without DDL_EXCLUSIVE, although Learn has
+/// DDL_READWRITE list "read/write files with no additional attributes" (native
+/// run r2, D1419). DDL_DRIVES alone lists drives alone, with DDL_EXCLUSIVE and
+/// without it (the same run).
 pub fn listed(attributes: u32, flags: u32) -> bool {
     let has = attributes & ATTRIBUTES;
     let asked = flags & ATTRIBUTES;
     let special = has & !DDL_ARCHIVE;
-    if special & !asked != 0 {
+    let exclusive = flags & DDL_EXCLUSIVE != 0;
+    let free = if exclusive { 0 } else { DDL_READONLY };
+    if special & !(asked | free) != 0 || (asked == 0 && flags & DDL_DRIVES != 0) {
         return false;
     }
-    if flags & DDL_EXCLUSIVE == 0 {
-        return true;
-    }
-    if asked == 0 { flags & DDL_DRIVES == 0 && special == 0 } else { has & asked != 0 }
+    !exclusive || (asked == 0 && special == 0) || has & asked != 0
 }
 
 /// Where the file name of `path` starts, when it has a wildcard; `None` when
@@ -73,7 +74,9 @@ mod tests {
     #[test]
     fn plain_files_are_listed_by_default_and_others_when_asked_for() {
         assert!(listed(0x80, 0) && listed(FILE, 0) && listed(FILE, DDL_DIRECTORY));
-        for a in [DDL_READONLY, DDL_HIDDEN, DDL_SYSTEM, DDL_DIRECTORY] {
+        // Read-only ones too (native run r2, D1419).
+        assert!(listed(DDL_READONLY | FILE, 0) && listed(DDL_READONLY, DDL_DIRECTORY));
+        for a in [DDL_HIDDEN, DDL_SYSTEM, DDL_DIRECTORY] {
             assert!(!listed(a, 0));
             assert!(!listed(a | FILE, DDL_ARCHIVE));
             assert!(listed(a, a) && listed(a | FILE, a));
@@ -92,6 +95,13 @@ mod tests {
         // DDL_READWRITE is 0: the plain files.
         assert!(listed(FILE, only(0)) && !listed(DDL_READONLY, only(0)));
         assert!(!listed(FILE, only(DDL_DRIVES)));
+    }
+
+    #[test]
+    fn drives_alone_are_listed_without_files() {
+        // Native run r2, D1419.
+        assert!(!listed(FILE, DDL_DRIVES) && !listed(DDL_READONLY, DDL_DRIVES));
+        assert!(listed(FILE, DDL_DRIVES | DDL_DIRECTORY) && listed(DDL_DIRECTORY, DDL_DRIVES | DDL_DIRECTORY));
     }
 
     fn units(s: &str) -> Vec<u16> {

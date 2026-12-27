@@ -443,7 +443,13 @@ fn create(cs: u64) -> u64 {
     // WS_MAXIMIZE or WS_MINIMIZE, then WS_VISIBLE's ShowWindow, whose
     // WM_NCPAINT and WM_ERASEBKGND come before it returns (Task 24 run r1,
     // nobrush-trace).
-    geometry::create_states(h, field!(at, CreateStructW.style).read() as u32);
+    let style = field!(at, CreateStructW.style).read() as u32;
+    geometry::create_states(h, style);
+    // A child made visible tells of its place too (native run r2, D1419).
+    const WS_VISIBLE: u32 = 0x1000_0000;
+    if style & (WS_CHILD | WS_VISIBLE) == WS_CHILD | WS_VISIBLE {
+        winevents::raise(we::event::LOCATION_CHANGE, h, we::objid::WINDOW);
+    }
     // A window made leaves the last error 0 (Task 04 follow-up run r2,
     // created-no-nccreate).
     ptr::set_last_error(0);
@@ -641,7 +647,6 @@ fn ncdestroy_post(hwnd: u64) {
         }
     }
     kernel_send(hwnd, 0x82, 0, 0);
-    winevents::window(we::event::DESTROY, hwnd, we::shell::WINDOW_DESTROYED);
     winevents::destroyed(hwnd);
     pointer::destroyed(hwnd);
 }
@@ -691,6 +696,8 @@ pub extern "system" fn DestroyWindow(hwnd: SPtr) -> u32 {
     clipboard::owner_destroying(hwnd);
     destroy_pre(hwnd);
     ncdestroy_post(hwnd);
+    // The children go without an event of their own (native run r2, D1419).
+    winevents::window(we::event::DESTROY, hwnd, we::shell::WINDOW_DESTROYED);
     call(op::DESTROY_DONE, &[hwnd]);
     // As CreateWindowEx: the last error is 0 (run r2, destroy).
     ptr::set_last_error(0);

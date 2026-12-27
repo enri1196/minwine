@@ -132,11 +132,13 @@ interface! {
             s.with(|g| g.resize(size))?;
             OK
         }
+        // Nobody else has the bytes, and Windows takes the lock too (native
+        // run r2; that it lets go of one is inferred).
         fn lock_region(s, _at: u64, _n: u64, _kind: u32) {
-            Err(hr::STG_E_INVALIDFUNCTION)
+            OK
         }
         fn unlock_region(s, _at: u64, _n: u64, _kind: u32) {
-            Err(hr::STG_E_INVALIDFUNCTION)
+            OK
         }
         fn stat(s, out: P, flag: u32) {
             if out == 0 {

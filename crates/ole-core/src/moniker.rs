@@ -8,7 +8,7 @@
 
 use alloc::vec::Vec;
 
-use com::guid;
+use com::{guid, hr};
 
 use crate::propset::Text;
 use crate::wire::{CORRUPT, append_u32, append_units, put, units};
@@ -71,7 +71,15 @@ impl<A: Alloc> FileData<Vec<u16, A>> {
         if u16::from_le_bytes(take(from)?) != UNICODE_PATH || n % 2 != 0 || n.checked_add(6) != Some(more) {
             return Err(CORRUPT);
         }
-        Ok(FileData { up, path: units(a, &block(a, from, n)?)? })
+        // A stream that ends in the path gives what there is of it: Windows
+        // loads one that lacks its last byte (native run r2); what the path
+        // is then is inferred.
+        let mut path = Vec::new_in(a.clone());
+        for _ in 0..n / 2 {
+            let Ok(c) = take(from) else { break };
+            push(&mut path, u16::from_le_bytes(c))?;
+        }
+        Ok(FileData { up, path })
     }
 }
 
@@ -149,15 +157,16 @@ pub fn write_item<A: Alloc, T: Text<A>>(a: &A, text: &T, delimiter: &[u16], item
     Ok(out)
 }
 
-/// The most monikers an anti-moniker of a stream may remove (\[MS-OSHARED\]
-/// 2.3.7.4: "This value MUST be less than or equal to 1048576").
+/// An anti-moniker of a stream removes fewer monikers than this. The format
+/// has it as the most there may be (\[MS-OSHARED\] 2.3.7.4), but Windows
+/// refuses it too (native run r2); that one less is taken is inferred.
 const MAX_ANTI: u32 = 1 << 20;
 
 /// An anti-moniker: how many monikers it removes. Its name has three
 /// characters for each, so a count is not taken as it comes.
 pub fn read_anti(from: Input) -> Result<u32> {
     let n = number(from)?;
-    if n <= MAX_ANTI { Ok(n) } else { Err(CORRUPT) }
+    if n < MAX_ANTI { Ok(n) } else { Err(hr::E_INVALIDARG) }
 }
 
 /// The count a composite begins with.

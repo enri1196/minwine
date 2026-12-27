@@ -20,12 +20,17 @@ fn input<'a>(b: &'a [u8], at: &'a mut usize) -> impl FnMut(&mut [u8]) -> Result<
 
 /// Reading takes the written bytes exactly, and every shorter input fails.
 fn round<T: PartialEq + std::fmt::Debug>(b: &[u8], want: &T, read: impl Fn(Input) -> Result<T>) {
+    round_to(b, b.len(), want, read);
+}
+
+/// The same with only the first `need` bytes needed.
+fn round_to<T: PartialEq + std::fmt::Debug>(b: &[u8], need: usize, want: &T, read: impl Fn(Input) -> Result<T>) {
     let mut longer = b.to_vec();
     longer.extend([9; 40]);
     let mut at = 0;
     assert_eq!(read(&mut input(&longer, &mut at)).as_ref(), Ok(want));
     assert_eq!(at, b.len());
-    for n in 0..b.len() {
+    for n in 0..need {
         assert_eq!(read(&mut input(&b[..n], &mut 0)), Err(hr::STG_E_READFAULT), "{n}");
     }
     // Changed bytes are an error or another moniker, never a panic.
@@ -51,7 +56,14 @@ fn file_monikers() {
         let b = FileData { up, path: &path[..] }.write(&System, &Latin).unwrap();
         let at = 2 + 4 + path.len() + 1;
         assert_eq!(u16::from_le_bytes([b[at], b[at + 1]]), server as u16);
-        round(&b, &FileData { up, path: sys(&path) }, |i| FileData::read(&System, &Latin, i));
+        // The path in UTF-16 may be short (native run r2).
+        let wide = if path.iter().any(|&c| c > 0xFF) { 2 * path.len() } else { 0 };
+        let need = b.len() - wide;
+        round_to(&b, need, &FileData { up, path: sys(&path) }, |i| FileData::read(&System, &Latin, i));
+        for n in need..b.len() {
+            let got = FileData::read(&System, &Latin, &mut input(&b[..n], &mut 0)).unwrap();
+            assert_eq!(got.path[..], path[..(n - need) / 2]);
+        }
     }
 }
 
@@ -119,11 +131,12 @@ fn file_type_patterns() {
     }
 }
 
-/// \[MS-OSHARED\] 2.3.7.4: at most 1048576.
+/// \[MS-OSHARED\] 2.3.7.4 has 1048576 as the most, which Windows refuses
+/// (native run r2).
 #[test]
 fn an_anti_moniker_has_a_most() {
-    round(&1_048_576u32.to_le_bytes(), &1_048_576, |i| read_anti(i));
-    for n in [1_048_577, u32::MAX] {
-        assert_eq!(read_anti(&mut input(&n.to_le_bytes(), &mut 0)), Err(crate::wire::CORRUPT));
+    round(&1_048_575u32.to_le_bytes(), &1_048_575, |i| read_anti(i));
+    for n in [1_048_576, u32::MAX] {
+        assert_eq!(read_anti(&mut input(&n.to_le_bytes(), &mut 0)), Err(hr::E_INVALIDARG));
     }
 }

@@ -5,7 +5,10 @@
 //
 // Self-checking. The scenarios come from the functions' pages on Microsoft
 // Learn: previous values, invalid values, a window that keeps what its thread
-// had, the error Learn names.
+// had. Native run r2 (52106714478, D1419) corrected them: the dialogs'
+// functions want a dialog, a window that is none is not the
+// ERROR_INVALID_HANDLE that Learn names, and the point functions take a point of
+// the screen; what they are instead is inferred.
 
 #include "m11_b_p12.h"
 
@@ -38,17 +41,26 @@ static void hosting(void) {
     DestroyWindow(mixed);
 }
 
+static INT_PTR CALLBACK nothing(HWND h, UINT m, WPARAM w, LPARAM l) { return FALSE; }
+
 static void dialogs(void) {
-    HWND h = make();
+    static const struct {
+        DLGTEMPLATE t;
+        WORD none[4];
+    } t = {{WS_POPUP, 0, 0, 0, 0, 50, 20}, {0}};
+    HWND plain = make();
+    check("a window that is no dialog", !SetDialogDpiChangeBehavior(plain, DDC_DISABLE_ALL, DDC_DISABLE_ALL) && GetDialogDpiChangeBehavior(plain) == 0);
+    DestroyWindow(plain);
+    HWND h = CreateDialogIndirectParamW(NULL, &t.t, NULL, nothing, 0);
     check("dialog, nothing at first", GetDialogDpiChangeBehavior(h) == 0);
     check("dialog, set two", SetDialogDpiChangeBehavior(h, DDC_DISABLE_ALL | DDC_DISABLE_RESIZE, DDC_DISABLE_ALL | DDC_DISABLE_RESIZE));
     check("dialog, the mask limits the change", SetDialogDpiChangeBehavior(h, DDC_DISABLE_ALL, DDC_DISABLE_CONTROL_RELAYOUT));
     check("dialog, what is left", GetDialogDpiChangeBehavior(h) == DDC_DISABLE_RESIZE);
-    FAILS("dialog, no window", SetDialogDpiChangeBehavior(NULL, 1, 1), ERROR_INVALID_HANDLE);
-    FAILS("dialog, no window to ask", GetDialogDpiChangeBehavior(NULL), ERROR_INVALID_HANDLE);
+    FAILS("dialog, no window", SetDialogDpiChangeBehavior(NULL, 1, 1), ERROR_INVALID_WINDOW_HANDLE);
+    FAILS("dialog, no window to ask", GetDialogDpiChangeBehavior(NULL), ERROR_INVALID_WINDOW_HANDLE);
     check("control, set", SetDialogControlDpiChangeBehavior(h, DCDC_DISABLE_FONT_UPDATE | DCDC_DISABLE_RELAYOUT, DCDC_DISABLE_RELAYOUT));
     check("control, kept apart from the dialog's", GetDialogControlDpiChangeBehavior(h) == DCDC_DISABLE_RELAYOUT && GetDialogDpiChangeBehavior(h) == DDC_DISABLE_RESIZE);
-    FAILS("control, no window", SetDialogControlDpiChangeBehavior(NULL, 1, 1), ERROR_INVALID_HANDLE);
+    FAILS("control, no window", SetDialogControlDpiChangeBehavior(NULL, 1, 1), ERROR_INVALID_WINDOW_HANDLE);
     DestroyWindow(h);
 }
 
@@ -72,9 +84,11 @@ static void process(void) {
 
 static void points(void) {
     HWND h = make();
-    POINT p = {5, 6}, outside = {500, 6}, back = {5, 6};
-    check("logical to physical", LogicalToPhysicalPoint(h, &p) && p.x == 5 && p.y == 6);
-    check("physical to logical", PhysicalToLogicalPoint(h, &back) && back.x == 5 && back.y == 6);
+    // The window is at (10, 20).
+    POINT p = {15, 26}, outside = {500, 6}, back = {15, 26}, client = {5, 6};
+    check("logical to physical", LogicalToPhysicalPoint(h, &p) && p.x == 15 && p.y == 26);
+    check("physical to logical", PhysicalToLogicalPoint(h, &back) && back.x == 15 && back.y == 26);
+    check("a point of the client area is none of the screen's", !LogicalToPhysicalPoint(h, &client) && !PhysicalToLogicalPoint(h, &client));
     check("a point outside the client area", !LogicalToPhysicalPoint(h, &outside) && !PhysicalToLogicalPoint(h, &outside));
     SetWindowPos(h, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     check("a window without a size", !LogicalToPhysicalPoint(h, &p) && !PhysicalToLogicalPoint(h, &p));

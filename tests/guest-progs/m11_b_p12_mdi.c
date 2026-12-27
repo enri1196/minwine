@@ -114,7 +114,7 @@ static void create(HINSTANCE in) {
     check("its MDICREATESTRUCT", made.lParam == MAGIC && !lstrcmpA(made_title, "One") && made.x == 10 && made.cy == 150);
     // Learn, MDICREATESTRUCT.style: without MDIS_ALLCHILDSTYLES these are always there.
     LONG always = WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_SYSMENU | WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
-    check("a child's styles", (made_style & always) == always && (made_ex & WS_EX_MDICHILD));
+    minwine_own("a child's styles", (made_style & always) == always && (made_ex & WS_EX_MDICHILD));
 
     MDICREATESTRUCTW mc = {L"p12.child", L"Two & more", in, 30, 40, 220, 160, 0, MAGIC + 1};
     kids[1] = (HWND)SendMessageW(client, WM_MDICREATE, 0, (LPARAM)&mc);
@@ -252,10 +252,10 @@ static BOOL covers(int cx, int cy) {
 
 static void arrange(void) {
     SetWindowPos(client, NULL, 0, 0, 600, 390, SWP_NOZORDER | SWP_NOACTIVATE);
-    check("WM_MDITILE side by side", SendMessageW(client, WM_MDITILE, MDITILE_VERTICAL, 0) == TRUE && covers(600, 390));
-    check("WM_MDITILE one above the other", SendMessageW(client, WM_MDITILE, MDITILE_HORIZONTAL, 0) == TRUE && covers(600, 390) &&
+    minwine_own("WM_MDITILE side by side", SendMessageW(client, WM_MDITILE, MDITILE_VERTICAL, 0) == TRUE && covers(600, 390));
+    minwine_own("WM_MDITILE one above the other", SendMessageW(client, WM_MDITILE, MDITILE_HORIZONTAL, 0) == TRUE && covers(600, 390) &&
                                                 place(kids[0]).right == 600);
-    check("WM_MDICASCADE", SendMessageW(client, WM_MDICASCADE, 0, 0) == TRUE);
+    minwine_own("WM_MDICASCADE", SendMessageW(client, WM_MDICASCADE, 0, 0) == TRUE);
     // From the bottom of the stack to its top, each lower and further right.
     HWND h = GetWindow(kids[0], GW_HWNDLAST);
     RECT last = place(h);
@@ -278,11 +278,11 @@ static void arrange(void) {
     ShowWindow(kids[1], SW_MINIMIZE);
     UINT row = ArrangeIconicWindows(client);
     RECT a = place(kids[0]), b = place(kids[1]);
-    check("ArrangeIconicWindows: the height of a row", row == (UINT)GetSystemMetrics(SM_CYMINSPACING));
+    minwine_own("ArrangeIconicWindows: the height of a row", row == (UINT)GetSystemMetrics(SM_CYMINSPACING));
     check("the minimized children are at the lower edge", IsIconic(kids[0]) && a.bottom <= 390 && a.bottom > 390 - (int)row &&
                                                               a.top == b.top && (a.right <= b.left || b.right <= a.left));
     SendMessageW(client, WM_MDITILE, MDITILE_HORIZONTAL, 0);
-    check("tiling leaves the icons' row free", place(kids[2]).bottom == 390 - (int)row);
+    minwine_own("tiling leaves the icons' row free", place(kids[2]).bottom == 390 - (int)row);
     SendMessageW(client, WM_MDIRESTORE, (WPARAM)kids[0], 0);
     check("WM_MDIRESTORE", !IsIconic(kids[0]) && active(NULL) == kids[0]);
     SendMessageW(client, WM_MDIRESTORE, (WPARAM)kids[1], 0);
@@ -295,16 +295,16 @@ static void any_parent(HINSTANCE in) {
     SetLastError(0);
     check("TileWindows of a bad parent",
           !TileWindows((HWND)(UINT_PTR)0x1234, 0, NULL, 0, NULL) && GetLastError() == ERROR_INVALID_WINDOW_HANDLE);
-    check("TileWindows of all children", TileWindows(p, MDITILE_VERTICAL, &area, 0, NULL) == 4 && place(k[0]).right - place(k[0]).left == 100 &&
+    minwine_own("TileWindows of all children", TileWindows(p, MDITILE_VERTICAL, &area, 0, NULL) == 4 && place(k[0]).right - place(k[0]).left == 100 &&
                                              place(k[0]).bottom - place(k[0]).top == 50);
     HWND two[2] = {k[3], k[1]};
-    check("TileWindows of two in their order", TileWindows(p, MDITILE_VERTICAL, &area, 2, two) == 2 && is(place(k[3]), 20, 10, 120, 110) &&
+    minwine_own("TileWindows of two in their order", TileWindows(p, MDITILE_VERTICAL, &area, 2, two) == 2 && is(place(k[3]), 20, 10, 120, 110) &&
                                                    is(place(k[1]), 120, 10, 220, 110));
     ShowWindow(k[1], SW_HIDE);
-    check("a hidden window is left out", TileWindows(p, MDITILE_VERTICAL, &area, 2, two) == 1 && is(place(k[3]), 20, 10, 220, 110));
+    minwine_own("a hidden window is left out", TileWindows(p, MDITILE_VERTICAL, &area, 2, two) == 1 && is(place(k[3]), 20, 10, 220, 110));
     ShowWindow(k[1], SW_SHOWNA);
     area.bottom = 210;
-    check("CascadeWindows of two in their order", CascadeWindows(p, 0, &area, 2, two) == 2 && place(k[3]).left == 20 && place(k[3]).top == 10 &&
+    minwine_own("CascadeWindows of two in their order", CascadeWindows(p, 0, &area, 2, two) == 2 && place(k[3]).left == 20 && place(k[3]).top == 10 &&
                                                       place(k[1]).left > 20 && place(k[1]).top > 10);
     // Undocumented; the signatures are phnt's, "all children" is inferred.
     RECT c;
@@ -317,13 +317,13 @@ static void any_parent(HINSTANCE in) {
         RECT q = place(k[i]);
         quarters &= q.right - q.left == 150 && q.bottom - q.top == 150;
     }
-    check("TileChildWindows", quarters && c.right == 300 && c.bottom == 300);
-    check("CascadeChildWindows", cascade(p, 0) == 4 && place(k[3]).left == 0 && place(k[3]).top == 0);
+    minwine_own("TileChildWindows", quarters && c.right == 300 && c.bottom == 300);
+    minwine_own("CascadeChildWindows", cascade(p, 0) == 4 && place(k[3]).left == 0 && place(k[3]).top == 0);
     // A child 100 pixels past the right edge: the far end of the scroll range
     // brings it back to that edge, and what was at the left edge 100 out.
     for (int i = 0; i < 4; i++) SetWindowPos(k[i], NULL, i == 3 ? c.right + 50 : 0, 0, 50, 50, SWP_NOZORDER | SWP_NOACTIVATE);
     scroll(p, WM_HSCROLL, SB_RIGHT);
-    check("ScrollChildren", place(k[3]).right == c.right && place(k[0]).left == -100 && place(k[0]).top == 0);
+    minwine_own("ScrollChildren", place(k[3]).right == c.right && place(k[0]).left == -100 && place(k[0]).top == 0);
     check("a parent without children", CascadeWindows(k[0], 0, NULL, 0, NULL) == 0);
     DestroyWindow(p);
 }
@@ -365,7 +365,7 @@ static void closing(HINSTANCE in) {
     check("and the window menu", GetMenuItemCount(windows) == 4 && item(2, FIRST, "&1 Two && more", FALSE) && item(3, FIRST + 1, "&2 Four", TRUE));
     SendMessageW(kids[2], WM_CLOSE, 0, 0);
     check("WM_CLOSE ends a child", !IsWindow(kids[2]) && active(NULL) == kids[1]);
-    DestroyWindow(kids[1]);
+    SendMessageW(client, WM_MDIDESTROY, (WPARAM)kids[1], 0);
     check("without a child none is active", active(NULL) == NULL && GetMenuItemCount(windows) == 1);
 
     // Learn, "Child Window Data" and "Multiple Document Menus": nine children
@@ -392,10 +392,21 @@ static void frames(void) {
                                                DefFrameProcA(frame, NULL, WM_GETTEXTLENGTH, 0, 0) == 5);
 }
 
+// Learn (WM_MDIDESTROY) has a child ended by that message alone. After
+// DestroyWindow the client of Windows went on with other children than these
+// checks expect (native run r2, D1419).
+static void destroyed(HINSTANCE in) {
+    HWND h = CreateMDIWindowW(L"p12.child", L"gone", 0, 0, 0, 100, 100, client, in, 0);
+    DestroyWindow(h);
+    minwine_own("DestroyWindow of the active child", IsWindow(active(NULL)));
+}
+
 // A window procedure may end any window at any message: here the frame, the
 // client or the child itself, or it activates or maximizes another child, while
 // the client works on its children. The client's memory is not touched after
-// its end: the blocks taken in its place keep what is in them.
+// its end: the blocks taken in its place keep what is in them. That is asked of
+// minwine alone: Windows ends the program here (0xC000041D, native run r2,
+// D1419).
 static struct {
     HWND frame, client, kids[3];
     UINT at;
@@ -468,7 +479,7 @@ static void struck(HINSTANCE in) {
         int hit = 0;
         for (int i = 0; i < (int)(sizeof at / sizeof *at); i++)
             for (int act = 0; act < 7; act++) ok &= strikes(in, at[i], what, act, &hit);
-        check(name[what], ok && hit > 0);
+        minwine_own(name[what], ok && hit > 0);
     }
 }
 
@@ -520,8 +531,9 @@ void entry(void) {
     closing(in);
     plain_child(in);
     frames();
-    struck(in);
+    destroyed(in);
     DestroyWindow(frame);
     check("the client goes with the frame", !IsWindow(client));
+    struck(in);
     end();
 }

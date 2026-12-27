@@ -342,10 +342,10 @@ impl<H: Host> Runtime<H> {
         }
         // The focus and the pointer as the compositor last reported them.
         self.native_events();
-        // Learn, BlockInput: no other thread's SendInput has an effect (the
-        // error is inferred).
+        // Learn, BlockInput: no other thread's input has an effect. It is told
+        // that all went in (native run r2).
         if lock(&self.windows).input.blocked.is_some_and(|t| t != self.tid()) {
-            return Ok(u64::from(ERROR_ACCESS_DENIED) << 32);
+            return Ok(count);
         }
         let now = self.now_ms();
         let mut errors = Vec::new();

@@ -220,9 +220,11 @@ fn first(pbc: u64, s: &[u16]) -> Result<(Com, usize), u32> {
     {
         return by_class(pbc, &clsid, s);
     }
-    // `CoGetObject` answers so for the full path of a file that is not there
-    // (native run r1); that the parsing does it is inferred.
-    Err(if is_absolute(s) { hr::MK_E_CANTOPENFILE } else { hr::MK_E_SYNTAX })
+    // A full path and one from the working folder on, `.\`, are files that
+    // cannot be opened; a bare name and `folder\name` are no names at all
+    // (native run r2; that `..\` is as `.\` is inferred).
+    let from_here = matches!(s, [0x2E, 0x5C | 0x2F, ..] | [0x2E, 0x2E, 0x5C | 0x2F, ..]);
+    Err(if from_here || is_absolute(s) { hr::MK_E_CANTOPENFILE } else { hr::MK_E_SYNTAX })
 }
 
 /// Parse all of `s`. What was parsed before an error is in `so_far`.
@@ -446,8 +448,9 @@ pub extern "system" fn OleLoadFromStream(stream: Ptr, iid: Ptr, out: Ptr) -> u32
             return Err(hr::E_INVALIDARG);
         }
         let clsid = class_in_stream(stream)?;
+        // No class of its own (native run r2).
         if clsid == NULL_CLASS {
-            return OK;
+            return Err(hr::REGDB_E_CLASSNOTREG);
         }
         let o = match moniker::load(&clsid, stream, 0) {
             Some(m) => m?,
@@ -463,10 +466,7 @@ pub extern "system" fn OleLoadFromStream(stream: Ptr, iid: Ptr, out: Ptr) -> u32
 pub extern "system" fn OleSaveToStream(object: Ptr, stream: Ptr) -> u32 {
     let (object, stream) = (nt_types::wide(object), nt_types::wide(stream));
     let run = || {
-        if object == 0 {
-            return Err(hr::OLE_E_BLANK);
-        }
-        if stream == 0 {
+        if object == 0 || stream == 0 {
             return Err(hr::E_INVALIDARG);
         }
         let mut clsid = NULL_CLASS;

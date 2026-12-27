@@ -662,7 +662,9 @@ impl<H: Host> Runtime<H> {
                 Ok(u64::from(lock(&self.windows).hooks.holding()))
             }
             sel::HISTORY => self.history((a[1] as i32, a[2] as i32), a[3] as u32, a[4], a[5] as usize, a[6] != 0),
-            sel::BLOCK => lock(&self.windows).input.block(self.tid(), a[1] != 0).map(|()| 1),
+            // A refusal sets no last error (native run r2, for another thread's
+            // unblocking; for a second block it is inferred).
+            sel::BLOCK => Ok(u64::from(lock(&self.windows).input.block(self.tid(), a[1] != 0))),
             sel::TRACK_QUERY => {
                 let tid = self.tid();
                 let t = lock(&self.windows).mouse.tracks.get(&tid).copied();

@@ -463,9 +463,9 @@ interface! {
             if is_ours(to, StorageVt::vtable()) {
                 let other = object::at::<Storage, 0>(nt_types::narrow(to));
                 let same = other.el.file.head(0) == s.el.file.head(0);
-                // Into a part of itself without end, unless no storages are
-                // copied: then a child gets its parent's streams.
-                let below = |d: &mut Core, i| Ok(other.el.id == i || what.storages && d.is_within(other.el.id, i));
+                // Not into a part of itself, without the storages neither
+                // (native run r2).
+                let below = |d: &mut Core, i| Ok(other.el.id == i || d.is_within(other.el.id, i));
                 if same && s.el.with(below)? {
                     return Err(hr::STG_E_ACCESSDENIED);
                 }
@@ -1110,11 +1110,12 @@ pub extern "system" fn StgIsStorageFile(name: Ptr) -> u32 {
 pub extern "system" fn StgIsStorageILockBytes(bytes: Ptr) -> u32 {
     let Some(b) = Com::of(nt_types::wide(bytes)) else { return hr::STG_E_INVALIDPOINTER };
     let mut b = Program::new(b, false);
-    // Only a file is one by its first 8 bytes alone (run r1): that a byte
-    // array needs its whole header is inferred.
-    let mut header = [0u8; 512];
+    // Only a file is one by its first 8 bytes alone (run r1). A byte array
+    // needs more than 9 and no more than 76 (run r2): the header without its
+    // list of sectors, which is inferred.
+    let mut header = [0u8; 76];
     match b.read_at(0, &mut header) {
-        Ok(512) => object::code(is_storage(&mut b)),
+        Ok(76) => object::code(is_storage(&mut b)),
         Ok(_) => hr::S_FALSE,
         Err(e) => e,
     }

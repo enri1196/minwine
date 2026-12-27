@@ -27,6 +27,8 @@ pub struct Kept {
     dirty: bool,
     /// Changed after the last `Save`.
     since: bool,
+    /// There was a `Save` since then, if only of a copy.
+    copied: bool,
     mode: Mode,
 }
 
@@ -45,11 +47,18 @@ impl Kept {
     }
 
     pub fn touch(&mut self) {
-        (self.dirty, self.since) = (true, true);
+        (self.dirty, self.since, self.copied) = (true, true, false);
     }
 
     pub fn is_dirty(&self) -> bool {
         self.dirty
+    }
+
+    /// Whether it changed since the last `Save`, to whatever storage: that is
+    /// what the default handler calls dirty, and not the cache in it (native
+    /// run r2).
+    pub fn is_new(&self) -> bool {
+        self.dirty && !self.copied
     }
 
     /// The storage the object may write to of its own accord: none after
@@ -75,12 +84,13 @@ impl Kept {
     pub fn saved(&mut self, same: bool) {
         if self.is_away() {
             (self.dirty, self.since, self.mode) = (true, true, Mode::HandsOff { copy: true });
+            self.copied = false;
             return;
         }
         if same {
             self.dirty = false;
         }
-        (self.since, self.mode) = (false, Mode::NoScribble { copy: !same });
+        (self.since, self.copied, self.mode) = (false, true, Mode::NoScribble { copy: !same });
     }
 
     /// `HandsOffStorage`: the storage to release.
@@ -99,14 +109,16 @@ impl Kept {
     /// wrote as a copy, and the storage that is no longer the object's, for
     /// the caller to release outside its lock.
     pub fn completed(&mut self, new: Option<Com>) -> Result<(bool, Option<Com>), u32> {
-        let copy = match self.mode {
+        let (copy, away) = match self.mode {
             Mode::Normal => return Err(hr::E_UNEXPECTED),
             Mode::HandsOff { .. } if new.is_none() => return Err(hr::E_INVALIDARG),
-            Mode::NoScribble { copy } | Mode::HandsOff { copy } => copy,
+            Mode::NoScribble { copy } => (copy, false),
+            Mode::HandsOff { copy } => (copy, true),
         };
         self.mode = Mode::Normal;
         let moved = copy && new.is_some();
-        if moved {
+        // After `HandsOffStorage` it stays as new as it was (native run r2).
+        if moved && !away {
             self.dirty = self.since;
         }
         Ok((moved, new.and_then(|n| self.storage.replace(n))))

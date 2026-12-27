@@ -429,7 +429,8 @@ static void refused(void) {
     check("refused-root-released", IStorage_Release(root) == 0);
 }
 
-/// Modes, numbers for new names, long names and sizes, as [propsets] of run r1.
+/// Modes, numbers for new names, long names and sizes, as [propsets] of run r1
+/// and [sets] of run r2.
 static void limits(void) {
     static const struct {
         DWORD mode;
@@ -442,11 +443,13 @@ static void limits(void) {
         PROPID first;
         HRESULT want;
     } firsts[] = {{0, STG_E_INVALIDPARAMETER}, {1, STG_E_INVALIDPARAMETER}, {2, S_OK}, {0x7fffffff, S_OK},
-                  {0x80000000, HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)}, {0xffffffff, S_OK}};
+                  {0x80000000, HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)}, {0xfffffffe, S_OK},
+                  {0xffffffff, S_OK}};
     static const struct {
         ULONG size;
         HRESULT want;
-    } sizes[] = {{1 << 18, S_OK}, {1 << 20, S_OK}, {(1 << 20) + 4096, S_OK}, {1 << 22, STG_E_MEDIUMFULL}};
+    } sizes[] = {{1 << 18, S_OK}, {1 << 20, S_OK}, {(1 << 20) + 4096, S_OK}, {3 << 19, S_OK},
+                 {1 << 21, STG_E_MEDIUMFULL}, {1 << 22, STG_E_MEDIUMFULL}};
     IStorage *root = NULL;
     IPropertySetStorage *sets = NULL;
     IPropertyStorage *p = NULL;
@@ -476,13 +479,15 @@ static void limits(void) {
     memset(&v, 0, sizeof v);
     v.vt = VT_I4, v.lVal = 1;
     result("limits-set", IPropertySetStorage_Create(sets, &mine, NULL, 0, STGM_CREATE | RW, &p), S_OK);
-    for (i = 0; i < 6; i++) {
+    for (i = 0; i < 7; i++) {
         swprintf(n, 16, L"n%d", i);
         s = name(n);
         snprintf(line, sizeof line, "first-%lx", firsts[i].first);
         result(line, IPropertyStorage_WriteMultiple(p, 1, &s, &v, firsts[i].first), firsts[i].want);
     }
-    check("first-of-none (inferred)", get(p, s, &r) == S_OK && r.vt == VT_I4 && r.lVal == 1);
+    // The value for no property's number is passed over.
+    check("first-of-none", get(p, s, &r) == S_FALSE && r.vt == VT_EMPTY);
+    check("first-of-all", get(p, name(L"n5"), &r) == S_OK && r.vt == VT_I4 && r.lVal == 1);
     for (i = 254; i < 260; i++) {
         for (kind = 0; kind < i; kind++) n[kind] = 'n';
         n[i] = 0, s = name(n);
@@ -491,7 +496,7 @@ static void limits(void) {
     }
     DROP(p);
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < 6; i++) {
         v.vt = VT_BLOB, v.blob.cbSize = sizes[i].size, v.blob.pBlobData = bytes;
         IPropertySetStorage_Create(sets, &mine, NULL, 0, STGM_CREATE | RW, &p);
         snprintf(line, sizeof line, "size-%lx", (unsigned long)sizes[i].size);

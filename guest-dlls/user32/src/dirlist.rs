@@ -121,9 +121,13 @@ pub(crate) fn posted(lp: u64) -> Option<HeapBlock> {
 }
 
 /// LB_DIR for a list box: a path that DDL_POSTMSGS had copied is freed here.
-pub(crate) fn lb_dir(wp: u64, lp: u64, add: impl FnMut(u64) -> u64) -> u64 {
+/// Learn has it answer "the index of the last name added"; in a sorted list
+/// Windows answers another one (native run r2, D1419): the list's last index,
+/// from `count` (inferred).
+pub(crate) fn lb_dir(wp: u64, lp: u64, add: impl FnMut(u64) -> u64, count: impl FnOnce() -> u64) -> u64 {
     let _copy = posted(lp);
-    fill(wp as u32, lp, add)
+    let last = fill(wp as u32, lp, add);
+    if last == ERR || last == ERRSPACE { last } else { count().saturating_sub(1) }
 }
 
 /// LB_ADDFILE: the file's entry, in a list that DlgDirList filled.
