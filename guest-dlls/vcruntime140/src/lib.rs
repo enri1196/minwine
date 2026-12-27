@@ -34,10 +34,19 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 vcruntime_eh::assembly!(state::Vcr);
 
 /// `DllMain`: allocate the FLS slot of the thread exception block at
-/// process attach.
-extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 {
+/// process attach, and give it back when the DLL is unloaded. At the end of
+/// the process (`reserved` not NULL, Learn "DllMain") the memory goes with it.
+extern "system" fn dll_main(_instance: Ptr, reason: u32, reserved: Ptr) -> u32 {
+    const DLL_PROCESS_DETACH: u32 = 0;
     const DLL_PROCESS_ATTACH: u32 = 1;
-    if reason == DLL_PROCESS_ATTACH { state::attach().into() } else { 1 }
+    match reason {
+        DLL_PROCESS_ATTACH => state::attach().into(),
+        DLL_PROCESS_DETACH if reserved == 0 => {
+            state::detach();
+            1
+        }
+        _ => 1,
+    }
 }
 
 guest_common::dll_entry!(dll_main);

@@ -42,6 +42,16 @@ pub(crate) fn attach() -> bool {
     true
 }
 
+/// When the DLL is unloaded: give the slot back, and with it every thread's
+/// block. A thread that ends later would call [`free_block`] where the DLL no
+/// longer is (D1460).
+pub(crate) fn detach() {
+    let slot = SLOT.swap(NO_SLOT, Ordering::AcqRel);
+    if slot != NO_SLOT {
+        imports::RtlFlsFree(slot);
+    }
+}
+
 /// `terminate()` (ucrtbase, D104).
 pub(crate) fn terminate() -> ! {
     imports::terminate();

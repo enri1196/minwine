@@ -7,6 +7,7 @@
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlRaiseException(record: (guest_common::ptr::GuestPtr<nt_types::abi::ExceptionRecord>)) -> ();
     fn RtlFlsAlloc(callback: (guest_common::ptr::FnPtr<crate::state::FreeBlock>), index: (guest_common::ptr::GuestPtr<u32>)) -> u32;
+    fn RtlFlsFree(index: u32) -> u32;
     fn RtlFlsGetValue(index: u32, value: (guest_common::ptr::GuestPtr<guest_common::ptr::GuestPtr<crt::abi::ThreadExceptionBlock>>)) -> u32;
     fn RtlFlsSetValue(index: u32, value: (guest_common::ptr::GuestPtr<crt::abi::ThreadExceptionBlock>)) -> u32;
     fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
