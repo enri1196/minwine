@@ -2157,6 +2157,7 @@ dependencies = [
  "nt-layer",
  "nt-types",
  "pe",
+ "pe-core",
  "platform",
  "rtl",
  "sys",

@@ -71,25 +71,25 @@ impl<H: Host> Runtime<H> {
         argument: u64,
         spawn: impl FnOnce(Arc<Self>, ThreadJob) -> std::io::Result<std::thread::JoinHandle<()>>,
     ) -> Result<(), NtStatus> {
-        let ct = CreateThread {
-            handle_out: guest_mem::GuestPtr::new(0),
-            access: th::ALL_ACCESS,
-            attributes: 0,
-            process: Handle::CURRENT_PROCESS,
-            start,
-            argument,
-            flags: 0,
-            zero_bits: 0,
-            stack_size: 0,
-            max_stack_size: 0,
-            client_id_out: None,
-            teb_out: None,
-        };
-        let handle = self.start_thread_with(ct, false, spawn)?;
+        let handle = self.start_thread_with(CreateThread::of(start, argument), false, spawn)?;
         if let Some(gateway) = &self.in_process {
             let _ = gateway.with_nt_layer(|nt| nt.close_handle(handle));
         }
         Ok(())
+    }
+
+    /// `NtCreateThreadEx` of this process's debugger (D1326): the new thread's
+    /// id and TEB.
+    pub(crate) fn start_thread_for_debugger(&self, ct: CreateThread) -> Result<(u32, u64), NtStatus> {
+        let handle = self.start_thread_with(ct, false, |rt, job| spawn_host_thread(rt, job, || {}))?;
+        let gateway = self.in_process.as_ref().ok_or(NtStatus::NOT_SUPPORTED)?;
+        let tid = gateway.with_nt_layer(|nt| {
+            let tid = nt.thread_id_of(&self.ctx, handle);
+            let _ = nt.close_handle(handle);
+            tid
+        });
+        let tid = tid.ok_or(NtStatus::UNSUCCESSFUL)?;
+        Ok((tid, self.threads.get(tid).map_or(0, |t| t.teb)))
     }
 
     /// `NtCreateThreadEx`'s work: the new thread's handle. With `publish`
@@ -229,6 +229,9 @@ impl<H: Host> Runtime<H> {
             }
         };
         let ended = self.run_thread(&job);
+        if let Ok(Ended::Process(code)) = &ended {
+            self.debug_process_ended(job.info.tid, *code);
+        }
         self.threads.remove(job.info.tid);
         self.with_modules(|m, env| m.remove_thread(env, job.info.teb));
         self.with_vm(|vm| process::free_thread(vm, &job.mem));
@@ -294,6 +297,7 @@ impl<H: Host> Runtime<H> {
             // Terminated before it ran, or refused.
             _ => return Ok(Ended::Thread),
         }
+        self.debug_thread_started(job.start);
         let ended = if sys::park::killed().is_some() { Ok(Ended::Thread) } else { self.run_started(job, &*caller) };
         // Another thread ended it (D1106).
         match self.finish_killed_thread(job.ctx.tid) {
@@ -606,7 +610,10 @@ impl<H: Host> Runtime<H> {
                 self.note_exit_recorded();
                 Some(exit_status)
             }
-            _ => None,
+            _ => {
+                self.debug_thread_ended(tid, sys::park::killed().unwrap_or(0));
+                None
+            }
         }
     }
 }

@@ -90,6 +90,7 @@ pub mod cp1252;
 pub mod cp437;
 pub mod crc;
 pub mod credential;
+pub mod debug;
 pub mod delayload;
 pub mod descriptor;
 pub mod env;

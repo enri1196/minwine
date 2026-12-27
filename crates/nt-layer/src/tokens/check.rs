@@ -72,6 +72,14 @@ fn decide(
     check_tree(sd, &client, principal, desired, &m, nodes).map_err(|e| NtStatus(e.status()))
 }
 
+/// A NULL `PrivilegeSet` of any length but 0 is `STATUS_ACCESS_VIOLATION` and
+/// leaves the length alone; of none it is too small as any other (run
+/// 51923981536, D1326). That it comes before the access is looked at is
+/// inferred.
+fn has_set(set: u64, length: u32) -> Result<(), NtStatus> {
+    if set == 0 && length != 0 { Err(NtStatus::ACCESS_VIOLATION) } else { Ok(()) }
+}
+
 /// The `PRIVILEGE_SET` of the privileges `used`, for a buffer of `given`
 /// bytes at `set`; or the reply that asks for a larger one.
 fn privilege_set(used: Used, set: u64, length: GuestPtr<u32>, given: u32) -> Result<Result<Output, NtReply>, NtStatus> {
@@ -87,9 +95,6 @@ fn privilege_set(used: Used, set: u64, length: GuestPtr<u32>, given: u32) -> Res
     if given < needed {
         let outputs = vec![Output::u32(length, needed)];
         return Ok(Err(NtReply::Out { status: NtStatus::BUFFER_TOO_SMALL, outputs }));
-    }
-    if set == 0 {
-        return Err(NtStatus::ACCESS_VIOLATION);
     }
     Ok(Ok(Output::new(set, data)))
 }
@@ -109,6 +114,7 @@ pub(crate) fn access_check(
     status: GuestPtr<u32>,
 ) -> Result<NtReply, NtStatus> {
     let s = client(b, token)?;
+    has_set(privileges, given_length)?;
     let mut nodes = [Node::default()];
     let used = decide(&s, sd, None, desired, mapping, &mut nodes)?;
     let set = match privilege_set(used, privileges, privileges_length, given_length)? {
@@ -125,6 +131,7 @@ pub(crate) fn access_check(
 /// (Learn's `OBJECT_TYPE_LIST`); the first then checks without types.
 pub(super) fn by_type(b: &mut NtLayer, c: &CheckByType) -> Result<NtReply, NtStatus> {
     let s = client(b, c.token)?;
+    has_set(c.privileges, c.given_length)?;
     let mut nodes: Vec<Node> = c.types.iter().map(|&(level, guid)| Node::new(level, guid)).collect();
     if nodes.is_empty() && !c.list {
         nodes.push(Node::default());

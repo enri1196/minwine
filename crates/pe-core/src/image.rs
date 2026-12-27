@@ -662,6 +662,21 @@ impl<'r, R: Reader + ?Sized> ImageHeaders<'r, R> {
         self.r.read_u16(self.at(FILE_HEADER + offset_of!(ImageFileHeader, machine)))
     }
 
+    /// `FileHeader.TimeDateStamp`.
+    pub fn time_date_stamp(&self) -> Result<u32, R::Error> {
+        self.r.read_u32(self.at(FILE_HEADER + offset_of!(ImageFileHeader, time_date_stamp)))
+    }
+
+    /// `FileHeader.PointerToSymbolTable`.
+    pub fn pointer_to_symbol_table(&self) -> Result<u32, R::Error> {
+        self.r.read_u32(self.at(FILE_HEADER + offset_of!(ImageFileHeader, pointer_to_symbol_table)))
+    }
+
+    /// `FileHeader.NumberOfSymbols`.
+    pub fn number_of_symbols(&self) -> Result<u32, R::Error> {
+        self.r.read_u32(self.at(FILE_HEADER + offset_of!(ImageFileHeader, number_of_symbols)))
+    }
+
     /// `FileHeader.NumberOfSections`.
     pub fn number_of_sections(&self) -> Result<u16, R::Error> {
         self.r.read_u16(self.at(FILE_HEADER + offset_of!(ImageFileHeader, number_of_sections)))
@@ -706,6 +721,11 @@ impl<'r, R: Reader + ?Sized> ImageHeaders<'r, R> {
     /// `OptionalHeader.SizeOfHeaders` (the same offset in both formats).
     pub fn size_of_headers(&self) -> Result<u32, R::Error> {
         self.r.read_u32(self.at(OPTIONAL_HEADER + offset_of!(ImageOptionalHeader64, size_of_headers)))
+    }
+
+    /// `OptionalHeader.CheckSum` (the same offset in both formats).
+    pub fn check_sum(&self) -> Result<u32, R::Error> {
+        self.r.read_u32(self.at(OPTIONAL_HEADER + offset_of!(ImageOptionalHeader64, check_sum)))
     }
 
     /// `OptionalHeader.NumberOfRvaAndSizes` of a `format` header.

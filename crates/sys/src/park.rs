@@ -82,6 +82,12 @@ const AGAIN: u32 = 0x80;
 const REFUSED: u32 = 0x100;
 /// The thread has gone or is parked: nothing will be answered any more.
 const LEFT: u32 = 0x200;
+/// Stay stopped while it is set: a debug event of the process waits for its
+/// debugger (D1326). Apart from `SUSPEND`, whose count belongs to the program:
+/// a debugger suspends and resumes threads that are held.
+const HOLD: u32 = 0x400;
+/// What a thread stops for.
+const STOP: u32 = SUSPEND | HOLD;
 
 /// A `CONTEXT` another thread reads or writes, a word at a time. The word
 /// `request` orders the accesses: the side that sets or clears the bit has
@@ -220,6 +226,37 @@ impl ParkState {
         futex::wake(&self.request, u32::MAX);
     }
 
+    /// Ask the thread to stop for a debug event (D1326). It has once
+    /// [`ParkState::sync`] returns, which is not to be waited for if this is
+    /// false: the thread is not registered yet, and stops as it first enters
+    /// guest code.
+    pub fn hold(&self) -> bool {
+        self.request.fetch_or(HOLD, Ordering::SeqCst);
+        let registered = self.tid.load(Ordering::SeqCst) != 0;
+        if registered {
+            self.request.fetch_or(SYNC, Ordering::SeqCst);
+        }
+        registered
+    }
+
+    /// Withdraw a [`ParkState::hold`] and wake the thread.
+    pub fn release(&self) {
+        self.request.fetch_and(!HOLD, Ordering::SeqCst);
+        futex::wake(&self.request, u32::MAX);
+    }
+
+    /// The calling thread, in host code, sleeps while it is suspended
+    /// (`DBG_REPLY_LATER`, D1326). It may be ended or parked meanwhile.
+    pub fn sleep_while_suspended(&self) {
+        loop {
+            let r = self.request.load(Ordering::SeqCst);
+            if r & SUSPEND == 0 || r & (EXIT | KILL) != 0 {
+                return;
+            }
+            futex::wait(&self.request, r, None);
+        }
+    }
+
     /// Ask the thread to end with `code`, wherever it is; the first code
     /// stays. The caller lets no two of these run at once.
     pub fn kill(&self, code: u32) {
@@ -327,7 +364,7 @@ impl ParkState {
         self.state.store(STOPPED, Ordering::SeqCst);
         loop {
             let r = self.request.load(Ordering::SeqCst);
-            if r & (EXIT | KILL) != 0 || r & SUSPEND == 0 {
+            if r & (EXIT | KILL) != 0 || r & STOP == 0 {
                 break;
             }
             if r & (SYNC | CAPTURE | EDIT) != 0 {
@@ -673,7 +710,7 @@ fn settle(p: &'static ParkState, to: bool, place: Place) -> Leave {
                 r &= !EDITED;
             }
             put_off();
-        } else if r & SUSPEND != 0 && !stays {
+        } else if r & STOP != 0 && !stays {
             if no_stop == 0 {
                 p.stop(|r| p.serve_in_host(r, crate::fp::save));
                 continue;
@@ -810,14 +847,14 @@ extern "C" fn on_park(_sig: i32, _info: *mut core::ffi::c_void, uc: *mut core::f
         in_host_code(p, &f);
         return;
     }
-    if p.request.load(Ordering::SeqCst) & (EXIT | SUSPEND | KILL | SYNC | CAPTURE | EDIT) == 0 {
+    if p.request.load(Ordering::SeqCst) & (EXIT | STOP | KILL | SYNC | CAPTURE | EDIT) == 0 {
         return;
     }
     // A direct Vulkan call (D827) runs the host's driver without the gate:
     // the thread stops as the call returns, through the gate.
     if crate::vulkan::defer_park() {
         let r = p.request.load(Ordering::SeqCst);
-        if r & SYNC != 0 && (r & KILL != 0 || r & SUSPEND == 0) {
+        if r & SYNC != 0 && (r & KILL != 0 || r & STOP == 0) {
             p.answer(SYNC, 0);
         }
         return;
@@ -847,7 +884,7 @@ fn in_host_code(p: &ParkState, f: &SignalFrame) {
     if r & SYNC != 0 {
         // Inside one of the guest's own spin locks the thread still has
         // guest code to run before it can stop.
-        if r & KILL == 0 && r & SUSPEND != 0 && guest_counts().0 != 0 {
+        if r & KILL == 0 && r & STOP != 0 && guest_counts().0 != 0 {
             put_off();
         } else {
             p.answer(SYNC, 0);
@@ -864,10 +901,10 @@ fn in_guest_code(p: &ParkState, f: &mut SignalFrame) {
             if r & CAPTURE != 0 {
                 p.serve_in_guest(CAPTURE, f);
             }
-            if r & (EXIT | SUSPEND | KILL | EDIT) != 0 {
+            if r & (EXIT | STOP | KILL | EDIT) != 0 {
                 put_off();
             }
-            if r & SYNC != 0 && (r & KILL != 0 || r & SUSPEND == 0) {
+            if r & SYNC != 0 && (r & KILL != 0 || r & STOP == 0) {
                 p.answer(SYNC, 0);
             }
             return;
@@ -894,7 +931,7 @@ fn in_guest_code(p: &ParkState, f: &mut SignalFrame) {
             p.serve_in_guest(r, f);
             continue;
         }
-        if r & SUSPEND != 0 && r & KILL == 0 {
+        if r & STOP != 0 && r & KILL == 0 {
             p.stop(|r| p.serve_in_guest(r, f));
             continue;
         }

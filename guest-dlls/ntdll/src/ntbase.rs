@@ -73,25 +73,27 @@ fn copy(nr: Sysno, theirs: u64, ours: u64, n: usize) -> Result<(), NtStatus> {
 }
 
 /// What a call answers.
-fn code(r: Result<(), NtStatus>) -> u32 {
+pub(crate) fn code(r: Result<(), NtStatus>) -> u32 {
     r.map_or_else(|s| s.0, |()| NtStatus::SUCCESS.0)
 }
 
 pub mod atom;
 pub mod audit;
+pub mod debugobj;
 pub mod files;
 pub mod info;
 pub mod keys;
 pub mod memory;
 pub mod names;
 pub mod objects;
+pub mod profile;
 pub mod suspend;
 pub mod token;
 
 /// The private implementation of the export `name`, if it has one here.
 #[cfg(not(target_arch = "x86"))]
 pub fn private(name: &[u8]) -> Option<u64> {
-    [atom::private, audit::private, info::private, keys::private, memory::private, names::private]
+    [atom::private, audit::private, info::private, keys::private, memory::private, names::private, profile::private]
         .iter()
         .find_map(|f| f(name))
 }

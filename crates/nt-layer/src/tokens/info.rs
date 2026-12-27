@@ -255,7 +255,9 @@ pub(crate) fn query(
 /// `TokenLinkedToken`: a handle to the other token of a user who has two. An
 /// elevated token's is the limited one, for identification only (Learn: a
 /// caller without `SeTcbPrivilege`); a standard user has one token, so there
-/// is none, `STATUS_NO_SUCH_LOGON_SESSION`.
+/// is none, `STATUS_NO_SUCH_LOGON_SESSION`. A buffer of another size is
+/// `STATUS_INFO_LENGTH_MISMATCH` before that, and the size is given back in
+/// each case (run 51923981536, D1326).
 fn linked(
     b: &mut NtLayer,
     t: &TokenObject,
@@ -265,12 +267,12 @@ fn linked(
 ) -> Result<NtReply, NtStatus> {
     const SIZE: u32 = 8;
     let mut state = t.state().clone();
-    if state.elevation != ELEVATION_FULL {
-        return Err(NtStatus::NO_SUCH_LOGON_SESSION);
-    }
     let extra: Vec<_> = return_length.map(|rl| Output::u32(rl, SIZE)).into_iter().collect();
-    if length < SIZE {
-        return Ok(NtReply::Out { status: NtStatus::BUFFER_TOO_SMALL, outputs: extra });
+    if length != SIZE {
+        return Ok(NtReply::Out { status: NtStatus::INFO_LENGTH_MISMATCH, outputs: extra });
+    }
+    if state.elevation != ELEVATION_FULL {
+        return Ok(NtReply::Out { status: NtStatus::NO_SUCH_LOGON_SESSION, outputs: extra });
     }
     super::change::limit(&mut state);
     debug_assert_eq!(state.elevation, ELEVATION_LIMITED);

@@ -720,3 +720,78 @@ fn a_new_process_in_a_creators_slot_has_none_of_its_children() {
     assert_eq!((left.parent_pid, orphan.parent_pid()), (16, Some(16)), "its creator is the one that ended");
     assert!(f.live_members().iter().any(|(pid, parent, _)| (*pid, *parent) == (20, 16)));
 }
+
+fn place(pid: u32) -> DebuggerPlace {
+    DebuggerPlace { pid, host_pid: 1000 + pid, nonce: 0x1234_5678_9ABC_DEF0 + u64::from(pid) }
+}
+
+/// D1326: a debugger's request to a running member.
+#[test]
+fn one_debugger_asks_and_the_member_takes_the_request_once() {
+    let f = Family::create(8, 12).unwrap();
+    let (target, _) = child_of(&f, 16);
+    let (rival, _) = child_of(&f, 20);
+    let r = f.live_member_of_pid(16).unwrap();
+    assert_eq!((target.take_debug_request(), f.debugged(16)), (None, None));
+
+    let bell = target.owner_bell();
+    f.ask_to_debug(&r, &place(8)).unwrap();
+    assert_ne!(target.owner_bell(), bell, "its owner thread is woken");
+    assert_eq!(f.debugged(16), None, "asked is not debugged");
+    assert_eq!(rival.ask_to_debug(&r, &place(20)), Err(NtStatus::PORT_ALREADY_SET));
+    assert!(!rival.withdraw_debug(&r, &place(20)), "another debugger's request");
+    assert_eq!(rival.take_debug_request(), None, "another member's request");
+
+    assert_eq!(target.take_debug_request(), Some(place(8)));
+    assert_eq!(target.take_debug_request(), None);
+    assert_eq!(f.debugged(16), Some(true));
+    assert_eq!(target.debugger_of_children(), None, "an attached debugger gets no children");
+    assert!(!f.withdraw_debug(&r, &place(8)), "too late");
+    assert_eq!(rival.ask_to_debug(&r, &place(20)), Err(NtStatus::PORT_ALREADY_SET));
+
+    target.debugger_gone();
+    assert_eq!(f.debugged(16), None);
+    rival.ask_to_debug(&r, &place(20)).unwrap();
+    assert!(rival.withdraw_debug(&r, &place(20)));
+    assert_eq!(target.take_debug_request(), None, "withdrawn in time");
+    f.ask_to_debug(&r, &place(8)).unwrap();
+}
+
+/// D1326: `DEBUG_PROCESS` and `DEBUG_ONLY_THIS_PROCESS` children.
+#[test]
+fn a_member_debugged_from_its_start_passes_its_debugger_on_unless_told_not_to() {
+    let f = Family::create(8, 12).unwrap();
+    for (pid, only) in [(16, false), (20, true)] {
+        let i = f.reserve_member(pid).unwrap();
+        f.mark_debugged(i, &place(8), only);
+        let child = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
+        f.release_reservation(i);
+        assert_eq!(child.take_debug_request(), None);
+        assert_eq!(f.debugged(pid), Some(only));
+        assert_eq!(child.debugger_of_children(), (!only).then(|| place(8)));
+        let r = f.live_member_of_pid(pid).unwrap();
+        assert_eq!(f.ask_to_debug(&r, &place(8)), Err(NtStatus::PORT_ALREADY_SET));
+        child.debugger_gone();
+        assert_eq!((child.debugger_of_children(), f.debugged(pid)), (None, None));
+    }
+    assert_eq!((f.debugged(8), f.debugged(99), f.debugger_of_children()), (None, None, None));
+}
+
+/// A slot is used again: neither its last member's debugger nor a request to
+/// that member reaches the next one.
+#[test]
+fn a_new_process_in_a_debuggees_slot_has_no_debugger() {
+    let f = Family::create(8, 12).unwrap();
+    let (first, slot) = child_of(&f, 16);
+    let r = f.live_member_of_pid(16).unwrap();
+    f.ask_to_debug(&r, &place(8)).unwrap();
+    first.take_debug_request().unwrap();
+    drop(first);
+    f.sweep();
+    assert_eq!(f.debugged(16), None);
+    let (second, again) = child_of(&f, 20);
+    assert_eq!(again, slot);
+    assert_eq!((second.take_debug_request(), f.debugged(20)), (None, None));
+    assert_eq!(f.ask_to_debug(&r, &place(8)), Err(NtStatus::PROCESS_IS_TERMINATING));
+    assert!(!f.withdraw_debug(&r, &place(8)));
+}

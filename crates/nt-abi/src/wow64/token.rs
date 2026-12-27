@@ -57,13 +57,10 @@ pub(super) fn set(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
     let (p, length) = (t.call.args[2], t.call.args[3] as u32 as usize);
     let x64 = match t.call.args[1] as u32 {
         tc::OWNER | tc::PRIMARY_GROUP | tc::DEFAULT_DACL if length >= u32::SIZE => {
-            let Some(v) = t.read::<u32>(p) else { return Ok(()) };
+            let v = t.read::<u32>(p).ok_or(NtStatus::ACCESS_VIOLATION)?;
             u64::from(v).to_le_bytes().to_vec()
         }
-        tc::INTEGRITY_LEVEL if length >= SidAndAttributes32::SIZE => {
-            let Some(g) = t.read(p) else { return Ok(()) };
-            wide(g)
-        }
+        tc::INTEGRITY_LEVEL if length >= SidAndAttributes32::SIZE => wide(t.read(p).ok_or(NtStatus::ACCESS_VIOLATION)?),
         // Too short for the class: the decoder must not take it for the x64
         // form.
         tc::OWNER | tc::PRIMARY_GROUP | tc::DEFAULT_DACL | tc::INTEGRITY_LEVEL => {

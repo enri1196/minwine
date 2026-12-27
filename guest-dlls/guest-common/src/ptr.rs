@@ -9,6 +9,7 @@
 //! `read_unaligned`/`write_unaligned`. The memory helpers were ntdll's in
 //! M3; every guest DLL shares them from M4.
 
+use core::ffi::c_void;
 use core::fmt;
 use core::marker::PhantomData;
 use core::sync::atomic::{AtomicI32, AtomicU64, AtomicUsize, Ordering};
@@ -162,13 +163,20 @@ pub fn write_ptr(addr: u64, v: u64) {
     unsafe { core::ptr::write_unaligned(addr as *mut usize, v as usize) }
 }
 
+unsafe extern "C" {
+    // `intrinsics.rs`. Called by name: a debug build's `core::ptr::copy` and
+    // `write_bytes` panic on a NULL pointer, which has to fault (D1327).
+    fn memmove(dst: *mut c_void, src: *const c_void, len: usize) -> *mut c_void;
+    fn memset(dst: *mut c_void, byte: i32, len: usize) -> *mut c_void;
+}
+
 /// `memmove`: the ranges may overlap.
 pub fn copy(dst: u64, src: u64, len: u64) {
     if len == 0 {
         return;
     }
-    // SAFETY: guest-pointer contract above; `copy` allows overlap.
-    unsafe { core::ptr::copy(src as *const u8, dst as *mut u8, len as usize) }
+    // SAFETY: guest-pointer contract above; `memmove` allows overlap.
+    unsafe { memmove(dst as *mut c_void, src as *const c_void, len as usize) };
 }
 
 pub fn fill(dst: u64, len: u64, byte: u8) {
@@ -176,7 +184,15 @@ pub fn fill(dst: u64, len: u64, byte: u8) {
         return;
     }
     // SAFETY: guest-pointer contract above.
-    unsafe { core::ptr::write_bytes(dst as *mut u8, byte, len as usize) }
+    unsafe { memset(dst as *mut c_void, byte.into(), len as usize) };
+}
+
+/// A debug build panics on a slice at NULL, which has to fault (D1327).
+#[inline(always)]
+fn fault_on_null(addr: u64) {
+    if cfg!(debug_assertions) && addr == 0 {
+        read_u8(0);
+    }
 }
 
 /// The bytes at `addr`. The caller must not write them while the slice is
@@ -186,6 +202,7 @@ pub fn bytes<'a>(addr: u64, len: usize) -> &'a [u8] {
     if len == 0 {
         return &[];
     }
+    fault_on_null(addr);
     // SAFETY: guest-pointer contract above; bytes have no alignment
     // requirement.
     unsafe { core::slice::from_raw_parts(addr as *const u8, len) }
@@ -200,6 +217,7 @@ pub fn units<'a>(addr: u64, len: usize) -> &'a [u16] {
         return &[];
     }
     debug_assert!(addr.is_multiple_of(2));
+    fault_on_null(addr);
     // SAFETY: guest-pointer contract above; the caller's address is
     // aligned.
     unsafe { core::slice::from_raw_parts(addr as *const u16, len) }
@@ -386,6 +404,28 @@ macro_rules! pod {
 }
 
 pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
+// The debugger's events (D1326).
+pod!(nt_types::debug::DebugEvent, nt_types::debug::Kept, nt_types::debug::WaitStateChange);
+pod!(
+    nt_types::debug::query::AuxModuleExtendedInfo,
+    nt_types::debug::query::RtlDebugInformation,
+    nt_types::debug::query::RtlHeapEntry,
+    nt_types::debug::query::RtlHeapInformation,
+    nt_types::debug::query::RtlProcessModuleInformation,
+    nt_types::debug::query::RtlProcessModuleInformationEx,
+    nt_types::debug::snapshot::PssAllocator,
+    nt_types::debug::snapshot::PssHandleEntry,
+    nt_types::debug::snapshot::PssList,
+    nt_types::debug::snapshot::PssPerformanceCounters,
+    nt_types::debug::snapshot::PssProcessInformation,
+    nt_types::debug::snapshot::PssProcessObject,
+    nt_types::debug::snapshot::PssSectionObject,
+    nt_types::debug::snapshot::PssSnapshot,
+    nt_types::debug::snapshot::PssThreadEntry,
+    nt_types::debug::snapshot::PssThreadObject,
+    nt_types::debug::snapshot::PssVaSpaceEntry,
+    nt_types::debug::snapshot::PssWalkMarker,
+);
 // user32's WinEvents between processes (D1316): 32-bit integers only.
 pod!(nt_types::winevent::Event);
 // Calendar dates and NLS versions (D1279).

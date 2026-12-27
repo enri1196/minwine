@@ -1,9 +1,9 @@
 //! Memory calls ntdll can make of others (D1301).
 
 use nt_types::abi::{MemoryBasicInformation, UnicodeString};
-use nt_types::{Handle, NtStatus, Ptr, SPtr, Sysno, narrow, wide, wide_s};
+use nt_types::{Handle, NtStatus, Ptr, SPtr, Sysno, narrow, pick, wide, wide_s};
 
-use super::{code, take};
+use super::{code, copy, put, take};
 use crate::heap::HeapBlock;
 use crate::ptr::{GuestPtr, GuestSlice, addr_of};
 use crate::stubs::{NtQueryVirtualMemory, call};
@@ -85,7 +85,61 @@ fn parameters(at: u64, count: u32) -> Result<(), NtStatus> {
     Ok(())
 }
 
+/// The regions of the process from `at` on, as many as `length` bytes have room
+/// for after the head of `out`, which says what there is from there on. phnt has
+/// the structure, `NTPSS_MEMORY_BULK_INFORMATION`: the kind of entries asked
+/// for, their number, the next address. The statuses are inferred (D1326).
+fn bulk(process: u64, mut at: u64, out: u64, length: u64, written: u64) -> Result<(), NtStatus> {
+    const FLAG_BASIC: u32 = 1;
+    const HEAD: u64 = pick(16, 12) as u64;
+    const ENTRY: u64 = size_of::<MemoryBasicInformation>() as u64;
+    let mut flags = [0u8; 4];
+    take(out, &mut flags)?;
+    if u32::from_le_bytes(flags) != FLAG_BASIC {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    if length < HEAD + ENTRY {
+        return Err(NtStatus::BUFFER_TOO_SMALL);
+    }
+    let mut count = 0u32;
+    let more = loop {
+        let mut m = MemoryBasicInformation::default();
+        let (address, entry) = (narrow(at), narrow(addr_of(&mut m)));
+        match NtQueryVirtualMemory(narrow(process), address, BASIC, entry, narrow(ENTRY), 0) {
+            0 => {}
+            s if count == 0 => return Err(NtStatus(s)),
+            // Past the last region.
+            _ => break false,
+        }
+        let to = HEAD + u64::from(count) * ENTRY;
+        if to + ENTRY > length {
+            break true;
+        }
+        copy(Sysno::NtWriteVirtualMemory, out.wrapping_add(to), addr_of(&mut m), ENTRY as usize)?;
+        count += 1;
+        match m.base_address.checked_add(m.region_size) {
+            Some(next) if wide(next) > at => at = wide(next),
+            _ => break false,
+        }
+    };
+    put(out.wrapping_add(4), &count.to_le_bytes())?;
+    let next = narrow(if more { at } else { 0 });
+    put(out.wrapping_add(8), &next.to_le_bytes())?;
+    if written != 0 {
+        put(written, &narrow(HEAD + u64::from(count) * ENTRY).to_le_bytes())?;
+    }
+    if more { Err(NtStatus::MORE_ENTRIES) } else { Ok(()) }
+}
+
 super::calls! {
+    /// `NTSTATUS NtPssCaptureVaSpaceBulk(HANDLE ProcessHandle, PVOID BaseAddress,
+    /// PNTPSS_MEMORY_BULK_INFORMATION BulkInformation, SIZE_T
+    /// BulkInformationLength, PSIZE_T ReturnLength)`
+    fn NtPssCaptureVaSpaceBulk raw_NtPssCaptureVaSpaceBulk(
+        process: SPtr, base: Ptr, out: Ptr, length: Ptr, written: Ptr
+    ) {
+        code(bulk(wide_s(process), wide(base), wide(out), wide(length), wide(written)))
+    }
     /// `NTSTATUS NtAreMappedFilesTheSame(PVOID File1MappedAsAnImage, PVOID
     /// File2MappedAsFile)`
     fn NtAreMappedFilesTheSame raw_NtAreMappedFilesTheSame(image: Ptr, data: Ptr) {

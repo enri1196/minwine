@@ -529,3 +529,60 @@ fn a_thread_that_has_not_reached_its_start() {
     go_tx.send(()).unwrap();
     assert_eq!(thread.join().unwrap(), (9, Context::INTEGER));
 }
+
+/// A debug event's hold and the program's suspension (D1326) are apart: the
+/// thread runs once neither is left.
+#[test]
+fn a_held_thread_runs_when_neither_a_hold_nor_a_suspension_is_left() {
+    let at = 0x2500_00F0_0000;
+    let mut t = Target::start(at, &LOOP, [at + DATA, 0, 0], no_gate());
+    t.wait_counting();
+    assert!(t.state.hold());
+    t.state.sync().unwrap();
+    assert_eq!(t.state.state(), STOPPED);
+    // What a debugger does with a held thread.
+    let mut c = t.state.capture().unwrap();
+    c.rbx = 0x2222;
+    t.state.change(&c, Context::INTEGER).unwrap();
+    t.state.suspend();
+    t.state.sync().unwrap();
+    t.state.resume();
+    t.assert_stopped();
+    t.state.suspend();
+    t.state.sync().unwrap();
+    t.state.release();
+    t.assert_stopped();
+    t.state.resume();
+    t.wait_counting();
+    // An end does not wait for the event.
+    assert!(t.state.hold());
+    t.state.sync().unwrap();
+    assert_eq!(t.state.capture().unwrap().rbx, 0x2222);
+    t.state.kill(8);
+    assert_eq!(t.join(), GuestReturn::ThreadExited(8));
+}
+
+/// There is nobody to wait for yet; the hold stays until it is released.
+#[test]
+fn a_hold_before_the_thread_is_there_is_not_waited_for() {
+    let s = ParkState::default();
+    assert!(!s.hold());
+    assert_eq!(s.request.load(Ordering::SeqCst), HOLD);
+    s.release();
+    assert_eq!(s.request.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_reply_put_off_sleeps_until_the_thread_is_resumed_or_ended() {
+    ParkState::default().sleep_while_suspended();
+    for end in [ParkState::resume as fn(&ParkState), |s| s.kill(1), ParkState::request] {
+        let s = Arc::new(ParkState::default());
+        s.suspend_self();
+        let s2 = s.clone();
+        let sleeper = std::thread::spawn(move || s2.sleep_while_suspended());
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(!sleeper.is_finished());
+        end(&s);
+        sleeper.join().unwrap();
+    }
+}

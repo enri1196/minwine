@@ -89,7 +89,7 @@ fn nt_fail(status: u32) -> u32 {
 }
 
 /// A status as a BOOL, setting the error on failure.
-fn bool_of(status: u32) -> u32 {
+pub(crate) fn bool_of(status: u32) -> u32 {
     if NtStatus(status).is_success() { 1 } else { nt_fail(status) }
 }
 

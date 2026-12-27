@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 639 | 76 | 575 | 11 | 370 | 0 | 38.2% |
+| api-ms-win-core-* | 1671 | 646 | 76 | 583 | 11 | 355 | 0 | 38.7% |
 | api-ms-win-crt-* | 2383 | 1001 | 419 | 933 | 2 | 28 | 0 | 42.0% |
-| kernel32.dll | 1709 | 675 | 88 | 503 | 15 | 428 | 0 | 39.5% |
-| ntdll.dll | 2523 | 1046 | 30 | 448 | 64 | 935 | 0 | 41.5% |
+| kernel32.dll | 1709 | 686 | 88 | 512 | 15 | 408 | 0 | 40.1% |
+| ntdll.dll | 2523 | 1080 | 28 | 471 | 69 | 875 | 0 | 42.8% |
 | ucrtbase.dll | 2392 | 1006 | 419 | 934 | 2 | 31 | 0 | 42.1% |
 | vcruntime140.dll | 71 | 24 | 6 | 6 | 0 | 35 | 0 | 33.8% |
-| **total** | 10749 | 4391 | 1038 | 3399 | 94 | 1827 | 0 | 40.9% |
+| **total** | 10749 | 4443 | 1036 | 3439 | 99 | 1732 | 0 | 41.3% |
 
 ### Core tier by target milestone
 
@@ -31,8 +31,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 1678 | 397 | 253 | 1026 | 2 | 0 |
 | M9 | 867 | 309 | 1 | 557 | 0 | 0 |
 | M10 | 120 | 23 | 1 | 96 | 0 | 0 |
-| M11 | 4537 | 2311 | 579 | 1412 | 92 | 143 |
-| later | 1050 | 74 | 18 | 173 | 0 | 785 |
+| M11 | 4537 | 2356 | 577 | 1444 | 97 | 63 |
+| later | 1050 | 81 | 18 | 181 | 0 | 770 |
 | wontfix | 928 | 15 | 8 | 6 | 0 | 899 |
 
 ## Later tier
@@ -148,7 +148,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-200 of 489 NT syscalls of the target build (10.0.26100) have a number in `nt-types` (506 known across all x64 builds).
+206 of 489 NT syscalls of the target build (10.0.26100) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -380,5 +380,12 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 249 | NtOpenSession | Broker | 3 |
 | 250 | NtNotifyChangeSession | Broker | 8 |
 | 251 | NtAcquireProcessActivityReference | Broker | 3 |
+| 260 | NtCreateDebugObject | Broker | 4 |
+| 261 | NtDebugActiveProcess | Broker | 2 |
+| 262 | NtDebugContinue | Broker | 3 |
+| 263 | NtRemoveProcessDebug | Broker | 2 |
+| 264 | NtSetInformationDebugObject | Broker | 5 |
+| 265 | NtWaitForDebugEvent | Broker | 4 |
+| 266 | MinwineDebugReport | Local | 3 |
 | 280 | NtSetVolumeInformationFile | Broker | 5 |
 | 281 | MinwineDosDevices | Broker | 6 |

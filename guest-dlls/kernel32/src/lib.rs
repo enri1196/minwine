@@ -26,6 +26,7 @@ pub mod backup;
 pub mod calendar;
 pub mod comm;
 pub mod computername;
+pub mod debug;
 pub mod filenames;
 mod imports;
 #[cfg(target_arch = "x86")]

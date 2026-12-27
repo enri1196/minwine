@@ -65,6 +65,9 @@ pub mod crtpath;
 pub mod crtsort;
 pub mod crtstr;
 pub mod crtwide;
+pub mod dbgprint;
+pub mod debug;
+pub mod debuginfo;
 pub mod delayload;
 pub mod digest;
 pub mod dlldir;
@@ -181,6 +184,7 @@ extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt
             return 0;
         }
         actctx::init();
+        debug::initial_breakpoint();
     }
     1
 }

@@ -2687,6 +2687,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   interpreter ships. Unicode text streams (`ccs=`) are refused; `_winput_s` and
   `_woutput_s` are missing. `ReadConsoleInput` and `PeekConsoleInput` now give 32-bit
   programs the number of records.
+- P18 (D1326): a process debugs another of its prefix, in both widths. A debugger
+  starts a program with `DEBUG_PROCESS` or attaches with `DebugActiveProcess`, gets
+  every event with `WaitForDebugEvent`, reads and writes the debuggee's memory, stops
+  its threads and changes their contexts, and passes exceptions back or not. A 64-bit
+  debugger takes 32-bit programs. `OutputDebugString` and `DbgPrint` reach the
+  debugger. `PssCaptureSnapshot` keeps a process's handles, threads and address space.
+  Hardware breakpoints, another prefix's processes and a debugger for a 64-bit program
+  in a 32-bit one are missing. A program without a debugger pays one check per
+  exception.
 - Serial ports (P07, D1305, D1412), in both widths: a port the user names in the prefix's
   `HKLM\SOFTWARE\minwine\SerialPorts` (`COM1` = `/dev/ttyUSB0`), or a pseudoterminal by its path, is one with the
   communication functions, overlapped requests that really wait, and its settings back at the end.

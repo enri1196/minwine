@@ -125,7 +125,7 @@ pub(crate) fn leave_user_apc_frame() {
 
 /// An alertable wait or delay that returned `STATUS_USER_APC` calls the
 /// APCs before it returns (D245, D249).
-fn after_wait(status: u32) -> u32 {
+pub(crate) fn after_wait(status: u32) -> u32 {
     if status == NtStatus::USER_APC.to_raw() {
         deliver_user_apcs();
     }

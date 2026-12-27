@@ -1647,6 +1647,69 @@ LdrInitShimEngineDynamic
 RtlApplicationVerifierStop
 RtlNtdllName DATA
 RtlOsDeploymentState
+; P18 (D1326): debugging (debug.rs, ntbase/debugobj.rs). minwine_debug_string is
+; private: kernelbase's OutputDebugString reports through it.
+DbgUiConnectToDbg
+DbgUiContinue
+DbgUiConvertStateChangeStructure
+DbgUiConvertStateChangeStructureEx
+DbgUiDebugActiveProcess
+DbgUiGetThreadDebugObject
+DbgUiSetThreadDebugObject
+DbgUiStopDebugging
+DbgUiWaitStateChange
+minwine_debug_string
+NtCreateDebugObject
+ZwCreateDebugObject = NtCreateDebugObject
+NtDebugActiveProcess
+ZwDebugActiveProcess = NtDebugActiveProcess
+NtDebugContinue
+ZwDebugContinue = NtDebugContinue
+NtRemoveProcessDebug
+ZwRemoveProcessDebug = NtRemoveProcessDebug
+NtSetInformationDebugObject
+ZwSetInformationDebugObject = NtSetInformationDebugObject
+NtWaitForDebugEvent
+ZwWaitForDebugEvent = NtWaitForDebugEvent
+DbgPrint
+DbgPrintEx
+DbgPrintReturnControlC
+DbgPrompt
+vDbgPrintEx
+vDbgPrintExWithPrefix
+DbgQueryDebugFilterState = NtQueryDebugFilterState
+DbgSetDebugFilterState = NtSetDebugFilterState
+NtQueryDebugFilterState
+ZwQueryDebugFilterState = NtQueryDebugFilterState
+NtSetDebugFilterState
+ZwSetDebugFilterState = NtSetDebugFilterState
+NtSystemDebugControl
+ZwSystemDebugControl = NtSystemDebugControl
+NtQueryIntervalProfile
+ZwQueryIntervalProfile = NtQueryIntervalProfile
+NtSetIntervalProfile
+ZwSetIntervalProfile = NtSetIntervalProfile
+NtCreateProfile
+ZwCreateProfile = NtCreateProfile
+NtCreateProfileEx
+ZwCreateProfileEx = NtCreateProfileEx
+NtStartProfile
+ZwStartProfile = NtStartProfile
+NtStopProfile
+ZwStopProfile = NtStopProfile
+LdrQueryProcessModuleInformation
+RtlQueryModuleInformation
+RtlCreateQueryDebugBuffer
+RtlDestroyQueryDebugBuffer
+RtlCommitDebugInfo
+RtlDeCommitDebugInfo
+RtlQueryProcessDebugInformation
+RtlSetProcessDebugInformation
+RtlQueryProcessHeapInformation
+RtlQueryProcessLockInformation
+RtlQueryProcessBackTraceInformation
+NtPssCaptureVaSpaceBulk
+ZwPssCaptureVaSpaceBulk = NtPssCaptureVaSpaceBulk
 ; P07 (D1304): a volume's label.
 NtSetVolumeInformationFile
 ZwSetVolumeInformationFile = NtSetVolumeInformationFile

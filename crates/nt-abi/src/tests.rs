@@ -3,6 +3,7 @@
 //! misalignment, wrong argc, unknown numbers).
 
 mod base;
+mod debug;
 mod token;
 
 use super::*;
@@ -1520,8 +1521,9 @@ mod create_process {
         bad(&runtime(4, 0xdead_0000), NtStatus::ACCESS_VIOLATION);
         bad(&runtime(4, u64::MAX - 1), NtStatus::ACCESS_VIOLATION);
         bad(&runtime(cp::MAX_RUNTIME_DATA, STR), NtStatus::ACCESS_VIOLATION);
-        // The job list (D1110), and its reserved word.
-        bad(&w32(field!(blk(), R.reserved2), 1), NtStatus::INVALID_PARAMETER);
+        // A debug object without its flag (D1326).
+        bad(&w32(field!(blk(), R.debug_object), 4), NtStatus::INVALID_PARAMETER);
+        // The job list (D1110).
         let jobs = |count: u32, list: u64| {
             move |m: &VecMemory| {
                 m.write_pod(field!(blk(), R.flags), &cp::FLAG_JOB_LIST).unwrap();

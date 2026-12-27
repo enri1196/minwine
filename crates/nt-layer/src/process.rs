@@ -289,6 +289,11 @@ impl ChildProcess {
         Ok(prev)
     }
 
+    /// Its first thread was let go, or was never held.
+    pub(crate) fn resumed(&self) -> bool {
+        lock(&self.state).started
+    }
+
     /// `NtSuspendThread` on the initial thread: only before it starts.
     pub(crate) fn suspend(&self) -> Result<u32, NtStatus> {
         let mut st = lock(&self.state);
@@ -374,6 +379,14 @@ pub(crate) fn terminate(b: &NtLayer, h: Handle, code: u32) -> Option<Result<NtRe
         return None;
     }
     Some(match process_of(b, h, pr::TERMINATE) {
+        // A debuggee ends itself, so that its debugger hears of it: only once
+        // its event is continued, as on Windows (D1326).
+        Ok(Proc::Child(c)) if c.running() && b.debuggee(c.pid).is_some() => {
+            if let Some(l) = b.debuggee(c.pid) {
+                l.terminate(code);
+            }
+            Ok(NtReply::Status(NtStatus::SUCCESS))
+        }
         Ok(Proc::Child(c)) => c.terminate(code).map(|()| NtReply::Status(NtStatus::SUCCESS)),
         Ok(Proc::Current) => unreachable!("a child handle"),
         Err(s) => Err(s),
@@ -479,9 +492,17 @@ pub(crate) fn query(b: &NtLayer, h: Handle, class: u32, length: u32, buffer: u64
             }));
         }
         let Proc::Child(c) = p else { unreachable!("the current process's basic class is info's") };
-        // No PEB address is given for another process.
+        // The PEB of a debuggee (D1326), in the width of the caller; no
+        // address is given for another process.
+        let peb = match b.debuggee(c.pid) {
+            Some(l) if l.wow64() && b.wow64_peb != 0 => {
+                b.engine.family().map_or(0, |f| u64::from(f.wow64_peb_of_pid(c.pid)))
+            }
+            l => l.map_or(0, |l| l.peb()),
+        };
         Ok(to_bytes(&ProcessBasicInformation {
             exit_status: c.exit_status()?,
+            peb_base_address: peb,
             affinity_mask: crate::info::affinity_mask(b.system.number_of_processors),
             base_priority: crate::info::NORMAL_PRIORITY as i32,
             unique_process_id: c.pid as u64,
@@ -542,6 +563,18 @@ fn entry(object: Object, access: u32, attributes: u32) -> Entry {
     Entry { object, access: Access(access), inherit: attributes & OBJ_INHERIT != 0, protect: false }
 }
 
+/// The object of the process `pid`: this one, a child this process holds, or
+/// another live member of its family; any other is `STATUS_INVALID_PARAMETER`.
+pub(crate) fn object_of_pid(b: &mut NtLayer, pid: u32) -> Result<Object, NtStatus> {
+    let id = u64::from(pid);
+    if id == b.process_id {
+        return Ok(Object::Process);
+    }
+    let held = b.child(id).or_else(|| b.member(id));
+    let found = if held.is_some() { held } else { open_member(b, pid)? };
+    found.map(Object::Child).ok_or(NtStatus::INVALID_PARAMETER)
+}
+
 /// `NtOpenProcess` (D278, D534): the current process, a child this process
 /// holds, or another live member of its family; any other id is
 /// `STATUS_INVALID_PARAMETER`.
@@ -564,19 +597,7 @@ pub(crate) fn open(
     if access & !pr::VALID != 0 {
         return Err(NtStatus::ACCESS_DENIED);
     }
-    let found = if pid == b.process_id {
-        Object::Process
-    } else if let Some(c) = b.child(pid) {
-        Object::Child(c)
-    } else if let Some(m) = b.member(pid) {
-        Object::Child(m)
-    } else if pid <= u32::MAX as u64
-        && let Some(m) = open_member(b, pid as u32)?
-    {
-        Object::Child(m)
-    } else {
-        return Err(NtStatus::INVALID_PARAMETER);
-    };
+    let found = object_of_pid(b, u32::try_from(pid).map_err(|_| NtStatus::INVALID_PARAMETER)?)?;
     let handle = b.handles.insert_entry(entry(found, access, object.attributes))?;
     Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
 }
@@ -691,6 +712,10 @@ impl NtLayer {
         }
         for j in &links.jobs {
             j.core.add(&c, &[]);
+        }
+        // Its end has the code this process sees (D1326).
+        if let Some(l) = self.debuggee(c.pid) {
+            l.adopt(&c);
         }
         Ok((c, ph, th))
     }

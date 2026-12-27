@@ -44,6 +44,13 @@ fn a_set_value_is_widened_by_its_class() {
     assert_eq!((u64_at(&m, label[2]), u64_at(&m, label[2] + 8), label[3]), (SID, 0x20, 16));
     assert_eq!(set(class::OWNER, 2)[3], 0, "too short stays too short");
     assert_eq!(set(class::SESSION_ID, 4)[2..4], [LIST, 4]);
+    // A value that cannot be read, as in 64-bit code (D1327).
+    for (c, n) in [(class::OWNER, 4), (class::DEFAULT_DACL, 4), (class::INTEGRITY_LEVEL, 8)] {
+        for at in [0, 0x100, 0x7000_0000] {
+            let r = tr(Sysno::NtSetInformationToken, &[8, u64::from(c), at, n], &m);
+            assert_eq!(r.unwrap_err(), NtStatus::ACCESS_VIOLATION, "class {c} at {at:#x}");
+        }
+    }
 }
 
 #[test]

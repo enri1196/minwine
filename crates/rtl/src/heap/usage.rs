@@ -92,6 +92,11 @@ impl Heap {
         Ok(())
     }
 
+    /// The heap's flags, as `RtlCreateHeap` takes them.
+    pub fn flags<M: Memory>(self, m: &M) -> u32 {
+        self.get(m, H_FLAGS) as u32 & !HEAP_GROWABLE | if self.fixed(m) { 0 } else { HEAP_GROWABLE }
+    }
+
     /// Is the heap's memory executable?
     pub fn is_executable<M: Memory>(self, m: &M) -> bool {
         self.executable(m)

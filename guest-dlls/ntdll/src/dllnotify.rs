@@ -37,10 +37,10 @@ struct Notified {
 const UNLOADED: Ptr = 2;
 
 /// The loader lock, taken by this thread.
-struct LoaderLock(u64);
+pub(crate) struct LoaderLock(u64);
 
 impl LoaderLock {
-    fn take() -> LoaderLock {
+    pub(crate) fn take() -> LoaderLock {
         let mut cookie = 0u64;
         stubs::LdrLockLoaderLock(0, 0, narrow(addr_of(&mut cookie)));
         LoaderLock(cookie)

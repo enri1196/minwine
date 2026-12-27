@@ -5,7 +5,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, write_u16, write_u32};
-use nt_types::abi::{ClientId, ObjectHandleFlagInformation, Peb, RtlUserProcessParameters, StartupInfoW, Teb};
+use nt_types::abi::{ClientId, ObjectHandleFlagInformation, RtlUserProcessParameters, StartupInfoW, Teb};
 use nt_types::file::duplicate as dup;
 use nt_types::{Handle, NtStatus, Ptr, SPtr};
 
@@ -140,20 +140,7 @@ pub extern "system" fn GetStartupInfoA(si: Ptr) {
 /// `BOOL IsDebuggerPresent(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn IsDebuggerPresent() -> u32 {
-    (field!(ptr::peb(), Peb.being_debugged).read() != 0) as u32
-}
-
-/// `void OutputDebugStringW(LPCWSTR lpOutputString)`: no debugger is ever
-/// attached, so the string goes nowhere.
-#[unsafe(no_mangle)]
-pub extern "system" fn OutputDebugStringW(_s: Ptr) {
-    let _s = nt_types::wide(_s);
-}
-
-/// `void OutputDebugStringA(LPCSTR lpOutputString)`
-#[unsafe(no_mangle)]
-pub extern "system" fn OutputDebugStringA(_s: Ptr) {
-    let _s = nt_types::wide(_s);
+    crate::debug::being_debugged().into()
 }
 
 /// `BOOL IsWow64Process(HANDLE hProcess, PBOOL Wow64Process)`: whether

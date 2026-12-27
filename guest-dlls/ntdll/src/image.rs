@@ -29,19 +29,34 @@ type Entry = GuestPtr<LdrDataTableEntry>;
 
 /// The entries of the load-order list.
 pub(crate) fn entries() -> impl Iterator<Item = Entry> {
+    list(offset_of!(PebLdrData, in_load_order_module_list), offset_of!(LdrDataTableEntry, in_load_order_links))
+}
+
+/// The bases of the modules in the order of their initialisation, which the
+/// program is not part of.
+pub(crate) fn init_order() -> impl Iterator<Item = Ptr> {
+    let (head, links) = (
+        offset_of!(PebLdrData, in_initialization_order_module_list),
+        offset_of!(LdrDataTableEntry, in_initialization_order_links),
+    );
+    list(head, links).map(|e| field!(e, LdrDataTableEntry.dll_base).read())
+}
+
+/// The entries of the list whose head is at `head` of the `PEB_LDR_DATA` and
+/// whose links are at `links` of each entry.
+fn list(head: usize, links: usize) -> impl Iterator<Item = Entry> {
     let ldr = GuestPtr::<PebLdrData>::new(nt_types::wide(field!(ptr::peb(), Peb.ldr).read()));
-    let head = field!(ldr, PebLdrData.in_load_order_module_list).addr();
-    let flink = |at: u64| field!(GuestPtr::<ListEntry>::new(at), ListEntry.flink).read();
-    let mut link = if ldr.is_null() { head } else { nt_types::wide(flink(head)) };
+    let head = ldr.addr() + head as u64;
+    let flink = |at: u64| nt_types::wide(field!(GuestPtr::<ListEntry>::new(at), ListEntry.flink).read());
+    let mut link = if ldr.is_null() { head } else { flink(head) };
     let mut n = 0;
     core::iter::from_fn(move || {
         if ldr.is_null() || link == head || link == 0 || n >= MAX_ENTRIES {
             return None;
         }
         n += 1;
-        // The entry whose `InLoadOrderLinks` this is.
-        let entry = Entry::new(link - offset_of!(LdrDataTableEntry, in_load_order_links) as u64);
-        link = nt_types::wide(flink(link));
+        let entry = Entry::new(link - links as u64);
+        link = flink(link);
         Some(entry)
     })
 }

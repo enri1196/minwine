@@ -34,6 +34,7 @@ use nt_types::file::{OBJ_CASE_INSENSITIVE, OBJ_INHERIT, access::SYNCHRONIZE};
 use nt_types::sync::{self, Mapping, event, mutant, semaphore, timer};
 use nt_types::{Handle, NtStatus};
 
+use crate::base::BaseObject;
 use crate::base::names::{Known, TRIES, catalog_name, full_name, object_at};
 pub(crate) use crate::base::names::{Use, object_name};
 use crate::family::{Family, Guard, ObjId, ObjState};
@@ -625,9 +626,11 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
             | Object::GpuShared(_)
             | Object::KeyedEvent(_)
             | Object::Namespace(_)
-            | Object::Base(_)
     ) {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    }
+    if let Object::Base(o) = &e.object {
+        return base_event(o).cloned().ok_or(NtStatus::OBJECT_TYPE_MISMATCH);
     }
     Ok(match &e.object {
         Object::Sync(s) => s.obj.clone(),
@@ -804,9 +807,20 @@ fn waitable_ref(b: &NtLayer, h: Handle) -> Option<&SyncObject> {
         | Object::Socket(_)
         | Object::GpuShared(_)
         | Object::KeyedEvent(_)
-        | Object::Namespace(_)
-        | Object::Base(_) => return None,
+        | Object::Namespace(_) => return None,
+        Object::Base(o) => return base_event(o),
     })
+}
+
+/// What a wait on an object of [`crate::base`] waits for: a debug object's
+/// events, the end of a debuggee's thread (D1326). The others cannot be waited
+/// for.
+fn base_event(o: &BaseObject) -> Option<&SyncObject> {
+    match o {
+        BaseObject::Debug(d) => Some(&d.ready),
+        BaseObject::RemoteThread(t) => Some(&t.exited),
+        _ => None,
+    }
 }
 
 /// A wait with a zero timeout (a poll, as a game loop's), done whole under

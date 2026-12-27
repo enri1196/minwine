@@ -415,10 +415,15 @@ pub extern "system" fn GetProcessVersion(pid: u32) -> u32 {
     nt_word(path.addr(), NT_SUBSYSTEM_VERSION).map_or_else(fail, words)
 }
 
+/// Has this process a debugger?
+pub(crate) fn debug_port() -> bool {
+    let mut port: Ptr = 0;
+    query(nt_types::Handle::CURRENT_PROCESS.0, pi::PROCESS_DEBUG_PORT, &mut port).is_ok() && port != 0
+}
+
 /// `BOOL CheckRemoteDebuggerPresent(HANDLE hProcess, PBOOL
-/// pbDebuggerPresent)`: `ProcessDebugPort`, which is 0: nothing in minwine
-/// attaches a debugger. A NULL handle or output is `ERROR_INVALID_PARAMETER`
-/// (inferred).
+/// pbDebuggerPresent)`: `ProcessDebugPort`, which a debugger sets (D1326). A
+/// NULL handle or output is `ERROR_INVALID_PARAMETER` (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn CheckRemoteDebuggerPresent(h: SPtr, present: Ptr) -> u32 {
     let h = nt_types::wide_s(h);

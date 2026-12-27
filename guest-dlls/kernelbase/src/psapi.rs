@@ -306,8 +306,8 @@ fn readable(mut at: u64, len: u64) -> u64 {
 
 /// `BOOL ReadProcessMemory(HANDLE hProcess, LPCVOID lpBaseAddress, LPVOID
 /// lpBuffer, SIZE_T nSize, SIZE_T *lpNumberOfBytesRead)` (D771): the
-/// calling process's memory only (another process's handle is
-/// `ERROR_NOT_SUPPORTED`). A range with a page that cannot be read copies
+/// memory of the calling process or of one it debugs (D1326); any other
+/// process's handle is `ERROR_NOT_SUPPORTED`. A range with a page that cannot be read copies
 /// nothing and is `ERROR_PARTIAL_COPY`, 0 bytes read, for an unmapped
 /// address and across a page's end alike (observed, native run
 /// 48516471360, D778).
@@ -322,8 +322,8 @@ pub extern "system" fn ReadProcessMemory(h: SPtr, base: Ptr, buffer: Ptr, size: 
     if read != 0 {
         write_ptr(read, 0);
     }
-    if let Err(e) = own(h) {
-        return fail(e);
+    if own(h).is_err() {
+        return base::bool_of(imports::NtReadVirtualMemory(h, base, buffer, size, read));
     }
     if readable(base, size) != size {
         return fail(ERROR_PARTIAL_COPY);

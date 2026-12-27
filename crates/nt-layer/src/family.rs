@@ -35,14 +35,15 @@ use sys::shm::SharedMap;
 
 use crate::sync::{MutexState, SyncError};
 
-/// `MWFAMLY9`: the arena with the window table (D538), the members' image
+/// `MWFAMLYA`: the arena with the window table (D538), the members' image
 /// paths (D543), inbox lists (D548), inbox doorbells (D600), the members'
-/// console descriptors (D655) and the tables' marks (D1067).
-const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY9");
+/// console descriptors (D655), the tables' marks (D1067) and the members'
+/// debuggers (D1326).
+const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLYA");
 /// The arena layout version (D272; 2 since D276/D277, 3 since D538, 4 since
 /// D543, 5 since D548, 6 since D600, 7 since D655, 8 since D1067, 9 since a
-/// member names its creator by id).
-pub const VERSION: u32 = 9;
+/// member names its creator by id, 10 since D1326).
+pub const VERSION: u32 = 10;
 /// Windows in the prefix at once (D538): the window table's entries.
 pub const WINDOW_CAP: usize = 16384;
 /// The window slot never allocated: slot 15 with generation 1 is
@@ -301,7 +302,21 @@ nt_types::abi_struct! {
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 18_825_216, no_padding)]
+    #[layout(size = 24, no_padding)]
+    /// A member's debugger and the doorbell of its owner thread (D1326,
+    /// `family/debug.rs`).
+    #[repr(C)]
+    struct DebugEntry {
+        bell: u32 = 0,
+        state: u32 = 4,
+        pid: u32 = 8,
+        host_pid: u32 = 12,
+        nonce: u64 = 16,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 18_849_792, no_padding)]
     /// The whole arena (D272, D703), as every member of every family of the
     /// prefix maps it from `run/objects`. Never a Rust value or reference:
     /// its offsets address `SharedMap`'s atomic words. A different offset or
@@ -323,6 +338,7 @@ nt_types::abi_struct! {
         _r0: [u8; 3840] = 0xBF_1100,
         data: [[u8; DATA_SLOT_SIZE]; DATA_SLOTS] = 0xBF_2000,
         images: [ImageEntry; MEMBER_CAP] = 0xFF_2000,
+        debug: [DebugEntry; MEMBER_CAP] = 0x11F_4000,
     }
 }
 
@@ -1057,6 +1073,7 @@ impl Family {
             // The slot's last member may have been a 32-bit process.
             f.put(m + M_WOW64_PEB, 0);
             f.clear_image(i);
+            f.clear_debugger(i);
             f.w32(m + M_STATE).store(LIVE, Ordering::Release);
             drop(g);
             (i, next as u32, next as u32 + 4)
@@ -1267,6 +1284,7 @@ impl Family {
         self.put(m + M_CONSOLE_TTY, 0);
         self.put(m + M_WOW64_PEB, 0);
         self.clear_image(i);
+        self.clear_debugger(i);
         self.w32(m + M_STATE).store(RESERVED, Ordering::Release);
         drop(g);
         Ok(i)
@@ -3177,6 +3195,9 @@ impl Family {
         self.put(o + O_NAME, 0);
     }
 }
+
+mod debug;
+pub use debug::DebuggerPlace;
 
 #[cfg(test)]
 mod tests;

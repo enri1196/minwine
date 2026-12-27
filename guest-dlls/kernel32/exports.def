@@ -1216,6 +1216,27 @@ GetGeoInfoA
 GetNumberFormatA
 SetCalendarInfoA
 SetLocaleInfoA
+; P18 (D1326): debugging.
+ContinueDebugEvent = k32_ContinueDebugEvent
+DebugActiveProcess = k32_DebugActiveProcess
+DebugActiveProcessStop = k32_DebugActiveProcessStop
+DebugBreakProcess
+DebugSetProcessKillOnExit
+WaitForDebugEvent = k32_WaitForDebugEvent
+WaitForDebugEventEx = kernelbase.WaitForDebugEventEx
+PssCaptureSnapshot = k32_PssCaptureSnapshot
+PssDuplicateSnapshot = k32_PssDuplicateSnapshot
+PssFreeSnapshot = k32_PssFreeSnapshot
+PssQuerySnapshot = k32_PssQuerySnapshot
+PssWalkMarkerCreate = k32_PssWalkMarkerCreate
+PssWalkMarkerFree = k32_PssWalkMarkerFree
+PssWalkMarkerGetPosition = k32_PssWalkMarkerGetPosition
+PssWalkMarkerRewind = k32_PssWalkMarkerSeekToBeginning
+PssWalkMarkerSeek = k32_PssWalkMarkerSetPosition
+PssWalkMarkerSeekToBeginning = k32_PssWalkMarkerSeekToBeginning
+PssWalkMarkerSetPosition = k32_PssWalkMarkerSetPosition
+PssWalkMarkerTell = k32_PssWalkMarkerGetPosition
+PssWalkSnapshot = k32_PssWalkSnapshot
 ; P07 (D1304): mailslots, code of its own (native run 49606840429), as all
 ; below without `=`.
 CreateMailslotA

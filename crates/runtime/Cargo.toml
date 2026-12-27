@@ -22,6 +22,7 @@ nt-abi.workspace = true
 nt-types.workspace = true
 rtl.workspace = true
 pe.workspace = true
+pe-core.workspace = true
 manifest.workspace = true
 sys.workspace = true
 platform.workspace = true

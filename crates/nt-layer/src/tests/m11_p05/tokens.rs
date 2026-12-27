@@ -176,7 +176,10 @@ fn what_a_token_says_of_itself() {
         assert_eq!(t.groups_of(h, class), [], "class {class}");
     }
     assert_eq!(t.ask(h, tc::IMPERSONATION_LEVEL), NtStatus::INVALID_INFO_CLASS);
-    assert_eq!(t.ask(h, tc::LINKED_TOKEN), NtStatus::NO_SUCH_LOGON_SESSION);
+    t.put_words(LEN, &[0]);
+    let linked = [h, u64::from(tc::LINKED_TOKEN), INFO, 8, LEN];
+    assert_eq!(t.nt(Sysno::NtQueryInformationToken, &linked), NtStatus::NO_SUCH_LOGON_SESSION);
+    assert_eq!(t.word(LEN), 8);
     // Not known: 0 and past the last; known but not answered here: 22.
     for (class, want) in
         [(0, NtStatus::INVALID_INFO_CLASS), (tc::MAX, NtStatus::INVALID_INFO_CLASS), (22, NtStatus::NOT_IMPLEMENTED)]
@@ -208,14 +211,18 @@ fn an_elevated_tokens_linked_one_is_limited() {
     const ADMINISTRATORS: [u8; 16] = [1, 2, 0, 0, 0, 0, 0, 5, 32, 0, 0, 0, 0x20, 2, 0, 0];
     let h = t.process_token(ta::QUERY);
     assert_eq!(t.attributes(h, &ADMINISTRATORS), Some(MANDATORY | group::OWNER));
-    assert_eq!(t.ask(h, tc::LINKED_TOKEN), NtStatus::SUCCESS);
+    let nr = Sysno::NtQueryInformationToken;
+    assert_eq!(t.nt(nr, &[h, u64::from(tc::LINKED_TOKEN), INFO, 8, LEN]), NtStatus::SUCCESS);
     let linked = t.m.read_u64(INFO).unwrap();
     assert_eq!(t.attributes(linked, &ADMINISTRATORS), Some(group::USE_FOR_DENY_ONLY));
     assert_eq!((t.number(linked, tc::ELEVATION_TYPE), t.number(linked, tc::ELEVATION)), (3, 0));
     assert_eq!((t.number(linked, tc::TYPE), t.number(linked, tc::IMPERSONATION_LEVEL)), (2, 1));
-    let nr = Sysno::NtQueryInformationToken;
-    assert_eq!(t.nt(nr, &[h, u64::from(tc::LINKED_TOKEN), INFO, 4, LEN]), NtStatus::BUFFER_TOO_SMALL);
-    assert_eq!(t.word(LEN), 8);
+    for length in [0, 4, 9] {
+        t.put_words(LEN, &[0]);
+        let a = [h, u64::from(tc::LINKED_TOKEN), INFO, length, LEN];
+        assert_eq!(t.nt(nr, &a), NtStatus::INFO_LENGTH_MISMATCH);
+        assert_eq!(t.word(LEN), 8);
+    }
 }
 
 #[test]
@@ -646,6 +653,24 @@ fn access_is_checked_by_type() {
         for nr in [one, list] {
             assert_eq!(t.nt(nr, &a), want, "{nr:?}: argument {i} = {v:#x}");
         }
+    }
+    // No PRIVILEGE_SET, whatever is asked for: the length stays if there is one
+    // (run 51923981536, D1326).
+    for (length, desired) in [(20, 1), (4, 1), (1, 1), (20, 0x8000_0000)] {
+        let mut a = args(&t, desired, length);
+        a[7] = 0;
+        let plain = [SD, imp, desired, MAP, 0, LEN, RESULT, STATUS];
+        for (nr, a) in [(one, &a[..]), (list, &a[..]), (Sysno::NtAccessCheck, &plain[..])] {
+            assert_eq!(t.nt(nr, a), NtStatus::ACCESS_VIOLATION, "{nr:?}: {length} {desired:#x}");
+            assert_eq!((t.word(LEN), t.word(RESULT)), (length, 0xAAAA_AAAA));
+        }
+    }
+    let mut a = args(&t, 1, 0);
+    a[7] = 0;
+    for (nr, a) in [(one, &a[..]), (list, &a[..]), (Sysno::NtAccessCheck, &[SD, imp, 1, MAP, 0, LEN, RESULT, STATUS])] {
+        t.put_words(LEN, &[0]);
+        assert_eq!(t.nt(nr, a), NtStatus::BUFFER_TOO_SMALL, "{nr:?}");
+        assert_eq!((t.word(LEN), t.word(RESULT)), (20, 0xAAAA_AAAA));
     }
     // An anonymous client's token identifies nobody.
     let anonymous = t.impersonation(own, 0);

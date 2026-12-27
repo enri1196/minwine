@@ -250,6 +250,8 @@ pub struct Runtime<H: Host> {
     /// set once at start; unset, every `MinwineExtension` call is
     /// `STATUS_NOT_IMPLEMENTED`.
     pub(crate) extensions: OnceLock<crate::extension::Table>,
+    /// The process's debugger, if it has one (D1326).
+    pub(crate) debug: crate::debug::Debugged,
 }
 
 impl<H: Host> std::fmt::Debug for Runtime<H> {
@@ -412,6 +414,7 @@ impl<H: Host> Runtime<H> {
             xaudio2: OnceLock::new(),
             misses: OnceLock::new(),
             extensions: OnceLock::new(),
+            debug: crate::debug::Debugged::default(),
         }
     }
 
@@ -497,6 +500,16 @@ impl<H: Host> Runtime<H> {
     pub fn set_clock(&self, c: Clock) {
         self.ticks.set(c.page());
         *lock(&self.clock) = Some(c);
+    }
+
+    /// Set or clear one of minwine's flags in `KUSER_SHARED_DATA`.
+    pub(crate) fn set_kuser_flag(&self, flag: u32, on: bool) {
+        const AT: usize = offset_of!(nt_types::abi::KuserSharedDataPage, minwine_flags);
+        // The clock's lock is the flags' too.
+        if let Some(page) = lock(&self.clock).as_ref().map(Clock::page) {
+            let flags = page.load_u32(AT).unwrap_or(0);
+            let _ = page.store_u32(AT, if on { flags | flag } else { flags & !flag });
+        }
     }
 
     /// The message clock: GetTickCount's milliseconds (D427).
@@ -688,8 +701,10 @@ impl<H: Host> Runtime<H> {
             }
             None => self.gw.call(self.ctx, call),
         };
-        if matches!(c, Completion::ExitProcess(_)) {
-            self.exit_recorded.store(true, Ordering::Release);
+        match c {
+            Completion::ExitProcess(_) => self.exit_recorded.store(true, Ordering::Release),
+            Completion::ExitThread(code) => self.debug_thread_ended(self.tid(), code),
+            _ => {}
         }
         c
     }
@@ -867,6 +882,12 @@ impl<H: Host> Runtime<H> {
         self.with_modules(|m, env| m.set_main_teb(env, teb))
     }
 
+    /// The address of ntdll's export `name`.
+    pub(crate) fn ntdll_export(&self, name: &str) -> Option<u64> {
+        let (ntdll, symbol) = (self.ntdll_entry()?.0, Symbol::Name(name.into()));
+        self.with_modules(|m, env| m.procedure(env, ntdll, &symbol)).ok().map(|(addr, _)| addr)
+    }
+
     /// Where threads start: `ntdll!RtlUserThreadStart`, if ntdll exports
     /// it (D75). Also notes the exe's default stack reserve and commit
     /// (D805), and where
@@ -880,11 +901,7 @@ impl<H: Host> Runtime<H> {
     pub fn set_thread_start(&self, stack_reserve: u64, stack_commit: u64) -> Option<u64> {
         self.default_stack.store(stack_reserve, Ordering::Relaxed);
         self.default_commit.store(stack_commit, Ordering::Relaxed);
-        let ntdll = self.ntdll_entry()?.0;
-        let export = |name: &str| {
-            let symbol = Symbol::Name(name.into());
-            self.with_modules(|m, env| m.procedure(env, ntdll, &symbol)).ok().map(|(addr, _)| addr)
-        };
+        let export = |name: &str| self.ntdll_export(name);
         if let Some(addr) = export("KiUserExceptionDispatcher") {
             self.exception_dispatcher.store(addr, Ordering::Relaxed);
         }
@@ -1050,6 +1067,7 @@ impl<H: Host> Runtime<H> {
     /// [`Runtime::run_init`] for modules a call of the program loaded: they
     /// are all there, bound, when the first notice of them goes out.
     fn run_dynamic_init(&self, steps: Vec<InitStep>) -> Result<(), InitError> {
+        self.debug_modules();
         self.notify(steps.iter().map(|s| s.base), DLL_NOTIFICATION_LOADED)?;
         self.run_init(steps, 0)
     }
@@ -1287,7 +1305,7 @@ impl<H: Host> Runtime<H> {
                 }
                 // A family member opened by id: its pidfd is watched like a
                 // child's, so waits on it end when it does (D534).
-                if nr == Sysno::NtOpenProcess
+                if matches!(nr, Sysno::NtOpenProcess | Sysno::NtWaitForDebugEvent)
                     && c == Completion::Return(NtStatus::SUCCESS)
                     && let Some(g) = self.in_process.clone()
                 {
@@ -1306,6 +1324,7 @@ impl<H: Host> Runtime<H> {
                 if nr == Sysno::NtTerminateProcess && call.args[0] == 0 && c == Completion::Return(NtStatus::SUCCESS) {
                     // The broker ended the other threads: park them (D72).
                     self.threads.park_others(self.tid());
+                    self.debug_others_ended(call.args[1] as u32);
                 }
                 // Only an alertable wait is alerted: it returns
                 // STATUS_USER_APC, and ntdll calls the APCs on this thread
@@ -1317,6 +1336,7 @@ impl<H: Host> Runtime<H> {
                             | Sysno::NtWaitForMultipleObjects
                             | Sysno::NtSignalAndWaitForSingleObject
                             | Sysno::NtRemoveIoCompletionEx
+                            | Sysno::NtWaitForDebugEvent
                     )
                 {
                     return self.alerted();
@@ -1344,7 +1364,11 @@ impl<H: Host> Runtime<H> {
             Err(s) => return status(s),
         };
         let mem = &*self.mem;
+        if let Some(r) = self.debugger_call(&req) {
+            return r;
+        }
         match req {
+            LocalRequest::DebugReport { record, context, how } => self.debug_report(record, context, how),
             LocalRequest::Window(request) => self.window_request(request),
             LocalRequest::Platform(request) => self.platform_request(request),
             LocalRequest::Callback(request) => self.callback_request(request),
@@ -1630,24 +1654,13 @@ impl<H: Host> Runtime<H> {
                     MEMORY_WORKING_SET_INFORMATION | MEMORY_WORKING_SET_EX_INFORMATION
                 ) || class == MEMORY_MAPPED_FILENAME_INFORMATION =>
             {
-                use crate::working_set::{self as ws, Mapped, Width};
+                use crate::working_set::{self as ws, Width};
                 let answer = ws::Answer { buffer: buffer.addr(), length, return_length };
                 let width = if class & MEMORY_WORKING_SET_X86 == 0 { Width::X64 } else { Width::X86 };
                 status(match class & !MEMORY_WORKING_SET_X86 {
                     MEMORY_WORKING_SET_INFORMATION => ws::query(&self.vm, mem, process, width, answer),
                     MEMORY_WORKING_SET_EX_INFORMATION => ws::query_ex(&self.vm, mem, process, width, answer),
-                    _ => {
-                        let name = |what| match what {
-                            Mapped::Module(base) => {
-                                lock(&self.modules).path_of(base).map(str::to_string).ok_or(NtStatus::INVALID_ADDRESS)
-                            }
-                            Mapped::File(host) => {
-                                let g = self.in_process.as_ref().ok_or(NtStatus::NOT_SUPPORTED)?;
-                                Ok(g.with_nt_layer(|nt| nt.vfs()).dos_path(&host))
-                            }
-                        };
-                        ws::file_name(&self.vm, mem, (process, address), name, answer)
-                    }
+                    _ => ws::file_name(&self.vm, mem, (process, address), |what| self.mapped_name(what), answer),
                 })
             }
             // D730: the outputs are probed and written outside the VA
@@ -1705,6 +1718,22 @@ impl<H: Host> Runtime<H> {
                 reply(r, mem)
             }
         }
+    }
+
+    /// The device path of what a query found mapped, UTF-16.
+    pub(crate) fn mapped_name(&self, what: crate::working_set::Mapped) -> Result<Vec<u16>, NtStatus> {
+        use crate::working_set::Mapped;
+        let dos = match what {
+            Mapped::Module(base) => {
+                lock(&self.modules).path_of(base).map(str::to_string).ok_or(NtStatus::INVALID_ADDRESS)?
+            }
+            Mapped::File(host) => {
+                let g = self.in_process.as_ref().ok_or(NtStatus::NOT_SUPPORTED)?;
+                g.with_nt_layer(|nt| nt.vfs()).dos_path(&host)
+            }
+        };
+        let path = nt_layer::vfs::Root::device_path(&dos).ok_or(NtStatus::NOT_SUPPORTED)?;
+        Ok(path.encode_utf16().collect())
     }
 
     /// Whether `process` is this one, with `rights` when it is a real
@@ -1896,6 +1925,7 @@ impl<H: Host> Runtime<H> {
             self.notify(bases, DLL_NOTIFICATION_UNLOADED)
         });
         self.with_modules(|m, env| m.finish_unload(env, &names));
+        self.debug_modules();
         match r {
             Ok(()) | Err(InitError::Failed(_)) => Ok(()),
             Err(InitError::Exit(code)) => Err(GateResult::Exit(code)),

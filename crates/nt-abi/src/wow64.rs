@@ -283,6 +283,15 @@ fn plan(nr: Sysno) -> Plan {
         S::NtOpenSession => &[H, V, Oa],
         S::NtNotifyChangeSession => &[V, V, V, V, V, V, V, V],
         S::NtAcquireProcessActivityReference => &[H, V, V],
+        S::NtCreateDebugObject => &[H, V, Oa, V],
+        S::NtDebugActiveProcess | S::NtRemoveProcessDebug => &[V, V],
+        S::NtDebugContinue => &[V, Cid, V],
+        S::NtSetInformationDebugObject => &[V, V, V, V, V],
+        // Answered in the x64 form for either width: ntdll makes the x86 one
+        // of it (D1326).
+        S::NtWaitForDebugEvent => &[V, V, V, V],
+        // The record and the context are made by ntdll in the x64 form.
+        S::MinwineDebugReport => &[V, V, V],
         S::NtSetInformationToken
         | S::NtFilterToken
         | S::NtAdjustGroupsToken
@@ -909,6 +918,8 @@ fn finish_one(f: &Fixup, status: NtStatus, ctx: &Ctx, mem: &dyn GuestMemory) -> 
     Ok(())
 }
 
+#[cfg(test)]
+mod debug_tests;
 #[cfg(test)]
 mod native_tests;
 #[cfg(test)]

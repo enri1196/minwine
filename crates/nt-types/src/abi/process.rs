@@ -86,8 +86,12 @@ crate::abi_struct! {
         pub deallocation_stack: crate::Ptr = 0x1478 | 0xE0C,
         /// `TlsSlots[TLS_MINIMUM_AVAILABLE]`.
         pub tls_slots: [crate::Ptr; 64] = 0x1480 | 0xE10,
-        /// `TlsLinks`, `Vdm`, `ReservedForNtRpc`, `DbgSsReserved[2]` (D683).
-        pub _r6: [u8; crate::pick(0x30, 0x18)] = 0x1680 | 0xF10,
+        /// `TlsLinks`, `Vdm`, `ReservedForNtRpc` (D683).
+        pub _r6: [u8; crate::pick(0x20, 0x10)] = 0x1680 | 0xF10,
+        /// `DbgSsReserved[2]`: the debugging thread's (D1326). `[1]` is the
+        /// handle of its debug object, `DbgUiGetThreadDebugObject`'s; `[0]`
+        /// is kernelbase's list of the handles it gave with debug events.
+        pub dbg_ss_reserved: [crate::Ptr; 2] = 0x16A0 | 0xF20,
         /// `ULONG HardErrorMode`: the thread's error mode, which
         /// `RtlGetThreadErrorMode` and `RtlSetThreadErrorMode` keep.
         pub hard_error_mode: u32 = 0x16B0 | 0xF28,
@@ -183,7 +187,8 @@ impl Default for Teb {
             _r5: [0; crate::pick(0x220, 0x214)],
             deallocation_stack: 0,
             tls_slots: [0; 64],
-            _r6: [0; crate::pick(0x30, 0x18)],
+            _r6: [0; crate::pick(0x20, 0x10)],
+            dbg_ss_reserved: [0; 2],
             hard_error_mode: 0,
             _r7: [0; crate::pick(0x5C, 0x24)],
             activity_id: [0; 16],
@@ -833,6 +838,11 @@ impl KuserSharedDataPage {
     /// non-zero status (D853). The runtime sets the flags once, before the
     /// guest runs.
     pub const EXIT_STACK: u32 = 1;
+    /// `minwine_flags` bit: the process is being debugged (D1326). The runtime
+    /// sets and clears it as a debugger comes and goes; ntdll's exception
+    /// dispatcher reports to the debugger only while it is set, so a program
+    /// without one pays a load of this word per exception.
+    pub const DEBUGGED: u32 = 2;
 }
 
 crate::abi_struct! {

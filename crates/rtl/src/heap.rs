@@ -1666,4 +1666,13 @@ mod tests {
         assert_eq!(h.size(&m, large), None, "a released large block");
         assert!(h.free(&mut m, small) && h.free(&mut m, last));
     }
+
+    #[test]
+    fn the_flags_say_whether_a_heap_grows() {
+        let mut m = Mock::default();
+        let mut of = |flags, reserve| create(&mut m, flags, reserve).unwrap().flags(&m);
+        assert_eq!(of(HEAP_GROWABLE | HEAP_NO_SERIALIZE, 0), HEAP_GROWABLE | HEAP_NO_SERIALIZE);
+        assert_eq!(of(HEAP_GENERATE_EXCEPTIONS, 0x10000), HEAP_GENERATE_EXCEPTIONS);
+        assert_eq!(of(0, 0), HEAP_GROWABLE);
+    }
 }

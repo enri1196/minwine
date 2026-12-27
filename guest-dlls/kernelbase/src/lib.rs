@@ -27,6 +27,7 @@
 //! - [`procinfo`], [`residency`]: process and system information, code
 //!   writes, page locks and page advice (M11, D1111, D1112);
 //! - [`uilang`]: UI-language settings and information (M9 Task 41, D667);
+//! - [`debug`]: the debugger's functions and `OutputDebugString` (D1326);
 //! - [`except`]: `RaiseException`, the unhandled-exception filter, thread
 //!   contexts and the extended context (M7).
 //!
@@ -53,6 +54,7 @@ pub mod cpu_sets;
 pub mod create;
 pub mod cycles;
 mod datafile;
+pub mod debug;
 pub mod dosdev;
 pub mod env;
 pub mod error;
@@ -80,6 +82,7 @@ pub mod power;
 pub mod process;
 pub mod procinfo;
 pub mod psapi;
+pub mod pss;
 pub mod registry;
 pub mod registry_a;
 pub mod residency;
