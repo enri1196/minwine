@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1313 entries: 1300 active, 13 superseded.
+1315 entries: 1302 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -359,7 +359,7 @@ is in `claude.md`, section "Decisions".
 | D332 | M9 Task 23: ANSI and Unicode classes, procedures and message conversion | active | M9 | D408, D1098, D1103, D1104 | — | [D332-m9-task-23-ansi-and-unicode-classes-procedures-and-message-conversion.md](D332-m9-task-23-ansi-and-unicode-classes-procedures-and-message-conversion.md) |
 | D333 | M9 Task 23: the STA message pump and CoWait's window-message flags (amends D320) | active | M9 | — | — | [D333-m9-task-23-the-sta-message-pump-and-cowait-window-message-flags-amends-d320.md](D333-m9-task-23-the-sta-message-pump-and-cowait-window-message-flags-amends-d320.md) |
 | D334 | M9 Task 23: message scope across processes | active | M9 | D538 | — | [D334-m9-task-23-message-scope-across-processes.md](D334-m9-task-23-message-scope-across-processes.md) |
-| D335 | M9 Task 24: gdi32, the clear/blit subset, its objects and declared limits | active | M9 | D385, D438, D744 | — | [D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md](D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md) |
+| D335 | M9 Task 24: gdi32, the clear/blit subset, its objects and declared limits | active | M9 | D385, D438, D744, D1320 | — | [D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md](D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md) |
 | D336 | M9 Task 24: the paint lifecycle, update regions, erasing and window DCs (amends D330) | active | M9 | D341, D366, D443, D1141 | — | [D336-m9-task-24-paint-lifecycle-update-regions-erase-and-window-dcs-amends-d330.md](D336-m9-task-24-paint-lifecycle-update-regions-erase-and-window-dcs-amends-d330.md) |
 | D337 | M9 Task 24: window frames and presentation on the original main thread (amends D236) | active | M9 | D340, D426, D443, D1031 | — | [D337-m9-task-24-window-frames-and-presentation-on-the-original-main-thread-amends-d236.md](D337-m9-task-24-window-frames-and-presentation-on-the-original-main-thread-amends-d236.md) |
 | D338 | M9 Task 24: pixel rules taken from native runs | active | M9 | — | — | [D338-m9-task-24-pixel-rules-taken-from-native-runs.md](D338-m9-task-24-pixel-rules-taken-from-native-runs.md) |
@@ -1265,7 +1265,7 @@ is in `claude.md`, section "Decisions".
 | D1277 | M11: the rest of ntdll's helpers | active | M11 | D1404, D1400 | — | [D1277-m11-the-rest-of-ntdlls-helpers.md](D1277-m11-the-rest-of-ntdlls-helpers.md) |
 | D1278 | The thread pool counts the workers on their way against the queue | active | M11 | — | — | [D1278-the-thread-pool-counts-the-workers-on-their-way-against-the-queue.md](D1278-the-thread-pool-counts-the-workers-on-their-way-against-the-queue.md) |
 | D1279 | kernel32's calendars, formats, locale changes, scripts and NLS versions | active | M11 | D1280, D1404 | — | [D1279-kernel32-calendars-formats-locale-changes-scripts-and-nls-versions.md](D1279-kernel32-calendars-formats-locale-changes-scripts-and-nls-versions.md) |
-| D1280 | The user's locale changes in formats and in oleaut32 | active | M11 | D1404 | — | [D1280-the-users-locale-changes-in-formats-and-in-oleaut32.md](D1280-the-users-locale-changes-in-formats-and-in-oleaut32.md) |
+| D1280 | The user's locale changes in formats and in oleaut32 | active | M11 | D1320, D1404 | — | [D1280-the-users-locale-changes-in-formats-and-in-oleaut32.md](D1280-the-users-locale-changes-in-formats-and-in-oleaut32.md) |
 | D1281 | advapi32's security, token, account and privilege functions | active | M11 | D1282, D1301, D1404, D1401 | — | [D1281-advapi32-security-token-account-and-privilege-functions.md](D1281-advapi32-security-token-account-and-privilege-functions.md) |
 | D1282 | Access entries that are not evaluated deny, and security calls do not follow a tree's links (amends D909, D1281) | active | M11 | D1284, D1301, D1401 | — | [D1282-access-entries-not-evaluated-and-links-in-security-calls.md](D1282-access-entries-not-evaluated-and-links-in-security-calls.md) |
 | D1283 | ntdll's wide classes come from CTYPE1 and Learn, and what D1272 leaves out | active | M11 | D1400 | — | [D1283-ntdll-s-wide-classes-come-from-ctype1-and-learn-and-what-d1272-leaves-out.md](D1283-ntdll-s-wide-classes-come-from-ctype1-and-learn-and-what-d1272-leaves-out.md) |
@@ -1285,6 +1285,8 @@ is in `claude.md`, section "Decisions".
 | D1317 | M11: window stations, desktops, pointer and touch functions and the shell window | active | M11 | — | — | [D1317-m11-window-stations-desktops-pointers-and-the-shell-window.md](D1317-m11-window-stations-desktops-pointers-and-the-shell-window.md) |
 | D1318 | ole32's structured storage and property sets | active | M11 | D1403 | — | [D1318-ole32-structured-storage-and-property-sets.md](D1318-ole32-structured-storage-and-property-sets.md) |
 | D1319 | ole32's monikers, clipboard and embedding | active | M11 | D1403, D1414 | — | [D1319-ole32-monikers-clipboard-and-embedding.md](D1319-ole32-monikers-clipboard-and-embedding.md) |
+| D1320 | oleaut32's values, text, arrays, fonts and pictures | active | M11 | — | — | [D1320-oleaut32-values-text-arrays-fonts-and-pictures.md](D1320-oleaut32-values-text-arrays-fonts-and-pictures.md) |
+| D1321 | oleaut32's type libraries, calls through them, records and property frames | active | M11 | — | — | [D1321-oleaut32-type-libraries-calls-through-them-records-and-property-frames.md](D1321-oleaut32-type-libraries-calls-through-them-records-and-property-frames.md) |
 | D1322 | msvcrt's text functions share ucrtbase's bodies, in the crate crt-text | active | M11 | D1323, D1328, D1329, D1402 | — | [D1322-msvcrt-s-text-functions-share-ucrtbase-s-bodies-in-the-crate-crt-text.md](D1322-msvcrt-s-text-functions-share-ucrtbase-s-bodies-in-the-crate-crt-text.md) |
 | D1323 | msvcrt's text functions tested, and what the tests corrected | active | M11 | D1402 | — | [D1323-msvcrt-s-text-functions-tested-and-what-the-tests-corrected.md](D1323-msvcrt-s-text-functions-tested-and-what-the-tests-corrected.md) |
 | D1324 | shlwapi's functions for programs | active | M11 | — | — | [D1324-shlwapi-s-functions-for-programs.md](D1324-shlwapi-s-functions-for-programs.md) |

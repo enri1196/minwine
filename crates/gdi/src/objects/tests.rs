@@ -263,6 +263,37 @@ fn coverage_on_a_dib_section() {
     assert_eq!(&b[20..24], &[0, 0, 0xFF, 0], "{b:?}");
 }
 
+/// The colours and pixels of a DIB section at its own depth, whatever colours
+/// are the same (native run 52106714478, "4 bits: as file").
+#[test]
+fn get_dibits_keeps_the_colours_of_a_section() {
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    m.map(0x10000, 0x1000);
+    m.map(0x20000, 0x1000);
+    let mut head = [0u8; 40 + 64];
+    for (at, v) in [(0, 40), (4, 5), (8, 2), (12, 1 | 4 << 16)] {
+        head[at..at + 4].copy_from_slice(&u32::to_le_bytes(v));
+    }
+    head[40..48].copy_from_slice(&[0x10, 0x20, 0x30, 0, 0x80, 0, 0, 0]);
+    let bits = [0x12, 0x34, 0x50, 0, 0x54, 0x32, 0x10, 0];
+    m.write(0x10000, &head).unwrap();
+    m.write(0x20000, &bits).unwrap();
+    let info = Info::read(&m, 0x10000).unwrap();
+    let h = g.add_section(dib::section(&info, 0, None).unwrap(), 0x20000).unwrap();
+    let dc = g.create_compatible_dc(0, TID).unwrap();
+    // Colours that are not the section's, to be replaced.
+    m.write(0x10028, &[0xEE; 64]).unwrap();
+    assert_eq!(g.get_dibits(&m, dc, h, 0, 2, 0x10100, 0x10000), Ok(2));
+    let (mut colours, mut rows) = ([0u8; 64], [0u8; 8]);
+    m.read(0x10028, &mut colours).unwrap();
+    m.read(0x10100, &mut rows).unwrap();
+    assert_eq!((&colours[..], rows), (&head[40..], bits));
+    // Another depth of colours is still refused.
+    m.write(0x1000E, &[8, 0]).unwrap();
+    assert_eq!(g.get_dibits(&m, dc, h, 0, 2, 0x10100, 0x10000), Err(err::NOT_SUPPORTED));
+}
+
 /// M9 Task 26 (D387): GetSysColorBrush's shared brushes (run r3
 /// help-syscolorbrush-*).
 #[test]

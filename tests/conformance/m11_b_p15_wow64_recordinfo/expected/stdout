@@ -1,0 +1,33 @@
+GetRecordInfoFromTypeInfo: 0
+GetRecordInfoFromTypeInfo: 0
+GetRecordInfoFromTypeInfo: 0
+## Rec
+name: 0 'Rec'
+guid: 0 as described: yes
+size: 0 as in C: yes
+type: 0 kind 1, the same: yes
+names: 0 9 Small Real Grid Shade Text Any Names Object Where
+one name: 0 1 Small
+## Point
+name: 0 'Point'
+guid: 0 as described: yes
+size: 0 as in C: yes
+type: 0 kind 1, the same: yes
+names: 0 2 X Y
+one name: 0 1 X
+matching: 1 1 0
+## fields
+RecordInit: 0
+Small: 0 UI1 200
+Real: 0 R8 -7.5
+Text: 0 BSTR 'some text'
+Real without a copy: 0 type 4005, in the record: yes
+RecordClear: 0 text none
+## copies
+RecordCreate: one, all 0: yes
+RecordCreateCopy: 0 -6 7
+RecordCopy: 0 -6 7
+RecordDestroy: 0 0
+## arrays
+put: 0 get: 0 4 5
+of nothing: 80070057

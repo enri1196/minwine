@@ -2741,6 +2741,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   clipboard and running objects are seen within their process only. Windows and enhanced metafiles
   (D1414) are copied, cached, drawn, saved and loaded, make static objects, and are the pictures of
   icons with a label (`OleGetIconOfClass`, `OleGetIconOfFile`, `OleMetafilePictFromIconAndLabel`).
+- oleaut32's Automation (P15, D1320, D1321), in both widths: conversions, arithmetic, comparison,
+  dates, number parsing and Visual Basic formats, which follow the user's locale; every safe array
+  function, records included; name hashes, colours, cursors and active objects of the same process;
+  the standard font and picture (BMP, GIF, ICO and CUR files; no JPEG, PNG or metafiles); type
+  libraries read, made, saved and registered; calls through type information (`DispInvoke`,
+  `DispCallFunc`, `CreateStdDispatch`); `IRecordInfo`; property frames. Only the Gregorian calendar
+  is there, and files of 16-bit Automation are refused.
 - kernel32's computer names, error report and old program functions (P07, D1305), in both widths:
   a program may name the computer for its prefix, from the next start on, and give it alternate
   names; blocks, files, metadata and processes for error reports, and the recovery callback, are

@@ -1,0 +1,7 @@
+# M11 (tests/guest-progs/m11_b_p15_convert.c):
+# the conversion functions of oleaut32 between every pair of types, from
+# strings, to strings and from an object's default property (D1320).
+exe = m11_b_p15_convert.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

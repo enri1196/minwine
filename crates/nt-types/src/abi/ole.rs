@@ -100,6 +100,20 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 16, x86 = 16, no_padding, plain)]
+    /// The same 16 bytes before the descriptor of an array of records
+    /// (`FADF_RECORD`): the `IRecordInfo` is "immediately before the safe
+    /// array descriptor (at negative offset sizeof(IRecordInfo*))" (Learn's
+    /// `SAFEARRAY`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SafeArrayRecordPrefix {
+        pub _pad0: [u8; crate::pick(8, 12)] = 0 | 0,
+        pub info: crate::Ptr = 8 | 12,
+    }
+}
+
 impl SafeArrayPrefix {
     /// The `FADF_HAVEIID` arm: the IID's 16 bytes in order.
     pub fn of_iid(iid: [u8; 16]) -> SafeArrayPrefix {

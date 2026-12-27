@@ -28,6 +28,9 @@ pub struct Dib {
     pub bits: usize,
     /// How many colours of four bytes are before them.
     colours: usize,
+    /// Whether its header is no `BITMAPCOREHEADER`, and its rows are not
+    /// compressed.
+    pub plain: bool,
     /// Pixels per metre, or 0.
     per_metre: [u32; 2],
 }
@@ -67,6 +70,7 @@ impl Dib {
         let entry = if core { 3 } else { 4 };
         let masks = if size == INFO && compression == BI_BITFIELDS { 12 } else { 0 };
         let bits = size as usize + masks + colours * entry;
+        let plain = !core && matches!(compression, BI_RGB | BI_BITFIELDS);
         let need = match compression {
             BI_RGB | BI_BITFIELDS => (u64::from(width) * u64::from(depth)).div_ceil(32) * 4 * u64::from(height),
             _ => u64::from(image),
@@ -74,7 +78,7 @@ impl Dib {
         if b.len() < bits || ((b.len() - bits) as u64) < need {
             return Err(CORRUPT);
         }
-        Ok(Dib { width, height, bits, colours: if core { 0 } else { colours }, per_metre })
+        Ok(Dib { width, height, bits, colours: if core { 0 } else { colours }, plain, per_metre })
     }
 
     /// The colour table of `b`, this bitmap: blue, green, red and a zero

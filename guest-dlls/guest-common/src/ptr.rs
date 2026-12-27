@@ -195,6 +195,13 @@ fn fault_on_null(addr: u64) {
     }
 }
 
+/// Whether `len` bytes are all 0. Memory that nobody wrote yet stays as it is:
+/// reading it takes none.
+pub fn is_zero(addr: u64, len: u64) -> bool {
+    let words = len / 8;
+    (0..words).all(|i| read_u64(addr + 8 * i) == 0) && (8 * words..len).all(|i| read_u8(addr + i) == 0)
+}
+
 /// The bytes at `addr`. The caller must not write them while the slice is
 /// alive (ntdll runs on one thread until M6, and no function here keeps a
 /// slice across a write to the same buffer).
@@ -523,6 +530,49 @@ pod!(
 pod!(nt_types::abi::ImagehlpModule64, nt_types::abi::ImagehlpSymbol64, nt_types::abi::OfStruct);
 // The shell folder's (D1204).
 pod!(nt_types::abi::IEnumIdListVtbl, nt_types::abi::IShellFolderVtbl, nt_types::abi::StrRetWstr);
+// Automation (D1320).
+pod!(
+    nt_types::abi::ArrayDesc,
+    nt_types::abi::ConnectData,
+    nt_types::abi::CustData,
+    nt_types::abi::CustDataItem,
+    nt_types::abi::Decimal,
+    nt_types::abi::DispParams,
+    nt_types::abi::ElemDesc,
+    nt_types::abi::ExcepInfo,
+    nt_types::abi::FontDesc,
+    nt_types::abi::FuncDesc,
+    nt_types::abi::IConnectionPointContainerVtbl,
+    nt_types::abi::IConnectionPointVtbl,
+    nt_types::abi::ICreateTypeInfo2Vtbl,
+    nt_types::abi::ICreateTypeLib2Vtbl,
+    nt_types::abi::IDispatchVtbl,
+    nt_types::abi::IErrorInfoVtbl,
+    nt_types::abi::IFontVtbl,
+    nt_types::abi::IPerPropertyBrowsingVtbl,
+    nt_types::abi::IPictureVtbl,
+    nt_types::abi::IPropertyNotifySinkVtbl,
+    nt_types::abi::IPropertyPage2Vtbl,
+    nt_types::abi::IPropertyPageSiteVtbl,
+    nt_types::abi::OcpfiParams,
+    nt_types::abi::PropPageInfo,
+    nt_types::abi::IRecordInfoVtbl,
+    nt_types::abi::ITypeCompVtbl,
+    nt_types::abi::ITypeInfo2Vtbl,
+    nt_types::abi::ITypeLib2Vtbl,
+    nt_types::abi::InterfaceData,
+    nt_types::abi::MethodData,
+    nt_types::abi::NumParse,
+    nt_types::abi::Udate,
+    nt_types::abi::ParamData,
+    nt_types::abi::ParamDesc,
+    nt_types::abi::ParamDescEx,
+    nt_types::abi::PictDesc,
+    nt_types::abi::TlibAttr,
+    nt_types::abi::TypeAttr,
+    nt_types::abi::TypeDesc,
+    nt_types::abi::VarDesc,
+);
 // RichEdit (D1144).
 pod!(
     nt_types::abi::CharFormat,
@@ -758,6 +808,7 @@ pod!(
     nt_types::abi::SafeArray,
     nt_types::abi::SafeArrayBound,
     nt_types::abi::SafeArrayPrefix,
+    nt_types::abi::SafeArrayRecordPrefix,
     nt_types::abi::Variant,
     nt_types::abi::IUnknownVtbl,
     // OLE's drag and drop and STGMEDIUM (the step 7 audit's §B unit 2).
@@ -1324,6 +1375,7 @@ pod!(
     nt_types::abi::SafeArray,
     nt_types::abi::SafeArrayBound,
     nt_types::abi::SafeArrayPrefix,
+    nt_types::abi::SafeArrayRecordPrefix,
     nt_types::abi::ScrollBarInfo,
     nt_types::abi::ScrollInfo,
     nt_types::abi::SecurityDescriptorRelative,

@@ -198,7 +198,7 @@ name: m11-three-games-windows
 #                            (D1230); no argument
 #
 # The broad API packages (D1270 to D1323), with the input `probes` set to
-# `waves`: jobs `waves` and `waves-cases` run instead of job `run`. Job `waves`
+# `waves`: jobs `waves`, `waves-cases` and `waves-machine` run instead of `run`. `waves`
 # runs these observation programs, in both widths, each in its own step:
 #   m11_waves_crt_probe.exe  msvcrt.dll: printf, scanf, numbers, errno, times
 #                            and zones, sizes next to the largest, descriptors,
@@ -214,15 +214,85 @@ name: m11-three-games-windows
 #   m11_waves_text_probe.exe calendars, formats, scripts, shlwapi's copies
 #   m11_waves_ole_probe.exe  ole32: compound files, property sets, monikers,
 #                            embedding, the clipboard's window
+#   m11_waves_open_probe.exe  what run r1 (docs/m11-evidence/base-api-waves) left
+#                            open and no conformance program prints
+#   m11_waves_debug_probe.exe  what a debugger sees and may do, and process
+#                            snapshots (D1326, D1411); it debugs copies of
+#                            itself, and of the other width, without a console
+#   m11_waves_tlb_probe.exe  the type libraries that Windows' ICreateTypeLib2
+#                            makes, some 350 small ones of ours, each printed
+#                            as hexadecimal (D1321). Of Windows' stdole2.tlb
+#                            only what the API answers
 # Each of them runs its sections in child processes with a time limit, changes
-# no setting and removes its files. Job `waves-cases` runs the packages' own
-# conformance programs (m11_b_p*), each in a new folder with the cases' fonts
-# and DLLs, for at most 60 s; a got/want or FAILED line is an answer. Left out
-# are the programs that would change the machine with an administrator's
-# rights: m11_b_p04_system_checks, m11_b_p05_calls and m11_b_p06_user.
-# Artifacts: `m11-waves-windows-<run id>` and `m11-waves-cases-windows-<run id>`,
-# with stdout, stderr, exit code and SHA256SUMS; they are kept when a program
-# fails or is stopped.
+# no setting and removes its files. A step of the job also compiles
+# tests/guest-progs/m11_waves_tlb.idl, 22 small libraries, with the runner's
+# own midl, when it has one, for win32 and x64, and prints them the same way:
+# m11_waves_tlb_midl-stdout.txt, and what midl refused in -stderr.txt.
+#
+# Job `waves-cases` runs the packages' own conformance cases (m11_b_p*), and
+# those of the typed DLLs (D1330 to D1362; the list TYPED), as
+# their case.txt says (exe, files, input, arg, args), each in a new folder, for
+# at most 60 s, or its timeout-seconds if those are more; a got/want or FAILED
+# line is an answer. A package that is merged later needs nothing here, a case
+# of a typed DLL a name in TYPED. What a case must not do beside the others on one
+# machine goes into MACHINE or LEFT_OUT, see there.
+#
+# What r1 did not settle (D1400 to D1404), and what shows it now:
+#   ntdll      m11_b_p01_ntdll_string, m11_b_p03_compress2, _tables, _tables2,
+#              m11_b_p04_heap_checks, _loader_checks, _path_checks, _rest_checks,
+#              _pool_checks, _registry_checks, _system_checks, _text_checks; probe open:
+#              address, element, oem, sha, priority
+#   security   m11_b_p02_sd_checks, m11_b_p08_tree, m11_b_p05_calls, _names, _objects,
+#              _race, _inherit, _advapi; probe open: namespace
+#   runtimes   m11_b_p16_learn, _ucrt_learn, m11_b_p01_ucrt_learn, _ucrt_cxx; probe
+#              open: numbers, digits, lines
+#   ole32      m11_b_p14_storage, _propset, _moniker, _running, _saving, _stamps,
+#              _cache, _embed, _link, _clipboard, _menu, _drag, _call; probe open:
+#              sets, arrays, missing, patterns, blocks
+#   text, gdi32  m11_b_p06_calendar, _formats, _scripts, _user, m11_b_p10_checks; probe
+#              open: calendars, widths, edges, stock
+#   kernel32   m11_b_p07_volumes, _dosdev, _mailslot, _lz, _backup (D1304);
+#              probe open: volumes, expanded, mailslots, streams, names, dcb, binaries, limits
+#
+# What the typed DLLs' decisions infer, and what shows it; each has a 32-bit twin:
+#   comdlg32   m11_dialog_events: a sink after Unadvise (D1346)
+#   msvcp140   m11_msvcp_sentry: which stream functions lock and unlock (D1349)
+#   msi        m11_msi_threads: a package that is still in use (D1350)
+#   winhttp, wininet  m11_winhttp_threads, m11_wininet_threads (D1351, D1352)
+#   rpcrt4     m11_rpc_threads, m11_wow64_rpc_high (D1353)
+#   dbghelp    m11_dbghelp_edges: NULL pointers and dumps (D1358)
+#   wintrust   m11_trust_edges: a handle beside a path (D1362)
+#   and those of D1354 to D1357: m11_imm, _richedit_edges, _gdiplus_edges, _uxtheme_edges
+# D1360 (gameux) and D1361 (hid) have none: their cases need minwine.
+#
+# Job `waves-machine` runs, on a machine of its own, the cases that change
+# settings of the user or of the machine, or ask for what only an administrator
+# may do: each puts back what it changed, and the machine is thrown away after
+# the job.
+# Artifacts: `m11-waves-windows-<run id>`, `m11-waves-cases-windows-<run id>` and
+# `m11-waves-machine-windows-<run id>`, with stdout, stderr, exit code and
+# SHA256SUMS; they are kept when a program fails or is stopped. `waves-machine`
+# has a first artifact, `m11-waves-machine-first-windows-<run id>`, from before
+# the cases that could end the machine, and `waves` has
+# `m11-waves-first-windows-<run id>`, from before the debugger.
+#
+# What these jobs do when something fails:
+#   build         a program that does not build, or an input that is missing:
+#                 the job fails and nothing runs. That is before Windows is used,
+#                 so it can be started again.
+#   hash check    the step fails, the programs still run; the log has the name.
+#   a program     crashes, or fails: its code is recorded, the next one runs, the
+#                 step stays green. Hangs: it is stopped with its children
+#                 after its seconds ("timeout"). Does not start: "not started".
+#                 Leaves a process behind: that is stopped and named in the log.
+#   a step        at its own limit: the program at hand stays "started", later
+#                 cases of that step have no files, the next steps run.
+#   midl          is not there, refuses a library or crashes: said in its
+#                 -stderr.txt; the other libraries are made; the step never
+#                 fails the job.
+#   hashes        a file that cannot be read is "# not read" in SHA256SUMS.
+#   upload        always runs. Only the loss of the machine itself loses what
+#                 was not uploaded: hence the first artifacts.
 #
 # Input `probes` (optional): a space-separated subset of the list in PROBES
 # to run instead of all of them, in that order; or `waves`, as above.
@@ -251,10 +321,47 @@ permissions:
 env:
   # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
   LLVM_MINGW_VERSION: "20261006"
-  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe m11_keyedevent_probe m11_mapdll_probe m11_tfsyscall_probe m11_knowndlls_probe m11_pspc_ntcalls_probe m11_mfplat_probe m11_wow64_probe m11_wow64_probe_laa m11_k32_threads_probe m11_k32_procmem_probe m11_k32_files_probe m11_k32_text_probe m11_wow64_k32_procmem_probe m11_wow64_k32_files_probe m11_wow64_k32_text_probe m11_wow64_mfplat_probe m11_msvcp_observe m11_wow64_msvcp_observe m11_msvcp_imports m11_wow64_msvcp_imports m11_wow64_context_probe m11_wow64_context_probe64 m11_wow64_start_context m11_wow64_xstate m11_wow64_dbghelp m11_wow64_suspend m11_async_sockets m11_wow64_async_sockets m11_game_calls m11_wow64_game_calls m11_shell_folder m11_wow64_shell_folder m11_gdi_ansi m11_wow64_gdi_ansi m11_user_ansi m11_wow64_user_ansi m11_gameux m11_wow64_gameux m11_native_calls m11_wow64_native_calls m11_pool_closed m11_wow64_pool_closed m11_process_calls m11_wow64_process_calls m11_updown m11_wow64_updown m11_hotkey m11_wow64_hotkey m11_comboex m11_wow64_comboex m11_comctl_load m11_wow64_comctl_load m11_combo_keys m11_wow64_combo_keys m11_tls_free m11_wow64_tls_free m11_sendinput m11_wow64_sendinput m11_msvcrt_exception m11_wow64_msvcrt_exception m11_waves_crt_probe m11_wow64_waves_crt_probe m11_waves_gdi_probe m11_wow64_waves_gdi_probe m11_waves_nt_probe m11_wow64_waves_nt_probe m11_waves_token_probe m11_wow64_waves_token_probe m11_waves_text_probe m11_wow64_waves_text_probe m11_waves_ole_probe m11_wow64_waves_ole_probe"
+  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe m11_keyedevent_probe m11_mapdll_probe m11_tfsyscall_probe m11_knowndlls_probe m11_pspc_ntcalls_probe m11_mfplat_probe m11_wow64_probe m11_wow64_probe_laa m11_k32_threads_probe m11_k32_procmem_probe m11_k32_files_probe m11_k32_text_probe m11_wow64_k32_procmem_probe m11_wow64_k32_files_probe m11_wow64_k32_text_probe m11_wow64_mfplat_probe m11_msvcp_observe m11_wow64_msvcp_observe m11_msvcp_imports m11_wow64_msvcp_imports m11_wow64_context_probe m11_wow64_context_probe64 m11_wow64_start_context m11_wow64_xstate m11_wow64_dbghelp m11_wow64_suspend m11_async_sockets m11_wow64_async_sockets m11_game_calls m11_wow64_game_calls m11_shell_folder m11_wow64_shell_folder m11_gdi_ansi m11_wow64_gdi_ansi m11_user_ansi m11_wow64_user_ansi m11_gameux m11_wow64_gameux m11_native_calls m11_wow64_native_calls m11_pool_closed m11_wow64_pool_closed m11_process_calls m11_wow64_process_calls m11_updown m11_wow64_updown m11_hotkey m11_wow64_hotkey m11_comboex m11_wow64_comboex m11_comctl_load m11_wow64_comctl_load m11_combo_keys m11_wow64_combo_keys m11_tls_free m11_wow64_tls_free m11_sendinput m11_wow64_sendinput m11_msvcrt_exception m11_wow64_msvcrt_exception m11_waves_crt_probe m11_wow64_waves_crt_probe m11_waves_gdi_probe m11_wow64_waves_gdi_probe m11_waves_nt_probe m11_wow64_waves_nt_probe m11_waves_token_probe m11_wow64_waves_token_probe m11_waves_text_probe m11_wow64_waves_text_probe m11_waves_ole_probe m11_wow64_waves_ole_probe m11_waves_open_probe m11_wow64_waves_open_probe m11_waves_tlb_probe m11_wow64_waves_tlb_probe m11_waves_debug_probe m11_wow64_waves_debug_probe"
   # The probes the run job runs: the input's subset, else all of them.
   RUN_PROBES: ${{ inputs.probes }}
   PROBE_SECONDS: ${{ inputs.seconds }}
+  # One program of the jobs `waves*`: the name of its outputs, its folder, the
+  # folder of its outputs, its seconds, its file and its arguments. What
+  # `<name>-exit.txt` says: a number, the program's exit code (a crash is a
+  # negative one, the NTSTATUS); "timeout", it was stopped; "not started" and
+  # why; "started", the step or the machine ended while it ran.
+  RUN_ONE: |
+    param($p, $dir, $out, $seconds, $exe = "$p.exe", $arguments = '')
+    New-Item -ItemType Directory -Force $out | Out-Null
+    $out = (Resolve-Path $out).Path
+    $said = Join-Path $out "$p-stdout.txt"
+    $code = Join-Path $out "$p-exit.txt"
+    "started" | Out-File -Encoding ascii $code
+    $start = Get-Date
+    $more = if ($arguments) { @{ ArgumentList = $arguments } } else { @{} }
+    try {
+      $proc = Start-Process @more -FilePath (Join-Path $dir $exe) -WorkingDirectory $dir -NoNewWindow -PassThru `
+        -RedirectStandardOutput $said -RedirectStandardError (Join-Path $out "$p-stderr.txt")
+      if ($proc.WaitForExit(1000 * $seconds)) {
+        "$($proc.ExitCode)" | Out-File -Encoding ascii $code
+      } else {
+        "timeout" | Out-File -Encoding ascii $code
+        try { $proc.Kill($true) } catch { "   it could not be stopped whole" }
+        Start-Sleep -Seconds 1
+      }
+    } catch {
+      "not started: $($_.Exception.GetType().Name)" | Out-File -Encoding ascii $code
+      "   $_"
+    }
+    # A process that it left behind would hold its files.
+    $left = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$dir\", 'OrdinalIgnoreCase') })
+    if ($left) {
+      "   left behind and stopped: $($left.Name -join ', ')"
+      $left | Stop-Process -Force -ErrorAction SilentlyContinue
+      Start-Sleep -Seconds 1
+    }
+    "== $p exit $(Get-Content $code) after $([int]((Get-Date) - $start).TotalSeconds) s"
+    if (Test-Path $said) { Get-Content $said -ErrorAction SilentlyContinue }
 
 jobs:
   build:
@@ -293,19 +400,78 @@ jobs:
           cp target/guest-progs/m11_msi_ca_exe.exe build-output/
           cp target/guest-progs/m11_mapdll_lib.dll build-output/
 
-      - name: Copy the broad API packages' programs and their inputs
+      - name: Copy the broad API packages' cases and their inputs
+        env:
+          # Cases for the job waves-machine, in the order in which it runs them:
+          # those that change a setting of the user or of the machine, or that
+          # ask for what only an administrator may do.
+          # m11_b_p07_lz copies a file to itself: Windows may write until the
+          # case's own 50 seconds are over, so it is behind the others.
+          # m11_b_p18_print asks to change the system's filter of DbgPrint,
+          # which an administrator may be allowed to. The names
+          # with _system_checks run last, after an upload, as a mistake there
+          # ends the machine.
+          MACHINE: >-
+            m11_b_p06_user m11_b_p06_wow64_user m11_b_p05_calls m11_b_p05_wow64_calls
+            m11_b_p13_input m11_b_p13_wow64_input
+            m11_b_p07_volumes m11_b_p07_wow64_volumes m11_b_p07_dosdev m11_b_p07_wow64_dosdev
+            m11_b_p07_names m11_b_p07_wow64_names
+            m11_b_p18_print m11_b_p18_wow64_print
+            m11_trust_edges m11_wow64_trust_edges m11_msi_threads m11_wow64_msi_threads
+            m11_bcrypt_notify_race
+            m11_b_p07_lz m11_b_p07_wow64_lz
+            m11_b_p04_system_checks m11_b_p04_system_checks_x86
+          # Cases that no job runs, each with its reason in a comment here:
+          # none of the packages'. Of TYPED, m11_hid_edges and
+          # m11_setupapi_edges ask minwine's own test device, and
+          # m11_gameux_edges looks at minwine's own registry keys.
+          LEFT_OUT: ""
+          # The cases of the typed DLLs (D1330 to D1362), which no run has shown yet.
+          TYPED: >-
+            bcrypt_notify_race control_destroyed control_texts dbghelp_edges dialog_events
+            enum_callbacks enum_windows gdiplus_edges imm msi_threads msvcp_sentry
+            richedit_edges rpc_threads trust_edges uxtheme_edges winhttp_threads wininet_threads
+            wow64_control_destroyed wow64_control_texts wow64_dbghelp_edges wow64_dialog_events
+            wow64_enum_callbacks wow64_enum_windows wow64_gdiplus_edges wow64_imm wow64_msi_threads
+            wow64_msvcp_sentry wow64_richedit_edges wow64_rpc_high wow64_trust_edges
+            wow64_ux_selfcheck wow64_uxtheme_edges wow64_winhttp_high wow64_winhttp_threads
+            wow64_wininet_threads
         run: |
+          mkdir -p build-output/beside
+          cp tests/guest-progs/m11_waves_tlb.idl build-output/
+          # The fonts of m11_waves_gdi_probe and m11_waves_open_probe.
           cp tests/conformance/m11_b_p10_checks/minwine-*.tt? build-output/
-          cp target/guest-progs/m11_b_p04_dll.dll target/guest-progs/m11_b_p04_dll_x86.dll build-output/
-          for f in target/guest-progs/m11_b_p*.exe; do
-            p=$(basename "$f" .exe)
-            case "$p" in
-              m11_b_p04_system_checks*|m11_b_p05_calls|m11_b_p05_wow64_calls|m11_b_p06_user|m11_b_p06_wow64_user) continue ;;
-            esac
-            cp "$f" build-output/
-            echo "$p"
-          done > build-output/waves-cases.txt
-          wc -l build-output/waves-cases.txt
+          # Every case: its name, its program, its arguments and its seconds, one a line.
+          for d in tests/conformance/m11_b_p*/ $(printf 'tests/conformance/m11_%s/ ' $TYPED); do
+            p=$(basename "$d") exe= args= seconds=60
+            case " $LEFT_OUT " in *" $p "*) continue ;; esac
+            mkdir -p "build-output/beside/$p"
+            while IFS='=' read -r key value; do
+              key=$(echo $key) value=$(echo $value)
+              case "$key" in
+                exe) exe=$value; cp "target/guest-progs/$value" build-output/ ;;
+                files) for f in $value; do cp "target/guest-progs/$f" "build-output/beside/$p/"; done ;;
+                input) set -- $value; cp "$d$1" "build-output/beside/$p/$2" ;;
+                arg|args) args="$args $value" ;;
+                timeout-seconds) [ "$value" -le 60 ] || seconds=$value ;;
+              esac
+            done < <(grep -vE '^[[:space:]]*(#|$)' "$d/case.txt")
+            echo "$p|$exe|$(echo $args)|$seconds"
+          done > "$RUNNER_TEMP/all-cases.txt"
+          cp "$RUNNER_TEMP/all-cases.txt" build-output/waves-cases.txt
+          : > build-output/waves-machine.txt
+          for p in $MACHINE; do
+            grep "^$p|" "$RUNNER_TEMP/all-cases.txt" >> build-output/waves-machine.txt || echo "no case $p yet"
+            sed -i "/^$p|/d" build-output/waves-cases.txt
+          done
+          wc -l build-output/waves-cases.txt build-output/waves-machine.txt
+          # Output still in a buffer is lost when Windows ends a program.
+          for f in build-output/m11_*.exe; do
+            uses=$(x86_64-w64-mingw32-objdump -p "$f")
+            if grep -qE '\b(__stdio_common_vfprintf|printf|puts|fputs|putchar)\b' <<< "$uses" && ! grep -qE '\b(setvbuf|setbuf)\b' <<< "$uses"; then
+              echo "::warning::$(basename "$f") prints through a buffer: a crash loses its output"
+            fi
+          done
 
       - name: Sign hello.exe with a throwaway certificate (tools/authenticode/sign.py)
         run: |
@@ -330,7 +496,7 @@ jobs:
 
       - name: Record the binaries, their hashes and the commit they were built from
         run: |
-          (cd build-output && sha256sum *.exe *.dll *.pem *.msi *.ttf *.ttc > SHA256SUMS)
+          (cd build-output && find . -type f ! -name SHA256SUMS -printf '%P\n' | sort | xargs -d '\n' sha256sum > SHA256SUMS)
           echo "$GITHUB_SHA" > build-output/source-revision.txt
           cat build-output/SHA256SUMS build-output/source-revision.txt
 
@@ -415,26 +581,7 @@ jobs:
     needs: build
     if: ${{ inputs.probes == 'waves' }}
     runs-on: windows-2025
-    timeout-minutes: 90
-    env:
-      # One program: name, its folder, the folder of its outputs, its seconds.
-      RUN_ONE: |
-        param($p, $dir, $out, $seconds)
-        New-Item -ItemType Directory -Force $out | Out-Null
-        $out = (Resolve-Path $out).Path
-        $start = Get-Date
-        $proc = Start-Process -FilePath (Join-Path $dir "$p.exe") -WorkingDirectory $dir -NoNewWindow -PassThru `
-          -RedirectStandardOutput (Join-Path $out "$p-stdout.txt") `
-          -RedirectStandardError (Join-Path $out "$p-stderr.txt")
-        if (-not $proc.WaitForExit(1000 * $seconds)) {
-          $proc.Kill($true)
-          "timeout" | Out-File -Encoding ascii (Join-Path $out "$p-exit.txt")
-          Start-Sleep -Seconds 1
-        } else {
-          "$($proc.ExitCode)" | Out-File -Encoding ascii (Join-Path $out "$p-exit.txt")
-        }
-        "== $p exit $(Get-Content (Join-Path $out "$p-exit.txt")) after $([int]((Get-Date) - $start).TotalSeconds) s"
-        Get-Content (Join-Path $out "$p-stdout.txt")
+    timeout-minutes: 235
     steps:
       - name: Download the built binaries
         uses: actions/download-artifact@v4
@@ -525,14 +672,100 @@ jobs:
         shell: pwsh
         run: '& ([scriptblock]::Create($env:RUN_ONE)) m11_wow64_waves_ole_probe (Resolve-Path binary).Path evidence 420'
 
+      - name: m11_waves_open_probe
+        if: always()
+        timeout-minutes: 8
+        shell: pwsh
+        run: '& ([scriptblock]::Create($env:RUN_ONE)) m11_waves_open_probe (Resolve-Path binary).Path evidence 420'
+
+      - name: m11_wow64_waves_open_probe
+        if: always()
+        timeout-minutes: 8
+        shell: pwsh
+        run: '& ([scriptblock]::Create($env:RUN_ONE)) m11_wow64_waves_open_probe (Resolve-Path binary).Path evidence 420'
+
+      - name: m11_waves_tlb_probe
+        if: always()
+        timeout-minutes: 16
+        shell: pwsh
+        run: '& ([scriptblock]::Create($env:RUN_ONE)) m11_waves_tlb_probe (Resolve-Path binary).Path evidence 900 | Where-Object { $_ -like ''== *'' -or $_ -like ''   *'' }'
+
+      - name: m11_wow64_waves_tlb_probe
+        if: always()
+        timeout-minutes: 16
+        shell: pwsh
+        run: '& ([scriptblock]::Create($env:RUN_ONE)) m11_wow64_waves_tlb_probe (Resolve-Path binary).Path evidence 900 | Where-Object { $_ -like ''== *'' -or $_ -like ''   *'' }'
+
+      - name: m11_waves_tlb.idl with the runner's own midl
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force evidence, midl | Out-Null
+          $out = "$((Resolve-Path evidence).Path)\m11_waves_tlb_midl-stdout.txt"
+          $refused = "$((Resolve-Path evidence).Path)\m11_waves_tlb_midl-stderr.txt"
+          $probe = (Resolve-Path binary/m11_waves_tlb_probe.exe).Path
+          Copy-Item binary/m11_waves_tlb.idl midl/
+          $where = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = if (Test-Path $where) { & $where -latest -products * -property installationPath | Select-Object -First 1 }
+          if ($vs) {
+            # The compiler's environment: midl runs cl to read the source.
+            cmd /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && set" | ForEach-Object {
+              if ($_ -match '^([^=]+)=(.*)$') { Set-Item "env:$($matches[1])" $matches[2] }
+            }
+          }
+          if (-not (Get-Command midl.exe -ErrorAction SilentlyContinue)) { "no midl" | Tee-Object $refused; exit 0 }
+          $names = 'nothing', 'enum', 'record', 'pack', 'types', 'integers', 'real', 'texts', 'entries', 'parameters', 'dual', 'dispatch', 'aliases', 'class',
+            'custom', 'help', 'standard', 'garden', 'imports', 'all', 'large', 'member-help'
+          Set-Location midl
+          foreach ($system in 'win32', 'x64') {
+            for ($i = 1; $i -le $names.Count; $i++) {
+              $tlb = "$($names[$i - 1])-$system.tlb"
+              # "garden", which 19 imports, has to be there under its own name.
+              if ($i -eq 19) { Copy-Item "garden-$system.tlb" garden.tlb -Force -ErrorAction SilentlyContinue }
+              $said = & midl.exe /nologo /env $system /D "LIB=$i" /tlb $tlb /out . m11_waves_tlb.idl 2>&1
+              # Of what it says, only complaints, and never a folder of the runner.
+              "== $tlb exit $LASTEXITCODE" | Add-Content -Encoding ascii $refused
+              $said | Where-Object { "$_" -match 'error|warning' } | ForEach-Object { "$_" -replace '[A-Za-z]:\\[^()"]*\\', '' } |
+                Add-Content -Encoding ascii $refused
+              if (Test-Path $tlb) { & $probe dump $tlb | Add-Content -Encoding ascii $out }
+            }
+          }
+          Get-Content $refused
+          if (Test-Path $out) { "$(@(Select-String -Path $out -Pattern '^tlb ').Count) libraries of midl's" } else { "midl made no library" }
+          exit 0
+
+      # What a debugger does wrong should cost no more than its own answers.
+      - name: Retain what there is so far
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m11-waves-first-windows-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: warn
+
+      - name: m11_waves_debug_probe
+        if: always()
+        timeout-minutes: 16
+        shell: pwsh
+        run: '& ([scriptblock]::Create($env:RUN_ONE)) m11_waves_debug_probe (Resolve-Path binary).Path evidence 900'
+
+      - name: m11_wow64_waves_debug_probe
+        if: always()
+        timeout-minutes: 16
+        shell: pwsh
+        run: '& ([scriptblock]::Create($env:RUN_ONE)) m11_wow64_waves_debug_probe (Resolve-Path binary).Path evidence 900'
+
       - name: Hash the outputs
         if: always()
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force evidence | Out-Null
-          Copy-Item binary/source-revision.txt evidence/
+          Copy-Item binary/source-revision.txt evidence/ -ErrorAction SilentlyContinue
           Get-ChildItem -Path evidence -File | Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
-            "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)"
+            $file = $_
+            try { "$((Get-FileHash -Algorithm SHA256 $file.FullName).Hash.ToLower())  $($file.Name)" } catch { "# not read: $($file.Name)" }
           } | Out-File -Encoding ascii evidence/SHA256SUMS
 
       - name: Retain the evidence
@@ -548,26 +781,7 @@ jobs:
     needs: build
     if: ${{ inputs.probes == 'waves' }}
     runs-on: windows-2025
-    timeout-minutes: 90
-    env:
-      # One program: name, its folder, the folder of its outputs, its seconds.
-      RUN_ONE: |
-        param($p, $dir, $out, $seconds)
-        New-Item -ItemType Directory -Force $out | Out-Null
-        $out = (Resolve-Path $out).Path
-        $start = Get-Date
-        $proc = Start-Process -FilePath (Join-Path $dir "$p.exe") -WorkingDirectory $dir -NoNewWindow -PassThru `
-          -RedirectStandardOutput (Join-Path $out "$p-stdout.txt") `
-          -RedirectStandardError (Join-Path $out "$p-stderr.txt")
-        if (-not $proc.WaitForExit(1000 * $seconds)) {
-          $proc.Kill($true)
-          "timeout" | Out-File -Encoding ascii (Join-Path $out "$p-exit.txt")
-          Start-Sleep -Seconds 1
-        } else {
-          "$($proc.ExitCode)" | Out-File -Encoding ascii (Join-Path $out "$p-exit.txt")
-        }
-        "== $p exit $(Get-Content (Join-Path $out "$p-exit.txt")) after $([int]((Get-Date) - $start).TotalSeconds) s"
-        Get-Content (Join-Path $out "$p-stdout.txt")
+    timeout-minutes: 200
     steps:
       - name: Download the built binaries
         uses: actions/download-artifact@v4
@@ -586,33 +800,37 @@ jobs:
             if ($actual -ne $expected.ToLower()) { throw "$name hash differs from the build job" }
           }
 
-      - name: The 64-bit programs, each in a folder of its own
+      - name: The 64-bit cases, each in a folder of its own
         if: always()
-        timeout-minutes: 40
+        timeout-minutes: 85
         shell: pwsh
         run: |
           $one = [scriptblock]::Create($env:RUN_ONE)
-          foreach ($p in Get-Content binary/waves-cases.txt) {
+          foreach ($line in Get-Content binary/waves-cases.txt) {
+            $p, $exe, $arguments, $seconds = $line -split '\|'
             if (-not ($p -notmatch '_wow64_|_x86$')) { continue }
             try {
               $dir = (New-Item -ItemType Directory -Force "work/$p").FullName
-              Copy-Item "binary/$p.exe", 'binary/minwine-*.tt?', 'binary/m11_b_p04_dll*.dll' $dir
-              & $one $p $dir evidence 60
+              Copy-Item "binary/$exe" $dir
+              if (Test-Path "binary/beside/$p") { Copy-Item "binary/beside/$p/*" $dir }
+              & $one $p $dir evidence ([int]$seconds) $exe $arguments
             } catch { "== $p not run: $_" }
           }
 
-      - name: The 32-bit programs, each in a folder of its own
+      - name: The 32-bit cases, each in a folder of its own
         if: always()
-        timeout-minutes: 40
+        timeout-minutes: 85
         shell: pwsh
         run: |
           $one = [scriptblock]::Create($env:RUN_ONE)
-          foreach ($p in Get-Content binary/waves-cases.txt) {
+          foreach ($line in Get-Content binary/waves-cases.txt) {
+            $p, $exe, $arguments, $seconds = $line -split '\|'
             if (-not ($p -match '_wow64_|_x86$')) { continue }
             try {
               $dir = (New-Item -ItemType Directory -Force "work/$p").FullName
-              Copy-Item "binary/$p.exe", 'binary/minwine-*.tt?', 'binary/m11_b_p04_dll*.dll' $dir
-              & $one $p $dir evidence 60
+              Copy-Item "binary/$exe" $dir
+              if (Test-Path "binary/beside/$p") { Copy-Item "binary/beside/$p/*" $dir }
+              & $one $p $dir evidence ([int]$seconds) $exe $arguments
             } catch { "== $p not run: $_" }
           }
 
@@ -621,9 +839,10 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force evidence | Out-Null
-          Copy-Item binary/source-revision.txt evidence/
+          Copy-Item binary/source-revision.txt evidence/ -ErrorAction SilentlyContinue
           Get-ChildItem -Path evidence -File | Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
-            "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)"
+            $file = $_
+            try { "$((Get-FileHash -Algorithm SHA256 $file.FullName).Hash.ToLower())  $($file.Name)" } catch { "# not read: $($file.Name)" }
           } | Out-File -Encoding ascii evidence/SHA256SUMS
 
       - name: Retain the evidence
@@ -631,5 +850,91 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: m11-waves-cases-windows-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: warn
+
+  waves-machine:
+    name: run the packages' cases that change settings on Windows Server 2025
+    needs: build
+    if: ${{ inputs.probes == 'waves' }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Download the built binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: m11-three-games-exe-${{ github.run_id }}
+          path: binary
+
+      - name: Check the binaries are the ones that were built
+        shell: pwsh
+        run: |
+          foreach ($line in Get-Content binary/SHA256SUMS) {
+            $expected, $name = $line -split '\s+', 2
+            $name = $name.TrimStart('*')
+            $actual = (Get-FileHash -Algorithm SHA256 "binary/$name").Hash.ToLower()
+            "$name expected $expected actual $actual"
+            if ($actual -ne $expected.ToLower()) { throw "$name hash differs from the build job" }
+          }
+
+      - name: The cases, each in a folder of its own
+        if: always()
+        timeout-minutes: 25
+        shell: pwsh
+        run: |
+          $one = [scriptblock]::Create($env:RUN_ONE)
+          foreach ($line in Get-Content binary/waves-machine.txt) {
+            $p, $exe, $arguments, $seconds = $line -split '\|'
+            if ($p -match '_system_checks') { continue }
+            try {
+              $dir = (New-Item -ItemType Directory -Force "work/$p").FullName
+              Copy-Item "binary/$exe" $dir
+              if (Test-Path "binary/beside/$p") { Copy-Item "binary/beside/$p/*" $dir }
+              & $one $p $dir evidence ([int]$seconds) $exe $arguments
+            } catch { "== $p not run: $_" }
+          }
+
+      # The next step may end the machine, and with it all that is not kept yet.
+      - name: Retain what there is so far
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m11-waves-machine-first-windows-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: warn
+
+      - name: The cases about the system as a whole
+        if: always()
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $one = [scriptblock]::Create($env:RUN_ONE)
+          foreach ($line in Get-Content binary/waves-machine.txt) {
+            $p, $exe, $arguments, $seconds = $line -split '\|'
+            if ($p -notmatch '_system_checks') { continue }
+            try {
+              $dir = (New-Item -ItemType Directory -Force "work/$p").FullName
+              Copy-Item "binary/$exe" $dir
+              if (Test-Path "binary/beside/$p") { Copy-Item "binary/beside/$p/*" $dir }
+              & $one $p $dir evidence ([int]$seconds) $exe $arguments
+            } catch { "== $p not run: $_" }
+          }
+
+      - name: Hash the outputs
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          Copy-Item binary/source-revision.txt evidence/ -ErrorAction SilentlyContinue
+          Get-ChildItem -Path evidence -File | Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
+            $file = $_
+            try { "$((Get-FileHash -Algorithm SHA256 $file.FullName).Hash.ToLower())  $($file.Name)" } catch { "# not read: $($file.Name)" }
+          } | Out-File -Encoding ascii evidence/SHA256SUMS
+
+      - name: Retain the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m11-waves-machine-windows-${{ github.run_id }}
           path: evidence/
           if-no-files-found: warn

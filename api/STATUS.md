@@ -91,7 +91,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | normaliz.dll | 5 | 0 | 0 | 0 | 0 | 5 | 0 | 0.0% |
 | ntdsapi.dll | 123 | 2 | 0 | 1 | 0 | 120 | 0 | 1.6% |
 | ole32.dll | 530 | 85 | 2 | 108 | 0 | 335 | 0 | 16.0% |
-| oleaut32.dll | 412 | 3 | 0 | 33 | 0 | 376 | 0 | 0.7% |
+| oleaut32.dll | 412 | 325 | 0 | 53 | 0 | 34 | 0 | 78.9% |
 | opengl32.dll | 368 | 0 | 0 | 0 | 0 | 368 | 0 | 0.0% |
 | powrprof.dll | 141 | 0 | 0 | 1 | 0 | 140 | 0 | 0.0% |
 | psapi.dll | 27 | 3 | 0 | 16 | 8 | 0 | 0 | 11.1% |
@@ -128,7 +128,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14692 | 2655 | 153 | 2225 | 120 | 9539 | 666 | 18.1% |
+| **total** | 14692 | 2977 | 153 | 2245 | 120 | 9197 | 666 | 20.3% |
 
 ### Later tier by target milestone
 
@@ -137,8 +137,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 129 | 6 | 30 | 0 | 0 |
 | M9 | 1337 | 343 | 100 | 894 | 0 | 0 |
 | M10 | 110 | 36 | 1 | 58 | 15 | 0 |
-| M11 | 3318 | 1806 | 23 | 943 | 80 | 466 |
-| later | 9090 | 341 | 23 | 300 | 25 | 8401 |
+| M11 | 3318 | 2127 | 23 | 963 | 80 | 125 |
+| later | 9090 | 342 | 23 | 300 | 25 | 8400 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 666 | 0 | 0 | 0 | 0 | 666 |
 

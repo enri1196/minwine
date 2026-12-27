@@ -46,14 +46,30 @@ static void strings(void) {
     check("without to", t.WriteTotalTimeoutConstant == 0x11111111);
 }
 
+/// The first name from COM<n> on that this machine has not defined.
+static const char *undefined_port(int n) {
+    static char name[2][16];
+    static int turn;
+    char target[300];
+    char *path = name[turn++ & 1];
+    do sprintf(path, "\\\\.\\COM%d", n++);
+    while (n < 256 && (QueryDosDeviceA(path + 4, target, sizeof target) || GetLastError() != ERROR_FILE_NOT_FOUND));
+    return path;
+}
+
 static void no_port(void) {
+    // COM1 and COM23 here; a machine may have ports of these names, which are
+    // not to be opened, nor their dialog shown.
+    const char *low = undefined_port(1), *high = undefined_port(23);
+    WCHAR wide[16];
+    swprintf(wide, 16, L"%hs", low);
     DCB d;
     DWORD v = 0;
     COMMCONFIG c;
     DWORD size = sizeof c;
     // A COM name is there only if something points it at a port.
-    BAD(CreateFileW(L"\\\\.\\COM1", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL), ERROR_FILE_NOT_FOUND);
-    BAD(CreateFileA("\\\\.\\COM23", GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL), ERROR_FILE_NOT_FOUND);
+    BAD(CreateFileW(wide, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL), ERROR_FILE_NOT_FOUND);
+    BAD(CreateFileA(high, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL), ERROR_FILE_NOT_FOUND);
     FAILS(GetCommState(NULL, &d), ERROR_INVALID_HANDLE);
     FAILS(SetCommMask((HANDLE)(ULONG_PTR)0x7FFC, EV_RXCHAR), ERROR_INVALID_HANDLE);
     wchar_t self[MAX_PATH];
@@ -64,8 +80,8 @@ static void no_port(void) {
     observe("its error", GetLastError());
     CloseHandle(f);
     SetLastError(0);
-    check("no default configuration", !GetDefaultCommConfigW(L"COM1", &c, &size) && !SetDefaultCommConfigA("COM1", &c, sizeof c));
-    check("no configuration dialog", !CommConfigDialogW(L"COM1", NULL, &c));
+    check("no default configuration", !GetDefaultCommConfigW(wide + 4, &c, &size) && !SetDefaultCommConfigA(low + 4, &c, sizeof c));
+    check("no configuration dialog", !CommConfigDialogW(wide + 4, NULL, &c));
     observe("their error", GetLastError());
 }
 

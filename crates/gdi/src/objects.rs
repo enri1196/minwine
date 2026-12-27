@@ -1787,7 +1787,10 @@ impl Gdi {
     /// (SDL's format query: 32 bpp BI_BITFIELDS, then the masks); with
     /// bits it converts scans `start..start+lines` to the requested format
     /// and returns how many (1 when none, run r2 getdibits-10 and -12).
-    /// 4 and 8 bpp output is not in this subset (ERROR_NOT_SUPPORTED).
+    /// A DIB section of colours read at its own depth keeps its colours and
+    /// their numbers (4 bits: native run 52106714478, m11_b_p15_picture; 1
+    /// and 8 bits inferred from it). Other 4 and 8 bpp output is not in this
+    /// subset (ERROR_NOT_SUPPORTED).
     #[allow(clippy::too_many_arguments)]
     pub fn get_dibits(
         &self,
@@ -1841,6 +1844,15 @@ impl Gdi {
             return Err(err::INVALID_PARAMETER);
         }
         let (out_pixel, table): (Pixel, Option<Vec<u32>>) = match (bpp, compression) {
+            (1 | 4 | 8, _)
+                if b.section.is_some()
+                    && let Pixel::Indexed { bpp: own, table } = &b.pixel
+                    && u16::from(*own) == bpp =>
+            {
+                let mut all = table.clone();
+                all.resize(1 << bpp, 0);
+                (b.pixel.clone(), Some(all))
+            }
             (1, _) => (Pixel::Indexed { bpp: 1, table: vec![0, 0xFFFFFF] }, Some(vec![0, 0xFFFFFF])),
 
             (16, 3) | (32, 3) => {

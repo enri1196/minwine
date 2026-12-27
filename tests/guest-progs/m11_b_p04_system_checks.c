@@ -209,13 +209,24 @@ static void own(void) {
     EQUAL(RtlSetProxiedProcessId(0), 44);
     CHECK(RtlSetThreadSubProcessTag(NULL) == &before);
 
-    // It takes SeDebugPrivilege, which no process here has.
+    // It takes SeDebugPrivilege, which no process here has. On a machine where
+    // this one has it, the end of a critical process would stop the machine:
+    // what succeeded is undone at once.
     BOOLEAN old = 9;
-    EQUAL((ULONG)RtlSetProcessIsCritical(TRUE, &old, FALSE), (ULONG)STATUS_PRIVILEGE_NOT_HELD);
+    LONG critical_now = RtlSetProcessIsCritical(TRUE, &old, FALSE);
+    if (critical_now >= 0)
+        RtlSetProcessIsCritical(FALSE, NULL, FALSE);
+    EQUAL((ULONG)critical_now, (ULONG)STATUS_PRIVILEGE_NOT_HELD);
     EQUAL(old, FALSE);
-    EQUAL((ULONG)RtlSetProcessIsCritical(TRUE, NULL, TRUE), (ULONG)STATUS_UNSUCCESSFUL); // inferred
+    critical_now = RtlSetProcessIsCritical(TRUE, NULL, TRUE);
+    if (critical_now >= 0)
+        RtlSetProcessIsCritical(FALSE, NULL, FALSE);
+    EQUAL((ULONG)critical_now, (ULONG)STATUS_UNSUCCESSFUL); // inferred
     old = 9;
-    EQUAL((ULONG)RtlSetThreadIsCritical(TRUE, &old, FALSE), (ULONG)STATUS_PRIVILEGE_NOT_HELD);
+    critical_now = RtlSetThreadIsCritical(TRUE, &old, FALSE);
+    if (critical_now >= 0)
+        RtlSetThreadIsCritical(FALSE, NULL, FALSE);
+    EQUAL((ULONG)critical_now, (ULONG)STATUS_PRIVILEGE_NOT_HELD);
     EQUAL(old, FALSE);
     BOOL critical = 9;
     BOOL(WINAPI * is_critical)(HANDLE, BOOL *) =

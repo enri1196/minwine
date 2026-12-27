@@ -1,0 +1,6 @@
+# M11 (tests/guest-progs/m11_b_p15_records.c):
+# safe arrays and VARIANTs of records
+exe = m11_b_p15_records.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

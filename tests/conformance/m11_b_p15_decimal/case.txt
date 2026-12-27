@@ -1,0 +1,6 @@
+# M11 (tests/guest-progs/m11_b_p15_decimal.c):
+# The arithmetic of DECIMAL, CY and double values
+exe = m11_b_p15_decimal.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60
