@@ -8,7 +8,6 @@
 //! Otherwise, and behind other calls of the socket that wait, it answers
 //! `WSA_IO_PENDING`, and [`crate::pending`] goes on with it.
 
-use guest_common::field;
 use nt_types::Ptr;
 use nt_types::abi::{Overlapped, WsaBuf, WsaMsg};
 use nt_types::socket::Addr;
@@ -342,7 +341,7 @@ pub extern "system" fn WSAGetOverlappedResult(
                 completion::ended(block).ok_or(WSA_IO_INCOMPLETE)?
             }
         };
-        moved.write(field!(block, Overlapped.internal_high).read() as u32);
+        moved.write(completion::moved(block));
         flags.write(0);
         match ended.error() {
             0 => Ok(()),

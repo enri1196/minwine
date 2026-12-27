@@ -231,11 +231,13 @@ impl Start {
 }
 
 /// The turn of a line's first call. Everything that waits for the line waits
-/// until it is given up or back.
+/// until it is given up or back, `closesocket` in a `DllMain` too: meanwhile the
+/// program's memory is touched through the kernel alone, for an exception would
+/// leave the turn for ever, and nothing takes the loader's lock.
 #[must_use = "the line waits until the turn ends"]
 pub struct Turn {
     id: LineId,
-    _stop: NoStop,
+    stop: NoStop,
 }
 
 /// The turn for a call on `s`, or `None` behind others.
@@ -249,7 +251,7 @@ pub fn turn(s: Socket, lane: Lane) -> R<Option<Turn>> {
         line.trying = Some(ptr::thread_id());
         Ok(Some(line.id))
     })?;
-    Ok(id.map(|id| Turn { id, _stop: stop }))
+    Ok(id.map(|id| Turn { id, stop }))
 }
 
 impl Turn {
@@ -264,10 +266,7 @@ impl Turn {
             }
             Some(state.attend(i))
         });
-        TURNS.tell();
-        if let Some(start) = start {
-            start.now();
-        }
+        self.over(start);
     }
 
     /// The call waits, in front of those that came meanwhile.
@@ -280,7 +279,14 @@ impl Turn {
             line.calls.insert(0, call);
             Some(state.attend(i))
         });
+        self.over(start);
+    }
+
+    /// The line knows. Whoever stops this thread does not wait for the reactor to
+    /// start.
+    fn over(self, start: Option<Start>) {
         TURNS.tell();
+        drop(self.stop);
         if let Some(start) = start {
             start.now();
         }
@@ -665,7 +671,7 @@ fn serve(id: LineId, bits: u32) -> bool {
             Some(call)
         });
         let Some(mut call) = taken else { break };
-        let turn = Turn { id, _stop: stop };
+        let turn = Turn { id, stop };
         let before = call.transfer.done;
         // The number may be that of a socket which an `accept` is about to have.
         let step = if ACCEPTING.load(Ordering::SeqCst) != 0 && call.transfer.is_with_another() {

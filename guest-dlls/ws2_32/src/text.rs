@@ -7,7 +7,7 @@ use nt_types::socket::MAX_TRANSFER;
 
 use crate::error::*;
 use crate::imports::ProcessHeap;
-use crate::ptr::{self, GuestPtr, Pod};
+use crate::ptr::{self, GuestPtr, GuestSlice, Pod};
 
 /// Bytes of this DLL's own: a name in UTF-8, or a request.
 pub type Bytes = Vec<u8, ProcessHeap>;
@@ -28,6 +28,8 @@ pub fn copy_of(b: &[u8]) -> R<Bytes> {
 pub trait Unit: Pod {
     /// The program's NUL-terminated text at `at`, copied in.
     fn read(at: GuestPtr<Self>) -> R<Bytes>;
+    /// The characters of the NUL-terminated text at `at`.
+    fn length(at: GuestPtr<Self>) -> usize;
     /// The characters of `text` without a NUL.
     fn count(text: &str) -> usize;
     /// Write `text` and its NUL.
@@ -58,7 +60,7 @@ impl<const N: usize> Short<N> {
 
 impl Unit for u8 {
     fn read(at: GuestPtr<u8>) -> R<Bytes> {
-        let n = ptr::strlen(at.addr());
+        let n = Self::length(at);
         if n > MAX_TRANSFER as usize / 2 {
             return Err(WSAEINVAL);
         }
@@ -67,6 +69,10 @@ impl Unit for u8 {
         v.resize(n, 0);
         ptr::read_bytes_into(at, &mut v);
         Ok(v)
+    }
+
+    fn length(at: GuestPtr<u8>) -> usize {
+        ptr::strlen(at.addr())
     }
 
     fn count(text: &str) -> usize {
@@ -115,6 +121,10 @@ impl Unit for u16 {
         Ok(v)
     }
 
+    fn length(at: GuestPtr<u16>) -> usize {
+        ptr::wide_str(at).len()
+    }
+
     fn count(text: &str) -> usize {
         text.encode_utf16().count()
     }
@@ -156,38 +166,64 @@ pub fn needed<T: Unit>(at: GuestPtr<T>) -> R<Bytes> {
     optional(at)?.ok_or(WSAEFAULT)
 }
 
+/// Read the two texts to their ends, before the first of them is copied: a bad
+/// second one would leave the copy.
+pub fn touch<T: Unit>(texts: [GuestPtr<T>; 2]) {
+    for at in texts.into_iter().filter(|at| !at.is_null()) {
+        T::length(at);
+    }
+}
+
 /// `name` as text; the host's answers are UTF-8.
 pub fn str_of(name: &[u8]) -> &str {
     core::str::from_utf8(name).unwrap_or("")
 }
 
-/// A structure with what it points to, in one block: where it is written, and
-/// where the program will read it. The two differ for an answer that is made in
-/// this DLL's own memory and copied out whole (D1441).
+/// A structure with what it points to, in one block: the room where it is
+/// written, and where the program will read it. The two differ for an answer that
+/// is made in this DLL's own memory and copied out whole (D1441). What does not
+/// fit in the room panics, as an index past the end of a slice does.
 #[derive(Clone, Copy)]
 pub struct Place {
-    at: GuestPtr<u8>,
+    room: GuestSlice<u8>,
     seen: GuestPtr<u8>,
 }
 
 impl Place {
     /// A block written where it is read.
-    pub fn here<T>(at: GuestPtr<T>) -> Place {
-        Place { at: at.cast(), seen: at.cast() }
+    pub fn here(room: GuestSlice<u8>) -> Place {
+        Place { room, seen: room.ptr() }
     }
 
     /// The image of a block that will be at `seen`.
     pub fn image(own: &mut [u8], seen: GuestPtr<u8>) -> Place {
-        Place { at: ptr::start_of_mut(own), seen }
+        Place { room: GuestSlice::new(ptr::start_of_mut(own), own.len()), seen }
     }
 
-    /// The part at `offset`, to be written.
-    pub fn part<T>(self, offset: usize) -> GuestPtr<T> {
-        self.at.add(offset).cast()
+    /// The part of `size` bytes at `offset`.
+    fn part(self, offset: usize, size: usize) -> GuestPtr<u8> {
+        let end = offset.checked_add(size);
+        assert!(end.is_some_and(|end| end <= self.room.len()), "a part past the end of its block");
+        self.room.ptr().add(offset)
     }
 
-    /// The program's pointer to that part.
+    /// Write `value` at `offset`.
+    pub fn put<T: Pod>(self, offset: usize, value: T) {
+        self.part(offset, size_of::<T>()).cast().write(value);
+    }
+
+    pub fn put_bytes(self, offset: usize, bytes: &[u8]) {
+        ptr::write_bytes(self.part(offset, bytes.len()), bytes);
+    }
+
+    /// Write `text` and its NUL in `T`'s characters.
+    pub fn put_text<T: Unit>(self, offset: usize, text: &str) {
+        T::put(self.part(offset, (T::count(text) + 1) * size_of::<T>()).cast(), text);
+    }
+
+    /// The program's pointer to the byte at `offset`.
     pub fn pointer(self, offset: usize) -> nt_types::Ptr {
+        self.part(offset, 1);
         self.seen.add(offset).arg()
     }
 }

@@ -23,7 +23,7 @@ use crate::error::*;
 use crate::ptr::{self, GuestPtr};
 use crate::request::ask_host;
 use crate::started;
-use crate::text::{Bytes, Place, Unit, bytes, copy_of, needed, optional, str_of};
+use crate::text::{Bytes, Place, Unit, bytes, copy_of, needed, optional, str_of, touch};
 use crate::thread::{self, Buffers};
 
 /// What a lookup is asked for: the flags and the family in the host's neutral
@@ -230,6 +230,7 @@ fn addrinfo<T: Unit>(
     res.write(GuestPtr::null());
     // Read before the names are copied: a bad pointer faults here.
     let h = if hints.is_null() { AddrInfo::default() } else { hints.read() };
+    touch([node, service]);
     let (node, service) = (optional(node)?, optional(service)?);
     if [h.addrlen, h.canonname, h.addr, h.next].iter().any(|v| *v != 0) {
         return Err(WSANO_RECOVERY);
@@ -420,30 +421,33 @@ impl Host {
     }
 
     fn write_named(&self, to: Place, name: &[u8]) {
-        to.part::<Ptr>(Self::ALIASES).write(0);
-        let list = to.part::<Ptr>(Self::LIST);
+        to.put::<Ptr>(Self::ALIASES, 0);
+        let list_at = |i: usize| Self::LIST + i * size_of::<Ptr>();
         for (i, a) in self.addrs[..self.count].iter().enumerate() {
-            ptr::write_bytes(to.part(self.address_at(i)), &a[..self.length]);
-            list.add(i).write(to.pointer(self.address_at(i)));
+            to.put_bytes(self.address_at(i), &a[..self.length]);
+            to.put(list_at(i), to.pointer(self.address_at(i)));
         }
-        list.add(self.count).write(0);
+        to.put::<Ptr>(list_at(self.count), 0);
         let name_at = self.address_at(self.count);
-        ptr::write_bytes(to.part(name_at), name);
-        to.part::<u8>(name_at + name.len()).write(0);
-        to.part::<HostEnt>(0).write(HostEnt {
-            name: to.pointer(name_at),
-            aliases: to.pointer(Self::ALIASES),
-            addrtype: self.af as i16,
-            length: self.length as i16,
-            addr_list: to.pointer(Self::LIST),
-        });
+        to.put_bytes(name_at, name);
+        to.put(name_at + name.len(), 0u8);
+        to.put(
+            0,
+            HostEnt {
+                name: to.pointer(name_at),
+                aliases: to.pointer(Self::ALIASES),
+                addrtype: self.af as i16,
+                length: self.length as i16,
+                addr_list: to.pointer(Self::LIST),
+            },
+        );
     }
 
     /// This thread's `hostent` of it, the name cut to fit.
     fn mine(&self) -> R<GuestPtr<HostEnt>> {
         let at = field!(thread::buffers()?, Buffers.host);
         let room = thread::HOST_SIZE - self.address_at(self.count) - 1;
-        self.write_named(Place::here(at), &self.name[..self.name.len().min(room)]);
+        self.write_named(Place::here(at.into()), &self.name[..self.name.len().min(room)]);
         Ok(at.cast())
     }
 }
@@ -540,19 +544,19 @@ struct Strings {
 /// Write `aliases`' pointers and their NULL at `at`, then `name`, `proto` and
 /// the aliases' text, [`strings_size`] bytes.
 fn entry_strings(to: Place, at: usize, name: &str, proto: &str, aliases: &[&str]) -> Strings {
-    let list = to.part::<Ptr>(at);
-    let mut next = at + (aliases.len() + 1) * size_of::<Ptr>();
+    let list_at = |i: usize| at + i * size_of::<Ptr>();
+    let mut next = list_at(aliases.len() + 1);
     let mut put = |s: &str| {
         let start = next;
-        u8::put(to.part(start), s);
+        to.put_text::<u8>(start, s);
         next += s.len() + 1;
         to.pointer(start)
     };
     let (name, proto) = (put(name), put(proto));
     for (i, a) in aliases.iter().enumerate() {
-        list.add(i).write(put(a));
+        to.put(list_at(i), put(a));
     }
-    list.add(aliases.len()).write(0);
+    to.put::<Ptr>(list_at(aliases.len()), 0);
     Strings { aliases: to.pointer(at), name, proto }
 }
 
@@ -592,12 +596,12 @@ impl Entry {
         match self {
             Entry::Protocol(e) => {
                 let Strings { aliases, name, .. } = entry_strings(to, size_of::<ProtoEnt>(), e.name, "", e.aliases);
-                to.part(0).write(ProtoEnt { name, aliases, proto: e.number });
+                to.put(0, ProtoEnt { name, aliases, proto: e.number });
             }
             Entry::Service(e) => {
                 let Strings { aliases, name, proto } =
                     entry_strings(to, size_of::<ServEnt>(), e.name, e.proto, e.aliases);
-                to.part(0).write(ServEnt { name, aliases, proto, port: e.port.to_be_bytes() });
+                to.put(0, ServEnt { name, aliases, proto, port: e.port.to_be_bytes() });
             }
         }
     }
@@ -607,7 +611,7 @@ impl Entry {
 fn my_protocol(found: Option<&'static Protocol>) -> R<GuestPtr<ProtoEnt>> {
     let entry = Entry::protocol(found)?;
     let at = field!(thread::buffers()?, Buffers.protocol);
-    entry.write(Place::here(at));
+    entry.write(Place::here(at.into()));
     Ok(at.cast())
 }
 
@@ -615,7 +619,7 @@ fn my_protocol(found: Option<&'static Protocol>) -> R<GuestPtr<ProtoEnt>> {
 fn my_service(found: Option<&'static Service>) -> R<GuestPtr<ServEnt>> {
     let entry = Entry::service(found)?;
     let at = field!(thread::buffers()?, Buffers.service);
-    entry.write(Place::here(at));
+    entry.write(Place::here(at.into()));
     Ok(at.cast())
 }
 
@@ -629,13 +633,21 @@ pub extern "system" fn getprotobynumber(number: i32) -> GuestPtr<ProtoEnt> {
     pointer(started().and_then(|()| my_protocol(database::protocol_by_number(number))))
 }
 
+/// The service `name` over `proto`, NULL for any (Learn); a NULL name is
+/// `WSAEFAULT`.
+pub fn service_named(name: GuestPtr<u8>, proto: GuestPtr<u8>) -> R<Option<&'static Service>> {
+    if name.is_null() {
+        return Err(WSAEFAULT);
+    }
+    touch([name, proto]);
+    let (name, proto) = (needed(name)?, optional(proto)?);
+    Ok(database::service_by_name(&name, proto.as_deref()))
+}
+
 /// `getservbyname(name, proto)`: a NULL name is `WSAEFAULT`, a NULL protocol
 /// is any (Learn).
 pub extern "system" fn getservbyname(name: GuestPtr<u8>, proto: GuestPtr<u8>) -> GuestPtr<ServEnt> {
-    pointer(started().and_then(|()| {
-        let (name, proto) = (needed(name)?, optional(proto)?);
-        my_service(database::service_by_name(&name, proto.as_deref()))
-    }))
+    pointer(started().and_then(|()| my_service(service_named(name, proto)?)))
 }
 
 /// `getservbyport(port, proto)`: the port in network order, in the low 16
@@ -670,9 +682,9 @@ pub extern "system" fn inet_ntoa(addr: u32) -> GuestPtr<u8> {
     pointer(thread::buffers().map(|mine| {
         let mut b = [0u8; 16];
         let n = text::ntop4(addr.to_le_bytes(), &mut b).unwrap_or(0);
-        let to = field!(mine, Buffers.address).cast();
-        u8::put(to, str_of(&b[..n]));
-        to
+        let to = field!(mine, Buffers.address);
+        Place::here(to.into()).put_text::<u8>(0, str_of(&b[..n]));
+        to.cast()
     }))
 }
 

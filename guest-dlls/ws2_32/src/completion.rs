@@ -60,22 +60,14 @@ impl Event {
     }
 }
 
-/// The call of the block `at` is on its way.
-pub fn begin(at: GuestPtr<Overlapped>) {
-    ptr::store_ptr_release(field!(at, Overlapped.internal).addr(), u64::from(STATUS_PENDING));
+/// The call of the block `at` is on its way: whether the block is still there.
+pub fn begin(at: GuestPtr<Overlapped>) -> bool {
+    write_value(field!(at, Overlapped.internal), nt_types::narrow(STATUS_PENDING.into()))
 }
 
-/// It has ended; all else it gives is written already. Whether the block was
-/// still there.
-pub fn end(at: GuestPtr<Overlapped>, ended: Ended) -> bool {
-    let internal = field!(at, Overlapped.internal);
-    // The kernel looks whether the block is there; the status itself is stored
-    // in one piece, for a program that watches it.
-    let there = kernel::write(internal.cast(), &nt_types::narrow(u64::from(STATUS_PENDING)).to_ne_bytes());
-    if there {
-        ptr::store_ptr_release(internal.addr(), u64::from(ended.status()));
-    }
-    there
+/// It has ended; all else it gives is written already.
+pub fn end(at: GuestPtr<Overlapped>, ended: Ended) {
+    write_value(field!(at, Overlapped.internal), nt_types::narrow(ended.status().into()));
 }
 
 /// How the call of the block `at` ended; `None` while it is on its way.
@@ -83,8 +75,13 @@ pub fn ended(at: GuestPtr<Overlapped>) -> Option<Ended> {
     Ended::from_status(ptr::load_ptr(field!(at, Overlapped.internal).addr()) as u32)
 }
 
-/// Write a pointer-sized value of the program's from a thread of this DLL's
-/// own: whether its place was still there.
+/// The bytes that the ended call of the block `at` moved.
+pub fn moved(at: GuestPtr<Overlapped>) -> u32 {
+    nt_types::wide(field!(at, Overlapped.internal_high).read()) as u32
+}
+
+/// Write a pointer-sized value of the program's where an exception must not be:
+/// whether its place was still there.
 pub fn write_value(at: GuestPtr<Ptr>, value: Ptr) -> bool {
     kernel::write(at.cast(), &value.to_ne_bytes())
 }
@@ -116,9 +113,14 @@ enum Notify {
 
 impl Completion {
     /// The `OVERLAPPED` at `block`, touched, and its event, reset, unless there
-    /// is a `routine` (Learn: `hEvent` is the program's own then).
+    /// is a `routine` (Learn: `hEvent` is the program's own then). To be made
+    /// before the call takes a turn or a lock: it touches the program's memory
+    /// and may take the loader's lock.
     pub fn new(block: GuestPtr<Overlapped>, routine: FnPtr<Routine>) -> R<Completion> {
         block.probe_write();
+        // The routine's APC, or the thread that ends the call, runs code of this
+        // DLL after the call.
+        kernel::pin();
         let notify = if let Some(routine) = routine.get() {
             Notify::Routine(routine)
         } else {
@@ -142,11 +144,9 @@ impl Completion {
     }
 
     /// The call will end later: the block says so, and what is told then is held
-    /// on to.
+    /// on to. Others wait for the caller's turn, so a block that is gone by now is
+    /// `WSAEFAULT` and not an exception.
     pub fn later(self) -> R<Ending> {
-        // The routine's APC, or the thread that ends the call, runs code of this
-        // DLL after the call.
-        kernel::pin();
         let notify = match self.notify {
             Notify::Nobody => Later::Nobody,
             Notify::Event(event) => Later::Event(Event::keep(event)?),
@@ -154,8 +154,9 @@ impl Completion {
                 Later::Routine(routine, kernel::duplicate(kernel::CURRENT_THREAD).map_err(WsaError::of)?)
             }
         };
-        field!(self.block, Overlapped.internal_high).write(0);
-        begin(self.block);
+        if !write_value(field!(self.block, Overlapped.internal_high), 0) || !begin(self.block) {
+            return Err(WSAEFAULT);
+        }
         Ok(Ending { block: self.block, notify })
     }
 }
@@ -204,7 +205,6 @@ impl Ending {
 /// Have `thread` run the completion routine. For a thread that has ended there
 /// is nobody to call.
 fn queue_routine(thread: Handle, routine: GuestFn<Routine>, block: GuestPtr<Overlapped>, ended: Ended) {
-    kernel::pin();
     im::NtQueueApcThread(
         thread,
         FnPtr::of(routine_apc as Apc),
@@ -220,8 +220,7 @@ pub type Apc = extern "system" fn(FnPtr<Routine>, GuestPtr<Overlapped>, WsaError
 /// The APC of a completion routine. The program leaves the block alone until the
 /// routine has run (Learn), so the bytes are still there.
 extern "system" fn routine_apc(routine: FnPtr<Routine>, block: GuestPtr<Overlapped>, error: WsaError) {
-    let moved = field!(block, Overlapped.internal_high).read() as u32;
     if let Some(routine) = routine.get() {
-        routine.call((error, moved, block, 0));
+        routine.call((error, moved(block), block, 0));
     }
 }

@@ -18,7 +18,7 @@ use crate::names::{self, Hints};
 use crate::ptr::{self, FnPtr, GuestFn, GuestPtr};
 use crate::sock::{self, Connection, End, NewSocket, Qos, socket_result};
 use crate::started;
-use crate::text::Unit;
+use crate::text::{Unit, touch};
 
 type List<T> = Vec<T, ProcessHeap>;
 
@@ -413,6 +413,7 @@ fn by_name<T: Unit>(
             return Err(WSAEINVAL);
         }
         let wanted = buffers.check(fam)?;
+        touch([node, service]);
         let (node, service) = (T::read(node)?, T::read(service)?);
         let hints =
             Hints { flags: 0, family: family::UNSPEC, socket_type: proto::SOCK_STREAM, protocol: proto::IPPROTO_TCP };
