@@ -46,8 +46,11 @@ pub struct Bound {
     left: AtomicBool,
 }
 
-class! { Bound in ProcessHeap { IUnknown }
-    fn end(&self) {
+class! { Bound in ProcessHeap { IUnknown } }
+
+/// Also of one that no object could be made of, for lack of memory.
+impl Drop for Bound {
+    fn drop(&mut self) {
         self.leave();
     }
 }
