@@ -11417,3 +11417,9 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 # _CxxThrowException, __CxxFrameHandler3, __current_exception and __uncaught_exceptions:
 # conformance:m11_cxxeh_edges, conformance:m11_wow64_cxxeh_edges; over the DLL's unload:
 # conformance:m11_vcrt_unload, conformance:m11_wow64_vcrt_unload.
+
+# Typed DLLs, agent C (D1461, D1462): ucrtbase's and msvcrt's lines above stand. New cases over the functions
+# that the two share (signal, raise, _putenv, getenv, _tzset, _spawnv, _beginthreadex, _cwait, the _s functions,
+# wctomb_s, strcoll): conformance:m11_crt_races, conformance:m11_wow64_crt_races, conformance:m11_crt_edges,
+# conformance:m11_wow64_crt_edges; over exceptions that leave the program's code:
+# conformance:m11_cxxeh_unwinds, conformance:m11_wow64_cxxeh_unwinds.

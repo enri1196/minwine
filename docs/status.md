@@ -2811,3 +2811,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   threads are reading through the same handle; an avrt association belongs to its thread, ends with it,
   and a bad `TaskIndex` no longer hangs the next call; `IcmpSendEcho` refuses a handle that is none.
   Case `m11_small_edges`.
+- C++ exceptions leave the program's code as native runs show (D1462): which destructors run for a structured
+  exception, what a copy constructor or destructor that throws does, and a `throw;` of nothing, which reaches the
+  unhandled-exception filter.
+- The C runtimes' shared functions (ucrtbase, msvcrt; D1461): `signal`, `_putenv`, `getenv`, `_tzset` and `_spawn`
+  hold when several threads call them; `strcoll` works in a UTF-8 locale; `errno`, the invalid parameter handler,
+  signal handlers of a thread, the environment at start and the module a thread runs in are as native runs show.
