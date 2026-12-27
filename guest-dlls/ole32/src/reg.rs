@@ -8,8 +8,6 @@ use crate::handle::HKey;
 use crate::imports as k;
 use crate::ptr::{GuestPtr, start_of_mut};
 
-const HKEY_CLASSES_ROOT: HKey = HKey::from_wide(0xFFFF_FFFF_8000_0000);
-const HKEY_LOCAL_MACHINE: HKey = HKey::from_wide(0xFFFF_FFFF_8000_0002);
 const KEY_READ: u32 = 0x2_0019;
 const KEY_WRITE: u32 = 0x2_0006;
 const REG_SZ: u32 = 1;
@@ -62,12 +60,12 @@ impl Key {
     /// The key at `path` below `HKEY_CLASSES_ROOT`; `None` when it cannot be
     /// read.
     pub fn classes(path: &[u16]) -> Option<Key> {
-        Key::below(HKEY_CLASSES_ROOT, path)
+        Key::below(HKey::CLASSES_ROOT, path)
     }
 
     /// The key at `path` below the machine's own classes, without the user's.
     pub fn machine_classes(path: &[u16]) -> Option<Key> {
-        Key::below(HKEY_LOCAL_MACHINE, &self::path(&[&ascii("Software\\Classes").ok()?, path]).ok()?)
+        Key::below(HKey::LOCAL_MACHINE, &self::path(&[&ascii("Software\\Classes").ok()?, path]).ok()?)
     }
 
     fn below(parent: HKey, path: &[u16]) -> Option<Key> {
@@ -85,7 +83,7 @@ impl Key {
     pub fn create(path: &[u16]) -> Result<Key, u32> {
         let (path, mut key) = (Wide::of(path)?, HKey::NULL);
         let e = k::RegCreateKeyExW(
-            HKEY_CLASSES_ROOT,
+            HKey::CLASSES_ROOT,
             path.ptr(),
             0,
             GuestPtr::null(),
@@ -147,7 +145,7 @@ impl Key {
 /// Remove the key at `path` below `HKEY_CLASSES_ROOT`, with all it holds.
 pub fn remove(path: &[u16]) -> Result<(), u32> {
     let path = Wide::of(path)?;
-    match k::RegDeleteTreeW(HKEY_CLASSES_ROOT, path.ptr()) {
+    match k::RegDeleteTreeW(HKey::CLASSES_ROOT, path.ptr()) {
         ERROR_SUCCESS | ERROR_FILE_NOT_FOUND => Ok(()),
         _ => Err(hr::REGDB_E_WRITEREGDB),
     }

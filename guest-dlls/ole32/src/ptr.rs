@@ -8,13 +8,11 @@ use core::fmt;
 use core::sync::atomic::AtomicU64;
 
 use crate::base::{Call, Holder};
-use crate::handle::{HGlobal, HKey};
+use crate::handle::HGlobal;
 use crate::imports as k;
 
 // SAFETY: a `#[repr(transparent)]` `Ptr`: no padding, and any bits are a value.
 unsafe impl Pod for HGlobal {}
-// SAFETY: as above.
-unsafe impl Pod for HKey {}
 
 /// A `T` one thread at a time uses. Unlike a spin lock it may be held over
 /// file accesses and over calls into the program (a program's `ILockBytes`

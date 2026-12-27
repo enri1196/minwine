@@ -1,7 +1,7 @@
 //! The handles that ole32 takes, hands out and owns (D1482 to D1484).
 
 pub use guest_common::com::{HDc, HMenu, HOleMenu};
-pub use guest_common::handle::{HModule, Handle};
+pub use guest_common::handle::{HKey, HModule, Handle};
 pub use guest_common::handles::Key as Number;
 pub use guest_common::hwnd::Hwnd;
 
@@ -19,8 +19,6 @@ pub type WndProc = extern "system" fn(Hwnd, u32, WParam, LParam) -> LResult;
 guest_common::handle_types! {
     /// An `HGLOBAL`: moveable global memory.
     HGlobal;
-    /// An `HKEY`: an open key of the registry, or one of the predefined ones.
-    HKey;
     /// The handle a clipboard format has: of which kind, the format says.
     HData;
     /// An `HMETAFILEPICT`: global memory with the `METAFILEPICT` of a metafile
