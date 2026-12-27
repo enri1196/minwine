@@ -206,9 +206,10 @@ struct Text {
 impl Text {
     const EMPTY: Text = Text { units: [0; 65], from: 65 };
 
-    /// Put `digit`, below 36, before the others, in lowercase.
+    /// Put `digit` before the others, in lowercase; those past 35 are the characters
+    /// after `z`.
     fn before(&mut self, digit: u32) {
-        self.put(if digit < 10 { b'0' + digit as u8 } else { b'a' + digit as u8 - 10 });
+        self.put(if digit < 10 { b'0' + digit as u8 } else { (digit as u8).wrapping_add(b'a' - 10) });
     }
 
     fn sign(&mut self) {
@@ -229,9 +230,10 @@ impl Text {
 
 /// Write `v` in `radix` to `buf` (D892): a bad buffer or radix is `st`'s
 /// `EINVAL` and invalid parameter, an empty string left when there is a
-/// buffer.
+/// buffer. A radix past 36 has digits past `z` (native run C13). Windows faults without a buffer
+/// and with a radix below 2.
 fn to_text<U: Unit>(st: impl Crt, v: Digits, buf: GuestPtr<U>, radix: i32) -> GuestPtr<U> {
-    if buf.is_null() || !(2..=36).contains(&radix) {
+    if buf.is_null() || radix < 2 {
         answer(buf, U::NUL);
         return invalid::fail_in(st, buf);
     }

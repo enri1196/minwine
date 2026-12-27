@@ -12,6 +12,8 @@ const SPELLINGS: [&[u8]; 9] =
     [b"en", b"en.utf8", b"en.utf-8", b"en-us", b"en-us.utf8", b"en-us.utf-8", b"en_us", b"en_us.utf8", b"en_us.utf-8"];
 /// The longest spelling and its NUL.
 const LONGEST: usize = 12;
+/// "en-us" and its NUL.
+const WINDOWS: usize = 6;
 
 /// The names of the language, and of the language with its country.
 const LANGUAGES: [&[u8]; 10] = [
@@ -121,6 +123,8 @@ impl Spelling {
 struct Slot {
     spelling: AtomicU16,
     text: [AtomicU8; LONGEST],
+    /// The text before the dot, in UTF-16.
+    windows: [AtomicU16; WINDOWS],
 }
 
 /// The names `setlocale` was given and gives back as they were written: a DLL's
@@ -139,7 +143,15 @@ impl Spellings {
     pub(super) const MOST: usize = 30;
 
     pub const fn new() -> Self {
-        Self([const { Slot { spelling: AtomicU16::new(0), text: [const { AtomicU8::new(0) }; LONGEST] } }; Self::MOST])
+        Self(
+            [const {
+                Slot {
+                    spelling: AtomicU16::new(0),
+                    text: [const { AtomicU8::new(0) }; LONGEST],
+                    windows: [const { AtomicU16::new(0) }; WINDOWS],
+                }
+            }; Self::MOST],
+        )
     }
 
     /// The number of `spelling`, unless there is no room for it.
@@ -150,12 +162,21 @@ impl Spellings {
             if mine {
                 // Whoever else keeps this one now writes the same bytes, so the text
                 // is there before a state that has its number.
-                for (to, c) in slot.text.iter().zip(spelling.text()) {
+                let text = spelling.text();
+                for (to, c) in slot.text.iter().zip(text) {
                     to.store(c, Ordering::Release);
+                }
+                for (to, &c) in slot.windows.iter().zip(split(&text).0) {
+                    to.store(c.into(), Ordering::Release);
                 }
             }
             mine
         })
+    }
+
+    /// What Windows calls number `i`, with its NUL.
+    pub(super) fn windows(&self, i: usize) -> &[AtomicU16] {
+        &self.0[i].windows
     }
 
     /// Text number `i` with its NUL.

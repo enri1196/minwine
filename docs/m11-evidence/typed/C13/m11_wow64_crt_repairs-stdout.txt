@@ -1,0 +1,13 @@
+fopen(NULL) sets errno before the handler: ok
+_read(99) sets errno before the handler: ok
+_unlink(NULL) finds no path: ok
+rename(NULL) finds no path: ok
+_mkdir(NULL) finds no path: ok
+_isatty(99): ok
+_lseek from nowhere: ok
+_stat64 of a missing file clears the structure: ok
+fopen("rbb"): ok
+fopen("NUL") is a device: ok
+a file that grew is read on: ok
+fopen("a+") takes the Ctrl+Z from the end: ok
+fopen_s lets nobody else write: ok

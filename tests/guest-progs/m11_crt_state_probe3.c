@@ -734,7 +734,7 @@ static void apart(void (*run)(void), int which) {
     flush();
 }
 
-void entry(void) {
+void third_round(void) {
     AddVectoredExceptionHandler(1, on_fault);
     static void (*const parts[])(void) = {more_streams, more_times, characters, made_locales, numbers, no_room, console_program};
     for (size_t i = 0; i < sizeof parts / sizeof *parts; i++)
@@ -745,3 +745,7 @@ void entry(void) {
     flush();
     ExitProcess(0);
 }
+
+#ifndef FOURTH_ROUND
+void entry(void) { third_round(); }
+#endif

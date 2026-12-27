@@ -3558,7 +3558,7 @@ static void slice3_group2(void) {
     OS_ERR(_localtime32_s, EINVAL, 1, 0, O(G2Tm32S, _localtime32_s)(NULL, &t));
     OS_ERR(_mktime32, EINVAL, 1, 0, O(G2Mk32, _mktime32)(NULL));
     struct tm late = {0};
-    late.tm_year = 138, late.tm_mday = 19;
+    late.tm_year = 138, late.tm_mday = 20; // the 19th still fits (native run C13)
     OS_ERR(_mkgmtime32.2038, EINVAL, 0, 0, O(G2Mk32, _mkgmtime32)(&late));
     OS_ERR(_difftime32, EINVAL, 0, 0, O(G2Diff32, _difftime32)(-1, 0));
     OS_ERR(_ctime32_s, EINVAL, 1, 0, O(G2Ctime32S, _ctime32_s)(NULL, 26, &t));
@@ -4061,7 +4061,8 @@ static void slice3_group3(void) {
     OS_ERR(_ltoa_s, EINVAL, 1, 0, O(G3LtoaS, _ltoa_s)(1, NULL, 4, 10));
     OS_ERR(_ultoa_s, EINVAL, 1, 0, O(G3UltoaS, _ultoa_s)(1, t1, sizeof t1, 1));
     OS_ERR(_ltow, EINVAL, 1, 0, O(G3Ltow, _ltow)(1, u1, 1));
-    OS_ERR(_ultow, EINVAL, 1, 0, O(G3Ultow, _ultow)(1, u1, 37));
+    // No radix is too large (native run C13).
+    check("ok", "_ultow.radix-37", !wcscmp(O(G3Ultow, _ultow)(36, u1, 37), L"{"));
     OS_ERR(_i64tow, EINVAL, 1, 0, O(G3I64tow, _i64tow)(1, NULL, 10));
     OS_ERR(_ui64tow, EINVAL, 1, 0, O(G3Ui64tow, _ui64tow)(1, u1, 0));
     OS_ERR(_i64tow_s, EINVAL, 1, 0, O(G3I64towS, _i64tow_s)(1, NULL, 4, 10));

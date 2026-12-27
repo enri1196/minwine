@@ -17,20 +17,26 @@ typedef void *HANDLE;
 __declspec(dllimport) HANDLE __stdcall GetStdHandle(DWORD);
 __declspec(dllimport) int __stdcall WriteFile(HANDLE, const void *, DWORD, DWORD *, void *);
 __declspec(dllimport) int __stdcall CloseHandle(HANDLE);
+__declspec(dllimport) HANDLE __stdcall GetCurrentProcess(void);
+__declspec(dllimport) int __stdcall DuplicateHandle(HANDLE, HANDLE, HANDLE, HANDLE *, DWORD, int, DWORD);
 __declspec(dllimport) __declspec(noreturn) void __stdcall ExitProcess(unsigned);
 __declspec(dllimport) HANDLE __stdcall LoadLibraryA(const char *);
 __declspec(dllimport) void *__stdcall GetProcAddress(HANDLE, const char *);
 
 static char text[8192];
 static int used;
+/// The standard output of the start: what is done to descriptor 1 later may close it.
+static HANDLE output;
 
 static void flush(void) {
     DWORD written;
-    WriteFile(GetStdHandle((DWORD)-11), text, (DWORD)used, &written, 0);
+    WriteFile(output, text, (DWORD)used, &written, 0);
     used = 0;
 }
 
 static void put(char c) {
+    if (!output)
+        DuplicateHandle(GetCurrentProcess(), GetStdHandle((DWORD)-11), GetCurrentProcess(), &output, 0, 0, 2);
     if (used == (int)sizeof text)
         flush();
     text[used++] = c;

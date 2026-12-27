@@ -508,11 +508,7 @@ impl<S: Streams> Stream<S> {
     }
 
     fn on_descriptor<T>(&self, f: impl FnOnce(&S::Open) -> Option<T>) -> Option<T> {
-        let open = self.st.hold(self.fd());
-        if open.is_none() {
-            lowio::refuse_quietly(self.st);
-        }
-        f(&open?)
+        f(&lowio::hold(self.st, self.fd(), Refusal::Before)?)
     }
 
     // ---------------------------------------------------------------- writing
@@ -874,15 +870,8 @@ impl<S: Streams> Stream<S> {
         if !S::LEGACY_TEXT {
             field!(self.file, Iobuf.file).write(-1);
         }
-        // The program may have closed the descriptor itself.
-        let closed = match self.st.peek(fd) {
-            Some(_) => close_in(self.st, fd) == 0,
-            None if fd == lowio::NO_CONSOLE => {
-                lowio::refuse_quietly(self.st);
-                false
-            }
-            None => true,
-        };
+        // An invalid parameter when the program closed it itself (native run C13).
+        let closed = close_in(self.st, fd) == 0;
         self.set_marks(Marks::default());
         written && closed
     }
@@ -1572,7 +1561,7 @@ fn parse_mode<S: Streams, U: Unit>(st: S, mode: GuestPtr<U>, over: bool) -> Opti
     let mut seen = 0u128;
     for i in first + 1.. {
         let c = at(i);
-        // Those of which a mode has one.
+        // Those of which a mode has one, but for `N` (native run C13).
         let group = match c {
             0 => break,
             b' ' => continue,
@@ -1586,7 +1575,7 @@ fn parse_mode<S: Streams, U: Unit>(st: S, mode: GuestPtr<U>, over: bool) -> Opti
             b'w' if S::LEGACY_TEXT && oflags & (oflag::WRONLY | oflag::RDWR) == 0 && at(i + 1) == 0 => break,
             _ => return None,
         };
-        if seen >> group & 1 != 0 {
+        if seen >> group & 1 != 0 && c != b'N' {
             if S::LEGACY_TEXT && at(i + 1) == 0 {
                 break;
             }

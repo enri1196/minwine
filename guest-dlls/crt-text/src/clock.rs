@@ -2,6 +2,7 @@
 //! D897), for the calling runtime (D1329): its time zone ([`ZoneSlots`]), its
 //! `TZ`, its thread's `tm` and text buffers and its errors.
 
+use core::ops::RangeInclusive;
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 
 use crt::abi::{Timeb32, Timeb64};
@@ -140,10 +141,15 @@ impl Time for i64 {
     }
 }
 
-/// `t` in UTC, which a time in any zone has: from 12 hours before 1970 to 14 hours past
-/// the last (native run C12; the end inferred for msvcrt).
+/// The times in UTC, which a time in any zone has: from 12 hours before 1970 to 14 hours
+/// past the last, in msvcrt 13 (native runs C12 and C13).
+const fn utc_times<R: Runtime>() -> RangeInclusive<i64> {
+    -12 * HOUR..=max_time64::<R>() + if R::LEGACY { 13 * HOUR } else { 14 * HOUR }
+}
+
+/// `t` in UTC.
 fn utc<R: Runtime>(_: R, t: i64) -> Option<Tm> {
-    (-12 * HOUR..=max_time64::<R>() + 14 * HOUR).contains(&t).then(|| calendar::breakdown(t))
+    utc_times::<R>().contains(&t).then(|| calendar::utc(t))
 }
 
 /// `t` in the zone `z`, from 1970 to the last time.
@@ -217,9 +223,7 @@ pub fn local_now() -> (Tm, u32) {
         yday: 0,
         isdst: 0,
     };
-    if let Some((_, n)) = calendar::mkgmtime(&tm) {
-        tm.yday = n.yday;
-    }
+    tm.yday = calendar::mkgmtime(&tm).1.yday;
     let mut tzi = TimeZoneInformation::default();
     // `TIME_ZONE_ID_DAYLIGHT`.
     tm.isdst = i32::from(GetTimeZoneInformation(GuestPtr::of(&mut tzi)) == 2);
@@ -547,18 +551,27 @@ pub fn localtime_s_in<T: Time>(st: impl Runtime, dst: GuestPtr<Tm>, src: GuestPt
 }
 
 /// `mktime` and `_mkgmtime`: the time, with the caller's `tm` normalized;
-/// -1 with `EINVAL` outside the range (the `tm` is then unchanged), in
-/// `st` (D154).
-fn make(st: impl Runtime, tm: GuestPtr<Tm>, max: i64, f: impl FnOnce(&Tm) -> Option<(i64, Tm)>) -> i64 {
+/// -1 with `EINVAL` when it is not one of `times` (of the `tm` only the month is
+/// then brought into its range, native run C13), in `st` (D154).
+fn make(
+    st: impl Runtime,
+    tm: GuestPtr<Tm>,
+    times: RangeInclusive<i64>,
+    f: impl FnOnce(&Tm) -> Option<(i64, Tm)>,
+) -> i64 {
     if tm.is_null() {
         return invalid::fail_in(st, -1);
     }
-    match f(&tm.read()).filter(|&(t, _)| t <= max) {
+    let given = tm.read();
+    match f(&given).filter(|(t, _)| times.contains(t)) {
         Some((t, n)) => {
             tm.write(n);
             t
         }
         None => {
+            if !(0..12).contains(&given.mon) {
+                field!(tm, Tm.mon).write(given.mon.rem_euclid(12));
+            }
             errno::set_in(st, EINVAL);
             -1
         }
@@ -567,7 +580,7 @@ fn make(st: impl Runtime, tm: GuestPtr<Tm>, max: i64, f: impl FnOnce(&Tm) -> Opt
 
 pub fn mktime64_in<R: Runtime>(st: R, tm: GuestPtr<Tm>) -> i64 {
     let z = zone_in(st);
-    make(st, tm, max_time64::<R>(), |t| calendar::mktime(t, &z))
+    make(st, tm, 0..=max_time64::<R>(), |t| calendar::mktime(t, &z))
 }
 
 pub fn difftime64_in(st: impl Runtime, end: i64, start: i64) -> f64 {
@@ -584,11 +597,11 @@ pub fn difftime64_in(st: impl Runtime, end: i64, start: i64) -> f64 {
 pub fn mktime32_in<R: Runtime>(st: R, tm: GuestPtr<Tm>) -> i32 {
     let z = zone_in(st);
     let max = if R::LEGACY { i64::from(i32::MAX) } else { MAX_TIME32 };
-    make(st, tm, max, |t| calendar::mktime(t, &z)) as i32
+    make(st, tm, 0..=max, |t| calendar::mktime(t, &z)) as i32
 }
 
 pub fn mkgmtime32_in(st: impl Runtime, tm: GuestPtr<Tm>) -> i32 {
-    make(st, tm, MAX_TIME32, calendar::mkgmtime) as i32
+    make(st, tm, -12 * HOUR..=i32::MAX.into(), |t| Some(calendar::mkgmtime(t))) as i32
 }
 
 pub fn difftime32_in(st: impl Runtime, end: i32, start: i32) -> f64 {
@@ -824,7 +837,7 @@ pub fn wasctime_in(st: impl Runtime, src: GuestPtr<Tm>) -> GuestPtr<u16> {
 
 /// `_mkgmtime64`: no time zone is read.
 pub fn mkgmtime64_in<R: Runtime>(st: R, tm: GuestPtr<Tm>) -> i64 {
-    make(st, tm, max_time64::<R>(), calendar::mkgmtime)
+    make(st, tm, utc_times::<R>(), |t| Some(calendar::mkgmtime(t)))
 }
 
 /// `_ctime64` (D796), Learn "ctime, ...": `asctime(_localtime64(sourceTime))`,

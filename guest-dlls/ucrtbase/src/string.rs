@@ -24,19 +24,27 @@ use crate::errno::{self, State};
 use crate::ptr::{cstr, strlen};
 
 /// The tables of `__pctype_func`, indexed from -128 to 255 as UCRT's, both from
-/// [`narrow_at`]'s classes: of "C", which is a UTF-8 locale's too, and of code
-/// pages 1252 and 437. Entry -1 (EOF) and the negative ones a signed `char`
-/// reaches are 0, as for bytes above 0x7F in the "C" locale.
-static PCTYPE: [[AtomicU16; 384]; 3] = [const { [const { AtomicU16::new(0) }; 384] }; 3];
+/// [`narrow_at`]'s classes, by locale ([`table_of`]). Entry -1 (EOF) and the negative
+/// ones a signed `char` reaches are 0, as for bytes above 0x7F in the "C" locale.
+static PCTYPE: [[AtomicU16; 384]; 4] = [const { [const { AtomicU16::new(0) }; 384] }; 4];
+
+fn table_of(ctype: Locale) -> &'static [AtomicU16; 384] {
+    &PCTYPE[match ctype {
+        Locale::C => 0,
+        Locale::Ansi => 1,
+        Locale::Oem => 2,
+        Locale::Utf8 => 3,
+    }]
+}
 
 /// Called from `DLL_PROCESS_ATTACH`: fills the `__pctype_func` tables and
 /// `__pwctype_func`'s (D894).
 pub fn init() {
-    for c in 0..256usize {
-        for (table, ctype) in PCTYPE.iter().zip([Locale::C, Locale::Ansi, Locale::Oem]) {
-            table[128 + c].store(narrow_at(State::App, ctype, c as i32, u32::MAX) as u16, Ordering::Relaxed);
+    for (c, wide) in PWCTYPE.iter().enumerate().take(256) {
+        for ctype in [Locale::C, Locale::Ansi, Locale::Oem, Locale::Utf8] {
+            table_of(ctype)[128 + c].store(narrow_at(State::App, ctype, c as i32, u32::MAX) as u16, Ordering::Relaxed);
         }
-        PWCTYPE[c].store(wide_class(c as u32) as u16, Ordering::Relaxed);
+        wide.store(wide_class(c as u32) as u16, Ordering::Relaxed);
     }
 }
 
@@ -53,12 +61,7 @@ fn pctype_in(st: State) -> GuestPtr<u16> {
 /// The `__pctype_func` table of an `LC_CTYPE` locale (a `_locale_t`'s
 /// too, D892): entry 0 at the address, -128 to -1 before it.
 pub(crate) fn pctype_of(ctype: Locale) -> GuestPtr<u16> {
-    let table = match ctype {
-        Locale::C | Locale::Utf8 => &PCTYPE[0],
-        Locale::Ansi => &PCTYPE[1],
-        Locale::Oem => &PCTYPE[2],
-    };
-    ptr::start_of(&table[128..]).cast()
+    ptr::start_of(&table_of(ctype)[128..]).cast()
 }
 
 /// Each narrow class function and its OS-mode twin, which reads the OS
@@ -115,9 +118,8 @@ twin! {
 twin! {
     /// `int _isleadbyte_l(int c, _locale_t locale)` (D895, Learn
     /// "isleadbyte, _isleadbyte_l"): the `_LEADBYTE` bit of `(unsigned
-    /// char)c` in the locale's class table. No `LC_CTYPE` code page minwine
-    /// has ("C", 1252, UTF-8) is a double-byte one, so no byte has it
-    /// (inferred for UTF-8: its `GetCPInfo` names no lead-byte ranges).
+    /// char)c` in the locale's class table: of the locales minwine has, only
+    /// UTF-8 has it, for 0xC2 to 0xF4 (native run C13).
     _isleadbyte_l, _o__isleadbyte_l => isleadbyte_l_in(c: i32, locale: LocalePtr) -> i32
 }
 

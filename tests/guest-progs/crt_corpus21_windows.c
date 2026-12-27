@@ -7,7 +7,7 @@
 //
 // Microsoft Learn (D182's sources) / oracle observation (2026-11-05):
 // - strcat_s on a destination unterminated within its size: EINVAL,
-//   unchanged (Wine: ERANGE, cleared);
+//   cleared (native run C13; Wine: ERANGE);
 // - strncpy_s/wcsncpy_s/wcscat_s with a destination too small, and
 //   wcscat_s with a NULL argument: the invalid-parameter handler runs
 //   (Wine: it does not);
@@ -50,7 +50,7 @@ int main(void) {
     char c[8];
     memset(c, 'u', sizeof c);
     int r = strcat_s(c, sizeof c, "z");
-    check("strcat_s unterminated: EINVAL, handler, unchanged", r == EINVAL && errno == EINVAL && handled == 1 && c[0] == 'u');
+    check("strcat_s unterminated: EINVAL, handler, cleared", r == EINVAL && errno == EINVAL && handled == 1 && c[0] == 0 && c[1] == 'u');
 
     char n[10];
     r = strncpy_s(n, 10, "Hi there!!", 10);

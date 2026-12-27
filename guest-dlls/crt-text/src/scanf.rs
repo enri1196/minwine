@@ -9,7 +9,7 @@ use guest_common::ptr::{self, GuestPtr, GuestSlice, VaList};
 use crate::block::Block;
 use crate::printf::VaPtr;
 use crate::unit::Unit;
-use crate::{Crt, invalid, locale};
+use crate::{Crt, errno, invalid, locale};
 
 /// The `va_list` and the stores, shared by every input.
 pub struct Args {
@@ -47,6 +47,14 @@ pub fn mb_to_wide_in(st: impl Crt, bytes: &[u8]) -> Option<(u16, usize)> {
 /// [`wide_to_mb`] in CRT state `st`'s locale (D890).
 pub fn wide_to_mb_in(st: impl Crt, c: u16) -> Option<([u8; 4], usize)> {
     locale::wide_to_mb_in(st, u32::from(c))
+}
+
+/// ucrtbase's secure functions report a buffer that is too small, without the handler
+/// (native run C13).
+fn no_room<S: Crt>(st: S) {
+    if !S::LEGACY_FLOATS {
+        errno::set_in(st, errno::ENOMEM);
+    }
 }
 
 /// A string input of `len` units (or NUL-terminated), converted in `st`'s
@@ -101,6 +109,9 @@ impl<S: Crt, U: Unit> Scan for StrScan<S, U> {
     fn store(&mut self, addr: u64, value: u64, size: usize) {
         store(addr, value, size)
     }
+    fn no_room(&mut self) {
+        no_room(self.st);
+    }
     fn mb_to_wide(&self, bytes: &[u8]) -> Option<(u16, usize)> {
         mb_to_wide_in(self.st, bytes)
     }
@@ -120,8 +131,12 @@ pub fn common_vsscanf<S: Crt, U: Unit>(
     format: GuestPtr<U>,
     va: VaPtr,
 ) -> i32 {
-    if input.is_null() || format.is_null() || count == 0 {
+    if input.is_null() || format.is_null() {
         return invalid::fail_in(st, EOF);
+    }
+    if count == 0 {
+        // No invalid parameter (native run C13).
+        return EOF;
     }
     let mut s = StrScan {
         st,
@@ -308,6 +323,9 @@ impl<S: Crt, U: Unit, I: Source> Scan for SourceScan<'_, S, U, I> {
             self.window.len.set(len - used);
             self.start += used;
         }
+    }
+    fn no_room(&mut self) {
+        no_room(self.st);
     }
     fn mb_to_wide(&self, bytes: &[u8]) -> Option<(u16, usize)> {
         mb_to_wide_in(self.st, bytes)

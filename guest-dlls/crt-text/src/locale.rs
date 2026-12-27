@@ -252,7 +252,9 @@ pub fn mbstrlen_l_in(st: impl Crt, s: GuestPtr<u8>, locale: LocalePtr) -> usize 
 /// The characters of `s` in the `LC_CTYPE` locale `ctype` before the
 /// terminator or byte `max`, whichever comes first: `max` when no
 /// terminator ends a whole character within `max` bytes (Learn "strnlen,
-/// ..., _mbstrnlen"); an invalid character is -1 with `EILSEQ`.
+/// ..., _mbstrnlen"); an invalid character is -1 with `EILSEQ`. In UTF-8 the lead
+/// byte and the one after it are one, and each byte after those is one more (native
+/// run C13; inferred for `_mbstrnlen`).
 pub fn mb_characters(st: impl Crt, ctype: Locale, s: GuestPtr<u8>, max: usize) -> usize {
     let (mut n, mut at) = (0, 0);
     while at < max && s.add(at).read() != 0 {
@@ -265,7 +267,7 @@ pub fn mb_characters(st: impl Crt, ctype: Locale, s: GuestPtr<u8>, max: usize) -
             errno::set_in(st, EILSEQ);
             return INVALID;
         };
-        n += 1;
+        n += used.max(2) - 1;
         at += used;
     }
     if at >= max { max } else { n }

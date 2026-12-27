@@ -1,5 +1,5 @@
 //! D107/D193 locale names, categories and formatting values (D177).
-use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering};
 
 mod names;
 
@@ -159,6 +159,11 @@ impl State {
         let code = self.code(category);
         code.kept().map_or(Name::Long(code.locale().name()), |i| Name::Kept(kept.text(i)))
     }
+    /// Windows' name of `category`'s locale, UTF-16 with its NUL: the program's
+    /// spelling in `kept` without the code page, `None` for the long names.
+    pub fn windows_name(self, category: i32, kept: &Spellings) -> Option<&[AtomicU16]> {
+        self.code(category).kept().map(|i| kept.windows(i))
+    }
     /// The Windows LC_ALL query syntax; caller supplies its own storage. With the
     /// long names, as msvcrt has no others.
     pub fn describe(self, out: &mut [u8; 256]) -> usize {
@@ -180,7 +185,7 @@ impl State {
         } else {
             for (category, prefix) in (1..).zip(CATEGORIES) {
                 if category != 1 {
-                    at += append(&mut out[at..], [b';']);
+                    at += append(&mut out[at..], *b";");
                 }
                 at += append(&mut out[at..], prefix.iter().copied());
                 at += name(&mut out[at..], category);

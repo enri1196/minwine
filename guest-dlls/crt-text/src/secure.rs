@@ -6,12 +6,13 @@ use guest_common::ptr::{self, GuestPtr};
 
 use crate::locale::LocalePtr;
 use crate::string::{in_wide_set, wide_map_case};
-use crate::unit::{Unit, copy_units, length_within};
+use crate::unit::{Unit, answer, copy_units, length_within};
 use crate::{Crt, errno, invalid};
 
 /// Carry out `o`: copy `src` and terminate `dst`, or report the invalid
-/// parameter in `st`.
-fn apply<U: Unit>(st: impl Crt, o: Outcome, dst: GuestPtr<U>, src: GuestPtr<U>) -> i32 {
+/// parameter in `st`. Where `dst` was too small, what fits in its `room` units from
+/// `at` on is copied before the string is cleared (native runs 51923981536 and C13).
+fn apply<U: Unit>(st: impl Crt, o: Outcome, dst: GuestPtr<U>, src: GuestPtr<U>, (at, room): (usize, usize)) -> i32 {
     match o {
         Outcome::Write { at, n, ret } => {
             let (end, n) = (dst.add(at as usize), n as usize);
@@ -20,6 +21,9 @@ fn apply<U: Unit>(st: impl Crt, o: Outcome, dst: GuestPtr<U>, src: GuestPtr<U>) 
             ret
         }
         Outcome::Fail { errno: e, clear } => {
+            if e == errno::ERANGE {
+                copy_units(dst.add(at), src, room);
+            }
             if clear {
                 dst.write(U::NUL);
             }
@@ -28,52 +32,74 @@ fn apply<U: Unit>(st: impl Crt, o: Outcome, dst: GuestPtr<U>, src: GuestPtr<U>) 
     }
 }
 
-/// `strcpy_s` and `wcscpy_s`. msvcrt's has copied what fits when it finds the
-/// buffer too small, and clears the first unit only (r1, D1402).
-pub fn copy_s<S: Crt, U: Unit>(st: S, dst: GuestPtr<U>, size: usize, src: GuestPtr<U>) -> i32 {
+/// `strcpy_s` and `wcscpy_s`.
+pub fn copy_s<U: Unit>(st: impl Crt, dst: GuestPtr<U>, size: usize, src: GuestPtr<U>) -> i32 {
     let measured = !src.is_null() && !dst.is_null() && size != 0;
     let len = if measured { length_within(src, size) } else { 0 };
     let o = secure::copy(!dst.is_null(), size as u64, (!src.is_null()).then_some(len as u64));
-    if S::LEGACY_TEXT && matches!(o, Outcome::Fail { errno: errno::ERANGE, .. }) {
-        copy_units(dst, src, size);
-    }
-    apply(st, o, dst, src)
+    apply(st, o, dst, src, (0, size))
 }
 
-/// `strncpy_s` and `wcsncpy_s`.
+/// `strncpy_s` and `wcsncpy_s`. Of a count of 0 the source may be NULL (native run C13),
+/// and the destination too when its size is 0 (inferred from `strncat_s`).
 pub fn ncopy_s<U: Unit>(st: impl Crt, dst: GuestPtr<U>, size: usize, src: GuestPtr<U>, count: usize) -> i32 {
+    if count == 0 && dst.is_null() == (size == 0) {
+        answer(dst, U::NUL);
+        return 0;
+    }
     let (room, count) = (size as u64, count as u64);
     let measured = !src.is_null() && !dst.is_null() && size != 0;
     let avail = if measured { length_within(src, secure::ncopy_limit(room, count) as usize) } else { 0 };
     let o = secure::ncopy(!dst.is_null(), room, (!src.is_null()).then_some(avail as u64), count);
-    apply(st, o, dst, src)
+    apply(st, o, dst, src, (0, size))
 }
 
-/// `strcat_s` and `wcscat_s`. msvcrt's also clears a destination without an
-/// end (r1, D1402).
-pub fn concat_s<S: Crt, U: Unit>(st: S, dst: GuestPtr<U>, size: usize, src: GuestPtr<U>) -> i32 {
-    let measured = !dst.is_null() && size != 0 && !src.is_null();
-    let dst_len = if measured { length_within(dst, size) } else { 0 };
-    let src_len = (!src.is_null()).then(|| if dst_len < size { length_within(src, size - dst_len) } else { 0 });
-    if S::LEGACY_TEXT && dst_len != 0 && dst_len == size {
-        dst.write(U::NUL);
+/// The length of the string that `strcat_s` and `strncat_s` add to, or `errno` for them
+/// to report; one without an end is cleared (native runs 51923981536 and C13).
+fn destination<U: Unit>(dst: GuestPtr<U>, size: usize) -> Result<usize, i32> {
+    if dst.is_null() || size == 0 {
+        return Err(errno::EINVAL);
     }
-    let o = secure::concat(!dst.is_null(), size as u64, dst_len as u64, src_len.map(|n| n as u64));
-    apply(st, o, dst, src)
+    let len = length_within(dst, size);
+    if len == size {
+        dst.write(U::NUL);
+        return Err(errno::EINVAL);
+    }
+    Ok(len)
 }
 
-/// `strncat_s` and `wcsncat_s`.
-pub fn nconcat_s<U: Unit>(st: impl Crt, dst: GuestPtr<U>, size: usize, src: GuestPtr<U>, count: usize) -> i32 {
-    let (room, count) = (size as u64, count as u64);
-    let measured = !dst.is_null() && size != 0 && !src.is_null();
-    let dst_len = if measured { length_within(dst, size) as u64 } else { 0 };
-    let avail = if !dst.is_null() && dst_len < room && !src.is_null() {
-        length_within(src, secure::nconcat_limit(room, dst_len, count) as usize)
-    } else {
-        0
+/// `strcat_s` and `wcscat_s`.
+pub fn concat_s<U: Unit>(st: impl Crt, dst: GuestPtr<U>, size: usize, src: GuestPtr<U>) -> i32 {
+    let dst_len = match destination(dst, size) {
+        Ok(len) => len,
+        Err(e) => return invalid::fail_with(st, e, e),
     };
-    let o = secure::nconcat(!dst.is_null(), room, dst_len, (!src.is_null()).then_some(avail as u64), count);
-    apply(st, o, dst, src)
+    let src_len = (!src.is_null()).then(|| length_within(src, size - dst_len) as u64);
+    let o = secure::concat(true, size as u64, dst_len as u64, src_len);
+    apply(st, o, dst, src, (dst_len, size - dst_len))
+}
+
+/// `strncat_s` and `wcsncat_s`. A count of 0 needs no source, and with a size of 0 no
+/// destination; a NULL source clears the destination otherwise (native run C13).
+pub fn nconcat_s<U: Unit>(st: impl Crt, dst: GuestPtr<U>, size: usize, src: GuestPtr<U>, count: usize) -> i32 {
+    if count == 0 && dst.is_null() && size == 0 {
+        return 0;
+    }
+    let dst_len = match destination(dst, size) {
+        Ok(len) => len,
+        Err(e) => return invalid::fail_with(st, e, e),
+    };
+    if src.is_null() {
+        if count == 0 {
+            return 0;
+        }
+        dst.write(U::NUL);
+        return invalid::fail_with(st, errno::EINVAL, errno::EINVAL);
+    }
+    let (room, have, count) = (size as u64, dst_len as u64, count as u64);
+    let avail = length_within(src, secure::nconcat_limit(room, have, count) as usize);
+    let o = secure::nconcat(true, room, have, Some(avail as u64), count);
+    apply(st, o, dst, src, (dst_len, size - dst_len))
 }
 
 /// The checks of the `_s` functions that change a string in place

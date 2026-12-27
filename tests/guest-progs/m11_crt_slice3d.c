@@ -169,7 +169,8 @@ static void test_ctype(void) {
     check(_tolower_l(0xC4, c_loc) == 0xC4 && _tolower_l(0xC4, NULL) == 0xE4, "_tolower_l passed C over .1252");
     setlocale(LC_ALL, "C");
     check(_toupper_l(0xE4, ansi) == 0xC4 && toupper(0xE4) == 0xE4, "_toupper_l passed .1252 over C");
-    LEARN_CHECK(_isleadbyte_l(0xC3, u8) == 0, "_isleadbyte_l .UTF8: no lead bytes (inferred)");
+    LEARN_CHECK(_isleadbyte_l(0xC3, u8) == 0x8000 && !_isleadbyte_l(0xC1, u8) && !_isleadbyte_l(0xF5, u8),
+                "_isleadbyte_l .UTF8: C2 to F4"); // native run C13
 }
 
 static void test_multibyte(void) {

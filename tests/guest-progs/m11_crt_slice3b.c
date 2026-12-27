@@ -126,9 +126,9 @@ static void test_time(void) {
     u.tm_year = 100, u.tm_mon = 1, u.tm_mday = 29;
     check(_mkgmtime32(&u) == t && u.tm_wday == 2, "_mkgmtime32 2000-02-29");
     struct tm late = {0};
-    late.tm_year = 138, late.tm_mon = 0, late.tm_mday = 19;
-    arm();
-    LEARN_CHECK(_mkgmtime32(&late) == -1 && errno == EINVAL, "_mkgmtime32 of 2038-01-19: -1, EINVAL");
+    late.tm_year = 138, late.tm_mon = 0, late.tm_mday = 20;
+    arm(); // the 19th has one, up to 03:14:07 (native run C13)
+    LEARN_CHECK(_mkgmtime32(&late) == -1 && errno == EINVAL, "_mkgmtime32 of 2038-01-20: -1, EINVAL");
     check(_difftime32(10, 4) == 6.0, "_difftime32");
 
     char want[26], got[26];

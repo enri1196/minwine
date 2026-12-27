@@ -53,13 +53,14 @@ pub trait Scan {
     const OLD_FLOATS: bool = false;
     /// msvcrt.dll's own rules (D1328): `%hhd` stores a whole `int`, and a
     /// `%p` field has hexadecimal digits but no `0x`. A `0x` without a digit
-    /// after it is no number. All from native run r1 (51923981536). Its secure
-    /// `%s` and `%[` write the text as they read it: what does not fit leaves an
-    /// empty string over the first characters, and the one that found no room is
-    /// gone from the input (native run 52106714478, D1418).
+    /// after it is no number. All from native run r1 (51923981536).
     const MSVCRT: bool = false;
     /// ntdll's scanf (run r1, D1400): `%hhd` stores an `int`, a `0x` alone is
-    /// no number, and text that does not fit leaves an empty string.
+    /// no number, and of secure text that does not fit nothing is written but an
+    /// empty string. The C runtimes write the text as they read it: what does not fit
+    /// leaves an empty string over the first characters, and the one that found no
+    /// room is gone from the input (native runs 52106714478 and C13; that `%c` of
+    /// msvcrt does so, and what ucrtbase leaves in a stream, is inferred).
     const NTDLL: bool = false;
     /// The format unit at index `i`; 0 ends the format.
     fn fmt(&self, i: usize) -> u32;
@@ -77,6 +78,8 @@ pub trait Scan {
     fn mb_to_wide(&self, bytes: &[u8]) -> Option<(u16, usize)> {
         bytes.first().map(|&b| (u16::from(b), 1))
     }
+    /// A secure buffer was too small.
+    fn no_room(&mut self) {}
     /// UTF-16 unit `c` in the code page, or `None`.
     fn wide_to_mb(&self, c: u16) -> Option<([u8; 4], usize)> {
         Some(([c as u8, 0, 0, 0], 1))
@@ -447,8 +450,6 @@ impl<S: Scan> State<'_, S> {
         }
         let unit = if wide { 2u64 } else { 1 };
         let terminated = conv != b'c';
-        // The secure functions check the size before anything is written:
-        // measure the field first.
         let (dst, cap) = if suppress {
             (0, usize::MAX)
         } else {
@@ -456,8 +457,8 @@ impl<S: Scan> State<'_, S> {
             let cap = if self.cfg.secure { self.s.arg() as u32 as usize } else { usize::MAX };
             (dst, cap)
         };
-        let as_read = S::MSVCRT && terminated;
-        if self.cfg.secure && !suppress && !as_read {
+        // ntdll's checks the size before anything is written: measure the field first.
+        if S::NTDLL && self.cfg.secure && !suppress {
             let (mut at, mut chars, mut stored) = (self.i, 0usize, 0usize);
             while chars < width {
                 let Some(u) = self.s.input(at) else { break };
@@ -471,7 +472,7 @@ impl<S: Scan> State<'_, S> {
                 // Reads no further than that, since a stream has to take back
                 // what is not consumed.
                 if stored + usize::from(terminated) > cap {
-                    if S::NTDLL && cap != 0 {
+                    if cap != 0 {
                         self.s.store(dst, 0, unit as usize);
                     }
                     return Err(Stop::Matching);
@@ -489,12 +490,13 @@ impl<S: Scan> State<'_, S> {
                 break;
             }
             let (units, n, used) = self.char_at(self.i, wide).ok_or(Stop::Matching)?;
-            if as_read && stored as usize + n >= cap {
+            if !S::NTDLL && cap - (stored as usize) < n + usize::from(terminated) {
                 self.i += used;
                 self.s.commit(self.i);
                 if cap != 0 {
                     self.s.store(dst, 0, unit as usize);
                 }
+                self.s.no_room();
                 return Err(Stop::Matching);
             }
             if !suppress {
@@ -843,8 +845,10 @@ mod tests {
         let sec = Config::ucrt(SECURECRT, false);
         let (r, t) = run_cfg("abc de", "%s %s", sec, &[0x1000, 4, 0x1010, 3]);
         assert_eq!((r.result, t.str(0), t.str(1)), (2, &b"abc"[..], &b"de"[..]));
-        // Too small: nothing written, the scan ends, not counted.
-        let (r, t) = run_cfg("abcd 5", "%s %d", sec, &[0x1000, 4, 0x1010]);
+        // Too small: an empty string over what was written, the scan ends, not counted.
+        let (r, t) = run_cfg("toolong 5", "%s %d", sec, &[0x1000, 4, 0x1010]);
+        assert_eq!((r.result, &t.mem[..4]), (0, &b"\0oo\xee"[..]));
+        let (r, t) = run_cfg("abcd", "%s", sec, &[0x1000, 0]);
         assert_eq!((r.result, t.mem[0]), (0, 0xee));
         // A width that keeps the field small enough fits.
         let (r, t) = run_cfg("abcdef", "%3s", sec, &[0x1000, 4]);
@@ -853,7 +857,7 @@ mod tests {
         let (r, t) = run_cfg("abcd", "%4c", sec, &[0x1000, 4]);
         assert_eq!((r.result, &t.mem[..5]), (1, &b"abcd\xee"[..]));
         let (r, t) = run_cfg("abcd", "%3c", sec, &[0x1000, 2]);
-        assert_eq!((r.result, t.mem[0]), (0, 0xee));
+        assert_eq!((r.result, &t.mem[..3]), (0, &b"\0b\xee"[..]));
         // Suppressed fields take no size.
         let (r, t) = run_cfg("1 abc 2", "%d %*s %d", sec, &[0x1000, 0x1010]);
         assert_eq!((r.result, t.int(0, 4), t.int(1, 4)), (2, 1, 2));

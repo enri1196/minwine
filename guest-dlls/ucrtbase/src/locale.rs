@@ -10,6 +10,7 @@ use crt_text::block::Block;
 use crt_text::invalid;
 pub(crate) use crt_text::locale::*;
 use crt_text::lock;
+use crt_text::ptr::cstr;
 use guest_common::atomic::Atomic;
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
@@ -116,7 +117,7 @@ twin! {
 static SPELLINGS: Spellings = Spellings::new();
 
 /// The handler runs and the name is read without the lock: both are the
-/// program's. A name longer than 255 bytes is no locale's (inferred).
+/// program's.
 fn setlocale_in(st: errno::State, category: i32, name: GuestPtr<u8>) -> GuestPtr<u8> {
     if !(0..=5).contains(&category) {
         return invalid::fail_in(st, GuestPtr::null());
@@ -125,12 +126,18 @@ fn setlocale_in(st: errno::State, category: i32, name: GuestPtr<u8>) -> GuestPtr
         let _held = lock::hold(&LOCALE_LOCK);
         return query(st, category);
     }
-    let mut text = [0; 255];
-    let given = crate::ptr::cstr(name);
-    let Some(text) = text.get_mut(..given.len()) else { return GuestPtr::null() };
-    text.copy_from_slice(given);
+    let given = cstr(name);
+    let mut text = [0; 64];
+    if let Some(text) = text.get_mut(..given.len()) {
+        text.copy_from_slice(given);
+        let _held = lock::hold(&LOCALE_LOCK);
+        return set(st, category, text);
+    }
+    // One that names every category may be of any length (native run C13).
+    let Some(copy) = Block::<_, u8>::zeroed(st, given.len() + 1) else { return GuestPtr::null() };
+    ptr::write_bytes(copy.ptr(), given);
     let _held = lock::hold(&LOCALE_LOCK);
-    set(st, category, text)
+    set(st, category, cstr(copy.ptr()))
 }
 
 /// `category` of `st`'s locale to `name`'s, and what `setlocale` answers.
@@ -176,7 +183,7 @@ fn generation_of(st: errno::State) -> &'static LconvGeneration {
     if st == errno::State::Os { &OS_GENERATION } else { &GENERATION }
 }
 
-/// `L"en-US"`: the Windows locale name of minwine's non-"C" locales
+/// `L"en-US"`: the Windows name of the locales with a long name
 /// (`English_United States.1252` and `.utf8`).
 static EN_US: [u16; 6] = [b'e' as u16, b'n' as u16, b'-' as u16, b'U' as u16, b'S' as u16, 0];
 /// `___lc_locale_name_func`'s arrays, by category (`LC_ALL` first): the
@@ -186,8 +193,9 @@ static LOCALE_NAMES: [[Atomic<GuestPtr<u16>>; 6]; 2] = [const { [const { Atomic:
 twin! {
     /// `wchar_t **___lc_locale_name_func(void)`: the current locale's Windows
     /// name per category, NULL for a category in the "C" locale (UCRT's
-    /// `locale_name` array). Partial: one array per process and state,
-    /// rewritten from the calling thread's locale at each call.
+    /// `locale_name` array): `en-us` of `en-us.utf8`, as `setlocale` was given it (native
+    /// run C13; not of `english`, whose name is `en` there). Partial: one array per
+    /// process and state, rewritten from the calling thread's locale at each call.
     ___lc_locale_name_func, _o____lc_locale_name_func => locale_name_in() -> GuestPtr<GuestPtr<u16>>
 }
 
@@ -195,7 +203,12 @@ fn locale_name_in(st: errno::State) -> GuestPtr<GuestPtr<u16>> {
     let s = state_in(st);
     let names = &LOCALE_NAMES[st.index()];
     for (category, slot) in names.iter().enumerate().skip(1) {
-        let name = if s.get(category as i32) == Locale::C { GuestPtr::null() } else { ptr::start_of(&EN_US) };
+        let category = category as i32;
+        let name = match s.windows_name(category, &SPELLINGS) {
+            _ if s.get(category) == Locale::C => GuestPtr::null(),
+            Some(kept) => ptr::start_of(kept).cast(),
+            None => ptr::start_of(&EN_US),
+        };
         slot.store(name);
     }
     names[0].ptr()

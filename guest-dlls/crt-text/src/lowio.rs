@@ -257,12 +257,6 @@ fn failed(st: impl Crt, e: i32) {
     st.doserrno().write(0);
 }
 
-/// A stream's descriptor is not open: `EBADF`, but no invalid parameter, as for a standard
-/// stream without a file.
-pub(crate) fn refuse_quietly(st: impl Crt) {
-    failed(st, EBADF);
-}
-
 /// Hold `fd`, or refuse it.
 pub(crate) fn hold<S: Files>(st: S, fd: i32, refusal: Refusal) -> Option<S::Open> {
     let open = st.hold(fd);

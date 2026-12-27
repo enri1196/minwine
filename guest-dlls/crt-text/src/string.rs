@@ -36,7 +36,12 @@ pub const BLANK: u32 = 0x40;
 
 pub const HEX: u32 = 0x80;
 
-pub const ALPHA: u32 = 0x100 | UPPER | LOWER;
+const ALPHABETIC: u32 = 0x100;
+
+pub const ALPHA: u32 = ALPHABETIC | UPPER | LOWER;
+
+/// `C1_DEFINED`
+const DEFINED: u32 = 0x200;
 
 pub use crt::classification::{class, wide_class};
 
@@ -51,13 +56,26 @@ pub fn narrow(st: impl Crt, c: i32, mask: u32) -> i32 {
 /// [`narrow`] in the `LC_CTYPE` locale `ctype` (D895: a `_locale_t`'s).
 /// A tab is also blank there (D1402, D1418).
 pub fn narrow_at<S: Crt>(_st: S, ctype: Locale, c: i32, mask: u32) -> i32 {
-    let Ok(b) = u8::try_from(c) else { return 0 };
-    let bits = match letter_of(ctype, b) {
-        Some(0x09) => class(0x09) | BLANK,
-        Some(u) => wide_class(u.into()),
-        None => class(b.into()),
-    };
-    (bits & mask) as i32
+    u8::try_from(c).map_or(0, |b| (byte_class(ctype, b) & mask) as i32)
+}
+
+/// The class table's entry of byte `b`, every bit as native run C13 has it: the "C"
+/// locale's letters have no alphabetic bit, the other locales' bytes all have
+/// [`DEFINED`], and above 0x7F UTF-8 has only its lead bytes.
+fn byte_class(ctype: Locale, b: u8) -> u32 {
+    match (ctype, letter_of(ctype, b)) {
+        (Locale::C, _) => class(b.into()) & !ALPHABETIC,
+        (Locale::Utf8, _) if b >= 0x80 => {
+            if matches!(b, 0xc2..=0xf4) {
+                LEADBYTE
+            } else {
+                0
+            }
+        }
+        (_, Some(0x09)) => class(0x09) | BLANK | DEFINED,
+        (_, Some(u)) => wide_class(u.into()) | DEFINED,
+        (_, None) => class(b.into()) | if b == 0x09 { BLANK | DEFINED } else { DEFINED },
+    }
 }
 
 pub fn isblank_in(st: impl Crt, c: i32) -> i32 {
@@ -112,11 +130,20 @@ pub fn toupper_at(ctype: Locale, c: i32) -> i32 {
 }
 
 /// A byte above 0x7F maps only where it is a letter ([`letter_of`]; r1
-/// `locale-os-toupper-e4` 228 in the OS state's "C").
+/// `locale-os-toupper-e4` 228 in the OS state's "C"). Where the code page has no byte
+/// for the other case, it is the nearest one, as the unaccented capitals of code page
+/// 437, or `?` (native run C13).
 pub fn case_byte(ctype: Locale, c: i32, upper: bool) -> i32 {
     let letter = u8::try_from(c).ok().filter(|&b| b >= 0x80).and_then(|b| letter_of(ctype, b));
-    let mapped = letter.and_then(|u| wide_to_mb_at(ctype, wide_case_at(ctype, u, upper).into()));
-    mapped.map_or(c, |(b, _)| b[0].into())
+    let Some(letter) = letter else { return c };
+    let other = wide_case_at(ctype, letter, upper);
+    if other == letter {
+        return c;
+    }
+    match wide_to_mb_at(ctype, other.into()) {
+        Some((b, _)) => b[0].into(),
+        None => crt::mbstring::best_fit(ctype.codepage(), other).into(),
+    }
 }
 
 pub fn iswctype_in<S: Crt>(_st: S, c: u16, mask: u16) -> i32 {
@@ -144,11 +171,19 @@ pub fn wide_case(st: impl Crt, c: u16, upper: bool) -> u16 {
     wide_case_in(crate::locale::state_in(st).get(2), c, upper)
 }
 
-/// [`wide_case_at`] as `towupper` and `towlower` have it: with code page 1252,
-/// U+00FF is the byte 0xFF, whose upper case is the byte 0x9F, and they give
-/// that number (both runtimes, native run C11; D1402). `_wcsupr` does not.
+/// [`wide_case_at`] as `towupper` and `towlower` have it: a letter from U+0080 to U+00FF
+/// that has another case goes by the code page's byte of the same number, unless that is
+/// UTF-8. So U+00FF becomes U+009F with 1252, and U+00E5 U+00E4 with 437 (native runs C11
+/// and C13; D1402). `_wcsupr` does not.
 fn wide_case_in(ctype: Locale, c: u16, upper: bool) -> u16 {
-    if upper && c == 0xff && ctype == Locale::Ansi { 0x9f } else { wide_case_at(ctype, c, upper) }
+    if !matches!(ctype, Locale::Ansi | Locale::Oem) || !(0x80..0x100).contains(&c) {
+        return wide_case_at(ctype, c, upper);
+    }
+    if wide_class(c.into()) & if upper { LOWER } else { UPPER } == 0 {
+        c
+    } else {
+        case_byte(ctype, c.into(), upper) as u16
+    }
 }
 
 /// The wide case mapping in the `LC_CTYPE` locale `ctype` (D889, D895): in
@@ -256,6 +291,11 @@ fn collate<S: Crt>(st: S, a: &[u8], b: &[u8], ignore_case: bool, counted: bool, 
         Some(page) => {
             let flags = collation_flags(ignore_case);
             if page.codepage() == 65001 {
+                if core::str::from_utf8(a).is_err() || core::str::from_utf8(b).is_err() {
+                    // No invalid parameter (native run C13).
+                    errno::set_in(st, EINVAL);
+                    return NLSCMPERROR;
+                }
                 let (Some(a), Some(b)) = (Utf16::of(st, a), Utf16::of(st, b)) else { return NLSCMPERROR };
                 return sign(crt::collation::compare(|i| a.at(i), a.len, |i| b.at(i), b.len, flags));
             }
@@ -516,6 +556,8 @@ pub fn strtok_s_in(
     tok(s, delim, context)
 }
 
+/// `strerror_s`: what fits of the text, and 0 also when that is not all of it (native run
+/// C13).
 pub fn strerror_s_in(st: impl Crt, buffer: GuestPtr<u8>, size: usize, errnum: i32) -> i32 {
     if buffer.is_null() || size == 0 {
         return invalid::fail_in(st, EINVAL);
@@ -524,7 +566,7 @@ pub fn strerror_s_in(st: impl Crt, buffer: GuestPtr<u8>, size: usize, errnum: i3
     let k = (m.len() - 1).min(size - 1);
     GuestSlice::new(buffer, k).copy_from(&m[..k]);
     buffer.add(k).write(0);
-    if k < m.len() - 1 { ERANGE } else { 0 }
+    0
 }
 
 /// The longest prefix Learn allows `_strerror` ("at most 94 characters");

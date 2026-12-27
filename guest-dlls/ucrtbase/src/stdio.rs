@@ -20,9 +20,9 @@ use nt_types::abi::RtlCriticalSection;
 use crate::errno::{self, EINVAL, ENOMEM, State};
 use crate::imports::RtlInitializeCriticalSection;
 
-/// Most streams the table holds. Windows' holds 8,192 (partial: `_setmaxstdio`
-/// beyond this is `ENOMEM`).
-const MAX_STREAMS: usize = 512;
+/// Most streams the table holds, and how many may be open at the start (native run C13).
+const MAX_STREAMS: usize = 8192;
+const START_STREAMS: usize = 512;
 
 /// A `char *` that `_get_stream_buffer_pointers` tells of.
 type Shown = GuestPtr<GuestPtr<u8>>;
@@ -55,7 +55,7 @@ static MADE: AtomicUsize = AtomicUsize::new(STANDARD);
 /// Held to give a `FILE` out.
 static TABLE: CriticalSectionStorage = CriticalSectionStorage::new();
 /// `_setmaxstdio`
-static MAX_OPEN: AtomicUsize = AtomicUsize::new(MAX_STREAMS);
+static MAX_OPEN: AtomicUsize = AtomicUsize::new(START_STREAMS);
 /// `_set_printf_count_output`
 pub static COUNT_OUTPUT: AtomicI32 = AtomicI32::new(0);
 
@@ -670,16 +670,12 @@ pub extern "C" fn _getmaxstdio() -> i32 {
     State::App.max_streams() as i32
 }
 
-/// `int _setmaxstdio(int newmax)`: `newmax`, or -1.
+/// `int _setmaxstdio(int newmax)`: `newmax`, or -1. The least is 3 (native run C13).
 #[unsafe(no_mangle)]
 pub extern "C" fn _setmaxstdio(n: i32) -> i32 {
     let st = State::App;
-    if !(20..=8192).contains(&n) {
+    if !(STANDARD as i32..=MAX_STREAMS as i32).contains(&n) {
         return invalid::fail_in(st, -1);
-    }
-    if n as usize > MAX_STREAMS {
-        errno::set_in(st, ENOMEM);
-        return -1;
     }
     let _table = hold(&TABLE);
     MAX_OPEN.store(n as usize, Ordering::Relaxed);

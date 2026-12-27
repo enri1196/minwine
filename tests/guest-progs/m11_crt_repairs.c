@@ -2,7 +2,7 @@
 // cflags: -fno-builtin
 //
 // What the typed rework repaired in the C runtime's files, streams, locale, times and
-// exit (D1463), each line as native runs C8, C11 and C12 (docs/m11-evidence/typed/)
+// exit (D1463), each line as native runs C8 and C11 to C14 (docs/m11-evidence/typed/)
 // have it. The program checks itself: one line for each thing, and the number of
 // those that are wrong as the exit code. An exit case and the process without
 // standard handles are children of it.
@@ -326,6 +326,120 @@ static void ends(int which) {
     exit_(5);
 }
 
+// ------------------------------------------------------------ what C13 answered
+
+static void make_keep(char *b) {
+    for (int i = 0; i < 5; i++)
+        b[i] = "keep"[i];
+}
+
+static int is(const char *b, const char *want, int n) {
+    int i = 0;
+    while (i < n && b[i] == want[i])
+        i++;
+    return i == n;
+}
+
+static int scan(const char *in, size_t n, const char *format, ...) {
+    F(int, __stdio_common_vsscanf, (unsigned long long, const char *, size_t, const char *, void *, __builtin_va_list));
+    __builtin_va_list ap;
+    __builtin_va_start(ap, format);
+    int r = __stdio_common_vsscanf(1, in, n, format, 0, ap);
+    __builtin_va_end(ap);
+    return r;
+}
+
+static void short_buffers(void) {
+    F(int, strcpy_s, (char *, size_t, const char *));
+    F(int, strncpy_s, (char *, size_t, const char *, size_t));
+    F(int, strcat_s, (char *, size_t, const char *));
+    F(int, strncat_s, (char *, size_t, const char *, size_t));
+    F(int, strerror_s, (char *, size_t, int));
+    F(char *, _itoa, (int, char *, int));
+    char b[16] = "keeper";
+    seed();
+    check("strcat_s clears a string without an end", strcat_s(b, 4, "x") == 22 && left(22, 77, 1) && is(b, "\0eeper", 6));
+    make_keep(b), seed();
+    check("strncat_s of NULL clears", strncat_s(b, 10, 0, 1) == 22 && left(22, 77, 1) && is(b, "\0eep", 4));
+    make_keep(b), seed();
+    check("strncat_s of none of NULL", strncat_s(b, 10, 0, 0) == 0 && left(77, 77, 0) && is(b, "keep", 5));
+    seed();
+    check("strncpy_s of none of NULL", strncpy_s(b, 10, 0, 0) == 0 && left(77, 77, 0) && !b[0]);
+    make_keep(b), seed();
+    check("strcpy_s leaves what fitted", strcpy_s(b, 3, "xyz") == 34 && left(34, 77, 1) && is(b, "\0yzp", 4));
+    make_keep(b), seed();
+    check("strerror_s cuts without an error", strerror_s(b, 8, 2) == 0 && left(77, 77, 0) && is(b, "No such", 8));
+    make_keep(b), seed();
+    check("a secure scan of a word into 4", scan("toolong 7", (size_t)-1, "%s", b, (void *)4) == 0 && left(12, 77, 0) &&
+                                                is(b, "\0oop", 5));
+    seed();
+    check("a scan of nothing", scan("12", 0, "%s", b, (void *)4) == -1 && left(77, 77, 0));
+    seed();
+    check("_itoa in radix 37", _itoa(36 * 37 + 10, b, 37) == b && left(77, 77, 0) && is(b, "{a", 3));
+}
+
+static void characters(void) {
+    F(const char *, setlocale, (int, const char *));
+    F(int, toupper, (int));
+    F(WCHAR, towupper, (WCHAR));
+    F(const unsigned short *, __pctype_func, (void));
+    F(size_t, _mbstrlen, (const char *));
+    F(int, strcoll, (const char *, const char *));
+    F(WCHAR **, ___lc_locale_name_func, (void));
+    check("the class of A in C", __pctype_func()['A'] == 0x81);
+    setlocale(0, ".437");
+    check("bytes of page 437 without a capital", toupper(0x83) == 'A' && toupper(0x81) == 0x9A);
+    check("towupper by page 437's bytes", towupper(0xE5) == 0xE4 && towupper(0xE1) == 0xE1);
+    setlocale(0, ".UTF-8");
+    check("lead bytes of UTF-8", __pctype_func()[0xC2] == 0x8000 && !__pctype_func()[0xC1] && __pctype_func()['A'] == 0x381);
+    check("_mbstrlen in UTF-8", _mbstrlen("h\xc3\xa9\xe2\x82\xac") == 4);
+    seed();
+    check("strcoll of no text", strcoll("\x80", "a") == 0x7fffffff && left(22, 77, 0));
+    setlocale(0, "en-us.utf-8");
+    const WCHAR *w = ___lc_locale_name_func()[2];
+    check("the locale's Windows name", w && w[3] == 'u' && w[4] == 's' && !w[5]);
+    static char long_name[600];
+    int n = 0;
+    for (const char *s = "LC_NOTHING="; *s; s++)
+        long_name[n++] = *s;
+    while (n < 500)
+        long_name[n++] = 'x';
+    for (const char *s = ";LC_CTYPE=C"; *s; s++)
+        long_name[n++] = *s;
+    check("setlocale of a long text", setlocale(0, long_name) != 0);
+    setlocale(0, "C");
+}
+
+static void closed_behind(void) {
+    F(void *, fopen, (const char *, const char *));
+    F(int, fclose, (void *));
+    F(int, fgetc, (void *));
+    F(int, _fileno, (void *));
+    F(int, _close, (int));
+    F(int, _setmaxstdio, (int));
+    F(int, _getmaxstdio, (void));
+    F(long long, _mkgmtime64, (int *));
+    make("abc", 3);
+    void *f = fopen(file, "rNN");
+    check("fopen(\"rNN\")", f != 0);
+    if (f)
+        fclose(f);
+    f = fopen(file, "r");
+    _close(_fileno(f));
+    seed();
+    check("fgetc of a stream whose descriptor is closed", fgetc(f) == -1 && left(9, 0, 1));
+    seed();
+    check("fclose of it", fclose(f) == -1 && left(9, 0, 1));
+    check("_setmaxstdio(8192)", _setmaxstdio(8192) == 8192 && _getmaxstdio() == 8192);
+    check("_setmaxstdio(3)", _setmaxstdio(3) == 3 && _setmaxstdio(2) == -1 && _setmaxstdio(512) == 512);
+    int tm[9] = {59, 59, 23, 31, 11, 69, 0, 0, 0};
+    seed();
+    check("_mkgmtime64 of 1969's last second", _mkgmtime64(tm) == -1 && left(77, 77, 0) && tm[6] == 4 && tm[7] == 364);
+    int far[9] = {0, 0, 0, 1, 14, 2000, 0, 0, 0};
+    seed();
+    check("_mkgmtime64 out of range has the month", _mkgmtime64(far) == -1 && left(22, 77, 0) && far[4] == 2);
+}
+
 /// Without standard handles: what is wrong, as the exit code.
 static void no_handles(void) {
     F(int, _open, (const char *, int, int));
@@ -379,6 +493,9 @@ void entry(void) {
     streams();
     more_locales();
     times();
+    short_buffers();
+    characters();
+    closed_behind();
     make("abc", 3);
     DWORD code = child('n');
     say("without standard handles it ends with "), number(code), say("\n");

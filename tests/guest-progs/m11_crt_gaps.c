@@ -318,8 +318,9 @@ static void test_ncat(void) {
     ncat("hello ", "!", _TRUNCATE, 0, "hello !");
     char d[10] = "keep";
     handled = 0;
-    CHECK(strncat_s(d, sizeof d, NULL, 1) == EINVAL && strcmp(d, "keep") == 0 && handled == 1,
-          "strncat_s NULL source: EINVAL, unchanged");
+    CHECK(strncat_s(d, sizeof d, NULL, 1) == EINVAL && d[0] == 0 && handled == 1,
+          "strncat_s NULL source: EINVAL, cleared"); // native run C13
+    strcpy_s(d, sizeof d, "keep");
     handled = 0;
     CHECK(strncat_s(d, 0, "x", 1) == EINVAL && strcmp(d, "keep") == 0 && handled == 1, "strncat_s size 0: EINVAL");
 
