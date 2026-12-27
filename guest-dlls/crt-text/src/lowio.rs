@@ -19,6 +19,7 @@ use nt_types::abi::{ByHandleFileInformation, FileTime, SecurityAttributes};
 
 use crate::errno::{self, EACCES, EBADF, EINVAL};
 use crate::imports::*;
+use crate::stat::Status;
 use crate::unit::copy_units;
 use crate::{Crt, invalid};
 
@@ -170,6 +171,10 @@ pub trait Files: Crt {
     fn fmode(self) -> i32;
 }
 
+/// `_NO_CONSOLE_FILENO`: the descriptor of a standard stream that has no file, which is
+/// refused without the handler (native run C11).
+pub const NO_CONSOLE: i32 = -2;
+
 /// How a function tells that it refuses a descriptor or an argument: what the
 /// invalid-parameter handler finds, and whether `_doserrno` becomes 0 with `errno`
 /// (native run C2).
@@ -184,6 +189,17 @@ pub enum Refusal {
 }
 
 impl Refusal {
+    /// Refuse the descriptor `fd`.
+    fn descriptor(self, st: impl Crt, fd: i32) {
+        if fd != NO_CONSOLE {
+            return self.with(st, EBADF, ());
+        }
+        errno::set_in(st, EBADF);
+        if !matches!(self, Refusal::ErrnoOnly) {
+            st.doserrno().write(0);
+        }
+    }
+
     pub fn with<T>(self, st: impl Crt, e: i32, ret: T) -> T {
         match self {
             Refusal::Before => invalid::fail_dos(st, 0, e, ret),
@@ -204,10 +220,10 @@ fn failed(st: impl Crt, e: i32) {
 }
 
 /// Hold `fd`, or refuse it.
-fn hold<S: Files>(st: S, fd: i32, refusal: Refusal) -> Option<S::Open> {
+pub(crate) fn hold<S: Files>(st: S, fd: i32, refusal: Refusal) -> Option<S::Open> {
     let open = st.hold(fd);
     if open.is_none() {
-        refusal.with(st, EBADF, ());
+        refusal.descriptor(st, fd);
     }
     open
 }
@@ -216,7 +232,7 @@ fn hold<S: Files>(st: S, fd: i32, refusal: Refusal) -> Option<S::Open> {
 fn peek(st: impl Files, fd: i32, refusal: Refusal) -> Option<(FileHandle, Flags)> {
     let open = st.peek(fd);
     if open.is_none() {
-        refusal.with(st, EBADF, ());
+        refusal.descriptor(st, fd);
     }
     open
 }
@@ -274,7 +290,9 @@ pub fn dup_in(st: impl Files, fd: i32) -> i32 {
 pub fn dup2_in(st: impl Files, from: i32, to: i32) -> i32 {
     let Some(open) = hold(st, from, Refusal::After) else { return -1 };
     if !st.possible(to) {
-        return Refusal::After.with(st, EBADF, -1);
+        drop(open);
+        Refusal::After.descriptor(st, to);
+        return -1;
     }
     if from == to {
         return 0;
@@ -335,8 +353,14 @@ pub fn get_osfhandle_in(st: impl Files, fd: i32) -> FileHandle {
 }
 
 /// `_open_osfhandle`: a descriptor for `file`, which owns it from here, or -1; of `oflags`
-/// `_O_APPEND`, `_O_NOINHERIT`, `_O_TEXT` and `_O_BINARY` count.
+/// `_O_APPEND`, `_O_NOINHERIT`, `_O_TEXT` and `_O_BINARY` count. What is no handle of a
+/// file has no descriptor (native run C11).
 pub fn open_osfhandle_in(st: impl Files, file: FileHandle, oflags: i32) -> i32 {
+    const FILE_TYPE_UNKNOWN: u32 = 0;
+    if GetFileType(file) == FILE_TYPE_UNKNOWN {
+        st.os_error(GetLastError());
+        return -1;
+    }
     let flags = Flags::of_open(file, oflags, st.fmode());
     descriptor_for(st, file, flags).unwrap_or(-1)
 }
@@ -346,7 +370,10 @@ pub fn open_osfhandle_in(st: impl Files, file: FileHandle, oflags: i32) -> i32 {
 pub fn isatty_in(st: impl Files, fd: i32) -> i32 {
     match st.peek(fd) {
         Some((_, flags)) if flags.any(Flags::DEVICE) => Flags::DEVICE.bits().into(),
-        None if !st.in_table(fd) => Refusal::ErrnoOnly.with(st, EBADF, 0),
+        None if !st.in_table(fd) => {
+            Refusal::ErrnoOnly.descriptor(st, fd);
+            0
+        }
         _ => 0,
     }
 }
@@ -722,16 +749,15 @@ pub fn chsize_in(st: impl Files, fd: i32, size: i32) -> i32 {
 const LK_UNLCK: i32 = 0;
 const LK_LOCK: i32 = 1;
 const LK_RLCK: i32 = 3;
-const LK_NBRLCK: i32 = 4;
 
 /// `_locking`: the `nbytes` bytes from the position locked or unlocked. `LK_LOCK` and
 /// `LK_RLCK` try ten times, a second apart, then fail with `EDEADLOCK`; the others
-/// fail at once with `EACCES`. Read locks are exclusive, as Learn says they are
-/// treated. msvcrt takes a mode that is none for one that fails at once, and gives a
-/// count below 0 to `LockFile` as it is (native run 52106714478, D1418).
+/// fail at once with `EACCES`, and so does a mode that is none (native runs
+/// 52106714478 and C11). Read locks are exclusive, as Learn says they are treated.
+/// msvcrt gives a count below 0 to `LockFile` as it is (D1418).
 pub fn locking_in<S: Files>(st: S, fd: i32, mode: i32, nbytes: i32) -> i32 {
     let Some(open) = hold(st, fd, Refusal::Before) else { return -1 };
-    if !S::LEGACY_TEXT && (nbytes < 0 || !(LK_UNLCK..=LK_NBRLCK).contains(&mode)) {
+    if !S::LEGACY_TEXT && nbytes < 0 {
         drop(open);
         return Refusal::Before.with(st, EINVAL, -1);
     }
@@ -796,30 +822,14 @@ fn status(st: impl Crt, fd: i32, open: &impl Open) -> Option<Stat64> {
     })
 }
 
-/// `_fstat64`: 0, or -1 with the buffer zeroed.
-pub fn fstat64_in(st: impl Files, fd: i32, buffer: GuestPtr<Stat64>) -> i32 {
+/// `_fstat64` and the forms with older structures: 0, or -1 with the buffer zeroed.
+pub fn fstat_in<T: Status>(st: impl Files, fd: i32, buffer: GuestPtr<T>) -> i32 {
     if buffer.is_null() {
         return Refusal::Before.with(st, EINVAL, -1);
     }
-    let full = hold(st, fd, Refusal::Before).and_then(|open| status(st, fd, &open));
-    buffer.write(full.unwrap_or_default());
-    if full.is_some() { 0 } else { -1 }
-}
-
-/// One of `_fstat64`'s older forms, whose structure `store` fills.
-pub fn fstat_with<S: Files, T>(
-    st: S,
-    fd: i32,
-    buffer: GuestPtr<T>,
-    store: impl FnOnce(S, &Stat64, GuestPtr<T>) -> i32,
-) -> i32 {
-    if buffer.is_null() {
-        return Refusal::Before.with(st, EINVAL, -1);
-    }
-    let Some(open) = hold(st, fd, Refusal::Before) else { return -1 };
-    let full = status(st, fd, &open);
-    drop(open);
-    full.map_or(-1, |full| store(st, &full, buffer))
+    buffer.write(T::default());
+    let status = hold(st, fd, Refusal::Before).and_then(|open| status(st, fd, &open));
+    status.map_or(-1, |s| T::store(st, &s, buffer))
 }
 
 /// Set the access and write times of `fd`'s file; false when Windows refuses.

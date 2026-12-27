@@ -57,6 +57,7 @@ pub mod convert;
 pub mod cvt;
 pub mod environ;
 pub mod errno;
+pub mod files;
 pub mod findfile;
 #[allow(non_snake_case)]
 pub mod imports;
