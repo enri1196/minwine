@@ -1,0 +1,950 @@
+event: a receive with an invalid hEvent: refused, error 6, Internal 0x00000103
+event: a plain recv afterwards finds the byte: ok
+event: closed while the receive waits, its duplicate is set
+event: set before the call, during it not set
+event: a receive done: event set, Internal 0x00000000, InternalHigh 1, WSAGetOverlappedResult ok 0, 1 bytes
+event: with a routine: not set, 1 routines, error 0, 1 bytes
+event: an invalid one with a routine: taken, error 0
+part event: exit code 0x0
+end: closesocket: 0, after it the event is set
+end: of closesocket, tcp: event set, Internal 0xC0000241, InternalHigh 0, WSAGetOverlappedResult error 10038, 0 bytes
+end: of closesocket, udp: event set, Internal 0xC0000120, InternalHigh 0, WSAGetOverlappedResult error 10038, 0 bytes
+end: of closesocket, with a routine: 1 routines, error 10053, 0 bytes, Internal 0xC0000241
+end: shutdown(SD_RECEIVE): 0
+end: of shutdown(SD_RECEIVE): event not set, Internal 0x00000103, InternalHigh 0, WSAGetOverlappedResult error 996, 0 bytes
+end: and closesocket: event set, Internal 0xC0000241, InternalHigh 0, WSAGetOverlappedResult error 10038, 0 bytes
+end: of the peer's closesocket: event set, Internal 0x00000000, InternalHigh 0, WSAGetOverlappedResult ok 0, 0 bytes
+end: of the peer's reset: event set, Internal 0xC000020D, InternalHigh 0, WSAGetOverlappedResult error 10054, 0 bytes
+end: CancelIoEx: ok
+end: of CancelIoEx: event set, Internal 0xC0000120, InternalHigh 0, WSAGetOverlappedResult error 995, 0 bytes
+end: CancelIo: ok
+end: of CancelIo: event set, Internal 0xC0000120, InternalHigh 0, WSAGetOverlappedResult error 995, 0 bytes
+end: of CloseHandle: event set, Internal 0xC0000241, InternalHigh 0, WSAGetOverlappedResult error 10053, 0 bytes
+part ends: exit code 0x0
+thread: its receive: event set, Internal 0xC0000120, InternalHigh 0, WSAGetOverlappedResult error 995, 0 bytes
+thread: its receive: event set, Internal 0xC0000120, InternalHigh 0, WSAGetOverlappedResult error 995, 0 bytes
+thread: its send that waits: event set
+thread: the peer gets all of it
+thread: its send: event set, Internal 0x00000000, InternalHigh 6291456, WSAGetOverlappedResult ok 0, 6291456 bytes
+part thread: exit code 0x0
+behind: a non-blocking recv: error 10035
+behind: it again after the receive: ok
+behind: first 1111, second 2222
+behind: a recv with a time limit: error 10060
+behind: after it the event of the receive before is set, Internal 0xC0000120
+behind: recv(MSG_OOB) with a time limit and no data: error 10060
+behind: recv(MSG_OOB), non-blocking: error 10035
+behind: recv(MSG_PEEK) after data: ok
+behind: first 3333, it saw 4444
+behind: a receive with data there: done at once, event set
+behind: a receive of 0 bytes without data: pending
+behind: the receive of 0 bytes: event set, Internal 0x00000000, InternalHigh 0, WSAGetOverlappedResult ok 0, 0 bytes
+behind: the one behind it: event set, Internal 0x00000000, InternalHigh 4, WSAGetOverlappedResult ok 0, 4 bytes
+part behind-receives: exit code 0x0
+behind: send 0 of 6 MiB: done at once
+behind: send 1 of 6 MiB: pending
+behind: send 2 of 6 MiB: pending
+behind: send 3 of 6 MiB: pending
+behind: a non-blocking send: error 10035
+behind: select says writable: 0
+behind: the peer gets them and 0
+behind: the last of them: event set, Internal 0x00000000, InternalHigh 6291456, WSAGetOverlappedResult ok 0, 6291456 bytes
+behind: two sends at closesocket: events set, set
+behind: the peer gets nothing
+behind: the second send of a closed socket: event set, Internal 0xC000013B, InternalHigh 0, WSAGetOverlappedResult error 10038, 0 bytes
+part behind-sends: exit code 0x0
+bad: stream, send from nowhere: error 10014
+bad: then recv -1, error 10060, , Internal 0x00000000
+bad: stream, sendto to a bad address: ok
+bad: then recv 4, error 0, abcd, Internal 0x00000000
+bad: stream, WSASend from nowhere: error 10014
+bad: then recv -1, error 10060, , Internal 0x00000000
+bad: stream, WSASend of bad buffers: error 10014
+bad: then recv -1, error 10060, , Internal 0x00000000
+bad: stream, WSASend with a bad count: error 10014
+bad: then recv 4, error 0, wxyz, Internal 0x00000000
+bad: stream, WSASend with a NULL count: error 10014
+bad: then recv 4, error 0, wxyz, Internal 0x00000000
+bad: stream, WSASend with a bad overlapped block: error 10014
+bad: then recv -1, error 10060, , Internal 0x00000000
+bad: stream, overlapped WSASend from nowhere: error 10014
+bad: then recv -1, error 10060, , Internal 0x00000103
+bad: stream, recv into nowhere: error 10053
+bad: then recv -1, error 10053, , Internal 0x00000000
+bad: stream, WSARecv into nowhere: error 10053
+bad: then recv -1, error 10053, , Internal 0x00000000
+bad: stream, WSARecv of bad buffers: error 10014
+bad: then recv 8, error 0, 12345678, Internal 0x00000000
+bad: stream, WSARecv with a bad count: error 10014
+bad: then recv 4, error 0, 5678, Internal 0x00000000
+bad: stream, WSARecv with a NULL count: error 10014
+bad: then recv 4, error 0, 5678, Internal 0x00000000
+bad: stream, WSARecv with bad flags: error 10014
+bad: then recv 8, error 0, 12345678, Internal 0x00000000
+bad: stream, WSARecv with NULL flags: error 10014
+bad: then recv 8, error 0, 12345678, Internal 0x00000000
+bad: stream, WSARecv with a bad overlapped block: error 10014
+bad: then recv 8, error 0, 12345678, Internal 0x00000000
+bad: stream, overlapped WSARecv into nowhere: error 10053
+bad: then recv -1, error 10053, , Internal 0x00000103
+bad: stream, overlapped WSARecv of bad buffers: error 10014
+bad: then recv 8, error 0, 12345678, Internal 0x00000103
+bad: datagram, send from nowhere: error 10014
+bad: then recv -1, error 10060, , Internal 0x00000000
+bad: datagram, sendto to a bad address: error 10014
+bad: then recv -1, error 10060, , Internal 0x00000000
+bad: datagram, WSASend from nowhere: error 10014
+bad: then recv -1, error 10060, , Internal 0x00000000
+bad: datagram, WSASend of bad buffers: error 10014
+bad: then recv -1, error 10060, , Internal 0x00000000
+bad: datagram, WSASend with a bad count: error 10014
+bad: then recv 4, error 0, wxyz, Internal 0x00000000
+bad: datagram, WSASend with a NULL count: error 10014
+bad: then recv 4, error 0, wxyz, Internal 0x00000000
+bad: datagram, WSASend with a bad overlapped block: error 10014
+bad: then recv -1, error 10060, , Internal 0x00000000
+bad: datagram, overlapped WSASend from nowhere: error 10014
+bad: then recv -1, error 10060, , Internal 0x00000103
+bad: datagram, recv into nowhere: error 10014
+bad: then recv 8, error 0, 12345678, Internal 0x00000000
+bad: datagram, WSARecv into nowhere: error 10014
+bad: then recv 8, error 0, 12345678, Internal 0x00000000
+bad: datagram, WSARecv of bad buffers: error 10014
+bad: then recv 8, error 0, 12345678, Internal 0x00000000
+bad: datagram, WSARecv with a bad count: error 10014
+bad: then recv -1, error 10060, , Internal 0x00000000
+bad: datagram, WSARecv with a NULL count: error 10014
+bad: then recv -1, error 10060, , Internal 0x00000000
+bad: datagram, WSARecv with bad flags: error 10014
+bad: then recv 8, error 0, 12345678, Internal 0x00000000
+bad: datagram, WSARecv with NULL flags: error 10014
+bad: then recv 8, error 0, 12345678, Internal 0x00000000
+bad: datagram, WSARecv with a bad overlapped block: error 10014
+bad: then recv 8, error 0, 12345678, Internal 0x00000000
+bad: datagram, overlapped WSARecv into nowhere: error 10014
+bad: then recv 8, error 0, 12345678, Internal 0x00000103
+bad: datagram, overlapped WSARecv of bad buffers: error 10014
+bad: then recv 8, error 0, 12345678, Internal 0x00000103
+bad: VirtualProtect of a waiting receive's buffer: 1
+bad: a receive whose buffer cannot be written any more: event set, Internal 0x00000000, InternalHigh 4, WSAGetOverlappedResult ok 0, 4 bytes
+part bad: exit code 0x0
+condition: an exception in it: exception 0xC0000005
+condition: WSAAccept again: error 10035
+condition: the client's recv: error 10060
+condition: WSAAccept of another client: ok
+part condition: exit code 0x0
+records: WSAEnumNetworkEvents into nowhere: error 10014
+records: the event is not set
+records: the next one says 0x0
+records: WSAEventSelect with an invalid event: error 10038
+records: the event of the selection before it is set
+records: WSALookupServiceBegin to nowhere: error 10014
+records: WSALookupServiceBegin: ok
+records: WSALookupServiceNext into nowhere: exception 0xC0000005
+records: WSALookupServiceNext again: error 10110
+part records: exit code 0x0
+lookup: GetAddrInfoExW with a bad lpHandle: exception 0xC0000005, answer 0
+lookup: its event is not set
+part lookup: exit code 0x0
+fromlen 0, recvfrom: error 10014
+fromlen 0 is now 0, a recv after it: ok
+fromlen 0, WSARecvFrom: error 10014
+a recv after it: ok
+fromlen 4, recvfrom: error 10014
+fromlen 4 is now 4, a recv after it: ok
+fromlen 4, WSARecvFrom: error 10014
+a recv after it: ok
+fromlen 15, recvfrom: error 10014
+fromlen 15 is now 15, a recv after it: ok
+fromlen 15, WSARecvFrom: error 10014
+a recv after it: ok
+fromlen: recvfrom to a bad address: error 10014
+fromlen: a recv after it: ok
+accept, to a bad address: error 10014
+accept: again: error 10035
+accept, with room for 4 bytes: error 10014
+accept: again: ok
+WSAAccept, to a bad address: error 10014
+accept: again: error 10035
+WSAAccept, with room for 4 bytes: error 10014
+accept: again: ok
+address: getsockname into nowhere: error 10014
+address: getsockname with a bad length: error 10014
+address: getsockname with room for 4 bytes: error 10014
+address: its length 4
+address: bind to nowhere: exception 0xC0000005
+address: connect to nowhere: error 10014
+part address: exit code 0x0
+duplicate: socket 0: error 0, the source 0, the first 0, the one before 0, works 1
+duplicate: socket 1: error 0, the source 0, the first 1, the one before 1, works 1
+duplicate: socket 2: error 0, the source 0, the first 1, the one before 1, works 0
+duplicate: socket 3: error 0, the source 0, the first 1, the one before 1, works 0
+duplicate: closesocket of socket 1: -1
+duplicate: closesocket of socket 2: -1
+duplicate: closesocket of socket 3: -1
+duplicate: one more once all are closed: error 0, 1
+duplicate: 10 that nobody used: 10 handles
+part duplicate: exit code 0x0
+duplicate: into nowhere: error 10014
+part duplicate-nowhere: exit code 0x0
+get SO_REUSEADDR of tcp, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_REUSEADDR of tcp, room 4: 0, error 0, length 4, value 0x0
+set SO_REUSEADDR of tcp, 0 bytes: 0, error 0
+set SO_REUSEADDR of tcp, 1 bytes: 0, error 0
+set SO_REUSEADDR of tcp, 4 bytes: 0, error 0
+get SO_REUSEADDR of udp, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_REUSEADDR of udp, room 4: 0, error 0, length 4, value 0x0
+set SO_REUSEADDR of udp, 0 bytes: 0, error 0
+set SO_REUSEADDR of udp, 1 bytes: 0, error 0
+set SO_REUSEADDR of udp, 4 bytes: 0, error 0
+get SO_REUSEADDR of tcp6, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_REUSEADDR of tcp6, room 4: 0, error 0, length 4, value 0x0
+set SO_REUSEADDR of tcp6, 0 bytes: 0, error 0
+set SO_REUSEADDR of tcp6, 1 bytes: 0, error 0
+set SO_REUSEADDR of tcp6, 4 bytes: 0, error 0
+get SO_REUSEADDR of udp6, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_REUSEADDR of udp6, room 4: 0, error 0, length 4, value 0x0
+set SO_REUSEADDR of udp6, 0 bytes: 0, error 0
+set SO_REUSEADDR of udp6, 1 bytes: 0, error 0
+set SO_REUSEADDR of udp6, 4 bytes: 0, error 0
+get SO_EXCLUSIVEADDRUSE of tcp, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_EXCLUSIVEADDRUSE of tcp, room 4: 0, error 0, length 4, value 0x0
+set SO_EXCLUSIVEADDRUSE of tcp, 0 bytes: -1, error 10022
+set SO_EXCLUSIVEADDRUSE of tcp, 1 bytes: -1, error 10022
+set SO_EXCLUSIVEADDRUSE of tcp, 4 bytes: -1, error 10022
+get SO_EXCLUSIVEADDRUSE of udp, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_EXCLUSIVEADDRUSE of udp, room 4: 0, error 0, length 4, value 0x0
+set SO_EXCLUSIVEADDRUSE of udp, 0 bytes: -1, error 10022
+set SO_EXCLUSIVEADDRUSE of udp, 1 bytes: -1, error 10022
+set SO_EXCLUSIVEADDRUSE of udp, 4 bytes: -1, error 10022
+get SO_EXCLUSIVEADDRUSE of tcp6, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_EXCLUSIVEADDRUSE of tcp6, room 4: 0, error 0, length 4, value 0x0
+set SO_EXCLUSIVEADDRUSE of tcp6, 0 bytes: -1, error 10022
+set SO_EXCLUSIVEADDRUSE of tcp6, 1 bytes: -1, error 10022
+set SO_EXCLUSIVEADDRUSE of tcp6, 4 bytes: -1, error 10022
+get SO_EXCLUSIVEADDRUSE of udp6, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_EXCLUSIVEADDRUSE of udp6, room 4: 0, error 0, length 4, value 0x0
+set SO_EXCLUSIVEADDRUSE of udp6, 0 bytes: -1, error 10022
+set SO_EXCLUSIVEADDRUSE of udp6, 1 bytes: -1, error 10022
+set SO_EXCLUSIVEADDRUSE of udp6, 4 bytes: -1, error 10022
+get SO_KEEPALIVE of tcp, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_KEEPALIVE of tcp, room 4: 0, error 0, length 1, value 0xEEEEEE00
+set SO_KEEPALIVE of tcp, 0 bytes: -1, error 10014
+set SO_KEEPALIVE of tcp, 1 bytes: 0, error 0
+set SO_KEEPALIVE of tcp, 4 bytes: 0, error 0
+get SO_KEEPALIVE of udp, room 1: -1, error 10042, length 1, value 0xEEEEEEEE
+get SO_KEEPALIVE of udp, room 4: -1, error 10042, length 4, value 0xEEEEEEEE
+set SO_KEEPALIVE of udp, 0 bytes: -1, error 10042
+set SO_KEEPALIVE of udp, 1 bytes: -1, error 10042
+set SO_KEEPALIVE of udp, 4 bytes: -1, error 10042
+get SO_KEEPALIVE of tcp6, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_KEEPALIVE of tcp6, room 4: 0, error 0, length 1, value 0xEEEEEE00
+set SO_KEEPALIVE of tcp6, 0 bytes: -1, error 10014
+set SO_KEEPALIVE of tcp6, 1 bytes: 0, error 0
+set SO_KEEPALIVE of tcp6, 4 bytes: 0, error 0
+get SO_KEEPALIVE of udp6, room 1: -1, error 10042, length 1, value 0xEEEEEEEE
+get SO_KEEPALIVE of udp6, room 4: -1, error 10042, length 4, value 0xEEEEEEEE
+set SO_KEEPALIVE of udp6, 0 bytes: -1, error 10042
+set SO_KEEPALIVE of udp6, 1 bytes: -1, error 10042
+set SO_KEEPALIVE of udp6, 4 bytes: -1, error 10042
+get SO_BROADCAST of tcp, room 1: -1, error 10042, length 1, value 0xEEEEEEEE
+get SO_BROADCAST of tcp, room 4: -1, error 10042, length 4, value 0xEEEEEEEE
+set SO_BROADCAST of tcp, 0 bytes: -1, error 10042
+set SO_BROADCAST of tcp, 1 bytes: -1, error 10042
+set SO_BROADCAST of tcp, 4 bytes: -1, error 10042
+get SO_BROADCAST of udp, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_BROADCAST of udp, room 4: 0, error 0, length 4, value 0x0
+set SO_BROADCAST of udp, 0 bytes: 0, error 0
+set SO_BROADCAST of udp, 1 bytes: 0, error 0
+set SO_BROADCAST of udp, 4 bytes: 0, error 0
+get SO_BROADCAST of tcp6, room 1: -1, error 10042, length 1, value 0xEEEEEEEE
+get SO_BROADCAST of tcp6, room 4: -1, error 10042, length 4, value 0xEEEEEEEE
+set SO_BROADCAST of tcp6, 0 bytes: -1, error 10042
+set SO_BROADCAST of tcp6, 1 bytes: -1, error 10042
+set SO_BROADCAST of tcp6, 4 bytes: -1, error 10042
+get SO_BROADCAST of udp6, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_BROADCAST of udp6, room 4: 0, error 0, length 4, value 0x0
+set SO_BROADCAST of udp6, 0 bytes: 0, error 0
+set SO_BROADCAST of udp6, 1 bytes: 0, error 0
+set SO_BROADCAST of udp6, 4 bytes: 0, error 0
+get SO_LINGER of tcp, room 1: -1, error 10014, length 1, value 0xEEEEEE00
+get SO_LINGER of tcp, room 4: 0, error 0, length 4, value 0x0
+set SO_LINGER of tcp, 0 bytes: -1, error 10014
+set SO_LINGER of tcp, 1 bytes: -1, error 10014
+set SO_LINGER of tcp, 4 bytes: 0, error 0
+get SO_LINGER of udp, room 1: -1, error 10042, length 1, value 0xEEEEEEEE
+get SO_LINGER of udp, room 4: -1, error 10042, length 4, value 0xEEEEEEEE
+set SO_LINGER of udp, 0 bytes: -1, error 10042
+set SO_LINGER of udp, 1 bytes: -1, error 10042
+set SO_LINGER of udp, 4 bytes: -1, error 10042
+get SO_LINGER of tcp6, room 1: -1, error 10014, length 1, value 0xEEEEEE00
+get SO_LINGER of tcp6, room 4: 0, error 0, length 4, value 0x0
+set SO_LINGER of tcp6, 0 bytes: -1, error 10014
+set SO_LINGER of tcp6, 1 bytes: -1, error 10014
+set SO_LINGER of tcp6, 4 bytes: 0, error 0
+get SO_LINGER of udp6, room 1: -1, error 10042, length 1, value 0xEEEEEEEE
+get SO_LINGER of udp6, room 4: -1, error 10042, length 4, value 0xEEEEEEEE
+set SO_LINGER of udp6, 0 bytes: -1, error 10042
+set SO_LINGER of udp6, 1 bytes: -1, error 10042
+set SO_LINGER of udp6, 4 bytes: -1, error 10042
+get SO_DONTLINGER of tcp, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_DONTLINGER of tcp, room 4: 0, error 0, length 4, value 0x0
+set SO_DONTLINGER of tcp, 0 bytes: 0, error 0
+set SO_DONTLINGER of tcp, 1 bytes: 0, error 0
+set SO_DONTLINGER of tcp, 4 bytes: 0, error 0
+get SO_DONTLINGER of udp, room 1: -1, error 10042, length 1, value 0xEEEEEEEE
+get SO_DONTLINGER of udp, room 4: -1, error 10042, length 4, value 0xEEEEEEEE
+set SO_DONTLINGER of udp, 0 bytes: -1, error 10042
+set SO_DONTLINGER of udp, 1 bytes: -1, error 10042
+set SO_DONTLINGER of udp, 4 bytes: -1, error 10042
+get SO_DONTLINGER of tcp6, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_DONTLINGER of tcp6, room 4: 0, error 0, length 4, value 0x0
+set SO_DONTLINGER of tcp6, 0 bytes: 0, error 0
+set SO_DONTLINGER of tcp6, 1 bytes: 0, error 0
+set SO_DONTLINGER of tcp6, 4 bytes: 0, error 0
+get SO_DONTLINGER of udp6, room 1: -1, error 10042, length 1, value 0xEEEEEEEE
+get SO_DONTLINGER of udp6, room 4: -1, error 10042, length 4, value 0xEEEEEEEE
+set SO_DONTLINGER of udp6, 0 bytes: -1, error 10042
+set SO_DONTLINGER of udp6, 1 bytes: -1, error 10042
+set SO_DONTLINGER of udp6, 4 bytes: -1, error 10042
+get SO_OOBINLINE of tcp, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_OOBINLINE of tcp, room 4: 0, error 0, length 4, value 0x0
+set SO_OOBINLINE of tcp, 0 bytes: 0, error 0
+set SO_OOBINLINE of tcp, 1 bytes: 0, error 0
+set SO_OOBINLINE of tcp, 4 bytes: 0, error 0
+get SO_OOBINLINE of udp, room 1: -1, error 10042, length 1, value 0xEEEEEEEE
+get SO_OOBINLINE of udp, room 4: -1, error 10042, length 4, value 0xEEEEEEEE
+set SO_OOBINLINE of udp, 0 bytes: -1, error 10042
+set SO_OOBINLINE of udp, 1 bytes: -1, error 10042
+set SO_OOBINLINE of udp, 4 bytes: -1, error 10042
+get SO_OOBINLINE of tcp6, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_OOBINLINE of tcp6, room 4: 0, error 0, length 4, value 0x0
+set SO_OOBINLINE of tcp6, 0 bytes: 0, error 0
+set SO_OOBINLINE of tcp6, 1 bytes: 0, error 0
+set SO_OOBINLINE of tcp6, 4 bytes: 0, error 0
+get SO_OOBINLINE of udp6, room 1: -1, error 10042, length 1, value 0xEEEEEEEE
+get SO_OOBINLINE of udp6, room 4: -1, error 10042, length 4, value 0xEEEEEEEE
+set SO_OOBINLINE of udp6, 0 bytes: -1, error 10042
+set SO_OOBINLINE of udp6, 1 bytes: -1, error 10042
+set SO_OOBINLINE of udp6, 4 bytes: -1, error 10042
+get SO_DONTROUTE of tcp, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_DONTROUTE of tcp, room 4: 0, error 0, length 1, value 0xEEEEEE00
+set SO_DONTROUTE of tcp, 0 bytes: -1, error 10014
+set SO_DONTROUTE of tcp, 1 bytes: 0, error 0
+set SO_DONTROUTE of tcp, 4 bytes: 0, error 0
+get SO_DONTROUTE of udp, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_DONTROUTE of udp, room 4: 0, error 0, length 1, value 0xEEEEEE00
+set SO_DONTROUTE of udp, 0 bytes: -1, error 10014
+set SO_DONTROUTE of udp, 1 bytes: 0, error 0
+set SO_DONTROUTE of udp, 4 bytes: 0, error 0
+get SO_DONTROUTE of tcp6, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_DONTROUTE of tcp6, room 4: 0, error 0, length 1, value 0xEEEEEE00
+set SO_DONTROUTE of tcp6, 0 bytes: -1, error 10014
+set SO_DONTROUTE of tcp6, 1 bytes: 0, error 0
+set SO_DONTROUTE of tcp6, 4 bytes: 0, error 0
+get SO_DONTROUTE of udp6, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_DONTROUTE of udp6, room 4: 0, error 0, length 1, value 0xEEEEEE00
+set SO_DONTROUTE of udp6, 0 bytes: -1, error 10014
+set SO_DONTROUTE of udp6, 1 bytes: 0, error 0
+set SO_DONTROUTE of udp6, 4 bytes: 0, error 0
+get SO_SNDTIMEO of tcp, room 1: -1, error 10014, length 1, value 0xEEEEEEEE
+get SO_SNDTIMEO of tcp, room 4: 0, error 0, length 4, value 0x0
+set SO_SNDTIMEO of tcp, 0 bytes: -1, error 10014
+set SO_SNDTIMEO of tcp, 1 bytes: -1, error 10014
+set SO_SNDTIMEO of tcp, 4 bytes: 0, error 0
+get SO_SNDTIMEO of udp, room 1: -1, error 10014, length 1, value 0xEEEEEEEE
+get SO_SNDTIMEO of udp, room 4: 0, error 0, length 4, value 0x0
+set SO_SNDTIMEO of udp, 0 bytes: -1, error 10014
+set SO_SNDTIMEO of udp, 1 bytes: -1, error 10014
+set SO_SNDTIMEO of udp, 4 bytes: 0, error 0
+get SO_SNDTIMEO of tcp6, room 1: -1, error 10014, length 1, value 0xEEEEEEEE
+get SO_SNDTIMEO of tcp6, room 4: 0, error 0, length 4, value 0x0
+set SO_SNDTIMEO of tcp6, 0 bytes: -1, error 10014
+set SO_SNDTIMEO of tcp6, 1 bytes: -1, error 10014
+set SO_SNDTIMEO of tcp6, 4 bytes: 0, error 0
+get SO_SNDTIMEO of udp6, room 1: -1, error 10014, length 1, value 0xEEEEEEEE
+get SO_SNDTIMEO of udp6, room 4: 0, error 0, length 4, value 0x0
+set SO_SNDTIMEO of udp6, 0 bytes: -1, error 10014
+set SO_SNDTIMEO of udp6, 1 bytes: -1, error 10014
+set SO_SNDTIMEO of udp6, 4 bytes: 0, error 0
+get SO_RCVTIMEO of tcp, room 1: -1, error 10014, length 1, value 0xEEEEEEEE
+get SO_RCVTIMEO of tcp, room 4: 0, error 0, length 4, value 0x0
+set SO_RCVTIMEO of tcp, 0 bytes: -1, error 10014
+set SO_RCVTIMEO of tcp, 1 bytes: -1, error 10014
+set SO_RCVTIMEO of tcp, 4 bytes: 0, error 0
+get SO_RCVTIMEO of udp, room 1: -1, error 10014, length 1, value 0xEEEEEEEE
+get SO_RCVTIMEO of udp, room 4: 0, error 0, length 4, value 0x0
+set SO_RCVTIMEO of udp, 0 bytes: -1, error 10014
+set SO_RCVTIMEO of udp, 1 bytes: -1, error 10014
+set SO_RCVTIMEO of udp, 4 bytes: 0, error 0
+get SO_RCVTIMEO of tcp6, room 1: -1, error 10014, length 1, value 0xEEEEEEEE
+get SO_RCVTIMEO of tcp6, room 4: 0, error 0, length 4, value 0x0
+set SO_RCVTIMEO of tcp6, 0 bytes: -1, error 10014
+set SO_RCVTIMEO of tcp6, 1 bytes: -1, error 10014
+set SO_RCVTIMEO of tcp6, 4 bytes: 0, error 0
+get SO_RCVTIMEO of udp6, room 1: -1, error 10014, length 1, value 0xEEEEEEEE
+get SO_RCVTIMEO of udp6, room 4: 0, error 0, length 4, value 0x0
+set SO_RCVTIMEO of udp6, 0 bytes: -1, error 10014
+set SO_RCVTIMEO of udp6, 1 bytes: -1, error 10014
+set SO_RCVTIMEO of udp6, 4 bytes: 0, error 0
+get SO_ERROR of tcp, room 1: -1, error 10014, length 1, value 0xEEEEEE00
+get SO_ERROR of tcp, room 4: 0, error 0, length 4, value 0x0
+set SO_ERROR of tcp, 0 bytes: -1, error 10014
+set SO_ERROR of tcp, 1 bytes: -1, error 10014
+set SO_ERROR of tcp, 4 bytes: 0, error 0
+get SO_ERROR of udp, room 1: -1, error 10014, length 1, value 0xEEEEEE00
+get SO_ERROR of udp, room 4: 0, error 0, length 4, value 0x0
+set SO_ERROR of udp, 0 bytes: -1, error 10014
+set SO_ERROR of udp, 1 bytes: -1, error 10014
+set SO_ERROR of udp, 4 bytes: 0, error 0
+get SO_ERROR of tcp6, room 1: -1, error 10014, length 1, value 0xEEEEEE00
+get SO_ERROR of tcp6, room 4: 0, error 0, length 4, value 0x0
+set SO_ERROR of tcp6, 0 bytes: -1, error 10014
+set SO_ERROR of tcp6, 1 bytes: -1, error 10014
+set SO_ERROR of tcp6, 4 bytes: 0, error 0
+get SO_ERROR of udp6, room 1: -1, error 10014, length 1, value 0xEEEEEE00
+get SO_ERROR of udp6, room 4: 0, error 0, length 4, value 0x0
+set SO_ERROR of udp6, 0 bytes: -1, error 10014
+set SO_ERROR of udp6, 1 bytes: -1, error 10014
+set SO_ERROR of udp6, 4 bytes: 0, error 0
+get SO_TYPE of tcp, room 1: -1, error 10014, length 1, value 0xEEEEEE00
+get SO_TYPE of tcp, room 4: 0, error 0, length 4, value 0x1
+set SO_TYPE of tcp, 0 bytes: -1, error 10042
+set SO_TYPE of tcp, 1 bytes: -1, error 10042
+set SO_TYPE of tcp, 4 bytes: -1, error 10042
+get SO_TYPE of udp, room 1: -1, error 10014, length 1, value 0xEEEEEE00
+get SO_TYPE of udp, room 4: 0, error 0, length 4, value 0x2
+set SO_TYPE of udp, 0 bytes: -1, error 10022
+set SO_TYPE of udp, 1 bytes: -1, error 10022
+set SO_TYPE of udp, 4 bytes: -1, error 10022
+get SO_TYPE of tcp6, room 1: -1, error 10014, length 1, value 0xEEEEEE00
+get SO_TYPE of tcp6, room 4: 0, error 0, length 4, value 0x1
+set SO_TYPE of tcp6, 0 bytes: -1, error 10042
+set SO_TYPE of tcp6, 1 bytes: -1, error 10042
+set SO_TYPE of tcp6, 4 bytes: -1, error 10042
+get SO_TYPE of udp6, room 1: -1, error 10014, length 1, value 0xEEEEEE00
+get SO_TYPE of udp6, room 4: 0, error 0, length 4, value 0x2
+set SO_TYPE of udp6, 0 bytes: -1, error 10022
+set SO_TYPE of udp6, 1 bytes: -1, error 10022
+set SO_TYPE of udp6, 4 bytes: -1, error 10022
+get SO_ACCEPTCONN of tcp, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_ACCEPTCONN of tcp, room 4: 0, error 0, length 4, value 0x0
+set SO_ACCEPTCONN of tcp, 0 bytes: -1, error 10042
+set SO_ACCEPTCONN of tcp, 1 bytes: -1, error 10042
+set SO_ACCEPTCONN of tcp, 4 bytes: -1, error 10042
+get SO_ACCEPTCONN of udp, room 1: -1, error 10042, length 1, value 0xEEEEEEEE
+get SO_ACCEPTCONN of udp, room 4: -1, error 10042, length 4, value 0xEEEEEEEE
+set SO_ACCEPTCONN of udp, 0 bytes: -1, error 10042
+set SO_ACCEPTCONN of udp, 1 bytes: -1, error 10042
+set SO_ACCEPTCONN of udp, 4 bytes: -1, error 10042
+get SO_ACCEPTCONN of tcp6, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_ACCEPTCONN of tcp6, room 4: 0, error 0, length 4, value 0x0
+set SO_ACCEPTCONN of tcp6, 0 bytes: -1, error 10042
+set SO_ACCEPTCONN of tcp6, 1 bytes: -1, error 10042
+set SO_ACCEPTCONN of tcp6, 4 bytes: -1, error 10042
+get SO_ACCEPTCONN of udp6, room 1: -1, error 10042, length 1, value 0xEEEEEEEE
+get SO_ACCEPTCONN of udp6, room 4: -1, error 10042, length 4, value 0xEEEEEEEE
+set SO_ACCEPTCONN of udp6, 0 bytes: -1, error 10042
+set SO_ACCEPTCONN of udp6, 1 bytes: -1, error 10042
+set SO_ACCEPTCONN of udp6, 4 bytes: -1, error 10042
+get SO_DEBUG of tcp, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_DEBUG of tcp, room 4: 0, error 0, length 4, value 0x0
+set SO_DEBUG of tcp, 0 bytes: 0, error 0
+set SO_DEBUG of tcp, 1 bytes: 0, error 0
+set SO_DEBUG of tcp, 4 bytes: 0, error 0
+get SO_DEBUG of udp, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_DEBUG of udp, room 4: 0, error 0, length 4, value 0x0
+set SO_DEBUG of udp, 0 bytes: 0, error 0
+set SO_DEBUG of udp, 1 bytes: 0, error 0
+set SO_DEBUG of udp, 4 bytes: 0, error 0
+get SO_DEBUG of tcp6, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_DEBUG of tcp6, room 4: 0, error 0, length 4, value 0x0
+set SO_DEBUG of tcp6, 0 bytes: 0, error 0
+set SO_DEBUG of tcp6, 1 bytes: 0, error 0
+set SO_DEBUG of tcp6, 4 bytes: 0, error 0
+get SO_DEBUG of udp6, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get SO_DEBUG of udp6, room 4: 0, error 0, length 4, value 0x0
+set SO_DEBUG of udp6, 0 bytes: 0, error 0
+set SO_DEBUG of udp6, 1 bytes: 0, error 0
+set SO_DEBUG of udp6, 4 bytes: 0, error 0
+get TCP_NODELAY of tcp, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get TCP_NODELAY of tcp, room 4: 0, error 0, length 1, value 0xEEEEEE00
+set TCP_NODELAY of tcp, 0 bytes: -1, error 10014
+set TCP_NODELAY of tcp, 1 bytes: 0, error 0
+set TCP_NODELAY of tcp, 4 bytes: 0, error 0
+get TCP_NODELAY of udp, room 1: -1, error 10022, length 0, value 0xEEEEEEEE
+get TCP_NODELAY of udp, room 4: -1, error 10022, length 0, value 0xEEEEEEEE
+set TCP_NODELAY of udp, 0 bytes: -1, error 10022
+set TCP_NODELAY of udp, 1 bytes: -1, error 10022
+set TCP_NODELAY of udp, 4 bytes: -1, error 10022
+get TCP_NODELAY of tcp6, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get TCP_NODELAY of tcp6, room 4: 0, error 0, length 1, value 0xEEEEEE00
+set TCP_NODELAY of tcp6, 0 bytes: -1, error 10014
+set TCP_NODELAY of tcp6, 1 bytes: 0, error 0
+set TCP_NODELAY of tcp6, 4 bytes: 0, error 0
+get TCP_NODELAY of udp6, room 1: -1, error 10022, length 0, value 0xEEEEEEEE
+get TCP_NODELAY of udp6, room 4: -1, error 10022, length 0, value 0xEEEEEEEE
+set TCP_NODELAY of udp6, 0 bytes: -1, error 10022
+set TCP_NODELAY of udp6, 1 bytes: -1, error 10022
+set TCP_NODELAY of udp6, 4 bytes: -1, error 10022
+get IP_TOS of tcp, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get IP_TOS of tcp, room 4: 0, error 0, length 4, value 0x0
+set IP_TOS of tcp, 0 bytes: -1, error 10014
+set IP_TOS of tcp, 1 bytes: 0, error 0
+set IP_TOS of tcp, 4 bytes: 0, error 0
+get IP_TOS of udp, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get IP_TOS of udp, room 4: 0, error 0, length 4, value 0x0
+set IP_TOS of udp, 0 bytes: -1, error 10014
+set IP_TOS of udp, 1 bytes: 0, error 0
+set IP_TOS of udp, 4 bytes: 0, error 0
+get IP_TOS of tcp6, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get IP_TOS of tcp6, room 4: 0, error 0, length 4, value 0x0
+set IP_TOS of tcp6, 0 bytes: -1, error 10022
+set IP_TOS of tcp6, 1 bytes: -1, error 10022
+set IP_TOS of tcp6, 4 bytes: -1, error 10022
+get IP_TOS of udp6, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get IP_TOS of udp6, room 4: 0, error 0, length 4, value 0x0
+set IP_TOS of udp6, 0 bytes: -1, error 10022
+set IP_TOS of udp6, 1 bytes: -1, error 10022
+set IP_TOS of udp6, 4 bytes: -1, error 10022
+get IP_TTL of tcp, room 1: 0, error 0, length 1, value 0xEEEEEE80
+get IP_TTL of tcp, room 4: 0, error 0, length 4, value 0x80
+set IP_TTL of tcp, 0 bytes: -1, error 10014
+set IP_TTL of tcp, 1 bytes: 0, error 0
+set IP_TTL of tcp, 4 bytes: 0, error 0
+get IP_TTL of udp, room 1: 0, error 0, length 1, value 0xEEEEEE80
+get IP_TTL of udp, room 4: 0, error 0, length 4, value 0x80
+set IP_TTL of udp, 0 bytes: -1, error 10014
+set IP_TTL of udp, 1 bytes: 0, error 0
+set IP_TTL of udp, 4 bytes: 0, error 0
+get IP_TTL of tcp6, room 1: 0, error 0, length 1, value 0xEEEEEE80
+get IP_TTL of tcp6, room 4: 0, error 0, length 4, value 0x80
+set IP_TTL of tcp6, 0 bytes: -1, error 10022
+set IP_TTL of tcp6, 1 bytes: -1, error 10022
+set IP_TTL of tcp6, 4 bytes: -1, error 10022
+get IP_TTL of udp6, room 1: 0, error 0, length 1, value 0xEEEEEE80
+get IP_TTL of udp6, room 4: 0, error 0, length 4, value 0x80
+set IP_TTL of udp6, 0 bytes: -1, error 10022
+set IP_TTL of udp6, 1 bytes: -1, error 10022
+set IP_TTL of udp6, 4 bytes: -1, error 10022
+get IP_MULTICAST_TTL of tcp, room 1: -1, error 10022, length 0, value 0xEEEEEEEE
+get IP_MULTICAST_TTL of tcp, room 4: -1, error 10022, length 0, value 0xEEEEEEEE
+set IP_MULTICAST_TTL of tcp, 0 bytes: -1, error 10022
+set IP_MULTICAST_TTL of tcp, 1 bytes: -1, error 10022
+set IP_MULTICAST_TTL of tcp, 4 bytes: -1, error 10022
+get IP_MULTICAST_TTL of udp, room 1: 0, error 0, length 1, value 0xEEEEEE01
+get IP_MULTICAST_TTL of udp, room 4: 0, error 0, length 4, value 0x1
+set IP_MULTICAST_TTL of udp, 0 bytes: -1, error 10014
+set IP_MULTICAST_TTL of udp, 1 bytes: 0, error 0
+set IP_MULTICAST_TTL of udp, 4 bytes: 0, error 0
+get IP_MULTICAST_TTL of tcp6, room 1: -1, error 10022, length 0, value 0xEEEEEEEE
+get IP_MULTICAST_TTL of tcp6, room 4: -1, error 10022, length 0, value 0xEEEEEEEE
+set IP_MULTICAST_TTL of tcp6, 0 bytes: -1, error 10022
+set IP_MULTICAST_TTL of tcp6, 1 bytes: -1, error 10022
+set IP_MULTICAST_TTL of tcp6, 4 bytes: -1, error 10022
+get IP_MULTICAST_TTL of udp6, room 1: 0, error 0, length 1, value 0xEEEEEE01
+get IP_MULTICAST_TTL of udp6, room 4: 0, error 0, length 4, value 0x1
+set IP_MULTICAST_TTL of udp6, 0 bytes: -1, error 10022
+set IP_MULTICAST_TTL of udp6, 1 bytes: -1, error 10022
+set IP_MULTICAST_TTL of udp6, 4 bytes: -1, error 10022
+get IP_MULTICAST_LOOP of tcp, room 1: -1, error 10022, length 0, value 0xEEEEEEEE
+get IP_MULTICAST_LOOP of tcp, room 4: -1, error 10022, length 0, value 0xEEEEEEEE
+set IP_MULTICAST_LOOP of tcp, 0 bytes: -1, error 10022
+set IP_MULTICAST_LOOP of tcp, 1 bytes: -1, error 10022
+set IP_MULTICAST_LOOP of tcp, 4 bytes: -1, error 10022
+get IP_MULTICAST_LOOP of udp, room 1: 0, error 0, length 1, value 0xEEEEEE01
+get IP_MULTICAST_LOOP of udp, room 4: 0, error 0, length 4, value 0x1
+set IP_MULTICAST_LOOP of udp, 0 bytes: -1, error 10014
+set IP_MULTICAST_LOOP of udp, 1 bytes: 0, error 0
+set IP_MULTICAST_LOOP of udp, 4 bytes: 0, error 0
+get IP_MULTICAST_LOOP of tcp6, room 1: -1, error 10022, length 0, value 0xEEEEEEEE
+get IP_MULTICAST_LOOP of tcp6, room 4: -1, error 10022, length 0, value 0xEEEEEEEE
+set IP_MULTICAST_LOOP of tcp6, 0 bytes: -1, error 10022
+set IP_MULTICAST_LOOP of tcp6, 1 bytes: -1, error 10022
+set IP_MULTICAST_LOOP of tcp6, 4 bytes: -1, error 10022
+get IP_MULTICAST_LOOP of udp6, room 1: 0, error 0, length 1, value 0xEEEEEE01
+get IP_MULTICAST_LOOP of udp6, room 4: 0, error 0, length 4, value 0x1
+set IP_MULTICAST_LOOP of udp6, 0 bytes: -1, error 10022
+set IP_MULTICAST_LOOP of udp6, 1 bytes: -1, error 10022
+set IP_MULTICAST_LOOP of udp6, 4 bytes: -1, error 10022
+get IP_MULTICAST_IF of tcp, room 1: -1, error 10022, length 0, value 0xEEEEEEEE
+get IP_MULTICAST_IF of tcp, room 4: -1, error 10022, length 0, value 0xEEEEEEEE
+set IP_MULTICAST_IF of tcp, 0 bytes: -1, error 10022
+set IP_MULTICAST_IF of tcp, 1 bytes: -1, error 10022
+set IP_MULTICAST_IF of tcp, 4 bytes: -1, error 10022
+get IP_MULTICAST_IF of udp, room 1: -1, error 10014, length 0, value 0xEEEEEEEE
+get IP_MULTICAST_IF of udp, room 4: 0, error 0, length 4, value 0x0
+set IP_MULTICAST_IF of udp, 0 bytes: -1, error 10014
+set IP_MULTICAST_IF of udp, 1 bytes: -1, error 10014
+set IP_MULTICAST_IF of udp, 4 bytes: -1, error 10049
+get IP_MULTICAST_IF of tcp6, room 1: -1, error 10022, length 0, value 0xEEEEEEEE
+get IP_MULTICAST_IF of tcp6, room 4: -1, error 10022, length 0, value 0xEEEEEEEE
+set IP_MULTICAST_IF of tcp6, 0 bytes: -1, error 10022
+set IP_MULTICAST_IF of tcp6, 1 bytes: -1, error 10022
+set IP_MULTICAST_IF of tcp6, 4 bytes: -1, error 10022
+get IP_MULTICAST_IF of udp6, room 1: -1, error 10014, length 0, value 0xEEEEEEEE
+get IP_MULTICAST_IF of udp6, room 4: 0, error 0, length 4, value 0x0
+set IP_MULTICAST_IF of udp6, 0 bytes: -1, error 10022
+set IP_MULTICAST_IF of udp6, 1 bytes: -1, error 10022
+set IP_MULTICAST_IF of udp6, 4 bytes: -1, error 10022
+get IP_DONTFRAGMENT of tcp, room 1: 0, error 0, length 1, value 0xEEEEEE01
+get IP_DONTFRAGMENT of tcp, room 4: 0, error 0, length 4, value 0x1
+set IP_DONTFRAGMENT of tcp, 0 bytes: -1, error 10014
+set IP_DONTFRAGMENT of tcp, 1 bytes: 0, error 0
+set IP_DONTFRAGMENT of tcp, 4 bytes: 0, error 0
+get IP_DONTFRAGMENT of udp, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get IP_DONTFRAGMENT of udp, room 4: 0, error 0, length 4, value 0x0
+set IP_DONTFRAGMENT of udp, 0 bytes: -1, error 10014
+set IP_DONTFRAGMENT of udp, 1 bytes: 0, error 0
+set IP_DONTFRAGMENT of udp, 4 bytes: 0, error 0
+get IP_DONTFRAGMENT of tcp6, room 1: 0, error 0, length 1, value 0xEEEEEE01
+get IP_DONTFRAGMENT of tcp6, room 4: 0, error 0, length 4, value 0x1
+set IP_DONTFRAGMENT of tcp6, 0 bytes: -1, error 10022
+set IP_DONTFRAGMENT of tcp6, 1 bytes: -1, error 10022
+set IP_DONTFRAGMENT of tcp6, 4 bytes: -1, error 10022
+get IP_DONTFRAGMENT of udp6, room 1: 0, error 0, length 1, value 0xEEEEEE00
+get IP_DONTFRAGMENT of udp6, room 4: 0, error 0, length 4, value 0x0
+set IP_DONTFRAGMENT of udp6, 0 bytes: -1, error 10022
+set IP_DONTFRAGMENT of udp6, 1 bytes: -1, error 10022
+set IP_DONTFRAGMENT of udp6, 4 bytes: -1, error 10022
+get IPV6_V6ONLY of tcp, room 1: -1, error 10014, length 0, value 0xEEEEEEEE
+get IPV6_V6ONLY of tcp, room 4: 0, error 0, length 4, value 0x1
+set IPV6_V6ONLY of tcp, 0 bytes: -1, error 10014
+set IPV6_V6ONLY of tcp, 1 bytes: -1, error 10014
+set IPV6_V6ONLY of tcp, 4 bytes: 0, error 0
+get IPV6_V6ONLY of udp, room 1: 0, error 0, length 1, value 0xEEEEEE01
+get IPV6_V6ONLY of udp, room 4: 0, error 0, length 1, value 0xEEEEEE01
+set IPV6_V6ONLY of udp, 0 bytes: -1, error 10014
+set IPV6_V6ONLY of udp, 1 bytes: 0, error 0
+set IPV6_V6ONLY of udp, 4 bytes: 0, error 0
+get IPV6_V6ONLY of tcp6, room 1: -1, error 10014, length 0, value 0xEEEEEEEE
+get IPV6_V6ONLY of tcp6, room 4: 0, error 0, length 4, value 0x1
+set IPV6_V6ONLY of tcp6, 0 bytes: -1, error 10014
+set IPV6_V6ONLY of tcp6, 1 bytes: -1, error 10014
+set IPV6_V6ONLY of tcp6, 4 bytes: 0, error 0
+get IPV6_V6ONLY of udp6, room 1: 0, error 0, length 1, value 0xEEEEEE01
+get IPV6_V6ONLY of udp6, room 4: 0, error 0, length 1, value 0xEEEEEE01
+set IPV6_V6ONLY of udp6, 0 bytes: -1, error 10014
+set IPV6_V6ONLY of udp6, 1 bytes: 0, error 0
+set IPV6_V6ONLY of udp6, 4 bytes: 0, error 0
+get IPV6_UNICAST_HOPS of tcp, room 1: 0, error 0, length 1, value 0xEEEEEE01
+get IPV6_UNICAST_HOPS of tcp, room 4: 0, error 0, length 4, value 0x1
+set IPV6_UNICAST_HOPS of tcp, 0 bytes: -1, error 10014
+set IPV6_UNICAST_HOPS of tcp, 1 bytes: 0, error 0
+set IPV6_UNICAST_HOPS of tcp, 4 bytes: 0, error 0
+get IPV6_UNICAST_HOPS of udp, room 1: 0, error 0, length 1, value 0xEEEEEE01
+get IPV6_UNICAST_HOPS of udp, room 4: 0, error 0, length 4, value 0x1
+set IPV6_UNICAST_HOPS of udp, 0 bytes: -1, error 10014
+set IPV6_UNICAST_HOPS of udp, 1 bytes: 0, error 0
+set IPV6_UNICAST_HOPS of udp, 4 bytes: 0, error 0
+get IPV6_UNICAST_HOPS of tcp6, room 1: 0, error 0, length 1, value 0xEEEEEE80
+get IPV6_UNICAST_HOPS of tcp6, room 4: 0, error 0, length 4, value 0x80
+set IPV6_UNICAST_HOPS of tcp6, 0 bytes: -1, error 10014
+set IPV6_UNICAST_HOPS of tcp6, 1 bytes: 0, error 0
+set IPV6_UNICAST_HOPS of tcp6, 4 bytes: 0, error 0
+get IPV6_UNICAST_HOPS of udp6, room 1: 0, error 0, length 1, value 0xEEEEEE80
+get IPV6_UNICAST_HOPS of udp6, room 4: 0, error 0, length 4, value 0x80
+set IPV6_UNICAST_HOPS of udp6, 0 bytes: -1, error 10014
+set IPV6_UNICAST_HOPS of udp6, 1 bytes: 0, error 0
+set IPV6_UNICAST_HOPS of udp6, 4 bytes: 0, error 0
+get IPV6_MULTICAST_HOPS of tcp, room 1: -1, error 10022, length 0, value 0xEEEEEEEE
+get IPV6_MULTICAST_HOPS of tcp, room 4: -1, error 10022, length 0, value 0xEEEEEEEE
+set IPV6_MULTICAST_HOPS of tcp, 0 bytes: -1, error 10022
+set IPV6_MULTICAST_HOPS of tcp, 1 bytes: -1, error 10022
+set IPV6_MULTICAST_HOPS of tcp, 4 bytes: -1, error 10022
+get IPV6_MULTICAST_HOPS of udp, room 1: 0, error 0, length 1, value 0xEEEEEE01
+get IPV6_MULTICAST_HOPS of udp, room 4: 0, error 0, length 4, value 0x1
+set IPV6_MULTICAST_HOPS of udp, 0 bytes: -1, error 10014
+set IPV6_MULTICAST_HOPS of udp, 1 bytes: 0, error 0
+set IPV6_MULTICAST_HOPS of udp, 4 bytes: 0, error 0
+get IPV6_MULTICAST_HOPS of tcp6, room 1: -1, error 10022, length 0, value 0xEEEEEEEE
+get IPV6_MULTICAST_HOPS of tcp6, room 4: -1, error 10022, length 0, value 0xEEEEEEEE
+set IPV6_MULTICAST_HOPS of tcp6, 0 bytes: -1, error 10022
+set IPV6_MULTICAST_HOPS of tcp6, 1 bytes: -1, error 10022
+set IPV6_MULTICAST_HOPS of tcp6, 4 bytes: -1, error 10022
+get IPV6_MULTICAST_HOPS of udp6, room 1: 0, error 0, length 1, value 0xEEEEEE01
+get IPV6_MULTICAST_HOPS of udp6, room 4: 0, error 0, length 4, value 0x1
+set IPV6_MULTICAST_HOPS of udp6, 0 bytes: -1, error 10014
+set IPV6_MULTICAST_HOPS of udp6, 1 bytes: 0, error 0
+set IPV6_MULTICAST_HOPS of udp6, 4 bytes: 0, error 0
+get IPV6_MULTICAST_LOOP of tcp, room 1: -1, error 10022, length 0, value 0xEEEEEEEE
+get IPV6_MULTICAST_LOOP of tcp, room 4: -1, error 10022, length 0, value 0xEEEEEEEE
+set IPV6_MULTICAST_LOOP of tcp, 0 bytes: -1, error 10022
+set IPV6_MULTICAST_LOOP of tcp, 1 bytes: -1, error 10022
+set IPV6_MULTICAST_LOOP of tcp, 4 bytes: -1, error 10022
+get IPV6_MULTICAST_LOOP of udp, room 1: 0, error 0, length 1, value 0xEEEEEE01
+get IPV6_MULTICAST_LOOP of udp, room 4: 0, error 0, length 4, value 0x1
+set IPV6_MULTICAST_LOOP of udp, 0 bytes: -1, error 10014
+set IPV6_MULTICAST_LOOP of udp, 1 bytes: 0, error 0
+set IPV6_MULTICAST_LOOP of udp, 4 bytes: 0, error 0
+get IPV6_MULTICAST_LOOP of tcp6, room 1: -1, error 10022, length 0, value 0xEEEEEEEE
+get IPV6_MULTICAST_LOOP of tcp6, room 4: -1, error 10022, length 0, value 0xEEEEEEEE
+set IPV6_MULTICAST_LOOP of tcp6, 0 bytes: -1, error 10022
+set IPV6_MULTICAST_LOOP of tcp6, 1 bytes: -1, error 10022
+set IPV6_MULTICAST_LOOP of tcp6, 4 bytes: -1, error 10022
+get IPV6_MULTICAST_LOOP of udp6, room 1: 0, error 0, length 1, value 0xEEEEEE01
+get IPV6_MULTICAST_LOOP of udp6, room 4: 0, error 0, length 4, value 0x1
+set IPV6_MULTICAST_LOOP of udp6, 0 bytes: -1, error 10014
+set IPV6_MULTICAST_LOOP of udp6, 1 bytes: 0, error 0
+set IPV6_MULTICAST_LOOP of udp6, 4 bytes: 0, error 0
+get IPV6_MULTICAST_IF of tcp, room 1: -1, error 10022, length 0, value 0xEEEEEEEE
+get IPV6_MULTICAST_IF of tcp, room 4: -1, error 10022, length 0, value 0xEEEEEEEE
+set IPV6_MULTICAST_IF of tcp, 0 bytes: -1, error 10022
+set IPV6_MULTICAST_IF of tcp, 1 bytes: -1, error 10022
+set IPV6_MULTICAST_IF of tcp, 4 bytes: -1, error 10022
+get IPV6_MULTICAST_IF of udp, room 1: -1, error 10014, length 0, value 0xEEEEEEEE
+get IPV6_MULTICAST_IF of udp, room 4: 0, error 0, length 4, value 0x0
+set IPV6_MULTICAST_IF of udp, 0 bytes: -1, error 10014
+set IPV6_MULTICAST_IF of udp, 1 bytes: -1, error 10014
+set IPV6_MULTICAST_IF of udp, 4 bytes: -1, error 10049
+get IPV6_MULTICAST_IF of tcp6, room 1: -1, error 10022, length 0, value 0xEEEEEEEE
+get IPV6_MULTICAST_IF of tcp6, room 4: -1, error 10022, length 0, value 0xEEEEEEEE
+set IPV6_MULTICAST_IF of tcp6, 0 bytes: -1, error 10022
+set IPV6_MULTICAST_IF of tcp6, 1 bytes: -1, error 10022
+set IPV6_MULTICAST_IF of tcp6, 4 bytes: -1, error 10022
+get IPV6_MULTICAST_IF of udp6, room 1: -1, error 10014, length 0, value 0xEEEEEEEE
+get IPV6_MULTICAST_IF of udp6, room 4: 0, error 0, length 4, value 0x0
+set IPV6_MULTICAST_IF of udp6, 0 bytes: -1, error 10014
+set IPV6_MULTICAST_IF of udp6, 1 bytes: -1, error 10014
+set IPV6_MULTICAST_IF of udp6, 4 bytes: 0, error 0
+get IPV6_ADD_MEMBERSHIP of tcp, room 1: -1, error 10042, length 0, value 0xEEEEEEEE
+get IPV6_ADD_MEMBERSHIP of tcp, room 4: -1, error 10042, length 0, value 0xEEEEEEEE
+set IPV6_ADD_MEMBERSHIP of tcp, 0 bytes: -1, error 10022
+set IPV6_ADD_MEMBERSHIP of tcp, 1 bytes: -1, error 10022
+set IPV6_ADD_MEMBERSHIP of tcp, 4 bytes: -1, error 10022
+get IPV6_ADD_MEMBERSHIP of udp, room 1: -1, error 10042, length 0, value 0xEEEEEEEE
+get IPV6_ADD_MEMBERSHIP of udp, room 4: -1, error 10042, length 0, value 0xEEEEEEEE
+set IPV6_ADD_MEMBERSHIP of udp, 0 bytes: -1, error 10014
+set IPV6_ADD_MEMBERSHIP of udp, 1 bytes: -1, error 10014
+set IPV6_ADD_MEMBERSHIP of udp, 4 bytes: -1, error 10014
+get IPV6_ADD_MEMBERSHIP of tcp6, room 1: -1, error 10042, length 0, value 0xEEEEEEEE
+get IPV6_ADD_MEMBERSHIP of tcp6, room 4: -1, error 10042, length 0, value 0xEEEEEEEE
+set IPV6_ADD_MEMBERSHIP of tcp6, 0 bytes: -1, error 10022
+set IPV6_ADD_MEMBERSHIP of tcp6, 1 bytes: -1, error 10022
+set IPV6_ADD_MEMBERSHIP of tcp6, 4 bytes: -1, error 10022
+get IPV6_ADD_MEMBERSHIP of udp6, room 1: -1, error 10042, length 0, value 0xEEEEEEEE
+get IPV6_ADD_MEMBERSHIP of udp6, room 4: -1, error 10042, length 0, value 0xEEEEEEEE
+set IPV6_ADD_MEMBERSHIP of udp6, 0 bytes: -1, error 10014
+set IPV6_ADD_MEMBERSHIP of udp6, 1 bytes: -1, error 10014
+set IPV6_ADD_MEMBERSHIP of udp6, 4 bytes: -1, error 10014
+get 77 of tcp, room 1: -1, error 10042, length 0, value 0xEEEEEEEE
+get 77 of tcp, room 4: -1, error 10042, length 0, value 0xEEEEEEEE
+set 77 of tcp, 0 bytes: -1, error 10042
+set 77 of tcp, 1 bytes: -1, error 10042
+set 77 of tcp, 4 bytes: -1, error 10042
+get 77 of udp, room 1: -1, error 10042, length 0, value 0xEEEEEEEE
+get 77 of udp, room 4: -1, error 10042, length 0, value 0xEEEEEEEE
+set 77 of udp, 0 bytes: -1, error 10042
+set 77 of udp, 1 bytes: -1, error 10042
+set 77 of udp, 4 bytes: -1, error 10042
+get 77 of tcp6, room 1: -1, error 10042, length 0, value 0xEEEEEEEE
+get 77 of tcp6, room 4: -1, error 10042, length 0, value 0xEEEEEEEE
+set 77 of tcp6, 0 bytes: -1, error 10042
+set 77 of tcp6, 1 bytes: -1, error 10042
+set 77 of tcp6, 4 bytes: -1, error 10042
+get 77 of udp6, room 1: -1, error 10042, length 0, value 0xEEEEEEEE
+get 77 of udp6, room 4: -1, error 10042, length 0, value 0xEEEEEEEE
+set 77 of udp6, 0 bytes: -1, error 10042
+set 77 of udp6, 1 bytes: -1, error 10042
+set 77 of udp6, 4 bytes: -1, error 10042
+option SO_ no such, room -1: -1, error 10014, length -1, 0 bytes written
+option SO_ no such, room 0: -1, error 10014, length 0, 0 bytes written
+option SO_ no such, room 1: -1, error 10022, length 0, 0 bytes written
+option SO_ no such, room 2: -1, error 10022, length 0, 0 bytes written
+option SO_ no such, room 3: -1, error 10022, length 0, 0 bytes written
+option SO_ no such, room 4: -1, error 10022, length 0, 0 bytes written
+option SO_ no such, room 5: -1, error 10022, length 0, 0 bytes written
+option IP_ no such, room -1: -1, error 10014, length -1, 0 bytes written
+option IP_ no such, room 0: -1, error 10014, length 0, 0 bytes written
+option IP_ no such, room 1: -1, error 10042, length 0, 0 bytes written
+option IP_ no such, room 2: -1, error 10042, length 0, 0 bytes written
+option IP_ no such, room 3: -1, error 10042, length 0, 0 bytes written
+option IP_ no such, room 4: -1, error 10042, length 0, 0 bytes written
+option IP_ no such, room 5: -1, error 10042, length 0, 0 bytes written
+option TCP_ no such, room -1: -1, error 10014, length -1, 0 bytes written
+option TCP_ no such, room 0: -1, error 10014, length 0, 0 bytes written
+option TCP_ no such, room 1: -1, error 10042, length 0, 0 bytes written
+option TCP_ no such, room 2: -1, error 10042, length 0, 0 bytes written
+option TCP_ no such, room 3: -1, error 10042, length 0, 0 bytes written
+option TCP_ no such, room 4: -1, error 10042, length 0, 0 bytes written
+option TCP_ no such, room 5: -1, error 10042, length 0, 0 bytes written
+option no such level, room -1: -1, error 10014, length -1, 0 bytes written
+option no such level, room 0: -1, error 10014, length 0, 0 bytes written
+option no such level, room 1: -1, error 10022, length 0, 0 bytes written
+option no such level, room 2: -1, error 10022, length 0, 0 bytes written
+option no such level, room 3: -1, error 10022, length 0, 0 bytes written
+option no such level, room 4: -1, error 10022, length 0, 0 bytes written
+option no such level, room 5: -1, error 10022, length 0, 0 bytes written
+option SO_REUSEADDR, room -1: -1, error 10014, length -1, 0 bytes written
+option SO_REUSEADDR, room 0: -1, error 10014, length 0, 0 bytes written
+option SO_REUSEADDR, room 1: 0, error 0, length 1, 1 bytes written
+option SO_REUSEADDR, room 2: 0, error 0, length 1, 2 bytes written
+option SO_REUSEADDR, room 3: 0, error 0, length 1, 3 bytes written
+option SO_REUSEADDR, room 4: 0, error 0, length 4, 4 bytes written
+option SO_REUSEADDR, room 5: 0, error 0, length 4, 5 bytes written
+option SO_TYPE, room -1: -1, error 10014, length -1, 0 bytes written
+option SO_TYPE, room 0: -1, error 10014, length 0, 0 bytes written
+option SO_TYPE, room 1: -1, error 10014, length 1, 1 bytes written
+option SO_TYPE, room 2: -1, error 10014, length 2, 2 bytes written
+option SO_TYPE, room 3: -1, error 10014, length 3, 3 bytes written
+option SO_TYPE, room 4: 0, error 0, length 4, 4 bytes written
+option SO_TYPE, room 5: 0, error 0, length 4, 5 bytes written
+option SO_LINGER, room -1: -1, error 10014, length -1, 0 bytes written
+option SO_LINGER, room 0: -1, error 10014, length 0, 0 bytes written
+option SO_LINGER, room 1: -1, error 10014, length 1, 1 bytes written
+option SO_LINGER, room 2: -1, error 10014, length 2, 2 bytes written
+option SO_LINGER, room 3: -1, error 10014, length 3, 3 bytes written
+option SO_LINGER, room 4: 0, error 0, length 4, 4 bytes written
+option SO_LINGER, room 5: 0, error 0, length 4, 5 bytes written
+option TCP_NODELAY, room -1: -1, error 10014, length -1, 0 bytes written
+option TCP_NODELAY, room 0: -1, error 10014, length 0, 0 bytes written
+option TCP_NODELAY, room 1: 0, error 0, length 1, 1 bytes written
+option TCP_NODELAY, room 2: 0, error 0, length 1, 1 bytes written
+option TCP_NODELAY, room 3: 0, error 0, length 1, 1 bytes written
+option TCP_NODELAY, room 4: 0, error 0, length 1, 1 bytes written
+option TCP_NODELAY, room 5: 0, error 0, length 1, 1 bytes written
+option TCP_NODELAY of a datagram socket, room -1: -1, error 10014, length -1, 0 bytes written
+option TCP_NODELAY of a datagram socket, room 0: -1, error 10014, length 0, 0 bytes written
+option TCP_NODELAY of a datagram socket, room 1: -1, error 10022, length 0, 0 bytes written
+option TCP_NODELAY of a datagram socket, room 2: -1, error 10022, length 0, 0 bytes written
+option TCP_NODELAY of a datagram socket, room 3: -1, error 10022, length 0, 0 bytes written
+option TCP_NODELAY of a datagram socket, room 4: -1, error 10022, length 0, 0 bytes written
+option TCP_NODELAY of a datagram socket, room 5: -1, error 10022, length 0, 0 bytes written
+option IPV6_V6ONLY of an IPv4 socket, room -1: -1, error 10014, length -1, 0 bytes written
+option IPV6_V6ONLY of an IPv4 socket, room 0: -1, error 10014, length 0, 0 bytes written
+option IPV6_V6ONLY of an IPv4 socket, room 1: 0, error 0, length 1, 1 bytes written
+option IPV6_V6ONLY of an IPv4 socket, room 2: 0, error 0, length 1, 1 bytes written
+option IPV6_V6ONLY of an IPv4 socket, room 3: 0, error 0, length 1, 1 bytes written
+option IPV6_V6ONLY of an IPv4 socket, room 4: 0, error 0, length 1, 1 bytes written
+option IPV6_V6ONLY of an IPv4 socket, room 5: 0, error 0, length 1, 1 bytes written
+option IP_OPTIONS, room -1: -1, error 10014, length -1, 0 bytes written
+option IP_OPTIONS, room 0: -1, error 10014, length 0, 0 bytes written
+option IP_OPTIONS, room 1: 0, error 0, length 0, 0 bytes written
+option IP_OPTIONS, room 2: 0, error 0, length 0, 0 bytes written
+option IP_OPTIONS, room 3: 0, error 0, length 0, 0 bytes written
+option IP_OPTIONS, room 4: 0, error 0, length 0, 0 bytes written
+option IP_OPTIONS, room 5: 0, error 0, length 0, 0 bytes written
+option IP_HDRINCL, room -1: -1, error 10014, length -1, 0 bytes written
+option IP_HDRINCL, room 0: -1, error 10014, length 0, 0 bytes written
+option IP_HDRINCL, room 1: -1, error 10022, length 0, 0 bytes written
+option IP_HDRINCL, room 2: -1, error 10022, length 0, 0 bytes written
+option IP_HDRINCL, room 3: -1, error 10022, length 0, 0 bytes written
+option IP_HDRINCL, room 4: -1, error 10022, length 0, 0 bytes written
+option IP_HDRINCL, room 5: -1, error 10022, length 0, 0 bytes written
+option IP_TOS, room -1: -1, error 10014, length -1, 0 bytes written
+option IP_TOS, room 0: -1, error 10014, length 0, 0 bytes written
+option IP_TOS, room 1: 0, error 0, length 1, 1 bytes written
+option IP_TOS, room 2: 0, error 0, length 1, 1 bytes written
+option IP_TOS, room 3: 0, error 0, length 1, 1 bytes written
+option IP_TOS, room 4: 0, error 0, length 4, 4 bytes written
+option IP_TOS, room 5: 0, error 0, length 4, 4 bytes written
+option IP_MULTICAST_LOOP, room -1: -1, error 10014, length -1, 0 bytes written
+option IP_MULTICAST_LOOP, room 0: -1, error 10014, length 0, 0 bytes written
+option IP_MULTICAST_LOOP, room 1: 0, error 0, length 1, 1 bytes written
+option IP_MULTICAST_LOOP, room 2: 0, error 0, length 1, 1 bytes written
+option IP_MULTICAST_LOOP, room 3: 0, error 0, length 1, 1 bytes written
+option IP_MULTICAST_LOOP, room 4: 0, error 0, length 4, 4 bytes written
+option IP_MULTICAST_LOOP, room 5: 0, error 0, length 4, 4 bytes written
+option IP_DONTFRAGMENT, room -1: -1, error 10014, length -1, 0 bytes written
+option IP_DONTFRAGMENT, room 0: -1, error 10014, length 0, 0 bytes written
+option IP_DONTFRAGMENT, room 1: 0, error 0, length 1, 1 bytes written
+option IP_DONTFRAGMENT, room 2: 0, error 0, length 1, 1 bytes written
+option IP_DONTFRAGMENT, room 3: 0, error 0, length 1, 1 bytes written
+option IP_DONTFRAGMENT, room 4: 0, error 0, length 4, 4 bytes written
+option IP_DONTFRAGMENT, room 5: 0, error 0, length 4, 4 bytes written
+option IP_ADD_MEMBERSHIP, room -1: -1, error 10014, length -1, 0 bytes written
+option IP_ADD_MEMBERSHIP, room 0: -1, error 10014, length 0, 0 bytes written
+option IP_ADD_MEMBERSHIP, room 1: -1, error 10042, length 0, 0 bytes written
+option IP_ADD_MEMBERSHIP, room 2: -1, error 10042, length 0, 0 bytes written
+option IP_ADD_MEMBERSHIP, room 3: -1, error 10042, length 0, 0 bytes written
+option IP_ADD_MEMBERSHIP, room 4: -1, error 10042, length 0, 0 bytes written
+option IP_ADD_MEMBERSHIP, room 5: -1, error 10042, length 0, 0 bytes written
+option of no socket, room 4: -1, error 10038, length 4, 0 bytes written
+option into nowhere: error 10014
+option: its length 4
+option into NULL: error 10014
+option: its length 4
+option with a NULL length: error 10014
+option SO_REUSEADDR set to 1 in 1 bytes: 0, error 0, then 1
+option SO_REUSEADDR set to 256 in 4 bytes: 0, error 0, then 1
+option SO_REUSEADDR set to 1 in 0 bytes: 0, error 0, then 1
+option SO_RCVTIMEO set to 700 in 2 bytes: -1, error 10014, then 1
+option SO_TYPE set to 1 in 4 bytes: -1, error 10022, then 2
+option IP_TTL set to 9 in 1 bytes: 0, error 0, then 9
+option IP_TTL set to 9 in 4 bytes: 0, error 0, then 9
+option IP_TTL set to 256 in 4 bytes: -1, error 10022, then 9
+option IP_DONTFRAGMENT set to 1 in 4 bytes: 0, error 0, then 1
+option IP_HDRINCL set to 1 in 4 bytes: -1, error 10022, then -1
+option TCP_NODELAY set to 1 in 1 bytes: 0, error 0, then -255
+part options: exit code 0x0
+flags 0x8000, datagram: send: error 10045
+flags 0x8000, datagram: WSASend: error 10045
+flags 0x8000, datagram: recv: ok
+flags 0x8000, datagram: WSARecv: ok
+flags 0x8000, datagram: WSARecv: 8 bytes, flags then 0x0
+flags 0x8000, stream: send: ok
+flags 0x8000, stream: WSASend: ok
+flags 0x8000, stream: recv: ok
+flags 0x8000, stream: WSARecv: ok
+flags 0x8000, stream: WSARecv: 8 bytes, flags then 0x0
+flags 0x20, datagram: send: error 10045
+flags 0x20, datagram: WSASend: error 10045
+flags 0x20, datagram: recv: ok
+flags 0x20, datagram: WSARecv: ok
+flags 0x20, datagram: WSARecv: 8 bytes, flags then 0x0
+flags 0x20, stream: send: error 10045
+flags 0x20, stream: WSASend: error 10045
+flags 0x20, stream: recv: ok
+flags 0x20, stream: WSARecv: ok
+flags 0x20, stream: WSARecv: 8 bytes, flags then 0x0
+flags 0x2, datagram: send: error 10045
+flags 0x2, datagram: WSASend: error 10045
+flags 0x2, datagram: recv: ok
+flags 0x2, datagram: WSARecv: ok
+flags 0x2, datagram: WSARecv: 8 bytes, flags then 0x0
+flags 0x2, stream: send: error 10045
+flags 0x2, stream: WSASend: error 10045
+flags 0x2, stream: recv: ok
+flags 0x2, stream: WSARecv: ok
+flags 0x2, stream: WSARecv: 8 bytes, flags then 0x0
+flags 0x8, datagram: send: error 10045
+flags 0x8, datagram: WSASend: error 10045
+flags 0x8, datagram: recv: error 10045
+flags 0x8, datagram: WSARecv: error 10045
+flags 0x8, datagram: WSARecv: 0 bytes, flags then 0x0
+flags 0x8, stream: send: error 10045
+flags 0x8, stream: WSASend: error 10045
+flags 0x8, stream: recv: ok
+flags 0x8, stream: WSARecv: ok
+flags 0x8, stream: WSARecv: 8 bytes, flags then 0x0
+flags 0x10000, datagram: send: error 10045
+flags 0x10000, datagram: WSASend: error 10045
+flags 0x10000, datagram: recv: error 10045
+flags 0x10000, datagram: WSARecv: error 10045
+flags 0x10000, datagram: WSARecv: 0 bytes, flags then 0x10000
+flags 0x10000, stream: send: error 10045
+flags 0x10000, stream: WSASend: error 10045
+flags 0x10000, stream: recv: error 10045
+flags 0x10000, stream: WSARecv: error 10045
+flags 0x10000, stream: WSARecv: 0 bytes, flags then 0x10000
+flags 0x400, datagram: send: error 10045
+flags 0x400, datagram: WSASend: error 10045
+flags 0x400, datagram: recv: error 10045
+flags 0x400, datagram: WSARecv: error 10045
+flags 0x400, datagram: WSARecv: 0 bytes, flags then 0x400
+flags 0x400, stream: send: error 10045
+flags 0x400, stream: WSASend: error 10045
+flags 0x400, stream: recv: error 10045
+flags 0x400, stream: WSARecv: error 10045
+flags 0x400, stream: WSARecv: 0 bytes, flags then 0x400
+part flags: exit code 0x0
+cleanup: WSACleanup: 0
+cleanup: fewer handles than before it
+cleanup: the sockets' handles are closed
+cleanup: the receive's event is set, Internal 0xC000020D
+cleanup: send without WSAStartup: error 10093
+cleanup: closesocket without WSAStartup: error 10093
+cleanup: socket without WSAStartup: error 10093
+cleanup: send on a socket of the use before: error 10038
+cleanup: closesocket of it: error 10038
+part cleanup: exit code 0x0

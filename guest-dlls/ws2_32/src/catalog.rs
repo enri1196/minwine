@@ -2,19 +2,21 @@
 //! providers and the service classes; and the calls for what is not there,
 //! quality-of-service templates and Windows Sockets 1.1's blocking hooks.
 
-use core::mem::size_of;
-use nt_types::{Ptr, SPtr, narrow};
-
+use guest_common::field;
+use nt_types::Ptr;
 use nt_types::abi::{Guid, WsaBuf, WsaNamespaceInfo, WsaNamespaceInfoEx, WsaProtocolInfoW, WsaQuerySet};
-use winsock::catalog;
-use winsock::error::*;
-use winsock::namespace;
+use winsock::{catalog, namespace};
 
-use crate::{R, SOCKET_ERROR, fail, int, ptr, sock, started};
+use crate::error::*;
+use crate::handle::Socket;
+use crate::ptr::{GuestPtr, GuestSlice, Pod};
+use crate::sock::{self, Qos, WsaProtocolInfoA};
+use crate::started;
+use crate::text::{Place, Unit};
 
 /// The GUID at `at`; `None` for NULL.
-pub fn guid(at: u64) -> Option<Guid> {
-    (at != 0).then(|| ptr::GuestPtr::<Guid>::new(at).read())
+pub fn guid(at: GuestPtr<Guid>) -> Option<Guid> {
+    (!at.is_null()).then(|| at.read())
 }
 
 /// The most protocol numbers of a filter that are looked at; more than four
@@ -22,136 +24,126 @@ pub fn guid(at: u64) -> Option<Guid> {
 const MAX_FILTER: usize = 64;
 
 /// `WSAEnumProtocols`'s work: the protocols of the zero-terminated list at
-/// `filter` (NULL: all), each given to `put` with its place; their number.
-fn protocols(filter: u64, buffer: u64, len: u64, size: usize, put: impl Fn(u64, &WsaProtocolInfoW)) -> R<i32> {
-    started()?;
-    if len == 0 {
-        return Err(WSAEFAULT);
-    }
-    let mut wanted = [0i32; MAX_FILTER];
-    let mut n = 0;
-    if filter != 0 {
-        let list = ptr::GuestPtr::<i32>::new(filter);
-        while n < MAX_FILTER {
-            wanted[n] = list.add(n).read();
+/// `filter` (NULL: all), each as `of` makes it; their number.
+fn protocols<T: Pod>(
+    filter: GuestPtr<i32>,
+    buffer: GuestPtr<T>,
+    len: GuestPtr<u32>,
+    of: impl Fn(WsaProtocolInfoW) -> T,
+) -> i32 {
+    int(started().and_then(|()| {
+        if len.is_null() {
+            return Err(WSAEFAULT);
+        }
+        let mut wanted = [0i32; MAX_FILTER];
+        let mut n = 0;
+        while !filter.is_null() && n < MAX_FILTER {
+            wanted[n] = filter.add(n).read();
             if wanted[n] == 0 {
                 break;
             }
             n += 1;
         }
-    }
-    let filter = (filter != 0).then_some(&wanted[..n]);
-    let count = catalog::listed(filter).count();
-    let need = (count * size) as u32;
-    let room = ptr::read_u32(len);
-    ptr::write_u32(len, need);
-    if room < need || (buffer == 0 && need != 0) {
-        return Err(WSAENOBUFS);
-    }
-    for (i, (id, protocol)) in catalog::listed(filter).enumerate() {
-        put(buffer + (i * size) as u64, &catalog::info(protocol, id, 0));
-    }
-    Ok(count as i32)
+        let filter = (!filter.is_null()).then_some(&wanted[..n]);
+        let count = catalog::listed(filter).count();
+        let need = (count * size_of::<T>()) as u32;
+        let room = len.read();
+        len.write(need);
+        if room < need || (buffer.is_null() && need != 0) {
+            return Err(WSAENOBUFS);
+        }
+        for (i, (id, protocol)) in catalog::listed(filter).enumerate() {
+            buffer.add(i).write(of(catalog::info(protocol, id, 0)));
+        }
+        Ok(count as i32)
+    }))
 }
 
 /// `int WSAEnumProtocolsW(LPINT lpiProtocols, LPWSAPROTOCOL_INFOW
 /// lpProtocolBuffer, LPDWORD lpdwBufferLength)`: the four protocols a socket
 /// can have here. The length needed is always written back (Learn).
-pub extern "system" fn WSAEnumProtocolsW(filter: Ptr, buffer: Ptr, len: Ptr) -> i32 {
-    let (filter, buffer, len) = (nt_types::wide(filter), nt_types::wide(buffer), nt_types::wide(len));
-    int(protocols(filter, buffer, len, size_of::<WsaProtocolInfoW>(), |at, w| {
-        ptr::GuestPtr::<WsaProtocolInfoW>::new(at).write(*w);
-    }))
+pub extern "system" fn WSAEnumProtocolsW(
+    filter: GuestPtr<i32>,
+    buffer: GuestPtr<WsaProtocolInfoW>,
+    len: GuestPtr<u32>,
+) -> i32 {
+    protocols(filter, buffer, len, |w| w)
 }
 
-pub extern "system" fn WSAEnumProtocolsA(filter: Ptr, buffer: Ptr, len: Ptr) -> i32 {
-    let (filter, buffer, len) = (nt_types::wide(filter), nt_types::wide(buffer), nt_types::wide(len));
-    int(protocols(filter, buffer, len, catalog::INFO_A_SIZE, |at, w| ptr::write_out(at, &catalog::narrow(w))))
+pub extern "system" fn WSAEnumProtocolsA(
+    filter: GuestPtr<i32>,
+    buffer: GuestPtr<WsaProtocolInfoA>,
+    len: GuestPtr<u32>,
+) -> i32 {
+    protocols(filter, buffer, len, |w| WsaProtocolInfoA(catalog::narrow(&w)))
 }
 
-/// `WSAEnumNameSpaceProviders`'s work: the DNS provider as one structure of
-/// `size` bytes, its name behind it (Learn). Too little room is `WSAEFAULT`
-/// with the length needed.
-fn providers(len: u64, buffer: u64, size: usize, wide: bool, put: impl Fn(WsaNamespaceInfo)) -> i32 {
-    int((|| {
-        started()?;
-        if len == 0 {
+/// `WSAEnumNameSpaceProviders`'s work: the DNS provider as one structure that
+/// `of` makes, its name behind it in `T`'s characters (Learn). Too little room
+/// is `WSAEFAULT` with the length needed.
+fn providers<T: Unit, S: Pod>(len: GuestPtr<u32>, buffer: GuestPtr<S>, of: impl Fn(WsaNamespaceInfo) -> S) -> i32 {
+    int(started().and_then(|()| {
+        if len.is_null() {
             return Err(WSAEFAULT);
         }
         let name = namespace::PROVIDER_NAME;
-        let need = size + if wide { 2 } else { 1 } * (name.len() + 1);
-        let room = ptr::read_u32(len) as usize;
-        if buffer == 0 || room < need {
-            ptr::write_u32(len, need as u32);
+        let name_at = size_of::<S>();
+        let need = name_at + (T::count(name) + 1) * size_of::<T>();
+        if buffer.is_null() || (len.read() as usize) < need {
+            len.write(need as u32);
             return Err(WSAEFAULT);
         }
-        let at = buffer + size as u64;
-        write_text(at, name, wide);
-        put(WsaNamespaceInfo {
+        let place = Place::here(GuestSlice::new(buffer.cast(), need));
+        place.put_text::<T>(name_at, name);
+        buffer.write(of(WsaNamespaceInfo {
             provider: namespace::PROVIDER,
             name_space: namespace::NS_DNS,
             active: 1,
             version: 0,
-            identifier: narrow(at),
-        });
+            identifier: place.pointer(name_at),
+        }));
         Ok(1)
-    })())
-}
-
-/// `s` and its NUL at `at`, in UTF-16 or in bytes.
-pub fn write_text(at: u64, s: &str, wide: bool) {
-    if wide {
-        let to = ptr::GuestPtr::<u16>::new(at);
-        for (i, u) in s.encode_utf16().chain([0]).enumerate() {
-            to.add(i).write(u);
-        }
-    } else {
-        ptr::write_out(at, s.as_bytes());
-        ptr::GuestPtr::<u8>::new(at).add(s.len()).write(0);
-    }
-}
-
-fn plain_providers(len: Ptr, buffer: Ptr, wide: bool) -> i32 {
-    let buffer = nt_types::wide(buffer);
-    providers(nt_types::wide(len), buffer, size_of::<WsaNamespaceInfo>(), wide, |info| {
-        ptr::GuestPtr::<WsaNamespaceInfo>::new(buffer).write(info);
-    })
+    }))
 }
 
 /// The provider has no provider-specific blob; Learn: only NS_EMAIL's has.
-fn extended_providers(len: Ptr, buffer: Ptr, wide: bool) -> i32 {
-    let buffer = nt_types::wide(buffer);
-    providers(nt_types::wide(len), buffer, size_of::<WsaNamespaceInfoEx>(), wide, |info| {
-        ptr::GuestPtr::<WsaNamespaceInfoEx>::new(buffer)
-            .write(WsaNamespaceInfoEx { info, ..WsaNamespaceInfoEx::default() });
-    })
+fn extended(info: WsaNamespaceInfo) -> WsaNamespaceInfoEx {
+    WsaNamespaceInfoEx { info, ..WsaNamespaceInfoEx::default() }
 }
 
 /// `INT WSAEnumNameSpaceProvidersW(LPDWORD lpdwBufferLength,
 /// LPWSANAMESPACE_INFOW lpnspBuffer)`.
-pub extern "system" fn WSAEnumNameSpaceProvidersW(len: Ptr, buffer: Ptr) -> i32 {
-    plain_providers(len, buffer, true)
+pub extern "system" fn WSAEnumNameSpaceProvidersW(len: GuestPtr<u32>, buffer: GuestPtr<WsaNamespaceInfo>) -> i32 {
+    providers::<u16, _>(len, buffer, |info| info)
 }
 
-pub extern "system" fn WSAEnumNameSpaceProvidersA(len: Ptr, buffer: Ptr) -> i32 {
-    plain_providers(len, buffer, false)
+pub extern "system" fn WSAEnumNameSpaceProvidersA(len: GuestPtr<u32>, buffer: GuestPtr<WsaNamespaceInfo>) -> i32 {
+    providers::<u8, _>(len, buffer, |info| info)
 }
 
-pub extern "system" fn WSAEnumNameSpaceProvidersExW(len: Ptr, buffer: Ptr) -> i32 {
-    extended_providers(len, buffer, true)
+pub extern "system" fn WSAEnumNameSpaceProvidersExW(len: GuestPtr<u32>, buffer: GuestPtr<WsaNamespaceInfoEx>) -> i32 {
+    providers::<u16, _>(len, buffer, extended)
 }
 
-pub extern "system" fn WSAEnumNameSpaceProvidersExA(len: Ptr, buffer: Ptr) -> i32 {
-    extended_providers(len, buffer, false)
+pub extern "system" fn WSAEnumNameSpaceProvidersExA(len: GuestPtr<u32>, buffer: GuestPtr<WsaNamespaceInfoEx>) -> i32 {
+    providers::<u8, _>(len, buffer, extended)
 }
+
+/// A `WSASERVICECLASSINFO`, which no call here looks into.
+pub struct ServiceClassInfo;
 
 /// `WSAGetServiceClassInfoA` and `W(lpProviderId, lpServiceClassId,
 /// lpdwBufSize, lpServiceClassInfo)`: the DNS provider keeps no service
 /// classes, which is Learn's `WSAEOPNOTSUPP`; a NULL argument or another
 /// provider is `WSAEINVAL`.
-pub extern "system" fn service_class_info(provider: Ptr, class: Ptr, size: Ptr, info: Ptr) -> i32 {
+pub extern "system" fn service_class_info(
+    provider: GuestPtr<Guid>,
+    class: GuestPtr<Guid>,
+    size: GuestPtr<u32>,
+    info: GuestPtr<ServiceClassInfo>,
+) -> i32 {
     int(started().and_then(|()| {
-        if [class, size, info].contains(&0) || guid(nt_types::wide(provider)) != Some(namespace::PROVIDER) {
+        if class.is_null() || size.is_null() || info.is_null() || guid(provider) != Some(namespace::PROVIDER) {
             return Err(WSAEINVAL);
         }
         Err(WSAEOPNOTSUPP)
@@ -160,87 +152,80 @@ pub extern "system" fn service_class_info(provider: Ptr, class: Ptr, size: Ptr, 
 
 /// `WSAGetServiceClassNameByClassIdA` and `W(lpServiceClassId,
 /// lpszServiceClassName, lpdwBufferLength)`: as [`service_class_info`].
-pub extern "system" fn service_class_name(class: Ptr, _name: Ptr, len: Ptr) -> i32 {
-    int(started().and(Err(if class == 0 || len == 0 { WSA_INVALID_PARAMETER } else { WSAEOPNOTSUPP })))
+pub extern "system" fn service_class_name(class: GuestPtr<Guid>, _name: Ptr, len: GuestPtr<u32>) -> i32 {
+    let missing = class.is_null() || len.is_null();
+    int(started().and(Err(if missing { WSA_INVALID_PARAMETER } else { WSAEOPNOTSUPP })))
 }
 
 /// `WSAInstallServiceClassA` and `W(lpServiceClassInfo)`: no provider here
 /// stores one, which is Learn's `WSAEOPNOTSUPP`.
-pub extern "system" fn install_service_class(info: Ptr) -> i32 {
-    int(started().and(Err(if info == 0 { WSAEINVAL } else { WSAEOPNOTSUPP })))
+pub extern "system" fn install_service_class(info: GuestPtr<ServiceClassInfo>) -> i32 {
+    int(started().and(Err(if info.is_null() { WSAEINVAL } else { WSAEOPNOTSUPP })))
 }
 
 /// `WSARemoveServiceClass(lpServiceClassId)`: none is installed, so none is
 /// found (`WSATYPE_NOT_FOUND`, Learn).
-pub extern "system" fn WSARemoveServiceClass(class: Ptr) -> i32 {
-    int(started().and(Err(if class == 0 { WSAEINVAL } else { WSATYPE_NOT_FOUND })))
+pub extern "system" fn WSARemoveServiceClass(class: GuestPtr<Guid>) -> i32 {
+    int(started().and(Err(if class.is_null() { WSAEINVAL } else { WSATYPE_NOT_FOUND })))
+}
+
+/// The error of a registration in `name_space`: DNS takes none, and nothing else
+/// is there (native run B12).
+pub fn unregistered(name_space: u32, provider: Option<Guid>) -> WsaError {
+    match namespace::select(name_space, provider).map_err(WsaError::from) {
+        Ok(()) => ERROR_NOT_SUPPORTED,
+        Err(WSASERVICE_NOT_FOUND) => WSANO_DATA,
+        Err(e) => e,
+    }
 }
 
 /// `WSASetServiceA` and `W(lpqsRegInfo, essOperation, dwControlFlags)`: DNS
 /// takes no registration. Learn calls the operation a "NOP for the DNS
-/// namespace"; minwine says `WSAEOPNOTSUPP` instead of a success that
-/// publishes nothing. A service to remove is not there
-/// (`WSASERVICE_NOT_FOUND`, Learn).
-pub extern "system" fn set_service(info: Ptr, operation: u32, _flags: u32) -> i32 {
+/// namespace"; Windows refuses it.
+pub extern "system" fn set_service(info: GuestPtr<WsaQuerySet>, operation: u32, _flags: u32) -> i32 {
     /// `RNRSERVICE_REGISTER`, `RNRSERVICE_DEREGISTER`, `RNRSERVICE_DELETE`.
-    const REGISTER: u32 = 0;
     const DELETE: u32 = 2;
     int(started().and_then(|()| {
-        let info = nt_types::wide(info);
-        if info == 0 || operation > DELETE {
+        if info.is_null() {
+            return Err(WSAEFAULT);
+        }
+        if operation > DELETE {
             return Err(WSAEINVAL);
         }
-        let q = ptr::GuestPtr::<WsaQuerySet>::new(info).read();
-        if q.size as usize != size_of::<WsaQuerySet>() || q.instance_name == 0 || q.class_id == 0 {
-            return Err(WSAEINVAL);
-        }
+        let q = info.read();
         // Learn: with a provider named, the name space is ignored.
-        match guid(nt_types::wide(q.provider)) {
-            Some(p) => namespace::select(namespace::NS_ALL, Some(p))?,
-            None => namespace::select(q.name_space, None)?,
-        }
-        Err(if operation == REGISTER { WSAEOPNOTSUPP } else { WSASERVICE_NOT_FOUND })
+        let provider = guid(GuestPtr::new(nt_types::wide(q.provider)));
+        Err(unregistered(if provider.is_some() { namespace::NS_ALL } else { q.name_space }, provider))
     }))
 }
 
 /// `WSAUnadvertiseProvider(puuidProviderId)`: no provider can be advertised
-/// here (`WSAAdvertiseProvider` is absent), so any is `WSAEINVAL`, the one
-/// error Learn gives.
-pub extern "system" fn WSAUnadvertiseProvider(_provider: Ptr) -> i32 {
-    fail(WSAEINVAL);
-    SOCKET_ERROR
+/// here (`WSAAdvertiseProvider` is absent), so there is none (the error is of
+/// native run B11).
+pub extern "system" fn WSAUnadvertiseProvider(_provider: GuestPtr<Guid>) -> i32 {
+    int(Err(WSASERVICE_NOT_FOUND))
 }
 
 /// `BOOL WSAGetQOSByName(SOCKET s, LPWSABUF lpQOSName, LPQOS lpQOS)`: there
 /// are no templates. Asking for their names (an empty string in the buffer)
 /// gives the list of none; a name is `WSAEINVAL` (inferred: Learn has no
 /// error for a name that is not there).
-pub extern "system" fn WSAGetQOSByName(s: SPtr, name: Ptr, qos: Ptr) -> i32 {
-    let r = (|| {
-        started()?;
-        sock::info(nt_types::wide_s(s))?;
-        let name = nt_types::wide(name);
-        if name == 0 {
+pub extern "system" fn WSAGetQOSByName(s: Socket, name: GuestPtr<WsaBuf>, qos: GuestPtr<Qos>) -> i32 {
+    boolean(started().and_then(|()| {
+        sock::info(s)?;
+        if name.is_null() {
             return Err(WSAEFAULT);
         }
-        let b = ptr::GuestPtr::<WsaBuf>::new(name).read();
-        if b.buf == 0 || b.len == 0 {
+        let text = GuestPtr::<u8>::new(nt_types::wide(field!(name, WsaBuf.buf).read()));
+        if text.is_null() || field!(name, WsaBuf.len).read() == 0 {
             return Err(WSAEFAULT);
         }
-        let text = ptr::GuestPtr::<u8>::new(nt_types::wide(b.buf));
         if text.read() == 0 {
             // The zero-length name that ends the list is there already.
             return Ok(());
         }
-        Err(if qos == 0 { WSAEFAULT } else { WSAEINVAL })
-    })();
-    match r {
-        Ok(()) => 1,
-        Err(e) => {
-            fail(e);
-            0
-        }
-    }
+        Err(if qos.is_null() { WSAEFAULT } else { WSAEINVAL })
+    }))
 }
 
 /// `WSAIsBlocking()`: Windows Sockets 2 has no blocking hooks (Learn), so
@@ -255,7 +240,9 @@ pub extern "system" fn removed_call() -> i32 {
     int(started().and(Err(WSAEOPNOTSUPP)))
 }
 
-/// `WSASetBlockingHook(lpBlockFunc)`: as [`removed_call`], NULL.
-pub extern "system" fn WSASetBlockingHook(_hook: Ptr) -> u64 {
-    crate::pointer(started().and(Err(WSAEOPNOTSUPP)))
+/// `FARPROC WSASetBlockingHook(FARPROC lpBlockFunc)`: as [`removed_call`],
+/// NULL.
+pub extern "system" fn WSASetBlockingHook(_hook: Ptr) -> Ptr {
+    int(started().and(Err(WSAEOPNOTSUPP)));
+    0
 }

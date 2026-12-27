@@ -4,7 +4,12 @@
 //! Windows reads `drivers\etc\protocol` and `drivers\etc\services`;
 //! minwine's prefix has neither file, so the entries are compiled in. The
 //! numbers are IANA's. Which entries and aliases a Windows installation
-//! lists, and in what order, is inferred until a native run lists them.
+//! lists, and in what order, is inferred until a native run lists them. The names
+//! of the ports below 200 are those that native runs B15 and B16 met; that the
+//! four they added are of TCP is inferred.
+
+use crate::error::{WSAHOST_NOT_FOUND, WSATYPE_NOT_FOUND};
+use crate::proto::{SOCK_DGRAM, SOCK_STREAM};
 
 /// The bytes of a `protoent` or `servent`, its alias list and its strings.
 pub const ENTRY_SIZE: usize = 256;
@@ -64,6 +69,44 @@ pub fn service_by_name(name: &[u8], proto: Option<&[u8]>) -> Option<&'static Ser
 /// `getservbyport`'s entry: the first at `port` (host order) over `proto`.
 pub fn service_by_port(port: u16, proto: Option<&[u8]>) -> Option<&'static Service> {
     SERVICES.iter().find(|e| over(e, proto) && e.port == port)
+}
+
+/// The port `getaddrinfo` takes `text` for, and the type of socket that goes with
+/// it, for the hint `ty` (0 for any; native runs B9 and B10). A number is one as
+/// `strtoul` reads it, cut to 16 bits, and nothing is port 0; a name is looked up
+/// over the type's protocol, and gives a hint of 0 its type if it is a service of
+/// one alone. With `numeric` (`AI_NUMERICSERV`) no name is looked up.
+pub fn service(text: &[u8], ty: i32, numeric: bool) -> Result<(u16, i32), u32> {
+    if let Some(port) = port_number(text) {
+        return Ok((port, ty));
+    }
+    if numeric {
+        return Err(WSAHOST_NOT_FOUND);
+    }
+    let over = |proto: &[u8]| service_by_name(text, Some(proto)).map(|e| e.port);
+    let (tcp, udp) = (over(b"tcp"), over(b"udp"));
+    let found = match (ty, tcp, udp) {
+        (0, Some(port), None) => Some((port, SOCK_STREAM)),
+        (0, None, Some(port)) => Some((port, SOCK_DGRAM)),
+        (SOCK_STREAM, port, _) | (SOCK_DGRAM, _, port) => port.map(|port| (port, ty)),
+        _ => tcp.or(udp).map(|port| (port, ty)),
+    };
+    found.ok_or(WSATYPE_NOT_FOUND)
+}
+
+fn port_number(text: &[u8]) -> Option<u16> {
+    let start = text.iter().position(|c| !matches!(c, b' ' | 9..=13)).unwrap_or(0);
+    let (minus, digits) = match &text[start..] {
+        [b'-', rest @ ..] => (true, rest),
+        [b'+', rest @ ..] => (false, rest),
+        rest => (false, rest),
+    };
+    if digits.is_empty() && !text.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let n = digits.iter().try_fold(0u32, |n, c| n.checked_mul(10)?.checked_add(u32::from(c - b'0')));
+    // `ULONG_MAX` for one too large, whatever its sign.
+    Some(n.map_or(u32::MAX, |n| if minus { n.wrapping_neg() } else { n }) as u16)
 }
 
 pub static PROTOCOLS: &[Protocol] = &[
@@ -131,6 +174,7 @@ pub static SERVICES: &[Service] = &[
     s("sunrpc", 111, "udp", &["rpcbind", "portmap"]),
     s("auth", 113, "tcp", &["ident", "tap"]),
     s("uucp-path", 117, "tcp", &[]),
+    s("sqlserv", 118, "tcp", &[]),
     s("nntp", 119, "tcp", &["usenet"]),
     s("ntp", 123, "udp", &[]),
     s("epmap", 135, "tcp", &["loc-srv"]),
@@ -140,6 +184,9 @@ pub static SERVICES: &[Service] = &[
     s("netbios-dgm", 138, "udp", &["nbdatagram"]),
     s("netbios-ssn", 139, "tcp", &["nbsession"]),
     s("imap", 143, "tcp", &["imap4"]),
+    s("sql-net", 150, "tcp", &[]),
+    s("sqlsrv", 156, "tcp", &[]),
+    s("pcmail-srv", 158, "tcp", &[]),
     s("snmp", 161, "udp", &[]),
     s("snmptrap", 162, "udp", &["snmp-trap"]),
     s("print-srv", 170, "tcp", &[]),
@@ -211,6 +258,29 @@ pub static SERVICES: &[Service] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Native runs B9 and B10.
+    #[test]
+    fn a_service_is_a_port_and_a_type() {
+        const NONE: Result<(u16, i32), u32> = Err(WSATYPE_NOT_FOUND);
+        let any = |text: &str| service(text.as_bytes(), 0, false);
+        for (text, port) in
+            [("", 0), ("80", 80), (" 80", 80), ("080", 80), ("+80", 80), ("0", 0), ("70000", 4464), ("-1", 65535)]
+        {
+            assert_eq!(any(text), Ok((port, 0)), "{text:?}");
+            assert_eq!(service(text.as_bytes(), SOCK_STREAM, true), Ok((port, SOCK_STREAM)), "{text:?}");
+        }
+        for text in ["nosuchservice", "80 ", "0x50", "80x", " ", "+", "-", "8 0"] {
+            assert_eq!(any(text), NONE, "{text:?}");
+        }
+        assert_eq!(any("99999999999"), Ok((65535, 0)));
+        assert_eq!(service(b"http", SOCK_STREAM, true), Err(WSAHOST_NOT_FOUND));
+        // A service of TCP, of UDP and of both, for each hint; 3 is `SOCK_RAW`.
+        let each = |text: &str| [0, 1, 2, 3].map(|ty| service(text.as_bytes(), ty, false));
+        assert_eq!(each("HTTP"), [Ok((80, 1)), Ok((80, 1)), NONE, Ok((80, 3))]);
+        assert_eq!(each("tftp"), [Ok((69, 2)), NONE, Ok((69, 2)), Ok((69, 3))]);
+        assert_eq!(each("domain"), [Ok((53, 0)), Ok((53, 1)), Ok((53, 2)), Ok((53, 3))]);
+    }
 
     #[test]
     fn protocols_are_found_by_name_alias_and_number() {

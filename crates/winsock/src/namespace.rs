@@ -30,8 +30,9 @@ pub const PROVIDER: Guid =
 pub const PROVIDER_NAME: &str = "DNS by the host's resolver";
 
 /// Whether the DNS provider takes a request for `name_space` and, if one is
-/// named, `provider`. A name space or a provider that is not installed is
-/// `WSASERVICE_NOT_FOUND`; the two peer-to-peer ones are `WSAEINVAL`, their
+/// named, `provider`. A name space that is not installed is
+/// `WSASERVICE_NOT_FOUND`, a provider that is not is `WSAEINVAL` (native run
+/// B12); the two peer-to-peer ones are `WSAEINVAL`, their
 /// service not operating (Learn, `GetAddrInfoEx`).
 pub fn select(name_space: u32, provider: Option<Guid>) -> Result<(), u32> {
     match name_space {
@@ -39,7 +40,7 @@ pub fn select(name_space: u32, provider: Option<Guid>) -> Result<(), u32> {
         NS_PNRPNAME | NS_PNRPCLOUD => return Err(WSAEINVAL),
         _ => return Err(WSASERVICE_NOT_FOUND),
     }
-    if provider.is_some_and(|p| p != PROVIDER) { Err(WSASERVICE_NOT_FOUND) } else { Ok(()) }
+    if provider.is_some_and(|p| p != PROVIDER) { Err(WSAEINVAL) } else { Ok(()) }
 }
 
 /// A service class of `svcguid.h` that a DNS query can answer.
@@ -56,11 +57,12 @@ pub enum Class {
     Port { udp: bool, port: u16 },
 }
 
-/// The class `g` names; `None` for one no DNS query answers, among them the
-/// record queries (`SVCID_DNS`), whose answer is a blob.
+/// The class `g` names. One that is nobody's is answered as a host's name is
+/// (native run B12). `None` for those of `svcguid.h` that no query here answers,
+/// among them the record queries (`SVCID_DNS`), whose answer is a blob.
 pub fn class(g: &Guid) -> Option<Class> {
     if (g.data2, g.data3, g.data4) != (0, 0, [0xC0, 0, 0, 0, 0, 0, 0, 0x46]) {
-        return None;
+        return Some(Class::HostByName);
     }
     let port = g.data1 as u16;
     match (g.data1 >> 16, port) {
@@ -108,7 +110,7 @@ mod tests {
     fn only_dns_is_installed() {
         assert_eq!(select(NS_ALL, None), Ok(()));
         assert_eq!(select(NS_DNS, Some(PROVIDER)), Ok(()));
-        assert_eq!(select(NS_DNS, Some(svc(1))), Err(WSASERVICE_NOT_FOUND));
+        assert_eq!(select(NS_DNS, Some(svc(1))), Err(WSAEINVAL));
         // NS_BTH and NS_NLA: no Bluetooth, no network location service.
         assert_eq!(select(16, None), Err(WSASERVICE_NOT_FOUND));
         assert_eq!(select(15, None), Err(WSASERVICE_NOT_FOUND));
@@ -124,10 +126,10 @@ mod tests {
         assert_eq!(class(&svc(0x2A803)), Some(Class::HostByName));
         assert_eq!(class(&svc(0x9_0050)), Some(Class::Port { udp: false, port: 80 }));
         assert_eq!(class(&svc(0xA_0035)), Some(Class::Port { udp: true, port: 53 }));
-        // SVCID_NETWARE, a record query, and a foreign GUID.
+        // SVCID_NETWARE, a record query, and foreign GUIDs.
         assert_eq!(class(&svc(0xB_0001)), None);
-        assert_eq!(class(&Guid { data3: 1, ..svc(0x9_0035) }), None);
-        assert_eq!(class(&PROVIDER), None);
+        assert_eq!(class(&Guid { data3: 1, ..svc(0x9_0035) }), Some(Class::HostByName));
+        assert_eq!(class(&PROVIDER), Some(Class::HostByName));
     }
 
     #[test]

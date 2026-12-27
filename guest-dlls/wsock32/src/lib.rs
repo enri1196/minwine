@@ -2,14 +2,11 @@
 //! War (2018) imports by ordinal. Its functions forward to ws2_32's
 //! (`exports.def`), except `getsockopt`, `setsockopt`, `recv` and
 //! `recvfrom`, which are wsock32's own code on Windows (native run
-//! 48735496584, D806). What Windows' `recv` and `recvfrom` do beyond
-//! ws2_32's is not observed; minwine's call ws2_32's unchanged. For
-//! `getsockopt` and `setsockopt`, a program built
-//! with `winsock.h` passes the Windows Sockets 1.1 numbers of the
+//! 48735496584, D806). `recv` and `recvfrom` answer as ws2_32's do. For
+//! `getsockopt` and `setsockopt`, a program built with `winsock.h` passes the Windows Sockets 1.1 numbers of the
 //! `IPPROTO_IP` options, which differ from `ws2ipdef.h`'s that ws2_32
 //! takes (both are the Windows SDK's header constants). These two map the
-//! number and call ws2_32's. That Windows' wsock32 maps them so is
-//! inferred from the two headers, not observed.
+//! number and call ws2_32's, as Windows' wsock32 does (L1).
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -74,7 +71,8 @@ pub extern "system" fn setsockopt_1_1(s: Socket, level: i32, name: i32, val: Gue
     ws2::setsockopt(s, level, ws2_option(level, name), val, len)
 }
 
-/// `int recv(SOCKET s, char *buf, int len, int flags)`: ws2_32's (D806).
+/// `int recv(SOCKET s, char *buf, int len, int flags)`: ws2_32's (D806), which
+/// takes `MSG_PARTIAL` too (native run B4, D1441).
 pub extern "system" fn recv_1_1(s: Socket, buf: GuestPtr<u8>, len: i32, flags: i32) -> i32 {
     ws2::recv(s, buf, len, flags)
 }

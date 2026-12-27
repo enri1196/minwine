@@ -69,10 +69,11 @@ static void network(void) {
     // The reply structure is 28 bytes on x86: this buffer is long enough.
     SetLastError(0);
     DWORD n = IcmpSendEcho(h, 0x0100007F, "ping", 4, NULL, reply, sizeof reply, 1);
-    BOOL room = n || GetLastError() != ERROR_INSUFFICIENT_BUFFER;
-    n = IcmpSendEcho(h, 0x0100007F, "ping", 4, NULL, reply, sizeof reply - 9, 1);
+    BOOL room = n || GetLastError() != IP_GENERAL_FAILURE;
+    // Without the data's 4 bytes it is not (native run L1, D1442).
+    n = IcmpSendEcho(h, 0x0100007F, "ping", 4, NULL, reply, sizeof(ICMP_ECHO_REPLY), 1);
     check("iphlpapi.icmp", sizeof(ICMP_ECHO_REPLY) == 28 && h != INVALID_HANDLE_VALUE && room && !n &&
-                               GetLastError() == ERROR_INSUFFICIENT_BUFFER && IcmpCloseHandle(h));
+                               GetLastError() == IP_GENERAL_FAILURE && IcmpCloseHandle(h));
 }
 
 static void processes(void) {

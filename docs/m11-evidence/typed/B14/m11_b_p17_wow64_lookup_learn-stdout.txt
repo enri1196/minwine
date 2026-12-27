@@ -1,0 +1,89 @@
+before: ok
+before-query: ok
+startup: ok
+host-short: ok
+host-null: ok
+pton-null: ok
+pton-wide: ok
+observe provider-0: 37 1 0 E-mail Naming Shim Provider
+observe provider-1: 12 1 0 Tcpip
+observe provider-2: 15 1 0 @%SystemRoot%\system32\nlasvc.dll,-1000
+observe provider-3: 16 1 0 Bluetooth Namespace
+observe provider-4: 32 1 0 NTDS
+providers-ex: ok
+providers-ex-size: ok
+providers-ex-a: ok
+providers-a: ok
+providers-size: ok
+providers-w: ok
+providers-null: ok
+no-names: ok
+no-name-space: ok
+name-space: ok
+provider: ok
+provider-dns: ok
+canonical: ok
+hints: ok
+family: ok
+ansi: ok
+ansi-timeout: ok
+own: ok
+localmachine: ok
+limited: FAIL
+limit-negative: ok
+routine: ok
+routine-ran: ok
+routine-result: ok
+cancel-late: ok
+cancel-none: ok
+failing: ok
+routine-and-event: ok
+routine-alone: ok
+cancel-event: ok
+cancel: ok
+overlapped-null: ok
+set-addr: ok
+set-addr-a: ok
+set-addr-null: ok
+set-service: ok
+set-service-a: ok
+set-service-size: ok
+set-service-null: ok
+class-info: ok
+class-info-a: ok
+observe class-name: exception 0xe06d7363
+observe install-class: exception 0xe06d7363
+install-class-a: ok
+observe remove-class: exception 0xe06d7363
+unadvertise: ok
+begin: ok
+next-short: ok
+next: ok
+next-name: ok
+next-class: ok
+next-address: ok
+next-local: ok
+no-more: ok
+ioctl: ok
+end: ok
+end-twice: ok
+next-ended: ok
+port: ok
+port-next: ok
+port-remote: ok
+flush: ok
+flushed: ok
+own: ok
+own-name: ok
+reverse: ok
+reverse-name: ok
+ansi: ok
+ansi-next: ok
+no-class: ok
+strange-class: ok
+strange-space: ok
+containers: ok
+query-size: ok
+query-null: ok
+cleanup: ok
+failures: 1
