@@ -110,7 +110,7 @@ struct Selections {
 
 impl Selections {
     fn find(&self, s: Socket) -> Result<usize, usize> {
-        self.sockets.binary_search_by_key(&s.wide(), |(s, _)| s.wide())
+        self.sockets.binary_search_by_key(&s, |(s, _)| *s)
     }
 
     fn target(&self, s: Socket) -> Option<Target> {
@@ -151,13 +151,18 @@ static SELECTIONS: RwLock<Option<Selections>> = RwLock::new(None);
 /// Run `f` on the selections, the worker thread behind them.
 fn with_selections<T>(f: impl FnOnce(&mut Selections) -> R<T>) -> R<T> {
     if SELECTIONS.read().is_none() {
-        // Outside the lock: these take the loader's.
+        // Outside the lock: these take others, the loader's too.
         kernel::pin();
+        let event = kernel::event(EventKind::Auto).map_err(|_| WSAENOBUFS)?;
+        kernel::thread(selector, event.handle().wide()).ok_or(WSAENOBUFS)?;
         let mut selections = SELECTIONS.write();
         if selections.is_none() {
-            let event = kernel::event(EventKind::Auto).map_err(|_| WSAENOBUFS)?;
-            kernel::thread(selector, event.handle().wide()).ok_or(WSAENOBUFS)?;
             *selections = Some(Selections { event, sockets: Vec::new_in(ProcessHeap::new()) });
+        } else {
+            drop(selections);
+            // Another thread was faster: this worker finds that the event is
+            // not the selections', and ends with it.
+            im::NtSetEvent(event.into_handle(), GuestPtr::null());
         }
     }
     f(SELECTIONS.write().as_mut().ok_or(WSAENOBUFS)?)
@@ -168,13 +173,17 @@ fn with_selections<T>(f: impl FnOnce(&mut Selections) -> R<T>) -> R<T> {
 extern "system" fn selector(event: Ptr) -> u32 {
     let event = Handle::from_wide(nt_types::wide(event));
     while im::WaitForSingleObject(event, kernel::INFINITE) == kernel::WAIT_OBJECT_0 {
+        if SELECTIONS.read().as_ref().is_none_or(|s| s.event.handle() != event) {
+            drop(Owned::new(event));
+            break;
+        }
         // By number, not by place: the list may change between two sockets.
-        let mut next = 0u64;
+        let mut last = None;
         loop {
             let (s, to, record) = {
                 let selections = SELECTIONS.read();
                 let Some(list) = selections.as_ref().map(|s| &s.sockets) else { break };
-                let i = list.partition_point(|(s, _)| s.wide() < next);
+                let i = list.partition_point(|(s, _)| Some(*s) <= last);
                 let Some(&(s, to)) = list.get(i) else { break };
                 (s, to, take_events(s, Handle::NULL))
             };
@@ -184,8 +193,7 @@ extern "system" fn selector(event: Ptr) -> u32 {
                     to.post(nt_types::narrow(s.wide()), event as u16, error);
                 }
             }
-            let Some(after) = s.wide().checked_add(1) else { break };
-            next = after;
+            last = Some(s);
         }
     }
     0

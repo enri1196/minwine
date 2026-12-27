@@ -39,8 +39,8 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     ) -> (nt_types::NtStatus);
     // D1441: a completion routine's APC, and the waits for the overlapped calls.
     fn NtQueueApcThread(
-        thread: (crate::handle::Handle), routine: Ptr,
-        a1: (nt_types::Ptr), a2: (crate::ptr::GuestPtr<nt_types::abi::Overlapped>), a3: (crate::error::WsaError),
+        thread: (crate::handle::Handle), apc: (crate::ptr::FnPtr<crate::completion::Apc>),
+        a1: (crate::ptr::FnPtr<crate::completion::Routine>), a2: (crate::ptr::GuestPtr<nt_types::abi::Overlapped>), a3: (crate::error::WsaError),
     ) -> (nt_types::NtStatus);
     fn RtlWaitOnAddress(address: Ptr, compare: (crate::ptr::GuestPtr<u32>), size: Ptr, timeout: (crate::ptr::GuestPtr<i64>)) -> u32;
     fn RtlWakeAddressAll(address: Ptr) -> ();
@@ -58,7 +58,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetCurrentProcessId() -> u32;
     // D914: a thread of this DLL's own, and `WSAGetOverlappedResult`'s wait.
     fn CreateThread(
-        attributes: Ptr, stack: Ptr, start: Ptr, argument: Ptr, flags: u32, id: (crate::ptr::GuestPtr<u32>),
+        attributes: Ptr, stack: Ptr, start: (crate::ptr::FnPtr<crate::kernel::Start>), argument: Ptr, flags: u32, id: (crate::ptr::GuestPtr<u32>),
     ) -> (crate::handle::Handle);
     fn WaitForSingleObject(handle: (crate::handle::Handle), ms: u32) -> u32;
     // D1325: the time limit of the connect calls.

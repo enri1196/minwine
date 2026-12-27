@@ -17,9 +17,18 @@ fn is_bound(s: Socket) -> bool {
     sock::end(s, End::Own).is_ok_and(|a| a.port != 0)
 }
 
-/// Whether `s` is a stream without a connection.
+/// Whether `s` is a stream without a connection. One whose connection both sides
+/// have ended still has it for Windows (native run B8), not for the host.
 fn is_apart(s: Socket) -> bool {
-    sock::info(s).is_ok_and(|i| i.kind == kind::STREAM) && sock::end(s, End::Peer) == Err(WSAENOTCONN)
+    sock::info(s).is_ok_and(|i| i.kind == kind::STREAM)
+        && sock::end(s, End::Peer) == Err(WSAENOTCONN)
+        && look(s).is_err()
+}
+
+/// What a receive of the stream `s` would say, which takes nothing.
+fn look(s: Socket) -> R<()> {
+    let look = RecvHeader { flags: msg::PEEK | msg::DONTWAIT, len: 0, addr_out: 0 };
+    receive(s, &look, GuestSlice::new(GuestPtr::null(), 0)).0
 }
 
 /// Whether `s` refuses `MSG_WAITALL`, which is for a stream. Other flags that a
@@ -62,8 +71,7 @@ pub fn sending(s: Socket, addressed: bool, e: WsaError) -> WsaError {
 /// Whether the stream `s`, which has no peer, never had one: the host lets
 /// nothing be read then, where a connection that is over has its end to read.
 fn never_connected(s: Socket) -> bool {
-    let look = RecvHeader { flags: msg::PEEK | msg::DONTWAIT, len: 0, addr_out: 0 };
-    receive(s, &look, GuestSlice::new(GuestPtr::null(), 0)).0 == Err(WSAENOTCONN)
+    look(s) == Err(WSAENOTCONN)
 }
 
 /// The error of a call that gives `s` an address of `len` bytes: for an IPv6

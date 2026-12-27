@@ -8,7 +8,7 @@ use nt_types::{NtStatus, Ptr};
 
 use crate::handle::Handle;
 use crate::imports as im;
-use crate::ptr::{self, GuestPtr};
+use crate::ptr::{self, FnPtr, GuestPtr};
 
 /// `NtCurrentProcess()` and `NtCurrentThread()`.
 pub const CURRENT_PROCESS: Handle = Handle::from_wide(!0);
@@ -151,6 +151,5 @@ pub type Start = extern "system" fn(Ptr) -> u32;
 /// be made. The DLL must be [`pin`]ned: that takes the loader's lock, so it is
 /// done before the caller's own.
 pub fn thread(start: Start, argument: u64) -> Option<Owned> {
-    let routine = ptr::fn_addr(start as *const ());
-    Owned::new(im::CreateThread(0, 0, routine, argument, 0, GuestPtr::null()))
+    Owned::new(im::CreateThread(0, 0, FnPtr::of(start), argument, 0, GuestPtr::null()))
 }

@@ -15,7 +15,7 @@ use crate::error::*;
 use crate::handle::Socket;
 use crate::imports::{self as im, ProcessHeap, RwLock};
 use crate::names::{self, Hints};
-use crate::ptr::{self, GuestFn, GuestPtr};
+use crate::ptr::{self, FnPtr, GuestFn, GuestPtr};
 use crate::sock::{self, Connection, End, NewSocket, Qos, socket_result};
 use crate::started;
 use crate::text::Unit;
@@ -207,10 +207,10 @@ pub extern "system" fn WSAAccept(
     s: Socket,
     addr: GuestPtr<SockAddr>,
     addrlen: GuestPtr<i32>,
-    condition: Ptr,
+    condition: FnPtr<Condition>,
     data: Ptr,
 ) -> Socket {
-    let asked = (condition != 0).then(|| Asked { function: GuestFn::new(nt_types::wide(condition)), data });
+    let asked = condition.get().map(|function| Asked { function, data });
     socket_result(accept(s, addr, addrlen, asked))
 }
 

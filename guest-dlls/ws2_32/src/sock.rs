@@ -7,7 +7,6 @@
 use alloc::vec::Vec;
 
 use guest_common::field;
-use nt_types::Ptr;
 use nt_types::abi::{InterfaceInfo, Overlapped, Plain, WsaBuf, WsaProtocolInfoW};
 use nt_types::socket::{self as ns, Addr, MAX_TRANSFER, family, kind, op, ready};
 use winsock::catalog;
@@ -15,13 +14,13 @@ use winsock::overlapped::Ended;
 use winsock::proto::{self, *};
 
 use crate::address::{self, AddressOut, Room, SockAddr};
-use crate::completion::Completion;
+use crate::completion::{self, Completion};
 use crate::error::*;
 use crate::handle::{Handle, Socket};
 use crate::imports::{self as im, ProcessHeap, RwLock};
 use crate::kernel;
 use crate::pending;
-use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::ptr::{self, FnPtr, GuestPtr, GuestSlice};
 use crate::request::{ask, ask_host, end_private, make_private, receive, tell, tell_private};
 use crate::started;
 use crate::state;
@@ -68,7 +67,7 @@ impl NewSocket {
         {
             let mut open = OPEN.write();
             let open = open.get_or_insert_with(|| Vec::new_in(ProcessHeap::new()));
-            if let Err(i) = open.binary_search_by_key(&self.0.wide(), |s| s.wide()) {
+            if let Err(i) = open.binary_search(&self.0) {
                 open.try_reserve(1).map_err(|_| WSAENOBUFS)?;
                 open.insert(i, self.0);
             }
@@ -82,7 +81,7 @@ impl NewSocket {
 static OPEN: RwLock<Option<Vec<Socket, ProcessHeap>>> = RwLock::new(None);
 
 fn place(open: &Option<Vec<Socket, ProcessHeap>>, s: Socket) -> Option<usize> {
-    open.as_ref()?.binary_search_by_key(&s.wide(), |s| s.wide()).ok()
+    open.as_ref()?.binary_search(&s).ok()
 }
 
 /// Whether the program has `s`, or closed it with `CloseHandle`.
@@ -802,7 +801,7 @@ pub extern "system" fn WSAIoctl(
     output_len: u32,
     returned: GuestPtr<u32>,
     overlapped: GuestPtr<Overlapped>,
-    completion: Ptr,
+    completion: FnPtr<completion::Routine>,
 ) -> i32 {
     /// The bytes of the three commands' one argument or answer.
     const WORD: u32 = 4;

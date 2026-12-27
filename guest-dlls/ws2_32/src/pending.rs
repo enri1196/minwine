@@ -168,7 +168,7 @@ fn with<T>(f: impl FnOnce(&mut State) -> T) -> T {
 
 impl State {
     fn find(&self, s: Socket, lane: Lane) -> Result<usize, usize> {
-        self.lines.binary_search_by_key(&(s.wide(), lane), |l| (l.s.wide(), l.lane))
+        self.lines.binary_search_by_key(&(s, lane), |l| (l.s, l.lane))
     }
 
     fn by_id(&self, id: LineId) -> Option<usize> {
@@ -190,36 +190,43 @@ impl State {
         if self.closing.contains(&s) { Err(WSAENOTSOCK) } else { Ok(()) }
     }
 
-    /// See to it that the reactor looks at line `i`. If there can be none, the
-    /// line's calls come back, which nobody would end.
-    fn attend(&mut self, i: usize) -> List<Call> {
-        if !self.lines[i].polled && self.wake().is_err() {
-            return self.lines.remove(i).calls;
-        }
-        list()
+    /// See to it that the reactor looks at line `i`.
+    fn attend(&mut self, i: usize) -> Start {
+        if self.lines[i].polled { Start(false) } else { self.wake() }
     }
 
-    fn wake(&mut self) -> R<()> {
-        match self.reactor {
-            Reactor::None => {
-                kernel::thread(reactor, 0).ok_or(WSAENOBUFS)?;
-            }
-            Reactor::Awake => {}
-            Reactor::Asleep(waker) => {
-                if let Some(waker) = waker {
-                    sock::wake(waker);
-                }
-            }
+    fn wake(&mut self) -> Start {
+        if let Reactor::Asleep(Some(waker)) = self.reactor {
+            sock::wake(waker);
         }
-        self.reactor = Reactor::Awake;
-        Ok(())
+        Start(core::mem::replace(&mut self.reactor, Reactor::Awake) == Reactor::None)
     }
 }
 
-/// End `calls`, which no thread can be found for.
-fn give_up(calls: List<Call>) {
-    for call in calls {
-        call.abort(ended_with(Err(WSAENOBUFS)));
+/// Whether the reactor has to be started, by who has let go of [`STATE`]: to
+/// make a thread takes locks of kernelbase and ntdll.
+#[must_use = "the calls wait for a thread that nobody makes"]
+struct Start(bool);
+
+impl Start {
+    /// If there can be no thread, the calls that wait end: nobody else would end
+    /// them.
+    fn now(self) {
+        if !self.0 || kernel::thread(reactor, 0).is_some() {
+            return;
+        }
+        with(|state| state.reactor = Reactor::None);
+        // One that is being tried starts the reactor again if it waits; and
+        // another thread may have started one by now.
+        while let Some(line) = with(|state| {
+            let i = state.lines.iter().position(|l| l.trying.is_none())?;
+            (state.reactor == Reactor::None).then(|| state.lines.remove(i))
+        }) {
+            TURNS.tell();
+            for call in line.calls {
+                call.abort(ended_with(Err(WSAENOBUFS)));
+            }
+        }
     }
 }
 
@@ -248,7 +255,7 @@ pub fn turn(s: Socket, lane: Lane) -> R<Option<Turn>> {
 impl Turn {
     /// The call has ended: the next one's turn.
     pub fn end(self) {
-        let lost = with(|state| {
+        let start = with(|state| {
             let i = state.by_id(self.id)?;
             state.lines[i].trying = None;
             if state.lines[i].calls.is_empty() {
@@ -258,14 +265,14 @@ impl Turn {
             Some(state.attend(i))
         });
         TURNS.tell();
-        if let Some(lost) = lost {
-            give_up(lost);
+        if let Some(start) = start {
+            start.now();
         }
     }
 
     /// The call waits, in front of those that came meanwhile.
     pub fn wait(self, call: Call) {
-        let lost = with(|state| {
+        let start = with(|state| {
             // Whoever takes lines out waits for the turn first.
             let i = state.by_id(self.id)?;
             let line = &mut state.lines[i];
@@ -274,8 +281,8 @@ impl Turn {
             Some(state.attend(i))
         });
         TURNS.tell();
-        if let Some(lost) = lost {
-            give_up(lost);
+        if let Some(start) = start {
+            start.now();
         }
     }
 }
@@ -284,7 +291,7 @@ impl Turn {
 pub fn wait_behind(call: Call) -> R<()> {
     let (s, lane) = (call.transfer.socket(), call.transfer.lane);
     let mut call = Some(call);
-    let lost = with(|state| {
+    let start = with(|state| {
         state.takes_calls(s)?;
         let i = match state.find(s, lane) {
             Ok(i) => i,
@@ -302,12 +309,11 @@ pub fn wait_behind(call: Call) -> R<()> {
             return Err(WSAENOBUFS);
         }
         line.calls.extend(call.take());
-        Ok(if line.trying.is_some() { None } else { Some(state.attend(i)) })
+        Ok(if line.trying.is_some() { Start(false) } else { state.attend(i) })
     });
-    match lost {
-        Ok(None) => Ok(()),
-        Ok(Some(lost)) => {
-            give_up(lost);
+    match start {
+        Ok(start) => {
+            start.now();
             Ok(())
         }
         Err(e) => {
@@ -452,7 +458,8 @@ pub fn close(s: Socket, close: impl FnOnce() -> R<()>) -> R<()> {
     let (lines, held) = take_out(s, |state| {
         let held = state.held.contains(&s);
         if held {
-            let _ = state.wake();
+            // There is a reactor: it holds the socket.
+            let Start(_) = state.wake();
         }
         held
     });
@@ -666,6 +673,7 @@ fn serve(id: LineId, bits: u32) -> bool {
         } else {
             call.transfer.attempt()
         };
+        drop(births);
         match step {
             Step::Done(r) => {
                 any = true;
@@ -673,7 +681,6 @@ fn serve(id: LineId, bits: u32) -> bool {
                 // first. The event may wait: the block is written already.
                 let event = call.finish(r);
                 turn.end();
-                drop(births);
                 if let Some(event) = event {
                     event.set();
                 }

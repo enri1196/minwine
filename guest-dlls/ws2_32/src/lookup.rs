@@ -31,7 +31,7 @@ use crate::error::*;
 use crate::imports::ProcessHeap;
 use crate::kernel;
 use crate::names::{self, Found, Hints, Resolved, asked, host_or_own, named, official};
-use crate::ptr::{self, GuestFn, GuestPtr, GuestSlice};
+use crate::ptr::{self, FnPtr, GuestFn, GuestPtr, GuestSlice};
 use crate::sock;
 use crate::started;
 use crate::text::{Bytes, Place, Unit, bytes, optional, str_of};
@@ -73,7 +73,7 @@ pub extern "system" fn FreeAddrInfoEx(info: GuestPtr<AddrInfoEx>) {
 
 /// `VOID CALLBACK LookupserviceCompletionRoutine(DWORD dwError, DWORD
 /// dwBytes, LPWSAOVERLAPPED lpOverlapped)`.
-type Routine = extern "system" fn(WsaError, u32, GuestPtr<Overlapped>);
+pub type Routine = extern "system" fn(WsaError, u32, GuestPtr<Overlapped>);
 
 /// How the program hears of a lookup's end.
 enum Notify {
@@ -214,7 +214,7 @@ struct Extra {
     result: GuestPtr<GuestPtr<AddrInfoEx>>,
     timeout: GuestPtr<TimeVal>,
     block: GuestPtr<Overlapped>,
-    routine: Ptr,
+    routine: FnPtr<Routine>,
     handle: GuestPtr<HNameLookup>,
 }
 
@@ -233,7 +233,7 @@ fn addrinfo<T: Unit>(node: GuestPtr<T>, service: GuestPtr<T>, x: &Extra, asynchr
     started()?;
     // NULL is as bad as any other (native run B11).
     x.result.write(GuestPtr::null());
-    let has_routine = x.routine != 0;
+    let has_routine = !x.routine.is_null();
     let any = !x.timeout.is_null() || !x.block.is_null() || has_routine || !x.handle.is_null();
     // Without an overlapped structure a routine has nothing to complete
     // (inferred); with one, a routine and an event exclude each other (Learn).
@@ -295,8 +295,8 @@ fn pending(query: Query, x: &Extra, limit: Option<u32>) -> R<()> {
         x.handle.probe_write();
     }
     x.block.probe_write();
-    let notify = if x.routine != 0 {
-        Notify::Routine(GuestFn::new(nt_types::wide(x.routine)))
+    let notify = if let Some(routine) = x.routine.get() {
+        Notify::Routine(routine)
     } else {
         completion::reset_event(x.block)?;
         Notify::Event
@@ -336,7 +336,7 @@ pub extern "system" fn GetAddrInfoExW(
     result: GuestPtr<GuestPtr<AddrInfoEx>>,
     timeout: GuestPtr<TimeVal>,
     block: GuestPtr<Overlapped>,
-    routine: Ptr,
+    routine: FnPtr<Routine>,
     handle: GuestPtr<HNameLookup>,
 ) -> WsaError {
     let x = Extra { name_space, provider, hints, result, timeout, block, routine, handle };
@@ -353,7 +353,7 @@ pub extern "system" fn GetAddrInfoExA(
     result: GuestPtr<GuestPtr<AddrInfoEx>>,
     timeout: GuestPtr<TimeVal>,
     block: GuestPtr<Overlapped>,
-    routine: Ptr,
+    routine: FnPtr<Routine>,
     handle: GuestPtr<HNameLookup>,
 ) -> WsaError {
     let x = Extra { name_space, provider, hints, result, timeout, block, routine, handle };
@@ -402,11 +402,11 @@ pub extern "system" fn set_addrinfo(
     provider: GuestPtr<Guid>,
     timeout: GuestPtr<TimeVal>,
     block: GuestPtr<Overlapped>,
-    routine: Ptr,
+    routine: FnPtr<Routine>,
     handle: GuestPtr<HNameLookup>,
 ) -> WsaError {
     resolver_result(started().and_then(|()| {
-        let reserved = !timeout.is_null() || !block.is_null() || routine != 0 || !handle.is_null();
+        let reserved = !timeout.is_null() || !block.is_null() || !routine.is_null() || !handle.is_null();
         Err(if reserved { WSAEINVAL } else { unregistered(name_space, guid(provider)) })
     }))
 }
@@ -686,7 +686,7 @@ pub extern "system" fn WSANSPIoctl(
     _output: GuestPtr<u8>,
     _output_len: u32,
     _returned: GuestPtr<u32>,
-    _completion: Ptr,
+    _completion: FnPtr<completion::Routine>,
 ) -> i32 {
     int(started().and(Err(if LOOKUPS.contains(h) { WSAEOPNOTSUPP } else { WSA_INVALID_HANDLE })))
 }

@@ -16,7 +16,7 @@ use crate::error::*;
 use crate::handle::Handle;
 use crate::imports as im;
 use crate::kernel::{self, Owned};
-use crate::ptr::{self, GuestFn, GuestPtr};
+use crate::ptr::{self, FnPtr, GuestFn, GuestPtr};
 
 /// The event of the block `at`, NULL for none. Its low bit only keeps a
 /// completion packet away (Learn).
@@ -98,7 +98,7 @@ pub fn ended_with(r: R<()>) -> Ended {
 
 /// `void CALLBACK CompletionRoutine(DWORD dwError, DWORD cbTransferred,
 /// LPWSAOVERLAPPED lpOverlapped, DWORD dwFlags)`.
-type Routine = extern "system" fn(WsaError, u32, GuestPtr<Overlapped>, u32);
+pub type Routine = extern "system" fn(WsaError, u32, GuestPtr<Overlapped>, u32);
 
 /// How the program hears of the end of an overlapped call, as the call gave it.
 pub struct Completion {
@@ -111,15 +111,15 @@ enum Notify {
     Nobody,
     Event(Handle),
     /// A completion routine, which the calling thread runs in an alertable wait.
-    Routine(Ptr),
+    Routine(GuestFn<Routine>),
 }
 
 impl Completion {
     /// The `OVERLAPPED` at `block`, touched, and its event, reset, unless there
     /// is a `routine` (Learn: `hEvent` is the program's own then).
-    pub fn new(block: GuestPtr<Overlapped>, routine: Ptr) -> R<Completion> {
+    pub fn new(block: GuestPtr<Overlapped>, routine: FnPtr<Routine>) -> R<Completion> {
         block.probe_write();
-        let notify = if routine != 0 {
+        let notify = if let Some(routine) = routine.get() {
             Notify::Routine(routine)
         } else {
             let event = reset_event(block)?;
@@ -170,7 +170,7 @@ enum Later {
     Nobody,
     Event(Event),
     /// The routine and the thread that runs it.
-    Routine(Ptr, Owned),
+    Routine(GuestFn<Routine>, Owned),
 }
 
 impl Ending {
@@ -203,14 +203,25 @@ impl Ending {
 
 /// Have `thread` run the completion routine. For a thread that has ended there
 /// is nobody to call.
-fn queue_routine(thread: Handle, routine: Ptr, block: GuestPtr<Overlapped>, ended: Ended) {
+fn queue_routine(thread: Handle, routine: GuestFn<Routine>, block: GuestPtr<Overlapped>, ended: Ended) {
     kernel::pin();
-    im::NtQueueApcThread(thread, ptr::fn_addr(routine_apc as *const ()), routine, block, ended.error().into());
+    im::NtQueueApcThread(
+        thread,
+        FnPtr::of(routine_apc as Apc),
+        FnPtr::new(routine.addr()),
+        block,
+        ended.error().into(),
+    );
 }
+
+/// The APC that runs a completion routine: the routine, the block and the error.
+pub type Apc = extern "system" fn(FnPtr<Routine>, GuestPtr<Overlapped>, WsaError);
 
 /// The APC of a completion routine. The program leaves the block alone until the
 /// routine has run (Learn), so the bytes are still there.
-extern "system" fn routine_apc(routine: Ptr, block: GuestPtr<Overlapped>, error: WsaError) {
+extern "system" fn routine_apc(routine: FnPtr<Routine>, block: GuestPtr<Overlapped>, error: WsaError) {
     let moved = field!(block, Overlapped.internal_high).read() as u32;
-    GuestFn::<Routine>::new(nt_types::wide(routine)).call((error, moved, block, 0));
+    if let Some(routine) = routine.get() {
+        routine.call((error, moved, block, 0));
+    }
 }

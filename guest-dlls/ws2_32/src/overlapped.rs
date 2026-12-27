@@ -22,7 +22,7 @@ use crate::handle::Socket;
 use crate::imports as im;
 use crate::kernel;
 use crate::pending::{self, Waiting};
-use crate::ptr::{self, GuestPtr};
+use crate::ptr::{self, FnPtr, GuestPtr};
 use crate::sock;
 use crate::started;
 use crate::state;
@@ -38,7 +38,7 @@ struct Arguments {
     /// `NULL` for a call that is not overlapped, whose routine is ignored then
     /// (Learn).
     block: GuestPtr<Overlapped>,
-    routine: Ptr,
+    routine: FnPtr<completion::Routine>,
 }
 
 impl Arguments {
@@ -197,7 +197,7 @@ pub extern "system" fn WSARecv(
     moved: GuestPtr<u32>,
     flags: GuestPtr<u32>,
     block: GuestPtr<Overlapped>,
-    routine: Ptr,
+    routine: FnPtr<completion::Routine>,
 ) -> i32 {
     receive(Arguments { s, buffers, count, moved, block, routine }, flags, |_| Ok(None))
 }
@@ -212,7 +212,7 @@ pub extern "system" fn WSASend(
     moved: GuestPtr<u32>,
     flags: u32,
     block: GuestPtr<Overlapped>,
-    routine: Ptr,
+    routine: FnPtr<completion::Routine>,
 ) -> i32 {
     done(started().and_then(|()| {
         let call = Arguments { s, buffers, count, moved, block, routine };
@@ -235,7 +235,7 @@ pub extern "system" fn WSARecvFrom(
     from: GuestPtr<SockAddr>,
     fromlen: GuestPtr<i32>,
     block: GuestPtr<Overlapped>,
-    routine: Ptr,
+    routine: FnPtr<completion::Routine>,
 ) -> i32 {
     receive(Arguments { s, buffers, count, moved, block, routine }, flags, |call| {
         if call.datagram { sock::sender_room(s, from, fromlen) } else { Ok(None) }
@@ -256,7 +256,7 @@ pub extern "system" fn WSASendTo(
     to: GuestPtr<SockAddr>,
     tolen: i32,
     block: GuestPtr<Overlapped>,
-    routine: Ptr,
+    routine: FnPtr<completion::Routine>,
 ) -> i32 {
     done(started().and_then(|()| {
         let call = Arguments { s, buffers, count, moved, block, routine };
@@ -280,7 +280,7 @@ pub extern "system" fn WSASendMsg(
     flags: u32,
     moved: GuestPtr<u32>,
     block: GuestPtr<Overlapped>,
-    routine: Ptr,
+    routine: FnPtr<completion::Routine>,
 ) -> i32 {
     done(started().and_then(|()| {
         if message.is_null() {

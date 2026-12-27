@@ -19,7 +19,7 @@ pub trait Node: Pod {
     /// The bytes this kind has behind the `sockaddr`.
     const OWN: usize;
 
-    fn next(at: GuestPtr<Self>) -> GuestPtr<Ptr>;
+    fn next(at: GuestPtr<Self>) -> GuestPtr<GuestPtr<Self>>;
 
     /// The node at `to` of the address `e`: its `ai_flags`, its `sockaddr` and the
     /// length of that, and its own part at `own`.
@@ -29,8 +29,8 @@ pub trait Node: Pod {
 impl Node for AddrInfo {
     const OWN: usize = 0;
 
-    fn next(at: GuestPtr<AddrInfo>) -> GuestPtr<Ptr> {
-        field!(at, AddrInfo.next)
+    fn next(at: GuestPtr<AddrInfo>) -> GuestPtr<GuestPtr<AddrInfo>> {
+        field!(at, AddrInfo.next).cast()
     }
 
     fn write(to: Place, e: &Found, flags: i32, name: Ptr, (addr, len): (Ptr, usize), _own: usize) {
@@ -51,8 +51,8 @@ impl Node for AddrInfoEx {
     /// The provider's GUID.
     const OWN: usize = size_of::<Guid>();
 
-    fn next(at: GuestPtr<AddrInfoEx>) -> GuestPtr<Ptr> {
-        field!(at, AddrInfoEx.next)
+    fn next(at: GuestPtr<AddrInfoEx>) -> GuestPtr<GuestPtr<AddrInfoEx>> {
+        field!(at, AddrInfoEx.next).cast()
     }
 
     fn write(to: Place, e: &Found, flags: i32, name: Ptr, (addr, len): (Ptr, usize), own: usize) {
@@ -79,7 +79,7 @@ impl<N: Node> Drop for Chain<N> {
     fn drop(&mut self) {
         let mut node = self.0;
         while !node.is_null() {
-            let next = GuestPtr::new(nt_types::wide(N::next(node).read()));
+            let next = N::next(node).read();
             drop(HeapBlock::from_raw(node.addr()));
             node = next;
         }
@@ -125,7 +125,7 @@ impl<N: Node> Chain<N> {
             if last.is_null() {
                 chain.0 = node;
             } else {
-                N::next(last).write(node.arg());
+                N::next(last).write(node);
             }
             last = node;
         }
