@@ -26,6 +26,9 @@ class! { FreeMarshaler in ProcessHeap { IUnknown, IMarshal }
     fn outer(&self) -> u64 {
         self.outer.addr()
     }
+    /// Its end may call its marshaler once more, and Windows' takes no reference
+    /// then (native run 52174655094).
+    const HOLDS_OUTER: bool = false;
 }
 
 implement! {

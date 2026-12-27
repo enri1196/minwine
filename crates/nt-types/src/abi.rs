@@ -246,8 +246,8 @@ pub use gdi_ext::{AbcFloat, ColorAdjustment, GlyphSetHead, KerningPair, PolyText
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use gdi::{
-    DevModeA, DibSection, DisplayDeviceA, ExtLogPen, Fixed, GlyphMetrics, GradientRect, GradientTriangle, LogPalette,
-    NewTextMetricW, PaletteEntry, PointFx, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
+    DevModeA, DibSection, DisplayDeviceA, ExtLogPen, Fixed, GlyphMetrics, GradientRect, GradientTriangle,
+    NewTextMetricW, PointFx, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
 // Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
@@ -256,8 +256,8 @@ pub use gdi::{
     D3dkmtAdapterInfo, D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2,
     D3dkmtOpenAdapterFromLuid, D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds, D3dkmtSegmentGroupSizeInfo,
     D3dkmtSegmentSizeInfo, DevModeW, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, FontSignature, GcpResults,
-    LogBrush, LogFontA, LogFontW, LogPen, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, OutlineTextMetricA,
-    OutlineTextMetricW, Panose, TextMetricA, TextMetricW,
+    LogBrush, LogFontA, LogFontW, LogPalette, LogPen, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW,
+    OutlineTextMetricA, OutlineTextMetricW, PaletteEntry, Panose, TextMetricA, TextMetricW,
 };
 pub use gdiplus::{GdiplusStartupInput, GdiplusStartupOutput, ImageCodecInfo, RectF};
 pub use imm::{CandidateForm, CompositionForm, InputContext};
@@ -330,15 +330,15 @@ pub use automation::{
 #[cfg(target_pointer_width = "32")]
 pub use ole::{IPropertyStoreVtbl, PropVariant, PropertyKey, Variant};
 pub use ole_vtbl::{
-    BindOpts, CallInterfaceInfo, IAdviseSinkVtbl, IBindCtxVtbl, ICancelMethodCallsVtbl, IClassActivatorVtbl,
-    IComThreadingInfoVtbl, IContextCallbackVtbl, IDataAdviseHolderVtbl, IEnumVtbl, IExternalConnectionVtbl,
-    IForegroundTransferVtbl, ILockBytesVtbl, IMarshalVtbl, IMessageFilterVtbl, IMonikerVtbl, IOleAdviseHolderVtbl,
-    IOleCache2Vtbl, IOleCacheControlVtbl, IOleClientSiteVtbl, IOleContainerVtbl, IOleInPlaceActiveObjectVtbl,
-    IOleInPlaceFrameVtbl, IOleItemContainerVtbl, IOleLinkVtbl, IOleObjectVtbl, IParseDisplayNameVtbl,
-    IPersistStorageVtbl, IPersistStreamVtbl, IPersistVtbl, IPropertySetStorageVtbl, IPropertyStorageVtbl,
-    IRootStorageVtbl, IRotDataVtbl, IRunningObjectTableVtbl, IServerSecurityVtbl, IStorageVtbl, IViewObject2Vtbl,
-    MetafilePict, ObjectDescriptor, OleInPlaceFrameInfo, OleVerb, PropSpec, ServerInformation,
-    SoleAuthenticationService, StatData, StatPropSetStg, StatPropStg, StgOptions,
+    BindOpts, CallInterfaceInfo, DvTargetDevice, IAdviseSinkVtbl, IBindCtxVtbl, ICancelMethodCallsVtbl,
+    IClassActivatorVtbl, IComThreadingInfoVtbl, IContextCallbackVtbl, IDataAdviseHolderVtbl, IEnumVtbl,
+    IExternalConnectionVtbl, IForegroundTransferVtbl, ILockBytesVtbl, IMarshalVtbl, IMessageFilterVtbl, IMonikerVtbl,
+    IOleAdviseHolderVtbl, IOleCache2Vtbl, IOleCacheControlVtbl, IOleClientSiteVtbl, IOleContainerVtbl,
+    IOleInPlaceActiveObjectVtbl, IOleInPlaceFrameVtbl, IOleItemContainerVtbl, IOleLinkVtbl, IOleObjectVtbl,
+    IParseDisplayNameVtbl, IPersistStorageVtbl, IPersistStreamVtbl, IPersistVtbl, IPropertySetStorageVtbl,
+    IPropertyStorageVtbl, IRootStorageVtbl, IRotDataVtbl, IRunningObjectTableVtbl, IServerSecurityVtbl, IStorageVtbl,
+    IViewObject2Vtbl, MetafilePict, ObjectDescriptor, OleInPlaceFrameInfo, OleMenuGroupWidths, OleVerb, PropSpec,
+    ServerInformation, SoleAuthenticationService, StatData, StatPropSetStg, StatPropStg, StgOptions,
 };
 pub use plain::Plain;
 #[doc(hidden)]

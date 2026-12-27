@@ -45,3 +45,13 @@ impl Hwnd {
 
 #[cfg(target_arch = "x86")]
 impl crate::ptr::Arg32 for Hwnd {}
+
+impl crate::com::Arg for Hwnd {
+    type Passed = Hwnd;
+    fn pass(self) -> Hwnd {
+        self
+    }
+    fn take(passed: Hwnd) -> Hwnd {
+        passed
+    }
+}

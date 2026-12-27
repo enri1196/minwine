@@ -1,4 +1,4 @@
-//! The objects of a container that ole32 makes itself (P14, D1319): the
+//! The objects of a container that ole32 makes itself (P14, D1319, D1485): the
 //! default handler, linked objects (`link.rs`) and static pictures.
 //!
 //! There are no servers in other processes (D319), and an embedded object's
@@ -6,32 +6,29 @@
 //! keeps the object's storage and cache, answers from the registry, and
 //! says `OLE_E_NOTRUNNING` or `REGDB_E_CLASSNOTREG` for the rest.
 
-use core::sync::atomic::{AtomicU64, Ordering};
-
-use com::guid::{
-    CLSID_PICTURE_ENHMETAFILE, CLSID_STATICDIB, CLSID_STATICMETAFILE, CLSID_STDOLELINK, IID_IDATAOBJECT, IID_IOLELINK,
-    IID_IOLEOBJECT, IID_IPERSIST, IID_IPERSISTSTORAGE, IID_IRUNNABLEOBJECT, IID_IUNKNOWN,
-};
+use com::guid::{CLSID_PICTURE_ENHMETAFILE, CLSID_STATICDIB, CLSID_STATICMETAFILE, CLSID_STDOLELINK};
 use com::hr;
-use guest_common::object::{
-    self, Answer, Class, Com, FALSE, OK, Shared, code, create, read_guid, received, write_guid,
+use guest_common::com::{
+    Com, Guid, IAdviseSink, IBindCtx, IDataObject, IEnumFORMATETC, IEnumOLEVERB, IEnumSTATDATA, IMoniker,
+    IOleClientSite, IOleLink, IOleObject, IPersist, IPersistStorage, IRunnableObject, IStorage, IUnknown, Identified,
+    received,
 };
-use guest_common::{interface, invoke};
-use nt_types::abi::{
-    FormatEtc, IDataObjectVtbl, IOleClientSiteVtbl, IOleObjectVtbl, IPersistStorageVtbl, IRunnableObjectVtbl,
-    IStorageVtbl, StgMedium,
-};
-use nt_types::{Ptr, narrow, wide};
+use guest_common::implement;
+use guest_common::object::{Answer, Called, Class, FALSE, Implements, OK, Shared, Table, check, code, create};
+use nt_types::Ptr;
+use nt_types::abi::{FormatEtc, LogPalette, Msg, Rect, Size, StgMedium};
 
-use crate::advise::{DataSinks, OleSinks, clear};
-use crate::base::{enumerate, give, task_text};
+use crate::advise::{DataSinks, OleSinks};
+use crate::base::{Kept, cleared, enumerate, give, handed, task_text, touch_object};
 use crate::cache::{self, ALL_BUT_NODATA, Cache};
+use crate::classes;
 use crate::clipboard::asked;
-use crate::imports::{self as k, CoTaskBlock, ProcessHeap};
-use crate::keep::Kept;
-use crate::link::{Link, LinkVt, Watch};
-use crate::ptr::{self, GuestPtr, Monitor, addr_of};
-use crate::{classes, stamps};
+use crate::enums::Format;
+use crate::handle::Hwnd;
+use crate::imports::{self as k, CoTaskBlock, ProcessHeap, RwLock};
+use crate::keep::OwnStorage;
+use crate::link::{Bound, Link, Watch};
+use crate::ptr::GuestPtr;
 
 const OLEMISC_STATIC: u32 = 8;
 const OLEMISC_CANTLINKINSIDE: u32 = 0x10;
@@ -44,22 +41,25 @@ pub enum Kind {
     Picture,
 }
 
+/// What changes. Its lock is held for no more than that: what is the program's
+/// in it can be cloned without its code.
 #[derive(Default)]
 pub struct State {
-    pub site: Option<Com>,
-    pub kept: Kept,
+    pub site: Option<Shared<Kept<IOleClientSite>>>,
+    pub kept: OwnStorage,
     pub link: Link,
 }
 
 /// One of ole32's objects. Its first interface is its own `IUnknown`.
 pub struct Embedded {
-    outer: AtomicU64,
-    clsid: [u8; 16],
+    /// The controlling `IUnknown`, or NULL.
+    outer: GuestPtr<IUnknown>,
+    clsid: Guid,
     kind: Kind,
     pub cache: Shared<Cache>,
     pub sinks: OleSinks,
     pub data: DataSinks,
-    state: Monitor<State>,
+    pub state: RwLock<State>,
     /// What listens to a link's source.
     pub watch: Shared<Watch>,
 }
@@ -70,34 +70,40 @@ impl core::fmt::Debug for Embedded {
     }
 }
 
+/// Its interfaces depend on its kind, so that `class!` cannot list them.
 impl Class for Embedded {
     type Heads = [Ptr; 6];
     type Heap = ProcessHeap;
     fn heads() -> [Ptr; 6] {
         [
-            object::inner_vtable::<Embedded>(),
-            ObjectVt::vtable(),
-            DataVt::vtable(),
-            StorageVt::vtable(),
-            RunnableVt::vtable(),
-            LinkVt::vtable(),
+            <Embedded as Table<IUnknown>>::vtable(),
+            <Embedded as Table<IOleObject>>::vtable(),
+            <Embedded as Table<IDataObject>>::vtable(),
+            <Embedded as Table<IPersistStorage>>::vtable(),
+            <Embedded as Table<IRunnableObject>>::vtable(),
+            <Embedded as Table<IOleLink>>::vtable(),
         ]
     }
-    fn find(&self, iid: &[u8; 16]) -> Option<usize> {
-        match *iid {
-            IID_IOLEOBJECT => Some(1),
-            IID_IDATAOBJECT => Some(2),
-            IID_IPERSISTSTORAGE | IID_IPERSIST => Some(3),
+    fn find(&self, iid: &Guid) -> Option<usize> {
+        if IOleObject::is(iid) {
+            Some(<Embedded as Implements<IOleObject>>::PLACE)
+        } else if IDataObject::is(iid) {
+            Some(<Embedded as Implements<IDataObject>>::PLACE)
+        } else if IPersistStorage::is(iid) {
+            Some(<Embedded as Implements<IPersistStorage>>::PLACE)
+        } else if IRunnableObject::is(iid) && self.kind != Kind::Picture {
             // A picture has no other state to go to.
-            IID_IRUNNABLEOBJECT if self.kind != Kind::Picture => Some(4),
-            IID_IOLELINK if self.kind == Kind::Link => Some(5),
-            _ => None,
+            Some(<Embedded as Implements<IRunnableObject>>::PLACE)
+        } else if IOleLink::is(iid) && self.kind == Kind::Link {
+            Some(<Embedded as Implements<IOleLink>>::PLACE)
+        } else {
+            None
         }
     }
     fn outer(&self) -> u64 {
-        self.outer.load(Ordering::Acquire)
+        self.outer.addr()
     }
-    fn part(&self, iid: &[u8; 16]) -> Option<Com> {
+    fn part(&self, iid: &Guid) -> Result<Com<IUnknown>, u32> {
         cache::part(&self.cache, iid)
     }
     fn end(&self) {
@@ -107,29 +113,48 @@ impl Class for Embedded {
     }
 }
 
-fn new(clsid: [u8; 16], kind: Kind, outer: u64) -> Result<Shared<Embedded>, u32> {
+impl Implements<IUnknown> for Embedded {
+    const PLACE: usize = 0;
+}
+impl Implements<IOleObject> for Embedded {
+    const PLACE: usize = 1;
+}
+impl Implements<IDataObject> for Embedded {
+    const PLACE: usize = 2;
+}
+impl Implements<IPersistStorage> for Embedded {
+    const PLACE: usize = 3;
+}
+impl Implements<IRunnableObject> for Embedded {
+    const PLACE: usize = 4;
+}
+impl Implements<IOleLink> for Embedded {
+    const PLACE: usize = 5;
+}
+
+fn new(clsid: Guid, kind: Kind, outer: GuestPtr<IUnknown>) -> Result<Com<IUnknown>, u32> {
     let e = create(Embedded {
-        outer: AtomicU64::new(outer),
+        outer,
         clsid,
         kind,
         cache: cache::new(clsid, kind == Kind::Picture)?,
         sinks: OleSinks::default(),
         data: DataSinks::default(),
-        state: Monitor::new(State::default()),
+        state: RwLock::new(State::default()),
         watch: Watch::new()?,
     })?;
     e.watch.start(&e);
-    e.cache.aggregate(if outer == 0 { e.head(0) } else { outer });
-    Ok(e)
+    e.cache.aggregate(if outer.is_null() { e.as_ptr() } else { outer });
+    Ok(e.into_com())
 }
 
 /// The default handler of class `clsid`; its own `IUnknown`.
-pub fn handler(clsid: [u8; 16], outer: u64) -> Result<Com, u32> {
-    Ok(new(clsid, Kind::Handler, outer)?.into_interface(0))
+pub fn handler(clsid: Guid, outer: GuestPtr<IUnknown>) -> Result<Com<IUnknown>, u32> {
+    new(clsid, Kind::Handler, outer)
 }
 
 /// Which of ole32's own embeddable classes `clsid` is.
-pub fn kind_of(clsid: &[u8; 16]) -> Option<Kind> {
+pub fn kind_of(clsid: &Guid) -> Option<Kind> {
     match *clsid {
         CLSID_STDOLELINK => Some(Kind::Link),
         CLSID_STATICDIB | CLSID_STATICMETAFILE | CLSID_PICTURE_ENHMETAFILE => Some(Kind::Picture),
@@ -138,92 +163,107 @@ pub fn kind_of(clsid: &[u8; 16]) -> Option<Kind> {
 }
 
 /// A new object of ole32's class `clsid`, blank; its own `IUnknown`.
-pub fn instance(clsid: &[u8; 16], outer: u64) -> Option<Result<Com, u32>> {
-    kind_of(clsid).map(|kind| new(*clsid, kind, outer).map(|e| e.into_interface(0)))
+pub fn instance(clsid: &Guid, outer: GuestPtr<IUnknown>) -> Option<Result<Com<IUnknown>, u32>> {
+    kind_of(clsid).map(|kind| new(*clsid, kind, outer))
 }
 
 /// `HRESULT OleCreateDefaultHandler(REFCLSID clsid, LPUNKNOWN pUnkOuter,
 /// REFIID riid, LPVOID *lplpObj)`
 #[unsafe(no_mangle)]
-pub extern "system" fn OleCreateDefaultHandler(clsid: Ptr, outer: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    let (clsid, outer, iid) = (wide(clsid), wide(outer), wide(iid));
-    code(clear(wide(out)).and_then(|out| {
-        if clsid == 0 || iid == 0 {
+pub extern "system" fn OleCreateDefaultHandler(
+    clsid: GuestPtr<Guid>,
+    outer: GuestPtr<IUnknown>,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+) -> u32 {
+    let run = || {
+        cleared(out)?;
+        if clsid.is_null() || iid.is_null() {
             return Err(hr::E_INVALIDARG);
         }
-        let iid = read_guid(iid);
-        if outer != 0 && iid != IID_IUNKNOWN {
+        let (clsid, iid) = (clsid.read(), iid.read());
+        if !outer.is_null() && iid != IUnknown::IID {
             return Err(hr::E_INVALIDARG);
         }
-        give(handler(read_guid(clsid), outer)?.query(&iid), out)
-    }))
+        give(handler(clsid, outer)?.ptr().query_as(&iid), out)
+    };
+    code(run())
 }
 
 impl Embedded {
-    pub fn state<R>(&self, f: impl FnOnce(&mut State) -> R) -> Result<R, u32> {
-        self.state.with(f).ok_or(hr::E_UNEXPECTED)
+    pub fn site(&self) -> Option<Shared<Kept<IOleClientSite>>> {
+        let state = self.state.read();
+        state.site.clone()
     }
 
-    pub fn site(&self) -> Result<Option<Com>, u32> {
-        self.state(|s| s.site.clone())
+    /// The object's own storage.
+    fn storage(&self) -> Option<Shared<Kept<IStorage>>> {
+        let state = self.state.read();
+        state.kept.storage()
     }
 
     /// The class to look up: a link's is its source's.
-    fn user_class(&self) -> Result<[u8; 16], u32> {
-        if self.kind == Kind::Link { self.state(|s| s.link.clsid) } else { Ok(self.clsid) }
+    fn user_class(&self) -> Guid {
+        if self.kind != Kind::Link {
+            return self.clsid;
+        }
+        let state = self.state.read();
+        state.link.clsid
     }
 
     /// The source's `IDataObject`, while it runs.
-    fn live_data(&self) -> Result<Com, u32> {
-        self.bound()?.and_then(|b| b.data).ok_or(hr::OLE_E_NOTRUNNING)
+    fn live_data(&self) -> Result<Shared<Kept<IDataObject>>, u32> {
+        self.bound().and_then(|b| b.data.clone()).ok_or(hr::OLE_E_NOTRUNNING)
     }
 
-    /// The source's `IOleObject`, while it runs.
-    fn live(&self) -> Result<Com, u32> {
-        self.bound()?.and_then(|b| b.ole).ok_or(hr::OLE_E_NOTRUNNING)
+    /// The source, when it is an `IOleObject` and runs.
+    fn live(&self) -> Result<Live, u32> {
+        self.bound().and_then(Live::of).ok_or(hr::OLE_E_NOTRUNNING)
     }
 
     /// What the running source says, unless that is to look in the registry
     /// or it does not run.
-    fn ask(&self, f: impl FnOnce(&Com) -> Answer) -> Result<Option<u32>, u32> {
-        match self.live().map(|o| f(&o)) {
-            Err(_) | Ok(Ok(hr::OLE_S_USEREG)) => Ok(None),
-            Ok(r) => r.map(Some),
+    fn ask(&self, f: impl FnOnce(GuestPtr<IOleObject>) -> u32) -> Result<Option<u32>, u32> {
+        let Ok(live) = self.live() else { return Ok(None) };
+        match check(f(live.ptr()))? {
+            hr::OLE_S_USEREG => Ok(None),
+            answer => Ok(Some(answer)),
         }
     }
 
-    fn run(&self, pbc: u64) -> Answer {
+    fn run(&self, context: GuestPtr<IBindCtx>) -> Answer {
         match self.kind {
-            Kind::Link => self.bind(0, pbc),
+            Kind::Link => self.bind(0, context),
             _ => Err(hr::REGDB_E_CLASSNOTREG),
         }
     }
 
     /// The user type in the object's storage.
     fn stored_user_type(&self) -> Option<CoTaskBlock> {
-        let storage = self.state(|s| s.kept.storage()).ok()??;
-        let mut name: Ptr = 0;
-        let r = stamps::ReadFmtUserTypeStg(narrow(storage.addr()), 0, narrow(addr_of(&mut name)));
-        CoTaskBlock::from_raw(wide(name)).filter(|_| r == hr::S_OK)
+        let (_, name) = crate::stamps::read_user_type(self.storage()?.ptr()).ok()?;
+        task_text(&name).ok()
     }
 
-    fn save(&self, storage: u64, same: bool) -> Answer {
-        if storage == 0 {
+    fn save(&self, storage: GuestPtr<IStorage>, same: bool) -> Answer {
+        if storage.is_null() {
             return Err(hr::E_INVALIDARG);
         }
         // Of the cache alone it is not refused (D1403).
-        if self.state(|s| s.kept.is_away())? {
+        let away = {
+            let state = self.state.read();
+            state.kept.is_away()
+        };
+        if away {
             return Err(hr::E_INVALIDARG);
         }
         match self.kind {
             Kind::Picture => {}
             Kind::Handler => {
-                let own = self.state(|s| s.kept.storage())?;
-                if let Some(own) = own.filter(|_| !same) {
+                if let Some(own) = self.storage().filter(|_| !same) {
                     // The object's own data, which only its server knows.
-                    invoke!(own.addr(), IStorageVtbl.copy_to(0u32, 0u64, 0u64, storage))?;
+                    check(own.ptr().copy_to(0, GuestPtr::null(), GuestPtr::null(), storage))?;
                 }
-                object::check(stamps::WriteOleStg(narrow(storage), 0, 0, 0))?;
+                check(crate::stamps::WriteOleStg(storage, GuestPtr::null(), 0, GuestPtr::null()))?;
             }
             Kind::Link => {
                 self.refresh_automatic()?;
@@ -231,85 +271,137 @@ impl Embedded {
             }
         }
         self.cache.save(storage, same)?;
-        self.state(|s| s.kept.saved(same))?;
+        let mut state = self.state.write();
+        state.kept.saved(same);
         OK
+    }
+
+    /// A link that follows its source has its caches as new as the source.
+    pub fn refresh_automatic(&self) -> Result<(), u32> {
+        if let Ok(data) = self.live_data()
+            && self.is_automatic()
+        {
+            // Formats the source does not have stay as they are.
+            let _some = self.cache.update(data.ptr(), ALL_BUT_NODATA);
+        }
+        Ok(())
     }
 }
 
-interface! {
-    ObjectVt: IOleObjectVtbl for Embedded[1] {
-        fn set_client_site(s, site: P) {
-            let _old = s.state(|st| core::mem::replace(&mut st.site, Com::of(site)))?;
+/// A source that runs and is an `IOleObject`.
+struct Live(Shared<Bound>);
+
+impl Live {
+    fn of(bound: Shared<Bound>) -> Option<Live> {
+        bound.ole.is_some().then_some(Live(bound))
+    }
+
+    fn ptr(&self) -> GuestPtr<IOleObject> {
+        self.0.ole.as_ref().map_or(GuestPtr::null(), Com::ptr)
+    }
+}
+
+implement! {
+    IOleObject for Embedded {
+        fn set_client_site(s: Uncounted, site: GuestPtr<IOleClientSite>) {
+            touch_object(site);
+            let s = Called::of(s.shared());
+            let site = if site.is_null() { None } else { Some(Kept::of(site)?) };
+            let old = {
+                let mut state = s.state.write();
+                core::mem::replace(&mut state.site, site)
+            };
+            drop(old);
             OK
         }
-        fn get_client_site(s, out: P) {
-            clear(out)?;
-            ptr::write_ptr(out, s.site()?.map_or(0, Com::into_raw));
+
+        fn get_client_site(s: Uncounted, out: GuestPtr<GuestPtr<IOleClientSite>>) {
+            cleared(out)?;
+            let s = Called::of(s.shared());
+            if let Some(site) = s.site() {
+                site.com().give(out);
+            }
             OK
         }
+
         // For the window of the object's server, which there is not; a link
         // has no use for them.
-        fn set_host_names(s, app: P, _object: P) {
-            if app == 0 { Err(hr::E_INVALIDARG) } else { OK }
+        fn set_host_names(s: Uncounted, application: GuestPtr<u16>, _document: GuestPtr<u16>) {
+            if application.is_null() { Err(hr::E_INVALIDARG) } else { OK }
         }
-        fn close(s, _save: u32) {
+
+        fn close(s, _option: u32) {
             s.refresh_automatic()?;
             s.unbind()?;
             OK
         }
-        fn set_moniker(s, which: u32, moniker: P) {
+
+        fn set_moniker(s: Uncounted, which: u32, name: GuestPtr<IMoniker>) {
             const CONTAINER: u32 = 1;
             const OBJFULL: u32 = 3;
             if !(CONTAINER..=OBJFULL).contains(&which) {
                 return Err(hr::E_INVALIDARG);
             }
+            touch_object(name);
+            let s = Called::of(s.shared());
             if s.kind == Kind::Link {
-                s.container_moved(Com::of(moniker).filter(|_| which == CONTAINER))?;
+                s.container_moved(Com::of(name).filter(|_| which == CONTAINER))?;
             }
             // The sinks are the running object's to tell (D1403).
             OK
         }
+
         // Without a site it is not Learn's `E_UNEXPECTED` (native run r2). That
         // it does not run is no reason (D1403).
-        fn get_moniker(s, assign: u32, which: u32, out: P) {
-            clear(out)?;
-            let site = s.site()?.ok_or(hr::E_FAIL)?;
-            invoke!(site.addr(), IOleClientSiteVtbl.get_moniker(assign, which, out))
+        fn get_moniker(s: Uncounted, assign: u32, which: u32, out: GuestPtr<GuestPtr<IMoniker>>) {
+            cleared(out)?;
+            let s = Called::of(s.shared());
+            check(s.site().ok_or(hr::E_FAIL)?.ptr().get_moniker(assign, which, out))
         }
-        fn init_from_data(s, data: P, creation: u32, reserved: u32) {
-            invoke!(s.live()?.addr(), IOleObjectVtbl.init_from_data(data, creation, reserved))
+
+        fn init_from_data(s, data: GuestPtr<IDataObject>, creation: u32, reserved: u32) {
+            check(s.live()?.ptr().init_from_data(data, creation, reserved))
         }
-        fn get_clipboard_data(s, reserved: u32, out: P) {
-            clear(out)?;
-            invoke!(s.live()?.addr(), IOleObjectVtbl.get_clipboard_data(reserved, out))
+
+        fn get_clipboard_data(s: Uncounted, reserved: u32, out: GuestPtr<GuestPtr<IDataObject>>) {
+            cleared(out)?;
+            let s = Called::of(s.shared());
+            check(s.live()?.ptr().get_clipboard_data(reserved, out))
         }
-        fn do_verb(s, verb: i32, msg: P, site: P, lindex: i32, window: H, bounds: P) {
-            match s.kind {
-                Kind::Picture => return Err(hr::OLE_E_STATIC),
-                Kind::Handler => s.run(0),
-                Kind::Link => s.bind(0, 0),
-            }?;
-            let o = s.live().map_err(|_| hr::OLEOBJ_E_NOVERBS)?;
-            invoke!(o.addr(), IOleObjectVtbl.do_verb(verb, msg, site, lindex, window, bounds))
+
+        fn do_verb(
+            s, verb: i32, message: GuestPtr<Msg>, site: GuestPtr<IOleClientSite>, lindex: i32, parent: Hwnd,
+            position: GuestPtr<Rect>,
+        ) {
+            if s.kind == Kind::Picture {
+                return Err(hr::OLE_E_STATIC);
+            }
+            s.run(GuestPtr::null())?;
+            let live = s.live().map_err(|_| hr::OLEOBJ_E_NOVERBS)?;
+            check(live.ptr().do_verb(verb, message, site, lindex, parent, position))
         }
-        fn enum_verbs(s, out: P) {
-            clear(out)?;
+
+        fn enum_verbs(s: Uncounted, out: GuestPtr<GuestPtr<IEnumOLEVERB>>) {
+            cleared(out)?;
             if s.kind == Kind::Picture {
                 return Err(hr::OLEOBJ_E_NOVERBS);
             }
-            if let Some(c) = s.ask(|o| invoke!(o.addr(), IOleObjectVtbl.enum_verbs(out)))? {
-                return Ok(c);
+            let s = Called::of(s.shared());
+            if let Some(answer) = s.ask(|o| o.enum_verbs(out))? {
+                return Ok(answer);
             }
-            give(enumerate(classes::verbs(&s.user_class()?)?), out)
+            give(enumerate(classes::verbs(&s.user_class())?), out)
         }
+
         fn update(s) {
             match s.kind {
                 Kind::Picture => OK,
                 // It has to run to give new data, and cannot.
-                Kind::Handler => s.run(0),
-                Kind::Link => s.update(0),
+                Kind::Handler => s.run(GuestPtr::null()),
+                Kind::Link => s.update(GuestPtr::null()),
             }
         }
+
         fn is_up_to_date(s) {
             match s.kind {
                 Kind::Picture => OK,
@@ -317,294 +409,354 @@ interface! {
                 Kind::Link => s.is_current(),
             }
         }
-        fn get_user_class_id(s, out: P) {
-            if out == 0 {
+
+        fn get_user_class_id(s: Uncounted, out: GuestPtr<Guid>) {
+            if out.is_null() {
                 return Err(hr::E_INVALIDARG);
             }
-            write_guid(out, &s.user_class()?);
+            out.write(s.user_class());
             OK
         }
+
         // The registry's; then the one in the storage; the last is not Learn's
         // "Unknown Object" (native run r2).
-        fn get_user_type(s, form: u32, out: P) {
-            clear(out)?;
-            if let Some(c) = s.ask(|o| invoke!(o.addr(), IOleObjectVtbl.get_user_type(form, out)))? {
-                return Ok(c);
+        fn get_user_type(s: Uncounted, form: u32, out: GuestPtr<GuestPtr<u16>>) {
+            cleared(out)?;
+            let s = Called::of(s.shared());
+            if let Some(answer) = s.ask(|o| o.get_user_type(form, out))? {
+                return Ok(answer);
             }
-            let name = match classes::user_type(&s.user_class()?, form) {
+            let name = match classes::user_type(&s.user_class(), form) {
                 Ok(t) if !t.is_empty() => task_text(&t)?,
                 Err(e @ (hr::E_INVALIDARG | hr::E_OUTOFMEMORY)) => return Err(e),
                 _ => match s.stored_user_type() {
-                    Some(b) => b.into_raw(),
+                    Some(name) => name,
                     None => task_text(&crate::reg::ascii("Unknown")?)?,
                 },
             };
-            ptr::write_ptr(out, name);
+            out.write(handed(name));
             OK
         }
+
         // Learn: a link's size is its source's, and a picture's is fixed.
-        fn set_extent(s, _aspect: u32, _size: P) {
+        fn set_extent(s: Uncounted, _aspect: u32, _extent: GuestPtr<Size>) {
             if s.kind == Kind::Handler { Err(hr::OLE_E_NOTRUNNING) } else { Err(hr::E_FAIL) }
         }
-        fn get_extent(s, aspect: u32, out: P) {
-            if out == 0 {
+
+        fn get_extent(s: Uncounted, aspect: u32, out: GuestPtr<Size>) {
+            if out.is_null() {
                 return Err(hr::E_INVALIDARG);
             }
-            GuestPtr::<[u32; 2]>::new(out).write([0; 2]);
-            if let Ok(o) = s.live()
-                && let Ok(c) = invoke!(o.addr(), IOleObjectVtbl.get_extent(aspect, out))
-            {
-                return Ok(c);
+            out.write(Size::default());
+            let s = Called::of(s.shared());
+            if let Ok(live) = s.live() {
+                let mut size = Size::default();
+                if let Ok(answer) = check(live.ptr().get_extent(aspect, GuestPtr::of(&mut size))) {
+                    out.write(size);
+                    return Ok(answer);
+                }
             }
-            GuestPtr::<[u32; 2]>::new(out).write(s.cache.extent(aspect)?);
+            out.write(s.cache.extent(aspect)?);
             OK
         }
-        fn advise(s, sink: P, connection: P) {
-            if connection == 0 {
+
+        fn advise(s: Uncounted, sink: GuestPtr<IAdviseSink>, connection: GuestPtr<u32>) {
+            if connection.is_null() {
                 return Err(hr::E_INVALIDARG);
             }
-            ptr::write_u32(connection, 0);
-            ptr::write_u32(connection, s.sinks.add(sink)?);
+            connection.write(0);
+            touch_object(sink);
+            let s = Called::of(s.shared());
+            connection.write(s.sinks.add(Kept::of(sink)?)?);
             OK
         }
+
         fn unadvise(s, connection: u32) {
             s.sinks.remove(connection)
         }
-        fn enum_advise(s, out: P) {
-            s.sinks.list_all(clear(out)?)
+
+        fn enum_advise(s: Uncounted, out: GuestPtr<GuestPtr<IEnumSTATDATA>>) {
+            cleared(out)?;
+            let s = Called::of(s.shared());
+            s.sinks.list_all(out)
         }
-        fn get_misc_status(s, aspect: u32, out: P) {
-            if out == 0 {
+
+        fn get_misc_status(s: Uncounted, aspect: u32, out: GuestPtr<u32>) {
+            if out.is_null() {
                 return Err(hr::E_INVALIDARG);
-            }
-            ptr::write_u32(out, 0);
-            if s.kind == Kind::Picture {
-                ptr::write_u32(out, OLEMISC_STATIC | OLEMISC_CANTLINKINSIDE);
-                return OK;
             }
             // A link is one whatever its source is: it says so with an error
             // too (D1403).
-            let own = if s.kind == Kind::Link { OLEMISC_ISLINKOBJECT | OLEMISC_CANTLINKINSIDE } else { 0 };
-            ptr::write_u32(out, own);
-            let asked = s.ask(|o| invoke!(o.addr(), IOleObjectVtbl.get_misc_status(aspect, out)));
-            let bits = match asked? {
-                Some(_) => ptr::read_u32(out),
-                None => classes::misc_status(&s.user_class()?, aspect)?,
+            let own = match s.kind {
+                Kind::Picture => OLEMISC_STATIC | OLEMISC_CANTLINKINSIDE,
+                Kind::Link => OLEMISC_ISLINKOBJECT | OLEMISC_CANTLINKINSIDE,
+                Kind::Handler => 0,
             };
-            ptr::write_u32(out, bits | own);
+            out.write(own);
+            if s.kind == Kind::Picture {
+                return OK;
+            }
+            let s = Called::of(s.shared());
+            let mut bits = 0;
+            if s.ask(|o| o.get_misc_status(aspect, GuestPtr::of(&mut bits)))?.is_none() {
+                bits = classes::misc_status(&s.user_class(), aspect)?;
+            }
+            out.write(bits | own);
             OK
         }
-        fn set_color_scheme(s, palette: P) {
-            if palette == 0 {
+
+        fn set_color_scheme(s, palette: GuestPtr<LogPalette>) {
+            if palette.is_null() {
                 return Err(hr::E_INVALIDARG);
             }
-            invoke!(s.live()?.addr(), IOleObjectVtbl.set_color_scheme(palette))
+            check(s.live()?.ptr().set_color_scheme(palette))
         }
     }
 }
 
-interface! {
-    RunnableVt: IRunnableObjectVtbl for Embedded[4] {
-        fn get_running_class(s, out: P) {
-            if out == 0 {
+implement! {
+    IRunnableObject for Embedded {
+        fn get_running_class(s: Uncounted, out: GuestPtr<Guid>) {
+            if out.is_null() {
                 return Err(hr::E_INVALIDARG);
             }
-            write_guid(out, &s.user_class()?);
+            out.write(s.user_class());
             OK
         }
-        fn run(s, pbc: P) {
-            s.run(pbc)
+
+        fn run(s, context: GuestPtr<IBindCtx>) {
+            s.run(context)
         }
-        // A BOOL.
-        fn is_running(s) {
-            Ok(u32::from(s.bound()?.is_some()))
+
+        fn is_running(s) -> u32 {
+            u32::from(s.bound().is_some())
         }
+
         // A handler that does not run has nothing to lock, and says `S_OK`
         // (D1403); a link's error is inferred.
         fn lock_running(s, lock: u32, last_closes: u32) {
-            if s.bound()?.is_none() {
+            if s.bound().is_none() {
                 return if s.kind == Kind::Handler { OK } else { Err(hr::E_FAIL) };
             }
-            object::check(k::CoLockObjectExternal(s.head(1), lock, last_closes))
+            check(k::CoLockObjectExternal(s.as_ptr::<IOleObject>().base(), lock, last_closes))
         }
+
         // It is about references from other processes, which do not exist.
-        fn set_contained_object(s, _contained: u32) {
+        fn set_contained_object(s: Uncounted, _contained: u32) {
             OK
         }
     }
 }
 
-interface! {
-    DataVt: IDataObjectVtbl for Embedded[2] {
-        fn get_data(s, etc: P, out: P) {
-            let e = asked(etc)?;
-            if out == 0 {
+implement! {
+    IDataObject for Embedded {
+        fn get_data(s: Uncounted, format: GuestPtr<FormatEtc>, out: GuestPtr<StgMedium>) {
+            let etc = asked(format)?;
+            if out.is_null() {
                 return Err(hr::E_INVALIDARG);
             }
-            GuestPtr::<StgMedium>::new(out).write(Default::default());
-            match s.cache.data(&e) {
+            out.write(StgMedium::default());
+            let own = Format::of(etc);
+            let s = Called::of(s.shared());
+            match own.and_then(|own| s.cache.data(&own)) {
                 Ok(m) => m.give(out),
-                Err(c) if s.kind == Kind::Picture => return Err(c),
-                Err(_) => return invoke!(s.live_data()?.addr(), IDataObjectVtbl.get_data(etc, out)),
+                Err(e) if s.kind == Kind::Picture => return Err(e),
+                Err(_) => return check(s.live_data()?.ptr().get_data(format, out)),
             }
             OK
         }
-        fn get_data_here(s, etc: P, out: P) {
-            let e = asked(etc)?;
-            if out == 0 {
+
+        fn get_data_here(s: Uncounted, format: GuestPtr<FormatEtc>, medium: GuestPtr<StgMedium>) {
+            let etc = asked(format)?;
+            if medium.is_null() {
                 return Err(hr::E_INVALIDARG);
             }
-            match s.cache.data(&FormatEtc { tymed: crate::medium::HGLOBAL, ..e }) {
-                Ok(m) => m.fill(out)?,
-                Err(c) if s.kind == Kind::Picture => return Err(c),
-                Err(_) => return invoke!(s.live_data()?.addr(), IDataObjectVtbl.get_data_here(etc, out)),
+            let to = medium.read();
+            let own = Format::of(FormatEtc { tymed: crate::medium::HGLOBAL, ..etc });
+            let s = Called::of(s.shared());
+            match own.and_then(|own| s.cache.data(&own)) {
+                Ok(m) => m.fill(&to)?,
+                Err(e) if s.kind == Kind::Picture => return Err(e),
+                Err(_) => return check(s.live_data()?.ptr().get_data_here(format, medium)),
             }
             OK
         }
-        fn query_get_data(s, etc: P) {
-            match s.cache.has(&asked(etc)?) {
+
+        fn query_get_data(s: Uncounted, format: GuestPtr<FormatEtc>) {
+            match s.cache.has(&asked(format)?) {
                 Err(_) | FALSE if s.kind != Kind::Picture => {
-                    invoke!(s.live_data()?.addr(), IDataObjectVtbl.query_get_data(etc))
+                    let s = Called::of(s.shared());
+                    check(s.live_data()?.ptr().query_get_data(format))
                 }
-                r => r,
+                answer => answer,
             }
         }
-        fn get_canonical_format_etc(s, etc: P, out: P) {
-            let e = asked(etc)?;
-            if out == 0 {
+
+        fn get_canonical_format_etc(s: Uncounted, format: GuestPtr<FormatEtc>, out: GuestPtr<FormatEtc>) {
+            let etc = asked(format)?;
+            if out.is_null() {
                 return Err(hr::E_INVALIDARG);
             }
             if s.kind != Kind::Picture {
-                return invoke!(s.live_data()?.addr(), IDataObjectVtbl.get_canonical_format_etc(etc, out));
+                let s = Called::of(s.shared());
+                return check(s.live_data()?.ptr().get_canonical_format_etc(format, out));
             }
-            GuestPtr::<FormatEtc>::new(out).write(FormatEtc { ptd: 0, ..e });
+            out.write(FormatEtc { ptd: 0, ..etc });
             Ok(crate::clipboard::DATA_S_SAMEFORMATETC)
         }
-        fn set_data(s, etc: P, m: P, release: u32) {
+
+        fn set_data(s, format: GuestPtr<FormatEtc>, medium: GuestPtr<StgMedium>, release: u32) {
             if s.kind == Kind::Picture {
                 return Err(hr::OLE_E_STATIC);
             }
-            invoke!(s.live_data()?.addr(), IDataObjectVtbl.set_data(etc, m, release))
+            check(s.live_data()?.ptr().set_data(format, medium, release))
         }
-        fn enum_format_etc(s, direction: u32, out: P) {
-            clear(out)?;
-            if !matches!(direction, 1 | 2) {
+
+        fn enum_format_etc(s: Uncounted, direction: u32, out: GuestPtr<GuestPtr<IEnumFORMATETC>>) {
+            const GET: u32 = 1;
+            const SET: u32 = 2;
+            cleared(out)?;
+            if !matches!(direction, GET | SET) {
                 return Err(hr::E_INVALIDARG);
             }
             if s.kind == Kind::Picture {
-                return if direction == 1 { give(enumerate(s.cache.formats()?), out) } else { Err(hr::E_NOTIMPL) };
+                return if direction == GET { give(enumerate(s.cache.formats()?), out) } else { Err(hr::E_NOTIMPL) };
             }
-            if let Ok(d) = s.live_data() {
-                match invoke!(d.addr(), IDataObjectVtbl.enum_format_etc(direction, out)) {
+            let s = Called::of(s.shared());
+            if let Ok(data) = s.live_data() {
+                match check(data.ptr().enum_format_etc(direction, out)) {
                     Ok(hr::OLE_S_USEREG) => {}
-                    r => return r,
+                    answer => return answer,
                 }
             }
-            give(enumerate(classes::formats(&s.user_class()?, direction)?), out)
+            give(enumerate(classes::formats(&s.user_class(), direction)?), out)
         }
-        fn d_advise(s, etc: P, advf: u32, sink: P, connection: P) {
-            if connection == 0 {
+
+        fn d_advise(
+            s: Uncounted, format: GuestPtr<FormatEtc>, advf: u32, sink: GuestPtr<IAdviseSink>,
+            connection: GuestPtr<u32>,
+        ) {
+            if connection.is_null() {
                 return Err(hr::E_INVALIDARG);
             }
-            ptr::write_u32(connection, 0);
+            connection.write(0);
             if s.kind == Kind::Picture {
                 return Err(hr::OLE_E_ADVISENOTSUPPORTED);
             }
+            let format = Format::of(asked(format)?)?;
+            touch_object(sink);
+            let s = Called::of(s.shared());
             // The source gives the first data, now or when it runs.
-            let id = s.data.add(0, etc, advf, sink)?;
-            if let Ok(d) = s.live_data() {
-                s.data.attach_one(&d, id)?;
+            let id = s.data.add(GuestPtr::null(), format, advf, Kept::of(sink)?)?;
+            if let Ok(data) = s.live_data() {
+                s.data.attach_one(data.ptr(), id)?;
             }
-            ptr::write_u32(connection, id);
+            connection.write(id);
             OK
         }
+
         fn d_unadvise(s, connection: u32) {
-            let there = s.data.there(connection);
-            s.data.remove(connection)?;
-            if there != 0 && let Ok(d) = s.live_data() {
-                let _gone = invoke!(d.addr(), IDataObjectVtbl.d_unadvise(there));
+            let there = s.data.remove(connection)?;
+            if there != 0
+                && let Ok(data) = s.live_data()
+            {
+                let _ = data.ptr().d_unadvise(there);
             }
             OK
         }
-        fn enum_d_advise(s, out: P) {
-            s.data.list_all(clear(out)?)
+
+        fn enum_d_advise(s: Uncounted, out: GuestPtr<GuestPtr<IEnumSTATDATA>>) {
+            cleared(out)?;
+            let s = Called::of(s.shared());
+            s.data.list_all(out)
         }
     }
 }
 
-interface! {
-    StorageVt: IPersistStorageVtbl for Embedded[3] {
-        fn get_class_id(s, out: P) {
-            if out == 0 {
-                return Err(hr::E_INVALIDARG);
-            }
-            write_guid(out, &s.clsid);
-            OK
-        }
-        fn is_dirty(s) {
-            if s.cache.is_new() || s.state(|s| s.kept.is_new())? { OK } else { FALSE }
-        }
-        fn init_new(s, storage: P) {
-            let own = Com::of(storage).ok_or(hr::E_INVALIDARG)?;
-            s.cache.init_new(storage)?;
-            s.state(|s| s.kept.begin(own, true))?;
-            OK
-        }
-        fn load(s, storage: P) {
-            let own = Com::of(storage).ok_or(hr::E_INVALIDARG)?;
-            if s.state(|s| s.kept.has_storage())? {
-                return Err(hr::CO_E_ALREADYINITIALIZED);
-            }
-            let link = if s.kind == Kind::Link { Some(Link::load(storage)?) } else { None };
-            s.cache.load(storage)?;
-            s.state(|s| {
-                s.kept.begin(own, false);
-                if let Some(l) = link {
-                    s.link = l;
+implement! {
+    IPersistStorage for Embedded {
+        IPersist {
+            fn get_class_id(s: Uncounted, out: GuestPtr<Guid>) {
+                if out.is_null() {
+                    return Err(hr::E_INVALIDARG);
                 }
-            })?;
-            OK
+                out.write(s.clsid);
+                OK
+            }
         }
-        fn save(s, storage: P, same: u32) {
-            s.save(storage, same != 0)
-        }
-        // Learn's errors are the cache's alone (D1403): without a `Save`
-        // there is nothing to do.
-        fn save_completed(s, storage: P) {
-            match s.cache.save_completed(storage) {
-                Err(hr::E_UNEXPECTED | hr::E_INVALIDARG) => return OK,
-                r => r?,
-            };
-            let new = Com::of(storage);
-            let (_, old) = s.state(|s| s.kept.completed(new))??;
-            drop(old);
-            OK
-        }
-        fn hands_off_storage(s) {
-            s.cache.hands_off()?;
-            let _old = s.state(|s| s.kept.hands_off())?;
-            OK
+        IPersistStorage {
+            fn is_dirty(s: Uncounted) {
+                let own = {
+                    let state = s.state.read();
+                    state.kept.is_new()
+                };
+                if own || s.cache.is_new() { OK } else { FALSE }
+            }
+
+            fn init_new(s, storage: GuestPtr<IStorage>) {
+                let own = Kept::of(storage)?;
+                s.cache.init_new(storage)?;
+                let old = {
+                    let mut state = s.state.write();
+                    state.kept.begin(own, true)
+                };
+                drop(old);
+                OK
+            }
+
+            fn load_from(s, storage: GuestPtr<IStorage>) {
+                let own = Kept::of(storage)?;
+                if s.storage().is_some() {
+                    return Err(hr::CO_E_ALREADYINITIALIZED);
+                }
+                let link = if s.kind == Kind::Link { Some(Link::load(storage)?) } else { None };
+                // Of two at once, the cache takes one.
+                s.cache.load(storage)?;
+                let old = {
+                    let mut state = s.state.write();
+                    (state.kept.begin(own, false), link.map(|l| core::mem::replace(&mut state.link, l)))
+                };
+                drop(old);
+                OK
+            }
+
+            fn save(s, storage: GuestPtr<IStorage>, same_as_load: u32) {
+                s.save(storage, same_as_load != 0)
+            }
+
+            // Learn's errors are the cache's alone (D1403): without a `Save`
+            // there is nothing to do.
+            fn save_completed(s, storage: GuestPtr<IStorage>) {
+                match s.cache.save_completed(storage) {
+                    Err(hr::E_UNEXPECTED | hr::E_INVALIDARG) => return OK,
+                    r => r?,
+                };
+                let new = if storage.is_null() { None } else { Some(Kept::of(storage)?) };
+                let old = {
+                    let mut state = s.state.write();
+                    state.kept.completed(new.as_ref())
+                };
+                drop(old?);
+                OK
+            }
+
+            fn hands_off_storage(s) {
+                s.cache.hands_off();
+                let old = {
+                    let mut state = s.state.write();
+                    state.kept.hands_off()
+                };
+                drop(old);
+                OK
+            }
         }
     }
 }
 
 /// The object's own moniker's parts come from its container: the moniker of
 /// the document it is in, when there is one.
-pub fn container_moniker(site: &Com) -> Option<Com> {
+pub fn container_moniker(site: GuestPtr<IOleClientSite>) -> Option<Com<IMoniker>> {
     const ONLYIFTHERE: u32 = 1;
     const CONTAINER: u32 = 1;
-    received(|p| invoke!(site.addr(), IOleClientSiteVtbl.get_moniker(ONLYIFTHERE, CONTAINER, p))).ok()
-}
-
-impl Embedded {
-    /// A link that follows its source has its caches as new as the source.
-    pub fn refresh_automatic(&self) -> Result<(), u32> {
-        if let Some(d) = self.bound()?.and_then(|b| b.data)
-            && self.state(|s| s.link.is_automatic())?
-        {
-            // Formats the source does not have stay as they are.
-            let _some = self.cache.update(d.addr(), ALL_BUT_NODATA);
-        }
-        Ok(())
-    }
+    received(|out| site.get_moniker(ONLYIFTHERE, CONTAINER, out)).ok()
 }

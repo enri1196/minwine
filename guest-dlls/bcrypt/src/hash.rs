@@ -26,7 +26,7 @@
 
 use crate::handle::{HBcryptAlg, HBcryptHash};
 use crate::imports::SecretBlock;
-use crate::object::{Header, NewObject, Object, probe_place};
+use crate::object::{Header, NewObject, Object, block_of, probe_place};
 use crate::ptr::{self, GuestPtr, GuestSlice, slice_of};
 use crate::{Get, Set, algorithm, classify, fault, router, units};
 use cng::hash::custom::CustomHeader;
@@ -44,8 +44,6 @@ use guest_common::field;
 struct Hash {
     object: Object,
     kind: Kind,
-    okind: u32,
-    flags: u32,
 }
 
 impl Hash {
@@ -53,9 +51,8 @@ impl Hash {
     /// or an unknown algorithm, is `None`.
     fn named(h: HBcryptHash) -> Option<Hash> {
         let object = Object::named(h, tag::HASH)?;
-        let flags = object.flags().load();
-        let kind = Kind::of(object.alg().load() as usize, flags & object_flag::HMAC != 0)?;
-        Some(Hash { object, kind, okind: object.kind().load(), flags })
+        let kind = Kind::of(object.alg as usize, object.flags & object_flag::HMAC != 0)?;
+        Some(Hash { object, kind })
     }
 
     fn alg(&self) -> usize {
@@ -63,11 +60,11 @@ impl Hash {
     }
 
     fn hmac(&self) -> bool {
-        self.flags & object_flag::HMAC != 0
+        self.object.flags & object_flag::HMAC != 0
     }
 
     fn reusable(&self) -> bool {
-        self.flags & object_flag::REUSABLE != 0
+        self.object.flags & object_flag::REUSABLE != 0
     }
 
     /// The `ObjectLength` of the algorithm and open the object was made from.
@@ -165,7 +162,7 @@ pub extern "system" fn BCryptCreateHash(
     } else {
         None
     };
-    let hash = match NewObject::<ObjectHeader>::new(place, object_length) {
+    let hash = match NewObject::<ObjectHeader>::new(place, buffer, object_length) {
         Ok(o) => o,
         Err(e) => return e,
     };
@@ -187,18 +184,19 @@ pub extern "system" fn BCryptCreateHash(
         extra: 0,
     });
     cng::with_engine!(kind, E => hash.init_state(|| <E as Engine>::new(&key)));
-    out.write(hash.publish().handle());
+    out.write(hash.publish());
     SUCCESS
 }
 
-fn ready<E: Engine>(hash: Object) -> bool {
-    let state = hash.lock();
-    state.state_mut(|e: &mut E| e.ready())
+/// Has the hash what it needs to take data? If not,
+/// `STATUS_REQUEST_OUT_OF_SEQUENCE`.
+fn ready<E: Engine>(hash: Object) -> Result<(), u32> {
+    if hash.lock()?.state_mut(|e: &mut E| e.ready()) { Ok(()) } else { Err(REQUEST_OUT_OF_SEQUENCE) }
 }
 
-fn update<E: Engine>(hash: Object, data: &[u8]) {
-    let state = hash.lock();
-    state.state_mut(|e: &mut E| e.update(data));
+fn update<E: Engine>(hash: Object, data: &[u8]) -> Result<(), u32> {
+    hash.lock()?.state_mut(|e: &mut E| e.update(data));
+    Ok(())
 }
 
 /// `NTSTATUS BCryptHashData(BCRYPT_HASH_HANDLE hHash, PUCHAR pbInput, ULONG
@@ -216,11 +214,11 @@ pub extern "system" fn BCryptHashData(h: HBcryptHash, input: GuestPtr<u8>, len: 
     if let Err(e) = ch::check_flags_zero(flags) {
         return e;
     }
-    if let Err(e) = ch::check_live(hash.okind, hash.flags) {
+    if let Err(e) = ch::check_live(hash.object.kind(), hash.object.flags) {
         return e;
     }
-    if !cng::with_engine!(hash.kind, E => ready::<E>(hash.object)) {
-        return REQUEST_OUT_OF_SEQUENCE;
+    if let Err(e) = cng::with_engine!(hash.kind, E => ready::<E>(hash.object)) {
+        return e;
     }
     if input.is_empty() {
         return SUCCESS;
@@ -230,41 +228,48 @@ pub extern "system" fn BCryptHashData(h: HBcryptHash, input: GuestPtr<u8>, len: 
         return ACCESS_VIOLATION;
     }
     let mut buf = [0u8; ch::CHUNK];
+    let mut status = SUCCESS;
     for chunk in input.chunks(ch::CHUNK) {
         let data = &mut buf[..chunk.len()];
         chunk.read_into(data);
-        cng::with_engine!(hash.kind, E => update::<E>(hash.object, data));
+        if let Err(e) = cng::with_engine!(hash.kind, E => update::<E>(hash.object, data)) {
+            status = e;
+            break;
+        }
     }
     ch::wipe(&mut buf);
-    SUCCESS
+    status
 }
 
 /// A clone of the hash's state to take its value from, outside the lock;
-/// `None` before AES-GMAC has its nonce.
-fn snapshot<E: Engine>(hash: Object) -> Option<E> {
-    let state = hash.lock();
-    state.state_mut(|e: &mut E| e.ready().then(|| e.clone()))
+/// `STATUS_REQUEST_OUT_OF_SEQUENCE` before AES-GMAC has its nonce.
+fn snapshot<E: Engine>(hash: Object) -> Result<E, u32> {
+    hash.lock()?.state_mut(|e: &mut E| e.ready().then(|| e.clone())).ok_or(REQUEST_OUT_OF_SEQUENCE)
 }
 
 /// The hash after its value was taken: a reusable one restarts, another is
-/// finished.
+/// finished. One that was destroyed meanwhile has given its value before.
 fn end<E: Engine>(hash: Hash) {
-    let state = hash.object.lock();
+    let Ok(state) = hash.object.lock() else { return };
     if hash.reusable() {
         state.state_mut(|e: &mut E| e.reset());
     } else {
-        let flags = hash.object.flags();
-        flags.store(flags.load() | object_flag::FINISHED);
+        state.flags().store(state.flags().load() | object_flag::FINISHED);
     }
 }
 
 /// Finish (or, `partial`, extract from) `hash` into `out`.
 fn finish<E: Engine>(hash: Hash, partial: bool, out: GuestSlice<u8>) -> u32 {
-    let Some(mut c) = snapshot::<E>(hash.object) else { return REQUEST_OUT_OF_SEQUENCE };
+    let mut c = match snapshot::<E>(hash.object) {
+        Ok(c) => c,
+        Err(e) => return e,
+    };
     ch::output(hash.kind, &mut c, partial, out.len() as u64, write_out(out.ptr()));
     if partial {
-        let state = hash.object.lock();
-        state.state_mut(|e: &mut E| *e = c);
+        // As in `end`, a destroyed one has given its output.
+        if let Ok(state) = hash.object.lock() {
+            state.state_mut(|e: &mut E| *e = c);
+        }
     } else {
         end::<E>(hash);
     }
@@ -288,20 +293,28 @@ pub extern "system" fn BCryptFinishHash(h: HBcryptHash, out: GuestPtr<u8>, cb: u
         Ok(p) => p,
         Err(e) => return e,
     };
-    if let Err(e) = ch::check_live(hash.okind, hash.flags) {
+    if let Err(e) = ch::check_live(hash.object.kind(), hash.object.flags) {
         return e;
     }
     cng::with_engine!(hash.kind, E => finish::<E>(hash, partial, out))
 }
 
-/// The copy's state, and the flags it takes from the object.
-fn duplicate<E: Engine>(from: Object, copy: &NewObject<ObjectHeader>) {
-    let state = from.lock();
-    let e = state.state_mut(|e: &mut E| e.clone());
-    let flags = from.flags().load() & !object_flag::PROVIDER_ALLOCATED;
-    drop(state);
+/// Make `copy` a copy of `from`: its block, state and flags as they are in one
+/// moment.
+fn duplicate<E: Engine>(from: Object, copy: &NewObject<ObjectHeader>) -> Result<(), u32> {
+    let (block, (e, flags)) = from.look(|o| (o.state_mut(|e: &mut E| e.clone()), o.flags().load()))?;
+    copy.describe(Header {
+        kind: object_kind::SINGLE,
+        alg: from.alg,
+        flags: flags & !object_flag::PROVIDER_ALLOCATED | copy.allocated(),
+        used: from.used,
+        provider: from.provider,
+        block: block_of(slice_of(&block))?,
+        count: 0,
+        extra: 0,
+    });
     copy.init_state(|| e);
-    copy.object().flags().store(flags | copy.allocated());
+    Ok(())
 }
 
 /// `NTSTATUS BCryptDuplicateHash(BCRYPT_HASH_HANDLE hHash, BCRYPT_HASH_HANDLE
@@ -321,7 +334,7 @@ pub extern "system" fn BCryptDuplicateHash(
         return router::duplicate_hash(&w, out, buffer, flags);
     }
     let Some(hash) = Hash::named(h) else { return INVALID_HANDLE };
-    if hash.okind != object_kind::SINGLE || out.is_null() {
+    if hash.object.kind() != object_kind::SINGLE || out.is_null() {
         return INVALID_PARAMETER;
     }
     let object_length = hash.object_length();
@@ -332,28 +345,15 @@ pub extern "system" fn BCryptDuplicateHash(
     if flags != 0 {
         return INVALID_PARAMETER;
     }
-    let from = hash.object;
-    probe_place(place, from.used().load());
-    let block = match from.lock().copy_block() {
-        Ok(b) => b,
-        Err(e) => return e,
-    };
-    let copy = match NewObject::<ObjectHeader>::new(place, object_length) {
+    probe_place(place, hash.object.used);
+    let copy = match NewObject::<ObjectHeader>::new(place, buffer, object_length) {
         Ok(o) => o,
         Err(e) => return e,
     };
-    copy.describe(Header {
-        kind: object_kind::SINGLE,
-        alg: from.alg().load(),
-        flags: 0,
-        used: from.used().load(),
-        provider: from.provider(),
-        block,
-        count: 0,
-        extra: 0,
-    });
-    cng::with_engine!(hash.kind, E => duplicate::<E>(from, &copy));
-    out.write(copy.publish().handle());
+    if let Err(e) = cng::with_engine!(hash.kind, E => duplicate::<E>(hash.object, &copy)) {
+        return e;
+    }
+    out.write(copy.publish());
     SUCCESS
 }
 
@@ -370,7 +370,7 @@ pub extern "system" fn BCryptDestroyHash(h: HBcryptHash) -> u32 {
     }
     let Some(hash) = Object::named(h, tag::HASH).and_then(Object::retire) else { return INVALID_PARAMETER };
     drop(hash.take_block());
-    let used = hash.object().used().load();
+    let used = hash.used();
     hash.free(used);
     SUCCESS
 }
@@ -443,7 +443,7 @@ pub fn get_property(h: HBcryptHash, get: &Get) -> u32 {
         hash.alg(),
         hash.hmac(),
         hash.reusable(),
-        hash.object.provider().wide(),
+        hash.object.provider.wide(),
         units(get.name),
         get.name.is_null(),
         get.result.is_null(),
@@ -454,21 +454,28 @@ pub fn get_property(h: HBcryptHash, get: &Get) -> u32 {
     get.answer(g.size, g.answer.as_ref(), g.status)
 }
 
-fn set_iv<E: Engine>(hash: Object, iv: &[u8]) {
-    let state = hash.lock();
-    state.state_mut(|e: &mut E| e.set_iv(iv));
+fn set_iv<E: Engine>(hash: Object, iv: &[u8]) -> Result<(), u32> {
+    hash.lock()?.state_mut(|e: &mut E| e.set_iv(iv));
+    Ok(())
 }
 
 /// Give the hash its new key, N and S `block`, a copy of which is `bytes`;
-/// the block it had is wiped and freed after the lock.
-fn customize<E: Engine>(hash: Object, block: SecretBlock, bytes: &[u8]) {
+/// the block it had is wiped and freed after the lock. `false`, and nothing is
+/// changed, if that one is not `old` any more: another thread was first.
+fn customize<E: Engine>(hash: Object, old: &[u8], block: SecretBlock, bytes: &[u8]) -> Result<bool, u32> {
     let (k, n, s) = custom::parts(bytes);
-    let state = hash.lock();
+    let state = hash.lock()?;
+    if !state.block_is(old) {
+        // `block` is wiped and freed once the hash is unlocked.
+        drop(state);
+        return Ok(false);
+    }
     state.state_mut(|e: &mut E| e.customize(n, s, k));
-    let old = state.take_block();
+    let had = state.take_block();
     state.set_block(Some(block));
     drop(state);
-    drop(old);
+    drop(had);
+    Ok(true)
 }
 
 /// `BCryptSetProperty` on a hash object (D584 items 7 and 8, D592 item 5):
@@ -488,30 +495,35 @@ pub fn set_property(h: HBcryptHash, set: &Set) -> u32 {
         Ok(SetHash::Iv) => {
             let mut iv = [0u8; 12];
             GuestSlice::new(input.ptr(), iv.len()).read_into(&mut iv);
-            cng::with_engine!(hash.kind, E => set_iv::<E>(hash.object, &iv));
-            SUCCESS
+            cng::with_engine!(hash.kind, E => set_iv::<E>(hash.object, &iv)).err().unwrap_or(SUCCESS)
         }
         Ok(which) => {
             let given = if input.is_empty() { ptr::no_buffer() } else { input };
             // Touched before the new block is allocated (D593).
             ptr::probe_read(given);
-            let old = match ptr::copy_in(hash.object.lock().block()) {
-                Ok(b) => b,
-                Err(e) => return e,
-            };
-            let (k, n, s) = if old.is_empty() { (&[][..], &[][..], &[][..]) } else { custom::parts(&old) };
-            let parts = match which {
-                SetHash::FunctionName => [slice_of(k), given, slice_of(s)],
-                _ => [slice_of(k), slice_of(n), given],
-            };
-            let Some(block) = new_block(parts) else { return NO_MEMORY };
-            let size = custom::size(ptr::cb(parts[0]), ptr::cb(parts[1]), ptr::cb(parts[2]));
-            let bytes = match ptr::copy_in(GuestSlice::new(GuestPtr::new(block.addr()), size as usize)) {
-                Ok(b) => b,
-                Err(e) => return e,
-            };
-            cng::with_engine!(hash.kind, E => customize::<E>(hash.object, block, &bytes));
-            SUCCESS
+            // Again when another thread customizes the hash meanwhile.
+            loop {
+                let old = match hash.object.look(|_| ()) {
+                    Ok((b, ())) => b,
+                    Err(e) => return e,
+                };
+                let (k, n, s) = if old.is_empty() { (&[][..], &[][..], &[][..]) } else { custom::parts(&old) };
+                let parts = match which {
+                    SetHash::FunctionName => [slice_of(k), given, slice_of(s)],
+                    _ => [slice_of(k), slice_of(n), given],
+                };
+                let Some(block) = new_block(parts) else { return NO_MEMORY };
+                let size = custom::size(ptr::cb(parts[0]), ptr::cb(parts[1]), ptr::cb(parts[2]));
+                let bytes = match ptr::copy_in(GuestSlice::new(GuestPtr::new(block.addr()), size as usize)) {
+                    Ok(b) => b,
+                    Err(e) => return e,
+                };
+                match cng::with_engine!(hash.kind, E => customize::<E>(hash.object, &old, block, &bytes)) {
+                    Ok(true) => return SUCCESS,
+                    Ok(false) => {}
+                    Err(e) => return e,
+                }
+            }
         }
     }
 }
@@ -578,7 +590,7 @@ pub extern "system" fn BCryptCreateMultiHash(
     };
     let (_, size) = cng::kdf::multi_block(kind, n);
     let Some(states) = SecretBlock::new(size) else { return NO_MEMORY };
-    let hash = match NewObject::<ObjectHeader>::new(place, total) {
+    let hash = match NewObject::<ObjectHeader>::new(place, buffer, total) {
         Ok(o) => o,
         Err(e) => return e,
     };
@@ -599,22 +611,25 @@ pub extern "system" fn BCryptCreateMultiHash(
     for i in 0..n {
         cng::with_engine!(kind, E => hash.init_element(i, || <E as Engine>::new(&key)));
     }
-    out.write(hash.publish().handle());
+    out.write(hash.publish());
     SUCCESS
 }
 
-fn element_update<E: Engine>(hash: Object, i: u32, data: &[u8]) {
-    let states = hash.lock();
-    states.element_mut(i, |e: &mut E| e.update(data));
+fn element_update<E: Engine>(hash: Object, i: u32, data: &[u8]) -> Result<(), u32> {
+    hash.lock()?.element_mut(i, |e: &mut E| e.update(data));
+    Ok(())
 }
 
 /// Finish element `i` into `out` (its digest length): the value of a clone,
 /// written outside the busy word; then the element restarts (D586 item 6).
-fn element_finish<E: Engine>(hash: Object, kind: Kind, i: u32, out: GuestPtr<u8>) {
-    let mut c = hash.lock().element_mut(i, |e: &mut E| e.clone());
+fn element_finish<E: Engine>(hash: Object, kind: Kind, i: u32, out: GuestPtr<u8>) -> Result<(), u32> {
+    let mut c = hash.lock()?.element_mut(i, |e: &mut E| e.clone());
     ch::output(kind, &mut c, false, kind.digest_len() as u64, write_out(out));
-    let states = hash.lock();
-    states.element_mut(i, |e: &mut E| e.reset());
+    // As in `end`, a destroyed one has given its value.
+    if let Ok(states) = hash.lock() {
+        states.element_mut(i, |e: &mut E| e.reset());
+    }
+    Ok(())
 }
 
 /// One operation of a program's array, a `BCRYPT_MULTI_HASH_OPERATION`.
@@ -661,14 +676,14 @@ pub extern "system" fn BCryptProcessMultiOperations(
         return router::process_multi(&w, op_type, ops, cb, flags);
     }
     let Some(hash) = Hash::named(h) else { return INVALID_HANDLE };
-    if hash.okind != object_kind::MULTI {
+    if hash.object.kind() != object_kind::MULTI {
         return INVALID_HANDLE;
     }
     let count = match ch::operations(op_type, ops.is_null(), cb, flags) {
         Ok(c) => c,
         Err(e) => return e,
     };
-    let n = hash.object.count().load();
+    let n = hash.object.count;
     let digest = hash.kind.digest_len();
     for i in 0..count {
         match Operation::read(ops.add(i)).check(n, digest) {
@@ -678,7 +693,8 @@ pub extern "system" fn BCryptProcessMultiOperations(
         }
     }
     let mut buf = [0u8; ch::CHUNK];
-    for i in 0..count {
+    let mut status = SUCCESS;
+    'operations: for i in 0..count {
         // Read again: the array is the program's, so each operation is
         // checked again before it touches an element.
         let o = Operation::read(ops.add(i));
@@ -690,7 +706,11 @@ pub extern "system" fn BCryptProcessMultiOperations(
                 fault();
                 return ACCESS_VIOLATION;
             }
-            cng::with_engine!(hash.kind, E => element_finish::<E>(hash.object, hash.kind, o.element, o.buffer.ptr()));
+            let done = cng::with_engine!(hash.kind, E => element_finish::<E>(hash.object, hash.kind, o.element, o.buffer.ptr()));
+            if let Err(e) = done {
+                status = e;
+                break;
+            }
             continue;
         }
         if !o.buffer.is_empty() && o.buffer.is_null() {
@@ -700,11 +720,14 @@ pub extern "system" fn BCryptProcessMultiOperations(
         for chunk in o.buffer.chunks(ch::CHUNK) {
             let data = &mut buf[..chunk.len()];
             chunk.read_into(data);
-            cng::with_engine!(hash.kind, E => element_update::<E>(hash.object, o.element, data));
+            if let Err(e) = cng::with_engine!(hash.kind, E => element_update::<E>(hash.object, o.element, data)) {
+                status = e;
+                break 'operations;
+            }
         }
     }
     ch::wipe(&mut buf);
-    SUCCESS
+    status
 }
 
 // ------------------------------------------------------------ BCryptDeriveKeyCapi
@@ -719,7 +742,10 @@ fn target_is_aes(target: HBcryptAlg) -> bool {
 /// CryptDeriveKey's construction; written, then the object is finished or
 /// (reusable) restarts (D585 item 3, D586 item 6).
 fn capi<E: Engine>(hash: Hash, aes: bool, out: GuestSlice<u8>) -> u32 {
-    let Some(mut c) = snapshot::<E>(hash.object) else { return REQUEST_OUT_OF_SEQUENCE };
+    let mut c = match snapshot::<E>(hash.object) {
+        Ok(c) => c,
+        Err(e) => return e,
+    };
     let dl = hash.kind.digest_len();
     let mut value = [0u8; 64];
     let mut at = 0;
@@ -765,7 +791,7 @@ pub extern "system" fn BCryptDeriveKeyCapi(
     if let Err(e) = cng::kdf::capi_args(hash.kind, flags, out.is_null(), cb) {
         return e;
     }
-    if let Err(e) = ch::check_live(hash.okind, hash.flags) {
+    if let Err(e) = ch::check_live(hash.object.kind(), hash.object.flags) {
         return e;
     }
     let aes = target_is_aes(target);

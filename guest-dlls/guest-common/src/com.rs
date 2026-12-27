@@ -12,23 +12,29 @@
 //! interface has [`IUnknown`]'s methods too, and `base()` gives the interface
 //! that it derives from: a sample's attributes are `sample.base()`.
 
-use nt_types::abi::{IUnknownVtbl, PropertyKey};
+use nt_types::abi::{IUnknownVtbl, Point, PropertyKey};
 
 use crate::field;
-use crate::ptr::{Arg32, Arg64, GuestFn, GuestPtr, Signature};
+use crate::ptr::{Arg32, Arg64, FnPtr, GuestFn, GuestPtr, Pod, Signature};
 
 mod audio;
+mod document;
 pub mod iid;
 mod mf;
+mod moniker;
 mod ole;
 mod owned;
 mod shell;
+mod storage;
 mod xaudio2;
 pub use audio::*;
+pub use document::*;
 pub use mf::*;
+pub use moniker::*;
 pub use ole::*;
 pub use owned::*;
 pub use shell::*;
+pub use storage::*;
 pub use xaudio2::*;
 
 /// A GUID in its in-memory byte order.
@@ -154,6 +160,18 @@ impl Arg for PropertyKey {
     }
 }
 
+/// A `POINTL` by value (D1482): 8 bytes in one register on x64, in two places
+/// on the stack on x86.
+impl Arg for Point {
+    type Passed = Point;
+    fn pass(self) -> Point {
+        self
+    }
+    fn take(passed: Point) -> Point {
+        passed
+    }
+}
+
 impl<T> Arg for GuestPtr<T> {
     type Passed = GuestPtr<T>;
     fn pass(self) -> GuestPtr<T> {
@@ -172,6 +190,17 @@ impl<F: Signature> Arg for GuestFn<F> {
     }
     fn take(passed: nt_types::Ptr) -> GuestFn<F> {
         GuestFn::new(nt_types::wide(passed))
+    }
+}
+
+/// A function of the program's, or NULL (D1482).
+impl<F: Signature> Arg for FnPtr<F> {
+    type Passed = FnPtr<F>;
+    fn pass(self) -> FnPtr<F> {
+        self
+    }
+    fn take(passed: FnPtr<F>) -> FnPtr<F> {
+        passed
     }
 }
 
@@ -348,6 +377,61 @@ macro_rules! interface {
     )* };
 }
 use interface;
+
+/// An `IEnumXXX`: what it gives, one after the other (D1482).
+pub trait Enumerator: Identified {
+    /// What a caller's array has for each: a structure, or a pointer. What it
+    /// points to is the caller's.
+    type Element: Pod + Default;
+
+    /// `Next`, for a caller that knows no more of the interface than this.
+    fn next_elements(p: GuestPtr<Self>, n: u32, out: GuestPtr<Self::Element>, given: GuestPtr<u32>) -> u32
+    where
+        Self: Sized;
+}
+
+impl<E: Enumerator> GuestPtr<E> {
+    /// The next element; `None` at the end. An enumerator that says nothing of
+    /// how many it gave has given the one that it answers `S_OK` for.
+    pub fn next_one(self) -> Result<Option<E::Element>, u32> {
+        let (mut element, mut given) = (E::Element::default(), 1);
+        match E::next_elements(self, 1, GuestPtr::of(&mut element), GuestPtr::of(&mut given)) {
+            S_OK if given != 0 => Ok(Some(element)),
+            hr if hr & 0x8000_0000 != 0 => Err(hr),
+            _ => Ok(None),
+        }
+    }
+}
+
+/// `enumerators! { IEnumXXX(IEnumXXXVtbl) of Element = IID; … }`: the
+/// `IEnumXXX`s of a header, which have the same four methods (D1482).
+macro_rules! enumerators {
+    ($( $(#[$doc:meta])* $name:ident($vtbl:ident) of $element:ty = $iid:path; )*) => { $(
+        $crate::com::interface! {
+            $(#[$doc])*
+            $name($vtbl): IUnknown = $iid {
+                3 => next(
+                    n: u32, out: $crate::ptr::GuestPtr<$element>, given: $crate::ptr::GuestPtr<u32>,
+                );
+                4 => skip(n: u32);
+                5 => reset();
+                6 => clone(out: $crate::ptr::GuestPtr<$crate::ptr::GuestPtr<$name>>);
+            }
+        }
+
+        impl $crate::com::Enumerator for $name {
+            type Element = $element;
+
+            fn next_elements(
+                p: $crate::ptr::GuestPtr<$name>, n: u32, out: $crate::ptr::GuestPtr<$element>,
+                given: $crate::ptr::GuestPtr<u32>,
+            ) -> u32 {
+                p.next(n, out, given)
+            }
+        }
+    )* };
+}
+use enumerators;
 
 /// What a method of [`interface!`] returns: an `HRESULT` when its list says
 /// nothing.

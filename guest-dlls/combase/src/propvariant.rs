@@ -1,4 +1,4 @@
-//! `PropVariantClear` (D435) and `PropVariantCopy` (D907) over
+//! `PropVariantClear` (D435) and `PropVariantCopy` (D907, D1487) over
 //! `com::propvariant`'s rules, with combase's CoTaskMem and BSTRs.
 
 use core::ffi::CStr;
@@ -80,8 +80,10 @@ fn free_clip_data(clip: &ClipData) {
     drop(CoTaskBlock::from_raw(wide(clip.clip_data)));
 }
 
-/// Free what `v`, of type plan `plan`, owns.
-fn free(v: &PropVariant, plan: Plan, depth: u32) {
+/// Free what `v`, of type plan `plan`, owns. A vector's answer is that of its
+/// first element which has a type that [`pv::plan`] has not; all are freed.
+fn free(v: &PropVariant, plan: Plan, depth: u32) -> Answer {
+    let mut answer = OK;
     match plan {
         Plan::Nothing => {}
         Plan::Bstr => drop(Bstr::from_raw(pointer(v))),
@@ -114,14 +116,14 @@ fn free(v: &PropVariant, plan: Plan, depth: u32) {
                     counted::<GuestPtr<u8>>(v).iter().for_each(|p| drop(CoTaskBlock::from_raw(p.addr())));
                 }
                 Element::ClipData => counted(v).iter().for_each(|clip| free_clip_data(&clip)),
-                // Each as `PropVariantClear` clears it, its result not kept.
-                Element::PropVariant => elements(v).for_each(|element| {
-                    let _its_own = clear(element, depth + 1);
-                }),
+                Element::PropVariant => {
+                    answer = elements(v).fold(OK, |answer, element| answer.and(clear(element, depth + 1)));
+                }
             }
             drop(CoTaskBlock::from_raw(wide(v.data)));
         }
     }
+    answer
 }
 
 /// Where the elements of a vector of PROPVARIANTs are.
@@ -142,13 +144,9 @@ fn clear(v: GuestPtr<PropVariant>, depth: u32) -> Answer {
             Err(hr::STG_E_INVALIDPARAMETER)
         }
         Some(Plan::SafeArray) if was.value == 0 => OK,
-        Some(plan) => {
-            // What is deeper is only zeroed.
-            if depth <= MAX_DEPTH {
-                free(&was, plan, depth);
-            }
-            OK
-        }
+        // What is deeper is only zeroed.
+        Some(plan) if depth <= MAX_DEPTH => free(&was, plan, depth),
+        Some(_) => OK,
         None => Err(hr::STG_E_INVALIDPARAMETER),
     };
     v.write(PropVariant::default());
@@ -159,7 +157,8 @@ fn clear(v: GuestPtr<PropVariant>, depth: u32) -> Answer {
 /// and zeroes the PROPVARIANT (`VT_EMPTY`). NULL is S_OK. A type it does
 /// not know is `STG_E_INVALIDPARAMETER`: nothing is freed and the
 /// PROPVARIANT is zeroed all the same (D435). The elements of a vector of
-/// PROPVARIANTs are cleared each the same way, their results not kept.
+/// PROPVARIANTs are cleared each the same way, all of them, and the vector
+/// answers what the first unknown one does (native run D9).
 #[unsafe(no_mangle)]
 pub extern "system" fn PropVariantClear(v: GuestPtr<PropVariant>) -> u32 {
     if v.is_null() { hr::S_OK } else { code(clear(v, 0)) }
@@ -184,7 +183,7 @@ impl Copied {
 
 impl Drop for Copied {
     fn drop(&mut self) {
-        free(&self.v, self.plan, self.depth);
+        let _its_types_are_known = free(&self.v, self.plan, self.depth);
     }
 }
 
@@ -216,9 +215,10 @@ fn string_copy(p: GuestPtr<u8>, vt: u16) -> Result<Ptr, u32> {
     block_copy(GuestSlice::new(p, len))
 }
 
-/// A copy of the BSTR at `p`.
+/// A copy of the BSTR at `p`: up to its first NUL, whatever its count says, as
+/// native run D9 shows. An odd last byte is a unit with a zero.
 fn bstr_copy(p: GuestPtr<u16>) -> Result<GuestPtr<u16>, u32> {
-    if p.is_null() { Ok(p) } else { Bstr::copy(p).map(Bstr::into_raw).ok_or(hr::E_OUTOFMEMORY) }
+    if p.is_null() { Ok(p) } else { Bstr::of(p).map(Bstr::into_raw).ok_or(hr::E_OUTOFMEMORY) }
 }
 
 /// A copy of a `CLIPDATA`: its `cbSize` counts the `ulClipFmt` word before the
@@ -241,6 +241,7 @@ fn deep_copy(v: &PropVariant, plan: Plan, depth: u32) -> Result<Copied, u32> {
         Plan::Bstr => with_value(bstr_copy(pointer(v))?.arg()),
         Plan::CoTask if v.vt == pv::VT_CLSID => with_value(block_copy(GuestSlice::new(pointer(v), 16))?),
         Plan::CoTask => with_value(string_copy(pointer(v), v.vt)?),
+        Plan::Blob if v.data == 0 && count(v) != 0 => return Err(hr::STG_E_INVALIDPARAMETER),
         Plan::Blob => with_data(block_copy(GuestSlice::new(GuestPtr::new(wide(v.data)), count(v) as usize))?),
         Plan::Interface => {
             pointer::<IUnknown>(v).add_ref();
@@ -264,7 +265,7 @@ fn deep_copy(v: &PropVariant, plan: Plan, depth: u32) -> Result<Copied, u32> {
             check(copy.call((pointer(v), GuestPtr::of(&mut new))))?;
             with_value(new.arg())
         }
-        Plan::Vector { .. } if v.data == 0 => with(*v),
+        Plan::Vector { .. } if v.data == 0 || count(v) == 0 => with_data(0),
         Plan::Vector { size, each } => {
             let len = u64::from(count(v)).checked_mul(size).ok_or(hr::E_OUTOFMEMORY)?;
             // An element that is not copied yet owns nothing.
@@ -301,19 +302,22 @@ fn copy_elements(from: &PropVariant, to: &PropVariant, size: u64, each: Element,
 
 /// The program's copy of `v`.
 fn copy_of(v: &PropVariant, depth: u32) -> Result<PropVariant, u32> {
-    let plan = pv::plan(v.vt).filter(|_| depth <= MAX_DEPTH).ok_or(hr::STG_E_INVALIDPARAMETER)?;
+    let plan = pv::plan(v.vt).ok_or_else(|| pv::not_copied(v.vt))?;
+    if depth > MAX_DEPTH {
+        return Err(hr::STG_E_INVALIDPARAMETER);
+    }
     deep_copy(v, plan, depth).map(Copied::into_inner)
 }
 
 /// `HRESULT PropVariantCopy(PROPVARIANT *pvarDest, const PROPVARIANT
-/// *pvarSrc)` (D907): Learn's deep copy. The value is copied as
-/// `PropVariantClear` would free it: strings, BSTRs (by their length),
+/// *pvarSrc)` (D907, D1487): Learn's deep copy. The value is copied as
+/// `PropVariantClear` would free it: strings, BSTRs (up to their first NUL),
 /// CLSIDs, blobs, CLIPDATA, versioned streams and vectors are copied,
 /// interfaces get a reference (`AddRef`), a SAFEARRAY goes through
 /// oleaut32's `SafeArrayCopy`, a `VT_BYREF` value is copied as the pointer.
-/// `pvarDest` is not cleared first (Learn: it is overwritten). A type
-/// `PropVariantClear` refuses is `STG_E_INVALIDPARAMETER`, out of memory
-/// `E_OUTOFMEMORY`; `pvarDest` is zeroed then (inferred).
+/// `pvarDest` is not cleared first (Learn: it is overwritten), and after a
+/// failure it is as it was (native run D9). A type `PropVariantClear` refuses is
+/// [`pv::not_copied`]'s answer, out of memory `E_OUTOFMEMORY`.
 #[unsafe(no_mangle)]
 pub extern "system" fn PropVariantCopy(to: GuestPtr<PropVariant>, from: GuestPtr<PropVariant>) -> u32 {
     // A pointer that faults does so before anything is copied.
@@ -323,9 +327,6 @@ pub extern "system" fn PropVariantCopy(to: GuestPtr<PropVariant>, from: GuestPtr
             to.write(copy);
             hr::S_OK
         }
-        Err(e) => {
-            to.write(PropVariant::default());
-            e
-        }
+        Err(e) => e,
     }
 }

@@ -1,0 +1,198 @@
+-- bytes-bad-buffer
+create: ok
+write: ok
+bad-read: CRASHED (c0000005 in ucrtbase.dll)
+it-crashed: ok
+this-thread-reads: ok
+another-reads: ok
+bad-write: CRASHED (c0000005 in ucrtbase.dll)
+it-crashed: ok
+this-thread-reads: ok
+another-reads: ok
+observe block-locks: 00000002
+bytes-bad-buffer: ok
+-- bytes-smaller-block
+create: ok
+observe size: 00400000
+read-past-the-block: CRASHED (c0000005 in ucrtbase.dll)
+bytes-smaller-block: FAIL
+-- two-read
+stream: ok
+nothing-read-twice: ok
+everything-read: ok
+two-read: ok
+-- two-write
+stream: ok
+nothing-written-over: ok
+two-write: ok
+-- stream-bad-buffer
+stream: ok
+bad-read: CRASHED (c0000005 in ucrtbase.dll)
+it-crashed: ok
+observe place-after-read: 00000002
+bad-write: CRASHED (c0000005 in ucrtbase.dll)
+it-crashed: ok
+observe place-after-write: 00000002
+observe size-after-write: 0000000a
+another-goes-on: FAIL
+stream-ends: ok
+stream-bad-buffer: FAIL
+-- list-meanwhile
+each-once: ok
+list-meanwhile: ok
+-- program-bytes
+create: ok
+stream: ok
+write: ok
+observe storage-asked-by-its-bytes: 00000000
+bytes-crash: CRASHED (c0000005 in m11_typed_ole32.exe)
+it-crashed: ok
+observe this-thread-after: 00000000
+observe another-after: 00000000
+program-bytes: ok
+-- two-name
+set: ok
+both-properties: ok
+two-name: ok
+-- only-once
+holder: ok
+advise: ok
+observe told: 00000006
+told-once: FAIL
+not-told-again: FAIL
+sink-given-back: ok
+only-once: FAIL
+-- holders-wait
+data-list: no AddRef
+data-changed: no AddRef
+saved: no AddRef
+sink-given-back: ok
+holders-wait: ok
+-- tables-wait
+object-param: ok
+object-param-got: ok
+register: ok
+running-object: ok
+running-object-got: ok
+object-given-back: ok
+tables-wait: ok
+-- site-waits
+handler: ok
+set-site: ok
+get-site: ok
+site-asked-by-its-addref: ok
+site-given-back: ok
+site-waits: ok
+-- cache-waits
+cache: ok
+set-advise: ok
+view-sink: ok
+sink-given-back: ok
+cache-waits: ok
+-- cache-on-run
+cache: ok
+control: ok
+run: ok
+observe references: 00000001
+observe connected: 00000001
+observe run-another: 00000000
+observe first-references: 00000001
+observe second-references: 00000001
+observe connected-then: 00000001
+observe ended-then: 00000000
+observe stop: 00000000
+observe ended: 00000001
+references-given-back: ok
+cache-on-run: ok
+-- outer-of-cache
+cache: ok
+- cache
+part: ok
+observe query-adds: 00000001
+observe methods-add: 00000000
+observe count: 00000000
+observe ends: 00000001
+observe added-by-the-end: 00000000
+one-end: ok
+outer-of-cache: ok
+-- outer-of-ftm
+ftm: ok
+- ftm
+part: ok
+observe query-adds: 00000001
+observe methods-add: 00000001
+observe count: 00000000
+observe ends: 00000002
+observe added-by-the-end: 00000001
+one-end: FAIL
+outer-of-ftm: FAIL
+-- outer-of-marshaler
+outer-of-marshaler: CRASHED (c0000005 in m11_typed_ole32.exe)
+outer-of-marshaler: FAIL
+-- ftm-marshals
+ftm: ok
+part: ok
+observe marshal-adds: 00000001
+ftm-marshals: ok
+-- medium-again
+observe stream-tymed: 00000004
+observe stream-releases: 00000002
+observe owner-tymed: 00000001
+observe owner-releases: 00000002
+observe owner-kept: 00000000
+medium-again: ok
+-- priority
+create: ok
+priority: ok
+reader: ok
+observe open: 80030021
+observe references: 00000001
+observe bad-mode: 800300ff
+observe bad-mode-references: 00000001
+priority: ok
+-- drag
+observe drag: 00040101
+observe data-references: 00000005
+observe source-references: 00000001
+given-back: ok
+drag: ok
+-- target-waits
+register: ok
+registered: ok
+observe revoke-elsewhere: 8001010e
+observe revoke-in-addref: 00000000
+observe register-then: 00000000
+target-given-back: FAIL
+target-waits: FAIL
+-- clipboard-waits
+set: ok
+current: ok
+is-current: no AddRef
+data-given-back: ok
+clipboard-waits: ok
+-- link-crash
+moniker: ok
+running: ok
+link: ok
+source-crashes: CRASHED (c0000005 in m11_typed_ole32.exe)
+it-crashed: ok
+observe bind-again: 00000000
+link-crash: ok
+-- after-a-crash
+bad-advise: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+bad-list: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+holder-ends: FAIL
+sink-given-back: FAIL
+bad-param: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+observe context: 00000000
+observe param: 00000001
+bad-cache: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+cache-ends: ok
+bad-view: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+after-a-crash: FAIL
+failures: 7

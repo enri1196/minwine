@@ -1,0 +1,11 @@
+# M11, D1482 to D1486 (tests/guest-progs/m11_typed_ole32.c): ole32's storages, property sets, tables, embedded objects,
+# caches and links under several threads, called from the program's own code, and after a crash in the program's memory;
+# by native runs D6 (52162518846), D7 (52174655094) and D8 (52176027887).
+# Self-checking: it must exit 0 (D49).
+exe = m11_typed_ole32.exe
+args = ours
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 300
+release-profiles = no-display

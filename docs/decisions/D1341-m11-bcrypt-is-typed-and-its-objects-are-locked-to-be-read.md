@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-26
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1424
 - **Superseded by:** —
 
 **Decision.** bcrypt.dll is converted as crypt32 was (D1340): its exports, its own functions and its imports take typed pointers, buffers and handles. A key's or a hash's secret contents can be reached only through the guard that `lock()` returns. The user approved it on 2026-12-26.

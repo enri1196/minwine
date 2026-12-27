@@ -18,8 +18,14 @@ impl Bstr {
         // The padding before the length is not written (D693).
         field!(GuestPtr::<Header>::new(new.0.addr()), Header.byte_len).write(len);
         let text = new.ptr().addr();
+        // The NUL, and before it the byte that an odd count leaves of the last
+        // unit.
+        let end = GuestPtr::<u16>::new(text).add(len as usize / 2);
+        end.write(0);
+        if !len.is_multiple_of(2) {
+            end.add(1).write(0);
+        }
         ptr::copy(text, from.addr(), len.into());
-        GuestPtr::<u16>::new(text + u64::from(len)).write(0);
         Some(new)
     }
 

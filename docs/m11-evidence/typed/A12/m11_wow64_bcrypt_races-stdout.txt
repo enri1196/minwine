@@ -1,0 +1,38 @@
+check key.copy-of-longer yes
+check key.copy-of-other-kind yes
+check hash.copy-of-longer yes
+  written from 0 to 2031 past a buffer of 28 bytes
+check key.export-of-longer no
+part export: exit code 0x1
+check key.derive-replaced yes
+  faults 1 handle again 1 data 0 value of 32 bytes
+check hash.data-replaced no
+part data: exit code 0x1
+  exception 0xc0000005 in bcryptprimitives.dll
+part data-kind: exit code 0xc0000005
+  data 0
+check hash.data-gone no
+part data-gone: exit code 0x1
+  faults 1 finish 0 then data 0xc0000008 value of 0 bytes
+check hash.finish-replaced no
+part finish: exit code 0x1
+  faults 1 encrypt 0 get 0 iv a7
+check key.chain-replaced no
+part chain: exit code 0x1
+  faults 1 encrypt 0
+check key.mode-replaced no
+part mode: exit code 0x1
+check keypair.verify-replaced yes
+check keypair.export-replaced yes
+  finalize 0 export 0 length 512 blob 512 modulus 128 bytes
+check keypair.finalize-changed no
+part finalize: exit code 0x1
+  faults 1 derive 0: another key
+check secret.spent-meanwhile no
+part spent: exit code 0x1
+check hash.customize-both yes
+check hash.no-memory-under-lock yes
+check key.no-memory-under-lock yes
+check keypair.no-memory-under-lock yes
+check secret.no-memory-under-lock yes
+done failures=9

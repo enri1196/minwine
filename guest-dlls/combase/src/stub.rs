@@ -314,17 +314,24 @@ pub extern "system" fn CoDisconnectObject(object: GuestPtr<IUnknown>, _reserved:
     if object.is_null() {
         return hr::E_INVALIDARG;
     }
-    let (Some(here), Ok(identity)) = (apt::current(), object.query::<IUnknown>()) else { return hr::S_OK };
+    if let (Some(here), Ok(identity)) = (apt::current(), object.query::<IUnknown>()) {
+        disconnect(identity.ptr(), here);
+    }
+    hr::S_OK
+}
+
+/// The stub goes that the object of apartment `here` whose `IUnknown` is
+/// `identity` has. The object itself is not called for it.
+pub fn disconnect(identity: GuestPtr<IUnknown>, here: Apt) {
     let stub = {
         let all = STUBS.read();
-        all.iter().find(|s| s.is_of(identity.ptr(), here)).cloned()
+        all.iter().find(|s| s.is_of(identity, here)).cloned()
     };
     if let Some(stub) = stub {
         stub.close(Why::Disconnected);
     }
     // The locks of CoLockObjectExternal do not outlive it.
-    unlock_all(|stub| stub.is_of(identity.ptr(), here));
-    hr::S_OK
+    unlock_all(|stub| stub.is_of(identity, here));
 }
 
 /// `HRESULT CoLockObjectExternal(LPUNKNOWN pUnk, BOOL fLock, BOOL

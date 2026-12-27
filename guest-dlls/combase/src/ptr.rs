@@ -10,8 +10,6 @@ use crate::call::guard_handler;
 // SAFETY: `#[repr(transparent)]` integers: no padding, and any bits are a value.
 unsafe impl Pod for crate::handle::HGlobal {}
 // SAFETY: as above.
-unsafe impl Pod for crate::handle::HKey {}
-// SAFETY: as above.
 unsafe impl Pod for crate::handle::ClassCookie {}
 // SAFETY: as above.
 unsafe impl Pod for crate::apt::Apt {}
