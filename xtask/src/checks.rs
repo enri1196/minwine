@@ -778,7 +778,7 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 81] = [
     ("ucrtbase.dll", 0x3ff8_0300_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("vcruntime140.dll", 0x3ff8_0400_0000, &["ntdll.dll", "ucrtbase.dll"]),
     ("msvcrt.dll", 0x3ff8_0500_0000, &["ntdll.dll", "kernelbase.dll"]),
-    ("vcruntime140_1.dll", 0x3ff8_0600_0000, &["ntdll.dll", "vcruntime140.dll"]),
+    ("vcruntime140_1.dll", 0x3ff8_0600_0000, &["ntdll.dll", "ucrtbase.dll", "vcruntime140.dll"]),
     ("msvcp140.dll", 0x3ff8_0700_0000, &["ntdll.dll", "kernelbase.dll", "ucrtbase.dll", "vcruntime140.dll"]),
     ("user32.dll", 0x3ff8_0800_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("advapi32.dll", 0x3ff8_0900_0000, &["ntdll.dll", "kernelbase.dll", "bcryptprimitives.dll"]),

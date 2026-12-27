@@ -31,7 +31,8 @@ is what the probe writes there first. The destructor does not run, which is poin
    `abort()`, a structured one as well, and no handler further out is asked; the
    constructor's own objects are destroyed first. msvcrt calls `terminate()`, and on x86
    before those destructors. Ours called `terminate()` for a C++ exception and let the
-   others pass.
+   others pass. vcruntime140_1 imports ucrtbase's `abort` for it, besides the exports of
+   ntdll and vcruntime140 that D166 gave it; ucrtbase imports neither of the two runtimes.
 4. A C++ exception out of the destructor of a caught object calls `terminate()` in 64 bits. On
    x86 it goes on to the next handler. Ours terminated in both.
 5. In 64 bits the caught exception is still the current one in its object's destructor, on
