@@ -263,9 +263,9 @@ pub struct NoValue {
     pub no_length: bool,
 }
 
-/// `(level, optname)` as a neutral option, or the error of one that there is
-/// not.
-pub fn option(level: i32, name: i32) -> Result<Opt, u32> {
+/// `(level, optname)` as a neutral option, or the error that a socket of neutral
+/// type `k` gives for one that there is not (native run B8).
+pub fn option(level: i32, name: i32, k: u32) -> Result<Opt, u32> {
     use Needs::*;
     use Value::*;
     let sol = |id, value, room, needs| Opt::new(id, SOL_SOCKET, value, room, needs);
@@ -312,7 +312,8 @@ pub fn option(level: i32, name: i32) -> Result<Opt, u32> {
         // apart, which Windows keeps and minwine does not have.
         (SOL_SOCKET, SO_DEBUG | SO_USELOOPBACK | SO_SNDLOWAT | SO_RCVLOWAT) => return Err(WSAENOPROTOOPT),
         (IPPROTO_IP, IP_HDRINCL) => return Err(WSAEINVAL),
-        (IPPROTO_IP | IPPROTO_IPV6 | IPPROTO_TCP | IPPROTO_UDP, _) => return Err(WSAENOPROTOOPT),
+        (IPPROTO_IP | IPPROTO_IPV6, _) => return Err(WSAENOPROTOOPT),
+        (SOL_SOCKET | IPPROTO_TCP, _) if k == kind::STREAM => return Err(WSAENOPROTOOPT),
         _ => return Err(WSAEINVAL),
     })
 }
@@ -360,6 +361,10 @@ impl Opt {
     pub fn for_set(&self, fam: u32, k: u32) -> Result<Reach, u32> {
         if let Some(error) = self.misfit(k) {
             return Err(error);
+        }
+        // Taken, and nothing changes (native run B8).
+        if self.id == opt::ERROR {
+            return Ok(Reach::Nothing(0));
         }
         if !self.set {
             // Seen for SO_TYPE; a stream socket's error is the other one.
@@ -459,12 +464,12 @@ fn neutral(f: i32, table: &[(i32, u32)]) -> Result<u32, u32> {
     Ok(table.iter().filter(|(w, _)| f & w != 0).fold(0, |m, (_, n)| m | n))
 }
 
-/// The flags of `send`, `WSASend` and their like as neutral ones, by the
-/// socket's type where that matters; what the type does not take is
-/// `WSAEOPNOTSUPP` (native run B4). `MSG_PARTIAL` changes nothing on a stream.
-pub fn send_flags<E: From<u32>>(f: i32, is_datagram: impl FnOnce() -> Result<bool, E>) -> Result<u32, E> {
+/// The flags of `send`, `WSASend` and their like as neutral ones; others are
+/// `WSAEOPNOTSUPP` (native run B4). `MSG_PARTIAL` changes nothing, but a datagram
+/// whose address `is_sent_to` comes with the call does not take it (B8).
+pub fn send_flags<E: From<u32>>(f: i32, is_sent_to: impl FnOnce() -> Result<bool, E>) -> Result<u32, E> {
     let n = neutral(f, &[(MSG_OOB, msg::OOB), (MSG_DONTROUTE, msg::DONTROUTE), (MSG_PARTIAL, 0)])?;
-    if f & MSG_PARTIAL != 0 && is_datagram()? { Err(WSAEOPNOTSUPP.into()) } else { Ok(n) }
+    if f & MSG_PARTIAL != 0 && is_sent_to()? { Err(WSAEOPNOTSUPP.into()) } else { Ok(n) }
 }
 
 /// The same of `recv`, `WSARecv` and their like. `MSG_PARTIAL` and
@@ -657,28 +662,32 @@ mod tests {
 
     #[test]
     fn options() {
-        let o = option(SOL_SOCKET, SO_LINGER).unwrap();
+        let o = option(SOL_SOCKET, SO_LINGER, kind::STREAM).unwrap();
         let (b, n) = option_value_in(&o, kind::STREAM, &[1, 0, 7, 0]).unwrap();
         assert_eq!(&b[..n], &[1, 0, 0, 0, 7, 0, 0, 0]);
         assert_eq!(option_value_out(&o, kind::STREAM, &b[..n], 4), Ok(([1, 0, 7, 0], 4)));
-        let o = option(SOL_SOCKET, SO_DONTLINGER).unwrap();
+        let o = option(SOL_SOCKET, SO_DONTLINGER, kind::STREAM).unwrap();
         assert_eq!(option_value_out(&o, kind::STREAM, &[1, 0, 0, 0, 7, 0, 0, 0], 4), Ok(([0, 0, 0, 0], 4)));
-        let o = option(SOL_SOCKET, SO_REUSEADDR).unwrap();
+        let o = option(SOL_SOCKET, SO_REUSEADDR, kind::STREAM).unwrap();
         assert_eq!(option_value_in(&o, kind::STREAM, &[1]).unwrap().0[..4], [1, 0, 0, 0]);
-        let ttl = option(IPPROTO_IP, IP_TTL).unwrap();
+        let ttl = option(IPPROTO_IP, IP_TTL, kind::DGRAM).unwrap();
         assert_eq!(option_value_in(&ttl, kind::DGRAM, &[9]).unwrap().0[..4], [9, 0, 0, 0]);
         assert_eq!(option_value_in(&ttl, kind::DGRAM, &[]), Err(WSAEFAULT));
-        for (level, name, error) in [
-            (SOL_SOCKET, 0x7777, WSAEINVAL),
-            (SOL_SOCKET, SO_RCVLOWAT, WSAENOPROTOOPT),
-            (IPPROTO_IP, 77, WSAENOPROTOOPT),
-            (IPPROTO_IP, IP_HDRINCL, WSAEINVAL),
-            (IPPROTO_TCP, 0x777, WSAENOPROTOOPT),
-            (IPPROTO_IPV6, 77, WSAENOPROTOOPT),
-            (99, 1, WSAEINVAL),
+        for (level, name, stream, datagram) in [
+            (SOL_SOCKET, 0x7777, WSAENOPROTOOPT, WSAEINVAL),
+            (SOL_SOCKET, SO_RCVLOWAT, WSAENOPROTOOPT, WSAENOPROTOOPT),
+            (IPPROTO_IP, 77, WSAENOPROTOOPT, WSAENOPROTOOPT),
+            (IPPROTO_IP, IP_HDRINCL, WSAEINVAL, WSAEINVAL),
+            (IPPROTO_TCP, 99, WSAENOPROTOOPT, WSAEINVAL),
+            (IPPROTO_UDP, 99, WSAEINVAL, WSAEINVAL),
+            (IPPROTO_IPV6, 77, WSAENOPROTOOPT, WSAENOPROTOOPT),
+            (99, 1, WSAEINVAL, WSAEINVAL),
         ] {
-            assert_eq!(option(level, name), Err(error), "{level} {name:#x}");
+            assert_eq!(option(level, name, kind::STREAM), Err(stream), "{level} {name:#x} of a stream");
+            assert_eq!(option(level, name, kind::DGRAM), Err(datagram), "{level} {name:#x} of a datagram");
         }
+        let error = option(SOL_SOCKET, SO_ERROR, kind::DGRAM).unwrap();
+        assert_eq!(error.for_set(family::V4, kind::DGRAM), Ok(Reach::Nothing(0)));
     }
 
     /// `getsockopt` with 1 and 4 bytes of room and `setsockopt` with 0, 1 and 4
@@ -778,7 +787,7 @@ mod tests {
         ];
         let get = |level, name, (fam, k), room| -> String {
             let refused = |n: NoValue| format!("{}{}", n.error, if n.no_length { "" } else { "*" });
-            let o = match option(level, name) {
+            let o = match option(level, name, k) {
                 Ok(o) => o,
                 Err(e) => return refused(NoValue { error: e, no_length: true }),
             };
@@ -786,7 +795,7 @@ mod tests {
             value.map_or_else(refused, |(_, n)| n.to_string())
         };
         let set = |level, name, (fam, k), size| {
-            let r = option(level, name).and_then(|o| {
+            let r = option(level, name, k).and_then(|o| {
                 o.for_set(fam, k)?;
                 let size = if size == 0 && o.takes_no_length() { 1 } else { size };
                 option_value_in(&o, k, &[1, 0, 0, 0][..size])
@@ -805,7 +814,7 @@ mod tests {
     #[test]
     fn flags() {
         let recv = |f, datagram| recv_flags(f, || Ok::<_, u32>(datagram));
-        let send = |f, datagram| send_flags(f, || Ok::<_, u32>(datagram));
+        let send = |f, to| send_flags(f, || Ok::<_, u32>(to));
         // Native run B4: each of these on a stream and on a datagram socket.
         let no = Err(WSAEOPNOTSUPP);
         for (f, streams, datagrams) in [
@@ -818,6 +827,7 @@ mod tests {
         ] {
             assert_eq!((recv(f, false), recv(f, true)), (streams, datagrams), "recv {f:#x}");
         }
+        // Native run B8: with an address and without one.
         assert_eq!((send(MSG_PARTIAL, false), send(MSG_PARTIAL, true)), (Ok(0), no));
         for f in [MSG_PUSH_IMMEDIATE, MSG_PEEK, MSG_WAITALL, 0x10000, 0x400] {
             assert_eq!((send(f, false), send(f, true)), (no, no), "send {f:#x}");

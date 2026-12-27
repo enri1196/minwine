@@ -150,9 +150,10 @@ pub extern "system" fn __WSAFDIsSet(s: Socket, set: GuestPtr<FdSet>) -> i32 {
     i32::from((0..n).any(|i| array.get(i) == s))
 }
 
-/// An entry of a `WSAPOLLFD` array that is not skipped.
-struct Active {
+/// An entry of a `WSAPOLLFD` array.
+struct Entry {
     at: GuestPtr<WsaPollFd>,
+    socket: Socket,
     events: i16,
 }
 
@@ -174,41 +175,59 @@ fn poll_array(fds: GuestPtr<WsaPollFd>, n: u32, timeout_ms: i32) -> R<i32> {
         poll::interest(field!(at, WsaPollFd.events).read())?;
         field!(at, WsaPollFd.revents).write(0);
     }
-    let mut active: Vec<Active, ProcessHeap> = Vec::new_in(ProcessHeap::new());
-    active.try_reserve_exact(n).map_err(|_| WSAENOBUFS)?;
+    let mut entries: Vec<Entry, ProcessHeap> = Vec::new_in(ProcessHeap::new());
+    entries.try_reserve_exact(n).map_err(|_| WSAENOBUFS)?;
+    entries.extend((0..n).map(|i| fds.add(i)).map(|at| Entry {
+        at,
+        socket: field!(at, WsaPollFd.fd).cast().read(),
+        events: field!(at, WsaPollFd.events).read(),
+    }));
     let mut input = bytes();
     input.try_reserve_exact(ns::PollHeader::SIZE + n * ns::PollEntry::SIZE).map_err(|_| WSAENOBUFS)?;
-    input.resize(ns::PollHeader::SIZE, 0);
-    for at in (0..n).map(|i| fds.add(i)) {
-        let s = field!(at, WsaPollFd.fd).cast::<Socket>().read();
-        // A negative fd is skipped (Learn).
-        if (s.wide() as i64) < 0 {
-            continue;
-        }
-        let events = field!(at, WsaPollFd.events).read();
-        input.extend_from_slice(&ns::PollEntry { handle: polled(s), events: poll::interest(events)? }.encode());
-        active.push(Active { at, events });
-    }
-    if active.is_empty() {
-        return Ok(0);
-    }
-    let timeout_us = if timeout_ms < 0 { -1 } else { i64::from(timeout_ms) * 1000 };
-    input[..ns::PollHeader::SIZE].copy_from_slice(&ns::PollHeader { timeout_us, count: active.len() as u32 }.encode());
     let mut out = bytes();
-    out.try_reserve_exact(4 * active.len()).map_err(|_| WSAENOBUFS)?;
-    out.resize(4 * active.len(), 0);
-    check(ask_host(op::POLL, &input, &mut out).0)?;
-    let mut ready_count = 0;
-    for (i, entry) in active.iter().enumerate() {
-        let revents = poll::revents(entry.events, answer(&out, i));
-        field!(entry.at, WsaPollFd.revents).write(revents);
-        ready_count += i32::from(revents != 0);
+    out.try_reserve_exact(4 * n).map_err(|_| WSAENOBUFS)?;
+    let begin = im::GetTickCount64();
+    let mut left = u32::try_from(timeout_ms).ok();
+    loop {
+        let timeout_us = left.map_or(-1, |ms| i64::from(ms) * 1000);
+        input.clear();
+        input.extend_from_slice(&ns::PollHeader { timeout_us, count: entries.len() as u32 }.encode());
+        for e in &entries {
+            let entry = ns::PollEntry { handle: polled(e.socket), events: poll::interest(e.events)? };
+            input.extend_from_slice(&entry.encode());
+        }
+        out.clear();
+        out.resize(4 * entries.len(), 0);
+        check(ask_host(op::POLL, &input, &mut out).0)?;
+        let mut ready_count = 0;
+        let mut answers = (0..entries.len()).map(|i| answer(&out, i));
+        let asked = entries.len();
+        entries.retain(|e| {
+            let r = answers.next().unwrap_or(0);
+            let revents = poll::revents(e.events, r);
+            field!(e.at, WsaPollFd.revents).write(revents);
+            let is_socket = r & ready::NVAL == 0;
+            ready_count += i32::from(is_socket && revents != 0);
+            is_socket
+        });
+        if entries.is_empty() {
+            return Err(WSAENOTSOCK);
+        }
+        if ready_count != 0 || entries.len() == asked {
+            return Ok(ready_count);
+        }
+        // What is no socket ended the host's wait, and does not end this one.
+        if let Some(ms) = &mut left {
+            let passed = im::GetTickCount64().wrapping_sub(begin);
+            *ms = u32::try_from(timeout_ms).unwrap_or(0).saturating_sub(u32::try_from(passed).unwrap_or(u32::MAX));
+        }
     }
-    Ok(ready_count)
 }
 
 /// `WSAPoll(fdArray, fds, timeout)`: the number of entries with non-zero
-/// `revents` (D749 item 6).
+/// `revents` (D749 item 6). An entry that is no socket, a negative one too, has
+/// `POLLNVAL`, is not counted and does not end the wait; without any socket the
+/// call is `WSAENOTSOCK` (native run B8).
 pub extern "system" fn WSAPoll(fds: GuestPtr<WsaPollFd>, n: u32, timeout: i32) -> i32 {
     int(poll_array(fds, n, timeout))
 }
@@ -232,13 +251,13 @@ pub fn take_events(s: Socket, event: Handle) -> R<WsaNetworkEvents> {
 /// `WSAEventSelect(s, hEventObject, lNetworkEvents)` (D749 item 7). Learn: it
 /// cancels an earlier `WSAAsyncSelect` of the socket; also when it fails (native
 /// run B6), while an earlier `WSAEventSelect` goes on then. An event that is none
-/// is `WSAENOTSOCK` (B4).
+/// is `WSAENOTSOCK` (B4), but NULL with events to record `WSAEINVAL` (B8).
 pub extern "system" fn WSAEventSelect(s: Socket, event: Handle, mask: i32) -> i32 {
     done(started().and_then(|()| {
         asynch::forget(s);
         let mask = events::mask_from(mask)?;
         // The host's word for an event that is none.
-        event_select(s, event, mask).map_err(|e| if e == WSAEINVAL { WSAENOTSOCK } else { e })
+        event_select(s, event, mask).map_err(|e| if e == WSAEINVAL && !event.is_null() { WSAENOTSOCK } else { e })
     }))
 }
 

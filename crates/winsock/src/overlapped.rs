@@ -15,8 +15,8 @@ pub const WSA_IO_PENDING: u32 = 997;
 pub const STATUS_PENDING: u32 = 0x103;
 
 /// `WSASendMsg`'s `dwFlags`: `MSG_DONTROUTE` alone (Learn).
-pub fn message_flags<E: From<u32>>(f: i32, is_datagram: impl FnOnce() -> Result<bool, E>) -> Result<u32, E> {
-    if f & MSG_OOB != 0 { Err(WSAEOPNOTSUPP.into()) } else { send_flags(f, is_datagram) }
+pub fn message_flags<E: From<u32>>(f: i32, is_sent_to: impl FnOnce() -> Result<bool, E>) -> Result<u32, E> {
+    if f & MSG_OOB != 0 { Err(WSAEOPNOTSUPP.into()) } else { send_flags(f, is_sent_to) }
 }
 
 /// Part of a run of bytes that lies in one buffer of an array.

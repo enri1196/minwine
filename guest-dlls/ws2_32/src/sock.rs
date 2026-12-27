@@ -468,7 +468,8 @@ pub fn touch(bytes: GuestSlice<u8>) {
 /// the header. A blocking socket's request sends all of its piece; a
 /// non-blocking one's may take less, which ends the call (D749 item 3).
 fn transmit(s: Socket, bytes: GuestSlice<u8>, flags: i32, to: Option<Addr>) -> R<i32> {
-    let header = ns::SendHeader { flags: proto::send_flags(flags, || is_datagram(s))?, to }.encode();
+    let is_sent_to = || if to.is_some() { is_datagram(s) } else { Ok(false) };
+    let header = ns::SendHeader { flags: proto::send_flags(flags, is_sent_to)?, to }.encode();
     let chunk = MAX_TRANSFER as usize - header.len();
     let total = bytes.len();
     touch(bytes);
@@ -613,8 +614,7 @@ pub fn set_option(s: Socket, o: &Opt, raw: &[u8]) -> R<()> {
 
 /// The option `name` of `level`. That `s` is a socket is looked at first.
 fn option(s: Socket, level: i32, name: i32) -> R<Opt> {
-    info(s)?;
-    Ok(proto::option(level, name)?)
+    Ok(proto::option(level, name, info(s)?.kind)?)
 }
 
 /// The most bytes an option's value has.
@@ -647,7 +647,7 @@ pub extern "system" fn getsockopt(s: Socket, level: i32, name: i32, val: GuestPt
             }
             WsaError::from(no.error)
         };
-        let o = proto::option(level, name).map_err(|error| refused(NoValue { error, no_length: true }))?;
+        let o = proto::option(level, name, i.kind).map_err(|error| refused(NoValue { error, no_length: true }))?;
         let reach = o.for_get(i.family, i.kind).map_err(refused)?;
         if o.clears() {
             GuestSlice::new(val, room).fill(0);

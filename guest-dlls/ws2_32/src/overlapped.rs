@@ -195,7 +195,7 @@ pub extern "system" fn WSASend(
 ) -> i32 {
     done(started().and_then(|()| {
         let call = Arguments { s, buffers, count, moved, block, routine };
-        send(call, |datagram| proto::send_flags(flags as i32, || Ok(datagram)), (GuestPtr::null(), 0))
+        send(call, |_| proto::send_flags(flags as i32, || Ok(false)), (GuestPtr::null(), 0))
     }))
 }
 
@@ -239,7 +239,7 @@ pub extern "system" fn WSASendTo(
 ) -> i32 {
     done(started().and_then(|()| {
         let call = Arguments { s, buffers, count, moved, block, routine };
-        send(call, |datagram| proto::send_flags(flags as i32, || Ok(datagram)), (to, tolen))
+        send(call, |datagram| proto::send_flags(flags as i32, || Ok(datagram && !to.is_null())), (to, tolen))
     }))
 }
 
@@ -273,7 +273,7 @@ pub extern "system" fn WSASendMsg(
         let buffers = GuestPtr::new(nt_types::wide(m.buffers));
         let call = Arguments { s, buffers, count: m.buffer_count, moved, block, routine };
         let to = (GuestPtr::new(nt_types::wide(m.name)), m.namelen);
-        send(call, |datagram| ov::message_flags(flags as i32, || Ok(datagram)), to)
+        send(call, |datagram| ov::message_flags(flags as i32, || Ok(datagram && !to.0.is_null())), to)
     }))
 }
 
