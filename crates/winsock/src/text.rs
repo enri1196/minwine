@@ -252,6 +252,17 @@ fn port(s: &[u8]) -> Option<u16> {
     u16::try_from(bsd_part(s)?).ok()
 }
 
+/// The text of a numeric address as `getaddrinfo` takes one, without the brackets
+/// that an IPv6 address may have; `None` for a name (native run B10).
+pub fn numeric_host(s: &[u8]) -> Option<&[u8]> {
+    let space = s.iter().any(u8::is_ascii_whitespace);
+    if pton4(s).is_some() || !space && inet_addr(s) != INADDR_NONE {
+        return Some(s);
+    }
+    let bare = s.strip_prefix(b"[").and_then(|s| s.strip_suffix(b"]")).unwrap_or(s);
+    (!bare.starts_with(b"[") && sockaddr_parse(bare, family::V6).is_some()).then_some(bare)
+}
+
 /// `WSAStringToAddress`'s address of neutral family `fam` in `s`: the forms
 /// of [`sockaddr_text`], and `[v6]` without a port. The address itself is
 /// `inet_pton`'s strict text (inferred).
@@ -336,6 +347,29 @@ mod tests {
         let (b, n) = sockaddr_text(a).unwrap();
         assert_eq!(b[n], 0);
         String::from_utf8(b[..n].to_vec()).unwrap()
+    }
+
+    #[test]
+    fn numbers_and_names_of_hosts() {
+        for s in ["127.0.0.1", "127.1", "0x7f000001", "2130706433", "0177.0.0.1", "255.255.255.255", "::1", "::1%1"] {
+            assert_eq!(numeric_host(s.as_bytes()), Some(s.as_bytes()), "{s}");
+        }
+        assert_eq!(numeric_host(b"[::1]"), Some(&b"::1"[..]));
+        for s in [
+            "",
+            "localhost",
+            "127.0.0.1 ",
+            " 127.0.0.1",
+            "[127.0.0.1]",
+            "[::1]:80",
+            "[[::1]]",
+            "[::1",
+            "::1]",
+            "beef",
+            "1.2.3.4.5",
+        ] {
+            assert_eq!(numeric_host(s.as_bytes()), None, "{s}");
+        }
     }
 
     #[test]

@@ -9,7 +9,9 @@
 //!
 //! A line belongs to its socket and not to the socket's number:
 //! [`close`] takes the lines out before the number can be another socket's, and
-//! ends their calls.
+//! ends their calls. After a `CloseHandle`, which this DLL does not see, the
+//! next socket with the number ends them ([`born`]), and no call is tried
+//! between that socket's making and its birth ([`BIRTHS`]).
 //!
 //! Locks: [`STATE`] is held for looks at the lines alone, never for a transfer,
 //! a completion or a wait. While a thread tries a call, its line says so
@@ -18,7 +20,7 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use guest_common::sync::NoStop;
 use nt_types::Ptr;
@@ -54,6 +56,7 @@ impl Waiting {
     /// The call of `transfer` waits from now on.
     pub fn of(mut transfer: Transfer, completion: Completion) -> R<Call> {
         transfer.outlive_the_call()?;
+        transfer.know_its_peer();
         // The block says that it waits only once nothing can fail any more.
         let waiting = Waiting { transfer, ending: Ending::UNTOLD, thread: ptr::thread_id() };
         let mut call = boxed(waiting)?;
@@ -126,6 +129,12 @@ static USED: AtomicBool = AtomicBool::new(false);
 static TURNS: Changes = Changes::new();
 /// The reactor's poll has ended.
 static POLLS: Changes = Changes::new();
+/// Held while a socket is made and born, and, shared, while the reactor tries a
+/// call. It comes before [`STATE`] and the other locks.
+static BIRTHS: RwLock<()> = RwLock::new(());
+/// The `accept`s on their way, which may wait for long: the host may have made a
+/// socket that is not born yet.
+static ACCEPTING: AtomicU32 = AtomicU32::new(0);
 
 /// How long the reactor stays without a line, and how long it waits when it
 /// cannot be woken, in milliseconds.
@@ -316,7 +325,9 @@ pub fn shut_behind(s: Socket) -> R<bool> {
     if !USED.load(Ordering::SeqCst) || !with(|state| state.find(s, Lane::Send).is_ok()) {
         return Ok(false);
     }
-    let call = Waiting { transfer: Transfer::shutdown(s), ending: Ending::UNTOLD, thread: 0 };
+    let mut transfer = Transfer::shutdown(s);
+    transfer.know_its_peer();
+    let call = Waiting { transfer, ending: Ending::UNTOLD, thread: 0 };
     wait_behind(boxed(call)?).map(|()| true)
 }
 
@@ -349,6 +360,33 @@ pub fn wait_turn(s: Socket, lane: Lane) -> R<()> {
             }
         }
         TURNS.wait(seen, ms);
+    }
+}
+
+/// Make a socket with `make`, which does not wait.
+pub fn birth(make: impl FnOnce() -> R<Socket>) -> R<Socket> {
+    let _stop = NoStop::new();
+    let _births = BIRTHS.write();
+    let s = make()?;
+    born(s);
+    Ok(s)
+}
+
+/// An `accept` on its way, until its socket is born.
+pub struct Accepting(());
+
+impl Accepting {
+    pub fn begin() -> Accepting {
+        let _stop = NoStop::new();
+        let _births = BIRTHS.write();
+        ACCEPTING.fetch_add(1, Ordering::SeqCst);
+        Accepting(())
+    }
+}
+
+impl Drop for Accepting {
+    fn drop(&mut self) {
+        ACCEPTING.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -608,6 +646,7 @@ fn serve(id: LineId, bits: u32) -> bool {
     let mut any = false;
     for _ in 0..MOST_CALLS {
         let stop = NoStop::new();
+        let births = BIRTHS.read();
         let taken = with(|state| {
             let i = state.by_id(id)?;
             let line = &mut state.lines[i];
@@ -621,13 +660,20 @@ fn serve(id: LineId, bits: u32) -> bool {
         let Some(mut call) = taken else { break };
         let turn = Turn { id, _stop: stop };
         let before = call.transfer.done;
-        match call.transfer.attempt() {
+        // The number may be that of a socket which an `accept` is about to have.
+        let step = if ACCEPTING.load(Ordering::SeqCst) != 0 && call.transfer.is_with_another() {
+            Step::Done(Err(WSAENOTSOCK))
+        } else {
+            call.transfer.attempt()
+        };
+        match step {
             Step::Done(r) => {
                 any = true;
                 // Told before the turn ends, so that a later call is not told
                 // first. The event may wait: the block is written already.
                 let event = call.finish(r);
                 turn.end();
+                drop(births);
                 if let Some(event) = event {
                     event.set();
                 }

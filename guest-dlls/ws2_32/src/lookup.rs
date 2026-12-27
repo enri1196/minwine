@@ -19,7 +19,7 @@ use guest_common::handles::HandleTable;
 use guest_common::sync::SpinLock;
 use nt_types::Ptr;
 use nt_types::abi::{AddrInfoEx, CsAddrInfo, Guid, Overlapped, SocketAddress, TimeVal, WsaQuerySet};
-use nt_types::socket::{Addr, HOST_NAME, ai, family, kind, ni, proto as np};
+use nt_types::socket::{Addr, ai, family, ni};
 use winsock::connect::millis;
 use winsock::namespace::{self, Class, PROVIDER};
 use winsock::proto::{self, SOCKADDR_IN6_SIZE};
@@ -30,11 +30,11 @@ use crate::completion::{self, Event, ended_with};
 use crate::error::*;
 use crate::imports::ProcessHeap;
 use crate::kernel;
-use crate::names::{self, Hints, Resolved};
+use crate::names::{self, Found, Hints, Resolved, host_or_own};
 use crate::ptr::{self, GuestFn, GuestPtr, GuestSlice};
 use crate::sock;
 use crate::started;
-use crate::text::{Bytes, Place, Unit, bytes, copy_of, optional, str_of};
+use crate::text::{Bytes, Place, Unit, bytes, optional, str_of};
 
 guest_common::handle_types! {
     /// An asynchronous `GetAddrInfoEx`, as `lpHandle` names it: its number,
@@ -44,16 +44,6 @@ guest_common::handle_types! {
     HLookup;
     /// A lookup on its way to its thread.
     HJob;
-}
-
-/// The name asked for: an empty one, and `..localmachine`, is this
-/// computer's (Learn).
-fn host_or_own(name: Bytes) -> R<Bytes> {
-    if name.is_empty() || name.eq_ignore_ascii_case(b"..localmachine") {
-        copy_of(HOST_NAME.as_bytes())
-    } else {
-        Ok(name)
-    }
 }
 
 /// The `addrinfoex` chain that a `GetAddrInfoEx` gives.
@@ -282,6 +272,7 @@ fn addrinfo<T: Unit>(node: GuestPtr<T>, service: GuestPtr<T>, x: &Extra, asynchr
     if [h.addrlen, h.canonname, h.addr, h.next].iter().any(|v| *v != 0) {
         return Err(WSANO_RECOVERY);
     }
+    // Any type of socket will do here (native run B10).
     let hints = Hints::new(h.flags, h.family, h.socktype, h.protocol)?;
     let limit = if x.timeout.is_null() { None } else { Some(millis(x.timeout.read())?) };
     let (node, service) = (optional(node)?, optional(service)?);
@@ -450,13 +441,6 @@ pub extern "system" fn set_addrinfo(
     }))
 }
 
-/// An address of an answer, with Windows' numbers of its socket.
-struct Found {
-    addr: Addr,
-    socket_type: i32,
-    protocol: i32,
-}
-
 /// The name and the addresses of an answer.
 struct Answer {
     name: Bytes,
@@ -493,13 +477,13 @@ fn answer(class: Class, name: Option<Bytes>, allowed: &[(i32, i32)]) -> R<Answer
     // SVCID_HOSTNAME asks for this computer's name, whatever name it gives.
     let given = if class == Class::HostName { None } else { name };
     let name = host_or_own(given.unwrap_or_else(bytes))?;
-    let (kind, protocol) = if udp { (kind::DGRAM, np::UDP) } else { (kind::STREAM, np::TCP) };
-    let r = names::resolve(Some(&name), None, Hints { flags: 0, family: family::UNSPEC, kind, protocol })?;
+    let (socket_type, protocol) =
+        if udp { (proto::SOCK_DGRAM, proto::IPPROTO_UDP) } else { (proto::SOCK_STREAM, proto::IPPROTO_TCP) };
+    let r = names::resolve(Some(&name), None, Hints { flags: 0, family: family::UNSPEC, socket_type, protocol })?;
     addrs.try_reserve_exact(r.count).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?;
-    let (socket_type, protocol) = (proto::kind_to(kind), proto::protocol_to(protocol));
-    for a in (0..r.count).filter_map(|i| Some(r.entry(i)?.addr)) {
-        if namespace::admits(allowed.iter().copied(), proto::family_to(a.family), protocol) {
-            addrs.push(Found { addr: Addr { port, ..a }, socket_type, protocol });
+    for found in r.entries() {
+        if namespace::admits(allowed.iter().copied(), proto::family_to(found.addr.family), protocol) {
+            addrs.push(Found { addr: Addr { port, ..found.addr }, ..found });
         }
     }
     if addrs.is_empty() { Err(WSANO_DATA) } else { Ok(Answer { name, addrs }) }

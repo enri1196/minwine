@@ -22,7 +22,7 @@ use crate::imports::ProcessHeap;
 use crate::kernel;
 use crate::ptr::{self, CopyOut, GuestPtr, GuestSlice};
 use crate::request::{ask_host, receive, tell};
-use crate::sock;
+use crate::sock::{self, End};
 use crate::text::{Bytes, bytes};
 
 /// What the calls of a socket wait for one behind the other: the bytes of a
@@ -138,6 +138,8 @@ pub struct Transfer {
     /// The bytes to move, and those moved so far.
     total: usize,
     pub done: usize,
+    /// Who the stream of a transfer that waits is with.
+    peer: Option<Addr>,
     data: Data,
 }
 
@@ -218,7 +220,7 @@ impl Transfer {
             staged.resize(total, 0);
         }
         let data = Data::Receive { staged, room, sender: None };
-        Ok(Transfer { call, lane: Lane::of_receive(call.flags), buffers, total, done: 0, data })
+        Ok(Transfer { call, lane: Lane::of_receive(call.flags), buffers, total, done: 0, peer: None, data })
     }
 
     /// A send of `buffers`; the first chunk is copied here.
@@ -233,18 +235,30 @@ impl Transfer {
             ptr::read_bytes_into(from, own);
             true
         })?;
-        Ok(Transfer { call, lane: Lane::Send, buffers, total, done: 0, data: Data::Send(out) })
+        Ok(Transfer { call, lane: Lane::Send, buffers, total, done: 0, peer: None, data: Data::Send(out) })
     }
 
     /// The end of the sending side of `s`, behind the sends that wait.
     pub fn shutdown(s: Socket) -> Transfer {
         let buffers = Buffers(Vec::new_in(ProcessHeap::new()));
         let call = Call { s, datagram: false, flags: 0, waits: false };
-        Transfer { call, lane: Lane::Send, buffers, total: 0, done: 0, data: Data::Shutdown }
+        Transfer { call, lane: Lane::Send, buffers, total: 0, done: 0, peer: None, data: Data::Shutdown }
     }
 
     pub fn socket(&self) -> Socket {
         self.call.s
+    }
+
+    /// The transfer waits: note who the stream is with.
+    pub fn know_its_peer(&mut self) {
+        if !self.call.datagram {
+            self.peer = sock::end(self.call.s, End::Peer).ok();
+        }
+    }
+
+    /// Whether the socket's number is that of a stream with another peer now.
+    pub fn is_with_another(&self) -> bool {
+        self.peer.is_some() && sock::end(self.call.s, End::Peer).is_ok_and(|now| Some(now) != self.peer)
     }
 
     /// Its end when its socket is closed.

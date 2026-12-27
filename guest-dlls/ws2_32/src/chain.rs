@@ -4,14 +4,13 @@
 
 use guest_common::field;
 use nt_types::abi::{AddrInfo, AddrInfoEx, Guid};
-use nt_types::socket as ns;
 use nt_types::{Ptr, narrow};
 use winsock::namespace::PROVIDER;
 use winsock::proto::{self, SOCKADDR_IN6_SIZE};
 
 use crate::error::*;
 use crate::imports::HeapBlock;
-use crate::names::Resolved;
+use crate::names::{Found, Resolved};
 use crate::ptr::{self, GuestPtr, Pod};
 use crate::text::{Place, Unit, str_of};
 
@@ -22,9 +21,9 @@ pub trait Node: Pod {
 
     fn next(at: GuestPtr<Self>) -> GuestPtr<Ptr>;
 
-    /// The node at `to` of entry `e`: its `sockaddr` and the length of that, and
-    /// its own part at `own`.
-    fn write(to: Place, e: &ns::Resolved, name: Ptr, sockaddr: (Ptr, usize), own: usize);
+    /// The node at `to` of the address `e`: its `ai_flags`, its `sockaddr` and the
+    /// length of that, and its own part at `own`.
+    fn write(to: Place, e: &Found, flags: i32, name: Ptr, sockaddr: (Ptr, usize), own: usize);
 }
 
 impl Node for AddrInfo {
@@ -34,12 +33,12 @@ impl Node for AddrInfo {
         field!(at, AddrInfo.next)
     }
 
-    fn write(to: Place, e: &ns::Resolved, name: Ptr, (addr, len): (Ptr, usize), _own: usize) {
+    fn write(to: Place, e: &Found, flags: i32, name: Ptr, (addr, len): (Ptr, usize), _own: usize) {
         to.part(0).write(AddrInfo {
-            flags: 0,
-            family: proto::family_to(e.family),
-            socktype: proto::kind_to(e.kind),
-            protocol: proto::protocol_to(e.protocol),
+            flags,
+            family: proto::family_to(e.addr.family),
+            socktype: e.socket_type,
+            protocol: e.protocol,
             addrlen: narrow(len as u64),
             canonname: name,
             addr,
@@ -56,12 +55,13 @@ impl Node for AddrInfoEx {
         field!(at, AddrInfoEx.next)
     }
 
-    fn write(to: Place, e: &ns::Resolved, name: Ptr, (addr, len): (Ptr, usize), own: usize) {
+    fn write(to: Place, e: &Found, flags: i32, name: Ptr, (addr, len): (Ptr, usize), own: usize) {
         to.part(own).write(PROVIDER);
         to.part(0).write(AddrInfoEx {
-            family: proto::family_to(e.family),
-            socktype: proto::kind_to(e.kind),
-            protocol: proto::protocol_to(e.protocol),
+            flags,
+            family: proto::family_to(e.addr.family),
+            socktype: e.socket_type,
+            protocol: e.protocol,
             addrlen: narrow(len as u64),
             canonname: name,
             addr,
@@ -120,7 +120,7 @@ impl<N: Node> Chain<N> {
                 T::put(place.part(name_at), name);
             }
             let name = if with_name { place.pointer(name_at) } else { 0 };
-            N::write(place, &e, name, (place.pointer(sockaddr_at), len), own_at);
+            N::write(place, &e, r.flags(), name, (place.pointer(sockaddr_at), len), own_at);
             if last.is_null() {
                 chain.0 = node;
             } else {

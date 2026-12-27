@@ -11,9 +11,11 @@ use nt_types::Ptr;
 use nt_types::abi::{InterfaceInfo, Overlapped, Plain, WsaBuf, WsaProtocolInfoW};
 use nt_types::socket::{self as ns, Addr, MAX_TRANSFER, family, kind, op};
 use winsock::catalog;
+use winsock::overlapped::Ended;
 use winsock::proto::{self, *};
 
 use crate::address::{self, AddressOut, Room, SockAddr};
+use crate::completion::Completion;
 use crate::error::*;
 use crate::handle::{Handle, Socket};
 use crate::imports::{self as im, ProcessHeap, RwLock};
@@ -23,9 +25,6 @@ use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::request::{ask, ask_host, end_private, make_private, receive, tell, tell_private};
 use crate::started;
 use crate::transfer::Lane;
-
-/// `shutdown`'s `SD_SEND`.
-const SD_SEND: i32 = 1;
 
 /// A `WSAPROTOCOL_INFOA`, as `winsock::catalog` lays it out.
 #[derive(Clone, Copy)]
@@ -47,13 +46,9 @@ impl Drop for NewSocket {
 }
 
 impl NewSocket {
-    /// The socket of a request's answer.
+    /// The socket of an `accept`'s answer.
     fn of(answer: [u8; 8]) -> NewSocket {
-        NewSocket::born(Socket::from_wide(u64::from_le_bytes(answer)))
-    }
-
-    /// The socket `s`, which the kernel has just made.
-    fn born(s: Socket) -> NewSocket {
+        let s = Socket::from_wide(u64::from_le_bytes(answer));
         pending::born(s);
         NewSocket(s)
     }
@@ -130,7 +125,8 @@ pub struct Waker(NewSocket);
 
 impl Waker {
     pub fn new() -> R<Waker> {
-        make_private(|| make((family::V4, kind::DGRAM, ns::proto::UDP), false)).map(|s| Waker(NewSocket::born(s)))
+        let private = || make_private(|| make((family::V4, kind::DGRAM, ns::proto::UDP), false));
+        pending::birth(private).map(|s| Waker(NewSocket(s)))
     }
 
     pub fn socket(&self) -> Socket {
@@ -152,7 +148,7 @@ pub fn wake(waker: Socket) {
 }
 
 fn create(triple: (u32, u32, u32), inherit: bool) -> R<NewSocket> {
-    make(triple, inherit).map(NewSocket::born)
+    pending::birth(|| make(triple, inherit)).map(NewSocket)
 }
 
 /// `op::CREATE`.
@@ -174,6 +170,16 @@ pub extern "system" fn socket(af: i32, ty: i32, protocol: i32) -> Socket {
 /// or not (D749 item 11, native run B5).
 const DUPLICATE_MARK: u32 = 0x4D57_5344;
 
+/// The highest number that `WSASocket` takes for a group. A group has no effect:
+/// Learn has the two that there are only as constraints of a provider.
+const SG_CONSTRAINED_GROUP: u32 = 2;
+/// Needs a privilege that no program here has.
+const WSA_FLAG_ACCESS_SYSTEM_SECURITY: u32 = 0x40;
+/// The socket is as any other: the functions of registered I/O are not to be had.
+const WSA_FLAG_REGISTERED_IO: u32 = 0x100;
+
+/// A group or a flag that there is not is refused as in native run B9; the flags
+/// of multipoint sockets are, for want of a provider with those.
 fn wsa_socket(
     af: i32,
     ty: i32,
@@ -183,8 +189,11 @@ fn wsa_socket(
     flags: u32,
 ) -> R<NewSocket> {
     started()?;
-    if group != 0 || flags & !(WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT) != 0 {
+    if group > SG_CONSTRAINED_GROUP || flags & WSA_FLAG_ACCESS_SYSTEM_SECURITY != 0 {
         return Err(WSAEINVAL);
+    }
+    if flags & !(WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT | WSA_FLAG_REGISTERED_IO) != 0 {
+        return Err(WSAEPROTOTYPE);
     }
     let (mut af, mut ty, mut protocol) = (af, ty, protocol);
     if !info.is_null() {
@@ -272,28 +281,19 @@ pub extern "system" fn connect(s: Socket, name: GuestPtr<SockAddr>, len: i32) ->
 }
 
 /// `WSAConnect(s, name, namelen, lpCallerData, lpCalleeData, lpSQOS,
-/// lpGQOS)` (D979): `connect` for sockets that carry no connection data and
-/// no quality of service, which is what TCP/IP and UDP carry. Inferred
-/// from Learn's page, not observed: caller data of a nonzero length is
-/// `WSAEPROTONOSUPPORT` ("not supported by the service provider"), a flow
-/// specification `WSAEOPNOTSUPP` ("cannot be satisfied"), and the callee
-/// data's `len` is 0 after the connect (no data came back).
+/// lpGQOS)` (D979): `connect`. TCP/IP carries no connection data and no quality
+/// of service: what the program gives of them is not looked at, and no data comes
+/// back (native run B9).
 pub extern "system" fn WSAConnect(
     s: Socket,
     name: GuestPtr<SockAddr>,
     len: i32,
-    caller: GuestPtr<WsaBuf>,
+    _caller: GuestPtr<WsaBuf>,
     callee: GuestPtr<WsaBuf>,
-    sqos: GuestPtr<Qos>,
-    gqos: GuestPtr<Qos>,
+    _sqos: GuestPtr<Qos>,
+    _gqos: GuestPtr<Qos>,
 ) -> i32 {
     done(started().and_then(|()| {
-        if !caller.is_null() && field!(caller, WsaBuf.len).read() != 0 {
-            return Err(WSAEPROTONOSUPPORT);
-        }
-        if !sqos.is_null() || !gqos.is_null() {
-            return Err(WSAEOPNOTSUPP);
-        }
         connect_to(s, &address::read(name, len)?)?;
         if !callee.is_null() {
             field!(callee, WsaBuf.len).write(0);
@@ -324,6 +324,7 @@ pub fn take_connection(s: Socket) -> R<Connection> {
     if let Some(deferred) = crate::connect::take_deferred(s) {
         return Ok(deferred);
     }
+    let _accepting = pending::Accepting::begin();
     let mut out = [0u8; 8 + Addr::SIZE];
     ask(s, op::ACCEPT, &[], &mut out)?;
     let (socket, peer) = out.split_first_chunk::<8>().ok_or(WSAEINVAL)?;
@@ -391,37 +392,40 @@ fn shut(s: Socket, how: u32) -> R<()> {
     if how == ns::SHUT_SEND { Ok(()) } else { shut_now(s, ns::SHUT_RECV) }
 }
 
+/// The shutdown itself. A listening socket has no connection to end, and listens
+/// on; the host would stop it.
 pub fn shut_now(s: Socket, how: u32) -> R<()> {
-    tell(s, op::SHUTDOWN, &how.to_le_bytes()).map(|_| ())
+    if u32::read_from(&host_option(s, ns::opt::ACCEPTCONN)?).is_some_and(|on| on != 0) {
+        return Err(WSAENOTCONN);
+    }
+    match tell(s, op::SHUTDOWN, &how.to_le_bytes()) {
+        // The host has shut it down all the same, and Windows says no more than
+        // that of a datagram socket (native run B10).
+        Err(WSAENOTCONN) if is_datagram(s)? => Ok(()),
+        r => r.map(|_| ()),
+    }
 }
 
 pub extern "system" fn shutdown(s: Socket, how: i32) -> i32 {
     done(started().and_then(|()| shut(s, proto::shutdown_how(how)?)))
 }
 
-/// `WSASendDisconnect`'s and `WSARecvDisconnect`'s work. TCP carries no
-/// disconnect data (Learn): any is `WSAENOPROTOOPT`, the code Learn gives for
-/// a protocol without them.
-fn disconnect(s: Socket, data: GuestPtr<WsaBuf>, how: R<u32>) -> i32 {
-    done(started().and_then(|()| {
-        info(s)?;
-        if !data.is_null() {
-            return Err(WSAENOPROTOOPT);
-        }
-        shut(s, how?)
-    }))
-}
-
 /// `int WSASendDisconnect(SOCKET s, LPWSABUF lpOutboundDisconnectData)`
-/// (D1203): `shutdown` of the sending side.
+/// (D1203): `shutdown` of the sending side. A stream socket does not look at the
+/// data, a datagram socket refuses any (native run B10).
 pub extern "system" fn WSASendDisconnect(s: Socket, data: GuestPtr<WsaBuf>) -> i32 {
-    disconnect(s, data, proto::shutdown_how(SD_SEND).map_err(WsaError::from))
+    done(started().and_then(
+        |()| {
+            if !data.is_null() && is_datagram(s)? { Err(WSAEINVAL) } else { shut(s, ns::SHUT_SEND) }
+        },
+    ))
 }
 
 /// `int WSARecvDisconnect(SOCKET s, LPWSABUF lpInboundDisconnectData)`:
-/// `shutdown` of the receiving side (Learn).
-pub extern "system" fn WSARecvDisconnect(s: Socket, data: GuestPtr<WsaBuf>) -> i32 {
-    disconnect(s, data, Ok(ns::SHUT_RECV))
+/// `shutdown` of the receiving side (Learn), and no data, whose length stays
+/// (native run B10).
+pub extern "system" fn WSARecvDisconnect(s: Socket, _data: GuestPtr<WsaBuf>) -> i32 {
+    done(started().and_then(|()| shut(s, ns::SHUT_RECV)))
 }
 
 /// The byte-order calls that name a socket: every protocol here has the
@@ -683,8 +687,9 @@ pub fn set_nonblocking(s: Socket, on: bool) -> R<()> {
     ioctl(s, ns::ioctl::NONBLOCK, u32::from(on)).map(|_| ())
 }
 
-/// `ioctlsocket(FIONBIO | FIONREAD | SIOCATMARK)`; any other command is
-/// `WSAEINVAL` (D749 item 4).
+/// `ioctlsocket(FIONBIO | FIONREAD | SIOCATMARK)` (D749 item 4). A list of
+/// interfaces does not fit the argument; any other command is `WSAEOPNOTSUPP`
+/// (native run B9).
 pub extern "system" fn ioctlsocket(s: Socket, cmd: i32, arg: GuestPtr<u32>) -> i32 {
     done(started().and_then(|()| {
         if arg.is_null() {
@@ -694,7 +699,10 @@ pub extern "system" fn ioctlsocket(s: Socket, cmd: i32, arg: GuestPtr<u32>) -> i
             FIONBIO => set_nonblocking(s, arg.read() != 0)?,
             FIONREAD => arg.write(ioctl(s, ns::ioctl::NREAD, 0)?),
             SIOCATMARK => arg.write(ioctl(s, ns::ioctl::ATMARK, 0)?),
-            _ => return Err(WSAEINVAL),
+            other => {
+                info(s)?;
+                return Err(if other == SIO_GET_INTERFACE_LIST { WSAEFAULT } else { WSAEOPNOTSUPP });
+            }
         }
         Ok(())
     }))
@@ -706,8 +714,7 @@ const MAX_INTERFACES: usize = 256;
 /// `SIO_GET_INTERFACE_LIST` (D749 item 12): one `INTERFACE_INFO` per host
 /// IPv4 interface address, their bytes; a buffer of `room` bytes too small
 /// for all is `WSAEFAULT`.
-fn interface_list(s: Socket, out: GuestPtr<InterfaceInfo>, room: u32) -> R<u32> {
-    info(s)?;
+fn interface_list(out: GuestPtr<InterfaceInfo>, room: u32) -> R<u32> {
     // A `u32` count, then the records.
     const RECORDS: usize = <u32 as Plain>::SIZE;
     let mut list = [0u8; RECORDS + MAX_INTERFACES * ns::INTERFACE_SIZE];
@@ -737,8 +744,10 @@ fn interface_list(s: Socket, out: GuestPtr<InterfaceInfo>, room: u32) -> R<u32> 
 }
 
 /// `WSAIoctl`: `FIONBIO`, `FIONREAD`, `SIOCATMARK` and
-/// `SIO_GET_INTERFACE_LIST`; overlapped calls and every other code are
-/// `WSAEOPNOTSUPP` (D749 item 12).
+/// `SIO_GET_INTERFACE_LIST`; every other code is `WSAEOPNOTSUPP` (D749 item 12).
+/// None of them waits: an overlapped call has ended when it returns, with 0 bytes
+/// whatever its answer (native run B10), and a routine without a block is not
+/// looked at.
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn WSAIoctl(
     s: Socket,
@@ -754,12 +763,11 @@ pub extern "system" fn WSAIoctl(
     /// The bytes of the three commands' one argument or answer.
     const WORD: u32 = 4;
     done(started().and_then(|()| {
-        if !overlapped.is_null() || completion != 0 {
-            return Err(WSAEOPNOTSUPP);
-        }
+        info(s)?;
         if returned.is_null() {
             return Err(WSAEFAULT);
         }
+        let completion = if overlapped.is_null() { None } else { Some(Completion::new(overlapped, completion)?) };
         let answer = match code {
             FIONBIO => {
                 if input.is_null() || input_len < WORD {
@@ -776,10 +784,13 @@ pub extern "system" fn WSAIoctl(
                 output.cast::<u32>().write(ioctl(s, command, 0)?);
                 WORD
             }
-            SIO_GET_INTERFACE_LIST => interface_list(s, output.cast(), output_len)?,
+            SIO_GET_INTERFACE_LIST => interface_list(output.cast(), output_len)?,
             _ => return Err(WSAEOPNOTSUPP),
         };
         returned.write(answer);
+        if let Some(completion) = completion {
+            completion.now(0, Ended::WELL);
+        }
         Ok(())
     }))
 }

@@ -32,6 +32,10 @@ pub trait Unit: Pod {
     fn count(text: &str) -> usize;
     /// Write `text` and its NUL.
     fn put(to: GuestPtr<Self>, text: &str);
+    /// Write the first `count` characters of `text`, and no NUL.
+    fn cut(to: GuestPtr<Self>, text: &str, count: usize);
+    /// `getnameinfo`'s error for a host's name that has no room (native run B10).
+    const SHORT_HOST: WsaError;
     /// The NUL-terminated text at `at` as ASCII, for an address: `WSAEINVAL`
     /// for one of `N` characters or more, or with another character.
     fn short<const N: usize>(at: GuestPtr<Self>) -> R<Short<N>>;
@@ -70,6 +74,12 @@ impl Unit for u8 {
         ptr::write_bytes(to, text.as_bytes());
         to.add(text.len()).write(0);
     }
+
+    fn cut(to: GuestPtr<u8>, text: &str, count: usize) {
+        ptr::write_bytes(to, &text.as_bytes()[..count.min(text.len())]);
+    }
+
+    const SHORT_HOST: WsaError = ERROR_INSUFFICIENT_BUFFER;
 
     fn short<const N: usize>(at: GuestPtr<u8>) -> R<Short<N>> {
         let mut b = [0u8; N];
@@ -110,6 +120,14 @@ impl Unit for u16 {
             to.add(i).write(u);
         }
     }
+
+    fn cut(to: GuestPtr<u16>, text: &str, count: usize) {
+        for (i, u) in text.encode_utf16().take(count).enumerate() {
+            to.add(i).write(u);
+        }
+    }
+
+    const SHORT_HOST: WsaError = WSAEFAULT;
 
     fn short<const N: usize>(at: GuestPtr<u16>) -> R<Short<N>> {
         let mut b = [0u8; N];

@@ -36,14 +36,21 @@
 //   check S-cleanup   the last WSACleanup closes the sockets
 //   check S-options   which options there are, and the lengths of their values
 //   check S-flags     which flags a socket takes
+//   check S-arguments what the other calls make of arguments that are odd: families
+//                     and types of 0, groups, time limits below 0, controls,
+//                     connection data, the sides of a datagram socket
+//   check S-listener  a listening socket has nothing to shut down, and listens on
+//   check S-refused   a refused connection as WSAPoll sees it
 //   check N-begin     WSALookupServiceBegin with a bad pointer leaves no query
 //   check N-handle    GetAddrInfoExW with a bad lpHandle leaves no lookup
 //   check N-number    GetAddrInfoExW of an address has the answer at once
 //   check N-event     at the end of a lookup the event is set that hEvent names then
+//   check N-entries   what getaddrinfo lists for each type, protocol and service
+//   check N-room      what getnameinfo and inet_ntop do without room
 //   check A-failed    a WSAEventSelect that fails ends WSAAsyncSelect all the same;
 //                     a WSAAsyncSelect that fails does not
 //
-// Native runs B4 to B7 (docs/m11-evidence/typed/) say what Windows does.
+// Native runs B4 to B10 (docs/m11-evidence/typed/) say what Windows does.
 //
 // Self-checking (D49). Each check runs in a process of its own; with an argument,
 // only the one named.
@@ -121,6 +128,11 @@ static SOCKET datagram(struct sockaddr_in *a) {
 
 static void limit(SOCKET s, DWORD ms) {
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&ms, sizeof ms);
+}
+
+static void nonblocking(SOCKET s) {
+    u_long on = 1;
+    ioctlsocket(s, FIONBIO, &on);
 }
 
 static int post(SOCKET s, char *buf, int len, WSAOVERLAPPED *ov, HANDLE event) {
@@ -527,6 +539,7 @@ static void o_gone(void) {
     static WSAOVERLAPPED ov;
     static char buf[8];
     HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    SOCKET idle = socket(AF_INET, SOCK_DGRAM, 0);
     for (int i = 0; i < 50; i++) {
         SOCKET c, s;
         pair(&c, &s);
@@ -540,13 +553,23 @@ static void o_gone(void) {
         FD_SET(s, &r);
         struct timeval now = {0, 0};
         check(select(0, &r, NULL, NULL, &now) == SOCKET_ERROR && WSAGetLastError() == WSAENOTSOCK, "O-gone select");
-        check(WSAPoll(&p, 1, 0) == 1 && p.revents == POLLNVAL, "O-gone WSAPoll");
+        check(WSAPoll(&p, 1, 0) == SOCKET_ERROR && WSAGetLastError() == WSAENOTSOCK && p.revents == POLLNVAL, "O-gone WSAPoll");
+        // It neither counts nor ends the wait for another.
+        WSAPOLLFD both[3] = {p, {INVALID_SOCKET, POLLRDNORM, 0}, {c, POLLWRNORM, 0}};
+        check(WSAPoll(both, 3, 0) == 1 && both[1].revents == POLLNVAL && both[2].revents == POLLWRNORM, "O-gone WSAPoll beside a ready one");
+        if (i == 0) {
+            both[2] = (WSAPOLLFD){idle, POLLRDNORM, 0};
+            ULONGLONG t = GetTickCount64();
+            check(WSAPoll(both, 3, 200) == 0 && both[0].revents == POLLNVAL && !both[2].revents, "O-gone WSAPoll beside an idle one");
+            check(GetTickCount64() - t > 150, "O-gone WSAPoll waits");
+        }
         check(recv(s, buf, 1, 0) == SOCKET_ERROR && WSAGetLastError() == WSAENOTSOCK, "O-gone recv");
         check(closesocket(s) == SOCKET_ERROR && WSAGetLastError() == WSAENOTSOCK, "O-gone closesocket");
         closesocket(c);
         if (failures)
             break;
     }
+    closesocket(idle);
     CloseHandle(event);
 }
 
@@ -671,6 +694,11 @@ static int CALLBACK faults(LPWSABUF caller, LPWSABUF data, LPQOS s, LPQOS g, LPW
     return CF_ACCEPT;
 }
 
+static int CALLBACK senseless(LPWSABUF a, LPWSABUF b, LPQOS c, LPQOS d, LPWSABUF e, LPWSABUF f, GROUP *g, DWORD_PTR h) {
+    (void)a, (void)b, (void)c, (void)d, (void)e, (void)f, (void)g, (void)h;
+    return 77;
+}
+
 static void s_condition(void) {
     struct sockaddr_in a;
     SOCKET l = listener(&a), s = INVALID_SOCKET;
@@ -684,6 +712,12 @@ static void s_condition(void) {
     check(s != INVALID_SOCKET, "S-condition the next WSAAccept");
     if (s != INVALID_SOCKET)
         closesocket(s);
+    closesocket(c);
+    // One that says neither yes nor no: the connection does not stay.
+    c = client(&a);
+    check(WSAAccept(l, NULL, NULL, senseless, 0) == INVALID_SOCKET && WSAGetLastError() == WSAEINVAL, "S-condition no verdict");
+    nonblocking(l);
+    check(accept(l, NULL, NULL) == INVALID_SOCKET && WSAGetLastError() == WSAEWOULDBLOCK, "S-condition nor the connection");
     closesocket(c);
     closesocket(l);
 }
@@ -736,7 +770,12 @@ static void s_options(void) {
     got("less than none", t, SOL_SOCKET, SO_TYPE, -1, WSAEFAULT, -1, NONE);
     got("no socket", INVALID_SOCKET, SOL_SOCKET, SO_TYPE, 4, WSAENOTSOCK, 4, NONE);
     got("an unknown level", t, 0x1234, 1, 4, WSAEINVAL, 0, NONE);
-    got("an unknown SOL_SOCKET option", t, SOL_SOCKET, 0x7777, 4, WSAEINVAL, 0, NONE);
+    got("an unknown SOL_SOCKET option", t, SOL_SOCKET, 0x7777, 4, WSAENOPROTOOPT, 0, NONE);
+    got("an unknown SOL_SOCKET option", u, SOL_SOCKET, 0x7777, 4, WSAEINVAL, 0, NONE);
+    got("an unknown IPPROTO_TCP option", t, IPPROTO_TCP, 99, 4, WSAENOPROTOOPT, 0, NONE);
+    got("an unknown IPPROTO_TCP option", u, IPPROTO_TCP, 99, 4, WSAEINVAL, 0, NONE);
+    got("an unknown IPPROTO_IP option", u, IPPROTO_IP, 77, 4, WSAENOPROTOOPT, 0, NONE);
+    set("SO_ERROR", t, SOL_SOCKET, SO_ERROR, 1, 4, 0);
     got("SO_RCVLOWAT", t, SOL_SOCKET, SO_RCVLOWAT, 4, WSAENOPROTOOPT, 0, NONE);
     got("IP_HDRINCL", t, IPPROTO_IP, IP_HDRINCL, 4, WSAEINVAL, 0, NONE);
     got("SO_REUSEADDR", t, SOL_SOCKET, SO_REUSEADDR, 1, 0, 1, 0xEEEEEE00);
@@ -767,7 +806,7 @@ static void s_flags(void) {
     // of a stream.
     static const struct {
         int flag, dgram_send, dgram_recv, stream_send, stream_recv;
-    } FLAGS[] = {{MSG_PARTIAL, 0, 1, 1, 1}, {0x20, 0, 1, 0, 1}, {MSG_WAITALL, 0, 0, 0, 1}, {MSG_PEEK, 0, 1, 0, 1}, {0x400, 0, 0, 0, 0}};
+    } FLAGS[] = {{MSG_PARTIAL, 1, 1, 1, 1}, {0x20, 0, 1, 0, 1}, {MSG_WAITALL, 0, 0, 0, 1}, {MSG_PEEK, 0, 1, 0, 1}, {0x400, 0, 0, 0, 0}};
     struct sockaddr_in a;
     SOCKET u = datagram(&a), c, s;
     char buf[8];
@@ -794,12 +833,192 @@ static void s_flags(void) {
             }
         }
     }
+    // MSG_PARTIAL and an address: only a datagram's own does not take it.
+    check(sendto(u, "x", 1, MSG_PARTIAL, (struct sockaddr *)&a, sizeof a) == SOCKET_ERROR && WSAGetLastError() == WSAEOPNOTSUPP,
+          "S-flags MSG_PARTIAL to an address");
     closesocket(u);
     closesocket(c);
     closesocket(s);
 }
 
+// `call` succeeds (0), or fails with the Winsock error `error`.
+#define GIVES(what, error, call)                                                       \
+    do {                                                                               \
+        WSASetLastError(0);                                                            \
+        int error_ = (call) ? 0 : WSAGetLastError();                                   \
+        if (error_ != (error)) {                                                       \
+            printf("  %s: error %d\n", what, error_);                                  \
+            check(0, "S-arguments");                                                   \
+        }                                                                              \
+    } while (0)
+
+static int routines;
+
+static void CALLBACK routine(DWORD error, DWORD bytes, LPWSAOVERLAPPED ov, DWORD flags) {
+    (void)ov, (void)flags;
+    routines += !error && !bytes;
+}
+
+static void s_arguments(void) {
+    static const struct {
+        int family, type, protocol, error, is;
+    } SOCKETS[] = {{AF_INET, 0, 0, 0, SOCK_STREAM}, {AF_INET, 0, IPPROTO_UDP, 0, SOCK_DGRAM}, {0, SOCK_STREAM, IPPROTO_TCP, 0, SOCK_STREAM},
+                   {0, SOCK_STREAM, 0, WSAEINVAL}, {0, 99, 0, WSAEINVAL}, {AF_INET, SOCK_STREAM, IPPROTO_UDP, WSAEPROTONOSUPPORT},
+                   {AF_INET, SOCK_DGRAM, IPPROTO_TCP, WSAEPROTONOSUPPORT}, {99, 99, 99, WSAESOCKTNOSUPPORT}, {99, 0, 0, WSAEAFNOSUPPORT}};
+    for (int i = 0; i < (int)(sizeof SOCKETS / sizeof *SOCKETS); i++) {
+        SOCKET s = INVALID_SOCKET;
+        int type = 0, n = sizeof type;
+        GIVES("socket", SOCKETS[i].error, (s = socket(SOCKETS[i].family, SOCKETS[i].type, SOCKETS[i].protocol)) != INVALID_SOCKET);
+        getsockopt(s, SOL_SOCKET, SO_TYPE, (char *)&type, &n);
+        check(type == SOCKETS[i].is, "S-arguments the type of a socket");
+        closesocket(s);
+    }
+    GIVES("a group", 0, WSASocketW(AF_INET, SOCK_STREAM, 0, NULL, 1, 0) != INVALID_SOCKET);
+    GIVES("a multipoint socket", WSAEPROTOTYPE, WSASocketW(AF_INET, SOCK_STREAM, 0, NULL, 0, WSA_FLAG_MULTIPOINT_C_LEAF) != INVALID_SOCKET);
+
+    struct sockaddr_in a;
+    SOCKET c, s, u = datagram(&a), gone = socket(AF_INET, SOCK_DGRAM, 0);
+    pair(&c, &s);
+    static const struct timeval BELOW[] = {{-1, 0}, {0, -1}, {-1, 1000000}};
+    for (int i = 0; i < 3; i++) {
+        fd_set r = {1, {s}};
+        ULONGLONG t = GetTickCount64();
+        check(select(0, &r, NULL, NULL, &BELOW[i]) == 0 && r.fd_count == 0 && GetTickCount64() - t < 500, "S-arguments select below 0");
+    }
+
+    u_long there = 0;
+    DWORD n = 77;
+    GIVES("an unknown control", WSAEOPNOTSUPP, !ioctlsocket(s, 0x12345, &there));
+    closesocket(gone);
+    GIVES("an unknown control of no socket", WSAENOTSOCK, !ioctlsocket(gone, 0x12345, &there));
+    GIVES("the same by WSAIoctl", WSAENOTSOCK, !WSAIoctl(gone, 0x12345, NULL, 0, NULL, 0, &n, NULL, NULL));
+    WSAOVERLAPPED ov = {.Internal = 0x77, .InternalHigh = 0x77, .hEvent = CreateEventW(NULL, TRUE, FALSE, NULL)};
+    send(c, "ab", 2, 0);
+    Sleep(50);
+    GIVES("an overlapped control", 0, !WSAIoctl(s, FIONREAD, NULL, 0, &there, sizeof there, &n, &ov, NULL));
+    check(there == 2 && n == 4 && !ov.Internal && !ov.InternalHigh && !WaitForSingleObject(ov.hEvent, 0), "S-arguments its end");
+    CloseHandle(ov.hEvent);
+    ov.hEvent = NULL;
+    GIVES("one with a routine", 0, !WSAIoctl(s, FIONREAD, NULL, 0, &there, sizeof there, &n, &ov, routine));
+    check(!routines, "S-arguments the routine waits");
+    SleepEx(0, TRUE);
+    check(routines == 1, "S-arguments the routine");
+
+    WSABUF data = {3, "abc"};
+    QOS qos;
+    memset(&qos, 0, sizeof qos);
+    GIVES("the end of a stream with data", 0, !WSASendDisconnect(s, &data));
+    GIVES("the end of its other side", 0, !WSARecvDisconnect(s, &data));
+    check(data.len == 3, "S-arguments no data came");
+    GIVES("the end of a datagram socket with data", WSAEINVAL, !WSASendDisconnect(u, &data));
+    GIVES("the end of a datagram socket", 0, !WSASendDisconnect(u, NULL));
+    GIVES("the end of its other side", 0, !shutdown(u, SD_RECEIVE));
+    closesocket(s);
+    closesocket(c);
+    s = socket(AF_INET, SOCK_STREAM, 0);
+    GIVES("the end of what is not connected", WSAENOTCONN, !shutdown(s, SD_SEND));
+    SOCKET l = listener(&a);
+    GIVES("a connection with data and a quality", 0, !WSAConnect(s, (struct sockaddr *)&a, sizeof a, &data, NULL, &qos, NULL));
+    closesocket(s);
+    closesocket(l);
+    closesocket(u);
+}
+
+static void s_refused(void) {
+    struct sockaddr_in a;
+    closesocket(listener(&a));
+    SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+    nonblocking(s);
+    connect(s, (struct sockaddr *)&a, sizeof a);
+    WSAPOLLFD p = {s, POLLWRNORM, 0};
+    check(WSAPoll(&p, 1, 10000) == 1 && p.revents == (POLLERR | POLLHUP | POLLWRNORM), "S-refused");
+    closesocket(s);
+}
+
 // ---------------------------------------------------------------- names
+
+static void n_entries(void) {
+    static const struct {
+        const char *node, *service;
+        int flags, type, protocol;
+        const char *gives;
+    } ASKED[] = {
+        {"127.0.0.1", "80", 0, 0, 0, "0 (4 2 0 0 80)"},
+        {"127.0.0.1", "80", 0, SOCK_STREAM, 0, "0 (4 2 1 0 80)"},
+        {"127.0.0.1", "80", 0x10010, SOCK_STREAM, 6, "0 (4 2 1 6 80)"},
+        {"127.0.0.1", "80", 0, SOCK_STREAM, 17, "0 (4 2 1 17 80)"},
+        {"127.0.0.1", "80", 0, 0, 99, "0 (4 2 0 99 80)"},
+        {"127.0.0.1", "80", 0, 99, 0, "10044"},
+        {"127.0.0.1", "HTTP", 0, 0, 0, "0 (4 2 1 0 80)"},
+        {"127.0.0.1", "http", 0, SOCK_DGRAM, 0, "10109"},
+        {"127.0.0.1", "tftp", 0, 0, 0, "0 (4 2 2 0 69)"},
+        {"127.0.0.1", "domain", 0, 0, 0, "0 (4 2 0 0 53)"},
+        {"127.0.0.1", "nosuchservice", 0, 0, 0, "10109"},
+        {"127.0.0.1", "http", AI_NUMERICSERV, 0, 0, "11001"},
+        {"127.0.0.1", " +80", 0, 0, 0, "0 (4 2 0 0 80)"},
+        {"127.0.0.1", "80 ", 0, 0, 0, "10109"},
+        {"127.0.0.1", "", 0, 0, 0, "0 (4 2 0 0 0)"},
+        {"[::1]", "80", AI_NUMERICHOST, 0, 0, "0 (4 23 0 0 80)"},
+        {"127.1", "80", AI_NUMERICHOST, 0, 0, "0 (4 2 0 0 80)"},
+        {"127.0.0.1 ", "80", AI_NUMERICHOST, 0, 0, "11001"},
+        {NULL, "80", 0, SOCK_STREAM, 0, "0 (0 23 1 0 80) (0 2 1 0 80)"},
+        {NULL, "80", AI_PASSIVE, SOCK_STREAM, 0, "0 (0 23 1 0 80) (0 2 1 0 80)"},
+        {"localhost", "80", 0, 0, 0, "0 (0 23 0 0 80) (0 2 0 0 80)"},
+    };
+    for (int i = 0; i < (int)(sizeof ASKED / sizeof *ASKED); i++) {
+        ADDRINFOA hints = {.ai_flags = ASKED[i].flags, .ai_socktype = ASKED[i].type, .ai_protocol = ASKED[i].protocol}, *r = NULL;
+        char gives[256];
+        int at = sprintf(gives, "%d", getaddrinfo(ASKED[i].node, ASKED[i].service, &hints, &r));
+        for (ADDRINFOA *e = r; e && at < 200; e = e->ai_next)
+            at += sprintf(gives + at, " (%d %d %d %d %d)", e->ai_flags, e->ai_family, e->ai_socktype, e->ai_protocol,
+                          ntohs(((struct sockaddr_in *)e->ai_addr)->sin_port));
+        if (r)
+            freeaddrinfo(r);
+        if (strcmp(gives, ASKED[i].gives)) {
+            printf("  %s %s, flags 0x%X, type %d, protocol %d: %s\n", ASKED[i].node ? ASKED[i].node : "NULL", ASKED[i].service, ASKED[i].flags,
+                   ASKED[i].type, ASKED[i].protocol, gives);
+            check(0, "N-entries");
+        }
+    }
+}
+
+static void n_room(void) {
+    enum { NUMBERS = NI_NUMERICHOST | NI_NUMERICSERV };
+    struct sockaddr_in a = loopback(htons(80));
+    struct sockaddr *at = (struct sockaddr *)&a;
+    char host[16], service[4];
+    WCHAR wide[16], wide_service[4];
+    memset(host, 'x', sizeof host);
+    memset(service, 'x', sizeof service);
+    check(getnameinfo(at, sizeof a, host, 5, service, 4, NUMBERS) == ERROR_INSUFFICIENT_BUFFER, "N-room a host");
+    check(!memcmp(host, "127.0xxx", 8) && service[0] == 'x', "N-room what fits of a host");
+    check(getnameinfo(at, sizeof a, host, 16, service, 2, NUMBERS) == ERROR_INSUFFICIENT_BUFFER, "N-room a service");
+    check(!strcmp(host, "127.0.0.1") && !memcmp(service, "80xx", 4), "N-room what fits of a service");
+    check(GetNameInfoW(at, sizeof a, wide, 5, wide_service, 4, NUMBERS) == WSAEFAULT, "N-room a wide host");
+    wide_service[2] = 'x';
+    check(GetNameInfoW(at, sizeof a, wide, 16, wide_service, 2, NUMBERS) == ERROR_INSUFFICIENT_BUFFER, "N-room a wide service");
+    check(!wcscmp(wide, L"127.0.0.1") && !memcmp(wide_service, L"80x", 6), "N-room what fits of a wide service");
+    check(!getnameinfo(at, sizeof a, host, 10, service, 3, NUMBERS | NI_NAMEREQD | 0x100), "N-room enough, and flags that say nothing");
+    check(!inet_ntop(AF_INET, &a.sin_addr, host, 9) && WSAGetLastError() == WSAEINVAL, "N-room inet_ntop");
+    check(!InetNtopW(AF_INET, &a.sin_addr, NULL, 64) && WSAGetLastError() == WSAEINVAL, "N-room InetNtopW");
+}
+
+static void s_listener(void) {
+    struct sockaddr_in a;
+    SOCKET l = listener(&a);
+    check(shutdown(l, SD_SEND) == SOCKET_ERROR && WSAGetLastError() == WSAENOTCONN, "S-listener shutdown of the sending side");
+    check(shutdown(l, SD_RECEIVE) == SOCKET_ERROR && WSAGetLastError() == WSAENOTCONN, "S-listener of the receiving side");
+    check(shutdown(l, SD_BOTH) == SOCKET_ERROR && WSAGetLastError() == WSAENOTCONN, "S-listener of both");
+    check(WSARecvDisconnect(l, NULL) == SOCKET_ERROR && WSAGetLastError() == WSAENOTCONN, "S-listener WSARecvDisconnect");
+    SOCKET c = client(&a);
+    nonblocking(l);
+    Sleep(50);
+    SOCKET s = accept(l, NULL, NULL);
+    check(s != INVALID_SOCKET, "S-listener listens on");
+    closesocket(s);
+    closesocket(c);
+    closesocket(l);
+}
 
 static void n_begin(void) {
     static GUID hostname = {0x0002A800, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
@@ -936,7 +1155,8 @@ static const struct {
     {"O-routines", o_routines}, {"O-event", o_event}, {"O-thread", o_thread}, {"O-bind", o_bind},
     {"O-plain", o_plain}, {"O-ends", o_ends}, {"O-gone", o_gone}, {"O-datagram", o_datagram}, {"S-duplicate", s_duplicate},
     {"S-accept", s_accept}, {"S-fromlen", s_fromlen}, {"S-condition", s_condition}, {"S-cleanup", s_cleanup},
-    {"S-options", s_options}, {"S-flags", s_flags}, {"N-begin", n_begin}, {"N-handle", n_handle},
+    {"S-options", s_options}, {"S-flags", s_flags}, {"S-arguments", s_arguments}, {"S-refused", s_refused},
+    {"S-listener", s_listener}, {"N-entries", n_entries}, {"N-room", n_room}, {"N-begin", n_begin}, {"N-handle", n_handle},
     {"N-number", n_number}, {"N-event", n_event}, {"A-failed", a_failed},
 };
 

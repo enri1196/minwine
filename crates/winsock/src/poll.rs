@@ -37,7 +37,9 @@ pub fn interest(events: i16) -> Result<u32, u32> {
 
 /// The `revents` for an entry that asked for `events` and is `r`. Only
 /// requested readiness is reported, except `POLLERR`, `POLLHUP` and
-/// `POLLNVAL`; a failed connect is `POLLERR | POLLHUP` (inferred).
+/// `POLLNVAL`; a failed connect is `POLLERR | POLLHUP` and as good as writable
+/// (native run B9: a program that does not ask for that hears nothing of it
+/// there).
 pub fn revents(events: i16, r: u32) -> i16 {
     let mut out = 0;
     if r & ready::READ != 0 && events & POLLRDNORM != 0 {
@@ -46,7 +48,7 @@ pub fn revents(events: i16, r: u32) -> i16 {
     if r & ready::OOB != 0 {
         out |= events & (POLLPRI | POLLRDBAND);
     }
-    if r & ready::WRITE != 0 {
+    if r & (ready::WRITE | ready::CONNECT_FAILED) != 0 {
         out |= events & (POLLWRNORM | POLLWRBAND);
     }
     if r & (ready::ERR | ready::CONNECT_FAILED) != 0 {
@@ -91,7 +93,7 @@ mod tests {
         assert_eq!(revents(POLLRDNORM, ready::READ | ready::WRITE), POLLRDNORM);
         assert_eq!(revents(POLLIN, ready::READ | ready::OOB), POLLRDNORM | POLLRDBAND);
         assert_eq!(revents(POLLOUT, ready::WRITE), POLLWRNORM);
-        assert_eq!(revents(POLLOUT, ready::CONNECT_FAILED), POLLERR | POLLHUP);
+        assert_eq!(revents(POLLOUT, ready::CONNECT_FAILED), POLLERR | POLLHUP | POLLWRNORM);
         assert_eq!(revents(0, ready::HUP), POLLHUP);
         assert_eq!(revents(POLLIN, ready::NVAL), POLLNVAL);
         assert_eq!(select_sets(ready::CONNECT_FAILED | ready::WRITE), (false, false, true));

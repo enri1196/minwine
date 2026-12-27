@@ -75,11 +75,9 @@ fn select_sets(sets: [GuestPtr<FdSet>; 3], timeout: GuestPtr<TimeVal>) -> R<i32>
     let timeout_us = if timeout.is_null() {
         -1
     } else {
+        // The sum counts, and less than nothing is no wait (native run B9).
         let TimeVal { sec, usec } = timeout.read();
-        if sec < 0 || usec < 0 {
-            return Err(WSAEINVAL);
-        }
-        i64::from(sec) * 1_000_000 + i64::from(usec)
+        (i64::from(sec) * 1_000_000 + i64::from(usec)).max(0)
     };
     // One entry per distinct socket, its interest the sets it is in.
     let mut unique = [(Socket::INVALID, 0u32); MAX_SELECT];

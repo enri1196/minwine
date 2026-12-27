@@ -26,20 +26,21 @@ use crate::started;
 use crate::text::{Bytes, Place, Unit, bytes, copy_of, needed, optional, str_of};
 use crate::thread::{self, Buffers};
 
-/// What a lookup is asked for, in the host's neutral numbers.
+/// What a lookup is asked for: the flags and the family in the host's neutral
+/// numbers, and the two that only come back with each address in Windows'.
 #[derive(Clone, Copy)]
 pub struct Hints {
     pub flags: u32,
     pub family: u32,
-    pub kind: u32,
-    pub protocol: u32,
+    pub socket_type: i32,
+    pub protocol: i32,
 }
 
 impl Hints {
     /// The hints of an `addrinfo` or `addrinfoex`: its four numbers.
-    pub fn new(flags: i32, af: i32, ty: i32, protocol: i32) -> R<Hints> {
-        let (flags, family, kind, protocol) = proto::hints(flags, af, ty, protocol)?;
-        Ok(Hints { flags, family, kind, protocol })
+    pub fn new(flags: i32, af: i32, socket_type: i32, protocol: i32) -> R<Hints> {
+        let (flags, family) = proto::hints(flags, af)?;
+        Ok(Hints { flags, family, socket_type, protocol })
     }
 
     /// Whether the canonical name is asked for.
@@ -48,11 +49,26 @@ impl Hints {
     }
 }
 
-/// One `op::RESOLVE` answer: the canonical name and the entries.
+/// An address of an answer, with Windows' numbers of its socket.
+pub struct Found {
+    pub addr: Addr,
+    pub socket_type: i32,
+    pub protocol: i32,
+}
+
+/// One `op::RESOLVE` answer, the canonical name and the addresses, and what they
+/// were asked for with.
 pub struct Resolved {
     out: Bytes,
     pub count: usize,
     canon_len: usize,
+    port: u16,
+    socket_type: i32,
+    protocol: i32,
+    /// No host was named: the addresses are this one's own.
+    own: bool,
+    /// The host's address was given as a number.
+    numeric: bool,
 }
 
 impl Resolved {
@@ -63,24 +79,49 @@ impl Resolved {
         &self.out[Self::NAME_AT..Self::NAME_AT + self.canon_len]
     }
 
-    /// Entry `i`: neutral family, kind, protocol and address.
-    pub fn entry(&self, i: usize) -> Option<ns::Resolved> {
-        let at = Self::NAME_AT + self.canon_len + i * ns::RESOLVED_SIZE;
-        ns::Resolved::read_from(self.out.get(at..)?)
+    /// `AI_NUMERICHOST` in each entry of a numeric host (native run B9).
+    pub fn flags(&self) -> i32 {
+        if self.numeric { proto::AI_NUMERICHOST } else { 0 }
     }
 
-    /// The entries that have a `sockaddr`.
-    pub fn entries(&self) -> impl Iterator<Item = ns::Resolved> {
-        (0..self.count).map_while(|i| self.entry(i)).filter(|e| proto::sockaddr_to(&e.addr).1 != 0)
+    fn address(&self, i: usize) -> Option<Addr> {
+        let at = Self::NAME_AT + self.canon_len + i * ns::RESOLVED_SIZE;
+        Some(ns::Resolved::read_from(self.out.get(at..)?)?.addr)
+    }
+
+    /// The addresses, each with the port asked for: this host's own IPv6 first,
+    /// whatever they are for (native run B9).
+    pub fn entries(&self) -> impl Iterator<Item = Found> {
+        let own_v4_last = |a: &Addr, last: bool| (self.own && a.family == family::V4) == last;
+        let of = move |last| (0..self.count).map_while(|i| self.address(i)).filter(move |a| own_v4_last(a, last));
+        of(false).chain(of(true)).filter(|a| proto::sockaddr_to(a).1 != 0).map(|a| Found {
+            addr: Addr { port: self.port, ..a },
+            socket_type: self.socket_type,
+            protocol: self.protocol,
+        })
     }
 }
 
-/// `op::RESOLVE` of `node` and `service` with neutral hints. A reply
-/// longer than the first buffer is asked again with the length it needs.
+/// `op::RESOLVE` of `node`, and the port of `service`. The host is asked for one
+/// type of socket, for each address to come once. A reply longer than the first
+/// buffer is asked again with the length it needs.
 pub fn resolve(node: Option<&[u8]>, service: Option<&[u8]>, hints: Hints) -> R<Resolved> {
+    let numeric_service = hints.flags & ai::NUMERICSERV != 0;
+    let (port, socket_type) = database::service(service.unwrap_or(&[]), hints.socket_type, numeric_service)?;
+    let number = node.and_then(text::numeric_host);
+    let (own, numeric) = (node.is_none(), number.is_some());
+    let node = number.or(node);
+    // The host wants one of the two.
+    let service: Option<&[u8]> = own.then_some(b"0");
     let len = |s: Option<&[u8]>| s.map_or(ns::NO_STRING, |s| s.len() as u32);
-    let Hints { flags, family, kind, protocol } = hints;
-    let header = ns::ResolveHeader { flags, family, kind, protocol, node_len: len(node), service_len: len(service) };
+    let header = ns::ResolveHeader {
+        flags: hints.flags,
+        family: hints.family,
+        kind: kind::STREAM,
+        protocol: np::TCP,
+        node_len: len(node),
+        service_len: len(service),
+    };
     let mut input = bytes();
     let total = ns::ResolveHeader::SIZE + node.map_or(0, <[u8]>::len) + service.map_or(0, <[u8]>::len);
     if total > MAX_TRANSFER as usize {
@@ -101,7 +142,8 @@ pub fn resolve(node: Option<&[u8]>, service: Option<&[u8]>, hints: Hints) -> R<R
             size = need as usize;
             continue;
         }
-        check(status)?;
+        // A number of the other family is no host of this one (native run B10).
+        check(status).map_err(|e| if numeric && e == WSANO_DATA { WSAHOST_NOT_FOUND } else { e })?;
         break;
     }
     let h = ns::ResolvedHeader::read_from(&out).ok_or(WSANO_RECOVERY)?;
@@ -109,7 +151,17 @@ pub fn resolve(node: Option<&[u8]>, service: Option<&[u8]>, hints: Hints) -> R<R
     if Resolved::NAME_AT + canon_len + count * ns::RESOLVED_SIZE > out.len() {
         return Err(WSANO_RECOVERY);
     }
-    Ok(Resolved { out, count, canon_len })
+    Ok(Resolved { out, count, canon_len, port, socket_type, protocol: hints.protocol, own, numeric })
+}
+
+/// The name asked for: an empty one, and `..localmachine`, is this
+/// computer's (Learn).
+pub fn host_or_own(name: Bytes) -> R<Bytes> {
+    if name.is_empty() || name.eq_ignore_ascii_case(b"..localmachine") {
+        copy_of(HOST_NAME.as_bytes())
+    } else {
+        Ok(name)
+    }
 }
 
 /// `getaddrinfo`'s and `GetAddrInfoW`'s work: the hints checked (each
@@ -132,10 +184,12 @@ fn addrinfo<T: Unit>(
     if [h.addrlen, h.canonname, h.addr, h.next].iter().any(|v| *v != 0) {
         return Err(WSANO_RECOVERY);
     }
-    let hints = Hints::new(h.flags, h.family, h.socktype, h.protocol)?;
     if node.is_none() && service.is_none() {
         return Err(WSAHOST_NOT_FOUND);
     }
+    let hints = Hints::new(h.flags, h.family, h.socktype, h.protocol)?;
+    proto::hinted_type(h.socktype)?;
+    let node = node.map(host_or_own).transpose()?;
     let r = resolve(node.as_deref(), service.as_deref(), hints)?;
     res.write(Chain::of::<T>(&r, hints.canonical())?.give());
     Ok(())
@@ -190,17 +244,22 @@ impl<T: Unit> Output<T> {
         !self.to.is_null() && self.len != 0
     }
 
-    /// `name`, if wanted; one too small for it and its NUL is `WSAEFAULT`.
-    fn put(&self, name: &[u8]) -> R<()> {
+    /// `name`, if wanted. In less room than for it and its NUL there is as much
+    /// of it as there is room, without a NUL, or nothing if that is `short`'s
+    /// error (native run B10).
+    fn put(&self, name: &[u8], short: WsaError) -> R<()> {
         if !self.wanted() {
             return Ok(());
         }
         let text = core::str::from_utf8(name).map_err(|_| WSANO_RECOVERY)?;
-        if T::count(text) >= self.len as usize {
-            return Err(WSAEFAULT);
+        if T::count(text) < self.len as usize {
+            T::put(self.to, text);
+            return Ok(());
         }
-        T::put(self.to, text);
-        Ok(())
+        if short == ERROR_INSUFFICIENT_BUFFER {
+            T::cut(self.to, text, self.len as usize);
+        }
+        Err(short)
     }
 }
 
@@ -209,7 +268,7 @@ impl<T: Unit> Output<T> {
 fn nameinfo<T: Unit>(addr: (GuestPtr<SockAddr>, i32), host: Output<T>, service: Output<T>, flags: i32) -> WsaError {
     resolver_result(started().and_then(|()| {
         let a = address::read(addr.0, addr.1)?;
-        let mut flags = proto::name_flags(flags)?;
+        let mut flags = proto::name_flags(flags);
         if !host.wanted() && !service.wanted() {
             return Err(WSAHOST_NOT_FOUND);
         }
@@ -220,8 +279,8 @@ fn nameinfo<T: Unit>(addr: (GuestPtr<SockAddr>, i32), host: Output<T>, service: 
             flags |= ni::NUMERICSERV;
         }
         let (h, s) = name_info(&a, flags)?;
-        host.put(&h)?;
-        service.put(&s)
+        host.put(&h, T::SHORT_HOST)?;
+        service.put(&s, ERROR_INSUFFICIENT_BUFFER)
     }))
 }
 
@@ -344,11 +403,11 @@ pub fn queried(name: GuestPtr<u8>) -> R<Bytes> {
 
 /// The IPv4 addresses of `queried`.
 pub fn lookup(queried: &[u8]) -> R<Host> {
-    let hints = Hints { flags: ai::CANONNAME, family: family::V4, kind: kind::STREAM, protocol: np::TCP };
+    let hints = Hints { flags: ai::CANONNAME, family: family::V4, socket_type: 0, protocol: 0 };
     let r = resolve(Some(queried), None, hints)?;
     let mut addrs = [[0u8; 16]; MAX_ADDRS];
     let mut count = 0;
-    for a in (0..r.count).map_while(|i| r.entry(i)).map(|e| e.addr).filter(|a| a.family == family::V4) {
+    for a in r.entries().map(|e| e.addr).filter(|a| a.family == family::V4) {
         let mut ip = [0u8; 16];
         ip[..4].copy_from_slice(&a.v4_ip());
         if count < MAX_ADDRS && !addrs[..count].contains(&ip) {
@@ -561,7 +620,8 @@ pub extern "system" fn inet_ntoa(addr: u32) -> GuestPtr<u8> {
 
 /// `inet_ntop`'s and `InetNtopW`'s work: the text of `af`'s address at
 /// `addr` in `buf`, of `size` characters. A NULL buffer or one too small is
-/// `WSA_INVALID_PARAMETER` (Learn), another family `WSAEAFNOSUPPORT`.
+/// `WSAEINVAL` (native run B9; Learn has `WSA_INVALID_PARAMETER`), another family
+/// `WSAEAFNOSUPPORT`.
 fn ntop<T: Unit>(af: i32, addr: GuestPtr<u8>, buf: GuestPtr<T>, size: Ptr) -> GuestPtr<T> {
     let mut out = [0u8; 46];
     let n = match af {
@@ -570,7 +630,7 @@ fn ntop<T: Unit>(af: i32, addr: GuestPtr<u8>, buf: GuestPtr<T>, size: Ptr) -> Gu
         _ => return pointer(Err(WSAEAFNOSUPPORT)),
     };
     let Some(n) = n.filter(|n| !buf.is_null() && nt_types::wide(size) > *n as u64) else {
-        return pointer(Err(WSA_INVALID_PARAMETER));
+        return pointer(Err(WSAEINVAL));
     };
     T::put(buf, str_of(&out[..n]));
     buf

@@ -106,26 +106,26 @@ pub fn family_to(f: u32) -> i32 {
 }
 
 /// `socket(af, type, protocol)`'s three values as a neutral
-/// `(family, kind, protocol)`; protocol 0 is the type's default.
+/// `(family, kind, protocol)`. A 0 is what the other two leave: the type's
+/// protocol, the protocol's type (a stream for no protocol either), and with a
+/// protocol IPv6 (that it is no IPv4 is what native runs B9 and B10 showed, and
+/// so are the errors and their order). minwine has no raw sockets.
 pub fn socket_triple(af: i32, ty: i32, protocol: i32) -> Result<(u32, u32, u32), u32> {
-    let f = match af {
-        AF_INET => family::V4,
-        AF_INET6 => family::V6,
-        _ => return Err(WSAEAFNOSUPPORT),
-    };
-    let (k, default) = match ty {
-        SOCK_STREAM => (kind::STREAM, proto::TCP),
-        SOCK_DGRAM => (kind::DGRAM, proto::UDP),
+    if af == AF_UNSPEC && protocol == 0 {
+        return Err(WSAEINVAL);
+    }
+    let k = match (ty, protocol) {
+        (SOCK_STREAM, _) | (0, 0 | IPPROTO_TCP) => kind::STREAM,
+        (SOCK_DGRAM, _) | (0, IPPROTO_UDP) => kind::DGRAM,
         _ => return Err(WSAESOCKTNOSUPPORT),
     };
-    let p = match protocol {
-        0 => default,
-        IPPROTO_TCP if k == kind::STREAM => proto::TCP,
-        IPPROTO_UDP if k == kind::DGRAM => proto::UDP,
-        IPPROTO_TCP | IPPROTO_UDP => return Err(WSAEPROTOTYPE),
-        _ => return Err(WSAEPROTONOSUPPORT),
+    let f = match af {
+        AF_INET => family::V4,
+        AF_INET6 | AF_UNSPEC => family::V6,
+        _ => return Err(WSAEAFNOSUPPORT),
     };
-    Ok((f, k, p))
+    let own = if k == kind::STREAM { (IPPROTO_TCP, proto::TCP) } else { (IPPROTO_UDP, proto::UDP) };
+    if protocol == 0 || protocol == own.0 { Ok((f, k, own.1)) } else { Err(WSAEPROTONOSUPPORT) }
 }
 
 /// A neutral type as Windows' `SOCK_*`.
@@ -504,6 +504,7 @@ pub const AI_NUMERICSERV: i32 = 8;
 pub const AI_ALL: i32 = 0x100;
 pub const AI_ADDRCONFIG: i32 = 0x400;
 pub const AI_V4MAPPED: i32 = 0x800;
+pub const AI_FQDN: i32 = 0x20000;
 
 /// `getnameinfo`'s flags (`ws2def.h`).
 pub const NI_NOFQDN: i32 = 1;
@@ -513,14 +514,12 @@ pub const NI_NUMERICSERV: i32 = 8;
 pub const NI_DGRAM: i32 = 0x10;
 
 /// `getaddrinfo`'s hints as a neutral [`nt_types::socket::ResolveHeader`]'s
-/// flags, family, kind and protocol (each 0 for "any"). A flag outside the
-/// seven above is `WSAEINVAL` (`EAI_BADFLAGS`), a family other than
-/// `AF_UNSPEC`, `AF_INET` and `AF_INET6` `WSAEAFNOSUPPORT`, a type other
-/// than 0, `SOCK_STREAM` and `SOCK_DGRAM` `WSAESOCKTNOSUPPORT`, and a
-/// protocol other than 0, TCP and UDP `WSAEPROTONOSUPPORT` (inferred).
-pub fn hints(flags: i32, af: i32, ty: i32, protocol: i32) -> Result<(u32, u32, u32, u32), u32> {
+/// flags and family. A flag outside the eight above changes nothing (native run
+/// B9); a family other than `AF_UNSPEC`, `AF_INET` and `AF_INET6` is
+/// `WSAEAFNOSUPPORT`.
+pub fn hints(flags: i32, af: i32) -> Result<(u32, u32), u32> {
     use nt_types::socket::ai;
-    const FLAGS: [(i32, u32); 7] = [
+    const FLAGS: [(i32, u32); 8] = [
         (AI_PASSIVE, ai::PASSIVE),
         (AI_CANONNAME, ai::CANONNAME),
         (AI_NUMERICHOST, ai::NUMERICHOST),
@@ -528,28 +527,21 @@ pub fn hints(flags: i32, af: i32, ty: i32, protocol: i32) -> Result<(u32, u32, u
         (AI_ALL, ai::ALL),
         (AI_ADDRCONFIG, ai::ADDRCONFIG),
         (AI_V4MAPPED, ai::V4MAPPED),
+        (AI_FQDN, ai::CANONNAME),
     ];
-    if flags & !FLAGS.iter().fold(0, |m, (w, _)| m | w) != 0 {
-        return Err(WSAEINVAL);
-    }
     let f = FLAGS.iter().filter(|(w, _)| flags & w != 0).fold(0, |m, (_, n)| m | n);
-    let k = match ty {
-        0 => 0,
-        SOCK_STREAM => kind::STREAM,
-        SOCK_DGRAM => kind::DGRAM,
-        _ => return Err(WSAESOCKTNOSUPPORT),
-    };
-    let p = match protocol {
-        0 => 0,
-        IPPROTO_TCP => proto::TCP,
-        IPPROTO_UDP => proto::UDP,
-        _ => return Err(WSAEPROTONOSUPPORT),
-    };
-    Ok((f, family_from(af)?, k, p))
+    Ok((f, family_from(af)?))
 }
 
-/// `getnameinfo`'s flags as neutral ones; others are `WSAEINVAL`.
-pub fn name_flags(flags: i32) -> Result<u32, u32> {
+/// The types `getaddrinfo` takes as a hint; others are `WSAESOCKTNOSUPPORT`
+/// (native runs B9 and B10).
+pub fn hinted_type(ty: i32) -> Result<i32, u32> {
+    if matches!(ty, 0 | SOCK_STREAM | SOCK_DGRAM | SOCK_RAW) { Ok(ty) } else { Err(WSAESOCKTNOSUPPORT) }
+}
+
+/// `getnameinfo`'s flags as neutral ones; others change nothing, and a number
+/// asked for is no missing name (native run B9).
+pub fn name_flags(flags: i32) -> u32 {
     use nt_types::socket::ni;
     const FLAGS: [(i32, u32); 5] = [
         (NI_NOFQDN, ni::NOFQDN),
@@ -558,10 +550,8 @@ pub fn name_flags(flags: i32) -> Result<u32, u32> {
         (NI_NUMERICSERV, ni::NUMERICSERV),
         (NI_DGRAM, ni::DGRAM),
     ];
-    if flags & !FLAGS.iter().fold(0, |m, (w, _)| m | w) != 0 {
-        return Err(WSAEINVAL);
-    }
-    Ok(FLAGS.iter().filter(|(w, _)| flags & w != 0).fold(0, |m, (_, n)| m | n))
+    let flags = if flags & NI_NUMERICHOST != 0 { flags & !NI_NAMEREQD } else { flags };
+    FLAGS.iter().filter(|(w, _)| flags & w != 0).fold(0, |m, (_, n)| m | n)
 }
 
 /// `INTERFACE_INFO.iiFlags` (`ws2ipdef.h`).
@@ -599,17 +589,15 @@ mod tests {
     #[test]
     fn addrinfo_hints() {
         use nt_types::socket::{ai, ni};
-        assert_eq!(hints(0, AF_UNSPEC, 0, 0), Ok((0, family::UNSPEC, 0, 0)));
-        assert_eq!(
-            hints(AI_PASSIVE | AI_CANONNAME, AF_INET6, SOCK_DGRAM, IPPROTO_UDP),
-            Ok((ai::PASSIVE | ai::CANONNAME, family::V6, kind::DGRAM, proto::UDP))
-        );
-        assert_eq!(hints(0x10, AF_INET, 0, 0), Err(WSAEINVAL));
-        assert_eq!(hints(0, 17, 0, 0), Err(WSAEAFNOSUPPORT));
-        assert_eq!(hints(0, AF_INET, SOCK_RAW, 0), Err(WSAESOCKTNOSUPPORT));
-        assert_eq!(hints(0, AF_INET, 0, 1), Err(WSAEPROTONOSUPPORT));
-        assert_eq!(name_flags(NI_NUMERICHOST | NI_NUMERICSERV), Ok(ni::NUMERICHOST | ni::NUMERICSERV));
-        assert_eq!(name_flags(0x20), Err(WSAEINVAL));
+        assert_eq!(hints(0, AF_UNSPEC), Ok((0, family::UNSPEC)));
+        assert_eq!(hints(AI_PASSIVE | AI_CANONNAME, AF_INET6), Ok((ai::PASSIVE | ai::CANONNAME, family::V6)));
+        assert_eq!(hints(AI_FQDN | 0x10, AF_INET), Ok((ai::CANONNAME, family::V4)));
+        assert_eq!(hints(0, 17), Err(WSAEAFNOSUPPORT));
+        assert_eq!([0, 1, 2, 3].map(hinted_type), [Ok(0), Ok(1), Ok(2), Ok(3)]);
+        assert_eq!([4, 5, 99, -1].map(hinted_type), [Err(WSAESOCKTNOSUPPORT); 4]);
+        assert_eq!(name_flags(NI_NUMERICHOST | NI_NUMERICSERV | 0x20), ni::NUMERICHOST | ni::NUMERICSERV);
+        assert_eq!(name_flags(NI_NUMERICHOST | NI_NAMEREQD), ni::NUMERICHOST);
+        assert_eq!(name_flags(NI_NAMEREQD), ni::NAMEREQD);
     }
 
     use super::*;
@@ -629,13 +617,33 @@ mod tests {
 
     #[test]
     fn triples() {
-        assert_eq!(socket_triple(AF_INET, SOCK_STREAM, 0), Ok((family::V4, kind::STREAM, proto::TCP)));
-        assert_eq!(socket_triple(AF_INET6, SOCK_DGRAM, IPPROTO_UDP), Ok((family::V6, kind::DGRAM, proto::UDP)));
-        assert_eq!(socket_triple(AF_INET, SOCK_STREAM, IPPROTO_UDP), Err(WSAEPROTOTYPE));
-        assert_eq!(socket_triple(AF_INET, SOCK_RAW, 0), Err(WSAESOCKTNOSUPPORT));
-        assert_eq!(socket_triple(AF_INET, SOCK_STREAM, 99), Err(WSAEPROTONOSUPPORT));
-        assert_eq!(socket_triple(10, SOCK_STREAM, 0), Err(WSAEAFNOSUPPORT), "Linux's AF_INET6 is not Windows'");
-        assert_eq!(socket_triple(AF_UNSPEC, SOCK_STREAM, 0), Err(WSAEAFNOSUPPORT));
+        // Native runs B9 and B10, apart from the raw socket.
+        const TCP: (u32, u32) = (kind::STREAM, proto::TCP);
+        const UDP: (u32, u32) = (kind::DGRAM, proto::UDP);
+        for (triple, is) in [
+            ([AF_INET, SOCK_STREAM, 0], Ok((family::V4, TCP))),
+            ([AF_INET6, SOCK_DGRAM, IPPROTO_UDP], Ok((family::V6, UDP))),
+            ([AF_INET, 0, 0], Ok((family::V4, TCP))),
+            ([AF_INET, 0, IPPROTO_UDP], Ok((family::V4, UDP))),
+            ([AF_INET6, 0, 0], Ok((family::V6, TCP))),
+            ([0, SOCK_STREAM, IPPROTO_TCP], Ok((family::V6, TCP))),
+            ([0, 0, IPPROTO_UDP], Ok((family::V6, UDP))),
+            ([AF_INET, SOCK_STREAM, IPPROTO_UDP], Err(WSAEPROTONOSUPPORT)),
+            ([0, SOCK_DGRAM, IPPROTO_TCP], Err(WSAEPROTONOSUPPORT)),
+            ([AF_INET, SOCK_STREAM, 99], Err(WSAEPROTONOSUPPORT)),
+            ([AF_INET, SOCK_STREAM, -1], Err(WSAEPROTONOSUPPORT)),
+            ([AF_INET, SOCK_RAW, 0], Err(WSAESOCKTNOSUPPORT)),
+            ([AF_INET, 99, IPPROTO_TCP], Err(WSAESOCKTNOSUPPORT)),
+            ([99, 99, 99], Err(WSAESOCKTNOSUPPORT)),
+            ([0, 99, 0], Err(WSAEINVAL)),
+            ([0, SOCK_STREAM, 0], Err(WSAEINVAL)),
+            ([99, 0, 0], Err(WSAEAFNOSUPPORT)),
+            // Linux's AF_INET6 is not Windows'.
+            ([10, SOCK_STREAM, 0], Err(WSAEAFNOSUPPORT)),
+        ] {
+            let [af, ty, protocol] = triple;
+            assert_eq!(socket_triple(af, ty, protocol), is.map(|(f, (k, p))| (f, k, p)), "{triple:?}");
+        }
     }
 
     #[test]

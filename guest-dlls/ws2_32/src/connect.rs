@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use guest_common::field;
 use nt_types::Ptr;
 use nt_types::abi::{Overlapped, SocketAddress, SocketAddressList, TimeVal, WsaBuf};
-use nt_types::socket::{self as ns, Addr, family, info_flags, kind};
+use nt_types::socket::{Addr, family, info_flags, kind};
 use winsock::connect::{self, Verdict};
 use winsock::proto::{self, SO_LINGER, SOCKADDR_IN6_SIZE, SOL_SOCKET};
 
@@ -254,9 +254,13 @@ fn choose(s: Socket, c: Connection, condition: Asked) -> R<(Connection, bool)> {
             return Err(WSAECONNREFUSED);
         }
         Verdict::Defer => WSATRY_AGAIN,
-        // Learn: a value that is not valid is WSAEINVAL. The connection
-        // stays for the next call (inferred).
-        Verdict::Invalid => WSAEINVAL,
+        // Learn: a value that is not valid is WSAEINVAL. The connection does not
+        // stay for the next call (native run B9). Its peer hears nothing of that
+        // on Windows; here it is refused, not left to wait.
+        Verdict::Invalid => {
+            refuse(c.socket);
+            return Err(WSAEINVAL);
+        }
     };
     if closed {
         // Nothing is left to defer on (the code is inferred).
@@ -409,10 +413,11 @@ fn by_name<T: Unit>(
         }
         let wanted = buffers.check(fam)?;
         let (node, service) = (T::read(node)?, T::read(service)?);
-        let hints = Hints { flags: 0, family: family::UNSPEC, kind: kind::STREAM, protocol: ns::proto::TCP };
+        let hints =
+            Hints { flags: 0, family: family::UNSPEC, socket_type: proto::SOCK_STREAM, protocol: proto::IPPROTO_TCP };
         let r = names::resolve(Some(&node), Some(&service), hints)?;
         let mut to = addresses(r.count)?;
-        to.extend((0..r.count).filter_map(|i| connect::reachable(fam, r.entry(i)?.addr)));
+        to.extend(r.entries().filter_map(|e| connect::reachable(fam, e.addr)));
         connect_any(s, &to, &wanted)
     }))
 }
