@@ -191,7 +191,8 @@ extern "system" fn selector(event: Ptr) -> u32 {
     0
 }
 
-/// The socket's messages end: it is being closed.
+/// The socket's messages end: it is being closed, or `WSAEventSelect` takes its
+/// record.
 pub fn forget(s: Socket) {
     // No selection was ever made: the common case of a close.
     if SELECTIONS.read().is_none() {
@@ -202,9 +203,9 @@ pub fn forget(s: Socket) {
     }
 }
 
-/// `select` takes over the record of `s`, whose messages end; they go on when
-/// it fails.
-pub fn instead_of_messages(s: Socket, select: impl FnOnce() -> R<()>) -> R<()> {
+/// `select` ends the record of `s`, and its messages with it; they go on when it
+/// fails.
+fn without_messages(s: Socket, select: impl FnOnce() -> R<()>) -> R<()> {
     if SELECTIONS.read().is_none() {
         return select();
     }
@@ -237,7 +238,7 @@ pub extern "system" fn WSAAsyncSelect(s: Socket, hwnd: Hwnd, msg: u32, mask: i32
         sock::info(s)?;
         let mask = events::mask_from(mask)?;
         if mask == 0 {
-            instead_of_messages(s, || event_select(s, Handle::NULL, 0))?;
+            without_messages(s, || event_select(s, Handle::NULL, 0))?;
             return sock::set_nonblocking(s, true);
         }
         window(hwnd)?;

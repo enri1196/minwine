@@ -4,8 +4,6 @@
 //! `MinwineSocket` request (a few make two: an option checks the socket's
 //! family first), and translates the answer back.
 
-use core::sync::atomic::{AtomicU32, Ordering};
-
 use alloc::vec::Vec;
 
 use guest_common::field;
@@ -19,10 +17,10 @@ use crate::address::{self, AddressOut, Room, SockAddr};
 use crate::error::*;
 use crate::handle::{Handle, Socket};
 use crate::imports::{self as im, ProcessHeap, RwLock};
-use crate::kernel::{self, Owned};
+use crate::kernel;
 use crate::pending;
 use crate::ptr::{self, GuestPtr, GuestSlice};
-use crate::request::{ask, ask_host, receive, tell};
+use crate::request::{ask, ask_host, keep_private, receive, tell, tell_private};
 use crate::started;
 use crate::transfer::Lane;
 
@@ -56,12 +54,6 @@ impl NewSocket {
         NewSocket(s)
     }
 
-    /// A socket that nothing is sent through: a poll that waits for it to be
-    /// readable ends once it is shut down.
-    pub fn waker() -> R<NewSocket> {
-        create((family::V4, kind::DGRAM, ns::proto::UDP), false)
-    }
-
     /// A socket that a call which never ended had made.
     pub fn again(s: Socket) -> NewSocket {
         NewSocket(s)
@@ -71,22 +63,49 @@ impl NewSocket {
         self.0
     }
 
-    /// The socket, the program's from now on.
-    pub fn give(self) -> Socket {
-        core::mem::ManuallyDrop::new(self).0
+    /// The socket, the program's from now on: [`close_all`] knows it.
+    pub fn give(self) -> R<Socket> {
+        {
+            let mut open = OPEN.write();
+            let open = open.get_or_insert_with(|| Vec::new_in(ProcessHeap::new()));
+            if let Err(i) = open.binary_search_by_key(&self.0.wide(), |s| s.wide()) {
+                open.try_reserve(1).map_err(|_| WSAENOBUFS)?;
+                open.insert(i, self.0);
+            }
+        }
+        Ok(core::mem::ManuallyDrop::new(self).0)
+    }
+}
+
+/// The sockets that the program has, by number, from the calls of this DLL. One
+/// that it closed with `CloseHandle` stays until its number is a socket's again.
+static OPEN: RwLock<Option<Vec<Socket, ProcessHeap>>> = RwLock::new(None);
+
+fn place(open: &Option<Vec<Socket, ProcessHeap>>, s: Socket) -> Option<usize> {
+    open.as_ref()?.binary_search_by_key(&s.wide(), |s| s.wide()).ok()
+}
+
+/// Whether the program has `s`, or closed it with `CloseHandle`.
+pub fn is_given(s: Socket) -> bool {
+    place(&OPEN.read(), s).is_some()
+}
+
+fn taken_back(s: Socket) {
+    let mut open = OPEN.write();
+    if let Some(i) = place(&open, s)
+        && let Some(open) = open.as_mut()
+    {
+        open.remove(i);
     }
 }
 
 /// A SOCKET result: the socket, given to the program, or `INVALID_SOCKET` with
 /// the error set.
 pub fn socket_result(r: R<NewSocket>) -> Socket {
-    r.map_or_else(
-        |e| {
-            e.set();
-            Socket::INVALID
-        },
-        NewSocket::give,
-    )
+    r.and_then(NewSocket::give).unwrap_or_else(|e| {
+        e.set();
+        Socket::INVALID
+    })
 }
 
 /// The socket's family, type, protocol and flags (`op::INFO`):
@@ -95,6 +114,39 @@ pub fn info(s: Socket) -> R<ns::Info> {
     let mut out = [0u8; ns::Info::SIZE];
     ask(s, op::INFO, &[], &mut out)?;
     ns::Info::decode(&out).ok_or(WSAEINVAL)
+}
+
+pub fn is_datagram(s: Socket) -> R<bool> {
+    Ok(info(s)?.kind == kind::DGRAM)
+}
+
+/// A socket that nothing is sent through, for this DLL's own use: a poll that
+/// waits for it to be readable ends once it is shut down.
+pub struct Waker(NewSocket);
+
+impl Waker {
+    pub fn new() -> R<Waker> {
+        let s = create((family::V4, kind::DGRAM, ns::proto::UDP), false)?;
+        keep_private(Some(s.0));
+        Ok(Waker(s))
+    }
+
+    pub fn socket(&self) -> Socket {
+        self.0.0
+    }
+}
+
+impl Drop for Waker {
+    fn drop(&mut self) {
+        // Before the close, after which the number may be the program's.
+        keep_private(None);
+    }
+}
+
+/// End the poll that waits for `waker`.
+pub fn wake(waker: Socket) {
+    // The host says that it is not connected, and wakes who polls it all the same.
+    let _ = tell_private(waker, op::SHUTDOWN, &ns::SHUT_BOTH.to_le_bytes());
 }
 
 fn create((family, kind, protocol): (u32, u32, u32), inherit: bool) -> R<NewSocket> {
@@ -110,40 +162,10 @@ pub extern "system" fn socket(af: i32, ty: i32, protocol: i32) -> Socket {
 }
 
 /// `dwCatalogEntryId` of a `WSAPROTOCOL_INFO` that [`WSADuplicateSocketW`]
-/// filled: minwine's own mark. `dwProviderReserved` is the [`Ticket`] then
-/// (D749 item 11).
+/// filled: minwine's own mark. `dwProviderReserved` is the duplicate's number
+/// then, and every `WSASocket` with the structure has that one socket, closed
+/// or not (D749 item 11, native run B5).
 const DUPLICATE_MARK: u32 = 0x4D57_5344;
-
-/// The number of a duplicate that waits for its `WSASocket`; never 0. It is no
-/// handle (D1441): copies of the structure name one duplicate, and the first
-/// `WSASocket` has it.
-type Ticket = u32;
-
-static TICKETS: RwLock<Option<Vec<(Ticket, Owned), ProcessHeap>>> = RwLock::new(None);
-static LAST_TICKET: AtomicU32 = AtomicU32::new(0);
-
-/// Keep the duplicate `s` for its `WSASocket`.
-fn deposit(s: Owned) -> R<Ticket> {
-    let ticket = loop {
-        let n = LAST_TICKET.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
-        if n != 0 {
-            break n;
-        }
-    };
-    let mut tickets = TICKETS.write();
-    let tickets = tickets.get_or_insert_with(|| Vec::new_in(ProcessHeap::new()));
-    tickets.try_reserve(1).map_err(|_| WSAENOBUFS)?;
-    tickets.push((ticket, s));
-    Ok(ticket)
-}
-
-/// The duplicate of `ticket`, once.
-fn redeem(ticket: Ticket) -> R<Owned> {
-    let mut tickets = TICKETS.write();
-    let tickets = tickets.as_mut().ok_or(WSAEINVAL)?;
-    let i = tickets.iter().position(|(t, _)| *t == ticket).ok_or(WSAEINVAL)?;
-    Ok(tickets.swap_remove(i).1)
-}
 
 fn wsa_socket(
     af: i32,
@@ -160,8 +182,7 @@ fn wsa_socket(
     let (mut af, mut ty, mut protocol) = (af, ty, protocol);
     if !info.is_null() {
         if field!(info, WsaProtocolInfoW.catalog_entry_id).read() == DUPLICATE_MARK {
-            let s = redeem(field!(info, WsaProtocolInfoW.provider_reserved).read())?;
-            let s = Socket::from_wide(s.into_handle().wide());
+            let s = Socket::from_wide(u64::from(field!(info, WsaProtocolInfoW.provider_reserved).read()));
             pending::born(s);
             return Ok(NewSocket(s));
         }
@@ -215,7 +236,18 @@ pub extern "system" fn closesocket(s: Socket) -> i32 {
 fn close(s: Socket) -> R<()> {
     crate::asynch::forget(s);
     crate::connect::drop_deferred(s);
+    taken_back(s);
     pending::close(s, || tell(s, op::CLOSE, &[]).map(|_| ()))
+}
+
+/// Close the sockets that the program still has: the last `WSACleanup` does
+/// (Learn, native run B4).
+pub fn close_all() {
+    let all = OPEN.write().take();
+    for s in all.into_iter().flatten() {
+        // A number that is no socket's any more is not closed.
+        let _ = close(s);
+    }
 }
 
 pub extern "system" fn bind(s: Socket, name: GuestPtr<SockAddr>, len: i32) -> i32 {
@@ -430,7 +462,7 @@ pub fn touch(bytes: GuestSlice<u8>) {
 /// the header. A blocking socket's request sends all of its piece; a
 /// non-blocking one's may take less, which ends the call (D749 item 3).
 fn transmit(s: Socket, bytes: GuestSlice<u8>, flags: i32, to: Option<Addr>) -> R<i32> {
-    let header = ns::SendHeader { flags: proto::send_flags(flags)?, to }.encode();
+    let header = ns::SendHeader { flags: proto::send_flags(flags, || is_datagram(s))?, to }.encode();
     let chunk = MAX_TRANSFER as usize - header.len();
     let total = bytes.len();
     touch(bytes);
@@ -502,7 +534,9 @@ fn take(s: Socket, into: GuestSlice<u8>, flags: u32, from: Option<Room>) -> R<i3
     if let Err(e) = r
         && e != WSAEMSGSIZE
     {
-        return Err(e);
+        // Nobody has the port that a datagram went to: Windows' error for it is
+        // another than for a connection (native run B6).
+        return Err(if e == WSAECONNREFUSED && is_datagram(s)? { WSAECONNRESET } else { e });
     }
     // The host leaves the address of a stream socket's peer unspecified.
     if let Some(room) = from
@@ -514,7 +548,7 @@ fn take(s: Socket, into: GuestSlice<u8>, flags: u32, from: Option<Room>) -> R<i3
 }
 
 pub extern "system" fn recv(s: Socket, buf: GuestPtr<u8>, len: i32, flags: i32) -> i32 {
-    int(started().and_then(|()| take(s, bytes_of(buf, len)?, proto::recv_flags(flags)?, None)))
+    int(started().and_then(|()| take(s, bytes_of(buf, len)?, proto::recv_flags(flags, || is_datagram(s))?, None)))
 }
 
 pub extern "system" fn recvfrom(
@@ -530,33 +564,51 @@ pub extern "system" fn recvfrom(
         if !from.is_null() && fromlen.is_null() {
             return Err(WSAEFAULT);
         }
-        let flags = proto::recv_flags(flags)?;
+        let flags = proto::recv_flags(flags, || is_datagram(s))?;
         take(s, into, flags, sender_room(s, from, fromlen)?)
     }))
 }
 
-/// An option `o` that the socket's family and type take.
-fn option_for(s: Socket, level: i32, name: i32) -> R<Opt> {
-    let o = proto::option(level, name)?;
-    let i = info(s)?;
-    proto::option_fits(&o, i.family, i.kind)?;
-    Ok(o)
+/// The host's bytes of the option `id` of `s`.
+fn host_option(s: Socket, id: u32) -> R<[u8; 16]> {
+    let input: [u8; <ns::OptionHeader as Plain>::SIZE] = ns::encoded(&ns::OptionHeader { option: id });
+    let mut got = [0u8; 16];
+    ask(s, op::GET_OPTION, &input, &mut got)?;
+    Ok(got)
 }
 
-/// Set `s`'s option `name` of `level` to the option value `raw`, in the
-/// program's layout.
-pub fn set_option(s: Socket, level: i32, name: i32, raw: &[u8]) -> R<()> {
-    let o = option_for(s, level, name)?;
-    if !o.set {
-        return Err(WSAENOPROTOOPT);
+/// Set `s`'s option `o` to the value `raw`, in the program's layout.
+pub fn set_option(s: Socket, o: &Opt, raw: &[u8]) -> R<()> {
+    let i = info(s)?;
+    let reach = o.for_set(i.family, i.kind)?;
+    let (v, m) = proto::option_value_in(o, i.kind, raw)?;
+    if reach != Reach::Socket {
+        return Ok(());
     }
-    let (v, m) = proto::option_value_in(&o, raw)?;
+    // A socket has one of these two at most (native run B6).
+    let other = match o.id {
+        ns::opt::REUSEADDR => Some(ns::opt::EXCLUSIVEADDRUSE),
+        ns::opt::EXCLUSIVEADDRUSE => Some(ns::opt::REUSEADDR),
+        _ => None,
+    };
+    if let Some(other) = other
+        && v[..m].iter().any(|b| *b != 0)
+        && host_option(s, other)?.iter().any(|b| *b != 0)
+    {
+        return Err(WSAEINVAL);
+    }
     // The option's header, then its value.
     const AT: usize = <ns::OptionHeader as Plain>::SIZE;
     let mut input = [0u8; AT + OPTION_SIZE];
     ns::OptionHeader { option: o.id }.write_to(&mut input);
     input[AT..AT + m].copy_from_slice(&v[..m]);
     tell(s, op::SET_OPTION, &input[..AT + m]).map(|_| ())
+}
+
+/// The option `name` of `level`. That `s` is a socket is looked at first.
+fn option(s: Socket, level: i32, name: i32) -> R<Opt> {
+    info(s)?;
+    Ok(proto::option(level, name)?)
 }
 
 /// The most bytes an option's value has.
@@ -568,10 +620,11 @@ pub extern "system" fn setsockopt(s: Socket, level: i32, name: i32, val: GuestPt
         if val.is_null() {
             return Err(WSAEFAULT);
         }
+        let o = option(s, level, name)?;
         let mut raw = [0u8; OPTION_SIZE];
-        let n = len.min(raw.len());
+        let n = len.clamp(usize::from(o.takes_no_length()), raw.len());
         ptr::read_bytes_into(val, &mut raw[..n]);
-        set_option(s, level, name, &raw[..n])
+        set_option(s, &o, &raw[..n])
     }))
 }
 
@@ -580,14 +633,24 @@ pub extern "system" fn getsockopt(s: Socket, level: i32, name: i32, val: GuestPt
         if val.is_null() || len.is_null() {
             return Err(WSAEFAULT);
         }
-        let o = option_for(s, level, name)?;
-        if !o.get {
-            return Err(WSAENOPROTOOPT);
+        let room = usize::try_from(len.read()).ok().filter(|n| *n != 0).ok_or(WSAEFAULT)?;
+        let i = info(s)?;
+        let refused = |no: NoValue| {
+            if no.no_length {
+                len.write(0);
+            }
+            WsaError::from(no.error)
+        };
+        let o = proto::option(level, name).map_err(|error| refused(NoValue { error, no_length: true }))?;
+        let reach = o.for_get(i.family, i.kind).map_err(refused)?;
+        if o.clears() {
+            GuestSlice::new(val, room).fill(0);
         }
-        let input: [u8; <ns::OptionHeader as Plain>::SIZE] = ns::encoded(&ns::OptionHeader { option: o.id });
-        let mut got = [0u8; 16];
-        ask(s, op::GET_OPTION, &input, &mut got)?;
-        let (v, n) = proto::option_value_out(&o, &got, usize::try_from(len.read()).unwrap_or(0))?;
+        let got = match reach {
+            Reach::Socket => host_option(s, o.id)?,
+            Reach::Nothing(v) => ns::encoded(&u128::from(v)),
+        };
+        let (v, n) = proto::option_value_out(&o, i.kind, &got, room).map_err(refused)?;
         ptr::write_bytes(val, &v[..n]);
         len.write(n as i32);
         Ok(())
@@ -606,10 +669,7 @@ fn ioctl(s: Socket, command: u32, argument: u32) -> R<u32> {
 /// (`SO_RCVTIMEO`, `SO_SNDTIMEO`); `None` for as long as it takes.
 pub fn time_limit(s: Socket, lane: Lane) -> R<Option<u32>> {
     let option = if lane == Lane::Send { ns::opt::SNDTIMEO } else { ns::opt::RCVTIMEO };
-    let input: [u8; <ns::OptionHeader as Plain>::SIZE] = ns::encoded(&ns::OptionHeader { option });
-    let mut ms = [0u8; 4];
-    ask(s, op::GET_OPTION, &input, &mut ms)?;
-    Ok(Some(u32::from_le_bytes(ms)).filter(|ms| *ms != 0))
+    Ok(u32::read_from(&host_option(s, option)?).filter(|ms| *ms != 0))
 }
 
 /// Make `s` a non-blocking socket, or a blocking one.
@@ -719,8 +779,8 @@ pub extern "system" fn WSAIoctl(
 }
 
 /// `WSADuplicateSocket` for the calling process only (D749 item 11): a
-/// duplicate handle that `WSASocket` returns once, for the structure that
-/// `put` writes to `out`. Another process is `WSAEINVAL`, a recorded limit.
+/// duplicate handle that `WSASocket` returns, for the structure that `of` makes
+/// at `out`. Another process is `WSAEINVAL`, a recorded limit.
 fn duplicate<T: ptr::Pod>(s: Socket, process: u32, out: GuestPtr<T>, of: impl Fn(WsaProtocolInfoW) -> T) -> i32 {
     done(started().and_then(|()| {
         if out.is_null() {
@@ -731,8 +791,8 @@ fn duplicate<T: ptr::Pod>(s: Socket, process: u32, out: GuestPtr<T>, of: impl Fn
             return Err(WSAEINVAL);
         }
         out.probe_write();
-        let ticket = deposit(kernel::duplicate(Handle::from_wide(s.wide())).map_err(WsaError::of)?)?;
-        out.write(of(catalog::info((i.family, i.kind, i.protocol), DUPLICATE_MARK, ticket)));
+        let copy = kernel::duplicate(Handle::from_wide(s.wide())).map_err(WsaError::of)?.into_handle();
+        out.write(of(catalog::info((i.family, i.kind, i.protocol), DUPLICATE_MARK, copy.wide() as u32)));
         Ok(())
     }))
 }

@@ -1,15 +1,37 @@
 //! One `MinwineSocket` request (syscall 157, `nt_types::socket`), with the
 //! types of ws2_32 (D1441).
 
+use core::sync::atomic::{AtomicU64, Ordering};
+
 use nt_types::socket::{RecvHeader, op};
 use nt_types::{NtStatus, RawCall, Sysno};
 
-use crate::error::{R, check};
+use crate::error::{R, WSAENOTSOCK, check};
 use crate::handle::Socket;
 use crate::ptr::{self, GuestPtr, GuestSlice};
 
 /// The socket of a request that is about none.
 const NO_SOCKET: Socket = Socket::from_wide(0);
+
+/// The number of a socket of this DLL's own, which the program does not know of;
+/// 0 for none. It is likely a number that the program has just closed, and may
+/// use by mistake once more.
+static PRIVATE: AtomicU64 = AtomicU64::new(0);
+
+/// From now on only `s` is a private socket.
+pub fn keep_private(s: Option<Socket>) {
+    PRIVATE.store(s.map_or(0, Socket::wide), Ordering::SeqCst);
+}
+
+/// `s` as the program's calls may use it: no private socket.
+fn public(s: Socket) -> R<Socket> {
+    if s.wide() == PRIVATE.load(Ordering::SeqCst) && s != NO_SOCKET { Err(WSAENOTSOCK) } else { Ok(s) }
+}
+
+/// The same for an entry of a poll, which says itself that a socket is none.
+pub fn polled(s: Socket) -> u64 {
+    public(s).unwrap_or(Socket::INVALID).wide()
+}
 
 /// The start of `b`; NULL for nothing.
 fn start<T: ptr::Pod>(at: GuestPtr<T>, len: usize) -> u64 {
@@ -38,13 +60,18 @@ fn own(answer: &mut [u8]) -> GuestSlice<u8> {
 
 /// A request of `s` without an answer: the count.
 pub fn tell(s: Socket, operation: u32, input: &[u8]) -> R<u32> {
+    tell_private(public(s)?, operation, input)
+}
+
+/// As [`tell`], of a private socket too.
+pub fn tell_private(s: Socket, operation: u32, input: &[u8]) -> R<u32> {
     let (status, count) = request(s, operation, input, own(&mut []));
     check(status).map(|()| count)
 }
 
 /// A request of `s` whose answer goes to `answer`.
 pub fn ask(s: Socket, operation: u32, input: &[u8], answer: &mut [u8]) -> R<()> {
-    check(request(s, operation, input, own(answer)).0)
+    check(request(public(s)?, operation, input, own(answer)).0)
 }
 
 /// A request about no socket: its status, and the count.
@@ -55,6 +82,10 @@ pub fn ask_host(operation: u32, input: &[u8], answer: &mut [u8]) -> (NtStatus, u
 /// An `op::RECV` into `output`: its result, and the bytes received, which a
 /// datagram cut short (`WSAEMSGSIZE`) has too.
 pub fn receive(s: Socket, header: &RecvHeader, output: GuestSlice<u8>) -> (R<()>, usize) {
+    let s = match public(s) {
+        Ok(s) => s,
+        Err(e) => return (Err(e), 0),
+    };
     let (status, count) = request(s, op::RECV, &header.encode(), output);
     (check(status), count as usize)
 }

@@ -9,7 +9,7 @@
 //!
 //! A line belongs to its socket and not to the socket's number:
 //! [`close`] takes the lines out before the number can be another socket's, and
-//! ends their calls with `WSA_OPERATION_ABORTED`.
+//! ends their calls.
 //!
 //! Locks: [`STATE`] is held for looks at the lines alone, never for a transfer,
 //! a completion or a wait. While a thread tries a call, its line says so
@@ -24,14 +24,16 @@ use guest_common::sync::NoStop;
 use nt_types::Ptr;
 use nt_types::socket::{self as ns, info_flags, op, ready};
 
-use crate::completion::{Completion, Ending, Event, Outcome};
+use winsock::overlapped::Ended;
+
+use crate::completion::{Completion, Ending, Event, ended_with};
 use crate::error::*;
 use crate::handle::Socket;
 use crate::imports::{self as im, ProcessHeap, RwLock};
 use crate::kernel::{self, Changes};
 use crate::ptr;
 use crate::request::ask_host;
-use crate::sock::{self, NewSocket};
+use crate::sock::{self, Waker};
 use crate::text::{Bytes, bytes};
 use crate::transfer::{Lane, Step, Transfer};
 
@@ -59,19 +61,30 @@ impl Waiting {
         Ok(call)
     }
 
-    /// Give the program what there is and tell it of the end. The event that is
-    /// still to be set comes back.
-    fn finish(self, r: Outcome) -> Option<Event> {
+    /// The transfer ended with `r`: give the program what there is and tell it.
+    /// The event that is still to be set comes back.
+    fn finish(self, r: R<()>) -> Option<Event> {
         let Waiting { transfer, ending, .. } = self;
-        let there = r.is_err_and(|e| e != Some(WSAEMSGSIZE)) || transfer.deliver(kernel::write);
-        ending.tell(transfer.done, if there { r } else { Err(Some(WSAEFAULT)) })
+        let there = r.is_err_and(|e| e != WSAEMSGSIZE) || transfer.deliver(kernel::write);
+        ending.tell(transfer.done, transfer.ended(if there { r } else { Err(WSAEFAULT) }))
     }
 
     /// The call ends undone.
-    fn abort(self, r: Outcome) {
-        if let Some(event) = self.finish(r) {
+    fn abort(self, ended: Ended) {
+        let Waiting { transfer, ending, .. } = self;
+        if let Some(event) = ending.tell(transfer.done, ended) {
             event.set();
         }
+    }
+
+    /// Its socket is closed.
+    fn end_with_socket(self) {
+        let ended = match self.transfer.lane {
+            _ if self.transfer.is_datagram() => Ended::CANCELLED,
+            Lane::Send => Ended::DISCONNECTED,
+            Lane::Receive | Lane::Urgent => Ended::ABORTED,
+        };
+        self.abort(ended);
     }
 }
 
@@ -189,9 +202,7 @@ impl State {
             Reactor::Awake => {}
             Reactor::Asleep(waker) => {
                 if let Some(waker) = waker {
-                    // The host says that it is not connected, and wakes who
-                    // polls it all the same.
-                    let _ = sock::shut_now(waker, ns::SHUT_BOTH);
+                    sock::wake(waker);
                 }
             }
         }
@@ -203,7 +214,7 @@ impl State {
 /// End `calls`, which no thread can be found for.
 fn give_up(calls: List<Call>) {
     for call in calls {
-        call.abort(Err(Some(WSAENOBUFS)));
+        call.abort(ended_with(Err(WSAENOBUFS)));
     }
 }
 
@@ -296,7 +307,7 @@ pub fn wait_behind(call: Call) -> R<()> {
         }
         Err(e) => {
             if let Some(call) = call {
-                call.abort(Err(Some(e)));
+                call.abort(ended_with(Err(e)));
             }
             Err(e)
         }
@@ -364,9 +375,8 @@ fn once_idle<T>(busy: impl Fn(&Line) -> bool, mut f: impl FnMut(&mut State) -> T
     }
 }
 
-/// Close `s` with `close`. Its overlapped calls end with
-/// `WSA_OPERATION_ABORTED`, and nothing of this DLL holds the socket when it is
-/// closed, so its port is free at once.
+/// Close `s` with `close`. Its overlapped calls end, and nothing of this DLL
+/// holds the socket when it is closed, so its port is free at once.
 pub fn close(s: Socket, close: impl FnOnce() -> R<()>) -> R<()> {
     if !USED.load(Ordering::SeqCst) {
         return close();
@@ -407,7 +417,7 @@ pub fn close(s: Socket, close: impl FnOnce() -> R<()>) -> R<()> {
     });
     TURNS.tell();
     for call in lines.into_iter().flatten().flat_map(|line| line.calls) {
-        call.abort(Err(None));
+        call.end_with_socket();
     }
     r
 }
@@ -444,12 +454,12 @@ pub fn thread_ends() {
         if over.try_reserve(1).is_ok() {
             over.push(call);
         } else {
-            call.abort(Err(None));
+            call.abort(Ended::CANCELLED);
         }
     }
     TURNS.tell();
     for call in over {
-        call.abort(Err(None));
+        call.abort(Ended::CANCELLED);
     }
 }
 
@@ -511,12 +521,12 @@ impl Poll {
 
 extern "system" fn reactor(_: Ptr) -> u32 {
     let mut poll = Poll { lines: list(), request: bytes(), answer: bytes() };
-    let mut waker: Option<NewSocket> = None;
+    let mut waker: Option<Waker> = None;
     loop {
         if waker.is_none() {
-            waker = NewSocket::waker().ok();
+            waker = Waker::new().ok();
         }
-        let wake_by = waker.as_ref().map(NewSocket::socket);
+        let wake_by = waker.as_ref().map(Waker::socket);
         if with(|state| poll.take_up(state, wake_by)).is_err() {
             pause(UNWAKEABLE);
             continue;
@@ -578,7 +588,7 @@ fn serve(id: LineId, bits: u32) -> bool {
         let line = with(|state| state.by_id(id).map(|i| state.lines.remove(i)));
         TURNS.tell();
         for call in line.into_iter().flat_map(|line| line.calls) {
-            call.abort(Err(None));
+            call.end_with_socket();
         }
         return true;
     }
@@ -603,7 +613,7 @@ fn serve(id: LineId, bits: u32) -> bool {
                 any = true;
                 // Told before the turn ends, so that a later call is not told
                 // first. The event may wait: the block is written already.
-                let event = call.finish(r.map_err(Some));
+                let event = call.finish(r);
                 turn.end();
                 if let Some(event) = event {
                     event.set();

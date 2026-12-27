@@ -19,15 +19,14 @@ use guest_common::handles::HandleTable;
 use guest_common::sync::SpinLock;
 use nt_types::Ptr;
 use nt_types::abi::{AddrInfoEx, CsAddrInfo, Guid, Overlapped, SocketAddress, TimeVal, WsaQuerySet};
-use nt_types::socket::{Addr, HOST_NAME, family, kind, ni, proto as np};
+use nt_types::socket::{Addr, HOST_NAME, ai, family, kind, ni, proto as np};
 use winsock::connect::millis;
 use winsock::namespace::{self, Class, PROVIDER};
-use winsock::overlapped::{self as ov, STATUS_PENDING};
 use winsock::proto::{self, SOCKADDR_IN6_SIZE};
 use winsock::text;
 
 use crate::catalog::guid;
-use crate::completion::{self, Event};
+use crate::completion::{self, Event, ended_with};
 use crate::error::*;
 use crate::imports::ProcessHeap;
 use crate::kernel;
@@ -70,10 +69,10 @@ struct Query {
 }
 
 impl Query {
-    /// The host's lookup and its chain.
-    fn run(&self) -> R<Chain> {
-        let r = names::resolve(self.node.as_deref(), self.service.as_deref(), self.hints)?;
-        (self.chain)(&r, self.hints.canonical())
+    /// The host's lookup, with `hints`, and its chain.
+    fn run(&self, hints: Hints) -> R<Chain> {
+        let r = names::resolve(self.node.as_deref(), self.service.as_deref(), hints)?;
+        (self.chain)(&r, hints.canonical())
     }
 }
 
@@ -88,8 +87,9 @@ type Routine = extern "system" fn(WsaError, u32, GuestPtr<Overlapped>);
 
 /// How the program hears of a lookup's end.
 enum Notify {
-    Nobody,
-    Event(Event),
+    /// The event that the block names when the lookup ends (native run B6), if
+    /// it names one.
+    Event,
     Routine(GuestFn<Routine>),
 }
 
@@ -116,10 +116,15 @@ impl Destination {
             }
         });
         completion::write_value(field!(self.block, Overlapped.offset).cast(), self.result.arg());
-        completion::end(self.block, ov::completion_status(r.map_err(|e| Some(e.code()))));
+        // Once the block says that the lookup has ended, it may be gone.
+        let event = Event::now_in(self.block);
+        completion::end(self.block, ended_with(r));
         match self.notify {
-            Notify::Nobody => {}
-            Notify::Event(event) => event.set(),
+            Notify::Event => {
+                if let Some(event) = event {
+                    event.set();
+                }
+            }
             Notify::Routine(routine) => {
                 routine.call((r.err().unwrap_or(WsaError::NONE), 0, self.block));
             }
@@ -224,7 +229,7 @@ extern "system" fn lookup_thread(h: Ptr) -> u32 {
     let Some(mut job) = JOBS.remove(HJob::new(h)) else { return 0 };
     let id = job.id;
     let Some(ms) = job.limit.take() else {
-        complete(id, job.query.run());
+        complete(id, job.query.run(job.query.hints));
         return 0;
     };
     match start(*job) {
@@ -286,10 +291,15 @@ fn addrinfo<T: Unit>(node: GuestPtr<T>, service: GuestPtr<T>, x: &Extra, asynchr
     let node = node.map(host_or_own).transpose()?;
     let query = Query { node, service, hints, chain: Chain::of::<T> };
     if !x.block.is_null() {
-        return pending(query, x, limit);
+        // The text form of an address needs no lookup: the call has the answer,
+        // and nobody is told of an end (native run B6).
+        let number = Hints { flags: hints.flags | ai::NUMERICHOST, ..hints };
+        let Ok(chain) = query.run(number) else { return pending(query, x, limit) };
+        x.result.write(chain.give());
+        return Ok(());
     }
     let chain = match limit {
-        None => query.run()?,
+        None => query.run(hints)?,
         Some(ms) => limited(query, ms)?,
     };
     x.result.write(chain.give());
@@ -307,7 +317,8 @@ fn pending(query: Query, x: &Extra, limit: Option<u32>) -> R<()> {
     let notify = if x.routine != 0 {
         Notify::Routine(GuestFn::new(nt_types::wide(x.routine)))
     } else {
-        Event::of(x.block)?.map_or(Notify::Nobody, Notify::Event)
+        completion::reset_event(x.block)?;
+        Notify::Event
     };
     let id = register(Client::Program(Destination { block: x.block, result: x.result, notify }))?;
     completion::begin(x.block);
@@ -319,7 +330,7 @@ fn pending(query: Query, x: &Extra, limit: Option<u32>) -> R<()> {
         Ok(_) => Err(WSA_IO_PENDING),
         Err(e) => {
             drop(claim(id));
-            completion::end(x.block, ov::completion_status(Err(Some(e.code()))));
+            completion::end(x.block, ended_with(Err(e)));
             if !x.handle.is_null() {
                 x.handle.write(HNameLookup::NULL);
             }
@@ -398,9 +409,9 @@ pub extern "system" fn GetAddrInfoExOverlappedResult(block: GuestPtr<Overlapped>
     if block.is_null() {
         return WSAEINVAL;
     }
-    match completion::status(block) {
-        STATUS_PENDING => WSAEINPROGRESS,
-        status => ov::completion_error(status).into(),
+    match completion::ended(block) {
+        None => WSAEINPROGRESS,
+        Some(ended) => ended.error().into(),
     }
 }
 

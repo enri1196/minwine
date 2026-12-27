@@ -15,11 +15,18 @@
 //!   byte-order and `inet_*` helpers, the error pair, the event wrappers
 //!   and `__WSAFDIsSet`.
 //! - [`sock`]: sockets and their calls; [`wait`]: `select`, `WSAPoll` and
-//!   the event calls; [`asynch`]: the window-message calls; [`names`]: the resolver, `gethost*`, `getproto*`,
-//!   `getserv*` and the text forms of addresses.
+//!   the event calls; [`asynch`]: the window-message calls; [`names`]: the
+//!   resolver, `gethost*`, `getproto*`, `getserv*` and the text forms of
+//!   addresses.
 //! - [`connect`], [`catalog`], [`lookup`] (D1325): conditional accepts and
 //!   connects by name; the installed protocols and providers; name-space
 //!   queries and asynchronous lookups.
+//! - [`overlapped`] (D914, D1441): the overlapped calls. [`transfer`] moves the
+//!   data of one, [`pending`] has those that wait and [`completion`] tells the
+//!   program of the end.
+//! - Below them (D1441): [`request`], one `MinwineSocket` request; [`kernel`],
+//!   what else is asked of the kernel; [`thread`], the buffers of each thread;
+//!   [`address`], [`text`] and [`chain`], the forms of the program's data.
 //! - Each export is at Windows' ordinal (`exports.def`), so each is an
 //!   assembly label of [`guest_common::own_entry!`] jumping to its
 //!   function here.
@@ -240,11 +247,13 @@ extern "system" fn WSAStartup(requested: u16, data: GuestPtr<WsaData>) -> WsaErr
     }
 }
 
-/// `WSACleanup()`: one `WSAStartup` undone. Open sockets stay open
-/// (inferred, D749 item 9).
+/// `WSACleanup()`: one `WSAStartup` undone. The last one closes the sockets.
 extern "system" fn WSACleanup() -> i32 {
-    let r = STARTED.try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
-    error::done(r.map(|_| ()).map_err(|_| WSANOTINITIALISED))
+    let before = STARTED.try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
+    if before == Ok(1) {
+        sock::close_all();
+    }
+    error::done(before.map(|_| ()).map_err(|_| WSANOTINITIALISED))
 }
 
 extern "system" fn WSAGetLastError() -> WsaError {

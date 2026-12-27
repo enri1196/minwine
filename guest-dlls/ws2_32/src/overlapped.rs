@@ -11,8 +11,9 @@
 use guest_common::field;
 use nt_types::Ptr;
 use nt_types::abi::{Overlapped, WsaBuf, WsaMsg};
-use nt_types::socket::{Addr, kind};
-use winsock::overlapped::{self as ov, STATUS_PENDING};
+use nt_types::socket::Addr;
+use winsock::overlapped::{self as ov, Ended};
+use winsock::proto;
 
 use crate::address::{self, Room, SockAddr};
 use crate::completion::{self, Completion};
@@ -52,10 +53,11 @@ impl Arguments {
         Ok(())
     }
 
-    /// The call as a transfer of its socket.
-    fn call(&self, flags: u32) -> R<Call> {
-        let datagram = sock::info(self.s)?.kind == kind::DGRAM;
-        Ok(Call { s: self.s, datagram, flags, waits: self.block.is_null() })
+    /// The call as a transfer of its socket, whose type says which flags `of`
+    /// makes neutral.
+    fn call(&self, of: impl FnOnce(bool) -> R<u32>) -> R<Call> {
+        let datagram = sock::is_datagram(self.s)?;
+        Ok(Call { s: self.s, datagram, flags: of(datagram)?, waits: self.block.is_null() })
     }
 
     /// Make the transfer. `flags`, a receive's, is 0 afterwards (no
@@ -96,15 +98,25 @@ impl Arguments {
                 }
                 Step::Done(r) => {
                     turn.end();
-                    // A datagram cut short completes too, with its error
-                    // (inferred); any other error ends the call with no
-                    // completion (Learn).
-                    if r.is_ok() || r == Err(WSAEMSGSIZE) {
-                        transfer.deliver(ptr::copy_out);
-                        told(transfer.done);
-                        completion.now(transfer.done, r);
-                    }
-                    return r;
+                    let done = transfer.done;
+                    return match r {
+                        Ok(()) => {
+                            transfer.deliver(ptr::copy_out);
+                            told(done);
+                            completion.now(done, Ended::WELL);
+                            Ok(())
+                        }
+                        // A datagram cut short: only the completion has the
+                        // error (native run B6).
+                        Err(WSAEMSGSIZE) => {
+                            transfer.deliver(ptr::copy_out);
+                            completion.now(done, transfer.ended(r));
+                            Err(WSA_IO_PENDING)
+                        }
+                        // Any other error ends the call with no completion
+                        // (Learn).
+                        Err(e) => Err(e),
+                    };
                 }
             }
         }
@@ -137,7 +149,7 @@ fn receive(call: Arguments, flags: GuestPtr<u32>, room: impl FnOnce(&Call) -> R<
         }
         call.look()?;
         flags.probe_write();
-        let of = call.call(ov::recv_flags(flags.read() as i32)?)?;
+        let of = call.call(|datagram| proto::recv_flags(flags.read() as i32, || Ok(datagram)))?;
         let buffers = Buffers::read(call.buffers, call.count, touch_room)?;
         let room = room(&of)?;
         call.run(Transfer::receive(of, buffers, room)?, flags)
@@ -146,7 +158,8 @@ fn receive(call: Arguments, flags: GuestPtr<u32>, room: impl FnOnce(&Call) -> R<
 
 /// `WSASend`'s, `WSASendTo`'s and `WSASendMsg`'s work: a stream socket ignores
 /// the destination `to` (Learn, `WSASendTo`).
-fn send(call: Arguments, flags: u32, to: (GuestPtr<SockAddr>, i32)) -> R<()> {
+fn send(call: Arguments, flags: impl FnOnce(bool) -> R<u32>, to: (GuestPtr<SockAddr>, i32)) -> R<()> {
+    call.look()?;
     let of = call.call(flags)?;
     let buffers = Buffers::read(call.buffers, call.count, sock::touch)?;
     let to: Option<Addr> = if to.0.is_null() || !of.datagram { None } else { Some(address::read(to.0, to.1)?) };
@@ -182,8 +195,7 @@ pub extern "system" fn WSASend(
 ) -> i32 {
     done(started().and_then(|()| {
         let call = Arguments { s, buffers, count, moved, block, routine };
-        call.look()?;
-        send(call, ov::send_flags(flags as i32)?, (GuestPtr::null(), 0))
+        send(call, |datagram| proto::send_flags(flags as i32, || Ok(datagram)), (GuestPtr::null(), 0))
     }))
 }
 
@@ -227,9 +239,7 @@ pub extern "system" fn WSASendTo(
 ) -> i32 {
     done(started().and_then(|()| {
         let call = Arguments { s, buffers, count, moved, block, routine };
-        let flags = ov::send_flags(flags as i32)?;
-        call.look()?;
-        send(call, flags, (to, tolen))
+        send(call, |datagram| proto::send_flags(flags as i32, || Ok(datagram)), (to, tolen))
     }))
 }
 
@@ -256,15 +266,14 @@ pub extern "system" fn WSASendMsg(
         if (m.name == 0 && m.namelen != 0) || (m.control.buf == 0 && m.control.len != 0) {
             return Err(WSAEFAULT);
         }
-        let flags = ov::message_flags(flags as i32)?;
-        sock::info(s)?;
         if m.control.len != 0 {
+            sock::info(s)?;
             return Err(WSAEOPNOTSUPP);
         }
         let buffers = GuestPtr::new(nt_types::wide(m.buffers));
         let call = Arguments { s, buffers, count: m.buffer_count, moved, block, routine };
-        call.look()?;
-        send(call, flags, (GuestPtr::new(nt_types::wide(m.name)), m.namelen))
+        let to = (GuestPtr::new(nt_types::wide(m.name)), m.namelen);
+        send(call, |datagram| ov::message_flags(flags as i32, || Ok(datagram)), to)
     }))
 }
 
@@ -284,25 +293,25 @@ pub extern "system" fn WSAGetOverlappedResult(
         if block.is_null() || moved.is_null() || flags.is_null() {
             return Err(WSAEFAULT);
         }
-        sock::info(s)?;
-        let mut status = completion::status(block);
-        if status == STATUS_PENDING {
-            if wait == 0 {
-                return Err(WSA_IO_INCOMPLETE);
-            }
-            let event = completion::event_of(block);
-            if event.is_null() {
-                return Err(WSA_INVALID_PARAMETER);
-            }
-            im::WaitForSingleObject(event, kernel::INFINITE);
-            status = completion::status(block);
-            if status == STATUS_PENDING {
-                return Err(WSA_IO_INCOMPLETE);
-            }
+        // One that `CloseHandle` closed still has its results (native run B5).
+        if !sock::is_given(s) {
+            sock::info(s)?;
         }
+        let ended = match completion::ended(block) {
+            Some(ended) => ended,
+            None if wait == 0 => return Err(WSA_IO_INCOMPLETE),
+            None => {
+                let event = completion::event_of(block);
+                if event.is_null() {
+                    return Err(WSA_INVALID_PARAMETER);
+                }
+                im::WaitForSingleObject(event, kernel::INFINITE);
+                completion::ended(block).ok_or(WSA_IO_INCOMPLETE)?
+            }
+        };
         moved.write(field!(block, Overlapped.internal_high).read() as u32);
         flags.write(0);
-        match ov::completion_error(status) {
+        match ended.error() {
             0 => Ok(()),
             e => Err(e.into()),
         }

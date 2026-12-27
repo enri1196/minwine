@@ -29,11 +29,14 @@ pub const SO_KEEPALIVE: i32 = 8;
 pub const SO_DONTROUTE: i32 = 0x10;
 pub const SO_BROADCAST: i32 = 0x20;
 pub const SO_LINGER: i32 = 0x80;
+pub const SO_USELOOPBACK: i32 = 0x40;
 pub const SO_OOBINLINE: i32 = 0x100;
 pub const SO_DONTLINGER: i32 = !SO_LINGER;
 pub const SO_EXCLUSIVEADDRUSE: i32 = !SO_REUSEADDR;
 pub const SO_SNDBUF: i32 = 0x1001;
 pub const SO_RCVBUF: i32 = 0x1002;
+pub const SO_SNDLOWAT: i32 = 0x1003;
+pub const SO_RCVLOWAT: i32 = 0x1004;
 pub const SO_SNDTIMEO: i32 = 0x1005;
 pub const SO_RCVTIMEO: i32 = 0x1006;
 pub const SO_ERROR: i32 = 0x1007;
@@ -41,6 +44,7 @@ pub const SO_TYPE: i32 = 0x1008;
 /// `TCP_NODELAY`.
 pub const TCP_NODELAY: i32 = 1;
 /// `IP_*` (`ws2ipdef.h`).
+pub const IP_HDRINCL: i32 = 2;
 pub const IP_TOS: i32 = 3;
 pub const IP_TTL: i32 = 4;
 pub const IP_MULTICAST_IF: i32 = 9;
@@ -62,6 +66,9 @@ pub const MSG_OOB: i32 = 1;
 pub const MSG_PEEK: i32 = 2;
 pub const MSG_DONTROUTE: i32 = 4;
 pub const MSG_WAITALL: i32 = 8;
+/// A receive need not fill its buffer.
+pub const MSG_PUSH_IMMEDIATE: i32 = 0x20;
+pub const MSG_PARTIAL: i32 = 0x8000;
 
 /// `ioctlsocket` and `WSAIoctl` commands.
 pub const FIONBIO: u32 = 0x8004_667E;
@@ -180,7 +187,7 @@ pub fn sockaddr_to(a: &Addr) -> ([u8; SOCKADDR_IN6_SIZE], usize) {
 /// How an option's value is read and written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Value {
-    /// A `BOOL` (any `optlen` of at least 1; below 4, the first byte).
+    /// A `BOOL`.
     Bool,
     /// `SO_DONTLINGER`: a `BOOL`, the inverse of `SO_LINGER`'s `l_onoff`.
     DontLinger,
@@ -196,80 +203,187 @@ pub enum Value {
     InAddr,
 }
 
-/// Which family an option's level needs.
+/// Which sockets have an option, by their type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Needs {
     Any,
-    V4,
-    V6,
     Stream,
+    Datagram,
 }
 
-/// One socket option: its neutral id, value form, the family or type it
-/// needs, and whether it may be set and read.
+/// How an option's value goes with the program's buffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Room {
+    /// Four bytes; in less room, and from fewer bytes, the first alone.
+    Any,
+    /// `getsockopt` always gives one byte; `setsockopt` takes one or more.
+    Byte,
+    /// Four bytes and no less.
+    Whole,
+}
+
+/// One socket option, as Windows was seen to treat it on TCP and UDP sockets of
+/// both families (native runs B4 to B6, D1441).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Opt {
     pub id: u32,
-    pub value: Value,
-    pub needs: Needs,
-    pub set: bool,
-    pub get: bool,
+    level: i32,
+    value: Value,
+    room: Room,
+    needs: Needs,
+    set: bool,
+    get: bool,
+    /// What a socket of the other family gives for an IP or IPv6 option.
+    elsewhere: u32,
 }
 
-const fn o(id: u32, value: Value, needs: Needs, set: bool, get: bool) -> Opt {
-    Opt { id, value, needs, set, get }
+impl Opt {
+    const fn new(id: u32, level: i32, value: Value, room: Room, needs: Needs) -> Opt {
+        Opt { id, level, value, room, needs, set: true, get: true, elsewhere: 0 }
+    }
+
+    const fn read_only(self) -> Opt {
+        Opt { set: false, ..self }
+    }
+
+    const fn write_only(self) -> Opt {
+        Opt { get: false, ..self }
+    }
+
+    const fn elsewhere(self, v: u32) -> Opt {
+        Opt { elsewhere: v, ..self }
+    }
 }
 
-/// `(level, optname)` as a neutral option; any other is `WSAENOPROTOOPT`.
+/// Why `getsockopt` gives no value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoValue {
+    pub error: u32,
+    /// Whether `*optlen` becomes 0; it stays as it was otherwise.
+    pub no_length: bool,
+}
+
+/// `(level, optname)` as a neutral option, or the error of one that there is
+/// not.
 pub fn option(level: i32, name: i32) -> Result<Opt, u32> {
     use Needs::*;
     use Value::*;
+    let sol = |id, value, room, needs| Opt::new(id, SOL_SOCKET, value, room, needs);
+    let ip = |id, value, room, needs| Opt::new(id, IPPROTO_IP, value, room, needs);
+    let ipv6 = |id, value, room, needs| Opt::new(id, IPPROTO_IPV6, value, room, needs);
     Ok(match (level, name) {
-        (SOL_SOCKET, SO_REUSEADDR) => o(opt::REUSEADDR, Bool, Any, true, true),
-        (SOL_SOCKET, SO_EXCLUSIVEADDRUSE) => o(opt::EXCLUSIVEADDRUSE, Bool, Any, true, true),
-        (SOL_SOCKET, SO_KEEPALIVE) => o(opt::KEEPALIVE, Bool, Any, true, true),
-        (SOL_SOCKET, SO_BROADCAST) => o(opt::BROADCAST, Bool, Any, true, true),
-        (SOL_SOCKET, SO_LINGER) => o(opt::LINGER, Linger, Any, true, true),
-        (SOL_SOCKET, SO_DONTLINGER) => o(opt::LINGER, DontLinger, Any, true, true),
-        (SOL_SOCKET, SO_OOBINLINE) => o(opt::OOBINLINE, Bool, Any, true, true),
-        (SOL_SOCKET, SO_DONTROUTE) => o(opt::DONTROUTE, Bool, Any, true, true),
-        (SOL_SOCKET, SO_SNDBUF) => o(opt::SNDBUF, Int, Any, true, true),
-        (SOL_SOCKET, SO_RCVBUF) => o(opt::RCVBUF, Int, Any, true, true),
-        (SOL_SOCKET, SO_SNDTIMEO) => o(opt::SNDTIMEO, Int, Any, true, true),
-        (SOL_SOCKET, SO_RCVTIMEO) => o(opt::RCVTIMEO, Int, Any, true, true),
-        (SOL_SOCKET, SO_ERROR) => o(opt::ERROR, Int, Any, false, true),
-        (SOL_SOCKET, SO_TYPE) => o(opt::TYPE, Int, Any, false, true),
-        (SOL_SOCKET, SO_ACCEPTCONN) => o(opt::ACCEPTCONN, Bool, Any, false, true),
-        (IPPROTO_TCP, TCP_NODELAY) => o(opt::TCP_NODELAY, Bool, Stream, true, true),
+        (SOL_SOCKET, SO_REUSEADDR) => sol(opt::REUSEADDR, Bool, Room::Any, Any),
+        (SOL_SOCKET, SO_EXCLUSIVEADDRUSE) => sol(opt::EXCLUSIVEADDRUSE, Bool, Room::Any, Any),
+        (SOL_SOCKET, SO_KEEPALIVE) => sol(opt::KEEPALIVE, Bool, Room::Byte, Stream),
+        (SOL_SOCKET, SO_BROADCAST) => sol(opt::BROADCAST, Bool, Room::Any, Datagram),
+        (SOL_SOCKET, SO_LINGER) => sol(opt::LINGER, Linger, Room::Whole, Stream),
+        (SOL_SOCKET, SO_DONTLINGER) => sol(opt::LINGER, DontLinger, Room::Any, Stream),
+        (SOL_SOCKET, SO_OOBINLINE) => sol(opt::OOBINLINE, Bool, Room::Any, Stream),
+        (SOL_SOCKET, SO_DONTROUTE) => sol(opt::DONTROUTE, Bool, Room::Byte, Any),
+        (SOL_SOCKET, SO_SNDBUF) => sol(opt::SNDBUF, Int, Room::Whole, Any),
+        (SOL_SOCKET, SO_RCVBUF) => sol(opt::RCVBUF, Int, Room::Whole, Any),
+        (SOL_SOCKET, SO_SNDTIMEO) => sol(opt::SNDTIMEO, Int, Room::Whole, Any),
+        (SOL_SOCKET, SO_RCVTIMEO) => sol(opt::RCVTIMEO, Int, Room::Whole, Any),
+        (SOL_SOCKET, SO_ERROR) => sol(opt::ERROR, Int, Room::Whole, Any).read_only(),
+        (SOL_SOCKET, SO_TYPE) => sol(opt::TYPE, Int, Room::Whole, Any).read_only(),
+        (SOL_SOCKET, SO_ACCEPTCONN) => sol(opt::ACCEPTCONN, Bool, Room::Any, Stream).read_only(),
+        (IPPROTO_TCP, TCP_NODELAY) => Opt::new(opt::TCP_NODELAY, IPPROTO_TCP, Bool, Room::Byte, Stream),
         // Set and read back on Windows (native run 48735496584, D806).
-        (IPPROTO_IP, IP_TOS) => o(opt::IP_TOS, Int, V4, true, true),
-        (IPPROTO_IP, IP_TTL) => o(opt::IP_TTL, Int, V4, true, true),
-        (IPPROTO_IP, IP_MULTICAST_TTL) => o(opt::IP_MULTICAST_TTL, Int, V4, true, true),
-        (IPPROTO_IP, IP_MULTICAST_LOOP) => o(opt::IP_MULTICAST_LOOP, Bool, V4, true, true),
-        (IPPROTO_IP, IP_MULTICAST_IF) => o(opt::IP_MULTICAST_IF, InAddr, V4, true, true),
-        (IPPROTO_IP, IP_ADD_MEMBERSHIP) => o(opt::IP_ADD_MEMBERSHIP, MreqV4, V4, true, false),
-        (IPPROTO_IP, IP_DROP_MEMBERSHIP) => o(opt::IP_DROP_MEMBERSHIP, MreqV4, V4, true, false),
-        (IPPROTO_IPV6, IPV6_V6ONLY) => o(opt::IPV6_V6ONLY, Bool, V6, true, true),
-        (IPPROTO_IPV6, IPV6_UNICAST_HOPS) => o(opt::IPV6_UNICAST_HOPS, Int, V6, true, true),
-        (IPPROTO_IPV6, IPV6_MULTICAST_HOPS) => o(opt::IPV6_MULTICAST_HOPS, Int, V6, true, true),
-        (IPPROTO_IPV6, IPV6_MULTICAST_LOOP) => o(opt::IPV6_MULTICAST_LOOP, Bool, V6, true, true),
-        (IPPROTO_IPV6, IPV6_MULTICAST_IF) => o(opt::IPV6_MULTICAST_IF, Int, V6, true, true),
-        (IPPROTO_IPV6, IPV6_ADD_MEMBERSHIP) => o(opt::IPV6_ADD_MEMBERSHIP, MreqV6, V6, true, false),
-        (IPPROTO_IPV6, IPV6_DROP_MEMBERSHIP) => o(opt::IPV6_DROP_MEMBERSHIP, MreqV6, V6, true, false),
-        _ => return Err(WSAENOPROTOOPT),
+        (IPPROTO_IP, IP_TOS) => ip(opt::IP_TOS, Int, Room::Any, Any),
+        (IPPROTO_IP, IP_TTL) => ip(opt::IP_TTL, Int, Room::Any, Any).elsewhere(128),
+        (IPPROTO_IP, IP_MULTICAST_TTL) => ip(opt::IP_MULTICAST_TTL, Int, Room::Any, Datagram).elsewhere(1),
+        (IPPROTO_IP, IP_MULTICAST_LOOP) => ip(opt::IP_MULTICAST_LOOP, Bool, Room::Any, Datagram).elsewhere(1),
+        (IPPROTO_IP, IP_MULTICAST_IF) => ip(opt::IP_MULTICAST_IF, InAddr, Room::Whole, Datagram),
+        (IPPROTO_IP, IP_ADD_MEMBERSHIP) => ip(opt::IP_ADD_MEMBERSHIP, MreqV4, Room::Whole, Datagram).write_only(),
+        (IPPROTO_IP, IP_DROP_MEMBERSHIP) => ip(opt::IP_DROP_MEMBERSHIP, MreqV4, Room::Whole, Datagram).write_only(),
+        // Whole on a stream socket, a byte on a datagram one.
+        (IPPROTO_IPV6, IPV6_V6ONLY) => ipv6(opt::IPV6_V6ONLY, Bool, Room::Byte, Any).elsewhere(1),
+        (IPPROTO_IPV6, IPV6_UNICAST_HOPS) => ipv6(opt::IPV6_UNICAST_HOPS, Int, Room::Any, Any).elsewhere(1),
+        (IPPROTO_IPV6, IPV6_MULTICAST_HOPS) => ipv6(opt::IPV6_MULTICAST_HOPS, Int, Room::Any, Datagram).elsewhere(1),
+        (IPPROTO_IPV6, IPV6_MULTICAST_LOOP) => ipv6(opt::IPV6_MULTICAST_LOOP, Bool, Room::Any, Datagram).elsewhere(1),
+        (IPPROTO_IPV6, IPV6_MULTICAST_IF) => ipv6(opt::IPV6_MULTICAST_IF, Int, Room::Whole, Datagram),
+        (IPPROTO_IPV6, IPV6_ADD_MEMBERSHIP) => {
+            ipv6(opt::IPV6_ADD_MEMBERSHIP, MreqV6, Room::Whole, Datagram).write_only()
+        }
+        (IPPROTO_IPV6, IPV6_DROP_MEMBERSHIP) => {
+            ipv6(opt::IPV6_DROP_MEMBERSHIP, MreqV6, Room::Whole, Datagram).write_only()
+        }
+        // Names that Winsock has and its TCP/IP provider does not, SO_DEBUG
+        // apart, which Windows keeps and minwine does not have.
+        (SOL_SOCKET, SO_DEBUG | SO_USELOOPBACK | SO_SNDLOWAT | SO_RCVLOWAT) => return Err(WSAENOPROTOOPT),
+        (IPPROTO_IP, IP_HDRINCL) => return Err(WSAEINVAL),
+        (IPPROTO_IP | IPPROTO_IPV6 | IPPROTO_TCP | IPPROTO_UDP, _) => return Err(WSAENOPROTOOPT),
+        _ => return Err(WSAEINVAL),
     })
 }
 
-/// Whether a socket of neutral `family` and `kind` may take `o`:
-/// `WSAEINVAL` when the level is another family's (inferred, D749 item 8).
-pub fn option_fits(o: &Opt, fam: u32, k: u32) -> Result<(), u32> {
-    let ok = match o.needs {
-        Needs::Any => true,
-        Needs::V4 => fam == family::V4,
-        Needs::V6 => fam == family::V6,
-        Needs::Stream => k == kind::STREAM,
-    };
-    if ok { Ok(()) } else { Err(WSAEINVAL) }
+/// Whether an option reaches the host's socket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    Socket,
+    /// The option is the other family's: it has no effect, and this is its value.
+    Nothing(u32),
+}
+
+impl Opt {
+    /// The error on a socket of the wrong type.
+    fn misfit(&self, k: u32) -> Option<u32> {
+        let fits = match self.needs {
+            Needs::Any => true,
+            Needs::Stream => k == kind::STREAM,
+            Needs::Datagram => k == kind::DGRAM,
+        };
+        let error = if self.level == SOL_SOCKET { WSAENOPROTOOPT } else { WSAEINVAL };
+        (!fits).then_some(error)
+    }
+
+    fn is_elsewhere(&self, fam: u32) -> bool {
+        self.level == IPPROTO_IP && fam != family::V4 || self.level == IPPROTO_IPV6 && fam != family::V6
+    }
+
+    fn room(&self, k: u32) -> Room {
+        if self.id == opt::IPV6_V6ONLY && k == kind::STREAM { Room::Whole } else { self.room }
+    }
+
+    /// Whether a socket of neutral `family` and `kind` gives its value.
+    pub fn for_get(&self, fam: u32, k: u32) -> Result<Reach, NoValue> {
+        if !self.get {
+            return Err(NoValue { error: WSAENOPROTOOPT, no_length: true });
+        }
+        if let Some(error) = self.misfit(k) {
+            return Err(NoValue { error, no_length: self.level != SOL_SOCKET });
+        }
+        Ok(if self.is_elsewhere(fam) { Reach::Nothing(self.elsewhere) } else { Reach::Socket })
+    }
+
+    /// Whether such a socket takes a value.
+    pub fn for_set(&self, fam: u32, k: u32) -> Result<Reach, u32> {
+        if let Some(error) = self.misfit(k) {
+            return Err(error);
+        }
+        if !self.set {
+            // Seen for SO_TYPE; a stream socket's error is the other one.
+            return Err(if self.id == opt::TYPE && k == kind::DGRAM { WSAEINVAL } else { WSAENOPROTOOPT });
+        }
+        if !self.is_elsewhere(fam) {
+            return Ok(Reach::Socket);
+        }
+        // An IPv6 socket takes no IP option. What an IPv4 one says to an
+        // interface or a group of IPv6 is inferred.
+        let harmless = self.level == IPPROTO_IPV6 && self.get && self.room != Room::Whole;
+        if harmless { Ok(Reach::Nothing(self.elsewhere)) } else { Err(WSAEINVAL) }
+    }
+
+    /// Whether `setsockopt` reads a byte though the program's length is 0.
+    pub fn takes_no_length(&self) -> bool {
+        self.level == SOL_SOCKET && self.room == Room::Any
+    }
+
+    /// Whether `getsockopt` fills the program's whole buffer with 0 first, even
+    /// for an answer that does not fit.
+    pub fn clears(&self) -> bool {
+        self.level == SOL_SOCKET && self.room != Room::Byte && !matches!(self.id, opt::SNDTIMEO | opt::RCVTIMEO)
+    }
 }
 
 /// `v`'s bytes at the start of `b`, and their count.
@@ -279,19 +393,20 @@ fn put<T: Plain>(b: &mut [u8; 20], v: T) -> usize {
 }
 
 /// The bytes [`nt_types::socket::op::SET_OPTION`] takes after the option
-/// id, for `value` (the caller's `optlen` bytes); too short is
-/// `WSAEFAULT`. Returned as a fixed buffer and its length.
-pub fn option_value_in(o: &Opt, value: &[u8]) -> Result<([u8; 20], usize), u32> {
+/// id, for `value` (the caller's `optlen` bytes) and a socket of neutral `kind`;
+/// too short is `WSAEFAULT`. Returned as a fixed buffer and its length.
+pub fn option_value_in(o: &Opt, k: u32, value: &[u8]) -> Result<([u8; 20], usize), u32> {
     let mut b = [0u8; 20];
-    // An `int` or a `BOOL`; a shorter value is its first byte (inferred).
+    // An `int` or a `BOOL`; a shorter value is its first byte.
     let int = |v: &[u8]| -> Result<i32, u32> {
-        i32::read_from(v).or_else(|| v.first().map(|&c| i32::from(c))).ok_or(WSAEFAULT)
+        let byte = if o.room(k) == Room::Whole { None } else { v.first().map(|&c| i32::from(c)) };
+        i32::read_from(v).or(byte).ok_or(WSAEFAULT)
     };
     let n = match o.value {
         Value::Bool => put(&mut b, i32::from(int(value)? != 0)),
         // `l_onoff` is the inverse; `l_linger` is kept by the NT layer.
         Value::DontLinger => put(&mut b, LingerValue { on: u32::from(int(value)? == 0), seconds: u32::MAX }),
-        Value::Int => put(&mut b, i32::read_from(value).ok_or(WSAEFAULT)?),
+        Value::Int => put(&mut b, int(value)?),
         Value::Linger => {
             let l = Linger::read_from(value).ok_or(WSAEFAULT)?;
             put(&mut b, LingerValue { on: u32::from(l.onoff != 0), seconds: u32::from(l.linger) })
@@ -310,60 +425,60 @@ pub fn option_value_in(o: &Opt, value: &[u8]) -> Result<([u8; 20], usize), u32> 
 }
 
 /// `getsockopt`'s answer for `o` from [`nt_types::socket::op::GET_OPTION`]'s
-/// bytes: the Windows value and its length (4, or 4 for a `LINGER`).
-/// `optlen` below that is `WSAEFAULT`.
-pub fn option_value_out(o: &Opt, got: &[u8], optlen: usize) -> Result<([u8; 4], usize), u32> {
-    let word = || u32::read_from(got).ok_or(WSAEINVAL);
+/// bytes, for a socket of neutral `kind` and `optlen` bytes of room: the
+/// Windows value and its length.
+pub fn option_value_out(o: &Opt, k: u32, got: &[u8], optlen: usize) -> Result<([u8; 4], usize), NoValue> {
+    let refused = |error| NoValue { error, no_length: o.level != SOL_SOCKET };
+    let word = || u32::read_from(got).ok_or(refused(WSAEINVAL));
     let out = match o.value {
         Value::Bool => u32::from(word()? != 0).to_le_bytes(),
         Value::Int | Value::InAddr => word()?.to_le_bytes(),
         Value::DontLinger => u32::from(word()? == 0).to_le_bytes(),
         Value::Linger => {
-            let l = LingerValue::read_from(got).ok_or(WSAEINVAL)?;
+            let l = LingerValue::read_from(got).ok_or(refused(WSAEINVAL))?;
             let mut b = [0u8; 4];
             Linger { onoff: u16::from(l.on != 0), linger: u16::try_from(l.seconds).unwrap_or(u16::MAX) }
                 .write_to(&mut b);
             b
         }
-        Value::MreqV4 | Value::MreqV6 => return Err(WSAENOPROTOOPT),
+        Value::MreqV4 | Value::MreqV6 => return Err(refused(WSAENOPROTOOPT)),
     };
-    if optlen < 4 {
-        return Err(WSAEFAULT);
+    match o.room(k) {
+        Room::Byte => Ok((out, 1)),
+        _ if optlen >= 4 => Ok((out, 4)),
+        Room::Any => Ok((out, 1)),
+        Room::Whole => Err(refused(WSAEFAULT)),
     }
-    Ok((out, 4))
 }
 
-/// `send`/`sendto` flags as neutral ones; others are `WSAEOPNOTSUPP`.
-pub fn send_flags(f: i32) -> Result<u32, u32> {
-    let mut n = 0;
-    if f & !(MSG_OOB | MSG_DONTROUTE) != 0 {
+/// The neutral flags of `table` that `f` asks for; any other is `WSAEOPNOTSUPP`.
+fn neutral(f: i32, table: &[(i32, u32)]) -> Result<u32, u32> {
+    if f & !table.iter().fold(0, |m, (w, _)| m | w) != 0 {
         return Err(WSAEOPNOTSUPP);
     }
-    if f & MSG_OOB != 0 {
-        n |= msg::OOB;
-    }
-    if f & MSG_DONTROUTE != 0 {
-        n |= msg::DONTROUTE;
-    }
-    Ok(n)
+    Ok(table.iter().filter(|(w, _)| f & w != 0).fold(0, |m, (_, n)| m | n))
 }
 
-/// `recv`/`recvfrom` flags as neutral ones; others are `WSAEOPNOTSUPP`.
-pub fn recv_flags(f: i32) -> Result<u32, u32> {
-    let mut n = 0;
-    if f & !(MSG_OOB | MSG_PEEK | MSG_WAITALL) != 0 {
-        return Err(WSAEOPNOTSUPP);
-    }
-    if f & MSG_OOB != 0 {
-        n |= msg::OOB;
-    }
-    if f & MSG_PEEK != 0 {
-        n |= msg::PEEK;
-    }
-    if f & MSG_WAITALL != 0 {
-        n |= msg::WAITALL;
-    }
-    Ok(n)
+/// The flags of `send`, `WSASend` and their like as neutral ones, by the
+/// socket's type where that matters; what the type does not take is
+/// `WSAEOPNOTSUPP` (native run B4). `MSG_PARTIAL` changes nothing on a stream.
+pub fn send_flags<E: From<u32>>(f: i32, is_datagram: impl FnOnce() -> Result<bool, E>) -> Result<u32, E> {
+    let n = neutral(f, &[(MSG_OOB, msg::OOB), (MSG_DONTROUTE, msg::DONTROUTE), (MSG_PARTIAL, 0)])?;
+    if f & MSG_PARTIAL != 0 && is_datagram()? { Err(WSAEOPNOTSUPP.into()) } else { Ok(n) }
+}
+
+/// The same of `recv`, `WSARecv` and their like. `MSG_PARTIAL` and
+/// `MSG_PUSH_IMMEDIATE` change nothing, and only a stream waits for all.
+pub fn recv_flags<E: From<u32>>(f: i32, is_datagram: impl FnOnce() -> Result<bool, E>) -> Result<u32, E> {
+    let table = [
+        (MSG_OOB, msg::OOB),
+        (MSG_PEEK, msg::PEEK),
+        (MSG_WAITALL, msg::WAITALL),
+        (MSG_PARTIAL, 0),
+        (MSG_PUSH_IMMEDIATE, 0),
+    ];
+    let n = neutral(f, &table)?;
+    if f & MSG_WAITALL != 0 && is_datagram()? { Err(WSAEOPNOTSUPP.into()) } else { Ok(n) }
 }
 
 /// `shutdown`'s `how` (`SD_RECEIVE` 0, `SD_SEND` 1, `SD_BOTH` 2).
@@ -466,6 +581,9 @@ pub fn interface_flags(n: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use std::format;
+    use std::string::{String, ToString};
+
     #[test]
     fn interface_flag_table() {
         use nt_types::socket::iff;
@@ -540,29 +658,176 @@ mod tests {
     #[test]
     fn options() {
         let o = option(SOL_SOCKET, SO_LINGER).unwrap();
-        let (b, n) = option_value_in(&o, &[1, 0, 7, 0]).unwrap();
+        let (b, n) = option_value_in(&o, kind::STREAM, &[1, 0, 7, 0]).unwrap();
         assert_eq!(&b[..n], &[1, 0, 0, 0, 7, 0, 0, 0]);
-        assert_eq!(option_value_out(&o, &b[..n], 4), Ok(([1, 0, 7, 0], 4)));
+        assert_eq!(option_value_out(&o, kind::STREAM, &b[..n], 4), Ok(([1, 0, 7, 0], 4)));
         let o = option(SOL_SOCKET, SO_DONTLINGER).unwrap();
-        assert_eq!(option_value_out(&o, &[1, 0, 0, 0, 7, 0, 0, 0], 4), Ok(([0, 0, 0, 0], 4)));
+        assert_eq!(option_value_out(&o, kind::STREAM, &[1, 0, 0, 0, 7, 0, 0, 0], 4), Ok(([0, 0, 0, 0], 4)));
         let o = option(SOL_SOCKET, SO_REUSEADDR).unwrap();
-        assert_eq!(option_value_in(&o, &[1]).unwrap().0[..4], [1, 0, 0, 0]);
-        assert_eq!(option_value_in(&o, &[]), Err(WSAEFAULT));
-        assert_eq!(option_value_out(&o, &[1, 0, 0, 0], 3), Err(WSAEFAULT));
-        assert_eq!(option(IPPROTO_TCP, 2), Err(WSAENOPROTOOPT));
-        let v6only = option(IPPROTO_IPV6, IPV6_V6ONLY).unwrap();
-        assert_eq!(option_fits(&v6only, family::V4, kind::STREAM), Err(WSAEINVAL));
-        assert_eq!(option_fits(&v6only, family::V6, kind::DGRAM), Ok(()));
-        let nodelay = option(IPPROTO_TCP, TCP_NODELAY).unwrap();
-        assert_eq!(option_fits(&nodelay, family::V4, kind::DGRAM), Err(WSAEINVAL));
-        assert!(!option(SOL_SOCKET, SO_ERROR).unwrap().set);
+        assert_eq!(option_value_in(&o, kind::STREAM, &[1]).unwrap().0[..4], [1, 0, 0, 0]);
+        let ttl = option(IPPROTO_IP, IP_TTL).unwrap();
+        assert_eq!(option_value_in(&ttl, kind::DGRAM, &[9]).unwrap().0[..4], [9, 0, 0, 0]);
+        assert_eq!(option_value_in(&ttl, kind::DGRAM, &[]), Err(WSAEFAULT));
+        for (level, name, error) in [
+            (SOL_SOCKET, 0x7777, WSAEINVAL),
+            (SOL_SOCKET, SO_RCVLOWAT, WSAENOPROTOOPT),
+            (IPPROTO_IP, 77, WSAENOPROTOOPT),
+            (IPPROTO_IP, IP_HDRINCL, WSAEINVAL),
+            (IPPROTO_TCP, 0x777, WSAENOPROTOOPT),
+            (IPPROTO_IPV6, 77, WSAENOPROTOOPT),
+            (99, 1, WSAEINVAL),
+        ] {
+            assert_eq!(option(level, name), Err(error), "{level} {name:#x}");
+        }
+    }
+
+    /// `getsockopt` with 1 and 4 bytes of room and `setsockopt` with 0, 1 and 4
+    /// bytes, on TCP, UDP, TCP over IPv6 and UDP over IPv6 sockets, as native run
+    /// B5 has them: the length for a value, else the error, with `*` where
+    /// `*optlen` stayed.
+    #[test]
+    fn options_as_on_windows() {
+        const SOCKETS: [(u32, u32); 4] = [
+            (family::V4, kind::STREAM),
+            (family::V4, kind::DGRAM),
+            (family::V6, kind::STREAM),
+            (family::V6, kind::DGRAM),
+        ];
+        let sol = |name, got, set| (SOL_SOCKET, name, got, set);
+        const OK: u32 = 0;
+        const FAULT: u32 = WSAEFAULT;
+        const INVALID: u32 = WSAEINVAL;
+        const NO: u32 = WSAENOPROTOOPT;
+        /// The option, then per socket the answers to `getsockopt`, and those to
+        /// `setsockopt`.
+        type Row = (i32, i32, [[&'static str; 2]; 4], [[u32; 3]; 4]);
+        let all = |got: [&'static str; 2]| [got; 4];
+        let streams = |got: [&'static str; 2]| [got, ["10042*"; 2], got, ["10042*"; 2]];
+        let streams_set = |set: [u32; 3]| [set, [NO; 3], set, [NO; 3]];
+        let datagrams = |got: [&'static str; 2]| [["10022"; 2], got, ["10022"; 2], got];
+        let rows: [Row; 23] = [
+            sol(SO_REUSEADDR, all(["1", "4"]), [[OK; 3]; 4]),
+            sol(SO_KEEPALIVE, streams(["1", "1"]), streams_set([FAULT, OK, OK])),
+            sol(
+                SO_BROADCAST,
+                [["10042*"; 2], ["1", "4"], ["10042*"; 2], ["1", "4"]],
+                [[NO; 3], [OK; 3], [NO; 3], [OK; 3]],
+            ),
+            sol(SO_LINGER, streams(["10014*", "4"]), streams_set([FAULT, FAULT, OK])),
+            sol(SO_DONTLINGER, streams(["1", "4"]), streams_set([OK; 3])),
+            sol(SO_OOBINLINE, streams(["1", "4"]), streams_set([OK; 3])),
+            sol(SO_DONTROUTE, all(["1", "1"]), [[FAULT, OK, OK]; 4]),
+            sol(SO_SNDTIMEO, all(["10014*", "4"]), [[FAULT, FAULT, OK]; 4]),
+            sol(SO_RCVTIMEO, all(["10014*", "4"]), [[FAULT, FAULT, OK]; 4]),
+            sol(SO_TYPE, all(["10014*", "4"]), [[NO; 3], [INVALID; 3], [NO; 3], [INVALID; 3]]),
+            sol(SO_ACCEPTCONN, streams(["1", "4"]), [[NO; 3]; 4]),
+            (
+                IPPROTO_TCP,
+                TCP_NODELAY,
+                [["1", "1"], ["10022"; 2], ["1", "1"], ["10022"; 2]],
+                [[FAULT, OK, OK], [INVALID; 3], [FAULT, OK, OK], [INVALID; 3]],
+            ),
+            (IPPROTO_IP, IP_TOS, all(["1", "4"]), [[FAULT, OK, OK], [FAULT, OK, OK], [INVALID; 3], [INVALID; 3]]),
+            (IPPROTO_IP, IP_TTL, all(["1", "4"]), [[FAULT, OK, OK], [FAULT, OK, OK], [INVALID; 3], [INVALID; 3]]),
+            (
+                IPPROTO_IP,
+                IP_MULTICAST_TTL,
+                datagrams(["1", "4"]),
+                [[INVALID; 3], [FAULT, OK, OK], [INVALID; 3], [INVALID; 3]],
+            ),
+            (
+                IPPROTO_IP,
+                IP_MULTICAST_LOOP,
+                datagrams(["1", "4"]),
+                [[INVALID; 3], [FAULT, OK, OK], [INVALID; 3], [INVALID; 3]],
+            ),
+            // The value 1 is no interface: that is the host's to say.
+            (
+                IPPROTO_IP,
+                IP_MULTICAST_IF,
+                datagrams(["10014", "4"]),
+                [[INVALID; 3], [FAULT, FAULT, OK], [INVALID; 3], [INVALID; 3]],
+            ),
+            (
+                IPPROTO_IPV6,
+                IPV6_V6ONLY,
+                [["10014", "4"], ["1", "1"], ["10014", "4"], ["1", "1"]],
+                [[FAULT, FAULT, OK], [FAULT, OK, OK], [FAULT, FAULT, OK], [FAULT, OK, OK]],
+            ),
+            (IPPROTO_IPV6, IPV6_UNICAST_HOPS, all(["1", "4"]), [[FAULT, OK, OK]; 4]),
+            (
+                IPPROTO_IPV6,
+                IPV6_MULTICAST_HOPS,
+                datagrams(["1", "4"]),
+                [[INVALID; 3], [FAULT, OK, OK], [INVALID; 3], [FAULT, OK, OK]],
+            ),
+            (
+                IPPROTO_IPV6,
+                IPV6_MULTICAST_LOOP,
+                datagrams(["1", "4"]),
+                [[INVALID; 3], [FAULT, OK, OK], [INVALID; 3], [FAULT, OK, OK]],
+            ),
+            (IPPROTO_IPV6, 77, all(["10042"; 2]), [[NO; 3]; 4]),
+            // Windows has 10014 for one of IPv6 on an IPv4 datagram socket too.
+            (
+                IPPROTO_IPV6,
+                IPV6_ADD_MEMBERSHIP,
+                all(["10042"; 2]),
+                [[INVALID; 3], [INVALID; 3], [INVALID; 3], [FAULT; 3]],
+            ),
+        ];
+        let get = |level, name, (fam, k), room| -> String {
+            let refused = |n: NoValue| format!("{}{}", n.error, if n.no_length { "" } else { "*" });
+            let o = match option(level, name) {
+                Ok(o) => o,
+                Err(e) => return refused(NoValue { error: e, no_length: true }),
+            };
+            let value = o.for_get(fam, k).and_then(|_| option_value_out(&o, k, &[0; 8], room));
+            value.map_or_else(refused, |(_, n)| n.to_string())
+        };
+        let set = |level, name, (fam, k), size| {
+            let r = option(level, name).and_then(|o| {
+                o.for_set(fam, k)?;
+                let size = if size == 0 && o.takes_no_length() { 1 } else { size };
+                option_value_in(&o, k, &[1, 0, 0, 0][..size])
+            });
+            r.err().unwrap_or(OK)
+        };
+        for (level, name, got, taken) in rows {
+            for (i, s) in SOCKETS.into_iter().enumerate() {
+                let what = format!("level {level}, option {name}, socket {i}");
+                assert_eq!([1, 4].map(|room| get(level, name, s, room)), got[i], "get, {what}");
+                assert_eq!([0, 1, 4].map(|size| set(level, name, s, size)), taken[i], "set, {what}");
+            }
+        }
     }
 
     #[test]
     fn flags() {
-        assert_eq!(recv_flags(MSG_PEEK | MSG_WAITALL), Ok(msg::PEEK | msg::WAITALL));
-        assert_eq!(recv_flags(0x20), Err(WSAEOPNOTSUPP));
-        assert_eq!(send_flags(MSG_PEEK), Err(WSAEOPNOTSUPP));
+        let recv = |f, datagram| recv_flags(f, || Ok::<_, u32>(datagram));
+        let send = |f, datagram| send_flags(f, || Ok::<_, u32>(datagram));
+        // Native run B4: each of these on a stream and on a datagram socket.
+        let no = Err(WSAEOPNOTSUPP);
+        for (f, streams, datagrams) in [
+            (MSG_PARTIAL, Ok(0), Ok(0)),
+            (MSG_PUSH_IMMEDIATE, Ok(0), Ok(0)),
+            (MSG_PEEK, Ok(msg::PEEK), Ok(msg::PEEK)),
+            (MSG_WAITALL, Ok(msg::WAITALL), no),
+            (0x10000, no, no),
+            (0x400, no, no),
+        ] {
+            assert_eq!((recv(f, false), recv(f, true)), (streams, datagrams), "recv {f:#x}");
+        }
+        assert_eq!((send(MSG_PARTIAL, false), send(MSG_PARTIAL, true)), (Ok(0), no));
+        for f in [MSG_PUSH_IMMEDIATE, MSG_PEEK, MSG_WAITALL, 0x10000, 0x400] {
+            assert_eq!((send(f, false), send(f, true)), (no, no), "send {f:#x}");
+        }
+        assert_eq!(recv(MSG_PEEK | MSG_WAITALL, false), Ok(msg::PEEK | msg::WAITALL));
+        assert_eq!(send(MSG_OOB | MSG_DONTROUTE, false), Ok(msg::OOB | msg::DONTROUTE));
+        // The socket is looked at only for a flag that needs it, and its own
+        // error is the answer then.
+        assert_eq!(recv_flags(MSG_PEEK, || Err(WSAENOTSOCK)), Ok(msg::PEEK));
+        assert_eq!(send_flags(MSG_PARTIAL, || Err(WSAENOTSOCK)), Err(WSAENOTSOCK));
         assert_eq!(shutdown_how(3), Err(WSAEINVAL));
     }
 }

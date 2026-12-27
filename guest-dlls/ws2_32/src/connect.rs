@@ -143,7 +143,9 @@ fn defer(s: Socket, c: Connection) -> R<()> {
 fn refuse(s: NewSocket) {
     /// `struct linger { u_short l_onoff; u_short l_linger; }`, on, 0 seconds.
     const NO_LINGER: [u8; 4] = [1, 0, 0, 0];
-    let _ = sock::set_option(s.socket(), SOL_SOCKET, SO_LINGER, &NO_LINGER);
+    if let Ok(linger) = proto::option(SOL_SOCKET, SO_LINGER) {
+        let _ = sock::set_option(s.socket(), &linger, &NO_LINGER);
+    }
 }
 
 /// `int CALLBACK ConditionFunc(LPWSABUF lpCallerId, LPWSABUF lpCallerData,

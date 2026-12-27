@@ -16,7 +16,7 @@ use crate::handle::{Handle, Socket};
 use crate::imports::{self as im, ProcessHeap};
 use crate::kernel::{self, EventKind};
 use crate::ptr::{GuestPtr, GuestSlice};
-use crate::request::{ask, ask_host, tell};
+use crate::request::{ask, ask_host, polled, tell};
 use crate::started;
 use crate::text::bytes;
 
@@ -100,7 +100,7 @@ fn select_sets(sets: [GuestPtr<FdSet>; 3], timeout: GuestPtr<TimeVal>) -> R<i32>
     let (header, entries) = input.split_at_mut(ns::PollHeader::SIZE);
     header.copy_from_slice(&ns::PollHeader { timeout_us, count: count as u32 }.encode());
     for (to, (s, interest)) in entries.as_chunks_mut::<{ ns::PollEntry::SIZE }>().0.iter_mut().zip(unique) {
-        *to = ns::PollEntry { handle: s.wide(), events: *interest }.encode();
+        *to = ns::PollEntry { handle: polled(*s), events: *interest }.encode();
     }
     let len = ns::PollHeader::SIZE + count * ns::PollEntry::SIZE;
     let mut out = [0u8; 4 * MAX_SELECT];
@@ -186,7 +186,7 @@ fn poll_array(fds: GuestPtr<WsaPollFd>, n: u32, timeout_ms: i32) -> R<i32> {
             continue;
         }
         let events = field!(at, WsaPollFd.events).read();
-        input.extend_from_slice(&ns::PollEntry { handle: s.wide(), events: poll::interest(events)? }.encode());
+        input.extend_from_slice(&ns::PollEntry { handle: polled(s), events: poll::interest(events)? }.encode());
         active.push(Active { at, events });
     }
     if active.is_empty() {
@@ -230,11 +230,15 @@ pub fn take_events(s: Socket, event: Handle) -> R<WsaNetworkEvents> {
 }
 
 /// `WSAEventSelect(s, hEventObject, lNetworkEvents)` (D749 item 7). Learn: it
-/// cancels an earlier `WSAAsyncSelect` of the socket.
+/// cancels an earlier `WSAAsyncSelect` of the socket; also when it fails (native
+/// run B6), while an earlier `WSAEventSelect` goes on then. An event that is none
+/// is `WSAENOTSOCK` (B4).
 pub extern "system" fn WSAEventSelect(s: Socket, event: Handle, mask: i32) -> i32 {
     done(started().and_then(|()| {
+        asynch::forget(s);
         let mask = events::mask_from(mask)?;
-        asynch::instead_of_messages(s, || event_select(s, event, mask))
+        // The host's word for an event that is none.
+        event_select(s, event, mask).map_err(|e| if e == WSAEINVAL { WSAENOTSOCK } else { e })
     }))
 }
 

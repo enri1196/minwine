@@ -12,9 +12,10 @@ use alloc::vec::Vec;
 
 use nt_types::abi::WsaBuf;
 use nt_types::socket::{self as ns, Addr, MAX_TRANSFER, msg, op, ready};
-use winsock::overlapped as ov;
+use winsock::overlapped::{self as ov, Ended};
 
 use crate::address::Room;
+use crate::completion::ended_with;
 use crate::error::*;
 use crate::handle::Socket;
 use crate::imports::ProcessHeap;
@@ -246,6 +247,19 @@ impl Transfer {
         self.call.s
     }
 
+    pub fn is_datagram(&self) -> bool {
+        self.call.datagram
+    }
+
+    /// Its end with the result `r`.
+    pub fn ended(&self, r: R<()>) -> Ended {
+        match r {
+            Err(WSAECONNRESET) if self.call.datagram => Ended::PORT_UNREACHABLE,
+            Err(WSAECONNRESET) if self.lane == Lane::Send => Ended::REMOTE_DISCONNECT,
+            r => ended_with(r),
+        }
+    }
+
     /// Whether some of a send is on its way: the stream needs the rest.
     pub fn is_partly_sent(&self) -> bool {
         self.lane == Lane::Send && self.done != 0
@@ -291,6 +305,8 @@ impl Transfer {
                 },
                 Ok(()) if all && got != 0 && self.done < self.total => continue,
                 Err(WSAEWOULDBLOCK) if !waits => Step::Wait,
+                // As in `recv`.
+                Err(WSAECONNREFUSED) if datagram => Step::Done(Err(WSAECONNRESET)),
                 r => Step::Done(r),
             };
         }
