@@ -41,6 +41,11 @@ const NO_ADJUSTMENT: ColorAdjustment = ColorAdjustment {
     red_green_tint: 0,
 };
 
+/// The bounding rectangle once DCB_RESET has emptied it: the first rectangle
+/// that joins it is all there is. A new DC's is the point 0, 0 instead, which
+/// SetBoundsRect's rectangle joins (runs 51923981536 and 52106714478).
+const NO_BOUNDS: Rect = Rect { left: i32::MAX, top: i32::MAX, right: i32::MIN, bottom: i32::MIN };
+
 /// What P10's functions keep in a DC.
 ///
 #[derive(Clone, Debug)]
@@ -448,9 +453,9 @@ impl Gdi {
     // ------------------------------------------------------------ the bounding rectangle
 
     /// SetBoundsRect: the DCB_* state before the call. The rectangle, in
-    /// logical units, joins the DC's with DCB_ACCUMULATE; an empty one of the
-    /// DC's still counts as the point 0, 0 there (run 51923981536), where it
-    /// does not for what is drawn.
+    /// logical units, joins the DC's with DCB_ACCUMULATE: on a DC whose own was
+    /// never reset the point 0, 0 is in it ([`NO_BOUNDS`]), which it is not
+    /// for what is drawn.
     pub fn set_bounds(&mut self, hdc: Handle, r: Option<Rect>, flags: u32) -> Result<u32, Failed> {
         let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
         if flags & (dcb::ENABLE | dcb::DISABLE) == dcb::ENABLE | dcb::DISABLE || flags > 15 {
@@ -461,7 +466,7 @@ impl Gdi {
         let old = if more.bounds_on { dcb::ENABLE } else { dcb::DISABLE }
             | if more.bounds.is_empty() { dcb::RESET } else { dcb::SET };
         if flags & dcb::RESET != 0 {
-            more.bounds = Rect::default();
+            more.bounds = NO_BOUNDS;
         }
         if let Some(r) = add {
             let b = more.bounds;
@@ -483,7 +488,7 @@ impl Gdi {
         let (a, c) = (lp(b.left, b.top), lp(b.right, b.bottom));
         let r = if b.is_empty() { Rect::default() } else { Rect::new(a.0, a.1, c.0, c.1).normalized() };
         if flags & dcb::RESET != 0 {
-            dc.more.bounds = Rect::default();
+            dc.more.bounds = NO_BOUNDS;
         }
         Ok((r, state))
     }

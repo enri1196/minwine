@@ -3,9 +3,10 @@
 //
 // M11, P10 (D1310, D1404), self-checking (D49): where Windows and Wine 11.23
 // differ. "r1" marks what the probe m11_waves_gdi_probe and the other
-// m11_b_p10 programs showed in native run 51923981536. What is marked
-// "inferred" is minwine's own answer. This program itself has not passed on
-// Windows: in r1 it ended in an access violation before any output.
+// m11_b_p10 programs showed in native run 51923981536. This program itself ran
+// in 52106714478 ("r2", D1418), in both widths, and what it checks passed there
+// but for what says "refuted": of that the run says only that Windows does
+// something else, and minwine's answer is inferred.
 #include "m11_b_p10_font.h"
 #include <limits.h>
 
@@ -23,20 +24,26 @@ static HGDIOBJ NONE = (HGDIOBJ)(ULONG_PTR)0x7FFF0004;
         SetLastError(NOTHING);                                                                                         \
         long long v_ = (long long)(e);                                                                                 \
         DWORD e_ = GetLastError();                                                                                     \
-        check(#e, v_ == (long long)(want) && e_ == (error));                                                           \
+        const BOOL ok_ = v_ == (long long)(want) && e_ == (error);                                                     \
+        check(#e, ok_);                                                                                                \
+        if (!ok_)                                                                                                      \
+            printf("  %lld, error %lu\n", v_, e_);                                                                     \
     } while (0)
 
-/// ERROR_INVALID_HANDLE for a handle of the wrong or no type: inferred.
+/// An error that r2 refuted; that the last error stays is inferred.
+#define UNHEARD(e, want) FAILS(e, want, NOTHING)
+
+/// A handle of the wrong or no type.
 static void handles(void) {
     HRGN r = CreateRectRgn(0, 0, 4, 4);
     RECT over = {1, 1, 2, 2};
     PALETTEENTRY e[2] = {{0}};
     SIZE s;
     float f;
-    FAILS(OffsetRgn(NONE, 1, 1), 0, ERROR_INVALID_HANDLE);
-    FAILS(SetRectRgn(NONE, 0, 0, 1, 1), 0, ERROR_INVALID_HANDLE);
+    UNHEARD(OffsetRgn(NONE, 1, 1), 0);
+    UNHEARD(SetRectRgn(NONE, 0, 0, 1, 1), 0);
     FAILS(EqualRgn(NONE, r), 0, NOTHING); // r1
-    FAILS(RectInRegion(NONE, &over), 0, ERROR_INVALID_HANDLE);
+    UNHEARD(RectInRegion(NONE, &over), 0);
     FAILS(GetRegionData(NONE, 0, NULL), 0, WIDE(ERROR_INVALID_HANDLE));
     // r1.
     RECT box;
@@ -44,18 +51,18 @@ static void handles(void) {
     FAILS(CombineRgn(r, r, NONE, RGN_OR), 0, WIDE(ERROR_INVALID_HANDLE));
     FAILS(PtInRegion(NONE, 1, 1), 0, WIDE(ERROR_INVALID_HANDLE));
     FAILS(SetBitmapBits((HBITMAP)NONE, 4, e), 0, WIDE(ERROR_INVALID_HANDLE));
-    FAILS(GetRandomRgn(NULL, r, 1), -1, ERROR_INVALID_HANDLE);
-    FAILS(GetMiterLimit(NULL, &f), 0, ERROR_INVALID_HANDLE);
-    FAILS((int)GetNearestColor(NULL, 0), -1, ERROR_INVALID_HANDLE);
+    FAILS(GetRandomRgn(NULL, r, 1), -1, WIDE(ERROR_INVALID_HANDLE));
+    UNHEARD(GetMiterLimit(NULL, &f), 0);
+    UNHEARD((int)GetNearestColor(NULL, 0), -1);
     FAILS(CancelDC(NULL), 0, ERROR_INVALID_HANDLE);
-    FAILS(GetBoundsRect(NULL, &over, 0), 0, ERROR_INVALID_HANDLE);
-    FAILS(SetBoundsRect(NULL, &over, 0), 0, ERROR_INVALID_HANDLE);
-    FAILS((int)GetNearestPaletteIndex(NONE, 0), -1, ERROR_INVALID_HANDLE);
-    FAILS(SetPaletteEntries(NONE, 0, 1, e), 0, ERROR_INVALID_HANDLE);
-    FAILS(AnimatePalette(NONE, 0, 2, e), 0, ERROR_INVALID_HANDLE);
-    FAILS(ResizePalette(NONE, 4), 0, ERROR_INVALID_HANDLE);
-    FAILS(GetBitmapDimensionEx((HBITMAP)NONE, &s), 0, ERROR_INVALID_HANDLE);
-    FAILS(SetBitmapDimensionEx((HBITMAP)NONE, 1, 1, NULL), 0, ERROR_INVALID_HANDLE);
+    UNHEARD(GetBoundsRect(NULL, &over, 0), 0);
+    UNHEARD(SetBoundsRect(NULL, &over, 0), 0);
+    FAILS((int)GetNearestPaletteIndex(NONE, 0), -1, WIDE(ERROR_INVALID_HANDLE));
+    UNHEARD(SetPaletteEntries(NONE, 0, 1, e), 0);
+    UNHEARD(AnimatePalette(NONE, 0, 2, e), 0);
+    UNHEARD(ResizePalette(NONE, 4), 0);
+    FAILS(GetBitmapDimensionEx((HBITMAP)NONE, &s), 0, WIDE(ERROR_INVALID_HANDLE));
+    FAILS(SetBitmapDimensionEx((HBITMAP)NONE, 1, 1, NULL), 0, WIDE(ERROR_INVALID_HANDLE));
     FAILS(PolyBezierTo(NULL, (POINT *)&over, 2), 0, ERROR_INVALID_HANDLE);
     // r1: a DC's own state answers without a DC.
     FAILS(GetStretchBltMode(NULL), 0, NOTHING);
@@ -101,13 +108,16 @@ static void regions(void) {
     // when the function fails. r1: an unknown index is not a failure.
     check("GetRandomRgn without a clip region", GetRandomRgn(dc, r, 1) == 0);
     FAILS(GetRandomRgn(dc, r, 6), 0, NOTHING);
-    // A region's coordinates have 27 bits and a sign (Learn, CreateRectRgn);
-    // one that would need a rectangle for each of its rows is refused, with
-    // an error that is inferred.
+    // A region's coordinates have 27 bits and a sign (Learn, CreateRectRgn).
+    // One that would need a rectangle for each of its rows is refused here
+    // (D1310), and not with that error on Windows, which may make it.
     FAILS(CreateRoundRectRgn(INT_MIN, 0, INT_MIN + 1, 9, 3, 3), 0, ERROR_INVALID_PARAMETER);
-    FAILS(CreateEllipticRgn(0, 0, 1 << 28, 9), 0, ERROR_INVALID_PARAMETER);
+    FAILS(CreateEllipticRgn(0, 0, 1 << 28, 9), 0, WIDE(ERROR_INVALID_PARAMETER));
     POINT tall[] = {{0, 0}, {1 << 26, 0}, {0, 1 << 26}};
-    FAILS(CreatePolygonRgn(tall, 3, ALTERNATE), 0, ERROR_NOT_ENOUGH_MEMORY);
+    SetLastError(NOTHING);
+    HRGN huge = CreatePolygonRgn(tall, 3, ALTERNATE);
+    check("a region of 2^26 rows", huge ? GetObjectType(huge) == OBJ_REGION : GetLastError() != NOTHING);
+    DeleteObject(huge);
     // r1: an empty rectangle within a region is in it.
     RECT none = {1, 1, 1, 1}, touching = {4, 0, 10, 4};
     check("RectInRegion of an empty rectangle", RectInRegion(r, &none));
@@ -227,7 +237,7 @@ static void curves(void) {
     FAILS(PolyBezierTo(dc, line, 2), 0, ERROR_INVALID_PARAMETER);
     INT one[] = {1};
     FAILS(PolyPolygon(dc, line, one, 1), 0, ERROR_INVALID_PARAMETER);
-    FAILS(SetMiterLimit(dc, 0.5f, NULL), 0, ERROR_INVALID_PARAMETER);
+    FAILS(SetMiterLimit(dc, 0.5f, NULL), 0, WIDE(ERROR_INVALID_PARAMETER));
     clear();
     MoveToEx(dc, 0, 12, NULL);
     check("ArcTo draws a line to its start", ArcTo(dc, 4, 4, 20, 20, 0, 12, 12, 0) && at(2, 12));
@@ -300,7 +310,7 @@ static void advanced(void) {
     SetViewportOrgEx(dc, 0, 0, NULL);
     SetArcDirection(dc, AD_COUNTERCLOCKWISE);
     SetWorldTransform(dc, &turn);
-    check("a turned arc is turned (inferred)", quarters(4, 4, 20, 20) == 8);
+    check("a turned arc is turned", quarters(4, 4, 20, 20) == 8);
     SetWorldTransform(dc, &one);
     SetGraphicsMode(dc, GM_COMPATIBLE);
 }
@@ -337,12 +347,17 @@ static void queries(void) {
     // r1.
     FAILS(UpdateColors(dc), 0, NOTHING);
     FAILS(CreateDIBPatternBrushPt(NULL, DIB_RGB_COLORS), 0, NOTHING);
-    // r1: bounds start at 0,0 however far away what is added is.
+    // A reset leaves no bounds: what is added is all there is (r2). r1: those
+    // of a DC that never was reset start at 0,0.
     RECT b = {9, 9, 9, 9}, add = {3, 4, 8, 9};
     SetBoundsRect(dc, NULL, DCB_ENABLE | DCB_RESET);
     SetBoundsRect(dc, &add, DCB_ACCUMULATE);
-    check("SetBoundsRect adds to 0,0", GetBoundsRect(dc, &b, DCB_RESET) == DCB_SET && !b.left && !b.top && b.right == 8 && b.bottom == 9);
+    check("SetBoundsRect after a reset", GetBoundsRect(dc, &b, DCB_RESET) == DCB_SET && EqualRect(&b, &add));
     SetBoundsRect(dc, NULL, DCB_DISABLE | DCB_RESET);
+    HDC fresh = CreateCompatibleDC(NULL);
+    SetBoundsRect(fresh, &add, DCB_ACCUMULATE);
+    check("SetBoundsRect adds to 0,0", GetBoundsRect(fresh, &b, 0) == DCB_SET && !b.left && !b.top && b.right == 8 && b.bottom == 9);
+    DeleteDC(fresh);
     // r1: an information context draws nothing.
     HDC ic = CreateICA("DISPLAY", NULL, NULL, NULL);
     check("an information context", GetObjectType(ic) == OBJ_DC);
@@ -362,22 +377,67 @@ static void adjustment(void) {
     memset(&a, 0x55, sizeof a);
     check("is kept", GetColorAdjustment(dc, &a) && a.caContrast == 20);
     a.caContrast = 101;
-    FAILS(SetColorAdjustment(dc, &a), 0, ERROR_INVALID_PARAMETER);
+    // Learn has -100 to 100. Refused with that error it is not (r2): taken, or
+    // refused in another way.
+    BOOL taken = SetColorAdjustment(dc, &a);
+    check("a contrast of 101", GetColorAdjustment(dc, &a) && a.caContrast == (taken ? 101 : 20));
 }
 
 static int calls;
 
-static int CALLBACK one_object(LPVOID object, LPARAM data) {
+/// Run 52106714478: the 20 static colours in this order.
+static const COLORREF colours[20] = {
+    0x000000, 0xFFFFFF, 0x0000FF, 0x00FF00, 0x00FFFF, 0xFF0000, 0xFF00FF, 0xFFFF00, 0x808080, 0xC0C0C0,
+    0x000080, 0x008000, 0x008080, 0x800000, 0x800080, 0x808000, 0xC0DCC0, 0xF0C8A4, 0xF0FBFF, 0xA4A0A0};
+static BOOL as_there;
+
+static int CALLBACK one_pen(LPVOID object, LPARAM data) {
+    const LOGPEN *p = object;
+    as_there &= data == 5 && p->lopnStyle == (UINT)calls / 20 && !p->lopnWidth.x && p->lopnColor == colours[calls % 20];
     calls++;
-    return object != NULL && data == 5;
+    return 7;
+}
+
+static int CALLBACK one_brush(LPVOID object, LPARAM data) {
+    const LOGBRUSH *b = object;
+    as_there &= data == 5 && b->lbStyle == (calls < 20 ? BS_SOLID : BS_HATCHED) && b->lbColor == colours[calls % 20] &&
+                b->lbHatch == (ULONG_PTR)(calls < 20 ? 0 : calls / 20 - 1);
+    calls++;
+    return 7;
 }
 
 static void objects(void) {
     // r1: it calls back and returns what the callback did, though Learn has 0
     // when there are too many objects, as on a true-colour DC.
-    check("EnumObjects of pens", EnumObjects(dc, OBJ_PEN, one_object, 5) == 1 && calls);
+    as_there = TRUE;
+    check("EnumObjects of pens", EnumObjects(dc, OBJ_PEN, one_pen, 5) == 7 && calls == 100 && as_there);
     calls = 0;
-    check("EnumObjects of brushes", EnumObjects(dc, OBJ_BRUSH, one_object, 5) == 1 && calls);
+    check("EnumObjects of brushes", EnumObjects(dc, OBJ_BRUSH, one_brush, 5) == 7 && calls == 140 && as_there);
+}
+
+/// Run 52106714478: what a Rectangle covers at its right and bottom.
+static void edges(void) {
+    const HGDIOBJ pens[] = {GetStockObject(BLACK_PEN), GetStockObject(NULL_PEN), CreatePen(PS_INSIDEFRAME, 3, 0)};
+    static const struct {
+        const char *name;
+        int mode, last[3]; // the last column of a rectangle that ends at 20
+    } modes[] = {{"compatible", GM_COMPATIBLE, {19, 18, 19}}, {"advanced", GM_ADVANCED, {20, 19, 19}},
+                 {"compatible again", GM_COMPATIBLE, {19, 18, 19}}};
+    HGDIOBJ brush = SelectObject(dc, GetStockObject(BLACK_BRUSH));
+    for (int m = 0; m < 3; m++)
+        for (int p = 0; p < 3; p++) {
+            char name[64];
+            const int x = modes[m].last[p], y = x - 8;
+            SetGraphicsMode(dc, modes[m].mode);
+            HGDIOBJ was = SelectObject(dc, pens[p]);
+            clear();
+            Rectangle(dc, 5, 5, 20, 12);
+            SelectObject(dc, was);
+            snprintf(name, sizeof name, "Rectangle, %s, pen %d", modes[m].name, p);
+            check(name, dark() == (x - 4) * (y - 4) && at(5, 5) && at(x, y));
+        }
+    SelectObject(dc, brush);
+    DeleteObject(pens[2]);
 }
 
 static void parallelogram(void) {
@@ -445,20 +505,20 @@ static void fonts(void) {
           AddFontResourceExA("minwine-test.ttf", FR_PRIVATE, 0) == 1 && there("Minwine Test") &&
               !RemoveFontResourceExA("minwine-test.ttf", 0, 0) &&
               RemoveFontResourceExA("minwine-test.ttf", FR_PRIVATE, 0) && !there("Minwine Test"));
-    // Learn names the values; the errors are inferred.
+    // Learn names the values.
     WORD g;
     FAILS(GetFontData(NULL, 0, 0, NULL, 0), GDI_ERROR, ERROR_INVALID_HANDLE);
-    FAILS(GetFontUnicodeRanges(NULL, NULL), 0, ERROR_INVALID_HANDLE);
-    FAILS(GetTextFaceW(NULL, 0, NULL), 0, ERROR_INVALID_HANDLE);
+    UNHEARD(GetFontUnicodeRanges(NULL, NULL), 0);
+    UNHEARD(GetTextFaceW(NULL, 0, NULL), 0);
     FAILS(GetTextFaceW(dc, 0, (WCHAR *)&g), 0, ERROR_INVALID_PARAMETER);
     FAILS(GetTextFaceA(dc, -1, (char *)&g), 0, ERROR_INVALID_PARAMETER);
-    FAILS(GetTextCharsetInfo(NULL, NULL, 0), DEFAULT_CHARSET, ERROR_INVALID_HANDLE);
-    FAILS(SetMapperFlags(NULL, 0), GDI_ERROR, ERROR_INVALID_HANDLE);
+    FAILS(GetTextCharsetInfo(NULL, NULL, 0), DEFAULT_CHARSET, WIDE(ERROR_INVALID_HANDLE));
+    UNHEARD(SetMapperFlags(NULL, 0), GDI_ERROR);
     FAILS(AddFontMemResourceEx(NULL, 16, NULL, &n), 0, ERROR_INVALID_PARAMETER);
     FAILS(AddFontMemResourceEx(&lf, sizeof lf, NULL, NULL), 0, ERROR_INVALID_PARAMETER);
     check("AddFontMemResourceEx of no font", !AddFontMemResourceEx(&lf, sizeof lf, NULL, &n));
     check("GetGlyphIndicesA of a negative count", GetGlyphIndicesA(dc, "A", -1, &g, 0) == GDI_ERROR);
-    check("PolyTextOutW on no DC", !PolyTextOutW(NULL, NULL, 0));
+    check("PolyTextOutW of no texts on no DC", PolyTextOutW(NULL, NULL, 0)); // r2
     POLYTEXTW none = {0};
     FAILS(PolyTextOutW(dc, &none, -1), 0, ERROR_INVALID_PARAMETER);
     HeapFree(GetProcessHeap(), 0, got);
@@ -483,12 +543,11 @@ static void mapping(void) {
     check("ModifyWorldTransform, mode 4", ModifyWorldTransform(dc, &twice, 4));
     ModifyWorldTransform(dc, NULL, MWT_IDENTITY);
     SetGraphicsMode(dc, GM_COMPATIBLE);
-    // The errors: inferred.
     FAILS(ModifyWorldTransform(NULL, &twice, MWT_IDENTITY), 0, ERROR_INVALID_HANDLE);
     FAILS(GetWorldTransform(NULL, &x), 0, NOTHING);
     FAILS(get(dc, 0x999, &x), 0, NOTHING); // r1
     FAILS(get(NULL, 0x203, &x), 0, NOTHING); // r1
-    FAILS(LPtoDP(NULL, &p, 1), 0, ERROR_INVALID_HANDLE);
+    UNHEARD(LPtoDP(NULL, &p, 1), 0);
 }
 
 static BOOL near_to(float a, float b) {
@@ -561,7 +620,7 @@ static void text(void) {
     SetMapMode(dc, MM_TEXT);
     DeleteObject(SelectObject(dc, upright));
     check("GetCharABCWidthsFloatA", GetCharABCWidthsFloatA(dc, 'A', 'A', abc) && near_to(abc[0].abcfB, 7));
-    // In no header: GetCharABCWidthsI's arguments (inferred). The space has the box
+    // In no header: GetCharABCWidthsI's arguments. The space has the box
     // of one pixel that GetCharABCWidths gives it.
     BOOL(WINAPI * float_i)(HDC, UINT, UINT, WORD *, ABCFLOAT *) =
         (void *)GetProcAddress(GetModuleHandleA("gdi32"), "GetCharABCWidthsFloatI");
@@ -578,11 +637,10 @@ static void text(void) {
     FAILS(GetTextExtentPoint32W(dc, L"A", 1, NULL), 0, 0);
     FAILS(SetTextJustification(NULL, 1, 1), 0, NOTHING);
     check("GetCharWidthI past the last glyph is glyph 0's width", GetCharWidthI(dc, past, 1, NULL, v) && v[0] == 8);
-    // Inferred.
-    FAILS(GetTextExtentPointI(NULL, g, 3, &s), 0, ERROR_INVALID_HANDLE);
-    FAILS(GetTextExtentPointI(dc, g, -1, &s), 0, ERROR_INVALID_PARAMETER);
+    UNHEARD(GetTextExtentPointI(NULL, g, 3, &s), 0);
+    UNHEARD(GetTextExtentPointI(dc, g, -1, &s), 0);
     check("GetTextExtentPointI past the last glyph", GetTextExtentPointI(dc, &past, 1, &s) && s.cx == 8);
-    FAILS(SetTextCharacterExtra(NULL, 1), (int)0x80000000, ERROR_INVALID_HANDLE);
+    UNHEARD(SetTextCharacterExtra(NULL, 1), (int)0x80000000);
     // r1: the ends of characters that do not fit are left as they were.
     SetTextCharacterExtra(dc, 2);
     dx[2] = -1;
@@ -616,7 +674,7 @@ static void text(void) {
         check("SetTextJustification, the next text gets the same", alike && width(L"B B") == just[i].one);
     }
     SetTextJustification(dc, 5, 2);
-    check("justified glyphs (inferred)", GetTextExtentPointI(dc, g, 3, &s) && s.cx == 26 + 3);
+    check("justified glyphs", GetTextExtentPointI(dc, g, 3, &s) && s.cx == 26 + 3);
     SetTextJustification(dc, 0, 0);
     check("the extent of no text", GetTextExtentPoint32W(dc, L"", 0, &s) && !s.cx && !s.cy); // r1
     // r1: in OPAQUE mode the text's box comes first, and each figure of a
@@ -630,22 +688,31 @@ static void text(void) {
     check("a path of a curve",
           path_of(L"B", 0, NULL, NULL, p, t) == 8 && p[0].x == 2 && p[0].y == 16 && t[1] == PT_BEZIERTO &&
               p[1].x == 2 && p[1].y == 9 && p[2].x == 3 && p[2].y == 6 && p[3].x == 6 && p[3].y == 6);
-    // r1: ETO_OPAQUE's rectangle is a figure, ETO_CLIPPED leaves nothing.
+    // r1: ETO_OPAQUE's rectangle is a figure, ETO_CLIPPED leaves nothing in the
+    // path. (r2: the call fails then, or draws the text at once: open.)
     RECT r = {0, 0, 60, 30};
     check("a path takes the opaque rectangle",
           path_of(L"A", ETO_OPAQUE, &r, NULL, p, t) == 9 && !p[0].x && p[2].x == 60 && p[2].y == 30 && p[6].x == 10);
-    check("a path takes no clipped text", path_of(L"A", ETO_CLIPPED, &r, NULL, p, t) == 0);
+    path_of(L"A", ETO_CLIPPED, &r, NULL, p, t);
+    check("a path takes no clipped text", GetPath(dc, p, t, 64) == 0);
     SetTextAlign(dc, TA_RIGHT | TA_BASELINE);
     check("a path of aligned text", path_of(L"A", 0, NULL, NULL, p, t) == 5 && p[0].x == 1 - 11 + 2 && p[0].y == 2);
     SetTextAlign(dc, TA_LEFT | TA_TOP);
     SetMapMode(dc, MM_ANISOTROPIC);
     SetWindowExtEx(dc, 1, 1, NULL);
     SetViewportExtEx(dc, 4, 2, NULL);
-    check("a path in logical units", path_of(L"A", 0, NULL, NULL, p, t) == 5 && p[0].x == 1 + 2 && p[2].x == 1 + 9 &&
-                                         p[0].y == 2 + 14 && p[1].y == 2 + 4);
-    check("widths in logical units", GetCharWidth32W(dc, 'A', 'A', v) && v[0] == 11 &&
-                                         GetCharWidthFloatW(dc, 'A', 'A', f) && near_to(f[0], 11 / 16.0f) &&
-                                         GetTextExtentPoint32W(dc, L"AA", 2, &s) && s.cx == 22 && s.cy == 18);
+    // r2 refuted widths that follow the horizontal unit. Learn, SetGraphicsMode:
+    // in GM_COMPATIBLE only the height is scaled, and here a unit of the font's
+    // is two pixels each way, half a unit along the text.
+    check("a path in logical units", path_of(L"A", 0, NULL, NULL, p, t) == 5 && p[0].x == 1 + 1 && p[2].x >= 5 &&
+                                         p[2].x <= 6 && p[0].y == 2 + 14 && p[1].y == 2 + 4);
+    check("widths in logical units", GetCharWidth32W(dc, 'A', 'A', v) && v[0] >= 5 && v[0] <= 6 &&
+                                         GetCharWidthFloatW(dc, 'A', 'A', f) && near_to(f[0], 5.5f / 16) &&
+                                         GetTextExtentPoint32W(dc, L"AA", 2, &s) && s.cx == 11 && s.cy == 18);
+    SetGraphicsMode(dc, GM_ADVANCED);
+    check("widths in GM_ADVANCED", GetCharWidth32W(dc, 'A', 'A', v) && v[0] == 11 &&
+                                       GetTextExtentPoint32W(dc, L"AA", 2, &s) && s.cx == 22 && s.cy == 18);
+    SetGraphicsMode(dc, GM_COMPATIBLE);
     SetMapMode(dc, MM_TEXT);
     SetBkMode(dc, OPAQUE);
     DeleteObject(SelectObject(dc, font("Minwine Kern", 400)));
@@ -655,13 +722,20 @@ static void text(void) {
     check("GetKerningPairsW without an array", GetKerningPairsW(dc, 0, NULL) == 4 && GetKerningPairsA(dc, 0, NULL) == 3);
     FAILS(GetKerningPairsW(dc, 0, pairs), 0, ERROR_INVALID_PARAMETER);
     check("GetKerningPairsW into three", GetKerningPairsW(dc, 3, pairs) == 3 && pairs[0].wFirst == ' ' && pairs[2].wSecond == 0x416);
-    FAILS(GetKerningPairsW(NULL, 0, NULL), 0, ERROR_INVALID_HANDLE);
+    UNHEARD(GetKerningPairsW(NULL, 0, NULL), 0);
+    // Run 52106714478: 8 pixels high at 0.4, 6 above the baseline and 2 below.
+    const XFORM small = {0.4f, 0, 0, 0.4f, 0, 0};
+    SetGraphicsMode(dc, GM_ADVANCED);
+    SetWorldTransform(dc, &small);
+    check("the extent of small text", GetTextExtentPoint32W(dc, L"BB", 2, &s) && s.cx == 20 && s.cy == 20);
+    ModifyWorldTransform(dc, NULL, MWT_IDENTITY);
+    SetGraphicsMode(dc, GM_COMPATIBLE);
     RemoveFontResourceExA("minwine-kern.ttf", FR_PRIVATE, 0);
     RemoveFontResourceExA("minwine-test.ttf", FR_PRIVATE, 0);
     DeleteObject(SelectObject(dc, was));
 }
 
-/// Values for a second native run: nothing here is checked.
+/// r2 shows 25,-8 on the way back, though the arithmetic is exact: open.
 static void open_questions(void) {
     // m11_b_p10_objects' mapping, whose DPtoLP does not give the point back in
     // r1, though the arithmetic is exact.
@@ -679,18 +753,14 @@ static void open_questions(void) {
     DPtoLP(dc, &p, 1);
     printf(" and %ld,%ld again\n", p.x, p.y);
     RestoreDC(dc, saved);
-    calls = 0;
-    int n = EnumObjects(dc, OBJ_PEN, one_object, 5);
-    printf("EnumObjects: %d, %d pens", n, calls);
-    calls = 0;
-    EnumObjects(dc, OBJ_BRUSH, one_object, 5);
-    printf(", %d brushes\n", calls);
 }
 
 int main(void) {
     // A run that ends early shows how far it came.
     setvbuf(stdout, NULL, _IONBF, 0);
     start();
+    // First: a DC that has had a world transform keeps the edges.
+    edges();
     mapping();
     text();
     handles();

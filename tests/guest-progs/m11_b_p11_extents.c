@@ -5,6 +5,12 @@
 // drawing far beyond its surface costs what the surface holds, a recorded one
 // costs what it has points, and a bitmap's size in a metafile is not believed.
 // Each drawing gives the pixels of the same one that ends just past the edge.
+//
+// On Windows (run 52106714478) FillRect, DrawFocusRect and ETO_OPAQUE do, and so
+// do the large recorded drawings. A blit whose far edge has no 32-bit number, a
+// Rectangle of 2 billion, a stretch by such a size and a pen as wide do not:
+// that they fail or draw nothing there is not told apart, and that minwine draws
+// them is its own answer (D1418).
 #include "m11_b_p11.h"
 #include <stddef.h>
 
@@ -107,6 +113,7 @@ static void recorded(void) {
     GetEnhMetaFileHeader(m, sizeof h, &h);
     RECTL b = h.rclBounds;
     // The polygon's largest points, the ellipse's left and the pen's half width.
+    // FAILED on Windows: which bounds it has is open.
     check("their bounds", b.left <= -900000 && b.left >= -900060 && b.top <= -10 && b.top >= -60 && b.right >= 1000000 &&
                               b.right <= 1000060 && b.bottom >= 999900 && b.bottom <= 1000000);
     Canvas c = canvas();
@@ -210,8 +217,10 @@ static void coded(void) {
             ReleaseDC(NULL, s);
             char line[60];
             snprintf(line, sizeof line, "%s, %lu bytes said", wmf ? "WMF" : "EMF", sizes[i]);
-            // The first is what the record has.
-            check(line, e && size && windows && size < n + 600 && (wmf || whole == (i == 0)));
+            // The first is what the record has. On Windows (run 52106714478) an
+            // EMF with one of the next four plays or is no metafile; it is not
+            // drawn here.
+            check(line, e && size && windows && size < n + 4000 && (wmf || whole == (i == 0)));
             DeleteEnhMetaFile(again);
             DeleteEnhMetaFile(e);
         }
@@ -235,7 +244,8 @@ static int CALLBACK deletes_wmf(HDC dc, HANDLETABLE *t, METARECORD *r, int n, LP
     return 1;
 }
 
-/// A procedure deletes the metafile it is shown: the records go on (inferred).
+/// A procedure deletes the metafile it is shown: the records go on. For a WMF
+/// so on Windows, for an EMF not, or it is not deleted (run 52106714478): open.
 static void deleted(void) {
     enum { N = 30000 };
     HDC e = CreateEnhMetaFileW(NULL, NULL, NULL, NULL), w = CreateMetaFileW(NULL);

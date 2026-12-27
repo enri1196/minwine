@@ -486,6 +486,10 @@ fn values_bounds_and_adjustments_are_kept() {
     g.pat_blt(dc, &m, &NoFrames, 0, 0, 8, 8, rop::BLACKNESS).unwrap();
     assert_eq!(g.get_bounds(dc, dcb::RESET), Ok((Rect::new(0, 0, 8, 5), dcb::SET)));
     assert_eq!(g.get_bounds(dc, 0).unwrap().1, dcb::RESET);
+    // Once reset, there is no 0, 0 in it (run 52106714478).
+    let far = Rect::new(3, 4, 8, 9);
+    assert_eq!(g.set_bounds(dc, Some(far), dcb::ACCUMULATE), Ok(dcb::DISABLE | dcb::RESET));
+    assert_eq!(g.get_bounds(dc, dcb::RESET), Ok((far, dcb::SET)));
     assert_eq!(g.set_bounds(dc, None, dcb::ENABLE | dcb::DISABLE), Err(err::INVALID_PARAMETER));
     assert_eq!(g.get_bounds(0x1234, 0), Err(err::INVALID_HANDLE));
     assert_eq!(g.set_bounds(0x1234, None, 0), Err(err::INVALID_HANDLE));

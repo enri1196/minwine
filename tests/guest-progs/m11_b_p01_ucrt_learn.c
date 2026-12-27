@@ -100,24 +100,27 @@ static void convert(void) {
     check("c16.lone_low_errno", *p__errno(), 42);
     check("c16.after", p_c16rtomb(b, 'B', &s), 1);
     check("c16.null", p_c16rtomb(NULL, 'B', &s), 1);
-    // A NULL buffer stands for a null character, which ends the state.
+    // A NULL buffer stands for a null character, which is no second half: Learn
+    // has it end the state, Windows refuses it (run 52106714478).
     check("c16.pending", p_c16rtomb(b, 0xd83d, &s), 0);
     *p__errno() = 0;
-    check("c16.pending_null", p_c16rtomb(NULL, 'B', &s), 1);
-    check("c16.pending_null_errno", *p__errno(), 0);
+    check("c16.pending_null", (int)p_c16rtomb(NULL, 'B', &s), -1);
+    check("c16.pending_null_errno", *p__errno(), 42);
     check("c16.pending_gone", p_c16rtomb(b, 'B', &s), 1);
     p_c16rtomb(b, 0xd83d, &s);
     FILL(b);
-    check("c16.pending_nul_character", p_c16rtomb(b, 0, &s), 1);
-    text("c16.pending_nul_character_text", bytes(b, 2), "\\00#");
+    check("c16.pending_nul_character", (int)p_c16rtomb(b, 0, &s), -1);
+    text("c16.pending_nul_character_text", bytes(b, 2), "##");
     check("c16.pending_nul_gone", p_c16rtomb(b, 'B', &s), 1);
-    check("c32.two", p_c32rtomb(b, 0xe9, NULL), 2);
-    check("c32.four", p_c32rtomb(b, 0x1f600, NULL), 4);
+    // Without a state c32rtomb ended the process there: what follows has not run
+    // on Windows.
+    check("c32.two", p_c32rtomb(b, 0xe9, &s), 2);
+    check("c32.four", p_c32rtomb(b, 0x1f600, &s), 4);
     text("c32.four_text", bytes(b, 4), "\\f0\\9f\\98\\80");
     *p__errno() = 0;
-    check("c32.surrogate", (int)p_c32rtomb(b, 0xd800, NULL), -1);
+    check("c32.surrogate", (int)p_c32rtomb(b, 0xd800, &s), -1);
     check("c32.surrogate_errno", *p__errno(), 42);
-    check("c32.too_large", (int)p_c32rtomb(b, 0x110000, NULL), -1);
+    check("c32.too_large", (int)p_c32rtomb(b, 0x110000, &s), -1);
 }
 
 static void texts(void) {

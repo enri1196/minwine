@@ -21,9 +21,10 @@ unc-server: ok
 unc-share: ok
 icon: ok
 icon-none: ok
-suffix: ok
+suffix-none: ok
+observe suffix: 1
+observe suffix case: 1
 build: ok
-build-bad: ok
 undecorate: ok
 pretty-mixed: ok
 ex: ok

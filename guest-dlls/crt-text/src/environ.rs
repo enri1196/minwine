@@ -452,7 +452,9 @@ pub fn wgetenv_in(st: impl Runtime, name: u64) -> u64 {
     getenv_impl(st, name, true)
 }
 
-fn getenv_s_impl(st: impl Runtime, required: u64, buffer: u64, size: u64, name: u64, wide: bool) -> i32 {
+/// msvcrt returns `ERANGE` for a buffer too small without setting `errno`, which
+/// its wide form showed (native run 52106714478, D1418).
+fn getenv_s_impl<R: Runtime>(st: R, required: u64, buffer: u64, size: u64, name: u64, wide: bool) -> i32 {
     if required == 0 || name == 0 || (buffer == 0 && size != 0) {
         return invalid::fail_in(st, EINVAL);
     }
@@ -471,7 +473,9 @@ fn getenv_s_impl(st: impl Runtime, required: u64, buffer: u64, size: u64, name: 
         return 0;
     }
     if size < need {
-        errno::set_in(st, ERANGE);
+        if !R::LEGACY {
+            errno::set_in(st, ERANGE);
+        }
         return ERANGE;
     }
     ptr::copy(buffer, v, need * unit);

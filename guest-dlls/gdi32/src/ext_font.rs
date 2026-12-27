@@ -3,7 +3,7 @@
 //! the ANSI forms of the text functions. The ANSI forms convert with the process's ANSI code page.
 
 use crate::call;
-use crate::dc::{GDI_ERROR, state};
+use crate::dc::{GDI_ERROR, NOTHING, quiet, unheard};
 use crate::font::{self, NtPath};
 use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, GuestPtr, GuestSlice};
@@ -119,13 +119,13 @@ pub extern "system" fn GetFontData(hdc: SPtr, table: u32, offset: u32, buffer: P
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFontUnicodeRanges(hdc: SPtr, out: Ptr) -> u32 {
-    call(op::GDI_TEXT, &[t::UNICODE_RANGES, wide_s(hdc), wide(out)]) as u32
+    unheard(|| call(op::GDI_TEXT, &[t::UNICODE_RANGES, wide_s(hdc), wide(out)])) as u32
 }
 
 /// `int GetTextFaceW(HDC, int c, LPWSTR)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetTextFaceW(hdc: SPtr, count: i32, name: Ptr) -> i32 {
-    call(op::GDI_TEXT, &[t::FACE, wide_s(hdc), wide(name), crate::s(count)]) as i32
+    unheard(|| call(op::GDI_TEXT, &[t::FACE, wide_s(hdc), wide(name), crate::s(count)])) as i32
 }
 
 #[unsafe(no_mangle)]
@@ -161,7 +161,7 @@ pub extern "system" fn GetTextFaceA(hdc: SPtr, count: i32, name: Ptr) -> i32 {
 /// character set of the DC's font; DEFAULT_CHARSET on failure (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetTextCharsetInfo(hdc: SPtr, signature: Ptr, _flags: u32) -> i32 {
-    text_ok(&[t::CHARSET, wide_s(hdc), wide(signature)]).map_or(DEFAULT_CHARSET, |v| v as i32)
+    quiet(NOTHING, || text_ok(&[t::CHARSET, wide_s(hdc), wide(signature)])).map_or(DEFAULT_CHARSET, |v| v as i32)
 }
 
 #[unsafe(no_mangle)]
@@ -174,7 +174,7 @@ pub extern "system" fn GetTextCharset(hdc: SPtr) -> i32 {
 /// device's aspect ratio, and there are only scalable fonts.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetMapperFlags(hdc: SPtr, flags: u32) -> u32 {
-    crate::ext::value(hdc, x::VALUE_MAPPER, Some(flags)).unwrap_or(GDI_ERROR)
+    unheard(|| crate::ext::value(hdc, x::VALUE_MAPPER, Some(flags))).unwrap_or(GDI_ERROR)
 }
 
 // ------------------------------------------------------------ widths
@@ -309,11 +309,17 @@ pub extern "system" fn GetTextExtentExPointI(
     dx: Ptr,
     size: Ptr,
 ) -> u32 {
-    if count < 0 || wide(size) == 0 {
+    if count < 0 {
+        // Without an error (inferred: run 52106714478 refutes
+        // ERROR_INVALID_PARAMETER).
+        return 0;
+    }
+    if wide(size) == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
     let args = [wide_s(hdc), wide(glyphs), count as u64, crate::s(max), wide(fit), wide(dx), wide(size)];
-    call(op::GDI_TEXT, &[t::EXTENT_GLYPHS, args[0], args[1], args[2], args[3], args[4], args[5], args[6]]) as u32
+    let all = [t::EXTENT_GLYPHS, args[0], args[1], args[2], args[3], args[4], args[5], args[6]];
+    unheard(|| call(op::GDI_TEXT, &all)) as u32
 }
 
 #[unsafe(no_mangle)]
@@ -329,7 +335,7 @@ pub extern "system" fn GetTextExtentPointI(hdc: SPtr, glyphs: Ptr, count: i32, s
 /// 51923981536, D1404).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetKerningPairsW(hdc: SPtr, count: u32, pairs: Ptr) -> u32 {
-    call(op::GDI_TEXT, &[t::KERNING, wide_s(hdc), u64::from(count), wide(pairs)]) as u32
+    unheard(|| call(op::GDI_TEXT, &[t::KERNING, wide_s(hdc), u64::from(count), wide(pairs)])) as u32
 }
 
 /// The byte of the ANSI code page that is the UTF-16 unit `c`.
@@ -387,7 +393,7 @@ const NO_EXTRA: u32 = 0x8000_0000;
 /// `int SetTextCharacterExtra(HDC, int)`: the space before the call.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetTextCharacterExtra(hdc: SPtr, extra: i32) -> i32 {
-    crate::ext::value(hdc, x::VALUE_CHAR_EXTRA, Some(extra as u32)).unwrap_or(NO_EXTRA) as i32
+    unheard(|| crate::ext::value(hdc, x::VALUE_CHAR_EXTRA, Some(extra as u32))).unwrap_or(NO_EXTRA) as i32
 }
 
 #[unsafe(no_mangle)]
@@ -457,11 +463,9 @@ pub extern "system" fn EnumFontFamiliesExA(_hdc: SPtr, lf: Ptr, proc: Ptr, lpara
     text::enum_a(ptr::addr_of(&mut face), Some(charset), wide(proc), wide_s(lparam))
 }
 
-/// The strings of PolyTextOut, drawn one after the other until one fails.
-fn poly_text(hdc: SPtr, texts: Ptr, n: i32, out: impl Fn(&PolyText, Ptr) -> u32) -> u32 {
-    if state(wide_s(hdc), 0, None).is_none() {
-        return 0;
-    }
+/// The strings of PolyTextOut, drawn one after the other until one fails:
+/// none at all are drawn on no DC, too (run 52106714478).
+fn poly_text(texts: Ptr, n: i32, out: impl Fn(&PolyText, Ptr) -> u32) -> u32 {
     if n < 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
@@ -477,10 +481,10 @@ fn poly_text(hdc: SPtr, texts: Ptr, n: i32, out: impl Fn(&PolyText, Ptr) -> u32)
 
 #[unsafe(no_mangle)]
 pub extern "system" fn PolyTextOutW(hdc: SPtr, texts: Ptr, n: i32) -> u32 {
-    poly_text(hdc, texts, n, |p, rect| text::ExtTextOutW(hdc, p.x, p.y, p.flags, rect, p.string, p.n, p.dx))
+    poly_text(texts, n, |p, rect| text::ExtTextOutW(hdc, p.x, p.y, p.flags, rect, p.string, p.n, p.dx))
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn PolyTextOutA(hdc: SPtr, texts: Ptr, n: i32) -> u32 {
-    poly_text(hdc, texts, n, |p, rect| text::ExtTextOutA(hdc, p.x, p.y, p.flags, rect, p.string, p.n, p.dx))
+    poly_text(texts, n, |p, rect| text::ExtTextOutA(hdc, p.x, p.y, p.flags, rect, p.string, p.n, p.dx))
 }

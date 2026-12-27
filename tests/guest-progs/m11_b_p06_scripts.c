@@ -65,6 +65,8 @@ static void versions(void) {
     FN(BOOL, IsNLSDefinedString, DWORD, DWORD, Version *, LPCWSTR, INT);
     Version v = {32}, old = {12, 0, 0, 0xcccccccc}, bad = {20};
     check("version", GetNLSVersionEx(COMPARE_STRING, L"en-US", &v) && v.size == 32 && v.version && v.defined == v.version);
+    // Windows 10.0.26100's is 0x60502 (run 52106714478). minwine's is its own on
+    // purpose: its tables of sort weights are not that version's.
     observe("version", v.version);
     observe("effective", v.effective);
     check("version-old", GetNLSVersion(COMPARE_STRING, 0x409, &old) && old.version == v.version && old.effective == 0xcccccccc);

@@ -43,8 +43,8 @@
     X(int, __isascii, (int)) X(int, __toascii, (int)) X(int, __iscsym, (int)) X(int, __iscsymf, (int)) \
     X(int, _chvalidator, (int, int)) X(int, _chvalidator_l, (void *, int, int)) \
     X(size_t, __strncnt, (const char *, size_t)) X(size_t, __wcsncnt, (const wchar_t *, size_t)) \
-    X(int, __crtLCMapStringW, (LCID, DWORD, const wchar_t *, int, wchar_t *, int)) \
-    X(void, _freea, (void *)) X(void *, malloc, (size_t)) X(size_t, _msize, (void *))
+    X(int, __crtLCMapStringW, (const wchar_t *, DWORD, const wchar_t *, int, wchar_t *, int)) \
+    X(void, _freea, (void *)) X(intptr_t, _get_heap_handle, (void)) X(void *, malloc, (size_t)) X(size_t, _msize, (void *))
 #include <windows.h>
 #include <errno.h>
 #include <locale.h>
@@ -72,7 +72,8 @@ static int agrees(const unsigned short *table) {
 static void tables(void) {
     const unsigned short *ctype = data("_ctype"), **pctype = data("_pctype");
     const unsigned short *wctype_ = data("_wctype"), **pwctype = data("_pwctype");
-    yes("table.pctype-is-ctype", *pctype == ctype + 1 && p___pctype_func() == *pctype);
+    // Not both on Windows (run 52106714478), which does not show which.
+    printf("observe table.pctype: %d %d\n", *pctype == ctype + 1, p___pctype_func() == *pctype);
     yes("table.pwctype-is-wctype", *pwctype == wctype_ + 1 && p___pwctype_func() == *pwctype);
     check("table.eof", ctype[0] | wctype_[0], 0);
     // _UPPER and _HEX; <ctype.h> does not say whether the bit 0x100 of _ALPHA comes too.
@@ -91,7 +92,7 @@ static void names(void) {
     unsigned long *handle = data("__lc_handle");
     unsigned *codepage = data("__lc_codepage"), *collate = data("__lc_collate_cp");
     const unsigned short **pctype = data("_pctype");
-    yes("names.function", p____lc_handle_func() == handle);
+    printf("observe names.function: %d\n", p____lc_handle_func() == handle); // 0 on Windows (run 52106714478)
     check("names.c", handle[1] | handle[2] | handle[3] | handle[4] | handle[5], 0);
     check("names.c.codepage", *codepage, 0);
     check("names.c.collate", *collate, 0);
@@ -204,7 +205,7 @@ static void digits(void) {
     check("digits.gcvt_s", p__gcvt_s(b, sizeof b, 0.5, 4), 0);
     text("digits.gcvt_s.text", b, "0.5");
     ERR("digits.gcvt_s-null", p__gcvt_s(0, 5, 0.5, 4), EINVAL, EINVAL);
-    ERR("digits.gcvt_s-digits", p__gcvt_s(b, 4, 0.5, 4), EINVAL, EINVAL);
+    ERR("digits.gcvt_s-digits", p__gcvt_s(b, 4, 0.5, 4), ERANGE, ERANGE); // run 52106714478
 }
 
 static void conversions(void) {
@@ -215,8 +216,11 @@ static void conversions(void) {
     check("wctomb.s.n", n, 1);
     check("wctomb.s.byte", b[0], 'q');
     check("wctomb.s-query", p_wctomb_s(&n, 0, 0, L'q'), 0);
-    check("wctomb.s-query.n", n, 0); // no state-dependent encoding (Learn)
-    ERR("wctomb.s-null", p_wctomb_s(&n, 0, 4, L'q'), EINVAL, EINVAL);
+    // The other way round than Learn: a size asks for the state, its absence for
+    // the length (run 52106714478); the 0 in n is inferred.
+    check("wctomb.s-query.n", n, 1);
+    ERR("wctomb.s-null", p_wctomb_s(&n, 0, 4, L'q'), 0, 0);
+    printf("observe wctomb.s-null.n: %d\n", n);
     ERR("wctomb.s-none", p_wctomb_s(&n, b, sizeof b, 0x3042), EILSEQ, EILSEQ);
     check("wctomb.l", p__wctomb_l(b, L'w', 0), 1);
     check("wctomb.l.byte", b[0], 'w');
@@ -237,7 +241,7 @@ static void messages(void) {
     wide("text.no-prefix", p___wcserror(0), L"No such file or directory\n");
     *p__errno() = EACCES;
     check("text.s", p___wcserror_s(w, 64, L"w"), 0);
-    wide("text.s.text", w, L"w: Permission denied\n");
+    wide("text.s.text", w, L"w: Permission denied"); // no newline (run 52106714478)
     ERR("text.s-null", p___wcserror_s(0, 64, L"w"), EINVAL, EINVAL);
     check("text.count", *count, 43);
     int same = 1;
@@ -268,13 +272,16 @@ static void counts(void) {
 static void map(void) {
     wchar_t w[16];
     FILL(w);
-    // Learn: cchSrc counts characters, or is -1 for a string with its end.
-    check("map.upper", p___crtLCMapStringW(0x409, LCMAP_UPPERCASE, L"abc def", 7, w, 16), 7);
+    // Learn's LCID ended the program on Windows (run 52106714478), so the first
+    // argument is taken for a locale's name (inferred, D1418); nothing from here on
+    // is confirmed. cchSrc counts characters, or is -1 for a string with its end.
+    const wchar_t *us = L"en-US";
+    check("map.upper", p___crtLCMapStringW(us, LCMAP_UPPERCASE, L"abc def", 7, w, 16), 7);
     wide("map.upper.text", (w[7] = 0, w), L"ABC DEF");
-    check("map.lower", p___crtLCMapStringW(0x409, LCMAP_LOWERCASE, L"ABC", -1, w, 16), 4);
+    check("map.lower", p___crtLCMapStringW(us, LCMAP_LOWERCASE, L"ABC", -1, w, 16), 4);
     wide("map.lower.text", w, L"abc");
-    check("map.measure", p___crtLCMapStringW(0x409, LCMAP_LOWERCASE, L"ABC", 3, 0, 0), 3);
-    check("map.short", p___crtLCMapStringW(0x409, LCMAP_LOWERCASE, L"ABC", 3, w, 2), 0);
+    check("map.measure", p___crtLCMapStringW(us, LCMAP_LOWERCASE, L"ABC", 3, 0, 0), 3);
+    check("map.short", p___crtLCMapStringW(us, LCMAP_LOWERCASE, L"ABC", 3, w, 2), 0);
 }
 
 // The blocks <malloc.h>'s _malloca makes: a marker, room for two pointers, then
@@ -288,7 +295,7 @@ static void freea(void) {
     char *heap = p_malloc(5000);
     *(unsigned *)heap = 0xDDDD;
     p__freea(heap + room);
-    yes("freea.heap", !HeapValidate(GetProcessHeap(), 0, heap));
+    yes("freea.heap", !HeapValidate((HANDLE)p__get_heap_handle(), 0, heap));
     p__freea(0);
     yes("freea.null", 1);
 }

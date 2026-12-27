@@ -971,12 +971,15 @@ fn user_format(user: &User, money: bool) -> Caller {
     }
 }
 
-/// Read a caller's NUMBERFMTW/CURRENCYFMTW head; a NULL, empty or longer
-/// than 3 units separator is `None` (run 48995863837).
+/// Read a caller's NUMBERFMTW/CURRENCYFMTW head; a NULL separator, one longer
+/// than 3 units and an empty decimal one are `None` (run 48995863837, whose
+/// empty separators were both). An empty thousand separator alone is not
+/// refused as a bad parameter (run 52106714478); that the digits are then
+/// written together is inferred.
 fn caller_format(fmt: u64) -> Option<Caller> {
     let f = GuestPtr::<NumberFmtW>::new(fmt).read();
     let decimal = short_string::<3>(nt_types::wide(f.decimal_sep), 1)?;
-    let thousand = short_string::<3>(nt_types::wide(f.thousand_sep), 1)?;
+    let thousand = short_string::<3>(nt_types::wide(f.thousand_sep), 0)?;
     Some(Caller {
         digits: f.num_digits,
         leading_zero: f.leading_zero,

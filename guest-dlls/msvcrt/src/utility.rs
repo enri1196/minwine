@@ -18,7 +18,7 @@ use guest_common::field;
 use guest_common::ptr;
 
 use crate::errno::{self, Ptd, RandState};
-use crate::imports::{QueryPerformanceCounter, QueryPerformanceFrequency};
+use crate::imports::{QueryPerformanceCounter, QueryPerformanceFrequency, RaiseException};
 use crate::text::{Msvcrt, Vc};
 
 // ------------------------------------------------------------- rand
@@ -131,10 +131,16 @@ pub extern "C" fn abort() -> ! {
     crate::exit::_exit(3)
 }
 
+const STATUS_NOT_IMPLEMENTED: u32 = 0xc000_0002;
+const EXCEPTION_NONCONTINUABLE: u32 = 1;
+
 /// `int _purecall(void)`: a pure virtual function was called (Learn,
-/// "_purecall"): the program ends as `abort` ends it.
+/// "_purecall"). The program ends with `STATUS_NOT_IMPLEMENTED` (native run
+/// 52106714478, both widths); that it is an exception nobody handles is inferred
+/// (D1418).
 #[unsafe(no_mangle)]
 pub extern "C" fn _purecall() -> i32 {
+    RaiseException(STATUS_NOT_IMPLEMENTED, EXCEPTION_NONCONTINUABLE, 0, 0);
     abort()
 }
 

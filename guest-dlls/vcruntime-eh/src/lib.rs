@@ -33,6 +33,9 @@ pub trait Runtime: 'static {
     fn block() -> u64;
     /// `terminate()`.
     fn terminate() -> !;
+    /// A `throw;` with nothing to throw again goes on to the next frame, unhandled in
+    /// the end, instead of to `terminate` (msvcrt; native run 52106714478, D1418).
+    const EMPTY_THROW_PASSES: bool = false;
     /// The calling thread's `_set_se_translator` function, 0 for none: only
     /// ucrtbase exports it (D1271).
     fn se_translator() -> u64 {

@@ -1,4 +1,5 @@
 // level: crt
+// cflags: -fms-extensions
 //
 // M11 (D1349): the sentry of msvcp140's stream functions, on stream buffers
 // whose _Lock, _Unlock, sync and overflow are this program's own and count
@@ -12,8 +13,11 @@
 //
 // The rules are the header's (__msvc_ostream.hpp and istream of Microsoft's
 // STL): `sentry` unlocks in its base's destructor, which an exception runs;
-// _Osfx is noexcept; setstate comes before the sentry's destructor. No native
-// run yet.
+// _Osfx is noexcept; setstate comes before the sentry's destructor. An exception
+// is handled outside of the call, so what the header does in a
+// destructor or a catch block of its own has run. Native run 52106714478 confirmed
+// what this program checked then, but for these: it ended the thread at the throw,
+// before any of that (D1418).
 //
 // m11_wow64_msvcp_sentry.c builds it for x86 (D1176).
 #include <windows.h>
@@ -130,29 +134,59 @@ static int state(Stream *s) { return (int)((Fn1)need("?rdstate@ios_base@std@@QEB
 
 // ----------------------------------------------- what a call does and throws
 
-static DWORD watched;
 static int threw;
 static char type[64];
 
-/// A C++ exception ends the thread of the call, as nothing here catches it.
-static LONG CALLBACK veh(EXCEPTION_POINTERS *e) {
+/// The type of a C++ exception that left the function.
+static LONG thrown(EXCEPTION_POINTERS *e) {
     EXCEPTION_RECORD *r = e->ExceptionRecord;
-    if (GetCurrentThreadId() != watched || r->ExceptionCode != 0xE06D7363 || r->NumberParameters != CXX_PARAMETERS)
-        return EXCEPTION_CONTINUE_SEARCH;
+    if (r->ExceptionCode != 0xE06D7363 || r->NumberParameters != CXX_PARAMETERS) return EXCEPTION_CONTINUE_SEARCH;
     threw = 1;
     snprintf(type, sizeof type, "%s", thrown_type_name(r->ExceptionInformation[2], r->ExceptionInformation[3]));
-    leave_thread(e->ContextRecord);
-    return EXCEPTION_CONTINUE_EXECUTION;
+    return EXCEPTION_EXECUTE_HANDLER;
 }
 
 static const char *call_name;
 static void *call_this;
 static u64 call_arg;
 
+#ifdef _WIN64
+static void guarded(Fn2 call) {
+    __try {
+        call(call_this, call_arg);
+    } __except (thrown(GetExceptionInformation())) {
+    }
+}
+#else
+/// The same with a registration of our own: clang has no __try for x86 here.
+typedef struct Registration {
+    struct Registration *next;
+    void *handler;
+    void *place[5];
+} Registration;
+
+static int __cdecl on_exception(EXCEPTION_RECORD *r, Registration *frame, CONTEXT *c, void *d) {
+    (void)d;
+    EXCEPTION_POINTERS p = {r, c};
+    if (r->ExceptionFlags & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND)) return ExceptionContinueSearch;
+    if (thrown(&p) != EXCEPTION_EXECUTE_HANDLER) return ExceptionContinueSearch;
+    RtlUnwind(frame, NULL, r, NULL);
+    __builtin_longjmp(frame->place, 1);
+}
+
+static __attribute__((noinline)) void guarded(Fn2 call) {
+    Registration here = {.next = (Registration *)__readfsdword(0), .handler = (void *)on_exception};
+    if (!__builtin_setjmp(here.place)) {
+        __writefsdword(0, (DWORD)&here);
+        call(call_this, call_arg);
+    }
+    __writefsdword(0, (DWORD)here.next);
+}
+#endif
+
 static DWORD WINAPI call_thread(void *unused) {
     (void)unused;
-    watched = GetCurrentThreadId();
-    ((Fn2)need(call_name))(call_this, call_arg);
+    guarded(need(call_name));
     return 0;
 }
 
@@ -252,7 +286,6 @@ static void input(void) {
 
 int main(void) {
     msvcp = LoadLibraryA("msvcp140.dll");
-    AddVectoredExceptionHandler(1, veh);
     output();
     input();
     failures += msvcp_bad_pops;

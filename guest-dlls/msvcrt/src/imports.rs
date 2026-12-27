@@ -55,6 +55,8 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetACP() -> u32;
     fn GetOEMCP() -> u32;
     fn LCMapStringW(lcid: u32, flags: u32, src: Ptr, n: i32, dst: Ptr, size: i32) -> i32;
+    fn LCMapStringEx(name: Ptr, flags: u32, src: Ptr, n: i32, dst: Ptr, size: i32, version: Ptr, reserved: Ptr, sort: SPtr) -> i32;
+    fn RaiseException(code: u32, flags: u32, n: u32, args: Ptr) -> ();
     fn MultiByteToWideChar(cp: u32, flags: u32, src: Ptr, n: i32, dst: Ptr, size: i32) -> i32;
     fn CreateFileW(name: Ptr, access: u32, share: u32, sa: Ptr, disposition: u32, flags: u32, template: Ptr) -> u64;
     fn CloseHandle(h: SPtr) -> u32;

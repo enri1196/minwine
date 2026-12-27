@@ -1173,3 +1173,4 @@ wscanf_s
 ; Native exports besides (run 51923981536, D1402, D1328).
 _create_locale
 sprintf_s
+iswprint

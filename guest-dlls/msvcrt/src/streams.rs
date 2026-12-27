@@ -166,13 +166,14 @@ pub extern "C" fn fgetws(str: Ptr, n: i32, file: Ptr) -> u64 {
     })
 }
 
-/// `int fputws(const wchar_t *str, FILE *stream)`: 0, or `EOF`.
+/// `int fputws(const wchar_t *str, FILE *stream)`: 0, or `EOF`; `WEOF`, 65535, for
+/// no string (native run 52106714478, D1418).
 #[unsafe(no_mangle)]
 pub extern "C" fn fputws(str: Ptr, file: Ptr) -> i32 {
     let str = wide(str);
     if str == 0 {
         errno::set(EINVAL);
-        return EOF;
+        return i32::from(u16::MAX);
     }
     stdio::with(wide(file), EOF, |s| if s.put_wide(Vc, units(str)).is_ok() { 0 } else { EOF })
 }

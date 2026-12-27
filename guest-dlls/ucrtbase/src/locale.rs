@@ -720,15 +720,14 @@ static C32RTOMB_STATE: AtomicU64 = AtomicU64::new(0);
 /// Learn "c16rtomb, c32rtomb"): UTF-8 in every locale. A high surrogate is
 /// kept in the state and stores nothing (0); the low one after it stores the
 /// character. Any other surrogate, or anything else after a high one, is -1
-/// with `EILSEQ`, the state reset. A NULL `mbstr` is a NUL to a buffer of the
-/// function's own.
+/// with `EILSEQ`, the state reset: a NUL as well, against Learn (run
+/// 52106714478). A NULL `mbstr` is a NUL to a buffer of the function's own.
 #[unsafe(no_mangle)]
 pub extern "C" fn c16rtomb(out: Ptr, c: u16, ps: Ptr) -> u64 {
     let ps = state_at(nt_types::wide(ps), &C16RTOMB_STATE);
     let c = if nt_types::wide(out) == 0 { 0 } else { c };
     let kept = field!(GuestPtr::<MbState>::new(ps), MbState.wchar);
-    // A null character ends in the initial state, whatever was kept (Learn).
-    let high = if c == 0 { 0 } else { kept.read() };
+    let high = kept.read();
     let ch = match (high, c) {
         (0, 0xd800..=0xdbff) => {
             kept.write(c.into());

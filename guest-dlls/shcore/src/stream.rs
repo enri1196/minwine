@@ -496,14 +496,22 @@ extern "system" fn stat(this: Ptr, out: Ptr, flags: u32) -> u32 {
     hr::S_OK
 }
 
+/// Another stream of the same bytes. One in memory starts at its end, not at the
+/// place of its original as `IStream::Clone`'s page has it: run 52106714478
+/// reads nothing from a fresh clone, and what it writes and copies there is
+/// after the six bytes (the exact place is inferred).
 extern "system" fn clone(this: Ptr, out: Ptr) -> u32 {
     if out == 0 {
         return hr::E_POINTER;
     }
     let store = store_of(this);
     let position = {
-        let _held = Held::new(store);
-        field!(stream(this), Stream.position).read()
+        let held = Held::new(store);
+        if held.kind() == MEMORY {
+            field!(held.0, Store.size).read()
+        } else {
+            field!(stream(this), Stream.position).read()
+        }
     };
     let refs = field!(GuestPtr::<Store>::new(store), Store.refs).addr();
     ptr::fetch_add_u32(refs, 1);

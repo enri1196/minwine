@@ -2,7 +2,8 @@
 # unlocked the stream buffers that it locked, and _Osfx never throws
 # (tests/guest-progs/m11_msvcp_sentry.c). The stream buffer is the program's
 # own and counts its _Lock and _Unlock. Self-checking against the rules of
-# Microsoft's STL headers; no native run yet.
+# Microsoft's STL headers. In native run 52106714478 the program looked before
+# the unwinding that unlocks on Windows; it waits for it now (D1418).
 exe = m11_msvcp_sentry.exe
 since = M11
 oracle = no

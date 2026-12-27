@@ -5,6 +5,8 @@
 // differ or Wine has nothing, and what minwine infers where Learn is silent.
 // The "observe" lines, and every check whose name begins "inferred", are for a
 // native run to confirm.
+// Native run 52106714478 confirmed the checks up to "fault-2-after", where the
+// program hung on Windows; what follows is not confirmed (D1418).
 #define COBJMACROS
 #define _WIN32_IE 0x0700
 #include <initguid.h>
@@ -30,27 +32,38 @@ static LARGE_INTEGER by(LONGLONG v) {
 
 static void memory(void) {
     IStream *s = SHCreateMemStream((const BYTE *)"abcdef", 6), *twin = NULL;
-    check("mem-end", IStream_Seek(s, by(4), STREAM_SEEK_SET, NULL) == S_OK && s->lpVtbl->Read(s, a, 10, &n) == S_FALSE && n == 2
-        && s->lpVtbl->Read(s, a, 1, &n) == S_FALSE && n == 0 && IStream_Reset(s) == S_OK);
-    // A clone has its own position in the same bytes (IStream::Clone).
+    // One of the two S_FALSE of Learn's remarks is another answer on Windows
+    // (run 52106714478).
+    HRESULT some = (IStream_Seek(s, by(4), STREAM_SEEK_SET, NULL), s->lpVtbl->Read(s, a, 10, &n));
+    check("mem-end-count", n == 2);
+    HRESULT end = s->lpVtbl->Read(s, a, 1, &n);
+    check("mem-end", n == 0 && IStream_Reset(s) == S_OK);
+    observe("mem-end some", some);
+    observe("mem-end none", end);
+    // A clone has its own position in the same bytes; it starts at their end
+    // (run 52106714478).
     IStream_Read(s, a, 2);
     check("clone", IStream_Clone(s, &twin) == S_OK && twin);
     memset(a, 0, sizeof a);
-    check("clone-place", IStream_Read(twin, a, 2) == S_OK && same_a(a, "cd"));
+    check("clone-place", IStream_Read(twin, a, 2) != S_OK && IStream_Size(twin, &at) == S_OK && at.QuadPart == 6);
     check("clone-write", IStream_Write(twin, "XY", 2) == S_OK && IStream_Seek(s, by(4), STREAM_SEEK_SET, NULL) == S_OK
+        && IStream_Read(s, a, 2) == S_OK && same_a(a, "ef")
         && IStream_Read(s, a, 2) == S_OK && same_a(a, "XY"));
     // Copying into a clone: neither may wait for the other.
     IStream_Seek(s, by(0), STREAM_SEEK_SET, NULL);
     ULARGE_INTEGER got, put;
     check("copy-to-clone", IStream_CopyTo(s, twin, (ULARGE_INTEGER){.QuadPart = 3}, &got, &put) == S_OK && got.QuadPart == 3
-        && put.QuadPart == 3 && IStream_Size(s, &at) == S_OK && at.QuadPart == 9);
-    check("inferred seek-before", IStream_Seek(s, by(-20), STREAM_SEEK_CUR, &at) == STG_E_SEEKERROR && at.QuadPart == 3);
+        && put.QuadPart == 3 && IStream_Size(s, &at) == S_OK && at.QuadPart == 11);
+    // Another error, or another place, on Windows.
+    observe("seek-before", IStream_Seek(s, by(-20), STREAM_SEEK_CUR, &at));
+    IStream_Seek(s, by(3), STREAM_SEEK_SET, NULL);
     check("seek-after", IStream_Seek(s, by(12), STREAM_SEEK_SET, &at) == S_OK && IStream_Write(s, "!", 1) == S_OK
         && IStream_Size(s, &at) == S_OK && at.QuadPart == 13);
     memset(a, 7, sizeof a);
     check("inferred gap", IStream_Seek(s, by(9), STREAM_SEEK_SET, NULL) == S_OK && IStream_Read(s, a, 4) == S_OK
-        && !memcmp(a, "\0\0\0!", 4));
-    check("inferred locks", IStream_LockRegion(s, at, at, LOCK_WRITE) == STG_E_INVALIDFUNCTION);
+        && !memcmp(a, "bc\0!", 4));
+    // Another error on Windows.
+    observe("locks", IStream_LockRegion(s, at, at, LOCK_WRITE));
     HGLOBAL global;
     check("no-hglobal", GetHGlobalFromStream(s, &global) != S_OK);
     check("released", IStream_Release(s) == 0);
@@ -115,7 +128,9 @@ static DWORD ends(LPTHREAD_START_ROUTINE f, void *data) {
     return code;
 }
 
-/// A bad address of one thread does not lock the stream for the others.
+/// A bad address of one thread does not lock the stream for the others: on
+/// Windows it does (run 52106714478), and each "after" fails there and takes ten
+/// seconds; minwine does better.
 static void faults(void) {
     char what[32];
     nowhere = VirtualAlloc(NULL, 4096, MEM_RESERVE, PAGE_NOACCESS);

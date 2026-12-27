@@ -139,12 +139,12 @@ const HOSTS: [&str; 4] = ["http", "https", "ftp", "gopher"];
 
 /// The schemes whose URLs are opaque: a list, against Learn's "a URL that has a
 /// scheme that is not followed by two slashes", for `news:a` and a scheme that
-/// Windows does not know are not opaque there (run 51923981536). `vbscript` is
-/// inferred from `javascript`; other schemes were not asked for.
-const OPAQUE: [&str; 4] = ["mailto", "about", "javascript", "vbscript"];
+/// Windows does not know are not opaque there (run 51923981536), nor are `mk`
+/// and `res` (run 52106714478, which shows `vbscript` and `shell`).
+const OPAQUE: [&str; 5] = ["mailto", "about", "javascript", "vbscript", "shell"];
 
 /// The schemes whose URLs leave no history: `about` and `javascript`, and not
-/// `mailto` (run 51923981536); `vbscript` is inferred.
+/// `mailto` (run 51923981536), and `vbscript` (run 52106714478).
 pub const NO_HISTORY: [&str; 3] = ["about", "javascript", "vbscript"];
 
 /// Is its scheme one of [`OPAQUE`], without two slashes after it (Learn)?
@@ -164,13 +164,16 @@ fn extra(t: &[u16], from: usize) -> usize {
     (from..t.len()).find(|&i| matches!(t[i], QUESTION | HASH)).unwrap_or(t.len())
 }
 
-/// `UrlGetLocation`: where the first `?` or `#` is.
+/// `UrlGetLocation`: where the first `#` is. Learn has "a ? or # character",
+/// but Windows does not answer the `?` of `a?b#c`, nor that of a file URL
+/// without a `#` (run 52106714478); that it looks for `#` alone is inferred
+/// from those two.
 pub fn location(t: &(impl Text + ?Sized)) -> Option<usize> {
     let mut i = 0;
     loop {
         match t.at(i) {
             NUL => return None,
-            QUESTION | HASH => return Some(i),
+            HASH => return Some(i),
             _ => i += 1,
         }
     }
@@ -339,8 +342,11 @@ fn is_unsafe(c: u16) -> bool {
             && matches!(c as u8, b'<' | b'>' | b'"' | b'#' | b'{' | b'}' | b'|' | b'\\' | b'^' | b'[' | b']' | b'`'))
 }
 
-/// Append a part, escaped as the flags say.
+/// Append a part, escaped as the flags say. `URL_ESCAPE_PERCENT` and
+/// `URL_ESCAPE_AS_UTF8` alone escape nothing (run 52106714478): they change
+/// what the two flags that escape do.
 fn escaped(out: &mut Out<'_>, t: &[u16], flags: u32, opaque: bool) {
+    let flags = if flags & (URL_ESCAPE_UNSAFE | URL_ESCAPE_SPACES_ONLY) == 0 { 0 } else { flags };
     let mut i = 0;
     while i < t.len() {
         let c = t[i];
@@ -357,6 +363,17 @@ fn escaped(out: &mut Out<'_>, t: &[u16], flags: u32, opaque: bool) {
             out.push(c);
         }
     }
+}
+
+/// The host without the port that its scheme has anyway: run 52106714478 shows
+/// it for `http` and 80, the others are RFC 3986's (6.2.3; inferred).
+fn without_default_port<'a>(scheme: &[u16], host: &'a [u16]) -> &'a [u16] {
+    let port = [":80", ":443", ":21", ":70"].into_iter().zip(HOSTS).find(|(_, s)| named(scheme, scheme.len(), s));
+    port.and_then(|(p, _)| {
+        let at = host.len().checked_sub(p.len())?;
+        starts_with_ci(host, at, p).then(|| &host[..at])
+    })
+    .unwrap_or(host)
 }
 
 /// Write the URL in canonical form; `scratch` has room for its path.
@@ -381,7 +398,7 @@ fn write(p: &Parts<'_>, flags: u32, scratch: &mut [u16], out: &mut Out<'_>) {
         // The host has no case; the user's name has (RFC 3986, 6.2.2.1).
         let host = a.iter().rposition(|&c| c == AT).map_or(0, |i| i + 1);
         out.all(a[..host].iter().copied());
-        out.all(a[host..].iter().map(|&c| lower(c)));
+        out.all(without_default_port(p.scheme, &a[host..]).iter().map(|&c| lower(c)));
     }
     let mut path = Out { buf: scratch, n: 0 };
     let units = p.path.iter().flat_map(|s| s.iter().copied());
@@ -404,7 +421,11 @@ fn write(p: &Parts<'_>, flags: u32, scratch: &mut [u16], out: &mut Out<'_>) {
     let whole = if rooted { p.merged } else { p.has_root() };
     let n = if plain { n } else { root + simplify(&mut path[root..], whole) };
     escaped(out, &scratch[..n], flags, p.opaque);
-    let flags = if flags & URL_DONT_ESCAPE_EXTRA_INFO != 0 { 0 } else { flags };
+    // `URL_ESCAPE_UNSAFE` leaves the query as it is (run 52106714478), and the
+    // fragment (inferred); Learn has `URL_DONT_ESCAPE_EXTRA_INFO` "used with
+    // URL_ESCAPE_SPACES_ONLY", which escapes both.
+    let extra = flags & URL_DONT_ESCAPE_EXTRA_INFO == 0 && flags & URL_ESCAPE_SPACES_ONLY != 0;
+    let flags = if extra { flags } else { 0 };
     if let Some(q) = p.query {
         out.push(QUESTION);
         escaped(out, q, flags, p.opaque);
@@ -472,8 +493,8 @@ fn is_dos_path(t: &[u16]) -> bool {
 }
 
 /// A URL made ready to be split: no blanks or controls around it, no tabs or
-/// line ends in it (both inferred), its sequences decoded with `URL_UNESCAPE`
-/// but those of `?` and `#` (Learn). With `path`, a DOS path becomes its file
+/// line ends in it (both inferred), its sequences decoded with `URL_UNESCAPE`,
+/// those of `?` and `#` too (run 52106714478, against Learn). With `path`, a DOS path becomes its file
 /// URL. `out` has [`bound`] units.
 pub fn clean(t: &[u16], flags: u32, path: bool, scratch: &mut [u16], out: &mut [u16]) -> usize {
     let start = t.iter().position(|&c| c > SPACE).unwrap_or(t.len());
@@ -489,7 +510,7 @@ pub fn clean(t: &[u16], flags: u32, path: bool, scratch: &mut [u16], out: &mut [
         }
     };
     if flags & URL_UNESCAPE != 0 {
-        unescape(t, flags & AS_UTF8, |b| matches!(b, b'?' | b'#'), push);
+        unescape(t, flags & AS_UTF8, |_| false, push);
     } else {
         t.iter().for_each(|&c| push(c));
     }
@@ -501,7 +522,9 @@ pub fn clean(t: &[u16], flags: u32, path: bool, scratch: &mut [u16], out: &mut [
 /// not make a URL absolute when no slashes follow it, but for a base without a
 /// hierarchy), then the canonical form. Windows departs from the RFC twice (run
 /// 51923981536): an empty text is the base's folder, and a path after an opaque
-/// base is appended to it (`mailto:a` and `b` are `mailto:ab`). A help file's
+/// base is appended to it (`mailto:a` and `b` are `mailto:ab`). A path after a base
+/// that has neither root nor slashes replaces all of it but the scheme (`odd:a/b`
+/// and `c` are `odd:c`, run 52106714478). A help file's
 /// page is relative to the pages of its file (known only from Wine's
 /// behaviour). `scratch` has room for both.
 pub fn combine(base: &[u16], relative: &[u16], flags: u32, scratch: &mut [u16], out: &mut [u16]) -> usize {
@@ -533,7 +556,7 @@ pub fn combine(base: &[u16], relative: &[u16], flags: u32, scratch: &mut [u16], 
         let end = match (r.path_is_empty(), r.query) {
             (true, Some(_)) => end,
             (true, None) if !relative.is_empty() => all.iter().position(|&c| c == HASH).unwrap_or(all.len()),
-            _ => folder(&all[..end]),
+            _ => 0,
         };
         u.path = [&all[..end], r.path[0]];
         u.query = r.query;
@@ -678,12 +701,15 @@ impl Part {
 /// and the host that a file URL does not name get none. The part is empty when
 /// its place in the URL is, and when there is no scheme, host or query. A user,
 /// a password or a port that is not there is `E_INVALIDARG`, and `E_FAIL` in a
-/// URL that cannot have them (all in run 51923981536).
+/// URL that cannot have them (all in run 51923981536). One whose scheme Windows
+/// does not know gives no user (run 52106714478); that it is `E_FAIL`, and that
+/// it is so for the host and port too, is inferred.
 pub fn part(t: &[u16], which: Part) -> Result<(&[u16], &[u16]), u32> {
     use crate::hr::{E_FAIL, E_INVALIDARG};
     let p = split(t);
     let of_host = !matches!(which, Part::Scheme | Part::Query);
     let authority = match p.authority {
+        _ if of_host && !SCHEMES.iter().any(|s| named(p.scheme, p.scheme.len(), s)) => return Err(E_FAIL),
         None if of_host => return Err(E_FAIL),
         Some(_) if p.is_file() && of_host && which != Part::HostName => return Err(E_FAIL),
         a => a.unwrap_or(&[]),
@@ -729,21 +755,21 @@ pub fn looks_like_path(t: &[u16]) -> bool {
     is_dos_path(t)
 }
 
-/// The edits (a character more, less or another) from `a` to `b`, without
-/// case; names are at most 15 characters.
-fn distance(a: &[u16], b: &str) -> usize {
+/// The edits from `a` to `b`, without case, where a character more or less
+/// counts `gap` and another one 1; names are at most 15 characters.
+fn distance(a: &[u16], b: &str, gap: usize) -> usize {
     const MAX: usize = 16;
     if a.len() >= MAX || b.len() >= MAX {
         return MAX;
     }
     let mut row = [0usize; MAX];
-    row.iter_mut().enumerate().for_each(|(i, r)| *r = i);
+    row.iter_mut().enumerate().for_each(|(i, r)| *r = i * gap);
     for (i, &x) in a.iter().enumerate() {
         let mut diagonal = row[0];
-        row[0] = i + 1;
+        row[0] = (i + 1) * gap;
         for (j, y) in b.bytes().enumerate() {
             let same = upper(x) == upper(u16::from(y));
-            let next = (diagonal + usize::from(!same)).min(row[j] + 1).min(row[j + 1] + 1);
+            let next = (diagonal + usize::from(!same)).min(row[j] + gap).min(row[j + 1] + gap);
             diagonal = row[j + 1];
             row[j + 1] = next;
         }
@@ -751,16 +777,21 @@ fn distance(a: &[u16], b: &str) -> usize {
     row[b.len()]
 }
 
-/// The scheme meant by a misspelt one: the first of `URL_SCHEME`'s with the
-/// same first letter that is two edits away or fewer, or any that is one edit
-/// away. Learn gives the priority of the first letter and seven results; the
+/// The scheme meant by a misspelt one: of `URL_SCHEME`'s with the same first
+/// letter that are two edits away or fewer the nearest, a character more or less
+/// counting two, or the first that is one edit away. Learn gives the priority of
+/// the first letter and seven results, run 52106714478 `hcp` for `htp`; the
 /// distances are inferred from those.
 fn meant(name: &[u16]) -> Option<&'static str> {
     let known = || SCHEMES.iter().copied().filter(|s| s.len() > 1);
     known()
         .find(|s| named(name, name.len(), s))
-        .or_else(|| known().find(|s| upper(name.at(0)) == upper(u16::from(s.as_bytes()[0])) && distance(name, s) <= 2))
-        .or_else(|| known().find(|s| distance(name, s) <= 1))
+        .or_else(|| {
+            known()
+                .filter(|s| upper(name.at(0)) == upper(u16::from(s.as_bytes()[0])) && distance(name, s, 1) <= 2)
+                .min_by_key(|s| distance(name, s, 2))
+        })
+        .or_else(|| known().find(|s| distance(name, s, 1) <= 1))
 }
 
 /// `UrlFixup`: the URL with the scheme that was meant, and two slashes after
@@ -898,12 +929,19 @@ mod tests {
         assert_eq!(canon("odd://h/a/../b", URL_PLUGGABLE_PROTOCOL), "odd://h/a/../b");
         assert_eq!(canon("mailto:A b/../c", URL_ESCAPE_SPACES_ONLY), "mailto:A b/../c");
         assert_eq!(canon("mailto:A b", URL_ESCAPE_UNSAFE), "mailto:A%20b");
-        assert_eq!(canon("http://h/a b^c?d e", URL_ESCAPE_UNSAFE), "http://h/a%20b%5Ec?d%20e");
+        assert_eq!(canon("http://h/a b^c?d e", URL_ESCAPE_UNSAFE), "http://h/a%20b%5Ec?d e");
         assert_eq!(canon("http://h/a b^c%", URL_ESCAPE_SPACES_ONLY | URL_ESCAPE_UNSAFE), "http://h/a%20b^c%");
-        assert_eq!(canon("http://h/a%20b", URL_ESCAPE_PERCENT), "http://h/a%2520b");
-        assert_eq!(canon("http://h/a%20b%3F%23%2e", URL_UNESCAPE), "http://h/a b%3F%23.");
-        assert_eq!(canon("http://h/\u{e9}\u{20ac}\u{1F600}", AS_UTF8), "http://h/%C3%A9%E2%82%AC%F0%9F%98%80");
-        assert_eq!(canon("http://h/%C3%A9", URL_UNESCAPE | AS_UTF8), "http://h/%C3%A9");
+        assert_eq!(canon("http://h/a%20b\u{e9}", URL_ESCAPE_PERCENT | AS_UTF8), "http://h/a%20b\u{e9}");
+        assert_eq!(canon("http://h/a%20b", URL_ESCAPE_PERCENT | URL_ESCAPE_UNSAFE), "http://h/a%2520b");
+        assert_eq!(canon("http://me@H:80/a", 0), "http://me@h/a");
+        assert_eq!(canon("http://h:8080", 0), "http://h:8080/");
+        assert_eq!(canon("https://h:80/:443", 0), "https://h:80/:443");
+        assert_eq!(canon("http://h/a%20b%3F%23%2e", URL_UNESCAPE), "http://h/a b?#.");
+        assert_eq!(
+            canon("http://h/\u{e9}\u{20ac}\u{1F600}", URL_ESCAPE_UNSAFE | AS_UTF8),
+            "http://h/%C3%A9%E2%82%AC%F0%9F%98%80"
+        );
+        assert_eq!(canon("http://h/%C3%A9", URL_UNESCAPE | AS_UTF8 | URL_ESCAPE_UNSAFE), "http://h/%C3%A9");
         assert_eq!(canon("", 0), "");
     }
 
@@ -964,9 +1002,9 @@ mod tests {
             ("odd:/one/two", "//host/five", "odd://host/five"),
             ("odd:/one/two", "odd:five", "odd:/one/five"),
             ("odd:/one/two#a", "#b", "odd:/one/two#b"),
-            ("odd:one/two?a#b", "five", "odd:one/five"),
+            ("odd:one/two?a#b", "five", "odd:five"),
             ("odd:one/two?a#b", "?c", "odd:one/two?c"),
-            ("odd:one/two?a#b", "", "odd:one/"),
+            ("odd:one/two?a#b", "", "odd:"),
             ("odd:one", "/five", "odd:/five"),
             ("odd:one", "odd:two/three", "odd:two/three"),
             ("odd:one", "gg:x", "gg:x"),
@@ -976,7 +1014,7 @@ mod tests {
         }
         assert_eq!(canon("odd:/a b?c d#e f", URL_ESCAPE_SPACES_ONLY), "odd:/a%20b?c%20d#e%20f");
         assert_eq!(canon("about:a b?c d#e f", URL_ESCAPE_SPACES_ONLY), "about:a b?c d#e f");
-        assert_eq!(canon("odd:/a b?c d#e f", URL_ESCAPE_UNSAFE), "odd:/a%20b?c%20d#e%20f");
+        assert_eq!(canon("odd:/a b?c d#e f", URL_ESCAPE_UNSAFE), "odd:/a%20b?c d#e f");
         assert_eq!(canon("odd:a#b", URL_ESCAPE_UNSAFE), "odd:a%23b");
     }
 
@@ -1075,6 +1113,7 @@ mod tests {
         }
         assert_eq!(none("https://me@h/", Part::Password), E_INVALIDARG);
         assert_eq!(none("mailto:me@h", Part::HostName), E_FAIL);
+        assert_eq!(none("odd://me@h/", Part::UserName), E_FAIL);
         for (s, which) in [
             ("http://h/", Part::Query),
             ("h", Part::Scheme),
@@ -1110,7 +1149,7 @@ mod tests {
         assert!(is_directory(&w("https://x")) && is_directory(&w("http://x?q")));
         assert!(!is_directory(&w("http:x")) && !is_directory(&w("odd://x")) && !is_directory(&w("")));
         assert!(has_query(&w("a?b")) && !has_query(&w("a#b?c")));
-        assert_eq!(location(&w("a#b?c")[..]), Some(1));
+        assert_eq!([location(&w("a?b#c")[..]), location(&w("a?b")[..])], [Some(3), None]);
         assert_eq!(compare(&w("http://a/"), &w("http://a"), true), 0);
         assert!(compare(&w("http://a/"), &w("http://a"), false) > 0);
         assert!(compare(&w("A"), &w("a"), true) < 0);
@@ -1134,7 +1173,7 @@ mod tests {
             ("http:someone@example.com", Some("http://someone@example.com")),
             // Its remarks.
             ("htttp://a", Some("http://a")),
-            ("htp://a", Some("http://a")),
+            ("htp://a", Some("hcp://a")),
             ("https://a", Some("https://a")),
             ("ttp://a", Some("ftp://a")),
         ] {

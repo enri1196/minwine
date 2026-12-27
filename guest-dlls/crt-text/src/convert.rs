@@ -24,10 +24,8 @@ pub fn integer<S: Crt>(st: S, s: u64, end: u64, base: i32, signed: bool, bits: u
     if s == 0 || base == 1 || !(0..=36).contains(&base) {
         return invalid::fail_in(st, 0);
     }
-    let r = if wide && S::LEGACY_TEXT {
-        strto::int_in(old_at16(s), base as u32, signed, bits, true)
-    } else if wide {
-        strto::int(at16(s), base as u32, signed, bits)
+    let r = if wide {
+        strto::int_in(wide_at::<S>(s), base as u32, signed, bits, S::LEGACY_TEXT)
     } else {
         strto::int_in(at8(s), base as u32, signed, bits, S::LEGACY_TEXT)
     };
@@ -40,10 +38,16 @@ pub fn integer<S: Crt>(st: S, s: u64, end: u64, base: i32, signed: bool, bits: u
     r.value
 }
 
-/// [`at16`] as msvcrt reads digits and white space (D1402).
-fn old_at16(s: u64) -> impl Fn(usize) -> u32 {
+/// [`at16`] with other scripts' digits and white space as ASCII's (D1418).
+fn wide_at<S: Crt>(s: u64) -> impl Fn(usize) -> u32 {
     let at = at16(s);
-    move |i| strto::old_wide(at(i))
+    move |i| strto::wide_unit(at(i), S::LEGACY_TEXT)
+}
+
+/// [`at16`] with other scripts' white space as ASCII's (D1418).
+fn wide_float_at<S: Crt>(s: u64) -> impl Fn(usize) -> u32 {
+    let at = at16(s);
+    move |i| strto::wide_space(at(i), S::LEGACY_TEXT)
 }
 
 /// `atoi` and its wide and `long` forms. msvcrt's take a value out of range
@@ -54,7 +58,7 @@ fn atoi<S: Crt>(st: S, s: u64, wide: bool) -> i32 {
     } else if s == 0 {
         0
     } else if wide {
-        strto::old_atoi(old_at16(s))
+        strto::old_atoi(wide_at::<S>(s))
     } else {
         strto::old_atoi(at8(s))
     }
@@ -97,7 +101,7 @@ pub fn float_syntax<S: Crt>(_st: S) -> strto::Syntax {
 /// has ("C" and English), so they read no locale (D889: r1
 /// `locale-os-strtod-1,5-x10` 10 in the OS state's "C"); the twins report
 /// through the OS state's errno and handler.
-pub fn floating<T: strto::Real>(st: impl Crt, s: u64, end: u64, wide: bool) -> T {
+pub fn floating<T: strto::Real, S: Crt>(st: S, s: u64, end: u64, wide: bool) -> T {
     if end != 0 {
         ptr::write_ptr(end, s);
     }
@@ -105,7 +109,7 @@ pub fn floating<T: strto::Real>(st: impl Crt, s: u64, end: u64, wide: bool) -> T
         return invalid::fail_in(st, T::ZERO);
     }
     let syntax = float_syntax(st);
-    let r = if wide { strto::float_in(at16(s), syntax) } else { strto::float_in(at8(s), syntax) };
+    let r = if wide { strto::float_in(wide_float_at::<S>(s), syntax) } else { strto::float_in(at8(s), syntax) };
     if end != 0 && r.end > 0 {
         ptr::write_ptr(end, s + r.end as u64 * if wide { 2 } else { 1 });
     }
@@ -127,13 +131,14 @@ pub fn atof_in(st: impl Crt, s: u64) -> f64 {
     atof(st, s, false)
 }
 
-/// `atof` and `_wtof`. msvcrt's leave `errno` alone when the number is out of
-/// range (D1402).
+/// `atof` and `_wtof`, which leave `errno` alone when the number is out of
+/// range: in msvcrt (D1402) and `atof` in ucrtbase (D1418; that its `_wtof`
+/// does too is inferred).
 fn atof<S: Crt>(st: S, s: u64, wide: bool) -> f64 {
-    if !S::LEGACY_TEXT || s == 0 {
-        floating(st, s, 0, wide)
+    if s == 0 {
+        invalid::fail_in(st, 0.0)
     } else if wide {
-        strto::float_in(at16(s), float_syntax(st)).value
+        strto::float_in(wide_float_at::<S>(s), float_syntax(st)).value
     } else {
         strto::float_in(at8(s), float_syntax(st)).value
     }

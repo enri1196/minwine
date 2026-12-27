@@ -715,19 +715,22 @@ fn run<C: Unit, E: Env, O: Out<C>>(
 /// it, which `at` reads: the size, and the unit they end at.
 ///
 /// Learn's "Visual C++ change history 2003 - 2015" describes the C runtimes
-/// before 2015: `%hlhlhld` is `%d`, so prefixes repeat and the last one
-/// counts, and `F` and `N` are prefixes (far and near), without an effect
+/// before 2015: prefixes repeat and the last one counts (but its `%hlhlhld` is
+/// `%hd`, not `%d`: native run 52106714478), and `F` and `N` are prefixes (far and near), without an effect
 /// now. Native run r1 (51923981536) has the rest: `j` is a prefix before
 /// anything, `z` and `t` are characters without a meaning unless an integer
 /// conversion follows, and `hh` is `h`. That `I` is like `z` is inferred.
 fn msvcrt_size(mut c: u32, step: u64, p: &mut u64, at: impl Fn(u64) -> u32) -> (Size, u32) {
     let integer = |c: u32| matches!(u8::try_from(c), Ok(b'd' | b'i' | b'o' | b'u' | b'x' | b'X'));
     let mut size = Size::Default;
+    // An `h` anywhere makes an integer short, whatever `l` follows (`%hlhlhld`:
+    // native run 52106714478, D1418).
+    let mut short = false;
     loop {
         // Nothing is read past a format's end.
         let next = if c == 0 { 0 } else { at(*p) };
         match u8::try_from(c).unwrap_or(0) {
-            b'h' => size = Size::Short,
+            b'h' => (size, short) = (Size::Short, true),
             b'l' if next == u32::from(b'l') => {
                 size = Size::LongLong;
                 *p += step;
@@ -747,6 +750,7 @@ fn msvcrt_size(mut c: u32, step: u64, p: &mut u64, at: impl Fn(u64) -> u32) -> (
             // `intmax_t` has 64 bits on x86 too.
             b'j' => size = Size::LongLong,
             b'I' | b'z' | b't' if integer(next) => size = Size::Ptr,
+            _ if short && size == Size::Long && integer(c) => return (Size::Short, c),
             _ => return (size, c),
         }
         c = at(*p);
@@ -1186,8 +1190,8 @@ mod tests {
             ..CFG
         };
         let r = |fmt: &str, args: &[A<'_>]| run8(fmt, args, cfg).unwrap();
-        // `hh` is `h`, and prefixes repeat (Learn's `%hlhlhld` is `%d`).
-        assert_eq!(r("%hhx|%hhd|%hlhlhld", &[I(0x1ff), I(70000), I(70000)]), "1ff|4464|70000");
+        // `hh` is `h`, and prefixes repeat, but an `h` stays (run 52106714478).
+        assert_eq!(r("%hhx|%hhd|%hlhlhld", &[I(0x1ff), I(70000), I(70000)]), "1ff|4464|4464");
         assert_eq!(p("%hhx", &[I(0x1ff)]), "ff");
         assert_eq!(r("%I64d|%I32d|%Id|%jd|%zu|%lld", &[I(1 << 40), I(1 << 40), I(-2), I(-3), I(4), I(-5)]), {
             "1099511627776|0|-2|-3|4|-5"

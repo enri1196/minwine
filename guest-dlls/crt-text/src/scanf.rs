@@ -64,13 +64,14 @@ impl Format {
 }
 
 /// A string input of `len` units (or NUL-terminated), converted in `st`'s
-/// locale.
+/// locale. `nul_counts`: a NUL among the `len` is the last character, not the end.
 pub struct StrScan<S: Crt> {
     st: S,
     fmt: Format,
     fmt_end: Cell<usize>,
     input: u64,
-    len: usize,
+    len: Cell<usize>,
+    nul_counts: bool,
     args: Args,
 }
 
@@ -100,16 +101,20 @@ pub fn fmt_at(fmt: &Format, end: &Cell<usize>, i: usize) -> u32 {
 impl<S: Crt> Scan for StrScan<S> {
     const X86: bool = cfg!(target_arch = "x86");
     const OLD_FLOATS: bool = S::LEGACY_FLOATS;
-    const MSVCRT_INTEGERS: bool = S::LEGACY_FLOATS;
+    const MSVCRT: bool = S::LEGACY_FLOATS;
 
     fn fmt(&self, i: usize) -> u32 {
         fmt_at(&self.fmt, &self.fmt_end, i)
     }
     fn input(&self, i: usize) -> Option<u32> {
-        if i >= self.len {
+        if i >= self.len.get() {
             return None;
         }
         match self.unit(i) {
+            0 if self.nul_counts => {
+                self.len.set(i + 1);
+                Some(0)
+            }
             0 => None,
             u => Some(u),
         }
@@ -128,7 +133,10 @@ impl<S: Crt> Scan for StrScan<S> {
     }
 }
 
-pub fn common_vsscanf(st: impl Crt, cfg: Config, input: u64, count: u64, format: u64, va: u64) -> i32 {
+/// msvcrt's functions with a count take the NUL for a character when the count
+/// includes it (native run 52106714478, D1418); that they read nothing after it is
+/// ours.
+pub fn common_vsscanf<S: Crt>(st: S, cfg: Config, input: u64, count: u64, format: u64, va: u64) -> i32 {
     if input == 0 || format == 0 || count == 0 {
         return invalid::fail_in(st, EOF);
     }
@@ -137,7 +145,8 @@ pub fn common_vsscanf(st: impl Crt, cfg: Config, input: u64, count: u64, format:
         fmt: Format { addr: format, wide: cfg.wide },
         fmt_end: Cell::new(usize::MAX),
         input,
-        len: usize::try_from(count).unwrap_or(usize::MAX),
+        len: Cell::new(usize::try_from(count).unwrap_or(usize::MAX)),
+        nul_counts: S::LEGACY_TEXT && count != u64::MAX,
         args: Args::new(va),
     };
     scanf::scan_with(&mut s, cfg).result
@@ -290,7 +299,7 @@ impl<S: Crt, I: Source> SourceScan<'_, S, I> {
 impl<S: Crt, I: Source> Scan for SourceScan<'_, S, I> {
     const X86: bool = cfg!(target_arch = "x86");
     const OLD_FLOATS: bool = S::LEGACY_FLOATS;
-    const MSVCRT_INTEGERS: bool = S::LEGACY_FLOATS;
+    const MSVCRT: bool = S::LEGACY_FLOATS;
 
     fn fmt(&self, i: usize) -> u32 {
         fmt_at(&self.fmt, &self.fmt_end, i)

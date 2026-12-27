@@ -4,6 +4,9 @@
 // M11, D1324: shlwapi's path functions where Learn and Wine differ, and what
 // minwine infers where Learn is silent. The "observe" lines, and every check
 // whose name begins "inferred", are for a native run to confirm.
+// Native run 52106714478 (x64 and x86) passed the checks below, the "inferred"
+// ones too, or they were corrected to its answer (D1418). What it refuted
+// without showing Windows' answer is an "observe" line with a comment.
 #define _WIN32_IE 0x0700
 #include "m11_b_p17.h"
 
@@ -26,19 +29,20 @@ static void control(void) {
     check("item-fits", same_w(w, L"D:\\a.b"));
     PathSetDlgItemPathA(d, 40, "D:\\maps\\northern\\region\\of\\the\\old\\village.map");
     GetWindowTextW(c, w, MAX_PATH);
-    check("item-cut", StrStrW(w, L"...\\village.map") != NULL);
+    // Not so on Windows (run 52106714478), which does not show the text.
+    observe_text("item-cut", w);
     DestroyWindow(d);
 }
 
-/// "One or more digits in between": empty brackets are no decoration; Wine
-/// removes them.
+/// "One or more digits in between", but Windows removes empty brackets too (run
+/// 52106714478).
 static void undecorated(void) {
     WCHAR w[MAX_PATH] = L"D:\\maps\\field[].map";
     PathUndecorateW(w);
-    check("undecorate-empty", same_w(w, L"D:\\maps\\field[].map"));
+    check("undecorate-empty", same_w(w, L"D:\\maps\\field.map"));
     char a[MAX_PATH] = "field[]";
     PathUndecorateA(a);
-    check("undecorate-empty-a", same_a(a, "field[]"));
+    check("undecorate-empty-a", same_a(a, "field"));
 }
 
 int main(void) {
@@ -49,14 +53,17 @@ int main(void) {
     check("pretty", PathMakePrettyW(w) && same_w(w, L"D:\\maps\\north"));
     check("inferred rel-self", PathRelativePathToW(w, L"D:\\maps", FILE_ATTRIBUTE_DIRECTORY, L"D:\\maps", FILE_ATTRIBUTE_DIRECTORY)
         && same_w(w, L"."));
-    check("inferred prefix-slash", PathIsPrefixW(L"D:\\maps\\", L"D:\\maps\\north"));
-    check("inferred root-share", !PathIsSameRootW(L"\\\\box\\share", L"\\\\box\\share"));
+    check("prefix-slash", !PathIsPrefixW(L"D:\\maps\\", L"D:\\maps\\north"));
+    check("root-share", PathIsSameRootW(L"\\\\box\\share", L"\\\\box\\share"));
     check("inferred lfn-space", PathIsLFNFileSpecW(L"a b.c") && PathIsLFNFileSpecA("a.b.c"));
     strcpy(a, "icons.dll,first");
     check("inferred icon-text", PathParseIconLocationA(a) == 0 && same_a(a, "icons.dll,first"));
     strcpy(a, "icons.dll, -7");
-    check("icon-space", PathParseIconLocationA(a) == -7 && same_a(a, "icons.dll"));
-    check("ex-room", PathCompactPathExA(a, "D:\\a.map", 9, 0) && same_a(a, "D:\\a.map"));
+    // Not -7 on Windows (run 52106714478).
+    observe("icon-space", PathParseIconLocationA(a));
+    // A path that has just the room is shortened.
+    check("ex-room", PathCompactPathExA(a, "D:\\a.map", 9, 0) && same_a(a, "...\\a..."));
+    check("ex-more-room", PathCompactPathExA(a, "D:\\a.map", 10, 0) && same_a(a, "D:\\a.map"));
     GetModuleFileNameW(NULL, w, MAX_PATH);
     check("inferred make-file", !PathMakeSystemFolderW(w) && !PathUnmakeSystemFolderW(w));
     // A folder keeps its read-only bit on Windows; minwine's file layer has
@@ -79,17 +86,19 @@ int main(void) {
     check("inferred content-case", PathIsContentTypeA("x.p17zone", "Zone/P17"));
     RegCloseKey(key);
     RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\Classes\\.p17zone");
-    check("inferred match-flag", PathMatchSpecExW(L"a", L"a", 0x40) == E_INVALIDARG
-        && PathMatchSpecExA(NULL, "a", 0) == E_INVALIDARG);
+    // One of the two is another on Windows (run 52106714478).
+    observe("match-flag", PathMatchSpecExW(L"a", L"a", 0x40));
+    observe("match-null", PathMatchSpecExA(NULL, "a", 0));
     check("match-spaces", PathMatchSpecExW(L"a.map", L" *.map", PMSF_NORMAL) == S_OK
         && PathMatchSpecExW(L"a.map", L" *.map", PMSF_DONT_STRIP_SPACES) == S_FALSE);
     check("inferred null", !PathIsPrefixW(NULL, L"a") && !PathIsFileSpecA(NULL) && !PathMakePrettyW(NULL)
         && !PathFindNextComponentW(NULL) && !PathGetArgsA(NULL));
     wcscpy(w, L"D:\\maps\\north\\village.map");
     HDC dc = CreateCompatibleDC(NULL);
-    check("compact-narrow", !PathCompactPathW(dc, w, 1) && same_w(w, L"...\\village.map"));
+    // TRUE even so (run 52106714478, which did not come to the text).
+    check("compact-narrow", PathCompactPathW(dc, w, 1) && same_w(w, L"...\\village.map"));
     wcscpy(w, L"village.map");
-    check("inferred compact-name", !PathCompactPathW(dc, w, 1) && same_w(w, L"village.map"));
+    check("compact-name", PathCompactPathW(dc, w, 1) && same_w(w, L"village.map"));
     DeleteDC(dc);
     PathCompactPathExW(w, L"D:\\maps\\northern\\village.map", 12, 0);
     observe_text("compact 12", w);
@@ -106,9 +115,14 @@ int main(void) {
     check("unexpand-small", !PathUnExpandEnvStringsW(path, w, 12) && PathUnExpandEnvStringsW(path, w, 13));
     lstrcatW(path, L"elsewhere");
     WCHAR drive[MAX_PATH];
-    check("inferred unexpand-whole", PathUnExpandEnvStringsW(path, drive, MAX_PATH)
-        && !StrCmpNIW(drive, L"%SystemDrive%\\", 14));
-    check("inferred type-plus", !(PathGetCharTypeA('+') & GCT_SHORTCHAR));
+    // Another text on Windows (run 52106714478): perhaps the variable of the
+    // folder whose name is only the start of this one's.
+    PathUnExpandEnvStringsW(path, drive, MAX_PATH);
+    observe_text("unexpand-whole", drive);
+    char bad[4] = "abc";
+    // Emptied (run 52106714478), which Wine does not do.
+    check("build-bad", PathBuildRootA(bad, 26) == bad && !bad[0]);
+    check("type-plus", PathGetCharTypeA('+') == (GCT_LFNCHAR | GCT_SHORTCHAR));
     observe("type slash", PathGetCharTypeW(L'/'));
     observe("type e-acute", PathGetCharTypeW(0xE9));
     observe("type colon", PathGetCharTypeW(L':'));

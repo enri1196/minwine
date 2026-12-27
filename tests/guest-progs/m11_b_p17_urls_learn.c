@@ -8,6 +8,9 @@
 // docs/m11-evidence/base-api-waves/r1/probes/m11_waves_text_probe-stdout.txt. The
 // "observe" lines, and every check whose name begins "inferred", are for a
 // native run to confirm.
+// Native run 52106714478 (x64 and x86) passed the checks below, the "inferred"
+// ones too, or they were corrected to its answer (D1418). What it refuted
+// without showing Windows' answer is an "observe" line with a comment.
 #define _WIN32_IE 0x0700
 #define _WIN32_WINNT 0x0A00
 #define NTDDI_VERSION 0x0A000000
@@ -105,7 +108,7 @@ int main(void) {
     combine("inferred above root", L"odd://box/one/two", L"../../../three", L"odd://box/three");
     combine("inferred help query", L"mk:@MSITStore:D:\\guide.chm::/a/b.htm", L"?q", L"mk:@MSITStore:D:\\guide.chm::/a/b.htm?q");
     combine("inferred own scheme", L"odd:/one/two", L"odd:three", L"odd:/one/three");
-    combine("inferred no root", L"odd:one/two", L"three", L"odd:one/three");
+    combine("no root", L"odd:one/two", L"three", L"odd:three");
     check("inferred opaque", UrlIsOpaqueW(L"vbscript:a") && !UrlIsOpaqueW(L"mk:@MSITStore:D:\\guide.chm::/a"));
     observe("opaque mk", UrlIsOpaqueW(L"mk:@MSITStore:D:\\guide.chm::/a"));
     observe("opaque vbscript", UrlIsOpaqueW(L"vbscript:a"));
@@ -124,15 +127,19 @@ int main(void) {
     canon("inferred blanks", L" \thttp://box.test/a\n ", 0, L"http://box.test/a");
     canon("inferred path", L"D:\\my maps\\a.map", 0, L"file:///D:/my%20maps/a.map");
     canon("inferred host-case-unc", L"\\\\box\\share", 0, L"file://box/share");
-    canon("keeps ? and #", L"http://box.test/a%3Fb%23c", URL_UNESCAPE, L"http://box.test/a%3Fb%23c");
-    canon("percent", L"http://box.test/a%20b", URL_ESCAPE_PERCENT, L"http://box.test/a%2520b");
-    canon("utf8", L"http://box.test/\x20ac", URL_ESCAPE_AS_UTF8, L"http://box.test/%E2%82%AC");
+    // Learn keeps the two; and the two flags alone escape nothing (run
+    // 52106714478).
+    canon("decodes ? and #", L"http://box.test/a%3Fb%23c", URL_UNESCAPE, L"http://box.test/a?b#c");
+    canon("percent", L"http://box.test/a%20b", URL_ESCAPE_PERCENT, L"http://box.test/a%20b");
+    canon("utf8", L"http://box.test/\x20ac", URL_ESCAPE_AS_UTF8, L"http://box.test/\x20ac");
+    canon("inferred percent-unsafe", L"http://box.test/a%20b", URL_ESCAPE_PERCENT | URL_ESCAPE_UNSAFE, L"http://box.test/a%2520b");
+    canon("inferred utf8-unsafe", L"http://box.test/\x20ac", URL_ESCAPE_AS_UTF8 | URL_ESCAPE_UNSAFE, L"http://box.test/%E2%82%AC");
     canon("opaque-spaces", L"mailto:a b", URL_ESCAPE_SPACES_ONLY, L"mailto:a b");
     canon("opaque-unsafe", L"mailto:a b", URL_ESCAPE_UNSAFE, L"mailto:a%20b");
     canon("pluggable", L"other://box/a/../b", URL_PLUGGABLE_PROTOCOL, L"other://box/a/../b");
     show("apostrophe", L"http://box.test/a'b`c", URL_ESCAPE_UNSAFE);
-    show("query unsafe", L"http://box.test/a?b c", URL_ESCAPE_UNSAFE);
-    show("port 80", L"http://box.test:80/", 0);
+    canon("query unsafe", L"http://box.test/a?b c", URL_ESCAPE_UNSAFE, L"http://box.test/a?b c");
+    canon("port 80", L"http://box.test:80/", 0, L"http://box.test/");
 
     // Learn: "[out, optional]".
     n = 0;
@@ -140,27 +147,33 @@ int main(void) {
     check("inferred null", UrlCanonicalizeW(NULL, w, &n, 0) == E_INVALIDARG && UrlHashA(NULL, (BYTE *)a, 4) == E_INVALIDARG
         && UrlIsW(NULL, URLIS_URL) == FALSE && UrlGetLocationA(NULL) == NULL);
     n = 2048;
-    check("inferred long-prefix", UrlCreateFromPathW(L"\\\\?\\D:\\a", w, &n, 0) == E_INVALIDARG);
+    // Another answer on Windows, where Learn says that it is not supported.
+    observe("long-prefix", UrlCreateFromPathW(L"\\\\?\\D:\\a", w, &n, 0));
 
-    // Learn: "The location is the segment of the URL starting with a ? or #".
+    // Learn: "The location is the segment of the URL starting with a ? or #". Not
+    // the ? on Windows (run 52106714478); that it is the # is inferred.
     const WCHAR *url = L"http://box.test/a?b#c";
-    check("location-query", AT(UrlGetLocationW(url), url) == 17);
+    check("location-query", AT(UrlGetLocationW(url), url) != 17);
     const char *file = "file:///D:/a?b";
-    check("location-file", AT(UrlGetLocationA(file), file) == 12);
+    check("location-file", AT(UrlGetLocationA(file), file) != 12);
+    observe("location", AT(UrlGetLocationW(url), url));
 
     strcpy(a, "%C3%A9");
     check("unescape-utf8", UrlUnescapeW(wcscpy(w, L"%C3%A9%E2%82%AC"), NULL, NULL, URL_UNESCAPE_INPLACE | URL_UNESCAPE_AS_UTF8) == S_OK
         && same_w(w, L"\xe9\x20ac"));
     n = 2048;
-    check("inferred part-empty", UrlGetPartW(L"http://box.test:/", w, &n, URL_PART_PORT, 0) == S_FALSE && same_w(w, L"") && n == 0);
+    // Another answer on Windows.
+    observe("part-empty", UrlGetPartW(L"http://box.test:/", w, &n, URL_PART_PORT, 0));
     n = 2048;
-    check("part-other", UrlGetPartW(L"odd://pat@box/", w, &n, URL_PART_USERNAME, 0) == S_OK && same_w(w, L"pat"));
+    check("part-other", UrlGetPartW(L"odd://pat@box/", w, &n, URL_PART_USERNAME, 0) != S_OK);
     n = 2048;
     check("apply-force", UrlApplySchemeW(L"box.test:8080", w, &n, URL_APPLY_DEFAULT) == S_FALSE);
     n = 2048;
     check("apply-forced", UrlApplySchemeW(L"box.test:8080", w, &n, URL_APPLY_DEFAULT | URL_APPLY_FORCEAPPLY) == S_OK
         && same_w(w, L"http://box.test:8080"));
-    check("appliable", UrlIsW(L"www.box.test", URLIS_APPLIABLE) && !UrlIsA("box", URLIS_APPLIABLE));
+    // One of the two is another on Windows.
+    observe("appliable www", UrlIsW(L"www.box.test", URLIS_APPLIABLE));
+    observe("appliable box", UrlIsA("box", URLIS_APPLIABLE));
     observe("no history about", UrlIsNoHistoryW(L"about:blank"));
     observe("no history vbscript", UrlIsNoHistoryW(L"vbscript:a"));
 
@@ -179,10 +192,13 @@ int main(void) {
     fixup("fix htpp", L"htpp:wwwmicrosoft.com", L"http://wwwmicrosoft.com");
     fixup("fix htps", L"htps:\\\\www.microsoft.com", L"http://www.microsoft.com");
     fixup("fix htttp", L"htttp://box.test", L"http://box.test");
-    fixup("fix htp", L"htp://box.test", L"http://box.test");
-    check("inferred fix-small", fix(L"http://box.test", w, 4) == HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER));
+    // The nearest of the same length (run 52106714478).
+    fixup("fix htp", L"htp://box.test", L"hcp://box.test");
+    // Another error on Windows.
+    observe("fix-small", fix(L"http://box.test", w, 4));
 
-    // The values themselves are minwine's own: Learn names no function.
+    // The values themselves are minwine's own: Learn names no function. Windows'
+    // first three bytes are 14036075 (run 52106714478).
     BYTE hash[4];
     HashData((BYTE *)"abcd", 4, hash, 4);
     observe("hash of abcd", hash[0] | hash[1] << 8 | hash[2] << 16);

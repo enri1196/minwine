@@ -2,7 +2,10 @@
 // link: gdi32 user32
 //
 // M11, P11 (D1312): what is drawn on an enhanced metafile's DC, played, is
-// what the same calls draw on the target.
+// what the same calls draw on the target. On Windows (run 52106714478) that is
+// so but for shapes (8 pixels), arcs (29), curves (40) and mapping modes (58):
+// there a played line or arc is not quite the one that was drawn, and minwine
+// keeps to what was drawn (D1418).
 #include "m11_b_p11_scenes.h"
 
 static HENHMETAFILE record(void (*draw)(HDC)) {

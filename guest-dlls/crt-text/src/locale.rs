@@ -193,6 +193,11 @@ pub fn wcstombs_l_in(st: impl Crt, out: u64, src: u64, max: usize, locale: u64) 
         return crate::invalid::fail_in(st, usize::MAX);
     }
     let ctype = ctype_of(st, locale);
+    if out == 0 && ctype == Locale::C {
+        // The units are only counted, one with no byte too (run 52106714478
+        // for msvcrt, for ucrtbase inferred).
+        return ptr::wcslen(src);
+    }
     let (mut units, mut written) = (0, 0);
     while out == 0 || written < max {
         let u = GuestPtr::<u16>::new(src).add(units).read();
@@ -776,11 +781,15 @@ pub fn wctomb_s_in(st: impl Crt, ret: u64, out: u64, size: u64, wc: u16) -> i32 
     wctomb_s_l_in(st, ret, out, size, wc, 0)
 }
 
-pub fn wctomb_s_l_in(st: impl Crt, ret: u64, out: u64, size: u64, wc: u16, locale: u64) -> i32 {
-    if (out == 0 && size > 0) || size > i32::MAX as u64 {
+/// msvcrt answers whether the encoding has states, 0, for a NULL buffer with a
+/// size, and measures the character for one without (native run 52106714478,
+/// D1418); in ucrtbase it is the other way round, by Learn.
+pub fn wctomb_s_l_in<S: Crt>(st: S, ret: u64, out: u64, size: u64, wc: u16, locale: u64) -> i32 {
+    let asks = out == 0 && (size > 0) == S::LEGACY_TEXT;
+    if (out == 0 && size > 0 && !asks) || size > i32::MAX as u64 {
         return crate::invalid::fail_in(st, EINVAL);
     }
-    if out == 0 {
+    if asks {
         if ret != 0 {
             ptr::write_u32(ret, 0);
         }
@@ -793,11 +802,13 @@ pub fn wctomb_s_l_in(st: impl Crt, ret: u64, out: u64, size: u64, wc: u16, local
         errno::set_in(st, EILSEQ);
         return EILSEQ;
     };
-    if (k as u64) > size {
-        return crate::invalid::fail_in(st, EINVAL);
-    }
-    for (i, &v) in b[..k].iter().enumerate() {
-        GuestPtr::<u8>::new(out).add(i).write(v);
+    if out != 0 {
+        if (k as u64) > size {
+            return crate::invalid::fail_in(st, EINVAL);
+        }
+        for (i, &v) in b[..k].iter().enumerate() {
+            GuestPtr::<u8>::new(out).add(i).write(v);
+        }
     }
     if ret != 0 {
         ptr::write_u32(ret, k as u32);

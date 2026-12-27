@@ -2,7 +2,7 @@
 //! paths and curves, what a DC answers, palettes, bitmaps and pattern brushes. The
 //! host does the work behind GDI_DC's selectors of `gdi_ext`.
 
-use crate::dc::{CLR_INVALID, NO_DC, NOTHING, dc, dc_ok, quiet, rect, state};
+use crate::dc::{CLR_INVALID, NO_DC, NOTHING, dc, dc_ok, quiet, rect, state, unheard};
 use crate::imports as k;
 use crate::ptr::{self, GuestPtr};
 use crate::s;
@@ -25,7 +25,7 @@ pub extern "system" fn LPtoDP(hdc: SPtr, points: Ptr, count: i32) -> u32 {
     if count < 0 {
         return 0;
     }
-    dc(x::LP_TO_DP, &[wide_s(hdc), wide(points), count as u64]) as u32
+    unheard(|| dc(x::LP_TO_DP, &[wide_s(hdc), wide(points), count as u64])) as u32
 }
 
 /// `BOOL ModifyWorldTransform(HDC, const XFORM *, DWORD mode)`.
@@ -64,7 +64,7 @@ pub extern "system" fn CombineTransform(out: Ptr, a: Ptr, b: Ptr) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateEllipticRgn(l: i32, t: i32, r: i32, b: i32) -> u64 {
     let size = |a: i32, b: i32| b.saturating_sub(a).saturating_abs();
-    crate::dc::CreateRoundRectRgn(l, t, r, b, size(l, r), size(t, b))
+    quiet(NOTHING, || crate::dc::CreateRoundRectRgn(l, t, r, b, size(l, r), size(t, b)))
 }
 
 #[unsafe(no_mangle)]
@@ -87,13 +87,13 @@ pub extern "system" fn CreatePolygonRgn(points: Ptr, count: i32, mode: i32) -> u
 
 #[unsafe(no_mangle)]
 pub extern "system" fn SetRectRgn(hrgn: SPtr, l: i32, t: i32, r: i32, b: i32) -> u32 {
-    dc(x::SET_RECT_RGN, &[wide_s(hrgn), s(l), s(t), s(r), s(b)]) as u32
+    unheard(|| dc(x::SET_RECT_RGN, &[wide_s(hrgn), s(l), s(t), s(r), s(b)])) as u32
 }
 
 /// `int OffsetRgn(HRGN, int, int)`: the region's type, 0 on failure.
 #[unsafe(no_mangle)]
 pub extern "system" fn OffsetRgn(hrgn: SPtr, dx: i32, dy: i32) -> i32 {
-    dc(x::OFFSET_RGN, &[wide_s(hrgn), s(dx), s(dy)]) as i32
+    unheard(|| dc(x::OFFSET_RGN, &[wide_s(hrgn), s(dx), s(dy)])) as i32
 }
 
 #[unsafe(no_mangle)]
@@ -104,7 +104,7 @@ pub extern "system" fn EqualRgn(a: SPtr, b: SPtr) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RectInRegion(hrgn: SPtr, r: Ptr) -> u32 {
     let [l, t, rr, b] = rect(wide(r));
-    dc(x::RECT_IN_RGN, &[wide_s(hrgn), s(l), s(t), s(rr), s(b)]) as u32
+    unheard(|| dc(x::RECT_IN_RGN, &[wide_s(hrgn), s(l), s(t), s(rr), s(b)])) as u32
 }
 
 /// `DWORD GetRegionData(HRGN, DWORD nCount, LPRGNDATA)`: the size without a
@@ -139,7 +139,7 @@ pub extern "system" fn OffsetClipRgn(hdc: SPtr, dx: i32, dy: i32) -> i32 {
 /// -1 on failure.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetRandomRgn(hdc: SPtr, hrgn: SPtr, which: i32) -> i32 {
-    dc_ok(x::RANDOM_RGN, &[wide_s(hdc), wide_s(hrgn), s(which)]).map_or(-1, |v| v as i32)
+    quiet(NOTHING, || dc_ok(x::RANDOM_RGN, &[wide_s(hdc), wide_s(hrgn), s(which)])).map_or(-1, |v| v as i32)
 }
 
 /// `int GetMetaRgn(HDC, HRGN)`: 0 when there is no metaregion, too.
@@ -286,7 +286,7 @@ pub extern "system" fn GetArcDirection(hdc: SPtr) -> i32 {
 /// `BOOL SetMiterLimit(HDC, FLOAT limit, PFLOAT old)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetMiterLimit(hdc: SPtr, limit: f32, old: Ptr) -> u32 {
-    let Some(was) = value(hdc, x::VALUE_MITER, Some(limit.to_bits())) else { return 0 };
+    let Some(was) = quiet(NO_DC, || value(hdc, x::VALUE_MITER, Some(limit.to_bits()))) else { return 0 };
     if wide(old) != 0 {
         ptr::write_u32(wide(old), was);
     }
@@ -298,7 +298,7 @@ pub extern "system" fn GetMiterLimit(hdc: SPtr, out: Ptr) -> u32 {
     if wide(out) == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
-    let Some(v) = value(hdc, x::VALUE_MITER, None) else { return 0 };
+    let Some(v) = unheard(|| value(hdc, x::VALUE_MITER, None)) else { return 0 };
     ptr::write_u32(wide(out), v);
     1
 }
@@ -372,17 +372,17 @@ pub extern "system" fn SetPixelV(hdc: SPtr, px: i32, py: i32, color: u32) -> u32
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetNearestColor(hdc: SPtr, color: u32) -> u32 {
-    dc_ok(x::NEAREST_COLOR, &[wide_s(hdc), u64::from(color)]).unwrap_or(CLR_INVALID)
+    unheard(|| dc_ok(x::NEAREST_COLOR, &[wide_s(hdc), u64::from(color)])).unwrap_or(CLR_INVALID)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn SetBoundsRect(hdc: SPtr, r: Ptr, flags: u32) -> u32 {
-    dc(x::BOUNDS, &[wide_s(hdc), 1, wide(r), u64::from(flags)]) as u32
+    unheard(|| dc(x::BOUNDS, &[wide_s(hdc), 1, wide(r), u64::from(flags)])) as u32
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetBoundsRect(hdc: SPtr, r: Ptr, flags: u32) -> u32 {
-    dc(x::BOUNDS, &[wide_s(hdc), 0, wide(r), u64::from(flags)]) as u32
+    unheard(|| dc(x::BOUNDS, &[wide_s(hdc), 0, wide(r), u64::from(flags)])) as u32
 }
 
 #[unsafe(no_mangle)]
@@ -398,17 +398,20 @@ pub extern "system" fn GetColorAdjustment(hdc: SPtr, adjustment: Ptr) -> u32 {
 /// `int EnumObjects(HDC, int type, GOBJENUMPROC, LPARAM)`: the procedure's
 /// last value; it ends the enumeration with 0. A true-colour DC has pens and
 /// brushes to show too, where Learn has 0 for too many of them (native run
-/// 51923981536). Which ones is inferred: a solid one of each of the 16 VGA
-/// colours, and a black brush of each hatch.
+/// 51923981536): each of the 20 static colours in a pen of width 0 of every
+/// style from PS_SOLID to PS_DASHDOTDOT, and in a solid brush and one of each
+/// hatch (run 52106714478).
 #[unsafe(no_mangle)]
 pub extern "system" fn EnumObjects(hdc: SPtr, kind: i32, proc: Ptr, lparam: SPtr) -> i32 {
     const OBJ_PEN: i32 = 1;
     const OBJ_BRUSH: i32 = 2;
     const BS_HATCHED: u32 = 2;
+    const STYLES: u32 = 5;
     const HATCHES: u32 = 6;
-    const COLOURS: [u32; 16] = [
-        0, 0x80, 0x8000, 0x8080, 0x80_0000, 0x80_0080, 0x80_8000, 0xC0_C0C0, 0x80_8080, 0xFF, 0xFF00, 0xFFFF,
-        0xFF_0000, 0xFF_00FF, 0xFF_FF00, 0xFF_FFFF,
+    /// In the order of that run.
+    const COLOURS: [u32; 20] = [
+        0, 0xFF_FFFF, 0xFF, 0xFF00, 0xFFFF, 0xFF_0000, 0xFF_00FF, 0xFF_FF00, 0x80_8080, 0xC0_C0C0, 0x80, 0x8000,
+        0x8080, 0x80_0000, 0x80_0080, 0x80_8000, 0xC0_DCC0, 0xF0_C8A4, 0xF0_FBFF, 0xA4_A0A0,
     ];
     if get(hdc, 0).is_none() {
         return 0;
@@ -417,8 +420,8 @@ pub extern "system" fn EnumObjects(hdc: SPtr, kind: i32, proc: Ptr, lparam: SPtr
     let mut last = 0;
     match kind {
         OBJ_PEN => {
-            for color in COLOURS {
-                let mut pen = LogPen { style: 0, width: Point { x: 1, y: 0 }, color };
+            for (style, color) in (0..STYLES).flat_map(|s| COLOURS.map(|c| (s, c))) {
+                let mut pen = LogPen { style, width: Point { x: 0, y: 0 }, color };
                 last = call(ptr::addr_of(&mut pen));
                 if last == 0 {
                     break;
@@ -427,7 +430,8 @@ pub extern "system" fn EnumObjects(hdc: SPtr, kind: i32, proc: Ptr, lparam: SPtr
         }
         OBJ_BRUSH => {
             let solid = COLOURS.map(|c| (0, c, 0)).into_iter();
-            for (style, color, hatch) in solid.chain((0..HATCHES).map(|h| (BS_HATCHED, 0, h))) {
+            let hatched = (0..HATCHES).flat_map(|h| COLOURS.map(|c| (BS_HATCHED, c, h)));
+            for (style, color, hatch) in solid.chain(hatched) {
                 let mut brush = LogBrush { style, color, hatch: narrow(u64::from(hatch)) };
                 last = call(ptr::addr_of(&mut brush));
                 if last == 0 {
@@ -483,23 +487,23 @@ pub extern "system" fn GetRasterizerCaps(out: Ptr, size: u32) -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn SetPaletteEntries(hpal: SPtr, start: u32, count: u32, entries: Ptr) -> u32 {
-    dc(x::SET_PALETTE, &[wide_s(hpal), u64::from(start), u64::from(count), wide(entries), 0]) as u32
+    unheard(|| dc(x::SET_PALETTE, &[wide_s(hpal), u64::from(start), u64::from(count), wide(entries), 0])) as u32
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn AnimatePalette(hpal: SPtr, start: u32, count: u32, entries: Ptr) -> u32 {
-    let n = dc(x::SET_PALETTE, &[wide_s(hpal), u64::from(start), u64::from(count), wide(entries), 1]);
+    let n = unheard(|| dc(x::SET_PALETTE, &[wide_s(hpal), u64::from(start), u64::from(count), wide(entries), 1]));
     u32::from(n != 0)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn ResizePalette(hpal: SPtr, count: u32) -> u32 {
-    dc(x::RESIZE_PALETTE, &[wide_s(hpal), u64::from(count)]) as u32
+    unheard(|| dc(x::RESIZE_PALETTE, &[wide_s(hpal), u64::from(count)])) as u32
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetNearestPaletteIndex(hpal: SPtr, color: u32) -> u32 {
-    dc_ok(x::NEAREST_INDEX, &[wide_s(hpal), u64::from(color)]).unwrap_or(CLR_INVALID)
+    quiet(NOTHING, || dc_ok(x::NEAREST_INDEX, &[wide_s(hpal), u64::from(color)])).unwrap_or(CLR_INVALID)
 }
 
 /// `UINT GetSystemPaletteUse(HDC)`: SYSPAL_ERROR (0), as Learn has it for a
@@ -538,7 +542,7 @@ pub extern "system" fn SetBitmapBits(bitmap: SPtr, cb: u32, bits: Ptr) -> i32 {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn SetBitmapDimensionEx(bitmap: SPtr, w: i32, h: i32, old: Ptr) -> u32 {
-    dc(x::BITMAP_DIMENSION, &[wide_s(bitmap), 1, s(w), s(h), wide(old)]) as u32
+    quiet(NOTHING, || dc(x::BITMAP_DIMENSION, &[wide_s(bitmap), 1, s(w), s(h), wide(old)])) as u32
 }
 
 #[unsafe(no_mangle)]
@@ -546,7 +550,7 @@ pub extern "system" fn GetBitmapDimensionEx(bitmap: SPtr, out: Ptr) -> u32 {
     if wide(out) == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
-    dc(x::BITMAP_DIMENSION, &[wide_s(bitmap), 0, 0, 0, wide(out)]) as u32
+    quiet(NOTHING, || dc(x::BITMAP_DIMENSION, &[wide_s(bitmap), 0, 0, 0, wide(out)])) as u32
 }
 
 /// `HBITMAP CreateBitmapIndirect(const BITMAP *)`: CreateBitmap of the

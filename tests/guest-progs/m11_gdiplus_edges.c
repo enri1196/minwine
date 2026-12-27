@@ -17,7 +17,11 @@
 //
 // Self-checking (D49): "FAIL <what>" and an exit code of 1. An argument runs
 // only that group. Learn leaves two threads on one object to the program; that
-// no setting is lost then is minwine's own promise (D1356).
+// no setting is lost then is minwine's own promise (D1356), and so is that another
+// kind of object is refused: on Windows a call loses its setting while another
+// thread is in the object, and a wrong kind is taken as it comes until the program
+// ends (native run 52106714478, which confirms the refusal of NULL and nothing
+// after "kinds"). Those two groups run last.
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
@@ -472,7 +476,7 @@ int main(int argc, char **argv) {
     static const struct {
         const char *name;
         void (*run)(void);
-    } groups[] = {{"settings", settings}, {"kinds", kinds}, {"high", high}, {"rows", rows}, {"far", far_away}, {"files", files}, {"leaks", leaks}};
+    } groups[] = {{"high", high}, {"rows", rows}, {"far", far_away}, {"files", files}, {"leaks", leaks}, {"settings", settings}, {"kinds", kinds}};
     setvbuf(stdout, NULL, _IONBF, 0);
     Input in = {1, NULL, FALSE, FALSE};
     check("startup", GdiplusStartup(&token, &in, NULL) == 0);

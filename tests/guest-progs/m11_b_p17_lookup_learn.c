@@ -5,6 +5,8 @@
 // differently, by Learn's pages, and minwine's inferred answers, marked
 // "inferred" at their check. No name leaves the computer. Self-checking
 // (D49); the "observe" lines are for a native run to compare.
+// Native run 52106714478 confirmed nothing here: the program crashed on Windows
+// before its buffered output was written (D1418).
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <initguid.h>
@@ -289,6 +291,7 @@ static void small_text(void) {
 }
 
 int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);
     WSADATA d;
     ADDRINFOEXW *r;
     HANDLE h;

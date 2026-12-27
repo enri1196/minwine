@@ -29,22 +29,21 @@ fn lower(c: u32) -> u32 {
     if (0x41..=0x5a).contains(&c) { c + 0x20 } else { c }
 }
 
-/// The unit `c` as msvcrt's wide conversions read it (D1402): the decimal
-/// digits of every script are digits, and the no-break and the ideographic
-/// space are white space. The native run r1 shows U+0665, U+0967, U+0E53 and
-/// U+FF15, U+00A0 and U+3000; that the other scripts are as these is inferred.
-pub fn old_wide(c: u32) -> u32 {
-    if c < 0x80 {
-        return c;
-    }
-    if c == 0xa0 || c == 0x3000 {
-        return 0x20;
-    }
-    let zeros = crate::classification::ctype1_data::DIGIT_ZEROS;
-    match zeros[..zeros.partition_point(|&z| u32::from(z) <= c)].last() {
-        Some(&z) if c - u32::from(z) < 10 => c - u32::from(z) + 0x30,
-        _ => c,
-    }
+/// The unit `c` as the runtimes' wide conversions to integers read it: the
+/// digits of [`crate::ntcrt::ZEROS`]'s scripts are digits, and what `iswspace`
+/// has is white space, U+0085 in ucrtbase and not in msvcrt (`old`). Native run
+/// 52106714478 tried every unit in both runtimes (D1418).
+pub fn wide_unit(c: u32, old: bool) -> u32 {
+    if c < 0x80 { c } else { crate::ntcrt::wide_digit(c).map_or_else(|| wide_space(c, old), |d| 0x30 + d) }
+}
+
+/// The unit `c` as the wide conversions to floating-point numbers read it: the
+/// white space of [`wide_unit`], and only ASCII's digits (both inferred).
+pub fn wide_space(c: u32, old: bool) -> u32 {
+    /// `_SPACE`.
+    const SPACE: u32 = 8;
+    let space = c >= 0x80 && crate::classification::wide_class(c) & SPACE != 0 && !(old && c == 0x85);
+    if space { 0x20 } else { c }
 }
 
 /// msvcrt's `atoi`: the digits' value modulo 2^32, whatever their number
@@ -78,14 +77,14 @@ pub struct Int {
 }
 
 /// Parse an integer of `bits` bits (32 or 64), `signed` or not. `base` is
-/// 0 or 2 to 36 (the caller rejects others).
+/// 0 or 2 to 36 (the caller rejects others). "0x" without a digit is no number
+/// (run 52106714478, D1418).
 pub fn int(at: impl Fn(usize) -> u32, base: u32, signed: bool, bits: u32) -> Int {
     int_in(at, base, signed, bits, false)
 }
 
-/// [`int`], or as msvcrt does it if `old` (D1402): "0x" without a digit is no
-/// number, and what is too small for an unsigned type is its largest value
-/// negated, 1.
+/// [`int`], or as msvcrt does it if `old` (D1402): what is too small for an
+/// unsigned type is its largest value negated, 1.
 pub fn int_in(at: impl Fn(usize) -> u32, base: u32, signed: bool, bits: u32, old: bool) -> Int {
     let none = Int { value: 0, end: 0, overflow: false };
     let mut i = 0;
@@ -99,15 +98,11 @@ pub fn int_in(at: impl Fn(usize) -> u32, base: u32, signed: bool, bits: u32, old
     }
     let mut base = base;
     if (base == 0 || base == 16) && at(i) == u32::from(b'0') && lower(at(i + 1)) == u32::from(b'x') {
-        // "0x" counts only if a hex digit follows; otherwise the "0" is the number.
-        if digit(at(i + 2)).is_some_and(|d| d < 16) {
-            i += 2;
-            base = 16;
-        } else if old {
+        if digit(at(i + 2)).is_none_or(|d| d >= 16) {
             return none;
-        } else {
-            return Int { value: 0, end: i + 1, overflow: false };
         }
+        i += 2;
+        base = 16;
     } else if base == 0 {
         base = if at(i) == u32::from(b'0') { 8 } else { 10 };
     }
@@ -558,7 +553,9 @@ mod tests {
         assert_eq!(l("0x1F", 0), (31, 4, false));
         assert_eq!(l("0x1F", 16), (31, 4, false));
         assert_eq!(l("017", 0), (15, 3, false));
-        assert_eq!(l("0xg", 0), (0, 1, false));
+        assert_eq!(l("0xg", 0), (0, 0, false));
+        assert_eq!(l("0x", 16), (0, 0, false));
+        assert_eq!(l("0x", 10), (0, 1, false));
         assert_eq!(l("zz", 36), (1295, 2, false));
         assert_eq!(l("  +", 10), (0, 0, false));
         assert_eq!(l("abc", 10), (0, 0, false));
@@ -710,10 +707,29 @@ mod tests {
         }
         for (s, want) in [("\u{664}\u{665}", 45), ("\u{ff15}", 5), ("\u{a0}5", 5), ("\u{3000}5", 5), ("\u{ff0d}5", 0)] {
             let units: std::vec::Vec<u16> = s.encode_utf16().collect();
-            let wide = |i: usize| old_wide(units.get(i).copied().unwrap_or(0).into());
+            let wide = |i: usize| wide_unit(units.get(i).copied().unwrap_or(0).into(), true);
             assert_eq!(int_in(wide, 10, true, 32, true).value, want);
         }
-        assert_eq!((old_wide(0x967), old_wide(0xe53)), (0x31, 0x33));
+    }
+
+    /// Run 52106714478's section `digits`: every unit but NUL.
+    #[test]
+    fn wide_digits_and_spaces_as_windows() {
+        let run = include_str!("../../../docs/m11-evidence/base-api-waves/r2/probes/m11_waves_open_probe-stdout.txt");
+        let hex =
+            |s: &str| s.split_whitespace().map(|x| u32::from_str_radix(x, 16).unwrap()).collect::<std::vec::Vec<_>>();
+        for (name, old) in [("ucrtbase", false), ("msvcrt", true)] {
+            let line = |what: &str| run.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix(what)).unwrap();
+            let zeros = hex(line(", the first of ten:").strip_suffix("; others 0").unwrap());
+            let spaces = hex(line(" skips:"));
+            for c in 1..0x10000u32 {
+                let u = wide_unit(c, old);
+                let digit = zeros.iter().find(|&&z| (z..z + 10).contains(&c)).map(|z| c - z + 0x30);
+                assert_eq!((0x30..0x3a).contains(&u).then_some(u), digit, "{name} {c:#x}");
+                assert_eq!(is_space(u), spaces.contains(&c), "{name} {c:#x}");
+                assert_eq!(is_space(wide_space(c, old)), spaces.contains(&c), "{name} {c:#x}");
+            }
+        }
     }
 
     #[test]

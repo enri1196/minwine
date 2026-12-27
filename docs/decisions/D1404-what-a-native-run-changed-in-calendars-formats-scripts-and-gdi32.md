@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1418
 - **Superseded by:** —
 
 minwine follows what run 51923981536 (r1) showed of Windows in kernel32's calendars, formats and scripts (D1279, D1280), in IsTextUnicode (D1277, D1281) and in gdi32's regions, paths, shapes, bitmaps, objects and text (D1310, and D385, D438, D439, D905 and D1200 before it). Where the run and Learn disagree, the run holds. Whatever this entry calls *inferred* was not shown by the run.

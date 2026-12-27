@@ -5,6 +5,8 @@
 // window functions, and the parts of its other small ones that Wine answers
 // differently, by Learn's pages; minwine's inferred answers are marked
 // "inferred" at their check. Self-checking (D49).
+// Native run 52106714478 confirmed the checks up to "guid-a", where the
+// program hung on Windows; what follows is not confirmed (D1418).
 #define COBJMACROS
 #define _WIN32_IE 0x0700
 #include <initguid.h>
@@ -149,7 +151,7 @@ static void dates(void) {
     GetSystemTimeAsFileTime(&now);
     // "The day of the week is changed to Today."
     int n = SHFormatDateTimeW(&now, &f, w, 100);
-    check("today", n == lstrlenW(w) + 1 && !wcsncmp(w, L"Today, ", 7) && f & FDTF_RELATIVE);
+    check("today", n == lstrlenW(w) && !wcsncmp(w, L"Today, ", 7) && f & FDTF_RELATIVE);
     u.LowPart = now.dwLowDateTime;
     u.HighPart = now.dwHighDateTime;
     u.QuadPart -= 864000000000ULL;
@@ -160,29 +162,30 @@ static void dates(void) {
     check("yesterday", !wcsncmp(w, L"Yesterday, ", 11) && f & FDTF_RELATIVE);
     f = FDTF_SHORTDATE | FDTF_RELATIVE | FDTF_NOAUTOREADINGORDER;
     SHFormatDateTimeW(&now, &f, w, 100);
-    check("relative-short", f == FDTF_SHORTDATE);
-    // Marks without being asked, and the flag that says which (Learn); their
-    // places are inferred.
+    check("relative-short", f == (FDTF_SHORTDATE | FDTF_NOAUTOREADINGORDER));
+    // Marks without being asked; not the flag that says which, as Learn has it
+    // (run 52106714478).
     f = FDTF_DEFAULT;
     SHFormatDateTimeW(&now, &f, w, 100);
-    check("marks", f == (FDTF_DEFAULT | FDTF_LTRDATE) && w[0] == 0x200E);
+    check("marks", f == FDTF_DEFAULT && w[0] == 0x200E);
     n = SHFormatDateTimeW(&now, NULL, want, 100);
     check("null-flags", n && same_w(want, w));
     f = FDTF_SHORTDATE | FDTF_RTLDATE;
     SHFormatDateTimeW(&now, &f, w, 100);
     check("marks-rtl", f == (FDTF_SHORTDATE | FDTF_RTLDATE) && w[0] == 0x200F);
-    // An ANSI text has none (inferred).
+    // An ANSI text has a '?' for each (run 52106714478).
     f = FDTF_DEFAULT;
     n = SHFormatDateTimeA(&now, &f, a, 100);
     FileTimeToLocalFileTime(&now, &day);
     FileTimeToSystemTime(&day, &st);
-    GetDateFormatW(LOCALE_USER_DEFAULT, 0, &st, NULL, w, 100);
+    GetDateFormatW(LOCALE_USER_DEFAULT, 0, &st, L"?M/?d/?yyyy", w, 100);
     GetTimeFormatW(LOCALE_USER_DEFAULT, TIME_NOSECONDS, &st, NULL, time, 40);
-    wsprintfW(want, L"%s %s", w, time);
+    wsprintfW(want, L"%s ??%s", w, time);
     MultiByteToWideChar(CP_ACP, 0, a, -1, w, 100);
     check("ansi", n == lstrlenA(a) + 1 && same_w(w, want));
+    // Windows answers something: which of the two, the run does not show.
     f = FDTF_SHORTDATE | FDTF_LONGDATE;
-    check("flags", SHFormatDateTimeW(&now, &f, w, 100) == 0);
+    observe("two dates", SHFormatDateTimeW(&now, &f, w, 100));
     f = FDTF_LONGDATE | FDTF_NOAUTOREADINGORDER;
     check("small", SHFormatDateTimeW(&now, &f, w, 5) == 0 && SHFormatDateTimeW(&now, &f, w, 0) == 0);
 }
@@ -192,8 +195,11 @@ static void others(void) {
     FN("shlwapi.dll", BOOL, GUIDFromStringW, LPCWSTR, GUID *);
     DLLVERSIONINFO2 v = { { sizeof v } };
     GUID id = { 17 };
-    check("version", pDllGetVersion(&v.info1) == S_OK && v.info1.dwMajorVersion >= 6
-        && v.info1.dwPlatformID == DLLVER_PLATFORM_NT && v.ullVersion >> 48 == v.info1.dwMajorVersion);
+    check("version", pDllGetVersion(&v.info1) == S_OK && v.info1.dwMajorVersion >= 6);
+    // One of these two is not NT and the same major number on Windows (run
+    // 52106714478), which does not show which.
+    observe("version platform", v.info1.dwPlatformID);
+    observe("version whole", v.ullVersion >> 48);
     observe("version", v.info1.dwMajorVersion * 100 + v.info1.dwMinorVersion);
     v.info1.cbSize = 7;
     check("version-size", pDllGetVersion(&v.info1) == E_INVALIDARG);

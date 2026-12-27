@@ -81,8 +81,9 @@ pub fn lower(c: i32) -> i32 {
 }
 
 /// The zeros of the scripts whose decimal digits the wide functions read, up
-/// to 9 above each. Run r1 shows U+0660, U+0966, U+0E50 and U+FF10; that the
-/// others are those of Unicode 3.0 with ten digits is inferred.
+/// to 9 above each. Run 52106714478 shows that ucrtbase and msvcrt read exactly
+/// these (D1418), and r1 U+0660, U+0966, U+0E50 and U+FF10 of ntdll; that ntdll
+/// has the others too is inferred.
 const ZEROS: [u16; 17] = [
     0x660, 0x6f0, 0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xc66, 0xce6, 0xd66, 0xe50, 0xed0, 0xf20, 0x1040, 0x17e0, 0x1810,
     0xff10,
@@ -91,12 +92,16 @@ const ZEROS: [u16; 17] = [
 /// The unit `c` of a number's text as a narrow function reads it: another
 /// script's digit as ASCII's, a no-break space as a space.
 fn plain(c: u32) -> u32 {
-    let digit = |&z: &u16| c.checked_sub(u32::from(z)).filter(|&d| d < 10);
     match c {
         0..=0x9f => c,
         0xa0 => 0x20,
-        _ => ZEROS.iter().find_map(digit).map_or(c, |d| 0x30 + d),
+        _ => wide_digit(c).map_or(c, |d| 0x30 + d),
     }
+}
+
+/// The value of `c` among the digits of [`ZEROS`]'s scripts.
+pub fn wide_digit(c: u32) -> Option<u32> {
+    ZEROS.iter().find_map(|&z| c.checked_sub(z.into()).filter(|&d| d < 10))
 }
 
 /// Does the text start with a `0x` that no hexadecimal digit follows? ntdll's

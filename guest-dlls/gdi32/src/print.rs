@@ -103,10 +103,13 @@ pub extern "system" fn Escape(hdc: SPtr, escape: i32, cin: i32, input: Ptr, outp
 /// font, LPCWSTR path)`: a font resource file's layout is not published, so
 /// none is written.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateScalableFontResourceW(_hidden: u32, resource: Ptr, font: Ptr, _path: Ptr) -> u32 {
+pub extern "system" fn CreateScalableFontResourceW(_hidden: u32, resource: Ptr, font: Ptr, path: Ptr) -> u32 {
     const ERROR_FILE_EXISTS: u32 = 80;
     const ERROR_CALL_NOT_IMPLEMENTED: u32 = 120;
-    let error = if wide(resource) == 0 || wide(font) == 0 {
+    // The font's file comes first: without one it is ERROR_INVALID_PARAMETER,
+    // though there is such a resource file (run 52106714478).
+    let no_font = wide(path) == 0 && NtPath::of(wide(font)).and_then(|mut p| p.open()).is_none();
+    let error = if wide(resource) == 0 || wide(font) == 0 || no_font {
         ERROR_INVALID_PARAMETER
     } else if NtPath::of(wide(resource)).and_then(|mut p| p.open()).is_some() {
         // Learn's.

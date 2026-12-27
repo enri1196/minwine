@@ -201,8 +201,10 @@ fn p10_spacing_moves_text_and_its_extents() {
     // A unit of two pixels: twice the pixels, the same units.
     c.scale(2, 2);
     both([1, 14, -1, -1, 35, 18]);
+    // Five pixels across and two down: the glyphs keep the shape of their
+    // height, and only the extra and the measure follow the unit (D1418).
     c.scale(5, 2);
-    both([1, 14, -1, -1, 35, 18]);
+    both([3, 7, 12, 19, 19, 18]);
     c.scale(1, 1);
     assert_eq!(value(x::VALUE_CHAR_EXTRA, [1, 0, 0]), (d::OK | 3, 0));
     assert_eq!(value(x::VALUE_JUSTIFY, [1, 4, 1]), (d::OK | 1, 0));
@@ -261,10 +263,10 @@ fn p11_text_moves_the_current_position() {
     align(0);
     c.scale(5, 2);
     out(0, 3);
-    assert_eq!(now(), (54, 20), "logical units");
+    assert_eq!(now(), (38, 20), "52 pixels in units of five");
     assert_eq!(c.ask(op::GDI_DC, x::PATH, &[x::path::BEGIN]).0, 1);
     out(0, 3);
-    assert_eq!(now(), (80, 20), "in a path");
+    assert_eq!(now(), (48, 20), "in a path");
     from(i32::MAX as u64, 0);
     out(0, 3);
     assert_eq!(now(), (i32::MAX, 0));
@@ -390,7 +392,9 @@ fn p10_text_in_a_path_is_its_outlines() {
     assert_eq!(path(1, 0, 2, dx).1[5], (1 + 2 + text::MAX_PEN, 16));
     c.put(dx, &[20i32, 20]);
     assert_eq!(path(1, 0x10, 1, 0), ((0, 50), vec![]), "ETO_GLYPH_INDEX");
-    // Three pixels to a unit across, two down: the same in logical units.
+    // Three pixels to a unit across, two down: the glyphs are two thirds as wide in
+    // logical units, lpDx's advances as they are (D1418).
     c.scale(3, 2);
-    assert_eq!(path(1, 0, 2, dx), ((1, 0), [a(1), a(21)].concat()));
+    let narrow = |l: i32, r: i32| [(l, 16), (l, 6), (r, 6), (r, 16), (l, 16)];
+    assert_eq!(path(1, 0, 2, dx), ((1, 0), [narrow(2, 7), narrow(22, 27)].concat()));
 }

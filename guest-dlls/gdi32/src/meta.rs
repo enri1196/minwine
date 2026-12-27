@@ -589,7 +589,9 @@ pub extern "system" fn GdiComment(hdc: SPtr, size: u32, data: Ptr) -> u32 {
         }
         !r.wmf || r.converting.is_some()
     });
-    if done == Some(true) { 1 } else { fail(ERROR_INVALID_HANDLE) }
+    // On a DC that records nothing it is TRUE all the same (run 52106714478).
+    let nothing = done.is_none() && record::object_type(wide_s(hdc)) != 0;
+    if done == Some(true) || nothing { 1 } else { fail(ERROR_INVALID_HANDLE) }
 }
 
 // ------------------------------------------------------------ playing
@@ -709,15 +711,17 @@ pub fn run_wmf(hdc: u64, b: &[u8], proc: Proc) -> u32 {
     all.into()
 }
 
-/// `BOOL PlayEnhMetaFile(HDC, HENHMETAFILE, const RECT *)`.
+/// `BOOL PlayEnhMetaFile(HDC, HENHMETAFILE, const RECT *)`. One on which
+/// nothing was drawn does not play (run 52106714478: one of a comment only;
+/// that the empty frame is why, and the error, are inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn PlayEnhMetaFile(hdc: SPtr, h: SPtr, rect: Ptr) -> u32 {
     let Some(b) = bits(wide_s(h), true) else { return 0 };
     if wide(rect) == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
-    if wide_s(hdc) == 0 {
-        return fail(ERROR_INVALID_HANDLE);
+    if wide_s(hdc) == 0 || Header::read(b).is_some_and(|h| h.frame[2] <= h.frame[0] && h.frame[3] <= h.frame[1]) {
+        return fail(ERROR_INVALID_PARAMETER);
     }
     run_emf(wide_s(hdc), wide_s(h), b, Some(crate::dc::rect(wide(rect))), None)
 }

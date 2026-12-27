@@ -157,6 +157,8 @@ static void windows(void) {
     HMETAFILE w = CloseMetaFile(dc);
     PlayMetaFile(c.dc, w);
     off = differ(&a, &c);
+    // FAILED on Windows in 52106714478, whose cause is open: a WMF there may
+    // not take all of these drawings.
     check("in a Windows metafile", !off);
     if (off)
         compare(&a, &c);
@@ -174,15 +176,16 @@ static void clipboard(void) {
     HDC dc = CreateMetaFileW(NULL);
     Rectangle(dc, 0, 0, 5, 5);
     *p = (METAFILEPICT){MM_ANISOTROPIC, 100, 100, CloseMetaFile(dc)};
-    HMETAFILE w = p->hMF;
+    const UINT bytes = GetMetaFileBitsEx(p->hMF, 0, NULL);
     GlobalUnlock(g);
     check("opened", OpenClipboard(NULL) && EmptyClipboard());
     check("put there", SetClipboardData(CF_ENHMETAFILE, m) == m && SetClipboardData(CF_METAFILEPICT, g) == g);
     check("closed", CloseClipboard() && OpenClipboard(NULL));
     HENHMETAFILE e = GetClipboardData(CF_ENHMETAFILE);
     HGLOBAL h = GetClipboardData(CF_METAFILEPICT);
-    check("and got", e == m && GetEnhMetaFileBits(e, 0, NULL) == GetEnhMetaFileBits(part, 0, NULL) && h == g &&
-                         ((METAFILEPICT *)GlobalLock(h))->hMF == w);
+    // Not by the same handles, which Windows does not promise (run 52106714478).
+    check("and got", GetEnhMetaFileBits(e, 0, NULL) == GetEnhMetaFileBits(part, 0, NULL) && (p = GlobalLock(h)) &&
+                         p->mm == MM_ANISOTROPIC && p->xExt == 100 && GetMetaFileBitsEx(p->hMF, 0, NULL) == bytes);
     GlobalUnlock(h);
     EmptyClipboard();
     CloseClipboard();

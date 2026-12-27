@@ -538,9 +538,11 @@ fn picture(what: u32) -> Option<Wide> {
     Some(text)
 }
 
-/// The text of a file time with its terminator, and the flags of what is in
-/// it.
-fn date_time(time: u64, flags: u32, wide: bool) -> Option<(Wide, u32)> {
+/// The text of a file time with its terminator, and the caller's flags, without
+/// `FDTF_RELATIVE` when no word stands in the text (run 52106714478 shows that a
+/// default date's do not get Learn's `FDTF_LTRDATE`, and a short one's keep
+/// `FDTF_NOAUTOREADINGORDER`).
+fn date_time(time: u64, flags: u32) -> Option<(Wide, u32)> {
     const LOCALE_USER_DEFAULT: u32 = 0x400;
     const LONG_DATE_PICTURE: u32 = 0x20;
     const SHORT_DATE_PICTURE: u32 = 0x1F;
@@ -554,14 +556,13 @@ fn date_time(time: u64, flags: u32, wide: bool) -> Option<(Wide, u32)> {
     {
         return None;
     }
-    let mut made = flags & (dates::SHORT_DATE | dates::LONG_DATE | dates::SHORT_TIME | dates::LONG_TIME);
-    // minwine's locales are written from left to right. An ANSI text has no
-    // character for a mark, so nothing puts one there unasked (inferred).
+    let mut made = flags & !dates::RELATIVE;
+    // minwine's locales are written from left to right. An ANSI text gets the
+    // marks too, as `?` (run 52106714478).
     let order = match flags & (dates::LTR_DATE | dates::RTL_DATE | dates::NO_AUTO_ORDER) {
-        0 if wide => dates::LTR_DATE,
+        0 => dates::LTR_DATE,
         order => order & !dates::NO_AUTO_ORDER,
     };
-    made |= order;
     let mark = match order {
         dates::LTR_DATE => Some(dates::LTR_MARK),
         dates::RTL_DATE => Some(dates::RTL_MARK),
@@ -599,15 +600,18 @@ fn date_time(time: u64, flags: u32, wide: bool) -> Option<(Wide, u32)> {
     }
     if flags & (dates::SHORT_TIME | dates::LONG_TIME) != 0 {
         if flags & (dates::SHORT_DATE | dates::LONG_DATE) != 0 {
-            // What joins the two is inferred.
+            // Two marks before the time of a date read from left to right: that
+            // there are two is what run 52106714478 shows, which is inferred.
+            let marks = if order == dates::LTR_DATE { "\u{200F}\u{200E}" } else { "" };
             let between = if long { ", " } else { " " };
+            let between = || between.encode_utf16().chain(marks.encode_utf16());
             part(&|buf, _| {
                 let mut to = GuestPtr::<u16>::new(buf);
-                between.encode_utf16().chain([0]).for_each(|c| {
+                between().chain([0]).for_each(|c| {
                     to.write(c);
                     to = to.add(1);
                 });
-                between.len() as i32 + 1
+                between().count() as i32 + 1
             })?;
         }
         let seconds = if flags & dates::LONG_TIME != 0 { 0 } else { TIME_NOSECONDS };
@@ -619,13 +623,15 @@ fn date_time(time: u64, flags: u32, wide: bool) -> Option<(Wide, u32)> {
 exports_aw! {
     /// `int SHFormatDateTime(const FILETIME *pft, DWORD *pdwFlags, LPTSTR
     /// pszBuf, UINT cchBuf)`: 0 for flags that do not go together, for none,
-    /// and for a buffer without room for the whole text (inferred).
+    /// and for a buffer without room for the whole text (inferred), else the
+    /// characters written, with the terminator in the A form alone (run
+    /// 52106714478; Learn counts it).
     fn SHFormatDateTimeA/SHFormatDateTimeW(time: Ptr, flags: Ptr, buf: Ptr, cch: u32; wide) -> i32 {
         if time == 0 || buf == 0 || cch == 0 {
             return 0;
         }
         let asked = if flags == 0 { dates::SHORT_DATE | dates::SHORT_TIME } else { ptr::read_u32(flags) };
-        let Some((text, made)) = date_time(time, asked, wide) else { return 0 };
+        let Some((text, made)) = date_time(time, asked) else { return 0 };
         match base::width(&text, wide) {
             Some(n) if n < cch as usize => {}
             _ => return 0,
@@ -634,6 +640,6 @@ exports_aw! {
         if flags != 0 {
             ptr::write_u32(flags, made);
         }
-        n as i32 + 1
+        n as i32 + i32::from(!wide)
     }
 }

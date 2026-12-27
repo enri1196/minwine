@@ -3,6 +3,7 @@
 //! They never go through stdin or stdout; without a console, input is `EOF`
 //! or `WEOF` and output fails.
 
+use crt::conio::WEOF;
 use crt_text::conio::*;
 use nt_types::{Ptr, wide};
 
@@ -39,10 +40,11 @@ pub extern "C" fn _ungetch(c: i32) -> i32 {
     locked(|| ungetch_impl(c))
 }
 
-/// `wint_t _ungetwch(wint_t c)`
+/// `wint_t _ungetwch(wint_t c)`: keeps the low byte alone (native run 52106714478,
+/// D1418).
 #[unsafe(no_mangle)]
 pub extern "C" fn _ungetwch(c: u16) -> u16 {
-    locked(|| ungetwch_impl(c))
+    locked(|| ungetwch_impl(if c == WEOF { c } else { c & 0xff }))
 }
 
 /// `int _kbhit(void)`

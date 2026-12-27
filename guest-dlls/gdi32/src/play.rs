@@ -135,7 +135,7 @@ impl Player {
             return None;
         }
         // A metafile nothing was drawn on has an empty frame, and records all
-        // the same (that it plays is inferred).
+        // the same: PlayEnhMetaFile refuses it, the others do not (inferred).
         let (wide, high) = (wide.max(1), high.max(1));
         let shadow = raw(op::GDI_DC, &[x::META_DC, 0]).0;
         if shadow == 0 {

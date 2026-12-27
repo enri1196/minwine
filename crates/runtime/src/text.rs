@@ -53,11 +53,18 @@ pub(crate) struct DeviceFont {
     pub font: text::Font,
     /// The cell's height in logical units.
     pub height: i32,
-    /// Device pixels in a logical unit of this font's text.
+    /// The font's pixels in a logical unit along the text.
     scale: f64,
     /// How much wider the text is on the device than the font makes it, on
-    /// a DC whose units are longer along one axis.
+    /// a DC in GM_ADVANCED whose units are longer along one axis.
     stretch: f64,
+}
+
+/// `v` rounded, halves upwards (native run 51923981536, D1404): what a division
+/// makes a hair less than a half is one.
+fn halves_up(v: f64) -> i32 {
+    const HAIR: f64 = 1e-6;
+    round((v + 0.5 + HAIR).floor())
 }
 
 impl DeviceFont {
@@ -74,12 +81,9 @@ impl DeviceFont {
         self.rounded(f64::from(pixels))
     }
 
-    /// `pixels` in logical units, rounded, halves upwards (native run
-    /// 51923981536, D1404): what the division makes a hair less than a half
-    /// is one.
+    /// `pixels` in logical units, rounded.
     pub fn rounded(&self, pixels: f64) -> i32 {
-        const HAIR: f64 = 1e-6;
-        round((self.logical(pixels) + 0.5 + HAIR).floor())
+        halves_up(self.logical(pixels))
     }
 
     /// `pixels` along the text on the device.
@@ -165,19 +169,28 @@ impl<H: Host> Runtime<H> {
 
     /// As [`Runtime::device_font`], kerned when the face has such kerning.
     fn kerned_font(&self, hdc: u64) -> std::result::Result<DeviceFont, u32> {
-        let (mut lf, (sx, sy), (extra, (more, breaks))) = {
+        let (mut lf, (sx, sy, advanced), (extra, (more, breaks))) = {
             let g = lock(&self.gdi);
             (g.dc_logfont(hdc)?, g.dc_scales(hdc)?, g.text_spacing(hdc)?)
         };
         let mut font = self.realize(&lf)?;
+        // On the device the part above the baseline and the one below it are
+        // whole pixels each, though the size is not: 6 and 2 of a font 16
+        // units high at 0.4 (run 52106714478; the rule is inferred).
+        let part = |v: i32| round(f64::from(v) * sy);
+        let height = part(font.metrics.ascent).saturating_add(part(font.metrics.descent)).max(1);
         if sy != 1.0 {
             let h = if lf.height == 0 { font.metrics.height } else { lf.height };
             let scaled = round(f64::from(h) * sy);
             lf.height = if scaled == 0 { h.signum() } else { scaled };
             font = self.realize(&lf)?;
         }
-        let mut f = DeviceFont { font, height: 0, scale: sy, stretch: sx / sy };
-        f.height = f.units(f.font.metrics.height);
+        // In GM_COMPATIBLE the glyphs keep the shape of their height, and how
+        // wide a logical unit is only measures them (run 52106714478 refutes
+        // widths that follow the unit).
+        let scale = if advanced { sy } else { sx };
+        let height = halves_up(f64::from(height) / sy);
+        let mut f = DeviceFont { font, height, scale, stretch: sx / scale };
         f.font.spacing.extra = f.pixels(extra.into());
         f.font.spacing.justify = (f.pixels(more.into()), breaks);
         Ok(f)

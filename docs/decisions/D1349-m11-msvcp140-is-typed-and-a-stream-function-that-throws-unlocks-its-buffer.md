@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-26
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1418
 - **Superseded by:** —
 
 **Decision.** msvcp140.dll is converted as comctl32 was (D1348): its exports, its vftables and its own functions take the C++ object that the pointer is, where they took a `u64`. The user approved it on 2026-12-26.

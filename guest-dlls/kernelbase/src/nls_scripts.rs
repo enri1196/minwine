@@ -76,7 +76,8 @@ pub extern "system" fn VerifyScripts(flags: u32, locale: Ptr, locale_n: i32, tes
 
 /// The version of the comparisons (`dwNLSVersion`; Learn: the major version
 /// from bit 8, the minor one below). It is minwine's own number, not
-/// Windows': its tables are not a Windows version's throughout (D185, D214).
+/// Windows' 0x60502 (native run 52106714478): its tables are not a Windows
+/// version's throughout (D185, D214).
 const VERSION: u32 = 0x0000_0100;
 
 /// What `GetNLSVersion*` answer for a locale. The effective locale is the

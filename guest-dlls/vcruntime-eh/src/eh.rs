@@ -348,6 +348,13 @@ pub fn handle<R: Runtime, T: Tables>(
     if !is_cxx(record) && t.try_count() != 0 && !t.ehs() {
         crate::translate::<R>(field!(record_at(record), ExceptionRecord.exception_code).read(), record, context);
     }
+    if R::EMPTY_THROW_PASSES
+        && is_cxx(record)
+        && param_of(record, 2) == 0
+        && field!(block::<R>(), ThreadExceptionBlock.current).read() == 0
+    {
+        return disp::CONTINUE_SEARCH;
+    }
     let (exc_record, exc) = exception_of(&env.mem, record);
     match frame::search(&env, t, &f, &exc).unwrap_or_else(bad) {
         Search::ContinueSearch => disp::CONTINUE_SEARCH,

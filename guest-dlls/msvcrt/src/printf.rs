@@ -28,8 +28,8 @@ use guest_common::ptr::{GuestPtr, Pod};
 use nt_types::{Ptr, wide};
 
 use crate::errno::{self, EINVAL};
-use crate::stdio::{self, Stream, stdout};
-use crate::text::format::conforming;
+use crate::stdio::{self, Stream, WideError, stdout};
+use crate::text::format::{conforming, conforming_list};
 use crate::text::{Msvcrt, Vc};
 
 /// The options word of msvcrt's printf.
@@ -67,7 +67,9 @@ impl Out<u8> for StreamOut {
 }
 
 /// Wide output to a locked stream ([`Stream::put_wide`]); nothing more after an
-/// error or a character that has no bytes in the locale.
+/// error. A character that has no bytes in the locale sets `EILSEQ` and does not
+/// make the call fail (native run 52106714478, D1418); that the output goes on
+/// without it is inferred.
 struct WideOut {
     st: Msvcrt,
     s: Stream,
@@ -76,8 +78,16 @@ struct WideOut {
 
 impl Out<u16> for WideOut {
     fn put(&mut self, s: &[u16]) {
-        if !self.failed {
-            self.failed = self.s.put_wide(self.st, s.iter().copied()).is_err();
+        let mut rest = s;
+        while !self.failed {
+            match self.s.put_wide(self.st, rest.iter().copied()) {
+                Ok(()) => return,
+                Err(WideError::Unmappable) => {
+                    let n = rest.iter().position(|&c| self.s.bytes_of(self.st, c).is_none());
+                    rest = n.and_then(|n| rest.get(n + 1..)).unwrap_or(&[]);
+                }
+                Err(WideError::End) => self.failed = true,
+            }
         }
     }
 }
@@ -278,9 +288,9 @@ forms! {
     _vsnprintf_c(buf: Ptr, count: Ptr, format: Ptr, va: Ptr) => conforming::<u8>(Vc, buf, count, format, va);
     _vsnprintf_c_l(buf: Ptr, count: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
         conforming::<u8>(Msvcrt(locale), buf, count, format, va);
-    _vswprintf_c(buf: Ptr, count: Ptr, format: Ptr, va: Ptr) => conforming::<u16>(Vc, buf, count, format, va);
+    _vswprintf_c(buf: Ptr, count: Ptr, format: Ptr, va: Ptr) => conforming_list(Vc, buf, count, format, va);
     _vswprintf_c_l(buf: Ptr, count: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
-        conforming::<u16>(Msvcrt(locale), buf, count, format, va);
+        conforming_list(Msvcrt(locale), buf, count, format, va);
     _vsnprintf_s(buf: Ptr, size: Ptr, count: Ptr, format: Ptr, va: Ptr) =>
         common_vsnprintf_s::<u8>(Vc, &checked(), buf, size, count, format, va);
     _vsnprintf_s_l(buf: Ptr, size: Ptr, count: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>

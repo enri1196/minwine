@@ -52,6 +52,8 @@ __declspec(dllimport) HANDLE __stdcall GetModuleHandleW(const wchar_t *);
 __declspec(dllimport) void *__stdcall GetProcAddress(HANDLE, const char *);
 __declspec(dllimport) void __stdcall RaiseException(DWORD, DWORD, DWORD, const void *);
 __declspec(dllimport) __declspec(noreturn) void __stdcall ExitThread(DWORD);
+typedef long(__stdcall *filter)(void ***);
+__declspec(dllimport) filter __stdcall SetUnhandledExceptionFilter(filter);
 __declspec(dllimport) int __stdcall GetExitCodeThread(HANDLE, DWORD *);
 void *msvcrt_handler;
 }
@@ -284,10 +286,17 @@ static DWORD __stdcall by_call(void *) {
     return 2;
 }
 
+static long __stdcall unhandled(void ***exception) {
+    if (**(DWORD **)exception == 0xE06D7363) ExitThread(72);
+    return 0;
+}
+
+// Nothing is being handled: no function of the thread's catches it, and it ends
+// the program unhandled, not through terminate (native run 52106714478, which
+// ended here: what follows in this program is not confirmed).
 static DWORD __stdcall by_empty_throw(void *) {
     set_terminate(leave);
-    // The handler of the first function with C++ handling on the stack finds
-    // that nothing is being handled; without one the system would.
+    SetUnhandledExceptionFilter(unhandled);
     try {
         throw;
     } catch (Counted &) {
@@ -311,7 +320,7 @@ static DWORD __stdcall by_unexpected_alone(void *) {
 static void endings() {
     prefix = "ends-";
     line("terminate", run(by_call) == 70);
-    line("empty-throw", run(by_empty_throw) == 70);
+    line("empty-throw", run(by_empty_throw) == 72);
     line("unexpected-returns", run(by_unexpected) == 71 && visited == 1);
     line("unexpected", run(by_unexpected_alone) == 71);
     line("no-handler", _get_terminate() == nullptr && _get_unexpected() == nullptr);

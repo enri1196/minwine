@@ -76,7 +76,8 @@ pub fn beginthreadex_in<R: Runtime>(
     thrdaddr: u64,
 ) -> u64 {
     if start == 0 {
-        return invalid::fail_in(st, 0);
+        // msvcrt's failure is `_beginthread`'s -1 (native run 52106714478, D1418).
+        return invalid::fail_in(st, if R::LEGACY { u64::MAX } else { 0 });
     }
     let block = new_block(st, start, arg);
     if block == 0 {

@@ -52,6 +52,7 @@ wide! {
     iswspace = SPACE;
     iswpunct = PUNCT;
     iswalnum = ALPHA | DIGIT;
+    iswprint = BLANK | PUNCT | ALPHA | DIGIT;
     iswgraph = PUNCT | ALPHA | DIGIT;
     iswcntrl = CONTROL;
 }

@@ -35,8 +35,12 @@ fn slot(st: impl Runtime, sig: i32) -> Option<&'static AtomicU64> {
 
 /// `signal` in `st`: the previous handler; an unknown signal, or a handler
 /// that can be no function, is an invalid parameter and `SIG_ERR`.
-pub fn signal_in(st: impl Runtime, sig: i32, handler: u64) -> u64 {
-    let Some(s) = slot(st, sig) else { return invalid::fail_in(st, SIG_ERR) };
+/// msvcrt leaves `errno` as it was for the unknown one (native run 52106714478,
+/// D1418).
+pub fn signal_in<R: Runtime>(st: R, sig: i32, handler: u64) -> u64 {
+    let Some(s) = slot(st, sig) else {
+        return if R::LEGACY { SIG_ERR } else { invalid::fail_in(st, SIG_ERR) };
+    };
     if handler == SIG_ERR || (handler > SIG_IGN && handler < 0x10000) {
         return invalid::fail_in(st, SIG_ERR);
     }

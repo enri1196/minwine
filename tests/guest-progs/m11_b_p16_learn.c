@@ -6,8 +6,8 @@
 // value, what minwine gave and what is wanted; the exit code counts the
 // differences. Native run 51923981536
 // (docs/m11-evidence/base-api-waves/r1/cases/m11_b_p16_learn-stdout.txt) shows
-// the lines up to `mbs.ismbbkprint.1252` as they are wanted here (D1402); it
-// ended there in an access violation, so what follows is not confirmed.
+// the lines up to `mbs.ismbbkprint.1252` as they are wanted here (D1402), and
+// run 52106714478 (r2) those up to `conv.mbstrnlen.null` (D1418).
 //
 //   text.*     _strerror_s, _strset_s, _strnset's result, errno after a failed
 //              _s function, the messages of 0, 34 and 42
@@ -21,7 +21,7 @@
 //              64-bit programs only (Learn)
 //   mbs.*      _mbcasemap (native run r3's page 1252), _ismbb* and _ismbc* above
 //              0x7F in both locales, and the functions Wine lacks. That single
-//              bytes follow LC_CTYPE rather than _mbctype is inferred.
+//              bytes follow LC_CTYPE rather than _mbctype (r2).
 //   conv.*     invalid arguments; mblen and mbtowc of no byte; _mbstrnlen;
 //              a truncated mbsrtowcs_s
 //   format.*   _swprintf_c (what a cut text leaves is inferred), a wcsftime that
@@ -374,13 +374,15 @@ static void conversions(void) {
     check("conv.mbtowc.0", p_mbtowc(w, "a", 0), 0);
     check("conv.mblen.null", p_mblen(NULL, 5), 0);
     check("conv.mbtowc.null", p_mbtowc(w, NULL, 5), 0);
-    ERR("conv.wcstombs.length", (int)p_wcstombs(NULL, L"q\x20ac", 0), -1, 42)
+    // Counted without being converted (run 52106714478).
+    ERR("conv.wcstombs.length", (int)p_wcstombs(NULL, L"q\x20ac", 0), 2, 0)
     ERR("conv.mbstowcs.null", (int)p_mbstowcs(w, NULL, 4), -1, 22)
     ERR("conv.wcstombs.null", (int)p_wcstombs(b, NULL, 4), -1, 22)
     check("conv.mbstrnlen", p__mbstrnlen("abcd", 9) * 10 + p__mbstrnlen_l("abcd", 9, NULL), 44);
     check("conv.mbstrnlen.cut", p__mbstrnlen("abcd", 2) * 10 + p__mbstrnlen_l("abcd", 2, NULL), 22);
     ERR("conv.mbstrnlen.null", (int)p__mbstrnlen(NULL, 2), -1, 22)
-    ERR("conv.mbstrlen.null", (int)p__mbstrlen(NULL), -1, 22)
+    // _mbstrlen(NULL) ended the process in run 52106714478: what follows has not
+    // run on Windows.
 
     size_t n = 7;
     mbstate_t st = {0};

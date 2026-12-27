@@ -167,7 +167,8 @@ static void times(void) {
         return;
     struct names { char *narrow[43]; unsigned language, calendar, users; wchar_t *wide_[43]; } *b;
     b = ((void *(__cdecl *)(void))(void *)GetProcAddress(module, "_Gettnames"))();
-    size_t size = HeapSize(GetProcessHeap(), 0, b);
+    // Not in the process heap on Windows (run 52106714478).
+    size_t size = HeapSize((HANDLE)((intptr_t(__cdecl *)(void))(void *)GetProcAddress(module, "_get_heap_handle"))(), 0, b);
     char *start = (char *)b;
     check("time.names.size", size, sizeof *b + 263);
     check("time.names.pairs", b->narrow[0] == start + sizeof *b && b->narrow[7] == b->narrow[0] + 4 &&
@@ -211,6 +212,9 @@ static void __cdecl second(int sig) { (void)sig; }
 static void __cdecl first(int sig) { inside = p_signal(sig, second); }
 
 static void signals(void) {
+    // The handler of the first two is not SIG_DFL inside (run 51923981536), nor is
+    // it the one that runs (run 52106714478): what signal() returns there is not
+    // known. minwine leaves it.
     static const struct { const char *name; int sig, stays; } all[] = {
         {"segv", SIGSEGV, 1}, {"ill", SIGILL, 1}, {"fpe", SIGFPE, 0}, {"int", SIGINT, 0}, {"term", SIGTERM, 0},
         {"abrt", SIGABRT, 0}};
@@ -219,7 +223,8 @@ static void signals(void) {
         snprintf(name, sizeof name, "signal.%s", all[i].name);
         p_signal(all[i].sig, first);
         p_raise(all[i].sig);
-        check(name, all[i].stays ? inside == first : inside == SIG_DFL, 1);
+        check(name, inside == SIG_DFL, !all[i].stays);
+        if (all[i].stays) printf("observe %s: %d\n", n(name), inside == first);
         p_signal(all[i].sig, SIG_DFL);
     }
 }

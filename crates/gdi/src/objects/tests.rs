@@ -1043,7 +1043,7 @@ fn d1200_extents_scale_a_dc_and_its_objects_have_types() {
     g.dc_extent(dc, true, Extent::Set(2, 2)).unwrap();
     g.dc_extent(dc, false, Extent::Set(3, 5)).unwrap();
     assert_eq!(g.dc_extent(dc, false, Extent::Scale((2, 2), (1, 1))), Ok((3, 5)));
-    assert_eq!(g.dc_scales(dc), Ok((3.0, 5.0)));
+    assert_eq!(g.dc_scales(dc), Ok((3.0, 5.0, false)));
     assert_eq!(g.to_device(dc, 1, 1), Ok((3, 5)));
     assert_eq!(g.dc_extent(dc, false, Extent::Set(0, 5)), Err(err::INVALID_PARAMETER));
     assert_eq!(g.dc_extent(0x1234, false, Extent::Get), Err(err::INVALID_HANDLE));

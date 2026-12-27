@@ -60,12 +60,13 @@ static void closing(void) {
     SetCurrentDirectoryW(here);
 }
 
-// No interpreter: NULL, EBADF, and _doserrno 0.
+// No interpreter: NULL, errno as it was, and _doserrno ERROR_INVALID_NAME (run
+// 52106714478; ucrtbase has EBADF and 0).
 static void none(void) {
     p__putenv("ComSpec=C:\\none\\none.exe");
     *p___doserrno() = 5;
-    FAILS(p__popen("x", "r") == NULL, 1, "EBADF", "_popen, no interpreter");
-    IS(*p___doserrno(), 0, "_popen, no interpreter: _doserrno");
+    FAILS(p__popen("x", "r") == NULL, 1, "0", "_popen, no interpreter");
+    IS(*p___doserrno(), ERROR_INVALID_NAME, "_popen, no interpreter: _doserrno");
     IS(p__fcloseall(), 0, "_popen, no interpreter: no stream left");
 }
 

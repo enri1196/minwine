@@ -2,8 +2,9 @@
 //! `ComSpec` names, with one end of a pipe as its standard input or output and
 //! the other end as a stream here.
 //!
-//! The rules are ucrtbase's, observed on Windows (D674, D675, D679); that
-//! msvcrt.dll has the same ones is inferred. The child gets the pipe and the
+//! The rules are ucrtbase's, observed on Windows (D674, D675, D679), and native
+//! run 52106714478 found them in msvcrt.dll too, but for the error without an
+//! interpreter (D1418). The child gets the pipe and the
 //! standard handles, not the parent's other descriptors.
 
 use crt::spawn;
@@ -20,6 +21,7 @@ use crate::stdio::{self, IOREAD, IOWRT, Text};
 use crate::text::Vc;
 
 const DUPLICATE_CLOSE_SOURCE: u32 = 1;
+const ERROR_INVALID_NAME: u32 = 123;
 const DUPLICATE_SAME_ACCESS: u32 = 2;
 /// `STD_INPUT_HANDLE`; the output and error handles are one less each.
 const STD_INPUT_HANDLE: u32 = -10i32 as u32;
@@ -34,6 +36,7 @@ fn inheritable(h: u64, options: u32) -> Option<u64> {
 
 /// `_popen` on a wide command; `narrow` is the width of the caller's.
 fn open(command: u64, write: bool, text: bool, narrow: bool) -> u64 {
+    let before = errno::get();
     let (mut read_end, mut write_end) = (0u64, 0u64);
     if CreatePipe(ptr::addr_of(&mut read_end), ptr::addr_of(&mut write_end), 0, 0) == 0 {
         errno::set_os_error(GetLastError());
@@ -80,10 +83,10 @@ fn open(command: u64, write: bool, text: bool, narrow: bool) -> u64 {
             file
         }
         None => {
-            // No interpreter: `EBADF`, `_doserrno` 0.
+            // No interpreter: `errno` stays, `_doserrno` is 123 (run 52106714478).
             stdio::fclose(nt_types::narrow(file));
-            errno::set(EBADF);
-            errno::set_doserrno(0);
+            errno::set(before);
+            errno::set_doserrno(ERROR_INVALID_NAME);
             0
         }
     }

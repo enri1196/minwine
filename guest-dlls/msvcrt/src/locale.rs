@@ -94,11 +94,16 @@ pub extern "C" fn _wsetlocale(category: i32, name: Ptr) -> u64 {
 
 /// `int __crtLCMapStringW(LCID Locale, DWORD dwMapFlags, LPCWSTR lpSrcStr, int
 /// cchSrc, LPWSTR lpDestStr, int cchDest)` (Learn): `LCMapStringW`; a string
-/// that ends before `cchSrc` characters is taken to its end.
+/// that ends before `cchSrc` characters is taken to its end. The LCID that Learn
+/// names ends the program on Windows (native run 52106714478), so a value that can
+/// be a pointer is taken for a locale's name (inferred, D1418).
 #[unsafe(no_mangle)]
-pub extern "C" fn __crtLCMapStringW(lcid: u32, flags: u32, src: Ptr, n: i32, dst: Ptr, room: i32) -> i32 {
-    let [src, dst] = [src, dst].map(nt_types::wide);
+pub extern "C" fn __crtLCMapStringW(locale: Ptr, flags: u32, src: Ptr, n: i32, dst: Ptr, room: i32) -> i32 {
+    let [locale, src, dst] = [locale, src, dst].map(nt_types::wide);
     let s = ptr::GuestPtr::<u16>::new(src);
     let n = if n > 0 && !s.is_null() { (0..n).find(|&i| s.add(i as usize).read() == 0).unwrap_or(n) } else { n };
-    crate::imports::LCMapStringW(lcid, flags, src, n, dst, room)
+    if locale >= 0x10000 {
+        return crate::imports::LCMapStringEx(locale, flags, src, n, dst, room, 0, 0, 0);
+    }
+    crate::imports::LCMapStringW(locale as u32, flags, src, n, dst, room)
 }

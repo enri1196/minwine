@@ -121,9 +121,6 @@ pub extern "system" fn ConvertSystemTimeToCalDateTime(st: Ptr, id: u32, out: Ptr
             let date = CalDate { era: 1, year: t.year.into(), month: t.month.into(), day: t.day.into() };
             known(CAL_GREGORIAN)?.exact_day(&date, t.day_of_week.into()).map_err(code)?
         };
-        if t.year < 1601 {
-            return Err(ERROR_DATE_OUT_OF_RANGE);
-        }
         let time = CalDateTime {
             calendar: id,
             era: 0,

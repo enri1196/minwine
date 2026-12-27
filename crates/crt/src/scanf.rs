@@ -51,10 +51,13 @@ pub trait Scan {
     /// none, and a sign or a point that ends the input is the end of the input
     /// (native run r1, 51923981536: `"."` by `%lf` is -1).
     const OLD_FLOATS: bool = false;
-    /// msvcrt.dll's integers (D1328): `%hhd` stores a whole `int`, and a
+    /// msvcrt.dll's own rules (D1328): `%hhd` stores a whole `int`, and a
     /// `%p` field has hexadecimal digits but no `0x`. A `0x` without a digit
-    /// after it is no number. All from native run r1 (51923981536).
-    const MSVCRT_INTEGERS: bool = false;
+    /// after it is no number. All from native run r1 (51923981536). Its secure
+    /// `%s` and `%[` write the text as they read it: what does not fit leaves an
+    /// empty string over the first characters, and the one that found no room is
+    /// gone from the input (native run 52106714478, D1418).
+    const MSVCRT: bool = false;
     /// ntdll's scanf (run r1, D1400): `%hhd` stores an `int`, a `0x` alone is
     /// no number, and text that does not fit leaves an empty string.
     const NTDLL: bool = false;
@@ -320,7 +323,7 @@ impl<S: Scan> State<'_, S> {
             b'o' => (8, false),
             _ => (16, false),
         };
-        if S::MSVCRT_INTEGERS {
+        if S::MSVCRT {
             let k = self.sign(width);
             let digit = |k| char::from_u32(self.at(width, k)).is_some_and(|c| c.is_ascii_hexdigit());
             let prefix = matches!(conv, b'i' | b'x' | b'X')
@@ -341,7 +344,7 @@ impl<S: Scan> State<'_, S> {
             return Err(if ended { Stop::Input } else { Stop::Matching });
         }
         let at = |k| self.at(width, k);
-        let r = if S::MSVCRT_INTEGERS && conv == b'p' {
+        let r = if S::MSVCRT && conv == b'p' {
             let digit = |k| Some(at(k)).filter(|c| c | 0x20 != u32::from(b'x')).unwrap_or(0);
             strto::int(digit, base, signed, 64)
         } else {
@@ -453,7 +456,8 @@ impl<S: Scan> State<'_, S> {
             let cap = if self.cfg.secure { self.s.arg() as u32 as usize } else { usize::MAX };
             (dst, cap)
         };
-        if self.cfg.secure && !suppress {
+        let as_read = S::MSVCRT && terminated;
+        if self.cfg.secure && !suppress && !as_read {
             let (mut at, mut chars, mut stored) = (self.i, 0usize, 0usize);
             while chars < width {
                 let Some(u) = self.s.input(at) else { break };
@@ -485,6 +489,14 @@ impl<S: Scan> State<'_, S> {
                 break;
             }
             let (units, n, used) = self.char_at(self.i, wide).ok_or(Stop::Matching)?;
+            if as_read && stored as usize + n >= cap {
+                self.i += used;
+                self.s.commit(self.i);
+                if cap != 0 {
+                    self.s.store(dst, 0, unit as usize);
+                }
+                return Err(Stop::Matching);
+            }
             if !suppress {
                 for &x in &units[..n] {
                     self.s.store(dst + unit * stored, u64::from(x), unit as usize);
@@ -552,7 +564,7 @@ impl<S: Scan> State<'_, S> {
 
 fn int_size<S: Scan>(size: Size) -> usize {
     match size {
-        Size::Char if S::MSVCRT_INTEGERS || S::NTDLL => 4,
+        Size::Char if S::MSVCRT || S::NTDLL => 4,
         Size::Char => 1,
         Size::Short => 2,
         Size::Ptr if S::X86 => 4,
@@ -637,7 +649,7 @@ mod tests {
 
     impl Scan for OldT {
         const OLD_FLOATS: bool = true;
-        const MSVCRT_INTEGERS: bool = true;
+        const MSVCRT: bool = true;
         fn fmt(&self, i: usize) -> u32 {
             self.0.fmt(i)
         }
@@ -845,6 +857,29 @@ mod tests {
         // Suppressed fields take no size.
         let (r, t) = run_cfg("1 abc 2", "%d %*s %d", sec, &[0x1000, 0x1010]);
         assert_eq!((r.result, t.int(0, 4), t.int(1, 4)), (2, 1, 2));
+    }
+
+    /// msvcrt's (native run 52106714478): the text as far as it fits, then an
+    /// empty string, and one character past the room is gone.
+    #[test]
+    fn msvcrt_secure_sizes() {
+        let old = |input: &str, fmt: &str, args: &[u64]| {
+            let mut t = OldT(T {
+                fmt: units(fmt),
+                input: units(input),
+                mem: [0xee; 512].to_vec(),
+                next: 0,
+                args: args.to_vec(),
+                committed: 0,
+            });
+            (scan_with(&mut t, Config::ucrt(SECURECRT, false)), t.0)
+        };
+        let (r, t) = old("abcdefgh", "%s %d", &[0x1000, 4, 0x1010]);
+        assert_eq!((r, &t.mem[..4]), (Scanned { result: 0, consumed: 4 }, &b"\0bc\xee"[..]));
+        let (r, t) = old("ab cd", "%s %s", &[0x1000, 3, 0x1010, 3]);
+        assert_eq!((r.result, t.str(0), t.str(1)), (2, &b"ab"[..], &b"cd"[..]));
+        let (r, t) = old("ab", "%s", &[0x1000, 0]);
+        assert_eq!((r.result, t.mem[0]), (0, 0xee));
     }
 
     #[test]

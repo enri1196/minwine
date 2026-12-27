@@ -3,7 +3,9 @@
 //
 // M11, P11 (D1312): enumeration. The procedure gets each record with the
 // handle table; playing every one of them is playing the metafile; and records
-// that were tampered with neither crash the process nor stop the others.
+// that were tampered with neither crash the process nor stop the others. Ran on
+// Windows in 52106714478 (D1418): there "by records" is as the metafile played
+// whole, that is not quite as drawn (m11_b_p11_emf, m11_b_p11_wmf).
 #include "m11_b_p11_scenes.h"
 
 typedef struct {
@@ -85,7 +87,7 @@ static void answers(void) {
     check("no pixel format", GetEnhMetaFilePixelFormat(m, 0, NULL) == 0);
     FAILS(CreateEnhMetaFileW(NULL, L"p11-none\\a.emf", NULL, NULL), ERROR_PATH_NOT_FOUND);
     FAILS(GetEnhMetaFileBits(m, 8, b), ERROR_INSUFFICIENT_BUFFER);
-    FAILS(PlayEnhMetaFile(NULL, m, &(RECT){0, 0, 10, 10}), ERROR_INVALID_HANDLE);
+    FAILS(PlayEnhMetaFile(NULL, m, &(RECT){0, 0, 10, 10}), ERROR_INVALID_PARAMETER);
     DeleteEnhMetaFile(m);
 }
 
@@ -159,9 +161,9 @@ static int CALLBACK comment(HDC dc, HANDLETABLE *t, const ENHMETARECORD *r, int 
 }
 
 static void comments(void) {
-    // An empty picture plays, and so does a comment in one: a picture played
-    // into another metafile takes its comments along (inferred: Learn says
-    // nothing of a comment that is played).
+    // An empty picture does not play (run 52106714478). One with a drawing in
+    // it, played into another metafile, takes its comments along (inferred:
+    // Learn says nothing of a comment that is played).
     HDC dc = CreateEnhMetaFileW(NULL, NULL, NULL, NULL);
     check("a comment", GdiComment(dc, 6, (const BYTE *)"minwin"));
     HENHMETAFILE m = CloseEnhMetaFile(dc);
@@ -169,7 +171,15 @@ static void comments(void) {
     EnumEnhMetaFile(NULL, m, comment, &n, NULL);
     check("is in the metafile", n == 1);
     dc = CreateEnhMetaFileW(NULL, NULL, NULL, NULL);
-    check("which plays", PlayEnhMetaFile(dc, m, &(RECT){0, 0, 10, 10}));
+    check("which does not play", !PlayEnhMetaFile(dc, m, &(RECT){0, 0, 10, 10}));
+    DeleteEnhMetaFile(CloseEnhMetaFile(dc));
+    DeleteEnhMetaFile(m);
+    dc = CreateEnhMetaFileW(NULL, NULL, NULL, NULL);
+    GdiComment(dc, 6, (const BYTE *)"minwin");
+    Rectangle(dc, 1, 1, 9, 9);
+    m = CloseEnhMetaFile(dc);
+    dc = CreateEnhMetaFileW(NULL, NULL, NULL, NULL);
+    check("with a drawing it does", PlayEnhMetaFile(dc, m, &(RECT){0, 0, 10, 10}));
     HENHMETAFILE o = CloseEnhMetaFile(dc);
     n = 0;
     EnumEnhMetaFile(NULL, o, comment, &n, NULL);
@@ -177,7 +187,7 @@ static void comments(void) {
     DeleteEnhMetaFile(m);
     DeleteEnhMetaFile(o);
     dc = CreateCompatibleDC(NULL);
-    check("on no metafile", !GdiComment(dc, 6, (const BYTE *)"minwin"));
+    check("on no metafile it is nothing", GdiComment(dc, 6, (const BYTE *)"minwin"));
     DeleteDC(dc);
 }
 

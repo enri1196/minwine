@@ -83,7 +83,7 @@ static void show(const char *format, const char *text, int r, const char *vars) 
 #define SCAN(vars, text, format, ...) { \
     static const char T[] = text; \
     const char *f = format; \
-    int r, want, N = sizeof T; \
+    int r, want, N = sizeof T - 1; \
     TEXT_FILE("text", text); \
     FIRST(p__snscanf(T, N, f, ##__VA_ARGS__), #format, #text, vars) \
     CHECK("_sscanf_l", p__sscanf_l(T, f, NULL, ##__VA_ARGS__)); \
@@ -97,7 +97,7 @@ static void show(const char *format, const char *text, int r, const char *vars) 
 #define SCAN_S(vars, text, format, ...) { \
     static const char T[] = text; \
     const char *f = format; \
-    int r, want, N = sizeof T; \
+    int r, want, N = sizeof T - 1; \
     TEXT_FILE("text", text); \
     FIRST(p__snscanf_s(T, N, f, ##__VA_ARGS__), #format, #text, vars) \
     CHECK("sscanf_s", p_sscanf_s(T, f, ##__VA_ARGS__)); \
@@ -112,7 +112,7 @@ static void show(const char *format, const char *text, int r, const char *vars) 
 #define WSCAN(vars, text, format, ...) { \
     static const wchar_t T[] = L##text; \
     const wchar_t *f = L##format; \
-    int r, want, N = sizeof T / 2; \
+    int r, want, N = sizeof T / 2 - 1; \
     TEXT_FILE("text", text); \
     FIRST(p__snwscanf(T, N, f, ##__VA_ARGS__), "L" #format, #text, vars) \
     CHECK("_snwscanf", p__snwscanf(T, N, f, ##__VA_ARGS__)); \
@@ -125,7 +125,7 @@ static void show(const char *format, const char *text, int r, const char *vars) 
 #define WSCAN_S(vars, text, format, ...) { \
     static const wchar_t T[] = L##text; \
     const wchar_t *f = L##format; \
-    int r, want, N = sizeof T / 2; \
+    int r, want, N = sizeof T / 2 - 1; \
     TEXT_FILE("text", text); \
     FIRST(p__snwscanf_s(T, N, f, ##__VA_ARGS__), "L" #format, #text, vars) \
     CHECK("_snwscanf_s", p__snwscanf_s(T, N, f, ##__VA_ARGS__)); \

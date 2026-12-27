@@ -2,8 +2,9 @@
 # its edges: two threads that change different settings of one graphics, every
 # function with NULL and with another kind of object, structures at high
 # addresses, bottom-up and 24-bit rows, shapes to the ends of the coordinates,
-# files, and what failed calls leave behind. No goldens: it must exit 0 (D49);
-# no native run yet.
+# files, and what failed calls leave behind. No goldens: it must exit 0 (D49).
+# Native run 52106714478 did not get past the settings and the kinds, which are
+# minwine's own promises (D1418).
 exe = m11_gdiplus_edges.exe
 since = M11
 oracle = no

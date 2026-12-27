@@ -68,12 +68,13 @@ static char b[MAX_PATH];
 
 static void directories(void) {
     FAILS(p__chdrive(27), -1, "EACCES", "_chdrive, past Z:");
-    FAILS(p__wmkdir(NULL), -1, "EINVAL", "_wmkdir, no name");
-    FAILS(p__wrmdir(NULL), -1, "EINVAL", "_wrmdir, no name");
+    // ENOENT and not EINVAL for these two and two below (run 52106714478).
+    FAILS(p__wmkdir(NULL), -1, "ENOENT", "_wmkdir, no name");
+    FAILS(p__wrmdir(NULL), -1, "ENOENT", "_wrmdir, no name");
     FAILS(p__wchdir(NULL), -1, "EINVAL", "_wchdir, no name");
     FAILS(p__wgetcwd(w, 3) == NULL, 1, "ERANGE", "_wgetcwd, a small buffer");
     FAILS(p__wgetdcwd(0, w, 3) == NULL, 1, "ERANGE", "_wgetdcwd, a small buffer");
-    FAILS(p__getdcwd(0, b, 0) == NULL, 1, "EINVAL", "_getdcwd, a buffer of 0");
+    FAILS(p__getdcwd(0, b, 0) == NULL, 1, "ERANGE", "_getdcwd, a buffer of 0");
     FAILS(p__wfullpath(w, L"some.name", 5) == NULL, 1, "ERANGE", "_wfullpath, a small buffer");
     IS(p__getdrives(), GetLogicalDrives(), "_getdrives");
     // "_getdiskfree": what GetDiskFreeSpace says of the drive; 0 is this one.
@@ -85,8 +86,8 @@ static void directories(void) {
     IS(d.sectors_per_cluster, sectors, "_getdiskfree, sectors_per_cluster");
     IS(d.bytes_per_sector, bytes_, "_getdiskfree, bytes_per_sector");
     IS(p__getdiskfree(p__getdrive(), &d), 0, "_getdiskfree of the drive by number");
-    IS(p__getdiskfree(27, &d), EINVAL, "_getdiskfree, past Z:");
-    IS(p__getdiskfree(0, NULL), EINVAL, "_getdiskfree, no structure");
+    IS(p__getdiskfree(27, &d), ERROR_INVALID_PARAMETER, "_getdiskfree, past Z:");
+    IS(p__getdiskfree(0, NULL), ERROR_INVALID_PARAMETER, "_getdiskfree, no structure");
 }
 
 static void paths(void) {
@@ -114,10 +115,10 @@ static void searching(void) {
     // "If varname doesn't match the name of an environment variable ... the
     // function returns zero, and the pathname variable is unchanged."
     FILL(b), FILL(w);
-    IS(p__searchenv_s("none", "P19A_NONE", b, MAX_PATH), 0, "_searchenv_s, no such variable");
-    IS(b[0], '#', "_searchenv_s, no such variable");
-    IS(p__wsearchenv_s(L"none", L"P19A_NONE", w, MAX_PATH), 0, "_wsearchenv_s, no such variable");
-    IS(w[0], 0x2323, "_wsearchenv_s, no such variable");
+    IS(p__searchenv_s("none", "P19A_NONE", b, MAX_PATH), ENOENT, "_searchenv_s, no such variable");
+    IS(b[0], 0, "_searchenv_s, no such variable");
+    IS(p__wsearchenv_s(L"none", L"P19A_NONE", w, MAX_PATH), ENOENT, "_wsearchenv_s, no such variable");
+    IS(w[0], 0, "_wsearchenv_s, no such variable");
     IS(p__searchenv_s("", "PATH", b, MAX_PATH), ENOENT, "_searchenv_s, an empty name");
     IS(p__searchenv_s(NULL, "PATH", b, MAX_PATH), EINVAL, "_searchenv_s, no name");
     IS(p__searchenv_s("x", "PATH", NULL, MAX_PATH), EINVAL, "_searchenv_s, no buffer");
@@ -150,8 +151,9 @@ static void status(void) {
     DeviceIoControl((HANDLE)p__get_osfhandle(f), FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &n, NULL);
     p__lseeki64(f, 0x90000000LL, SEEK_SET);
     SetEndOfFile((HANDLE)p__get_osfhandle(f));
-    FAILS(p__stat("a", &s), -1, "EOVERFLOW", "_stat of 2.25 GiB");
-    FAILS(p__fstat(f, &s), -1, "EOVERFLOW", "_fstat of 2.25 GiB");
+    FAILS(p__stat("a", &s), 0, "0", "_stat of 2.25 GiB");
+    printf("observe _stat of 2.25 GiB: %ld\n", (long)s.st_size);
+    FAILS(p__fstat(f, &s), 0, "0", "_fstat of 2.25 GiB");
     IS(p__stati64("a", &i), 0, "_stati64 of 2.25 GiB");
     IS(i.st_size, 0x90000000LL, "_stati64 of 2.25 GiB");
     IS(p__fstati64(f, &i), 0, "_fstati64 of 2.25 GiB");
@@ -168,13 +170,14 @@ static void status(void) {
     IS(l.st_atime, 0x200000000LL, "_wstat64, after 2038");
     p__close(f);
     f = p__wopen(L"a", _O_RDONLY);
-    FAILS(p__futime64(f, NULL), -1, "EACCES", "_futime64, not open for writing");
+    FAILS(p__futime64(f, NULL), -1, "EINVAL", "_futime64, not open for writing");
     p__close(f);
     FAILS(p__utime32(NULL, NULL), -1, "EINVAL", "_utime32, no name");
     FAILS(p__waccess(NULL, 0), -1, "EINVAL", "_waccess, no name");
     FAILS(p__wchmod(NULL, 0), -1, "EINVAL", "_wchmod, no name");
-    FAILS(p__wunlink(NULL), -1, "EINVAL", "_wunlink, no name");
-    FAILS(p__wremove(NULL), -1, "EINVAL", "_wremove, no name");
+    FAILS(p__wunlink(NULL), -1, "ENOENT", "_wunlink, no name");
+    FAILS(p__wremove(NULL), -1, "ENOENT", "_wremove, no name");
+    // The program crashed on Windows from here on: nothing is confirmed.
     FAILS(p__wrename(L"a", NULL), -1, "EINVAL", "_wrename, no new name");
     DeleteFileA("a");
 }

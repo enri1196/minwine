@@ -527,7 +527,7 @@ pub const INVARIANT_YEAR_MONTH: &str = "yyyy MMMM";
 pub const US_SHORT_DATES: [&str; 4] = ["M/d/yyyy", "M/d/yy", "MM/dd/yy", "MM/dd/yyyy"];
 pub const US_LONG_DATES: [&str; 2] = ["dddd, MMMM dd, yyyy", "MMMM dd, yyyy"];
 pub const US_YEAR_MONTH: &str = "MMMM, yyyy";
-/// Inferred: that run shows that there is one, not which.
+/// Run 52106714478 shows it among the formats, not which calendar it is of (D1418).
 pub const US_MONTH_DAY: &str = "MMMM dd";
 pub const INVARIANT_TIME_FORMAT: &str = "HH:mm:ss";
 pub const INVARIANT_CURRENCY: &str = "\u{a4}";
@@ -564,7 +564,8 @@ pub const LOCALE_NEGATIVE_CURRENCY: u32 = 0;
 /// own values have other limits (`crate::nls_user::valid`): an empty
 /// separator of groups is one of them.
 pub fn valid_number_format(f: &NumberFormat) -> bool {
-    f.digits <= 9 && f.leading_zero <= 1 && (1..=3).contains(&f.decimal.len()) && (1..=3).contains(&f.thousand.len())
+    // An empty thousand separator is not refused (run 52106714478).
+    f.digits <= 9 && f.leading_zero <= 1 && (1..=3).contains(&f.decimal.len()) && f.thousand.len() <= 3
 }
 
 /// The digits a value can have here (an inferred bound; Windows formats a
@@ -940,7 +941,8 @@ mod tests {
         assert!(!valid_number_format(&NumberFormat { digits: 10, ..f }));
         assert!(!valid_number_format(&NumberFormat { leading_zero: 2, ..f }));
         assert!(!valid_number_format(&NumberFormat { decimal: &sep, ..f }));
-        assert!(!valid_number_format(&NumberFormat { thousand: &[], ..f }));
+        assert!(!valid_number_format(&NumberFormat { decimal: &[], ..f }));
+        assert!(valid_number_format(&NumberFormat { thousand: &[], ..f }));
     }
 
     #[test]

@@ -5,6 +5,8 @@
 // Learn's pages or they leave the answer open, minwine's inferred answers
 // marked "inferred" at their check. Self-checking (D49); the "observe" lines
 // are for a native run to compare. No name leaves the computer.
+// Native run 52106714478 confirmed nothing here: the program crashed on Windows
+// before its buffered output was written (D1418).
 #include "m11_b_p17_async.h"
 
 /// Each kind of request, with a buffer of the caller's choice.
@@ -86,6 +88,7 @@ static void ordinals(void) {
 }
 
 int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);
     check("before", !WSAAsyncGetProtoByNumber(NULL, DONE, 6, room, sizeof room) && WSAGetLastError() == WSANOTINITIALISED);
     open_box();
     buffers();

@@ -3,7 +3,11 @@
 //
 // M11, P11 (D1312): Windows metafiles. What is recorded with the calls Learn
 // lists for them, played, is what the same calls draw; also through the bits,
-// through SetWinMetaFileBits into an enhanced metafile, and back.
+// through SetWinMetaFileBits into an enhanced metafile, and back. On Windows
+// (run 52106714478) all of it is so but for the enhanced ones, which lie or are
+// scaled otherwise, the colour of a brush by a palette's index once the palette
+// has changed, and a blend, which is worse there than "nearly the same". What
+// Windows does with these is open, and minwine keeps to what was drawn (D1418).
 #include "m11_b_p11_scenes.h"
 
 static HMETAFILE record(void (*draw)(HDC)) {

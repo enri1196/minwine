@@ -26,7 +26,6 @@ const ANY: u32 = 0xFFFF;
 /// `RRF_RT_REG_SZ`: a `REG_EXPAND_SZ` too, once it is expanded.
 const STRING: u32 = 2;
 
-const KEY_SET_VALUE: u32 = 2;
 const KEY_READ: u32 = 0x2_0019;
 const DELETE: u32 = 0x1_0000;
 const MAXIMUM_ALLOWED: u32 = 0x200_0000;
@@ -62,20 +61,18 @@ exports_aw! {
         k::RegCopyTreeW(from, sub, to)
     }
     /// `LSTATUS SHDeleteEmptyKey(HKEY hkey, PCTSTR pszSubKey)`: a key with
-    /// subkeys or values is `ERROR_DIR_NOT_EMPTY` (inferred: Learn only says
-    /// that it is not deleted).
+    /// subkeys is `ERROR_DIR_NOT_EMPTY` (inferred: Learn only says that it is
+    /// not deleted). One with values alone counts as empty (run 52106714478).
     fn SHDeleteEmptyKeyA/SHDeleteEmptyKeyW(key: SPtr, sub: Ptr; wide) -> u32 {
         let opened = match open(key, sub, KEY_READ | DELETE, wide) {
             Ok(k) => k,
             Err(e) => return e,
         };
-        let (mut keys, mut values) = (0u32, 0u32);
-        let r = k::RegQueryInfoKeyW(
-            opened, 0, 0, 0, ptr::addr_of(&mut keys), 0, 0, ptr::addr_of(&mut values), 0, 0, 0, 0,
-        );
+        let mut keys = 0u32;
+        let r = k::RegQueryInfoKeyW(opened, 0, 0, 0, ptr::addr_of(&mut keys), 0, 0, 0, 0, 0, 0, 0);
         k::RegCloseKey(opened);
         match r {
-            SUCCESS if keys != 0 || values != 0 => DIR_NOT_EMPTY,
+            SUCCESS if keys != 0 => DIR_NOT_EMPTY,
             SUCCESS if wide => k::RegDeleteKeyExW(key, sub, 0, 0),
             SUCCESS => k::RegDeleteKeyExA(key, sub, 0, 0),
             r => r,
@@ -147,27 +144,23 @@ exports_aw! {
         get(wide)(key, sub, name, STRING, 0, path, ptr::addr_of(&mut size))
     }
     /// `LSTATUS SHRegSetPath(HKEY hKey, PCTSTR pcszSubKey, PCTSTR pcszValue,
-    /// PCTSTR pcszPath, DWORD dwFlags)`: the subkey must exist (Learn).
+    /// PCTSTR pcszPath, DWORD dwFlags)`: a subkey that does not exist is made
+    /// (run 52106714478, against Learn).
     fn SHRegSetPathA/SHRegSetPathW(key: SPtr, sub: Ptr, name: Ptr, path: Ptr, _reserved: u32; wide) -> u32 {
         if path == 0 {
             return INVALID_PARAMETER;
         }
-        let (Some((path, _p)), Some((name, _n))) = (widened(path, wide), widened(name, wide)) else {
-            return NOT_ENOUGH_MEMORY;
-        };
-        let key = match open(key, sub, KEY_SET_VALUE, wide) {
-            Ok(k) => k,
-            Err(e) => return e,
-        };
-        let Some(buffer) = LocalBlock::new(2 * u64::from(MAX_PATH)) else {
-            k::RegCloseKey(key);
+        let (Some((path, _p)), Some((name, _n)), Some((sub, _s)), Some(buffer)) = (
+            widened(path, wide),
+            widened(name, wide),
+            widened(sub, wide),
+            LocalBlock::new(2 * u64::from(MAX_PATH)),
+        ) else {
             return NOT_ENOUGH_MEMORY;
         };
         let short = k::PathUnExpandEnvStringsW(path, buffer.addr(), MAX_PATH) != 0;
         let (text, kind) = if short { (buffer.addr(), REG_EXPAND_SZ) } else { (path, REG_SZ) };
-        let r = k::RegSetValueExW(key, name, 0, kind, text, 2 * (k::lstrlenW(text) as u32 + 1));
-        k::RegCloseKey(key);
-        r
+        k::RegSetKeyValueW(key, sub, name, kind, text, 2 * (k::lstrlenW(text) as u32 + 1))
     }
 }
 

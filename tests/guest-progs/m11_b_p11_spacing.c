@@ -4,7 +4,11 @@
 // M11, P11 (D1312, D1313) with D1404's text: DrawText kerns and TextOut does
 // not, SetTextCharacterExtra adds to lpDx, and both stay so in a metafile.
 // TA_UPDATECP moves the position by the width that is drawn. minwine-shape.ttf
-// (Minwine Shape: a and e are kerned) is beside the program.
+// (Minwine Shape: a and e are kerned) is beside the program. On Windows (run
+// 52106714478) the extents, the advances and TextOut are so, and seven others
+// are not, whose cause is open (D1418): DrawText does not kern this font,
+// though it kerns Arial; DrawText in a WMF, and with extra space, is not what
+// it draws; and neither is lpDx with extra space in an EMF.
 #include "m11_b_p11.h"
 
 static HFONT font;

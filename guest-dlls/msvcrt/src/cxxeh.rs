@@ -32,6 +32,7 @@ impl Runtime for Vcrt {
     fn terminate() -> ! {
         terminate()
     }
+    const EMPTY_THROW_PASSES: bool = true;
     fn se_translator() -> u64 {
         field!(errno::ptd(), Ptd.se_translator).read()
     }

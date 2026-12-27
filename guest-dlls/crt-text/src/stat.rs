@@ -43,8 +43,8 @@ pub fn store_stat32i64(st: impl Crt, full: &Stat64, buffer: u64) -> i32 {
 
 /// `full` as a `_stat32` at `buffer` (D893): a size above 2 GiB - 1 is
 /// `EOVERFLOW` in `st`, as `_stat64i32`'s; each time past 2038 -1.
-pub fn store_stat32(st: impl Crt, full: &Stat64, buffer: u64) -> i32 {
-    if full.size as u64 > i32::MAX as u64 {
+pub fn store_stat32<S: Crt>(st: S, full: &Stat64, buffer: u64) -> i32 {
+    if !S::LEGACY_TEXT && full.size as u64 > i32::MAX as u64 {
         errno::set_in(st, EOVERFLOW);
         return -1;
     }
@@ -66,9 +66,10 @@ pub fn store_stat32(st: impl Crt, full: &Stat64, buffer: u64) -> i32 {
 }
 
 /// `full` as a `_stat64i32` at `buffer`: a size above 2 GiB - 1 is
-/// `EOVERFLOW` in `st` (unverified choice, D892).
-pub fn store_stat64i32(st: impl Crt, full: &Stat64, buffer: u64) -> i32 {
-    if full.size as u64 > i32::MAX as u64 {
+/// `EOVERFLOW` in `st` (unverified choice, D892); msvcrt succeeds (native run
+/// 52106714478, D1418), with the size's low half (inferred from its `_filelength`).
+pub fn store_stat64i32<S: Crt>(st: S, full: &Stat64, buffer: u64) -> i32 {
+    if !S::LEGACY_TEXT && full.size as u64 > i32::MAX as u64 {
         errno::set_in(st, EOVERFLOW);
         return -1;
     }

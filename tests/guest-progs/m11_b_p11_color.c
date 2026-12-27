@@ -2,7 +2,8 @@
 // link: gdi32 user32
 //
 // M11, P11 (D1312): colour spaces, colour management for a display whose
-// profile is sRGB, and print jobs without a printer.
+// profile is sRGB, and print jobs without a printer. Ran on Windows in
+// 52106714478 (D1418).
 #include "m11_b_p11.h"
 #include <icm.h>
 
@@ -39,15 +40,16 @@ static void spaces(void) {
     check("selected", SetColorSpace(dc, cs) == stock && GetColorSpace(dc) == cs);
     check("and the old one", SetColorSpace(dc, stock) == cs);
     check("deleted", DeleteColorSpace(cs));
-    FAILS(GetLogColorSpaceW(cs, &x, sizeof x), ERROR_INVALID_HANDLE);
+    FAILS(GetLogColorSpaceW(cs, &x, sizeof x), ERROR_INVALID_PARAMETER);
     LOGCOLORSPACEA a = {LCS_SIGNATURE, 0x400, sizeof a, LCS_sRGB, LCS_GM_BUSINESS}, b = {0};
     cs = CreateColorSpaceA(&a);
+    // FAILED on Windows, which has another size or intent, or none of it: open.
     check("narrow", cs && GetLogColorSpaceA(cs, &b, sizeof b) && b.lcsSize == sizeof b && b.lcsCSType == LCS_sRGB &&
                         b.lcsIntent == LCS_GM_BUSINESS && !b.lcsFilename[0]);
     FAILS(GetLogColorSpaceA(cs, &b, 8), ERROR_INSUFFICIENT_BUFFER);
     DeleteColorSpace(cs);
     a.lcsSignature = 1;
-    FAILS(CreateColorSpaceA(&a), ERROR_INVALID_PARAMETER);
+    FAILS(CreateColorSpaceA(&a), ERROR_INVALID_COLORSPACE);
     FAILS(CreateColorSpaceW(NULL), ERROR_INVALID_PARAMETER);
     DeleteDC(dc);
 }
@@ -67,12 +69,13 @@ static void management(void) {
     check("the profile", GetICMProfileA(dc, &n, a) && GetICMProfileW(dc, &m, w) && n == strlen(a) + 1);
     check("its size", !GetICMProfileA(dc, &none, NULL) && none == n);
     check("set again", SetICMProfileA(dc, a) && SetICMProfileW(dc, w));
-    int seen = 0;
-    check("the profiles", EnumICMProfilesW(dc, profile_w, (LPARAM)&seen) == 7 &&
-                              EnumICMProfilesA(dc, profile_a, (LPARAM)&seen) == 8 && seen == 2);
+    // How many there are is the machine's, which may have none.
+    int seen = 0, narrow = 0, last = EnumICMProfilesW(dc, profile_w, (LPARAM)&seen);
+    check("the profiles", last == (seen ? 7 : -1) && EnumICMProfilesA(dc, profile_a, (LPARAM)&narrow) == (seen ? 8 : -1) &&
+                              narrow == seen);
     FAILS(SetICMMode(dc, 99), ERROR_INVALID_PARAMETER);
-    FAILS(UpdateICMRegKeyW(1, NULL, w, ICM_ADDPROFILE), ERROR_INVALID_PARAMETER);
-    FAILS(UpdateICMRegKeyA(0, NULL, NULL, ICM_ADDPROFILE), ERROR_INVALID_PARAMETER);
+    FAILS(UpdateICMRegKeyW(1, NULL, w, ICM_ADDPROFILE), ERROR_NOT_SUPPORTED);
+    FAILS(UpdateICMRegKeyA(0, NULL, NULL, ICM_ADDPROFILE), ERROR_NOT_SUPPORTED);
     ReleaseDC(NULL, dc);
 }
 
@@ -108,8 +111,9 @@ static void printing(void) {
 static void resources(void) {
     HANDLE f = CreateFileA("p11.fot", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
     CloseHandle(f);
-    FAILS(CreateScalableFontResourceW(0, L"p11.fot", L"p11.ttf", NULL), ERROR_FILE_EXISTS);
-    FAILS(CreateScalableFontResourceA(0, "p11.fot", "p11.ttf", NULL), ERROR_FILE_EXISTS);
+    // There is no such font: that is said first.
+    FAILS(CreateScalableFontResourceW(0, L"p11.fot", L"p11.ttf", NULL), ERROR_INVALID_PARAMETER);
+    FAILS(CreateScalableFontResourceA(0, "p11.fot", "p11.ttf", NULL), ERROR_INVALID_PARAMETER);
     DeleteFileA("p11.fot");
 }
 

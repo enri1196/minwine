@@ -5,6 +5,8 @@
 // differently or lacks, by Learn's pages, and minwine's inferred answers,
 // marked "inferred" at their check. Self-checking (D49); the "observe" lines
 // are for a native run to compare.
+// Native run 52106714478 confirmed nothing here: the program crashed on Windows
+// before its buffered output was written (D1418).
 #define COBJMACROS
 #define _WIN32_IE 0x0700
 #include <initguid.h>
@@ -226,6 +228,7 @@ static void perceived(void) {
 }
 
 int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);
     orchard();
     commands();
     sizes();

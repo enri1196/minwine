@@ -2611,6 +2611,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   regions, paths, shapes and text spacing answer as a native Windows run did (D1404), in
   both widths: TextOut does not kern and DrawText does, arcs and round regions have
   Windows' points, and small ellipses are closed. `GetCharWidthInfo` is new.
+- A second native Windows run (52106714478, D1418) corrected msvcrt and ucrtbase, calendars
+  and formats, shlwapi's and shcore's paths, URLs and registry functions, and gdi32's error
+  codes, bounds and scaled text, in both widths. msvcrt still refuses Unicode text streams
+  (`ccs=`, `_O_U8TEXT`), which Windows opens.
 - P12 (D1314): more of user32, in 64-bit and 32-bit programs: the multiple-document
   interface with its window menu, tiling and cascading; `UpdateLayeredWindow`; directory lists
   in list and combo boxes; tabbed, grayed and disabled text; menus from templates in memory and

@@ -90,7 +90,7 @@ static void environment(void) {
     check("get.s.exact", p__wgetenv_s(&need, out, 4, L"P19_TWO"), 0);
     check("get.s.exact.need", need, 4);
     wide("get.s.exact.text", out, L"a=b");
-    ERR("get.s.short", p__wgetenv_s(&need, out, 3, L"P19_TWO"), ERANGE, ERANGE);
+    ERR("get.s.short", p__wgetenv_s(&need, out, 3, L"P19_TWO"), ERANGE, 0); // errno stays (run 52106714478)
     check("get.s.short.need", need, 4);
     check("get.s.ask", p__wgetenv_s(&need, 0, 0, L"P19_TWO"), 0);
     check("get.s.ask.need", need, 4);

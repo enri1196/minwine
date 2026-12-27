@@ -66,9 +66,8 @@ static void conversions(void) {
     // of 30 days.
     check("hijri-day-of-week", ConvertSystemTimeToCalDateTime(&wrong, 6, &out) && is(&out, 6, 1, 1421, 10, 6) && out.DayOfWeek == 5);
     check("hijri-february", ConvertSystemTimeToCalDateTime(&over, 6, &out) && is(&out, 6, 1, 1444, 8, 10));
-    SetLastError(0xdead);
-    observe("systemtime-early", ConvertSystemTimeToCalDateTime(&early, 1, &out));
-    observe("systemtime-early-error", GetLastError());
+    // The year before a FILETIME's first (run 52106714478).
+    check("systemtime-early", ConvertSystemTimeToCalDateTime(&early, 1, &out) && is(&out, 1, 1, 1600, 12, 31));
     // A date SYSTEMTIME cannot have, and dates their calendars do not have.
     c = (CalDate){1, 1, 23, 1, 1};
     check("before-systemtime", FAILS(ConvertCalDateTimeToSystemTime(&c, &s), DATE_OUT_OF_RANGE));
@@ -213,7 +212,9 @@ static void formats(void) {
     observe("format-no-buffer", GetCalendarDateFormatEx(L"en-US", 0, &g, L"yyyy", NULL, 0));
     observe("format-no-buffer-error", GetLastError());
     check("format-null-date", FAILS(EX(0, NULL, L"d"), ERROR_INVALID_PARAMETER));
-    check("format-no-locale", FAILS(GetCalendarDateFormatEx(L"zz-zz-zz", 0, &g, L"d", buf, 128), ERROR_INVALID_PARAMETER));
+    // Run 52106714478 does otherwise with a locale "zz-zz-zz", without saying
+    // what: minwine refuses every name that it has no data for.
+    observe("format-no-locale", GetCalendarDateFormatEx(L"zz-zz-zz", 0, &g, L"d", buf, 128));
     // The date is looked at before the flags.
     g.DayOfWeek = 3;
     check("format-wrong-day-of-week", FAILS(EX(DATE_SHORTDATE | DATE_LONGDATE, &g, NULL), ERROR_INVALID_PARAMETER));

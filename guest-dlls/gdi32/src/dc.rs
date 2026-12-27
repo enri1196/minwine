@@ -41,6 +41,18 @@ pub(crate) fn quiet<T>(keep: u32, f: impl FnOnce() -> T) -> T {
 pub(crate) const NO_DC: u32 = 6;
 pub(crate) const NOTHING: u32 = 0;
 
+/// `f`, which does not say that its handle is none: run 52106714478 refutes
+/// ERROR_INVALID_HANDLE for these functions, in both widths. That they leave
+/// the last error as it was, as others of theirs do, is inferred (D1418).
+pub(crate) fn unheard<T>(f: impl FnOnce() -> T) -> T {
+    let saved = ptr::last_error();
+    let v = f();
+    if ptr::last_error() == NO_DC {
+        ptr::set_last_error(saved);
+    }
+    v
+}
+
 /// A selector whose value carries [`d::OK`]: `None` on failure.
 pub(crate) fn dc_ok(selector: u64, args: &[u64]) -> Option<u32> {
     let v = dc(selector, args);

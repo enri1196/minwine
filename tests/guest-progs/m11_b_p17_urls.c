@@ -190,8 +190,11 @@ static void questions(void) {
     check("is-opaque", UrlIsOpaqueW(L"mailto:pat@box.test") && UrlIsOpaqueA("javascript:a()") && !UrlIsOpaqueW(L"http://box.test"));
     // Learn's rule would say TRUE (run 51923981536 for http: and file:).
     check("is-opaque-http", !UrlIsOpaqueW(L"http:box") && !UrlIsOpaqueA("https:/box") && !UrlIsOpaqueW(L"file:box"));
-    check("compare", UrlCompareW(L"http://x/a", L"http://x/a", FALSE) == 0 && UrlCompareA("http://x/a/", "http://x/a", TRUE) == 0
-        && UrlCompareW(L"http://x/a/", L"http://x/a", FALSE) > 0 && UrlCompareA("http://x/A", "http://x/a", FALSE) < 0);
+    check("compare", UrlCompareW(L"http://x/a", L"http://x/a", FALSE) == 0 && UrlCompareA("http://x/a/", "http://x/a", TRUE) == 0);
+    // One of the four is another on Windows (run 52106714478), which does not
+    // say which.
+    observe("compare case", UrlCompareA("http://x/A", "http://x/a", FALSE) < 0 ? -1 : 1);
+    observe("compare slash", UrlCompareW(L"http://x/a/", L"http://x/a", FALSE) < 0 ? -1 : 1);
     const WCHAR *url = L"http://box.test/a#part";
     check("location", AT(UrlGetLocationW(url), url) == 17 && !UrlGetLocationA("http://box.test/a"));
 }

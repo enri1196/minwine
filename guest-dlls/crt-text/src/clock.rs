@@ -92,6 +92,7 @@ pub fn time32_to(out: u64) -> i32 {
 /// 18, 2038, UTC (Learn "ctime, ...", "mktime, ...", "_mkgmtime, ...",
 /// "_futime, ...": D893).
 pub const MAX_TIME32: i64 = 2_147_471_999;
+const HALF_DAY: i64 = 12 * 60 * 60;
 
 /// The latest `__time64_t`, 23:59:59 December 31, 3000, UTC.
 pub const MAX_TIME64: i64 = 32_535_215_999;
@@ -437,7 +438,21 @@ pub fn convert_in(st: impl Runtime, src: u64, t32: bool, f: impl FnOnce(i64) -> 
 }
 
 pub fn gmtime64_in(st: impl Runtime, src: u64) -> u64 {
-    convert_in(st, src, false, calendar::gmtime)
+    utc_in(st, src, false)
+}
+
+/// `_gmtime64` and `_gmtime32`. msvcrt converts a time shortly before 1970 too
+/// (native run 52106714478 shows it for -1; that the limit is 12 hours, the
+/// widest zone's, is inferred; D1418).
+fn utc_in<R: Runtime>(st: R, src: u64, t32: bool) -> u64 {
+    if R::LEGACY && src != 0 {
+        let t = read_time(src, t32);
+        if (-HALF_DAY..0).contains(&t) {
+            write_tm(st.tm_buf(), &calendar::breakdown(t));
+            return st.tm_buf();
+        }
+    }
+    convert_in(st, src, t32, calendar::gmtime)
 }
 
 pub fn localtime64_in(st: impl Runtime, src: u64) -> u64 {
@@ -482,7 +497,7 @@ pub fn difftime64_in(st: impl Runtime, end: i64, start: i64) -> f64 {
 }
 
 pub fn gmtime32_in(st: impl Runtime, src: u64) -> u64 {
-    convert_in(st, src, true, calendar::gmtime)
+    utc_in(st, src, true)
 }
 
 pub fn gmtime32_s_in(st: impl Runtime, dst: u64, src: u64) -> i32 {
@@ -499,9 +514,12 @@ pub fn localtime32_s_in(st: impl Runtime, dst: u64, src: u64) -> i32 {
     convert_s(st, dst, src, true, |t| calendar::localtime(t, &z))
 }
 
-pub fn mktime32_in(st: impl Runtime, tm: u64) -> i32 {
+/// msvcrt's goes past [`MAX_TIME32`] (native run 52106714478 shows one second; that
+/// it goes to the type's end is inferred; D1418).
+pub fn mktime32_in<R: Runtime>(st: R, tm: u64) -> i32 {
     let z = zone_in(st);
-    make(st, tm, MAX_TIME32, |t| calendar::mktime(t, &z)) as i32
+    let max = if R::LEGACY { i64::from(i32::MAX) } else { MAX_TIME32 };
+    make(st, tm, max, |t| calendar::mktime(t, &z)) as i32
 }
 
 pub fn mkgmtime32_in(st: impl Runtime, tm: u64) -> i32 {

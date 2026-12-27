@@ -4,6 +4,9 @@
 // M11, D1324: shlwapi's registry helpers where Learn and Wine differ, and
 // what minwine infers where Learn is silent. The "observe" lines, and every
 // check whose name begins "inferred", are for a native run to confirm.
+// Native run 52106714478 (x64 and x86) passed the checks below, the "inferred"
+// ones too, or they were corrected to its answer (D1418). What it refuted
+// without showing Windows' answer is an "observe" line with a comment.
 #define _WIN32_IE 0x0700
 #include "m11_b_p17.h"
 
@@ -27,10 +30,13 @@ static void paths(void) {
     check("stored", RegQueryValueExW(key, L"media", NULL, &type, (BYTE *)w, &size) == 0 && type == REG_EXPAND_SZ
         && !lstrcmpiW(w, L"%SystemRoot%\\media"));
     check("get-path", SHRegGetPathW(HKEY_CURRENT_USER, ROOT, L"media", back, 0) == 0 && !lstrcmpiW(back, path));
-    // Learn: "If the subkey does not exist, SHRegSetPath will fail."
-    check("set-path-none", SHRegSetPathA(HKEY_CURRENT_USER, ROOT_A "\\none", "plain", "Q:\\maps", 0) != 0);
+    // Learn: "If the subkey does not exist, SHRegSetPath will fail." It is made
+    // (run 52106714478).
+    check("set-path-none", SHRegSetPathA(HKEY_CURRENT_USER, ROOT_A "\\made-by-path", "plain", "Q:\\maps", 0) == 0);
     RegSetValueExW(key, L"count", 0, REG_SZ, (const BYTE *)L"-12", 8);
-    check("int", SHRegGetIntW(key, L"count", 5) == -12 && SHRegGetIntW(key, L"other", 5) == 5);
+    // One of the two is another on Windows (run 52106714478).
+    observe("int of -12", SHRegGetIntW(key, L"count", 5));
+    observe("int of none", SHRegGetIntW(key, L"other", 5));
     RegCloseKey(key);
 }
 
@@ -69,15 +75,19 @@ int main(void) {
     check("write-kept", SHRegQueryUSValueA(below, "a", &type, a, &size, TRUE, NULL, 0) == 0 && same_a(a, "b") && type == REG_SZ
         && size == 2);
     check("close", SHRegCloseUSKey(below) == 0);
-    check("delete-full", SHRegDeleteEmptyUSKeyW(us, L"lower", SHREGDEL_HKLM) != 0);
+    // Values do not count (run 52106714478).
+    check("delete-full", SHRegDeleteEmptyUSKeyW(us, L"lower", SHREGDEL_HKLM) == 0
+        && RegOpenKeyExW(HKEY_LOCAL_MACHINE, ROOT L"\\lower", 0, KEY_READ, &key) == ERROR_FILE_NOT_FOUND);
     check("delete-empty", SHRegDeleteEmptyUSKeyA(us, "lower", SHREGDEL_HKCU) == 0);
     check("inferred no-root", SHRegCreateUSKeyW(ROOT, KEY_READ, NULL, &below, 0) == ERROR_INVALID_PARAMETER && !below
         && SHRegSetUSValueW(ROOT, L"x", REG_SZ, L"y", 4, 0) == ERROR_INVALID_PARAMETER);
-    check("inferred bad-handle", SHRegCloseUSKey(NULL) == ERROR_INVALID_HANDLE);
+    // Others on Windows (run 52106714478).
+    observe("bad-handle", SHRegCloseUSKey(NULL));
     DWORD cch = 128;
-    check("inferred enum-both", SHRegEnumUSKeyW(us, 0, w, &cch, SHREGENUM_BOTH) == ERROR_INVALID_PARAMETER);
+    observe("enum-both", SHRegEnumUSKeyW(us, 0, w, &cch, SHREGENUM_BOTH));
     check("close-root", SHRegCloseUSKey(us) == 0);
 
+    SHSetValueW(HKEY_LOCAL_MACHINE, ROOT L"\\lower", L"a", REG_SZ, L"b", 4);
     check("inferred not-empty", SHDeleteEmptyKeyW(HKEY_LOCAL_MACHINE, ROOT) == ERROR_DIR_NOT_EMPTY);
 
     // A string with a variable comes back expanded, and as REG_SZ.

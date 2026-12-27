@@ -15027,6 +15027,7 @@ msvcrt.dll	iswctype	later	M11	partial	POST	post-M9	broad-api-p16-m11-post-m9	m11
 msvcrt.dll	iswdigit	later	M11	partial	POST	post-M9	broad-api-p16-m11-post-m9	m11-breadth-p16-msvcrt
 msvcrt.dll	iswgraph	later	M11	partial	POST	post-M9	broad-api-p16-m11-post-m9	m11-breadth-p16-msvcrt
 msvcrt.dll	iswlower	later	M11	partial	POST	post-M9	broad-api-p16-m11-post-m9	m11-breadth-p16-msvcrt
+msvcrt.dll	iswprint	later	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 msvcrt.dll	iswpunct	later	M11	partial	POST	post-M9	broad-api-p16-m11-post-m9	m11-breadth-p16-msvcrt
 msvcrt.dll	iswspace	later	M11	partial	POST	post-M9	broad-api-p16-m11-post-m9	m11-breadth-p16-msvcrt
 msvcrt.dll	iswupper	later	M11	partial	POST	post-M9	broad-api-p16-m11-post-m9	m11-breadth-p16-msvcrt

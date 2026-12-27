@@ -10,6 +10,9 @@
 
 static int fails;
 
+// What a program printed before a crash is not lost.
+__attribute__((constructor)) static void unbuffered(void) { setvbuf(stdout, NULL, _IONBF, 0); }
+
 typedef struct {
     HDC dc;
     DWORD *bits;

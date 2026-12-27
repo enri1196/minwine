@@ -109,9 +109,16 @@ pub fn gcvt_in(st: impl Runtime, value: f64, digits: i32, buf: u64) -> u64 {
     buf
 }
 
-pub fn gcvt_s_in(st: impl Runtime, buf: u64, size: u64, value: f64, digits: i32) -> i32 {
+/// As many digits as the buffer has bytes, or more, are `ERANGE` in msvcrt (native
+/// run 52106714478, D1418).
+pub fn gcvt_s_in<R: Runtime>(st: R, buf: u64, size: u64, value: f64, digits: i32) -> i32 {
     if buf == 0 || size == 0 {
         return invalid::fail_in(st, EINVAL);
+    }
+    if R::LEGACY && digits >= 0 && digits as u64 >= size {
+        ptr::write_u8(buf, 0);
+        errno::set_in(st, ERANGE);
+        return ERANGE;
     }
     if digits < 0 || digits as u64 >= size {
         return invalid::fail_in(st, EINVAL);

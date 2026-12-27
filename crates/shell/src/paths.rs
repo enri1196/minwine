@@ -52,23 +52,22 @@ pub fn common_prefix(a: &(impl Text + ?Sized), b: &(impl Text + ?Sized), fold: i
 }
 
 /// `PathIsPrefix`: is every component of `prefix` one of the path's first? A
-/// backslash at the prefix's end does not count (inferred).
+/// backslash at the prefix's end makes it none but for a root, whose own it
+/// is (run 52106714478).
 pub fn is_prefix(prefix: &(impl Text + ?Sized), path: &(impl Text + ?Sized), fold: impl Fn(u16) -> u16) -> bool {
     let n = prefix.len();
-    let common = common_prefix(prefix, path, fold);
-    n > 0 && (common == n || (common + 1 == n && prefix.at(common) == BACKSLASH && path.at(common) == BACKSLASH))
+    n > 0 && common_prefix(prefix, path, fold) == n
 }
 
-/// `PathIsSameRoot`: the first path's root is the second's. Of a bare server
-/// and share it is not (Learn).
+/// `PathIsSameRoot`: the first path's root is the second's. A server and its
+/// share have one, with a path after it or without (run 52106714478).
 pub fn is_same_root(a: &(impl Text + ?Sized), b: &(impl Text + ?Sized), ext: bool, fold: impl Fn(u16) -> u16) -> bool {
     let Some(root) = legacy::skip_root(a, ext).filter(|&r| r > 0) else { return false };
-    // The root ends with its backslash, which only a drive's prefix keeps.
-    if a.at(root - 1) != BACKSLASH {
-        return false;
-    }
+    // A share's root ends with its backslash, which only a drive's prefix keeps.
     let common = common_prefix(a, b, fold);
-    common >= root || (double(a) && common + 1 == root) || (root == 1 && b.at(0) == BACKSLASH && !double(b))
+    common >= root
+        || (double(a) && common + 1 == root && a.at(common) == BACKSLASH)
+        || (root == 1 && b.at(0) == BACKSLASH && !double(b))
 }
 
 /// `PathRelativePathTo`: the units of the path from `from` to `to`, `None`
@@ -180,15 +179,16 @@ pub const GCT_SEPARATOR: u32 = 8;
 
 /// `PathGetCharType`, from Learn's "Naming Files, Paths, and Namespaces":
 /// the characters it reserves, and those FAT's short names have. A slash is
-/// not a separator but reserved, and a character past ASCII counts for long
-/// names alone (inferred).
+/// not a separator but reserved. A plus and a character past ASCII, which FAT
+/// does not have, count for short names too (run 52106714478, for `+` and
+/// U+00E9; that `, ; = [ ]` do as well is inferred from the plus).
 pub fn char_type(c: u16) -> u32 {
-    let Some(b) = u8::try_from(c).ok().filter(u8::is_ascii) else { return GCT_LFNCHAR };
+    let Some(b) = u8::try_from(c).ok().filter(u8::is_ascii) else { return GCT_LFNCHAR | GCT_SHORTCHAR };
     match b {
         0..0x20 | b'"' | b'<' | b'>' | b'|' | b'/' => GCT_INVALID,
         b'*' | b'?' => GCT_WILD,
         b'\\' | b':' => GCT_SEPARATOR,
-        b' ' | b'+' | b',' | b';' | b'=' | b'[' | b']' | 0x7F => GCT_LFNCHAR,
+        b' ' | 0x7F => GCT_LFNCHAR,
         _ => GCT_LFNCHAR | GCT_SHORTCHAR,
     }
 }
@@ -291,7 +291,8 @@ pub fn icon_location(t: &mut (impl TextMut + ?Sized)) -> i32 {
 }
 
 /// `PathUndecorate`: drop a number in brackets from the end of the base name,
-/// if there is more to the name (Learn's table).
+/// if there is more to the name (Learn's table). Empty brackets go too (run
+/// 52106714478), against Learn's "one or more digits".
 pub fn undecorate(t: &mut (impl TextMut + ?Sized)) {
     let (name, ext) = (legacy::find_file_name(t), legacy::find_extension(t));
     if ext <= name || t.at(ext - 1) != u16::from(b']') {
@@ -301,7 +302,7 @@ pub fn undecorate(t: &mut (impl TextMut + ?Sized)) {
     while open > name && is_digit(t.at(open - 1)) {
         open -= 1;
     }
-    if open == ext - 1 || open <= name + 1 || t.at(open - 1) != u16::from(b'[') {
+    if open <= name + 1 || t.at(open - 1) != u16::from(b'[') {
         return;
     }
     let mut to = open - 1;
@@ -329,10 +330,11 @@ fn split_name(t: &(impl Text + ?Sized)) -> (u16, usize) {
 /// `PathCompactPathEx`: `t` in at most `room` characters, written by `push`:
 /// as much of its start as fits before "...\" and the file name, then the
 /// file name cut with an ellipsis of its own (Learn). Below that only dots
-/// are left (inferred).
+/// are left (inferred). A path that has just the room is shortened as well (run
+/// 52106714478).
 pub fn compact(t: &(impl Text + ?Sized), room: usize, mut push: impl FnMut(u16)) {
     let n = t.len();
-    if n <= room {
+    if n < room {
         return (0..n).for_each(|i| push(t.at(i)));
     }
     let (sep, name) = split_name(t);
@@ -455,11 +457,12 @@ mod tests {
         assert_eq!(n("same", "same"), 4);
         assert_eq!(n("", ""), 0);
         let p = |a, b| is_prefix(&w(a), &w(b), upper);
-        assert!(p("C:\\", "c:\\boot") && p("C:\\usr", "C:\\usr\\bin") && p("C:\\usr\\", "C:\\usr\\bin"));
+        assert!(p("C:\\", "c:\\boot") && p("C:\\usr", "C:\\usr\\bin"));
         assert!(!p("C:\\us", "C:\\usr") && !p("", "C:\\") && !p("C:\\usr\\", "C:\\usr"));
+        assert!(!p("C:\\usr\\", "C:\\usr\\bin"));
         let r = |a, b| is_same_root(&w(a), &w(b), true, upper);
         assert!(r("C:\\one", "c:\\two") && r("\\\\h\\s\\one", "\\\\H\\S\\two") && r("C:\\", "C:\\a"));
-        assert!(!r("C:\\one", "D:\\one") && !r("\\\\h\\s", "\\\\h\\s") && !r("one", "one"));
+        assert!(!r("C:\\one", "D:\\one") && !r("one", "one"));
         assert!(!r("\\\\h\\s\\a", "\\\\h\\t\\a"));
     }
 
@@ -511,7 +514,8 @@ mod tests {
         assert_eq!([unc("\\\\h"), unc("\\\\h\\s"), unc("\\\\h\\s\\f")], [Some(1), Some(2), Some(3)]);
         assert_eq!([unc("\\\\"), unc("\\\\h\\"), unc("c:\\h"), unc("\\h")], [None; 4]);
         assert_eq!(char_type(u16::from(b'k')), GCT_LFNCHAR | GCT_SHORTCHAR);
-        assert_eq!([char_type(0x5C), char_type(0x3F), char_type(0x3C), char_type(0x2B)], [8, 4, 0, 1]);
+        assert_eq!([char_type(0x5C), char_type(0x3F), char_type(0x3C), char_type(0x2B)], [8, 4, 0, 3]);
+        assert_eq!([char_type(0xE9), char_type(0x20)], [3, 1]);
     }
 
     #[test]
@@ -541,7 +545,7 @@ mod tests {
         assert_eq!(plain("C:\\Path\\File[12]"), "C:\\Path\\File");
         assert_eq!(plain("C:\\Path\\File.txt"), "C:\\Path\\File.txt");
         assert_eq!(plain("C:\\Path\\[3].txt"), "C:\\Path\\[3].txt");
-        assert_eq!(plain("song[].mp3"), "song[].mp3");
+        assert_eq!(plain("song[].mp3"), "song.mp3");
         assert_eq!(plain("song[a1].mp3"), "song[a1].mp3");
         assert_eq!(plain("x]"), "x]");
     }
@@ -560,7 +564,7 @@ mod tests {
         assert_eq!(c("C:\\games\\slot1.dat", 10), "...\\slo...");
         assert_eq!(c("C:\\games\\slot1.dat", 6), "...\\..");
         assert_eq!(c("C:\\games\\slot1.dat", 2), "..");
-        assert_eq!(c("short", 5), "short");
+        assert_eq!((c("short", 6), c("short", 5)), ("short".into(), "sh...".into()));
         assert_eq!(c("short", 0), "");
     }
 

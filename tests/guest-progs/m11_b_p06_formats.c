@@ -96,8 +96,7 @@ static void dates(void) {
     check("long-dates", LISTS_ALL(EnumDateFormatsExW(calendar_w, 0x409, DATE_LONGDATE), LONG_DATES, US_LONG_DATES));
     check("long-dates-a", LISTS_ALL(EnumDateFormatsExA(calendar_a, 0x409, DATE_LONGDATE), LONG_DATES, US_LONG_DATES));
     check("year-months", LISTS_ALL(EnumDateFormatsExEx(date_ex, L"en-US", DATE_YEARMONTH, 0x1234567), L"MMMM yyyy|", L"MMMM, yyyy|"));
-    check("month-days", LISTS(EnumDateFormatsExEx(date_ex, NULL, DATE_MONTHDAY, 0x1234567), L"MMMM d"));
-    observe_text("month-days", seen.texts);
+    check("month-days", LISTS(EnumDateFormatsExEx(date_ex, NULL, DATE_MONTHDAY, 0x1234567), L"MMMM d|M/d|MMM d|MMMM dd|M/d"));
     check("invariant-dates", LISTS(EnumDateFormatsExEx(date_ex, L"", DATE_SHORTDATE, 0x1234567), L"MM/dd/yyyy|yyyy-MM-dd"));
     restart(1);
     check("dates-stop", EnumDateFormatsW(text_w, 0x409, DATE_SHORTDATE) && seen.calls == 1);
@@ -131,10 +130,8 @@ static void calendars(void) {
     const CALID all = ENUM_ALL_CALENDARS;
     check("calendars", LISTS(EnumCalendarInfoExEx(calendar_ex, L"en-US", all, NULL, CAL_SDAYNAME1, 0x1234567), L"Monday"));
     check("calendars-a", LISTS(EnumCalendarInfoA(text_a, 0x409, all, CAL_SMONTHNAME2), L"February"));
-    // The name of the second calendar, the run does not show.
-    restart(0);
-    EnumCalendarInfoExEx(calendar_ex, L"en-US", all, NULL, CAL_SCALNAME, 0x1234567);
-    observe_text("calendar-names", seen.texts);
+    check("calendar-names", LISTS(EnumCalendarInfoExEx(calendar_ex, L"en-US", all, NULL, CAL_SCALNAME, 0x1234567),
+                                  L"Gregorian Calendar|Gregorian Calendar"));
     check("calendars-ex-a", LISTS(EnumCalendarInfoExA(calendar_a, 0x409, 1, CAL_ICALINTVALUE), L"1"));
     check("calendars-reserved",
           FAILS(EnumCalendarInfoExEx(calendar_ex, L"en-US", 1, L"x", CAL_SDAYNAME1, 0), ERROR_INVALID_PARAMETER));
@@ -194,16 +191,18 @@ static void durations(void) {
     check("duration", TEXT_IS(GetDurationFormatEx(L"en-US", 0, NULL, value, L"d:hh:mm:ss", buf, 128), L"1:02:03:07"));
     check("duration-hours", TEXT_IS(GetDurationFormatEx(L"en-US", 0, NULL, value, L"h'h 'm'm'", buf, 128), L"26h 3m"));
     check("duration-fraction", TEXT_IS(GetDurationFormat(0x409, 0, NULL, value, L"ss.fff", buf, 128), L"93787.123"));
-    // Windows does not write "2 05:06:07.08" here: perhaps it wants a date.
+    // Both runs refuse a SYSTEMTIME beside a duration, whatever its date (run
+    // 52106714478, D1418); one alone is Learn's.
     const SYSTEMTIME dated = {2001, 1, 2, 2, 5, 6, 7, 80}, over = {0, 0, 0, 1, 26, 61, 5, 7};
     memset(buf, 0, sizeof buf);
     SetLastError(0);
     GetDurationFormat(0x409, 0, &st, value, L"d hh:mm:ss.ff", buf, 128);
-    observe("duration-systemtime-error", GetLastError());
+    check("duration-systemtime-and-value", GetLastError() == ERROR_INVALID_PARAMETER && !buf[0]);
+    GetDurationFormat(0x409, 0, &st, 0, L"d hh:mm:ss.ff", buf, 128);
     observe_text("duration-systemtime", buf);
     memset(buf, 0, sizeof buf);
-    GetDurationFormat(0x409, 0, &dated, value, L"d hh:mm:ss.ff", buf, 128);
-    observe_text("duration-dated-systemtime", buf);
+    check("duration-dated-systemtime-and-value",
+          FAILS(GetDurationFormat(0x409, 0, &dated, value, L"d hh:mm:ss.ff", buf, 128), ERROR_INVALID_PARAMETER) && !buf[0]);
     check("duration-systemtime-over", FAILS(GetDurationFormat(0x409, 0, &over, 5, L"d hh:mm:ss", buf, 128), ERROR_INVALID_PARAMETER));
     check("duration-small-units-first", TEXT_IS(GetDurationFormatEx(L"en-US", 0, NULL, value, L"ss mm hh d", buf, 128), L"07 03 02 1"));
     check("duration-width", TEXT_IS(GetDurationFormatEx(L"en-US", 0, NULL, value, L"hhh", buf, 128), L"026"));

@@ -1,6 +1,7 @@
 //! msvcrt's allocations, on the process heap (D115): msvcrt keeps its own
-//! state, but its blocks are process-heap blocks, as Windows' msvcrt's
-//! are (`_get_heap_handle` is `GetProcessHeap`). A zero-byte request
+//! state, but its blocks are process-heap blocks. Windows' msvcrt has a heap of
+//! its own (`_get_heap_handle` is not `GetProcessHeap`: native run 52106714478);
+//! every program that works there works here (D1418). A zero-byte request
 //! becomes one byte, so it returns a distinct non-NULL block; a failed
 //! `malloc`, `calloc` or `realloc` sets `ENOMEM`, after the new handler if
 //! `_startupinfo.newmode` or `_set_new_mode` asks for it (D1329).

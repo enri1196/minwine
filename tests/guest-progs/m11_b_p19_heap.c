@@ -50,7 +50,8 @@ typedef int(__cdecl *new_handler)(size_t);
 static void size(void) {
     char *p = p_malloc(100);
     check("size.msize", p__msize(p), 100);
-    yes("size.heap-handle", (HANDLE)p__get_heap_handle() == GetProcessHeap());
+    // Windows' is a heap of msvcrt's own (run 52106714478), minwine's the process heap.
+    printf("observe size.heap-handle: %d\n", (HANDLE)p__get_heap_handle() == GetProcessHeap());
     yes("size.heap-holds", HeapValidate((HANDLE)p__get_heap_handle(), 0, p));
     memset(p, 'x', 100);
     yes("size.expand-smaller", p__expand(p, 40) == p);

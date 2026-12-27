@@ -34,7 +34,9 @@ static void strings(void) {
     n = 260;
     check("no-verb", FAILED(AssocQueryStringW(0, ASSOCSTR_COMMAND, L".p17apple", L"peel", w, &n)));
     n = 260;
-    check("no-ext", FAILED(AssocQueryStringW(0, ASSOCSTR_COMMAND, L".p17pear", NULL, w, &n)));
+    // Else the "Unknown" class answers, with the program that asks for one (run
+    // 52106714478).
+    check("no-ext", FAILED(AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_COMMAND, L".p17pear", NULL, w, &n)));
 }
 
 static void object(void) {

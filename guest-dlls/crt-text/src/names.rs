@@ -112,14 +112,17 @@ pub fn chdrive_in(st: impl Crt, drive: i32) -> i32 {
     os(st, SetCurrentDirectoryW(name.as_ptr() as u64))
 }
 
+const ERROR_INVALID_PARAMETER: u32 = 87;
+
 /// `_getdiskfree` (D893, Learn "_getdiskfree"): drive 0 (the current one)
 /// or 1 to 26; the clusters and sector sizes `GetDiskFreeSpaceW` gives, 0;
 /// else the operating system's error, recorded in `_doserrno` and `errno`.
 /// A NULL `driveinfo` or a drive above 26 is an invalid parameter
-/// returning `EINVAL`.
-pub fn getdiskfree_in(st: impl Crt, drive: u32, out: u64) -> u32 {
+/// returning `EINVAL`, in msvcrt `ERROR_INVALID_PARAMETER` (native run
+/// 52106714478, D1418).
+pub fn getdiskfree_in<S: Crt>(st: S, drive: u32, out: u64) -> u32 {
     if out == 0 || drive > 26 {
-        return invalid::fail_in(st, EINVAL as u32);
+        return invalid::fail_in(st, if S::LEGACY_TEXT { ERROR_INVALID_PARAMETER } else { EINVAL as u32 });
     }
     let root = [u16::from(b'A') + drive as u16 - 1, u16::from(b':'), u16::from(b'\\'), 0];
     let at = if drive == 0 { 0 } else { root.as_ptr() as u64 };
@@ -240,9 +243,11 @@ pub fn getcwd_in(st: impl Crt, buffer: u64, maxlen: i32) -> u64 {
 /// current directory of `drive` (A: is 1, 0 the current drive's, which is
 /// `_wgetcwd`). A drive outside A: to Z: or one that does not exist is an
 /// invalid parameter with `EACCES` (Learn "_getdcwd, _wgetdcwd"); the rest
-/// as `_wgetcwd`. The directory is `GetFullPathNameW` of "X:.".
-pub fn wgetdcwd_in(st: impl Crt, drive: i32, buffer: u64, maxlen: i32) -> u64 {
-    if buffer != 0 && maxlen <= 0 {
+/// as `_wgetcwd`, but in msvcrt a buffer of 0 is one too small, `ERANGE` (native
+/// run 52106714478 for the narrow form, D1418). The directory is
+/// `GetFullPathNameW` of "X:.".
+pub fn wgetdcwd_in<S: Crt>(st: S, drive: i32, buffer: u64, maxlen: i32) -> u64 {
+    if buffer != 0 && maxlen < i32::from(!S::LEGACY_TEXT) {
         return invalid::fail_in(st, 0);
     }
     wide_dir_into(st, buffer, maxlen, drive_dir(st, drive))
@@ -250,8 +255,8 @@ pub fn wgetdcwd_in(st: impl Crt, drive: i32, buffer: u64, maxlen: i32) -> u64 {
 
 /// `_getdcwd` (D893): `_wgetdcwd` with the directory converted as
 /// `_getcwd`'s; `maxlen` counts bytes.
-pub fn getdcwd_in(st: impl Crt, drive: i32, buffer: u64, maxlen: i32) -> u64 {
-    if buffer != 0 && maxlen <= 0 {
+pub fn getdcwd_in<S: Crt>(st: S, drive: i32, buffer: u64, maxlen: i32) -> u64 {
+    if buffer != 0 && maxlen < i32::from(!S::LEGACY_TEXT) {
         return invalid::fail_in(st, 0);
     }
     narrow_dir_into(st, buffer, maxlen, drive_dir(st, drive))
@@ -487,12 +492,13 @@ fn search_wide(file: u64, dirs: u64, out: &mut [u16; SEARCH_MAX]) -> Search {
 /// _wsearchenv_s"). A NULL `pathname` or `filename`, or a size of 0, is an
 /// invalid parameter (`EINVAL`, the buffer unchanged). An empty `filename`
 /// is `ENOENT`. `value` is the variable's, of `file`'s width; 0, one that is
-/// not defined, leaves `pathname` unchanged and returns 0 (Learn). A file found nowhere
+/// not defined, leaves `pathname` unchanged and returns 0 (Learn), but in msvcrt
+/// is a file found nowhere (native run 52106714478, D1418). A file found nowhere
 /// leaves an empty string and returns `ENOENT` (inferred: Learn says only
 /// the empty string). A path too long for `pathname` leaves an empty
 /// string and is `ERANGE` through the handler (inferred, as `_wmakepath_s`).
 /// Narrow names convert with the file code page of `st`'s locale (D890).
-pub fn searchenv_s_at(st: impl Crt, file: u64, value: impl FnOnce() -> u64, path: u64, size: u64, wide: bool) -> i32 {
+pub fn searchenv_s_at<S: Crt>(st: S, file: u64, value: impl FnOnce() -> u64, path: u64, size: u64, wide: bool) -> i32 {
     if path == 0 || file == 0 || size == 0 {
         return invalid::fail_in(st, EINVAL);
     }
@@ -518,8 +524,8 @@ pub fn searchenv_s_at(st: impl Crt, file: u64, value: impl FnOnce() -> u64, path
     };
     let n = match found {
         Search::Found(n) => n,
-        Search::NoVariable => return 0,
-        Search::NotFound => {
+        Search::NoVariable if !S::LEGACY_TEXT => return 0,
+        Search::NoVariable | Search::NotFound => {
             empty(path);
             errno::set_in(st, ENOENT);
             return ENOENT;

@@ -91,6 +91,7 @@ static void menus(void) {
     DestroyMenu(m);
 }
 
+/// The W form's count is without the terminator, against Learn (run 52106714478).
 static BOOL date(DWORD flags, const WCHAR *want) {
     SYSTEMTIME st = { 2024, 3, 5, 8, 21, 4, 7, 0 };
     FILETIME local, ft;
@@ -99,7 +100,7 @@ static BOOL date(DWORD flags, const WCHAR *want) {
     SystemTimeToFileTime(&st, &local);
     LocalFileTimeToFileTime(&local, &ft);
     int n = SHFormatDateTimeW(&ft, &f, text, ARRAYSIZE(text));
-    return same_w(text, want) && n == (*want ? lstrlenW(want) + 1 : 0);
+    return same_w(text, want) && n == lstrlenW(want);
 }
 
 static void dates(void) {

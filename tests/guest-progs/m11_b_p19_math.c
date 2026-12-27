@@ -12,9 +12,12 @@
 //              _matherr function sees and changes (Learn, "_matherr")
 //   old.*      errno where msvcrt differs from ucrtbase (native run
 //              51923981536, [math])
+//   The float forms are minwine's in 32-bit code: Windows' 32-bit msvcrt.dll has
+//   none (run 52106714478, where the 32-bit program therefore crashed).
 //   control.*  the control word's fields and the status bits
 //   same.*     each function's results have the bits of ucrtbase's for the
-//              same arguments, a rule of minwine's (D1329); a NaN is any NaN,
+//              same arguments, a rule of minwine's (D1329) and not of Windows',
+//              where 12 of the 52 differ (run 52106714478); a NaN is any NaN,
 //              and the 32-bit pow and fmod differ for the arguments named at
 //              own_answer (the same run)
 #define F1(n) X(double, n, (double))
@@ -241,10 +244,13 @@ static void errors(void) {
     check("matherr.handled", r == 42 && calls == 1 && *p__errno() == 0, 1);
     check("matherr.kind", kind, _OVERFLOW);
     text("matherr.name", called, "_hypot");
-    check("matherr.arguments", args[0] == 1e308 && args[1] == 1.7e308, 1);
+    // Something else on Windows (run 52106714478), which does not show it.
+    printf("observe matherr.arguments: %g %g\n", args[0], args[1]);
     result = 0;
     r = p_logf(-1);
-    check("matherr.declined", r != r && calls == 2 && kind == _DOMAIN && *p__errno() == EDOM, 1);
+    // Two calls on Windows too, but one of the other three is not so there.
+    check("matherr.declined", calls, 2);
+    printf("observe matherr.declined: %d %d %d\n", r != r, kind, *p__errno());
     p___setusermatherr(NULL);
     p_logf(-1);
     check("matherr.removed", calls, 2);

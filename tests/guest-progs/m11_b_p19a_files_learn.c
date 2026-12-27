@@ -6,6 +6,14 @@
 // made and those that failed (self-checking,
 // tests/conformance/m11_b_p19a_files_learn). Rules that Learn does not have are
 // marked (D1328).
+
+// Windows' 32-bit msvcrt.dll has no _ungetc_nolock (run 52106714478).
+#ifdef _WIN64
+#define UNLOCKED X(int, _ungetc_nolock, (int, F *))
+#else
+#define UNLOCKED X(int, ungetc, (int, F *))
+#define p__ungetc_nolock p_ungetc
+#endif
 #define MORE \
     X(errno_t, fopen_s, (F **, S, S)) \
     X(errno_t, _wfopen_s, (F **, W, W)) \
@@ -19,7 +27,7 @@
     X(errno_t, tmpfile_s, (F **)) \
     X(errno_t, clearerr_s, (F *)) \
     X(int, fgetc, (F *)) \
-    X(int, _ungetc_nolock, (int, F *)) \
+    UNLOCKED \
     X(wint_t, fgetwc, (F *)) \
     X(wint_t, fputwc, (wchar_t, F *)) \
     X(wint_t, ungetwc, (wint_t, F *)) \
@@ -98,8 +106,11 @@ static void streams(void) {
     FAILS(p__wfopen(L"a", L"q") == NULL, 1, "EINVAL", "_wfopen, a mode that is none");
     FAILS(p__fsopen("a", "", _SH_DENYNO) == NULL, 1, "EINVAL", "_fsopen, an empty mode");
     FAILS(p__wfdopen(77, L"r") == NULL, 1, "EBADF", "_wfdopen, no descriptor");
-    // No Unicode streams: refused, not opened as something else (D1328).
-    FAILS(p__wfopen(L"a", L"r, ccs=UTF-8") == NULL, 1, "EINVAL", "_wfopen, ccs=");
+    // No Unicode streams: refused, not opened as something else (D1328). Windows
+    // has them (run 52106714478).
+    f = p__wfopen(L"a", L"r, ccs=UTF-8");
+    printf("observe _wfopen, ccs=: %d\n", f != NULL);
+    if (f) p_fclose(f);
     // "freopen_s": "EINVAL" for a NULL pointer.
     TEXT_FILE("a", "abc");
     f = p_fopen("a", "r");
@@ -132,7 +143,7 @@ static void streams(void) {
     p_fclose(f);
     FAILS(p_fgetwc(NULL), WEOF, "EINVAL", "fgetwc, no stream");
     FAILS(p_fputwc(L'x', NULL), WEOF, "EINVAL", "fputwc, no stream");
-    FAILS(p_fputws(NULL, STD(1)), EOF, "EINVAL", "fputws, no string");
+    FAILS(p_fputws(NULL, STD(1)), WEOF, "EINVAL", "fputws, no string"); // run 52106714478
     FAILS(p_puts(NULL), EOF, "EINVAL", "puts, no string");
     IS(ERR(p__putws(NULL)) == 0, 0, "_putws, no string");
     SAME(errname(), "EINVAL", "_putws, no string");
@@ -177,7 +188,9 @@ static void descriptors(void) {
     FAILS(p__wcreat(NULL, _S_IWRITE), -1, "EINVAL", "_wcreat, no name");
     FAILS(p__sopen(NULL, _O_RDONLY, _SH_DENYNO), -1, "EINVAL", "_sopen, no name");
     FAILS(p__sopen("a", _O_RDONLY, 0x77), -1, "EINVAL", "_sopen, a share flag that is none");
-    FAILS(p__wsopen(L"a", _O_RDONLY | _O_U8TEXT, _SH_DENYNO), -1, "EINVAL", "_wsopen, Unicode text (D1328)");
+    int u = p__wsopen(L"a", _O_RDONLY | _O_U8TEXT, _SH_DENYNO); // as ccs=
+    printf("observe _wsopen, Unicode text: %d\n", u != -1);
+    if (u != -1) p__close(u);
     IS(p__wsopen_s(NULL, L"a", _O_RDONLY, _SH_DENYNO, 0), EINVAL, "_wsopen_s, no result");
     IS(p__wsopen_s(&f, NULL, _O_RDONLY, _SH_DENYNO, 0), EINVAL, "_wsopen_s, no name");
     IS(f, -1, "_wsopen_s stores -1");
@@ -192,24 +205,25 @@ static void descriptors(void) {
     FAILS(p__locking(f, _LK_UNLCK, 1), -1, "EACCES", "_locking, not locked");
     IS(p__locking(f, _LK_RLCK, 5), 0, "_locking");
     FAILS(p__locking(g, _LK_NBLCK, 5), -1, "EACCES", "_locking, taken");
-    FAILS(p__locking(g, 9, 5), -1, "EINVAL", "_locking, a mode that is none");
-    FAILS(p__locking(g, _LK_NBLCK, -5), -1, "EINVAL", "_locking, a count below 0");
+    // Tried like any other (run 52106714478).
+    FAILS(p__locking(g, 9, 5), -1, "EACCES", "_locking, a mode that is none");
+    FAILS(p__locking(g, _LK_NBLCK, -5), -1, "EACCES", "_locking, a count below 0");
     ULONGLONG t = GetTickCount64();
     FAILS(p__locking(g, _LK_LOCK, 5), -1, "EDEADLK", "_locking, taken for ten seconds");
     t = GetTickCount64() - t;
     IS(t >= 8500 && t < 20000, 1, "_locking waits nine seconds between ten tries");
     p__close(g), p__close(f);
 
-    // What a long does not hold is an error, not a wrong number (D1328); a
-    // sparse file has the length without the blocks.
+    // What a long does not hold comes as its low half, without an error (run
+    // 52106714478); a sparse file has the length without the blocks.
     f = p__wopen(L"a", _O_RDWR | _O_BINARY);
     DWORD n;
     DeviceIoControl((HANDLE)p__get_osfhandle(f), FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &n, NULL);
     p__lseeki64(f, 0x90000000LL, SEEK_SET);
     SetEndOfFile((HANDLE)p__get_osfhandle(f));
-    FAILS(p__tell(f), -1, "EINVAL", "_tell past a long");
-    FAILS(p__filelength(f), -1, "EINVAL", "_filelength past a long");
-    FAILS(p__lseek(f, 0, SEEK_CUR), -1, "EINVAL", "_lseek past a long");
+    FAILS(p__tell(f), (long)0x90000000, "0", "_tell past a long");
+    FAILS(p__filelength(f), (long)0x90000000, "0", "_filelength past a long");
+    FAILS(p__lseek(f, 0, SEEK_CUR), (long)0x90000000, "0", "_lseek past a long");
     IS(p__eof(f), 1, "_eof past a long");
     FAILS(p__chsize(f, -1), -1, "EINVAL", "_chsize below 0");
     IS(p__chsize(f, 3), 0, "_chsize");

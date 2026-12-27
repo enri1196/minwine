@@ -360,8 +360,17 @@ static void scaled_text(void) {
     clear();
     TextOutA(dc, 1, 2, "HHH", 3);
     RECT wide = ink();
+    // Learn, SetGraphicsMode: in GM_COMPATIBLE only the height of text is
+    // scaled (D1418).
+    check("text keeps its shape", near_to(wide.right - wide.left, one.right - one.left, 1) &&
+                                      near_to(wide.bottom - wide.top, one.bottom - one.top, 1));
+    SetGraphicsMode(dc, GM_ADVANCED);
+    clear();
+    TextOutA(dc, 1, 2, "HHH", 3);
+    wide = ink();
     check("text is stretched along one axis", near_to(wide.right - wide.left, 3 * (one.right - one.left), 8) &&
                                                   near_to(wide.bottom - wide.top, one.bottom - one.top, 2));
+    SetGraphicsMode(dc, GM_COMPATIBLE);
     box("one", one);
     box("two", two);
     box("wide", wide);

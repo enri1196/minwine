@@ -112,12 +112,13 @@ static void room(void) {
     SAME(units(w, 6), "12345\\0000", "vswprintf_s, just enough");
     // vswprintf has no count here (<wchar.h> of these headers), nor has
     // _vswprintf_l, whose header has one; _vswprintf_c has, and what it could not
-    // finish has its first unit cut (native run 51923981536, D1328).
+    // finish ends in the last unit (run 52106714478), not in the first as
+    // _swprintf_c's does (run 51923981536).
     IS(v_vswprintf(w, L"%d-%s", 7, L"x"), 3, "vswprintf");
     SAME(units(w, 4), "7-x\\0000", "vswprintf");
     FILL(w);
     IS(v__vswprintf_c(w, 4, L"%s", L"abcdefg") < 0, 1, "_vswprintf_c, no room");
-    SAME(units(w, 5), "\\0000bcd\\2323", "_vswprintf_c, no room");
+    SAME(units(w, 5), "abc\\0000\\2323", "_vswprintf_c, no room");
     FILL(w);
     IS(v__vswprintf_l(w, L"%d-%s", 7, L"x"), 3, "_vswprintf_l");
     SAME(units(w, 5), "7-x\\0000\\2323", "_vswprintf_l");
@@ -182,9 +183,10 @@ static void lines(void) {
     IS(p_freopen("lines", "r", STD(1)) == STD(1), 1, "freopen to read");
     IS(p_printf("x") < 0, 1, "printf to a stream only read");
     // A character the locale's code page has not (the "C" locale's: none above
-    // U+00FF) cannot be written to a text stream.
+    // U+00FF) cannot be written to a text stream, but the call does not fail (run
+    // 52106714478).
     p_freopen("lines", "w", STD(1));
-    IS(ERR(p_fwprintf(STD(1), L"%c", 0x3b1)) < 0, 1, "fwprintf, not in the code page");
+    IS(ERR(p_fwprintf(STD(1), L"%c", 0x3b1)) < 0, 0, "fwprintf, not in the code page");
     SAME(errname(), "EILSEQ", "fwprintf, not in the code page");
     p_freopen("NUL", "w", STD(1));
     DeleteFileA("lines");
@@ -197,18 +199,24 @@ static void scans(void) {
     IS(p__snscanf("   ", 3, "%d", &i), EOF, "_snscanf, only white space");
     IS(p_sscanf_s("", "%d", &i), EOF, "sscanf_s, nothing");
     // "scanf_s": "When a token is too large to fit, nothing is written to the
-    // buffer unless there's a width specification". That it ends the scan is
-    // crt::scanf's rule.
+    // buffer unless there's a width specification". msvcrt empties it (run
+    // 52106714478).
     FILL(s), FILL(t);
     IS(p_sscanf_s("1 toolong 2", "%d %s %d", &i, s, 4u, &j), 1, "sscanf_s, a small buffer");
     IS(i, 1, "sscanf_s, before the small buffer");
-    IS(s[0], '#', "sscanf_s, the small buffer");
+    IS(s[0], 0, "sscanf_s, the small buffer");
     IS(j, 7, "sscanf_s, after the small buffer");
     IS(p_sscanf_s("abc", "%3c", s, 2u), 0, "sscanf_s, a small buffer for %c");
     FILL(w);
     IS(p__snwscanf_s(L"abc def", 7, L"%s %s", w, 4u, w + 8, 3u), 1, "_snwscanf_s, a small buffer");
     SAME(units(w, 4), "abc\\0000", "_snwscanf_s, one that fits");
-    IS(w[8], 0x2323, "_snwscanf_s, the small buffer");
+    IS(w[8], 0, "_snwscanf_s, the small buffer");
+    // A count that includes the NUL makes it a character of the text (run
+    // 52106714478, m11_b_p19a_scanf).
+    FILL(s);
+    IS(p__snscanf("zy", 3, "%s", s), 1, "_snscanf, the NUL counted");
+    SAME(bytes(s, 5), "zy\\00\\00#", "_snscanf, the NUL counted");
+    // The program crashed on Windows somewhere from here on: not confirmed.
     IS(ERR(p_sscanf_s(NULL, "%d", &i)), EOF, "sscanf_s, no string");
     SAME(errname(), "EINVAL", "sscanf_s, no string");
     IS(ERR(p_scanf(NULL)), EOF, "scanf, no format");
@@ -219,7 +227,7 @@ static void scans(void) {
     F *f = p_fopen("text", "r");
     FILL(w);
     IS(p_fwscanf_s(f, L"%s", w, 4u), 0, "fwscanf_s, a small buffer");
-    IS(w[0], 0x2323, "fwscanf_s, the small buffer");
+    IS(w[0], 0, "fwscanf_s, the small buffer");
     p_fclose(f);
     TEXT_FILE("text", " \r\n ");
     f = p_fopen("text", "r");

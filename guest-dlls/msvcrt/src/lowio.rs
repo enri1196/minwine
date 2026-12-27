@@ -818,31 +818,24 @@ pub extern "C" fn _commit(fd: i32) -> i32 {
     if commit(fd) { 0 } else { -1 }
 }
 
-/// `at`, an offset, as a `long`: -1 with `EINVAL` when it does not fit
-/// (inferred: Learn says to use the 64-bit function).
-fn long(at: i64) -> i32 {
-    i32::try_from(at).unwrap_or_else(|_| {
-        errno::set(EINVAL);
-        -1
-    })
-}
-
-/// `long _lseek(int fd, long offset, int origin)`
+/// `long _lseek(int fd, long offset, int origin)`: of an offset past a `long`, as
+/// in `_tell` and `_filelength`, the low half without an error (native run
+/// 52106714478, D1418).
 #[unsafe(no_mangle)]
 pub extern "C" fn _lseek(fd: i32, offset: i32, origin: i32) -> i32 {
-    long(_lseeki64(fd, i64::from(offset), origin))
+    _lseeki64(fd, i64::from(offset), origin) as i32
 }
 
 /// `long _tell(int fd)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _tell(fd: i32) -> i32 {
-    long(_telli64(fd))
+    _telli64(fd) as i32
 }
 
 /// `long _filelength(int fd)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _filelength(fd: i32) -> i32 {
-    long(_filelengthi64(fd))
+    _filelengthi64(fd) as i32
 }
 
 /// The offset of `h` moved by `offset` from `origin`, or `None` after
@@ -893,19 +886,16 @@ pub extern "C" fn _chsize(fd: i32, size: i32) -> i32 {
 const LK_UNLCK: i32 = 0;
 const LK_LOCK: i32 = 1;
 const LK_RLCK: i32 = 3;
-const LK_NBRLCK: i32 = 4;
 
 /// `int _locking(int fd, int mode, long nbytes)`: lock or unlock the `nbytes`
 /// bytes from the position. `_LK_LOCK` and `_LK_RLCK` try ten times, a second
 /// apart, then fail with `EDEADLOCK`; the others fail at once with `EACCES`
-/// (Learn, "_locking").
+/// (Learn, "_locking"). A mode that is none is tried as those, and a count below 0
+/// goes to `LockFile` as it is: over a locked range both are `EACCES`, not `EINVAL`
+/// (native run 52106714478; without a lock there, inferred, D1418).
 #[unsafe(no_mangle)]
 pub extern "C" fn _locking(fd: i32, mode: i32, nbytes: i32) -> i32 {
     let Some((h, _)) = check(fd) else { return -1 };
-    if nbytes < 0 || !(LK_UNLCK..=LK_NBRLCK).contains(&mode) {
-        errno::set(EINVAL);
-        return -1;
-    }
     let Some(at) = seek(h, 0, 1) else { return -1 };
     let (low, high, n) = (at as u32, (at >> 32) as u32, nbytes as u32);
     if mode == LK_UNLCK {
@@ -918,7 +908,7 @@ pub extern "C" fn _locking(fd: i32, mode: i32, nbytes: i32) -> i32 {
     }
     let (tries, error) = match mode {
         LK_LOCK | LK_RLCK => (10, EDEADLOCK),
-        // _LK_NBLCK and _LK_NBRLCK.
+        // _LK_NBLCK, _LK_NBRLCK.
         _ => (1, EACCES),
     };
     for i in 1..=tries {

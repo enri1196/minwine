@@ -69,27 +69,44 @@ static void numbers(void) {
     check("currency-a", GetLocaleInfoA(0x409, LOCALE_SCURRENCY, bytes, 8) == 2 && (unsigned char)bytes[0] == 0x80);
 }
 
-// An empty separator of groups, and a negative sign of one's own.
+// An empty separator of groups, and a negative sign of one's own. What the
+// calls without a format answer after them is not known: run 52106714478
+// refuted "7654321,0", "7654321,,00 \x20ac", "5,0neg" and "neg5,,00 \x20ac",
+// and did not print what it had.
+#define OBSERVE(what, call)                                                                                            \
+    do {                                                                                                               \
+        buf[0] = 0;                                                                                                    \
+        SetLastError(0);                                                                                               \
+        int n = call;                                                                                                  \
+        printf("observe %s: %d, error %lu, ", what, n, n ? 0 : GetLastError());                                         \
+        units(n ? buf : L"");                                                                                          \
+    } while (0)
+static void units(const WCHAR *s) {
+    printf("\"");
+    for (; *s; s++)
+        printf(*s < 0x80 ? "%c" : "\\x%x", *s);
+    printf("\"\n");
+}
 static void separators(void) {
     check("set-no-thousand", set(0x409, LOCALE_STHOUSAND, L"") && set(0x409, LOCALE_SMONTHOUSANDSEP, L"") &&
                                  is(LOCALE_STHOUSAND, L"") && is(LOCALE_SMONTHOUSANDSEP, L""));
-    check("number-no-thousand", TEXT_IS(GetNumberFormatW(0x409, 0, L"7654321", NULL, buf, 128), L"7654321,0"));
-    check("currency-no-thousand",
-          TEXT_IS(GetCurrencyFormatW(0x409, 0, L"7654321", NULL, buf, 128), L"7654321,,00 \x20ac"));
+    OBSERVE("number-no-thousand", GetNumberFormatW(0x409, 0, L"7654321", NULL, buf, 128));
+    OBSERVE("currency-no-thousand", GetCurrencyFormatW(0x409, 0, L"7654321", NULL, buf, 128));
     check("set-sign", set(0x409, LOCALE_SNEGATIVESIGN, L"neg") && is(LOCALE_SNEGATIVESIGN, L"neg"));
-    check("number-sign", TEXT_IS(GetNumberFormatW(0x409, 0, L"-5", NULL, buf, 128), L"5,0neg"));
-    check("currency-sign", TEXT_IS(GetCurrencyFormatW(0x409, 0, L"-5", NULL, buf, 128), L"neg5,,00 \x20ac"));
+    OBSERVE("number-sign", GetNumberFormatW(0x409, 0, L"-5", NULL, buf, 128));
+    OBSERVE("currency-sign", GetCurrencyFormatW(0x409, 0, L"-5", NULL, buf, 128));
     check("number-sign-no-override",
           TEXT_IS(GetNumberFormatW(0x409, LOCALE_NOUSEROVERRIDE, L"-5", NULL, buf, 128), L"-5.00"));
     // Learn, GetCurrencyFormat: a caller's format leaves the negative sign to
-    // the locale. That GetNumberFormat's does too, and that the user's sign is
-    // the locale's here, is inferred.
+    // the locale. GetNumberFormat's does too, and the user's sign is the
+    // locale's here (run 52106714478).
     NUMBERFMTW own = {0, 1, 3, (LPWSTR)L".", (LPWSTR)L",", 1};
     check("own-number-sign", TEXT_IS(GetNumberFormatW(0x409, 0, L"-6000", &own, buf, 128), L"neg6,000"));
     CURRENCYFMTW money = {0, 1, 3, (LPWSTR)L".", (LPWSTR)L",", 5, 1, (LPWSTR)L"F"};
     check("own-currency-sign", TEXT_IS(GetCurrencyFormatW(0x409, 0, L"-6000", &money, buf, 128), L"neg6,000F"));
     own.lpThousandSep = (LPWSTR)L"";
-    check("own-no-thousand", FAILS(GetNumberFormatW(0x409, 0, L"6000", &own, buf, 128), ERROR_INVALID_PARAMETER));
+    check("own-no-thousand", !FAILS(GetNumberFormatW(0x409, 0, L"6000", &own, buf, 128), ERROR_INVALID_PARAMETER));
+    OBSERVE("own-no-thousand-text", GetNumberFormatW(0x409, 0, L"6000", &own, buf, 128));
 }
 
 // oleaut32's dates as text go through the user's formats too.
@@ -110,11 +127,21 @@ static void automation(void) {
                                  !wcscmp(V_BSTR(&text), want) && (release(V_BSTR(&text)), 1))
     set(0x409, LOCALE_STIMEFORMAT, L"HH.mm");
     set(0x409, LOCALE_SSHORTDATE, L"yyyy-MM-dd");
-    check("variant-date", CONVERTS(0, L"2024-03-05 18.00"));
+    // Not "2024-03-05 18.00", nor the long date with its time in run
+    // 52106714478, which did not print what they were.
+#define SHOW(what)                                                                                                     \
+    do {                                                                                                               \
+        V_VT(&text) = VT_EMPTY;                                                                                        \
+        HRESULT hr = change(&text, &date, 0x409, 0, VT_BSTR);                                                          \
+        printf("observe %s: %#lx, ", what, (unsigned long)hr);                                                         \
+        units(hr == S_OK ? V_BSTR(&text) : L"");                                                                       \
+        if (hr == S_OK)                                                                                                \
+            release(V_BSTR(&text));                                                                                    \
+    } while (0)
+    SHOW("variant-date");
     check("variant-date-no-override", CONVERTS(VARIANT_NOUSEROVERRIDE, L"3/5/2024 6:00:00 PM"));
     set(0x409, LOCALE_SSHORTDATE, L"dddd MMMM dddd MMMM dddd MMMM dddd MMMM dddd MMMM dddd MMMM dddd MMMM yyyy");
-#define PAIR L"Tuesday March "
-    check("variant-long-date", CONVERTS(0, PAIR PAIR PAIR PAIR PAIR PAIR PAIR L"2024 18.00"));
+    SHOW("variant-long-date");
 }
 
 static void refusals(void) {

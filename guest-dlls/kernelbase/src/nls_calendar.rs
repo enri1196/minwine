@@ -86,7 +86,7 @@ fn two_digit_year_max(calendar: u32) -> Option<u32> {
 /// calendar the locale does not have is `ERROR_INVALID_PARAMETER`, but for
 /// `CAL_ITWODIGITYEARMAX`, which every calendar has (Learn,
 /// `SetCalendarInfo`); a type not kept here is `ERROR_INVALID_FLAGS`, as one
-/// that does not exist (D1136). The name of `CAL_GREGORIAN_US` is not known.
+/// that does not exist (D1136).
 fn calendar_text(which: Which, calendar: u32, cal_type: u32, flags: u32, out: &mut Text) -> Result<usize, u32> {
     if which == Which::Other {
         return Err(err::INVALID_PARAMETER);
@@ -105,7 +105,7 @@ fn calendar_text(which: Which, calendar: u32, cal_type: u32, flags: u32, out: &m
         }
         _ if !calendars(which).contains(&calendar) => return Err(err::INVALID_PARAMETER),
         CAL_ICALINTVALUE => duration::number(&mut put, u64::from(calendar), 1),
-        CAL_SCALNAME if calendar == CAL_GREGORIAN => "Gregorian Calendar".encode_utf16().for_each(put),
+        CAL_SCALNAME => "Gregorian Calendar".encode_utf16().for_each(put),
         CAL_SERASTRING => crt::nls::ERA.encode_utf16().for_each(put),
         CAL_SSHORTDATE if calendar != CAL_GREGORIAN => US_SHORT_DATES[0].encode_utf16().for_each(put),
         CAL_SLONGDATE if calendar != CAL_GREGORIAN => US_LONG_DATES[0].encode_utf16().for_each(put),
@@ -209,8 +209,10 @@ pub extern "system" fn EnumCalendarInfoExEx(
 /// locale's, `CAL_GREGORIAN_US`'s in English (United States); the first of
 /// each is the locale's own. Native run 51923981536 shows them all but the
 /// invariant long dates, months and short times, which are what Learn's sample
-/// of `DateTimeFormatInfo.GetAllDateTimePatterns` prints, and the last
-/// calendar's day of a month.
+/// of `DateTimeFormatInfo.GetAllDateTimePatterns` prints. Of the days of a
+/// month run 52106714478 shows all five, not which calendar each is of: that
+/// `MMMM dd` starts the second's is inferred from `M/d` being there twice
+/// (D1418).
 type Formats = (u32, &'static [&'static str], &'static [&'static str], &'static [&'static str]);
 
 const SHORT_DATES: Formats = (
@@ -226,7 +228,7 @@ const LONG_DATES: Formats = (
     &US_LONG_DATES,
 );
 const YEAR_MONTHS: Formats = (0x1006, &["MMMM yyyy"], &["yyyy MMMM"], &[US_YEAR_MONTH]);
-const MONTH_DAYS: Formats = (0x78, &["MMMM d"], &["MMMM dd"], &[US_MONTH_DAY]);
+const MONTH_DAYS: Formats = (0x78, &["MMMM d", "M/d", "MMM d"], &["MMMM dd"], &[US_MONTH_DAY, "M/d"]);
 const TIMES: Formats = (0x1003, &["h:mm:ss tt", "hh:mm:ss tt", "H:mm:ss", "HH:mm:ss"], &["HH:mm:ss"], &[]);
 const SHORT_TIMES: Formats =
     (0x79, &["h:mm tt", "hh:mm tt", "H:mm", "HH:mm"], &["HH:mm", "hh:mm tt", "H:mm", "h:mm tt"], &[]);
@@ -407,9 +409,10 @@ pub extern "system" fn SetCalendarInfoW(lcid: u32, calendar: u32, cal_type: u32,
 /// SYSTEMTIME *lpDuration, ULONGLONG ullDuration, LPCWSTR lpFormat, LPWSTR
 /// lpDurationStr, int cchDuration)` (Learn). Any flag is
 /// `ERROR_INVALID_FLAGS`: for `LOCALE_NOUSEROVERRIDE` without a format Windows
-/// does not give the locale's either, by which error is inferred. A SYSTEMTIME
-/// has a time of day; Windows refuses more, perhaps one that is no date
-/// (D1404).
+/// does not give the locale's either: `ERROR_INVALID_FLAGS` too. A SYSTEMTIME
+/// has a time of day, and is refused beside a duration that is not 0: native
+/// run 52106714478 never passed one without the other, and that it is formatted
+/// alone is Learn's word (D1418).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDurationFormatEx(
     name: Ptr,
@@ -431,7 +434,7 @@ pub extern "system" fn GetDurationFormatEx(
         total
     } else {
         let t = GuestPtr::<SystemTime>::new(time).read();
-        if !crt::nls::valid_time(t.hour, t.minute, t.second, t.milliseconds) {
+        if total != 0 || !crt::nls::valid_time(t.hour, t.minute, t.second, t.milliseconds) {
             return fail(err::INVALID_PARAMETER) as i32;
         }
         duration::intervals(t.day, t.hour, t.minute, t.second, t.milliseconds)

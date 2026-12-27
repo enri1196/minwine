@@ -206,6 +206,9 @@ fn search<R: Runtime>(record: u32, context: u32, at: Place, f: &FuncInfo) -> u32
         // `throw;` (D165): the current exception, or terminate.
         exception = field!(block::<R>(), ThreadExceptionBlock.current).read() as u32;
         if exception == 0 {
+            if R::EMPTY_THROW_PASSES {
+                return disp::CONTINUE_SEARCH;
+            }
             R::terminate();
         }
     }

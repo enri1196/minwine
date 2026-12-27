@@ -15,6 +15,7 @@ use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
 const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_PROFILE_NOT_FOUND: u32 = 2016;
+const ERROR_INVALID_COLORSPACE: u32 = 2017;
 /// LOGCOLORSPACE: the fields before the file's name, and with it.
 const NAME: usize = size_of::<Head>();
 /// Those fields: the signature, the version, the size, and what the colour
@@ -41,8 +42,9 @@ pub fn create(b: &[u8], unicode: bool) -> u64 {
     let size = if unicode { SIZE_W } else { SIZE_A };
     let Some(b) = b.get(..size) else { return fail(ERROR_INVALID_PARAMETER).into() };
     let mut head = GuestPtr::<Head>::new(b.as_ptr() as u64).read();
+    // Run 52106714478 for a wrong signature; for the others inferred.
     if head[..=HEAD_SIZE] != [SIGNATURE, VERSION, size as u32] {
-        return fail(ERROR_INVALID_PARAMETER).into();
+        return fail(ERROR_INVALID_COLORSPACE).into();
     }
     if unicode {
         w.copy_from_slice(b);
@@ -65,7 +67,7 @@ pub fn create(b: &[u8], unicode: bool) -> u64 {
 }
 
 /// `HCOLORSPACE CreateColorSpaceW(LPLOGCOLORSPACEW)`: a LOGCOLORSPACE that is
-/// not one is refused (the error is inferred).
+/// not one is refused.
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateColorSpaceW(about: Ptr) -> u64 {
     if wide(about) == 0 {
@@ -117,6 +119,13 @@ pub extern "system" fn SetColorSpace(hdc: SPtr, h: SPtr) -> u64 {
     dc(x::SELECT_COLOR_SPACE, &[wide_s(hdc), wide_s(h)])
 }
 
+/// The LOGCOLORSPACEW of `h` to `to`: a handle that is no colour space is
+/// ERROR_INVALID_PARAMETER (run 52106714478, a deleted one).
+fn data(h: SPtr, to: u64) -> u32 {
+    let ok = dc(x::COLOR_SPACE_DATA, &[wide_s(h), to, SIZE_W as u64]) as u32;
+    if ok == 0 && ptr::last_error() == ERROR_INVALID_HANDLE { fail(ERROR_INVALID_PARAMETER) } else { ok }
+}
+
 /// `BOOL GetLogColorSpaceW(HCOLORSPACE, LPLOGCOLORSPACEW, DWORD)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetLogColorSpaceW(h: SPtr, to: Ptr, size: u32) -> u32 {
@@ -126,7 +135,7 @@ pub extern "system" fn GetLogColorSpaceW(h: SPtr, to: Ptr, size: u32) -> u32 {
     if (size as usize) < SIZE_W {
         return fail(ERROR_INSUFFICIENT_BUFFER);
     }
-    dc(x::COLOR_SPACE_DATA, &[wide_s(h), wide(to), SIZE_W as u64]) as u32
+    data(h, wide(to))
 }
 
 #[unsafe(no_mangle)]
@@ -138,7 +147,7 @@ pub extern "system" fn GetLogColorSpaceA(h: SPtr, to: Ptr, size: u32) -> u32 {
         return fail(ERROR_INSUFFICIENT_BUFFER);
     }
     let (mut w, mut a) = ([0u8; SIZE_W], [0u8; SIZE_A]);
-    if dc(x::COLOR_SPACE_DATA, &[wide_s(h), ptr::addr_of(&mut w), SIZE_W as u64]) == 0 {
+    if data(h, ptr::addr_of(&mut w)) == 0 {
         return 0;
     }
     let mut head = GuestPtr::<Head>::new(ptr::addr_of(&mut w)).read();
@@ -285,15 +294,14 @@ pub extern "system" fn EnumICMProfilesA(hdc: SPtr, proc: Ptr, data: SPtr) -> i32
 }
 
 /// `BOOL UpdateICMRegKeyW(DWORD, LPWSTR, LPWSTR, UINT)`: no profile can be
-/// installed, and none but the display's is; the errors are inferred.
+/// installed, and none but the display's is. Windows Server 2025 says
+/// ERROR_NOT_SUPPORTED of a bad argument and of no profile, too (run
+/// 52106714478); ICM_QUERYPROFILE's error is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn UpdateICMRegKeyW(reserved: u32, _cmid: Ptr, name: Ptr, command: u32) -> u32 {
     const ICM_QUERYPROFILE: u32 = 3;
-    const ICM_COMMANDS: core::ops::RangeInclusive<u32> = 1..=7;
-    if reserved != 0 || !ICM_COMMANDS.contains(&command) || wide(name) == 0 {
-        return fail(ERROR_INVALID_PARAMETER);
-    }
-    fail(if command == ICM_QUERYPROFILE { ERROR_PROFILE_NOT_FOUND } else { ERROR_NOT_SUPPORTED })
+    let asked = reserved == 0 && wide(name) != 0 && command == ICM_QUERYPROFILE;
+    fail(if asked { ERROR_PROFILE_NOT_FOUND } else { ERROR_NOT_SUPPORTED })
 }
 
 #[unsafe(no_mangle)]

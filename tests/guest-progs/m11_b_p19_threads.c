@@ -100,7 +100,7 @@ static void threads(void) {
         yes("thread.ex-handle-open", CloseHandle(h));
     }
     ERR("thread.null", (intptr_t)p__beginthread(0, 0, 0), -1, EINVAL);
-    ERR("thread.ex-null", p__beginthreadex(0, 0, 0, 0, 0, 0), 0, EINVAL);
+    ERR("thread.ex-null", p__beginthreadex(0, 0, 0, 0, 0, 0), (uintptr_t)-1, EINVAL); // run 52106714478
     yes("thread.current", p___threadid() == GetCurrentThreadId() && (HANDLE)p___threadhandle() == GetCurrentThread());
     yes("thread.process", (DWORD)p__getpid() == GetCurrentProcessId());
     ULONGLONG before = GetTickCount64();
@@ -132,7 +132,7 @@ static void signals(void) {
     check("signal.fpe", p_raise(SIGFPE), 0);
     check("signal.fpe-code", got_code, _FPE_EXPLICITGEN);
     check("signal.calls", got_calls, 2);
-    ERR("signal.unknown", p_signal(77, one) == SIG_ERR, 1, EINVAL);
+    ERR("signal.unknown", p_signal(77, one) == SIG_ERR, 1, 0); // run 52106714478
     ERR("signal.raise-unknown", p_raise(77), -1, EINVAL);
 }
 
@@ -215,8 +215,8 @@ static int child(const char *what) {
 static void ends(void) {
     static const struct {
         const char *what, *name;
-        int code;
-    } ends[] = {{"term", "end.raise", 3}, {"abort", "end.abort", 3}, {"pure", "end.purecall", 3}, {"handler", "end.handler", 61}};
+        unsigned code;
+    } ends[] = {{"term", "end.raise", 3}, {"abort", "end.abort", 3}, {"pure", "end.purecall", 0xC0000002}, {"handler", "end.handler", 61}};
     for (int i = 0; i < 4; i++) {
         char line[MAX_PATH + 32], path[MAX_PATH];
         STARTUPINFOA si = {sizeof si};

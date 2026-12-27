@@ -5,6 +5,8 @@
 // differently, by Learn's pages, and minwine's inferred answers, marked
 // "inferred" at their check. Loopback alone. Self-checking (D49); the
 // "observe" lines are for a native run to compare.
+// Native run 52106714478 confirmed nothing here: the program hung on Windows
+// before its buffered output was written (D1418).
 #include "m11_b_p17_winsock.h"
 
 static int asked;
@@ -310,6 +312,7 @@ static void catalog(void) {
 }
 
 int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);
     WSADATA d;
     DWORD n = 0;
     check("before", lost(WSAAccept(1, NULL, NULL, NULL, 0) == INVALID_SOCKET, WSANOTINITIALISED));

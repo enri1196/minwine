@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1418
 - **Superseded by:** —
 
 **Decision.** gdiplus.dll is converted as riched20 was (D1355): its exports, its imports and its own functions say in their types what a pointer or a handle is, where they took a `u64`. The user approved the conversion on 2026-12-27. What the DLL does is still what D744, D746 and D1148 say, but for the two repairs below.

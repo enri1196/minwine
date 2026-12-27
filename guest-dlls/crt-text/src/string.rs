@@ -9,6 +9,8 @@
 //! 0x7F have no class in the "C" locale; wide characters above 0x7F are
 //! classified by Unicode (partial: Windows uses its own NLS tables).
 
+use alloc::vec::Vec;
+
 use crt::errtext::message;
 use crt::locale::Locale;
 use guest_common::ptr::{self, GuestPtr};
@@ -45,10 +47,10 @@ pub fn narrow(st: impl Crt, c: i32, mask: u32) -> i32 {
 }
 
 /// [`narrow`] in the `LC_CTYPE` locale `ctype` (D895: a `_locale_t`'s).
-/// msvcrt's tab is also blank in a code page 1252 locale (D1402).
+/// A tab is also blank in a code page 1252 locale (D1402, D1418).
 pub fn narrow_at<S: Crt>(_st: S, ctype: Locale, c: i32, mask: u32) -> i32 {
     if (0..0x80).contains(&c) {
-        let blank = if S::LEGACY_TEXT && c == 0x09 && ctype.codepage() == 1252 { BLANK } else { 0 };
+        let blank = if c == 0x09 && ctype.codepage() == 1252 { BLANK } else { 0 };
         return ((class(c as u32) | blank) & mask) as i32;
     }
     if (0x80..=0xff).contains(&c) && ctype.codepage() == 1252 {
@@ -203,30 +205,23 @@ pub fn bounded<'a>(addr: u64, n: u64) -> &'a [u8] {
     ptr::bytes(addr, len as usize)
 }
 
-pub fn fold(a: &[u8], b: &[u8]) -> i32 {
-    let l = |c: &u8| c.to_ascii_lowercase();
-    sign(a.iter().map(l).cmp(b.iter().map(l)))
-}
-
-/// `a` and `b` without their case, in `st`'s locale or the `_locale_t`'s:
-/// [`fold`], or in msvcrt the difference of the first two bytes whose
-/// `tolower` differs, of which the 32-bit one gives only the sign in the "C"
-/// locale (D1402).
-pub fn fold_in<S: Crt>(st: S, a: &[u8], b: &[u8], locale: u64) -> i32 {
-    if !S::LEGACY_TEXT {
-        return fold(a, b);
-    }
+/// `a` and `b` without their case, in `st`'s locale or the `_locale_t`'s: the
+/// difference of the first two bytes whose `tolower` differs. In the "C" locale
+/// the 32-bit runtimes give only its sign: msvcrt always (D1402), ucrtbase in
+/// the functions with a count, `counted` (D1418).
+pub fn fold_in<S: Crt>(st: S, a: &[u8], b: &[u8], counted: bool, locale: u64) -> i32 {
     let ctype = crate::locale::ctype_of(st, locale);
-    let at = |s: &[u8], i: usize| tolower_at(ctype, s.get(i).copied().unwrap_or(0).into());
-    let d = (0..a.len().max(b.len())).map(|i| at(a, i) - at(b, i)).find(|&d| d != 0).unwrap_or(0);
-    if cfg!(target_arch = "x86") && ctype == Locale::C { d.signum() } else { d }
+    let lower = |c: u8| tolower_at(ctype, c.into());
+    let i = a.iter().zip(b).position(|(&x, &y)| x != y && lower(x) != lower(y)).unwrap_or(a.len().min(b.len()));
+    let at = |s: &[u8]| lower(s.get(i).copied().unwrap_or(0));
+    let d = at(a) - at(b);
+    let sign_only = cfg!(target_arch = "x86") && ctype == Locale::C && (S::LEGACY_TEXT || counted);
+    if sign_only { d.signum() } else { d }
 }
 
-/// [`fold_in`] of the wide strings `a` and `b`, at most `n` units.
-fn wide_fold_in<S: Crt>(st: S, a: u64, b: u64, n: u64, locale: u64) -> i32 {
-    if !S::LEGACY_TEXT {
-        return wcmp(a, b, n, true);
-    }
+/// [`fold_in`] of the wide strings `a` and `b`, at most `n` units: always the
+/// difference (of ucrtbase inferred from its narrow functions).
+fn wide_fold_in(st: impl Crt, a: u64, b: u64, n: u64, locale: u64) -> i32 {
     let ctype = crate::locale::ctype_of(st, locale);
     let at = |s: u64, i: usize| i32::from(wide_case_in(st, ctype, GuestPtr::<u16>::new(s).add(i).read(), false));
     for i in 0..n as usize {
@@ -238,10 +233,11 @@ fn wide_fold_in<S: Crt>(st: S, a: u64, b: u64, n: u64, locale: u64) -> i32 {
     0
 }
 
-/// Whether the locale has an order of its own: msvcrt's English one has (r1:
-/// `strcoll("ab", "AE")` is -1; D1402), ucrtbase's was not observed.
-fn collates<S: Crt>(st: S, locale: u64) -> bool {
-    S::LEGACY_TEXT && crate::locale::locale_of(st, locale).get(1) != Locale::C
+/// The `LC_COLLATE` locale if it has an order of its own, as the English one
+/// has in both runtimes (r1 and run 52106714478: `strcoll("ab", "AE")` is -1;
+/// D1402, D1418).
+fn collates(st: impl Crt, locale: u64) -> Option<Locale> {
+    Some(crate::locale::locale_of(st, locale).get(1)).filter(|&l| l != Locale::C)
 }
 
 /// `CompareString`'s flags for it: `SORT_STRINGSORT` (inferred), and
@@ -250,25 +246,41 @@ fn collation_flags(ignore_case: bool) -> u32 {
     0x1000 | u32::from(ignore_case)
 }
 
-/// `strcoll`'s and `_stricoll`'s order of `a` and `b`.
-fn collate(st: impl Crt, a: &[u8], b: &[u8], ignore_case: bool, locale: u64) -> i32 {
-    if collates(st, locale) {
-        let at = |s: &[u8], i: usize| rtl::cp1252::to_unicode(s[i]);
-        let flags = collation_flags(ignore_case);
-        return sign(crt::collation::compare(|i| at(a, i), a.len(), |i| at(b, i), b.len(), flags));
+/// `strcoll`'s and `_stricoll`'s order of `a` and `b`, and that of the
+/// functions with a count. In the "C" locale it is that of the functions that
+/// know no locale, and the 32-bit msvcrt's `_strncoll` gives the difference
+/// (run 52106714478).
+fn collate<S: Crt>(st: S, a: &[u8], b: &[u8], ignore_case: bool, counted: bool, locale: u64) -> i32 {
+    match collates(st, locale) {
+        Some(page) => {
+            let flags = collation_flags(ignore_case);
+            if page.codepage() == 65001 {
+                let units = |s: &[u8]| alloc::string::String::from_utf8_lossy(s).encode_utf16().collect::<Vec<u16>>();
+                let (a, b) = (units(a), units(b));
+                return sign(crt::collation::compare(|i| a[i], a.len(), |i| b[i], b.len(), flags));
+            }
+            let at = |s: &[u8], i: usize| rtl::cp1252::to_unicode(s[i]);
+            sign(crt::collation::compare(|i| at(a, i), a.len(), |i| at(b, i), b.len(), flags))
+        }
+        None if ignore_case => fold_in(st, a, b, counted, locale),
+        None if cfg!(target_arch = "x86") && S::LEGACY_TEXT && counted => {
+            let i = a.iter().zip(b).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()));
+            let at = |s: &[u8]| i32::from(s.get(i).copied().unwrap_or(0));
+            at(a) - at(b)
+        }
+        None => sign(a.cmp(b)),
     }
-    if ignore_case { fold_in(st, a, b, locale) } else { sign(a.cmp(b)) }
 }
 
 /// [`collate`] of wide strings, at most `n` units.
 fn wide_collate(st: impl Crt, a: u64, b: u64, n: u64, ignore_case: bool, locale: u64) -> i32 {
-    if collates(st, locale) {
+    if collates(st, locale).is_some() {
         let at = |s: u64, i: usize| GuestPtr::<u16>::new(s).add(i).read();
         let (la, lb) = (wbounded(a, n) as usize, wbounded(b, n) as usize);
         let flags = collation_flags(ignore_case);
         return sign(crt::collation::compare(|i| at(a, i), la, |i| at(b, i), lb, flags));
     }
-    if ignore_case { wide_fold_in(st, a, b, n, locale) } else { wcmp(a, b, n, false) }
+    if ignore_case { wide_fold_in(st, a, b, n, locale) } else { wcmp(a, b, n) }
 }
 
 /// `_NLSCMPERROR`.
@@ -282,7 +294,7 @@ pub fn stricmp_l_in(st: impl Crt, a: u64, b: u64, locale: u64) -> i32 {
     if a == 0 || b == 0 {
         return invalid::fail_in(st, NLSCMPERROR);
     }
-    fold_in(st, cstr(a), cstr(b), locale)
+    fold_in(st, cstr(a), cstr(b), false, locale)
 }
 
 pub fn strnicmp_in(st: impl Crt, a: u64, b: u64, n: u64) -> i32 {
@@ -296,7 +308,7 @@ pub fn strnicmp_l_in(st: impl Crt, a: u64, b: u64, n: u64, locale: u64) -> i32 {
     if a == 0 || b == 0 {
         return invalid::fail_in(st, NLSCMPERROR);
     }
-    fold_in(st, bounded(a, n), bounded(b, n), locale)
+    fold_in(st, bounded(a, n), bounded(b, n), true, locale)
 }
 
 pub fn memicmp_in(st: impl Crt, a: u64, b: u64, n: u64) -> i32 {
@@ -310,7 +322,7 @@ pub fn memicmp_l_in(st: impl Crt, a: u64, b: u64, n: u64, locale: u64) -> i32 {
     if a == 0 || b == 0 {
         return invalid::fail_in(st, NLSCMPERROR);
     }
-    fold_in(st, ptr::bytes(a, n as usize), ptr::bytes(b, n as usize), locale)
+    fold_in(st, ptr::bytes(a, n as usize), ptr::bytes(b, n as usize), true, locale)
 }
 
 pub fn set_of(addr: u64) -> [bool; 256] {
@@ -591,8 +603,10 @@ pub fn wcserror_prefixed_in(st: impl Crt, prefix: u64) -> u64 {
     buf
 }
 
-pub fn wcserror_prefixed_s_in(st: impl Crt, buffer: u64, size: u64, prefix: u64) -> i32 {
-    let (text, n) = error_text(prefix, 2, errno::get_in(st), true);
+/// `__wcserror_s`. msvcrt's text has no newline (native run 52106714478, D1418),
+/// as `_strerror_s`'s has none.
+pub fn wcserror_prefixed_s_in<S: Crt>(st: S, buffer: u64, size: u64, prefix: u64) -> i32 {
+    let (text, n) = error_text(prefix, 2, errno::get_in(st), !S::LEGACY_TEXT);
     error_text_s(st, buffer, size, &text[..n], 2)
 }
 
@@ -613,11 +627,11 @@ pub fn wbounded(s: u64, n: u64) -> u64 {
     k
 }
 
-pub fn wcmp(a: u64, b: u64, n: u64, fold: bool) -> i32 {
-    let f = |c: u16| if fold && (0x41..=0x5a).contains(&c) { c + 0x20 } else { c };
+/// The order of the units of the wide strings `a` and `b`, at most `n`.
+pub fn wcmp(a: u64, b: u64, n: u64) -> i32 {
     let (a, b) = (GuestPtr::<u16>::new(a), GuestPtr::<u16>::new(b));
     for i in 0..n as usize {
-        let (x, y) = (f(a.add(i).read()), f(b.add(i).read()));
+        let (x, y) = (a.add(i).read(), b.add(i).read());
         if x != y {
             return if x < y { -1 } else { 1 };
         }
@@ -696,7 +710,7 @@ pub fn strncoll_in(st: impl Crt, a: u64, b: u64, n: u64) -> i32 {
 }
 
 pub fn strncoll_l_in(st: impl Crt, a: u64, b: u64, n: u64, locale: u64) -> i32 {
-    bounded_checks(st, a, b, n).unwrap_or_else(|| collate(st, bounded(a, n), bounded(b, n), false, locale))
+    bounded_checks(st, a, b, n).unwrap_or_else(|| collate(st, bounded(a, n), bounded(b, n), false, true, locale))
 }
 
 pub fn strnicoll_in(st: impl Crt, a: u64, b: u64, n: u64) -> i32 {
@@ -704,7 +718,7 @@ pub fn strnicoll_in(st: impl Crt, a: u64, b: u64, n: u64) -> i32 {
 }
 
 pub fn strnicoll_l_in(st: impl Crt, a: u64, b: u64, n: u64, locale: u64) -> i32 {
-    bounded_checks(st, a, b, n).unwrap_or_else(|| collate(st, bounded(a, n), bounded(b, n), true, locale))
+    bounded_checks(st, a, b, n).unwrap_or_else(|| collate(st, bounded(a, n), bounded(b, n), true, true, locale))
 }
 
 pub fn wcsncoll_in(st: impl Crt, a: u64, b: u64, n: u64) -> i32 {
@@ -723,12 +737,20 @@ pub fn wcsnicoll_l_in(st: impl Crt, a: u64, b: u64, n: u64, locale: u64) -> i32 
     bounded_checks(st, a, b, n).unwrap_or_else(|| wide_collate(st, a, b, n, true, locale))
 }
 
+pub fn stricoll_in(st: impl Crt, a: u64, b: u64) -> i32 {
+    stricoll_l_in(st, a, b, 0)
+}
+
 /// `_stricoll`.
 pub fn stricoll_l_in(st: impl Crt, a: u64, b: u64, locale: u64) -> i32 {
     if a == 0 || b == 0 {
         return invalid::fail_in(st, NLSCMPERROR);
     }
-    collate(st, cstr(a), cstr(b), true, locale)
+    collate(st, cstr(a), cstr(b), true, false, locale)
+}
+
+pub fn wcsicoll_in(st: impl Crt, a: u64, b: u64) -> i32 {
+    wcsicoll_l_in(st, a, b, 0)
 }
 
 /// `_wcsicoll`.
@@ -898,7 +920,7 @@ pub fn strcoll_l_in(st: impl Crt, a: u64, b: u64, locale: u64) -> i32 {
     if a == 0 || b == 0 {
         return invalid::fail_in(st, NLSCMPERROR);
     }
-    collate(st, cstr(a), cstr(b), false, locale)
+    collate(st, cstr(a), cstr(b), false, false, locale)
 }
 
 pub fn strxfrm_in(st: impl Crt, dst: u64, src: u64, count: u64) -> u64 {

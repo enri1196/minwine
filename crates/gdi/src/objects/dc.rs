@@ -152,9 +152,13 @@ impl Gdi {
         .ok_or(err::INVALID_PARAMETER)
     }
 
-    /// How many device pixels a logical unit of `hdc` is along each axis.
-    pub fn dc_scales(&self, hdc: Handle) -> Result<(f64, f64), Failed> {
-        Ok(self.dc(hdc).ok_or(err::INVALID_HANDLE)?.map.scales())
+    /// How many device pixels a logical unit of `hdc` is along each axis, and
+    /// whether text is as wide as the transform makes it: in GM_COMPATIBLE only
+    /// its height is scaled (Learn, SetGraphicsMode).
+    pub fn dc_scales(&self, hdc: Handle) -> Result<(f64, f64, bool), Failed> {
+        let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        let (x, y) = dc.map.scales();
+        Ok((x, y, dc.graphics_mode == xform::GM_ADVANCED))
     }
 
     /// GetObjectType: the `OBJ_*` value of a live object's handle.

@@ -7,6 +7,8 @@
 // probe of run 51923981536 (Windows Server 2025, both widths) shows:
 // docs/m11-evidence/base-api-waves/r1/probes/m11_waves_text_probe-stdout.txt.
 // The "observe" lines are for a native run to compare.
+// Native run 52106714478 confirmed nothing here: the program crashed on Windows
+// before its buffered output was written (D1418).
 #define _WIN32_IE 0x0700
 #include "m11_b_p17.h"
 
@@ -172,6 +174,7 @@ static void observations(void) {
 }
 
 int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);
     native();
     learn();
     inferred();

@@ -170,10 +170,21 @@ fn given(path: Ptr, f: impl FnOnce(u64) -> i32) -> i32 {
     f(nt_types::wide(path))
 }
 
+/// Run `f` on the wide name `path`; for NULL, -1 with `ENOENT` (native run
+/// 52106714478, D1418) and, inferred from it, `ERROR_PATH_NOT_FOUND`.
+fn found(path: Ptr, f: impl FnOnce(u64) -> i32) -> i32 {
+    if path == 0 {
+        errno::set(errno::ENOENT);
+        errno::set_doserrno(3);
+        return -1;
+    }
+    f(nt_types::wide(path))
+}
+
 /// `int _wunlink(const wchar_t *path)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _wunlink(path: Ptr) -> i32 {
-    given(path, |w| os(DeleteFileW(w)))
+    found(path, |w| os(DeleteFileW(w)))
 }
 
 /// `int _wremove(const wchar_t *path)`
@@ -191,13 +202,13 @@ pub extern "C" fn _wrename(old: Ptr, new: Ptr) -> i32 {
 /// `int _wmkdir(const wchar_t *path)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _wmkdir(path: Ptr) -> i32 {
-    given(path, |w| os(CreateDirectoryW(w, 0)))
+    found(path, |w| os(CreateDirectoryW(w, 0)))
 }
 
 /// `int _wrmdir(const wchar_t *path)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _wrmdir(path: Ptr) -> i32 {
-    given(path, |w| os(RemoveDirectoryW(w)))
+    found(path, |w| os(RemoveDirectoryW(w)))
 }
 
 /// `int _wchdir(const wchar_t *path)`
@@ -601,8 +612,14 @@ fn times(times: Ptr, short: bool) -> Option<[u64; 2]> {
     Some([filetime(a), filetime(m)])
 }
 
+/// Every failure is `EINVAL`, that of a descriptor not open for writing too (native
+/// run 52106714478, D1418).
 fn set_times(h: u64, [mut access, mut write]: [u64; 2]) -> i32 {
-    os(SetFileTime(h, 0, ptr::addr_of(&mut access), ptr::addr_of(&mut write)))
+    let r = os(SetFileTime(h, 0, ptr::addr_of(&mut access), ptr::addr_of(&mut write)));
+    if r != 0 {
+        errno::set(EINVAL);
+    }
+    r
 }
 
 /// `_utime64` on the wide name `w`.

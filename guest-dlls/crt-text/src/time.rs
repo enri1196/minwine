@@ -136,8 +136,18 @@ pub fn ftime_tl<C: Crt>(
     if buf == 0 || size == 0 {
         return invalid::fail_in(st, 0);
     }
+    if C::LEGACY_DATES
+        && format != 0
+        && tm == 0
+        && let Some(n) = cstr(format).iter().position(|&b| b == b'%')
+    {
+        // msvcrt has written what stands before the conversion, without an end
+        // (native run 52106714478, D1418).
+        ptr::copy(buf, format, (n as u64).min(size));
+        return invalid::fail_in(st, 0);
+    }
     ptr::write_u8(buf, 0);
-    if format == 0 || (tm == 0 && (!C::LEGACY_DATES || cstr(format).contains(&b'%'))) {
+    if format == 0 || (tm == 0 && !C::LEGACY_DATES) {
         return invalid::fail_in(st, 0);
     }
     let t = if tm == 0 { Tm::default() } else { GuestPtr::<Tm>::new(tm).read() };

@@ -551,24 +551,25 @@ pub fn mbsstr_in(st: impl Crt, s: u64, sub: u64, locale: u64) -> u64 {
 
 /// Compare `a` and `b` character by character, single bytes in lowercase
 /// when `fold` (the `LC_CTYPE` locale's `tolower`). On a page without lead
-/// bytes msvcrt's `_mbsicmp` is its `_stricmp` (r1, D1402).
-pub fn compare<S: Crt>(st: S, a: &[u8], b: &[u8], fold: bool, locale: u64) -> i32 {
+/// bytes `_mbsicmp` is `_stricmp` (D1402, D1418); that the functions with a
+/// count, `counted`, are `_strnicmp` is inferred.
+pub fn compare(st: impl Crt, a: &[u8], b: &[u8], fold: bool, counted: bool, locale: u64) -> i32 {
     let lead = lead_of(st, locale);
     // Every double-byte page has the lead byte 0x81.
-    if S::LEGACY_TEXT && fold && !lead(0x81) {
-        return crate::string::fold_in(st, a, b, locale);
+    if fold && !lead(0x81) {
+        return crate::string::fold_in(st, a, b, counted, locale);
     }
     if fold { mbs::cmp(a, b, lead, |c| case_of(st, locale, c, false)) } else { mbs::cmp(a, b, lead, |c| c) }
 }
 
 /// `_mbscmp` (Learn): by character value; NULL is `EINVAL` and
-/// `_NLSCMPERROR`. `_mbscoll` is its order, as `strcoll` is byte order in
-/// every locale minwine has (D764).
+/// `_NLSCMPERROR`. `_mbscoll` is its order, though `strcoll` has the
+/// language's (D1418): what it does was not observed.
 pub fn mbscmp_in(st: impl Crt, a: u64, b: u64, locale: u64) -> i32 {
     if a == 0 || b == 0 {
         return invalid::fail_in(st, NLSCMPERROR);
     }
-    compare(st, cstr(a), cstr(b), false, locale)
+    compare(st, cstr(a), cstr(b), false, false, locale)
 }
 
 /// `_mbsicmp` (Learn): single bytes compared in lowercase; NULL is
@@ -577,7 +578,7 @@ pub fn mbsicmp_in(st: impl Crt, a: u64, b: u64, locale: u64) -> i32 {
     if a == 0 || b == 0 {
         return invalid::fail_in(st, NLSCMPERROR);
     }
-    compare(st, cstr(a), cstr(b), true, locale)
+    compare(st, cstr(a), cstr(b), true, false, locale)
 }
 
 /// The bytes of the first `n` characters of `s`.
@@ -617,7 +618,7 @@ pub fn ncompare(st: impl Crt, a: u64, b: u64, n: u64, how: Bound, locale: u64) -
     let lead = lead_of(st, locale);
     let (x, y) =
         if bytes { (bounded(a, n), bounded(b, n)) } else { (first_chars(a, n, lead), first_chars(b, n, lead)) };
-    compare(st, x, y, fold, locale)
+    compare(st, x, y, fold, true, locale)
 }
 
 /// `_mbslen` (Learn "strlen, ..., _mbslen"): the characters of `s`; an

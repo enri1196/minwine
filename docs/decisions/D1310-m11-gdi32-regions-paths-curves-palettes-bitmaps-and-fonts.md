@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** D1404
+- **Amended by:** D1404, D1418
 - **Superseded by:** —
 
 gdi32 exports 122 more functions of package P10 (D1270), in both widths: transforms, regions and clipping, paths and curves, what a DC answers, palettes, bitmaps, pattern brushes, fonts that are added and removed, widths, kerning and spacing of text, and ANSI text. What a DC keeps for them is one field, `Dc::more` (`gdi::objects::ext::Extra`), which SaveDC copies like the rest. The host does the work behind new selectors of `GDI_DC` and `GDI_TEXT` (`docs/abi.md`); there is no new NT call.

@@ -36,6 +36,8 @@ pub fn init() {
         let ascii = if c < 0x80 { class(c as u32) } else { 0 };
         PCTYPE_C[128 + c].store(ascii as u16, Ordering::Relaxed);
         let cp1252 = if c < 0x80 { ascii } else { wide_class(u32::from(rtl::cp1252::to_unicode(c as u8))) };
+        // A tab is blank there (D1418).
+        let cp1252 = cp1252 | if c == 0x09 { BLANK } else { 0 };
         PCTYPE_1252[128 + c].store(cp1252 as u16, Ordering::Relaxed);
         PWCTYPE[c].store(wide_class(c as u32) as u16, Ordering::Relaxed);
     }
@@ -262,31 +264,30 @@ twin! {
 twin! {
     /// `int _memicmp(const void *a, const void *b, size_t count)` (D892):
     /// the first `count` bytes, NULs included, folded as `_strnicmp` folds
-    /// them (A to Z, D889); a count of 0 is 0, a NULL buffer otherwise an
+    /// them; a count of 0 is 0, a NULL buffer otherwise an
     /// invalid parameter, `_NLSCMPERROR` with `EINVAL` (Learn "_memicmp,
     /// _memicmp_l").
     _memicmp, _o__memicmp => memicmp_in(a: Ptr, b: Ptr, n: Ptr) -> i32
 }
 
-// The compares' `_l` forms (D895): their plain function's core, which folds
-// A to Z and orders by code unit in every locale minwine has (D889), so the
-// `_locale_t` is not read; the twins report in the OS state.
+// The compares' `_l` forms (D895): in the `_locale_t`'s lower case, or the
+// calling state's for NULL; the twins report in the OS state.
 
-twin_l! {
+twin! {
     /// `int _stricmp_l(const char *a, const char *b, _locale_t locale)`
-    _stricmp_l, _o__stricmp_l => stricmp_in(a: Ptr, b: Ptr) -> i32
+    _stricmp_l, _o__stricmp_l => stricmp_l_in(a: Ptr, b: Ptr, locale: Ptr) -> i32
 }
 
-twin_l! {
+twin! {
     /// `int _strnicmp_l(const char *a, const char *b, size_t n, _locale_t
     /// locale)`
-    _strnicmp_l, _o__strnicmp_l => strnicmp_in(a: Ptr, b: Ptr, n: Ptr) -> i32
+    _strnicmp_l, _o__strnicmp_l => strnicmp_l_in(a: Ptr, b: Ptr, n: Ptr, locale: Ptr) -> i32
 }
 
-twin_l! {
+twin! {
     /// `int _memicmp_l(const void *a, const void *b, size_t count, _locale_t
     /// locale)`
-    _memicmp_l, _o__memicmp_l => memicmp_in(a: Ptr, b: Ptr, n: Ptr) -> i32
+    _memicmp_l, _o__memicmp_l => memicmp_l_in(a: Ptr, b: Ptr, n: Ptr, locale: Ptr) -> i32
 }
 
 /// `size_t strnlen(const char *s, size_t n)`
@@ -643,7 +644,7 @@ pub extern "C" fn wcsnlen(s: Ptr, n: Ptr) -> u64 {
 pub extern "C" fn wcscmp(a: Ptr, b: Ptr) -> i32 {
     let a = nt_types::wide(a);
     let b = nt_types::wide(b);
-    wcmp(a, b, u64::MAX, false)
+    wcmp(a, b, u64::MAX)
 }
 
 /// `int wcsncmp(const wchar_t *a, const wchar_t *b, size_t n)`
@@ -652,11 +653,11 @@ pub extern "C" fn wcsncmp(a: Ptr, b: Ptr, n: Ptr) -> i32 {
     let a = nt_types::wide(a);
     let b = nt_types::wide(b);
     let n = nt_types::wide(n);
-    wcmp(a, b, n, false)
+    wcmp(a, b, n)
 }
 
 twin! {
-    /// `int _wcsicmp(const wchar_t *a, const wchar_t *b)`: A to Z folded.
+    /// `int _wcsicmp(const wchar_t *a, const wchar_t *b)`
     _wcsicmp, _o__wcsicmp => wcsicmp_in(a: Ptr, b: Ptr) -> i32
 }
 
@@ -665,16 +666,16 @@ twin! {
     _wcsnicmp, _o__wcsnicmp => wcsnicmp_in(a: Ptr, b: Ptr, n: Ptr) -> i32
 }
 
-twin_l! {
+twin! {
     /// `int _wcsicmp_l(const wchar_t *a, const wchar_t *b, _locale_t locale)`
-    /// (D895): A to Z folded in every locale minwine has (D889).
-    _wcsicmp_l, _o__wcsicmp_l => wcsicmp_in(a: Ptr, b: Ptr) -> i32
+    /// (D895)
+    _wcsicmp_l, _o__wcsicmp_l => wcsicmp_l_in(a: Ptr, b: Ptr, locale: Ptr) -> i32
 }
 
-twin_l! {
+twin! {
     /// `int _wcsnicmp_l(const wchar_t *a, const wchar_t *b, size_t n,
     /// _locale_t locale)` (D895): as `_wcsicmp_l`.
-    _wcsnicmp_l, _o__wcsnicmp_l => wcsnicmp_in(a: Ptr, b: Ptr, n: Ptr) -> i32
+    _wcsnicmp_l, _o__wcsnicmp_l => wcsnicmp_l_in(a: Ptr, b: Ptr, n: Ptr, locale: Ptr) -> i32
 }
 
 /// `wchar_t *wcscpy(wchar_t *dst, const wchar_t *src)`
@@ -759,22 +760,19 @@ pub extern "C" fn _wcsrev(s: Ptr) -> u64 {
 }
 
 twin! {
-    /// `int _wcsicoll(const wchar_t *a, const wchar_t *b)` (D865): `_wcsicmp`'s
-    /// order, as `wcscoll` is ordinal (D182); NULL is an invalid parameter
-    /// (`_NLSCMPERROR`).
-    _wcsicoll, _o__wcsicoll => wcsicmp_in(a: Ptr, b: Ptr) -> i32
+    /// `int _wcsicoll(const wchar_t *a, const wchar_t *b)` (D865); NULL is an
+    /// invalid parameter (`_NLSCMPERROR`).
+    _wcsicoll, _o__wcsicoll => wcsicoll_in(a: Ptr, b: Ptr) -> i32
 }
 
 // The bounded and case-insensitive collations (D894, Learn "strcoll
-// functions"): the orders of `strcoll`, `_stricmp` and `wcscoll` here (every
-// locale minwine has collates by code unit and folds A to Z only, D889). A
-// NULL string, or a count above `INT_MAX`, is an invalid parameter:
+// functions"): the orders of `strcoll` and `wcscoll`, an English locale's its
+// language's (D1418). A NULL string, or a count above `INT_MAX`, is an invalid parameter:
 // `_NLSCMPERROR` with `EINVAL`. A count of 0 compares nothing (0).
 
 twin! {
-    /// `int _stricoll(const char *a, const char *b)` (D894): `_stricmp`'s
-    /// order.
-    _stricoll, _o__stricoll => stricmp_in(a: Ptr, b: Ptr) -> i32
+    /// `int _stricoll(const char *a, const char *b)` (D894)
+    _stricoll, _o__stricoll => stricoll_in(a: Ptr, b: Ptr) -> i32
 }
 
 twin! {
@@ -797,42 +795,41 @@ twin! {
     _wcsnicoll, _o__wcsnicoll => wcsnicoll_in(a: Ptr, b: Ptr, n: Ptr) -> i32
 }
 
-// The collations' `_l` forms (D895): their plain function's core; every
-// locale minwine has collates by code unit and folds A to Z only (D889), so
-// the `_locale_t` is not read.
+// The collations' `_l` forms (D895): in the `_locale_t`'s locale, or the
+// calling state's for NULL.
 
-twin_l! {
+twin! {
     /// `int _stricoll_l(const char *a, const char *b, _locale_t locale)`
-    _stricoll_l, _o__stricoll_l => stricmp_in(a: Ptr, b: Ptr) -> i32
+    _stricoll_l, _o__stricoll_l => stricoll_l_in(a: Ptr, b: Ptr, locale: Ptr) -> i32
 }
 
-twin_l! {
+twin! {
     /// `int _strncoll_l(const char *a, const char *b, size_t count, _locale_t
     /// locale)`
-    _strncoll_l, _o__strncoll_l => strncoll_in(a: Ptr, b: Ptr, n: Ptr) -> i32
+    _strncoll_l, _o__strncoll_l => strncoll_l_in(a: Ptr, b: Ptr, n: Ptr, locale: Ptr) -> i32
 }
 
-twin_l! {
+twin! {
     /// `int _strnicoll_l(const char *a, const char *b, size_t count,
     /// _locale_t locale)`
-    _strnicoll_l, _o__strnicoll_l => strnicoll_in(a: Ptr, b: Ptr, n: Ptr) -> i32
+    _strnicoll_l, _o__strnicoll_l => strnicoll_l_in(a: Ptr, b: Ptr, n: Ptr, locale: Ptr) -> i32
 }
 
-twin_l! {
+twin! {
     /// `int _wcsicoll_l(const wchar_t *a, const wchar_t *b, _locale_t locale)`
-    _wcsicoll_l, _o__wcsicoll_l => wcsicmp_in(a: Ptr, b: Ptr) -> i32
+    _wcsicoll_l, _o__wcsicoll_l => wcsicoll_l_in(a: Ptr, b: Ptr, locale: Ptr) -> i32
 }
 
-twin_l! {
+twin! {
     /// `int _wcsncoll_l(const wchar_t *a, const wchar_t *b, size_t count,
     /// _locale_t locale)`
-    _wcsncoll_l, _o__wcsncoll_l => wcsncoll_in(a: Ptr, b: Ptr, n: Ptr) -> i32
+    _wcsncoll_l, _o__wcsncoll_l => wcsncoll_l_in(a: Ptr, b: Ptr, n: Ptr, locale: Ptr) -> i32
 }
 
-twin_l! {
+twin! {
     /// `int _wcsnicoll_l(const wchar_t *a, const wchar_t *b, size_t count,
     /// _locale_t locale)`
-    _wcsnicoll_l, _o__wcsnicoll_l => wcsnicoll_in(a: Ptr, b: Ptr, n: Ptr) -> i32
+    _wcsnicoll_l, _o__wcsnicoll_l => wcsnicoll_l_in(a: Ptr, b: Ptr, n: Ptr, locale: Ptr) -> i32
 }
 
 twin! {
@@ -966,16 +963,16 @@ twin! {
 // ------------------------------------------------ collation and error table (D182)
 
 twin! {
-    /// `int wcscoll(const wchar_t *a, const wchar_t *b)`: ordinal in D107's
-    /// locales ("C" order; the English locale's linguistic order is not
-    /// implemented). NULL is an invalid parameter (`_NLSCMPERROR`).
+    /// `int wcscoll(const wchar_t *a, const wchar_t *b)`: ordinal in "C", its
+    /// language's order in an English locale (inferred from `strcoll`, D1418).
+    /// NULL is an invalid parameter (`_NLSCMPERROR`).
     wcscoll, _o_wcscoll => wcscoll_in(a: Ptr, b: Ptr) -> i32
 }
 
-twin_l! {
+twin! {
     /// `int _wcscoll_l(const wchar_t *a, const wchar_t *b, _locale_t locale)`
-    /// (D895): `wcscoll`'s code-unit order, which no locale changes here.
-    _wcscoll_l, _o__wcscoll_l => wcscoll_in(a: Ptr, b: Ptr) -> i32
+    /// (D895)
+    _wcscoll_l, _o__wcscoll_l => wcscoll_l_in(a: Ptr, b: Ptr, locale: Ptr) -> i32
 }
 
 /// `size_t wcsxfrm(wchar_t *dst, const wchar_t *src, size_t count)`: the
@@ -997,22 +994,21 @@ twin! {
 }
 
 twin! {
-    /// `int strcoll(const char *a, const char *b)` (D764): byte order in every
-    /// locale minwine has, as `wcscoll` is ordinal (the English locale's
-    /// linguistic order is not implemented). NULL is an invalid parameter
-    /// (`_NLSCMPERROR`). The twin reports through the OS state (D889; it was
-    /// an alias of the plain function, against D154).
+    /// `int strcoll(const char *a, const char *b)` (D764): byte order in "C",
+    /// its language's in an English locale (D1418). NULL is an invalid parameter
+    /// (`_NLSCMPERROR`). The twin reports through the OS state (D889).
     strcoll, _o_strcoll => strcoll_in(a: Ptr, b: Ptr) -> i32
 }
 
-twin_l! {
+twin! {
     /// `int _strcoll_l(const char *a, const char *b, _locale_t locale)`
-    /// (D895): `strcoll`'s byte order, which no locale changes here.
-    _strcoll_l, _o__strcoll_l => strcoll_in(a: Ptr, b: Ptr) -> i32
+    /// (D895)
+    _strcoll_l, _o__strcoll_l => strcoll_l_in(a: Ptr, b: Ptr, locale: Ptr) -> i32
 }
 
 /// `size_t strxfrm(char *dst, const char *src, size_t count)` (D764): the
-/// identity transform, which `strcoll`'s byte order needs: the length of
+/// identity transform, though `strcoll` has an order of its own in an English
+/// locale: what Windows' does there was not observed (D1418). The length of
 /// `src`; the string and its terminator are copied when `count` exceeds
 /// it, else `dst` is left as it was.
 #[unsafe(no_mangle)]

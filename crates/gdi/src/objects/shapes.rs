@@ -404,7 +404,10 @@ impl Gdi {
         // device bounds, D438's limit).
         let mut d =
             if dc.map.axis_aligned() { Self::device_rect(&dc, rect) } else { self.device_area(&dc, rect).bounds() };
-        if Self::inclusive(&dc) {
+        // A rectangle that a wide PS_INSIDEFRAME pen stays within is no larger
+        // in GM_ADVANCED (run 52106714478).
+        let within = shape == Shape::Rectangle && pen.inside && !pen.thin;
+        if Self::inclusive(&dc) && !within {
             d = Rect::new(d.left, d.top, d.right.saturating_add(1), d.bottom.saturating_add(1));
         }
         if d.width() < 1 || d.height() < 1 {

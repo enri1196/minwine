@@ -13,8 +13,8 @@
 //   text.*     asctime, ctime and the wide ones; 26 characters, the
 //              day with a leading zero (Learn, "asctime", Visual Studio 2012)
 //   now.*      the clock's functions agree with each other
-//   set.*      _setsystime needs a right this program has not: the documented
-//              error, and the clock stays
+//   set.*      _setsystime of the time it is: 0 with the right to set the clock
+//              (an administrator's, run 52106714478), else the documented error
 //   names.*    _Getdays, _Getmonths, _Gettnames and the formats over them;
 //              their text is inferred (no documentation), so is _Gettnames
 //              being opaque
@@ -123,9 +123,13 @@ static void utc(void) {
     long long at = 32535215999LL; // 23:59:59 December 31, 3000 UTC
     text("utc.last", show(p__gmtime64(&at)), "3000-12-31 23:59:59 wday 3 yday 364 dst 0");
     at = -1;
-    ERR("utc.before", p__gmtime64(&at) != 0, 0, EINVAL);
+    // msvcrt converts the second before 1970 (run 52106714478); the text is inferred.
+    ERR("utc.before", p__gmtime64(&at) != 0, 1, 0);
+    text("utc.before.text", show(p__gmtime64(&at)), "1969-12-31 23:59:59 wday 3 yday 364 dst 0");
     long early = -1;
-    ERR("utc.before32", p__gmtime32(&early) != 0, 0, EINVAL);
+    ERR("utc.before32", p__gmtime32(&early) != 0, 1, 0);
+    at = -86400;
+    ERR("utc.day-before", p__gmtime64(&at) != 0, 0, EINVAL); // inferred: 12 hours at most
     ERR("utc.null", p_gmtime(0) != 0, 0, EINVAL);
     ERR("utc.mkgmtime-null", p__mkgmtime64(0), -1, EINVAL);
     check("utc.difftime", (long long)p_difftime(100, 40), 60);
@@ -168,11 +172,12 @@ static void making(void) {
     struct tm t = make(2023, 14, 0, 25, -1, 61, 0); // month 14, day 0, 25:-1:61
     check("make.value", p_mktime(&t), 1706749201); // February 1, 2024 01:00:01
     text("make.fields", show(&t), "2024-02-01 01:00:01 wday 4 yday 31 dst 0");
-    // The last second of _mktime32 is that of January 18, 2038 (Learn).
+    // Learn: the last second of _mktime32 is that of January 18, 2038. msvcrt takes
+    // the next one too (run 52106714478).
     t = make(2038, 1, 18, 23, 59, 59, 0);
     check("make.last32", p__mktime32(&t), 2147471999);
     t = make(2038, 1, 19, 0, 0, 0, 0);
-    check("make.past32", p__mktime32(&t), -1);
+    check("make.past32", p__mktime32(&t), 2147472000);
     t = make(2038, 1, 19, 3, 14, 8, 0);
     check("make.past32-as-64", p__mktime64(&t), 2147483648LL);
     t = make(1960, 1, 1, 0, 0, 0, 0);
@@ -250,7 +255,8 @@ static void now(void) {
     yes("now.getsystime.minute", (t.tm_min == s.wMinute && t.tm_hour == s.wHour && t.tm_mday == s.wDay) ||
                                      (t.tm_min == e.wMinute && t.tm_hour == e.wHour && t.tm_mday == e.wDay));
     yes("now.getsystime.date", t.tm_year + 1900 == e.wYear || t.tm_year + 1900 == s.wYear);
-    check("set.setsystime", p__setsystime(&t, ms), ERROR_PRIVILEGE_NOT_HELD);
+    unsigned set = p__setsystime(&t, ms);
+    yes("set.setsystime", set == 0 || set == ERROR_PRIVILEGE_NOT_HELD);
     long long later = p__time64(0);
     yes("set.clock-stays", later >= first && later - first < 60);
 
@@ -332,7 +338,7 @@ static void old(void) {
     text("old.no-tm.text", out, "no fields");
     check("old.no-tm.empty", p_strftime(out, 64, "", 0), 0);
     ERR("old.no-tm.conversion", p_strftime(out, 64, "it is %H", 0), 0, EINVAL);
-    text("old.no-tm.conversion-text", out, "");
+    text("old.no-tm.conversion-text", out, "it is lds"); // over the "no fields" of before (run 52106714478)
     ERR("old.no-tm.short", p_strftime(out, 5, "no fields", 0), 0, ERANGE);
     check("old.no-tm.wide", p_wcsftime(wout, 16, L"none", 0), 4);
     wide("old.no-tm.wide-text", wout, L"none");

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-26
 - **Milestone:** M11
-- **Amended by:** D1313
+- **Amended by:** D1313, D1418
 - **Superseded by:** —
 
 gdi32 records, plays, enumerates, converts, copies, reads and writes Windows metafiles (WMF) and enhanced metafiles (EMF), in both widths. It has logical colour spaces and colour management for a display whose profile is sRGB, and it answers the print functions as a system without a printer does. Text honours `TA_UPDATECP`. That is package P11 (D1270): 62 more exports, of which `GdiComment` is not in the ledger but is documented and is how comments get into an EMF.

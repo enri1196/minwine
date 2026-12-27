@@ -126,9 +126,8 @@ fn width(dc: u64, units: impl Iterator<Item = u16>) -> Option<i32> {
     Some(size[0])
 }
 
-/// `PathCompactPath` on a UTF-16 path: what the text becomes, and whether it
-/// fits.
-fn compact(dc: u64, path: &[u16], dx: u32) -> Option<(Wide, bool)> {
+/// `PathCompactPath` on a UTF-16 path: what the text becomes.
+fn compact(dc: u64, path: &[u16], dx: u32) -> Option<Wide> {
     // Without a DC, the screen's and its font (inferred).
     let own = if dc == 0 { late::GetDC(0) } else { 0 };
     let dc = if dc == 0 { own } else { dc };
@@ -152,15 +151,18 @@ fn compact(dc: u64, path: &[u16], dx: u32) -> Option<(Wide, bool)> {
         Fit::Nothing if paths::name_at(path) > 0 => base::push(&mut text, paths::compacted(path, 0))?,
         Fit::Nothing => base::push(&mut text, path.iter().copied())?,
     }
-    memory.then_some((text, result != Fit::Nothing))
+    memory.then_some(text)
 }
 
 exports_aw! {
-    /// `PTSTR PathBuildRoot(PTSTR pszRoot, int iDrive)`
+    /// `PTSTR PathBuildRoot(PTSTR pszRoot, int iDrive)`: an empty string for a
+    /// number that is no drive's (run 52106714478).
     fn PathBuildRootA/PathBuildRootW(root: Ptr, drive: i32; wide) -> u64 {
-        if root != 0 && (0..26).contains(&drive) {
+        if root != 0 {
             let mut r = g(root, wide);
-            [b'A' + drive as u8, b':', b'\\', 0].into_iter().enumerate().for_each(|(i, b)| r.put(i, u16::from(b)));
+            let text = if (0..26).contains(&drive) { [b'A' + drive as u8, b':', b'\\', 0] } else { [0; 4] };
+            let n = text.iter().position(|&b| b == 0).unwrap_or(0);
+            text[..=n].iter().enumerate().for_each(|(i, &b)| r.put(i, u16::from(b)));
         }
         root
     }
@@ -180,16 +182,17 @@ exports_aw! {
         g(out, wide).put(n, 0);
         TRUE
     }
-    /// `BOOL PathCompactPath(HDC hDC, PTSTR pszPath, UINT dx)`
+    /// `BOOL PathCompactPath(HDC hDC, PTSTR pszPath, UINT dx)`: TRUE for a
+    /// width that not even the file name fits, too (run 52106714478).
     fn PathCompactPathA/PathCompactPathW(dc: SPtr, path: Ptr, dx: u32; wide) -> u32 {
         if path == 0 {
             return FALSE;
         }
-        let Some((text, fits)) = base::text_of(path, wide).and_then(|t| compact(dc, &t, dx)) else { return FALSE };
+        let Some(text) = base::text_of(path, wide).and_then(|t| compact(dc, &t, dx)) else { return FALSE };
         // "...\" can be longer than what it replaces: the buffer holds
         // MAX_PATH characters (Learn).
         base::put(&text, path, paths::MAX_PATH.max(text.len() + 1), wide);
-        u32::from(fits)
+        TRUE
     }
     /// `void PathSetDlgItemPath(HWND hDlg, int id, PCTSTR pszPath)`: the path
     /// shortened to the control's client width in the control's font.
@@ -208,7 +211,7 @@ exports_aw! {
             late::SelectObject(dc, old);
         }
         late::ReleaseDC(control, dc);
-        if let Some((mut shown, _)) = shown
+        if let Some(mut shown) = shown
             && base::push(&mut shown, [0]).is_some()
         {
             late::SetWindowTextW(control, at(&shown));

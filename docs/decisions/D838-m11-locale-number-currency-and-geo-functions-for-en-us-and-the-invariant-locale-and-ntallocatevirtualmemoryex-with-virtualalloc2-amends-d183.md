@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-12
 - **Milestone:** M11
-- **Amended by:** D1279
+- **Amended by:** D1279, D1418
 - **Superseded by:** —
 
 minwine implements the locale functions The Last of Us Part I imports and

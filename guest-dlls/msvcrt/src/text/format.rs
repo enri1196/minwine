@@ -59,6 +59,19 @@ pub fn conforming<C: Unit + Pod>(st: Msvcrt, buf: u64, count: u64, format: u64, 
     -1
 }
 
+/// `_vswprintf_c`'s own answer to that: -1, and the text cut at the last unit,
+/// which is the NUL (native run 52106714478, D1418).
+pub fn conforming_list(st: Msvcrt, buf: u64, count: u64, format: u64, va: u64) -> i32 {
+    let n = common_vsprintf_with::<u16>(st, &config(), buf, count, format, va);
+    if n >= 0 && (n as u64) < count {
+        return n;
+    }
+    if buf != 0 && count != 0 {
+        GuestPtr::<u16>::new(buf).add(count as usize - 1).write(0);
+    }
+    -1
+}
+
 /// `int _swprintf_p_l(wchar_t *buffer, size_t count, const wchar_t *format,
 /// _locale_t locale, ...)`: `%n$` and `*n$` name arguments by position.
 pub extern "C" fn swprintf_p_l_va(buf: Ptr, count: Ptr, format: Ptr, locale: Ptr, va: Ptr) -> i32 {
