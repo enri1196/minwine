@@ -1,5 +1,5 @@
 // level: crt
-// link: synchronization
+// link: synchronization ntdll
 //
 // M11, D1425, observation only: what ntdll's fiber-local storage, critical
 // sections, SRW locks, lists, barriers and run-once do where Microsoft's
