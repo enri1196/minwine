@@ -21,7 +21,8 @@
 //! - [`atomic`]: `load`, `store` and `fetch_add` on the words of guest memory
 //!   that threads share (D1337).
 //! - [`handle`]: a kernel object's handle as a type of its own (D1336);
-//!   [`hwnd`]: a window handle (D1330).
+//!   [`hwnd`]: a window handle (D1330); [`win32`]: a Windows error code
+//!   (D1421).
 //! - [`log`]: minwine's own log lines (D66).
 //! - [`object`]: COM objects a DLL implements, and calls through others'
 //!   interfaces (D1318).
@@ -62,6 +63,7 @@ pub mod rt;
 pub mod stdexcept;
 pub mod sync;
 pub mod typeinfo;
+pub mod win32;
 
 pub use nt_types;
 
