@@ -553,7 +553,8 @@ pub fn value_copy<S: Runtime, U: EnvUnit>(st: S, name: GuestPtr<U>) -> Result<Op
 
 /// `getenv_s` and `_wgetenv_s`: `ERANGE` for a buffer too small, without setting
 /// `errno` (native runs 52106714478 for msvcrt's wide form, D1418, and C4 for
-/// both runtimes, D1461).
+/// both runtimes, D1461). A buffer without a size, or a size without one, is an invalid
+/// parameter, and `required` then 0; a NULL name is only one that is not found (C16).
 pub fn getenv_s_in<U: EnvUnit>(
     st: impl Runtime,
     required: GuestPtr<usize>,
@@ -561,12 +562,18 @@ pub fn getenv_s_in<U: EnvUnit>(
     size: usize,
     name: GuestPtr<U>,
 ) -> i32 {
-    if required.is_null() || name.is_null() || (buffer.is_null() && size != 0) {
+    if required.is_null() {
         return invalid::fail_in(st, EINVAL);
     }
     required.write(0);
+    if buffer.is_null() != (size == 0) {
+        return invalid::fail_in(st, EINVAL);
+    }
     if size > 0 {
         buffer.write(U::NUL);
+    }
+    if name.is_null() {
+        return 0;
     }
     let value = match value_copy(st, name) {
         Ok(Some(value)) => value,

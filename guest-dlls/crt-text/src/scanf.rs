@@ -36,14 +36,22 @@ pub fn store(addr: u64, value: u64, size: usize) {
     }
 }
 
-/// [`mb_to_wide`] in CRT state `st`'s locale (D890). In "C" ucrtbase's scanner widens a
-/// byte as a signed `char`, unlike `mbtowc` (native run C15).
+/// [`mb_to_wide`] in CRT state `st`'s locale (D890). ucrtbase's scanner converts the
+/// character, unlike `mbtowc`, but stores its first byte as a signed `char`, with `EILSEQ`
+/// when it is none; a lead byte of UTF-8 takes the byte after it along (native runs C15
+/// and C16).
 pub fn mb_to_wide_in<S: Crt>(st: S, bytes: &[u8]) -> Option<(u16, usize)> {
-    if !S::LEGACY_TEXT && locale::state_in(st).get(2) == Locale::C {
-        return bytes.first().map(|&b| (b as i8 as u16, 1));
+    let ctype = locale::state_in(st).get(2);
+    if !S::LEGACY_TEXT {
+        let &byte = bytes.first()?;
+        let taken = if ctype == Locale::Utf8 && matches!(byte, 0xc2..=0xf4) { bytes.len().min(2) } else { 1 };
+        if locale::mb_to_wide_at(ctype, &bytes[..taken]).is_none() {
+            errno::set_in(st, errno::EILSEQ);
+        }
+        return Some((byte as i8 as u16, taken));
     }
     // A character outside the BMP is not one `wchar_t`.
-    match locale::mb_to_wide_in(st, bytes)? {
+    match locale::mb_to_wide_at(ctype, bytes)? {
         (u, 1, used) => Some((u[0], used)),
         _ => None,
     }
@@ -52,6 +60,14 @@ pub fn mb_to_wide_in<S: Crt>(st: S, bytes: &[u8]) -> Option<(u16, usize)> {
 /// [`wide_to_mb`] in CRT state `st`'s locale (D890).
 pub fn wide_to_mb_in(st: impl Crt, c: u16) -> Option<([u8; 4], usize)> {
     locale::wide_to_mb_in(st, u32::from(c))
+}
+
+/// What stays of a character that the locale has not, with `EILSEQ`. In "C" Windows
+/// writes five bytes 0 (`MB_LEN_MAX`) and here it is one: the others can lie past the
+/// program's variable.
+fn substitute_in(st: impl Crt) -> Option<u8> {
+    errno::set_in(st, errno::EILSEQ);
+    Some(locale::substitute(locale::state_in(st).get(2)).unwrap_or(0))
 }
 
 /// A text of either width, so that the DLL has the scanner once and not for each.
@@ -149,6 +165,9 @@ impl<S: Crt> Scan for StrScan<S> {
     }
     fn wide_to_mb(&self, c: u16) -> Option<([u8; 4], usize)> {
         wide_to_mb_in(self.st, c)
+    }
+    fn substitute(&self) -> Option<u8> {
+        substitute_in(self.st)
     }
 }
 
@@ -366,6 +385,9 @@ impl<S: Crt> Scan for SourceScan<'_, S> {
     }
     fn wide_to_mb(&self, c: u16) -> Option<([u8; 4], usize)> {
         wide_to_mb_in(self.st, c)
+    }
+    fn substitute(&self) -> Option<u8> {
+        substitute_in(self.st)
     }
 }
 

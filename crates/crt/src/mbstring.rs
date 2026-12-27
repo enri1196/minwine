@@ -38,6 +38,15 @@ pub fn whole(s: &[u8], lead: impl Fn(u8) -> bool + Copy) -> usize {
     chars(s, lead).last().map_or(0, |(at, c)| at + if c > 0xff { 2 } else { 1 })
 }
 
+/// Whether a character begins at byte `at` of `s`.
+pub fn begins_at(s: &[u8], at: usize, lead: impl Fn(u8) -> bool + Copy) -> bool {
+    let mut i = 0;
+    while i < at.min(s.len()) {
+        i += width(s[i], lead);
+    }
+    i == at
+}
+
 /// Whether character `c` is one of the characters of `set`.
 fn in_set(c: u32, set: &[u8], lead: impl Fn(u8) -> bool + Copy) -> bool {
     chars(set, lead).any(|(_, x)| x == c)
@@ -308,10 +317,10 @@ impl Page {
         c <= 0xffff && self.lead((c >> 8) as u8) && self.trail(c as u8)
     }
 
-    /// What `_mbsnbset` fills with (its "valid multibyte character"): any byte, a lead
-    /// byte too (native run C15), or a legal double-byte character.
+    /// Whether `c` is a character by itself: a byte that is no lead byte, or a
+    /// [`legal`](Self::legal) pair, as the `_mbsset_s` forms want it (native run C16).
     pub fn valid(self, c: u32) -> bool {
-        c <= 0xff || self.legal(c)
+        if c <= 0xff { !self.lead(c as u8) } else { self.legal(c) }
     }
 }
 
@@ -760,7 +769,7 @@ mod tests {
         }
         assert!(p.legal(0x8140) && p.legal(0xfcfc) && p.legal(0xe07e));
         assert!(!p.legal(0x817f) && !p.legal(0x8130) && !p.legal(0xa040) && !p.legal(0x41) && !p.legal(0x18140));
-        assert!(p.valid(0x41) && p.valid(0x81) && p.valid(0x82a0) && !p.valid(0x827f));
+        assert!(p.valid(0x41) && !p.valid(0x81) && p.valid(0x82a0) && !p.valid(0x827f) && !p.valid(0x15c));
         let none = Page(0);
         assert_eq!((0..=255u8).map(|b| none.bits(b)).max(), Some(0));
         assert!(none.valid(0x81) && !none.valid(0x8140));
@@ -845,6 +854,7 @@ mod tests {
         assert_eq!((nccnt(&s, 0, sjis), nccnt(&s, 1, sjis), nccnt(&s, 2, sjis), nccnt(&s, 3, sjis)), (0, 1, 1, 2));
         assert_eq!(nccnt(&s, 9, sjis), 3);
         assert_eq!((char_count(&s, sjis), char_count(&s, none)), (3, 5));
+        assert!(begins_at(&s, 1, sjis) && !begins_at(&s, 2, sjis) && begins_at(&s, 2, none));
         assert_eq!((dec(&s[..3], sjis), dec(&s[..1], sjis), dec(&s[..3], none)), (1, 0, 2));
     }
 

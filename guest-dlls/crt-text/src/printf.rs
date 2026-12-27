@@ -36,6 +36,7 @@ impl<S: Crt> Env for GuestEnv<S> {
     }
     // A `va_list` slot is a pointer's size (D1150).
     const X86: bool = cfg!(target_arch = "x86");
+    const COUNTS_UNITS: bool = true;
 
     fn arg(&mut self) -> u64 {
         self.args.arg()
@@ -119,6 +120,8 @@ pub fn to_result(st: impl Crt, r: Result<usize, Error>) -> i32 {
     }
 }
 
+/// After a character that the locale has not, what was written stays, terminated; a
+/// bad format empties the buffer (native run C16).
 pub fn common_vsprintf_with<C: Unit>(
     st: impl Crt,
     cfg: &Config,
@@ -137,7 +140,7 @@ pub fn common_vsprintf_with<C: Unit>(
         Ok(len) => len,
         Err(e) => {
             if count > 0 {
-                terminate(0);
+                terminate(if e == Error::Encoding { out.n.min(count - 1) } else { 0 });
             }
             return to_result(st, Err(e));
         }
@@ -163,9 +166,10 @@ pub fn common_vsprintf_with<C: Unit>(
 /// empty string, reports an invalid parameter and gives -1 with `ERANGE`
 /// ("sprintf_s", Microsoft Learn). The rest of the buffer then holds the cut
 /// text with its terminator, and without a format nothing is written: msvcrt's
-/// in native run 51923981536, inferred for ucrtbase.
-pub fn common_vsprintf_s<C: Unit>(
-    st: impl Crt,
+/// in native run 51923981536, inferred for ucrtbase. A character that the locale has not
+/// leaves an empty string too, in ucrtbase with a terminator behind the text (C16).
+pub fn common_vsprintf_s<C: Unit, S: Crt>(
+    st: S,
     cfg: &Config,
     buf: GuestPtr<C>,
     count: usize,
@@ -188,6 +192,9 @@ pub fn common_vsprintf_s<C: Unit>(
             invalid::fail_late_with(st, ERANGE, -1)
         }
         Err(e) => {
+            if e == Error::Encoding && !S::LEGACY_TEXT {
+                terminate(out.n.min(count - 1));
+            }
             terminate(0);
             to_result(st, Err(e))
         }

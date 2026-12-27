@@ -44,6 +44,17 @@ pub fn lead_of(st: impl Crt, locale: LocalePtr) -> impl Fn(u8) -> bool + Copy {
     move |b| page.lead(b)
 }
 
+/// The character that `c` is to the functions that look for or write one: on a page
+/// without lead bytes the low byte alone counts (native run C16).
+fn character(st: impl Crt, c: u32, locale: LocalePtr) -> u32 {
+    if has_leads(page_of(st, locale)) { c } else { c & 0xff }
+}
+
+/// Whether `page` is a double-byte one: each of those has the lead byte 0x81.
+fn has_leads(page: Page) -> bool {
+    page.lead(0x81)
+}
+
 /// The `LC_CTYPE` locale single bytes classify and map in.
 pub fn ctype(st: impl Crt, locale: LocalePtr) -> Locale {
     crate::locale::ctype_of(st, locale)
@@ -437,6 +448,7 @@ pub fn mbschr_in(st: impl Crt, s: GuestPtr<u8>, c: u32, locale: LocalePtr) -> Gu
         return invalid::fail_in(st, GuestPtr::null());
     }
     let lead = lead_of(st, locale);
+    let c = character(st, c, locale);
     let p = s;
     let mut i = 0usize;
     loop {
@@ -552,7 +564,7 @@ pub fn mbsrchr_in(st: impl Crt, s: GuestPtr<u8>, c: u32, locale: LocalePtr) -> G
     if s.is_null() {
         return invalid::fail_in(st, GuestPtr::null());
     }
-    mbs::rchr(cstr(s), c, lead_of(st, locale)).map_or(GuestPtr::null(), |i| s.add(i))
+    mbs::rchr(cstr(s), character(st, c, locale), lead_of(st, locale)).map_or(GuestPtr::null(), |i| s.add(i))
 }
 
 /// `_mbsstr`: a match starts on a character; NULL is `EINVAL` and NULL
@@ -774,20 +786,35 @@ pub fn mbsupr_s_in(st: impl Crt, s: GuestPtr<u8>, size: usize, locale: LocalePtr
     mb_case_s(st, s, size, true, locale)
 }
 
-/// The fill character of `_mbsset` and friends: `c` when it is a character
-/// of the page, else a space with `EINVAL` (Learn "_mbsnbset": "if c is an
-/// invalid multibyte character", inferred for the others).
-pub fn fill_char(st: impl Crt, c: u32, locale: LocalePtr) -> u32 {
-    if page_of(st, locale).valid(c) {
-        c
-    } else {
-        errno::set_in(st, EINVAL);
-        u32::from(b' ')
+/// What `_mbsset` and its forms fill with (native run C16). On a page without lead bytes
+/// it is the low byte of `c`. On the others it is the low word: one byte, or two of which
+/// the second must not be 0, else two spaces with `EINVAL`. Whether the first is a lead
+/// byte does not count.
+fn fill_char(st: impl Crt, c: u32, locale: LocalePtr) -> u32 {
+    if !has_leads(page_of(st, locale)) {
+        return c & 0xff;
     }
+    let c = c & 0xffff;
+    if c > 0xff && c & 0xff == 0 {
+        errno::set_in(st, EINVAL);
+        return 0x2020;
+    }
+    c
 }
 
-/// The bytes `_mbsset` (`Count::All`), `_mbsnset` (characters) and
-/// `_mbsnbset` (bytes) fill of the `len`-byte string at `s`.
+/// [`fill_char`] of the `_s` forms, which take only a whole character of the page. On one
+/// without lead bytes msvcrt's refuse more than a byte, and ucrtbase's do not look.
+fn fill_char_s<S: Crt>(st: S, c: u32, locale: LocalePtr) -> Option<u32> {
+    let page = page_of(st, locale);
+    if !has_leads(page) {
+        return (!S::LEGACY_TEXT || c <= 0xff).then_some(c & 0xff);
+    }
+    let c = c & 0xffff;
+    page.valid(c).then_some(c)
+}
+
+/// What of the string `_mbsset` (`Count::All`), `_mbsnset` (so many of the new
+/// characters) and `_mbsnbset` (bytes) fill.
 #[derive(Clone, Copy)]
 pub enum Count {
     All,
@@ -795,12 +822,21 @@ pub enum Count {
     Bytes(usize),
 }
 
-pub fn fill_len(st: impl Crt, s: GuestPtr<u8>, len: usize, count: Count, locale: LocalePtr) -> usize {
-    match count {
+/// Fill the `len` bytes at `s` as far as `count` goes. An old character that is cut in
+/// half by `_mbsnset` leaves a space (native run C16).
+fn fill(st: impl Crt, s: GuestPtr<u8>, len: usize, c: u32, count: Count, locale: LocalePtr) {
+    let n = match count {
         Count::All => len,
-        Count::Chars(n) => mbs::nbcnt(ptr::bytes(s.addr(), len), n, lead_of(st, locale)),
         Count::Bytes(n) => len.min(n),
-    }
+        Count::Chars(n) => {
+            let n = len.min(n.saturating_mul(if c > 0xff { 2 } else { 1 }));
+            if n < len && !mbs::begins_at(ptr::bytes(s.addr(), len), n, lead_of(st, locale)) {
+                s.add(n).write(b' ');
+            }
+            n
+        }
+    };
+    mbs::fill(&mut GuestBytes(s), n, c);
 }
 
 /// `_mbsset`, `_mbsnset` and `_mbsnbset` (Learn): the string's bytes
@@ -810,9 +846,7 @@ pub fn set(st: impl Crt, s: GuestPtr<u8>, c: u32, count: Count, locale: LocalePt
     if s.is_null() {
         return invalid::fail_in(st, GuestPtr::null());
     }
-    let c = fill_char(st, c, locale);
-    let n = fill_len(st, s, strlen(s), count, locale);
-    mbs::fill(&mut GuestBytes(s), n, c);
+    fill(st, s, strlen(s), fill_char(st, c, locale), count, locale);
     s
 }
 
@@ -832,17 +866,34 @@ pub fn mbsnbset_in(st: impl Crt, s: GuestPtr<u8>, c: u32, count: usize, locale: 
     set(st, s, c, Count::Bytes(count), locale)
 }
 
-/// The `_s` fills: [`in_place_s`]'s checks, then the plain fill.
+/// The `_s` fills: [`in_place_s`]'s checks, then the plain fill. A character that the
+/// page has not empties the string, and one of two bytes that does not end with the filled
+/// part is written as far as it goes, `_mbsset_s`'s last byte 0: both `EILSEQ` (native
+/// run C16).
 pub fn set_s(st: impl Crt, s: GuestPtr<u8>, size: usize, c: u32, count: Count, locale: LocalePtr) -> i32 {
-    match in_place_s(st, s, size) {
-        Ok(len) => {
-            let c = fill_char(st, c, locale);
-            let n = fill_len(st, s, len, count, locale);
-            mbs::fill(&mut GuestBytes(s), n, c);
-            0
-        }
-        Err(e) => e,
+    let len = match in_place_s(st, s, size) {
+        Ok(len) => len,
+        Err(e) => return e,
+    };
+    let Some(c) = fill_char_s(st, c, locale) else {
+        s.write(0);
+        errno::set_in(st, EILSEQ);
+        return EILSEQ;
+    };
+    fill(st, s, len, c, count, locale);
+    let cut = match count {
+        Count::All => len % 2 != 0,
+        Count::Bytes(n) => len.min(n) % 2 != 0,
+        Count::Chars(n) => len % 2 != 0 && n > len / 2,
+    };
+    if c <= 0xff || !cut {
+        return 0;
     }
+    if matches!(count, Count::All) {
+        s.add(len - 1).write(0);
+    }
+    errno::set_in(st, EILSEQ);
+    EILSEQ
 }
 
 pub fn mbsset_s_in(st: impl Crt, s: GuestPtr<u8>, size: usize, c: u32, locale: LocalePtr) -> i32 {

@@ -1833,6 +1833,10 @@ pub fn close_child_stream(st: impl Streams, file: FilePtr) -> Option<Handle> {
 pub trait TextUnit: Unit {
     /// Append `text`: whether the stream took it.
     fn put<S: Streams>(s: &Stream<S>, text: &[Self]) -> bool;
+    /// What is written to `s` for `c`, a unit of an argument.
+    fn converted<S: Streams>(_s: &Stream<S>, c: Self) -> Self {
+        c
+    }
 }
 
 impl TextUnit for u8 {
@@ -1857,6 +1861,12 @@ impl TextUnit for u16 {
             }
         }
     }
+
+    /// ucrtbase writes `?` for a character that a text stream's locale has not, and
+    /// `errno` stays (native run C16): only one of the format ends the output.
+    fn converted<S: Streams>(s: &Stream<S>, c: u16) -> u16 {
+        if S::LEGACY_TEXT || c < 0x80 || !s.text() || locale::has_character(s.st, c) { c } else { b'?'.into() }
+    }
 }
 
 /// Output to a stream that the thread holds.
@@ -1869,6 +1879,9 @@ struct StreamOut<'a, S> {
 impl<S: Streams, U: TextUnit> Out<U> for StreamOut<'_, S> {
     fn put(&mut self, text: &[U]) {
         self.failed = self.failed || !U::put(self.s, text);
+    }
+    fn converted(&mut self, c: U) -> U {
+        U::converted(self.s, c)
     }
 }
 

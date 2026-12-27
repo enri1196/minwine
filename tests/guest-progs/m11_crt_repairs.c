@@ -305,8 +305,8 @@ static DWORD __stdcall in_a_dll(void *unused) {
     (void)unused;
     __UINTPTR_TYPE__ cookie = 0;
     module = LoadLibraryA("ntdll.dll");
-    F(long, LdrLockLoaderLock, (DWORD, DWORD *, size_t *));
-    F(long, LdrUnlockLoaderLock, (DWORD, size_t));
+    long(__stdcall *LdrLockLoaderLock)(DWORD, DWORD *, size_t *) = find("LdrLockLoaderLock");
+    long(__stdcall *LdrUnlockLoaderLock)(DWORD, size_t) = find("LdrUnlockLoaderLock");
     LdrLockLoaderLock(0, 0, &cookie);
     SetEvent(loader_);
     Sleep(300);
@@ -551,6 +551,166 @@ static void other_characters(void) {
     _setmbcp(0);
 }
 
+// ------------------------------------------------------------ what C16 answered
+
+static int print_s(char *out, const char *format, ...) {
+    F(int, __stdio_common_vsprintf_s, (unsigned long long, char *, size_t, const char *, void *, __builtin_va_list));
+    __builtin_va_list va;
+    __builtin_va_start(va, format);
+    int n = __stdio_common_vsprintf_s(0, out, 16, format, 0, va);
+    __builtin_va_end(va);
+    return n;
+}
+
+static int print_wide(void *f, const WCHAR *format, ...) {
+    F(int, __stdio_common_vfwprintf, (unsigned long long, void *, const WCHAR *, void *, __builtin_va_list));
+    __builtin_va_list va;
+    __builtin_va_start(va, format);
+    int n = __stdio_common_vfwprintf(0, f, format, 0, va);
+    __builtin_va_end(va);
+    return n;
+}
+
+static int scan_wide(const WCHAR *in, const WCHAR *format, ...) {
+    F(int, __stdio_common_vswscanf, (unsigned long long, const WCHAR *, size_t, const WCHAR *, void *, __builtin_va_list));
+    __builtin_va_list va;
+    __builtin_va_start(va, format);
+    int n = __stdio_common_vswscanf(0, in, (size_t)-1, format, 0, va);
+    __builtin_va_end(va);
+    return n;
+}
+
+static void fill(char *b) {
+    for (int i = 0; i < 16; i++)
+        b[i] = '#';
+}
+
+static void missing_characters(void) {
+    F(const char *, setlocale, (int, const char *));
+    F(void *, fopen, (const char *, const char *));
+    F(int, fclose, (void *));
+    static const WCHAR text[] = {'x', 0x20AC, 'y', 0};
+    static const WCHAR one[] = {'<', '%', 'l', 'c', '>', 0}, all[] = {'<', '%', 'l', 's', '>', 0}, plain[] = {'<', 0x20AC, '>', 0};
+    char b[16];
+    fill(b);
+    seed();
+    check("%5lc is left out whole", print(b, "<%5lc>", 0x20AC) == 2 && left(42, 77, 0) && is(b, "<>", 3));
+    fill(b);
+    seed();
+    check("%5ls writes what comes before", print(b, "<%5ls>", text) == -1 && left(42, 77, 0) && is(b, "<  x\0#", 6));
+    fill(b);
+    seed();
+    check("%.1ls looks no further", print(b, "<%.1ls>", text) == 3 && left(77, 77, 0) && is(b, "<x>", 4));
+    fill(b);
+    check("the same in an _s function", print_s(b, "<%5ls>", text) == -1 && is(b, "\0  x\0#", 6));
+    void *f = fopen(file, "w");
+    seed();
+    check("%lc to a stream is a question mark", print_wide(f, one, 0x20AC) == 3 && left(77, 77, 0));
+    check("%ls to a stream", print_wide(f, all, text) == 5 && left(77, 77, 0));
+    check("such a character in the format", print_wide(f, plain) == -1 && left(42, 77, 0));
+    fclose(f);
+    check("the file has them", holds("<?><x?y><", 9));
+
+    static const WCHAR narrow_one[] = {'%', 'h', 'c', 0}, narrow_all[] = {'%', 'h', 's', 0};
+    fill(b);
+    seed();
+    check("a scan for %hc", scan_wide(text + 1, narrow_one, b) == 1 && left(42, 77, 0) && b[0] == 0);
+    fill(b);
+    seed();
+    check("a scan for %hs", scan_wide(text, narrow_all, b) == 1 && left(42, 77, 0) && is(b, "xy", 3));
+    setlocale(0, ".1252");
+    static const WCHAR other[] = {0x0436, 'z', 0};
+    WCHAR wide[4] = {0};
+    fill(b);
+    seed();
+    check("a scan for %hc in 1252", scan_wide(other, narrow_one, b) == 1 && left(42, 77, 0) && b[0] == '?');
+    seed();
+    check("a scan for %ls in 1252", scan("\x80z", (size_t)-1, "%ls", wide, 4u) == 1 && wide[0] == 0xFF80 && wide[1] == 'z');
+    setlocale(0, "C");
+}
+
+static void one_character(void) {
+    F(const char *, setlocale, (int, const char *));
+    F(int, wctomb, (char *, WCHAR));
+    F(int, wctomb_s, (int *, char *, size_t, WCHAR));
+    F(int, wcrtomb_s, (size_t *, char *, size_t, WCHAR, void *));
+    F(int, wctob, (WCHAR));
+    F(WCHAR, btowc, (int));
+    F(int, mbtowc, (WCHAR *, const char *, size_t));
+    char b[16];
+    int n = 0;
+    size_t m = 0;
+    fill(b);
+    seed();
+    check("wctomb in C", wctomb(b, 0x20AC) == -1 && left(42, 77, 0) && b[0] == 0 && b[1] == '#');
+    fill(b);
+    check("wctomb_s in C", wctomb_s(&n, b, 3, 0x20AC) == 42 && n == -1 && is(b, "\0\0\0#", 4));
+    check("btowc takes a char", btowc(256) == 0 && btowc(0x161) == 'a');
+    setlocale(0, ".1252");
+    fill(b);
+    check("wctomb in 1252", wctomb(b, 0x0436) == -1 && b[0] == '?' && b[1] == '#');
+    fill(b);
+    check("wctomb_s in 1252", wctomb_s(&n, b, 3, 0x0436) == 42 && n == -1 && b[0] == '?' && b[1] == '#');
+    fill(b);
+    check("wcrtomb_s in 1252", wcrtomb_s(&m, b, 3, 0x0436, 0) == 42 && m == (size_t)-1 && b[0] == '?' && b[1] == '#');
+    fill(b);
+    seed();
+    check("wctomb_s without room in 1252", wctomb_s(&n, b, 0, 0x20AC) == 0 && n == 1 && b[0] == '#' && left(77, 77, 0));
+    check("wcrtomb_s without room in 1252", wcrtomb_s(&m, b, 0, 0x20AC, 0) == 0 && m == 1 && b[0] == '#' && left(77, 77, 0));
+    setlocale(0, ".UTF-8");
+    seed();
+    check("wctob of a character of three bytes", wctob(0x20AC) == -1 && left(77, 77, 0));
+    check("btowc of a lead byte", btowc(0xE4) == 0xFFFF && left(77, 77, 0));
+    check("mbtowc of a lead byte", mbtowc(0, "\xe4", 1) == -1 && left(77, 77, 0));
+    check("btowc of a byte that begins none", btowc(0x80) == 0xFFFF && left(42, 77, 0));
+    setlocale(0, "C");
+}
+
+static void names_and_texts(void) {
+    F(int, getenv_s, (size_t *, char *, size_t, const char *));
+    F(int, _strerror_s, (char *, size_t, const char *));
+    F(char *, _strerror, (const char *));
+    char b[32];
+    size_t n = 9;
+    fill(b);
+    seed();
+    check("getenv_s without a name", getenv_s(&n, b, 8, 0) == 0 && n == 0 && b[0] == 0 && left(77, 77, 0));
+    fill(b);
+    n = 9;
+    check("getenv_s without room", getenv_s(&n, b, 0, "PATH") == 22 && n == 0 && b[0] == '#' && left(22, 77, 1));
+    F(int *, _errno, (void));
+    *_errno() = 2;
+    check("_strerror of an empty text", is(_strerror(""), "No such file or directory\n", 27));
+    check("_strerror_s of an empty text", _strerror_s(b, 32, "") == 0 && is(b, "No such file or directory", 26));
+    check("_strerror_s in six", _strerror_s(b, 6, "a") == 0 && is(b, "a: No", 6));
+}
+
+static void multibyte_fills(void) {
+    F(int, _setmbcp, (int));
+    F(unsigned char *, _mbschr, (const unsigned char *, unsigned));
+    F(unsigned char *, _mbsrchr, (const unsigned char *, unsigned));
+    F(unsigned char *, _mbsset, (unsigned char *, unsigned));
+    F(unsigned char *, _mbsnset, (unsigned char *, unsigned, size_t));
+    F(int, _mbsset_s, (unsigned char *, size_t, unsigned));
+    unsigned char b[] = "a\x81\\b\\";
+    seed();
+    check("_mbschr goes by the low byte", _mbschr(b, 0x15C) == b + 2 && _mbsrchr(b, 0x815C) == b + 4);
+    check("_mbsset goes by the low byte", _mbsset(b, 0x82A0) && is((char *)b, "\xa0\xa0\xa0\xa0\xa0", 6) && left(77, 77, 0));
+    _setmbcp(932);
+    unsigned char c[] = "a\x81\\b\x81\\\\";
+    check("_mbsnset counts new characters", _mbsnset(c, 0x82A0, 2) && is((char *)c, "\x82\xa0\x82\xa0\x81\\\\", 8));
+    unsigned char d[] = "a\x81\\b";
+    check("_mbsnset cuts an old one", _mbsnset(d, '*', 2) && is((char *)d, "** b", 5));
+    seed();
+    check("_mbsset with a lead byte that is none", _mbsset(d, 0x15C) && is((char *)d, "\1\\\1\\", 5) && left(77, 77, 0));
+    check("_mbsset with a second byte 0", _mbsset(d, 0x8100) && is((char *)d, "    ", 5) && left(22, 77, 0));
+    seed();
+    check("_mbsset_s with no character", _mbsset_s(d, 5, 0x15C) == 42 && d[0] == 0 && d[1] == ' ' && left(42, 77, 0));
+    unsigned char e[] = "abc";
+    check("_mbsset_s in three", _mbsset_s(e, 4, 0x82A0) == 42 && is((char *)e, "\x82\xa0\0", 4) && left(42, 77, 0));
+    _setmbcp(0);
+}
+
 /// Without standard handles: what is wrong, as the exit code.
 static void no_handles(void) {
     F(int, _open, (const char *, int, int));
@@ -609,6 +769,10 @@ void entry(void) {
     closed_behind();
     conventions();
     other_characters();
+    missing_characters();
+    one_character();
+    names_and_texts();
+    multibyte_fills();
     make("abc", 3);
     DWORD code = child('n');
     say("without standard handles it ends with "), number(code), say("\n");
@@ -618,7 +782,9 @@ void entry(void) {
     code = child('s');
     // Which of the two ends the process then is a race.
     check("_exit of another thread waits for exit", (code == 5 || code == 9) && holds("c(!)a", 5));
-    check("exit beside a thread in a DllMain", child('l') == 5);
+    code = child('l');
+    say("beside a thread in a DllMain it ends with "), number(code), say("\n");
+    check("exit beside a thread in a DllMain", code == 5);
     DeleteFileA(file);
     say("wrong: "), number(wrong), say("\n");
     flush();

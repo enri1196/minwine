@@ -477,8 +477,12 @@ static void last_twins(void) {
     OS("_o__ultow radix 37", OK(_o__ultow(1234, tw, 37)));
 }
 
-void entry(void) {
+void fifth_round(void) {
     static const PART parts[] = {to_streams, to_strings,  to_scan,     one_character, without_a_name, multibyte, error_texts,
                                  far_years,  same_locale, short_texts, shorter_text,  first_use,      last_twins};
     in_children(parts, 13, 11);
 }
+
+#ifndef SIXTH_ROUND
+void entry(void) { fifth_round(); }
+#endif

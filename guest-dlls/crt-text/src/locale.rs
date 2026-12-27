@@ -7,7 +7,7 @@ use crt::abi::{LocaleObject, MbState};
 use crt::locale::{Locale, State};
 use crt::secure::{EILSEQ, EINVAL, ERANGE, Pending, STRUNCATE, Step, utf8_step};
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, start_of};
 
 use crate::unit::{Unit, answer, length_within, put};
 use crate::{Crt, errno};
@@ -109,11 +109,36 @@ pub fn wide_to_mb_at(ctype: Locale, c: u32) -> Option<([u8; 4], usize)> {
     }
 }
 
+/// Whether the `LC_CTYPE` locale of `st` has a byte for `c`; in UTF-8, where only half a
+/// surrogate pair has none, always.
+pub fn has_character(st: impl Crt, c: u16) -> bool {
+    let ctype = state_in(st).get(2);
+    ctype == Locale::Utf8 || wide_to_mb_at(ctype, c.into()).is_some()
+}
+
+/// The byte that Windows' converter of one character leaves for one that `ctype` has not
+/// (native run C16).
+pub fn substitute(ctype: Locale) -> Option<u8> {
+    match ctype {
+        Locale::C => Some(0),
+        Locale::Ansi | Locale::Oem => Some(b'?'),
+        Locale::Utf8 => None,
+    }
+}
+
+/// Why there is no character.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum NoCharacter {
+    /// The text ends inside it.
+    Cut,
+    Invalid,
+}
+
 /// The character at `src`, at most `max` bytes, in the `LC_CTYPE` locale
-/// `ctype`: its UTF-16 units and bytes, or `None` if it is invalid there.
-pub fn read_character(ctype: Locale, src: GuestPtr<u8>, max: usize) -> Option<([u16; 2], usize, usize)> {
+/// `ctype`: its UTF-16 units and bytes.
+pub fn read_character(ctype: Locale, src: GuestPtr<u8>, max: usize) -> Result<([u16; 2], usize, usize), NoCharacter> {
     if max == 0 {
-        return None;
+        return Err(NoCharacter::Invalid);
     }
     let mut bytes = [0; 4];
     bytes[0] = src.read();
@@ -123,35 +148,41 @@ pub fn read_character(ctype: Locale, src: GuestPtr<u8>, max: usize) -> Option<([
             0xc2..=0xdf => 2,
             0xe0..=0xef => 3,
             0xf0..=0xf4 => 4,
-            _ => return None,
+            _ => return Err(NoCharacter::Invalid),
         }
     } else {
         1
     };
     if max < n {
-        return None;
+        return Err(NoCharacter::Cut);
     }
     for (i, byte) in bytes.iter_mut().enumerate().take(n).skip(1) {
         *byte = src.add(i).read();
         if *byte == 0 {
-            return None;
+            return Err(NoCharacter::Cut);
         }
     }
-    mb_to_wide_at(ctype, &bytes[..n])
+    mb_to_wide_at(ctype, &bytes[..n]).ok_or(NoCharacter::Invalid)
 }
 
 pub fn mbtowc_in(st: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usize) -> i32 {
     mbtowc_l_in(st, out, src, max, LocalePtr::null())
 }
 
-/// msvcrt's gives 0 for no bytes, without an error (r1, D1402).
+/// msvcrt's gives 0 for no bytes, without an error (r1, D1402). A character that the text
+/// cuts is -1 without `EILSEQ` (native run C16).
 pub fn mbtowc_l_in<S: Crt>(st: S, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usize, locale: LocalePtr) -> i32 {
     if src.is_null() || S::LEGACY_TEXT && max == 0 {
         return 0;
     }
-    let Some((units, count, bytes)) = read_character(ctype_of(st, locale), src, max) else {
-        errno::set_in(st, errno::EILSEQ);
-        return -1;
+    let (units, count, bytes) = match read_character(ctype_of(st, locale), src, max) {
+        Ok(character) => character,
+        Err(why) => {
+            if why == NoCharacter::Invalid {
+                errno::set_in(st, errno::EILSEQ);
+            }
+            return -1;
+        }
     };
     answer(out, if count == 1 { units[0] } else { 0xfffd });
     if units[0] == 0 { 0 } else { bytes as i32 }
@@ -161,11 +192,16 @@ pub fn wctomb_in(st: impl Crt, out: GuestPtr<u8>, unit: u16) -> i32 {
     wctomb_l_in(st, out, unit, LocalePtr::null())
 }
 
+/// A character that the locale has not leaves its [`substitute`].
 pub fn wctomb_l_in(st: impl Crt, out: GuestPtr<u8>, unit: u16, locale: LocalePtr) -> i32 {
     if out.is_null() {
         return 0;
     }
-    let Some((b, n)) = wide_to_mb_at(ctype_of(st, locale), u32::from(unit)) else {
+    let ctype = ctype_of(st, locale);
+    let Some((b, n)) = wide_to_mb_at(ctype, u32::from(unit)) else {
+        if let Some(byte) = substitute(ctype) {
+            out.write(byte);
+        }
         errno::set_in(st, errno::EILSEQ);
         return -1;
     };
@@ -190,7 +226,7 @@ pub fn mbstowcs_l_in<S: Crt>(st: S, out: GuestPtr<u16>, src: GuestPtr<u8>, max: 
     }
     let (mut bytes, mut written) = (0, 0);
     while out.is_null() || written < max {
-        let Some((units, n, used)) = read_character(ctype, src.add(bytes), 4) else {
+        let Ok((units, n, used)) = read_character(ctype, src.add(bytes), 4) else {
             errno::set_in(st, errno::EILSEQ);
             return INVALID;
         };
@@ -273,7 +309,7 @@ pub fn mbstrlen_l_in(st: impl Crt, s: GuestPtr<u8>, locale: LocalePtr) -> usize 
 pub fn mb_characters(st: impl Crt, ctype: Locale, s: GuestPtr<u8>, max: usize) -> usize {
     let (mut n, mut at) = (0, 0);
     while at < max && s.add(at).read() != 0 {
-        let Some((_, _, used)) = read_character(ctype, s.add(at), (max - at).min(4)) else {
+        let Ok((_, _, used)) = read_character(ctype, s.add(at), (max - at).min(4)) else {
             errno::set_in(st, EILSEQ);
             return INVALID;
         };
@@ -529,7 +565,7 @@ pub fn mbstowcs_s_l_in(
         if !dst.is_null() && count != TRUNCATE && stored == count {
             break;
         }
-        let Some((units, n, used)) = read_character(ctype, src.add(bytes), 4) else {
+        let Ok((units, n, used)) = read_character(ctype, src.add(bytes), 4) else {
             return fail_s(st, ret, dst, size, EILSEQ);
         };
         if units[0] == 0 {
@@ -637,25 +673,33 @@ pub fn wcstombs_s_l_in(
     if truncated { STRUNCATE } else { 0 }
 }
 
+/// `btowc`: the character of `c` as a `char`, or `WEOF`, with `EILSEQ` for a byte that
+/// begins no character (native run C16).
 pub fn btowc_in(st: impl Crt, c: i32) -> u16 {
-    if !(0..=255).contains(&c) {
+    if c == -1 {
         return 0xffff;
     }
-    match mb_to_wide_in(st, &[c as u8]) {
-        Some((units, 1, 1)) => units[0],
-        _ => 0xffff,
+    match read_character(state_in(st).get(2), start_of(&[c as u8]), 1) {
+        Ok((units, ..)) => units[0],
+        Err(why) => {
+            if why == NoCharacter::Invalid {
+                errno::set_in(st, EILSEQ);
+            }
+            0xffff
+        }
     }
 }
 
 /// `wctob`: the byte as a signed `char`, or -1, with `EILSEQ` for a character the
-/// locale has not (native run C15; that one of several bytes sets it too is inferred).
+/// locale has not (native run C15), not for one of several bytes (C16).
 pub fn wctob_in(st: impl Crt, c: u16) -> i32 {
     if c == 0xffff {
         return -1;
     }
     match wide_to_mb_in(st, u32::from(c)) {
         Some((b, 1)) => i32::from(b[0] as i8),
-        _ => {
+        Some(_) => -1,
+        None => {
             errno::set_in(st, EILSEQ);
             -1
         }
@@ -789,9 +833,10 @@ pub fn wcsrtombs_s_in(
     if truncated { STRUNCATE } else { 0 }
 }
 
-/// A buffer of size 0 gets the one byte of a character that has one, as on
-/// Windows; without a buffer and a size the character is only measured (native
-/// run C4, D1461).
+/// A buffer of size 0 gets the one byte of a character that has one in "C", as on
+/// Windows, but nothing in a code page (native run C16); without a buffer and a size the
+/// character is only measured (native run C4, D1461). In UTF-8 Windows writes the
+/// character whole whatever the size is; here a buffer too small is an error.
 pub fn wcrtomb_s_in(
     st: impl Crt,
     ret: GuestPtr<usize>,
@@ -804,7 +849,11 @@ pub fn wcrtomb_s_in(
         return crate::invalid::fail_in(st, EINVAL);
     }
     store_pending(state_at(ps, &WCRTOMB_S_STATE[st.index()]), Pending::default());
-    let Some((b, k)) = wide_to_mb_in(st, u32::from(wc)).filter(|_| !(0xd800..=0xdfff).contains(&wc)) else {
+    let ctype = state_in(st).get(2);
+    let Some((b, k)) = wide_to_mb_at(ctype, u32::from(wc)) else {
+        if let Some(byte @ 1..) = substitute(ctype).filter(|_| size > 0) {
+            out.write(byte);
+        }
         answer(ret, INVALID);
         errno::set_in(st, EILSEQ);
         return EILSEQ;
@@ -813,7 +862,9 @@ pub fn wcrtomb_s_in(
         if k > size.max(1) {
             return crate::invalid::fail_in(st, EINVAL);
         }
-        put(out, &b[..k]);
+        if size > 0 || !matches!(ctype, Locale::Ansi | Locale::Oem) {
+            put(out, &b[..k]);
+        }
     }
     answer(ret, k);
     0
@@ -825,7 +876,10 @@ pub fn wctomb_s_in(st: impl Crt, ret: GuestPtr<i32>, out: GuestPtr<u8>, size: us
 
 /// A NULL buffer with a size asks whether the encoding has states: 0. Without a
 /// size the character is measured (native runs 52106714478 for msvcrt, D1418, and
-/// C4 for both, D1461; Learn has it the other way round).
+/// C4 for both, D1461; Learn has it the other way round), and so it is in a code page
+/// with a buffer of size 0. A character that the locale has not empties the whole buffer
+/// in "C" and leaves its [`substitute`] in a code page (native run C16). In UTF-8 Windows
+/// writes a character whole whatever the size is; here a buffer too small is an error.
 pub fn wctomb_s_l_in(
     st: impl Crt,
     ret: GuestPtr<i32>,
@@ -841,15 +895,18 @@ pub fn wctomb_s_l_in(
     if size > i32::MAX as usize {
         return crate::invalid::fail_in(st, EINVAL);
     }
-    let Some((b, k)) = wide_to_mb_at(ctype_of(st, locale), u32::from(wc)) else {
-        if size > 0 {
-            out.write(0);
+    let ctype = ctype_of(st, locale);
+    let Some((b, k)) = wide_to_mb_at(ctype, u32::from(wc)) else {
+        if ctype == Locale::C {
+            GuestSlice::new(out, size).fill(0);
+        } else if size > 0 {
+            out.write(substitute(ctype).unwrap_or(0));
         }
         answer(ret, -1);
         errno::set_in(st, EILSEQ);
         return EILSEQ;
     };
-    if !out.is_null() {
+    if !out.is_null() && (size > 0 || !matches!(ctype, Locale::Ansi | Locale::Oem)) {
         if k > size {
             answer(ret, -1);
             return crate::invalid::fail_with(st, ERANGE, ERANGE);

@@ -126,12 +126,13 @@ static void convert(void) {
 static void texts(void) {
     wchar_t w[64];
     char b[4] = "abc";
+    // Without a newline (native run C14 of the typing work).
     *p__errno() = 2;
     check("text.error", p___wcserror_s(w, 64, L"open"), 0);
-    text("text.error_text", units(w, (int)wcslen(w)), "open: No such file or directory\\000a");
+    text("text.error_text", units(w, (int)wcslen(w)), "open: No such file or directory");
     *p__errno() = 2;
     check("text.error_plain", p___wcserror_s(w, 64, NULL), 0);
-    text("text.error_plain_text", units(w, (int)wcslen(w)), "No such file or directory\\000a");
+    text("text.error_plain_text", units(w, (int)wcslen(w)), "No such file or directory");
     invalid = 0;
     check("text.error_null", p___wcserror_s(NULL, 64, NULL), 22);
     check("text.error_null_handler", invalid, 1);

@@ -78,6 +78,12 @@ pub trait Scan {
     fn mb_to_wide(&self, bytes: &[u8]) -> Option<(u16, usize)> {
         bytes.first().map(|&b| (u16::from(b), 1))
     }
+    /// The code page has none for a character of a narrow field: the byte that stays at
+    /// its place, where the next character goes, as in the C runtimes, which set `EILSEQ`
+    /// and go on (native run C16). `None` ends the field before it.
+    fn substitute(&self) -> Option<u8> {
+        None
+    }
     /// A secure buffer was too small, which the C runtimes report.
     fn no_room(&mut self) {}
     /// UTF-16 unit `c` in the code page, or `None`.
@@ -489,7 +495,16 @@ impl<S: Scan> State<'_, S> {
             if !self.takes(conv, &set, u) {
                 break;
             }
-            let (units, n, used) = self.char_at(self.i, wide).ok_or(Stop::Matching)?;
+            let Some((units, n, used)) = self.char_at(self.i, wide) else {
+                let byte = self.s.substitute().filter(|_| !wide).ok_or(Stop::Matching)?;
+                if !suppress && (stored as usize) < cap {
+                    self.s.store(dst + stored, byte.into(), 1);
+                }
+                self.i += 1;
+                chars += 1;
+                self.s.commit(self.i);
+                continue;
+            };
             if !S::NTDLL && cap - (stored as usize) < n + usize::from(terminated) {
                 if cap != 0 || S::MSVCRT {
                     self.i += used;
@@ -509,7 +524,8 @@ impl<S: Scan> State<'_, S> {
             chars += 1;
             self.s.commit(self.i);
         }
-        if chars == 0 {
+        // msvcrt goes by what is stored (native run C16).
+        if chars == 0 || S::MSVCRT && !suppress && stored == 0 {
             return Err(Stop::Matching);
         }
         if !suppress && terminated {

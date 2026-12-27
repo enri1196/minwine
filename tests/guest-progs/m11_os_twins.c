@@ -1633,7 +1633,8 @@ static void environment(void) {
     // Native run C10 (docs/m11-evidence/typed/C10/): ERANGE only as the result,
     // and no handler for a text without a name or a '='.
     OS_ERR(getenv_s.small, OS_ERRNO, 0, 0, O(GetenvS, getenv_s)(&n, small, sizeof small, "MWOSE"));
-    OS_ERR(_wgetenv_s, EINVAL, 1, 0, O(WgetenvS, _wgetenv_s)(&n, wbuf, 8, NULL));
+    // Native run C16: a NULL name is only one that is not found.
+    OS_ERR(_wgetenv_s, OS_ERRNO, 0, 0, O(WgetenvS, _wgetenv_s)(&n, wbuf, 8, NULL));
     OS_ERR(_dupenv_s, EINVAL, 1, 0, O(DupenvS, _dupenv_s)(NULL, &n, "MWOSE"));
     OS_ERR(_wdupenv_s, EINVAL, 1, 0, O(WdupenvS, _wdupenv_s)(&wdup, &n, NULL));
     OS_ERR(_putenv, EINVAL, 1, 0, op(NULL));
@@ -2060,7 +2061,7 @@ static void mbcs(void) {
     // character; the plain functions, single-byte, do not.
     const unsigned char *d = U8("\x81\x5c" "a\\");
     check("os-mbcs", "_mbschr", O(MbsChr, _mbschr)(d, '\\') == d + 3 && P(MbsChr, _mbschr)(d, '\\') == d + 1);
-    check("os-mbcs", "_mbsrchr", O(MbsChr, _mbsrchr)(d, 0x815c) == d && P(MbsChr, _mbsrchr)(d, 0x815c) == NULL);
+    check("os-mbcs", "_mbsrchr", O(MbsChr, _mbsrchr)(d, 0x815c) == d && P(MbsChr, _mbsrchr)(d, 0x815c) == d + 3); // the low byte, native run C16
     check("os-mbcs", "_mbsinc", O(MbsInc, _mbsinc)(d) == d + 2 && P(MbsInc, _mbsinc)(d) == d + 1);
     check("os-mbcs", "_mbscspn", O(MbsSpn, _mbscspn)(d, U8("\\")) == 3 && P(MbsSpn, _mbscspn)(d, U8("\\")) == 1);
     check("os-mbcs", "_mbspbrk", O(MbsPbrk, _mbspbrk)(d, U8("\\")) == d + 3 && P(MbsPbrk, _mbspbrk)(d, U8("\\")) == d + 1);
@@ -2379,8 +2380,9 @@ static void printfs(void) {
         psl(LC_ALL, "en-US");
         r = pr_wf("__stdio_common_vfwprintf", f, L"%lc", 0x20AC);
         check("os-printf", "vfwprintf.app-1252", r == 1 && holds(f, "\x80"));
-        OS_ERR(__stdio_common_vfwprintf.eilseq, EILSEQ, 0, 0, r = pr_wf("_o___stdio_common_vfwprintf", f, L"%lc", 0x20AC));
-        check("os-printf", "vfwprintf.os-c", r == -1 && holds(f, ""));
+        // Native run C16: '?' for a character of an argument, without an error.
+        OS_ERR(__stdio_common_vfwprintf.eilseq, OS_ERRNO, 0, 0, r = pr_wf("_o___stdio_common_vfwprintf", f, L"%lc", 0x20AC));
+        check("os-printf", "vfwprintf.os-c", r == 1 && holds(f, "?"));
         psl(LC_ALL, "C");
 
         // scanf, both in "C".
@@ -2416,10 +2418,11 @@ static void printfs(void) {
                                                   c == pc && i == 42 && c == 'x');
         check("ok", "__stdio_common_vswscanf", sc_ws("_o___stdio_common_vswscanf", L"42 x", L"%d %lc", &i, &wc) == 2 &&
                                                    i == 42 && wc == L'x');
-        // Inferred (D890): %lc widens in the calling state's code page.
+        // Native runs C15 and C16: %lc stores the byte as a signed char, in either
+        // state's locale.
         psl(LC_ALL, "en-US");
-        check("os-scanf", "lc", sc_s("__stdio_common_vsscanf", "\x80", "%lc", &wc) == 1 && wc == 0x20AC &&
-                                    sc_s("_o___stdio_common_vsscanf", "\x80", "%lc", &wc) == 1 && wc == 0x80);
+        check("os-scanf", "lc", sc_s("__stdio_common_vsscanf", "\x80", "%lc", &wc) == 1 && wc == 0xFF80 &&
+                                    sc_s("_o___stdio_common_vsscanf", "\x80", "%lc", &wc) == 1 && wc == 0xFF80);
         psl(LC_ALL, "C");
         OS_ERR(__stdio_common_vsscanf, EINVAL, 1, 0, sc_s("_o___stdio_common_vsscanf", "1", NULL));
         APP_ERR(__stdio_common_vsscanf, EINVAL, 1, sc_s("__stdio_common_vsscanf", "1", NULL));
@@ -3979,8 +3982,9 @@ static void slice3_group3(void) {
     check("os-errno", "_strerror", !strcmp(os, "g3: No such file or directory\n") && !strcmp(ps, "g3: Permission denied\n"));
     check("os-state", "_strerror.buffer", ps != os);
     char eb[128];
+    // Native run C14: without a newline.
     check("os-errno", "_strerror_s", O(G3StrerrorS, _strerror_s)(eb, sizeof eb, NULL) == 0 &&
-                                         !strcmp(eb, "No such file or directory\n"));
+                                         !strcmp(eb, "No such file or directory"));
     wchar_t *pw = P(G3WcserrorP, __wcserror)(L"g3"), *ow = O(G3WcserrorP, __wcserror)(L"g3");
     check("os-errno", "__wcserror", !wcscmp(ow, L"g3: No such file or directory\n") && !wcscmp(pw, L"g3: Permission denied\n"));
     check("os-state", "__wcserror.buffer", pw != ow);
@@ -4125,7 +4129,8 @@ static void slice3_group3(void) {
     check("os-locale", "_wsetlocale", pl != ol && !wcscmp(pl, L"C") && !wcscmp(ol, L"English_United States.1252"));
     check("os-locale", "___lc_collate_cp_func", O(G3Cp, ___lc_collate_cp_func)() == 1252 && P(G3Cp, ___lc_collate_cp_func)() == 0);
     check("os-locale", "btowc", O(G3Btowc, btowc)(0x80) == 0x20AC && P(G3Btowc, btowc)(0x80) == 0x80);
-    check("os-locale", "wctob", O(G3Wctob, wctob)(0x20AC) == 0x80 && P(G3Wctob, wctob)(0x20AC) == EOF);
+    check("os-locale", "wctob", O(G3Wctob, wctob)(0x20AC) == -0x80 && // a signed char, C15
+                                        P(G3Wctob, wctob)(0x20AC) == EOF);
     check("os-locale", "mblen", O(G3Mblen, mblen)("\x80", 1) == 1 && P(G3Mblen, mblen)("\x80", 1) == 1);
     wcscpy(u1, L"A\xc4");
     wcscpy(u2, L"A\xc4");
@@ -4147,10 +4152,10 @@ static void slice3_group3(void) {
     OS_ERR(wctomb_s.eilseq, EILSEQ, 0, 0, O(G3WctombS, wctomb_s)(&ir, mb, sizeof mb, 0x3042));
     OS_ERR(wcrtomb_s.eilseq, EILSEQ, 0, 0, O(G3WcrtombS, wcrtomb_s)(&n, mb, sizeof mb, 0x3042, NULL));
     APP_ERR(wctomb_s.eilseq, EILSEQ, 0, P(G3WctombS, wctomb_s)(&ir, mb, sizeof mb, 0x20AC));
-    // Native run C10: a NULL buffer with a size is no error, a buffer without
-    // room is one.
+    // Native run C10: a NULL buffer with a size is no error. C16: in a code page a
+    // buffer without a size is none either, and nothing is written.
     OS_ERR(wctomb_s.null, OS_ERRNO, 0, 0, O(G3WctombS, wctomb_s)(&ir, NULL, 4, L'a'));
-    OS_ERR(wctomb_s, ERANGE, 1, 0, O(G3WctombS, wctomb_s)(&ir, mb, 0, L'a'));
+    OS_ERR(wctomb_s, OS_ERRNO, 0, 0, O(G3WctombS, wctomb_s)(&ir, mb, 0, L'a'));
     OS_ERR(wcsrtombs_s, EINVAL, 1, 0, O(G3WcsrtombsS, wcsrtombs_s)(&n, mb, sizeof mb, NULL, 1, NULL));
     OS_ERR(mbsrtowcs_s, EINVAL, 1, 0, O(G3MbsrtowcsS, mbsrtowcs_s)(&n, u1, 8, NULL, 1, NULL));
     OS_ERR(_wsetlocale, EINVAL, 1, 0, ows(9, NULL));
@@ -4442,7 +4447,7 @@ static void slice3_group4(void) {
     OS_ERR(_mbstowcs_s_l, EINVAL, 1, 0, O(G4MbstowcsSL, _mbstowcs_s_l)(&n, wb, 8, NULL, 1, c));
     OS_ERR(_wcstombs_s_l, EINVAL, 1, 0, O(G4WcstombsSL, _wcstombs_s_l)(&n, mb, 8, NULL, 1, ansi));
     OS_ERR(_wctomb_s_l.null, OS_ERRNO, 0, 0, O(G4WctombSL, _wctomb_s_l)(&r, NULL, 4, L'a', ansi));
-    OS_ERR(_wctomb_s_l, ERANGE, 1, 0, O(G4WctombSL, _wctomb_s_l)(&r, mb, 0, L'a', ansi));
+    OS_ERR(_wctomb_s_l, OS_ERRNO, 0, 0, O(G4WctombSL, _wctomb_s_l)(&r, mb, 0, L'a', ansi));
     OS_ERR(_wcstombs_s_l.eilseq, EILSEQ, 0, 0, O(G4WcstombsSL, _wcstombs_s_l)(&n, mb, 8, L"\x3042", 1, NULL));
     APP_ERR(_mbstowcs_l, EINVAL, 1, P(G4MbstowcsL, _mbstowcs_l)(wb, NULL, 8, ansi));
 
@@ -4649,10 +4654,12 @@ static void slice3_group5(void) {
     unsigned char e1[4] = "x";
     int copied = 0;
     OS_ERR(_mbccpy_s.eilseq, EILSEQ, 0, 0, O(G5CcpyS, _mbccpy_s)(e1, 4, &copied, U8("\x82")));
-    // A lone lead byte is no character of 932: a space and EINVAL, no
-    // handler (Learn "_mbsnbset", inferred for _mbsset).
+    // A lone lead byte of 932 fills like any other (native runs C15 and C16); two
+    // spaces and EINVAL, without a handler, are for a second byte 0.
     unsigned char f1[4] = "ab";
-    OS_ERR(_mbsset.invalid, EINVAL, 0, 0, O(G5Set, _mbsset)(f1, 0x81));
+    OS_ERR(_mbsset.lead, OS_ERRNO, 0, 0, O(G5Set, _mbsset)(f1, 0x81));
+    check("os-mbcs", "_mbsset.lead", !strcmp((char *)f1, "\x81\x81"));
+    OS_ERR(_mbsset.invalid, EINVAL, 0, 0, O(G5Set, _mbsset)(f1, 0x8100));
     check("os-mbcs", "_mbsset.invalid", !strcmp((char *)f1, "  "));
     check("os-state", "g5.os-restored", os(0) == 0 && og() == 0 && !(ot()[1 + 0x81] & _M1));
 

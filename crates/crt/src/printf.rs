@@ -50,6 +50,10 @@ impl Unit for u16 {
 pub trait Env {
     /// The caller is 32-bit code: 4-byte slots, pointers and `size_t`.
     const X86: bool = false;
+    /// In narrow output the width and the precision of a wide string count its UTF-16
+    /// units and not the bytes they become, and it is written up to a character that the
+    /// code page has not: both C runtimes (native run C16).
+    const COUNTS_UNITS: bool = false;
     /// The next slot of the `va_list`, zero-extended.
     fn arg(&mut self) -> u64;
     /// The next 8-byte argument: two slots on x86.
@@ -67,9 +71,9 @@ pub trait Env {
     fn mb_to_wide(&self, bytes: &[u8]) -> Option<([u16; 2], usize, usize)>;
     /// Code point `c` in the locale's code page, or `None`.
     fn wide_to_mb(&self, c: u32) -> Option<([u8; 4], usize)>;
-    /// The code page has none for the character of a `%lc`: whether it is only left
-    /// out, as in the C runtimes, which set `EILSEQ` and go on (native runs r1 and
-    /// C15), or [`Error::Encoding`].
+    /// The code page has none for the character of a `%lc`: whether the conversion is
+    /// only left out, as in the C runtimes, which set `EILSEQ` and go on (native runs
+    /// r1, C15 and C16), or [`Error::Encoding`].
     fn left_out(&self) -> bool {
         false
     }
@@ -81,6 +85,10 @@ pub trait Env {
 /// Where the units go.
 pub trait Out<C: Unit> {
     fn put(&mut self, s: &[C]);
+    /// What is written for `c`, a unit of an argument and not of the format.
+    fn converted(&mut self, c: C) -> C {
+        c
+    }
 }
 
 /// The options word and the rounding resolved from it.
@@ -142,6 +150,14 @@ impl<C: Unit, O: Out<C>> W<'_, C, O> {
         self.buf[self.n] = c;
         self.n += 1;
         self.count += 1;
+    }
+
+    /// The units of an argument.
+    fn text(&mut self, units: &[C]) {
+        for &c in units {
+            let c = self.out.converted(c);
+            self.unit(c);
+        }
     }
 
     fn ascii(&mut self, s: &[u8]) {
@@ -643,17 +659,10 @@ fn run<C: Unit, E: Env, O: Out<C>>(
                 let one = CharEnv { inner: env, value: v };
                 let src = Src { addr: 0, wide, counted: Some(1) };
                 let len = match walk::<C, _>(&one, src, usize::MAX, |_| {}) {
-                    Err(Error::Encoding) if env.left_out() => {
-                        if cfg.msvcrt {
-                            padded(w, flags, width, &[], 0, |_| Ok(()))?;
-                        }
-                        continue;
-                    }
+                    Err(Error::Encoding) if env.left_out() => continue,
                     len => len?,
                 };
-                padded(w, flags, width, &[], len, |w| {
-                    walk::<C, _>(&one, src, usize::MAX, |u| u.iter().for_each(|&x| w.unit(x))).map(|_| ())
-                })?;
+                padded(w, flags, width, &[], len, |w| walk::<C, _>(&one, src, usize::MAX, |u| w.text(u)).map(|_| ()))?;
             }
             b's' | b'S' | b'Z' => {
                 let addr = env.arg();
@@ -677,17 +686,25 @@ fn run<C: Unit, E: Env, O: Out<C>>(
                         w.ascii(&null[..n]);
                         Ok(())
                     })?;
+                } else if E::COUNTS_UNITS && wide && !C::WIDE {
+                    let ends = |i: usize| match src.counted {
+                        Some(end) => i >= end,
+                        None => env.unit(src.addr + 2 * i as u64) == 0,
+                    };
+                    let len = (0..limit).find(|&i| ends(i)).unwrap_or(limit);
+                    let src = Src { counted: Some(len), ..src };
+                    padded(w, flags, width, &[], len, |w| {
+                        walk::<C, _>(env, src, usize::MAX, |u| w.text(u)).map(|_| ())
+                    })?;
                 } else {
                     let len = match walk::<C, _>(env, src, limit, |_| {}) {
                         Err(Error::Encoding) if cfg.msvcrt => {
                             // What comes before the character is written.
-                            return walk::<C, _>(env, src, limit, |u| u.iter().for_each(|&x| w.unit(x))).map(|_| ());
+                            return walk::<C, _>(env, src, limit, |u| w.text(u)).map(|_| ());
                         }
                         len => len?,
                     };
-                    padded(w, flags, width, &[], len, |w| {
-                        walk::<C, _>(env, src, limit, |u| u.iter().for_each(|&x| w.unit(x))).map(|_| ())
-                    })?;
+                    padded(w, flags, width, &[], len, |w| walk::<C, _>(env, src, limit, |u| w.text(u)).map(|_| ()))?;
                 }
             }
             b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' => {
@@ -996,6 +1013,7 @@ mod tests {
     }
 
     impl Env for Mem {
+        const COUNTS_UNITS: bool = true;
         fn arg(&mut self) -> u64 {
             self.next += 1;
             self.args[self.next - 1]
@@ -1246,6 +1264,20 @@ mod tests {
         // Native run C15: UCRT's too; its `%ls` ends the call (D106).
         assert_eq!(run8("%lc!", &[A::I(0x436)], CFG), Ok("!".into()));
         assert_eq!(run8("%ls!", &[A::W("\u{436}")], CFG), Err(Error::Encoding));
+        // Native run C16: no padding of a character that is left out, a string's before
+        // what comes before the character, and nothing past the precision is looked at.
+        for cfg in [cfg, CFG] {
+            assert_eq!(run8("<%5lc>", &[A::I(0x436)], cfg), Ok("<>".into()));
+            assert_eq!(run8("<%-5lc>", &[A::I(0x436)], cfg), Ok("<>".into()));
+            assert_eq!(run8("<%.1ls>", &[A::W("x\u{436}y")], cfg), Ok("<x>".into()));
+            let mut m = Mem::new();
+            let f = m.str8("<%5ls>");
+            let s = m.str16("x\u{436}y");
+            m.args.push(s);
+            let mut out: Vec<u8> = Vec::new();
+            assert_eq!(format(f, &mut m, &mut out, &cfg), Err(Error::Encoding));
+            assert_eq!(out, b"<  x");
+        }
     }
 
     #[test]

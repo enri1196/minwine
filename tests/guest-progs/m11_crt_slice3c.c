@@ -143,7 +143,8 @@ static void test_strerror(void) {
     check(s && strcmp(s, "Permission denied\n") == 0, "_strerror NULL");
     char buf[128];
     errno = ENOENT;
-    LEARN_CHECK(_strerror_s(buf, sizeof buf, "x") == 0 && strcmp(buf, "x: No such file or directory\n") == 0,
+    // Without a newline (native run C14 of the typing work).
+    LEARN_CHECK(_strerror_s(buf, sizeof buf, "x") == 0 && strcmp(buf, "x: No such file or directory") == 0,
                 "_strerror_s");
     wchar_t *w = _wcserror(ENOENT);
     check(w && wcscmp(w, L"No such file or directory") == 0, "_wcserror");

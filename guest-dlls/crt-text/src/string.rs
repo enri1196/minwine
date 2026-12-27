@@ -594,11 +594,11 @@ impl ErrorText {
 }
 
 /// "prefix: message\n" (Learn "_strerror, _wcserror, ..."), or "message\n"
-/// for a NULL prefix, or the bare message when `newline` is false (the
-/// `_wcserror` forms).
+/// for a NULL or an empty prefix (native run C16), or the bare message when `newline` is
+/// false (the `_wcserror` forms).
 pub fn error_text<U: Unit>(prefix: GuestPtr<U>, e: i32, newline: bool) -> ErrorText {
     let mut out = ErrorText { units: [0; ERROR_TEXT], len: 0 };
-    if !prefix.is_null() {
+    if !prefix.is_null() && prefix.read() != U::NUL {
         for i in 0..PREFIX_MAX {
             let u = prefix.add(i).read();
             if u == U::NUL {
@@ -639,9 +639,12 @@ fn error_text_s<U: Unit>(st: impl Crt, buffer: GuestPtr<U>, size: usize, text: &
 
 /// `_strerror_s` and `__wcserror_s`: the text of the thread's `errno`, without a newline.
 /// The prefix is left out unless there is room for it, its colon and space, and five
-/// units more (native runs C14 and C15).
+/// units more (native runs C14 and C15). Windows' reckoning of that wraps below a size of
+/// 7, where the prefix is always taken (C16); one that does not fit then ends the program in
+/// ucrtbase, and here it is left out.
 pub fn error_prefixed_s_in<U: Unit>(st: impl Crt, buffer: GuestPtr<U>, size: usize, prefix: GuestPtr<U>) -> i32 {
-    let fits = !prefix.is_null() && (0..size.saturating_sub(7)).any(|i| prefix.add(i).read() == U::NUL);
+    let fits = !prefix.is_null()
+        && (0..size.saturating_sub(if size < 7 { 3 } else { 7 })).any(|i| prefix.add(i).read() == U::NUL);
     let prefix = if fits { prefix } else { GuestPtr::null() };
     error_text_s(st, buffer, size, &error_text(prefix, errno::get_in(st), false))
 }
