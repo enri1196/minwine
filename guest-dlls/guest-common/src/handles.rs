@@ -215,6 +215,11 @@ impl<O: Owner, const N: usize, H: Key> Locked<'_, O, N, H> {
         }
     }
 
+    /// The live objects, each to look at or to change (D1421).
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut O> {
+        self.slots.iter_mut().flatten()
+    }
+
     /// Take out the first object that `f` picks. Its handle is not live any
     /// more; drop it once the table is unlocked (D1352).
     pub fn take(&mut self, mut f: impl FnMut(&O) -> bool) -> Option<O> {
