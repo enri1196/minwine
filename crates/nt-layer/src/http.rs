@@ -555,8 +555,12 @@ fn finish(slot: &Arc<Slot>, queue: &Queue, req: Request, operation: u32, r: Resu
         }
         st.req = Some(req);
         st.task = 0;
-        st.done = Some(Finished { operation, outcome, data });
-        (st.waiter.take(), st.inline)
+        let waiter = st.waiter.take();
+        // A synchronous caller that was torn down takes no answer.
+        if slot.asynchronous || waiter.is_some() {
+            st.done = Some(Finished { operation, outcome, data });
+        }
+        (waiter, st.inline)
     };
     if slot.asynchronous {
         // Completed in its submitting thread's poll: that thread answers it
@@ -624,6 +628,11 @@ impl Wait {
                     if st.closed {
                         return answer(failed(error::OPERATION_CANCELLED), &[]);
                     }
+                    // The one before has ended, but its caller has not taken
+                    // its answer yet: it is still in progress (D1352).
+                    if st.done.is_some() {
+                        return answer(failed(error::INCORRECT_HANDLE_STATE), &[]);
+                    }
                     let Some(req) = st.req.take() else {
                         return answer(failed(error::INCORRECT_HANDLE_STATE), &[]);
                     };
@@ -631,7 +640,6 @@ impl Wait {
                         st.req = Some(req);
                         return answer(fail_outcome(f), &[]);
                     }
-                    st.done = None;
                     st.waiter = src.clone();
                     st.inline = inline;
                     let (s, q, e) = (slot.clone(), queue.clone(), exec.clone());
@@ -712,7 +720,13 @@ impl Wait {
                     // A RECEIVE's headers that do not fit stay for HEADERS.
                     Ok(d) if Outcome::SIZE + d.data.len() > output_length as usize => answer(d.outcome, &[]),
                     Ok(d) => answer(d.outcome, &[&d.data]),
-                    Err(()) => Unblocked::Cancelled,
+                    Err(()) => {
+                        // Nobody waits for the answer any more.
+                        let mut st = lock(&slot.st);
+                        st.waiter = None;
+                        st.done = None;
+                        Unblocked::Cancelled
+                    }
                 }
             }
         }

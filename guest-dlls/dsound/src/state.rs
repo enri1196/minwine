@@ -1,6 +1,13 @@
 //! The DLL's state: one table for the process of the device objects and
-//! the buffers, under one SRW lock ([`crate::ptr::Locked`]), which program
-//! threads hold for one method and each mixing thread for one pass.
+//! the buffers, [`STATE`], under one SRW lock (D1336), which program
+//! threads hold for one method and each mixing thread for one pass. A
+//! method that only looks takes `STATE.read()`, one that changes something
+//! `STATE.write()`; the entries are reached through the guard alone.
+//!
+//! **While a guard lives, touch no pointer of the program's and call no
+//! code of its.** A bad pointer faults in the caller, whose handler would
+//! run with the lock still held. The one exception is the object that a
+//! method is called on, whose slot the lookup reads.
 //!
 //! **COM objects** (D688 rules 1 and 2): what the program holds is a
 //! small process-heap block, an [`Object`]: its vtable and the slot of
@@ -14,59 +21,73 @@
 //! client, and its entry goes with its last buffer. A duplicate shares its
 //! original's sound data, which goes with the last buffer that has it.
 
+use core::marker::PhantomData;
+use core::mem::offset_of;
+
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use ds::format::Format;
+use ds::hr::DSERR_UNINITIALIZED;
 use ds::mix::Voice;
-use guest_common::field;
+use guest_common::com::{IAudioClient, IAudioRenderClient};
 use nt_types::Ptr;
 
-use crate::imports::{HeapBlock, ProcessHeap};
-use crate::ptr::{GuestPtr, Locked};
+use crate::Handle;
+use crate::imports::{HeapBlock, ProcessHeap, RwLock};
+use crate::ptr::GuestPtr;
 
 /// The most device objects and buffers alive at once (Windows has no such
 /// bound; a creation past it answers `DSERR_OUTOFMEMORY` with a log line).
 pub const MAX_DEVICES: usize = 16;
 pub const MAX_BUFFERS: usize = 1024;
 
-nt_types::abi_struct! {
-    #[layout(size = 16, x86 = 8, no_padding)]
-    /// A COM object the program holds: a zeroed process-heap block whose address is its interface pointer (`IDirectSound8` or
-    /// `IDirectSoundBuffer8`, each object one interface pointer for all the
-    /// interfaces it answers), its vtable first. Reached only through
-    /// `GuestPtr` projections (D688 rule 1).
-    #[repr(C)]
-    pub struct Object {
-        pub vtbl: Ptr = 0 | 0,
-        /// The table slot it stands for.
-        pub slot: Ptr = 8 | 4,
-    }
+/// A COM object the program holds: a zeroed process-heap block whose address
+/// is its interface pointer (`IDirectSound8` or `IDirectSoundBuffer8`, each
+/// object one interface pointer for all the interfaces it answers), its
+/// vtable first. Reached only through `GuestPtr` projections (D688 rule 1).
+/// `T` is the table entry it stands for: a [`Device`] or a [`Buffer`].
+#[repr(C)]
+pub struct Object<T> {
+    vtbl: Ptr,
+    /// The table slot it stands for.
+    slot: Ptr,
+    entry: PhantomData<fn() -> T>,
 }
 
-/// A new object with `vtbl` for slot `slot`; 0 without memory.
-pub fn new_object(vtbl: u64, slot: usize) -> u64 {
-    HeapBlock::new_zeroed(size_of::<Object>() as u64).map_or(0, |b| {
-        let o = GuestPtr::<Object>::new(b.addr());
-        field!(o, Object.vtbl).write(nt_types::narrow(vtbl));
-        field!(o, Object.slot).write(slot as Ptr);
-        b.into_raw()
-    })
+/// The program can see the block's size (D688 rule 3).
+const _: () = assert!(size_of::<DeviceObject>() == 2 * size_of::<Ptr>());
+
+pub type DeviceObject = Object<Device>;
+pub type BufferObject = Object<Buffer>;
+
+/// A new object with `vtbl` for slot `slot`; `None` without memory.
+pub fn new_object<T>(vtbl: u64, slot: usize) -> Option<GuestPtr<Object<T>>> {
+    let block = HeapBlock::new_zeroed(size_of::<Object<T>>() as u64)?;
+    let o = GuestPtr::<Object<T>>::new(block.into_raw());
+    o.project(offset_of!(Object<T>, vtbl), |o| o.vtbl).write(nt_types::narrow(vtbl));
+    o.project(offset_of!(Object<T>, slot), |o| o.slot).write(slot as Ptr);
+    Some(o)
 }
 
 /// Free an object's block (its last reference went).
-pub fn free_object(obj: u64) {
-    drop(HeapBlock::from_raw(obj));
+pub fn free_object<T>(obj: GuestPtr<Object<T>>) {
+    drop(HeapBlock::from_raw(obj.addr()));
 }
 
 /// The slot the object `this` names.
-pub fn slot_of(this: u64) -> usize {
-    field!(GuestPtr::<Object>::new(this), Object.slot).read() as usize
+pub fn slot_of<T>(this: GuestPtr<Object<T>>) -> usize {
+    this.project(offset_of!(Object<T>, slot), |o| o.slot).read() as usize
+}
+
+/// The address of the object's vtable, which tells one kind from another.
+pub fn vtbl_of<T>(obj: GuestPtr<Object<T>>) -> u64 {
+    nt_types::wide(obj.project(offset_of!(Object<T>, vtbl), |o| o.vtbl).read())
 }
 
 /// A device object.
 pub struct Device {
     /// Its COM block.
-    pub obj: u64,
+    pub obj: GuestPtr<DeviceObject>,
     /// The program's references; at 0 the object is gone for the program.
     pub refs: u32,
     /// Made by `DirectSoundCreate8`: it answers `IDirectSound8`, and its
@@ -90,8 +111,8 @@ pub struct Device {
     pub primary_pan: i32,
     /// The endpoint stream: client, render client, its buffer in frames,
     /// its rate and channels.
-    pub client: u64,
-    pub render: u64,
+    pub client: GuestPtr<IAudioClient>,
+    pub render: GuestPtr<IAudioRenderClient>,
     pub capacity: u32,
     pub rate: u32,
     pub channels: u16,
@@ -109,17 +130,18 @@ pub struct Device {
     pub scratch: Vec<u8, ProcessHeap>,
     /// The thread, its wake event, the client's buffer event, and the
     /// event and result of its start (1 ready, 2 failed).
-    pub thread: u64,
-    pub wake: u64,
-    pub buf_event: u64,
-    pub ready_event: u64,
+    pub thread: Handle,
+    pub wake: Handle,
+    pub buf_event: Handle,
+    pub ready_event: Handle,
     pub ready: u32,
     pub ready_hr: u32,
 }
 
 /// A buffer.
 pub struct Buffer {
-    pub obj: u64,
+    /// Its COM block.
+    pub obj: GuestPtr<BufferObject>,
     pub refs: u32,
     pub device: usize,
     pub primary: bool,
@@ -130,7 +152,9 @@ pub struct Buffer {
     pub format: Format,
     /// Its sound data's slot in [`State::data`] (secondary buffers).
     pub data: usize,
-    pub addr: u64,
+    /// The first of its `size` bytes of sound data (NULL for the primary
+    /// buffer).
+    pub sound: GuestPtr<u8>,
     pub size: u32,
     pub voice: Voice,
     pub playing: bool,
@@ -155,41 +179,80 @@ pub struct State {
     pub data: [Option<Data>; MAX_BUFFERS],
 }
 
-static STATE: Locked<State> = Locked::new();
+pub static STATE: RwLock<State> = RwLock::new(State {
+    devices: [const { None }; MAX_DEVICES],
+    buffers: [const { None }; MAX_BUFFERS],
+    data: [const { None }; MAX_BUFFERS],
+});
 
-/// Make the table (at attach); false without memory.
-pub fn init() -> bool {
-    STATE.init(State {
-        devices: [const { None }; MAX_DEVICES],
-        buffers: [const { None }; MAX_BUFFERS],
-        data: [const { None }; MAX_BUFFERS],
-    })
-}
-
-/// Run `f` on the table under its lock. Never call out of the DLL to the
-/// program inside `f`.
-pub fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
-    STATE.with(f)
-}
-
-impl State {
-    /// The live device object `this` is (one the program still holds).
-    pub fn device(&mut self, this: u64) -> Option<&mut Device> {
-        let s = slot_of(this);
-        self.devices.get_mut(s)?.as_deref_mut().filter(|d| d.obj == this && d.refs != 0)
+impl Device {
+    /// Whether the program still holds this device object as `this`.
+    fn is(&self, this: GuestPtr<DeviceObject>) -> bool {
+        self.obj == this && self.refs != 0
     }
 
-    /// The live buffer `this` is.
-    pub fn buffer(&mut self, this: u64) -> Option<&mut Buffer> {
-        let s = slot_of(this);
-        self.buffers.get_mut(s)?.as_deref_mut().filter(|b| b.obj == this && b.refs != 0)
+    fn initialized(&self) -> Result<(), u32> {
+        if self.initialized { Ok(()) } else { Err(DSERR_UNINITIALIZED) }
+    }
+}
+
+impl Buffer {
+    /// Whether the program still holds this buffer as `this`.
+    fn is(&self, this: GuestPtr<BufferObject>) -> bool {
+        self.obj == this && self.refs != 0
+    }
+}
+
+/// Each lookup by an object answers `DSERR_UNINITIALIZED` when the program
+/// holds no such object (inferred).
+impl State {
+    /// The entry in slot `slot`, whether or not the program still holds it.
+    pub fn device_at(&mut self, slot: usize) -> Option<&mut Device> {
+        self.devices.get_mut(slot)?.as_deref_mut()
+    }
+
+    /// The live device object `this` is, initialized or not.
+    pub fn any_device(&mut self, this: GuestPtr<DeviceObject>) -> Result<&mut Device, u32> {
+        self.device_at(slot_of(this)).filter(|d| d.is(this)).ok_or(DSERR_UNINITIALIZED)
+    }
+
+    /// The initialized device object `this` is.
+    pub fn device(&self, this: GuestPtr<DeviceObject>) -> Result<&Device, u32> {
+        let d = self.devices.get(slot_of(this)).and_then(|d| d.as_deref()).filter(|d| d.is(this));
+        let d = d.ok_or(DSERR_UNINITIALIZED)?;
+        d.initialized()?;
+        Ok(d)
+    }
+
+    /// [`device`](Self::device), to change it.
+    pub fn device_mut(&mut self, this: GuestPtr<DeviceObject>) -> Result<&mut Device, u32> {
+        let d = self.any_device(this)?;
+        d.initialized()?;
+        Ok(d)
+    }
+
+    /// The live buffer `this` is, and its device.
+    pub fn buffer(&self, this: GuestPtr<BufferObject>) -> Result<(&Buffer, &Device), u32> {
+        let b = self.buffers.get(slot_of(this)).and_then(|b| b.as_deref()).filter(|b| b.is(this));
+        let b = b.ok_or(DSERR_UNINITIALIZED)?;
+        let d = self.devices.get(b.device).and_then(|d| d.as_deref()).ok_or(DSERR_UNINITIALIZED)?;
+        Ok((b, d))
+    }
+
+    /// [`buffer`](Self::buffer), to change them.
+    pub fn buffer_mut(&mut self, this: GuestPtr<BufferObject>) -> Result<(&mut Buffer, &mut Device), u32> {
+        let State { devices, buffers, .. } = self;
+        let b = buffers.get_mut(slot_of(this)).and_then(|b| b.as_deref_mut()).filter(|b| b.is(this));
+        let b = b.ok_or(DSERR_UNINITIALIZED)?;
+        let d = devices.get_mut(b.device).and_then(|d| d.as_deref_mut()).ok_or(DSERR_UNINITIALIZED)?;
+        Ok((b, d))
     }
 
     /// Free device `d`'s entry if nothing holds it any more; the object's
     /// block and the events go with it.
     pub fn reap_device(&mut self, d: usize) {
         let Some(dev) = self.devices[d].as_deref() else { return };
-        if dev.refs != 0 || dev.buffers != 0 || dev.thread != 0 {
+        if dev.refs != 0 || dev.buffers != 0 || !dev.thread.is_null() {
             return;
         }
         if let Some(dev) = self.devices[d].take() {

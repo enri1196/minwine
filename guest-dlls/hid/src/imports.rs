@@ -4,18 +4,18 @@
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtDeviceIoControlFile(
-        file: SPtr,
-        event: SPtr,
+        file: (crate::Handle),
+        event: (crate::Handle),
         apc_routine: Ptr,
         apc_context: Ptr,
-        iosb: Ptr,
+        iosb: (crate::GuestPtr<nt_types::abi::IoStatusBlock>),
         code: u32,
-        input: Ptr,
+        input: (crate::GuestPtr<u8>),
         input_length: u32,
-        output: Ptr,
+        output: (crate::GuestPtr<u8>),
         output_length: u32,
-    ) -> u32;
-    fn RtlNtStatusToDosError(status: u32) -> u32;
+    ) -> nt_types::NtStatus;
+    fn RtlNtStatusToDosError(status: (nt_types::NtStatus)) -> crate::device::Win32;
     fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
 }

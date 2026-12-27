@@ -1,0 +1,7 @@
+# ux_selfcheck (D437, D438) in a 32-bit process (D1357).
+exe = m11_wow64_ux_theme.exe
+arg = selfcheck
+since = M11
+oracle = no
+profiles = nested-wayland physical-desktop
+timeout-seconds = 60

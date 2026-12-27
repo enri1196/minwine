@@ -1,0 +1,29 @@
+# The scripted HID devices of case m11_hid_edges (D944, docs/abi.md "HID test
+# script"), read by tests/guest-progs/m11_hid_edges.c. Keep the two in step.
+
+# Device 0: media keys, no report IDs. Two fields that each name one of three
+# listed usages by its number (1 to 3); two fields with a key code of 0 to 255;
+# eight buttons in a collection of their own.
+device
+bus 3
+vendor 1209
+product 0001
+version 0100
+product-string Edge Keys
+phys usb-0000:00:14.0-3/input0
+descriptor 05 0C 09 01 A1 01 09 CD 09 B5 09 B6 15 01 25 03 75 08 95 02 81 00
+descriptor 05 07 19 00 2A FF 00 15 00 26 FF 00 75 08 95 02 81 00
+descriptor 05 09 09 01 A1 02 19 01 29 08 15 00 25 01 75 01 95 08 81 02 C0 C0
+
+# Device 1: a joystick, no report IDs. X of 32 bits, signed, its physical range
+# the same; six usages (31 to 36) for two fields of 8 bits; a hat.
+device
+bus 3
+vendor 1209
+product 0002
+version 0100
+product-string Edge Axes
+phys usb-0000:00:14.0-4/input0
+descriptor 05 01 09 04 A1 01 09 30 17 00 00 00 80 27 FF FF FF 7F 37 00 00 00 80 47 FF FF FF 7F 75 20 95 01 81 02
+descriptor 19 31 29 36 15 00 26 FF 00 35 00 46 FF 00 75 08 95 02 81 02
+descriptor 09 39 95 01 81 02 C0

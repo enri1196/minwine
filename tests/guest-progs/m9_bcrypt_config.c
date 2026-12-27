@@ -1793,6 +1793,13 @@ static int find_row(const char *key, unsigned kn) {
     return -1;
 }
 
+/// Text read as a word (four UTF-16 units, the last two 0) is a number below
+/// 2^32, which the probe prints as "ext" when it happens to be the address of
+/// mapped memory: `6500720000000000` ("er") is 0x720065.
+static int ext_or_text(const char *g, unsigned gn, const char *w, unsigned wn) {
+    return gn == 3 && mem_eq(g, "ext", 3) && wn == 16 && mem_eq(w + 8, "00000000", 8);
+}
+
 /// words=: the same number of words, the same pointers.
 static int same_words(const char *g, unsigned gn, const char *w, unsigned wn) {
     unsigned gi = 0, wi = 0;
@@ -1805,7 +1812,7 @@ static int same_words(const char *g, unsigned gn, const char *w, unsigned wn) {
         int gp = g[ga] == '@', wp = w[wa] == '@';
         if (gp != wp || (gp && (gi - ga != wi - wa || !mem_eq(g + ga, w + wa, gi - ga))))
             return 0;
-        if (!gp && gi - ga != wi - wa)
+        if (!gp && gi - ga != wi - wa && !ext_or_text(g + ga, gi - ga, w + wa, wi - wa))
             return 0;
         if (gi >= gn || wi >= wn)
             return gi >= gn && wi >= wn;

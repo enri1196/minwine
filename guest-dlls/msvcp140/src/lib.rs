@@ -17,11 +17,17 @@
 //! - [`exptr`]: `exception_ptr` (D906);
 //! - [`ppl`]: the Concurrency runtime's chores and task helpers, and
 //!   [`xmath`]: the `ymath.h` helpers (D911);
-//! - [`ptr`]: the vftables and ThrowInfo graphs in `global_asm!`.
+//! - [`ptr`]: the vftables and ThrowInfo graphs in `global_asm!`, and calls
+//!   through a vftable; [`alloc`]: the blocks the program frees.
 //!
-//! The functions have the x64 signatures: 64-bit addresses, `this` first, a
-//! class passed by value as the address of the callee's copy. The 32-bit DLL
-//! has the same functions behind entries written at build time (D1175).
+//! A member function takes `this` as an [`Obj`](layout::Obj) of its class,
+//! and what the class can do is a method of that (D1349). The functions have
+//! the x64 signatures: `this` first, a class passed by value as the address
+//! of the callee's copy. The 32-bit DLL has the same functions behind entries
+//! written at build time (D1175).
+//!
+//! A C++ exception that leaves through our frames runs no `Drop`: a function
+//! that can throw drops its guards before it does.
 //!
 //! Number conversion is `crt::iostream`, the error texts `crt::syserr`.
 
@@ -29,6 +35,7 @@
 // `no_mangle` exempts the C names from the lint; on x86 the entries have it.
 #![cfg_attr(target_arch = "x86", allow(non_snake_case))]
 
+mod alloc;
 pub mod except;
 pub mod exptr;
 pub mod fiopen;
@@ -74,6 +81,7 @@ extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt
         lock::attach();
         locale::attach();
         except::attach();
+        exptr::attach();
         stdstream::attach();
     }
     1

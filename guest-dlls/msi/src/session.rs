@@ -7,20 +7,21 @@
 //! point returns. A DLL of the other width runs in a server process
 //! (`server.rs`, D1151), whose session object asks the installing process.
 
-use guest_common::ptr;
 use msi_install::script::When;
 use msi_install::session::State;
-use nt_types::Ptr;
 
-use crate::host::Bytes;
+use crate::handle::MsiHandle;
+use crate::host::{self, Bytes, Package};
 use crate::imports::ProcessHeap;
-use crate::install::{log_line, package_of_install};
-use crate::server::{self, Link};
-use crate::text::{self, Wide};
+use crate::install::{as_str, log_line};
+use crate::object::{OBJECTS, Object, Session, SessionState, close_session, insert};
+use crate::ptr::GuestPtr;
+use crate::server;
+use crate::text::{self, Char, TextOut, Wide, text_in, text_or_none};
 use crate::{
     ERROR_FUNCTION_FAILED, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY, ERROR_SUCCESS,
-    ERROR_UNKNOWN_COMPONENT, ERROR_UNKNOWN_FEATURE, MSICONDITION_ERROR, MSICONDITION_NONE, MSICONDITION_TRUE, Object,
-    close_session, field_text, insert, with,
+    ERROR_UNKNOWN_COMPONENT, ERROR_UNKNOWN_FEATURE, MSICONDITION_ERROR, MSICONDITION_NONE, MSICONDITION_TRUE, code,
+    result,
 };
 
 pub(crate) type Install = State<ProcessHeap>;
@@ -30,29 +31,23 @@ const ERROR_DIRECTORY: u32 = 267;
 /// `MSICONDITION_FALSE`.
 const MSICONDITION_FALSE: u32 = 0;
 
-/// Open a session and move `state` into it: its handle, or `None` (the
-/// state untouched) when the handle table is full.
-pub(crate) fn open(state: &mut Install) -> Option<u32> {
-    let package = package_of_install();
-    let h = insert(Object::Session { package, state: None, link: None, opened: None });
-    if h == 0 {
-        return None;
-    }
+/// Open a session over `package` and move `state` into it: its handle, or
+/// `ERROR_NOT_ENOUGH_MEMORY` (the state untouched) when the handle table is
+/// full.
+pub(crate) fn open(state: &mut Install, package: Option<Package>) -> Result<MsiHandle, u32> {
+    let h = insert(Object::Session(Session { package, state: SessionState::Here(None), opened: None }))?;
     let taken = core::mem::replace(state, State::new(ProcessHeap::new()));
-    with(h, |o| {
-        if let Object::Session { state: slot, .. } = o {
-            *slot = Some(taken);
-        }
-    });
-    Some(h)
+    if let Ok(session) = OBJECTS.lock().session(h) {
+        session.state = SessionState::Here(Some(taken));
+    }
+    Ok(h)
 }
 
-/// Open a session whose state is the installing process's, over `link`,
-/// with `package` opened here: its handle, or `None` when the handle table
+/// Open a session whose state is the installing process's, with `package`
+/// opened here: its handle, or `ERROR_NOT_ENOUGH_MEMORY` when the handle table
 /// is full.
-pub(crate) fn open_remote(link: Link, package: u64) -> Option<u32> {
-    let h = insert(Object::Session { package, state: None, link: Some(link), opened: None });
-    (h != 0).then_some(h)
+pub(crate) fn open_remote(package: Option<Package>) -> Result<MsiHandle, u32> {
+    insert(Object::Session(Session { package, state: SessionState::Installer, opened: None }))
 }
 
 /// What the exports ask of a session's state.
@@ -72,8 +67,7 @@ pub(crate) enum Ask<'a> {
     Format(&'a str),
     /// An `MSICONDITION`.
     Condition(&'a str),
-    /// A line for the install's log.
-    Log(&'a str),
+
     /// A feature's installed and action states, as [`states_in`] reads them.
     Feature(&'a str),
     /// A component's, the same.
@@ -91,9 +85,16 @@ pub(crate) struct Answer {
     pub(crate) text: Bytes,
 }
 
+impl Answer {
+    /// The code of an answer that is a Windows error.
+    fn done(&self) -> Result<(), u32> {
+        result(self.code)
+    }
+}
+
 /// `ask` answered over `state`, here or for the server.
 pub(crate) fn answer(state: &mut Install, ask: Ask<'_>) -> Answer {
-    let mut text = crate::host::bytes();
+    let mut text = host::bytes();
     let code = match ask {
         Ask::InScript => u32::from(state.deferred.is_some()),
         Ask::Get(name) => {
@@ -121,10 +122,7 @@ pub(crate) fn answer(state: &mut Install, ask: Ask<'_>) -> Answer {
             Ok(false) => MSICONDITION_FALSE,
             Err(_) => MSICONDITION_ERROR,
         },
-        Ask::Log(line) => {
-            log_line(line);
-            ERROR_SUCCESS
-        }
+
         // An in-script action's session has no selection, as it has no
         // property or table (D935, inferred for these two).
         Ask::Feature(_) | Ask::Component(_) | Ask::TargetPath(_) | Ask::SetTargetPath(..) | Ask::SetFeature(..)
@@ -182,119 +180,99 @@ fn states_in(text: &[u8]) -> Option<(i32, i32)> {
     Some((i32::from_le_bytes(*installed), i32::from_le_bytes(*action.first_chunk::<4>()?)))
 }
 
-/// The answer of session `h`, `None` when it is no session.
-fn ask(h: u32, ask: Ask<'_>) -> Option<Answer> {
-    let link = with(h, |o| match o {
-        Object::Session { link, .. } => *link,
-        _ => None,
-    })?;
-    match link {
-        Some(link) => server::ask(link, ask),
-        None => with_state(h, |s| answer(s, ask)),
+/// The answer of session `h`; `ERROR_INVALID_HANDLE` when it is no session.
+fn ask(h: MsiHandle, ask: Ask<'_>) -> Result<Answer, u32> {
+    if let Some(answer) = with_state(h, |state| answer(state, ask))? {
+        return Ok(answer);
     }
+    server::ask(ask).ok_or(ERROR_INVALID_HANDLE)
 }
 
-/// `f` on the state behind session handle `h`.
-fn with_state<R>(h: u32, f: impl FnOnce(&mut Install) -> R) -> Option<R> {
-    with(h, |o| match o {
-        Object::Session { state: Some(s), .. } => Some(f(s)),
-        _ => None,
-    })
-    .flatten()
-}
-
-fn utf8(w: Option<Wide>) -> Result<crate::host::Bytes, u32> {
-    let w = w.ok_or(ERROR_INVALID_PARAMETER)?;
-    text::utf8_of(&w).ok_or(ERROR_NOT_ENOUGH_MEMORY)
-}
-
-fn as_str(b: &[u8]) -> &str {
-    core::str::from_utf8(b).unwrap_or("")
-}
-
-fn get_property(h: u32, name: Option<Wide>, buf: u64, count: u64, ansi: bool) -> u32 {
-    let name = match utf8(name) {
-        Ok(n) => n,
-        Err(e) => return e,
-    };
-    if buf != 0 && count == 0 {
-        return ERROR_INVALID_PARAMETER;
+/// `f` on the state behind session handle `h`; `None` when it is the
+/// installing process's.
+fn with_state<R>(h: MsiHandle, f: impl FnOnce(&mut Install) -> R) -> Result<Option<R>, u32> {
+    let mut objects = OBJECTS.lock();
+    let session = objects.session(h)?;
+    if let SessionState::Installer = session.state {
+        return Ok(None);
     }
-    let Some(value) = ask(h, Ask::Get(as_str(&name))) else { return ERROR_INVALID_HANDLE };
-    let Some(w) = text::wide_of_utf8(&value.text) else { return ERROR_NOT_ENOUGH_MEMORY };
-    if ansi { text::out_a(&w, buf, count) } else { text::out_w(&w, buf, count) }
+    session.here().map(|state| Some(f(state)))
+}
+
+/// `w`, a string of the program's, in UTF-8.
+fn utf8(w: Result<Wide, u32>) -> Result<Bytes, u32> {
+    text::utf8_of(&w?).ok_or(ERROR_NOT_ENOUGH_MEMORY)
+}
+
+fn get_property<C: Char>(h: MsiHandle, name: GuestPtr<C>, out: TextOut<C>) -> Result<(), u32> {
+    let name = utf8(text_in(name))?;
+    out.check()?;
+    let value = ask(h, Ask::Get(as_str(&name)))?;
+    out.write(&text::wide_of_utf8(&value.text).ok_or(ERROR_NOT_ENOUGH_MEMORY)?)
 }
 
 /// `UINT MsiGetPropertyW(MSIHANDLE hInstall, LPCWSTR szName, LPWSTR
 /// szValueBuf, LPDWORD pcchValueBuf)`: the property's value, empty when it
 /// is not set, with the `ERROR_MORE_DATA` protocol (Learn).
-pub extern "system" fn MsiGetPropertyW(h: u32, name: Ptr, buf: Ptr, count: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    let buf = nt_types::wide(buf);
-    let count = nt_types::wide(count);
-    get_property(h, text::wide_in(name), buf, count, false)
+pub extern "system" fn MsiGetPropertyW(
+    h: MsiHandle,
+    name: GuestPtr<u16>,
+    buf: GuestPtr<u16>,
+    count: GuestPtr<u32>,
+) -> u32 {
+    code(get_property(h, name, TextOut { buf, count }))
 }
 
 /// `MsiGetPropertyA`: [`MsiGetPropertyW`] with ANSI strings.
-pub extern "system" fn MsiGetPropertyA(h: u32, name: Ptr, buf: Ptr, count: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    let buf = nt_types::wide(buf);
-    let count = nt_types::wide(count);
-    get_property(h, text::ansi_in(name), buf, count, true)
+pub extern "system" fn MsiGetPropertyA(
+    h: MsiHandle,
+    name: GuestPtr<u8>,
+    buf: GuestPtr<u8>,
+    count: GuestPtr<u32>,
+) -> u32 {
+    code(get_property(h, name, TextOut { buf, count }))
 }
 
-fn set_property(h: u32, name: Option<Wide>, value: Option<Wide>) -> u32 {
-    let name = match utf8(name) {
-        Ok(n) => n,
-        Err(e) => return e,
-    };
+fn set_property<C: Char>(h: MsiHandle, name: GuestPtr<C>, value: GuestPtr<C>) -> Result<(), u32> {
+    let (name, value) = (text_in(name), text_or_none(value));
+    let name = utf8(name)?;
     // A NULL value deletes the property, as an empty one does (Learn).
-    let value = match value {
-        Some(v) => match text::utf8_of(&v) {
-            Some(v) => v,
-            None => return ERROR_NOT_ENOUGH_MEMORY,
-        },
-        None => crate::host::bytes(),
+    let value = match value? {
+        Some(v) => text::utf8_of(&v).ok_or(ERROR_NOT_ENOUGH_MEMORY)?,
+        None => host::bytes(),
     };
     if name.is_empty() {
-        return ERROR_INVALID_PARAMETER;
+        return Err(ERROR_INVALID_PARAMETER);
     }
-    ask(h, Ask::Set(as_str(&name), as_str(&value))).map_or(ERROR_INVALID_HANDLE, |a| a.code)
+    ask(h, Ask::Set(as_str(&name), as_str(&value)))?.done()
 }
 
 /// `UINT MsiSetPropertyW(MSIHANDLE hInstall, LPCWSTR szName, LPCWSTR
 /// szValue)`: set the property; an empty or NULL value removes it (Learn).
 /// `ERROR_INVALID_HANDLE` in an in-script action's session (D935).
-pub extern "system" fn MsiSetPropertyW(h: u32, name: Ptr, value: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    let value = nt_types::wide(value);
-    set_property(h, text::wide_in(name), text::wide_in(value))
+pub extern "system" fn MsiSetPropertyW(h: MsiHandle, name: GuestPtr<u16>, value: GuestPtr<u16>) -> u32 {
+    code(set_property(h, name, value))
 }
 
 /// `MsiSetPropertyA`: [`MsiSetPropertyW`] with ANSI strings.
-pub extern "system" fn MsiSetPropertyA(h: u32, name: Ptr, value: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    let value = nt_types::wide(value);
-    set_property(h, text::ansi_in(name), text::ansi_in(value))
+pub extern "system" fn MsiSetPropertyA(h: MsiHandle, name: GuestPtr<u8>, value: GuestPtr<u8>) -> u32 {
+    code(set_property(h, name, value))
 }
 
 /// `MSIHANDLE MsiGetActiveDatabase(MSIHANDLE hInstall)`: a read-only
 /// database handle over the session's package; 0 for a handle that is not
 /// a session (Learn), and for an in-script action's session (run
 /// 49816191734, D935).
-pub extern "system" fn MsiGetActiveDatabase(h: u32) -> u32 {
-    if ask(h, Ask::InScript).is_none_or(|a| a.code != 0) {
-        return 0;
+pub extern "system" fn MsiGetActiveDatabase(h: MsiHandle) -> MsiHandle {
+    active_database(h).unwrap_or(MsiHandle::NULL)
+}
+
+fn active_database(h: MsiHandle) -> Result<MsiHandle, u32> {
+    if ask(h, Ask::InScript)?.code != 0 {
+        return Err(ERROR_INVALID_HANDLE);
     }
-    let package = with(h, |o| match o {
-        Object::Session { package, .. } => Some(*package),
-        _ => None,
-    })
-    .flatten();
-    match package {
-        Some(package) if package != 0 => insert(Object::Database { package }),
-        _ => 0,
-    }
+    let package = OBJECTS.lock().session(h)?.package.clone();
+    insert(Object::Database(package.ok_or(ERROR_INVALID_HANDLE)?))
 }
 
 /// `BOOL MsiGetMode(MSIHANDLE hInstall, MSIRUNMODE eRunMode)` (Learn). An
@@ -303,7 +281,7 @@ pub extern "system" fn MsiGetActiveDatabase(h: u32) -> u32 {
 /// log belongs to the install, not the action). Maintenance is "the
 /// product is installed". An in-script action's session answers TRUE only
 /// for its own mode: SCHEDULED, ROLLBACK or COMMIT (Learn, D934).
-pub extern "system" fn MsiGetMode(h: u32, mode: u32) -> u32 {
+pub extern "system" fn MsiGetMode(h: MsiHandle, mode: u32) -> u32 {
     ask(h, Ask::Mode(mode)).map_or(0, |a| a.code)
 }
 
@@ -335,31 +313,32 @@ const MSIRUNMODE_COMMIT: u32 = 18;
 /// `LANGID MsiGetLanguage(MSIHANDLE hInstall)`: `ProductLanguage`, or in
 /// an in-script action's session the product's language it was given
 /// (D934); 0 for a handle that is not a session (Learn).
-pub extern "system" fn MsiGetLanguage(h: u32) -> u16 {
+pub extern "system" fn MsiGetLanguage(h: MsiHandle) -> u16 {
     ask(h, Ask::Language).map_or(0, |a| a.code as u16)
 }
 
 /// Record `record` formatted: field 0 as the template with `[n]` taken
 /// from field n, then the session's properties when `h` is one. With field
 /// 0 null, "n: value" for each field that is not (Learn, MsiFormatRecord).
-fn format(h: u32, record: u32) -> Result<crate::host::Bytes, u32> {
-    let count = crate::MsiRecordGetFieldCount(record);
-    if count == u32::MAX {
-        return Err(ERROR_INVALID_HANDLE);
-    }
-    let field = |i: u32| field_text(record, i).ok().and_then(|w| text::utf8_of(&w));
-    let mut out = crate::host::bytes();
-    let template = field(0).unwrap_or_else(crate::host::bytes);
+fn format(h: MsiHandle, record: MsiHandle) -> Result<Bytes, u32> {
+    let count = OBJECTS.lock().record(record)?.count();
+    // A field without a text is empty.
+    let field = |i: u32| {
+        let text = OBJECTS.lock().record(record).and_then(|r| r.text(i));
+        text.ok().and_then(|w| text::utf8_of(&w)).unwrap_or_else(host::bytes)
+    };
+    let mut out = host::bytes();
+    let template = field(0);
     if template.is_empty() {
         for i in 1..=count {
-            if crate::MsiRecordIsNull(record, i) != 0 {
+            if OBJECTS.lock().record(record).is_ok_and(|r| r.is_null(i)) {
                 continue;
             }
             let mut n = [0u8; 10];
             let digits = decimal(i, &mut n);
             out.extend_from_slice(digits);
             out.extend_from_slice(b": ");
-            out.extend_from_slice(&field(i).unwrap_or_else(crate::host::bytes));
+            out.extend_from_slice(&field(i));
             out.push(b' ');
         }
         return Ok(out);
@@ -373,7 +352,7 @@ fn format(h: u32, record: u32) -> Result<crate::host::Bytes, u32> {
         match (close, index) {
             (Some(c), Some(i)) => {
                 if i <= count {
-                    out.extend_from_slice(&field(i).unwrap_or_else(crate::host::bytes));
+                    out.extend_from_slice(&field(i));
                 }
                 rest = &after[c + 1..];
             }
@@ -384,7 +363,7 @@ fn format(h: u32, record: u32) -> Result<crate::host::Bytes, u32> {
         }
     }
     out.extend_from_slice(rest);
-    if let Some(formatted) = ask(h, Ask::Format(as_str(&out))) {
+    if let Ok(formatted) = ask(h, Ask::Format(as_str(&out))) {
         return Ok(formatted.text);
     }
     Ok(out)
@@ -402,68 +381,80 @@ fn decimal(mut n: u32, buf: &mut [u8; 10]) -> &[u8] {
     }
 }
 
-fn format_record(h: u32, record: u32, buf: u64, count: u64, ansi: bool) -> u32 {
-    if buf != 0 && count == 0 {
-        return ERROR_INVALID_PARAMETER;
-    }
+fn format_record<C: Char>(h: MsiHandle, record: MsiHandle, out: TextOut<C>) -> Result<(), u32> {
+    out.check()?;
     // In an in-script action's session Windows gives nothing back and
     // returns 6 (runs 49816191734 and 49822832112, D935).
-    if ask(h, Ask::InScript).is_some_and(|a| a.code != 0) {
-        return ERROR_INVALID_HANDLE;
+    if ask(h, Ask::InScript).is_ok_and(|a| a.code != 0) {
+        return Err(ERROR_INVALID_HANDLE);
     }
-    let text = match format(h, record) {
-        Ok(t) => t,
-        Err(e) => return e,
-    };
-    let Some(w) = text::wide_of_utf8(&text) else { return ERROR_NOT_ENOUGH_MEMORY };
-    if ansi { text::out_a(&w, buf, count) } else { text::out_w(&w, buf, count) }
+    let text = format(h, record)?;
+    out.write(&text::wide_of_utf8(&text).ok_or(ERROR_NOT_ENOUGH_MEMORY)?)
 }
 
 /// `UINT MsiFormatRecordW(MSIHANDLE hInstall, MSIHANDLE hRecord, LPWSTR
 /// szResultBuf, LPDWORD pcchResultBuf)` (Learn).
-pub extern "system" fn MsiFormatRecordW(h: u32, record: u32, buf: Ptr, count: Ptr) -> u32 {
-    let buf = nt_types::wide(buf);
-    let count = nt_types::wide(count);
-    format_record(h, record, buf, count, false)
+pub extern "system" fn MsiFormatRecordW(
+    h: MsiHandle,
+    record: MsiHandle,
+    buf: GuestPtr<u16>,
+    count: GuestPtr<u32>,
+) -> u32 {
+    code(format_record(h, record, TextOut { buf, count }))
 }
 
 /// `MsiFormatRecordA`: [`MsiFormatRecordW`] with an ANSI result.
-pub extern "system" fn MsiFormatRecordA(h: u32, record: u32, buf: Ptr, count: Ptr) -> u32 {
-    let buf = nt_types::wide(buf);
-    let count = nt_types::wide(count);
-    format_record(h, record, buf, count, true)
+pub extern "system" fn MsiFormatRecordA(
+    h: MsiHandle,
+    record: MsiHandle,
+    buf: GuestPtr<u8>,
+    count: GuestPtr<u32>,
+) -> u32 {
+    code(format_record(h, record, TextOut { buf, count }))
 }
 
 /// `int MsiProcessMessage(MSIHANDLE hInstall, INSTALLMESSAGE eMessageType,
 /// MSIHANDLE hRecord)`: the formatted record goes to the install's log,
 /// and the answer is 0, no action taken: under minwine no UI answers
 /// (D930, inferred). -1 for a handle that is not a session (Learn).
-pub extern "system" fn MsiProcessMessage(h: u32, _kind: u32, record: u32) -> i32 {
-    if ask(h, Ask::InScript).is_none() {
-        return -1;
-    }
-    match format(h, record) {
-        Ok(text) => ask(h, Ask::Log(as_str(&text))).map_or(-1, |_| 0),
+pub extern "system" fn MsiProcessMessage(h: MsiHandle, _kind: u32, record: MsiHandle) -> i32 {
+    match process_message(h, record) {
+        Ok(()) => 0,
         Err(_) => -1,
     }
 }
 
-/// The states `ask` names, to `installed` and `action`.
-fn selection(h: u32, name: Option<Wide>, installed: Ptr, action: Ptr, what: fn(&str) -> Ask<'_>) -> u32 {
-    let (installed, action) = (nt_types::wide(installed), nt_types::wide(action));
-    let name = match utf8(name) {
-        Ok(n) if installed != 0 && action != 0 => n,
-        Ok(_) => return ERROR_INVALID_PARAMETER,
-        Err(e) => return e,
-    };
-    let Some(a) = ask(h, what(as_str(&name))) else { return ERROR_INVALID_HANDLE };
-    if a.code != ERROR_SUCCESS {
-        return a.code;
+fn process_message(h: MsiHandle, record: MsiHandle) -> Result<(), u32> {
+    ask(h, Ask::InScript)?;
+    let text = format(h, record)?;
+    // Written once the table is unlocked.
+    match with_state(h, |_| ())? {
+        Some(()) => {
+            log_line(as_str(&text));
+            Ok(())
+        }
+        None => server::log(as_str(&text)).ok_or(ERROR_INVALID_HANDLE),
     }
-    let Some((i, act)) = states_in(&a.text) else { return ERROR_FUNCTION_FAILED };
-    ptr::write_u32(installed, i as u32);
-    ptr::write_u32(action, act as u32);
-    ERROR_SUCCESS
+}
+
+/// The states `ask` names, to `installed` and `action`.
+fn selection<C: Char>(
+    h: MsiHandle,
+    name: GuestPtr<C>,
+    installed: GuestPtr<i32>,
+    action: GuestPtr<i32>,
+    what: fn(&str) -> Ask<'_>,
+) -> Result<(), u32> {
+    let name = utf8(text_in(name))?;
+    if installed.is_null() || action.is_null() {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    let answer = ask(h, what(as_str(&name)))?;
+    answer.done()?;
+    let (i, a) = states_in(&answer.text).ok_or(ERROR_FUNCTION_FAILED)?;
+    installed.write(i);
+    action.write(a);
+    Ok(())
 }
 
 /// `UINT MsiGetFeatureStateW(MSIHANDLE hInstall, LPCWSTR szFeature,
@@ -471,41 +462,53 @@ fn selection(h: u32, name: Option<Wide>, installed: Ptr, action: Ptr, what: fn(&
 /// feature's current state and the one it is being given.
 /// `ERROR_UNKNOWN_FEATURE` for no such feature, and before `CostFinalize`
 /// (inferred).
-pub extern "system" fn MsiGetFeatureStateW(h: u32, feature: Ptr, installed: Ptr, action: Ptr) -> u32 {
-    selection(h, text::wide_in(nt_types::wide(feature)), installed, action, |n| Ask::Feature(n))
+pub extern "system" fn MsiGetFeatureStateW(
+    h: MsiHandle,
+    feature: GuestPtr<u16>,
+    installed: GuestPtr<i32>,
+    action: GuestPtr<i32>,
+) -> u32 {
+    code(selection(h, feature, installed, action, |n| Ask::Feature(n)))
 }
 
 /// `MsiGetFeatureStateA`: [`MsiGetFeatureStateW`] with an ANSI name.
-pub extern "system" fn MsiGetFeatureStateA(h: u32, feature: Ptr, installed: Ptr, action: Ptr) -> u32 {
-    selection(h, text::ansi_in(nt_types::wide(feature)), installed, action, |n| Ask::Feature(n))
+pub extern "system" fn MsiGetFeatureStateA(
+    h: MsiHandle,
+    feature: GuestPtr<u8>,
+    installed: GuestPtr<i32>,
+    action: GuestPtr<i32>,
+) -> u32 {
+    code(selection(h, feature, installed, action, |n| Ask::Feature(n)))
 }
 
 /// `UINT MsiGetComponentStateW(MSIHANDLE hInstall, LPCWSTR szComponent,
 /// INSTALLSTATE *piInstalled, INSTALLSTATE *piAction)` (Learn): as
 /// [`MsiGetFeatureStateW`], with `ERROR_UNKNOWN_COMPONENT`.
-pub extern "system" fn MsiGetComponentStateW(h: u32, component: Ptr, installed: Ptr, action: Ptr) -> u32 {
-    selection(h, text::wide_in(nt_types::wide(component)), installed, action, |n| Ask::Component(n))
+pub extern "system" fn MsiGetComponentStateW(
+    h: MsiHandle,
+    component: GuestPtr<u16>,
+    installed: GuestPtr<i32>,
+    action: GuestPtr<i32>,
+) -> u32 {
+    code(selection(h, component, installed, action, |n| Ask::Component(n)))
 }
 
 /// `MsiGetComponentStateA`: [`MsiGetComponentStateW`] with an ANSI name.
-pub extern "system" fn MsiGetComponentStateA(h: u32, component: Ptr, installed: Ptr, action: Ptr) -> u32 {
-    selection(h, text::ansi_in(nt_types::wide(component)), installed, action, |n| Ask::Component(n))
+pub extern "system" fn MsiGetComponentStateA(
+    h: MsiHandle,
+    component: GuestPtr<u8>,
+    installed: GuestPtr<i32>,
+    action: GuestPtr<i32>,
+) -> u32 {
+    code(selection(h, component, installed, action, |n| Ask::Component(n)))
 }
 
-fn target_path(h: u32, folder: Option<Wide>, buf: u64, count: u64, ansi: bool) -> u32 {
-    let folder = match utf8(folder) {
-        Ok(n) => n,
-        Err(e) => return e,
-    };
-    if buf != 0 && count == 0 {
-        return ERROR_INVALID_PARAMETER;
-    }
-    let Some(path) = ask(h, Ask::TargetPath(as_str(&folder))) else { return ERROR_INVALID_HANDLE };
-    if path.code != ERROR_SUCCESS {
-        return path.code;
-    }
-    let Some(w) = text::wide_of_utf8(&path.text) else { return ERROR_NOT_ENOUGH_MEMORY };
-    if ansi { text::out_a(&w, buf, count) } else { text::out_w(&w, buf, count) }
+fn target_path<C: Char>(h: MsiHandle, folder: GuestPtr<C>, out: TextOut<C>) -> Result<(), u32> {
+    let folder = utf8(text_in(folder))?;
+    out.check()?;
+    let path = ask(h, Ask::TargetPath(as_str(&folder)))?;
+    path.done()?;
+    out.write(&text::wide_of_utf8(&path.text).ok_or(ERROR_NOT_ENOUGH_MEMORY)?)
 }
 
 /// `UINT MsiGetTargetPathW(MSIHANDLE hInstall, LPCWSTR szFolder, LPWSTR
@@ -513,58 +516,65 @@ fn target_path(h: u32, folder: Option<Wide>, buf: u64, count: u64, ansi: bool) -
 /// is installed, with its `\`, with the `ERROR_MORE_DATA` protocol (Learn).
 /// `ERROR_DIRECTORY` for a folder the table lacks, and before
 /// `CostFinalize` (inferred).
-pub extern "system" fn MsiGetTargetPathW(h: u32, folder: Ptr, buf: Ptr, count: Ptr) -> u32 {
-    target_path(h, text::wide_in(nt_types::wide(folder)), nt_types::wide(buf), nt_types::wide(count), false)
+pub extern "system" fn MsiGetTargetPathW(
+    h: MsiHandle,
+    folder: GuestPtr<u16>,
+    buf: GuestPtr<u16>,
+    count: GuestPtr<u32>,
+) -> u32 {
+    code(target_path(h, folder, TextOut { buf, count }))
 }
 
 /// `MsiGetTargetPathA`: [`MsiGetTargetPathW`] with ANSI strings.
-pub extern "system" fn MsiGetTargetPathA(h: u32, folder: Ptr, buf: Ptr, count: Ptr) -> u32 {
-    target_path(h, text::ansi_in(nt_types::wide(folder)), nt_types::wide(buf), nt_types::wide(count), true)
+pub extern "system" fn MsiGetTargetPathA(
+    h: MsiHandle,
+    folder: GuestPtr<u8>,
+    buf: GuestPtr<u8>,
+    count: GuestPtr<u32>,
+) -> u32 {
+    code(target_path(h, folder, TextOut { buf, count }))
 }
 
-fn set_target_path(h: u32, folder: Option<Wide>, path: Option<Wide>) -> u32 {
-    let (folder, path) = match (utf8(folder), utf8(path)) {
-        (Ok(f), Ok(p)) => (f, p),
-        (Err(e), _) | (_, Err(e)) => return e,
-    };
-    ask(h, Ask::SetTargetPath(as_str(&folder), as_str(&path))).map_or(ERROR_INVALID_HANDLE, |a| a.code)
+fn set_target_path<C: Char>(h: MsiHandle, folder: GuestPtr<C>, path: GuestPtr<C>) -> Result<(), u32> {
+    let (folder, path) = (text_in(folder), text_in(path));
+    let (folder, path) = (utf8(folder)?, utf8(path)?);
+    ask(h, Ask::SetTargetPath(as_str(&folder), as_str(&path)))?.done()
 }
 
 /// `UINT MsiSetTargetPathW(MSIHANDLE hInstall, LPCWSTR szFolder, LPCWSTR
 /// szFolderPath)`: move a folder of the Directory table, and the ones below
 /// it (Learn). `ERROR_DIRECTORY` as for [`MsiGetTargetPathW`]. Whether the
 /// path can be written is not checked (D1198).
-pub extern "system" fn MsiSetTargetPathW(h: u32, folder: Ptr, path: Ptr) -> u32 {
-    set_target_path(h, text::wide_in(nt_types::wide(folder)), text::wide_in(nt_types::wide(path)))
+pub extern "system" fn MsiSetTargetPathW(h: MsiHandle, folder: GuestPtr<u16>, path: GuestPtr<u16>) -> u32 {
+    code(set_target_path(h, folder, path))
 }
 
 /// `MsiSetTargetPathA`: [`MsiSetTargetPathW`] with ANSI strings.
-pub extern "system" fn MsiSetTargetPathA(h: u32, folder: Ptr, path: Ptr) -> u32 {
-    set_target_path(h, text::ansi_in(nt_types::wide(folder)), text::ansi_in(nt_types::wide(path)))
+pub extern "system" fn MsiSetTargetPathA(h: MsiHandle, folder: GuestPtr<u8>, path: GuestPtr<u8>) -> u32 {
+    code(set_target_path(h, folder, path))
 }
 
-fn set_feature_state(h: u32, feature: Option<Wide>, state: i32) -> u32 {
-    match utf8(feature) {
-        Ok(f) => ask(h, Ask::SetFeature(as_str(&f), state as u32)).map_or(ERROR_INVALID_HANDLE, |a| a.code),
-        Err(e) => e,
-    }
+fn set_feature_state<C: Char>(h: MsiHandle, feature: GuestPtr<C>, state: i32) -> Result<(), u32> {
+    let feature = utf8(text_in(feature))?;
+    ask(h, Ask::SetFeature(as_str(&feature), state as u32))?.done()
 }
 
 /// `UINT MsiSetFeatureStateW(MSIHANDLE hInstall, LPCWSTR szFeature,
 /// INSTALLSTATE iState)`: ask for a state of a feature; its components and
 /// the features above and below it follow (Learn). `ERROR_UNKNOWN_FEATURE`
 /// as for [`MsiGetFeatureStateW`].
-pub extern "system" fn MsiSetFeatureStateW(h: u32, feature: Ptr, state: i32) -> u32 {
-    set_feature_state(h, text::wide_in(nt_types::wide(feature)), state)
+pub extern "system" fn MsiSetFeatureStateW(h: MsiHandle, feature: GuestPtr<u16>, state: i32) -> u32 {
+    code(set_feature_state(h, feature, state))
 }
 
 /// `MsiSetFeatureStateA`: [`MsiSetFeatureStateW`] with an ANSI name.
-pub extern "system" fn MsiSetFeatureStateA(h: u32, feature: Ptr, state: i32) -> u32 {
-    set_feature_state(h, text::ansi_in(nt_types::wide(feature)), state)
+pub extern "system" fn MsiSetFeatureStateA(h: MsiHandle, feature: GuestPtr<u8>, state: i32) -> u32 {
+    code(set_feature_state(h, feature, state))
 }
 
-fn evaluate(h: u32, condition: Option<Wide>) -> u32 {
-    let Some(c) = condition.and_then(|w| text::utf8_of(&w)) else { return MSICONDITION_NONE };
+/// The `MSICONDITION` of `condition` in session `h`.
+fn evaluate<C: Char>(h: MsiHandle, condition: GuestPtr<C>) -> u32 {
+    let Ok(c) = utf8(text_in(condition)) else { return MSICONDITION_NONE };
     if as_str(&c).trim().is_empty() {
         return MSICONDITION_NONE;
     }
@@ -574,18 +584,19 @@ fn evaluate(h: u32, condition: Option<Wide>) -> u32 {
 /// `MSICONDITION MsiEvaluateConditionW(MSIHANDLE hInstall, LPCWSTR
 /// szCondition)`: NONE for an empty condition, ERROR for a bad one or a
 /// handle that is not a session (Learn).
-pub extern "system" fn MsiEvaluateConditionW(h: u32, condition: Ptr) -> u32 {
-    let condition = nt_types::wide(condition);
-    evaluate(h, text::wide_in(condition))
+pub extern "system" fn MsiEvaluateConditionW(h: MsiHandle, condition: GuestPtr<u16>) -> u32 {
+    evaluate(h, condition)
 }
 
 /// `MsiEvaluateConditionA`: [`MsiEvaluateConditionW`] with ANSI text.
-pub extern "system" fn MsiEvaluateConditionA(h: u32, condition: Ptr) -> u32 {
-    let condition = nt_types::wide(condition);
-    evaluate(h, text::ansi_in(condition))
+pub extern "system" fn MsiEvaluateConditionA(h: MsiHandle, condition: GuestPtr<u8>) -> u32 {
+    evaluate(h, condition)
 }
 
-/// Close session `h` and give its state back.
-pub(crate) fn finish(h: u32) -> Option<Install> {
-    close_session(h)
+/// End session `h` and give its state back, if it is here.
+pub(crate) fn finish(h: MsiHandle) -> Option<Install> {
+    match close_session(h)?.state {
+        SessionState::Here(state) => state,
+        SessionState::Installer => None,
+    }
 }

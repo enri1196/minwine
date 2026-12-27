@@ -1,0 +1,5 @@
+# m11_winhttp_threads in a 32-bit process (D1351), over the i686 winhttp.dll.
+exe = m11_wow64_winhttp_threads.exe
+since = M11
+oracle = no
+timeout-seconds = 60

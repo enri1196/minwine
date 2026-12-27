@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1359
 - **Superseded by:** —
 
 When minwine's host environment sets `MINWINE_TEST_HID` to a text file,

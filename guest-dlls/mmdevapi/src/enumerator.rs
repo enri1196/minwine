@@ -12,6 +12,7 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 use nt_types::Ptr;
 
+use guest_common::com::{IMMDevice, IMMDeviceCollection, IMMNotificationClient, IUnknown};
 use guest_common::field;
 use nt_types::abi::IMMDeviceEnumeratorVtbl;
 use wasapi::device;
@@ -19,38 +20,36 @@ use wasapi::guid::{Guid, IID_IMARSHAL, IID_IMMDEVICEENUMERATOR, IID_IUNKNOWN};
 use wasapi::hr;
 use wasapi::id;
 
-use crate::base::{self, read_guid};
+use crate::base;
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, GuestPtr, write_ptr};
+use crate::ptr::{self, GuestPtr};
 use crate::table::Table;
 use crate::{collection, dev, f, notify};
 
-nt_types::abi_struct! {
-    // Before: `REFS` 8, `FTM` 16 and `SIZE` 24.
-    #[layout(size = 24, no_padding)]
-    /// The enumerator: a zeroed 24-byte process-heap block whose address
-    /// the program holds as its IMMDeviceEnumerator pointer. The program
-    /// may hold it, so it is reached only through `GuestPtr` projections;
-    /// `refs` changes only atomically, through its field's address.
-    #[repr(C)]
-    pub struct Enumerator {
-        pub vtbl: u64 = 0,
-        pub refs: u32 = 8,
-        /// Never written (zero).
-        pub _reserved: u32 = 12,
-        /// The aggregated free-threaded marshaler's inner IUnknown.
-        pub ftm: u64 = 16,
-    }
+/// The enumerator: a zeroed 24-byte process-heap block whose address
+/// the program holds as its IMMDeviceEnumerator pointer. The program
+/// may hold it, so it is reached only through `GuestPtr` projections;
+/// `refs` changes only atomically, through its field's address, and the
+/// rest is set before the program has it.
+#[repr(C)]
+pub struct Enumerator {
+    pub vtbl: u64,
+    pub refs: u32,
+    /// Never written (zero).
+    pub _reserved: u32,
+    /// The aggregated free-threaded marshaler's inner IUnknown.
+    pub ftm: GuestPtr<IUnknown>,
+    /// Keeps the block's size, from when the pointer took 8 bytes.
+    #[cfg(target_arch = "x86")]
+    pub _pad: u32,
 }
 
-/// Enumerator `o`'s fields.
-fn at(o: u64) -> GuestPtr<Enumerator> {
-    GuestPtr::new(o)
-}
+/// The program can see the block's size (D688 rule 3).
+const _: () = assert!(size_of::<Enumerator>() == 24);
 
 /// The reference count's address, for its atomic updates.
-fn refs(o: u64) -> u64 {
-    field!(at(o), Enumerator.refs).addr()
+fn refs(o: GuestPtr<Enumerator>) -> u64 {
+    field!(o, Enumerator.refs).addr()
 }
 
 static VTABLE: AtomicU64 = AtomicU64::new(0);
@@ -63,11 +62,11 @@ const PIN_FROM_ADDRESS: u32 = 0x1 | 0x4;
 /// A new enumerator object holding the DLL's reference.
 fn make() -> Option<HeapBlock> {
     let object = HeapBlock::new_zeroed(size_of::<Enumerator>() as u64)?;
-    let o = at(object.addr());
+    let o = GuestPtr::<Enumerator>::new(object.addr());
     field!(o, Enumerator.vtbl).write(VTABLE.load(Ordering::Acquire));
     field!(o, Enumerator.refs).write(1);
-    let inner = base::ftm(o.addr());
-    if inner == 0 {
+    let inner = base::ftm(o.cast());
+    if inner.is_null() {
         return None;
     }
     field!(o, Enumerator.ftm).write(inner);
@@ -76,7 +75,7 @@ fn make() -> Option<HeapBlock> {
 
 /// The process's enumerator answering `iid` into `out` (`*out` is already
 /// NULL), made on the first call (D507).
-pub fn create(iid: &Guid, out: u64) -> u32 {
+pub fn create(iid: &Guid, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
     if *iid != IID_IUNKNOWN && *iid != IID_IMMDEVICEENUMERATOR {
         return hr::E_NOINTERFACE;
     }
@@ -92,48 +91,49 @@ pub fn create(iid: &Guid, out: u64) -> u32 {
                 o = made.into_raw();
                 // Unpinned, the DLL could be unloaded under the program's
                 // reference once DllCanUnloadNow answers S_OK.
-                let mut module = 0u64;
-                k::GetModuleHandleExW(PIN_FROM_ADDRESS, f!(query_interface), ptr::addr_of(&mut module));
+                let mut module: Ptr = 0;
+                k::GetModuleHandleExW(PIN_FROM_ADDRESS, f!(query_interface), GuestPtr::of(&mut module));
             }
             Err(won) => {
                 // Another thread made it first.
-                base::release(field!(at(n), Enumerator.ftm).read());
+                field!(GuestPtr::<Enumerator>::new(n), Enumerator.ftm).read().release();
                 drop(made);
                 o = won;
             }
         }
     }
-    add_ref(nt_types::narrow(o));
-    write_ptr(out, o);
+    let o = GuestPtr::<Enumerator>::new(o);
+    add_ref(o);
+    out.write(o.cast());
     hr::S_OK
 }
 
-extern "system" fn query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let iid = nt_types::wide(iid);
-    let out = nt_types::wide(out);
-    if out == 0 {
+extern "system" fn query_interface(
+    this: GuestPtr<Enumerator>,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
-    if iid == 0 {
-        write_ptr(out, 0);
+    if iid.is_null() {
+        out.write(GuestPtr::null());
         return hr::E_POINTER;
     }
-    let g = read_guid(iid);
+    let g = iid.read();
     if g == IID_IMARSHAL {
-        return base::ftm_marshal(field!(at(this), Enumerator.ftm).read(), iid, out);
+        return field!(this, Enumerator.ftm).read().query_interface(iid, out);
     }
     if g != IID_IUNKNOWN && g != IID_IMMDEVICEENUMERATOR {
-        write_ptr(out, 0);
+        out.write(GuestPtr::null());
         return hr::E_NOINTERFACE;
     }
-    add_ref(nt_types::narrow(this));
-    write_ptr(out, this);
+    add_ref(this);
+    out.write(this.cast());
     hr::S_OK
 }
 
-extern "system" fn add_ref(this: Ptr) -> u32 {
-    let this = nt_types::wide(this);
+extern "system" fn add_ref(this: GuestPtr<Enumerator>) -> u32 {
     ptr::fetch_add_u32(refs(this), 1).wrapping_add(1)
 }
 
@@ -141,23 +141,26 @@ extern "system" fn add_ref(this: Ptr) -> u32 {
 /// DLL's own (DllCanUnloadNow, D516)?
 pub fn held() -> bool {
     let o = THE.load(Ordering::Acquire);
-    o != 0 && ptr::load_u32(refs(o)) > 1
+    o != 0 && ptr::load_u32(refs(GuestPtr::new(o))) > 1
 }
 
 /// The DLL keeps its own reference: the object is never freed (D507).
-extern "system" fn release(this: Ptr) -> u32 {
-    let this = nt_types::wide(this);
+extern "system" fn release(this: GuestPtr<Enumerator>) -> u32 {
     ptr::fetch_add_u32(refs(this), u32::MAX).wrapping_sub(1)
 }
 
 /// `HRESULT EnumAudioEndpoints(EDataFlow, DWORD dwStateMask,
 /// IMMDeviceCollection **)`.
-extern "system" fn enum_audio_endpoints(_this: Ptr, flow: u32, mask: u32, out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    if out == 0 {
+extern "system" fn enum_audio_endpoints(
+    _this: GuestPtr<Enumerator>,
+    flow: u32,
+    mask: u32,
+    out: GuestPtr<GuestPtr<IMMDeviceCollection>>,
+) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
-    write_ptr(out, 0);
+    out.write(GuestPtr::null());
     let filter = match device::enum_args(flow, mask) {
         Ok(f) => f,
         Err(h) => return h,
@@ -167,16 +170,20 @@ extern "system" fn enum_audio_endpoints(_this: Ptr, flow: u32, mask: u32, out: P
 }
 
 /// `HRESULT GetDefaultAudioEndpoint(EDataFlow, ERole, IMMDevice **)`.
-extern "system" fn get_default_audio_endpoint(_this: Ptr, flow: u32, role: u32, out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    if out == 0 {
+extern "system" fn get_default_audio_endpoint(
+    _this: GuestPtr<Enumerator>,
+    flow: u32,
+    role: u32,
+    out: GuestPtr<GuestPtr<IMMDevice>>,
+) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
     // A role out of range leaves `*out` untouched (D507).
     if let Err(h) = device::default_role(role) {
         return h;
     }
-    write_ptr(out, 0);
+    out.write(GuestPtr::null());
     let flow = match device::default_args(flow, role) {
         Ok(f) => f,
         Err(h) => return h,
@@ -189,19 +196,20 @@ extern "system" fn get_default_audio_endpoint(_this: Ptr, flow: u32, role: u32, 
 }
 
 /// `HRESULT GetDevice(LPCWSTR pwstrId, IMMDevice **)`.
-extern "system" fn get_device(_this: Ptr, id_text: Ptr, out: Ptr) -> u32 {
-    let id_text = nt_types::wide(id_text);
-    let out = nt_types::wide(out);
-    if out == 0 {
+extern "system" fn get_device(
+    _this: GuestPtr<Enumerator>,
+    id_text: GuestPtr<u16>,
+    out: GuestPtr<GuestPtr<IMMDevice>>,
+) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
-    write_ptr(out, 0);
-    if id_text == 0 {
+    out.write(GuestPtr::null());
+    if id_text.is_null() {
         return hr::E_POINTER;
     }
     // A malformed ID is E_INVALIDARG, an unknown one E_NOTFOUND (D507).
-    let text = GuestPtr::<u16>::new(id_text);
-    let (flow, guid) = match id::parse_for_get_device(|i| text.add(i).read()) {
+    let (flow, guid) = match id::parse_for_get_device(|i| id_text.add(i).read()) {
         Ok(p) => p,
         Err(h) => return h,
     };
@@ -213,14 +221,12 @@ extern "system" fn get_device(_this: Ptr, id_text: Ptr, out: Ptr) -> u32 {
 }
 
 /// `HRESULT RegisterEndpointNotificationCallback(IMMNotificationClient *)`.
-extern "system" fn register(_this: Ptr, client: Ptr) -> u32 {
-    let client = nt_types::wide(client);
+extern "system" fn register(_this: GuestPtr<Enumerator>, client: GuestPtr<IMMNotificationClient>) -> u32 {
     notify::register(client)
 }
 
 /// `HRESULT UnregisterEndpointNotificationCallback(IMMNotificationClient *)`.
-extern "system" fn unregister(_this: Ptr, client: Ptr) -> u32 {
-    let client = nt_types::wide(client);
+extern "system" fn unregister(_this: GuestPtr<Enumerator>, client: GuestPtr<IMMNotificationClient>) -> u32 {
     notify::unregister(client)
 }
 

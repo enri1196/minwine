@@ -2,19 +2,18 @@
 //! owner-drawn parts, simple mode, the size grip, sizing itself to its
 //! parent and the classic look.
 
-use crate::ctl::{self, *};
-use crate::imports as im;
 use controls::status as sb;
 use controls::theme::Rect;
-use core::mem::size_of;
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice};
-use nt_types::abi::{self, CreateStructW, DrawItemStruct};
-use nt_types::{Ptr, SPtr};
+use guest_common::ptr::{GuestPtr, GuestSlice};
+use nt_types::abi::{CreateStructW, DrawItemStruct};
+
+use crate::ctl::*;
+use crate::imports as im;
 
 /// "msctls_statusbar32".
-pub(crate) const CLASS: [u16; 19] =
-    [109, 115, 99, 116, 108, 115, 95, 115, 116, 97, 116, 117, 115, 98, 97, 114, 51, 50, 0];
+pub(crate) const CLASS: &[u16] =
+    &[109, 115, 99, 116, 108, 115, 95, 115, 116, 97, 116, 117, 115, 98, 97, 114, 51, 50, 0];
 
 const SB_SETTEXTA: u32 = 0x401;
 const SB_GETTEXTA: u32 = 0x402;
@@ -36,58 +35,43 @@ const SB_GETTIPTEXTA: u32 = 0x412;
 const SB_GETTIPTEXTW: u32 = 0x413;
 const SB_GETICON: u32 = 0x414;
 
+const WM_NCLBUTTONDOWN: u32 = 0xA1;
+const WM_SYSCOMMAND: u32 = 0x112;
+const HTBOTTOMRIGHT: u32 = 17;
+
+const CCS_TOP: u32 = 0x1;
+const CCS_BOTTOM: u32 = 0x3;
+const CCS_NORESIZE: u32 = 0x4;
+const CCS_NOPARENTALIGN: u32 = 0x8;
+const WS_MAXIMIZE: u32 = 0x0100_0000;
+
 const SBN_SIMPLEMODECHANGE: i32 = -880;
-const CLR_DEFAULT: u64 = 0xFF00_0000;
+const CLR_DEFAULT: u32 = 0xFF00_0000;
 
 nt_types::abi_struct! {
     // Before, in slots after `S_FIRST` 4: `PARTS` + 0 (3 slots), `S_SIMPLE`
     // + 3, `S_SIMPLE_PART` + 4 (`PART` / 8 slots), `S_MINH` + 10, `S_BK` + 11,
     // `S_PLACING` + 12 and `SLOTS` + 13.
     #[layout(size = 136, no_padding)]
-    /// The status bar's block (`ctl.rs`): [`ControlCommon`], then the bar's
-    /// own fields in 8-byte slots as before, the simple part taking six of
-    /// them. A program can reach it through the window's extra bytes, so its
-    /// size stays (D688 rule 3). It is reached through `GuestPtr` projections
-    /// and each field is read again where it is used (D688 rule 1):
-    /// WM_DRAWITEM and the notifications go to the parent, which may send
-    /// messages back or destroy the bar.
+    /// The status bar's block: [`ControlCommon`], then the bar's own fields in
+    /// 8-byte slots as before, the simple part taking six of them. A program
+    /// can reach it through the window's extra bytes, so its size stays (D688
+    /// rule 3).
     #[repr(C)]
-    struct Status {
+    pub(crate) struct Status {
         common: ControlCommon = 0,
-        /// The parts ([`Part`]).
         parts: ItemSlots = 32,
         /// SB_SIMPLE(TRUE).
-        simple: u64 = 56,
+        simple: Slot<bool> = 56,
         /// The simple mode's part, in the block's own memory.
         simple_part: Part = 64,
         /// SB_SETMINHEIGHT.
-        min_h: u64 = 112,
+        min_h: Slot<i32> = 112,
         /// CCM_SETBKCOLOR (0: the default).
-        bk: u64 = 120,
+        bk: Slot<u32> = 120,
         /// WM_SIZE is placing the bar.
-        placing: u64 = 128,
+        placing: Slot<bool> = 128,
     }
-}
-
-type Block = GuestPtr<Status>;
-
-/// Field `$f` of block `$b`; 0 without a block (as `ctl::get`).
-macro_rules! get {
-    ($b:expr, $f:ident) => {{
-        let b: Block = $b;
-        if b.is_null() { 0 } else { field!(b, Status.$f).read() }
-    }};
-}
-
-/// Set field `$f` of block `$b`; nothing without a block (as `ctl::set`).
-macro_rules! set {
-    ($b:expr, $f:ident, $v:expr) => {{
-        let b: Block = $b;
-        let v: u64 = $v;
-        if !b.is_null() {
-            field!(b, Status.$f).write(v);
-        }
-    }};
 }
 
 nt_types::abi_struct! {
@@ -99,517 +83,454 @@ nt_types::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy)]
     pub(crate) struct Part {
-        /// SB_SETPARTS' right edge.
-        edge: u32 = 0,
+        /// SB_SETPARTS' right edge, -1 for the bar's own.
+        edge: i32 = 0,
         /// The SBT_* type.
         kind: u32 = 4,
-        /// A heap copy of the text ([`ctl::dup`], 0 for none), or under
-        /// SBT_OWNERDRAW the program's data, which SB_GETTEXT returns as
-        /// stored and WM_DRAWITEM hands back. A `u64`, not an enum: the item is
-        /// `Pod`, and `kind` says which it holds.
-        text: u64 = 8,
-        icon: u64 = 16,
-        /// A heap copy of the tip (0 for none).
-        tip: u64 = 24,
+        /// What [`Part::content`] tells apart by `kind`.
+        content: Slot<LParam> = 8,
+        icon: Slot<HIcon> = 16,
+        tip: Slot<ItemText> = 24,
         /// Never written: zero.
         _rest: [u64; 2] = 32,
     }
 }
 
-type P = GuestPtr<Part>;
-
-fn block(h: u64) -> Block {
-    Block::new(ctl::block(h))
+/// What a part shows.
+enum Content {
+    /// The part's own copy of a text.
+    Text(ItemText),
+    /// SBT_OWNERDRAW: the program's data, which SB_GETTEXT returns as stored
+    /// and WM_DRAWITEM hands back.
+    Owner(LParam),
 }
 
-/// The parts (of a block there is: an index the caller checked).
-fn parts(b: Block) -> Items<Part> {
-    Items::new(field!(b, Status.parts))
-}
-
-/// How many parts there are; 0 without a block.
-fn count(b: Block) -> usize {
-    if b.is_null() { 0 } else { parts(b).len() }
-}
-
-fn simple(b: Block) -> bool {
-    get!(b, simple) != 0
-}
-
-fn simple_part(b: Block) -> P {
-    field!(b, Status.simple_part)
-}
-
-/// The part SB_SETTEXT's index names: SB_SIMPLEID is the simple part.
-fn part_at(b: Block, i: u32) -> Option<P> {
-    if i == sb::SB_SIMPLEID {
-        return Some(simple_part(b));
-    }
-    ((i as usize) < count(b)).then(|| parts(b).at(i as usize))
-}
-
-/// The part messages read: the simple part in simple mode.
-fn shown_part(b: Block, i: usize) -> Option<P> {
-    if simple(b) {
-        return (i == 0 || i == sb::SB_SIMPLEID as usize).then_some(simple_part(b));
-    }
-    (i < count(b)).then(|| parts(b).at(i))
-}
-
-fn owner_drawn(p: P) -> bool {
-    field!(p, Part.kind).read() & sb::SBT_OWNERDRAW != 0
-}
-
-fn free_part(p: P) {
-    if !owner_drawn(p) {
-        ctl::free_text(field!(p, Part.text).read());
-    }
-    ctl::free_text(field!(p, Part.tip).read());
-}
-
-fn rect_of(h: u64, b: Block, i: usize) -> Rect {
-    let c = ctl::client(h);
-    if simple(b) {
-        return sb::part(c.width(), c.height(), 0, &|_| -1, 0);
-    }
-    let a = parts(b);
-    sb::part(c.width(), c.height(), count(b), &|k| field!(a.at(k), Part.edge).read() as i32, i)
-}
-
-fn height(h: u64, b: Block) -> i32 {
-    sb::height(ctl::font_height(h, ctl::font(b.addr())), get!(b, min_h) as i32)
-}
-
-/// WM_SIZE: the bar goes to the bottom of its parent's client (the top
-/// with CCS_TOP), as wide as it, as high as its font and minimum ask;
-/// CCS_NOPARENTALIGN keeps its place and width, CCS_NORESIZE its size.
-fn place(h: u64, b: Block) {
-    let style = ctl::style(h);
-    if style & 0x4 != 0 {
-        return;
-    }
-    let parent = im::GetParent(h);
-    let ch = height(h, b);
-    let mut r = [0i32, 0, 0, ch];
-    im::AdjustWindowRectEx(ptr::addr_of(&mut r), style, 0, im::GetWindowLongW(h, GWL_EXSTYLE));
-    let wh = r[3] - r[1];
-    if style & 0x8 != 0 || parent == 0 {
-        let mut w = [0i32; 4];
-        im::GetWindowRect(h, ptr::addr_of(&mut w));
-        im::SetWindowPos(h, 0, 0, 0, w[2] - w[0], wh, 0x2 | 0x4 | 0x10);
-        return;
-    }
-    let pc = ctl::client(parent);
-    let y = if style & 3 == 1 { 0 } else { pc.b - wh };
-    im::SetWindowPos(h, 0, 0, y, pc.width(), wh, 0x4 | 0x10);
-}
-
-fn set_text(h: u64, b: Block, wp: u64, lp: u64, ansi: bool) -> u64 {
-    let i = (wp & 0xFF) as u32;
-    let kind = (wp & 0xFF00) as u32;
-    let Some(p) = part_at(b, i) else { return 0 };
-    free_part(p);
-    field!(p, Part.kind).write(kind);
-    if kind & sb::SBT_OWNERDRAW != 0 {
-        field!(p, Part.text).write(lp);
-    } else {
-        field!(p, Part.text).write(ctl::dup(lp, ansi));
-    }
-    field!(p, Part.tip).write(0);
-    if i == sb::SB_SIMPLEID || !simple(b) {
-        let r = if i == sb::SB_SIMPLEID { ctl::client(h) } else { rect_of(h, b, i as usize) };
-        ctl::redraw_rect(h, r);
-    }
-    1
-}
-
-/// SB_GETTEXT's answer: the length and type, or an owner-drawn part's data
-/// (Learn).
-fn get_text(b: Block, wp: u64, lp: u64, ansi: bool) -> u64 {
-    let Some(p) = shown_part(b, wp as usize) else { return 0 };
-    if owner_drawn(p) {
-        return field!(p, Part.text).read();
-    }
-    let s = field!(p, Part.text).read();
-    let n = if lp != 0 { ctl::put(lp, 0x1_0000, s, ansi) } else { ctl::len(s) };
-    let n = if ansi && lp == 0 {
-        im::WideCharToMultiByte(0, 0, s, ctl::len(s) as i32, 0, 0, 0, 0).max(0) as usize
-    } else {
-        n
-    };
-    (n.min(0xFFFF) as u64) | (u64::from(field!(p, Part.kind).read() & 0xFF00) << 16)
-}
-
-fn text_length(b: Block, wp: u64, ansi: bool) -> u64 {
-    let Some(p) = shown_part(b, wp as usize) else { return 0 };
-    if owner_drawn(p) {
-        return u64::from(field!(p, Part.kind).read() & 0xFF00) << 16;
-    }
-    let s = field!(p, Part.text).read();
-    let n = if ansi {
-        im::WideCharToMultiByte(0, 0, s, ctl::len(s) as i32, 0, 0, 0, 0).max(0) as usize
-    } else {
-        ctl::len(s)
-    };
-    (n.min(0xFFFF) as u64) | (u64::from(field!(p, Part.kind).read() & 0xFF00) << 16)
-}
-
-fn set_parts(h: u64, b: Block, n: usize, edges: u64) -> u64 {
-    if n == 0 || n > sb::MAX_PARTS || edges == 0 {
-        return 0;
-    }
-    let a = parts(b);
-    while a.len() > n {
-        free_part(a.at(a.len() - 1));
-        a.remove(a.len() - 1);
-    }
-    while a.len() < n {
-        if a.insert(a.len()).is_none() {
-            return 0;
+impl Part {
+    fn content(&self) -> Content {
+        let c = self.content.get();
+        if self.kind & sb::SBT_OWNERDRAW != 0 {
+            Content::Owner(c)
+        } else {
+            Content::Text(ItemText::from_word(c.wide()))
         }
     }
-    // The program's int array of `n` right edges.
-    let edges = GuestSlice::new(GuestPtr::<u32>::new(edges), n);
-    for k in 0..n {
-        field!(a.at(k), Part.edge).write(edges.get(k));
+
+    /// The text, unless the program draws the part.
+    fn text(&self) -> Option<ItemText> {
+        match self.content() {
+            Content::Text(s) => Some(s),
+            Content::Owner(_) => None,
+        }
     }
-    ctl::redraw(h);
-    1
+
+    /// The part, or its texts, go.
+    fn free(&self) {
+        self.text().into_iter().for_each(ItemText::free);
+        self.tip.get().free();
+    }
+
+    /// The answer about a text of `len` characters: with the part's type.
+    fn answer(&self, len: usize) -> LResult {
+        LResult::from(len.min(0xFFFF) as u32 | (self.kind & 0xFF00) << 16)
+    }
 }
 
-// ------------------------------------------------------------ drawing
-
-fn draw_part(h: u64, b: Block, hdc: u64, p: P, r: Rect, i: u32) {
-    let kind = field!(p, Part.kind).read();
-    if kind & sb::SBT_NOBORDERS == 0 {
-        ctl::edge(hdc, r, if kind & sb::SBT_POPOUT != 0 { 0x4 } else { BDR_SUNKENOUTER }, BF_RECT);
+impl Ctl<Status> {
+    fn parts(self) -> Items<Part> {
+        Items::new(field!(self.block, Status.parts))
     }
-    let inner = Rect { l: r.l + 1, t: r.t + 1, r: r.r - 1, b: r.b - 1 };
-    if kind & sb::SBT_OWNERDRAW != 0 {
-        // DRAWITEMSTRUCT: the part's index, the bar, its rectangle inside
-        // the border, the 32 bits of data (Learn, "Owner-Drawn Status
-        // Bars"); CtlType and itemState 0 and every hole zero, as the
-        // zeroed buffer before had them.
-        let id = im::GetDlgCtrlID(h) as u32;
+
+    fn simple(self) -> bool {
+        get!(self, Status.simple)
+    }
+
+    fn simple_part(self) -> GuestPtr<Part> {
+        field!(self.block, Status.simple_part)
+    }
+
+    /// The part SB_SETTEXT's index names: SB_SIMPLEID is the simple part.
+    fn part_at(self, i: u32) -> Option<GuestPtr<Part>> {
+        if i == sb::SB_SIMPLEID { Some(self.simple_part()) } else { self.parts().find(i as usize) }
+    }
+
+    /// The part SB_SETICON's index names: -1 is the simple part as well.
+    fn icon_part(self, i: i32) -> Option<GuestPtr<Part>> {
+        if i == -1 { Some(self.simple_part()) } else { self.part_at(i as u32) }
+    }
+
+    /// The part messages read: the simple part in simple mode.
+    fn shown_part(self, i: usize) -> Option<Part> {
+        if self.simple() {
+            return (i == 0 || i == sb::SB_SIMPLEID as usize).then(|| self.simple_part().read());
+        }
+        self.parts().get(i)
+    }
+
+    /// Part `i`'s right edge, for `controls::status`.
+    fn edge(self, i: usize) -> i32 {
+        field!(self.parts().at(i), Part.edge).read()
+    }
+
+    fn rect_of(self, i: usize) -> Rect {
+        let c = self.client();
+        if self.simple() {
+            return sb::part(c.width(), c.height(), 0, &|_| -1, 0);
+        }
+        sb::part(c.width(), c.height(), self.parts().len(), &|k| self.edge(k), i)
+    }
+
+    /// WM_SIZE: the bar goes to the bottom of its parent's client (the top
+    /// with CCS_TOP), as wide as it, as high as its font and minimum ask;
+    /// CCS_NOPARENTALIGN keeps its place and width, CCS_NORESIZE its size.
+    fn fit(self) {
+        const SWP_NOMOVE: u32 = 0x2;
+        const SWP_NOZORDER: u32 = 0x4;
+        const SWP_NOACTIVATE: u32 = 0x10;
+        let style = self.style();
+        if style & CCS_NORESIZE != 0 {
+            return;
+        }
+        let parent = self.parent_window();
+        let height = sb::height(self.font_height(self.font()), get!(self, Status.min_h));
+        let height = self.window_size(Rect { l: 0, t: 0, r: 0, b: height }).height();
+        if style & CCS_NOPARENTALIGN != 0 || parent.is_null() {
+            let r = Rect { l: 0, t: 0, r: self.bounds().width(), b: height };
+            return self.place(Hwnd::NULL, r, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        let room = parent.client();
+        let t = if style & CCS_BOTTOM == CCS_TOP { 0 } else { room.b - height };
+        let r = Rect { l: 0, t, r: room.width(), b: t + height };
+        self.place(Hwnd::NULL, r, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    /// SB_SETTEXT: `i` is the part's index and, above it, its type.
+    fn set_text(self, i: u16, text: LParam, ansi: bool) -> bool {
+        let kind = u32::from(i & 0xFF00);
+        let i = u32::from(i & 0xFF);
+        let Some(at) = self.part_at(i) else { return false };
+        at.read().free();
+        field!(at, Part.kind).write(kind);
+        let content =
+            if kind & sb::SBT_OWNERDRAW != 0 { text } else { LParam::at(ItemText::copy(text.ptr(), ansi).ptr()) };
+        field!(at, Part.content).set(content);
+        field!(at, Part.tip).set(ItemText::NONE);
+        if i == sb::SB_SIMPLEID || !self.simple() {
+            self.redraw_rect(if i == sb::SB_SIMPLEID { self.client() } else { self.rect_of(i as usize) });
+        }
+        true
+    }
+
+    /// SB_GETTEXT's answer: the length and type, or an owner-drawn part's data
+    /// (Learn).
+    fn get_text(self, i: usize, to: Buffer) -> LResult {
+        let Some(p) = self.shown_part(i) else { return LResult::ZERO };
+        match p.content() {
+            Content::Owner(data) => LResult::number(data.wide()),
+            Content::Text(s) if to.at.is_null() => p.answer(s.units(to.ansi)),
+            Content::Text(s) => p.answer(s.put(to)),
+        }
+    }
+
+    fn text_length(self, i: usize, ansi: bool) -> LResult {
+        self.shown_part(i).map_or(LResult::ZERO, |p| p.answer(p.text().map_or(0, |s| s.units(ansi))))
+    }
+
+    /// SB_SETPARTS.
+    fn set_parts(self, edges: GuestSlice<i32>) -> bool {
+        let n = edges.len();
+        if n == 0 || n > sb::MAX_PARTS || edges.is_null() {
+            return false;
+        }
+        let a = self.parts();
+        while a.len() > n {
+            a.at(a.len() - 1).read().free();
+            a.remove(a.len() - 1);
+        }
+        while a.len() < n {
+            if a.insert(a.len()).is_none() {
+                return false;
+            }
+        }
+        (0..n).for_each(|k| field!(a.at(k), Part.edge).write(edges.get(k)));
+        self.redraw();
+        true
+    }
+
+    /// SB_SIMPLE.
+    fn set_simple(self, on: bool) -> Alive {
+        if on != self.simple() {
+            set!(self, Status.simple, on);
+            self.redraw();
+            self.notify_code(SBN_SIMPLEMODECHANGE)?;
+        }
+        Ok(())
+    }
+
+    // -------------------------------------------------------- drawing
+
+    fn draw_part(self, dc: HDc, p: Part, r: Rect, i: u32) -> Alive {
+        if p.kind & sb::SBT_NOBORDERS == 0 {
+            dc.edge(r, if p.kind & sb::SBT_POPOUT != 0 { 0x4 } else { BDR_SUNKENOUTER }, BF_RECT);
+        }
+        let inner = Rect { l: r.l + 1, t: r.t + 1, r: r.r - 1, b: r.b - 1 };
+        let text = match p.content() {
+            Content::Text(s) => s,
+            Content::Owner(data) => return self.draw_owner(dc, data, inner, i),
+        };
+        let mut x = inner.l + sb::TEXT_MARGIN - 1;
+        let icon = p.icon.get();
+        if !icon.is_null() {
+            // SM_CXSMICON; DI_NORMAL.
+            let s = im::GetSystemMetrics(49).max(16);
+            im::DrawIconEx(dc, x, inner.t + (inner.height() - s) / 2, icon, s, s, 0, HBrush::NULL, 3);
+            x += s + 2;
+        }
+        let units = text.chars();
+        if units.is_empty() {
+            return Ok(());
+        }
+        let r = Rect { l: x, t: inner.t, r: inner.r - sb::TEXT_MARGIN + 1, b: inner.b };
+        let runs = sb::runs(units.iter(), p.kind & sb::SBT_NOTABPARSING == 0);
+        let color = sys_color(COLOR_BTNTEXT);
+        for ((a, z), align) in runs.into_iter().zip([0, DT_CENTER, DT_RIGHT]) {
+            let run = GuestSlice::new(units.ptr().add(a), z - a);
+            dc.text(r, run, align | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS, color);
+        }
+        Ok(())
+    }
+
+    /// WM_DRAWITEM: the part's index, the bar, its rectangle inside the
+    /// border, the 32 bits of data (Learn, "Owner-Drawn Status Bars").
+    fn draw_owner(self, dc: HDc, data: LParam, r: Rect, i: u32) -> Alive {
+        let id = self.id();
         let mut dis = DrawItemStruct {
             ctl_id: id,
             item_id: i,
             // ODA_DRAWENTIRE.
             item_action: 1,
-            hwnd_item: nt_types::narrow(h),
-            hdc: nt_types::narrow(hdc),
-            rc_item: abi::Rect { left: inner.l, top: inner.t, right: inner.r, bottom: inner.b },
-            item_data: nt_types::narrow(field!(p, Part.text).read()),
+            hwnd_item: self.window.raw(),
+            hdc: dc.raw(),
+            rc_item: to_abi(r),
+            item_data: data.raw(),
             ..DrawItemStruct::default()
         };
-        let parent = common(b.addr(), cc::parent);
-        if parent != 0 {
-            im::SendMessageW(parent, WM_DRAWITEM, u64::from(id), GuestPtr::of(&mut dis).addr());
+        self.forward(Message::new(WM_DRAWITEM, WParam::number(id.into()), LParam::at(GuestPtr::of(&mut dis))))?;
+        self.alive()
+    }
+
+    fn paint(self, dc: HDc) -> Alive {
+        let c = self.client();
+        let _font = dc.select(self.font());
+        if self.simple() {
+            self.draw_part(dc, self.simple_part().read(), self.rect_of(0), sb::SB_SIMPLEID)?;
+        } else {
+            // The count as the loop starts, each part read after the one
+            // before was drawn (WM_DRAWITEM went to the parent).
+            for i in 0..self.parts().len() {
+                let Some(p) = self.parts().get(i) else { break };
+                self.draw_part(dc, p, self.rect_of(i), i as u32)?;
+            }
         }
-        return;
+        if self.has(sb::SBARS_SIZEGRIP) {
+            draw_grip(dc, c);
+        }
+        Ok(())
     }
-    let mut x = inner.l + sb::TEXT_MARGIN - 1;
-    let icon = field!(p, Part.icon).read();
-    if icon != 0 {
-        let s = im::GetSystemMetrics(49).max(16);
-        im::DrawIconEx(hdc, x, inner.t + (inner.height() - s) / 2, icon, s, s, 0, 0, 3);
-        x += s + 2;
+
+    // -------------------------------------------------------- the mouse
+
+    fn click(self, code: i32, pt: (i32, i32)) -> Alive<LResult> {
+        let c = self.client();
+        let i = if self.simple() {
+            Some(sb::SB_SIMPLEID as usize)
+        } else {
+            sb::part_at(c.width(), c.height(), self.parts().len(), &|k| self.edge(k), pt.0)
+        };
+        let item = i.map_or(u64::MAX, |i| i as u64);
+        self.notify_mouse(code, Mouse { item, data: LParam::ZERO, pt, hit: 0 })?;
+        Ok(LResult::ZERO)
     }
-    let s = field!(p, Part.text).read();
-    let n = ctl::len(s);
-    if n == 0 {
-        return;
-    }
-    let text = Rect { l: x, t: inner.t, r: inner.r - sb::TEXT_MARGIN + 1, b: inner.b };
-    // The part's own heap copy (not owner-drawn here), only read: its
-    // units copied out one by one as the runs are found.
-    let units = GuestSlice::new(GuestPtr::<u16>::new(s), n);
-    let runs = sb::runs(units.iter(), kind & sb::SBT_NOTABPARSING == 0);
-    let color = im::GetSysColor(COLOR_BTNTEXT);
-    for (k, (a, z)) in runs.into_iter().enumerate() {
-        let align = [0, DT_CENTER, DT_RIGHT][k];
-        ctl::text(
-            hdc,
-            text,
-            units.ptr().add(a).addr(),
-            z - a,
-            align | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS,
-            color,
-        );
+
+    /// Is a point of the screen on the grip, of a parent that is not
+    /// maximized?
+    fn on_grip(self, pt: (i32, i32)) -> bool {
+        let (x, y) = self.to_client(pt);
+        let c = self.client();
+        let root = self.root();
+        self.has(sb::SBARS_SIZEGRIP)
+            && sb::on_grip(c.width(), c.height(), x, y)
+            && !root.is_null()
+            && !root.has(WS_MAXIMIZE)
     }
 }
 
 /// The size grip's diagonal lines at the bottom right.
-fn draw_grip(hdc: u64, c: Rect) {
+fn draw_grip(dc: HDc, c: Rect) {
     let g = sb::grip(c.height()).min(16);
     let (r, bt) = (c.r - 1, c.b - 1);
-    let mut k = 3;
-    while k < g {
-        ctl::line(hdc, r - k, bt, r + 1, bt - k - 1, COLOR_BTNHIGHLIGHT);
-        ctl::line(hdc, r - k + 1, bt, r + 1, bt - k, COLOR_BTNSHADOW);
-        ctl::line(hdc, r - k + 2, bt, r + 1, bt - k + 1, COLOR_BTNSHADOW);
-        k += 4;
+    for k in (3..g).step_by(4) {
+        dc.line(r - k, bt, r + 1, bt - k - 1, COLOR_BTNHIGHLIGHT);
+        dc.line(r - k + 1, bt, r + 1, bt - k, COLOR_BTNSHADOW);
+        dc.line(r - k + 2, bt, r + 1, bt - k + 1, COLOR_BTNSHADOW);
     }
 }
 
-fn background(b: Block) -> Option<u32> {
-    let v = get!(b, bk);
-    (v != 0 && v != CLR_DEFAULT).then_some(v as u32)
-}
+impl Control for Status {
+    const CLASS: &'static [u16] = CLASS;
+    const STYLE: u32 = 0x8;
 
-fn paint(h: u64, b: Block, hdc: u64) {
-    let c = ctl::client(h);
-    let old = im::SelectObject(hdc, ctl::font(b.addr()));
-    if simple(b) {
-        draw_part(h, b, hdc, simple_part(b), rect_of(h, b, 0), sb::SB_SIMPLEID);
-    } else {
-        // The count as the loop starts, each part's place read again
-        // after the one before was drawn (WM_DRAWITEM went to the parent).
-        let a = parts(b);
-        for i in 0..count(b) {
-            draw_part(h, b, hdc, a.at(i), rect_of(h, b, i), i as u32);
+    fn begin(c: Ctl<Status>, made: GuestPtr<CreateStructW>) {
+        // One part across the bar, its text the window name.
+        if let Some(p) = c.parts().insert(0) {
+            field!(p, Part.edge).write(-1);
+            let name = GuestPtr::new(nt_types::wide(field!(made, CreateStructW.name).read()));
+            field!(p, Part.content).set(LParam::at(ItemText::copy(name, false).ptr()));
         }
     }
-    if ctl::style(h) & sb::SBARS_SIZEGRIP != 0 {
-        draw_grip(hdc, c);
-    }
-    im::SelectObject(hdc, old);
-}
 
-fn click(h: u64, b: Block, code: i32, lp: u64) {
-    let (x, y) = ctl::point(lp);
-    let c = ctl::client(h);
-    let i = if simple(b) {
-        Some(sb::SB_SIMPLEID as usize)
-    } else {
-        let a = parts(b);
-        sb::part_at(c.width(), c.height(), count(b), &|k| field!(a.at(k), Part.edge).read() as i32, x)
-    };
-    let i = i.map_or(u64::MAX, |i| i as u64);
-    ctl::notify_mouse(h, code, i, 0, (x, y), 0);
-}
-
-pub(crate) fn register() -> bool {
-    let p = proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
-    ctl::register_class(&CLASS, 0x8, p as usize as u64, 32512, 0)
-}
-
-extern "system" fn proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
-    let h = nt_types::wide_s(h);
-    let wp = nt_types::wide(wp);
-    let lp = nt_types::wide_s(lp);
-    let b = block(h);
-    match m {
-        WM_NCCREATE => {
-            if !ctl::create_block(h, lp, (size_of::<Status>() / 8) as u64) {
-                return 0;
+    fn message(c: Ctl<Status>, m: Message) -> Alive<LResult> {
+        let Message { wp, lp, .. } = m;
+        Ok(match m.id {
+            WM_CREATE => {
+                c.fit();
+                LResult::ZERO
             }
-            let b = block(h);
-            // One part across the bar, its text the window name.
-            if let Some(p) = parts(b).insert(0) {
-                field!(p, Part.edge).write(u32::MAX);
-                let name = field!(GuestPtr::<CreateStructW>::new(lp), CreateStructW.name).read();
-                field!(p, Part.text).write(ctl::dup(nt_types::wide(name), false));
+            WM_DESTROY => {
+                c.parts().places().for_each(|p| p.read().free());
+                c.parts().clear();
+                let simple = c.simple_part();
+                simple.read().free();
+                // The program may still ask for them until WM_NCDESTROY.
+                field!(simple, Part.content).set(LParam::ZERO);
+                field!(simple, Part.tip).set(ItemText::NONE);
+                LResult::ZERO
             }
-            im::DefWindowProcW(h, m, wp, lp)
-        }
-        WM_CREATE => {
-            place(h, b);
-            0
-        }
-        WM_DESTROY => {
-            let a = parts(b);
-            for i in 0..count(b) {
-                free_part(a.at(i));
-            }
-            if !b.is_null() {
-                a.clear();
-            }
-            free_part(simple_part(b));
-            0
-        }
-        WM_NCDESTROY => {
-            let r = im::DefWindowProcW(h, m, wp, lp);
-            ctl::destroy_block(h);
-            r
-        }
-        WM_SIZE => {
-            // The parent's WM_SIZE handed on (or the bar's own): fit it
-            // again; the WM_SIZE that fitting sends is not.
-            if get!(b, placing) == 0 {
-                set!(b, placing, 1);
-                place(h, b);
-                set!(b, placing, 0);
-            }
-            ctl::redraw(h);
-            0
-        }
-        WM_PAINT | WM_PRINTCLIENT => ctl::paint(h, wp, |hdc| paint(h, b, hdc)),
-        WM_ERASEBKGND => {
-            match background(b) {
-                Some(c) => ctl::fill_rgb(wp, ctl::client(h), c),
-                None => ctl::fill(wp, ctl::client(h), COLOR_BTNFACE),
-            }
-            1
-        }
-        WM_SETFONT => {
-            set_common(b.addr(), cc::font, wp);
-            if lp & 0xFFFF != 0 {
-                ctl::redraw(h);
-            }
-            0
-        }
-        WM_GETFONT => common(b.addr(), cc::font),
-        WM_SETTEXT => set_text(h, b, 0, lp, false),
-        WM_GETTEXT => match shown_part(b, 0) {
-            Some(p) if !owner_drawn(p) => ctl::put(lp, wp as i32, field!(p, Part.text).read(), false) as u64,
-            _ => 0,
-        },
-        WM_GETTEXTLENGTH => match shown_part(b, 0) {
-            Some(p) if !owner_drawn(p) => ctl::len(field!(p, Part.text).read()) as u64,
-            _ => 0,
-        },
-        WM_NCHITTEST => {
-            let r = im::DefWindowProcW(h, m, wp, lp);
-            if ctl::style(h) & sb::SBARS_SIZEGRIP != 0 && r == 1 {
-                let mut pt = [ctl::point(lp).0, ctl::point(lp).1];
-                im::ScreenToClient(h, ptr::addr_of(&mut pt));
-                let c = ctl::client(h);
-                let root = im::GetAncestor(h, 2);
-                // HTBOTTOMRIGHT on the grip of a parent that is not
-                // maximized.
-                if sb::on_grip(c.width(), c.height(), pt[0], pt[1])
-                    && root != 0
-                    && im::GetWindowLongW(root, GWL_STYLE) & 0x0100_0000 == 0
-                {
-                    return 17;
+            WM_SIZE => {
+                // The parent's WM_SIZE handed on (or the bar's own): fit it
+                // again; the WM_SIZE that fitting sends is not.
+                if !get!(c, Status.placing) {
+                    set!(c, Status.placing, true);
+                    c.fit();
+                    c.alive()?;
+                    set!(c, Status.placing, false);
                 }
+                c.redraw();
+                LResult::ZERO
             }
-            r
-        }
-        0xA1 if wp == 17 => {
-            // A press on the grip sizes the toplevel (SC_SIZE from the
-            // bottom right).
-            let root = im::GetAncestor(h, 2);
-            if root != 0 {
-                im::SendMessageW(root, 0x112, 0xF008, lp);
-            }
-            0
-        }
-        WM_LBUTTONUP => {
-            click(h, b, NM_CLICK, lp);
-            0
-        }
-        WM_LBUTTONDBLCLK => {
-            click(h, b, NM_DBLCLK, lp);
-            0
-        }
-        WM_RBUTTONUP => {
-            click(h, b, NM_RCLICK, lp);
-            0
-        }
-        WM_RBUTTONDBLCLK => {
-            click(h, b, NM_RDBLCLK, lp);
-            0
-        }
-        WM_NOTIFYFORMAT => ctl::notify_format(h, b.addr(), lp),
-        SB_SETTEXTA | SB_SETTEXTW => set_text(h, b, wp, lp, m == SB_SETTEXTA),
-        SB_GETTEXTA | SB_GETTEXTW => get_text(b, wp, lp, m == SB_GETTEXTA),
-        SB_GETTEXTLENGTHA | SB_GETTEXTLENGTHW => text_length(b, wp, m == SB_GETTEXTLENGTHA),
-        SB_SETPARTS => set_parts(h, b, wp as usize, lp),
-        SB_GETPARTS => {
-            let a = parts(b);
-            if lp != 0 {
-                // The program's int array of `wp` right edges.
-                let n = count(b).min(wp as usize);
-                let out = GuestSlice::new(GuestPtr::<u32>::new(lp), n);
-                for k in 0..n {
-                    out.set(k, field!(a.at(k), Part.edge).read());
+            WM_PAINT | WM_PRINTCLIENT => return c.painted(wp, |dc| c.paint(dc)),
+            WM_ERASEBKGND => {
+                let dc = HDc::from_wide(wp.wide());
+                match get!(c, Status.bk) {
+                    0 | CLR_DEFAULT => dc.fill(c.client(), COLOR_BTNFACE),
+                    rgb => dc.fill_rgb(c.client(), rgb),
                 }
+                LResult::TRUE
             }
-            if simple(b) { 1 } else { count(b) as u64 }
-        }
-        SB_GETBORDERS => {
-            if lp == 0 {
-                return 0;
+            WM_SETTEXT => c.set_text(0, lp, false).into(),
+            WM_GETTEXT => {
+                let to = Buffer { at: lp.ptr(), max: wp.int(), ansi: false };
+                let s = c.shown_part(0).and_then(|p| p.text());
+                LResult::from(s.map_or(0, |s| s.put(to)) as u32)
             }
-            // The program's int[3].
-            let out = GuestSlice::new(GuestPtr::<u32>::new(lp), sb::BORDERS.len());
-            for (k, v) in sb::BORDERS.iter().enumerate() {
-                out.set(k, *v as u32);
+            WM_GETTEXTLENGTH => {
+                let s = c.shown_part(0).and_then(|p| p.text());
+                LResult::from(s.map_or(0, |s| s.units(false)) as u32)
             }
-            1
-        }
-        SB_SETMINHEIGHT => {
-            set!(b, min_h, wp & 0xFFFF_FFFF);
-            0
-        }
-        SB_SIMPLE => {
-            let on = wp & 0xFF != 0;
-            if on != simple(b) {
-                set!(b, simple, u64::from(on));
-                ctl::redraw(h);
-                ctl::notify_code(h, SBN_SIMPLEMODECHANGE);
-            }
-            0
-        }
-        SB_ISSIMPLE => u64::from(simple(b)),
-        SB_GETRECT => {
-            let i = wp as usize;
-            let n = if simple(b) { 1 } else { count(b) };
-            if i >= n || lp == 0 {
-                return 0;
-            }
-            ctl::write_rect(lp, rect_of(h, b, i));
-            1
-        }
-        SB_SETICON => {
-            let p = if wp as i32 == -1 { Some(simple_part(b)) } else { part_at(b, wp as u32) };
-            match p {
-                Some(p) => {
-                    field!(p, Part.icon).write(lp);
-                    ctl::redraw(h);
-                    1
+            WM_NCHITTEST => {
+                let r = c.default_proc(m);
+                if r == LResult::from(u32::from(HTCLIENT)) && c.on_grip(lp.point()) {
+                    return Ok(LResult::from(HTBOTTOMRIGHT));
                 }
-                None => 0,
+                r
             }
-        }
-        SB_GETICON => {
-            let p = if wp as i32 == -1 { Some(simple_part(b)) } else { part_at(b, wp as u32) };
-            p.map_or(0, |p| field!(p, Part.icon).read())
-        }
-        SB_SETTIPTEXTA | SB_SETTIPTEXTW => {
-            if let Some(p) = part_at(b, wp as u32) {
-                ctl::free_text(field!(p, Part.tip).read());
-                field!(p, Part.tip).write(ctl::dup(lp, m == SB_SETTIPTEXTA));
+            WM_NCLBUTTONDOWN if wp == WParam::number(HTBOTTOMRIGHT.into()) => {
+                // A press on the grip sizes the toplevel (SC_SIZE from the
+                // bottom right).
+                let root = c.root();
+                if !root.is_null() {
+                    root.send(WM_SYSCOMMAND, WParam::number(0xF008), lp);
+                }
+                LResult::ZERO
             }
-            0
-        }
-        SB_GETTIPTEXTA | SB_GETTIPTEXTW => {
-            let (i, n) = (wp as u16 as u32, (wp >> 16) as u16 as i32);
-            if let Some(p) = part_at(b, i) {
-                ctl::put(lp, n, field!(p, Part.tip).read(), m == SB_GETTIPTEXTA);
+            WM_LBUTTONUP => return c.click(NM_CLICK, lp.point()),
+            WM_LBUTTONDBLCLK => return c.click(NM_DBLCLK, lp.point()),
+            WM_RBUTTONUP => return c.click(NM_RCLICK, lp.point()),
+            WM_RBUTTONDBLCLK => return c.click(NM_RDBLCLK, lp.point()),
+            SB_SETTEXTA | SB_SETTEXTW => c.set_text(wp.low(), lp, m.id == SB_SETTEXTA).into(),
+            SB_GETTEXTA | SB_GETTEXTW => {
+                c.get_text(wp.wide() as usize, Buffer { at: lp.ptr(), max: 0x1_0000, ansi: m.id == SB_GETTEXTA })
             }
-            0
-        }
-        CCM_SETBKCOLOR => {
-            let old = match get!(b, bk) {
-                0 => CLR_DEFAULT,
-                v => v,
-            };
-            set!(b, bk, lp & 0xFFFF_FFFF);
-            ctl::redraw(h);
-            old
-        }
-        CCM_SETUNICODEFORMAT | CCM_GETUNICODEFORMAT => 1,
-        CCM_GETVERSION => {
-            if crate::v6() {
-                6
-            } else {
-                5
+            SB_GETTEXTLENGTHA | SB_GETTEXTLENGTHW => c.text_length(wp.wide() as usize, m.id == SB_GETTEXTLENGTHA),
+            SB_SETPARTS => c.set_parts(GuestSlice::new(lp.ptr(), wp.wide() as usize)).into(),
+            SB_GETPARTS => {
+                let n = c.parts().len();
+                if !lp.is_zero() {
+                    let out = GuestSlice::new(lp.ptr(), n.min(wp.wide() as usize));
+                    (0..out.len()).for_each(|k| out.set(k, c.edge(k)));
+                }
+                LResult::from(if c.simple() { 1 } else { n as u32 })
             }
-        }
-        CCM_SETWINDOWTHEME => 0,
-        _ => im::DefWindowProcW(h, m, wp, lp),
+            SB_GETBORDERS => {
+                if !lp.is_zero() {
+                    lp.ptr::<[i32; 3]>().write(sb::BORDERS);
+                }
+                (!lp.is_zero()).into()
+            }
+            SB_SETMINHEIGHT => {
+                set!(c, Status.min_h, wp.int());
+                LResult::ZERO
+            }
+            SB_SIMPLE => {
+                c.set_simple(wp.low() & 0xFF != 0)?;
+                LResult::ZERO
+            }
+            SB_ISSIMPLE => c.simple().into(),
+            SB_GETRECT => {
+                let i = wp.wide() as usize;
+                let n = if c.simple() { 1 } else { c.parts().len() };
+                if i >= n || lp.is_zero() {
+                    return Ok(LResult::ZERO);
+                }
+                lp.ptr().write(to_abi(c.rect_of(i)));
+                LResult::TRUE
+            }
+            SB_SETICON => {
+                let p = c.icon_part(wp.int());
+                if let Some(p) = p {
+                    field!(p, Part.icon).set(HIcon::from_wide(lp.wide()));
+                    c.redraw();
+                }
+                p.is_some().into()
+            }
+            SB_GETICON => {
+                let icon = c.icon_part(wp.int()).map_or(HIcon::NULL, |p| field!(p, Part.icon).get());
+                LResult::number(icon.wide())
+            }
+            SB_SETTIPTEXTA | SB_SETTIPTEXTW => {
+                if let Some(p) = c.part_at(wp.uint()) {
+                    field!(p, Part.tip).get().free();
+                    field!(p, Part.tip).set(ItemText::copy(lp.ptr(), m.id == SB_SETTIPTEXTA));
+                }
+                LResult::ZERO
+            }
+            SB_GETTIPTEXTA | SB_GETTIPTEXTW => {
+                if let Some(p) = c.part_at(wp.low().into()) {
+                    let to = Buffer { at: lp.ptr(), max: wp.high().into(), ansi: m.id == SB_GETTIPTEXTA };
+                    field!(p, Part.tip).get().put(to);
+                }
+                LResult::ZERO
+            }
+            CCM_SETBKCOLOR => {
+                let old = match field!(c.block, Status.bk).swap(lp.uint()) {
+                    0 => CLR_DEFAULT,
+                    rgb => rgb,
+                };
+                c.redraw();
+                LResult::from(old)
+            }
+            CCM_SETUNICODEFORMAT | CCM_GETUNICODEFORMAT => LResult::TRUE,
+            WM_STYLECHANGED => c.default_proc(m),
+            _ => c.default(m),
+        })
     }
 }

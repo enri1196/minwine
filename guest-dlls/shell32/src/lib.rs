@@ -17,27 +17,31 @@
 #![allow(non_snake_case)]
 
 mod browse;
+mod com;
 mod drop;
 mod execute;
 mod fileinfo;
 mod fileop;
 mod folder;
+mod handle;
 mod icons;
 mod idl;
 mod imports;
 mod link;
 mod mkdir;
 mod notify;
+mod ptr;
 mod recent;
 
-use guest_common::ptr::{GuestPtr, GuestSlice, addr_of, write_ptr};
 use nt_types::abi::KeyNameInformation;
 use shell::hr;
 use shell::known::{self, Csidl, Fixed, PathBuf, Sys, kf};
 use shell::text::BACKSLASH;
 
+use com::give;
+use handle::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, Handle, Hwnd, INVALID_HANDLE_VALUE, RegKey};
 use imports::{self as k, CoTaskBlock};
-use nt_types::{Ptr, SPtr};
+use ptr::{GuestPtr, GuestSlice, start_of_mut};
 
 guest_common::dll_entry!();
 
@@ -45,8 +49,6 @@ guest_common::dll_entry!();
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
-const HKCU: u64 = 0xFFFF_FFFF_8000_0001;
-const HKLM: u64 = 0xFFFF_FFFF_8000_0002;
 const KEY_READ: u32 = 0x2_0019;
 const KEY_SET_VALUE: u32 = 0x0002;
 const RRF_RT_REG_SZ: u32 = 0x02;
@@ -92,8 +94,8 @@ impl Z {
         z
     }
 
-    fn ptr(&mut self) -> u64 {
-        addr_of(&mut self.u)
+    fn ptr(&mut self) -> GuestPtr<u16> {
+        start_of_mut(&mut self.u)
     }
 }
 
@@ -111,15 +113,14 @@ fn z(s: &str) -> Z {
 }
 
 /// A path made NUL-terminated (in its own buffer's spare unit).
-fn terminated(p: &mut PathBuf) -> u64 {
+fn terminated(p: &mut PathBuf) -> GuestPtr<u16> {
     p.u[p.len] = 0;
-    addr_of(&mut p.u)
+    start_of_mut(&mut p.u)
 }
 
 /// A guest UTF-16 string into `out`.
-fn read_wide(p: u64, out: &mut PathBuf) -> bool {
+fn read_wide(s: GuestPtr<u16>, out: &mut PathBuf) -> bool {
     out.clear();
-    let s = GuestPtr::<u16>::new(p);
     let mut i = 0;
     loop {
         let c = s.add(i).read();
@@ -144,16 +145,16 @@ enum User {
 
 /// The token argument: NULL is the current user, -1 the default user;
 /// minwine has no token objects, so any other value is not one (D326).
-fn user_of(token: u64) -> Result<User, u32> {
+fn user_of(token: Handle) -> Result<User, u32> {
     match token {
-        0 => Ok(User::Current),
-        u64::MAX => Ok(User::Default),
+        Handle::NULL => Ok(User::Current),
+        INVALID_HANDLE_VALUE => Ok(User::Default),
         _ => Err(hr::INVALID_HANDLE),
     }
 }
 
 /// A string value of the registry, expanded, into `out`.
-fn reg_string(root: u64, sub: &mut Z, name: &str, out: &mut PathBuf) -> bool {
+fn reg_string(root: Handle, sub: &mut Z, name: &str, out: &mut PathBuf) -> bool {
     let mut name = z(name);
     let mut buf = PathBuf::new();
     let mut size = (2 * known::PATH_UNITS) as u32;
@@ -163,9 +164,9 @@ fn reg_string(root: u64, sub: &mut Z, name: &str, out: &mut PathBuf) -> bool {
         sub.ptr(),
         name.ptr(),
         RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
-        addr_of(&mut ty),
-        addr_of(&mut buf.u),
-        addr_of(&mut size),
+        GuestPtr::of(&mut ty),
+        GuestPtr::of(&mut buf.u).cast(),
+        GuestPtr::of(&mut size),
     );
     if r != 0 {
         return false;
@@ -193,15 +194,15 @@ nt_types::abi_struct! {
 
 /// The SID the current user's hive is mounted under.
 fn sid(out: &mut [u16; 128]) -> usize {
-    let mut h = 0u64;
-    if k::RegOpenCurrentUser(KEY_READ, addr_of(&mut h)) != 0 {
+    let mut key = Handle::NULL;
+    if k::RegOpenCurrentUser(KEY_READ, GuestPtr::of(&mut key)) != 0 {
         return 0;
     }
+    let key = RegKey(key);
     let mut info = KeyName { info: KeyNameInformation::default(), name: [0; KEY_NAME_UNITS] };
     let mut rl = 0u32;
-    let s = k::NtQueryKey(h, KEY_NAME_INFORMATION, addr_of(&mut info), size_of::<KeyName>() as u32, addr_of(&mut rl));
-    k::RegCloseKey(h);
-    if s != 0 {
+    let size = size_of::<KeyName>() as u32;
+    if k::NtQueryKey(key.0, KEY_NAME_INFORMATION, GuestPtr::of(&mut info), size, GuestPtr::of(&mut rl)) != 0 {
         return 0;
     }
     // The name's byte length, then the name.
@@ -221,7 +222,7 @@ struct System {
 impl System {
     fn profile(&mut self, out: &mut PathBuf) -> bool {
         if self.user == User::Default {
-            return reg_string(HKLM, &mut z(PROFILE_LIST), "Default", out);
+            return reg_string(HKEY_LOCAL_MACHINE, &mut z(PROFILE_LIST), "Default", out);
         }
         let mut s = [0u16; 128];
         let n = sid(&mut s);
@@ -234,14 +235,14 @@ impl System {
                 w
             };
             let mut key = Z::of(&[&list[..PROFILE_LIST.len()], &[BACKSLASH], &s[..n]]);
-            if reg_string(HKLM, &mut key, "ProfileImagePath", out) {
+            if reg_string(HKEY_LOCAL_MACHINE, &mut key, "ProfileImagePath", out) {
                 return true;
             }
         }
         // No profile entry: the environment's.
         let mut name = z("USERPROFILE");
         let mut buf = [0u16; MAX_PATH];
-        let m = k::GetEnvironmentVariableW(name.ptr(), addr_of(&mut buf), MAX_PATH as u32) as usize;
+        let m = k::GetEnvironmentVariableW(name.ptr(), start_of_mut(&mut buf), MAX_PATH as u32) as usize;
         out.clear();
         m > 0 && m < MAX_PATH && buf[..m].iter().all(|&c| out.push(c))
     }
@@ -260,13 +261,13 @@ impl System {
         let mut size = (2 * known::PATH_UNITS) as u32;
         let mut ty = 0u32;
         let r = k::RegGetValueW(
-            HKCU,
+            HKEY_CURRENT_USER,
             sub.ptr(),
             name.ptr(),
             RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND,
-            addr_of(&mut ty),
-            addr_of(&mut raw.u),
-            addr_of(&mut size),
+            GuestPtr::of(&mut ty),
+            GuestPtr::of(&mut raw.u).cast(),
+            GuestPtr::of(&mut size),
         );
         if r != 0 {
             return false;
@@ -289,7 +290,7 @@ impl Sys for System {
             Fixed::Profile => return self.profile(out),
             Fixed::Windows => {
                 let mut buf = [0u16; MAX_PATH];
-                let n = k::GetWindowsDirectoryW(addr_of(&mut buf), MAX_PATH as u32) as usize;
+                let n = k::GetWindowsDirectoryW(start_of_mut(&mut buf), MAX_PATH as u32) as usize;
                 out.clear();
                 return n > 0 && n < MAX_PATH && buf[..n].iter().all(|&c| out.push(c));
             }
@@ -302,7 +303,7 @@ impl Sys for System {
             Fixed::CommonFilesX86 => (CURRENT_VERSION, "CommonFilesDir (x86)", "C:\\Program Files (x86)\\Common Files"),
             _ => return false,
         };
-        if reg_string(HKLM, &mut z(key), name, out) {
+        if reg_string(HKEY_LOCAL_MACHINE, &mut z(key), name, out) {
             return true;
         }
         out.clear();
@@ -313,7 +314,8 @@ impl Sys for System {
         if self.user == User::Default && !common {
             return self.default_redirect(name, out);
         }
-        reg_string(if common { HKLM } else { HKCU }, &mut z(USF), name, out)
+        let root = if common { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER };
+        reg_string(root, &mut z(USF), name, out)
     }
 }
 
@@ -335,9 +337,11 @@ fn create(p: &mut PathBuf) -> Result<(), u32> {
         // The prefix up to `i`, made a string in place.
         let saved = if i < n { p.u[i] } else { 0 };
         p.u[i] = 0;
-        let a = k::GetFileAttributesW(addr_of(&mut p.u));
+        let a = k::GetFileAttributesW(start_of_mut(&mut p.u));
         let r = if a == INVALID_FILE_ATTRIBUTES {
-            if k::CreateDirectoryW(addr_of(&mut p.u), 0) == 0 && k::GetLastError() != ERROR_ALREADY_EXISTS {
+            if k::CreateDirectoryW(start_of_mut(&mut p.u), GuestPtr::null()) == 0
+                && k::GetLastError() != ERROR_ALREADY_EXISTS
+            {
                 Err(hr::from_win32(k::GetLastError()))
             } else {
                 Ok(())
@@ -379,22 +383,20 @@ fn resolve(i: usize, flags: u32, user: User, out: &mut PathBuf) -> Result<(), u3
     Ok(())
 }
 
-fn read_guid(p: u64) -> known::Guid {
-    GuestPtr::<known::Guid>::new(p).read()
-}
-
 /// `HRESULT SHGetKnownFolderPath(REFKNOWNFOLDERID rfid, DWORD dwFlags, HANDLE hToken,
 /// PWSTR *ppszPath)`: the path in a CoTaskMem block of its exact size; NULL
 /// on failure (D326).
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetKnownFolderPath(rfid: Ptr, flags: u32, token: SPtr, out: Ptr) -> u32 {
-    let rfid = nt_types::wide(rfid);
-    let token = nt_types::wide_s(token);
-    let out = nt_types::wide(out);
-    if out == 0 || rfid == 0 {
+pub extern "system" fn SHGetKnownFolderPath(
+    rfid: GuestPtr<known::Guid>,
+    flags: u32,
+    token: Handle,
+    out: GuestPtr<GuestPtr<u16>>,
+) -> u32 {
+    if out.is_null() || rfid.is_null() {
         return hr::E_INVALIDARG;
     }
-    write_ptr(out, 0);
+    out.write(GuestPtr::null());
     // The flags first: an unknown folder with refused flags is
     // `E_INVALIDARG` (run r2).
     if !known::flags_ok(flags) {
@@ -404,19 +406,22 @@ pub extern "system" fn SHGetKnownFolderPath(rfid: Ptr, flags: u32, token: SPtr, 
         Ok(u) => u,
         Err(h) => return h,
     };
-    let Some(i) = known::by_id(&read_guid(rfid)) else { return hr::FILE_NOT_FOUND };
+    let Some(i) = known::by_id(&rfid.read()) else { return hr::FILE_NOT_FOUND };
     let mut p = PathBuf::new();
     if let Err(h) = resolve(i, flags, user, &mut p) {
         return h;
     }
-    let Some(s) = CoTaskBlock::from_units(p.units().iter().copied()) else { return hr::E_OUTOFMEMORY };
-    // The caller's, for `CoTaskMemFree`.
-    write_ptr(out, s.into_raw());
-    hr::S_OK
+    give(out, task_string(p.units().iter().copied()))
+}
+
+/// `s` and a NUL in a block of its own, the caller's for `CoTaskMemFree`.
+fn task_string(s: impl Iterator<Item = u16> + Clone) -> Result<GuestPtr<u16>, u32> {
+    let block = CoTaskBlock::from_units(s).ok_or(hr::E_OUTOFMEMORY)?;
+    Ok(GuestPtr::new(block.into_raw()))
 }
 
 /// A CSIDL's folder, path and HRESULT, into `p`.
-fn folder_path(csidl: u32, token: u64, ty: u32, p: &mut PathBuf) -> u32 {
+fn folder_path(csidl: u32, token: Handle, ty: u32, p: &mut PathBuf) -> u32 {
     let i = match known::by_csidl(csidl) {
         Csidl::Invalid => return hr::E_INVALIDARG,
         Csidl::Virtual => return hr::E_FAIL,
@@ -443,17 +448,14 @@ fn folder_path(csidl: u32, token: u64, ty: u32, p: &mut PathBuf) -> u32 {
 /// LPWSTR pszPath)`: the path into a `MAX_PATH` buffer, written only on
 /// success.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetFolderPathW(_hwnd: SPtr, csidl: i32, token: SPtr, ty: u32, path: Ptr) -> u32 {
-    let _hwnd = nt_types::wide_s(_hwnd);
-    let token = nt_types::wide_s(token);
-    let path = nt_types::wide(path);
-    if path == 0 {
+pub extern "system" fn SHGetFolderPathW(_hwnd: Hwnd, csidl: i32, token: Handle, ty: u32, path: GuestPtr<u16>) -> u32 {
+    if path.is_null() {
         return hr::E_INVALIDARG;
     }
     let mut p = PathBuf::new();
     let h = folder_path(csidl as u32, token, ty, &mut p);
     if h == hr::S_OK {
-        let out = GuestSlice::<u16>::new(GuestPtr::new(path), p.len + 1);
+        let out = GuestSlice::new(path, p.len + 1);
         for (j, &c) in p.units().iter().enumerate() {
             out.set(j, c);
         }
@@ -464,22 +466,22 @@ pub extern "system" fn SHGetFolderPathW(_hwnd: SPtr, csidl: i32, token: SPtr, ty
 
 /// `HRESULT SHGetFolderPathA(...)`: the same in the process code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetFolderPathA(_hwnd: SPtr, csidl: i32, token: SPtr, ty: u32, path: Ptr) -> u32 {
-    let _hwnd = nt_types::wide_s(_hwnd);
-    let token = nt_types::wide_s(token);
-    let path = nt_types::wide(path);
-    if path == 0 {
+pub extern "system" fn SHGetFolderPathA(_hwnd: Hwnd, csidl: i32, token: Handle, ty: u32, path: GuestPtr<u8>) -> u32 {
+    if path.is_null() {
         return hr::E_INVALIDARG;
     }
     let mut p = PathBuf::new();
     let h = folder_path(csidl as u32, token, ty, &mut p);
-    if h == hr::S_OK {
-        let src = terminated(&mut p);
-        if k::WideCharToMultiByte(0, 0, src, -1, path, MAX_PATH as i32, 0, 0) == 0 {
-            return hr::from_win32(k::GetLastError());
-        }
+    if h == hr::S_OK && !ansi_out(terminated(&mut p), path, MAX_PATH) {
+        return hr::from_win32(k::GetLastError());
     }
     h
+}
+
+/// The string `src` with its NUL in the process code page, into the `cap`
+/// bytes at `out`; false, with the last error, when it is not written whole.
+fn ansi_out(src: GuestPtr<u16>, out: GuestPtr<u8>, cap: usize) -> bool {
+    k::WideCharToMultiByte(0, 0, src, -1, out, cap as i32, GuestPtr::null(), GuestPtr::null()) != 0
 }
 
 /// The last error `SHGetSpecialFolderPath` leaves (run r2): 0 for a
@@ -497,22 +499,18 @@ const CSIDL_FLAG_CREATE: u32 = 0x8000;
 
 /// `BOOL SHGetSpecialFolderPathW(HWND hwnd, LPWSTR pszPath, int csidl, BOOL fCreate)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetSpecialFolderPathW(hwnd: SPtr, path: Ptr, csidl: i32, create: u32) -> u32 {
-    let hwnd = nt_types::wide_s(hwnd);
-    let path = nt_types::wide(path);
+pub extern "system" fn SHGetSpecialFolderPathW(hwnd: Hwnd, path: GuestPtr<u16>, csidl: i32, create: u32) -> u32 {
     let c = csidl as u32 | if create != 0 { CSIDL_FLAG_CREATE } else { 0 };
-    let h = SHGetFolderPathW(nt_types::narrow(hwnd), c as i32, 0, 0, nt_types::narrow(path));
+    let h = SHGetFolderPathW(hwnd, c as i32, Handle::NULL, 0, path);
     special_error(c);
     (h == hr::S_OK) as u32
 }
 
 /// `BOOL SHGetSpecialFolderPathA(HWND hwnd, LPSTR pszPath, int csidl, BOOL fCreate)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetSpecialFolderPathA(hwnd: SPtr, path: Ptr, csidl: i32, create: u32) -> u32 {
-    let hwnd = nt_types::wide_s(hwnd);
-    let path = nt_types::wide(path);
+pub extern "system" fn SHGetSpecialFolderPathA(hwnd: Hwnd, path: GuestPtr<u8>, csidl: i32, create: u32) -> u32 {
     let c = csidl as u32 | if create != 0 { CSIDL_FLAG_CREATE } else { 0 };
-    let h = SHGetFolderPathA(nt_types::narrow(hwnd), c as i32, 0, 0, nt_types::narrow(path));
+    let h = SHGetFolderPathA(hwnd, c as i32, Handle::NULL, 0, path);
     special_error(c);
     (h == hr::S_OK) as u32
 }
@@ -520,18 +518,19 @@ pub extern "system" fn SHGetSpecialFolderPathA(hwnd: SPtr, path: Ptr, csidl: i32
 // ------------------------------------------------------------ redirection
 
 /// Set a value of `sub` under `root` to the UTF-16 string `v`.
-fn set_value(root: u64, sub: &str, name: &str, ty: u32, v: &mut PathBuf) -> u32 {
+fn set_value(root: Handle, sub: &str, name: &str, ty: u32, v: &mut PathBuf) -> u32 {
     let mut key = z(sub);
-    let mut h = 0u64;
-    let r = k::RegCreateKeyExW(root, key.ptr(), 0, 0, 0, KEY_SET_VALUE, 0, addr_of(&mut h), 0);
+    let mut made = Handle::NULL;
+    let out = GuestPtr::of(&mut made);
+    let null = GuestPtr::null();
+    let r = k::RegCreateKeyExW(root, key.ptr(), 0, null, 0, KEY_SET_VALUE, GuestPtr::null(), out, GuestPtr::null());
     if r != 0 {
         return r;
     }
+    let made = RegKey(made);
     let mut n = z(name);
     let data = terminated(v);
-    let r = k::RegSetValueExW(h, n.ptr(), 0, ty, data, 2 * (v.len as u32 + 1));
-    k::RegCloseKey(h);
-    r
+    k::RegSetValueExW(made.0, n.ptr(), 0, ty, data.cast(), 2 * (v.len as u32 + 1))
 }
 
 /// `HRESULT SHSetKnownFolderPath(REFKNOWNFOLDERID rfid, DWORD dwFlags, HANDLE hToken,
@@ -539,16 +538,18 @@ fn set_value(root: u64, sub: &str, name: &str, ty: u32, v: &mut PathBuf) -> u32 
 /// unexpanded) and its Shell Folders value (D326). Nothing is created or
 /// moved.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHSetKnownFolderPath(rfid: Ptr, flags: u32, token: SPtr, path: Ptr) -> u32 {
-    let rfid = nt_types::wide(rfid);
-    let token = nt_types::wide_s(token);
-    let path = nt_types::wide(path);
-    if !known::set_flags_ok(flags) || rfid == 0 {
+pub extern "system" fn SHSetKnownFolderPath(
+    rfid: GuestPtr<known::Guid>,
+    flags: u32,
+    token: Handle,
+    path: GuestPtr<u16>,
+) -> u32 {
+    if !known::set_flags_ok(flags) || rfid.is_null() {
         return hr::E_INVALIDARG;
     }
-    let Some(i) = known::by_id(&read_guid(rfid)) else { return hr::FILE_NOT_FOUND };
-    if !known::redirectable(i) || path == 0 || token != 0 {
-        return if token != 0 && token != u64::MAX { hr::INVALID_HANDLE } else { hr::E_INVALIDARG };
+    let Some(i) = known::by_id(&rfid.read()) else { return hr::FILE_NOT_FOUND };
+    if !known::redirectable(i) || path.is_null() || !token.is_null() {
+        return user_of(token).err().unwrap_or(hr::E_INVALIDARG);
     }
     // The path as given, then expanded.
     let mut given = PathBuf::new();
@@ -557,7 +558,7 @@ pub extern "system" fn SHSetKnownFolderPath(rfid: Ptr, flags: u32, token: SPtr, 
     }
     let mut full = PathBuf::new();
     let cap = (known::PATH_UNITS - 1) as u32;
-    let n = k::ExpandEnvironmentStringsW(terminated(&mut given), addr_of(&mut full.u), cap) as usize;
+    let n = k::ExpandEnvironmentStringsW(terminated(&mut given), start_of_mut(&mut full.u), cap) as usize;
     if n == 0 || n > cap as usize {
         return hr::BAD_PATHNAME;
     }
@@ -583,7 +584,7 @@ pub extern "system" fn SHSetKnownFolderPath(rfid: Ptr, flags: u32, token: SPtr, 
         return hr::FILENAME_EXCED_RANGE;
     }
     let f = known::folder(i);
-    let root = if f.category == known::Category::Common { HKLM } else { HKCU };
+    let root = if f.category == known::Category::Common { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER };
     let r = set_value(root, USF, f.usf, REG_EXPAND_SZ, &mut value);
     if r != 0 {
         return hr::from_win32(r);
@@ -595,19 +596,21 @@ pub extern "system" fn SHSetKnownFolderPath(rfid: Ptr, flags: u32, token: SPtr, 
     hr::S_OK
 }
 
+/// A SID with room for any: SECURITY_MAX_SID_SIZE, 68 bytes.
+type Sid = [u32; 17];
+
 /// `BOOL IsUserAnAdmin(void)`, also ordinal 680 (D1142): Learn's "wrapper
 /// for CheckTokenMembership" with the Administrators group, which this
 /// process's token has enabled when it runs elevated (D1138).
 pub extern "system" fn IsUserAnAdmin() -> u32 {
     /// `WinBuiltinAdministratorsSid`.
     const ADMINISTRATORS: u32 = 26;
-    // SECURITY_MAX_SID_SIZE, 68 bytes.
-    let mut sid = [0u32; 17];
-    let mut size = 68u32;
+    let mut sid: Sid = [0; 17];
+    let mut size = size_of::<Sid>() as u32;
     let mut member = 0u32;
-    let sid = GuestPtr::of(&mut sid).addr();
-    let made = k::CreateWellKnownSid(ADMINISTRATORS, 0, sid, GuestPtr::of(&mut size).addr());
-    u32::from(made != 0 && k::CheckTokenMembership(0, sid, GuestPtr::of(&mut member).addr()) != 0 && member != 0)
+    let sid = GuestPtr::of(&mut sid);
+    let made = k::CreateWellKnownSid(ADMINISTRATORS, GuestPtr::null(), sid, GuestPtr::of(&mut size));
+    u32::from(made != 0 && k::CheckTokenMembership(Handle::NULL, sid, GuestPtr::of(&mut member)) != 0 && member != 0)
 }
 
 // At Windows' ordinal, 680 (D1142).

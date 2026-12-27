@@ -18,6 +18,10 @@
 //!   semaphores (D421), over the arena's fixed address.
 //! - [`heap`]: minwine's allocators (`ProcessHeap`, `SecretHeap`) and the
 //!   owner of a block the guest will free (`HeapBlock`), D682.
+//! - [`atomic`]: `load`, `store` and `fetch_add` on the words of guest memory
+//!   that threads share (D1337).
+//! - [`handle`]: a kernel object's handle as a type of its own (D1336);
+//!   [`hwnd`]: a window handle (D1330).
 //! - [`log`]: minwine's own log lines (D66).
 //! - [`object`]: COM objects a DLL implements, and calls through others'
 //!   interfaces (D1318).
@@ -27,22 +31,29 @@
 //!   and ucrtbase export (D894).
 //! - [`typeinfo`]: `__std_type_info_name`, which vcruntime140 and ucrtbase
 //!   export (D897).
+//! - [`com`]: COM interfaces as types, their methods called by name (D1334).
 //! - [`dllversion`]: the answer of the DLLs that export `DllGetVersion`.
 //! - [`sync`]: a spin lock for minwine's own state; [`handles`]: the table
 //!   of live objects behind the handles a DLL hands out (D682 item 6).
 
 #![no_std]
 
+pub mod atomic;
+pub mod com;
 pub mod dllversion;
+pub mod entry32;
 pub mod exports;
 pub mod fastsync;
+pub mod handle;
 pub mod handles;
 pub mod heap;
+pub mod hwnd;
 pub mod imports;
 pub mod intrinsics;
 pub mod late;
 pub mod log;
 pub mod math;
+pub mod message;
 pub mod object;
 pub mod pended;
 pub mod pool;

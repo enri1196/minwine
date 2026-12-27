@@ -1,0 +1,5 @@
+# m11_dbghelp_edges in a 32-bit process, and addresses past its 4 GB (D1358).
+exe = m11_wow64_dbghelp_edges.exe
+since = M11
+oracle = no
+timeout-seconds = 120

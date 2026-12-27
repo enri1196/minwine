@@ -8,25 +8,28 @@
 //! directory. What needs an object minwine does not have (a view, a context
 //! menu, an icon handler) is refused and logged once.
 
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, fetch_add_u64, write_ptr, write_u32};
-use nt_types::abi::{IEnumIdListVtbl, IShellFolderVtbl, IUnknownVtbl, StrRetWstr, Win32FindDataW};
-use nt_types::{Ptr, SPtr, narrow, wide};
+use nt_types::abi::{Guid, IEnumIdListVtbl, IShellFolderVtbl, IUnknownVtbl, StrRetWstr, Win32FindDataW};
+use nt_types::{Ptr, SPtr};
 use shell::hr;
 use shell::known::PathBuf;
 
+use crate::com::{
+    E_NOINTERFACE, IEnumIDList, IID_IUNKNOWN, IShellFolder, IUnknown, Vtable, asks_for, f, give, ole_guid,
+};
 use crate::fileinfo::FILE_ATTRIBUTE_HIDDEN;
+use crate::handle::{Handle, Hwnd, INVALID_HANDLE_VALUE, Search};
 use crate::idl::{
-    self, E_NOINTERFACE, FILE_ATTRIBUTE_DIRECTORY, IID_IUNKNOWN, INVALID_HANDLE_VALUE, LIST_BYTES, ROOT_SIZE,
-    SFGAO_FOLDER, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_PARENTRELATIVEPARSING, Target,
+    self, FILE_ATTRIBUTE_DIRECTORY, IdList, Pidl, SFGAO_FOLDER, SIGDN_DESKTOPABSOLUTEPARSING,
+    SIGDN_PARENTRELATIVEPARSING, Target,
 };
 use crate::imports::{self as k, CoTaskBlock};
+use crate::ptr::{GuestPtr, GuestSlice};
 
-/// {000214E6-0000-0000-C000-000000000046}, {000214F2-...}.
-const IID_ISHELLFOLDER: [u8; 16] = [0xE6, 0x14, 0x02, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
-const IID_IENUMIDLIST: [u8; 16] = [0xF2, 0x14, 0x02, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+const IID_ISHELLFOLDER: Guid = ole_guid(0x0002_14E6);
+const IID_IENUMIDLIST: Guid = ole_guid(0x0002_14F2);
 
 /// `SHCONTF_*`.
 const SHCONTF_FOLDERS: u32 = 0x20;
@@ -44,85 +47,77 @@ const DRIVE_NO_ROOT_DIR: u32 = 1;
 const BACKSLASH: u16 = b'\\' as u16;
 
 nt_types::abi_struct! {
-    #[layout(size = 48, no_padding)]
+    #[layout(size = 48, x86 = 48, no_padding)]
     /// A folder or an enumerator, in COM task memory: its vtable (the COM
-    /// head, at 0), its references and its folder's absolute list, which it
-    /// owns. The rest is the enumerator's: its `SHCONTF_*` flags, the search
-    /// handle (0 before the search, `INVALID_HANDLE_VALUE` after it) and the
-    /// steps taken.
+    /// head, at 0), its folder's absolute list, which it owns, and its
+    /// references, which change only atomically. The rest is the
+    /// enumerator's: the search (NULL before it, `INVALID_HANDLE_VALUE` after
+    /// it), its `SHCONTF_*` flags and the steps taken.
     #[repr(C)]
     struct Object {
-        vtbl: u64 = 0,
-        refs: u64 = 8,
-        list: u64 = 16,
-        flags: u64 = 24,
-        find: u64 = 32,
-        at: u64 = 40,
+        vtbl: GuestPtr<IUnknownVtbl> = 0 | 0,
+        list: Pidl = 8 | 4,
+        find: Handle = 16 | 8,
+        refs: u32 = 24 | 12,
+        flags: u32 = 28 | 16,
+        at: u32 = 32 | 20,
+        /// Keeps the block's size, from when each word took 8 bytes.
+        _pad: [u8; nt_types::pick(12, 24)] = 36 | 24,
     }
 }
 
-fn object(this: u64) -> GuestPtr<Object> {
-    GuestPtr::new(this)
-}
-
-fn list(this: u64) -> u64 {
-    field!(object(this), Object.list).read()
-}
-
-/// A new object with one reference, the caller's.
-fn new_object(vtbl: u64, list: CoTaskBlock, flags: u32) -> Result<u64, u32> {
-    if vtbl == 0 {
-        return Err(hr::E_OUTOFMEMORY);
+/// What a [`Folder`] and an [`Enumerator`] share.
+impl Object {
+    /// A new object with one reference, the caller's.
+    fn create<V>(vtbl: Option<GuestPtr<V>>, list: IdList, flags: u32) -> Result<GuestPtr<Object>, u32> {
+        let vtbl = vtbl.ok_or(hr::E_OUTOFMEMORY)?;
+        let block = CoTaskBlock::new(size_of::<Object>() as u64).ok_or(hr::E_OUTOFMEMORY)?;
+        let o = GuestPtr::<Object>::new(block.into_raw());
+        field!(o, Object.vtbl).write(vtbl.cast());
+        field!(o, Object.list).write(list.into_raw());
+        field!(o, Object.find).write(Handle::NULL);
+        field!(o, Object.refs).write(1);
+        field!(o, Object.flags).write(flags);
+        field!(o, Object.at).write(0);
+        Ok(o)
     }
-    let o = CoTaskBlock::new(size_of::<Object>() as u64).ok_or(hr::E_OUTOFMEMORY)?.into_raw();
-    let p = object(o);
-    field!(p, Object.vtbl).write(vtbl);
-    field!(p, Object.refs).write(1);
-    field!(p, Object.list).write(list.into_raw());
-    field!(p, Object.flags).write(u64::from(flags));
-    field!(p, Object.find).write(0);
-    field!(p, Object.at).write(0);
-    Ok(o)
-}
 
-/// Object `r` into `*out`, or its error.
-fn give(out: u64, r: Result<u64, u32>) -> u32 {
-    match r {
-        Ok(o) => {
-            write_ptr(out, o);
-            hr::S_OK
+    /// `QueryInterface` of an object whose one interface is `own`.
+    fn query(o: GuestPtr<Object>, riid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>, own: &Guid) -> u32 {
+        if out.is_null() {
+            return hr::E_INVALIDARG;
         }
-        Err(h) => h,
+        if asks_for(riid, &IID_IUNKNOWN) || asks_for(riid, own) {
+            Object::add_ref(o);
+            out.write(o.cast());
+            return hr::S_OK;
+        }
+        out.write(GuestPtr::null());
+        E_NOINTERFACE
     }
-}
 
-fn query(this: Ptr, riid: Ptr, out: Ptr, own: &[u8; 16]) -> u32 {
-    let (riid, to) = (wide(riid), wide(out));
-    if to == 0 {
-        return hr::E_INVALIDARG;
+    extern "system" fn add_ref(o: GuestPtr<Object>) -> u32 {
+        field!(o, Object.refs).fetch_add(1).wrapping_add(1)
     }
-    if idl::guid_is(riid, &IID_IUNKNOWN) || idl::guid_is(riid, own) {
-        add_ref(this);
-        write_ptr(to, wide(this));
-        return hr::S_OK;
-    }
-    write_ptr(to, 0);
-    E_NOINTERFACE
-}
 
-extern "system" fn add_ref(this: Ptr) -> u32 {
-    (fetch_add_u64(field!(object(wide(this)), Object.refs).addr(), 1) + 1) as u32
-}
-
-extern "system" fn release(this: Ptr) -> u32 {
-    let this = wide(this);
-    let left = fetch_add_u64(field!(object(this), Object.refs).addr(), u64::MAX) - 1;
-    if left == 0 {
-        close_search(this);
-        drop(CoTaskBlock::from_raw(list(this)));
-        drop(CoTaskBlock::from_raw(this));
+    extern "system" fn release(o: GuestPtr<Object>) -> u32 {
+        let left = field!(o, Object.refs).fetch_sub(1).wrapping_sub(1);
+        if left == 0 {
+            Object::close_search(o);
+            drop(IdList::from_raw(field!(o, Object.list).read()));
+            drop(CoTaskBlock::from_raw(o.addr()));
+        }
+        left
     }
-    left as u32
+
+    fn close_search(o: GuestPtr<Object>) {
+        let find = field!(o, Object.find);
+        let h = find.read();
+        if !h.is_null() && h != INVALID_HANDLE_VALUE {
+            drop(Search::from_raw(h));
+        }
+        find.write(Handle::NULL);
+    }
 }
 
 /// The method `what` needs an object minwine does not have; logged once.
@@ -134,66 +129,22 @@ fn refused(logged: &AtomicU32, what: &[u8]) {
 
 // ------------------------------------------------------------ IShellFolder
 
-static FOLDER: AtomicU64 = AtomicU64::new(0);
+/// A folder: what `this` is in `IShellFolder`'s methods. It holds no
+/// reference.
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+struct Folder(GuestPtr<Object>);
 
-fn new_folder(list: CoTaskBlock) -> Result<u64, u32> {
-    let vtbl = idl::vtable_once(&FOLDER, || IShellFolderVtbl {
-        unknown: IUnknownVtbl {
-            query_interface: narrow(f_query as *const () as u64),
-            add_ref: narrow(add_ref as *const () as u64),
-            release: narrow(release as *const () as u64),
-        },
-        parse_display_name: narrow(f_parse as *const () as u64),
-        enum_objects: narrow(f_enum as *const () as u64),
-        bind_to_object: narrow(f_bind as *const () as u64),
-        bind_to_storage: narrow(f_storage as *const () as u64),
-        compare_ids: narrow(f_compare as *const () as u64),
-        create_view_object: narrow(f_view as *const () as u64),
-        get_attributes_of: narrow(f_attributes as *const () as u64),
-        get_ui_object_of: narrow(f_ui as *const () as u64),
-        get_display_name_of: narrow(f_name as *const () as u64),
-        set_name_of: narrow(f_rename as *const () as u64),
-    });
-    new_object(vtbl, list, 0)
-}
+static FOLDER: Vtable<IShellFolderVtbl> = Vtable::new();
 
 /// `HRESULT SHGetDesktopFolder(IShellFolder **ppshf)` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetDesktopFolder(out: Ptr) -> u32 {
-    let out = wide(out);
-    if out == 0 {
+pub extern "system" fn SHGetDesktopFolder(out: GuestPtr<GuestPtr<IShellFolder>>) -> u32 {
+    if out.is_null() {
         return hr::E_INVALIDARG;
     }
-    write_ptr(out, 0);
-    give(out, idl::list_of(&Target::Desktop).and_then(new_folder))
-}
-
-extern "system" fn f_query(this: Ptr, riid: Ptr, out: Ptr) -> u32 {
-    query(this, riid, out, &IID_ISHELLFOLDER)
-}
-
-/// The absolute list of `rel` in folder `this`; NULL is the folder itself.
-fn absolute(this: u64, rel: u64) -> Result<CoTaskBlock, u32> {
-    let base = list(this);
-    // Without its terminator.
-    let head = idl::size_of(base) - 2;
-    let tail = idl::size_of(rel).max(2);
-    let b = CoTaskBlock::new(head + tail).ok_or(hr::E_OUTOFMEMORY)?;
-    ptr::copy(b.addr(), base, head);
-    if rel == 0 {
-        GuestPtr::<u16>::new(b.addr() + head).write(0);
-    } else {
-        ptr::copy(b.addr() + head, rel, tail);
-    }
-    Ok(b)
-}
-
-/// List `l` without its first `skip` bytes, whole items.
-fn after(l: CoTaskBlock, skip: u64) -> Result<CoTaskBlock, u32> {
-    let n = idl::size_of(l.addr()) - skip;
-    let b = CoTaskBlock::new(n).ok_or(hr::E_OUTOFMEMORY)?;
-    ptr::copy(b.addr(), l.addr() + skip, n);
-    Ok(b)
+    out.write(GuestPtr::null());
+    give(out, IdList::of(&Target::Desktop).and_then(Folder::new).map(Folder::interface))
 }
 
 /// A name with a drive or a CLSID in front, which only the desktop and This
@@ -218,356 +169,443 @@ fn below(dir: &PathBuf, u: &[u16]) -> Result<PathBuf, u32> {
     idl::existing(crate::terminated(&mut p))
 }
 
-fn parse_in(this: u64, name: u64) -> Result<(CoTaskBlock, usize), u32> {
-    let mut given = PathBuf::new();
-    if name == 0 || !crate::read_wide(name, &mut given) {
-        return Err(hr::E_INVALIDARG);
+/// Its methods (`shobjidl_core.h`).
+impl Folder {
+    fn vtable() -> IShellFolderVtbl {
+        IShellFolderVtbl {
+            unknown: IUnknownVtbl {
+                query_interface: f!(Self::query_interface),
+                add_ref: f!(Object::add_ref),
+                release: f!(Object::release),
+            },
+            parse_display_name: f!(Self::parse_display_name),
+            enum_objects: f!(Self::enum_objects),
+            bind_to_object: f!(Self::bind_to_object),
+            bind_to_storage: f!(Self::bind_to_storage),
+            compare_ids: f!(Self::compare_ids),
+            create_view_object: f!(Self::create_view_object),
+            get_attributes_of: f!(Self::get_attributes_of),
+            get_ui_object_of: f!(Self::get_ui_object_of),
+            get_display_name_of: f!(Self::get_display_name_of),
+            set_name_of: f!(Self::set_name_of),
+        }
     }
-    let u = given.units();
-    let l = match idl::target_of(list(this)).ok_or(hr::E_FAIL)? {
-        Target::Desktop if is_absolute(u) => idl::parse(name)?,
-        // Also the desktop directory's own files.
-        Target::Desktop => {
-            let mut dir = PathBuf::new();
-            if !idl::desktop_path(&mut dir) {
-                return Err(hr::E_FAIL);
+
+    /// The folder that `list` names, with one reference, the caller's.
+    fn new(list: IdList) -> Result<Folder, u32> {
+        Object::create(FOLDER.get(Self::vtable), list, 0).map(Folder)
+    }
+
+    /// The program's pointer to it.
+    fn interface(self) -> GuestPtr<IShellFolder> {
+        self.0.cast()
+    }
+
+    fn list(self) -> Pidl {
+        field!(self.0, Object.list).read()
+    }
+
+    /// The absolute list of `rel` in the folder; NULL is the folder itself.
+    fn absolute(self, rel: Pidl) -> Result<IdList, u32> {
+        IdList::joined(self.list(), rel)
+    }
+
+    /// The list of `name` in the folder, and the name's units.
+    fn parse(self, name: GuestPtr<u16>) -> Result<(IdList, usize), u32> {
+        let mut given = PathBuf::new();
+        if name.is_null() || !crate::read_wide(name, &mut given) {
+            return Err(hr::E_INVALIDARG);
+        }
+        let u = given.units();
+        let l = match self.list().target().ok_or(hr::E_FAIL)? {
+            Target::Desktop if is_absolute(u) => IdList::parse(name)?,
+            // Also the desktop directory's own files.
+            Target::Desktop => {
+                let mut dir = PathBuf::new();
+                if !idl::desktop_path(&mut dir) {
+                    return Err(hr::E_FAIL);
+                }
+                IdList::of_path(below(&dir, u)?)?
             }
-            idl::of_path(below(&dir, u)?)?
-        }
-        Target::Computer => after(idl::of_path(idl::existing(name)?)?, ROOT_SIZE as u64)?,
-        Target::Path(mut dir) => {
-            below(&dir, u)?;
-            while dir.units().last() == Some(&BACKSLASH) {
-                dir.len -= 1;
+            Target::Computer => IdList::of_path(idl::existing(name)?)?.below_computer()?,
+            Target::Path(mut dir) => {
+                below(&dir, u)?;
+                while dir.units().last() == Some(&BACKSLASH) {
+                    dir.len -= 1;
+                }
+                IdList::below(dir, u)?
             }
-            let mut b = [0u8; LIST_BYTES];
-            let n = idl::components(dir, u, &mut b, 0).ok_or(hr::E_FAIL)?;
-            idl::alloc_list(&b[..n]).ok_or(hr::E_OUTOFMEMORY)?
+        };
+        Ok((l, u.len()))
+    }
+
+    extern "system" fn query_interface(self, riid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
+        Object::query(self.0, riid, out, &IID_ISHELLFOLDER)
+    }
+
+    /// `HRESULT ParseDisplayName(HWND, IBindCtx *, LPWSTR, ULONG *pchEaten,
+    /// PIDLIST_RELATIVE *, ULONG *pdwAttributes)`: a name that is there, whole;
+    /// the attributes asked for that the item has.
+    extern "system" fn parse_display_name(
+        self,
+        _w: Hwnd,
+        _bc: Ptr,
+        name: GuestPtr<u16>,
+        eaten: GuestPtr<u32>,
+        out: GuestPtr<Pidl>,
+        attributes: GuestPtr<u32>,
+    ) -> u32 {
+        if out.is_null() {
+            return hr::E_INVALIDARG;
         }
-    };
-    Ok((l, u.len()))
-}
-
-/// `HRESULT ParseDisplayName(HWND, IBindCtx *, LPWSTR, ULONG *pchEaten,
-/// PIDLIST_RELATIVE *, ULONG *pdwAttributes)`: a name that is there, whole;
-/// the attributes asked for that the item has.
-extern "system" fn f_parse(this: Ptr, _w: SPtr, _bc: Ptr, name: Ptr, eaten: Ptr, out: Ptr, attributes: Ptr) -> u32 {
-    let (this, eaten, out, attributes) = (wide(this), wide(eaten), wide(out), wide(attributes));
-    if out == 0 {
-        return hr::E_INVALIDARG;
+        out.write(Pidl::NULL);
+        let r = self.parse(name).and_then(|(l, n)| {
+            if !attributes.is_null() {
+                attributes.write(attributes.read() & self.absolute(l.pidl())?.pidl().attributes());
+            }
+            if !eaten.is_null() {
+                eaten.write(n as u32);
+            }
+            Ok(l.into_raw())
+        });
+        give(out, r)
     }
-    write_ptr(out, 0);
-    let r = parse_in(this, wide(name)).and_then(|(l, n)| {
-        if attributes != 0 {
-            let a = GuestPtr::<u32>::new(attributes);
-            a.write(a.read() & idl::attributes_of(absolute(this, l.addr())?.addr()));
+
+    extern "system" fn enum_objects(self, _w: Hwnd, flags: u32, out: GuestPtr<GuestPtr<IEnumIDList>>) -> u32 {
+        if out.is_null() {
+            return hr::E_INVALIDARG;
         }
-        if eaten != 0 {
-            write_u32(eaten, n as u32);
+        out.write(GuestPtr::null());
+        let made = self.absolute(Pidl::NULL).and_then(|l| Enumerator::new(l, flags));
+        give(out, made.map(Enumerator::interface))
+    }
+
+    /// `HRESULT BindToObject(PCUIDLIST_RELATIVE, IBindCtx *, REFIID, void **)`:
+    /// the `IShellFolder` of a folder below this one.
+    extern "system" fn bind_to_object(
+        self,
+        pidl: Pidl,
+        _bc: Ptr,
+        riid: GuestPtr<Guid>,
+        out: GuestPtr<GuestPtr<IUnknown>>,
+    ) -> u32 {
+        if out.is_null() {
+            return hr::E_INVALIDARG;
         }
-        Ok(l.into_raw())
-    });
-    give(out, r)
-}
+        out.write(GuestPtr::null());
+        if pidl.is_null() {
+            return hr::E_INVALIDARG;
+        }
+        if !asks_for(riid, &IID_IUNKNOWN) && !asks_for(riid, &IID_ISHELLFOLDER) {
+            return E_NOINTERFACE;
+        }
+        let r = self.absolute(pidl).and_then(|l| match l.pidl().target() {
+            Some(_) if l.pidl().attributes() & SFGAO_FOLDER != 0 => Folder::new(l),
+            Some(_) => Err(hr::E_FAIL),
+            None => Err(hr::E_INVALIDARG),
+        });
+        give(out, r.map(|folder| folder.interface().cast()))
+    }
 
-extern "system" fn f_enum(this: Ptr, _w: SPtr, flags: u32, out: Ptr) -> u32 {
-    let (this, out) = (wide(this), wide(out));
-    if out == 0 {
-        return hr::E_INVALIDARG;
+    /// `BindToStorage`: not implemented, which Learn allows.
+    extern "system" fn bind_to_storage(
+        self,
+        _pidl: Pidl,
+        _bc: Ptr,
+        _riid: GuestPtr<Guid>,
+        out: GuestPtr<GuestPtr<IUnknown>>,
+    ) -> u32 {
+        if !out.is_null() {
+            out.write(GuestPtr::null());
+        }
+        hr::E_NOTIMPL
     }
-    write_ptr(out, 0);
-    give(out, absolute(this, 0).and_then(|l| new_enum(l, flags)))
-}
 
-/// `HRESULT BindToObject(PCUIDLIST_RELATIVE, IBindCtx *, REFIID, void **)`:
-/// the `IShellFolder` of a folder below this one.
-extern "system" fn f_bind(this: Ptr, pidl: Ptr, _bc: Ptr, riid: Ptr, out: Ptr) -> u32 {
-    let (this, pidl, riid, out) = (wide(this), wide(pidl), wide(riid), wide(out));
-    if out == 0 {
-        return hr::E_INVALIDARG;
+    /// `HRESULT CompareIDs(LPARAM, PCUIDLIST_RELATIVE, PCUIDLIST_RELATIVE)`: by
+    /// name, whatever the column; the order is the low word's sign.
+    extern "system" fn compare_ids(self, _how: SPtr, a: Pidl, b: Pidl) -> u32 {
+        if a.is_null() || b.is_null() {
+            return hr::E_INVALIDARG;
+        }
+        let r = self.absolute(a).and_then(|a| {
+            let b = self.absolute(b)?;
+            a.pidl().order(b.pidl()).ok_or(hr::E_INVALIDARG)
+        });
+        r.map_or_else(|h| h, |v| u32::from(v as u16))
     }
-    write_ptr(out, 0);
-    if pidl == 0 {
-        return hr::E_INVALIDARG;
-    }
-    if !idl::guid_is(riid, &IID_IUNKNOWN) && !idl::guid_is(riid, &IID_ISHELLFOLDER) {
-        return E_NOINTERFACE;
-    }
-    let r = absolute(this, pidl).and_then(|l| match idl::target_of(l.addr()) {
-        Some(_) if idl::attributes_of(l.addr()) & SFGAO_FOLDER != 0 => new_folder(l),
-        Some(_) => Err(hr::E_FAIL),
-        None => Err(hr::E_INVALIDARG),
-    });
-    give(out, r)
-}
 
-/// `BindToStorage`: not implemented, which Learn allows.
-extern "system" fn f_storage(_this: Ptr, _pidl: Ptr, _bc: Ptr, _riid: Ptr, out: Ptr) -> u32 {
-    if out != 0 {
-        write_ptr(wide(out), 0);
+    extern "system" fn create_view_object(
+        self,
+        _w: Hwnd,
+        _riid: GuestPtr<Guid>,
+        out: GuestPtr<GuestPtr<IUnknown>>,
+    ) -> u32 {
+        static LOGGED: AtomicU32 = AtomicU32::new(0);
+        if !out.is_null() {
+            out.write(GuestPtr::null());
+        }
+        refused(&LOGGED, b"CreateViewObject");
+        E_NOINTERFACE
     }
-    hr::E_NOTIMPL
-}
 
-/// `HRESULT CompareIDs(LPARAM, PCUIDLIST_RELATIVE, PCUIDLIST_RELATIVE)`: by
-/// name, whatever the column; the order is the low word's sign.
-extern "system" fn f_compare(this: Ptr, _how: Ptr, a: Ptr, b: Ptr) -> u32 {
-    let (this, a, b) = (wide(this), wide(a), wide(b));
-    if a == 0 || b == 0 {
-        return hr::E_INVALIDARG;
+    /// `HRESULT GetAttributesOf(UINT cidl, PCUITEMID_CHILD_ARRAY apidl, SFGAOF
+    /// *rgfInOut)`: the attributes asked for that all the items have; the
+    /// folder's own for no item.
+    extern "system" fn get_attributes_of(self, count: u32, items: GuestPtr<Pidl>, inout: GuestPtr<u32>) -> u32 {
+        if inout.is_null() || count != 0 && items.is_null() {
+            return hr::E_INVALIDARG;
+        }
+        let mut all = inout.read();
+        if count == 0 {
+            all &= self.list().attributes();
+        }
+        for item in GuestSlice::new(items, count as usize).iter() {
+            match self.absolute(item) {
+                Ok(l) => all &= l.pidl().attributes(),
+                Err(h) => return h,
+            }
+        }
+        inout.write(all);
+        hr::S_OK
     }
-    let r = absolute(this, a).and_then(|a| {
-        let b = absolute(this, b)?;
-        idl::order(a.addr(), b.addr()).ok_or(hr::E_INVALIDARG)
-    });
-    r.map_or_else(|h| h, |v| u32::from(v as u16))
-}
 
-extern "system" fn f_view(_this: Ptr, _w: SPtr, _riid: Ptr, out: Ptr) -> u32 {
-    static LOGGED: AtomicU32 = AtomicU32::new(0);
-    if out != 0 {
-        write_ptr(wide(out), 0);
+    extern "system" fn get_ui_object_of(
+        self,
+        _w: Hwnd,
+        _count: u32,
+        _items: GuestPtr<Pidl>,
+        _riid: GuestPtr<Guid>,
+        _reserved: GuestPtr<u32>,
+        out: GuestPtr<GuestPtr<IUnknown>>,
+    ) -> u32 {
+        static LOGGED: AtomicU32 = AtomicU32::new(0);
+        if !out.is_null() {
+            out.write(GuestPtr::null());
+        }
+        refused(&LOGGED, b"GetUIObjectOf");
+        E_NOINTERFACE
     }
-    refused(&LOGGED, b"CreateViewObject");
-    E_NOINTERFACE
-}
 
-/// `HRESULT GetAttributesOf(UINT cidl, PCUITEMID_CHILD_ARRAY apidl, SFGAOF
-/// *rgfInOut)`: the attributes asked for that all the items have; the
-/// folder's own for no item.
-extern "system" fn f_attributes(this: Ptr, count: u32, items: Ptr, inout: Ptr) -> u32 {
-    let (this, items, inout) = (wide(this), wide(items), wide(inout));
-    if inout == 0 || count != 0 && items == 0 {
-        return hr::E_INVALIDARG;
-    }
-    let to = GuestPtr::<u32>::new(inout);
-    let mut all = to.read();
-    if count == 0 {
-        all &= idl::attributes_of(list(this));
-    }
-    for i in 0..count as usize {
-        match absolute(this, wide(GuestPtr::<Ptr>::new(items).add(i).read())) {
-            Ok(l) => all &= idl::attributes_of(l.addr()),
-            Err(h) => return h,
+    /// `HRESULT GetDisplayNameOf(PCUITEMID_CHILD, SHGDNF, STRRET *)`: always a
+    /// string of its own (`STRRET_WSTR`), which the caller frees.
+    extern "system" fn get_display_name_of(self, pidl: Pidl, flags: u32, out: GuestPtr<StrRetWstr>) -> u32 {
+        if pidl.is_null() || out.is_null() {
+            return hr::E_INVALIDARG;
+        }
+        let form = match (flags & SHGDN_FORPARSING != 0, flags & SHGDN_INFOLDER != 0) {
+            (true, false) => SIGDN_DESKTOPABSOLUTEPARSING,
+            (true, true) => SIGDN_PARENTRELATIVEPARSING,
+            // SIGDN_NORMALDISPLAY.
+            (false, _) => 0,
+        };
+        match self.absolute(pidl).and_then(|l| l.pidl().name(form)) {
+            Ok(s) => {
+                field!(out, StrRetWstr.kind).write(STRRET_WSTR);
+                field!(out, StrRetWstr.ole_str).write(s.arg());
+                hr::S_OK
+            }
+            Err(h) => h,
         }
     }
-    to.write(all);
-    hr::S_OK
-}
 
-extern "system" fn f_ui(_this: Ptr, _w: SPtr, _n: u32, _items: Ptr, _riid: Ptr, _r: Ptr, out: Ptr) -> u32 {
-    static LOGGED: AtomicU32 = AtomicU32::new(0);
-    if out != 0 {
-        write_ptr(wide(out), 0);
-    }
-    refused(&LOGGED, b"GetUIObjectOf");
-    E_NOINTERFACE
-}
-
-/// `HRESULT GetDisplayNameOf(PCUITEMID_CHILD, SHGDNF, STRRET *)`: always a
-/// string of its own (`STRRET_WSTR`), which the caller frees.
-extern "system" fn f_name(this: Ptr, pidl: Ptr, flags: u32, out: Ptr) -> u32 {
-    let (this, pidl, out) = (wide(this), wide(pidl), wide(out));
-    if pidl == 0 || out == 0 {
-        return hr::E_INVALIDARG;
-    }
-    let form = match (flags & SHGDN_FORPARSING != 0, flags & SHGDN_INFOLDER != 0) {
-        (true, false) => SIGDN_DESKTOPABSOLUTEPARSING,
-        (true, true) => SIGDN_PARENTRELATIVEPARSING,
-        // SIGDN_NORMALDISPLAY.
-        (false, _) => 0,
-    };
-    match absolute(this, pidl).and_then(|l| idl::name_of(l.addr(), form)) {
-        Ok(s) => {
-            let to = GuestPtr::<StrRetWstr>::new(out);
-            field!(to, StrRetWstr.kind).write(STRRET_WSTR);
-            field!(to, StrRetWstr.ole_str).write(narrow(s.into_raw()));
-            hr::S_OK
+    extern "system" fn set_name_of(
+        self,
+        _w: Hwnd,
+        _pidl: Pidl,
+        _name: GuestPtr<u16>,
+        _flags: u32,
+        out: GuestPtr<Pidl>,
+    ) -> u32 {
+        static LOGGED: AtomicU32 = AtomicU32::new(0);
+        if !out.is_null() {
+            out.write(Pidl::NULL);
         }
-        Err(h) => h,
+        refused(&LOGGED, b"SetNameOf");
+        hr::E_NOTIMPL
     }
-}
-
-extern "system" fn f_rename(_this: Ptr, _w: SPtr, _pidl: Ptr, _name: Ptr, _flags: u32, out: Ptr) -> u32 {
-    static LOGGED: AtomicU32 = AtomicU32::new(0);
-    if out != 0 {
-        write_ptr(wide(out), 0);
-    }
-    refused(&LOGGED, b"SetNameOf");
-    hr::E_NOTIMPL
 }
 
 // ------------------------------------------------------------ IEnumIDList
 
-static ENUM: AtomicU64 = AtomicU64::new(0);
+/// A folder's enumerator: what `this` is in `IEnumIDList`'s methods. It holds
+/// no reference.
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+struct Enumerator(GuestPtr<Object>);
 
-fn new_enum(list: CoTaskBlock, flags: u32) -> Result<u64, u32> {
-    let vtbl = idl::vtable_once(&ENUM, || IEnumIdListVtbl {
-        unknown: IUnknownVtbl {
-            query_interface: narrow(e_query as *const () as u64),
-            add_ref: narrow(add_ref as *const () as u64),
-            release: narrow(release as *const () as u64),
-        },
-        next: narrow(e_next as *const () as u64),
-        skip: narrow(e_skip as *const () as u64),
-        reset: narrow(e_reset as *const () as u64),
-        clone: narrow(e_clone as *const () as u64),
-    });
-    new_object(vtbl, list, flags)
-}
+static ENUM: Vtable<IEnumIdListVtbl> = Vtable::new();
 
-fn close_search(this: u64) {
-    let find = field!(object(this), Object.find);
-    let h = find.read();
-    if h != 0 && h != INVALID_HANDLE_VALUE {
-        k::FindClose(h);
+/// Its methods (`shobjidl_core.h`).
+impl Enumerator {
+    fn vtable() -> IEnumIdListVtbl {
+        IEnumIdListVtbl {
+            unknown: IUnknownVtbl {
+                query_interface: f!(Self::query_interface),
+                add_ref: f!(Object::add_ref),
+                release: f!(Object::release),
+            },
+            next: f!(Self::next),
+            skip: f!(Self::skip),
+            reset: f!(Self::reset),
+            clone: f!(Self::clone_enum),
+        }
     }
-    find.write(0);
-}
 
-/// The next entry of `dir` that the flags ask for.
-fn next_found(this: u64, dir: &PathBuf, data: &mut Win32FindDataW) -> bool {
-    let (find, flags) = (field!(object(this), Object.find), field!(object(this), Object.flags).read() as u32);
-    loop {
-        let h = find.read();
-        let more = match h {
-            INVALID_HANDLE_VALUE => return false,
-            0 => {
-                let mut p = dir.clone();
-                if p.units().last() != Some(&BACKSLASH) {
-                    p.push(BACKSLASH);
+    /// The items of the folder `list` names that `flags` ask for, with one
+    /// reference, the caller's.
+    fn new(list: IdList, flags: u32) -> Result<Enumerator, u32> {
+        Object::create(ENUM.get(Self::vtable), list, flags).map(Enumerator)
+    }
+
+    /// The program's pointer to it.
+    fn interface(self) -> GuestPtr<IEnumIDList> {
+        self.0.cast()
+    }
+
+    fn flags(self) -> u32 {
+        field!(self.0, Object.flags).read()
+    }
+
+    /// The next entry of `dir` that the flags ask for.
+    fn next_found(self, dir: &PathBuf, data: &mut Win32FindDataW) -> bool {
+        let (find, flags) = (field!(self.0, Object.find), self.flags());
+        loop {
+            let found = match find.read() {
+                INVALID_HANDLE_VALUE => return false,
+                Handle::NULL => {
+                    let mut p = dir.clone();
+                    if p.units().last() != Some(&BACKSLASH) {
+                        p.push(BACKSLASH);
+                    }
+                    p.push(u16::from(b'*'));
+                    Search::first(crate::terminated(&mut p), data)
                 }
-                p.push(u16::from(b'*'));
-                let h = k::FindFirstFileW(crate::terminated(&mut p), addr_of(data));
-                find.write(h);
-                h != INVALID_HANDLE_VALUE
+                h => {
+                    let search = Search::from_raw(h);
+                    // Without a next entry the search ends here.
+                    search.next(data).then_some(search)
+                }
+            };
+            let Some(search) = found else {
+                find.write(INVALID_HANDLE_VALUE);
+                return false;
+            };
+            find.write(search.into_raw());
+            let dots = data.file_name[0] == u16::from(b'.')
+                && (data.file_name[1] == 0 || data.file_name[1] == u16::from(b'.') && data.file_name[2] == 0);
+            let kind =
+                if data.file_attributes & FILE_ATTRIBUTE_DIRECTORY != 0 { SHCONTF_FOLDERS } else { SHCONTF_NONFOLDERS };
+            let hidden = data.file_attributes & FILE_ATTRIBUTE_HIDDEN != 0 && flags & SHCONTF_INCLUDEHIDDEN == 0;
+            if !dots && flags & kind != 0 && !hidden {
+                return true;
             }
-            h => k::FindNextFileW(h, addr_of(data)) != 0,
-        };
-        if !more {
-            close_search(this);
-            find.write(INVALID_HANDLE_VALUE);
-            return false;
-        }
-        let dots = data.file_name[0] == u16::from(b'.')
-            && (data.file_name[1] == 0 || data.file_name[1] == u16::from(b'.') && data.file_name[2] == 0);
-        let kind =
-            if data.file_attributes & FILE_ATTRIBUTE_DIRECTORY != 0 { SHCONTF_FOLDERS } else { SHCONTF_NONFOLDERS };
-        let hidden = data.file_attributes & FILE_ATTRIBUTE_HIDDEN != 0 && flags & SHCONTF_INCLUDEHIDDEN == 0;
-        if !dots && flags & kind != 0 && !hidden {
-            return true;
         }
     }
-}
 
-/// The next item's list, relative to the folder; `None` at the end. The
-/// desktop has This PC and then its directory's entries, This PC the drives.
-fn next_item(this: u64) -> Result<Option<CoTaskBlock>, u32> {
-    let (at, flags) = (field!(object(this), Object.at), field!(object(this), Object.flags).read() as u32);
-    let mut data = Win32FindDataW::default();
-    match idl::target_of(list(this)).ok_or(hr::E_FAIL)? {
-        Target::Desktop => {
-            if at.read() == 0 {
-                at.write(1);
-                if flags & SHCONTF_FOLDERS != 0 {
-                    return idl::list_of(&Target::Computer).map(Some);
+    /// The next item's list, relative to the folder; `None` at the end. The
+    /// desktop has This PC and then its directory's entries, This PC the drives.
+    fn next_item(self) -> Result<Option<IdList>, u32> {
+        let (at, flags) = (field!(self.0, Object.at), self.flags());
+        let mut data = Win32FindDataW::default();
+        match field!(self.0, Object.list).read().target().ok_or(hr::E_FAIL)? {
+            Target::Desktop => {
+                if at.read() == 0 {
+                    at.write(1);
+                    if flags & SHCONTF_FOLDERS != 0 {
+                        return IdList::of(&Target::Computer).map(Some);
+                    }
+                }
+                let mut dir = PathBuf::new();
+                if !idl::desktop_path(&mut dir) || !self.next_found(&dir, &mut data) {
+                    return Ok(None);
+                }
+                dir.push(BACKSLASH);
+                data.file_name.iter().take_while(|&&c| c != 0).all(|&c| dir.push(c));
+                IdList::of_path(dir).map(Some)
+            }
+            Target::Computer => {
+                while flags & SHCONTF_FOLDERS != 0 && at.read() < 26 {
+                    let i = at.read() as u16;
+                    at.write(u32::from(i) + 1);
+                    let mut root = PathBuf::new();
+                    for c in [u16::from(b'A') + i, u16::from(b':'), BACKSLASH] {
+                        root.push(c);
+                    }
+                    if !matches!(k::GetDriveTypeW(crate::terminated(&mut root)), DRIVE_UNKNOWN | DRIVE_NO_ROOT_DIR) {
+                        return IdList::of_path(root)?.below_computer().map(Some);
+                    }
+                }
+                Ok(None)
+            }
+            Target::Path(dir) => {
+                if !self.next_found(&dir, &mut data) {
+                    return Ok(None);
+                }
+                IdList::found(&data).map(Some)
+            }
+        }
+    }
+
+    extern "system" fn query_interface(self, riid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
+        Object::query(self.0, riid, out, &IID_IENUMIDLIST)
+    }
+
+    /// `HRESULT Next(ULONG celt, PITEMID_CHILD *rgelt, ULONG *pceltFetched)`:
+    /// `S_FALSE` for fewer than asked; the count may be NULL for one (Learn).
+    extern "system" fn next(self, count: u32, out: GuestPtr<Pidl>, fetched: GuestPtr<u32>) -> u32 {
+        if out.is_null() || fetched.is_null() && count != 1 {
+            return hr::E_INVALIDARG;
+        }
+        let mut n = 0;
+        let mut r = hr::S_OK;
+        while n < count {
+            match self.next_item() {
+                Ok(Some(l)) => {
+                    out.add(n as usize).write(l.into_raw());
+                    n += 1;
+                }
+                Ok(None) => {
+                    r = hr::S_FALSE;
+                    break;
+                }
+                Err(h) => {
+                    r = if n == 0 { h } else { hr::S_FALSE };
+                    break;
                 }
             }
-            let mut dir = PathBuf::new();
-            if !idl::desktop_path(&mut dir) || !next_found(this, &dir, &mut data) {
-                return Ok(None);
-            }
-            dir.push(BACKSLASH);
-            data.file_name.iter().take_while(|&&c| c != 0).all(|&c| dir.push(c));
-            idl::of_path(dir).map(Some)
         }
-        Target::Computer => {
-            while flags & SHCONTF_FOLDERS != 0 && at.read() < 26 {
-                let i = at.read() as u16;
-                at.write(u64::from(i) + 1);
-                let mut root = PathBuf::new();
-                for c in [u16::from(b'A') + i, u16::from(b':'), BACKSLASH] {
-                    root.push(c);
-                }
-                if !matches!(k::GetDriveTypeW(crate::terminated(&mut root)), DRIVE_UNKNOWN | DRIVE_NO_ROOT_DIR) {
-                    return after(idl::of_path(root)?, ROOT_SIZE as u64).map(Some);
-                }
-            }
-            Ok(None)
+        if n == 0 && count != 0 {
+            out.write(Pidl::NULL);
         }
-        Target::Path(dir) => {
-            if !next_found(this, &dir, &mut data) {
-                return Ok(None);
-            }
-            idl::found_item(&data).map(Some)
+        if !fetched.is_null() {
+            fetched.write(n);
         }
+        r
     }
-}
 
-extern "system" fn e_query(this: Ptr, riid: Ptr, out: Ptr) -> u32 {
-    query(this, riid, out, &IID_IENUMIDLIST)
-}
-
-/// `HRESULT Next(ULONG celt, PITEMID_CHILD *rgelt, ULONG *pceltFetched)`:
-/// `S_FALSE` for fewer than asked; the count may be NULL for one (Learn).
-extern "system" fn e_next(this: Ptr, count: u32, out: Ptr, fetched: Ptr) -> u32 {
-    let (this, out, fetched) = (wide(this), wide(out), wide(fetched));
-    if out == 0 || fetched == 0 && count != 1 {
-        return hr::E_INVALIDARG;
-    }
-    let to = GuestPtr::<Ptr>::new(out);
-    let mut n = 0;
-    let mut r = hr::S_OK;
-    while n < count {
-        match next_item(this) {
-            Ok(Some(l)) => {
-                // The caller's, for `CoTaskMemFree`.
-                to.add(n as usize).write(narrow(l.into_raw()));
-                n += 1;
-            }
-            Ok(None) => {
-                r = hr::S_FALSE;
-                break;
-            }
-            Err(h) => {
-                r = if n == 0 { h } else { hr::S_FALSE };
-                break;
+    extern "system" fn skip(self, count: u32) -> u32 {
+        for _ in 0..count {
+            match self.next_item() {
+                Ok(Some(_)) => {}
+                Ok(None) => return hr::S_FALSE,
+                Err(h) => return h,
             }
         }
+        hr::S_OK
     }
-    if n == 0 && count != 0 {
-        to.write(0);
-    }
-    if fetched != 0 {
-        write_u32(fetched, n);
-    }
-    r
-}
 
-extern "system" fn e_skip(this: Ptr, count: u32) -> u32 {
-    let this = wide(this);
-    for _ in 0..count {
-        match next_item(this) {
-            Ok(Some(_)) => {}
-            Ok(None) => return hr::S_FALSE,
-            Err(h) => return h,
+    extern "system" fn reset(self) -> u32 {
+        Object::close_search(self.0);
+        field!(self.0, Object.at).write(0);
+        hr::S_OK
+    }
+
+    /// `Clone`: the search's place cannot be copied, which Learn allows
+    /// (`E_NOTIMPL`).
+    extern "system" fn clone_enum(self, out: GuestPtr<GuestPtr<IEnumIDList>>) -> u32 {
+        if !out.is_null() {
+            out.write(GuestPtr::null());
         }
+        hr::E_NOTIMPL
     }
-    hr::S_OK
-}
-
-extern "system" fn e_reset(this: Ptr) -> u32 {
-    let this = wide(this);
-    close_search(this);
-    field!(object(this), Object.at).write(0);
-    hr::S_OK
-}
-
-/// `Clone`: the search's place cannot be copied, which Learn allows
-/// (`E_NOTIMPL`).
-extern "system" fn e_clone(_this: Ptr, out: Ptr) -> u32 {
-    if out != 0 {
-        write_ptr(wide(out), 0);
-    }
-    hr::E_NOTIMPL
 }

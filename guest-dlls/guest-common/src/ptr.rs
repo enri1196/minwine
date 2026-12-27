@@ -1400,8 +1400,23 @@ unsafe impl<const N: usize> Pod for nt_types::abi::PsAttributeList<N> {}
 // it.
 unsafe impl<T> Pod for nt_types::abi::BuffPtr<T> {}
 
-/// The address of a `T` in guest memory: a `u64`, as the ABI passes it,
-/// with the type it points to. It neither owns nor borrows the memory, and
+// SAFETY: a `#[repr(transparent)]` `Ptr` (and a zero-sized marker), as
+// `BuffPtr` is.
+unsafe impl<T> Pod for GuestPtr<T> {}
+
+// SAFETY: a `#[repr(transparent)]` `SPtr`.
+unsafe impl Pod for crate::handle::Handle {}
+
+// SAFETY: a `#[repr(transparent)]` `SPtr`.
+unsafe impl Pod for crate::hwnd::Hwnd {}
+
+// SAFETY: a `#[repr(transparent)]` `Ptr`.
+unsafe impl Pod for crate::handle::HModule {}
+
+/// The address of a `T` in guest memory, with the type it points to. It is
+/// pointer-sized, 8 bytes or 4, so an export or a method takes it as an
+/// argument directly (D1332); [`addr`](Self::addr) gives the `u64` that the
+/// DLLs compute with. It neither owns nor borrows the memory, and
 /// no Rust reference is ever formed over it: [`read`](Self::read) and
 /// [`write`](Self::write) copy the value out and in, unaligned, under the
 /// guest-pointer contract above (a bad address faults in the guest, as on
@@ -1411,11 +1426,13 @@ unsafe impl<T> Pod for nt_types::abi::BuffPtr<T> {}
 /// `offset_of!` computes from `T`'s `#[repr(C)]` definition.
 #[repr(transparent)]
 pub struct GuestPtr<T> {
-    addr: u64,
+    addr: nt_types::Ptr,
     // `fn() -> T`: neither owns a `T` nor borrows one, and is `Send`/`Sync`
-    // as the `u64` it is.
+    // as the integer it is.
     _t: PhantomData<fn() -> T>,
 }
+
+const _: () = assert!(size_of::<GuestPtr<u8>>() == size_of::<*const u8>());
 
 impl<T> Clone for GuestPtr<T> {
     fn clone(&self) -> Self {
@@ -1442,7 +1459,7 @@ impl<T> fmt::Debug for GuestPtr<T> {
 impl<T> GuestPtr<T> {
     /// The `T` at `addr`.
     pub const fn new(addr: u64) -> GuestPtr<T> {
-        GuestPtr { addr, _t: PhantomData }
+        GuestPtr { addr: nt_types::narrow(addr), _t: PhantomData }
     }
 
     /// The address of a local, to pass to a function that fills it in
@@ -1457,7 +1474,7 @@ impl<T> GuestPtr<T> {
     }
 
     pub const fn addr(self) -> u64 {
-        self.addr
+        nt_types::wide(self.addr)
     }
 
     pub const fn is_null(self) -> bool {
@@ -1467,17 +1484,17 @@ impl<T> GuestPtr<T> {
     /// The address as a pointer-sized argument of an export (D1127): what
     /// one export passes when it calls another.
     pub const fn arg(self) -> nt_types::Ptr {
-        nt_types::narrow(self.addr)
+        self.addr
     }
 
     /// The `n`th `T` after this one (`p + n` in C).
     pub const fn add(self, n: usize) -> GuestPtr<T> {
-        GuestPtr::new(self.addr.wrapping_add((n * size_of::<T>()) as u64))
+        GuestPtr::new(self.addr().wrapping_add((n * size_of::<T>()) as u64))
     }
 
     /// The same address, as a pointer to a `U`.
     pub const fn cast<U>(self) -> GuestPtr<U> {
-        GuestPtr::new(self.addr)
+        GuestPtr::new(self.addr())
     }
 
     /// The field `offset` bytes in; `_field` only names its type (it is
@@ -1485,7 +1502,7 @@ impl<T> GuestPtr<T> {
     /// from the definition.
     #[doc(hidden)]
     pub const fn project<F>(self, offset: usize, _field: fn(T) -> F) -> GuestPtr<F> {
-        GuestPtr::new(self.addr.wrapping_add(offset as u64))
+        GuestPtr::new(self.addr().wrapping_add(offset as u64))
     }
 }
 
@@ -1513,7 +1530,7 @@ impl<T> From<nt_types::abi::BuffPtr<T>> for GuestPtr<T> {
 
 impl<T> From<GuestPtr<T>> for u64 {
     fn from(p: GuestPtr<T>) -> u64 {
-        p.addr
+        p.addr()
     }
 }
 
@@ -1521,12 +1538,18 @@ impl<T> From<GuestPtr<T>> for u64 {
 /// that `p` (a `GuestPtr<Struct>`) points to, its offset taken from the
 /// `#[repr(C)]` definition with `offset_of!` (`&p->member` in C). It works
 /// for `#[repr(C, packed)]` structs too (D688 rule 6): the type witness
-/// takes the struct by value, so no reference to a field is formed.
+/// takes the struct by value, so no reference to a field is formed. A struct
+/// with one type argument is written with it: `field!(p, Struct<T>.member)`
+/// (D1349).
 #[macro_export]
 macro_rules! field {
     ($p:expr, $s:ident . $f:ident) => {{
         let p: $crate::ptr::GuestPtr<$s> = $p;
         p.project(core::mem::offset_of!($s, $f), |s: $s| s.$f)
+    }};
+    ($p:expr, $s:ident < $t:ident > . $f:ident) => {{
+        let p: $crate::ptr::GuestPtr<$s<$t>> = $p;
+        p.project(core::mem::offset_of!($s<$t>, $f), |s: $s<$t>| s.$f)
     }};
 }
 
@@ -1565,7 +1588,7 @@ impl<T> Eq for GuestSlice<T> {}
 
 impl<T> fmt::Debug for GuestSlice<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "GuestSlice({:#x}, {})", self.ptr.addr, self.len)
+        write!(f, "GuestSlice({:#x}, {})", self.ptr.addr(), self.len)
     }
 }
 
@@ -1588,6 +1611,18 @@ impl<T> GuestSlice<T> {
         self.len == 0
     }
 
+    /// A buffer the program gave as a NULL pointer, whatever its length
+    /// (D1341).
+    pub const fn is_null(self) -> bool {
+        self.ptr.is_null()
+    }
+
+    /// Slices of `n` elements from the start on, the last one shorter if they
+    /// do not come out even (D1341).
+    pub fn chunks(self, n: usize) -> impl Iterator<Item = GuestSlice<T>> {
+        (0..self.len).step_by(n).map(move |at| GuestSlice::new(self.ptr.add(at), n.min(self.len - at)))
+    }
+
     /// The bytes the elements cover.
     const fn byte_len(self) -> usize {
         self.len * size_of::<T>()
@@ -1597,7 +1632,7 @@ impl<T> GuestSlice<T> {
     /// `heap`'s wipe of a block about to be freed, so the compiler cannot
     /// drop them as dead stores.
     pub fn wipe(self) {
-        let start = self.ptr.addr;
+        let start = self.ptr.addr();
         for a in start..start + self.byte_len() as u64 {
             write_u8(a, 0);
         }
@@ -1634,14 +1669,14 @@ impl<T: Pod> GuestSlice<T> {
     /// `copy_from_slice`). A `memmove`, so `dst` may itself be guest memory.
     pub fn read_into(self, dst: &mut [T]) {
         assert!(dst.len() == self.len, "GuestSlice::read_into: lengths differ");
-        copy(dst.as_mut_ptr() as u64, self.ptr.addr, self.byte_len() as u64);
+        copy(dst.as_mut_ptr() as u64, self.ptr.addr(), self.byte_len() as u64);
     }
 
     /// Copy `src`, which must be as long, over the elements (copy-out). A
     /// `memmove`, so `src` may itself be guest memory.
     pub fn copy_from(self, src: &[T]) {
         assert!(src.len() == self.len, "GuestSlice::copy_from: lengths differ");
-        copy(self.ptr.addr, src.as_ptr() as u64, self.byte_len() as u64);
+        copy(self.ptr.addr(), src.as_ptr() as u64, self.byte_len() as u64);
     }
 
     /// Store `v` in every element.
@@ -1672,7 +1707,7 @@ impl<T: Pod> GuestSlice<T> {
         }
         // SAFETY: the caller's contract above; any bit pattern is a `T`
         // (`Pod`).
-        unsafe { core::slice::from_raw_parts(self.ptr.addr as *const T, self.len) }
+        unsafe { core::slice::from_raw_parts(self.ptr.addr() as *const T, self.len) }
     }
 
     /// The elements as a mutable Rust slice, for the hot paths
@@ -1689,7 +1724,7 @@ impl<T: Pod> GuestSlice<T> {
         }
         // SAFETY: the caller's contract above; any bit pattern is a `T`
         // (`Pod`).
-        unsafe { core::slice::from_raw_parts_mut(self.ptr.addr as *mut T, self.len) }
+        unsafe { core::slice::from_raw_parts_mut(self.ptr.addr() as *mut T, self.len) }
     }
 }
 
@@ -1710,7 +1745,7 @@ impl<T> Clone for Iter<T> {
 
 impl<T> fmt::Debug for Iter<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Iter({:#x}, {})", self.next.addr, self.left)
+        write!(f, "Iter({:#x}, {})", self.next.addr(), self.left)
     }
 }
 
@@ -1754,6 +1789,16 @@ pub fn activation_context_total(addr: u64) -> u64 {
     u64::from(GuestPtr::<u32>::new(addr).add(2).read())
 }
 
+/// The address of `s`, for a function that only reads it.
+pub fn start_of<T>(s: &[T]) -> GuestPtr<T> {
+    GuestPtr::new(s.as_ptr() as u64)
+}
+
+/// The address of `s`, for a function that fills it in.
+pub fn start_of_mut<T>(s: &mut [T]) -> GuestPtr<T> {
+    GuestPtr::new(s.as_mut_ptr() as u64)
+}
+
 /// Copy `dst.len()` bytes from `src` into `dst` (copy-in).
 pub fn read_bytes_into(src: GuestPtr<u8>, dst: &mut [u8]) {
     GuestSlice::new(src, dst.len()).read_into(dst)
@@ -1787,7 +1832,7 @@ impl pe_core::image::Reader for GuestImage {
 /// length is [`wcslen`]'s, and its units are read unaligned by
 /// [`GuestSlice::iter`] or copied by [`to_vec_in!`](crate::to_vec_in).
 pub fn wide_str(p: GuestPtr<u16>) -> GuestSlice<u16> {
-    GuestSlice::new(p, wcslen(p.addr))
+    GuestSlice::new(p, wcslen(p.addr()))
 }
 
 /// `to_vec_in!(slice, alloc)`: the elements of a [`GuestSlice`] copied into
@@ -1883,6 +1928,16 @@ pub fn load_u32(addr: u64) -> u32 {
 
 pub fn store_u32(addr: u64, v: u32) {
     atomic_u32(addr).store(v, Ordering::SeqCst)
+}
+
+#[inline]
+pub fn load_u32_relaxed(addr: u64) -> u32 {
+    atomic_u32(addr).load(Ordering::Relaxed)
+}
+
+#[inline]
+pub fn store_u32_relaxed(addr: u64, v: u32) {
+    atomic_u32(addr).store(v, Ordering::Relaxed)
 }
 
 /// Returns the previous value.
@@ -2038,6 +2093,11 @@ impl Arg32 for f64 {}
 impl Arg32 for Arg64 {}
 #[cfg(target_arch = "x86")]
 impl Arg32 for () {}
+#[cfg(target_arch = "x86")]
+impl<T> Arg32 for GuestPtr<T> {}
+/// By value, its 20 bytes on the stack.
+#[cfg(target_arch = "x86")]
+impl Arg32 for nt_types::abi::PropertyKey {}
 
 /// A genuinely 64-bit callback argument (`ULONGLONG`, `LARGE_INTEGER` by
 /// value): 8 bytes on both targets.

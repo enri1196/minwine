@@ -9,12 +9,12 @@
 //! Siblings are taken highest priority first (Learn's `dwPriority`).
 
 use alloc::vec::Vec;
-use nt_types::Ptr;
 
 use certs::status;
 
+use crate::handle::HCertStore;
 use crate::imports::ProcessHeap;
-use crate::{Bytes, Entry, Kind, Props, STORES, copy_slice, fail};
+use crate::{Bytes, Entry, Kind, Props, STORES, answer, copy_slice};
 
 /// How deep collections of collections are followed.
 const MAX_DEPTH: u32 = 8;
@@ -24,65 +24,64 @@ type Copied = Vec<(usize, Bytes, Props), ProcessHeap>;
 
 /// Copies of store `h`'s live entries, `None` if `h` is not a store or
 /// memory ran out.
-fn copy_entries(h: u64) -> Option<Copied> {
-    STORES
-        .with(h, |s| {
-            let mut out: Copied = Vec::new_in(ProcessHeap::new());
-            for (i, e) in s.certs.iter().enumerate() {
-                if e.gone {
-                    continue;
-                }
-                let cert = copy_slice(&e.cert)?;
-                let mut props: Props = Vec::new_in(ProcessHeap::new());
-                props.try_reserve_exact(e.props.len()).ok()?;
-                for (id, v) in &e.props {
-                    props.push((*id, copy_slice(v)?));
-                }
-                out.try_reserve(1).ok()?;
-                out.push((i, cert, props));
-            }
-            Some(out)
-        })
-        .flatten()
+fn copy_entries(h: HCertStore) -> Option<Copied> {
+    let mut stores = STORES.lock();
+    let s = stores.get(h)?;
+    let mut out: Copied = Vec::new_in(ProcessHeap::new());
+    for (i, e) in s.certs.iter().enumerate() {
+        if e.gone {
+            continue;
+        }
+        let cert = copy_slice(&e.cert)?;
+        let props = e.copy_props()?;
+        out.try_reserve(1).ok()?;
+        out.push((i, cert, props));
+    }
+    Some(out)
+}
+
+/// The siblings of collection `h` and their priorities, copied; `None` for
+/// another kind of store, a collection without any, or without memory.
+fn siblings(h: HCertStore) -> Option<Vec<(HCertStore, u32), ProcessHeap>> {
+    let mut stores = STORES.lock();
+    let s = stores.get(h)?;
+    if s.kind != Kind::Collection || s.siblings.is_empty() {
+        return None;
+    }
+    let mut v = Vec::new_in(ProcessHeap::new());
+    v.try_reserve_exact(s.siblings.len()).ok()?;
+    v.extend_from_slice(&s.siblings);
+    Some(v)
 }
 
 /// Bring collection `h`'s copies up to date with its siblings (nothing for
 /// another kind of store).
-pub(crate) fn sync(h: u64) {
+pub(crate) fn sync(h: HCertStore) {
     sync_depth(h, 0);
 }
 
-fn sync_depth(h: u64, depth: u32) {
-    let sibs = STORES.with(h, |s| {
-        if s.kind != Kind::Collection || s.siblings.is_empty() {
-            return None;
-        }
-        let mut v: Vec<(u64, u32), ProcessHeap> = Vec::new_in(ProcessHeap::new());
-        v.try_reserve_exact(s.siblings.len()).ok()?;
-        v.extend_from_slice(&s.siblings);
-        Some(v)
-    });
-    let Some(Some(mut sibs)) = sibs else { return };
+fn sync_depth(h: HCertStore, depth: u32) {
+    let Some(mut sibs) = siblings(h) else { return };
     sibs.sort_by_key(|a| core::cmp::Reverse(a.1));
     for (sib, _) in sibs {
         if depth < MAX_DEPTH {
             sync_depth(sib, depth + 1);
         }
         let Some(copied) = copy_entries(sib) else { continue };
-        STORES.with(h, |c| {
-            for (i, cert, props) in copied {
-                if c.mirrors.contains(&(sib, i)) {
-                    continue;
-                }
-                if c.mirrors.try_reserve(1).is_err() {
-                    break;
-                }
-                if c.push(Entry { cert, props, gone: false }).is_none() {
-                    break;
-                }
-                c.mirrors.push((sib, i));
+        let mut stores = STORES.lock();
+        let Some(c) = stores.get(h) else { continue };
+        for (i, cert, props) in copied {
+            if c.mirrors.contains(&(sib, i)) {
+                continue;
             }
-        });
+            if c.mirrors.try_reserve(1).is_err() {
+                break;
+            }
+            if c.push(Entry { cert, props, gone: false }).is_none() {
+                break;
+            }
+            c.mirrors.push((sib, i));
+        }
     }
 }
 
@@ -93,29 +92,32 @@ fn sync_depth(h: u64, depth: u32) {
 /// (inferred). `dwUpdateFlags` only matters for writes, which a collection
 /// does not take (`limit crypt32-store-writes`).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertAddStoreToCollection(coll: Ptr, sibling: Ptr, _update: u32, priority: u32) -> i32 {
-    let coll = nt_types::wide(coll);
-    let sibling = nt_types::wide(sibling);
-    if coll == sibling || STORES.with(sibling, |_| ()).is_none() {
-        return fail(status::E_INVALIDARG, 0);
+pub extern "system" fn CertAddStoreToCollection(
+    coll: HCertStore,
+    sibling: HCertStore,
+    _update: u32,
+    priority: u32,
+) -> i32 {
+    let added = add_sibling(coll, sibling, priority);
+    if added.is_ok() {
+        sync(coll);
     }
-    let added = STORES.with(coll, |s| {
-        if s.kind != Kind::Collection {
-            return Err(status::E_INVALIDARG);
-        }
-        if s.siblings.iter().any(|&(h, _)| h == sibling) {
-            return Ok(());
-        }
-        s.siblings.try_reserve(1).map_err(|_| status::ERROR_NOT_ENOUGH_MEMORY)?;
-        s.siblings.push((sibling, priority));
-        Ok(())
-    });
-    match added {
-        None => fail(status::E_INVALIDARG, 0),
-        Some(Err(e)) => fail(e, 0),
-        Some(Ok(())) => {
-            sync(coll);
-            1
-        }
+    answer(added)
+}
+
+fn add_sibling(coll: HCertStore, sibling: HCertStore, priority: u32) -> Result<(), u32> {
+    let mut stores = STORES.lock();
+    if coll == sibling || stores.get(sibling).is_none() {
+        return Err(status::E_INVALIDARG);
     }
+    let s = stores.get(coll).ok_or(status::E_INVALIDARG)?;
+    if s.kind != Kind::Collection {
+        return Err(status::E_INVALIDARG);
+    }
+    if s.siblings.iter().any(|&(h, _)| h == sibling) {
+        return Ok(());
+    }
+    s.siblings.try_reserve(1).map_err(|_| status::ERROR_NOT_ENOUGH_MEMORY)?;
+    s.siblings.push((sibling, priority));
+    Ok(())
 }

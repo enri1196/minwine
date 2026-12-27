@@ -1,15 +1,17 @@
 //! `InternetSetOptionA/W` and `InternetQueryOptionA` (M11, D835 item 9):
-//! the options of the handles in client.rs that minwine can honour. Every
+//! the options of the handles that minwine can honour. Every
 //! other option is `ERROR_INTERNET_INVALID_OPTION`, so a program sees what
 //! did not take.
 
-use guest_common::ptr;
-use nt_types::Ptr;
-use nt_types::http::error as he;
+use guest_common::sync::SpinLock;
+use nt_types::http::{Timeouts, error as he};
 
-use crate::client::{GLOBAL, Kind, apply_timeouts, copy, session_of, with};
-use crate::text::{Cs, arg, put_fixed, put_string};
-use crate::{ERROR_INCORRECT_HANDLE_TYPE, ERROR_INVALID_PARAMETER, bytes};
+use crate::handle::{Context, HInternet};
+use crate::imports::RwLock;
+use crate::object::{HANDLES, Object};
+use crate::ptr::{GuestPtr, GuestSlice, Pod, VersionInfo};
+use crate::text::{Char, Output};
+use crate::{ERROR_INCORRECT_HANDLE_TYPE, ERROR_INVALID_PARAMETER, code, succeeded};
 
 // `INTERNET_OPTION_*` (wininet.h).
 const CONNECT_TIMEOUT: u32 = 2;
@@ -44,37 +46,87 @@ const SECURITY_FLAG_SECURE: u32 = 0x1;
 /// `SECURITY_FLAG_IGNORE_UNKNOWN_CA`, `_WRONG_USAGE`, `_CERT_CN_INVALID`,
 /// `_CERT_DATE_INVALID`: certificate checks minwine always makes.
 const IGNORE_CERT: u32 = 0x100 | 0x200 | 0x1000 | 0x2000;
-/// `INTERNET_FLAG_SECURE`.
-const FLAG_SECURE: u32 = 0x0080_0000;
+
+/// The options a NULL handle sets (D835 item 9): the timeouts new
+/// sessions start with, and the connection limits.
+pub(crate) struct Global {
+    pub timeouts: Timeouts,
+    max_conns: u32,
+    max_conns_1_0: u32,
+}
+
+pub(crate) static GLOBAL: SpinLock<Global> =
+    SpinLock::new(Global { timeouts: Timeouts::DEFAULT, max_conns: 6, max_conns_1_0: 4 });
+
+/// Held to change a handle's timeouts, on the host and here: the two sides
+/// stay the same whatever other threads change.
+static CHANGING_TIMEOUTS: RwLock<()> = RwLock::new(());
 
 fn is_timeout(option: u32) -> bool {
     matches!(option, CONNECT_TIMEOUT | SEND_TIMEOUT | RECEIVE_TIMEOUT | DATA_SEND_TIMEOUT | DATA_RECEIVE_TIMEOUT)
 }
 
-/// A `DWORD` option's value: `ERROR_INTERNET_BAD_OPTION_LENGTH` when the
-/// buffer is shorter.
-fn dword(buf: u64, len: u32) -> Result<u32, u32> {
-    if buf == 0 {
-        return Err(ERROR_INVALID_PARAMETER);
+/// The buffer of an option.
+#[derive(Clone, Copy, Debug)]
+struct Value<C>(GuestPtr<C>, u32);
+
+impl<C: Char> Value<C> {
+    /// The `T` in it, whose size is the buffer's length in bytes:
+    /// `ERROR_INTERNET_BAD_OPTION_LENGTH` when the buffer is shorter.
+    fn read<T: Pod>(self) -> Result<T, u32> {
+        if self.0.is_null() {
+            return Err(ERROR_INVALID_PARAMETER);
+        }
+        if (self.1 as usize) < size_of::<T>() {
+            return Err(he::BAD_OPTION_LENGTH);
+        }
+        Ok(self.0.cast().read())
     }
-    if len < 4 {
-        return Err(he::BAD_OPTION_LENGTH);
+
+    fn dword(self) -> Result<u32, u32> {
+        self.read()
     }
-    Ok(ptr::read_u32(buf))
+
+    /// The string in it, whose length is the buffer's in characters: it may end
+    /// before, with a NUL, and nothing past it is read.
+    fn string(self) -> Result<GuestSlice<C>, u32> {
+        if self.0.is_null() {
+            return Err(ERROR_INVALID_PARAMETER);
+        }
+        let all = GuestSlice::new(self.0, self.1 as usize);
+        let len = all.iter().position(|c| c.code() == 0).unwrap_or(all.len());
+        Ok(GuestSlice::new(self.0, len))
+    }
 }
 
-/// `t` with a timeout option set: -1 and 0 are none (chosen).
-fn with_timeout(mut t: nt_types::http::Timeouts, option: u32, v: u32) -> nt_types::http::Timeouts {
+/// Set the timeout `option` in `t`: -1 and 0 are none (chosen).
+fn set_timeout(t: &mut Timeouts, option: u32, v: u32) {
     let ms = if v == u32::MAX { 0 } else { v };
     match option {
         CONNECT_TIMEOUT => t.connect = ms,
         SEND_TIMEOUT | DATA_SEND_TIMEOUT => t.send = ms,
         _ => t.receive = ms,
     }
-    t
 }
 
-fn timeout_of(t: nt_types::http::Timeouts, option: u32) -> u32 {
+/// Set a timeout of `h`: a session's for the requests opened after, a
+/// request's own; for both the host's too, and if that refuses, nothing.
+fn change_timeout(h: HInternet, option: u32, v: u32) -> Result<(), u32> {
+    let _changing = CHANGING_TIMEOUTS.write();
+    let (key, mut timeouts, on_host) = {
+        let mut handles = HANDLES.lock();
+        let inet = handles.any(h)?;
+        (inet.common.key, inet.common.timeouts, inet.on_host())
+    };
+    set_timeout(&mut timeouts, option, v);
+    if let Some(object) = on_host {
+        object.set_timeouts(timeouts).map_err(code)?;
+    }
+    HANDLES.lock().again(key)?.common.timeouts = timeouts;
+    Ok(())
+}
+
+fn timeout_of(t: Timeouts, option: u32) -> u32 {
     let ms = match option {
         CONNECT_TIMEOUT => t.connect,
         SEND_TIMEOUT | DATA_SEND_TIMEOUT => t.send,
@@ -83,90 +135,55 @@ fn timeout_of(t: nt_types::http::Timeouts, option: u32) -> u32 {
     if ms == 0 { u32::MAX } else { ms }
 }
 
-fn set_option(cs: Cs, h: u64, option: u32, buf: u64, len: u32) -> Result<u32, u32> {
-    if h == 0 {
-        return match option {
-            // Notifications to read the settings again: minwine has none.
-            REFRESH | SETTINGS_CHANGED | END_BROWSER_SESSION => Ok(1),
-            MAX_CONNS_PER_SERVER | MAX_CONNS_PER_1_0_SERVER => {
-                let v = dword(buf, len)?;
-                if v == 0 {
-                    return Err(ERROR_INVALID_PARAMETER);
-                }
-                GLOBAL.with(|g| {
-                    if option == MAX_CONNS_PER_SERVER {
-                        g.max_conns = v;
-                    } else {
-                        g.max_conns_1_0 = v;
-                    }
-                });
-                Ok(1)
-            }
-            o if is_timeout(o) => {
-                let v = dword(buf, len)?;
-                GLOBAL.with(|g| g.timeouts = with_timeout(g.timeouts, o, v));
-                Ok(1)
-            }
-            HANDLE_TYPE | VERSION | CONNECTED_STATE => Err(OPTION_NOT_SETTABLE),
-            CONTEXT_VALUE | USER_AGENT | SECURITY_FLAGS | HTTP_DECODING | IGNORE_OFFLINE => {
-                Err(ERROR_INCORRECT_HANDLE_TYPE)
-            }
-            _ => Err(he::INVALID_OPTION),
-        };
+/// `BOOL InternetSetOptionW(HINTERNET hInternet, DWORD dwOption, LPVOID
+/// lpBuffer, DWORD dwBufferLength)` (D835 item 9).
+#[unsafe(no_mangle)]
+pub extern "system" fn InternetSetOptionW(h: HInternet, option: u32, buf: GuestPtr<u8>, len: u32) -> u32 {
+    succeeded(set_option(h, option, Value(buf.cast::<u16>(), len)))
+}
+
+/// `InternetSetOptionA`: [`InternetSetOptionW`] with ANSI strings.
+#[unsafe(no_mangle)]
+pub extern "system" fn InternetSetOptionA(h: HInternet, option: u32, buf: GuestPtr<u8>, len: u32) -> u32 {
+    succeeded(set_option(h, option, Value(buf, len)))
+}
+
+fn set_option<C: Char>(h: HInternet, option: u32, value: Value<C>) -> Result<(), u32> {
+    if h.is_null() {
+        return set_global(option, value);
     }
-    let (kind, timeouts) = with(h, |o| (o.kind, o.timeouts))?;
+    HANDLES.lock().any(h)?;
     match option {
-        o if is_timeout(o) => {
-            let v = dword(buf, len)?;
-            apply_timeouts(h, with_timeout(timeouts, o, v))?;
-            Ok(1)
-        }
+        o if is_timeout(o) => change_timeout(h, o, value.dword()?),
         CONTEXT_VALUE => {
-            if buf == 0 {
-                return Err(ERROR_INVALID_PARAMETER);
-            }
-            if u64::from(len) < ptr::PTR_BYTES {
-                return Err(he::BAD_OPTION_LENGTH);
-            }
-            let v = ptr::read_ptr(buf);
-            with(h, |o| o.context = v)?;
-            Ok(1)
+            let context = value.read::<Context>()?;
+            HANDLES.lock().any(h)?.common.context = context;
+            Ok(())
         }
         USER_AGENT => {
-            if kind != Kind::Session {
-                return Err(ERROR_INCORRECT_HANDLE_TYPE);
-            }
-            if buf == 0 {
-                return Err(ERROR_INVALID_PARAMETER);
-            }
-            // The length is in characters; the string may end before it.
-            let n = match cs {
-                Cs::W => ptr::wcslen(buf),
-                Cs::A => ptr::strlen(buf),
-            };
-            let agent = arg(buf, Some(n.min(len as usize)), cs)?;
-            with(h, |o| o.agent = agent)?;
-            Ok(1)
+            HANDLES.lock().session(h)?;
+            let agent = C::to_utf8(value.string()?)?;
+            // The old one goes once the handles are not locked.
+            let _old = core::mem::replace(&mut HANDLES.lock().session(h)?.1.agent, agent);
+            Ok(())
         }
         SECURITY_FLAGS => {
-            if kind != Kind::Request {
-                return Err(ERROR_INCORRECT_HANDLE_TYPE);
-            }
-            let v = dword(buf, len)?;
+            HANDLES.lock().request(h)?;
+            let v = value.dword()?;
             // The certificate is always checked (D835 item 9).
             if v & IGNORE_CERT != 0 {
                 return Err(he::INVALID_OPTION);
             }
-            with(h, |o| o.security = v)?;
-            Ok(1)
+            HANDLES.lock().request(h)?.1.security = v;
+            Ok(())
         }
         HTTP_DECODING => {
             // Off is what minwine does; on (decoding gzip and deflate
             // bodies) it cannot.
-            if dword(buf, len)? == 0 { Ok(1) } else { Err(he::INVALID_OPTION) }
+            if value.dword()? == 0 { Ok(()) } else { Err(he::INVALID_OPTION) }
         }
         // minwine is never offline.
-        IGNORE_OFFLINE => Ok(1),
+        IGNORE_OFFLINE => Ok(()),
         HANDLE_TYPE | VERSION | CONNECTED_STATE => Err(OPTION_NOT_SETTABLE),
         REFRESH | SETTINGS_CHANGED | END_BROWSER_SESSION | MAX_CONNS_PER_SERVER | MAX_CONNS_PER_1_0_SERVER => {
             Err(ERROR_INCORRECT_HANDLE_TYPE)
@@ -175,69 +192,33 @@ fn set_option(cs: Cs, h: u64, option: u32, buf: u64, len: u32) -> Result<u32, u3
     }
 }
 
-/// `BOOL InternetSetOptionW(HINTERNET hInternet, DWORD dwOption, LPVOID
-/// lpBuffer, DWORD dwBufferLength)` (D835 item 9).
-#[unsafe(no_mangle)]
-pub extern "system" fn InternetSetOptionW(h: Ptr, option: u32, buf: Ptr, len: u32) -> u32 {
-    let h = nt_types::wide(h);
-    let buf = nt_types::wide(buf);
-    set_option(Cs::W, h, option, buf, len).unwrap_or_else(crate::fail)
-}
-
-/// `InternetSetOptionA`: [`InternetSetOptionW`] with ANSI strings.
-#[unsafe(no_mangle)]
-pub extern "system" fn InternetSetOptionA(h: Ptr, option: u32, buf: Ptr, len: u32) -> u32 {
-    let h = nt_types::wide(h);
-    let buf = nt_types::wide(buf);
-    set_option(Cs::A, h, option, buf, len).unwrap_or_else(crate::fail)
-}
-
-fn put_dword(v: u32, buf: u64, len: u64) -> Result<u32, u32> {
-    put_fixed(4, buf, len, |b| ptr::write_u32(b, v))
-}
-
-fn query_option(cs: Cs, h: u64, option: u32, buf: u64, len: u64) -> Result<u32, u32> {
-    if len == 0 {
-        return Err(ERROR_INVALID_PARAMETER);
-    }
+/// An option of the process: of the NULL handle.
+fn set_global<C: Char>(option: u32, value: Value<C>) -> Result<(), u32> {
     match option {
-        // INTERNET_VERSION_INFO { DWORD dwMajorVersion, dwMinorVersion; }: 1.2.
-        VERSION => return put_fixed(8, buf, len, |b| ptr::write_u64(b, 1 | (2 << 32))),
-        CONNECTED_STATE if h == 0 => return put_dword(STATE_CONNECTED, buf, len),
-        MAX_CONNS_PER_SERVER if h == 0 => return put_dword(GLOBAL.with(|g| g.max_conns), buf, len),
-        MAX_CONNS_PER_1_0_SERVER if h == 0 => return put_dword(GLOBAL.with(|g| g.max_conns_1_0), buf, len),
-        o if h == 0 && is_timeout(o) => return put_dword(timeout_of(GLOBAL.with(|g| g.timeouts), o), buf, len),
-        _ if h == 0 => {
-            return Err(if matches!(option, HANDLE_TYPE | CONTEXT_VALUE | USER_AGENT | SECURITY_FLAGS) {
-                ERROR_INCORRECT_HANDLE_TYPE
+        // Notifications to read the settings again: minwine has none.
+        REFRESH | SETTINGS_CHANGED | END_BROWSER_SESSION => Ok(()),
+        MAX_CONNS_PER_SERVER | MAX_CONNS_PER_1_0_SERVER => {
+            let v = value.dword()?;
+            if v == 0 {
+                return Err(ERROR_INVALID_PARAMETER);
+            }
+            let mut global = GLOBAL.lock();
+            if option == MAX_CONNS_PER_SERVER {
+                global.max_conns = v;
             } else {
-                he::INVALID_OPTION
-            });
+                global.max_conns_1_0 = v;
+            }
+            Ok(())
         }
-        _ => {}
-    }
-    let (kind, context, timeouts, flags, security) = with(h, |o| (o.kind, o.context, o.timeouts, o.flags, o.security))?;
-    match option {
-        HANDLE_TYPE => put_dword(
-            match kind {
-                Kind::Session => HANDLE_TYPE_INTERNET,
-                Kind::Connect => HANDLE_TYPE_CONNECT_HTTP,
-                Kind::Request => HANDLE_TYPE_HTTP_REQUEST,
-            },
-            buf,
-            len,
-        ),
-        CONTEXT_VALUE => put_fixed(ptr::PTR_BYTES as u32, buf, len, |b| ptr::write_ptr(b, context)),
-        o if is_timeout(o) => put_dword(timeout_of(timeouts, o), buf, len),
-        USER_AGENT => {
-            let agent = with(session_of(h), |o| copy(&o.agent)).unwrap_or_else(|_| Ok(bytes()))?;
-            put_string(&agent, cs, buf, len)
+        o if is_timeout(o) => {
+            let v = value.dword()?;
+            set_timeout(&mut GLOBAL.lock().timeouts, o, v);
+            Ok(())
         }
-        SECURITY_FLAGS if kind == Kind::Request => {
-            let secure = if flags & FLAG_SECURE != 0 { SECURITY_FLAG_SECURE } else { 0 };
-            put_dword(security | secure, buf, len)
+        HANDLE_TYPE | VERSION | CONNECTED_STATE => Err(OPTION_NOT_SETTABLE),
+        CONTEXT_VALUE | USER_AGENT | SECURITY_FLAGS | HTTP_DECODING | IGNORE_OFFLINE => {
+            Err(ERROR_INCORRECT_HANDLE_TYPE)
         }
-        SECURITY_FLAGS => Err(ERROR_INCORRECT_HANDLE_TYPE),
         _ => Err(he::INVALID_OPTION),
     }
 }
@@ -245,9 +226,65 @@ fn query_option(cs: Cs, h: u64, option: u32, buf: u64, len: u64) -> Result<u32, 
 /// `BOOL InternetQueryOptionA(HINTERNET hInternet, DWORD dwOption, LPVOID
 /// lpBuffer, LPDWORD lpdwBufferLength)` (D835 item 9).
 #[unsafe(no_mangle)]
-pub extern "system" fn InternetQueryOptionA(h: Ptr, option: u32, buf: Ptr, len: Ptr) -> u32 {
-    let h = nt_types::wide(h);
-    let buf = nt_types::wide(buf);
-    let len = nt_types::wide(len);
-    query_option(Cs::A, h, option, buf, len).unwrap_or_else(crate::fail)
+pub extern "system" fn InternetQueryOptionA(
+    h: HInternet,
+    option: u32,
+    buffer: GuestPtr<u8>,
+    size: GuestPtr<u32>,
+) -> u32 {
+    succeeded(query_option::<u8>(h, option, Output { buffer, size }))
+}
+
+/// `INTERNET_VERSION_INFO`'s, 1.2.
+const INTERNET_VERSION: VersionInfo = VersionInfo { major: 1, minor: 2 };
+
+fn query_option<C: Char>(h: HInternet, option: u32, out: Output) -> Result<(), u32> {
+    if out.size.is_null() {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    if option == VERSION {
+        return out.value(INTERNET_VERSION);
+    }
+    if h.is_null() {
+        return query_global(option, out);
+    }
+    let (context, timeouts, handle_type, security) = {
+        let mut handles = HANDLES.lock();
+        let inet = handles.any(h)?;
+        let (handle_type, security) = match &inet.object {
+            Object::Session(_) => (HANDLE_TYPE_INTERNET, None),
+            Object::Connect(_) => (HANDLE_TYPE_CONNECT_HTTP, None),
+            Object::Request(r) => {
+                (HANDLE_TYPE_HTTP_REQUEST, Some(r.security | if r.secure { SECURITY_FLAG_SECURE } else { 0 }))
+            }
+        };
+        (inet.common.context, inet.common.timeouts, handle_type, security)
+    };
+    match option {
+        HANDLE_TYPE => out.value(handle_type),
+        CONTEXT_VALUE => out.value(context),
+        o if is_timeout(o) => out.value(timeout_of(timeouts, o)),
+        USER_AGENT => {
+            let agent = HANDLES.lock().agent_of(h)?;
+            out.text::<C>(&agent)
+        }
+        SECURITY_FLAGS => out.value(security.ok_or(ERROR_INCORRECT_HANDLE_TYPE)?),
+        _ => Err(he::INVALID_OPTION),
+    }
+}
+
+/// An option of the process: of the NULL handle.
+fn query_global(option: u32, out: Output) -> Result<(), u32> {
+    let (timeouts, max_conns, max_conns_1_0) = {
+        let global = GLOBAL.lock();
+        (global.timeouts, global.max_conns, global.max_conns_1_0)
+    };
+    match option {
+        CONNECTED_STATE => out.value(STATE_CONNECTED),
+        MAX_CONNS_PER_SERVER => out.value(max_conns),
+        MAX_CONNS_PER_1_0_SERVER => out.value(max_conns_1_0),
+        o if is_timeout(o) => out.value(timeout_of(timeouts, o)),
+        HANDLE_TYPE | CONTEXT_VALUE | USER_AGENT | SECURITY_FLAGS => Err(ERROR_INCORRECT_HANDLE_TYPE),
+        _ => Err(he::INVALID_OPTION),
+    }
 }

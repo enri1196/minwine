@@ -1,7 +1,6 @@
 //! IMFAttributes (MFCreateAttributes) and IMFMediaType (MFCreateMediaType)
-//! over one object layout: the vtable, the reference count, the store and
-//! a critical section (LockStore makes it reentrant on its thread, as the
-//! interface requires).
+//! over one object layout: the vtable, the reference count and the store
+//! behind its lock (which its thread may take again, as LockStore requires).
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -13,30 +12,35 @@ use mfcore::ids::{
 };
 use mfcore::{Guid, equal, hr, match_type};
 
-use crate::com;
+use crate::com::{self, Pv};
 use crate::f;
-use crate::imports::HeapBlock;
-use crate::ptr;
-use crate::ptr::GuestPtr;
-use crate::store::{Owned, Store};
-use guest_common::field;
-use nt_types::narrow;
+use crate::imports::{GuestMutex, HeapBlock};
+use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::store::Owned;
+use guest_common::com::{IMFAttributes, IMFMediaType, IUnknown};
+use guest_common::{field, locked_field};
+use nt_types::{Ptr, narrow};
 
-/// An attribute store or media type, a zeroed process-heap block whose
-/// address the program holds; reached only through `GuestPtr` projections.
+/// What an object's lock protects: its attributes.
+#[repr(C)]
+pub struct Items {
+    /// The [`Store`] box (`ptr::store_new`), reached with `ptr::store`.
+    pub store: u64,
+}
+
+/// An attribute store or media type, or the start of a sample: a zeroed
+/// process-heap block the program holds. `vtbl` is set before the program
+/// has it, `refs` changes atomically, and `items` needs its lock (D1331).
 #[repr(C)]
 pub struct Obj {
     pub vtbl: u64,
     pub refs: u32,
     pub _pad: u32,
-    /// The [`Store`] box (`ptr::store_new`).
-    pub store: u64,
-    pub cs: [u8; 40],
+    pub items: GuestMutex<Items>,
 }
 
-fn at(o: u64) -> GuestPtr<Obj> {
-    GuestPtr::new(o)
-}
+/// The program can see the block's size (D688 rule 3).
+const _: () = assert!(size_of::<Obj>() == 64);
 
 static ATTRS_VTBL: AtomicU64 = AtomicU64::new(0);
 static TYPE_VTBL: AtomicU64 = AtomicU64::new(0);
@@ -97,8 +101,8 @@ pub fn init() -> bool {
     ATTRS_VTBL.load(Ordering::Acquire) != 0 && TYPE_VTBL.load(Ordering::Acquire) != 0
 }
 
-/// A new object, one reference; 0 without memory.
-fn create(media_type: bool) -> u64 {
+/// A new object, one reference; `None` without memory.
+fn create(media_type: bool) -> Option<GuestPtr<Obj>> {
     let v = if media_type { &TYPE_VTBL } else { &ATTRS_VTBL };
     let extra = if media_type { WAVE_FORMAT_BYTES } else { 0 };
     create_sized(v.load(Ordering::Acquire), size_of::<Obj>() as u64 + extra)
@@ -111,32 +115,21 @@ const WAVE_FORMAT_BYTES: u64 = 40;
 /// `const WAVEFORMATEX *IMFAudioMediaType::GetAudioFormat()`: the type's
 /// audio attributes as a WAVEFORMATEX (PCM, IEEE float or extensible),
 /// kept in the type until the next call; NULL for a type that is not audio.
-extern "system" fn get_audio_format(this: nt_types::Ptr) -> u64 {
-    let this = nt_types::wide(this);
-    let get_guid_m = com::method(this, 10);
-    let get_u32_m = com::method(this, 7);
-    let guid_attr = |key: Guid| {
-        let (mut k_, mut v) = (key, [0u8; 16]);
-        (ptr::call3(get_guid_m, this, ptr::addr_of(&mut k_), ptr::addr_of(&mut v)) as u32 == hr::S_OK).then_some(v)
-    };
-    let u32_attr = |key: Guid| {
-        let (mut k_, mut v) = (key, 0u32);
-        (ptr::call3(get_u32_m, this, ptr::addr_of(&mut k_), ptr::addr_of(&mut v)) as u32 == hr::S_OK).then_some(v)
-    };
-    if guid_attr(MF_MT_MAJOR_TYPE) != Some(MFMEDIATYPE_AUDIO) {
-        return 0;
+extern "system" fn get_audio_format(this: GuestPtr<Obj>) -> GuestPtr<WaveFormat> {
+    let attributes = this.cast::<IMFAttributes>();
+    if attributes.guid(&MF_MT_MAJOR_TYPE) != Some(MFMEDIATYPE_AUDIO) {
+        return GuestPtr::null();
     }
-    let sub = guid_attr(MF_MT_SUBTYPE).unwrap_or([0; 16]);
+    let sub = attributes.guid(&MF_MT_SUBTYPE).unwrap_or([0; 16]);
     let tag = u16::from_le_bytes([sub[0], sub[1]]);
-    let channels = u32_attr(MF_MT_AUDIO_NUM_CHANNELS).unwrap_or(0);
-    let rate = u32_attr(MF_MT_AUDIO_SAMPLES_PER_SECOND).unwrap_or(0);
-    let bits = u32_attr(MF_MT_AUDIO_BITS_PER_SAMPLE).unwrap_or(0);
-    let align = u32_attr(MF_MT_AUDIO_BLOCK_ALIGNMENT).unwrap_or(channels * bits / 8);
-    let avg = u32_attr(MF_MT_AUDIO_AVG_BYTES_PER_SECOND).unwrap_or(align * rate);
-    let w = this + size_of::<Obj>() as u64;
+    let channels = attributes.uint32(&MF_MT_AUDIO_NUM_CHANNELS).unwrap_or(0);
+    let rate = attributes.uint32(&MF_MT_AUDIO_SAMPLES_PER_SECOND).unwrap_or(0);
+    let bits = attributes.uint32(&MF_MT_AUDIO_BITS_PER_SAMPLE).unwrap_or(0);
+    let align = attributes.uint32(&MF_MT_AUDIO_BLOCK_ALIGNMENT).unwrap_or(channels * bits / 8);
+    let avg = attributes.uint32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND).unwrap_or(align * rate);
     let extensible = channels > 2;
-    let f = GuestPtr::<WaveFormat>::new(w);
-    ptr::write_bytes(GuestPtr::new(w), &[0u8; WAVE_FORMAT_BYTES as usize]);
+    let f = this.add(1).cast::<WaveFormat>();
+    ptr::write_bytes(f.cast(), &[0u8; WAVE_FORMAT_BYTES as usize]);
     field!(f, WaveFormat.tag).write(if extensible { 0xFFFE } else { tag });
     field!(f, WaveFormat.channels).write(channels as u16);
     field!(f, WaveFormat.rate).write(rate);
@@ -146,10 +139,10 @@ extern "system" fn get_audio_format(this: nt_types::Ptr) -> u64 {
     if extensible {
         field!(f, WaveFormat.extra).write(22);
         field!(f, WaveFormat.valid_bits).write(bits as u16);
-        field!(f, WaveFormat.mask).write(u32_attr(MF_MT_AUDIO_CHANNEL_MASK).unwrap_or(0));
+        field!(f, WaveFormat.mask).write(attributes.uint32(&MF_MT_AUDIO_CHANNEL_MASK).unwrap_or(0));
         ptr::write_bytes(field!(f, WaveFormat.sub).cast(), &sub);
     }
-    w
+    f
 }
 
 /// `WAVEFORMATEXTENSIBLE` (a `WAVEFORMATEX` when `extra` is 0).
@@ -168,60 +161,49 @@ pub struct WaveFormat {
 }
 
 /// A new object of `size` bytes (at least an [`Obj`], whose fields come
-/// first; the rest zeroed) with vtable `vtbl` and one reference; 0
+/// first; the rest zeroed) with vtable `vtbl` and one reference; `None`
 /// without memory. A sample is one ([`crate::sample`]).
-pub(crate) fn create_sized(vtbl: u64, size: u64) -> u64 {
-    let store = ptr::store_new();
-    if store == 0 {
-        return 0;
-    }
+pub(crate) fn create_sized(vtbl: u64, size: u64) -> Option<GuestPtr<Obj>> {
+    let store = ptr::store_new()?;
     let Some(o) = HeapBlock::new_zeroed(size.max(size_of::<Obj>() as u64)) else {
         ptr::store_free(store);
-        return 0;
+        return None;
     };
-    let o = o.into_raw();
-    ptr::write_ptr(o, vtbl);
-    field!(at(o), Obj.refs).write(1);
-    field!(at(o), Obj.store).write(store);
-    com::cs_init(field!(at(o), Obj.cs).addr());
-    o
+    let this = GuestPtr::<Obj>::new(o.into_raw());
+    ptr::write_ptr(this.addr(), vtbl);
+    field!(this, Obj.refs).write(1);
+    field!(this, Obj.items).init();
+    let items = field!(this, Obj.items).lock();
+    locked_field!(items, Items.store).write(store);
+    Some(this)
 }
 
 /// `HRESULT MFCreateAttributes(IMFAttributes **ppMFAttributes, UINT32 cInitialSize)`.
-pub fn create_attributes(out: u64) -> u32 {
+pub fn create_attributes(out: GuestPtr<GuestPtr<IMFAttributes>>) -> u32 {
     put_new(out, false)
 }
 
 /// `HRESULT MFCreateMediaType(IMFMediaType **ppMFType)`.
-pub fn create_media_type(out: u64) -> u32 {
+pub fn create_media_type(out: GuestPtr<GuestPtr<IMFMediaType>>) -> u32 {
     put_new(out, true)
 }
 
-fn put_new(out: u64, media_type: bool) -> u32 {
-    if out == 0 {
+fn put_new<I>(out: GuestPtr<GuestPtr<I>>, media_type: bool) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
     let o = create(media_type);
-    ptr::write_ptr(out, o);
-    if o == 0 { hr::E_OUTOFMEMORY } else { hr::S_OK }
+    out.write(o.map_or(GuestPtr::null(), GuestPtr::cast));
+    if o.is_none() { hr::E_OUTOFMEMORY } else { hr::S_OK }
 }
 
-/// Run `f` on `this`'s store under its critical section.
-fn with<R>(this: u64, f: impl FnOnce(&mut Store) -> R) -> R {
-    com::cs_enter(field!(at(this), Obj.cs).addr());
-    let r = ptr::with_store(field!(at(this), Obj.store).read(), f);
-    com::cs_leave(field!(at(this), Obj.cs).addr());
-    r
-}
-
-fn is_type(this: u64) -> bool {
-    ptr::read_ptr(this) == TYPE_VTBL.load(Ordering::Acquire)
+fn is_type(this: GuestPtr<Obj>) -> bool {
+    ptr::read_ptr(this.addr()) == TYPE_VTBL.load(Ordering::Acquire)
 }
 
 // ------------------------------------------------------------ IUnknown
 
-extern "system" fn query_interface(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
+extern "system" fn query_interface(this: GuestPtr<Obj>, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
     if is_type(this) {
         com::qi(this, iid, out, &[IID_IUNKNOWN, IID_IMFATTRIBUTES, IID_IMFMEDIATYPE, IID_IMFAUDIOMEDIATYPE], add_ref)
     } else {
@@ -229,14 +211,12 @@ extern "system" fn query_interface(this: nt_types::Ptr, iid: nt_types::Ptr, out:
     }
 }
 
-pub(crate) extern "system" fn add_ref(this: nt_types::Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    ptr::fetch_add_u32(field!(at(this), Obj.refs).addr(), 1).wrapping_add(1)
+pub(crate) extern "system" fn add_ref(this: GuestPtr<Obj>) -> u32 {
+    ptr::fetch_add_u32(field!(this, Obj.refs).addr(), 1).wrapping_add(1)
 }
 
-extern "system" fn release(this: nt_types::Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let n = ptr::fetch_add_u32(field!(at(this), Obj.refs).addr(), u32::MAX).wrapping_sub(1);
+extern "system" fn release(this: GuestPtr<Obj>) -> u32 {
+    let n = ptr::fetch_add_u32(field!(this, Obj.refs).addr(), u32::MAX).wrapping_sub(1);
     if n == 0 {
         destroy(this);
     }
@@ -244,76 +224,70 @@ extern "system" fn release(this: nt_types::Ptr) -> u32 {
 }
 
 /// Free an object [`create_sized`] made: its items, its lock, its block.
-pub(crate) fn destroy(this: u64) {
-    let store = field!(at(this), Obj.store).read();
-    ptr::with_store(store, |s| s.clear(com::release));
-    ptr::store_free(store);
-    com::cs_delete(field!(at(this), Obj.cs).addr());
-    drop(HeapBlock::from_raw(this));
+pub(crate) fn destroy(this: GuestPtr<Obj>) {
+    let mut items = field!(this, Obj.items).lock();
+    let mut store = ptr::store_take(&mut items);
+    drop(items);
+    store.clear(|p| p.release());
+    drop(store);
+    field!(this, Obj.items).delete();
+    drop(HeapBlock::from_raw(this.addr()));
 }
 
 // ------------------------------------------------------------ getters
 
-/// The value of `key` through `f`, or MF_E_ATTRIBUTENOTFOUND.
-fn get<R>(this: u64, key: u64, f: impl FnOnce(&Owned) -> R) -> Result<R, u32> {
-    let k = com::read_guid(key);
-    with(this, |s| s.get(&k).map(f).ok_or(hr::MF_E_ATTRIBUTENOTFOUND))
+/// The value of `key` through `f`, or MF_E_ATTRIBUTENOTFOUND. The object is
+/// locked while `f` runs.
+fn get<R>(this: GuestPtr<Obj>, key: GuestPtr<Guid>, f: impl FnOnce(&Owned) -> R) -> Result<R, u32> {
+    let k = key.read();
+    let mut items = field!(this, Obj.items).lock();
+    ptr::store(&mut items).get(&k).map(f).ok_or(hr::MF_E_ATTRIBUTENOTFOUND)
 }
 
 fn answer(r: Result<u32, u32>) -> u32 {
     r.unwrap_or_else(|e| e)
 }
 
-extern "system" fn get_item(this: nt_types::Ptr, key: nt_types::Ptr, pv: nt_types::Ptr) -> u32 {
-    let (this, key, pv) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(pv));
-    answer(get(this, key, |v| if pv == 0 { hr::S_OK } else { com::write_pv(pv, v) }))
+extern "system" fn get_item(this: GuestPtr<Obj>, key: GuestPtr<Guid>, pv: GuestPtr<Pv>) -> u32 {
+    answer(get(this, key, |v| if pv.is_null() { hr::S_OK } else { com::write_pv(pv, v) }))
 }
 
-extern "system" fn get_item_type(this: nt_types::Ptr, key: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, key, out) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(out));
-    if out == 0 {
+extern "system" fn get_item_type(this: GuestPtr<Obj>, key: GuestPtr<Guid>, out: GuestPtr<u32>) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
     answer(get(this, key, |v| {
-        ptr::write_u32(out, u32::from(v.view().vt()));
+        out.write(u32::from(v.view().vt()));
         hr::S_OK
     }))
 }
 
-extern "system" fn compare_item(this: nt_types::Ptr, key: nt_types::Ptr, pv: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, key, pv, out) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(pv), nt_types::wide(out));
-    if out == 0 {
+extern "system" fn compare_item(this: GuestPtr<Obj>, key: GuestPtr<Guid>, pv: GuestPtr<Pv>, out: GuestPtr<u32>) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
     let theirs = match com::read_pv(pv) {
         Ok(v) => v,
         Err(e) => return e,
     };
-    let k = com::read_guid(key);
-    let same = with(this, |s| s.get(&k).is_some_and(|v| v.view().same(&theirs.view())));
-    ptr::write_u32(out, u32::from(same));
+    let same = get(this, key, |v| v.view().same(&theirs.view())).unwrap_or(false);
+    out.write(u32::from(same));
     hr::S_OK
 }
 
 /// Whether every item of `a` is in `b` with an equal value, through `b`'s
 /// own CompareItem (either may be a program's implementation).
-fn contained(a: u64, b: u64) -> Result<bool, u32> {
-    let mut n = 0u32;
-    let r = ptr::call2(com::method(a, 30), a, ptr::addr_of(&mut n)) as u32;
-    if r != hr::S_OK {
-        return Err(r);
-    }
-    for i in 0..n {
+fn contained(a: GuestPtr<IMFAttributes>, b: GuestPtr<IMFAttributes>) -> Result<bool, u32> {
+    for i in 0..a.count()? {
         let mut key = [0u8; 16];
-        let mut pv = [0u64; 3];
-        let r = ptr::call4(com::method(a, 31), a, u64::from(i), ptr::addr_of(&mut key), ptr::addr_of(&mut pv)) as u32;
+        let mut pv = Pv::default();
+        let r = a.get_item_by_index(i, GuestPtr::of(&mut key), GuestPtr::of(&mut pv));
         if r != hr::S_OK {
             return Err(r);
         }
         let mut eq = 0u32;
-        let r = ptr::call4(com::method(b, 5), b, ptr::addr_of(&mut key), ptr::addr_of(&mut pv), ptr::addr_of(&mut eq))
-            as u32;
-        com::clear_pv(ptr::addr_of(&mut pv));
+        let r = b.compare_item(GuestPtr::of(&mut key), GuestPtr::of(&mut pv), GuestPtr::of(&mut eq));
+        com::clear_pv(GuestPtr::of(&mut pv));
         if r != hr::S_OK {
             return Err(r);
         }
@@ -322,30 +296,23 @@ fn contained(a: u64, b: u64) -> Result<bool, u32> {
         }
     }
     Ok(true)
-}
-
-fn count_of(o: u64) -> Result<usize, u32> {
-    let mut n = 0u32;
-    let r = ptr::call2(com::method(o, 30), o, ptr::addr_of(&mut n)) as u32;
-    if r == hr::S_OK { Ok(n as usize) } else { Err(r) }
 }
 
 /// Whether the items `a` and `b` share have equal values.
-fn common_equal(a: u64, b: u64) -> Result<bool, u32> {
-    let n = count_of(a)?;
-    for i in 0..n {
+fn common_equal(a: GuestPtr<IMFAttributes>, b: GuestPtr<IMFAttributes>) -> Result<bool, u32> {
+    for i in 0..a.count()? {
         let mut key = [0u8; 16];
-        let mut pv = [0u64; 3];
-        let r = ptr::call4(com::method(a, 31), a, i as u64, ptr::addr_of(&mut key), ptr::addr_of(&mut pv)) as u32;
+        let mut pv = Pv::default();
+        let r = a.get_item_by_index(i, GuestPtr::of(&mut key), GuestPtr::of(&mut pv));
         if r != hr::S_OK {
             return Err(r);
         }
-        let present = ptr::call3(com::method(b, 3), b, ptr::addr_of(&mut key), 0) as u32 == hr::S_OK;
+        let present = b.get_item(GuestPtr::of(&mut key), GuestPtr::null()) == hr::S_OK;
         let mut eq = 1u32;
         if present {
-            ptr::call4(com::method(b, 5), b, ptr::addr_of(&mut key), ptr::addr_of(&mut pv), ptr::addr_of(&mut eq));
+            b.compare_item(GuestPtr::of(&mut key), GuestPtr::of(&mut pv), GuestPtr::of(&mut eq));
         }
-        com::clear_pv(ptr::addr_of(&mut pv));
+        com::clear_pv(GuestPtr::of(&mut pv));
         if eq == 0 {
             return Ok(false);
         }
@@ -353,25 +320,25 @@ fn common_equal(a: u64, b: u64) -> Result<bool, u32> {
     Ok(true)
 }
 
-extern "system" fn compare(this: nt_types::Ptr, theirs: nt_types::Ptr, kind: u32, out: nt_types::Ptr) -> u32 {
-    let (this, theirs, out) = (nt_types::wide(this), nt_types::wide(theirs), nt_types::wide(out));
-    if out == 0 || theirs == 0 {
+extern "system" fn compare(this: GuestPtr<Obj>, theirs: GuestPtr<IMFAttributes>, kind: u32, out: GuestPtr<u32>) -> u32 {
+    let ours = this.cast::<IMFAttributes>();
+    if out.is_null() || theirs.is_null() {
         return hr::E_POINTER;
     }
     let r = (|| -> Result<bool, u32> {
         if kind > match_type::SMALLER {
             return Err(hr::E_INVALIDARG);
         }
-        let ours_n = count_of(this)?;
-        let theirs_n = count_of(theirs)?;
-        let oit = contained(this, theirs)?;
-        let tio = contained(theirs, this)?;
-        let ce = common_equal(this, theirs)?;
+        let ours_n = ours.count()? as usize;
+        let theirs_n = theirs.count()? as usize;
+        let oit = contained(ours, theirs)?;
+        let tio = contained(theirs, ours)?;
+        let ce = common_equal(ours, theirs)?;
         mfcore::compare(kind, ours_n, theirs_n, oit, tio, ce).ok_or(hr::E_INVALIDARG)
     })();
     match r {
         Ok(b) => {
-            ptr::write_u32(out, u32::from(b));
+            out.write(u32::from(b));
             hr::S_OK
         }
         Err(e) => e,
@@ -379,13 +346,18 @@ extern "system" fn compare(this: nt_types::Ptr, theirs: nt_types::Ptr, kind: u32
 }
 
 /// A typed getter: `pick` takes the value of the right type.
-fn typed<T>(this: u64, key: u64, out: u64, pick: impl FnOnce(&Owned) -> Option<T>, put: impl FnOnce(u64, T)) -> u32 {
-    if out == 0 {
+fn typed<T: ptr::Pod>(
+    this: GuestPtr<Obj>,
+    key: GuestPtr<Guid>,
+    out: GuestPtr<T>,
+    pick: impl FnOnce(&Owned) -> Option<T>,
+) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
     match get(this, key, pick) {
         Ok(Some(v)) => {
-            put(out, v);
+            out.write(v);
             hr::S_OK
         }
         Ok(None) => hr::MF_E_INVALIDTYPE,
@@ -393,68 +365,58 @@ fn typed<T>(this: u64, key: u64, out: u64, pick: impl FnOnce(&Owned) -> Option<T
     }
 }
 
-extern "system" fn get_u32(this: nt_types::Ptr, key: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, key, out) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(out));
-    typed(this, key, out, |v| if let Owned::U32(x) = v { Some(*x) } else { None }, ptr::write_u32)
+extern "system" fn get_u32(this: GuestPtr<Obj>, key: GuestPtr<Guid>, out: GuestPtr<u32>) -> u32 {
+    typed(this, key, out, |v| if let Owned::U32(x) = v { Some(*x) } else { None })
 }
 
-extern "system" fn get_u64(this: nt_types::Ptr, key: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, key, out) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(out));
-    typed(this, key, out, |v| if let Owned::U64(x) = v { Some(*x) } else { None }, ptr::write_u64)
+extern "system" fn get_u64(this: GuestPtr<Obj>, key: GuestPtr<Guid>, out: GuestPtr<u64>) -> u32 {
+    typed(this, key, out, |v| if let Owned::U64(x) = v { Some(*x) } else { None })
 }
 
-extern "system" fn get_double(this: nt_types::Ptr, key: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, key, out) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(out));
-    typed(this, key, out, |v| if let Owned::F64(x) = v { Some(x.to_bits()) } else { None }, ptr::write_u64)
+/// The double, as its bits.
+extern "system" fn get_double(this: GuestPtr<Obj>, key: GuestPtr<Guid>, out: GuestPtr<u64>) -> u32 {
+    typed(this, key, out, |v| if let Owned::F64(x) = v { Some(x.to_bits()) } else { None })
 }
 
-extern "system" fn get_guid(this: nt_types::Ptr, key: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, key, out) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(out));
-    typed(this, key, out, |v| if let Owned::Guid(x) = v { Some(*x) } else { None }, |o, g| com::write_guid(o, &g))
+extern "system" fn get_guid(this: GuestPtr<Obj>, key: GuestPtr<Guid>, out: GuestPtr<Guid>) -> u32 {
+    typed(this, key, out, |v| if let Owned::Guid(x) = v { Some(*x) } else { None })
 }
 
-extern "system" fn get_string_length(this: nt_types::Ptr, key: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, key, out) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(out));
-    typed(this, key, out, |v| if let Owned::Str(s) = v { Some(s.len() as u32) } else { None }, ptr::write_u32)
+extern "system" fn get_string_length(this: GuestPtr<Obj>, key: GuestPtr<Guid>, out: GuestPtr<u32>) -> u32 {
+    typed(this, key, out, |v| if let Owned::Str(x) = v { Some(x.len() as u32) } else { None })
 }
 
 extern "system" fn get_string(
-    this: nt_types::Ptr,
-    key: nt_types::Ptr,
-    buf: nt_types::Ptr,
+    this: GuestPtr<Obj>,
+    key: GuestPtr<Guid>,
+    buf: GuestPtr<u16>,
     cch: u32,
-    len_out: nt_types::Ptr,
+    len_out: GuestPtr<u32>,
 ) -> u32 {
-    let (this, key, buf, len_out) =
-        (nt_types::wide(this), nt_types::wide(key), nt_types::wide(buf), nt_types::wide(len_out));
-    if buf == 0 {
+    if buf.is_null() {
         return hr::E_POINTER;
     }
-    let r = get(this, key, |v| {
+    answer(get(this, key, |v| {
         let Owned::Str(s) = v else { return hr::MF_E_INVALIDTYPE };
         if (cch as usize) < s.len() + 1 {
             return hr::E_NOT_SUFFICIENT_BUFFER;
         }
-        let w = GuestPtr::<u16>::new(buf);
-        ptr::GuestSlice::new(w, s.len()).copy_from(s);
-        w.add(s.len()).write(0);
-        if len_out != 0 {
-            ptr::write_u32(len_out, s.len() as u32);
+        GuestSlice::new(buf, s.len()).copy_from(s);
+        buf.add(s.len()).write(0);
+        if !len_out.is_null() {
+            len_out.write(s.len() as u32);
         }
         hr::S_OK
-    });
-    answer(r)
+    }))
 }
 
 extern "system" fn get_allocated_string(
-    this: nt_types::Ptr,
-    key: nt_types::Ptr,
-    out: nt_types::Ptr,
-    len_out: nt_types::Ptr,
+    this: GuestPtr<Obj>,
+    key: GuestPtr<Guid>,
+    out: GuestPtr<Ptr>,
+    len_out: GuestPtr<u32>,
 ) -> u32 {
-    let (this, key, out, len_out) =
-        (nt_types::wide(this), nt_types::wide(key), nt_types::wide(out), nt_types::wide(len_out));
-    if out == 0 || len_out == 0 {
+    if out.is_null() || len_out.is_null() {
         return hr::E_POINTER;
     }
     answer(get(this, key, |v| {
@@ -463,26 +425,24 @@ extern "system" fn get_allocated_string(
         if p == 0 {
             return hr::E_OUTOFMEMORY;
         }
-        ptr::write_ptr(out, p);
-        ptr::write_u32(len_out, s.len() as u32);
+        out.write(narrow(p));
+        len_out.write(s.len() as u32);
         hr::S_OK
     }))
 }
 
-extern "system" fn get_blob_size(this: nt_types::Ptr, key: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, key, out) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(out));
-    typed(this, key, out, |v| if let Owned::Blob(b) = v { Some(b.len() as u32) } else { None }, ptr::write_u32)
+extern "system" fn get_blob_size(this: GuestPtr<Obj>, key: GuestPtr<Guid>, out: GuestPtr<u32>) -> u32 {
+    typed(this, key, out, |v| if let Owned::Blob(x) = v { Some(x.len() as u32) } else { None })
 }
 
 extern "system" fn get_blob(
-    this: nt_types::Ptr,
-    key: nt_types::Ptr,
-    buf: nt_types::Ptr,
+    this: GuestPtr<Obj>,
+    key: GuestPtr<Guid>,
+    buf: GuestPtr<u8>,
     size: u32,
-    got: nt_types::Ptr,
+    got: GuestPtr<u32>,
 ) -> u32 {
-    let (this, key, buf, got) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(buf), nt_types::wide(got));
-    if buf == 0 {
+    if buf.is_null() {
         return hr::E_POINTER;
     }
     answer(get(this, key, |v| {
@@ -490,23 +450,21 @@ extern "system" fn get_blob(
         if (size as usize) < b.len() {
             return hr::E_NOT_SUFFICIENT_BUFFER;
         }
-        ptr::write_bytes(ptr::GuestPtr::new(buf), b);
-        if got != 0 {
-            ptr::write_u32(got, b.len() as u32);
+        ptr::write_bytes(buf, b);
+        if !got.is_null() {
+            got.write(b.len() as u32);
         }
         hr::S_OK
     }))
 }
 
 extern "system" fn get_allocated_blob(
-    this: nt_types::Ptr,
-    key: nt_types::Ptr,
-    out: nt_types::Ptr,
-    size_out: nt_types::Ptr,
+    this: GuestPtr<Obj>,
+    key: GuestPtr<Guid>,
+    out: GuestPtr<Ptr>,
+    size_out: GuestPtr<u32>,
 ) -> u32 {
-    let (this, key, out, size_out) =
-        (nt_types::wide(this), nt_types::wide(key), nt_types::wide(out), nt_types::wide(size_out));
-    if out == 0 || size_out == 0 {
+    if out.is_null() || size_out.is_null() {
         return hr::E_POINTER;
     }
     answer(get(this, key, |v| {
@@ -515,34 +473,38 @@ extern "system" fn get_allocated_blob(
         if p == 0 {
             return hr::E_OUTOFMEMORY;
         }
-        ptr::write_ptr(out, p);
-        ptr::write_u32(size_out, b.len() as u32);
+        out.write(narrow(p));
+        size_out.write(b.len() as u32);
         hr::S_OK
     }))
 }
 
-extern "system" fn get_unknown(this: nt_types::Ptr, key: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, key, iid, out) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(iid), nt_types::wide(out));
-    if out == 0 {
+extern "system" fn get_unknown(
+    this: GuestPtr<Obj>,
+    key: GuestPtr<Guid>,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
     // Take a reference under the lock, ask outside it.
     let r = get(this, key, |v| {
         if let Owned::Unknown(p) = v {
-            com::add_ref(*p);
+            p.add_ref();
             Some(*p)
         } else {
             None
         }
     });
     match r {
-        Ok(Some(0)) => {
-            ptr::write_ptr(out, 0);
+        Ok(Some(p)) if p.is_null() => {
+            out.write(p);
             hr::E_NOINTERFACE
         }
         Ok(Some(p)) => {
-            let r = com::query_interface(p, iid, out);
-            com::release(p);
+            let r = p.query_interface(iid, out);
+            p.release();
             r
         }
         Ok(None) => hr::MF_E_INVALIDTYPE,
@@ -553,57 +515,54 @@ extern "system" fn get_unknown(this: nt_types::Ptr, key: nt_types::Ptr, iid: nt_
 // ------------------------------------------------------------ setters
 
 /// Store `v` under `key` (an interface gets a new reference).
-fn put(this: u64, key: u64, v: Owned) -> u32 {
-    if let Owned::Unknown(p) = v {
-        com::add_ref(p);
-    }
-    let k = com::read_guid(key);
-    let held = if let Owned::Unknown(p) = v { p } else { 0 };
-    match with(this, |s| s.set(k, v)) {
-        Some(old) => {
-            com::release(old);
-            hr::S_OK
-        }
-        None => {
-            com::release(held);
-            hr::E_OUTOFMEMORY
-        }
-    }
+fn put(this: GuestPtr<Obj>, key: GuestPtr<Guid>, v: Owned) -> u32 {
+    let held = if let Owned::Unknown(p) = v { p } else { GuestPtr::null() };
+    held.add_ref();
+    let k = key.read();
+    let mut items = field!(this, Obj.items).lock();
+    let old = ptr::store(&mut items).set(k, v);
+    drop(items);
+    // The interface that is no longer stored: the old value's, or the new
+    // one without memory.
+    old.unwrap_or(held).release();
+    if old.is_some() { hr::S_OK } else { hr::E_OUTOFMEMORY }
 }
 
-extern "system" fn set_item(this: nt_types::Ptr, key: nt_types::Ptr, pv: nt_types::Ptr) -> u32 {
-    let (this, key, pv) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(pv));
+extern "system" fn set_item(this: GuestPtr<Obj>, key: GuestPtr<Guid>, pv: GuestPtr<Pv>) -> u32 {
     match com::read_pv(pv) {
         Ok(v) => put(this, key, v),
         Err(e) => e,
     }
 }
 
-extern "system" fn delete_item(this: nt_types::Ptr, key: nt_types::Ptr) -> u32 {
-    let (this, key) = (nt_types::wide(this), nt_types::wide(key));
-    let k = com::read_guid(key);
-    com::release(with(this, |s| s.delete(&k)));
+extern "system" fn delete_item(this: GuestPtr<Obj>, key: GuestPtr<Guid>) -> u32 {
+    let k = key.read();
+    let mut items = field!(this, Obj.items).lock();
+    let old = ptr::store(&mut items).delete(&k);
+    drop(items);
+    old.release();
     hr::S_OK
 }
 
-extern "system" fn delete_all_items(this: nt_types::Ptr) -> u32 {
-    let this = nt_types::wide(this);
+extern "system" fn delete_all_items(this: GuestPtr<Obj>) -> u32 {
     let mut held = HeldList::new();
-    with(this, |s| s.clear(|p| held.push(p)));
+    let mut items = field!(this, Obj.items).lock();
+    ptr::store(&mut items).clear(|p| held.push(p));
+    drop(items);
     held.release_all();
     hr::S_OK
 }
 
 /// Interfaces to release once a lock is dropped.
 struct HeldList {
-    v: alloc::vec::Vec<u64, crate::imports::ProcessHeap>,
+    v: alloc::vec::Vec<GuestPtr<IUnknown>, crate::imports::ProcessHeap>,
 }
 
 impl HeldList {
     fn new() -> Self {
         HeldList { v: alloc::vec::Vec::new_in(crate::imports::ProcessHeap::new()) }
     }
-    fn push(&mut self, p: u64) {
+    fn push(&mut self, p: GuestPtr<IUnknown>) {
         if self.v.try_reserve(1).is_ok() {
             self.v.push(p);
         } else {
@@ -614,50 +573,44 @@ impl HeldList {
     }
     fn release_all(self) {
         for p in self.v {
-            com::release(p);
+            p.release();
         }
     }
 }
 
-extern "system" fn set_u32(this: nt_types::Ptr, key: nt_types::Ptr, v: u32) -> u32 {
-    let (this, key) = (nt_types::wide(this), nt_types::wide(key));
+extern "system" fn set_u32(this: GuestPtr<Obj>, key: GuestPtr<Guid>, v: u32) -> u32 {
     put(this, key, Owned::U32(v))
 }
 
-extern "system" fn set_u64(this: nt_types::Ptr, key: nt_types::Ptr, v: u64) -> u32 {
-    let (this, key) = (nt_types::wide(this), nt_types::wide(key));
+extern "system" fn set_u64(this: GuestPtr<Obj>, key: GuestPtr<Guid>, v: u64) -> u32 {
     put(this, key, Owned::U64(v))
 }
 
 /// The double arrives in XMM2 (the third argument): read through the
 /// integer register would be wrong, so take it as `f64`.
-extern "system" fn set_double(this: nt_types::Ptr, key: nt_types::Ptr, v: f64) -> u32 {
-    let (this, key) = (nt_types::wide(this), nt_types::wide(key));
+extern "system" fn set_double(this: GuestPtr<Obj>, key: GuestPtr<Guid>, v: f64) -> u32 {
     put(this, key, Owned::F64(v))
 }
 
-extern "system" fn set_guid(this: nt_types::Ptr, key: nt_types::Ptr, g: nt_types::Ptr) -> u32 {
-    let (this, key, g) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(g));
-    if g == 0 {
+extern "system" fn set_guid(this: GuestPtr<Obj>, key: GuestPtr<Guid>, g: GuestPtr<Guid>) -> u32 {
+    if g.is_null() {
         return hr::E_POINTER;
     }
-    put(this, key, Owned::Guid(com::read_guid(g)))
+    put(this, key, Owned::Guid(g.read()))
 }
 
-extern "system" fn set_string(this: nt_types::Ptr, key: nt_types::Ptr, s: nt_types::Ptr) -> u32 {
-    let (this, key, s) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(s));
-    if s == 0 {
+extern "system" fn set_string(this: GuestPtr<Obj>, key: GuestPtr<Guid>, s: GuestPtr<u16>) -> u32 {
+    if s.is_null() {
         return hr::E_POINTER;
     }
-    match com::wide_vec(s, ptr::wcslen(s)) {
+    match com::wide_vec(s) {
         Some(v) => put(this, key, Owned::Str(v)),
         None => hr::E_OUTOFMEMORY,
     }
 }
 
-extern "system" fn set_blob(this: nt_types::Ptr, key: nt_types::Ptr, buf: nt_types::Ptr, size: u32) -> u32 {
-    let (this, key, buf) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(buf));
-    if buf == 0 && size != 0 {
+extern "system" fn set_blob(this: GuestPtr<Obj>, key: GuestPtr<Guid>, buf: GuestPtr<u8>, size: u32) -> u32 {
+    if buf.is_null() && size != 0 {
         return hr::E_POINTER;
     }
     match com::byte_vec(buf, size as usize) {
@@ -666,175 +619,163 @@ extern "system" fn set_blob(this: nt_types::Ptr, key: nt_types::Ptr, buf: nt_typ
     }
 }
 
-extern "system" fn set_unknown(this: nt_types::Ptr, key: nt_types::Ptr, p: nt_types::Ptr) -> u32 {
-    let (this, key, p) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(p));
+extern "system" fn set_unknown(this: GuestPtr<Obj>, key: GuestPtr<Guid>, p: GuestPtr<IUnknown>) -> u32 {
     put(this, key, Owned::Unknown(p))
 }
 
-extern "system" fn lock_store(this: nt_types::Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    com::cs_enter(field!(at(this), Obj.cs).addr());
+extern "system" fn lock_store(this: GuestPtr<Obj>) -> u32 {
+    field!(this, Obj.items).lock_for_program();
     hr::S_OK
 }
 
-extern "system" fn unlock_store(this: nt_types::Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    com::cs_leave(field!(at(this), Obj.cs).addr());
+extern "system" fn unlock_store(this: GuestPtr<Obj>) -> u32 {
+    field!(this, Obj.items).unlock_for_program();
     hr::S_OK
 }
 
-extern "system" fn get_count(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
-    if out == 0 {
+extern "system" fn get_count(this: GuestPtr<Obj>, out: GuestPtr<u32>) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
-    let n = with(this, |s| s.items.len() as u32);
-    ptr::write_u32(out, n);
+    let mut items = field!(this, Obj.items).lock();
+    let n = ptr::store(&mut items).items.len() as u32;
+    drop(items);
+    out.write(n);
     hr::S_OK
 }
 
 extern "system" fn get_item_by_index(
-    this: nt_types::Ptr,
+    this: GuestPtr<Obj>,
     index: u32,
-    key_out: nt_types::Ptr,
-    pv: nt_types::Ptr,
+    key_out: GuestPtr<Guid>,
+    pv: GuestPtr<Pv>,
 ) -> u32 {
-    let (this, key_out, pv) = (nt_types::wide(this), nt_types::wide(key_out), nt_types::wide(pv));
-    with(this, |s| match s.items.get(index as usize) {
-        Some((key, v)) => {
-            if key_out != 0 {
-                com::write_guid(key_out, key);
-            }
-            if pv != 0 { com::write_pv(pv, v) } else { hr::S_OK }
-        }
-        None => hr::E_INVALIDARG,
-    })
+    let mut items = field!(this, Obj.items).lock();
+    let Some((key, v)) = ptr::store(&mut items).items.get(index as usize) else { return hr::E_INVALIDARG };
+    if !key_out.is_null() {
+        key_out.write(*key);
+    }
+    if pv.is_null() { hr::S_OK } else { com::write_pv(pv, v) }
 }
 
-extern "system" fn copy_all_items(this: nt_types::Ptr, dest: nt_types::Ptr) -> u32 {
-    let (this, dest) = (nt_types::wide(this), nt_types::wide(dest));
-    if dest == 0 {
+extern "system" fn copy_all_items(this: GuestPtr<Obj>, dest: GuestPtr<IMFAttributes>) -> u32 {
+    if dest.is_null() {
         return hr::E_POINTER;
     }
-    com::cs_enter(field!(at(this), Obj.cs).addr());
-    let r = (|| {
-        let r = ptr::call1(com::method(dest, 20), dest) as u32;
+    // Held for the whole copy, so that the items stay the same.
+    let items = field!(this, Obj.items).lock();
+    let r = copy_items(this, dest);
+    drop(items);
+    r
+}
+
+/// Put every item of `this`, locked by the caller, in the program's `dest`
+/// in place of what it has.
+fn copy_items(this: GuestPtr<Obj>, dest: GuestPtr<IMFAttributes>) -> u32 {
+    let r = dest.delete_all_items();
+    if r != hr::S_OK {
+        return r;
+    }
+    let n = this.cast::<IMFAttributes>().count().unwrap_or(0);
+    for i in 0..n {
+        let mut key = [0u8; 16];
+        let mut pv = Pv::default();
+        let r = get_item_by_index(this, i, GuestPtr::of(&mut key), GuestPtr::of(&mut pv));
         if r != hr::S_OK {
             return r;
         }
-        let n = count_of(this).unwrap_or(0);
-        for i in 0..n {
-            let mut key = [0u8; 16];
-            let mut pv = [0u64; 3];
-            let r = get_item_by_index(
-                narrow(this),
-                i as u32,
-                narrow(ptr::addr_of(&mut key)),
-                narrow(ptr::addr_of(&mut pv)),
-            );
-            if r != hr::S_OK {
-                return r;
-            }
-            let r = ptr::call3(com::method(dest, 18), dest, ptr::addr_of(&mut key), ptr::addr_of(&mut pv)) as u32;
-            com::clear_pv(ptr::addr_of(&mut pv));
-            if r != hr::S_OK {
-                return r;
-            }
+        let r = dest.set_item(GuestPtr::of(&mut key), GuestPtr::of(&mut pv));
+        com::clear_pv(GuestPtr::of(&mut pv));
+        if r != hr::S_OK {
+            return r;
         }
-        hr::S_OK
-    })();
-    com::cs_leave(field!(at(this), Obj.cs).addr());
-    r
+    }
+    hr::S_OK
 }
 
 // ------------------------------------------------------------ IMFMediaType
 
-extern "system" fn get_major_type(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
+extern "system" fn get_major_type(this: GuestPtr<Obj>, out: GuestPtr<Guid>) -> u32 {
     let mut key = MF_MT_MAJOR_TYPE;
-    get_guid(narrow(this), narrow(ptr::addr_of(&mut key)), narrow(out))
+    get_guid(this, GuestPtr::of(&mut key), out)
 }
 
 /// Compressed unless MF_MT_ALL_SAMPLES_INDEPENDENT is set nonzero;
 /// MF_MT_COMPRESSED plays no part (D1006, native run 50537807182). A NULL
 /// `out` ends the process on Windows; here it is E_POINTER.
-extern "system" fn is_compressed(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
-    if out == 0 {
+extern "system" fn is_compressed(this: GuestPtr<Obj>, out: GuestPtr<u32>) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
-    let c = with(this, |s| !matches!(s.get(&MF_MT_ALL_SAMPLES_INDEPENDENT), Some(Owned::U32(v)) if *v != 0));
-    ptr::write_u32(out, u32::from(c));
+    let mut items = field!(this, Obj.items).lock();
+    let independent = ptr::store(&mut items).get(&MF_MT_ALL_SAMPLES_INDEPENDENT);
+    let c = !matches!(independent, Some(Owned::U32(v)) if *v != 0);
+    drop(items);
+    out.write(u32::from(c));
     hr::S_OK
 }
 
-fn guid_of(o: u64, key: Guid) -> Option<Guid> {
-    let mut k = key;
-    let mut g = [0u8; 16];
-    (ptr::call3(com::method(o, 10), o, ptr::addr_of(&mut k), ptr::addr_of(&mut g)) as u32 == hr::S_OK).then_some(g)
-}
-
 /// The same item in both, or absent from both.
-fn item_equal(a: u64, b: u64, key: Guid) -> bool {
+fn item_equal(a: GuestPtr<IMFAttributes>, b: GuestPtr<IMFAttributes>, key: Guid) -> bool {
     let mut k = key;
-    let mut pv = [0u64; 3];
-    let ra = ptr::call3(com::method(a, 3), a, ptr::addr_of(&mut k), ptr::addr_of(&mut pv)) as u32;
-    let rb = ptr::call3(com::method(b, 3), b, ptr::addr_of(&mut k), 0) as u32;
+    let mut pv = Pv::default();
+    let ra = a.get_item(GuestPtr::of(&mut k), GuestPtr::of(&mut pv));
+    let rb = b.get_item(GuestPtr::of(&mut k), GuestPtr::null());
     let eq = match (ra == hr::S_OK, rb == hr::S_OK) {
         (true, true) => {
             let mut e = 0u32;
-            ptr::call4(com::method(b, 5), b, ptr::addr_of(&mut k), ptr::addr_of(&mut pv), ptr::addr_of(&mut e));
+            b.compare_item(GuestPtr::of(&mut k), GuestPtr::of(&mut pv), GuestPtr::of(&mut e));
             e != 0
         }
         (false, false) => true,
         _ => false,
     };
     if ra == hr::S_OK {
-        com::clear_pv(ptr::addr_of(&mut pv));
+        com::clear_pv(GuestPtr::of(&mut pv));
     }
     eq
 }
 
 /// IsEqual: the `MF_MEDIATYPE_EQUAL_*` flags that hold, S_OK when all do.
 /// Format data compares every item but the user data (inferred).
-extern "system" fn is_equal(this: nt_types::Ptr, other: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, other, out) = (nt_types::wide(this), nt_types::wide(other), nt_types::wide(out));
-    if out == 0 {
+extern "system" fn is_equal(this: GuestPtr<Obj>, other: GuestPtr<IMFMediaType>, out: GuestPtr<u32>) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
-    ptr::write_u32(out, 0);
-    if other == 0 {
+    out.write(0);
+    if other.is_null() {
         return hr::E_INVALIDARG;
     }
+    let (ours, other) = (this.cast::<IMFAttributes>(), other.base());
     let mut flags = 0;
-    let major = guid_of(this, MF_MT_MAJOR_TYPE);
-    if major.is_some() && major == guid_of(other, MF_MT_MAJOR_TYPE) {
+    let major = ours.guid(&MF_MT_MAJOR_TYPE);
+    if major.is_some() && major == other.guid(&MF_MT_MAJOR_TYPE) {
         flags |= equal::MAJOR_TYPES;
-        let sub = guid_of(this, MF_MT_SUBTYPE);
-        if sub.is_some() && sub == guid_of(other, MF_MT_SUBTYPE) {
+        let sub = ours.guid(&MF_MT_SUBTYPE);
+        if sub.is_some() && sub == other.guid(&MF_MT_SUBTYPE) {
             flags |= equal::FORMAT_TYPES;
         }
-        if format_data_equal(this, other) {
+        if format_data_equal(ours, other) {
             flags |= equal::FORMAT_DATA;
         }
-        if item_equal(this, other, MF_MT_USER_DATA) {
+        if item_equal(ours, other, MF_MT_USER_DATA) {
             flags |= equal::FORMAT_USER_DATA;
         }
     }
-    ptr::write_u32(out, flags);
+    out.write(flags);
     let all = equal::MAJOR_TYPES | equal::FORMAT_TYPES | equal::FORMAT_DATA | equal::FORMAT_USER_DATA;
     if flags == all { hr::S_OK } else { hr::S_FALSE }
 }
 
 /// Every item but the user data is the same in both.
-fn format_data_equal(a: u64, b: u64) -> bool {
-    let keys = |o: u64| -> Option<alloc::vec::Vec<Guid, crate::imports::ProcessHeap>> {
-        let n = count_of(o).ok()?;
+fn format_data_equal(a: GuestPtr<IMFAttributes>, b: GuestPtr<IMFAttributes>) -> bool {
+    let keys = |o: GuestPtr<IMFAttributes>| -> Option<alloc::vec::Vec<Guid, crate::imports::ProcessHeap>> {
+        let n = o.count().ok()?;
         let mut v = alloc::vec::Vec::new_in(crate::imports::ProcessHeap::new());
-        v.try_reserve(n).ok()?;
+        v.try_reserve(n as usize).ok()?;
         for i in 0..n {
             let mut key = [0u8; 16];
-            if ptr::call4(com::method(o, 31), o, i as u64, ptr::addr_of(&mut key), 0) as u32 != hr::S_OK {
+            if o.get_item_by_index(i, GuestPtr::of(&mut key), GuestPtr::null()) != hr::S_OK {
                 return None;
             }
             if key != MF_MT_USER_DATA {
@@ -850,18 +791,18 @@ fn format_data_equal(a: u64, b: u64) -> bool {
 /// `HRESULT GetRepresentation(GUID, LPVOID *)`: the GUID is by value, which
 /// x64 passes by its address and x86 in four stack slots.
 #[cfg(not(target_arch = "x86"))]
-extern "system" fn get_representation(_this: nt_types::Ptr, _guid: nt_types::Ptr, _out: nt_types::Ptr) -> u32 {
+extern "system" fn get_representation(_this: GuestPtr<Obj>, _guid: GuestPtr<Guid>, _out: GuestPtr<Ptr>) -> u32 {
     no_representation()
 }
 
 #[cfg(target_arch = "x86")]
 extern "system" fn get_representation(
-    _this: nt_types::Ptr,
+    _this: GuestPtr<Obj>,
     _g0: u32,
     _g1: u32,
     _g2: u32,
     _g3: u32,
-    _out: nt_types::Ptr,
+    _out: GuestPtr<Ptr>,
 ) -> u32 {
     no_representation()
 }
@@ -873,18 +814,11 @@ fn no_representation() -> u32 {
 
 /// `HRESULT FreeRepresentation(GUID, LPVOID)`, as [`get_representation`].
 #[cfg(not(target_arch = "x86"))]
-extern "system" fn free_representation(_this: nt_types::Ptr, _guid: nt_types::Ptr, _rep: nt_types::Ptr) -> u32 {
+extern "system" fn free_representation(_this: GuestPtr<Obj>, _guid: GuestPtr<Guid>, _rep: Ptr) -> u32 {
     hr::MF_E_UNSUPPORTED_REPRESENTATION
 }
 
 #[cfg(target_arch = "x86")]
-extern "system" fn free_representation(
-    _this: nt_types::Ptr,
-    _g0: u32,
-    _g1: u32,
-    _g2: u32,
-    _g3: u32,
-    _rep: nt_types::Ptr,
-) -> u32 {
+extern "system" fn free_representation(_this: GuestPtr<Obj>, _g0: u32, _g1: u32, _g2: u32, _g3: u32, _rep: Ptr) -> u32 {
     hr::MF_E_UNSUPPORTED_REPRESENTATION
 }

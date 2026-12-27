@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-11
 - **Milestone:** M11
-- **Amended by:** D942
+- **Amended by:** D942, D1359
 - **Superseded by:** —
 
 **Decision.** DXVK 3.2.1 could not tie minwine's monitors to its adapter,

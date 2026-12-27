@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use nt_types::hid::{ioctl, record};
 
 use super::*;
-use crate::hid::{Backend, Device, Port, Scripted, TwinKey, Twins};
+use crate::hid::{Backend, Device, Port, ScriptFile, Scripted, TwinKey, Twins};
 
 /// A game pad (report 1: X, Y, 8 buttons; output 2: 3 bytes; feature 3:
 /// 4 bytes) and a keyboard (report 4) as two top-level collections.
@@ -443,4 +443,21 @@ fn a_hidden_pad_reads_disconnected_in_xinput_only_while_hidden() {
     assert_eq!(g.rumble(2).first().map(|r| (r.low, r.high)), Some((0, 0)));
     twins.closed(&dev);
     assert_eq!(g.get_state(&m, 0, OUT, false).unwrap().code, 0, "back once the last reader closed");
+}
+
+#[test]
+fn a_script_file_that_changes_plugs_and_unplugs_its_devices() {
+    let path = std::env::temp_dir().join(format!("minwine-hid-{}.txt", std::process::id()));
+    let device = |product: u32| format!("device\nproduct {product}\ndescriptor {PLAIN}\n");
+    std::fs::write(&path, device(1) + &device(2)).unwrap();
+    let script = ScriptFile::open(path.clone()).unwrap();
+    let products = || script.devices().iter().map(|d| d.product).collect::<Vec<_>>();
+    assert_eq!(products(), [1, 2]);
+    std::fs::write(&path, device(2)).unwrap();
+    assert_eq!(products(), [2]);
+    std::fs::write(&path, "no script").unwrap();
+    assert_eq!(products(), [2], "what does not parse changes nothing");
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(products(), [2], "nor does a file that is gone");
+    assert!(ScriptFile::open(path).is_err());
 }

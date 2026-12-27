@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D946
+- **Amended by:** D946, D1359
 - **Superseded by:** —
 
 The NT layer owns the HID collections of D940 (`crates/nt-layer/src/hid.rs`,

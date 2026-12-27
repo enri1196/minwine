@@ -6,65 +6,56 @@
 //! header the checks refuse). The decisions are `crates/winmm`'s (`mme`,
 //! `wave`).
 //!
-//! The state (the device list and the open streams) is one heap block under
-//! one SRW lock; each stream is a box of its own, owned by the state, whose
-//! address is its handle. COM calls are made on the worker, under the lock; program
-//! callbacks never run under it.
+//! The state (the device list and the open streams) is one static under one
+//! SRW lock ([`STATE`]); each stream is a box of its own, owned by the
+//! state, whose address is its handle. COM calls are made on the worker,
+//! under the lock; program callbacks never run under it.
 
 use core::mem::offset_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 use nt_types::Ptr;
 
 use alloc::boxed::Box;
+use guest_common::com::{
+    Guid, IAudioClient, IAudioRenderClient, IChannelAudioVolume, ISimpleAudioVolume, given, guid_at,
+};
 use guest_common::field;
+use guest_common::hwnd::Hwnd;
 use mm::code::{
     MMSYSERR_BADDEVICEID, MMSYSERR_INVALHANDLE, MMSYSERR_INVALPARAM, MMSYSERR_NODRIVER, MMSYSERR_NOERROR,
     MMSYSERR_NOMEM, MMSYSERR_NOTSUPPORTED, WAVERR_BADFORMAT, WAVERR_STILLPLAYING, WAVERR_UNPREPARED,
 };
-use mm::mme::{self as m, Device, MAPPER, WAVEHDR_SIZE};
+use mm::mme::{self as m, Device, WAVEHDR_SIZE};
 use mm::text::Family;
 use mm::wave::{self as w, Callback, Delivery, Format, Headers, Message, Queue, Refusal, Sink, Target, Text};
-use nt_types::abi::{
-    IAudioClientVtbl, IAudioRenderClientVtbl, IChannelAudioVolumeVtbl, ISimpleAudioVolumeVtbl, MmTime, WaveFormatEx,
-    WaveHdr,
-};
+use nt_types::abi::{MmTime, WaveFormatEx, WaveHdr};
 use wasapi::guid as g;
 use wasapi::hr;
 
 use crate::com::{self, Endpoint, ID_UNITS};
-use crate::imports::{self as k, ProcessHeap};
-use crate::ptr::{
-    self, GuestPtr, GuestSlice, Locked, call1, call2, call3, call4, call5, call9, vtbl, write_ptr, write_u32,
-};
-use crate::{base, f, mme, worker};
+use crate::handle::HWaveOut;
+use crate::imports::{self as k, ProcessHeap, RwLock};
+use crate::ptr::{self, GuestFn, GuestPtr};
+use crate::strings::{self, Str};
+use crate::{Handle, base, mme, worker};
 
 const MAX_DEVICES: usize = 32;
 const MAX_STREAMS: usize = 64;
 
+const AUDCLNT_SHAREMODE_SHARED: u32 = 0;
 /// The client's buffer: 100 ms (D514 item 2).
-const BUFFER_HNS: u64 = 1_000_000;
+const BUFFER_HNS: i64 = 1_000_000;
 /// `AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUTOCONVERTPCM | SRC_DEFAULT_QUALITY`
 /// (D501 item 1).
-const STREAM_FLAGS: u64 = 0x0004_0000 | 0x8000_0000 | 0x0800_0000;
+const STREAM_FLAGS: u32 = 0x0004_0000 | 0x8000_0000 | 0x0800_0000;
 
 const MAX_CHANNELS: usize = 32;
 
-/// The `IAudioClient` vtable of `client`, and its services'.
-fn ac(client: u64) -> GuestPtr<IAudioClientVtbl> {
-    vtbl(client)
-}
-
-fn rc(render: u64) -> GuestPtr<IAudioRenderClientVtbl> {
-    vtbl(render)
-}
-
-fn sv(simple: u64) -> GuestPtr<ISimpleAudioVolumeVtbl> {
-    vtbl(simple)
-}
-
-fn cv(channel: u64) -> GuestPtr<IChannelAudioVolumeVtbl> {
-    vtbl(channel)
-}
+/// `waveOutProc`: the stream, the message, its `dwInstance`, and for
+/// `WOM_DONE` the header.
+type WaveOutProc = extern "system" fn(stream: HWaveOut, msg: u32, instance: Ptr, param1: Ptr, param2: Ptr);
+type PostMessage = extern "system" fn(window: Hwnd, msg: u32, wparam: Ptr, lparam: Ptr) -> u32;
+type PostThreadMessage = extern "system" fn(thread: u32, msg: u32, wparam: Ptr, lparam: Ptr) -> u32;
 
 /// The devices and the open streams.
 struct State {
@@ -80,14 +71,44 @@ struct State {
 }
 
 impl State {
+    const fn new() -> State {
+        State {
+            count: 0,
+            devices: [Endpoint::empty(); MAX_DEVICES],
+            default: -1,
+            volume: [w::FULL_VOLUME; MAX_DEVICES],
+            mapper_volume: w::FULL_VOLUME,
+            streams: [const { None }; MAX_STREAMS],
+        }
+    }
+
     /// The open stream whose handle is `h`.
-    fn stream(&mut self, h: u64) -> Option<&mut Stream> {
-        self.streams.iter_mut().flatten().map(|b| &mut **b).find(|o| h != 0 && handle(o) == h)
+    fn stream(&self, h: HWaveOut) -> Option<&Stream> {
+        self.streams.iter().flatten().map(|b| &**b).find(|o| o.handle() == h)
+    }
+
+    /// [`stream`](Self::stream), to change it.
+    fn stream_mut(&mut self, h: HWaveOut) -> Option<&mut Stream> {
+        self.streams.iter_mut().flatten().map(|b| &mut **b).find(|o| o.handle() == h)
+    }
+
+    /// The open stream whose handle is `h`, unless its endpoint went.
+    fn playing(&mut self, h: HWaveOut) -> Result<&mut Stream, u32> {
+        let o = self.stream_mut(h).ok_or(MMSYSERR_INVALHANDLE)?;
+        if o.lost { Err(MMSYSERR_NODRIVER) } else { Ok(o) }
     }
 
     /// Unregister the stream whose handle is `h`; its owner.
-    fn take(&mut self, h: u64) -> Option<Box<Stream, ProcessHeap>> {
-        self.streams.iter_mut().find(|b| b.as_deref().is_some_and(|o| h != 0 && handle(o) == h))?.take()
+    fn take(&mut self, h: HWaveOut) -> Option<Box<Stream, ProcessHeap>> {
+        self.streams.iter_mut().find(|b| b.as_deref().is_some_and(|o| o.handle() == h))?.take()
+    }
+
+    /// The volume set for `target` before a stream to it was open.
+    fn kept_volume(&self, target: Target) -> u32 {
+        match target {
+            Target::Following => self.mapper_volume,
+            Target::Device(i) => self.volume.get(i as usize).copied().unwrap_or(w::FULL_VOLUME),
+        }
     }
 }
 
@@ -97,12 +118,14 @@ struct Stream {
     /// The open's `uDeviceID`, for `waveOutGetID`.
     id: u32,
     callback: Callback,
-    instance: u64,
+    /// The program's `dwInstance`, for its callback.
+    instance: Ptr,
     format: Format,
-    client: u64,
-    render: u64,
-    simple: u64,
-    channel: u64,
+    /// The client and its services, each NULL until the open makes it.
+    client: GuestPtr<IAudioClient>,
+    render: GuestPtr<IAudioRenderClient>,
+    simple: GuestPtr<ISimpleAudioVolume>,
+    channel: GuestPtr<IChannelAudioVolume>,
     capacity: u32,
     paused: bool,
     /// A fixed client whose endpoint went (D513 item 9).
@@ -115,36 +138,22 @@ struct Stream {
     queue: Queue,
 }
 
-/// A stream's handle: its block's address.
-fn handle(o: &Stream) -> u64 {
-    core::ptr::from_ref(o) as u64
+impl Stream {
+    /// The stream's handle: its block's address.
+    fn handle(&self) -> HWaveOut {
+        HWaveOut::from_wide(core::ptr::from_ref(self) as u64)
+    }
 }
 
-static STATE: Locked<State> = Locked::new();
+static STATE: RwLock<State> = RwLock::new(State::new());
 /// user32's `PostMessageW` and `PostThreadMessageW` (0 until a window or
 /// thread callback is opened, D500 item 7).
 static POST_MESSAGE: AtomicU64 = AtomicU64::new(0);
 static POST_THREAD_MESSAGE: AtomicU64 = AtomicU64::new(0);
 
-/// Make the state (at attach); false without memory.
-pub fn init() -> bool {
-    STATE.init(State {
-        count: 0,
-        devices: [Endpoint::empty(); MAX_DEVICES],
-        default: -1,
-        volume: [w::FULL_VOLUME; MAX_DEVICES],
-        mapper_volume: w::FULL_VOLUME,
-        streams: [const { None }; MAX_STREAMS],
-    })
-}
-
-fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
-    STATE.with(f)
-}
-
 /// Is any stream open (the worker's wait)?
 pub fn any_stream() -> bool {
-    with(|st| st.streams.iter().any(Option::is_some))
+    STATE.read().streams.iter().any(Option::is_some)
 }
 
 // ------------------------------------------------------------ headers in guest memory
@@ -180,15 +189,13 @@ impl Headers for Mem {
     }
 }
 
-/// The client's buffer at `base`.
-struct Buffer {
-    base: u64,
-}
+/// The client's buffer.
+struct Buffer(GuestPtr<u8>);
 
 impl Sink for Buffer {
     fn copy(&mut self, at: u32, h: u64, from: u32, n: u32) {
         let data = nt_types::wide(field!(hdr(h), WaveHdr.data).read());
-        let dst = self.base + u64::from(at);
+        let dst = self.0.add(at as usize).addr();
         if data == 0 {
             ptr::fill(dst, u64::from(n), 0);
         } else {
@@ -200,26 +207,26 @@ impl Sink for Buffer {
 // ------------------------------------------------------------ callbacks
 
 /// Deliver `msg` of stream `hwo` (`hdr` for `WOM_DONE`), outside the lock.
-fn deliver(cb: Callback, msg: u32, hwo: u64, instance: u64, hdr: u64) {
-    match cb.delivery(msg, hwo, instance, hdr) {
+fn deliver(cb: Callback, msg: u32, hwo: HWaveOut, instance: Ptr, hdr: GuestPtr<WaveHdr>) {
+    let n = nt_types::narrow;
+    match cb.delivery(msg, hwo.wide(), nt_types::wide(instance), hdr.addr()) {
         Delivery::Nothing => {}
-        Delivery::Call { proc, args } => {
-            call5(proc, args[0], args[1], args[2], args[3], args[4]);
+        Delivery::Call { proc, args: [hwo, msg, instance, param1, param2] } => {
+            let hwo = HWaveOut::from_wide(hwo);
+            GuestFn::<WaveOutProc>::new(proc).call((hwo, msg as u32, n(instance), n(param1), n(param2)));
         }
         Delivery::Post { hwnd, msg, wparam, lparam } => {
-            let f = POST_MESSAGE.load(Ordering::Acquire);
-            if f != 0 {
-                call4(f, hwnd, u64::from(msg), wparam, lparam);
+            if let Some(post) = base::found::<PostMessage>(&POST_MESSAGE) {
+                post.call((Hwnd::from_wide(hwnd), msg, n(wparam), n(lparam)));
             }
         }
         Delivery::PostThread { tid, msg, wparam, lparam } => {
-            let f = POST_THREAD_MESSAGE.load(Ordering::Acquire);
-            if f != 0 {
-                call4(f, u64::from(tid), u64::from(msg), wparam, lparam);
+            if let Some(post) = base::found::<PostThreadMessage>(&POST_THREAD_MESSAGE) {
+                post.call((tid, msg, n(wparam), n(lparam)));
             }
         }
-        Delivery::Set(h) => {
-            k::SetEvent(h);
+        Delivery::Set(event) => {
+            k::SetEvent(Handle::from_wide(event));
         }
     }
 }
@@ -227,80 +234,81 @@ fn deliver(cb: Callback, msg: u32, hwo: u64, instance: u64, hdr: u64) {
 /// user32's posting functions, found once (D500 item 7).
 fn load_user32() {
     if POST_MESSAGE.load(Ordering::Acquire) == 0 {
-        POST_MESSAGE.store(com::proc("user32.dll", c"PostMessageW"), Ordering::Release);
-        POST_THREAD_MESSAGE.store(com::proc("user32.dll", c"PostThreadMessageW"), Ordering::Release);
+        POST_MESSAGE.store(base::proc("user32.dll", c"PostMessageW"), Ordering::Release);
+        POST_THREAD_MESSAGE.store(base::proc("user32.dll", c"PostThreadMessageW"), Ordering::Release);
     }
 }
 
 /// Return the headers of a detached chain one at a time, each marked done
 /// under the lock and its `WOM_DONE` delivered outside it, in order.
-fn give_back_chain(s: u64, mut h: u64) {
-    while h != 0 {
-        let (next, cb, inst) = with(|st| {
-            let next = w::give_back(&mut Mem, h);
+fn give_back_chain(s: HWaveOut, mut hdr: GuestPtr<WaveHdr>) {
+    while !hdr.is_null() {
+        let (next, cb, instance) = {
+            let state = STATE.write();
+            let next = w::give_back(&mut Mem, hdr.addr());
             // Still open: a close waits until `returning` is cleared.
-            let (cb, inst) = st.stream(s).map_or((Callback::Null, 0), |o| (o.callback, o.instance));
-            (next, cb, inst)
-        });
-        deliver(cb, w::WOM_DONE, s, inst, h);
-        h = next;
+            let (cb, instance) = state.stream(s).map_or((Callback::Null, 0), |o| (o.callback, o.instance));
+            (GuestPtr::new(next), cb, instance)
+        };
+        deliver(cb, w::WOM_DONE, s, instance, hdr);
+        hdr = next;
     }
-    with(|st| {
-        if let Some(o) = st.stream(s) {
-            o.returning = false;
-        }
-    });
+    let mut state = STATE.write();
+    if let Some(o) = state.stream_mut(s) {
+        o.returning = false;
+    }
 }
 
 // ------------------------------------------------------------ the devices
 
-/// Read the device list again (worker).
-extern "system" fn cmd_refresh(_arg: Ptr) -> u64 {
+/// Read the device list again (worker); how many.
+fn refresh() -> u32 {
     let mut list = [Endpoint::empty(); MAX_DEVICES];
     let n = com::endpoints(&mut list);
     let mut def = [0u16; ID_UNITS];
     let has = com::default_id(&mut def);
-    with(|st| {
-        st.devices = list;
-        st.count = n as u32;
-        st.default = -1;
-        if has {
-            let d = Endpoint { id: def, name: [0; com::NAME_UNITS] };
-            if let Some(i) = list[..n].iter().position(|e| e.id() == d.id()) {
-                st.default = i as i32;
-            }
+    let mut state = STATE.write();
+    state.devices = list;
+    state.count = n as u32;
+    state.default = -1;
+    if has {
+        let d = Endpoint { id: def, name: [0; com::NAME_UNITS] };
+        if let Some(i) = list[..n].iter().position(|e| e.id() == d.id()) {
+            state.default = i as i32;
         }
-    });
-    n as u64
+    }
+    n as u32
 }
 
 /// The wave output devices: the active render endpoints, read now (D513
 /// item 1); 0 when the worker or COM cannot run (r1 `wave-numdevs 0` is
 /// Windows' answer without a device).
 pub fn count() -> u32 {
-    worker::run(f!(cmd_refresh), 0).map_or(0, |n| n as u32)
+    worker::run(refresh).unwrap_or(0)
 }
 
 /// Is `h` an open stream?
-fn is_stream(h: u64) -> bool {
-    with(|st| st.stream(h).is_some())
+fn is_stream(h: HWaveOut) -> bool {
+    STATE.read().stream(h).is_some()
 }
 
-/// A device ID (or a value that is not a stream where the function also
-/// takes an ID), among the devices now.
-fn device(id: u64) -> Result<Device, u32> {
-    m::device(id, count())
+/// The device whose number a function got in place of a stream, among the
+/// devices now.
+fn device(h: HWaveOut) -> Result<Device, u32> {
+    m::device(h.wide(), count())
 }
 
 // ------------------------------------------------------------ capabilities
 
 /// `waveOutGetDevCapsA`/`W(uDeviceID, pwoc, cbwoc)`: a size of 0, then NULL,
-/// then the device or a stream's (D510 item 1, D513 item 3).
-pub fn dev_caps(id: u64, caps: u64, size: u32, wide: bool) -> u32 {
-    if let Some(r) = m::caps_check(caps == 0, size) {
+/// then the device or a stream's (D510 item 1, D513 item 3). `caps` is a
+/// `WAVEOUTCAPSW` when `wide`, else a `WAVEOUTCAPSA`.
+pub fn dev_caps(id: HWaveOut, caps: GuestPtr<u8>, size: u32, wide: bool) -> u32 {
+    if let Some(r) = m::caps_check(caps.is_null(), size) {
         return r;
     }
-    let target = match with(|st| st.stream(id).map(|o| o.target)) {
+    let target = STATE.read().stream(id).map(|o| o.target);
+    let target = match target {
         Some(Target::Following) => Device::Mapper,
         Some(Target::Device(i)) => Device::Index(i),
         None => match device(id) {
@@ -310,33 +318,34 @@ pub fn dev_caps(id: u64, caps: u64, size: u32, wide: bool) -> u32 {
     };
     let (rec, n) = match target {
         Device::Mapper => w::caps(&[], true, wide),
-        Device::Index(i) => with(|st| {
-            let name = st.devices.get(i as usize).copied().unwrap_or(Endpoint::empty());
+        Device::Index(i) => {
+            let state = STATE.read();
+            let name = state.devices.get(i as usize).copied().unwrap_or(Endpoint::empty());
             w::caps(name.name(), false, wide)
-        }),
+        }
     };
     // The program's size bounds the copy-out (r4 `caps-size-4-copies-4`).
     let n = n.min(size as usize);
-    ptr::write_bytes(GuestPtr::new(caps), &rec[..n]);
+    ptr::write_bytes(caps, &rec[..n]);
     MMSYSERR_NOERROR
 }
 
 // ------------------------------------------------------------ open and close
 
-/// The program's format at `p`, as many bytes as its tag needs (a
+/// The program's format, as many bytes as its tag needs (a
 /// PCMWAVEFORMAT is 16 bytes and has no `cbSize`, D513 item 4): copied in
 /// as the PCMWAVEFORMAT, then `cbSize` for another tag, then what follows
 /// the WAVEFORMATEX.
-fn read_format(p: u64) -> ([u8; 40], usize) {
+fn read_format(format: GuestPtr<WaveFormatEx>) -> ([u8; 40], usize) {
     const PCM: usize = offset_of!(WaveFormatEx, cb_size);
     const EX: usize = size_of::<WaveFormatEx>();
     let mut b = [0u8; 40];
-    let at = GuestPtr::<u8>::new(p);
+    let at = format.cast::<u8>();
     ptr::read_bytes_into(at, &mut b[..PCM]);
     let tag = u16::from_le_bytes([b[0], b[1]]);
     let mut n = PCM;
     if tag != w::WAVE_FORMAT_PCM {
-        let cb = field!(GuestPtr::<WaveFormatEx>::new(p), WaveFormatEx.cb_size).read();
+        let cb = field!(format, WaveFormatEx.cb_size).read();
         b[PCM..EX].copy_from_slice(&cb.to_le_bytes());
         n = w::format_len(tag, cb);
         if n > EX {
@@ -361,9 +370,17 @@ fn note_refusal(r: Refusal) {
 }
 
 /// `waveOutOpen(phwo, uDeviceID, pwfx, dwCallback, dwInstance, fdwOpen)`
-/// (D513 item 5).
-pub fn open(out: u64, id: u32, format: u64, cb: u64, instance: u64, flags: u32) -> u32 {
-    if let Some(r) = m::wave_open_check(out == 0, format == 0, flags) {
+/// (D513 item 5). `callback` is a window, a thread's ID, a function or an
+/// event, as `flags` says.
+pub fn open(
+    out: GuestPtr<HWaveOut>,
+    id: u32,
+    format: GuestPtr<WaveFormatEx>,
+    callback: u64,
+    instance: Ptr,
+    flags: u32,
+) -> u32 {
+    if let Some(r) = m::wave_open_check(out.is_null(), format.is_null(), flags) {
         mme::null_out(out);
         return r;
     }
@@ -375,7 +392,7 @@ pub fn open(out: u64, id: u32, format: u64, cb: u64, instance: u64, flags: u32) 
             return e;
         }
     };
-    if !query && w::needs_window_test(flags, cb) && !mme::is_window(cb) {
+    if !query && w::needs_window_test(flags, callback) && !mme::is_window(Hwnd::from_wide(callback)) {
         return MMSYSERR_INVALPARAM;
     }
     let (b, n) = read_format(format);
@@ -391,7 +408,7 @@ pub fn open(out: u64, id: u32, format: u64, cb: u64, instance: u64, flags: u32) 
     if query {
         return MMSYSERR_NOERROR;
     }
-    let callback = Callback::parse(flags, cb);
+    let callback = Callback::parse(flags, callback);
     if matches!(callback, Callback::Window(_) | Callback::Thread(_)) {
         load_user32();
     }
@@ -401,10 +418,10 @@ pub fn open(out: u64, id: u32, format: u64, cb: u64, instance: u64, flags: u32) 
         callback,
         instance,
         format: fmt,
-        client: 0,
-        render: 0,
-        simple: 0,
-        channel: 0,
+        client: GuestPtr::null(),
+        render: GuestPtr::null(),
+        simple: GuestPtr::null(),
+        channel: GuestPtr::null(),
         capacity: 0,
         paused: false,
         lost: false,
@@ -413,24 +430,22 @@ pub fn open(out: u64, id: u32, format: u64, cb: u64, instance: u64, flags: u32) 
         rate: w::RATE_ONE,
         queue: Queue::new(),
     };
-    let Ok(owner) = guest_common::try_box!(stream, ProcessHeap::new()) else {
+    let Ok(stream) = guest_common::try_box!(stream, ProcessHeap::new()) else {
         mme::null_out(out);
         return MMSYSERR_NOMEM;
     };
-    let s = handle(&owner);
-    // The worker registers the stream in the state, or leaves it here to be
-    // freed.
-    let mut a = OpenArgs { stream: Some(owner) };
-    let r = worker::run(f!(cmd_open), ptr::addr_of(&mut a)).map_or(MMSYSERR_NODRIVER, |r| r as u32);
-    if r != MMSYSERR_NOERROR {
-        mme::null_out(out);
-        return r;
-    }
+    let s = match worker::run(move || open_stream(stream)).unwrap_or(Err(MMSYSERR_NODRIVER)) {
+        Ok(s) => s,
+        Err(e) => {
+            mme::null_out(out);
+            return e;
+        }
+    };
     // The program's handle until `waveOutClose`.
-    write_ptr(out, s);
+    out.write(s);
     // On the caller's thread, inside waveOutOpen (r4 `cb-function-trace
     // open:inst:0:0:caller:in-open`).
-    deliver(callback, w::WOM_OPEN, s, instance, 0);
+    deliver(callback, w::WOM_OPEN, s, instance, GuestPtr::null());
     MMSYSERR_NOERROR
 }
 
@@ -443,684 +458,564 @@ fn open_code(h: u32) -> u32 {
     }
 }
 
-fn service_of(client: u64, iid: &g::Guid) -> u64 {
-    let mut o = 0u64;
-    call3(
-        nt_types::wide(field!(ac(client), IAudioClientVtbl.get_service).read()),
-        client,
-        iid.as_ptr() as u64,
-        ptr::addr_of(&mut o),
-    );
-    o
+/// The `T` that `client` serves for `iid`, or NULL.
+fn service_of<T>(client: GuestPtr<IAudioClient>, iid: &'static Guid) -> GuestPtr<T> {
+    let mut service = GuestPtr::<T>::null();
+    client.get_service(guid_at(iid), GuestPtr::of(&mut service).cast());
+    service
 }
 
-/// `waveOutOpen`'s stream, lent to the worker.
-struct OpenArgs {
-    stream: Option<Box<Stream, ProcessHeap>>,
-}
-
-/// Make the stream's client and register the stream (worker).
-extern "system" fn cmd_open(a: Ptr) -> u64 {
-    let a = nt_types::wide(a);
-    ptr::lent(a, open_stream)
-}
-
-fn open_stream(a: &mut OpenArgs) -> u64 {
-    let Some(o) = a.stream.as_deref_mut() else { return u64::from(MMSYSERR_NODRIVER) };
-    let client = match o.target {
-        Target::Following => com::activate_following(),
-        Target::Device(i) => match with(|st| (i < st.count).then(|| st.devices[i as usize].id)) {
-            Some(id) => com::activate_fixed(&id),
-            None => return u64::from(MMSYSERR_BADDEVICEID),
-        },
-    };
-    let client = match client {
-        Ok(c) => c,
-        Err(h) => return u64::from(open_code(h)),
-    };
-    let (fmt, _) = o.format.bytes();
-    // `Initialize(this, mode, flags, hnsBuffer, hnsPeriod, format, session)`:
-    // a `REFERENCE_TIME` takes one slot of the Win64 convention and two of
-    // stdcall, which are its low and high halves.
-    #[cfg(target_pointer_width = "64")]
-    let args = [client, 0, STREAM_FLAGS, BUFFER_HNS, 0, fmt.as_ptr() as u64, 0, 0, 0];
-    #[cfg(target_pointer_width = "32")]
-    let args = [client, 0, STREAM_FLAGS, BUFFER_HNS, 0, 0, 0, fmt.as_ptr() as u64, 0];
-    let h = call9(nt_types::wide(field!(ac(client), IAudioClientVtbl.initialize).read()), args) as u32;
+/// Start `client` with `format` and the worker's event: how many frames its
+/// buffer holds, and where they are written.
+fn initialize(client: GuestPtr<IAudioClient>, format: &Format) -> Result<(u32, GuestPtr<IAudioRenderClient>), u32> {
+    let check = |h: u32| if h == hr::S_OK { Ok(()) } else { Err(h) };
+    let (mut format, _) = format.bytes();
+    let format = GuestPtr::of(&mut format).cast();
+    check(client.initialize(AUDCLNT_SHAREMODE_SHARED, STREAM_FLAGS, BUFFER_HNS, 0, format, GuestPtr::null()))?;
     let mut capacity = 0u32;
-    let h = if h == hr::S_OK {
-        call2(
-            nt_types::wide(field!(ac(client), IAudioClientVtbl.get_buffer_size).read()),
-            client,
-            ptr::addr_of(&mut capacity),
-        ) as u32
-    } else {
-        h
-    };
-    let h = if h == hr::S_OK {
-        call2(
-            nt_types::wide(field!(ac(client), IAudioClientVtbl.set_event_handle).read()),
-            client,
-            worker::wake_event(),
-        ) as u32
-    } else {
-        h
-    };
-    let render = if h == hr::S_OK { service_of(client, &g::IID_IAUDIORENDERCLIENT) } else { 0 };
-    if h != hr::S_OK || render == 0 {
-        com::release(client);
-        return u64::from(open_code(h));
-    }
-    o.client = client;
-    o.render = render;
-    o.simple = service_of(client, &g::IID_ISIMPLEAUDIOVOLUME);
-    o.channel = service_of(client, &g::IID_ICHANNELAUDIOVOLUME);
-    o.capacity = capacity;
-    call1(nt_types::wide(field!(ac(client), IAudioClientVtbl.start).read()), client);
-    let target = o.target;
-    let stored = with(|st| {
-        let slot = st.streams.iter().position(Option::is_none)?;
-        let v = match target {
-            Target::Following => st.mapper_volume,
-            Target::Device(i) => st.volume.get(i as usize).copied().unwrap_or(w::FULL_VOLUME),
-        };
-        st.streams[slot] = a.stream.take();
-        // The volume set before the open, now the stream is registered.
-        if v != w::FULL_VOLUME
-            && let Some(o) = st.streams[slot].as_deref()
-        {
-            set_session_volume(o, v);
+    check(client.get_buffer_size(GuestPtr::of(&mut capacity)))?;
+    check(client.set_event_handle(worker::wake_event()))?;
+    let render = given(hr::S_OK, service_of(client, &g::IID_IAUDIORENDERCLIENT))?;
+    Ok((capacity, render))
+}
+
+/// Make the client of `stream` and register the stream, whose handle this
+/// gives (worker).
+fn open_stream(mut stream: Box<Stream, ProcessHeap>) -> Result<HWaveOut, u32> {
+    let client = match stream.target {
+        Target::Following => com::activate_following(),
+        Target::Device(i) => {
+            let id = {
+                let state = STATE.read();
+                (i < state.count).then(|| state.devices[i as usize].id)
+            };
+            com::activate_fixed(id.ok_or(MMSYSERR_BADDEVICEID)?)
         }
-        Some(())
-    });
-    if stored.is_none() {
+    };
+    let client = client.map_err(open_code)?;
+    let (capacity, render) = initialize(client, &stream.format).map_err(|h| {
+        client.release();
+        open_code(h)
+    })?;
+    stream.client = client;
+    stream.render = render;
+    stream.simple = service_of(client, &g::IID_ISIMPLEAUDIOVOLUME);
+    stream.channel = service_of(client, &g::IID_ICHANNELAUDIOVOLUME);
+    stream.capacity = capacity;
+    client.start();
+    let mut state = STATE.write();
+    let Some(slot) = state.streams.iter().position(Option::is_none) else {
+        drop(state);
         base::once(128, &[b"winmm: 64 waveOut streams are open; waveOutOpen refused (D513)"]);
-        if let Some(o) = a.stream.as_deref_mut() {
-            release_client(o);
+        stream.release_client();
+        return Err(MMSYSERR_NOMEM);
+    };
+    // The volume set before the open.
+    let volume = state.kept_volume(stream.target);
+    if volume != w::FULL_VOLUME {
+        stream.set_session_volume(volume);
+    }
+    let s = stream.handle();
+    state.streams[slot] = Some(stream);
+    Ok(s)
+}
+
+impl Stream {
+    /// Stop the client and let go of it and its services.
+    fn release_client(&mut self) {
+        if !self.client.is_null() {
+            self.client.stop();
         }
-        return u64::from(MMSYSERR_NOMEM);
+        self.render.release();
+        self.simple.release();
+        self.channel.release();
+        self.client.release();
+        self.client = GuestPtr::null();
+        self.render = GuestPtr::null();
+        self.simple = GuestPtr::null();
+        self.channel = GuestPtr::null();
     }
-    0
 }
 
-fn release_client(o: &mut Stream) {
-    if o.client != 0 {
-        call1(nt_types::wide(field!(ac(o.client), IAudioClientVtbl.stop).read()), o.client);
-    }
-    for p in [o.render, o.simple, o.channel, o.client] {
-        com::release(p);
-    }
-    o.client = 0;
-    o.render = 0;
-    o.simple = 0;
-    o.channel = 0;
-}
-
-/// Close the stream (worker): `WAVERR_STILLPLAYING` with a queued header.
 /// What the client consumed last still has to leave SDL's resampler and
 /// device buffer (D468, D473): a close lets it play (D514 item 4).
 const DRAIN: u64 = 60 * mm::time::TICKS_PER_MS;
 
-extern "system" fn cmd_close(s: Ptr) -> u64 {
-    let s = nt_types::wide(s);
-    let wait = with(|st| {
-        let Some(o) = st.stream(s) else { return 0 };
-        if o.paused || o.lost || o.moved_at == 0 || o.queue.queued() {
-            return 0;
+/// Close the stream (worker): `WAVERR_STILLPLAYING` with a queued header.
+fn close_stream(s: HWaveOut) -> Result<(), u32> {
+    let wait = {
+        let state = STATE.read();
+        match state.stream(s) {
+            Some(o) if !(o.paused || o.lost || o.moved_at == 0 || o.queue.queued()) => {
+                (o.moved_at + DRAIN).saturating_sub(base::now())
+            }
+            _ => 0,
         }
-        (o.moved_at + DRAIN).saturating_sub(base::now())
-    });
+    };
     if wait > 0 {
         k::Sleep(wait.div_ceil(mm::time::TICKS_PER_MS) as u32);
     }
-    let (r, closed) = with(|st| {
-        let Some(o) = st.stream(s) else { return (MMSYSERR_INVALHANDLE, None) };
+    let closed = {
+        let mut state = STATE.write();
+        let o = state.stream(s).ok_or(MMSYSERR_INVALHANDLE)?;
         if o.queue.queued() || o.returning {
-            return (WAVERR_STILLPLAYING, None);
+            return Err(WAVERR_STILLPLAYING);
         }
-        let mut closed = st.take(s);
+        let mut closed = state.take(s);
         if let Some(o) = closed.as_deref_mut() {
-            release_client(o);
+            o.release_client();
         }
-        (MMSYSERR_NOERROR, closed)
-    });
+        closed
+    };
     // Unregistered above: the handle's block is this call's to free.
     drop(closed);
-    u64::from(r)
+    Ok(())
 }
 
 /// `waveOutClose(hwo)`: `WOM_CLOSE` on the caller's thread before it
 /// returns (r4 `close:inst:0:0:caller |close-returned`).
-pub fn close(h: u64) -> u32 {
-    let Some((cb, inst)) = with(|st| st.stream(h).map(|o| (o.callback, o.instance))) else {
-        return MMSYSERR_INVALHANDLE;
-    };
-    let r = worker::run(f!(cmd_close), h).map_or(MMSYSERR_INVALHANDLE, |r| r as u32);
-    if r == MMSYSERR_NOERROR {
-        deliver(cb, w::WOM_CLOSE, h, inst, 0);
+pub fn close(h: HWaveOut) -> u32 {
+    let callback = STATE.read().stream(h).map(|o| (o.callback, o.instance));
+    let Some((cb, instance)) = callback else { return MMSYSERR_INVALHANDLE };
+    let r = worker::run(|| close_stream(h)).unwrap_or(Err(MMSYSERR_INVALHANDLE));
+    if r.is_ok() {
+        deliver(cb, w::WOM_CLOSE, h, instance, GuestPtr::null());
     }
-    r
+    mme::code(r)
 }
 
 // ------------------------------------------------------------ headers
 
 /// A header pointer and size the calls accept (48 bytes or more).
-fn header_ok(hdr: u64, size: u32) -> bool {
-    hdr != 0 && size >= WAVEHDR_SIZE
+fn header_ok(hdr: GuestPtr<WaveHdr>, size: u32) -> bool {
+    !hdr.is_null() && size >= WAVEHDR_SIZE
+}
+
+/// Give a header the flags that `next` makes of its own.
+fn change_flags(hdr: GuestPtr<WaveHdr>, next: fn(u32) -> Result<u32, u32>) -> Result<(), u32> {
+    let flags = field!(hdr, WaveHdr.flags);
+    flags.write(next(flags.read())?);
+    Ok(())
 }
 
 /// `waveOutPrepareHeader(hwo, pwh, cbwh)`: the handle, then the header
 /// (D514 item 1).
-pub fn prepare(h: u64, hdr: u64, size: u32) -> u32 {
+pub fn prepare(h: HWaveOut, hdr: GuestPtr<WaveHdr>, size: u32) -> u32 {
     if !is_stream(h) {
         return MMSYSERR_INVALHANDLE;
     }
     if !header_ok(hdr, size) {
         return MMSYSERR_INVALPARAM;
     }
-    with(|_| match w::prepare(Mem.flags(hdr)) {
-        Ok(f) => {
-            Mem.set_flags(hdr, f);
-            MMSYSERR_NOERROR
-        }
-        Err(e) => e,
-    })
+    // The headers' flags change under the state's lock.
+    let _state = STATE.write();
+    mme::code(change_flags(hdr, w::prepare))
 }
 
 /// `waveOutUnprepareHeader(hwo, pwh, cbwh)`: the header, then the handle
 /// (D510 item 1, D514 item 1).
-pub fn unprepare(h: u64, hdr: u64, size: u32) -> u32 {
+pub fn unprepare(h: HWaveOut, hdr: GuestPtr<WaveHdr>, size: u32) -> u32 {
     if !header_ok(hdr, size) {
         return MMSYSERR_INVALPARAM;
     }
-    if let Some(r) = w::unprepare_first(Mem.flags(hdr)) {
+    if let Some(r) = w::unprepare_first(field!(hdr, WaveHdr.flags).read()) {
         return r;
     }
-    with(|st| {
-        if st.stream(h).is_none() {
-            return MMSYSERR_INVALHANDLE;
-        }
-        match w::unprepare(Mem.flags(hdr)) {
-            Ok(f) => {
-                Mem.set_flags(hdr, f);
-                MMSYSERR_NOERROR
-            }
-            Err(e) => e,
-        }
-    })
+    let state = STATE.write();
+    if state.stream(h).is_none() {
+        return MMSYSERR_INVALHANDLE;
+    }
+    mme::code(change_flags(hdr, w::unprepare))
+}
+
+/// Queue a header on stream `h`.
+fn enqueue(h: HWaveOut, hdr: GuestPtr<WaveHdr>) -> Result<(), u32> {
+    let mut state = STATE.write();
+    let o = state.playing(h)?;
+    change_flags(hdr, w::write)?;
+    o.queue.push(&mut Mem, hdr.addr());
+    Ok(())
 }
 
 /// `waveOutWrite(hwo, pwh, cbwh)`: the header first (r1
 /// `wave-handle-*-write 34`), then the handle; the worker feeds it.
-pub fn write(h: u64, hdr: u64, size: u32) -> u32 {
-    let flags = field!(self::hdr(hdr), WaveHdr.flags);
+pub fn write(h: HWaveOut, hdr: GuestPtr<WaveHdr>, size: u32) -> u32 {
+    let flags = field!(hdr, WaveHdr.flags);
     if let Some(r) = m::send_check(mme::header(hdr, size, WAVEHDR_SIZE, flags), WAVERR_UNPREPARED) {
         return r;
     }
-    let r = with(|st| {
-        let Some(o) = st.stream(h) else { return MMSYSERR_INVALHANDLE };
-        if o.lost {
-            return MMSYSERR_NODRIVER;
-        }
-        match w::write(Mem.flags(hdr)) {
-            Ok(f) => {
-                Mem.set_flags(hdr, f);
-                o.queue.push(&mut Mem, hdr);
-                MMSYSERR_NOERROR
-            }
-            Err(e) => e,
-        }
-    });
-    if r == MMSYSERR_NOERROR {
+    let r = enqueue(h, hdr);
+    if r.is_ok() {
         worker::poke();
     }
-    r
+    mme::code(r)
 }
 
 // ------------------------------------------------------------ the feed (worker)
 
-/// The client's padding; `Err` with the HRESULT.
-fn padding(o: &Stream) -> Result<u32, u32> {
-    let mut p = 0u32;
-    let h = call2(
-        nt_types::wide(field!(ac(o.client), IAudioClientVtbl.get_current_padding).read()),
-        o.client,
-        ptr::addr_of(&mut p),
-    ) as u32;
-    if h == hr::S_OK { Ok(p) } else { Err(h) }
-}
+impl Stream {
+    /// The client's padding; `Err` with the HRESULT.
+    fn padding(&self) -> Result<u32, u32> {
+        let mut frames = 0u32;
+        let h = self.client.get_current_padding(GuestPtr::of(&mut frames));
+        if h == hr::S_OK { Ok(frames) } else { Err(h) }
+    }
 
-/// The played position from the padding, and when it last moved.
-fn advance(o: &mut Stream, pad: u32) {
-    let before = o.queue.played();
-    if o.queue.update(pad) > before {
-        o.moved_at = base::now();
+    /// The played position from the padding, and when it last moved.
+    fn advance(&mut self, padding: u32) {
+        let before = self.queue.played();
+        if self.queue.update(padding) > before {
+            self.moved_at = base::now();
+        }
     }
 }
 
 /// Refill stream `s` and update its played position; a detached chain
-/// when its fixed device went (D513 item 9).
-fn feed(s: u64) -> u64 {
-    with(|st| {
-        let Some(o) = st.stream(s) else { return 0 };
-        if o.lost || o.client == 0 {
-            return 0;
+/// when its fixed device went (D513 item 9), else NULL.
+fn feed(s: HWaveOut) -> GuestPtr<WaveHdr> {
+    let mut state = STATE.write();
+    let Some(o) = state.stream_mut(s) else { return GuestPtr::null() };
+    if o.lost || o.client.is_null() {
+        return GuestPtr::null();
+    }
+    let padding = match o.padding() {
+        Ok(p) => p,
+        Err(hr::AUDCLNT_E_DEVICE_INVALIDATED) => {
+            o.lost = true;
+            o.returning = true;
+            return GuestPtr::new(o.queue.detach());
         }
-        let pad = match padding(o) {
-            Ok(p) => p,
-            Err(h) => {
-                if h == hr::AUDCLNT_E_DEVICE_INVALIDATED {
-                    o.lost = true;
-                    o.returning = true;
-                    return o.queue.detach();
-                }
-                return 0;
-            }
-        };
-        advance(o, pad);
-        let room = o.capacity.saturating_sub(pad);
-        if room > 0 && o.queue.has_data() {
-            let mut p = 0u64;
-            let render = o.render;
-            let get = nt_types::wide(field!(rc(render), IAudioRenderClientVtbl.get_buffer).read());
-            if call3(get, render, u64::from(room), ptr::addr_of(&mut p)) as u32 == hr::S_OK && p != 0 {
-                let frames = o.queue.fill(&mut Mem, &mut Buffer { base: p }, room, o.format.block_align());
-                call3(
-                    nt_types::wide(field!(rc(render), IAudioRenderClientVtbl.release_buffer).read()),
-                    render,
-                    u64::from(frames),
-                    0,
-                );
-            }
+        Err(_) => return GuestPtr::null(),
+    };
+    o.advance(padding);
+    let room = o.capacity.saturating_sub(padding);
+    if room > 0 && o.queue.has_data() {
+        let mut data = GuestPtr::<u8>::null();
+        if o.render.get_buffer(room, GuestPtr::of(&mut data)) == hr::S_OK && !data.is_null() {
+            let frames = o.queue.fill(&mut Mem, &mut Buffer(data), room, o.format.block_align());
+            o.render.release_buffer(frames, 0);
         }
-        0
-    })
+    }
+    GuestPtr::null()
+}
+
+/// The next played header of stream `s`, in `slot`, and whom to tell.
+fn next_done(slot: usize, s: HWaveOut) -> Option<(GuestPtr<WaveHdr>, Callback, Ptr)> {
+    let mut state = STATE.write();
+    let o = state.streams[slot].as_deref_mut().filter(|o| o.handle() == s)?;
+    let hdr = o.queue.pop_done(&mut Mem)?;
+    Some((GuestPtr::new(hdr), o.callback, o.instance))
 }
 
 /// Every stream: refill, then return the played headers one at a time
 /// (worker).
 pub fn service() {
     for slot in 0..MAX_STREAMS {
-        let s = with(|st| st.streams[slot].as_deref().map_or(0, handle));
-        if s == 0 {
-            continue;
-        }
+        let s = STATE.read().streams[slot].as_deref().map(Stream::handle);
+        let Some(s) = s else { continue };
         let lost = feed(s);
-        if lost != 0 {
+        if !lost.is_null() {
             give_back_chain(s, lost);
         }
-        loop {
-            let next = with(|st| {
-                let o = st.streams[slot].as_deref_mut().filter(|o| handle(o) == s)?;
-                o.queue.pop_done(&mut Mem).map(|h| (h, o.callback, o.instance))
-            });
-            let Some((hdr, cb, inst)) = next else { break };
-            deliver(cb, w::WOM_DONE, s, inst, hdr);
+        while let Some((hdr, cb, instance)) = next_done(slot, s) {
+            deliver(cb, w::WOM_DONE, s, instance, hdr);
         }
     }
 }
 
 // ------------------------------------------------------------ control
 
-/// Run a command on stream `h` on the worker (`MMSYSERR_INVALHANDLE` when
-/// it is not one).
-fn on_stream(f: u64, h: u64) -> u32 {
+/// Do `work` for stream `h` on the worker (`MMSYSERR_INVALHANDLE` when it is
+/// not one).
+fn on_stream(h: HWaveOut, work: fn(HWaveOut) -> Result<(), u32>) -> u32 {
     if !is_stream(h) {
         return MMSYSERR_INVALHANDLE;
     }
-    worker::run(f, h).map_or(MMSYSERR_INVALHANDLE, |r| r as u32)
+    mme::code(worker::run(|| work(h)).unwrap_or(Err(MMSYSERR_INVALHANDLE)))
 }
 
-/// Check `s` and run `f` on it under the lock.
-fn checked(s: u64, f: impl FnOnce(&mut Stream) -> u32) -> u32 {
-    with(|st| {
-        let Some(o) = st.stream(s) else { return MMSYSERR_INVALHANDLE };
-        if o.lost { MMSYSERR_NODRIVER } else { f(o) }
-    })
+fn pause_stream(s: HWaveOut) -> Result<(), u32> {
+    let mut state = STATE.write();
+    let o = state.playing(s)?;
+    if !o.paused {
+        o.client.stop();
+        o.paused = true;
+    }
+    Ok(())
 }
 
-extern "system" fn cmd_pause(s: Ptr) -> u64 {
-    let s = nt_types::wide(s);
-    u64::from(checked(s, |o| {
-        if !o.paused {
-            call1(nt_types::wide(field!(ac(o.client), IAudioClientVtbl.stop).read()), o.client);
-            o.paused = true;
-        }
-        MMSYSERR_NOERROR
-    }))
-}
-
-extern "system" fn cmd_restart(s: Ptr) -> u64 {
-    let s = nt_types::wide(s);
-    u64::from(checked(s, |o| {
-        if o.paused {
-            call1(nt_types::wide(field!(ac(o.client), IAudioClientVtbl.start).read()), o.client);
-            o.paused = false;
-        }
-        MMSYSERR_NOERROR
-    }))
+fn restart_stream(s: HWaveOut) -> Result<(), u32> {
+    let mut state = STATE.write();
+    let o = state.playing(s)?;
+    if o.paused {
+        o.client.start();
+        o.paused = false;
+    }
+    Ok(())
 }
 
 /// Reset (worker): every queued header returned in order before it ends
 /// (D514 item 4).
-extern "system" fn cmd_reset(s: Ptr) -> u64 {
-    let s = nt_types::wide(s);
-    let mut chain = 0u64;
-    let r = checked(s, |o| {
-        call1(nt_types::wide(field!(ac(o.client), IAudioClientVtbl.stop).read()), o.client);
-        call1(nt_types::wide(field!(ac(o.client), IAudioClientVtbl.reset).read()), o.client);
-        chain = o.queue.detach();
-        o.returning = chain != 0;
+fn reset_stream(s: HWaveOut) -> Result<(), u32> {
+    let chain = {
+        let mut state = STATE.write();
+        let o = state.playing(s)?;
+        o.client.stop();
+        o.client.reset();
+        let chain = GuestPtr::new(o.queue.detach());
+        o.returning = !chain.is_null();
         o.paused = false;
-        call1(nt_types::wide(field!(ac(o.client), IAudioClientVtbl.start).read()), o.client);
-        MMSYSERR_NOERROR
-    });
-    if chain != 0 {
+        o.client.start();
+        chain
+    };
+    if !chain.is_null() {
         give_back_chain(s, chain);
     }
-    u64::from(r)
+    Ok(())
 }
 
-pub fn pause(h: u64) -> u32 {
-    on_stream(f!(cmd_pause), h)
+pub fn pause(h: HWaveOut) -> u32 {
+    on_stream(h, pause_stream)
 }
 
-pub fn restart(h: u64) -> u32 {
-    on_stream(f!(cmd_restart), h)
+pub fn restart(h: HWaveOut) -> u32 {
+    on_stream(h, restart_stream)
 }
 
-pub fn reset(h: u64) -> u32 {
-    on_stream(f!(cmd_reset), h)
+pub fn reset(h: HWaveOut) -> u32 {
+    on_stream(h, reset_stream)
 }
 
 /// `waveOutBreakLoop(hwo)` (D514 item 3).
-pub fn break_loop(h: u64) -> u32 {
-    checked(h, |o| {
-        o.queue.break_loop();
-        MMSYSERR_NOERROR
-    })
+pub fn break_loop(h: HWaveOut) -> u32 {
+    let mut state = STATE.write();
+    mme::code(state.playing(h).map(|o| o.queue.break_loop()))
 }
 
 // ------------------------------------------------------------ position
 
-#[repr(C)]
-struct PositionArgs {
-    stream: u64,
-    frames: u64,
-    block: u32,
-    result: u32,
-}
-
-extern "system" fn cmd_position(a: Ptr) -> u64 {
-    let a = nt_types::wide(a);
-    ptr::lent(a, position_of)
-}
-
-fn position_of(a: &mut PositionArgs) -> u64 {
-    let s = a.stream;
-    let mut frames = 0u64;
-    let mut block = 0u32;
-    a.result = checked(s, |o| {
-        if let Ok(p) = padding(o) {
-            advance(o, p);
-        }
-        frames = o.queue.played();
-        block = o.format.block_align();
-        MMSYSERR_NOERROR
-    });
-    a.frames = frames;
-    a.block = block;
-    0
+/// The frames stream `s` played, and the bytes in one (worker).
+fn played(s: HWaveOut) -> Result<(u64, u32), u32> {
+    let mut state = STATE.write();
+    let o = state.playing(s)?;
+    if let Ok(p) = o.padding() {
+        o.advance(p);
+    }
+    Ok((o.queue.played(), o.format.block_align()))
 }
 
 /// `waveOutGetPosition(hwo, pmmt, cbmmt)` (D514 item 5).
-pub fn position(h: u64, mmt: u64, size: u32) -> u32 {
+pub fn position(h: HWaveOut, mmt: GuestPtr<MmTime>, size: u32) -> u32 {
     if !is_stream(h) {
         return MMSYSERR_INVALHANDLE;
     }
-    if let Some(r) = w::position_check(mmt == 0, size) {
+    if let Some(r) = w::position_check(mmt.is_null(), size) {
         return r;
     }
-    let mut a = PositionArgs { stream: h, frames: 0, block: 0, result: MMSYSERR_INVALHANDLE };
-    if worker::run(f!(cmd_position), ptr::addr_of(&mut a)).is_none() {
-        return MMSYSERR_INVALHANDLE;
-    }
-    if a.result != MMSYSERR_NOERROR {
-        return a.result;
-    }
+    let (frames, block) = match worker::run(|| played(h)).unwrap_or(Err(MMSYSERR_INVALHANDLE)) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
     // `wType` and the union's first DWORD, each on its own: the union's
     // last 4 bytes stay as they were.
-    let p = GuestPtr::<MmTime>::new(mmt);
-    let (t, v) = w::position(field!(p, MmTime.kind).read(), a.frames, a.block);
-    field!(p, MmTime.kind).write(t);
-    field!(p, MmTime.value).write(v);
+    let (t, v) = w::position(field!(mmt, MmTime.kind).read(), frames, block);
+    field!(mmt, MmTime.kind).write(t);
+    field!(mmt, MmTime.value).write(v);
     MMSYSERR_NOERROR
 }
 
 // ------------------------------------------------------------ volume (D513 item 7)
 
-/// The session's volume word through stream `o`'s services.
-fn session_volume(o: &Stream) -> u32 {
-    if o.simple == 0 || o.channel == 0 {
-        return w::FULL_VOLUME;
+impl Stream {
+    /// How many channels the session's volume has, at most [`MAX_CHANNELS`].
+    fn volume_channels(&self) -> usize {
+        let mut n = 0u32;
+        self.channel.get_channel_count(GuestPtr::of(&mut n));
+        (n as usize).min(MAX_CHANNELS)
     }
-    let mut master = 1.0f32;
-    call2(
-        nt_types::wide(field!(sv(o.simple), ISimpleAudioVolumeVtbl.get_master_volume).read()),
-        o.simple,
-        ptr::addr_of(&mut master),
-    );
-    let mut n = 0u32;
-    call2(
-        nt_types::wide(field!(cv(o.channel), IChannelAudioVolumeVtbl.get_channel_count).read()),
-        o.channel,
-        ptr::addr_of(&mut n),
-    );
-    let n = (n as usize).min(MAX_CHANNELS);
-    let mut levels = [1.0f32; MAX_CHANNELS];
-    if n > 0 {
-        call3(
-            nt_types::wide(field!(cv(o.channel), IChannelAudioVolumeVtbl.get_all_volumes).read()),
-            o.channel,
-            n as u64,
-            levels.as_mut_ptr() as u64,
-        );
-    }
-    w::volume_word(master, levels[0], (n > 1).then_some(levels[1]))
-}
 
-/// Set the session's volumes through stream `o`'s services.
-fn set_session_volume(o: &Stream, word: u32) {
-    if o.simple == 0 || o.channel == 0 {
-        return;
-    }
-    let mut n = 0u32;
-    call2(
-        nt_types::wide(field!(cv(o.channel), IChannelAudioVolumeVtbl.get_channel_count).read()),
-        o.channel,
-        ptr::addr_of(&mut n),
-    );
-    let n = (n as usize).min(MAX_CHANNELS);
-    let (master, l, r) = w::session_levels(word, n as u32);
-    ptr::GuestFn::<ptr::SetMasterVolume>::new(nt_types::wide(
-        field!(sv(o.simple), ISimpleAudioVolumeVtbl.set_master_volume).read(),
-    ))
-    .call((nt_types::narrow(o.simple), master, 0));
-    if n > 0 {
+    /// The volumes of the session's first `n` channels, 1.0 where it has none.
+    fn channel_levels(&self, n: usize) -> [f32; MAX_CHANNELS] {
         let mut levels = [1.0f32; MAX_CHANNELS];
-        call3(
-            nt_types::wide(field!(cv(o.channel), IChannelAudioVolumeVtbl.get_all_volumes).read()),
-            o.channel,
-            n as u64,
-            levels.as_mut_ptr() as u64,
-        );
-        levels[0] = l;
-        if n > 1 {
-            levels[1] = r;
+        if n > 0 {
+            self.channel.get_all_volumes(n as u32, GuestPtr::of(&mut levels).cast());
         }
-        call4(
-            nt_types::wide(field!(cv(o.channel), IChannelAudioVolumeVtbl.set_all_volumes).read()),
-            o.channel,
-            n as u64,
-            levels.as_ptr() as u64,
-            0,
-        );
+        levels
+    }
+
+    /// The session's volume word through the stream's services.
+    fn session_volume(&self) -> u32 {
+        if self.simple.is_null() || self.channel.is_null() {
+            return w::FULL_VOLUME;
+        }
+        let mut master = 1.0f32;
+        self.simple.get_master_volume(GuestPtr::of(&mut master));
+        let n = self.volume_channels();
+        let levels = self.channel_levels(n);
+        w::volume_word(master, levels[0], (n > 1).then_some(levels[1]))
+    }
+
+    /// Set the session's volumes through the stream's services.
+    fn set_session_volume(&self, word: u32) {
+        if self.simple.is_null() || self.channel.is_null() {
+            return;
+        }
+        let n = self.volume_channels();
+        let (master, left, right) = w::session_levels(word, n as u32);
+        self.simple.set_master_volume(master, GuestPtr::null());
+        if n > 0 {
+            let mut levels = self.channel_levels(n);
+            levels[0] = left;
+            if n > 1 {
+                levels[1] = right;
+            }
+            self.channel.set_all_volumes(n as u32, GuestPtr::of(&mut levels).cast(), GuestPtr::null());
+        }
+    }
+
+    /// Does the stream play to device `d` (the mapper: the following streams
+    /// and the default's)?
+    fn plays_to(&self, d: Device, default: i32) -> bool {
+        match (self.target, d) {
+            (Target::Following, Device::Mapper) => true,
+            (Target::Following, Device::Index(d)) => d as i32 == default,
+            (Target::Device(i), Device::Mapper) => i as i32 == default,
+            (Target::Device(i), Device::Index(d)) => i == d,
+        }
     }
 }
 
-#[repr(C)]
-struct VolumeArgs {
-    /// A stream, or 0 with `device` set.
-    stream: u64,
-    /// `MAPPER` or a device index.
-    device: u32,
-    set: u32,
-    word: u32,
-    result: u32,
+/// What a volume is of: a stream, or a device (every stream that plays to
+/// it).
+#[derive(Clone, Copy)]
+enum Player {
+    Stream(HWaveOut),
+    Device(Device),
 }
 
-/// Does stream `o` play to device `d` (the mapper: the following streams
-/// and the default's)?
-fn plays_to(o: &Stream, d: u32, default: i32) -> bool {
-    match o.target {
-        Target::Following => d == MAPPER || d as i32 == default,
-        Target::Device(i) => i == d || (d == MAPPER && i as i32 == default),
+impl Player {
+    /// What `h` names: a stream or a device's number.
+    fn named(h: HWaveOut) -> Result<Player, u32> {
+        if is_stream(h) { Ok(Player::Stream(h)) } else { device(h).map(Player::Device) }
     }
 }
 
-extern "system" fn cmd_volume(a: Ptr) -> u64 {
-    let a = nt_types::wide(a);
-    ptr::lent(a, volume_of)
+/// The volume word of `player` (worker).
+fn read_volume(player: Player) -> Result<u32, u32> {
+    let mut state = STATE.write();
+    let device = match player {
+        Player::Stream(s) => return state.playing(s).map(|o| o.session_volume()),
+        Player::Device(d) => d,
+    };
+    let mut streams = state.streams.iter().flatten();
+    match streams.find(|o| !o.lost && o.plays_to(device, state.default)) {
+        Some(o) => Ok(o.session_volume()),
+        None => Ok(state.kept_volume(match device {
+            Device::Mapper => Target::Following,
+            Device::Index(i) => Target::Device(i),
+        })),
+    }
 }
 
-fn volume_of(a: &mut VolumeArgs) -> u64 {
-    let set = a.set != 0;
-    let word = a.word;
-    let (stream_h, device) = (a.stream, a.device);
-    let mut out = 0u32;
-    a.result = with(|st| {
-        if stream_h != 0 {
-            let Some(o) = st.stream(stream_h) else { return MMSYSERR_INVALHANDLE };
-            if o.lost {
-                return MMSYSERR_NODRIVER;
-            }
-            if set {
-                set_session_volume(o, word);
-            } else {
-                out = session_volume(o);
-            }
-            return MMSYSERR_NOERROR;
-        }
-        let slot = if device == MAPPER { None } else { Some(device as usize) };
-        let default = st.default;
-        let mut first = None;
-        for o in st.streams.iter().flatten() {
-            if !o.lost && plays_to(o, device, default) {
-                if set {
-                    set_session_volume(o, word);
-                } else if first.is_none() {
-                    first = Some(session_volume(o));
-                }
-            }
-        }
-        match (set, slot) {
-            (true, None) => st.mapper_volume = word,
-            (true, Some(i)) => {
-                if let Some(v) = st.volume.get_mut(i) {
-                    *v = word;
-                }
-            }
-            (false, None) => out = first.unwrap_or(st.mapper_volume),
-            (false, Some(i)) => out = first.unwrap_or(st.volume.get(i).copied().unwrap_or(w::FULL_VOLUME)),
-        }
-        MMSYSERR_NOERROR
-    });
-    a.word = out;
-    0
-}
-
-/// `waveOutGetVolume` (`set` false, `value` the out pointer) and
-/// `waveOutSetVolume` (`value` the word): a stream or a device ID.
-pub fn volume(h: u64, set: bool, value: u64) -> u32 {
-    let mut a = VolumeArgs { stream: 0, device: 0, set: u32::from(set), word: value as u32, result: 0 };
-    if is_stream(h) {
-        a.stream = h;
-    } else {
-        match device(h) {
-            Err(e) => return e,
-            Ok(Device::Mapper) => a.device = MAPPER,
-            Ok(Device::Index(i)) => a.device = i,
+/// Give `player` the volume `word` (worker).
+fn change_volume(player: Player, word: u32) -> Result<(), u32> {
+    let mut state = STATE.write();
+    let device = match player {
+        Player::Stream(s) => return state.playing(s).map(|o| o.set_session_volume(word)),
+        Player::Device(d) => d,
+    };
+    for o in state.streams.iter().flatten() {
+        if !o.lost && o.plays_to(device, state.default) {
+            o.set_session_volume(word);
         }
     }
-    if !set && value == 0 {
+    match device {
+        Device::Mapper => state.mapper_volume = word,
+        Device::Index(i) => {
+            if let Some(v) = state.volume.get_mut(i as usize) {
+                *v = word;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `waveOutGetVolume(hwo, pdwVolume)`: of a stream or a device's number.
+pub fn get_volume(h: HWaveOut, out: GuestPtr<u32>) -> u32 {
+    let player = match Player::named(h) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
+    if out.is_null() {
         return MMSYSERR_INVALPARAM;
     }
-    if worker::run(f!(cmd_volume), ptr::addr_of(&mut a)).is_none() {
-        return MMSYSERR_NODRIVER;
+    match worker::run(|| read_volume(player)).unwrap_or(Err(MMSYSERR_NODRIVER)) {
+        Ok(word) => {
+            out.write(word);
+            MMSYSERR_NOERROR
+        }
+        Err(e) => e,
     }
-    if a.result == MMSYSERR_NOERROR && !set {
-        write_u32(value, a.word);
-    }
-    a.result
+}
+
+/// `waveOutSetVolume(hwo, dwVolume)`: of a stream or a device's number.
+pub fn set_volume(h: HWaveOut, word: u32) -> u32 {
+    let player = match Player::named(h) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
+    mme::code(worker::run(|| change_volume(player, word)).unwrap_or(Err(MMSYSERR_NODRIVER)))
 }
 
 // ------------------------------------------------------------ pitch, rate, ID (D513 item 8)
 
 /// `waveOutGetPitch` and `waveOutSetPitch`: not supported.
-pub fn pitch(h: u64) -> u32 {
+pub fn pitch(h: HWaveOut) -> u32 {
     if is_stream(h) { MMSYSERR_NOTSUPPORTED } else { MMSYSERR_INVALHANDLE }
 }
 
 /// `waveOutGetPlaybackRate(hwo, pdwRate)`.
-pub fn get_rate(h: u64, out: u64) -> u32 {
-    let r = with(|st| st.stream(h).map(|o| o.rate));
-    match r {
-        None => MMSYSERR_INVALHANDLE,
-        Some(_) if out == 0 => MMSYSERR_INVALPARAM,
-        Some(v) => {
-            write_u32(out, v);
-            MMSYSERR_NOERROR
-        }
+pub fn get_rate(h: HWaveOut, out: GuestPtr<u32>) -> u32 {
+    let rate = STATE.read().stream(h).map(|o| o.rate);
+    answer(rate, out)
+}
+
+/// `value`, a stream's, to the program's `out`; `None`: not a stream.
+fn answer(value: Option<u32>, out: GuestPtr<u32>) -> u32 {
+    let Some(value) = value else { return MMSYSERR_INVALHANDLE };
+    if out.is_null() {
+        return MMSYSERR_INVALPARAM;
     }
+    out.write(value);
+    MMSYSERR_NOERROR
 }
 
 /// `waveOutSetPlaybackRate(hwo, dwRate)`: kept, never applied.
-pub fn set_rate(h: u64, rate: u32) -> u32 {
-    let r = checked(h, |o| {
-        o.rate = rate;
-        MMSYSERR_NOERROR
-    });
-    if r == MMSYSERR_NOERROR && rate != w::RATE_ONE {
+pub fn set_rate(h: HWaveOut, rate: u32) -> u32 {
+    let r = {
+        let mut state = STATE.write();
+        state.playing(h).map(|o| o.rate = rate)
+    };
+    if r.is_ok() && rate != w::RATE_ONE {
         base::once(
             256,
             &[b"restriction winmm-playback-rate absent: waveOutSetPlaybackRate accepted a rate it does not apply (D513)"],
         );
     }
-    r
+    mme::code(r)
 }
 
 /// `waveOutGetID(hwo, puDeviceID)`.
-pub fn get_id(h: u64, out: u64) -> u32 {
-    let Some(id) = with(|st| st.stream(h).map(|o| o.id)) else { return MMSYSERR_INVALHANDLE };
-    if out == 0 {
-        return MMSYSERR_INVALPARAM;
-    }
-    write_u32(out, id);
-    MMSYSERR_NOERROR
+pub fn get_id(h: HWaveOut, out: GuestPtr<u32>) -> u32 {
+    let id = STATE.read().stream(h).map(|o| o.id);
+    answer(id, out)
 }
 
 // ------------------------------------------------------------ waveOutMessage (D513 item 6)
 
-/// Copy `units` and a NUL to `out`, one unit at a time.
-fn put_string(out: u64, units: &[u16]) {
-    let dst = GuestSlice::new(GuestPtr::<u16>::new(out), units.len() + 1);
-    for (i, &c) in units.iter().chain(core::iter::once(&0)).enumerate() {
-        dst.set(i, c);
-    }
-}
-
-/// `waveOutMessage(hwo, uMsg, dw1, dw2)`.
-pub fn message(h: u64, msg: u32, dw1: u64, dw2: u64) -> u32 {
+/// `waveOutMessage(hwo, uMsg, dw1, dw2)`: `dw1` is where the answer goes, in
+/// the form that `msg` has, and `dw2` a size or a second place.
+pub fn message(h: HWaveOut, msg: u32, dw1: u64, dw2: u64) -> u32 {
     if is_stream(h) {
         return MMSYSERR_NOTSUPPORTED;
     }
@@ -1129,13 +1024,14 @@ pub fn message(h: u64, msg: u32, dw1: u64, dw2: u64) -> u32 {
         Err(e) => return e,
     };
     let mapper = d == Device::Mapper;
-    let (id, default) = with(|st| {
+    let (id, default) = {
+        let state = STATE.read();
         let id = match d {
-            Device::Index(i) => st.devices.get(i as usize).copied().unwrap_or(Endpoint::empty()),
+            Device::Index(i) => state.devices.get(i as usize).copied().unwrap_or(Endpoint::empty()),
             Device::Mapper => Endpoint::empty(),
         };
-        (id, st.default)
-    });
+        (id, state.default)
+    };
     let mut path = [0u16; w::PATH_UNITS];
     let text = |t: Text, path: &mut [u16; w::PATH_UNITS]| -> usize {
         match (t, mapper) {
@@ -1154,9 +1050,9 @@ pub fn message(h: u64, msg: u32, dw1: u64, dw2: u64) -> u32 {
             if dw1 == 0 {
                 return MMSYSERR_INVALPARAM;
             }
-            write_u32(dw1, default as u32);
+            GuestPtr::<u32>::new(dw1).write(default as u32);
             if dw2 != 0 {
-                write_u32(dw2, 0);
+                GuestPtr::<u32>::new(dw2).write(0);
             }
             MMSYSERR_NOERROR
         }
@@ -1164,7 +1060,7 @@ pub fn message(h: u64, msg: u32, dw1: u64, dw2: u64) -> u32 {
             let n = text(t, &mut path);
             match w::string_answer(false, dw1 == 0, n, 0) {
                 Ok(bytes) => {
-                    write_u32(dw1, bytes);
+                    GuestPtr::<u32>::new(dw1).write(bytes);
                     MMSYSERR_NOERROR
                 }
                 Err(e) => e,
@@ -1174,7 +1070,7 @@ pub fn message(h: u64, msg: u32, dw1: u64, dw2: u64) -> u32 {
             let n = text(t, &mut path);
             match w::string_answer(true, dw1 == 0, n, dw2) {
                 Ok(_) => {
-                    put_string(dw1, &path[..n]);
+                    strings::copy_out(GuestPtr::new(dw1), &path[..n]);
                     MMSYSERR_NOERROR
                 }
                 Err(e) => e,
@@ -1183,7 +1079,7 @@ pub fn message(h: u64, msg: u32, dw1: u64, dw2: u64) -> u32 {
     }
 }
 
-/// `waveOutGetErrorTextW` (`wide`) and `waveOutGetErrorTextA`.
-pub fn error_text(code: u32, buffer: u64, size: u32, wide: bool) -> u32 {
-    mme::error_text(Family::Wave, code, buffer, size, wide)
+/// `waveOutGetErrorTextA` and `waveOutGetErrorTextW`.
+pub fn error_text(code: u32, buffer: Str, size: u32) -> u32 {
+    mme::error_text(Family::Wave, code, buffer, size)
 }

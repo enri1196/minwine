@@ -526,7 +526,7 @@ pub extern "system" fn DeviceIoControl(
         s = settle(device, &mut iosb);
     }
     if returned != 0 && not_error(s) {
-        write_u32(returned, iosb.information as u32);
+        write_u32(returned, nt_types::wide(iosb.information) as u32);
     }
     bool_of(s)
 }

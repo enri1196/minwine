@@ -667,6 +667,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - The six `Get*Interface` names are out of scope: Windows 11 24H2 /
     Server 2025's `bcrypt.dll` does not export them (the user's answer,
     D639).
+  - A program that asks to be told of configuration changes is told of every
+    one that another process makes, also in the moment of its own write
+    (D1342).
   - m9_bcrypt_config replays probe runs r1 and r2 under minwine and passed
     on Windows (case run r1).
 - CRT process, pipe and interpreter wrappers (M9 Task 42, done, D674 to
@@ -1708,6 +1711,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - `WTHelperProvDataFromStateData`, `WTHelperGetProvSignerFromChain` and
     `WTHelperGetProvCertFromChain` read that block. `psPfns`, `pPDSip` and
     `pChainContext` are NULL.
+  - The file is read once, through the program's `hFile` if it gives one, so
+    the state is always of the file that was verified (D1362).
   - Self-checking case `m11_crypt_verify_message`.
 - Nested signatures and the strong signature policy (M11, D1015, D1012),
   for NVIDIA Streamline's check of its plug-ins in God of War Ragnarök:
@@ -1771,7 +1776,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   native runs (D1006); MFCreateSourceReaderFromByteStream reads ASF and MP4
   (WMV2, WMA v2, H.264, AAC) through the host's pinned FFmpeg 9.1 (D1004),
   to uncompressed video or PCM, or to Direct3D 11 textures with a D3D
-  manager. NieR Replicant's attract movie plays.
+  manager. NieR Replicant's attract movie plays. A program may read a
+  stream's media type on one thread while another sets it (D1331), and a
+  sample's buffers while another adds and removes them (D1333). The reader's
+  callback and D3D manager may be any interface of their objects, not only
+  the first.
 - `LoadLibraryExW` with `LOAD_WITH_ALTERED_SEARCH_PATH` (M11, D957): for a
   path, the DLL's static imports are searched in its own directory, in the
   application directory's place, then in System32. God of War Ragnarök's PS
@@ -2031,7 +2040,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     data, feature, input and output reports, strings and the input buffer
     count (syscall 182 `MinwineHidDevice` lists the records, D942);
   - hid.dll's `HidD_` functions over those codes and `HidP_` caps, button,
-    value and link-node functions over the preparsed data;
+    value and link-node functions over the preparsed data, media keys and
+    key codes over 127 included (D1361);
   - the XInput twin rule (D943): a pad reads disconnected in XInput while
     its HID collection is open for reading, and returns when the last such
     handle closes; one diagnostic line each way;
@@ -2189,7 +2199,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   ole32, oleaut32, shell32, comctl32, comdlg32, shcore and winspool are built
   for i686 too, and window, menu, cursor, drawing, raw input and `WM_COPYDATA`
   calls convert the x86 structures. user32 also exports `wsprintfA` and
-  `wvsprintfA` in both widths. Case `m11_wow64_user32`.
+  `wvsprintfA` in both widths. Case `m11_wow64_user32`. `EnumWindows`,
+  `EnumThreadWindows` and `EnumProps` call a 32-bit program's procedure with
+  exactly its own arguments. Cases `m11_enum_callbacks`, `m11_enum_windows`
+  and their `m11_wow64_` builds.
 - 32-bit programs, overlapped I/O and real installers' stubs (M11, D1135): a
   request that pends writes the program's own 8-byte `IO_STATUS_BLOCK`,
   `CancelIoEx` finds it, job limits and the processor records have their x86
@@ -2247,6 +2260,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   This PC, its drives and folders, with the program's callback and root, a
   name box and "Make New Folder". `SHParseDisplayName` and
   `ILCreateFromPath`. Cases `m11_browse` and `m11_wow64_browse`.
+- File dialogs (M11, D1345, D1346): choosing a file in the list of an Open or
+  Save dialog no longer ends a 32-bit program, and an event sink may remove
+  itself or another one during an event. Cases `m11_dialog_events` and
+  `m11_wow64_dialog_events`.
 - 32-bit programs, sockets and the small system DLLs (M11, D1146): ws2_32,
   wsock32, iphlpapi, psapi, powrprof, userenv, wtsapi32, secur32, ncrypt,
   imagehlp, cfgmgr32 and cryptsp, each with what its 64-bit build has. Cases
@@ -2300,6 +2317,57 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   only Microsoft's `msvcp140.dll` runs on minwine's runtime below it, which has
   `__AdjustPointer`, `__strncnt` and `lgammal` (D1178). Cases `m11_wow64_msvcp*` and
   `m11_wow64_mfc_crt*`.
+- C++ streams whose `exceptions()` make them throw (M11, D1349), in both widths: the
+  stream's buffer is unlocked when a read, a write or a flush throws, so other threads
+  can go on using the stream. Before, they waited without end.
+- Windows Installer in programs with several threads (M11, D1350), in both widths:
+  threads that share a view or a stream each get their own rows and parts,
+  `MsiCloseAllHandles` leaves other threads' handles open, and an install keeps its
+  package whatever other threads or a custom action's leaked handles do. Cases
+  `m11_msi_threads` and `m11_wow64_msi_threads`.
+- WinHTTP in programs with several threads (M11, D1351), in both widths: a call that is
+  refused because the request is busy changes nothing of the running one, headers and
+  timeouts set by several threads are all kept, and a new request hears nothing of the
+  closed one whose handle it got. 32-bit programs can use handles above 2 GB. Cases
+  `m11_winhttp_threads`, `m11_wow64_winhttp_threads` and `m11_wow64_winhttp_high`.
+- WinINet in programs with several threads (M11, D1352), in both widths: a download that
+  is cut off fails where it looked complete, a refused send keeps the response that is
+  still being read, headers and timeouts set by several threads are all kept, and two
+  threads that read one request neither lose bytes nor wait without end, the last for
+  WinHTTP too. Cases `m11_wininet_threads` and `m11_wow64_wininet_threads`.
+- Local RPC in programs with several threads (M11, D1353): a server that stops, or
+  unregisters an interface, waits for the calls that still run and their replies, a call
+  that fails leaves nothing behind, and a freed or changed binding does not pass its
+  connection on. 32-bit programs can use binding handles above 2 GB. Cases
+  `m11_rpc_threads` and `m11_wow64_rpc_high`.
+- Input contexts (M11, D1354): a 32-bit program can set and get the composition font with
+  a `LOGFONT` above 2 GB, and `ImmGetCompositionStringA` gives one whole string also when
+  the composition changes meanwhile. Cases `m11_imm` and `m11_wow64_imm`.
+- RichEdit (M11, D1355): `EM_GETLINE` no longer writes past a buffer that the line fills,
+  a position behind the text no longer ends the program in `EM_POSFROMCHAR`, and a
+  32-bit program gets -1 for a line that is not there. Cases `m11_richedit_edges` and
+  `m11_wow64_richedit_edges`.
+- `gdiplus.dll` (M11, D1356): two threads that change different settings of one
+  graphics, or of one string format, no longer undo each other's change. A line,
+  an ellipse or a turned rectangle that goes to the end of the coordinates is
+  drawn right and at once, where it could stop the program for more than a
+  minute. Cases `m11_gdiplus_edges` and `m11_wow64_gdiplus_edges`.
+- `uxtheme.dll` (M11, D1357): a 32-bit program no longer loses its buffered
+  animations after it began 8,388,607 of them, a wholly transparent blend function
+  leaves the target as it is, and a target rectangle too high for a bitmap gets no
+  buffer. Cases `m11_uxtheme_edges`, `m11_wow64_uxtheme_edges` and
+  `m11_wow64_ux_selfcheck`.
+- `dbghelp.dll` (M11, D1358): a crash report gets written where it failed before:
+  with a thread whose stack pointer points nowhere, from two threads at once, while
+  modules are loaded and freed, while a thread in a `DllMain` waits for it, without
+  exception pointers, and into a file for overlapped I/O. `StackWalk64` walks other
+  threads of a 64-bit program, and ends on a broken stack. Cases
+  `m11_dbghelp_edges` and `m11_wow64_dbghelp_edges`.
+- Device information sets that stay as they were made (D1359): a set of
+  `SetupDiGetClassDevs` keeps its monitors and HID collections when one is
+  plugged in or out, a device keeps its number, the enumerator chooses among
+  the devices, and a program can have more than 64 sets. Cases
+  `m11_setupapi_edges` and `m11_wow64_setupapi_edges`.
 - 32-bit programs, the C runtimes (M11, D1150): `ucrtbase.dll`,
   `vcruntime140.dll` and `msvcrt.dll`, the last with the names Visual C++ 6
   programs import. The x86 compilers' `__try` and C++ exceptions, the x87
@@ -2425,6 +2493,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   and `ComboBoxEx32` (M11, D1224), in both widths; corrected after a run on Windows
   (D1232, D1233, D1234). comctl32's window classes are there once the DLL is loaded,
   before any `InitCommonControlsEx` (D1231).
+- Tab controls, toolbars, tooltips and headers of a 32-bit program whose item texts the
+  parent gives when it is asked, `LPSTR_TEXTCALLBACK` (M11, D1347).
+- A tree view that its parent destroys while the tree view tells it of an item it deletes
+  (M11, D1348), in both widths. Before, the program ended there.
 - A combo box with an edit control takes its keys there (M11, D1235), in both widths: F4,
   the arrows, the page keys, ALT with an arrow, and RETURN and ESC while the list is open,
   which a dialog's buttons then do not get. The extended user interface works, and TAB in
@@ -2432,7 +2504,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - `gameux.dll` (M11, D1209, D1264), in both widths: the Games Explorer's class, which BioShock
   asks at its start whether the user may play it. It answers S_OK to every call, as Windows
   Server 2025 does. Registered games are kept in the registry
-  (seed level 23); no window lists them, and there are no parental controls.
+  (seed level 23); no window lists them, and there are no parental controls. Threads and
+  programs that register games at once register each one once (D1360).
 - A process registers up to 4096 window classes (M11, D1226); BioShock needs 65.
 - The report of a fault in 32-bit code has the registers, the callers and the stack's words
   that point into a module, and in both widths what an access violation did and where

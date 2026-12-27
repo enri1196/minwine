@@ -1,0 +1,16 @@
+# M11, D1359, self-checking (tests/guest-progs/m11_setupapi_edges.c):
+# setupapi's device information sets at their edges, minwine only: more sets
+# than 64, stale handles, two threads on one set, devices that are plugged in
+# or out while a set lives, the enumerator. MINWINE_TEST_HID names hid.txt
+# (copied into the work directory); the program changes it while it runs (D944,
+# D1359), so no real device can reach the test. Learn does not say most of it
+# (inferred), and no native run has the script's devices, so no goldens.
+exe = m11_setupapi_edges.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+input = hid.txt hid.txt
+host-env = MINWINE_TEST_HID=hid.txt
+stderr-lacks = minwine[guest]: hid-test FAIL
+profiles = no-display
+release-profiles = no-display

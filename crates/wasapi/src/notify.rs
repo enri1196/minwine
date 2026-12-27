@@ -54,18 +54,6 @@ pub enum Callback {
     PropertyChanged,
 }
 
-impl Callback {
-    /// The method's slot in IMMNotificationClient's vtable.
-    pub fn slot(self) -> usize {
-        match self {
-            Callback::StateChanged(_) => 3,
-            Callback::Added => 4,
-            Callback::DefaultChanged { .. } => 6,
-            Callback::PropertyChanged => 7,
-        }
-    }
-}
-
 /// The callbacks of one record, in order, at most three.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Calls {

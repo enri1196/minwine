@@ -4,29 +4,41 @@
 
 pub(crate) use guest_common::ptr::*;
 
-// SAFETY: `#[repr(C)]`: two `u32`s, an `f32`, a `u32` and an
-// `nt_types::window::GpTarget` (Pod: integers and `f32`s), 96 bytes with
-// no implicit padding (objects.rs asserts it); every bit pattern of each
-// field is a value.
-unsafe impl Pod for crate::objects::Graphics {}
+use crate::objects::{Argb, Block, Brush, Font, Format, Gp, Graphics, Image, Object, Pen, PixelFormat, Unit};
 
-// SAFETY: `#[repr(C)]`: four `u32`s, an `i64` and two `u64`s, 40 bytes
-// with no implicit padding (objects.rs asserts it); every bit pattern of
-// each field is a value.
-unsafe impl Pod for crate::objects::Image {}
+// SAFETY: `#[repr(C)]`: an `nt_types::window::GpTarget` (Pod: integers and
+// `f32`s), an `f32`, a `Unit` (Pod) and a `u32`; every bit pattern of each field
+// is a value.
+unsafe impl Pod for Graphics {}
 
-// SAFETY: `#[repr(C)]`: two `u32`s, 8 bytes; every bit pattern is a value.
-unsafe impl Pod for crate::objects::Brush {}
+// SAFETY: `#[repr(C)]`: a `PixelFormat`, `u32`s, an `i64` and two `GuestPtr`s
+// (Pod); every bit pattern of each field is a value.
+unsafe impl Pod for Image {}
 
-// SAFETY: `#[repr(C)]`: two `u32`s, an `f32` and a `u32`, 16 bytes; every
-// bit pattern of each field is a value.
-unsafe impl Pod for crate::objects::Pen {}
+// SAFETY: a `#[repr(transparent)]` `Argb` (Pod).
+unsafe impl Pod for Brush {}
 
-// SAFETY: `#[repr(C)]`: two `u32`s and an `nt_types::abi::LogFontW` (Pod:
-// integers and a `[u16; 32]`), 100 bytes with no implicit padding
-// (objects.rs asserts it); every bit pattern of each field is a value.
-unsafe impl Pod for crate::objects::Font {}
+// SAFETY: `#[repr(C)]`: an `Argb`, an `f32` and a `Unit` (Pod); every bit
+// pattern of each field is a value.
+unsafe impl Pod for Pen {}
 
-// SAFETY: `#[repr(C)]`: six `u32`s, 24 bytes; every bit pattern is a
-// value.
-unsafe impl Pod for crate::objects::Format {}
+// SAFETY: a `#[repr(transparent)]` `nt_types::abi::LogFontW` (Pod).
+unsafe impl Pod for Font {}
+
+// SAFETY: `#[repr(C)]`: five `u32`s; every bit pattern is a value.
+unsafe impl Pod for Format {}
+
+// SAFETY: a `#[repr(transparent)]` `u32`, whatever it stands for.
+unsafe impl Pod for Argb {}
+
+// SAFETY: as for `Argb`.
+unsafe impl Pod for PixelFormat {}
+
+// SAFETY: as for `Argb`.
+unsafe impl Pod for Unit {}
+
+// SAFETY: `#[repr(C)]`: a `u32` and an object, which is `Pod`.
+unsafe impl<T: Object> Pod for Block<T> {}
+
+// SAFETY: a `#[repr(transparent)]` `GuestPtr`: any address is a value.
+unsafe impl<T: Object> Pod for Gp<T> {}

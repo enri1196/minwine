@@ -8,17 +8,18 @@
 //! `limit crypt32-stores`) and a collection has no sibling to take them.
 
 use alloc::vec::Vec;
-use nt_types::Ptr;
 
 use certs::cert::Cert;
 use certs::layout::CertCreateContextPara;
 use certs::status;
-use guest_common::ptr::{self, GuestPtr};
-use nt_types::abi::{CryptBlob, Plain};
+use nt_types::abi::{CertContext, CryptBlob, FileTime, Plain};
 
+use crate::context::{CertRef, Context};
+use crate::handle::{HCertStore, HCryptProv};
 use crate::imports::ProcessHeap;
+use crate::ptr::{GuestFn, GuestPtr, GuestSlice, read_struct};
 use crate::{
-    Bytes, Entry, Kind, MAX_BLOB, Props, STORES, Store, context_cert, copy_in, copy_slice, fail, install, store_of,
+    Bytes, Entry, Kind, MAX_BLOB, OnFree, Props, STORES, Store, answer, copy_blob, copy_in, copy_slice, fail, install,
 };
 
 const CERT_STORE_CERTIFICATE_CONTEXT: u32 = 1;
@@ -53,26 +54,6 @@ const E_ACCESSDENIED: u32 = 0x8007_0005;
 const CRYPT_E_EXISTS: u32 = 0x8009_2005;
 const CRYPT_E_NO_KEY_PROPERTY: u32 = 0x8009_200B;
 
-/// A copy of the properties of context `ctx`'s store entry (none for a
-/// context that is not one of ours).
-fn props_of(ctx: u64) -> Option<Props> {
-    let store = store_of(ctx);
-    let copied = STORES.with(store, |s| {
-        let i = s.index_of(ctx)?;
-        let mut out: Props = Vec::new_in(ProcessHeap::new());
-        out.try_reserve_exact(s.certs[i].props.len()).ok()?;
-        for (id, v) in &s.certs[i].props {
-            out.push((*id, copy_slice(v)?));
-        }
-        Some(out)
-    });
-    match copied {
-        Some(Some(p)) => Some(p),
-        Some(None) => None,
-        None => Some(Vec::new_in(ProcessHeap::new())),
-    }
-}
-
 /// Set property `id` of `props` to `v` (`None` deletes it).
 fn set_prop(props: &mut Props, id: u32, v: Option<Bytes>) -> bool {
     props.retain(|(i, _)| *i != id);
@@ -89,23 +70,20 @@ fn set_prop(props: &mut Props, id: u32, v: Option<Bytes>) -> bool {
 }
 
 /// A new context of the certificate `cert` with `props`, in a store of its
-/// own that goes with its last reference: its address. `on_free` is
-/// `CertCreateContext`'s `pfnFree(pvFree)`.
-pub(crate) fn create_context(cert: Bytes, props: Props, on_free: Option<(u64, u64)>) -> Option<u64> {
+/// own that goes with its last reference.
+pub(crate) fn create_context(cert: Bytes, props: Props, on_free: Option<OnFree>) -> Option<CertRef> {
     let mut certs = Vec::new_in(ProcessHeap::new());
     certs.try_reserve_exact(1).ok()?;
     certs.push(Entry { cert, props, gone: false });
     let h = install(certs, Kind::Memory)?;
-    let ctx = STORES
-        .with(h, |s| {
-            let c = s.context(0, h)?;
-            s.refs[0] = 1;
-            s.open = false;
-            s.on_free = on_free;
-            Some(c)
-        })
-        .flatten();
-    if ctx.is_none() {
+    let mut stores = STORES.lock();
+    let s = stores.get(h)?;
+    let ctx = s.reference(0, h);
+    if ctx.is_some() {
+        s.open = false;
+        s.on_free = on_free;
+    } else {
+        drop(stores);
         drop(STORES.remove(h));
     }
     ctx
@@ -119,46 +97,53 @@ pub(crate) fn create_context(cert: Bytes, props: Props, on_free: Option<(u64, u6
 /// copied all the same and `pfnFree(pvFree, or pbEncoded)` is called when
 /// the context goes, or at once when the call fails (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertCreateContext(ty: u32, encoding: u32, pb: Ptr, cb: u32, flags: u32, para: Ptr) -> u64 {
-    let pb = nt_types::wide(pb);
-    let para = nt_types::wide(para);
+pub extern "system" fn CertCreateContext(
+    ty: u32,
+    encoding: u32,
+    pb: GuestPtr<u8>,
+    cb: u32,
+    flags: u32,
+    para: GuestPtr<CertCreateContextPara>,
+) -> GuestPtr<CertContext> {
     let mut on_free = None;
-    if flags & CERT_CREATE_CONTEXT_NOCOPY_FLAG != 0 && para != 0 {
-        let mut raw = [0u8; CertCreateContextPara::SIZE];
-        ptr::read_bytes_into(GuestPtr::new(para), &mut raw);
-        if let Some(p) = CertCreateContextPara::read_from(&raw)
-            && p.cb_size as usize >= core::mem::offset_of!(CertCreateContextPara, pv_free)
-            && p.pfn_free != 0
-        {
-            let whole = p.cb_size as usize >= CertCreateContextPara::SIZE;
-            on_free = Some((
-                nt_types::wide(p.pfn_free),
-                if whole && p.pv_free != 0 { nt_types::wide(p.pv_free) } else { pb },
-            ));
+    if flags & CERT_CREATE_CONTEXT_NOCOPY_FLAG != 0
+        && !para.is_null()
+        && let Some(p) = read_struct(para)
+        && p.cb_size as usize >= core::mem::offset_of!(CertCreateContextPara, pv_free)
+        && p.pfn_free != 0
+    {
+        let whole = p.cb_size as usize >= CertCreateContextPara::SIZE;
+        on_free = Some(OnFree {
+            function: GuestFn::new(nt_types::wide(p.pfn_free)),
+            arg: if whole && p.pv_free != 0 { p.pv_free } else { pb.arg() },
+        });
+    }
+    match certificate_context(ty, encoding, GuestSlice::new(pb, cb as usize), on_free) {
+        Ok(ctx) => ctx.into_raw(),
+        Err(e) => {
+            if let Some(f) = on_free {
+                f.call();
+            }
+            fail(e, GuestPtr::null())
         }
     }
-    let failed = |e: u32| {
-        if let Some((f, a)) = on_free {
-            ptr::call1(f, a);
-        }
-        fail(e, 0)
-    };
+}
+
+/// `CertCreateContext`'s context of the encoding `from`.
+fn certificate_context(ty: u32, encoding: u32, from: GuestSlice<u8>, on_free: Option<OnFree>) -> Result<CertRef, u32> {
     match ty {
         CERT_STORE_CERTIFICATE_CONTEXT => {}
-        CERT_STORE_CRL_CONTEXT | CERT_STORE_CTL_CONTEXT => return failed(status::ERROR_NOT_SUPPORTED),
-        _ => return failed(status::E_INVALIDARG),
+        CERT_STORE_CRL_CONTEXT | CERT_STORE_CTL_CONTEXT => return Err(status::ERROR_NOT_SUPPORTED),
+        _ => return Err(status::E_INVALIDARG),
     }
-    if encoding & X509_ASN_ENCODING == 0 || pb == 0 || cb as usize > MAX_BLOB {
-        return failed(status::E_INVALIDARG);
+    if encoding & X509_ASN_ENCODING == 0 || from.ptr().is_null() || from.len() > MAX_BLOB {
+        return Err(status::E_INVALIDARG);
     }
-    let Some(der) = copy_in(pb, cb as usize) else { return failed(status::ERROR_NOT_ENOUGH_MEMORY) };
+    let der = copy_in(from).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
     if Cert::parse(&der).is_err() {
-        return failed(status::CRYPT_E_ASN1_BADTAG);
+        return Err(status::CRYPT_E_ASN1_BADTAG);
     }
-    match create_context(der, Vec::new_in(ProcessHeap::new()), on_free) {
-        Some(c) => c,
-        None => failed(status::ERROR_NOT_ENOUGH_MEMORY),
-    }
+    create_context(der, Vec::new_in(ProcessHeap::new()), on_free).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)
 }
 
 /// Whether store `s` takes new certificates: `E_ACCESSDENIED` for a
@@ -183,100 +168,99 @@ fn matching(s: &Store, cert: &Cert<'_>) -> Option<usize> {
 /// same issuer and serial number (inferred). A replaced one leaves the
 /// store; its contexts stay valid.
 #[unsafe(no_mangle)]
-pub extern "system" fn CertAddCertificateContextToStore(store: Ptr, ctx: Ptr, disposition: u32, out: Ptr) -> i32 {
-    let store = nt_types::wide(store);
-    let ctx = nt_types::wide(ctx);
-    let out = nt_types::wide(out);
-    if out != 0 {
-        ptr::write_ptr(out, 0);
+pub extern "system" fn CertAddCertificateContextToStore(
+    store: HCertStore,
+    ctx: GuestPtr<CertContext>,
+    disposition: u32,
+    out: GuestPtr<GuestPtr<CertContext>>,
+) -> i32 {
+    if !out.is_null() {
+        out.write(GuestPtr::null());
     }
-    if store == 0 || !(CERT_STORE_ADD_NEW..=CERT_STORE_ADD_NEWER_INHERIT_PROPERTIES).contains(&disposition) {
+    if store.is_null() || !(CERT_STORE_ADD_NEW..=CERT_STORE_ADD_NEWER_INHERIT_PROPERTIES).contains(&disposition) {
         return fail(status::E_INVALIDARG, 0);
     }
-    let Some(der) = context_cert(ctx) else { return fail(status::E_INVALIDARG, 0) };
-    let Ok(cert) = Cert::parse(&der) else { return fail(status::CRYPT_E_ASN1_BADTAG, 0) };
+    answer(add(store, ctx, disposition, !out.is_null()).map(|added| {
+        if let Some(ctx) = added {
+            out.write(ctx.into_raw());
+        }
+    }))
+}
+
+/// Add a copy of `ctx` to `store`; the store's context of it if `wanted`.
+fn add(store: HCertStore, ctx: GuestPtr<CertContext>, disposition: u32, wanted: bool) -> Result<Option<CertRef>, u32> {
+    let der = ctx.certificate().ok_or(status::E_INVALIDARG)?;
+    let cert = Cert::parse(&der).map_err(|_| status::CRYPT_E_ASN1_BADTAG)?;
     let not_before = cert.not_before;
-    let Some(mut new_props) = props_of(ctx) else { return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0) };
-    let Some(der_copy) = copy_slice(&der) else { return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0) };
-    let r = STORES.with(store, |s| -> Result<Option<u64>, u32> {
-        writable(s)?;
-        let existing = matching(s, &cert);
-        let inherit = matches!(
-            disposition,
-            CERT_STORE_ADD_REPLACE_EXISTING_INHERIT_PROPERTIES | CERT_STORE_ADD_NEWER_INHERIT_PROPERTIES
-        );
-        let target = match (disposition, existing) {
-            (CERT_STORE_ADD_NEW, Some(_)) => return Err(CRYPT_E_EXISTS),
-            (CERT_STORE_ADD_USE_EXISTING, Some(i)) => {
-                // The new context's properties are added to the existing
-                // certificate's (Learn).
-                while let Some((id, v)) = new_props.pop() {
-                    if !set_prop(&mut s.certs[i].props, id, Some(v)) {
-                        return Err(status::ERROR_NOT_ENOUGH_MEMORY);
-                    }
+    let mut new_props = ctx.properties().ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
+    let der_copy = copy_slice(&der).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
+    let mut stores = STORES.lock();
+    let s = stores.get(store).ok_or(status::E_INVALIDARG)?;
+    writable(s)?;
+    let existing = matching(s, &cert);
+    let inherit = matches!(
+        disposition,
+        CERT_STORE_ADD_REPLACE_EXISTING_INHERIT_PROPERTIES | CERT_STORE_ADD_NEWER_INHERIT_PROPERTIES
+    );
+    let target = match (disposition, existing) {
+        (CERT_STORE_ADD_NEW, Some(_)) => return Err(CRYPT_E_EXISTS),
+        (CERT_STORE_ADD_USE_EXISTING, Some(i)) => {
+            // The new context's properties are added to the existing
+            // certificate's (Learn).
+            while let Some((id, v)) = new_props.pop() {
+                if !set_prop(&mut s.certs[i].props, id, Some(v)) {
+                    return Err(status::ERROR_NOT_ENOUGH_MEMORY);
                 }
-                Some(i)
             }
-            (CERT_STORE_ADD_NEWER | CERT_STORE_ADD_NEWER_INHERIT_PROPERTIES, Some(i))
-                if Cert::parse(&s.certs[i].cert).is_ok_and(|c| c.not_before >= not_before) =>
+            Some(i)
+        }
+        (CERT_STORE_ADD_NEWER | CERT_STORE_ADD_NEWER_INHERIT_PROPERTIES, Some(i))
+            if Cert::parse(&s.certs[i].cert).is_ok_and(|c| c.not_before >= not_before) =>
+        {
+            return Err(CRYPT_E_EXISTS);
+        }
+        // `CERT_STORE_ADD_ALWAYS` (4) adds a second copy; the rest add
+        // when nothing matches.
+        _ => None,
+    };
+    let i = match target {
+        Some(i) => i,
+        None => {
+            let mut props = new_props;
+            let replace = matches!(
+                disposition,
+                CERT_STORE_ADD_REPLACE_EXISTING
+                    | CERT_STORE_ADD_REPLACE_EXISTING_INHERIT_PROPERTIES
+                    | CERT_STORE_ADD_NEWER
+                    | CERT_STORE_ADD_NEWER_INHERIT_PROPERTIES
+            );
+            if let Some(old) = existing
+                && replace
             {
-                return Err(CRYPT_E_EXISTS);
-            }
-            // `CERT_STORE_ADD_ALWAYS` (4) adds a second copy; the rest add
-            // when nothing matches.
-            _ => None,
-        };
-        let i = match target {
-            Some(i) => i,
-            None => {
-                let mut props = new_props;
-                let replace = matches!(
-                    disposition,
-                    CERT_STORE_ADD_REPLACE_EXISTING
-                        | CERT_STORE_ADD_REPLACE_EXISTING_INHERIT_PROPERTIES
-                        | CERT_STORE_ADD_NEWER
-                        | CERT_STORE_ADD_NEWER_INHERIT_PROPERTIES
-                );
-                if let Some(old) = existing
-                    && replace
-                {
-                    if inherit {
-                        let mut merged: Props = Vec::new_in(ProcessHeap::new());
-                        for (id, v) in &s.certs[old].props {
-                            let c = copy_slice(v).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
-                            if !set_prop(&mut merged, *id, Some(c)) {
-                                return Err(status::ERROR_NOT_ENOUGH_MEMORY);
-                            }
+                if inherit {
+                    let mut merged: Props = Vec::new_in(ProcessHeap::new());
+                    for (id, v) in &s.certs[old].props {
+                        let c = copy_slice(v).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
+                        if !set_prop(&mut merged, *id, Some(c)) {
+                            return Err(status::ERROR_NOT_ENOUGH_MEMORY);
                         }
-                        while let Some((id, v)) = props.pop() {
-                            if !set_prop(&mut merged, id, Some(v)) {
-                                return Err(status::ERROR_NOT_ENOUGH_MEMORY);
-                            }
-                        }
-                        props = merged;
                     }
-                    s.certs[old].gone = true;
+                    while let Some((id, v)) = props.pop() {
+                        if !set_prop(&mut merged, id, Some(v)) {
+                            return Err(status::ERROR_NOT_ENOUGH_MEMORY);
+                        }
+                    }
+                    props = merged;
                 }
-                s.push(Entry { cert: der_copy, props, gone: false }).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?
+                s.certs[old].gone = true;
             }
-        };
-        if out == 0 {
-            return Ok(None);
+            s.push(Entry { cert: der_copy, props, gone: false }).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?
         }
-        let c = s.context(i, store).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
-        s.refs[i] += 1;
-        Ok(Some(c))
-    });
-    match r {
-        None => fail(status::E_INVALIDARG, 0),
-        Some(Err(e)) => fail(e, 0),
-        Some(Ok(c)) => {
-            if let Some(c) = c {
-                ptr::write_ptr(out, c);
-            }
-            1
-        }
+    };
+    if !wanted {
+        return Ok(None);
     }
+    s.reference(i, store).map(Some).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)
 }
 
 /// `BOOL CertSetCertificateContextProperty(PCCERT_CONTEXT pCertContext,
@@ -291,50 +275,39 @@ pub extern "system" fn CertAddCertificateContextToStore(store: Ptr, ctx: Ptr, di
 /// `..._IGNORE_PERSIST_ERROR_FLAG`, else `ERROR_NOT_SUPPORTED` (`limit
 /// crypt32-stores`).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertSetCertificateContextProperty(ctx: Ptr, id: u32, flags: u32, data: Ptr) -> i32 {
-    let ctx = nt_types::wide(ctx);
-    let data = nt_types::wide(data);
-    if ctx == 0 || id == 0 {
+pub extern "system" fn CertSetCertificateContextProperty(
+    ctx: GuestPtr<CertContext>,
+    id: u32,
+    flags: u32,
+    data: GuestPtr<u8>,
+) -> i32 {
+    if ctx.is_null() || id == 0 {
         return fail(status::E_INVALIDARG, 0);
     }
+    answer(set_property(ctx, id, flags, data))
+}
+
+fn set_property(ctx: GuestPtr<CertContext>, id: u32, flags: u32, data: GuestPtr<u8>) -> Result<(), u32> {
     let key_prop = matches!(id, CERT_KEY_PROV_HANDLE_PROP_ID | CERT_KEY_PROV_INFO_PROP_ID | CERT_KEY_CONTEXT_PROP_ID);
-    if key_prop && data != 0 {
-        return fail(status::ERROR_NOT_SUPPORTED, 0);
+    if key_prop && !data.is_null() {
+        return Err(status::ERROR_NOT_SUPPORTED);
     }
-    let value = if data == 0 {
-        None
-    } else {
-        let v = match id {
-            CERT_KEY_SPEC_PROP_ID => copy_in(data, 4),
-            CERT_DATE_STAMP_PROP_ID => copy_in(data, 8),
-            _ => {
-                let b = GuestPtr::<CryptBlob>::new(data).read();
-                let n = b.cb_data as usize;
-                if n > MAX_BLOB || (n != 0 && b.pb_data == 0) {
-                    return fail(status::E_INVALIDARG, 0);
-                }
-                copy_in(nt_types::wide(b.pb_data), n)
-            }
-        };
-        match v {
-            Some(v) => Some(v),
-            None => return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0),
-        }
+    let plain = |n| copy_in(GuestSlice::new(data, n)).ok_or(status::ERROR_NOT_ENOUGH_MEMORY);
+    let value = match id {
+        _ if data.is_null() => None,
+        CERT_KEY_SPEC_PROP_ID => Some(plain(size_of::<u32>())?),
+        CERT_DATE_STAMP_PROP_ID => Some(plain(size_of::<FileTime>())?),
+        _ => Some(copy_blob(data.cast::<CryptBlob>().read(), MAX_BLOB, status::E_INVALIDARG)?),
     };
-    let store = store_of(ctx);
+    let store = ctx.store();
     let persist = flags & (CERT_SET_PROPERTY_INHIBIT_PERSIST_FLAG | CERT_SET_PROPERTY_IGNORE_PERSIST_ERROR_FLAG) == 0;
-    let r = STORES.with(store, |s| -> Result<(), u32> {
-        let i = s.index_of(ctx).ok_or(status::E_INVALIDARG)?;
-        if s.kind == Kind::System && persist {
-            return Err(status::ERROR_NOT_SUPPORTED);
-        }
-        if set_prop(&mut s.certs[i].props, id, value) { Ok(()) } else { Err(status::ERROR_NOT_ENOUGH_MEMORY) }
-    });
-    match r {
-        Some(Ok(())) => 1,
-        Some(Err(e)) => fail(e, 0),
-        None => fail(status::E_INVALIDARG, 0),
+    let mut stores = STORES.lock();
+    let s = stores.get(store).ok_or(status::E_INVALIDARG)?;
+    let i = s.index_of(ctx).ok_or(status::E_INVALIDARG)?;
+    if s.kind == Kind::System && persist {
+        return Err(status::ERROR_NOT_SUPPORTED);
     }
+    if set_prop(&mut s.certs[i].props, id, value) { Ok(()) } else { Err(status::ERROR_NOT_ENOUGH_MEMORY) }
 }
 
 /// `BOOL CryptAcquireCertificatePrivateKey(PCCERT_CONTEXT pCert, DWORD
@@ -347,26 +320,23 @@ pub extern "system" fn CertSetCertificateContextProperty(ctx: Ptr, id: u32, flag
 /// argument checks' codes are inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn CryptAcquireCertificatePrivateKey(
-    ctx: Ptr,
+    ctx: GuestPtr<CertContext>,
     flags: u32,
-    params: Ptr,
-    out_key: Ptr,
-    _out_spec: Ptr,
-    _out_free: Ptr,
+    params: GuestPtr<u8>,
+    out_key: GuestPtr<HCryptProv>,
+    _out_spec: GuestPtr<u32>,
+    _out_free: GuestPtr<i32>,
 ) -> i32 {
-    let ctx = nt_types::wide(ctx);
-    let params = nt_types::wide(params);
-    let out_key = nt_types::wide(out_key);
-    if ctx == 0 || out_key == 0 {
+    if ctx.is_null() || out_key.is_null() {
         return fail(status::E_INVALIDARG, 0);
     }
     if (flags & CRYPT_ACQUIRE_NCRYPT_KEY_FLAGS_MASK).count_ones() > 1 {
         return fail(status::E_INVALIDARG, 0);
     }
-    if params != 0 && flags & CRYPT_ACQUIRE_WINDOW_HANDLE_FLAG == 0 {
+    if !params.is_null() && flags & CRYPT_ACQUIRE_WINDOW_HANDLE_FLAG == 0 {
         return fail(status::E_INVALIDARG, 0);
     }
-    if context_cert(ctx).is_none() {
+    if ctx.certificate().is_none() {
         return fail(status::E_INVALIDARG, 0);
     }
     fail(CRYPT_E_NO_KEY_PROPERTY, 0)
@@ -382,16 +352,23 @@ pub extern "system" fn CryptAcquireCertificatePrivateKey(
 /// `PKCS12_PROTECT_TO_DOMAIN_SIDS`, a NULL `pPFX` and a handle that is no
 /// store are `E_INVALIDARG` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn PFXExportCertStoreEx(store: Ptr, pfx: Ptr, _password: Ptr, para: Ptr, flags: u32) -> i32 {
-    let store = nt_types::wide(store);
-    let pfx = nt_types::wide(pfx);
-    let para = nt_types::wide(para);
-    if pfx == 0 || flags & PKCS12_EXPORT_RESERVED_MASK != 0 || (para != 0 && flags & PKCS12_PROTECT_TO_DOMAIN_SIDS == 0)
+pub extern "system" fn PFXExportCertStoreEx(
+    store: HCertStore,
+    pfx: GuestPtr<CryptBlob>,
+    _password: GuestPtr<u16>,
+    para: GuestPtr<u8>,
+    flags: u32,
+) -> i32 {
+    if pfx.is_null()
+        || flags & PKCS12_EXPORT_RESERVED_MASK != 0
+        || (!para.is_null() && flags & PKCS12_PROTECT_TO_DOMAIN_SIDS == 0)
     {
         return fail(status::E_INVALIDARG, 0);
     }
-    let Some(any) = STORES.with(store, |s| s.certs.iter().any(|e| !e.gone)) else {
-        return fail(status::E_INVALIDARG, 0);
+    let any = {
+        let mut stores = STORES.lock();
+        let Some(s) = stores.get(store) else { return fail(status::E_INVALIDARG, 0) };
+        s.certs.iter().any(|e| !e.gone)
     };
     if any && flags & REPORT_NO_PRIVATE_KEY != 0 {
         return fail(CRYPT_E_NO_KEY_PROPERTY, 0);

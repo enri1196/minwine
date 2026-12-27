@@ -3895,8 +3895,8 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
 ## M9 uxtheme and dwmapi (D437)
 
 - `uxtheme.dll` is a guest DLL at `0x3FF8_1300_0000`. It imports from
-  user32 (IsWindow, GetParent, GetWindowLongW, GetClientRect,
-  MapWindowPoints, SendMessageW) and gdi32 (CreateCompatibleDC,
+  user32 (IsWindow, GetParent, GetWindowLongW, MapWindowPoints,
+  SendMessageW) and gdi32 (CreateCompatibleDC,
   CreateCompatibleBitmap, CreateDIBSection, SelectObject, BitBlt,
   DeleteDC, DeleteObject) and adds no bridge operation. It exports the 16
   functions of `exports.def` by name only (lld's ordinals 1 to 16).
@@ -3909,7 +3909,8 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
   DC with the buffer's bitmap selected, the target rectangle's size, its
   viewport origin putting the rectangle's top-left at the buffer's (D438).
   The slot keeps BP_PAINTPARAMS' excluded rectangle and blend function for
-  the final copy. A handle is `(serial << 8) | (slot + 1)`.
+  the final copy. A handle is `(serial << 8) | (slot + 1)` in 32 bits, the
+  serial of 24 bits, in both widths (D1357).
 - **DrawThemeParentBackground** (D438) hands the parent the child's own
   DC: SaveDC, IntersectClipRect to the rectangle, OffsetWindowOrgEx by the
   child's place in the parent, the two messages, RestoreDC. Since D438
@@ -4098,9 +4099,10 @@ The rest of msi is absent (D54).
 - **Handles** are small integers from 1, in one table of 4096 for
   databases, views, records and summary information. They are not the
   addresses guest-common's table hands out, since an `MSIHANDLE` is 32
-  bits. A database holds its host package id. The package is closed on
-  the host when the last handle that needs it closes: the database, a
-  view, or a record with a stream field.
+  bits. The package is closed on the host when nothing uses it any more
+  (D1350): no database, view, record with a stream field or session, no
+  call that is reading it, and no install that is running from it.
+  `MsiCloseAllHandles` closes the handles that its thread made.
 - **Read-only** (D924). `szPersist` must be `MSIDBOPEN_READONLY`, with or
   without `MSIDBOPEN_PATCHFILE` (16 in the W form, 32 in the A form).
   Every write mode, and an output path, is `ERROR_CALL_NOT_IMPLEMENTED`
@@ -4290,7 +4292,11 @@ No NT call is added.
   request's completion and answers it. For an asynchronous one it answers
   at once (error 0: accepted) and the completion goes to the process's
   queue, which sets the QUEUE event; DRAIN, also off the lock, takes the
-  oldest. CANCEL ends the operation in flight with
+  oldest. One operation at a time runs on a request: another is
+  `ERROR_WINHTTP_INCORRECT_HANDLE_STATE` until the first one's answer was
+  taken, by its waiting call or by DRAIN (D1352). After a body that broke
+  off, READ and AVAILABLE answer the same error until the next SEND
+  (D1352). CANCEL ends the operation in flight with
   `ERROR_WINHTTP_OPERATION_CANCELLED`; CLOSE drops the request's future,
   discards a queued completion and ends a synchronous call waiting on it
   with that error. Without a ring the waiting thread (the synchronous
@@ -4321,6 +4327,8 @@ No NT call is added.
   `HttpQueryInfo` HEADERS, `InternetReadFile` READ, `InternetCloseHandle`
   CLOSE. Every call is synchronous. An `HINTERNET` is the address of one
   of wininet's own objects, checked against its table of live handles.
+  One send or read at a time uses a request, and the host layer is the
+  crate that winhttp.dll links too, `guest-dlls/http-host` (D1352).
 
 ## M9 private fonts and glyph data (D439)
 
@@ -6671,12 +6679,15 @@ hands out:
 - **D3DKMT handles** (gdi32 `d3dkmt.rs`): adapters and devices in one
   table of 64, handle `0x4000_0000 | (slot + 1) << 6`.
 - **Device information sets** (setupapi, image base
-  `0x3FF8_2C00_0000`, ntdll's `NtOpenKey` its one import since D825):
-  up to 64 live, each the address of its marker in the DLL. A set of the
+  `0x3FF8_2C00_0000`; it imports ntdll only): an `HDEVINFO` is the set's
+  place plus 1, up to 65,535, and above bit 16 a count from 1 of the sets
+  that were there (D1359). A set of the
   monitor interface class, the monitor setup class or all classes holds
-  the monitors (D825); any other set is empty. In
+  the monitors there were when it was made (D825); HID collections: D942;
+  any other set is empty. In
   `SP_DEVICE_INTERFACE_DATA.Reserved` and `SP_DEVINFO_DATA.DevInst` a
-  monitor is its index in operation 118's order plus 1.
+  monitor is a number from 1, in the order the monitors were first listed
+  (operation 118's at first), which it keeps while the process runs.
 
 ## Monitor devices and adapter LUIDs (D825)
 
@@ -7246,11 +7257,14 @@ the gate directly, as winhttp does with `MinwineHttp`.
   <hex bytes>` (appended), `feature <hex bytes>` (a feature report, its
   ID first), `input <hex bytes>` (queued for each open), `string <index>
   <text>` and `unplug` (the device is gone once its queue is read). A bad
-  line is logged as `hid-test FAIL script: line N: ...`.
+  line is logged as `hid-test FAIL script: line N: ...`. The file is read
+  again whenever the devices are listed, so that a test plugs them in and out;
+  one that is then bad changes nothing (D1359).
 - **setupapi.dll** lists the collections as `GUID_DEVINTERFACE_HID`
   interfaces and `GUID_DEVCLASS_HIDCLASS` (`{745a17a0-74d3-11d0-b6fe-00a0c90f57da}`)
   devices, and after the monitors under `DIGCF_ALLCLASSES`; their device
-  node numbers start at `0x20000`. `CM_Get_Device_IDW` gives their
+  node numbers start at `0x20000`, one for each collection seen while the
+  process runs (D1359). `CM_Get_Device_IDW` gives their
   instance ids.
 
 

@@ -4,22 +4,15 @@
 //! kernelbase, so it goes where any program's file would.
 
 use core::mem::size_of;
-use nt_types::Ptr;
 
 use nt_types::abi::{Bitmap, BitmapInfoHeader, Guid, ImageCodecInfo};
-use nt_types::window::gdi_dc as sel;
 
-use crate::imports::{self, HeapBlock};
-use crate::objects::{self, Image, TAG_IMAGE};
-use crate::ptr::{self, GuestPtr};
-use crate::status::*;
-use crate::{bridge, give, started, status_of};
-
-const GENERIC_WRITE: u32 = 0x4000_0000;
-const CREATE_ALWAYS: u32 = 2;
-const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
-const INVALID_HANDLE_VALUE: u64 = u64::MAX;
-const PIXEL_FORMAT_32BPP_RGB: u32 = 0x0002_2009;
+use crate::handle::{HBitmap, HPalette, MemoryDc, NewFile};
+use crate::imports::{self as im, HeapBlock};
+use crate::objects::{Gp, Image, PixelFormat};
+use crate::ptr::GuestPtr;
+use crate::status::Status;
+use crate::{bridge, need_start};
 
 /// Windows' built-in PNG encoder's identifier (inferred: not on Learn).
 const PNG_ENCODER: Guid =
@@ -46,169 +39,142 @@ const fn encoders_size() -> u32 {
 }
 const ENCODERS_SIZE: u32 = encoders_size();
 
-#[unsafe(no_mangle)]
-pub extern "system" fn GdipCreateBitmapFromHBITMAP(hbm: Ptr, _hpal: Ptr, bitmap: Ptr) -> u32 {
-    let hbm = nt_types::wide(hbm);
-    let bitmap = nt_types::wide(bitmap);
-    if bitmap == 0 {
-        return INVALID_PARAMETER;
-    }
-    if !started() {
-        return GDIPLUS_NOT_INITIALIZED;
-    }
-    let mut bm = Bitmap::default();
-    if imports::GetObjectW(hbm, size_of::<Bitmap>() as i32, ptr::addr_of(&mut bm)) == 0 {
-        return INVALID_PARAMETER;
-    }
-    let (w, h) = (bm.width, bm.height.unsigned_abs() as i32);
-    if w <= 0 || h <= 0 {
-        return INVALID_PARAMETER;
-    }
-    let size = u64::from(w as u32) * u64::from(h as u32) * 4;
-    if size > 1 << 31 {
-        return OUT_OF_MEMORY;
-    }
-    let Some(bits) = HeapBlock::new_zeroed(size) else { return OUT_OF_MEMORY };
-    // The header, then room for colour masks GetDIBits does not write for
-    // BI_RGB at 32 bpp.
-    let mut info = (
-        BitmapInfoHeader { size: 40, width: w, height: -h, planes: 1, bit_count: 32, ..BitmapInfoHeader::default() },
-        [0u32; 4],
-    );
-    let dc = imports::CreateCompatibleDC(0);
-    let lines = imports::GetDIBits(dc, hbm, 0, h as u32, bits.addr(), ptr::addr_of(&mut info), 0);
-    if dc != 0 {
-        imports::DeleteDC(dc);
-    }
-    if lines <= 0 {
-        return GENERIC_ERROR;
-    }
-    let at = bits.into_raw();
-    let img = Image {
-        tag: TAG_IMAGE,
-        format: PIXEL_FORMAT_32BPP_RGB,
-        width: w as u32,
-        height: h as u32,
-        stride: i64::from(w) * 4,
-        scan0: at,
-        owned: at,
-    };
-    let r = give(bitmap, objects::create(img));
-    if r != OK {
-        drop(HeapBlock::from_raw(at));
-    }
-    r
+/// The `BITMAPINFO` that GetDIBits is given: the header, then room for the
+/// colour masks, which it does not write for BI_RGB at 32 bpp.
+#[repr(C)]
+pub struct InfoWithMasks {
+    header: BitmapInfoHeader,
+    masks: [u32; 4],
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipGetImageEncodersSize(count: Ptr, size: Ptr) -> u32 {
-    let count = nt_types::wide(count);
-    let size = nt_types::wide(size);
-    if count == 0 || size == 0 {
-        return INVALID_PARAMETER;
-    }
-    ptr::write_u32(count, 1);
-    ptr::write_u32(size, ENCODERS_SIZE);
-    OK
+pub extern "system" fn GdipCreateBitmapFromHBITMAP(
+    hbitmap: HBitmap,
+    _palette: HPalette,
+    bitmap: GuestPtr<Gp<Image>>,
+) -> Status {
+    Status::of(|| {
+        if bitmap.is_null() {
+            return Err(Status::InvalidParameter);
+        }
+        need_start()?;
+        let mut bm = Bitmap::default();
+        if im::GetObjectW(hbitmap, size_of::<Bitmap>() as i32, GuestPtr::of(&mut bm)) == 0 {
+            return Err(Status::InvalidParameter);
+        }
+        let (w, h) = (bm.width, bm.height.unsigned_abs() as i32);
+        if w <= 0 || h <= 0 {
+            return Err(Status::InvalidParameter);
+        }
+        let size = u64::from(w as u32) * u64::from(h as u32) * 4;
+        if size > 1 << 31 {
+            return Err(Status::OutOfMemory);
+        }
+        let rows = HeapBlock::new_zeroed(size).ok_or(Status::OutOfMemory)?;
+        let mut info = InfoWithMasks {
+            header: BitmapInfoHeader {
+                size: 40,
+                width: w,
+                height: -h,
+                planes: 1,
+                bit_count: 32,
+                ..BitmapInfoHeader::default()
+            },
+            masks: [0; 4],
+        };
+        let dc = MemoryDc::new();
+        let at = GuestPtr::new(rows.addr());
+        if im::GetDIBits(dc.dc(), hbitmap, 0, h as u32, at, GuestPtr::of(&mut info), 0) <= 0 {
+            return Err(Status::GenericError);
+        }
+        bitmap.write(Image::owning(rows, PixelFormat::RGB32, w as u32, h as u32, i64::from(w) * 4)?);
+        Ok(())
+    })
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipGetImageEncoders(count: u32, size: u32, encoders: Ptr) -> u32 {
-    let encoders = nt_types::wide(encoders);
-    if encoders == 0 {
-        return INVALID_PARAMETER;
+pub extern "system" fn GdipGetImageEncodersSize(count: GuestPtr<u32>, size: GuestPtr<u32>) -> Status {
+    if count.is_null() || size.is_null() {
+        return Status::InvalidParameter;
+    }
+    count.write(1);
+    size.write(ENCODERS_SIZE);
+    Status::Ok
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GdipGetImageEncoders(count: u32, size: u32, encoders: GuestPtr<ImageCodecInfo>) -> Status {
+    if encoders.is_null() {
+        return Status::InvalidParameter;
     }
     if count != 1 || size != ENCODERS_SIZE {
-        return GENERIC_ERROR;
+        return Status::GenericError;
     }
     // The strings after the array, each with its NUL, then the signature
     // and its mask.
-    let mut units = GuestPtr::<u16>::new(encoders + size_of::<ImageCodecInfo>() as u64);
-    let mut strings = [0 as Ptr; 4];
+    let mut units = encoders.add(1).cast::<u16>();
+    let mut strings = [GuestPtr::<u16>::null(); 4];
     for (slot, s) in strings.iter_mut().zip(STRINGS) {
-        *slot = nt_types::narrow(units.addr());
+        *slot = units;
         for (k, b) in s.bytes().chain([0]).enumerate() {
             units.add(k).write(u16::from(b));
         }
         units = units.add(s.len() + 1);
     }
-    let pattern = units.cast::<u8>();
-    let mask = pattern.add(SIGNATURE.len());
-    for (i, b) in SIGNATURE.iter().enumerate() {
-        pattern.add(i).write(*b);
-        mask.add(i).write(0xFF);
-    }
-    GuestPtr::<ImageCodecInfo>::new(encoders).write(ImageCodecInfo {
+    let pattern = units.cast::<[u8; 8]>();
+    let mask = pattern.add(1);
+    pattern.write(SIGNATURE);
+    mask.write([0xFF; 8]);
+    encoders.write(ImageCodecInfo {
         clsid: PNG_ENCODER,
         format_id: FORMAT_PNG,
-        codec_name: strings[0],
+        codec_name: strings[0].arg(),
         dll_name: 0,
-        format_description: strings[1],
-        filename_extension: strings[2],
-        mime_type: strings[3],
+        format_description: strings[1].arg(),
+        filename_extension: strings[2].arg(),
+        mime_type: strings[3].arg(),
         flags: CODEC_FLAGS,
         version: 1,
         sig_count: 1,
         sig_size: 8,
-        sig_pattern: nt_types::narrow(pattern.addr()),
-        sig_mask: nt_types::narrow(mask.addr()),
+        sig_pattern: pattern.arg(),
+        sig_mask: mask.arg(),
     });
-    OK
+    Status::Ok
 }
 
-/// The bitmap encoded as PNG in a process-heap block, and its length.
-fn encode(i: &Image) -> Result<(HeapBlock, u64), u32> {
-    let raw = u64::from(i.width) * u64::from(i.height) * 4;
-    let mut cap = raw + raw / 8 + 4096;
-    loop {
-        let buf = HeapBlock::new(cap).ok_or(OUT_OF_MEMORY)?;
-        let (n, e) = bridge(&[
-            sel::GP_PNG,
-            i.scan0,
-            i.stride as u64,
-            u64::from(i.width),
-            u64::from(i.height),
-            u64::from(i.format),
-            buf.addr(),
-            cap,
-        ]);
-        if e != 0 {
-            return Err(status_of(e));
+impl Image {
+    /// The bitmap encoded as PNG in a process-heap block, and its length.
+    fn encode(&self) -> Result<(HeapBlock, u64), Status> {
+        let raw = u64::from(self.width) * u64::from(self.height) * 4;
+        let mut capacity = raw + raw / 8 + 4096;
+        loop {
+            let out = HeapBlock::new(capacity).ok_or(Status::OutOfMemory)?;
+            let len = bridge::png(self, &out, capacity)?;
+            if len <= capacity {
+                return Ok((out, len));
+            }
+            capacity = len;
         }
-        if n <= cap {
-            return Ok((buf, n));
-        }
-        cap = n;
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipSaveImageToFile(image: Ptr, filename: Ptr, clsid: Ptr, _params: Ptr) -> u32 {
-    let image = nt_types::wide(image);
-    let filename = nt_types::wide(filename);
-    let clsid = nt_types::wide(clsid);
-    let Some(p) = objects::get::<Image>(image, TAG_IMAGE) else { return INVALID_PARAMETER };
-    if filename == 0 || clsid == 0 {
-        return INVALID_PARAMETER;
-    }
-    if GuestPtr::<Guid>::new(clsid).read() != PNG_ENCODER {
-        return UNKNOWN_IMAGE_FORMAT;
-    }
-    let (buf, n) = match encode(&p.read()) {
-        Ok(v) => v,
-        Err(s) => return s,
-    };
-    let h = imports::CreateFileW(filename, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
-    if h == INVALID_HANDLE_VALUE {
-        return WIN32_ERROR;
-    }
-    let mut written = 0u32;
-    let ok = imports::WriteFile(h, buf.addr(), n as u32, ptr::addr_of(&mut written), 0) != 0 && u64::from(written) == n;
-    let error = ptr::last_error();
-    imports::CloseHandle(h);
-    if !ok {
-        ptr::set_last_error(error);
-        return WIN32_ERROR;
-    }
-    OK
+pub extern "system" fn GdipSaveImageToFile(
+    image: Gp<Image>,
+    filename: GuestPtr<u16>,
+    encoder: GuestPtr<Guid>,
+    _parameters: GuestPtr<u8>,
+) -> Status {
+    Status::of(|| {
+        let image = image.get()?;
+        if filename.is_null() || encoder.is_null() {
+            return Err(Status::InvalidParameter);
+        }
+        if encoder.read() != PNG_ENCODER {
+            return Err(Status::UnknownImageFormat);
+        }
+        let (png, len) = image.read().encode()?;
+        NewFile::create(filename)?.write(GuestPtr::new(png.addr()), len as u32)
+    })
 }

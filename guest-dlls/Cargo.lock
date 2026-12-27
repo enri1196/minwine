@@ -538,6 +538,7 @@ dependencies = [
  "guest-common",
  "nt-types",
  "pe-core",
+ "rtl",
 ]
 
 [[package]]
@@ -868,6 +869,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
 dependencies = [
  "digest",
+]
+
+[[package]]
+name = "http-host"
+version = "0.0.1"
+dependencies = [
+ "guest-common",
+ "inet",
+ "nt-types",
 ]
 
 [[package]]
@@ -2026,6 +2036,7 @@ version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
+ "http-host",
  "inet",
  "machine-roots",
  "nt-types",
@@ -2037,6 +2048,7 @@ version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
+ "http-host",
  "inet",
  "machine-roots",
  "nt-types",
@@ -2083,6 +2095,7 @@ dependencies = [
  "certs",
  "guest-build",
  "guest-common",
+ "machine-roots",
  "nt-types",
 ]
 

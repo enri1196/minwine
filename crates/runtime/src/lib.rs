@@ -544,15 +544,10 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
 /// (D943).
 fn set_up_hid(nt_layer: &mut NtLayer, log: Arc<dyn Fn(&str) + Send + Sync>) {
     match std::env::var_os(::nt_layer::hid::SCRIPT_VAR) {
-        Some(path) => {
-            match std::fs::read_to_string(&path)
-                .map_err(|e| e.to_string())
-                .and_then(|t| ::nt_layer::hid::Scripted::parse(&t))
-            {
-                Ok(s) => nt_layer.set_hid_backend(Arc::new(s)),
-                Err(e) => log(&format!("hid-test FAIL script: {e}")),
-            }
-        }
+        Some(path) => match ::nt_layer::hid::ScriptFile::open(path.into()) {
+            Ok(s) => nt_layer.set_hid_backend(Arc::new(s)),
+            Err(e) => log(&format!("hid-test FAIL script: {e}")),
+        },
         None => nt_layer.set_hid_backend(Arc::new(::nt_layer::hid::HostBackend)),
     }
     nt_layer.hid_twins().set_log(log);

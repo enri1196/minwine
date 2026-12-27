@@ -1,140 +1,129 @@
-//! The A and W forms' strings (D835): arguments read as UTF-8 for the
-//! host, answers written back in the caller's form. The A form's code
-//! page is the process's ANSI one, through ntdll's
-//! `RtlMultiByteToUnicodeN` and `RtlUnicodeToMultiByteN`.
+//! The strings of the A and W forms (D835): what the program gives as UTF-8
+//! for the host, and answers in the program's characters.
 
 use alloc::vec::Vec;
-use guest_common::ptr::{self, GuestPtr, addr_of};
+
+use http_host::text::{Bytes, bytes, utf8, utf16};
+use inet::Unit;
 
 use crate::imports::{self as k, ProcessHeap};
-use crate::{Bytes, ERROR_NOT_ENOUGH_MEMORY, bytes};
+use crate::ptr::{self, GuestPtr, GuestSlice, Pod, start_of, start_of_mut};
+use crate::{ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY};
 
-/// Which form a function is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cs {
-    A,
-    W,
-}
-
-impl Cs {
-    /// Bytes per unit.
-    pub fn unit(self) -> usize {
-        match self {
-            Cs::A => 1,
-            Cs::W => 2,
-        }
-    }
-}
-
-type Units = Vec<u16, ProcessHeap>;
-
-fn units(n: usize) -> Result<Units, u32> {
+/// `n` zeros, for a call that fills them in.
+fn room<U: Unit>(n: usize) -> Result<Vec<U, ProcessHeap>, u32> {
     let mut v = Vec::new_in(ProcessHeap::new());
     v.try_reserve_exact(n).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
+    v.resize(n, U::from_byte(0));
     Ok(v)
 }
 
-fn to_utf8(w: &[u16]) -> Result<Bytes, u32> {
-    let mut out = bytes();
-    for c in char::decode_utf16(w.iter().copied()) {
-        let c = c.unwrap_or(char::REPLACEMENT_CHARACTER);
-        let mut b = [0u8; 4];
-        let s = c.encode_utf8(&mut b);
-        out.try_reserve(s.len()).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
-        out.extend_from_slice(s.as_bytes());
-    }
-    Ok(out)
+/// A character of the program: `u16` for a W function, UTF-16, and `u8` for an
+/// A function, in the process's ANSI code page. The two forms are one function
+/// over either (D1352).
+pub(crate) trait Char: Unit + Pod {
+    /// The NUL-terminated string at `at`, which is not NULL.
+    fn string(at: GuestPtr<Self>) -> GuestSlice<Self>;
+
+    /// `s` in UTF-8, an unpaired surrogate as U+FFFD.
+    fn to_utf8(s: GuestSlice<Self>) -> Result<Bytes, u32>;
+
+    /// `s`, which is UTF-8, in this character set.
+    fn from_utf8(s: &[u8]) -> Result<Vec<Self, ProcessHeap>, u32>;
 }
 
-/// The string at `p` (`n` units, or up to its NUL) as UTF-8; unpaired
-/// surrogates become U+FFFD.
-pub fn arg(p: u64, n: Option<usize>, cs: Cs) -> Result<Bytes, u32> {
-    match cs {
-        Cs::W => {
-            let n = n.unwrap_or_else(|| ptr::wcslen(p));
-            let mut w = units(n)?;
-            w.extend((0..n).map(|i| GuestPtr::<u16>::new(p).add(i).read()));
-            to_utf8(&w)
-        }
-        Cs::A => {
-            let n = n.unwrap_or_else(|| ptr::strlen(p));
-            if n == 0 {
-                return Ok(bytes());
-            }
-            let n32 = u32::try_from(n).map_err(|_| crate::ERROR_INVALID_PARAMETER)?;
-            let mut w = units(n)?;
-            w.resize(n, 0);
-            let mut got = 0u32;
-            k::RtlMultiByteToUnicodeN(w.as_mut_ptr() as u64, n32.saturating_mul(2), addr_of(&mut got), p, n32);
-            w.truncate(got as usize / 2);
-            to_utf8(&w)
-        }
+impl Char for u16 {
+    fn string(at: GuestPtr<u16>) -> GuestSlice<u16> {
+        ptr::wide_str(at)
+    }
+
+    fn to_utf8(s: GuestSlice<u16>) -> Result<Bytes, u32> {
+        utf8(s)
+    }
+
+    fn from_utf8(s: &[u8]) -> Result<Vec<u16, ProcessHeap>, u32> {
+        utf16(s)
     }
 }
 
-/// `s` (UTF-8) in the caller's form, without a NUL: UTF-16LE bytes for W,
-/// ANSI bytes for A.
-pub fn encode(s: &[u8], cs: Cs) -> Result<Bytes, u32> {
-    let text = core::str::from_utf8(s).unwrap_or("");
-    let mut w = units(text.len())?;
-    w.extend(text.encode_utf16());
-    let mut out = bytes();
-    match cs {
-        Cs::W => {
-            out.try_reserve_exact(w.len() * 2).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
-            w.iter().for_each(|u| out.extend_from_slice(&u.to_le_bytes()));
-        }
-        Cs::A => {
-            if w.is_empty() {
-                return Ok(out);
-            }
-            // At most two bytes per unit (a double-byte code page).
-            let max = w.len() * 2;
-            out.try_reserve_exact(max).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
-            out.resize(max, 0);
-            let mut got = 0u32;
-            k::RtlUnicodeToMultiByteN(
-                out.as_mut_ptr() as u64,
-                max as u32,
-                addr_of(&mut got),
-                w.as_ptr() as u64,
-                (w.len() * 2) as u32,
-            );
-            out.truncate(got as usize);
-        }
+impl Char for u8 {
+    fn string(at: GuestPtr<u8>) -> GuestSlice<u8> {
+        GuestSlice::new(at, ptr::strlen(at.addr()))
     }
-    Ok(out)
+
+    fn to_utf8(s: GuestSlice<u8>) -> Result<Bytes, u32> {
+        if s.is_empty() {
+            return Ok(bytes());
+        }
+        let len = u32::try_from(s.len()).map_err(|_| ERROR_INVALID_PARAMETER)?;
+        let mut wide = room::<u16>(s.len())?;
+        let mut got = 0;
+        let max = len.saturating_mul(2);
+        k::RtlMultiByteToUnicodeN(start_of_mut(&mut wide), max, GuestPtr::of(&mut got), s.ptr(), len);
+        utf8(GuestSlice::new(start_of(&wide), got as usize / 2))
+    }
+
+    fn from_utf8(s: &[u8]) -> Result<Vec<u8, ProcessHeap>, u32> {
+        let wide = utf16(s)?;
+        // At most two bytes for a unit (a double-byte code page).
+        let mut ansi = room::<u8>(wide.len() * 2)?;
+        let mut got = 0;
+        let (max, len) = (ansi.len() as u32, (wide.len() * 2) as u32);
+        if !wide.is_empty() {
+            k::RtlUnicodeToMultiByteN(start_of_mut(&mut ansi), max, GuestPtr::of(&mut got), start_of(&wide), len);
+        }
+        ansi.truncate(got as usize);
+        Ok(ansi)
+    }
 }
 
-/// Write `s` (UTF-8) as a string answer to `buf`, whose size in bytes is
-/// at `len` (D835 item 5): with its NUL when it fits, `len` then the bytes
-/// without the NUL; else `ERROR_INSUFFICIENT_BUFFER` with the bytes
-/// needed, the NUL included, at `len`.
-pub fn put_string(s: &[u8], cs: Cs, buf: u64, len: u64) -> Result<u32, u32> {
-    let raw = encode(s, cs)?;
-    let need = raw.len() + cs.unit();
-    let have = ptr::read_u32(len) as usize;
-    if buf == 0 || have < need {
-        ptr::write_u32(len, need as u32);
-        return Err(crate::ERROR_INSUFFICIENT_BUFFER);
-    }
-    ptr::write_bytes(GuestPtr::new(buf), &raw);
-    let end = GuestPtr::<u8>::new(buf).add(raw.len());
-    for i in 0..cs.unit() {
-        end.add(i).write(0);
-    }
-    ptr::write_u32(len, raw.len() as u32);
-    Ok(1)
+/// The program's NUL-terminated string in UTF-8; NULL is the empty one.
+pub(crate) fn text_or_empty<C: Char>(at: GuestPtr<C>) -> Result<Bytes, u32> {
+    if at.is_null() { Ok(bytes()) } else { C::to_utf8(C::string(at)) }
 }
 
-/// Write the `size` bytes of a binary answer (a number, a `SYSTEMTIME`)
-/// with `write`, or `ERROR_INSUFFICIENT_BUFFER` with `size` at `len`.
-pub fn put_fixed(size: u32, buf: u64, len: u64, write: impl FnOnce(u64)) -> Result<u32, u32> {
-    if buf == 0 || ptr::read_u32(len) < size {
-        ptr::write_u32(len, size);
-        return Err(crate::ERROR_INSUFFICIENT_BUFFER);
+/// A string with a length, in characters: -1 is up to its NUL.
+pub(crate) fn counted<C: Char>(at: GuestPtr<C>, len: u32) -> GuestSlice<C> {
+    if len == u32::MAX { C::string(at) } else { GuestSlice::new(at, len as usize) }
+}
+
+/// Where a function gives an answer: the program's `lpBuffer`, and its size at
+/// `lpdwBufferLength`, both in bytes.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Output {
+    pub buffer: GuestPtr<u8>,
+    /// Not NULL.
+    pub size: GuestPtr<u32>,
+}
+
+impl Output {
+    /// `need` bytes fit; else `ERROR_INSUFFICIENT_BUFFER`, and the program gets
+    /// that number.
+    fn fits(self, need: usize) -> Result<(), u32> {
+        if !self.buffer.is_null() && self.size.read() as usize >= need {
+            return Ok(());
+        }
+        self.size.write(need as u32);
+        Err(ERROR_INSUFFICIENT_BUFFER)
     }
-    write(buf);
-    ptr::write_u32(len, size);
-    Ok(1)
+
+    /// Give `s`, which is UTF-8, with its NUL, and its bytes without the NUL
+    /// (D835 item 5).
+    pub(crate) fn text<C: Char>(self, s: &[u8]) -> Result<(), u32> {
+        let mut s = C::from_utf8(s)?;
+        s.try_reserve(1).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
+        s.push(C::from_byte(0));
+        self.fits(size_of_val(&s[..]))?;
+        GuestSlice::new(self.buffer.cast(), s.len()).copy_from(&s);
+        self.size.write(size_of_val(&s[1..]) as u32);
+        Ok(())
+    }
+
+    /// Give a number or a structure.
+    pub(crate) fn value<T: Pod>(self, v: T) -> Result<(), u32> {
+        self.fits(size_of::<T>())?;
+        self.buffer.cast().write(v);
+        self.size.write(size_of::<T>() as u32);
+        Ok(())
+    }
 }

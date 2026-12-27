@@ -1,0 +1,10 @@
+# D1354, self-checking (tests/guest-progs/m11_imm.c): input contexts (imm32)
+# without an input method: the stored forms and fonts, in the A and the W form,
+# the INPUTCONTEXT that ImmLockIMC gives, the messages that a change sends,
+# what a destroyed context answers, and one context that four threads lock and
+# change. The rules are those of the native probe of D410 and D417. No golden:
+# no native run yet, and Wine was not run as the oracle.
+exe = m11_imm.exe
+since = M11
+oracle = no
+timeout-seconds = 60

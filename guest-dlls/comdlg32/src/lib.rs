@@ -24,18 +24,26 @@ mod color;
 mod com;
 mod file;
 mod font;
+mod handle;
 mod imports;
+mod items;
+mod modal;
+mod object;
 mod ofn;
 mod print;
 mod prop;
 mod ptr;
 mod text;
 mod tpl;
+mod window;
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
+use guest_common::com::IUnknown;
 use imports as k;
-use nt_types::Ptr;
+use nt_types::abi::Guid;
+use ptr::GuestPtr;
+use text::Text;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -125,10 +133,11 @@ guest_common::own_entry! {
 }
 
 /// `HRESULT DllGetClassObject(REFCLSID, REFIID, LPVOID *)`.
-pub extern "system" fn DllGetClassObject(clsid: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    let clsid = nt_types::wide(clsid);
-    let iid = nt_types::wide(iid);
-    let out = nt_types::wide(out);
+pub extern "system" fn DllGetClassObject(
+    clsid: GuestPtr<Guid>,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+) -> u32 {
     com::get_class_object(clsid, iid, out)
 }
 
@@ -147,25 +156,19 @@ pub extern "system" fn DllCanUnloadNow() -> u32 {
 /// name (Learn: an unknown result) is -1 (inferred). Nothing touches the
 /// common dialog error.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileTitleW(file: Ptr, buf: Ptr, size: u16) -> i16 {
-    let file = nt_types::wide(file);
-    let buf = nt_types::wide(buf);
-    let path = text::read(file);
-    let Some(title) = commdlg::name::file_title(&path) else { return -1 };
-    if text::write(buf, usize::from(size), title) { 0 } else { (title.len() + 1).min(i16::MAX as usize) as i16 }
+pub extern "system" fn GetFileTitleW(file: GuestPtr<u16>, buf: GuestPtr<u16>, size: u16) -> i16 {
+    file_title(Text::W(file), Text::W(buf), size)
 }
 
 /// `short GetFileTitleA(LPCSTR lpszFile, LPSTR Buf, WORD cchSize)`: the W
 /// form's title in the ANSI code page, sizes in bytes.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileTitleA(file: Ptr, buf: Ptr, size: u16) -> i16 {
-    let file = nt_types::wide(file);
-    let buf = nt_types::wide(buf);
-    let path = text::read_a(file);
+pub extern "system" fn GetFileTitleA(file: GuestPtr<u8>, buf: GuestPtr<u8>, size: u16) -> i16 {
+    file_title(Text::A(file), Text::A(buf), size)
+}
+
+fn file_title(file: Text, buf: Text, size: u16) -> i16 {
+    let path = file.read();
     let Some(title) = commdlg::name::file_title(&path) else { return -1 };
-    if text::write_a(buf, usize::from(size), title) {
-        0
-    } else {
-        (text::to_a(title).len() + 1).min(i16::MAX as usize) as i16
-    }
+    if buf.write(usize::from(size), title) { 0 } else { buf.needed(title).min(i16::MAX as usize) as i16 }
 }

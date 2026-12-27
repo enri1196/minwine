@@ -73,9 +73,9 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | faultrep.dll | 11 | 0 | 0 | 1 | 0 | 10 | 0 | 0.0% |
 | gdi32.dll | 971 | 185 | 0 | 160 | 17 | 609 | 0 | 19.1% |
 | gdiplus.dll | 630 | 0 | 0 | 40 | 0 | 590 | 0 | 0.0% |
-| hid.dll | 44 | 20 | 0 | 6 | 0 | 18 | 0 | 45.5% |
+| hid.dll | 44 | 22 | 0 | 4 | 0 | 18 | 0 | 50.0% |
 | imagehlp.dll | 148 | 0 | 0 | 3 | 0 | 145 | 0 | 0.0% |
-| imm32.dll | 137 | 19 | 8 | 14 | 0 | 96 | 0 | 13.9% |
+| imm32.dll | 137 | 24 | 3 | 14 | 0 | 96 | 0 | 17.5% |
 | iphlpapi.dll | 348 | 2 | 0 | 8 | 1 | 337 | 0 | 0.6% |
 | mf.dll | 91 | 0 | 0 | 0 | 0 | 91 | 0 | 0.0% |
 | mfplat.dll | 241 | 5 | 1 | 8 | 0 | 227 | 0 | 2.1% |
@@ -96,7 +96,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | powrprof.dll | 141 | 0 | 0 | 1 | 0 | 140 | 0 | 0.0% |
 | psapi.dll | 27 | 3 | 0 | 16 | 8 | 0 | 0 | 11.1% |
 | riched20.dll | 9 | 0 | 0 | 1 | 0 | 8 | 8 | 0.0% |
-| rpcrt4.dll | 572 | 26 | 0 | 15 | 0 | 531 | 531 | 4.5% |
+| rpcrt4.dll | 572 | 28 | 0 | 13 | 0 | 531 | 531 | 4.9% |
 | secur32.dll | 106 | 0 | 0 | 4 | 0 | 102 | 0 | 0.0% |
 | sensapi.dll | 3 | 2 | 0 | 1 | 0 | 0 | 0 | 66.7% |
 | setupapi.dll | 759 | 1 | 0 | 20 | 1 | 737 | 0 | 0.1% |
@@ -106,7 +106,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | shlwapi.dll | 457 | 179 | 0 | 170 | 1 | 107 | 0 | 39.2% |
 | tbs.dll | 22 | 1 | 0 | 4 | 0 | 17 | 0 | 4.5% |
 | uiautomationcore.dll | 99 | 1 | 0 | 3 | 1 | 94 | 0 | 1.0% |
-| user32.dll | 981 | 357 | 85 | 315 | 0 | 224 | 0 | 36.4% |
+| user32.dll | 981 | 359 | 83 | 315 | 0 | 224 | 0 | 36.6% |
 | userenv.dll | 75 | 0 | 0 | 1 | 0 | 74 | 0 | 0.0% |
 | usp10.dll | 44 | 0 | 0 | 7 | 0 | 37 | 0 | 0.0% |
 | uxtheme.dll | 82 | 56 | 1 | 2 | 0 | 23 | 0 | 68.3% |
@@ -128,17 +128,17 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14692 | 2644 | 160 | 2229 | 120 | 9539 | 666 | 18.0% |
+| **total** | 14692 | 2655 | 153 | 2225 | 120 | 9539 | 666 | 18.1% |
 
 ### Later tier by target milestone
 
 | target | planned | tested | implemented | partial | stub | missing |
 |---|---:|---:|---:|---:|---:|---:|
 | M8 | 165 | 129 | 6 | 30 | 0 | 0 |
-| M9 | 1337 | 336 | 107 | 894 | 0 | 0 |
+| M9 | 1337 | 343 | 100 | 894 | 0 | 0 |
 | M10 | 110 | 36 | 1 | 58 | 15 | 0 |
-| M11 | 3318 | 1804 | 23 | 945 | 80 | 466 |
-| later | 9090 | 339 | 23 | 302 | 25 | 8401 |
+| M11 | 3318 | 1806 | 23 | 943 | 80 | 466 |
+| later | 9090 | 341 | 23 | 300 | 25 | 8401 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 666 | 0 | 0 | 0 | 0 | 666 |
 

@@ -1,0 +1,11 @@
+# m11_trust_edges in a 32-bit process (D1362).
+exe = m11_wow64_trust_edges.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+input = root.cer root.cer
+input = valid.bin valid.exe
+input = tampered.bin tampered.exe
+input = stamped.bin stamped.exe
+profiles = no-display
+release-profiles = no-display

@@ -9,32 +9,45 @@
 //! - An engine callback: `kind` is `ENGINE_KIND` plus the
 //!   IXAudio2EngineCallback slot, `object` this DLL's engine object, `a`
 //!   the error of OnCriticalError; the program's engine callbacks are
-//!   walked here ([`crate::engine::engine_callbacks`]).
+//!   walked here ([`crate::engine::each_callback`]).
 
+use guest_common::com::IXAudio2VoiceCallback;
+use nt_types::Ptr;
 use nt_types::window::xaudio2 as sel;
 use xaudio2::slots::callback as cb;
 
-use crate::base::method;
-use crate::engine;
-use crate::ptr::{call1, call2, call3};
+use crate::engine::{self, Engine};
+use crate::ptr::GuestPtr;
 
-pub extern "system" fn thunk(kind: nt_types::Ptr, object: nt_types::Ptr, a: nt_types::Ptr, b: nt_types::Ptr) -> u64 {
-    let (kind, object, a, b) = (nt_types::wide(kind), nt_types::wide(object), nt_types::wide(a), nt_types::wide(b));
+/// `object` is an [`Engine`] or an [`IXAudio2VoiceCallback`], as `kind` says;
+/// `a` and `b` are the callback's arguments, a pointer or a number each.
+pub extern "system" fn thunk(kind: Ptr, object: GuestPtr<u8>, a: Ptr, b: Ptr) -> u64 {
+    let kind = nt_types::wide(kind);
     if kind >= sel::ENGINE_KIND {
-        engine::engine_callbacks(object, (kind - sel::ENGINE_KIND) as usize, a);
-        return 0;
+        engine_callback(object.cast(), (kind - sel::ENGINE_KIND) as usize, nt_types::wide(a) as u32);
+    } else {
+        voice_callback(object.cast(), kind as usize, a, b);
     }
-    let slot = kind as usize;
-    let f = method(object, slot);
-    match slot {
-        // OnVoiceProcessingPassStart(UINT32 BytesRequired).
-        cb::VOICE_PASS_START => call2(f, object, a & 0xFFFF_FFFF),
-        // OnBufferStart, OnBufferEnd, OnLoopEnd(void *pBufferContext).
-        cb::BUFFER_START | cb::BUFFER_END | cb::LOOP_END => call2(f, object, a),
-        // OnVoiceError(void *pBufferContext, HRESULT Error).
-        cb::VOICE_ERROR => call3(f, object, a, b & 0xFFFF_FFFF),
-        // OnVoiceProcessingPassEnd, OnStreamEnd.
-        _ => call1(f, object),
-    };
     0
+}
+
+fn engine_callback(engine: GuestPtr<Engine>, slot: usize, error: u32) {
+    engine::each_callback(engine, |callback| match slot {
+        cb::PASS_START => callback.on_processing_pass_start(),
+        cb::PASS_END => callback.on_processing_pass_end(),
+        _ => callback.on_critical_error(error),
+    });
+}
+
+fn voice_callback(callback: GuestPtr<IXAudio2VoiceCallback>, slot: usize, a: Ptr, b: Ptr) {
+    let context = GuestPtr::<u8>::new(nt_types::wide(a));
+    match slot {
+        cb::VOICE_PASS_START => callback.on_voice_processing_pass_start(nt_types::wide(a) as u32),
+        cb::VOICE_PASS_END => callback.on_voice_processing_pass_end(),
+        cb::STREAM_END => callback.on_stream_end(),
+        cb::BUFFER_START => callback.on_buffer_start(context),
+        cb::BUFFER_END => callback.on_buffer_end(context),
+        cb::LOOP_END => callback.on_loop_end(context),
+        _ => callback.on_voice_error(context, nt_types::wide(b) as u32),
+    }
 }

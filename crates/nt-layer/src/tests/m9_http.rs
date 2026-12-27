@@ -325,6 +325,37 @@ fn close_discards_a_queued_completion_and_a_short_drain_keeps_one() {
 }
 
 #[test]
+fn an_answer_not_taken_yet_keeps_the_request_busy() {
+    // D1352: an operation between another one's end and its answer was
+    // accepted, and the answer was lost.
+    let mut t = T::new("http-untaken");
+    let port = server("hello");
+    let ev = event(&mut t);
+    call(&mut t, 0, op::QUEUE, &ev.to_le_bytes(), 16);
+    let s = session(&mut t);
+    let (_, a) = request_tagged(&mut t, s, port, "/a", request_flags::ASYNC, 1);
+    call(&mut t, a, op::SEND, &SEND0, 16);
+    assert_eq!(drain(&mut t).1.operation, op::SEND);
+    call(&mut t, a, op::RECEIVE, &[], 16);
+    // Too short a drain leaves the RECEIVE's answer where it is.
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while {
+        call(&mut t, 0, op::DRAIN, &[], 20);
+        t.m.read_u32(RET).unwrap() <= 40
+    } {
+        assert!(std::time::Instant::now() < end, "no completion came");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let read = 100u32.to_le_bytes();
+    assert_eq!(outcome(&call(&mut t, a, op::READ, &read, 16).1).error, error::INCORRECT_HANDLE_STATE);
+    let (o, c, data) = drain(&mut t);
+    assert_eq!((o.error, c.operation), (0, op::RECEIVE));
+    assert_eq!(HeadersHeader::read_from(&data).unwrap().status, 200);
+    assert_eq!(outcome(&call(&mut t, a, op::READ, &read, 16).1), Outcome::ok(0));
+    assert_eq!(drain(&mut t).2, b"hello");
+}
+
+#[test]
 fn process_exit_ends_requests_in_flight() {
     // D751 item 5: the exit drops every request's future; nothing is left.
     let mut t = T::new("http-exit");

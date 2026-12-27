@@ -7,13 +7,14 @@
 use core::mem::size_of;
 
 use guest_common::field;
-use guest_common::ptr::{GuestPtr, addr_of};
+use nt_types::SPtr;
 use nt_types::abi::Win32FindDataW;
-use nt_types::{Ptr, SPtr};
 use shell::fileop::{self, Answer, Disk, Entry, Question};
 use shell::known::{self, PathBuf};
 
+use crate::handle::{Handle, Hwnd, Search};
 use crate::imports as k;
+use crate::ptr::{GuestPtr, start_of_mut};
 use crate::terminated;
 
 nt_types::abi_struct! {
@@ -22,12 +23,13 @@ nt_types::abi_struct! {
     /// `shellapi.h` packs it to 1 for x86 (30 bytes), so
     /// `fAnyOperationsAborted` is unaligned there: a byte array.
     #[repr(C)]
-    struct FileOp {
+    pub struct FileOp {
         hwnd: SPtr = 0 | 0,
         func: u32 = 8 | 4,
         pad: [u8; nt_types::pick(4, 0)] = 12 | 8,
-        from: Ptr = 16 | 8,
-        to: Ptr = 24 | 12,
+        /// The two lists: UTF-16 in the `W` structure, ANSI in the `A` one.
+        from: GuestPtr<u8> = 16 | 8,
+        to: GuestPtr<u8> = 24 | 12,
         flags: u16 = 32 | 16,
         pad2: [u8; nt_types::pick(2, 0)] = 34 | 18,
         aborted: [u8; 4] = 36 | 18,
@@ -37,7 +39,6 @@ nt_types::abi_struct! {
 const _: () = assert!(size_of::<FileOp>() == nt_types::pick(56, 24));
 
 const INVALID_FILE_ATTRIBUTES: u32 = u32::MAX;
-const INVALID_HANDLE_VALUE: u64 = u64::MAX;
 const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
 const ERROR_ALREADY_EXISTS: u32 = 183;
 const ERROR_ACCESS_DENIED: u32 = 5;
@@ -52,31 +53,41 @@ const IDNO: i32 = 7;
 
 /// The prefix's files, and the caller's two lists of names.
 struct Prefix {
-    hwnd: u64,
-    from: u64,
-    to: u64,
-    wide: bool,
+    owner: Hwnd,
+    from: Names,
+    to: Names,
+}
+
+/// A double-NUL-terminated list of names, or a NULL one.
+#[derive(Clone, Copy)]
+enum Names {
+    Wide(GuestPtr<u16>),
+    Ansi(GuestPtr<u8>),
 }
 
 fn status(ok: u32) -> Result<(), u32> {
     if ok != 0 { Ok(()) } else { Err(k::GetLastError()) }
 }
 
-impl Prefix {
-    /// String `i` of the double-NUL-terminated `list` as a full path.
-    fn nth(&self, list: u64, i: usize, out: &mut PathBuf) -> Result<bool, u32> {
+impl Names {
+    fn is_null(self) -> bool {
+        match self {
+            Names::Wide(list) => list.is_null(),
+            Names::Ansi(list) => list.is_null(),
+        }
+    }
+
+    /// Name `i` as a full path; false past the last.
+    fn nth(self, i: usize, out: &mut PathBuf) -> Result<bool, u32> {
         out.clear();
-        if list == 0 {
+        let unit = |n: usize| match self {
+            Names::Wide(list) => list.add(n).read(),
+            Names::Ansi(list) => u16::from(list.add(n).read()),
+        };
+        if self.is_null() {
             return Ok(false);
         }
         let mut at = 0;
-        let unit = |n: usize| {
-            if self.wide {
-                GuestPtr::<u16>::new(list).add(n).read()
-            } else {
-                u16::from(GuestPtr::<u8>::new(list).add(n).read())
-            }
-        };
         for _ in 0..i {
             while unit(at) != 0 {
                 at += 1;
@@ -91,16 +102,17 @@ impl Prefix {
         }
         let cap = (known::PATH_UNITS - 1) as u32;
         let mut name = PathBuf::new();
-        let src = if self.wide {
-            GuestPtr::<u16>::new(list).add(at).addr()
-        } else {
-            let src = GuestPtr::<u8>::new(list).add(at).addr();
-            if k::MultiByteToWideChar(0, 0, src, -1, addr_of(&mut name.u), cap as i32) <= 0 {
-                return Err(ERROR_FILENAME_EXCED_RANGE);
+        let src = match self {
+            Names::Wide(list) => list.add(at),
+            Names::Ansi(list) => {
+                let to = start_of_mut(&mut name.u);
+                if k::MultiByteToWideChar(0, 0, list.add(at), -1, to, cap as i32) <= 0 {
+                    return Err(ERROR_FILENAME_EXCED_RANGE);
+                }
+                to
             }
-            addr_of(&mut name.u)
         };
-        let n = k::GetFullPathNameW(src, cap, addr_of(&mut out.u), 0);
+        let n = k::GetFullPathNameW(src, cap, start_of_mut(&mut out.u), GuestPtr::null());
         if n == 0 || n >= cap {
             return Err(ERROR_FILENAME_EXCED_RANGE);
         }
@@ -116,11 +128,11 @@ fn entry(d: &Win32FindDataW, e: &mut Entry) {
 
 impl Disk for Prefix {
     fn source(&mut self, i: usize, out: &mut PathBuf) -> Result<bool, u32> {
-        self.nth(self.from, i, out)
+        self.from.nth(i, out)
     }
 
     fn target(&mut self, i: usize, out: &mut PathBuf) -> Result<bool, u32> {
-        self.nth(self.to, i, out)
+        self.to.nth(i, out)
     }
 
     fn attributes(&mut self, path: &mut PathBuf) -> Option<u32> {
@@ -129,25 +141,28 @@ impl Disk for Prefix {
 
     fn find_first(&mut self, pattern: &mut PathBuf, e: &mut Entry) -> Option<u64> {
         let mut d = Win32FindDataW::default();
-        let h = k::FindFirstFileW(terminated(pattern), addr_of(&mut d));
+        let search = Search::first(terminated(pattern), &mut d);
         entry(&d, e);
-        (h != INVALID_HANDLE_VALUE).then_some(h)
+        search.map(|s| s.into_raw().wide())
     }
 
     fn find_next(&mut self, find: u64, e: &mut Entry) -> bool {
         let mut d = Win32FindDataW::default();
-        let ok = k::FindNextFileW(find, addr_of(&mut d)) != 0;
+        let search = Search::from_raw(Handle::from_wide(find));
+        let ok = search.next(&mut d);
+        // `shell::fileop` closes it with `find_close`.
+        search.into_raw();
         entry(&d, e);
         ok
     }
 
     fn find_close(&mut self, find: u64) {
-        k::FindClose(find);
+        drop(Search::from_raw(Handle::from_wide(find)));
     }
 
     fn mkdir(&mut self, path: &mut PathBuf) -> Result<(), u32> {
         // Missing parents too, as the target of a copy may be.
-        let r = crate::mkdir::make_all(path, 0);
+        let r = crate::mkdir::make_all(path, GuestPtr::null());
         if r == ERROR_ALREADY_EXISTS && self.attributes(path).is_some_and(|a| a & fileop::ATTR_DIRECTORY != 0) {
             return Ok(());
         }
@@ -189,7 +204,7 @@ impl Disk for Prefix {
         // A path too long for the box is cut, never the question.
         let _ = text.push_str(head) && path.units().iter().all(|&c| text.push(c));
         let mut caption = crate::z(caption);
-        let owner = if k::IsWindow(self.hwnd) != 0 { self.hwnd } else { 0 };
+        let owner = if k::IsWindow(self.owner) != 0 { self.owner } else { Hwnd::from_wide(0) };
         // Without a display there is no box, and nobody said yes.
         match k::MessageBoxW(owner, terminated(&mut text), caption.ptr(), kind | MB_ICONWARNING) {
             IDYES => Answer::Yes,
@@ -199,13 +214,12 @@ impl Disk for Prefix {
     }
 }
 
-fn operate(op: Ptr, wide: bool) -> i32 {
-    let op = GuestPtr::<FileOp>::new(nt_types::wide(op));
+/// The operation `op`, whose two lists are what `names` takes them for.
+fn operate(op: GuestPtr<FileOp>, names: fn(GuestPtr<u8>) -> Names) -> i32 {
     let mut disk = Prefix {
-        hwnd: nt_types::wide_s(field!(op, FileOp.hwnd).read()),
-        from: nt_types::wide(field!(op, FileOp.from).read()),
-        to: nt_types::wide(field!(op, FileOp.to).read()),
-        wide,
+        owner: Hwnd::new(field!(op, FileOp.hwnd).read()),
+        from: names(field!(op, FileOp.from).read()),
+        to: names(field!(op, FileOp.to).read()),
     };
     let r = fileop::run(&mut disk, field!(op, FileOp.func).read(), field!(op, FileOp.flags).read());
     field!(op, FileOp.aborted).write(u32::from(r.aborted).to_le_bytes());
@@ -215,13 +229,13 @@ fn operate(op: Ptr, wide: bool) -> i32 {
 /// `int SHFileOperationW(LPSHFILEOPSTRUCTW lpFileOp)`: 0, or a `DE_` code
 /// or Win32 error.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHFileOperationW(op: Ptr) -> i32 {
-    operate(op, true)
+pub extern "system" fn SHFileOperationW(op: GuestPtr<FileOp>) -> i32 {
+    operate(op, |list| Names::Wide(list.cast()))
 }
 
 /// `int SHFileOperationA(LPSHFILEOPSTRUCTA lpFileOp)`: as `W`, the lists in
 /// the process code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHFileOperationA(op: Ptr) -> i32 {
-    operate(op, false)
+pub extern "system" fn SHFileOperationA(op: GuestPtr<FileOp>) -> i32 {
+    operate(op, Names::Ansi)
 }

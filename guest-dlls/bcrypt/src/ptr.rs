@@ -1,7 +1,8 @@
 //! bcrypt.dll's guest-memory boundary (D581 item 1, D586 item 6):
 //! guest_common's helpers, the copies in and out of the program's memory
-//! (D688 rule 7), the states inside an object buffer, and the only `unsafe`
-//! of bcrypt.dll. The Rust allocator (D623) is guest-common's `SecretHeap`
+//! (D688 rule 7), the states inside an object buffer, the calls into a
+//! third-party provider, and the only `unsafe` of bcrypt.dll. A buffer and
+//! its length, as the program gives them, are one [`GuestSlice`] (D1341). The Rust allocator (D623) is guest-common's `SecretHeap`
 //! (D682 item 2), so a `Vec` here is wiped before it is freed.
 //!
 //! A hash object's state is a value of one of `crates/cng`'s state types
@@ -21,56 +22,119 @@ use alloc::vec::Vec;
 use cng::status::INVALID_PARAMETER;
 use cng::status::NO_MEMORY;
 
-fn check<T>(addr: u64, end: u64) {
-    let fits = addr.checked_add(core::mem::size_of::<T>() as u64).is_some_and(|e| e <= end);
+use crate::handle::{HBcryptAlg, HBcryptHash, HBcryptKey, HBcryptObject, HBcryptSecret, HProvider, HandleValue};
+
+// SAFETY: a `#[repr(transparent)]` `Ptr`: no padding, and any bits are a value.
+unsafe impl Pod for HBcryptAlg {}
+// SAFETY: as above.
+unsafe impl Pod for HBcryptHash {}
+// SAFETY: as above.
+unsafe impl Pod for HBcryptKey {}
+// SAFETY: as above.
+unsafe impl Pod for HBcryptSecret {}
+// SAFETY: as above.
+unsafe impl Pod for HProvider {}
+
+/// `cb` bytes at `at`, as a call gives them.
+pub fn buffer(at: GuestPtr<u8>, cb: u32) -> GuestSlice<u8> {
+    GuestSlice::new(at, cb as usize)
+}
+
+/// No buffer: NULL and 0.
+pub fn no_buffer() -> GuestSlice<u8> {
+    GuestSlice::new(GuestPtr::null(), 0)
+}
+
+/// The length of a call's buffer, as the call gave it.
+pub fn cb(b: GuestSlice<u8>) -> u32 {
+    b.len() as u32
+}
+
+/// The address of `s`, for a function that only reads it.
+pub fn start_of<T>(s: &[T]) -> GuestPtr<T> {
+    GuestPtr::new(s.as_ptr() as u64)
+}
+
+/// `b`, for a function that takes guest memory.
+pub fn slice_of(b: &[u8]) -> GuestSlice<u8> {
+    GuestSlice::new(start_of(b), b.len())
+}
+
+/// The address of `s`, for a function that fills it in.
+pub fn start_of_mut<T>(s: &mut [T]) -> GuestPtr<T> {
+    GuestPtr::new(s.as_mut_ptr() as u64)
+}
+
+/// `b`, for a function that fills in guest memory.
+pub fn slice_of_mut(b: &mut [u8]) -> GuestSlice<u8> {
+    let n = b.len();
+    GuestSlice::new(start_of_mut(b), n)
+}
+
+/// The pointer in a structure's field, to what the structure says it is.
+pub fn read_pointer<T>(field: GuestPtr<nt_types::Ptr>) -> GuestPtr<T> {
+    field.cast::<GuestPtr<T>>().read()
+}
+
+/// The bytes of `src` at `dst`, which may overlap it.
+pub fn move_bytes(dst: GuestPtr<u8>, src: GuestSlice<u8>) {
+    copy(dst.addr(), src.ptr().addr(), src.len() as u64);
+}
+
+fn check<T>(at: GuestPtr<T>, end: GuestPtr<u8>) {
+    let addr = at.addr();
+    let fits = addr.checked_add(core::mem::size_of::<T>() as u64).is_some_and(|e| e <= end.addr());
     if !addr.is_multiple_of(core::mem::align_of::<T>() as u64) || !fits {
         guest_common::rt::fail_fast(nt_types::NtStatus::INTERNAL_ERROR);
     }
 }
 
-/// Write `v` at `addr` (aligned for `T`, ending before `end`) without
-/// reading or dropping what was there.
-pub fn init<T>(addr: u64, end: u64, v: T) {
-    check::<T>(addr, end);
-    // SAFETY: guest-pointer contract; `addr` is aligned and in the object's
+/// Write what `make` makes at `at` (aligned for `T`, ending before `end`)
+/// without reading or dropping what was there. `make` runs here, in a
+/// function of its own, so that the value is built in place: a state holds
+/// key material, and no copy of it stays behind on the stack.
+#[inline(never)]
+pub fn init<T>(at: GuestPtr<T>, end: GuestPtr<u8>, make: impl FnOnce() -> T) {
+    check(at, end);
+    // SAFETY: guest-pointer contract; `at` is aligned and in the object's
     // buffer (checked above), which this call owns while it builds the
     // object (its tag is written only afterwards).
-    unsafe { core::ptr::write(addr as *mut T, v) }
+    unsafe { core::ptr::write(at.addr() as *mut T, make()) }
 }
 
-/// Run `f` on a copy of the `T` that [`init`] wrote at `addr`, then store
+/// Run `f` on a copy of the `T` that [`init`] wrote at `at`, then store
 /// the copy back; the copy on the stack is wiped after (D586 item 1). The
 /// caller holds the object's busy word (D581 item 8), so no other copy of
 /// the state is taken or stored meanwhile.
-pub fn with_state<T, R>(addr: u64, end: u64, f: impl FnOnce(&mut T) -> R) -> R {
-    check::<T>(addr, end);
+pub fn with_state<T, R>(at: GuestPtr<T>, end: GuestPtr<u8>, f: impl FnOnce(&mut T) -> R) -> R {
+    check(at, end);
     let mut copy = core::mem::MaybeUninit::<T>::uninit();
-    // SAFETY: guest-pointer contract; `addr` is aligned, in the object's
+    // SAFETY: guest-pointer contract; `at` is aligned, in the object's
     // buffer, and holds a `T` written by `init` (the object's tag and kind
     // were checked by the caller). The bitwise copy moves the value out and
     // the copy back moves it in again, so it is never dropped twice and no
     // reference over the object is formed; the busy word makes the two
     // copies the only accesses to the state meanwhile.
     let r = unsafe {
-        core::ptr::copy_nonoverlapping(addr as *const T, copy.as_mut_ptr(), 1);
+        core::ptr::copy_nonoverlapping(at.addr() as *const T, copy.as_mut_ptr(), 1);
         let r = f(copy.assume_init_mut());
-        core::ptr::copy_nonoverlapping(copy.as_ptr(), addr as *mut T, 1);
+        core::ptr::copy_nonoverlapping(copy.as_ptr(), at.addr() as *mut T, 1);
         r
     };
     GuestSlice::new(GuestPtr::<u8>::new(copy.as_mut_ptr() as u64), core::mem::size_of::<T>()).wipe();
     r
 }
 
-/// `len` bytes of the program's memory at `addr` copied into a `Vec`
+/// The bytes of the program's memory at `src` copied into a `Vec`
 /// (copy-in, D688 rule 7): touched first, so a fault there allocates
 /// nothing (D593); `STATUS_NO_MEMORY` if the heap refuses. A length of 0
 /// touches nothing.
-pub fn copy_in(addr: u64, len: usize) -> Result<Vec<u8>, u32> {
-    probe_read(addr, len as u64);
+pub fn copy_in(src: GuestSlice<u8>) -> Result<Vec<u8>, u32> {
+    probe_read(src);
     let mut v = Vec::new();
-    v.try_reserve_exact(len).map_err(|_| NO_MEMORY)?;
-    v.resize(len, 0);
-    GuestSlice::new(GuestPtr::<u8>::new(addr), len).read_into(&mut v);
+    v.try_reserve_exact(src.len()).map_err(|_| NO_MEMORY)?;
+    v.resize(src.len(), 0);
+    src.read_into(&mut v);
     Ok(v)
 }
 
@@ -78,7 +142,7 @@ pub fn copy_in(addr: u64, len: usize) -> Result<Vec<u8>, u32> {
 /// copied to `dst` (copy-out, D688 rule 7): a short one on the stack, a
 /// longer one in the heap (`STATUS_NO_MEMORY` if it refuses). The buffer
 /// is wiped after (D586 item 1): it may hold a derived key.
-pub fn copy_out<R>(dst: u64, len: usize, f: impl FnOnce(&mut [u8]) -> R) -> Result<R, u32> {
+pub fn copy_out<R>(dst: GuestPtr<u8>, len: usize, f: impl FnOnce(&mut [u8]) -> R) -> Result<R, u32> {
     let mut small = [0u8; 256];
     let mut large = Vec::new();
     let buf = if len <= small.len() {
@@ -89,20 +153,20 @@ pub fn copy_out<R>(dst: u64, len: usize, f: impl FnOnce(&mut [u8]) -> R) -> Resu
         &mut large[..]
     };
     let r = f(buf);
-    write_bytes(GuestPtr::new(dst), buf);
+    write_bytes(dst, buf);
     cng::hash::wipe(&mut small);
     Ok(r)
 }
 
-/// `len` bytes of the program's output buffer at `output`, handed to `f`,
+/// The bytes of the program's output buffer at `output`, handed to `f`,
 /// which transforms them in place: bcrypt.dll's five bulk cipher and AEAD
 /// paths only, D688 rule 7's first named hot path (`key.rs`: the XTS run,
 /// the unpadding run, the block cipher run, GCM and CCM in `auth_run`,
 /// ChaCha20-Poly1305 encryption). A copy would double the memory traffic
 /// and need a buffer as large as the data.
-pub fn in_place<R>(output: u64, len: usize, f: impl FnOnce(&mut [u8]) -> R) -> R {
+pub fn in_place<R>(output: GuestSlice<u8>, f: impl FnOnce(&mut [u8]) -> R) -> R {
     // SAFETY: D688 rule 7's documented view for these five paths. `output`
-    // is the program's `pbOutput` of at least `len` bytes, which each
+    // is in the program's `pbOutput`, and of its length at most, which each
     // caller has touched for writing (`probe_write`) and filled from the
     // input before this call: the program hands that buffer to the
     // `BCryptEncrypt`/`BCryptDecrypt` call, which owns it until it returns,
@@ -111,19 +175,19 @@ pub fn in_place<R>(output: u64, len: usize, f: impl FnOnce(&mut [u8]) -> R) -> R
     // out of the DLL and nothing writes the bytes through a `GuestPtr`
     // meanwhile. Bytes need no alignment; a length of 0 forms no view of
     // the address.
-    let data = unsafe { GuestSlice::new(GuestPtr::<u8>::new(output), len).as_mut_unchecked() };
+    let data = unsafe { output.as_mut_unchecked() };
     f(data)
 }
 
 /// The page size the probes step by.
 const PAGE: u64 = 0x1000;
 
-/// Touch one byte of every page of `len` bytes at `addr` (`f` reads or
-/// rewrites it), the last byte included, so a range that faults does so
+/// Touch one byte of every page of `range` (`f` reads or rewrites it), the last byte included, so a range that faults does so
 /// before bcrypt.dll allocates anything (D593: a fault then unwinds past
 /// nothing to free). A NULL range with a length raises the access
 /// violation without dereferencing NULL.
-fn probe(addr: u64, len: u64, f: impl Fn(u64)) {
+fn probe(range: GuestSlice<u8>, f: impl Fn(u64)) {
+    let (addr, len) = (range.ptr().addr(), range.len() as u64);
     if len == 0 {
         return;
     }
@@ -145,26 +209,75 @@ fn probe(addr: u64, len: u64, f: impl Fn(u64)) {
 }
 
 /// [`probe`] for reading.
-pub fn probe_read(addr: u64, len: u64) {
-    probe(addr, len, |a| {
+pub fn probe_read(range: GuestSlice<u8>) {
+    probe(range, |a| {
         read_u8(a);
     });
 }
 
 /// [`probe`] for writing: each touched byte is read and written back.
-pub fn probe_write(addr: u64, len: u64) {
-    probe(addr, len, |a| write_u8(a, read_u8(a)));
+pub fn probe_write(range: GuestSlice<u8>) {
+    probe(range, |a| write_u8(a, read_u8(a)));
 }
 
 // ------------------------------------------------------------ the router
 
-/// Call a provider's table entry or `Get*Interface` export at `f` (Task 39
-/// slice 3, D641) with the Win64 convention: every argument an integer or
-/// a guest pointer in a 64-bit slot (a `ULONG` is passed zero-extended, as
-/// the callee reads its low half), the NTSTATUS in EAX. Ten arguments at
-/// most (`Encrypt`/`Decrypt`).
+/// A function in a third-party provider's image: an entry of its table, or
+/// its `Get*Interface` export.
+#[derive(Clone, Copy)]
+pub struct Entry(u64);
+
+impl Entry {
+    /// The function at `at`, which the image's table or export directory gave.
+    pub fn new(at: u64) -> Entry {
+        Entry(at)
+    }
+
+    pub fn addr(self) -> u64 {
+        self.0
+    }
+}
+
+/// One argument of a provider's entry, as its slot holds it: a pointer or a
+/// handle, or a `ULONG` zero-extended, as the callee reads its low half.
+pub trait Slot {
+    fn slot(self) -> u64;
+}
+
+impl Slot for u32 {
+    fn slot(self) -> u64 {
+        u64::from(self)
+    }
+}
+
+impl<T> Slot for GuestPtr<T> {
+    fn slot(self) -> u64 {
+        self.addr()
+    }
+}
+
+macro_rules! handle_slots {
+    ($($h:ty)*) => { $(
+        impl Slot for $h {
+            fn slot(self) -> u64 {
+                HandleValue::wide(self)
+            }
+        }
+    )* };
+}
+handle_slots!(HBcryptObject HBcryptAlg HBcryptHash HBcryptKey HBcryptSecret HProvider);
+
+/// The arguments of a provider's entry, each in its slot.
+macro_rules! args {
+    ($($a:expr),* $(,)?) => { [$($crate::ptr::Slot::slot($a)),*] };
+}
+pub(crate) use args;
+
+/// Call a provider's `f` (Task 39 slice 3, D641) with the Win64 convention:
+/// `a` is [`args!`], ten at most (`Encrypt`/`Decrypt`), and the NTSTATUS
+/// comes in EAX.
 #[cfg(not(target_arch = "x86"))]
-pub fn call(f: u64, a: &[u64]) -> u32 {
+pub fn call(f: Entry, a: &[u64]) -> u32 {
     type Ten = extern "system" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u32;
     let mut x = [0u64; 10];
     let n = a.len().min(10);
@@ -174,18 +287,18 @@ pub fn call(f: u64, a: &[u64]) -> u32 {
     // router does. Passing unused trailing arguments as zeros is harmless
     // under the Win64 convention: the caller owns the argument slots and
     // the callee reads only its own.
-    GuestFn::<Ten>::new(f).call((x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9]))
+    GuestFn::<Ten>::new(f.0).call((x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9]))
 }
 
 /// [`call`] for x86: `stdcall`, whose callee removes its arguments, so `a`
 /// has exactly the prototype's (every one a 4-byte slot).
 #[cfg(target_arch = "x86")]
-pub fn call(f: u64, a: &[u64]) -> u32 {
+pub fn call(f: Entry, a: &[u64]) -> u32 {
     use nt_types::Ptr;
     macro_rules! by_count {
         ($($n:literal: [$($i:tt)*])*) => {
             match a.len() {
-                $( $n => GuestFn::<extern "system" fn($(by_count!(@ $i)),*) -> u32>::new(f)
+                $( $n => GuestFn::<extern "system" fn($(by_count!(@ $i)),*) -> u32>::new(f.0)
                     .call(($(nt_types::narrow(a[$i]),)*)), )*
                 _ => INVALID_PARAMETER,
             }

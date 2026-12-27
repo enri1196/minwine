@@ -38,29 +38,13 @@ pub use blob::{CapRef, Preparsed};
 
 pub mod layout;
 
-/// `HIDP_REPORT_TYPE`: `HidP_Input`, `HidP_Output`, `HidP_Feature`.
-pub const INPUT: u32 = 0;
-pub const OUTPUT: u32 = 1;
-pub const FEATURE: u32 = 2;
+mod types;
+pub use types::{LinkCollection, ReportType, Status, Usage, UsagePage};
 
-/// `HIDP_LINK_COLLECTION_UNSPECIFIED` and `HIDP_LINK_COLLECTION_ROOT`.
-pub const LINK_UNSPECIFIED: u16 = 0;
-pub const LINK_ROOT: u16 = 0xFFFF;
-
-/// `hidpi.h`'s statuses.
-pub mod status {
-    pub const SUCCESS: u32 = 0x0011_0000;
-    pub const NULL: u32 = 0x8011_0001;
-    pub const INVALID_PREPARSED_DATA: u32 = 0xC011_0001;
-    pub const INVALID_REPORT_TYPE: u32 = 0xC011_0002;
-    pub const INVALID_REPORT_LENGTH: u32 = 0xC011_0003;
-    pub const USAGE_NOT_FOUND: u32 = 0xC011_0004;
-    pub const VALUE_OUT_OF_RANGE: u32 = 0xC011_0005;
-    pub const BAD_LOG_PHY_VALUES: u32 = 0xC011_0006;
-    pub const BUFFER_TOO_SMALL: u32 = 0xC011_0007;
-    pub const INCOMPATIBLE_REPORT_ID: u32 = 0xC011_000A;
-    pub const REPORT_DOES_NOT_EXIST: u32 = 0xC011_0010;
-}
+/// [`ReportType`]'s values, for the parser's caps and lengths.
+pub const INPUT: u32 = ReportType::Input as u32;
+pub const OUTPUT: u32 = ReportType::Output as u32;
+pub const FEATURE: u32 = ReportType::Feature as u32;
 
 /// `sizeof(HIDP_CAPS)`, `sizeof(HIDP_BUTTON_CAPS)` (= `HIDP_VALUE_CAPS`'s)
 /// and `sizeof(HIDP_LINK_COLLECTION_NODE)` on x64 (`hidpi.h`, packed to 4).

@@ -9,13 +9,12 @@ pub use guest_common::ptr::*;
 
 use crate::imports::ProcessHeap;
 
-/// The `T` at `addr`, a value of comdlg32's own that its owner keeps alive
+/// The `T` at `p`, a value of comdlg32's own that its owner keeps alive
 /// while the reference is used:
 /// - a dialog's state that the function running the dialog keeps until
-///   the dialog has ended (a leaked box the dialog's window refers to, or
-///   a value on that function's stack that the dialog's host refers to),
-///   or a value on a function's stack that a callback it runs is given;
-/// - a COM object (`com.rs`) that a `handles::Table` owns, found live in
+///   the dialog has ended (a leaked box the dialog's window refers to), or a
+///   value on a function's stack that a callback it runs is given;
+/// - a COM object (`com.rs`) that a `handles::HandleTable` owns, found live in
 ///   it just before (D682 item 6). The table gives it up only at its last
 ///   `Release`, so a stale or forged `this` finds nothing instead.
 ///
@@ -23,8 +22,8 @@ use crate::imports::ProcessHeap;
 /// only through a `Cell`, an atomic or a `RefCell` inside it, a `RefCell`
 /// borrowed for no longer than a step that calls neither the program nor
 /// user32.
-pub fn leaked<'a, T>(addr: u64) -> &'a T {
-    // SAFETY: `addr` is the address of a live `T` that its owner keeps
+pub fn leaked<'a, T>(p: GuestPtr<T>) -> &'a T {
+    // SAFETY: `p` is the address of a live `T` that its owner keeps
     // (and does not move or mutate except through cells) while the
     // reference is used: a dialog's state until `DialogBoxIndirectParamW`
     // has returned, so no message reaches the dialog procedure any more (a
@@ -33,7 +32,7 @@ pub fn leaked<'a, T>(addr: u64) -> &'a T {
     // the program makes after its last call (a program that calls an
     // object on one thread while releasing it for the last time on another
     // breaks COM's own rules). Every reference made here is shared.
-    unsafe { &*(addr as *const T) }
+    unsafe { &*(p.addr() as *const T) }
 }
 
 /// The box [`leaked`]'s owner leaked with `Box::into_raw_with_allocator`,

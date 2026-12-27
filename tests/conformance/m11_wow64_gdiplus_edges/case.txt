@@ -1,0 +1,5 @@
+# m11_gdiplus_edges in a 32-bit process that takes addresses above 2 GB (D1356).
+exe = m11_wow64_gdiplus_edges.exe
+since = M11
+oracle = no
+timeout-seconds = 60

@@ -756,6 +756,12 @@ mod themes {
         // Left of and above the DC's origin too (D438).
         let before = Rect { l: -4, t: -2, r: 3, b: 9 };
         assert_eq!(animation_buffer(&args(Some(before), 0)).map(|b| (b.width, b.height)), Ok((7, 11)));
+        // As large as a size can say, and one more each way (D1357).
+        let wide = Rect { l: -1, t: 0, r: i32::MAX - 1, b: 9 };
+        assert_eq!(animation_buffer(&args(Some(wide), 0)).map(|b| b.width), Ok(i32::MAX));
+        for r in [Rect { l: -1, t: 0, r: i32::MAX, b: 9 }, Rect { l: 0, t: i32::MIN, r: 9, b: i32::MAX }] {
+            assert_eq!(animation_buffer(&args(Some(r), 0)), Err(Refusal::TooLarge));
+        }
         for (raw, f) in [(1, Format::Dib), (2, Format::TopDownDib), (3, Format::TopDownMonoDib)] {
             let a = AnimationArgs { format: raw, ..args(Some(R), 0) };
             assert_eq!(animation_buffer(&a).unwrap().format, f);

@@ -14,21 +14,21 @@
 //! the dialog's own work, with the `CHOOSECOLOR`); `COLOROKSTRING` and
 //! `SETRGBSTRING` work.
 
-use core::cell::RefCell;
-
 use commdlg::color::{self as cm, HLSMAX};
 use commdlg::err;
 use guest_common::field;
-use nt_types::abi::{ChooseColorW, DrawItemStruct, Rect};
+use guest_common::message::{LParam, WParam};
+use nt_types::Ptr;
+use nt_types::abi::{ChooseColorW, DrawItemStruct, Point, Rect};
 
-use crate::file::{IDCANCEL, IDOK, PSH_HELP, WM_COMMAND, WM_INITDIALOG, WM_NCDESTROY};
-use crate::imports::{self as k, ProcessHeap};
-use crate::prop;
-use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::file::{IDCANCEL, IDOK, PSH_HELP};
+use crate::handle::{Brush, HDc, Hwnd};
+use crate::imports as k;
+use crate::modal::{self, DlgProc, End, Message, Modal, Running, WM_COMMAND, WM_DRAWITEM};
+use crate::ptr::{GuestPtr, GuestSlice};
 use crate::text;
 use crate::tpl::{self, Tpl};
-use nt_types::Ptr;
-use nt_types::SPtr;
+use crate::window::registered;
 
 const CC_RGBINIT: u32 = 0x1;
 const CC_FULLOPEN: u32 = 0x2;
@@ -55,7 +55,6 @@ const COLOR_MIX: u16 = 719;
 const BASIC_BASE: u16 = 0x1000;
 const CUSTOM_BASE: u16 = 0x1100;
 
-const WM_DRAWITEM: u32 = 0x2B;
 const EN_CHANGE: u16 = 0x300;
 const STN_CLICKED: u16 = 0;
 const BN_CLICKED: u16 = 0;
@@ -70,12 +69,11 @@ const ODS_FOCUS: u32 = 0x10;
 const COLOR_BTNFACE: i32 = 15;
 const SWP_NOMOVE_NOZORDER: u32 = 0x2 | 0x4;
 
-/// The dialog's state, in a `RefCell` kept in a window property of the
-/// dialog ([`prop`]).
-struct Cc {
-    /// The program's `CHOOSECOLOR`.
-    cc: u64,
-    hook: u64,
+/// The dialog's state.
+struct Colors {
+    /// The program's structure.
+    cc: GuestPtr<ChooseColorW>,
+    hook: Option<DlgProc>,
     flags: u32,
     color: u32,
     custom: [u32; 16],
@@ -93,21 +91,19 @@ struct Cc {
     msg_setrgb: u32,
 }
 
-type St = RefCell<Cc>;
+type Colouring<'a> = Running<'a, Colors>;
 
 /// `BOOL ChooseColorW(LPCHOOSECOLORW)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ChooseColorW(p: Ptr) -> u32 {
-    let p = nt_types::wide(p);
-    run(p)
+pub extern "system" fn ChooseColorW(cc: GuestPtr<ChooseColorW>) -> u32 {
+    run(cc)
 }
 
 /// `BOOL ChooseColorA(LPCHOOSECOLORA)`: the same layout; no string is
 /// read.
 #[unsafe(no_mangle)]
-pub extern "system" fn ChooseColorA(p: Ptr) -> u32 {
-    let p = nt_types::wide(p);
-    run(p)
+pub extern "system" fn ChooseColorA(cc: GuestPtr<ChooseColorW>) -> u32 {
+    run(cc)
 }
 
 fn fail(e: u32) -> u32 {
@@ -115,16 +111,10 @@ fn fail(e: u32) -> u32 {
     0
 }
 
-fn register(s: &str) -> u32 {
-    let z = text::z(&text::lit(s));
-    k::RegisterWindowMessageW(text::addr(&z))
-}
-
-fn run(p: u64) -> u32 {
-    if p == 0 {
+fn run(c: GuestPtr<ChooseColorW>) -> u32 {
+    if c.is_null() {
         return fail(err::CDERR_INITIALIZATION);
     }
-    let c = GuestPtr::<ChooseColorW>::new(p);
     if field!(c, ChooseColorW.struct_size).read() != core::mem::size_of::<ChooseColorW>() as u32 {
         return fail(err::CDERR_STRUCTSIZE);
     }
@@ -133,8 +123,8 @@ fn run(p: u64) -> u32 {
         crate::not_built(0x200, b"ChooseColor: CC_ENABLETEMPLATE(HANDLE)");
         return fail(err::CDERR_INITIALIZATION);
     }
-    let cust = field!(c, ChooseColorW.cust_colors).read();
-    if cust == 0 {
+    let cust = GuestPtr::<u32>::new(nt_types::wide(field!(c, ChooseColorW.cust_colors).read()));
+    if cust.is_null() {
         // Windows faults on NULL before the hook's WM_INITDIALOG (D756,
         // observed: the fault reached the caller's handler, not a
         // callback's). Its dialog window exists by then and is left
@@ -145,12 +135,14 @@ fn run(p: u64) -> u32 {
         return fail(err::CDERR_INITIALIZATION);
     }
     let mut custom = [0u32; 16];
-    GuestSlice::<u32>::new(GuestPtr::new(nt_types::wide(cust)), 16).read_into(&mut custom);
+    let cust = GuestSlice::new(cust, custom.len());
+    cust.read_into(&mut custom);
     let color = if flags & CC_RGBINIT != 0 { field!(c, ChooseColorW.rgb_result).read() & 0xFF_FFFF } else { 0 };
     let hls = cm::rgb_to_hls(color);
-    let st = Cc {
-        cc: p,
-        hook: if flags & CC_ENABLEHOOK != 0 { nt_types::wide(field!(c, ChooseColorW.hook).read()) } else { 0 },
+    let hook = if flags & CC_ENABLEHOOK != 0 { DlgProc::given(field!(c, ChooseColorW.hook).read()) } else { None };
+    let st = Colors {
+        cc: c,
+        hook,
         flags,
         color,
         custom,
@@ -159,25 +151,20 @@ fn run(p: u64) -> u32 {
         chosen: cm::BASIC.iter().position(|&x| x == color),
         updating: false,
         full: flags & CC_FULLOPEN != 0 && flags & CC_PREVENTFULLOPEN == 0,
-        msg_ok: register("commdlg_ColorOK"),
-        msg_setrgb: register("commdlg_SetRGBColor"),
+        msg_ok: registered("commdlg_ColorOK"),
+        msg_setrgb: registered("commdlg_SetRGBColor"),
     };
     let tpl = build(flags);
-    let owner = field!(c, ChooseColorW.owner).read();
-    let b = alloc::boxed::Box::new_in(RefCell::new(st), ProcessHeap::new());
-    let (raw, heap) = alloc::boxed::Box::into_raw_with_allocator(b);
-    let proc_ = dialog_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
-    let r = k::DialogBoxIndirectParamW(0, tpl.addr(), nt_types::wide(owner), proc_ as usize as u64, raw as u64);
-    let st = ptr::unleak(raw, heap).into_inner();
-    match r {
-        -1 => fail(err::CDERR_DIALOGFAILURE),
-        1 => {
+    let owner = Hwnd::new(field!(c, ChooseColorW.owner).read());
+    match modal::run(&tpl, owner, st) {
+        (End::Failed, _) => fail(err::CDERR_DIALOGFAILURE),
+        (End::Accepted, st) => {
             field!(c, ChooseColorW.rgb_result).write(st.color);
-            GuestSlice::<u32>::new(GuestPtr::new(nt_types::wide(cust)), 16).copy_from(&st.custom);
+            cust.copy_from(&st.custom);
             crate::set_error(0);
             1
         }
-        _ => fail(0),
+        (End::Cancelled, _) => fail(0),
     }
 }
 
@@ -250,382 +237,317 @@ fn build(flags: u32) -> Tpl {
     t
 }
 
-extern "system" fn dialog_proc(h: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64 {
-    let h = nt_types::wide_s(h);
-    let wp = nt_types::wide(wp);
-    let lp = nt_types::wide_s(lp);
-    if msg == WM_INITDIALOG {
-        prop::set(h, lp);
+impl Modal for Colors {
+    fn message(dialog: Colouring, m: Message) -> Ptr {
+        let (hook, cc) = {
+            let s = dialog.state.borrow();
+            (s.hook, s.cc)
+        };
+        modal::hooked(dialog.window, m, hook, LParam::at(cc), || dialog.init(), || dialog.answer(m))
     }
-    let s = prop::get(h);
-    if s == 0 {
-        return 0;
-    }
-    let c = ptr::leaked::<St>(s);
-    let (hook, cc) = {
-        let b = c.borrow();
-        (b.hook, b.cc)
-    };
-    if msg == WM_NCDESTROY {
-        // The dialog's last message: the state is forgotten here, and
-        // freed once DialogBoxIndirectParamW has returned.
-        prop::remove(h);
-        return if hook != 0 { ptr::call4(hook, h, u64::from(msg), wp, lp) } else { 0 };
-    }
-    if msg == WM_INITDIALOG {
-        init(c, h);
-        if hook != 0 {
-            return ptr::call4(hook, h, u64::from(msg), wp, cc);
-        }
-        return 1;
-    }
-    if hook != 0 {
-        let r = ptr::call4(hook, h, u64::from(msg), wp, lp);
-        if r != 0 {
-            return r;
+}
+
+/// The controls that show the current colour.
+const PICTURES: [u16; 3] = [COLOR_CURRENT, COLOR_RAINBOW, COLOR_LUMSCROLL];
+
+impl Colouring<'_> {
+    fn init(self) {
+        let (color, full, chosen) = {
+            let s = self.state.borrow();
+            (s.color, s.full, s.chosen)
+        };
+        self.set_color(color, chosen);
+        if !full {
+            self.resize(CLOSED_W);
         }
     }
-    let setrgb = c.borrow().msg_setrgb;
-    match msg {
-        WM_COMMAND => {
-            command(c, h, wp as u16, (wp >> 16) as u16);
-            1
+
+    /// Whether the message is one the dialog handles.
+    fn answer(self, m: Message) -> bool {
+        let setrgb = self.state.borrow().msg_setrgb;
+        match m.id {
+            WM_COMMAND => self.command(m.wp.low(), m.wp.high()),
+            WM_DRAWITEM => self.draw(&m.lp.ptr::<DrawItemStruct>().read()),
+            id if id == setrgb && id != 0 => self.set_rgb(m.lp.wide() as u32 & 0xFF_FFFF),
+            _ => return false,
         }
-        WM_DRAWITEM => {
-            draw(c, h, lp);
-            1
-        }
-        m if m == setrgb && m != 0 => {
-            set_rgb(c, h, lp as u32 & 0xFF_FFFF);
-            1
-        }
-        _ => 0,
+        true
     }
-}
 
-/// `SETRGBSTRING`: a colour a basic or custom box holds is chosen; one no
-/// box holds is kept only in the open dialog (D757: Windows kept the first
-/// colour in the closed dialog, observed in runs 2 and 3; the open
-/// dialog's answer is inferred and observed).
-fn set_rgb(c: &St, h: u64, color: u32) {
-    let (box_at, full) = {
-        let b = c.borrow();
-        let at = cm::BASIC
-            .iter()
-            .position(|&x| x == color)
-            .or_else(|| b.custom.iter().position(|&x| x == color).map(|i| 48 + i));
-        (at, b.full)
-    };
-    if box_at.is_some() || full {
-        set_color(c, h, color, box_at);
-    }
-}
-
-fn item(h: u64, id: u16) -> u64 {
-    k::GetDlgItem(h, i32::from(id))
-}
-
-fn init(c: &St, h: u64) {
-    let (color, full, chosen) = {
-        let b = c.borrow();
-        (b.color, b.full, b.chosen)
-    };
-    set_color(c, h, color, chosen);
-    if !full {
-        resize(h, CLOSED_W);
-    }
-}
-
-/// Set the dialog's width to `w` dialog units.
-fn resize(h: u64, w: i16) {
-    let mut r = Rect { left: 0, top: 0, right: i32::from(w), bottom: i32::from(HEIGHT) };
-    let rp = GuestPtr::of(&mut r);
-    k::MapDialogRect(h, rp.addr());
-    let mut win = Rect::default();
-    let mut client = Rect::default();
-    k::GetWindowRect(h, GuestPtr::of(&mut win).addr());
-    k::GetClientRect(h, GuestPtr::of(&mut client).addr());
-    let (fw, fh) = ((win.right - win.left) - client.right, (win.bottom - win.top) - client.bottom);
-    let r = rp.read();
-    k::SetWindowPos(h, 0, 0, 0, r.right + fw, r.bottom + fh, SWP_NOMOVE_NOZORDER);
-}
-
-/// Make `color` current (its HLS from it, unless `hls` is given), and
-/// show it in the edits, the sample and the boxes.
-fn set_color_hls(c: &St, h: u64, color: u32, hls: (u16, u16, u16), chosen: Option<usize>) {
-    {
-        let mut b = c.borrow_mut();
-        b.color = color;
-        b.hls = hls;
-        b.chosen = chosen;
-        b.updating = true;
-    }
-    let (r, g, bl) = (color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF);
-    for (id, v) in [
-        (COLOR_HUE, u32::from(hls.0)),
-        (COLOR_SAT, u32::from(hls.2)),
-        (COLOR_LUM, u32::from(hls.1)),
-        (COLOR_RED, r),
-        (COLOR_GREEN, g),
-        (COLOR_BLUE, bl),
-    ] {
-        set_number(h, id, v);
-    }
-    c.borrow_mut().updating = false;
-    for id in [COLOR_CURRENT, COLOR_RAINBOW, COLOR_LUMSCROLL] {
-        k::InvalidateRect(item(h, id), 0, 1);
-    }
-    for i in 0..64u16 {
-        let id = if i < 48 { BASIC_BASE + i } else { CUSTOM_BASE + i - 48 };
-        k::InvalidateRect(item(h, id), 0, 1);
-    }
-}
-
-fn set_color(c: &St, h: u64, color: u32, chosen: Option<usize>) {
-    let hls = cm::rgb_to_hls(color);
-    set_color_hls(c, h, color, hls, chosen);
-}
-
-fn set_number(h: u64, id: u16, v: u32) {
-    let mut digits = [0u16; 12];
-    let mut n = 0;
-    let mut x = v;
-    loop {
-        digits[n] = u16::from(b'0') + (x % 10) as u16;
-        n += 1;
-        x /= 10;
-        if x == 0 {
-            break;
+    /// `SETRGBSTRING`: a colour a basic or custom box holds is chosen; one no
+    /// box holds is kept only in the open dialog (D757: Windows kept the first
+    /// colour in the closed dialog, observed in runs 2 and 3; the open
+    /// dialog's answer is inferred and observed).
+    fn set_rgb(self, color: u32) {
+        let (box_at, full) = {
+            let s = self.state.borrow();
+            let at = cm::BASIC
+                .iter()
+                .position(|&x| x == color)
+                .or_else(|| s.custom.iter().position(|&x| x == color).map(|i| 48 + i));
+            (at, s.full)
+        };
+        if box_at.is_some() || full {
+            self.set_color(color, box_at);
         }
     }
-    digits[..n].reverse();
-    text::set_window(item(h, id), &digits[..n]);
-}
 
-fn command(c: &St, h: u64, id: u16, code: u16) {
-    match (id, code) {
-        (IDOK, BN_CLICKED) => ok(c, h),
-        (IDCANCEL, BN_CLICKED) => {
-            k::EndDialog(h, 0);
+    /// Set the dialog's width to `w` dialog units.
+    fn resize(self, w: i16) {
+        let h = self.window.hwnd();
+        let mut r = Rect { left: 0, top: 0, right: i32::from(w), bottom: i32::from(HEIGHT) };
+        k::MapDialogRect(h, GuestPtr::of(&mut r));
+        let mut win = Rect::default();
+        let mut client = Rect::default();
+        k::GetWindowRect(h, GuestPtr::of(&mut win));
+        k::GetClientRect(h, GuestPtr::of(&mut client));
+        let (fw, fh) = ((win.right - win.left) - client.right, (win.bottom - win.top) - client.bottom);
+        k::SetWindowPos(h, Hwnd::NULL, 0, 0, r.right + fw, r.bottom + fh, SWP_NOMOVE_NOZORDER);
+    }
+
+    /// Make `color` current, with the HLS `hls`, and show it in the edits, the
+    /// sample and the boxes.
+    fn set_color_hls(self, color: u32, hls: (u16, u16, u16), chosen: Option<usize>) {
+        {
+            let mut s = self.state.borrow_mut();
+            s.color = color;
+            s.hls = hls;
+            s.chosen = chosen;
+            s.updating = true;
         }
-        (PSH_HELP, BN_CLICKED) => {
-            let (cc, owner) = {
-                let b = c.borrow();
-                (b.cc, field!(GuestPtr::<ChooseColorW>::new(b.cc), ChooseColorW.owner).read())
-            };
-            let m = register("commdlg_help");
-            if owner != 0 && m != 0 {
-                k::SendMessageW(nt_types::wide(owner), m, h, cc);
+        self.show_hls(hls);
+        self.show_rgb(color);
+        self.state.borrow_mut().updating = false;
+        self.redraw(PICTURES);
+        self.redraw((0..64u16).map(|i| if i < 48 { BASIC_BASE + i } else { CUSTOM_BASE + i - 48 }));
+    }
+
+    fn set_color(self, color: u32, chosen: Option<usize>) {
+        self.set_color_hls(color, cm::rgb_to_hls(color), chosen);
+    }
+
+    fn redraw(self, ids: impl IntoIterator<Item = u16>) {
+        ids.into_iter().for_each(|id| self.window.item(id).redraw());
+    }
+
+    fn show_hls(self, (hue, lum, sat): (u16, u16, u16)) {
+        self.set_number(COLOR_HUE, u32::from(hue));
+        self.set_number(COLOR_SAT, u32::from(sat));
+        self.set_number(COLOR_LUM, u32::from(lum));
+    }
+
+    fn show_rgb(self, rgb: u32) {
+        self.set_number(COLOR_RED, rgb & 0xFF);
+        self.set_number(COLOR_GREEN, (rgb >> 8) & 0xFF);
+        self.set_number(COLOR_BLUE, (rgb >> 16) & 0xFF);
+    }
+
+    fn set_number(self, id: u16, v: u32) {
+        let mut digits = [0u16; 12];
+        let mut n = 0;
+        let mut x = v;
+        loop {
+            digits[n] = u16::from(b'0') + (x % 10) as u16;
+            n += 1;
+            x /= 10;
+            if x == 0 {
+                break;
             }
         }
-        (COLOR_MIX, BN_CLICKED) => {
-            c.borrow_mut().full = true;
-            resize(h, OPEN_W);
-            k::EnableWindow(item(h, COLOR_MIX), 0);
-        }
-        (COLOR_ADD, BN_CLICKED) => {
-            let mut b = c.borrow_mut();
-            let at = b.next_custom;
-            b.custom[at] = b.color;
-            b.next_custom = (at + 1) % 16;
-            drop(b);
-            k::InvalidateRect(item(h, CUSTOM_BASE + at as u16), 0, 1);
-        }
-        (BASIC_BASE..=0x102F, BN_CLICKED) => {
-            let i = usize::from(id - BASIC_BASE);
-            set_color(c, h, cm::BASIC[i], Some(i));
-        }
-        (CUSTOM_BASE..=0x110F, BN_CLICKED) => {
-            let i = usize::from(id - CUSTOM_BASE);
-            let color = c.borrow().custom[i];
-            c.borrow_mut().next_custom = i;
-            set_color(c, h, color, Some(48 + i));
-        }
-        (COLOR_RAINBOW, STN_CLICKED) => {
-            let (x, y, w, hh) = click_in(h, COLOR_RAINBOW);
-            let (hue, sat) = cm::spectrum_at(x, y, w, hh);
-            let mut lum = c.borrow().hls.1;
-            // A black or white colour has no hue to show: the middle
-            // luminance (inferred).
-            if lum == 0 || i32::from(lum) == HLSMAX {
-                lum = (HLSMAX / 2) as u16;
+        digits[..n].reverse();
+        self.window.item(id).set_text(&digits[..n]);
+    }
+
+    fn command(self, id: u16, code: u16) {
+        match (id, code) {
+            (IDOK, BN_CLICKED) => self.ok(),
+            (IDCANCEL, BN_CLICKED) => self.window.end(false),
+            (PSH_HELP, BN_CLICKED) => {
+                let cc = self.state.borrow().cc;
+                self.window.ask_help(Hwnd::new(field!(cc, ChooseColorW.owner).read()), LParam::at(cc));
             }
-            set_color_hls(c, h, cm::hls_to_rgb(hue, lum, sat), (hue, lum, sat), None);
+            (COLOR_MIX, BN_CLICKED) => {
+                self.state.borrow_mut().full = true;
+                self.resize(OPEN_W);
+                self.window.item(COLOR_MIX).enable(false);
+            }
+            (COLOR_ADD, BN_CLICKED) => {
+                let at = {
+                    let mut s = self.state.borrow_mut();
+                    let at = s.next_custom;
+                    s.custom[at] = s.color;
+                    s.next_custom = (at + 1) % 16;
+                    at
+                };
+                self.redraw([CUSTOM_BASE + at as u16]);
+            }
+            (BASIC_BASE..=0x102F, BN_CLICKED) => {
+                let i = usize::from(id - BASIC_BASE);
+                self.set_color(cm::BASIC[i], Some(i));
+            }
+            (CUSTOM_BASE..=0x110F, BN_CLICKED) => {
+                let i = usize::from(id - CUSTOM_BASE);
+                let color = self.state.borrow().custom[i];
+                self.state.borrow_mut().next_custom = i;
+                self.set_color(color, Some(48 + i));
+            }
+            (COLOR_RAINBOW, STN_CLICKED) => {
+                let (x, y, w, h) = self.click_in(COLOR_RAINBOW);
+                let (hue, sat) = cm::spectrum_at(x, y, w, h);
+                let mut lum = self.state.borrow().hls.1;
+                // A black or white colour has no hue to show: the middle
+                // luminance (inferred).
+                if lum == 0 || i32::from(lum) == HLSMAX {
+                    lum = (HLSMAX / 2) as u16;
+                }
+                self.set_color_hls(cm::hls_to_rgb(hue, lum, sat), (hue, lum, sat), None);
+            }
+            (COLOR_LUMSCROLL, STN_CLICKED) => {
+                let (_, y, _, h) = self.click_in(COLOR_LUMSCROLL);
+                let (hue, _, sat) = self.state.borrow().hls;
+                let lum = cm::luminance_at(y, h);
+                self.set_color_hls(cm::hls_to_rgb(hue, lum, sat), (hue, lum, sat), None);
+            }
+            (COLOR_HUE..=COLOR_BLUE, EN_CHANGE) => self.edited(id),
+            _ => {}
         }
-        (COLOR_LUMSCROLL, STN_CLICKED) => {
-            let (_, y, _, hh) = click_in(h, COLOR_LUMSCROLL);
-            let (hue, _, sat) = c.borrow().hls;
-            let lum = cm::luminance_at(y, hh);
-            set_color_hls(c, h, cm::hls_to_rgb(hue, lum, sat), (hue, lum, sat), None);
+    }
+
+    /// Where the last click was in control `id`, and the control's size.
+    fn click_in(self, id: u16) -> (i32, i32, i32, i32) {
+        let w = self.window.item(id).hwnd();
+        let pos = k::GetMessagePos();
+        let mut pt = Point { x: i32::from(pos as i16), y: i32::from((pos >> 16) as i16) };
+        k::ScreenToClient(w, GuestPtr::of(&mut pt));
+        let mut r = Rect::default();
+        k::GetClientRect(w, GuestPtr::of(&mut r));
+        (pt.x, pt.y, r.right.max(1), r.bottom.max(1))
+    }
+
+    /// An edit changed: the colour from the HLS or the RGB edits.
+    fn edited(self, id: u16) {
+        if self.state.borrow().updating {
+            return;
         }
-        (COLOR_HUE..=COLOR_BLUE, EN_CHANGE) => edited(c, h, id),
-        _ => {}
+        let max = if id <= COLOR_LUM { HLSMAX as u32 } else { 255 };
+        let Some(v) = cm::parse_value(&self.window.item(id).text(), max) else { return };
+        let (color, hls) = {
+            let s = self.state.borrow();
+            (s.color, s.hls)
+        };
+        if id <= COLOR_LUM {
+            let (mut hue, mut lum, mut sat) = hls;
+            match id {
+                COLOR_HUE => hue = v.min(HLSMAX as u32 - 1) as u16,
+                COLOR_SAT => sat = v as u16,
+                _ => lum = v as u16,
+            }
+            let rgb = cm::hls_to_rgb(hue, lum, sat);
+            self.follow(rgb, (hue, lum, sat), || self.show_rgb(rgb));
+        } else {
+            let mut parts = [color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF];
+            parts[usize::from(id - COLOR_RED)] = v;
+            let rgb = cm::rgb(parts[0] as u8, parts[1] as u8, parts[2] as u8);
+            let hls = cm::rgb_to_hls(rgb);
+            self.follow(rgb, hls, || self.show_hls(hls));
+        }
     }
-}
 
-/// Where the last click was in control `id`, and the control's size.
-fn click_in(h: u64, id: u16) -> (i32, i32, i32, i32) {
-    let w = item(h, id);
-    let pos = k::GetMessagePos();
-    let mut pt = [i32::from(pos as i16), i32::from((pos >> 16) as i16)];
-    k::ScreenToClient(w, GuestPtr::of(&mut pt).addr());
-    let mut r = Rect::default();
-    k::GetClientRect(w, GuestPtr::of(&mut r).addr());
-    (pt[0], pt[1], r.right.max(1), r.bottom.max(1))
-}
-
-/// An edit changed: the colour from the HLS or the RGB edits.
-fn edited(c: &St, h: u64, id: u16) {
-    if c.borrow().updating {
-        return;
+    /// An edit made `color` current: `show` it in the other edits, and in the
+    /// pictures.
+    fn follow(self, color: u32, hls: (u16, u16, u16), show: impl FnOnce()) {
+        {
+            let mut s = self.state.borrow_mut();
+            s.color = color;
+            s.hls = hls;
+            s.chosen = None;
+            s.updating = true;
+        }
+        show();
+        self.state.borrow_mut().updating = false;
+        self.redraw(PICTURES);
     }
-    let read = |id: u16, max: u32| cm::parse_value(&text::window(item(h, id)), max);
-    let (Some(v), cur) = (read(id, if id <= COLOR_LUM { HLSMAX as u32 } else { 255 }), c.borrow().hls) else { return };
-    let color = c.borrow().color;
-    if id <= COLOR_LUM {
-        let (mut hue, mut lum, mut sat) = cur;
+
+    fn ok(self) {
+        let (cc, hook, msg_ok, color) = {
+            let mut s = self.state.borrow_mut();
+            if s.flags & CC_SOLIDCOLOR != 0 {
+                s.color = solid(s.color);
+            }
+            (s.cc, s.hook, s.msg_ok, s.color)
+        };
+        field!(cc, ChooseColorW.rgb_result).write(color);
+        if let Some(hook) = hook.filter(|_| msg_ok != 0) {
+            let refused = hook.call(self.window, Message { id: msg_ok, wp: WParam::ZERO, lp: LParam::at(cc) }) != 0;
+            if refused {
+                return;
+            }
+        }
+        self.window.end(true);
+    }
+
+    /// `WM_DRAWITEM` for a colour box, the spectrum, the bar or the sample.
+    fn draw(self, d: &DrawItemStruct) {
+        let id = d.ctl_id as u16;
+        let (dc, r) = (HDc::from_wide(nt_types::wide_s(d.hdc)), d.rc_item);
+        let fill = |r: Rect, color: u32| Brush::solid(color).fill(dc, &r);
+        let (color, hls, custom, chosen) = {
+            let s = self.state.borrow();
+            (s.color, s.hls, s.custom, s.chosen)
+        };
         match id {
-            COLOR_HUE => hue = v.min(HLSMAX as u32 - 1) as u16,
-            COLOR_SAT => sat = v as u16,
-            _ => lum = v as u16,
+            BASIC_BASE..=0x102F | CUSTOM_BASE..=0x110F => {
+                let (i, v) = if id < CUSTOM_BASE {
+                    (usize::from(id - BASIC_BASE), cm::BASIC[usize::from(id - BASIC_BASE)])
+                } else {
+                    (48 + usize::from(id - CUSTOM_BASE), custom[usize::from(id - CUSTOM_BASE)])
+                };
+                fill(r, k::GetSysColor(COLOR_BTNFACE));
+                let mut inner = Rect { left: r.left + 2, top: r.top + 2, right: r.right - 2, bottom: r.bottom - 2 };
+                fill(inner, v);
+                // EDGE_SUNKEN, BF_RECT.
+                k::DrawEdge(dc, GuestPtr::of(&mut inner), 0xA, 0xF);
+                if chosen == Some(i) || d.item_state & (ODS_SELECTED | ODS_FOCUS) != 0 {
+                    let mut f = r;
+                    k::DrawFocusRect(dc, GuestPtr::of(&mut f));
+                }
+            }
+            COLOR_RAINBOW => {
+                let (w, h) = (r.right - r.left, r.bottom - r.top);
+                const CELL: i32 = 4;
+                for y in (0..h).step_by(CELL as usize) {
+                    for x in (0..w).step_by(CELL as usize) {
+                        let (hue, sat) = cm::spectrum_at(x + CELL / 2, y + CELL / 2, w, h);
+                        let (left, top) = (r.left + x, r.top + y);
+                        fill(Rect { left, top, right: left + CELL, bottom: top + CELL }, cm::spectrum_color(hue, sat));
+                    }
+                }
+                let (x, y) = cm::spectrum_point(hls.0, hls.2, w, h);
+                let (x, y) = (r.left + x, r.top + y);
+                fill(Rect { left: x - 3, top: y - 3, right: x + 4, bottom: y + 4 }, 0);
+            }
+            COLOR_LUMSCROLL => {
+                let h = r.bottom - r.top;
+                for y in (0..h).step_by(2) {
+                    let lum = cm::luminance_at(y, h);
+                    let row = Rect { top: r.top + y, bottom: r.top + y + 2, ..r };
+                    fill(row, cm::hls_to_rgb(hls.0, lum, hls.2));
+                }
+                let at = r.top + cm::luminance_row(hls.1, h);
+                fill(Rect { top: at - 1, bottom: at + 2, ..r }, 0);
+            }
+            COLOR_CURRENT => {
+                let mid = (r.left + r.right) / 2;
+                fill(Rect { right: mid, ..r }, color);
+                fill(Rect { left: mid, ..r }, solid(color));
+            }
+            _ => {}
         }
-        let rgb = cm::hls_to_rgb(hue, lum, sat);
-        let mut b = c.borrow_mut();
-        b.color = rgb;
-        b.hls = (hue, lum, sat);
-        b.chosen = None;
-        drop(b);
-        refresh_rgb(c, h, rgb);
-    } else {
-        let mut parts = [color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF];
-        parts[usize::from(id - COLOR_RED)] = v;
-        let rgb = cm::rgb(parts[0] as u8, parts[1] as u8, parts[2] as u8);
-        let hls = cm::rgb_to_hls(rgb);
-        let mut b = c.borrow_mut();
-        b.color = rgb;
-        b.hls = hls;
-        b.chosen = None;
-        drop(b);
-        refresh_hls(c, h, hls);
     }
-}
-
-/// After an HLS edit: the RGB edits and the pictures.
-fn refresh_rgb(c: &St, h: u64, rgb: u32) {
-    c.borrow_mut().updating = true;
-    set_number(h, COLOR_RED, rgb & 0xFF);
-    set_number(h, COLOR_GREEN, (rgb >> 8) & 0xFF);
-    set_number(h, COLOR_BLUE, (rgb >> 16) & 0xFF);
-    c.borrow_mut().updating = false;
-    for id in [COLOR_CURRENT, COLOR_RAINBOW, COLOR_LUMSCROLL] {
-        k::InvalidateRect(item(h, id), 0, 1);
-    }
-}
-
-/// After an RGB edit: the HLS edits and the pictures.
-fn refresh_hls(c: &St, h: u64, hls: (u16, u16, u16)) {
-    c.borrow_mut().updating = true;
-    set_number(h, COLOR_HUE, u32::from(hls.0));
-    set_number(h, COLOR_SAT, u32::from(hls.2));
-    set_number(h, COLOR_LUM, u32::from(hls.1));
-    c.borrow_mut().updating = false;
-    for id in [COLOR_CURRENT, COLOR_RAINBOW, COLOR_LUMSCROLL] {
-        k::InvalidateRect(item(h, id), 0, 1);
-    }
-}
-
-fn ok(c: &St, h: u64) {
-    let (cc, hook, msg_ok, flags, color) = {
-        let b = c.borrow();
-        (b.cc, b.hook, b.msg_ok, b.flags, b.color)
-    };
-    let color = if flags & CC_SOLIDCOLOR != 0 { solid(h, color) } else { color };
-    c.borrow_mut().color = color;
-    field!(GuestPtr::<ChooseColorW>::new(cc), ChooseColorW.rgb_result).write(color);
-    if hook != 0 && msg_ok != 0 && ptr::call4(hook, h, u64::from(msg_ok), 0, cc) != 0 {
-        return;
-    }
-    k::EndDialog(h, 1);
 }
 
 /// The nearest solid colour of the screen: the colour itself, as the
 /// screen is true colour (inferred; our gdi32 has no `GetNearestColor`).
-fn solid(_h: u64, color: u32) -> u32 {
+fn solid(color: u32) -> u32 {
     color & 0xFF_FFFF
-}
-
-fn fill(dc: u64, r: &Rect, color: u32) {
-    let brush = k::CreateSolidBrush(color);
-    let mut rr = *r;
-    k::FillRect(dc, GuestPtr::of(&mut rr).addr(), brush);
-    k::DeleteObject(brush);
-}
-
-/// `WM_DRAWITEM` for a colour box, the spectrum, the bar or the sample.
-fn draw(c: &St, h: u64, lp: u64) {
-    let d = GuestPtr::<DrawItemStruct>::new(lp).read();
-    let id = d.ctl_id as u16;
-    let (dc, r) = (d.hdc, d.rc_item);
-    let (color, hls, custom, chosen) = {
-        let b = c.borrow();
-        (b.color, b.hls, b.custom, b.chosen)
-    };
-    match id {
-        BASIC_BASE..=0x102F | CUSTOM_BASE..=0x110F => {
-            let (i, v) = if id < CUSTOM_BASE {
-                (usize::from(id - BASIC_BASE), cm::BASIC[usize::from(id - BASIC_BASE)])
-            } else {
-                (48 + usize::from(id - CUSTOM_BASE), custom[usize::from(id - CUSTOM_BASE)])
-            };
-            fill(nt_types::wide(dc), &r, k::GetSysColor(COLOR_BTNFACE));
-            let inner = Rect { left: r.left + 2, top: r.top + 2, right: r.right - 2, bottom: r.bottom - 2 };
-            fill(nt_types::wide(dc), &inner, v);
-            let mut e = inner;
-            // EDGE_SUNKEN, BF_RECT.
-            k::DrawEdge(nt_types::wide(dc), GuestPtr::of(&mut e).addr(), 0xA, 0xF);
-            if chosen == Some(i) || d.item_state & (ODS_SELECTED | ODS_FOCUS) != 0 {
-                let mut f = r;
-                k::DrawFocusRect(nt_types::wide(dc), GuestPtr::of(&mut f).addr());
-            }
-        }
-        COLOR_RAINBOW => {
-            let (w, hh) = (r.right - r.left, r.bottom - r.top);
-            const CELL: i32 = 4;
-            let mut y = 0;
-            while y < hh {
-                let mut x = 0;
-                while x < w {
-                    let (hue, sat) = cm::spectrum_at(x + CELL / 2, y + CELL / 2, w, hh);
-                    let cell =
-                        Rect { left: r.left + x, top: r.top + y, right: r.left + x + CELL, bottom: r.top + y + CELL };
-                    fill(nt_types::wide(dc), &cell, cm::spectrum_color(hue, sat));
-                    x += CELL;
-                }
-                y += CELL;
-            }
-            let (px, py) = cm::spectrum_point(hls.0, hls.2, w, hh);
-            let mark =
-                Rect { left: r.left + px - 3, top: r.top + py - 3, right: r.left + px + 4, bottom: r.top + py + 4 };
-            fill(nt_types::wide(dc), &mark, 0);
-        }
-        COLOR_LUMSCROLL => {
-            let hh = r.bottom - r.top;
-            let mut y = 0;
-            while y < hh {
-                let lum = cm::luminance_at(y, hh);
-                let row = Rect { left: r.left, top: r.top + y, right: r.right, bottom: r.top + y + 2 };
-                fill(nt_types::wide(dc), &row, cm::hls_to_rgb(hls.0, lum, hls.2));
-                y += 2;
-            }
-            let at = cm::luminance_row(hls.1, hh);
-            let mark = Rect { left: r.left, top: r.top + at - 1, right: r.right, bottom: r.top + at + 2 };
-            fill(nt_types::wide(dc), &mark, 0);
-        }
-        COLOR_CURRENT => {
-            let mid = (r.left + r.right) / 2;
-            fill(nt_types::wide(dc), &Rect { right: mid, ..r }, color);
-            fill(nt_types::wide(dc), &Rect { left: mid, ..r }, solid(h, color));
-        }
-        _ => {}
-    }
 }

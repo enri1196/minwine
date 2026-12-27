@@ -1,0 +1,7 @@
+# m11_richedit_edges in a 32-bit process (D1355), over the i686 riched20.dll,
+# with a 4 GB address space and its structures above 2 GB.
+exe = m11_wow64_richedit_edges.exe
+since = M11
+oracle = no
+profiles = nested-wayland physical-desktop
+timeout-seconds = 60

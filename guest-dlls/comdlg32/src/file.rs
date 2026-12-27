@@ -12,22 +12,26 @@
 //! and Help (`pshHelp`), OK leftmost (Notepad++ looks for it there), and
 //! below them the program's own controls (`IFileDialogCustomize`).
 //!
-//! The dialog's state is a [`Session`] in a `RefCell`, boxed for the
-//! dialog's life and kept in `DWLP_USER`. It is borrowed only for steps
-//! that call neither user32 (whose controls notify the dialog back) nor
-//! the program.
+//! The dialog's state is a [`Session`], which [`modal`] runs the dialog with
+//! and which stays in `DWLP_USER` (see [`prop`](crate::prop)). The dialog's
+//! methods are those of [`Form`], the session and its window.
 
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
 use commdlg::{filter, name};
+use nt_types::Ptr;
 use nt_types::abi::Win32FindDataW;
 
+use crate::com::DialogRef;
+use crate::handle::{Hwnd, Search, found_name};
 use crate::imports::{self as k, ProcessHeap};
-use crate::text::{self, W};
+use crate::modal::{self, End, Message, Modal, Running, WM_COMMAND, WM_INITDIALOG};
+use crate::ofn;
+use crate::ptr::{self, GuestPtr, start_of_mut};
+use crate::text::{self, Text, W};
 use crate::tpl::{self, Tpl};
-use crate::{com, ofn, ptr};
-use nt_types::{Ptr, SPtr};
+use crate::window::{Dialog, Strings};
 
 // The engine's options (minwine's own bits; the callers map theirs).
 pub const MULTI: u32 = 0x1;
@@ -63,35 +67,13 @@ pub const CUSTOM_BASE: u16 = 0x2000;
 pub const LABEL_BASE: u16 = 0x2800;
 pub const ITEM_BASE: u16 = 0x3000;
 
-// Messages and notifications.
-pub const WM_INITDIALOG: u32 = 0x110;
-pub const WM_COMMAND: u32 = 0x111;
-pub const WM_NOTIFY: u32 = 0x4E;
-pub const WM_NCDESTROY: u32 = 0x82;
-const LB_ADDSTRING: u32 = 0x180;
-const LB_RESETCONTENT: u32 = 0x184;
-const LB_GETCURSEL: u32 = 0x188;
-const LB_GETTEXT: u32 = 0x189;
-const LB_GETTEXTLEN: u32 = 0x18A;
-const LB_GETSELCOUNT: u32 = 0x190;
-const LB_GETSELITEMS: u32 = 0x191;
-pub const CB_ADDSTRING: u32 = 0x143;
-pub const CB_DELETESTRING: u32 = 0x144;
-pub const CB_GETCURSEL: u32 = 0x147;
-pub const CB_SETCURSEL: u32 = 0x14E;
-pub const CB_INSERTSTRING: u32 = 0x14A;
-const CB_GETLBTEXT: u32 = 0x148;
-const CB_GETLBTEXTLEN: u32 = 0x149;
-pub const BM_GETCHECK: u32 = 0xF0;
-pub const BM_SETCHECK: u32 = 0xF1;
+// Notifications.
 const LBN_SELCHANGE: u16 = 1;
 const LBN_DBLCLK: u16 = 2;
 const CBN_SELCHANGE: u16 = 1;
 const BN_CLICKED: u16 = 0;
 pub const DWLP_MSGRESULT: i32 = nt_types::window::dwlp::MSGRESULT;
-pub const DWLP_USER: i32 = nt_types::window::dwlp::USER;
-pub const SW_HIDE: i32 = 0;
-pub const SW_SHOW: i32 = 5;
+const DWLP_USER: i32 = nt_types::window::dwlp::USER;
 
 // Styles.
 const LBS_NOTIFY: u32 = 0x1;
@@ -118,7 +100,6 @@ const MB_ICONWARNING: u32 = 0x30;
 const IDYES: i32 = 6;
 
 // Files.
-const INVALID_HANDLE_VALUE: u64 = u64::MAX;
 const INVALID_FILE_ATTRIBUTES: u32 = u32::MAX;
 const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
 pub const FILE_ATTRIBUTE_READONLY: u32 = 0x1;
@@ -174,21 +155,17 @@ pub const CDCS_VISIBLE: u32 = 2;
 
 /// Who hears of what happens in the dialog.
 #[derive(Clone, Copy)]
-pub enum Host {
-    /// Nobody.
-    #[allow(dead_code)]
-    Plain,
-    /// A flat call (with or without an Explorer-style hook): the address
-    /// of its [`ofn::Call`], alive for the dialog's life.
-    Ofn(u64),
-    /// A COM dialog: its object's address.
-    Com(u64),
+pub enum Host<'a> {
+    /// A flat call, with or without an Explorer-style hook.
+    Ofn(&'a ofn::Call),
+    /// A COM dialog.
+    Com(DialogRef),
 }
 
 /// What the caller asks for.
 pub struct Spec {
     pub save: bool,
-    pub owner: u64,
+    pub owner: Hwnd,
     /// Empty for "Open" or "Save As".
     pub title: W,
     /// Empty for "&Open" or "&Save".
@@ -210,14 +187,13 @@ pub struct Spec {
     pub custom: List<Custom>,
     /// Folders `AddPlace` added.
     pub places: List<W>,
-    pub host: Host,
 }
 
 impl Spec {
     pub fn new(save: bool) -> Spec {
         Spec {
             save,
-            owner: 0,
+            owner: Hwnd::NULL,
             title: text::new(),
             ok_label: text::new(),
             name_label: text::new(),
@@ -229,7 +205,6 @@ impl Spec {
             opts: 0,
             custom: list(),
             places: list(),
-            host: Host::Plain,
         }
     }
 }
@@ -258,29 +233,47 @@ pub struct Ended {
 }
 
 /// The dialog's state.
-pub struct Session {
+pub struct Session<'a> {
     pub spec: Spec,
-    pub hwnd: u64,
+    host: Host<'a>,
     /// The current folder; empty for "This PC" (the drives).
     pub folder: W,
     /// A folder has been entered (none yet at `CDN_INITDONE`).
-    pub entered: bool,
+    entered: bool,
     /// A pattern the user typed, which replaces the type's.
-    pub pattern: W,
-    pub result: Option<Outcome>,
-    pub closed: Option<u32>,
-    /// The Explorer hook's child dialog.
-    pub hook: u64,
+    pattern: W,
+    result: Option<Outcome>,
+    closed: Option<u32>,
 }
 
-/// The session of dialog `h`, while it runs (a COM object's methods reach
-/// it through the window they keep).
-pub fn session(h: u64) -> Option<&'static RefCell<Session>> {
-    if h == 0 || k::IsWindow(h) == 0 {
+/// The dialog while it runs.
+pub type Form<'a> = Running<'a, Session<'a>>;
+
+impl Modal for Session<'_> {
+    fn message(form: Running<Self>, m: Message) -> Ptr {
+        form.message(m)
+    }
+
+    fn keep(h: Hwnd, state: GuestPtr<RefCell<Self>>) {
+        k::SetWindowLongPtrW(h, DWLP_USER, state.addr());
+    }
+
+    fn kept(h: Hwnd) -> GuestPtr<RefCell<Self>> {
+        GuestPtr::new(nt_types::wide_s(k::GetWindowLongPtrW(h, DWLP_USER)))
+    }
+
+    /// Nothing: the word goes with the window.
+    fn forget(_h: Hwnd) {}
+}
+
+/// The file dialog whose window is `window`, while it runs: a COM object's
+/// methods reach it through the window they keep.
+pub fn form<'a>(window: Dialog) -> Option<Form<'a>> {
+    if k::IsWindow(window.hwnd()) == 0 {
         return None;
     }
-    let s = k::GetWindowLongPtrW(h, DWLP_USER);
-    (s != 0).then(|| ptr::leaked::<RefCell<Session>>(s))
+    let state = Session::kept(window.hwnd());
+    (!state.is_null()).then(|| Running { state: ptr::leaked(state), window })
 }
 
 // ------------------------------------------------------------ events
@@ -306,49 +299,27 @@ pub enum Event<'a> {
     ItemSelected(u32, u32),
 }
 
-fn notify(c: &RefCell<Session>, h: u64, e: Event) -> u32 {
-    let host = c.borrow().spec.host;
-    match host {
-        Host::Plain => 0,
-        Host::Ofn(call) => ofn::notify(call, h, e),
-        Host::Com(obj) => com::notify(obj, h, e),
-    }
-}
-
 // ------------------------------------------------------------ running
 
-/// Run the dialog for `spec`.
-pub fn run(spec: Spec) -> Ended {
+/// Run the dialog for `spec`, and tell `host` of what happens in it.
+pub fn run(spec: Spec, host: Host) -> Ended {
     let tpl = build(&spec);
     let owner = spec.owner;
     let mut folder = spec.folder.clone();
     if folder.is_empty() {
         folder = current_dir();
     }
-    let session =
-        Session { spec, hwnd: 0, folder, entered: false, pattern: text::new(), result: None, closed: None, hook: 0 };
-    let b = alloc::boxed::Box::new_in(RefCell::new(session), ProcessHeap::new());
-    let (raw, heap) = alloc::boxed::Box::into_raw_with_allocator(b);
-    let p = dialog_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
-    let r = k::DialogBoxIndirectParamW(0, tpl.addr(), owner, p as usize as u64, raw as u64);
-    // SAFETY-free: the dialog has ended (the call returned), so nothing
-    // reaches the session any more; the box is taken back and dropped.
-    let b = boxed_back(raw, heap);
-    let s = b.into_inner();
-    Ended { outcome: if r == 1 { s.result } else { None }, closed: s.closed, failed: r == -1 }
-}
-
-/// The box [`run`] gave the dialog, back.
-fn boxed_back(raw: *mut RefCell<Session>, heap: ProcessHeap) -> alloc::boxed::Box<RefCell<Session>, ProcessHeap> {
-    ptr::unleak(raw, heap)
+    let session = Session { spec, host, folder, entered: false, pattern: text::new(), result: None, closed: None };
+    let (end, s) = modal::run(&tpl, owner, session);
+    let outcome = s.result.filter(|_| end == End::Accepted);
+    Ended { outcome, closed: s.closed, failed: end == End::Failed }
 }
 
 /// The process's current directory, without a trailing backslash (a
 /// root's kept).
 pub fn current_dir() -> W {
-    let mut w = text::new();
-    w.resize(name::MAX, 0);
-    let n = k::GetCurrentDirectoryW(name::MAX as u32, w.as_mut_ptr() as u64) as usize;
+    let mut w = text::room(name::MAX);
+    let n = k::GetCurrentDirectoryW(name::MAX as u32, start_of_mut(&mut w)) as usize;
     w.truncate(if n < name::MAX { n } else { 0 });
     w
 }
@@ -356,8 +327,7 @@ pub fn current_dir() -> W {
 /// The attributes of `path` (`INVALID_FILE_ATTRIBUTES` when it is not
 /// there).
 pub fn attributes(path: &[u16]) -> u32 {
-    let z = text::z(path);
-    k::GetFileAttributesW(text::addr(&z))
+    k::GetFileAttributesW(text::z(path).ptr())
 }
 
 pub fn is_dir(path: &[u16]) -> bool {
@@ -367,6 +337,20 @@ pub fn is_dir(path: &[u16]) -> bool {
 
 pub fn exists(path: &[u16]) -> bool {
     attributes(path) != INVALID_FILE_ATTRIBUTES
+}
+
+/// An extension as the program gives it, without the dot it may start with.
+pub fn undotted(e: W) -> W {
+    match e.strip_prefix(&[u16::from(b'.')]) {
+        Some(rest) => text::of(rest),
+        None => e,
+    }
+}
+
+/// Run `f` on the letter of each drive there is.
+pub fn each_drive(f: impl FnMut(u16)) {
+    let drives = k::GetLogicalDrives();
+    (0..26u16).filter(|d| drives & (1 << d) != 0).map(|d| u16::from(b'A') + d).for_each(f);
 }
 
 // ------------------------------------------------------------ the template
@@ -548,570 +532,560 @@ fn rows_of(c: &Custom) -> i16 {
     if c.kind == Kind::Radio { (c.items.len() as i16).max(1) } else { 1 }
 }
 
-// ------------------------------------------------------------ the procedure
+// ------------------------------------------------------------ the dialog
 
-extern "system" fn dialog_proc(h: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64 {
-    let h = nt_types::wide_s(h);
-    let wp = nt_types::wide(wp);
-    let lp = nt_types::wide_s(lp);
-    if msg == WM_INITDIALOG {
-        k::SetWindowLongPtrW(h, DWLP_USER, lp);
-    }
-    let s = k::GetWindowLongPtrW(h, DWLP_USER);
-    if s == 0 {
-        return 0;
-    }
-    let c = ptr::leaked::<RefCell<Session>>(s);
-    match msg {
-        WM_INITDIALOG => {
-            init(c, h);
-            0
-        }
-        WM_COMMAND => {
-            command(c, h, wp as u16, (wp >> 16) as u16);
-            1
-        }
-        crate::ofn::CDM_FIRST..=crate::ofn::CDM_LAST => match cdm(c, h, msg, wp, lp) {
-            Some(v) => {
-                k::SetWindowLongPtrW(h, DWLP_MSGRESULT, v);
-                1
+/// The text "..", the folders list's way up.
+const UP: [u16; 2] = [b'.' as u16, b'.' as u16];
+const COLON: u16 = b':' as u16;
+const BACKSLASH: u16 = b'\\' as u16;
+
+impl Running<'_, Session<'_>> {
+    fn message(self, m: Message) -> Ptr {
+        match m.id {
+            WM_INITDIALOG => self.init(),
+            WM_COMMAND => {
+                self.command(m.wp.low(), m.wp.high());
+                return 1;
             }
-            None => 0,
-        },
-        _ => 0,
-    }
-}
-
-fn item(h: u64, id: u16) -> u64 {
-    k::GetDlgItem(h, i32::from(id))
-}
-
-fn send(h: u64, id: u16, msg: u32, wp: u64, lp: u64) -> u64 {
-    k::SendMessageW(item(h, id), msg, wp, lp)
-}
-
-/// Add `s` to list or combo `id` with `msg`.
-fn add(h: u64, id: u16, msg: u32, s: &[u16]) -> u64 {
-    let z = text::z(s);
-    send(h, id, msg, 0, text::addr(&z))
-}
-
-fn init(c: &RefCell<Session>, h: u64) {
-    let (filters, filter, name, places, custom, host) = {
-        let mut s = c.borrow_mut();
-        s.hwnd = h;
-        let sp = &s.spec;
-        (
-            {
-                let mut ds: List<W> = list();
-                ds.extend(sp.filters.iter().map(|(d, _)| d.clone()));
-                ds
-            },
-            sp.filter,
-            sp.name.clone(),
-            sp.places.clone(),
-            sp.custom.clone(),
-            sp.host,
-        )
-    };
-    for d in &filters {
-        add(h, CMB1, CB_ADDSTRING, d);
-    }
-    if !filters.is_empty() {
-        send(h, CMB1, CB_SETCURSEL, filter.min(filters.len() - 1) as u64, 0);
-    }
-    // "Look in": the drives, then the program's places.
-    let drives = k::GetLogicalDrives();
-    for d in 0..26u16 {
-        if drives & (1 << d) != 0 {
-            add(h, CMB2, CB_ADDSTRING, &[u16::from(b'A') + d, u16::from(b':'), u16::from(b'\\')]);
-        }
-    }
-    for p in &places {
-        add(h, CMB2, CB_ADDSTRING, p);
-    }
-    let readonly = c.borrow().spec.opts & READONLY != 0;
-    send(h, CHX1, BM_SETCHECK, u64::from(readonly), 0);
-    text::set_window(item(h, CMB13), &name);
-    // The program's controls' states.
-    for (i, cu) in custom.iter().enumerate() {
-        let id = CUSTOM_BASE + i as u16;
-        match cu.kind {
-            Kind::Check => {
-                send(h, id, BM_SETCHECK, u64::from(cu.checked), 0);
-            }
-            Kind::Combo => {
-                for it in &cu.items {
-                    add(h, id, CB_ADDSTRING, &it.text);
-                }
-                if let Some(sel) = cu.selected.and_then(|s| cu.items.iter().position(|it| it.id == s)) {
-                    send(h, id, CB_SETCURSEL, sel as u64, 0);
+            ofn::CDM_FIRST..=ofn::CDM_LAST => {
+                if let Some(answer) = self.cdm(m) {
+                    k::SetWindowLongPtrW(self.window.hwnd(), DWLP_MSGRESULT, answer);
+                    return 1;
                 }
             }
-            Kind::Radio => {
-                for it in &cu.items {
-                    k::SendMessageW(item(h, it.wid), BM_SETCHECK, u64::from(cu.selected == Some(it.id)), 0);
+            _ => {}
+        }
+        0
+    }
+
+    /// Tell the host of `e`; its answer.
+    fn notify(self, e: Event) -> u32 {
+        let host = self.state.borrow().host;
+        match host {
+            Host::Ofn(call) => call.notify(self.window, e),
+            Host::Com(object) => object.notify(self.window, e),
+        }
+    }
+
+    fn init(self) {
+        let h = self.window;
+        let (filters, filter, name, places, custom, host, readonly) = {
+            let s = self.state.borrow();
+            let sp = &s.spec;
+            let mut filters: List<W> = list();
+            filters.extend(sp.filters.iter().map(|(d, _)| d.clone()));
+            let readonly = sp.opts & READONLY != 0;
+            (filters, sp.filter, sp.name.clone(), sp.places.clone(), sp.custom.clone(), s.host, readonly)
+        };
+        let types = h.combo(CMB1);
+        for d in &filters {
+            types.add(d);
+        }
+        if !filters.is_empty() {
+            types.select(Some(filter.min(filters.len() - 1)));
+        }
+        // "Look in": the drives, then the program's places.
+        let look_in = h.combo(CMB2);
+        each_drive(|d| {
+            look_in.add(&[d, COLON, BACKSLASH]);
+        });
+        for p in &places {
+            look_in.add(p);
+        }
+        h.item(CHX1).check(readonly);
+        self.set_typed_name(&name);
+        for (i, cu) in custom.iter().enumerate() {
+            let id = CUSTOM_BASE + i as u16;
+            match cu.kind {
+                Kind::Check => h.item(id).check(cu.checked),
+                Kind::Combo => {
+                    for it in &cu.items {
+                        h.combo(id).add(&it.text);
+                    }
+                    if let Some(sel) = cu.selected.and_then(|s| cu.items.iter().position(|it| it.id == s)) {
+                        h.combo(id).select(Some(sel));
+                    }
+                }
+                Kind::Radio => {
+                    for it in &cu.items {
+                        h.item(it.wid).check(cu.selected == Some(it.id));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Host::Ofn(call) = host {
+            call.make_hook(h);
+        }
+        // CDN_INITDONE comes before the first folder is entered, and the first
+        // CDN_FOLDERCHANGE after it; CDM_GETFOLDERPATH answers -1 there,
+        // writing nothing (D756, D757: observed in runs 2 and 3).
+        let folder = core::mem::replace(&mut self.state.borrow_mut().folder, text::new());
+        self.notify(Event::InitDone);
+        if !self.enter_folder(&folder) {
+            self.enter_folder(&[]);
+        }
+        h.item(CMB13).focus();
+    }
+
+    fn command(self, id: u16, code: u16) {
+        let h = self.window;
+        match (id, code) {
+            (IDOK, BN_CLICKED) => self.ok(),
+            (IDCANCEL, BN_CLICKED) => h.end(false),
+            (PSH_HELP, BN_CLICKED) => {
+                self.notify(Event::Help);
+            }
+            (LST2, LBN_DBLCLK) => {
+                let folders = h.list(LST2);
+                if let Some(d) = folders.selected().and_then(|i| folders.get(i)) {
+                    self.open_entry(&d);
+                }
+            }
+            (LST1, LBN_SELCHANGE) => self.selected(),
+            (LST1, LBN_DBLCLK) => self.ok(),
+            (CMB1, CBN_SELCHANGE) => {
+                if let Some(i) = h.combo(CMB1).selected() {
+                    {
+                        let mut s = self.state.borrow_mut();
+                        s.spec.filter = i;
+                        s.pattern.clear();
+                    }
+                    self.relist();
+                    self.notify(Event::TypeChange(i));
+                }
+            }
+            (CMB2, CBN_SELCHANGE) => {
+                let look_in = h.combo(CMB2);
+                if let Some(p) = look_in.selected().and_then(|i| look_in.get(i)) {
+                    self.go(&p);
+                }
+            }
+            (CUSTOM_BASE..LABEL_BASE, _) => self.custom(id, code),
+            (ITEM_BASE..=0x3FFF, BN_CLICKED) => self.radio(id),
+            _ => {}
+        }
+    }
+
+    /// The program's control `wid` notified the dialog.
+    fn custom(self, wid: u16, code: u16) {
+        let i = usize::from(wid - CUSTOM_BASE);
+        let found = self.state.borrow().spec.custom.get(i).map(|cu| (cu.kind, cu.id, cu.items.clone()));
+        let Some((kind, id, items)) = found else { return };
+        match (kind, code) {
+            (Kind::Push, BN_CLICKED) => {
+                self.notify(Event::Button(id));
+            }
+            (Kind::Check, BN_CLICKED) => {
+                self.notify(Event::Check(id, self.window.item(wid).is_checked()));
+            }
+            (Kind::Combo, CBN_SELCHANGE) => {
+                if let Some(it) = self.window.combo(wid).selected().and_then(|i| items.get(i)) {
+                    self.notify(Event::ItemSelected(id, it.id));
                 }
             }
             _ => {}
         }
     }
-    if let Host::Ofn(call) = host {
-        let child = ofn::make_hook(call, h);
-        c.borrow_mut().hook = child;
-    }
-    // CDN_INITDONE comes before the first folder is entered, and the first
-    // CDN_FOLDERCHANGE after it; CDM_GETFOLDERPATH answers -1 there,
-    // writing nothing (D756, D757: observed in runs 2 and 3).
-    let folder = core::mem::replace(&mut c.borrow_mut().folder, text::new());
-    notify(c, h, Event::InitDone);
-    if !go(c, h, &folder, true) {
-        go(c, h, &[], true);
-    }
-    k::SetFocus(item(h, CMB13));
-}
 
-fn command(c: &RefCell<Session>, h: u64, id: u16, code: u16) {
-    match (id, code) {
-        (IDOK, BN_CLICKED) => ok(c, h),
-        (IDCANCEL, BN_CLICKED) => {
-            k::EndDialog(h, 0);
+    /// The radio item `wid` was clicked.
+    fn radio(self, wid: u16) {
+        let item_of = |cu: &Custom| cu.items.iter().find(|it| it.wid == wid).map(|it| (cu.id, it.id));
+        let found = self.state.borrow().spec.custom.iter().find_map(item_of);
+        if let Some((control, item)) = found {
+            self.notify(Event::ItemSelected(control, item));
         }
-        (PSH_HELP, BN_CLICKED) => {
-            notify(c, h, Event::Help);
+    }
+
+    // -------------------------------------------------------- folders and lists
+
+    /// Open the folder list's entry `d`: "..", a drive ("C:") or a folder.
+    fn open_entry(self, d: &[u16]) {
+        let folder = self.state.borrow().folder.clone();
+        let target = if d == UP {
+            if folder.len() <= 3 { text::new() } else { text::of(name::parent(&folder)) }
+        } else if folder.is_empty() {
+            text::cat(d, "\\", &[])
+        } else {
+            resolved(&folder, d).0
+        };
+        self.go(&target);
+    }
+
+    /// Go to folder `to` (empty for the drives); false, and nothing changed,
+    /// when the host refuses or it is no folder.
+    pub fn go(self, to: &[u16]) -> bool {
+        if !to.is_empty() && !is_dir(to) {
+            return false;
         }
-        (LST2, LBN_DBLCLK) => {
-            if let Some(d) = list_text(h, LST2, send(h, LST2, LB_GETCURSEL, 0, 0)) {
-                enter(c, h, &d);
-            }
+        if self.notify(Event::FolderChanging(to)) != 0 {
+            return false;
         }
-        (LST1, LBN_SELCHANGE) => selected(c, h),
-        (LST1, LBN_DBLCLK) => ok(c, h),
-        (CMB1, CBN_SELCHANGE) => {
-            let i = send(h, CMB1, CB_GETCURSEL, 0, 0) as i64;
-            if i >= 0 {
-                {
-                    let mut s = c.borrow_mut();
-                    s.spec.filter = i as usize;
-                    s.pattern.clear();
+        self.show_folder(to);
+        true
+    }
+
+    /// Go to the folder the dialog starts in, which the host cannot refuse;
+    /// false when it is no folder.
+    fn enter_folder(self, to: &[u16]) -> bool {
+        let there = to.is_empty() || is_dir(to);
+        if there {
+            self.show_folder(to);
+        }
+        there
+    }
+
+    fn show_folder(self, to: &[u16]) {
+        {
+            let mut s = self.state.borrow_mut();
+            s.folder = text::of(to);
+            s.entered = true;
+        }
+        let shown = if to.is_empty() { text::lit("This PC") } else { text::of(to) };
+        self.window.item(STC1).set_text(&shown);
+        self.window.combo(CMB2).select(None);
+        self.relist();
+        self.notify(Event::FolderChange);
+    }
+
+    /// Show the files of type `filter`, from 0.
+    pub fn set_filter(self, filter: usize) {
+        self.state.borrow_mut().spec.filter = filter;
+        self.relist();
+    }
+
+    /// Fill the folder and file lists for the current folder and pattern.
+    fn relist(self) {
+        let (folder, pattern, opts) = {
+            let s = self.state.borrow();
+            let pat = if !s.pattern.is_empty() {
+                s.pattern.clone()
+            } else {
+                s.spec.filters.get(s.spec.filter).map_or_else(|| text::lit("*.*"), |(_, p)| p.clone())
+            };
+            (s.folder.clone(), pat, s.spec.opts)
+        };
+        let (folders, files) = (self.window.list(LST2), self.window.list(LST1));
+        folders.clear();
+        files.clear();
+        if folder.is_empty() {
+            each_drive(|d| {
+                folders.add(&[d, COLON]);
+            });
+            return;
+        }
+        folders.add(&UP);
+        let mut data = Win32FindDataW::default();
+        let all = text::cat(&folder, if folder.ends_with(&[BACKSLASH]) { "*" } else { "\\*" }, &[]);
+        let Some(search) = Search::first(&all, &mut data) else { return };
+        loop {
+            let (nm, a) = (found_name(&data), data.file_attributes);
+            let dots = nm == [u16::from(b'.')] || nm == UP;
+            let hidden = a & FILE_ATTRIBUTE_HIDDEN != 0 && opts & SHOW_HIDDEN == 0;
+            if !dots && !hidden {
+                if a & FILE_ATTRIBUTE_DIRECTORY != 0 {
+                    folders.add(nm);
+                } else if opts & PICK_FOLDERS == 0 && filter::matches(nm, &pattern) {
+                    files.add(nm);
                 }
-                relist(c, h);
-                notify(c, h, Event::TypeChange(i as usize));
+            }
+            if !search.next(&mut data) {
+                break;
             }
         }
-        (CMB2, CBN_SELCHANGE) => {
-            let i = send(h, CMB2, CB_GETCURSEL, 0, 0);
-            if let Some(p) = combo_text(h, CMB2, i) {
-                go(c, h, &p, false);
+    }
+
+    /// The file list's selection changed: the name field shows it (quoted
+    /// names for several).
+    fn selected(self) {
+        let mut names: List<W> = list();
+        self.window.list(LST1).each_selected(|n| names.push(n));
+        let shown = if names.len() > 1 {
+            let mut w = text::new();
+            for (i, n) in names.iter().enumerate() {
+                if i > 0 {
+                    w.push(u16::from(b' '));
+                }
+                w.push(u16::from(b'"'));
+                w.extend_from_slice(n);
+                w.push(u16::from(b'"'));
             }
-        }
-        (CUSTOM_BASE..LABEL_BASE, _) => custom(c, h, id, code),
-        (ITEM_BASE..=0x3FFF, BN_CLICKED) => radio(c, h, id),
-        _ => {}
+            w
+        } else if let Some(n) = names.pop() {
+            n
+        } else {
+            return;
+        };
+        self.set_typed_name(&shown);
+        self.notify(Event::SelChange);
     }
-}
 
-/// A program's control notified the dialog.
-fn custom(c: &RefCell<Session>, h: u64, wid: u16, code: u16) {
-    let i = usize::from(wid - CUSTOM_BASE);
-    let Some((kind, id, items)) = c.borrow().spec.custom.get(i).map(|cu| (cu.kind, cu.id, cu.items.clone())) else {
-        return;
-    };
-    match (kind, code) {
-        (Kind::Push, BN_CLICKED) => {
-            notify(c, h, Event::Button(id));
-        }
-        (Kind::Check, BN_CLICKED) => {
-            let on = send(h, wid, BM_GETCHECK, 0, 0) == 1;
-            notify(c, h, Event::Check(id, on));
-        }
-        (Kind::Combo, CBN_SELCHANGE) => {
-            let sel = send(h, wid, CB_GETCURSEL, 0, 0) as i64;
-            if let Some(it) = usize::try_from(sel).ok().and_then(|s| items.get(s)) {
-                notify(c, h, Event::ItemSelected(id, it.id));
-            }
-        }
-        _ => {}
-    }
-}
-
-/// A radio item was clicked.
-fn radio(c: &RefCell<Session>, h: u64, wid: u16) {
-    let found =
-        c.borrow().spec.custom.iter().find_map(|cu| cu.items.iter().find(|it| it.wid == wid).map(|it| (cu.id, it.id)));
-    if let Some((ctl, it)) = found {
-        notify(c, h, Event::ItemSelected(ctl, it));
-    }
-}
-
-// ------------------------------------------------------------ folders and lists
-
-fn list_text(h: u64, id: u16, i: u64) -> Option<W> {
-    if i as i64 == -1 {
-        return None;
-    }
-    let n = send(h, id, LB_GETTEXTLEN, i, 0) as i64;
-    if n < 0 {
-        return None;
-    }
-    let mut w = text::new();
-    w.resize(n as usize + 1, 0);
-    let got = send(h, id, LB_GETTEXT, i, w.as_mut_ptr() as u64) as i64;
-    w.truncate(got.max(0) as usize);
-    Some(w)
-}
-
-fn combo_text(h: u64, id: u16, i: u64) -> Option<W> {
-    if i as i64 == -1 {
-        return None;
-    }
-    let n = send(h, id, CB_GETLBTEXTLEN, i, 0) as i64;
-    if n < 0 {
-        return None;
-    }
-    let mut w = text::new();
-    w.resize(n as usize + 1, 0);
-    let got = send(h, id, CB_GETLBTEXT, i, w.as_mut_ptr() as u64) as i64;
-    w.truncate(got.max(0) as usize);
-    Some(w)
-}
-
-/// The text "..", the folders list's way up.
-const UP: [u16; 2] = [b'.' as u16, b'.' as u16];
-
-/// Enter the folder list's entry `d`: "..", a drive ("C:") or a folder.
-fn enter(c: &RefCell<Session>, h: u64, d: &[u16]) {
-    let folder = c.borrow().folder.clone();
-    let target = if d == UP {
-        if folder.len() <= 3 { text::new() } else { text::of(name::parent(&folder)) }
-    } else if folder.is_empty() {
-        text::cat(d, "\\", &[])
-    } else {
-        let mut out = text::new();
-        resolve_into(&folder, d, &mut out);
+    /// The full paths the dialog's current selection names: the typed names,
+    /// else the selected files.
+    pub fn current_selection(self) -> List<W> {
+        let folder = self.state.borrow().folder.clone();
+        let mut out = list();
+        out.extend(name::split_names(&typed_name(self.window)).filter_map(|n| resolve(&folder, n)));
         out
-    };
-    go(c, h, &target, false);
+    }
+
+    fn set_typed_name(self, s: &[u16]) {
+        set_typed_name(self.window, s);
+    }
+
+    // -------------------------------------------------------- OK
+
+    /// Tell the user `what` about `name` and keep the dialog open.
+    fn complain(self, name: &[u16], what: &str) {
+        self.say(name, what, MB_ICONWARNING);
+    }
+
+    fn ask(self, name: &[u16], what: &str) -> bool {
+        self.say(name, what, MB_YESNO | MB_ICONWARNING) == IDYES
+    }
+
+    fn say(self, name: &[u16], what: &str, flags: u32) -> i32 {
+        self.window.message(&text::cat(name, what, &[]), &self.window.title(), flags)
+    }
+
+    fn ok(self) {
+        let typed = typed_name(self.window);
+        let (folder, opts, save, ext) = {
+            let s = self.state.borrow();
+            (s.folder.clone(), s.spec.opts, s.spec.save, s.default_ext())
+        };
+        let validate = opts & NO_VALIDATE == 0;
+        if opts & PICK_FOLDERS != 0 {
+            let chosen = if name::is_blank(&typed) {
+                folder
+            } else {
+                let Some(p) = resolve(&folder, &typed) else {
+                    return self.complain(&typed, "\nThe folder name is not valid.");
+                };
+                p
+            };
+            if chosen.is_empty() {
+                return;
+            }
+            if validate && !is_dir(&chosen) {
+                return self.complain(&typed, "\nPath does not exist.\nCheck the path and try again.");
+            }
+            let mut paths = list();
+            paths.push(chosen);
+            return self.finish(paths, false);
+        }
+        if name::is_blank(&typed) {
+            return;
+        }
+        let mut names: List<&[u16]> = list();
+        names.extend(name::split_names(&typed));
+        if names.is_empty() {
+            return;
+        }
+        if names.len() == 1 && name::has_wildcard(names[0]) && !typed.contains(&u16::from(b'"')) {
+            // A pattern: it filters the list (Learn).
+            let n = names[0];
+            let (dir, pat) = (name::parent(n), name::file_name(n));
+            if !dir.is_empty()
+                && dir != n
+                && let Some(d) = resolve(&folder, dir)
+                && !self.go(&d)
+            {
+                return;
+            }
+            self.state.borrow_mut().pattern = text::of(pat);
+            self.relist();
+            self.set_typed_name(pat);
+            return;
+        }
+        if names.len() > 1 && opts & MULTI == 0 {
+            return self.complain(&typed, "\nThe file name is not valid.");
+        }
+        // One name that is a folder: enter it.
+        if names.len() == 1
+            && let Some(p) = resolve(&folder, names[0])
+            && is_dir(&p)
+        {
+            if self.go(&p) {
+                self.set_typed_name(&[]);
+            }
+            return;
+        }
+        let mut paths = list();
+        for &n in names.iter() {
+            if validate && (name::has_invalid(n) || name::has_wildcard(n)) {
+                return self.complain(n, "\nThe file name is not valid.");
+            }
+            let Some(mut p) = resolve(&folder, n) else {
+                return self.complain(n, "\nThe file name is not valid.");
+            };
+            if let Some(e) = ext.as_ref().filter(|_| name::wants_extension(n)) {
+                let mut with = text::new();
+                let _ = name::with_extension(&p, e, &mut Push(&mut with));
+                // An open keeps the name as typed when that file exists.
+                if save || !exists(&p) {
+                    p = with;
+                }
+            }
+            if validate && !self.acceptable(n, &p, opts, save) {
+                return;
+            }
+            paths.push(p);
+        }
+        self.finish(paths, self.window.item(CHX1).is_checked());
+    }
+
+    /// Whether `p`, typed as `n`, is a file the caller lets the user choose;
+    /// the user is told, or asked, when it is not.
+    fn acceptable(self, n: &[u16], p: &[u16], opts: u32, save: bool) -> bool {
+        if opts & PATH_MUST_EXIST != 0 && !is_dir(name::parent(p)) {
+            self.complain(n, "\nPath does not exist.\nCheck the path and try again.");
+            return false;
+        }
+        let file = name::file_name(p);
+        let there = exists(p);
+        if !save && !there && opts & FILE_MUST_EXIST != 0 {
+            self.complain(file, "\nFile not found.\nCheck the file name and try again.");
+            return false;
+        }
+        if !there
+            && opts & CREATE_PROMPT != 0
+            && !self.ask(file, "\nThis file does not exist.\nDo you want to create it?")
+        {
+            return false;
+        }
+        if save && there && opts & OVERWRITE_PROMPT != 0 {
+            return match self.notify(Event::Overwrite(p)) {
+                1 => true,
+                2 => false,
+                _ => self.ask(file, " already exists.\nDo you want to replace it?"),
+            };
+        }
+        true
+    }
+
+    /// The user's choice, offered to the host; the dialog ends unless it
+    /// refuses.
+    fn finish(self, paths: List<W>, readonly: bool) {
+        let folder = text::of(name::parent(&paths[0]));
+        let filter = self.state.borrow().spec.filter;
+        let o = Outcome { folder, paths, filter, readonly };
+        self.state.borrow_mut().result = Some(o.clone());
+        if self.notify(Event::FileOk(&o)) != 0 {
+            self.state.borrow_mut().result = None;
+            return;
+        }
+        self.window.end(true);
+    }
+
+    /// `IFileDialog::Close(hr)`: end the dialog so `Show` answers `hr`.
+    pub fn close(self, hr: u32) {
+        self.state.borrow_mut().closed = Some(hr);
+        self.window.end(false);
+    }
+
+    // -------------------------------------------------------- CDM_*
+
+    /// A `CDM_*` message from the Explorer hook (D753 §3); `None` for one not
+    /// answered.
+    fn cdm(self, m: Message) -> Option<u64> {
+        let host = self.state.borrow().host;
+        let ansi = matches!(host, Host::Ofn(call) if call.ansi);
+        let param = Text::at(m.lp.ptr::<u16>(), ansi);
+        let give = |s: &[u16]| {
+            // The units (or bytes) needed with the NUL; the text when it fits.
+            let _ = param.write(m.wp.wide() as usize, s);
+            param.needed(s) as u64
+        };
+        let control = || self.window.item(m.wp.low());
+        Some(match m.id {
+            ofn::CDM_GETSPEC => give(&typed_name(self.window)),
+            ofn::CDM_GETFILEPATH => {
+                let folder = self.state.borrow().folder.clone();
+                give(&resolve(&folder, &typed_name(self.window)).unwrap_or(folder))
+            }
+            ofn::CDM_GETFOLDERPATH => {
+                let folder = {
+                    let s = self.state.borrow();
+                    s.entered.then(|| s.folder.clone())
+                };
+                folder.map_or(u64::MAX, |f| give(&f))
+            }
+            ofn::CDM_GETFOLDERIDLIST => u64::MAX,
+            ofn::CDM_SETCONTROLTEXT => {
+                control().set_text(&param.read());
+                0
+            }
+            ofn::CDM_HIDECONTROL => {
+                control().show(false);
+                0
+            }
+            ofn::CDM_SETDEFEXT => {
+                let ext = undotted(param.read());
+                self.state.borrow_mut().spec.def_ext = Some(ext);
+                0
+            }
+            _ => return None,
+        })
+    }
 }
 
-/// Resolve `typed` in `dir` into `out` (cleared first); false when it
-/// cannot be.
-fn resolve_into(dir: &[u16], typed: &[u16], out: &mut W) -> bool {
-    struct Into<'a>(&'a mut W);
-    impl commdlg::Sink for Into<'_> {
+impl Session<'_> {
+    /// The extension a name without one gets: under a save, the current
+    /// type's plain extension when the caller gave a default extension at all
+    /// (Learn's `SetDefaultExtension`; inferred for the flat functions), else
+    /// the default extension.
+    fn default_ext(&self) -> Option<W> {
+        let def = self.spec.def_ext.as_ref()?;
+        if self.spec.save
+            && self.pattern.is_empty()
+            && let Some(e) = self.spec.filters.get(self.spec.filter).and_then(|(_, p)| filter::extension_of(p))
+        {
+            return Some(text::of(e));
+        }
+        (!def.is_empty()).then(|| def.clone())
+    }
+}
+
+/// The text in the name field of file dialog `h`.
+pub fn typed_name(h: Dialog) -> W {
+    h.item(CMB13).text()
+}
+
+pub fn set_typed_name(h: Dialog, s: &[u16]) {
+    h.item(CMB13).set_text(s);
+}
+
+/// Show or hide, and enable or disable, control `wid` of file dialog `h`: a
+/// program's control or item.
+pub fn apply_state(h: Dialog, wid: u16, state: u32) {
+    let w = h.item(wid);
+    if w.exists() {
+        w.show(state & CDCS_VISIBLE != 0);
+        w.enable(state & CDCS_ENABLED != 0);
+    }
+}
+
+/// What `typed` names in the folder `dir`; `None` when it cannot be resolved.
+fn resolve(dir: &[u16], typed: &[u16]) -> Option<W> {
+    let (path, whole) = resolved(dir, typed);
+    whole.then_some(path)
+}
+
+/// What `typed` names in the folder `dir`, and whether it could be resolved:
+/// if not, as far as it could.
+fn resolved(dir: &[u16], typed: &[u16]) -> (W, bool) {
+    struct Into(W);
+    impl commdlg::Sink for Into {
         fn push(&mut self, c: u16) -> bool {
             self.0.push(c);
             self.0.len() <= name::MAX
         }
     }
-    out.clear();
-    let root = [u16::from(b'C'), u16::from(b':'), u16::from(b'\\')];
-    let dir = if dir.is_empty() { &root[..] } else { dir };
-    name::resolve(dir, typed, &mut Into(out))
-}
-
-/// Go to folder `to` (empty for the drives); false, and nothing changed,
-/// when the host refuses or it is no folder.
-pub fn go(c: &RefCell<Session>, h: u64, to: &[u16], initial: bool) -> bool {
-    if !to.is_empty() && !is_dir(to) {
-        return false;
-    }
-    if !initial && notify(c, h, Event::FolderChanging(to)) != 0 {
-        return false;
-    }
-    {
-        let mut s = c.borrow_mut();
-        s.folder = text::of(to);
-        s.entered = true;
-    }
-    let shown = if to.is_empty() { text::lit("This PC") } else { text::of(to) };
-    text::set_window(item(h, STC1), &shown);
-    send(h, CMB2, CB_SETCURSEL, u64::MAX, 0);
-    relist(c, h);
-    notify(c, h, Event::FolderChange);
-    true
-}
-
-/// Fill the folder and file lists for the current folder and pattern.
-pub fn relist(c: &RefCell<Session>, h: u64) {
-    let (folder, pattern, opts) = {
-        let s = c.borrow();
-        let pat = if !s.pattern.is_empty() {
-            s.pattern.clone()
-        } else {
-            s.spec.filters.get(s.spec.filter).map_or_else(|| text::lit("*.*"), |(_, p)| p.clone())
-        };
-        (s.folder.clone(), pat, s.spec.opts)
-    };
-    send(h, LST2, LB_RESETCONTENT, 0, 0);
-    send(h, LST1, LB_RESETCONTENT, 0, 0);
-    if folder.is_empty() {
-        let drives = k::GetLogicalDrives();
-        for d in 0..26u16 {
-            if drives & (1 << d) != 0 {
-                add(h, LST2, LB_ADDSTRING, &[u16::from(b'A') + d, u16::from(b':')]);
-            }
-        }
-        return;
-    }
-    add(h, LST2, LB_ADDSTRING, &UP);
-    let spec = text::cat(&folder, if folder.ends_with(&[u16::from(b'\\')]) { "*" } else { "\\*" }, &[]);
-    let z = text::z(&spec);
-    let mut data = Win32FindDataW::default();
-    let fd = ptr::addr_of(&mut data);
-    let f = k::FindFirstFileW(text::addr(&z), fd);
-    if f == INVALID_HANDLE_VALUE {
-        return;
-    }
-    loop {
-        let n = data.file_name.iter().position(|&u| u == 0).unwrap_or(data.file_name.len());
-        let nm = text::of(&data.file_name[..n]);
-        let a = data.file_attributes;
-        let dots = nm == [u16::from(b'.')] || nm == UP;
-        let hidden = a & FILE_ATTRIBUTE_HIDDEN != 0 && opts & SHOW_HIDDEN == 0;
-        if !dots && !hidden {
-            if a & FILE_ATTRIBUTE_DIRECTORY != 0 {
-                add(h, LST2, LB_ADDSTRING, &nm);
-            } else if opts & PICK_FOLDERS == 0 && filter::matches(&nm, &pattern) {
-                add(h, LST1, LB_ADDSTRING, &nm);
-            }
-        }
-        if k::FindNextFileW(f, fd) == 0 {
-            break;
-        }
-    }
-    k::FindClose(f);
-}
-
-/// The names selected in the file list.
-fn selection_names(h: u64) -> List<W> {
-    let mut out = list();
-    let n = send(h, LST1, LB_GETSELCOUNT, 0, 0) as i64;
-    if n == -1 {
-        // A single-selection list.
-        if let Some(t) = list_text(h, LST1, send(h, LST1, LB_GETCURSEL, 0, 0)) {
-            out.push(t);
-        }
-        return out;
-    }
-    if n <= 0 {
-        return out;
-    }
-    let mut idx: List<i32> = list();
-    idx.resize(n as usize, 0);
-    let got = send(h, LST1, LB_GETSELITEMS, n as u64, idx.as_mut_ptr() as u64) as i64;
-    for &i in idx.iter().take(got.max(0) as usize) {
-        if let Some(t) = list_text(h, LST1, i as u64) {
-            out.push(t);
-        }
-    }
-    out
-}
-
-/// The file list's selection changed: the name field shows it (quoted
-/// names for several).
-fn selected(c: &RefCell<Session>, h: u64) {
-    let names = selection_names(h);
-    let shown = if names.len() > 1 {
-        let mut w = text::new();
-        for (i, n) in names.iter().enumerate() {
-            if i > 0 {
-                w.push(u16::from(b' '));
-            }
-            w.push(u16::from(b'"'));
-            w.extend_from_slice(n);
-            w.push(u16::from(b'"'));
-        }
-        w
-    } else if let Some(n) = names.first() {
-        n.clone()
-    } else {
-        return;
-    };
-    text::set_window(item(h, CMB13), &shown);
-    notify(c, h, Event::SelChange);
-}
-
-/// The full paths the dialog's current selection names: the typed names,
-/// else the selected files.
-pub fn current_selection(c: &RefCell<Session>, h: u64) -> List<W> {
-    let folder = c.borrow().folder.clone();
-    let typed = text::window(item(h, CMB13));
-    let mut out = list();
-    for n in name::split_names(&typed) {
-        let mut p = text::new();
-        if resolve_into(&folder, n, &mut p) {
-            out.push(p);
-        }
-    }
-    out
-}
-
-/// The text in the name field.
-pub fn typed_name(h: u64) -> W {
-    text::window(item(h, CMB13))
-}
-
-pub fn set_typed_name(h: u64, s: &[u16]) {
-    text::set_window(item(h, CMB13), s);
-}
-
-// ------------------------------------------------------------ OK
-
-fn caption(c: &RefCell<Session>, h: u64) -> W {
-    let _ = c;
-    text::window(h)
-}
-
-/// Tell the user `what` about `name` and keep the dialog open.
-fn complain(c: &RefCell<Session>, h: u64, name: &[u16], what: &str) {
-    let msg = text::cat(name, what, &[]);
-    text::message(h, &msg, &caption(c, h), MB_ICONWARNING);
-}
-
-fn ask(c: &RefCell<Session>, h: u64, name: &[u16], what: &str) -> bool {
-    let msg = text::cat(name, what, &[]);
-    text::message(h, &msg, &caption(c, h), MB_YESNO | MB_ICONWARNING) == IDYES
-}
-
-/// The extension a name without one gets: under a save, the current
-/// type's plain extension when the caller gave a default extension at all
-/// (Learn's `SetDefaultExtension`; inferred for the flat functions), else
-/// the default extension.
-fn default_ext(s: &Session) -> Option<W> {
-    let def = s.spec.def_ext.as_ref()?;
-    if s.spec.save
-        && s.pattern.is_empty()
-        && let Some(e) = s.spec.filters.get(s.spec.filter).and_then(|(_, p)| filter::extension_of(p))
-    {
-        return Some(text::of(e));
-    }
-    (!def.is_empty()).then(|| def.clone())
-}
-
-fn ok(c: &RefCell<Session>, h: u64) {
-    let typed = typed_name(h);
-    let (folder, opts, save, ext) = {
-        let s = c.borrow();
-        (s.folder.clone(), s.spec.opts, s.spec.save, default_ext(&s))
-    };
-    let validate = opts & NO_VALIDATE == 0;
-    if opts & PICK_FOLDERS != 0 {
-        let chosen = if name::is_blank(&typed) {
-            folder.clone()
-        } else {
-            let mut p = text::new();
-            if !resolve_into(&folder, &typed, &mut p) {
-                complain(c, h, &typed, "\nThe folder name is not valid.");
-                return;
-            }
-            p
-        };
-        if chosen.is_empty() {
-            return;
-        }
-        if validate && !is_dir(&chosen) {
-            complain(c, h, &typed, "\nPath does not exist.\nCheck the path and try again.");
-            return;
-        }
-        let parent = text::of(name::parent(&chosen));
-        let mut paths = list();
-        paths.push(chosen);
-        let filter = c.borrow().spec.filter;
-        finish(c, h, Outcome { folder: parent, paths, filter, readonly: false });
-        return;
-    }
-    if name::is_blank(&typed) {
-        return;
-    }
-    let mut names: List<&[u16]> = list();
-    names.extend(name::split_names(&typed));
-    if names.is_empty() {
-        return;
-    }
-    if names.len() == 1 && name::has_wildcard(names[0]) && !typed.contains(&u16::from(b'"')) {
-        // A pattern: it filters the list (Learn).
-        let n = names[0];
-        let (dir, pat) = (name::parent(n), name::file_name(n));
-        if !dir.is_empty() && dir != n {
-            let mut d = text::new();
-            if resolve_into(&folder, dir, &mut d) && !go(c, h, &d, false) {
-                return;
-            }
-        }
-        c.borrow_mut().pattern = text::of(pat);
-        relist(c, h);
-        set_typed_name(h, pat);
-        return;
-    }
-    if names.len() > 1 && opts & MULTI == 0 {
-        complain(c, h, &typed, "\nThe file name is not valid.");
-        return;
-    }
-    // One name that is a folder: enter it.
-    if names.len() == 1 {
-        let mut p = text::new();
-        if resolve_into(&folder, names[0], &mut p) && is_dir(&p) {
-            if go(c, h, &p, false) {
-                set_typed_name(h, &[]);
-            }
-            return;
-        }
-    }
-    let mut paths = list();
-    for n in names.iter() {
-        if validate && (name::has_invalid(n) || name::has_wildcard(n)) {
-            complain(c, h, n, "\nThe file name is not valid.");
-            return;
-        }
-        let mut p = text::new();
-        if !resolve_into(&folder, n, &mut p) {
-            complain(c, h, n, "\nThe file name is not valid.");
-            return;
-        }
-        if let Some(e) = ext.as_ref().filter(|_| name::wants_extension(n)) {
-            let mut with = text::new();
-            let _ = name::with_extension(&p, e, &mut Push(&mut with));
-            // An open keeps the name as typed when that file exists.
-            if save || !exists(&p) {
-                p = with;
-            }
-        }
-        if validate {
-            let parent = name::parent(&p);
-            if opts & PATH_MUST_EXIST != 0 && !is_dir(parent) {
-                complain(c, h, n, "\nPath does not exist.\nCheck the path and try again.");
-                return;
-            }
-            let there = exists(&p);
-            if !save && !there && opts & FILE_MUST_EXIST != 0 {
-                complain(c, h, name::file_name(&p), "\nFile not found.\nCheck the file name and try again.");
-                return;
-            }
-            if !there
-                && opts & CREATE_PROMPT != 0
-                && !ask(c, h, name::file_name(&p), "\nThis file does not exist.\nDo you want to create it?")
-            {
-                return;
-            }
-            if save && there && opts & OVERWRITE_PROMPT != 0 {
-                match notify(c, h, Event::Overwrite(&p)) {
-                    1 => {}
-                    2 => return,
-                    _ => {
-                        if !ask(c, h, name::file_name(&p), " already exists.\nDo you want to replace it?") {
-                            return;
-                        }
-                    }
-                }
-            }
-        }
-        paths.push(p);
-    }
-    let first_parent = text::of(name::parent(&paths[0]));
-    let readonly = send(h, CHX1, BM_GETCHECK, 0, 0) == 1;
-    let filter = c.borrow().spec.filter;
-    finish(c, h, Outcome { folder: first_parent, paths, filter, readonly });
+    let root = [u16::from(b'C'), COLON, BACKSLASH];
+    let mut out = Into(text::new());
+    let whole = name::resolve(if dir.is_empty() { &root } else { dir }, typed, &mut out);
+    (out.0, whole)
 }
 
 /// A [`commdlg::Sink`] into one of comdlg32's strings.
@@ -1122,112 +1096,4 @@ impl commdlg::Sink for Push<'_> {
         self.0.push(c);
         true
     }
-}
-
-/// The user's choice, offered to the host; the dialog ends unless it
-/// refuses.
-fn finish(c: &RefCell<Session>, h: u64, o: Outcome) {
-    c.borrow_mut().result = Some(o.clone());
-    if notify(c, h, Event::FileOk(&o)) != 0 {
-        c.borrow_mut().result = None;
-        return;
-    }
-    k::EndDialog(h, 1);
-}
-
-/// `IFileDialog::Close(hr)`: end the dialog so `Show` answers `hr`.
-pub fn close(h: u64, hr: u32) {
-    if let Some(c) = session(h) {
-        c.borrow_mut().closed = Some(hr);
-        k::EndDialog(h, 0);
-    }
-}
-
-// ------------------------------------------------------------ CDM_*
-
-/// A `CDM_*` message from the Explorer hook (D753 §3); `None` for one not
-/// answered.
-fn cdm(c: &RefCell<Session>, h: u64, msg: u32, wp: u64, lp: u64) -> Option<u64> {
-    use crate::ofn::{
-        CDM_GETFILEPATH, CDM_GETFOLDERIDLIST, CDM_GETFOLDERPATH, CDM_GETSPEC, CDM_HIDECONTROL, CDM_SETCONTROLTEXT,
-        CDM_SETDEFEXT,
-    };
-    let host = c.borrow().spec.host;
-    let ansi = match host {
-        Host::Ofn(call) => ofn::is_ansi(call),
-        _ => false,
-    };
-    let give = |s: &[u16]| -> u64 {
-        // The units (or bytes) needed with the NUL; the text when it fits.
-        if ansi {
-            let b = text::to_a(s);
-            let _ = text::write_a(lp, wp as usize, s);
-            b.len() as u64 + 1
-        } else {
-            let _ = text::write(lp, wp as usize, s);
-            s.len() as u64 + 1
-        }
-    };
-    match msg {
-        CDM_GETSPEC => Some(give(&typed_name(h))),
-        CDM_GETFILEPATH => {
-            let folder = c.borrow().folder.clone();
-            let mut p = text::new();
-            let typed = typed_name(h);
-            if !resolve_into(&folder, &typed, &mut p) {
-                p = folder;
-            }
-            Some(give(&p))
-        }
-        CDM_GETFOLDERPATH => {
-            let (entered, folder) = {
-                let s = c.borrow();
-                (s.entered, s.folder.clone())
-            };
-            Some(if entered { give(&folder) } else { u64::MAX })
-        }
-        CDM_GETFOLDERIDLIST => Some(u64::MAX),
-        CDM_SETCONTROLTEXT => {
-            let t = if ansi { text::read_a(lp) } else { text::read(lp) };
-            text::set_window(item(h, wp as u16), &t);
-            Some(0)
-        }
-        CDM_HIDECONTROL => {
-            k::ShowWindow(item(h, wp as u16), SW_HIDE);
-            Some(0)
-        }
-        CDM_SETDEFEXT => {
-            let t = if ansi { text::read_a(lp) } else { text::read(lp) };
-            let t = t.strip_prefix(&[u16::from(b'.')]).map_or(t.clone(), text::of);
-            c.borrow_mut().spec.def_ext = Some(t);
-            Some(0)
-        }
-        _ => None,
-    }
-}
-
-/// Show or hide, and enable or disable, the window of a program's
-/// control or item.
-pub fn apply_state(h: u64, wid: u16, state: u32) {
-    let w = item(h, wid);
-    if w == 0 {
-        return;
-    }
-    k::ShowWindow(w, if state & CDCS_VISIBLE != 0 { SW_SHOW } else { SW_HIDE });
-    k::EnableWindow(w, u32::from(state & CDCS_ENABLED != 0));
-}
-
-/// Window `wid` of dialog `h`.
-pub fn control(h: u64, wid: u16) -> u64 {
-    item(h, wid)
-}
-
-/// Send `msg` to window `wid` of dialog `h`.
-pub fn send_to(h: u64, wid: u16, msg: u32, wp: u64, lp: u64) -> u64 {
-    send(h, wid, msg, wp, lp)
-}
-
-/// Add `s` to combo `wid` of dialog `h`.
-pub fn combo_add(h: u64, wid: u16, s: &[u16]) {
-    add(h, wid, CB_ADDSTRING, s);
 }
