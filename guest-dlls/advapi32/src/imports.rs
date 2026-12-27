@@ -192,14 +192,14 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
         name: (crate::ptr::GuestPtr<u16>), info: u32, sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>),
     ) -> u32;
     fn AccessCheckAndAuditAlarmW(
-        subsystem: (crate::ptr::GuestPtr<u16>), id: Ptr, type_name: (crate::ptr::GuestPtr<u16>),
+        subsystem: (crate::ptr::GuestPtr<u16>), id: (crate::handle::HandleId), type_name: (crate::ptr::GuestPtr<u16>),
         name: (crate::ptr::GuestPtr<u16>), sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), desired: u32,
         mapping: (crate::ptr::GuestPtr<crate::ptr::GenericMapping>), creation: u32,
         granted: (crate::ptr::GuestPtr<u32>), status: (crate::ptr::GuestPtr<u32>),
         on_close: (crate::ptr::GuestPtr<u32>),
     ) -> u32;
     fn AccessCheckByTypeAndAuditAlarmW(
-        subsystem: (crate::ptr::GuestPtr<u16>), id: Ptr, type_name: (crate::ptr::GuestPtr<u16>),
+        subsystem: (crate::ptr::GuestPtr<u16>), id: (crate::handle::HandleId), type_name: (crate::ptr::GuestPtr<u16>),
         name: (crate::ptr::GuestPtr<u16>), sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>),
         principal: (crate::ptr::GuestPtr<crate::ptr::Sid>), desired: u32, audit: u32, flags: u32,
         types: (crate::ptr::GuestPtr<crate::ptr::ObjectTypeEntry>), count: u32,
@@ -208,7 +208,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
         on_close: (crate::ptr::GuestPtr<u32>),
     ) -> u32;
     fn AccessCheckByTypeResultListAndAuditAlarmW(
-        subsystem: (crate::ptr::GuestPtr<u16>), id: Ptr, type_name: (crate::ptr::GuestPtr<u16>),
+        subsystem: (crate::ptr::GuestPtr<u16>), id: (crate::handle::HandleId), type_name: (crate::ptr::GuestPtr<u16>),
         name: (crate::ptr::GuestPtr<u16>), sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>),
         principal: (crate::ptr::GuestPtr<crate::ptr::Sid>), desired: u32, audit: u32, flags: u32,
         types: (crate::ptr::GuestPtr<crate::ptr::ObjectTypeEntry>), count: u32,
@@ -217,7 +217,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
         on_close: (crate::ptr::GuestPtr<u32>),
     ) -> u32;
     fn AccessCheckByTypeResultListAndAuditAlarmByHandleW(
-        subsystem: (crate::ptr::GuestPtr<u16>), id: Ptr, token: (crate::handle::Handle),
+        subsystem: (crate::ptr::GuestPtr<u16>), id: (crate::handle::HandleId), token: (crate::handle::Handle),
         type_name: (crate::ptr::GuestPtr<u16>), name: (crate::ptr::GuestPtr<u16>),
         sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>),
         principal: (crate::ptr::GuestPtr<crate::ptr::Sid>), desired: u32, audit: u32, flags: u32,
@@ -227,16 +227,16 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
         on_close: (crate::ptr::GuestPtr<u32>),
     ) -> u32;
     fn ObjectOpenAuditAlarmW(
-        subsystem: (crate::ptr::GuestPtr<u16>), id: Ptr, type_name: (crate::ptr::GuestPtr<u16>),
+        subsystem: (crate::ptr::GuestPtr<u16>), id: (crate::handle::HandleId), type_name: (crate::ptr::GuestPtr<u16>),
         name: (crate::ptr::GuestPtr<u16>), sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>),
         token: (crate::handle::Handle), desired: u32, granted: u32,
         privileges: (crate::ptr::GuestPtr<crate::ptr::PrivilegeSet>), creation: u32, allowed: u32,
         on_close: (crate::ptr::GuestPtr<u32>),
     ) -> u32;
-    fn ObjectCloseAuditAlarmW(subsystem: (crate::ptr::GuestPtr<u16>), id: Ptr, on_close: u32) -> u32;
-    fn ObjectDeleteAuditAlarmW(subsystem: (crate::ptr::GuestPtr<u16>), id: Ptr, on_close: u32) -> u32;
+    fn ObjectCloseAuditAlarmW(subsystem: (crate::ptr::GuestPtr<u16>), id: (crate::handle::HandleId), on_close: u32) -> u32;
+    fn ObjectDeleteAuditAlarmW(subsystem: (crate::ptr::GuestPtr<u16>), id: (crate::handle::HandleId), on_close: u32) -> u32;
     fn ObjectPrivilegeAuditAlarmW(
-        subsystem: (crate::ptr::GuestPtr<u16>), id: Ptr, token: (crate::handle::Handle), desired: u32,
+        subsystem: (crate::ptr::GuestPtr<u16>), id: (crate::handle::HandleId), token: (crate::handle::Handle), desired: u32,
         privileges: (crate::ptr::GuestPtr<crate::ptr::PrivilegeSet>), allowed: u32,
     ) -> u32;
 }

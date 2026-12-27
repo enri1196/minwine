@@ -202,6 +202,101 @@ pub fn bytes(b: GuestSlice<u8>) -> Result<Bytes, Win32> {
     Ok(v)
 }
 
+/// What `make` writes through `put(offset, bytes)`. It runs once, so nothing is
+/// measured in one pass and written in another (D1421).
+pub fn collect<T>(make: impl FnOnce(&mut dyn FnMut(usize, &[u8])) -> Result<T, Win32>) -> Result<Bytes, Win32> {
+    let (mut v, mut full) = (new_bytes(), false);
+    let made = make(&mut |at, b| {
+        let end = at + b.len();
+        if v.len() < end {
+            full |= v.try_reserve(end - v.len()).is_err();
+            if full {
+                return;
+            }
+            v.resize(end, 0);
+        }
+        v[at..end].copy_from_slice(b);
+    });
+    if full { Err(Win32::NOT_ENOUGH_MEMORY) } else { made.map(|_| v) }
+}
+
+/// The same for a text, unit by unit, with a NUL after it, and what `make`
+/// answers.
+pub fn collect_text<T>(make: impl FnOnce(&mut dyn FnMut(u16)) -> Result<T, Win32>) -> Result<(Units, T), Win32> {
+    let (mut v, mut full) = (new_units(), false);
+    let mut put = |u| {
+        full |= v.try_reserve(1).is_err();
+        if !full {
+            v.push(u);
+        }
+    };
+    let made = make(&mut put);
+    put(0);
+    if full { Err(Win32::NOT_ENOUGH_MEMORY) } else { made.map(|t| (v, t)) }
+}
+
+/// A text for the program, with its NUL, in the characters of the function that
+/// gives it. The ANSI ones are the process's code page's.
+pub enum Chars {
+    Ansi(Bytes),
+    Wide(Units),
+}
+
+impl Chars {
+    /// Of `units`, whose last one is the NUL.
+    pub fn new(units: Units, ansi: bool) -> Result<Chars, Win32> {
+        if !ansi {
+            return Ok(Chars::Wide(units));
+        }
+        /// `CP_ACP`.
+        const ACP: u32 = 0;
+        let (from, len) = (ptr::start_of(&units), units.len() as i32);
+        let to = |at, room| k::WideCharToMultiByte(ACP, 0, from, len, at, room, GuestPtr::null(), GuestPtr::null());
+        let mut v = new_bytes();
+        let size = to(GuestPtr::null(), 0);
+        v.try_reserve_exact(size as usize).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
+        v.resize(size as usize, 0);
+        to(ptr::start_of_mut(&mut v), size);
+        Ok(Chars::Ansi(v))
+    }
+
+    /// The characters, the NUL among them.
+    pub fn len(&self) -> usize {
+        match self {
+            Chars::Ansi(v) => v.len(),
+            Chars::Wide(v) => v.len(),
+        }
+    }
+
+    /// Write them at `at`, a buffer of the same width.
+    pub fn write<T>(&self, at: GuestPtr<T>) {
+        match self {
+            Chars::Ansi(v) => GuestSlice::new(at.cast(), v.len()).copy_from(v),
+            Chars::Wide(v) => GuestSlice::new(at.cast(), v.len()).copy_from(v),
+        }
+    }
+
+    /// In a `LocalAlloc` block.
+    pub fn local(&self) -> Result<LocalBlock, Win32> {
+        match self {
+            Chars::Ansi(v) => local(v),
+            Chars::Wide(v) => local(v),
+        }
+    }
+}
+
+/// `v` in a `LocalAlloc` block, which the program frees with `LocalFree`.
+pub fn local<T: Pod>(v: &[T]) -> Result<LocalBlock, Win32> {
+    let b = LocalBlock::new(size_of_val(v) as u64).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
+    GuestSlice::new(GuestPtr::new(b.addr()), v.len()).copy_from(v);
+    Ok(b)
+}
+
+/// Give the program a block: its address is stored at `out`.
+pub fn hand<T>(out: GuestPtr<GuestPtr<T>>, block: LocalBlock) {
+    out.write(GuestPtr::new(block.into_raw()));
+}
+
 /// A piece of a registry path.
 #[derive(Clone, Copy)]
 pub enum Part<'a> {
@@ -403,13 +498,19 @@ impl Key {
 
     /// The name of subkey `i`, `ERROR_NO_MORE_ITEMS` past the last.
     pub fn child(&self, i: u32) -> Result<Units, Win32> {
-        let mut buf = [0u16; 256];
-        let mut n = buf.len() as u32;
-        let (name, cch) = (ptr::start_of_mut(&mut buf), GuestPtr::of(&mut n));
-        let (class, time) = (GuestPtr::null(), GuestPtr::<FileTime>::null());
-        k::RegEnumKeyExW(self.0.handle(), i, name, cch, 0, class, GuestPtr::null(), time).ok()?;
-        copy_units(buf.get(..n as usize).ok_or(Win32::INVALID_DATA)?)
+        subkey(self.0.handle(), i)
     }
+}
+
+/// The name of subkey `i` of `key`, `ERROR_NO_MORE_ITEMS` past the last.
+#[inline(never)]
+pub fn subkey(key: HKey, i: u32) -> Result<Units, Win32> {
+    let mut buf = [0u16; 256];
+    let mut n = buf.len() as u32;
+    let (name, cch) = (ptr::start_of_mut(&mut buf), GuestPtr::of(&mut n));
+    let (class, time) = (GuestPtr::null(), GuestPtr::<FileTime>::null());
+    k::RegEnumKeyExW(key, i, name, cch, 0, class, GuestPtr::null(), time).ok()?;
+    copy_units(buf.get(..n as usize).ok_or(Win32::INVALID_DATA)?)
 }
 
 /// Delete a key that has no subkeys.
@@ -580,6 +681,18 @@ impl Pack {
         self.link(if self.ansi { 1 } else { 2 });
         self.units(s);
         self.units(&[0]);
+        self
+    }
+
+    /// A pointer to `s`, whose NUL is in it.
+    pub fn text(&mut self, s: &Chars) -> &mut Pack {
+        match s {
+            Chars::Ansi(v) => return self.data(v, 1),
+            Chars::Wide(v) => {
+                self.link(2);
+                v.iter().for_each(|u| self.tail(&u.to_le_bytes()));
+            }
+        }
         self
     }
 

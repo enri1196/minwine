@@ -8,7 +8,17 @@ pub use guest_common::win32::Win32;
 use crate::imports as k;
 
 pub const BAD_NETPATH: Win32 = Win32(53);
+pub const NO_MORE_FILES: Win32 = Win32(18);
+pub const FILENAME_EXCED_RANGE: Win32 = Win32(206);
 pub const BADKEY: Win32 = Win32(1010);
+pub const UNKNOWN_REVISION: Win32 = Win32(1305);
+pub const NO_SUCH_PRIVILEGE: Win32 = Win32(1313);
+pub const PRIVILEGE_NOT_HELD: Win32 = Win32(1314);
+pub const NONE_MAPPED: Win32 = Win32(1332);
+pub const INVALID_ACL: Win32 = Win32(1336);
+pub const INVALID_SID: Win32 = Win32(1337);
+pub const INVALID_SECURITY_DESCR: Win32 = Win32(1338);
+pub const RPC_S_SERVER_UNAVAILABLE: Win32 = Win32(1722);
 pub const INVALID_TRANSACTION: Win32 = Win32(6700);
 
 macro_rules! crypto {

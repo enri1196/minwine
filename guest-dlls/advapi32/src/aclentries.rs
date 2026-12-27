@@ -1,286 +1,323 @@
-//! ACLs described as `EXPLICIT_ACCESS` entries, and what they grant a
-//! trustee (M11, D1281), over `rtl::aclinfo`. On Windows these are
-//! ntmarta's, reached through advapi32. Each returns a Win32 error.
+//! ACLs built from `EXPLICIT_ACCESS` entries (M11, D844) and described as such
+//! entries, and what they grant a trustee (D1281), over `rtl::secdesc` and
+//! `rtl::aclinfo`. On Windows these are ntmarta's, reached through advapi32.
+//! Each returns a Win32 error.
 
-use guest_common::ptr::{self, GuestPtr, addr_of, write_ptr, write_u32};
-use nt_types::abi::{Acl, ExplicitAccess, ObjectsAndSid, Plain, SecurityDescriptorRelative, Trustee};
-use nt_types::{Ptr, narrow, wide};
-use rtl::aclinfo;
-use rtl::secdesc::Sid;
+use alloc::vec::Vec;
 
-use crate::account::{FULL_NAME, full_name};
-use crate::ansi::to_ansi;
-use crate::old::LocalBlock;
-use crate::security::{current_user, relative_copy, trustee_sid};
+use nt_types::abi::{ExplicitAccess, Plain, SecurityDescriptor, SecurityDescriptorRelative, Trustee};
+use rtl::{aclinfo, secdesc};
 
-const SUCCESS: u32 = 0;
-const NOT_ENOUGH_MEMORY: u32 = 8;
-const INVALID_PARAMETER: u32 = 87;
-const NONE_MAPPED: u32 = 1332;
-const INVALID_ACL: u32 = 1336;
-const INVALID_SECURITY_DESCR: u32 = 1338;
-/// `TRUSTEE_FORM`.
-const IS_SID: u32 = 0;
-const IS_NAME: u32 = 1;
-const IS_OBJECTS_AND_SID: u32 = 3;
+use crate::account::trustee_name;
+use crate::descriptor::{AclCopy, SdCopy, owned, sid_bytes};
+use crate::error::{self, Win32};
+use crate::imports::{LocalBlock, ProcessHeap};
+use crate::ptr::{Acl, GuestPtr};
+use crate::store::{self, Chars, Pack};
+use crate::trustee::{Entries, IS_NAME, IS_OBJECTS_AND_SID, IS_SID, current_user, trustee};
 
-/// The bytes of the ACL at `p`, as many as its header says.
-pub(crate) fn acl_at<'a>(p: u64) -> Result<&'a [u8], u32> {
-    let size = Acl::read_from(ptr::bytes(p, Acl::SIZE)).map_or(0, |h| usize::from(h.acl_size));
-    if size < Acl::SIZE { Err(INVALID_ACL) } else { Ok(ptr::bytes(p, size)) }
-}
+// ---------------------------------------------------------------------------
+// SetEntriesInAcl.
 
-/// The characters of a trustee's name.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Named {
-    Unicode,
-    Ansi,
-}
-
-/// The name of `sid` at `out` (0: only measured), and its size in bytes with
-/// the NUL. A SID without a name is no error (run 51923981536, D1401); that
-/// its string stands for the name is inferred.
-fn put_name(sid: &[u8], how: Named, out: u64) -> Result<u32, u32> {
-    let mut s: Sid = ([0; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)], sid.len());
-    s.0.get_mut(..sid.len()).ok_or(NONE_MAPPED)?.copy_from_slice(sid);
-    let (mut name, len) = full_name(&s).or_else(|| text_of(sid)).ok_or(NONE_MAPPED)?;
-    if how == Named::Ansi {
-        let need = to_ansi(addr_of(&mut name), 0, 0);
-        return Ok(if out == 0 { need } else { to_ansi(addr_of(&mut name), out, need) });
+fn set_entries(entries: Entries, old: GuestPtr<Acl>, out: GuestPtr<GuestPtr<Acl>>) -> Result<(), Win32> {
+    if out.is_null() || entries.missing() {
+        return Err(Win32::INVALID_PARAMETER);
     }
-    let bytes = 2 * (len as u32 + 1);
-    if out != 0 {
-        ptr::copy(out, addr_of(&mut name), bytes.into());
+    let entries = entries.read(false)?;
+    if entries.is_empty() && old.is_null() {
+        // Nothing to build: no ACL (Wine's tests, which ran on Windows).
+        out.write(GuestPtr::null());
+        return Ok(());
     }
-    Ok(bytes)
+    let old = if old.is_null() { None } else { Some(AclCopy::read(old)?) };
+    let old_at = old.as_ref().map(AclCopy::at);
+    let old = old_at.as_ref().map(|at| secdesc::Acl { at });
+    let acl = store::collect(|put| secdesc::set_entries(old, &entries, put).map_err(|e| Win32(e.win32())))?;
+    store::hand(out, store::local(&acl)?);
+    Ok(())
 }
 
-/// The string of `sid`.
-fn text_of(sid: &[u8]) -> Option<([u16; FULL_NAME], usize)> {
-    let (mut out, mut n) = ([0; FULL_NAME], 0);
-    rtl::sidstr::format(sid, &mut |u| {
-        // The last one stays the NUL.
-        if n + 1 < FULL_NAME {
-            out[n] = u;
-            n += 1;
+/// `DWORD SetEntriesInAclW(ULONG cCountOfExplicitEntries,
+/// PEXPLICIT_ACCESS_W pListOfExplicitEntries, PACL OldAcl, PACL *NewAcl)`
+/// (Learn): the entries merged into a copy of `OldAcl`
+/// (`rtl::secdesc::set_entries`, the merge of `BuildSecurityDescriptorW`, by
+/// what native run 51923981536 shows, D1401), in `LocalAlloc` memory. Trustees as
+/// `BuildSecurityDescriptorW`'s (D794, D844, D1282); at most 32 entries.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetEntriesInAclW(
+    count: u32,
+    list: GuestPtr<ExplicitAccess>,
+    old: GuestPtr<Acl>,
+    new: GuestPtr<GuestPtr<Acl>>,
+) -> Win32 {
+    set_entries(Entries { count, list, ansi: false }, old, new).into()
+}
+
+/// `SetEntriesInAclA`: as the W form, trustee names in ANSI.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetEntriesInAclA(
+    count: u32,
+    list: GuestPtr<ExplicitAccess>,
+    old: GuestPtr<Acl>,
+    new: GuestPtr<GuestPtr<Acl>>,
+) -> Win32 {
+    set_entries(Entries { count, list, ansi: true }, old, new).into()
+}
+
+// ---------------------------------------------------------------------------
+// The entries of an ACL.
+
+/// Entries in a block for the program, and how many. There is no block for an
+/// ACL without entries.
+struct Described {
+    count: u32,
+    block: Option<LocalBlock>,
+}
+
+impl Described {
+    const NONE: Described = Described { count: 0, block: None };
+
+    /// The entries of `acl` as one block: the `EXPLICIT_ACCESS` array, the
+    /// `OBJECTS_AND_SID` structures of its object entries, then the SIDs.
+    fn of(acl: &[u8]) -> Result<Described, Win32> {
+        let entries = aclinfo::explicit(acl).map_err(|e| Win32(e.win32()))?;
+        let mut p = Pack::new(false);
+        let mut objects = Vec::new_in(ProcessHeap::new());
+        let mut count = 0;
+        for e in entries {
+            count += 1;
+            p.align(size_of::<usize>()).u32(e.mask).u32(e.mode).u32(e.inheritance);
+            // `TRUSTEE`: no multiple trustee, of type `TRUSTEE_IS_UNKNOWN`.
+            let form = if e.objects.is_some() { IS_OBJECTS_AND_SID } else { IS_SID };
+            p.null().u32(0).u32(form).u32(0);
+            match e.objects {
+                None => {
+                    p.data(e.sid, 4);
+                }
+                Some(o) => {
+                    objects.try_reserve(1).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
+                    objects.push((p.later(), o, e.sid));
+                }
+            }
         }
-    })
-    .ok()?;
-    Some((out, n))
-}
-
-/// The entries of `acl` as one block: the `EXPLICIT_ACCESS` array, the
-/// `OBJECTS_AND_SID` structures of its object entries, then the SIDs. No block
-/// for an ACL without entries.
-fn list(acl: &[u8]) -> Result<(u32, Option<LocalBlock>), u32> {
-    let entries = aclinfo::explicit(acl).map_err(rtl::acl::Error::win32)?;
-    let (mut count, mut objects, mut tail) = (0u32, 0u64, 0u64);
-    for e in entries.clone() {
-        count += 1;
-        objects += u64::from(e.objects.is_some());
-        tail += e.sid.len() as u64;
-    }
-    if count == 0 {
-        return Ok((0, None));
-    }
-    let array = u64::from(count) * ExplicitAccess::SIZE as u64;
-    let block = LocalBlock::new(array + objects * ObjectsAndSid::SIZE as u64 + tail).ok_or(NOT_ENOUGH_MEMORY)?;
-    let mut object = block.addr() + array;
-    let mut who = object + objects * ObjectsAndSid::SIZE as u64;
-    for (i, e) in entries.enumerate() {
-        let (mut form, mut name) = (IS_SID, who);
-        if let Some((present, ty, inherited)) = e.objects {
-            GuestPtr::<ObjectsAndSid>::new(object).write(ObjectsAndSid {
-                objects_present: present,
-                object_type_guid: ty,
-                inherited_object_type_guid: inherited,
-                sid: narrow(who),
-                ..Default::default()
-            });
-            (form, name) = (IS_OBJECTS_AND_SID, object);
-            object += ObjectsAndSid::SIZE as u64;
+        if count == 0 {
+            return Ok(Described::NONE);
         }
-        ptr::write_bytes(GuestPtr::new(who), e.sid);
-        who += e.sid.len() as u64;
-        GuestPtr::<ExplicitAccess>::new(block.addr()).add(i).write(ExplicitAccess {
-            access_permissions: e.mask,
-            access_mode: e.mode,
-            inheritance: e.inheritance,
-            trustee_form: form,
-            trustee_name: narrow(name),
-            ..Default::default()
-        });
+        for (at, (present, object, inherited), sid) in objects {
+            p.here(at);
+            p.u32(present).raw(&object).raw(&inherited).data(sid, 4);
+        }
+        Ok(Described { count, block: Some(p.give()?) })
     }
-    Ok((count, Some(block)))
 }
 
-fn code(r: Result<(), u32>) -> u32 {
-    r.err().unwrap_or(SUCCESS)
-}
-
-fn raw(b: Option<LocalBlock>) -> u64 {
-    b.map_or(0, LocalBlock::into_raw)
+/// Store a block's address, NULL for none, where `out` says, if anywhere.
+fn put<T>(out: GuestPtr<GuestPtr<T>>, block: Option<LocalBlock>) {
+    if out.is_null() {
+        return;
+    }
+    match block {
+        Some(b) => store::hand(out, b),
+        None => out.write(GuestPtr::null()),
+    }
 }
 
 /// The trustees are SIDs, or `OBJECTS_AND_SID`s for object entries, so both
 /// forms answer alike. No ACL, and an empty one, give 0 and NULL (inferred).
-fn explicit_entries(acl: Ptr, count: Ptr, entries: Ptr) -> u32 {
-    if count == 0 || entries == 0 {
-        return INVALID_PARAMETER;
+fn explicit_entries(
+    acl: GuestPtr<Acl>,
+    count: GuestPtr<u32>,
+    entries: GuestPtr<GuestPtr<ExplicitAccess>>,
+) -> Result<(), Win32> {
+    if count.is_null() || entries.is_null() {
+        return Err(Win32::INVALID_PARAMETER);
     }
-    let made = if acl == 0 { Ok((0, None)) } else { acl_at(wide(acl)).and_then(list) };
-    code(made.map(|(n, block)| {
-        write_u32(wide(count), n);
-        write_ptr(wide(entries), raw(block));
-    }))
+    let made = if acl.is_null() { Described::NONE } else { Described::of(AclCopy::sized(acl)?.bytes())? };
+    count.write(made.count);
+    put(entries, made.block);
+    Ok(())
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetExplicitEntriesFromAclW(acl: Ptr, count: Ptr, entries: Ptr) -> u32 {
-    explicit_entries(acl, count, entries)
+pub extern "system" fn GetExplicitEntriesFromAclW(
+    acl: GuestPtr<Acl>,
+    count: GuestPtr<u32>,
+    entries: GuestPtr<GuestPtr<ExplicitAccess>>,
+) -> Win32 {
+    explicit_entries(acl, count, entries).into()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetExplicitEntriesFromAclA(acl: Ptr, count: Ptr, entries: Ptr) -> u32 {
-    explicit_entries(acl, count, entries)
+pub extern "system" fn GetExplicitEntriesFromAclA(
+    acl: GuestPtr<Acl>,
+    count: GuestPtr<u32>,
+    entries: GuestPtr<GuestPtr<ExplicitAccess>>,
+) -> Win32 {
+    explicit_entries(acl, count, entries).into()
 }
 
 /// Run `f` over the ACL and the test for the trustee's SIDs. A NULL
 /// argument is `ERROR_INVALID_PARAMETER` (inferred).
 fn rights<T>(
-    acl: Ptr,
-    trustee: Ptr,
-    unicode: bool,
+    acl: GuestPtr<Acl>,
+    who: GuestPtr<Trustee>,
+    ansi: bool,
     f: impl FnOnce(&[u8], &dyn Fn(&[u8]) -> bool) -> Result<T, u32>,
-) -> Result<T, u32> {
-    if acl == 0 || trustee == 0 {
-        return Err(INVALID_PARAMETER);
+) -> Result<T, Win32> {
+    if acl.is_null() {
+        return Err(Win32::INVALID_PARAMETER);
     }
-    let t = GuestPtr::<Trustee>::new(wide(trustee)).read();
-    let sid = trustee_sid(wide(t.multiple_trustee), t.trustee_form, wide(t.name), unicode)?;
-    let user = current_user().ok_or(NONE_MAPPED)?;
-    let holds = |s: &[u8]| aclinfo::is_member(&sid.0[..sid.1], s, &user.0[..user.1]);
-    f(acl_at(wide(acl))?, &holds)
+    let sid = trustee(who, ansi)?.ok_or(Win32::INVALID_PARAMETER)?;
+    let user = current_user().ok_or(error::NONE_MAPPED)?;
+    let holds = |s: &[u8]| aclinfo::is_member(sid_bytes(&sid), s, sid_bytes(&user));
+    f(AclCopy::sized(acl)?.bytes(), &holds).map_err(Win32)
 }
 
-fn effective(acl: Ptr, trustee: Ptr, access: Ptr, unicode: bool) -> u32 {
-    if access == 0 {
-        return INVALID_PARAMETER;
+fn effective(acl: GuestPtr<Acl>, who: GuestPtr<Trustee>, access: GuestPtr<u32>, ansi: bool) -> Result<(), Win32> {
+    if access.is_null() {
+        return Err(Win32::INVALID_PARAMETER);
     }
-    code(rights(acl, trustee, unicode, aclinfo::effective).map(|a| write_u32(wide(access), a)))
+    access.write(rights(acl, who, ansi, aclinfo::effective)?);
+    Ok(())
 }
 
 /// The group members are the local account's (`rtl::aclinfo::is_member`);
 /// generic rights come back as they are in the ACL.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetEffectiveRightsFromAclW(acl: Ptr, trustee: Ptr, access: Ptr) -> u32 {
-    effective(acl, trustee, access, true)
+pub extern "system" fn GetEffectiveRightsFromAclW(
+    acl: GuestPtr<Acl>,
+    who: GuestPtr<Trustee>,
+    access: GuestPtr<u32>,
+) -> Win32 {
+    effective(acl, who, access, false).into()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetEffectiveRightsFromAclA(acl: Ptr, trustee: Ptr, access: Ptr) -> u32 {
-    effective(acl, trustee, access, false)
+pub extern "system" fn GetEffectiveRightsFromAclA(
+    acl: GuestPtr<Acl>,
+    who: GuestPtr<Trustee>,
+    access: GuestPtr<u32>,
+) -> Win32 {
+    effective(acl, who, access, true).into()
 }
 
-fn audited(acl: Ptr, trustee: Ptr, success: Ptr, failure: Ptr, unicode: bool) -> u32 {
-    if success == 0 || failure == 0 {
-        return INVALID_PARAMETER;
+fn audited(
+    acl: GuestPtr<Acl>,
+    who: GuestPtr<Trustee>,
+    success: GuestPtr<u32>,
+    failure: GuestPtr<u32>,
+    ansi: bool,
+) -> Result<(), Win32> {
+    if success.is_null() || failure.is_null() {
+        return Err(Win32::INVALID_PARAMETER);
     }
-    code(rights(acl, trustee, unicode, aclinfo::audited).map(|(s, f)| {
-        write_u32(wide(success), s);
-        write_u32(wide(failure), f);
-    }))
+    let (s, f) = rights(acl, who, ansi, aclinfo::audited)?;
+    success.write(s);
+    failure.write(f);
+    Ok(())
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetAuditedPermissionsFromAclW(acl: Ptr, trustee: Ptr, success: Ptr, failure: Ptr) -> u32 {
-    audited(acl, trustee, success, failure, true)
+pub extern "system" fn GetAuditedPermissionsFromAclW(
+    acl: GuestPtr<Acl>,
+    who: GuestPtr<Trustee>,
+    success: GuestPtr<u32>,
+    failure: GuestPtr<u32>,
+) -> Win32 {
+    audited(acl, who, success, failure, false).into()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetAuditedPermissionsFromAclA(acl: Ptr, trustee: Ptr, success: Ptr, failure: Ptr) -> u32 {
-    audited(acl, trustee, success, failure, false)
+pub extern "system" fn GetAuditedPermissionsFromAclA(
+    acl: GuestPtr<Acl>,
+    who: GuestPtr<Trustee>,
+    success: GuestPtr<u32>,
+    failure: GuestPtr<u32>,
+) -> Win32 {
+    audited(acl, who, success, failure, true).into()
 }
 
-/// A name trustee and its name in one block.
-fn named_trustee(sid: &[u8], how: Named) -> Result<LocalBlock, u32> {
-    let size = put_name(sid, how, 0)?;
-    let block = LocalBlock::new(Trustee::SIZE as u64 + u64::from(size)).ok_or(NOT_ENOUGH_MEMORY)?;
-    let name = block.addr() + Trustee::SIZE as u64;
-    put_name(sid, how, name)?;
-    let t = Trustee { trustee_form: IS_NAME, name: narrow(name), ..Default::default() };
-    GuestPtr::<Trustee>::new(block.addr()).write(t);
-    Ok(block)
+// ---------------------------------------------------------------------------
+// LookupSecurityDescriptorParts.
+
+/// A name trustee and its name in one block. A SID without a name is no error
+/// (run 51923981536, D1401); that its string stands for the name is inferred.
+fn named_trustee(sid: &[u8], ansi: bool) -> Result<LocalBlock, Win32> {
+    let name = trustee_name(&owned(sid).ok_or(error::NONE_MAPPED)?)?;
+    let mut p = Pack::new(false);
+    p.null().u32(0).u32(IS_NAME).u32(0).text(&Chars::new(name, ansi)?);
+    p.give()
 }
 
-/// Nothing is stored unless every part asked for was found. A part the
-/// descriptor lacks is NULL (inferred). The owner and the group are named, the
-/// entries' trustees are SIDs, against Learn (run 52106714478, D1417).
-#[allow(clippy::too_many_arguments)]
-fn parts(owner: Ptr, group: Ptr, n: Ptr, access: Ptr, audit_n: Ptr, audit: Ptr, sd: Ptr, how: Named) -> u32 {
-    if sd == 0 || (n == 0) != (access == 0) || (audit_n == 0) != (audit == 0) {
-        return INVALID_PARAMETER;
-    }
-    let found = (|| {
-        let copy = relative_copy(wide(sd)).ok_or(NOT_ENOUGH_MEMORY)?;
-        let sd = ptr::bytes(copy.addr(), copy.size());
+/// Where the parts of a descriptor go, NULL for what is not wanted.
+struct PartsOut {
+    owner: GuestPtr<GuestPtr<Trustee>>,
+    group: GuestPtr<GuestPtr<Trustee>>,
+    count: GuestPtr<u32>,
+    access: GuestPtr<GuestPtr<ExplicitAccess>>,
+    audit_count: GuestPtr<u32>,
+    audit: GuestPtr<GuestPtr<ExplicitAccess>>,
+}
+
+impl PartsOut {
+    /// Nothing is stored unless every part asked for was found. A part the
+    /// descriptor lacks is NULL (inferred). The owner and the group are named, the
+    /// entries' trustees are SIDs, against Learn (run 52106714478, D1417).
+    fn give(self, sd: GuestPtr<SecurityDescriptor>, ansi: bool) -> Result<(), Win32> {
+        if sd.is_null()
+            || self.count.is_null() != self.access.is_null()
+            || self.audit_count.is_null() != self.audit.is_null()
+        {
+            return Err(Win32::INVALID_PARAMETER);
+        }
+        let copy = SdCopy::read(sd)?;
+        let sd = copy.bytes();
         if !rtl::descriptor::valid_relative(sd, 0) {
-            return Err(INVALID_SECURITY_DESCR);
+            return Err(error::INVALID_SECURITY_DESCR);
         }
         let head = SecurityDescriptorRelative::read_from(sd).unwrap_or_default();
-        let trustee = |out: Ptr, at: u32| {
-            let sid = (out != 0 && at != 0).then(|| sd.get(at as usize..).and_then(rtl::sid::first)).flatten();
-            sid.map(|s| named_trustee(s, how)).transpose()
-        };
-        let entries = |out: Ptr, at: u32| match sd.get(at as usize..) {
-            Some(acl) if out != 0 && at != 0 => list(acl),
-            _ => Ok((0, None)),
-        };
-        Ok((
-            trustee(owner, head.owner)?,
-            trustee(group, head.group)?,
-            entries(access, head.dacl)?,
-            entries(audit, head.sacl)?,
-        ))
-    })();
-    code(found.map(|(o, g, (dn, d), (sn, s))| {
-        for (out, block) in [(owner, o), (group, g), (access, d), (audit, s)] {
-            if out != 0 {
-                write_ptr(wide(out), raw(block));
+        let part = |wanted: bool, at: u32| sd.get(at as usize..).filter(|_| wanted && at != 0);
+        let named = |wanted, at| part(wanted, at).map(|b| named_trustee(b, ansi)).transpose();
+        let entries = |wanted, at| part(wanted, at).map_or(Ok(Described::NONE), Described::of);
+        let (owner, group) = (named(!self.owner.is_null(), head.owner)?, named(!self.group.is_null(), head.group)?);
+        let access = entries(!self.access.is_null(), head.dacl)?;
+        let audit = entries(!self.audit.is_null(), head.sacl)?;
+        put(self.owner, owner);
+        put(self.group, group);
+        for (count, list, d) in [(self.count, self.access, access), (self.audit_count, self.audit, audit)] {
+            if !count.is_null() {
+                count.write(d.count);
             }
+            put(list, d.block);
         }
-        for (out, count) in [(n, dn), (audit_n, sn)] {
-            if out != 0 {
-                write_u32(wide(out), count);
-            }
-        }
-    }))
+        Ok(())
+    }
 }
 
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn LookupSecurityDescriptorPartsW(
-    owner: Ptr,
-    group: Ptr,
-    count: Ptr,
-    access: Ptr,
-    audit_count: Ptr,
-    audit: Ptr,
-    sd: Ptr,
-) -> u32 {
-    parts(owner, group, count, access, audit_count, audit, sd, Named::Unicode)
+    owner: GuestPtr<GuestPtr<Trustee>>,
+    group: GuestPtr<GuestPtr<Trustee>>,
+    count: GuestPtr<u32>,
+    access: GuestPtr<GuestPtr<ExplicitAccess>>,
+    audit_count: GuestPtr<u32>,
+    audit: GuestPtr<GuestPtr<ExplicitAccess>>,
+    sd: GuestPtr<SecurityDescriptor>,
+) -> Win32 {
+    PartsOut { owner, group, count, access, audit_count, audit }.give(sd, false).into()
 }
 
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn LookupSecurityDescriptorPartsA(
-    owner: Ptr,
-    group: Ptr,
-    count: Ptr,
-    access: Ptr,
-    audit_count: Ptr,
-    audit: Ptr,
-    sd: Ptr,
-) -> u32 {
-    parts(owner, group, count, access, audit_count, audit, sd, Named::Ansi)
+    owner: GuestPtr<GuestPtr<Trustee>>,
+    group: GuestPtr<GuestPtr<Trustee>>,
+    count: GuestPtr<u32>,
+    access: GuestPtr<GuestPtr<ExplicitAccess>>,
+    audit_count: GuestPtr<u32>,
+    audit: GuestPtr<GuestPtr<ExplicitAccess>>,
+    sd: GuestPtr<SecurityDescriptor>,
+) -> Win32 {
+    PartsOut { owner, group, count, access, audit_count, audit }.give(sd, true).into()
 }

@@ -10,9 +10,9 @@ use nt_types::{Ptr, SPtr, wide, wide_s};
 
 use crate::account::account_of_name;
 use crate::old as k;
+use crate::old::security;
 use crate::old::store::Part;
 use crate::old::store::{self, HKLM, Key, NO_MEMORY, Units, done};
-use crate::security;
 
 type R<T> = Result<T, u32>;
 

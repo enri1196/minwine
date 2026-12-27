@@ -18,10 +18,10 @@ use guest_common::sync::SpinLock;
 use nt_types::{Ptr, SPtr, wide, wide_s};
 use rtl::eventlog::{self as format, Header, Log, Read, Record, Text};
 
+use crate::old::security;
 use crate::old::store::Part;
 use crate::old::store::{self, Bytes, HKLM, Key, NO_MEMORY, Units, done, fail};
 use crate::old::{self as k, ProcessHeap};
-use crate::security;
 
 type R<T> = Result<T, u32>;
 

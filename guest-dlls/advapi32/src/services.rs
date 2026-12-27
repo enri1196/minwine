@@ -22,7 +22,7 @@ use nt_types::{Ptr, SPtr, wide, wide_s};
 use rtl::descriptor;
 use rtl::scm::{self, Account};
 
-use crate::objsec::Secured;
+use crate::old::objsec::Secured;
 use crate::old::store::Part;
 use crate::old::store::{
     self, Bytes, HKLM, Key, NO_MEMORY, Pack, REG_EXPAND_SZ, REG_MULTI_SZ, REG_SZ, Units, done, text,

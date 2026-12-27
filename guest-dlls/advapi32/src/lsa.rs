@@ -21,11 +21,12 @@ use rtl::lsa::{self as rules, Rights};
 use rtl::privilege;
 use rtl::sidstr::Sid;
 
-use crate::objsec::{self, Secured};
+use crate::old::objsec::{self, Secured};
+use crate::old::security;
 use crate::old::store::Part;
 use crate::old::store::{self, HKLM, Key, Pack, Units};
 use crate::old::{self as k, LocalBlock, ProcessHeap};
-use crate::{account, engine, security};
+use crate::{account, engine};
 
 /// What a function returns, or its error: an `NTSTATUS`.
 type R<T> = Result<T, u32>;

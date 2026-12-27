@@ -94,7 +94,7 @@ guest_common::imports! { "minwine_bcryptprimitives", raw_bcryptprimitives;
     fn ProcessPrng(data: Ptr, len: Ptr) -> u32;
 }
 
-pub use crate::imports::{HeapBlock, LocalBlock, ProcessHeap};
+pub use crate::imports::{LocalBlock, ProcessHeap};
 
 /// What the files not yet converted take from the converted ones, with plain
 /// numbers (goes with the last of them).
@@ -207,4 +207,37 @@ impl Wide {
 pub fn local(machine: u64) -> bool {
     let p = crate::ptr::GuestPtr::<u16>::new(machine);
     crate::store::this_computer(p.into()).unwrap_or(false)
+}
+
+pub mod security {
+    pub use crate::trustee::current_user;
+
+    pub fn read_sid(p: u64) -> Option<crate::descriptor::SidBytes> {
+        crate::descriptor::sid(crate::ptr::GuestPtr::new(p))
+    }
+}
+
+pub mod objsec {
+    use crate::objsec as new;
+    pub use crate::objsec::PARTS;
+    use crate::ptr::GuestPtr;
+    use crate::store::{Bytes, Part};
+
+    pub struct Secured<'a> {
+        pub key: &'a [Part<'a>],
+        pub default: &'a str,
+        pub mapping: &'a rtl::secdesc::Mapping,
+    }
+
+    impl Secured<'_> {
+        fn typed(&self) -> new::Secured<'_> {
+            new::Secured { key: self.key, default: self.default, mapping: self.mapping }
+        }
+        pub fn query(&self, info: u32) -> Result<Bytes, u32> {
+            self.typed().query(info).map_err(|e| e.0)
+        }
+        pub fn change(&self, info: u32, sd: u64) -> Result<(), u32> {
+            self.typed().change(info, GuestPtr::new(sd)).map_err(|e| e.0)
+        }
+    }
 }
