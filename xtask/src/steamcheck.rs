@@ -445,7 +445,7 @@ fn build(root: &Path) -> Result<()> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     util::run(Command::new(&cargo).current_dir(root).args(["build", "-q", "-p", "cli"]))?;
     crate::guest::build_dlls(root, false)?;
-    crate::guest::build_progs(root).map(|_| ())
+    crate::guest::build_progs(root, &[]).map(|_| ())
 }
 
 /// A new `target/steam-check/<name>` holding guest program `exe` and a

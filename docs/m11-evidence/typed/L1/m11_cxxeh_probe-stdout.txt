@@ -1,0 +1,13 @@
+rethrow.destroyed-after-inner=0
+rethrow.destroyed-after-second-inner=0
+rethrow.destroyed-after-outer=1
+uncaught.in-destructor-structured=-1
+uncaught.in-destructor-thrown=1
+uncaught.raised-out-of-destructor=1
+uncaught.after-it=0
+child.copy=0xC0000409
+child.object.except-ran=1
+child.object.current=1
+child.object.uncaught=0
+child.object=0x0000004D
+done

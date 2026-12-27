@@ -14,7 +14,6 @@
 #![allow(non_snake_case)]
 
 use guest_common::ptr::{self, GuestPtr};
-use nt_types::Ptr;
 use nt_types::{NtStatus, RawCall, Sysno, window as op};
 
 #[cfg(windows)]
@@ -26,37 +25,43 @@ const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_CALL_NOT_IMPLEMENTED: u32 = 120;
 const ERROR_NOACCESS: u32 = 998;
 
-/// One network operation: the value, or the Win32 error.
-fn call(selector: u64) -> Result<u64, u32> {
-    let mut request = op::WindowCall { args: [selector, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
-    let mut result = op::WindowResult::default();
-    let status = ptr::gate_call(&RawCall::new(
-        Sysno::MinwineWindow,
-        &[u64::from(op::NETWORK), ptr::addr_of(&mut request), ptr::addr_of(&mut result)],
-    ));
-    if status != NtStatus::SUCCESS {
-        return Err(ERROR_NOACCESS);
-    }
-    match result.error {
-        0 => Ok(result.value),
-        e => Err(e),
+/// Which networks the host is on (`NETWORK_ALIVE_LAN`, `NETWORK_ALIVE_WAN`);
+/// none when the value is 0.
+#[derive(Clone, Copy)]
+struct Networks(u32);
+
+impl Networks {
+    /// Ask the runtime; the Win32 error when it does not answer.
+    fn alive() -> Result<Networks, u32> {
+        let mut request = op::WindowCall { args: [op::network::ALIVE, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
+        let mut result = op::WindowResult::default();
+        let status = ptr::gate_call(&RawCall::new(
+            Sysno::MinwineWindow,
+            &[u64::from(op::NETWORK), GuestPtr::of(&mut request).addr(), GuestPtr::of(&mut result).addr()],
+        ));
+        if status != NtStatus::SUCCESS {
+            return Err(ERROR_NOACCESS);
+        }
+        match result.error {
+            0 => Ok(Networks(result.value as u32)),
+            e => Err(e),
+        }
     }
 }
 
 /// `BOOL IsNetworkAlive(LPDWORD lpdwFlags)` (D737). A NULL `lpdwFlags` is
 /// ERROR_INVALID_PARAMETER (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn IsNetworkAlive(flags: Ptr) -> u32 {
-    let flags = nt_types::wide(flags);
-    if flags == 0 {
+pub extern "system" fn IsNetworkAlive(flags: GuestPtr<u32>) -> u32 {
+    if flags.is_null() {
         ptr::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
     }
-    match call(op::network::ALIVE) {
-        Ok(f) => {
-            GuestPtr::<u32>::new(flags).write(f as u32);
+    match Networks::alive() {
+        Ok(networks) => {
+            flags.write(networks.0);
             ptr::set_last_error(0);
-            u32::from(f != 0)
+            u32::from(networks.0 != 0)
         }
         Err(e) => {
             ptr::set_last_error(e);
@@ -65,18 +70,22 @@ pub extern "system" fn IsNetworkAlive(flags: Ptr) -> u32 {
     }
 }
 
-/// `BOOL IsDestinationReachableA(LPCSTR lpszDestination, LPQOCINFO
-/// lpQOCInfo)`: not supported since Windows Vista (Learn).
-#[unsafe(no_mangle)]
-pub extern "system" fn IsDestinationReachableA(_destination: Ptr, _qoc: Ptr) -> u32 {
+/// FALSE: `IsDestinationReachable` is not supported since Windows Vista (Learn).
+fn not_supported() -> u32 {
     ptr::set_last_error(ERROR_CALL_NOT_IMPLEMENTED);
     0
 }
 
-/// `BOOL IsDestinationReachableW(LPCWSTR lpszDestination, LPQOCINFO
-/// lpQOCInfo)`: not supported since Windows Vista (Learn).
+/// `BOOL IsDestinationReachableA(LPCSTR lpszDestination, LPQOCINFO
+/// lpQOCInfo)`. Nothing reads the `QOCINFO`.
 #[unsafe(no_mangle)]
-pub extern "system" fn IsDestinationReachableW(_destination: Ptr, _qoc: Ptr) -> u32 {
-    ptr::set_last_error(ERROR_CALL_NOT_IMPLEMENTED);
-    0
+pub extern "system" fn IsDestinationReachableA(_destination: GuestPtr<u8>, _qoc: GuestPtr<u8>) -> u32 {
+    not_supported()
+}
+
+/// `BOOL IsDestinationReachableW(LPCWSTR lpszDestination, LPQOCINFO
+/// lpQOCInfo)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn IsDestinationReachableW(_destination: GuestPtr<u16>, _qoc: GuestPtr<u8>) -> u32 {
+    not_supported()
 }
