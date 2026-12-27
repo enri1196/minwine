@@ -64,6 +64,7 @@ pub mod initterm;
 pub mod invalid;
 pub mod locale;
 pub mod lock;
+pub mod lowio;
 pub mod math;
 pub mod mbcs;
 pub mod memory;

@@ -121,6 +121,84 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
         flags: u32,
         template: (guest_common::handle::Handle),
     ) -> guest_common::handle::Handle;
+    fn CreatePipe(
+        read: (guest_common::ptr::GuestPtr<guest_common::handle::Handle>),
+        write: (guest_common::ptr::GuestPtr<guest_common::handle::Handle>),
+        sa: (guest_common::ptr::GuestPtr<nt_types::abi::SecurityAttributes>),
+        size: u32,
+    ) -> u32;
+    fn DuplicateHandle(
+        from: (guest_common::handle::Handle),
+        h: (guest_common::handle::Handle),
+        to: (guest_common::handle::Handle),
+        out: (guest_common::ptr::GuestPtr<guest_common::handle::Handle>),
+        access: u32,
+        inherit: u32,
+        options: u32,
+    ) -> u32;
+    fn GetCurrentProcess() -> guest_common::handle::Handle;
+    fn GetFileType(file: (guest_common::handle::FileHandle)) -> u32;
+    fn ReadFile(
+        file: (guest_common::handle::FileHandle),
+        buffer: (guest_common::ptr::GuestPtr<u8>),
+        n: u32,
+        read: (guest_common::ptr::GuestPtr<u32>),
+        overlapped: (guest_common::ptr::GuestPtr<core::ffi::c_void>),
+    ) -> u32;
+    fn WriteFile(
+        file: (guest_common::handle::FileHandle),
+        buffer: (guest_common::ptr::GuestPtr<u8>),
+        n: u32,
+        written: (guest_common::ptr::GuestPtr<u32>),
+        overlapped: (guest_common::ptr::GuestPtr<core::ffi::c_void>),
+    ) -> u32;
+    fn SetFilePointerEx(
+        file: (guest_common::handle::FileHandle),
+        distance: i64,
+        position: (guest_common::ptr::GuestPtr<i64>),
+        origin: u32,
+    ) -> u32;
+    fn FlushFileBuffers(file: (guest_common::handle::FileHandle)) -> u32;
+    fn SetEndOfFile(file: (guest_common::handle::FileHandle)) -> u32;
+    fn LockFile(file: (guest_common::handle::FileHandle), low: u32, high: u32, nlow: u32, nhigh: u32) -> u32;
+    fn UnlockFile(file: (guest_common::handle::FileHandle), low: u32, high: u32, nlow: u32, nhigh: u32) -> u32;
+    fn GetFileInformationByHandle(
+        file: (guest_common::handle::FileHandle),
+        info: (guest_common::ptr::GuestPtr<nt_types::abi::ByHandleFileInformation>),
+    ) -> u32;
+    fn SetFileTime(
+        file: (guest_common::handle::FileHandle),
+        creation: (guest_common::ptr::GuestPtr<nt_types::abi::FileTime>),
+        access: (guest_common::ptr::GuestPtr<nt_types::abi::FileTime>),
+        write: (guest_common::ptr::GuestPtr<nt_types::abi::FileTime>),
+    ) -> u32;
+    fn GetFileAttributesExW(
+        name: (guest_common::ptr::GuestPtr<u16>),
+        level: u32,
+        data: (guest_common::ptr::GuestPtr<nt_types::abi::Win32FileAttributeData>),
+    ) -> u32;
+    fn SetFileAttributesW(name: (guest_common::ptr::GuestPtr<u16>), attributes: u32) -> u32;
+    fn DeleteFileW(name: (guest_common::ptr::GuestPtr<u16>)) -> u32;
+    fn MoveFileExW(
+        from: (guest_common::ptr::GuestPtr<u16>),
+        to: (guest_common::ptr::GuestPtr<u16>),
+        flags: u32,
+    ) -> u32;
+    fn CreateDirectoryW(
+        name: (guest_common::ptr::GuestPtr<u16>),
+        sa: (guest_common::ptr::GuestPtr<nt_types::abi::SecurityAttributes>),
+    ) -> u32;
+    fn RemoveDirectoryW(name: (guest_common::ptr::GuestPtr<u16>)) -> u32;
+    fn GetTempFileNameW(
+        dir: (guest_common::ptr::GuestPtr<u16>),
+        prefix: (guest_common::ptr::GuestPtr<u16>),
+        unique: u32,
+        name: (guest_common::ptr::GuestPtr<u16>),
+    ) -> u32;
+    fn GetLogicalDrives() -> u32;
+    fn GetStdHandle(which: i32) -> guest_common::handle::Handle;
+    fn GetStartupInfoW(info: (guest_common::ptr::GuestPtr<nt_types::abi::StartupInfoW>)) -> ();
+    fn Sleep(ms: u32) -> ();
     fn GetConsoleCP() -> u32;
     fn GetConsoleMode(h: (guest_common::handle::Handle), mode: (guest_common::ptr::GuestPtr<u32>)) -> u32;
     fn GetCurrentDirectoryW(n: u32, buffer: (guest_common::ptr::GuestPtr<u16>)) -> u32;
