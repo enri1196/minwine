@@ -2054,6 +2054,7 @@ dependencies = [
  "certs",
  "guest-build",
  "guest-common",
+ "machine-roots",
  "nt-types",
 ]
 

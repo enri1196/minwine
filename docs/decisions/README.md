@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1262 entries: 1249 active, 13 superseded.
+1263 entries: 1250 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -751,7 +751,7 @@ is in `claude.md`, section "Decisions".
 | D736 | bcryptprimitives.dll's ProcessPrng moves from M11 to M9 (amends D195, D568) | active | M9 | D742 | — | [D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md](D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md) |
 | D737 | M9 Task 46: msimg32, sensapi, InternetCrackUrl, GetUserProfileDirectoryW and ProcessPrng | active | M9 | D835 | — | [D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md](D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md) |
 | D738 | M9 Task 46 step 2: the functions the runs reach, and oleaut32's error-info recursion | active | M9 | D747, D794, D798, D828, D832, D1138 | — | [D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md](D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md) |
-| D739 | M9 Task 46 step 3: crypt32's signed-message subset and wintrust's Authenticode verification (amends D735) | active | M9 | D863, D1012, D1015, D1027, D1207 | — | [D739-m9-task-46-step-3-crypt32-s-signed-message-subset-and-wintrust-s-authenticode-verification.md](D739-m9-task-46-step-3-crypt32-s-signed-message-subset-and-wintrust-s-authenticode-verification.md) |
+| D739 | M9 Task 46 step 3: crypt32's signed-message subset and wintrust's Authenticode verification (amends D735) | active | M9 | D863, D1012, D1015, D1027, D1207, D1362 | — | [D739-m9-task-46-step-3-crypt32-s-signed-message-subset-and-wintrust-s-authenticode-verification.md](D739-m9-task-46-step-3-crypt32-s-signed-message-subset-and-wintrust-s-authenticode-verification.md) |
 | D740 | M9 Task 46 step 3: the functions the runs reach after crypt32 and wintrust | active | M9 | D798 | — | [D740-m9-task-46-step-3-the-functions-the-runs-reach-after-crypt32-and-wintrust.md](D740-m9-task-46-step-3-the-functions-the-runs-reach-after-crypt32-and-wintrust.md) |
 | D741 | Target runs use the release engine; GDI blit fast paths and presenting a frame copy | active | M9 | D821, D1063 | — | [D741-target-runs-use-the-release-engine-gdi-blit-fast-paths-and-presenting-a-frame-copy.md](D741-target-runs-use-the-release-engine-gdi-blit-fast-paths-and-presenting-a-frame-copy.md) |
 | D742 | M9 Task 46: corpus confirmation; fd, 7za, busybox64u, bat, lz4 and ninja lose needs=M9, rg loses needs=M11 (amends D179, D195, D736) | active | M9 | — | — | [D742-m9-task-46-corpus-confirmation-fd-7za-busybox64u-bat-lz4-and-ninja-lose-needs-m9-rg-loses-needs-m11.md](D742-m9-task-46-corpus-confirmation-fd-7za-busybox64u-bat-lz4-and-ninja-lose-needs-m9-rg-loses-needs-m11.md) |
@@ -962,7 +962,7 @@ is in `claude.md`, section "Decisions".
 | D951 | M11: icacls.exe, account names, SID strings, descriptor strings and file integrity labels (amends D793, D844) | active | M11 | — | — | [D951-m11-icacls-exe-account-names-sid-strings-descriptor-strings-and-file-integrity-labels.md](D951-m11-icacls-exe-account-names-sid-strings-descriptor-strings-and-file-integrity-labels.md) |
 | D952 | kernel32 loads at process start, after ntdll | active | M11 | — | — | [D952-m11-kernel32-loads-at-process-start-after-ntdll.md](D952-m11-kernel32-loads-at-process-start-after-ntdll.md) |
 | D953 | Raw `syscall` instructions reach ntdll through Syscall User Dispatch | active | M11 | D975, D977, D982, D990, D1011, D1029 | — | [D953-m11-raw-syscall-instructions-through-syscall-user-dispatch.md](D953-m11-raw-syscall-instructions-through-syscall-user-dispatch.md) |
-| D954 | crypt32's signed messages and WinTrust's provider data for God of War Ragnarök's signature checks | active | M11 | D1000, D1015, D1027 | — | [D954-m11-crypt32-signed-messages-and-wintrust-s-provider-data-for-god-of-war-ragnarok.md](D954-m11-crypt32-signed-messages-and-wintrust-s-provider-data-for-god-of-war-ragnarok.md) |
+| D954 | crypt32's signed messages and WinTrust's provider data for God of War Ragnarök's signature checks | active | M11 | D1000, D1015, D1027, D1362 | — | [D954-m11-crypt32-signed-messages-and-wintrust-s-provider-data-for-god-of-war-ragnarok.md](D954-m11-crypt32-signed-messages-and-wintrust-s-provider-data-for-god-of-war-ragnarok.md) |
 | D955 | tbs.dll over the host's TPM 2.0, and a PC without a TPM otherwise | active | M11 | — | — | [D955-m11-tbs-dll-over-the-host-tpm-and-a-pc-without-a-tpm-otherwise.md](D955-m11-tbs-dll-over-the-host-tpm-and-a-pc-without-a-tpm-otherwise.md) |
 | D956 | ntdsapi.dll's service principal name functions | active | M11 | — | — | [D956-m11-ntdsapi-dll-s-service-principal-name-functions.md](D956-m11-ntdsapi-dll-s-service-principal-name-functions.md) |
 | D957 | LOAD_WITH_ALTERED_SEARCH_PATH searches the DLL's own directory | active | M11 | — | — | [D957-load-with-altered-search-path-searches-the-dlls-own-directory.md](D957-load-with-altered-search-path-searches-the-dlls-own-directory.md) |
@@ -1287,5 +1287,6 @@ is in `claude.md`, section "Decisions".
 | D1359 | M11: setupapi is typed, and a device set keeps its devices | active | M11 | — | — | [D1359-m11-setupapi-is-typed-and-a-device-set-keeps-its-devices.md](D1359-m11-setupapi-is-typed-and-a-device-set-keeps-its-devices.md) |
 | D1360 | M11: gameux is typed, and one program changes its list at a time | active | M11 | — | — | [D1360-m11-gameux-is-typed-and-one-program-changes-its-list-at-a-time.md](D1360-m11-gameux-is-typed-and-one-program-changes-its-list-at-a-time.md) |
 | D1361 | M11: hid is typed, and its report functions read arrays and wide values | active | M11 | — | — | [D1361-m11-hid-is-typed-and-its-report-functions-read-arrays-and-wide-values.md](D1361-m11-hid-is-typed-and-its-report-functions-read-arrays-and-wide-values.md) |
+| D1362 | M11: wintrust is typed, and reads the file once | active | M11 | — | — | [D1362-m11-wintrust-is-typed-and-reads-the-file-once.md](D1362-m11-wintrust-is-typed-and-reads-the-file-once.md) |
 
 <!-- index:end -->

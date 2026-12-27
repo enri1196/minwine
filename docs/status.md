@@ -1711,6 +1711,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - `WTHelperProvDataFromStateData`, `WTHelperGetProvSignerFromChain` and
     `WTHelperGetProvCertFromChain` read that block. `psPfns`, `pPDSip` and
     `pChainContext` are NULL.
+  - The file is read once, through the program's `hFile` if it gives one, so
+    the state is always of the file that was verified (D1362).
   - Self-checking case `m11_crypt_verify_message`.
 - Nested signatures and the strong signature policy (M11, D1015, D1012),
   for NVIDIA Streamline's check of its plug-ins in God of War Ragnarök:

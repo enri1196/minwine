@@ -1,0 +1,15 @@
+# M11, D1362, self-checking (tests/guest-progs/m11_trust_edges.c): WinVerifyTrust
+# on the program's own open file (hFile), the state it keeps while the file is
+# replaced again and again, four threads that verify at once, closed states, and
+# what is refused. The images and the root are copies of t46_trust's. Learn's
+# rules, minwine's where D1362 says inferred. No goldens: no native run yet.
+exe = m11_trust_edges.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+input = root.cer root.cer
+input = valid.bin valid.exe
+input = tampered.bin tampered.exe
+input = stamped.bin stamped.exe
+profiles = no-display
+release-profiles = no-display

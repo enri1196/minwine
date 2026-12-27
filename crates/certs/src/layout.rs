@@ -690,6 +690,8 @@ pub struct ProviderCert {
 pub struct ProviderView<'v, 'a> {
     /// The caller's `WINTRUST_DATA`.
     pub wintrust_data: u64,
+    /// `fOpenedFile`: whether the provider opened the file itself (D1362).
+    pub opened_file: bool,
     pub action: [u8; 16],
     pub prov_flags: u32,
     pub final_error: u32,
@@ -790,6 +792,7 @@ fn provider_data(v: &ProviderView<'_, '_>, base: u64, out: Option<&mut [u8]>) ->
     let d = CryptProviderData {
         cb_struct: CryptProviderData::SIZE as u32,
         p_wintrust_data: narrow(v.wintrust_data),
+        f_opened_file: u32::from(v.opened_file),
         pg_action_id: a.addr(guid),
         cdw_trust_step_errors: TRUSTERROR_MAX_STEPS as u32,
         padw_trust_step_errors: a.addr(steps),

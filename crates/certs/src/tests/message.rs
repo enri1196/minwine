@@ -193,6 +193,7 @@ fn the_provider_block_points_at_its_parts() {
     ];
     let view = ProviderView {
         wintrust_data: 0x7777,
+        opened_file: true,
         action: [9; 16],
         prov_flags: 0x1000,
         final_error: 0,
@@ -211,6 +212,7 @@ fn the_provider_block_points_at_its_parts() {
     let at = |a: u64| (a - base) as usize;
     let d = CryptProviderData::read_from(&out).unwrap();
     assert_eq!(d.cb_struct, 240);
+    assert_eq!(d.f_opened_file, 1);
     assert_eq!((d.p_wintrust_data, d.h_msg, d.dw_prov_flags, d.f_recall_with_state), (0x7777, 0x6666, 0x1000, 1));
     assert_eq!((d.sft_system_time_low, d.sft_system_time_high), (0x89AB_CDEF, 0x0123_4567));
     assert_eq!(&out[at(d.pg_action_id)..at(d.pg_action_id) + 16], &[9; 16]);
@@ -251,6 +253,7 @@ fn a_timestamp_is_the_signers_countersigner() {
         let tcerts = [ProviderCert { ctx: 0x3333, ..ProviderCert::default() }];
         let view = ProviderView {
             wintrust_data: 0,
+            opened_file: false,
             action: [0; 16],
             prov_flags: 0,
             final_error: 0,
@@ -266,7 +269,7 @@ fn a_timestamp_is_the_signers_countersigner() {
         let mut out = vec![0u8; provider_data_size(&view)];
         write_provider_data(&view, base, &mut out);
         let d = CryptProviderData::read_from(&out).unwrap();
-        assert_eq!((d.ch_stores, d.pah_stores), (0, 0));
+        assert_eq!((d.ch_stores, d.pah_stores, d.f_opened_file), (0, 0, 0));
         let g = CryptProviderSgnr::read_from(&out[(d.pas_signers - base) as usize..]).unwrap();
         assert_eq!((g.cs_cert_chain, g.pas_cert_chain, g.cs_counter_signers, g.dw_signer_type), (0, 0, 1, 0));
         let c = CryptProviderSgnr::read_from(&out[(g.pas_counter_signers - base) as usize..]).unwrap();
