@@ -968,6 +968,11 @@ static DWORD WINAPI sets_menu(void *unused UNUSED) {
     }
     return 0;
 }
+static void sets_number(void) {
+    SetLastError(0);
+    SetWindowLongPtrW(frame_window, GWLP_USERDATA, 7);
+    observe("other-thread-sets", GetLastError());
+}
 /// Another thread gives the frame a descriptor and takes it away. The window's
 /// own procedure hears every message all the same.
 static void menu_meanwhile(void) {
@@ -983,6 +988,9 @@ static void menu_meanwhile(void) {
     expect("ended", WaitForSingleObject(t, 4000) == WAIT_OBJECT_0);
     observe("set", (unsigned long)menu_set);
     observe("unset", (unsigned long)menu_unset);
+    // What minwine refuses another thread (user32's, not ole32's).
+    another(sets_number);
+    observe("number", (unsigned long)GetWindowLongPtrW(frame_window, GWLP_USERDATA));
     observe("rounds", (unsigned long)menu_rounds);
     observe("changed", (unsigned long)menu_changed);
     observe("sent", (unsigned long)sent);

@@ -7,7 +7,11 @@
 // locks of a SAFEARRAY; what a JPEG becomes; PropVariantCopy and
 // PropVariantClear with values of the types that they half know.
 // It prints names, counts, answers, types and colours.
-#include "m11_b_p14.h"
+//
+// Each part runs in a process of its own (native run D11 ended early: Windows
+// frees twice what a Release destroys that a destroy calls, and some types
+// of a destination damage its heap).
+#include "m11_typed.h"
 #include <oleauto.h>
 #include <olectl.h>
 #include <propidl.h>
@@ -189,11 +193,16 @@ static void clear_no_info(void) {
     shows("clear of a record without a description", VariantClear(&again));
 }
 static void crashes(void) { *(volatile int *)16 = 1; }
+/// A crash that belongs to the question.
+static void meant(void (*f)(void)) {
+    part("(a crash is meant here)", f);
+    fails = 0;
+}
 static void clears(void) { VariantClear(&again); }
 static void clear_crash(void) {
     again = var(VT_UNKNOWN, &one), seen = NULL;
     one.released = crashes;
-    part("(a crash is meant here)", clears);
+    meant(clears);
     show_variant("after the crash", &again);
     one.count = 1;
 }
@@ -227,21 +236,21 @@ static void copy_no_record(void) {
     show_variant("after", &again);
     info.count = 1;
 }
-static void copy_to_bad(void) {
-    static const VARTYPE odd[] = {0x7FFF, 15, VT_CLSID, VT_BYREF, VT_VECTOR | VT_I4};
+static void over(VARTYPE t) {
+    VARIANT s = var(VT_UNKNOWN, &one), d = var(t, &two);
+    shows("copy", VariantCopy(&d, &s));
+    show_variant("after", &d);
+    one.count = two.count = 1, d = var(t, &two);
+    shows("change", VariantChangeType(&d, &s, 0, VT_UNKNOWN));
+    show_variant("after", &d);
+}
+static void over_unknown(void) { over(0x7FFF); }
+static void over_15(void) { over(15); }
+static void over_id(void) { over(VT_CLSID); }
+static void over_byref(void) { over(VT_BYREF); }
+static void over_vector(void) { over(VT_VECTOR | VT_I4); }
+static void over_locked(void) {
     VARIANT s = var(VT_UNKNOWN, &one);
-    seen = NULL;
-    for (size_t i = 0; i < COUNT(odd); i++) {
-        VARIANT d = var(odd[i], &two);
-        char b[60];
-        snprintf(b, sizeof b, "copy over type %04x", odd[i]);
-        shows(b, VariantCopy(&d, &s));
-        show_variant("after", &d);
-        d = var(odd[i], &two);
-        snprintf(b, sizeof b, "change over type %04x", odd[i]);
-        shows(b, VariantChangeType(&d, &s, 0, VT_UNKNOWN));
-        show_variant("after", &d);
-    }
     SAFEARRAYBOUND b = {1, 0};
     SAFEARRAY *a = SafeArrayCreate(VT_I4, 1, &b);
     SafeArrayLock(a);
@@ -261,7 +270,7 @@ static void copies_nowhere(void) {
 }
 static void copy_nowhere(void) {
     seen = NULL;
-    part("(a crash is meant here)", copies_nowhere);
+    meant(copies_nowhere);
     shows("copy to no memory", 0);
     one.count = 1;
 }
@@ -355,10 +364,8 @@ static SAFEARRAY *of_type(VARTYPE t, ULONG n) {
     SAFEARRAYBOUND b = {n, 0};
     return SafeArrayCreateEx(t, 1, &b, t == VT_RECORD ? INFO : NULL);
 }
-static void destroys_array(void) { inner = SafeArrayDestroy((SAFEARRAY *)array); }
 static void element_order(void) {
     LONG i = 0;
-    VARIANT v, w;
     IUnknown *u = NULL;
     SAFEARRAY *a = of_type(VT_UNKNOWN, 2), *c = NULL;
     array = a, seen = NULL;
@@ -368,17 +375,40 @@ static void element_order(void) {
     shows("put over it", SafeArrayPutElement(a, &i, UNK(two)));
     shows("get", SafeArrayGetElement(a, &i, &u));
     shows("copy", SafeArrayCopy(a, &c));
-    two.released = destroys_array, inner = 0xDEAD;
     shows("destroy of the copy", SafeArrayDestroy(c));
-    printf("  destroyed meanwhile: %08lx\n", (unsigned long)inner);
-    a = of_type(VT_UNKNOWN, 2), array = a;
-    SafeArrayPutElement(a, &i, UNK(two));
-    *calls = 0;
-    two.released = destroys_array, inner = 0xDEAD;
     shows("destroy", SafeArrayDestroy(a));
-    printf("  destroyed meanwhile: %08lx\n", (unsigned long)inner);
-
-    a = of_type(VT_VARIANT, 2), array = a;
+}
+static void copies_meanwhile(void) {
+    SAFEARRAY *c = NULL;
+    inner = SafeArrayCopy((SAFEARRAY *)array, &c);
+}
+static void redims_meanwhile(void) {
+    SAFEARRAYBOUND less = {1, 0};
+    inner = SafeArrayRedim((SAFEARRAY *)array, &less);
+}
+/// The element's Release uses the array that is destroyed or made smaller.
+static void element_again(void) {
+    LONG i = 1;
+    SAFEARRAY *a = of_type(VT_UNKNOWN, 2);
+    array = a, seen = NULL;
+    SafeArrayPutElement(a, &i, UNK(two));
+    *calls = 0, inner = 0xDEAD;
+    two.released = copies_meanwhile;
+    SAFEARRAYBOUND less = {1, 0};
+    shows("redim that lets an object go", SafeArrayRedim(a, &less));
+    printf("  copied meanwhile: %08lx\n", (unsigned long)inner);
+    i = 0;
+    SafeArrayPutElement(a, &i, UNK(one));
+    *calls = 0, inner = 0xDEAD;
+    one.released = redims_meanwhile;
+    shows("destroy", SafeArrayDestroy(a));
+    printf("  redimensioned meanwhile: %08lx\n", (unsigned long)inner);
+}
+static void element_variants(void) {
+    LONG i = 0;
+    VARIANT v, w;
+    SAFEARRAY *a = of_type(VT_VARIANT, 2);
+    array = a;
     v = var(VT_UNKNOWN, &one);
     SafeArrayPutElement(a, &i, &v);
     v = var(VT_UNKNOWN, &two);
@@ -423,12 +453,12 @@ static void element_crash(void) {
     hurt = of_type(VT_UNKNOWN, 2), array = NULL;
     SafeArrayPutElement(hurt, &zero_index, UNK(one));
     one.released = crashes;
-    part("(a crash is meant here)", puts_two);
+    meant(puts_two);
     printf("a crash in a put: %lu locks, the element is %s\n", (unsigned long)hurt->cLocks,
            *(void **)hurt->pvData == &one ? "one" : *(void **)hurt->pvData == &two ? "two" : "gone");
     hurt->cLocks = 0, *(void **)hurt->pvData = &one;
     one.released = crashes;
-    part("(a crash is meant here)", destroys_hurt);
+    meant(destroys_hurt);
     printf("a crash in a destroy: %lu locks, the element is %s\n", (unsigned long)hurt->cLocks,
            *(void **)hurt->pvData == &one ? "one" : "gone");
     one.count = two.count = 1, *calls = 0;
@@ -472,6 +502,125 @@ static void null_out(void) {
     hurt->cLocks = 0xFFFFFFFF;
     hr = SafeArrayLock(hurt);
     printf("lock of the most: %08lx, %lx locks\n", (unsigned long)hr, (unsigned long)hurt->cLocks);
+}
+
+// ------------------------------------------------------------ records and libraries of oleaut32's own
+
+/// A record with one of each that is let go.
+typedef struct {
+    IUnknown *object;
+    VARIANT v;
+    BSTR text;
+} Mixed;
+DEFINE_GUID(LIBID_Mine, 0x5a1c0de5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+DEFINE_GUID(GUID_Mixed, 0x5a1c0de6, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+static const WCHAR *library_file;
+static void make_library(void) {
+    static const struct { const WCHAR *name; VARTYPE t; } fields[] = {{L"object", VT_UNKNOWN}, {L"v", VT_VARIANT}, {L"text", VT_BSTR}};
+    ICreateTypeLib2 *l = NULL;
+    ICreateTypeInfo *t = NULL;
+    library_file = temp_name(L"minwine typed values.tlb");
+    DeleteFileW(library_file);
+    HRESULT hr = CreateTypeLib2(sizeof(void *) == 8 ? SYS_WIN64 : SYS_WIN32, library_file, &l);
+    if (hr == S_OK) hr = ICreateTypeLib2_SetGuid(l, &LIBID_Mine);
+    if (hr == S_OK) hr = ICreateTypeLib2_SetName(l, (WCHAR *)L"Mine");
+    if (hr == S_OK) hr = ICreateTypeLib2_CreateTypeInfo(l, (WCHAR *)L"Mixed", TKIND_RECORD, &t);
+    if (hr == S_OK) hr = ICreateTypeInfo_SetGuid(t, &GUID_Mixed);
+    // As a C compiler lays it out.
+    if (hr == S_OK) hr = ICreateTypeInfo_SetAlignment(t, 8);
+    for (UINT i = 0; hr == S_OK && i < COUNT(fields); i++) {
+        VARDESC d;
+        memset(&d, 0, sizeof d);
+        d.memid = MEMBERID_NIL, d.varkind = VAR_PERINSTANCE, d.elemdescVar.tdesc.vt = fields[i].t;
+        hr = ICreateTypeInfo_AddVarDesc(t, i, &d);
+        if (hr == S_OK) hr = ICreateTypeInfo_SetVarName(t, i, (WCHAR *)fields[i].name);
+    }
+    if (hr == S_OK) hr = ICreateTypeInfo_LayOut(t);
+    if (hr == S_OK) hr = ICreateTypeLib2_SaveAllChanges(l);
+    printf("library: %08lx\n", (unsigned long)hr);
+    DROP(t);
+    DROP(l);
+}
+static IRecordInfo *mixed_info;
+static Mixed *mixed;
+static void open_library(void) {
+    ITypeLib *l = NULL;
+    ITypeInfo *t = NULL;
+    ULONG n = 0;
+    make_library();
+    HRESULT hr = LoadTypeLibEx(library_file, REGKIND_NONE, &l);
+    if (hr == S_OK) hr = ITypeLib_GetTypeInfoOfGuid(l, &GUID_Mixed, &t);
+    if (hr == S_OK) hr = GetRecordInfoFromTypeInfo(t, &mixed_info);
+    if (hr == S_OK) hr = IRecordInfo_GetSize(mixed_info, &n);
+    printf("record: %08lx, %lu bytes of %u\n", (unsigned long)hr, (unsigned long)n, (unsigned)sizeof(Mixed));
+    if (n != sizeof(Mixed)) ExitProcess(3);
+    mixed = IRecordInfo_RecordCreate(mixed_info);
+}
+static void show_mixed(const char *what) {
+    printf("  %s: object %s, type %x, text %s\n", what, !mixed->object ? "NULL" : mixed->object == UNK(one) ? "one" : "two", mixed->v.vt, kind(mixed->text));
+}
+static void again_record(void) {
+    show_mixed("meanwhile");
+    inner = IRecordInfo_RecordClear(mixed_info, mixed);
+}
+static void own_clear(void) {
+    open_library();
+    *mixed = (Mixed){UNK(one), var(VT_UNKNOWN, &two), SysAllocString(L"text")};
+    one.released = two.released = again_record, inner = 0xDEAD;
+    HRESULT hr = IRecordInfo_RecordClear(mixed_info, mixed);
+    shows("RecordClear", hr);
+    printf("  inner %08lx, one %ld, two %ld\n", (unsigned long)inner, one.count, two.count);
+    show_mixed("after");
+}
+static void own_copy(void) {
+    open_library();
+    Mixed from = {UNK(one), var(VT_BSTR, NULL), NULL};
+    *mixed = (Mixed){UNK(two), var(VT_UNKNOWN, &two), SysAllocString(L"text")};
+    HRESULT hr = IRecordInfo_RecordCopy(mixed_info, &from, mixed);
+    shows("RecordCopy", hr);
+    show_mixed("after");
+    printf("  the string in the VARIANT: %s\n", kind(mixed->v.bstrVal));
+}
+static void own_fields(void) {
+    open_library();
+    VARIANT v = var(VT_UNKNOWN, &one);
+    *mixed = (Mixed){UNK(two), var(VT_UNKNOWN, &two), SysAllocString(L"text")};
+    two.released = NULL;
+    HRESULT hr = IRecordInfo_PutField(mixed_info, INVOKE_PROPERTYPUTREF, mixed, L"object", &v);
+    shows("PutField of an object", hr);
+    show_mixed("after");
+    hr = IRecordInfo_PutField(mixed_info, INVOKE_PROPERTYPUT, mixed, L"v", &v);
+    shows("PutField of a VARIANT", hr);
+    show_mixed("after");
+    v = var(VT_BSTR, NULL);
+    hr = IRecordInfo_PutField(mixed_info, INVOKE_PROPERTYPUT, mixed, L"text", &v);
+    shows("PutField of no text", hr);
+    show_mixed("after");
+    VariantInit(&v);
+    mixed->text = NULL;
+    hr = IRecordInfo_GetField(mixed_info, mixed, L"text", &v);
+    printf("GetField of no text: %08lx, type %x, %s\n", (unsigned long)hr, v.vt, kind(v.bstrVal));
+}
+
+/// One file, loaded by two threads at one moment: one library or two?
+static ITypeLib *loads[2];
+static LONG libraries_differ, load_fails;
+static void loads_it(int k) {
+    if (LoadTypeLibEx(library_file, REGKIND_NONE, &loads[k]) != S_OK) InterlockedIncrement(&load_fails);
+}
+static void loads_0(int r UNUSED) { loads_it(0); }
+static void loads_1(int r UNUSED) { loads_it(1); }
+static void compares_libraries(int r UNUSED) {
+    libraries_differ += loads[0] != loads[1];
+    for (int k = 0; k < 2; k++) DROP(loads[k]);
+}
+static void library_twice(void) {
+    make_library();
+    loads_0(0), loads_1(0);
+    printf("one after the other: %s\n", loads[0] == loads[1] ? "one library" : "two libraries");
+    for (int k = 0; k < 2; k++) DROP(loads[k]);
+    together(300, loads_0, loads_1, NULL, compares_libraries);
+    printf("at one moment: %s, %ld failed\n", libraries_differ ? "sometimes two libraries" : "one library", load_fails);
 }
 
 // ------------------------------------------------------------ pictures
@@ -590,42 +739,72 @@ static void prop_variant(void) {
     printf("a pointer to an object as VT_VARIANT: %08lx\n", (unsigned long)PropVariantClear(&from));
     one.count = 1, *calls = 0;
 }
-static void prop_ids(void) {
-    static const VARTYPE t[] = {VT_ARRAY | VT_CLSID, VT_BYREF | VT_CLSID, VT_BYREF | VT_ARRAY | VT_CLSID, 0xFFFF};
-    for (size_t i = 0; i < COUNT(t); i++) {
-        SAFEARRAY *a = of_type(VT_UNKNOWN, 1);
-        CLSID *id = CoTaskMemAlloc(sizeof *id);
-        SafeArrayPutElement(a, &zero_index, UNK(one));
-        *id = IID_IUnknown, *calls = 0;
-        PropVariantInit(&from), from.vt = t[i];
-        if (t[i] == (VT_BYREF | VT_CLSID) || t[i] == 0xFFFF) from.puuid = id;
-        if (t[i] == (VT_ARRAY | VT_CLSID)) from.parray = a;
-        if (t[i] == (VT_BYREF | VT_ARRAY | VT_CLSID)) from.pparray = &a;
-        char b[40];
-        snprintf(b, sizeof b, "type %04x", t[i]);
-        prop_calls(b);
-        printf("  the id %s\n", stands(id) ? "stands" : "is freed");
-        one.count = 1;
-    }
+static void prop_ids(VARTYPE t) {
+    SAFEARRAY *a = of_type(VT_UNKNOWN, 1);
+    CLSID *id = CoTaskMemAlloc(sizeof *id);
+    SafeArrayPutElement(a, &zero_index, UNK(one));
+    *id = IID_IUnknown, *calls = 0;
+    PropVariantInit(&from), from.vt = t;
+    if (t == (VT_BYREF | VT_CLSID) || t == 0xFFFF) from.puuid = id;
+    if (t == (VT_ARRAY | VT_CLSID)) from.parray = a;
+    if (t == (VT_BYREF | VT_ARRAY | VT_CLSID)) from.pparray = &a;
+    prop_calls("an id");
+    printf("  the id %s\n", stands(id) ? "stands" : "is freed");
 }
+static void prop_ids_array(void) { prop_ids(VT_ARRAY | VT_CLSID); }
+static void prop_ids_byref(void) { prop_ids(VT_BYREF | VT_CLSID); }
+static void prop_ids_both(void) { prop_ids(VT_BYREF | VT_ARRAY | VT_CLSID); }
+static void prop_ids_ffff(void) { prop_ids(0xFFFF); }
 
-int main(void) {
-    static const struct { const char *name; void (*run)(void); } parts[] = {
-        {"clear-order", clear_order}, {"clear-no-record", clear_no_record}, {"clear-no-info", clear_no_info},
-        {"clear-crash", clear_crash}, {"copy-order", copy_order}, {"copy-no-record", copy_no_record}, {"copy-to-bad", copy_to_bad},
-        {"copy-nowhere", copy_nowhere}, {"null-text", null_text}, {"compare-texts", compare_texts}, {"lock-race", lock_race},
-        {"element-order", element_order}, {"record-order", record_order}, {"element-crash", element_crash},
-        {"without-data", without_data}, {"null-out", null_out}, {"colour", pic_colour}, {"halved", pic_halved},
-        {"progressive", pic_progressive}, {"grey", pic_grey}, {"cmyk", pic_cmyk}, {"ycck", pic_ycck}, {"png", pic_png},
-        {"cut", pic_cut}, {"spoilt", pic_spoilt}, {"headless", pic_headless}, {"noend", pic_noend},
-        {"prop-record", prop_record}, {"prop-blob", prop_blob}, {"prop-blobs", prop_blobs}, {"prop-variant", prop_variant},
-        {"prop-ids", prop_ids}};
+static const Part parts[] = {
+    {"clear-order", clear_order, 0},
+    {"clear-no-record", clear_no_record, 0},
+    {"clear-no-info", clear_no_info, 0},
+    {"clear-crash", clear_crash, 0},
+    {"copy-order", copy_order, 0},
+    {"copy-no-record", copy_no_record, 0},
+    {"over-unknown", over_unknown, 0},
+    {"over-15", over_15, 0},
+    {"over-id", over_id, 0},
+    {"over-byref", over_byref, 0},
+    {"over-vector", over_vector, 0},
+    {"over-locked", over_locked, 0},
+    {"copy-nowhere", copy_nowhere, 0},
+    {"null-text", null_text, 0},
+    {"compare-texts", compare_texts, 0},
+    {"lock-race", lock_race, 0},
+    {"element-order", element_order, 0},
+    {"element-again", element_again, 0},
+    {"element-variants", element_variants, 0},
+    {"record-order", record_order, 0},
+    {"element-crash", element_crash, 0},
+    {"without-data", without_data, 0},
+    {"null-out", null_out, 0},
+    {"own-clear", own_clear, 0},
+    {"own-copy", own_copy, 0},
+    {"own-fields", own_fields, 0},
+    {"library-twice", library_twice, 0},
+    {"colour", pic_colour, 0},
+    {"halved", pic_halved, 0},
+    {"progressive", pic_progressive, 0},
+    {"grey", pic_grey, 0},
+    {"cmyk", pic_cmyk, 0},
+    {"ycck", pic_ycck, 0},
+    {"png", pic_png, 0},
+    {"cut", pic_cut, 0},
+    {"spoilt", pic_spoilt, 0},
+    {"headless", pic_headless, 0},
+    {"noend", pic_noend, 0},
+    {"prop-record", prop_record, 0},
+    {"prop-blob", prop_blob, 0},
+    {"prop-blobs", prop_blobs, 0},
+    {"prop-variant", prop_variant, 0},
+    {"prop-ids-array", prop_ids_array, 0},
+    {"prop-ids-byref", prop_ids_byref, 0},
+    {"prop-ids-both", prop_ids_both, 0},
+    {"prop-ids-ffff", prop_ids_ffff, 0},
+};
+int main(int argc, char **argv) {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
-    for (size_t i = 0; i < COUNT(parts); i++) {
-        printf("-- %s\n", parts[i].name);
-        fflush(stdout);
-        *calls = 0, seen = NULL, array = NULL;
-        part(parts[i].name, parts[i].run);
-    }
-    return 0;
+    return run_parts(parts, COUNT(parts), argc, argv);
 }

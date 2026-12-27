@@ -5,13 +5,13 @@
 #define M11_TYPED_H
 #include "m11_b_p14.h"
 
-static void expect(const char *what, int ok) {
+static UNUSED void expect(const char *what, int ok) {
     printf("%s: %s\n", what, ok ? "ok" : "FAIL");
     fflush(stdout);
     if (!ok) InterlockedIncrement((LONG *)&fails);
 }
 /// Run what a hook holds, once.
-static void once(void (**hook)(void)) {
+static UNUSED void once(void (**hook)(void)) {
     void (*f)(void) = *hook;
     *hook = NULL;
     if (f) f();
