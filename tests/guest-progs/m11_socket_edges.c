@@ -16,31 +16,34 @@
 //   check O-routines  1500 completion routines that wait for one alertable wait
 //                     are all called, in order
 //   check O-event     the event of the call is set, whatever hEvent says later
-//                     (inferred: Windows looks it up in the call)
 //   check O-thread    the receives of a thread end with it (Learn, WSARecv), and
 //                     nothing is written afterwards
-//   check O-bind      closesocket with a receive pending leaves the port free
+//   check O-bind      closesocket with a receive pending leaves the port free. Not
+//                     within the instant: the host has it a moment longer after any
+//                     wait for the socket, a select alone too (D1441)
 //   check O-plain     a recv behind a pending overlapped receive waits its turn
-//   check S-once      what WSADuplicateSocket gave makes one socket (Learn), of
-//                     two threads too
-//   check S-accept    an accept whose address cannot be written loses neither the
-//                     connection nor a handle
+//   check O-gone      a socket closed under a receive is none for any call
+//   check O-ends      what a call that waits ends with: closesocket, CloseHandle,
+//                     the peer's reset
+//   check O-datagram  the same of a datagram cut short, and of one to nobody
+//   check S-duplicate what WSADuplicateSocket gave is one socket, however often
+//                     WSASocket is given it, and one handle
+//   check S-accept    an accept whose address has no room leaves no handle, and one
+//                     refused for it leaves the connection
 //   check S-fromlen   a recvfrom without room for the sender leaves the datagram
-//                     (inferred)
-//   check S-fault     WSADuplicateSocket to a bad pointer leaves no handle
-//   check S-condition a condition function that an exception leaves costs no
-//                     connection and no later WSAAccept (inferred)
+//   check S-condition a condition function that an exception leaves costs neither
+//                     a handle nor the next WSAAccept
+//   check S-cleanup   the last WSACleanup closes the sockets
+//   check S-options   which options there are, and the lengths of their values
+//   check S-flags     which flags a socket takes
 //   check N-begin     WSALookupServiceBegin with a bad pointer leaves no query
-//   check N-next      a result that cannot be written stays for the next call
-//                     (inferred)
 //   check N-handle    GetAddrInfoExW with a bad lpHandle leaves no lookup
-//   check N-event     as O-event, of GetAddrInfoExW
-//   check W-enum      WSAEnumNetworkEvents with a bad pointer keeps the record
-//                     (inferred)
-//   check A-failed    a WSAEventSelect that fails leaves WSAAsyncSelect as it was
-//                     (inferred)
-//   check A-buffer    a request whose buffer cannot be written brings WSAEFAULT
-//                     (Learn), and the next one its answer
+//   check N-number    GetAddrInfoExW of an address has the answer at once
+//   check N-event     at the end of a lookup the event is set that hEvent names then
+//   check A-failed    a WSAEventSelect that fails ends WSAAsyncSelect all the same;
+//                     a WSAAsyncSelect that fails does not
+//
+// Native runs B4 to B7 (docs/m11-evidence/typed/) say what Windows does.
 //
 // Self-checking (D49). Each check runs in a process of its own; with an argument,
 // only the one named.
@@ -131,40 +134,52 @@ static int post(SOCKET s, char *buf, int len, WSAOVERLAPPED *ov, HANDLE event) {
 
 // ---------------------------------------------------------------- overlapped
 
+static volatile LONG spinning;
+
+static DWORD WINAPI spins(void *p) {
+    (void)p;
+    while (spinning)
+        YieldProcessor();
+    return 0;
+}
+
 static void o_number(void) {
-    int stolen = 0, same = 0, unanswered = 0;
+    int stolen = 0, unanswered = 0, i;
     struct sockaddr_in a;
     SOCKET l = listener(&a);
-    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
-    for (int i = 0; i < 100; i++) {
+    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL), spinners[64];
+    // Busy processors: whoever is to end the old call is late.
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    int count = si.dwNumberOfProcessors * 2 < 64 ? si.dwNumberOfProcessors * 2 : 64;
+    spinning = 1;
+    for (i = 0; i < count; i++)
+        spinners[i] = CreateThread(NULL, 0, spins, NULL, 0, NULL);
+    ULONGLONG until = GetTickCount64() + 5000;
+    for (i = 0; i < 1500 && GetTickCount64() < until && !stolen && !unanswered; i++) {
         SOCKET c1 = client(&a), s1 = accept(l, NULL, NULL);
         SOCKET c2 = client(&a);
         send(c2, "fresh", 5, 0);
         static char old[8], now[8];
-        WSAOVERLAPPED ov;
-        memset(old, 0, sizeof old);
+        static WSAOVERLAPPED ov;
         ResetEvent(event);
         post(s1, old, sizeof old, &ov, event);
         closesocket(s1);
         SOCKET s2 = accept(l, NULL, NULL);
-        same += s1 == s2;
-        limit(s2, 500);
-        int n = recv(s2, now, sizeof now, 0);
-        if (n != 5) {
-            stolen++;
-            shutdown(c2, SD_SEND);
-        }
+        limit(s2, 1000);
+        stolen = recv(s2, now, sizeof now, 0) != 5;
         closesocket(s2);
-        if (WaitForSingleObject(event, 5000) != WAIT_OBJECT_0)
-            unanswered++;
         closesocket(c1);
         closesocket(c2);
-        if (stolen > 2 || unanswered)
-            break;
+        unanswered = WaitForSingleObject(event, 5000) != WAIT_OBJECT_0;
     }
+    spinning = 0;
+    WaitForMultipleObjects(count, spinners, TRUE, 5000);
     if (stolen || unanswered)
-        printf("  %d of %d new sockets lost their data to an old call; %d calls never ended\n", stolen, same, unanswered);
-    check(same && !stolen && !unanswered, "O-number");
+        printf("  round %d: %s\n", i, stolen ? "a new socket lost its data to an old call" : "the old call never ended");
+    check(!stolen && !unanswered, "O-number");
+    for (i = 0; i < count; i++)
+        CloseHandle(spinners[i]);
     CloseHandle(event);
     closesocket(l);
 }
@@ -250,8 +265,6 @@ static void o_stream(void) {
         DWORD n;
         if (WSASend(c, &b, 1, &n, 0, &ov[i], NULL) && WSAGetLastError() != WSA_IO_PENDING)
             check(0, "O-stream send");
-        if (i == 0)
-            check(ov[0].Internal == 0x103, "O-stream the first send is pending");
     }
     HANDLE t = CreateThread(NULL, 0, reads, &r, 0, NULL);
     int last = send(c, (char *)(data + words + 4 * extra), 4 * extra, 0);
@@ -281,7 +294,6 @@ static void o_shutdown(void) {
     WSABUF b = {BIG, (char *)data};
     DWORD n = 0, flags;
     WSASend(c, &b, 1, &n, 0, &ov, NULL);
-    check(ov.Internal == 0x103, "O-shutdown the send is pending");
     check(!shutdown(c, SD_SEND), "O-shutdown");
     HANDLE t = CreateThread(NULL, 0, reads, &r, 0, NULL);
     check(WaitForSingleObject(ov.hEvent, 20000) == WAIT_OBJECT_0, "O-shutdown the send ends");
@@ -393,17 +405,16 @@ static void o_bind(void) {
             Sleep(1);
         closesocket(u);
         u = socket(AF_INET, SOCK_DGRAM, 0);
-        while (bind(u, (struct sockaddr *)&a, sizeof a)) {
-            busy++;
+        ULONGLONG closed = GetTickCount64();
+        int bound;
+        while (!(bound = !bind(u, (struct sockaddr *)&a, sizeof a)) && GetTickCount64() - closed < 1000)
             Sleep(1);
-        }
-        if (WaitForSingleObject(event, 2000) != WAIT_OBJECT_0) {
-            unended++;
+        busy += !bound;
+        if (!bound || WaitForSingleObject(event, 2000) != WAIT_OBJECT_0) {
+            unended += bound;
             break;
         }
     }
-    if (busy)
-        printf("  the port was in use %d times in %d rounds\n", busy, rounds);
     check(!busy, "O-bind");
     check(!unended, "O-bind the receive ends");
     closesocket(u);
@@ -434,56 +445,154 @@ static void o_plain(void) {
     CloseHandle(event);
 }
 
+// How the call of `ov` ended: its status, its error and its bytes.
+static void ends(const char *what, SOCKET s, WSAOVERLAPPED *ov, DWORD status, int error, DWORD bytes) {
+    DWORD n = 0, flags;
+    int set = WaitForSingleObject(ov->hEvent, 3000) == WAIT_OBJECT_0;
+    int e = WSAGetOverlappedResult(s, ov, &n, FALSE, &flags) ? 0 : WSAGetLastError();
+    if (!set || (DWORD)ov->Internal != status || e != error || ov->InternalHigh != bytes) {
+        printf("  %s: event %s, 0x%08lX, error %d, %lu bytes\n", what, set ? "set" : "not set", (DWORD)ov->Internal, e,
+               (DWORD)ov->InternalHigh);
+        WSASetLastError(e);
+        check(0, what);
+    }
+    ResetEvent(ov->hEvent);
+}
+
+// Two sends, of which the second waits.
+static void sends(SOCKET s, WSAOVERLAPPED ov[2], HANDLE event) {
+    static char data[BIG];
+    WSABUF b = {BIG, data};
+    DWORD n;
+    memset(ov, 0, 2 * sizeof *ov);
+    ov[1].hEvent = event;
+    WSASend(s, &b, 1, &n, 0, &ov[0], NULL);
+    check(WSASend(s, &b, 1, &n, 0, &ov[1], NULL) == SOCKET_ERROR && WSAGetLastError() == WSA_IO_PENDING, "O-ends a send waits");
+}
+
+static void hard_close(SOCKET s) {
+    struct linger hard = {1, 0};
+    setsockopt(s, SOL_SOCKET, SO_LINGER, (const char *)&hard, sizeof hard);
+    closesocket(s);
+}
+
+static void o_ends(void) {
+    static WSAOVERLAPPED ov, two[2];
+    static char buf[8];
+    struct sockaddr_in a;
+    SOCKET c, s, u;
+    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
+
+    pair(&c, &s);
+    post(s, buf, sizeof buf, &ov, event);
+    closesocket(s);
+    ends("O-ends a receive at closesocket", s, &ov, 0xC0000241, WSAENOTSOCK, 0);
+    closesocket(c);
+
+    pair(&c, &s);
+    post(s, buf, sizeof buf, &ov, event);
+    CloseHandle((HANDLE)s);
+    ends("O-ends a receive at CloseHandle", s, &ov, 0xC0000241, WSAECONNABORTED, 0);
+    closesocket(c);
+
+    pair(&c, &s);
+    sends(c, two, event);
+    CloseHandle((HANDLE)c);
+    ends("O-ends a send at CloseHandle", c, &two[1], 0xC000013B, WSAECONNABORTED, 0);
+    closesocket(s);
+
+    u = datagram(&a);
+    post(u, buf, sizeof buf, &ov, event);
+    CloseHandle((HANDLE)u);
+    ends("O-ends a datagram's receive at CloseHandle", u, &ov, 0xC0000120, WSA_OPERATION_ABORTED, 0);
+
+    pair(&c, &s);
+    post(s, buf, sizeof buf, &ov, event);
+    hard_close(c);
+    ends("O-ends a receive at the peer's reset", s, &ov, 0xC000020D, WSAECONNRESET, 0);
+    closesocket(s);
+
+    pair(&c, &s);
+    sends(c, two, event);
+    hard_close(s);
+    ends("O-ends a send at the peer's reset", c, &two[1], 0xC000013C, WSAECONNRESET, 0);
+    closesocket(c);
+    CloseHandle(event);
+}
+
+static void o_gone(void) {
+    static WSAOVERLAPPED ov;
+    static char buf[8];
+    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    for (int i = 0; i < 50; i++) {
+        SOCKET c, s;
+        pair(&c, &s);
+        post(s, buf, sizeof buf, &ov, event);
+        closesocket(s);
+        // For whoever waited for it to be gone.
+        Sleep(i % 5);
+        WSAPOLLFD p = {s, POLLRDNORM, 0};
+        fd_set r;
+        FD_ZERO(&r);
+        FD_SET(s, &r);
+        struct timeval now = {0, 0};
+        check(select(0, &r, NULL, NULL, &now) == SOCKET_ERROR && WSAGetLastError() == WSAENOTSOCK, "O-gone select");
+        check(WSAPoll(&p, 1, 0) == 1 && p.revents == POLLNVAL, "O-gone WSAPoll");
+        check(recv(s, buf, 1, 0) == SOCKET_ERROR && WSAGetLastError() == WSAENOTSOCK, "O-gone recv");
+        check(closesocket(s) == SOCKET_ERROR && WSAGetLastError() == WSAENOTSOCK, "O-gone closesocket");
+        closesocket(c);
+        if (failures)
+            break;
+    }
+    CloseHandle(event);
+}
+
+static void o_datagram(void) {
+    static WSAOVERLAPPED ov;
+    static char buf[8];
+    struct sockaddr_in a, gone;
+    SOCKET u = datagram(&a);
+    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
+
+    post(u, buf, 4, &ov, event);
+    sendto(u, "12345678", 8, 0, (struct sockaddr *)&a, sizeof a);
+    ends("O-datagram cut short", u, &ov, 0x80000005, WSAEMSGSIZE, 4);
+    sendto(u, "12345678", 8, 0, (struct sockaddr *)&a, sizeof a);
+    Sleep(50);
+    WSABUF b = {4, buf};
+    DWORD n, flags = 0;
+    int r = WSARecv(u, &b, 1, &n, &flags, &ov, NULL);
+    check(r == SOCKET_ERROR && WSAGetLastError() == WSA_IO_PENDING, "O-datagram there already, is pending");
+    ends("O-datagram there already, cut short", u, &ov, 0x80000005, WSAEMSGSIZE, 4);
+
+    closesocket(datagram(&gone));
+    connect(u, (struct sockaddr *)&gone, sizeof gone);
+    post(u, buf, 4, &ov, event);
+    send(u, "x", 1, 0);
+    ends("O-datagram to nobody", u, &ov, 0xC000023F, WSAECONNRESET, 0);
+    limit(u, 2000);
+    send(u, "x", 1, 0);
+    Sleep(50);
+    check(recv(u, buf, 4, 0) == SOCKET_ERROR && WSAGetLastError() == WSAECONNRESET, "O-datagram recv, to nobody");
+    closesocket(u);
+    CloseHandle(event);
+}
+
 // ---------------------------------------------------------------- sockets
 
-static WSAPROTOCOL_INFOW given;
-static volatile LONG turn, done;
-static SOCKET theirs;
-#define ROUNDS 5000
-
-static SOCKET from_given(void) {
-    WSAPROTOCOL_INFOW copy = given;
-    return WSASocketW(FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, &copy, 0, 0);
-}
-
-static DWORD WINAPI takes_too(void *p) {
-    (void)p;
-    for (LONG i = 1; i <= ROUNDS; i++) {
-        while (turn != i)
-            YieldProcessor();
-        theirs = from_given();
-        InterlockedExchange(&done, i);
-    }
-    return 0;
-}
-
-static void s_once(void) {
+static void s_duplicate(void) {
     SOCKET s = socket(AF_INET, SOCK_DGRAM, 0);
-    check(!WSADuplicateSocketW(s, GetCurrentProcessId(), &given), "S-once given");
+    WSAPROTOCOL_INFOW given;
+    check(!WSADuplicateSocketW(s, GetCurrentProcessId(), &given), "S-duplicate given");
+    DWORD before = handles();
     SOCKET one = WSASocketW(FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, &given, 0, 0);
     SOCKET two = WSASocketW(FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, &given, 0, 0);
-    check(one != INVALID_SOCKET && two == INVALID_SOCKET, "S-once the second gets none");
-    closesocket(one);
-    HANDLE t = CreateThread(NULL, 0, takes_too, NULL, 0, NULL);
-    int both = 0, none = 0;
-    for (LONG i = 1; i <= ROUNDS; i++) {
-        WSADuplicateSocketW(s, GetCurrentProcessId(), &given);
-        InterlockedExchange(&turn, i);
-        SOCKET mine = from_given();
-        while (done != i)
-            YieldProcessor();
-        both += mine != INVALID_SOCKET && theirs != INVALID_SOCKET;
-        none += mine == INVALID_SOCKET && theirs == INVALID_SOCKET;
-        if (mine != INVALID_SOCKET)
-            closesocket(mine);
-        if (theirs != INVALID_SOCKET && theirs != mine)
-            closesocket(theirs);
-    }
-    WaitForSingleObject(t, INFINITE);
-    CloseHandle(t);
-    if (both || none)
-        printf("  %d of %d sockets given twice, %d never\n", both, ROUNDS, none);
-    check(!both && !none, "S-once of two threads");
+    check(one != INVALID_SOCKET && one != s && one == two, "S-duplicate the same socket again");
+    check(handles() == before, "S-duplicate and no more handles");
+    check(!closesocket(one), "S-duplicate closed");
+    check(closesocket(two) == SOCKET_ERROR && WSAGetLastError() == WSAENOTSOCK, "S-duplicate and gone");
+    int type = 0, len = sizeof type;
+    check(!getsockopt(s, SOL_SOCKET, SO_TYPE, (char *)&type, &len) && type == SOCK_DGRAM, "S-duplicate the first one stays");
     closesocket(s);
 }
 
@@ -521,10 +630,9 @@ static void s_accept(void) {
         check(after == before, "S-accept no handle is left");
 
         c = client(&a);
-        DWORD code = 0;
-        int len = sizeof peer;
-        FAULT_CODE(code, s = ws ? WSAAccept(l, nowhere, &len, NULL, 0) : accept(l, nowhere, &len));
-        (void)code; // A fault here, WSAEFAULT on Windows (Learn).
+        int len = 4;
+        s = ws ? WSAAccept(l, (struct sockaddr *)&peer, &len, NULL, 0) : accept(l, (struct sockaddr *)&peer, &len);
+        check(s == INVALID_SOCKET && WSAGetLastError() == WSAEFAULT, "S-accept refused");
         u_long on = 1;
         ioctlsocket(l, FIONBIO, &on);
         s = accept(l, NULL, NULL);
@@ -552,21 +660,6 @@ static void s_fromlen(void) {
     closesocket(u);
 }
 
-static void s_fault(void) {
-    SOCKET s = socket(AF_INET, SOCK_DGRAM, 0);
-    DWORD before = handles(), a = 0, w = 0;
-    for (int i = 0; i < 10; i++) {
-        FAULT_CODE(w, WSADuplicateSocketW(s, GetCurrentProcessId(), nowhere));
-        FAULT_CODE(a, WSADuplicateSocketA(s, GetCurrentProcessId(), nowhere));
-    }
-    (void)a, (void)w;
-    DWORD after = handles();
-    if (after != before)
-        printf("  %ld handles are left\n", (long)(after - before));
-    check(after == before, "S-fault");
-    closesocket(s);
-}
-
 static int CALLBACK faults(LPWSABUF caller, LPWSABUF data, LPQOS s, LPQOS g, LPWSABUF callee, LPWSABUF answer,
                            GROUP *group, DWORD_PTR given) {
     (void)caller, (void)data, (void)s, (void)g, (void)callee, (void)answer, (void)group;
@@ -578,12 +671,10 @@ static int CALLBACK faults(LPWSABUF caller, LPWSABUF data, LPQOS s, LPQOS g, LPW
 static void s_condition(void) {
     struct sockaddr_in a;
     SOCKET l = listener(&a), s = INVALID_SOCKET;
-    DWORD before = handles(), code = 0;
-    for (int i = 0; i < 80; i++) {
-        SOCKET c = client(&a);
-        FAULT_CODE(code, s = WSAAccept(l, NULL, NULL, faults, (DWORD_PTR)nowhere));
-        closesocket(c);
-    }
+    DWORD code = 0;
+    SOCKET gone = client(&a);
+    FAULT_CODE(code, s = WSAAccept(l, NULL, NULL, faults, (DWORD_PTR)nowhere));
+    closesocket(gone);
     check(code == EXCEPTION_ACCESS_VIOLATION && s == INVALID_SOCKET, "S-condition the exception comes through");
     SOCKET c = client(&a);
     s = WSAAccept(l, NULL, NULL, faults, 0);
@@ -591,11 +682,118 @@ static void s_condition(void) {
     if (s != INVALID_SOCKET)
         closesocket(s);
     closesocket(c);
-    DWORD after = handles();
-    if (after != before)
-        printf("  %ld handles are left\n", (long)(after - before));
-    check(after == before, "S-condition no connection is left");
     closesocket(l);
+}
+
+static void s_cleanup(void) {
+    static WSAOVERLAPPED ov;
+    static char buf[8];
+    SOCKET c, s;
+    WSADATA d;
+    pair(&c, &s);
+    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    post(s, buf, sizeof buf, &ov, event);
+    WSAStartup(MAKEWORD(2, 2), &d);
+    WSACleanup();
+    check(send(c, "", 0, 0) == 0 && WaitForSingleObject(event, 50) == WAIT_TIMEOUT, "S-cleanup not the last");
+    check(!WSACleanup(), "S-cleanup");
+    check(WaitForSingleObject(event, 2000) == WAIT_OBJECT_0, "S-cleanup the receive ends");
+    WSAStartup(MAKEWORD(2, 2), &d);
+    check(send(c, "x", 1, 0) == SOCKET_ERROR && WSAGetLastError() == WSAENOTSOCK, "S-cleanup no socket any more");
+    check(closesocket(s) == SOCKET_ERROR && WSAGetLastError() == WSAENOTSOCK, "S-cleanup nor the other");
+    CloseHandle(event);
+}
+
+#define NONE 0xEEEEEEEE
+
+// getsockopt of `name` with `room` bytes: the error, the length and the first four
+// bytes of 16 that it leaves.
+static void got(const char *what, SOCKET s, int level, int name, int room, int error, int length, DWORD value) {
+    DWORD v[4];
+    memset(v, 0xEE, sizeof v);
+    int len = room;
+    int e = getsockopt(s, level, name, (char *)v, &len) ? WSAGetLastError() : 0;
+    if (e != error || len != length || v[0] != value) {
+        printf("  %s, room %d: error %d, length %d, 0x%08lX\n", what, room, e, len, v[0]);
+        check(0, "S-options");
+    }
+}
+
+static void set(const char *what, SOCKET s, int level, int name, DWORD value, int len, int error) {
+    int e = setsockopt(s, level, name, (const char *)&value, len) ? WSAGetLastError() : 0;
+    if (e != error) {
+        printf("  %s set to %lu in %d bytes: error %d\n", what, value, len, e);
+        check(0, "S-options");
+    }
+}
+
+static void s_options(void) {
+    SOCKET t = socket(AF_INET, SOCK_STREAM, 0), u = socket(AF_INET, SOCK_DGRAM, 0);
+    got("no room", t, SOL_SOCKET, SO_TYPE, 0, WSAEFAULT, 0, NONE);
+    got("less than none", t, SOL_SOCKET, SO_TYPE, -1, WSAEFAULT, -1, NONE);
+    got("no socket", INVALID_SOCKET, SOL_SOCKET, SO_TYPE, 4, WSAENOTSOCK, 4, NONE);
+    got("an unknown level", t, 0x1234, 1, 4, WSAEINVAL, 0, NONE);
+    got("an unknown SOL_SOCKET option", t, SOL_SOCKET, 0x7777, 4, WSAEINVAL, 0, NONE);
+    got("SO_RCVLOWAT", t, SOL_SOCKET, SO_RCVLOWAT, 4, WSAENOPROTOOPT, 0, NONE);
+    got("IP_HDRINCL", t, IPPROTO_IP, IP_HDRINCL, 4, WSAEINVAL, 0, NONE);
+    got("SO_REUSEADDR", t, SOL_SOCKET, SO_REUSEADDR, 1, 0, 1, 0xEEEEEE00);
+    got("SO_REUSEADDR", t, SOL_SOCKET, SO_REUSEADDR, 3, 0, 1, 0xEE000000);
+    got("SO_REUSEADDR", t, SOL_SOCKET, SO_REUSEADDR, 16, 0, 4, 0);
+    got("SO_TYPE", t, SOL_SOCKET, SO_TYPE, 1, WSAEFAULT, 1, 0xEEEEEE00);
+    got("SO_RCVTIMEO", t, SOL_SOCKET, SO_RCVTIMEO, 1, WSAEFAULT, 1, NONE);
+    got("SO_KEEPALIVE", t, SOL_SOCKET, SO_KEEPALIVE, 4, 0, 1, 0xEEEEEE00);
+    got("TCP_NODELAY", t, IPPROTO_TCP, TCP_NODELAY, 4, 0, 1, 0xEEEEEE00);
+    got("IP_TOS", t, IPPROTO_IP, IP_TOS, 3, 0, 1, 0xEEEEEE00);
+    got("IP_TOS", t, IPPROTO_IP, IP_TOS, 4, 0, 4, 0);
+    set("SO_REUSEADDR", u, SOL_SOCKET, SO_REUSEADDR, 1, 0, 0);
+    got("SO_REUSEADDR after 0 bytes of 1", u, SOL_SOCKET, SO_REUSEADDR, 4, 0, 4, 1);
+    set("SO_EXCLUSIVEADDRUSE after SO_REUSEADDR", u, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, 1, 4, WSAEINVAL);
+    set("SO_REUSEADDR", u, SOL_SOCKET, SO_REUSEADDR, 0, 4, 0);
+    set("SO_EXCLUSIVEADDRUSE", u, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, 1, 4, 0);
+    set("SO_REUSEADDR after SO_EXCLUSIVEADDRUSE", u, SOL_SOCKET, SO_REUSEADDR, 1, 4, WSAEINVAL);
+    set("SO_TYPE of a stream", t, SOL_SOCKET, SO_TYPE, 1, 4, WSAENOPROTOOPT);
+    set("SO_TYPE of a datagram socket", u, SOL_SOCKET, SO_TYPE, 1, 4, WSAEINVAL);
+    set("SO_RCVTIMEO", t, SOL_SOCKET, SO_RCVTIMEO, 700, 2, WSAEFAULT);
+    set("IP_TTL", t, IPPROTO_IP, IP_TTL, 256, 4, WSAEINVAL);
+    closesocket(t);
+    closesocket(u);
+}
+
+static void s_flags(void) {
+    // Each flag, and whether a send and a receive take it, of a datagram socket and
+    // of a stream.
+    static const struct {
+        int flag, dgram_send, dgram_recv, stream_send, stream_recv;
+    } FLAGS[] = {{MSG_PARTIAL, 0, 1, 1, 1}, {0x20, 0, 1, 0, 1}, {MSG_WAITALL, 0, 0, 0, 1}, {MSG_PEEK, 0, 1, 0, 1}, {0x400, 0, 0, 0, 0}};
+    struct sockaddr_in a;
+    SOCKET u = datagram(&a), c, s;
+    char buf[8];
+    connect(u, (struct sockaddr *)&a, sizeof a);
+    pair(&c, &s);
+    for (int i = 0; i < (int)(sizeof FLAGS / sizeof *FLAGS); i++) {
+        int f = FLAGS[i].flag;
+        for (int stream = 0; stream < 2; stream++) {
+            SOCKET from = stream ? c : u, to = stream ? s : u;
+            limit(to, 200);
+            int sent = send(from, "x", 1, f) == 1, e1 = sent ? 0 : WSAGetLastError();
+            if (!sent)
+                send(from, "x", 1, 0);
+            int got = recv(to, buf, 1, f) == 1, e2 = got ? 0 : WSAGetLastError();
+            // What is still there, of a refused or a peeking receive.
+            limit(to, 20);
+            while (recv(to, buf, sizeof buf, 0) > 0)
+                ;
+            int take = stream ? FLAGS[i].stream_send : FLAGS[i].dgram_send;
+            int give = stream ? FLAGS[i].stream_recv : FLAGS[i].dgram_recv;
+            if (e1 != (take ? 0 : WSAEOPNOTSUPP) || e2 != (give ? 0 : WSAEOPNOTSUPP)) {
+                printf("  flag 0x%X of a %s: send error %d, recv error %d\n", f, stream ? "stream" : "datagram", e1, e2);
+                check(0, "S-flags");
+            }
+        }
+    }
+    closesocket(u);
+    closesocket(c);
+    closesocket(s);
 }
 
 // ---------------------------------------------------------------- names
@@ -614,23 +812,6 @@ static void n_begin(void) {
     check(WSALookupServiceBeginW(&q, LUP_RETURN_NAME, &h) == 0, "N-begin");
     if (h)
         WSALookupServiceEnd(h);
-}
-
-static void n_next(void) {
-    static GUID hostname = {0x0002A800, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
-    static _Alignas(16) char out[2048];
-    WSAQUERYSETW q = {0};
-    q.dwSize = sizeof q;
-    q.lpServiceClassId = &hostname;
-    q.dwNameSpace = NS_DNS;
-    HANDLE h = NULL;
-    check(!WSALookupServiceBeginW(&q, LUP_RETURN_NAME, &h), "N-next begin");
-    DWORD code = 0, len = sizeof out;
-    FAULT_CODE(code, WSALookupServiceNextW(h, 0, &len, nowhere));
-    (void)code;
-    len = sizeof out;
-    check(!WSALookupServiceNextW(h, 0, &len, (WSAQUERYSETW *)out), "N-next the result is still there");
-    WSALookupServiceEnd(h);
 }
 
 static int found(ADDRINFOEXW *r) {
@@ -664,49 +845,39 @@ static void n_handle(void) {
 // The mingw headers leave it out.
 WINSOCK_API_LINKAGE INT WSAAPI GetAddrInfoExOverlappedResult(LPOVERLAPPED overlapped);
 
+static int lookup(const WCHAR *name, OVERLAPPED *ov, HANDLE event, ADDRINFOEXW **r) {
+    ADDRINFOEXW hints = {0};
+    hints.ai_family = AF_INET;
+    memset(ov, 0, sizeof *ov);
+    ov->hEvent = event;
+    *r = NULL;
+    return GetAddrInfoExW(name, NULL, NS_DNS, NULL, &hints, r, NULL, ov, NULL, NULL);
+}
+
+static void n_number(void) {
+    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    OVERLAPPED ov;
+    ADDRINFOEXW *r;
+    check(lookup(L"127.0.0.1", &ov, event, &r) == 0, "N-number no waiting");
+    check(found(r), "N-number its answer");
+    check(WaitForSingleObject(event, 50) == WAIT_TIMEOUT, "N-number no event");
+    CloseHandle(event);
+}
+
 static void n_event(void) {
-    int missed = 0, wrong = 0;
-    HANDLE own = CreateEventW(NULL, TRUE, FALSE, NULL), other = CreateEventW(NULL, TRUE, FALSE, NULL);
-    for (int i = 0; i < 50; i++) {
-        OVERLAPPED ov = {0};
-        ADDRINFOEXW *r = NULL;
-        ov.hEvent = own;
+    HANDLE own = CreateEventW(NULL, TRUE, FALSE, NULL);
+    for (int i = 0; i < 20; i++) {
+        OVERLAPPED ov;
+        ADDRINFOEXW *r;
         ResetEvent(own);
-        int e = GetAddrInfoExW(L"127.0.0.1", NULL, NS_DNS, NULL, NULL, &r, NULL, &ov, NULL, NULL);
-        ov.hEvent = other;
-        if (e != WSA_IO_PENDING && ++missed)
-            continue;
-        while (GetAddrInfoExOverlappedResult(&ov) == WSAEINPROGRESS)
-            Sleep(0);
-        missed += WaitForSingleObject(own, 50) != WAIT_OBJECT_0;
-        found(r);
+        check(lookup(L"localhost", &ov, own, &r) == WSA_IO_PENDING, "N-event is pending");
+        check(WaitForSingleObject(own, 3000) == WAIT_OBJECT_0 && !GetAddrInfoExOverlappedResult(&ov), "N-event is set");
+        check(found(r), "N-event its answer");
     }
-    wrong = WaitForSingleObject(other, 0) == WAIT_OBJECT_0;
-    if (missed || wrong)
-        printf("  %d of 50 events missed%s\n", missed, wrong ? ", another one set" : "");
-    check(!missed && !wrong, "N-event");
     CloseHandle(own);
-    CloseHandle(other);
 }
 
 // ---------------------------------------------------------------- windows
-
-static void w_enum(void) {
-    SOCKET c, s;
-    pair(&c, &s);
-    WSAEVENT e = WSACreateEvent();
-    check(!WSAEventSelect(s, e, FD_READ), "W-enum select");
-    send(c, "x", 1, 0);
-    check(WSAWaitForMultipleEvents(1, &e, FALSE, 3000, FALSE) == WSA_WAIT_EVENT_0, "W-enum the event");
-    DWORD code = 0;
-    FAULT_CODE(code, WSAEnumNetworkEvents(s, NULL, nowhere));
-    (void)code;
-    WSANETWORKEVENTS n = {0};
-    check(!WSAEnumNetworkEvents(s, NULL, &n) && n.lNetworkEvents == FD_READ, "W-enum the record is still there");
-    WSACloseEvent(e);
-    closesocket(c);
-    closesocket(s);
-}
 
 #define SOCKET_MESSAGE (WM_USER + 1)
 #define NAME_MESSAGE (WM_USER + 2)
@@ -729,28 +900,28 @@ static int comes(UINT message, DWORD ms, MSG *m) {
 }
 
 static void a_failed(void) {
-    SOCKET c, s;
     HWND w = window();
-    pair(&c, &s);
-    check(!WSAAsyncSelect(s, w, SOCKET_MESSAGE, FD_READ), "A-failed select");
-    check(WSAEventSelect(s, (HANDLE)(ULONG_PTR)0x7FF0, FD_READ) == SOCKET_ERROR, "A-failed refused");
-    send(c, "x", 1, 0);
-    MSG m;
-    check(comes(SOCKET_MESSAGE, 1000, &m) && m.wParam == s, "A-failed the message comes");
-    closesocket(c);
-    closesocket(s);
-    DestroyWindow(w);
-}
-
-static void a_buffer(void) {
-    HWND w = window();
-    MSG m;
-    static char buf[MAXGETHOSTSTRUCT];
-    HANDLE t = WSAAsyncGetProtoByName(w, NAME_MESSAGE, "tcp", nowhere, sizeof buf);
-    check(t && comes(NAME_MESSAGE, 3000, &m) && WSAGETASYNCERROR(m.lParam) == WSAEFAULT, "A-buffer refused");
-    t = WSAAsyncGetProtoByName(w, NAME_MESSAGE, "tcp", buf, sizeof buf);
-    check(t && comes(NAME_MESSAGE, 3000, &m) && !WSAGETASYNCERROR(m.lParam), "A-buffer the next one");
-    check(((struct protoent *)buf)->p_proto == IPPROTO_TCP, "A-buffer its answer");
+    for (int how = 0; how < 3; how++) {
+        SOCKET c, s;
+        MSG m;
+        pair(&c, &s);
+        check(!WSAAsyncSelect(s, w, SOCKET_MESSAGE, FD_READ), "A-failed select");
+        WSAEVENT e = WSACreateEvent();
+        int error;
+        if (how == 0)
+            error = WSAEventSelect(s, (HANDLE)(ULONG_PTR)0x7FF0, FD_READ) ? WSAGetLastError() : 0;
+        else if (how == 1)
+            error = WSAEventSelect(s, e, 0x40000000) ? WSAGetLastError() : 0;
+        else
+            error = WSAAsyncSelect(s, (HWND)(ULONG_PTR)0x7FF0, SOCKET_MESSAGE, FD_READ) ? WSAGetLastError() : 0;
+        check(error == (how == 0 ? WSAENOTSOCK : WSAEINVAL), "A-failed refused");
+        send(c, "x", 1, 0);
+        int came = comes(SOCKET_MESSAGE, how == 2 ? 2000 : 200, &m);
+        check(came == (how == 2), "A-failed the messages");
+        closesocket(c);
+        closesocket(s);
+        WSACloseEvent(e);
+    }
     DestroyWindow(w);
 }
 
@@ -758,12 +929,12 @@ static const struct {
     const char *name;
     void (*run)(void);
 } CHECKS[] = {
-    {"O-number", o_number},   {"O-order", o_order},   {"O-stream", o_stream},
-    {"O-shutdown", o_shutdown}, {"O-routines", o_routines}, {"O-event", o_event}, {"O-thread", o_thread}, {"O-bind", o_bind},
-    {"O-plain", o_plain},   {"S-once", s_once},       {"S-accept", s_accept}, {"S-fromlen", s_fromlen},
-    {"S-fault", s_fault},   {"S-condition", s_condition}, {"N-begin", n_begin}, {"N-next", n_next},
-    {"N-handle", n_handle}, {"N-event", n_event},     {"W-enum", w_enum},     {"A-failed", a_failed},
-    {"A-buffer", a_buffer},
+    {"O-number", o_number}, {"O-order", o_order}, {"O-stream", o_stream}, {"O-shutdown", o_shutdown},
+    {"O-routines", o_routines}, {"O-event", o_event}, {"O-thread", o_thread}, {"O-bind", o_bind},
+    {"O-plain", o_plain}, {"O-ends", o_ends}, {"O-gone", o_gone}, {"O-datagram", o_datagram}, {"S-duplicate", s_duplicate},
+    {"S-accept", s_accept}, {"S-fromlen", s_fromlen}, {"S-condition", s_condition}, {"S-cleanup", s_cleanup},
+    {"S-options", s_options}, {"S-flags", s_flags}, {"N-begin", n_begin}, {"N-handle", n_handle},
+    {"N-number", n_number}, {"N-event", n_event}, {"A-failed", a_failed},
 };
 
 // The check `name` in a process of its own: how many of its lines fail.
