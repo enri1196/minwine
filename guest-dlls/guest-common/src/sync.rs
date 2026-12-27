@@ -194,6 +194,22 @@ impl BusyWord {
         }
         BusyWord { word }
     }
+
+    /// Take `word`, yielding while another thread holds it; `None` once
+    /// `there` says that its object is gone, whose memory may hold anything
+    /// by then. `there` is asked again when the word is held.
+    pub fn lock_while(word: GuestPtr<u32>, there: impl Fn() -> bool) -> Option<BusyWord> {
+        while there() {
+            no_stop_enter();
+            if word.compare_exchange(0, 1) {
+                let held = BusyWord { word };
+                return there().then_some(held);
+            }
+            no_stop_leave();
+            yield_now();
+        }
+        None
+    }
 }
 
 impl fmt::Debug for BusyWord {
