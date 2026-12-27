@@ -4,6 +4,7 @@
 
 use alloc::boxed::Box;
 use core::cell::Cell;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use cng::capi::blob::{self, PLAINTEXTKEYBLOB, PRIVATEKEYBLOB, PUBLICKEYBLOB, SIMPLEBLOB};
 use cng::capi::keys::{self, Dir, KeyValue, Session};
@@ -57,6 +58,8 @@ impl Context {
 }
 
 struct Key {
+    /// No other key's: see [`Live`].
+    id: u32,
     context: Context,
     kind: Kind,
 }
@@ -82,6 +85,10 @@ fn context(h: HCryptKey) -> Result<Context, Win32> {
 /// [`no_key`] for no key, `ERROR_INVALID_PARAMETER` when its context is gone
 /// (the same run).
 fn with<R>(h: HCryptKey, f: impl FnOnce(&mut Kind) -> Result<R, Win32>) -> Result<R, Win32> {
+    with_key(h, |k| f(&mut k.kind))
+}
+
+fn with_key<R>(h: HCryptKey, f: impl FnOnce(&mut Key) -> Result<R, Win32>) -> Result<R, Win32> {
     let context = context(h)?;
     if !context.live() {
         return Err(Win32::INVALID_PARAMETER);
@@ -90,18 +97,20 @@ fn with<R>(h: HCryptKey, f: impl FnOnce(&mut Kind) -> Result<R, Win32>) -> Resul
     // Another thread may have destroyed it meanwhile, and a new key be at its
     // address.
     let key = keys.get(h).filter(|k| k.context == context).ok_or(no_key(h))?;
-    f(&mut key.kind)
+    f(key)
 }
 
 fn add(prov: HCryptProv, kind: Kind) -> Result<HCryptKey, Win32> {
     let context = Context::of(prov).ok_or(error::NTE_BAD_UID)?;
-    insert(Key { context, kind })
+    insert(context, kind)
 }
 
-/// `key`'s handle. A full table first loses the keys of released contexts,
+/// The handle of a new key. A full table first loses the keys of released contexts,
 /// the one released longest ago first, which the program should have
 /// destroyed (Learn, `CryptReleaseContext`).
-fn insert(key: Key) -> Result<HCryptKey, Win32> {
+fn insert(context: Context, kind: Kind) -> Result<HCryptKey, Win32> {
+    static IDS: AtomicU32 = AtomicU32::new(0);
+    let key = Key { id: IDS.fetch_add(1, Ordering::Relaxed), context, kind };
     let mut b = guest_common::try_box!(key, SecretHeap::new()).map_err(|_| error::NTE_NO_MEMORY)?;
     loop {
         b = match KEYS.insert(b) {
@@ -148,17 +157,24 @@ fn copied(h: HCryptKey) -> Result<Kind, Win32> {
 
 /// What a call needs of a key, taken out of the table.
 enum What {
-    Session { block: usize, perms_ok: bool },
+    Session { live: Live, block: usize, perms_ok: bool },
     Rsa { blob: Secret, alg: u32, bits: u32, private: bool, perms_ok: bool },
 }
 
 fn what(h: HCryptKey, perm: u32) -> Result<What, Win32> {
-    let of_session = |s: &mut Session| Ok(What::Session { block: s.block(), perms_ok: s.permits(perm) });
-    if let Some(what) = with(h, |k| if let Kind::Session(s) = k { of_session(s).map(Some) } else { Ok(None) })? {
-        return Ok(what);
+    let session = with_key(h, |k| {
+        let live = Live { key: h, id: k.id };
+        Ok(match &k.kind {
+            Kind::Session(s) => Some(What::Session { live, block: s.block(), perms_ok: s.permits(perm) }),
+            Kind::Rsa(_) => None,
+        })
+    })?;
+    if let Some(session) = session {
+        return Ok(session);
     }
     match copied(h)? {
-        Kind::Session(mut s) => of_session(&mut s),
+        // Another key by now.
+        Kind::Session(_) => Err(no_key(h)),
         Kind::Rsa(r) => Ok(What::Rsa {
             alg: ok(blob::rsa(&r.blob))?.alg,
             blob: r.blob,
@@ -176,6 +192,49 @@ fn session<R>(h: HCryptKey, f: impl FnOnce(&mut Session) -> Result<R, Win32>) ->
     })
 }
 
+/// The session key that a call found behind its handle. A handle is an address,
+/// and a new key can have it as soon as this one is destroyed: a call that looks
+/// at the key again must not take that one for it, with another block, other
+/// rights or another algorithm (D1421). It fails as for a destroyed key.
+#[derive(Clone, Copy)]
+struct Live {
+    key: HCryptKey,
+    id: u32,
+}
+
+impl Live {
+    fn of(key: HCryptKey) -> Result<Live, Win32> {
+        with_key(key, |k| match k.kind {
+            Kind::Session(_) => Ok(Live { key, id: k.id }),
+            Kind::Rsa(_) => Err(error::NTE_BAD_KEY),
+        })
+    }
+
+    fn session<R>(self, f: impl FnOnce(&mut Session) -> Result<R, Win32>) -> Result<R, Win32> {
+        with_key(self.key, |k| match &mut k.kind {
+            Kind::Session(s) if k.id == self.id => f(s),
+            _ => Err(no_key(self.key)),
+        })
+    }
+
+    fn bytes(self) -> Result<Secret, Win32> {
+        engine::copy_held(|copy| {
+            self.session(|s| {
+                copy(s.key());
+                Ok(())
+            })
+        })
+    }
+
+    /// Start its messages again.
+    fn reset(self) -> Result<(), Win32> {
+        self.session(|s| {
+            s.reset();
+            Ok(())
+        })
+    }
+}
+
 /// Is `h` a live session key?
 pub fn is_session(h: HCryptKey) -> bool {
     session(h, |_| Ok(())).is_ok()
@@ -183,19 +242,15 @@ pub fn is_session(h: HCryptKey) -> bool {
 
 /// A session key's bytes.
 pub fn session_bytes(h: HCryptKey) -> Result<Secret, Win32> {
-    engine::copy_held(|copy| {
-        session(h, |s| {
-            copy(s.key());
-            Ok(())
-        })
-    })
+    Live::of(h)?.bytes()
 }
 
 /// The bytes HMAC takes from a key: its own, then its salt (a zero salt
 /// changes nothing, as HMAC pads with zeros; inferred).
 pub fn session_material(h: HCryptKey) -> Result<Secret, Win32> {
-    let mut v = session_bytes(h)?;
-    let salt = session(h, |s| ok(s.param(keys::KP_SALT)))?;
+    let live = Live::of(h)?;
+    let mut v = live.bytes()?;
+    let salt = live.session(|s| ok(s.param(keys::KP_SALT)))?;
     v.try_reserve_exact(salt.as_slice().len()).map_err(|_| error::NTE_NO_MEMORY)?;
     v.extend_from_slice(salt.as_slice());
     Ok(v)
@@ -293,7 +348,7 @@ pub extern "system" fn CryptDuplicateKey(
     }
     // The copy ends with the key's context, not with the next one in its
     // slot.
-    let copy = context(key).and_then(|context| insert(Key { context, kind: copied(key)? }));
+    let copy = context(key).and_then(|context| insert(context, copied(key)?));
     done(copy.map(|h| out.write(h)))
 }
 
@@ -313,19 +368,11 @@ pub extern "system" fn CryptDestroyKey(key: HCryptKey) -> u32 {
 /// The largest piece of data worked at once, a multiple of every block.
 const PIECE: usize = 1024;
 
-/// Start the messages of session key `key` again.
-fn reset(key: HCryptKey) -> Result<(), Win32> {
-    session(key, |s| {
-        s.reset();
-        Ok(())
-    })
-}
-
 /// Encrypt or decrypt the program's `data` in place with session key `key`, in
 /// pieces: it is copied, never touched under a lock. `hash` (or NULL) takes
 /// the plaintext. Returns the length after padding or unpadding.
 fn stream(
-    key: HCryptKey,
+    key: Live,
     hash: HCryptHash,
     last: bool,
     dir: Dir,
@@ -353,7 +400,7 @@ fn stream(
                 result = at + total;
             }
         }
-        session(key, |s| ok(s.run(dir, &mut buf[..total])))?;
+        key.session(|s| ok(s.run(dir, &mut buf[..total])))?;
         let mut plain = total;
         let mut bad = None;
         if !encrypt && end && padded {
@@ -365,7 +412,7 @@ fn stream(
         }
         ptr::write_bytes(data.add(at), &buf[..total]);
         if let Some(e) = bad {
-            let _ = reset(key);
+            let _ = key.reset();
             return Err(e);
         }
         if !encrypt && !hash.is_null() {
@@ -377,7 +424,7 @@ fn stream(
         }
     }
     if last {
-        reset(key)?;
+        key.reset()?;
     }
     Ok(result)
 }
@@ -429,7 +476,7 @@ fn encrypt(
     };
     match what {
         What::Session { perms_ok: false, .. } | What::Rsa { perms_ok: false, .. } => Err(error::NTE_PERM),
-        What::Session { block, .. } => {
+        What::Session { live, block, .. } => {
             if block != 0 && !last && !n.is_multiple_of(block) {
                 return Err(error::NTE_BAD_DATA);
             }
@@ -445,7 +492,7 @@ fn encrypt(
             if data.is_null() || size < out {
                 return short(out);
             }
-            let r = stream(key, hash, last, Dir::Encrypt, GuestSlice::new(data, n), block)?;
+            let r = stream(live, hash, last, Dir::Encrypt, GuestSlice::new(data, n), block)?;
             len.write(r as u32);
             Ok(())
         }
@@ -508,11 +555,11 @@ fn decrypt(
     check_hash(hash)?;
     match what {
         What::Session { perms_ok: false, .. } | What::Rsa { perms_ok: false, .. } => Err(error::NTE_PERM),
-        What::Session { block, .. } => {
+        What::Session { live, block, .. } => {
             if block != 0 && (!n.is_multiple_of(block) || (n == 0 && last)) {
                 return Err(error::NTE_BAD_DATA);
             }
-            let r = stream(key, hash, last, Dir::Decrypt, GuestSlice::new(data, n), block)?;
+            let r = stream(live, hash, last, Dir::Decrypt, GuestSlice::new(data, n), block)?;
             len.write(r as u32);
             Ok(())
         }
@@ -606,11 +653,11 @@ fn set_param(key: HCryptKey, param: u32, data: GuestPtr<u8>, flags: u32) -> Resu
 /// `PRIVATEKEYBLOB` (Learn: "everything after the BLOBHEADER is encrypted"),
 /// or decrypt it, by the key's settings from the start of a message.
 fn wrap_private(key: HCryptKey, b: &mut Secret, dir: Dir) -> Result<(), Win32> {
-    let block = session(key, |s| Ok(s.block()))?;
     // A message of its own: the copy's chain starts again, and the key's is
     // left alone.
     let mut s = session(key, |s| Ok(s.clone()))?;
     s.reset();
+    let block = s.block();
     let n = b.len() - blob::HEADER;
     if dir == Dir::Encrypt && block != 0 {
         let total = (n / block + 1) * block;
@@ -674,24 +721,24 @@ fn export(key: HCryptKey, exp: HCryptKey, kind: u32, flags: u32) -> Result<Secre
             }
             Ok(blob)
         }
-        (What::Session { .. }, SIMPLEBLOB) => {
+        (What::Session { live, .. }, SIMPLEBLOB) => {
             if exp.is_null() {
                 return Err(error::NTE_NO_KEY);
             }
             let with = exchange(HCryptProv::NULL, exp, false)?;
-            let alg = session(key, |s| Ok(s.alg()))?;
+            let alg = live.session(|s| Ok(s.alg()))?;
             let pad = if flags != 0 { Pad::Oaep } else { Pad::Pkcs1 };
-            let body = engine::encrypt(&with, pad, &session_bytes(key)?)?;
+            let body = engine::encrypt(&with, pad, &live.bytes()?)?;
             let mut head = [0u8; blob::HEADER + 4];
             head[..blob::HEADER].copy_from_slice(&blob::header(SIMPLEBLOB, alg));
             head[blob::HEADER..].copy_from_slice(&keys::CALG_RSA_KEYX.to_le_bytes());
             session_blob(&head, &body).ok_or(error::NTE_NO_MEMORY)
         }
-        (What::Session { .. }, PLAINTEXTKEYBLOB) => {
+        (What::Session { live, .. }, PLAINTEXTKEYBLOB) => {
             if !exp.is_null() {
                 return Err(error::NTE_BAD_KEY);
             }
-            let (alg, body) = (session(key, |s| Ok(s.alg()))?, session_bytes(key)?);
+            let (alg, body) = (live.session(|s| Ok(s.alg()))?, live.bytes()?);
             let mut head = [0u8; blob::HEADER + 4];
             head[..blob::HEADER].copy_from_slice(&blob::header(PLAINTEXTKEYBLOB, alg));
             head[blob::HEADER..].copy_from_slice(&(body.len() as u32).to_le_bytes());

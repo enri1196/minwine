@@ -290,7 +290,39 @@ static void no_exchange_pair(void) {
     CryptGetUserKey(verify, AT_KEYEXCHANGE, &k);
 }
 
+static HCRYPTPROV aes;
+static HCRYPTKEY in_use;
+/// Has a key of another cipher its handle?
+static BOOL replaced;
+
+/// Destroys the key and makes others, until one of them has its handle.
+static void replace_key(void) {
+    HCRYPTKEY k;
+    CryptDestroyKey(in_use);
+    replaced = FALSE;
+    for (int i = 0; !replaced && i < 200 && CryptGenKey(aes, CALG_AES_128, 0, &k); i++) replaced = k == in_use;
+}
+
+/// The key is replaced while CryptEncrypt reads the text. It works with the one
+/// or the other or fails: a text that it says to have encrypted is.
+static void replaced_key(void) {
+    CryptAcquireContextA(&aes, NULL, NULL, PROV_RSA_AES, CRYPT_VERIFYCONTEXT);
+    BOOL ok = CryptGenKey(aes, CALG_DES, 0, &in_use);
+    SAY(ok, "no key: error %#lx", GetLastError());
+    memcpy(page, "secret", 7);
+    DWORD n = 7;
+    arm(replace_key);
+    BOOL done = CryptEncrypt(in_use, 0, TRUE, 0, page, &n, 4096);
+    DWORD error = done ? 0 : GetLastError();
+    act = NULL;
+    BOOL plain = !memcmp(page, "secret", 7);
+    SAY(faults == 1 && !(done && plain), "faults %d handle again %d error %#lx length %lu plain %d", faults, replaced, error, n, plain);
+    check(ok && faults == 1 && !(done && plain), "key.replaced");
+    CryptReleaseContext(aes, 0);
+}
+
 static void key_tests(void) {
+    replaced_key();
     BOOL ok = CryptAcquireContextA(&verify, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT);
     ok = ok && CryptGenKey(verify, AT_SIGNATURE, 512 << 16 | CRYPT_EXPORTABLE, &rsa);
     CryptAcquireContextA(&reader, CONTAINER, NULL, PROV_RSA_FULL, CRYPT_DELETEKEYSET);
