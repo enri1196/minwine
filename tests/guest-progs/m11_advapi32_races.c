@@ -14,9 +14,12 @@
 // before it or after it.
 //
 // With the argument `own`: the checks that Windows itself does not pass (native
-// runs 52146788941 and 52150693778): it stores a cut text, reads a trustee's SID
-// and, in a 64-bit process, an ACL twice, and has moments in which a credential
-// that is written again is not there. minwine's answers are whole there too.
+// runs 52146788941, 52150693778 and 52175076106): it stores a cut text, reads a
+// trustee's SID and, in a 64-bit process, an ACL twice, and has moments in which
+// a credential that is written again is not there. A 64-bit process sets a part
+// of the hash that has the handle by then, and LsaDelete spoils the handle of
+// another account or, in a 32-bit process, faults. minwine's answers are whole
+// there too.
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
 #include <wincrypt.h>
@@ -1423,11 +1426,6 @@ static void value_of_which(void) {
     CryptReleaseContext(aes, 0);
 }
 
-static void key_again(void) {
-    value_of_which();
-    copy_of_which();
-}
-
 static ULONG_PTR another_key(void) {
     HCRYPTKEY k = 0;
     CryptGenKey(aes, CALG_DES, 0, &k);
@@ -1646,6 +1644,8 @@ int main(int argc, char **argv) {
                  {"acl", old_acl_tests, TRUE},
                  {"trustee", trustee_sid, TRUE},
                  {"credential-own", credential_own_tests, TRUE},
+                 {"hash-again", value_of_which, TRUE},
+                 {"lsa-again", lsa_again, TRUE},
                  {"container", container_tests, FALSE},
                  {"key", key_tests, FALSE},
                  {"security", security_tests, FALSE},
@@ -1662,10 +1662,9 @@ int main(int argc, char **argv) {
                  {"service-names", service_names, FALSE},
                  {"store-names", store_names, FALSE},
                  {"key-iv", iv_of_which, FALSE},
-                 {"key-again", key_again, FALSE},
+                 {"key-again", copy_of_which, FALSE},
                  {"service-again", service_again, FALSE},
                  {"eventlog-again", eventlog_again, FALSE},
-                 {"lsa-again", lsa_again, FALSE},
                  {"fault", leak_tests, FALSE}};
     BOOL own = argc > 1 && !strcmp(argv[1], "own"), all = argc < 2 || own;
     AddVectoredExceptionHandler(1, handler);
