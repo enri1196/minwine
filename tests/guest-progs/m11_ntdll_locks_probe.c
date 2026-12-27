@@ -463,6 +463,113 @@ static void once(void) {
     LINE("once.check-async-pending %#lx async-again %#lx", begin(&q, 1, &context), begin(&q, 2, &context));
 }
 
+// ------------------------------------------------------------- a pop beside a thread that is stopped
+
+static __attribute__((aligned(16))) SLIST_HEADER head;
+static BYTE *entry;
+static volatile LONG passes;
+static volatile int pop_round;
+static const char *volatile pop_at = "the start";
+static HANDLE popper, pops_main;
+
+static DWORD WINAPI pops_and_pushes(void *unused) {
+    (void)unused;
+    for (;;) {
+        SLIST_ENTRY *e = InterlockedPopEntrySList(&head);
+        if (e) InterlockedPushEntrySList(&head, e);
+        passes++;
+    }
+}
+
+/// Where in which function of ntdll, by its exports, or in which module.
+static void place(ULONG_PTR at, char *out) {
+    BYTE *base = (BYTE *)GetModuleHandleA("ntdll.dll");
+    IMAGE_NT_HEADERS *h = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    if (at - (ULONG_PTR)base >= h->OptionalHeader.SizeOfImage) {
+        HMODULE m = NULL;
+        char name[MAX_PATH] = "?";
+        GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (void *)at, &m);
+        if (m) GetModuleFileNameA(m, name, sizeof name);
+        strcpy(out, strrchr(name, '\\') ? strrchr(name, '\\') + 1 : name);
+        return;
+    }
+    IMAGE_EXPORT_DIRECTORY *x = (IMAGE_EXPORT_DIRECTORY *)(base + h->OptionalHeader.DataDirectory[0].VirtualAddress);
+    DWORD *f = (DWORD *)(base + x->AddressOfFunctions), *n = (DWORD *)(base + x->AddressOfNames), rva = (DWORD)(at - (ULONG_PTR)base);
+    WORD *o = (WORD *)(base + x->AddressOfNameOrdinals);
+    DWORD best = 0;
+    const char *name = "?";
+    for (DWORD i = 0; i < x->NumberOfNames; i++) {
+        if (f[o[i]] <= rva && f[o[i]] >= best) best = f[o[i]], name = (char *)(base + n[i]);
+    }
+    sprintf(out, "%s+%#lx", name, rva - best);
+}
+
+static void stands(const char *who, HANDLE t) {
+    CONTEXT c = {.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER};
+    char where[400];
+    SuspendThread(t);
+    BOOL b = GetThreadContext(t, &c);
+#ifdef _WIN64
+    ULONG_PTR ip = c.Rip, a = c.Rax, d = c.Rdx, b1 = c.Rcx;
+#else
+    ULONG_PTR ip = c.Eip, a = c.Eax, d = c.Edx, b1 = c.Ebx;
+#endif
+    ResumeThread(t);
+    place(ip, where);
+    LINE("slist.stands %s context=%d in %s first-is-entry=%d,%d,%d", who, b, where, a == (ULONG_PTR)entry, d == (ULONG_PTR)entry,
+         b1 == (ULONG_PTR)entry);
+}
+
+static DWORD WINAPI watches(void *unused) {
+    MEMORY_BASIC_INFORMATION m;
+    (void)unused;
+    Sleep(20000);
+    LONG before = passes;
+    LINE("slist.stands round %d in %s", pop_round, pop_at);
+    for (int i = 0; i < 4; i++) stands("the caller", pops_main);
+    stands("the other thread", popper);
+    VirtualQuery(entry, &m, sizeof m);
+    LINE("slist.stands entry %s depth=%d first-is-entry=%d passes-move=%d", m.State == MEM_COMMIT ? "committed" : "reserved",
+         QueryDepthSList(&head), RtlFirstEntrySList(&head) == (SLIST_ENTRY *)entry, passes != before);
+    TerminateProcess(GetCurrentProcess(), 0);
+    return 0;
+}
+
+/// A thread is stopped again and again while it pops and pushes, and another one
+/// pops the entry, gives its memory back and takes it again.
+static void slist_stopped(void) {
+    int taken = 0;
+    entry = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    InitializeSListHead(&head);
+    InterlockedPushEntrySList(&head, (SLIST_ENTRY *)entry);
+    DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &pops_main, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    popper = CreateThread(NULL, 0, pops_and_pushes, NULL, 0, NULL);
+    CreateThread(NULL, 0, watches, NULL, 0, NULL);
+    for (int i = 0; i < 2000; i++) {
+        CONTEXT c = {.ContextFlags = CONTEXT_CONTROL};
+        pop_round = i, pop_at = "SuspendThread";
+        SuspendThread(popper);
+        pop_at = "GetThreadContext";
+        GetThreadContext(popper, &c);
+        pop_at = "InterlockedPopEntrySList";
+        SLIST_ENTRY *e = InterlockedPopEntrySList(&head);
+        pop_at = "VirtualFree";
+        if (e) VirtualFree(e, 4096, MEM_DECOMMIT);
+        LONG seen = passes;
+        pop_at = "ResumeThread";
+        ResumeThread(popper);
+        pop_at = "the wait for the other thread";
+        while (passes - seen < 2) YieldProcessor();
+        if (!e) continue;
+        taken++;
+        pop_at = "VirtualAlloc";
+        VirtualAlloc(entry, 4096, MEM_COMMIT, PAGE_READWRITE);
+        pop_at = "InterlockedPushEntrySList";
+        InterlockedPushEntrySList(&head, (SLIST_ENTRY *)entry);
+    }
+    LINE("slist.stopped ends, taken=%d", taken != 0);
+}
+
 int main(void) {
     AddVectoredExceptionHandler(1, handler);
     fls_exit_against_free();
@@ -484,6 +591,7 @@ int main(void) {
     address_waits();
     once();
     fls_from_callbacks();
+    slist_stopped();
     LINE("done");
     return 0;
 }
