@@ -36,7 +36,8 @@ pub(crate) fn bytes() -> Bytes {
 }
 
 /// The NUL-terminated byte string at `at`, copied in.
-pub(crate) fn c_string(at: u64) -> R<Bytes> {
+pub(crate) fn c_string(at: ptr::GuestPtr<u8>) -> R<Bytes> {
+    let at = at.addr();
     let n = ptr::strlen(at);
     if n > MAX_TRANSFER as usize / 2 {
         return Err(WSAEINVAL);
@@ -50,8 +51,8 @@ pub(crate) fn c_string(at: u64) -> R<Bytes> {
 
 /// The NUL-terminated UTF-16 string at `at` as UTF-8; unpaired
 /// surrogates are `WSAHOST_NOT_FOUND`, a name no host has (inferred).
-pub(crate) fn wide_string(at: u64) -> R<Bytes> {
-    let units = ptr::wide_str(ptr::GuestPtr::new(at));
+pub(crate) fn wide_string(at: ptr::GuestPtr<u16>) -> R<Bytes> {
+    let units = ptr::wide_str(at);
     if units.len() > MAX_TRANSFER as usize / 8 {
         return Err(WSAEINVAL);
     }
@@ -225,8 +226,8 @@ pub extern "system" fn getaddrinfo(node: Ptr, service: Ptr, hints: Ptr, res: Ptr
             return Err(WSAEINVAL);
         }
         ptr::write_ptr(res, 0);
-        let node = if node == 0 { None } else { Some(c_string(node)?) };
-        let service = if service == 0 { None } else { Some(c_string(service)?) };
+        let node = if node == 0 { None } else { Some(c_string(ptr::GuestPtr::new(node))?) };
+        let service = if service == 0 { None } else { Some(c_string(ptr::GuestPtr::new(service))?) };
         addrinfo(node, service, hints, res, false)
     }))
 }
@@ -241,8 +242,8 @@ pub extern "system" fn GetAddrInfoW(node: Ptr, service: Ptr, hints: Ptr, res: Pt
             return Err(WSAEINVAL);
         }
         ptr::write_ptr(res, 0);
-        let node = if node == 0 { None } else { Some(wide_string(node)?) };
-        let service = if service == 0 { None } else { Some(wide_string(service)?) };
+        let node = if node == 0 { None } else { Some(wide_string(ptr::GuestPtr::new(node))?) };
+        let service = if service == 0 { None } else { Some(wide_string(ptr::GuestPtr::new(service))?) };
         addrinfo(node, service, hints, res, true)
     }))
 }
@@ -277,7 +278,7 @@ pub(crate) fn name_info(a: &Addr, flags: u32) -> R<(Bytes, Bytes)> {
 #[allow(clippy::too_many_arguments)]
 fn nameinfo(sa: u64, salen: i32, host: u64, hostlen: u32, serv: u64, servlen: u32, flags: i32, wide: bool) -> R<()> {
     started()?;
-    let a = crate::sock::sockaddr_in(sa, salen)?;
+    let a = crate::address::read(ptr::GuestPtr::new(sa), salen)?;
     let mut f = proto::name_flags(flags)?;
     let (want_host, want_serv) = (host != 0 && hostlen != 0, serv != 0 && servlen != 0);
     if !want_host && !want_serv {
@@ -449,7 +450,7 @@ impl Host {
 
 /// The host name a lookup is for: NULL or empty is this host's (Learn).
 pub(crate) fn queried(name: u64) -> R<Bytes> {
-    let mut queried = if name == 0 { bytes() } else { c_string(name)? };
+    let mut queried = if name == 0 { bytes() } else { c_string(ptr::GuestPtr::new(name))? };
     if queried.is_empty() {
         queried.try_reserve_exact(HOST_NAME.len()).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?;
         queried.extend_from_slice(HOST_NAME.as_bytes());
@@ -635,7 +636,7 @@ fn write_servent(base: u64, e: &Service) {
 
 /// The protocol a service lookup names: NULL is any (Learn).
 pub(crate) fn service_proto(proto: u64) -> R<Option<Bytes>> {
-    if proto == 0 { Ok(None) } else { c_string(proto).map(Some) }
+    if proto == 0 { Ok(None) } else { c_string(ptr::GuestPtr::new(proto)).map(Some) }
 }
 
 /// `getprotobyname(name)`: a NULL name is `WSAEFAULT`.
@@ -645,7 +646,7 @@ pub extern "system" fn getprotobyname(name: Ptr) -> u64 {
         if name == 0 {
             return Err(WSAEFAULT);
         }
-        Entry::protocol(database::protocol_by_name(&c_string(name)?))?.thread()
+        Entry::protocol(database::protocol_by_name(&c_string(ptr::GuestPtr::new(name))?))?.thread()
     }))
 }
 
@@ -662,7 +663,7 @@ pub extern "system" fn getservbyname(name: Ptr, proto: Ptr) -> u64 {
         if name == 0 {
             return Err(WSAEFAULT);
         }
-        let (name, proto) = (c_string(name)?, service_proto(proto)?);
+        let (name, proto) = (c_string(ptr::GuestPtr::new(name))?, service_proto(proto)?);
         Entry::service(database::service_by_name(&name, proto.as_deref()))?.thread()
     }))
 }
@@ -872,7 +873,7 @@ fn address_text(sa: u64, salen: u32, buf: u64, len: u64) -> R<([u8; text::SOCKAD
         return Err(WSAEFAULT);
     }
     let salen = i32::try_from(salen).unwrap_or(i32::MAX);
-    let a = crate::sock::sockaddr_in(sa, salen).map_err(not_supported_is_invalid)?;
+    let a = crate::address::read(ptr::GuestPtr::new(sa), salen).map_err(not_supported_is_invalid)?;
     let (text, n) = text::sockaddr_text(&a).ok_or(WSAEINVAL)?;
     let len = ptr::GuestPtr::<u32>::new(len);
     let room = len.read();

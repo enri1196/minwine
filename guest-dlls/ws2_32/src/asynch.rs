@@ -22,7 +22,7 @@ use winsock::database;
 use winsock::events::{self, FD_ACCEPT, FD_CLOSE, FD_CONNECT, FD_OOB, FD_READ, FD_WRITE};
 
 use crate::error::*;
-use crate::handle::{HModule, Handle};
+use crate::handle::{HModule, Handle, Socket};
 use crate::imports::{self as im, ProcessHeap};
 use crate::kernel::{self, EventKind};
 use crate::names::{self, Bytes, Entry, HostAddress};
@@ -142,7 +142,8 @@ fn take(s: u64) -> Option<(i32, [i32; 10])> {
 
 /// The socket's messages end: it is being closed, or `WSAEventSelect` takes
 /// its record over (Learn: each cancels the other).
-pub(crate) fn forget(s: u64) {
+pub(crate) fn forget(s: Socket) {
+    let s = s.wide();
     // No selection was ever made: the common case of a close.
     if EVENT.load(Ordering::Acquire) == 0 {
         return;
@@ -165,7 +166,8 @@ fn remember(s: u64, to: Target) -> R<()> {
 
 /// An accepted socket has the listening one's selection (Learn). The host
 /// has copied the record's mask and event; its messages start here.
-pub(crate) fn accepted(listener: u64, s: u64) {
+pub(crate) fn accepted(listener: Socket, s: Socket) {
+    let (listener, s) = (listener.wide(), s.wide());
     let event = EVENT.load(Ordering::Acquire);
     if event == 0 {
         return;
@@ -191,19 +193,19 @@ pub extern "system" fn WSAAsyncSelect(s: SPtr, hwnd: SPtr, msg: u32, mask: i32) 
     let s = nt_types::wide_s(s);
     let hwnd = nt_types::wide_s(hwnd);
     int(started().and_then(|()| {
-        crate::sock::info(s)?;
+        crate::sock::info(Socket::from_wide(s))?;
         let m = events::mask_from(mask)?;
         if mask == 0 {
-            forget(s);
+            forget(Socket::from_wide(s));
             event_select(s, 0, 0)?;
-            crate::sock::ioctl(s, ns::ioctl::NONBLOCK, 1)?;
+            crate::sock::set_nonblocking(Socket::from_wide(s), true)?;
             return Ok(0);
         }
         window(hwnd)?;
         let event = event()?;
         remember(s, Target { hwnd, msg })?;
         if let Err(e) = event_select(s, event, m) {
-            forget(s);
+            forget(Socket::from_wide(s));
             return Err(e);
         }
         Ok(0)
@@ -347,7 +349,7 @@ pub extern "system" fn WSAAsyncGetHostByAddr(
 /// A name or a protocol of a request: NULL, where one is needed, is
 /// `WSAEFAULT`.
 fn needed(name: u64) -> R<Bytes> {
-    if name == 0 { Err(WSAEFAULT) } else { names::c_string(name) }
+    if name == 0 { Err(WSAEFAULT) } else { names::c_string(GuestPtr::new(name)) }
 }
 
 /// `HANDLE WSAAsyncGetProtoByName(HWND hWnd, unsigned int wMsg, const char

@@ -29,6 +29,7 @@
 
 extern crate alloc;
 
+mod address;
 mod asynch;
 mod catalog;
 mod connect;
@@ -39,6 +40,7 @@ mod lookup;
 mod names;
 mod overlapped;
 mod ptr;
+mod request;
 mod sock;
 mod thread;
 mod wait;
@@ -206,8 +208,6 @@ guest_common::dll_entry!(dll_main);
 
 /// `SOCKET_ERROR`.
 pub(crate) const SOCKET_ERROR: i32 = -1;
-/// `INVALID_SOCKET`.
-pub(crate) const INVALID_SOCKET: u64 = !0;
 
 /// `MinwineSocket(h, operation, input, output, out_len, ret)`: the status.
 pub(crate) fn gate(h: u64, operation: u32, input: &[u8], output: u64, out_len: u32, ret: u64) -> u32 {

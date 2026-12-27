@@ -20,7 +20,7 @@ use nt_types::{Ptr, SPtr};
 use guest_common::field;
 use guest_common::handles::Table;
 use nt_types::abi::{Overlapped, WsaBuf, WsaMsg};
-use nt_types::socket::{self as ns, Addr, MAX_TRANSFER, family, kind, msg, op, ready};
+use nt_types::socket::{self as ns, Addr, MAX_TRANSFER, kind, msg, op, ready};
 use winsock::overlapped::{self as ov, STATUS_PENDING};
 
 use crate::error::*;
@@ -53,8 +53,8 @@ struct Op {
     error: u32,
     /// A send's destination.
     to: Option<Addr>,
-    /// Where a receive's sender goes: `lpFrom` (0: nowhere) and `lpFromlen`.
-    from: (u64, u64),
+    /// Where a receive's sender goes.
+    from: Option<crate::address::Room>,
     /// The sender the host gave, as an [`Addr`]'s bytes.
     sender: [u8; Addr::SIZE],
 }
@@ -141,7 +141,7 @@ fn attempt(o: &mut Op, dontwait: bool) -> Step {
         let waitall = dontwait && o.flags & msg::WAITALL != 0 && !o.datagram && o.flags & msg::PEEK == 0;
         loop {
             let want = len - o.done;
-            let addr_out = if o.from.0 == 0 { 0 } else { ptr::buf_addr_mut(&mut o.sender) };
+            let addr_out = if o.from.is_none() { 0 } else { ptr::buf_addr_mut(&mut o.sender) };
             let hdr = ns::RecvHeader { flags: o.flags | extra, len: want as u32, addr_out };
             let mut got = 0u32;
             let out = if want == 0 { 0 } else { ptr::buf_addr_mut(&mut o.data[o.done..]) };
@@ -205,11 +205,10 @@ fn scatter(o: &Op) {
     if !o.recv {
         return;
     }
-    if o.from.0 != 0
+    if let Some(room) = o.from
         && let Some(a) = Addr::decode(&o.sender)
-        && a.family != family::UNSPEC
     {
-        let _ = crate::sock::sockaddr_out(&a, o.from.0, o.from.1);
+        room.write(&a);
     }
     let mut lens: Vec<u32, ProcessHeap> = Vec::new_in(ProcessHeap::new());
     if lens.try_reserve_exact(o.bufs.len()).is_err() {
@@ -351,7 +350,7 @@ fn run(mut o: Op, count: u64, flags_out: u64) -> R<i32> {
 
 /// An operation on `s` over the `WSABUF`s at `bufs`.
 fn new_op(s: u64, recv: bool, flags: u32, bufs: u64, n: u32, ovl: u64, routine: u64) -> R<Op> {
-    let info = crate::sock::info(s)?;
+    let info = crate::sock::info(crate::handle::Socket::from_wide(s))?;
     let list = buffers(bufs, n)?;
     let total = ov::total(list.iter().map(|&(len, _)| len), n)?;
     let data = if recv {
@@ -379,7 +378,7 @@ fn new_op(s: u64, recv: bool, flags: u32, bufs: u64, n: u32, ovl: u64, routine: 
         thread: 0,
         error: 0,
         to: None,
-        from: (0, 0),
+        from: None,
         sender: [0; Addr::SIZE],
     })
 }
@@ -450,8 +449,11 @@ pub extern "system" fn WSARecvFrom(
         let f = ov::recv_flags(ptr::read_u32(flags) as i32)?;
         let mut o = new_op(s, true, f, nt_types::wide(bufs), n, ovl, nt_types::wide(routine))?;
         if from != 0 && o.datagram {
-            crate::sock::room_for(crate::sock::info(s)?.family, fromlen)?;
-            o.from = (from, fromlen);
+            o.from = crate::sock::sender_room(
+                crate::handle::Socket::from_wide(s),
+                GuestPtr::new(from),
+                GuestPtr::new(fromlen),
+            )?;
         }
         run(o, recvd, flags)
     }))
@@ -466,7 +468,7 @@ fn send_to(s: u64, bufs: u64, n: u32, sent: u64, f: u32, to: (u64, i32), ovl: u6
     }
     let mut o = new_op(s, false, f, bufs, n, ovl, routine)?;
     if to.0 != 0 && o.datagram {
-        o.to = Some(crate::sock::sockaddr_in(to.0, to.1)?);
+        o.to = Some(crate::address::read(GuestPtr::new(to.0), to.1)?);
     }
     run(o, sent, 0)
 }
@@ -514,7 +516,7 @@ pub extern "system" fn WSASendMsg(s: SPtr, message: Ptr, flags: u32, sent: Ptr, 
             return Err(WSAEFAULT);
         }
         let f = ov::message_flags(flags as i32)?;
-        crate::sock::info(s)?;
+        crate::sock::info(crate::handle::Socket::from_wide(s))?;
         if m.control.len != 0 {
             return Err(WSAEOPNOTSUPP);
         }
@@ -537,7 +539,7 @@ pub extern "system" fn WSAGetOverlappedResult(s: SPtr, ovl: Ptr, cb: Ptr, wait: 
         if ovl == 0 || cb == 0 || flags == 0 {
             return Err(WSAEFAULT);
         }
-        crate::sock::info(s)?;
+        crate::sock::info(crate::handle::Socket::from_wide(s))?;
         let o = GuestPtr::<Overlapped>::new(ovl);
         let status = || ptr::load_ptr(field!(o, Overlapped.internal).addr()) as u32;
         let mut st = status();

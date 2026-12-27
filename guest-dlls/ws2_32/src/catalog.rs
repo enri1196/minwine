@@ -218,7 +218,7 @@ pub extern "system" fn WSAUnadvertiseProvider(_provider: Ptr) -> i32 {
 pub extern "system" fn WSAGetQOSByName(s: SPtr, name: Ptr, qos: Ptr) -> i32 {
     let r = (|| {
         started()?;
-        sock::info(nt_types::wide_s(s))?;
+        sock::info(crate::handle::Socket::from_wide(nt_types::wide_s(s)))?;
         let name = nt_types::wide(name);
         if name == 0 {
             return Err(WSAEFAULT);

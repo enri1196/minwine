@@ -366,7 +366,7 @@ pub extern "system" fn GetAddrInfoExW(
     handle: Ptr,
 ) -> WsaError {
     let x = extra(name_space, [provider, hints, result, timeout, overlapped, routine, handle]);
-    resolver_result(addrinfo(pair(node, service, names::wide_string), &x, true))
+    resolver_result(addrinfo(pair(node, service, |at| names::wide_string(GuestPtr::new(at))), &x, true))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -383,7 +383,7 @@ pub extern "system" fn GetAddrInfoExA(
     handle: Ptr,
 ) -> WsaError {
     let x = extra(name_space, [provider, hints, result, timeout, overlapped, routine, handle]);
-    resolver_result(addrinfo(pair(node, service, names::c_string), &x, false))
+    resolver_result(addrinfo(pair(node, service, |at| names::c_string(GuestPtr::new(at))), &x, false))
 }
 
 fn extra(name_space: u32, a: [Ptr; 7]) -> Extra {
@@ -532,11 +532,11 @@ fn begin(query: u64, flags: u32, handle: u64, read: fn(u64) -> R<Bytes>) -> R<i3
 }
 
 pub extern "system" fn WSALookupServiceBeginW(query: Ptr, flags: u32, handle: Ptr) -> i32 {
-    int(begin(nt_types::wide(query), flags, nt_types::wide(handle), names::wide_string))
+    int(begin(nt_types::wide(query), flags, nt_types::wide(handle), |at| names::wide_string(GuestPtr::new(at))))
 }
 
 pub extern "system" fn WSALookupServiceBeginA(query: Ptr, flags: u32, handle: Ptr) -> i32 {
-    int(begin(nt_types::wide(query), flags, nt_types::wide(handle), names::c_string))
+    int(begin(nt_types::wide(query), flags, nt_types::wide(handle), |at| names::c_string(GuestPtr::new(at))))
 }
 
 /// `INT WSALookupServiceNext(HANDLE hLookup, DWORD dwControlFlags, LPDWORD

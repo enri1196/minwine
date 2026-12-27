@@ -48,6 +48,9 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn WaitForSingleObject(handle: (crate::handle::Handle), ms: u32) -> u32;
     // D1325: the time limit of the connect calls.
     fn GetTickCount64() -> u64;
+    fn GetCurrentThreadStackLimits(
+        low: (crate::ptr::GuestPtr<nt_types::Ptr>), high: (crate::ptr::GuestPtr<nt_types::Ptr>),
+    ) -> ();
     // D1203: user32's functions for the window messages, and the DLL kept
     // loaded while its threads run.
     fn LoadLibraryExW(
