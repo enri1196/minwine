@@ -37,7 +37,7 @@ impl Runtime for Vcr1 {
         imports::__std_terminate();
         fast_fail(FAST_FAIL_FATAL_APP_EXIT)
     }
-    fn abort() -> ! {
+    fn copy_failed() -> ! {
         imports::abort();
         fast_fail(FAST_FAIL_FATAL_APP_EXIT)
     }

@@ -79,7 +79,8 @@ enum Guards {
     /// An unwind action: a C++ exception terminates, a current exception by
     /// then. After any other the thread no longer counts the frame.
     Action = 1,
-    /// The copy constructor of a `catch (T t)`: any exception aborts.
+    /// The copy constructor of a `catch (T t)`: any exception ends the process
+    /// ([`Runtime::copy_failed`]).
     CatchObject,
     /// The destructor of a caught exception's object: a C++ exception
     /// terminates as out of an unwind action. On x86 it passes, and the call is
@@ -98,8 +99,10 @@ pub trait Runtime: 'static {
     fn block() -> GuestPtr<ThreadExceptionBlock>;
     /// `terminate()`.
     fn terminate() -> !;
-    /// `abort()`.
-    fn abort() -> !;
+    /// End the process after an exception out of the copy constructor of a
+    /// `catch (T t)`: `abort()`, `terminate()` in msvcrt (native runs C2 and C3,
+    /// D1462).
+    fn copy_failed() -> !;
     /// A `throw;` with nothing to throw again goes on to the next frame, unhandled in
     /// the end, instead of to `terminate` (msvcrt; native run 52106714478, D1418).
     const EMPTY_THROW_PASSES: bool = false;

@@ -165,7 +165,7 @@ extern "C" fn guard_handler<R: Runtime>(
     } else if guards == Guards::CatchObject as u32 {
         // The constructor's own frames end first.
         R::rtl_unwind(registration, record);
-        R::abort();
+        R::copy_failed();
     } else if raised.code() == cxxeh::CXX_CODE {
         ThreadState::of::<R>().terminate_for::<R>(raised, context);
     }

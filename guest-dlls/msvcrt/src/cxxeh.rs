@@ -32,11 +32,13 @@ impl Runtime for Vcrt {
     fn block() -> GuestPtr<ThreadExceptionBlock> {
         block()
     }
+    /// No exception is uncaught any longer then (native run C3, D1462).
     fn terminate() -> ! {
+        field!(block(), ThreadExceptionBlock.unwinding).write(0);
         terminate()
     }
-    fn abort() -> ! {
-        crate::utility::abort()
+    fn copy_failed() -> ! {
+        Vcrt::terminate()
     }
     const EMPTY_THROW_PASSES: bool = true;
     fn se_translator() -> FnPtr<vcruntime_eh::SeTranslator> {

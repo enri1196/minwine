@@ -82,7 +82,7 @@ impl Runtime for Vcr {
     fn terminate() -> ! {
         terminate()
     }
-    fn abort() -> ! {
+    fn copy_failed() -> ! {
         imports::abort();
         fast_fail(FAST_FAIL_FATAL_APP_EXIT)
     }

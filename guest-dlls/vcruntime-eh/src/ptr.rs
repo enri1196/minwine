@@ -61,7 +61,7 @@ ___CxxFrameHandler3:
     // minwine_vcr_guarded_call(f, a, b, c, guards): f(a, b, c). The frame is
     // a `GuardFrame`, which keeps `guards`: what its handler does with an
     // exception that leaves f (D165, D1460, D1462). It may unwind to
-    // minwine_vcr_guard_abort.
+    // minwine_vcr_copy_failed.
     .globl minwine_vcr_guarded_call
     .def minwine_vcr_guarded_call; .scl 2; .type 32; .endef
     .p2align 4
@@ -81,9 +81,9 @@ minwine_vcr_guarded_call:
     nop
     add rsp, {guard_frame}
     ret
-    .globl minwine_vcr_guard_abort
-minwine_vcr_guard_abort:
-    call {abort}
+    .globl minwine_vcr_copy_failed
+minwine_vcr_copy_failed:
+    call {copy_failed}
     int3
     .seh_endproc
 
@@ -121,7 +121,7 @@ minwine_vcr_catch:
             guard = sym $crate::eh::guard_handler::<$rt>,
             guard_frame = const ::core::mem::size_of::<$crate::eh::GuardFrame>(),
             guards = const ::core::mem::offset_of!($crate::eh::GuardFrame, guards),
-            abort = sym <$rt as $crate::Runtime>::abort,
+            copy_failed = sym <$rt as $crate::Runtime>::copy_failed,
             unwound = sym $crate::eh::catch_unwind_handler::<$rt>,
             enter = sym $crate::eh::catch_enter::<$rt>,
             leave = sym $crate::eh::catch_leave::<$rt>,
@@ -135,7 +135,7 @@ minwine_vcr_catch:
 #[cfg(all(windows, target_arch = "x86_64"))]
 unsafe extern "system" {
     fn minwine_vcr_guarded_call(f: GuestPtr<Code>, a: u64, b: u64, c: u64, guards: Guards);
-    fn minwine_vcr_guard_abort();
+    fn minwine_vcr_copy_failed();
     fn minwine_vcr_catch(record: GuestPtr<ExceptionRecord>) -> GuestPtr<Code>;
 }
 
@@ -159,13 +159,13 @@ pub(crate) fn guarded_call(f: GuestPtr<Code>, args: [u64; 3], guards: Guards) {
     }
 }
 
-/// Where a guarded call goes on when its handler ends the process: in its
-/// frame, at a call of `abort`.
+/// Where the guarded call of a copy constructor goes on when an exception left
+/// it: in its frame, at a call of [`Runtime::copy_failed`](crate::Runtime).
 #[cfg(not(target_arch = "x86"))]
-pub(crate) fn guard_abort() -> GuestPtr<Code> {
+pub(crate) fn copy_failed() -> GuestPtr<Code> {
     #[cfg(windows)]
     {
-        GuestPtr::new(minwine_vcr_guard_abort as unsafe extern "system" fn() as usize as u64)
+        GuestPtr::new(minwine_vcr_copy_failed as unsafe extern "system" fn() as usize as u64)
     }
     #[cfg(not(windows))]
     {

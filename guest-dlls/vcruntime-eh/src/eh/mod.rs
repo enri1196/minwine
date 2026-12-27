@@ -103,7 +103,7 @@ pub extern "system" fn guard_handler<R: Runtime>(
         }
     } else if guards == Guards::CatchObject as u32 {
         // The constructor's own frames end first.
-        R::rtl_unwind_ex(d.frame, crate::ptr::guard_abort(), record, 0, d.walk_context(), d.history());
+        R::rtl_unwind_ex(d.frame, crate::ptr::copy_failed(), record, 0, d.walk_context(), d.history());
     } else if d.exception.code() == cxxeh::CXX_CODE {
         ThreadState::of::<R>().terminate_for::<R>(d.exception, context);
     }
