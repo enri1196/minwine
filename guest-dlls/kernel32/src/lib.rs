@@ -27,6 +27,7 @@ pub mod calendar;
 pub mod comm;
 pub mod computername;
 pub mod debug;
+mod error;
 pub mod filenames;
 mod imports;
 #[cfg(target_arch = "x86")]
@@ -37,19 +38,27 @@ pub mod lz;
 pub mod mailslot;
 pub mod nls_a;
 mod nt;
+mod owned;
 pub mod procinfo;
 pub mod profile;
 pub mod program;
+mod ptr;
 pub mod resupdate;
+mod slots;
+mod text;
 pub mod toolhelp;
 pub mod uilang;
 pub mod volumes;
 
-use guest_common::ptr;
-use nt_types::abi::IoStatusBlock;
-use nt_types::{Ptr, SPtr};
+use nt_types::NtStatus;
+use nt_types::abi::{NumaNodeRelationship, SecurityAttributes};
 
-use crate::imports::HeapBlock;
+use guest_common::{handle, win32};
+
+use crate::error::*;
+use crate::handle::{FileHandle, Handle};
+use crate::ptr::{GuestPtr, GuestSlice};
+use crate::text::{Text, ptr_of, touch_struct};
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -71,153 +80,96 @@ guest_common::dll_entry!();
 // Every allocation names its allocator (D682 item 3).
 guest_common::explicit_allocators_only!();
 
-/// `TIMER_ALL_ACCESS`, `CREATE_WAITABLE_TIMER_MANUAL_RESET`.
-const TIMER_ALL_ACCESS: u32 = 0x001F_0003;
-const MANUAL_RESET: u32 = 1;
-const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
-const ERROR_INVALID_PARAMETER: u32 = 87;
-
-/// A name in the ANSI code page as a new NUL-terminated UTF-16 string in
-/// the process heap (`None` for a NULL name), as kernelbase's `*A`
-/// named-object functions convert theirs (D314); `Err` when out of memory.
-fn wide(name: u64) -> Result<Option<HeapBlock>, ()> {
-    if name == 0 {
-        return Ok(None);
-    }
-    let n = ptr::strlen(name) as i32 + 1;
-    let units = imports::MultiByteToWideChar(0, 0, name, n, 0, 0).max(1);
-    let w = HeapBlock::new(2 * units as u64).ok_or(())?;
-    imports::MultiByteToWideChar(0, 0, name, n, w.addr(), units);
-    Ok(Some(w))
-}
-
-fn with_wide(name: u64, f: impl FnOnce(u64) -> u64) -> u64 {
-    match wide(name) {
-        Ok(w) => f(w.as_ref().map_or(0, HeapBlock::addr)),
-        Err(()) => {
-            imports::SetLastError(ERROR_NOT_ENOUGH_MEMORY);
-            0
-        }
-    }
-}
-
 /// `HANDLE CreateWaitableTimerExA(LPSECURITY_ATTRIBUTES lpTimerAttributes,
 /// LPCSTR lpTimerName, DWORD dwFlags, DWORD dwDesiredAccess)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateWaitableTimerExA(sa: Ptr, name: Ptr, flags: u32, access: u32) -> u64 {
-    let sa = nt_types::wide(sa);
-    let name = nt_types::wide(name);
-    with_wide(name, |w| imports::CreateWaitableTimerExW(sa, w, flags, access))
+pub extern "system" fn CreateWaitableTimerExA(
+    sa: GuestPtr<SecurityAttributes>,
+    name: GuestPtr<u8>,
+    flags: u32,
+    access: u32,
+) -> Handle {
+    touch_struct(sa);
+    or_null(Text::optional(name).map(|name| imports::CreateWaitableTimerExW(sa, ptr_of(&name), flags, access)))
 }
 
 /// `HANDLE CreateWaitableTimerA(LPSECURITY_ATTRIBUTES lpTimerAttributes,
 /// BOOL bManualReset, LPCSTR lpTimerName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateWaitableTimerA(sa: Ptr, manual: u32, name: Ptr) -> u64 {
-    let sa = nt_types::wide(sa);
-    let name = nt_types::wide(name);
-    CreateWaitableTimerExA(
-        nt_types::narrow(sa),
-        nt_types::narrow(name),
-        if manual != 0 { MANUAL_RESET } else { 0 },
-        TIMER_ALL_ACCESS,
-    )
+pub extern "system" fn CreateWaitableTimerA(
+    sa: GuestPtr<SecurityAttributes>,
+    manual: u32,
+    name: GuestPtr<u8>,
+) -> Handle {
+    const TIMER_ALL_ACCESS: u32 = 0x001F_0003;
+    /// `CREATE_WAITABLE_TIMER_MANUAL_RESET`.
+    const MANUAL_RESET: u32 = 1;
+    CreateWaitableTimerExA(sa, name, if manual != 0 { MANUAL_RESET } else { 0 }, TIMER_ALL_ACCESS)
 }
 
 /// `HANDLE OpenWaitableTimerA(DWORD dwDesiredAccess, BOOL bInheritHandle,
 /// LPCSTR lpTimerName)`: a NULL name is ERROR_INVALID_PARAMETER (run r1
 /// ansi-open-null-name).
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenWaitableTimerA(access: u32, inherit: u32, name: Ptr) -> u64 {
-    let name = nt_types::wide(name);
-    if name == 0 {
-        imports::SetLastError(ERROR_INVALID_PARAMETER);
-        return 0;
-    }
-    with_wide(name, |w| imports::OpenWaitableTimerW(access, inherit, w))
+pub extern "system" fn OpenWaitableTimerA(access: u32, inherit: u32, name: GuestPtr<u8>) -> Handle {
+    let name = given(name).and_then(Text::new);
+    or_null(name.map(|name| imports::OpenWaitableTimerW(access, inherit, name.ptr())))
 }
 
 // ------------------------------------------------------------ named-pipe ids (D347)
 
-/// `FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE` and minwine's private server
-/// attribute request (`docs/abi.md`).
-const FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE: u32 = 0x0011_0030;
-const FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE: u32 = 0x0011_2000;
-
-/// One attribute (`name` with its NUL) of pipe `h` into the 4 bytes at
-/// `out` (`out_len` 0 for a NULL output, which is ERROR_INSUFFICIENT_BUFFER,
-/// npipe-id probe run r2 client-pid-null-out); TRUE or FALSE with the error.
-fn attribute(h: u64, code: u32, name: &[u8], out: u64, out_len: u32) -> u32 {
-    let mut iosb = IoStatusBlock::default();
-    let s = imports::NtFsControlFile(
-        h,
-        0,
-        0,
-        0,
-        ptr::addr_of(&mut iosb),
-        code,
-        name.as_ptr() as u64,
-        name.len() as u32,
-        out,
-        out_len,
-    );
-    if s != 0 {
-        imports::SetLastError(imports::RtlNtStatusToDosError(s));
-        return 0;
-    }
-    1
+/// Who is at an end of a pipe: `FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE` for the
+/// client and minwine's private request for the server (`docs/abi.md`).
+#[derive(Clone, Copy)]
+#[repr(u32)]
+enum End {
+    Client = 0x0011_0030,
+    Server = 0x0011_2000,
 }
 
-/// A process id: straight into the caller's ULONG.
-fn pid(h: u64, code: u32, name: &[u8], out: u64) -> u32 {
-    attribute(h, code, name, out, if out == 0 { 0 } else { 4 })
+/// One attribute (`name` with its NUL) of `pipe` into the ULONG at `out`; NULL is
+/// ERROR_INSUFFICIENT_BUFFER (npipe-id probe run r2 client-pid-null-out).
+fn attribute(pipe: FileHandle, end: End, name: &[u8], out: GuestPtr<u32>) -> R<()> {
+    let name = GuestSlice::new(ptr::start_of(name), name.len());
+    let out = GuestSlice::new(out.cast(), if out.is_null() { 0 } else { size_of::<u32>() });
+    match nt::control(pipe, end as u32, name, out) {
+        NtStatus::SUCCESS => Ok(()),
+        status => Err(imports::RtlNtStatusToDosError(status)),
+    }
 }
 
 /// A session id: through a local, then written (a NULL output faults, run
 /// r2 client-session-null-out).
-fn session(h: u64, code: u32, name: &[u8], out: u64) -> u32 {
-    let mut v = 0u32;
-    if attribute(h, code, name, ptr::addr_of(&mut v), 4) == 0 {
-        return 0;
-    }
-    ptr::write_u32(out, v);
-    1
+fn session(pipe: FileHandle, end: End, name: &[u8], out: GuestPtr<u32>) -> R<()> {
+    let mut id = 0;
+    attribute(pipe, end, name, GuestPtr::of(&mut id))?;
+    out.write(id);
+    Ok(())
 }
 
 /// `BOOL GetNamedPipeClientProcessId(HANDLE Pipe, PULONG ClientProcessId)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNamedPipeClientProcessId(h: SPtr, out: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let out = nt_types::wide(out);
-    pid(h, FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE, b"ClientProcessId\0", out)
+pub extern "system" fn GetNamedPipeClientProcessId(pipe: FileHandle, out: GuestPtr<u32>) -> u32 {
+    boolean(attribute(pipe, End::Client, b"ClientProcessId\0", out))
 }
 
 /// `BOOL GetNamedPipeClientSessionId(HANDLE Pipe, PULONG ClientSessionId)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNamedPipeClientSessionId(h: SPtr, out: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let out = nt_types::wide(out);
-    session(h, FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE, b"ClientSessionId\0", out)
+pub extern "system" fn GetNamedPipeClientSessionId(pipe: FileHandle, out: GuestPtr<u32>) -> u32 {
+    boolean(session(pipe, End::Client, b"ClientSessionId\0", out))
 }
 
 /// `BOOL GetNamedPipeServerProcessId(HANDLE Pipe, PULONG ServerProcessId)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNamedPipeServerProcessId(h: SPtr, out: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let out = nt_types::wide(out);
-    pid(h, FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE, b"ServerProcessId\0", out)
+pub extern "system" fn GetNamedPipeServerProcessId(pipe: FileHandle, out: GuestPtr<u32>) -> u32 {
+    boolean(attribute(pipe, End::Server, b"ServerProcessId\0", out))
 }
 
 /// `BOOL GetNamedPipeServerSessionId(HANDLE Pipe, PULONG ServerSessionId)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNamedPipeServerSessionId(h: SPtr, out: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let out = nt_types::wide(out);
-    session(h, FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE, b"ServerSessionId\0", out)
+pub extern "system" fn GetNamedPipeServerSessionId(pipe: FileHandle, out: GuestPtr<u32>) -> u32 {
+    boolean(session(pipe, End::Server, b"ServerSessionId\0", out))
 }
-
-/// `PROCESS_QUERY_LIMITED_INFORMATION`.
-const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 
 /// `BOOL ProcessIdToSessionId(DWORD dwProcessId, DWORD *pSessionId)` (D764):
 /// the session of a process that exists and that the caller may open
@@ -227,19 +179,13 @@ const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 /// fails with `OpenProcess`'s error; a NULL pointer is
 /// `ERROR_INVALID_PARAMETER` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn ProcessIdToSessionId(pid: u32, out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    if out == 0 {
-        imports::SetLastError(ERROR_INVALID_PARAMETER);
-        return 0;
-    }
-    let h = imports::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-    if h == 0 {
-        return 0;
-    }
-    imports::CloseHandle(h);
-    ptr::write_u32(out, nt_types::sync::SESSION_ID);
-    1
+pub extern "system" fn ProcessIdToSessionId(pid: u32, out: GuestPtr<u32>) -> u32 {
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    boolean(given(out).and_then(|out| {
+        drop(owned::Owned::new(imports::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid))?);
+        out.write(nt_types::sync::SESSION_ID);
+        Ok(())
+    }))
 }
 
 /// `BOOL SetProcessAffinityMask(HANDLE hProcess, DWORD_PTR
@@ -249,18 +195,11 @@ pub extern "system" fn ProcessIdToSessionId(pid: u32, out: Ptr) -> u32 {
 /// process affinity: the call succeeds and threads keep every processor,
 /// as `SetThreadAffinityMask`'s mask is recorded and not applied (partial).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessAffinityMask(h: SPtr, mask: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let mask = nt_types::wide(mask);
-    let (mut process, mut system) = (0u64, 0u64);
-    if imports::GetProcessAffinityMask(h, ptr::addr_of(&mut process), ptr::addr_of(&mut system)) == 0 {
-        return 0;
-    }
-    if mask == 0 || mask & !system != 0 {
-        imports::SetLastError(ERROR_INVALID_PARAMETER);
-        return 0;
-    }
-    1
+pub extern "system" fn SetProcessAffinityMask(process: Handle, mask: usize) -> u32 {
+    let (mut own, mut system) = (0usize, 0usize);
+    let asked = imports::GetProcessAffinityMask(process, GuestPtr::of(&mut own), GuestPtr::of(&mut system));
+    let allowed = mask != 0 && mask & !system == 0;
+    boolean(done(asked).and(if allowed { Ok(()) } else { Err(Win32::INVALID_PARAMETER) }))
 }
 
 /// `BOOL ReplaceFileA(LPCSTR lpReplacedFileName, LPCSTR
@@ -271,24 +210,19 @@ pub extern "system" fn SetProcessAffinityMask(h: SPtr, mask: Ptr) -> u32 {
 /// answers.
 #[unsafe(no_mangle)]
 pub extern "system" fn ReplaceFileA(
-    replaced: Ptr,
-    replacement: Ptr,
-    backup: Ptr,
+    replaced: GuestPtr<u8>,
+    replacement: GuestPtr<u8>,
+    backup: GuestPtr<u8>,
     flags: u32,
-    exclude: Ptr,
-    reserved: Ptr,
+    exclude: GuestPtr<u8>,
+    reserved: GuestPtr<u8>,
 ) -> u32 {
-    let replaced = nt_types::wide(replaced);
-    let replacement = nt_types::wide(replacement);
-    let backup = nt_types::wide(backup);
-    let exclude = nt_types::wide(exclude);
-    let reserved = nt_types::wide(reserved);
-    let (Ok(a), Ok(b), Ok(c)) = (wide(replaced), wide(replacement), wide(backup)) else {
-        imports::SetLastError(ERROR_NOT_ENOUGH_MEMORY);
-        return 0;
+    touch!(replaced, replacement, backup);
+    let replace = || {
+        let (to, from, backup) = (Text::optional(replaced)?, Text::optional(replacement)?, Text::optional(backup)?);
+        done(imports::ReplaceFileW(ptr_of(&to), ptr_of(&from), ptr_of(&backup), flags, exclude, reserved))
     };
-    let p = |w: &Option<HeapBlock>| w.as_ref().map_or(0, HeapBlock::addr);
-    imports::ReplaceFileW(p(&a), p(&b), p(&c), flags, exclude, reserved)
+    boolean(replace())
 }
 
 /// `BOOL GetNumaNodeProcessorMask(UCHAR Node, PULONGLONG ProcessorMask)`
@@ -300,35 +234,27 @@ pub extern "system" fn ReplaceFileA(
 /// node above the highest is `ERROR_INVALID_PARAMETER`, as is a NULL mask
 /// (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNumaNodeProcessorMask(node: u8, mask: Ptr) -> u32 {
-    let mask = nt_types::wide(mask);
-    use nt_types::abi::NumaNodeRelationship;
+pub extern "system" fn GetNumaNodeProcessorMask(node: u8, mask: GuestPtr<u64>) -> u32 {
+    boolean(given(mask).and_then(|mask| {
+        mask.write(node_mask(node.into())?);
+        Ok(())
+    }))
+}
+
+fn node_mask(node: u32) -> R<u64> {
     /// `RelationNumaNode`.
     const RELATION_NUMA_NODE: u32 = 1;
-    if mask == 0 {
-        imports::SetLastError(ERROR_INVALID_PARAMETER);
-        return 0;
-    }
     let mut nodes = [NumaNodeRelationship::default(); 64];
-    let mut length = core::mem::size_of_val(&nodes) as u32;
-    if imports::GetLogicalProcessorInformationEx(
-        RELATION_NUMA_NODE,
-        ptr::addr_of(&mut nodes),
-        ptr::addr_of(&mut length),
-    ) == 0
-    {
-        return 0;
-    }
-    let n = (length as usize / core::mem::size_of::<NumaNodeRelationship>()).min(nodes.len());
+    let mut length = size_of_val(&nodes) as u32;
+    let to = ptr::start_of_mut(&mut nodes).cast();
+    done(imports::GetLogicalProcessorInformationEx(RELATION_NUMA_NODE, to, GuestPtr::of(&mut length)))?;
+    let n = (length as usize / size_of::<NumaNodeRelationship>()).min(nodes.len());
     let nodes = &nodes[..n];
-    let highest = nodes.iter().map(|r| r.node_number).max().unwrap_or(0);
-    if u32::from(node) > highest {
-        imports::SetLastError(ERROR_INVALID_PARAMETER);
-        return 0;
+    if node > nodes.iter().map(|r| r.node_number).max().unwrap_or(0) {
+        return Err(Win32::INVALID_PARAMETER);
     }
-    let m = nodes.iter().find(|r| r.node_number == u32::from(node) && r.group == 0).map_or(0, |r| r.mask);
-    guest_common::ptr::GuestPtr::<u64>::new(mask).write(nt_types::wide(m));
-    1
+    let of = nodes.iter().find(|r| r.node_number == node && r.group == 0);
+    Ok(of.map_or(0, |r| nt_types::wide(r.mask)))
 }
 
 /// `BOOL GetNumaProcessorNode(UCHAR Processor, PUCHAR NodeNumber)` (D832),
@@ -337,14 +263,13 @@ pub extern "system" fn GetNumaNodeProcessorMask(node: u8, mask: Ptr) -> u32 {
 /// a processor past the last is `ERROR_INVALID_PARAMETER` with the node
 /// 0xFF; a NULL node faults.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNumaProcessorNode(processor: u8, node: Ptr) -> u32 {
-    let node = nt_types::wide(node);
+pub extern "system" fn GetNumaProcessorNode(processor: u8, node: GuestPtr<u8>) -> u32 {
     // PROCESSOR_NUMBER: Group 0, Number, Reserved 0.
     let mut number = u32::from(processor) << 16;
-    let mut ex = 0u16;
-    let ok = imports::GetNumaProcessorNodeEx(ptr::addr_of(&mut number), ptr::addr_of(&mut ex));
-    guest_common::ptr::GuestPtr::<u8>::new(node).write(if ok != 0 { ex as u8 } else { 0xFF });
-    ok
+    let mut of = 0u16;
+    let found = imports::GetNumaProcessorNodeEx(GuestPtr::of(&mut number), GuestPtr::of(&mut of));
+    node.write(if found != 0 { of as u8 } else { 0xFF });
+    found
 }
 
 /// `DWORD GetMaximumProcessorCount(WORD GroupNumber)` (D909), kernel32's

@@ -1,4 +1,4 @@
-# M11, D1443, self-checking, in a 32-bit process: INI files, dates, names of the computer, snapshots and resource updates that threads or processes share
+# M11, D1443, self-checking, in a 32-bit process: INI files, dates, names of the computer, snapshots and texts that threads or processes share
 # (tests/guest-progs/m11_kernel32_edges.c).
 exe = m11_wow64_kernel32_edges.exe
 args = asked

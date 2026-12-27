@@ -9,178 +9,109 @@
 //! The caller's string is copied here first, at most 256 units (one more
 //! than the longest name, so a longer one is refused by the host); a bad
 //! pointer faults in the caller's thread. A name is copied out here too.
-//! An ATOM argument is the low 16 bits of its register (Win64: the upper
-//! bits of a small argument are undefined). The ANSI forms convert through the ANSI code page, which is single-byte
+//! The ANSI forms convert through the ANSI code page, which is single-byte
 //! in minwine (D48), so a byte is a unit.
 
-use guest_common::ptr::{self, GuestPtr};
 use nt_types::window::{self as op, atom as sel};
 use nt_types::{NtStatus, RawCall, Sysno};
 
-use crate::imports;
-use nt_types::Ptr;
+use crate::error::*;
+use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::text::Char;
 
-/// `ERROR_INSUFFICIENT_BUFFER`: `GetAtomName` with a size of 0 (inferred).
-const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 /// `ERROR_NOACCESS`: the bridge itself failed.
-const ERROR_NOACCESS: u32 = 998;
+const NOACCESS: Win32 = Win32(998);
 
-/// One atom operation: the value, or the Win32 error.
-fn call(args: [u64; 4]) -> Result<u64, u32> {
-    let mut request = op::WindowCall { args: [args[0], args[1], args[2], args[3], 0, 0, 0, 0, 0, 0, 0, 0] };
-    let mut result = op::WindowResult::default();
-    let status = ptr::gate_call(&RawCall::new(
-        Sysno::MinwineWindow,
-        &[u64::from(op::ATOM), ptr::addr_of(&mut request), ptr::addr_of(&mut result)],
-    ));
-    if status != NtStatus::SUCCESS {
-        return Err(ERROR_NOACCESS);
-    }
-    match result.error {
-        0 => Ok(result.value),
-        e => Err(e),
+/// An `ATOM` in a register: its low 16 bits count, and the upper ones of an
+/// argument are undefined (Win64).
+#[derive(Clone, Copy, Debug)]
+#[repr(transparent)]
+pub struct Atom(u32);
+
+impl Atom {
+    const NONE: Atom = Atom(0);
+
+    fn number(self) -> u16 {
+        self.0 as u16
     }
 }
 
-/// The value as an ATOM, or 0 with the error.
-fn atom_or_zero(r: Result<u64, u32>) -> u32 {
-    match r {
-        Ok(a) => a as u32,
-        Err(e) => {
-            imports::SetLastError(e);
-            0
+/// The atom, or 0 with the error.
+fn or_none(r: R<Atom>) -> Atom {
+    or(r, Atom::NONE)
+}
+
+/// One of the process's two tables.
+#[derive(Clone, Copy, Debug)]
+#[repr(u64)]
+enum Table {
+    Local = sel::LOCAL,
+    Global = sel::GLOBAL,
+}
+
+impl Table {
+    /// One operation: the value.
+    fn call(self, selector: u64, what: u64, more: u64) -> R<u64> {
+        let args = [selector, self as u64, what, more, 0, 0, 0, 0, 0, 0, 0, 0];
+        let (mut request, mut result) = (op::WindowCall { args }, op::WindowResult::default());
+        let status = ptr::gate_call(&RawCall::new(
+            Sysno::MinwineWindow,
+            &[u64::from(op::ATOM), GuestPtr::of(&mut request).addr(), GuestPtr::of(&mut result).addr()],
+        ));
+        if status != NtStatus::SUCCESS {
+            return Err(NOACCESS);
         }
+        Win32(result.error).ok().map(|()| result.value)
     }
-}
 
-/// A name argument's copy: at most `NAME_UNITS` units, read until the NUL.
-struct Text {
-    units: [u16; sel::NAME_UNITS],
-    len: usize,
-}
-
-impl Text {
-    fn wide(p: u64) -> Text {
-        let mut t = Text { units: [0; sel::NAME_UNITS], len: 0 };
-        let g = GuestPtr::<u16>::new(p);
-        while t.len < sel::NAME_UNITS {
-            let c = g.add(t.len).read();
-            if c == 0 {
-                break;
-            }
-            t.units[t.len] = c;
-            t.len += 1;
+    /// `ADD` or `FIND` of a name argument: an atom (`MAKEINTATOM`, at most
+    /// 0xFFFF) or a string.
+    fn named<T: Char + PartialEq>(self, selector: u64, name: GuestPtr<T>) -> R<Atom> {
+        if name.addr() <= 0xFFFF {
+            return self.call(selector, name.addr(), 0).map(|atom| Atom(atom as u32));
         }
-        t
-    }
-
-    fn ansi(p: u64) -> Text {
-        let mut bytes = [0u8; sel::NAME_UNITS];
-        let g = GuestPtr::<u8>::new(p);
+        let mut own = [T::default(); sel::NAME_UNITS];
         let mut n = 0;
-        while n < sel::NAME_UNITS {
-            let c = g.add(n).read();
-            if c == 0 {
+        for unit in &mut own {
+            *unit = name.add(n).read();
+            if *unit == T::default() {
                 break;
             }
-            bytes[n] = c;
             n += 1;
         }
-        let mut t = Text { units: [0; sel::NAME_UNITS], len: 0 };
-        if n != 0 {
-            let got = imports::MultiByteToWideChar(
-                0,
-                0,
-                bytes.as_ptr() as u64,
-                n as i32,
-                t.units.as_mut_ptr() as u64,
-                sel::NAME_UNITS as i32,
-            );
-            t.len = got.max(0) as usize;
-        }
-        t
+        let units = T::read(GuestSlice::new(ptr::start_of(&own), n))?;
+        self.call(selector, ptr::start_of(&units).addr(), units.len() as u64).map(|atom| Atom(atom as u32))
     }
-}
 
-/// ADD or FIND of a name argument: an atom (`MAKEINTATOM`, at most 0xFFFF)
-/// or a string read by `read`.
-fn named(selector: u64, table: u64, name: u64, read: fn(u64) -> Text) -> u32 {
-    if name <= 0xFFFF {
-        return atom_or_zero(call([selector, table, name, 0]));
+    fn add<T: Char + PartialEq>(self, name: GuestPtr<T>) -> Atom {
+        or_none(self.named(sel::ADD, name))
     }
-    let t = read(name);
-    atom_or_zero(call([selector, table, t.units.as_ptr() as u64, t.len as u64]))
-}
 
-/// DeleteAtom: 0, or the atom with the error.
-fn delete(table: u64, atom: u16) -> u32 {
-    match call([sel::DELETE, table, u64::from(atom), 0]) {
-        Ok(_) => 0,
-        Err(e) => {
-            imports::SetLastError(e);
-            u32::from(atom)
-        }
+    fn find<T: Char + PartialEq>(self, name: GuestPtr<T>) -> Atom {
+        or_none(self.named(sel::FIND, name))
     }
-}
 
-/// The name of `atom` into the local `buf`: its length in units.
-fn name_of(table: u64, atom: u16, buf: &mut [u16; sel::NAME_UNITS]) -> Result<usize, u32> {
-    call([sel::NAME, table, u64::from(atom), buf.as_mut_ptr() as u64]).map(|n| (n as usize).min(sel::NAME_UNITS - 1))
-}
-
-/// GetAtomNameW: the name copied with a NUL, at most `size - 1` units.
-fn name_w(table: u64, atom: u16, out: u64, size: i32) -> u32 {
-    let mut buf = [0u16; sel::NAME_UNITS];
-    let n = match name_of(table, atom, &mut buf) {
-        Ok(n) => n,
-        Err(e) => {
-            imports::SetLastError(e);
-            return 0;
-        }
-    };
-    let p = GuestPtr::<u16>::new(out);
-    match rtl::atom::copy_name(&buf[..n], size.max(0) as usize, |i, c| p.add(i).write(c)) {
-        Some(k) => k as u32,
-        None => {
-            imports::SetLastError(ERROR_INSUFFICIENT_BUFFER);
-            0
-        }
+    /// 0, or the atom with the error.
+    fn delete(self, atom: Atom) -> Atom {
+        let atom = Atom(atom.number().into());
+        or(self.call(sel::DELETE, atom.0.into(), 0).map(|_| Atom::NONE), atom)
     }
-}
 
-/// GetAtomNameA: the name in the ANSI code page, counted in bytes.
-fn name_a(table: u64, atom: u16, out: u64, size: i32) -> u32 {
-    let mut buf = [0u16; sel::NAME_UNITS];
-    let n = match name_of(table, atom, &mut buf) {
-        Ok(n) => n,
-        Err(e) => {
-            imports::SetLastError(e);
-            return 0;
-        }
-    };
-    let mut bytes = [0u8; 2 * sel::NAME_UNITS];
-    let m = if n == 0 {
-        0
-    } else {
-        imports::WideCharToMultiByte(
-            0,
-            0,
-            buf.as_ptr() as u64,
-            n as i32,
-            bytes.as_mut_ptr() as u64,
-            bytes.len() as i32,
-            0,
-            0,
-        )
-        .max(0) as usize
-    };
-    let p = GuestPtr::<u8>::new(out);
-    match rtl::atom::copy_name(&bytes[..m], size.max(0) as usize, |i, c| p.add(i).write(c)) {
-        Some(k) => k as u32,
-        None => {
-            imports::SetLastError(ERROR_INSUFFICIENT_BUFFER);
-            0
-        }
+    /// The name of `atom` copied to `out` with a NUL, at most `size - 1`
+    /// characters: how many.
+    fn name<T: Char + From<u8>>(self, atom: Atom, out: GuestPtr<T>, size: i32) -> R<u32> {
+        let mut units = [0; sel::NAME_UNITS];
+        let n = self.call(sel::NAME, atom.number().into(), ptr::start_of_mut(&mut units).addr())?;
+        // On the stack: nothing is held if `out` is bad.
+        let mut name = [T::default(); 2 * sel::NAME_UNITS];
+        let n = {
+            let converted = T::of(&units[..(n as usize).min(sel::NAME_UNITS - 1)])?;
+            name[..converted.len()].copy_from_slice(&converted);
+            converted.len()
+        };
+        let copied = rtl::atom::copy_name(&name[..n], size.max(0) as usize, |i, c| out.add(i).write(c));
+        // A size of 0 (the error is inferred).
+        copied.map(|n| n as u32).ok_or(Win32::INSUFFICIENT_BUFFER)
     }
 }
 
@@ -196,119 +127,99 @@ pub extern "system" fn InitAtomTable(_size: u32) -> u32 {
 
 /// `ATOM GlobalAddAtomW(LPCWSTR lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalAddAtomW(name: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    named(sel::ADD, sel::GLOBAL, name, Text::wide)
+pub extern "system" fn GlobalAddAtomW(name: GuestPtr<u16>) -> Atom {
+    Table::Global.add(name)
 }
 
 /// `ATOM GlobalAddAtomA(LPCSTR lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalAddAtomA(name: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    named(sel::ADD, sel::GLOBAL, name, Text::ansi)
+pub extern "system" fn GlobalAddAtomA(name: GuestPtr<u8>) -> Atom {
+    Table::Global.add(name)
 }
 
 /// `ATOM GlobalAddAtomExW(LPCWSTR lpString, DWORD Flags)`: Learn names no
 /// flag, so any is ignored (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalAddAtomExW(name: Ptr, _flags: u32) -> u32 {
-    let name = nt_types::wide(name);
-    GlobalAddAtomW(nt_types::narrow(name))
+pub extern "system" fn GlobalAddAtomExW(name: GuestPtr<u16>, _flags: u32) -> Atom {
+    Table::Global.add(name)
 }
 
 /// `ATOM GlobalAddAtomExA(LPCSTR lpString, DWORD Flags)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalAddAtomExA(name: Ptr, _flags: u32) -> u32 {
-    let name = nt_types::wide(name);
-    GlobalAddAtomA(nt_types::narrow(name))
+pub extern "system" fn GlobalAddAtomExA(name: GuestPtr<u8>, _flags: u32) -> Atom {
+    Table::Global.add(name)
 }
 
 /// `ATOM GlobalFindAtomW(LPCWSTR lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalFindAtomW(name: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    named(sel::FIND, sel::GLOBAL, name, Text::wide)
+pub extern "system" fn GlobalFindAtomW(name: GuestPtr<u16>) -> Atom {
+    Table::Global.find(name)
 }
 
 /// `ATOM GlobalFindAtomA(LPCSTR lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalFindAtomA(name: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    named(sel::FIND, sel::GLOBAL, name, Text::ansi)
+pub extern "system" fn GlobalFindAtomA(name: GuestPtr<u8>) -> Atom {
+    Table::Global.find(name)
 }
 
 /// `ATOM GlobalDeleteAtom(ATOM nAtom)`: 0, or `nAtom` on failure (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalDeleteAtom(atom: u32) -> u32 {
-    let atom = u64::from(atom);
-    delete(sel::GLOBAL, atom as u16)
+pub extern "system" fn GlobalDeleteAtom(atom: Atom) -> Atom {
+    Table::Global.delete(atom)
 }
 
 /// `UINT GlobalGetAtomNameW(ATOM nAtom, LPWSTR lpBuffer, int nSize)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalGetAtomNameW(atom: u32, out: Ptr, size: i32) -> u32 {
-    let atom = u64::from(atom);
-    let out = nt_types::wide(out);
-    name_w(sel::GLOBAL, atom as u16, out, size)
+pub extern "system" fn GlobalGetAtomNameW(atom: Atom, out: GuestPtr<u16>, size: i32) -> u32 {
+    or(Table::Global.name(atom, out, size), 0)
 }
 
 /// `UINT GlobalGetAtomNameA(ATOM nAtom, LPSTR lpBuffer, int nSize)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalGetAtomNameA(atom: u32, out: Ptr, size: i32) -> u32 {
-    let atom = u64::from(atom);
-    let out = nt_types::wide(out);
-    name_a(sel::GLOBAL, atom as u16, out, size)
+pub extern "system" fn GlobalGetAtomNameA(atom: Atom, out: GuestPtr<u8>, size: i32) -> u32 {
+    or(Table::Global.name(atom, out, size), 0)
 }
 
 // ------------------------------------------------------------ local atoms
 
 /// `ATOM AddAtomW(LPCWSTR lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn AddAtomW(name: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    named(sel::ADD, sel::LOCAL, name, Text::wide)
+pub extern "system" fn AddAtomW(name: GuestPtr<u16>) -> Atom {
+    Table::Local.add(name)
 }
 
 /// `ATOM AddAtomA(LPCSTR lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn AddAtomA(name: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    named(sel::ADD, sel::LOCAL, name, Text::ansi)
+pub extern "system" fn AddAtomA(name: GuestPtr<u8>) -> Atom {
+    Table::Local.add(name)
 }
 
 /// `ATOM FindAtomW(LPCWSTR lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn FindAtomW(name: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    named(sel::FIND, sel::LOCAL, name, Text::wide)
+pub extern "system" fn FindAtomW(name: GuestPtr<u16>) -> Atom {
+    Table::Local.find(name)
 }
 
 /// `ATOM FindAtomA(LPCSTR lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn FindAtomA(name: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    named(sel::FIND, sel::LOCAL, name, Text::ansi)
+pub extern "system" fn FindAtomA(name: GuestPtr<u8>) -> Atom {
+    Table::Local.find(name)
 }
 
 /// `ATOM DeleteAtom(ATOM nAtom)`: 0, or `nAtom` on failure (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn DeleteAtom(atom: u32) -> u32 {
-    let atom = u64::from(atom);
-    delete(sel::LOCAL, atom as u16)
+pub extern "system" fn DeleteAtom(atom: Atom) -> Atom {
+    Table::Local.delete(atom)
 }
 
 /// `UINT GetAtomNameW(ATOM nAtom, LPWSTR lpBuffer, int nSize)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetAtomNameW(atom: u32, out: Ptr, size: i32) -> u32 {
-    let atom = u64::from(atom);
-    let out = nt_types::wide(out);
-    name_w(sel::LOCAL, atom as u16, out, size)
+pub extern "system" fn GetAtomNameW(atom: Atom, out: GuestPtr<u16>, size: i32) -> u32 {
+    or(Table::Local.name(atom, out, size), 0)
 }
 
 /// `UINT GetAtomNameA(ATOM nAtom, LPSTR lpBuffer, int nSize)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetAtomNameA(atom: u32, out: Ptr, size: i32) -> u32 {
-    let atom = u64::from(atom);
-    let out = nt_types::wide(out);
-    name_a(sel::LOCAL, atom as u16, out, size)
+pub extern "system" fn GetAtomNameA(atom: Atom, out: GuestPtr<u8>, size: i32) -> u32 {
+    or(Table::Local.name(atom, out, size), 0)
 }
