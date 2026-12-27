@@ -31,8 +31,8 @@ use `marshal::cross`. An object with an `IMarshal` of its own must be asked ther
 
 ## 2. What to ask Windows first
 
-An observation program, `m11_com_own_marshaler_probe`, in both widths. This is not typing work, so **its native runs
-need a yes of the user's own**. It prints:
+An observation program, `m11_com_own_marshaler_probe`, in both widths. The user approved the
+native runs of this plan on 2026-12-28. It prints:
 
 1. Which methods are called, in which order, on which thread, and with which `riid`, object, context and flags; for
    each function of the table, and for activation and a call's results.
