@@ -95,8 +95,9 @@ impl Drop for Tracker {
 /// The drop target at the screen point `at`: the window there or its nearest
 /// ancestor with a registered target, and the target. A target of another
 /// thread is not called: its apartment would need IDropTarget and IDataObject
-/// marshaling, which D320's subset lacks (D399). One of this thread stays
-/// registered while it is looked at here: only this thread can revoke it.
+/// marshaling, which D320's subset lacks (D399). One of this thread can only be
+/// revoked by this thread. So the pointer is good until the program's code runs
+/// next, and what calls that code first takes a reference.
 fn target_at(at: Point) -> Option<(Hwnd, GuestPtr<IDropTarget>)> {
     static OTHER_THREAD: Once = Once::new();
     let desktop = k::GetDesktopWindow();
@@ -232,7 +233,7 @@ impl Drag {
     /// Tell the target under the pointer: DragEnter for a new one, DragOver
     /// each turn after that.
     fn tell_target(&mut self) {
-        let found = target_at(self.at);
+        let mut found = target_at(self.at);
         let mut effect = self.allowed;
         if let (Some(over), Some((window, target))) = (&self.over, found)
             && over.window == window
@@ -243,6 +244,9 @@ impl Drag {
             if self.over.is_some() {
                 self.told_none = false;
                 self.leave();
+                // The DragLeave may have revoked the next target, or registered
+                // another one.
+                found = target_at(self.at);
             }
             let Some((window, target)) = found.and_then(|(w, t)| Some((w, Com::of(t)?))) else { return };
             let answer = target.ptr().drag_enter(self.data.ptr(), self.keys, self.at, GuestPtr::of(&mut effect));

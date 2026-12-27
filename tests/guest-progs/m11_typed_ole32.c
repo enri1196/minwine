@@ -845,6 +845,151 @@ static void target_elsewhere(void) {
     observe("references", (unsigned long)target.count);
 }
 
+// ------------------------------------------------------------ dragging from one window to another
+
+/// A target whose memory is another's after its last Release: its methods say
+/// so from then on.
+static LONG used_after_end;
+#define GONE { return InterlockedIncrement(&used_after_end), 0; }
+static HRESULT STDMETHODCALLTYPE gone_qi(Obj *o UNUSED, REFIID iid UNUSED, void **out) { return *out = NULL, InterlockedIncrement(&used_after_end), E_NOINTERFACE; }
+static ULONG STDMETHODCALLTYPE gone_count(Obj *o UNUSED) GONE
+static HRESULT WINAPI gone_enters(IDropTarget *t UNUSED, IDataObject *d UNUSED, DWORD k UNUSED, POINTL p UNUSED, DWORD *e UNUSED) GONE
+static HRESULT WINAPI gone_passes(IDropTarget *t UNUSED, DWORD k UNUSED, POINTL p UNUSED, DWORD *e UNUSED) GONE
+static HRESULT WINAPI gone_leaves(IDropTarget *t UNUSED) GONE
+static const IDropTargetVtbl gone_vtbl = {(void *)gone_qi, (void *)gone_count, (void *)gone_count, gone_enters, gone_passes, gone_leaves, gone_enters};
+static ULONG STDMETHODCALLTYPE ending_release(Obj *o) {
+    ULONG n = InterlockedDecrement(&o->count);
+    if (!n) o->vtbl = &gone_vtbl;
+    return n;
+}
+static HRESULT WINAPI tells_enter(IDropTarget *t, IDataObject *d, DWORD k, POINTL p, DWORD *e);
+static HRESULT WINAPI tells_over(IDropTarget *t, DWORD k, POINTL p, DWORD *e);
+static HRESULT WINAPI tells_leave(IDropTarget *t);
+static const IDropTargetVtbl from_vtbl = {OBJ, tells_enter, tells_over, tells_leave, enters};
+static const IDropTargetVtbl to_vtbl = {.QueryInterface = (void *)obj_qi, .AddRef = (void *)obj_addref, .Release = (void *)ending_release,
+                                        .DragEnter = tells_enter, .DragOver = tells_over, .DragLeave = tells_leave, .Drop = enters};
+/// Where the drag comes from, where it goes to, and another target for there.
+static Obj from = {&from_vtbl, &IID_IDropTarget, 1, NULL, NULL, 0};
+static Obj to = {&to_vtbl, &IID_IDropTarget, 1, NULL, NULL, 0}, to2 = {&to_vtbl, &IID_IDropTarget, 1, NULL, NULL, 0};
+static void (*passing)(void), (*leaving)(void);
+static const char *name_of(void *t) { return t == &from ? "from" : t == &to ? "to" : "to2"; }
+static HRESULT WINAPI tells_enter(IDropTarget *t, IDataObject *d UNUSED, DWORD k UNUSED, POINTL p UNUSED, DWORD *e UNUSED) { return printf("%s: enter\n", name_of(t)), S_OK; }
+static HRESULT WINAPI tells_over(IDropTarget *t, DWORD k UNUSED, POINTL p UNUSED, DWORD *e UNUSED) {
+    static void *last;
+    if (last != t) printf("%s: over\n", name_of(t));
+    last = t;
+    if (t == (void *)&from) once(&passing);
+    return S_OK;
+}
+static HRESULT WINAPI tells_leave(IDropTarget *t) {
+    printf("%s: leave\n", name_of(t));
+    if (t == (void *)&from) once(&leaving);
+    return S_OK;
+}
+
+static HWND from_window, to_window;
+static int turns;
+static HRESULT WINAPI goes_over(IDropSource *s UNUSED, BOOL escape UNUSED, DWORD keys UNUSED) {
+    // The other window is behind it.
+    if (++turns == 3) ShowWindow(from_window, SW_HIDE);
+    PostMessageW(from_window, WM_MOUSEMOVE, MK_LBUTTON, 0);
+    return turns > 8 ? DRAGDROP_S_CANCEL : S_OK;
+}
+static const IDropSourceVtbl goes_vtbl = {OBJ, goes_over, cursor};
+static Obj goes = {&goes_vtbl, &IID_IDropSource, 1, NULL, NULL, 0};
+static HWND over_pointer(POINT at) {
+    return CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, L"typed ole32", L"", WS_POPUP | WS_VISIBLE, at.x - 20, at.y - 20, 40, 40, NULL, NULL, NULL, NULL);
+}
+/// Two windows, one behind the other, where they are the ones under the
+/// pointer: another program's window may be over them at a place.
+static int two_windows(void) {
+    for (int y = 700; y > 20; y -= 60)
+        for (int x = 40; x < 1000; x += 60) {
+            POINT at;
+            SetCursorPos(x, y);
+            GetCursorPos(&at);
+            to_window = over_pointer(at);
+            const int under = WindowFromPoint(at) == to_window;
+            from_window = over_pointer(at);
+            if (under && WindowFromPoint(at) == from_window) return 1;
+            DestroyWindow(from_window);
+            DestroyWindow(to_window);
+        }
+    return 0;
+}
+/// A drag from one window to another. The program's code runs in the first
+/// one's DragLeave or DragOver.
+static void drags_over(void (*over)(void), void (*leave)(void)) {
+    DWORD effect = 0;
+    OleInitialize(NULL);
+    DestroyWindow(window());
+    expect("under-the-pointer", two_windows());
+    result("register-from", RegisterDragDrop(from_window, (IDropTarget *)&from), S_OK);
+    result("register-to", RegisterDragDrop(to_window, (IDropTarget *)&to), S_OK);
+    // The window has the only reference.
+    to.count = 1;
+    passing = over, leaving = leave;
+    PostMessageW(from_window, WM_MOUSEMOVE, MK_LBUTTON, 0);
+    result("drag", DoDragDrop((IDataObject *)&data, (IDropSource *)&goes, DROPEFFECT_COPY, &effect), DRAGDROP_S_CANCEL);
+    observe("to-references", (unsigned long)to.count);
+    expect("not-used-after-its-end", !used_after_end);
+}
+static void revokes_to(void) { result("revoke", RevokeDragDrop(to_window), S_OK); }
+static void replaces_to(void) {
+    revokes_to();
+    result("register-another", RegisterDragDrop(to_window, (IDropTarget *)&to2), S_OK);
+}
+static void revokes_from(void) { result("revoke", RevokeDragDrop(from_window), S_OK); }
+static void drag_revokes_next(void) { drags_over(NULL, revokes_to); }
+static void drag_replaces_next(void) { drags_over(NULL, replaces_to); }
+static void drag_revokes_itself(void) { drags_over(revokes_from, NULL); }
+
+// ------------------------------------------------------------ a frame's menu
+
+static LONG heard;
+static LRESULT CALLBACK counts(HWND w, UINT m, WPARAM wp, LPARAM lp) {
+    if (m == WM_APP) return InterlockedIncrement(&heard);
+    return DefWindowProcW(w, m, wp, lp);
+}
+static HWND frame_window;
+static volatile LONG menu_done;
+static HRESULT menu_set = E_PENDING, menu_unset = E_PENDING;
+static LONG menu_rounds, menu_changed;
+static DWORD WINAPI sets_menu(void *unused UNUSED) {
+    OLEMENUGROUPWIDTHS widths = {{1, 1, 1, 1, 1, 1}};
+    OleInitialize(NULL);
+    HMENU menu = CreateMenu();
+    HOLEMENU h = OleCreateMenuDescriptor(menu, &widths);
+    while (!menu_done) {
+        menu_set = OleSetMenuDescriptor(h, frame_window, frame_window, NULL, NULL);
+        menu_changed += GetWindowLongPtrW(frame_window, GWLP_WNDPROC) != (LONG_PTR)counts;
+        menu_unset = OleSetMenuDescriptor(NULL, frame_window, NULL, NULL, NULL);
+        menu_rounds++;
+    }
+    return 0;
+}
+/// Another thread gives the frame a descriptor and takes it away. The window's
+/// own procedure hears every message all the same.
+static void menu_meanwhile(void) {
+    WNDCLASSW c = {.lpfnWndProc = counts, .lpszClassName = L"typed frame"};
+    LONG sent = 0;
+    OleInitialize(NULL);
+    RegisterClassW(&c);
+    frame_window = CreateWindowExW(0, c.lpszClassName, L"", WS_POPUP, 0, 0, 10, 10, NULL, NULL, NULL, NULL);
+    HANDLE t = start(sets_menu, NULL);
+    for (DWORD end = GetTickCount() + 3000; GetTickCount() < end;)
+        for (int i = 0; i < 100; i++) SendMessageW(frame_window, WM_APP, 0, 0), sent++;
+    menu_done = 1;
+    expect("ended", WaitForSingleObject(t, 4000) == WAIT_OBJECT_0);
+    observe("set", (unsigned long)menu_set);
+    observe("unset", (unsigned long)menu_unset);
+    observe("rounds", (unsigned long)menu_rounds);
+    observe("changed", (unsigned long)menu_changed);
+    observe("sent", (unsigned long)sent);
+    expect("every-message-heard", heard == sent);
+    expect("procedure-is-back", GetWindowLongPtrW(frame_window, GWLP_WNDPROC) == (LONG_PTR)counts);
+}
+
 // ------------------------------------------------------------ the clipboard
 
 static void is_current(void) { got_answer = OleIsCurrentClipboard((IDataObject *)&data); }
@@ -970,6 +1115,19 @@ static void bad_names(void) {
     IPropertyStorage_WritePropertyNames(props, 2, ids, names);
 }
 static void bad_file(void) { OleMetafilePictFromIconAndLabel(LoadIconW(NULL, (LPCWSTR)IDI_APPLICATION), long_text, (WCHAR *)16, 0); }
+static void new_item(void) {
+    if (item) DROP(item);
+    item = NULL;
+    CreateItemMoniker(L"!", long_text, &item);
+}
+static void bad_class_id(void) {
+    new_item();
+    IMoniker_GetClassID(item, (CLSID *)16);
+}
+static void bad_kind(void) {
+    new_item();
+    IMoniker_IsSystemMoniker(item, (DWORD *)16);
+}
 /// Of two texts the second is bad, or one has no end: what was copied by then is
 /// given back.
 static void bad_texts(void) {
@@ -987,6 +1145,8 @@ static void bad_texts(void) {
     keeps_nothing("specs", bad_specs);
     keeps_nothing("names", bad_names);
     keeps_nothing("label", bad_file);
+    keeps_nothing("class-id", bad_class_id);
+    keeps_nothing("system-moniker", bad_kind);
 }
 
 /// A list whose caller has a bad array goes on where it was.
@@ -1278,6 +1438,10 @@ static const Part parts[] = {
     {"drag", drag, 0},
     {"target-waits", target_waits, 0},
     {"target-elsewhere", target_elsewhere, 0},
+    {"drag-revokes-next", drag_revokes_next, 0},
+    {"drag-replaces-next", drag_replaces_next, 0},
+    {"drag-revokes-itself", drag_revokes_itself, 0},
+    {"menu-meanwhile", menu_meanwhile, 0},
     {"clipboard-waits", clipboard_waits, 0},
     {"link-crash", link_crash, 0},
     {"after-a-crash", after_a_crash, 0},
