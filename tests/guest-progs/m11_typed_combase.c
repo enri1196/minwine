@@ -357,23 +357,35 @@ typedef struct {
 } Server;
 typedef HRESULT(WINAPI *Decode)(DWORD, UINT64, Server *);
 
-static LONG host[2];
-static void creates(int k) {
+enum { MAKERS = 12 };
+static LONG host[MAKERS];
+static HANDLE start_line;
+static DWORD WINAPI creates(void *data) {
     IUnknown *u = NULL;
     Server info = {0};
     Decode decode = (Decode)(void *)GetProcAddress(GetModuleHandleW(L"combase.dll"), "CoDecodeProxy");
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    // One that is not there first, so that all are equally fast afterwards.
+    CoCreateInstance(&CLSID_Mine, NULL, CLSCTX_INPROC_SERVER, &IID_IUnknown, (void **)&u);
+    WaitForSingleObject(start_line, INFINITE);
     HRESULT hr = CoCreateInstance(&CLSID_Link, NULL, CLSCTX_INPROC_SERVER, &IID_IUnknown, (void **)&u);
     if (hr == S_OK) hr = decode(GetCurrentProcessId(), (ULONG_PTR)u, &info);
-    host[k] = hr == S_OK ? (LONG)info.tid : 0;
+    host[(ULONG_PTR)data] = hr == S_OK ? (LONG)info.tid : 0;
+    return 0;
 }
-static void creates0(int r UNUSED) { creates(0); }
-static void creates1(int r UNUSED) { creates(1); }
 /// Objects that want a single-threaded apartment, made in the multithreaded
 /// one, share one that COM makes: Learn, "Choosing the Threading Model".
 static void one_host(void) {
-    together(1, creates0, creates1, NULL, NULL);
-    expect("both-made", host[0] && host[1]);
-    expect("same-host", host[0] == host[1]);
+    HANDLE t[MAKERS];
+    int same = 0, there = 0;
+    start_line = CreateEventW(NULL, TRUE, FALSE, NULL);
+    for (int i = 0; i < MAKERS; i++) t[i] = start(creates, (void *)(ULONG_PTR)i);
+    Sleep(300);
+    SetEvent(start_line);
+    for (int i = 0; i < MAKERS; i++) ends(t[i]);
+    for (int i = 0; i < MAKERS; i++) there += host[i] != 0, same += host[i] == host[0];
+    expect("all-made", there == MAKERS);
+    expect("same-host", same == MAKERS);
 }
 
 // ------------------------------------------------------------ marshal data
@@ -616,12 +628,13 @@ static void error_at_the_end(void) {
 static ICreateErrorInfo *made;
 static IErrorInfo *error;
 static LONG torn;
-static WCHAR as[301], bs[301];
+enum { LONG_TEXT = 20000 };
+static WCHAR as[LONG_TEXT + 1], bs[LONG_TEXT + 1];
 static void sets_source(int r UNUSED) {
-    for (int i = 0; i < 60000; i++) ICreateErrorInfo_SetSource(made, i & 1 ? as : bs);
+    for (int i = 0; i < 6000; i++) ICreateErrorInfo_SetSource(made, i & 1 ? as : bs);
 }
 static void gets_source(int r UNUSED) {
-    for (int i = 0; i < 60000; i++) {
+    for (int i = 0; i < 6000; i++) {
         BSTR b = NULL;
         if (IErrorInfo_GetSource(error, &b) != S_OK || !b || wcscmp(b, b[0] == 'a' ? as : bs)) InterlockedIncrement(&torn);
         SysFreeString(b);
@@ -629,7 +642,7 @@ static void gets_source(int r UNUSED) {
 }
 static void error_strings(void) {
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
-    for (int i = 0; i < 300; i++) as[i] = 'a', bs[i] = 'b';
+    for (int i = 0; i < LONG_TEXT; i++) as[i] = 'a', bs[i] = 'b';
     CreateErrorInfo(&made);
     ICreateErrorInfo_QueryInterface(made, &IID_IErrorInfo, (void **)&error);
     ICreateErrorInfo_SetSource(made, as);
@@ -691,13 +704,20 @@ static void replies(void) {
 /// m9_com_server.dll's plain class, whose DllCanUnloadNow goes by its objects.
 DEFINE_GUID(CLSID_Server, 0x6d770001, 0, 0x4d77, 0x80, 0, 0, 0, 0, 0, 0, 1);
 static LONG not_made;
+static volatile LONG at_work;
 static void makes(int r UNUSED) {
     got[0] = NULL;
     if (CoCreateInstance(&CLSID_Server, NULL, CLSCTX_INPROC_SERVER, &IID_IUnknown, (void **)&got[0]) != S_OK)
         InterlockedIncrement(&not_made);
+    at_work = 0;
 }
-static void frees(int r UNUSED) { CoFreeUnusedLibraries(); }
-static void unload_all(int r UNUSED) { CoFreeUnusedLibraries(); }
+static void frees(int r UNUSED) {
+    while (at_work) CoFreeUnusedLibraries();
+}
+static void unload_all(int r UNUSED) {
+    CoFreeUnusedLibraries();
+    at_work = 1;
+}
 static void uses(int r UNUSED) {
     if (got[0]) refs(got[0]);
     DROP(got[0]);
