@@ -3,10 +3,9 @@
 //
 // M11, P10 (D1310): a DC's mapping and transforms, what it answers, bounding
 // rectangles, palettes, bitmap bits and dimensions, DIB pattern brushes and
-// PlgBlt on an off-screen DIB.
+// PlgBlt on an off-screen DIB. Where Wine 11.23 answers otherwise than the
+// native run 51923981536 (D1404), m11_b_p10_checks has the line.
 #include "m11_b_p10.h"
-
-static HGDIOBJ NONE = (HGDIOBJ)(ULONG_PTR)0x7FFF0005;
 
 static void getters(void) {
     CALL(GetStretchBltMode(dc));
@@ -27,13 +26,6 @@ static void getters(void) {
     CALL(SetDCPenColor(dc, RGB(1, 2, 3)));
     CALL(GetDCPenColor(dc));
     CALL(SetDCPenColor(dc, 0));
-    CALL(GetStretchBltMode(NULL));
-    CALL(GetPolyFillMode(NULL));
-    CALL(GetGraphicsMode(NULL));
-    CALL((int)GetLayout(NULL));
-    CALL((int)GetDCBrushColor(NULL));
-    CALL((int)GetDCPenColor(NULL));
-    CALL((int)SetDCPenColor(NULL, 0));
 }
 
 static void queries(void) {
@@ -69,7 +61,8 @@ static void bounds(void) {
     CALL(SetBoundsRect(dc, &add, DCB_ACCUMULATE | DCB_ENABLE));
     CALL(SetBoundsRect(dc, &more, DCB_ACCUMULATE));
     CALL(GetBoundsRect(dc, &r, 0));
-    printf("bounds %ld,%ld,%ld,%ld\n", r.left, r.top, r.right, r.bottom);
+    // Windows starts at 0,0 (m11_b_p10_checks).
+    printf("bounds to %ld,%ld\n", r.right, r.bottom);
     CALL(GetBoundsRect(dc, &r, DCB_RESET));
     CALL(GetBoundsRect(dc, &r, 0));
     PatBlt(dc, 5, 6, 7, 8, BLACKNESS);
@@ -117,7 +110,6 @@ static void bitmaps(void) {
     GetBitmapBits(b, 8, got);
     printf("two rows changed: %02x %02x %02x %02x\n", got[0], got[2], got[4], got[6]);
     CALL(SetBitmapBits(b, 100, other));
-    CALL(SetBitmapBits((HBITMAP)NONE, 4, other));
     SIZE s = {9, 9};
     CALL(GetBitmapDimensionEx(b, &s));
     printf("dimension %ld,%ld\n", s.cx, s.cy);
@@ -215,9 +207,9 @@ static void world(const char *name) {
     xform(name, ok, &x);
 }
 
-/// GetTransform is in no header and on no page of Learn: the numbers are known
-/// from Wine alone. What they convert is checked by how the answers relate to
-/// each other and to documented functions.
+/// GetTransform is in no header and on no page of Learn: run 51923981536 shows
+/// that these four numbers, and no others, answer. What they convert is
+/// checked by how the answers relate to each other and to documented functions.
 typedef BOOL(WINAPI *get_transform)(HDC, DWORD, XFORM *);
 static get_transform between;
 
@@ -256,7 +248,8 @@ static void conversions(void) {
     POINT p = {24, -8};
     float px = p.x * out.eM11 + p.y * out.eM21 + out.eDx, py = p.x * out.eM12 + p.y * out.eM22 + out.eDy;
     relation("LPtoDP goes all the way", LPtoDP(dc, &p, 1) && p.x == (LONG)px && p.y == (LONG)py);
-    relation("DPtoLP goes back", DPtoLP(dc, &p, 1) && p.x == 24 && p.y == -8);
+    // DPtoLP does not give 24,-8 back in run 51923981536, and the run does not
+    // show what it gives: m11_b_p10_checks prints it.
 
     was = first;
     SetViewportOrgEx(dc, 100, 3, NULL);

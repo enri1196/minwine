@@ -2,11 +2,11 @@
 //! paths and curves, what a DC answers, palettes, bitmaps and pattern brushes. The
 //! host does the work behind GDI_DC's selectors of `gdi_ext`.
 
-use crate::dc::{CLR_INVALID, GDI_ERROR, dc, dc_ok, rect, state};
+use crate::dc::{CLR_INVALID, NO_DC, NOTHING, dc, dc_ok, quiet, rect, state};
 use crate::imports as k;
 use crate::ptr::{self, GuestPtr};
 use crate::s;
-use nt_types::abi::{AnsiString, Bitmap, BuffPtr, RasterizerStatus, Size};
+use nt_types::abi::{AnsiString, Bitmap, BuffPtr, LogBrush, LogPen, Point, RasterizerStatus, Size};
 use nt_types::window::{gdi_dc as d, gdi_ext as x};
 use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
 
@@ -111,11 +111,20 @@ pub extern "system" fn RectInRegion(hrgn: SPtr, r: Ptr) -> u32 {
 /// buffer; with one that is large enough the bytes used (Learn), else 0.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetRegionData(hrgn: SPtr, count: u32, data: Ptr) -> u32 {
-    dc(x::RGN_DATA, &[wide_s(hrgn), u64::from(count), wide(data)]) as u32
+    quiet(NOTHING, || dc(x::RGN_DATA, &[wide_s(hrgn), u64::from(count), wide(data)])) as u32
 }
 
+/// `HRGN ExtCreateRegion(const XFORM *, DWORD nCount, const RGNDATA *)`. The
+/// header is read in the caller: a bad pointer faults there (native run
+/// 51923981536).
 #[unsafe(no_mangle)]
 pub extern "system" fn ExtCreateRegion(xform: Ptr, count: u32, data: Ptr) -> u64 {
+    const HEADER: u32 = 32;
+    if wide(data) != 0 && count >= HEADER {
+        for at in [0, u64::from(HEADER) - 4] {
+            core::hint::black_box(GuestPtr::<u32>::new(wide(data) + at).read());
+        }
+    }
     dc(x::EXT_RGN, &[wide(xform), u64::from(count), wide(data)])
 }
 
@@ -148,7 +157,7 @@ pub extern "system" fn SetMetaRgn(hdc: SPtr) -> i32 {
 // ------------------------------------------------------------ paths
 
 fn path(hdc: SPtr, op: u64) -> u32 {
-    dc(x::PATH, &[wide_s(hdc), op]) as u32
+    quiet(NO_DC, || dc(x::PATH, &[wide_s(hdc), op])) as u32
 }
 
 #[unsafe(no_mangle)]
@@ -198,18 +207,18 @@ pub extern "system" fn StrokeAndFillPath(hdc: SPtr) -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn PathToRegion(hdc: SPtr) -> u64 {
-    dc(x::PATH, &[wide_s(hdc), x::path::TO_REGION])
+    quiet(NO_DC, || dc(x::PATH, &[wide_s(hdc), x::path::TO_REGION]))
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn SelectClipPath(hdc: SPtr, mode: i32) -> u32 {
-    dc(x::PATH, &[wide_s(hdc), x::path::SELECT_CLIP, s(mode)]) as u32
+    quiet(NO_DC, || dc(x::PATH, &[wide_s(hdc), x::path::SELECT_CLIP, s(mode)])) as u32
 }
 
 /// `int GetPath(HDC, LPPOINT, LPBYTE, int)`: how many points, or -1.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetPath(hdc: SPtr, points: Ptr, types: Ptr, count: i32) -> i32 {
-    dc_ok(x::GET_PATH, &[wide_s(hdc), wide(points), wide(types), s(count)]).map_or(-1, |v| v as i32)
+    quiet(NO_DC, || dc_ok(x::GET_PATH, &[wide_s(hdc), wide(points), wide(types), s(count)])).map_or(-1, |v| v as i32)
 }
 
 // ------------------------------------------------------------ curves
@@ -234,7 +243,7 @@ pub extern "system" fn PolyDraw(hdc: SPtr, points: Ptr, types: Ptr, count: i32) 
     if count < 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
-    dc(x::POLY_DRAW, &[wide_s(hdc), wide(points), wide(types), count as u64]) as u32
+    quiet(NO_DC, || dc(x::POLY_DRAW, &[wide_s(hdc), wide(points), wide(types), count as u64])) as u32
 }
 
 #[unsafe(no_mangle)]
@@ -266,12 +275,12 @@ pub(crate) fn value(hdc: SPtr, which: u64, set: Option<u32>) -> Option<u32> {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn SetArcDirection(hdc: SPtr, direction: i32) -> i32 {
-    value(hdc, x::VALUE_ARC_DIRECTION, Some(direction as u32)).unwrap_or(0) as i32
+    quiet(NO_DC, || value(hdc, x::VALUE_ARC_DIRECTION, Some(direction as u32))).unwrap_or(0) as i32
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetArcDirection(hdc: SPtr) -> i32 {
-    value(hdc, x::VALUE_ARC_DIRECTION, None).unwrap_or(0) as i32
+    silent(|| value(hdc, x::VALUE_ARC_DIRECTION, None)).unwrap_or(0) as i32
 }
 
 /// `BOOL SetMiterLimit(HDC, FLOAT limit, PFLOAT old)`.
@@ -300,39 +309,59 @@ fn get(hdc: SPtr, which: u64) -> Option<u32> {
     state(wide_s(hdc), which, None)
 }
 
+/// `f`, which without a DC leaves the last error as it was (native run
+/// 51923981536).
+fn silent(f: impl FnOnce() -> Option<u32>) -> Option<u32> {
+    let saved = ptr::last_error();
+    let v = f();
+    if v.is_none() {
+        ptr::set_last_error(saved);
+    }
+    v
+}
+
+/// A value of the DC's: 0xFFFFFFFF with ERROR_INVALID_PARAMETER without one
+/// (native run 51923981536).
+fn colour(hdc: SPtr, which: u64, set: Option<u32>) -> u32 {
+    state(wide_s(hdc), which, set).unwrap_or_else(|| {
+        ptr::set_last_error(ERROR_INVALID_PARAMETER);
+        CLR_INVALID
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn GetStretchBltMode(hdc: SPtr) -> i32 {
-    get(hdc, 1).unwrap_or(0) as i32
+    silent(|| get(hdc, 1)).unwrap_or(0) as i32
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetPolyFillMode(hdc: SPtr) -> i32 {
-    get(hdc, 2).unwrap_or(0) as i32
+    silent(|| get(hdc, 2)).unwrap_or(0) as i32
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetGraphicsMode(hdc: SPtr) -> i32 {
-    get(hdc, 3).unwrap_or(0) as i32
+    silent(|| get(hdc, 3)).unwrap_or(0) as i32
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetLayout(hdc: SPtr) -> u32 {
-    get(hdc, 4).unwrap_or(GDI_ERROR)
+    colour(hdc, 4, None)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDCBrushColor(hdc: SPtr) -> u32 {
-    get(hdc, 5).unwrap_or(CLR_INVALID)
+    colour(hdc, 5, None)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDCPenColor(hdc: SPtr) -> u32 {
-    get(hdc, 6).unwrap_or(CLR_INVALID)
+    colour(hdc, 6, None)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn SetDCPenColor(hdc: SPtr, color: u32) -> u32 {
-    state(wide_s(hdc), 6, Some(color)).unwrap_or(CLR_INVALID)
+    colour(hdc, 6, Some(color))
 }
 
 /// `BOOL SetPixelV(HDC, int, int, COLORREF)`: SetPixel without the colour.
@@ -366,17 +395,51 @@ pub extern "system" fn GetColorAdjustment(hdc: SPtr, adjustment: Ptr) -> u32 {
     dc(x::COLOR_ADJUST, &[wide_s(hdc), wide(adjustment), 0]) as u32
 }
 
-/// `int EnumObjects(HDC, int type, GOBJENUMPROC, LPARAM)`: 0 without a call
-/// of the procedure, which Learn documents for a device with too many
-/// objects to enumerate: every DC here draws in true colour.
+/// `int EnumObjects(HDC, int type, GOBJENUMPROC, LPARAM)`: the procedure's
+/// last value; it ends the enumeration with 0. A true-colour DC has pens and
+/// brushes to show too, where Learn has 0 for too many of them (native run
+/// 51923981536). Which ones is inferred: a solid one of each of the 16 VGA
+/// colours, and a black brush of each hatch.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumObjects(hdc: SPtr, kind: i32, _proc: Ptr, _lparam: SPtr) -> i32 {
+pub extern "system" fn EnumObjects(hdc: SPtr, kind: i32, proc: Ptr, lparam: SPtr) -> i32 {
     const OBJ_PEN: i32 = 1;
     const OBJ_BRUSH: i32 = 2;
-    if get(hdc, 0).is_some() && !(OBJ_PEN..=OBJ_BRUSH).contains(&kind) {
-        fail(ERROR_INVALID_PARAMETER);
+    const BS_HATCHED: u32 = 2;
+    const HATCHES: u32 = 6;
+    const COLOURS: [u32; 16] = [
+        0, 0x80, 0x8000, 0x8080, 0x80_0000, 0x80_0080, 0x80_8000, 0xC0_C0C0, 0x80_8080, 0xFF, 0xFF00, 0xFFFF,
+        0xFF_0000, 0xFF_00FF, 0xFF_FF00, 0xFF_FFFF,
+    ];
+    if get(hdc, 0).is_none() {
+        return 0;
     }
-    0
+    let call = |object: u64| ptr::call2(wide(proc), object, wide_s(lparam)) as i32;
+    let mut last = 0;
+    match kind {
+        OBJ_PEN => {
+            for color in COLOURS {
+                let mut pen = LogPen { style: 0, width: Point { x: 1, y: 0 }, color };
+                last = call(ptr::addr_of(&mut pen));
+                if last == 0 {
+                    break;
+                }
+            }
+        }
+        OBJ_BRUSH => {
+            let solid = COLOURS.map(|c| (0, c, 0)).into_iter();
+            for (style, color, hatch) in solid.chain((0..HATCHES).map(|h| (BS_HATCHED, 0, h))) {
+                let mut brush = LogBrush { style, color, hatch: narrow(u64::from(hatch)) };
+                last = call(ptr::addr_of(&mut brush));
+                if last == 0 {
+                    break;
+                }
+            }
+        }
+        _ => {
+            fail(ERROR_INVALID_PARAMETER);
+        }
+    }
+    last
 }
 
 /// `BOOL CancelDC(HDC)`: every call here ends before it returns, so there
@@ -452,11 +515,14 @@ pub extern "system" fn SetSystemPaletteUse(_hdc: SPtr, _use: u32) -> u32 {
     0
 }
 
-/// `BOOL UpdateColors(HDC)`: a true-colour surface keeps its colours when a
-/// palette is realized, so none needs updating.
+/// `BOOL UpdateColors(HDC)`: FALSE without an error, as native run
+/// 51923981536 has it for a DC of a true-colour bitmap. A surface of such
+/// colours has none to update.
 #[unsafe(no_mangle)]
 pub extern "system" fn UpdateColors(hdc: SPtr) -> u32 {
-    u32::from(get(hdc, 0).is_some())
+    // ERROR_INVALID_HANDLE without a DC (inferred).
+    get(hdc, 0);
+    0
 }
 
 // ------------------------------------------------------------ bitmaps and brushes
@@ -467,7 +533,7 @@ pub extern "system" fn SetBitmapBits(bitmap: SPtr, cb: u32, bits: Ptr) -> i32 {
     if wide(bits) == 0 {
         return 0;
     }
-    dc(x::SET_BITMAP_BITS, &[wide_s(bitmap), u64::from(cb), wide(bits)]) as i32
+    quiet(NOTHING, || dc(x::SET_BITMAP_BITS, &[wide_s(bitmap), u64::from(cb), wide(bits)])) as i32
 }
 
 #[unsafe(no_mangle)]
@@ -499,11 +565,12 @@ pub extern "system" fn CreateDiscardableBitmap(hdc: SPtr, w: i32, h: i32) -> u64
     crate::CreateCompatibleBitmap(hdc, w, h)
 }
 
-/// `HBRUSH CreateDIBPatternBrushPt(const VOID *packedDib, UINT usage)`.
+/// `HBRUSH CreateDIBPatternBrushPt(const VOID *packedDib, UINT usage)`: NULL
+/// without a DIB, which sets no error (native run 51923981536).
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateDIBPatternBrushPt(dib: Ptr, usage: u32) -> u64 {
     if wide(dib) == 0 {
-        return u64::from(fail(ERROR_INVALID_PARAMETER));
+        return 0;
     }
     crate::touch(wide(dib));
     dc(x::DIB_PATTERN, &[wide(dib), 0, u64::from(usage)])
@@ -578,11 +645,11 @@ pub extern "system" fn PlgBlt(
 // ------------------------------------------------------------ information contexts
 
 /// `HDC CreateICW(LPCWSTR driver, LPCWSTR device, LPCWSTR, const DEVMODEW
-/// *)`: a DC of the display, as CreateDCW makes it. (Learn: an information
-/// context cannot be drawn on; this one can.)
+/// *)`: a DC of the display that answers what CreateDCW's does; drawing on it
+/// shows nothing (Learn: it is for information only).
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateICW(driver: Ptr, device: Ptr, _port: Ptr, _mode: Ptr) -> u64 {
-    dc(d::DISPLAY_DC, &[wide(driver), wide(device)])
+    dc(d::DISPLAY_DC, &[wide(driver), wide(device), 1])
 }
 
 #[unsafe(no_mangle)]
@@ -595,5 +662,5 @@ pub extern "system" fn CreateICA(driver: Ptr, device: Ptr, _port: Ptr, _mode: Pt
         return u64::from(fail(8));
     };
     let at = |b: &Option<k::HeapBlock>| b.as_ref().map_or(0, k::HeapBlock::addr);
-    dc(d::DISPLAY_DC, &[at(&driver), at(&device)])
+    dc(d::DISPLAY_DC, &[at(&driver), at(&device), 1])
 }

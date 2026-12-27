@@ -2,8 +2,12 @@
 // link: gdi32 user32
 //
 // M11, P10 (D1310): paths and curves on an off-screen DIB: the points
-// GetPath gives, what stroking and filling a path draws, and the errors.
+// GetPath gives, and what stroking and filling a path draws. The last errors
+// differ between Windows, WoW64 and Wine 11.23: m11_b_p10_checks has them.
 #include "m11_b_p10.h"
+
+/// One call's value alone.
+#define VALUE(e) printf("%s = %lld\n", #e, (long long)(e))
 
 static void path(const char *name) {
     static POINT p[400];
@@ -17,29 +21,29 @@ static void path(const char *name) {
 }
 
 static void errors(void) {
-    CALL(EndPath(dc));
-    CALL(CloseFigure(dc));
-    CALL(StrokePath(dc));
-    CALL(FillPath(dc));
-    CALL(StrokeAndFillPath(dc));
-    CALL(FlattenPath(dc));
-    CALL(WidenPath(dc));
-    CALL(PathToRegion(dc) != NULL);
-    CALL(SelectClipPath(dc, RGN_COPY));
-    CALL(GetPath(dc, NULL, NULL, 0));
+    VALUE(EndPath(dc));
+    VALUE(CloseFigure(dc));
+    VALUE(StrokePath(dc));
+    VALUE(FillPath(dc));
+    VALUE(StrokeAndFillPath(dc));
+    VALUE(FlattenPath(dc));
+    VALUE(WidenPath(dc));
+    VALUE(PathToRegion(dc) != NULL);
+    VALUE(SelectClipPath(dc, RGN_COPY));
+    VALUE(GetPath(dc, NULL, NULL, 0));
     CALL(AbortPath(dc));
     CALL(BeginPath(NULL));
     CALL(EndPath(NULL));
     CALL(AbortPath(NULL));
     CALL(BeginPath(dc));
-    CALL(GetPath(dc, NULL, NULL, 0));
-    CALL(StrokePath(dc));
+    VALUE(GetPath(dc, NULL, NULL, 0));
+    VALUE(StrokePath(dc));
     CALL(BeginPath(dc));
-    CALL(EndPath(dc));
-    CALL(GetPath(dc, NULL, NULL, 0));
-    CALL(EndPath(dc));
+    VALUE(EndPath(dc));
+    VALUE(GetPath(dc, NULL, NULL, 0));
+    VALUE(EndPath(dc));
     CALL(AbortPath(dc));
-    CALL(GetPath(dc, NULL, NULL, 0));
+    VALUE(GetPath(dc, NULL, NULL, 0));
 }
 
 static void figures(void) {
@@ -75,8 +79,8 @@ static void figures(void) {
     Rectangle(dc, 2, 3, 12, 9);
     EndPath(dc);
     path("many and a rectangle");
-    CALL(PolyBezier(dc, curve, 3));
-    CALL(PolyBezierTo(dc, curve, 4));
+    VALUE(PolyBezier(dc, curve, 3));
+    VALUE(PolyBezierTo(dc, curve, 4));
     BYTE types[] = {PT_MOVETO, PT_LINETO, PT_LINETO | PT_CLOSEFIGURE};
     MoveToEx(dc, 0, 0, NULL);
     BeginPath(dc);
@@ -84,11 +88,11 @@ static void figures(void) {
     EndPath(dc);
     path("PolyDraw");
     types[0] = 9;
-    CALL(PolyDraw(dc, line, types, 3));
+    VALUE(PolyDraw(dc, line, types, 3));
     POINT got;
     BYTE kind;
-    CALL(GetPath(dc, &got, &kind, 1));
-    CALL(GetPath(dc, NULL, NULL, 0));
+    VALUE(GetPath(dc, &got, &kind, 1));
+    VALUE(GetPath(dc, NULL, NULL, 0));
 }
 
 /// Whether the pixels are those of the cubic through `c`: each within a
@@ -122,17 +126,17 @@ static void empty(void) {
     IntersectClipRect(dc, 3, 3, 9, 9);
     BeginPath(dc);
     EndPath(dc);
-    CALL(PathToRegion(dc) != NULL);
-    CALL(GetPath(dc, NULL, NULL, 0));
+    VALUE(PathToRegion(dc) != NULL);
+    VALUE(GetPath(dc, NULL, NULL, 0));
     BeginPath(dc);
     EndPath(dc);
-    CALL(SelectClipPath(dc, RGN_COPY));
-    CALL(GetPath(dc, NULL, NULL, 0));
+    VALUE(SelectClipPath(dc, RGN_COPY));
+    VALUE(GetPath(dc, NULL, NULL, 0));
     CALL(GetClipBox(dc, &b));
     printf("clip box %ld,%ld,%ld,%ld\n", b.left, b.top, b.right, b.bottom);
     BeginPath(dc);
     EndPath(dc);
-    CALL(StrokeAndFillPath(dc));
+    VALUE(StrokeAndFillPath(dc));
     SelectClipRgn(dc, NULL);
 }
 
@@ -153,20 +157,20 @@ static void draw(void) {
     LineTo(dc, 2, 10);
     EndPath(dc);
     printf("while a path is open nothing is drawn: %d\n", dark());
-    CALL(StrokePath(dc));
+    VALUE(StrokePath(dc));
     show("StrokePath");
-    CALL(StrokePath(dc));
+    VALUE(StrokePath(dc));
     clear();
     BeginPath(dc);
     Rectangle(dc, 2, 2, 12, 8);
     EndPath(dc);
-    CALL(FillPath(dc));
+    VALUE(FillPath(dc));
     show("FillPath");
     clear();
     BeginPath(dc);
     Rectangle(dc, 2, 2, 12, 8);
     EndPath(dc);
-    CALL(StrokeAndFillPath(dc));
+    VALUE(StrokeAndFillPath(dc));
     show("StrokeAndFillPath");
     BeginPath(dc);
     MoveToEx(dc, 2, 2, NULL);
@@ -177,11 +181,11 @@ static void draw(void) {
     HRGN r = PathToRegion(dc);
     region("PathToRegion", r);
     DeleteObject(r);
-    CALL(GetPath(dc, NULL, NULL, 0));
+    VALUE(GetPath(dc, NULL, NULL, 0));
     BeginPath(dc);
     Rectangle(dc, 4, 4, 9, 9);
     EndPath(dc);
-    CALL(SelectClipPath(dc, RGN_COPY));
+    VALUE(SelectClipPath(dc, RGN_COPY));
     RECT b;
     CALL(GetClipBox(dc, &b));
     printf("clip box %ld,%ld,%ld,%ld\n", b.left, b.top, b.right, b.bottom);
@@ -212,9 +216,9 @@ static void state(void) {
     CALL(GetArcDirection(dc));
     CALL(SetArcDirection(dc, AD_CLOCKWISE));
     CALL(GetArcDirection(dc));
-    CALL(SetArcDirection(dc, 3));
+    VALUE(SetArcDirection(dc, 3));
     CALL(SetArcDirection(dc, AD_COUNTERCLOCKWISE));
-    CALL(GetArcDirection(NULL));
+    VALUE(GetArcDirection(NULL));
     CALL(GetMiterLimit(dc, &f));
     printf("miter limit %d\n", (int)f);
     CALL(SetMiterLimit(dc, 2.5f, &f));

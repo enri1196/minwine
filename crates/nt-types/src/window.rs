@@ -582,7 +582,8 @@ pub mod gdi_dc {
     pub const SELECT_PALETTE: u64 = 25;
     /// `[hdc]`: RealizePalette.
     pub const REALIZE: u64 = 26;
-    /// `[driver*, device*]`: CreateDCW of the display.
+    /// `[driver*, device*, info]`: CreateDCW (0) or CreateICW (1) of the
+    /// display.
     pub const DISPLAY_DC: u64 = 27;
     /// `[hdc, ramp*, set]`: GetDeviceGammaRamp (0) or SetDeviceGammaRamp
     /// (1).
@@ -1852,11 +1853,16 @@ pub mod gdi_text {
     pub const STATE: u64 = 1;
     /// `[hdc, out*, ansi]`: GetTextMetricsW (60 bytes) or A (56).
     pub const METRICS: u64 = 2;
-    /// `[hdc, string*, count, max_extent, fit*, dx*, size*]`:
-    /// GetTextExtentExPointW (`max_extent` -1: no fit asked).
+    /// `[hdc, string*, count, max_extent, fit*, dx*, size*, kerned]`:
+    /// GetTextExtentExPointW (`max_extent` -1: no fit asked), `kerned` 1 for
+    /// text that is kerned (D1404).
     pub const EXTENT: u64 = 3;
-    /// `[hdc, x, y, options, rect*, string*, count, dx*]`: ExtTextOutW.
+    /// `[hdc, x, y, options, rect*, string*, count, dx*]`: ExtTextOutW, with
+    /// [`KERNED`] among the options for text that is kerned.
     pub const OUT: u64 = 4;
+    /// Beside the ETO_* options, which have 32 bits: DrawText's text, kerned,
+    /// which ExtTextOut's is not (native run 51923981536, D1404).
+    pub const KERNED: u64 = 1 << 32;
     /// `[face*, out*, capacity, ex, charset]`: EnumFontFamiliesW's fonts
     /// (`ex` 0; `face` NULL or empty: one per family), or with `ex` 1
     /// EnumFontFamiliesExW's for the lfCharSet `charset` (DEFAULT_CHARSET:

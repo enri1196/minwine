@@ -110,7 +110,9 @@ static void ansi(void) {
     MAT2 one = {{0, 1}, {0, 0}, {0, 0}, {0, 1}};
     memset(&m1, 0, sizeof m1);
     memset(&m2, 0, sizeof m2);
-    CALL(outline(dc, 'A', GGO_METRICS, &m1, 0, NULL, &one));
+    // Run 51923981536 gave 368, Wine 11.23 gives 1; Learn says only that it is
+    // not GDI_ERROR.
+    CALL(outline(dc, 'A', GGO_METRICS, &m1, 0, NULL, &one) != GDI_ERROR);
     GetGlyphOutlineA(dc, 'A', GGO_METRICS, &m2, 0, NULL, &one);
     CALL(m1.gmBlackBoxX > 0 && !memcmp(&m1, &m2, sizeof m1));
     SIZE s, w;
@@ -238,6 +240,14 @@ static void kerning(void) {
     DeleteObject(SelectObject(dc, was));
 }
 
+/// Whether the pixel is at least half black. Windows' ClearType leaves a
+/// little of a stem's colour in the pixel beside it (run 51923981536).
+static BOOL inked(int x, int y) {
+    GdiFlush();
+    DWORD v = bits[y * W + x];
+    return (v & 0xFF) + (v >> 8 & 0xFF) + (v >> 16 & 0xFF) < 3 * 128;
+}
+
 /// The extent of "A A" and where the ink of its two As starts. (Not where the
 /// last character ends: it does not fit within the 20, and Learn says that
 /// only the ends of those that do are filled.)
@@ -253,7 +263,7 @@ static void spaced(const char *name) {
     for (int x = 0; x < W; x++) {
         BOOL ink = FALSE;
         for (int y = 0; y < H; y++)
-            ink |= at(x, y);
+            ink |= inked(x, y);
         if (ink && !before)
             printf(" %d", x);
         before = ink;
@@ -278,16 +288,17 @@ static void spacing(void) {
     CALL(SetTextJustification(dc, 0, 0));
     spaced("none again");
     printf("no DC: %x %x\n", GetTextCharacterExtra(NULL), SetTextCharacterExtra(NULL, 1));
-    CALL(SetTextJustification(NULL, 1, 1));
     CALL(GetTextExtentPointI(dc, g, 3, &s));
     printf("%ld by %ld\n", s.cx, s.cy);
     CALL(GetTextExtentExPointI(dc, g, 3, 15, &fit, dx, &s));
-    printf("%ld by %ld, ends %d %d %d, %d fit\n", s.cx, s.cy, dx[0], dx[1], dx[2], fit);
+    printf("%ld by %ld, ends %d %d, %d fit\n", s.cx, s.cy, dx[0], dx[1], fit);
 
     DeleteObject(SelectObject(dc, was));
 }
 
-/// The path of "AA": its points and types.
+/// The path of "AA": its points. Windows ends each figure with its first point
+/// again, Wine 11.23 does not: that point and the types are in
+/// m11_b_p10_checks.
 static void text_path(void) {
     POINT p[64];
     BYTE t[64];
@@ -299,8 +310,11 @@ static void text_path(void) {
     EndPath(dc);
     printf("drawn %d:", dark());
     int n = GetPath(dc, p, t, 64);
-    for (int i = 0; i < n; i++)
-        printf("%s %ld,%ld:%u", i % 8 ? "" : "\n ", p[i].x, p[i].y, t[i]);
+    for (int i = 0, first = 0; i < n; i++) {
+        first = t[i] == PT_MOVETO ? i : first;
+        if (i == first || p[i].x != p[first].x || p[i].y != p[first].y)
+            printf(" %ld,%ld", p[i].x, p[i].y);
+    }
     printf("\n");
     DeleteObject(SelectObject(dc, was));
     SetBkMode(dc, OPAQUE);

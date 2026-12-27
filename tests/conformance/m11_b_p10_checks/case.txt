@@ -1,7 +1,9 @@
-# M11, D1310 (tests/guest-progs/m11_b_p10_checks.c): gdi32's rules by
-# Learn's pages where Wine 11.23 answers otherwise or reports no error.
-# Self-checking: it must exit 0 (D49). What the program marks inferred is
-# minwine's own answer, for a native run to settle.
+# M11, D1310 (tests/guest-progs/m11_b_p10_checks.c): gdi32's
+# answers on Windows where Wine 11.23 has others. Self-checking: it must exit
+# 0 (D49). What the program marks inferred is minwine's own answer.
+# Evidence: docs/m11-evidence/base-api-waves/r1 (run 51923981536), the probe
+# m11_waves_gdi_probe and the other m11_b_p10 cases (D1404). There this
+# program itself ended before any output: it has not passed on Windows.
 exe = m11_b_p10_checks.exe
 input = minwine-test.ttf minwine-test.ttf
 input = minwine-pair.ttc minwine-pair.ttc

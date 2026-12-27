@@ -6,7 +6,7 @@
 //! The logic is the `gdi` crate's; this reads and writes the guest's
 //! structures.
 
-use crate::text::{FR_NOT_ENUM, MAX_FONT_FILE};
+use crate::text::{FR_NOT_ENUM, MAX_FONT_FILE, no_dc_for_widths};
 use crate::{Runtime, dispatch::lock, vm::Host};
 use gdi::objects::err;
 use gdi::rect::Rect;
@@ -85,21 +85,24 @@ impl<H: Host> Runtime<H> {
         self.mem.write_pod(GuestPtr::new(at), &XForm { m11, m12, m21, m22, dx, dy }).map_err(|_| err::NOACCESS)
     }
 
-    /// GetRegionData (Learn): without a buffer the size; a buffer too small
-    /// is 0 with ERROR_INVALID_PARAMETER; else the data is written and the
-    /// bytes used are the value.
+    /// GetRegionData (Learn): without a buffer the size; a buffer too small,
+    /// or one that cannot be written, is 0 with ERROR_INVALID_PARAMETER (run
+    /// 51923981536); else the data is written and the bytes used are the value.
     fn region_data(&self, hrgn: u64, size: u32, at: u64) -> R {
         let data = lock(&self.gdi).region_data(hrgn)?;
         if at != 0 {
             if (size as usize) < data.len() {
                 return Err(err::INVALID_PARAMETER);
             }
-            self.ext_write(at, &data)?;
+            self.ext_write(at, &data).map_err(|_| err::INVALID_PARAMETER)?;
         }
         Ok(data.len() as u64)
     }
 
-    /// ExtCreateRegion: an RGNDATA of rectangles within `size` bytes.
+    /// ExtCreateRegion: an RGNDATA of rectangles within `size` bytes. Fewer
+    /// than a header's are ERROR_INVALID_PARAMETER; a header of another size
+    /// or more rectangles than there are bytes for fail without an error code,
+    /// and its type is not looked at (run 51923981536).
     fn ext_region(&self, xform: u64, size: u32, at: u64) -> R {
         let head = RgnDataHeader::SIZE;
         if at == 0 || (size as usize) < head {
@@ -107,8 +110,8 @@ impl<H: Host> Runtime<H> {
         }
         let h = self.mem.read_pod(GuestPtr::<RgnDataHeader>::new(at)).map_err(|_| err::NOACCESS)?;
         let bytes = u64::from(h.count) * abi::Rect::SIZE as u64;
-        if h.size as usize != head || h.kind != 1 || bytes > u64::from(size) - head as u64 {
-            return Err(err::INVALID_PARAMETER);
+        if h.size as usize != head || bytes > u64::from(size) - head as u64 {
+            return Err(0);
         }
         // Before the copy is made.
         if u64::from(h.count) > MAX_ITEMS {
@@ -225,18 +228,22 @@ impl<H: Host> Runtime<H> {
             }
             sel::SET_RECT_RGN => lock(&self.gdi).set_rect_rgn(h, rect(2)).map(|()| 1),
             sel::OFFSET_RGN => lock(&self.gdi).offset_rgn(h, i(a[2]), i(a[3])).map(|k| k as u64),
+            // No region is FALSE without an error code (run 51923981536).
             sel::EQUAL_RGN => {
                 let g = lock(&self.gdi);
                 match (g.region(a[1]), g.region(a[2])) {
                     (Some(x), Some(y)) => Ok(u64::from(x.rects() == y.rects())),
-                    _ => Err(err::INVALID_HANDLE),
+                    _ => Err(0),
                 }
             }
             sel::RECT_IN_RGN => {
                 let g = lock(&self.gdi);
                 let r = g.region(h).ok_or(err::INVALID_HANDLE)?;
-                let want = rect(2).normalized();
-                Ok(u64::from(r.rects().iter().any(|p| !p.intersect(&want).is_empty())))
+                // One without an area is in the region that is around it (run
+                // 51923981536).
+                let w = rect(2).normalized();
+                let over = |p: &Rect| w.left < p.right && w.right > p.left && w.top < p.bottom && w.bottom > p.top;
+                Ok(u64::from(r.rects().iter().any(over)))
             }
             sel::RGN_DATA => self.region_data(h, a[2] as u32, a[3]),
             sel::EXT_RGN => self.ext_region(a[1], a[2] as u32, a[3]),
@@ -304,7 +311,11 @@ impl<H: Host> Runtime<H> {
             sel::NEAREST_INDEX => lock(&self.gdi).nearest_index(h, a[2] as u32).map(|v| OK | u64::from(v)),
             sel::SET_BITMAP_BITS => {
                 // Only what the bitmap holds is read.
-                let size = lock(&self.gdi).bitmap_bits(mem, h, None)?.0;
+                let size = {
+                    let g = lock(&self.gdi);
+                    g.bitmap(h).ok_or(err::INVALID_HANDLE)?;
+                    g.bitmap_bits(mem, h, None)?.0
+                };
                 let b = self.ext_vec(a[3], u64::from((a[2] as u32).min(size).min(MAX_BITS)))?;
                 lock(&self.gdi).put_bitmap_bits(mem, h, &b).map(u64::from)
             }
@@ -398,19 +409,22 @@ impl<H: Host> Runtime<H> {
     /// character (Learn, GetCharWidth32). The DC's spacing is not part of a
     /// width. A face without outlines has no ABC widths (Learn: only TrueType
     /// fonts have them), but GetCharABCWidthsFloat works for any font (Learn):
-    /// there the whole advance is B. Its values are those of the glyph that is
-    /// drawn, so they are whole numbers where a logical unit is a pixel.
+    /// there the whole advance is B. Native run 51923981536 (D1404): the
+    /// values are those of the glyph that is drawn, GetCharWidthFloat's a
+    /// sixteenth of the advance; the ABC functions take numbers past 0xFFFF,
+    /// here (inferred) their low 16 bits.
     fn char_widths(&self, hdc: u64, [first, count, codes, out, kind]: [u64; 5]) -> R {
         use sel::text as t;
         let units = if codes != 0 {
             self.read_units(codes, count)?
         } else {
-            if first.saturating_add(count) > 0x1_0000 {
+            let past = first.saturating_add(count) > 0x1_0000;
+            if count > 0x1_0000 || past && kind & t::WIDTH_ABC == 0 {
                 return Err(err::INVALID_PARAMETER);
             }
             (first..first + count).map(|c| c as u16).collect()
         };
-        let f = self.device_font(hdc)?;
+        let f = self.device_font(hdc).map_err(no_dc_for_widths)?;
         let mut e = lock(&self.fonts);
         let glyphs = if kind & t::WIDTH_GLYPHS != 0 {
             units
@@ -418,10 +432,10 @@ impl<H: Host> Runtime<H> {
             e.glyph_indices(&f.font, &units, false).ok_or(err::NOT_SUPPORTED)?
         };
         let m = e.metrics(&f.font, &glyphs).ok_or(err::NOT_SUPPORTED)?;
-        let float = |v: f32| f.logical(f64::from(v)) as f32;
+        let float = |v: i64| f.logical(v as f64) as f32;
         let b: Vec<u8> = match (kind & t::WIDTH_ABC != 0, kind & t::WIDTH_FLOAT != 0) {
             (false, false) => m.iter().flat_map(|m| f.units(m.advance).to_le_bytes()).collect(),
-            (false, true) => m.iter().flat_map(|m| float(m.exact).to_le_bytes()).collect(),
+            (false, true) => m.iter().flat_map(|m| (float(m.advance.into()) / 16.0).to_le_bytes()).collect(),
             (true, float_abc) => {
                 let boxes = match e.black_boxes(&f.font, &glyphs) {
                     Some(b) => b,
@@ -432,12 +446,12 @@ impl<H: Host> Runtime<H> {
                 for (m, (left, width)) in m.iter().zip(boxes) {
                     if float_abc {
                         let c = i64::from(m.advance) - i64::from(left) - i64::from(width);
-                        let abc = AbcFloat { a: float(left as f32), b: float(width as f32), c: float(c as f32) };
+                        let abc = AbcFloat { a: float(left.into()), b: float(width.into()), c: float(c) };
                         let mut one = [0u8; AbcFloat::SIZE];
                         abc.write_to(&mut one);
                         b.extend(one);
                     } else {
-                        let (a, width) = (f.units(left), f.units(width).max(1));
+                        let (a, width) = (f.units(left), f.units(width));
                         let abc =
                             Abc { a, b: width as u32, c: f.units(m.advance).saturating_sub(a).saturating_sub(width) };
                         let mut one = [0u8; Abc::SIZE];
@@ -453,18 +467,20 @@ impl<H: Host> Runtime<H> {
         Ok(1)
     }
 
-    /// GetKerningPairsW: without a buffer how many pairs there are; a buffer
-    /// for fewer is an error (Learn).
+    /// GetKerningPairsW: without a buffer how many pairs there are; else those
+    /// copied, the first ones when it has not room for all (native run
+    /// 51923981536, D1404: Learn has an error); no room at all is an error.
     fn kerning_pairs(&self, hdc: u64, count: u32, at: u64) -> R {
         let f = self.device_font(hdc)?;
-        let pairs = lock(&self.fonts).kerning(&f.font);
+        let mut pairs = lock(&self.fonts).kerning(&f.font);
         if at != 0 {
-            if (count as usize) < pairs.len() {
+            if count == 0 {
                 return Err(err::INVALID_PARAMETER);
             }
+            pairs.truncate(count as usize);
             let mut b = vec![0u8; KerningPair::SIZE * pairs.len()];
             for (c, p) in b.as_chunks_mut::<{ KerningPair::SIZE }>().0.iter_mut().zip(&pairs) {
-                let amount = gdi::xform::round(f.logical(p.amount));
+                let amount = f.rounded(p.amount);
                 KerningPair { first: p.first, second: p.second, amount }.write_to(c);
             }
             self.ext_write(at, &b)?;
@@ -491,6 +507,11 @@ impl<H: Host> Runtime<H> {
                 let f = self.device_font(hdc)?;
                 let l = lock(&self.fonts).glyph_layout(&f.font, &glyphs).ok_or(err::NOT_SUPPORTED)?;
                 self.write_extents(&f, &l, [a[4], a[5], a[6], a[7]])
+            }
+            t::WIDTH_INFO => {
+                let f = self.device_font(hdc)?;
+                let info = lock(&self.fonts).width_info(&f.font).ok_or(err::NOT_SUPPORTED)?;
+                self.write_i32s(a[2], &info.map(|v| f.units(v))).map(|()| 1)
             }
             t::FONT_DATA => self.font_data(hdc, a[2] as u32, a[3] as u32, a[4], a[5] as u32),
             t::UNICODE_RANGES => self.unicode_ranges(hdc, a[2]),

@@ -418,13 +418,15 @@ fn metrics(hdc: u64) -> Option<Metrics> {
 }
 
 /// The width of `n` units at `s` in `hdc`'s font, and each unit's extent
-/// into `dx` (when not 0).
+/// into `dx` (when not 0). DrawText's text is kerned, TextOut's is not (native
+/// run 51923981536, D1404).
 fn extent(hdc: u64, s: u64, n: usize, dx: u64) -> i32 {
     if n == 0 {
         return 0;
     }
     let mut size = [0i32; 2];
-    let (ok, _) = call_e(op::GDI_TEXT, &[t::EXTENT, hdc, s, n as u64, u64::MAX, 0, dx, ptr::addr_of(&mut size)]);
+    let args = [t::EXTENT, hdc, s, n as u64, u64::MAX, 0, dx, ptr::addr_of(&mut size), 1];
+    let (ok, _) = call_e(op::GDI_TEXT, &args);
     if ok == 0 { 0 } else { size[0] }
 }
 
@@ -507,7 +509,7 @@ fn draw_line(c: &Ctx, line0: usize, a: usize, b: usize, x: i32, y: i32, ellipsis
     let _ = line0;
     let base = if a == 0 { 0 } else { pos_at(c.pos, a - 1) };
     let mut rect = c.rect.abi();
-    let options = if c.clip { ETO_CLIPPED } else { 0 };
+    let options = t::KERNED | if c.clip { ETO_CLIPPED } else { 0 };
     let prect = if c.clip { ptr::addr_of(&mut rect) } else { 0 };
     let mut i = a;
     while i < b {

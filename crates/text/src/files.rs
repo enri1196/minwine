@@ -42,10 +42,6 @@ pub struct Ranges {
     pub bytes: bool,
 }
 
-/// The most kerning pairs a face gives: several characters may share a
-/// glyph.
-const MAX_PAIRS: usize = 1 << 20;
-
 /// Two characters and how much closer (negative) or further apart they are
 /// drawn, in pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -178,23 +174,23 @@ impl Engine {
         })
     }
 
-    /// GetKerningPairs: the pairs of the face's `kern` table, for every
-    /// character of the Basic Multilingual Plane that has a pair's glyph, in
-    /// the table's order; empty for a face without one. Kerning that a face
-    /// has only in OpenType's `GPOS` is not among them, as GDI does not read
-    /// it (inferred: Learn speaks of the font's kerning pairs).
+    /// GetKerningPairs: the pairs of the face's `kern` table, each for the
+    /// first character of the Basic Multilingual Plane that has the pair's
+    /// glyphs (native run 51923981536, D1404), in the table's order; empty for
+    /// a face without one. Kerning that a face has only in OpenType's `GPOS`
+    /// is not among them (inferred: Learn speaks of the font's kerning pairs).
     pub fn kerning(&mut self, f: &Font) -> Vec<KernPair> {
         let size = f64::from(f.size);
         let pairs = self.with_face(f, |face, _| {
             let kern = face.kern().ok()?;
             let scale = size / f64::from(face.head().ok()?.units_per_em().max(1));
-            let mut chars: HashMap<u32, Vec<u16>> = HashMap::new();
+            let mut chars: HashMap<u32, u16> = HashMap::new();
             for (c, g) in face.charmap().mappings() {
                 if let Ok(c) = u16::try_from(c) {
-                    chars.entry(g.to_u32()).or_default().push(c);
+                    chars.entry(g.to_u32()).and_modify(|first| *first = c.min(*first)).or_insert(c);
                 }
             }
-            let of = |g: u16| chars.get(&u32::from(g)).map_or(&[][..], Vec::as_slice);
+            let of = |g: u16| chars.get(&u32::from(g)).copied();
             let mut out = Vec::new();
             for t in kern.subtables().filter_map(Result::ok) {
                 // A subtable of minimum values limits kerning, it is none.
@@ -205,14 +201,10 @@ impl Engine {
                 let Ok(SubtableKind::Format0(t)) = t.kind() else { continue };
                 for p in t.pairs() {
                     let amount = f64::from(p.value()) * scale;
-                    for &first in of(p.left().to_u16()) {
-                        let left = MAX_PAIRS - out.len();
-                        if left == 0 {
-                            return Some(out);
-                        }
-                        let second = of(p.right().to_u16()).iter().take(left);
-                        out.extend(second.map(|&second| KernPair { first, second, amount }));
-                    }
+                    let (Some(first), Some(second)) = (of(p.left().to_u16()), of(p.right().to_u16())) else {
+                        continue;
+                    };
+                    out.push(KernPair { first, second, amount });
                 }
             }
             Some(out)
@@ -286,7 +278,7 @@ mod tests {
         assert!(!e.remove_file("c:\\a.ttf", 0));
     }
 
-    /// The pairs of a `kern` table, once for each character of a glyph.
+    /// The pairs of a `kern` table, once for a glyph of several characters.
     #[test]
     fn kerning_pairs() {
         const KERN: &[u8] = include_bytes!("../../../tests/conformance/m11_b_p10_fonts/minwine-kern.ttf");
@@ -295,9 +287,11 @@ mod tests {
         e.add_font(TEST.to_vec(), false);
         let f = font(&mut e, "Minwine Kern", 400);
         let p = |first: char, second: char, amount| KernPair { first: first as u16, second: second as u16, amount };
-        let want =
-            [p(' ', 'A', -1.0), p('\u{a0}', 'A', -1.0), p('A', 'B', -2.0), p('A', '\u{416}', 3.0), p('B', 'A', 1.0)];
+        let want = [p(' ', 'A', -1.0), p('A', 'B', -2.0), p('A', '\u{416}', 3.0), p('B', 'A', 1.0)];
         assert_eq!(e.kerning(&f), want);
+        // They change no text (run 51923981536): only `GPOS` does.
+        let units: Vec<u16> = "ABAB".encode_utf16().collect();
+        assert!(!f.kerned && e.layout(&f, &units).extents == [11, 21, 32, 42]);
         let f = font(&mut e, "Minwine Test", 400);
         assert!(e.kerning(&f).is_empty());
 

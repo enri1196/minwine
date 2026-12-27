@@ -186,9 +186,11 @@ fn widths(hdc: SPtr, first: u32, count: u32, codes: u64, out: Ptr, kind: u64) ->
         as u32
 }
 
-/// For the characters from `first` to `last`, UTF-16 units.
+/// For the characters from `first` to `last`, UTF-16 units. Past 0xFFFF only
+/// the functions for ABC widths go on (native run 51923981536, D1404), with
+/// the low 16 bits (inferred).
 fn widths_w(hdc: SPtr, first: u32, last: u32, out: Ptr, kind: u64) -> u32 {
-    if first > last || last > 0xFFFF {
+    if first > last || last > 0xFFFF && kind & t::WIDTH_ABC == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
     widths(hdc, first, last - first + 1, 0, out, kind)
@@ -236,6 +238,16 @@ pub extern "system" fn GetCharWidthA(hdc: SPtr, first: u32, last: u32, out: Ptr)
     widths_a(hdc, first, last, out, 0)
 }
 
+/// `BOOL GetCharWidthInfo(HDC, PCHWIDTHINFO)`: the least left and right side
+/// bearing and the least width in the font, as native run 51923981536 has
+/// them for one font; it is in no header (D1404, the meaning inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCharWidthInfo(hdc: SPtr, info: Ptr) -> u32 {
+    call(op::GDI_TEXT, &[t::WIDTH_INFO, wide_s(hdc), wide(info)]) as u32
+}
+
+/// `BOOL GetCharWidthFloatW(HDC, UINT first, UINT last, PFLOAT)`: sixteenths
+/// of the widths (native run 51923981536, D1404).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCharWidthFloatW(hdc: SPtr, first: u32, last: u32, out: Ptr) -> u32 {
     widths_w(hdc, first, last, out, t::WIDTH_FLOAT)
@@ -312,7 +324,9 @@ pub extern "system" fn GetTextExtentPointI(hdc: SPtr, glyphs: Ptr, count: i32, s
 // ------------------------------------------------------------ kerning
 
 /// `DWORD GetKerningPairsW(HDC, DWORD, LPKERNINGPAIR)`: how many there are
-/// without a buffer; a buffer for fewer than those is an error (Learn).
+/// without a buffer, else how many were written: a buffer for fewer than there
+/// are is filled, unlike Learn says, and one for none is an error (native run
+/// 51923981536, D1404).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetKerningPairsW(hdc: SPtr, count: u32, pairs: Ptr) -> u32 {
     call(op::GDI_TEXT, &[t::KERNING, wide_s(hdc), u64::from(count), wide(pairs)]) as u32
@@ -350,13 +364,13 @@ pub extern "system" fn GetKerningPairsA(hdc: SPtr, count: u32, pairs: Ptr) -> u3
     if to.is_null() {
         return n;
     }
-    if count < n {
+    if count == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
-    for (i, p) in ansi().enumerate() {
+    for (i, p) in ansi().take(count as usize).enumerate() {
         to.add(i).write(p);
     }
-    n
+    n.min(count)
 }
 
 /// GetKerningPairs, the name without a letter: GetKerningPairsA.
@@ -381,9 +395,13 @@ pub extern "system" fn GetTextCharacterExtra(hdc: SPtr) -> i32 {
     crate::ext::value(hdc, x::VALUE_CHAR_EXTRA, None).unwrap_or(NO_EXTRA) as i32
 }
 
-/// `BOOL SetTextJustification(HDC, int extra, int count)`.
+/// `BOOL SetTextJustification(HDC, int extra, int count)`. No DC sets no last
+/// error (native run 51923981536, D1404).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetTextJustification(hdc: SPtr, extra: i32, count: i32) -> u32 {
+    if hdc == 0 {
+        return 0;
+    }
     let args = [wide_s(hdc), x::VALUE_JUSTIFY, 1, crate::s(extra), crate::s(count)];
     u32::from(crate::dc::dc_ok(x::VALUE, &args).is_some())
 }

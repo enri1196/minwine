@@ -119,9 +119,7 @@ static void state_values(void) {
     printf("stretch mode: %d %d", SetStretchBltMode(dc, HALFTONE), SetStretchBltMode(dc, COLORONCOLOR));
     printf("; 5: %d error=%lu\n", SetStretchBltMode(dc, 5), GetLastError());
     SetStretchBltMode(dc, BLACKONWHITE);
-    SetLastError(0);
-    printf("poly fill: %d %d; 3: %d error=%lu\n", SetPolyFillMode(dc, WINDING), SetPolyFillMode(dc, ALTERNATE),
-           SetPolyFillMode(dc, 3), GetLastError());
+    printf("poly fill: %d %d\n", SetPolyFillMode(dc, WINDING), SetPolyFillMode(dc, ALTERNATE));
     SetLastError(0);
     printf("graphics mode: %d %d; 3: %d error=%lu\n", SetGraphicsMode(dc, GM_ADVANCED), SetGraphicsMode(dc, GM_COMPATIBLE),
            SetGraphicsMode(dc, 3), GetLastError());
@@ -204,6 +202,11 @@ static void mapping(void) {
     printf("dptolp 5,7 under the transform: %ld,%ld\n", pts[0].x, pts[0].y);
     printf("identity: %d", SetWorldTransform(dc, &(XFORM){1, 0, 0, 1, 0, 0}));
     printf("; compatible after it: %d\n", SetGraphicsMode(dc, GM_COMPATIBLE));
+    // Shapes on a DC that has had a world transform take in their right and
+    // bottom edges on Windows (native run 51923981536, D1404), not under Wine:
+    // the rest is drawn on a new one.
+    DeleteDC(dc);
+    dc = dib_dc(W, H, &bits);
     DeleteObject(red);
     DeleteDC(src);
 }
@@ -229,8 +232,8 @@ static void regions(void) {
     printf("; box %d", GetClipBox(dc, &box));
     printf(" %ld,%ld-%ld,%ld\n", box.left, box.top, box.right, box.bottom);
     printf("ext and null: %d; ext mode 0: %d\n", ExtSelectClipRgn(dc, NULL, RGN_AND), ExtSelectClipRgn(dc, a, 0));
-    printf("intersect: %d", IntersectClipRect(dc, 2, 2, 12, 12));
-    printf("; exclude: %d", ExcludeClipRect(dc, 4, 4, 8, 8));
+    IntersectClipRect(dc, 2, 2, 12, 12);
+    printf("exclude: %d", ExcludeClipRect(dc, 4, 4, 8, 8));
     GetClipBox(dc, &box);
     printf("; box %ld,%ld-%ld,%ld", box.left, box.top, box.right, box.bottom);
     printf("; visible 5,5-7,7 %d, 3,3-5,5 %d, 20,20-30,30 %d\n", RectVisible(dc, &(RECT){5, 5, 7, 7}),
@@ -655,6 +658,13 @@ static void selfcheck_shapes(void) {
     box_of(1, &r);
     check("GM_ADVANCED rectangle 1,1-7,5: 1,1 to 7,5 inclusive", r.right == 8 && r.bottom == 6 && r.left == 1);
     SetGraphicsMode(dc, GM_COMPATIBLE);
+    // Native run 51923981536 (D1404): the value of a mode that is none, and
+    // of a clip that is one rectangle.
+    SetLastError(0);
+    check("setpolyfillmode 0: the mode before, no error", SetPolyFillMode(dc, 0) == ALTERNATE && GetLastError() == 0);
+    SetPolyFillMode(dc, ALTERNATE);
+    check("intersectcliprect: COMPLEXREGION", IntersectClipRect(dc, 2, 2, 12, 12) == COMPLEXREGION);
+    SelectClipRgn(dc, NULL);
     // Wide pens: CreatePen wider than 1 is geometric with round ends and
     // joins, centred on the path.
     HPEN wide = CreatePen(PS_SOLID, 3, RED);

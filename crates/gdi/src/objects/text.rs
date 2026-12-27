@@ -103,6 +103,7 @@ impl Gdi {
     ) -> Result<(), Failed> {
         let dc = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
         match &dc.kind {
+            DcKind::Screen if dc.more.info => Ok(()),
             DcKind::Screen => Err(err::NOT_SUPPORTED),
             DcKind::Memory => {
                 let b = self.bitmap(dc.bitmap).ok_or(err::INVALID_HANDLE)?;

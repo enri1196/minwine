@@ -3,7 +3,7 @@ restore 5: 0, -3: 0, 0: 0
 restore 1: 1, then -1: 0, save: 1
 rop2 7: 13 now 7; 0: 0 error=87; 17: 0 error=87
 stretch mode: 1 4; 5: 0 error=87
-poly fill: 1 2; 3: 0 error=87
+poly fill: 1 2
 graphics mode: 1 2; 3: 0 error=0
 map mode: 1 8; 9: 0
 layout: 0 0
@@ -36,7 +36,7 @@ combine disjoint and: 1
 select xor: 3; box 3 0,0-10,10; filled 64 (5,5 0xffffff, 3,3 0xff, 7,7 0xff)
 getcliprgn: 1; select null: 2; getcliprgn: 0; box 2 0,0-16,16
 ext and null: 0; ext mode 0: 0
-intersect: 2; exclude: 3; box 2,2-12,12; visible 5,5-7,7 0, 3,3-5,5 1, 20,20-30,30 0
+exclude: 3; box 2,2-12,12; visible 5,5-7,7 0, 3,3-5,5 1, 20,20-30,30 0
 ext or 0,0-3,3: 3; filled 92 (0,0 0xff, 5,5 0xffffff, 11,11 0xff)
 viewport 4,4: select 0,0-6,6 box -4,-4-2,2; intersect 0,0-2,2 box 0,0-2,2; getcliprgn 1; reselected at 0,0: box 4,4-6,6
 line 1,1-9,5

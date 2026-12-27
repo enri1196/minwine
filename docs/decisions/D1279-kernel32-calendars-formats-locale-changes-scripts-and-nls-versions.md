@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1280
+- **Amended by:** D1280, D1404
 - **Superseded by:** —
 
 kernel32 exports 46 of the 53 functions of package P06 of the base API plan.

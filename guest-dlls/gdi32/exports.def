@@ -242,6 +242,7 @@ GetCharWidthA
 GetCharWidthFloatA
 GetCharWidthFloatW
 GetCharWidthI
+GetCharWidthInfo
 GetCharWidthW
 GetColorAdjustment
 GetDCBrushColor

@@ -353,7 +353,12 @@ pub extern "system" fn StretchBlt(
 ) -> u32 {
     let dst = nt_types::wide_s(dst);
     let src = nt_types::wide_s(src);
-    call(op::GDI_BLT, &[dst, s(x), s(y), s(w), s(h), src, s(sx), s(sy), s(sw), s(sh), u64::from(rop), 1]) as u32
+    let done = call(op::GDI_BLT, &[dst, s(x), s(y), s(w), s(h), src, s(sx), s(sy), s(sw), s(sh), u64::from(rop), 1]);
+    if done == 0 && src == 0 {
+        // ERROR_INVALID_HANDLE (native run 51923981536, D1404).
+        ptr::set_last_error(6);
+    }
+    done as u32
 }
 
 #[unsafe(no_mangle)]

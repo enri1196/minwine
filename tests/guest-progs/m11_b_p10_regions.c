@@ -2,7 +2,8 @@
 // link: gdi32 user32
 //
 // M11, P10 (D1310): region objects and a DC's clip, meta and system
-// regions: values, errors and rectangles.
+// regions: values, errors and rectangles. IntersectClipRect's value, which
+// Wine 11.23 gives otherwise than Windows, is in m11_b_p10_checks (D1404).
 #include "m11_b_p10.h"
 
 static void create(void) {
@@ -92,7 +93,7 @@ static void clip(void) {
     CALL(GetRandomRgn(dc, r, 4));
     region("a memory DC's system region", r);
     CALL(GetMetaRgn(dc, r));
-    CALL(IntersectClipRect(dc, 2, 2, 10, 10));
+    IntersectClipRect(dc, 2, 2, 10, 10);
     CALL(OffsetClipRgn(dc, 3, -1));
     CALL(GetRandomRgn(dc, r, 1));
     region("clip", r);
@@ -103,7 +104,7 @@ static void clip(void) {
     clear();
     PatBlt(dc, 0, 0, W, H, BLACKNESS);
     printf("pixels in the metaregion %d\n", dark());
-    CALL(IntersectClipRect(dc, 0, 0, 8, 5));
+    IntersectClipRect(dc, 0, 0, 8, 5);
     clear();
     CALL(GetRandomRgn(dc, r, 1));
     region("clip in the metaregion", r);
@@ -116,7 +117,7 @@ static void clip(void) {
     CALL(GetMetaRgn(dc, r));
     region("meta again", r);
     CALL(SaveDC(dc));
-    CALL(IntersectClipRect(dc, 5, 1, 6, 2));
+    IntersectClipRect(dc, 5, 1, 6, 2);
     CALL(SetMetaRgn(dc));
     CALL(RestoreDC(dc, -1));
     CALL(GetMetaRgn(dc, r));

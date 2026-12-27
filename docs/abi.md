@@ -3295,8 +3295,12 @@ The selectors:
   alignment (3). The value is the previous one.
 - 2 GetTextMetricsW, or A (`[hdc, out*, ansi]`; 60 or 56 bytes).
 - 3 GetTextExtentExPointW (`[hdc, string*, count, max_extent, fit*,
-  dx*, size*]`; a `max_extent` of -1 asks for no fit).
-- 4 ExtTextOutW (`[hdc, x, y, options, rect*, string*, count, dx*]`).
+  dx*, size*, kerned]`; a `max_extent` of -1 asks for no fit). `kerned`
+  is 1 for DrawText and GetCharacterPlacement, which kern, and 0 for the
+  extent functions, which do not (D1404).
+- 4 ExtTextOutW (`[hdc, x, y, options, rect*, string*, count, dx*]`). The
+  low 32 bits of `options` are the ETO_ flags; bit 32
+  (`gdi_text::KERNED`) asks for kerned text, as in 3.
 - 5 the fonts EnumFontFamilies reports (`[face*, out*, capacity, ex,
   charset]`): EnumFontFamiliesW's (`ex` 0) or EnumFontFamiliesExW's for
   lfCharSet `charset` (`ex` 1). `face` is a UTF-16 name of up to 32
@@ -3942,7 +3946,8 @@ a failure; the others answer 0 for a failure as every bridge call does.
   BLENDFUNCTION's four bytes).
 - 24 PALETTE `[logpalette*]`; 25 SELECT_PALETTE `[hdc, hpal]`; 26 REALIZE
   `[hdc]`.
-- 27 DISPLAY_DC `[driver*, device*]` (UTF-16, at most 260 units): a DC of
+- 27 DISPLAY_DC `[driver*, device*, info]` (UTF-16, at most 260 units;
+  `info` 1 for CreateIC, D1404): a DC of
   the display for "DISPLAY" or a monitor's `\\.\DISPLAYn`; anything else is
   ERROR_INVALID_PRINTER_NAME (1801).
 - 28 GAMMA `[hdc, ramp*, set]`: GetDeviceGammaRamp (0) writes the 1536-byte
@@ -7603,3 +7608,4 @@ marks a value that has `gdi_dc::OK` (bit 32) set on success.
 | 18 ADD_FILE | `[path*, units, flags, data*, size]`: the faces added |
 | 19 REMOVE_FILE | `[path*, units, flags]` |
 | 20 EXTENT_GLYPHS | `[hdc, glyphs*, count, max_extent, fit*, dx*, size*]` |
+| 21 WIDTH_INFO | `[hdc, info*]`: GetCharWidthInfo, three LONGs (D1404) |

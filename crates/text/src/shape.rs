@@ -12,7 +12,8 @@ use cosmic_text::skrifa::raw::TableProvider;
 use cosmic_text::skrifa::{GlyphId, MetadataProvider, instance::Size};
 use harfrust::{BufferClusterLevel, BufferFlags, Direction, Feature, Script, Tag, UnicodeBuffer};
 
-use crate::{Engine, Font, Layout, MAX_PEN, glyph::location, round};
+use crate::glyph::{existing, location, num_glyphs};
+use crate::{Engine, Font, Layout, round};
 
 /// One item to shape.
 #[derive(Clone, Copy, Debug)]
@@ -55,8 +56,6 @@ pub struct Run {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Metric {
     pub advance: i32,
-    /// The advance before it is rounded.
-    pub exact: f32,
     /// The ink's left and right edges from the origin; `None` without ink.
     pub ink: Option<(f32, f32)>,
 }
@@ -149,23 +148,43 @@ impl Engine {
 
     /// Each glyph's advance (the face's horizontal metric at `f`'s size,
     /// rounded to a pixel) and ink extent, a variable face's at `f`'s
-    /// weight. `None` without the face.
+    /// weight; a glyph past the last is glyph 0 (GetCharWidthI in native run
+    /// 51923981536, D1404). `None` without the face.
     pub fn metrics(&mut self, f: &Font, glyphs: &[u16]) -> Option<Vec<Metric>> {
         let (size, weight) = (f.size, f.weight);
         self.with_face(f, |face, _| {
             let at = location(face, weight);
             let m = face.glyph_metrics(Size::new(size), &at);
+            let n = num_glyphs(face);
             Some(
                 glyphs
                     .iter()
                     .map(|&g| {
-                        let gid = GlyphId::new(u32::from(g));
+                        let gid = existing(g, n);
                         let ink = m.bounds(gid).filter(|b| b.x_max > b.x_min).map(|b| (b.x_min, b.x_max));
-                        let exact = m.advance_width(gid).unwrap_or(0.0);
-                        Metric { advance: round(exact), exact, ink }
+                        Metric { advance: round(m.advance_width(gid).unwrap_or(0.0)), ink }
                     })
                     .collect(),
             )
+        })
+    }
+
+    /// GetCharWidthInfo's three values, pixels: the least room a glyph has to
+    /// its left and to its right, and the narrowest glyph's width. `None`
+    /// without the face.
+    pub fn width_info(&mut self, f: &Font) -> Option<[i32; 3]> {
+        let size = f.size;
+        self.with_face(f, |face, _| {
+            let hhea = face.hhea().ok()?;
+            let scale = size / f32::from(face.head().ok()?.units_per_em().max(1));
+            let px = |v: i16| round(f32::from(v) * scale);
+            let hmtx = face.hmtx().ok()?;
+            let narrowest = hmtx.h_metrics().iter().map(|m| m.advance()).min()?;
+            Some([
+                px(hhea.min_left_side_bearing().to_i16()),
+                px(hhea.min_right_side_bearing().to_i16()),
+                round(f32::from(narrowest) * scale),
+            ])
         })
     }
 
@@ -174,14 +193,12 @@ impl Engine {
     /// break character is a break is inferred. `None` without the face.
     pub fn glyph_layout(&mut self, f: &Font, glyphs: &[u16]) -> Option<Layout> {
         let break_glyph = *self.glyph_indices(f, &[f.metrics.break_char], false)?.first()?;
-        let (mut pen, mut breaks) = (0i32, 0);
-        let extents = self.metrics(f, glyphs)?.into_iter().zip(glyphs).map(|(m, &g)| {
-            let add = f.spacing.after(1, usize::from(g == break_glyph), &mut breaks);
-            pen = pen.saturating_add(m.advance).saturating_add(add).clamp(-MAX_PEN, MAX_PEN);
+        let mut pen = 0;
+        let ends = self.metrics(f, glyphs)?.into_iter().zip(glyphs).map(|(m, &g)| {
+            pen = f.spacing.after(pen, m.advance, 1, usize::from(g == break_glyph));
             pen
         });
-        let extents = extents.collect();
-        Some(Layout { extents, width: pen, breaks })
+        Some(Layout::of(&ends.collect::<Vec<_>>()))
     }
 
     /// Whether `script`'s characters in `text` have glyphs in `f`'s face:

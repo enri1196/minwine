@@ -32,7 +32,6 @@ GetRandomRgn(dc, r, 3) = 0 (no error)
 GetRandomRgn(dc, r, 4) = 1
 a memory DC's system region: type 2 box 0,0,24,24 rects 1: [0,0,24,24]
 GetMetaRgn(dc, r) = 0 (no error)
-IntersectClipRect(dc, 2, 2, 10, 10) = 2
 OffsetClipRgn(dc, 3, -1) = 2
 GetRandomRgn(dc, r, 1) = 1
 clip: type 2 box 5,1,13,9 rects 1: [5,1,13,9]
@@ -41,7 +40,6 @@ GetClipRgn(dc, r) = 0 (no error)
 GetMetaRgn(dc, r) = 1
 meta: type 2 box 5,1,13,9 rects 1: [5,1,13,9]
 pixels in the metaregion 64
-IntersectClipRect(dc, 0, 0, 8, 5) = 2
 GetRandomRgn(dc, r, 1) = 1
 clip in the metaregion: type 2 box 0,0,8,5 rects 1: [0,0,8,5]
 GetRandomRgn(dc, r, 3) = 1
@@ -52,7 +50,6 @@ SetMetaRgn(dc) = 2
 GetMetaRgn(dc, r) = 1
 meta again: type 2 box 5,1,8,5 rects 1: [5,1,8,5]
 SaveDC(dc) = 1
-IntersectClipRect(dc, 5, 1, 6, 2) = 2
 SetMetaRgn(dc) = 2
 RestoreDC(dc, -1) = 1
 GetMetaRgn(dc, r) = 1

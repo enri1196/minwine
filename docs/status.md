@@ -2517,6 +2517,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   font's tables and characters, character and ABC widths, kerning pairs,
   character spacing and justification, and more ANSI forms. Kerning pairs that a
   font has only in its GPOS table are not reported.
+- Calendars, date and duration formats, a string's scripts, IsTextUnicode and gdi32's
+  regions, paths, shapes and text spacing answer as a native Windows run did (D1404), in
+  both widths: TextOut does not kern and DrawText does, arcs and round regions have
+  Windows' points, and small ellipses are closed. `GetCharWidthInfo` is new.
 
 ## Open
 

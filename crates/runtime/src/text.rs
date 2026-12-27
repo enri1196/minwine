@@ -12,7 +12,7 @@ use gdi::xform::round;
 use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_types::abi::LogFontW;
 use nt_types::window::{gdi_ext, gdi_text as sel};
-use text::{Curve, Figure, Layout, LogFont, MAX_PEN, Mask, Outline, Spacing, TextMetrics};
+use text::{Curve, Figure, Layout, LogFont, MAX_PEN, Mask, Outline, TextMetrics};
 
 type R = std::result::Result<u64, u32>;
 
@@ -41,8 +41,6 @@ const GDI_ERROR: u64 = 0xFFFF_FFFF;
 pub(crate) struct Drawn {
     pub cov: Mask,
     pub cell: Rect,
-    /// The break characters that got SetTextJustification's space.
-    pub breaks: i32,
 }
 
 /// A DC's font as its text is measured and drawn. The font's height, the
@@ -70,7 +68,15 @@ impl DeviceFont {
 
     /// `pixels` in logical units, rounded.
     pub fn units(&self, pixels: i32) -> i32 {
-        round(self.logical(f64::from(pixels)))
+        self.rounded(f64::from(pixels))
+    }
+
+    /// `pixels` in logical units, rounded, halves upwards (native run
+    /// 51923981536, D1404): what the division makes a hair less than a half
+    /// is one.
+    pub fn rounded(&self, pixels: f64) -> i32 {
+        const HAIR: f64 = 1e-6;
+        round((self.logical(pixels) + 0.5 + HAIR).floor())
     }
 
     /// `pixels` along the text on the device.
@@ -93,16 +99,25 @@ impl DeviceFont {
 
 /// The pieces that are drawn one by one at lpDx's advances, as (first unit,
 /// units, pen): a surrogate pair is drawn together, at its first unit's
-/// place. And where the pen ends.
-fn pieces(units: &[u16], dx: &[i32]) -> (Vec<(usize, usize, i32)>, i32) {
+/// place. And where the pen ends. SetTextCharacterExtra's `extra` adds to each
+/// advance, whatever that makes of it (native run 51923981536, D1404).
+fn pieces(units: &[u16], dx: &[i32], extra: i32) -> (Vec<(usize, usize, i32)>, i32) {
     let (mut out, mut pen, mut i) = (Vec::new(), 0i32, 0);
     while i < units.len() {
         let n = if (0xD800..0xDC00).contains(&units[i]) && i + 1 < units.len() { 2 } else { 1 };
         out.push((i, n, pen));
-        pen = dx.iter().skip(i).take(n).fold(pen, |pen, &d| pen.saturating_add(d).clamp(-MAX_PEN, MAX_PEN));
+        let after = |pen: i32, &d: &i32| pen.saturating_add(d.saturating_add(extra)).clamp(-MAX_PEN, MAX_PEN);
+        pen = dx.iter().skip(i).take(n).fold(pen, after);
         i += n;
     }
     (out, pen)
+}
+
+/// The error of GetTextExtentPoint32 and GetCharWidth32 for a font that could
+/// not be had: without a DC ERROR_INVALID_PARAMETER (native run 51923981536,
+/// D1404).
+pub(crate) fn no_dc_for_widths(e: u32) -> u32 {
+    if e == INVALID_HANDLE { INVALID_PARAMETER } else { e }
 }
 
 impl<H: Host> Runtime<H> {
@@ -121,22 +136,32 @@ impl<H: Host> Runtime<H> {
         self.realize(&lf)
     }
 
-    /// The font of `hdc` for its mapping, with its spacing.
+    /// The font of `hdc` for its mapping, with its spacing. Text in it is not
+    /// kerned: only DrawText's and GetCharacterPlacement's is (native run
+    /// 51923981536, D1404).
     pub(crate) fn device_font(&self, hdc: u64) -> std::result::Result<DeviceFont, u32> {
-        let (mut lf, (sx, sy), (extra, (more, breaks), drawn)) = {
+        let mut f = self.kerned_font(hdc)?;
+        f.font.kerned = false;
+        Ok(f)
+    }
+
+    /// As [`Runtime::device_font`], kerned when the face has such kerning.
+    fn kerned_font(&self, hdc: u64) -> std::result::Result<DeviceFont, u32> {
+        let (mut lf, (sx, sy), (extra, (more, breaks))) = {
             let g = lock(&self.gdi);
             (g.dc_logfont(hdc)?, g.dc_scales(hdc)?, g.text_spacing(hdc)?)
         };
         let mut font = self.realize(&lf)?;
-        let height = font.metrics.height;
         if sy != 1.0 {
-            let h = if lf.height == 0 { height } else { lf.height };
+            let h = if lf.height == 0 { font.metrics.height } else { lf.height };
             let scaled = round(f64::from(h) * sy);
             lf.height = if scaled == 0 { h.signum() } else { scaled };
             font = self.realize(&lf)?;
         }
-        let mut f = DeviceFont { font, height, scale: sy, stretch: sx / sy };
-        f.font.spacing = Spacing { extra: f.pixels(extra.into()), justify: (f.pixels(more.into()), breaks), drawn };
+        let mut f = DeviceFont { font, height: 0, scale: sy, stretch: sx / sy };
+        f.height = f.units(f.font.metrics.height);
+        f.font.spacing.extra = f.pixels(extra.into());
+        f.font.spacing.justify = (f.pixels(more.into()), breaks);
         Ok(f)
     }
 
@@ -158,46 +183,39 @@ impl<H: Host> Runtime<H> {
     }
 
     /// `units` laid out from its cell's top-left: by the font, or one unit
-    /// at a time at the advances `dx` gives (ExtTextOut's lpDx), which the
-    /// DC's spacing does not add to (inferred): the width, the breaks the
-    /// spacing was added to, and what it covers.
-    fn render(&self, f: &text::Font, units: &[u16], dx: Option<&[i32]>) -> (i32, i32, Mask) {
+    /// at a time at the advances `dx` gives (ExtTextOut's lpDx), to which the
+    /// DC's character extra adds, but not SetTextJustification's space
+    /// (inferred): how far the pen goes, and what the text covers.
+    fn render(&self, f: &text::Font, units: &[u16], dx: Option<&[i32]>) -> (i32, Mask) {
         let mut e = lock(&self.fonts);
         let Some(dx) = dx else {
             let (l, m) = e.render(f, units);
-            return (l.width, l.breaks, m);
+            return (l.drawn, m);
         };
-        let mut f = f.clone();
-        f.spacing = Spacing::default();
         let mut mask = Mask::default();
-        let (pieces, width) = pieces(units, dx);
+        let (pieces, width) = pieces(units, dx, f.spacing.extra);
         for (i, n, pen) in pieces {
-            mask.merge(&e.render(&f, &units[i..i + n]).1, pen, 0);
+            mask.merge(&e.render(f, &units[i..i + n]).1, pen, 0);
         }
-        (width, 0, mask)
+        (width, mask)
     }
 
     /// As [`Runtime::render`], the outlines.
-    fn outline(&self, f: &text::Font, units: &[u16], dx: Option<&[i32]>) -> (i32, i32, Outline) {
+    fn outline(&self, f: &text::Font, units: &[u16], dx: Option<&[i32]>) -> (i32, Outline) {
         let mut e = lock(&self.fonts);
         let Some(dx) = dx else {
             let (l, o) = e.outline(f, units);
-            return (l.width, l.breaks, o);
+            return (l.drawn, o);
         };
-        let mut f = f.clone();
-        f.spacing = Spacing::default();
         let mut all = Outline::default();
-        let (pieces, width) = pieces(units, dx);
+        let (pieces, width) = pieces(units, dx, f.spacing.extra);
         for (i, n, pen) in pieces {
-            let o = e.outline(&f, &units[i..i + n]).1;
+            let o = e.outline(f, &units[i..i + n]).1;
             let by = |f: &Figure| f.placed(1.0, f64::from(pen), 0.0);
-            let glyphs = o.glyphs.iter().map(|((l, r), figures)| {
-                ((l.saturating_add(pen), r.saturating_add(pen)), figures.iter().map(by).collect())
-            });
-            all.glyphs.extend(glyphs);
+            all.glyphs.extend(o.glyphs.iter().map(by));
             all.lines.extend(o.lines.iter().map(by));
         }
-        (width, 0, all)
+        (width, all)
     }
 
     /// The cell of text `width` device pixels wide at (`x`, `y`) of the
@@ -228,30 +246,34 @@ impl<H: Host> Runtime<H> {
         at: (i32, i32),
         units: &[u16],
         dx: Option<&[i32]>,
+        kerned: bool,
     ) -> std::result::Result<Drawn, u32> {
-        let f = self.device_font(hdc)?;
+        let f = if kerned { self.kerned_font(hdc)? } else { self.device_font(hdc)? };
         if f.font.size > text::MAX_DRAWN {
             self.restriction("font-size", "partial", "text in a font this large is not drawn: ERROR_NOT_ENOUGH_MEMORY");
             return Err(NOT_ENOUGH_MEMORY);
         }
         let dx = dx.map(|dx| f.advances(dx));
-        let (width, breaks, cov) = self.render(&f.font, units, dx.as_deref());
+        let (width, cov) = self.render(&f.font, units, dx.as_deref());
         let cov = if f.stretch == 1.0 { cov } else { cov.stretch(f.stretch) };
-        Ok(Drawn { cov, cell: self.text_cell(hdc, at, f.wide(width), &f.font.metrics)?, breaks })
+        Ok(Drawn { cov, cell: self.text_cell(hdc, at, f.wide(width), &f.font.metrics)? })
     }
 
-    /// Text in an open path (Learn, BeginPath and TextOut): the outlines of
-    /// its glyphs, each after its character box when the background mode is
-    /// OPAQUE. Inferred: the order, and that the underline and the strikeout
-    /// are rectangles after them.
-    fn text_to_path(&self, hdc: u64, at: (i32, i32), units: &[u16], dx: Option<&[i32]>) -> R {
-        let f = self.device_font(hdc)?;
-        let dx = dx.map(|dx| f.advances(dx));
-        let (width, breaks, o) = self.outline(&f.font, units, dx.as_deref());
-        let cell = self.text_cell(hdc, at, f.wide(width), &f.font.metrics)?;
+    /// Text in an open path (Learn, BeginPath and TextOut), as native run
+    /// 51923981536 has it (D1404): a rectangle, `opaque` or, in the background
+    /// mode OPAQUE, that of the text's cell; the outlines of the glyphs; the
+    /// underline and the strikeout as rectangles.
+    fn text_to_path(
+        &self,
+        hdc: u64,
+        at: (i32, i32),
+        units: &[u16],
+        dx: Option<&[i32]>,
+        opaque: Option<Rect>,
+        kerned: bool,
+    ) -> R {
         let mut path = Path::default();
-        let mut add = |figure: &Figure| {
-            let figure = figure.placed(f.stretch, cell.left.into(), cell.top.into());
+        let mut add = |figure: Figure| {
             path.move_to(figure.start);
             for c in figure.curves {
                 match c {
@@ -261,18 +283,21 @@ impl<H: Host> Runtime<H> {
             }
             path.close();
         };
-        let mut g = lock(&self.gdi);
-        let boxes = g.text_state(hdc, state::BK_MODE, None)? == 2;
-        for ((l, r), figures) in &o.glyphs {
-            if boxes {
-                add(&Figure::rect(*l, 0, *r, f.font.metrics.height));
-            }
-            figures.iter().for_each(&mut add);
+        if let Some(r) = opaque {
+            add(Figure::rect(r.left, r.top, r.right, r.bottom));
         }
-        o.lines.iter().for_each(&mut add);
-        let done = g.to_path(hdc, &path, false)?;
-        g.breaks_drawn(hdc, breaks);
-        Ok(done.into())
+        if !units.is_empty() {
+            let f = if kerned { self.kerned_font(hdc)? } else { self.device_font(hdc)? };
+            let dx = dx.map(|dx| f.advances(dx));
+            let (width, o) = self.outline(&f.font, units, dx.as_deref());
+            let cell = self.text_cell(hdc, at, f.wide(width), &f.font.metrics)?;
+            if opaque.is_none() && lock(&self.gdi).text_state(hdc, state::BK_MODE, None)? == 2 {
+                add(Figure::rect(cell.left, cell.top, cell.right, cell.bottom));
+            }
+            let placed = |figure: &Figure| figure.placed(f.stretch, cell.left.into(), cell.top.into());
+            o.glyphs.iter().chain(&o.lines).map(placed).for_each(&mut add);
+        }
+        Ok(lock(&self.gdi).to_path(hdc, &path, false)?.into())
     }
 
     /// Draw `units` in `font`, not the DC's own, with the cell's top left at
@@ -286,7 +311,7 @@ impl<H: Host> Runtime<H> {
         clip: Rect,
         units: &[u16],
     ) -> std::result::Result<(), u32> {
-        let (_, _, cov) = self.render(font, units, None);
+        let (_, cov) = self.render(font, units, None);
         let cov =
             Coverage { left: x + cov.left, top: y + cov.top, width: cov.width, height: cov.height, alpha: &cov.alpha };
         let f = self.rt_frames();
@@ -296,8 +321,9 @@ impl<H: Host> Runtime<H> {
 
     /// ExtTextOutW: the rectangle filled under ETO_OPAQUE, the cell's
     /// background under OPAQUE mode, the glyphs in the text colour, all
-    /// within the rectangle under ETO_CLIPPED. In an open path only the text
-    /// is recorded: neither the rectangle nor clipping to it is (inferred).
+    /// within the rectangle under ETO_CLIPPED. In an open path ETO_OPAQUE's
+    /// rectangle and the text are recorded, but no text that would be clipped
+    /// (native run 51923981536, D1404).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn ext_text_out(
         &self,
@@ -315,21 +341,21 @@ impl<H: Host> Runtime<H> {
         }
         // The point and the rectangle are logical (D438).
         let at = lock(&self.gdi).to_device(hdc, x, y)?;
-        if in_path {
-            if rect.is_some() && options & (ETO_OPAQUE | ETO_CLIPPED) != 0 {
-                self.restriction(
-                    "gdi-text-path-rect",
-                    "partial",
-                    "ExtTextOut's rectangle in an open path: the text is recorded, the rectangle and its clip are not",
-                );
-            }
-            return if units.is_empty() { Ok(1) } else { self.text_to_path(hdc, at, units, dx) };
-        }
+        let kerned = options & sel::KERNED != 0;
         let rect = match rect {
             Some(r) => Some(lock(&self.gdi).rect_to_device(hdc, r)?),
             None => None,
         };
         let clip = rect.filter(|_| options & ETO_CLIPPED != 0);
+        if in_path {
+            let units = if clip.is_some() { &[] } else { units };
+            let opaque = rect.filter(|_| options & ETO_OPAQUE != 0);
+            return if units.is_empty() && opaque.is_none() {
+                Ok(1)
+            } else {
+                self.text_to_path(hdc, at, units, dx, opaque, kerned)
+            };
+        }
         let f = self.rt_frames();
         let mem = &*self.mem;
         let empty = Coverage { left: 0, top: 0, width: 0, height: 0, alpha: &[] };
@@ -339,7 +365,7 @@ impl<H: Host> Runtime<H> {
         if units.is_empty() {
             return Ok(1);
         }
-        let d = self.place_text(hdc, at, units, dx)?;
+        let d = self.place_text(hdc, at, units, dx, kerned)?;
         let mut g = lock(&self.gdi);
         let opaque = (g.text_state(hdc, state::BK_MODE, None)? == 2).then_some(d.cell);
         let cov = Coverage {
@@ -350,25 +376,27 @@ impl<H: Host> Runtime<H> {
             alpha: &d.cov.alpha,
         };
         g.draw_text(hdc, mem, &f, &cov, opaque, clip)?;
-        g.breaks_drawn(hdc, d.breaks);
         Ok(1)
     }
 
     /// GetTextExtentExPoint's answers for `l`: how many characters end
-    /// within `max` (not negative) at `fit`, their ends at `dx`, the size of
-    /// the text at `size`; each when it is not NULL.
+    /// within `max` (not negative) at `fit`, their ends at `dx` (all without
+    /// `fit`), the size of the text at `size`, 0 by 0 for none; each when it is
+    /// not NULL. (Native run 51923981536, D1404.)
     pub(crate) fn write_extents(&self, f: &DeviceFont, l: &Layout, [max, fit, dx, size]: [u64; 4]) -> R {
         let max = max as i64 as i32;
         let ends = || l.extents.iter().map(|&e| f.units(e));
+        let mut fits = l.extents.len();
         if fit != 0 && max >= 0 {
-            let n = ends().take_while(|&e| e <= max).count() as i32;
-            self.write_i32s(fit, &[n])?;
+            fits = ends().take_while(|&e| e <= max).count();
+            self.write_i32s(fit, &[fits as i32])?;
         }
-        if dx != 0 && !l.extents.is_empty() {
-            self.write_i32s(dx, &ends().collect::<Vec<_>>())?;
+        if dx != 0 && fits != 0 {
+            self.write_i32s(dx, &ends().take(fits).collect::<Vec<_>>())?;
         }
         if size != 0 {
-            self.write_i32s(size, &[f.units(l.width), f.height])?;
+            let height = if l.extents.is_empty() { 0 } else { f.height };
+            self.write_i32s(size, &[f.units(l.width), height])?;
         }
         Ok(1)
     }
@@ -397,7 +425,8 @@ impl<H: Host> Runtime<H> {
                 Ok(1)
             }
             sel::EXTENT => {
-                let f = self.device_font(hdc)?;
+                let f = if a[8] != 0 { self.kerned_font(hdc) } else { self.device_font(hdc) };
+                let f = f.map_err(no_dc_for_widths)?;
                 let units = self.read_units(a[2], a[3])?;
                 let l = lock(&self.fonts).layout(&f.font, &units);
                 self.write_extents(&f, &l, [a[4], a[5], a[6], a[7]])

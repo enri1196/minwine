@@ -44,7 +44,7 @@ impl NtPath {
         u64::from(self.0.length / 2)
     }
 
-    /// The file opened for reading.
+    /// The file opened for reading; `None` sets the error.
     fn open(&mut self) -> Option<File> {
         let mut attrs = ObjectAttributes::new(ptr::addr_of(&mut self.0), OBJ_CASE_INSENSITIVE);
         let (mut handle, mut iosb) = (0u64, IoStatusBlock::default());
@@ -56,6 +56,9 @@ impl NtPath {
             share::READ,
             options::FILE_SYNCHRONOUS_IO_NONALERT | options::FILE_NON_DIRECTORY_FILE,
         );
+        if st != 0 {
+            ptr::set_last_error(k::RtlNtStatusToDosError(st));
+        }
         (st == 0).then_some(File(handle))
     }
 }
@@ -98,7 +101,8 @@ fn read_all(file: &File) -> Option<(VirtualRegion, u64)> {
 /// `int AddFontResourceExW(LPCWSTR name, DWORD fl, PVOID res)`: the fonts
 /// of the TrueType or OpenType file (a .ttc's every face), for this
 /// process; the number added, 0 when the file cannot be read or holds no
-/// font (no extended error, as Learn documents). FR_NOT_ENUM keeps them
+/// font. One that is not there is ERROR_FILE_NOT_FOUND (native run 51923981536,
+/// against Learn's "no extended error information"). FR_NOT_ENUM keeps them
 /// from EnumFontFamilies; FR_PRIVATE and a public add alike last until
 /// RemoveFontResourceExW or the end of the process (D1310). `res` is not checked (Wine 11.22 the same).
 #[unsafe(no_mangle)]

@@ -223,35 +223,41 @@ pub struct Spacing {
     /// SetTextJustification: so much more in all, over so many break
     /// characters (none for a count that is not positive).
     pub justify: (i32, i32),
-    /// The running error term: how many of those breaks were drawn before.
-    pub drawn: i32,
 }
 
+/// A pen's position has 28.4 bits, a device coordinate's 27 and the parts of
+/// a pixel.
+const PEN_UNIT: i64 = 16;
+
 impl Spacing {
-    /// What the break character `n` of a string gets: an equal part, and
-    /// one of the pixels left over while there are any (that the first ones
-    /// get them is inferred). The count goes on from the text drawn before,
-    /// and starts again after the line's last break, so that a line in
-    /// several pieces gets what it gets in one.
-    fn of_break(&self, n: i32) -> i32 {
+    /// What each break character gets, in sixteenths of a pixel: every one the
+    /// same, a smaller part lost (native run 51923981536, D1404).
+    fn of_break(&self) -> i64 {
         let (all, breaks) = self.justify;
-        if breaks <= 0 {
-            return 0;
-        }
-        let n = (i64::from(self.drawn) + i64::from(n)).rem_euclid(breaks.into());
-        all.div_euclid(breaks) + i32::from(n < all.rem_euclid(breaks).into())
+        if breaks <= 0 { 0 } else { i64::from(all) * PEN_UNIT / i64::from(breaks) }
     }
 
-    /// What follows `chars` characters, `n` of which are break characters;
-    /// `breaks` counts those so far.
-    fn after(&self, chars: usize, n: usize, breaks: &mut i32) -> i32 {
-        let mut add = self.extra.saturating_mul(chars as i32);
-        for _ in 0..n {
-            add = add.saturating_add(self.of_break(*breaks));
-            *breaks += 1;
-        }
-        add
+    /// The pen after `chars` characters `width` pixels wide, `breaks` of which
+    /// are break characters. An extra that would make them narrower than
+    /// nothing is left out, as in run 51923981536 (one character at a time:
+    /// inferred).
+    fn after(&self, pen: i64, width: i32, chars: usize, breaks: usize) -> i64 {
+        let extra = i64::from(self.extra) * chars as i64;
+        let extra = if i64::from(width) + extra < 0 { 0 } else { extra };
+        let most = i64::from(MAX_PEN) * PEN_UNIT;
+        let add = (i64::from(width) + extra) * PEN_UNIT + self.of_break() * breaks as i64;
+        pen.saturating_add(add).clamp(-most, most)
     }
+}
+
+/// A pen's position in whole pixels, halves upwards.
+fn pixel_of(pen: i64) -> i32 {
+    (pen + PEN_UNIT / 2).div_euclid(PEN_UNIT) as i32
+}
+
+/// The whole pixels a pen has gone.
+fn passed(pen: i64) -> i32 {
+    pen.div_euclid(PEN_UNIT) as i32
 }
 
 /// A LOGFONT realized: the face chosen and its metrics at the size asked.
@@ -272,6 +278,10 @@ pub struct Font {
     /// What [`Engine::layout`], [`Engine::render`] and [`Engine::outline`]
     /// add to the text; none in a font just realized.
     pub spacing: Spacing,
+    /// Whether text is kerned by the face's `GPOS` table. A font just realized
+    /// is as DrawText uses it, kerned when the face has such kerning; its
+    /// `kern` table alone changes no text (native run 51923981536, D1404).
+    pub kerned: bool,
 }
 
 /// One font EnumFontFamiliesW reports: the ENUMLOGFONTW and
@@ -380,13 +390,27 @@ fn style_of(weight: u16, italic: bool) -> (&'static str, u32) {
 }
 
 /// A string laid out: each UTF-16 unit's extent from the start (where the
-/// text up to and including it ends), and the whole width.
+/// text up to and including it ends), the whole width, and how far drawing
+/// the text moves the pen. With parts of a pixel in SetTextJustification's
+/// space the extents and the width are rounded, but the last extent and the
+/// pen's way are cut (native run 51923981536, D1404).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Layout {
     pub extents: Vec<i32>,
     pub width: i32,
-    /// The break characters in it, when the font has a spacing.
-    pub breaks: i32,
+    pub drawn: i32,
+}
+
+impl Layout {
+    /// From each unit's end as a pen's position, the last of them the text's.
+    fn of(ends: &[i64]) -> Layout {
+        let pen = ends.last().copied().unwrap_or(0);
+        let mut extents: Vec<i32> = ends.iter().map(|&e| pixel_of(e)).collect();
+        if let Some(last) = extents.last_mut() {
+            *last = passed(pen);
+        }
+        Layout { extents, width: pixel_of(pen), drawn: passed(pen) }
+    }
 }
 
 /// Coverage (0 to 255) over a rectangle at (`left`, `top`) from the
@@ -542,6 +566,7 @@ struct LayoutKey {
     size: u32,
     weight: u16,
     italic: bool,
+    kerned: bool,
     spacing: Spacing,
     text: Vec<u16>,
 }
@@ -839,7 +864,9 @@ impl Engine {
                 t.strikeout.map_or((round(em / 3.0), thick(t.upem / 14.0)), |(p, th)| (round(p * s), thick(th)))
             }),
             spacing: Spacing::default(),
+            kerned: false,
         };
+        font.kerned = self.gpos_kerning(&font);
         if font.metrics.ave_char_width <= 0 {
             font.metrics.ave_char_width = self.layout(&font, &[u16::from(b'x')]).width.max(1);
         }
@@ -1021,12 +1048,27 @@ impl Engine {
         })
     }
 
-    fn attrs(f: &Font) -> Attrs<'_> {
-        Attrs::new().family(Family::Name(&f.family)).weight(Weight(f.weight)).style(if f.italic {
-            Style::Italic
-        } else {
-            Style::Normal
+    /// Whether the face's `GPOS` table has kerning (the feature `kern`).
+    fn gpos_kerning(&mut self, f: &Font) -> bool {
+        self.with_face(f, |face, _| {
+            let list = face.gpos().ok()?.feature_list().ok()?;
+            Some(list.feature_records().iter().any(|r| r.feature_tag() == skrifa::Tag::new(b"kern")))
         })
+        .unwrap_or(false)
+    }
+
+    fn attrs(f: &Font) -> Attrs<'_> {
+        let mut features = cosmic_text::FontFeatures::new();
+        if !f.kerned {
+            use cosmic_text::FeatureTag as Feature;
+            // Each character is as wide as alone (native run 51923981536), so
+            // none are joined either (D1404, inferred).
+            for tag in [Feature::KERNING, Feature::STANDARD_LIGATURES, Feature::CONTEXTUAL_LIGATURES] {
+                features.disable(tag);
+            }
+        }
+        let style = if f.italic { Style::Italic } else { Style::Normal };
+        Attrs::new().family(Family::Name(&f.family)).weight(Weight(f.weight)).style(style).font_features(features)
     }
 
     /// Shape `text` on one line: the glyphs with their pixel-aligned pen
@@ -1051,36 +1093,38 @@ impl Engine {
         buffer.set_size(None, None);
         buffer.set_text(&s, &Self::attrs(f), Shaping::Advanced, None);
         buffer.shape_until_scroll(fs, false);
-        let mut extents = vec![0i32; text.len()];
+        let mut ends = vec![0i64; text.len()];
         let mut pens = Vec::new();
-        let mut pen: i32 = 0;
-        let mut breaks = 0;
+        // The pen before this cluster, and the glyphs of the cluster so far.
+        let (mut pen, mut wide) = (0i64, 0i32);
         for run in buffer.layout_runs() {
             for (i, g) in run.glyphs.iter().enumerate() {
-                pens.push(pen);
-                pen = pen.saturating_add(round(g.w)).min(MAX_PEN);
+                pens.push(pixel_of(pen).saturating_add(wide));
+                wide = wide.saturating_add(round(g.w));
                 // The DC's spacing follows a cluster's last glyph.
-                if f.spacing != Spacing::default() && run.glyphs.get(i + 1).is_none_or(|n| n.start != g.start) {
+                let mut end = pen + i64::from(wide) * PEN_UNIT;
+                if run.glyphs.get(i + 1).is_none_or(|n| n.start != g.start) {
                     let cluster = s.get(g.start..g.end).unwrap_or_default();
                     let n = cluster.chars().filter(|&c| u32::from(c) == u32::from(f.metrics.break_char)).count();
-                    let add = f.spacing.after(cluster.chars().count(), n, &mut breaks);
-                    pen = pen.saturating_add(add).clamp(-MAX_PEN, MAX_PEN);
+                    pen = f.spacing.after(pen, wide, cluster.chars().count(), n);
+                    (end, wide) = (pen, 0);
                 }
                 let (a, b) = (unit_of[g.start.min(unit_of.len() - 1)], unit_of[g.end.min(unit_of.len() - 1)]);
-                for e in extents.iter_mut().take(b.max(a + 1).min(text.len())).skip(a) {
-                    *e = pen;
+                for e in ends.iter_mut().take(b.max(a + 1).min(text.len())).skip(a) {
+                    *e = end;
                 }
             }
         }
         // Units no glyph covered (inside a cluster) take the extent before.
         let mut last = 0;
-        for e in &mut extents {
+        for e in &mut ends {
             if *e == 0 {
                 *e = last;
             }
             last = *e;
         }
-        (buffer, pens, Layout { extents, width: pen, breaks })
+        let layout = Layout { width: pixel_of(pen), drawn: passed(pen), ..Layout::of(&ends) };
+        (buffer, pens, layout)
     }
 
     /// GetTextExtentPoint32 and GetTextExtentExPoint's layout of `text`.
@@ -1090,7 +1134,7 @@ impl Engine {
         let like = |k: &LayoutKey| {
             k.id == f.id
                 && k.size == f.size.to_bits()
-                && (k.weight, k.italic, k.spacing) == (f.weight, f.italic, f.spacing)
+                && (k.weight, k.italic, k.kerned, k.spacing) == (f.weight, f.italic, f.kerned, f.spacing)
                 && k.text == text
         };
         if let Some(i) = self.layouts.iter().rposition(|(k, _)| like(k)) {
@@ -1105,6 +1149,7 @@ impl Engine {
             size: f.size.to_bits(),
             weight: f.weight,
             italic: f.italic,
+            kerned: f.kerned,
             spacing: f.spacing,
             text: text.to_vec(),
         };
@@ -1225,10 +1270,11 @@ mod tests {
         assert_eq!(e.layout(&f, &text).extents, [11, 15, 26, 30, 41]);
         f.spacing.extra = 2;
         assert_eq!(e.layout(&f, &text).extents, [13, 19, 32, 38, 51]);
-        // Five pixels over two breaks; the first gets the odd one.
+        // Five pixels over two breaks: two and a half each.
         f.spacing = Spacing { justify: (5, 2), ..Spacing::default() };
         let (l, m) = e.render(&f, &text);
         assert_eq!(l.extents, [11, 18, 29, 35, 46]);
+        assert_eq!((l.width, l.drawn), (46, 46));
         // The A's square begins two pixels in.
         let row = &m.alpha[..m.width as usize];
         let starts: Vec<usize> = (0..row.len())
@@ -1239,31 +1285,38 @@ mod tests {
         f.spacing.justify = (-3, 2);
         assert_eq!(e.layout(&f, &text).width, 38);
         // GetTextExtentExPointI's glyphs: A, the space, A.
-        f.spacing = Spacing { extra: 1, justify: (5, 1), drawn: 0 };
-        assert_eq!(e.glyph_layout(&f, &[2, 1, 2]).unwrap(), Layout { extents: vec![12, 22, 34], width: 34, breaks: 1 });
+        f.spacing = Spacing { extra: 1, justify: (5, 1) };
+        assert_eq!(e.glyph_layout(&f, &[2, 1, 2]).unwrap(), Layout { extents: vec![12, 22, 34], width: 34, drawn: 34 });
         assert_eq!(e.glyph_layout(&f, &[]).unwrap().width, 0);
         f.spacing.extra = 0;
         for none in [(7, 0), (7, -1)] {
             f.spacing.justify = none;
             assert_eq!(e.layout(&f, &text).width, 41);
         }
-        // A line in pieces gets what it gets in one, and the next one too.
-        f.spacing.justify = (10, 3);
-        let mut add = Vec::new();
-        for text in ["A A ", "A A", " ", "    "] {
-            let l = e.layout(&f, &w(text));
-            let plain = e.layout(&Font { spacing: Spacing::default(), ..f.clone() }, &w(text)).width;
-            add.push(l.width - plain);
-            f.spacing.drawn = (f.spacing.drawn + l.breaks) % 3;
+        // Run 51923981536 (D1404): B is 10 pixels, the space 4.
+        for (justify, ends, two) in [
+            ((10, 3), [10, 17, 27, 35, 45, 52, 61], (27, 27)),
+            ((2, 3), [10, 15, 25, 29, 39, 44, 53], (25, 24)),
+            ((-3, 2), [10, 13, 23, 25, 35, 38, 47], (23, 22)),
+        ] {
+            f.spacing.justify = justify;
+            let l = e.layout(&f, &w("B B B B"));
+            assert_eq!((&l.extents[..], l.width), (&ends[..], ends[6] + 1));
+            let l = e.layout(&f, &w("B B"));
+            assert_eq!((l.width, l.drawn), two);
         }
-        assert_eq!(add, [7, 3, 4, 13]);
-        f.spacing = Spacing { drawn: i32::MAX, justify: (i32::MIN, i32::MAX), extra: 0 };
-        assert_eq!(e.layout(&f, &text).width, 41 - 1 - 1);
+        for (extra, ends) in [(-3, [7, 8, 15, 16, 23]), (-20, [10, 14, 24, 28, 38])] {
+            f.spacing = Spacing { extra, justify: (0, 0) };
+            assert_eq!(e.layout(&f, &w("B B B")).extents, ends);
+        }
+        assert_eq!(e.layout(&f, &[]), Layout::default());
+        f.spacing = Spacing { justify: (i32::MIN, i32::MAX), extra: 0 };
+        assert_eq!(e.layout(&f, &text).width, 41 - 2);
         // No spacing makes a mask that cannot be held.
         for extra in [i32::MAX, i32::MIN] {
-            f.spacing = Spacing { extra, justify: (extra, 1), drawn: 0 };
+            f.spacing = Spacing { extra, justify: (extra, 1) };
             let (l, m) = e.render(&f, &text);
-            assert_eq!(l.width.abs(), MAX_PEN);
+            assert!((MAX_PEN - 41..=MAX_PEN).contains(&l.width.abs()));
             assert!(m.width > 0 && i64::from(m.width) * i64::from(m.height) <= MAX_MASK);
         }
     }

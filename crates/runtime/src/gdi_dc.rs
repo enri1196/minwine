@@ -97,8 +97,8 @@ impl<H: Host> Runtime<H> {
     /// driver and the device name of a monitor (`\\.\DISPLAYn`), makes a
     /// DC of the display; anything else names a printer driver or device,
     /// none of which exists: NULL with ERROR_INVALID_PRINTER_NAME (D438;
-    /// printing is not in M9).
-    fn display_dc(&self, driver: u64, device: u64) -> R {
+    /// printing is not in M9). CreateICW with `info`.
+    fn display_dc(&self, driver: u64, device: u64, info: bool) -> R {
         let drv = self.wide_arg(driver)?;
         let dev = self.wide_arg(device)?;
         let is_display = |name: &str| {
@@ -118,7 +118,7 @@ impl<H: Host> Runtime<H> {
             return Err(INVALID_PRINTER_NAME);
         }
         let tid = self.tid();
-        lock(&self.gdi).create_display_dc(tid)
+        lock(&self.gdi).create_display_dc(tid, info)
     }
 
     /// GetDeviceGammaRamp and SetDeviceGammaRamp of a display DC (a memory
@@ -340,7 +340,7 @@ impl<H: Host> Runtime<H> {
             }
             sel::SELECT_PALETTE => lock(&self.gdi).select_palette(hdc, a[2]),
             sel::REALIZE => lock(&self.gdi).realize_palette(hdc).map(|v| OK | u64::from(v)),
-            sel::DISPLAY_DC => self.display_dc(a[1], a[2]),
+            sel::DISPLAY_DC => self.display_dc(a[1], a[2], a[3] != 0),
             sel::GAMMA => self.gamma(hdc, a[2], a[3] != 0),
             sel::ICM => self.icm(hdc, a[2], a[3]),
             sel::GET_POINT => {
@@ -355,7 +355,8 @@ impl<H: Host> Runtime<H> {
             sel::RGN_BOX => {
                 let (kind, r) = {
                     let g = lock(&self.gdi);
-                    let r = g.region(a[1]).ok_or(gdi::objects::err::INVALID_HANDLE)?;
+                    // No region sets no error (run 51923981536).
+                    let r = g.region(a[1]).ok_or(0u32)?;
                     (r.kind(), r.bounds())
                 };
                 self.mem.write(a[2], &r.to_bytes()).map_err(|_| BAD_POINTER)?;

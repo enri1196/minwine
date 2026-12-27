@@ -46,7 +46,7 @@ GetGlyphIndicesA(dc, "AZB", 3, g, 0) = 3
 glyphs 2 0 3
 GetGlyphIndicesA(dc, "AZB", 3, g, GGI_MARK_NONEXISTING_GLYPHS) = 3
 glyphs 2 65535 3
-outline(dc, 'A', GGO_METRICS, &m1, 0, NULL, &one) = 1
+outline(dc, 'A', GGO_METRICS, &m1, 0, NULL, &one) != GDI_ERROR = 1
 m1.gmBlackBoxX > 0 && !memcmp(&m1, &m2, sizeof m1) = 1
 GetTextExtentPointA(dc, "ABC", 3, &s) = 1
 s.cx == w.cx && s.cy == w.cy = 1
@@ -120,14 +120,12 @@ four more in the space: 30 by 18, ends 11 19, 2 within 20, ink at 2 21
 SetTextJustification(dc, 0, 0) = 1
 none again: 26 by 18, ends 11 15, 2 within 20, ink at 2 17
 no DC: 80000000 80000000
-SetTextJustification(NULL, 1, 1) = 0 (error 6)
 GetTextExtentPointI(dc, g, 3, &s) = 1
 26 by 18
 GetTextExtentExPointI(dc, g, 3, 15, &fit, dx, &s) = 1
-26 by 18, ends 11 15 26, 2 fit
+26 by 18, ends 11 15, 2 fit
 TextOutW(dc, 1, 2, L"AA", 2) = 1
-drawn 0:
-  3,16:6 3,6:2 10,6:2 10,16:3 14,16:6 14,6:2 21,6:2 21,16:3
+drawn 0: 3,16 3,6 10,6 10,16 14,16 14,6 21,6 21,16
 TextOutW(dc, 0, 0, L"", 0) = 1
 TextOutW(dc, 0, 0, L"A", 1) = 1
 FillPath(dc) = 1

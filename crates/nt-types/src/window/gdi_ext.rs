@@ -154,4 +154,6 @@ pub mod text {
     /// `[hdc, glyphs*, count, max_extent, fit*, dx*, size*]`:
     /// GetTextExtentExPointI.
     pub const EXTENT_GLYPHS: u64 = 20;
+    /// `[hdc, info*]`: GetCharWidthInfo: three LONGs (D1404).
+    pub const WIDTH_INFO: u64 = 21;
 }

@@ -53,10 +53,6 @@ pub struct Extra {
     /// SetTextJustification: the extra space (logical units) and the break
     /// characters it is spread over.
     pub justify: (i32, i32),
-    /// The running error term of justified text (Learn,
-    /// SetTextJustification): how many of those breaks are drawn, fewer than
-    /// there are.
-    pub justified: i32,
     pub adjust: ColorAdjustment,
     /// SetBoundsRect: whether drawing is accumulated, and the rectangle (in
     /// device units).
@@ -65,6 +61,10 @@ pub struct Extra {
     /// SetMetaRgn's region, which bounds the clip region.
     pub meta: Option<Region>,
     pub path: PathState,
+    /// The DC has had a world transform other than the identity.
+    pub had_world: bool,
+    /// An information context (CreateIC): drawing on it shows nothing.
+    pub info: bool,
 }
 
 impl Default for Extra {
@@ -75,12 +75,13 @@ impl Default for Extra {
             char_extra: 0,
             mapper: 0,
             justify: (0, 0),
-            justified: 0,
             adjust: NO_ADJUSTMENT,
             bounds_on: false,
             bounds: Rect::default(),
             meta: None,
             path: PathState::None,
+            had_world: false,
+            info: false,
         }
     }
 }
@@ -108,10 +109,15 @@ impl Gdi {
     // ------------------------------------------------------------ regions
 
     /// CreatePolygonRgn and CreatePolyPolygonRgn: the pixels inside, by the
-    /// ALTERNATE (1) or WINDING (2) rule.
+    /// ALTERNATE (1) or WINDING (2) rule. Another mode fails without an
+    /// error code and a polygon of one point with ERROR_INVALID_PARAMETER
+    /// (run 51923981536).
     pub fn create_poly_rgn(&mut self, polys: &[Vec<(i32, i32)>], mode: i32) -> Result<Handle, Failed> {
         let pts = || polys.iter().flatten();
-        if !(1..=2).contains(&mode) || polys.is_empty() || !pts().all(|p| fits(p.0) && fits(p.1)) {
+        if !(1..=2).contains(&mode) {
+            return Err(0);
+        }
+        if polys.is_empty() || polys.iter().any(|p| p.len() < 2) || !pts().all(|p| fits(p.0) && fits(p.1)) {
             return Err(err::INVALID_PARAMETER);
         }
         let bounds = pts().fold(Rect::default(), |a, p| a.union(&Rect::new(p.0, p.1, p.0 + 1, p.1 + 1)));
@@ -164,7 +170,8 @@ impl Gdi {
     }
 
     /// ExtCreateRegion: the union of the data's rectangles, each through
-    /// the transform when there is one. At most [`Work::REGION`]'s
+    /// the transform when there is one; one whose corners are in the wrong
+    /// order is left out (run 51923981536). At most [`Work::REGION`]'s
     /// rectangles, given and made.
     pub fn ext_create_region(&mut self, m: Option<Matrix>, rects: &[Rect]) -> Result<Handle, Failed> {
         if rects.len() > Work::REGION.rects {
@@ -173,10 +180,9 @@ impl Gdi {
         let m = m.unwrap_or(Matrix::IDENTITY);
         let mut parts: Vec<[(f64, f64); 4]> = Vec::with_capacity(rects.len());
         let mut bounds = Rect::default();
-        for r in rects {
+        for r in rects.iter().filter(|r| !r.is_empty()) {
             // Every part goes the same way round, so the winding rule over
             // all of them is their union.
-            let r = r.normalized();
             let c = [(r.left, r.top), (r.right, r.top), (r.right, r.bottom), (r.left, r.bottom)]
                 .map(|(x, y)| m.apply(f64::from(x), f64::from(y)));
             let i = c.map(|p| (xform::round(p.0), xform::round(p.1)));
@@ -217,7 +223,8 @@ impl Gdi {
     }
 
     /// GetRandomRgn: the clip region (1), the meta region (2) or both
-    /// intersected (3) into `hrgn`; `false` when there is none. The system
+    /// intersected (3) into `hrgn`; `false` when there is none and for an
+    /// unknown index (run 51923981536). The system
     /// region (4, SYSRGN) is the runtime's, through [`Gdi::system_region`].
     pub fn random_region(&mut self, hdc: Handle, hrgn: Handle, which: i32) -> Result<bool, Failed> {
         let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
@@ -228,7 +235,7 @@ impl Gdi {
                 (Some(a), Some(b)) => Some(a.intersect(b)?),
                 (a, b) => a.clone().or_else(|| b.clone()),
             },
-            _ => return Err(err::INVALID_PARAMETER),
+            _ => None,
         };
         self.region(hrgn).ok_or(err::INVALID_HANDLE)?;
         let some = r.is_some();
@@ -292,46 +299,52 @@ impl Gdi {
 
     // ------------------------------------------------------------ mapping
 
-    /// LPtoDP: each logical point on the device. A device coordinate has 27
-    /// bits and its sign (Learn: it fails if they "exceed 27 bits"); that no
-    /// error code is set is inferred.
+    /// LPtoDP: each logical point on the device. Against Learn ("exceed 27
+    /// bits") it does not fail for one out of range: that one is where the
+    /// origins are, as if its product with the transform were 0 (one sample of
+    /// run 51923981536).
     pub fn lp_to_dp(&self, hdc: Handle, pts: &[(i32, i32)]) -> Result<Vec<(i32, i32)>, Failed> {
-        let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        let map = &self.dc(hdc).ok_or(err::INVALID_HANDLE)?.map;
+        let m = map.matrix();
         let on_device = |&(x, y): &(i32, i32)| {
-            let (x, y) = dc.map.to_device(x, y);
-            let fits = |v| (-(1 << 27)..1 << 27).contains(&v);
-            (fits(x) && fits(y)).then_some((x, y)).ok_or(0)
+            let one = |a: f64, b: f64, d: f64| {
+                let v = f64::from(x) * a + f64::from(y) * b;
+                xform::round(if v.abs() < f64::from(1u32 << 31) { v + d } else { d })
+            };
+            (one(m.m11, m.m21, m.dx), one(m.m12, m.m22, m.dy))
         };
-        pts.iter().map(on_device).collect()
+        Ok(pts.iter().map(on_device).collect())
     }
 
     /// ModifyWorldTransform (Learn): MWT_IDENTITY (1), `m` before the DC's
     /// transform (MWT_LEFTMULTIPLY, 2) or after it (MWT_RIGHTMULTIPLY, 3).
-    /// As with [`Gdi::set_world`], only in GM_ADVANCED and only an
-    /// invertible transform.
+    /// Mode 4, which Learn does not have, takes `m` as SetWorldTransform
+    /// does; any other fails without an error code (run 51923981536; that 4
+    /// replaces the transform is inferred). As with [`Gdi::set_world`], only in
+    /// GM_ADVANCED and only an invertible transform.
     pub fn modify_world(&mut self, hdc: Handle, mode: u32, m: Option<Matrix>) -> Result<(), Failed> {
         let old = self.dc(hdc).ok_or(err::INVALID_HANDLE)?.map.world;
         let new = match (mode, m) {
             (1, _) => Matrix::IDENTITY,
             (2, Some(m)) => m.then(&old),
             (3, Some(m)) => old.then(&m),
-            _ => return Err(err::INVALID_PARAMETER),
+            (4, Some(m)) => m,
+            _ => return Err(0),
         };
         self.set_world(hdc, new)
     }
 
     /// GetWorldTransform and GetTransform: the transform between two of the
-    /// DC's spaces. The selectors of the last three are not documented:
-    /// the numbers and their meanings are known from Wine alone (D1310), and
-    /// what Windows does with them is not observed.
+    /// DC's spaces. The selectors of the last three are not documented: run
+    /// 51923981536 found these four and no other. A failure sets no error.
     pub fn get_transform(&self, hdc: Handle, which: u64) -> Result<Matrix, Failed> {
-        let map = &self.dc(hdc).ok_or(err::INVALID_HANDLE)?.map;
+        let map = &self.dc(hdc).ok_or(0u32)?.map;
         match which {
             sel::WORLD_TO_PAGE => Ok(map.world),
             sel::PAGE_TO_DEVICE => Ok(map.page()),
             sel::WORLD_TO_DEVICE => Ok(map.matrix()),
-            sel::DEVICE_TO_WORLD => map.matrix().invert().ok_or(err::INVALID_PARAMETER),
-            _ => Err(err::INVALID_PARAMETER),
+            sel::DEVICE_TO_WORLD => map.matrix().invert().ok_or(0),
+            _ => Err(0),
         }
     }
 
@@ -369,35 +382,19 @@ impl Gdi {
     }
 
     /// SetTextCharacterExtra's value and SetTextJustification's two, in
-    /// logical units, and how many of the breaks are drawn.
-    pub fn text_spacing(&self, hdc: Handle) -> Result<(i32, (i32, i32), i32), Failed> {
+    /// logical units.
+    pub fn text_spacing(&self, hdc: Handle) -> Result<(i32, (i32, i32)), Failed> {
         let more = &self.dc(hdc).ok_or(err::INVALID_HANDLE)?.more;
-        Ok((more.char_extra, more.justify, more.justified))
+        Ok((more.char_extra, more.justify))
     }
 
     /// SetTextJustification: `extra` logical units over `breaks` break
-    /// characters; no breaks, or an extra of 0, ends it, and only that clears
-    /// the running error term (Learn).
+    /// characters; no breaks, or an extra of 0, ends it. The running error term
+    /// that Learn speaks of does not show: in native run 51923981536 each run
+    /// of a line gets what the first gets (D1404).
     pub fn set_justification(&mut self, hdc: Handle, extra: i32, breaks: i32) -> Result<(), Failed> {
-        let more = &mut self.dc_mut(hdc).ok_or(err::INVALID_HANDLE)?.more;
-        more.justify = (extra, breaks);
-        if extra == 0 || breaks <= 0 {
-            more.justified = 0;
-        }
+        self.dc_mut(hdc).ok_or(err::INVALID_HANDLE)?.more.justify = (extra, breaks);
         Ok(())
-    }
-
-    /// Text with `n` break characters was drawn: justified text goes on after
-    /// them (Learn: TextOut blends the error into the next run; measuring
-    /// uses the term and leaves it).
-    pub fn breaks_drawn(&mut self, hdc: Handle, n: i32) {
-        if let Some(dc) = self.dc_mut(hdc)
-            && dc.more.justify.0 != 0
-            && dc.more.justify.1 > 0
-        {
-            let sum = i64::from(dc.more.justified) + i64::from(n);
-            dc.more.justified = sum.rem_euclid(dc.more.justify.1.into()) as i32;
-        }
     }
 
     /// GetColorAdjustment and SetColorAdjustment: a structure whose size or
@@ -431,7 +428,9 @@ impl Gdi {
     // ------------------------------------------------------------ the bounding rectangle
 
     /// SetBoundsRect: the DCB_* state before the call. The rectangle, in
-    /// logical units, joins the DC's with DCB_ACCUMULATE.
+    /// logical units, joins the DC's with DCB_ACCUMULATE; an empty one of the
+    /// DC's still counts as the point 0, 0 there (run 51923981536), where it
+    /// does not for what is drawn.
     pub fn set_bounds(&mut self, hdc: Handle, r: Option<Rect>, flags: u32) -> Result<u32, Failed> {
         let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
         if flags & (dcb::ENABLE | dcb::DISABLE) == dcb::ENABLE | dcb::DISABLE || flags > 15 {
@@ -445,7 +444,8 @@ impl Gdi {
             more.bounds = Rect::default();
         }
         if let Some(r) = add {
-            more.bounds = more.bounds.union(&r);
+            let b = more.bounds;
+            more.bounds = Rect::new(b.left.min(r.left), b.top.min(r.top), b.right.max(r.right), b.bottom.max(r.bottom));
         }
         if flags & (dcb::ENABLE | dcb::DISABLE) != 0 {
             more.bounds_on = flags & dcb::ENABLE != 0;

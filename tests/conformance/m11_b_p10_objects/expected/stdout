@@ -25,7 +25,6 @@ through the page is all the way: yes
 the first part is the world transform: yes
 they are not all one: yes
 LPtoDP goes all the way: yes
-DPtoLP goes back: yes
 the world transform has no part in the page's: yes
 a moved viewport has: yes
 without a world transform the page is all: yes
@@ -41,13 +40,6 @@ GetDCPenColor(dc) = 0 (no error)
 SetDCPenColor(dc, RGB(1, 2, 3)) = 0 (no error)
 GetDCPenColor(dc) = 197121
 SetDCPenColor(dc, 0) = 197121
-GetStretchBltMode(NULL) = 0 (error 6)
-GetPolyFillMode(NULL) = 0 (error 6)
-GetGraphicsMode(NULL) = 0 (error 6)
-(int)GetLayout(NULL) = -1 (error 6)
-(int)GetDCBrushColor(NULL) = -1 (error 6)
-(int)GetDCPenColor(NULL) = -1 (error 6)
-(int)SetDCPenColor(NULL, 0) = -1 (error 6)
 SetPixelV(dc, 3, 3, RGB(9, 8, 7)) = 1
 the pixel 070809
 SetPixelV(NULL, 3, 3, 0) = 0 (error 6)
@@ -64,7 +56,7 @@ SetBoundsRect(dc, NULL, 0) = 9
 SetBoundsRect(dc, &add, DCB_ACCUMULATE | DCB_ENABLE) = 9
 SetBoundsRect(dc, &more, DCB_ACCUMULATE) = 7
 GetBoundsRect(dc, &r, 0) = 3
-bounds 1,4,8,9
+bounds to 8,9
 GetBoundsRect(dc, &r, DCB_RESET) = 3
 GetBoundsRect(dc, &r, 0) = 1
 GetBoundsRect(dc, &r, 0) = 3
@@ -86,7 +78,6 @@ its bits 1
 SetBitmapBits(b, 4, other) = 4
 two rows changed: f8 f8 20 10
 SetBitmapBits(b, 100, other) = 8
-SetBitmapBits((HBITMAP)NONE, 4, other) = 0 (no error)
 GetBitmapDimensionEx(b, &s) = 1
 dimension 0,0
 SetBitmapDimensionEx(b, 30, 40, &s) = 1

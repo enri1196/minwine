@@ -8096,7 +8096,7 @@ gdi32.dll	GetCharWidthA	later	M11	tested	POST	post-M9	broad-api-p10-m11-post-m9	
 gdi32.dll	GetCharWidthFloatA	later	M11	partial	POST	post-M9	broad-api-p10-m11-post-m9	m11-breadth-p10-gdi32
 gdi32.dll	GetCharWidthFloatW	later	M11	partial	POST	post-M9	broad-api-p10-m11-post-m9	m11-breadth-p10-gdi32
 gdi32.dll	GetCharWidthI	later	M11	tested	POST	post-M9	broad-api-p10-m11-post-m9	m11-breadth-p10-gdi32
-gdi32.dll	GetCharWidthInfo	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
+gdi32.dll	GetCharWidthInfo	later	later	partial	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	GetCharWidthW	later	M11	tested	POST	post-M9	broad-api-p10-m11-post-m9	m11-breadth-p10-gdi32
 gdi32.dll	GetCharacterPlacementA	later	M11	partial	POST	post-M9	broad-api-p10-m11-post-m9	m11-breadth-p10-gdi32
 gdi32.dll	GetCharacterPlacementW	later	M11	partial	POST	post-M9	broad-api-p10-m11-post-m9	m11-breadth-p10-gdi32
@@ -8206,7 +8206,7 @@ gdi32.dll	GetTextFaceAliasW	later	later	missing	POST	post-M9	gdi-unowned-post-m9
 gdi32.dll	GetTextFaceW	later	M11	tested	POST	post-M9	broad-api-p10-m11-post-m9	m11-breadth-p10-gdi32
 gdi32.dll	GetTextMetricsA	later	M11	tested	POST	post-M9	broad-api-p10-m11-post-m9	m11-breadth-p10-gdi32
 gdi32.dll	GetTextMetricsW	later	M9	partial	T26	M9	gdi-text-fonts	t26-gdi-text-fonts
-gdi32.dll	GetTransform	later	M11	partial	POST	post-M9	broad-api-p10-m11-post-m9	m11-breadth-p10-gdi32
+gdi32.dll	GetTransform	later	M11	tested	POST	post-M9	broad-api-p10-m11-post-m9	m11-breadth-p10-gdi32
 gdi32.dll	GetViewportExtEx	later	M11	tested	POST	post-M9	broad-api-p10-m11-post-m9	m11-breadth-p10-gdi32
 gdi32.dll	GetViewportOrgEx	later	M11	tested	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	GetWinMetaFileBits	later	M11	missing	POST	post-M9	broad-api-p11-m11-post-m9	m11-breadth-p11-gdi32
@@ -8416,7 +8416,7 @@ gdi32.dll	TextOutW	later	M9	partial	T26	M9	gdi-text-fonts	t26-gdi-text-fonts
 gdi32.dll	TranslateCharsetInfo	later	M11	partial	POST	post-M9	broad-api-p10-m11-post-m9	m11-breadth-p10-gdi32
 gdi32.dll	UnloadNetworkFonts	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	UnrealizeObject	later	M11	tested	POST	post-M9	gdi-unowned-post-m9	gdi-rest
-gdi32.dll	UpdateColors	later	M11	partial	POST	post-M9	broad-api-p10-m11-post-m9	m11-breadth-p10-gdi32
+gdi32.dll	UpdateColors	later	M11	tested	POST	post-M9	broad-api-p10-m11-post-m9	m11-breadth-p10-gdi32
 gdi32.dll	UpdateICMRegKeyA	later	M11	missing	POST	post-M9	broad-api-p11-m11-post-m9	m11-breadth-p11-gdi32
 gdi32.dll	UpdateICMRegKeyW	later	M11	missing	POST	post-M9	broad-api-p11-m11-post-m9	m11-breadth-p11-gdi32
 gdi32.dll	UspAllocCache	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest

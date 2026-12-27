@@ -64,10 +64,16 @@ impl Dc {
 
     /// A unit is `h` by `v` pixels.
     fn scale(&self, h: i32, v: i32) {
+        self.scale_from((1, 1), (h, v));
+    }
+
+    /// `units` are `pixels`.
+    fn scale_from(&self, units: (i32, i32), pixels: (i32, i32)) {
         let mut g = lock(&self.t.rt.gdi);
         let screen = gdi::objects::Display::plain(1024, 768, 60);
         g.dc_state(self.hdc, gdi::objects::dc::state::MAP_MODE, Some(8), screen).unwrap();
-        g.dc_extent(self.hdc, false, gdi::objects::dc::Extent::Set(h, v)).unwrap();
+        g.dc_extent(self.hdc, true, gdi::objects::dc::Extent::Set(units.0, units.1)).unwrap();
+        g.dc_extent(self.hdc, false, gdi::objects::dc::Extent::Set(pixels.0, pixels.1)).unwrap();
     }
 }
 
@@ -90,7 +96,7 @@ fn p10_transforms_cross_the_bridge() {
     assert_eq!(c.ask(op::GDI_DC, x::MODIFY_WORLD, &[2, at]), (0, 0), "GM_COMPATIBLE");
     let screen = gdi::objects::Display::plain(1024, 768, 60);
     lock(&c.t.rt.gdi).dc_state(c.hdc, gdi::objects::dc::state::GRAPHICS_MODE, Some(2), screen).unwrap();
-    assert_eq!(c.ask(op::GDI_DC, x::MODIFY_WORLD, &[2, 0]), (0, 87));
+    assert_eq!(c.ask(op::GDI_DC, x::MODIFY_WORLD, &[2, 0]), (0, 0));
     assert_eq!(c.ask(op::GDI_DC, x::MODIFY_WORLD, &[2, BAD]), (0, 998));
     assert_eq!(c.ask(op::GDI_DC, x::MODIFY_WORLD, &[3, at]), (1, 0));
     assert_eq!(c.ask(op::GDI_DC, x::GET_TRANSFORM, &[x::WORLD_TO_PAGE, at + 64]), (1, 0));
@@ -116,7 +122,8 @@ fn p10_widths_and_kerning_cross_the_bridge() {
     assert_eq!(c.get::<i32>(at, 3), [8, 11, 10]);
     c.put(codes, &[2u16, 1, 0xFFFF]);
     assert_eq!(widths(&[0, 3, codes, at, t::WIDTH_GLYPHS]), (1, 0));
-    assert_eq!(c.get::<i32>(at, 3), [11, 4, 0]);
+    // A glyph past the last is glyph 0 (run 51923981536, D1404).
+    assert_eq!(c.get::<i32>(at, 3), [11, 4, 8]);
     assert_eq!(widths(&[u64::from(b'A'), 1, 0, at, t::WIDTH_ABC]), (1, 0));
     assert_eq!(c.get::<Abc>(at, 1), [Abc { a: 2, b: 7, c: 2 }]);
     assert_eq!(widths(&[u64::from(b'A'), 1, 0, at, t::WIDTH_ABC | t::WIDTH_FLOAT]), (1, 0));
@@ -124,22 +131,48 @@ fn p10_widths_and_kerning_cross_the_bridge() {
     // Three pixels to a unit: 30 pixels are 10 units.
     c.scale(3, 3);
     assert_eq!(widths(&[u64::from(b'B'), 1, 0, at, t::WIDTH_FLOAT]), (1, 0));
-    assert_eq!(c.get::<f32>(at, 1), [10.0]);
+    assert_eq!(c.get::<f32>(at, 1), [10.0 / 16.0]);
+    // Run 51923981536 (D1404): two and a half units to a pixel, then two and a
+    // half pixels to a unit.
+    c.scale_from((5, 5), (2, 2));
+    let all = |kind: u64| assert_eq!(widths(&[0, 5, 0, at, kind | t::WIDTH_GLYPHS]), (1, 0));
+    all(0);
+    assert_eq!(c.get::<i32>(at, 5), [8, 5, 10, 10, 10]);
+    all(t::WIDTH_FLOAT);
+    assert_eq!(c.get::<f32>(at, 5), [0.46875, 0.3125, 0.625, 0.625, 0.625]);
+    all(t::WIDTH_ABC);
+    let abc = |v: [(i32, u32, i32); 5]| v.map(|(a, b, c)| Abc { a, b, c });
+    assert_eq!(c.get::<Abc>(at, 5), abc([(0, 8, 0), (0, 3, 2), (3, 5, 2), (0, 8, 2), (0, 10, 0)]));
+    c.scale_from((2, 2), (5, 5));
+    all(0);
+    assert_eq!(c.get::<i32>(at, 5), [8, 4, 11, 10, 11]);
+    all(t::WIDTH_ABC);
+    assert_eq!(c.get::<Abc>(at, 5), abc([(1, 6, 1), (0, 0, 4), (2, 7, 2), (1, 8, 1), (1, 9, 1)]));
     c.scale(1, 1);
+    assert_eq!(c.ask(op::GDI_TEXT, t::WIDTH_INFO, &[at]), (1, 0));
+    assert_eq!(c.get::<i32>(at, 3), [1, 1, 4]);
     assert_eq!(widths(&[0, 0, 0, BAD, 0]), (1, 0), "none asked for, none written");
     assert_eq!(widths(&[u64::from(b'A'), 1, 0, BAD, 0]), (0, 998));
     assert_eq!(widths(&[0, 1, BAD, at, 0]), (0, 998));
     assert_eq!(widths(&[0xFFFF, 2, 0, at, 0]), (0, 87));
+    assert_eq!(widths(&[0xFFFF, 2, 0, at, t::WIDTH_FLOAT]), (0, 87));
+    assert_eq!(widths(&[0xFFFF, 2, 0, at, t::WIDTH_ABC]), (1, 0));
+    assert_eq!(widths(&[0x1_0041, 1, 0, at, t::WIDTH_ABC | t::WIDTH_FLOAT]), (1, 0));
     assert_eq!(widths(&[0, 0xFFFF_FFFF, 0, at, 0]), (0, 87));
     assert_eq!(widths(&[0, 0xFFFF_FFFF, codes, at, 0]), (0, 87));
-    assert_eq!(c.on(0x1234, op::GDI_TEXT, t::CHAR_WIDTHS, &[65, 1, 0, at, 0]), (0, 6));
+    assert_eq!(c.on(0x1234, op::GDI_TEXT, t::CHAR_WIDTHS, &[65, 1, 0, at, 0]), (0, 87));
 
     let kerning = |args: &[u64]| c.ask(op::GDI_TEXT, t::KERNING, args);
-    assert_eq!(kerning(&[0, 0]), (5, 0));
-    assert_eq!(kerning(&[4, at]), (0, 87));
+    assert_eq!(kerning(&[0, 0]), (4, 0));
+    assert_eq!(kerning(&[0, at]), (0, 87));
     assert_eq!(kerning(&[5, BAD]), (0, 998));
-    assert_eq!(kerning(&[9, at]), (5, 0));
-    assert_eq!(c.get::<KerningPair>(at, 5)[2], KerningPair { first: 0x41, second: 0x42, amount: -2 });
+    c.put(at, &[KerningPair::default(); 5]);
+    assert_eq!(kerning(&[2, at]), (2, 0));
+    let pair = |(first, second, amount)| KerningPair { first, second, amount };
+    let pairs = [(0x20, 0x41, -1), (0x41, 0x42, -2), (0x41, 0x416, 3), (0x42, 0x41, 1), (0, 0, 0)].map(pair);
+    assert_eq!(c.get::<KerningPair>(at, 3), [pairs[0], pairs[1], pairs[4]]);
+    assert_eq!(kerning(&[9, at]), (4, 0));
+    assert_eq!(c.get::<KerningPair>(at, 5), pairs);
     assert_eq!(c.on(0x1234, op::GDI_TEXT, t::KERNING, &[0, 0]), (0, 6));
 }
 
@@ -151,6 +184,7 @@ fn p10_spacing_moves_text_and_its_extents() {
     c.put(glyphs, &[2u16, 1, 2]);
     // The fit within 20 units, the ends, and the size.
     let extents = |selector, from| {
+        c.put(at, &[-1i32; 6]);
         let v = c.ask(op::GDI_TEXT, selector, &[from, 3, 20, at, at + 4, at + 16]);
         assert_eq!(v, (1, 0));
         c.get::<i32>(at, 6)
@@ -160,21 +194,31 @@ fn p10_spacing_moves_text_and_its_extents() {
         assert_eq!(extents(gdi_text::EXTENT, text), want);
         assert_eq!(extents(t::EXTENT_GLYPHS, glyphs), want);
     };
-    both([2, 11, 15, 26, 26, 18]);
+    // The ends past the fit are left as they are.
+    both([2, 11, 15, -1, 26, 18]);
     assert_eq!(value(x::VALUE_CHAR_EXTRA, [1, 3, 0]), (d::OK, 0));
-    both([1, 14, 21, 35, 35, 18]);
+    both([1, 14, -1, -1, 35, 18]);
     // A unit of two pixels: twice the pixels, the same units.
     c.scale(2, 2);
-    both([1, 14, 21, 35, 35, 18]);
+    both([1, 14, -1, -1, 35, 18]);
     c.scale(5, 2);
-    both([1, 14, 21, 35, 35, 18]);
+    both([1, 14, -1, -1, 35, 18]);
     c.scale(1, 1);
     assert_eq!(value(x::VALUE_CHAR_EXTRA, [1, 0, 0]), (d::OK | 3, 0));
     assert_eq!(value(x::VALUE_JUSTIFY, [1, 4, 1]), (d::OK | 1, 0));
-    both([2, 11, 19, 30, 30, 18]);
+    both([2, 11, 19, -1, 30, 18]);
     assert_eq!(value(x::VALUE_JUSTIFY, [0, 0, 0]), (0, 87), "it is only set");
     assert_eq!(value(x::VALUE_JUSTIFY, [1, 0, 0]), (d::OK | 1, 0));
-    both([2, 11, 15, 26, 26, 18]);
+    both([2, 11, 15, -1, 26, 18]);
+    // All the ends without a fit, and no text has no size.
+    for selector in [gdi_text::EXTENT, t::EXTENT_GLYPHS] {
+        let from = if selector == gdi_text::EXTENT { text } else { glyphs };
+        assert_eq!(c.ask(op::GDI_TEXT, selector, &[from, 3, 20, 0, at, at + 12]), (1, 0));
+        assert_eq!(c.get::<i32>(at, 5), [11, 15, 26, 26, 18]);
+        assert_eq!(c.ask(op::GDI_TEXT, selector, &[from, 0, 20, at, at + 4, at + 16]), (1, 0));
+        assert_eq!(c.get::<i32>(at, 6), [0, 15, 26, 26, 0, 0]);
+    }
+    assert_eq!(c.on(0x1234, op::GDI_TEXT, gdi_text::EXTENT, &[text, 3, 0, 0, 0, at]), (0, 87));
     let bad = |selector, args: &[u64]| c.ask(op::GDI_TEXT, selector, args);
     assert_eq!(bad(t::EXTENT_GLYPHS, &[BAD, 1, 0, 0, 0, at]), (0, 998));
     assert_eq!(bad(t::EXTENT_GLYPHS, &[glyphs, 1 << 40, 0, 0, 0, at]), (0, 87));
@@ -198,7 +242,7 @@ fn p10_no_scale_height_or_spacing_overflows() {
             let v = c.ask(op::GDI_TEXT, t::CHAR_WIDTHS, &[u64::from(b'A'), 2, 0, at, flags]);
             assert_eq!(v, (1, 0), "{what} {flags}");
         }
-        assert_eq!(c.ask(op::GDI_TEXT, t::KERNING, &[9, at]), (5, 0), "{what}");
+        assert_eq!(c.ask(op::GDI_TEXT, t::KERNING, &[9, at]), (4, 0), "{what}");
         for (selector, units) in [(gdi_text::EXTENT, text), (t::EXTENT_GLYPHS, text)] {
             assert_eq!(c.ask(op::GDI_TEXT, selector, &[units, 4, 20, at, at + 4, at + 32]), (1, 0), "{what}");
         }
@@ -255,34 +299,51 @@ fn p10_no_scale_height_or_spacing_overflows() {
     }
 }
 
-/// Text in an open path: its outlines, each after its cell when the
-/// background is OPAQUE; at lpDx's advances; as large as a unit is.
+/// Text in an open path: its outlines, each closed by a line, after the
+/// text's cell when the background is OPAQUE or ETO_OPAQUE's rectangle; at
+/// lpDx's advances, to which the character extra adds; as large as a unit is
+/// (run 51923981536, D1404).
 #[test]
 fn p10_text_in_a_path_is_its_outlines() {
     let c = Dc::new("window-p10-text-path");
     let (units, dx) = (c.t.page + 0x1800, c.t.page + 0x1900);
     c.put(units, &[0x41u16, 0x41]);
     c.put(dx, &[20i32, 20]);
+    let rect = std::cell::Cell::new(0u64);
     let path = |mode: u32, options: u64, n: u64, dx: u64| {
         {
             let mut g = lock(&c.t.rt.gdi);
             g.text_state(c.hdc, gdi::objects::text::state::BK_MODE, Some(mode)).unwrap();
             g.begin_path(c.hdc).unwrap();
         }
-        let v = c.ask(op::GDI_TEXT, gdi_text::OUT, &[1, 2, options, 0, units, n, dx]);
+        let v = c.ask(op::GDI_TEXT, gdi_text::OUT, &[1, 2, options, rect.get(), units, n, dx]);
         let mut g = lock(&c.t.rt.gdi);
         g.end_path(c.hdc).unwrap();
         (v, g.path_points(c.hdc).unwrap().0)
     };
-    let a = |x: i32| [(x + 2, 16), (x + 2, 6), (x + 9, 6), (x + 9, 16)];
+    let a = |x: i32| [(x + 2, 16), (x + 2, 6), (x + 9, 6), (x + 9, 16), (x + 2, 16)];
     assert_eq!(path(1, 0, 2, 0), ((1, 0), [a(1), a(12)].concat()));
     assert_eq!(path(1, 0, 2, dx), ((1, 0), [a(1), a(21)].concat()));
-    let cell = [(1, 2), (12, 2), (12, 20), (1, 20)];
-    assert_eq!(path(2, 0, 1, 0), ((1, 0), [cell, a(1)].concat()));
+    let cell = [(1, 2), (23, 2), (23, 20), (1, 20)];
+    assert_eq!(path(2, 0, 2, 0), ((1, 0), [&cell[..], &a(1), &a(12)].concat()));
     assert_eq!(path(1, 0, 0, 0), ((1, 0), vec![]));
+    let at = c.t.page + 0x1A00;
+    c.put(at, &[0i32, 0, 60, 30]);
+    rect.set(at);
+    let whole = [(0, 0), (60, 0), (60, 30), (0, 30)];
+    const OPAQUE: u64 = 2;
+    const CLIPPED: u64 = 4;
+    assert_eq!(path(2, OPAQUE, 1, 0), ((1, 0), [&whole[..], &a(1)].concat()));
+    assert_eq!(path(1, OPAQUE, 0, 0), ((1, 0), whole.to_vec()));
+    assert_eq!(path(2, CLIPPED, 1, 0), ((1, 0), vec![]));
+    rect.set(0);
+    let extra = |v: i32| c.ask(op::GDI_DC, x::VALUE, &[x::VALUE_CHAR_EXTRA, 1, v as u64]);
+    extra(-3);
+    assert_eq!(path(1, 0, 2, dx), ((1, 0), [a(1), a(18)].concat()));
+    extra(0);
     // Advances no device has end where its coordinates do.
     c.put(dx, &[i32::MAX, i32::MAX]);
-    assert_eq!(path(1, 0, 2, dx).1[4], (1 + 2 + text::MAX_PEN, 16));
+    assert_eq!(path(1, 0, 2, dx).1[5], (1 + 2 + text::MAX_PEN, 16));
     c.put(dx, &[20i32, 20]);
     assert_eq!(path(1, 0x10, 1, 0), ((0, 50), vec![]), "ETO_GLYPH_INDEX");
     // Three pixels to a unit across, two down: the same in logical units.

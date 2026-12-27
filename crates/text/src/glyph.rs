@@ -227,6 +227,16 @@ fn floor16(v: i32) -> i32 {
     v.div_euclid(65536)
 }
 
+/// The nearest integer, halves upwards.
+fn round16(v: i32) -> i32 {
+    (i64::from(v) + 32768).div_euclid(65536) as i32
+}
+
+/// The nearest integer, halves downwards.
+fn round16_down(v: i32) -> i32 {
+    (i64::from(v) + 32767).div_euclid(65536) as i32
+}
+
 fn ceil16(v: i32) -> i32 {
     (i64::from(v) + 65535).div_euclid(65536) as i32
 }
@@ -238,8 +248,13 @@ fn glyph_of(f: &skrifa::FontRef, code: u32, default_char: u16) -> GlyphId {
     map.map(code).or_else(|| map.map(u32::from(default_char))).unwrap_or(GlyphId::new(0))
 }
 
-fn num_glyphs(f: &skrifa::FontRef) -> u32 {
+pub(crate) fn num_glyphs(f: &skrifa::FontRef) -> u32 {
     f.maxp().map_or(0, |m| u32::from(m.num_glyphs()))
+}
+
+/// The glyph `g` of a face of `n`, or glyph 0 past its last.
+pub(crate) fn existing(g: u16, n: u32) -> GlyphId {
+    GlyphId::new(if u32::from(g) < n { g.into() } else { 0 })
 }
 
 /// Whether the face has scalable outlines (glyf, CFF or CFF2): GDI's
@@ -307,13 +322,19 @@ fn transformed(contours: &[Contour<P>], slant: f64, m: &Mat2) -> Vec<Contour<F>>
         .collect()
 }
 
+/// The box around the contours' points: left, bottom, right, top. `None`
+/// without contours.
+fn point_box(contours: &[Contour<F>]) -> Option<(i32, i32, i32, i32)> {
+    let points = contours.iter().flat_map(|c| std::iter::once(c.start).chain(c.segs.iter().flat_map(|s| s.points())));
+    points.fold(None, |b, (x, y)| {
+        Some(b.map_or((x, y, x, y), |(l, bt, r, t): (i32, i32, i32, i32)| (l.min(x), bt.min(y), r.max(x), t.max(y))))
+    })
+}
+
 /// The whole pixels that hold the contours: left, bottom, right, top.
 /// `None` without contours.
 fn pixel_box(contours: &[Contour<F>]) -> Option<(i32, i32, i32, i32)> {
-    let points = contours.iter().flat_map(|c| std::iter::once(c.start).chain(c.segs.iter().flat_map(|s| s.points())));
-    let (l, b, r, t) = points.fold(None, |b: Option<(i32, i32, i32, i32)>, (x, y)| {
-        Some(b.map_or((x, y, x, y), |(l, bt, r, t)| (l.min(x), bt.min(y), r.max(x), t.max(y))))
-    })?;
+    let (l, b, r, t) = point_box(contours)?;
     Some((floor16(l), floor16(b), ceil16(r), ceil16(t)))
 }
 
@@ -349,11 +370,11 @@ impl Figure {
     }
 }
 
-/// Text as outlines: each glyph's cell, from its left to its right edge, and
-/// its figures; then the underline and the strikeout as rectangles.
+/// Text as outlines: its glyphs' figures, then the underline and the
+/// strikeout as rectangles.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Outline {
-    pub glyphs: Vec<((i32, i32), Vec<Figure>)>,
+    pub glyphs: Vec<Figure>,
     pub lines: Vec<Figure>,
 }
 
@@ -424,9 +445,12 @@ impl Engine {
         Some(Glyph { metrics, data })
     }
 
-    /// The left edge and the width of each glyph's black box in `f`, those
-    /// GetGlyphOutline gives (GetCharABCWidths' A and B). `None` for a face
-    /// without outlines, whose glyphs have no such box here.
+    /// The left edge and the width of each glyph's black box in `f`, as
+    /// GetCharABCWidths' A and B: its edges rounded to the nearest pixel
+    /// (native run 51923981536, D1404), where GetGlyphOutline's box holds the
+    /// whole glyph; a glyph without an outline has a box of one pixel, and one
+    /// past the last is glyph 0. `None` for a face without outlines, whose
+    /// glyphs have no such box here.
     pub fn black_boxes(&mut self, f: &Font, glyphs: &[u16]) -> Option<Vec<(i32, i32)>> {
         self.with_face(f, |face, italic_face| {
             if !has_outlines(face) {
@@ -434,11 +458,15 @@ impl Engine {
             }
             let at = location(face, f.weight);
             let (hints, slant) = (hinting(face, f.size, (&at).into()), slant(f, italic_face));
+            let n = num_glyphs(face);
             let black_box = |&g: &u16| {
-                let gid = GlyphId::new(u32::from(g));
+                let gid = existing(g, n);
                 let c = draw(face, gid, f.size, (&at).into(), hints.as_ref()).map_or_else(Vec::new, |d| d.0);
                 let c = transformed(&c, slant, &Mat2::IDENTITY);
-                pixel_box(&c).map_or((0, 1), |(l, _, r, _)| (l, (r - l).max(1)))
+                point_box(&c).map_or((0, 1), |(l, _, r, _)| {
+                    let l = round16_down(l);
+                    (l, (round16(r) - l).max(1))
+                })
             };
             Some(glyphs.iter().map(black_box).collect())
         })
@@ -453,19 +481,18 @@ impl Engine {
         let base = f64::from(f.metrics.ascent);
         let mut out = Outline::default();
         for (i, g) in glyphs.iter().enumerate() {
-            let cell = (pens[i], pens.get(i + 1).copied().unwrap_or(layout.width));
             // The face may be another one that has the character.
             let face = Font { id: g.font_id, ..f.clone() };
-            let figures = self.with_face(&face, |r, italic_face| {
+            let figures: Option<Vec<Figure>> = self.with_face(&face, |r, italic_face| {
                 let at = location(r, f.weight);
                 let hints = hinting(r, f.size, (&at).into());
                 let (c, _) = draw(r, GlyphId::new(u32::from(g.glyph_id)), f.size, (&at).into(), hints.as_ref())?;
                 let slant = slant(f, italic_face);
-                let (x0, y0) = (f64::from(cell.0) + f64::from(f.size * g.x_offset), f64::from(f.size * g.y_offset));
+                let (x0, y0) = (f64::from(pens[i]) + f64::from(f.size * g.x_offset), f64::from(f.size * g.y_offset));
                 let to = |(x, y): P| (x0 + x + y * slant, base - y0 - y);
                 Some(c.iter().map(|c| figure(c, to)).collect())
             });
-            out.glyphs.push((cell, figures.unwrap_or_default()));
+            out.glyphs.extend(figures.unwrap_or_default());
         }
         let base = f.metrics.ascent;
         let tops = [f.underline.map(|(p, h)| (base + p, h)), f.strikeout.map(|(p, h)| (base - p, h))];
@@ -475,6 +502,7 @@ impl Engine {
 }
 
 /// A contour through `to`, its quadratic curves as the cubic ones they are.
+/// A last line goes back to where it starts (native run 51923981536, D1404).
 fn figure(c: &Contour<P>, to: impl Fn(P) -> P) -> Figure {
     let mut cur = to(c.start);
     let mut out = Figure { start: cur, curves: Vec::with_capacity(c.segs.len()) };
@@ -489,6 +517,9 @@ fn figure(c: &Contour<P>, to: impl Fn(P) -> P) -> Figure {
             Seg::Cubic(a, b, p) => Curve::Bezier(a, b, p),
         });
         cur = s.end();
+    }
+    if cur != out.start {
+        out.curves.push(Curve::Line(out.start));
     }
     out
 }
