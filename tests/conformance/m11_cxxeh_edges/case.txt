@@ -1,7 +1,8 @@
 # D1460: a rethrown object handled inside its own catch block, and a structured
 # exception out of a destructor, in vcruntime140.dll
 # (tests/guest-progs/m11_cxxeh_edges.cpp).
-# Checked by the program itself; no goldens: it must exit 0.
+# Checked by the program itself, and right on Windows too (native run L1,
+# docs/m11-evidence/typed/L1); no goldens: it must exit 0.
 exe = m11_cxxeh_edges.exe
 since = M11
 timeout-seconds = 60

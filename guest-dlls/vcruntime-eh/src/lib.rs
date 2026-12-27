@@ -103,9 +103,10 @@ pub trait Runtime: 'static {
     /// `catch (T t)`: `abort()`, `terminate()` in msvcrt (native runs C2 and C3,
     /// D1462).
     fn copy_failed() -> !;
-    /// A `throw;` with nothing to throw again goes on to the next frame, unhandled in
-    /// the end, instead of to `terminate` (msvcrt; native run 52106714478, D1418).
-    const EMPTY_THROW_PASSES: bool = false;
+    /// On x86, whether that is before the constructor's own frames end (msvcrt;
+    /// native run C4, D1462).
+    #[cfg(target_arch = "x86")]
+    const COPY_FAILS_AT_ONCE: bool = false;
     /// The calling thread's `_set_se_translator` function, NULL for none: only
     /// ucrtbase exports it (D1271).
     fn se_translator() -> FnPtr<SeTranslator> {

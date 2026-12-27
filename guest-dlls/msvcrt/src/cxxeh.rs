@@ -40,7 +40,8 @@ impl Runtime for Vcrt {
     fn copy_failed() -> ! {
         Vcrt::terminate()
     }
-    const EMPTY_THROW_PASSES: bool = true;
+    #[cfg(target_arch = "x86")]
+    const COPY_FAILS_AT_ONCE: bool = true;
     fn se_translator() -> FnPtr<vcruntime_eh::SeTranslator> {
         FnPtr::new(field!(errno::ptd(), Ptd.se_translator).read())
     }

@@ -163,8 +163,10 @@ extern "C" fn guard_handler<R: Runtime>(
             ThreadState::of::<R>().stop_unwinding();
         }
     } else if guards == Guards::CatchObject as u32 {
-        // The constructor's own frames end first.
-        R::rtl_unwind(registration, record);
+        if !R::COPY_FAILS_AT_ONCE {
+            // The constructor's own frames end first.
+            R::rtl_unwind(registration, record);
+        }
         R::copy_failed();
     } else if raised.code() == cxxeh::CXX_CODE {
         ThreadState::of::<R>().terminate_for::<R>(raised, context);
@@ -210,13 +212,11 @@ fn search<R: Runtime>(raised: Raised, context: GuestPtr<Context>, at: Place, f: 
     let mut exception = raised;
     let throw = raised.throw();
     if throw.is_some_and(Throw::is_rethrow) {
-        // `throw;` (D165): the current exception, or terminate.
+        // `throw;` (D165): the current exception. With none it goes on to the
+        // next frame, unhandled in the end (native runs C3 and C4, D1462).
         exception = ThreadState::of::<R>().current().exception;
         if exception.is_none() {
-            if R::EMPTY_THROW_PASSES {
-                return Disposition::ContinueSearch;
-            }
-            R::terminate();
+            return Disposition::ContinueSearch;
         }
     }
     if throw.is_none() && f.translates() {

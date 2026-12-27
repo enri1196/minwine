@@ -1,6 +1,7 @@
 # D1460: m11_cxxeh_edges in a 32-bit process, the x86 C++ exception ABI
 # (tests/guest-progs/m11_wow64_cxxeh_edges.cpp).
-# Checked by the program itself; no goldens: it must exit 0.
+# Checked by the program itself, and right on Windows too (native run L1,
+# docs/m11-evidence/typed/L1); no goldens: it must exit 0.
 exe = m11_wow64_cxxeh_edges.exe
 since = M11
 timeout-seconds = 60

@@ -219,18 +219,17 @@ impl<R: Runtime> Env for FrameEnv<'_, R> {
     }
 }
 
-/// The exception a search is for, with a rethrow replaced by the current
-/// exception.
-fn exception_of<R: Runtime>(mem: &Guest<R>, mut raised: Raised) -> (Raised, Exception) {
+/// The exception a search is for: a `throw;` is the current one (D165), `None`
+/// when there is none.
+fn exception_of<R: Runtime>(mem: &Guest<R>, mut raised: Raised) -> Option<(Raised, Exception)> {
     if raised.throw().is_some_and(Throw::is_rethrow) {
-        // `throw;` (D165): the current exception, or terminate.
         raised = ThreadState::of::<R>().current().exception;
         if raised.is_none() {
-            R::terminate();
+            return None;
         }
     }
-    let Some(throw) = raised.throw() else { return (raised, Exception::Other) };
-    (raised, Exception::Cxx(thrown(mem, throw)))
+    let Some(throw) = raised.throw() else { return Some((raised, Exception::Other)) };
+    Some((raised, Exception::Cxx(thrown(mem, throw))))
 }
 
 /// The search and unwind phases for one frame of either format (FH3 here,
@@ -254,17 +253,12 @@ pub fn handle<R: Runtime, T: Tables>(t: &T, image: Image, d: &Dispatch, format: 
         frame::unwind(&mut env, t, &f, target).unwrap_or_else(bad);
         return Disposition::ContinueSearch;
     }
-    let throw = raised.throw();
-    if throw.is_none() && t.try_count() != 0 && !t.ehs() {
+    if raised.throw().is_none() && t.try_count() != 0 && !t.ehs() {
         crate::translate::<R>(raised, d.context);
     }
-    if R::EMPTY_THROW_PASSES
-        && throw.is_some_and(Throw::is_rethrow)
-        && ThreadState::of::<R>().current().exception.is_none()
-    {
-        return Disposition::ContinueSearch;
-    }
-    let (exception, kind) = exception_of(&env.mem, raised);
+    // A `throw;` of nothing goes on to the next frame, unhandled in the end
+    // (native runs C3 and C4, D1462).
+    let Some((exception, kind)) = exception_of(&env.mem, raised) else { return Disposition::ContinueSearch };
     match frame::search(&env, t, &f, &kind).unwrap_or_else(bad) {
         Search::ContinueSearch => Disposition::ContinueSearch,
         Search::Terminate => R::terminate(),
