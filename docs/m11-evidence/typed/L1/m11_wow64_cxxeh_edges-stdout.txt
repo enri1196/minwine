@@ -1,0 +1,44 @@
+main
+object alive after an inner handler of it ends yes
+  and destroyed once yes
+object alive after a called function handled it, twice yes
+  and destroyed once yes
+object alive through three handlers yes
+  and destroyed once yes
+object alive after a new exception left the inner handler yes
+  and destroyed once yes
+a new exception left both handlers yes
+  and the object was destroyed once yes
+object rethrown out of both handlers yes
+  and destroyed once yes
+a destructor's structured exception passes the C++ handler yes
+  one exception uncaught before it yes
+  none after it yes
+  and none is current yes
+a later exception counts one yes
+a structured exception left two handlers of one object yes
+  and the object was destroyed once yes
+  and none is current yes
+thread createdthread
+ yes
+object alive after an inner handler of it ends yes
+  and destroyed once yes
+object alive after a called function handled it, twice yes
+  and destroyed once yes
+object alive through three handlers yes
+  and destroyed once yes
+object alive after a new exception left the inner handler yes
+  and destroyed once yes
+a new exception left both handlers yes
+  and the object was destroyed once yes
+object rethrown out of both handlers yes
+  and destroyed once yes
+a destructor's structured exception passes the C++ handler yes
+  one exception uncaught before it yes
+  none after it yes
+  and none is current yes
+a later exception counts one yes
+a structured exception left two handlers of one object yes
+  and the object was destroyed once yes
+  and none is current yes
+failures 0

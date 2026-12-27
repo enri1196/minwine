@@ -1,0 +1,9 @@
+FAIL S-owner not another thread (error 0)
+FAIL S-owner the thread itself (error 6)
+FAIL S-index one that was given (error 1551)
+FAIL S-pointer after a call (error 87)
+FAIL S-pointer after a fault (error 87)
+FAIL S-pointer 200 faults leave no handle open (error 87)
+  8000 of 8000 reads are wrong
+FAIL S-shared four threads (error 87)
+FAIL S-handle an empty file (error 87)

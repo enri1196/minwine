@@ -1,0 +1,14 @@
+tbs: no TPM
+check prng.export yes
+check prng.read-only-once yes
+check prng.read-only-address yes
+check prng.read-only-filled yes
+check prng.committed-once yes
+check prng.committed-filled yes
+check prng.no-access-once yes
+check prng.no-access-filled yes
+check spn.changed.result yes
+check spn.changed.inside-its-block no
+check spn.overlap.name yes
+check spn.overlap.class yes
+done failures=1
