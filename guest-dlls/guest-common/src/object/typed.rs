@@ -125,7 +125,8 @@ impl<I: Interface> From<Com<I>> for super::Com {
 ///
 /// The groups are the interfaces it derives from, in order, and itself; an
 /// interface that derives from `IUnknown` alone needs no group. Each method is
-/// `s` (the [`Object`], which it holds a reference to while it runs) and its
+/// `s` (the [`Object`], which it holds a reference to while it runs, as it does
+/// to the object that aggregates it: [`Called`](super::Called)) and its
 /// arguments. The body is an [`Answer`](super::Answer), or a value of the type
 /// that is written after the arguments.
 ///
@@ -197,7 +198,7 @@ macro_rules! implement {
         $crate::implement!(@derives $iface: $($part)+);
     };
     (@own [] $class:ident $iface:ident $this:ident) => {
-        $crate::object::Shared::<$class>::called::<$iface>($this.cast())
+        $crate::object::Called::of($crate::object::Shared::<$class>::called::<$iface>($this.cast()))
     };
     (@own [Uncounted] $class:ident $iface:ident $this:ident) => {
         $crate::object::Shared::<$class>::uncounted::<$iface>($this.cast())
