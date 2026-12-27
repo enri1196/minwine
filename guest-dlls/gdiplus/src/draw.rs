@@ -3,155 +3,135 @@
 //! (its DC or bitmap and its state, its world transform included).
 //! The pixels are `crates/gdiplus`'s.
 
-use nt_types::Ptr;
-use nt_types::abi::RectF;
-use nt_types::window::{GpString, gdi_dc as sel};
-
-use crate::objects::{self, Brush, Font, Format, Graphics, Pen};
-use crate::objects::{TAG_BRUSH, TAG_FONT, TAG_FORMAT, TAG_GRAPHICS, TAG_PEN};
-use crate::ptr::{self, GuestPtr};
-use crate::status::*;
-use crate::{bridge, status_of, unit_scale};
 use guest_common::field;
+use nt_types::abi::RectF;
+use nt_types::window::GpString;
 
-/// A float in a bridge slot.
-fn fl(v: f32) -> u64 {
-    u64::from(v.to_bits())
+use crate::bridge::{self, Path, Shape, Width};
+use crate::objects::{Brush, Font, Format, Gp, Graphics, Pen, Unit};
+use crate::ptr::{self, GuestPtr};
+use crate::status::Status;
+
+/// A rectangle of whole world units.
+fn rect(x: i32, y: i32, width: i32, height: i32) -> RectF {
+    RectF { x: x as f32, y: y as f32, width: width as f32, height: height as f32 }
 }
 
-/// The graphics' target block's address and the brush's colour.
-fn target_and_colour(graphics: u64, brush: u64) -> Option<(u64, GuestPtr<Graphics>, u32)> {
-    let g = objects::get::<Graphics>(graphics, TAG_GRAPHICS)?;
-    let b = objects::get::<Brush>(brush, TAG_BRUSH)?;
-    Some((field!(g, Graphics.target).addr(), g, field!(b, Brush.argb).read()))
-}
-
-fn send(args: &[u64]) -> u32 {
-    status_of(bridge(args).1)
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn GdipFillRectangleI(graphics: Ptr, brush: Ptr, x: i32, y: i32, w: i32, h: i32) -> u32 {
-    let graphics = nt_types::wide(graphics);
-    let brush = nt_types::wide(brush);
-    let Some((target, _, argb)) = target_and_colour(graphics, brush) else { return INVALID_PARAMETER };
-    if w <= 0 || h <= 0 {
-        return OK;
+impl Gp<Graphics> {
+    fn fill(self, brush: Gp<Brush>, shape: Shape, area: RectF) -> Result<(), Status> {
+        let target = self.target()?;
+        let colour = brush.get()?.read().colour;
+        if area.width <= 0.0 || area.height <= 0.0 {
+            return Ok(());
+        }
+        bridge::fill(target, shape, colour, area)
     }
-    send(&[sel::GP_FILL, target, u64::from(argb), fl(x as f32), fl(y as f32), fl(w as f32), fl(h as f32)])
-}
 
-/// The graphics' target block and the pen's colour, width slot and
-/// `world` flag (D746): a World pen's width in world units, transformed
-/// with the geometry on the host; any other unit's converted to device
-/// pixels by the graphics' resolution here (D744).
-fn target_and_pen(graphics: u64, pen: u64) -> Option<(u64, u32, u64, u64)> {
-    let g = objects::get::<Graphics>(graphics, TAG_GRAPHICS)?;
-    let p = objects::get::<Pen>(pen, TAG_PEN)?;
-    let (gr, pn) = (g.read(), p.read());
-    let (width, world) = match pn.unit {
-        0 => (pn.width, 1),
-        u => (pn.width * unit_scale(u, gr.dpi).unwrap_or(1.0), 0),
-    };
-    Some((field!(g, Graphics.target).addr(), pn.argb, fl(width), world))
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn GdipDrawLineI(graphics: Ptr, pen: Ptr, x1: i32, y1: i32, x2: i32, y2: i32) -> u32 {
-    let graphics = nt_types::wide(graphics);
-    let pen = nt_types::wide(pen);
-    let Some((target, argb, width, world)) = target_and_pen(graphics, pen) else { return INVALID_PARAMETER };
-    send(&[
-        sel::GP_LINE,
-        target,
-        u64::from(argb),
-        width,
-        fl(x1 as f32),
-        fl(y1 as f32),
-        fl(x2 as f32),
-        fl(y2 as f32),
-        world,
-    ])
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn GdipFillEllipseI(graphics: Ptr, brush: Ptr, x: i32, y: i32, w: i32, h: i32) -> u32 {
-    let graphics = nt_types::wide(graphics);
-    let brush = nt_types::wide(brush);
-    let Some((target, _, argb)) = target_and_colour(graphics, brush) else { return INVALID_PARAMETER };
-    if w <= 0 || h <= 0 {
-        return OK;
+    /// A World pen's width is in world units, transformed with the path on
+    /// the host (D746); any other unit's is converted to device pixels by the
+    /// graphics' resolution here (D744).
+    fn stroke(self, pen: Gp<Pen>, path: Path) -> Result<(), Status> {
+        let graphics = self.get()?;
+        let pen = pen.get()?.read();
+        let width = match pen.unit {
+            Unit::WORLD => Width::World(pen.width),
+            unit => Width::Device(pen.width * unit.pixels(field!(graphics, Graphics.dpi).read()).unwrap_or(1.0)),
+        };
+        bridge::stroke(field!(graphics, Graphics.target), path, pen.colour, width)
     }
-    send(&[sel::GP_ELLIPSE, target, u64::from(argb), fl(x as f32), fl(y as f32), fl(w as f32), fl(h as f32)])
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipDrawRectangleI(graphics: Ptr, pen: Ptr, x: i32, y: i32, w: i32, h: i32) -> u32 {
-    let graphics = nt_types::wide(graphics);
-    let pen = nt_types::wide(pen);
-    let Some((target, argb, width, world)) = target_and_pen(graphics, pen) else { return INVALID_PARAMETER };
-    if w < 0 || h < 0 {
-        return OK;
-    }
-    send(&[
-        sel::GP_FRAME,
-        target,
-        u64::from(argb),
-        width,
-        fl(x as f32),
-        fl(y as f32),
-        fl(w as f32),
-        fl(h as f32),
-        world,
-    ])
+pub extern "system" fn GdipFillRectangleI(
+    graphics: Gp<Graphics>,
+    brush: Gp<Brush>,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+) -> Status {
+    Status::of(|| graphics.fill(brush, Shape::Rectangle, rect(x, y, width, height)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GdipFillEllipseI(
+    graphics: Gp<Graphics>,
+    brush: Gp<Brush>,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+) -> Status {
+    Status::of(|| graphics.fill(brush, Shape::Ellipse, rect(x, y, width, height)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GdipDrawLineI(
+    graphics: Gp<Graphics>,
+    pen: Gp<Pen>,
+    x1: i32,
+    y1: i32,
+    x2: i32,
+    y2: i32,
+) -> Status {
+    Status::of(|| graphics.stroke(pen, Path::Line((x1 as f32, y1 as f32), (x2 as f32, y2 as f32))))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GdipDrawRectangleI(
+    graphics: Gp<Graphics>,
+    pen: Gp<Pen>,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+) -> Status {
+    Status::of(|| {
+        if width < 0 || height < 0 {
+            // Nothing to draw, but the objects are looked at first.
+            return graphics.get().and(pen.get().map(drop));
+        }
+        graphics.stroke(pen, Path::Frame(rect(x, y, width, height)))
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GdipDrawString(
-    graphics: Ptr,
-    string: Ptr,
+    graphics: Gp<Graphics>,
+    string: GuestPtr<u16>,
     length: i32,
-    font: Ptr,
-    layout: Ptr,
-    format: Ptr,
-    brush: Ptr,
-) -> u32 {
-    let graphics = nt_types::wide(graphics);
-    let string = nt_types::wide(string);
-    let font = nt_types::wide(font);
-    let layout = nt_types::wide(layout);
-    let format = nt_types::wide(format);
-    let brush = nt_types::wide(brush);
-    let Some((target, _, argb)) = target_and_colour(graphics, brush) else { return INVALID_PARAMETER };
-    let Some(f) = objects::get::<Font>(font, TAG_FONT) else { return INVALID_PARAMETER };
-    if string == 0 || layout == 0 || length < -1 {
-        return INVALID_PARAMETER;
-    }
-    // A NULL format is the generic default's settings (inferred).
-    let fmt = if format == 0 {
-        Format { tag: TAG_FORMAT, flags: 0, align: 0, line_align: 0, trimming: 1, generic: 1 }
-    } else {
-        match objects::get::<Format>(format, TAG_FORMAT) {
-            Some(p) => p.read(),
-            None => return INVALID_PARAMETER,
+    font: Gp<Font>,
+    layout: GuestPtr<RectF>,
+    format: Gp<Format>,
+    brush: Gp<Brush>,
+) -> Status {
+    Status::of(|| {
+        let target = graphics.target()?;
+        let colour = brush.get()?.read().colour;
+        let font = font.get()?;
+        if string.is_null() || layout.is_null() || length < -1 {
+            return Err(Status::InvalidParameter);
         }
-    };
-    let n = if length == -1 { ptr::wcslen(string) as u64 } else { length as u64 };
-    let r: RectF = GuestPtr::new(layout).read();
-    let mut s = GpString {
-        text: string,
-        length: n,
-        logfont: field!(f, Font.logfont).addr(),
-        x: r.x,
-        y: r.y,
-        width: r.width,
-        height: r.height,
-        flags: fmt.flags,
-        align: fmt.align,
-        line_align: fmt.line_align,
-        trimming: fmt.trimming,
-        argb,
-        _pad0: 0,
-    };
-    send(&[sel::GP_STRING, target, ptr::addr_of(&mut s)])
+        // A NULL format is the generic default's settings (inferred).
+        let format = if format.is_null() { Format::GENERIC } else { format.get()?.read() };
+        // -1 is a string that ends with a NUL.
+        let length = u64::try_from(length).unwrap_or_else(|_| ptr::wide_str(string).len() as u64);
+        let area = layout.read();
+        let mut s = GpString {
+            text: string.addr(),
+            length,
+            logfont: field!(font, Font.logfont).addr(),
+            x: area.x,
+            y: area.y,
+            width: area.width,
+            height: area.height,
+            flags: format.flags,
+            align: format.align,
+            line_align: format.line_align,
+            trimming: format.trimming,
+            argb: colour.0,
+            _pad0: 0,
+        };
+        bridge::string(target, &mut s)
+    })
 }

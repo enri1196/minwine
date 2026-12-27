@@ -2344,6 +2344,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   a position behind the text no longer ends the program in `EM_POSFROMCHAR`, and a
   32-bit program gets -1 for a line that is not there. Cases `m11_richedit_edges` and
   `m11_wow64_richedit_edges`.
+- `gdiplus.dll` (M11, D1356): two threads that change different settings of one
+  graphics, or of one string format, no longer undo each other's change. A line,
+  an ellipse or a turned rectangle that goes to the end of the coordinates is
+  drawn right and at once, where it could stop the program for more than a
+  minute. Cases `m11_gdiplus_edges` and `m11_wow64_gdiplus_edges`.
 - 32-bit programs, the C runtimes (M11, D1150): `ucrtbase.dll`,
   `vcruntime140.dll` and `msvcrt.dll`, the last with the names Visual C++ 6
   programs import. The x86 compilers' `__try` and C++ exceptions, the x87

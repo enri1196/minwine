@@ -1,0 +1,10 @@
+# M11, D1356, self-checking (tests/guest-progs/m11_gdiplus_edges.c): GDI+ at
+# its edges: two threads that change different settings of one graphics, every
+# function with NULL and with another kind of object, structures at high
+# addresses, bottom-up and 24-bit rows, shapes to the ends of the coordinates,
+# files, and what failed calls leave behind. No goldens: it must exit 0 (D49);
+# no native run yet.
+exe = m11_gdiplus_edges.exe
+since = M11
+oracle = no
+timeout-seconds = 60
