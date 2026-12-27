@@ -49,58 +49,85 @@ pub fn wide_to_mb_in(st: impl Crt, c: u16) -> Option<([u8; 4], usize)> {
     locale::wide_to_mb_in(st, u32::from(c))
 }
 
-/// ucrtbase's secure functions report a buffer that is too small, without the handler
-/// (native run C13).
-fn no_room<S: Crt>(st: S) {
-    if !S::LEGACY_FLOATS {
-        errno::set_in(st, errno::ENOMEM);
+/// A text of either width, so that the DLL has the scanner once and not for each.
+#[derive(Clone, Copy)]
+enum Text {
+    Narrow(GuestPtr<u8>),
+    Wide(GuestPtr<u16>),
+}
+
+impl Text {
+    fn new<U: Unit>(text: GuestPtr<U>) -> Text {
+        if U::WIDE { Text::Wide(text.cast()) } else { Text::Narrow(text.cast()) }
+    }
+
+    /// Unit `i`.
+    fn unit(self, i: usize) -> u32 {
+        match self {
+            Text::Narrow(text) => text.add(i).read().into(),
+            Text::Wide(text) => text.add(i).read().into(),
+        }
+    }
+
+    fn is_wide(self) -> bool {
+        matches!(self, Text::Wide(_))
+    }
+}
+
+/// The format of a scan.
+struct Format {
+    text: Text,
+    /// Where its NUL is, once that was read: nothing past it is.
+    end: Cell<usize>,
+}
+
+impl Format {
+    fn new(text: Text) -> Format {
+        Format { text, end: Cell::new(usize::MAX) }
+    }
+
+    fn unit(&self, i: usize) -> u32 {
+        if i >= self.end.get() {
+            return 0;
+        }
+        let c = self.text.unit(i);
+        if c == 0 {
+            self.end.set(i);
+        }
+        c
     }
 }
 
 /// A string input of `len` units (or NUL-terminated), converted in `st`'s
 /// locale. `nul_counts`: a NUL among the `len` is the last character, not the end.
-pub struct StrScan<S: Crt, U> {
+struct StrScan<S: Crt> {
     st: S,
-    fmt: GuestPtr<U>,
-    fmt_end: Cell<usize>,
-    input: GuestPtr<U>,
+    format: Format,
+    input: Text,
     len: Cell<usize>,
     nul_counts: bool,
     args: Args,
 }
 
-/// The format unit at `i`, remembering where the NUL is so nothing past
-/// it is read.
-fn fmt_at<U: Unit>(fmt: GuestPtr<U>, end: &Cell<usize>, i: usize) -> u32 {
-    if i >= end.get() {
-        return 0;
-    }
-    let c = fmt.add(i).read().code().into();
-    if c == 0 {
-        end.set(i);
-    }
-    c
-}
-
-impl<S: Crt, U: Unit> Scan for StrScan<S, U> {
+impl<S: Crt> Scan for StrScan<S> {
     const X86: bool = cfg!(target_arch = "x86");
     const OLD_FLOATS: bool = S::LEGACY_FLOATS;
     const MSVCRT: bool = S::LEGACY_FLOATS;
 
     fn fmt(&self, i: usize) -> u32 {
-        fmt_at(self.fmt, &self.fmt_end, i)
+        self.format.unit(i)
     }
     fn input(&self, i: usize) -> Option<u32> {
         if i >= self.len.get() {
             return None;
         }
-        match self.input.add(i).read().code() {
+        match self.input.unit(i) {
             0 if self.nul_counts => {
                 self.len.set(i + 1);
                 Some(0)
             }
             0 => None,
-            u => Some(u.into()),
+            u => Some(u),
         }
     }
     fn arg(&mut self) -> u64 {
@@ -110,7 +137,7 @@ impl<S: Crt, U: Unit> Scan for StrScan<S, U> {
         store(addr, value, size)
     }
     fn no_room(&mut self) {
-        no_room(self.st);
+        errno::set_in(self.st, errno::ENOMEM);
     }
     fn mb_to_wide(&self, bytes: &[u8]) -> Option<(u16, usize)> {
         mb_to_wide_in(self.st, bytes)
@@ -134,20 +161,23 @@ pub fn common_vsscanf<S: Crt, U: Unit>(
     if input.is_null() || format.is_null() {
         return invalid::fail_in(st, EOF);
     }
+    scan_text(st, cfg, Text::new(input), count, Text::new(format), va)
+}
+
+fn scan_text<S: Crt>(st: S, cfg: Config, input: Text, count: usize, format: Text, va: VaPtr) -> i32 {
     if count == 0 {
         // No invalid parameter (native run C13).
         return EOF;
     }
     let mut s = StrScan {
         st,
-        fmt: format,
-        fmt_end: Cell::new(usize::MAX),
+        format: Format::new(format),
         input,
         len: Cell::new(count),
         nul_counts: S::LEGACY_TEXT && count != usize::MAX,
         args: Args::new(va),
     };
-    scanf::scan_with(&mut s, Config { wide: U::WIDE, ..cfg }).result
+    scanf::scan_with(&mut s, Config { wide: input.is_wide(), ..cfg }).result
 }
 
 /// One character of a [`Source`]: the unit the scanner sees and the bytes it
@@ -165,7 +195,7 @@ pub trait Source {
     fn next(&self) -> Option<Read>;
     /// Take back characters that were read but not consumed, in the order
     /// they were read.
-    fn give_back(&self, reads: impl DoubleEndedIterator<Item = Read>);
+    fn give_back(&self, reads: &mut dyn DoubleEndedIterator<Item = Read>);
 }
 
 impl Read {
@@ -256,18 +286,17 @@ impl<S: Crt> Drop for Window<S> {
 
 /// A scan of a source. `window` holds the characters from absolute index
 /// `start`.
-struct SourceScan<'a, S: Crt, U, I: Source> {
+struct SourceScan<'a, S: Crt> {
     st: S,
-    fmt: GuestPtr<U>,
-    fmt_end: Cell<usize>,
-    source: &'a I,
+    format: Format,
+    source: &'a dyn Source,
     args: Args,
     window: Window<S>,
     start: usize,
     ended: Cell<bool>,
 }
 
-impl<S: Crt, U, I: Source> SourceScan<'_, S, U, I> {
+impl<S: Crt> SourceScan<'_, S> {
     /// One more character in `window`; false at the end of the input, and,
     /// with `ENOMEM`, when the heap has no room for it.
     fn fill(&self) -> bool {
@@ -287,13 +316,13 @@ impl<S: Crt, U, I: Source> SourceScan<'_, S, U, I> {
     }
 }
 
-impl<S: Crt, U: Unit, I: Source> Scan for SourceScan<'_, S, U, I> {
+impl<S: Crt> Scan for SourceScan<'_, S> {
     const X86: bool = cfg!(target_arch = "x86");
     const OLD_FLOATS: bool = S::LEGACY_FLOATS;
     const MSVCRT: bool = S::LEGACY_FLOATS;
 
     fn fmt(&self, i: usize) -> u32 {
-        fmt_at(self.fmt, &self.fmt_end, i)
+        self.format.unit(i)
     }
     fn input(&self, i: usize) -> Option<u32> {
         let k = i.checked_sub(self.start)?;
@@ -325,7 +354,7 @@ impl<S: Crt, U: Unit, I: Source> Scan for SourceScan<'_, S, U, I> {
         }
     }
     fn no_room(&mut self) {
-        no_room(self.st);
+        errno::set_in(self.st, errno::ENOMEM);
     }
     fn mb_to_wide(&self, bytes: &[u8]) -> Option<(u16, usize)> {
         mb_to_wide_in(self.st, bytes)
@@ -337,20 +366,23 @@ impl<S: Crt, U: Unit, I: Source> Scan for SourceScan<'_, S, U, I> {
 
 /// Scan `source` by `format` into the arguments at `va`,
 /// in `st`'s locale, and give back what was not consumed.
-pub fn scan_source<S: Crt, U: Unit, I: Source>(st: S, cfg: Config, source: &I, format: GuestPtr<U>, va: VaPtr) -> i32 {
+pub fn scan_source<U: Unit>(st: impl Crt, cfg: Config, source: &dyn Source, format: GuestPtr<U>, va: VaPtr) -> i32 {
+    scan_input(st, cfg, source, Text::new(format), va)
+}
+
+fn scan_input<S: Crt>(st: S, cfg: Config, source: &dyn Source, format: Text, va: VaPtr) -> i32 {
     let mut s = SourceScan {
         st,
-        fmt: format,
-        fmt_end: Cell::new(usize::MAX),
+        format: Format::new(format),
         source,
         args: Args::new(va),
         window: Window::new(st),
         start: 0,
         ended: Cell::new(false),
     };
-    let r = scanf::scan_with(&mut s, Config { wide: U::WIDE, ..cfg });
+    let r = scanf::scan_with(&mut s, Config { wide: format.is_wide(), ..cfg });
     let len = s.window.len.get();
     let keep = r.consumed.saturating_sub(s.start).min(len);
-    source.give_back((keep..len).map(|i| s.window.get(i)));
+    source.give_back(&mut (keep..len).map(|i| s.window.get(i)));
     r.result
 }

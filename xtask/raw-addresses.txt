@@ -42,7 +42,7 @@ setupapi 1 15
 shell32 33 84
 shfolder 0 0
 tbs 1 11
-ucrtbase 10 25
+ucrtbase 0 7
 userenv 0 0
 uxtheme 2 4
 vcruntime-eh 47 58

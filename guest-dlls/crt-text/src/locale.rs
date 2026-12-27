@@ -3,11 +3,11 @@
 
 use core::sync::atomic::AtomicU64;
 
-use crt::abi::{Lconv, LocaleObject, MbState};
-use crt::locale::{Locale, NARROW, State, WIDE, WIDE_FIELDS, conventions};
+use crt::abi::{LocaleObject, MbState};
+use crt::locale::{Locale, State};
 use crt::secure::{EILSEQ, EINVAL, ERANGE, Pending, STRUNCATE, Step, utf8_step};
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice};
+use guest_common::ptr::{self, GuestPtr};
 
 use crate::unit::{Unit, answer, length_within, put};
 use crate::{Crt, errno};
@@ -177,11 +177,17 @@ pub fn mbstowcs_in(st: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usi
     mbstowcs_l_in(st, out, src, max, LocalePtr::null())
 }
 
-pub fn mbstowcs_l_in(st: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usize, locale: LocalePtr) -> usize {
-    if src.is_null() || max > i32::MAX as usize {
-        return crate::invalid::fail_late(st, INVALID);
+/// ucrtbase's looks at the count only where Windows converts by a code page of one
+/// byte for each character, and msvcrt's always (native run C14, D1463).
+pub fn mbstowcs_l_in<S: Crt>(st: S, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usize, locale: LocalePtr) -> usize {
+    if let Some(result) = nothing_to_convert(st, out.is_null(), src.is_null(), max) {
+        return result;
     }
     let ctype = ctype_of(st, locale);
+    if matches!(ctype, Locale::Ansi | Locale::Oem) && !out.is_null() && max > i32::MAX as usize {
+        errno::set_in(st, errno::EILSEQ);
+        return INVALID;
+    }
     let (mut bytes, mut written) = (0, 0);
     while out.is_null() || written < max {
         let Some((units, n, used)) = read_character(ctype, src.add(bytes), 4) else {
@@ -207,9 +213,19 @@ pub fn wcstombs_in(st: impl Crt, out: GuestPtr<u8>, src: GuestPtr<u16>, max: usi
     wcstombs_l_in(st, out, src, max, LocalePtr::null())
 }
 
+/// What `mbstowcs` and `wcstombs` answer before they read the text: 0 for no room in
+/// a buffer, for a NULL text too, and an invalid parameter for a NULL text or a
+/// count that msvcrt refuses (native run C14, D1463).
+fn nothing_to_convert<S: Crt>(st: S, no_buffer: bool, no_text: bool, max: usize) -> Option<usize> {
+    if !no_buffer && max == 0 {
+        return Some(0);
+    }
+    (no_text || S::LEGACY_TEXT && max > i32::MAX as usize).then(|| crate::invalid::fail_late(st, INVALID))
+}
+
 pub fn wcstombs_l_in(st: impl Crt, out: GuestPtr<u8>, src: GuestPtr<u16>, max: usize, locale: LocalePtr) -> usize {
-    if src.is_null() || max > i32::MAX as usize {
-        return crate::invalid::fail_late(st, INVALID);
+    if let Some(result) = nothing_to_convert(st, out.is_null(), src.is_null(), max) {
+        return result;
     }
     let ctype = ctype_of(st, locale);
     if out.is_null() && ctype == Locale::C {
@@ -249,26 +265,24 @@ pub fn mbstrlen_l_in(st: impl Crt, s: GuestPtr<u8>, locale: LocalePtr) -> usize 
     mb_characters(st, ctype_of(st, locale), s, usize::MAX)
 }
 
-/// The characters of `s` in the `LC_CTYPE` locale `ctype` before the
-/// terminator or byte `max`, whichever comes first: `max` when no
-/// terminator ends a whole character within `max` bytes (Learn "strnlen,
-/// ..., _mbstrnlen"); an invalid character is -1 with `EILSEQ`. In UTF-8 the lead
-/// byte and the one after it are one, and each byte after those is one more (native
-/// run C13; inferred for `_mbstrnlen`).
+/// The characters of `s` in the `LC_CTYPE` locale `ctype` before the terminator, or
+/// `max` when it is not among the first `max` bytes; -1 with `EILSEQ` for an invalid
+/// character. In UTF-8 the lead byte and the one after it are one, and each byte after
+/// those is one more (native run C13), and it is -1 also when byte `max` is
+/// inside a character or `max` is 0 (native run C14).
 pub fn mb_characters(st: impl Crt, ctype: Locale, s: GuestPtr<u8>, max: usize) -> usize {
     let (mut n, mut at) = (0, 0);
     while at < max && s.add(at).read() != 0 {
-        let room = (max - at).min(4);
-        let Some((_, _, used)) = read_character(ctype, s.add(at), room) else {
-            if room < 4 && read_character(ctype, s.add(at), 4).is_some() {
-                // A whole character does not fit before `max`.
-                return max;
-            }
+        let Some((_, _, used)) = read_character(ctype, s.add(at), (max - at).min(4)) else {
             errno::set_in(st, EILSEQ);
             return INVALID;
         };
         n += used.max(2) - 1;
         at += used;
+    }
+    if max == 0 && ctype == Locale::Utf8 {
+        errno::set_in(st, EILSEQ);
+        return INVALID;
     }
     if at >= max { max } else { n }
 }
@@ -884,25 +898,6 @@ pub fn wsetlocale(
     }
     out.add(n).write(0);
     out
-}
-
-/// Build the `lconv` that `localeconv` gives at `at` for `state`: the narrow
-/// strings, the eight `char` fields, then the wide strings. The "C" locale's
-/// fields are `UCHAR_MAX` for a program with an unsigned `char`.
-pub fn fill_lconv(at: GuestPtr<Lconv>, state: State, unsigned_char: bool) {
-    let (strings, chars) = conventions(state, unsigned_char);
-    let narrow = GuestSlice::from(field!(at, Lconv.narrow));
-    for (i, &s) in strings.iter().enumerate() {
-        narrow.set(i, ptr::start_of(NARROW[s]).arg());
-    }
-    let fields = GuestSlice::from(field!(at, Lconv.chars));
-    for (i, &value) in chars.iter().enumerate() {
-        fields.set(i, value);
-    }
-    let wide = GuestSlice::from(field!(at, Lconv.wide));
-    for (i, &s) in WIDE_FIELDS.iter().enumerate() {
-        wide.set(i, ptr::start_of(WIDE[strings[s]]).arg());
-    }
 }
 
 /// `setlocale(LC_ALL, NULL)`'s answer for `state` in `buf`, a runtime's own of

@@ -4,7 +4,6 @@
 //! parameter or set `errno` do so in the OS CRT state (D154), and convert in
 //! the application's locale.
 
-use crt::scanf::Config;
 use crt_text::conio::*;
 use crt_text::locale::LocalePtr;
 use crt_text::printf::VaPtr;
@@ -13,7 +12,8 @@ use guest_common::ptr::GuestPtr;
 
 use crate::errno::State;
 use crate::imports::Sleep;
-use crate::printf::{config, config_p};
+use crate::printf::{PrintfOptions, config, config_p};
+use crate::scanf::ScanfOptions;
 
 /// `int _getch(void)`
 #[unsafe(no_mangle)]
@@ -141,12 +141,12 @@ macro_rules! vcprintf_entries {
             /// _locale_t locale, va_list args)`: the count of characters
             /// written, or -1.
             #[unsafe(no_mangle)]
-            pub extern "C" fn $name(options: u64, format: GuestPtr<$unit>, _locale: LocalePtr, va: VaPtr) -> i32 {
+            pub extern "C" fn $name(options: PrintfOptions, format: GuestPtr<$unit>, _locale: LocalePtr, va: VaPtr) -> i32 {
                 vcprintf_with(State::App, State::App, format, va, &$cfg(options))
             }
 
             #[unsafe(no_mangle)]
-            pub extern "C" fn $o_name(options: u64, format: GuestPtr<$unit>, _locale: LocalePtr, va: VaPtr) -> i32 {
+            pub extern "C" fn $o_name(options: PrintfOptions, format: GuestPtr<$unit>, _locale: LocalePtr, va: VaPtr) -> i32 {
                 vcprintf_with(State::App, State::Os, format, va, &$cfg(options))
             }
         )*
@@ -162,22 +162,22 @@ vcprintf_entries! {
     __conio_common_vcwprintf_s, _o___conio_common_vcwprintf_s, u16, config;
 }
 
-fn vcscanf<U: Unit>(state: State, options: u64, format: GuestPtr<U>, _locale: LocalePtr, va: VaPtr) -> i32 {
-    vcscanf_in(State::App, state, Config::ucrt(options, U::WIDE), format, va)
+fn vcscanf<U: Unit>(state: State, options: ScanfOptions, format: GuestPtr<U>, _locale: LocalePtr, va: VaPtr) -> i32 {
+    vcscanf_in(State::App, state, options.config::<U>(), format, va)
 }
 
 twin! {
     /// `int __conio_common_vcscanf(unsigned __int64 options, const char
     /// *format, _locale_t locale, va_list args)`
     __conio_common_vcscanf, _o___conio_common_vcscanf =>
-        vcscanf(options: u64, format: GuestPtr<u8>, locale: LocalePtr, va: VaPtr) -> i32
+        vcscanf(options: ScanfOptions, format: GuestPtr<u8>, locale: LocalePtr, va: VaPtr) -> i32
 }
 
 twin! {
     /// `int __conio_common_vcwscanf(unsigned __int64 options, const wchar_t
     /// *format, _locale_t locale, va_list args)`
     __conio_common_vcwscanf, _o___conio_common_vcwscanf =>
-        vcscanf(options: u64, format: GuestPtr<u16>, locale: LocalePtr, va: VaPtr) -> i32
+        vcscanf(options: ScanfOptions, format: GuestPtr<u16>, locale: LocalePtr, va: VaPtr) -> i32
 }
 
 twin! {

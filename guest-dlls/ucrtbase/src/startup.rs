@@ -442,8 +442,8 @@ pub fn init() {
     // The strings and the NUL that ends them, two for none.
     let units: usize = block_strings(os.ptr()).map(|s| u16::length(s) + 1).sum::<usize>().max(1) + 1;
     if let Some(copy) = HeapBlock::new_zeroed(2 * units as u64) {
-        copy_units(GuestPtr::new(copy.addr()), os.ptr(), units - 1);
-        SNAPSHOT.store(GuestPtr::new(copy.into_raw()));
+        copy_units(copy.ptr(), os.ptr(), units - 1);
+        SNAPSHOT.store(copy.into_ptr());
     }
 }
 

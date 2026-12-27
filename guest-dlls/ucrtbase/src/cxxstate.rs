@@ -115,7 +115,8 @@ pub extern "C" fn _is_exception_typeof(
         exit::terminate();
     }
     let record = field!(pointers, ExceptionPointers.exception_record).read();
-    match vcruntime_eh::is_type_of(Raised::at(GuestPtr::new(nt_types::wide(record))), type_info) {
+    let record = GuestPtr::new(nt_types::wide(record)); // raw-address: a plain field of EXCEPTION_POINTERS
+    match vcruntime_eh::is_type_of(Raised::at(record), type_info) {
         Some(found) => found.into(),
         None => exit::terminate(),
     }

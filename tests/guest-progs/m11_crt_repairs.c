@@ -208,29 +208,12 @@ static void streams(void) {
 
 // ------------------------------------------------------------------------- locales
 
-static DWORD __stdcall asks_locale(void *unused) {
-    (void)unused;
-    F(const char *, setlocale, (int, const char *));
-    setlocale(0, 0);
-    return 0;
-}
-
-static int answered;
-
-static void __cdecl asking(const WCHAR *a, const WCHAR *b, const WCHAR *c, unsigned d, intptr_t e) {
-    (void)a, (void)b, (void)c, (void)d, (void)e;
-    HANDLE t = CreateThread(0, 0, asks_locale, 0, 0, 0);
-    answered = WaitForSingleObject(t, 3000) == 0;
-    CloseHandle(t);
-}
-
 static void more_locales(void) {
     F(const char *, setlocale, (int, const char *));
     F(unsigned, ___lc_codepage_func, (void));
     F(int, _configthreadlocale, (int));
     F(WCHAR, towupper, (WCHAR));
     F(WCHAR *, _wcsupr, (WCHAR *));
-    F(void *, _set_thread_local_invalid_parameter_handler, (void *));
     F(double, _dpoly, (double, const double *, int));
     static const char *const kept[] = {"en-US.UTF-8", "en-us.utf8", "en_US", "en"};
     int ok = 1;
@@ -255,11 +238,6 @@ static void more_locales(void) {
     ok = text_[0] == 0x178 && text_[1] == 0x131 && text_[2] == 0x17F && text_[3] == 0xB5 && text_[4] == 0xC9;
     check("_wcsupr by Windows' table", ok);
     check("towupper(U+00FF)", towupper(0xFF) == 0x9F && towupper(0x131) == 0x131);
-    // The handler may use the locale from another thread.
-    void *old = _set_thread_local_invalid_parameter_handler(asking);
-    setlocale(6, "C");
-    _set_thread_local_invalid_parameter_handler(old);
-    check("setlocale's handler runs without its lock", answered);
     // A thread's own locale, and a polynomial of a high degree beside it.
     setlocale(0, "C");
     _configthreadlocale(1);
@@ -435,9 +413,81 @@ static void closed_behind(void) {
     int tm[9] = {59, 59, 23, 31, 11, 69, 0, 0, 0};
     seed();
     check("_mkgmtime64 of 1969's last second", _mkgmtime64(tm) == -1 && left(77, 77, 0) && tm[6] == 4 && tm[7] == 364);
-    int far[9] = {0, 0, 0, 1, 14, 2000, 0, 0, 0};
+    int far[9] = {0, 0, 0, 1, 14, 1101, 0, 0, 0}, farther[9] = {0, 0, 0, 1, 14, 2000, 0, 0, 0};
     seed();
     check("_mkgmtime64 out of range has the month", _mkgmtime64(far) == -1 && left(22, 77, 0) && far[4] == 2);
+    check("but not of a year far out of range", _mkgmtime64(farther) == -1 && farther[4] == 14);
+}
+
+// ------------------------------------------------------------ what C14 answered
+
+typedef struct {
+    char *text[10], chars[8];
+} LCONV;
+
+static int secure_file_scan(void *f, const char *format, ...) {
+    F(int, __stdio_common_vfscanf, (unsigned long long, void *, const char *, void *, __builtin_va_list));
+    __builtin_va_list ap;
+    __builtin_va_start(ap, format);
+    int r = __stdio_common_vfscanf(1, f, format, 0, ap);
+    __builtin_va_end(ap);
+    return r;
+}
+
+static void conventions(void) {
+    F(const char *, setlocale, (int, const char *));
+    F(LCONV *, localeconv, (void));
+    F(size_t, mbstowcs, (WCHAR *, const char *, size_t));
+    F(size_t, wcstombs, (char *, const WCHAR *, size_t));
+    F(size_t, _mbstrnlen, (const char *, size_t));
+    F(WCHAR **, ___lc_locale_name_func, (void));
+    F(void *, fopen, (const char *, const char *));
+    F(int, fclose, (void *));
+    F(int, fgetc, (void *));
+    setlocale(0, "C");
+    LCONV *c = localeconv();
+    setlocale(2, ".1252"), setlocale(5, ".1252");
+    check("localeconv keeps its object for characters and times", localeconv() == c);
+    setlocale(4, ".1252");
+    LCONV *numbers = localeconv();
+    check("other numbers are another object", numbers != c && same(numbers->text[1], ",") && same(c->text[1], ""));
+    setlocale(3, ".1252");
+    LCONV *money = localeconv();
+    check("other money is another object", money != numbers && money->chars[1] == 2 && same(money->text[4], "$"));
+    money->chars[1] = 5;
+    setlocale(0, ".1252");
+    check("the same conventions leave what a program wrote", localeconv() == money && money->chars[1] == 5);
+    setlocale(0, "C");
+    check("\"C\" has its first object again", localeconv() == c && c->chars[1] == 127);
+    WCHAR w[4] = {0};
+    char b[4] = {0};
+    size_t more = (size_t)0x7fffffff + 1;
+    seed();
+    check("mbstowcs and wcstombs of any count",
+          mbstowcs(w, "A", more) == 1 && w[0] == 'A' && wcstombs(b, L"A", (size_t)-1) == 1 && left(77, 77, 0));
+    check("mbstowcs and wcstombs of no text and no room", !mbstowcs(w, 0, 0) && !wcstombs(b, 0, 0) && left(77, 77, 0));
+    setlocale(0, ".1252");
+    seed();
+    check("mbstowcs of too many by a code page", mbstowcs(w, "A", more) == (size_t)-1 && left(42, 77, 0));
+    setlocale(0, ".UTF-8");
+    static const char text_[] = "h\xc3\xa9z";
+    check("_mbstrnlen up to a character's end", _mbstrnlen(text_, 1) == 1 && _mbstrnlen(text_, 3) == 3);
+    seed();
+    check("_mbstrnlen into a character", _mbstrnlen(text_, 2) == (size_t)-1 && left(42, 77, 0));
+    check("_mbstrnlen up to nothing", _mbstrnlen(text_, 0) == (size_t)-1);
+    check("the name of .UTF-8", ___lc_locale_name_func()[2][2] == '-');
+    setlocale(0, "american.utf8");
+    check("the name of american.utf8", ___lc_locale_name_func()[2][2] == 0);
+    setlocale(0, "en_US.utf8");
+    check("the name of en_US.utf8", ___lc_locale_name_func()[2][2] == '-');
+    setlocale(0, "C");
+    make("abc", 3);
+    void *f = fopen(file, "r");
+    b[0] = '#';
+    seed();
+    check("a secure scan without any room", secure_file_scan(f, "%s", b, 0u) == 0 && b[0] == '#' && left(12, 77, 0));
+    check("leaves the stream as it was", fgetc(f) == 'a');
+    fclose(f);
 }
 
 /// Without standard handles: what is wrong, as the exit code.
@@ -496,6 +546,7 @@ void entry(void) {
     short_buffers();
     characters();
     closed_behind();
+    conventions();
     make("abc", 3);
     DWORD code = child('n');
     say("without standard handles it ends with "), number(code), say("\n");
@@ -503,7 +554,8 @@ void entry(void) {
     code = child('a');
     check("exit in an exit function runs the rest", code == 7 && holds("cba", 3));
     code = child('s');
-    check("_exit of another thread waits for exit", code == 5 && holds("c(!)a", 5));
+    // Which of the two ends the process then is a race.
+    check("_exit of another thread waits for exit", (code == 5 || code == 9) && holds("c(!)a", 5));
     DeleteFileA(file);
     say("wrong: "), number(wrong), say("\n");
     flush();

@@ -9,7 +9,7 @@ use crt_text::block::Block;
 use crt_text::environ::{EnvUnit, own_text, with_value};
 use crt_text::names::{NameUnit, narrow_text, tmpnam_s_at};
 use crt_text::process::widen;
-use crt_text::unit::{Unit, copy_units};
+use crt_text::unit::{Unit, copy_units, touch};
 
 use crate::errno::{self, EINVAL, Ptd, State};
 use crate::imports::GetFileAttributesW;
@@ -80,6 +80,9 @@ fn optional<U: EnvUnit>(s: GuestPtr<U>) -> Option<Option<Name>> {
 /// sequential).
 fn tempnam<U: EnvUnit>(dir: GuestPtr<U>, prefix: GuestPtr<U>) -> Option<Name> {
     static NOTHING: [u16; 1] = [0];
+    if !prefix.is_null() {
+        touch(prefix);
+    }
     let (dir, prefix) = (optional(dir)?, optional(prefix)?);
     // A copy: another thread may change the variable meanwhile.
     let tmp = with_value(State::App, b"TMP", |value| match value {

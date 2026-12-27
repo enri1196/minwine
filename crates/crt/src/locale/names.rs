@@ -12,7 +12,9 @@ const SPELLINGS: [&[u8]; 9] =
     [b"en", b"en.utf8", b"en.utf-8", b"en-us", b"en-us.utf8", b"en-us.utf-8", b"en_us", b"en_us.utf8", b"en_us.utf-8"];
 /// The longest spelling and its NUL.
 const LONGEST: usize = 12;
-/// "en-us" and its NUL.
+/// `en-US`, Windows' name of the user's locale.
+pub(super) const EN_US: [u16; WINDOWS] = [b'e' as u16, b'n' as u16, b'-' as u16, b'U' as u16, b'S' as u16, 0];
+/// It and its NUL.
 const WINDOWS: usize = 6;
 
 /// The names of the language, and of the language with its country.
@@ -90,7 +92,10 @@ pub(super) fn ucrt(name: &[u8], kept: &Spellings) -> Option<Code> {
     }
     let (text, after) = split(name);
     let locale = after.map_or(Some(Locale::Ansi), page)?;
-    (text.is_empty() || english(text)).then_some(locale.code())
+    if text.is_empty() {
+        return Some(Code::of_user(locale));
+    }
+    english(text).then_some(locale.code())
 }
 
 /// One of [`SPELLINGS`] and which of its letters are capitals, in a number that
@@ -123,12 +128,13 @@ impl Spelling {
 struct Slot {
     spelling: AtomicU16,
     text: [AtomicU8; LONGEST],
-    /// The text before the dot, in UTF-16.
+    /// Windows' name: the text before the dot, in UTF-16; `en-US` for `en_us.utf8`,
+    /// which Windows has to look for (native run C14).
     windows: [AtomicU16; WINDOWS],
 }
 
 /// The names `setlocale` was given and gives back as they were written: a DLL's
-/// own, at most 30 and never forgotten, so that a pointer to one stays good. A
+/// own, at most 28 and never forgotten, so that a pointer to one stays good. A
 /// program that spells `en-US` in yet another way gets the long name back.
 #[derive(Debug)]
 pub struct Spellings([Slot; Spellings::MOST]);
@@ -140,7 +146,7 @@ impl Default for Spellings {
 }
 
 impl Spellings {
-    pub(super) const MOST: usize = 30;
+    pub(super) const MOST: usize = 28;
 
     pub const fn new() -> Self {
         Self(
@@ -166,8 +172,11 @@ impl Spellings {
                 for (to, c) in slot.text.iter().zip(text) {
                     to.store(c, Ordering::Release);
                 }
-                for (to, &c) in slot.windows.iter().zip(split(&text).0) {
-                    to.store(c.into(), Ordering::Release);
+                let (name, page) = split(&text);
+                let found = page.is_some() && name.contains(&b'_');
+                for (i, to) in slot.windows.iter().enumerate() {
+                    let c = name.get(i).map_or(0, |&c| c.into());
+                    to.store(if found { EN_US[i] } else { c }, Ordering::Release);
                 }
             }
             mine

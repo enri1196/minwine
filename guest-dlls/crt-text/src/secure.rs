@@ -2,11 +2,11 @@
 //! `crt::secure`'s reading of Learn's error tables.
 
 use crt::secure::{self, Outcome};
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::ptr::GuestPtr;
 
 use crate::locale::LocalePtr;
 use crate::string::{in_wide_set, wide_map_case};
-use crate::unit::{Unit, answer, copy_units, length_within};
+use crate::unit::{Unit, answer, clear_units, copy_units, length_within};
 use crate::{Crt, errno, invalid};
 
 /// Carry out `o`: copy `src` and terminate `dst`, or report the invalid
@@ -170,7 +170,7 @@ fn mem_copy_s<U: Unit>(st: impl Crt, dst: GuestPtr<U>, size: usize, src: GuestPt
         }
         secure::MemCopy::Fail { errno: e, zero } => {
             if zero {
-                ptr::fill(dst.addr(), size.saturating_mul(size_of::<U>()) as u64, 0);
+                clear_units(dst, size);
             }
             invalid::fail_with(st, e, e)
         }

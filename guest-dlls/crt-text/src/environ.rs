@@ -472,6 +472,38 @@ fn find<U: Unit>(table: Table<U>, len: usize, name: impl Fn(usize) -> u16) -> Op
     })
 }
 
+const SHORT: usize = 40;
+
+/// A variable's name as a program gave it, read before the lock is held: what is the
+/// program's may be gone the next moment, and a fault then would leave the lock.
+struct Key<S: Crt, U> {
+    len: usize,
+    short: [U; SHORT],
+    long: Option<Block<S, U>>,
+}
+
+impl<S: Crt, U: Unit> Key<S, U> {
+    /// `None` with `ENOMEM` for a long name when there is no memory.
+    fn new(st: S, name: GuestPtr<U>) -> Option<Self> {
+        let len = U::length(name);
+        let mut short = [U::NUL; SHORT];
+        let long = if len > SHORT { Some(own_text(st, name)?) } else { None };
+        if long.is_none() {
+            copy_units(GuestPtr::of(&mut short).cast(), name, len);
+        }
+        Some(Key { len, short, long })
+    }
+
+    fn unit(&self, i: usize) -> u16 {
+        self.long.as_ref().map_or_else(|| self.short[i], |long| long.ptr().add(i).read()).code()
+    }
+
+    /// The value of the variable in `table`.
+    fn value(&self, table: Table<U>) -> Option<GuestPtr<U>> {
+        find(table, self.len, |i| self.unit(i)).map(|entry| entry.add(self.len + 1))
+    }
+}
+
 /// `st`'s table of the width, made on first use; NULL if it cannot be made. The
 /// caller holds the lock.
 fn table_held<U: EnvUnit>(st: impl Runtime) -> Table<U> {
@@ -492,9 +524,9 @@ pub fn getenv_in<U: EnvUnit>(st: impl Runtime, name: GuestPtr<U>) -> GuestPtr<U>
     if name.is_null() {
         return invalid::fail_in(st, name);
     }
-    let len = U::length(name);
+    let Some(name) = Key::new(st, name) else { return GuestPtr::null() };
     let _held = hold(st.environment_lock());
-    find(table_held(st), len, |i| name.add(i).read().code()).map_or(GuestPtr::null(), |entry| entry.add(len + 1))
+    name.value(table_held(st)).unwrap_or(GuestPtr::null())
 }
 
 /// Run `f` on the value of the ASCII `name`, `None` when it is not defined,
@@ -511,10 +543,10 @@ pub struct NoMemory;
 
 /// A copy of the value of `name`, `None` when it is not defined.
 pub fn value_copy<S: Runtime, U: EnvUnit>(st: S, name: GuestPtr<U>) -> Result<Option<Block<S, U>>, NoMemory> {
-    let len = U::length(name);
+    let name = Key::new(st, name).ok_or(NoMemory)?;
     let _held = hold(st.environment_lock());
-    match find(table_held(st), len, |i| name.add(i).read().code()) {
-        Some(entry) => own_text(st, entry.add(len + 1)).map(Some).ok_or(NoMemory),
+    match name.value(table_held(st)) {
+        Some(value) => own_text(st, value).map(Some).ok_or(NoMemory),
         None => Ok(None),
     }
 }

@@ -40,6 +40,9 @@ static void put(char c) {
     if (used == (int)sizeof text)
         flush();
     text[used++] = c;
+    // What a program that ends in the middle had to say is there up to its last line.
+    if (c == '\n')
+        flush();
 }
 
 static void say(const char *s) {

@@ -3,6 +3,7 @@ use core::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering};
 
 mod names;
 
+use names::EN_US;
 pub use names::Spellings;
 
 /// Each DLL owns a generation; zero in a thread's block means never built.
@@ -63,21 +64,32 @@ impl Locale {
 }
 
 /// The locale of one category and the name it was given, in the six bits
-/// [`State`] has for them: a [`Locale`], or 4 on, twice the number of a name in
-/// [`Spellings`] and whether it is UTF-8.
+/// [`State`] has for them: a [`Locale`] by its long name, 4 more for the user's locale
+/// (`""` and `.1252`, which `setlocale` calls the same), or 8 on, twice the number of a
+/// name in [`Spellings`] and whether it is UTF-8.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Code(u32);
 impl Code {
     const BITS: i32 = 6;
     const MASK: u32 = (1 << Self::BITS) - 1;
-    const KEPT: u32 = 4;
+    const USER: u32 = 4;
+    const KEPT: u32 = 8;
+
+    /// The user's, with the code page of `locale`.
+    const fn of_user(locale: Locale) -> Self {
+        Self(Self::USER + locale as u32)
+    }
+    /// Its name for `setlocale`: two of the same have the same.
+    const fn long(self) -> Self {
+        if self.0 >= Self::USER && self.0 < Self::KEPT { Self(self.0 - Self::USER) } else { self }
+    }
 
     /// Name number `i`, which is `locale`'s.
     const fn spelled(i: usize, locale: Locale) -> Self {
         Self(Self::KEPT + 2 * i as u32 + matches!(locale, Locale::Utf8) as u32)
     }
     const fn locale(self) -> Locale {
-        match self.0 {
+        match self.long().0 {
             0 => Locale::C,
             1 => Locale::Ansi,
             2 => Locale::Utf8,
@@ -98,6 +110,15 @@ pub enum Name<'a> {
     Long(&'static [u8]),
     /// As the program wrote it.
     Kept(&'a [AtomicU8]),
+}
+
+/// Windows' name of a category's locale, in UTF-16.
+#[derive(Debug)]
+pub enum WindowsName<'a> {
+    /// With its NUL: `en-US` of the user's locale, `en` of the long names.
+    Known(&'static [u16]),
+    /// As the program wrote it, up to a NUL.
+    Kept(&'a [AtomicU16]),
 }
 
 /// The categories in the LC_ALL syntax, `LC_COLLATE` (1) first.
@@ -152,17 +173,22 @@ impl State {
     }
     /// Whether every category has the same name, which is then `LC_ALL`'s too.
     pub fn has_one_name(self) -> bool {
-        (2..=5).all(|category| self.code(category) == self.code(1))
+        (2..=5).all(|category| self.code(category).long() == self.code(1).long())
     }
     /// The name of `category`'s locale, kept in `kept` if it is there.
     pub fn name(self, category: i32, kept: &Spellings) -> Name<'_> {
         let code = self.code(category);
         code.kept().map_or(Name::Long(code.locale().name()), |i| Name::Kept(kept.text(i)))
     }
-    /// Windows' name of `category`'s locale, UTF-16 with its NUL: the program's
-    /// spelling in `kept` without the code page, `None` for the long names.
-    pub fn windows_name(self, category: i32, kept: &Spellings) -> Option<&[AtomicU16]> {
-        self.code(category).kept().map(|i| kept.windows(i))
+    /// Windows' name of `category`'s locale (native runs C13 and C14); `None` for "C".
+    pub fn windows_name(self, category: i32, kept: &Spellings) -> Option<WindowsName<'_>> {
+        const EN: [u16; 3] = [b'e' as u16, b'n' as u16, 0];
+        let code = self.code(category);
+        Some(match code.kept() {
+            Some(i) => WindowsName::Kept(kept.windows(i)),
+            None if code == Locale::C.code() => return None,
+            None => WindowsName::Known(if code == code.long() { &EN } else { &EN_US }),
+        })
     }
     /// The Windows LC_ALL query syntax; caller supplies its own storage. With the
     /// long names, as msvcrt has no others.

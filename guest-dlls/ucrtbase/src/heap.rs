@@ -12,6 +12,7 @@ use crt::abi::StdExceptionData;
 use crt::allocation::HEAP_MAXREQ;
 use crt_text::invalid;
 use crt_text::memory::{HeapInfo, expand_in, heapchk, heapwalk_in, msize_in};
+use crt_text::unit::clear_units;
 use guest_common::atomic::Atomic;
 use guest_common::field;
 use guest_common::handle::Handle;
@@ -168,7 +169,7 @@ fn recalloc_in(st: State, block: GuestPtr<u8>, count: usize, size: usize) -> Gue
     let old = if block.is_null() { 0 } else { RtlSizeHeap(HEAP.load(), 0, block) };
     let resized = realloc_in(st, block, n);
     if !resized.is_null() && n > old {
-        ptr::fill(resized.add(old).addr(), (n - old) as u64, 0);
+        clear_units(resized.add(old), n - old);
     }
     resized
 }
@@ -185,7 +186,7 @@ twin! {
 }
 
 /// The page size.
-const PAGE: u64 = 0x1000;
+const PAGE: usize = 0x1000;
 
 /// `int _resetstkoflw(void)` (D865, Learn "_resetstkoflw"): restores the
 /// stack's guard page after a stack overflow; nonzero on success, 0 when
@@ -197,8 +198,8 @@ const PAGE: u64 = 0x1000;
 #[unsafe(no_mangle)]
 pub extern "C" fn _resetstkoflw() -> i32 {
     let here = GuestPtr::of(&mut 0u8);
-    let limit = GuestPtr::<u8>::new(nt_types::wide(field!(ptr::this_teb(), Teb.stack_limit).read()));
-    i32::from(here.addr() - limit.addr() >= PAGE)
+    let limit = GuestPtr::<u8>::new(nt_types::wide(field!(ptr::this_teb(), Teb.stack_limit).read())); // raw-address: the TEB's plain field
+    i32::from(here.count_from(limit) >= PAGE)
 }
 
 /// `intptr_t _get_heap_handle(void)`

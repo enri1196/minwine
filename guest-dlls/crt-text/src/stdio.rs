@@ -1683,6 +1683,8 @@ fn reopen<U: NameUnit>(st: impl Streams, path: GuestPtr<U>, mode: GuestPtr<U>, f
         return nothing;
     }
     let Some(mode) = parse_mode(st, mode, false) else { return invalid::fail_in(st, nothing) };
+    // Nothing of the program's is read with the lock held.
+    let name = U::wide_copy(st, path);
     let _held = hold_at(section);
     // One that `fclose` closed is the program's again, and no other thread gets it
     // while it has no file.
@@ -1691,7 +1693,8 @@ fn reopen<U: NameUnit>(st: impl Streams, path: GuestPtr<U>, mode: GuestPtr<U>, f
     if s.is_open() {
         s.shut();
     }
-    match open_file(st, path, mode, share::DENYNO) {
+    let fd = name.and_then(|name| open_wide(st, name.ptr(), mode.oflags, share::DENYNO, S_IREAD | S_IWRITE));
+    match fd {
         Some(fd) => {
             if let Some(owner) = st.owner(file)
                 && owner.load() == Owner::TEMPORARY
@@ -1906,7 +1909,7 @@ impl<S: Streams> Source for StreamInput<'_, S> {
     }
 
     /// The last character first. C guarantees one; our buffer usually takes more.
-    fn give_back(&self, reads: impl DoubleEndedIterator<Item = Read>) {
+    fn give_back(&self, reads: &mut dyn DoubleEndedIterator<Item = Read>) {
         for r in reads.rev() {
             if !self.s.unread(&r.bytes[..usize::from(r.len)]) {
                 break;

@@ -112,6 +112,34 @@ fn ucrt_names() {
     }
 }
 
+/// What `___lc_locale_name_func` gives after each `setlocale` of native run C14's
+/// `names_of_locales`.
+#[test]
+fn windows_names() {
+    const RUN: &[u8] = include_bytes!("../../../../docs/m11-evidence/typed/C14/m11_crt_state_probe4-stdout.txt");
+    let kept = Spellings::new();
+    let mut rows = 0;
+    for line in String::from_utf8_lossy(RUN).lines() {
+        let Some((name, rest)) = line.strip_prefix('"').and_then(|line| line.split_once("\" is ")) else { continue };
+        let Some((_, want)) = rest.split_once(" NULL ") else { continue };
+        let state = State(0).set_ucrt(0, name.as_bytes(), &kept).unwrap();
+        let text: Vec<u16> = match state.windows_name(2, &kept) {
+            Some(WindowsName::Known(text)) => text.to_vec(),
+            Some(WindowsName::Kept(text)) => text.iter().map(|c| c.load(Ordering::Relaxed)).collect(),
+            None => panic!("{name} has a name"),
+        };
+        let end = text.iter().position(|&c| c == 0).expect("a NUL");
+        assert_eq!(want.split_once(' ').unwrap().0, String::from_utf16(&text[..end]).unwrap(), "{name}");
+        rows += 1;
+    }
+    assert_eq!(rows, 21);
+    assert!(State(0).windows_name(1, &kept).is_none());
+    // The two names of the user's locale are one for `setlocale`.
+    let both = State(0).set_ucrt(0, b"", &kept).unwrap().set_ucrt(5, b"english", &kept).unwrap();
+    assert!(both.has_one_name());
+    assert_eq!(answer(both, 0, &kept), "English_United States.1252");
+}
+
 /// Run 51923981536's rows of msvcrt's `setlocale` (D1402).
 #[test]
 fn msvcrt_names() {

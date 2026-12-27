@@ -12,11 +12,11 @@ use guest_common::field;
 use guest_common::ptr::{GuestPtr, start_of, start_of_mut};
 
 use crate::block::Block;
-use crate::environ::NoMemory;
+use crate::environ::{NoMemory, own_text};
 use crate::errno::{self, EACCES, EEXIST, EINVAL, ENOENT, ERANGE};
 use crate::imports::*;
 use crate::locale::file_codepage_in;
-use crate::unit::{Unit, copy_units, length_within};
+use crate::unit::{Unit, copy_units, length_within, touch};
 use crate::{Crt, invalid};
 
 const INVALID_ATTRIBUTES: u32 = u32::MAX;
@@ -76,6 +76,9 @@ pub trait NameUnit: Unit {
     /// ([`with_wide_in`]), a wide one is used as it is. `None`, recorded in `st`,
     /// when it does not convert.
     fn with_wide<T>(st: impl Crt, name: GuestPtr<Self>, f: impl FnOnce(GuestPtr<u16>) -> T) -> Option<T>;
+    /// A copy of `name` in UTF-16, which the program cannot change; `None`, recorded in
+    /// `st`, when it does not convert.
+    fn wide_copy<S: Crt>(st: S, name: GuestPtr<Self>) -> Option<Block<S, u16>>;
     /// The units `text` takes in this width with its NUL, in the code page `cp`;
     /// 0 when it does not convert.
     fn needed(cp: u32, text: GuestPtr<u16>) -> usize;
@@ -87,6 +90,10 @@ pub trait NameUnit: Unit {
 impl NameUnit for u8 {
     fn with_wide<T>(st: impl Crt, name: GuestPtr<u8>, f: impl FnOnce(GuestPtr<u16>) -> T) -> Option<T> {
         widen_in(st, name).map(|wide| f(wide.ptr()))
+    }
+
+    fn wide_copy<S: Crt>(st: S, name: GuestPtr<u8>) -> Option<Block<S, u16>> {
+        widen_in(st, name)
     }
 
     fn needed(cp: u32, text: GuestPtr<u16>) -> usize {
@@ -103,6 +110,10 @@ impl NameUnit for u8 {
 impl NameUnit for u16 {
     fn with_wide<T>(_: impl Crt, name: GuestPtr<u16>, f: impl FnOnce(GuestPtr<u16>) -> T) -> Option<T> {
         Some(f(name))
+    }
+
+    fn wide_copy<S: Crt>(st: S, name: GuestPtr<u16>) -> Option<Block<S, u16>> {
+        own_text(st, name)
     }
 
     fn needed(_: u32, text: GuestPtr<u16>) -> usize {
@@ -500,6 +511,7 @@ pub fn searchenv_s_at<S: Crt, U: NameUnit>(
         return invalid::fail_in(st, EINVAL);
     }
     let empty = || path.write(U::NUL);
+    touch(file);
     if file.read() == U::NUL {
         empty();
         errno::set_in(st, ENOENT);

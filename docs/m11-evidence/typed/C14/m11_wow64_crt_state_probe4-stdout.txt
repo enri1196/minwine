@@ -1,0 +1,393 @@
+  at first ".""""" 127
+ucrtbase.dll all to C again gives C
+  the same object: 1, the first: 1
+  now ".""""" 5
+ucrtbase.dll what it is gives C
+  the same object: 1, the first: 1
+  now ".""""" 5
+ucrtbase.dll LC_CTYPE gives English_United States.1252
+  the same object: 1, the first: 1
+  now ".""""" 5
+ucrtbase.dll LC_NUMERIC gives English_United States.1252
+  the same object: 0, the first: 0
+  now "."",""" 5
+ucrtbase.dll LC_NUMERIC again gives English_United States.1252
+  the same object: 1, the first: 0
+  now "."",""" 5
+ucrtbase.dll LC_MONETARY gives English_United States.1252
+  the same object: 0, the first: 0
+  now "."",""$" 2
+ucrtbase.dll LC_TIME gives English_United States.1252
+  the same object: 1, the first: 0
+  now "."",""$" 5
+ucrtbase.dll all to English gives English_United States.1252
+  the same object: 1, the first: 0
+  now "."",""$" 5
+ucrtbase.dll all to English again gives English_United States.1252
+  the same object: 1, the first: 0
+  now "."",""$" 5
+ucrtbase.dll LC_NUMERIC to C gives C
+  the same object: 0, the first: 0
+  now ".""""$" 5
+ucrtbase.dll all to C gives C
+  the same object: 0, the first: 1
+  now ".""""" 5
+  at first ".""""" 127
+msvcrt.dll all to C again gives C
+  the same object: 1, the first: 1
+  now ".""""" 5
+msvcrt.dll what it is gives C
+  the same object: 1, the first: 1
+  now ".""""" 5
+msvcrt.dll LC_CTYPE gives English_United States.1252
+  the same object: 1, the first: 1
+  now ".""""" 5
+msvcrt.dll LC_NUMERIC gives English_United States.1252
+  the same object: 0, the first: 0
+  now "."",""" 5
+msvcrt.dll LC_NUMERIC again gives English_United States.1252
+  the same object: 1, the first: 0
+  now "."",""" 5
+msvcrt.dll LC_MONETARY gives English_United States.1252
+  the same object: 0, the first: 0
+  now "."",""$" 2
+msvcrt.dll LC_TIME gives English_United States.1252
+  the same object: 1, the first: 0
+  now "."",""$" 5
+msvcrt.dll all to English gives English_United States.1252
+  the same object: 1, the first: 0
+  now "."",""$" 5
+msvcrt.dll all to English again gives English_United States.1252
+  the same object: 1, the first: 0
+  now "."",""$" 5
+msvcrt.dll LC_NUMERIC to C gives C
+  the same object: 0, the first: 0
+  now ".""""$" 5
+msvcrt.dll all to C gives C
+  the same object: 0, the first: 1
+  now ".""""" 5
+  C's was    ".""""" 5
+  C's was    ".""""" 5
+  the English numbers' was    "(""¸""" 5
+  C's was    ".""""" 5
+  C's was    ".""""" 5
+  the English numbers' was    "°""˜""" 5
+in C
+ucrtbase.dll mbstowcs of INT_MAX = 1 (77 77)
+ucrtbase.dll mbstowcs of more = 1 (77 77)
+ucrtbase.dll mbstowcs of all = 1 (77 77)
+ucrtbase.dll mbstowcs of NULL = 4294967295 (22 77 handler)
+ucrtbase.dll mbstowcs of NULL, none = 0 (77 77)
+ucrtbase.dll mbstowcs to NULL = 3 (77 77)
+ucrtbase.dll wcstombs of INT_MAX = 1 (77 77)
+ucrtbase.dll wcstombs of more = 1 (77 77)
+ucrtbase.dll wcstombs of all = 1 (77 77)
+ucrtbase.dll wcstombs of NULL = 4294967295 (22 77 handler)
+ucrtbase.dll wcstombs of NULL, none = 0 (77 77)
+ucrtbase.dll _mbstrlen = 11 (77 77)
+to 0 ucrtbase.dll _mbstrnlen = 0 (77 77)
+to 1 ucrtbase.dll _mbstrnlen = 1 (77 77)
+to 2 ucrtbase.dll _mbstrnlen = 2 (77 77)
+to 3 ucrtbase.dll _mbstrnlen = 3 (77 77)
+to 4 ucrtbase.dll _mbstrnlen = 4 (77 77)
+to 5 ucrtbase.dll _mbstrnlen = 5 (77 77)
+to 6 ucrtbase.dll _mbstrnlen = 6 (77 77)
+to 7 ucrtbase.dll _mbstrnlen = 7 (77 77)
+to 8 ucrtbase.dll _mbstrnlen = 8 (77 77)
+to 9 ucrtbase.dll _mbstrnlen = 9 (77 77)
+to 10 ucrtbase.dll _mbstrnlen = 10 (77 77)
+to 11 ucrtbase.dll _mbstrnlen = 11 (77 77)
+to 12 ucrtbase.dll _mbstrnlen = 11 (77 77)
+to 13 ucrtbase.dll _mbstrnlen = 11 (77 77)
+ucrtbase.dll _mbstrlen of no text = 1 (77 77)
+ucrtbase.dll _mbstrnlen of no text = 1 (77 77)
+ucrtbase.dll _mbstrlen of no text = 2 (77 77)
+ucrtbase.dll _mbstrnlen of no text = 2 (77 77)
+ucrtbase.dll _mbstrlen of no text = 2 (77 77)
+ucrtbase.dll _mbstrnlen of no text = 2 (77 77)
+ucrtbase.dll _mbstrlen of no text = 2 (77 77)
+ucrtbase.dll _mbstrnlen of no text = 2 (77 77)
+ucrtbase.dll _mbstrlen of no text = 2 (77 77)
+ucrtbase.dll _mbstrnlen of no text = 2 (77 77)
+ucrtbase.dll _mbstrlen of no text = 4 (77 77)
+ucrtbase.dll _mbstrnlen of no text = 4 (77 77)
+in .1252
+ucrtbase.dll mbstowcs of INT_MAX = 1 (77 77)
+ucrtbase.dll mbstowcs of more = 4294967295 (42 77)
+ucrtbase.dll mbstowcs of all = 4294967295 (42 77)
+ucrtbase.dll mbstowcs of NULL = 4294967295 (22 77 handler)
+ucrtbase.dll mbstowcs of NULL, none = 0 (77 77)
+ucrtbase.dll mbstowcs to NULL = 3 (77 77)
+ucrtbase.dll wcstombs of INT_MAX = 1 (77 77)
+ucrtbase.dll wcstombs of more = 1 (77 77)
+ucrtbase.dll wcstombs of all = 1 (77 77)
+ucrtbase.dll wcstombs of NULL = 4294967295 (22 77 handler)
+ucrtbase.dll wcstombs of NULL, none = 0 (77 77)
+ucrtbase.dll _mbstrlen = 11 (77 77)
+to 0 ucrtbase.dll _mbstrnlen = 0 (77 77)
+to 1 ucrtbase.dll _mbstrnlen = 1 (77 77)
+to 2 ucrtbase.dll _mbstrnlen = 2 (77 77)
+to 3 ucrtbase.dll _mbstrnlen = 3 (77 77)
+to 4 ucrtbase.dll _mbstrnlen = 4 (77 77)
+to 5 ucrtbase.dll _mbstrnlen = 5 (77 77)
+to 6 ucrtbase.dll _mbstrnlen = 6 (77 77)
+to 7 ucrtbase.dll _mbstrnlen = 7 (77 77)
+to 8 ucrtbase.dll _mbstrnlen = 8 (77 77)
+to 9 ucrtbase.dll _mbstrnlen = 9 (77 77)
+to 10 ucrtbase.dll _mbstrnlen = 10 (77 77)
+to 11 ucrtbase.dll _mbstrnlen = 11 (77 77)
+to 12 ucrtbase.dll _mbstrnlen = 11 (77 77)
+to 13 ucrtbase.dll _mbstrnlen = 11 (77 77)
+ucrtbase.dll _mbstrlen of no text = 1 (77 77)
+ucrtbase.dll _mbstrnlen of no text = 1 (77 77)
+ucrtbase.dll _mbstrlen of no text = 2 (77 77)
+ucrtbase.dll _mbstrnlen of no text = 2 (77 77)
+ucrtbase.dll _mbstrlen of no text = 2 (77 77)
+ucrtbase.dll _mbstrnlen of no text = 2 (77 77)
+ucrtbase.dll _mbstrlen of no text = 2 (77 77)
+ucrtbase.dll _mbstrnlen of no text = 2 (77 77)
+ucrtbase.dll _mbstrlen of no text = 2 (77 77)
+ucrtbase.dll _mbstrnlen of no text = 2 (77 77)
+ucrtbase.dll _mbstrlen of no text = 4 (77 77)
+ucrtbase.dll _mbstrnlen of no text = 4 (77 77)
+in .UTF-8
+ucrtbase.dll mbstowcs of INT_MAX = 1 (77 77)
+ucrtbase.dll mbstowcs of more = 1 (77 77)
+ucrtbase.dll mbstowcs of all = 1 (77 77)
+ucrtbase.dll mbstowcs of NULL = 4294967295 (22 77 handler)
+ucrtbase.dll mbstowcs of NULL, none = 0 (77 77)
+ucrtbase.dll mbstowcs to NULL = 3 (77 77)
+ucrtbase.dll wcstombs of INT_MAX = 1 (77 77)
+ucrtbase.dll wcstombs of more = 1 (77 77)
+ucrtbase.dll wcstombs of all = 1 (77 77)
+ucrtbase.dll wcstombs of NULL = 4294967295 (22 77 handler)
+ucrtbase.dll wcstombs of NULL, none = 0 (77 77)
+ucrtbase.dll _mbstrlen = 8 (77 77)
+to 0 ucrtbase.dll _mbstrnlen = 4294967295 (42 77)
+to 1 ucrtbase.dll _mbstrnlen = 1 (77 77)
+to 2 ucrtbase.dll _mbstrnlen = 4294967295 (42 77)
+to 3 ucrtbase.dll _mbstrnlen = 3 (77 77)
+to 4 ucrtbase.dll _mbstrnlen = 4294967295 (42 77)
+to 5 ucrtbase.dll _mbstrnlen = 4294967295 (42 77)
+to 6 ucrtbase.dll _mbstrnlen = 6 (77 77)
+to 7 ucrtbase.dll _mbstrnlen = 4294967295 (42 77)
+to 8 ucrtbase.dll _mbstrnlen = 4294967295 (42 77)
+to 9 ucrtbase.dll _mbstrnlen = 4294967295 (42 77)
+to 10 ucrtbase.dll _mbstrnlen = 10 (77 77)
+to 11 ucrtbase.dll _mbstrnlen = 11 (77 77)
+to 12 ucrtbase.dll _mbstrnlen = 8 (77 77)
+to 13 ucrtbase.dll _mbstrnlen = 8 (77 77)
+ucrtbase.dll _mbstrlen of no text = 4294967295 (42 77)
+ucrtbase.dll _mbstrnlen of no text = 4294967295 (42 77)
+ucrtbase.dll _mbstrlen of no text = 4294967295 (42 77)
+ucrtbase.dll _mbstrnlen of no text = 4294967295 (42 77)
+ucrtbase.dll _mbstrlen of no text = 4294967295 (42 77)
+ucrtbase.dll _mbstrnlen of no text = 4294967295 (42 77)
+ucrtbase.dll _mbstrlen of no text = 4294967295 (42 77)
+ucrtbase.dll _mbstrnlen of no text = 4294967295 (42 77)
+ucrtbase.dll _mbstrlen of no text = 4294967295 (42 77)
+ucrtbase.dll _mbstrnlen of no text = 4294967295 (42 77)
+ucrtbase.dll _mbstrlen of no text = 4294967295 (42 77)
+ucrtbase.dll _mbstrnlen of no text = 4294967295 (42 77)
+in C
+msvcrt.dll mbstowcs of INT_MAX = 1 (77 77)
+msvcrt.dll mbstowcs of more = 4294967295 (22 77)
+msvcrt.dll mbstowcs of all = 4294967295 (22 77)
+msvcrt.dll mbstowcs of NULL = 4294967295 (22 77)
+msvcrt.dll mbstowcs of NULL, none = 0 (77 77)
+msvcrt.dll mbstowcs to NULL = 3 (77 77)
+msvcrt.dll wcstombs of INT_MAX = 1 (77 77)
+msvcrt.dll wcstombs of more = 4294967295 (22 77)
+msvcrt.dll wcstombs of all = 4294967295 (22 77)
+msvcrt.dll wcstombs of NULL = 4294967295 (22 77)
+msvcrt.dll wcstombs of NULL, none = 0 (77 77)
+msvcrt.dll _mbstrlen = 11 (77 77)
+to 0 msvcrt.dll _mbstrnlen = 0 (77 77)
+to 1 msvcrt.dll _mbstrnlen = 1 (77 77)
+to 2 msvcrt.dll _mbstrnlen = 2 (77 77)
+to 3 msvcrt.dll _mbstrnlen = 3 (77 77)
+to 4 msvcrt.dll _mbstrnlen = 4 (77 77)
+to 5 msvcrt.dll _mbstrnlen = 5 (77 77)
+to 6 msvcrt.dll _mbstrnlen = 6 (77 77)
+to 7 msvcrt.dll _mbstrnlen = 7 (77 77)
+to 8 msvcrt.dll _mbstrnlen = 8 (77 77)
+to 9 msvcrt.dll _mbstrnlen = 9 (77 77)
+to 10 msvcrt.dll _mbstrnlen = 10 (77 77)
+to 11 msvcrt.dll _mbstrnlen = 11 (77 77)
+to 12 msvcrt.dll _mbstrnlen = 11 (77 77)
+to 13 msvcrt.dll _mbstrnlen = 11 (77 77)
+msvcrt.dll _mbstrlen of no text = 1 (77 77)
+msvcrt.dll _mbstrnlen of no text = 1 (77 77)
+msvcrt.dll _mbstrlen of no text = 2 (77 77)
+msvcrt.dll _mbstrnlen of no text = 2 (77 77)
+msvcrt.dll _mbstrlen of no text = 2 (77 77)
+msvcrt.dll _mbstrnlen of no text = 2 (77 77)
+msvcrt.dll _mbstrlen of no text = 2 (77 77)
+msvcrt.dll _mbstrnlen of no text = 2 (77 77)
+msvcrt.dll _mbstrlen of no text = 2 (77 77)
+msvcrt.dll _mbstrnlen of no text = 2 (77 77)
+msvcrt.dll _mbstrlen of no text = 4 (77 77)
+msvcrt.dll _mbstrnlen of no text = 4 (77 77)
+in .1252
+msvcrt.dll mbstowcs of INT_MAX = 1 (77 77)
+msvcrt.dll mbstowcs of more = 4294967295 (22 77)
+msvcrt.dll mbstowcs of all = 4294967295 (22 77)
+msvcrt.dll mbstowcs of NULL = 4294967295 (22 77)
+msvcrt.dll mbstowcs of NULL, none = 0 (77 77)
+msvcrt.dll mbstowcs to NULL = 3 (77 77)
+msvcrt.dll wcstombs of INT_MAX = 1 (77 77)
+msvcrt.dll wcstombs of more = 4294967295 (22 77)
+msvcrt.dll wcstombs of all = 4294967295 (22 77)
+msvcrt.dll wcstombs of NULL = 4294967295 (22 77)
+msvcrt.dll wcstombs of NULL, none = 0 (77 77)
+msvcrt.dll _mbstrlen = 11 (77 77)
+to 0 msvcrt.dll _mbstrnlen = 0 (77 77)
+to 1 msvcrt.dll _mbstrnlen = 1 (77 77)
+to 2 msvcrt.dll _mbstrnlen = 2 (77 77)
+to 3 msvcrt.dll _mbstrnlen = 3 (77 77)
+to 4 msvcrt.dll _mbstrnlen = 4 (77 77)
+to 5 msvcrt.dll _mbstrnlen = 5 (77 77)
+to 6 msvcrt.dll _mbstrnlen = 6 (77 77)
+to 7 msvcrt.dll _mbstrnlen = 7 (77 77)
+to 8 msvcrt.dll _mbstrnlen = 8 (77 77)
+to 9 msvcrt.dll _mbstrnlen = 9 (77 77)
+to 10 msvcrt.dll _mbstrnlen = 10 (77 77)
+to 11 msvcrt.dll _mbstrnlen = 11 (77 77)
+to 12 msvcrt.dll _mbstrnlen = 11 (77 77)
+to 13 msvcrt.dll _mbstrnlen = 11 (77 77)
+msvcrt.dll _mbstrlen of no text = 1 (77 77)
+msvcrt.dll _mbstrnlen of no text = 1 (77 77)
+msvcrt.dll _mbstrlen of no text = 2 (77 77)
+msvcrt.dll _mbstrnlen of no text = 2 (77 77)
+msvcrt.dll _mbstrlen of no text = 2 (77 77)
+msvcrt.dll _mbstrnlen of no text = 2 (77 77)
+msvcrt.dll _mbstrlen of no text = 2 (77 77)
+msvcrt.dll _mbstrnlen of no text = 2 (77 77)
+msvcrt.dll _mbstrlen of no text = 2 (77 77)
+msvcrt.dll _mbstrnlen of no text = 2 (77 77)
+msvcrt.dll _mbstrlen of no text = 4 (77 77)
+msvcrt.dll _mbstrnlen of no text = 4 (77 77)
+"American" is English_United States.1252 NULL en en
+"American.437" is English_United States.437 NULL en en
+"English" is English_United States.1252 NULL en en
+"english" is English_United States.1252 NULL en en
+"ENU" is English_United States.1252 NULL en en
+"enu" is English_United States.1252 NULL en en
+"en_US" is en_US NULL en_US en_US
+"en_US.utf8" is en_US.utf8 NULL en-US en-US
+"EN-US" is EN-US NULL EN-US EN-US
+"en-Us.1252" is NULL
+"english_us" is English_United States.1252 NULL en en
+"English_United States" is English_United States.1252 NULL en en
+"English_United States.1252" is English_United States.1252 NULL en en
+"english_united states.UTF-8" is English_United States.utf8 NULL en en
+"usa" is English_United States.1252 NULL en en
+".1252" is English_United States.1252 NULL en-US en-US
+".437" is English_United States.437 NULL en-US en-US
+".UTF-8" is English_United States.utf8 NULL en-US en-US
+"" is English_United States.1252 NULL en-US en-US
+"en.utf8" is en.utf8 NULL en en
+"english-american" is English_United States.1252 NULL en en
+"us" is English_United States.1252 NULL en en
+file ucrtbase.dll a word in 4 = 0 (12 77)
+  0000 0062 0063 0070 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll   then = 101 (77 77)
+file ucrtbase.dll a word in 1 = 0 (12 77)
+  0000 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll   then = 98 (77 77)
+file ucrtbase.dll a word in 0 = 0 (12 77)
+  006B 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll   then = 97 (77 77)
+file ucrtbase.dll 3 characters in 2 = 0 (12 77)
+  0000 0062 0065 0070 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll   then = 100 (77 77)
+file ucrtbase.dll 3 characters in 0 = 0 (12 77)
+  006B 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll   then = 97 (77 77)
+file ucrtbase.dll 2 characters in 2 = 1 (77 77)
+  0061 0062 0065 0070 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll   then = 99 (77 77)
+file ucrtbase.dll a set in 2 = 0 (12 77)
+  0000 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll   then = 99 (77 77)
+file ucrtbase.dll 4 of a word in 4 = 0 (12 77)
+  0000 0062 0063 0070 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll   then = 101 (77 77)
+file ucrtbase.dll 3 of a word in 4 = 1 (77 77)
+  0061 0062 0063 0000 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll   then = 100 (77 77)
+file ucrtbase.dll a number and a word in 2 = 0 (12 77)
+  0000 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll   then = 99 (77 77)
+file msvcrt.dll a word in 4 = 0 (12 77)
+  0000 0062 0063 0070 0000 0023 0023 0023 0023 0023 
+msvcrt.dll   then = 101 (77 77)
+text msvcrt.dll a word in 4 = 0 (12 77)
+  0000 0062 0063 0070 0000 0023 0023 0023 0023 0023 
+counted msvcrt.dll a word in 4 = 0 (12 77)
+  0000 0062 0063 0070 0000 0023 0023 0023 0023 0023 
+file msvcrt.dll a word in 1 = 0 (12 77)
+  0000 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+msvcrt.dll   then = 98 (77 77)
+text msvcrt.dll a word in 1 = 0 (12 77)
+  0000 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+counted msvcrt.dll a word in 1 = 0 (12 77)
+  0000 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+file msvcrt.dll a word in 0 = 0 (12 77)
+  0000 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+msvcrt.dll   then = 98 (77 77)
+text msvcrt.dll a word in 0 = 0 (12 77)
+  0000 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+counted msvcrt.dll a word in 0 = 0 (12 77)
+  0000 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+file msvcrt.dll 3 characters in 2 = 0 (12 77)
+  0000 0062 0065 0070 0000 0023 0023 0023 0023 0023 
+msvcrt.dll   then = 100 (77 77)
+text msvcrt.dll 3 characters in 2 = 0 (12 77)
+  0000 0062 0065 0070 0000 0023 0023 0023 0023 0023 
+counted msvcrt.dll 3 characters in 2 = 0 (12 77)
+  0000 0062 0065 0070 0000 0023 0023 0023 0023 0023 
+file msvcrt.dll 3 characters in 0 = 0 (12 77)
+  0000 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+msvcrt.dll   then = 98 (77 77)
+text msvcrt.dll 3 characters in 0 = 0 (12 77)
+  0000 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+counted msvcrt.dll 3 characters in 0 = 0 (12 77)
+  0000 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+file msvcrt.dll 2 characters in 2 = 1 (77 77)
+  0061 0062 0065 0070 0000 0023 0023 0023 0023 0023 
+msvcrt.dll   then = 99 (77 77)
+text msvcrt.dll 2 characters in 2 = 1 (77 77)
+  0061 0062 0065 0070 0000 0023 0023 0023 0023 0023 
+counted msvcrt.dll 2 characters in 2 = 1 (77 77)
+  0061 0062 0065 0070 0000 0023 0023 0023 0023 0023 
+file msvcrt.dll a set in 2 = 0 (12 77)
+  0000 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+msvcrt.dll   then = 99 (77 77)
+text msvcrt.dll a set in 2 = 0 (12 77)
+  0000 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+counted msvcrt.dll a set in 2 = 0 (12 77)
+  0000 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+file msvcrt.dll 4 of a word in 4 = 0 (12 77)
+  0000 0062 0063 0070 0000 0023 0023 0023 0023 0023 
+msvcrt.dll   then = 101 (77 77)
+text msvcrt.dll 4 of a word in 4 = 0 (12 77)
+  0000 0062 0063 0070 0000 0023 0023 0023 0023 0023 
+counted msvcrt.dll 4 of a word in 4 = 0 (12 77)
+  0000 0062 0063 0070 0000 0023 0023 0023 0023 0023 
+file msvcrt.dll 3 of a word in 4 = 1 (77 77)
+  0061 0062 0063 0000 0000 0023 0023 0023 0023 0023 
+msvcrt.dll   then = 100 (77 77)
+text msvcrt.dll 3 of a word in 4 = 1 (77 77)
+  0061 0062 0063 0000 0000 0023 0023 0023 0023 0023 
+counted msvcrt.dll 3 of a word in 4 = 1 (77 77)
+  0061 0062 0063 0000 0000 0023 0023 0023 0023 0023 
+file msvcrt.dll a number and a word in 2 = 0 (12 77)
+  0000 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+msvcrt.dll   then = 99 (77 77)
+text msvcrt.dll a number and a word in 2 = 0 (77 77)
+  006B 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+counted msvcrt.dll a number and a word in 2 = 0 (77 77)
+  006B 0065 0065 0070 0000 0023 0023 0023 0023 0023 
+msvcrt.dll wide word in 4 = 0 (12 77)
+  0000 0062 0063 0070 0000 0023 0023 0023 0023 0023 

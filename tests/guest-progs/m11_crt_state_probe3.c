@@ -734,16 +734,53 @@ static void apart(void (*run)(void), int which) {
     flush();
 }
 
-void third_round(void) {
-    AddVectoredExceptionHandler(1, on_fault);
-    static void (*const parts[])(void) = {more_streams, more_times, characters, made_locales, numbers, no_room, console_program};
-    for (size_t i = 0; i < sizeof parts / sizeof *parts; i++)
-        apart(parts[i], 1), apart(parts[i], 0);
-    apart(system_state, 1);
+typedef void (*PART)(void);
+
+/// Runs each part for ucrtbase.dll, then for msvcrt.dll (unless it is `alone`), in a
+/// process of its own, as a fast fail ends it: this program with the part's
+/// letter, and `u` or `m`, at the end of its command line.
+static void in_children(const PART *run, int count, int alone) {
+    const char *line = GetCommandLineA();
+    int n = 0;
+    while (line[n])
+        n++;
+    if (n > 3 && line[n - 3] == '-') {
+        AddVectoredExceptionHandler(1, on_fault);
+        apart(run[line[n - 2] - 'a'], line[n - 1] == 'u');
+        DeleteFileA(name);
+        ExitProcess(0);
+    }
+    for (int i = 0; i < 2 * count; i++) {
+        if (i % 2 && i / 2 == alone)
+            continue;
+        char self[512], child[600];
+        int k = 0;
+        GetModuleFileNameA(0, self, sizeof self);
+        child[k++] = '"';
+        for (int c = 0; self[c]; c++)
+            child[k++] = self[c];
+        child[k++] = '"', child[k++] = ' ', child[k++] = '-';
+        child[k++] = (char)('a' + i / 2), child[k++] = i % 2 ? 'm' : 'u', child[k] = 0;
+        STARTUPINFOA si = {0};
+        PROCESS_INFORMATION pi = {0};
+        si.cb = sizeof si;
+        DWORD code = 1000;
+        if (CreateProcessA(self, child, 0, 0, 1, 0, 0, 0, &si, &pi)) {
+            WaitForSingleObject(pi.process, 60000);
+            GetExitCodeProcess(pi.process, &code);
+        }
+        say("part "), number(i / 2), say(i % 2 ? " of msvcrt ends with " : " of ucrtbase ends with ");
+        number(code), say("\n");
+    }
     DeleteFileA(name);
     say("done\n");
-    flush();
     ExitProcess(0);
+}
+
+void third_round(void) {
+    static const PART parts[] = {more_streams, more_times,      characters,  made_locales,
+                                 numbers,      no_room,         console_program, system_state};
+    in_children(parts, 8, 7);
 }
 
 #ifndef FOURTH_ROUND

@@ -22,7 +22,7 @@ use crate::imports::*;
 use crate::lowio::{self, Files, Flags, OwnedFile, Refusal, close_in, file_size, unix};
 use crate::names::{MAX_PATH, NameUnit, dir_into, os, wide_result};
 use crate::stat::Status;
-use crate::unit::Unit;
+use crate::unit::{Unit, touch};
 use crate::{Crt, invalid};
 
 const INVALID_ATTRIBUTES: u32 = u32::MAX;
@@ -315,8 +315,7 @@ pub fn unlink_in<U: NameUnit>(st: impl Crt, name: GuestPtr<U>) -> i32 {
 pub fn rename_in<U: NameUnit>(st: impl Crt, old: GuestPtr<U>, new: GuestPtr<U>) -> i32 {
     const MOVEFILE_COPY_ALLOWED: u32 = 2;
     if !old.is_null() && !new.is_null() {
-        // A name that cannot be read faults before the other has a copy.
-        U::length(new);
+        touch(new);
     }
     with_name(st, old, |old| with_name(st, new, |new| os(st, MoveFileExW(old, new, MOVEFILE_COPY_ALLOWED))))
 }

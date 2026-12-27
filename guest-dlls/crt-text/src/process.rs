@@ -18,7 +18,7 @@ use crate::imports::{
 };
 use crate::invalid;
 use crate::runtime::Runtime;
-use crate::unit::{Unit, answer};
+use crate::unit::{Unit, answer, touch};
 
 pub const P_WAIT: i32 = 0;
 
@@ -164,7 +164,7 @@ fn env_value<U: EnvUnit, S: Runtime>(state: S, name: &[u8]) -> Option<Block<S, u
 
 /// The environment block for the `envp` copied to `entries` (D676 items 1 and
 /// 6), or the Win32 error.
-fn environment_block<U: EnvUnit, S: Runtime>(state: S, entries: &WideList<S>) -> Result<Scratch<u16>, u32> {
+fn environment_block<S: Runtime>(state: S, value: Value<S>, entries: &WideList<S>) -> Result<Scratch<u16>, u32> {
     const NO_MEMORY: u32 = 8;
     // The process's own "=" variables come first: copied from the OS block.
     let os = OsStrings::get();
@@ -172,7 +172,7 @@ fn environment_block<U: EnvUnit, S: Runtime>(state: S, entries: &WideList<S>) ->
     for s in os.iter().flat_map(|os| environ::block_strings(os.ptr())).filter(|&s| environ::is_drive(s)) {
         push(state, &mut drives, W::at(s)).ok_or(NO_MEMORY)?;
     }
-    let root = env_value::<U, S>(state, b"SystemRoot");
+    let root = value(state, b"SystemRoot");
     let root = root.as_ref().map(|r| W::at(r.ptr()));
     let mut block = Growing::new();
     let (n, nd) = (entries.0.len(), drives.len());
@@ -285,15 +285,18 @@ struct How<'a> {
     std: Option<&'a [Handle; 3]>,
 }
 
-/// The core of every spawn and exec form, after the argument checks. `U` says
-/// which width of the state's environment `PATH` and `SystemRoot` come from (the
-/// caller's). The mode's result, or `None` once `errno` is set in `state`
+/// A variable of the state's environment, in the caller's width ([`env_value`]).
+type Value<S> = fn(S, &[u8]) -> Option<Block<S, u16>>;
+
+/// The core of every spawn and exec form, after the argument checks. `PATH` and
+/// `SystemRoot` are what `value` gives. The mode's result, or `None` once `errno` is set in `state`
 /// (a `_P_WAIT` child's exit code may itself be -1).
-fn launch<U: EnvUnit, S: Runtime>(
+fn launch<S: Runtime>(
     state: S,
+    value: Value<S>,
     how: How<'_>,
     name: W,
-    args: (usize, impl Fn(usize) -> W),
+    args: (usize, &dyn Fn(usize) -> W),
     envp: Option<&WideList<S>>,
 ) -> Option<isize> {
     let How { mode, use_path, std } = how;
@@ -310,9 +313,9 @@ fn launch<U: EnvUnit, S: Runtime>(
     let mut line = line.finish(state)?;
     let block = match envp {
         None => None,
-        Some(entries) => Some(environment_block::<U, S>(state, entries).map_err(refuse).ok()?),
+        Some(entries) => Some(environment_block(state, value, entries).map_err(refuse).ok()?),
     };
-    let path = if use_path { env_value::<U, S>(state, b"PATH") } else { None };
+    let path = if use_path { value(state, b"PATH") } else { None };
     let path_text = path.as_ref().map(|p| W::at(p.ptr()));
     let table = descriptor_table(state, mode, std);
     let mut candidates = zeros::<u16>(state, CANDIDATE_UNITS);
@@ -370,10 +373,11 @@ pub fn spawn_in<U: EnvUnit>(
     envp: Table<U>,
     use_path: bool,
 ) -> isize {
-    let empty = |s: GuestPtr<U>| s.is_null() || s.read() == U::NUL;
+    let empty = |s: GuestPtr<U>| s.is_null() || U::length(s) == 0;
     if empty(name) || argv.is_null() || empty(argv.read()) {
         return invalid::fail_in(state, -1);
     }
+    environ::entries(argv).chain(environ::entries(envp)).for_each(touch);
     let Some(name) = widen(state, name) else { return -1 };
     let Some(args) = WideList::new(state, argv) else { return -1 };
     let envp = if envp.is_null() {
@@ -383,7 +387,8 @@ pub fn spawn_in<U: EnvUnit>(
         Some(entries)
     };
     let how = How { mode, use_path, std: None };
-    launch::<U, _>(state, how, W::at(name.ptr()), (args.0.len(), |i| args.get(i)), envp.as_ref()).unwrap_or(-1)
+    launch(state, env_value::<U, _>, how, W::at(name.ptr()), (args.0.len(), &|i| args.get(i)), envp.as_ref())
+        .unwrap_or(-1)
 }
 
 /// The `envp` after the NULL that ends the arguments `args` of a variadic
@@ -437,9 +442,9 @@ static INTERPRETER: [u16; 8] = spawn::INTERPRETER;
 /// started as the plain forms start a program (`.com`, `.exe`, `.bat`,
 /// `.cmd` appended when it has no extension), or searched for on `PATH`
 /// with `use_path`. The mode's result, or `None` with `errno` set.
-fn run_interpreter<U: EnvUnit>(state: impl Runtime, how: How<'_>, interp: W, command: W) -> Option<isize> {
+fn run_interpreter<S: Runtime>(state: S, value: Value<S>, how: How<'_>, interp: W, command: W) -> Option<isize> {
     let args = [interp, W::at(start_of(&SWITCH)), command];
-    launch::<U, _>(state, how, interp, (args.len(), |i| args[i]), None)
+    launch(state, value, how, interp, (args.len(), &|i| args[i]), None)
 }
 
 /// Run `command` through the interpreter (D674 item 2, D676 item 2):
@@ -457,11 +462,21 @@ pub fn interpret<U: EnvUnit>(
     std: Option<&[Handle; 3]>,
     retry: bool,
 ) -> Option<isize> {
-    let command = W::at(command);
+    interpret_with(state, env_value::<U, _>, W::at(command), mode, std, retry)
+}
+
+fn interpret_with<S: Runtime>(
+    state: S,
+    value: Value<S>,
+    command: W,
+    mode: i32,
+    std: Option<&[Handle; 3]>,
+    retry: bool,
+) -> Option<isize> {
     let (errno_slot, dos_slot) = (state.errno(), state.doserrno());
     let saved = (errno_slot.read(), dos_slot.read());
-    if let Some(comspec) = env_value::<U, _>(state, COMSPEC) {
-        let r = run_interpreter::<U>(state, How { mode, use_path: false, std }, W::at(comspec.ptr()), command);
+    if let Some(comspec) = value(state, COMSPEC) {
+        let r = run_interpreter(state, value, How { mode, use_path: false, std }, W::at(comspec.ptr()), command);
         drop(comspec);
         if r.is_some() || !retry || !spawn::interpreter_fallback(errno::get_in(state)) {
             return r;
@@ -469,7 +484,7 @@ pub fn interpret<U: EnvUnit>(
         errno_slot.write(saved.0);
         dos_slot.write(saved.1);
     }
-    run_interpreter::<U>(state, How { mode, use_path: true, std }, W::at(start_of(&INTERPRETER)), command)
+    run_interpreter(state, value, How { mode, use_path: true, std }, W::at(start_of(&INTERPRETER)), command)
 }
 
 /// `system(NULL)` (r3 `interp-system-null`, `nocomspec-*-system-null`):

@@ -38,7 +38,7 @@ fn polynomial<T: Float>(x: T, table: GuestPtr<T>, degree: i32, name: &[u8], stat
         };
         // The PTD retains ownership even if guest SEH unwinds a coefficient
         // pointer fault. Thread cleanup releases every interrupted workspace.
-        let workspace = GuestPtr::<Workspace>::new(workspace.into_raw());
+        let workspace = workspace.into_ptr::<Workspace>();
         let head = field!(crate::errno::ptd(), Ptd.polynomial_allocations);
         field!(workspace, Workspace.next).write(head.read());
         head.write(workspace);
@@ -57,7 +57,7 @@ fn polynomial<T: Float>(x: T, table: GuestPtr<T>, degree: i32, name: &[u8], stat
             link = next;
         }
         // Unlinked: the PTD's no more.
-        drop(crate::imports::HeapBlock::from_raw(workspace.addr()));
+        drop(crate::imports::HeapBlock::from_ptr(workspace));
         result
     }.expect("proved polynomial workspace bound");
     // Function::Fma selects an ordinary floating result in the shared handler

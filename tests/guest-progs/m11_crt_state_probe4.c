@@ -344,13 +344,68 @@ static void tables(void) {
     say("getenv "), say(getenv("M11_FOURTH")), say("\n");
 }
 
+// ------------------------------------------------------- what C14 left open
+
+static void *seen_there;
+
+static DWORD __stdcall there(void *unused) {
+    (void)unused;
+    F(void *, localeconv, (void));
+    seen_there = localeconv();
+    return 0;
+}
+
+static void open_questions(void) {
+    F(LCONV *, localeconv, (void));
+    F(const char *, setlocale, (int, const char *));
+    F(size_t, mbstowcs, (WCHAR *, const char *, size_t));
+    F(size_t, wcstombs, (char *, const WCHAR *, size_t));
+    F(long long, _mkgmtime64, (TM *));
+    F(long long, _mktime64, (TM *));
+    F(int, _mkgmtime32, (TM *));
+    F(WCHAR **, ___lc_locale_name_func, (void));
+    static const char *const names[] = {"C", ".1252", ".UTF-8"};
+    for (int i = 0; i < 3; i++) {
+        if (!setlocale(0, names[i]))
+            continue;
+        say("in "), say(names[i]), say("\n");
+        ASK("mbstowcs to NULL of all", mbstowcs(0, "abc", (size_t)-1));
+        ASK("wcstombs to NULL of all", wcstombs(0, L"abc", (size_t)-1));
+        ASK("mbstowcs of NULL to NULL, none", mbstowcs(0, 0, 0));
+        ASK("wcstombs of NULL to NULL, none", wcstombs(0, 0, 0));
+        WaitForSingleObject(CreateThread(0, 0, there, 0, 0, 0), 10000);
+        say("another thread has the same object: "), number(seen_there == (void *)localeconv()), say("\n");
+    }
+    static const TM far[] = {
+        {0, 0, 0, 1, 14, 68},   {0, 0, 0, 1, -14, 69},  {0, 0, 0, 1, 14, 138}, {0, 0, 0, 1, 14, 139}, {0, 0, 0, 1, 14, 140},
+        {0, 0, 0, 1, 14, 1100}, {0, 0, 0, 1, 14, 1101}, {0, 0, 0, 1, 14, 1102}, {0, 0, 0, 1, 26, 1099}, {0, 0, 0, 1, 14, 2000},
+    };
+    for (size_t i = 0; i < sizeof far / sizeof *far; i++) {
+        TM t = far[i];
+        say("from"), a_time(&t);
+        ASK("_mktime64", _mktime64(&t));
+        a_time(&t);
+        t = far[i];
+        ASK("_mkgmtime64", _mkgmtime64(&t));
+        a_time(&t);
+        t = far[i];
+        if (_mkgmtime32)
+            ASK("_mkgmtime32", _mkgmtime32(&t));
+        a_time(&t);
+    }
+    static const char *const spelled[] = {"EN_us.UTF-8", "en_us", "en-us.utf8", "en-US.UTF-8", "En.utf-8"};
+    for (int i = 0; ___lc_locale_name_func && i < 5; i++) {
+        const char *is = setlocale(0, spelled[i]);
+        say(spelled[i]), say(" is "), say(is), put(' ');
+        for (const WCHAR *w = is ? ___lc_locale_name_func()[2] : 0; w && *w; w++)
+            put((char)*w);
+        say("\n");
+    }
+    setlocale(0, "C");
+}
+
 void entry(void) {
-    AddVectoredExceptionHandler(1, on_fault);
-    static void (*const parts[])(void) = {conventions, old_conventions, counted, names_of_locales, short_scans, more_room, faults, tables};
-    for (size_t i = 0; i < sizeof parts / sizeof *parts; i++)
-        apart(parts[i], 1), apart(parts[i], 0);
-    DeleteFileA(name);
-    say("done\n");
-    flush();
-    ExitProcess(0);
+    static const PART parts[] = {conventions, old_conventions, counted, names_of_locales, short_scans,
+                                 more_room,   faults,          tables,  open_questions};
+    in_children(parts, 9, -1);
 }

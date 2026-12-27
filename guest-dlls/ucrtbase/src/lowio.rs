@@ -211,7 +211,7 @@ pub fn init() {
 fn inherit() {
     let mut info = StartupInfoW::default();
     GetStartupInfoW(GuestPtr::of(&mut info));
-    let passed = GuestPtr::<u8>::new(nt_types::wide(info.reserved2));
+    let passed = GuestPtr::<u8>::new(nt_types::wide(info.reserved2)); // raw-address: a plain field of STARTUPINFOW
     if info.cb_reserved2 == 0 || passed.is_null() {
         return;
     }

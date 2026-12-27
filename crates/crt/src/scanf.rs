@@ -59,8 +59,8 @@ pub trait Scan {
     /// no number, and of secure text that does not fit nothing is written but an
     /// empty string. The C runtimes write the text as they read it: what does not fit
     /// leaves an empty string over the first characters, and the one that found no
-    /// room is gone from the input (native runs 52106714478 and C13; that `%c` of
-    /// msvcrt does so, and what ucrtbase leaves in a stream, is inferred).
+    /// room is gone from the input. With a size of 0 ucrtbase reads and writes nothing,
+    /// msvcrt does as with 1 (native runs C13 and C14).
     const NTDLL: bool = false;
     /// The format unit at index `i`; 0 ends the format.
     fn fmt(&self, i: usize) -> u32;
@@ -78,7 +78,7 @@ pub trait Scan {
     fn mb_to_wide(&self, bytes: &[u8]) -> Option<(u16, usize)> {
         bytes.first().map(|&b| (u16::from(b), 1))
     }
-    /// A secure buffer was too small.
+    /// A secure buffer was too small, which the C runtimes report.
     fn no_room(&mut self) {}
     /// UTF-16 unit `c` in the code page, or `None`.
     fn wide_to_mb(&self, c: u16) -> Option<([u8; 4], usize)> {
@@ -491,9 +491,9 @@ impl<S: Scan> State<'_, S> {
             }
             let (units, n, used) = self.char_at(self.i, wide).ok_or(Stop::Matching)?;
             if !S::NTDLL && cap - (stored as usize) < n + usize::from(terminated) {
-                self.i += used;
-                self.s.commit(self.i);
-                if cap != 0 {
+                if cap != 0 || S::MSVCRT {
+                    self.i += used;
+                    self.s.commit(self.i);
                     self.s.store(dst, 0, unit as usize);
                 }
                 self.s.no_room();
@@ -849,7 +849,7 @@ mod tests {
         let (r, t) = run_cfg("toolong 5", "%s %d", sec, &[0x1000, 4, 0x1010]);
         assert_eq!((r.result, &t.mem[..4]), (0, &b"\0oo\xee"[..]));
         let (r, t) = run_cfg("abcd", "%s", sec, &[0x1000, 0]);
-        assert_eq!((r.result, t.mem[0]), (0, 0xee));
+        assert_eq!((r, t.mem[0]), (Scanned { result: 0, consumed: 0 }, 0xee));
         // A width that keeps the field small enough fits.
         let (r, t) = run_cfg("abcdef", "%3s", sec, &[0x1000, 4]);
         assert_eq!((r.result, t.str(0)), (1, &b"abc"[..]));
@@ -882,8 +882,9 @@ mod tests {
         assert_eq!((r, &t.mem[..4]), (Scanned { result: 0, consumed: 4 }, &b"\0bc\xee"[..]));
         let (r, t) = old("ab cd", "%s %s", &[0x1000, 3, 0x1010, 3]);
         assert_eq!((r.result, t.str(0), t.str(1)), (2, &b"ab"[..], &b"cd"[..]));
+        // A size of 0 is as one of 1 (native run C14).
         let (r, t) = old("ab", "%s", &[0x1000, 0]);
-        assert_eq!((r.result, t.mem[0]), (0, 0xee));
+        assert_eq!((r, &t.mem[..2]), (Scanned { result: 0, consumed: 1 }, &b"\0\xee"[..]));
     }
 
     #[test]

@@ -1,0 +1,13 @@
+white space only: EOF: ok
+matched literal then end: EOF: ok
+%la reads a hexadecimal float: ok
+%lA too: ok
+sscanf_s too small: field not counted, scan ends: ok
+sscanf_s too small: an empty string over what was read: ok
+sscanf_s %3c into 2: an empty string over what was read: ok
+NULL input: EOF, handler, EINVAL: ok
+NULL format: EOF, handler, EINVAL: ok
+NULL stream: EOF, handler, EINVAL: ok
+_snscanf length 0: EOF, no error: ok
+ISO wide specifiers: %s narrow: ok
+fscanf: end of file after white space: EOF: ok

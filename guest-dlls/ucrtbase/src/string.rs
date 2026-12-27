@@ -10,7 +10,7 @@
 
 use core::sync::atomic::{AtomicU16, Ordering};
 
-use guest_common::atomic::Atomic;
+use guest_common::atomic::{Atomic, variable};
 use guest_common::ptr::{self, GuestPtr};
 // The cores this DLL shares with msvcrt.dll (D1322).
 use crt::errtext::{MESSAGES, message};
@@ -19,9 +19,10 @@ use crt_text::locale::LocalePtr;
 use crt_text::names::narrow_text;
 use crt_text::stdio;
 pub(crate) use crt_text::string::*;
+use crt_text::unit::{clear_units, copy_units};
 
 use crate::errno::{self, State};
-use crate::ptr::{cstr, strlen};
+use crate::ptr::{cstr, span, strlen};
 
 /// The tables of `__pctype_func`, indexed from -128 to 255 as UCRT's, both from
 /// [`narrow_at`]'s classes, by locale ([`table_of`]). Entry -1 (EOF) and the negative
@@ -307,7 +308,7 @@ pub extern "C" fn __strncnt(s: GuestPtr<u8>, count: usize) -> usize {
 /// `char *strcpy(char *dst, const char *src)`
 #[unsafe(no_mangle)]
 pub extern "C" fn strcpy(dst: GuestPtr<u8>, src: GuestPtr<u8>) -> GuestPtr<u8> {
-    ptr::copy(dst.addr(), src.addr(), strlen(src) as u64 + 1);
+    copy_units(dst, src, strlen(src) + 1);
     dst
 }
 
@@ -315,8 +316,8 @@ pub extern "C" fn strcpy(dst: GuestPtr<u8>, src: GuestPtr<u8>) -> GuestPtr<u8> {
 #[unsafe(no_mangle)]
 pub extern "C" fn strncpy(dst: GuestPtr<u8>, src: GuestPtr<u8>, n: usize) -> GuestPtr<u8> {
     let k = bounded(src, n).len();
-    ptr::copy(dst.addr(), src.addr(), k as u64);
-    ptr::fill(dst.add(k).addr(), (n - k) as u64, 0);
+    copy_units(dst, src, k);
+    clear_units(dst.add(k), n - k);
     dst
 }
 
@@ -371,7 +372,7 @@ pub extern "C" fn memchr(s: GuestPtr<u8>, c: i32, n: usize) -> GuestPtr<u8> {
     if n == 0 {
         return GuestPtr::null();
     }
-    ptr::bytes(s.addr(), n).iter().position(|&b| b == c as u8).map_or(GuestPtr::null(), |i| s.add(i))
+    span(s, n).iter().position(|&b| b == c as u8).map_or(GuestPtr::null(), |i| s.add(i))
 }
 
 /// `size_t strspn(const char *s, const char *accept)`
@@ -888,7 +889,7 @@ static PWCTYPE: [AtomicU16; 256] = [const { AtomicU16::new(0) }; 256];
 /// `iswctype` (D889).
 #[unsafe(no_mangle)]
 pub extern "C" fn __pwctype_func() -> GuestPtr<u16> {
-    GuestPtr::new(PWCTYPE[0].as_ptr() as u64)
+    ptr::start_of(&PWCTYPE).cast()
 }
 
 twin! {
@@ -972,5 +973,5 @@ pub extern "C" fn __sys_errlist() -> GuestPtr<GuestPtr<u8>> {
 /// `int *__sys_nerr(void)`: the number of entries of `_sys_errlist`.
 #[unsafe(no_mangle)]
 pub extern "C" fn __sys_nerr() -> GuestPtr<i32> {
-    GuestPtr::new(NERR.as_ptr() as u64)
+    variable(&NERR)
 }

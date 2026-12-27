@@ -3,10 +3,11 @@ use crate::errno::{self, Ptd};
 use crate::imports::{RtlInitializeCriticalSection, RtlLeaveCriticalSection};
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use crt::abi::{Lconv, LocaleObject, MbState};
-use crt::locale::{LconvGeneration, Locale, Name, Spellings, State};
+use crt::locale::{Name, Spellings, State, WindowsName};
 use crt::secure::{EILSEQ, EINVAL, Pending, Step, utf8_step};
 // The cores this DLL shares with msvcrt.dll (D1322).
 use crt_text::block::Block;
+use crt_text::conventions::Conventions;
 use crt_text::invalid;
 pub(crate) use crt_text::locale::*;
 use crt_text::lock;
@@ -17,7 +18,6 @@ use guest_common::ptr::{self, GuestPtr};
 use guest_common::sync::CriticalSectionStorage;
 
 static GLOBAL: AtomicU32 = AtomicU32::new(0);
-static GENERATION: LconvGeneration = LconvGeneration::initial();
 
 /// The OS CRT state's global locale (D888, D889): its own copy, "C" at
 /// start (r1 `locale-os-initial`), changed only by `_o_setlocale`. The OS
@@ -25,7 +25,6 @@ static GENERATION: LconvGeneration = LconvGeneration::initial();
 /// `threadlocale-*`): under it, `_o_setlocale` changes the thread's OS
 /// locale only.
 static OS_GLOBAL: AtomicU32 = AtomicU32::new(0);
-static OS_GENERATION: LconvGeneration = LconvGeneration::initial();
 
 /// The application's locale: the thread's under `_configthreadlocale`'s
 /// per-thread mode, else the global one.
@@ -77,9 +76,6 @@ fn configure_in(st: errno::State, kind: i32) -> i32 {
         2 | -1 => slot.write(2),
         _ => return invalid::fail_in(st, -1),
     }
-    if kind != 0 && (if kind == 1 { 1 } else { 2 }) != old {
-        refresh_lconv_in(st, generation_of(st).current());
-    }
     old
 }
 
@@ -91,6 +87,9 @@ static LOCALE_LOCK: CriticalSectionStorage = CriticalSectionStorage::new();
 /// Called from `DLL_PROCESS_ATTACH`.
 pub fn init() {
     RtlInitializeCriticalSection(LOCALE_LOCK.ptr());
+    for conventions in &CONVENTIONS {
+        conventions.build(false);
+    }
 }
 
 /// `void _lock_locales(void)`: hold the global locale's lock.
@@ -146,18 +145,12 @@ fn set(st: errno::State, category: i32, name: &[u8]) -> GuestPtr<u8> {
     let old = state_in(st);
     let Some(new) = old.set_ucrt(category, name, &SPELLINGS) else { return GuestPtr::null() };
     let (mode, own) = thread_slots(st);
-    let numbers = matches!(category, 0 | 3 | 4);
     if mode.read() == 1 {
         own.write(new.0);
     } else {
         global_of(st).store(new.0, Ordering::Release);
-        if numbers && new != old {
-            generation_of(st).bump();
-        }
     }
-    if numbers {
-        refresh_lconv_in(st, generation_of(st).current());
-    }
+    CONVENTIONS[st.index()].changed(old, new, UNSIGNED_CHAR.load(Ordering::Acquire));
     query(st, category)
 }
 
@@ -179,13 +172,6 @@ fn query(st: errno::State, category: i32) -> GuestPtr<u8> {
     buf.cast()
 }
 
-fn generation_of(st: errno::State) -> &'static LconvGeneration {
-    if st == errno::State::Os { &OS_GENERATION } else { &GENERATION }
-}
-
-/// `L"en-US"`: the Windows name of the locales with a long name
-/// (`English_United States.1252` and `.utf8`).
-static EN_US: [u16; 6] = [b'e' as u16, b'n' as u16, b'-' as u16, b'U' as u16, b'S' as u16, 0];
 /// `___lc_locale_name_func`'s arrays, by category (`LC_ALL` first): the
 /// application's and the OS state's (D889).
 static LOCALE_NAMES: [[Atomic<GuestPtr<u16>>; 6]; 2] = [const { [const { Atomic::zero() }; 6] }; 2];
@@ -193,8 +179,8 @@ static LOCALE_NAMES: [[Atomic<GuestPtr<u16>>; 6]; 2] = [const { [const { Atomic:
 twin! {
     /// `wchar_t **___lc_locale_name_func(void)`: the current locale's Windows
     /// name per category, NULL for a category in the "C" locale (UCRT's
-    /// `locale_name` array): `en-us` of `en-us.utf8`, as `setlocale` was given it (native
-    /// run C13; not of `english`, whose name is `en` there). Partial: one array per
+    /// `locale_name` array): `en-us` of `en-us.utf8`, as `setlocale` was given it, and
+    /// `en` of `english` (native runs C13 and C14). Partial: one array per
     /// process and state, rewritten from the calling thread's locale at each call.
     ___lc_locale_name_func, _o____lc_locale_name_func => locale_name_in() -> GuestPtr<GuestPtr<u16>>
 }
@@ -205,9 +191,9 @@ fn locale_name_in(st: errno::State) -> GuestPtr<GuestPtr<u16>> {
     for (category, slot) in names.iter().enumerate().skip(1) {
         let category = category as i32;
         let name = match s.windows_name(category, &SPELLINGS) {
-            _ if s.get(category) == Locale::C => GuestPtr::null(),
-            Some(kept) => ptr::start_of(kept).cast(),
-            None => ptr::start_of(&EN_US),
+            Some(WindowsName::Known(name)) => ptr::start_of(name),
+            Some(WindowsName::Kept(name)) => ptr::start_of(name).cast(),
+            None => GuestPtr::null(),
         };
         slot.store(name);
     }
@@ -215,33 +201,17 @@ fn locale_name_in(st: errno::State) -> GuestPtr<GuestPtr<u16>> {
 }
 
 twin! {
-    /// `struct lconv *localeconv(void)`: the thread's object, rebuilt when
-    /// its state's locale changed; the OS state has its own (D889).
+    /// `struct lconv *localeconv(void)`: the conventions of the thread's locale; the
+    /// OS state has its own (D889).
     localeconv, _o_localeconv => localeconv_in() -> GuestPtr<Lconv>
 }
 
 fn localeconv_in(st: errno::State) -> GuestPtr<Lconv> {
-    let (lconv, recorded) = lconv_slots(st);
-    if let Some(generation) = generation_of(st).refresh_generation(recorded.read()) {
-        refresh_lconv_in(st, generation);
-    }
-    lconv
+    CONVENTIONS[st.index()].of(state_in(st))
 }
 
-/// State `st`'s `lconv` in this thread's block, and its generation.
-fn lconv_slots(st: errno::State) -> (GuestPtr<Lconv>, GuestPtr<u32>) {
-    let ptd = errno::ptd();
-    match st {
-        errno::State::App => (field!(ptd, Ptd.lconv), field!(ptd, Ptd.lconv_generation)),
-        errno::State::Os => (field!(ptd, Ptd.os_lconv), field!(ptd, Ptd.os_lconv_generation)),
-    }
-}
-
-fn refresh_lconv_in(st: errno::State, generation: u32) {
-    let (lconv, recorded) = lconv_slots(st);
-    crt_text::locale::fill_lconv(lconv, state_in(st), UNSIGNED_CHAR.load(Ordering::Acquire));
-    recorded.write(generation);
-}
+/// The conventions of the two CRT states ([`errno::State::index`]).
+static CONVENTIONS: [Conventions; 2] = [const { Conventions::new() }; 2];
 
 /// Set by `__initialize_lconv_for_unsigned_char`: the "C" locale's lconv
 /// char fields are `UCHAR_MAX`, not `CHAR_MAX` (D903). One flag for the
@@ -251,17 +221,13 @@ static UNSIGNED_CHAR: AtomicBool = AtomicBool::new(false);
 /// `int __initialize_lconv_for_unsigned_char(void)` (D903): the startup
 /// of an MSVC `/J` (unsigned `char`) program calls it. The "C" locale's
 /// eight lconv char fields become 255, from now on in every thread and in
-/// both CRT states; a non-"C" `LC_MONETARY` keeps its own values. This
-/// thread's objects are rebuilt at once, so a pointer `localeconv` already
-/// returned shows the change; other threads' at their next `localeconv`.
-/// Always 0. No `_o_` twin exists.
+/// both CRT states; a non-"C" `LC_MONETARY` keeps its own values. A pointer
+/// `localeconv` already returned shows the change. Always 0. No `_o_` twin exists.
 #[unsafe(no_mangle)]
 pub extern "C" fn __initialize_lconv_for_unsigned_char() -> i32 {
     UNSIGNED_CHAR.store(true, Ordering::Release);
-    for st in [errno::State::App, errno::State::Os] {
-        let generation = generation_of(st);
-        generation.bump();
-        refresh_lconv_in(st, generation.current());
+    for conventions in &CONVENTIONS {
+        conventions.build(true);
     }
     0
 }
