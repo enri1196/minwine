@@ -1191,6 +1191,117 @@ static void lookups(void) {
     }
 }
 
+// ---------------------------------------------------------------- what run B7 left open
+
+static void last(void) {
+    struct sockaddr_in a;
+    SOCKET c, s, gone, u = datagram(&a), v = datagram(&a);
+    HANDLE e = new_event();
+    char buf[16];
+    pair(&c, &s);
+    gone = socket(AF_INET, SOCK_DGRAM, 0);
+    closesocket(gone);
+    // WSAPoll and select of a socket that is none, alone and beside others.
+    for (int i = 0; i < 6; i++) {
+        static const char *const WITH[] = {"alone", "beside an idle one", "beside a ready one", "beside a skipped one", "twice",
+                                            "beside a ready one, before it"};
+        WSAPOLLFD p[2] = {{gone, POLLRDNORM, 0x55}, {gone, POLLRDNORM, 0x55}};
+        if (i == 1)
+            p[1].fd = s;
+        if (i == 2)
+            p[1].fd = s, p[1].events = POLLWRNORM;
+        if (i == 3)
+            p[1].fd = INVALID_SOCKET;
+        if (i == 5)
+            p[1] = p[0], p[0].fd = s, p[0].events = POLLWRNORM;
+        WSASetLastError(0);
+        int r = WSAPoll(p, i ? 2 : 1, 0);
+        SAY("last: WSAPoll of a closed socket %s: %d, error %d, revents 0x%X 0x%X", WITH[i], r, WSAGetLastError(), p[0].revents,
+            p[1].revents);
+    }
+    WSAPOLLFD none[2] = {{INVALID_SOCKET, POLLRDNORM, 0x55}, {INVALID_SOCKET, POLLRDNORM, 0x55}};
+    WSASetLastError(0);
+    int r = WSAPoll(none, 2, 0);
+    SAY("last: WSAPoll of skipped entries only: %d, error %d, revents 0x%X", r, WSAGetLastError(), none[0].revents);
+
+    // MSG_PARTIAL of a datagram, by every call.
+    for (int connected = 0; connected < 2; connected++) {
+        const char *how = connected ? "connected" : "not connected";
+        if (connected)
+            connect(u, (struct sockaddr *)&a, sizeof a);
+        limit(v, 100);
+        for (int i = 0; i < 6; i++) {
+            static const char *const CALL[] = {"send", "sendto without an address", "sendto", "WSASend", "WSASendTo", "WSASendTo without an address"};
+            WSABUF b = {3, "abc"};
+            DWORD n = 0;
+            struct sockaddr *to = (struct sockaddr *)&a;
+            int ok = 0;
+            WSASetLastError(0);
+            switch (i) {
+            case 0: ok = send(u, "abc", 3, MSG_PARTIAL) == 3; break;
+            case 1: ok = sendto(u, "abc", 3, MSG_PARTIAL, NULL, 0) == 3; break;
+            case 2: ok = sendto(u, "abc", 3, MSG_PARTIAL, to, sizeof a) == 3; break;
+            case 3: ok = !WSASend(u, &b, 1, &n, MSG_PARTIAL, NULL, NULL); break;
+            case 4: ok = !WSASendTo(u, &b, 1, &n, MSG_PARTIAL, to, sizeof a, NULL, NULL); break;
+            case 5: ok = !WSASendTo(u, &b, 1, &n, MSG_PARTIAL, NULL, 0, NULL, NULL); break;
+            }
+            int error = WSAGetLastError(), got = 0, k;
+            while ((k = recv(v, buf, sizeof buf, 0)) > 0)
+                got += k;
+            SAY("last: %s of a datagram with MSG_PARTIAL, %s: %s, error %d, %d bytes come", CALL[i], how, ok ? "ok" : "refused", error, got);
+        }
+        for (int f = 1; f <= 0x8000; f <<= 1) {
+            WSASetLastError(0);
+            int k = send(u, "abc", 3, f), error = WSAGetLastError();
+            while (recv(v, buf, sizeof buf, 0) > 0)
+                ;
+            SAY("last: send of a datagram, %s, flag 0x%X: %d, error %d", how, f, k, error);
+        }
+    }
+
+    // WSAEventSelect without an event.
+    TRY("last: WSAEventSelect with a NULL event", == 0, WSAEventSelect(s, NULL, FD_READ));
+    TRY("last: WSAEventSelect with a NULL event and no events", == 0, WSAEventSelect(s, NULL, 0));
+    TRY("last: WSAEventSelect with an event and no events", == 0, WSAEventSelect(s, e, 0));
+    TRY("last: WSAEventSelect with a bad event and no events", == 0, WSAEventSelect(s, (HANDLE)(ULONG_PTR)0x7FF0, 0));
+    TRY("last: WSAEventSelect with a mutex", == 0, WSAEventSelect(s, CreateMutexW(NULL, 0, NULL), FD_READ));
+    TRY("last: WSAEventSelect of a closed socket", == 0, WSAEventSelect(gone, e, FD_READ));
+
+    // No room for an address, and nothing to receive.
+    nonblocking(v, 1);
+    struct sockaddr_in from;
+    int len = 4;
+    TRY("last: recvfrom, short length, nothing there", >= 0, recvfrom(v, buf, 4, 0, (struct sockaddr *)&from, &len));
+    WSABUF b = {4, buf};
+    DWORD n, f = 0;
+    TRY("last: WSARecvFrom, short length, nothing there", == 0, WSARecvFrom(v, &b, 1, &n, &f, (struct sockaddr *)&from, &len, NULL, NULL));
+    SOCKET l = listener(&a);
+    nonblocking(l, 1);
+    TRY("last: accept, short length, nothing there", != INVALID_SOCKET, accept(l, (struct sockaddr *)&from, &len));
+    len = 4;
+    TRY("last: getsockname, short length", == 0, getsockname(l, (struct sockaddr *)&from, &len));
+    SAY("last: its length %d", len);
+
+    // Names that are none, on a stream and on a datagram socket.
+    static const struct {
+        int level, name;
+    } NAMES[] = {{SOL_SOCKET, 0x7777}, {SOL_SOCKET, 0}, {SOL_SOCKET, 0x1234}, {99, 1}, {0x1234, 1}, {IPPROTO_IP, 77}, {IPPROTO_IPV6, 99},
+                 {IPPROTO_TCP, 99}, {IPPROTO_UDP, 99}, {IPPROTO_ICMP, 1}, {SOL_SOCKET, SO_ERROR}, {SOL_SOCKET, SO_ACCEPTCONN}};
+    for (size_t i = 0; i < sizeof NAMES / sizeof *NAMES; i++) {
+        for (int stream = 0; stream < 2; stream++) {
+            SOCKET of = stream ? c : u;
+            int value = 1, room = 4;
+            WSASetLastError(0);
+            int g = getsockopt(of, NAMES[i].level, NAMES[i].name, (char *)&value, &room), ge = g ? WSAGetLastError() : 0;
+            value = 1;
+            WSASetLastError(0);
+            int w = setsockopt(of, NAMES[i].level, NAMES[i].name, (char *)&value, 4), we = w ? WSAGetLastError() : 0;
+            SAY("last: option 0x%X 0x%X of a %s socket: get %d, length %d; set %d", NAMES[i].level, NAMES[i].name,
+                stream ? "stream" : "datagram", ge, room, we);
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     static const struct {
         const char *name;
@@ -1215,7 +1326,7 @@ int main(int argc, char **argv) {
                  {"datagrams", datagrams},
                  {"more-options", more_options},
                  {"messages", messages},
-                 {"lookups", lookups}};
+                 {"lookups", lookups}, {"last", last}};
     if (argc > 3)
         return cleans(atoi(argv[2]), atoi(argv[3]));
     nowhere = VirtualAlloc(NULL, 4096, MEM_RESERVE, PAGE_NOACCESS);
