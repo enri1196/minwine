@@ -105,9 +105,7 @@ pub mod store {
     use crate::imports::LocalBlock;
     use crate::ptr::{GuestPtr, GuestSlice};
     use crate::store::{self as new, Text};
-    pub use crate::store::{
-        Bytes, Pack, Part, REG_BINARY, REG_EXPAND_SZ, REG_MULTI_SZ, REG_SZ, Units, hashed, new_bytes, new_units,
-    };
+    pub use crate::store::{Bytes, Pack, Part, REG_BINARY, REG_SZ, Units, hashed, new_bytes, new_units};
 
     pub const HKCU: HKey = HKey::CURRENT_USER;
     pub const HKLM: HKey = HKey::LOCAL_MACHINE;
@@ -134,17 +132,11 @@ pub mod store {
     pub fn text(p: u64, ansi: bool, max: usize, long: u32) -> Result<Option<Units>, u32> {
         Text::of(GuestPtr::<u8>::new(p), ansi).copy(max, Win32(long)).map_err(|e| e.0)
     }
-    pub fn list(p: u64, ansi: bool, long: u32) -> Result<Option<Units>, u32> {
-        Text::of(GuestPtr::<u8>::new(p), ansi).list(Win32(long)).map_err(|e| e.0)
-    }
     pub fn bytes(p: u64, n: usize) -> Result<Bytes, u32> {
         new::bytes(GuestSlice::new(GuestPtr::new(p), n)).map_err(|e| e.0)
     }
     pub fn delete_tree(root: HKey, path: &[Part]) -> Result<(), u32> {
         new::delete_tree(root, path).map_err(|e| e.0)
-    }
-    pub fn answer(pack: &Pack, buf: u64, size: u32, needed: u64) -> Result<(), u32> {
-        pack.answer(GuestPtr::new(buf), size, GuestPtr::new(needed)).map_err(|e| e.0)
     }
     pub fn give(pack: &Pack) -> Result<LocalBlock, u32> {
         pack.give().map_err(|e| e.0)
@@ -163,16 +155,13 @@ pub mod store {
             new::Key::create_volatile(root, path).map(Key).map_err(|e| e.0)
         }
         pub fn dword(&self, name: &str) -> Option<u32> {
-            self.0.dword(name)
+            self.0.dword(name).ok().flatten()
         }
         pub fn string(&self, name: &str) -> Option<Units> {
-            self.0.string(name)
-        }
-        pub fn strings(&self, name: &str) -> Option<Units> {
-            self.0.strings(name)
+            self.0.string(name).ok().flatten()
         }
         pub fn binary(&self, name: &str) -> Option<Bytes> {
-            self.0.binary(name)
+            self.0.binary(name).ok().flatten()
         }
         pub fn set(&self, name: &str, ty: u32, data: &[u8]) -> Result<(), u32> {
             self.0.set(name, ty, data).map_err(|e| e.0)
@@ -182,9 +171,6 @@ pub mod store {
         }
         pub fn set_text(&self, name: &str, ty: u32, s: &[u16]) -> Result<(), u32> {
             self.0.set_text(name, ty, s).map_err(|e| e.0)
-        }
-        pub fn remove(&self, name: &str) -> Result<(), u32> {
-            self.0.remove(name).map_err(|e| e.0)
         }
         pub fn child(&self, i: u32) -> Option<Units> {
             self.0.child(i).ok()
@@ -237,7 +223,8 @@ pub mod objsec {
             self.typed().query(info).map_err(|e| e.0)
         }
         pub fn change(&self, info: u32, sd: u64) -> Result<(), u32> {
-            self.typed().change(info, GuestPtr::new(sd)).map_err(|e| e.0)
+            let sd = crate::descriptor::SdCopy::read(GuestPtr::new(sd)).map_err(|e| e.0)?;
+            self.typed().change(info, &sd).map_err(|e| e.0)
         }
     }
 }

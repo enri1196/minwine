@@ -35,10 +35,8 @@ pub fn need<T>(p: GuestPtr<T>) -> Result<(), Win32> {
 
 /// The type's default provider's name, when one was set (`CryptSetProvider`)
 /// and the type is one minwine has.
-fn default_name(ptype: u32) -> Option<Units> {
-    matches!(ptype, capi::PROV_RSA_FULL | capi::PROV_RSA_AES)
-        .then(|| keyset::default(ptype, false).or_else(|| keyset::default(ptype, true)))
-        .flatten()
+fn default_name(ptype: u32) -> Result<Option<Units>, Win32> {
+    if matches!(ptype, capi::PROV_RSA_FULL | capi::PROV_RSA_AES) { keyset::default(ptype, true) } else { Ok(None) }
 }
 
 fn acquire(
@@ -51,7 +49,7 @@ fn acquire(
     if flags & capi::CRYPT_DELETEKEYSET == 0 {
         need(out)?;
     }
-    let set = if provider.is_null() { default_name(ptype) } else { None };
+    let set = if provider.is_null() { default_name(ptype)? } else { None };
     let mut read = |i: usize| match &set {
         Some(s) => s.get(i).copied().unwrap_or(0),
         None => provider.add(i).read(),
@@ -630,8 +628,7 @@ fn default_provider(ptype: u32, reserved: GuestPtr<u32>, flags: u32, name: Buffe
         return Err(error::NTE_BAD_PROV_TYPE);
     }
     // The user's, else the computer's, else the one Windows ships with.
-    let set = if machine { None } else { keyset::default(ptype, false) };
-    if let Some(set) = set.or_else(|| keyset::default(ptype, true)) {
+    if let Some(set) = keyset::default(ptype, !machine)? {
         return name.give(set.iter().copied());
     }
     if !matches!(ptype, capi::PROV_RSA_FULL | capi::PROV_RSA_AES) {

@@ -282,10 +282,16 @@ fn defaults<R>(ptype: u32, machine: bool, f: impl FnOnce(HKey, &[Part]) -> R) ->
     f(root, &[Part::Text(base), Part::Units(&digits)])
 }
 
-/// The default provider's name set for a type (units, no NUL), if any.
-pub fn default(ptype: u32, machine: bool) -> Option<Units> {
-    let key = defaults(ptype, machine, |root, path| Key::open(root, path, false)).ok()?;
-    key.text("Name", &[REG_SZ]).filter(|n| !n.is_empty() && n.len() < MAX_NAME)
+/// The default provider's name set for a type (units, no NUL), if any: the
+/// computer's, or with `user` the user's before it.
+pub fn default(ptype: u32, user: bool) -> Result<Option<Units>, Win32> {
+    let set = |machine| match defaults(ptype, machine, |root, path| Key::open(root, path, false)) {
+        Ok(key) => Ok(key.text("Name", &[REG_SZ])?.filter(|n| !n.is_empty() && n.len() < MAX_NAME)),
+        Err(Win32::NOT_ENOUGH_MEMORY) => Err(Win32::NOT_ENOUGH_MEMORY),
+        Err(_) => Ok(None),
+    };
+    let own = if user { set(false)? } else { None };
+    if own.is_some() { Ok(own) } else { set(true) }
 }
 
 /// Set (`Some`) or delete a type's default provider.

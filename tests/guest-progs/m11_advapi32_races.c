@@ -31,6 +31,9 @@ static void check(int ok, const char *what) {
     failures += !ok;
 }
 
+/// What a check that failed has found.
+#define SAY(ok, ...) ((ok) ? (void)0 : (void)(printf("  "), printf(__VA_ARGS__), printf("\n")))
+
 /// Two pages: the second is without access until its fault, which `act`
 /// answers. It may take the access of the first one then.
 static BYTE *pages, *page;
@@ -87,10 +90,6 @@ static int beside(void (*g)(void), int (*f)(void), DWORD ms) {
     return wrong;
 }
 
-/// Whether `quick`, which needs no memory, ends while the heap is locked and
-/// another thread is in `slow`: true unless `slow` waits for the heap with a
-/// lock that `quick` takes. A `slow` that needs no memory just ends. A program
-/// that holds its heap may call the DLL.
 static HANDLE go[2];
 static void (*work[2])(void);
 
@@ -100,23 +99,37 @@ static DWORD WINAPI worker(void *i) {
     return 0;
 }
 
-static BOOL apart(void (*slow)(void), void (*quick)(void)) {
-    HANDLE t[2];
-    work[0] = slow, work[1] = quick;
-    for (INT_PTR i = 0; i < 2; i++) {
-        go[i] = CreateEventA(NULL, FALSE, FALSE, NULL);
-        t[i] = CreateThread(NULL, 0, worker, (void *)i, 0, NULL);
-    }
-    Sleep(50);
+/// A thread that has locked the heap calls `quick` while another is in `slow`.
+/// When `slow` waits for the heap with a lock that `quick` takes, both wait for
+/// ever: the check fails and the process ends.
+static DWORD WINAPI owner(void *unused) {
+    (void)unused;
     HeapLock(GetProcessHeap());
     SetEvent(go[0]);
-    WaitForSingleObject(t[0], 200);
-    SetEvent(go[1]);
-    BOOL ended = WaitForSingleObject(t[1], 1000) == WAIT_OBJECT_0;
+    Sleep(200);
+    work[1]();
     HeapUnlock(GetProcessHeap());
-    WaitForMultipleObjects(2, t, TRUE, INFINITE);
-    for (int i = 0; i < 2; i++) CloseHandle(t[i]), CloseHandle(go[i]);
-    return ended;
+    return 0;
+}
+
+static void apart(BOOL ok, void (*slow)(void), void (*quick)(void), const char *what) {
+    HANDLE t[2];
+    char line[80];
+    snprintf(line, sizeof line, "check %s no\n", what);
+    work[0] = slow, work[1] = quick;
+    go[0] = CreateEventA(NULL, FALSE, FALSE, NULL);
+    t[0] = CreateThread(NULL, 0, worker, NULL, 0, NULL);
+    Sleep(50);
+    t[1] = CreateThread(NULL, 0, owner, NULL, 0, NULL);
+    if (WaitForMultipleObjects(2, t, TRUE, 5000) == WAIT_TIMEOUT) {
+        // Without the heap, which is locked for good.
+        DWORD n;
+        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), line, strlen(line), &n, NULL);
+        TerminateProcess(GetCurrentProcess(), 1);
+    }
+    for (int i = 0; i < 2; i++) CloseHandle(t[i]);
+    CloseHandle(go[0]);
+    check(ok, what);
 }
 
 /// Runs `call` on another thread and `change` while that waits in its first
@@ -160,7 +173,7 @@ static void set_value(BOOL wide) {
     LSTATUS r = wide ? RegSetValueW(k, (WCHAR *)page, REG_SZ, value, 0) : RegSetValueA(k, (char *)page, REG_SZ, value_a, 0);
     act = NULL;
     HKEY v;
-    BYTE data[256];
+    BYTE data[256] = {0};
     DWORD type = 0, size = sizeof data;
     int whole = 0;
     if (r == ERROR_SUCCESS && RegOpenKeyExA(k, "value", 0, KEY_READ, &v) == ERROR_SUCCESS) {
@@ -169,6 +182,7 @@ static void set_value(BOOL wide) {
         whole = whole && (!wcscmp((WCHAR *)data, L"short") || !wcscmp((WCHAR *)data, value));
         RegCloseKey(v);
     }
+    SAY(whole, "faults %d result %ld type %lu size %lu text %.*ls", faults, r, type, size, (int)(size / 2), (WCHAR *)data);
     check(faults == 1 && whole, wide ? "registry.set-value.wide" : "registry.set-value.ansi");
     RegCloseKey(k);
     RegDeleteTreeA(HKEY_CURRENT_USER, "Software\\minwine-test");
@@ -188,7 +202,8 @@ static HKEY stored;
 static BYTE pairs[2][8192];
 static DWORD pair_size[2];
 
-/// Makes a pair of `bits` and keeps what minwine stores for it (D1309).
+/// Makes a pair of `bits` and keeps what minwine stores for it (D1309). Windows
+/// has its containers elsewhere: there `stored` is NULL.
 static void new_pair(DWORD bits, int i) {
     HCRYPTKEY k;
     if (CryptGenKey(writer, AT_SIGNATURE, bits << 16 | CRYPT_EXPORTABLE, &k)) CryptDestroyKey(k);
@@ -197,10 +212,14 @@ static void new_pair(DWORD bits, int i) {
 }
 
 /// What another process's CryptGenKey does in the end, without the time that
-/// it takes to make a key.
+/// it takes to make a key where it can be done.
 static void replace_pair(void) {
     static int i;
     i = !i;
+    if (!stored) {
+        new_pair(i ? 1024 : 512, i);
+        return;
+    }
     RegSetValueExA(stored, "Signature", 0, REG_BINARY, pairs[i], pair_size[i]);
 }
 
@@ -244,8 +263,9 @@ static void key_tests(void) {
     ok = ok && CryptGenKey(verify, AT_SIGNATURE, 512 << 16 | CRYPT_EXPORTABLE, &rsa);
     CryptAcquireContextA(&reader, CONTAINER, NULL, PROV_RSA_FULL, CRYPT_DELETEKEYSET);
     ok = ok && CryptAcquireContextA(&reader, CONTAINER, NULL, PROV_RSA_FULL, CRYPT_NEWKEYSET);
-    check(ok && apart(export_public, key_length), "key.no-memory-under-lock");
-    check(ok && apart(container_name, no_exchange_pair), "container.no-memory-under-lock");
+    SAY(ok, "no key: error %#lx", GetLastError());
+    apart(ok, export_public, key_length, "key.no-memory-under-lock");
+    apart(ok, container_name, no_exchange_pair, "container.no-memory-under-lock");
     CryptDestroyKey(rsa);
     CryptReleaseContext(verify, 0);
     CryptReleaseContext(reader, 0);
@@ -256,11 +276,12 @@ static void container_tests(void) {
     CryptAcquireContextA(&writer, CONTAINER, NULL, PROV_RSA_FULL, CRYPT_DELETEKEYSET);
     BOOL ok = CryptAcquireContextA(&writer, CONTAINER, NULL, PROV_RSA_FULL, CRYPT_NEWKEYSET);
     ok = ok && CryptAcquireContextA(&reader, CONTAINER, NULL, PROV_RSA_FULL, 0);
-    ok = ok && !RegOpenKeyExA(HKEY_CURRENT_USER, "Software\\Microsoft\\Cryptography\\UserKeys\\" CONTAINER, 0,
-                              KEY_ALL_ACCESS | KEY_WOW64_64KEY, &stored);
+    stored = NULL;
+    RegOpenKeyExA(HKEY_CURRENT_USER, "Software\\Microsoft\\Cryptography\\UserKeys\\" CONTAINER, 0,
+                  KEY_ALL_ACCESS | KEY_WOW64_64KEY, &stored);
     new_pair(512, 0);
     new_pair(1024, 1);
-    check(ok && pair_size[0] < pair_size[1] && !no_pair(), "container.pair");
+    check(ok && (!stored || pair_size[0] < pair_size[1]) && !no_pair(), "container.pair");
     // The pair is replaced by a longer one while it is read.
     check(ok && beside(replace_pair, no_pair, 5000) == 0, "container.replaced-pair");
     RegCloseKey(stored);
@@ -349,7 +370,9 @@ static void set_entries(void) {
     arm(longer_acl);
     DWORD r = SetEntriesInAclA(1, &e, old_acl, &made);
     act = NULL;
-    check(faults == 1 && r == ERROR_SUCCESS && IsValidAcl(made) && made->AclSize <= LocalSize(made), "acl.set-entries");
+    BOOL ok = r == ERROR_SUCCESS && IsValidAcl(made) && made->AclSize <= LocalSize(made);
+    SAY(ok, "faults %d result %lu size %d of %d", faults, r, made ? made->AclSize : -1, made ? (int)LocalSize(made) : -1);
+    check(faults == 1 && ok, "acl.set-entries");
     LocalFree(made);
 }
 
@@ -363,9 +386,10 @@ static void build_sd(void) {
     arm(longer_acl);
     DWORD r = BuildSecurityDescriptorA(NULL, NULL, 0, NULL, 0, NULL, &old, &size, &made);
     act = NULL;
-    check(faults == 1 && r == ERROR_SUCCESS && IsValidSecurityDescriptor(made) && size <= LocalSize(made) &&
-              GetSecurityDescriptorLength(made) <= size,
-          "sd.build");
+    BOOL ok = r == ERROR_SUCCESS && IsValidSecurityDescriptor(made) && size <= LocalSize(made) &&
+              GetSecurityDescriptorLength(made) <= size;
+    SAY(ok, "faults %d result %lu size %lu of %d", faults, r, size, made ? (int)LocalSize(made) : -1);
+    check(faults == 1 && ok, "sd.build");
     LocalFree(made);
 }
 
@@ -471,8 +495,9 @@ static void trustee_sid(void) {
     DWORD r = SetEntriesInAclA(1, &e, NULL, &made);
     act = NULL;
     VirtualProtect(pages, 4096, PAGE_READWRITE, &old);
-    BOOL ok = r == ERROR_SUCCESS && GetAce(made, 0, (void **)&a);
-    check(ok && GetLengthSid(&a->SidStart) <= a->Header.AceSize - 8u, "sid.trustee");
+    BOOL ok = r == ERROR_SUCCESS && GetAce(made, 0, (void **)&a) && GetLengthSid(&a->SidStart) <= a->Header.AceSize - 8u;
+    SAY(ok, "faults %d result %lu entry %s", faults, r, a ? "there" : "not there");
+    check(ok, "sid.trustee");
     LocalFree(made);
 }
 
@@ -706,27 +731,72 @@ static DWORD WINAPI make_other(void *unused) {
 
 static void notify_closed(void) {
     SERVICE_NOTIFYA *n = (SERVICE_NOTIFYA *)page;
-    BYTE before[sizeof *n];
     ZeroMemory(n, sizeof *n);
     n->dwVersion = SERVICE_NOTIFY_STATUS_CHANGE, n->pfnNotifyCallback = told;
     n->dwNotificationStatus = 0x5A5A5A5A;
-    memcpy(before, n, sizeof before);
     asking = GetCurrentThreadId();
     do_close = CreateEventA(NULL, FALSE, FALSE, NULL), is_closed = CreateEventA(NULL, FALSE, FALSE, NULL);
+    BYTE after[sizeof *n];
     watching = OpenSCManagerA(NULL, NULL, SC_MANAGER_ALL_ACCESS);
     DWORD r = NotifyServiceStatusChangeA(watching, SERVICE_NOTIFY_CREATED, n);
     arm(close_meanwhile);
     HANDLE t = CreateThread(NULL, 0, make_other, NULL, 0, NULL);
     WaitForSingleObject(do_close, INFINITE);
     BOOL closed = CloseServiceHandle(watching);
-    SetEvent(is_closed);
-    WaitForSingleObject(t, INFINITE);
-    act = NULL;
     DWORD old;
     VirtualProtect(page, 4096, PAGE_READWRITE, &old);
-    check(r == ERROR_SUCCESS && closed && !memcmp(before, n, sizeof before), "service.notify-closed");
+    memcpy(after, n, sizeof after);
+    SetEvent(is_closed);
+    WaitForSingleObject(t, INFINITE);
+    Sleep(200);
+    act = NULL;
+    SAY(closed, "result %lu closed %d", r, closed);
+    check(r == ERROR_SUCCESS && closed && !memcmp(after, n, sizeof after), "service.notify-closed");
     SleepEx(0, TRUE);
     CloseHandle(t), CloseHandle(do_close), CloseHandle(is_closed);
+}
+
+/// What Windows answered when it was asked (native run 52144912557).
+static int calls[2];
+
+static VOID CALLBACK first_told(void *p) {
+    (void)p, calls[0]++;
+}
+
+static VOID CALLBACK then_told(void *p) {
+    (void)p, calls[1]++;
+}
+
+static SERVICE_NOTIFYA asks(void) {
+    calls[0] = calls[1] = 0;
+    return (SERVICE_NOTIFYA){.dwVersion = SERVICE_NOTIFY_STATUS_CHANGE, .pfnNotifyCallback = first_told, .dwNotificationStatus = 77};
+}
+
+static void as_windows(void) {
+    SERVICE_NOTIFYA n = asks(), m = asks();
+    SERVICE_STATUS st = {0}, st2 = {0};
+    SC_HANDLE h = OpenServiceA(manager, "m11_race_zzz", SERVICE_ALL_ACCESS);
+    DWORD r = NotifyServiceStatusChangeA(h, SERVICE_NOTIFY_STOPPED, &n);
+    n.pfnNotifyCallback = then_told;
+    SleepEx(500, TRUE);
+    check(!r && !calls[0] && calls[1] == 1 && !n.dwNotificationStatus, "service.callback-of-the-buffer");
+    r = NotifyServiceStatusChangeA(h, SERVICE_NOTIFY_RUNNING, &n);
+    check(!r && !NotifyServiceStatusChangeA(h, SERVICE_NOTIFY_PAUSED, &m), "service.two-requests");
+    CloseServiceHandle(h);
+    h = OpenServiceA(manager, "m11_race_zzz", SERVICE_ALL_ACCESS);
+    n = asks();
+    r = NotifyServiceStatusChangeA(h, SERVICE_NOTIFY_STOPPED, &n);
+    Sleep(500);
+    CloseServiceHandle(h);
+    SleepEx(500, TRUE);
+    check(!r && !calls[0], "service.closed-before-the-call");
+    h = OpenServiceA(manager, "m11_race_zzz", SERVICE_ALL_ACCESS);
+    BOOL ok = ChangeServiceConfigA(h, SERVICE_WIN32_SHARE_PROCESS, SERVICE_NO_CHANGE, SERVICE_NO_CHANGE, NULL, NULL, NULL, NULL,
+                                   NULL, NULL, NULL);
+    QueryServiceStatus(h, &st), QueryServiceStatus(fixed, &st2);
+    check(ok && st.dwServiceType == SERVICE_WIN32_SHARE_PROCESS && st2.dwServiceType == SERVICE_WIN32_SHARE_PROCESS, "service.type");
+    CloseServiceHandle(h);
+    check(!OpenServiceA(manager, NULL, SERVICE_QUERY_STATUS) && GetLastError() == ERROR_INVALID_ADDRESS, "service.no-name");
 }
 
 /// A process has one try: of two at once, one is told so.
@@ -755,14 +825,22 @@ static void one_try(void) {
 static void service_tests(void) {
     manager = OpenSCManagerA(NULL, NULL, SC_MANAGER_ALL_ACCESS);
     fixed = make_service("m11_race_zzz", NULL, NULL);
-    check(apart(query_status, close_none), "service.no-memory-under-lock");
     created_once();
     different_tags();
     check(!not_listed() && beside(come_and_go, not_listed, 3000) == 0, "service.enumeration");
     together(set_part, 2);
     check(!lost, "service.security");
     notify_closed();
+    as_windows();
     one_try();
+    drop_service(fixed);
+    CloseServiceHandle(manager);
+}
+
+static void service_heap_tests(void) {
+    manager = OpenSCManagerA(NULL, NULL, SC_MANAGER_ALL_ACCESS);
+    fixed = make_service("m11_race_zzz", NULL, NULL);
+    apart(fixed != NULL, query_status, close_none, "service.no-memory-under-lock");
     drop_service(fixed);
     CloseServiceHandle(manager);
 }
@@ -794,13 +872,13 @@ static void read_on(int i) {
     (void)i;
     union {
         EVENTLOGRECORD record;
-        BYTE room[400];
+        char room[800];
     } b;
     DWORD got, need;
     while (ReadEventLogA(event_log, EVENTLOG_SEQUENTIAL_READ | EVENTLOG_FORWARDS_READ, 0, &b, sizeof b, &got, &need))
         for (DWORD at = 0; at < got; at += ((EVENTLOGRECORD *)(b.room + at))->Length) {
-            DWORD number = ((EVENTLOGRECORD *)(b.room + at))->RecordNumber;
-            if (number <= RECORDS) InterlockedIncrement(&seen[number]);
+            DWORD id = ((EVENTLOGRECORD *)(b.room + at))->EventID;
+            if (!strcmp(b.room + at + sizeof b.record, "m11_race") && id && id <= RECORDS) InterlockedIncrement(&seen[id]);
         }
 }
 
@@ -811,10 +889,14 @@ static void eventlog_tests(void) {
     CloseEventLog(event_log);
     event_log = OpenEventLogA(NULL, "Application");
     event_handle();
-    for (int i = 1; i < RECORDS; i++) ReportEventA(source, EVENTLOG_SUCCESS, 0, 1, NULL, 0, 0, NULL, NULL);
+    for (int i = 2; i <= RECORDS; i++) ReportEventA(source, EVENTLOG_SUCCESS, 0, i, NULL, 0, 0, NULL, NULL);
+    Sleep(500);
     together(read_on, 2);
     BOOL ok = TRUE;
-    for (int i = 1; i <= RECORDS; i++) ok &= seen[i] == 1;
+    for (int i = 1; i <= RECORDS; i++) {
+        SAY(seen[i] == 1, "record %d read %ld times", i, seen[i]);
+        ok &= seen[i] == 1;
+    }
     check(ok, "eventlog.sequential-read");
     CloseEventLog(event_log), DeregisterEventSource(source);
 }
@@ -974,7 +1056,25 @@ static void profile_tests(void) {
     check(ok, "profile.one-guid");
 }
 
-/// With an argument, only that part: a failing one can end the process.
+/// Runs the part of this name in a process of its own: a failing one can end it.
+static void run_part(const char *name) {
+    char exe[MAX_PATH], line[MAX_PATH + 40];
+    STARTUPINFOA si = {sizeof si};
+    PROCESS_INFORMATION p;
+    DWORD code = 1;
+    GetModuleFileNameA(NULL, exe, sizeof exe);
+    snprintf(line, sizeof line, "\"%s\" %s", exe, name);
+    if (CreateProcessA(exe, line, NULL, NULL, TRUE, 0, NULL, NULL, &si, &p)) {
+        if (WaitForSingleObject(p.hProcess, 90000)) TerminateProcess(p.hProcess, 258);
+        WaitForSingleObject(p.hProcess, 5000);
+        GetExitCodeProcess(p.hProcess, &code);
+        CloseHandle(p.hProcess), CloseHandle(p.hThread);
+    }
+    if (code) printf("part %s: exit code %#lx\n", name, code), fflush(stdout);
+    failures += code != 0;
+}
+
+/// With an argument, only that part.
 int main(int argc, char **argv) {
     static const struct {
         const char *name;
@@ -984,6 +1084,7 @@ int main(int argc, char **argv) {
                  {"named", set_named},
                  {"condition", condition_tests},
                  {"service", service_tests},
+                 {"service-heap", service_heap_tests},
                  {"eventlog", eventlog_tests},
                  {"lsa", lsa_tests},
                  {"credential", credential_tests},
@@ -992,7 +1093,8 @@ int main(int argc, char **argv) {
     pages = VirtualAlloc(NULL, 8192, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     page = pages + 4096;
     for (size_t i = 0; i < sizeof parts / sizeof *parts; i++)
-        if (argc < 2 || !strcmp(argv[1], parts[i].name)) parts[i].run();
-    printf("done failures=%d\n", failures);
+        if (argc < 2) run_part(parts[i].name);
+        else if (!strcmp(argv[1], parts[i].name)) parts[i].run();
+    if (argc < 2) printf("done failures=%d\n", failures);
     return failures ? 1 : 0;
 }

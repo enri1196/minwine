@@ -46,6 +46,7 @@ mod descriptor;
 mod engine;
 mod error;
 mod eventlog;
+mod exclusive;
 mod handle;
 mod imports;
 mod inheritance;

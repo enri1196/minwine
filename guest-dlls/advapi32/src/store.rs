@@ -116,6 +116,14 @@ impl Text {
         }
     }
 
+    /// Write `u` as the character at index `i` of a buffer of the program's.
+    pub fn put(self, i: usize, u: u16) {
+        match self {
+            Text::Ansi(p) => p.add(i).write(rtl::cp1252::from_unicode(u).unwrap_or(rtl::cp1252::DEFAULT_CHAR)),
+            Text::Wide(p) => p.add(i).write(u),
+        }
+    }
+
     /// The first `n` characters.
     pub fn chars(self, n: usize) -> Result<Units, Win32> {
         let mut v = new_units();
@@ -337,17 +345,17 @@ pub fn hashed(name: &[u16]) -> Option<[u16; 64]> {
     Some(text)
 }
 
-/// A value's name with its NUL.
-struct Name([u16; 48]);
+/// A value's name, or another short one of this DLL's own, with its NUL.
+pub struct Name([u16; 48]);
 
 impl Name {
-    fn new(s: &str) -> Name {
+    pub fn new(s: &str) -> Name {
         let mut w = [0; 48];
         w[..47].iter_mut().zip(s.bytes()).for_each(|(w, b)| *w = b.into());
         Name(w)
     }
 
-    fn ptr(&self) -> GuestPtr<u16> {
+    pub fn ptr(&self) -> GuestPtr<u16> {
         ptr::start_of(&self.0)
     }
 }
@@ -414,54 +422,63 @@ impl Key {
         Err(Win32::MORE_DATA)
     }
 
-    /// The same, `None` for one that cannot be had.
-    pub fn value(&self, name: &str) -> Option<(u32, Bytes)> {
-        self.read(name).ok()
-    }
-
-    pub fn dword(&self, name: &str) -> Option<u32> {
-        let (ty, v) = self.value(name)?;
-        (ty == REG_DWORD).then(|| v.as_slice().try_into().ok().map(u32::from_le_bytes)).flatten()
-    }
-
-    fn wide(&self, name: &str, types: &[u32]) -> Option<Units> {
-        let (ty, b) = self.value(name)?;
-        if !types.contains(&ty) {
-            return None;
+    /// The same, `None` for one that is not there or that nobody could have
+    /// written here. No memory for it is an error, so that nothing is taken for
+    /// absent and written anew.
+    pub fn value(&self, name: &str) -> Result<Option<(u32, Bytes)>, Win32> {
+        match self.read(name) {
+            Ok(v) => Ok(Some(v)),
+            Err(Win32::NOT_ENOUGH_MEMORY) => Err(Win32::NOT_ENOUGH_MEMORY),
+            Err(_) => Ok(None),
         }
+    }
+
+    /// The data of a value of one of `types`.
+    fn typed(&self, name: &str, types: &[u32]) -> Result<Option<Bytes>, Win32> {
+        Ok(self.value(name)?.filter(|v| types.contains(&v.0)).map(|v| v.1))
+    }
+
+    pub fn dword(&self, name: &str) -> Result<Option<u32>, Win32> {
+        let v = self.typed(name, &[REG_DWORD])?;
+        Ok(v.and_then(|v| v.as_slice().try_into().ok().map(u32::from_le_bytes)))
+    }
+
+    fn wide(&self, name: &str, types: &[u32]) -> Result<Option<Units>, Win32> {
+        let Some(b) = self.typed(name, types)? else { return Ok(None) };
         let mut v = new_units();
-        v.try_reserve_exact(b.len() / 2).ok()?;
+        v.try_reserve_exact(b.len() / 2).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
         v.extend(b.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)));
-        Some(v)
+        Ok(Some(v))
     }
 
     /// A string value without its NUL.
-    pub fn string(&self, name: &str) -> Option<Units> {
+    pub fn string(&self, name: &str) -> Result<Option<Units>, Win32> {
         self.text(name, &[REG_SZ, REG_EXPAND_SZ])
     }
 
     /// The same for a value of one of `types`.
-    pub fn text(&self, name: &str, types: &[u32]) -> Option<Units> {
+    pub fn text(&self, name: &str, types: &[u32]) -> Result<Option<Units>, Win32> {
         let mut v = self.wide(name, types)?;
-        let n = v.iter().position(|&u| u == 0).unwrap_or(v.len());
-        v.truncate(n);
-        Some(v)
+        if let Some(v) = &mut v {
+            v.truncate(v.iter().position(|&u| u == 0).unwrap_or(v.len()));
+        }
+        Ok(v)
     }
 
     /// A list of strings, each with its NUL.
-    pub fn strings(&self, name: &str) -> Option<Units> {
-        let raw = self.wide(name, &[REG_MULTI_SZ])?;
+    pub fn strings(&self, name: &str) -> Result<Option<Units>, Win32> {
+        let Some(raw) = self.wide(name, &[REG_MULTI_SZ])? else { return Ok(None) };
         let mut v = new_units();
-        v.try_reserve_exact(raw.len() + 1).ok()?;
+        v.try_reserve_exact(raw.len() + 1).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
         for s in rtl::scm::strings(&raw) {
             v.extend_from_slice(s);
             v.push(0);
         }
-        Some(v)
+        Ok(Some(v))
     }
 
-    pub fn binary(&self, name: &str) -> Option<Bytes> {
-        self.value(name).filter(|v| v.0 == REG_BINARY).map(|v| v.1)
+    pub fn binary(&self, name: &str) -> Result<Option<Bytes>, Win32> {
+        self.typed(name, &[REG_BINARY])
     }
 
     pub fn set(&self, name: &str, ty: u32, data: &[u8]) -> Result<(), Win32> {

@@ -21,6 +21,34 @@ guest_common::handle_types! {
     /// `HandleId` of the audit functions: the program's own number for a handle
     /// it opened, only passed on.
     HandleId;
+    /// `SC_HANDLE`: the service manager or a service, a number of its table.
+    ScHandle;
+    /// `SC_LOCK`, a number of its table.
+    ScLock;
+    /// `SERVICE_STATUS_HANDLE`: a running service's, of which there is none.
+    ServiceStatusHandle;
+}
+
+/// A kernel object's handle that this DLL opened, closed when dropped.
+pub struct Owned(Handle);
+
+impl Owned {
+    /// What a function returned that sets the last error when it fails.
+    pub fn new(h: Handle) -> Result<Owned, Win32> {
+        /// `INVALID_HANDLE_VALUE`, how a file's fails.
+        const INVALID: Handle = Handle::from_wide(u64::MAX);
+        if h.is_null() || h == INVALID { Err(k::GetLastError()) } else { Ok(Owned(h)) }
+    }
+
+    pub fn handle(&self) -> Handle {
+        self.0
+    }
+}
+
+impl Drop for Owned {
+    fn drop(&mut self) {
+        k::CloseHandle(self.0);
+    }
 }
 
 /// An open registry key, closed when dropped.

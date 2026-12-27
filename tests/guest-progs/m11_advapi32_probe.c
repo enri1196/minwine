@@ -16,7 +16,7 @@
 //   sec.*     ACLs, trustees, privileges, object names
 //   other.*   hardware profile, tracing, texts
 //
-// Each question runs in a thread of its own: one that faults prints so and ends.
+// Each question runs in a process of its own: one that ends it leaves the others.
 // The services, events, accounts and credentials it makes are its own, and all
 // but the events are deleted again. No address, name of the computer or of a
 // user is printed.
@@ -36,6 +36,7 @@
 #include <winsvc.h>
 
 static HMODULE dll;
+static const char *only;
 static const char *asked;
 
 static LONG CALLBACK handler(EXCEPTION_POINTERS *e) {
@@ -50,8 +51,29 @@ static DWORD WINAPI thread(void *f) {
     return 0;
 }
 
+/// Run the question `name` in a process of its own.
+static void apart(const char *name) {
+    char exe[MAX_PATH], line[MAX_PATH + 40];
+    STARTUPINFOA si = {sizeof si};
+    PROCESS_INFORMATION p;
+    DWORD code = 77;
+    GetModuleFileNameA(NULL, exe, sizeof exe);
+    snprintf(line, sizeof line, "\"%s\" %s", exe, name);
+    if (CreateProcessA(exe, line, NULL, NULL, TRUE, 0, NULL, NULL, &si, &p)) {
+        WaitForSingleObject(p.hProcess, 60000);
+        GetExitCodeProcess(p.hProcess, &code);
+        CloseHandle(p.hProcess), CloseHandle(p.hThread);
+    }
+    if (code) printf("%s: the process ended with %#lx\n", name, code);
+}
+
 /// Run `f`; one that waits for ever is left behind.
 static void ask(const char *name, void (*f)(void)) {
+    if (!only) {
+        apart(name);
+        return;
+    }
+    if (strcmp(only, name)) return;
     asked = name;
     HANDLE t = CreateThread(NULL, 0, thread, (void *)f, 0, NULL);
     if (WaitForSingleObject(t, 40000)) printf("%s: still running after 40 s\n", name);
@@ -95,12 +117,26 @@ static void drop(SC_HANDLE h) {
 }
 
 static void svc_names(void) {
+    wchar_t room[300];
+    DWORD count = 300;
+    printf("svc.create.null-name: error %lu\n", error_of(make(NULL, L"x.exe", NULL, NULL, NULL) != NULL));
+    printf("svc.display-of-null: error %lu\n", error_of(GetServiceDisplayNameW(manager, NULL, room, &count)));
+    count = 300;
+    printf("svc.name-of-null: error %lu\n", error_of(GetServiceKeyNameW(manager, NULL, room, &count)));
+    count = 300;
+    printf("svc.name-of-empty: error %lu\n", error_of(GetServiceKeyNameW(manager, L"", room, &count)));
     printf("svc.open.null-name: error %lu\n", error_of(OpenServiceW(manager, NULL, SERVICE_QUERY_STATUS) != NULL));
     printf("svc.open.empty-name: error %lu\n", error_of(OpenServiceW(manager, L"", SERVICE_QUERY_STATUS) != NULL));
     static const wchar_t *const needs[] = {L"a/b\0", L"+\0", L"m11_probe_absent\0"};
     for (int i = 0; i < 3; i++) {
         SC_HANDLE h = make(L"m11_probe_needs", L"x.exe", NULL, NULL, needs[i]);
         printf("svc.create.dependency.%ls: error %lu\n", needs[i], error_of(h != NULL));
+        static __thread union {
+            QUERY_SERVICE_CONFIGW c;
+            BYTE room[4096];
+        } u;
+        DWORD need;
+        if (h && QueryServiceConfigW(h, &u.c, sizeof u, &need)) printf("svc.config.dependency: %ls\n", u.c.lpDependencies);
         drop(h);
     }
     DWORD tag = 77;
@@ -136,6 +172,20 @@ static void svc_config(void) {
         SERVICE_STATUS st;
         printf("svc.control.%lu: error %lu\n", codes[i], error_of(ControlService(h, codes[i], &st)));
     }
+    printf("svc.control.not-87:");
+    for (DWORD i = 0; i < 128; i++) {
+        SERVICE_STATUS st;
+        DWORD e = error_of(ControlService(h, i, &st));
+        if (e != 87) printf(" %lu:%lu", i, e);
+    }
+    printf("\n");
+    // The right that 96 needs.
+    for (DWORD right = SERVICE_QUERY_CONFIG; right <= SERVICE_USER_DEFINED_CONTROL; right *= 2) {
+        SERVICE_STATUS st;
+        SC_HANDLE one = OpenServiceW(manager, L"m11_probe_path", right);
+        printf("svc.control.96.right-%#lx: error %lu\n", right, error_of(ControlService(one, 96, &st)));
+        CloseServiceHandle(one);
+    }
     // What another handle says of a type that this one changed.
     SC_HANDLE other = OpenServiceW(manager, L"m11_probe_path", SERVICE_ALL_ACCESS);
     ChangeServiceConfigW(h, SERVICE_WIN32_SHARE_PROCESS, SERVICE_NO_CHANGE, SERVICE_NO_CHANGE, NULL, NULL, NULL, NULL, NULL, NULL,
@@ -143,6 +193,23 @@ static void svc_config(void) {
     SERVICE_STATUS st = {0}, st2 = {0};
     QueryServiceStatus(h, &st), QueryServiceStatus(other, &st2);
     printf("svc.type-changed: this handle %#lx another %#lx\n", st.dwServiceType, st2.dwServiceType);
+    SC_HANDLE later = OpenServiceW(manager, L"m11_probe_path", SERVICE_ALL_ACCESS);
+    QueryServiceStatus(later, &st);
+    QueryServiceConfigW(later, &u.c, sizeof u, &need);
+    printf("svc.type-changed: a later handle %#lx its configuration %#lx\n", st.dwServiceType, u.c.dwServiceType);
+    CloseServiceHandle(later);
+    static __thread union {
+        ENUM_SERVICE_STATUSW list[1];
+        BYTE room[262144];
+    } all;
+    for (int i = 0; i < 2; i++) {
+        DWORD n = 0, resume = 0;
+        EnumServicesStatusW(manager, i ? SERVICE_WIN32_SHARE_PROCESS : SERVICE_WIN32_OWN_PROCESS, SERVICE_STATE_ALL, all.list, sizeof all, &need, &n,
+                            &resume);
+        for (DWORD j = 0; j < n; j++)
+            if (!wcscmp(all.list[j].lpServiceName, L"m11_probe_path"))
+                printf("svc.type-changed: listed as %s, %#lx\n", i ? "shared" : "own", all.list[j].ServiceStatus.dwServiceType);
+    }
     BYTE sd[2048];
     if (QueryServiceObjectSecurity(h, OGD, sd, sizeof sd, &need)) sddl("svc.descriptor", sd, OGD);
     if (QueryServiceObjectSecurity(manager, OGD, sd, sizeof sd, &need)) sddl("svc.manager-descriptor", sd, OGD);
@@ -243,6 +310,22 @@ static void notify_buffer(void) {
     n = request();
     r = NotifyServiceStatusChangeW(again, SERVICE_NOTIFY_RUNNING, &m);
     printf("notify.two-of-a-handle: %lu, then %lu\n", r, NotifyServiceStatusChangeW(again, SERVICE_NOTIFY_PAUSED, &n));
+    // A state that it was told of.
+    CloseServiceHandle(again), again = OpenServiceW(manager, L"m11_probe_notify", SERVICE_ALL_ACCESS);
+    for (int i = 0; i < 2; i++) {
+        m = request(), first_calls = 0;
+        r = NotifyServiceStatusChangeW(again, SERVICE_NOTIFY_STOPPED, &m);
+        SleepEx(1000, TRUE);
+        printf("notify.stopped-asked.%d: %lu calls %d\n", i, r, first_calls);
+    }
+    m = request(), first_calls = 0;
+    CloseServiceHandle(again), again = OpenServiceW(manager, L"m11_probe_notify", SERVICE_ALL_ACCESS);
+    r = NotifyServiceStatusChangeW(again, SERVICE_NOTIFY_DELETE_PENDING, &m);
+    DeleteService(h);
+    SleepEx(1000, TRUE);
+    printf("notify.delete-pending: %lu calls %d event %#lx type %#lx\n", r, first_calls, m.dwNotificationTriggered,
+           m.ServiceStatus.dwServiceType);
+    printf("notify.of-a-deleted-one: %lu\n", NotifyServiceStatusChangeW(again, SERVICE_NOTIFY_RUNNING, &m));
     m.dwVersion = 7;
     printf("notify.version-7: %lu\n", NotifyServiceStatusChangeW(h, SERVICE_NOTIFY_RUNNING, &m));
     CloseServiceHandle(again);
@@ -270,6 +353,13 @@ static void notify_created(void) {
     printf("notify.created.after-the-wait: status %lu event %#lx calls %d names %ls type %#lx state %lu\n",
            n.dwNotificationStatus, n.dwNotificationTriggered, first_calls, n.pszServiceNames ? n.pszServiceNames : L"(null)",
            n.ServiceStatus.dwServiceType, n.ServiceStatus.dwCurrentState);
+    n = request(), first_calls = 0;
+    printf("notify.deleted: %lu\n", NotifyServiceStatusChangeW(m, SERVICE_NOTIFY_DELETED, &n));
+    CloseHandle(CreateThread(NULL, 0, come_and_go, NULL, 0, NULL));
+    SleepEx(3000, TRUE);
+    printf("notify.deleted.after-the-wait: status %lu event %#lx calls %d names %ls type %#lx state %lu\n", n.dwNotificationStatus,
+           n.dwNotificationTriggered, first_calls, first_calls && n.pszServiceNames ? n.pszServiceNames : L"(null)",
+           n.ServiceStatus.dwServiceType, n.ServiceStatus.dwCurrentState);
     CloseServiceHandle(m);
 }
 
@@ -292,6 +382,10 @@ static void log_write(void) {
     BYTE data[4] = {1, 2, 3, 4}, *room = malloc(65536);
     printf("log.type.0x40: error %lu\n", error_of(ReportEventW(s, 0x40, 0, 1, NULL, 0, 0, NULL, NULL)));
     printf("log.type.3: error %lu\n", error_of(ReportEventW(s, 3, 0, 1, NULL, 0, 0, NULL, NULL)));
+    printf("log.type.taken:");
+    for (WORD i = 0; i < 40; i++)
+        if (ReportEventW(s, i, 0, 1, NULL, 0, 0, NULL, NULL)) printf(" %u", i);
+    printf("\nlog.type.0xffff: error %lu\n", error_of(ReportEventW(s, 0xFFFF, 0, 1, NULL, 0, 0, NULL, NULL)));
     printf("log.null-string: error %lu\n", error_of(ReportEventW(s, EVENTLOG_INFORMATION_TYPE, 0, 4711, NULL, 2, 4, texts, data)));
     Sleep(500);
     EVENTLOGRECORD *r = last_record(log, room, 65536);
@@ -452,9 +546,12 @@ static void lsa_accounts(void) {
     if (!s) LsaClose(b);
     printf("lsa.account.system-access.0x8000: %#lx\n", set(a, 0x8000));
     printf("lsa.account.system-access.1: %#lx\n", set(a, 1));
+    // The handle is not closed again: that ended the process (native run 52144912557).
     printf("lsa.delete: %#lx\n", del(a));
-    s = LsaClose(a);
-    printf("lsa.delete.handle-after: %#lx\n", s);
+}
+
+static void lsa_delete_policy(void) {
+    NTSTATUS(WINAPI *del)(LSA_HANDLE) = (void *)GetProcAddress(dll, "LsaDelete");
     printf("lsa.delete.policy: %#lx\n", del(policy));
     LSA_HANDLE again = open_policy();
     printf("lsa.delete.policy.still-opens: %s\n", yes(again != NULL));
@@ -804,17 +901,18 @@ static void other_tracing(void) {
     printf("other.trace.enable.none: %lu\n", EnableTrace(TRUE, 0, 0, &g, 0x7777));
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    only = argc > 1 ? argv[1] : NULL;
     setvbuf(stdout, NULL, _IONBF, 0);
     AddVectoredExceptionHandler(1, handler);
     dll = LoadLibraryA("advapi32.dll");
     manager = OpenSCManagerW(NULL, NULL, SC_MANAGER_ALL_ACCESS);
-    printf("svc.manager: %s\n", yes(manager != NULL));
+    if (!only) printf("svc.manager: %s\n", yes(manager != NULL));
     if (manager) ASK(svc_names), ASK(svc_config), ASK(svc_wait), ASK(notify_buffer), ASK(notify_created);
     ASK(svc_dispatcher);
     ASK(log_write), ASK(log_null_strings), ASK(log_null_data), ASK(log_backup), ASK(log_notify);
     policy = open_policy();
-    if (policy) ASK(lsa_odd_length), ASK(lsa_null_text), ASK(lsa_private_data), ASK(lsa_lookup), ASK(lsa_accounts);
+    if (policy) ASK(lsa_odd_length), ASK(lsa_null_text), ASK(lsa_private_data), ASK(lsa_lookup), ASK(lsa_accounts), ASK(lsa_delete_policy);
     ASK(cred_names), ASK(cred_protect);
     ASK(crypt_salt), ASK(crypt_block_size), ASK(crypt_containers);
     ASK(sec_entries), ASK(sec_rights_null_acl), ASK(sec_rights_null_trustee), ASK(sec_rights_null_mask), ASK(sec_audited_null);
@@ -824,6 +922,6 @@ int main(void) {
     ASK(other_rename), ASK(other_profile), ASK(other_text), ASK(other_tracing);
     // Last: each may take its time.
     ASK(svc_other_computer), ASK(log_other_computer), ASK(lsa_other_computer), ASK(sec_privilege_other_computer);
-    printf("done\n");
+    if (!only) printf("done\n");
     return 0;
 }

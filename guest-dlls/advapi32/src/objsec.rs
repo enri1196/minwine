@@ -3,14 +3,12 @@
 //! set, a default until then. Nothing is checked against them: every program
 //! is the prefix's administrator (D89).
 
-use nt_types::abi::SecurityDescriptor;
 use rtl::descriptor::{self, Parts};
 use rtl::secdesc::Mapping;
 
 use crate::descriptor::SdCopy;
 use crate::error::Win32;
 use crate::handle::HKey;
-use crate::ptr::GuestPtr;
 use crate::store::{self, Bytes, Key, Part};
 
 /// The parts a caller may name.
@@ -27,7 +25,11 @@ pub struct Secured<'a> {
 
 impl Secured<'_> {
     fn current(&self) -> Result<Bytes, Win32> {
-        let stored = Key::open(HKey::LOCAL_MACHINE, self.key, false).ok().and_then(|k| k.binary("Security"));
+        let stored = match Key::open(HKey::LOCAL_MACHINE, self.key, false) {
+            Ok(k) => k.binary("Security")?,
+            Err(Win32::NOT_ENOUGH_MEMORY) => return Err(Win32::NOT_ENOUGH_MEMORY),
+            Err(_) => None,
+        };
         if let Some(b) = stored.filter(|b| Parts::of_relative(b).is_some_and(|p| p.valid())) {
             return Ok(b);
         }
@@ -42,9 +44,9 @@ impl Secured<'_> {
         store::collect(|put| rtl::object_security::query(&parts, info, put).map_err(|_| Win32::INVALID_PARAMETER))
     }
 
-    /// Take the parts `info` names from the program's descriptor at `sd`.
-    pub fn change(&self, info: u32, sd: GuestPtr<SecurityDescriptor>) -> Result<(), Win32> {
-        let given = SdCopy::read(sd)?;
+    /// Take the parts `info` names from the program's descriptor. The caller
+    /// holds the stores' lock: what is written is what is there, changed.
+    pub fn change(&self, info: u32, given: &SdCopy) -> Result<(), Win32> {
         let change = Parts::of_relative(given.bytes()).filter(Parts::valid).ok_or(Win32::INVALID_PARAMETER)?;
         let whole = self.current()?;
         let set = rtl::object_security::Set {

@@ -114,11 +114,22 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn RegDeleteValueW(key: (crate::handle::HKey), name: (crate::ptr::GuestPtr<u16>)) -> crate::Win32;
     fn RegDeleteTreeW(key: (crate::handle::HKey), sub: (crate::ptr::GuestPtr<u16>)) -> crate::Win32;
     fn ExpandEnvironmentStringsW(src: (crate::ptr::GuestPtr<u16>), dst: (crate::ptr::GuestPtr<u16>), size: u32) -> u32;
+    fn DuplicateHandle(
+        from: (crate::handle::Handle), h: (crate::handle::Handle), to: (crate::handle::Handle),
+        out: (crate::ptr::GuestPtr<crate::handle::Handle>), access: u32, inherit: u32, options: u32,
+    ) -> u32;
     fn OpenThread(access: u32, inherit: u32, id: u32) -> crate::handle::Handle;
     fn GetCurrentThreadId() -> u32;
-    fn QueueUserAPC(apc: Ptr, thread: (crate::handle::Handle), param: Ptr) -> u32;
+    fn QueueUserAPC(
+        apc: (crate::ptr::FnPtr<crate::ptr::NotifyApc>), thread: (crate::handle::Handle),
+        param: (crate::ptr::GuestPtr<crate::ptr::Notice>),
+    ) -> u32;
     fn CloseHandle(h: (crate::handle::Handle)) -> u32;
     fn WaitForSingleObject(h: (crate::handle::Handle), ms: u32) -> u32;
+    fn CreateMutexW(
+        sa: (crate::ptr::GuestPtr<nt_types::abi::SecurityAttributes>), owner: u32, name: (crate::ptr::GuestPtr<u16>),
+    ) -> crate::handle::Handle;
+    fn ReleaseMutex(mutex: (crate::handle::Handle)) -> u32;
     fn Sleep(ms: u32) -> ();
     fn LoadLibraryExW(
         name: (crate::ptr::GuestPtr<u16>), file: (crate::handle::Handle), flags: u32,
