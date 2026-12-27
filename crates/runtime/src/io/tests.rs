@@ -550,9 +550,9 @@ fn a_named_pipe_write_larger_than_the_quota_pends_until_the_reader_drains_it() {
         assert_eq!(p.call(Sysno::NtClose, &[e.0]), NtStatus::SUCCESS);
     }
     p.until("retirement", || p.idle());
-    // Other tests of this binary open and close descriptors concurrently: a
-    // leak of one a round would show as hundreds.
-    assert!(open_fds() < fds + 50, "no descriptor left by 1,000 rounds: {} then {}", fds, open_fds());
+    // Other tests of this binary open and close descriptors concurrently, more
+    // than a hundred at times: a leak of one a round would be 999.
+    assert!(open_fds() < fds + 500, "no descriptor left by 1,000 rounds: {} then {}", fds, open_fds());
     // A cancel of a waiting write: STATUS_CANCELLED.
     let e = p.event();
     assert_eq!(p.io(Sysno::NtWriteFile, cl, e, 0, 10_000, 0), NtStatus::PENDING);
