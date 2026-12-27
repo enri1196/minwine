@@ -168,13 +168,14 @@ int main(void) {
     check("privilege-notify", privilege(own, 23) == 3);
     WANT(ask(own, TokenGroupsAndPrivileges, sizeof info), OK);
     TOKEN_GROUPS_AND_PRIVILEGES *both = (TOKEN_GROUPS_AND_PRIVILEGES *)info;
-    check("groups-and-privileges", both->SidCount == groups && both->PrivilegeCount == privileges &&
-                                       IsValidSid(both->Sids[0].Sid) && IsValidSid(both->Sids[groups - 1].Sid) &&
-                                       both->RestrictedSidCount == 0);
-    // Windows' answer differed from minwine's in one of these at least.
-    observe("no-restricted-sids", both->RestrictedSids != NULL);
-    observe("sids-length", both->SidLength != 0);
-    observe("privileges-length-is-their-entries", both->PrivilegeLength == 12 * privileges);
+    // Not all of this on Windows (run 52106714478): perhaps the user's SID is
+    // counted with the groups', as minwine now does (inferred, D1417).
+    observe("groups-only", both->SidCount == groups && both->PrivilegeCount == privileges &&
+                               IsValidSid(both->Sids[0].Sid) && IsValidSid(both->Sids[groups - 1].Sid) &&
+                               both->RestrictedSidCount == 0);
+    check("no-restricted-sids", both->RestrictedSids == NULL);
+    check("sids-length", both->SidLength != 0);
+    check("privileges-length-is-their-entries", both->PrivilegeLength == 12 * privileges);
     int notify = 0;
     for (DWORD i = 0; i < privileges; i++) notify |= both->Privileges[i].Luid.LowPart == 23;
     check("privileges-of-both", notify);

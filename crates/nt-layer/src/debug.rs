@@ -49,6 +49,8 @@ struct Event {
     message: Message,
     /// Taken by a wait, and not continued yet.
     taken: bool,
+    /// The debuggee waits for another event's answer, not this one's.
+    first_of_two: bool,
 }
 
 #[derive(Debug, Default)]
@@ -75,6 +77,8 @@ impl State {
 #[derive(Debug)]
 pub struct DebugObject {
     engine: Engine,
+    /// It is a 32-bit process's.
+    narrow: bool,
     /// Set while there is an event to take.
     pub ready: SyncObject,
     state: Mutex<State>,
@@ -83,10 +87,10 @@ pub struct DebugObject {
 }
 
 impl DebugObject {
-    pub fn new(engine: &Engine, kill: bool) -> Result<DebugObject, NtStatus> {
+    pub fn new(engine: &Engine, kill: bool, narrow: bool) -> Result<DebugObject, NtStatus> {
         let ready = engine.create_event(true, false).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
         let state = Mutex::new(State { kill, ..State::default() });
-        Ok(DebugObject { engine: engine.clone(), ready, state, came: Condvar::new() })
+        Ok(DebugObject { engine: engine.clone(), narrow, ready, state, came: Condvar::new() })
     }
 
     /// Where a debuggee of this object, debugged by process `pid`, comes to.
@@ -154,12 +158,25 @@ impl DebugObject {
             if s.next().is_some() { self.engine.set_event(&self.ready) } else { self.engine.reset_event(&self.ready) };
     }
 
-    fn push(&self, link: &Arc<Link>, message: Message) {
+    fn push(&self, link: &Arc<Link>, mut message: Message) {
         let mut s = lock(&self.state);
         if s.closed || link.detached.load(Ordering::Relaxed) {
             return;
         }
-        s.events.push(Event { link: link.clone(), message, taken: false });
+        let event = |message, first_of_two| Event { link: link.clone(), message, taken: false, first_of_two };
+        if link.wow64() && !self.narrow {
+            let (native, again) = link.native_break(&message);
+            if native {
+                let mut m = message.clone();
+                m.args[wire::event::NATIVE] = 1;
+                if again {
+                    s.events.push(event(m, true));
+                } else {
+                    message = m;
+                }
+            }
+        }
+        s.events.push(event(message, false));
         self.changed(&s);
     }
 
@@ -180,6 +197,10 @@ impl DebugObject {
         let of = |e: &Event| e.taken && (u64::from(e.link.pid), u64::from(e.message.tid)) == (pid, tid);
         let i = s.events.iter().position(of).ok_or(NtStatus::INVALID_PARAMETER)?;
         let e = s.events.remove(i);
+        if e.first_of_two {
+            self.changed(&s);
+            return Ok(());
+        }
         if e.message.state() == Some(state::EXIT_PROCESS) {
             // Nothing comes after it.
             s.links.retain(|l| !Arc::ptr_eq(l, &e.link));
@@ -312,7 +333,7 @@ fn attach(
 /// A handle to a debug object nothing can be done with: what a process with a
 /// debugger is given for the debugger's.
 pub(crate) fn closed_object(b: &mut NtLayer) -> Result<Handle, NtStatus> {
-    let d = DebugObject::new(&b.engine, false)?;
+    let d = DebugObject::new(&b.engine, false, false)?;
     lock(&d.state).closed = true;
     let object = Object::Base(Arc::new(BaseObject::Debug(Arc::new(d))));
     b.handles.insert_entry(new_entry(object, dbg::ALL_ACCESS, 0))
@@ -353,7 +374,7 @@ pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: DebugRequest) -> Resul
             if object.is_some_and(|o| o.name.is_some_and(|n| !n.is_empty())) {
                 return Err(NtStatus::NOT_SUPPORTED);
             }
-            let d = Arc::new(DebugObject::new(&b.engine, kill_on_close)?);
+            let d = Arc::new(DebugObject::new(&b.engine, kill_on_close, b.wow64_peb != 0)?);
             b.debug_objects.retain(|w| w.strong_count() > 0);
             b.debug_objects.push(Arc::downgrade(&d));
             let o = Arc::new(BaseObject::Debug(d));
@@ -390,15 +411,16 @@ pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: DebugRequest) -> Resul
         }
         DebugRequest::Continue { debug, process_id, thread_id, status } => {
             let object = debug_of(b, debug, dbg::READ_EVENT)?;
-            if !matches!(
-                status,
+            let status = match status {
+                // They end nothing: the thread goes on as after DBG_CONTINUE
+                // (native run 52106714478, D1417).
+                NtStatus::DBG_TERMINATE_THREAD | NtStatus::DBG_TERMINATE_PROCESS => NtStatus::DBG_CONTINUE,
                 NtStatus::DBG_CONTINUE
-                    | NtStatus::DBG_EXCEPTION_HANDLED
-                    | NtStatus::DBG_EXCEPTION_NOT_HANDLED
-                    | NtStatus::DBG_REPLY_LATER
-            ) {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
+                | NtStatus::DBG_EXCEPTION_HANDLED
+                | NtStatus::DBG_EXCEPTION_NOT_HANDLED
+                | NtStatus::DBG_REPLY_LATER => status,
+                _ => return Err(NtStatus::INVALID_PARAMETER),
+            };
             object.go_on(process_id, thread_id, status)?;
             Ok(Handled::Reply(NtReply::Status(NtStatus::SUCCESS)))
         }
@@ -444,7 +466,7 @@ fn deliver(b: &mut NtLayer, ctx: &CallCtx, link: &Arc<Link>, m: &Message) -> Wai
             let code = e.info[info::EXCEPTION_CODE] as u32;
             // A 64-bit debugger has 32-bit code's own codes (ntstatus.h's
             // STATUS_WX86_BREAKPOINT and STATUS_WX86_SINGLE_STEP).
-            let theirs = link.wow64() && b.wow64_peb == 0;
+            let theirs = link.wow64() && b.wow64_peb == 0 && m.args[wire::event::NATIVE] == 0;
             let (new_state, code) = match NtStatus(code) {
                 NtStatus::BREAKPOINT if theirs => (state::EXCEPTION, NtStatus::WX86_BREAKPOINT.to_raw()),
                 NtStatus::SINGLE_STEP if theirs => (state::EXCEPTION, NtStatus::WX86_SINGLE_STEP.to_raw()),
@@ -478,7 +500,12 @@ fn deliver(b: &mut NtLayer, ctx: &CallCtx, link: &Arc<Link>, m: &Message) -> Wai
             }
         }
         // An exit's status, an unloaded DLL's base.
-        _ => e.info[0] = m.args[0],
+        _ => {
+            e.info[0] = m.args[0];
+            if matches!(e.new_state, state::EXIT_THREAD | state::EXIT_PROCESS) {
+                link.thread_ending(m.tid, m.args[0] as u32);
+            }
+        }
     }
     e
 }
@@ -533,6 +560,13 @@ impl NtLayer {
         self.debug_objects.iter().filter_map(Weak::upgrade).find_map(|d| d.link(pid))
     }
 
+    /// Has the debuggee `pid` an event that is not continued? Every thread of
+    /// it is held then.
+    pub(crate) fn event_pending(&self, pid: u32) -> bool {
+        let mut objects = self.debug_objects.iter().filter_map(Weak::upgrade);
+        objects.any(|d| lock(&d.state).events.iter().any(|e| e.link.pid == pid))
+    }
+
     /// Every debuggee of this process.
     fn debuggees(&self) -> impl Iterator<Item = Arc<Link>> {
         let objects = self.debug_objects.iter().filter_map(Weak::upgrade);
@@ -551,6 +585,13 @@ impl NtLayer {
                 NtStatus::PROCESS_IS_TERMINATING
             }),
         }
+    }
+
+    /// Is the process of `h` a 64-bit one while this one is not? Windows gives
+    /// 32-bit code no thread in it (native run 52106714478, D1417).
+    pub fn wider(&self, h: Handle) -> bool {
+        let narrow = |pid| self.engine.family().is_some_and(|f| f.wow64_peb_of_pid(pid) != 0);
+        self.wow64_peb != 0 && matches!(process_of(self, h, 0), Ok(Proc::Child(c)) if !narrow(c.pid))
     }
 
     /// The debug object `h` a child is created with, and where the child comes

@@ -289,6 +289,8 @@ fn regions(m: &mut Making, process: u64, sections: bool) -> Result<PssList, u32>
         let size = size_of::<MemoryBasicInformation>() as u64;
         match imports::NtQueryVirtualMemory(process, at, 0, addr_of(&mut mbi), size, 0) {
             0 if mbi.region_size != 0 => {}
+            // The call has no answer for a process this one does not debug.
+            s if at == 0 && s == NtStatus::INVALID_HANDLE.0 => return Err(err::NOT_SUPPORTED),
             s if at == 0 => nt(s)?,
             // Past the end.
             _ => return Ok(list),
@@ -570,29 +572,19 @@ fn measured<T>(cost: &mut PssCost, f: impl FnOnce() -> Result<T, u32>) -> Result
     Ok(r)
 }
 
-/// What minwine cannot capture is `ERROR_NOT_SUPPORTED`; flags Windows does not
-/// have, or a part of what is not asked for, `ERROR_INVALID_PARAMETER`
-/// (inferred).
+/// The clone and the extended registers of a context, which minwine cannot
+/// capture, are `ERROR_NOT_SUPPORTED`. A flag without the one it adds to says
+/// nothing, and there is never a handle trace or a processor trace of a process
+/// to capture. Of the others Windows refuses 0x8000 to 0x04000000 (native run
+/// 52106714478, D1417; that the last goes with `BREAKAWAY` is inferred).
 fn check(flags: u32, context_flags: u32) -> Result<(), u32> {
     use capture::*;
-    const HANDLE_PARTS: u32 = HANDLE_NAME | HANDLE_BASIC | HANDLE_TYPE_SPECIFIC | HANDLE_TRACE;
-    const CONTEXTS: u32 = THREAD_CONTEXT | THREAD_CONTEXT_EXTENDED;
-    const HOW: u32 = USE_VM_ALLOCATIONS | MEASURE_PERFORMANCE | RELEASE_SECTION;
-    const BREAK: u32 = BREAKAWAY_OPTIONAL | BREAKAWAY | FORCE_BREAKAWAY;
-    const NOT_HERE: u32 = VA_CLONE | HANDLE_TRACE | IPT_TRACE | THREAD_CONTEXT_EXTENDED;
-    const MAIN: u32 = HANDLES | THREADS | VA_SPACE;
-    let without = |part: u32, whole: u32| flags & part != 0 && flags & whole == 0;
-    let known = NOT_HERE | MAIN | HANDLE_PARTS | CONTEXTS | VA_SPACE_SECTIONS | HOW | BREAK;
-    if flags & !known != 0
-        || without(HANDLE_PARTS, HANDLES)
-        || without(CONTEXTS, THREADS)
-        || without(THREAD_CONTEXT_EXTENDED, THREAD_CONTEXT)
-        || without(VA_SPACE_SECTIONS, VA_SPACE)
-        || without(BREAKAWAY_OPTIONAL, BREAKAWAY)
-    {
+    const REFUSED: u32 = BREAKAWAY_OPTIONAL - 0x8000;
+    if flags & REFUSED != 0 || flags & (BREAKAWAY_OPTIONAL | BREAKAWAY) == BREAKAWAY_OPTIONAL {
         return Err(err::INVALID_PARAMETER);
     }
-    if flags & NOT_HERE != 0 || flags & THREAD_CONTEXT != 0 && context_flags & XSTATE != 0 {
+    let contexts = flags & (THREADS | THREAD_CONTEXT) == THREADS | THREAD_CONTEXT;
+    if flags & VA_CLONE != 0 || contexts && context_flags & XSTATE != 0 {
         return Err(err::NOT_SUPPORTED);
     }
     Ok(())
@@ -636,12 +628,10 @@ fn snapshot(process: u64, flags: u32, context_flags: u32) -> Result<u64, u32> {
 /// `DWORD PssCaptureSnapshot(HANDLE ProcessHandle, PSS_CAPTURE_FLAGS
 /// CaptureFlags, DWORD ThreadContextFlags, HPSS *SnapshotHandle)`: of this
 /// process, or one it debugs without the handles (D1326). The threads are read
-/// one after the other, not all at one moment.
+/// one after the other, not all at one moment. No place for the handle is an
+/// access violation (native run 52106714478, D1417).
 #[unsafe(no_mangle)]
 pub extern "system" fn PssCaptureSnapshot(process: SPtr, flags: u32, context_flags: u32, out: Ptr) -> u32 {
-    if out == 0 {
-        return err::INVALID_PARAMETER;
-    }
     code(snapshot(wide_s(process), flags, context_flags).map(|s| ptr::write_ptr(wide(out), s)))
 }
 
@@ -658,11 +648,15 @@ fn holder(process: SPtr, need: u32) -> Result<(), u32> {
     if crate::psapi::granted(process) & need == need { Ok(()) } else { Err(err::ACCESS_DENIED) }
 }
 
-/// `DWORD PssFreeSnapshot(HANDLE ProcessHandle, HPSS SnapshotHandle)`: one in
-/// another process is `ERROR_NOT_SUPPORTED`.
+/// `DWORD PssFreeSnapshot(HANDLE ProcessHandle, HPSS SnapshotHandle)`: another
+/// process holds none, which is `ERROR_PARTIAL_COPY` (native run 52106714478,
+/// D1417).
 #[unsafe(no_mangle)]
 pub extern "system" fn PssFreeSnapshot(process: SPtr, handle: Ptr) -> u32 {
-    code(holder(process, pr::VM_READ | pr::VM_OPERATION | pr::DUP_HANDLE).and_then(|()| {
+    const PARTIAL_COPY: u32 = 299;
+    let here = holder(process, pr::VM_READ | pr::VM_OPERATION | pr::DUP_HANDLE);
+    let here = here.map_err(|e| if e == err::NOT_SUPPORTED { PARTIAL_COPY } else { e });
+    code(here.and_then(|()| {
         let s = taken(handle)?;
         release(s);
         Ok(())

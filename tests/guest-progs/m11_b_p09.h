@@ -10,6 +10,8 @@ static int fails;
 
 static __attribute__((unused)) void check(const char *what, int ok) {
     printf("%s: %s\n", what, ok ? "ok" : "FAIL");
+    // A program that ends early still shows how far it came.
+    fflush(stdout);
     fails += !ok;
 }
 

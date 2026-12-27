@@ -415,6 +415,30 @@ fn plain_get_and_headers() {
 }
 
 #[test]
+fn only_a_wininet_request_is_sent_again_before_its_body_was_read() {
+    // Native run 52106714478 (D1417).
+    let port = http_server();
+    let e = exec();
+    for resend in [false, true] {
+        let t = Target { resend, ..target(false, "127.0.0.1", port, "GET", "/cut") };
+        let r = Request::open(session(), t).unwrap();
+        let send = Op::Send { headers: String::new(), body: Vec::new(), more: 0 };
+        let (r, _) = run(&e, r, send.clone());
+        let (r, got) = run(&e, r, Op::Receive);
+        assert_eq!(got, Ok(Answer::Received(0)));
+        let (r, got) = run(&e, r, send);
+        if !resend {
+            assert_eq!(got, Err(Fail::err(error::INCORRECT_HANDLE_STATE)));
+            continue;
+        }
+        assert_eq!(got, Ok(Answer::Sent(0)));
+        let (r, got) = run(&e, r, Op::Receive);
+        assert_eq!(got, Ok(Answer::Received(0)));
+        assert_eq!(run(&e, r, Op::Read { max: 4 }).1, Ok(Answer::Read(b"0123".to_vec())));
+    }
+}
+
+#[test]
 fn a_body_that_is_cut_off_never_looks_ended() {
     // D1352: the read after the failed one answered the end of the body.
     let port = http_server();

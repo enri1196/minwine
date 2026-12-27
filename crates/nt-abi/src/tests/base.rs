@@ -26,8 +26,9 @@ fn a_boundary_is_read_by_its_size() {
         panic!()
     };
     assert_eq!(boundary.len(), 0x20);
+    // NULL is no descriptor to read either (native run 52106714478, D1417).
     for (out, p, want) in [
-        (OUT, 0, NtStatus::INVALID_PARAMETER),
+        (OUT, 0, NtStatus::ACCESS_VIOLATION),
         (OUT, at + 2, NtStatus::DATATYPE_MISALIGNMENT),
         (OUT, 0x7000_0000, NtStatus::ACCESS_VIOLATION),
         (0, at, NtStatus::ACCESS_VIOLATION),

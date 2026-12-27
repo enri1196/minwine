@@ -122,6 +122,9 @@ pub struct Target {
     pub http10: bool,
     pub referrer: Option<String>,
     pub accept: Option<String>,
+    /// Whether a send may come before the response was read to its end: it is
+    /// given up then (wininet, native run 52106714478, D1417).
+    pub resend: bool,
 }
 
 /// The final response's head.
@@ -618,7 +621,7 @@ impl Request {
             Op::Send { headers, body, more } => {
                 // A new send after a whole response, or one that broke off:
                 // the request starts again.
-                let over = self.eof || self.broken.is_some();
+                let over = self.eof || self.broken.is_some() || self.target.resend;
                 if self.phase == Phase::Sent || (self.phase == Phase::Received && !over) {
                     return Err(state());
                 }

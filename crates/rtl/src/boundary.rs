@@ -2,7 +2,8 @@
 //! `OBJECT_BOUNDARY_DESCRIPTOR` of phnt's `ntobapi.h`. The header is
 //! `{ ULONG Version; ULONG Items; ULONG TotalSize; ULONG Flags; }` in both
 //! widths; each entry `{ ULONG EntryType; ULONG EntrySize; }` and its data,
-//! the next one at a multiple of 8.
+//! the next one at a multiple of 8. `EntrySize` counts a SID's padding too,
+//! but not a name's (run 52106714478, D1417).
 
 use nt_types::NtStatus;
 
@@ -33,8 +34,9 @@ fn word(b: &[u8], at: usize) -> u32 {
 
 fn write_entry(at: usize, ty: u32, data: &[u8], put: &mut dyn FnMut(usize, &[u8])) {
     let size = ENTRY + data.len();
+    let counted = if ty == NAME { size } else { entry_size(data.len()) };
     put(at, &ty.to_le_bytes());
-    put(at + 4, &(size as u32).to_le_bytes());
+    put(at + 4, &(counted as u32).to_le_bytes());
     put(at + ENTRY, data);
     put(at + size, &[0u8; 7][..entry_size(data.len()) - size]);
 }
@@ -58,7 +60,8 @@ pub fn create(name: &[u8], flags: u32, put: &mut dyn FnMut(usize, &[u8])) -> Res
     Ok(total)
 }
 
-/// The (type, data) of a descriptor's entries, up to a malformed one.
+/// The (type, data) of a descriptor's entries, up to a malformed one:
+/// a SID's without its padding.
 pub fn entries(b: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
     let end = (word(b, 8) as usize).min(b.len());
     let (mut at, mut left) = (HEADER, word(b, 4));
@@ -68,7 +71,7 @@ pub fn entries(b: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
         let data = b.get(at + ENTRY..at.checked_add(size)?).filter(|_| at + size <= end)?;
         let ty = word(b, at);
         at += entry_size(data.len());
-        Some((ty, data))
+        Some((ty, if ty == NAME { data } else { sid::first(data).unwrap_or(data) }))
     })
 }
 
@@ -77,16 +80,17 @@ pub fn entries(b: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
 /// entry of the type `ty` after the others, written whole through `put`;
 /// its size. There is at most one label: a second is
 /// `STATUS_DUPLICATE_OBJECTID`, before its SID is looked at (run 51923981536,
-/// D1401). A label is a SID of authority 16; a SID already there is not added
-/// again (both inferred).
+/// D1401). A label may be any SID, and a SID that is not valid is
+/// `STATUS_INVALID_PARAMETER` (run 52106714478, D1417). A SID already there is
+/// not added again (inferred).
 pub fn add(b: &[u8], ty: u32, sid: &[u8], put: &mut dyn FnMut(usize, &[u8])) -> Result<usize, NtStatus> {
-    let sid = sid::first(sid).ok_or(NtStatus::INVALID_SID)?;
+    let sid = sid::first(sid).ok_or(NtStatus::INVALID_PARAMETER)?;
     let (items, total) = (word(b, 4), word(b, 8) as usize);
     let whole = word(b, 0) == VERSION && total == b.len() && entries(b).count() == items as usize;
     if whole && ty == INTEGRITY_LABEL && entries(b).any(|(t, _)| t == ty) {
         return Err(NtStatus::DUPLICATE_OBJECTID);
     }
-    if !whole || (ty == INTEGRITY_LABEL && sid::label_level(sid).is_none()) {
+    if !whole {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     put(0, b);
@@ -122,7 +126,7 @@ mod tests {
         assert_eq!(b[..16], [1, 0, 0, 0, 1, 0, 0, 0, 32, 0, 0, 0, 1, 0, 0, 0]);
         assert_eq!(b[16..], [1, 0, 0, 0, 14, 0, 0, 0, b'a', 0, b'b', 0, b'c', 0, 0, 0]);
         let b = written(|p| add(&b, SID, &sid::EVERYONE, p)).unwrap();
-        assert_eq!((b.len(), word(&b, 4), word(&b, 36)), (56, 2, 20));
+        assert_eq!((b.len(), word(&b, 4), word(&b, 36)), (56, 2, 24));
         let b = written(|p| add(&b, INTEGRITY_LABEL, &LOW, p)).unwrap();
         let all: Vec<_> = entries(&b).collect();
         assert_eq!(all, [(NAME, &b"a\0b\0c\0"[..]), (SID, &sid::EVERYONE[..]), (INTEGRITY_LABEL, &LOW[..])]);
@@ -140,8 +144,8 @@ mod tests {
         assert_eq!(written(|p| create(b"a\0", 2, p)), bad);
         assert_eq!(written(|p| create(&[0; 0x8000], 0, p)), bad);
         let b = written(|p| create(b"a\0", 0, p)).unwrap();
-        assert_eq!(written(|p| add(&b, SID, &[2; 12], p)), Err(NtStatus::INVALID_SID));
-        assert_eq!(written(|p| add(&b, INTEGRITY_LABEL, &sid::EVERYONE, p)), bad);
+        assert_eq!(written(|p| add(&b, SID, &[2; 12], p)), bad);
+        assert!(written(|p| add(&b, INTEGRITY_LABEL, &sid::EVERYONE, p)).is_ok());
         assert_eq!(written(|p| add(&b[..20], SID, &sid::EVERYONE, p)), bad);
         let mut c = b.clone();
         c[20] = 0xFF;

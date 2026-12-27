@@ -180,11 +180,15 @@ pub extern "system" fn DebugActiveProcess(pid: u32) -> u32 {
 }
 
 /// `BOOL DebugActiveProcessStop(DWORD dwProcessId)`: no exit event of the
-/// process comes any more, so the handles its events gave go here (inferred:
-/// Learn has them closed with the exit events only).
+/// process comes any more, so the handles its events gave go here. A process
+/// the calling thread does not debug is `ERROR_ACCESS_DENIED` (both native run
+/// 52106714478, D1417).
 #[unsafe(no_mangle)]
 pub extern "system" fn DebugActiveProcessStop(pid: u32) -> u32 {
-    let stopped = with_process(pid, imports::DbgUiStopDebugging);
+    let stopped = with_process(pid, |h| match NtStatus(imports::DbgUiStopDebugging(h)) {
+        NtStatus::PORT_NOT_SET => NtStatus::ACCESS_DENIED.to_raw(),
+        s => s.to_raw(),
+    });
     if stopped != FALSE {
         close(|k| k.process_id == pid);
     }
@@ -197,29 +201,30 @@ pub(crate) fn being_debugged() -> bool {
     field!(ptr::peb(), Peb.being_debugged).read() != 0
 }
 
-/// Give the string of `n` bytes at `s`, its NUL included, to a debugger.
+/// Give the string of `n` bytes at `s`, its NUL included, to a debugger. One
+/// that nothing took is `DbgPrint`ed, which raises it again if the PEB says
+/// that the process is debugged (native run 52106714478, D1417).
 fn output_ansi(s: u64, n: usize) {
+    const UNFILTERED: u32 = u32::MAX;
     let mut p = [narrow(n as u64), narrow(s)];
-    imports::minwine_debug_string(dbg::PRINT_EXCEPTION, addr_of(&mut p), 2);
+    if imports::minwine_debug_string(dbg::PRINT_EXCEPTION, addr_of(&mut p), 2) == 0 && being_debugged() {
+        let nothing = c"".as_ptr() as usize as u64;
+        imports::vDbgPrintExWithPrefix(s, UNFILTERED, 0, nothing, 0);
+    }
 }
 
-/// `void OutputDebugStringA(LPCSTR lpOutputString)`: to the debugger, if there
-/// is one; nothing else listens (D1326).
+/// `void OutputDebugStringA(LPCSTR lpOutputString)`: an exception for a
+/// debugger and the vectored handlers; nothing else listens (D1326, D1417).
 #[unsafe(no_mangle)]
 pub extern "system" fn OutputDebugStringA(s: Ptr) {
-    if being_debugged() {
-        let s = if s == 0 { c"".as_ptr() as usize as u64 } else { wide(s) };
-        output_ansi(s, ptr::strlen(s) + 1);
-    }
+    let s = if s == 0 { c"".as_ptr() as usize as u64 } else { wide(s) };
+    output_ansi(s, ptr::strlen(s) + 1);
 }
 
 /// `void OutputDebugStringW(LPCWSTR lpOutputString)`: with its ANSI form, for
 /// a debugger that does not take Unicode.
 #[unsafe(no_mangle)]
 pub extern "system" fn OutputDebugStringW(s: Ptr) {
-    if !being_debugged() {
-        return;
-    }
     let empty = [0u16; 1];
     let s = if s == 0 { empty.as_ptr() as usize as u64 } else { wide(s) };
     let n = ptr::wcslen(s);

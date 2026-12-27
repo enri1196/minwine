@@ -202,6 +202,8 @@ fn terminate_needs_the_right_records_its_code_and_refuses_an_ended_child() {
     // A thread handle is not a process.
     assert_eq!(t.call(RawCall::new(Sysno::NtTerminateProcess, &[th.0, 5])), NtStatus::OBJECT_TYPE_MISMATCH);
     assert_eq!(t.call(RawCall::new(Sysno::NtTerminateProcess, &[ph.0, 0xDEAD_0001])), NtStatus::SUCCESS);
+    // The first code stays (native run 52106714478, D1417).
+    assert_eq!(t.call(RawCall::new(Sysno::NtTerminateProcess, &[ph.0, 6])), NtStatus::PROCESS_IS_TERMINATING);
     reap(&c);
     assert_eq!(t.exit_status(ph), 0xDEAD_0001, "the code, not SIGKILL's mapping");
     assert_eq!(t.call(RawCall::new(Sysno::NtTerminateProcess, &[ph.0, 5])), NtStatus::PROCESS_IS_TERMINATING);

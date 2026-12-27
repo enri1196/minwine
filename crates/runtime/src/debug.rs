@@ -17,7 +17,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem::offset_of;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
@@ -96,6 +96,8 @@ struct Known {
     ending: bool,
     /// Its end was reported, or is about to be.
     ended: bool,
+    /// What the debugger's `TerminateProcess` ends it with.
+    code: Option<u32>,
     threads: BTreeSet<u32>,
     modules: Vec<u64>,
 }
@@ -127,6 +129,9 @@ struct Agent {
     ready: Mutex<(Option<[u64; 2]>, bool)>,
     /// The registers of the threads whose exception the debugger looks at.
     contexts: Mutex<BTreeMap<u32, Box<Context>>>,
+    /// Where the threads that a 64-bit debugger of this 32-bit process makes
+    /// to break in start for it.
+    break_in: AtomicU64,
 }
 
 impl Agent {
@@ -279,6 +284,7 @@ impl<H: Host> Runtime<H> {
             answered: Condvar::new(),
             ready: Mutex::default(),
             contexts: Mutex::default(),
+            break_in: AtomicU64::new(0),
         });
         let (rt, a) = (self.clone(), agent.clone());
         std::thread::Builder::new()
@@ -372,11 +378,16 @@ impl<H: Host> Runtime<H> {
         if a.tell_then(&process, || a.is_ready(peb, self.is_wow64())) == Some(NtStatus::DBG_REPLY_LATER) {
             a.tell_held(&process);
         }
+        // ntdll comes before the threads, the other DLLs after them, and none
+        // has a name (native run 52106714478, D1417).
+        let (mut loaded, _) = self.module_events(a, first);
+        loaded.iter_mut().for_each(|m| m.args[event::NAME] = 0);
+        let (ntdll, others) = loaded.split_at(loaded.len().min(1));
+        ntdll.iter().for_each(|m| a.tell_held(m));
         for (tid, start, _) in new {
             a.tell_held(&Message::event(state::CREATE_THREAD, tid, &[0, start]));
         }
-        let (loaded, _) = self.module_events(a, first);
-        loaded.iter().for_each(|m| a.tell_held(m));
+        others.iter().for_each(|m| a.tell_held(m));
     }
 
     fn debug_threads(&self) -> Vec<(u32, u64, bool)> {
@@ -481,7 +492,7 @@ impl<H: Host> Runtime<H> {
 
     /// The creation of the process, whose first thread is `tid`. The start
     /// address is given only for a new one (Learn: the debugger finds it NULL
-    /// after `DebugActiveProcess`; inferred from published descriptions).
+    /// after `DebugActiveProcess`; native run 52106714478, D1417).
     fn process_event(&self, tid: u32, peb: u64, new: bool) -> Message {
         let exe = self.with_modules(|m, _| {
             m.loaded().iter().find(|m| m.is_exe).map(|m| (m.base, m.entry.unwrap_or(0), m.path.clone()))
@@ -541,6 +552,8 @@ impl<H: Host> Runtime<H> {
             k.created && k.threads.insert(tid)
         };
         if new {
+            let theirs = a.break_in.load(Ordering::Relaxed);
+            let start = if theirs != 0 && self.ntdll_export(BREAK_IN) == Some(start) { theirs } else { start };
             self.report(&a, Message::event(state::CREATE_THREAD, tid, &[0, start]));
         }
     }
@@ -672,9 +685,14 @@ impl<H: Host> Runtime<H> {
                 op::TERMINATE_PROCESS => {
                     // The threads whose event is yet to be continued do not
                     // run on then.
-                    lock(&a.known).ending = true;
+                    let code = m.args[0] as u32;
+                    {
+                        let mut k = lock(&a.known);
+                        k.ending = true;
+                        k.code.get_or_insert(code);
+                    }
                     // Its end is an event, whose answer comes here.
-                    let (rt, code) = (self.clone(), m.args[0] as u32);
+                    let rt = self.clone();
                     let end = move || rt.host_thread(|| rt.end_for_debugger(code));
                     let _ = std::thread::Builder::new().name("minwine-end".into()).spawn(end);
                 }
@@ -699,19 +717,19 @@ impl<H: Host> Runtime<H> {
             }
         }
         if a.kill.load(Ordering::Relaxed) {
-            let ended = {
+            let (ended, code) = {
                 let mut k = lock(&a.known);
                 k.ending = true;
-                std::mem::replace(&mut k.ended, true)
+                (std::mem::replace(&mut k.ended, true), k.code)
             };
             a.debugger_gone();
             // The thread that ends the process already goes on with that.
             if ended {
                 return;
             }
-            // Windows ends the debuggees of a debugger that is gone so
-            // (inferred: the code is not documented).
-            self.end_from_host(NtStatus::DEBUGGER_INACTIVE.to_raw());
+            // Windows ends the debuggees of a debugger that is gone so, but
+            // for one that it told to end (native run 52106714478, D1417).
+            self.end_from_host(code.unwrap_or(NtStatus::DEBUGGER_INACTIVE.to_raw()));
         } else {
             self.let_go(a);
         }
@@ -748,11 +766,13 @@ impl<H: Host> Runtime<H> {
                 ok(&[], data)
             }
             op::WRITE_MEMORY => {
-                if !local::pages_pass(&*lock(&self.vm), address, size, Protect::writable) {
-                    return Err(NtStatus::PARTIAL_COPY);
-                }
-                self.mem.write(address, &m.data).map_err(|_| NtStatus::PARTIAL_COPY)?;
-                ok(&[m.data.len() as u64], Vec::new())
+                // Up to the first page that takes no write, as in the
+                // process itself (D1417).
+                let n = local::passing(&*lock(&self.vm), address, m.data.len() as u64, Protect::writable);
+                self.mem.write(address, &m.data[..n as usize]).map_err(|_| NtStatus::PARTIAL_COPY)?;
+                let whole = n == m.data.len() as u64;
+                let status = if whole { NtStatus::SUCCESS } else { NtStatus::PARTIAL_COPY };
+                Ok(Message::answer(status, &[n], Vec::new()))
             }
             op::QUERY_MEMORY => {
                 // The caller's buffer was looked at on its side.
@@ -780,6 +800,7 @@ impl<H: Host> Runtime<H> {
             op::CREATE_THREAD | op::BREAK_IN => {
                 let [mut start, argument, flags, stack_size, max_stack_size, _] = m.args;
                 if m.op == op::BREAK_IN {
+                    a.break_in.store(start, Ordering::Relaxed);
                     start = self.ntdll_export(BREAK_IN).ok_or(NtStatus::ENTRYPOINT_NOT_FOUND)?;
                 }
                 let ct = CreateThread {
@@ -853,6 +874,17 @@ impl<H: Host> Runtime<H> {
         let link = match self.in_process.as_ref()?.with_nt_layer(|nt| nt.debuggee_of(process, needed)) {
             Ok(Some(l)) => l,
             Err(NtStatus::ACCESS_DENIED) => return Some(status(NtStatus::ACCESS_DENIED)),
+            // `DebugBreakProcess` of one that has ended (native run
+            // 52106714478, D1417).
+            Err(s @ NtStatus::PROCESS_IS_TERMINATING) if matches!(r, LocalRequest::CreateThread(_)) => {
+                return Some(status(s));
+            }
+            Err(_)
+                if matches!(r, LocalRequest::CreateThread(_))
+                    && self.in_process.as_ref()?.with_nt_layer(|nt| nt.wider(process)) =>
+            {
+                return Some(status(NtStatus::ACCESS_DENIED));
+            }
             _ => return None,
         };
         Some(reply(blocked(|| self.ask_debuggee(&link, r)).unwrap_or_else(NtReply::Status), &*self.mem))
@@ -863,23 +895,28 @@ impl<H: Host> Runtime<H> {
         let ask = |op, args: &[u64]| link.call(&Message::new(op, 0, args));
         match *r {
             LocalRequest::ReadVirtualMemory { address, buffer, length, bytes_read, .. } => {
+                let room = local::passing(&*lock(&self.vm), buffer, length, Protect::writable);
                 let read = |done: u64| {
                     let n = (length - done).min(MAX_COPY as u64);
-                    // The first request is for all of it.
-                    let whole = if done == 0 { length } else { n };
+                    // Piece by piece, as in the process itself.
+                    let whole = (done - done % local::READ_CHUNK + local::READ_CHUNK).min(length) - done;
                     let m = ask(op::READ_MEMORY, &[address + done, n, whole])?;
-                    self.mem.write(buffer + done, &m.data).map_err(|_| NtStatus::PARTIAL_COPY)?;
-                    Ok((m.data.len() as u64, m.status()))
+                    let fits = (m.data.len() as u64).min(room.saturating_sub(done));
+                    self.mem.write(buffer + done, &m.data[..fits as usize]).map_err(|_| NtStatus::PARTIAL_COPY)?;
+                    Ok((fits, if fits < m.data.len() as u64 { NtStatus::PARTIAL_COPY } else { m.status() }))
                 };
                 copy((address, buffer, length), read, bytes_read)
             }
             LocalRequest::WriteVirtualMemory { address, buffer, length, bytes_written, .. } => {
+                let there = local::pages_pass(&*lock(&self.vm), buffer, length, Protect::readable);
                 let write = |done: u64| {
+                    if !there {
+                        return Err(NtStatus::PARTIAL_COPY);
+                    }
                     let n = (length - done).min(MAX_COPY as u64);
                     let mut data = vec![0; n as usize];
                     self.mem.read(buffer + done, &mut data).map_err(|_| NtStatus::PARTIAL_COPY)?;
-                    let whole = if done == 0 { length } else { n };
-                    let m = link.call(&Message::new(op::WRITE_MEMORY, 0, &[address + done, whole]).with(data))?;
+                    let m = link.ask(&Message::new(op::WRITE_MEMORY, 0, &[address + done, n]).with(data))?;
                     Ok((m.args[0], m.status()))
                 };
                 copy((address, buffer, length), write, bytes_written)

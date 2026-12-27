@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1417
 - **Superseded by:** —
 
 **Decision.** wininet.dll is converted as winhttp was (D1351): its exports, its imports and its own functions say in their types what a pointer or a handle is, where they took a `u64`. What the two DLLs both had as copies is one guest crate now, `guest-dlls/http-host`. The user approved the conversion on 2026-12-27.

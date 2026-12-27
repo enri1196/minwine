@@ -142,8 +142,10 @@ fn a_section_of_a_file_grows() {
     };
     let rw = section(&mut t, f.0, 4, 0x1000);
     assert_eq!(t.extend(rw, 0x1000), (NtStatus::SUCCESS, 0x1000));
-    assert_eq!(t.extend(rw, 1), (NtStatus::SUCCESS, 0x1000));
-    assert_eq!(t.extend(rw, -1), (NtStatus::SUCCESS, 0x1000));
+    // One that is not made larger tells the size asked for (native run
+    // 52106714478, D1417).
+    assert_eq!(t.extend(rw, 1), (NtStatus::SUCCESS, 1));
+    assert_eq!(t.extend(rw, -1), (NtStatus::SUCCESS, -1));
     // Inside the file, then past its end.
     let len = |t: &T| std::fs::metadata(t._dirs.path("work/f")).unwrap().len();
     assert_eq!((t.extend(rw, 0x1400), len(&t)), ((NtStatus::SUCCESS, 0x1400), 0x1800));
@@ -155,7 +157,7 @@ fn a_section_of_a_file_grows() {
     for huge in [i64::MAX, 1 << 62, 1 << 60] {
         assert_eq!((t.extend(rw, huge).0, len(&t)), (NtStatus::DISK_FULL, 0x5000), "{huge:x}");
     }
-    assert_eq!(t.extend(rw, 1), (NtStatus::SUCCESS, 0x5000));
+    assert_eq!(t.extend(rw, 1), (NtStatus::SUCCESS, 1));
     // One that does not write to the file grows inside it only.
     let ro = section(&mut t, f.0, 2, 0x1000);
     assert_eq!(t.extend(ro, 0x4000), (NtStatus::SUCCESS, 0x4000));

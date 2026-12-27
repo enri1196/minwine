@@ -5,8 +5,8 @@
 // newer than Wine): the global atom table's NT calls, NtSuspendProcess,
 // NtResumeProcess and the state change objects of processes and threads.
 // Prototypes are phnt's; what the calls do is Learn's for GlobalAddAtom,
-// SuspendThread and ResumeThread, and run 51923981536's (D1401). "observe"
-// lines are inferred rules, for a native run. With an argument the program is its own child.
+// SuspendThread and ResumeThread, and runs 51923981536's (D1401) and
+// 52106714478's (D1417). "observe" lines are not settled. With an argument the program is its own child.
 #include "m11_b_p05.h"
 
 typedef struct {
@@ -62,20 +62,20 @@ static void atoms(void) {
     observe("basic size", need - bytes);
     observe("flags", info.flags);
     WANT(NtQueryInformationAtom(a, 0, &info, 4, NULL), E_INFO_LENGTH);
-    // Known only from Wine: a name is cut to what fits, and only without room
-    // for any of it is it an error, with the whole length.
+    // A name is cut to what fits, and the size is of that; only without room
+    // for any of it is it an error, with the size of what comes before it.
     for (USHORT fit = 0; fit < 9; fit += 4) {
         memset(&info, 0xCC, sizeof info);
         need = 0;
         WANT(NtQueryInformationAtom(a, 0, &info, 6 + 2 * fit + 2, &need), fit ? OK : E_SMALL);
-        check("the length", info.length == (fit ? 2 * fit : bytes));
+        check("the length", fit ? info.length == 2 * fit : info.length != bytes);
         check("the part", !memcmp(info.name, name, 2 * fit) && info.name[fit] == (fit ? 0 : 0xCCCC));
-        observe("the size asked for", need - bytes);
+        check("the size told", need == (fit ? 6u + 2 * fit + 2 : 6u));
     }
-    // Addresses whose end is no address.
+    // Addresses whose end is no address; the structures are a ULONG's.
     for (LONG_PTR at = -8; at < 0; at++) {
-        WANT(NtQueryInformationAtom(a, 0, (void *)at, 64, NULL), E_AV);
-        WANT(NtQueryInformationAtom(0, 1, (void *)at, 64, &need), E_AV);
+        WANT(NtQueryInformationAtom(a, 0, (void *)at, 64, NULL), at % 4 ? E_MISALIGNED : E_AV);
+        WANT(NtQueryInformationAtom(0, 1, (void *)at, 64, &need), at % 4 ? E_MISALIGNED : E_AV);
         WANT(NtQueryInformationAtom(0, 1, list, sizeof list, (void *)at), E_AV);
     }
     WANT(NtQueryInformationAtom(a, 7, &info, sizeof info, NULL), E_INFO_CLASS);
@@ -90,17 +90,19 @@ static void atoms(void) {
     WANT(NtFindAtom(name, bytes, &c), E_NAME_NOT_FOUND);
     WANT(NtDeleteAtom(a), E_HANDLE_);
     WANT(NtQueryInformationAtom(a, 0, &info, sizeof info, NULL), E_HANDLE_);
-    // Integer atoms: as a string, and as MAKEINTATOM.
+    // Integer atoms, as a string; as MAKEINTATOM without a length there is
+    // no name.
     WANT(NtAddAtom(L"#4711", 10, &a), OK);
-    WANT(NtAddAtom((const WCHAR *)(ULONG_PTR)4712, 0, &b), OK);
-    check("integer atoms", a == 4711 && b == 4712);
+    WANT(NtAddAtom((const WCHAR *)(ULONG_PTR)4712, 0, &b), E_NAME_INVALID);
+    check("an integer atom", a == 4711);
     WANT(NtQueryInformationAtom(a, 0, &info, sizeof info, NULL), OK);
     check("an integer atom's name", info.length == 10 && !memcmp(info.name, L"#4711", 12));
     const WCHAR *gone = VirtualAlloc(NULL, 0x1000, MEM_RESERVE, PAGE_NOACCESS);
     WANT(NtAddAtom(gone, 10, &a), E_AV);
-    observe("empty name", (ULONG)NtAddAtom(L"", 0, &a));
-    observe("odd length", (ULONG)NtAddAtom(name, 5, &a));
-    observe("flag 1", (ULONG)NtAddAtomEx(name, bytes, &a, 1));
+    WANT(NtAddAtom(L"", 0, &a), E_NAME_INVALID);
+    WANT(NtAddAtom(name, 5, &a), OK);
+    WANT(NtDeleteAtom(a), OK);
+    WANT(NtAddAtomEx(name, bytes, &a, 1), E_PARAM);
 }
 
 static int start(const char *me, PROCESS_INFORMATION *pi) {
@@ -160,12 +162,11 @@ int main(int argc, char **argv) {
     if (!start(argv[0], &pi)) return 1;
     WANT(of_process(&s, all, NULL, pi.hProcess, 0), OK);
     WANT(process(s, pi.hProcess, 0, NULL, 0, 0), OK);
-    // Windows did not say 2: perhaps it freezes the process, which the
-    // thread's count does not have.
-    observe("suspended by the object", ResumeThread(pi.hThread));
+    // The object's hold is not in the thread's count.
+    check("suspended by the object", ResumeThread(pi.hThread) == 1);
     check("held by the object", WaitForSingleObject(pi.hProcess, 100) == WAIT_TIMEOUT);
-    observe("another action", (ULONG)process(s, pi.hProcess, 9, NULL, 0, 0));
-    observe("another process", (ULONG)process(s, GetCurrentProcess(), 0, NULL, 0, 0));
+    WANT(process(s, pi.hProcess, 9, NULL, 0, 0), E_INFO_CLASS);
+    WANT(process(s, GetCurrentProcess(), 0, NULL, 0, 0), E_PARAM);
     WANT(CloseHandle(s) ? OK : -1, OK);
     finish("the child ran when the object went", &pi);
 
@@ -201,7 +202,7 @@ int main(int argc, char **argv) {
     WANT(of_thread(NULL, all, NULL, t, 0), E_AV);
     HANDLE none = NULL;
     WANT(of_thread(&none, all, NULL, event, 0), E_TYPE);
-    observe("reserved", (ULONG)of_thread(&none, all, NULL, t, 1));
+    WANT(of_thread(&none, all, NULL, t, 1), E_PARAM);
     stop = 1;
     check("the thread ends", WaitForSingleObject(t, 20000) == WAIT_OBJECT_0);
     CloseHandle(s), CloseHandle(t), CloseHandle(weak), CloseHandle(event);

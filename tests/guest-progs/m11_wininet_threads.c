@@ -7,23 +7,24 @@
 // machine). The client is synchronous.
 //
 //   cut.*      the connection ends before the body's Content-Length: the bytes
-//              that came are read, then InternetReadFile fails. Learn: TRUE
-//              with 0 bytes is the end of the data
-//   resend.*   a second HttpSendRequest before the body was read is refused, and
-//              the response, its headers and its body, can still be read
-//   busy.*     while a request waits for its response, a timeout that cannot
-//              be set is not recorded, and a refused send does not add its
-//              headers
+//              that came are read, then InternetReadFile answers TRUE with 0
+//              bytes, as at the end of the data (native run 52106714478, D1417)
+//   resend.*   a second HttpSendRequest before the body was read gives the
+//              first response up; the second one can be read (the same run)
+//   busy.*     while a request waits for its response, a timeout is taken (the
+//              same run), and a refused send does not add its headers
 //   headers.*  four threads add 50 headers each: the server gets all 200
 //   timeouts.* a thread sets the receive timeout while another one sets the
 //              connect timeout: both hold
 //   read.*     two threads read 2 MiB each at the same time: the bytes of the
 //              one that is accepted have no gap
-//   agent.*    a user agent whose length ends at the end of its page is read
-//              no further
+//   agent.*    a user agent of a given length. Windows reads on to its NUL:
+//              in the native run the program ended where the page did
 //   close.*    threads close connections while others open requests on them: a
 //              request is closed with its connection, never with another one
-//              that got the same address
+//              that got the same address. A round where the address of the
+//              closed one was given again tells nothing, as the program may
+//              close the new one itself
 //
 // Each check prints "check <id> pass|fail"; the program exits 1 if any failed.
 #define WIN32_LEAN_AND_MEAN
@@ -189,27 +190,26 @@ static DWORD error[8];
 
 // ---- cut ----
 
-static void cut_with(DWORD piece, const char *bytes, const char *fails, const char *again) {
+static void cut_with(DWORD piece, const char *bytes, const char *ends, const char *again) {
     char buf[128];
-    DWORD total = 0, got = 0, e = 0;
+    DWORD total = 0, got = 0;
     HINTERNET r = get(L"/cut");
     BOOL read = HttpSendRequestW(r, NULL, 0, NULL, 0);
     while (read) {
         got = 0;
         read = InternetReadFile(r, buf + total, piece, &got);
-        e = GetLastError();
         total += got;
         if (read && got == 0) break;
     }
     check(total == 10 && !memcmp(buf, "0123456789", 10), bytes);
-    check(!read && e == ERROR_INTERNET_CONNECTION_ABORTED, fails);
-    check(!InternetReadFile(r, buf, piece, &got), again);
+    check(read && got == 0, ends);
+    check(InternetReadFile(r, buf, piece, &got) && got == 0, again);
     InternetCloseHandle(r);
 }
 
 static void cut_tests(void) {
-    cut_with(1, "cut.small.bytes", "cut.small.fails", "cut.small.fails-again");
-    cut_with(50, "cut.large.bytes", "cut.large.fails", "cut.large.fails-again");
+    cut_with(1, "cut.small.bytes", "cut.small.ends", "cut.small.ends-again");
+    cut_with(50, "cut.large.bytes", "cut.large.ends", "cut.large.ends-again");
 }
 
 // ---- resend ----
@@ -219,12 +219,10 @@ static void resend_tests(void) {
     DWORD got = 0, code = 0, size = sizeof code;
     HINTERNET r = get(L"/hello");
     check(HttpSendRequestW(r, NULL, 0, NULL, 0), "resend.first");
-    SetLastError(0);
-    check(!HttpSendRequestW(r, NULL, 0, NULL, 0) && GetLastError() == ERROR_INTERNET_INCORRECT_HANDLE_STATE,
-          "resend.refused");
+    check(HttpSendRequestW(r, NULL, 0, NULL, 0), "resend.before-the-end");
     HttpQueryInfoW(r, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &code, &size, NULL);
-    check(code == 200, "resend.headers-kept");
-    check(InternetReadFile(r, buf, sizeof buf, &got) && got == 5 && !memcmp(buf, "hello", 5), "resend.body-kept");
+    check(code == 200, "resend.headers");
+    check(InternetReadFile(r, buf, sizeof buf, &got) && got == 5 && !memcmp(buf, "hello", 5), "resend.body");
     check(InternetReadFile(r, buf, sizeof buf, &got) && got == 0, "resend.end");
     check(HttpSendRequestW(r, NULL, 0, NULL, 0), "resend.after-the-end");
     InternetCloseHandle(r);
@@ -244,12 +242,9 @@ static void busy_tests(void) {
     HANDLE t = CreateThread(NULL, 0, send_and_wait, r, 0, NULL);
     WaitForSingleObject(waiting, 20000);
     ms = 1234;
-    SetLastError(0);
-    check(!InternetSetOptionW(r, INTERNET_OPTION_RECEIVE_TIMEOUT, &ms, sizeof ms) &&
-              GetLastError() == ERROR_INTERNET_INCORRECT_HANDLE_STATE,
-          "busy.timeout-refused");
+    check(InternetSetOptionW(r, INTERNET_OPTION_RECEIVE_TIMEOUT, &ms, sizeof ms), "busy.timeout-taken");
     InternetQueryOptionA(r, INTERNET_OPTION_RECEIVE_TIMEOUT, &now, &size);
-    check(now == 7000, "busy.timeout-as-it-was");
+    check(now == 1234, "busy.timeout-changed");
     check(!HttpSendRequestW(r, L"X-Late: 1", (DWORD)-1, NULL, 0) &&
               GetLastError() == ERROR_INTERNET_INCORRECT_HANDLE_STATE,
           "busy.send-refused");
@@ -362,17 +357,12 @@ static void read_tests(void) {
 // ---- agent ----
 
 static void agent_tests(void) {
-    SYSTEM_INFO si;
-    char now[32] = "";
+    char now[32] = "", agent[] = "agent";
     DWORD size = sizeof now;
-    GetSystemInfo(&si);
-    char *page = VirtualAlloc(NULL, 2 * si.dwPageSize, MEM_RESERVE, PAGE_NOACCESS);
-    VirtualAlloc(page, si.dwPageSize, MEM_COMMIT, PAGE_READWRITE);
-    memcpy(page + si.dwPageSize - 5, "agent", 5);
     HINTERNET s = InternetOpenA("first", INTERNET_OPEN_TYPE_DIRECT, NULL, NULL, 0);
-    printf("agent set %d\n", InternetSetOptionA(s, INTERNET_OPTION_USER_AGENT, page + si.dwPageSize - 5, 5));
+    printf("agent set %d\n", InternetSetOptionA(s, INTERNET_OPTION_USER_AGENT, agent, 5));
     InternetQueryOptionA(s, INTERNET_OPTION_USER_AGENT, now, &size);
-    check(!strcmp(now, "agent"), "agent.length-kept");
+    check(!strcmp(now, "agent"), "agent.kept");
     InternetCloseHandle(s);
 }
 
@@ -383,14 +373,14 @@ static int close_strange;
 
 /// Two threads close the connection's request and the connection; a third one
 /// opens a request on a connection of its own, which nobody closes.
-static HINTERNET own, own_request[4];
+static HINTERNET own, own_request[4], stale;
 
 static void close_or_open(int i, int round) {
     (void)round;
     if (i == 0) {
         ok[0] = InternetCloseHandle(shared);
     } else if (i == 1) {
-        InternetCloseHandle(request);
+        InternetCloseHandle(stale = request);
         own_request[0] = HttpOpenRequestW(own, L"GET", L"/", NULL, NULL, NULL, 0, 0);
     } else {
         own_request[1] = HttpOpenRequestW(own, L"GET", L"/", NULL, NULL, NULL, 0, 0);
@@ -403,7 +393,8 @@ static void after_close(int i, int round) {
     if (!ok[0]) close_strange++;
     // The shared connection's request is gone, unless its address is one of
     // ours now; ours are both open.
-    for (int k = 0; k < 2; k++) if (!own_request[k] || !InternetCloseHandle(own_request[k])) close_strange++;
+    int again = own_request[0] == stale || own_request[1] == stale;
+    for (int k = 0; k < 2; k++) if ((!own_request[k] || !InternetCloseHandle(own_request[k])) && !again) close_strange++;
     shared = InternetConnectW(session, L"127.0.0.1", port, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0);
     request = HttpOpenRequestW(shared, L"GET", L"/", NULL, NULL, NULL, 0, 0);
 }

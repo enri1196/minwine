@@ -7,8 +7,9 @@
 # root), the test root trusted through the machine's root store in the
 # registry; then D740's VerQueryValueW, the profile, application-restart,
 # PathMatchSpecW, AssocQueryStringW and GetStringTypeEx functions.
-# Learn's rules, minwine's own where D739 and D740 say inferred. No goldens;
-# no native run yet.
+# Learn's rules, minwine's own where D739 and D740 say inferred, and the
+# errors of native run 52106714478 for a file that does not open or is no image
+# (D1417). No goldens; no native run of this program yet.
 exe = t46_trust.exe
 since = M9
 oracle = no

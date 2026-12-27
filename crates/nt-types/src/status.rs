@@ -219,6 +219,8 @@ impl NtStatus {
     pub const DBG_EXCEPTION_HANDLED: Self = Self(0x0001_0001);
     pub const DBG_CONTINUE: Self = Self(0x0001_0002);
     pub const DBG_REPLY_LATER: Self = Self(0x4001_0001);
+    pub const DBG_TERMINATE_THREAD: Self = Self(0x4001_0003);
+    pub const DBG_TERMINATE_PROCESS: Self = Self(0x4001_0004);
     pub const DBG_EXCEPTION_NOT_HANDLED: Self = Self(0x8001_0001);
     /// 32-bit code's breakpoint and single step, as a 64-bit debugger sees
     /// them.

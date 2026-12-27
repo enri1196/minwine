@@ -20,14 +20,19 @@ use crate::imports;
 const WRITE_ACCESS: u32 = 0x8 | 0x20;
 
 /// The committed region at `at` of process `h`: its end and its `PAGE_*` protection; `None`
-/// if nothing is committed there.
-fn region(h: u64, at: u64) -> Option<(u64, u32)> {
+/// if nothing is committed there. An address past the user's is
+/// `STATUS_INVALID_PARAMETER`.
+fn region(h: u64, at: u64) -> Result<Option<(u64, u32)>, NtStatus> {
+    if cfg!(target_pointer_width = "32") && at > 0xFFFE_FFFF {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
     let mut m = MemoryBasicInformation::default();
     let size = size_of::<MemoryBasicInformation>() as u64;
-    if imports::NtQueryVirtualMemory(h, at, 0, addr_of(&mut m), size, 0) != 0 || m.state != MEM_COMMIT {
-        return None;
+    match NtStatus(imports::NtQueryVirtualMemory(h, at, 0, addr_of(&mut m), size, 0)) {
+        NtStatus::SUCCESS if m.state != MEM_COMMIT => Ok(None),
+        NtStatus::SUCCESS => Ok(Some((nt_types::wide(m.base_address) + nt_types::wide(m.region_size), m.protect))),
+        s => Err(s),
     }
-    Some((nt_types::wide(m.base_address) + nt_types::wide(m.region_size), m.protect))
 }
 
 /// `BOOL WriteProcessMemory(HANDLE hProcess, LPVOID lpBaseAddress, LPCVOID
@@ -43,7 +48,10 @@ fn region(h: u64, at: u64) -> Option<(u64, u32)> {
 /// it is opened for the write and closed again, which debuggers and hooking
 /// libraries rely on. Otherwise the write goes as far as the pages allow: up
 /// to the first that is not writable, code pages included, with
-/// `ERROR_PARTIAL_COPY` and the bytes counted. Inferred: the opening covers
+/// `ERROR_PARTIAL_COPY` and the bytes counted. A write of nothing is looked at
+/// the same way, an address past the user's is `ERROR_INVALID_PARAMETER`, and
+/// the count is left alone whenever the first page already decides (native
+/// run 52106714478, D1417). Inferred: the opening covers
 /// the run of pages with the first one's protection. While code is open it
 /// stays executable, for the threads running in it.
 #[unsafe(no_mangle)]
@@ -54,25 +62,22 @@ pub extern "system" fn WriteProcessMemory(h: SPtr, base: Ptr, buffer: Ptr, size:
     let size = nt_types::wide(size);
     let written = nt_types::wide(written);
     let own = crate::psapi::own(h).is_ok();
-    if !own && region(h, base).is_none() {
-        // No debuggee's, nothing there, or a handle that cannot ask.
-        return match NtStatus(imports::NtWriteVirtualMemory(h, base, buffer, size, written)) {
-            NtStatus::PARTIAL_COPY => fail(err::NOACCESS),
-            s => bool_of(s.to_raw()),
-        };
-    }
+    // The memory calls take a handle of another process only (D1326).
+    let target = if own { CURRENT_PROCESS } else { h };
+    let (next, code) = match region(target, base) {
+        Ok(None | Some((_, PAGE_READONLY | PAGE_NOACCESS))) => return fail(err::NOACCESS),
+        Ok(Some((next, protect))) => (next, matches!(protect, PAGE_EXECUTE | PAGE_EXECUTE_READ)),
+        // A handle that cannot ask may still write.
+        Err(NtStatus::ACCESS_DENIED) => (base, false),
+        Err(s) => return bool_of(s.to_raw()),
+    };
     if crate::psapi::granted(h) & WRITE_ACCESS != WRITE_ACCESS {
         return fail(err::ACCESS_DENIED);
     }
-    // The memory calls take a handle of another process only (D1326).
-    let h = if own { CURRENT_PROCESS } else { h };
-    // A write of nothing succeeds wherever it points (inferred for a page
-    // that takes no write).
-    let first = if size == 0 { Some((base, 0)) } else { region(h, base) };
-    let (next, code) = match first {
-        None | Some((_, PAGE_READONLY | PAGE_NOACCESS)) => return fail(err::NOACCESS),
-        Some((next, protect)) => (next, matches!(protect, PAGE_EXECUTE | PAGE_EXECUTE_READ)),
-    };
+    let h = target;
+    if written != 0 {
+        ptr::write_ptr(written, 0);
+    }
     if !code {
         return bool_of(imports::NtWriteVirtualMemory(h, base, buffer, size, written));
     }

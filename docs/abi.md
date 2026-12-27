@@ -4277,7 +4277,9 @@ No NT call is added.
   milliseconds to wait before draining again, 0 for until the event is
   set) and the operation's data. The other records are `SessionHeader`
   (32), `Timeouts` (16), `RequestHeader` (40: `tag`, the guest's value
-  given back with each completion, at offset 32; flag 0x10 ASYNC) and
+  given back with each completion, at offset 32; flag 0x10 ASYNC, and flag
+  0x20 WININET, D1417: a SEND may come before the response was read to its
+  end, and SET_TIMEOUTS is taken while an operation runs, for the next one) and
   `SendHeader` (8), each followed by its UTF-8 strings. QUEUE's input is
   the NT handle of an auto-reset event. `ReturnLength` gets the whole
   answer's length; a short output is `STATUS_BUFFER_TOO_SMALL` (DRAIN

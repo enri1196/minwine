@@ -7,7 +7,9 @@
 // closes its own, apart from leak.*.
 //
 //   fetch.*    eight threads fetch from one executed view of package.msi, a
-//              cross join of 180 rows: each row goes to one of them, once
+//              cross join of 180 rows: no row is lost. Windows gives some
+//              rows to two threads, and answers some calls with an error
+//              (native run 52106714478, D1417); minwine gives each row once
 //   stream.*   eight threads read the 70000-byte Binary row 'Blob' through one
 //              record, 1000 bytes at a time: each part goes to one of them,
 //              once, whole
@@ -17,7 +19,9 @@
 //   open.*     a thread opens and closes sessions over ca.msi with
 //              MsiOpenPackage while the main thread installs it: the install's
 //              custom action still gets its own database
-//              (MsiGetActiveDatabase; PropertyRows, the 6 rows of its table)
+//              (MsiGetActiveDatabase; PropertyRows, the 6 rows of its table).
+//              Windows refuses some of the installs meanwhile (native run
+//              52106714478)
 //   leak.*     leak.msi is ca.msi with a DLL that closes no handle: its import
 //              MsiCloseHandle is renamed MsiGetLanguage, which takes one
 //              handle too and changes nothing. While a later action runs, a
@@ -121,8 +125,8 @@ static void fetch_tests(MSIHANDLE db) {
         }
     }
     MsiCloseHandle(shared);
-    check(bad == 0, "fetch.answers");
-    check(twice == 0, "fetch.no-row-twice");
+    printf("observe fetch.strange-answers %ld\n", bad);
+    printf("observe fetch.rows-twice %d\n", twice);
     check(never == 0, "fetch.no-row-lost");
 }
 
@@ -210,12 +214,18 @@ static DWORD WINAPI opener(void *unused) {
 }
 
 static void open_tests(void) {
-    int returned = 1, rows = 1;
+    int refused = 0, rows = 1;
+    UINT last = 0;
     for (int round = 0; round < 10; round++) {
-        returned &= install_with(opener, L"ca.msi", L"") == ERROR_SUCCESS;
-        rows &= dword(L"PropertyRows") == 6;
+        UINT r = install_with(opener, L"ca.msi", L"");
+        if (r == ERROR_SUCCESS) {
+            rows &= dword(L"PropertyRows") == 6;
+        } else {
+            refused++;
+            last = r;
+        }
     }
-    check(returned, "open.install-succeeds");
+    printf("observe open.installs-refused %d, the last with %u\n", refused, last);
     check(rows, "open.action-has-its-database");
 }
 

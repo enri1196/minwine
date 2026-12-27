@@ -30,11 +30,11 @@ pub mod op {
 
     /// Let go of the debuggee, which goes on.
     pub const DETACH: u32 = 16;
-    /// `args`: address, length, and the length of the whole read, all of which
-    /// must be readable. Answers the bytes, as many as there are.
+    /// `args`: address, length, and the length of the piece of the read, all of
+    /// which must be readable. Answers the bytes, as many as there are.
     pub const READ_MEMORY: u32 = 17;
-    /// `args`: address, and the length of the whole write, all of which must be
-    /// writable. Answers how many were written.
+    /// `args`: address and length. Answers how many bytes were written, up to
+    /// the first page that takes no write.
     pub const WRITE_MEMORY: u32 = 18;
     /// `args`: address, class, length of the caller's buffer. Answers the
     /// length needed, with the bytes.
@@ -98,6 +98,9 @@ pub mod event {
     pub const NAME: usize = 3;
     /// Of an exception, whose bytes are the x64 `EXCEPTION_RECORD`.
     pub const FIRST_CHANCE: usize = 0;
+    /// Set on the debugger's side: a breakpoint of a 32-bit debuggee that its
+    /// 64-bit debugger finds as one of 64-bit code (D1417).
+    pub const NATIVE: usize = 1;
 }
 
 /// A frame.

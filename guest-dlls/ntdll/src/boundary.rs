@@ -28,7 +28,7 @@ fn add(slot: Ptr, ty: u32, sid: Ptr) -> u32 {
         if old == 0 {
             return Err(NtStatus::INVALID_PARAMETER);
         }
-        let sid = crate::sid::at(wide(sid)).ok_or(NtStatus::INVALID_SID)?;
+        let sid = crate::sid::at(wide(sid)).ok_or(NtStatus::INVALID_PARAMETER)?;
         let size = GuestPtr::<BoundaryHead>::new(old).read().total_size as usize;
         let bytes = ptr::bytes(old, size.max(boundary::HEADER));
         let (new, _) = block(&|put| boundary::add(bytes, ty, sid, put))?;

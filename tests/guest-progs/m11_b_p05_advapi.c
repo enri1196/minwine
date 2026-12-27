@@ -54,12 +54,12 @@ static HANDLE of_thread(void) {
 }
 
 /// A failure leaves the handle alone in a 64-bit program. In a 32-bit one
-/// Windows wrote something there (run 51923981536, D1401).
+/// Windows writes NULL there (run 52106714478, D1417).
 static void no_handle(const char *what, HANDLE none) {
 #ifdef _WIN64
     check(what, none == (HANDLE)1);
 #else
-    observe(what, (ULONG_PTR)none);
+    check(what, none == NULL);
 #endif
 }
 

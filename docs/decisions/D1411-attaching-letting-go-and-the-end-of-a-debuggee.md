@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1417
 - **Superseded by:** —
 
 What the review of package P18 changed in D1326. Decided by the reviewing

@@ -323,8 +323,10 @@ pub fn service(name: impl Iterator<Item = u16>, base: u32) -> ([u8; length(MAX_S
 const USE_FOR_DENY_ONLY: u32 = 0x10;
 const GROUP_INTEGRITY: u32 = 0x20;
 
-/// The RIDs from 0 to 1023 that Windows finds elevated, the same for a
-/// domain's SIDs and for BUILTIN's (run 51923981536, D1401).
+/// The RIDs from 480 to 600 that Windows finds elevated, the same for a
+/// domain's SIDs and for BUILTIN's (runs 51923981536, D1401, and 52106714478).
+/// Of 0 to 1023 it finds others too (the second run, D1417): which ones is not
+/// known.
 const ELEVATED_RIDS: [u32; 18] =
     [498, 512, 516, 517, 518, 519, 520, 521, 544, 547, 548, 549, 550, 551, 553, 554, 556, 569];
 

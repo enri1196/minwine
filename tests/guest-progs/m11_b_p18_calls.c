@@ -4,8 +4,8 @@
 // M11, D1326, self-checking (D49, oracle = no): the debug object calls of ntdll
 // and DbgUi*, called directly: their refusals, a debuggee attached to with
 // NtDebugActiveProcess, and one driven through DbgUi*. The prototypes and
-// structures are phnt's; the calls are undocumented, so the statuses are
-// inferred from their names and the parameters, not observed on Windows.
+// structures are phnt's; the calls are undocumented, and the statuses are
+// native run 52106714478's (D1417).
 #include "m11_b_p18.h"
 
 typedef struct {
@@ -202,7 +202,7 @@ static void through_dbgui(HANDLE ready, HANDLE go) {
     is("string-ex", (DWORD)DbgUiConvertStateChangeStructureEx(&c, &e), 0);
     check("string-unicode", e.dwDebugEventCode == OUTPUT_DEBUG_STRING_EVENT && e.u.DebugString.fUnicode &&
                                 e.u.DebugString.lpDebugStringData == (char *)text &&
-                                e.u.DebugString.nDebugStringLength == 5);
+                                e.u.DebugString.nDebugStringLength == 10); // bytes
     c.state = 77;
     is("no-state", (DWORD)DbgUiConvertStateChangeStructure(&c, &e), 0xC0000001);
 }

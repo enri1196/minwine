@@ -11,7 +11,7 @@ use guest_common::ptr::{self, GuestPtr, addr_of};
 use guest_common::sync::SpinLock;
 use nt_types::{NtStatus, Ptr, SPtr, narrow, wide, wide_s};
 
-use crate::base::{self, BuffPtr, FALSE, ObjectAttributes, TRUE, UnicodeString, err};
+use crate::base::{self, BuffPtr, FALSE, TRUE, UnicodeString, err};
 use crate::imports::{self, HeapBlock};
 
 /// `DIRECTORY_ALL_ACCESS`.
@@ -83,21 +83,22 @@ fn named(alias: u64, open: impl FnOnce(u64) -> u32) -> u64 {
     ptr::copy(block.addr() + HEAD, alias, 2 * units as u64);
     GuestPtr::<Alias>::new(block.addr()).write([*first, h, units as u64]);
     *first = block.into_raw();
-    drop(first);
-    base::set_error(err::SUCCESS);
+    // The last error stays as it was (run 52106714478, D1417).
     h
 }
 
 /// `HANDLE CreatePrivateNamespaceW(LPSECURITY_ATTRIBUTES
 /// lpPrivateNamespaceAttributes, LPVOID lpBoundaryDescriptor, LPCWSTR
 /// lpAliasPrefix)`. The attributes' security descriptor is not applied, as
-/// for the other objects created here.
+/// for the other objects created here. A handle to be inherited is
+/// `ERROR_INVALID_PARAMETER` (run 52106714478, D1417).
 #[unsafe(no_mangle)]
 pub extern "system" fn CreatePrivateNamespaceW(sa: Ptr, boundary: Ptr, alias: Ptr) -> u64 {
-    let mut empty = UnicodeString::default();
-    let mut oa = ObjectAttributes::new(addr_of(&mut empty), base::inherit(wide(sa)));
-    oa.object_name = 0;
-    named(wide(alias), |h| imports::NtCreatePrivateNamespace(h, ALL_ACCESS, addr_of(&mut oa), wide(boundary)))
+    if base::inherit(wide(sa)) != 0 {
+        base::set_error(err::INVALID_PARAMETER);
+        return 0;
+    }
+    named(wide(alias), |h| imports::NtCreatePrivateNamespace(h, ALL_ACCESS, 0, wide(boundary)))
 }
 
 /// `HANDLE CreatePrivateNamespaceA(LPSECURITY_ATTRIBUTES
@@ -155,8 +156,9 @@ pub extern "system" fn ClosePrivateNamespace(handle: SPtr, flags: u32) -> u8 {
 }
 
 /// `HANDLE CreateBoundaryDescriptorW(LPCWSTR Name, ULONG Flags)`: the
-/// descriptor itself. NULL with `ERROR_INVALID_PARAMETER` for a name or flags
-/// `RtlCreateBoundaryDescriptor` does not take.
+/// descriptor itself. NULL with `ERROR_ACCESS_DENIED` without a name (run
+/// 52106714478, D1417), and for a name or flags `RtlCreateBoundaryDescriptor`
+/// does not take (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateBoundaryDescriptorW(name: Ptr, flags: u32) -> u64 {
     let name = wide(name);
@@ -168,7 +170,7 @@ pub extern "system" fn CreateBoundaryDescriptorW(name: Ptr, flags: u32) -> u64 {
         imports::RtlCreateBoundaryDescriptor(addr_of(&mut us), flags)
     };
     if p == 0 {
-        base::set_error(err::INVALID_PARAMETER);
+        base::set_error(err::ACCESS_DENIED);
     }
     p
 }

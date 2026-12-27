@@ -54,11 +54,12 @@ pub extern "system" fn NtWaitForDebugEvent(debug: SPtr, alertable: u8, timeout: 
     if cfg!(target_pointer_width = "64") {
         return wait(wide(out));
     }
+    if out == 0 {
+        return NtStatus::ACCESS_VIOLATION.0;
+    }
     if !out.is_multiple_of(4) {
         return NtStatus::DATATYPE_MISALIGNMENT.0;
     }
-    // Before an event is taken: a bad address costs none.
-    let words = [0u32; rtl::debug::WORDS32];
     let put = |words: &[u32; rtl::debug::WORDS32]| {
         let mut bytes = [0u8; 4 * rtl::debug::WORDS32];
         for (b, w) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(words) {
@@ -66,9 +67,8 @@ pub extern "system" fn NtWaitForDebugEvent(debug: SPtr, alertable: u8, timeout: 
         }
         super::put(wide(out), &bytes)
     };
-    if let Err(s) = put(&words) {
-        return s.0;
-    }
+    // Any other bad address costs the event, as in WoW64 (native run
+    // 52106714478, D1417).
     let mut w = WaitStateChange::default();
     match wait(addr_of(&mut w)) {
         0 => super::code(put(&rtl::debug::narrow32(&w))),

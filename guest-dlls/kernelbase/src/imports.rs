@@ -357,6 +357,7 @@ guest_common::imports! {
     fn DbgUiStopDebugging(process: SPtr) -> u32;
     fn DbgUiWaitStateChange(change: Ptr, timeout: Ptr) -> u32;
     fn minwine_debug_string(code: u32, parameters: Ptr, count: u32) -> u32;
+    fn vDbgPrintExWithPrefix(prefix: Ptr, component: u32, level: u32, format: Ptr, args: Ptr) -> u32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlReAllocateHeap, RtlFreeHeap);

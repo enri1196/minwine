@@ -2,7 +2,18 @@
 
 use nt_types::{Ptr, SPtr, Sysno};
 
+use super::put;
 use crate::stubs::call;
+
+/// `status`, the answer of a call that stores a new token's handle at `new`: in
+/// a 32-bit program one that fails stores 0 there (run 52106714478, D1417).
+fn made(new: Ptr, status: u32) -> u32 {
+    if cfg!(target_pointer_width = "32") && status != 0 {
+        // A bad address is what the call has failed for.
+        let _ = put(nt_types::wide(new), &0u32.to_le_bytes());
+    }
+    status
+}
 
 /// `NTSTATUS NtDuplicateToken(HANDLE ExistingTokenHandle, ACCESS_MASK
 /// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, BOOLEAN EffectiveOnly,
@@ -16,17 +27,15 @@ pub extern "system" fn NtDuplicateToken(
     kind: u32,
     new: Ptr,
 ) -> u32 {
-    call(
-        Sysno::NtDuplicateToken,
-        &[
-            nt_types::wide_s(token),
-            access.into(),
-            nt_types::wide(attributes),
-            effective_only.into(),
-            kind.into(),
-            nt_types::wide(new),
-        ],
-    )
+    let args = [
+        nt_types::wide_s(token),
+        access.into(),
+        nt_types::wide(attributes),
+        effective_only.into(),
+        kind.into(),
+        nt_types::wide(new),
+    ];
+    made(new, call(Sysno::NtDuplicateToken, &args))
 }
 
 /// `NTSTATUS NtSetInformationToken(HANDLE TokenHandle,
@@ -49,17 +58,15 @@ pub extern "system" fn NtFilterToken(
     restrict: Ptr,
     new: Ptr,
 ) -> u32 {
-    call(
-        Sysno::NtFilterToken,
-        &[
-            nt_types::wide_s(token),
-            flags.into(),
-            nt_types::wide(disable),
-            nt_types::wide(delete),
-            nt_types::wide(restrict),
-            nt_types::wide(new),
-        ],
-    )
+    let args = [
+        nt_types::wide_s(token),
+        flags.into(),
+        nt_types::wide(disable),
+        nt_types::wide(delete),
+        nt_types::wide(restrict),
+        nt_types::wide(new),
+    ];
+    made(new, call(Sysno::NtFilterToken, &args))
 }
 
 /// `NTSTATUS NtAdjustGroupsToken(HANDLE TokenHandle, BOOLEAN ResetToDefault,

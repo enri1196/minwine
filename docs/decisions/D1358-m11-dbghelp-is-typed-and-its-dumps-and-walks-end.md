@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1417
 - **Superseded by:** —
 
 **Decision.** dbghelp.dll is converted as uxtheme was (D1357): its exports, its imports and its own functions say in their types what a pointer, a handle or an address is, where they took a `u64`. The user approved the conversion on 2026-12-27. What the DLL reads and writes is still what D774, D782, D1193, D1202, D1240 and D1254 say, but for the repairs below. It amends D774, D782, D1193 and D1254.

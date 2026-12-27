@@ -3,9 +3,10 @@
 //! tokens and the claims of one. A program here has a user's privileges
 //! (D798), elevated or not, so the calls answer as Windows does for a caller
 //! without the privilege. The privilege is asked for before the arguments are
-//! read (inferred).
+//! read (inferred). The access checks of a thread's own client ask first that
+//! the thread impersonates one (run 52106714478, D1417).
 
-use nt_types::{NtStatus, Ptr, SPtr, wide, wide_s};
+use nt_types::{Handle, NtStatus, Ptr, SPtr, wide, wide_s};
 
 use super::{code, put};
 use crate::ptr::addr_of;
@@ -21,6 +22,23 @@ const ATTRIBUTES_V1: u8 = 1;
 const ATTRIBUTES_SIZE: usize = 8 + size_of::<Ptr>();
 /// More names than a `UNICODE_STRING` array can have.
 const MAX_NAMES: u32 = 0x0FFF_FFFF;
+
+/// The answer of an access check of the client the calling thread impersonates.
+fn of_client() -> u32 {
+    /// `TOKEN_QUERY`.
+    const QUERY: u32 = 8;
+    let mut h = 0u64;
+    let me = Handle::CURRENT_THREAD.0;
+    match crate::stubs::call(nt_types::Sysno::NtOpenThreadToken, &[me, QUERY.into(), 1, addr_of(&mut h)]) {
+        s if s == NtStatus::NO_TOKEN.0 => NtStatus::NO_IMPERSONATION_TOKEN.0,
+        0 => {
+            crate::stubs::call(nt_types::Sysno::NtClose, &[h]);
+            PRIVILEGE_NOT_HELD
+        }
+        // One of the level SecurityAnonymous, which cannot be opened.
+        _ => PRIVILEGE_NOT_HELD,
+    }
+}
 
 /// The attributes of `token` with one of `count` names, or all of them for 0.
 /// It has none here (`limit token-claims`): a name asked for is not found
@@ -45,6 +63,10 @@ fn attributes(token: u64, names: u64, count: u32, info: u64, length: u32, ret: u
     if count != 0 {
         return Err(NtStatus::NOT_FOUND);
     }
+    // Run 52106714478 (D1417): in a 32-bit program this is a buffer too small.
+    if cfg!(target_pointer_width = "64") && info != 0 && length == 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
     put(ret, &(ATTRIBUTES_SIZE as u32).to_le_bytes())?;
     if (length as usize) < ATTRIBUTES_SIZE {
         return Err(NtStatus::BUFFER_TOO_SMALL);
@@ -65,7 +87,7 @@ super::calls! {
         _subsystem: Ptr, _id: Ptr, _kind: Ptr, _name: Ptr, _sd: Ptr, _access: u32, _mapping: Ptr, _creation: u8,
         _granted: Ptr, _status: Ptr, _on_close: Ptr
     ) {
-        PRIVILEGE_NOT_HELD
+        of_client()
     }
     /// `NtAccessCheckAndAuditAlarm` with, after the descriptor, a `PSID
     /// PrincipalSelfSid`, and after the access an `AUDIT_EVENT_TYPE
@@ -76,7 +98,7 @@ super::calls! {
         _flags: u32, _types: Ptr, _count: u32, _mapping: Ptr, _creation: u8, _granted: Ptr, _status: Ptr,
         _on_close: Ptr
     ) {
-        PRIVILEGE_NOT_HELD
+        of_client()
     }
     /// `NtAccessCheckByTypeAndAuditAlarm` with an answer for each type.
     fn NtAccessCheckByTypeResultListAndAuditAlarm raw_NtAccessCheckByTypeResultListAndAuditAlarm(
@@ -84,7 +106,7 @@ super::calls! {
         _flags: u32, _types: Ptr, _count: u32, _mapping: Ptr, _creation: u8, _granted: Ptr, _status: Ptr,
         _on_close: Ptr
     ) {
-        PRIVILEGE_NOT_HELD
+        of_client()
     }
     /// The same with a `HANDLE ClientToken` as the third argument.
     fn NtAccessCheckByTypeResultListAndAuditAlarmByHandle raw_NtAccessCheckByTypeResultListAndAuditAlarmByHandle(

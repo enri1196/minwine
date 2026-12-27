@@ -160,7 +160,11 @@ fn answer(t: &TokenObject, class: u32, at: u64) -> Result<Vec<u8>, NtStatus> {
         tc::RESTRICTED_SIDS => Ok(token_groups(at, &s.restricting)),
         tc::SESSION_ID => number(s.session),
         tc::GROUPS_AND_PRIVILEGES => {
-            let (all, restricting) = (groups(), &s.restricting);
+            // "The SIDs in the access token" (Learn): the user's is the first.
+            // Inferred: run 52106714478 had not the groups alone (D1417).
+            let mut all = vec![s.user.clone()];
+            all.extend(groups());
+            let restricting = &s.restricting;
             let privileges = token_privileges(s.privileges.list()).split_off(4);
             let lists = SidAndAttributes::SIZE * (all.len() + restricting.len());
             let head = TokenGroupsAndPrivileges::SIZE;

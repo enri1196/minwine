@@ -88,18 +88,29 @@ fn parameters(at: u64, count: u32) -> Result<(), NtStatus> {
 /// The regions of the process from `at` on, as many as `length` bytes have room
 /// for after the head of `out`, which says what there is from there on. phnt has
 /// the structure, `NTPSS_MEMORY_BULK_INFORMATION`: the kind of entries asked
-/// for, their number, the next address. The statuses are inferred (D1326).
+/// for, their number, the next address. The statuses are native run
+/// 52106714478's (D1417); it had no 32-bit buffer on 8 bytes, so what is
+/// answered in one is inferred.
 fn bulk(process: u64, mut at: u64, out: u64, length: u64, written: u64) -> Result<(), NtStatus> {
-    const FLAG_BASIC: u32 = 1;
+    /// The two kinds there are answer alike.
+    const FLAGS: u32 = 3;
     const HEAD: u64 = pick(16, 12) as u64;
+    /// The x64 head, which the 32-bit call takes room for too.
+    const LEAST: u64 = 16;
     const ENTRY: u64 = size_of::<MemoryBasicInformation>() as u64;
+    if length < LEAST {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
+    if !out.is_multiple_of(8) {
+        return Err(NtStatus::DATATYPE_MISALIGNMENT);
+    }
     let mut flags = [0u8; 4];
     take(out, &mut flags)?;
-    if u32::from_le_bytes(flags) != FLAG_BASIC {
-        return Err(NtStatus::INVALID_PARAMETER);
-    }
-    if length < HEAD + ENTRY {
-        return Err(NtStatus::BUFFER_TOO_SMALL);
+    let returned = |bytes: u64| if written != 0 { put(written, &narrow(bytes).to_le_bytes()) } else { Ok(()) };
+    match u32::from_le_bytes(flags) {
+        0 => return returned(0).and(Err(NtStatus::INVALID_PARAMETER)),
+        f if f & !FLAGS != 0 => return returned(0).and(Err(NtStatus::NOT_SUPPORTED)),
+        _ => {}
     }
     let mut count = 0u32;
     let more = loop {
@@ -107,6 +118,7 @@ fn bulk(process: u64, mut at: u64, out: u64, length: u64, written: u64) -> Resul
         let (address, entry) = (narrow(at), narrow(addr_of(&mut m)));
         match NtQueryVirtualMemory(narrow(process), address, BASIC, entry, narrow(ENTRY), 0) {
             0 => {}
+            s if count == 0 && s == NtStatus::INVALID_PARAMETER.0 => return Err(NtStatus::INVALID_ADDRESS),
             s if count == 0 => return Err(NtStatus(s)),
             // Past the last region.
             _ => break false,
@@ -123,11 +135,9 @@ fn bulk(process: u64, mut at: u64, out: u64, length: u64, written: u64) -> Resul
         }
     };
     put(out.wrapping_add(4), &count.to_le_bytes())?;
-    let next = narrow(if more { at } else { 0 });
-    put(out.wrapping_add(8), &next.to_le_bytes())?;
-    if written != 0 {
-        put(written, &narrow(HEAD + u64::from(count) * ENTRY).to_le_bytes())?;
-    }
+    // Past the last region too, where the next call finds nothing.
+    put(out.wrapping_add(8), &narrow(at).to_le_bytes())?;
+    returned(HEAD + u64::from(count) * ENTRY)?;
     if more { Err(NtStatus::MORE_ENTRIES) } else { Ok(()) }
 }
 
@@ -148,16 +158,16 @@ super::calls! {
     /// `NTSTATUS NtReadVirtualMemoryEx(HANDLE ProcessHandle, PVOID BaseAddress,
     /// PVOID Buffer, SIZE_T NumberOfBytesToRead, PSIZE_T NumberOfBytesRead,
     /// ULONG Flags)`: Windows takes the flags 0, 1 and 2 (phnt), whose last two
-    /// nothing describes, so only 0 is done.
+    /// nothing describes. 1 reads as 0 does (run 52106714478, D1417).
     fn NtReadVirtualMemoryEx raw_NtReadVirtualMemoryEx(
         process: SPtr, base: Ptr, buffer: Ptr, size: Ptr, read: Ptr, flags: u32
     ) {
         match flags {
-            0 => call(
+            0 | 1 => call(
                 Sysno::NtReadVirtualMemory,
                 &[wide_s(process), wide(base), wide(buffer), wide(size), wide(read)],
             ),
-            1 | 2 => NtStatus::NOT_SUPPORTED.0,
+            2 => NtStatus::NOT_SUPPORTED.0,
             _ => NtStatus::INVALID_PARAMETER.0,
         }
     }

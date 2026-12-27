@@ -176,8 +176,7 @@ static void section(void) {
     size.QuadPart = 1;
     WANT(NtExtendSection(m, &size), OK);
     check("it does not shrink", GetFileSizeEx(f, &len) && len.QuadPart == 0x3000);
-    // Not 0x3000 on Windows.
-    observe("the size told", size.QuadPart);
+    check("the size told", size.QuadPart == 1);
     HANDLE weak = NULL;
     DuplicateHandle(GetCurrentProcess(), m, GetCurrentProcess(), &weak, SECTION_QUERY, FALSE, 0);
     WANT(NtExtendSection(weak, &size), E_DENIED);

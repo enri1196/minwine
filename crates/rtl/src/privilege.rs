@@ -109,75 +109,9 @@ fn same(name: &str, mut units: impl Iterator<Item = u16>) -> bool {
     name.bytes().all(|b| units.next().map(fold) == Some(fold(u16::from(b)))) && units.next().is_none()
 }
 
-/// Who holds a privilege enabled by `RtlAcquirePrivilege`, by LUID (D1274):
-/// the first holder turns it on and the last one off, unless it was on
-/// before the first.
-#[derive(Clone, Debug)]
-pub struct Holds([Hold; HELD]);
-
-/// One more than the largest LUID.
-const HELD: usize = PRIVILEGES.len() + 2;
-
-#[derive(Clone, Copy, Debug)]
-struct Hold {
-    holders: u32,
-    was_off: bool,
-}
-
-impl Default for Holds {
-    fn default() -> Holds {
-        Holds::new()
-    }
-}
-
-impl Holds {
-    pub const fn new() -> Holds {
-        Holds([Hold { holders: 0, was_off: false }; HELD])
-    }
-
-    /// One more holder of `privilege`, which was off before if `was_off`.
-    pub fn acquire(&mut self, privilege: u32, was_off: bool) {
-        if let Some(h) = self.0.get_mut(privilege as usize) {
-            if h.holders == 0 {
-                h.was_off = was_off;
-            }
-            h.holders += 1;
-        }
-    }
-
-    /// One holder less. Is `privilege` to be turned off now?
-    pub fn release(&mut self, privilege: u32) -> bool {
-        let Some(h) = self.0.get_mut(privilege as usize).filter(|h| h.holders != 0) else { return false };
-        h.holders -= 1;
-        h.holders == 0 && h.was_off
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_last_holder_turns_a_privilege_off() {
-        let mut h = Holds::new();
-        h.acquire(19, true);
-        // Already on, by the first holder.
-        h.acquire(19, false);
-        assert!(!h.release(19), "still held");
-        assert!(h.release(19));
-        assert!(!h.release(19), "no holder is left");
-        // On before anyone asked.
-        h.acquire(23, false);
-        assert!(!h.release(23));
-        // The next first holder records anew; the largest LUID has a place,
-        // and one that is none is ignored.
-        h.acquire(19, false);
-        assert!(!h.release(19));
-        h.acquire(36, true);
-        assert!(h.release(36));
-        h.acquire(37, true);
-        assert!(!h.release(37));
-    }
 
     fn w(s: &str) -> impl Iterator<Item = u16> + Clone + '_ {
         s.encode_utf16()

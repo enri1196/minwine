@@ -12,7 +12,7 @@
 use http_host::headers::add_lines;
 use http_host::host::{HostSession, send_input};
 use http_host::text::{Bytes, bytes, copy, copy_in, push};
-use nt_types::http::{self as nh, request_flags};
+use nt_types::http::{self as nh, error as he, request_flags};
 
 use crate::handle::{Context, HInternet};
 use crate::object::{Connect, HANDLES, Inet, Object, Request, Session};
@@ -244,7 +244,7 @@ fn open_request<C: Char>(
         p => p,
     };
     let header = nh::RequestHeader {
-        flags: if secure { request_flags::SECURE } else { 0 },
+        flags: request_flags::WININET | if secure { request_flags::SECURE } else { 0 },
         port: u32::from(port),
         version: if http10 { 10 } else { 11 },
         host_len: server.len() as u32,
@@ -348,7 +348,8 @@ fn send_request<C: Char>(h: HInternet, headers: GuestPtr<C>, len: u32, optional:
     let body = if optional.is_null() { bytes() } else { copy_in(optional)? };
     let input = send_input(&lines, &body, body.len() as u32)?;
     let sent = request.id.send(&input).map_err(code);
-    // The response before is still being read: the host changed nothing.
+    // The host changed nothing. A response that was not read to its end is no
+    // reason: it is given up (native run 52106714478, D1417).
     if sent == Err(ERROR_INCORRECT_HANDLE_STATE) {
         return sent;
     }
@@ -369,7 +370,9 @@ pub extern "system" fn InternetReadFile(h: HInternet, buffer: GuestPtr<u8>, len:
 }
 
 /// Read until the buffer is full or the body ends; TRUE with 0 bytes at the
-/// end.
+/// end. A connection that ends before the body does is the body's end too: a
+/// program compares what came with the length it was told (native run
+/// 52106714478, D1417, which saw it in the second read of two).
 fn read_file(h: HInternet, buffer: GuestSlice<u8>, count: GuestPtr<u32>) -> Result<(), u32> {
     if count.is_null() {
         return Err(ERROR_INVALID_PARAMETER);
@@ -388,6 +391,7 @@ fn read_file(h: HInternet, buffer: GuestSlice<u8>, count: GuestPtr<u32>) -> Resu
             // The program gets what came before the error, and the error from
             // its next call: the host keeps it.
             Err(_) if got > 0 => break,
+            Err(cut) if cut.error == he::CONNECTION_ERROR => break,
             Err(failure) => return Err(code(failure)),
         };
         GuestSlice::new(buffer.ptr().add(got), data.len()).copy_from(&data);

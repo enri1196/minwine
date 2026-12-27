@@ -83,6 +83,9 @@ fn acquire(out: u64, container: u64, provider: u64, ptype: u32, flags: u32) -> R
         return Err(e);
     }
     write_ptr(out, h);
+    // A success leaves no error, whatever there was before (native run
+    // 52106714478, D1417).
+    k::SetLastError(0);
     Ok(())
 }
 
@@ -541,7 +544,9 @@ fn default_provider(a: Listed, wide: bool) -> Result<(), u32> {
     }
     let machine = match a.flags {
         CRYPT_MACHINE_DEFAULT => true,
-        CRYPT_USER_DEFAULT => false,
+        // Taken without a flag too (native run 52106714478); that the user's
+        // comes first then is inferred (D1417).
+        CRYPT_USER_DEFAULT | 0 => false,
         _ => return Err(capi::NTE_BAD_FLAGS),
     };
     if !(1..=999).contains(&a.index) {
@@ -586,7 +591,8 @@ pub fn provider(h: u64) -> Result<usize, u32> {
     contexts(|c| c.provider_of(h)).ok_or(capi::NTE_BAD_UID)
 }
 
-/// `CryptGenKey`'s and `CryptImportKey`'s flags on context `h`.
-pub fn key_flags(h: u64, flags: u32) -> Result<(), u32> {
-    keys::check_flags(flags, keyset::silent(h))
+/// `CryptGenKey`'s and `CryptImportKey`'s flags on context `h`, for a key
+/// `pair` or a session key.
+pub fn key_flags(h: u64, flags: u32, pair: bool) -> Result<(), u32> {
+    keys::check_flags(flags, keyset::silent(h), pair)
 }

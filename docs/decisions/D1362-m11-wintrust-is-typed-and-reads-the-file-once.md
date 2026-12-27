@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1417
 - **Superseded by:** —
 
 **Decision.** wintrust.dll is converted as hid was (D1361): its exports, its imports and its own functions say in their types what a pointer, a handle or an owner is, where they took a `u64`. It reads the file it verifies once, through the program's `hFile` if there is one. The user approved the conversion on 2026-12-27. It amends D739 (section 4, `limit wintrust-hfile`) and D954 (rule 10, the message from `CryptQueryObject`).

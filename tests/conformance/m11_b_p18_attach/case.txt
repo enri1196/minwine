@@ -1,5 +1,6 @@
 # M11, D1326 (tests/guest-progs/m11_b_p18_attach.c): attaching, letting go, and a debugger that ends.
 # Self-checking, no goldens: it must exit 0 (D49).
+# Corrected by native run 52106714478 (docs/m11-evidence/base-api-waves/r2, D1417).
 exe = m11_b_p18_attach.exe
 since = M11
 oracle = no

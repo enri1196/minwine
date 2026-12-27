@@ -4,8 +4,8 @@
 // M11, D1300, self-checking (D49, oracle = no: Wine makes permanent objects
 // and links differently): object directories, symbolic links, object
 // comparison, and private namespaces of ntdll and kernel32, by Learn's
-// "Object Namespaces" and its pages of the functions, and by run 51923981536
-// (D1401). "observe" lines are inferred rules, for a native run. With an argument the program is its own
+// "Object Namespaces" and its pages of the functions, and by runs
+// 51923981536 (D1401) and 52106714478 (D1417). With an argument the program is its own
 // second process, which opens what the first made.
 #include "m11_b_p05.h"
 
@@ -108,8 +108,8 @@ static void directories(HANDLE *kept) {
     check("link target", us.Length == 2 * wcslen(local_name(L"\\p05dir\\sub")) &&
                              !memcmp(text, local_name(L"\\p05dir\\sub"), us.Length));
     WANT(make_link(&o, d, L"none", L""), E_PARAM);
-    observe("SetInformationSymbolicLink", (ULONG)NT(ST, NtSetInformationSymbolicLink, HANDLE, int, void *,
-                                                    ULONG)(l, 1, &need, 4));
+    // The handle does not have SYMBOLIC_LINK_SET.
+    WANT(NT(ST, NtSetInformationSymbolicLink, HANDLE, int, void *, ULONG)(l, 1, &need, 4), E_DENIED);
 
     // An unnamed directory is a root too.
     HANDLE u = NULL, x = NULL;
@@ -134,8 +134,9 @@ static void directories(HANDLE *kept) {
 
 static void namespaces(const char *me) {
     HANDLE b = boundary(L"m11_b_p05");
+    SetLastError(12345);
     HANDLE n = CreatePrivateNamespaceW(NULL, b, L"mine");
-    check("create namespace", n != NULL);
+    check("create namespace", n && GetLastError() == 12345);
     HANDLE e = CreateEventW(NULL, TRUE, FALSE, L"mine\\ready");
     check("create in it", e && GetLastError() == ERROR_SUCCESS);
     HANDLE again = CreateEventW(NULL, TRUE, FALSE, L"mine\\ready");
@@ -180,12 +181,9 @@ static void namespaces(const char *me) {
     AddSIDToBoundaryDescriptor(&other, sid);
     check("not in the boundary", !CreatePrivateNamespaceW(NULL, other, L"x") && GetLastError() == ERROR_ACCESS_DENIED);
     DeleteBoundaryDescriptor(other);
-    // Windows does not say ERROR_INVALID_PARAMETER to either.
-    HANDLE unnamed = CreateBoundaryDescriptorW(NULL, 0);
-    observe("no name", unnamed ? 0 : GetLastError());
+    check("no name", !CreateBoundaryDescriptorW(NULL, 0) && GetLastError() == ERROR_ACCESS_DENIED);
     check("no SID", !AddSIDToBoundaryDescriptor(&b, NULL));
-    check("no boundary", !CreatePrivateNamespaceW(NULL, NULL, L"x"));
-    observe("no boundary", GetLastError());
+    check("no boundary", !CreatePrivateNamespaceW(NULL, NULL, L"x") && GetLastError() == ERROR_NOACCESS);
 
     WANT(NT(ST, NtDeletePrivateNamespace, HANDLE)(STALE_HANDLE), E_HANDLE_);
     check("destroy", ClosePrivateNamespace(n, 1 /* PRIVATE_NAMESPACE_FLAG_DESTROY */));

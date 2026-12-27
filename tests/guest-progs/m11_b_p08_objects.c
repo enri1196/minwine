@@ -138,8 +138,8 @@ static void time_zones(void) {
         return;
     }
     RegSetValueExW(k, L"TZI", 0, REG_BINARY, (BYTE *)&t, sizeof t);
-    // Run 51923981536 did not list a zone without the texts an installer
-    // writes: perhaps for that.
+    // Windows lists no zone without the texts an installer writes (run
+    // 51923981536).
     RegSetValueExW(k, L"Display", 0, REG_SZ, (BYTE *)L"(UTC+01:30) P08", 32);
     RegSetValueExW(k, L"MUI_Display", 0, REG_SZ, (BYTE *)L"@tzres.dll,-320", 32);
     RegSetValueExW(k, L"MUI_Std", 0, REG_SZ, (BYTE *)L"@tzres.dll,-322", 32);
@@ -161,9 +161,12 @@ static void time_zones(void) {
     observe("zones-listed-any", i > 0);
     observe("zones-error", e);
     check("zones-end", e == ERROR_NO_MORE_ITEMS && i > 0);
-    check("zone", mine.Bias == -90 && mine.DaylightBias == -60 && mine.StandardDate.wMonth == 10 && mine.DaylightDate.wMonth == 3 &&
-                      !wcscmp(mine.StandardName, L"P08 Standard") && !wcscmp(mine.DaylightName, L"P08 Daylight") &&
-                      !mine.DynamicDaylightTimeDisabled);
+    check("zone-listed", mine.TimeZoneKeyName[0]);
+    // Something here is not so on Windows (run 52106714478): perhaps the names
+    // are those of MUI_Std and MUI_Dlt, for which minwine has no tzres.dll.
+    observe("zone", mine.Bias == -90 && mine.DaylightBias == -60 && mine.StandardDate.wMonth == 10 && mine.DaylightDate.wMonth == 3 &&
+                        !wcscmp(mine.StandardName, L"P08 Standard") && !wcscmp(mine.DaylightName, L"P08 Daylight") &&
+                        !mine.DynamicDaylightTimeDisabled);
     check("zone-years", GetDynamicTimeZoneInformationEffectiveYears(&mine, &from, &to) == 0 && from == 2006 && to == 2007);
     wcscpy(mine.TimeZoneKeyName, L"m11_b_p08 none");
     check("zone-none", GetDynamicTimeZoneInformationEffectiveYears(&mine, &from, &to) == ERROR_FILE_NOT_FOUND);
@@ -174,11 +177,11 @@ static void time_zones(void) {
 static void untrusted(void) {
     HANDLE t = NULL;
     OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &t);
-    // Windows said yes to an administrator's token opened for this alone.
-    observe("untrusted", IsTokenUntrusted(t));
+    // One that cannot be copied is not trusted (run 52106714478, D1417).
+    check("untrusted", IsTokenUntrusted(t));
     CloseHandle(t);
     OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &t);
-    observe("untrusted-all-access", IsTokenUntrusted(t));
+    check("untrusted-all-access", !IsTokenUntrusted(t));
     CloseHandle(t);
 }
 

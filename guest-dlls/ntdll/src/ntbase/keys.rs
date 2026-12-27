@@ -2,7 +2,7 @@
 //! unloaded with flags, and keys opened in a transaction. No transaction can
 //! exist (D307).
 
-use nt_types::{NtStatus, Ptr, SPtr, Sysno, wide, wide_s};
+use nt_types::{NtStatus, Ptr, SPtr, Sysno, wide};
 
 use super::{code, take};
 use crate::stubs::call;
@@ -14,11 +14,9 @@ const FILE_ACCESS_TOKEN: u64 = 3;
 /// `REG_FORCE_UNLOAD`.
 const FORCE_UNLOAD: u32 = 1;
 
-/// The status of a key call for the transaction `h`, as
-/// `NtCreateKeyTransacted`'s.
-fn no_transaction(h: u64) -> u32 {
-    if h == 0 { NtStatus::INVALID_TRANSACTION.0 } else { NtStatus::INVALID_HANDLE.0 }
-}
+/// The status of an open in a transaction: no handle is one's, and NULL is a bad
+/// handle too (run 52106714478, D1417).
+const NO_TRANSACTION: u32 = NtStatus::INVALID_HANDLE.0;
 
 /// The trust class key and the event of `count` `CM_EXTENDED_PARAMETER`s at
 /// `at`: a type in the first byte, then the value 8 bytes in. One of another
@@ -46,16 +44,16 @@ super::calls! {
     /// `NTSTATUS NtOpenKeyTransacted(PHANDLE KeyHandle, ACCESS_MASK
     /// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, HANDLE
     /// TransactionHandle)`
-    fn NtOpenKeyTransacted raw_NtOpenKeyTransacted(_key: Ptr, _access: u32, _attributes: Ptr, transaction: SPtr) {
-        no_transaction(wide_s(transaction))
+    fn NtOpenKeyTransacted raw_NtOpenKeyTransacted(_key: Ptr, _access: u32, _attributes: Ptr, _transaction: SPtr) {
+        NO_TRANSACTION
     }
     /// `NTSTATUS NtOpenKeyTransactedEx(PHANDLE KeyHandle, ACCESS_MASK
     /// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, ULONG OpenOptions,
     /// HANDLE TransactionHandle)`
     fn NtOpenKeyTransactedEx raw_NtOpenKeyTransactedEx(
-        _key: Ptr, _access: u32, _attributes: Ptr, _options: u32, transaction: SPtr
+        _key: Ptr, _access: u32, _attributes: Ptr, _options: u32, _transaction: SPtr
     ) {
-        no_transaction(wide_s(transaction))
+        NO_TRANSACTION
     }
     /// `NTSTATUS NtLoadKey2(POBJECT_ATTRIBUTES TargetKey, POBJECT_ATTRIBUTES
     /// SourceFile, ULONG Flags)`: `NtLoadKeyEx` with neither a trust class key,

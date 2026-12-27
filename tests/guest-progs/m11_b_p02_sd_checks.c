@@ -4,9 +4,9 @@
 // M11, D1273, self-checking (D49, oracle = no): what Wine lacks of ntdll's
 // security descriptors or answers differently, boundary descriptors, and the
 // descriptors of a program's own objects (RtlNewSecurityObject and its kin),
-// by phnt's and Learn's contracts and what Windows gave (run 51923981536,
-// D1401, up to the boundary descriptors: the program ended there). "observe"
-// lines are inferred rules, or what that run left open, for a native run.
+// by phnt's and Learn's contracts and what Windows gave (runs 51923981536,
+// D1401, and 52106714478, D1417). "observe" lines are what those runs left
+// open.
 #include "m11_b_p02.h"
 #include <sddl.h>
 
@@ -125,11 +125,9 @@ static void descriptors(void) {
     n = len;
     ST st = RtlSelfRelativeToAbsoluteSD2((SD)buf, &n);
     if (sizeof(void *) == 8) {
-        // Windows' answer was not E_SMALL with this size.
-        observe("absolute-in-place-short", (DWORD)st);
-        observe("absolute-in-place-needs-more", n - len);
-        observe("absolute-in-place-still-relative", !!(((SD)buf)->Control & SE_SELF_RELATIVE));
-        if (st != OK) st = RtlSelfRelativeToAbsoluteSD2((SD)buf, &n);
+        // 20 bytes more for the header, up to a multiple of 8.
+        check("absolute-in-place-short", st == E_SMALL && n == len + 24 && (((SD)buf)->Control & SE_SELF_RELATIVE));
+        st = RtlSelfRelativeToAbsoluteSD2((SD)buf, &n);
     }
     check("absolute-in-place", st == OK && !(((SD)buf)->Control & SE_SELF_RELATIVE) && valid_sd(buf) &&
                                    owner_of((SD)buf) == 18 && is((SD)buf, 0, 0, "0:0:3:0") && is((SD)buf, 1, 0, "2:40:1:0"));
@@ -146,7 +144,7 @@ static void descriptors(void) {
     check("replaced", text && !wcscmp(text, L"O:S-1-5-21-7-8-9-500G:S-1-5-21-1-2-4-513D:(A;;CC;;;S-1-5-21-7-8-9-501)"
                                             L"(A;;CC;;;SY)"));
     // As many of a longer SID's sub-authorities as the old one has; the
-    // header stays, its authority too. A shorter one is taken as well.
+    // header stays, its authority too. As many of a shorter one's memory.
     AnySid longer = sid_of(1, 5, 21, 60, 61);
     longer.sub[3] = 62;
     longer.sub[4] = 63;
@@ -160,7 +158,9 @@ static void descriptors(void) {
     was.sub[3] = 62;
     check("replace-shorter", IS(RtlReplaceSidInSd(many, &was, &shorter, &n), OK) && memcmp(copy, many, len_many));
     ConvertSecurityDescriptorToStringSecurityDescriptorW(many, 1, 7, &text, NULL);
-    printf("observe replaced-shorter: %ls, %lu\n", text, n);
+    check("replaced-shorter", n == 2 && text &&
+                                  !wcscmp(text, L"O:S-1-5-21-70-71-0-500G:S-1-5-21-1-2-4-513D:(A;;CC;;;S-1-5-21-70-71-0-501)"
+                                                L"(A;;CC;;;SY)"));
 }
 
 static void boundaries(void) {
@@ -176,17 +176,16 @@ static void boundaries(void) {
                           !memcmp(b + 6, L"abc", 6));
     check("boundary-names", !RtlCreateBoundaryDescriptor(&empty, 0) && !RtlCreateBoundaryDescriptor(&odd, 0));
     check("boundary-flags", !RtlCreateBoundaryDescriptor(&name, 2));
-    // One of the two was added, and not as this program said.
-    observe("boundary-sid", (DWORD)RtlAddSIDToBoundaryDescriptor(&b, &world));
-    for (int i = 1; i < 13; i++) observe("boundary-word", b[i]);
-    observe("boundary-bad-sid", (DWORD)RtlAddSIDToBoundaryDescriptor(&b, &bad));
-    observe("boundary-items", b[1]);
+    // The size of a SID's entry counts its padding, that of a name's does not.
+    check("boundary-sid", IS(RtlAddSIDToBoundaryDescriptor(&b, &world), OK) && b[1] == 2 && b[2] == 56 && b[5] == 14 &&
+                              b[8] == 2 && b[9] == 24 && !memcmp(b + 10, &world, 12));
+    check("boundary-bad-sid", IS(RtlAddSIDToBoundaryDescriptor(&b, &bad), E_PARAM) && b[1] == 2);
     check("boundary-label", IS(RtlAddIntegrityLabelToBoundaryDescriptor(&b, &low), OK) && b[1] == 3 && b[14] == 3);
     check("boundary-second-label", IS(RtlAddIntegrityLabelToBoundaryDescriptor(&b, &world), (ST)0xC000022A) &&
                                        IS(RtlAddIntegrityLabelToBoundaryDescriptor(&b, &low), (ST)0xC000022A));
     RtlDeleteBoundaryDescriptor(b);
     b = RtlCreateBoundaryDescriptor(&name, 0);
-    observe("boundary-label-of-a-sid", (DWORD)RtlAddIntegrityLabelToBoundaryDescriptor(&b, &world));
+    check("boundary-label-of-a-sid", IS(RtlAddIntegrityLabelToBoundaryDescriptor(&b, &world), OK));
     // No descriptor to add to is not asked: Windows faults.
     RtlDeleteBoundaryDescriptor(b);
 }
@@ -219,7 +218,7 @@ static void objects(void) {
     check("new-of-token", IS(RtlNewSecurityObject(NULL, NULL, &o, FALSE, token, &mapping), OK) &&
                               valid_sd(o) && (o->Control & SE_SELF_RELATIVE) &&
                               owner_of(o) != 0);
-    observe("new-of-token-control", o->Control);
+    check("new-of-token-control", o->Control == 0x8004);
     ST st = RtlDeleteSecurityObject(&o);
     check("delete", st == OK && o != NULL);
     check("new-no-token", IS(RtlNewSecurityObject(NULL, NULL, &o, FALSE, NULL, &mapping), E_NO_TOKEN));
@@ -262,13 +261,14 @@ static void objects(void) {
     check("sacl-unchecked", IS(RtlNewSecurityObjectEx(NULL, audit, &o, NULL, FALSE, 0x08, token, &mapping), OK) &&
                                 is(o, 1, 0, "2:40:1f01ff:0"));
     RtlDeleteSecurityObject(&o);
-    observe("unknown-flag", RtlNewSecurityObjectEx(NULL, world, &o, NULL, FALSE, 0x80000010, token, &mapping));
+    check("unknown-flag", IS(RtlNewSecurityObjectEx(NULL, world, &o, NULL, FALSE, 0x80000010, token, &mapping), OK));
+    RtlDeleteSecurityObject(&o);
 
-    // Object entries go to their type.
+    // Object entries go to their type, where they are plain ones.
     SD typed = parse(L"O:SYG:SYD:(OA;OICI;0x1;;11111111-1111-1111-1111-111111111111;WD)");
     GUID ours = {0x11111111, 0x1111, 0x1111, {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11}}, other = {1, 2, 3, {4}};
     check("typed", IS(RtlNewSecurityObjectEx(typed, mine, &o, &ours, FALSE, 0x11, token, &mapping), OK) &&
-                       is(o, 0, 0, "5:10:1:0"));
+                       is(o, 0, 0, "0:10:1:0"));
     RtlDeleteSecurityObject(&o);
     check("typed-other", IS(RtlNewSecurityObjectEx(typed, mine, &o, &other, FALSE, 0x11, token, &mapping), OK) &&
                              entry(o, 0, 0)[0] != '5');
@@ -276,7 +276,7 @@ static void objects(void) {
     GUID *types[2] = {&other, &ours};
     check("typed-multiple",
           IS(RtlNewSecurityObjectWithMultipleInheritance(typed, mine, &o, types, 2, FALSE, 0x11, token, &mapping), OK) &&
-              is(o, 0, 0, "5:10:1:0"));
+              is(o, 0, 0, "0:10:1:0"));
 
     // Changing it.
     SD change = parse(L"O:WDG:WDD:(D;;GW;;;WD)");
@@ -284,8 +284,11 @@ static void objects(void) {
                           is(o, 0, 0, "1:0:120116:0") && is(o, 0, 1, "-") && owner_of(o) == 544);
     check("set-owner", IS(RtlSetSecurityObject(OWNER_SECURITY_INFORMATION, change, &o, &mapping, token), E_OWNER) &&
                            owner_of(o) == 544);
-    check("set-owner-no-token",
-          IS(RtlSetSecurityObject(OWNER_SECURITY_INFORMATION, change, &o, &mapping, NULL), E_NO_TOKEN));
+    // Not E_NO_TOKEN on Windows; which error is not known.
+    ST none = RtlSetSecurityObject(OWNER_SECURITY_INFORMATION, change, &o, &mapping, NULL);
+    check("set-owner-no-token", none != E_NO_TOKEN);
+    observe("set-owner-no-token", (DWORD)none);
+    if (none == OK) RtlSetSecurityObjectEx(OWNER_SECURITY_INFORMATION, mine, &o, 8, &mapping, NULL);
     check("set-owner-unchecked",
           IS(RtlSetSecurityObjectEx(OWNER_SECURITY_INFORMATION, change, &o, 8, &mapping, NULL), OK) && owner_of(o) == 0);
     check("set-group-none",
@@ -304,14 +307,16 @@ static void objects(void) {
                        owner_of((SD)buf) == 544 && is((SD)buf, 0, 0, "-"));
     RtlDeleteSecurityObject(&o);
 
-    // Which entries came from the parent.
+    // Which entries came from the parent: they become its own, whole. What
+    // else Windows gives for these four was not told (run 52106714478).
     SD plain = parse(L"O:SYG:SYD:(A;;0x2;;;WD)(A;;0x1;;;SY)(A;;0x1;;;WD)"), from = parse(L"O:SYG:SYD:(A;OI;0x3;;;WD)");
     check("convert", IS(RtlConvertToAutoInheritSecurityObject(from, plain, &o, NULL, FALSE, &mapping), OK) &&
-                         is(o, 0, 0, "0:0:1:18") && is(o, 0, 1, "0:10:2:0") && is(o, 0, 2, "0:10:1:0") &&
-                         (control_of(o) & 0x3C00) == 0x2C00);
+                         is(o, 0, 0, "0:0:1:18") && is(o, 0, 1, "0:10:3:0") && !(control_of(o) & SE_DACL_PROTECTED));
+    printf("observe convert: %s, %x\n", entry(o, 0, 2), control_of(o));
     RtlDeleteSecurityObject(&o);
     check("convert-none", IS(RtlConvertToAutoInheritSecurityObject(NULL, plain, &o, NULL, FALSE, &mapping), OK) &&
-                              is(o, 0, 0, "0:0:2:0") && (control_of(o) & 0x3C00) == 0x3C00);
+                              is(o, 0, 0, "0:0:2:0"));
+    observe("convert-none-control", control_of(o));
     RtlDeleteSecurityObject(&o);
     // An entry with no size in either descriptor.
     BOOLEAN present, defaulted;
@@ -320,9 +325,10 @@ static void objects(void) {
     NT(ST, RtlGetDaclSecurityDescriptor, SD, BOOLEAN *, ACL **, BOOLEAN *)(broken, &present, &list, &defaulted);
     ((ACE_HEADER *)((BYTE *)(list + 1) + 20))->AceSize = 0;
     SD untouched = o = (SD)&mapping;
-    check("convert-malformed", IS(RtlConvertToAutoInheritSecurityObject(from, broken, &o, NULL, FALSE, &mapping), E_ACL));
-    check("convert-malformed-parent",
-          IS(RtlConvertToAutoInheritSecurityObject(broken, plain, &o, NULL, FALSE, &mapping), E_ACL) && o == untouched);
+    observe("convert-malformed", (DWORD)RtlConvertToAutoInheritSecurityObject(from, broken, &o, NULL, FALSE, &mapping));
+    observe("convert-malformed-parent",
+            (DWORD)RtlConvertToAutoInheritSecurityObject(broken, plain, &o, NULL, FALSE, &mapping));
+    observe("convert-malformed-untouched", o == untouched);
 
     LUID before = {0, 0}, after = {0, 0};
     check("new-instance",

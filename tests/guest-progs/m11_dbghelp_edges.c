@@ -8,8 +8,10 @@
 // a lookup while modules come and go, a dump of a thread whose stack pointer
 // points nowhere, and what the symbol functions refuse. What could hang or
 // fault runs in a process of its own. Self-checking (oracle = no): "FAIL" and
-// the exit code. No Windows run was made: an "observe" line is a question to
-// the first one.
+// the exit code. Native run 52106714478 (D1417) confirms it up to the dump of
+// an exception without its pointers; then four threads that wrote a dump at
+// once waited for each other without end, which is not tried here any more
+// (Learn: one thread at a time uses DbgHelp), and the rest did not run.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -265,12 +267,17 @@ static void dumps(void) {
     BOOL ok = dump(NULL);
     const MINIDUMP_THREAD *o = ok ? thread_of(id) : NULL;
     check("a dump with a thread whose stack pointer points nowhere", set && ok);
-    check("that thread is there, without a stack", o && o->Stack.Memory.DataSize == 0 && o->SuspendCount == 1);
+    // How much of a stack that is nowhere: not 0 on Windows, which did not
+    // print it. minwine writes none.
+    check("that thread is there", o != NULL);
+    observe("its stack", o ? (long)o->Stack.Memory.DataSize : -1);
+    observe("its suspend count", o ? (long)o->SuspendCount : -1);
     const MINIDUMP_THREAD *me = ok ? thread_of(GetCurrentThreadId()) : NULL;
     check("this one has its own", me && me->Stack.Memory.DataSize > 0);
     SP(broken) = (ULONG_PTR)VirtualAlloc(NULL, 1 << 16, MEM_COMMIT | MEM_RESERVE, PAGE_NOACCESS) + 4096;
     SetThreadContext(t, &broken);
-    check("the same with memory nothing may read", dump(NULL) && (o = thread_of(id)) && o->Stack.Memory.DataSize == 0);
+    check("the same with memory nothing may read", dump(NULL) && (o = thread_of(id)) != NULL);
+    observe("its stack", o ? (long)o->Stack.Memory.DataSize : -1);
     SetThreadContext(t, &c);
     ResumeThread(t);
     check("the thread ends as it would have", WaitForSingleObject(t, 30000) == WAIT_OBJECT_0);
@@ -278,13 +285,10 @@ static void dumps(void) {
 
     HANDLE f = dump_file(FILE_FLAG_OVERLAPPED);
     ok = write_dump(f, NULL);
-    DWORD high = 0, low = GetFileSize(f, &high);
-    observe("a dump into a file for overlapped input and output", ok);
-    check("it is whole, if it was written", !ok || low > 4096);
+    check("no dump into a file for overlapped input and output", !ok);
     CloseHandle(f);
 
     part("an exception without its pointers", "dump-null", 20000);
-    part("four threads that write a dump at once", "dump-at-once", 60000);
     part("a dump while modules come and go", "dump-modules", 60000);
     part("a dump while the loader lock's owner waits for it", "dump-loader", 30000);
 }
@@ -293,30 +297,6 @@ static int dump_null(void) {
     MINIDUMP_EXCEPTION_INFORMATION e = {GetCurrentThreadId(), NULL, FALSE};
     observe("a dump of an exception without its pointers", dump(&e));
     return 0;
-}
-
-static DWORD WINAPI writes(void *p) {
-    int bad = 0;
-    for (int i = 0; i < 40; i++) {
-        HANDLE f = dump_file(0);
-        bad += !write_dump(f, NULL);
-        CloseHandle(f);
-    }
-    return p != NULL || bad;
-}
-
-static int dump_at_once(void) {
-    HANDLE t[4];
-    DWORD bad = 0;
-    for (int i = 0; i < 4; i++)
-        t[i] = CreateThread(0, 0, writes, 0, 0, 0);
-    WaitForMultipleObjects(4, t, TRUE, INFINITE);
-    for (int i = 0; i < 4; i++) {
-        DWORD code = 1;
-        GetExitCodeThread(t[i], &code);
-        bad += code != 0;
-    }
-    return bad;
 }
 
 static volatile LONG stop;
@@ -454,8 +434,6 @@ int main(int argc, char **argv) {
         return walk_broken(VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
     if (!strcmp(a, "dump-null"))
         return dump_null();
-    if (!strcmp(a, "dump-at-once"))
-        return dump_at_once();
     if (!strcmp(a, "dump-modules"))
         return dump_modules();
     if (!strcmp(a, "dump-loader"))
@@ -464,7 +442,9 @@ int main(int argc, char **argv) {
         return symbol_null();
     if (!strcmp(a, "symbol-modules"))
         return symbol_modules();
-    SymInitialize(GetCurrentProcess(), NULL, FALSE);
+    // With the modules there are: without them a 64-bit walk on Windows finds
+    // no function tables, and loses its way at the first function.
+    SymInitialize(GetCurrentProcess(), NULL, TRUE);
     if (!*a || !strcmp(a, "walks"))
         walks();
     if (!*a || !strcmp(a, "dumps"))

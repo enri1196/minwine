@@ -107,7 +107,8 @@ static void memory(void) {
     const SIZE_T big = 0x23456;
     char *at = VirtualAllocEx(p, NULL, big, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     check("alloc", at != NULL);
-    char *out = malloc(big), *in = calloc(1, big);
+    // A read that runs out of the region may give what lies before (D1417).
+    char *out = malloc(big), *in = calloc(1, 0x100000);
     for (SIZE_T i = 0; i < big; i++) out[i] = (char)(i * 7 >> 3);
     check("write-big", WriteProcessMemory(p, at, out, big, &n) && n == big);
     check("read-big", ReadProcessMemory(p, at, in, big, &n) && n == big && !memcmp(in, out, big));
@@ -206,8 +207,10 @@ static void threads(DEBUG_EVENT *e) {
             check("open-thread", s != NULL);
             is("suspend", SuspendThread(s), 0);
             is("suspend-again", SuspendThread(s), 1);
-            is("resume", ResumeThread(s), 2);
-            is("resume-again", ResumeThread(s), 1);
+            // One more than was suspended, while an event holds the debuggee
+            // (the debug probe of native run 52106714478, D1417).
+            is("resume", ResumeThread(s), 3);
+            is("resume-again", ResumeThread(s), 2);
             check("terminate-thread", TerminateThread(s, 0x99));
             go_on(e, DBG_CONTINUE);
             is("terminated", WaitForSingleObject(s, 200), WAIT_TIMEOUT); // its event is not continued
@@ -291,13 +294,16 @@ static void end_at_exception(void) {
     is("fault-exit", finish(), 0x4322);
 }
 
-/// A wait whose answer could not be written takes no event.
+/// A wait whose answer could not be written takes no event. WoW64 looks at the
+/// address behind the wait, but for NULL (native run 52106714478, D1417).
 static void unwritable(void) {
+    HANDLE debug = DbgUiGetThreadDebugObject();
+    is("wait-null", (DWORD)NtWaitForDebugEvent(debug, FALSE, NULL, NULL), STATUS_ACCESS_VIOLATION);
+    if (sizeof(void *) == 4) return;
     void *page = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READONLY);
-    HANDLE object = DbgUiGetThreadDebugObject();
-    is("wait-read-only", (DWORD)NtWaitForDebugEvent(object, FALSE, NULL, page), STATUS_ACCESS_VIOLATION);
+    is("wait-read-only", (DWORD)NtWaitForDebugEvent(debug, FALSE, NULL, page), STATUS_ACCESS_VIOLATION);
     VirtualFree(page, 0, MEM_RELEASE);
-    is("wait-freed", (DWORD)NtWaitForDebugEvent(object, FALSE, NULL, page), STATUS_ACCESS_VIOLATION);
+    is("wait-freed", (DWORD)NtWaitForDebugEvent(debug, FALSE, NULL, page), STATUS_ACCESS_VIOLATION);
 }
 
 static int child(void) {

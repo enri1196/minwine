@@ -4,9 +4,9 @@
 // M11, D1326, self-checking (D49, oracle = no): DbgPrint and its family, whose
 // text a debugger gets as OUTPUT_DEBUG_STRING_EVENT, and the filters. From
 // Learn: DbgPrintEx's levels below 32 are bit numbers, and only errors are
-// shown by default. Inferred: DbgPrint is never filtered, a text is cut at 512
-// bytes with a newline as its last, a component there is not is
-// STATUS_INVALID_PARAMETER_1, and changing a filter takes SeDebugPrivilege.
+// shown by default. From native run 52106714478 (D1417): DbgPrint is never
+// filtered, a text has 512 bytes with its NUL and ends in a newline if it was
+// cut, a component there is not shows nothing, and DbgPrompt is a breakpoint.
 #include "m11_b_p18.h"
 #include <stdarg.h>
 
@@ -50,18 +50,20 @@ static ULONG texts(void) {
 }
 
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "prompt")) return DbgPrompt("? ", (char[4]){0}, 4);
     if (argc > 1) return texts() == 0 && IsDebuggerPresent() ? 0x77 : 1;
-    char response[4] = "abc";
     is("quiet", texts(), 0);
-    is("prompt", DbgPrompt("? ", response, sizeof response), 0);
-    check("prompt-response", !strcmp(response, "abc"));
+    // Nobody handles its breakpoint.
+    is("prompt", start("prompt", 0) ? finish() : 0, STATUS_BREAKPOINT);
     is("error-shown", NtQueryDebugFilterState(IHVDRIVER, 0), 1);
     is("info-hidden", NtQueryDebugFilterState(IHVDRIVER, 3), 0);
     is("bits-shown", DbgQueryDebugFilterState(IHVDRIVER, 0x80000001), 1);
-    is("no-component", (DWORD)DbgQueryDebugFilterState(0x10000, 0), 0xC00000EF);
-    is("set", (DWORD)NtSetDebugFilterState(IHVDRIVER, 3, TRUE), 0xC0000022);
-    is("dbg-set", (DWORD)DbgSetDebugFilterState(IHVDRIVER, 3, TRUE), 0xC0000022);
-    is("not-set", NtQueryDebugFilterState(IHVDRIVER, 3), 0);
+    is("no-component", (DWORD)DbgQueryDebugFilterState(0x10000, 0), 0);
+    // An administrator may (the run), who puts it back here.
+    DWORD s = NtSetDebugFilterState(IHVDRIVER, 3, TRUE);
+    check("set", s == 0 || s == 0xC0000022);
+    is("is-set", NtQueryDebugFilterState(IHVDRIVER, 3), s == 0);
+    is("dbg-set", (DWORD)DbgSetDebugFilterState(IHVDRIVER, 3, FALSE), s);
 
     static const char *want[] = {"plain\n", "text -5 z 0x1f wide 1234567890123", "1234", "7", "v", "prefix: v", NULL};
     DEBUG_EVENT e;
@@ -69,9 +71,9 @@ int main(int argc, char **argv) {
     if (!to_breakpoint(&e)) return 1;
     go_on(&e, DBG_CONTINUE);
     for (int i = 0; i < 7 && until(&e, OUTPUT_DEBUG_STRING_EVENT); i++) {
-        char text[600] = {0}, cut[513] = {0}, name[16];
-        memset(cut, 'x', 511);
-        cut[511] = '\n';
+        char text[600] = {0}, cut[512] = {0}, name[16];
+        memset(cut, 'x', 510);
+        cut[510] = '\n';
         const char *expected = want[i] ? want[i] : cut;
         ReadProcessMemory(child_.hProcess, e.u.DebugString.lpDebugStringData, text, strlen(expected), NULL);
         sprintf(name, "text-%d", i);

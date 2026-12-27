@@ -73,9 +73,11 @@ pub struct Rsa {
 }
 
 /// Check a `PUBLICKEYBLOB` or `PRIVATEKEYBLOB`: `NTE_BAD_ALGID` for an
-/// algorithm that is not RSA's, `NTE_BAD_DATA` for another magic, a modulus
-/// length that is not 384 to 16384 bits in bytes, or a blob shorter than its
-/// modulus length needs (inferred: Learn names the errors without cases).
+/// algorithm that is not RSA's, `NTE_BAD_LEN` for a blob shorter than its
+/// modulus length needs (native run 52106714478, a public one; D1417), and
+/// `NTE_BAD_DATA` for another magic, a modulus length that is not 384 to 16384
+/// bits in bytes, or a blob without its header (inferred: Learn names the
+/// errors without cases).
 pub fn rsa(b: &[u8]) -> Result<Rsa, u32> {
     let (kind, alg) = parse_header(b)?;
     if !matches!(alg, CALG_RSA_KEYX | CALG_RSA_SIGN) {
@@ -95,7 +97,7 @@ pub fn rsa(b: &[u8]) -> Result<Rsa, u32> {
     }
     let len = if private { private_len(bits as usize) } else { RSA_HEADER + bits as usize / 8 };
     if b.len() < len {
-        return Err(NTE_BAD_DATA);
+        return Err(NTE_BAD_LEN);
     }
     Ok(Rsa { alg, bits, private, len })
 }
@@ -169,7 +171,8 @@ mod tests {
         assert_eq!(rsa(&b), Ok(Rsa { alg: CALG_RSA_KEYX, bits: 512, private: false, len: 84 }));
         // One byte short at every length, and bytes after the key.
         for n in 0..b.len() {
-            assert_eq!(rsa(&b[..n]), Err(NTE_BAD_DATA), "{n}");
+            let e = if n < RSA_HEADER { NTE_BAD_DATA } else { NTE_BAD_LEN };
+            assert_eq!(rsa(&b[..n]), Err(e), "{n}");
         }
         assert_eq!(rsa(&public(512, 70)).unwrap().len, 84);
         for bits in [0, 8, 376, 513, 16392, u32::MAX, 0x8000_0000] {
@@ -189,7 +192,7 @@ mod tests {
         c[0] = PRIVATEKEYBLOB as u8;
         assert_eq!(rsa(&c), Err(NTE_BAD_DATA));
         c[8..12].copy_from_slice(b"RSA2");
-        assert_eq!(rsa(&c), Err(NTE_BAD_DATA));
+        assert_eq!(rsa(&c), Err(NTE_BAD_LEN));
         c.resize(private_len(512), 0);
         assert!(rsa(&c).unwrap().private);
         make_public(&mut c);

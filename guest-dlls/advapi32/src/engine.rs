@@ -130,9 +130,11 @@ fn import(b: &[u8]) -> Result<Key, u32> {
     Ok(Key(h))
 }
 
-/// Do the numbers of a `PRIVATEKEYBLOB` make a key? `NTE_BAD_DATA`.
+/// Do the numbers of a `PRIVATEKEYBLOB` make a key? `ERROR_INVALID_PARAMETER`
+/// (native run 52106714478, a changed modulus; D1417).
 pub fn check_private(b: &[u8]) -> Result<(), u32> {
-    import(b).map(drop)
+    let invalid = |e| if e == capi::NTE_BAD_DATA { capi::ERROR_INVALID_PARAMETER } else { e };
+    import(b).map(drop).map_err(invalid)
 }
 
 /// A new RSA key pair of `bits` as a `PRIVATEKEYBLOB` for `alg`.

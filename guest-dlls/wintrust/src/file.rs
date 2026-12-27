@@ -26,7 +26,7 @@ const PART: usize = 1 << 26;
 #[derive(Clone, Copy)]
 pub enum Subject {
     /// `hFile`: the file that the program has open (Learn: "the open file to be
-    /// verified"), whatever the path says (inferred).
+    /// verified"), whatever the path says (run 52106714478, D1417).
     Open(Handle),
     /// `pcwszFilePath`, without an `hFile`.
     Path(GuestPtr<u16>),
@@ -46,19 +46,33 @@ impl Subject {
         }
         let path = field!(info, WintrustFileInfo.pcwsz_file_path).cast::<GuestPtr<u16>>().read();
         if path.is_null() {
-            return Err(Verdict::of(status::E_INVALIDARG));
+            // The last error is run 52106714478's (D1417).
+            return Err(Verdict::of(status::TRUST_E_SUBJECT_FORM_UNKNOWN));
         }
         let file = field!(info, WintrustFileInfo.h_file).cast::<Handle>().read();
-        // INVALID_HANDLE_VALUE is no file, as NULL is (inferred).
+        // INVALID_HANDLE_VALUE is no file, as NULL is (run 52106714478, D1417).
         Ok(if file.is_null() || file == INVALID_HANDLE_VALUE { Subject::Path(path) } else { Subject::Open(file) })
     }
 
-    /// The whole file, or the error.
-    pub fn read(self) -> Result<Bytes, u32> {
-        match self {
-            Subject::Open(file) => read_mapped(file),
-            Subject::Path(path) => read_path(path),
-        }
+    /// The whole file. One that cannot be read is `CRYPT_E_FILE_ERROR` by its
+    /// path, and a subject of no known form by a handle (run 52106714478, D1417:
+    /// the last errors; that they are the results too is inferred).
+    pub fn read(self) -> Result<Bytes, Verdict> {
+        let (r, unread) = match self {
+            Subject::Open(file) => (read_mapped(file), status::TRUST_E_SUBJECT_FORM_UNKNOWN),
+            Subject::Path(path) => (read_path(path), status::CRYPT_E_FILE_ERROR),
+        };
+        r.map_err(|e| Verdict::of(if e == status::ERROR_NOT_ENOUGH_MEMORY { e } else { unread }))
+    }
+
+    /// Is it a handle for overlapped I/O? Windows' digest reads without an
+    /// `OVERLAPPED`, which fails on one, and is then a bad digest (run
+    /// 52106714478, D1417).
+    pub fn is_overlapped(self) -> bool {
+        let Subject::Open(file) = self else { return false };
+        let mut got = 0u32;
+        k::ReadFile(file, GuestPtr::null(), 0, GuestPtr::of(&mut got), 0) == 0
+            && ptr::last_error() == status::ERROR_INVALID_PARAMETER
     }
 }
 

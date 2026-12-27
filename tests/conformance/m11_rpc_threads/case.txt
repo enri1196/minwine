@@ -6,8 +6,10 @@
 # always find the server. A binding that is freed, or gets another
 # authentication, during a call passes no connection on to the wrong calls. A
 # call that fails leaves no memory and no handle behind. Learn's rules, and
-# minwine's where Learn leaves the result open. No golden: no native run yet,
-# and Wine was not run as the oracle.
+# minwine's where Learn leaves the result open. No golden: Wine
+# was not run as the oracle. Native run 52106714478 (D1417) confirms the stop
+# rules, the foreign binding's and the leaked call's; it ended in the third
+# check of "unregister", and what follows is not confirmed.
 exe = m11_rpc_threads.exe
 since = M11
 oracle = no

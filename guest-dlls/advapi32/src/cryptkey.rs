@@ -43,14 +43,20 @@ type Owner = Box<Key, SecretHeap>;
 /// contexts' lock when both are held.
 static KEYS: Table<Owner, 1024> = Table::new();
 
-/// Run `f` on live key `h` (no wait, no program memory): `NTE_BAD_KEY` for
-/// no key, `NTE_BAD_UID` when its context is gone.
+/// The error for a handle that is no key: `ERROR_INVALID_PARAMETER` for a
+/// destroyed one (native run 52106714478, D1417), `NTE_BAD_KEY` for none.
+fn no_key(h: u64) -> u32 {
+    if h == 0 { capi::NTE_BAD_KEY } else { capi::ERROR_INVALID_PARAMETER }
+}
+
+/// Run `f` on live key `h` (no wait, no program memory): [`no_key`] for no
+/// key, `ERROR_INVALID_PARAMETER` when its context is gone (the same run).
 fn with<R>(h: u64, f: impl FnOnce(&mut Kind) -> Result<R, u32>) -> Result<R, u32> {
-    let (ctx, stamp) = KEYS.with(h, |k| (k.ctx, k.stamp)).ok_or(capi::NTE_BAD_KEY)?;
+    let (ctx, stamp) = KEYS.with(h, |k| (k.ctx, k.stamp)).ok_or(no_key(h))?;
     if crypt::contexts(|c| c.stamp(ctx)) != Some(stamp) {
-        return Err(capi::NTE_BAD_UID);
+        return Err(capi::ERROR_INVALID_PARAMETER);
     }
-    KEYS.with(h, |k| f(&mut k.kind)).ok_or(capi::NTE_BAD_KEY)?
+    KEYS.with(h, |k| f(&mut k.kind)).ok_or(no_key(h))?
 }
 
 fn add(ctx: u64, kind: Kind) -> Result<u64, u32> {
@@ -140,7 +146,8 @@ pub extern "system" fn CryptGenKey(prov: Ptr, alg: u32, flags: u32, out: Ptr) ->
     done((|| {
         let provider = crypt::provider(prov)?;
         need(out)?;
-        crypt::key_flags(prov, flags)?;
+        let pair = matches!(alg, AT_KEYEXCHANGE | AT_SIGNATURE | keys::CALG_RSA_KEYX | keys::CALG_RSA_SIGN);
+        crypt::key_flags(prov, flags, pair)?;
         let spec = match alg {
             AT_KEYEXCHANGE | keys::CALG_RSA_KEYX => AT_KEYEXCHANGE,
             AT_SIGNATURE | keys::CALG_RSA_SIGN => AT_SIGNATURE,
@@ -192,7 +199,7 @@ pub extern "system" fn CryptDeriveKey(prov: Ptr, alg: u32, hash: Ptr, flags: u32
     done((|| {
         let provider = crypt::provider(prov)?;
         need(out)?;
-        crypt::key_flags(prov, flags)?;
+        crypt::key_flags(prov, flags, false)?;
         keys::key_bytes(provider, alg, flags >> 16)?;
         let (hash_alg, _, v) = hashes(|t| t.value(nt_types::wide(hash)))?;
         let s = Session::derive(provider, alg, flags, hash_alg, &v.bytes[..v.len])?;
@@ -213,7 +220,7 @@ pub extern "system" fn CryptDuplicateKey(key: Ptr, reserved: Ptr, flags: u32, ou
     done((|| {
         // The copy ends with the key's context, not with the next one in its
         // slot.
-        let (ctx, stamp) = KEYS.with(key, |k| (k.ctx, k.stamp)).ok_or(capi::NTE_BAD_KEY)?;
+        let (ctx, stamp) = KEYS.with(key, |k| (k.ctx, k.stamp)).ok_or(no_key(key))?;
         let kind = with(key, |k| {
             Ok(match k {
                 Kind::Session(s) => Kind::Session(s.clone()),
@@ -229,12 +236,13 @@ pub extern "system" fn CryptDuplicateKey(key: Ptr, reserved: Ptr, flags: u32, ou
 /// pair. A key of a released context is freed too.
 #[unsafe(no_mangle)]
 pub extern "system" fn CryptDestroyKey(key: Ptr) -> u32 {
-    match KEYS.remove(nt_types::wide(key)) {
+    let key = nt_types::wide(key);
+    match KEYS.remove(key) {
         Some(k) => {
             drop(k);
             1
         }
-        None => fail(capi::NTE_BAD_KEY),
+        None => fail(no_key(key)),
     }
 }
 
@@ -330,7 +338,14 @@ pub extern "system" fn CryptEncrypt(key: Ptr, hash: Ptr, last: u32, flags: u32, 
                 if block != 0 && last == 0 && !n.is_multiple_of(block) {
                     return Err(capi::NTE_BAD_DATA);
                 }
-                let out = if last != 0 { keys::padded_len(n as u32, block as u32)? } else { n as u32 };
+                let out = match keys::padded_len(n as u32, block as u32) {
+                    _ if last == 0 => n as u32,
+                    Ok(v) => v,
+                    // The size alone is answered, wrapped round: the call
+                    // succeeds (native run 52106714478); the size is inferred.
+                    Err(_) if data == 0 => 0,
+                    Err(e) => return Err(e),
+                };
                 if data == 0 || size < out {
                     write_u32(len, out);
                     return if data == 0 { Ok(()) } else { Err(capi::ERROR_MORE_DATA) };
@@ -571,6 +586,9 @@ fn export(key: u64, exp: u64, kind: u32, flags: u32) -> Result<Secret, u32> {
             head[blob::HEADER..].copy_from_slice(&(body.len() as u32).to_le_bytes());
             session_blob(&head, &body).ok_or(capi::NTE_NO_MEMORY)
         }
+        // A session key has no blob of a key pair (native run 52106714478 for
+        // the public one, D1417).
+        (What::Session { .. }, PUBLICKEYBLOB | PRIVATEKEYBLOB) => Err(capi::NTE_BAD_KEY),
         // Another kind of blob than the key's; and OPAQUEKEYBLOB and
         // SYMMETRICWRAPKEYBLOB (`limit capi-blobs`).
         _ => Err(capi::NTE_BAD_TYPE),
@@ -592,7 +610,8 @@ pub extern "system" fn CryptExportKey(key: Ptr, exp: Ptr, kind: u32, flags: u32,
 fn import(prov: u64, data: u64, len: usize, pub_key: u64, flags: u32) -> Result<Kind, u32> {
     const CRYPT_IPSEC_HMAC_KEY: u32 = 0x100;
     let provider = crypt::provider(prov)?;
-    crypt::key_flags(prov, flags & !CRYPT_IPSEC_HMAC_KEY & !CRYPT_OAEP)?;
+    let common = flags & !CRYPT_IPSEC_HMAC_KEY & !CRYPT_OAEP;
+    crypt::key_flags(prov, common, false)?;
     need(data)?;
     if !(blob::HEADER..=blob::MAX_BLOB).contains(&len) {
         return Err(capi::NTE_BAD_DATA);
@@ -624,6 +643,7 @@ fn import(prov: u64, data: u64, len: usize, pub_key: u64, flags: u32) -> Result<
             rsa(b, true)
         }
         PRIVATEKEYBLOB => {
+            crypt::key_flags(prov, common, true)?;
             if pub_key != 0 {
                 wrap_private(pub_key, &mut b, Dir::Decrypt)?;
             }
@@ -680,7 +700,8 @@ fn formats(flags: u32) -> Result<bool, u32> {
 /// `BOOL CryptSignHashW(HCRYPTHASH hHash, DWORD dwKeySpec, LPCWSTR
 /// szDescription, DWORD dwFlags, BYTE *pbSignature, DWORD *pdwSigLen)`: a
 /// PKCS #1 v1.5 signature of the hash, which it finishes, by the context's
-/// key pair. `szDescription` is ignored: Learn says it is no longer used.
+/// key pair, `NTE_BAD_KEYSET` without one (native run 52106714478, D1417).
+/// `szDescription` is ignored: Learn says it is no longer used.
 #[unsafe(no_mangle)]
 pub extern "system" fn CryptSignHashW(h: Ptr, spec: u32, _description: Ptr, flags: u32, sig: Ptr, len: Ptr) -> u32 {
     let h = nt_types::wide(h);
@@ -688,7 +709,8 @@ pub extern "system" fn CryptSignHashW(h: Ptr, spec: u32, _description: Ptr, flag
     done((|| {
         let ctx = hashes(|t| t.context(h))?;
         capi::sign_args(spec, flags)?;
-        let (key, _) = keyset::pair(ctx, spec)?;
+        let none = |e| if e == capi::NTE_NO_KEY { capi::NTE_BAD_KEYSET } else { e };
+        let (key, _) = keyset::pair(ctx, spec).map_err(none)?;
         need(len)?;
         let oid = formats(flags)?;
         let n = blob::rsa(&key)?.bits / 8;

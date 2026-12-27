@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1417
 - **Superseded by:** —
 
 minwine has no service control manager, no LSA process, no event log service

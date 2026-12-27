@@ -81,6 +81,9 @@ struct State {
     io: Option<[u64; 4]>,
     /// The initial thread's suspend count before its start.
     suspend: u32,
+    /// The holds of process state change objects, which are not in that count
+    /// (native run 52106714478, D1417).
+    frozen: u32,
     /// The resume record went (or the thread was never suspended).
     started: bool,
     /// A family member that ended without writing its exit code (D534).
@@ -178,15 +181,16 @@ impl ChildProcess {
         })
     }
 
-    /// The exit status a query reports (D534): the code once known,
-    /// `STATUS_PENDING` while running, `STATUS_NOT_SUPPORTED` for a member
-    /// that ended without writing one.
+    /// The exit status a query reports (D534): the code once known, that of a
+    /// `TerminateProcess` of this process at once (native run 52106714478 of
+    /// a debuggee held by its event, D1417), `STATUS_PENDING` while running,
+    /// `STATUS_NOT_SUPPORTED` for a member that ended without writing one.
     pub fn exit_status(&self) -> Result<u32, NtStatus> {
         let st = lock(&self.state);
         match st.exit {
             _ if st.no_code => Err(NtStatus::NOT_SUPPORTED),
             Some(code) => Ok(code),
-            None => Ok(NtStatus::PENDING.to_raw()),
+            None => Ok(st.terminate.unwrap_or(NtStatus::PENDING.to_raw())),
         }
     }
 
@@ -255,20 +259,28 @@ impl ChildProcess {
         true
     }
 
-    /// `TerminateProcess` (D278): record `code` (the first wins) and send
-    /// `SIGKILL` through the pidfd.
+    /// `TerminateProcess` (D278): record `code` and send `SIGKILL` through
+    /// the pidfd. One that has ended, or was told to, is
+    /// `STATUS_PROCESS_IS_TERMINATING`.
     pub fn terminate(&self, code: u32) -> Result<(), NtStatus> {
         if self.member.is_some() {
             return Err(NtStatus::NOT_SUPPORTED);
         }
-        {
-            let mut st = lock(&self.state);
-            if st.exit.is_some() {
-                return Err(NtStatus::PROCESS_IS_TERMINATING);
-            }
-            st.terminate.get_or_insert(code);
-        }
+        self.terminating(code)?;
         sys::process::pidfd_kill(self.pidfd.as_fd()).map_err(|_| NtStatus::ACCESS_DENIED)
+    }
+
+    /// The process is to end with `code`, unless it has or was told to end:
+    /// the first code stays (native run 52106714478, D1417).
+    fn terminating(&self, code: u32) -> Result<(), NtStatus> {
+        let mut st = lock(&self.state);
+        // One that has ended may not have been reaped yet.
+        let gone = || sys::notify::wait_readable(self.pidfd.as_fd(), Some(std::time::Duration::ZERO));
+        if st.exit.is_some() || st.terminate.is_some() || matches!(gone(), Ok(true)) {
+            return Err(NtStatus::PROCESS_IS_TERMINATING);
+        }
+        st.terminate = Some(code);
+        Ok(())
     }
 
     /// `NtResumeThread` on the initial thread: the previous suspend count;
@@ -276,17 +288,41 @@ impl ChildProcess {
     pub(crate) fn resume(&self) -> Result<u32, NtStatus> {
         let mut st = lock(&self.state);
         let prev = st.suspend;
-        if st.suspend > 0 {
-            st.suspend -= 1;
-            if st.suspend == 0 && !st.started {
-                st.started = true;
-                if let Some(ch) = lock(&self.channel).as_ref() {
-                    // A child that has ended cannot read it: no error then.
-                    let _ = sys::fd::send_with_fds(ch.as_fd(), &RESUME_RECORD, &[]);
-                }
+        st.suspend = prev.saturating_sub(1);
+        self.start_if_free(&mut st);
+        Ok(prev)
+    }
+
+    /// Start the first thread, once, when nothing holds it any more.
+    fn start_if_free(&self, st: &mut State) {
+        if st.suspend == 0 && st.frozen == 0 && !st.started {
+            st.started = true;
+            if let Some(ch) = lock(&self.channel).as_ref() {
+                // A child that has ended cannot read it: no error then.
+                let _ = sys::fd::send_with_fds(ch.as_fd(), &RESUME_RECORD, &[]);
             }
         }
-        Ok(prev)
+    }
+
+    /// Hold the process for a state change object: only before it starts, as
+    /// [`ChildProcess::suspend`], but apart from the thread's suspend count.
+    pub(crate) fn freeze(&self) -> Result<(), NtStatus> {
+        let mut st = lock(&self.state);
+        if st.exit.is_some() {
+            return Err(NtStatus::PROCESS_IS_TERMINATING);
+        }
+        if st.started {
+            return Err(NtStatus::NOT_SUPPORTED);
+        }
+        st.frozen += 1;
+        Ok(())
+    }
+
+    /// Take back one [`ChildProcess::freeze`].
+    pub(crate) fn thaw(&self) {
+        let mut st = lock(&self.state);
+        st.frozen = st.frozen.saturating_sub(1);
+        self.start_if_free(&mut st);
     }
 
     /// Its first thread was let go, or was never held.
@@ -381,12 +417,12 @@ pub(crate) fn terminate(b: &NtLayer, h: Handle, code: u32) -> Option<Result<NtRe
     Some(match process_of(b, h, pr::TERMINATE) {
         // A debuggee ends itself, so that its debugger hears of it: only once
         // its event is continued, as on Windows (D1326).
-        Ok(Proc::Child(c)) if c.running() && b.debuggee(c.pid).is_some() => {
+        Ok(Proc::Child(c)) if c.running() && b.debuggee(c.pid).is_some() => c.terminating(code).map(|()| {
             if let Some(l) = b.debuggee(c.pid) {
                 l.terminate(code);
             }
-            Ok(NtReply::Status(NtStatus::SUCCESS))
-        }
+            NtReply::Status(NtStatus::SUCCESS)
+        }),
         Ok(Proc::Child(c)) => c.terminate(code).map(|()| NtReply::Status(NtStatus::SUCCESS)),
         Ok(Proc::Current) => unreachable!("a child handle"),
         Err(s) => Err(s),
@@ -412,7 +448,10 @@ pub(crate) fn suspend_resume(
         },
         Err(s) => return Some(Err(s)),
     };
+    // An event of a debuggee holds its threads too.
+    let held = resume && b.event_pending(c.pid);
     let prev = if resume { c.resume() } else { c.suspend() };
+    let prev = prev.map(|n| n + u32::from(held && n != 0));
     Some(prev.map(|prev| match out {
         Some(p) => NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::u32(p, prev)] },
         None => NtReply::Status(NtStatus::SUCCESS),
@@ -564,7 +603,9 @@ fn entry(object: Object, access: u32, attributes: u32) -> Entry {
 }
 
 /// The object of the process `pid`: this one, a child this process holds, or
-/// another live member of its family; any other is `STATUS_INVALID_PARAMETER`.
+/// another live member of its family; any other is `STATUS_INVALID_PARAMETER`,
+/// and the system's own, which lists have (D832), `STATUS_ACCESS_DENIED`
+/// (native run 52106714478, D1417).
 pub(crate) fn object_of_pid(b: &mut NtLayer, pid: u32) -> Result<Object, NtStatus> {
     let id = u64::from(pid);
     if id == b.process_id {
@@ -572,7 +613,9 @@ pub(crate) fn object_of_pid(b: &mut NtLayer, pid: u32) -> Result<Object, NtStatu
     }
     let held = b.child(id).or_else(|| b.member(id));
     let found = if held.is_some() { held } else { open_member(b, pid)? };
-    found.map(Object::Child).ok_or(NtStatus::INVALID_PARAMETER)
+    const SYSTEM: u32 = 4;
+    let missing = if pid == SYSTEM { NtStatus::ACCESS_DENIED } else { NtStatus::INVALID_PARAMETER };
+    found.map(Object::Child).ok_or(missing)
 }
 
 /// `NtOpenProcess` (D278, D534): the current process, a child this process

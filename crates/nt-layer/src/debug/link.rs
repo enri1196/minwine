@@ -37,7 +37,7 @@ pub struct RemoteThread {
 }
 
 impl RemoteThread {
-    /// Its exit code, once it has ended.
+    /// Its exit code, once the debugger was told of its end.
     pub fn exit_code(&self) -> Option<u32> {
         *lock(&self.code)
     }
@@ -77,6 +77,9 @@ pub struct Link {
     created: AtomicBool,
     ended: AtomicBool,
     threads: Mutex<BTreeMap<u32, Arc<RemoteThread>>>,
+    /// Whose breakpoint a 64-bit debugger has yet to find in 64-bit code: the
+    /// first thread of a new 32-bit process, and those that break in.
+    native: Mutex<Vec<u32>>,
     /// The child it is, if this process created it.
     child: Mutex<Option<Arc<ChildProcess>>>,
 }
@@ -102,6 +105,7 @@ impl Link {
             created: AtomicBool::new(false),
             ended: AtomicBool::new(false),
             threads: Mutex::default(),
+            native: Mutex::default(),
             child: Mutex::default(),
         }
     }
@@ -190,6 +194,36 @@ impl Link {
     /// Was its thread `tid` told of?
     pub(super) fn knows(&self, tid: u32) -> bool {
         lock(&self.threads).contains_key(&tid)
+    }
+
+    /// How often a 64-bit debugger finds the breakpoint `m` of this 32-bit
+    /// process as one of 64-bit code before it is 32-bit code's, and whether
+    /// it is that at all (native run 52106714478, D1417): the breakpoint a new
+    /// process stops at is there in both kinds, the one of a thread that breaks
+    /// in only in the first.
+    pub(super) fn native_break(&self, m: &Message) -> (bool, bool) {
+        let code = m.data.first_chunk::<4>().map_or(0, |c| u32::from_le_bytes(*c));
+        match m.state() {
+            // One that was there already has no start address.
+            Some(state::CREATE_PROCESS) if m.args[event::START] != 0 => lock(&self.native).push(m.tid),
+            Some(state::CREATE_THREAD) if m.args[event::START] > u32::MAX.into() => lock(&self.native).push(m.tid),
+            Some(state::EXCEPTION) if code == NtStatus::BREAKPOINT.to_raw() => {
+                let mut n = lock(&self.native);
+                if let Some(i) = n.iter().position(|&t| t == m.tid) {
+                    n.remove(i);
+                    return (true, m.tid == self.main_tid);
+                }
+            }
+            _ => {}
+        }
+        (false, true)
+    }
+
+    /// Its thread `tid` ends with `code`: the debugger was told.
+    pub(super) fn thread_ending(&self, tid: u32, code: u32) {
+        if let Some(t) = lock(&self.threads).get(&tid) {
+            lock(&t.code).get_or_insert(code);
+        }
     }
 
     /// Its thread `tid` has ended.

@@ -40,8 +40,9 @@ use nt_types::abi::{
     ExceptionPointers, ExceptionRecord, IoStatusBlock, KernelUserTimes, MemoryBasicInformation, Peb, Teb,
     ThreadBasicInformation,
 };
+use nt_types::file::{info_class, options};
 use nt_types::memory::{MEM_COMMIT, PAGE_EXECUTE, PAGE_GUARD, PAGE_NOACCESS, PROCESS_TIMES};
-use nt_types::sync::{event, thread as th};
+use nt_types::sync::thread as th;
 use pe_core::image::{ImageFileHeader, ImageNtHeaders64, ImageOptionalHeader64};
 
 use crate::answer::{Error, bool_of};
@@ -195,17 +196,23 @@ impl Part {
 /// The dump file: writes at given offsets, remembering a failure.
 struct DumpFile {
     handle: Handle,
-    /// Set when a write is done, for a file opened for overlapped I/O.
-    written: Handle,
     whole: bool,
 }
 
 impl DumpFile {
+    /// A file opened for overlapped I/O takes no dump (native run
+    /// 52106714478, D1417).
     fn new(handle: Handle) -> DumpFile {
-        let mut written = Handle::NULL;
-        // A notification event.
-        imports::NtCreateEvent(GuestPtr::of(&mut written), event::ALL_ACCESS, 0, 0, 0);
-        DumpFile { handle, written, whole: true }
+        let (mut iosb, mut mode) = (IoStatusBlock::default(), 0u32);
+        let status = imports::NtQueryInformationFile(
+            handle,
+            GuestPtr::of(&mut iosb),
+            GuestPtr::of(&mut mode),
+            size_of::<u32>() as u32,
+            info_class::FILE_MODE_INFORMATION,
+        );
+        let synchronous = mode & (options::FILE_SYNCHRONOUS_IO_ALERT | options::FILE_SYNCHRONOUS_IO_NONALERT) != 0;
+        DumpFile { handle, whole: NtStatus(status).is_success() && synchronous }
     }
 
     fn bytes(&mut self, at: u32, data: &[u8]) {
@@ -220,21 +227,10 @@ impl DumpFile {
         let mut iosb = IoStatusBlock::default();
         let (iosb, mut at) = (GuestPtr::of(&mut iosb), i64::from(at));
         let null = GuestPtr::null();
-        let mut status =
-            imports::NtWriteFile(self.handle, self.written, 0, 0, iosb, from, len, GuestPtr::of(&mut at), null);
-        if NtStatus(status) == NtStatus::PENDING {
-            // `iosb` is written until the event is set.
-            imports::NtWaitForSingleObject(self.written, 0, GuestPtr::null());
-            status = nt_types::wide(field!(iosb, IoStatusBlock.status).read()) as u32;
-        }
+        let status =
+            imports::NtWriteFile(self.handle, Handle::NULL, 0, 0, iosb, from, len, GuestPtr::of(&mut at), null);
         let information = nt_types::wide(field!(iosb, IoStatusBlock.information).read());
         self.whole = NtStatus(status).is_success() && information == u64::from(len);
-    }
-}
-
-impl Drop for DumpFile {
-    fn drop(&mut self) {
-        imports::NtClose(self.written);
     }
 }
 

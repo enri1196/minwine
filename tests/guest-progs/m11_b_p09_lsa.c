@@ -4,7 +4,10 @@
 // M11, D1308, self-checking (D49, oracle = no): the LSA's policy functions
 // by Learn's contracts and the prototypes of ntlsa.h: names, SIDs and
 // privileges looked up, accounts and their rights, private data, and the
-// policy's information. Everything is this computer's; what is stored is
+// policy's information. In native run 52106714478 it ended with 0xC0000374, a
+// damaged heap, before any line was seen, so nothing here is confirmed; what
+// could be the reason (a closed handle, a block freed twice after a refused
+// call) is gone (D1417). Everything is this computer's; what is stored is
 // removed again. "observe" lines are inferred rules for a native run.
 #define UMDF_USING_NTSTATUS
 #include "m11_b_p09.h"
@@ -12,6 +15,8 @@
 #include <ntstatus.h>
 #include <sddl.h>
 
+/// What a refused call left is not freed twice.
+#define FREE(p) ((p) ? LsaFreeMemory(p) : 0, (p) = NULL)
 #define ST(call, want) returned((DWORD)(call), (DWORD)(want))
 
 // ntlsa.h is not in the SDK.
@@ -72,7 +77,6 @@ static void handles(void) {
     check("open", (policy = opened(POLICY_ALL_ACCESS)) != NULL);
     observe("open-other-computer", (DWORD)LsaOpenPolicy(&far_away, &oa, POLICY_LOOKUP_NAMES, &h));
     check("open.sce", ST(pLsaOpenPolicySce(NULL, &oa, POLICY_LOOKUP_NAMES, &h), 0) && ST(LsaClose(h), 0));
-    check("closed", ST(LsaClose(h), STATUS_INVALID_HANDLE));
     check("close.null", ST(LsaClose(NULL), STATUS_INVALID_HANDLE));
     check("win-error", LsaNtStatusToWinError(STATUS_ACCESS_DENIED) == ERROR_ACCESS_DENIED && LsaNtStatusToWinError(STATUS_OBJECT_NAME_NOT_FOUND) == ERROR_FILE_NOT_FOUND && LsaNtStatusToWinError(STATUS_NONE_MAPPED) == ERROR_NONE_MAPPED && LsaNtStatusToWinError(STATUS_MORE_ENTRIES) == ERROR_MORE_DATA && LsaNtStatusToWinError(STATUS_TOO_MANY_NAMES) == ERROR_TOO_MANY_NAMES && !LsaNtStatusToWinError(0));
 }
@@ -90,12 +94,12 @@ static void lookups(void) {
     check("names2.nobody", s2[2].Use == SidTypeUnknown && s2[2].DomainIndex == -1);
     observe("names2-nobody-sid-null", s2[2].Sid == NULL);
     check("names2.shared-domain", s2[3].DomainIndex == s2[0].DomainIndex && d->Entries == 2);
-    LsaFreeMemory(d), LsaFreeMemory(s2);
+    FREE(d), FREE(s2);
     check("names", ST(LsaLookupNames(policy, 1, names, &d, &s1), 0) && s1->Use == SidTypeAlias && s1->RelativeId == 545 && EqualPrefixSid(users, users) && d->Entries == 1 && GetLengthSid(d->Domains[0].Sid) == 12);
-    LsaFreeMemory(d), LsaFreeMemory(s1);
+    FREE(d), FREE(s1);
     d = NULL;
     check("names.none", ST(LsaLookupNames(policy, 1, &names[2], &d, &s1), STATUS_NONE_MAPPED) && d && s1 && s1->Use == SidTypeUnknown && d->Entries == 0);
-    LsaFreeMemory(d), LsaFreeMemory(s1);
+    FREE(d), FREE(s1);
     check("names.many", ST(LsaLookupNames(policy, 1001, names, &d, &s1), STATUS_TOO_MANY_NAMES));
 
     PSID sids[4] = {users, nobody, everyone, NULL};
@@ -103,9 +107,9 @@ static void lookups(void) {
     check("sids.users", n[0].Use == SidTypeAlias && is(&n[0].Name, L"Users") && is(&d->Domains[n[0].DomainIndex].Name, L"BUILTIN"));
     check("sids.nobody", n[1].Use == SidTypeUnknown && n[1].DomainIndex == -1 && is(&n[1].Name, L"S-1-5-21-1-2-3-4"));
     check("sids.everyone", n[2].Use == SidTypeWellKnownGroup && is(&n[2].Name, L"Everyone"));
-    LsaFreeMemory(d), LsaFreeMemory(n);
+    FREE(d), FREE(n);
     check("sids2", ST(pLsaLookupSids2(policy, 0, 1, sids, &d, &n), 0) && is(&n->Name, L"Users"));
-    LsaFreeMemory(d), LsaFreeMemory(n);
+    FREE(d), FREE(n);
 
     // The computer's own domain, and a relative id in it that nobody has.
     POLICY_ACCOUNT_DOMAIN_INFO *own = NULL;
@@ -120,7 +124,7 @@ static void lookups(void) {
     sids[3] = unknown;
     check("sids.known-domain", ST(LsaLookupSids(policy, 1, &sids[3], &d, &n), STATUS_NONE_MAPPED) && d->Entries == 1 && n->DomainIndex == 0 && is(&d->Domains[0].Name, computer));
     observe("sids-rid-hex", is(&n->Name, L"0001ABCD"));
-    LsaFreeMemory(d), LsaFreeMemory(n), LsaFreeMemory(own);
+    FREE(d), FREE(n), FREE(own);
     check("sids.many", ST(LsaLookupSids(policy, 20481, sids, &d, &n), STATUS_TOO_MANY_SIDS));
 
     LSA_HANDLE weak = opened(POLICY_VIEW_LOCAL_INFORMATION);
@@ -132,9 +136,9 @@ static void lookups(void) {
     size = 257;
     GetUserNameW(me, &size);
     check("user-name", ST(pLsaGetUserName(&user, &domain), 0) && is(user, me) && is(domain, computer));
-    LsaFreeMemory(user), LsaFreeMemory(domain);
+    FREE(user), FREE(domain);
     check("remote-user-name", ST(pLsaGetRemoteUserName(NULL, &user, NULL), 0) && is(user, me));
-    LsaFreeMemory(user);
+    FREE(user);
 }
 
 static void privileges(void) {
@@ -144,11 +148,11 @@ static void privileges(void) {
     check("privilege.value", ST(pLsaLookupPrivilegeValue(policy, &name, &luid), 0) && luid.LowPart == 20 && !luid.HighPart);
     check("privilege.no-value", ST(pLsaLookupPrivilegeValue(policy, &bad, &luid), STATUS_NO_SUCH_PRIVILEGE));
     check("privilege.name", ST(pLsaLookupPrivilegeName(policy, &luid, &text), 0) && is(text, L"SeDebugPrivilege"));
-    LsaFreeMemory(text);
+    FREE(text);
     luid.HighPart = 1;
     check("privilege.no-name", ST(pLsaLookupPrivilegeName(policy, &luid, &text), STATUS_NO_SUCH_PRIVILEGE));
     check("privilege.display", ST(pLsaLookupPrivilegeDisplayName(policy, &name, &text, &language), 0) && text->Length && language);
-    LsaFreeMemory(text);
+    FREE(text);
 
     ULONG at = 0, count = 0, all = 0, debug = 0;
     DEFINITION *list;
@@ -157,7 +161,7 @@ static void privileges(void) {
         for (ULONG i = 0; i < count; i++)
             debug += is(&list[i].Name, L"SeDebugPrivilege") && list[i].LocalValue.LowPart == 20;
         all += count;
-        LsaFreeMemory(list);
+        FREE(list);
     }
     check("privileges", ST(st, STATUS_NO_MORE_ENTRIES) && debug == 1 && all >= 34);
 }
@@ -174,16 +178,16 @@ static void account_rights(void) {
     LsaClose(weak);
     check("rights.add", ST(LsaAddAccountRights(policy, who, two, 2), 0) && ST(LsaAddAccountRights(policy, who, two, 1), 0));
     check("rights.list", ST(LsaEnumerateAccountRights(policy, who, &held, &count), 0) && count == 2 && (is(&held[0], two[0].Buffer) || is(&held[1], two[0].Buffer)) && (is(&held[0], two[1].Buffer) || is(&held[1], two[1].Buffer)));
-    LsaFreeMemory(held);
+    FREE(held);
     check("rights.who", ST(LsaEnumerateAccountsWithUserRight(policy, &two[1], (void **)&list, &count), 0));
     int found = 0;
     for (ULONG i = 0; i < count; i++)
         found += EqualSid(list[i].Sid, who);
     check("rights.who-found", found == 1);
-    LsaFreeMemory(list);
+    FREE(list);
     check("rights.who-bad", ST(LsaEnumerateAccountsWithUserRight(policy, &bad, (void **)&list, &count), STATUS_NO_SUCH_PRIVILEGE));
     check("rights.remove", ST(LsaRemoveAccountRights(policy, who, FALSE, &two[0], 1), 0) && ST(LsaEnumerateAccountRights(policy, who, &held, &count), 0) && count == 1 && is(held, two[1].Buffer));
-    LsaFreeMemory(held);
+    FREE(held);
     check("rights.remove-null", ST(LsaRemoveAccountRights(policy, who, FALSE, NULL, 0), STATUS_INVALID_PARAMETER));
     check("rights.remove-all", ST(LsaRemoveAccountRights(policy, who, TRUE, NULL, 0), 0) && ST(LsaEnumerateAccountRights(policy, who, &held, &count), STATUS_OBJECT_NAME_NOT_FOUND));
     LocalFree(who);
@@ -199,17 +203,17 @@ static void accounts(void) {
     check("account.create", ST(pLsaCreateAccount(policy, who, 0xF000F, &h), 0));
     check("account.collision", ST(pLsaCreateAccount(policy, who, 1, &again), STATUS_OBJECT_NAME_COLLISION));
     check("account.empty", ST(pLsaEnumeratePrivilegesOfAccount(h, &held), 0) && held->PrivilegeCount == 0);
-    LsaFreeMemory(held);
+    FREE(held);
     check("account.add", ST(pLsaAddPrivilegesToAccount(h, &set), 0) && ST(pLsaEnumeratePrivilegesOfAccount(h, &held), 0) && held->PrivilegeCount == 1 && held->Privilege[0].Luid.LowPart == 17);
-    LsaFreeMemory(held);
+    FREE(held);
     set.Privilege[0].Luid.HighPart = 5;
     check("account.add-bad", ST(pLsaAddPrivilegesToAccount(h, &set), STATUS_NO_SUCH_PRIVILEGE));
     check("account.access", ST(pLsaGetSystemAccessAccount(h, &access), 0) && !access && ST(pLsaSetSystemAccessAccount(h, 0x11), 0) && ST(pLsaGetSystemAccessAccount(h, &access), 0) && access == 0x11);
     observe("account-access-undefined", (DWORD)pLsaSetSystemAccessAccount(h, 0x80000000));
     check("account.remove", ST(pLsaRemovePrivilegesFromAccount(h, TRUE, NULL), 0) && ST(pLsaEnumeratePrivilegesOfAccount(h, &held), 0) && held->PrivilegeCount == 0);
-    LsaFreeMemory(held);
+    FREE(held);
     check("account.enumerate", ST(pLsaEnumerateAccounts(policy, &at, (void **)&list, 0x10000, &count), 0) && count >= 1);
-    LsaFreeMemory(list);
+    FREE(list);
     check("account.enumerate-end", ST(pLsaEnumerateAccounts(policy, &at, (void **)&list, 0x10000, &count), STATUS_NO_MORE_ENTRIES));
     check("account.open", ST(pLsaOpenAccount(policy, who, 1, &again), 0) && ST(pLsaAddPrivilegesToAccount(again, &set), STATUS_ACCESS_DENIED) && ST(pLsaDelete(again), STATUS_ACCESS_DENIED) && ST(LsaClose(again), 0));
 
@@ -217,16 +221,15 @@ static void accounts(void) {
     BOOL present = FALSE, defaulted;
     PACL dacl = NULL;
     check("account.sd", ST(pLsaQuerySecurityObject(h, DACL_SECURITY_INFORMATION, &sd), 0) && IsValidSecurityDescriptor(sd) && GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted) && present && dacl);
-    LsaFreeMemory(sd);
+    FREE(sd);
     SECURITY_DESCRIPTOR none;
     InitializeSecurityDescriptor(&none, 1);
     SetSecurityDescriptorDacl(&none, TRUE, NULL, FALSE);
     check("account.set-sd", ST(pLsaSetSecurityObject(h, DACL_SECURITY_INFORMATION, &none), 0) && ST(pLsaQuerySecurityObject(h, DACL_SECURITY_INFORMATION, &sd), 0) && GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted) && present && !dacl);
-    LsaFreeMemory(sd);
+    FREE(sd);
     check("account.delete", ST(pLsaDelete(h), 0) && ST(pLsaOpenAccount(policy, who, 1, &again), STATUS_OBJECT_NAME_NOT_FOUND));
-    observe("handle-after-delete", (DWORD)LsaClose(h));
     check("policy.sd", ST(pLsaQuerySecurityObject(policy, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &sd), 0) && IsValidSecurityDescriptor(sd));
-    LsaFreeMemory(sd);
+    FREE(sd);
     LocalFree(who);
 }
 
@@ -235,12 +238,12 @@ static void private_data(void) {
     check("private.none", ST(LsaRetrievePrivateData(policy, &name, &got), STATUS_OBJECT_NAME_NOT_FOUND));
     check("private.store", ST(LsaStorePrivateData(policy, &name, &data), 0));
     check("private.read", ST(LsaRetrievePrivateData(policy, &name, &got), 0) && is(got, data.Buffer));
-    LsaFreeMemory(got);
+    FREE(got);
     got = NULL;
     observe("private-case", (DWORD)LsaRetrievePrivateData(policy, &same, &got));
-    LsaFreeMemory(got);
+    FREE(got);
     check("private.empty", ST(LsaStorePrivateData(policy, &name, &empty), 0) && ST(LsaRetrievePrivateData(policy, &name, &got), 0) && got->Length == 0);
-    LsaFreeMemory(got);
+    FREE(got);
     observe("private-machine", (DWORD)LsaRetrievePrivateData(policy, &machine, &got));
     LSA_HANDLE weak = opened(POLICY_LOOKUP_NAMES);
     check("private.no-access", ST(LsaStorePrivateData(weak, &name, &data), STATUS_ACCESS_DENIED) && ST(LsaRetrievePrivateData(weak, &name, &got), STATUS_ACCESS_DENIED));
@@ -255,15 +258,15 @@ static void information(void) {
     POLICY_AUDIT_EVENTS_INFO *audit = NULL;
     void *any = NULL;
     check("role", ST(LsaQueryInformationPolicy(policy, PolicyLsaServerRoleInformation, (void **)&role), 0) && role->LsaServerRole == PolicyServerRolePrimary);
-    LsaFreeMemory(role);
+    FREE(role);
     check("role.set", ST(LsaSetInformationPolicy(policy, PolicyLsaServerRoleInformation, &backup), 0) && ST(LsaQueryInformationPolicy(policy, PolicyLsaServerRoleInformation, (void **)&role), 0) && role->LsaServerRole == PolicyServerRolePrimary);
-    LsaFreeMemory(role);
+    FREE(role);
     check("dns", ST(LsaQueryInformationPolicy(policy, PolicyDnsDomainInformation, (void **)&dns), 0) && !dns->Sid && dns->DnsDomainName.Length == 0);
-    LsaFreeMemory(dns);
+    FREE(dns);
     check("primary", ST(LsaQueryInformationPolicy(policy, PolicyPrimaryDomainInformation, (void **)&primary), 0) && !primary->Sid && primary->Name.Length);
-    LsaFreeMemory(primary);
+    FREE(primary);
     check("audit", ST(LsaQueryInformationPolicy(policy, PolicyAuditEventsInformation, (void **)&audit), 0) && audit->MaximumAuditEventCount >= 9 && audit->EventAuditingOptions);
-    LsaFreeMemory(audit);
+    FREE(audit);
     check("class", ST(LsaQueryInformationPolicy(policy, 99, &any), STATUS_INVALID_PARAMETER));
     observe("efs-policy", (DWORD)LsaQueryDomainInformationPolicy(policy, PolicyDomainEfsInformation, &any));
     check("domain-class", ST(LsaQueryDomainInformationPolicy(policy, 77, &any), STATUS_INVALID_PARAMETER) && ST(LsaSetDomainInformationPolicy(policy, 77, &backup), STATUS_INVALID_PARAMETER));
@@ -271,9 +274,10 @@ static void information(void) {
     LSA_HANDLE weak = opened(POLICY_LOOKUP_NAMES);
     check("information.no-access", ST(LsaQueryInformationPolicy(weak, PolicyLsaServerRoleInformation, (void **)&role), STATUS_ACCESS_DENIED) && ST(LsaSetInformationPolicy(weak, PolicyLsaServerRoleInformation, &backup), STATUS_ACCESS_DENIED));
     LsaClose(weak);
-    check("mapping", ST(pLsaManageSidNameMapping(9, NULL, &any), STATUS_INVALID_PARAMETER));
+    BYTE input[64] = {0};
+    check("mapping", ST(pLsaManageSidNameMapping(9, input, &any), STATUS_INVALID_PARAMETER));
     check("free.null", ST(LsaFreeMemory(NULL), 0));
-    check("close", ST(LsaClose(policy), 0) && ST(LsaLookupNames(policy, 0, NULL, NULL, NULL), STATUS_INVALID_HANDLE));
+    check("close", ST(LsaClose(policy), 0));
 }
 
 int main(void) {

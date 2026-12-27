@@ -4,7 +4,8 @@
 //! phnt has the prototypes and structures of all but `RtlQueryProcessHeap`-,
 //! `Lock`- and `BackTraceInformation`, which take the query buffer, and
 //! `RtlQueryModuleInformation`, whose are those Learn gives for the drivers'
-//! `AuxKlibQueryModuleInformation`. The calls are undocumented: statuses, what a
+//! `AuxKlibQueryModuleInformation`. The calls are undocumented: the statuses and
+//! the heaps' sizes and flags are native run 52106714478's (D1417); what a
 //! buffer reserves and the numbering of the modules are inferred. Another
 //! process is `STATUS_NOT_SUPPORTED`.
 
@@ -191,37 +192,14 @@ pub extern "system" fn LdrQueryProcessModuleInformation(out: Ptr, size: u32, ret
 
 /// `NTSTATUS RtlQueryModuleInformation(PULONG InformationLength, ULONG
 /// SizePerModule, PVOID InformationBuffer)`: a base address or an
-/// `AUX_MODULE_EXTENDED_INFO` for each module; without a buffer, the bytes that
-/// takes.
+/// `AUX_MODULE_EXTENDED_INFO` for each of the system's drivers (native run
+/// 52106714478, D1417), of which minwine has none and makes up none (D1118).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlQueryModuleInformation(length: Ptr, each: u32, out: Ptr) -> u32 {
-    let extended = match each as usize {
-        n if n == size_of::<AuxModuleExtendedInfo>() => true,
-        n if n == size_of::<Ptr>() => false,
-        _ => return NtStatus::INVALID_PARAMETER_2.0,
-    };
-    let _loader = LoaderLock::take();
-    let needed = each * entries().count() as u32;
-    let room = GuestPtr::<u32>::new(wide(length)).read();
-    ptr::write_u32(wide(length), needed);
-    if out == 0 {
-        return NtStatus::SUCCESS.0;
+pub extern "system" fn RtlQueryModuleInformation(_length: Ptr, each: u32, _out: Ptr) -> u32 {
+    if ![size_of::<AuxModuleExtendedInfo>(), size_of::<Ptr>()].contains(&(each as usize)) {
+        return NtStatus::INVALID_PARAMETER_2.0;
     }
-    if room < needed {
-        return NtStatus::BUFFER_TOO_SMALL.0;
-    }
-    for (i, e) in entries().enumerate() {
-        let image_base = field!(e, LdrDataTableEntry.dll_base).read();
-        if extended {
-            let (full_path_name, file_name_offset) = path(e);
-            let image_size = field!(e, LdrDataTableEntry.size_of_image).read();
-            let info = AuxModuleExtendedInfo { image_base, image_size, file_name_offset, full_path_name, _pad: [0; 2] };
-            GuestPtr::<AuxModuleExtendedInfo>::new(wide(out)).add(i).write(info);
-        } else {
-            GuestPtr::<Ptr>::new(wide(out)).add(i).write(image_base);
-        }
-    }
-    NtStatus::SUCCESS.0
+    NtStatus::NOT_SUPPORTED.0
 }
 
 fn modules(b: Buffer) -> Result<(), NtStatus> {
@@ -275,6 +253,12 @@ fn walk(h: u64, mut f: impl FnMut(&RtlHeapWalkEntry) -> Result<(), NtStatus>) ->
     }
 }
 
+/// What the block at `e` takes, by Windows' count: with its 8 bytes of
+/// overhead, in units of 16 bytes or 8 (native run 52106714478, D1417).
+fn block_size(e: &RtlHeapWalkEntry) -> u64 {
+    (wide(e.data_size) + 8).next_multiple_of(pick(16, 8) as u64)
+}
+
 fn heap_entry(e: &RtlHeapWalkEntry) -> RtlHeapEntry {
     let segment = e.flags & RtlHeapWalkEntry::SEGMENT != 0;
     let flags = match e.flags {
@@ -282,7 +266,7 @@ fn heap_entry(e: &RtlHeapWalkEntry) -> RtlHeapEntry {
         f => f & (RtlHeapWalkEntry::BUSY | RtlHeapWalkEntry::SEGMENT),
     };
     RtlHeapEntry {
-        size: e.data_size,
+        size: if flags & RtlHeapWalkEntry::BUSY != 0 { narrow(block_size(e)) } else { e.data_size },
         flags,
         value: if segment { narrow(e.committed_size.into()) } else { 0 },
         second: if segment { e.first_entry } else { 0 },
@@ -294,10 +278,13 @@ fn heap_entry(e: &RtlHeapWalkEntry) -> RtlHeapEntry {
 fn heap(b: Buffer, h: u64, list: bool) -> Result<RtlHeapInformation, NtStatus> {
     /// What goes before each block.
     const OVERHEAD: u16 = 16;
+    /// `HEAP_CLASS_1`: a heap `RtlCreateHeap` made for the program.
+    const PRIVATE: u32 = 0x1000;
     let u = Heap(h).usage(&Guest).map_err(|BadEntry| NtStatus::INVALID_HANDLE)?;
-    let mut n = 0u32;
-    walk(h, |_| {
+    let (mut n, mut allocated) = (0u32, 0);
+    walk(h, |e| {
         n += 1;
+        allocated += if e.flags & RtlHeapWalkEntry::BUSY != 0 { block_size(e) } else { 0 };
         Ok(())
     })?;
     let mut at = 0;
@@ -312,9 +299,9 @@ fn heap(b: Buffer, h: u64, list: bool) -> Result<RtlHeapInformation, NtStatus> {
     }
     Ok(RtlHeapInformation {
         base_address: narrow(h),
-        flags: Heap(h).flags(&Guest),
+        flags: Heap(h).flags(&Guest) | if h == crate::heap::process_heap() { 0 } else { PRIVATE },
         entry_overhead: OVERHEAD,
-        bytes_allocated: narrow(u.allocated),
+        bytes_allocated: narrow(allocated),
         bytes_committed: narrow(u.committed),
         number_of_entries: n,
         entries: narrow(at),
@@ -382,8 +369,11 @@ fn own(pid: Ptr) -> Result<(), NtStatus> {
     let mut h: Ptr = 0;
     let (out, oa, id) = (narrow(addr_of(&mut h)), narrow(addr_of(&mut oa)), narrow(addr_of(&mut id)));
     let s = stubs::NtOpenProcess(out, pr::QUERY_LIMITED_INFORMATION, oa, id);
-    if s != 0 {
-        return Err(NtStatus(s));
+    match NtStatus(s) {
+        NtStatus::SUCCESS => {}
+        // No process has the id (native run 52106714478, D1417).
+        NtStatus::INVALID_PARAMETER => return Err(NtStatus::INVALID_CID),
+        s => return Err(s),
     }
     stubs::NtClose(GuestPtr::<Ptr>::new(addr_of(&mut h)).read() as nt_types::SPtr);
     Err(NtStatus::NOT_SUPPORTED)
@@ -391,30 +381,17 @@ fn own(pid: Ptr) -> Result<(), NtStatus> {
 
 /// `NTSTATUS RtlQueryProcessDebugInformation(HANDLE UniqueProcessId, ULONG
 /// Flags, PRTL_DEBUG_INFORMATION Buffer)`: the buffer has the answer of the last
-/// query alone.
+/// query alone. What minwine has nothing of leaves nothing there, as an unknown
+/// flag does: no code is verified, and there are no 32-bit modules beside those
+/// of 64 bits.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlQueryProcessDebugInformation(pid: Ptr, asked: u32, buffer: Ptr) -> u32 {
-    const DONE: u32 = flags::MODULES
-        | flags::BACKTRACES
-        | flags::HEAP_SUMMARY
-        | flags::HEAP_TAGS
-        | flags::HEAP_ENTRIES
-        | flags::LOCKS
-        | flags::MODULESEX
-        | flags::NONINVASIVE;
-    const KNOWN: u32 = DONE
-        | flags::MODULES32
-        | flags::VERIFIER_OPTIONS
-        | flags::HEAP_SEGMENTS
-        | flags::CS_OWNER
-        | flags::NONINVASIVE_CS_OWNER;
+    /// What would have an answer that minwine does not give.
+    const MISSING: u32 = flags::HEAP_SEGMENTS | flags::CS_OWNER | flags::NONINVASIVE_CS_OWNER;
     let b = Buffer::new(wide(buffer));
     let query = || {
-        if asked & !KNOWN != 0 {
-            return Err(NtStatus::INVALID_PARAMETER);
-        }
         own(pid)?;
-        if asked & !DONE != 0 {
+        if asked & MISSING != 0 {
             return Err(NtStatus::NOT_SUPPORTED);
         }
         let of_the_view = b.read();
@@ -450,8 +427,11 @@ pub extern "system" fn RtlQueryProcessDebugInformation(pid: Ptr, asked: u32, buf
 }
 
 /// `NTSTATUS RtlSetProcessDebugInformation(HANDLE UniqueProcessId, ULONG Flags,
-/// PRTL_DEBUG_INFORMATION Buffer)`: nothing of it can be set here.
+/// PRTL_DEBUG_INFORMATION Buffer)`: only the options of the verifier can be set
+/// (inferred), which minwine has none of. The other flags change nothing, as in
+/// native run 52106714478 (D1417).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetProcessDebugInformation(pid: Ptr, _flags: u32, _buffer: Ptr) -> u32 {
-    own(pid).err().unwrap_or(NtStatus::NOT_SUPPORTED).0
+pub extern "system" fn RtlSetProcessDebugInformation(pid: Ptr, asked: u32, _buffer: Ptr) -> u32 {
+    let verifier = asked & flags::VERIFIER_OPTIONS != 0;
+    crate::ntbase::code(own(pid).and(if verifier { Err(NtStatus::NOT_SUPPORTED) } else { Ok(()) }))
 }

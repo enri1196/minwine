@@ -630,6 +630,13 @@ core::arch::global_asm!(
     target = sym crate::sid::initialize_sid_va,
 );
 
+/// `STATUS_BREAKPOINT` in the calling thread.
+pub(crate) fn breakpoint() {
+    // SAFETY: `int3` raises an exception and touches neither registers nor
+    // memory.
+    unsafe { core::arch::asm!("int3", options(nostack)) }
+}
+
 /// `__fastfail(code)`: the process ends with `STATUS_STACK_BUFFER_OVERRUN`.
 pub(crate) fn fast_fail(code: u32) -> ! {
     // SAFETY: `int 0x29` raises the fast-fail exception, which the runtime

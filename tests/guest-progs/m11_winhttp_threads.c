@@ -10,12 +10,16 @@
 // accepted one.
 //
 //   read.*     four threads start a read together, each with its own buffer
-//              and count: the accepted one gets its byte and its count, and
-//              the others' stay as they were
+//              and count: the accepted one gets its byte, and the others'
+//              stay as they were. Learn wants NULL for the count of an
+//              asynchronous read; Windows does not always give it (native run
+//              52106714478, D1417), minwine does
 //   write.*    two threads write 3 MiB each: the accepted write goes to the
 //              server whole
 //   send.*     two threads send with their own dwContext: the callback gets
-//              the accepted one's
+//              the accepted one's. In native run 52106714478 it was not always
+//              one that was accepted: the first may be over when the second
+//              starts
 //   headers.*  four threads add 50 headers each: the server gets all 200
 //   timeouts.* a thread sets the receive timeout while another one keeps
 //              setting the connect timeout: the receive timeout holds
@@ -191,18 +195,16 @@ static void together(int n, int times, Work f, Work after) {
 static HINTERNET session, server_h;
 static HANDLE done;
 static volatile DWORD last_status, last_written;
-static volatile DWORD_PTR sent_context;
 
 static void CALLBACK callback(HINTERNET h, DWORD_PTR ctx, DWORD status, LPVOID info, DWORD len) {
     (void)h;
+    (void)ctx;
     (void)len;
     switch (status) {
-    case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
-        sent_context = ctx;
-        break;
     case WINHTTP_CALLBACK_STATUS_WRITE_COMPLETE:
         last_written = *(DWORD *)info;
         break;
+    case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
     case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
     case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
     case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
@@ -302,7 +304,7 @@ static void read_tests(void) {
     together(4, BYTES / 4, read_one, after_read);
     check(read_strange == 0, "read.accepted-or-refused");
     check(read_bytes == 0, "read.byte-to-its-buffer");
-    check(read_counts == 0, "read.count-to-its-count");
+    printf("observe read.counts-not-given %d\n", read_counts);
     check(read_others == 0, "read.others-untouched");
     WinHttpCloseHandle(request);
 }
@@ -351,7 +353,22 @@ static void write_tests(void) {
 #define SENT 65536
 
 static char *optional;
-static int send_strange, send_context;
+static int send_strange, send_context, send_both;
+/// Set once for each send that ends, and when the handle is closed: nothing
+/// of a round is told in the next one.
+static HANDLE send_sem, send_closed;
+static volatile LONG send_seen;
+
+static void CALLBACK send_callback(HINTERNET h, DWORD_PTR ctx, DWORD status, LPVOID info, DWORD len) {
+    (void)h;
+    (void)info;
+    (void)len;
+    if (status == WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE || status == WINHTTP_CALLBACK_STATUS_REQUEST_ERROR) {
+        if (ctx == 100 || ctx == 101) InterlockedOr(&send_seen, 1 << (ctx - 100));
+        ReleaseSemaphore(send_sem, 1, NULL);
+    }
+    if (status == WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING) SetEvent(send_closed);
+}
 
 static void send_one(int i, int round) {
     (void)round;
@@ -361,15 +378,32 @@ static void send_one(int i, int round) {
 
 static void send_tests(void) {
     optional = calloc(1, SENT);
+    send_sem = CreateSemaphoreW(NULL, 0, 100, NULL);
+    send_closed = CreateEventW(NULL, FALSE, FALSE, NULL);
     for (int round = 0; round < 150; round++) {
         request = open_request(L"POST", L"/empty");
+        WinHttpSetStatusCallback(request, send_callback, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
+        send_seen = 0;
         together(2, 1, send_one, NULL);
-        int one = accepted(2);
-        if (one < 0 || !completes(WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE)) send_strange++;
-        else if (sent_context != (DWORD_PTR)(100 + one)) send_context++;
+        LONG taken = 0;
+        for (int i = 0; i < 2; i++) {
+            if (ok[i]) {
+                taken |= 1 << i;
+                if (WaitForSingleObject(send_sem, 20000) != WAIT_OBJECT_0) send_strange++;
+            } else if (error[i] != ERROR_WINHTTP_INCORRECT_HANDLE_STATE) {
+                printf("  a refused send: error %lu\n", error[i]);
+                send_strange++;
+            }
+        }
+        if (!taken) send_strange++;
+        if (taken == 3) send_both++;
+        if (send_seen & ~taken) send_context++;
         WinHttpCloseHandle(request);
+        if (taken) WaitForSingleObject(send_closed, 20000);
+        while (WaitForSingleObject(send_sem, 0) == WAIT_OBJECT_0) {}
     }
-    check(send_strange == 0, "send.one-accepted");
+    printf("observe send.both-accepted %d\n", send_both);
+    check(send_strange == 0, "send.accepted-or-refused");
     check(send_context == 0, "send.context-of-the-accepted");
 }
 

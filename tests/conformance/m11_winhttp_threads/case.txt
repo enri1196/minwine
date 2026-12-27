@@ -7,8 +7,10 @@
 # sent, and a receive timeout holds while another thread sets the connect
 # timeout. A send that races a close is told of once. A request opened in a
 # REDIRECT callback that closed its own hears nothing of the closed one. Learn
-# allows one operation at a time on a request. No golden: no native run yet,
-# and Wine was not run as the oracle.
+# allows one operation at a time on a request. No golden: Wine
+# was not run as the oracle. Native run 52106714478 (D1417) confirms the reads
+# and writes but the count of an asynchronous read; what follows the sends is
+# not confirmed.
 exe = m11_winhttp_threads.exe
 since = M11
 oracle = no

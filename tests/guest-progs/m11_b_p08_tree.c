@@ -6,7 +6,9 @@
 // contracts of GetInheritanceSource, FreeInheritedFromArray and
 // TreeSet/TreeResetNamedSecurityInfo. "observe" lines are inferred rules for
 // a native run. D1282, D1284: what links in a tree lead to stays as it is,
-// also when a link takes a container's place during the call.
+// also when a link takes a container's place during the call. Run 52106714478
+// (D1417) got as far as `creators`, where this program had no right to make
+// its file and crashed: nothing from there on is confirmed.
 #include "m11_b_p08.h"
 
 #define TOP L"m11_b_p08_tree.tmp"
@@ -59,7 +61,9 @@ static struct {
     int swapped, no_more; // `no_more`: ask for no more calls when first called
 } seen;
 
-static VOID progress(LPWSTR name, DWORD status, PPROG_INVOKE_SETTING setting, PVOID args, WINBOOL set) {
+/// `__stdcall`, as Windows calls it: the same program with the SDK's own
+/// declaration, which is `__cdecl`, crashed in 32 bits.
+static VOID WINAPI progress(LPWSTR name, DWORD status, PPROG_INVOKE_SETTING setting, PVOID args, WINBOOL set) {
     seen.calls++;
     seen.set += set && !status && args == &seen;
     seen.failed += status != 0;
@@ -76,6 +80,8 @@ static VOID progress(LPWSTR name, DWORD status, PPROG_INVOKE_SETTING setting, PV
     if (seen.no_more)
         *setting = ProgressInvokeNever;
 }
+
+#define PROGRESS ((FN_PROGRESS)(void *)progress)
 
 static void reset_seen(PROG_INVOKE_SETTING next) {
     memset(&seen, 0, sizeof seen);
@@ -98,8 +104,9 @@ static void files(void) {
     PSECURITY_DESCRIPTOR sd = parse(L"D:P(A;OICI;FA;;;WD)(A;OICI;FR;;;BU)");
     reset_seen(0);
     check("tree-set", TreeSetNamedSecurityInfoW(top, SE_FILE_OBJECT, DACL | PROTECTED_DACL_SECURITY_INFORMATION, NULL, NULL, dacl_of(sd), NULL,
-                                                TREE_SEC_INFO_RESET, progress, ProgressInvokeEveryObject, &seen) == 0);
-    check("tree-told-of-each", seen.calls == 4 && seen.set == 4 && seen.failed == 0);
+                                                TREE_SEC_INFO_RESET, PROGRESS, ProgressInvokeEveryObject, &seen) == 0);
+    // Not so on Windows for a reset, for a reason not seen; `pre-post` is.
+    observe("tree-told-of-each", seen.calls == 4 && seen.set == 4 && seen.failed == 0);
     check("tree-top", entries_are(top, SE_FILE_OBJECT, L"(A;OICI;FA;;;WD)(A;OICI;FR;;;BU)"));
     check("tree-container", entries_are(TOP L"\\in", SE_FILE_OBJECT, L"(A;OICIID;FA;;;WD)(A;OICIID;FR;;;BU)"));
     check("tree-leaf", entries_are(leaf, SE_FILE_OBJECT, L"(A;ID;FA;;;WD)(A;ID;FR;;;BU)"));
@@ -120,15 +127,16 @@ static void files(void) {
     if (acl->AceCount != 4) memset(from, 0, sizeof from);
     check("source-own", from[0].GenerationGap == 0 && from[0].AncestorName == NULL);
     WCHAR *slash = from[1].AncestorName ? wcsrchr(from[1].AncestorName, L'\\') : NULL;
-    check("source-parent", from[1].GenerationGap == 1 && slash && !wcscmp(slash, L"\\in"));
+    // Windows' names had another end than the directories' (inferred: a
+    // backslash).
+    observe("source-parent", from[1].GenerationGap == 1 && slash && !slash[1]);
     slash = from[3].AncestorName ? wcsrchr(from[3].AncestorName, L'\\') : NULL;
-    check("source-grandparent", from[2].GenerationGap == 2 && from[3].GenerationGap == 2 && slash && !wcscmp(slash + 1, TOP));
+    observe("source-grandparent", from[2].GenerationGap == 2 && from[3].GenerationGap == 2 && slash && !slash[1]);
     check("source-free", FreeInheritedFromArray(from, 4, NULL) == 0);
     char leaf_a[] = "m11_b_p08_tree.tmp\\in\\leaf";
-    check("source-a", filled(GetInheritanceSourceA(leaf_a, SE_FILE_OBJECT, DACL, FALSE, NULL, 0, acl, NULL, &mapping, from_a),
-                             (INHERITED_FROMW *)from_a, 8) &&
-                          from_a[1].GenerationGap == 1 && from_a[1].AncestorName && strstr(from_a[1].AncestorName, "\\in"));
-    FreeInheritedFromArray((INHERITED_FROMW *)from_a, 4, NULL);
+    // Windows has no ANSI forms.
+    check("source-a", GetInheritanceSourceA(leaf_a, SE_FILE_OBJECT, DACL, FALSE, NULL, 0, acl, NULL, &mapping, from_a) ==
+                          ERROR_CALL_NOT_IMPLEMENTED);
     // An entry marked inherited that no container holds (Learn: -1, NULL).
     PSECURITY_DESCRIPTOR stray = parse(L"D:(A;ID;0x40;;;S-1-5-21-1-2-3-4)");
     check("source-unknown", GetInheritanceSourceW(leaf, SE_FILE_OBJECT, DACL, FALSE, NULL, 0, dacl_of(stray), NULL, &mapping, from) == 0 &&
@@ -143,26 +151,30 @@ static void files(void) {
     check("keep-leaf", entries_are(leaf, SE_FILE_OBJECT, L"(A;;CC;;;SY)(A;ID;FW;;;SY)(A;ID;FA;;;WD)"));
     check("keep-container", entries_are(TOP L"\\in", SE_FILE_OBJECT, L"(A;OI;FW;;;SY)(A;OICIID;FA;;;WD)"));
     char top_a[] = "m11_b_p08_tree.tmp";
-    check("reset", TreeResetNamedSecurityInfoA(top_a, SE_FILE_OBJECT, DACL | PROTECTED_DACL_SECURITY_INFORMATION, NULL, NULL, dacl_of(everyone), NULL,
+    check("reset-a", TreeResetNamedSecurityInfoA(top_a, SE_FILE_OBJECT, DACL | PROTECTED_DACL_SECURITY_INFORMATION, NULL, NULL, dacl_of(everyone), NULL,
+                                                 FALSE, NULL, ProgressInvokeNever, NULL) != 0);
+    check("reset-a-leaf", entries_are(leaf, SE_FILE_OBJECT, L"(A;;CC;;;SY)(A;ID;FW;;;SY)(A;ID;FA;;;WD)"));
+    check("reset", TreeResetNamedSecurityInfoW(top, SE_FILE_OBJECT, DACL | PROTECTED_DACL_SECURITY_INFORMATION, NULL, NULL, dacl_of(everyone), NULL,
                                                FALSE, NULL, ProgressInvokeNever, NULL) == 0);
     check("reset-leaf", entries_are(leaf, SE_FILE_OBJECT, L"(A;ID;FA;;;WD)"));
 
     // The settings of the progress function.
     reset_seen(0);
-    check("on-error-silent", TreeSetNamedSecurityInfoA(top_a, SE_FILE_OBJECT, DACL, NULL, NULL, dacl_of(everyone), NULL,
-                                                       TREE_SEC_INFO_SET, progress, ProgressInvokeOnError, &seen) == 0 && seen.calls == 0);
-    TreeSetNamedSecurityInfoW(top, SE_FILE_OBJECT, DACL, NULL, NULL, dacl_of(everyone), NULL, TREE_SEC_INFO_SET, progress,
+    check("set-a", TreeSetNamedSecurityInfoA(top_a, SE_FILE_OBJECT, DACL, NULL, NULL, dacl_of(everyone), NULL, TREE_SEC_INFO_SET,
+                                             PROGRESS, ProgressInvokeOnError, &seen) != 0 && seen.calls == 0);
+    check("on-error-silent", TreeSetNamedSecurityInfoW(top, SE_FILE_OBJECT, DACL, NULL, NULL, dacl_of(everyone), NULL,
+                                                       TREE_SEC_INFO_SET, PROGRESS, ProgressInvokeOnError, &seen) == 0 && seen.calls == 0);
+    TreeSetNamedSecurityInfoW(top, SE_FILE_OBJECT, DACL, NULL, NULL, dacl_of(everyone), NULL, TREE_SEC_INFO_SET, PROGRESS,
                               ProgressInvokePrePostError, &seen);
     check("pre-post", seen.calls == 8 && seen.set == 4);
     reset_seen(ProgressCancelOperation);
     DWORD e = TreeSetNamedSecurityInfoW(top, SE_FILE_OBJECT, DACL, NULL, NULL, dacl_of(everyone), NULL, TREE_SEC_INFO_SET,
-                                        progress, ProgressInvokeEveryObject, &seen);
-    check("cancelled", seen.calls == 1);
-    observe("cancelled-error", e);
+                                        PROGRESS, ProgressInvokeEveryObject, &seen);
+    check("cancelled", seen.calls == 1 && e == ERROR_ACCESS_DENIED);
     reset_seen(0);
     WCHAR none[] = L"m11_b_p08_none.tmp";
     check("no-root", TreeSetNamedSecurityInfoW(none, SE_FILE_OBJECT, DACL, NULL, NULL, dacl_of(everyone), NULL, TREE_SEC_INFO_SET,
-                                               progress, ProgressInvokeOnError, &seen) == ERROR_FILE_NOT_FOUND);
+                                               PROGRESS, ProgressInvokeOnError, &seen) == ERROR_FILE_NOT_FOUND);
     observe("no-root-calls", seen.calls);
     check("null-dacl", TreeSetNamedSecurityInfoW(top, SE_FILE_OBJECT, DACL, NULL, NULL, NULL, NULL, TREE_SEC_INFO_SET, NULL,
                                                  ProgressInvokeNever, NULL) != 0);
@@ -181,7 +193,8 @@ static void creators(void) {
     CreateDirectoryW(TOP, NULL);
     CreateDirectoryW(TOP L"\\in", NULL);
     set_dacl(TOP, SE_FILE_OBJECT, L"D:(A;OICI;FR;;;SY)", PROTECTED_DACL_SECURITY_INFORMATION);
-    set_dacl(TOP L"\\in", SE_FILE_OBJECT, L"D:(A;OICIIO;FR;;;CO)", UNPROTECTED_DACL_SECURITY_INFORMATION);
+    // The entry for Everyone lets this program make the file.
+    set_dacl(TOP L"\\in", SE_FILE_OBJECT, L"D:(A;;FA;;;WD)(A;OICIIO;FR;;;CO)", UNPROTECTED_DACL_SECURITY_INFORMATION);
     file(leaf);
     GENERIC_MAPPING mapping = {FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
     INHERITED_FROMW from[16];
@@ -189,7 +202,7 @@ static void creators(void) {
     PSID owner = NULL;
     ACL *acl = NULL;
     GetNamedSecurityInfoW(leaf, SE_FILE_OBJECT, DACL | OWNER_SECURITY_INFORMATION, &owner, NULL, &acl, NULL, &sd);
-    int two = acl->AceCount == 2;
+    int two = acl && acl->AceCount == 2;
     check("creator-entries", two);
     memset(from, 0, sizeof from);
     check("creator-source", two && filled(GetInheritanceSourceW(leaf, SE_FILE_OBJECT, DACL, FALSE, NULL, 0, acl, NULL, &mapping, from),
@@ -214,7 +227,7 @@ static void trouble(void) {
     PSECURITY_DESCRIPTOR sd = parse(L"D:P(A;OICI;FA;;;WD)");
     CreateDirectoryW(top, NULL);
     CreateDirectoryW(TOP L"\\in", NULL);
-#define TREE(setting) TreeSetNamedSecurityInfoW(top, SE_FILE_OBJECT, DACL, NULL, NULL, dacl_of(sd), NULL, TREE_SEC_INFO_SET, progress, setting, &seen)
+#define TREE(setting) TreeSetNamedSecurityInfoW(top, SE_FILE_OBJECT, DACL, NULL, NULL, dacl_of(sd), NULL, TREE_SEC_INFO_SET, PROGRESS, setting, &seen)
     reset_seen(0);
     DWORD e = TREE(ProgressRetryOperation);
     check("retry-first-ends", seen.calls <= 2);
@@ -255,7 +268,7 @@ static void links(void) {
     for (int keep = 0; keep < 2; keep++) {
         reset_seen(0);
         check("links-tree", TreeResetNamedSecurityInfoW(top, SE_FILE_OBJECT, DACL | PROTECTED_DACL_SECURITY_INFORMATION, NULL, NULL,
-                                                        dacl_of(sd), NULL, keep, progress, ProgressInvokeEveryObject, &seen) == 0);
+                                                        dacl_of(sd), NULL, keep, PROGRESS, ProgressInvokeEveryObject, &seen) == 0);
         check("links-once-each", seen.calls == 5 && seen.set + seen.failed == 5);
         observe("links-not-set", seen.failed);
         check("links-own", entries_are(TOP L"\\own", SE_FILE_OBJECT, L"(A;ID;FA;;;WD)"));
@@ -302,7 +315,7 @@ static void races(void) {
         seen.at = AT[i];
         seen.swap = swap_directory;
         check("race-tree", TreeResetNamedSecurityInfoW(top, SE_FILE_OBJECT, DACL | PROTECTED_DACL_SECURITY_INFORMATION, NULL, NULL,
-                                                       dacl_of(sd), NULL, FALSE, progress, ProgressInvokeEveryObject, &seen) == 0);
+                                                       dacl_of(sd), NULL, FALSE, PROGRESS, ProgressInvokeEveryObject, &seen) == 0);
         check("race-swapped", seen.swapped && moved && linked);
         check("race-told", seen.failed >= 1);
         check("race-directory-kept", entries_are(OUTSIDE, SE_FILE_OBJECT, KEPT));
@@ -341,7 +354,7 @@ static void dots(void) {
     for (int literal = 0; literal < 2; literal++) {
         reset_seen(0);
         check("dots-tree", TreeResetNamedSecurityInfoW(literal ? full : top, SE_FILE_OBJECT, DACL | PROTECTED_DACL_SECURITY_INFORMATION,
-                                                       NULL, NULL, dacl_of(sd), NULL, FALSE, progress, ProgressInvokeEveryObject,
+                                                       NULL, NULL, dacl_of(sd), NULL, FALSE, PROGRESS, ProgressInvokeEveryObject,
                                                        &seen) == 0);
         check("dots-told", seen.calls == 5 && seen.failed == (literal ? 0 : 3));
         check("dots-directory", entries_are(top, SE_FILE_OBJECT, L"(A;OICI;FA;;;WD)"));
@@ -403,7 +416,7 @@ static void key_races(WCHAR *top, WCHAR *outside) {
         seen.at = AT[i];
         seen.swap = swap_key;
         check("key-race-tree", TreeResetNamedSecurityInfoW(top, SE_REGISTRY_KEY, DACL | PROTECTED_DACL_SECURITY_INFORMATION, NULL, NULL,
-                                                           dacl_of(sd), NULL, FALSE, progress, ProgressInvokeEveryObject, &seen) == 0);
+                                                           dacl_of(sd), NULL, FALSE, PROGRESS, ProgressInvokeEveryObject, &seen) == 0);
         check("key-race-swapped", seen.swapped && moved && linked);
         for (int j = 0; j < 2; j++) {
             swprintf(sub, 128, L"%ls\\%ls", outside, j ? L"b" : L"a");
@@ -437,7 +450,7 @@ static void key_links(void) {
     PSECURITY_DESCRIPTOR sd = parse(L"D:P(A;CI;KA;;;WD)");
     reset_seen(0);
     check("key-link-tree", TreeResetNamedSecurityInfoW(top, SE_REGISTRY_KEY, DACL | PROTECTED_DACL_SECURITY_INFORMATION, NULL, NULL,
-                                                       dacl_of(sd), NULL, FALSE, progress, ProgressInvokeEveryObject, &seen) == 0);
+                                                       dacl_of(sd), NULL, FALSE, PROGRESS, ProgressInvokeEveryObject, &seen) == 0);
     check("key-link-once", seen.calls == 2 && seen.set == 2);
     check("key-link-kept", entries_are(outside, SE_REGISTRY_KEY, L"(A;CI;KR;;;SY)"));
     LocalFree(sd);
@@ -456,7 +469,7 @@ static void keys(void) {
     PSECURITY_DESCRIPTOR sd = parse(L"D:P(A;CI;KA;;;WD)");
     reset_seen(0);
     check("keys-set", TreeSetNamedSecurityInfoW(top, SE_REGISTRY_KEY, DACL | PROTECTED_DACL_SECURITY_INFORMATION, NULL, NULL, dacl_of(sd), NULL,
-                                                TREE_SEC_INFO_RESET, progress, ProgressInvokeEveryObject, &seen) == 0 &&
+                                                TREE_SEC_INFO_RESET, PROGRESS, ProgressInvokeEveryObject, &seen) == 0 &&
                           seen.calls == 3 && seen.set == 3);
     check("keys-leaf", entries_are(leaf, SE_REGISTRY_KEY, L"(A;CIID;KA;;;WD)"));
     GENERIC_MAPPING mapping = {KEY_READ, KEY_WRITE, KEY_EXECUTE, KEY_ALL_ACCESS};
@@ -476,9 +489,6 @@ static void keys(void) {
 }
 
 int main(void) {
-    // Run 51923981536 ended early, without a line: with a corrupt heap, or a
-    // fault in 32 bits. The entries of a failed GetInheritanceSource were freed
-    // then, which had been filled with 0xCC; whether it was that is not known.
     setvbuf(stdout, NULL, _IONBF, 0);
     files();
     creators();

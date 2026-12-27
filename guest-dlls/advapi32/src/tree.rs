@@ -22,11 +22,13 @@ use crate::secinfo::{
 const SUCCESS: u32 = 0;
 const NOT_ENOUGH_MEMORY: u32 = 8;
 const NO_MORE_FILES: u32 = 18;
+const CALL_NOT_IMPLEMENTED: u32 = 120;
 const INVALID_PARAMETER: u32 = 87;
 const INVALID_NAME: u32 = 123;
 const FILENAME_EXCED_RANGE: u32 = 206;
 const NO_MORE_ITEMS: u32 = 259;
-const CANCELLED: u32 = 1223;
+/// `ERROR_ACCESS_DENIED`, not `ERROR_CANCELLED` (native run 52106714478, D1417).
+const CANCELLED: u32 = 5;
 const INVALID_HANDLE_VALUE: u64 = u64::MAX;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
@@ -76,6 +78,17 @@ struct Walk {
     args: u64,
 }
 
+/// Call the program's `FN_PROGRESS`. The SDK gives it no convention, which is
+/// `__cdecl` in a program and `__stdcall` in Windows' own code: a 32-bit
+/// program with a `__cdecl` one crashed (run 52106714478, D1417; the cause is
+/// inferred). Either will do here: the stack comes back as it was.
+fn call_progress(f: u64, a: [u64; 5]) {
+    #[cfg(target_arch = "x86")]
+    ptr::frame32::call_this(nt_types::narrow(f), 0, &a.map(nt_types::narrow));
+    #[cfg(not(target_arch = "x86"))]
+    ptr::call5(f, a[0], a[1], a[2], a[3], a[4]);
+}
+
 impl Walk {
     fn units(&self) -> GuestPtr<u16> {
         GuestPtr::new(self.path.addr())
@@ -103,13 +116,11 @@ impl Walk {
         self.units().add(len).write(0);
     }
 
-    /// Tell the program, which may change the setting. `__cdecl`: the SDK
-    /// gives `FN_PROGRESS` no other convention. The name is UTF-16 for both
-    /// forms.
+    /// Tell the program, which may change the setting.
     fn report(&mut self, status: u32, set: bool) {
         if self.progress != 0 {
             let setting = addr_of(&mut self.setting);
-            ptr::cdecl::call5(self.progress, self.path.addr(), status.into(), setting, self.args, set.into());
+            call_progress(self.progress, [self.path.addr(), status.into(), setting, self.args, set.into()]);
         }
     }
 
@@ -301,9 +312,9 @@ impl Walk {
 }
 
 /// The root's failure is the call's; one below it is only told to the
-/// progress function. A cancelled walk is `ERROR_CANCELLED`, and an initial
-/// setting that does not say when to call that function (to cancel or to
-/// retry an operation not begun) `ERROR_INVALID_PARAMETER` (both inferred).
+/// progress function. An initial setting that does not say when to call that
+/// function (to cancel or to retry an operation not begun) is
+/// `ERROR_INVALID_PARAMETER` (inferred).
 #[allow(clippy::too_many_arguments)]
 fn tree(name: u64, ty: u32, parts: Parts, action: u32, progress: Ptr, setting: u32, args: Ptr) -> u32 {
     let given = |bit: u32, p: u64| parts.info & bit == 0 || p != 0;
@@ -338,43 +349,80 @@ fn tree(name: u64, ty: u32, parts: Parts, action: u32, progress: Ptr, setting: u
     walk.below(None, 0).err().unwrap_or(SUCCESS)
 }
 
-macro_rules! forms {
-    ($($set:ident $reset:ident $name:ident => $convert:expr;)*) => {$(
-        #[unsafe(no_mangle)]
-        #[allow(clippy::too_many_arguments)]
-        pub extern "system" fn $set($name: Ptr, ty: u32, info: u32, owner: Ptr, group: Ptr, dacl: Ptr, sacl: Ptr, action: u32, progress: Ptr, setting: u32, args: Ptr) -> u32 {
-            let Some(name) = $convert else { return NOT_ENOUGH_MEMORY };
-            let parts = Parts { info, owner: wide(owner), group: wide(group), dacl: wide(dacl), sacl: wide(sacl) };
-            tree(name.at(), ty, parts, action, progress, setting, args)
-        }
-
-        #[unsafe(no_mangle)]
-        #[allow(clippy::too_many_arguments)]
-        pub extern "system" fn $reset(name: Ptr, ty: u32, info: u32, owner: Ptr, group: Ptr, dacl: Ptr, sacl: Ptr, keep: u32, progress: Ptr, setting: u32, args: Ptr) -> u32 {
-            let action = if keep == 0 { RESET } else { RESET_KEEP_EXPLICIT };
-            $set(name, ty, info, owner, group, dacl, sacl, action, progress, setting, args)
-        }
-    )*};
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn TreeSetNamedSecurityInfoW(
+    name: Ptr,
+    ty: u32,
+    info: u32,
+    owner: Ptr,
+    group: Ptr,
+    dacl: Ptr,
+    sacl: Ptr,
+    action: u32,
+    progress: Ptr,
+    setting: u32,
+    args: Ptr,
+) -> u32 {
+    let parts = Parts { info, owner: wide(owner), group: wide(group), dacl: wide(dacl), sacl: wide(sacl) };
+    tree(wide(name), ty, parts, action, progress, setting, args)
 }
 
-/// A name in UTF-16: the caller's own, or one converted.
-trait At {
-    fn at(&self) -> u64;
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn TreeResetNamedSecurityInfoW(
+    name: Ptr,
+    ty: u32,
+    info: u32,
+    owner: Ptr,
+    group: Ptr,
+    dacl: Ptr,
+    sacl: Ptr,
+    keep: u32,
+    progress: Ptr,
+    setting: u32,
+    args: Ptr,
+) -> u32 {
+    let action = if keep == 0 { RESET } else { RESET_KEEP_EXPLICIT };
+    TreeSetNamedSecurityInfoW(name, ty, info, owner, group, dacl, sacl, action, progress, setting, args)
 }
 
-impl At for u64 {
-    fn at(&self) -> u64 {
-        *self
-    }
+/// Windows has only the UTF-16 forms: these do nothing and fail (run
+/// 52106714478, D1417). The error was seen of `GetInheritanceSourceA`; that it
+/// is theirs too is inferred.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn TreeSetNamedSecurityInfoA(
+    _name: Ptr,
+    _ty: u32,
+    _info: u32,
+    _owner: Ptr,
+    _group: Ptr,
+    _dacl: Ptr,
+    _sacl: Ptr,
+    _action: u32,
+    _progress: Ptr,
+    _setting: u32,
+    _args: Ptr,
+) -> u32 {
+    CALL_NOT_IMPLEMENTED
 }
 
-impl At for crate::Wide {
-    fn at(&self) -> u64 {
-        self.ptr()
-    }
-}
-
-forms! {
-    TreeSetNamedSecurityInfoW TreeResetNamedSecurityInfoW name => Some(wide(name));
-    TreeSetNamedSecurityInfoA TreeResetNamedSecurityInfoA name => crate::Wide::from_ansi(wide(name));
+/// As [`TreeSetNamedSecurityInfoA`].
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn TreeResetNamedSecurityInfoA(
+    _name: Ptr,
+    _ty: u32,
+    _info: u32,
+    _owner: Ptr,
+    _group: Ptr,
+    _dacl: Ptr,
+    _sacl: Ptr,
+    _keep: u32,
+    _progress: Ptr,
+    _setting: u32,
+    _args: Ptr,
+) -> u32 {
+    CALL_NOT_IMPLEMENTED
 }

@@ -57,8 +57,6 @@ pub struct Call {
     pub verdict: Verdict,
     /// When it began, as a `FILETIME`.
     pub now: u64,
-    /// `fOpenedFile`: whether wintrust opened the file, not the program (Learn).
-    pub opened_file: bool,
 }
 
 impl State {
@@ -83,7 +81,9 @@ impl State {
         let result = call.verdict.result;
         let view = ProviderView {
             wintrust_data: call.data.addr(),
-            opened_file: call.opened_file,
+            // The provider has closed the file again, if it opened it: not TRUE in
+            // run 52106714478 for a path either (D1417).
+            opened_file: false,
             action: GENERIC_VERIFY_V2,
             prov_flags: call.prov_flags,
             final_error: result,

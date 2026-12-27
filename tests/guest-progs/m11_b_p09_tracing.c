@@ -67,6 +67,11 @@ static ULONG message(TRACEHANDLE h, ULONG flags, LPCGUID guid, int number, ...) 
     return r;
 }
 
+/// Did the call return one of two errors?
+static int either(ULONG have, ULONG a, ULONG b) {
+    return have == b || returned(have, a);
+}
+
 static void providers(void) {
     TRACE_GUID_REGISTRATION classes[] = {{&CLASS, NULL}};
     TRACEHANDLE a = 0, w = 0;
@@ -90,30 +95,34 @@ static void providers(void) {
     e.Size = sizeof e;
     e.Flags = WNODE_FLAG_TRACED_GUID;
     e.Guid = CLASS;
-    check("event.null", returned(TraceEvent(0, &e), 87) && returned(TraceEvent(1234, NULL), 87));
+    // The session's handle comes before the event's fields (native run
+    // 52106714478, D1417).
+    check("event.null", returned(TraceEvent(0, &e), ERROR_INVALID_HANDLE) && returned(TraceEvent(1234, NULL), 87));
     observe("event-bad-handle", TraceEvent(0x7777, &e));
     e.Size = sizeof e - 1;
-    check("event.size", returned(TraceEvent(1234, &e), 87));
+    check("event.size", returned(TraceEvent(1234, &e), ERROR_INVALID_HANDLE));
     e.Size = sizeof e, e.Flags = 0;
-    check("event.flags", returned(TraceEvent(1234, &e), ERROR_INVALID_FLAG_NUMBER));
+    check("event.flags", returned(TraceEvent(1234, &e), ERROR_INVALID_HANDLE));
 
     EVENT_INSTANCE_HEADER i = {0};
     i.Size = sizeof i;
     i.Flags = WNODE_FLAG_TRACED_GUID;
-    check("event-instance.null", returned(TraceEventInstance(0, &i, &one, NULL), 87) &&
+    check("event-instance.null", returned(TraceEventInstance(0, &i, &one, NULL), ERROR_INVALID_HANDLE) &&
                                      returned(TraceEventInstance(1234, NULL, &one, NULL), 87) &&
                                      returned(TraceEventInstance(1234, &i, NULL, NULL), 87));
     observe("event-instance-bad-handle", TraceEventInstance(0x7777, &i, &one, &two));
     i.Size = sizeof i - 1;
     check("event-instance.size", returned(TraceEventInstance(1234, &i, &one, NULL), 87));
     i.Size = sizeof i, i.Flags = 0;
-    check("event-instance.flags", returned(TraceEventInstance(1234, &i, &one, NULL), ERROR_INVALID_FLAGS));
+    check("event-instance.flags", returned(TraceEventInstance(1234, &i, &one, NULL), ERROR_INVALID_HANDLE));
 
     check("message", returned(message(0, TRACE_MESSAGE_SEQUENCE, &CLASS, 1, 0), ERROR_INVALID_HANDLE));
     SetLastError(0);
     check("logger.null", GetTraceLoggerHandle(NULL) == (TRACEHANDLE)INVALID_HANDLE_VALUE || GetTraceLoggerHandle(NULL) == ~0ull);
     WNODE_HEADER wnode = {0};
+    // Without the flag Windows gives something else (native run 52106714478).
     wnode.BufferSize = sizeof wnode;
+    wnode.Flags = WNODE_FLAG_TRACED_GUID;
     wnode.HistoricalContext = 0x1234;
     check("logger", GetTraceLoggerHandle(&wnode) == 0x1234);
     // The flags and the level are read out of the handle, whatever session it
@@ -159,7 +168,7 @@ static void controllers(void) {
     fresh()->Wnode.Guid = KERNEL;
     check("control.kernel-name", returned(ControlTraceW(0, SESSION, &props.p, EVENT_TRACE_CONTROL_QUERY), 87));
     observe("control-bad-code", ControlTraceW(0, SESSION, fresh(), 99));
-    observe("control-bad-id", ControlTraceW(0x7777, NULL, fresh(), EVENT_TRACE_CONTROL_QUERY));
+    check("control.bad-id", returned(ControlTraceW(0x7777, NULL, fresh(), EVENT_TRACE_CONTROL_QUERY), ERROR_INVALID_HANDLE));
     for (int i = 0; i < 4; i++) {
         char name[32], what[40];
         snprintf(name, sizeof name, "%sW", names[i]);
@@ -207,7 +216,9 @@ static void controllers(void) {
     check("query-all", returned(QueryAllTracesW(array, 64, &count), 0) && count <= 64);
     count = 999;
     check("query-all.a", returned(QueryAllTracesA(array, 64, &count), 0) && count <= 64);
-    check("query-all.null", returned(QueryAllTracesW(NULL, 64, &count), 87) && returned(QueryAllTracesW(array, 0, &count), 87));
+    // Windows, which always has sessions, says that there are more (native
+    // run 52106714478); which of the two calls gave its 234 is not known.
+    check("query-all.null", either(QueryAllTracesW(NULL, 64, &count), 87, ERROR_MORE_DATA) && either(QueryAllTracesW(array, 0, &count), 0, ERROR_MORE_DATA));
 
     check("enable.zero", returned(EnableTrace(TRUE, 0, 4, &CONTROL, 0), 87) &&
                              returned(EnableTraceEx(&CONTROL, NULL, 0, TRUE, 4, 0, 0, 0, NULL), 87) &&
@@ -215,7 +226,7 @@ static void controllers(void) {
     observe("enable-bad-id", EnableTraceEx2(0x7777, &CONTROL, EVENT_CONTROL_CODE_ENABLE_PROVIDER, 4, 0, 0, 0, NULL));
 
     TRACE_GUID_PROPERTIES guid, *guids[] = {&guid};
-    check("guids.null", returned(EnumerateTraceGuids(NULL, 1, &count), 87) && returned(EnumerateTraceGuids(guids, 0, &count), 87));
+    check("guids.null", either(EnumerateTraceGuids(NULL, 1, &count), 87, ERROR_MORE_DATA) && either(EnumerateTraceGuids(guids, 0, &count), ERROR_NOT_SUPPORTED, ERROR_MORE_DATA));
     observe("guids", EnumerateTraceGuids(guids, 1, &count));
     observe("guids-ex", EnumerateTraceGuidsEx(TraceGuidQueryList, NULL, 0, NULL, 0, &count));
     check("guids-ex.null", returned(EnumerateTraceGuidsEx(TraceGuidQueryList, NULL, 0, NULL, 0, NULL), 87));
@@ -225,7 +236,7 @@ static void controllers(void) {
     observe("access-query-null", EventAccessQuery(NULL, NULL, &size));
     observe("access-remove-null", EventAccessRemove(NULL));
     observe("access-control-null", EventAccessControl(NULL, EventSecuritySetDACL, NULL, 0, TRUE));
-    observe("access-remove", EventAccessRemove((GUID *)&CONTROL));
+    check("access-remove", returned(EventAccessRemove((GUID *)&CONTROL), ERROR_FILE_NOT_FOUND));
 }
 
 static void consumers(void) {
@@ -235,16 +246,14 @@ static void consumers(void) {
     SetLastError(0);
     check("open.null", OpenTraceW(NULL) == bad && failed_with(87));
     SetLastError(0);
-    check("open.nothing", OpenTraceW(&w) == bad && failed_with(ERROR_BAD_PATHNAME));
+    check("open.nothing", OpenTraceW(&w) == bad && failed_with(ERROR_PATH_NOT_FOUND));
     w.LogFileName = L"C:\\no-such-folder\\p09.etl";
     observe("open-no-file", OpenTraceW(&w) == bad ? GetLastError() : 0);
     WCHAR self[MAX_PATH];
     GetModuleFileNameW(NULL, self, MAX_PATH);
     w.LogFileName = self;
-    TRACEHANDLE h = OpenTraceW(&w);
-    observe("open-no-trace-file", h == bad ? GetLastError() : 0);
-    if (h != bad)
-        CloseTrace(h);
+    SetLastError(0);
+    check("open.no-trace-file", OpenTraceW(&w) == bad && failed_with(ERROR_FILE_CORRUPT));
 
     w.LogFileName = NULL;
     w.LoggerName = (WCHAR *)SESSION;
@@ -259,10 +268,14 @@ static void consumers(void) {
     check("open.w", both[0] != bad);
     check("open.a", both[1] != bad && both[1] != both[0]);
     check("process.none", returned(ProcessTrace(both, 1, NULL, NULL), ERROR_WMI_INSTANCE_NOT_FOUND));
-    check("process.two", returned(ProcessTrace(both, 2, NULL, NULL), 87));
+    check("process.two", returned(ProcessTrace(both, 2, NULL, NULL), ERROR_WMI_INSTANCE_NOT_FOUND));
     check("process.null", returned(ProcessTrace(NULL, 1, NULL, NULL), 87));
-    check("process.count", returned(ProcessTrace(both, 0, NULL, NULL), ERROR_BAD_LENGTH) &&
-                               returned(ProcessTrace(both, 65, NULL, NULL), ERROR_BAD_LENGTH));
+    // Learn: ERROR_BAD_LENGTH. Native run 52106714478 gave 6 for one of them.
+    TRACEHANDLE many[65];
+    for (int i = 0; i < 65; i++)
+        many[i] = both[0];
+    observe("process-count-0", ProcessTrace(both, 0, NULL, NULL));
+    observe("process-count-65", ProcessTrace(many, 65, NULL, NULL));
     FILETIME late = {0, 2}, early = {0, 1};
     check("process.times", returned(ProcessTrace(both, 1, &late, &early), ERROR_INVALID_TIME));
     TRACEHANDLE none = bad;

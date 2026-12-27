@@ -13,6 +13,7 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use guest_common::ptr::{self, GuestPtr};
 use guest_common::sync::SpinLock;
@@ -42,7 +43,7 @@ const ERROR_SERVICE_DISABLED: u32 = 1058;
 const ERROR_CIRCULAR_DEPENDENCY: u32 = 1059;
 const ERROR_SERVICE_DOES_NOT_EXIST: u32 = 1060;
 const ERROR_FAILED_SERVICE_CONTROLLER_CONNECT: u32 = 1063;
-const ERROR_DATABASE_DOES_NOT_EXIST: u32 = 1065;
+const ERROR_SERVICE_ALREADY_RUNNING: u32 = 1056;
 const ERROR_INVALID_SERVICE_LOCK: u32 = 1071;
 const ERROR_SERVICE_MARKED_FOR_DELETE: u32 = 1072;
 const ERROR_SERVICE_EXISTS: u32 = 1073;
@@ -51,6 +52,9 @@ const ERROR_SERVICE_DEPENDENCY_DELETED: u32 = 1075;
 /// a stopped service's exit code.
 const ERROR_SERVICE_NEVER_STARTED: u32 = 1077;
 const ERROR_DUPLICATE_SERVICE_NAME: u32 = 1078;
+/// `RPC_X_BAD_STUB_DATA`: an argument outside the range the manager's
+/// interface gives it.
+const BAD_STUB_DATA: u32 = 1783;
 const ERROR_SERVICE_NOT_IN_EXE: u32 = 1083;
 const ERROR_CANCELLED: u32 = 1223;
 const ERROR_ALREADY_REGISTERED: u32 = 1242;
@@ -240,19 +244,18 @@ fn all() -> R<Vec<Entry, ProcessHeap>> {
     Ok(v)
 }
 
-/// Does a service with `dependencies` depend on `target` itself?
-fn depends(dependencies: &[u16], target: &[u16], group: &[u16]) -> bool {
-    scm::strings(dependencies).any(|d| match d.strip_prefix(&[scm::GROUP]) {
-        Some(g) => scm::same(g, group),
-        None => scm::same(d, target),
-    })
+/// Does a service with `dependencies` name `target` itself? A dependency on
+/// `target`'s group makes neither a dependent service nor a circle (native run
+/// 52106714478, D1417).
+fn depends(dependencies: &[u16], target: &[u16]) -> bool {
+    scm::strings(dependencies).any(|d| scm::same(d, target))
 }
 
 /// The places in `all` of the services that depend on `target`, those that
 /// start last first (Learn: the reverse of the start order).
-fn dependents(all: &[Entry], target: &[u16], group: &[u16]) -> R<Vec<usize, ProcessHeap>> {
+fn dependents(all: &[Entry], target: &[u16]) -> R<Vec<usize, ProcessHeap>> {
     let mut walk = Walk { seen: Vec::new_in(ProcessHeap::new()), order: Vec::new_in(ProcessHeap::new()) };
-    walk.from(all, target, group, CHAIN)?;
+    walk.from(all, target, CHAIN)?;
     Ok(walk.order)
 }
 
@@ -264,14 +267,14 @@ struct Walk {
 }
 
 impl Walk {
-    fn from(&mut self, all: &[Entry], target: &[u16], group: &[u16], depth: u32) -> R<()> {
+    fn from(&mut self, all: &[Entry], target: &[u16], depth: u32) -> R<()> {
         for (i, e) in all.iter().enumerate() {
-            if depth == 0 || self.seen.contains(&i) || !depends(&e.config.dependencies, target, group) {
+            if depth == 0 || self.seen.contains(&i) || !depends(&e.config.dependencies, target) {
                 continue;
             }
             self.seen.try_reserve(1).map_err(|_| NO_MEMORY)?;
             self.seen.push(i);
-            self.from(all, &e.name, &e.config.group, depth - 1)?;
+            self.from(all, &e.name, depth - 1)?;
             self.order.try_reserve(1).map_err(|_| NO_MEMORY)?;
             self.order.push(i);
         }
@@ -284,18 +287,17 @@ const CHAIN: u32 = 64;
 
 /// `ERROR_CIRCULAR_DEPENDENCY` when a service `name` with `dependencies`
 /// would depend on itself.
-fn no_circle(all: &[Entry], name: &[u16], group: &[u16], dependencies: &[u16]) -> R<()> {
-    let after = dependents(all, name, group)?;
+fn no_circle(all: &[Entry], name: &[u16], dependencies: &[u16]) -> R<()> {
+    let after = dependents(all, name)?;
     let circle = |d: &[u16]| scm::same(d, name) || after.iter().any(|&i| scm::same(&all[i].name, d));
     if scm::strings(dependencies).any(circle) { Err(ERROR_CIRCULAR_DEPENDENCY) } else { Ok(()) }
 }
 
-/// `ERROR_DUPLICATE_SERVICE_NAME` when another service has `display` as
-/// either of its names (Learn).
+/// `ERROR_DUPLICATE_SERVICE_NAME` when another service has `display` as its
+/// name (Learn). Learn says so of another's display name too, but Windows makes
+/// two services with one (native run 52106714478, D1417).
 fn unique(all: &[Entry], name: &[u16], display: &[u16]) -> R<()> {
-    let taken = all
-        .iter()
-        .any(|e| !scm::same(&e.name, name) && (scm::same(&e.name, display) || scm::same(&e.config.display, display)));
+    let taken = all.iter().any(|e| !scm::same(&e.name, name) && scm::same(&e.name, display));
     if taken { Err(ERROR_DUPLICATE_SERVICE_NAME) } else { Ok(()) }
 }
 
@@ -360,9 +362,10 @@ fn arg(p: Ptr, ansi: bool, max: usize) -> R<Option<Units>> {
     text(wide(p), ansi, max, ERROR_INVALID_PARAMETER)
 }
 
-/// A service name argument.
+/// A service name argument: a longer one than there may be is
+/// `RPC_X_BAD_STUB_DATA` (native run 52106714478, `CreateServiceW`; D1417).
 fn name_arg(p: Ptr, ansi: bool) -> R<Units> {
-    let name = text(wide(p), ansi, scm::MAX_NAME, ERROR_INVALID_NAME)?.ok_or(ERROR_INVALID_NAME)?;
+    let name = text(wide(p), ansi, scm::MAX_NAME, BAD_STUB_DATA)?.ok_or(ERROR_INVALID_NAME)?;
     if scm::valid_name(&name) { Ok(name) } else { Err(ERROR_INVALID_NAME) }
 }
 
@@ -385,7 +388,7 @@ fn open_manager(machine: Ptr, database: Ptr, access: u32, ansi: bool) -> R<u64> 
     let mut active = [0u16; 14];
     active.iter_mut().zip(b"ServicesActive").for_each(|(w, &b)| *w = b.into());
     if arg(database, ansi, MAX_TEXT)?.is_some_and(|d| !scm::same(&d, &active)) {
-        return Err(ERROR_DATABASE_DOES_NOT_EXIST);
+        return Err(ERROR_INVALID_NAME);
     }
     open(None, 0, scm::granted(access, &scm::MANAGER_MAPPING))
 }
@@ -393,7 +396,8 @@ fn open_manager(machine: Ptr, database: Ptr, access: u32, ansi: bool) -> R<u64> 
 /// `SC_HANDLE OpenSCManagerW(LPCWSTR lpMachineName, LPCWSTR
 /// lpDatabaseName, DWORD dwDesiredAccess)` (Learn): a handle to this
 /// computer's manager. A database other than `ServicesActive` is
-/// `ERROR_DATABASE_DOES_NOT_EXIST` (Learn); another computer is
+/// `ERROR_INVALID_NAME` (native run 52106714478, D1417; Learn has
+/// `ERROR_DATABASE_DOES_NOT_EXIST`); another computer is
 /// `RPC_S_SERVER_UNAVAILABLE` (inferred). Every access asked for is
 /// granted: the user is the prefix's administrator.
 #[unsafe(no_mangle)]
@@ -528,7 +532,7 @@ fn create(m: Ptr, name: Ptr, n: &New, texts: R<Texts>, ansi: bool) -> R<u64> {
     let display = texts.display.as_deref().filter(|d| !d.is_empty()).unwrap_or(&name);
     unique(&all, &name, display)?;
     let group = texts.group.as_deref().unwrap_or(&[]);
-    no_circle(&all, &name, group, texts.dependencies.as_deref().unwrap_or(&[]))?;
+    no_circle(&all, &name, texts.dependencies.as_deref().unwrap_or(&[]))?;
     let tag = if n.tag != 0 { Some(new_tag(&all, &name, group)?) } else { None };
     let path = [Part::Text(SERVICES), Part::Text("\\"), Part::Units(&name)];
     // A key may be there without being a service's: a driver's parameters,
@@ -632,7 +636,7 @@ fn change(h: Ptr, n: &New, texts: R<Texts>) -> R<()> {
         unique(&all, &name, d)?;
     }
     let group = texts.group.as_deref().unwrap_or(&old.group);
-    no_circle(&all, &name, group, texts.dependencies.as_deref().unwrap_or(&old.dependencies))?;
+    no_circle(&all, &name, texts.dependencies.as_deref().unwrap_or(&old.dependencies))?;
     let tag = if n.tag != 0 { Some(new_tag(&all, &name, group)?) } else { None };
     for (value, new) in [("Type", n.ty), ("Start", n.start), ("ErrorControl", n.error)] {
         if new != scm::NO_CHANGE {
@@ -721,7 +725,15 @@ fn put_list(p: &mut Pack, list: &[u16]) {
     };
 }
 
+/// The size of a buffer for a service's configuration or status: Learn has a
+/// most of 8 KiB, and Windows refuses more before it looks at the handle's
+/// access (native run 52106714478, D1417).
+fn within(size: u32) -> R<()> {
+    if size > 8192 { Err(BAD_STUB_DATA) } else { Ok(()) }
+}
+
 fn query_config(h: Ptr, buf: Ptr, size: u32, needed: Ptr, ansi: bool) -> R<()> {
+    within(size)?;
     let (name, _) = service(wide(h), scm::QUERY_CONFIG)?;
     if needed == 0 {
         return Err(ERROR_INVALID_PARAMETER);
@@ -870,6 +882,7 @@ pub extern "system" fn ChangeServiceConfig2A(service: Ptr, level: u32, info: Ptr
 }
 
 fn query2(h: Ptr, l: u32, buf: Ptr, size: u32, needed: Ptr, ansi: bool) -> R<()> {
+    within(size)?;
     let (name, _) = service(wide(h), scm::QUERY_CONFIG)?;
     if needed == 0 {
         return Err(ERROR_INVALID_PARAMETER);
@@ -1189,16 +1202,17 @@ fn enumerate_dependents(h: Ptr, state: u32, out: &Out, ansi: bool) -> R<()> {
     if !(1..=STATE_ALL).contains(&state) || out.needed == 0 || out.returned == 0 {
         return Err(ERROR_INVALID_PARAMETER);
     }
-    let group = read(&name, &held(&name, false)?).map_err(gone)?.group;
+    drop(held(&name, false)?);
     let all = all()?;
-    let order = if state & INACTIVE != 0 { dependents(&all, &name, &group)? } else { Vec::new_in(ProcessHeap::new()) };
+    let order = if state & INACTIVE != 0 { dependents(&all, &name)? } else { Vec::new_in(ProcessHeap::new()) };
     give(order.iter().map(|&i| &all[i]), out, 7, ansi)
 }
 
 /// `BOOL EnumDependentServicesW(SC_HANDLE hService, DWORD dwServiceState,
 /// LPENUM_SERVICE_STATUSW lpServices, DWORD cbBufSize, LPDWORD
 /// pcbBytesNeeded, LPDWORD lpServicesReturned)` (Learn). A service that
-/// depends on the service's group counts (inferred).
+/// depends on the service's group does not count (native run 52106714478,
+/// D1417).
 #[unsafe(no_mangle)]
 pub extern "system" fn EnumDependentServicesW(
     service: Ptr,
@@ -1243,7 +1257,7 @@ pub extern "system" fn QueryServiceStatus(h: Ptr, out: Ptr) -> u32 {
 /// LPBYTE lpBuffer, DWORD cbBufSize, LPDWORD pcbBytesNeeded)` (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn QueryServiceStatusEx(h: Ptr, level: u32, buf: Ptr, size: u32, needed: Ptr) -> u32 {
-    done(service(wide(h), scm::QUERY_STATUS).and_then(|(_, ty)| {
+    done(within(size).and_then(|()| service(wide(h), scm::QUERY_STATUS)).and_then(|(_, ty)| {
         // `SC_STATUS_PROCESS_INFO`.
         if level != 0 {
             return Err(ERROR_INVALID_LEVEL);
@@ -1359,9 +1373,15 @@ pub extern "system" fn ControlServiceExA(service: Ptr, code: u32, level: u32, pa
 /// *lpServiceStartTable)` (Learn): `ERROR_FAILED_SERVICE_CONTROLLER_CONNECT`,
 /// as for any program not started by the manager. A NULL table is
 /// `ERROR_INVALID_PARAMETER` (inferred); a first entry without a name or a
-/// function `ERROR_INVALID_DATA` (Learn).
+/// function `ERROR_INVALID_DATA` (Learn). A process has one try: later calls
+/// are `ERROR_SERVICE_ALREADY_RUNNING`, with whatever table (native run
+/// 52106714478, D1417).
 #[unsafe(no_mangle)]
 pub extern "system" fn StartServiceCtrlDispatcherW(table: Ptr) -> u32 {
+    static TRIED: AtomicBool = AtomicBool::new(false);
+    if TRIED.load(Ordering::Relaxed) {
+        return store::fail(ERROR_SERVICE_ALREADY_RUNNING);
+    }
     let table = wide(table);
     if table == 0 {
         return store::fail(ERROR_INVALID_PARAMETER);
@@ -1370,6 +1390,7 @@ pub extern "system" fn StartServiceCtrlDispatcherW(table: Ptr) -> u32 {
     if entry.read() == 0 || entry.add(1).read() == 0 {
         return store::fail(scm::ERROR_INVALID_DATA);
     }
+    TRIED.store(true, Ordering::Relaxed);
     store::fail(ERROR_FAILED_SERVICE_CONTROLLER_CONNECT)
 }
 
@@ -1410,22 +1431,22 @@ pub extern "system" fn RegisterServiceCtrlHandlerExA(_name: Ptr, _handler: Ptr, 
 }
 
 /// `BOOL SetServiceStatus(SERVICE_STATUS_HANDLE hServiceStatus,
-/// LPSERVICE_STATUS lpServiceStatus)` (Learn): a structure that is not
-/// valid is `ERROR_INVALID_DATA`, and every handle `ERROR_INVALID_HANDLE`.
+/// LPSERVICE_STATUS lpServiceStatus)` (Learn): every handle is
+/// `ERROR_INVALID_HANDLE`, which comes before a structure that is not valid
+/// (native run 52106714478, D1417).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetServiceStatus(_handle: Ptr, status: Ptr) -> u32 {
-    let s = GuestPtr::<u32>::new(wide(status));
-    if s.is_null() || !scm::valid_status(s.read(), s.add(1).read(), s.add(2).read()) {
-        return store::fail(scm::ERROR_INVALID_DATA);
-    }
+pub extern "system" fn SetServiceStatus(_handle: Ptr, _status: Ptr) -> u32 {
     store::fail(ERROR_INVALID_HANDLE)
 }
 
 /// `BOOL SetServiceBits(SERVICE_STATUS_HANDLE hServiceStatus, DWORD
-/// dwServiceBits, BOOL bSetBitsOn, BOOL bUpdateImmediately)` (Learn).
+/// dwServiceBits, BOOL bSetBitsOn, BOOL bUpdateImmediately)` (Learn): the bits
+/// Microsoft keeps for itself are `ERROR_INVALID_DATA`, whatever the handle
+/// (native run 52106714478, D1417).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetServiceBits(_handle: Ptr, _bits: u32, _on: u32, _now: u32) -> u32 {
-    store::fail(ERROR_INVALID_HANDLE)
+pub extern "system" fn SetServiceBits(_handle: Ptr, bits: u32, _on: u32, _now: u32) -> u32 {
+    const RESERVED: u32 = 0xC00F_3F7B;
+    store::fail(if bits & RESERVED != 0 { scm::ERROR_INVALID_DATA } else { ERROR_INVALID_HANDLE })
 }
 
 /// `BOOL QueryServiceDynamicInformation(SERVICE_STATUS_HANDLE
@@ -1460,6 +1481,7 @@ pub extern "system" fn UnlockServiceDatabase(lock: Ptr) -> u32 {
 }
 
 fn lock_status(m: Ptr, buf: Ptr, size: u32, needed: Ptr, ansi: bool) -> R<()> {
+    within(size)?;
     manager(wide(m), scm::MANAGER_QUERY_LOCK)?;
     if needed == 0 {
         return Err(ERROR_INVALID_PARAMETER);
@@ -1639,21 +1661,24 @@ fn name_list(name: &[u16], event: u32) -> u64 {
 
 /// `DWORD NotifyServiceStatusChangeW(SC_HANDLE hService, DWORD
 /// dwNotifyMask, PSERVICE_NOTIFYW pNotifyBuffer)` (Learn): the error is
-/// returned. A second request on a handle is `ERROR_ALREADY_REGISTERED`
+/// returned. An event of the other kind of handle is `ERROR_INVALID_HANDLE`
+/// (native run 52106714478, D1417). A second request on a handle is `ERROR_ALREADY_REGISTERED`
 /// (inferred). A service is stopped, so a request for that state is
 /// answered at once, but only once for a handle.
 #[unsafe(no_mangle)]
 pub extern "system" fn NotifyServiceStatusChangeW(h: Ptr, mask: u32, buffer: Ptr) -> u32 {
     let r = (|| {
         let of_manager = with(wide(h), |o| o.service.is_none())?;
-        let (access, allowed) = if of_manager {
-            (scm::MANAGER_ENUMERATE, notify::CREATED | notify::DELETED)
-        } else {
-            (scm::QUERY_STATUS, notify::STATES | notify::DELETE_PENDING)
-        };
+        let of_managers = notify::CREATED | notify::DELETED;
+        let of_services = notify::STATES | notify::DELETE_PENDING;
+        let (access, others) =
+            if of_manager { (scm::MANAGER_ENUMERATE, of_services) } else { (scm::QUERY_STATUS, of_managers) };
         any(h, access)?;
-        if mask == 0 || mask & !allowed != 0 || buffer == 0 {
+        if mask == 0 || mask & !(of_managers | of_services) != 0 || buffer == 0 {
             return Err(ERROR_INVALID_PARAMETER);
+        }
+        if mask & others != 0 {
+            return Err(ERROR_INVALID_HANDLE);
         }
         let n = wide(buffer);
         if !matches!(ptr::read_u32(n), 1 | 2) || ptr::read_ptr(n + ptr::PTR_BYTES) == 0 {
@@ -1696,29 +1721,30 @@ pub extern "system" fn NotifyServiceStatusChange(h: Ptr, mask: u32, buffer: Ptr)
     NotifyServiceStatusChangeW(h, mask, buffer)
 }
 
-/// `DWORD WaitServiceState(SC_HANDLE hService, DWORD dwNotify, DWORD
-/// dwTimeout, HANDLE hCancelEvent)` (`winsvc.h`; Learn has no page): wait
-/// until the service is in a state of the mask. It is stopped and stays so;
-/// any other state ends with the timeout or the event. The error is
-/// returned (inferred, as are the codes).
+/// `BOOL WaitServiceState(SC_HANDLE hService, DWORD dwNotify, DWORD
+/// dwTimeout, HANDLE hCancelEvent)`: wait until the service is in a state of
+/// the mask. It is stopped and stays so; any other state ends with the timeout
+/// or the event. `winsvc.h` declares a DWORD, but it is TRUE for the state and
+/// FALSE for a bad handle, the timeout and the event (native run 52106714478,
+/// D1417). The last errors are inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn WaitServiceState(h: Ptr, mask: u32, timeout: u32, cancel: SPtr) -> u32 {
-    if let Err(e) = service(wide(h), scm::QUERY_STATUS) {
-        return e;
-    }
-    if mask == 0 || mask & !(notify::STATES | notify::DELETE_PENDING) != 0 {
-        return ERROR_INVALID_PARAMETER;
-    }
-    if mask & notify::STOPPED != 0 {
-        return 0;
-    }
-    if cancel == 0 {
-        k::Sleep(timeout);
-        return ERROR_TIMEOUT;
-    }
-    match k::WaitForSingleObject(wide_s(cancel), timeout) {
-        0 => ERROR_CANCELLED,
-        258 => ERROR_TIMEOUT,
-        _ => ERROR_INVALID_HANDLE,
-    }
+    done((|| {
+        service(wide(h), scm::QUERY_STATUS)?;
+        if mask == 0 || mask & !(notify::STATES | notify::DELETE_PENDING) != 0 {
+            return Err(ERROR_INVALID_PARAMETER);
+        }
+        if mask & notify::STOPPED != 0 {
+            return Ok(());
+        }
+        if cancel == 0 {
+            k::Sleep(timeout);
+            return Err(ERROR_TIMEOUT);
+        }
+        Err(match k::WaitForSingleObject(wide_s(cancel), timeout) {
+            0 => ERROR_CANCELLED,
+            258 => ERROR_TIMEOUT,
+            _ => ERROR_INVALID_HANDLE,
+        })
+    })())
 }

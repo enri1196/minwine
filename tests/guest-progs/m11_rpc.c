@@ -206,26 +206,31 @@ static void __stdcall midl_free(void *p) {
 
 // ---------------------------------------------------------------- NDR 2.0 formats
 
-#define PROC(num, stack, nparams)                                                                             \
-    0x00, 0x48, 0, 0, 0, 0, (num), 0, (stack), 0, 0x32, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0x46, (nparams), 0x0a,   \
-        0x01, 0, 0, 0, 0, 0, 0, 0, 0
+// `client` and `server`: the bytes that the parameters of known size take in the
+// request and in the reply, as MIDL counts them; `flags` 1 and 2: the server,
+// the client has others to add, 4 a result. A run on Windows with 0 for all of
+// them failed every call with RPC_X_BAD_STUB_DATA (native run 52106714478,
+// D1417); no run with these was made.
+#define PROC(num, stack, client, server, flags, nparams)                                                     \
+    0x00, 0x48, 0, 0, 0, 0, (num), 0, (stack), 0, 0x32, 0x00, 0x00, 0x00, (client), 0, (server), 0,            \
+        0x40 | (flags), (nparams), 0x0a, 0x01, 0, 0, 0, 0, 0, 0, 0, 0
 #define PARAM(attrs, offset, type) (attrs) & 0xff, (attrs) >> 8, (offset), 0, (type) & 0xff, (type) >> 8
 
 // Procedures: 0 Add, 1 Text, 2 Rec, 3 Boom, 4 Who; 9 is not the server's.
 static const unsigned char PROCS20[] = {
     // 0 (offset 0): long Add(h, [in] long a, [in] long b, [out] long *sum)
-    PROC(0, 40, 4), PARAM(0x48, 8, 0x08), PARAM(0x48, 16, 0x08), PARAM(0x150, 24, 0x08), PARAM(0x70, 32, 0x08),
+    PROC(0, 40, 16, 36, 4, 4), PARAM(0x48, 8, 0x08), PARAM(0x48, 16, 0x08), PARAM(0x150, 24, 0x08), PARAM(0x70, 32, 0x08),
     // 1 (54): long Text(h, [in, string] char *s, [in] long n, [in, size_is(n)] short *a, [out] long *total)
-    PROC(1, 48, 5), PARAM(0x10b, 8, 0), PARAM(0x48, 16, 0x08), PARAM(0x10b, 24, 2), PARAM(0x150, 32, 0x08),
+    PROC(1, 48, 8, 36, 6, 5), PARAM(0x10b, 8, 0), PARAM(0x48, 16, 0x08), PARAM(0x10b, 24, 2), PARAM(0x150, 32, 0x08),
     PARAM(0x70, 40, 0x08),
     // 2 (114): long Rec(h, [in] S *in, [out] S **out)
-    PROC(2, 32, 3), PARAM(0x10b, 8, 16), PARAM(0x2013, 16, 34), PARAM(0x70, 24, 0x08),
+    PROC(2, 32, 0, 8, 7, 3), PARAM(0x10b, 8, 16), PARAM(0x2013, 16, 34), PARAM(0x70, 24, 0x08),
     // 3 (162): void Boom(h)
-    PROC(3, 8, 0),
+    PROC(3, 8, 0, 0, 0, 0),
     // 4 (192): long Who(h, [out] long *level, [out] long *same_object)
-    PROC(4, 32, 3), PARAM(0x150, 8, 0x08), PARAM(0x150, 16, 0x08), PARAM(0x70, 24, 0x08),
+    PROC(4, 32, 0, 64, 4, 3), PARAM(0x150, 8, 0x08), PARAM(0x150, 16, 0x08), PARAM(0x70, 24, 0x08),
     // 9 (240): void Missing(h)
-    PROC(9, 8, 0),
+    PROC(9, 8, 0, 0, 0, 0),
 };
 static const unsigned short OFFSETS20[] = {0, 54, 114, 162, 192};
 #define AT20(i) (PROCS20 + (i))
@@ -298,15 +303,15 @@ static const PTR64 T64_RP_UP_S = {0x20, 0x14, 0, 0, &T64_UP_S};
 // 0: long Mul(h, [in] hyper a, [in] long b, [out] hyper *r)
 static const struct {
     PROC64_HEAD(40, 4);
-} MUL64 = {0x01080040, 40, 0, 0, 0, 0, 4, 8, {0x72},
+} MUL64 = {0x01080040, 40, 24, 48, 0, 0, 4, 8, {0x72},
            {{&T64_I64, 0xc8, 0, 8}, {&T64_I32, 0xc8, 0, 16}, {&T64_I64, 0x150, 0, 24}, {&T64_I32, 0xf0, 0, 32}}};
 // 1: long Count(h, [in, string] char *s, [in] long n, [in, size_is(n)] short *a, [out] long *total)
 static const struct {
     PROC64_HEAD(48, 5);
-} COUNT64 = {0x01080040,
+} COUNT64 = {0x010c0040, // the client has sizes to add
              48,
-             0,
-             0,
+             8,
+             40,
              0,
              0,
              5,
@@ -320,7 +325,7 @@ static const struct {
 // 2: long Rec(h, [in] S *in, [out] S **out)
 static const struct {
     PROC64_HEAD(32, 3);
-} REC64 = {0x01080040, 32, 0, 0, 0, 0, 3, 8, {0x72},
+} REC64 = {0x010e0040, 32, 0, 8, 0, 0, 3, 8, {0x72},
            {{&T64_S, 0x10b, 0, 8}, {&T64_RP_UP_S, 0x2013, 0, 16}, {&T64_I32, 0xf0, 0, 24}}};
 static const void *const PROCS64[] = {&MUL64, &COUNT64, &REC64};
 

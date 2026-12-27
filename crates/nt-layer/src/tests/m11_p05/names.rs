@@ -278,11 +278,15 @@ fn links_lead_elsewhere() {
     assert_eq!(t.nt(Sysno::NtCreateSymbolicLinkObject, &[OUT, 1, 0, 0]), NtStatus::ACCESS_VIOLATION);
     // The root is a directory.
     assert_eq!(t.link("\\", LOCAL).0, NtStatus::OBJECT_TYPE_MISMATCH);
-    // Set: privileged.
+    let ln = t.oa_under(0, &format!(r"{LOCAL}\ln"), 0);
+    // Set: privileged, and the right to set comes first (native run
+    // 52106714478, D1417).
+    let l2 = t.new_handle(Sysno::NtOpenSymbolicLinkObject, &[OUT, 3, ln]);
     let mut set = |h: u64, class: u64, n: u64| t.nt(Sysno::NtSetInformationSymbolicLink, &[h, class, IN, n]);
-    assert_eq!(set(l, 1, 4), NtStatus::PRIVILEGE_NOT_HELD);
-    assert_eq!(set(l, 2, 3), NtStatus::INFO_LENGTH_MISMATCH);
-    assert_eq!(set(l, 7, 4), NtStatus::INVALID_INFO_CLASS);
+    assert_eq!(set(l, 1, 4), NtStatus::ACCESS_DENIED);
+    assert_eq!(set(l2, 1, 4), NtStatus::PRIVILEGE_NOT_HELD);
+    assert_eq!(set(l2, 2, 3), NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(set(l2, 7, 4), NtStatus::INVALID_INFO_CLASS);
     assert_eq!(set(e, 1, 4), NtStatus::OBJECT_TYPE_MISMATCH);
     assert_eq!(set(STALE, 1, 4), NtStatus::INVALID_HANDLE);
 }
@@ -342,7 +346,7 @@ fn a_private_namespace_is_known_by_its_boundary() {
 fn a_bad_boundary_is_refused() {
     let mut t = T::new("p05-private-bad");
     let create = |t: &mut T, at: u64| t.namespace(Sysno::NtCreatePrivateNamespace, at).0;
-    assert_eq!(create(&mut t, 0), NtStatus::INVALID_PARAMETER);
+    assert_eq!(create(&mut t, 0), NtStatus::ACCESS_VIOLATION);
     assert_eq!(create(&mut t, UNMAPPED), NtStatus::ACCESS_VIOLATION);
     assert_eq!(create(&mut t, IN + 2), NtStatus::DATATYPE_MISALIGNMENT);
     let at = t.boundary("n", &[(1, b"m\0")]);

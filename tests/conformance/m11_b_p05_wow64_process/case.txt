@@ -3,6 +3,7 @@
 # Self-checking, no goldens: it must exit 0 (D49).
 # Corrected by native run 51923981536 (docs/m11-evidence/base-api-waves/r1, D1401).
 # The atoms are not confirmed: the process had no window station there.
+# Corrected by native run 52106714478 (docs/m11-evidence/base-api-waves/r2, D1417).
 exe = m11_b_p05_wow64_process.exe
 since = M11
 oracle = no

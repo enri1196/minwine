@@ -4,6 +4,7 @@
 #define M11_B_P05_H
 #include "m11_b_p02.h"
 
+#define E_MISALIGNED ((ST)0x80000002)
 #define E_INFO_LENGTH ((ST)0xC0000004)
 #define E_AV ((ST)0xC0000005)
 #define E_DENIED ((ST)0xC0000022)

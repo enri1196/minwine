@@ -33,9 +33,6 @@ pub const MACL_NO_WRITE_UP: u32 = 0x100;
 pub const MACL_NO_READ_UP: u32 = 0x200;
 pub const MACL_NO_EXECUTE_UP: u32 = 0x400;
 pub const AVOID_OWNER_RESTRICTION: u32 = 0x1000;
-/// Every flag Learn lists; another is `STATUS_INVALID_PARAMETER`.
-pub const VALID_FLAGS: u32 = 0x177F;
-
 /// The rights that are generic ones.
 const GENERIC: u32 = 0xF000_0000;
 /// The flags that say where an entry is inherited.
@@ -87,16 +84,25 @@ impl<'p> Writer<'p> {
     }
 
     /// The entry `ace` with these flags, this mask and, if one is given,
-    /// this SID in place of its own.
-    fn rewritten(&mut self, ace: &[u8], flags: u8, mask: u32, sid: Option<&[u8]>) -> Result<(), Error> {
+    /// this SID in place of its own. One that `reached` the type of object it
+    /// is inherited by no longer names it, and is a plain entry (run
+    /// 52106714478, D1417) unless it names an object type besides (inferred).
+    fn rewritten(&mut self, ace: &[u8], flags: u8, mask: u32, sid: Option<&[u8]>, reached: bool) -> Result<(), Error> {
         let (Some(at), Some(own)) = (acl::sid_offset(ace), acl::sid_of(ace)) else { return Err(Error::InvalidAcl) };
         let sid = sid.unwrap_or(own);
-        let size = ace.len() - own.len() + sid.len();
+        let only_type = acl::OBJECT_TYPE_PRESENT.to_le_bytes();
+        let (ace_type, object) = match inherited_type(ace).filter(|_| reached) {
+            None => (ace[0], [&ace[AccessAllowedAce::SIZE..at], &[]]),
+            Some(_) if at == 44 => (ace[0], [&only_type[..], &ace[12..28]]),
+            Some(_) => (acl::plain_type(ace[0]), [&[][..]; 2]),
+        };
+        let tail = &ace[at + own.len()..];
+        let size = AccessAllowedAce::SIZE + object[0].len() + object[1].len() + sid.len() + tail.len();
         let ace_size = u16::try_from(size).map_err(|_| Error::InvalidAcl)?;
         let mut head = [0u8; AceHeader::SIZE];
-        AceHeader { ace_type: ace[0], ace_flags: flags, ace_size }.write_to(&mut head);
+        AceHeader { ace_type, ace_flags: flags, ace_size }.write_to(&mut head);
         let mut to = self.base + self.at;
-        for part in [&head[..], &mask.to_le_bytes(), &ace[AccessAllowedAce::SIZE..at], sid, &ace[at + own.len()..]] {
+        for part in [&head[..], &mask.to_le_bytes(), object[0], object[1], sid, tail] {
             (self.put)(to, part);
             to += part.len();
         }
@@ -183,14 +189,14 @@ fn pass_down(w: &mut Writer, parent: &[u8], child: &Child, mark: u8) -> Result<b
         let own = ace[1] & !(PROPAGATION | INHERITED_ACE) | mark;
         let sid = child.stands_for(ace);
         if effective && (mask & GENERIC != 0 || sid.is_some() || onward == 0) {
-            w.rewritten(ace, own, map_generic(mask, child.mapping), sid)?;
+            w.rewritten(ace, own, map_generic(mask, child.mapping), sid, true)?;
             if onward == 0 {
                 continue;
             }
             effective = false;
         }
         onward |= if effective { 0 } else { INHERIT_ONLY };
-        w.rewritten(ace, own | onward, mask, None)?;
+        w.rewritten(ace, own | onward, mask, None, false)?;
     }
     Ok(specific)
 }
@@ -220,7 +226,7 @@ fn assign(
             w.copied(ace, flags)?;
             continue;
         }
-        w.rewritten(ace, flags & !PROPAGATION, map_generic(mask, child.mapping), sid)?;
+        w.rewritten(ace, flags & !PROPAGATION, map_generic(mask, child.mapping), sid, false)?;
         if child.container && flags & (OBJECT_INHERIT | CONTAINER_INHERIT) != 0 {
             w.copied(ace, flags | INHERIT_ONLY)?;
         }
@@ -246,7 +252,7 @@ pub struct New<'a> {
     pub container: bool,
     pub mapping: &'a Mapping,
     pub is_type: &'a dyn Fn(&[u8]) -> bool,
-    /// `SEF_*`.
+    /// `SEF_*`; one that is none is ignored (run 52106714478, D1417).
     pub flags: u32,
     pub token: Option<Token<'a>>,
     /// May the token's client own an object as this SID?
@@ -343,7 +349,7 @@ impl List<'_> {
             return Ok(Made::List(false));
         }
         match self.fallback {
-            Some(d) => assign(w, Some(d), child, 0, keep).map(|()| Made::List(true)),
+            Some(d) => assign(w, Some(d), child, 0, keep).map(|()| Made::List(false)),
             None => Ok(Made::None),
         }
     }
@@ -354,13 +360,11 @@ impl List<'_> {
 /// (unless the creator's is protected or NULL); without one, or when it is
 /// only a default (its control bit, or `SEF_DEFAULT_DESCRIPTOR_FOR_OBJECT`
 /// and the parent has entries for the object's type), what the parent
-/// passes down; then the token's default DACL, then none. The SACL is made
-/// the same way, without a token's default.
+/// passes down; then the token's default DACL, not marked as a default (run
+/// 52106714478, D1417), then none. The SACL is made the same way, without a
+/// token's default.
 pub fn new_object(n: &New, put: &mut dyn FnMut(usize, &[u8])) -> Result<usize, NtStatus> {
     let has = |f: u32| n.flags & f != 0;
-    if n.flags & !VALID_FLAGS != 0 {
-        return Err(NtStatus::INVALID_PARAMETER);
-    }
     let (c, p) = (n.creator.unwrap_or_default(), n.parent.unwrap_or_default());
     let token = n.token.unwrap_or_default();
     let owner =
@@ -538,9 +542,6 @@ fn replace(
 pub fn set_object(s: &Set, put: &mut dyn FnMut(usize, &[u8])) -> Result<usize, NtStatus> {
     let has = |f: u32| s.flags & f != 0;
     let info = |i: u32| s.info & i != 0;
-    if s.flags & !VALID_FLAGS != 0 {
-        return Err(NtStatus::INVALID_PARAMETER);
-    }
     let (new, old) = (&s.change, &s.current);
     let mut control = old.control;
     let mut swap = |bits: u16, from: u16| control = control & !bits | from & bits;
@@ -548,7 +549,10 @@ pub fn set_object(s: &Set, put: &mut dyn FnMut(usize, &[u8])) -> Result<usize, N
     if info(descriptor::OWNER) {
         let o = new.owner.and_then(sid::first).ok_or(NtStatus::INVALID_OWNER)?;
         if !has(AVOID_OWNER_CHECK | AVOID_PRIVILEGE_CHECK) {
-            check_owner(s.has_token, s.may_own, o)?;
+            // Without a token the owner is not checked against one: Windows'
+            // status is not STATUS_NO_TOKEN (run 52106714478, D1417; that it
+            // is the check's own is inferred).
+            check_owner(true, &|o| s.has_token && (s.may_own)(o), o)?;
         }
         owner = Some(o);
         swap(SE_OWNER_DEFAULTED, new.control);
@@ -678,7 +682,8 @@ fn covered(ace: &[u8], list: &[u8], only: &dyn Fn(usize) -> bool) -> bool {
 
 /// `RtlConvertToAutoInheritSecurityObject` (Learn): `current` with the
 /// entries that are equivalent to its parent's (`[sacl, dacl]` of
-/// [`inherited`]) marked and put after its own. An ACL that has none of
+/// [`inherited`]) replaced by those of the parent, marked, after its own (run
+/// 52106714478, D1417). An ACL that has none of
 /// them, lacks some the parent gives (inferred), or would mean something
 /// else in the new order stays as it is and is protected. A malformed ACL is
 /// `STATUS_INVALID_ACL` (inferred).
@@ -716,11 +721,11 @@ pub fn convert(
         let mut w = Writer::new(at, put);
         w.revision_of(list);
         if some && whole && !crosses {
-            for pass in [false, true] {
-                for a in all().filter(|a| theirs(a) == pass) {
-                    let flags = a[1] & !INHERITED_ACE | if pass { INHERITED_ACE } else { 0 };
-                    w.copied(a, flags).map_err(status)?;
-                }
+            for a in all().filter(|a| !theirs(a)) {
+                w.copied(a, a[1] & !INHERITED_ACE).map_err(status)?;
+            }
+            for (_, a) in parent.into_iter().flat_map(acl::entries).filter_map(Result::ok) {
+                w.copied(a, a[1] | INHERITED_ACE).map_err(status)?;
             }
         } else {
             control |= protected;
@@ -811,7 +816,7 @@ mod tests {
         let b = new("D:(A;;GA;;;WD)", "O:SY", false, 0).unwrap();
         let p = Parts::of_relative(&b).unwrap();
         assert_eq!((list(p.dacl), p.owner), (std::vec![String::from(FA)], Some(&sid::LOCAL_SYSTEM[..])));
-        assert_eq!(p.control & (SE_DACL_PRESENT | SE_DACL_DEFAULTED), SE_DACL_PRESENT | SE_DACL_DEFAULTED);
+        assert_eq!(p.control & (SE_DACL_PRESENT | SE_DACL_DEFAULTED), SE_DACL_PRESENT);
         // The parent's, unmarked without automatic inheritance.
         let b = new("D:(A;OI;GR;;;CO)(D;CI;GW;;;WD)", "O:BA", false, 0).unwrap();
         assert_eq!(list(Parts::of_relative(&b).unwrap().dacl), ["0:0:120089:S-1-5-32-544"]);
@@ -841,14 +846,21 @@ mod tests {
         let ours = parent("11111111-1111-1111-1111-111111111111");
         let other = parent("22222222-2222-2222-2222-222222222222");
         let b = new(&ours, "O:SY", false, DACL_AUTO_INHERIT).unwrap();
-        assert_eq!(list(Parts::of_relative(&b).unwrap().dacl), ["5:10:1:S-1-1-0"]);
+        assert_eq!(list(Parts::of_relative(&b).unwrap().dacl), ["0:10:1:S-1-1-0"]);
         let b = new(&other, "O:SY", false, DACL_AUTO_INHERIT).unwrap();
         assert_eq!(list(Parts::of_relative(&b).unwrap().dacl), ["0:0:1f01ff:S-1-5-18"], "the token's");
         let b = new(&other, "O:SY", true, DACL_AUTO_INHERIT).unwrap();
         assert_eq!(list(Parts::of_relative(&b).unwrap().dacl), ["5:1b:1:S-1-1-0"]);
         // The type's default descriptor gives way to the parent's entries.
         let b = new(&ours, "D:(A;;0x2;;;SY)", false, DEFAULT_DESCRIPTOR_FOR_OBJECT).unwrap();
-        assert_eq!(list(Parts::of_relative(&b).unwrap().dacl), ["5:0:1:S-1-1-0"]);
+        assert_eq!(list(Parts::of_relative(&b).unwrap().dacl), ["0:0:1:S-1-1-0"]);
+        // One that names an object type too stays an object entry.
+        let both =
+            parent("11111111-1111-1111-1111-111111111111").replace(";;1", ";33333333-3333-3333-3333-333333333333;1");
+        let b = new(&both, "O:SY", false, DACL_AUTO_INHERIT).unwrap();
+        let dacl = Parts::of_relative(&b).unwrap().dacl.unwrap();
+        let (_, ace) = acl::entries(dacl).next().unwrap().unwrap();
+        assert_eq!((ace.len(), ace[0], &ace[8..28]), (40, 5, &[&[1, 0, 0, 0][..], &[0x33; 16]].concat()[..]));
         let b = new(&other, "D:(A;;0x2;;;SY)", false, DEFAULT_DESCRIPTOR_FOR_OBJECT).unwrap();
         assert_eq!(list(Parts::of_relative(&b).unwrap().dacl), ["0:0:2:S-1-5-18"]);
     }
@@ -865,7 +877,7 @@ mod tests {
         assert_eq!(new("D:", audit, false, 0), Err(NtStatus::PRIVILEGE_NOT_HELD));
         let b = new("D:", audit, false, AVOID_PRIVILEGE_CHECK).unwrap();
         assert_eq!(list(Parts::of_relative(&b).unwrap().sacl), ["2:40:1f01ff:S-1-1-0"]);
-        assert_eq!(new("D:", "D:", false, 0x80), Err(NtStatus::INVALID_PARAMETER));
+        assert!(new("D:", "D:", false, 0x80).is_ok(), "a flag that is none");
         // A label needs no privilege; SEF_MACL_* replace it by the token's.
         let label = "S:(ML;;NW;;;LW)";
         let b = new("D:", label, false, 0).unwrap();
@@ -1017,10 +1029,7 @@ mod tests {
         let parent = "D:(A;OI;0x3;;;WD)";
         // Two entries stand for one, and go after the object's own.
         let (l, protected) = run(parent, "O:SYD:(A;;0x1;;;WD)(A;;0x4;;;SY)(A;;0x2;;;WD)");
-        assert_eq!(
-            (l, protected),
-            (["0:0:4:S-1-5-18", "0:10:1:S-1-1-0", "0:10:2:S-1-1-0"].map(String::from).into(), false)
-        );
+        assert_eq!((l, protected), (["0:0:4:S-1-5-18", "0:10:3:S-1-1-0"].map(String::from).into(), false));
         // Less than the parent gives; nothing of it; and an order that matters.
         assert!(run(parent, "O:SYD:(A;;0x1;;;WD)").1);
         assert!(run(parent, "O:SYD:(A;;0x4;;;SY)").1);

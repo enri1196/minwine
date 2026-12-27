@@ -345,13 +345,14 @@ pub extern "system" fn RtlSelfRelativeToAbsoluteSD(
 
 /// In place: the absolute header, then the components, which on x64 the
 /// larger header moves (phnt's note). `BufferSize` is the whole buffer's,
-/// and what is needed when that is too small.
+/// and what is needed when that is too small, a multiple of an address's
+/// size (run 52106714478, D1417).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlSelfRelativeToAbsoluteSD2(p: Ptr, size: Ptr) -> u32 {
     let p = wide(p);
     code((|| {
         let from = relative_parts(p)?;
-        let need = (ABSOLUTE + from.length()) as u32;
+        let need = (ABSOLUTE + from.length()).next_multiple_of(size_of::<Ptr>()) as u32;
         let room = read_u32(wide(size));
         write_u32(wide(size), need);
         if room < need {
@@ -384,13 +385,12 @@ pub extern "system" fn RtlCopySecurityDescriptor(p: Ptr, out: Ptr) -> u32 {
 /// many of `new`'s sub-authorities in their place: the owner's, the group's
 /// and the entries'. The SID there keeps its header, the authority too
 /// (phnt), so `new`'s is not used. A `new` with fewer sub-authorities than
-/// `old` is taken too (run 51923981536, D1401): what it has is replaced
-/// (inferred).
+/// `old` is taken too: as many are read from it (run 52106714478, D1417).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlReplaceSidInSd(p: Ptr, old: Ptr, new: Ptr, changes: Ptr) -> u32 {
     let p = wide(p);
     write_u32(wide(changes), 0);
-    let (Some(old), Some(new)) = (crate::sid::at(wide(old)), crate::sid::at(wide(new))) else {
+    let (Some(old), Some(_)) = (crate::sid::at(wide(old)), crate::sid::at(wide(new))) else {
         return NtStatus::INVALID_SID.0;
     };
     let from = match parts(p) {
@@ -398,9 +398,10 @@ pub extern "system" fn RtlReplaceSidInSd(p: Ptr, old: Ptr, new: Ptr, changes: Pt
         Ok(from) if !from.valid() => return NtStatus::INVALID_SECURITY_DESCR.0,
         Ok(from) => (from.sacl.is_some(), from.dacl.is_some()),
     };
+    let new = ptr::bytes(wide(new) + 8, old.len() - 8);
     let replace = |at: u64| {
         if at != 0 && crate::sid::at(at).is_some_and(|s| descriptor::has_prefix(s, old)) {
-            ptr::write_bytes(GuestPtr::new(at + 8), &new[8..old.len().min(new.len())]);
+            ptr::write_bytes(GuestPtr::new(at + 8), new);
             write_u32(wide(changes), read_u32(wide(changes)) + 1);
         }
     };

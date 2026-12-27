@@ -1010,6 +1010,15 @@ fn read_virtual_memory_copies_whole_ranges_only() {
         assert_eq!(r.read(Ok(()), src, dst, 0x2000, READ), (NtStatus::PARTIAL_COPY, 0), "{what}");
     }
     assert!(r.dst_untouched());
+    // A destination that runs past the pages to write takes what fits
+    // (native run 52106714478, D1417), one whose source does not all read
+    // nothing.
+    let ends = r.dst + 0x1FF0;
+    assert_eq!(r.read(Ok(()), r.src, ends, 0x20, READ), (NtStatus::PARTIAL_COPY, 0x10));
+    assert_eq!(r.m.read_vec(ends, 0x10).unwrap(), r.m.read_vec(r.src, 0x10).unwrap());
+    r.m.write(ends, &[0; 0x10]).unwrap();
+    assert_eq!(r.read(Ok(()), r.src + 0x1FF0, ends, 0x20, READ), (NtStatus::PARTIAL_COPY, 0));
+    assert!(r.dst_untouched());
     // Ranges past the user space, before the handle (inferred, ReactOS).
     let bad = Err(NtStatus::INVALID_HANDLE);
     assert_eq!(r.read(bad, 0xFFFF_8000_0000_0000, r.dst, 8, READ), (NtStatus::ACCESS_VIOLATION, UNTOUCHED));

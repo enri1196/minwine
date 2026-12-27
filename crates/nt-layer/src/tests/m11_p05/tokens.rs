@@ -144,13 +144,16 @@ fn what_a_token_says_of_itself() {
     assert_eq!(t.ask(h, tc::SOURCE), NtStatus::SUCCESS);
     assert_eq!(t.word(LEN), 16);
 
-    // TOKEN_GROUPS_AND_PRIVILEGES: the groups, no restricting SID, five
-    // privileges.
+    // TOKEN_GROUPS_AND_PRIVILEGES: the user and the groups, no restricting
+    // SID, five privileges.
     assert_eq!(t.ask(h, tc::GROUPS_AND_PRIVILEGES), NtStatus::SUCCESS);
     let all = t.m.read_pod(GuestPtr::<nt_types::token::TokenGroupsAndPrivileges>::new(INFO)).unwrap();
-    assert_eq!((all.sid_count, all.restricted_sid_count, all.restricted_sids), (groups.len() as u32, 0, 0));
+    assert_eq!((all.sid_count, all.restricted_sid_count, all.restricted_sids), (groups.len() as u32 + 1, 0, 0));
     assert_eq!((all.privilege_count, all.privilege_length), (5, 60));
-    assert_eq!(t.sid_at(t.m.read_u64(all.sids).unwrap()), groups[0].0);
+    assert_eq!(t.ask(h, tc::USER), NtStatus::SUCCESS);
+    let user = t.sid_at(t.m.read_u64(INFO).unwrap());
+    assert_eq!(t.ask(h, tc::GROUPS_AND_PRIVILEGES), NtStatus::SUCCESS);
+    assert_eq!(t.sid_at(t.m.read_u64(all.sids).unwrap()), user);
     assert_eq!(t.word(all.privileges), 19);
 
     for (class, want) in [

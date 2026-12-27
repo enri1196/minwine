@@ -91,11 +91,12 @@ int main(int argc, char **argv) {
          OK);
     WANT(make_event(&h[EVENT], h[DIRECTORY], L"e"), OK);
     SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
-    HANDLE b = boundary(), space = CreatePrivateNamespaceW(&sa, b, L"space");
-    // Run 51923981536 made none by these attributes, for a reason not seen.
-    observe("a namespace by attributes", space ? 0 : GetLastError());
-    if (!space) space = CreatePrivateNamespaceW(NULL, b, L"space");
-    check("a namespace", space != NULL);
+    // Windows makes none whose handle is to be inherited (runs 51923981536 and
+    // 52106714478, D1417).
+    HANDLE b = boundary();
+    check("a namespace to inherit", !CreatePrivateNamespaceW(&sa, b, L"space") &&
+                                        GetLastError() == ERROR_INVALID_PARAMETER);
+    check("a namespace", CreatePrivateNamespaceW(NULL, b, L"space") != NULL);
     // ntdll's own handle to it: kernel32's need not be one.
     WANT(NT(ST, NtOpenPrivateNamespace, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, void *)(&h[SPACE], 0xF000F, NULL, b), OK);
     check("inheritable", SetHandleInformation(h[SPACE], HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT));

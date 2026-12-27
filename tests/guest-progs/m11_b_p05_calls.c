@@ -12,7 +12,7 @@
 #define E_CONFLICT ((ST)0xC0000018)
 #define E_DEVICE ((ST)0xC00000D4)
 #define E_ADDRESS ((ST)0xC0000141)
-#define E_TRANSACTION ((ST)0xC0190002)
+#define E_NO_CLIENT ((ST)0xC000005C)
 #define E_PARAM_3 ((ST)0xC00000F1)
 #define E_PARAM_4 ((ST)0xC00000F2)
 #define SELF GetCurrentProcess()
@@ -46,7 +46,7 @@ static void files(void) {
     WANT(NtFlushBuffersFileEx(f, 0, &io, 0, &io), E_PARAM);
     WANT(NtFlushBuffersFileEx(f, 0, NULL, 8, &io), E_PARAM);
     WANT(NtFlushBuffersFileEx(STALE_HANDLE, 0, NULL, 0, &io), E_HANDLE_);
-    observe("an unknown flush flag", (ULONG)NtFlushBuffersFileEx(f, 0x100, NULL, 0, &io));
+    WANT(NtFlushBuffersFileEx(f, 0x100, NULL, 0, &io), OK);
 
     UNICODE_STRING us;
     check("nt name", NtFlushBuffersFileEx && RtlDosPathNameToNtPathName_U(path, &us, NULL, NULL));
@@ -106,7 +106,9 @@ static void memory(void) {
     WANT(read(SELF, from, to, sizeof from, &done, 0), OK);
     check("read", done == sizeof from && !strcmp(from, to));
     WANT(read(SELF, from, to, sizeof from, &done, 8), E_PARAM);
-    observe("read flag 1", (ULONG)read(SELF, from, to, sizeof from, &done, 1));
+    memset(to, 0, sizeof to);
+    WANT(read(SELF, from, to, sizeof from, &done, 1), OK);
+    check("read with flag 1", done == sizeof from && !strcmp(from, to));
 
     HANDLE section = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 0x20000, NULL);
     void *p = NULL, *q = NULL;
@@ -174,18 +176,19 @@ static void machine(void) {
     check("ranges apart", time[1] >= time[0] + range[0]);
     GetSystemTimeAsFileTime((FILETIME *)&now);
     now += 0x01B21DD213814000ULL;
-    check("a UUID's time", time[1] + range[1] <= now + 10000000 && time[1] + 600000000ULL > now);
+    // Not so on Windows (run 52106714478), whose time there is not known.
+    observe("a UUID's time", time[1] + range[1] <= now + 10000000 && time[1] + 600000000ULL > now);
     WANT(NtAllocateUuids(NULL, &range[0], &sequence[0], seed[0]), E_AV);
     observe("set the seed", (ULONG)NtSetUuidSeed(seed[0]));
 
     ULONG64 hz = 0, error = 0;
     WANT(NtQueryAuxiliaryCounterFrequency(&hz), E_NOT_SUPPORTED);
     WANT(convert(TRUE, &now, &hz, &error), E_NOT_SUPPORTED);
-    // SystemTimeAdjustmentInformation and SystemFileCacheInformation need a
-    // privilege; class 3 can only be asked.
+    // SystemTimeAdjustmentInformation needs a privilege, class 3 can only be
+    // asked.
     ULONG64 info[8] = {0};
     WANT(NtSetSystemInformation(28, info, 8), E_NOT_HELD);
-    WANT(NtSetSystemInformation(21, info, sizeof info), E_NOT_HELD);
+    WANT(NtSetSystemInformation(21, info, sizeof info), E_DENIED);
     WANT(NtSetSystemInformation(3, info, sizeof info), E_INFO_CLASS);
 }
 
@@ -204,7 +207,7 @@ static void keys(void) {
     HANDLE k = NULL;
     RtlInitUnicodeString(&us, L"\\Registry\\Machine\\Software");
     InitializeObjectAttributes(&oa, &us, OBJ_CASE_INSENSITIVE, NULL, NULL);
-    WANT(open(&k, KEY_READ, &oa, NULL), E_TRANSACTION);
+    WANT(open(&k, KEY_READ, &oa, NULL), E_HANDLE_);
     WANT(open(&k, KEY_READ, &oa, STALE_HANDLE), E_HANDLE_);
     WANT(open_ex(&k, KEY_READ, &oa, 0, STALE_HANDLE), E_HANDLE_);
 
@@ -235,7 +238,8 @@ static void keys(void) {
     observe("load a hive", (ULONG)plain);
     WANT(NtUnloadKey(&oa), plain);
     WANT(NtLoadKey2(&oa, &foa, 0), plain);
-    WANT(NtUnloadKey2(&oa, 2), E_PARAM);
+    // The privilege is asked for before the flags are looked at.
+    WANT(NtUnloadKey2(&oa, 2), plain ? plain : E_PARAM);
     WANT(NtUnloadKey2(&oa, 0), plain);
     WANT(NtLoadKey2(&oa, &foa, 0), plain);
     WANT(NtUnloadKey2(&oa, 1), plain);
@@ -275,14 +279,15 @@ static void refused(void) {
     OpenProcessToken(SELF, TOKEN_ALL_ACCESS, &token);
     OBJECT_TYPE_LIST type = {0, 0, &(GUID){1, 2, 3, {4}}};
     PRIVILEGE_SET ps = {0};
+    // Of the client this thread impersonates: there is none.
     WANT(P(f11, NtAccessCheckAndAuditAlarm)(&us, &id, &us, &us, sd, 1, &map, 0, &granted, &status, &on_close),
-         E_NOT_HELD);
+         E_NO_CLIENT);
     WANT(P(f16, NtAccessCheckByTypeAndAuditAlarm)(&us, &id, &us, &us, sd, NULL, 1, 0, 0, &type, 1, &map, 0, &granted,
                                                   &status, &on_close),
-         E_NOT_HELD);
+         E_NO_CLIENT);
     WANT(P(f16, NtAccessCheckByTypeResultListAndAuditAlarm)(&us, &id, &us, &us, sd, NULL, 1, 0, 0, &type, 1, &map, 0,
                                                             &granted, &status, &on_close),
-         E_NOT_HELD);
+         E_NO_CLIENT);
     WANT(P(f17, NtAccessCheckByTypeResultListAndAuditAlarmByHandle)(&us, &id, token, &us, &us, sd, NULL, 1, 0, 0, &type,
                                                                     1, &map, 0, &granted, &status, &on_close),
          E_NOT_HELD);
@@ -327,8 +332,12 @@ static void refused(void) {
         void *first;
     } none = {9, 9, 9, &none};
     ULONG need = 0;
+#ifdef _WIN64
+    WANT(NtQuerySecurityAttributesToken(token, NULL, 0, &none, 0, &need), E_PARAM);
+    check("no size", need == 0);
+#else
     WANT(NtQuerySecurityAttributesToken(token, NULL, 0, &none, 0, &need), E_SMALL);
-    observe("attributes size, less a pointer", need - sizeof(void *));
+#endif
     ST s = NtQuerySecurityAttributesToken(token, NULL, 0, &none, sizeof none, &need);
     // Windows' own tokens may have some (TSA://ProcUnique).
     check("the attributes", s == OK ? none.version == 1 && none.reserved == 0 : s == E_SMALL);
@@ -357,7 +366,7 @@ static void attribute_ace(void) {
     InitializeAcl(acl, sizeof(ACL) + 8, ACL_REVISION_DS);
     SetLastError(0);
     check("too small", !add(acl, ACL_REVISION_DS, 0, 0, (SID *)&world, &info, &need) &&
-                           GetLastError() == ERROR_INSUFFICIENT_BUFFER && need > sizeof(ACL) + 8);
+                           GetLastError() == ERROR_ALLOTTED_SPACE_EXCEEDED && need > sizeof(ACL) + 8);
     InitializeAcl(acl, need, ACL_REVISION_DS);
     check("it fits", add(acl, ACL_REVISION_DS, 0, 0, (SID *)&world, &info, &need));
     ACE_HEADER *ace = NULL;

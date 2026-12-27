@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** D1326, D1327, D1401
+- **Amended by:** D1326, D1327, D1401, D1417
 - **Superseded by:** —
 
 The second half of package P05 of the base API plan: NT calls 238 to 251, and

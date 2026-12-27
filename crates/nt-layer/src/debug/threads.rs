@@ -26,8 +26,9 @@ use crate::{Blocking, Finish, Handled, NtLayer, Object, Unblocked};
 enum Then {
     /// The status.
     Status,
-    /// The previous suspend count.
-    Previous(Option<GuestPtr<u32>>),
+    /// The previous suspend count, one more for a suspended thread that an
+    /// event holds too (native run 52106714478, D1417).
+    Previous(Option<GuestPtr<u32>>, bool),
     Context(GuestPtr<Context>),
     /// A `WOW64_CONTEXT`.
     Context32(GuestPtr<u8>, Option<GuestPtr<u32>>),
@@ -83,7 +84,11 @@ impl ThreadOp {
             }
             _ if status.is_error() => NtReply::Status(status),
             Then::Status => NtReply::Status(status),
-            Then::Previous(p) => out(p.map(|p| Output::u32(p, m.args[0] as u32)).into_iter().collect()),
+            Then::Previous(p, held) => {
+                let count = m.args[0] as u32;
+                let count = count + u32::from(held && count != 0);
+                out(p.map(|p| Output::u32(p, count)).into_iter().collect())
+            }
             Then::Context(p) => out(vec![Output::new(p.addr(), m.data)]),
             Then::Context32(p, length) => {
                 let c = Context32::from_wide(&Context::read_from(&m.data).unwrap_or_default());
@@ -207,7 +212,8 @@ fn thread_call(b: &NtLayer, h: Handle, r: &NtRequest) -> Result<Option<Handled>,
             (ask(op::TERMINATE_THREAD, &[u64::from(*exit_status)]), Then::Status)
         }
         NtRequest::SuspendResume { resume, previous, .. } => {
-            (ask(if *resume { op::RESUME_THREAD } else { op::SUSPEND_THREAD }, &[]), Then::Previous(*previous))
+            let held = *resume && b.event_pending(t.pid);
+            (ask(if *resume { op::RESUME_THREAD } else { op::SUSPEND_THREAD }, &[]), Then::Previous(*previous, held))
         }
         NtRequest::GetContextThread { context, given, .. } => {
             (ask(op::GET_CONTEXT, &[]).with(to_bytes(&**given)), Then::Context(*context))

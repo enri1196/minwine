@@ -5,8 +5,9 @@
 # only (Learn). MsiOpenPackage in another thread does not take the running
 # install's database from its custom action (MsiGetActiveDatabase), and closing
 # the handles that a custom action leaked does not close the package that is
-# being installed. No golden: no native run yet, and Wine was not run as the
-# oracle.
+# being installed. No golden: Wine was not run as the oracle. Windows gives a
+# row to several threads, and fails an install while a session is open (native
+# run 52106714478); minwine keeps the stricter rule (D1417).
 #
 # package.msi is m11_msi_database's and ca.msi m11_msi_custom_action's
 # (`MSI_WRITE_FIXTURES=1 cargo test -p msi-package fixtures` writes them; a

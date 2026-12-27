@@ -197,6 +197,9 @@ pub mod request_flags {
     /// The session is asynchronous (`WINHTTP_FLAG_ASYNC`): completions go
     /// to the process's queue (D751).
     pub const ASYNC: u32 = 0x10;
+    /// A wininet request (D1417): it can be sent again before its response was
+    /// read, and takes timeouts while an operation runs.
+    pub const WININET: u32 = 0x20;
 }
 
 crate::abi_struct! {

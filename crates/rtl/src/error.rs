@@ -102,6 +102,7 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_008A, 1813),        // RESOURCE_TYPE_NOT_FOUND
     (0xC000_008B, 1814),        // RESOURCE_NAME_NOT_FOUND
     (0xC000_0094, 0xC000_0094), // INTEGER_DIVIDE_BY_ZERO: unchanged
+    (0xC000_0095, 534),         // INTEGER_OVERFLOW -> ERROR_ARITHMETIC_OVERFLOW (D1417)
     (0xC000_0098, 1006),        // FILE_INVALID -> ERROR_FILE_INVALID (D313)
     (0xC000_0099, 1344),        // ALLOTTED_SPACE_EXCEEDED (D1281)
     (0xC000_009A, 1450),        // INSUFFICIENT_RESOURCES -> ERROR_NO_SYSTEM_RESOURCES
@@ -244,6 +245,7 @@ mod tests {
         assert_eq!(dos_error(0xC000_0278), 4392, "an empty symlink target (D833)");
         assert_eq!(dos_error(0xC000_009D), 1167, "a serial port that is gone (D1412)");
         assert_eq!(dos_error(0xC000_0056), 5, "a delete pending (D292)");
+        assert_eq!(dos_error(0xC000_0095), 534, "more than there can be (D1417)");
         assert_eq!(dos_error(0xC000_005D), 1310, "a mandatory group disabled (D1301)");
         assert_eq!(dos_error(0xC000_005F), 1312, "no linked token (D1327)");
         assert_eq!(dos_error(0xC000_0048), 87, "a debugger already (D1326)");

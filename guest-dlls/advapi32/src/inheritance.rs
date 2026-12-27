@@ -9,13 +9,13 @@ use rtl::aclinfo::{Heir, came_from};
 use rtl::secdesc::{FILE_MAPPING, KEY_MAPPING, Mapping};
 
 use crate::aclentries::acl_at;
-use crate::ansi::to_ansi;
 use crate::imports::{HeapBlock, LocalBlock};
 use crate::secinfo::{self, DACL, GROUP, Kind, OWNER, Parent, Part, READ_CONTROL, SACL};
 
 const SUCCESS: u32 = 0;
 const NOT_ENOUGH_MEMORY: u32 = 8;
 const INVALID_PARAMETER: u32 = 87;
+const CALL_NOT_IMPLEMENTED: u32 = 120;
 const PRIVILEGE_NOT_HELD: u32 = 1314;
 /// `INHERITED_ACE`.
 const INHERITED: u8 = 0x10;
@@ -36,14 +36,17 @@ fn parent_name(name: u64, kind: Kind) -> Option<HeapBlock> {
     HeapBlock::from_units(units[..cut].iter().copied())
 }
 
-/// `name` in a `LocalAlloc` block, in ANSI or UTF-16.
-fn copy_name(name: u64, unicode: bool) -> Option<LocalBlock> {
-    let size = if unicode { 2 * (wcslen(name) as u32 + 1) } else { to_ansi(name, 0, 0) };
-    let block = LocalBlock::new(size.into())?;
-    if unicode {
-        ptr::copy(block.addr(), name, size.into());
-    } else {
-        to_ansi(name, block.addr(), size);
+/// The container's `name` in a `LocalAlloc` block. A directory's ends with a
+/// backslash, as Windows' dialogs show it: run 52106714478 had another end than
+/// the directory's name (D1417; that it is this one is inferred).
+fn copy_name(name: u64, kind: Kind) -> Option<LocalBlock> {
+    const SLASH: u16 = b'\\' as u16;
+    let units = ptr::units(name, wcslen(name));
+    let slash = kind != Kind::Key && units.last() != Some(&SLASH);
+    let block = LocalBlock::new(2 * (units.len() as u64 + 2))?;
+    let out = GuestPtr::<u16>::new(block.addr());
+    for (i, u) in units.iter().copied().chain(slash.then_some(SLASH)).chain([0]).enumerate() {
+        out.add(i).write(u);
     }
     Some(block)
 }
@@ -63,7 +66,7 @@ fn with_dacl<T>(name: u64, kind: Kind, ty: u32, f: impl FnOnce(&[u8]) -> T) -> R
 /// determined. Only the DACL can be asked for: a SACL needs
 /// `SeSecurityPrivilege`, as in `GetNamedSecurityInfo`.
 #[allow(clippy::too_many_arguments)]
-fn source(name: u64, ty: u32, info: u32, container: bool, acl: Ptr, mapping: Ptr, out: Ptr, unicode: bool) -> u32 {
+fn source(name: u64, ty: u32, info: u32, container: bool, acl: Ptr, mapping: Ptr, out: Ptr) -> u32 {
     if name == 0 || acl == 0 || out == 0 {
         return INVALID_PARAMETER;
     }
@@ -113,7 +116,7 @@ fn source(name: u64, ty: u32, info: u32, container: bool, acl: Ptr, mapping: Ptr
                 if !open || !came_from(ace, dacl, gap, &heir) {
                     continue;
                 }
-                let Some(name) = copy_name(at.addr(), unicode) else { return Err(NOT_ENOUGH_MEMORY) };
+                let Some(name) = copy_name(at.addr(), kind) else { return Err(NOT_ENOUGH_MEMORY) };
                 let ancestor_name = narrow(name.into_raw());
                 slot(i).write(InheritedFrom { generation_gap: gap as i32, ancestor_name, ..Default::default() });
                 left -= 1;
@@ -148,25 +151,25 @@ pub extern "system" fn GetInheritanceSourceW(
     mapping: Ptr,
     out: Ptr,
 ) -> u32 {
-    source(wide(name), ty, info, container != 0, acl, mapping, out, true)
+    source(wide(name), ty, info, container != 0, acl, mapping, out)
 }
 
+/// Windows has only the UTF-16 form (run 52106714478, D1417).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn GetInheritanceSourceA(
-    name: Ptr,
-    ty: u32,
-    info: u32,
-    container: u32,
+    _name: Ptr,
+    _ty: u32,
+    _info: u32,
+    _container: u32,
     _guids: Ptr,
     _guid_count: u32,
-    acl: Ptr,
+    _acl: Ptr,
     _functions: Ptr,
-    mapping: Ptr,
-    out: Ptr,
+    _mapping: Ptr,
+    _out: Ptr,
 ) -> u32 {
-    let Some(name) = crate::Wide::from_ansi(wide(name)) else { return NOT_ENOUGH_MEMORY };
-    source(name.ptr(), ty, info, container != 0, acl, mapping, out, false)
+    CALL_NOT_IMPLEMENTED
 }
 
 fn free(array: Ptr, count: usize) {

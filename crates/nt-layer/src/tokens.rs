@@ -602,8 +602,10 @@ pub fn token_privileges(entries: &[(u64, u32)]) -> Vec<u8> {
 /// `NtAdjustPrivilegesToken` (D798): the handle needs
 /// `TOKEN_ADJUST_PRIVILEGES`, and `TOKEN_QUERY` for a previous state
 /// (Learn). A previous-state buffer too small is `STATUS_BUFFER_TOO_SMALL`
-/// with nothing changed and the size in `ReturnLength` (Learn);
-/// `ReturnLength` gets the size in every answer (inferred). An entry the
+/// with nothing changed and the size in `ReturnLength` (Learn): it must have
+/// room for every privilege given, whether it would change or not (run
+/// 52106714478, D1417). `ReturnLength` gets the size of the state in every
+/// other answer (inferred). An entry the
 /// token does not hold makes the answer `STATUS_NOT_ALL_ASSIGNED`, a success
 /// (Learn's `ERROR_NOT_ALL_ASSIGNED`).
 pub(crate) fn adjust(
@@ -617,6 +619,11 @@ pub(crate) fn adjust(
 ) -> Result<NtReply, NtStatus> {
     let query = if previous != 0 { ta::QUERY } else { 0 };
     let t = token_of(b, token, ta::ADJUST_PRIVILEGES | query)?;
+    let need = if disable_all { 0 } else { (4 + 12 * entries.len()) as u32 };
+    if previous != 0 && length < need {
+        let outputs = return_length.map(|rl| Output::u32(rl, need)).into_iter().collect();
+        return Ok(NtReply::Out { status: NtStatus::BUFFER_TOO_SMALL, outputs });
+    }
     let mut next = t.state().privileges.clone();
     let (changed, all) = next.adjust(disable_all, entries);
     let status = if all { NtStatus::SUCCESS } else { NtStatus::NOT_ALL_ASSIGNED };

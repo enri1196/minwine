@@ -5,7 +5,7 @@
 use guest_common::ptr::{self, GuestPtr, addr_of, write_ptr, write_u32};
 use nt_types::abi::{Acl, ExplicitAccess, ObjectsAndSid, Plain, SecurityDescriptorRelative, Trustee};
 use nt_types::{Ptr, narrow, wide};
-use rtl::aclinfo::{self, Explicit};
+use rtl::aclinfo;
 use rtl::secdesc::Sid;
 
 use crate::account::{FULL_NAME, full_name};
@@ -30,10 +30,9 @@ pub(crate) fn acl_at<'a>(p: u64) -> Result<&'a [u8], u32> {
     if size < Acl::SIZE { Err(INVALID_ACL) } else { Ok(ptr::bytes(p, size)) }
 }
 
-/// How a list names its trustees.
+/// The characters of a trustee's name.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Named {
-    BySid,
     Unicode,
     Ansi,
 }
@@ -70,28 +69,16 @@ fn text_of(sid: &[u8]) -> Option<([u16; FULL_NAME], usize)> {
     Some((out, n))
 }
 
-/// The SID, or its name, that an entry's trustee points to.
-fn put_trustee(e: &Explicit, how: Named, out: u64) -> Result<u32, u32> {
-    if how != Named::BySid {
-        return put_name(e.sid, how, out);
-    }
-    if out != 0 {
-        ptr::write_bytes(GuestPtr::new(out), e.sid);
-    }
-    Ok(e.sid.len() as u32)
-}
-
 /// The entries of `acl` as one block: the `EXPLICIT_ACCESS` array, the
-/// `OBJECTS_AND_SID` structures of its object entries, then the SIDs or
-/// names. No block for an ACL without entries.
-fn list(acl: &[u8], how: Named) -> Result<(u32, Option<LocalBlock>), u32> {
+/// `OBJECTS_AND_SID` structures of its object entries, then the SIDs. No block
+/// for an ACL without entries.
+fn list(acl: &[u8]) -> Result<(u32, Option<LocalBlock>), u32> {
     let entries = aclinfo::explicit(acl).map_err(rtl::acl::Error::win32)?;
-    let with_objects = |e: &Explicit| if how == Named::BySid { e.objects } else { None };
     let (mut count, mut objects, mut tail) = (0u32, 0u64, 0u64);
     for e in entries.clone() {
         count += 1;
-        objects += u64::from(with_objects(&e).is_some());
-        tail += u64::from(put_trustee(&e, how, 0)?);
+        objects += u64::from(e.objects.is_some());
+        tail += e.sid.len() as u64;
     }
     if count == 0 {
         return Ok((0, None));
@@ -101,8 +88,8 @@ fn list(acl: &[u8], how: Named) -> Result<(u32, Option<LocalBlock>), u32> {
     let mut object = block.addr() + array;
     let mut who = object + objects * ObjectsAndSid::SIZE as u64;
     for (i, e) in entries.enumerate() {
-        let (mut form, mut name) = (if how == Named::BySid { IS_SID } else { IS_NAME }, who);
-        if let Some((present, ty, inherited)) = with_objects(&e) {
+        let (mut form, mut name) = (IS_SID, who);
+        if let Some((present, ty, inherited)) = e.objects {
             GuestPtr::<ObjectsAndSid>::new(object).write(ObjectsAndSid {
                 objects_present: present,
                 object_type_guid: ty,
@@ -113,7 +100,8 @@ fn list(acl: &[u8], how: Named) -> Result<(u32, Option<LocalBlock>), u32> {
             (form, name) = (IS_OBJECTS_AND_SID, object);
             object += ObjectsAndSid::SIZE as u64;
         }
-        who += u64::from(put_trustee(&e, how, who)?);
+        ptr::write_bytes(GuestPtr::new(who), e.sid);
+        who += e.sid.len() as u64;
         GuestPtr::<ExplicitAccess>::new(block.addr()).add(i).write(ExplicitAccess {
             access_permissions: e.mask,
             access_mode: e.mode,
@@ -140,7 +128,7 @@ fn explicit_entries(acl: Ptr, count: Ptr, entries: Ptr) -> u32 {
     if count == 0 || entries == 0 {
         return INVALID_PARAMETER;
     }
-    let made = if acl == 0 { Ok((0, None)) } else { acl_at(wide(acl)).and_then(|a| list(a, Named::BySid)) };
+    let made = if acl == 0 { Ok((0, None)) } else { acl_at(wide(acl)).and_then(list) };
     code(made.map(|(n, block)| {
         write_u32(wide(count), n);
         write_ptr(wide(entries), raw(block));
@@ -226,8 +214,8 @@ fn named_trustee(sid: &[u8], how: Named) -> Result<LocalBlock, u32> {
 }
 
 /// Nothing is stored unless every part asked for was found. A part the
-/// descriptor lacks is NULL (inferred). The object types of an object entry have
-/// no place in the name form Learn gives, and are dropped.
+/// descriptor lacks is NULL (inferred). The owner and the group are named, the
+/// entries' trustees are SIDs, against Learn (run 52106714478, D1417).
 #[allow(clippy::too_many_arguments)]
 fn parts(owner: Ptr, group: Ptr, n: Ptr, access: Ptr, audit_n: Ptr, audit: Ptr, sd: Ptr, how: Named) -> u32 {
     if sd == 0 || (n == 0) != (access == 0) || (audit_n == 0) != (audit == 0) {
@@ -245,7 +233,7 @@ fn parts(owner: Ptr, group: Ptr, n: Ptr, access: Ptr, audit_n: Ptr, audit: Ptr, 
             sid.map(|s| named_trustee(s, how)).transpose()
         };
         let entries = |out: Ptr, at: u32| match sd.get(at as usize..) {
-            Some(acl) if out != 0 && at != 0 => list(acl, how),
+            Some(acl) if out != 0 && at != 0 => list(acl),
             _ => Ok((0, None)),
         };
         Ok((

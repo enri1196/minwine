@@ -21,7 +21,6 @@ const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_PRIVILEGE_NOT_HELD: u32 = 1314;
 const ERROR_LOGON_FAILURE: u32 = 1326;
 const ERROR_ACCOUNT_RESTRICTION: u32 = 1327;
-const ERROR_INVALID_LOGON_TYPE: u32 = 1367;
 const ERROR_FILE_READ_ONLY: u32 = 6009;
 const ERROR_VOLUME_NOT_SUPPORT_EFS: u32 = 6014;
 
@@ -56,7 +55,7 @@ fn logon(user: Ptr, domain: Ptr, ty: u32, provider: u32, ansi: bool) -> u32 {
         }
         // `LOGON32_LOGON_INTERACTIVE` to `LOGON32_LOGON_NEW_CREDENTIALS`.
         if !matches!(ty, 2..=5 | 7..=9) {
-            return Err(ERROR_INVALID_LOGON_TYPE);
+            return Err(ERROR_INVALID_PARAMETER);
         }
         Err(denied(user, domain, ansi)?)
     })())
@@ -64,7 +63,8 @@ fn logon(user: Ptr, domain: Ptr, ty: u32, provider: u32, ansi: bool) -> u32 {
 
 /// `BOOL LogonUserW(LPCWSTR lpszUsername, LPCWSTR lpszDomain, LPCWSTR
 /// lpszPassword, DWORD dwLogonType, DWORD dwLogonProvider, PHANDLE phToken)`:
-/// always refused. Which error an unknown type has is inferred.
+/// always refused. An unknown type is `ERROR_INVALID_PARAMETER` (native run
+/// 52106714478, D1417).
 #[unsafe(no_mangle)]
 pub extern "system" fn LogonUserW(user: Ptr, domain: Ptr, _password: Ptr, ty: u32, provider: u32, token: Ptr) -> u32 {
     if token == 0 { store::fail(ERROR_INVALID_PARAMETER) } else { logon(user, domain, ty, provider, false) }
@@ -331,8 +331,8 @@ fn attributes(name: Ptr, ansi: bool) -> R<u32> {
     }
 }
 
-/// A read-only file can be neither encrypted nor decrypted (Learn); a
-/// directory's attribute means another thing.
+/// A read-only file cannot be encrypted (Learn); a directory's attribute means
+/// another thing.
 fn writable(name: Ptr, ansi: bool) -> R<()> {
     const READ_ONLY: u32 = 1;
     const DIRECTORY: u32 = 0x10;
@@ -352,16 +352,17 @@ pub extern "system" fn EncryptFileA(name: Ptr) -> u32 {
 }
 
 /// `BOOL DecryptFileW(LPCWSTR lpFileName, DWORD dwReserved)`: a file that is
-/// not encrypted is a success (Learn).
+/// not encrypted is a success (Learn), a read-only one too, and the second
+/// argument is not looked at (native run 52106714478, D1417).
 #[unsafe(no_mangle)]
-pub extern "system" fn DecryptFileW(name: Ptr, reserved: u32) -> u32 {
-    done(if reserved != 0 { Err(ERROR_INVALID_PARAMETER) } else { writable(name, false) })
+pub extern "system" fn DecryptFileW(name: Ptr, _reserved: u32) -> u32 {
+    done(attributes(name, false).map(drop))
 }
 
 /// `BOOL DecryptFileA(LPCSTR lpFileName, DWORD dwReserved)`
 #[unsafe(no_mangle)]
-pub extern "system" fn DecryptFileA(name: Ptr, reserved: u32) -> u32 {
-    done(if reserved != 0 { Err(ERROR_INVALID_PARAMETER) } else { writable(name, true) })
+pub extern "system" fn DecryptFileA(name: Ptr, _reserved: u32) -> u32 {
+    done(attributes(name, true).map(drop))
 }
 
 fn encryption_status(name: Ptr, status: Ptr, ansi: bool) -> R<()> {
@@ -376,7 +377,9 @@ fn encryption_status(name: Ptr, status: Ptr, ansi: bool) -> R<()> {
 }
 
 /// `BOOL FileEncryptionStatusW(LPCWSTR lpFileName, LPDWORD lpStatus)`: the
-/// file system has no encryption, for whatever file (Learn).
+/// file system has no encryption, for whatever file (Learn). Native run
+/// 52106714478 says `FILE_READ_ONLY` of a read-only file, on a volume that has
+/// encryption.
 #[unsafe(no_mangle)]
 pub extern "system" fn FileEncryptionStatusW(name: Ptr, status: Ptr) -> u32 {
     done(encryption_status(name, status, false))

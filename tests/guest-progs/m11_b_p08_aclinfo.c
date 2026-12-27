@@ -4,8 +4,9 @@
 // M11, D1281, self-checking (D49, oracle = no): trustees, access lists
 // described as EXPLICIT_ACCESS entries, the rights and audits they give a
 // trustee, a descriptor's parts, and conditional entries, by Learn's
-// contracts, [MS-DTYP] 2.4.4.17 and 2.5.1.1, and native run 51923981536
-// (D1401). "observe" lines are inferred rules for a native run.
+// contracts, [MS-DTYP] 2.4.4.17 and 2.5.1.1, and native runs
+// 51923981536 (D1401) and 52106714478 (D1417). "observe" lines are not
+// settled, or the machine's.
 #include "m11_b_p08.h"
 
 WINADVAPI BOOL WINAPI GetStringConditionFromBinary(PBYTE, DWORD, DWORD, LPWSTR *);
@@ -205,15 +206,12 @@ static void parts(void) {
     check("parts", LookupSecurityDescriptorPartsW(&owner, &group, &n, &access, &na, &audit, sd) == 0 && n == 2 && na == 1);
     check("parts-owner", owner->TrusteeForm == TRUSTEE_IS_NAME && wcsstr(owner->ptstrName, L"SYSTEM") != NULL);
     check("parts-group", group->TrusteeForm == TRUSTEE_IS_NAME && wcsstr(group->ptstrName, L"Administrators") != NULL);
-    // That run had something else than the list's order and the name
-    // "Everyone": which of the two is not known.
     int allow = access[0].grfAccessMode != GRANT_ACCESS;
     check("parts-access", access[allow].grfAccessPermissions == 0x1F && access[allow].grfAccessMode == GRANT_ACCESS &&
                               access[!allow].grfAccessPermissions == 0x2 && access[!allow].grfAccessMode == DENY_ACCESS);
-    observe("parts-access-allow-at", allow);
-    observe("parts-access-form", access[allow].Trustee.TrusteeForm);
-    if (access[allow].Trustee.TrusteeForm == TRUSTEE_IS_NAME)
-        printf("observe parts-access-name: %ls\n", access[allow].Trustee.ptstrName);
+    // Learn: by name; Windows has the SIDs, in the list's order.
+    check("parts-access-order", allow == 0);
+    check("parts-access-form", access[0].Trustee.TrusteeForm == TRUSTEE_IS_SID && last_rid(access[0].Trustee.ptstrName) == 0);
     check("parts-audit", audit[0].grfAccessPermissions == 4 && audit[0].grfAccessMode == SET_AUDIT_SUCCESS);
     LocalFree(audit);
     LocalFree(access);
@@ -221,9 +219,7 @@ static void parts(void) {
     LocalFree(owner);
     check("parts-a", LookupSecurityDescriptorPartsA(&owner_a, NULL, &n, &access_a, NULL, NULL, sd) == 0 && n == 2 &&
                          strstr(owner_a->ptstrName, "SYSTEM"));
-    allow = access_a[0].grfAccessMode != GRANT_ACCESS;
-    if (access_a[allow].Trustee.TrusteeForm == TRUSTEE_IS_NAME)
-        printf("observe parts-a-name: %s\n", access_a[allow].Trustee.ptstrName);
+    check("parts-a-form", access_a[0].Trustee.TrusteeForm == TRUSTEE_IS_SID);
     LocalFree(access_a);
     LocalFree(owner_a);
     owner = NULL;

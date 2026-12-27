@@ -223,13 +223,13 @@ pub fn key_bytes(provider: usize, alg: u32, bits: u32) -> Result<usize, u32> {
 }
 
 /// The length of `n` bytes once they are padded to blocks of `block` (0 for
-/// RC4, which has none): at least one byte is added. `NTE_BAD_LEN` when it is
-/// no `DWORD`.
+/// RC4, which has none): at least one byte is added. `ERROR_INTERNAL_ERROR`
+/// when it is no `DWORD` (native run 52106714478, D1417).
 pub fn padded_len(n: u32, block: u32) -> Result<u32, u32> {
     if block == 0 {
         return Ok(n);
     }
-    (n / block).checked_add(1).and_then(|blocks| blocks.checked_mul(block)).ok_or(NTE_BAD_LEN)
+    (n / block).checked_add(1).and_then(|blocks| blocks.checked_mul(block)).ok_or(ERROR_INTERNAL_ERROR)
 }
 
 /// The modulus bits of a new RSA key of `alg` on `provider` when the call
@@ -244,15 +244,16 @@ pub fn rsa_bits(provider: usize, alg: u32, bits: u32) -> Result<u32, u32> {
 }
 
 /// The flags of `CryptGenKey`, `CryptDeriveKey` and `CryptImportKey` other
-/// than the length: `NTE_BAD_FLAGS` for an unknown one, and for a key the
-/// user must confirm `NTE_SILENT_CONTEXT` on a context that may show nothing
-/// (Learn). minwine has no such dialog, so elsewhere it is
-/// `ERROR_NOT_SUPPORTED` (`limit capi-user-protected`).
-pub fn check_flags(flags: u32, silent: bool) -> Result<(), u32> {
+/// than the length: `NTE_BAD_FLAGS` for an unknown one, and for a key `pair`
+/// the user must confirm `NTE_SILENT_CONTEXT` on a context that may show
+/// nothing (Learn). minwine has no such dialog, so elsewhere it is
+/// `ERROR_NOT_SUPPORTED` (`limit capi-user-protected`). A session key is made
+/// without asking, on a silent context too (native run 52106714478, D1417).
+pub fn check_flags(flags: u32, silent: bool, pair: bool) -> Result<(), u32> {
     if flags & 0xFFFF & !KEY_FLAGS != 0 {
         return Err(NTE_BAD_FLAGS);
     }
-    if flags & (CRYPT_USER_PROTECTED | CRYPT_FORCE_KEY_PROTECTION_HIGH) != 0 {
+    if pair && flags & (CRYPT_USER_PROTECTED | CRYPT_FORCE_KEY_PROTECTION_HIGH) != 0 {
         return Err(if silent { NTE_SILENT_CONTEXT } else { ERROR_NOT_SUPPORTED });
     }
     Ok(())
@@ -381,10 +382,7 @@ impl Session {
         let (mut key, mut salt) = ([0u8; 32], [0u8; SALT_40]);
         random(&mut key[..n]);
         random(&mut salt);
-        if matches!(alg, CALG_DES | CALG_3DES | CALG_3DES_112) {
-            // FIPS 46-3: the low bit of each byte makes its parity odd.
-            key[..n].iter_mut().for_each(|b| *b = (*b & 0xFE) | u8::from((*b & 0xFE).count_ones().is_multiple_of(2)));
-        }
+        odd_parity(alg, &mut key[..n]);
         let s = Session::new(provider, alg, &key[..n], flags, &salt);
         key.zeroize();
         s
@@ -395,7 +393,10 @@ impl Session {
     /// from a hash outside the SHA-2 family, and for any key longer than the
     /// value, the first bytes of `Hash(0x36.. ^ value) || Hash(0x5C.. ^
     /// value)`. `CRYPT_CREATE_SALT` takes the salt from the bytes after the
-    /// key's, and zeros where none are left (native run 51923981536).
+    /// key's, and zeros where none are left (native run 51923981536). A key of
+    /// the DES family gets its parity bits: native run 52106714478 shows that a
+    /// 3DES key is not those bytes as they are; that the parity is the
+    /// difference is inferred (D1417).
     pub fn derive(provider: usize, alg: u32, flags: u32, hash_alg: u32, value: &[u8]) -> Result<Session, u32> {
         let n = key_bytes(provider, alg, flags >> 16)?;
         let sha2 = matches!(hash_alg, CALG_SHA_256 | CALG_SHA_384 | CALG_SHA_512);
@@ -426,6 +427,7 @@ impl Session {
         let mut salt = [0u8; SALT_40];
         let m = (have - n).min(SALT_40);
         salt[..m].copy_from_slice(&out[n..n + m]);
+        odd_parity(alg, &mut out[..n]);
         let s = Session::new(provider, alg, &out[..n], flags, &salt);
         out.zeroize();
         s
@@ -485,8 +487,9 @@ impl Session {
     }
 
     /// `CryptSetKeyParam` with the bytes [`Session::param_len`] asks for. A
-    /// value the Microsoft providers do not take is `NTE_BAD_DATA`
-    /// (inferred): another padding, OFB and CTS (Learn: "not supported"),
+    /// mode the Microsoft providers do not take, OFB and CTS (Learn: "not
+    /// supported"), is `ERROR_INTERNAL_ERROR` (native run 52106714478 for OFB,
+    /// D1417). Another value is `NTE_BAD_DATA` (inferred): another padding,
     /// and a feedback of other than 8 bits (`limit capi-cfb-bits`). A new IV
     /// or mode starts the chain again. An export right the key was made
     /// without cannot be added (inferred).
@@ -506,6 +509,7 @@ impl Session {
                 self.mode = dword();
                 self.reset();
             }
+            KP_MODE => return Err(ERROR_INTERNAL_ERROR),
             KP_MODE_BITS if dword() == 8 => {}
             KP_PERMISSIONS => {
                 if dword() & PERM_EXPORT != 0 && !self.permits(PERM_EXPORT) {
@@ -607,6 +611,13 @@ impl Session {
         };
         engine.run(mode, segment, dir, &mut self.chain, data);
         Ok(())
+    }
+}
+
+/// FIPS 46-3: the low bit of each byte of a DES key makes its parity odd.
+fn odd_parity(alg: u32, key: &mut [u8]) {
+    if matches!(alg, CALG_DES | CALG_3DES | CALG_3DES_112) {
+        key.iter_mut().for_each(|b| *b = (*b & 0xFE) | u8::from((*b & 0xFE).count_ones().is_multiple_of(2)));
     }
 }
 

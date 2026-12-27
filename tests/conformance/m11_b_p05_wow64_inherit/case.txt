@@ -4,6 +4,7 @@
 # Corrected by native run 51923981536 (docs/m11-evidence/base-api-waves/r1, D1401).
 # The directory, the link and the namespace are not confirmed: the program
 # named them in session 1, which was not there.
+# Corrected by native run 52106714478 (docs/m11-evidence/base-api-waves/r2, D1417).
 exe = m11_b_p05_wow64_inherit.exe
 since = M11
 oracle = no

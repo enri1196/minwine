@@ -7,7 +7,7 @@
 // running process's threads are reported behind the process, that a suspended
 // one is reported before it is resumed, that a debugger's end gives
 // STATUS_DEBUGGER_INACTIVE and that DebugActiveProcessStop closes the handles
-// the events gave are inferred.
+// the events gave is what native run 52106714478 shows (D1417).
 #include "m11_b_p18.h"
 
 #define EVENT_NAME "m11_b_p18_attach"
@@ -95,7 +95,7 @@ static void attach(void) {
     DWORD flags;
     check("handles-closed", !GetHandleInformation(given[0], &flags) && !GetHandleInformation(given[1], &flags));
     SetLastError(0);
-    check("stop-twice", !DebugActiveProcessStop(child_.dwProcessId) && GetLastError() == 642); // ERROR_PORT_NOT_SET, inferred from the names
+    check("stop-twice", !DebugActiveProcessStop(child_.dwProcessId) && GetLastError() == ERROR_ACCESS_DENIED);
     SetEvent(go_);
     is("target-exit", finish(), 0x77);
 }
@@ -118,13 +118,17 @@ static void suspended(BOOL resume) {
     is("suspended-thread", e.dwThreadId, child_.dwThreadId);
     CloseHandle(e.u.CreateProcessInfo.hFile);
     go_on(&e, DBG_CONTINUE);
-    DWORD made = 0, breaks = 0;
+    // Windows' loader has threads of its own there, before or after the one
+    // that breaks in.
+    DWORD made[16] = {0}, n = 0, breaks = 0;
     while (!breaks && next(&e)) {
-        if (e.dwDebugEventCode == CREATE_THREAD_DEBUG_EVENT) made = e.dwThreadId;
+        if (e.dwDebugEventCode == CREATE_THREAD_DEBUG_EVENT) made[n++ % 16] = e.dwThreadId;
         if (e.dwDebugEventCode == LOAD_DLL_DEBUG_EVENT) CloseHandle(e.u.LoadDll.hFile);
         // The program's own initial breakpoint may come before.
         breaks = e.dwDebugEventCode == EXCEPTION_DEBUG_EVENT && e.dwThreadId != child_.dwThreadId;
-        if (breaks) check("suspended-break-in", exception_is(&e, STATUS_BREAKPOINT, 1) && made == e.dwThreadId);
+        BOOL known = FALSE;
+        for (int i = 0; i < 16; i++) known |= made[i] == e.dwThreadId;
+        if (breaks) check("suspended-break-in", exception_is(&e, STATUS_BREAKPOINT, 1) && known);
         go_on(&e, DBG_CONTINUE);
     }
     is("suspended-stop", DebugActiveProcessStop(child_.dwProcessId), TRUE);
@@ -149,6 +153,17 @@ static void ends(BOOL kill) {
     GetExitCodeThread(t, &code);
     CloseHandle(t);
     is(kill ? "kill-debugger" : "leave-debugger", code, 0);
+    if (sizeof(void *) == 4) {
+        // The end of a 32-bit thread leaves its debug object open, and the
+        // debuggee with a debugger that takes no event any more (the run).
+        SetEvent(go_);
+        is("still-debugged", WaitForSingleObject(child_.hProcess, 300), WAIT_TIMEOUT);
+        TerminateProcess(child_.hProcess, 1);
+        CloseHandle(child_.hThread);
+        CloseHandle(child_.hProcess);
+        ResetEvent(go_);
+        return;
+    }
     if (kill) {
         is("kill-on-exit", finish(), 0xC0000354);
         return;

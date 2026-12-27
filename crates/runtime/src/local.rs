@@ -297,33 +297,42 @@ pub fn get_write_watch<H: Host>(
     run().unwrap_or_else(|s| s)
 }
 
-/// Does every page of `[addr, addr + len)` (len > 0) lie in committed
-/// memory whose protection passes `ok`?
-pub(crate) fn pages_pass<H: Host>(vm: &Vm<H>, addr: u64, len: u64, ok: fn(Protect) -> bool) -> bool {
-    let Some(end) = addr.checked_add(len) else { return false };
+/// The bytes of `[addr, addr + len)` before the first page that is not
+/// committed memory whose protection passes `ok`; 0 for a range that wraps.
+pub(crate) fn passing<H: Host>(vm: &Vm<H>, addr: u64, len: u64, ok: fn(Protect) -> bool) -> u64 {
+    let Some(end) = addr.checked_add(len) else { return 0 };
     let mut at = addr;
     while at < end {
         match vm.query(at) {
-            Ok(info) => match info.state {
-                State::Committed(p) if ok(p) => at = info.base + info.region_size,
-                _ => return false,
-            },
-            Err(_) => return false,
+            Ok(i) if matches!(i.state, State::Committed(p) if ok(p)) => at = i.base + i.region_size,
+            _ => break,
         }
     }
-    true
+    at.min(end) - addr
 }
 
-/// The most bytes [`read_virtual_memory`] copies at once.
-const READ_CHUNK: u64 = 64 << 10;
+/// Does every page of `[addr, addr + len)` (len > 0) lie in committed
+/// memory whose protection passes `ok`?
+pub(crate) fn pages_pass<H: Host>(vm: &Vm<H>, addr: u64, len: u64, ok: fn(Protect) -> bool) -> bool {
+    passing(vm, addr, len, ok) == len
+}
+
+/// The most bytes [`read_virtual_memory`] copies at once. Nothing is read of a
+/// piece that does not all read, but the pieces before it are: a longer read
+/// that ran out of its region on Windows had written past a buffer of
+/// `0x23456` bytes (`m11_b_p18_control`, native run 52106714478, D1417). The
+/// size of a piece is inferred.
+pub(crate) const READ_CHUNK: u64 = 64 << 10;
 
 /// `NtReadVirtualMemory(ProcessHandle, BaseAddress, Buffer,
 /// NumberOfBytesToRead, NumberOfBytesRead)` (D988) of the current process,
 /// its handle already resolved (`process`). Native run 50495258775 on
-/// Windows 26100: a source or destination range with a page that is not
-/// committed and accessible (address 0 included) is `STATUS_PARTIAL_COPY`
-/// with nothing copied and 0 read; a length of 0 succeeds with 0 read; a
-/// NULL `NumberOfBytesRead` is allowed. A range that wraps or passes the
+/// Windows 26100: a source range with a page that is not committed and
+/// readable (address 0 included) is `STATUS_PARTIAL_COPY` with nothing
+/// copied and 0 read; a length of 0 succeeds with 0 read; a NULL
+/// `NumberOfBytesRead` is allowed. A destination is written up to its first
+/// page that takes no write, with `STATUS_PARTIAL_COPY` and those bytes
+/// counted (native run 52106714478, D1417). A range that wraps or passes the
 /// highest user address is `STATUS_ACCESS_VIOLATION`, and the count is
 /// probed for writing first (both inferred, ReactOS's order). A page that
 /// faults during the copy (freed meanwhile) ends it with
@@ -346,17 +355,20 @@ pub fn read_virtual_memory<H: Host>(
         let mut done = 0u64;
         let mut status = NtStatus::SUCCESS;
         if length != 0 {
-            let ok = {
+            let room = {
                 let vm = crate::dispatch::lock(vm);
-                pages_pass(&vm, address, length, Protect::readable)
-                    && pages_pass(&vm, buffer, length, Protect::writable)
+                let source = match passing(&vm, address, length, Protect::readable) {
+                    whole if whole == length => whole,
+                    some => some - some % READ_CHUNK,
+                };
+                passing(&vm, buffer, source, Protect::writable)
             };
-            if !ok {
+            if room != length {
                 status = NtStatus::PARTIAL_COPY;
             }
             let mut chunk = Vec::new();
-            while status == NtStatus::SUCCESS && done < length {
-                let n = (length - done).min(READ_CHUNK) as usize;
+            while done < room {
+                let n = (room - done).min(READ_CHUNK) as usize;
                 chunk.resize(n, 0);
                 if mem.read(address + done, &mut chunk).is_err() || mem.write(buffer + done, &chunk).is_err() {
                     status = NtStatus::PARTIAL_COPY;

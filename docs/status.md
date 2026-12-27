@@ -2331,8 +2331,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   closed one whose handle it got. 32-bit programs can use handles above 2 GB. Cases
   `m11_winhttp_threads`, `m11_wow64_winhttp_threads` and `m11_wow64_winhttp_high`.
 - WinINet in programs with several threads (M11, D1352), in both widths: a download that
-  is cut off fails where it looked complete, a refused send keeps the response that is
-  still being read, headers and timeouts set by several threads are all kept, and two
+  is cut off looks complete, as on Windows (D1417), a request can be sent again before
+  its response was read, headers and timeouts set by several threads are all kept, and two
   threads that read one request neither lose bytes nor wait without end, the last for
   WinHTTP too. Cases `m11_wininet_threads` and `m11_wow64_wininet_threads`.
 - Local RPC in programs with several threads (M11, D1353): a server that stops, or
@@ -2538,7 +2538,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   its own token with every right, copies, restricts and changes tokens, and runs access
   checks by object type. It makes object directories, symbolic links and private
   namespaces (`CreatePrivateNamespace`), which other processes of the family open too.
-  D1401 corrects packages P02, P05 and P08 by what native run 51923981536 showed.
+  D1401 corrects packages P02, P05 and P08 by what native run 51923981536 showed, and
+  D1417 these, P09, P18, dbghelp, wininet and wintrust by run 52106714478.
 - P05, second half (D1301), in both widths: a file's extended attributes, mailslots by the
   NT calls, sections made larger, reserve objects, `NtSuspendProcess` with the state
   change objects, the global atoms by the NT calls, and 37 calls ntdll makes of others.

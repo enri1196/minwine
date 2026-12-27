@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-19
 - **Milestone:** M11
-- **Amended by:** D1326
+- **Amended by:** D1326, D1417
 - **Superseded by:** —
 
 minwine's ntdll exports `NtReadVirtualMemory` and `ZwReadVirtualMemory`. The

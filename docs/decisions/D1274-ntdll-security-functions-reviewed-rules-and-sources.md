@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1300, D1401
+- **Amended by:** D1300, D1401, D1417
 - **Superseded by:** —
 
 Amends D1273 after an independent review of its functions: where the two

@@ -58,6 +58,8 @@ struct SlotState {
     done: Option<Finished>,
     /// A synchronous caller waiting for `done`.
     waiter: Option<ReadySource>,
+    /// Timeouts set while an operation ran, for the next one (wininet's).
+    timeouts: Option<Timeouts>,
     /// `CLOSE` or the process's end: nothing more completes.
     closed: bool,
     /// The submitting thread polls the operation now (D1025): its
@@ -71,6 +73,8 @@ pub struct Slot {
     id: u64,
     tag: u64,
     asynchronous: bool,
+    /// `request_flags::WININET`.
+    wininet: bool,
     cancel: Arc<Signal>,
     st: Mutex<SlotState>,
 }
@@ -341,6 +345,7 @@ pub(crate) fn request(
                 http10: h.version == 10,
                 referrer: (!referrer.is_empty()).then_some(referrer),
                 accept: (!accept.is_empty()).then_some(accept),
+                resend: h.flags & request_flags::WININET != 0,
             };
             return match Request::open(session, t) {
                 Ok(r) => {
@@ -349,6 +354,7 @@ pub(crate) fn request(
                         id,
                         tag: h.tag,
                         asynchronous: h.flags & request_flags::ASYNC != 0,
+                        wininet: h.flags & request_flags::WININET != 0,
                         cancel: r.canceller(),
                         st: Mutex::new(SlotState { req: Some(r), ..SlotState::default() }),
                     };
@@ -403,13 +409,13 @@ pub(crate) fn request(
     let task = match operation {
         op::SET_TIMEOUTS => {
             let t = Timeouts::read_from(&input).ok_or(NtStatus::INVALID_PARAMETER)?;
-            return match lock(&slot.st).req.as_mut() {
-                Some(r) => {
-                    r.timeouts = t;
-                    reply(Outcome::ok(0), &[])
-                }
-                None => reply(failed(error::INCORRECT_HANDLE_STATE), &[]),
-            };
+            let mut st = lock(&slot.st);
+            match st.req.as_mut() {
+                Some(r) => r.timeouts = t,
+                None if slot.wininet => st.timeouts = Some(t),
+                None => return reply(failed(error::INCORRECT_HANDLE_STATE), &[]),
+            }
+            return reply(Outcome::ok(0), &[]);
         }
         op::CANCEL => {
             slot.cancel.set();
@@ -537,7 +543,7 @@ impl Wake for Notify {
 
 /// An operation's end: the request back in its slot, and the completion
 /// answered to its waiter or queued (D751 item 2).
-fn finish(slot: &Arc<Slot>, queue: &Queue, req: Request, operation: u32, r: Result<Answer, Fail>) {
+fn finish(slot: &Arc<Slot>, queue: &Queue, mut req: Request, operation: u32, r: Result<Answer, Fail>) {
     let (outcome, data) = match r {
         Ok(Answer::Sent(n) | Answer::Available(n) | Answer::Written(n)) => (Outcome::ok(n), Vec::new()),
         Ok(Answer::Received(n)) => {
@@ -552,6 +558,9 @@ fn finish(slot: &Arc<Slot>, queue: &Queue, req: Request, operation: u32, r: Resu
             drop(st);
             drop(req);
             return;
+        }
+        if let Some(t) = st.timeouts.take() {
+            req.timeouts = t;
         }
         st.req = Some(req);
         st.task = 0;

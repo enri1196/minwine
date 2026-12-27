@@ -3,9 +3,8 @@
 //! privileges, over the token calls (D1300).
 
 use guest_common::field;
-use guest_common::sync::SpinLock;
 use nt_types::{Handle, NtStatus, Ptr, wide};
-use rtl::privilege::{Holds, PRIVILEGES};
+use rtl::privilege::PRIVILEGES;
 use rtl::{acl, descriptor, sid};
 
 use crate::heap::HeapBlock;
@@ -242,13 +241,6 @@ fn store(state: u64, list: impl Iterator<Item = Privilege>) -> u32 {
     n as u32
 }
 
-/// The entries of the `TOKEN_PRIVILEGES` at `state`.
-fn privileges(state: u64) -> impl Iterator<Item = Privilege> {
-    let state = GuestPtr::<TokenPrivileges>::new(state);
-    let n = field!(state, TokenPrivileges.count).read();
-    (0..n as usize).map(move |i| field!(state, TokenPrivileges.first).add(i).read())
-}
-
 /// Item `i` of the array of privilege numbers at `list`.
 fn number_of(list: Ptr, i: u32) -> u32 {
     GuestPtr::new(wide(list)).add(i as usize).read()
@@ -279,16 +271,15 @@ const ACQUIRE_FLAGS: u32 = 3;
 /// The most privileges there are.
 const MAXIMUM: u32 = PRIVILEGES.len() as u32;
 
-/// Who holds which privileges; the lock is held while they change.
-static HOLDS: SpinLock<Holds> = SpinLock::new(Holds::new());
-
 /// `RtlAcquirePrivilege`: enable `n` privileges until
 /// `RtlReleasePrivilege` of the state stored. Windows gives the thread a
 /// token of its own for them unless told `PROCESS`; here they are enabled
-/// on the process's token either way (`limit impersonation-privileges`),
-/// until the last of the threads that hold them releases them (D1274).
-/// The state is a process heap block holding a `TOKEN_PRIVILEGES` of those
-/// held, each once.
+/// on the process's token either way (`limit impersonation-privileges`).
+/// The state is a process heap block holding the `TOKEN_PRIVILEGES` of those
+/// this call turned on, which are what its release turns off, whoever else
+/// acquired them meanwhile. Of several, those the token does not hold are
+/// left out without an error (both run 52106714478, D1417); a single one is
+/// `STATUS_PRIVILEGE_NOT_HELD` (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAcquirePrivilege(list: Ptr, n: u32, flags: u32, state: Ptr) -> u32 {
     code((|| {
@@ -298,47 +289,24 @@ pub extern "system" fn RtlAcquirePrivilege(list: Ptr, n: u32, flags: u32, state:
         let token = Token::process(TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY)?;
         let room = || HeapBlock::new_zeroed(privileges_size(n).into()).ok_or(NtStatus::NO_MEMORY);
         let (new, old) = (room()?, room()?);
-        let first = |&i: &u32| (0..i).all(|j| number_of(list, j) != number_of(list, i));
-        let once = (0..n).filter(first).map(|i| privilege_with(number_of(list, i), ENABLED));
-        let n = store(new.addr(), once);
-        let mut holds = HOLDS.lock();
-        let s = token.adjust(new.addr(), n, old.addr())?;
-        if s == NtStatus::NOT_ALL_ASSIGNED {
-            restore(&token, old.addr());
+        store(new.addr(), (0..n).map(|i| privilege_with(number_of(list, i), ENABLED)));
+        if token.adjust(new.addr(), n, old.addr())? == NtStatus::NOT_ALL_ASSIGNED && n == 1 {
             return Err(NtStatus::PRIVILEGE_NOT_HELD);
         }
-        for p in privileges(new.addr()) {
-            holds.acquire(p.low_part, privileges(old.addr()).any(|o| o.low_part == p.low_part));
-        }
-        drop(holds);
-        ptr::write_ptr(wide(state), new.into_raw());
+        ptr::write_ptr(wide(state), old.into_raw());
         Ok(())
     })())
 }
 
-/// Give the privileges a `TOKEN_PRIVILEGES` lists the attributes there; the
-/// error of a token that cannot be changed any more has nowhere to go (the
-/// function is VOID).
-fn restore(token: &Token, state: u64) {
-    let n = read_u32(state);
-    if n != 0 {
-        let _ = token.adjust(state, n, 0);
-    }
-}
-
+/// The privileges get back the attributes the state lists; the error of a
+/// token that cannot be changed any more has nowhere to go (the function is
+/// VOID).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlReleasePrivilege(state: Ptr) {
     let Some(b) = HeapBlock::from_raw(wide(state)) else { return };
-    let token = Token::process(TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY);
-    let mut holds = HOLDS.lock();
-    // Those nobody holds any more, over the list they are read from, which
-    // is never behind.
-    store(
-        b.addr(),
-        privileges(b.addr()).filter(|p| holds.release(p.low_part)).map(|p| Privilege { attributes: 0, ..p }),
-    );
-    if let Ok(token) = &token {
-        restore(token, b.addr());
+    let n = read_u32(b.addr());
+    if n != 0 {
+        let _ = Token::process(TOKEN_ADJUST_PRIVILEGES).and_then(|t| t.adjust(b.addr(), n, 0));
     }
 }
 

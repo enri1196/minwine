@@ -183,14 +183,17 @@ fn verify(subject: Subject, data: GuestPtr<WintrustData>, settings: Option<Setti
     }
     let mut cng = Cng::<Bcrypt>::new();
     let verdict = match &file {
-        Ok(f) => verify_file(&mut cng, f, &anchors, &policy),
-        Err(e) => Verdict::no_signature(*e),
+        Ok(f) => match verify_file(&mut cng, f, &anchors, &policy) {
+            v if matches!(v.result, status::TRUST_E_SUBJECT_FORM_UNKNOWN | status::TRUST_E_NOSIGNATURE) => v,
+            _ if subject.is_overlapped() => Verdict::of(status::TRUST_E_BAD_DIGEST),
+            v => v,
+        },
+        Err(unread) => *unread,
     };
     let file = file.as_deref().unwrap_or(&[]);
     let state = if keep {
         let signature = Image::parse(file).ok().and_then(|image| provider(&mut cng, &image, &anchors, &policy));
-        let opened_file = matches!(subject, Subject::Path(_));
-        let call = Call { data, prov_flags, verdict, now, opened_file };
+        let call = Call { data, prov_flags, verdict, now };
         State::new(&call, signature.as_ref(), &policy).map_or(HWvtState::NULL, State::publish)
     } else {
         HWvtState::NULL

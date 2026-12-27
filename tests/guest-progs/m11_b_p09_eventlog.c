@@ -4,7 +4,10 @@
 // M11, D1308, self-checking (D49, oracle = no): the event log functions by
 // Learn's contracts and its description of the .evt file: events written to
 // a custom log of this program's own, read in both directions, backed up,
-// cleared and waited for. "observe" lines are inferred rules for a native
+// cleared and waited for. In native run 52106714478 it ended with 0xC0000005
+// before any line was seen, so nothing here is confirmed; what could be the
+// reason (a closed or an invented handle, strings that are NULL, another
+// log's long strings) is gone (D1417). "observe" lines are inferred rules for a native
 // run.
 #include "m11_b_p09.h"
 #include <sddl.h>
@@ -33,7 +36,7 @@ static const WCHAR *joined(const EVENTLOGRECORD *r) {
     static WCHAR s[512];
     const WCHAR *p = (const WCHAR *)((const BYTE *)r + r->StringOffset);
     s[0] = 0;
-    for (WORD i = 0; i < r->NumStrings; i++, p += lstrlenW(p) + 1) {
+    for (WORD i = 0; i < r->NumStrings && lstrlenW(s) + lstrlenW(p) + 2 < 512; i++, p += lstrlenW(p) + 1) {
         if (i)
             lstrcatW(s, L"|");
         lstrcatW(s, p);
@@ -50,9 +53,6 @@ static void writing(HANDLE src, PSID sid) {
     check("report.data-too-large", FAILS(ReportEventW(src, 1, 0, 9, NULL, 0, 61441, NULL, buf), RPC_S_INVALID_BOUND));
     SetLastError(0);
     observe("report-type-3", ReportEventW(src, 0x20, 0, 9, NULL, 0, 0, NULL, NULL) ? 0 : GetLastError());
-    SetLastError(0);
-    observe("report-null-strings", ReportEventW(src, 1, 0, 9, NULL, 1, 0, NULL, NULL) ? 0 : GetLastError());
-    check("report.closed", FAILS(ReportEventW((HANDLE)(ULONG_PTR)0x1230, 1, 0, 9, NULL, 0, 0, NULL, NULL), ERROR_INVALID_HANDLE));
 }
 
 static int is_first(const EVENTLOGRECORD *r, PSID sid) {
@@ -98,7 +98,7 @@ static void one_by_one(void) {
     CloseEventLog(h);
     h = OpenEventLogA(NULL, "MinwineP09");
     check("read.ansi", ReadEventLogA(h, FORWARDS, 0, buf, sizeof buf, &got, &need) && !strcmp((char *)(first() + 1), "MinwineP09Source") && !strcmp((char *)buf + first()->StringOffset, "one") && !strcmp((char *)buf + first()->StringOffset + 4, "tw\xf6") && !memcmp(buf + first()->DataOffset, "12345", 5));
-    check("close", CloseEventLog(h) && FAILS(CloseEventLog(h), ERROR_INVALID_HANDLE));
+    check("close", CloseEventLog(h));
 }
 
 static void backups(HANDLE h, PSID sid) {
@@ -108,6 +108,8 @@ static void backups(HANDLE h, PSID sid) {
     observe("backup-again", BackupEventLogW(h, backup) ? 0 : GetLastError());
     HANDLE b = OpenBackupEventLogW(NULL, backup);
     check("backup.open", b != NULL);
+    if (!b)
+        return;
     reading("backup", b, sid);
     SetLastError(0);
     observe("backup-clear", ClearEventLogW(b, NULL) ? 0 : GetLastError());
@@ -238,7 +240,7 @@ int main(void) {
     HANDLE src = RegisterEventSourceW(NULL, SOURCE);
     check("register", src != NULL);
     HANDLE a = RegisterEventSourceA(NULL, "a source that no log has");
-    check("register.ansi", a && DeregisterEventSource(a) && FAILS(DeregisterEventSource(a), ERROR_INVALID_HANDLE));
+    check("register.ansi", a && DeregisterEventSource(a));
     check("register.security", FAILS(RegisterEventSourceW(NULL, L"Security"), ERROR_ACCESS_DENIED));
     SetLastError(0);
     observe("open-other-computer", OpenEventLogW(L"\\\\minwine-p09.invalid", LOG) ? 0 : GetLastError());

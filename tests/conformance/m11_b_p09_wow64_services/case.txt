@@ -1,5 +1,8 @@
 # M11, D1308: m11_b_p09_services built for x86.
 # Self-checking, no goldens: it must exit 0 (D49).
+# Corrected by native run 52106714478 (docs/m11-evidence/base-api-waves/r2, D1417).
+# Not confirmed: anything in 32 bits; the 64-bit program had left a service that
+# nothing could change there.
 exe = m11_b_p09_wow64_services.exe
 since = M11
 oracle = no

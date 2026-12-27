@@ -39,11 +39,13 @@ fn operate(selector: u64, a: u64, b: u64) -> Result<u64, NtStatus> {
 }
 
 /// Add or find the atom of a name of `length` bytes, or of an integer atom
-/// given as the name's address (`MAKEINTATOM`).
+/// given as the name's address (`MAKEINTATOM`). Without a length there is no
+/// name, integer or not, and an odd one is no error (run 52106714478, D1417):
+/// its last byte is left out (inferred).
 fn named(selector: u64, name: u64, length: u32, atom: u64) -> u32 {
     code((|| {
-        if name > 0xFFFF && !length.is_multiple_of(2) {
-            return Err(NtStatus::INVALID_PARAMETER);
+        if length == 0 {
+            return Err(NtStatus::OBJECT_NAME_INVALID);
         }
         // One more than the longest name is enough to be refused.
         let units = u64::from(length / 2).min(sel::NAME_UNITS as u64);
@@ -60,22 +62,24 @@ fn basic(atom: u16, info: u64, length: u32, ret: u64) -> Result<(), NtStatus> {
     // An integer atom counts as one reference and never goes (as
     // RtlQueryAtomInAtomTable says it).
     let count = if rtl::atom::is_integer(atom) { 1 | sel::PINNED } else { operate(sel::COUNT, atom.into(), 0)? };
-    if ret != 0 {
-        put(ret, &((BASIC_NAME + 2 * n + 2) as u32).to_le_bytes())?;
-    }
     let room = (length as usize).checked_sub(BASIC_NAME + 2).ok_or(NtStatus::INFO_LENGTH_MISMATCH)? / 2;
-    // A longer name is cut and its length is what is left; without room for any
-    // of it, it is the whole length, as an error (both known only from Wine).
-    let cut = if room == 0 { n } else { n.min(room) };
+    // A longer name is cut, and what is told is the size of what is left;
+    // without room for any of it nothing is stored and the size is the head's,
+    // as an error (run 52106714478, D1417; that the head is not stored is
+    // inferred).
+    let cut = n.min(room);
+    if ret != 0 {
+        let size = if cut == 0 { BASIC_NAME } else { BASIC_NAME + 2 * cut + 2 };
+        put(ret, &(size as u32).to_le_bytes())?;
+    }
+    if cut == 0 {
+        return Err(NtStatus::BUFFER_TOO_SMALL);
+    }
     let mut out = [0u8; BASIC_NAME + 2 * sel::NAME_UNITS];
     let references = u16::try_from(count as u32).unwrap_or(u16::MAX);
     let head = [references, u16::from(count & sel::PINNED != 0), 2 * cut as u16];
     for (to, v) in out.as_chunks_mut::<2>().0.iter_mut().zip(head.iter().chain(&name[..cut])) {
         *to = v.to_le_bytes();
-    }
-    if cut > room {
-        put(info, &out[..BASIC_NAME])?;
-        return Err(NtStatus::BUFFER_TOO_SMALL);
     }
     put(info, &out[..BASIC_NAME + 2 * cut + 2])
 }
@@ -121,6 +125,10 @@ super::calls! {
     /// AtomInformationClass, PVOID AtomInformation, ULONG
     /// AtomInformationLength, PULONG ReturnLength)`
     fn NtQueryInformationAtom raw_NtQueryInformationAtom(atom: u16, class: u32, info: Ptr, length: u32, ret: Ptr) {
+        // Both classes' structures are aligned as a ULONG is (the same run).
+        if length != 0 && !wide(info).is_multiple_of(4) {
+            return NtStatus::DATATYPE_MISALIGNMENT.0;
+        }
         code(match class {
             BASIC => basic(atom, wide(info), length, wide(ret)),
             TABLE => table(wide(info), length, wide(ret)),

@@ -5,6 +5,7 @@
 # 180-2 and SP 800-38A.
 # "observe" lines are inferred rules, for a native run to settle.
 # Self-checking, no goldens: it must exit 0 (D49).
+# Corrected by native run 52106714478 (docs/m11-evidence/base-api-waves/r2, D1417).
 exe = m11_b_p09_crypt.exe
 since = M11
 oracle = no

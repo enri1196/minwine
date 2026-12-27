@@ -111,7 +111,9 @@ pub extern "system" fn AdjustTokenGroups(
 
 /// A counted list (`TOKEN_GROUPS`, `TOKEN_PRIVILEGES`): `count`, and at
 /// `header` the `count` elements of `size` bytes at `items`. None of none; a
-/// count without a list is `ERROR_INVALID_PARAMETER` (run 51923981536, D1326).
+/// count without a list is `ERROR_INVALID_PARAMETER` (run 51923981536, D1326),
+/// one whose list has 4 GiB `ERROR_ARITHMETIC_OVERFLOW`, and one there is no
+/// memory for `ERROR_NO_SYSTEM_RESOURCES` (run 52106714478, D1417).
 fn counted(count: u32, items: Ptr, header: usize, size: usize) -> Result<Option<HeapBlock>, u32> {
     if count == 0 {
         return Ok(None);
@@ -120,9 +122,12 @@ fn counted(count: u32, items: Ptr, header: usize, size: usize) -> Result<Option<
         return Err(NtStatus::INVALID_PARAMETER.0);
     }
     let bytes = u64::from(count) * size as u64;
-    // Nothing of 2 GiB is a list; and a 32-bit size would lose its top.
+    if bytes > u32::MAX.into() {
+        return Err(NtStatus::INTEGER_OVERFLOW.0);
+    }
+    // Nothing of 2 GiB is a list.
     let block = if bytes < 0x7FFF_0000 { HeapBlock::new(header as u64 + bytes) } else { None };
-    let Some(b) = block else { return Err(NtStatus::NO_MEMORY.0) };
+    let Some(b) = block else { return Err(NtStatus::INSUFFICIENT_RESOURCES.0) };
     ptr::write_u32(b.addr(), count);
     ptr::copy(b.addr() + header as u64, wide(items), bytes);
     Ok(Some(b))

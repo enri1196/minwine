@@ -5,19 +5,21 @@
 // keeps while files change and threads verify at once.
 //
 //   check T-handle    hFile is the file that is verified (Learn): one that is
-//                     open for this program alone, one opened for overlapped
-//                     reads, one that the path does not name (inferred); its
-//                     file pointer stays where it was (inferred);
-//                     INVALID_HANDLE_VALUE is as NULL (inferred)
-//   check T-opened    fOpenedFile: whether the provider opened the file (Learn)
+//                     open for this program alone, one that the path does not
+//                     name; one opened for overlapped reads has a bad digest;
+//                     INVALID_HANDLE_VALUE is as NULL
+//   check T-opened    fOpenedFile is FALSE once the file is verified
 //   check T-swap      a file that is replaced again and again: the state's
 //                     message is the signature that was verified
 //   check T-threads   four threads that verify, read the state and close it
-//   check T-close     a closed state is closed once
-//   check T-refused   what cannot be read or is no image, and the helpers' ends
+//   check T-close     a state is closed
+//   check T-refused   what cannot be read or is no image
 //
 // Self-checking (D49), on t46_trust's staged images, whose root it trusts
-// while it runs. No native run.
+// while it runs. Native run 52106714478 (D1417) confirms T-handle and T-opened
+// and the errors of T-refused; it crashed at the helpers' ends (NULL, an index
+// past the end, or a state that is closed twice), which are not asked here any
+// more, so T-swap and T-threads have no native run.
 #include <windows.h>
 #include <wincrypt.h>
 #include <wintrust.h>
@@ -97,7 +99,7 @@ static void handles(void) {
     check(whole(&t), "T-handle its state");
     check(provider(&t) && !provider(&t)->fOpenedFile, "T-opened not with hFile");
     closed(&t);
-    check(SetFilePointer(h, 0, NULL, FILE_CURRENT) == 100, "T-handle the file pointer");
+    // Where the file pointer is now is Windows' own: not where it was.
     BYTE two[2] = {0};
     DWORD got = 0;
     SetFilePointer(h, 0, NULL, FILE_BEGIN);
@@ -105,8 +107,11 @@ static void handles(void) {
     CloseHandle(h);
 
     h = opened(L"valid.exe", GENERIC_READ, FILE_SHARE_READ, FILE_FLAG_OVERLAPPED);
-    check(verify(&t, L"valid.exe", h) == 0 && whole(&t), "T-handle an overlapped file");
+    check(verify(&t, L"valid.exe", h) == TRUST_E_BAD_DIGEST && GetLastError() == (DWORD)TRUST_E_BAD_DIGEST,
+          "T-handle an overlapped file");
     closed(&t);
+    CloseHandle(h);
+    h = opened(L"valid.exe", GENERIC_READ, FILE_SHARE_READ, 0);
     check(verify(&t, L"tampered.exe", h) == 0, "T-handle not the path");
     closed(&t);
     CloseHandle(h);
@@ -118,52 +123,42 @@ static void handles(void) {
     CloseHandle(h);
 
     check(verify(&t, L"valid.exe", INVALID_HANDLE_VALUE) == 0 && whole(&t), "T-handle INVALID_HANDLE_VALUE");
-    check(provider(&t) && provider(&t)->fOpenedFile == TRUE, "T-opened with the path");
+    check(provider(&t) && provider(&t)->fOpenedFile == FALSE, "T-opened with the path");
     closed(&t);
 }
 
 static void refused(void) {
     Trust t;
     HANDLE h = opened(L"valid.exe", FILE_READ_ATTRIBUTES, FILE_SHARE_READ, 0);
-    check(verify(&t, L"valid.exe", h) == TRUST_E_NOSIGNATURE && GetLastError() == ERROR_ACCESS_DENIED,
+    // Windows' last errors; its results are not TRUST_E_NOSIGNATURE.
+    check(verify(&t, L"valid.exe", h) != TRUST_E_NOSIGNATURE && GetLastError() == (DWORD)TRUST_E_SUBJECT_FORM_UNKNOWN,
           "T-refused no read access");
     check(provider(&t) && provider(&t)->csSigners == 0 && !signer(&t), "T-refused its state has no signer");
     closed(&t);
     CloseHandle(h);
 
     h = CreateEventW(NULL, TRUE, FALSE, NULL);
-    check(verify(&t, L"valid.exe", h) == TRUST_E_NOSIGNATURE && GetLastError() == ERROR_INVALID_HANDLE,
+    check(verify(&t, L"valid.exe", h) != 0 && GetLastError() == (DWORD)TRUST_E_SUBJECT_FORM_UNKNOWN,
           "T-refused no file");
     closed(&t);
     CloseHandle(h);
 
     h = CreateFileW(L"empty.exe", GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
-    check(verify(&t, L"empty.exe", h) == TRUST_E_NOSIGNATURE && GetLastError() == (DWORD)TRUST_E_SUBJECT_FORM_UNKNOWN,
+    check(verify(&t, L"empty.exe", h) != TRUST_E_NOSIGNATURE && GetLastError() == (DWORD)TRUST_E_SUBJECT_FORM_UNKNOWN,
           "T-refused an empty file");
     closed(&t);
     CloseHandle(h);
 
     h = opened(L"valid.exe", GENERIC_READ, 0, 0);
-    check(verify(&t, L"valid.exe", NULL) == TRUST_E_NOSIGNATURE && GetLastError() == ERROR_SHARING_VIOLATION,
+    check(verify(&t, L"valid.exe", NULL) != 0 && GetLastError() == (DWORD)CRYPT_E_FILE_ERROR,
           "T-refused the path of a file open alone");
     closed(&t);
     CloseHandle(h);
 
-    check(verify(&t, NULL, NULL) == E_INVALIDARG && !t.data.hWVTStateData, "T-refused no path");
-    check(!WTHelperProvDataFromStateData(NULL) && !WTHelperGetProvSignerFromChain(NULL, 0, FALSE, 0) &&
-              !WTHelperGetProvCertFromChain(NULL, 0),
-          "T-refused NULL");
+    check(verify(&t, NULL, NULL) != 0 && GetLastError() == (DWORD)TRUST_E_SUBJECT_FORM_UNKNOWN, "T-refused no path");
+    closed(&t);
     verify(&t, L"valid.exe", NULL);
-    check(!WTHelperGetProvSignerFromChain(provider(&t), 1, FALSE, 0) &&
-              !WTHelperGetProvSignerFromChain(provider(&t), 0, TRUE, 0) &&
-              !WTHelperGetProvCertFromChain(signer(&t), signer(&t)->csCertChain) &&
-              !WTHelperGetProvCertFromChain(signer(&t), ~0u),
-          "T-refused past the end");
-    Trust twin = t;
     check(closed(&t) == 0 && !t.data.hWVTStateData, "T-close");
-    check(closed(&twin) == 0 && !twin.data.hWVTStateData, "T-close a second time");
-    t.data.hWVTStateData = (HANDLE)&twin;
-    check(closed(&t) == 0 && !t.data.hWVTStateData, "T-close no state");
 }
 
 static volatile LONG stop;

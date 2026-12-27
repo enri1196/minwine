@@ -4,6 +4,8 @@
 # data and the policy's information, all of this computer.
 # "observe" lines are inferred rules, for a native run to settle.
 # Self-checking, no goldens: it must exit 0 (D49).
+# Corrected by native run 52106714478 (docs/m11-evidence/base-api-waves/r2, D1417).
+# Not confirmed: the program ended with 0xC0000374 on Windows before it printed.
 exe = m11_b_p09_lsa.exe
 since = M11
 oracle = no

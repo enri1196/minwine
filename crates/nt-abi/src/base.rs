@@ -178,10 +178,8 @@ fn opt_attributes(mem: &dyn GuestMemory, addr: u64) -> Result<Option<ObjectAttri
 }
 
 /// The boundary descriptor at `addr`: as many bytes as its `TotalSize` says.
+/// NULL is a bad address like another (run 52106714478, D1417).
 fn boundary(mem: &dyn GuestMemory, addr: u64) -> Result<Vec<u8>, NtStatus> {
-    if addr == 0 {
-        return Err(NtStatus::INVALID_PARAMETER);
-    }
     if misaligned(addr, 4) {
         return Err(NtStatus::DATATYPE_MISALIGNMENT);
     }

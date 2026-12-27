@@ -58,26 +58,39 @@ fn a_running_process_of_the_family_is_not_suspended() {
     reap(&c);
 }
 
+/// A process it holds is not in the thread's count, and starts when nothing
+/// holds it any more (native run 52106714478, D1417).
 #[test]
 fn a_state_change_object_takes_its_suspensions_back() {
     let mut t = T::new("p05-state");
-    let (c, ph, th) = t.insert(kid("exit 0", 132, true));
+    let started = t._dirs.path("started");
+    let script = format!("head -c 16 <&3 > '{}'", started.display());
+    let (c, ph, th) = t.insert(kid(&script, 132, true));
     let (create, change) = (Sysno::NtCreateProcessStateChange, Sysno::NtChangeProcessState);
     let s = t.new_handle(create, &[OUT, ALL, 0, ph.0, 0]);
     let twin = t.dup_with(Handle(s), 0x0010_0000);
-    for n in 2..4 {
+    for _ in 0..2 {
         assert_eq!(t.nt(change, &[s, ph.0, SUSPEND, 0, 0, 0]), NtStatus::SUCCESS);
-        assert_eq!(t.suspensions(th), n);
+        assert_eq!(t.suspensions(th), 1);
     }
     assert_eq!(t.nt(change, &[s, ph.0, RESUME, 0, 0, 0]), NtStatus::SUCCESS);
-    assert_eq!(t.suspensions(th), 2);
+    assert_eq!(t.nt(change, &[s, ph.0, 2, 0, 0, 0]), NtStatus::INVALID_INFO_CLASS);
     assert_eq!(t.nt(change, &[twin.0, ph.0, RESUME, 0, 0, 0]), NtStatus::ACCESS_DENIED);
+    // The thread is resumed, the process still held.
+    assert_eq!(t.nt(Sysno::NtResumeThread, &[th.0, 0]), NtStatus::SUCCESS);
     assert_eq!(t.nt(Sysno::NtClose, &[s]), NtStatus::SUCCESS);
-    assert_eq!(t.suspensions(th), 2, "another handle");
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert!(std::fs::read(&started).unwrap_or_default().is_empty(), "another handle holds it");
     assert_eq!(t.nt(Sysno::NtClose, &[twin.0]), NtStatus::SUCCESS);
-    assert_eq!(t.suspensions(th), 1);
+    reap(&c);
+    assert_eq!(std::fs::read(&started).unwrap().len(), 16, "it started");
+}
 
-    // The first thread's object is of its own kind.
+#[test]
+fn a_thread_s_state_change_object_is_of_its_own_kind() {
+    let mut t = T::new("p05-state-thread");
+    let (c, ph, th) = t.insert(kid("exit 0", 136, true));
+    let change = Sysno::NtChangeProcessState;
     let s = t.new_handle(Sysno::NtCreateThreadStateChange, &[OUT, ALL, 0, th.0, 0]);
     assert_eq!(t.nt(change, &[s, ph.0, SUSPEND, 0, 0, 0]), NtStatus::OBJECT_TYPE_MISMATCH);
     let change = Sysno::NtChangeThreadState;

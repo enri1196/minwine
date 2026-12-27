@@ -2,7 +2,8 @@
 //! has no kernel debugger and no profile interrupt, and the program's token
 //! has neither `SeDebugPrivilege` nor `SeSystemProfilePrivilege` (D798), so
 //! most of this is refused, as Windows refuses it to such a program. The
-//! statuses of these undocumented calls are inferred.
+//! statuses are native run 52106714478's (D1417), but for those of the missing
+//! privileges, which the run's administrator held.
 
 use nt_types::abi::ProcessBasicInformation;
 use nt_types::{NtStatus, Ptr, SPtr, Sysno, narrow, wide, wide_s};
@@ -47,12 +48,10 @@ fn profile(process: SPtr, bucket_shift: u32, buffer_size: u32) -> u32 {
 
 calls! {
     /// `NTSTATUS NtQueryDebugFilterState(ULONG ComponentId, ULONG Level)`:
-    /// TRUE if a text of the level is shown.
+    /// TRUE if a text of the level is shown, FALSE of a component there is
+    /// not (native run 52106714478, D1417).
     fn NtQueryDebugFilterState raw_query_filter(component: u32, level: u32) {
-        match rtl::debug::shown(component, level) {
-            Some(shown) => shown.into(),
-            None => NtStatus::INVALID_PARAMETER_1.0,
-        }
+        rtl::debug::shown(component, level).into()
     }
 
     /// `NTSTATUS NtSetDebugFilterState(ULONG ComponentId, ULONG Level, BOOLEAN
@@ -63,15 +62,20 @@ calls! {
 
     /// `NTSTATUS NtSystemDebugControl(SYSDBG_COMMAND Command, PVOID
     /// InputBuffer, ULONG InputBufferLength, PVOID OutputBuffer, ULONG
-    /// OutputBufferLength, PULONG ReturnLength)`: it takes `SeDebugPrivilege`.
+    /// OutputBufferLength, PULONG ReturnLength)`: it takes `SeDebugPrivilege`,
+    /// and there is none in WoW64.
     fn NtSystemDebugControl raw_system_debug(_command: u32, _in: Ptr, _in_len: u32, _out: Ptr, _out_len: u32, _ret: Ptr) {
-        NtStatus::ACCESS_DENIED.0
+        if cfg!(target_pointer_width = "32") { NtStatus::NOT_IMPLEMENTED.0 } else { NtStatus::ACCESS_DENIED.0 }
     }
 
     /// `NTSTATUS NtQueryIntervalProfile(KPROFILE_SOURCE ProfileSource, PULONG
-    /// Interval)`: 0, the interval of a source there is not.
-    fn NtQueryIntervalProfile raw_query_interval(_source: u32, interval: Ptr) {
-        code(put(wide(interval), &0u32.to_le_bytes()))
+    /// Interval)`: the timer's is 1 ms; 0 is that of a source there is not.
+    fn NtQueryIntervalProfile raw_query_interval(source: u32, interval: Ptr) {
+        /// `ProfileTime`, and its interval in 100 ns.
+        const TIME: u32 = 0;
+        const EVERY: u32 = 10_000;
+        let every = if source == TIME { EVERY } else { 0 };
+        code(put(wide(interval), &every.to_le_bytes()))
     }
 
     /// `NTSTATUS NtSetIntervalProfile(ULONG Interval, KPROFILE_SOURCE

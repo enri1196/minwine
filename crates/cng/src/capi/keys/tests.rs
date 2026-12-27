@@ -223,10 +223,12 @@ fn lengths_by_provider() {
     }
     assert_eq!((r(0, 1032), rsa_bits(0, CALG_RSA_SIGN, 1032)), (Err(NTE_BAD_FLAGS), Ok(1032)));
     assert_eq!(rsa_bits(0, 0x2203, 1024), Err(NTE_BAD_ALGID));
-    assert_eq!(check_flags(0x0080_0001, true), Ok(()));
-    assert_eq!(check_flags(0x20, false), Err(NTE_BAD_FLAGS));
-    assert_eq!(check_flags(CRYPT_USER_PROTECTED, true), Err(NTE_SILENT_CONTEXT));
-    assert_eq!(check_flags(CRYPT_USER_PROTECTED, false), Err(ERROR_NOT_SUPPORTED));
+    assert_eq!(check_flags(0x0080_0001, true, true), Ok(()));
+    assert_eq!(check_flags(0x20, false, false), Err(NTE_BAD_FLAGS));
+    assert_eq!(check_flags(CRYPT_USER_PROTECTED, true, true), Err(NTE_SILENT_CONTEXT));
+    assert_eq!(check_flags(CRYPT_USER_PROTECTED, false, true), Err(ERROR_NOT_SUPPORTED));
+    // Native run 52106714478: an RC4 key on a silent context.
+    assert_eq!(check_flags(CRYPT_USER_PROTECTED, true, false), Ok(()));
 }
 
 #[test]
@@ -257,7 +259,7 @@ fn derived_keys_follow_learns_steps() {
     };
     let both: Vec<u8> = step(0x36).iter().chain(step(0x5C).iter()).copied().collect();
     let k = Session::derive(STRONG_P, CALG_3DES, 0, CALG_SHA1, &sha1).unwrap();
-    assert_eq!(k.key(), &both[..24]);
+    assert!(k.key().iter().zip(&both).all(|(k, b)| k ^ b < 2 && k.count_ones() % 2 == 1), "odd parity");
     // AES-128 expands though SHA-1 is long enough; from SHA-256 it does not.
     let k = Session::derive(AES_PROVIDER, CALG_AES_128, 0, CALG_SHA1, &sha1).unwrap();
     assert_eq!(k.key(), &both[..16]);
@@ -281,15 +283,11 @@ fn parameters() {
     assert_eq!(get(&k, KP_EFFECTIVE_KEYLEN), Ok(128));
     assert_eq!(get(&k, KP_IV), Ok(0));
     assert_eq!(k.param(77), Err(NTE_BAD_TYPE));
-    for (p, v) in [
-        (KP_MODE, 3u32),
-        (KP_MODE, 5),
-        (KP_MODE, 0),
-        (KP_PADDING, 2),
-        (KP_MODE_BITS, 16),
-        (KP_EFFECTIVE_KEYLEN, 0),
-        (KP_EFFECTIVE_KEYLEN, 1025),
-    ] {
+    // OFB: native run 52106714478.
+    for mode in [3u32, 5, 0] {
+        assert_eq!(k.set_param(KP_MODE, &mode.to_le_bytes()), Err(ERROR_INTERNAL_ERROR), "{mode}");
+    }
+    for (p, v) in [(KP_PADDING, 2u32), (KP_MODE_BITS, 16), (KP_EFFECTIVE_KEYLEN, 0), (KP_EFFECTIVE_KEYLEN, 1025)] {
         assert_eq!(k.set_param(p, &v.to_le_bytes()), Err(NTE_BAD_DATA), "{p} {v}");
     }
     assert_eq!(k.set_param(KP_ALGID, &[0; 4]), Err(NTE_BAD_TYPE));
@@ -332,7 +330,7 @@ fn padding() {
     }
     assert_eq!(padded_len(0xFFFF_FFF7, 8), Ok(0xFFFF_FFF8));
     for (n, block) in [(0xFFFF_FFF8, 8), (0xFFFF_FFF0, 16), (u32::MAX, 8), (u32::MAX, 16)] {
-        assert_eq!(padded_len(n, block), Err(NTE_BAD_LEN), "{n:#x} {block}");
+        assert_eq!(padded_len(n, block), Err(ERROR_INTERNAL_ERROR), "{n:#x} {block}");
     }
 }
 

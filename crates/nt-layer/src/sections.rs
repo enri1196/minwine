@@ -1050,7 +1050,8 @@ pub(crate) fn extend(b: &NtLayer, h: Handle, size: i64) -> Result<i64, NtStatus>
     }
     let now = core.size() as i64;
     if size <= now {
-        return Ok(now);
+        // Not the size there is (run 52106714478, D1417).
+        return Ok(size);
     }
     let (file, ..) = core.backing.stat().map_err(|e| host_status(&e))?;
     if size as u64 > file {

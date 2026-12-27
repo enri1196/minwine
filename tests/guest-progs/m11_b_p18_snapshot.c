@@ -2,10 +2,11 @@
 // link: ntdll
 //
 // M11, D1326, self-checking (D49, oracle = no): process snapshots. What the
-// functions and structures hold is Learn's processsnapshot.h; which flags go
-// together, the error for a wrong handle or class, and that free regions are
-// listed are inferred, as are the statuses of NtPssCaptureVaSpaceBulk, whose
-// structure phnt has.
+// functions and structures hold is Learn's processsnapshot.h; the flags, that
+// free regions are listed and the statuses of NtPssCaptureVaSpaceBulk, whose
+// structure phnt has, are native run 52106714478's (D1417), where this program
+// ended at its first call, which had no place for the snapshot. So the errors
+// for wrong handles and classes are inferred.
 #include "m11_b_p18.h"
 #include <processsnapshot.h>
 #include <stddef.h>
@@ -38,17 +39,19 @@ static void arguments(void) {
     HPSS s = NULL;
     HPSSWALK w = NULL;
     PSS_PROCESS_INFORMATION p;
-    is("no-out", PssCaptureSnapshot(SELF, 0, 0, NULL), ERROR_INVALID_PARAMETER);
     is("bad-process", PssCaptureSnapshot((HANDLE)0x7FFC, 0, 0, &s), ERROR_INVALID_HANDLE);
-    is("bad-flag", PssCaptureSnapshot(SELF, PSS_CAPTURE_RESERVED_00000002, 0, &s), ERROR_INVALID_PARAMETER);
-    is("part-alone", PssCaptureSnapshot(SELF, PSS_CAPTURE_THREAD_CONTEXT, 0, &s), ERROR_INVALID_PARAMETER);
-    is("clone", PssCaptureSnapshot(SELF, PSS_CAPTURE_VA_CLONE, 0, &s), ERROR_NOT_SUPPORTED);
+    is("bad-flag", PssCaptureSnapshot(SELF, 0x8000, 0, &s), ERROR_INVALID_PARAMETER);
     check("none-made", s == NULL);
+    // Details without what they are of, and what is reserved, ask for nothing.
+    is("part-alone", PssCaptureSnapshot(SELF, PSS_CAPTURE_THREAD_CONTEXT | PSS_CAPTURE_RESERVED_00000002, 0, &s), 0);
+    is("part-free", PssFreeSnapshot(SELF, s), 0);
+    // Windows clones the process, minwine does not.
+    DWORD cloned = PssCaptureSnapshot(SELF, PSS_CAPTURE_VA_CLONE, 0, &s);
+    check("clone", cloned ? cloned == ERROR_NOT_SUPPORTED : PssFreeSnapshot(SELF, s) == 0);
     is("query-null", PssQuerySnapshot(NULL, PSS_QUERY_PROCESS_INFORMATION, &p, sizeof p), ERROR_INVALID_HANDLE);
     is("query-bad", PssQuerySnapshot((HPSS)&p, PSS_QUERY_PROCESS_INFORMATION, &p, sizeof p), ERROR_INVALID_HANDLE);
     is("query-nothing", PssQuerySnapshot((HPSS)16, PSS_QUERY_PROCESS_INFORMATION, &p, sizeof p), ERROR_INVALID_HANDLE);
     is("free-null", PssFreeSnapshot(SELF, NULL), ERROR_INVALID_HANDLE);
-    is("marker-no-out", PssWalkMarkerCreate(NULL, NULL), ERROR_INVALID_PARAMETER);
     is("marker-free-null", PssWalkMarkerFree(NULL), ERROR_INVALID_HANDLE);
 
     // Only what was asked for is there.
@@ -340,17 +343,22 @@ typedef struct {
 NTSTATUS NTAPI NtPssCaptureVaSpaceBulk(HANDLE, void *, BULK *, SIZE_T, SIZE_T *);
 
 static void bulk(void) {
-    BULK b = {1};
+    __attribute__((aligned(16))) BULK b = {1}, odd = {4};
     SIZE_T got = 0;
     unsigned n = 0;
     BOOL same = TRUE;
     char *at = NULL;
     NTSTATUS s;
-    is("bulk-kind", (ULONG)NtPssCaptureVaSpaceBulk(SELF, NULL, &(BULK){2}, sizeof b, &got), 0xC000000D);
-    is("bulk-small", (ULONG)NtPssCaptureVaSpaceBulk(SELF, NULL, &b, offsetof(BULK, entries) + 8, &got), 0xC0000023);
+    is("bulk-kind", (ULONG)NtPssCaptureVaSpaceBulk(SELF, NULL, &odd, sizeof odd, &got), 0xC00000BB);
+    odd.flags = 0;
+    is("bulk-no-kind", (ULONG)NtPssCaptureVaSpaceBulk(SELF, NULL, &odd, sizeof odd, &got), 0xC000000D);
+    is("bulk-short", (ULONG)NtPssCaptureVaSpaceBulk(SELF, NULL, &b, 8, &got), 0xC0000004);
+    is("bulk-none-fits", (ULONG)NtPssCaptureVaSpaceBulk(SELF, NULL, &b, 16, &got), 0x105);
+    is("bulk-none", b.count, 0);
     is("bulk-null", (ULONG)NtPssCaptureVaSpaceBulk(SELF, NULL, NULL, sizeof b, &got), 0xC0000005);
     do {
         s = NtPssCaptureVaSpaceBulk(SELF, b.next, &b, sizeof b, &got);
+        if (s < 0 && n) break;
         if (s < 0 || !b.count || got != offsetof(BULK, entries) + b.count * sizeof *b.entries) break;
         for (ULONG i = 0; i < b.count; i++, n++) {
             MEMORY_BASIC_INFORMATION m;
@@ -358,9 +366,9 @@ static void bulk(void) {
             same &= m.BaseAddress == b.entries[i].BaseAddress && m.State == b.entries[i].State && (char *)m.BaseAddress >= at;
             at = (char *)m.BaseAddress + m.RegionSize;
         }
-    } while (s == 0x105);
-    is("bulk", (ULONG)s, 0);
-    check("bulk-end", b.next == NULL);
+    } while (s >= 0);
+    // The last piece is followed by one of nothing.
+    is("bulk", (ULONG)s, 0xC0000141);
     check("bulk-same", same && n > 8);
 }
 
@@ -372,7 +380,7 @@ static void debuggee(void) {
     if (!to_breakpoint(&e)) return;
     is("remote-handles", PssCaptureSnapshot(child_.hProcess, PSS_CAPTURE_HANDLES, 0, &s), ERROR_NOT_SUPPORTED);
     is("remote", PssCaptureSnapshot(child_.hProcess, PARTS & ~0x3C, CONTEXT_FULL, &s), 0);
-    is("remote-free", PssFreeSnapshot(child_.hProcess, s), ERROR_NOT_SUPPORTED);
+    is("remote-free", PssFreeSnapshot(child_.hProcess, s), ERROR_PARTIAL_COPY);
     if (s) {
         HPSSWALK w = marker();
         process(s, child_.dwProcessId, FALSE);

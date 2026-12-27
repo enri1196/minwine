@@ -7,7 +7,8 @@
 //!   every other member then waits for (`limit suspend-running-child`).
 //! - A state change object keeps how many suspensions were made with it, and
 //!   takes them back when its last handle goes (phnt's comments of
-//!   `NtCreateProcessStateChange`).
+//!   `NtCreateProcessStateChange`). A process one holds is not in its threads'
+//!   suspend counts (run 52106714478, D1417); of this process they are, here.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -118,6 +119,25 @@ fn resume(b: &NtLayer, t: &Target) -> Result<(), NtStatus> {
     }
 }
 
+/// Suspend the target of `s`, as its object does.
+fn hold(b: &NtLayer, ctx: &CallCtx, s: &StateChange) -> Result<Done, NtStatus> {
+    match &s.target {
+        Target::Child(c) if s.process => c.freeze().map(|()| Done::Reply(NtReply::Status(NtStatus::SUCCESS))),
+        t => suspend(b, ctx, t),
+    }
+}
+
+/// Take one [`hold`] back.
+fn release(b: &NtLayer, s: &StateChange) -> Result<(), NtStatus> {
+    match &s.target {
+        Target::Child(c) if s.process => {
+            c.thaw();
+            Ok(())
+        }
+        t => resume(b, t),
+    }
+}
+
 /// `NtSuspendProcess` and `NtResumeProcess`.
 pub(super) fn process(b: &NtLayer, ctx: &CallCtx, h: Handle, up: bool) -> Result<Done, NtStatus> {
     let t = process_target(b, h)?;
@@ -148,7 +168,8 @@ pub(super) fn create(
 /// `NtChangeProcessState` and `NtChangeThreadState`. The target must be the
 /// object's, and only a suspension of this object is resumed with it. An
 /// action there is not does nothing to a thread, without an error (both run
-/// 51923981536, D1401); that it is refused for a process is inferred.
+/// 51923981536, D1401), and is `STATUS_INVALID_INFO_CLASS` for a process (run
+/// 52106714478, D1417).
 pub(super) fn change(
     b: &NtLayer,
     ctx: &CallCtx,
@@ -175,17 +196,17 @@ pub(super) fn change(
     let mut held = s.held.lock().unwrap_or_else(PoisonError::into_inner);
     match action {
         state_change::SUSPEND => {
-            let done = suspend(b, ctx, &s.target)?;
+            let done = hold(b, ctx, s)?;
             *held += 1;
             Ok(done)
         }
         state_change::RESUME if *held == 0 => Err(NtStatus::INVALID_PARAMETER),
         state_change::RESUME => {
-            resume(b, &s.target)?;
+            release(b, s)?;
             *held -= 1;
             Ok(Done::Reply(NtReply::Status(NtStatus::SUCCESS)))
         }
-        _ if process => Err(NtStatus::INVALID_PARAMETER),
+        _ if process => Err(NtStatus::INVALID_INFO_CLASS),
         _ => Ok(Done::Reply(NtReply::Status(NtStatus::SUCCESS))),
     }
 }
@@ -195,6 +216,6 @@ pub(crate) fn closing(b: &NtLayer, s: &StateChange) {
     let held = std::mem::take(&mut *s.held.lock().unwrap_or_else(PoisonError::into_inner));
     for _ in 0..held {
         // A child that has ended has nothing to resume.
-        let _ = resume(b, &s.target);
+        let _ = release(b, s);
     }
 }

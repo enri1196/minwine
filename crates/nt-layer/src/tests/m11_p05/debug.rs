@@ -72,6 +72,18 @@ fn a_debuggee_s_events_come_one_after_another() {
     assert_eq!(t.debug_continue(h, PID, 12, NtStatus::DBG_CONTINUE), NtStatus::SUCCESS);
     assert_eq!(c.receive().unwrap().tid, 12);
 
+    // Its thread goes on after the two that name an end, too (native run
+    // 52106714478, D1417). An event is pending until it is continued.
+    for (tid, status) in [(16, NtStatus::DBG_TERMINATE_THREAD), (20, NtStatus::DBG_TERMINATE_PROCESS)] {
+        assert!(!t.b.event_pending(PID));
+        c.send(&Message::event(state::UNLOAD_DLL, tid, &[0x1000])).unwrap();
+        assert_eq!(t.debug_event(h, LONG).0, NtStatus::SUCCESS);
+        assert!(t.b.event_pending(PID));
+        assert_eq!(t.debug_continue(h, PID, tid, status), NtStatus::SUCCESS);
+        let m = c.receive().unwrap();
+        assert_eq!((m.op, m.tid, m.args[0]), (op::CONTINUE, tid, NtStatus::DBG_CONTINUE.to_raw().into()));
+    }
+
     // The flag goes to those there are, and the object's end is theirs too.
     t.put_words(IN, &[0]);
     assert_eq!(t.nt(Sysno::NtSetInformationDebugObject, &[h, 1, IN, 4, 0]), NtStatus::SUCCESS);

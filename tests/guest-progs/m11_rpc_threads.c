@@ -23,6 +23,12 @@
 //                 later calls, are right all the same
 //   leak.*        a call that fails leaves no memory and no handle behind
 //
+// Native run 52106714478 (D1417): every call failed with RPC_X_BAD_STUB_DATA for
+// the sizes that m11_rpc.c's formats lacked, so only what needs no call that
+// succeeds is confirmed: stop.listen-returns-then, stop.listen-again-at-once,
+// binding.no-connection-of-another and leak.no-server. unregister.* ended with
+// 0xC0000005 after its third check.
+//
 // Each check prints "check <id> pass|fail"; the program exits 1 if any failed.
 #define main m11_rpc_main
 #include "m11_rpc.c"

@@ -889,8 +889,7 @@ extern "system" fn collided_unwind_handler(record: u64, frame: u64, _context: u6
 /// be resumed.
 #[cfg(not(target_arch = "x86"))]
 pub(crate) fn dispatch_exception(record: u64, context: u64) -> bool {
-    if call_vectored(&VECTORED[0], record, context) {
-        call_vectored(&VECTORED[1], record, context);
+    if call_vectored_lists(record, context) {
         return true;
     }
     let mut walk = Walk::new(record, context);
@@ -1854,10 +1853,13 @@ fn call_vectored(l: &Vectored, record: u64, context: u64) -> bool {
     handlers[..n].iter().any(|&h| ptr::call1(h, p) as i32 == disp::FILTER_CONTINUE_EXECUTION)
 }
 
+/// Is there a vectored exception handler?
+pub(crate) fn has_vectored() -> bool {
+    VECTORED[0].count.load(Ordering::Acquire) != 0
+}
+
 /// The vectored exception handlers; true if one continues execution, the
-/// vectored continue handlers called after it (the x86 dispatcher's first
-/// step, D1131).
-#[cfg(target_arch = "x86")]
+/// vectored continue handlers called after it.
 pub(crate) fn call_vectored_lists(record: u64, context: u64) -> bool {
     if call_vectored(&VECTORED[0], record, context) {
         call_vectored(&VECTORED[1], record, context);

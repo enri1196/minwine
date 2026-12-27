@@ -27,6 +27,10 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
         iosb: (crate::ptr::GuestPtr<nt_types::abi::IoStatusBlock>), buffer: (crate::ptr::GuestPtr<u8>), length: u32,
         offset: (crate::ptr::GuestPtr<i64>), key: (crate::ptr::GuestPtr<u32>)
     ) -> u32;
+    fn NtQueryInformationFile(
+        file: (guest_common::handle::Handle), iosb: (crate::ptr::GuestPtr<nt_types::abi::IoStatusBlock>),
+        info: (crate::ptr::GuestPtr<u32>), length: u32, class: u32
+    ) -> u32;
     fn NtReadVirtualMemory(
         process: (guest_common::handle::Handle), base: (crate::ptr::GuestPtr<u8>), buffer: (crate::ptr::GuestPtr<u8>),
         size: Ptr, read: (crate::ptr::GuestPtr<nt_types::Ptr>)
@@ -38,13 +42,6 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     ) -> u32;
     fn NtQuerySystemTime(time: (crate::ptr::GuestPtr<i64>)) -> u32;
     fn NtDelayExecution(alertable: u8, interval: (crate::ptr::GuestPtr<i64>)) -> u32;
-    fn NtCreateEvent(
-        event: (crate::ptr::GuestPtr<guest_common::handle::Handle>), access: u32, attributes: Ptr, event_type: u32,
-        initial: u8
-    ) -> u32;
-    fn NtWaitForSingleObject(
-        object: (guest_common::handle::Handle), alertable: u8, timeout: (crate::ptr::GuestPtr<i64>)
-    ) -> u32;
     fn NtGetNextThread(
         process: (guest_common::handle::Handle), thread: (guest_common::handle::Handle), access: u32, attributes: u32,
         flags: u32, out: (crate::ptr::GuestPtr<guest_common::handle::Handle>)

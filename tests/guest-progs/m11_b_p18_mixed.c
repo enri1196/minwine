@@ -4,11 +4,10 @@
 // debuggee, `m11_b_p18_wow64_control.exe` as its `target`. Its events, the
 // WOW64 exception codes (STATUS_WX86_BREAKPOINT, STATUS_WX86_SINGLE_STEP),
 // Wow64GetThreadContext and Wow64SetThreadContext, and its 32-bit PEB. The
-// functions are Learn's, the codes ntstatus.h's; that such a debuggee has one
-// initial breakpoint here, where Windows has two, is a limit of D1326. And one
-// attached to, `m11_b_p18_wow64_attach.exe` as its `wait`: that the thread which
-// breaks in runs 32-bit code, so that its code is STATUS_WX86_BREAKPOINT too, is
-// this implementation's (D1411); Windows has 64-bit code there.
+// functions are Learn's, the codes ntstatus.h's; that such a debuggee has two
+// initial breakpoints, the first of them 64-bit code's, and that so is the one of
+// the thread that breaks in, is native run 52106714478's answer (D1417). And one
+// attached to, `m11_b_p18_wow64_attach.exe` as its `wait`.
 #include "m11_b_p18.h"
 
 #define WX86_BREAKPOINT 0x4000001F
@@ -35,18 +34,25 @@ static void attached(void) {
     while (next(&e) && e.dwDebugEventCode != EXIT_THREAD_DEBUG_EVENT) {
         if (e.dwDebugEventCode == LOAD_DLL_DEBUG_EVENT) CloseHandle(e.u.LoadDll.hFile);
         if (e.dwDebugEventCode == EXCEPTION_DEBUG_EVENT) {
-            check("break-in", exception_is(&e, WX86_BREAKPOINT, 1));
-            if (e.dwThreadId != child_.dwThreadId) tid = e.dwThreadId;
+            if (e.dwThreadId != child_.dwThreadId) {
+                tid = e.dwThreadId;
+                check("break-in", exception_is(&e, STATUS_BREAKPOINT, 1));
+            } else {
+                DWORD code = e.u.Exception.ExceptionRecord.ExceptionCode;
+                check("own-break", code == STATUS_BREAKPOINT || code == WX86_BREAKPOINT);
+            }
         }
         go_on(&e, e.dwDebugEventCode == EXCEPTION_DEBUG_EVENT ? DBG_EXCEPTION_HANDLED : DBG_CONTINUE);
         if (e.dwDebugEventCode == EXIT_PROCESS_DEBUG_EVENT) break;
     }
     check("break-in-ends", e.dwDebugEventCode == EXIT_THREAD_DEBUG_EVENT && e.dwThreadId == tid);
     go_on(&e, DBG_CONTINUE);
-    // Code of 64 bits has no thread there.
+    // Code of 64 bits has a thread there on Windows, and none in minwine, which
+    // says so.
     SetLastError(0);
-    check("wide-thread", !CreateRemoteThread(child_.hProcess, NULL, 0, (void *)Sleep, NULL, 0, NULL) &&
-                             GetLastError() == ERROR_NOT_SUPPORTED);
+    HANDLE wide = CreateRemoteThread(child_.hProcess, NULL, 0, (void *)Sleep, NULL, 0, NULL);
+    check("wide-thread", wide || GetLastError() == ERROR_NOT_SUPPORTED);
+    if (wide) CloseHandle(wide);
     is("stop", DebugActiveProcessStop(child_.dwProcessId), TRUE);
     SetEvent(go);
     is("wait-exit", finish(), 0x66);
@@ -75,6 +81,9 @@ int main(void) {
     char *at = (char *)(ULONG_PTR)entry;
     check("patch", ReadProcessMemory(child_.hProcess, at, &was, 1, NULL) &&
                        WriteProcessMemory(child_.hProcess, at, &int3, 1, NULL));
+    go_on(&e, DBG_CONTINUE);
+    if (!until(&e, EXCEPTION_DEBUG_EVENT)) return 1;
+    check("initial-wide", exception_is(&e, STATUS_BREAKPOINT, 1));
     go_on(&e, DBG_CONTINUE);
     if (!until(&e, EXCEPTION_DEBUG_EVENT)) return 1;
     check("initial", exception_is(&e, WX86_BREAKPOINT, 1));

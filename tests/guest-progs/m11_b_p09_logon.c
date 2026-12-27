@@ -27,9 +27,8 @@ static void logons(void) {
     SetLastError(0);
     check("logon.null-user", !LogonUserW(NULL, L".", L"x", LOGON32_LOGON_INTERACTIVE, 0, &t));
     observe("logon-null-user", GetLastError());
-    SetLastError(0);
-    check("logon.type", !LogonUserW(NOBODY, L".", L"x", 99, 0, &t));
-    observe("logon-type", GetLastError());
+    // Native run 52106714478 (D1417).
+    check("logon.type", FAILS(LogonUserW(NOBODY, L".", L"x", 99, 0, &t), ERROR_INVALID_PARAMETER));
     SetLastError(0);
     check("logon.provider", !LogonUserW(NOBODY, L".", L"x", LOGON32_LOGON_INTERACTIVE, 99, &t));
     observe("logon-provider", GetLastError());
@@ -71,7 +70,9 @@ static void processes(void) {
     check("as-user", CreateProcessAsUserW(t, selfw, linew, NULL, NULL, FALSE, 0, NULL, NULL, &siw, &pi) && exit_code(&pi) == 7);
     check("as-user.a", CreateProcessAsUserA(t, self, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi) && exit_code(&pi) == 7);
     check("as-user.no-token", CreateProcessAsUserW(NULL, selfw, linew, NULL, NULL, FALSE, 0, NULL, NULL, &siw, &pi) && exit_code(&pi) == 7);
-    // Windows wants a privilege here that an administrator has.
+    // Windows wants a privilege here that an administrator has. In native run
+    // 52106714478 it still refused with 5, perhaps for the token handle's
+    // rights: not settled.
     BOOL ok = CreateProcessWithTokenW(t, 0, selfw, linew, CREATE_NO_WINDOW, NULL, NULL, &siw, &pi);
     observe("with-token", ok ? 0 : GetLastError());
     if (ok)
@@ -93,16 +94,14 @@ static void processes(void) {
 /// Only what cannot shut this computer down: a request with contradictory
 /// flags, and one to a computer that is not there.
 static void shutdowns(void) {
-    check("shutdown.arguments", returned(InitiateShutdownW((WCHAR *)L"\\\\minwine-p09-none", NULL, 5, SHUTDOWN_GRACE_OVERRIDE, 0), ERROR_BAD_ARGUMENTS) &&
-                                    returned(InitiateShutdownA((char *)"\\\\minwine-p09-none", NULL, 5, SHUTDOWN_GRACE_OVERRIDE, 0), ERROR_BAD_ARGUMENTS));
-    DWORD r = InitiateShutdownW((WCHAR *)L"\\\\minwine-p09-none", NULL, 0, SHUTDOWN_NOREBOOT, 0);
-    check("shutdown.elsewhere", r != 0);
-    observe("shutdown-elsewhere", r);
-    SetLastError(0);
-    check("abort", !AbortSystemShutdownW(NULL));
-    observe("abort", GetLastError());
-    SetLastError(0);
-    check("abort.a", !AbortSystemShutdownA(NULL));
+    // The other computer is asked first, and it is not there (native run
+    // 52106714478, D1417).
+    check("shutdown.arguments", returned(InitiateShutdownW((WCHAR *)L"\\\\minwine-p09-none", NULL, 5, SHUTDOWN_GRACE_OVERRIDE, 0), RPC_S_SERVER_UNAVAILABLE) &&
+                                    returned(InitiateShutdownA((char *)"\\\\minwine-p09-none", NULL, 5, SHUTDOWN_GRACE_OVERRIDE, 0), RPC_S_SERVER_UNAVAILABLE));
+    check("shutdown.elsewhere", returned(InitiateShutdownW((WCHAR *)L"\\\\minwine-p09-none", NULL, 0, SHUTDOWN_NOREBOOT, 0), RPC_S_SERVER_UNAVAILABLE));
+    // The privilege comes before the question whether a shutdown is pending.
+    check("abort", FAILS(AbortSystemShutdownW(NULL), ERROR_ACCESS_DENIED));
+    check("abort.a", FAILS(AbortSystemShutdownA(NULL), ERROR_ACCESS_DENIED));
 }
 
 static void files(void) {
@@ -127,13 +126,12 @@ static void files(void) {
     check("decrypt.no-file", FAILS(DecryptFileW(L"C:\\p09-no-such-file", 0), ERROR_FILE_NOT_FOUND));
     SetFileAttributesW(w, FILE_ATTRIBUTE_READONLY);
     check("encrypt.read-only", FAILS(EncryptFileW(w), ERROR_FILE_READ_ONLY));
-    SetLastError(0);
-    observe("decrypt-read-only", DecryptFileW(w, 0) ? 0 : GetLastError());
+    // A file that is not encrypted needs no change (native run 52106714478).
+    check("decrypt.read-only", DecryptFileW(w, 0));
     status = 99;
     FileEncryptionStatusW(w, &status);
     observe("status-read-only", status);
-    SetLastError(0);
-    observe("decrypt-reserved", DecryptFileW(w, 1) ? 0 : GetLastError());
+    check("decrypt.reserved", DecryptFileW(w, 1));
     SetFileAttributesW(w, FILE_ATTRIBUTE_NORMAL);
     DeleteFileW(w);
 }

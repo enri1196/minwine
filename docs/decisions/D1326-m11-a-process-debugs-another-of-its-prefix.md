@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** D1411
+- **Amended by:** D1411, D1417
 - **Superseded by:** —
 
 Package P18 of the base API plan: the Windows debugging API works between the

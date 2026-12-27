@@ -657,9 +657,12 @@ fn link_at(b: &mut NtLayer, path: &str, ci: bool) -> Result<Option<Arc<BaseObjec
 
 /// `NtSetInformationSymbolicLink`: both classes (phnt's
 /// `SymbolicLinkGlobalInformation` 1 and `SymbolicLinkAccessMask` 2) need
-/// `SeTcbPrivilege` (inferred).
+/// `SeTcbPrivilege` (inferred), and the handle `SYMBOLIC_LINK_SET`:
+/// `SYMBOLIC_LINK_QUERY` alone was refused (run 52106714478, D1417).
 pub(super) fn set_link(b: &NtLayer, link: Handle, class: u32, length: u32) -> Result<NtReply, NtStatus> {
-    link_of(b, link, 0)?;
+    /// `SYMBOLIC_LINK_SET`.
+    const SET: u32 = 2;
+    link_of(b, link, SET)?;
     Err(match (class, length) {
         (1 | 2, 4) => NtStatus::PRIVILEGE_NOT_HELD,
         (1 | 2, _) => NtStatus::INFO_LENGTH_MISMATCH,

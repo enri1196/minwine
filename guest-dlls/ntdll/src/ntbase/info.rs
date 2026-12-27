@@ -11,9 +11,6 @@ use super::{code, put};
 use crate::ptr::{addr_of, this_teb};
 use crate::stubs::call;
 
-/// `NtFlushBuffersFileEx`'s flags: file data only, no synchronisation, file
-/// data synchronised only, and the flush of a volume without its metadata.
-const FLUSH_FLAGS: u32 = 0xF;
 /// The one locale (D107).
 const EN_US: u32 = 0x0409;
 /// 15 October 1582, where a version 1 UUID counts from, to 1601.
@@ -151,8 +148,9 @@ fn allocate_uuids(time: u64, range: u64, sequence: u64, seed: u64) -> Result<(),
 /// list.
 fn set_system(class: u32) -> NtStatus {
     match class {
-        21
-        | 24
+        // SystemFileCacheInformation (run 52106714478, D1417).
+        21 => NtStatus::ACCESS_DENIED,
+        24
         | 26..=28
         | 34
         | 37..=41
@@ -188,10 +186,10 @@ fn set_system(class: u32) -> NtStatus {
 super::calls! {
     /// `NTSTATUS NtFlushBuffersFileEx(HANDLE FileHandle, ULONG Flags, PVOID
     /// Parameters, ULONG ParametersSize, PIO_STATUS_BLOCK IoStatusBlock)`. The
-    /// flags ask for less than a whole flush, which is what is done.
-    fn NtFlushBuffersFileEx raw_NtFlushBuffersFileEx(file: SPtr, flags: u32, list: Ptr, size: u32, iosb: Ptr) {
-        // An unknown flag: inferred.
-        if list != 0 || size != 0 || flags & !FLUSH_FLAGS != 0 {
+    /// flags ask for less than a whole flush, which is what is done; one there
+    /// is not is no error (run 52106714478, D1417).
+    fn NtFlushBuffersFileEx raw_NtFlushBuffersFileEx(file: SPtr, _flags: u32, list: Ptr, size: u32, iosb: Ptr) {
+        if list != 0 || size != 0 {
             return NtStatus::INVALID_PARAMETER.0;
         }
         call(Sysno::NtFlushBuffersFile, &[wide_s(file), wide(iosb)])

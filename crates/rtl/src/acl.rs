@@ -297,6 +297,16 @@ pub const fn is_object(ty: u8) -> bool {
     matches!(ty, 0x05..=0x08 | 0x0B | 0x0C | AUDIT_CALLBACK_OBJECT | ALARM_CALLBACK_OBJECT)
 }
 
+/// The type of the entry that says what one of the object type `ty` does,
+/// without its GUIDs.
+pub const fn plain_type(ty: u8) -> u8 {
+    match ty {
+        0x05..=0x08 => ty - 5,
+        0x0B | 0x0C | AUDIT_CALLBACK_OBJECT | ALARM_CALLBACK_OBJECT => ty - 2,
+        _ => ty,
+    }
+}
+
 /// Where the SID of the entry `ace` (its bytes, header included) starts;
 /// `None` for a type `winnt.h` does not define or an entry too short to
 /// say. A compound entry's first SID is the server's.

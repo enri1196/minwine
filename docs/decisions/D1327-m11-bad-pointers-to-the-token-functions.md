@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** D1326
+- **Amended by:** D1326, D1417
 - **Superseded by:** —
 
 What a review of package P05 found after it was merged. Decided by the agent

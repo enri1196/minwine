@@ -8,8 +8,10 @@
 // appendix A.2 (an RSA signature). Key containers are made, reopened and
 // deleted. `native` has the rules and values of Windows run 51923981536
 // (docs/m11-evidence/base-api-waves/r1/probes/m11_waves_token_probe-stdout.txt,
-// sections `providers` and `provider-keys`). "observe" lines are inferred
-// rules for a native run.
+// sections `providers` and `provider-keys`). The errors are those of native
+// run 52106714478 (D1417), which also ran the rest of this program; what that
+// run could not say, as the program was changed after it, is named where it
+// is. "observe" lines are inferred rules.
 #include "m11_b_p09.h"
 #include <wincrypt.h>
 #include "m11_b_p09_rsa.h"
@@ -85,13 +87,17 @@ static void ciphers(HCRYPTPROV p) {
     m = 16;
     check("aes-last-size", CryptEncrypt(k, 0, TRUE, 0, NULL, &m, 0) && m == 32);
     m = 16;
-    check("aes-short", FAILS(CryptEncrypt(k, 0, TRUE, 0, b + 16, &m, 16), ERROR_MORE_DATA) && m == 32);
-    m = 16;
     check("aes-last", CryptEncrypt(k, 0, TRUE, 0, b + 16, &m, 64) && m == 32);
     check("aes-cbc", is_hex(b, n, "7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b2"));
     m = 48;
     check("aes-back", CryptDecrypt(k, 0, TRUE, 0, b, &m) && m == 32 &&
                           is_hex(b, 32, "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51"));
+    // On a key of its own: in run 52106714478 the refused call came between
+    // the two blocks above, and what they gave was no longer the vector.
+    HCRYPTKEY other = plain_key(p, CALG_AES_128, "2b7e151628aed2a6abf7158809cf4f3c", 0);
+    m = 16;
+    check("aes-short", FAILS(CryptEncrypt(other, 0, TRUE, 0, b + 48, &m, 16), ERROR_MORE_DATA) && m == 32);
+    CryptDestroyKey(other);
     m = 15;
     check("aes-odd", FAILS(CryptEncrypt(k, 0, FALSE, 0, b, &m, sizeof b), NTE_BAD_DATA));
     m = 15;
@@ -109,17 +115,16 @@ static void ciphers(HCRYPTPROV p) {
     check("param-unknown", FAILS(CryptGetKeyParam(k, 999, (BYTE *)&v, &n, 0), NTE_BAD_TYPE));
     check("param-flags", FAILS(CryptGetKeyParam(k, KP_MODE, (BYTE *)&v, &n, 1), NTE_BAD_FLAGS));
     v = CRYPT_MODE_OFB;
-    check("mode-ofb", !CryptSetKeyParam(k, KP_MODE, (BYTE *)&v, 0));
-    observe("mode-ofb-error", GetLastError());
+    check("mode-ofb", FAILS(CryptSetKeyParam(k, KP_MODE, (BYTE *)&v, 0), ERROR_INTERNAL_ERROR));
     n = 0;
     check("export-size", CryptExportKey(k, 0, PLAINTEXTKEYBLOB, 0, NULL, &n) && n == 28);
     n = sizeof b;
     check("export", CryptExportKey(k, 0, PLAINTEXTKEYBLOB, 0, b, &n) &&
                         is_hex(b, n, "080200000e660000100000002b7e151628aed2a6abf7158809cf4f3c"));
-    check("export-wrong-kind", FAILS(CryptExportKey(k, 0, PUBLICKEYBLOB, 0, b, &n), NTE_BAD_TYPE));
+    check("export-wrong-kind", FAILS(CryptExportKey(k, 0, PUBLICKEYBLOB, 0, b, &n), NTE_BAD_KEY));
     check("export-simple-needs-key", FAILS(CryptExportKey(k, 0, SIMPLEBLOB, 0, b, &n), NTE_NO_KEY));
     CryptDestroyKey(k);
-    check("destroyed", FAILS(CryptDestroyKey(k), NTE_BAD_KEY));
+    check("destroyed", FAILS(CryptDestroyKey(k), ERROR_INVALID_PARAMETER));
 
     k = plain_key(p, CALG_DES, "0123456789abcdef", 0);
     v = CRYPT_MODE_ECB;
@@ -159,7 +164,8 @@ static void ciphers(HCRYPTPROV p) {
     CryptDestroyKey(k);
 }
 
-/// Lengths near 2^32, whose rounding up must not wrap.
+/// Lengths near 2^32, which cannot be rounded up: the call that only asks for
+/// the size succeeds, the other writes nothing.
 static void lengths(HCRYPTPROV p) {
     static const struct {
         ALG_ID alg;
@@ -170,10 +176,12 @@ static void lengths(HCRYPTPROV p) {
         HCRYPTKEY k = plain_key(p, of[i].alg, of[i].key, 0);
         for (DWORD n = 0xFFFFFFFF; n > 0xFFFFFFFD; n--) {
             DWORD m = n;
-            check("length-size", FAILS(CryptEncrypt(k, 0, TRUE, 0, NULL, &m, 0), NTE_BAD_LEN));
+            check("length-size", CryptEncrypt(k, 0, TRUE, 0, NULL, &m, 0));
+            if (n == 0xFFFFFFFF)
+                observe("length-size-value", m);
             m = n;
             memset(b, 0x55, sizeof b);
-            check("length", FAILS(CryptEncrypt(k, 0, TRUE, 0, b, &m, 16), NTE_BAD_LEN));
+            check("length", FAILS(CryptEncrypt(k, 0, TRUE, 0, b, &m, 16), ERROR_INTERNAL_ERROR));
             check("length-untouched", b[0] == 0x55 && !memcmp(b, b + 1, sizeof b - 1));
         }
         CryptDestroyKey(k);
@@ -374,8 +382,7 @@ static void hashes(HCRYPTPROV p) {
         CryptDestroyHash(h);
         // Its hash is not chosen yet.
         CryptCreateHash(p, CALG_HMAC, k, 0, &h);
-        check("hmac-early", !CryptHashData(h, b, 1, 0));
-        observe("hmac-early-error", GetLastError());
+        check("hmac-early", FAILS(CryptHashData(h, b, 1, 0), NTE_BAD_ALGID));
         CryptDestroyHash(h);
         CryptDestroyKey(k);
     }
@@ -411,7 +418,15 @@ static void hashes(HCRYPTPROV p) {
         CryptGetHashParam(x, HP_HASHVAL, want + 20 * i, &n, 0);
         CryptDestroyHash(x);
     }
-    check("derive-3des-value", !memcmp(key, want, 24));
+    // All but the parity bits, which a DES key has (FIPS 46-3): in run
+    // 52106714478 the key was not these bytes as they are.
+    int value = 1, odd = 1;
+    for (int i = 0; i < 24; i++) {
+        value &= (key[i] & 0xFE) == (want[i] & 0xFE);
+        odd &= __builtin_popcount(key[i]) & 1;
+    }
+    check("derive-3des-value", value);
+    observe("derive-3des-odd-parity", odd);
     check("derive-bad-length", FAILS(CryptDeriveKey(p, CALG_RC4, h, 200 << 16, &k), NTE_BAD_FLAGS));
     check("derive-bad-alg", FAILS(CryptDeriveKey(p, CALG_SHA1, h, 0, &k), NTE_BAD_ALGID));
     CryptDestroyKey(k);
@@ -445,12 +460,18 @@ static void signatures(HCRYPTPROV p) {
     check("export-public", CryptExportKey(k, 0, PUBLICKEYBLOB, 0, b, &m) && m == 276 && b[0] == PUBLICKEYBLOB &&
                                !memcmp(b + 8, "RSA1", 4) && !memcmp(b + 12, blob + 12, 264));
     check("import-public", CryptImportKey(p, b, m, 0, 0, &pub));
-    check("import-short", FAILS(CryptImportKey(p, b, m - 1, 0, 0, &pub), NTE_BAD_DATA));
+    check("import-short", FAILS(CryptImportKey(p, b, m - 1, 0, 0, &pub), NTE_BAD_LEN));
     b[1] = 9;
     check("import-version", FAILS(CryptImportKey(p, b, m, 0, 0, &pub), NTE_BAD_VER));
-    blob[30] ^= 1;
+    // In a context of its own: in run 52106714478 the refused key took the
+    // place of the good one, and nothing below worked with it any more. What
+    // needs the private key is not confirmed for that reason.
+    HCRYPTPROV apart = 0;
     HCRYPTKEY none;
-    check("import-damaged", FAILS(CryptImportKey(p, blob, n, 0, 0, &none), NTE_BAD_DATA));
+    CryptAcquireContextA(&apart, NULL, MS_ENH_RSA_AES_PROV_A, PROV_RSA_AES, CRYPT_VERIFYCONTEXT);
+    blob[30] ^= 1;
+    check("import-damaged", FAILS(CryptImportKey(apart, blob, n, 0, 0, &none), ERROR_INVALID_PARAMETER));
+    CryptReleaseContext(apart, 0);
 
     CryptCreateHash(p, CALG_SHA_256, 0, 0, &h);
     CryptHashData(h, (const BYTE *)RFC7515_INPUT, sizeof RFC7515_INPUT - 1, 0);
@@ -460,7 +481,7 @@ static void signatures(HCRYPTPROV p) {
     check("sign-short", FAILS(CryptSignHashA(h, AT_KEYEXCHANGE, NULL, 0, sig, &m), ERROR_MORE_DATA) && m == 256);
     m = sizeof sig;
     check("sign", CryptSignHashW(h, AT_KEYEXCHANGE, NULL, 0, sig, &m) && is_hex(sig, m, RFC7515_SIGNATURE));
-    check("sign-other-spec", FAILS(CryptSignHashW(h, AT_SIGNATURE, NULL, 0, sig, &m), NTE_NO_KEY));
+    check("sign-other-spec", FAILS(CryptSignHashW(h, AT_SIGNATURE, NULL, 0, sig, &m), NTE_BAD_KEYSET));
     check("verify", CryptVerifySignatureA(h, sig, 256, pub, NULL, 0));
     check("verify-no-oid", FAILS(CryptVerifySignatureW(h, sig, 256, pub, NULL, CRYPT_NOHASHOID), NTE_BAD_SIGNATURE));
     sig[7] ^= 1;
@@ -543,13 +564,13 @@ static void containers(void) {
         seen |= !strcmp((char *)b, NAME);
     check("container-listed", seen && GetLastError() == ERROR_NO_MORE_ITEMS);
     check("add-ref", CryptContextAddRef(p, NULL, 0) && CryptReleaseContext(p, 0) && CryptGenRandom(p, 4, b));
-    check("user-protected", FAILS(CryptGenKey(p, CALG_RC4, CRYPT_USER_PROTECTED, &k), NTE_SILENT_CONTEXT));
+    // Nobody is asked for a session key.
+    check("user-protected", CryptGenKey(p, CALG_RC4, CRYPT_USER_PROTECTED, &k));
     HCRYPTKEY dead = 0;
     CryptGenKey(p, CALG_RC4, 0, &dead);
     CryptReleaseContext(p, 0);
     n = 4;
-    check("key-after-release", !CryptGetKeyParam(dead, KP_KEYLEN, (BYTE *)&v, &n, 0));
-    observe("key-after-release-error", GetLastError());
+    check("key-after-release", FAILS(CryptGetKeyParam(dead, KP_KEYLEN, (BYTE *)&v, &n, 0), ERROR_INVALID_PARAMETER));
     CryptDestroyKey(dead);
     check("delete", CryptAcquireContextA(&p, NAME, NULL, PROV_RSA_AES, CRYPT_DELETEKEYSET));
     check("deleted", FAILS(CryptAcquireContextA(&p, NAME, NULL, PROV_RSA_AES, 0), NTE_BAD_KEYSET));
@@ -571,17 +592,26 @@ static void providers(void) {
                          !strcmp(a, MS_STRONG_PROV_A));
     n = 3;
     check("default-short", FAILS(CryptGetDefaultProviderA(PROV_RSA_FULL, NULL, CRYPT_MACHINE_DEFAULT, a, &n), ERROR_MORE_DATA));
-    check("default-flags", FAILS(CryptGetDefaultProviderA(PROV_RSA_FULL, NULL, 0, a, &n), NTE_BAD_FLAGS));
-    // The user's default, set, used by a context without a provider, and
-    // deleted.
-    check("set-default", CryptSetProviderExA(MS_DEF_PROV_A, PROV_RSA_FULL, NULL, CRYPT_USER_DEFAULT));
-    n = sizeof w;
-    check("user-default", CryptGetDefaultProviderW(PROV_RSA_FULL, NULL, CRYPT_USER_DEFAULT, w, &n) &&
-                              !wcscmp(w, MS_DEF_PROV_W));
-    HCRYPTPROV p = 0;
     n = sizeof a;
-    check("user-default-used", CryptAcquireContextA(&p, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT) &&
-                                   CryptGetProvParam(p, PP_NAME, (BYTE *)a, &n, 0) && !strcmp(a, MS_DEF_PROV_A));
+    check("default-flags", CryptGetDefaultProviderA(PROV_RSA_FULL, NULL, 0, a, &n) && !strcmp(a, MS_STRONG_PROV_A));
+    // The user's default, set, used by a context without a provider, and
+    // deleted. Run 52106714478 could not set one (the program did not print
+    // the error), so all of it holds only where it can be set.
+    BOOL set = CryptSetProviderExA(MS_DEF_PROV_A, PROV_RSA_FULL, NULL, CRYPT_USER_DEFAULT);
+    observe("set-default-error", set ? 0 : GetLastError());
+    HCRYPTPROV p = 0;
+    if (set) {
+        n = sizeof w;
+        check("user-default", CryptGetDefaultProviderW(PROV_RSA_FULL, NULL, CRYPT_USER_DEFAULT, w, &n) &&
+                                  !wcscmp(w, MS_DEF_PROV_W));
+        n = sizeof a;
+        check("user-default-used", CryptAcquireContextA(&p, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT) &&
+                                       CryptGetProvParam(p, PP_NAME, (BYTE *)a, &n, 0) && !strcmp(a, MS_DEF_PROV_A));
+        CryptReleaseContext(p, 0);
+        check("set-default-a", CryptSetProviderA(MS_DEF_PROV_A, PROV_RSA_FULL));
+        check("set-default-w", CryptSetProviderW(MS_DEF_PROV_W, PROV_RSA_FULL));
+    }
+    check("acquire-base", CryptAcquireContextA(&p, NULL, MS_DEF_PROV_A, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT));
     HCRYPTKEY k = 0;
     check("base-no-3des", FAILS(CryptGenKey(p, CALG_3DES, 0, &k), NTE_BAD_ALGID));
     DWORD v = 0;
@@ -593,12 +623,12 @@ static void providers(void) {
     check("algs-ex", CryptGetProvParam(p, PP_ENUMALGS_EX, (BYTE *)&x, &n, CRYPT_FIRST) && n == sizeof x &&
                          x.aiAlgid == CALG_RC2 && x.dwMinLen == 40 && x.dwMaxLen == 56);
     CryptReleaseContext(p, 0);
-    check("set-default-a", CryptSetProviderA(MS_DEF_PROV_A, PROV_RSA_FULL));
-    check("set-default-w", CryptSetProviderW(MS_DEF_PROV_W, PROV_RSA_FULL));
     HCRYPTPROV by_w = 0;
-    check("acquire-w", CryptAcquireContextW(&by_w, NULL, MS_ENHANCED_PROV_W, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT));
+    SetLastError(0xDEAD);
+    check("acquire-w", CryptAcquireContextW(&by_w, NULL, MS_ENHANCED_PROV_W, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT) && GetLastError() == 0);
     check("release-w", CryptReleaseContext(by_w, 0));
-    check("delete-default", CryptSetProviderExW(NULL, PROV_RSA_FULL, NULL, CRYPT_USER_DEFAULT | CRYPT_DELETE_DEFAULT));
+    if (set)
+        check("delete-default", CryptSetProviderExW(NULL, PROV_RSA_FULL, NULL, CRYPT_USER_DEFAULT | CRYPT_DELETE_DEFAULT));
     HWND window = NULL;
     check("client-window", CryptSetProvParam(0, PP_CLIENT_HWND, (BYTE *)&window, 0));
 }

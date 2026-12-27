@@ -3,8 +3,8 @@
 //
 // M11, D1273, self-checking (D49, oracle = no): ntdll's functions on tokens
 // and privileges, by Learn's and phnt's contracts and what Windows gave
-// (run 51923981536, D1401). "observe" lines are inferred rules, or what
-// depends on the user, for a native run.
+// (runs 51923981536, D1401, and 52106714478, D1417). "observe" lines are
+// what depends on the user, or what those runs left open.
 #include "m11_b_p02.h"
 
 #define IS(call, want) ((call) == (want))
@@ -25,7 +25,7 @@ static int enabled(HANDLE token, DWORD privilege) {
 }
 
 /// Enabling `privilege` with room for the count of its previous state alone:
-/// that of a disabled one does not fit, and nothing changes.
+/// there must be room for one, and nothing changes.
 static ST with_little_room(HANDLE token, DWORD privilege, DWORD *need) {
     TOKEN_PRIVILEGES new = {1, {{{privilege, 0}, SE_PRIVILEGE_ENABLED}}};
     DWORD none = 9;
@@ -85,27 +85,26 @@ int main(void) {
     void *state = NULL;
     check("acquire", IS(RtlAcquirePrivilege(two, 2, 2, &state), OK) && state);
     RtlAdjustPrivilege(SHUTDOWN, TRUE, FALSE, &was);
-    observe("acquired-on-process", was);
+    check("acquired-on-process", was == 1);
     RtlReleasePrivilege(state);
     RtlAdjustPrivilege(SHUTDOWN, FALSE, FALSE, &was);
     check("released", was == 0);
-    // Windows answers something else than STATUS_PRIVILEGE_NOT_HELD, and leaves
-    // the one that is held on.
+    // One of two that is not held is left out.
     state = NULL;
-    observe("acquire-not-held", (DWORD)RtlAcquirePrivilege(unheld, 2, 2, &state));
-    observe("acquire-not-held-state", state != NULL);
+    check("acquire-not-held", IS(RtlAcquirePrivilege(unheld, 2, 2, &state), OK) && state);
     RtlAdjustPrivilege(SHUTDOWN, FALSE, FALSE, &was);
-    observe("acquire-not-held-left-on", was);
+    check("acquire-not-held-on", was == 1);
+    RtlReleasePrivilege(state);
     HANDLE own = NULL;
     OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES, &own);
     DWORD need = 0;
     check("ask-disabled", IS(with_little_room(own, SHUTDOWN, &need), E_SMALL) && enabled(own, SHUTDOWN) == 0);
-    observe("ask-disabled-needs", need);
+    check("ask-disabled-needs", need == 16);
+    // Though it is on already.
     need = 0;
-    observe("ask-enabled", (DWORD)with_little_room(own, NOTIFY, &need));
-    observe("ask-enabled-needs", need);
+    check("ask-enabled", IS(with_little_room(own, NOTIFY, &need), E_SMALL) && need == 16);
 
-    // Two holders: the privilege goes off with the last one, whichever.
+    // Two holders: the privilege goes off with the one that turned it on.
     for (int first = 0; first < 2; first++) {
         ULONG again[2] = {SHUTDOWN, SHUTDOWN};
         void *states[2];
@@ -115,7 +114,7 @@ int main(void) {
         states[1] = there.state;
         check("overlap", st == OK && there.st == OK && enabled(own, SHUTDOWN) == 1);
         RtlReleasePrivilege(states[first]);
-        check("overlap-one-released", enabled(own, SHUTDOWN) == 1);
+        check("overlap-one-released", enabled(own, SHUTDOWN) == first);
         RtlReleasePrivilege(states[!first]);
         check("overlap-both-released", enabled(own, SHUTDOWN) == 0);
     }

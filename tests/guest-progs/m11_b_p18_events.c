@@ -6,8 +6,8 @@
 // and the second chance, strings, threads and DLLs, and the debuggee standing
 // still while one is pending. What the events hold is Learn's (Debugging
 // Events, DEBUG_EVENT and its members); the order of the first ones and the
-// first breakpoint before any DllMain are inferred from published
-// descriptions.
+// first breakpoint are those of native run 52106714478 (D1417), where the
+// loader's own threads come before the breakpoint too.
 #include "m11_b_p18.h"
 
 static volatile LONG handled_;
@@ -73,16 +73,26 @@ static void creation(void) {
     check("continue-once", !go_on(&e, DBG_CONTINUE) && GetLastError() == ERROR_INVALID_PARAMETER);
 
     int dlls = 0, good = 0;
-    while (next(&e) && e.dwDebugEventCode == LOAD_DLL_DEBUG_EVENT) {
+    while (next(&e) && (e.dwDebugEventCode == LOAD_DLL_DEBUG_EVENT || e.dwDebugEventCode == CREATE_THREAD_DEBUG_EVENT)) {
+        if (e.dwDebugEventCode == CREATE_THREAD_DEBUG_EVENT) {
+            go_on(&e, DBG_CONTINUE);
+            continue;
+        }
         LOAD_DLL_DEBUG_INFO *d = &e.u.LoadDll;
         void *name = NULL;
         WCHAR text[MAX_PATH] = {0};
         magic = 0;
         BOOL ok = ReadProcessMemory(child_.hProcess, d->lpBaseOfDll, &magic, 2, NULL) && magic == IMAGE_DOS_SIGNATURE;
-        ok = ok && d->fUnicode && ReadProcessMemory(child_.hProcess, d->lpImageName, &name, sizeof name, NULL);
-        ok = ok && (ReadProcessMemory(child_.hProcess, name, text, sizeof text - 2, NULL) || text[0]);
-        ok = ok && GetFileType(d->hFile) == FILE_TYPE_DISK;
-        if (dlls++ == 0) check("ntdll-first", ok && wcsstr(_wcslwr(text), L"ntdll.dll") != NULL);
+        ok = ok && d->fUnicode && GetFileType(d->hFile) == FILE_TYPE_DISK;
+        // Learn: there may be no name. The 32-bit ntdll of the run had none.
+        if (sizeof name == 8 || dlls) {
+            ok = ok && ReadProcessMemory(child_.hProcess, d->lpImageName, &name, sizeof name, NULL);
+            ok = ok && (ReadProcessMemory(child_.hProcess, name, text, sizeof text - 2, NULL) || text[0]);
+        }
+        if (dlls++ == 0) {
+            GetFinalPathNameByHandleW(d->hFile, text, MAX_PATH, 0);
+            check("ntdll-first", ok && wcsstr(_wcslwr(text), L"ntdll.dll") != NULL);
+        }
         good += ok;
         CloseHandle(d->hFile);
         go_on(&e, DBG_CONTINUE);
@@ -112,7 +122,7 @@ static void strings(void) {
     if (!WaitForDebugEventEx(&e, WAIT_MS)) return;
     is("wide-event", e.dwDebugEventCode, OUTPUT_DEBUG_STRING_EVENT);
     is("wide-form", e.u.DebugString.fUnicode, 1);
-    is("wide-length", e.u.DebugString.nDebugStringLength, 10);
+    is("wide-length", e.u.DebugString.nDebugStringLength, 20); // in bytes, in that run
     WCHAR wide[16] = {0};
     ReadProcessMemory(child_.hProcess, e.u.DebugString.lpDebugStringData, wide, sizeof L"wide text", NULL);
     check("wide-text", !wcscmp(wide, L"wide text"));

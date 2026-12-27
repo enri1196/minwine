@@ -163,15 +163,6 @@ pub fn valid_stop_reason(reason: u32) -> bool {
     matches!(reason >> 28, 1 | 2 | 4) && reason & 0x0F00_0000 == 0 && reason & 0xFF_0000 != 0 && reason & 0xFFFF != 0
 }
 
-/// Is `s` a `SERVICE_STATUS` a service may report (`SetServiceStatus`:
-/// `ERROR_INVALID_DATA`)? The type may name a shared process or be
-/// interactive; the state is one of the seven; the controls accepted are the
-/// defined ones.
-pub fn valid_status(ty: u32, state: u32, accepted: u32) -> bool {
-    let kind = ty & !INTERACTIVE;
-    kind != 0 && kind & !(TYPE_ALL & !INTERACTIVE) == 0 && (1..=7).contains(&state) && accepted & !0x0F7F == 0
-}
-
 /// The tag a service gets in its group: one more than the largest there
 /// (Learn asks for one unique in the group).
 pub fn next_tag(tags: impl Iterator<Item = u32>) -> u32 {
@@ -281,13 +272,6 @@ mod tests {
         for c in [0, 5, 11, 127, 256] {
             assert_eq!(control_access(c), Err(ERROR_INVALID_PARAMETER));
         }
-    }
-
-    #[test]
-    fn statuses() {
-        assert!(valid_status(0x10, 4, 1) && valid_status(0x120, 1, 0) && valid_status(0x210, 4, 1));
-        assert!(!valid_status(0, 4, 1) && !valid_status(0x10, 0, 0) && !valid_status(0x10, 8, 0));
-        assert!(!valid_status(0x1000, 4, 0) && !valid_status(0x10, 4, 0x8000_0000));
     }
 
     #[test]

@@ -389,6 +389,14 @@ pub extern "system" fn IsTokenUntrusted(token: SPtr) -> u32 {
     if token == 0 {
         return bool_of(NtStatus::INVALID_HANDLE.0);
     }
+    // One that cannot be copied is not trusted, whatever it is (run
+    // 52106714478, D1417: a token open for TOKEN_QUERY only).
+    const IDENTIFICATION: u32 = 1;
+    match crate::tokens::to_impersonate(token, IDENTIFICATION) {
+        Ok(copy) => crate::base::close(copy),
+        Err(s) if s == NtStatus::ACCESS_DENIED.0 => return 1,
+        Err(s) => return bool_of(s),
+    }
     let mut sandboxed = 0u8;
     let s = imports::RtlCheckSandboxedToken(wide_s(token), ptr::addr_of(&mut sandboxed));
     if !NtStatus(s).is_success() {

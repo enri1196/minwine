@@ -43,6 +43,7 @@ pub const NTE_BAD_KEYSET_PARAM: u32 = 0x8009_001F;
 pub const ERROR_INVALID_PARAMETER: u32 = 87;
 pub const ERROR_NOT_SUPPORTED: u32 = 50;
 pub const ERROR_MORE_DATA: u32 = 234;
+pub const ERROR_INTERNAL_ERROR: u32 = 1359;
 pub const NTE_BAD_HASH: u32 = 0x8009_0002;
 pub const NTE_BAD_KEY: u32 = 0x8009_0003;
 pub const NTE_BAD_ALGID: u32 = 0x8009_0008;
@@ -756,7 +757,9 @@ impl Hashes {
         }
         match hash.value {
             Value::Running(_) | Value::Hmac(..) => Ok(()),
-            Value::Done(_) | Value::Keyed(_) => Err(NTE_BAD_HASH_STATE),
+            Value::Done(_) => Err(NTE_BAD_HASH_STATE),
+            // An HMAC without its hash (native run 52106714478, D1417).
+            Value::Keyed(_) => Err(NTE_BAD_ALGID),
         }
     }
 
@@ -768,7 +771,8 @@ impl Hashes {
                 r.update(data);
                 Ok(())
             }
-            Value::Done(_) | Value::Keyed(_) => Err(NTE_BAD_HASH_STATE),
+            Value::Done(_) => Err(NTE_BAD_HASH_STATE),
+            Value::Keyed(_) => Err(NTE_BAD_ALGID),
         }
     }
 
@@ -1134,7 +1138,7 @@ mod tests {
         ];
         for (alg, key, data, want) in cases {
             let h = t.create(p, c.kind(p), CALG_HMAC, 77, true, 0).unwrap();
-            assert_eq!(t.check_data(h, 0), Err(NTE_BAD_HASH_STATE));
+            assert_eq!(t.check_data(h, 0), Err(NTE_BAD_ALGID));
             assert_eq!(t.param(h, HP_HASHVAL, 0), Err(NTE_BAD_HASH_STATE));
             assert_eq!(t.hmac_key(h), Ok(77));
             assert_eq!(t.set_hmac(h, CALG_HMAC, &key, None, None), Err(NTE_BAD_ALGID));

@@ -21,14 +21,15 @@ use crate::store::{self, Units, fail};
 type R<T> = Result<T, u32>;
 
 const ERROR_SUCCESS: u32 = 0;
+const ERROR_FILE_NOT_FOUND: u32 = 2;
+const ERROR_PATH_NOT_FOUND: u32 = 3;
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_BAD_LENGTH: u32 = 24;
 const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_BAD_PATHNAME: u32 = 161;
-const ERROR_INVALID_FLAG_NUMBER: u32 = 186;
-const ERROR_INVALID_FLAGS: u32 = 1004;
+const ERROR_FILE_CORRUPT: u32 = 1392;
 const ERROR_NO_SYSTEM_RESOURCES: u32 = 1450;
 const ERROR_INVALID_TIME: u32 = 1901;
 const ERROR_WMI_GUID_NOT_FOUND: u32 = 4200;
@@ -127,10 +128,12 @@ pub extern "system" fn StartTraceA(id: Ptr, name: Ptr, props: Ptr) -> u32 {
 }
 
 /// `ControlTrace` and the functions it replaces: no session has a name, and
-/// no id is one's (Learn).
-fn control(name: Ptr, props: Ptr, ansi: bool) -> R<()> {
+/// no id is one's, `ERROR_INVALID_HANDLE` without a name (native run
+/// 52106714478, D1417).
+fn control(id: u64, name: Ptr, props: Ptr, ansi: bool) -> R<()> {
     let e = properties(props)?;
-    let name = session_name(name, ansi)?.ok_or(ERROR_INVALID_PARAMETER)?;
+    let unnamed = if id == 0 { ERROR_INVALID_PARAMETER } else { ERROR_INVALID_HANDLE };
+    let name = session_name(name, ansi)?.ok_or(unnamed)?;
     if e.guid == SYSTEM_TRACE && !kernel_logger(&name) {
         return Err(ERROR_INVALID_PARAMETER);
     }
@@ -141,85 +144,87 @@ fn control(name: Ptr, props: Ptr, ansi: bool) -> R<()> {
 /// PEVENT_TRACE_PROPERTIES Properties, ULONG ControlCode)`: a code that is
 /// none of `EVENT_TRACE_CONTROL_*` is `ERROR_INVALID_PARAMETER` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn ControlTraceW(_id: u64, name: Ptr, props: Ptr, control_code: u32) -> u32 {
-    control_trace(name, props, control_code, false)
+pub extern "system" fn ControlTraceW(id: u64, name: Ptr, props: Ptr, control_code: u32) -> u32 {
+    control_trace(id, name, props, control_code, false)
 }
 
 /// `ULONG ControlTraceA(CONTROLTRACE_ID TraceId, LPCSTR InstanceName,
 /// PEVENT_TRACE_PROPERTIES Properties, ULONG ControlCode)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ControlTraceA(_id: u64, name: Ptr, props: Ptr, control_code: u32) -> u32 {
-    control_trace(name, props, control_code, true)
+pub extern "system" fn ControlTraceA(id: u64, name: Ptr, props: Ptr, control_code: u32) -> u32 {
+    control_trace(id, name, props, control_code, true)
 }
 
-fn control_trace(name: Ptr, props: Ptr, control_code: u32, ansi: bool) -> u32 {
+fn control_trace(id: u64, name: Ptr, props: Ptr, control_code: u32, ansi: bool) -> u32 {
     /// `EVENT_TRACE_CONTROL_CONVERT_TO_REALTIME`.
     const LAST: u32 = 5;
-    if control_code > LAST { ERROR_INVALID_PARAMETER } else { code(control(name, props, ansi)) }
+    if control_code > LAST { ERROR_INVALID_PARAMETER } else { code(control(id, name, props, ansi)) }
 }
 
 /// `ULONG StopTraceW(CONTROLTRACE_ID TraceId, LPCWSTR InstanceName,
 /// PEVENT_TRACE_PROPERTIES Properties)`
 #[unsafe(no_mangle)]
-pub extern "system" fn StopTraceW(_id: u64, name: Ptr, props: Ptr) -> u32 {
-    code(control(name, props, false))
+pub extern "system" fn StopTraceW(id: u64, name: Ptr, props: Ptr) -> u32 {
+    code(control(id, name, props, false))
 }
 
 /// `ULONG StopTraceA(CONTROLTRACE_ID TraceId, LPCSTR InstanceName,
 /// PEVENT_TRACE_PROPERTIES Properties)`
 #[unsafe(no_mangle)]
-pub extern "system" fn StopTraceA(_id: u64, name: Ptr, props: Ptr) -> u32 {
-    code(control(name, props, true))
+pub extern "system" fn StopTraceA(id: u64, name: Ptr, props: Ptr) -> u32 {
+    code(control(id, name, props, true))
 }
 
 /// `ULONG QueryTraceW(CONTROLTRACE_ID TraceId, LPCWSTR InstanceName,
 /// PEVENT_TRACE_PROPERTIES Properties)`
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryTraceW(_id: u64, name: Ptr, props: Ptr) -> u32 {
-    code(control(name, props, false))
+pub extern "system" fn QueryTraceW(id: u64, name: Ptr, props: Ptr) -> u32 {
+    code(control(id, name, props, false))
 }
 
 /// `ULONG QueryTraceA(CONTROLTRACE_ID TraceId, LPCSTR InstanceName,
 /// PEVENT_TRACE_PROPERTIES Properties)`
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryTraceA(_id: u64, name: Ptr, props: Ptr) -> u32 {
-    code(control(name, props, true))
+pub extern "system" fn QueryTraceA(id: u64, name: Ptr, props: Ptr) -> u32 {
+    code(control(id, name, props, true))
 }
 
 /// `ULONG UpdateTraceW(CONTROLTRACE_ID TraceId, LPCWSTR InstanceName,
 /// PEVENT_TRACE_PROPERTIES Properties)`
 #[unsafe(no_mangle)]
-pub extern "system" fn UpdateTraceW(_id: u64, name: Ptr, props: Ptr) -> u32 {
-    code(control(name, props, false))
+pub extern "system" fn UpdateTraceW(id: u64, name: Ptr, props: Ptr) -> u32 {
+    code(control(id, name, props, false))
 }
 
 /// `ULONG UpdateTraceA(CONTROLTRACE_ID TraceId, LPCSTR InstanceName,
 /// PEVENT_TRACE_PROPERTIES Properties)`
 #[unsafe(no_mangle)]
-pub extern "system" fn UpdateTraceA(_id: u64, name: Ptr, props: Ptr) -> u32 {
-    code(control(name, props, true))
+pub extern "system" fn UpdateTraceA(id: u64, name: Ptr, props: Ptr) -> u32 {
+    code(control(id, name, props, true))
 }
 
 /// `ULONG FlushTraceW(CONTROLTRACE_ID TraceId, LPCWSTR InstanceName,
 /// PEVENT_TRACE_PROPERTIES Properties)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FlushTraceW(_id: u64, name: Ptr, props: Ptr) -> u32 {
-    code(control(name, props, false))
+pub extern "system" fn FlushTraceW(id: u64, name: Ptr, props: Ptr) -> u32 {
+    code(control(id, name, props, false))
 }
 
 /// `ULONG FlushTraceA(CONTROLTRACE_ID TraceId, LPCSTR InstanceName,
 /// PEVENT_TRACE_PROPERTIES Properties)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FlushTraceA(_id: u64, name: Ptr, props: Ptr) -> u32 {
-    code(control(name, props, true))
+pub extern "system" fn FlushTraceA(id: u64, name: Ptr, props: Ptr) -> u32 {
+    code(control(id, name, props, true))
 }
 
 /// `ULONG QueryAllTracesW(PEVENT_TRACE_PROPERTIES *PropertyArray, ULONG
-/// PropertyArrayCount, PULONG LoggerCount)` (Learn): no session runs. The
-/// most sessions Learn lets a system have are 256.
+/// PropertyArrayCount, PULONG LoggerCount)` (Learn): no session runs, so an
+/// array without a place is long enough: Windows says `ERROR_MORE_DATA` there
+/// (native run 52106714478, D1417), as some session always runs. The most
+/// sessions Learn lets a system have are 256.
 #[unsafe(no_mangle)]
 pub extern "system" fn QueryAllTracesW(array: Ptr, count: u32, sessions: Ptr) -> u32 {
-    if array == 0 || sessions == 0 || !(1..=256).contains(&count) {
+    if array == 0 || sessions == 0 || count > 256 {
         return ERROR_INVALID_PARAMETER;
     }
     ptr::write_u32(wide(sessions), 0);
@@ -284,10 +289,11 @@ pub extern "system" fn EnableTraceEx2(
 /// `ULONG EnumerateTraceGuids(PTRACE_GUID_PROPERTIES *GuidPropertiesArray,
 /// ULONG PropertyArrayCount, PULONG GuidCount)`: the computer's providers are
 /// not known (`limit tracing-providers`), `ERROR_NOT_SUPPORTED`, which Learn
-/// does not list.
+/// does not list. An array without a place is no error of its own (native run
+/// 52106714478, D1417: `ERROR_MORE_DATA`).
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumerateTraceGuids(array: Ptr, count: u32, found: Ptr) -> u32 {
-    if array == 0 || count == 0 || found == 0 {
+pub extern "system" fn EnumerateTraceGuids(array: Ptr, _count: u32, found: Ptr) -> u32 {
+    if array == 0 || found == 0 {
         return ERROR_INVALID_PARAMETER;
     }
     refused(b"EnumerateTraceGuids", ERROR_NOT_SUPPORTED)
@@ -335,10 +341,11 @@ pub extern "system" fn EventAccessQuery(guid: Ptr, _descriptor: Ptr, size: Ptr) 
     refused(b"EventAccessQuery", ERROR_ACCESS_DENIED)
 }
 
-/// `ULONG EventAccessRemove(LPGUID Guid)`, likewise.
+/// `ULONG EventAccessRemove(LPGUID Guid)`: no provider has rights of its own to
+/// remove, `ERROR_FILE_NOT_FOUND` (native run 52106714478, D1417).
 #[unsafe(no_mangle)]
 pub extern "system" fn EventAccessRemove(guid: Ptr) -> u32 {
-    if guid == 0 { ERROR_INVALID_PARAMETER } else { refused(b"EventAccessRemove", ERROR_ACCESS_DENIED) }
+    if guid == 0 { ERROR_INVALID_PARAMETER } else { ERROR_FILE_NOT_FOUND }
 }
 
 // ---------------------------------------------------------------------------
@@ -369,7 +376,7 @@ fn open(logfile: Ptr, ansi: bool) -> R<u64> {
     }
     let mut file = store::text(wide(l.log_file_name), ansi, 32767, ERROR_BAD_PATHNAME)?
         .filter(|f| !f.is_empty())
-        .ok_or(ERROR_BAD_PATHNAME)?;
+        .ok_or(ERROR_PATH_NOT_FOUND)?;
     file.try_reserve(1).map_err(|_| store::NO_MEMORY)?;
     file.push(0);
     let h = k::CreateFileW(file.as_ptr() as u64, GENERIC_READ, SHARE_ALL, 0, OPEN_EXISTING, 0, 0);
@@ -378,7 +385,7 @@ fn open(logfile: Ptr, ansi: bool) -> R<u64> {
     }
     k::CloseHandle(h);
     guest_common::log::log(&[b"OpenTrace: minwine cannot read event trace files"]);
-    Err(ERROR_BAD_PATHNAME)
+    Err(ERROR_FILE_CORRUPT)
 }
 
 fn opened(r: R<u64>) -> u64 {
@@ -391,7 +398,9 @@ fn opened(r: R<u64>) -> u64 {
 /// `PROCESSTRACE_HANDLE OpenTraceW(PEVENT_TRACE_LOGFILEW Logfile)`: a
 /// session's name is taken without asking whether it runs, which
 /// `ProcessTrace` says (Learn has the error there). A log file that is there
-/// is `ERROR_BAD_PATHNAME`.
+/// is `ERROR_FILE_CORRUPT`, as Windows says of a file that holds no trace, and
+/// neither a name nor a file `ERROR_PATH_NOT_FOUND` (native run 52106714478,
+/// D1417).
 #[unsafe(no_mangle)]
 pub extern "system" fn OpenTraceW(logfile: Ptr) -> u64 {
     opened(open(logfile, false))
@@ -405,7 +414,8 @@ pub extern "system" fn OpenTraceA(logfile: Ptr) -> u64 {
 
 /// `ULONG ProcessTrace(PROCESSTRACE_HANDLE *HandleArray, ULONG HandleCount,
 /// LPFILETIME StartTime, LPFILETIME EndTime)` (Learn): the session of a
-/// handle is not running, `ERROR_WMI_INSTANCE_NOT_FOUND`.
+/// handle is not running, `ERROR_WMI_INSTANCE_NOT_FOUND`, which comes before
+/// Learn's one real-time session at a time (native run 52106714478, D1417).
 #[unsafe(no_mangle)]
 pub extern "system" fn ProcessTrace(handles: Ptr, count: u32, start: Ptr, end: Ptr) -> u32 {
     /// Learn: the most handles.
@@ -424,8 +434,7 @@ pub extern "system" fn ProcessTrace(handles: Ptr, count: u32, start: Ptr, end: P
     if time(start).zip(time(end)).is_some_and(|(s, e)| e < s) {
         return ERROR_INVALID_TIME;
     }
-    // More than one session at a time is not allowed.
-    if count > 1 { ERROR_INVALID_PARAMETER } else { ERROR_WMI_INSTANCE_NOT_FOUND }
+    ERROR_WMI_INSTANCE_NOT_FOUND
 }
 
 /// `ULONG CloseTrace(PROCESSTRACE_HANDLE TraceHandle)` (Learn).
@@ -511,45 +520,26 @@ pub extern "system" fn CreateTraceInstanceId(class: SPtr, info: Ptr) -> u32 {
     ERROR_SUCCESS
 }
 
-/// `WNODE_FLAG_TRACED_GUID`.
-const TRACED: u32 = 0x2_0000;
-
-/// An event's header: its size, and its flags, which have the same place in
-/// `EVENT_TRACE_HEADER` and `EVENT_INSTANCE_HEADER` but for `flags`.
-fn header(p: Ptr, size: u16, flags: usize) -> R<u32> {
-    if p == 0 || GuestPtr::<u16>::new(wide(p)).read() < size {
-        return Err(ERROR_INVALID_PARAMETER);
-    }
-    Ok(GuestPtr::<u32>::new(wide(p)).add(flags).read())
-}
-
 /// `ULONG TraceEvent(TRACELOGGER_HANDLE TraceHandle, PEVENT_TRACE_HEADER
-/// EventTrace)` (Learn): no handle is a session's.
+/// EventTrace)` (Learn): no handle is a session's, which Windows says before it
+/// looks at the header's size and flags, and of 0 too (native run 52106714478,
+/// D1417).
 #[unsafe(no_mangle)]
-pub extern "system" fn TraceEvent(session: u64, event: Ptr) -> u32 {
-    if session == 0 {
-        return ERROR_INVALID_PARAMETER;
-    }
-    // `EVENT_TRACE_HEADER` has 48 bytes, `Flags` the last four.
-    match header(event, 48, 11) {
-        Err(e) => e,
-        Ok(f) if f & TRACED == 0 => ERROR_INVALID_FLAG_NUMBER,
-        Ok(_) => ERROR_INVALID_HANDLE,
-    }
+pub extern "system" fn TraceEvent(_session: u64, event: Ptr) -> u32 {
+    if event == 0 { ERROR_INVALID_PARAMETER } else { ERROR_INVALID_HANDLE }
 }
 
 /// `ULONG TraceEventInstance(TRACELOGGER_HANDLE TraceHandle,
 /// PEVENT_INSTANCE_HEADER EventTrace, PEVENT_INSTANCE_INFO InstInfo,
-/// PEVENT_INSTANCE_INFO ParentInstInfo)` (Learn), likewise.
+/// PEVENT_INSTANCE_INFO ParentInstInfo)` (Learn), likewise, but the header's
+/// size comes before the handle (the same run).
 #[unsafe(no_mangle)]
-pub extern "system" fn TraceEventInstance(session: u64, event: Ptr, info: Ptr, _parent: Ptr) -> u32 {
-    if session == 0 || info == 0 || GuestPtr::<Ptr>::new(wide(info)).read() == 0 {
-        return ERROR_INVALID_PARAMETER;
-    }
-    // `EVENT_INSTANCE_HEADER` has 56 bytes, `ParentRegHandle` after `Flags`.
-    match header(event, 56, 11) {
-        Err(e) => e,
-        Ok(f) if f & TRACED == 0 => ERROR_INVALID_FLAGS,
-        Ok(_) => ERROR_INVALID_HANDLE,
-    }
+pub extern "system" fn TraceEventInstance(_session: u64, event: Ptr, info: Ptr, _parent: Ptr) -> u32 {
+    /// `sizeof(EVENT_INSTANCE_HEADER)`.
+    const HEADER: u16 = 56;
+    let bad = event == 0
+        || GuestPtr::<u16>::new(wide(event)).read() < HEADER
+        || info == 0
+        || GuestPtr::<Ptr>::new(wide(info)).read() == 0;
+    if bad { ERROR_INVALID_PARAMETER } else { ERROR_INVALID_HANDLE }
 }

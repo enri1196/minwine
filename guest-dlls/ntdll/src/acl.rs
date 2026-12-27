@@ -211,7 +211,8 @@ pub extern "system" fn RtlAddMandatoryAce(p: Ptr, revision: u32, flags: u32, s: 
 }
 
 /// The access filter's entry (type 0x15): `buffer`, the condition, follows
-/// the SID.
+/// the SID. It is required, but not looked at, and the flag
+/// `TRUST_PROTECTED_FILTER_ACE_FLAG` is refused (run 52106714478, D1417).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAddAccessFilterAce(
     p: Ptr,
@@ -225,10 +226,10 @@ pub extern "system" fn RtlAddAccessFilterAce(
 ) -> u32 {
     status((|| {
         let s = checked(wide(s))?;
-        if ty != acl::ACCESS_FILTER || mask & !acl::FILTER_MASK != 0 || (buffer == 0 && len != 0) {
+        if ty != acl::ACCESS_FILTER || mask & !acl::FILTER_MASK != 0 || buffer == 0 || len == 0 {
             return Err(Error::InvalidParameter);
         }
-        let flags = acl::check_flags(flags, acl::TRUST_PROTECTED_FILTER)?;
+        let flags = acl::check_flags(flags, 0)?;
         append(p, revision, &Ace::plain(ty, flags, mask, s).with_tail(ptr::bytes(wide(buffer), len.into())))
     })())
 }
@@ -265,9 +266,10 @@ fn claim(info: u64) -> Result<(HeapBlock, usize), u32> {
     };
     // Learn gives a fully qualified binary name's relative form as the offset
     // of its structure, whose name is an address, and not how the name is
-    // stored; [MS-DTYP] 2.4.10.1 lacks the type. It is not written (D1274).
+    // stored; [MS-DTYP] 2.4.10.1 lacks the type. Windows refuses the probe's
+    // with this status, and so is every one here (D1274, D1417).
     if ty == claims::FQBN {
-        return Err(NtStatus::NOT_SUPPORTED.0);
+        return Err(bad);
     }
     let known = [claims::INT64, claims::UINT64, claims::STRING, claims::SID, claims::BOOLEAN, claims::OCTETS];
     if !known.contains(&ty) || values == 0 {
@@ -282,8 +284,9 @@ fn claim(info: u64) -> Result<(HeapBlock, usize), u32> {
 
 /// The resource attribute's entry (type 0x12): the mask is 0 and the SID
 /// Everyone's (Learn). `ReturnLength` is what the ACL uses, or needs when
-/// there is no room, which is `STATUS_BUFFER_TOO_SMALL` (Learn's
-/// `ERROR_INSUFFICIENT_BUFFER`).
+/// there is no room, which is `STATUS_ALLOTTED_SPACE_EXCEEDED` (run
+/// 52106714478, D1417; Learn's `ERROR_INSUFFICIENT_BUFFER` for the Win32 form
+/// is not what that status gives).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAddResourceAttributeAce(
     p: Ptr,
@@ -308,14 +311,11 @@ pub extern "system" fn RtlAddResourceAttributeAce(
     };
     let ace = Ace::plain(acl::RESOURCE_ATTRIBUTE, flags, 0, sid).with_tail(ptr::bytes(c.addr(), len));
     let Some(used) = acl::used(at(wide(p))) else { return NtStatus::INVALID_ACL.0 };
-    let r = match append(p, revision, &ace) {
-        Err(Error::AllottedSpaceExceeded) => NtStatus::BUFFER_TOO_SMALL.0,
-        r => status(r),
-    };
-    if r == 0 || r == NtStatus::BUFFER_TOO_SMALL.0 {
+    let r = append(p, revision, &ace);
+    if matches!(r, Ok(()) | Err(Error::AllottedSpaceExceeded)) {
         write_u32(wide(out), (used + ace.size()) as u32);
     }
-    r
+    status(r)
 }
 
 #[unsafe(no_mangle)]
@@ -407,7 +407,7 @@ pub extern "system" fn RtlQueryInformationAcl(p: Ptr, out: Ptr, len: u32, class:
     NtStatus::SUCCESS.0
 }
 
-/// Only the revision can be set.
+/// Only the revision can be set, to any (run 52106714478, D1417).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlSetInformationAcl(p: Ptr, info: Ptr, len: u32, class: u32) -> u32 {
     if !acl::valid(at(wide(p))) {
@@ -419,10 +419,6 @@ pub extern "system" fn RtlSetInformationAcl(p: Ptr, info: Ptr, len: u32, class: 
     if len < 4 {
         return NtStatus::BUFFER_TOO_SMALL.0;
     }
-    let revision = read_u32(wide(info));
-    if !(acl::MIN_ACL_REVISION..=acl::MAX_ACL_REVISION).contains(&revision) {
-        return NtStatus::INVALID_PARAMETER.0;
-    }
-    ptr::write_u8(wide(p), revision as u8);
+    ptr::write_u8(wide(p), read_u32(wide(info)) as u8);
     NtStatus::SUCCESS.0
 }
