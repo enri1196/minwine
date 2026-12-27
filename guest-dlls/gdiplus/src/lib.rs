@@ -163,7 +163,8 @@ pub extern "system" fn GdipCreateBitmapFromScan0(
         let (width, height) = (width as u32, height as u32);
         let image = if scan0.is_null() {
             let stride = (row + 3) / 4 * 4;
-            let size = u64::try_from(stride * i64::from(height)).ok().filter(|&s| s <= 1 << 31);
+            let size = stride.checked_mul(i64::from(height)).and_then(|s| u64::try_from(s).ok());
+            let size = size.filter(|&s| s <= 1 << 31);
             let rows = size.and_then(HeapBlock::new_zeroed).ok_or(Status::OutOfMemory)?;
             Image::owning(rows, format, width, height, stride)?
         } else {
