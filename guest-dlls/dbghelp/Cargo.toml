@@ -13,6 +13,10 @@ bench = false
 nt-types.workspace = true
 guest-common.workspace = true
 pe-core.workspace = true
+# The unwinder of 64-bit stacks (D1358).
+[target.'cfg(not(target_arch = "x86"))'.dependencies]
+rtl.workspace = true
+
 [build-dependencies]
 guest-build.workspace = true
 [lints]

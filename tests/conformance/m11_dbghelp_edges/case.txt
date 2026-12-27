@@ -1,0 +1,9 @@
+# M11, D1358, self-checking (tests/guest-progs/m11_dbghelp_edges.c): dbghelp's
+# walks, dumps and symbols at their edges: another thread's stack, stack
+# pointers that point nowhere, dumps written at once, while modules come and go
+# and while the loader lock's owner waits, overlapped files, and what is NULL.
+# No goldens: it must exit 0 (D49); no native run yet.
+exe = m11_dbghelp_edges.exe
+since = M11
+oracle = no
+timeout-seconds = 120

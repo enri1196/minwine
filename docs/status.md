@@ -2354,6 +2354,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   leaves the target as it is, and a target rectangle too high for a bitmap gets no
   buffer. Cases `m11_uxtheme_edges`, `m11_wow64_uxtheme_edges` and
   `m11_wow64_ux_selfcheck`.
+- `dbghelp.dll` (M11, D1358): a crash report gets written where it failed before:
+  with a thread whose stack pointer points nowhere, from two threads at once, while
+  modules are loaded and freed, while a thread in a `DllMain` waits for it, without
+  exception pointers, and into a file for overlapped I/O. `StackWalk64` walks other
+  threads of a 64-bit program, and ends on a broken stack. Cases
+  `m11_dbghelp_edges` and `m11_wow64_dbghelp_edges`.
 - 32-bit programs, the C runtimes (M11, D1150): `ucrtbase.dll`,
   `vcruntime140.dll` and `msvcrt.dll`, the last with the names Visual C++ 6
   programs import. The x86 compilers' `__try` and C++ exceptions, the x87

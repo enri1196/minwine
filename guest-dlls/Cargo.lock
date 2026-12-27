@@ -528,6 +528,7 @@ dependencies = [
  "guest-common",
  "nt-types",
  "pe-core",
+ "rtl",
 ]
 
 [[package]]

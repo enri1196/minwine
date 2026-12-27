@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M10
-- **Amended by:** D786, D1193, D1254
+- **Amended by:** D786, D1193, D1254, D1358
 - **Superseded by:** —
 
 **Decision.** dbghelp gains `MiniDumpWriteDump` and advapi32 gains
