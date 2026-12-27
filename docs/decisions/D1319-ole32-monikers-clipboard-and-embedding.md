@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** D1403, D1414, D1419
+- **Amended by:** D1403, D1414, D1419, D1480
 - **Superseded by:** —
 
 The rest of package P14 (D1270, D1318): ole32 has the system's monikers, bind

@@ -2799,6 +2799,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   windows, never the host's input.
 - ole32, user32 (lists, layered windows, broadcasts, DDE, hooks, WinEvents, desktops, pointers) and
   uxtheme answer as native run r2 shows (D1419), which also names what stays unconfirmed.
+- One `CreateStreamOnHGlobal` stream, or a stream and its clones, can be used by several threads at once,
+  and copied onto itself; a message filter can register another one while it is registered (D1480).
 - The first small typed DLLs (D1420): a program that commits memory when it is first touched can give it to
   `ProcessPrng`; `DsGetSpnA` and `DsMakeSpnA` read each name once, so one that changes meanwhile stays inside
   the result; a TBS context can be closed while another thread uses it. Cases `m11_first_dlls` and
@@ -2817,3 +2819,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - The C runtimes' shared functions (ucrtbase, msvcrt; D1461): `signal`, `_putenv`, `getenv`, `_tzset` and `_spawn`
   hold when several threads call them; `strcoll` works in a UTF-8 locale; `errno`, the invalid parameter handler,
   signal handlers of a thread, the environment at start and the module a thread runs in are as native runs show.
+- COM's runtime (combase; D1481), in both widths: any number of apartments, class objects and marshalled
+  objects; a thread can register, marshal, unmarshal or disconnect while others do; an apartment that ends
+  answers the calls it still gets; the free-threaded marshaler's data holds the references Windows' does; a
+  class object can be revoked only by its own apartment, and a thread's error object goes with its apartment.
+  Cases `m11_typed_combase`, `m11_typed_object` and their 32-bit twins.

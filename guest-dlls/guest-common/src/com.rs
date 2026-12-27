@@ -15,14 +15,19 @@
 use nt_types::abi::{IUnknownVtbl, PropertyKey};
 
 use crate::field;
-use crate::ptr::{Arg32, Arg64, GuestFn, GuestPtr};
+use crate::ptr::{Arg32, Arg64, GuestFn, GuestPtr, Signature};
 
 mod audio;
+pub mod iid;
 mod mf;
+mod ole;
+mod owned;
 mod shell;
 mod xaudio2;
 pub use audio::*;
 pub use mf::*;
+pub use ole::*;
+pub use owned::*;
 pub use shell::*;
 pub use xaudio2::*;
 
@@ -40,6 +45,15 @@ pub trait Derived: Interface {
     type Base: Interface;
 }
 
+/// An interface whose list says what its IID is (D1480), so that
+/// `QueryInterface` is asked for a type.
+pub trait Identified: Interface {
+    const IID: Guid;
+    /// Is `iid` this interface's, or that of one it derives from? A pointer to
+    /// this interface answers both.
+    fn is(iid: &Guid) -> bool;
+}
+
 impl<I: Derived> GuestPtr<I> {
     /// The same object as the interface that `I` derives from.
     pub fn base(self) -> GuestPtr<I::Base> {
@@ -48,16 +62,53 @@ impl<I: Derived> GuestPtr<I> {
 }
 
 /// A type that a method takes as an argument. Every one is passed as it is
-/// but a 64-bit integer, which takes two slots on x86 ([`Arg64`]).
+/// but a 64-bit integer, which takes two slots on x86 ([`Arg64`]), and a
+/// function, which is passed as its address.
 pub trait Arg: Copy {
     type Passed: Arg32;
     fn pass(self) -> Self::Passed;
+    /// The argument again, in a method of the DLL's own (D1480).
+    fn take(passed: Self::Passed) -> Self;
 }
 
 impl Arg for u32 {
     type Passed = u32;
     fn pass(self) -> u32 {
         self
+    }
+    fn take(passed: u32) -> u32 {
+        passed
+    }
+}
+
+impl Arg for i32 {
+    type Passed = i32;
+    fn pass(self) -> i32 {
+        self
+    }
+    fn take(passed: i32) -> i32 {
+        passed
+    }
+}
+
+impl Arg for u16 {
+    type Passed = u16;
+    fn pass(self) -> u16 {
+        self
+    }
+    fn take(passed: u16) -> u16 {
+        passed
+    }
+}
+
+/// A `SIZE_T` (D1481).
+impl Arg for usize {
+    type Passed = usize;
+    fn pass(self) -> usize {
+        self
+    }
+    fn take(passed: usize) -> usize {
+        passed
     }
 }
 
@@ -66,6 +117,9 @@ impl Arg for u64 {
     fn pass(self) -> Arg64 {
         Arg64(self)
     }
+    fn take(passed: Arg64) -> u64 {
+        passed.0
+    }
 }
 
 impl Arg for i64 {
@@ -73,12 +127,18 @@ impl Arg for i64 {
     fn pass(self) -> Arg64 {
         Arg64(self as u64)
     }
+    fn take(passed: Arg64) -> i64 {
+        passed.0 as i64
+    }
 }
 
 impl Arg for f32 {
     type Passed = f32;
     fn pass(self) -> f32 {
         self
+    }
+    fn take(passed: f32) -> f32 {
+        passed
     }
 }
 
@@ -89,12 +149,29 @@ impl Arg for PropertyKey {
     fn pass(self) -> PropertyKey {
         self
     }
+    fn take(passed: PropertyKey) -> PropertyKey {
+        passed
+    }
 }
 
 impl<T> Arg for GuestPtr<T> {
     type Passed = GuestPtr<T>;
     fn pass(self) -> GuestPtr<T> {
         self
+    }
+    fn take(passed: GuestPtr<T>) -> GuestPtr<T> {
+        passed
+    }
+}
+
+/// A function of the program's (D1480).
+impl<F: Signature> Arg for GuestFn<F> {
+    type Passed = nt_types::Ptr;
+    fn pass(self) -> nt_types::Ptr {
+        nt_types::narrow(self.addr())
+    }
+    fn take(passed: nt_types::Ptr) -> GuestFn<F> {
+        GuestFn::new(nt_types::wide(passed))
     }
 }
 
@@ -106,6 +183,13 @@ pub struct IUnknown {
 
 impl Interface for IUnknown {
     type Vtbl = IUnknownVtbl;
+}
+
+impl Identified for IUnknown {
+    const IID: Guid = iid::IID_IUNKNOWN;
+    fn is(iid: &Guid) -> bool {
+        *iid == Self::IID
+    }
 }
 
 type CountRef = extern "system" fn(GuestPtr<IUnknown>) -> u32;
@@ -181,13 +265,19 @@ pub fn given<T>(h: u32, o: GuestPtr<T>) -> Result<GuestPtr<T>, u32> {
 /// A method that no DLL calls can be listed by its name alone, which keeps
 /// its place; it cannot be called until its arguments are written.
 ///
+/// `IStream(IStreamVtbl): ISequentialStream = IID_ISTREAM { … }` names the IID
+/// too, which makes the interface [`Identified`]. The vtable structure has a
+/// function by each method's name that takes a function of the method's type
+/// and no other: [`implement!`](crate::implement) fills a DLL's own vtable
+/// through them.
+///
 /// A list without a base interface is of a class that only looks like one
 /// (`IXAudio2VoiceCallback`): its table starts with its own methods, and a
 /// `GuestPtr` to it has none of `IUnknown`'s.
 macro_rules! interface {
     ($(
         $(#[$doc:meta])*
-        $name:ident($vtbl:ident) $(: $base:ident)? {
+        $name:ident($vtbl:ident) $(: $base:ident $(= $iid:path)? )? {
             $( $slot:literal => $method:ident $( ( $($arg:ident: $ty:ty),* $(,)? ) $( -> $ret:ty )? )? ; )*
         }
     )*) => { $(
@@ -218,11 +308,32 @@ macro_rules! interface {
             impl $crate::com::Derived for $name {
                 type Base = $base;
             }
+
+            $( impl $crate::com::Identified for $name {
+                const IID: $crate::com::Guid = $iid;
+                fn is(iid: &$crate::com::Guid) -> bool {
+                    *iid == $iid || <$base as $crate::com::Identified>::is(iid)
+                }
+            } )?
         )?
+
+        impl $vtbl {
+            $( $(
+                #[doc = concat!("`f` as `", stringify!($name), "`'s method ", stringify!($slot), ".")]
+                pub const fn $method(
+                    f: extern "system" fn(
+                        $crate::ptr::GuestPtr<$name> $(, <$ty as $crate::com::Arg>::Passed)*
+                    ) -> $crate::com::returned!($( $ret )?),
+                ) -> *const () {
+                    f as *const ()
+                }
+            )? )*
+        }
 
         impl $crate::ptr::GuestPtr<$name> {
             $( $(
                 #[doc = concat!("`", stringify!($name), "`'s method ", stringify!($slot), ".")]
+                #[allow(clippy::too_many_arguments)]
                 pub fn $method(self $(, $arg: $ty)*) -> $crate::com::returned!($( $ret )?) {
                     type Method = extern "system" fn(
                         $crate::ptr::GuestPtr<$name> $(, <$ty as $crate::com::Arg>::Passed)*

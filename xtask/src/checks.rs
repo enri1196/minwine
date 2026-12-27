@@ -49,6 +49,7 @@ pub fn lints(root: &Path, list_warnings: bool) -> Vec<String> {
         }
     }
     errs.extend(source_findings(root, &SOURCE_RULES, list_warnings));
+    errs.extend(crate::rawaddr::check(root));
     errs
 }
 
@@ -166,7 +167,7 @@ const SOURCE_RULES: [SourceRule; 4] = [
 /// marker (D721): `Some(true)` for `<rule>: <reason>`, `Some(false)` for a
 /// marker with no reason, which silences nothing, and `None` for any other
 /// comment.
-fn marker(rule: &str, comment: &str) -> Option<bool> {
+pub(crate) fn marker(rule: &str, comment: &str) -> Option<bool> {
     let reason = comment.trim_start().strip_prefix(rule)?.strip_prefix(':')?;
     Some(!reason.trim().is_empty())
 }
@@ -177,7 +178,7 @@ fn marker(rule: &str, comment: &str) -> Option<bool> {
 /// between allowed), or past the end. Rust keeps that module last in a
 /// file, so every line from it on is test code; `#[cfg(test)] mod x;`
 /// names a file of its own and is not a start.
-fn test_code_from(rel: &str, text: &str) -> usize {
+pub(crate) fn test_code_from(rel: &str, text: &str) -> usize {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     if name == "tests.rs" || name.ends_with("_tests.rs") || rel.split('/').any(|c| c == "tests") {
         return 0;

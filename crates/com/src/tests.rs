@@ -9,7 +9,7 @@ use std::vec::Vec;
 use crate::apartment::{Caller, Model, Place, place};
 use crate::guid::{self, Clsid};
 use crate::hr;
-use crate::objref::{self, ObjRef};
+use crate::objref::{self, Form, FreeData, ObjRef};
 use crate::variant::{self, EN_US, Val, convert, vt};
 use crate::wait::{self, Check};
 
@@ -139,19 +139,31 @@ fn objref_has_windows_shape_and_refuses_other_data() {
     bad[0] = b'X';
     assert_eq!(ObjRef::decode(&bad), None);
     assert_eq!(ObjRef::decode(&[0x67; 68]), None);
-    assert_eq!(objref::form(&b), objref::OBJREF_STANDARD);
-    // The free-threaded marshaler's custom form, as combase wrote it before
-    // the struct: signature, OBJREF_CUSTOM, IID, the class at 24,
-    // cbExtension 0, 8 at 44, the address at 48, then zeros.
-    let c = objref::encode_custom(&guid::IID_IUNKNOWN, &guid::CLSID_FREEMARSHALER, 0x1122_3344_5566_7788);
+    let head = |b: &[u8]| *b.first_chunk::<{ objref::HEAD }>().unwrap();
+    assert_eq!(objref::form(&head(&b)), Some(Form::Standard));
+    assert_eq!(objref::form(&head(&bad)), None);
+    // The free-threaded marshaler's custom form (native run D2, 52150303458):
+    // 76 bytes, cbExtension 0 at 40, 28 at 44, then the MSHLFLAGS, the
+    // address in 8 bytes and the process's GUID.
+    let free = FreeData { flags: 0, object: 0x1122_3344_5566_7788, secret: [5; 16] };
+    let c = free.encode_custom(&guid::IID_IUNKNOWN);
+    assert_eq!(c.len(), 76);
     assert_eq!(hex(&c[..24]), "4d454f57040000000000000000000000c000000000000046");
     assert_eq!(hex(&c[24..40]), "3a03000000000000c000000000000046");
-    assert_eq!(hex(&c[40..56]), "00000000080000008877665544332211");
-    assert_eq!(c[56..], [0; 12]);
-    assert_eq!(objref::form(&c), objref::OBJREF_CUSTOM);
-    assert_eq!(objref::decode_custom(&c), Some((guid::CLSID_FREEMARSHALER, 0x1122_3344_5566_7788)));
-    assert_eq!(objref::decode_custom(&b), None);
-    assert_eq!(ObjRef::decode(&c), None);
+    assert_eq!(hex(&c[40..60]), "000000001c000000000000008877665544332211");
+    assert_eq!(c[60..], [5; 16]);
+    assert_eq!(objref::form(&head(&c)), Some(Form::Custom));
+    assert_eq!(objref::custom_class(c.first_chunk().unwrap()), Some((guid::CLSID_FREEMARSHALER, 28)));
+    assert_eq!(objref::custom_class(b.first_chunk().unwrap()), None);
+    assert_eq!(FreeData::decode(c.last_chunk().unwrap()), Some(free));
+    assert_eq!(free.encode()[..], c[48..]);
+    let holds = |flags| {
+        let data = FreeData { flags, ..free };
+        (data.is_table(), data.has_reference())
+    };
+    assert_eq!(holds(objref::MSHLFLAGS_NOPING), (false, true));
+    assert_eq!(holds(objref::MSHLFLAGS_TABLESTRONG), (true, true));
+    assert_eq!(holds(objref::MSHLFLAGS_TABLEWEAK), (true, false));
     assert!(objref::context_known(3) && !objref::context_known(0x77));
     assert!(objref::flags_known(0) && !objref::flags_known(0x100) && !objref::flags_known(3));
 }

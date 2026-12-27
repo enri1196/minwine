@@ -24,10 +24,10 @@
 //!    in [`Class::end`], with a `&self`; its fields are dropped after that,
 //!    when nobody can reach the block any more.
 //! 3. A `&Object` is borrowed from a [`Shared`], a counted reference: a
-//!    method holds one from its first line to its last ([`at`], which
-//!    [`interface!`](crate::interface) calls), so the object outlives what
+//!    method holds one from its first line to its last ([`Called`], which
+//!    [`interface!`](crate::interface) makes), so the object outlives what
 //!    the program does in a callback, the release of its last pointer
-//!    included.
+//!    included. So does the object that aggregates it (D1481).
 //! 4. What only knows an object, without a reference, has a [`Weak`], which
 //!    `end` clears: never an address.
 //!
@@ -258,6 +258,8 @@ pub trait Class: Sync + Sized + 'static {
     fn outer(&self) -> u64 {
         0
     }
+    /// Whether a method holds the outer object while it runs ([`Called`]).
+    const HOLDS_OUTER: bool = true;
     /// Interface `iid` of an object this one aggregates.
     fn part(&self, _iid: &[u8; 16]) -> Option<Com> {
         None
@@ -375,6 +377,42 @@ pub fn at<T: Class, const I: usize>(this: Ptr) -> Shared<T> {
     let addr = wide(this) - HEAD * I as u64;
     ptr::fetch_add_u32(refs_of::<T>(addr), 1);
     Shared { addr, _class: PhantomData }
+}
+
+/// The object of a method that runs. It and the object it is a part of stay
+/// until the method is done, whatever the program's code does meanwhile. For
+/// an aggregated object that is an `AddRef` and a `Release` of the program's;
+/// for any other it costs nothing more than the [`Shared`]. Windows' default
+/// handler takes such references; where Windows takes none, the class says so
+/// with [`Class::HOLDS_OUTER`] (native run D1, 52144094260).
+pub struct Called<T: Class> {
+    // Let go first: the outer object's end lets go of this one's own.
+    _outer: Option<Com>,
+    own: Shared<T>,
+}
+
+impl<T: Class> Called<T> {
+    pub fn of(own: Shared<T>) -> Called<T> {
+        Called { _outer: if T::HOLDS_OUTER { Com::of(own.outer()) } else { None }, own }
+    }
+
+    /// The object whose interface `I` was called with `this`.
+    pub fn at<const I: usize>(this: Ptr) -> Called<T> {
+        Called::of(at::<T, I>(this))
+    }
+}
+
+impl<T: Class> Deref for Called<T> {
+    type Target = Object<T>;
+    fn deref(&self) -> &Object<T> {
+        &self.own
+    }
+}
+
+impl<T: Class> fmt::Debug for Called<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Called({:?})", self.own)
+    }
 }
 
 /// The controlling `IUnknown` of the object whose interface `I` is `this`,
@@ -554,7 +592,7 @@ macro_rules! interface {
                 $(#[$fm])*
                 #[allow(clippy::too_many_arguments)]
                 extern "system" fn $f(this: $crate::nt_types::Ptr $(, $a: $crate::interface!(@raw $t))*) -> $crate::interface!(@result $($ret)?) {
-                    let own = $crate::object::at::<$class, $i>(this);
+                    let own = $crate::object::Called::<$class>::at::<$i>(this);
                     #[allow(unused_variables)]
                     let $s: &$crate::object::Object<$class> = &own;
                     $(let $a = $crate::interface!(@arg $t $a);)*
@@ -685,6 +723,12 @@ impl<T: Item, L: List<T>> Enum<T, L> {
         (from, got)
     }
 
+    /// Put back what [`take`](Self::take) gave, unless another call has moved
+    /// the enumerator since: its place is that call's then.
+    fn put_back(&self, (from, got): (usize, usize)) {
+        let _moved = self.at.compare_exchange((from + got) as u32, from as u32, Ordering::AcqRel, Ordering::Relaxed);
+    }
+
     extern "system" fn next(this: Ptr, n: u32, out: Ptr, fetched: Ptr) -> u32 {
         let (o, out, fetched) = (at::<Self, 0>(this), wide(out), wide(fetched));
         if out == 0 && n != 0 || fetched == 0 && n != 1 {
@@ -697,8 +741,13 @@ impl<T: Item, L: List<T>> Enum<T, L> {
         let place = |k: usize| out + (k * T::SIZE) as u64;
         for (k, item) in o.list.items()[from..from + got].iter().enumerate() {
             if let Err(e) = item.give(place(k)) {
-                (0..k).for_each(|k| T::undo(place(k)));
-                o.at.store(from as u32, Ordering::Release);
+                // Learn, IEnumConnections::Next: no entry is valid then, and
+                // none is to be released. A program that looks finds nothing.
+                for k in 0..k {
+                    T::undo(place(k));
+                    ptr::fill(place(k), T::SIZE as u64, 0);
+                }
+                o.put_back((from, got));
                 return e;
             }
         }
@@ -732,3 +781,6 @@ impl<T: Item, L: List<T>> Enum<T, L> {
         }
     }
 }
+
+mod typed;
+pub use typed::*;
