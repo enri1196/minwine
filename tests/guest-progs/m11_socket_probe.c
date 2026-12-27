@@ -1302,6 +1302,231 @@ static void last(void) {
     }
 }
 
+// ------------------------------------------------------------- what m9_winsock's run left open
+
+static SOCKET blocked_on;
+static struct sockaddr_in blocked_to;
+static int blocked_error, blocked_result;
+
+static DWORD CALLBACK blocks(void *how) {
+    char b[4];
+    WSABUF w = {4, b};
+    DWORD n, f = 0;
+    fd_set r = {1, {blocked_on}};
+    WSAPOLLFD p = {blocked_on, POLLRDNORM, 0};
+    WSASetLastError(0);
+    switch ((int)(INT_PTR)how) {
+    case 0: blocked_result = recv(blocked_on, b, 4, 0); break;
+    case 1: blocked_result = WSARecv(blocked_on, &w, 1, &n, &f, NULL, NULL); break;
+    case 2: blocked_result = recvfrom(blocked_on, b, 4, 0, NULL, NULL); break;
+    case 3: blocked_result = accept(blocked_on, NULL, NULL) == INVALID_SOCKET ? -1 : 0; break;
+    case 4: blocked_result = select(0, &r, NULL, NULL, NULL); break;
+    case 5: blocked_result = WSAPoll(&p, 1, -1); break;
+    }
+    blocked_error = WSAGetLastError();
+    return 0;
+}
+
+static int CALLBACK senseless(LPWSABUF a, LPWSABUF b, LPQOS c, LPQOS d, LPWSABUF e, LPWSABUF f, GROUP *g, DWORD_PTR h) {
+    (void)a, (void)b, (void)c, (void)d, (void)e, (void)f, (void)g, (void)h;
+    return 77;
+}
+
+static void looked_up(const char *node, const char *service, int flags, int family, int type, int protocol) {
+    ADDRINFOA h = {.ai_flags = flags, .ai_family = family, .ai_socktype = type, .ai_protocol = protocol}, *r = NULL;
+    int e = getaddrinfo(node, service, &h, &r);
+    printf("asks: getaddrinfo %s %s, flags 0x%X, family %d, type %d, protocol %d: %d;", node ? node : "NULL", service ? service : "NULL", flags,
+           family, type, protocol, e);
+    for (ADDRINFOA *i = r; i; i = i->ai_next)
+        printf(" (flags 0x%X %d %d %d%s port %d)", i->ai_flags, i->ai_family, i->ai_socktype, i->ai_protocol, i->ai_canonname ? " named" : "",
+               ntohs(((struct sockaddr_in *)i->ai_addr)->sin_port));
+    SAY("");
+    if (r)
+        freeaddrinfo(r);
+}
+
+static void asks(void) {
+    static const int TRIPLES[][3] = {{AF_INET, SOCK_STREAM, IPPROTO_UDP}, {AF_INET, SOCK_DGRAM, IPPROTO_TCP}, {AF_INET6, SOCK_DGRAM, IPPROTO_TCP},
+                                     {AF_INET, SOCK_STREAM, 99}, {AF_INET, SOCK_DGRAM, 99}, {AF_INET, 99, 0}, {99, SOCK_STREAM, 0},
+                                     {AF_INET, 0, IPPROTO_TCP}, {AF_INET, 0, 0}, {0, SOCK_STREAM, IPPROTO_TCP}, {0, SOCK_STREAM, 0}, {0, 0, 0},
+                                     {AF_INET, 99, IPPROTO_TCP}, {99, 99, 99}, {AF_INET, SOCK_RDM, 0}, {AF_INET, SOCK_SEQPACKET, 0}};
+    for (size_t i = 0; i < sizeof TRIPLES / sizeof *TRIPLES; i++) {
+        char what[64];
+        sprintf(what, "asks: socket(%d, %d, %d)", TRIPLES[i][0], TRIPLES[i][1], TRIPLES[i][2]);
+        TRY(what, != INVALID_SOCKET, socket(TRIPLES[i][0], TRIPLES[i][1], TRIPLES[i][2]));
+    }
+    for (GROUP g = 0; g < 5; g++) {
+        char what[64];
+        sprintf(what, "asks: WSASocket in group %u", g);
+        TRY(what, != INVALID_SOCKET, WSASocketW(AF_INET, SOCK_STREAM, 0, NULL, g, 0));
+    }
+    for (DWORD f = 1; f <= 0x800; f <<= 1) {
+        char what[64];
+        sprintf(what, "asks: WSASocket with flag 0x%lX", f);
+        TRY(what, != INVALID_SOCKET, WSASocketW(AF_INET, SOCK_STREAM, 0, NULL, 0, f));
+    }
+
+    struct sockaddr_in a, ua;
+    SOCKET c, s, u = datagram(&ua), gone;
+    pair(&c, &s);
+    gone = socket(AF_INET, SOCK_DGRAM, 0);
+    closesocket(gone);
+    // A time limit below zero.
+    static const struct timeval LIMITS[] = {{-1, 0}, {0, -1}, {1, -900000}, {-1, 1000000}, {0, 1500000}, {-1, -1}};
+    for (size_t i = 0; i < sizeof LIMITS / sizeof *LIMITS; i++) {
+        fd_set r = {1, {s}};
+        ULONGLONG t = GetTickCount64();
+        WSASetLastError(0);
+        int k = select(0, &r, NULL, NULL, &LIMITS[i]), e = WSAGetLastError();
+        t = GetTickCount64() - t;
+        SAY("asks: select for %ld s and %ld us: %d, error %d, %s, count %u", LIMITS[i].tv_sec, LIMITS[i].tv_usec, k, e,
+            t < 50 ? "at once" : t < 700 ? "a tenth" : t < 1300 ? "a second" : "more", r.fd_count);
+    }
+
+    // What closesocket says to a call that waits.
+    static const char *const CALL[] = {"recv", "WSARecv", "recvfrom of a datagram", "accept", "select", "WSAPoll"};
+    for (int i = 0; i < 6; i++) {
+        SOCKET other = INVALID_SOCKET;
+        if (i == 2)
+            blocked_on = datagram(&blocked_to);
+        else if (i == 3)
+            blocked_on = listener(&blocked_to);
+        else
+            pair(&other, &blocked_on);
+        blocked_error = blocked_result = 12345;
+        HANDLE t = CreateThread(NULL, 0, blocks, (void *)(INT_PTR)i, 0, NULL);
+        Sleep(100);
+        closesocket(blocked_on);
+        DWORD w = WaitForSingleObject(t, 1500);
+        SAY("asks: %s when its socket is closed: %s, result %d, error %d", CALL[i], w ? "goes on" : "ends", blocked_result, blocked_error);
+        closesocket(other);
+    }
+
+    // Lookups.
+    static const char *const SERVICE[] = {NULL, "80", "http", "domain", "tftp"};
+    static const int KINDS[][2] = {{0, 0}, {SOCK_STREAM, 0}, {SOCK_DGRAM, 0}, {0, IPPROTO_TCP}, {0, IPPROTO_UDP}, {SOCK_STREAM, IPPROTO_TCP},
+                                   {SOCK_STREAM, IPPROTO_UDP}, {SOCK_RAW, 0}, {99, 0}, {0, 99}};
+    for (size_t i = 0; i < sizeof SERVICE / sizeof *SERVICE; i++)
+        for (size_t k = 0; k < sizeof KINDS / sizeof *KINDS; k++)
+            looked_up("127.0.0.1", SERVICE[i], 0, AF_UNSPEC, KINDS[k][0], KINDS[k][1]);
+    looked_up(NULL, "80", 0, AF_UNSPEC, 0, 0);
+    looked_up(NULL, "80", AI_PASSIVE, AF_UNSPEC, 0, 0);
+    looked_up(NULL, "http", 0, AF_INET, 0, 0);
+    looked_up("::1", "80", 0, AF_UNSPEC, SOCK_STREAM, 0);
+    looked_up("localhost", "80", 0, AF_INET, 0, 0);
+    looked_up("localhost", "http", 0, AF_UNSPEC, 0, 0);
+    looked_up("127.0.0.1", "", 0, AF_UNSPEC, 0, 0);
+    looked_up("", "80", 0, AF_INET, 0, 0);
+    for (unsigned f = 1; f; f <<= 1)
+        looked_up("127.0.0.1", "80", (int)f, AF_INET, SOCK_STREAM, 0);
+
+    // The other way.
+    struct sockaddr_in to = loopback();
+    char host[NI_MAXHOST], service[NI_MAXSERV];
+    to.sin_port = htons(80);
+    for (unsigned f = 1; f; f <<= 1) {
+        int e = getnameinfo((struct sockaddr *)&to, sizeof to, host, sizeof host, service, sizeof service, NI_NUMERICHOST | NI_NUMERICSERV | (int)f);
+        SAY("asks: getnameinfo with flag 0x%X: %d", f, e);
+    }
+    for (int i = 0; i < 6; i++) {
+        static const int ROOM[][2] = {{9, 32}, {10, 32}, {5, 32}, {64, 2}, {64, 3}, {1, 1}};
+        memset(host, 'x', 16), memset(service, 'x', 8);
+        WSASetLastError(0);
+        int e = getnameinfo((struct sockaddr *)&to, sizeof to, host, ROOM[i][0], service, ROOM[i][1], NI_NUMERICHOST | NI_NUMERICSERV);
+        SAY("asks: getnameinfo with room for %d and %d: %d, last error %d, first bytes 0x%02X 0x%02X", ROOM[i][0], ROOM[i][1], e, WSAGetLastError(),
+            (unsigned char)host[0], (unsigned char)service[0]);
+        WCHAR wide[64], wide_service[32];
+        e = GetNameInfoW((struct sockaddr *)&to, sizeof to, wide, ROOM[i][0], wide_service, ROOM[i][1], NI_NUMERICHOST | NI_NUMERICSERV);
+        SAY("asks: GetNameInfoW with room for %d and %d: %d", ROOM[i][0], ROOM[i][1], e);
+    }
+    TRY("asks: inet_ntop, short", != NULL, inet_ntop(AF_INET, &to.sin_addr, host, 9));
+    TRY("asks: inet_ntop of IPv6, short", != NULL, inet_ntop(AF_INET6, &in6addr_loopback, host, 3));
+    TRY("asks: inet_ntop, no room", != NULL, inet_ntop(AF_INET, &to.sin_addr, host, 0));
+    TRY("asks: inet_ntop, NULL", != NULL, inet_ntop(AF_INET, &to.sin_addr, NULL, 64));
+    TRY("asks: inet_ntop of another family", != NULL, inet_ntop(99, &to.sin_addr, host, 64));
+    WCHAR wide[64];
+    TRY("asks: InetNtopW, short", != NULL, InetNtopW(AF_INET, &to.sin_addr, wide, 9));
+
+    // A condition function that says neither yes nor no.
+    SOCKET l = listener(&a), d = client(&a);
+    TRY("asks: WSAAccept with a senseless verdict", != INVALID_SOCKET, WSAAccept(l, NULL, NULL, senseless, 0));
+    nonblocking(l, 1);
+    TRY("asks: accept after it", != INVALID_SOCKET, accept(l, NULL, NULL));
+    limit(d, 500);
+    TRY("asks: recv of its peer", > 0, recv(d, host, 4, 0));
+
+    // Commands that there are not.
+    static const DWORD COMMANDS[] = {0x12345, 0, 0x8004667D, 0x4004747F, 0x4004667E};
+    for (size_t i = 0; i < sizeof COMMANDS / sizeof *COMMANDS; i++) {
+        char what[64];
+        u_long on = 0;
+        DWORD n = 0;
+        sprintf(what, "asks: ioctlsocket 0x%lX", COMMANDS[i]);
+        TRY(what, == 0, ioctlsocket(s, (long)COMMANDS[i], &on));
+        TRY("asks: of a closed socket", == 0, ioctlsocket(gone, (long)COMMANDS[i], &on));
+        TRY("asks: without an argument", == 0, ioctlsocket(s, (long)COMMANDS[i], NULL));
+        TRY("asks: by WSAIoctl", == 0, WSAIoctl(s, COMMANDS[i], &on, 4, &on, 4, &n, NULL, NULL));
+        TRY("asks: by WSAIoctl of a closed socket", == 0, WSAIoctl(gone, COMMANDS[i], &on, 4, &on, 4, &n, NULL, NULL));
+    }
+    WSAOVERLAPPED ov = {.hEvent = new_event()};
+    u_long there = 77;
+    DWORD n = 77;
+    TRY("asks: WSAIoctl FIONREAD, overlapped", == 0, WSAIoctl(s, FIONREAD, NULL, 0, &there, 4, &n, &ov, NULL));
+    SAY("asks: its answer %lu, length %lu, event %s, Internal 0x%lX", there, n, WaitForSingleObject(ov.hEvent, 0) ? "not set" : "set",
+        (unsigned long)ov.Internal);
+
+    // Data comes again before the first is received.
+    HANDLE e = new_event();
+    WSANETWORKEVENTS got;
+    WSAEventSelect(s, e, FD_READ | FD_CLOSE);
+    for (int i = 0; i < 4; i++) {
+        send(c, "ab", 2, 0);
+        DWORD w = WaitForSingleObject(e, 500);
+        WSAEnumNetworkEvents(s, e, &got);
+        SAY("asks: send %d: event %s, events 0x%lX", i, w ? "not set" : "set", got.lNetworkEvents);
+        if (i == 2)
+            SAY("asks: recv %d", recv(s, host, 1, 0));
+    }
+
+    // Data of a connection's begin and end, and a quality of service.
+    WSABUF data = {3, "abc"};
+    QOS q;
+    memset(&q, 0, sizeof q);
+    for (int i = 0; i < 3; i++) {
+        l = listener(&a);
+        SOCKET x = socket(AF_INET, SOCK_STREAM, 0);
+        TRY(i == 0 ? "asks: WSAConnect with data" : i == 1 ? "asks: WSAConnect with a QOS" : "asks: WSAConnect with room for data", == 0,
+            WSAConnect(x, (struct sockaddr *)&a, sizeof a, i == 0 ? &data : NULL, i == 2 ? &data : NULL, i == 1 ? &q : NULL, NULL));
+        SAY("asks: its length %lu", data.len);
+        data.len = 3;
+        TRY("asks: WSARecvDisconnect with room for data", == 0, WSARecvDisconnect(x, &data));
+        SAY("asks: its length %lu", data.len);
+        data.len = 3;
+        TRY("asks: WSASendDisconnect with data", == 0, WSASendDisconnect(x, &data));
+        closesocket(x);
+        closesocket(l);
+    }
+    TRY("asks: WSASendDisconnect of a datagram socket", == 0, WSASendDisconnect(u, NULL));
+}
+
+// A connection that is refused, as a poll and SO_ERROR see it.
+static void refused(void) {
+    struct sockaddr_in a;
+    SOCKET shut = listener(&a);
+    closesocket(shut);
+    static const SHORT EVENTS[] = {POLLWRNORM, POLLRDNORM, POLLRDNORM | POLLWRNORM, 0, POLLWRNORM};
+    for (int i = 0; i < 5; i++) {
+        SOCKET x = socket(AF_INET, SOCK_STREAM, 0);
+        nonblocking(x, 1);
+        connect(x, (struct sockaddr *)&a, sizeof a);
+        WSAPOLLFD p = {x, EVENTS[i], 0};
+        int k = WSAPoll(&p, 1, 5000), e[2] = {77, 77}, room = 4;
+        for (int j = 0; j < 2; j++)
+            getsockopt(x, SOL_SOCKET, SO_ERROR, (char *)&e[j], &room);
+        SAY("refused: refused, events 0x%X: %d, revents 0x%X, SO_ERROR %d, then %d", EVENTS[i], k, p.revents, e[0], e[1]);
+    }
+}
+
 int main(int argc, char **argv) {
     static const struct {
         const char *name;
@@ -1326,7 +1551,7 @@ int main(int argc, char **argv) {
                  {"datagrams", datagrams},
                  {"more-options", more_options},
                  {"messages", messages},
-                 {"lookups", lookups}, {"last", last}};
+                 {"lookups", lookups}, {"last", last}, {"asks", asks}, {"refused", refused}};
     if (argc > 3)
         return cleans(atoi(argv[2]), atoi(argv[3]));
     nowhere = VirtualAlloc(NULL, 4096, MEM_RESERVE, PAGE_NOACCESS);
