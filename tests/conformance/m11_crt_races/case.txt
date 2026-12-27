@@ -1,0 +1,9 @@
+# D1461: the C runtimes' process-wide state used by several threads at once,
+# and an argument that another thread changes during the call
+# (tests/guest-progs/m11_crt_races.c).
+# Checked by the program itself; no goldens: it must exit 0.
+exe = m11_crt_races.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+oracle = no
