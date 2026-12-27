@@ -17,6 +17,10 @@
 //                     behind the buffer is
 //   check H-heaps     the heaps of a snapshot while threads make heaps
 //   check W-text      a narrow text that changes while it is read is one of the two
+//   check Z-short     a compressed file that ends too early: what there is of it is
+//                     given before the error
+//   check S-ids       a string's id has 16 bits, and one that is not there empties the
+//                     buffer
 // Asked of Windows too, and not part of `asked`: a case of its own (its name is the
 // argument), since minwine's ntdll reads the current directory without its lock and the
 // check fails now and then until that is repaired.
@@ -717,6 +721,53 @@ static void z_close(void) {
     CloseHandle(h);
 }
 
+static void z_short(void) {
+    PROC(Init, LZInit);
+    PROC(Read, LZRead);
+    PROC(Copy, LZCopy);
+    PROC(Close, LZClose);
+    typedef LONG(WINAPI * Seek)(INT, LONG, INT);
+    PROC(Seek, LZSeek);
+    static BYTE raw[14 + 500 * 9];
+    static char out[EXPANDED];
+    DWORD n = 0;
+    HANDLE whole = compressed(L"d.tx_", 'd');
+    ReadFile(whole, raw, sizeof raw, &n, NULL);
+    CloseHandle(whole);
+    spill(L"d.tx_", raw, sizeof raw);
+    INT h = p_LZInit((INT)(INT_PTR)CreateFileW(L"d.tx_", GENERIC_READ, 7, NULL, OPEN_EXISTING, 0, NULL));
+    int r = p_LZRead(h, out, 8000), given = 0;
+    LONG at = p_LZSeek(h, 0, 1);
+    while (given < EXPANDED && out[given] == 'd')
+        given++;
+    printf("observe Z-short: LZRead gives %d and %d characters, the position is %ld\n", r, given, at);
+    check(r == -3 && given > 0 && at == given, "Z-short, LZRead");
+    HANDLE to = CreateFileW(L"d.txt", GENERIC_READ | GENERIC_WRITE, 7, NULL, CREATE_ALWAYS, 0, NULL);
+    LONG copied = p_LZCopy(h, (INT)(INT_PTR)to);
+    check(copied == -3 && GetFileSize(to, NULL) == 4000, "Z-short, LZCopy writes what there is");
+    CloseHandle(to);
+    p_LZClose(h);
+}
+
+// ------------------------------------------------------------ strings
+static void s_ids(void) {
+    typedef int(WINAPI * Load)(HMODULE, UINT, LPWSTR, int);
+    PROC(Load, LoadStringBaseW);
+    // 16 strings, of which the one of number 3 is not empty.
+    static const WCHAR block[22] = {0, 0, 0, 5, 't', 'h', 'r', 'e', 'e'};
+    static const UINT ids[] = {3, 0x10003, 0xFFFF0003};
+    WCHAR me[MAX_PATH], w[20];
+    GetModuleFileNameW(NULL, me, MAX_PATH);
+    CopyFileW(me, L"strings.exe", FALSE);
+    HANDLE u = BeginUpdateResourceW(L"strings.exe", FALSE);
+    UpdateResourceW(u, (LPCWSTR)RT_STRING, MAKEINTRESOURCEW(1), 0, (void *)block, sizeof block);
+    check(EndUpdateResourceW(u, FALSE), "S-ids, the strings");
+    HMODULE m = LoadLibraryExW(L"strings.exe", NULL, LOAD_LIBRARY_AS_DATAFILE);
+    for (int i = 0; i < 3; i++)
+        check(p_LoadStringBaseW(m, ids[i], w, 20) == 5 && !wcscmp(w, L"three"), "S-ids, the low 16 bits");
+    check(p_LoadStringBaseW(m, 0x13, w, 20) == 0 && GetLastError() == 1814 && !w[0], "S-ids, no such string");
+}
+
 // ------------------------------------------------------------ mounted folders
 
 static BOOL is_elevated(void) {
@@ -1126,6 +1177,7 @@ static const struct {
     {"Z-close", z_close, 1},     {"V-wild", v_wild, 1},       {"V-twice", v_twice, 1},
     {"B-fault", b_fault, 1},     {"B-stale", b_stale, 1},     {"G-files", g_files, 1},
     {"H-views", h_views, 1},     {"L-texts", l_texts, 1},     {"P-child", p_child, 2},
+    {"Z-short", z_short, 0},     {"S-ids", s_ids, 0},
 };
 
 // The check `name` in a process of its own: whether it fails.

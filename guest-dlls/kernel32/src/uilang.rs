@@ -119,7 +119,7 @@ guest_common::handle_types! {
 
 /// The string `id` of `module` in language `lang`, as it stands in its block of
 /// 16: each is a length and as many units.
-fn string(module: HModule, id: u32, lang: u16) -> Option<GuestSlice<u16>> {
+fn string(module: HModule, id: u16, lang: u16) -> Option<GuestSlice<u16>> {
     /// `RT_STRING`, and the number of a block, stand for their names' addresses.
     const RT_STRING: GuestPtr<u16> = GuestPtr::new(6);
     let block = GuestPtr::new(u64::from((id >> 4) + 1));
@@ -149,7 +149,14 @@ fn load_string(module: HModule, id: u32, buffer: GuestPtr<u16>, max: i32, lang: 
     if buffer.is_null() {
         return or(Err(Win32::INVALID_PARAMETER), 0);
     }
-    let Some(text) = string(module, id, lang) else { return 0 };
+    // Windows takes the low 16 bits of an id, and empties the buffer when there
+    // is no such string (native run 52184860305).
+    let Some(text) = string(module, id as u16, lang) else {
+        if max > 0 {
+            buffer.write(0);
+        }
+        return 0;
+    };
     match usize::try_from(max) {
         Err(_) => 0,
         Ok(0) => {

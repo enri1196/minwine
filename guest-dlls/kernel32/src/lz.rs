@@ -182,12 +182,15 @@ impl Source {
             *used += 1;
             Some(c)
         });
-        self.given += u32::from(c.is_some());
+        // Half a step may be lost with a failure: the next read begins anew.
+        self.given = if c.is_some() { self.given + 1 } else { u32::MAX };
         c.ok_or(failed)
     }
 
     /// Fill `to` with expanded bytes from where the last read ended; how many
-    /// there were.
+    /// there were. A failure is told once there are none before it: Windows
+    /// hands those over too, and stands behind them (native run 52184860305;
+    /// its last kilobyte at most is missing there).
     fn read(&mut self, to: &mut [u8]) -> Lz<usize> {
         let n = (self.size.saturating_sub(self.at) as usize).min(to.len());
         if n == 0 {
@@ -199,11 +202,17 @@ impl Source {
         while self.given < self.at {
             self.byte()?;
         }
+        let mut got = 0;
         for to in &mut to[..n] {
-            *to = self.byte()?;
+            match self.byte() {
+                Ok(c) => *to = c,
+                Err(e) if got == 0 => return Err(e),
+                Err(_) => break,
+            }
+            got += 1;
         }
-        self.at += n as u32;
-        Ok(n)
+        self.at += got as u32;
+        Ok(got)
     }
 }
 
