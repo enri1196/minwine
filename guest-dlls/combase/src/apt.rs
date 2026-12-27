@@ -409,13 +409,17 @@ pub extern "system" fn CoInitializeEx(reserved: GuestPtr<u8>, flags: u32) -> u32
 
 /// Leave the thread's apartment whatever its count.
 fn leave() {
+    if own().is_none() {
+        return;
+    }
+    // The thread's error object goes with the apartment, and its `Release` is
+    // still in it (native runs D3, 52155311013, and D4, 52156716036).
+    drop(errorinfo::taken());
+    // Which that may have left.
     let Some(a) = own() else { return };
     base::ts_set(ts::apt, Apt::NONE);
     base::ts_set(ts::init, 0);
     context::uninitialized();
-    // The thread's error object goes with the apartment (native run D3,
-    // 52155311013), not with a thread that is in none (run D2).
-    drop(errorinfo::taken());
     if a.is_sta() {
         end_sta(a);
     } else {

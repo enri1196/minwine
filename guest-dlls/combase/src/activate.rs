@@ -211,16 +211,17 @@ pub extern "system" fn CoRegisterClassObject(
 /// `HRESULT CoRevokeClassObject(DWORD dwRegister)`: a cookie that names
 /// nothing is `S_OK`; one an apartment's end released `CO_E_OBJNOTREG` (run
 /// r5); one of another apartment's `S_OK`, and it stays registered (native run
-/// D3, 52155311013).
+/// D3, 52155311013). Without an apartment it is `CO_E_NOTINITIALIZED` (run D4,
+/// 52156716036).
 #[unsafe(no_mangle)]
 pub extern "system" fn CoRevokeClassObject(cookie: ClassCookie) -> u32 {
-    let here = apt::current();
+    let Some(here) = apt::current() else { return hr::CO_E_NOTINITIALIZED };
     let gone = {
         let mut registered = REGISTERED.write();
         match registered.all.iter().position(|r| r.cookie == cookie) {
             None => return hr::S_OK,
             Some(i) if registered.all[i].object.is_none() => return hr::CO_E_OBJNOTREG,
-            Some(i) if here != Some(registered.all[i].apt) => return hr::S_OK,
+            Some(i) if here != registered.all[i].apt => return hr::S_OK,
             Some(i) => registered.all.remove(i),
         }
     };

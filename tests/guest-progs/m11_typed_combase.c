@@ -237,11 +237,13 @@ static void registers_mine(void) {
     CoRegisterClassObject(&CLSID_Mine, U(&one), CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE, &mine_cookie);
 }
 /// A class object belongs to the apartment that registered it: another one's
-/// revoke is S_OK and changes nothing (native run D3, 52155311013).
+/// revoke is S_OK and changes nothing (native run D3, 52155311013), and a
+/// thread without one cannot (run D4, 52156716036).
 static void revoke_elsewhere(void) {
     Home sta;
-    CoInitializeEx(NULL, COINIT_MULTITHREADED);
     home_begin(&sta, COINIT_APARTMENTTHREADED, registers_mine);
+    result("revoke-without-apartment", CoRevokeClassObject(mine_cookie), CO_E_NOTINITIALIZED);
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
     result("revoke", CoRevokeClassObject(mine_cookie), S_OK);
     expect("still-registered", one.count == 2);
     home_end(&sta);
@@ -671,14 +673,20 @@ static void error_at_the_end(void) {
     expect("second", two.count == 1);
 }
 
+static void still_there(void) {
+    APTTYPE kind;
+    APTTYPEQUALIFIER more;
+    result("released-in-it", CoGetApartmentType(&kind, &more), S_OK);
+}
 static DWORD WINAPI leaves_the_apartment(void *model) {
     CoInitializeEx(NULL, (DWORD)(ULONG_PTR)model);
     SetErrorInfo(0, (IErrorInfo *)&one);
+    one.released = still_there;
     CoUninitialize();
     expect("released", one.count == 1);
     return 0;
 }
-/// The thread's error object goes with its apartment (native run D3).
+/// The thread's error object goes with its apartment (native runs D3 and D4).
 static void error_and_apartment(void) {
     expect("sta-ends", ends(start(leaves_the_apartment, (void *)COINIT_APARTMENTTHREADED)));
     expect("mta-ends", ends(start(leaves_the_apartment, (void *)COINIT_MULTITHREADED)));
