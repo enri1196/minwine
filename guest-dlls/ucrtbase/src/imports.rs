@@ -19,8 +19,8 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlEnterCriticalSection(cs: Ptr) -> u32;
     fn RtlLeaveCriticalSection(cs: Ptr) -> u32;
     fn RtlValidateHeap(heap: Ptr, flags: u32, block: Ptr) -> u8;
-    fn RtlInterlockedFlushSList(header: Ptr) -> u64;
-    fn RtlInterlockedPushEntrySList(head: Ptr, entry: Ptr) -> u64;
+    fn RtlInterlockedFlushSList(list: (guest_common::ptr::GuestPtr<guest_common::typeinfo::NameList>)) -> guest_common::ptr::GuestPtr<guest_common::typeinfo::NameNode>;
+    fn RtlInterlockedPushEntrySList(list: (guest_common::ptr::GuestPtr<guest_common::typeinfo::NameList>), node: (guest_common::ptr::GuestPtr<guest_common::typeinfo::NameNode>)) -> guest_common::ptr::GuestPtr<guest_common::typeinfo::NameNode>;
 }
 
 // D913: ucrtbase's own C++ exception functions unwind with these.

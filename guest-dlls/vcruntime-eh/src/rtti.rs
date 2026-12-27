@@ -13,16 +13,7 @@ use guest_common::ptr::GuestPtr;
 
 use crate::{Program, bad};
 
-/// `__std_type_info_data` (`vcruntime_typeinfo.h`), the part of a `type_info`
-/// after its vftable.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct TypeInfoData {
-    /// The cached text of `__std_type_info_name`, NULL until it is asked for.
-    pub undecorated_name: GuestPtr<u8>,
-    /// NUL-terminated; its first byte stands for them all.
-    pub decorated_name: [u8; 1],
-}
+pub use guest_common::typeinfo::TypeInfoData;
 
 fn throw_unsupported() -> ! {
     guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)

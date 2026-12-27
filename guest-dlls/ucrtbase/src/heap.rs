@@ -9,9 +9,12 @@
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use nt_types::Ptr;
 
+use crt::abi::StdExceptionData;
 use crt::allocation::HEAP_MAXREQ;
 use crt_text::memory::{HeapInfo, expand_in, heapchk, heapwalk_in, msize_in};
 use guest_common::ptr::GuestPtr;
+use guest_common::typeinfo::{NameList, TypeInfoData};
+use guest_common::{stdexcept, typeinfo};
 use nt_types::abi::Teb;
 
 use crate::errno::{self, ENOMEM};
@@ -293,14 +296,8 @@ pub extern "C" fn _heapwalk(info: GuestPtr<HeapInfo>) -> i32 {
 /// `SLIST_HEADER`, is flushed at once and each node freed (they are
 /// `malloc`'s). No CRT state: the twin is an alias.
 #[unsafe(no_mangle)]
-pub extern "C" fn __std_type_info_destroy_list(root: Ptr) {
-    let root = nt_types::wide(root);
-    let mut node = crate::imports::RtlInterlockedFlushSList(root);
-    while node != 0 {
-        let next = guest_common::ptr::read_ptr(node);
-        release(node);
-        node = next;
-    }
+pub extern "C" fn __std_type_info_destroy_list(root: GuestPtr<NameList>) {
+    typeinfo::free_names(crate::imports::RtlInterlockedFlushSList(root), |node| release(node.addr()));
 }
 
 /// `const char *__std_type_info_name(__std_type_info_data *data,
@@ -309,16 +306,14 @@ pub extern "C" fn __std_type_info_destroy_list(root: Ptr) {
 /// twin is an alias (r3 `typeinfo-same-object-*-then-* second=same`, the
 /// second call's depth change 0).
 #[unsafe(no_mangle)]
-pub extern "C" fn __std_type_info_name(data: Ptr, root: Ptr) -> u64 {
-    let data = nt_types::wide(data);
-    let root = nt_types::wide(root);
-    guest_common::typeinfo::name(
+pub extern "C" fn __std_type_info_name(data: GuestPtr<TypeInfoData>, root: GuestPtr<NameList>) -> GuestPtr<u8> {
+    typeinfo::name(
         data,
         root,
-        |n| alloc(n, false),
-        release,
-        |h, e| {
-            crate::imports::RtlInterlockedPushEntrySList(h, e);
+        |size| GuestPtr::new(alloc(size as u64, false)),
+        |node| release(node.addr()),
+        |list, node| {
+            crate::imports::RtlInterlockedPushEntrySList(list, node);
         },
     )
 }
@@ -329,16 +324,13 @@ pub extern "C" fn __std_type_info_name(data: Ptr, root: Ptr) -> u64 {
 /// message copied with `malloc`. The twin is an alias: `malloc` reads no
 /// state the OS copy owns (inferred).
 #[unsafe(no_mangle)]
-pub extern "C" fn __std_exception_copy(from: Ptr, to: Ptr) {
-    let from = nt_types::wide(from);
-    let to = nt_types::wide(to);
-    guest_common::stdexcept::copy(from, to, |n| alloc_in(errno::State::App, n, false));
+pub extern "C" fn __std_exception_copy(from: GuestPtr<StdExceptionData>, to: GuestPtr<StdExceptionData>) {
+    stdexcept::copy(from, to, |size| GuestPtr::new(alloc_in(errno::State::App, size as u64, false)));
 }
 
 /// `void __std_exception_destroy(__std_exception_data *data)` (D894): an
 /// owned message freed, then `{NULL, false}`; the twin an alias.
 #[unsafe(no_mangle)]
-pub extern "C" fn __std_exception_destroy(data: Ptr) {
-    let data = nt_types::wide(data);
-    guest_common::stdexcept::destroy(data, release);
+pub extern "C" fn __std_exception_destroy(data: GuestPtr<StdExceptionData>) {
+    stdexcept::destroy(data, |what| release(what.addr()));
 }

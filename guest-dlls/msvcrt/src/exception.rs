@@ -4,6 +4,7 @@
 //! `exception64` and `vc6` have the entries `exports.def` and
 //! `exports32.def` export under the x64 and the x86 names.
 
+use crt::abi::StdExceptionData;
 use guest_common::field;
 use guest_common::ptr::GuestPtr;
 use guest_common::stdexcept;
@@ -36,8 +37,8 @@ fn construct(this: Ptr, what: Ptr) -> u64 {
 }
 
 /// `__std_exception_data` of the object at `this`: `what` and `do_free`.
-fn message(this: Ptr) -> u64 {
-    field!(GuestPtr::<Exception>::new(nt_types::wide(this)), Exception.what).addr()
+fn message(this: Ptr) -> GuestPtr<StdExceptionData> {
+    field!(GuestPtr::<Exception>::new(nt_types::wide(this)), Exception.what).cast()
 }
 
 /// `exception::exception()`.
@@ -79,7 +80,7 @@ pub extern "C" fn assign(this: Ptr, from: Ptr) -> u64 {
 pub extern "C" fn destroy(this: Ptr) {
     let e = GuestPtr::<Exception>::new(nt_types::wide(this));
     field!(e, Exception.vfptr).write(nt_types::narrow(ptr::exception_vftable()));
-    stdexcept::destroy(message(this), heap::release);
+    stdexcept::destroy(message(this), |what| heap::release(what.addr()));
 }
 
 /// `const char *exception::what() const`.
@@ -112,8 +113,8 @@ pub extern "C" fn delete(this: Ptr, flags: u32) -> u64 {
 }
 
 /// A block for a copied message.
-fn copy_of(size: u64) -> u64 {
-    heap::alloc(size, false)
+fn copy_of(size: usize) -> GuestPtr<u8> {
+    GuestPtr::new(heap::alloc(size as u64, false))
 }
 
 // `exception::vftable` (the destructor, `what`), after its run-time type
