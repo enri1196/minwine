@@ -3,11 +3,60 @@
 // M11, D1305: the communication functions. The last argument is a serial port
 // that sends back what it gets, a pseudoterminal the runner made; without one
 // only what needs none is checked. It has no modem lines, so what drives or
-// reads them must fail. Rules are Learn's; the ones it does not state are
-// "observe" lines.
+// reads them must fail. Rules are Learn's and, for the definition strings,
+// native run 52106714478's (D1416); the ones neither states are "observe"
+// lines.
 #include "m11_b_p07.h"
 
 static HANDLE event(void) { return CreateEventW(NULL, TRUE, FALSE, NULL); }
+
+// What a definition does with a DCB whose members are all set, as in that run.
+static void definition(const char *def, DWORD baud, int bits, int parity, int stop, const char *flow) {
+    char got[8];
+    DCB d;
+    memset(&d, 0xFF, sizeof d);
+    d.DCBlength = 0;
+    d.BaudRate = 300, d.ByteSize = 5, d.Parity = SPACEPARITY, d.StopBits = ONE5STOPBITS;
+    d.fDtrControl = DTR_CONTROL_HANDSHAKE;
+    SetLastError(12345);
+    BOOL done = BuildCommDCBA(def, &d);
+    sprintf(got, "%d%d%d%d%d%d%d", d.fDtrControl, d.fRtsControl, d.fOutxCtsFlow, d.fOutxDsrFlow, d.fDsrSensitivity, d.fOutX, d.fInX);
+    if (!baud) {
+        printf("\"%s\" is none: ", def);
+        check("refused", !done && GetLastError() == ERROR_INVALID_PARAMETER && d.BaudRate == 300 && d.ByteSize == 5 && d.StopBits == ONE5STOPBITS && !strcmp(got, "2311111"));
+        return;
+    }
+    if (strcmp(got, flow)) printf("%s: ", got);
+    printf("\"%s\": ", def);
+    check("its members", done && GetLastError() == 12345 && d.BaudRate == baud && d.ByteSize == bits && d.Parity == parity && d.StopBits == stop && !strcmp(got, flow) && d.fParity && !d.DCBlength);
+}
+
+static void definitions(void) {
+    static const char *const none[] = {"COM1", "COM1:", "COM1: 9600,n,8,1", "COM1:9600,n,8,1", "COM1: baud=9600", "  9600,n,8,1", "  baud=9600", "baud = 9600", "dtr=hs", "rts=hs", "rts=tg", "9600,n,8,1 dtr=off", "9600,n,4,1", "9600,n,9,1"};
+    // Only what is named changes, and the stop bits: one, or two for 110 baud.
+    const char *same = "2311111";
+    definition("baud=19", 19200, 5, SPACEPARITY, ONESTOPBIT, same);
+    definition("baud=96", 9600, 5, SPACEPARITY, ONESTOPBIT, same);
+    definition("baud=115", 115, 5, SPACEPARITY, ONESTOPBIT, same);
+    definition("baud=110 stop=1", 110, 5, SPACEPARITY, ONESTOPBIT, same);
+    definition("baud=9600 baud=1200", 1200, 5, SPACEPARITY, ONESTOPBIT, same);
+    definition("baud=9600  ", 9600, 5, SPACEPARITY, ONESTOPBIT, same);
+    definition("stop=1.5", 300, 5, SPACEPARITY, ONE5STOPBITS, same);
+    definition("dtr=off", 300, 5, SPACEPARITY, ONESTOPBIT, "0311111");
+    definition("rts=on", 300, 5, SPACEPARITY, ONESTOPBIT, "2111111");
+    definition("xon=off", 300, 5, SPACEPARITY, ONESTOPBIT, "2311100");
+    definition("to=on", 300, 5, SPACEPARITY, ONESTOPBIT, same);
+    definition("", 300, 5, SPACEPARITY, ONESTOPBIT, same);
+    // The older form turns the flow control off, but for idsr.
+    definition("9600", 9600, 5, SPACEPARITY, ONESTOPBIT, "1100100");
+    definition("9600,n,8", 9600, 8, NOPARITY, ONESTOPBIT, "1100100");
+    definition("9600,,8,1", 9600, 8, SPACEPARITY, ONESTOPBIT, "1100100");
+    definition("110,n,8", 110, 8, NOPARITY, TWOSTOPBITS, "1100100");
+    definition("9600,n,8,1,", 9600, 8, NOPARITY, ONESTOPBIT, "1100100");
+    definition("9600,n,8,1,x", 9600, 8, NOPARITY, ONESTOPBIT, "1100111");
+    definition("9600,n,8,1,p", 9600, 8, NOPARITY, ONESTOPBIT, "2211100");
+    for (int i = 0; i < (int)(sizeof none / sizeof *none); i++) definition(none[i], 0, 0, 0, 0, "");
+}
 
 static void strings(void) {
     DCB d, was;
@@ -20,7 +69,7 @@ static void strings(void) {
     check("baud=1200", d.BaudRate == 1200 && d.Parity == NOPARITY && d.ByteSize == 8 && d.StopBits == ONESTOPBIT);
     check("no flow control", !d.fOutX && !d.fInX && !d.fOutxCtsFlow && !d.fOutxDsrFlow);
     check("the rest stays", d.XonChar == 7 && d.DCBlength == sizeof d);
-    DOES(BuildCommDCBW(L"COM1:9600,e,7,2", &d));
+    DOES(BuildCommDCBW(L"9600,e,7,2", &d));
     check("9600,e,7,2", d.BaudRate == 9600 && d.Parity == EVENPARITY && d.ByteSize == 7 && d.StopBits == TWOSTOPBITS);
     check("DTR and RTS are on", d.fDtrControl == DTR_CONTROL_ENABLE && d.fRtsControl == RTS_CONTROL_ENABLE);
     DOES(BuildCommDCBA("96,n,8,1,x", &d));
@@ -32,7 +81,6 @@ static void strings(void) {
     check("110 baud has two stop bits", d.StopBits == TWOSTOPBITS);
     was = d;
     FAILS(BuildCommDCBA("baud=fast", &d), ERROR_INVALID_PARAMETER);
-    FAILS(BuildCommDCBW(L"", &d), ERROR_INVALID_PARAMETER);
     check("a bad string changes nothing", !memcmp(&d, &was, sizeof d));
 
     memset(&t, 0x11, sizeof t);
@@ -82,7 +130,7 @@ static void no_port(void) {
     SetLastError(0);
     check("no default configuration", !GetDefaultCommConfigW(wide + 4, &c, &size) && !SetDefaultCommConfigA(low + 4, &c, sizeof c));
     check("no configuration dialog", !CommConfigDialogW(wide + 4, NULL, &c));
-    observe("their error", GetLastError());
+    SAME(GetLastError(), ERROR_INVALID_PARAMETER);
 }
 
 static HANDLE port(const char *name, DWORD flags) {
@@ -342,6 +390,7 @@ static void left_open(const char *name) {
 int main(int argc, char **argv) {
     guard();
     strings();
+    definitions();
     no_port();
     if (argc < 2) {
         printf("no port\n");

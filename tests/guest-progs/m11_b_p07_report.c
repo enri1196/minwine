@@ -2,8 +2,9 @@
 //
 // M11, D1305: what a program gives to Windows Error Reporting, its recovery
 // callback, and the callbacks for bad and for secured memory. The limits and
-// codes are Learn's and werapi.h's; those it does not name are inferred
-// (D1305) and are told as "observe" lines.
+// codes are Learn's, werapi.h's and native run 52106714478's (D1416). That run
+// ended at WerRegisterAppLocalDump(NULL), so the lines after it are still by
+// inference (D1305), but for the 512 entries, which its probe asked about.
 #include "m11_b_p07.h"
 
 // werapi.h's; by name, as an import library may lack some.
@@ -26,23 +27,54 @@ static void recovery(void) {
     DWORD ping = 0, flags = 9;
     BOOL cancelled = 7;
     HANDLE me = GetCurrentProcess();
-    SAME(GetApplicationRecoveryCallback(me, &f, &with, &ping, &flags), S_FALSE);
+    // Learn has S_FALSE here.
+    SAME(GetApplicationRecoveryCallback(me, &f, &with, &ping, &flags), NOT_FOUND);
     SAME(RegisterApplicationRecoveryCallback(recover, &ping, 0, 0), S_OK);
     SAME(GetApplicationRecoveryCallback(me, &f, &with, &ping, &flags), S_OK);
     check("recovery: the callback and its parameter", f == recover && with == &ping);
-    SAME(ping, RECOVERY_DEFAULT_PING_INTERVAL * 10000);
+    // In milliseconds, where Learn has 100-nanosecond units.
+    SAME(ping, RECOVERY_DEFAULT_PING_INTERVAL);
     SAME(flags, 0);
     SAME(RegisterApplicationRecoveryCallback(recover_too, NULL, RECOVERY_MAX_PING_INTERVAL, 0), S_OK);
     SAME(RegisterApplicationRecoveryCallback(recover, NULL, RECOVERY_MAX_PING_INTERVAL + 1, 0), E_INVALIDARG);
     SAME(GetApplicationRecoveryCallback(me, &f, &with, &ping, &flags), S_OK);
-    check("recovery: the second replaces the first", f == recover_too && !with && ping == RECOVERY_MAX_PING_INTERVAL * 10000u);
+    check("recovery: the second replaces the first", f == recover_too && !with && ping == RECOVERY_MAX_PING_INTERVAL);
     SAME(GetApplicationRecoveryCallback(me, NULL, &with, &ping, &flags), E_INVALIDARG);
     // Only within the callback.
     SAME(ApplicationRecoveryInProgress(&cancelled), E_FAIL);
     SAME(ApplicationRecoveryInProgress(NULL), E_INVALIDARG);
     SAME(UnregisterApplicationRecoveryCallback(), S_OK);
-    SAME(GetApplicationRecoveryCallback(me, &f, &with, &ping, &flags), S_FALSE);
-    observe("unregistering no callback", (DWORD)UnregisterApplicationRecoveryCallback());
+    SAME(GetApplicationRecoveryCallback(me, &f, &with, &ping, &flags), S_OK);
+    observe("the callback that was taken back", f != NULL);
+    SAME(UnregisterApplicationRecoveryCallback(), S_OK);
+}
+
+// The command line for a restart: the run's probe asked for this.
+static void restart(void) {
+    static wchar_t line[1025], got[1025];
+    DWORD size = 7, flags = 9;
+    HANDLE me = GetCurrentProcess();
+    SAME(GetApplicationRestartSettings(me, NULL, &size, &flags), NOT_FOUND);
+    SAME(size, 0);
+    wmemset(line, L'l', 1024);
+    SAME(RegisterApplicationRestart(line, 0), E_INVALIDARG);
+    line[1023] = 0;
+    SAME(RegisterApplicationRestart(line, 0), S_OK);
+    size = 1025;
+    SAME(GetApplicationRestartSettings(me, got, &size, &flags), S_OK);
+    check("restart: the longest line", size == 1024 && !wcscmp(got, line));
+    SAME(RegisterApplicationRestart(L"again", 0x80), S_OK);
+    for (DWORD room = 0; room < 6; room++) {
+        size = room, flags = 9, got[0] = L'?';
+        SAME(GetApplicationRestartSettings(me, got, &size, &flags), HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER));
+        check("restart: a short buffer", size == 6 && flags == 0x80 && !got[0]);
+    }
+    size = 0;
+    SAME(GetApplicationRestartSettings(me, NULL, &size, &flags), S_OK);
+    SAME(size, 6);
+    SAME(GetApplicationRestartSettings(NULL, got, &size, &flags), E_INVALIDARG);
+    SAME(UnregisterApplicationRestart(), S_OK);
+    SAME(UnregisterApplicationRestart(), S_OK);
 }
 
 static void report(void) {
@@ -64,19 +96,36 @@ static void report(void) {
     SAME(p_WerRegisterMemoryBlock(block, 1), S_OK);
     SAME(p_WerUnregisterMemoryBlock(block), S_OK);
     SAME(p_WerUnregisterMemoryBlock(block), NOT_FOUND);
-    observe("a block of more than 64 KiB", (DWORD)p_WerRegisterMemoryBlock(block, 65537));
-    observe("a block at NULL", (DWORD)p_WerRegisterMemoryBlock(NULL, 1));
+    SAME(p_WerRegisterMemoryBlock(block, 65537), E_INVALIDARG);
+    SAME(p_WerRegisterMemoryBlock(block, 0), E_INVALIDARG);
+    SAME(p_WerRegisterMemoryBlock(NULL, 1), E_INVALIDARG);
+    SAME(p_WerRegisterMemoryBlock(block, 1), S_OK);
+    SAME(p_WerRegisterMemoryBlock(block, 1), S_OK);
+    SAME(p_WerUnregisterMemoryBlock(block), S_OK);
+    SAME(p_WerUnregisterMemoryBlock(block), NOT_FOUND);
 
     SAME(p_WerRegisterExcludedMemoryBlock(block, sizeof block), S_OK);
     SAME(p_WerUnregisterExcludedMemoryBlock(block), S_OK);
     SAME(p_WerRegisterExcludedMemoryBlock(NULL, 1), E_INVALIDARG);
     SAME(p_WerRegisterExcludedMemoryBlock(block, 0), E_INVALIDARG);
-    observe("excluding none", (DWORD)p_WerUnregisterExcludedMemoryBlock(block));
+    SAME(p_WerUnregisterExcludedMemoryBlock(block), NOT_FOUND);
 
+    // Before the program has registered any.
+    SAME(p_WerUnregisterFile(L"C:\\p07\\a.log"), E_FAIL);
     SAME(p_WerRegisterFile(L"C:\\p07\\a.log", 2, 2), S_OK);
     SAME(p_WerUnregisterFile(L"C:\\p07\\a.log"), S_OK);
     SAME(p_WerUnregisterFile(L"C:\\p07\\a.log"), NOT_FOUND);
-    observe("a file of type 3", (DWORD)p_WerRegisterFile(L"C:\\p07\\a.log", 3, 0));
+    SAME(p_WerRegisterFile(L"C:\\p07\\a.log", 3, 0), E_INVALIDARG);
+    SAME(p_WerRegisterFile(L"C:\\p07\\a.log", 0, 0), E_INVALIDARG);
+    SAME(p_WerRegisterFile(L"C:\\p07\\a.log", 2, 4), E_INVALIDARG);
+    SAME(p_WerRegisterFile(NULL, 2, 0), E_INVALIDARG);
+    static wchar_t deep[MAX_PATH + 1] = L"C:\\";
+    wmemset(deep + 3, L'p', MAX_PATH - 3);
+    SAME(p_WerRegisterFile(deep, 2, 0), HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE));
+    SAME(p_WerUnregisterFile(deep), NOT_FOUND);
+    deep[MAX_PATH - 1] = 0;
+    SAME(p_WerRegisterFile(deep, 2, 0), S_OK);
+    SAME(p_WerUnregisterFile(deep), S_OK);
 
     SAME(p_WerRegisterCustomMetadata(L"Build", L"1.2 beta"), S_OK);
     SAME(p_WerUnregisterCustomMetadata(L"Build"), S_OK);
@@ -87,12 +136,13 @@ static void report(void) {
     SAME(p_WerRegisterCustomMetadata(L"Build", L"caf\u00E9"), E_INVALIDARG);
     wmemset(key, L'k', 70);
     wmemset(value, L'v', 140);
-    key[65] = value[128] = 0;
-    SAME(p_WerRegisterCustomMetadata(key, L"x"), E_INVALIDARG);
-    key[64] = 0;
+    // 64 characters and 128, werapi.h's limits, are too many; which of the two
+    // is refused, and that one less is taken, is inferred.
+    key[64] = value[128] = 0;
+    SAME(p_WerRegisterCustomMetadata(key, value), E_INVALIDARG);
+    SAME(p_WerUnregisterCustomMetadata(key), NOT_FOUND);
+    key[63] = value[127] = 0;
     SAME(p_WerRegisterCustomMetadata(key, value), S_OK);
-    value[128] = L'v', value[129] = 0;
-    SAME(p_WerRegisterCustomMetadata(L"Build", value), E_INVALIDARG);
     SAME(p_WerUnregisterCustomMetadata(key), S_OK);
     // At most WER_MAX_REGISTERED_METADATA.
     int kept = 0;
@@ -113,7 +163,8 @@ static void report(void) {
     SAME(p_WerUnregisterAdditionalProcess(me), S_OK);
     SAME(p_WerUnregisterAdditionalProcess(me), NOT_FOUND);
 
-    SAME(p_WerRegisterAppLocalDump(NULL), E_INVALIDARG);
+    // Windows raises an exception for NULL.
+    key[63] = L'k', key[64] = 0;
     SAME(p_WerRegisterAppLocalDump(key), E_INVALIDARG); // 65 with the NUL
     observe("a dump of a program without a package", (DWORD)p_WerRegisterAppLocalDump(L"dumps"));
     observe("no dump to cancel", (DWORD)p_WerUnregisterAppLocalDump());
@@ -165,6 +216,7 @@ static void callbacks(void) {
 int main(void) {
     guard();
     recovery();
+    restart();
     report();
     callbacks();
     return leave();

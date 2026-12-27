@@ -364,17 +364,12 @@ const CREATE_EMPTY: u32 = 4;
 
 /// `NTSTATUS RtlCreateEnvironmentEx(PVOID SourceEnvironment, PVOID
 /// *Environment, ULONG Flags)`: a copy of the source, or of the process's
-/// block for NULL. phnt has the flags; an unknown one, or
-/// `TRANSLATE_FROM_OEM` without `TRANSLATE`, is `STATUS_INVALID_PARAMETER`
-/// (inferred). The process's own block is never translated.
+/// block for NULL. phnt has the flags; an unknown one and
+/// `TRANSLATE_FROM_OEM` without `TRANSLATE` are taken (run 52106714478, D1416),
+/// and change nothing (inferred). The process's own block is never translated.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCreateEnvironmentEx(source: Ptr, environment: Ptr, flags: u32) -> u32 {
     let (source, environment) = (nt_types::wide(source), nt_types::wide(environment));
-    if flags & !(CREATE_TRANSLATE | CREATE_FROM_OEM | CREATE_EMPTY) != 0
-        || flags & (CREATE_TRANSLATE | CREATE_FROM_OEM) == CREATE_FROM_OEM
-    {
-        return NtStatus::INVALID_PARAMETER.to_raw();
-    }
     let new = if flags & CREATE_EMPTY != 0 {
         allocate(2)
     } else if source != 0 && flags & CREATE_TRANSLATE != 0 {
@@ -415,19 +410,17 @@ fn translated(source: u64, oem: bool) -> Option<VirtualRegion> {
 
 /// `NTSTATUS RtlSetEnvironmentStrings(PCWSTR NewEnvironment, SIZE_T
 /// NewEnvironmentSize)`: a copy of the block becomes the process's. The size
-/// is in bytes; a block without two NULs at its end is
-/// `STATUS_INVALID_PARAMETER` (inferred).
+/// is in bytes; Windows takes a block without its last NUL (run 52106714478,
+/// D1416), which the copy then has.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlSetEnvironmentStrings(new: Ptr, size: Ptr) -> u32 {
     let (new, size) = (nt_types::wide(new), nt_types::wide(size) as usize);
-    if new == 0 || !size.is_multiple_of(2) || !(4..=2 * MAX_BLOCK_UNITS).contains(&size) {
+    if new == 0 || !size.is_multiple_of(2) || !(2..=2 * MAX_BLOCK_UNITS).contains(&size) {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    let Some(copy) = allocate(size / 2) else { return NtStatus::NO_MEMORY.to_raw() };
+    // Fresh pages: two NULs end the copy whatever the caller's block has.
+    let Some(copy) = allocate(size / 2 + 2) else { return NtStatus::NO_MEMORY.to_raw() };
     ptr::copy(copy.addr(), new, size as u64);
-    if !ptr::bytes(copy.addr(), size).ends_with(&[0; 4]) {
-        return NtStatus::INVALID_PARAMETER.to_raw();
-    }
     RtlSetCurrentEnvironment(nt_types::narrow(copy.into_raw()), 0)
 }
 

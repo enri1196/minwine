@@ -185,7 +185,7 @@ fn loader_calls() {
     assert_eq!(t.status(proc_by_name("fix_add")), NtStatus::SUCCESS);
     let add = t.mem.read_u64(out).unwrap();
     assert!(add > base);
-    assert_eq!(t.status(proc_by_name("nope")), NtStatus::PROCEDURE_NOT_FOUND);
+    assert_eq!(t.status(proc_by_name("nope")), NtStatus::ENTRYPOINT_NOT_FOUND);
     let by_ordinal = |o: u64| RawCall::new(Sysno::LdrGetProcedureAddress, &[base, 0, o, out]);
     assert_eq!(t.status(by_ordinal(1)), NtStatus::SUCCESS);
     assert_eq!(t.mem.read_u64(out).unwrap(), add);

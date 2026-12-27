@@ -1,13 +1,13 @@
 //! `RtlDosApplyFileIsolationRedirection_Ustr` (D1277): the file a DLL name
 //! stands for in the active activation context.
 //!
-//! What each argument is, is phnt's description of it. Inferred, since phnt
-//! gives no rules: which arguments are refused, that the flags given back are
-//! 0, and that the sizes are 0 when there is no file. Known from ReactOS's
-//! tests of Windows and not observed by us: that a name with nothing to
-//! redirect is `STATUS_SXS_KEY_NOT_FOUND`, and that of the names with a
-//! directory only those in the system directory are redirected. The private DLL
-//! path of a `.local` file (flag 1) is not looked at: no process here has one.
+//! What each argument is, is phnt's description of it, corrected by run
+//! 52106714478 (D1416). Inferred: that the flags given back are 0, that the
+//! sizes are 0 when there is no file, and the status without a string for the
+//! name. Known from ReactOS's tests of Windows and not observed by us: that
+//! with flag 1 the names in the system directory are redirected as well. The
+//! private DLL path of a `.local` file (flag 1's other meaning) is not looked
+//! at: no process here has one.
 
 use nt_types::abi::UnicodeString;
 use nt_types::{NtStatus, Ptr, wide};
@@ -22,28 +22,29 @@ use crate::strings::units;
 
 const KEY_NOT_FOUND: NtStatus = NtStatus(0xC015_0008);
 
-/// The part of `name` that can be redirected: all of a bare name, and the file
-/// of one in the system directory.
-fn redirectable(name: &[u16]) -> Option<&[u16]> {
+/// The part of `name` that can be redirected: all of a bare name, and with
+/// `system` the file of one in the system directory.
+fn redirectable(name: &[u16], system: bool) -> Option<&[u16]> {
     let at = name.iter().rposition(|&u| separates(u) || u == u16::from(b':')).map_or(0, |i| i + 1);
     let (directory, file) = name.split_at(at);
     let root = wide(RtlGetNtSystemRoot());
-    let system = units(root, ptr::wcslen(root)).chain(r"\System32\".encode_utf16());
-    let ours = directory.is_empty() || directory.iter().map(|&u| upcase(u)).eq(system.map(upcase));
+    let place = units(root, ptr::wcslen(root)).chain(r"\System32\".encode_utf16());
+    let ours = directory.is_empty() || system && directory.iter().map(|&u| upcase(u)).eq(place.map(upcase));
     (ours && !file.is_empty()).then_some(file)
 }
 
 /// `NTSTATUS RtlDosApplyFileIsolationRedirection_Ustr(ULONG Flags,
 /// PCUNICODE_STRING OriginalName, PCUNICODE_STRING Extension, PUNICODE_STRING
 /// StaticString, PUNICODE_STRING DynamicString, PUNICODE_STRING *NewName,
-/// PULONG NewFlags, PSIZE_T FileNameSize, PSIZE_T RequiredLength)`: the
+/// PULONG NewFlags, PSIZE_T FilePartPrefixCch, PSIZE_T BytesRequired)`: the
 /// redirected name goes to the static string, or to a new one in the dynamic
-/// string when it does not fit; `NewName` says which. `FileNameSize` is its
-/// size in bytes and `RequiredLength` what a buffer for it needs, with the
-/// terminator.
+/// string when it does not fit; `NewName` says which. `FilePartPrefixCch` is
+/// the characters before its file part, and `BytesRequired` says `MAX_PATH`
+/// characters however short the name (run 52106714478, D1416); that a longer
+/// one's own size is said is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDosApplyFileIsolationRedirection_Ustr(
-    _flags: u32,
+    flags: u32,
     original: Ptr,
     extension: Ptr,
     fixed: Ptr,
@@ -53,8 +54,10 @@ pub extern "system" fn RtlDosApplyFileIsolationRedirection_Ustr(
     size: Ptr,
     required: Ptr,
 ) -> u32 {
-    let sizes = |bytes: usize, room: usize| {
-        for (at, n) in [(size, bytes), (required, room)] {
+    const RESPECT_DOT_LOCAL: u32 = 1;
+    const MAX_PATH: usize = 260;
+    let sizes = |prefix: usize, room: usize| {
+        for (at, n) in [(size, prefix), (required, room)] {
             if at != 0 {
                 write_ptr(wide(at), n as u64);
             }
@@ -65,14 +68,9 @@ pub extern "system" fn RtlDosApplyFileIsolationRedirection_Ustr(
     if new_flags != 0 {
         write_u32(wide(new_flags), 0);
     }
-    // The name must have somewhere to go, and with two places the caller must
-    // be able to learn which one has it.
-    let answerable = match [fixed, dynamic].iter().filter(|&&at| at != 0).count() {
-        0 => false,
-        1 => true,
-        _ => new_name != 0,
-    };
-    if !answerable || original == 0 {
+    // With two places the caller must be able to learn which one has the name.
+    // Without any, `put` finds no room.
+    if original == 0 || (fixed != 0 && dynamic != 0 && new_name == 0) {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
     let read = |at: Ptr| copy_string(GuestPtr::<UnicodeString>::new(wide(at)).read());
@@ -81,9 +79,10 @@ pub extern "system" fn RtlDosApplyFileIsolationRedirection_Ustr(
         if extension == 0 || has_extension(&name) { copy_string(UnicodeString::default()) } else { read(extension) };
     let Some(default) = default else { return NtStatus::NO_MEMORY.to_raw() };
     raw((|| {
-        let file = redirectable(&name).ok_or(KEY_NOT_FOUND)?;
+        let file = redirectable(&name, flags & RESPECT_DOT_LOCAL != 0).ok_or(KEY_NOT_FOUND)?;
         let path = dll_file(file.iter().chain(&*default).copied()).ok_or(KEY_NOT_FOUND)??;
-        sizes(2 * path.len(), 2 * (path.len() + 1));
+        let file = path.iter().rposition(|&u| separates(u)).map_or(0, |i| i + 1);
+        sizes(file, 2 * MAX_PATH.max(path.len() + 1));
         out.put(&path)
     })())
 }

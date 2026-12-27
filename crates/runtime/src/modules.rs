@@ -1729,18 +1729,18 @@ impl Modules {
                     env.lookup_miss(&format!("{dll}!{symbol}{absent}"));
                     return Err(match symbol {
                         Symbol::Ordinal(_) => NtStatus::ORDINAL_NOT_FOUND,
-                        Symbol::Name(_) => NtStatus::PROCEDURE_NOT_FOUND,
+                        Symbol::Name(_) => NtStatus::ENTRYPOINT_NOT_FOUND,
                     });
                 }
                 Err(LoadError::ForwarderTooDeep { dll, symbol }) => {
                     env.lookup_miss(&format!("{dll}!{symbol} (forwarder chain too deep)"));
-                    return Err(NtStatus::PROCEDURE_NOT_FOUND);
+                    return Err(NtStatus::ENTRYPOINT_NOT_FOUND);
                 }
                 Err(e) => return Err(status_of(&RunError::Load(e))),
             }
         }
         env.lookup_miss(&format!("{name}!{symbol} (forwarder chain too deep)"));
-        Err(NtStatus::PROCEDURE_NOT_FOUND)
+        Err(NtStatus::ENTRYPOINT_NOT_FOUND)
     }
 }
 

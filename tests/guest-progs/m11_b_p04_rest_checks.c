@@ -5,8 +5,9 @@
 // M11, D1277: the file a name stands for in the active activation context,
 // RtlAssert and verifier stops, the loader's failure data, silent process exits, a token's object
 // directory, OWNER RIGHTS entries, and the calls minwine refuses. Checked by
-// the program itself (D49): Wine lacks nearly all of them. The checks marked
-// "inferred" are minwine's, not Windows'.
+// the program itself (D49): Wine lacks nearly all of them. Windows' answers are
+// those of the native run 52106714478 (D1416); the checks marked "inferred" are
+// minwine's.
 
 #include "m11_b_p04.h"
 
@@ -28,7 +29,6 @@ NTP(RtlAddAccessAllowedAceEx, PACL, ULONG, ULONG, ACCESS_MASK, PSID);
 #define ST_BUFFER_TOO_SMALL 0xC0000023u
 #define ST_NOT_SUPPORTED 0xC00000BBu
 #define ST_INVALID_HANDLE 0xC0000008u
-#define ST_DLL_NOT_FOUND 0xC0000135u
 
 static HANDLE context(const char *text, char *path) {
     GetTempPathA(MAX_PATH, path);
@@ -58,7 +58,8 @@ static void isolation(void) {
     SIZE_T size = 9, need = 9;
     EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(0, &name, &dll, &fixed, NULL, &used, &flags, &size, &need),
           ST_KEY_NOT_FOUND);
-    CHECK(!used && !size && !need && !flags); // inferred
+    // One of these is not 0 on Windows.
+    printf("not redirected: %d %u %u %lu\n", used != NULL, (unsigned)size, (unsigned)need, flags);
 
     ULONG_PTR cookie;
     CHECK(ActivateActCtx(h, &cookie));
@@ -67,12 +68,12 @@ static void isolation(void) {
     MultiByteToWideChar(CP_ACP, 0, path, -1, wanted, MAX_PATH);
     wcscpy(wcsrchr(wanted, '\\') + 1, L"P04Redir.dll");
     CHECK(used == &fixed && !wcsicmp(room, wanted) && fixed.Length == 2 * wcslen(wanted));
-    // phnt: the redirected name's size in bytes, and the bytes it requires.
-    EQUAL(size, 2 * wcslen(wanted));
-    EQUAL(need, 2 * wcslen(wanted) + 2);
-    // Only a bare name or one in the system directory is redirected (known
-    // from ReactOS's tests of Windows, not observed by us); a name with a dot
-    // gets no extension.
+    // The characters before the file part, and the bytes of MAX_PATH.
+    EQUAL(size, wcsrchr(wanted, '\\') + 1 - wanted);
+    EQUAL(need, 2 * MAX_PATH);
+    // Only a bare name is redirected, and with flag 1 one in the system
+    // directory (known from ReactOS's tests of Windows, not observed by us); a
+    // name with a dot gets no extension.
     WCHAR system[MAX_PATH], upper[MAX_PATH], below[MAX_PATH], beside[MAX_PATH];
     GetSystemDirectoryW(system, MAX_PATH);
     wsprintfW(upper, L"%s\\P04REDIR", system);
@@ -83,10 +84,14 @@ static void isolation(void) {
     const struct {
         const WCHAR *name;
         BOOL found;
-    } names[] = {{system, TRUE},
-                 {upper, TRUE},
+        ULONG flags;
+    } names[] = {{system, FALSE},
+                 {upper, FALSE},
+                 {system, TRUE, 1},
+                 {upper, TRUE, 1},
                  {L"p04REDIR.dll", TRUE},
                  {below, FALSE},
+                 {below, FALSE, 1},
                  {beside, FALSE},
                  {L"E:\\games\\p04redir.dll", FALSE},
                  {L"bin\\p04redir", FALSE},
@@ -98,28 +103,30 @@ static void isolation(void) {
                  {L"", FALSE}};
     for (int i = 0; i < (int)COUNT(names); i++) {
         Unicode n = us(names[i].name);
-        EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(0, &n, &dll, &fixed, NULL, &used, NULL, NULL, NULL),
+        EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(names[i].flags, &n, &dll, &fixed, NULL, &used, NULL, NULL, NULL),
               names[i].found ? 0 : ST_KEY_NOT_FOUND);
     }
     EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(0, &other, &dll, &fixed, NULL, &used, NULL, NULL, NULL),
           ST_KEY_NOT_FOUND);
     EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(0, &name, NULL, &fixed, NULL, &used, NULL, NULL, NULL),
           ST_KEY_NOT_FOUND);
-    // A built-in assembly's file is in System32 (D316).
+    // A built-in assembly's file is in System32 (D316), not in WinSxS.
     Unicode controls = us(L"comctl32"), little = {0, 10, room};
     EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(0, &controls, &dll, &little, &dynamic, &used, NULL, NULL, &need), 0);
-    EQUAL(need, sizeof L"C:\\Windows\\System32\\comctl32.dll");
+    EQUAL(need, 2 * MAX_PATH);
     CHECK(used == &dynamic && dynamic.Buffer && GetFileAttributesW(dynamic.Buffer) != INVALID_FILE_ATTRIBUTES);
-    CHECK(dynamic.Buffer && !wcsicmp(dynamic.Buffer, L"C:\\Windows\\System32\\comctl32.dll"));
+    CHECK(dynamic.Buffer && !wcsicmp(wcsrchr(dynamic.Buffer, '\\'), L"\\comctl32.dll"));
     HeapFree(GetProcessHeap(), 0, dynamic.Buffer);
     EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(0, &controls, &dll, &little, NULL, NULL, NULL, NULL, &need),
           ST_BUFFER_TOO_SMALL);
-    EQUAL(need, sizeof L"C:\\Windows\\System32\\comctl32.dll");
-    // Refused for want of a name, a place, or a way to say which place: inferred.
+    EQUAL(need, 2 * MAX_PATH);
+    // Refused for want of a name or a way to say which place, but not for want of
+    // a place: which status that has is inferred.
     CHECK(OR_RAISES(RtlDosApplyFileIsolationRedirection_Ustr(0, NULL, &dll, &fixed, NULL, &used, NULL, NULL, NULL) ==
                     ST_INVALID_PARAMETER));
-    CHECK(OR_RAISES(RtlDosApplyFileIsolationRedirection_Ustr(0, &name, &dll, NULL, NULL, &used, NULL, NULL, NULL) ==
-                    ST_INVALID_PARAMETER));
+    ULONG nowhere = RtlDosApplyFileIsolationRedirection_Ustr(0, &name, &dll, NULL, NULL, &used, NULL, NULL, NULL);
+    CHECK(nowhere != ST_INVALID_PARAMETER);
+    printf("nowhere to go: %lx\n", nowhere);
     CHECK(OR_RAISES(RtlDosApplyFileIsolationRedirection_Ustr(0, &name, &dll, &fixed, &dynamic, NULL, NULL, NULL, NULL) ==
                     ST_INVALID_PARAMETER));
     DeactivateActCtx(0, cookie);
@@ -138,14 +145,14 @@ static LONG CALLBACK breaking(EXCEPTION_POINTERS *e) {
 static void silent_exits(void) {
     EQUAL(RtlReportSilentProcessExit(GetCurrentProcess(), 0), 0);
     EQUAL(RtlReportSilentProcessExit((HANDLE)0x7770, 0), ST_INVALID_HANDLE);
-    // A watched program: there is no monitor to report to.
+    // A watched program: Windows says no more, whether it reports or not.
     WCHAR key[MAX_PATH] = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\";
     WCHAR self[MAX_PATH];
     GetModuleFileNameW(NULL, self, MAX_PATH);
     wcscat(key, wcsrchr(self, '\\') + 1);
     DWORD flag = 0x200;
     EQUAL(RegSetKeyValueW(HKEY_LOCAL_MACHINE, key, L"GlobalFlag", REG_DWORD, &flag, sizeof flag), 0);
-    EQUAL(RtlReportSilentProcessExit(GetCurrentProcess(), 0), ST_NOT_SUPPORTED);
+    EQUAL(RtlReportSilentProcessExit(GetCurrentProcess(), 0), 0);
     flag = 0x100;
     EQUAL(RegSetKeyValueW(HKEY_LOCAL_MACHINE, key, L"GlobalFlag", REG_DWORD, &flag, sizeof flag), 0);
     EQUAL(RtlReportSilentProcessExit(GetCurrentProcess(), 0), 0);
@@ -163,17 +170,24 @@ static void token_path(void) {
     wsprintfW(wanted, L"\\Sessions\\%u\\BaseNamedObjects", session);
     CHECK(got.Buffer && !wcscmp(got.Buffer, wanted) && got.Length == 2 * wcslen(wanted));
     HeapFree(GetProcessHeap(), 0, got.Buffer);
-    // S-1-15-2-7-8.
+    // S-1-15-2-7-8, which is no package's SID: success, but not
+    // AppContainerNamedObjects\S-1-15-2-7-8. One of revision 0 is taken too.
     struct {
         BYTE revision, count, authority[6];
-        DWORD parts[3];
-    } container = {1, 3, {0, 0, 0, 0, 0, 15}, {2, 7, 8}};
+        DWORD parts[8];
+    } container = {1, 3, {0, 0, 0, 0, 0, 15}, {2, 7, 8, 9, 10, 11, 12, 13}};
+    for (; container.revision != 0xFF; container.revision--) {
+        EQUAL(RtlGetTokenNamedObjectPath(token, &container, &got), 0);
+        CHECK(got.Buffer && !wcsstr(got.Buffer, L"S-1-15-2-7-8"));
+        HeapFree(GetProcessHeap(), 0, got.Buffer);
+    }
+    // A package's: inferred, from Learn's GetAppContainerNamedObjectPath.
+    container.revision = 1;
+    container.count = 8;
     EQUAL(RtlGetTokenNamedObjectPath(token, &container, &got), 0);
-    wsprintfW(wanted, L"\\Sessions\\%u\\AppContainerNamedObjects\\S-1-15-2-7-8", session);
+    wsprintfW(wanted, L"\\Sessions\\%u\\AppContainerNamedObjects\\S-1-15-2-7-8-9-10-11-12-13", session);
     CHECK(got.Buffer && !wcscmp(got.Buffer, wanted));
     HeapFree(GetProcessHeap(), 0, got.Buffer);
-    container.revision = 0;
-    EQUAL(RtlGetTokenNamedObjectPath(token, &container, &got), 0xC0000078u);
     EQUAL(RtlGetTokenNamedObjectPath((HANDLE)0x7770, NULL, &got), ST_INVALID_HANDLE);
     CloseHandle(token);
 }
@@ -198,12 +212,16 @@ static void owner_entries(void) {
     CHECK(RtlOwnerAcesPresent(&a.acl));
 }
 
+// Windows has these, and none answered STATUS_NOT_SUPPORTED: known limits of
+// minwine's, which are printed. (LdrInitShimEngineDynamic crashed there with
+// these arguments.)
 static void refusals(void) {
     HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
 #define REFUSES(name, type, ...)                                                                                       \
     do {                                                                                                               \
         ULONG(NTAPI * f) type = (void *)GetProcAddress(ntdll, #name);                                                  \
-        CHECK(f && OR_RAISES(f(__VA_ARGS__) == ST_NOT_SUPPORTED));                                                     \
+        CHECK(f);                                                                                                      \
+        printf(#name ": refused %d\n", f && OR_RAISES(f(__VA_ARGS__) == ST_NOT_SUPPORTED));                            \
     } while (0)
     DWORD policy = 0;
     void *at = NULL;
@@ -219,40 +237,39 @@ static void refusals(void) {
     REFUSES(LdrSetImplicitPathOptions, (void *, ULONG), ntdll, 0);
     REFUSES(RtlComputeImportTableHash, (HANDLE, void *, ULONG), NULL, hash, 1);
     REFUSES(LdrProcessInitializationComplete, (void), );
-    // phnt's two arguments, as run r1 has them; the i686 library says one.
-    BOOL(NTAPI * shim)(void *, void *) = (void *)GetProcAddress(ntdll, "LdrInitShimEngineDynamic");
-    CHECK(shim && OR_RAISES(!shim(ntdll, &at)));
+    CHECK(GetProcAddress(ntdll, "LdrInitShimEngineDynamic"));
 }
 
 static void stops(void) {
     HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-    // A variable of ntdll's.
+    // A variable of ntdll's. What the 32-bit one has was not that text.
     const WCHAR *const *name = (void *)GetProcAddress(ntdll, "RtlNtdllName");
-    CHECK(name && !wcscmp(*name, L"ntdll.dll"));
+    CHECK(name);
+#ifdef _WIN64
+    CHECK(!wcscmp(*name, L"ntdll.dll"));
+#endif
     ULONG(NTAPI * deployment)(ULONG) = (void *)GetProcAddress(ntdll, "RtlOsDeploymentState");
     CHECK(deployment && deployment(0) == 1); // OS_DEPLOYMENT_STANDARD
 
-    // A breakpoint, whoever is there to see it: inferred.
+    // Without a debugger there is no breakpoint, and the program goes on.
     void *handler = AddVectoredExceptionHandler(1, breaking);
     RtlAssert("1 == 2", "p04.c", 40, NULL);
     RtlAssert("x", "p04.c", 0, "message ");
-    EQUAL(breaks, 2);
     VOID(NTAPI * stop)(ULONG_PTR, PSTR, ULONG_PTR, PSTR, ULONG_PTR, PSTR, ULONG_PTR, PSTR, ULONG_PTR, PSTR) =
         (void *)GetProcAddress(ntdll, "RtlApplicationVerifierStop");
     CHECK(stop);
     if (stop)
         stop(0xAB, "p04 stops", 1, "one", ~(ULONG_PTR)0, "all", 0, NULL, 0, NULL);
-    EQUAL(breaks, 3);
+    EQUAL(breaks, 0);
     RemoveVectoredExceptionHandler(handler);
 }
 
-// The last failed load: inferred.
+// A failed load leaves it all zero.
 static void failure_data(void) {
     CHECK(!LoadLibraryW(L"p04-there-is-no-dll-with-such-a-long-name.dll"));
     FailureData *failed = LdrGetFailureData();
     CHECK(failed && failed == LdrGetFailureData());
-    EQUAL(failed->Status, ST_DLL_NOT_FOUND);
-    CHECK(!wcscmp(failed->DllName, L"p04-there-is-no-dll-with-such-a"));
+    CHECK(!failed->Status && !failed->DllName[0]);
     CHECK(!failed->AdditionalInfo[0]);
 }
 

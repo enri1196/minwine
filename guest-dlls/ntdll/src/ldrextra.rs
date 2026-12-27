@@ -20,19 +20,18 @@ const CURRENT_PROCESS: SPtr = SPtr::MAX;
 
 // ------------------------------------------------------------ modules
 
-/// `LDR_GET_PROCEDURE_ADDRESS_DONT_RECORD_FORWARDER`: nothing is recorded
-/// here in any case.
-const DONT_RECORD_FORWARDER: u32 = 1;
-
 /// `NTSTATUS LdrGetProcedureAddressEx(PVOID DllHandle, PCANSI_STRING
 /// ProcedureName, ULONG ProcedureNumber, PVOID *ProcedureAddress, ULONG
-/// Flags)`; a flag phnt does not have is `STATUS_INVALID_PARAMETER`
-/// (inferred).
+/// Flags)`; a flag phnt does not have changes nothing (0x100, run 52106714478,
+/// D1416).
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrGetProcedureAddressEx(module: Ptr, name: Ptr, ordinal: u32, address: Ptr, flags: u32) -> u32 {
-    if flags & !DONT_RECORD_FORWARDER != 0 {
-        return NtStatus::INVALID_PARAMETER.to_raw();
-    }
+pub extern "system" fn LdrGetProcedureAddressEx(
+    module: Ptr,
+    name: Ptr,
+    ordinal: u32,
+    address: Ptr,
+    _flags: u32,
+) -> u32 {
     stubs::LdrGetProcedureAddress(module, name, ordinal, address)
 }
 

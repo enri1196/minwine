@@ -121,10 +121,23 @@ pub extern "system" fn RtlConvertDeviceFamilyInfoToString(
 
 /// `NTSTATUS RtlRaiseCustomSystemEventTrigger(PCUSTOM_SYSTEM_EVENT_TRIGGER_CONFIG
 /// TriggerConfig)`: there is no system event broker, so "no subscribers are
-/// present" (Learn's words for the status).
+/// present" (Learn's words for the status). A trigger without an id is wrong
+/// (native run 52106714478, D1416).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlRaiseCustomSystemEventTrigger(config: Ptr) -> u32 {
-    if config == 0 { NtStatus::INVALID_PARAMETER.to_raw() } else { NtStatus::INSTANCE_NOT_AVAILABLE.to_raw() }
+pub extern "system" fn RtlRaiseCustomSystemEventTrigger(config: GuestPtr<TriggerConfig>) -> u32 {
+    if config.is_null() || field!(config, TriggerConfig.id).read() == 0 {
+        NtStatus::INVALID_PARAMETER.to_raw()
+    } else {
+        NtStatus::INSTANCE_NOT_AVAILABLE.to_raw()
+    }
+}
+
+/// `CUSTOM_SYSTEM_EVENT_TRIGGER_CONFIG` (`winnt.h`).
+#[repr(C)]
+pub struct TriggerConfig {
+    size: u32,
+    /// `PCWSTR TriggerId`.
+    id: Ptr,
 }
 
 // ------------------------------------------------------------ the session
@@ -150,10 +163,11 @@ pub extern "system" fn RtlGetConsoleSessionForegroundProcessId() -> u64 {
 }
 
 /// `NTSTATUS RtlGetSessionProperties(ULONG SessionId, PRTL_SESSION_PROPERTIES
-/// SessionProperties)`: whether it is the caller's session.
+/// SessionProperties)`: 0, for the caller's session and for another (native
+/// run 52106714478, D1416).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetSessionProperties(session: u32, properties: Ptr) -> u32 {
-    write_u32(wide(properties), (session == SESSION_ID).into());
+pub extern "system" fn RtlGetSessionProperties(_session: u32, properties: Ptr) -> u32 {
+    write_u32(wide(properties), 0);
     0
 }
 
@@ -187,8 +201,8 @@ pub extern "system" fn RtlIsCurrentThread(thread: SPtr) -> u8 {
     (s == 0 && (its.unique_process, its.unique_thread) == (own.unique_process, own.unique_thread)).into()
 }
 
-/// Write `value` to `out` if `process` is the caller's; an `HRESULT_FROM_NT`
-/// of the failed query otherwise.
+/// Write `value` to `out` if `process` is the caller's and the handle may ask
+/// for the cookie; an `HRESULT_FROM_NT` of the failed query otherwise.
 fn remote(process: SPtr, out: Ptr, value: impl FnOnce() -> u64) -> u32 {
     /// `FACILITY_NT_BIT`.
     const NT: u32 = 0x1000_0000;
@@ -196,12 +210,15 @@ fn remote(process: SPtr, out: Ptr, value: impl FnOnce() -> u64) -> u32 {
     if out == 0 {
         return failure(NtStatus::INVALID_PARAMETER);
     }
+    let mut cookie = 0u32;
+    let class = nt_types::memory::PROCESS_COOKIE;
+    let s = NtStatus(stubs::NtQueryInformationProcess(process, class, narrow(addr_of(&mut cookie)), 4, 0));
+    if s.is_error() {
+        return failure(s);
+    }
     // Another process does not give its cookie here.
     if RtlIsCurrentProcess(process) == 0 {
-        let mut cookie = 0u32;
-        let class = nt_types::memory::PROCESS_COOKIE;
-        let s = NtStatus(stubs::NtQueryInformationProcess(process, class, narrow(addr_of(&mut cookie)), 4, 0));
-        return failure(if s.is_error() { s } else { NtStatus::NOT_SUPPORTED });
+        return failure(NtStatus::NOT_SUPPORTED);
     }
     write_ptr(wide(out), value());
     0

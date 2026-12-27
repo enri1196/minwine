@@ -11,13 +11,13 @@
 //!
 //! Native run 51923981536 has the text being hashed at the context's start
 //! (D1400), not behind the state, as the `sha.h` of Microsoft's Windows Media
-//! Format SDK has it, whose structure is 24 bytes larger. What follows the
-//! block is inferred. The block function is the pinned `sha1` crate's.
+//! Format SDK has it, whose structure is 24 bytes larger; run 52106714478 has
+//! the state and the count behind the block as here (D1416). The block function is the pinned `sha1` crate's.
 
 /// The bytes of a context.
 pub const STATE_LEN: usize = 92;
-/// Those behind `buffer`, which `A_SHAInit` writes.
-pub const STATE_AT: usize = 64;
+/// Those behind `buffer`.
+const STATE_AT: usize = 64;
 
 /// FIPS 180-4's initial state.
 const INIT: [u32; 5] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0];

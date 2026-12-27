@@ -17,11 +17,10 @@ pub fn without_trailing_separators(path: &[u16]) -> usize {
 }
 
 /// `RtlGetLengthWithoutLastFullDosOrNtPathElement`: up to and with the first
-/// separator before the last element. *Inferred*, for phnt has only the name:
-/// a root or a server alone leaves the length of its `\??\`, `\\?\` or
+/// separator before the last element. Native run 52106714478 confirms it for
+/// eleven paths (D1416): a root or a server alone leaves the length of its `\??\`, `\\?\` or
 /// `\??\UNC\`, 0 without one; the one element of `\Device` leaves 0; and
-/// `None`, an error, is the answer for a path from the current directory. The
-/// review of D1277 found these in what Wine expects of the function.
+/// `None`, an error, is the answer for a path from the current directory.
 pub fn without_last_element(path: &[u16]) -> Option<usize> {
     let prefix = prefix(path);
     let rooted = prefix == 0 && path_type(path) == PathType::Rooted;

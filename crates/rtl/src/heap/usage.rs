@@ -102,15 +102,13 @@ impl Heap {
         self.executable(m)
     }
 
-    /// `RtlProtectHeap`: call `f` with the start and size of each range of
-    /// committed memory, the one with the heap's header last or first.
-    /// Nothing is read of a range once `f` has had it.
+    /// `RtlProtectHeap`: call `f` with the start and size of each segment's
+    /// committed memory, the one with the heap's header first. The large blocks
+    /// are not told: Windows leaves theirs as it is (native run 52106714478,
+    /// D1416). Nothing is read of a range once `f` has had it.
     pub fn ranges<M: Memory>(self, m: &M, mut f: impl FnMut(u64, u64)) {
         if !self.valid(m) {
             return;
-        }
-        for (base, bytes) in self.larges(m) {
-            f(base, bytes);
         }
         for s in self.segments(m) {
             f(s.base, s.committed - s.base);

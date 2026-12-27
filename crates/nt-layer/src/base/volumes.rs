@@ -207,7 +207,13 @@ pub(super) fn call(b: &mut NtLayer, d: &DosDevices) -> Result<NtReply, NtStatus>
         }
     }
     if changes && is_system_name(&vfs::utf16_name(&d.name)?) {
-        return Err(NtStatus::ACCESS_DENIED);
+        // What is no mapping of the name is not there to be taken away (native
+        // run 52106714478, D1416).
+        let own = rtl::volume::own_device(&d.name).map(units);
+        let end = if d.op == op::REMOVE_EXACT { usize::MAX } else { d.target.len() };
+        let none = |own: Vec<u16>| !::registry::tree::eq_fold(&own[..own.len().min(end)], &d.target);
+        let missing = d.op != op::DEFINE && !d.target.is_empty() && own.is_some_and(none);
+        return Err(if missing { NtStatus::OBJECT_NAME_NOT_FOUND } else { NtStatus::ACCESS_DENIED });
     }
     let list = match d.op {
         op::DEFINE => {
@@ -224,6 +230,10 @@ pub(super) fn call(b: &mut NtLayer, d: &DosDevices) -> Result<NtReply, NtStatus>
         op::REMOVE | op::REMOVE_EXACT => {
             let exact = d.op == op::REMOVE_EXACT;
             change(&mut b.registry, DEVICES, &d.name, REG_MULTI_SZ, |mut all| {
+                // Without a target there need not be one (run 52106714478).
+                if all.is_empty() && d.target.is_empty() {
+                    return Ok(all);
+                }
                 let is = |m: &Vec<u16>| {
                     let same = |n: usize| m.get(..n).is_some_and(|m| ::registry::tree::eq_fold(m, &d.target));
                     if exact { same(m.len()) } else { same(d.target.len()) }

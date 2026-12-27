@@ -4,7 +4,8 @@
 // names, the bandwidth of a file, and the ReplaceFile without a letter. That
 // the names begin at the volume's root, the short buffer and the last name are
 // Learn's; the order, and what files without short names answer, are inferred
-// (D1304).
+// (D1304). On Windows (run 52106714478, D1416) the program crashed in the call
+// without a length, which is gone: what followed it is not confirmed there.
 #include "m11_b_p07.h"
 
 typedef HANDLE(WINAPI *First)(LPCWSTR, DWORD, LPDWORD, PWSTR);
@@ -22,14 +23,17 @@ static void links(void) {
     spill(L"alone", "1", 1);
     DOES(CreateHardLinkW(L"deep\\two", L"One", NULL));
     DOES(CreateHardLinkW(L"three", L"One", NULL));
-    // Each name from the root of the volume: without `C:`.
-    GetFullPathNameW(L"One", MAX_PATH, want[0], NULL);
-    GetFullPathNameW(L"deep\\two", MAX_PATH, want[1], NULL);
-    GetFullPathNameW(L"three", MAX_PATH, want[2], NULL);
+    // Each name from the root of the volume: without `C:`, and with the long
+    // names of the folders, which the path of the temporary folder may not have.
+    static const wchar_t *const names[] = {L"One", L"deep\\two", L"three", L"alone"};
+    wchar_t alone[MAX_PATH];
+    for (int i = 0; i < 4; i++) {
+        GetFullPathNameW(names[i], MAX_PATH, got, NULL);
+        DOES(GetLongPathNameW(got, i < 3 ? want[i] : alone, MAX_PATH));
+    }
     DWORD n = 2;
     BAD(p_FindFirstFileNameW(L"alone", 0, &n, got), ERROR_MORE_DATA);
-    GetFullPathNameW(L"alone", MAX_PATH, got, NULL);
-    SAME(n, wcslen(got + 2) + 1);
+    SAME(n, wcslen(alone + 2) + 1);
     n = 0;
     BAD(p_FindFirstFileNameW(L"alone", 0, &n, NULL), ERROR_MORE_DATA);
     HANDLE h = p_FindFirstFileNameW(L"alone", 0, &n, got);
@@ -64,7 +68,6 @@ static void links(void) {
     n = MAX_PATH;
     BAD(p_FindFirstFileNameW(L"none", 0, &n, got), ERROR_FILE_NOT_FOUND);
     BAD(p_FindFirstFileNameW(L"One", 1, &n, got), ERROR_INVALID_PARAMETER);
-    BAD(p_FindFirstFileNameW(L"One", 0, NULL, got), ERROR_INVALID_PARAMETER);
 }
 
 static void short_names(void) {

@@ -146,7 +146,7 @@ fn loads_a_dll_once_and_answers_ldr_queries() {
     assert_eq!(p(&mut m, &mut e, Symbol::Name("fix_fwd_chain".into())), Ok(add), "two hops");
     let hidden = p(&mut m, &mut e, Symbol::Ordinal(3)).unwrap();
     assert_eq!(p(&mut m, &mut e, Symbol::Name("fix_fwd_ord".into())), Ok(hidden));
-    assert_eq!(p(&mut m, &mut e, Symbol::Name("fix_ADD".into())), Err(NtStatus::PROCEDURE_NOT_FOUND));
+    assert_eq!(p(&mut m, &mut e, Symbol::Name("fix_ADD".into())), Err(NtStatus::ENTRYPOINT_NOT_FOUND));
     assert_eq!(p(&mut m, &mut e, Symbol::Ordinal(99)), Err(NtStatus::ORDINAL_NOT_FOUND));
     assert_eq!(m.procedure(&mut e, base + 0x1000, &Symbol::Ordinal(1)).map(|r| r.0), Err(NtStatus::DLL_NOT_FOUND));
     // A forwarder to a DLL that is not there tries to load it, and never
@@ -644,7 +644,7 @@ fn missing_exports_bind_to_fail_closed_thunks() {
     let k32 = m.get("kernel32.dll").unwrap().base;
     assert_eq!(
         m.procedure(&mut e, k32, &Symbol::Name("Sleep".into())).map(|r| r.0),
-        Err(NtStatus::PROCEDURE_NOT_FOUND)
+        Err(NtStatus::ENTRYPOINT_NOT_FOUND)
     );
 }
 
@@ -664,7 +664,7 @@ fn a_missing_known_dll_is_synthesized_for_static_imports() {
     assert!(names.contains(&"user32.dll!#2"), "by ordinal: {names:?}");
     assert_eq!(
         m.procedure(&mut e, u.base, &Symbol::Name("fix_add".into())).map(|r| r.0),
-        Err(NtStatus::PROCEDURE_NOT_FOUND)
+        Err(NtStatus::ENTRYPOINT_NOT_FOUND)
     );
     // It is in the lists and initializes as a no-op.
     let steps = m.init_steps("app.exe");
@@ -689,7 +689,7 @@ fn a_32_bit_process_synthesizes_a_32_bit_module() {
     assert_eq!(e.u32(base + 0x44 + 20 + 28), base as u32, "ImageBase of a PE32");
     assert!(e.logs.iter().any(|l| l == "d3d12.dll is not available; its functions fail closed"), "{:?}", e.logs);
     let create = m.procedure(&mut e, base, &Symbol::Name("D3D12CreateDevice".into())).map(|r| r.0);
-    assert_eq!(create, Err(NtStatus::PROCEDURE_NOT_FOUND));
+    assert_eq!(create, Err(NtStatus::ENTRYPOINT_NOT_FOUND));
 }
 
 /// D735: an absent DLL is a file with no exports. A static import of it
@@ -723,7 +723,7 @@ fn an_absent_dll_loads_and_its_imports_fail_closed() {
     assert_eq!(m.by_base(d.base).unwrap().path, r"C:\Windows\System32\wldap32.dll");
     assert_eq!(
         m.procedure(&mut e, d.base, &Symbol::Name("ldap_initW".into())).map(|r| r.0),
-        Err(NtStatus::PROCEDURE_NOT_FOUND)
+        Err(NtStatus::ENTRYPOINT_NOT_FOUND)
     );
     assert_eq!(m.procedure(&mut e, w.base, &Symbol::Ordinal(3)).map(|r| r.0), Err(NtStatus::ORDINAL_NOT_FOUND));
     assert_eq!(e.misses, ["wldap32.dll!ldap_initW (absent DLL, D735)", "normaliz.dll!#3 (absent DLL, D735)"]);
@@ -731,7 +731,10 @@ fn an_absent_dll_loads_and_its_imports_fail_closed() {
     // nothing reaches the broker's log (stderr).
     let n = e.logs.len();
     let k32 = m.get("kernel32.dll").unwrap().base;
-    assert_eq!(m.procedure(&mut e, k32, &Symbol::Name("Nope".into())).map(|r| r.0), Err(NtStatus::PROCEDURE_NOT_FOUND));
+    assert_eq!(
+        m.procedure(&mut e, k32, &Symbol::Name("Nope".into())).map(|r| r.0),
+        Err(NtStatus::ENTRYPOINT_NOT_FOUND)
+    );
     assert_eq!(m.procedure(&mut e, k32, &Symbol::Ordinal(9)).map(|r| r.0), Err(NtStatus::ORDINAL_NOT_FOUND));
     assert_eq!(e.misses[2..], ["kernel32.dll!Nope", "kernel32.dll!#9"]);
     assert_eq!(e.logs.len(), n);

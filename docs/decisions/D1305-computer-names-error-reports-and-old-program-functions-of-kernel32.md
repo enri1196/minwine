@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-26
 - **Milestone:** M11
-- **Amended by:** D1412
+- **Amended by:** D1412, D1416
 - **Superseded by:** —
 
 A program may name the computer, for its prefix only and from the prefix's

@@ -337,7 +337,8 @@ pub extern "system" fn DnsHostnameToComputerNameW(host: Ptr, out: Ptr, size: Ptr
 }
 
 /// `BOOL DnsHostnameToComputerNameA(LPCSTR Hostname, LPSTR ComputerName,
-/// LPDWORD nSize)`: `nSize` in bytes.
+/// LPDWORD nSize)`: `nSize` in bytes, which a short buffer leaves as it was,
+/// against Learn (D1416).
 #[unsafe(no_mangle)]
 pub extern "system" fn DnsHostnameToComputerNameA(host: Ptr, out: Ptr, size: Ptr) -> u32 {
     let (out, size) = (wide(out), wide(size));
@@ -354,8 +355,11 @@ pub extern "system" fn DnsHostnameToComputerNameA(host: Ptr, out: Ptr, size: Ptr
     let room = ptr::read_u32(size);
     // The name with its NUL.
     let need = to_ansi(addr_of(&mut units), n as usize + 1, out, room);
+    if out == 0 || need > room {
+        return fail(ERROR_MORE_DATA);
+    }
     write_u32(size, need - 1);
-    if out == 0 || need > room { fail(ERROR_MORE_DATA) } else { 1 }
+    1
 }
 
 /// `BOOL GetNamedPipeClientComputerNameA(HANDLE Pipe, LPSTR

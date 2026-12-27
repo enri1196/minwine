@@ -295,25 +295,28 @@ fn scope_port(at: &impl Fn(usize) -> u16, mut i: usize, bracket: bool) -> Option
     (at(i) == 0).then_some((scope, 0))
 }
 
-/// The Ethernet address at the start of the text: six pairs of hexadecimal
-/// digits with a `-` between them. That a single digit is not a pair, and
-/// that the text may go on with anything after the sixth, is inferred.
+/// The Ethernet address of the text: six pairs of hexadecimal digits with a
+/// `-` or a `:` between them, which may mix. A single digit is no pair, and the
+/// text is left behind the separator after it; a separator after the sixth pair
+/// is wrong too (native run 52106714478, D1416). That anything else may follow
+/// is inferred.
 pub fn ethernet(at: &impl Fn(usize) -> u16) -> Parsed<[u8; 6]> {
+    let separator = |i: usize| at(i) == u16::from(b'-') || at(i) == u16::from(b':');
     let mut out = [0u8; 6];
     let mut i = 0;
     for (k, o) in out.iter_mut().enumerate() {
         if k > 0 {
-            if at(i) != u16::from(b'-') {
+            if !separator(i) {
                 return Err(i);
             }
             i += 1;
         }
-        for _ in 0..2 {
-            *o = *o << 4 | digit(at(i), 16).ok_or(i)? as u8;
+        for n in 0..2 {
+            *o = *o << 4 | digit(at(i), 16).ok_or(i + usize::from(n == 1 && separator(i)))? as u8;
             i += 1;
         }
     }
-    Ok((out, i))
+    if separator(i) { Err(i) } else { Ok((out, i)) }
 }
 
 /// `F4-CE-46-2D-90-8C`, Learn's example of the text.
@@ -476,10 +479,23 @@ mod tests {
         let mac = |s: &str| ethernet(&text(s.as_bytes()));
         assert_eq!(mac("F4-CE-46-2D-90-8C"), Ok(([0xF4, 0xCE, 0x46, 0x2D, 0x90, 0x8C], 17)));
         assert_eq!(&ethernet_text([0xF4, 0xCE, 0x46, 0x2D, 0x90, 0x8C]), b"F4-CE-46-2D-90-8C");
-        assert_eq!(mac("0a-0b-0c-0d-0e-0f:1"), Ok(([10, 11, 12, 13, 14, 15], 17)));
-        for (s, stop) in
-            [("", 0), ("0a-0b-0c-0d-0e", 14), ("0a-0b-0c-0d-0e-", 15), ("0a-b", 4), ("0a:0b", 2), ("0a-0g", 4)]
-        {
+        // Run 52106714478's.
+        for s in ["00:1B:63:84:45:E6", "00-1B-63:84-45-E6"] {
+            assert_eq!(mac(s), Ok(([0, 0x1B, 0x63, 0x84, 0x45, 0xE6], 17)), "{s}");
+        }
+        for (s, stop) in [
+            ("00-1B-63-84-45", 14),
+            ("001B638445E6", 2),
+            ("0-1-2-3-4-5", 2),
+            ("00 1B 63 84 45 E6", 2),
+            ("00:1B:63:84", 11),
+            ("001B:6384:45E6", 2),
+            ("00-1B-63-84-45-E6-07", 17),
+            ("", 0),
+            ("0a-0b-0c-0d-0e-", 15),
+            ("0a-b", 4),
+            ("0a-0g", 4),
+        ] {
             assert_eq!(mac(s), Err(stop), "{s}");
         }
     }

@@ -20,13 +20,6 @@ pub const ALTERNATES: &str = r"Services\Dnscache\Parameters";
 const DOT: u16 = b'.' as u16;
 const SPACE: u16 = b' ' as u16;
 
-/// `SetComputerName`: one to 15 letters, digits and symbols of Learn's
-/// standard set. That only ASCII letters are in it is *(inferred)*.
-pub fn standard(name: &[u16]) -> bool {
-    let known = |&c: &u16| u8::try_from(c).is_ok_and(|c| c.is_ascii_alphanumeric() || b"!@#$%^&')(.-_{}~".contains(&c));
-    (1..=NETBIOS).contains(&name.len()) && name.iter().all(known)
-}
-
 /// `SetComputerNameEx`: no control character, no space at either end and
 /// none of the characters it lists. An empty name is none *(inferred)*.
 fn plain(name: &[u16]) -> bool {
@@ -34,7 +27,8 @@ fn plain(name: &[u16]) -> bool {
     !name.is_empty() && name.first() != Some(&SPACE) && name.last() != Some(&SPACE) && !name.iter().any(bad)
 }
 
-/// A name for `ComputerNamePhysicalNetBIOS`.
+/// A name for `ComputerNamePhysicalNetBIOS` and for `SetComputerName`, which
+/// takes more than Learn's "standard character set" (D1416).
 pub fn netbios(name: &[u16]) -> bool {
     plain(name) && name.len() <= NETBIOS
 }
@@ -88,30 +82,31 @@ mod tests {
 
     #[test]
     fn names_of_each_kind() {
-        for (name, is_standard, is_netbios, is_host, is_full) in [
-            ("LATHE", true, true, true, true),
-            ("a-15-char-name1", true, true, true, true),
-            ("a-16-char-name12", false, false, true, true),
-            ("!@#$%^&')(.-_{}", true, true, false, true),
-            ("lathe.shop", true, true, false, true),
-            ("two words", false, true, true, true),
-            ("é", false, true, true, true),
-            (" a", false, false, false, false),
-            ("a ", false, false, false, false),
-            ("", false, false, false, false),
-            ("a\tb", false, false, false, false),
-            ("a*b", false, true, true, true),
-            ("a..b", true, true, false, false),
-            (".a", true, true, false, false),
-            ("a.", true, true, false, false),
+        for (name, is_netbios, is_host, is_full) in [
+            ("LATHE", true, true, true),
+            ("a-15-char-name1", true, true, true),
+            ("a-16-char-name12", false, true, true),
+            ("!@#$%^&')(.-_{}", true, false, true),
+            ("lathe.shop", true, false, true),
+            ("two words", true, true, true),
+            ("é", true, true, true),
+            ("aα", true, true, true),
+            (" a", false, false, false),
+            ("a ", false, false, false),
+            ("", false, false, false),
+            ("a\tb", false, false, false),
+            ("a*b", true, true, true),
+            ("a..b", true, false, false),
+            (".a", true, false, false),
+            ("a.", true, false, false),
         ] {
             let n = w(name);
-            let got = (standard(&n), netbios(&n), host(&n), full(&n));
-            assert_eq!(got, (is_standard, is_netbios, is_host, is_full), "{name:?}");
+            let got = (netbios(&n), host(&n), full(&n));
+            assert_eq!(got, (is_netbios, is_host, is_full), "{name:?}");
         }
         for c in "\"/\\[]:|<>+=;,?".encode_utf16() {
             let n = [b'a'.into(), c, b'b'.into()];
-            assert!(!standard(&n) && !netbios(&n) && !host(&n) && !full(&n), "{c}");
+            assert!(!netbios(&n) && !host(&n) && !full(&n), "{c}");
         }
     }
 

@@ -195,33 +195,38 @@ pub extern "system" fn GetComputerNameA(out: Ptr, size: Ptr) -> u32 {
 
 /// `BOOL GetComputerNameExW(COMPUTER_NAME_FORMAT NameType, LPWSTR lpBuffer,
 /// LPDWORD nSize)`: a short buffer is `ERROR_MORE_DATA` with the size it needs,
-/// the NUL included (Learn).
+/// the NUL included (Learn). No size, and a size without a buffer, are
+/// `ERROR_INVALID_PARAMETER` (D1416).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetComputerNameExW(format: u32, out: Ptr, size: Ptr) -> u32 {
     match of_format(format) {
-        Some(n) => n.give(wide(out), wide(size), err::MORE_DATA),
-        None => fail(err::INVALID_PARAMETER),
+        Some(n) if room_is_told(out, size) => n.give(wide(out), wide(size), err::MORE_DATA),
+        _ => fail(err::INVALID_PARAMETER),
     }
+}
+
+fn room_is_told(out: Ptr, size: Ptr) -> bool {
+    wide(size) != 0 && (wide(out) != 0 || ptr::read_u32(wide(size)) == 0)
 }
 
 /// `BOOL GetComputerNameExA(COMPUTER_NAME_FORMAT NameType, LPSTR lpBuffer, LPDWORD nSize)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetComputerNameExA(format: u32, out: Ptr, size: Ptr) -> u32 {
     match of_format(format) {
-        Some(mut n) => n.give_ansi(wide(out), wide(size), err::MORE_DATA),
-        None => fail(err::INVALID_PARAMETER),
+        Some(mut n) if room_is_told(out, size) => n.give_ansi(wide(out), wide(size), err::MORE_DATA),
+        _ => fail(err::INVALID_PARAMETER),
     }
 }
 
 /// `BOOL SetComputerNameW(LPCWSTR lpComputerName)`: the NetBIOS name after the
-/// next start. A name too long or outside the standard set is
-/// `ERROR_INVALID_PARAMETER` (Learn; for the length and NULL inferred). It is
-/// kept in upper case, as NetBIOS names are, and the DNS host name stays (both
-/// inferred).
+/// next start. A name too long or with a character no name may have is
+/// `ERROR_INVALID_PARAMETER`; what is only outside Learn's standard set is
+/// taken (D1416). NULL and spaces at an end are refused, the name is kept in
+/// upper case, and the DNS host name stays (all inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetComputerNameW(name: Ptr) -> u32 {
     match Name::read(wide(name)) {
-        Some(n) if rules::standard(n.get()) => set_netbios(&n),
+        Some(n) if rules::netbios(n.get()) => set_netbios(&n),
         _ => fail(err::INVALID_PARAMETER),
     }
 }
@@ -285,12 +290,14 @@ pub extern "system" fn SetComputerNameEx2W(format: u32, flags: u32, name: Ptr) -
 /// LPDWORD nSize)`: the leftmost label cut to 15 characters. A short buffer is
 /// `ERROR_MORE_DATA` with the size it needs, the NUL not counted (Learn, of
 /// `DnsHostnameToComputerName`); a name that is none is
-/// `ERROR_INVALID_COMPUTERNAME` (inferred from ntdll's status), NULL
-/// `ERROR_INVALID_PARAMETER` (inferred).
+/// `ERROR_INVALID_COMPUTERNAME`, and so is NULL (D1416).
 #[unsafe(no_mangle)]
 pub extern "system" fn DnsHostnameToComputerNameExW(host: Ptr, out: Ptr, size: Ptr) -> u32 {
     let (host, size) = (wide(host), wide(size));
-    if host == 0 || size == 0 {
+    if host == 0 {
+        return fail(INVALID_COMPUTERNAME);
+    }
+    if size == 0 {
         return fail(err::INVALID_PARAMETER);
     }
     let units = GuestSlice::new(GuestPtr::<u16>::new(host), ptr::wcslen(host));

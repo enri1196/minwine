@@ -4,7 +4,8 @@
 //! releases the semaphores as told.
 //!
 //! A release hands the resource over: the thread it wakes finds itself
-//! counted already. Writers that wait go before readers that wait.
+//! counted already. Readers that wait go before writers that wait, all of them at
+//! once (native run 52106714478, D1416).
 
 use crate::field;
 use crate::mem::{Memory, Value};
@@ -132,13 +133,14 @@ pub fn release<M: Memory>(m: &mut M, r: u64) -> Wake {
         return Wake::default();
     }
     own(m, r, 0);
-    if take(m, field!(r, Res<M>, number_of_waiting_exclusive), 1) == 1 {
-        set_active(m, r, -1);
-        return Wake { exclusive: 1, shared: 0 };
-    }
     let shared = take(m, field!(r, Res<M>, number_of_waiting_shared), u32::MAX);
-    set_active(m, r, shared as i32);
-    Wake { shared, exclusive: 0 }
+    if shared != 0 {
+        set_active(m, r, shared as i32);
+        return Wake { shared, exclusive: 0 };
+    }
+    let exclusive = take(m, field!(r, Res<M>, number_of_waiting_exclusive), 1);
+    set_active(m, r, -(exclusive as i32));
+    Wake { exclusive, shared: 0 }
 }
 
 /// `RtlConvertSharedToExclusive` by `thread`: at once for the only holder.
@@ -206,19 +208,22 @@ mod tests {
     }
 
     #[test]
-    fn a_release_hands_over_to_writers_then_readers() {
+    fn a_release_hands_over_to_readers_then_writers() {
         let (mut m, r) = setup();
         acquire_exclusive(&mut m, r, 1, true);
         assert_eq!(acquire_shared(&mut m, r, 2, true), Acquired::WaitShared);
         assert_eq!(acquire_shared(&mut m, r, 3, true), Acquired::WaitShared);
         assert_eq!(acquire_exclusive(&mut m, r, 4, true), Acquired::WaitExclusive);
         assert_eq!(waiting(&m, r), 3);
+        assert_eq!(release(&mut m, r), Wake { shared: 2, exclusive: 0 });
+        assert_eq!((active(&m, r), waiting(&m, r)), (2, 1));
+        assert_eq!(release(&mut m, r), Wake::default());
         assert_eq!(release(&mut m, r), Wake { shared: 0, exclusive: 1 });
         // Not yet marked as the owner, it is still counted.
         assert_eq!(acquire_exclusive(&mut m, r, 5, false), Acquired::No);
         own(&mut m, r, 4);
-        assert_eq!(release(&mut m, r), Wake { shared: 2, exclusive: 0 });
-        assert_eq!((active(&m, r), waiting(&m, r)), (2, 0));
+        assert_eq!(release(&mut m, r), Wake::default());
+        assert_eq!((active(&m, r), waiting(&m, r)), (0, 0));
     }
 
     #[test]

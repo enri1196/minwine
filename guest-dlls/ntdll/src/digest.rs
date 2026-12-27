@@ -6,7 +6,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use nt_types::{Ptr, wide};
 use rtl::md4::{self, Md4};
-use rtl::sha1::{self, Sha1};
+use rtl::sha1::Sha1;
 
 use crate::ptr::{GuestPtr, GuestSlice, bytes, read_u32, write_bytes, write_u32};
 
@@ -42,10 +42,11 @@ pub extern "system" fn MD4Final(ctx: Ptr) {
     write_bytes(GuestPtr::new(ctx + md4::STATE_LEN as u64), &digest);
 }
 
-/// `VOID A_SHAInit(A_SHA_CTX *Context)`: the state and the count are written.
+/// `VOID A_SHAInit(A_SHA_CTX *Context)`: the block is zeroed too (native run
+/// 52106714478, D1416).
 #[unsafe(no_mangle)]
 pub extern "system" fn A_SHAInit(ctx: Ptr) {
-    write_bytes(GuestPtr::new(wide(ctx) + sha1::STATE_AT as u64), &Sha1::default().to_bytes()[sha1::STATE_AT..]);
+    write_bytes(GuestPtr::new(wide(ctx)), &Sha1::default().to_bytes());
 }
 
 /// `VOID A_SHAUpdate(A_SHA_CTX *Context, const unsigned char *Buffer, UINT BufferSize)`

@@ -96,34 +96,37 @@ pub fn append_strings<M: Heap>(m: &mut M, at: u64, sources: u64, count: u32) -> 
 }
 
 /// `RtlAppendPathElement`: the `UNICODE_STRING` at `element` behind the path
-/// at `at`, with the one `\` between them "as needed" (phnt): one side's is
-/// enough *(inferred)*, and an empty path or element needs none. No flag is
-/// known.
+/// at `at`, with one separator between them: the path's own `\` or `/`, else the
+/// element's, else a `\`. The result ends with one if the path or the element
+/// did; an empty element changes nothing (native run 52106714478, D1416). The
+/// separator put at the end is a `\` for a path that had one and a `/` for one
+/// that had that (only the two were seen). No flag is known.
 pub fn append_path<M: Heap>(m: &mut M, flags: u32, at: u64, element: u64) -> Result<(), NtStatus> {
-    const SEPARATOR: u16 = b'\\' as u16;
+    const BACKSLASH: u16 = b'\\' as u16;
+    let separator = |c: u16| (c == BACKSLASH || c == u16::from(b'/')).then_some(c);
     if flags != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     let held = u64::from(m.get(field!(at, Buffer<M>, length)));
-    let (mut from, mut n) = string(m, element);
-    if held == 0 || n == 0 {
+    let (from, n) = string(m, element);
+    if n == 0 {
         return append(m, at, |_, _| (from, n), 1);
     }
-    let text = m.ptr(field!(at, Buffer<M>, buffer));
-    let ends = m.get(At::<u16>::new(text).add(held / 2 - 1)) == SEPARATOR;
-    let starts = m.read_u16(from) == SEPARATOR;
-    if ends || starts {
-        if ends && starts {
-            (from, n) = (from + 2, n - 2);
-        }
-        return append(m, at, |_, _| (from, n), 1);
-    }
-    let block = m.allocate(2);
+    let text = At::<u16>::new(m.ptr(field!(at, Buffer<M>, buffer)));
+    let ends = if held == 0 { None } else { separator(m.get(text.add(held / 2 - 1))) };
+    let units = At::<u16>::new(from);
+    let (starts, closed) = (separator(m.get(units)), separator(m.get(units.add(n / 2 - 1))));
+    let block = m.allocate(4);
     if block == 0 {
         return Err(NtStatus::NO_MEMORY);
     }
-    m.write_u16(block, SEPARATOR);
-    let r = append(m, at, |_, i| if i == 0 { (block, 2) } else { (from, n) }, 2);
+    let two = At::<u16>::new(block);
+    m.set(two, BACKSLASH);
+    m.set(two.add(1), ends.unwrap_or(BACKSLASH));
+    let between = if ends.is_none() && starts.is_none() { 2 } else { 0 };
+    let skip = if ends.is_some() && starts.is_some() { 2 } else { 0 };
+    let after = if ends.is_some() && closed.is_none() { 2 } else { 0 };
+    let r = append(m, at, |_, i| [(block, between), (from + skip, n - skip), (block + 2, after)][i as usize], 3);
     m.free(block);
     r
 }
@@ -201,16 +204,35 @@ mod tests {
         let at = buffer(&mut m, 8);
         for (element, path) in [
             ("", ""),
-            ("c:", "c:"),
-            ("dir\\", "c:\\dir\\"),
-            ("\\a", "c:\\dir\\a"),
-            ("\\b", "c:\\dir\\a\\b"),
-            ("", "c:\\dir\\a\\b"),
-            ("c", "c:\\dir\\a\\b\\c"),
+            ("a", "\\a"),
+            ("\\b", "\\a\\b"),
+            ("", "\\a\\b"),
+            ("c", "\\a\\b\\c"),
+            ("dir\\", "\\a\\b\\c\\dir\\"),
+            ("\\d", "\\a\\b\\c\\dir\\d\\"),
         ] {
             let e = strings(&mut m, &[element]);
             append_path(&mut m, 0, at, e).unwrap();
             assert_eq!(text(&m, at), path);
+        }
+        // Run 52106714478's.
+        for (start, element, path) in [
+            ("C:", "a", "C:\\a"),
+            ("C:", "b\\", "C:\\b\\"),
+            ("C:\\", "a", "C:\\a\\"),
+            ("a", "b\\", "a\\b\\"),
+            ("a", "\\b", "a\\b"),
+            ("a\\", "\\b", "a\\b\\"),
+            ("a", "", "a"),
+            ("", "a", "\\a"),
+            ("", "\\", "\\"),
+            ("a/", "b", "a/b/"),
+            ("a", "/b", "a/b"),
+        ] {
+            let (at, both) = (buffer(&mut m, 32), strings(&mut m, &[start, element]));
+            append_strings(&mut m, at, both, 1).unwrap();
+            append_path(&mut m, 0, at, both + 2 * P::BYTES).unwrap();
+            assert_eq!(text(&m, at), path, "{start} {element}");
         }
         assert_eq!(append_path(&mut m, 1, at, long), Err(NtStatus::INVALID_PARAMETER));
         assert_eq!(m.blocks.len(), 2, "one block for each string");

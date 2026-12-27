@@ -14,7 +14,7 @@ use crate::path::{
     self, RtlDosPathNameToNtPathName_U_WithStatus, RtlDosPathNameToRelativeNtPathName_U_WithStatus, copy_string, full,
     scratch,
 };
-use crate::ptr::{self, GuestPtr, GuestSlice, write_ptr, write_u8, write_u32};
+use crate::ptr::{self, GuestPtr, GuestSlice, read_ptr, write_ptr, write_u8, write_u32};
 use crate::resource::map_file;
 use crate::searchpath::{self, RtlGetNtSystemRoot};
 use crate::strings::set;
@@ -251,7 +251,9 @@ pub extern "system" fn RtlGetLengthWithoutTrailingPathSeperators(flags: u32, pat
 /// PRTL_UNICODE_STRING_BUFFER Path, PULONG Disposition, PWSTR *FilePart)`: the
 /// DOS form takes the NT path's place in the buffer, which it never outgrows.
 /// The disposition is no `RTL_PATH_TYPE`: what each number says is inferred,
-/// from what Wine expects.
+/// from what Wine expects. `FilePart` goes in as well: Windows refused every
+/// call whose `FilePart` pointed elsewhere (run 52106714478, D1416). That it is
+/// this, and that NULL there is taken, is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlNtPathNameToDosPathName(flags: u32, buffer: Ptr, disposition: Ptr, file_part: Ptr) -> u32 {
     const UNCHANGED: u32 = 1;
@@ -264,6 +266,13 @@ pub extern "system" fn RtlNtPathNameToDosPathName(flags: u32, buffer: Ptr, dispo
     // The buffer starts with its UNICODE_STRING.
     let string = GuestPtr::<UnicodeString>::new(wide(buffer));
     let s = string.read();
+    if file_part != 0 {
+        let at = read_ptr(wide(file_part));
+        let start = s.buffer.addr();
+        if at != 0 && !(start..=start + u64::from(s.length)).contains(&at) {
+            return NtStatus::INVALID_PARAMETER.to_raw();
+        }
+    }
     let Some(mut text) = copy_string(s) else { return NtStatus::NO_MEMORY.to_raw() };
     let mut was = match path_type(&text) {
         PathType::DriveAbsolute | PathType::UncAbsolute | PathType::LocalDevice => WAS_DOS,
@@ -293,20 +302,22 @@ pub extern "system" fn RtlNtPathNameToDosPathName(flags: u32, buffer: Ptr, dispo
     NtStatus::SUCCESS.to_raw()
 }
 
-/// `ULONG RtlReplaceSystemDirectoryInPath(PUNICODE_STRING Destination, USHORT
-/// Machine, USHORT TargetMachine, BOOLEAN IncludePathSeperator)`: "the length,
-/// in bytes, of the resulting path" (phnt), which is the path given when it is
-/// not in `Machine`'s system directory.
+/// `NTSTATUS RtlReplaceSystemDirectoryInPath(PUNICODE_STRING Destination, USHORT
+/// Machine, USHORT TargetMachine, BOOLEAN IncludePathSeperator)`: `Machine`'s
+/// system directory in the path becomes `TargetMachine`'s. A path that is not
+/// there stays, with success too: phnt says the result is a length, and it is
+/// 0 either way (run 52106714478, D1416).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlReplaceSystemDirectoryInPath(path: Ptr, machine: u16, target: u16, separator: u8) -> u32 {
     let s = GuestPtr::<UnicodeString>::new(wide(path)).read();
     let root = wide(RtlGetNtSystemRoot());
-    if let (Some(mut text), Some(windows)) = (copy_string(s), path::copy_in(root, ptr::wcslen(root)))
-        && pathtext::replace_system_directory(&mut text, &windows, machine, target, separator != 0)
-    {
+    let (Some(mut text), Some(windows)) = (copy_string(s), path::copy_in(root, ptr::wcslen(root))) else {
+        return NtStatus::NO_MEMORY.to_raw();
+    };
+    if pathtext::replace_system_directory(&mut text, &windows, machine, target, separator != 0) {
         GuestSlice::new(GuestPtr::<u16>::from(s.buffer), text.len()).copy_from(&text);
     }
-    s.length.into()
+    NtStatus::SUCCESS.to_raw()
 }
 
 /// `NTSTATUS RtlComputePrivatizedDllName_U(PCUNICODE_STRING DllName,

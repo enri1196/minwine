@@ -9,7 +9,8 @@ const METADATA: usize = 8;
 const PROCESSES: usize = 4;
 /// `WER_MAX_MEM_BLOCK_SIZE`.
 pub const BLOCK_SIZE: u32 = 64 * 1024;
-/// `WER_MAX_REGISTERED_METADATA_KEY_LENGTH` and `_VALUE_LENGTH`.
+/// `WER_MAX_REGISTERED_METADATA_KEY_LENGTH` and `_VALUE_LENGTH`: as many
+/// characters are refused (D1416), so the NUL counts *(inferred)*.
 const KEY: usize = 64;
 const VALUE: usize = 128;
 /// `WER_MAX_LOCAL_DUMP_SUBPATH_LENGTH`, the NUL counted.
@@ -53,13 +54,13 @@ pub fn key(name: &[u16]) -> bool {
             || u8::try_from(c).is_ok_and(|c| c.is_ascii_digit() || matches!(c, b'-' | b'.' | 0xB7))
             || matches!(c, 0x300..=0x36F | 0x203F..=0x2040)
     };
-    name.len() <= KEY && name.split_first().is_some_and(|(&c, rest)| start(c) && rest.iter().all(|&c| next(c)))
+    name.len() < KEY && name.split_first().is_some_and(|(&c, rest)| start(c) && rest.iter().all(|&c| next(c)))
 }
 
 /// A metadata value: ASCII characters that print. An empty one is allowed
 /// *(inferred)*.
 pub fn value(text: &[u16]) -> bool {
-    text.len() <= VALUE && text.iter().all(|c| (0x20..0x7F).contains(c))
+    text.len() < VALUE && text.iter().all(|c| (0x20..0x7F).contains(c))
 }
 
 #[cfg(test)]
@@ -93,11 +94,11 @@ mod tests {
         for bad in ["", "1a", "-a", ".a", "a b", "a<b", "a\u{1F600}", "a&"] {
             assert!(!key(&w(bad)), "{bad}");
         }
-        assert!(key(&[u16::from(b'k'); 64]));
-        assert!(!key(&[u16::from(b'k'); 65]));
+        assert!(key(&[u16::from(b'k'); 63]));
+        assert!(!key(&[u16::from(b'k'); 64]));
         assert!(value(&w("")) && value(&w("1.2 ~ <ok>")));
-        assert!(value(&[u16::from(b'v'); 128]));
-        assert!(!value(&[u16::from(b'v'); 129]));
+        assert!(value(&[u16::from(b'v'); 127]));
+        assert!(!value(&[u16::from(b'v'); 128]));
         assert!(!value(&w("a\tb")) && !value(&w("a\u{7f}")) && !value(&w("\u{e9}")));
     }
 }

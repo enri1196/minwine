@@ -2558,12 +2558,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   functions, conversions, wide formatting and scanning, over the bodies ucrtbase
   uses (the crate `crt-text`). Text to numbers and dates follow the runtimes
   before Visual Studio 2015. `_atoldbl` reads decimal text to the full 80 bits in both runtimes.
-- ntdll's containers and algorithms (P03, D1275, D1400): bitmaps, splay, AVL and
+- ntdll's containers and algorithms (P03, D1275, D1400, D1416): bitmaps, splay, AVL and
   red-black trees, generic tables, prefix tables, dynamic hash tables, private
   atom tables, handle tables, `RTL_RESOURCE` locks, memory zones and block
   lookasides, MD4, SHA-1, CRC-32, CRC-32C, CRC-64, and LZNT1, XPRESS and
   XPRESS_HUFF compression, in 64-bit and 32-bit programs.
-- The rest of ntdll's helpers (P04, D1277, D1400), in both widths: IPv4, IPv6 and
+- The rest of ntdll's helpers (P04, D1277, D1400, D1416), in both widths: IPv4, IPv6 and
   Ethernet address text, GUID and OEM strings, custom code pages, 8.3, computer
   and locale names; `RtlQueryRegistryValues` and the other registry helpers, and
   the image file execution options; ntdll's own DLL directories, search paths
@@ -2753,7 +2753,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   libraries read, made, saved and registered; calls through type information (`DispInvoke`,
   `DispCallFunc`, `CreateStdDispatch`); `IRecordInfo`; property frames. Only the Gregorian calendar
   is there, and files of 16-bit Automation are refused.
-- kernel32's computer names, error report and old program functions (P07, D1305), in both widths:
+- kernel32's computer names, error report and old program functions (P07, D1305, D1416), in both widths:
   a program may name the computer for its prefix, from the next start on, and give it alternate
   names; blocks, files, metadata and processes for error reports, and the recovery callback, are
   kept and told back (minwine makes no reports); `GetBinaryType`, `LoadModule`,
@@ -2761,7 +2761,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - `ReadFile`, `WriteFile`, `DeviceIoControl` and the other calls without an `OVERLAPPED` on a handle
   opened for overlapped requests end with their own request, not with another one of the file; what a
   thread's requests would write to its stack is dropped when the thread ends (D1415).
-- P07, first half (D1304), in both widths: volumes, DOS device names and mounted folders of
+- P07, first half (D1304, D1416), in both widths: volumes, DOS device names and mounted folders of
   the prefix (`DefineDosDevice`, `SetVolumeMountPoint`, `SetVolumeLabel` and the functions
   that list them), mailslots, LZ files, the names of a file with hard links, and
   `BackupRead`, `BackupWrite` and `BackupSeek`. The host's mounts and labels do not change.

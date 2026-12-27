@@ -82,12 +82,13 @@ static void writes(void) {
     EQUAL(EtwEventWriteFull(h, &event, 0, &provider, NULL, 0, NULL), 0);
     EQUAL(EtwEventWriteString(h, 4, 1, L"text"), 0);
     EQUAL(EtwEventWriteString(h, 4, 1, NULL), ERROR_INVALID_PARAMETER);
-    // Size, name and NUL, and in the last one a trait: 5 bytes of type 1.
-    // Run r1 refuses the byte too much; that it takes the others is inferred.
+    // Size, name and NUL, and in the last one a trait: 5 bytes of type 1, the
+    // provider's group, which has to be a GUID. Run r1 refuses the byte too
+    // much, run 52106714478 the group (D1416).
     BYTE traits[4] = {4}, plain[4] = {4, 0, 'P'}, one[9] = {9, 0, 'P', 0, 5, 0, 1};
     EQUAL(EtwEventSetInformation(h, SET_TRAITS, traits, sizeof traits), 0x570); // ERROR_FILE_CORRUPT
     EQUAL(EtwEventSetInformation(h, SET_TRAITS, plain, sizeof plain), 0);
-    EQUAL(EtwEventSetInformation(h, SET_TRAITS, one, sizeof one), 0);
+    EQUAL(EtwEventSetInformation(h, SET_TRAITS, one, sizeof one), ERROR_GEN_FAILURE);
     EQUAL(EtwEventUnregister(h), 0);
     EQUAL(EtwEventSetInformation(h, SET_TRAITS, traits, sizeof traits), ERROR_INVALID_HANDLE);
     EQUAL(EtwEventWriteEx(h, &event, 0, 0, NULL, NULL, 0, NULL), ERROR_INVALID_HANDLE);

@@ -58,7 +58,7 @@ fn strings(list: &[u16]) -> impl Iterator<Item = &[u16]> + Clone {
 
 /// The volume the letter `drive` leads to when a program defined it for a
 /// whole one.
-fn volume_of_letter(drive: u16) -> Option<u8> {
+pub(crate) fn volume_of_letter(drive: u16) -> Option<u8> {
     let mappings = list(op::QUERY, Some(&[drive, b':'.into()])).ok()?;
     vol::drive_of_target(strings(&mappings).next()?)
 }
@@ -71,6 +71,12 @@ pub(crate) fn defined_letters() -> u32 {
         _ => None,
     };
     strings(&names).filter_map(letter).fold(0, |m, d| m | 1 << (d.to_ascii_uppercase() - b'A'))
+}
+
+/// Did a program define the letter `drive`?
+pub(crate) fn is_defined(drive: u16) -> bool {
+    let index = u8::try_from(drive).ok().filter(u8::is_ascii_alphabetic).map(|d| d.to_ascii_uppercase() - b'A');
+    index.is_some_and(|i| defined_letters() >> i & 1 != 0)
 }
 
 /// The mounted folders (`C:\mnt\`), each followed by the letter of the volume
@@ -101,18 +107,13 @@ pub(crate) fn volume_path(path: &[u16]) -> Option<Units> {
     Some(out)
 }
 
-/// The path names of `drive`'s volume, as a list: its letter, the letters
-/// defined for it, and the folders where it is mounted.
+/// The path names of `drive`'s volume, as a list: its letter and the folders
+/// where it is mounted. A letter defined for the volume is none of them (native
+/// run 52106714478, D1416).
 pub(crate) fn path_names(drive: u8) -> Option<Units> {
     let mut out = Vec::new_in(ProcessHeap::new());
     let own = vol::path_names(drive);
     extend(&mut out, &[&own[..own.len() - 1]])?;
-    let letters = defined_letters();
-    for d in (0..26u8).filter(|d| letters >> d & 1 != 0).map(|d| u16::from(b'A' + d)) {
-        if volume_of_letter(d) == Some(drive) {
-            extend(&mut out, &[&[d, b':'.into(), b'\\'.into(), 0]])?;
-        }
-    }
     for (folder, _) in pairs(&folders()).filter(|&(_, d)| d == drive) {
         extend(&mut out, &[folder, &[0]])?;
     }
@@ -151,7 +152,8 @@ fn mounted_in(h: u64) -> Option<u8> {
 
 /// The volume at the mount point `mount`, a drive's root, a volume's own
 /// path or a mounted folder, or the Win32 error (inferred, as Learn gives
-/// none).
+/// none, but for the root of a letter defined for a folder, native run
+/// 52106714478's, D1416).
 pub(crate) fn volume_at(mount: u64) -> Result<u8, u32> {
     if mount == 0 {
         return Err(err::INVALID_PARAMETER);
@@ -164,9 +166,9 @@ pub(crate) fn volume_at(mount: u64) -> Result<u8, u32> {
     }
     if let [d, c, _] = *units
         && c == u16::from(b':')
-        && let Some(v) = volume_of_letter(d)
+        && is_defined(d)
     {
-        return Ok(v);
+        return volume_of_letter(d).ok_or(err::INVALID_PARAMETER);
     }
     let h = open_folder(mount, acc::FILE_READ_ATTRIBUTES).map_err(imports::RtlNtStatusToDosError)?;
     let found = mounted_in(h);
@@ -178,11 +180,16 @@ pub(crate) fn volume_at(mount: u64) -> Result<u8, u32> {
 /// lpTargetPath)`. A new definition is on top of those there are; one is
 /// taken away by its target's beginning, or with
 /// `DDD_EXACT_MATCH_ON_REMOVE` by the whole of it, or the newest (Learn). The
-/// names minwine has itself are refused, for an administrator too, and no
-/// `WM_SETTINGCHANGE` is sent. The codes are inferred: flags or arguments
-/// that make no sense `ERROR_INVALID_PARAMETER`, a name with a colon or a
-/// backslash where none may be `ERROR_INVALID_NAME`, minwine's own
-/// `ERROR_ACCESS_DENIED`, nothing to remove `ERROR_FILE_NOT_FOUND`.
+/// names minwine has itself are refused, for an administrator too
+/// (`ERROR_ACCESS_DENIED`), and no `WM_SETTINGCHANGE` is sent.
+///
+/// Native run 52106714478 (D1416): flags or arguments that make no sense are
+/// `ERROR_INVALID_PARAMETER`; a target that is none of the name's is
+/// `ERROR_FILE_NOT_FOUND`, but without a target there need be nothing to take
+/// away; a name may end with a colon; one with a backslash is
+/// `ERROR_INVALID_HANDLE` below a name there is, else `ERROR_PATH_NOT_FOUND`.
+/// Windows took no name too; what it then defined is not known, so that is
+/// refused here.
 #[unsafe(no_mangle)]
 pub extern "system" fn DefineDosDeviceW(flags: u32, name: Ptr, target: Ptr) -> u32 {
     let (name, target) = (wide(name), wide(target));
@@ -194,11 +201,10 @@ pub extern "system" fn DefineDosDeviceW(flags: u32, name: Ptr, target: Ptr) -> u
         return fail(err::INVALID_PARAMETER);
     }
     let units = ptr::units(name, ptr::wcslen(name));
-    if let [first, .., c] = *units
-        && c == u16::from(b':')
-        && !(units.len() == 2 && u8::try_from(first).is_ok_and(|d| d.is_ascii_alphabetic()))
-    {
-        return fail(err::INVALID_NAME);
+    if let Some(at) = units.iter().position(|&c| c == u16::from(b'\\')) {
+        let first = &units[..at];
+        let there = vol::own_device(first).is_some() || list(op::QUERY, Some(first)).is_ok();
+        return fail(if there { err::INVALID_HANDLE } else { err::PATH_NOT_FOUND });
     }
     let mut path = match target {
         Some(t) if flags & RAW_TARGET_PATH == 0 => match NtPath::new(t) {
@@ -446,7 +452,6 @@ pub extern "system" fn DeleteVolumeMountPointW(mount: Ptr) -> u32 {
 /// `ERROR_DIR_NOT_ROOT` (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDiskSpaceInformationW(root: Ptr, info: Ptr) -> u32 {
-    const DIR_NOT_ROOT: u32 = 144;
     let (root, info) = (wide(root), wide(info));
     let hresult = |e: u32| {
         fail(e);
@@ -456,7 +461,7 @@ pub extern "system" fn GetDiskSpaceInformationW(root: Ptr, info: Ptr) -> u32 {
         return hresult(err::INVALID_PARAMETER);
     }
     match (root != 0).then(|| volume_at(root)) {
-        Some(Err(NOT_A_REPARSE_POINT)) => return hresult(DIR_NOT_ROOT),
+        Some(Err(NOT_A_REPARSE_POINT | err::INVALID_PARAMETER)) => return hresult(err::DIR_NOT_ROOT),
         Some(Err(e)) => return hresult(e),
         _ => {}
     }

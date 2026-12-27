@@ -71,8 +71,9 @@ impl Header {
     }
 
     /// How the stream is restored, with or without its `security`. A stream
-    /// minwine's drives cannot hold is `STATUS_NOT_SUPPORTED`, and what is no
-    /// stream `STATUS_INVALID_PARAMETER` (both inferred: Learn gives no codes).
+    /// minwine's drives cannot hold is `STATUS_NOT_SUPPORTED` *(inferred: Learn
+    /// gives no codes)*. A kind nobody knows is passed over, as native run
+    /// 52106714478 does with an empty one (D1416).
     pub fn restore(self, security: bool) -> Result<Restore, NtStatus> {
         let whole = || if self.size <= MAX_WHOLE { Ok(Restore::Whole) } else { Err(NtStatus::INVALID_PARAMETER) };
         if self.size > i64::MAX as u64 || self.name > 0xFFFF {
@@ -86,7 +87,8 @@ impl Header {
             id::ALTERNATE_DATA | id::PROPERTY_DATA | id::OBJECT_ID | id::TXFS_DATA | id::GHOSTED_FILE_EXTENTS => {
                 Err(NtStatus::NOT_SUPPORTED)
             }
-            _ => Err(NtStatus::INVALID_PARAMETER),
+            id::SPARSE_BLOCK => Err(NtStatus::INVALID_PARAMETER),
+            _ => Ok(Restore::Skip),
         }
     }
 }
@@ -120,8 +122,8 @@ mod tests {
         assert_eq!(of(id::LINK, MAX_WHOLE, true), Ok(Restore::Whole));
         assert_eq!(of(id::LINK, MAX_WHOLE + 1, true), Err(NtStatus::INVALID_PARAMETER));
         assert_eq!(of(id::ALTERNATE_DATA, 1, true), Err(NtStatus::NOT_SUPPORTED));
-        assert_eq!(of(0, 0, true), Err(NtStatus::INVALID_PARAMETER));
-        assert_eq!(of(99, 0, true), Err(NtStatus::INVALID_PARAMETER));
+        assert_eq!(of(0, 0, true), Ok(Restore::Skip));
+        assert_eq!(of(0x77, 0, true), Ok(Restore::Skip));
         assert_eq!(of(id::DATA, u64::MAX, true), Err(NtStatus::INVALID_PARAMETER));
         let long = Header { id: id::DATA, name: 0x1_0000, ..Header::default() };
         assert_eq!(long.restore(true), Err(NtStatus::INVALID_PARAMETER));

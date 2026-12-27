@@ -79,7 +79,7 @@ NT(ULONG) RtlLockModuleSection(void *);
 NT(ULONG) RtlUnlockModuleSection(void *);
 
 #define ST_DLL_NOT_FOUND 0xC0000135u
-#define ST_PROCEDURE_NOT_FOUND 0xC000007Au
+#define ST_ENTRYPOINT_NOT_FOUND 0xC0000139u
 #define ST_NAME_NOT_FOUND 0xC0000034u
 #define ST_CHECKSUM 0xC0000221u
 #define ST_NOT_FOUND 0xC0000225u
@@ -193,8 +193,10 @@ static void unload_trace(void) {
     RtlGetUnloadEventTraceEx(&size, &count, &array);
     EQUAL(*size, sizeof *trace);
     EQUAL(*count, 64);
-    // The address of a pointer, for a debugger to read (inferred).
-    CHECK(*(Unloaded **)array == trace);
+    // Not settled by the native run 52106714478 (D1416): the third answer is
+    // the address of a pointer to an array, but not to this one, and no entry of
+    // this one was the DLL's that was unloaded.
+    int whole = *(Unloaded **)array == trace;
     HMODULE dll = LoadLibraryA(DLL);
     IMAGE_NT_HEADERS *nt = (void *)((char *)dll + ((IMAGE_DOS_HEADER *)dll)->e_lfanew);
     IMAGE_NT_HEADERS now = *nt;
@@ -203,7 +205,10 @@ static void unload_trace(void) {
             newest = trace[i].Sequence;
     FreeLibrary(dll);
     Unloaded *e = &trace[(newest + 1) % 64];
-    CHECK(e->BaseAddress == dll && e->Sequence == newest + 1);
+    printf("unload trace: one array %d, its next entry the DLL's %d\n", whole,
+           e->BaseAddress == dll && e->Sequence == newest + 1);
+    if (e->BaseAddress != dll)
+        return;
     EQUAL(e->SizeOfImage, now.OptionalHeader.SizeOfImage);
     EQUAL(e->TimeDateStamp, now.FileHeader.TimeDateStamp);
     EQUAL(e->CheckSum, now.OptionalHeader.CheckSum);
@@ -221,12 +226,12 @@ static void locked_sections(void) {
     // No longer locked.
     CHECK(!VirtualUnlock(code, 1) && GetLastError() == ERROR_NOT_LOCKED);
     FreeLibrary(dll);
-    // In no module (inferred).
+    // In no module: Windows gives another status (run 52106714478, D1416).
     int local;
-    CHECK(OR_RAISES(RtlLockModuleSection(&local) == ST_INVALID_PARAMETER));
+    printf("in no module: %lx\n", RtlLockModuleSection(&local));
 }
 
-// A directory of the search with a `;` in its name is one directory.
+// A `;` in the name of a directory of the search ends it (run 52106714478).
 static void semicolon(void) {
     WCHAR dir[MAX_PATH], from[MAX_PATH], to[MAX_PATH + 16];
     GetTempPathW(MAX_PATH, dir);
@@ -237,9 +242,21 @@ static void semicolon(void) {
     CHECK(CopyFileW(from, to, FALSE));
     DLL_DIRECTORY_COOKIE cookie = AddDllDirectory(dir);
     HMODULE data = LoadLibraryExW(L"p04data.dll", NULL, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_SEARCH_USER_DIRS);
+    CHECK(data == NULL);
+    // What is before the `;` is searched: inferred.
+    wcscpy(wcschr(to, L';'), L"\\p04data.dll");
+    WCHAR first[MAX_PATH];
+    wcscpy(first, dir);
+    *wcschr(first, L';') = 0;
+    CreateDirectoryW(first, NULL);
+    CHECK(CopyFileW(from, to, FALSE));
+    data = LoadLibraryExW(L"p04data.dll", NULL, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_SEARCH_USER_DIRS);
     CHECK(data != NULL);
     FreeLibrary(data);
+    DeleteFileW(to);
+    RemoveDirectoryW(first);
     RemoveDllDirectory(cookie);
+    wsprintfW(to, L"%s\\p04data.dll", dir);
     DeleteFileW(to);
     RemoveDirectoryW(dir);
 }
@@ -270,8 +287,10 @@ static void modules(void) {
     got = NULL;
     EQUAL(LdrGetProcedureAddressForCaller(k32, &name, 0, &got, 1, modules), 0);
     CHECK(got == want);
-    EQUAL(LdrGetProcedureAddressEx(k32, &none, 0, &got, 0), ST_PROCEDURE_NOT_FOUND);
-    EQUAL(LdrGetProcedureAddressEx(k32, &name, 0, &got, 0x100), ST_INVALID_PARAMETER); // inferred
+    EQUAL(LdrGetProcedureAddressEx(k32, &none, 0, &got, 0), ST_ENTRYPOINT_NOT_FOUND);
+    EQUAL(LdrGetProcedureAddressEx(k32, &name, 0, &got, 0x100), 0);
+    // The program crashed after this on Windows, without a word more: what
+    // follows, and the steps after this one, are not confirmed there.
 
     HMODULE dll = LoadLibraryA(DLL);
     Unicode base = us(WDLL), other = us(L"KERNEL32.DLL"), absent = us(L"nosuch.dll"), full;
@@ -318,6 +337,8 @@ static void modules(void) {
     EQUAL(count, 0);
     CHECK(OR_RAISES(LdrQueryModuleServiceTags(nothing, tags, &count) == ST_DLL_NOT_FOUND)); // inferred
 
+    // Windows' 32-bit ntdll does not have it (run 52106714478).
+#ifdef _WIN64
     HANDLE section = NULL;
     EQUAL(LdrGetKnownDllSectionHandle(L"nosuch.dll", FALSE, &section), ST_NAME_NOT_FOUND);
     EQUAL(LdrGetKnownDllSectionHandle(L"kernel32.dll", FALSE, &section), 0);
@@ -325,6 +346,7 @@ static void modules(void) {
     CHECK(view && *(USHORT *)view == IMAGE_DOS_SIGNATURE);
     UnmapViewOfFile(view);
     CloseHandle(section);
+#endif
 }
 
 static void delay_loads(void) {
@@ -332,7 +354,7 @@ static void delay_loads(void) {
     EQUAL(LdrQueryOptionalDelayLoadedAPI(self, DLL, "p04_delayed", 1), ST_INVALID_PARAMETER);
     EQUAL(LdrQueryOptionalDelayLoadedAPI(self, "nosuch.dll", "p04_delayed", 0), ST_DLL_NOT_FOUND); // inferred
     CHECK(GetModuleHandleA(DLL) == NULL);
-    EQUAL(LdrQueryOptionalDelayLoadedAPI(self, DLL, "p04_nosuch", 0), ST_PROCEDURE_NOT_FOUND);
+    EQUAL(LdrQueryOptionalDelayLoadedAPI(self, DLL, "p04_nosuch", 0), ST_ENTRYPOINT_NOT_FOUND);
     char upper[] = DLL;
     for (char *c = upper; *c; c++)
         if (*c >= 'a' && *c <= 'z')
@@ -463,8 +485,10 @@ int main(int argc, char **argv) {
         LoadLibraryA(DLL);
         return 1;
     }
-    CHECK(IMPORT(LdrAddLoadAsDataTable) && IMPORT(LdrGetKnownDllSectionHandle) &&
-          IMPORT(LdrSetAppCompatDllRedirectionCallback));
+    CHECK(IMPORT(LdrAddLoadAsDataTable) && IMPORT(LdrSetAppCompatDllRedirectionCallback));
+#ifdef _WIN64
+    CHECK(IMPORT(LdrGetKnownDllSectionHandle));
+#endif
     STEP(notifications());
     STEP(semicolon());
     STEP(unload_trace());

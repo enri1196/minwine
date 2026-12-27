@@ -87,8 +87,9 @@ pub extern "system" fn RtlZeroHeap(h: SPtr, flags: u32) -> u32 {
 }
 
 /// `VOID RtlProtectHeap(PVOID HeapHandle, BOOLEAN MakeReadOnly)`: the pages of
-/// the heap, its header and lock with them, so nothing can use a heap that is
-/// read-only but to read its blocks. No lock is taken: the caller sees to it
+/// the heap but for its large blocks (D1416), its header and lock with them, so
+/// nothing can use a heap that is read-only but to read its blocks. No lock is
+/// taken: the caller sees to it
 /// that no other thread uses the heap.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlProtectHeap(h: SPtr, read_only: u8) {
@@ -126,8 +127,8 @@ pub extern "system" fn RtlExtendHeap(h: SPtr, _flags: u32, _base: Ptr, _size: Pt
 
 /// `BOOLEAN RtlGetUserInfoHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress,
 /// PVOID *UserValue, PULONG UserFlags)`: a block has neither, so both are 0 for
-/// one of the heap (phnt: it "depends on the allocation flags and heap
-/// backend").
+/// one of the heap. Windows keeps both for a block allocated with
+/// `HEAP_SETTABLE_USER_VALUE`, 0x100 (D1416): `limit heap-user-value`.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetUserInfoHeap(h: SPtr, flags: u32, p: Ptr, value: Ptr, user_flags: Ptr) -> u8 {
     if p == 0 || RtlValidateHeap(h, flags, p) == 0 {
@@ -143,7 +144,8 @@ pub extern "system" fn RtlGetUserInfoHeap(h: SPtr, flags: u32, p: Ptr, value: Pt
 }
 
 /// `BOOLEAN RtlSetUserValueHeap(PVOID HeapHandle, ULONG Flags, PVOID
-/// BaseAddress, PVOID UserValue)`: FALSE, for a block has no room for one.
+/// BaseAddress, PVOID UserValue)`: FALSE, for a block has no room for one
+/// (`limit heap-user-value`).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlSetUserValueHeap(_h: SPtr, _flags: u32, _p: Ptr, _value: Ptr) -> u8 {
     0

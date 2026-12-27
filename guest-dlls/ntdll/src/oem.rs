@@ -97,8 +97,10 @@ pub extern "system" fn RtlxOemStringToUnicodeSize(s: Ptr) -> u32 {
 /// An OEM string of `src` in `dst`'s buffer, or in a new one the caller
 /// frees with `RtlFreeOemString`. A counted one has no terminator, and an
 /// empty one no buffer. With `strict` every character needs a byte: without
-/// one the descriptor a new buffer was meant for has lost its own (run
-/// 51923981536; the lengths it then has are inferred).
+/// one the status says so, a buffer of the caller's holds a `?` in its place
+/// (run 52106714478, D1416, for the counted string), and the descriptor a new
+/// buffer was meant for has lost its own (run 51923981536; the lengths it then
+/// has are inferred).
 fn oem_string(dst: Ptr, src: Ptr, allocate: u8, byte: fn(u16) -> Option<u8>, strict: bool, counted: bool) -> u32 {
     let dst = GuestPtr::<AnsiString>::new(wide(dst));
     let s = GuestPtr::<UnicodeString>::new(wide(src)).read();
@@ -108,10 +110,9 @@ fn oem_string(dst: Ptr, src: Ptr, allocate: u8, byte: fn(u16) -> Option<u8>, str
         set(dst, AnsiString { length: 0, maximum_length: 0, buffer: BuffPtr::new(0) });
         return NtStatus::SUCCESS.to_raw();
     }
-    if strict && us_units(s).any(|c| byte(c).is_none()) {
-        if allocate != 0 {
-            set(dst, AnsiString { length: len as u16, maximum_length: total as u16, buffer: BuffPtr::new(0) });
-        }
+    let lost = strict && us_units(s).any(|c| byte(c).is_none());
+    if lost && allocate != 0 {
+        set(dst, AnsiString { length: len as u16, maximum_length: total as u16, buffer: BuffPtr::new(0) });
         return NtStatus::UNMAPPABLE_CHARACTER.to_raw();
     }
     let mut d = dst.read();
@@ -127,7 +128,7 @@ fn oem_string(dst: Ptr, src: Ptr, allocate: u8, byte: fn(u16) -> Option<u8>, str
         GuestPtr::from(d.buffer.add(len as usize)).write(0);
     }
     set(dst, d);
-    NtStatus::SUCCESS.to_raw()
+    if lost { NtStatus::UNMAPPABLE_CHARACTER.to_raw() } else { NtStatus::SUCCESS.to_raw() }
 }
 
 /// `NTSTATUS RtlUnicodeStringToOemString(POEM_STRING DestinationString,

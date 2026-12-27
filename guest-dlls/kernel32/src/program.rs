@@ -40,7 +40,8 @@ impl File {
 
 /// `BOOL GetBinaryTypeW(LPCWSTR lpApplicationName, LPDWORD lpBinaryType)`:
 /// from the file's headers; what is no program, a DLL among them, is
-/// `ERROR_BAD_EXE_FORMAT` (Learn for the DLL, else inferred).
+/// `ERROR_BAD_EXE_FORMAT`, and no name `ERROR_INVALID_NAME`. A success leaves
+/// the last error (D1416).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetBinaryTypeW(name: Ptr, kind: Ptr) -> u32 {
     const GENERIC_READ: u32 = 0x8000_0000;
@@ -48,6 +49,10 @@ pub extern "system" fn GetBinaryTypeW(name: Ptr, kind: Ptr) -> u32 {
     const OPEN_EXISTING: u32 = 3;
     const ERROR_BAD_EXE_FORMAT: u32 = 193;
     let name = wide(name);
+    if name == 0 || GuestPtr::<u16>::new(name).read() == 0 {
+        return fail(err::INVALID_NAME);
+    }
+    let before = imports::GetLastError();
     let file = imports::CreateFileW(name, GENERIC_READ, SHARE_ALL, 0, OPEN_EXISTING, 0, 0);
     if file == u64::MAX {
         return 0;
@@ -64,6 +69,7 @@ pub extern "system" fn GetBinaryTypeW(name: Ptr, kind: Ptr) -> u32 {
     match exetype::of(extension, |at, to| file.read(at, to)) {
         Some(found) => {
             write_u32(wide(kind), found);
+            imports::SetLastError(before);
             1
         }
         None => fail(ERROR_BAD_EXE_FORMAT),

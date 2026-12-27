@@ -216,16 +216,16 @@ fn insert_checksum(state: &mut Context) {
 pub const COMPUTER_NAME: usize = 15;
 
 /// `RtlDnsHostNameToComputerName`: the leftmost label of `host`, cut to 15
-/// OEM characters, in upper case *(inferred: NetBIOS names are)*. `None`
-/// when a character has no OEM form or the label is empty: Learn's "not a
-/// valid, translatable name".
+/// OEM characters, in upper case where that has an OEM form. `None` when a
+/// character has no OEM form or the label is empty: Learn's "not a valid,
+/// translatable name". Spaces and punctuation are taken (D1416, seen of
+/// kernel32's `DnsHostnameToComputerName`); a control character is not
+/// *(inferred)*.
 pub fn computer_name(host: impl Iterator<Item = u16>) -> Option<([u16; COMPUTER_NAME], usize)> {
     let mut out = [0; COMPUTER_NAME];
     let mut n = 0;
     for c in host.take_while(|&c| c != DOT).take(COMPUTER_NAME) {
-        let c = upcase(c);
-        cp437::from_unicode(c).filter(|&b| b > b' ')?;
-        out[n] = c;
+        out[n] = [upcase(c), c].into_iter().find(|&c| cp437::from_unicode(c).is_some_and(|b| b >= b' '))?;
         n += 1;
     }
     (n != 0).then_some((out, n))
@@ -356,7 +356,22 @@ mod tests {
         assert_eq!(of("lathe.example.com").as_deref(), Some("LATHE"));
         assert_eq!(of("a-very-long-host-name").as_deref(), Some("A-VERY-LONG-HOS"));
         assert_eq!(of("é").as_deref(), Some("É"));
-        for bad in ["", ".example.com", "日本", "a b"] {
+        // Native run 52106714478's.
+        for (host, name) in [
+            ("abc.", "ABC"),
+            ("x y", "X Y"),
+            (" abc", " ABC"),
+            ("abc ", "ABC "),
+            ("a*b", "A*B"),
+            ("a:b", "A:B"),
+            ("-", "-"),
+            ("ä", "Ä"),
+            ("ß", "ß"),
+            ("α", "α"),
+        ] {
+            assert_eq!(of(host).as_deref(), Some(name), "{host}");
+        }
+        for bad in ["", ".", ".example.com", "日本", "あ", "a\tb"] {
             assert_eq!(of(bad), None, "{bad}");
         }
     }

@@ -40,10 +40,15 @@ fn decimal<C: Char>(s: Ptr) -> i32 {
 }
 
 /// `_atoi64` and `_wtoi64`: out of range is the nearest limit, unlike `atoi`
-/// (run r1).
+/// (run r1), and sets `errno` (D1416: after one call of each it was `ERANGE`;
+/// that both do it is inferred).
 fn decimal64<C: Char>(s: Ptr) -> i64 {
     let s = wide(s);
-    ntcrt::integer(|i| Guest.get::<C>(s, i).into(), 10, true, 64, C::WIDE).value as i64
+    let r = ntcrt::integer(|i| Guest.get::<C>(s, i).into(), 10, true, 64, C::WIDE);
+    if r.overflow {
+        crate::crtctype::set_errno(secure::ERANGE);
+    }
+    r.value as i64
 }
 
 /// `_itoa` and its forms: the text and its terminator, nothing checked.

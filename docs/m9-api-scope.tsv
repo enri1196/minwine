@@ -9797,7 +9797,7 @@ kernel32.dll	AreShortNamesEnabled	core	M11	tested	POST	post-M9	broad-api-p07-m11
 kernel32.dll	AssignProcessToJobObject	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	AttachConsole	core	M4	tested	T40	M9-owned-earlier	console-terminal-core	console
 kernel32.dll	BackupRead	core	M11	partial	POST	post-M9	broad-api-p07-m11-post-m9	m11-breadth-p07-kernel32
-kernel32.dll	BackupSeek	core	M11	tested	POST	post-M9	broad-api-p07-m11-post-m9	m11-breadth-p07-kernel32
+kernel32.dll	BackupSeek	core	M11	partial	POST	post-M9	broad-api-p07-m11-post-m9	m11-breadth-p07-kernel32
 kernel32.dll	BackupWrite	core	M11	partial	POST	post-M9	broad-api-p07-m11-post-m9	m11-breadth-p07-kernel32
 kernel32.dll	BaseCheckAppcompatCache	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	BaseCheckAppcompatCacheEx	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16359,8 +16359,8 @@ ntdll.dll	RtlEqualWnfChangeStamps	core	wontfix	missing	POST	post-M9	tier-default
 ntdll.dll	RtlEraseUnicodeString	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlEthernetAddressToStringA	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	RtlEthernetAddressToStringW	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
-ntdll.dll	RtlEthernetStringToAddressA	core	M11	partial	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
-ntdll.dll	RtlEthernetStringToAddressW	core	M11	partial	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
+ntdll.dll	RtlEthernetStringToAddressA	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
+ntdll.dll	RtlEthernetStringToAddressW	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	RtlExecuteUmsThread	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlExitUserProcess	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlExitUserThread	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16687,7 +16687,7 @@ ntdll.dll	RtlNotifyFeatureUsage	core	wontfix	missing	POST	post-M9	tier-default-p
 ntdll.dll	RtlNtPathNameToDosPathName	core	M11	partial	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	RtlNtStatusToDosError	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlNtStatusToDosErrorNoTeb	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlNtdllName	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
+ntdll.dll	RtlNtdllName	core	M11	partial	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	RtlNumberGenericTableElements	core	M11	tested	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
 ntdll.dll	RtlNumberGenericTableElementsAvl	core	M11	tested	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
 ntdll.dll	RtlNumberOfClearBits	core	M11	tested	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll

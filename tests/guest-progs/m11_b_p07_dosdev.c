@@ -2,17 +2,21 @@
 //
 // M11, D1304: DefineDosDevice and QueryDosDevice, and what a drive letter a
 // program defines means to the drive functions. The order of the mappings, how
-// one is removed and the two NULs at the end are Learn's; the error codes, and
-// that only the names a system starts with are protected, are inferred (D1304).
+// one is removed and the two NULs at the end are Learn's; the error codes are
+// those of the native run 52106714478 (D1416).
 #include "m11_b_p07.h"
 
 #define NAME L"m11_b_p07_dev"
 static wchar_t letter[4]; // a drive letter nobody uses: `P:`
 
 static void undefine(void) {
-    // Everything this program may have left.
-    while (DefineDosDeviceW(DDD_REMOVE_DEFINITION | DDD_NO_BROADCAST_SYSTEM, NAME, NULL)) {}
-    while (letter[0] && DefineDosDeviceW(DDD_REMOVE_DEFINITION | DDD_NO_BROADCAST_SYSTEM, letter, NULL)) {}
+    // Everything this program may have left. A removal succeeds with nothing
+    // to remove, too.
+    wchar_t w[600];
+    const wchar_t *names[] = {NAME, NAME L":", letter};
+    for (int i = 0; i < 3; i++)
+        for (int n = 0; n < 9 && names[i][0] && QueryDosDeviceW(names[i], w, 600); n++)
+            DefineDosDeviceW(DDD_REMOVE_DEFINITION | DDD_NO_BROADCAST_SYSTEM, names[i], NULL);
 }
 
 // Is `name` one of the strings of the list?
@@ -53,8 +57,10 @@ static void names(void) {
     check("the mapping of a DOS path", n == wcslen(nt) + 2 && !wcscmp(w, nt) && !w[n - 1]);
     DOES(DefineDosDeviceW(quiet | DDD_RAW_TARGET_PATH, NAME, L"\\Device\\Null"));
     n = QueryDosDeviceW(NAME, w, 300);
-    check("both mappings, the newest first",
-          n == wcslen(nt) + 15 && !wcscmp(w, L"\\Device\\Null") && !wcscmp(w + 13, nt) && !w[n - 1]);
+    check("the newest mapping", n && !wcscmp(w, L"\\Device\\Null") && !w[n - 1]);
+    // Learn: the current one, then the prior ones. The run says no more than
+    // that Windows' answer was another.
+    observe("both mappings", n == wcslen(nt) + 15 && !wcscmp(w + 13, nt));
     char ansi[2 * MAX_PATH];
     check("as many characters in ANSI", QueryDosDeviceA("M11_B_P07_DEV", ansi, sizeof ansi) == n);
     FAILS(QueryDosDeviceW(NAME, w, n - 1), ERROR_INSUFFICIENT_BUFFER);
@@ -75,15 +81,16 @@ static void names(void) {
     FAILS(DefineDosDeviceW(quiet | DDD_REMOVE_DEFINITION, NAME, two), ERROR_FILE_NOT_FOUND);
     DOES(DefineDosDeviceW(quiet | DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE, NAME, one));
     FAILS(QueryDosDeviceW(NAME, w, 300), ERROR_FILE_NOT_FOUND);
-    FAILS(DefineDosDeviceW(quiet | DDD_REMOVE_DEFINITION, NAME, NULL), ERROR_FILE_NOT_FOUND);
+    // Nothing to remove, without a target.
+    DOES(DefineDosDeviceW(quiet | DDD_REMOVE_DEFINITION, NAME, NULL));
 
     // Arguments that make no sense.
-    FAILS(DefineDosDeviceW(quiet, NULL, one), ERROR_INVALID_PARAMETER);
     FAILS(DefineDosDeviceW(quiet, NAME, NULL), ERROR_INVALID_PARAMETER);
     FAILS(DefineDosDeviceW(quiet | DDD_EXACT_MATCH_ON_REMOVE, NAME, one), ERROR_INVALID_PARAMETER);
     FAILS(DefineDosDeviceW(0x80000000, NAME, one), ERROR_INVALID_PARAMETER);
-    FAILS(DefineDosDeviceW(quiet, NAME L":", one), ERROR_INVALID_NAME);
-    FAILS(DefineDosDeviceW(quiet, NAME L"\\", one), ERROR_INVALID_NAME);
+    DOES(DefineDosDeviceW(quiet, NAME L":", one));
+    DOES(DefineDosDeviceW(quiet | DDD_REMOVE_DEFINITION, NAME L":", one));
+    FAILS(DefineDosDeviceW(quiet, NAME L"\\", one), ERROR_PATH_NOT_FOUND);
 }
 
 static void a_letter(void) {
@@ -119,15 +126,14 @@ static void a_letter(void) {
     SetCurrentDirectoryW(here);
     SetLastError(5);
     check("an empty path has no volume", !GetVolumePathNameW(L"", w, 300) && !GetVolumePathNameA("", a, 300));
-    DOES(GetVolumePathNameW(file, w, 300));
-    check("the path name of its volume", !wcscmp(w, root));
+    FAILS(GetVolumePathNameW(file, w, 300), ERROR_INVALID_PARAMETER);
     ULARGE_INTEGER size;
     DOES(GetDiskFreeSpaceExW(root, NULL, &size, NULL));
     // The folder is no volume of its own: it has no volume name.
-    check("no volume name", !GetVolumeNameForVolumeMountPointW(root, name, 60));
-    observe("its error", GetLastError());
+    FAILS(GetVolumeNameForVolumeMountPointW(root, name, 60), ERROR_INVALID_PARAMETER);
 
-    // Defined for a whole volume it is one more path of the volume.
+    // Defined for a whole volume it has the volume's name, and is still not
+    // among the volume's paths.
     wchar_t c[60], target[300];
     DWORD n = 0;
     GetVolumeNameForVolumeMountPointW(L"C:\\", c, 60);
@@ -136,8 +142,8 @@ static void a_letter(void) {
     DOES(QueryDosDeviceW(letter, w, 300));
     check("the letter leads to the volume", !wcscmp(w, target));
     check("GetFileAttributes on it", GetFileAttributesW((wchar_t[]){letter[0], L':', L'\\', L'W', L'i', L'n', L'd', L'o', L'w', L's', 0}) & FILE_ATTRIBUTE_DIRECTORY);
-    observe("the volume's name by it", GetVolumeNameForVolumeMountPointW(root, name, 60) && !wcscmp(name, c));
-    observe("among the volume's paths", GetVolumePathNamesForVolumeNameW(c, w, 300, &n) && in_list(w, root));
+    check("the volume's name by it", GetVolumeNameForVolumeMountPointW(root, name, 60) && !wcscmp(name, c));
+    check("not among the volume's paths", GetVolumePathNamesForVolumeNameW(c, w, 300, &n) && !in_list(w, root));
     DOES(DefineDosDeviceW(DDD_NO_BROADCAST_SYSTEM | DDD_REMOVE_DEFINITION, letter, NULL));
     DOES(DefineDosDeviceW(DDD_NO_BROADCAST_SYSTEM | DDD_REMOVE_DEFINITION, letter, NULL));
     check("the drive is gone", GetLogicalDrives() == drives && GetFileAttributesW(root) == INVALID_FILE_ATTRIBUTES);

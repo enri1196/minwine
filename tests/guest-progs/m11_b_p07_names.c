@@ -4,7 +4,9 @@
 // M11, D1305: the computer's names. A change is for the next start: the program
 // plays that start by removing the volatile key of the names in use, which
 // a restart takes away, and only where that key was not there before it (it
-// always is on Windows). It puts the names back.
+// always is on Windows). It puts the names back. What says "the run" is native
+// run 52106714478's (D1416); the names after a start and the other names were
+// not reached there.
 #include "m11_b_p07.h"
 
 #define SET L"SYSTEM\\CurrentControlSet\\"
@@ -97,12 +99,21 @@ static void reads(void) {
         m = 0;
         SetLastError(0);
         got = GetComputerNameExW((COMPUTER_NAME_FORMAT)f, NULL, &m);
-        check("its size with the NUL", !got && GetLastError() == ERROR_MORE_DATA && m == n + 1);
+        // The run had no domain, and more than this for the full name.
+        check("its size with the NUL", !got && GetLastError() == ERROR_MORE_DATA &&
+                                           (f % 4 == ComputerNameDnsFullyQualified ? m > n : m == n + 1));
         m = 0;
         got = GetComputerNameExA((COMPUTER_NAME_FORMAT)f, NULL, &m);
         check("its size in bytes", !got && GetLastError() == ERROR_MORE_DATA && m == n + 1);
         m = 300;
         check("its ANSI form", GetComputerNameExA((COMPUTER_NAME_FORMAT)f, a, &m) && m == n && strlen(a) == n);
+        // The run's.
+        m = 60;
+        FAILS(GetComputerNameExW((COMPUTER_NAME_FORMAT)f, NULL, &m), ERROR_INVALID_PARAMETER);
+        FAILS(GetComputerNameExA((COMPUTER_NAME_FORMAT)f, NULL, &m), ERROR_INVALID_PARAMETER);
+        SAME(m, 60);
+        FAILS(GetComputerNameExW((COMPUTER_NAME_FORMAT)f, w, NULL), ERROR_INVALID_PARAMETER);
+        FAILS(GetComputerNameExA((COMPUTER_NAME_FORMAT)f, a, NULL), ERROR_INVALID_PARAMETER);
     }
     n = 300;
     FAILS(GetComputerNameExW(ComputerNameMax, w, &n), ERROR_INVALID_PARAMETER);
@@ -117,9 +128,6 @@ static void sets(void) {
     wcscpy(domain, ex(2));
     // What is no name, and what no format takes.
     FAILS(SetComputerNameW(L"sixteen-letters-"), ERROR_INVALID_PARAMETER);
-    FAILS(SetComputerNameW(L"two words"), ERROR_INVALID_PARAMETER);
-    FAILS(SetComputerNameW(L"a*b"), ERROR_INVALID_PARAMETER);
-    FAILS(SetComputerNameW(L"a\x3b1"), ERROR_INVALID_PARAMETER);
     FAILS(SetComputerNameA("a/b"), ERROR_INVALID_PARAMETER);
     for (const wchar_t *c = L"\"/\\[]:|<>+=;,?\t"; *c; c++) {
         wchar_t name[] = {L'a', *c, L'b', 0};
@@ -142,6 +150,10 @@ static void sets(void) {
     // Its meaning is not documented.
     if (!had_active) FAILS(p_SetComputerNameEx2W(ComputerNamePhysicalDnsHostname, 1, L"lathe"), ERROR_NOT_SUPPORTED);
     IS(ex(0), before_w);
+    // More than Learn's standard set (the run).
+    DOES(SetComputerNameW(L"two words"));
+    DOES(SetComputerNameW(L"a*b"));
+    DOES(SetComputerNameW(L"a\x3b1"));
 
     // A host name, its NetBIOS name and a suffix: for the next start.
     DOES(SetComputerNameExW(ComputerNamePhysicalDnsHostname, L"lathe-in-the-old-shop"));
@@ -269,12 +281,27 @@ static void dns(void) {
     SAME(n, 5);
     n = 2;
     FAILS(DnsHostnameToComputerNameA("lathe.shop.test", a, &n), ERROR_MORE_DATA);
-    SAME(n, 5);
+    SAME(n, 2); // only the wide one tells it (the run)
     n = 6;
     DOES(DnsHostnameToComputerNameA("lathe.shop.test", a, &n));
     n = 32;
     check("no label", !DnsHostnameToComputerNameW(L".test", w, &n));
     observe("its error", GetLastError());
+    // The run's m11_waves_open_probe [names].
+    static const struct { const wchar_t *host, *name; } all[] = {
+        {L"abc.", L"ABC"}, {L"x y", L"X Y"}, {L" abc", L" ABC"}, {L"abc ", L"ABC "}, {L"-", L"-"}, {L"a*b", L"A*B"},
+        {L"a:b", L"A:B"}, {L"\xe4", L"\xc4"}, {L"\x3b1", L"\x3b1"}, {L"\xdf", L"\xdf"}, {L"", NULL}, {L".", NULL},
+        {L"\x3042", NULL}, {NULL, NULL}};
+    for (int i = 0; i < 14; i++) {
+        n = 32;
+        SetLastError(0);
+        BOOL ok = DnsHostnameToComputerNameW(all[i].host, w, &n);
+        check("the run's names", all[i].name ? ok && n == wcslen(all[i].name) && !wcscmp(w, all[i].name)
+                                             : !ok && GetLastError() == 1210 /* ERROR_INVALID_COMPUTERNAME */ && n == 32);
+    }
+    n = 0;
+    FAILS(DnsHostnameToComputerNameW(L"abc", NULL, &n), ERROR_MORE_DATA);
+    SAME(n, 3);
 }
 
 static void pipes(void) {

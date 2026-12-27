@@ -181,23 +181,11 @@ fn switch(s: &str) -> Option<bool> {
     }
 }
 
-/// `COM1:`, `COM1` or nothing off the front of a definition. The device is not
-/// looked for, though Learn says that it must be valid: minwine has no COM
-/// names of its own (D1305).
-fn without_device(s: &str) -> &str {
-    let Some(rest) = s.strip_prefix("com") else { return s };
-    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-    let rest = if digits == 0 { return s } else { &rest[digits..] };
-    match rest.strip_prefix(':') {
-        Some(rest) => rest.trim_start(),
-        None if rest.is_empty() || rest.starts_with(' ') => rest.trim_start(),
-        None => s,
-    }
-}
-
-/// `BuildCommDCBAndTimeouts` (Learn): `d` changed as the definition says, and
-/// the timeouts it names. `None` for one that is not in either form of the
-/// `mode` command's syntax.
+/// `BuildCommDCBAndTimeouts` (Learn, and native run 52106714478 where it says
+/// otherwise, D1416): `d` changed as the definition says, and the timeouts it
+/// names. `None` for one that is not in either form of the `mode` command's
+/// syntax; a device's name before it, a space before it and the `hs` and `tg`
+/// that `mode` takes are not in it. An empty definition is one.
 pub fn build(def: impl Iterator<Item = u16>, d: &Dcb) -> Option<(Dcb, Option<SerialTimeouts>)> {
     let mut buf = [0u8; MAX];
     let mut n = 0;
@@ -206,22 +194,18 @@ pub fn build(def: impl Iterator<Item = u16>, d: &Dcb) -> Option<(Dcb, Option<Ser
         *buf.get_mut(n)? = c.to_ascii_lowercase();
         n += 1;
     }
-    let s = without_device(core::str::from_utf8(&buf[..n]).ok()?.trim());
+    let s = core::str::from_utf8(&buf[..n]).ok()?.trim_end();
+    if s.starts_with(' ') {
+        return None;
+    }
     let mut out = *d;
+    let (mut speed, mut stops, mut timeouts) = (None, None, None);
     let mut set = |mask: u32, value: u32| out.flags = out.flags & !mask | value;
-    // Without flow control, in both forms, unless it is asked for.
-    let flow = flag::OUTX_CTS | flag::OUTX_DSR | flag::OUTX | flag::INX;
-    let lines = 3 << flag::DTR_SHIFT | 3 << flag::RTS_SHIFT;
-    let raised = |c: u32| c << flag::DTR_SHIFT | c << flag::RTS_SHIFT;
-    set(flow | lines, raised(CONTROL_ENABLE));
-    let mut timeouts = None;
-    if s.contains('=') {
-        // That `idsr` is off unless named is inferred: it is flow control too.
-        set(flag::DSR_SENSITIVITY, 0);
-        let (mut speed, mut stops) = (None, None);
+    if s.is_empty() || s.contains('=') {
+        // Only what is named changes.
         for item in s.split_ascii_whitespace() {
             let (key, value) = item.split_once('=')?;
-            let on = |bits: u32| switch(value).map(|on| if on { bits } else { 0 });
+            let mut switched = |mask: u32, bits: u32| switch(value).map(|on| set(mask, if on { bits } else { 0 }));
             match key {
                 "baud" => speed = Some(baud(value)?),
                 "parity" => out.parity = parity(value)?,
@@ -231,63 +215,42 @@ pub fn build(def: impl Iterator<Item = u16>, d: &Dcb) -> Option<(Dcb, Option<Ser
                     let write_constant = if switch(value)? { 60_000 } else { 0 };
                     timeouts = Some(SerialTimeouts { write_constant, ..SerialTimeouts::default() });
                 }
-                "xon" => out.flags = out.flags & !(flag::OUTX | flag::INX) | on(flag::OUTX | flag::INX)?,
-                "odsr" => out.flags = out.flags & !flag::OUTX_DSR | on(flag::OUTX_DSR)?,
-                "octs" => out.flags = out.flags & !flag::OUTX_CTS | on(flag::OUTX_CTS)?,
-                "idsr" => out.flags = out.flags & !flag::DSR_SENSITIVITY | on(flag::DSR_SENSITIVITY)?,
-                "dtr" | "rts" => {
-                    let control = match value {
-                        "off" => 0,
-                        "on" => CONTROL_ENABLE,
-                        "hs" => CONTROL_HANDSHAKE,
-                        "tg" if key == "rts" => RTS_TOGGLE,
-                        _ => return None,
-                    };
-                    let shift = if key == "dtr" { flag::DTR_SHIFT } else { flag::RTS_SHIFT };
-                    out.flags = out.flags & !(3 << shift) | control << shift;
+                "xon" => switched(flag::OUTX | flag::INX, flag::OUTX | flag::INX)?,
+                "odsr" => switched(flag::OUTX_DSR, flag::OUTX_DSR)?,
+                "octs" => switched(flag::OUTX_CTS, flag::OUTX_CTS)?,
+                "idsr" => switched(flag::DSR_SENSITIVITY, flag::DSR_SENSITIVITY)?,
+                "dtr" => switched(3 << flag::DTR_SHIFT, CONTROL_ENABLE << flag::DTR_SHIFT)?,
+                "rts" => switched(3 << flag::RTS_SHIFT, CONTROL_ENABLE << flag::RTS_SHIFT)?,
+                _ => return None,
+            }
+        }
+    } else {
+        // The older form: `9600,n,8,1`, and `x` or `p` after it. An empty field
+        // leaves its member; there is no flow control unless it is asked for.
+        let lines = 3 << flag::DTR_SHIFT | 3 << flag::RTS_SHIFT;
+        let raised = |c: u32| c << flag::DTR_SHIFT | c << flag::RTS_SHIFT;
+        set(flag::OUTX_CTS | flag::OUTX_DSR | flag::OUTX | flag::INX | lines, raised(CONTROL_ENABLE));
+        for (i, field) in s.split(',').map(str::trim).enumerate() {
+            match (i, field) {
+                (0..=4, "") => {}
+                (0, f) => speed = Some(baud(f)?),
+                (1, f) => out.parity = parity(f)?,
+                (2, f) => out.byte_size = data(f)?,
+                (3, f) => stops = Some(stop(f)?),
+                (4, "x") => out.flags |= flag::OUTX | flag::INX,
+                (4, "p") => {
+                    out.flags = out.flags & !lines | raised(CONTROL_HANDSHAKE) | flag::OUTX_CTS | flag::OUTX_DSR;
                 }
                 _ => return None,
             }
         }
-        finish(&mut out, speed, stops);
-        return Some((out, timeouts));
     }
-    // The older form: `9600,n,8,1`, and `x` or `p` after it. An empty field
-    // leaves its member.
-    if s.is_empty() {
-        return None;
-    }
-    let (mut speed, mut stops) = (None, None);
-    for (i, field) in s.split(',').map(str::trim).enumerate() {
-        match (i, field) {
-            (0..=3, "") => {}
-            (0, f) => speed = Some(baud(f)?),
-            (1, f) => out.parity = parity(f)?,
-            (2, f) => out.byte_size = data(f)?,
-            (3, f) => stops = Some(stop(f)?),
-            (4, "x") => out.flags |= flag::OUTX | flag::INX,
-            (4, "p") => {
-                out.flags = out.flags & !lines | raised(CONTROL_HANDSHAKE) | flag::OUTX_CTS | flag::OUTX_DSR;
-            }
-            _ => return None,
-        }
-    }
-    finish(&mut out, speed, stops);
-    Some((out, None))
-}
-
-/// The speed and the stop bits: 110 baud has two unless the string says
-/// another number (that it may is inferred).
-fn finish(d: &mut Dcb, speed: Option<u32>, stops: Option<u8>) {
     if let Some(b) = speed {
-        d.baud = b;
-        if b == 110 {
-            d.stop_bits = 2;
-        }
+        out.baud = b;
     }
-    if let Some(s) = stops {
-        d.stop_bits = s;
-    }
+    // One stop bit, or two for 110 baud, unless the string says another number.
+    out.stop_bits = stops.unwrap_or(if speed == Some(110) { 2 } else { 0 });
+    Some((out, timeouts))
 }
 
 #[cfg(test)]
@@ -342,43 +305,112 @@ mod tests {
         assert_eq!(status(&SerialStatus { errors: error::QUEUE_OVERRUN, ..Default::default() }).0, comm_error::RXOVER);
     }
 
+    /// The members a definition may change, as the run prints them.
+    type Told = (u32, u8, u8, u8, [u32; 7]);
+
+    fn told(d: &Dcb) -> Told {
+        let on = |f: u32| u32::from(d.flags & f != 0);
+        let two = |shift: u32| d.flags >> shift & 3;
+        let flow = [
+            two(flag::DTR_SHIFT),
+            two(flag::RTS_SHIFT),
+            on(flag::OUTX_CTS),
+            on(flag::OUTX_DSR),
+            on(flag::DSR_SENSITIVITY),
+            on(flag::OUTX),
+            on(flag::INX),
+        ];
+        (d.baud, d.byte_size, d.parity, d.stop_bits, flow)
+    }
+
+    /// Native run 52106714478, `m11_waves_open_probe`, section `dcb`: into a
+    /// structure of zeroes and into one with every member set.
     #[test]
-    fn the_new_form_names_its_members() {
-        // Learn's example.
-        let (d, t) = built("baud=1200 parity=N data=8 stop=1").unwrap();
-        assert_eq!((d.baud, d.parity, d.byte_size, d.stop_bits, t), (1200, 0, 8, 0, None));
-        assert_eq!((d.length, d.xon), (28, 7));
-        let flow = flag::OUTX_CTS | flag::OUTX_DSR | flag::OUTX | flag::INX | flag::DSR_SENSITIVITY;
-        assert_eq!(d.flags & flow, 0);
-        assert_eq!((d.flags >> flag::DTR_SHIFT & 3, d.flags >> flag::RTS_SHIFT & 3), (1, 1));
-        let (d, t) = built("COM1: baud=96 xon=on odsr=off octs=on dtr=hs rts=tg idsr=on to=on").unwrap();
-        assert_eq!(d.baud, 9600);
-        assert_eq!(d.flags & flow, flow & !flag::OUTX_DSR);
-        assert_eq!((d.flags >> flag::DTR_SHIFT & 3, d.flags >> flag::RTS_SHIFT & 3), (2, 3));
-        assert_eq!(t, Some(SerialTimeouts { write_constant: 60_000, ..Default::default() }));
-        assert_eq!(built("to=off").unwrap().1, Some(SerialTimeouts::default()));
-        assert_eq!(built("baud=11").unwrap().0.stop_bits, 2);
-        assert_eq!(built("stop=1.5 baud=110").unwrap().0.stop_bits, 1);
+    fn the_runs_definitions() {
+        const SET: Told = (300, 5, 3, 1, [2, 3, 1, 1, 1, 1, 1]);
+        let full = Dcb {
+            length: 28,
+            baud: 300,
+            byte_size: 5,
+            parity: 3,
+            stop_bits: 1,
+            flags: !(1 << flag::DTR_SHIFT),
+            ..Dcb::default()
+        };
+        assert_eq!(told(&full), SET);
+        let named = SET.4;
+        let old = [1, 1, 0, 0, 1, 0, 0];
+        for (def, want) in [
+            ("baud=19", (19200, 5, 3, 0, named)),
+            ("baud=96", (9600, 5, 3, 0, named)),
+            ("baud=11", (110, 5, 3, 2, named)),
+            ("baud=1", (1, 5, 3, 0, named)),
+            ("baud=115", (115, 5, 3, 0, named)),
+            ("baud=9600  ", (9600, 5, 3, 0, named)),
+            ("BAUD=9600 PARITY=E", (9600, 5, 2, 0, named)),
+            ("data=7", (300, 7, 3, 0, named)),
+            ("stop=1.5", (300, 5, 3, 1, named)),
+            ("baud=110 stop=1", (110, 5, 3, 0, named)),
+            ("baud=9600 baud=1200", (1200, 5, 3, 0, named)),
+            ("dtr=on", (300, 5, 3, 0, [1, 3, 1, 1, 1, 1, 1])),
+            ("dtr=off", (300, 5, 3, 0, [0, 3, 1, 1, 1, 1, 1])),
+            ("rts=on", (300, 5, 3, 0, [2, 1, 1, 1, 1, 1, 1])),
+            ("rts=off", (300, 5, 3, 0, [2, 0, 1, 1, 1, 1, 1])),
+            ("xon=off", (300, 5, 3, 0, [2, 3, 1, 1, 1, 0, 0])),
+            ("to=on", (300, 5, 3, 0, named)),
+            ("", (300, 5, 3, 0, named)),
+            ("9600", (9600, 5, 3, 0, old)),
+            ("9600,e", (9600, 5, 2, 0, old)),
+            ("9600,n,8", (9600, 8, 0, 0, old)),
+            ("9600,n,8,1.5", (9600, 8, 0, 1, old)),
+            ("9600,n,8,1,", (9600, 8, 0, 0, old)),
+            ("9600,,8,1", (9600, 8, 3, 0, old)),
+            ("110,n,8", (110, 8, 0, 2, old)),
+            ("19,n,8,1", (19200, 8, 0, 0, old)),
+            ("9600,n,8,1,x", (9600, 8, 0, 0, [1, 1, 0, 0, 1, 1, 1])),
+            ("9600,n,8,1,p", (9600, 8, 0, 0, [2, 2, 1, 1, 1, 0, 0])),
+        ] {
+            let (d, _) = build(def.encode_utf16(), &full).unwrap();
+            assert_eq!(told(&d), want, "{def}");
+            assert_eq!(d.flags & flag::PARITY, flag::PARITY, "{def}");
+        }
+        for (def, want) in [
+            ("octs=on", [0, 0, 1, 0, 0, 0, 0]),
+            ("odsr=on", [0, 0, 0, 1, 0, 0, 0]),
+            ("idsr=on", [0, 0, 0, 0, 1, 0, 0]),
+            ("xon=on", [0, 0, 0, 0, 0, 1, 1]),
+            ("rts=on", [0, 1, 0, 0, 0, 0, 0]),
+            ("parity=n", [0; 7]),
+        ] {
+            assert_eq!(told(&build(def.encode_utf16(), &Dcb::default()).unwrap().0).4, want, "{def}");
+        }
     }
 
     #[test]
-    fn the_older_form_has_an_order() {
-        let (d, t) = built("com12:9600,e,7,2").unwrap();
-        assert_eq!((d.baud, d.parity, d.byte_size, d.stop_bits, t), (9600, 2, 7, 2, None));
-        assert_eq!(d.flags & (flag::OUTX_CTS | flag::OUTX_DSR | flag::OUTX | flag::INX), 0);
-        let (d, _) = built("9600,n,8,1,x").unwrap();
-        assert_eq!(d.flags & (flag::OUTX_CTS | flag::OUTX | flag::INX), flag::OUTX | flag::INX);
-        let (d, _) = built("9600,n,8,1,p").unwrap();
-        assert_eq!(d.flags & (flag::OUTX_CTS | flag::OUTX_DSR | flag::OUTX), flag::OUTX_CTS | flag::OUTX_DSR);
-        assert_eq!((d.flags >> flag::DTR_SHIFT & 3, d.flags >> flag::RTS_SHIFT & 3), (2, 2));
-        assert_eq!(built("19200,,8").unwrap().0.byte_size, 8);
+    fn the_timeouts_are_told() {
+        let of = |s: &str| built(s).unwrap().1;
+        assert_eq!(of("baud=1200"), None);
+        assert_eq!(of("to=on"), Some(SerialTimeouts { write_constant: 60_000, ..Default::default() }));
+        assert_eq!(of("to=off"), Some(SerialTimeouts::default()));
     }
 
     #[test]
     fn what_is_no_definition_is_refused() {
         for s in [
-            "",
+            // The run's.
+            "COM1",
             "COM1:",
+            "COM1: 9600,n,8,1",
+            "COM1:9600,n,8,1",
+            "COM1: baud=9600",
+            "  9600,n,8,1",
+            "  baud=9600",
+            "baud = 9600",
+            "dtr=hs",
+            "rts=hs",
+            "rts=tg",
+            "9600,n,8,1 dtr=off",
+            // Inferred, but for the data bits.
             "baud",
             "baud=",
             "baud=0",

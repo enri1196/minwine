@@ -281,7 +281,8 @@ static void numbers(void) {
     check("num.unsigned_negative", p_strtoul("-4294967296", NULL, 10), 1);
     check("num.unsigned_wide_negative", p_wcstoul(L"-4294967296", NULL, 10), 1);
     check("num.unsigned_64_negative", (long long)p__wcstoui64(L"-18446744073709551616", NULL, 10), 1);
-    // errno is set by what is out of range, and by strtol alone.
+    // errno is set by what is out of range, but not by atoi (run 52106714478 has
+    // it from one of _atoi64 and _wtoi64: that both set it is inferred).
     int *error = p__errno();
     *error = 0;
     check("num.long_max", p_strtol("2147483648", NULL, 10), LONG_MAX);
@@ -289,6 +290,8 @@ static void numbers(void) {
     *error = 0;
     check("num.int64_max", p__atoi64("9223372036854775808"), LLONG_MAX);
     check("num.int64_min", p__wtoi64(L"-9223372036854775809"), LLONG_MIN);
+    check("num.int64_errno", *error, ERANGE);
+    *error = 0;
     check("num.int_wraps", p_atoi("4294967297") + p__wtoi(L"4294967297"), 2);
     // As 2^32, a 0x alone is no number.
     check("num.prefix", p_strtol("0x", &e, 16) + p_wcstol(L"0xg", &f, 0), 0);

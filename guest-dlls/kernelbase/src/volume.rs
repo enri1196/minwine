@@ -6,11 +6,11 @@ use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, write_u32, write_u64}
 use nt_types::abi::Overlapped;
 use nt_types::file::fs_class;
 
-use crate::base::{self, FALSE, IoStatusBlock, NtPath, TRUE, Wide, bool_of, err, fail};
+use crate::base::{self, IoStatusBlock, NtPath, TRUE, Wide, bool_of, err, fail};
 use crate::dosdev;
 use crate::fileops::volume_handle;
 use crate::imports;
-use crate::imports::{HeapBlock, ProcessHeap};
+use crate::imports::ProcessHeap;
 use alloc::vec::Vec;
 use nt_types::{Ptr, SPtr};
 
@@ -123,25 +123,35 @@ pub extern "system" fn GetDiskFreeSpaceA(root: Ptr, spc: Ptr, bps: Ptr, free: Pt
 const DRIVE_NO_ROOT_DIR: u32 = 1;
 const DRIVE_FIXED: u32 = 3;
 
-/// `UINT GetDriveTypeW(LPCWSTR lpRootPathName)`: C: (or the current
-/// drive), Z: and a volume's GUID path are fixed, and so is a letter a program
-/// defined that leads to a folder (D1304); no other drive is mapped.
+/// Does the path end with a separator? In one that begins with `\\?\` a `/`
+/// is none.
+fn ends_with_separator(path: &[u16]) -> bool {
+    let extended = path.starts_with(&[0x5C, 0x5C, 0x3F, 0x5C]);
+    path.last().is_some_and(|&c| c == u16::from(b'\\') || c == u16::from(b'/') && !extended)
+}
+
+/// `UINT GetDriveTypeW(LPCWSTR lpRootPathName)`: every volume here is a fixed
+/// one. As native run 52106714478 has it (D1416), a folder of any depth with a
+/// separator at its end has the type of its volume, `X:` is the root of the
+/// drive, and what is no folder, or ends otherwise, has no root, also the empty
+/// path; no path is the current directory's.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDriveTypeW(root: Ptr) -> u32 {
-    let root = nt_types::wide(root);
-    if root == 0 || read_u16(root) == 0 {
+    let mut root = nt_types::wide(root);
+    if root == 0 {
         return DRIVE_FIXED;
     }
-    let letter = u8::try_from(read_u16(root)).unwrap_or(0).to_ascii_uppercase();
-    let fixed = if GuestPtr::<u16>::new(root).add(1).read() == b':' as u16 {
-        matches!(letter, b'C' | b'Z')
-            || letter.is_ascii_uppercase()
-                && dosdev::defined_letters() >> (letter - b'A') & 1 != 0
-                && volume_handle(root).map(base::close).is_ok()
-    } else {
-        rtl::volume::drive_of_guid_path(units(root)).is_some()
-    };
-    if fixed { DRIVE_FIXED } else { DRIVE_NO_ROOT_DIR }
+    let path = ptr::units(root, ptr::wcslen(root));
+    let mut drive;
+    if let [d, c] = *path
+        && c == u16::from(b':')
+    {
+        drive = [d, c, b'\\'.into(), 0];
+        root = addr_of(&mut drive);
+    } else if !ends_with_separator(path) {
+        return DRIVE_NO_ROOT_DIR;
+    }
+    if volume_handle(root).map(base::close).is_ok() { DRIVE_FIXED } else { DRIVE_NO_ROOT_DIR }
 }
 
 /// `UINT GetDriveTypeA(LPCSTR lpRootPathName)`
@@ -191,54 +201,123 @@ pub extern "system" fn GetLogicalDriveStringsA(size: u32, buffer: Ptr) -> u32 {
     drive_strings(size, |i, c| buffer.add(i).write(c))
 }
 
-/// Volume information of an open handle.
-#[allow(clippy::too_many_arguments)]
-fn info_of(
-    h: u64,
-    name: u64,
-    name_size: u32,
-    serial: u64,
-    max_comp: u64,
-    flags: u64,
-    fs: u64,
-    fs_size: u32,
-) -> Result<(), u32> {
+/// A name of a volume's.
+struct Name {
+    units: [u16; nt_types::volume::MAX_LABEL],
+    len: usize,
+}
+
+impl Name {
+    /// The name of `bytes` bytes at the byte `at` of the structure `b`.
+    fn new(b: &[u64], at: usize, bytes: u32) -> Name {
+        let units = core::array::from_fn(|i| {
+            let i = at + 2 * i;
+            b.get(i / 8).map_or(0, |w| (w >> (i % 8 * 8)) as u16)
+        });
+        Name { units, len: (bytes as usize / 2).min(nt_types::volume::MAX_LABEL) }
+    }
+
+    /// Does the name fit a buffer of `size` characters? The buffer is behind
+    /// `fixed` bytes of a structure of `whole` ones at least: one that does not
+    /// hold those is ERROR_MORE_DATA, any other that is too short
+    /// ERROR_BAD_LENGTH, W and A alike. Native run 52106714478 has it so for
+    /// the file system's name at each size, and for the label at 0 and one less
+    /// than it takes (D1416).
+    fn room(&self, ansi: bool, size: u32, fixed: usize, whole: usize) -> Result<(), u32> {
+        let size = size as usize;
+        let units = self.units[..self.len].iter().copied();
+        let len = if ansi { crate::ansi::encode_len(units) } else { self.len };
+        match len < size {
+            true => Ok(()),
+            false => Err(if fixed + 2 * size < whole { err::MORE_DATA } else { err::BAD_LENGTH }),
+        }
+    }
+
+    fn put(&self, ansi: bool, out: u64, size: u32) {
+        let from = self.units.as_ptr() as u64;
+        if ansi {
+            base::to_ansi(from, self.len, out, size as usize);
+        } else {
+            base::copy_wide(from, self.len, out, size as usize);
+        }
+    }
+}
+
+/// Where a program wants a volume's information; each may be NULL.
+struct Wanted {
+    label: u64,
+    label_size: u32,
+    serial: GuestPtr<u32>,
+    longest: GuestPtr<u32>,
+    flags: GuestPtr<u32>,
+    system: u64,
+    system_size: u32,
+}
+
+/// The volume information of an open handle, or a Win32 error, which leaves
+/// everything as it was.
+fn information(h: u64, to: &Wanted, ansi: bool) -> Result<(), u32> {
+    let dos = imports::RtlNtStatusToDosError;
     // FILE_FS_VOLUME_INFORMATION: the serial number at byte 8, the label's
     // length at 12, the label at 18 (32 units at most, D1304), which is only
     // looked for when there is room for it.
     let mut v = [0u64; 11];
-    if name != 0 && name_size > 0 {
-        v = volume::<11>(h, fs_class::VOLUME)?;
+    if to.label != 0 && to.label_size > 0 {
+        v = volume::<11>(h, fs_class::VOLUME).map_err(dos)?;
     } else {
-        v[..3].copy_from_slice(&volume::<3>(h, fs_class::VOLUME)?);
+        v[..3].copy_from_slice(&volume::<3>(h, fs_class::VOLUME).map_err(dos)?);
     }
     // FILE_FS_ATTRIBUTE_INFORMATION: attributes, maximum component length,
     // name length, then the name at byte 12.
-    let mut a = volume::<8>(h, fs_class::ATTRIBUTE)?;
-    if serial != 0 {
-        write_u32(serial, (v[1] & 0xFFFF_FFFF) as u32);
+    let a = volume::<8>(h, fs_class::ATTRIBUTE).map_err(dos)?;
+    let label = Name::new(&v, 18, (v[1] >> 32) as u32);
+    let system = Name::new(&a, 12, a[1] as u32);
+    if to.label != 0 {
+        label.room(ansi, to.label_size, 18, 24)?;
     }
-    if max_comp != 0 {
-        write_u32(max_comp, (a[0] >> 32) as u32);
+    if to.system != 0 {
+        system.room(ansi, to.system_size, 12, 16)?;
     }
-    if flags != 0 {
-        write_u32(flags, a[0] as u32);
-    }
-    if name != 0 && name_size > 0 {
-        let len = ((v[1] >> 32) as usize / 2).min(nt_types::volume::MAX_LABEL);
-        if base::copy_wide(addr_of(&mut v) + 18, len, name, name_size as usize) > len {
-            return Err(nt_types::NtStatus::BUFFER_TOO_SMALL.to_raw());
+    for (p, value) in [(to.serial, v[1] as u32), (to.longest, (a[0] >> 32) as u32), (to.flags, a[0] as u32)] {
+        if !p.is_null() {
+            p.write(value);
         }
     }
-    if fs != 0 {
-        let len = (a[1] & 0xFFFF_FFFF) as usize / 2;
-        if len + 1 > fs_size as usize {
-            return Err(nt_types::NtStatus::BUFFER_TOO_SMALL.to_raw());
-        }
-        ptr::copy(fs, addr_of(&mut a) + 12, 2 * len as u64);
-        GuestPtr::<u16>::new(fs).add(len).write(0);
+    if to.label != 0 {
+        label.put(ansi, to.label, to.label_size);
+    }
+    if to.system != 0 {
+        system.put(ansi, to.system, to.system_size);
     }
     Ok(())
+}
+
+/// [`information`] of the volume whose root is `root`, NULL for the current
+/// directory's. As native run 52106714478 has it (D1416): a path without a
+/// separator at its end is ERROR_INVALID_NAME, the empty one
+/// ERROR_PATH_NOT_FOUND, and a folder that is no volume's root
+/// ERROR_DIR_NOT_ROOT.
+fn information_of_root(root: u64, to: &Wanted, ansi: bool) -> Result<(), u32> {
+    let dos = imports::RtlNtStatusToDosError;
+    let given = if root == 0 { &[][..] } else { ptr::units(root, ptr::wcslen(root)) };
+    if root != 0 && !ends_with_separator(given) {
+        return Err(if given.is_empty() { err::PATH_NOT_FOUND } else { err::INVALID_NAME });
+    }
+    let h = volume_handle(root).map_err(dos)?;
+    let r = if root == 0 || is_root(root) { information(h, to, ansi) } else { Err(err::DIR_NOT_ROOT) };
+    base::close(h);
+    r
+}
+
+/// Is the path, which ends with a separator, a whole device's or a folder's
+/// with a volume mounted in it?
+fn is_root(path: u64) -> bool {
+    let Ok(nt) = NtPath::new(path) else { return false };
+    let nt = ptr::units(nt.us.buffer.addr(), usize::from(nt.us.length) / 2);
+    // `\??\C:\...`
+    let name = nt.get(4..).unwrap_or(&[]);
+    let device = name.iter().position(|&c| c == u16::from(b'\\')).is_none_or(|at| at + 1 == name.len());
+    device || dosdev::volume_path(name).is_some_and(|p| p.len() == name.len())
 }
 
 /// `BOOL GetVolumeInformationW(LPCWSTR lpRootPathName, LPWSTR lpVolumeNameBuffer,
@@ -247,144 +326,117 @@ fn info_of(
 #[unsafe(no_mangle)]
 pub extern "system" fn GetVolumeInformationW(
     root: Ptr,
-    name: Ptr,
-    name_size: u32,
-    serial: Ptr,
-    max_comp: Ptr,
-    flags: Ptr,
-    fs: Ptr,
-    fs_size: u32,
+    label: Ptr,
+    label_size: u32,
+    serial: GuestPtr<u32>,
+    longest: GuestPtr<u32>,
+    flags: GuestPtr<u32>,
+    system: Ptr,
+    system_size: u32,
 ) -> u32 {
-    let root = nt_types::wide(root);
-    let name = nt_types::wide(name);
-    let serial = nt_types::wide(serial);
-    let max_comp = nt_types::wide(max_comp);
-    let flags = nt_types::wide(flags);
-    let fs = nt_types::wide(fs);
-    match with_volume(root, |h| info_of(h, name, name_size, serial, max_comp, flags, fs, fs_size)) {
-        Ok(()) => TRUE,
-        Err(s) => bool_of(s),
-    }
+    let (label, system) = (nt_types::wide(label), nt_types::wide(system));
+    let to = Wanted { label, label_size, serial, longest, flags, system, system_size };
+    information_of_root(nt_types::wide(root), &to, false).map_or_else(fail, |()| TRUE)
 }
 
-/// `BOOL GetVolumeInformationByHandleW(HANDLE hFile, ...)`
+/// `BOOL GetVolumeInformationByHandleW(HANDLE hFile, ...)`: as
+/// [`GetVolumeInformationW`] (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetVolumeInformationByHandleW(
     h: SPtr,
-    name: Ptr,
-    name_size: u32,
-    serial: Ptr,
-    max_comp: Ptr,
-    flags: Ptr,
-    fs: Ptr,
-    fs_size: u32,
+    label: Ptr,
+    label_size: u32,
+    serial: GuestPtr<u32>,
+    longest: GuestPtr<u32>,
+    flags: GuestPtr<u32>,
+    system: Ptr,
+    system_size: u32,
 ) -> u32 {
-    let h = nt_types::wide_s(h);
-    let name = nt_types::wide(name);
-    let serial = nt_types::wide(serial);
-    let max_comp = nt_types::wide(max_comp);
-    let flags = nt_types::wide(flags);
-    let fs = nt_types::wide(fs);
-    match info_of(h, name, name_size, serial, max_comp, flags, fs, fs_size) {
-        Ok(()) => TRUE,
-        Err(s) => bool_of(s),
-    }
+    let (label, system) = (nt_types::wide(label), nt_types::wide(system));
+    let to = Wanted { label, label_size, serial, longest, flags, system, system_size };
+    information(nt_types::wide_s(h), &to, false).map_or_else(fail, |()| TRUE)
 }
 
 /// `BOOL GetVolumeInformationA(...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetVolumeInformationA(
     root: Ptr,
-    name: Ptr,
-    name_size: u32,
-    serial: Ptr,
-    max_comp: Ptr,
-    flags: Ptr,
-    fs: Ptr,
-    fs_size: u32,
+    label: Ptr,
+    label_size: u32,
+    serial: GuestPtr<u32>,
+    longest: GuestPtr<u32>,
+    flags: GuestPtr<u32>,
+    system: Ptr,
+    system_size: u32,
 ) -> u32 {
-    let root = nt_types::wide(root);
-    let name = nt_types::wide(name);
-    let serial = nt_types::wide(serial);
-    let max_comp = nt_types::wide(max_comp);
-    let flags = nt_types::wide(flags);
-    let fs = nt_types::wide(fs);
-    let (Some(r), Some(n), Some(f)) = (Wide::from_ansi(root), HeapBlock::new(2 * 64), HeapBlock::new(2 * 64)) else {
-        return fail(err::NOT_ENOUGH_MEMORY);
-    };
-    if GetVolumeInformationW(
-        nt_types::narrow(r.ptr()),
-        nt_types::narrow(n.addr()),
-        64,
-        nt_types::narrow(serial),
-        nt_types::narrow(max_comp),
-        nt_types::narrow(flags),
-        nt_types::narrow(f.addr()),
-        64,
-    ) == FALSE
-    {
-        return FALSE;
-    }
-    let label = ptr::wcslen(n.addr());
-    if name != 0 && name_size > 0 && base::to_ansi(n.addr(), label, name, name_size as usize) >= name_size as usize {
-        return fail(err::INSUFFICIENT_BUFFER);
-    }
-    if fs != 0 && base::to_ansi(f.addr(), ptr::wcslen(f.addr()), fs, fs_size as usize) > ptr::wcslen(f.addr()) {
-        return fail(err::INSUFFICIENT_BUFFER);
-    }
-    TRUE
+    let Some(root) = Wide::from_ansi(nt_types::wide(root)) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let (label, system) = (nt_types::wide(label), nt_types::wide(system));
+    let to = Wanted { label, label_size, serial, longest, flags, system, system_size };
+    information_of_root(root.ptr(), &to, true).map_or_else(fail, |()| TRUE)
 }
 
 /// `BOOL GetVolumePathNameW(LPCWSTR lpszFileName, LPWSTR lpszVolumePathName, DWORD cchBufferLength)`:
 /// the root of a path's drive, or the folder a volume is mounted in that
-/// holds it (D1304).
+/// holds it (D1304). As native run 52106714478 has it (D1416): no room is
+/// ERROR_INVALID_PARAMETER, no path ERROR_INVALID_NAME, too little room
+/// ERROR_FILENAME_EXCED_RANGE, and the last two leave an empty string. Room for
+/// all but the last backslash is enough; that this is then left out is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetVolumePathNameW(name: Ptr, out: Ptr, size: u32) -> u32 {
-    let name = nt_types::wide(name);
-    let out = nt_types::wide(out);
-    if size < 4 {
-        return fail(err::FILENAME_EXCED_RANGE);
+    let (name, out) = (nt_types::wide(name), nt_types::wide(out));
+    if size == 0 || out == 0 {
+        return fail(err::INVALID_PARAMETER);
     }
-    match volume_path(name) {
-        Ok(p) => dosdev::put_path(&p, out, size).map_or_else(fail, |()| TRUE),
-        // An empty path: FALSE, ERROR_SUCCESS.
-        Err(0) => fail(0),
-        Err(s) => bool_of(s),
-    }
+    let stored = volume_path(name).map_err(imports::RtlNtStatusToDosError).and_then(|mut p| {
+        drop_last(&mut p, size);
+        dosdev::put_path(&p, out, size)
+    });
+    stored.map_or_else(
+        |e| {
+            GuestPtr::<u16>::new(out).write(0);
+            fail(e)
+        },
+        |()| TRUE,
+    )
 }
 
-/// `BOOL GetVolumePathNameA(...)`
+/// `BOOL GetVolumePathNameA(...)`: as [`GetVolumePathNameW`], but a failure
+/// leaves the buffer alone (the same run).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetVolumePathNameA(name: Ptr, out: Ptr, size: u32) -> u32 {
-    let name = nt_types::wide(name);
-    let out = nt_types::wide(out);
-    if size < 4 {
-        return fail(err::FILENAME_EXCED_RANGE);
+    let (name, out) = (nt_types::wide(name), nt_types::wide(out));
+    if size == 0 || out == 0 {
+        return fail(err::INVALID_PARAMETER);
     }
     let Some(wide) = Wide::from_ansi(name) else {
         return fail(err::NOT_ENOUGH_MEMORY);
     };
-    let path = match volume_path(wide.ptr()) {
+    let mut path = match volume_path(wide.ptr()) {
         Ok(p) => p,
-        Err(0) => return fail(0),
         Err(s) => return bool_of(s),
     };
+    drop_last(&mut path, size);
     if base::to_ansi(path.as_ptr() as u64, path.len(), out, size as usize) >= size as usize {
         return fail(err::FILENAME_EXCED_RANGE);
     }
     TRUE
 }
 
+/// Leave the last backslash of `path` out where there is room for the rest.
+fn drop_last(path: &mut Vec<u16, ProcessHeap>, size: u32) {
+    if path.len() == size as usize {
+        path.pop();
+    }
+}
+
 /// Windows reports the boot volume for an unqualified path. A qualified path
 /// follows its drive, C:, Z: or one a program defined, including extended DOS
-/// spellings, and a volume's GUID path is its own. An empty path is `Err(0)`.
+/// spellings, and a volume's GUID path is its own. A letter defined for a
+/// folder has no volume path (native run 52106714478, D1416).
 fn volume_path(name: u64) -> Result<Vec<u16, ProcessHeap>, u32> {
     const NOT_FOUND: u32 = nt_types::NtStatus::OBJECT_PATH_NOT_FOUND.to_raw();
-    if name == 0 {
+    if name == 0 || read_u16(name) == 0 {
         return Err(nt_types::NtStatus::OBJECT_NAME_INVALID.to_raw());
-    }
-    if read_u16(name) == 0 {
-        return Err(0);
     }
     let copy = |p: &[u16]| {
         let mut v = base::zeros::<u16>(p.len()).ok_or(nt_types::NtStatus::NO_MEMORY.to_raw())?;
@@ -412,6 +464,9 @@ fn volume_path(name: u64) -> Result<Vec<u16, ProcessHeap>, u32> {
     if !root || GetLogicalDrives() >> (letter - b'A') & 1 == 0 {
         return Err(NOT_FOUND);
     }
+    if dosdev::is_defined(*d) && dosdev::volume_of_letter(*d).is_none() {
+        return Err(nt_types::NtStatus::INVALID_PARAMETER.to_raw());
+    }
     dosdev::volume_path(&nt[4..]).ok_or(nt_types::NtStatus::NO_MEMORY.to_raw())
 }
 
@@ -438,8 +493,7 @@ pub extern "system" fn GetVolumeNameForVolumeMountPointW(mount: Ptr, out: Ptr, s
 
 /// `BOOL GetVolumePathNamesForVolumeNameW(LPCWSTR lpszVolumeName, LPWCH lpszVolumePathNames,
 /// DWORD cchBufferLength, PDWORD lpcchReturnLength)` (D882, D1304): the C: or
-/// Z: volume's path, `X:\`, those of letters defined for the volume and the
-/// folders it is mounted in, as a double-NUL-terminated list. Learn: a short buffer fails with `ERROR_MORE_DATA` and the
+/// Z: volume's path, `X:\`, and the folders it is mounted in, as a double-NUL-terminated list. Learn: a short buffer fails with `ERROR_MORE_DATA` and the
 /// required size in `*lpcchReturnLength`; on success it receives the units
 /// copied. A short buffer keeps the whole strings that fit (Learn's "as
 /// much of the list as possible"; the cut is inferred). Inferred: NULL name

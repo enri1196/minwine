@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1416
 - **Superseded by:** —
 
 What the independent review of D1304 changed or found stated wrongly. It amends

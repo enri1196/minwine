@@ -6,7 +6,9 @@
 //!   calls the handles usable by these functions only).
 //! - At most 16 compressed files are open (Learn). The bound of 16 files that
 //!   are not compressed is not kept: nothing is held for those.
-//! - No function changes the last error (Learn).
+//! - No function but `GetExpandedName` changes the last error (Learn).
+//!
+//! What native run 52106714478 shows is D1416's.
 
 use alloc::vec::Vec;
 use guest_common::ptr::{self, GuestPtr, addr_of};
@@ -40,6 +42,7 @@ const GENERIC_READ: u32 = 0x8000_0000;
 const FILE_SHARE_READ: u32 = 1;
 const OPEN_EXISTING: u32 = 3;
 const ERROR_INVALID_HANDLE: u32 = 6;
+const ERROR_INVALID_DATA: u32 = 13;
 const INVALID_HANDLE_VALUE: u64 = u64::MAX;
 
 type Bytes = Vec<u8, ProcessHeap>;
@@ -64,6 +67,8 @@ struct Source {
 /// One of the handles. A function takes the file out while it works on it.
 enum Slot {
     Free,
+    /// Free again: its last handle is told from one that never was.
+    Closed,
     Busy,
     Open(Vec<Source, ProcessHeap>),
 }
@@ -137,7 +142,7 @@ impl Source {
     /// Up to `n` expanded bytes from where the last read ended, each given to
     /// `put`.
     fn read(&mut self, n: u32, mut put: impl FnMut(u32, u8)) -> Result<u32, i32> {
-        let n = n.min(self.size - self.at);
+        let n = n.min(self.size.saturating_sub(self.at));
         if n == 0 {
             return Ok(0);
         }
@@ -170,6 +175,10 @@ fn with<R>(n: usize, f: impl FnOnce(&mut Source) -> Result<R, i32>) -> Result<R,
             s[n] = Slot::Free;
             Err(lzerror::BADINHANDLE)
         }
+        Slot::Closed => {
+            s[n] = Slot::Closed;
+            Err(lzerror::GLOBLOCK)
+        }
     });
     let mut source = taken?;
     let r = f(&mut source[0]);
@@ -194,7 +203,7 @@ fn init(file: i32) -> Result<i32, i32> {
     v.push(Source::new(file, size)?);
     let mut v = Some(v);
     let n = OPEN.with(|s| {
-        let n = s.iter().position(|s| matches!(s, Slot::Free))?;
+        let n = s.iter().position(|s| matches!(s, Slot::Free | Slot::Closed))?;
         s[n] = Slot::Open(v.take()?);
         Some(n)
     });
@@ -256,8 +265,8 @@ pub extern "system" fn LZRead(h: i32, buffer: Ptr, n: i32) -> i32 {
 }
 
 /// `LONG LZSeek(INT hFile, LONG lOffset, INT iOrigin)`: the new position, in
-/// the expanded file. One outside the file is LZERROR_BADVALUE for a compressed
-/// file (inferred), and one before the start for any.
+/// the expanded file. One before the start is LZERROR_BADVALUE; one past the
+/// end is taken, and nothing is read there (inferred for a compressed file).
 #[unsafe(no_mangle)]
 pub extern "system" fn LZSeek(h: i32, offset: i32, origin: i32) -> i32 {
     let _kept = LastError::keep();
@@ -275,11 +284,9 @@ pub extern "system" fn LZSeek(h: i32, offset: i32, origin: i32) -> i32 {
     value(with(slot, |s| {
         let from = [0, s.at, s.size][origin as usize];
         let at = i64::from(from) + i64::from(offset);
-        if !(0..=i64::from(s.size)).contains(&at) {
-            return Err(lzerror::BADVALUE);
-        }
+        let at = i32::try_from(at).ok().filter(|at| *at >= 0).ok_or(lzerror::BADVALUE)?;
         s.at = at as u32;
-        Ok(at as i32)
+        Ok(at)
     }))
 }
 
@@ -364,7 +371,7 @@ pub extern "system" fn LZClose(h: i32) {
     let file = match slot(h) {
         None => h,
         Some(n) => {
-            let closed = OPEN.with(|s| match core::mem::replace(&mut s[n], Slot::Free) {
+            let closed = OPEN.with(|s| match core::mem::replace(&mut s[n], Slot::Closed) {
                 Slot::Open(v) => Some(v),
                 other => {
                     s[n] = other;
@@ -440,13 +447,23 @@ pub extern "system" fn LZOpenFileW(name: Ptr, buffer: Ptr, style: u32) -> i32 {
 }
 
 /// The character the compressor took from the end of the name of the file
-/// opened as `h`: `None` if it told none or the file is not compressed.
-fn last_character(h: u64) -> Result<Option<u8>, i32> {
+/// opened as `h`, by the wide or narrow `name` (its first character): `None` if
+/// it told none or the file is not compressed. The last error is 0, or says why
+/// the file was not opened (D1416).
+fn last_character(first: u16, h: impl FnOnce() -> u64) -> Result<Option<u8>, i32> {
+    if first == 0 {
+        imports::SetLastError(ERROR_INVALID_DATA);
+        return Err(lzerror::BADVALUE);
+    }
+    let h = h();
     if h == INVALID_HANDLE_VALUE {
         return Err(lzerror::BADVALUE);
     }
     let kind = kind_of(h as i32);
     imports::CloseHandle(h);
+    if kind.is_ok() {
+        imports::SetLastError(0);
+    }
     match kind {
         Ok(Kind::Compressed { last, .. }) if last != 0 => Ok(Some(last)),
         Ok(_) => Ok(None),
@@ -460,14 +477,15 @@ fn last_character(h: u64) -> Result<Option<u8>, i32> {
 /// inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetExpandedNameA(name: Ptr, buffer: Ptr) -> i32 {
-    let _kept = LastError::keep();
     if wide(name) == 0 || wide(buffer) == 0 {
         return lzerror::BADVALUE;
     }
-    match last_character(imports::CreateFileA(wide(name), GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0)) {
+    let from = GuestPtr::<u8>::new(wide(name));
+    let open = || imports::CreateFileA(from.addr(), GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
+    match last_character(from.read().into(), open) {
         Err(e) => e,
         Ok(last) => {
-            let (from, n) = (GuestPtr::<u8>::new(wide(name)), ptr::strlen(wide(name)));
+            let n = ptr::strlen(from.addr());
             ptr::copy(wide(buffer), from.addr(), n as u64 + 1);
             if let Some(c) = last
                 && n != 0
@@ -481,27 +499,27 @@ pub extern "system" fn GetExpandedNameA(name: Ptr, buffer: Ptr) -> i32 {
 }
 
 /// `INT GetExpandedNameW(LPWSTR lpszSource, LPWSTR lpszBuffer)`: as
-/// [`GetExpandedNameA`].
+/// [`GetExpandedNameA`], but always 0, against Learn; the last error alone says
+/// whether it worked (D1416). What Windows leaves in the buffer when it did not
+/// is no name, and ours is left alone.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetExpandedNameW(name: Ptr, buffer: Ptr) -> i32 {
-    let _kept = LastError::keep();
     if wide(name) == 0 || wide(buffer) == 0 {
-        return lzerror::BADVALUE;
+        return 0;
     }
-    match last_character(imports::CreateFileW(wide(name), GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0)) {
-        Err(e) => e,
-        Ok(last) => {
-            let (from, n) = (GuestPtr::<u16>::new(wide(name)), ptr::wcslen(wide(name)));
-            ptr::copy(wide(buffer), from.addr(), 2 * n as u64 + 2);
-            if let Some(mut c) = last
-                && n != 0
-                && from.add(n - 1).read() == u16::from(b'_')
-            {
-                let mut unit = u16::from(c);
-                imports::MultiByteToWideChar(0, 0, addr_of(&mut c), 1, addr_of(&mut unit), 1);
-                GuestPtr::<u16>::new(wide(buffer)).add(n - 1).write(unit);
-            }
-            1
+    let from = GuestPtr::<u16>::new(wide(name));
+    let open = || imports::CreateFileW(from.addr(), GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
+    if let Ok(last) = last_character(from.read(), open) {
+        let n = ptr::wcslen(from.addr());
+        ptr::copy(wide(buffer), from.addr(), 2 * n as u64 + 2);
+        if let Some(mut c) = last
+            && n != 0
+            && from.add(n - 1).read() == u16::from(b'_')
+        {
+            let mut unit = u16::from(c);
+            imports::MultiByteToWideChar(0, 0, addr_of(&mut c), 1, addr_of(&mut unit), 1);
+            GuestPtr::<u16>::new(wide(buffer)).add(n - 1).write(unit);
         }
     }
+    0
 }

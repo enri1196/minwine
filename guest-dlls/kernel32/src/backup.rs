@@ -1,14 +1,14 @@
 //! `BackupRead`, `BackupWrite` and `BackupSeek` (M11, D1304), over
-//! `rtl::backup`.
+//! `rtl::backup`. Native run 52106714478 decides what Learn leaves open
+//! (D1416).
 //!
-//! What a file has in minwine's drives is read: its security, its extended
-//! attributes, and its reparse point or its data. Drives have no named
-//! streams, other names of a file are not told, and a sparse file is read as
-//! plain data.
+//! What a file has in minwine's drives is read: its security, its reparse
+//! point or its data, a sparse file's in blocks, and its extended attributes.
+//! Drives have no named streams and no object identifiers.
 
 use guest_common::ptr::{self, GuestPtr, addr_of};
 use nt_types::abi::{FileRenameInformation, IoStatusBlock};
-use nt_types::file::{fsctl, info_class as ic};
+use nt_types::file::{attribute as attrs, fsctl, info_class as ic};
 use nt_types::{NtStatus, Ptr, SPtr, narrow, wide, wide_s};
 use rtl::backup::{self as streams, HEADER, Header, Restore, id};
 
@@ -41,7 +41,7 @@ struct State {
     /// The data, when it is in memory: a block of the process heap, or 0.
     block: u64,
     /// `BackupWrite`: a [`Restore`] or [`REFUSED`], 0 before the header was
-    /// judged; and a sparse block's offset.
+    /// judged. For either, [`SPARSE`] in a sparse block, and its offset.
     plan: u64,
     offset: u64,
 }
@@ -142,6 +142,31 @@ fn size_of_file(file: u64) -> Result<Option<u64>, u32> {
     Ok((info[2] >> 40 & 0xFF == 0).then_some(info[1]))
 }
 
+/// Is `file` a sparse one (`FILE_BASIC_INFORMATION`)?
+fn is_sparse(file: u64) -> bool {
+    let (mut iosb, mut info) = (IoStatusBlock::default(), [0u64; 5]);
+    let class = ic::FILE_BASIC_INFORMATION;
+    let s = imports::NtQueryInformationFile(file, addr_of(&mut iosb), addr_of(&mut info), 40, class);
+    s == 0 && info[4] as u32 & attrs::SPARSE_FILE != 0
+}
+
+/// The first bytes of a sparse `file` that are kept from `from` to its end at
+/// `size`: where, and how many. None is the end, with no bytes.
+fn next_block(file: u64, from: u64, size: u64) -> Result<(u64, u64), u32> {
+    if from >= size {
+        return Ok((size, 0));
+    }
+    let (mut iosb, mut within, mut kept) = (IoStatusBlock::default(), [from, size - from], [0u64; 2]);
+    let (input, output) = (addr_of(&mut within), addr_of(&mut kept));
+    let code = fsctl::QUERY_ALLOCATED_RANGES;
+    let s = imports::NtFsControlFile(file, 0, 0, 0, addr_of(&mut iosb), code, input, 16, output, 16);
+    match NtStatus(s) {
+        NtStatus::SUCCESS | NtStatus::BUFFER_OVERFLOW if kept[1] != 0 => Ok((kept[0], kept[1])),
+        NtStatus::SUCCESS => Ok((size, 0)),
+        _ => Err(s),
+    }
+}
+
 /// What `ask` stores in a block of the size it takes, up to
 /// [`streams::MAX_WHOLE`]: the block and the bytes used.
 fn whole(ask: impl Fn(u64, u32) -> Result<u64, u32>) -> Result<(HeapBlock, u64), u32> {
@@ -188,38 +213,54 @@ fn reparse_of(file: u64) -> Result<(HeapBlock, u64), u32> {
     })
 }
 
-/// Begin the next stream of `file`: false when there is none.
+/// Begin the next stream of `file`: false when there is none. The order is
+/// Windows', a reparse point's inferred; an empty file has no data (D1416).
 fn next_stream(st: &mut State, file: u64, security: bool) -> Result<bool, u32> {
+    /// The step of the blocks of a sparse file.
+    const BLOCKS: u64 = 3;
     st.forget();
     loop {
         let mut h = Header::default();
         let mut found = None;
-        // The order is inferred: Learn gives none.
+        let mut step = st.step + 1;
         match st.step {
             0 if security => {
                 (h.id, h.attributes) = (id::SECURITY_DATA, streams::CONTAINS_SECURITY);
                 found = Some(security_of(file)?);
             }
-            1 => match attributes_of(file) {
+            1 => match reparse_of(file) {
+                // It is all a file opened as one has.
+                Ok(data) => (h.id, found, step) = (id::REPARSE_DATA, Some(data), u64::MAX),
+                Err(s) if has_none(s) => {}
+                Err(s) => return Err(s),
+            },
+            2 => match size_of_file(file)? {
+                // The blocks have a sparse file's data.
+                Some(_) if is_sparse(file) => (h.id, h.attributes) = (id::DATA, streams::SPARSE),
+                Some(size) if size != 0 => (h.id, h.size, step) = (id::DATA, size, BLOCKS + 1),
+                _ => step = BLOCKS + 1,
+            },
+            BLOCKS => {
+                let size = size_of_file(file)?.unwrap_or(0);
+                let done = if st.plan == SPARSE { Header::from_bytes(&st.head).size - 8 } else { 0 };
+                // A block of no data tells the size, and ends them.
+                if size != 0 && (st.plan == 0 || done != 0) {
+                    let (at, n) = next_block(file, st.offset + done, size)?;
+                    (h.id, h.attributes, h.size) = (id::SPARSE_BLOCK, streams::SPARSE, 8 + n);
+                    (st.plan, st.offset, step) = (SPARSE, at, BLOCKS);
+                } else {
+                    st.plan = 0;
+                }
+            }
+            4 => match attributes_of(file) {
                 Ok(list) => (h.id, found) = (id::EA_DATA, Some(list)),
                 Err(s) if has_none(s) => {}
                 Err(s) => return Err(s),
             },
-            2 => match reparse_of(file) {
-                Ok(data) => (h.id, found) = (id::REPARSE_DATA, Some(data)),
-                Err(s) if has_none(s) => {}
-                Err(s) => return Err(s),
-            },
-            3 => {
-                if let Some(size) = size_of_file(file)? {
-                    (h.id, h.size) = (id::DATA, size);
-                }
-            }
-            4.. => return Ok(false),
+            5.. => return Ok(false),
             _ => {}
         }
-        // A reparse point is all a file opened as one has.
-        st.step = if h.id == id::REPARSE_DATA { 4 } else { st.step + 1 };
+        st.step = step;
         if h.id == 0 {
             continue;
         }
@@ -254,8 +295,13 @@ fn read(st: &mut State, file: u64, out: u64, n: u64, security: bool, done: &mut 
             let mut k = room.min(st.left);
             if st.block != 0 {
                 ptr::copy(at, st.block + st.pos, k);
+            } else if st.plan == SPARSE && st.pos < 8 {
+                k = k.min(8 - st.pos);
+                let bytes = &st.offset.to_le_bytes()[st.pos as usize..][..k as usize];
+                ptr::write_bytes(GuestPtr::new(at), bytes);
             } else {
-                k = transfer(file, false, at, k.min(1 << 30) as u32, st.pos)?;
+                let from = if st.plan == SPARSE { st.offset + st.pos - 8 } else { st.pos };
+                k = transfer(file, false, at, k.min(1 << 30) as u32, from)?;
                 if k == 0 {
                     // The file became shorter than its header says.
                     return Err(NtStatus::END_OF_FILE.to_raw());
@@ -333,7 +379,7 @@ fn finish(st: &mut State, file: u64) -> Result<(), u32> {
     (st.have, st.plan) = (0, 0);
     let mut iosb = IoStatusBlock::default();
     let s = match (plan, h.id) {
-        // A block of no data is the file's end (inferred).
+        // A block of no data is the file's end.
         (SPARSE, _) if h.size == 8 && size_of_file(file)?.is_some_and(|size| size < st.offset) => {
             let class = ic::FILE_END_OF_FILE_INFORMATION;
             imports::NtSetInformationFile(file, addr_of(&mut iosb), addr_of(&mut st.offset), 8, class)
@@ -430,11 +476,11 @@ fn run(
     if abort {
         if wide(context.read()) != 0 {
             let Some((at, mut st)) = state(context, magic) else { return fail(err::INVALID_PARAMETER) };
+            // The program's pointer stays, as on Windows (D1416).
             st.forget();
             st.magic = 0;
             st.store(at);
             drop(HeapBlock::from_raw(at));
-            context.write(narrow(0));
         }
         return 1;
     }
@@ -509,23 +555,33 @@ pub extern "system" fn BackupWrite(
 /// `BOOL BackupSeek(HANDLE hFile, DWORD dwLowBytesToSeek, DWORD
 /// dwHighBytesToSeek, LPDWORD lpdwLowByteSeeked, LPDWORD lpdwHighByteSeeked,
 /// LPVOID *lpContext)`: forward in the data of this stream; past its end FALSE,
-/// with the next header to come (Learn; the code, `ERROR_SEEK`, is inferred).
+/// with the next header to come (Learn), and `ERROR_SEEK`. Without a context it
+/// fails, and so it does and goes nowhere in a sparse block that is written, or
+/// one that is read before all of its offset is; these leave the last error
+/// (D1416).
 #[unsafe(no_mangle)]
 pub extern "system" fn BackupSeek(_file: SPtr, low: u32, high: u32, low_n: Ptr, high_n: Ptr, context: Ptr) -> u32 {
     let context = GuestPtr::<Ptr>::new(wide(context));
-    if context.is_null() || low_n == narrow(0) || high_n == narrow(0) || wide(context.read()) == 0 {
+    if context.is_null() || low_n == narrow(0) || high_n == narrow(0) {
         return fail(err::INVALID_PARAMETER);
+    }
+    if wide(context.read()) == 0 {
+        return 0;
     }
     let Some((at, mut st)) = state(context, READING).or_else(|| state(context, WRITING)) else {
         return fail(err::INVALID_PARAMETER);
     };
+    let told = |n: u64| {
+        ptr::write_u32(wide(low_n), n as u32);
+        ptr::write_u32(wide(high_n), (n >> 32) as u32);
+    };
+    if st.plan == SPARSE && st.in_data() && (st.magic == WRITING || st.pos < 8) {
+        told(0);
+        return 0;
+    }
     let left = if st.in_data() { st.left } else { 0 };
     let (n, all) = streams::seek(left, u64::from(low) | u64::from(high) << 32);
     if n != 0 {
-        // A sparse block without all of its offset is of no use.
-        if st.plan == SPARSE && st.pos < 8 {
-            st.plan = SKIP;
-        }
         st.gone(n);
         if st.magic == WRITING {
             if st.plan == WHOLE {
@@ -540,7 +596,6 @@ pub extern "system" fn BackupSeek(_file: SPtr, low: u32, high: u32, low_n: Ptr, 
         }
         st.store(at);
     }
-    ptr::write_u32(wide(low_n), n as u32);
-    ptr::write_u32(wide(high_n), (n >> 32) as u32);
+    told(n);
     if all { 1 } else { fail(err::SEEK) }
 }

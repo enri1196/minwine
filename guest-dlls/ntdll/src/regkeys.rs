@@ -234,7 +234,8 @@ const CONTROL: u32 = 2;
 const PORTABLE: &str = "PortableOperatingSystem";
 
 /// `NTSTATUS RtlCheckPortableOperatingSystem(PBOOLEAN IsPortable)`: a DWORD
-/// that is not 0; without one the system is not portable.
+/// that is not 0. Without the value it is `STATUS_NOT_FOUND`, and `out` is left
+/// alone (native run 52106714478, D1416).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCheckPortableOperatingSystem(out: Ptr) -> u32 {
     let key = match place(CONTROL, 0, access::QUERY_VALUE, false) {
@@ -250,6 +251,9 @@ pub extern "system" fn RtlCheckPortableOperatingSystem(out: Ptr) -> u32 {
     let name = narrow(addr_of(&mut name));
     let s =
         stubs::NtQueryValueKey(narrow(key.handle), name, value_class::PARTIAL, info, size, narrow(addr_of(&mut need)));
+    if s == NtStatus::OBJECT_NAME_NOT_FOUND.to_raw() {
+        return NtStatus::NOT_FOUND.to_raw();
+    }
     let dword = s == 0 && value[1] == value_type::DWORD && value[2] == 4;
     ptr::write_u8(wide(out), (dword && value[3] != 0).into());
     0

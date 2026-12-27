@@ -133,7 +133,8 @@ fn a_defined_name_leads_to_its_newest_mapping() {
         "in any case"
     );
     assert_eq!(t.devices(op::QUERY, "D:", None), NtStatus::OBJECT_NAME_NOT_FOUND);
-    assert_eq!(t.devices(op::REMOVE, "D:", None), NtStatus::OBJECT_NAME_NOT_FOUND);
+    assert_eq!(t.devices(op::REMOVE, "D:", None), NtStatus::SUCCESS, "nothing to remove (run 52106714478)");
+    assert_eq!(t.devices(op::REMOVE, "D:", Some(r"\??\")), NtStatus::OBJECT_NAME_NOT_FOUND);
     assert_eq!(t.devices(op::REMOVE, "COM7", None), NtStatus::SUCCESS);
     assert_eq!(t.opens(r"\??\COM7"), NtStatus::OBJECT_NAME_NOT_FOUND);
     assert_eq!(t.devices(op::NAMES, "", None), NtStatus::SUCCESS);
@@ -168,6 +169,15 @@ fn dos_device_malicious_arguments() {
     for own in ["C:", "z:", "NUL", "pipe", "MAILSLOT", "GLOBALROOT", "Volume{884abbfd-a64b-4ae3-b52d-fd82bf20c6e5}"] {
         assert_eq!(t.devices(op::DEFINE, own, Some(r"\??\C:\work")), NtStatus::ACCESS_DENIED, "{own}");
         assert_eq!(t.devices(op::REMOVE, own, None), NtStatus::ACCESS_DENIED, "{own}");
+    }
+    let device = r"\Device\HarddiskVolume1";
+    for (op, target, status) in [
+        (op::REMOVE, r"\Device\Null", NtStatus::OBJECT_NAME_NOT_FOUND),
+        (op::REMOVE_EXACT, r"\Device", NtStatus::OBJECT_NAME_NOT_FOUND),
+        (op::REMOVE, r"\device", NtStatus::ACCESS_DENIED),
+        (op::REMOVE_EXACT, device, NtStatus::ACCESS_DENIED),
+    ] {
+        assert_eq!(t.devices(op, "C:", Some(target)), status, "{target}");
     }
     for bad in ["", r"D:\", "a/b", "a\0b", &"x".repeat(256)] {
         assert_eq!(t.devices(op::DEFINE, bad, Some(r"\??\C:")), NtStatus::OBJECT_NAME_INVALID, "{bad:?}");

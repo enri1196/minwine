@@ -5,6 +5,11 @@
 // D1275 and D1276 (oracle = no): integer atoms, handle tables on the heap,
 // resource conversions and failed waits, dynamic hash tables, memory zones
 // and block lookasides. Self-checking.
+//
+// Native run 52106714478 (D1416) corrected the size of handle tables and who
+// goes first when a resource is released. It ended at the first call with a
+// context that was not cleared, so what follows it is D1275's and D1276's yet:
+// the entries of hash tables, zones and lookasides.
 
 #include "m11_b_p03.h"
 
@@ -93,9 +98,8 @@ static void atoms(void) {
         check("room for no character", RtlQueryAtomInAtomTable(t, a, NULL, NULL, back, &size) == (NTSTATUS)0xC0000023 &&
                                            size == room);
     }
-    ULONG usage = 0;
-    check("no name", OR_RAISES(!RtlQueryAtomInAtomTable(t, a, &usage, NULL, NULL, NULL) && usage == 1));
-    check("destroy, no table", OR_RAISES(RtlDestroyAtomTable(NULL) == INVALID));
+    // Windows wants the pointers to the name and its size, and a table to
+    // destroy.
     check("add, no table", OR_RAISES(RtlAddAtomToAtomTable(NULL, L"a", NULL) == INVALID));
     int added = 0, last = 0;
     for (int i = 0; i < 0x4000; i++) {
@@ -120,12 +124,13 @@ static void handles(void) {
         *(ULONG *)h = 1;
         ((ULONG *)h)[5] = n++;
     }
-    check("heap handle table, full", n == 20 && ok);
+    // It grows by 8, and stops once it has as many as it was asked for.
+    check("heap handle table, full", n == 24 && ok);
     for (int i = 0; i < 20; i++)
         ok &= RtlIsValidIndexHandle(&t, i, &h) && ((ULONG *)h)[5] == (ULONG)i;
     check("heap handle table, moved entries", ok);
     h = &t;
-    check("heap handle table, no such index", !RtlIsValidIndexHandle(&t, 20, &h) && h == &t);
+    check("heap handle table, no such index", !RtlIsValidIndexHandle(&t, 24, &h) && h == &t);
     void *seventh, *third;
     ok = RtlIsValidIndexHandle(&t, 7, &seventh) && RtlIsValidIndexHandle(&t, 3, &third);
     ok &= RtlFreeHandle(&t, seventh) && RtlFreeHandle(&t, third);
@@ -142,7 +147,9 @@ static void handles(void) {
     RtlInitializeHandleTable(5, 1024, &t);
     for (n = 0, ok = 1; (h = RtlAllocateHandle(&t, NULL)); n++)
         ok &= *(void **)h == NULL;
-    check("handle table, no more than the most", n == 5 && ok);
+    // To the end of the last page; that it is this many is inferred.
+    check("handle table, more than the most", n > 5 && ok);
+    if (n != 8) printf("it has %d\n", n);
     RtlDestroyHandleTable(&t);
     RtlInitializeHandleTable(5, 1024, &t);
     check("handle table, destroy unused", !RtlDestroyHandleTable(&t));
@@ -204,7 +211,7 @@ static void resources(void) {
     RtlReleaseResource(&res);
     join(r);
     join(w);
-    check("the writer goes first", writer_at == 1 && reader_at == 2);
+    check("the reader goes first", reader_at == 1 && writer_at == 2);
     sequence = 0;
     RtlAcquireResourceExclusive(&res, TRUE);
     r = CreateThread(NULL, 0, reader, NULL, 0, NULL);
@@ -216,7 +223,7 @@ static void resources(void) {
     w = CreateThread(NULL, 0, upgrader, ready, 0, NULL);
     WaitForSingleObject(ready, INFINITE);
     until_waiting(1);
-    check("an upgrade waits for the other reader", writer_at == 1 && sequence == 1);
+    check("an upgrade waits for the other reader", writer_at == 2 && sequence == 1);
     RtlReleaseResource(&res);
     join(w);
     check("and gets it", writer_at == 2 && res.NumberOfActive == 0 && !res.ExclusiveOwnerThread);
@@ -272,7 +279,7 @@ static Item items[ITEMS];
 
 static void hash_tables(void) {
     HashTable own, *t = &own, *u = NULL;
-    HashContext c;
+    HashContext c = {0};
     HashEnumerator e, f;
     HashEntry *h;
     int ok;

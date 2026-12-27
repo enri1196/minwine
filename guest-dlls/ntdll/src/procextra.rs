@@ -4,19 +4,18 @@
 use core::sync::atomic::{AtomicU16, AtomicU32, Ordering};
 
 use guest_common::log::log;
-use nt_types::abi::{BuffPtr, ExceptionRecord, UnicodeString};
+use nt_types::abi::{BuffPtr, UnicodeString};
 use nt_types::sync::SESSION_OBJECTS;
 use nt_types::{NtStatus, Ptr, SPtr, narrow, wide};
 
 use crate::path::scratch;
-use crate::ptr::{self, GuestPtr, addr_of};
+use crate::ptr::{self, addr_of};
 use crate::strings::RtlCreateUnicodeString;
 use crate::stubs;
 
 /// `VOID RtlAssert(PVOID VoidFailedAssertion, PVOID VoidFileName, ULONG
-/// LineNumber, PSTR MutableMessage)`: a line in minwine's log and then a
-/// breakpoint, which ends a program that does not handle it. That there is a
-/// breakpoint when no debugger is there is inferred.
+/// LineNumber, PSTR MutableMessage)`: a line in minwine's log. The program
+/// goes on: without a debugger Windows raises nothing (run 52106714478, D1416).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAssert(assertion: Ptr, file: Ptr, line: u32, message: Ptr) {
     let mut digits = [0u8; 16];
@@ -25,7 +24,6 @@ pub extern "system" fn RtlAssert(assertion: Ptr, file: Ptr, line: u32, message: 
     let (open, close): (&[u8], &[u8]) = if note.is_empty() { (b"", b"") } else { (b" (", b")") };
     let what = text(assertion);
     log(&[b"RtlAssert at ", text(file), b":", line, b": \"", what, b"\" does not hold", open, note, close]);
-    breakpoint();
 }
 
 /// The NUL-terminated bytes at `at`; none for NULL.
@@ -46,18 +44,12 @@ fn number(mut v: u64, base: u64, digits: &mut [u8; 16]) -> &[u8] {
     }
 }
 
-fn breakpoint() {
-    let mut record =
-        ExceptionRecord { exception_code: NtStatus::BREAKPOINT.to_raw(), number_parameters: 1, ..Default::default() };
-    crate::except::RtlRaiseException(addr_of(&mut record));
-}
-
 /// `VOID RtlApplicationVerifierStop(ULONG_PTR Code, PSTR Message, ULONG_PTR
 /// Param1, PSTR Description1, … ULONG_PTR Param4, PSTR Description4)`
 /// (`winnt.h`): "reports an Application Verifier stop, breaking into the
 /// debugger with the supplied diagnostic parameters" (phnt). The report is
-/// lines of minwine's log; that the breakpoint also comes when no debugger is
-/// there is inferred.
+/// lines of minwine's log; without a debugger there is no breakpoint (run
+/// 52106714478, D1416).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlApplicationVerifierStop(
@@ -82,7 +74,6 @@ pub extern "system" fn RtlApplicationVerifierStop(
             log(&[b"    0x", number(wide(value), 16, &mut digits), b": ", text(description)]);
         }
     }
-    breakpoint();
 }
 
 /// `RtlNtdllName`'s text.
@@ -125,25 +116,10 @@ static FAILURE: Failure = Failure {
     additional_info: [const { AtomicU16::new(0) }; 32],
 };
 
-/// Note that loading the DLL named by the `UNICODE_STRING` at `name` ended
-/// with `status`.
-pub(crate) fn note_failure(status: u32, name: u64) {
-    if name == 0 {
-        return;
-    }
-    let name = GuestPtr::<UnicodeString>::new(name).read();
-    let units = GuestPtr::<u16>::new(name.buffer.addr());
-    FAILURE.status.store(status, Ordering::Relaxed);
-    let last = FAILURE.dll_name.len() - 1;
-    for (i, to) in FAILURE.dll_name.iter().enumerate() {
-        let unit = if i < last && i < usize::from(name.length) / 2 { units.add(i).read() } else { 0 };
-        to.store(unit, Ordering::Relaxed);
-    }
-}
-
-/// `PLDR_FAILURE_DATA LdrGetFailureData(VOID)`: the last DLL `LdrLoadDll`
-/// could not load, all zero before (inferred: phnt says "failure data from the
-/// loader"). `AdditionalInfo` stays empty.
+/// `PLDR_FAILURE_DATA LdrGetFailureData(VOID)`: "failure data from the loader"
+/// (phnt). It is all zero, as on Windows after a `LoadLibrary` that found no
+/// DLL (run 52106714478, D1416); that a failed start of the process fills it
+/// is inferred, and no program runs then.
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrGetFailureData() -> u64 {
     core::ptr::from_ref(&FAILURE) as u64
@@ -152,8 +128,9 @@ pub extern "system" fn LdrGetFailureData() -> u64 {
 /// `NTSTATUS RtlReportSilentProcessExit(HANDLE ProcessHandle, NTSTATUS
 /// ExitStatus)`: only a program whose `GlobalFlag` option has
 /// `FLG_MONITOR_SILENT_PROCESS_EXIT` is watched (Learn, "Monitoring Silent
-/// Process Exit"), so for any other there is nothing to report. There is no
-/// monitor here to report to.
+/// Process Exit"), so for any other there is nothing to report. For a watched
+/// one Windows succeeds too (run 52106714478, D1416); there is no monitor here
+/// to report to, which the log says.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlReportSilentProcessExit(process: Ptr, _status: u32) -> u32 {
     const MONITOR_SILENT_PROCESS_EXIT: u32 = 0x200;
@@ -185,7 +162,15 @@ pub extern "system" fn RtlReportSilentProcessExit(process: Ptr, _status: u32) ->
         return NtStatus::SUCCESS.to_raw();
     }
     log(&[b"ntdll: RtlReportSilentProcessExit: there is no monitor to report the exit to"]);
-    NtStatus::NOT_SUPPORTED.to_raw()
+    NtStatus::SUCCESS.to_raw()
+}
+
+/// Is there a package's SID at `sid`? They are `S-1-15-2-` and seven more
+/// numbers.
+fn package_sid(sid: Ptr) -> bool {
+    const PACKAGE: [u8; 12] = [1, 8, 0, 0, 0, 0, 0, 15, 2, 0, 0, 0];
+    // One with fewer numbers may end before the first.
+    ptr::bytes(wide(sid), 2) == &PACKAGE[..2] && ptr::bytes(wide(sid), PACKAGE.len()) == PACKAGE
 }
 
 /// [`SESSION_OBJECTS`]' sibling.
@@ -194,8 +179,9 @@ const APP_CONTAINER_OBJECTS: &str = r"\Sessions\1\AppContainerNamedObjects\";
 /// `NTSTATUS RtlGetTokenNamedObjectPath(HANDLE TokenHandle, PSID Sid,
 /// PUNICODE_STRING ObjectPath)`: the directory of the token's session where
 /// named objects are, or an app container's by its `Sid`, whose name below the
-/// session is that of Learn's `GetAppContainerNamedObjectPath`. The rest of
-/// the paths is inferred.
+/// session is that of Learn's `GetAppContainerNamedObjectPath`. Windows takes
+/// a SID that is no package's, and one of revision 0, but not for that
+/// directory (run 52106714478, D1416): that it is the ordinary one is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetTokenNamedObjectPath(token: Ptr, sid: Ptr, out: Ptr) -> u32 {
     // The token is only checked: every process is in the one session there is.
@@ -220,7 +206,7 @@ pub extern "system" fn RtlGetTokenNamedObjectPath(token: Ptr, sid: Ptr, out: Ptr
             n += 1;
         }
     };
-    if sid == 0 {
+    if sid == 0 || !package_sid(sid) {
         put(SESSION_OBJECTS.trim_end_matches('\\'));
     } else {
         put(APP_CONTAINER_OBJECTS);

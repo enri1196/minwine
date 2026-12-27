@@ -78,17 +78,19 @@ static void full_names(void) {
     EQUAL(RtlGetFullPathName_UstrEx(&name, &fixed, &dynamic, &used, &prefix, &invalid, &type, &required), 0);
     CHECK(used == &fixed && same(&fixed, L"C:\\dir\\file.txt"));
     CHECK(prefix == 7 && !invalid && type == 2 && !required);
-    // No file part (inferred).
+    // `InputPathType` is not optional: Windows crashed without it (run
+    // 52106714478, D1416), so what follows is not confirmed there. No file part
+    // (inferred).
     name = us(L"C:\\dir\\sub\\");
-    EQUAL(RtlGetFullPathName_UstrEx(&name, &fixed, NULL, &used, &prefix, NULL, NULL, NULL), 0);
+    EQUAL(RtlGetFullPathName_UstrEx(&name, &fixed, NULL, &used, &prefix, NULL, &type, NULL), 0);
     EQUAL(prefix, 0);
     name = us(L"C:/dir/./sub/../file.txt");
     // Too short: the dynamic string, else an error (inferred).
     fixed.MaximumLength = 30;
-    EQUAL(RtlGetFullPathName_UstrEx(&name, &fixed, &dynamic, &used, NULL, NULL, NULL, NULL), 0);
+    EQUAL(RtlGetFullPathName_UstrEx(&name, &fixed, &dynamic, &used, NULL, NULL, &type, NULL), 0);
     CHECK(used == &dynamic && same(&dynamic, L"C:\\dir\\file.txt"));
     RtlFreeUnicodeString((UNICODE_STRING *)&dynamic);
-    EQUAL(RtlGetFullPathName_UstrEx(&name, &fixed, NULL, &used, NULL, NULL, NULL, &required), ST_BUFFER_TOO_SMALL);
+    EQUAL(RtlGetFullPathName_UstrEx(&name, &fixed, NULL, &used, NULL, NULL, &type, &required), ST_BUFFER_TOO_SMALL);
     CHECK(!used && required == 32);
 }
 
@@ -105,7 +107,6 @@ static void search(const WCHAR *system) {
     EQUAL(RtlDosSearchPath_Ustr(0, &path, &name, &dll, NULL, &dynamic, &found, NULL, NULL), 0);
     CHECK(found == &dynamic && same(&dynamic, want));
     RtlFreeUnicodeString((UNICODE_STRING *)&dynamic);
-    // Not found, a full name's extension and the flags: inferred.
     WCHAR *dot = want + lstrlenW(want) - 4;
     *dot = 0;
     Unicode bare = us(want);
@@ -152,7 +153,9 @@ static void nt_names(void) {
         const WCHAR *nt, *dos, *part;
         ULONG type;
     } cases[] = {
-        // The disposition: 3 and 2 converted, 1 and 4 not (inferred).
+        // The disposition: 3 and 2 converted, 1 and 4 not. Inferred, all of it:
+        // Windows refused every call (run 52106714478), for which the file part
+        // that came in is blamed below.
         {L"\\??\\C:\\dir\\file", L"C:\\dir\\file", L"file", 3},
         {L"\\??\\UNC\\server\\share\\x", L"\\\\server\\share\\x", L"x", 2},
         {L"\\??\\Volume{9}\\y", L"Volume{9}\\y", L"y", 3},
@@ -170,6 +173,9 @@ static void nt_names(void) {
         ULONG type = 99;
         lstrcpyW(room, cases[i].nt);
         StringBuffer b = {us(room), {room, room, sizeof room, sizeof room, 0, NULL}, {0}};
+        part = L"elsewhere";
+        EQUAL(RtlNtPathNameToDosPathName(0, &b, &type, &part), ST_INVALID_PARAMETER);
+        part = NULL;
         EQUAL(RtlNtPathNameToDosPathName(0, &b, &type, &part), 0);
         CHECK(same(&b.String, cases[i].dos) && type == cases[i].type && !lstrcmpW(part, cases[i].part));
         EQUAL(RtlNtPathNameToDosPathName(1, &b, &type, &part), ST_INVALID_PARAMETER);
@@ -183,7 +189,7 @@ static void lengths(void) {
     } cases[] = {
         {L"C:\\dir\\file", 11, 7}, {L"C:\\dir\\sub\\/", 10, 7}, {L"\\??\\C:\\dir", 10, 7},
         {L"C:\\dir", 6, 3},        {L"C:\\", 2, 0},            {L"file", 4, 0, ST_INVALID_PARAMETER},
-        // Inferred: a prefix stays, a device's name does not.
+        // A prefix stays, a device's name does not.
         {L"\\\\?\\E:\\", 6, 4},    {L"\\??\\UNC\\s", 9, 8}, {L"\\Dev", 4, 0},
         {L"E:\\a\\\\b", 7, 5},      {L"E:a", 3, 0, ST_INVALID_PARAMETER},
     };
@@ -193,7 +199,7 @@ static void lengths(void) {
         EQUAL(RtlGetLengthWithoutTrailingPathSeperators(0, &path, &n), 0);
         EQUAL(n, cases[i].trailing);
         EQUAL(RtlGetLengthWithoutLastFullDosOrNtPathElement(0, &path, &n), cases[i].status);
-        EQUAL(n, cases[i].last); // a root's: inferred
+        EQUAL(n, cases[i].last);
     }
     Unicode path = us(L"C:\\dir");
     ULONG n = 99;
@@ -207,9 +213,10 @@ static void images(const WCHAR *windows, const WCHAR *system) {
     wsprintfW(path, L"%s\\SysWOW64\\x.dll", windows);
     wsprintfW(want, L"%s\\System32\\x.dll", windows);
     Unicode s = us(path);
-    EQUAL(RtlReplaceSystemDirectoryInPath(&s, IMAGE_FILE_MACHINE_I386, MACHINE_TARGET_HOST, TRUE), s.Length);
+    // A status, though phnt says a length (run 52106714478).
+    EQUAL(RtlReplaceSystemDirectoryInPath(&s, IMAGE_FILE_MACHINE_I386, MACHINE_TARGET_HOST, TRUE), 0);
     CHECK(same(&s, want));
-    EQUAL(RtlReplaceSystemDirectoryInPath(&s, IMAGE_FILE_MACHINE_I386, MACHINE_TARGET_HOST, TRUE), s.Length);
+    EQUAL(RtlReplaceSystemDirectoryInPath(&s, IMAGE_FILE_MACHINE_I386, MACHINE_TARGET_HOST, TRUE), 0);
     CHECK(same(&s, want));
 
     ULONG machines = 0;
@@ -223,8 +230,7 @@ static void images(const WCHAR *windows, const WCHAR *system) {
     wsprintfW(path, L"%s\\nosuch.dll", system);
     CHECK((LONG)RtlGetImageFileMachines(path, &machines) < 0);
 
-    // The DLL beside the program and the one in <program>.Local; the
-    // extension is inferred.
+    // The DLL beside the program and the one in <program>.Local.
     Unicode name = us(L"C:\\else\\thing"), real = {0}, local = {0};
     EQUAL(RtlComputePrivatizedDllName_U(&name, &real, &local), 0);
     wsprintfW(want, L"%s.Local\\thing.DLL", self);
@@ -237,7 +243,7 @@ static void images(const WCHAR *windows, const WCHAR *system) {
     RtlFreeUnicodeString((UNICODE_STRING *)&real);
     RtlFreeUnicodeString((UNICODE_STRING *)&local);
 
-    // A first dot begins no extension (inferred).
+    // A first dot begins no extension.
     name = us(L".rc"), real = local = (Unicode){0};
     EQUAL(RtlComputePrivatizedDllName_U(&name, &real, &local), 0);
     CHECK(!lstrcmpW(real.Buffer + real.Length / 2 - 7, L".rc.DLL"));
@@ -293,11 +299,17 @@ static void environments(void) {
     EQUAL(RtlCreateEnvironmentEx("a=\x82\0b=2\0", &block, 3), 0);
     CHECK(is(block, L"a", L"\xE9") && is(block, L"b", L"2"));
     RtlDestroyEnvironment(block);
-    CHECK(OR_RAISES(RtlCreateEnvironmentEx(NULL, &block, 2) == ST_INVALID_PARAMETER)); // inferred
-    CHECK(OR_RAISES(RtlCreateEnvironmentEx(NULL, &block, 8) == ST_INVALID_PARAMETER)); // inferred
+    // Neither is refused on Windows (run 52106714478): what comes is inferred.
+    for (ULONG flags = 2; flags <= 8; flags += 6) {
+        EQUAL(RtlCreateEnvironmentEx(NULL, &block, flags), 0);
+        CHECK(is(block, L"p04", L"process"));
+        RtlDestroyEnvironment(block);
+    }
 
     static const WCHAR strings[] = L"one=1\0two=2\0";
-    EQUAL(RtlSetEnvironmentStrings(strings, sizeof strings - 2), ST_INVALID_PARAMETER); // inferred
+    // Without its last NUL (run 52106714478), and with it.
+    EQUAL(RtlSetEnvironmentStrings(strings, sizeof strings - 2), 0);
+    CHECK(is(NULL, L"one", L"1") && is(NULL, L"two", L"2"));
     EQUAL(RtlSetEnvironmentStrings(strings, sizeof strings), 0);
     CHECK(is(NULL, L"one", L"1") && is(NULL, L"two", L"2") && is(NULL, L"p04", NULL));
     WCHAR value[8];
@@ -310,14 +322,15 @@ static void parameters(void) {
     RTL_USER_PROCESS_PARAMETERS *offsets, *template, *made;
     EQUAL(RtlCreateProcessParametersEx(&template, &image, NULL, NULL, &line, env, &title, NULL, NULL, NULL, 1), 0);
     EQUAL(RtlCreateProcessParametersEx(&offsets, &image, NULL, NULL, &line, env, &title, NULL, NULL, NULL, 0), 0);
-    // Either form is a template, and Flags says which comes out.
-    for (int i = 0; i < 2; i++) {
-        EQUAL(RtlCreateProcessParametersWithTemplate(&made, i ? offsets : template, 1), 0);
+    // Flags says which form comes out. A template with offsets crashed on
+    // Windows (run 52106714478).
+    {
+        EQUAL(RtlCreateProcessParametersWithTemplate(&made, template, 1), 0);
         CHECK(made != template && same((Unicode *)&made->ImagePathName, image.Buffer) &&
               same((Unicode *)&made->CommandLine, line.Buffer));
         CHECK(made->CommandLine.Buffer != template->CommandLine.Buffer);
         RtlDestroyProcessParameters(made);
-        EQUAL(RtlCreateProcessParametersWithTemplate(&made, i ? offsets : template, 0), 0);
+        EQUAL(RtlCreateProcessParametersWithTemplate(&made, template, 0), 0);
         CHECK((ULONG_PTR)made->CommandLine.Buffer < 0x10000);
         CHECK(!lstrcmpW((WCHAR *)((char *)made + (ULONG_PTR)made->CommandLine.Buffer), line.Buffer));
         RtlDestroyProcessParameters(made);

@@ -80,6 +80,18 @@ int main(void) {
     BAD(CreateMailslotW(L"\\\\.\\pipe\\m11_b_p07", 0, 0, NULL), ERROR_INVALID_NAME);
     BAD(CreateMailslotW(NULL, 0, 0, NULL), ERROR_PATH_NOT_FOUND);
     BAD(CreateMailslotA(NULL, 0, 0, NULL), ERROR_PATH_NOT_FOUND);
+    // A long name: Windows' probe 52106714478 (D1416).
+    wchar_t name[320];
+    for (int n = 257; n <= 300; n += 43) {
+        for (int i = 0; i < n; i++) name[i] = L'n';
+        memcpy(name, L"\\\\.\\mailslot\\", 26);
+        name[n] = 0;
+        s = CreateMailslotW(name, 0, 0, NULL);
+        if (n < 260)
+            DOES(s != INVALID_HANDLE_VALUE && CloseHandle(s));
+        else
+            check("a name past MAX_PATH", s == INVALID_HANDLE_VALUE && GetLastError() == ERROR_PATH_NOT_FOUND);
+    }
     FAILS(GetMailslotInfo((HANDLE)0x7770, &max, NULL, NULL, NULL), ERROR_INVALID_HANDLE);
     FAILS(SetMailslotInfo((HANDLE)0x7770, 0), ERROR_INVALID_HANDLE);
     HANDLE event = CreateEventW(NULL, 0, 0, NULL);

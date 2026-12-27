@@ -8,11 +8,9 @@ use nt_types::{Ptr, SPtr, narrow, wide};
 use crate::ERROR_INVALID_PARAMETER;
 use crate::nt::fail;
 
-const ERROR_NOT_SUPPORTED: u32 = 50;
-
 /// `BOOL BuildCommDCBAndTimeoutsW(LPCWSTR lpDef, LPDCB lpDCB, LPCOMMTIMEOUTS
 /// lpCommTimeouts)`: the members `lpDef` names; a string that is no
-/// definition is `ERROR_INVALID_PARAMETER` and changes nothing (inferred).
+/// definition is `ERROR_INVALID_PARAMETER` and changes nothing (D1416).
 #[unsafe(no_mangle)]
 pub extern "system" fn BuildCommDCBAndTimeoutsW(def: Ptr, dcb: Ptr, timeouts: Ptr) -> u32 {
     let def = wide(def);
@@ -52,42 +50,44 @@ pub extern "system" fn BuildCommDCBA(def: Ptr, dcb: Ptr) -> u32 {
 
 /// `BOOL CommConfigDialogW(LPCWSTR lpszName, HWND hWnd, LPCOMMCONFIG lpCC)`:
 /// the dialog is in a DLL of the device's vendor (Learn). No device has one
-/// here, so this and the functions for its defaults fail (D1305).
+/// here, so this and the functions for its defaults fail (D1305), as this one
+/// does on Windows for a port that is not there (D1416; the others' error is
+/// inferred from it).
 #[unsafe(no_mangle)]
 pub extern "system" fn CommConfigDialogW(_name: Ptr, _window: SPtr, _config: Ptr) -> u32 {
-    fail(ERROR_NOT_SUPPORTED)
+    fail(ERROR_INVALID_PARAMETER)
 }
 
 /// `BOOL CommConfigDialogA(LPCSTR lpszName, HWND hWnd, LPCOMMCONFIG lpCC)`
 #[unsafe(no_mangle)]
 pub extern "system" fn CommConfigDialogA(_name: Ptr, _window: SPtr, _config: Ptr) -> u32 {
-    fail(ERROR_NOT_SUPPORTED)
+    fail(ERROR_INVALID_PARAMETER)
 }
 
 /// `BOOL GetDefaultCommConfigW(LPCWSTR lpszName, LPCOMMCONFIG lpCC, LPDWORD
 /// lpdwSize)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDefaultCommConfigW(_name: Ptr, _config: Ptr, _size: Ptr) -> u32 {
-    fail(ERROR_NOT_SUPPORTED)
+    fail(ERROR_INVALID_PARAMETER)
 }
 
 /// `BOOL GetDefaultCommConfigA(LPCSTR lpszName, LPCOMMCONFIG lpCC, LPDWORD
 /// lpdwSize)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDefaultCommConfigA(_name: Ptr, _config: Ptr, _size: Ptr) -> u32 {
-    fail(ERROR_NOT_SUPPORTED)
+    fail(ERROR_INVALID_PARAMETER)
 }
 
 /// `BOOL SetDefaultCommConfigW(LPCWSTR lpszName, LPCOMMCONFIG lpCC, DWORD
 /// dwSize)`
 #[unsafe(no_mangle)]
 pub extern "system" fn SetDefaultCommConfigW(_name: Ptr, _config: Ptr, _size: u32) -> u32 {
-    fail(ERROR_NOT_SUPPORTED)
+    fail(ERROR_INVALID_PARAMETER)
 }
 
 /// `BOOL SetDefaultCommConfigA(LPCSTR lpszName, LPCOMMCONFIG lpCC, DWORD
 /// dwSize)`
 #[unsafe(no_mangle)]
 pub extern "system" fn SetDefaultCommConfigA(_name: Ptr, _config: Ptr, _size: u32) -> u32 {
-    fail(ERROR_NOT_SUPPORTED)
+    fail(ERROR_INVALID_PARAMETER)
 }

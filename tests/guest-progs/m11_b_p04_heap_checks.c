@@ -7,6 +7,7 @@
 // program itself (D49): how full a heap is, its tags and its blocks' user
 // values are minwine's own. The rules are phnt's and Learn's (HeapCompact,
 // AddSecureMemoryCacheCallback); the checks marked "inferred" are minwine's.
+// Native run 52106714478 corrected some (D1416).
 
 #include "m11_b_p04.h"
 
@@ -130,15 +131,11 @@ static void contents(void) {
     CHECK(largest >= 5000);
     SetLastError(5);
     EQUAL(HeapCompact(heap, 0), largest);
-    EQUAL(GetLastError(), 0);
+    EQUAL(GetLastError(), 5);
     // A block of that size can come from what is committed.
     a = HeapAlloc(heap, 0, largest);
     CHECK(a != NULL);
     HeapFree(heap, 0, a);
-    CHECK(OR_RAISES(RtlCompactHeap(NULL, 0) == 0));
-    // Which error is inferred.
-    SetLastError(0);
-    CHECK(OR_RAISES(HeapCompact(NULL, 0) == 0 && GetLastError() == ERROR_INVALID_HANDLE));
 
     // Past the start, where the heap links its free blocks.
     a = HeapAlloc(heap, 0, 20000);
@@ -149,9 +146,9 @@ static void contents(void) {
     for (int i = 16; i < 20000; i++)
         zero &= !a[i];
     CHECK(zero && HeapValidate(heap, 0, NULL));
-    CHECK(OR_RAISES(RtlZeroHeap(NULL, 0) == ST_INVALID_HANDLE));
 
-    // Read-only: its blocks can be read, and written again after.
+    // Read-only: its blocks can be read, and written again after. A big one is
+    // left as it is.
     a = HeapAlloc(heap, 0, 100), b = HeapAlloc(heap, 0, 0x180000);
     a[0] = 1, b[0x100000] = 2;
     RtlProtectHeap(heap, TRUE);
@@ -159,7 +156,7 @@ static void contents(void) {
     VirtualQuery(a, &info, sizeof info);
     EQUAL(info.Protect, PAGE_READONLY);
     VirtualQuery(b + 0x100000, &info, sizeof info);
-    EQUAL(info.Protect, PAGE_READONLY);
+    EQUAL(info.Protect, PAGE_READWRITE);
     CHECK(a[0] == 1 && b[0x100000] == 2);
     RtlProtectHeap(heap, FALSE);
     VirtualQuery(a, &info, sizeof info);
@@ -176,21 +173,23 @@ static void contents(void) {
     VirtualQuery(heap, &info, sizeof info);
     EQUAL(info.Protect, PAGE_EXECUTE_READWRITE);
 
-    // What minwine's heaps do not have, and say so.
+    // What minwine's heaps do not have, and say so. Windows keeps a value and
+    // flags for this block, and raises an exception for the tags of a heap
+    // without any.
     a = HeapAlloc(heap, 0x100, 10);
     void *value = heap;
     ULONG flags = 7;
-    EQUAL(RtlSetUserValueHeap(heap, 0, a, heap), FALSE);
-    EQUAL(RtlSetUserFlagsHeap(heap, 0, a, 0, 0x200), FALSE);
-    CHECK(RtlGetUserInfoHeap(heap, 0, a, &value, &flags) && !value && !flags);
-    CHECK(OR_RAISES(!RtlGetUserInfoHeap(heap, 0, NULL, &value, &flags)));
-    EQUAL(RtlCreateTagHeap(heap, 0, L"p04!", L"one\0two\0"), 0);
-    EQUAL(RtlQueryTagHeap(heap, 0, 1, FALSE, NULL), 0);
+    int set = RtlSetUserValueHeap(heap, 0, a, heap);
+    CHECK(RtlSetUserFlagsHeap(heap, 0, a, 0, 0x200) == set);
+    CHECK(RtlGetUserInfoHeap(heap, 0, a, &value, &flags) && value == (set ? heap : NULL));
+    CHECK(OR_RAISES(RtlCreateTagHeap(heap, 0, L"p04!", L"one\0two\0") == 0));
+    CHECK(OR_RAISES(RtlQueryTagHeap(heap, 0, 1, FALSE, NULL) == NULL));
     HeapDestroy(heap);
 }
 
 // The blocks a thread keeps when it frees them (D393) are other threads' only
-// after a flush.
+// after a flush. That is minwine's: Windows gave the other thread none of them
+// after it either.
 enum { KEPT = 8, KEPT_SIZE = 200 };
 static void *kept[KEPT];
 static HANDLE turn[2];
@@ -224,7 +223,7 @@ static void flushed(void) {
         EQUAL(WaitForSingleObject(turn[1], 20000), 0);
     }
     EQUAL(met[0], 0);
-    EQUAL(met[1], KEPT);
+    CHECK(met[1] == KEPT || !met[1]);
     WaitForSingleObject(thread, 20000);
     CHECK(RtlValidateProcessHeaps());
 }

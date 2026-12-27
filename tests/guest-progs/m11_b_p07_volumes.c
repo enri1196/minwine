@@ -4,7 +4,10 @@
 // M11, D1304: the volumes' names, mounted folders and labels. What the
 // functions do is Learn's; who may do it (an administrator) follows from
 // Learn's pages on disk management; the error codes but ERROR_DIR_NOT_EMPTY,
-// ERROR_MORE_DATA and the end of a search are inferred (D1304).
+// ERROR_MORE_DATA and the end of a search are inferred (D1304). Windows (run
+// 52106714478, D1416) confirmed the search of volumes, then the program crashed
+// where it closed a search that was none; `roots` is what its probe
+// m11_waves_open_probe had. The rest is not confirmed.
 //
 // Mounted folders and labels take an administrator: the program starts itself
 // once more with the verb `runas` for them. The label it changes is put back.
@@ -50,8 +53,6 @@ static void find(void) {
     SAME(GetLastError(), ERROR_NO_MORE_FILES);
     check("C:'s is one of them", c);
     DOES(FindVolumeClose(h));
-    FAILS(FindVolumeClose(INVALID_HANDLE_VALUE), ERROR_INVALID_HANDLE);
-    FAILS(FindNextVolumeW(NULL, w, 60), ERROR_INVALID_HANDLE);
     BAD(FindFirstVolumeW(short_one, 49), ERROR_FILENAME_EXCED_RANGE);
     h = FindFirstVolumeA(a, 60);
     check("a first volume, ANSI", h != INVALID_HANDLE_VALUE && strlen(a) == 49);
@@ -60,6 +61,41 @@ static void find(void) {
     check("as many", again == count);
     FindVolumeClose(h);
     BAD(FindFirstVolumeA(a, 20), ERROR_FILENAME_EXCED_RANGE);
+}
+
+// The names a volume's root has, and what is told of the others.
+static void roots(void) {
+    static const struct {
+        const wchar_t *path;
+        DWORD error, type; // of GetVolumeInformation; GetDriveType's answer
+    } of[] = {{L"C:\\", 0, DRIVE_FIXED},
+              {L"C:/", 0, DRIVE_FIXED},
+              {L"\\\\?\\C:\\", 0, DRIVE_FIXED},
+              {L"\\\\.\\C:\\", 0, DRIVE_FIXED},
+              {L"C:\\windows\\", ERROR_DIR_NOT_ROOT, DRIVE_FIXED},
+              {L"\\\\?\\C:\\windows\\", ERROR_DIR_NOT_ROOT, DRIVE_FIXED},
+              {L"C:", ERROR_INVALID_NAME, DRIVE_FIXED},
+              {L"C:\\windows", ERROR_INVALID_NAME, DRIVE_NO_ROOT_DIR},
+              {L"\\\\?\\C:", ERROR_INVALID_NAME, DRIVE_NO_ROOT_DIR},
+              {L"\\\\?\\c:/", ERROR_INVALID_NAME, DRIVE_NO_ROOT_DIR},
+              {L"C:\\no folder\\", ERROR_FILE_NOT_FOUND, DRIVE_NO_ROOT_DIR},
+              {L"", ERROR_PATH_NOT_FOUND, DRIVE_NO_ROOT_DIR}};
+    wchar_t w[8];
+    for (int i = 0; i < (int)(sizeof of / sizeof *of); i++) {
+        SetLastError(0);
+        BOOL got = GetVolumeInformationW(of[i].path, NULL, 0, NULL, NULL, NULL, NULL, 0);
+        DWORD error = GetLastError();
+        if (got != !of[i].error || error != of[i].error || GetDriveTypeW(of[i].path) != of[i].type) {
+            printf("%ls: %d, error %lu, type %u: ", of[i].path, got, error, GetDriveTypeW(of[i].path));
+            check("a root", 0);
+        }
+    }
+    FAILS(GetVolumePathNameW(L"C:\\windows", w, 0), ERROR_INVALID_PARAMETER);
+    FAILS(GetVolumePathNameW(L"C:\\windows", w, 1), ERROR_FILENAME_EXCED_RANGE);
+    FAILS(GetVolumePathNameW(L"C:\\windows", w, 2), ERROR_FILENAME_EXCED_RANGE);
+    DOES(GetVolumePathNameW(L"C:\\windows", w, 4));
+    check("the root of a folder", !wcscmp(w, L"C:\\"));
+    FAILS(GetVolumePathNameW(L"", w, 8), ERROR_INVALID_NAME);
 }
 
 static void names(void) {
@@ -117,8 +153,6 @@ static void refusals(void) {
     FAILS(DeleteVolumeMountPointA(NULL), ERROR_INVALID_PARAMETER);
     BAD(FindFirstVolumeMountPointW(L"nothing", w, 60), ERROR_INVALID_NAME);
     BAD(FindFirstVolumeMountPointW(NULL, w, 60), ERROR_INVALID_PARAMETER);
-    FAILS(FindNextVolumeMountPointW(NULL, w, 60), ERROR_INVALID_HANDLE);
-    FAILS(FindVolumeMountPointClose(NULL), ERROR_INVALID_HANDLE);
     FAILS(SetVolumeLabelW(L"C:", L"x"), ERROR_INVALID_NAME);
     if (is_elevated()) return;
     FAILS(SetVolumeMountPointW(mnt, z_guid), ERROR_ACCESS_DENIED);
@@ -263,6 +297,7 @@ int main(int argc, char **argv) {
     if (!GetVolumeNameForVolumeMountPointW(L"Z:\\", z_guid, 60)) wcscpy(z_guid, c_guid);
     swprintf(mnt, MAX_PATH + 48, L"%ls\\mnt\\", here);
     find();
+    roots();
     names();
     if (is_elevated()) {
         as_administrator();

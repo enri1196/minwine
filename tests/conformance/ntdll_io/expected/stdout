@@ -68,7 +68,7 @@ ntdll handle 0x0
 ntdll handle is not null yes
 NtClose address 0x0
 matches the import yes
-missing procedure 0xffffffffc000007a
+missing procedure is an error yes
 missing dll 0xffffffffc0000135
 load kernelbase 0x0
 kernelbase handle 0x0

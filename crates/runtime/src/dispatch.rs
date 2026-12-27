@@ -1954,7 +1954,7 @@ impl<H: Host> Runtime<H> {
         address_out: guest_mem::GuestPtr<u64>,
     ) -> GateResult {
         let symbol = match name {
-            Some(n) => String::from_utf8(n).map(Symbol::Name).map_err(|_| NtStatus::PROCEDURE_NOT_FOUND),
+            Some(n) => String::from_utf8(n).map(Symbol::Name).map_err(|_| NtStatus::ENTRYPOINT_NOT_FOUND),
             None => u16::try_from(ordinal).map(Symbol::Ordinal).map_err(|_| NtStatus::ORDINAL_NOT_FOUND),
         };
         let _loader = self.loader.guard(self.tid());

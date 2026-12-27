@@ -3,7 +3,8 @@
 // M11, D1305: what kind of program a file is, and kernel32's old ways to start
 // one. GetBinaryType and LoadModule are by Learn; which command line LoadModule
 // gives, what a file that is no program fails with and CreateProcessInternalA,
-// which has no page, are inferred (D1305).
+// which has no page, were inferred (D1305); native run 52106714478 confirms
+// them, and tells which old files are programs of which kind (D1416).
 #include "m11_b_p07.h"
 
 // Learn's LOADPARMS32, which llvm-mingw's winbase.h lacks.
@@ -62,19 +63,64 @@ static void kinds(void) {
     spill(L"old.exe", old, sizeof old);
     DOES(GetBinaryTypeA("old.exe", &kind));
     SAME(kind, SCS_DOS_BINARY);
+    // A second header: only what is of Windows (2) is no DOS program, and only
+    // when the DOS header's relocations are behind it.
     old[0x3C] = 0x40;
     memcpy(old + 0x40, "NE", 2);
     old[0x40 + 0x36] = 2;
     spill(L"old.exe", old, sizeof old);
     DOES(GetBinaryTypeA("old.exe", &kind));
-    SAME(kind, SCS_WOW_BINARY);
+    SAME(kind, SCS_DOS_BINARY);
+    static BYTE file[0x400] = "MZ";
+    file[0x18] = 0x40, file[0x3C] = 0x80;
+    for (BYTE system = 0; system < 6; system++) {
+        memcpy(file + 0x80, "NE", 2);
+        file[0x80 + 0x36] = system;
+        spill(L"ne.txt", file, sizeof file);
+        kind = 99;
+        DOES(GetBinaryTypeA("ne.txt", &kind));
+        SAME(kind, system == 2 ? SCS_WOW_BINARY : SCS_DOS_BINARY);
+    }
+    memcpy(file + 0x80, "LE", 2);
+    file[0x80 + 10] = 2;
+    spill(L"ne.txt", file, sizeof file);
+    DOES(GetBinaryTypeA("ne.txt", &kind));
+    SAME(kind, SCS_DOS_BINARY);
+    // This program, cut and for another processor.
+    static BYTE whole[1 << 20];
+    int size = slurp(me_w, (char *)whole, sizeof whole);
+    LONG at = ((IMAGE_DOS_HEADER *)(void *)whole)->e_lfanew;
+    IMAGE_NT_HEADERS *nt = (void *)(whole + at);
+    IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(nt);
+    check("the program was read", size > 0x400);
+    spill(L"cut.exe", whole, s->PointerToRawData + s->SizeOfRawData - 1);
+    FAILS(GetBinaryTypeA("cut.exe", &kind), ERROR_BAD_EXE_FORMAT);
+    static const WORD others[] = {IMAGE_FILE_MACHINE_UNKNOWN, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_ARMNT, IMAGE_FILE_MACHINE_IA64};
+    for (int i = 0; i < 4; i++) {
+        nt->FileHeader.Machine = others[i];
+        spill(L"other.exe", whole, (DWORD)size);
+        FAILS(GetBinaryTypeA("other.exe", &kind), ERROR_BAD_EXE_FORMAT);
+    }
     spill(L"text.txt", "no program", 10);
     FAILS(GetBinaryTypeA("text.txt", &kind), ERROR_BAD_EXE_FORMAT);
     FAILS(GetBinaryTypeA("missing.exe", &kind), ERROR_FILE_NOT_FOUND);
     spill(L"code.com", "\xB4\x4C\xCD\x21", 4);
     kind = 99;
-    observe("a .com file", GetBinaryTypeA("code.com", &kind));
-    observe("its type", kind);
+    DOES(GetBinaryTypeA("code.com", &kind));
+    SAME(kind, SCS_DOS_BINARY);
+    spill(L"code.exe", "\xC3", 1);
+    kind = 99;
+    DOES(GetBinaryTypeA("code.exe", &kind));
+    SAME(kind, SCS_DOS_BINARY);
+    spill(L"code.bat", "\xC3", 1);
+    FAILS(GetBinaryTypeA("code.bat", &kind), ERROR_BAD_EXE_FORMAT);
+    spill(L"code.com", "", 0);
+    FAILS(GetBinaryTypeA("code.com", &kind), ERROR_BAD_EXE_FORMAT);
+    FAILS(GetBinaryTypeA(NULL, &kind), ERROR_INVALID_NAME);
+    FAILS(GetBinaryTypeA("", &kind), ERROR_INVALID_NAME);
+    FAILS(GetBinaryTypeA(".", &kind), ERROR_ACCESS_DENIED);
+    SetLastError(12345);
+    check("a success leaves the last error", GetBinaryTypeA(me, &kind) && GetLastError() == 12345);
 }
 
 static void starts(void) {

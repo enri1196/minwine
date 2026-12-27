@@ -6,7 +6,9 @@
 //! one at a time into use (Windows commits them then; here they are
 //! committed from the start, and the host backs a page when it is touched),
 //! or, with bit 31 of the entry size, in a heap block that
-//! grows by 8 entries and may move.
+//! grows by 8 entries and may move. The most handles are where a table stops to
+//! grow: the rest of the last page or of the last 8 is given out too (native
+//! run 52106714478, D1416; how far a table goes past the most is inferred).
 
 use crate::field;
 use crate::mem::{At, Heap, Memory, Pages};
@@ -79,10 +81,10 @@ fn grow<M: Heap + Pages>(m: &mut M, table: u64) -> bool {
     if m.get(field!(table, Table<M>, heap_allocated)) != 0 {
         let count_at = field!(table, Table<M>, committed_handle_count);
         let count = m.get(count_at);
-        let more = u64::from(count.saturating_add(HEAP_STEP)).min(most);
-        if more <= count.into() {
+        if u64::from(count) >= most {
             return false;
         }
+        let more = u64::from(count) + u64::from(HEAP_STEP);
         let new = m.allocate(more * stride);
         if new == 0 {
             return false;
@@ -98,24 +100,25 @@ fn grow<M: Heap + Pages>(m: &mut M, table: u64) -> bool {
         return true;
     }
     if base(m, table) == 0 {
-        let at = m.map((most * stride).next_multiple_of(PAGE));
+        let size = (most * stride).next_multiple_of(PAGE);
+        let at = m.map(size);
         if at == 0 {
             return false;
         }
         m.set_ptr(field!(table, Table<M>, committed_handles), at);
         m.set_ptr(field!(table, Table<M>, uncommitted_handles), at);
-        m.set_ptr(field!(table, Table<M>, max_reserved_handles), at + most * stride);
+        m.set_ptr(field!(table, Table<M>, max_reserved_handles), at + size);
     }
     let (base, end) = (base(m, table), end(m, table));
     let limit = m.ptr(field!(table, Table<M>, max_reserved_handles));
-    let have = ((end - base) / stride).min(most);
+    let have = (end - base) / stride;
     // Enough pages for one more entry.
     let new_end = base + ((have + 1) * stride).next_multiple_of(PAGE);
-    if end >= limit || have >= most {
+    if new_end > limit {
         return false;
     }
     m.set_ptr(field!(table, Table<M>, uncommitted_handles), new_end);
-    chain(m, table, have, ((new_end - base) / stride).min(most));
+    chain(m, table, have, (new_end - base) / stride);
     true
 }
 
@@ -196,10 +199,13 @@ mod tests {
             m.set(At::new(entry), ALLOCATED);
             got.push(i);
         }
-        assert_eq!(got.len(), most as usize);
+        let stride = size & !HEAP;
+        let all =
+            if size & HEAP != 0 { most.next_multiple_of(8) } else { (most * stride).next_multiple_of(0x1000) / stride };
+        assert_eq!(got.len(), all as usize);
         let entry = by_index(&m, table, 3).unwrap();
         assert!(!is_valid(&m, table, entry + 1));
-        assert!(by_index(&m, table, most).is_none() && by_index(&m, table, u32::MAX).is_none());
+        assert!(by_index(&m, table, all).is_none() && by_index(&m, table, u32::MAX).is_none());
         free(&mut m, table, entry);
         assert!(by_index(&m, table, 3).is_none());
         let first = by_index(&m, table, 0).unwrap();
@@ -218,6 +224,9 @@ mod tests {
             run::<u32>(1500, 4 | heap);
             run::<u64>(300, 40 | heap);
             run::<u64>(9, 0x1800 | heap);
+            // The two of the run.
+            run::<u64>(20, 24 | heap);
+            run::<u32>(5, 1024 | heap);
         }
     }
 

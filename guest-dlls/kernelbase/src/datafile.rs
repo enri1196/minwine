@@ -134,13 +134,21 @@ fn search_dirs(name: u64, search: u32, try_dir: TryDir<'_>) -> Option<u32> {
         base::nt_error(s);
         return Some(0);
     }
-    // Strings one after another, an empty one at the end: each a directory,
-    // whatever is in its name.
+    // Strings one after another, an empty one at the end. Windows makes one
+    // text of them for a data file, so a `;` in a directory's name ends it (run
+    // 52106714478, D1416).
     let mut found = None;
     let mut dir = GuestPtr::<u16>::new(dirs);
     while found.is_none() && dir.read() != 0 {
         let n = ptr::wcslen(dir.addr());
-        found = try_dir(dir.addr(), n);
+        let mut from = 0;
+        while found.is_none() && from < n {
+            let end = (from..n).find(|&i| dir.add(i).read() == u16::from(b';')).unwrap_or(n);
+            if end > from {
+                found = try_dir(dir.add(from).addr(), end - from);
+            }
+            from = end + 1;
+        }
         dir = dir.add(n + 1);
     }
     imports::RtlReleasePath(dirs);

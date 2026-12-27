@@ -31,6 +31,7 @@ const ERROR_SUCCESS: u32 = 0;
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_NOT_SUPPORTED: u32 = 50;
+const ERROR_GEN_FAILURE: u32 = 31;
 const ERROR_FILE_CORRUPT: u32 = 1392;
 const ERROR_NO_SYSTEM_RESOURCES: u32 = 1450;
 
@@ -129,7 +130,8 @@ pub extern "system" fn EtwEventWriteTransfer(
 /// `EventProviderUseDescriptorType`) are accepted and change nothing
 /// visible without a session; another class is `ERROR_NOT_SUPPORTED`
 /// (inferred). Provider traits (class 2) that are damaged are
-/// `ERROR_FILE_CORRUPT` (native run 51923981536, D1400).
+/// `ERROR_FILE_CORRUPT` (native run 51923981536, D1400), and a provider group
+/// that is no GUID `ERROR_GEN_FAILURE` (D1416).
 #[unsafe(no_mangle)]
 pub extern "system" fn EtwEventSetInformation(handle: u64, class: u32, info: Ptr, len: u32) -> u32 {
     if !live(handle) {
@@ -137,7 +139,7 @@ pub extern "system" fn EtwEventSetInformation(handle: u64, class: u32, info: Ptr
     }
     match class {
         2 if info == 0 => ERROR_INVALID_PARAMETER,
-        2 if !whole_traits(ptr::bytes(wide(info), len as usize)) => ERROR_FILE_CORRUPT,
+        2 => traits(ptr::bytes(wide(info), len as usize)),
         0..=3 => ERROR_SUCCESS,
         _ => ERROR_NOT_SUPPORTED,
     }
@@ -145,22 +147,25 @@ pub extern "system" fn EtwEventSetInformation(handle: u64, class: u32, info: Ptr
 
 /// Are these the traits of a provider (Learn, "Provider Traits"): the size of
 /// all, the provider's name with its NUL, and entries of their size, a type
-/// and data? The run has one damaged example, a byte that starts an entry; the
-/// other refusals are inferred.
-fn whole_traits(t: &[u8]) -> bool {
+/// and data? Of type 1, the provider's group, the data is a GUID. The first run
+/// has one damaged example, a byte that starts an entry, and the second one of a
+/// group, with 2 bytes; the other refusals are inferred.
+fn traits(t: &[u8]) -> u32 {
+    const GROUP: u8 = 1;
     let size = |t: &[u8]| t.first_chunk().map(|s| usize::from(u16::from_le_bytes(*s)));
     if size(t) != Some(t.len()) {
-        return false;
+        return ERROR_FILE_CORRUPT;
     }
-    let Some(end) = t[2..].iter().position(|&b| b == 0) else { return false };
+    let Some(end) = t[2..].iter().position(|&b| b == 0) else { return ERROR_FILE_CORRUPT };
     let mut rest = &t[2 + end + 1..];
     while !rest.is_empty() {
-        match size(rest).filter(|&n| n >= 3).and_then(|n| rest.get(n..)) {
-            Some(r) => rest = r,
-            None => return false,
+        match size(rest).filter(|&n| n >= 3).and_then(|n| rest.split_at_checked(n)) {
+            Some((entry, _)) if entry[2] == GROUP && entry.len() != 3 + 16 => return ERROR_GEN_FAILURE,
+            Some((_, r)) => rest = r,
+            None => return ERROR_FILE_CORRUPT,
         }
     }
-    true
+    ERROR_SUCCESS
 }
 
 /// `BOOLEAN EtwEventEnabled(REGHANDLE RegHandle, PCEVENT_DESCRIPTOR

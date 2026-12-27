@@ -2,7 +2,7 @@
 //! `NtCreateMailslotFile` and the two information classes (D1301).
 
 use guest_common::field;
-use guest_common::ptr::{GuestPtr, addr_of};
+use guest_common::ptr::{self, GuestPtr, addr_of};
 use nt_types::abi::{FileMailslotQueryInformation, IoStatusBlock, ObjectAttributes, SecurityAttributes};
 use nt_types::file::{access as acc, info_class as ic};
 use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
@@ -27,9 +27,15 @@ fn ticks(ms: u32) -> i64 {
 /// handle that reads (Learn). A name that is not `\\.\mailslot\...` is
 /// ERROR_INVALID_NAME and one that exists ERROR_ALREADY_EXISTS (both
 /// inferred: Learn gives no codes); no name is ERROR_PATH_NOT_FOUND (known
-/// only from Wine).
+/// only from Wine), and so is a name longer than a path may be (D1416: 257
+/// characters are taken, 300 are not; that the limit is `MAX_PATH` is inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateMailslotW(name: Ptr, max_message: u32, timeout: u32, sa: Ptr) -> u64 {
+    const MAX_PATH: usize = 260;
+    if name != 0 && ptr::wcslen(wide(name)) >= MAX_PATH {
+        fail(err::PATH_NOT_FOUND);
+        return INVALID_HANDLE_VALUE;
+    }
     let mut path = match NtPath::new(wide(name)) {
         Ok(p) => p,
         Err(_) => {

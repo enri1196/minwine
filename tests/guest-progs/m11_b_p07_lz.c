@@ -7,8 +7,8 @@
 //   "NAME.EXE"; at most 16 compressed files are open;
 // - GetExpandedName puts the character back that COMPRESS /R replaced.
 // The compressed files are made here from the format's description (rtl::szdd):
-// the program's own data, literals and references. What is inferred (D1304):
-// positions outside the file, a file cut short, handles after LZClose.
+// the program's own data, literals and references. Native run 52106714478 ran
+// all of this; what it answers against Learn or D1304 says so (D1416).
 #include "m11_b_p07.h"
 #include <lzexpand.h>
 #include <setjmp.h>
@@ -85,7 +85,7 @@ int main(void) {
     check("the compressed file is smaller", packed_size < SIZE / 4);
     spill(L"packed.ex_", packed, packed_size);
     spill(L"plain.txt", plain, SIZE);
-    check("LZStart (its value is inferred)", p_LZStart());
+    check("LZStart", p_LZStart());
     SetLastError(4711);
 
     // Expanded, in pieces, forwards and back.
@@ -105,7 +105,7 @@ int main(void) {
     check("from the start again", !memcmp(got, plain, 300));
     SAME(p_LZSeek(z, 0, 2), SIZE);
     SAME(p_LZSeek(z, -1, 0), LZERROR_BADVALUE);
-    SAME(p_LZSeek(z, SIZE + 1, 0), LZERROR_BADVALUE);
+    SAME(p_LZSeek(z, SIZE + 1, 0), SIZE + 1); // the run's
     SAME(p_LZSeek(z, 0, 3), LZERROR_BADVALUE);
     SAME(p_LZRead(z, (char *)got, -1), LZERROR_BADVALUE);
 
@@ -115,7 +115,7 @@ int main(void) {
     CloseHandle((HANDLE)(INT_PTR)to);
     check("the expanded copy", slurp(L"copy1", got, sizeof got) == SIZE && !memcmp(got, plain, SIZE));
     p_LZClose(z);
-    SAME(p_LZRead(z, (char *)got, 10), LZERROR_BADINHANDLE);
+    SAME(p_LZRead(z, (char *)got, 10), LZERROR_GLOBLOCK); // the run's
 
     f = file(L"plain.txt", GENERIC_READ, OPEN_EXISTING);
     z = p_LZInit(f);
@@ -175,11 +175,25 @@ int main(void) {
     wchar_t wide[MAX_PATH];
     SAME(p_GetExpandedNameA("packed.ex_", name), 1);
     check("the name in full", !strcmp(name, "packed.exe"));
-    SAME(p_GetExpandedNameW(L".\\packed.ex_", wide), 1);
+    SAME(p_GetExpandedNameW(L".\\packed.ex_", wide), 0); // always (the run)
     check("the wide name in full", !wcscmp(wide, L".\\packed.exe"));
     SAME(p_GetExpandedNameA("plain.txt", name), 1);
     check("a plain file's name", !strcmp(name, "plain.txt"));
     SAME(p_GetExpandedNameA("nothing.here", name), LZERROR_BADVALUE);
+    // The last errors, from the run's m11_waves_open_probe [expanded].
+    static const struct { const char *name; DWORD error; } bad[] = {
+        {"none.tx_", ERROR_FILE_NOT_FOUND}, {"", ERROR_INVALID_DATA}, {"no folder\\none.tx_", ERROR_PATH_NOT_FOUND},
+        {".", ERROR_ACCESS_DENIED}, {"plain.txt", 0}};
+    for (int i = 0; i < 5; i++) {
+        SetLastError(4711);
+        INT r = p_GetExpandedNameA((LPSTR)bad[i].name, name);
+        check(bad[i].name, r == (bad[i].error ? LZERROR_BADVALUE : 1) && GetLastError() == bad[i].error);
+        MultiByteToWideChar(CP_ACP, 0, bad[i].name, -1, wide, MAX_PATH);
+        SetLastError(4711);
+        r = p_GetExpandedNameW(wide, wide);
+        check("and wide", r == 0 && GetLastError() == bad[i].error);
+    }
+    SetLastError(4711);
 
     // Files that are not right.
     packed[8] = 'B';
