@@ -1,5 +1,5 @@
 //! `tmpnam`, `_tempnam` and their wide forms (D1271), over the names
-//! [`crate::stdio::next_tmpnam`] makes (D893, D897) and the application's
+//! [`tmpnam_s_at`] makes (D893, D897) and the application's
 //! environment.
 
 use guest_common::field;
@@ -12,7 +12,7 @@ use crt_text::process::widen;
 use crt_text::unit::{Unit, copy_units};
 
 use crate::errno::{self, EINVAL, Ptd, State};
-use crate::old::GetFileAttributesW;
+use crate::imports::GetFileAttributesW;
 
 /// `L_tmpnam`, `_MAX_PATH`: what a caller's buffer holds.
 const ROOM: usize = 260;
@@ -41,7 +41,7 @@ const DIRECTORY: u32 = 0x10;
 
 /// Is the NUL-terminated `path` a directory?
 fn is_directory(path: GuestPtr<u16>) -> bool {
-    let a = GetFileAttributesW(path.addr());
+    let a = GetFileAttributesW(path);
     a != INVALID_ATTRIBUTES && a & DIRECTORY != 0
 }
 
@@ -112,7 +112,7 @@ fn tempnam<U: EnvUnit>(dir: GuestPtr<U>, prefix: GuestPtr<U>) -> Option<Name> {
             out.add(n + i).write(c.into());
         }
         out.add(n + digits.len() - first).write(0);
-        if GetFileAttributesW(out.addr()) == INVALID_ATTRIBUTES {
+        if GetFileAttributesW(out) == INVALID_ATTRIBUTES {
             return Some(name);
         }
     }

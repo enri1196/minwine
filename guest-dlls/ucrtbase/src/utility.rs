@@ -8,6 +8,7 @@ use crt_text::search::{
     Compare, CompareWith, bsearch_in, bsearch_s_in, lfind_in, lfind_s_in, lsearch_in, lsearch_s_in, qsort_in,
     qsort_s_in,
 };
+use crt_text::stdio;
 use guest_common::ptr::{FnPtr, GuestPtr};
 
 use crate::errno::{self, ENOMEM, State};
@@ -227,11 +228,9 @@ pub extern "C" fn _set_error_mode(mode: i32) -> i32 {
 /// message, file file, line line" and a blank line. `text(put, file)`
 /// writes the message (`file` false) or the file name (true) through `put`.
 fn assert_report(line: u32, text: impl Fn(&dyn Fn(&[u8]), bool)) -> ! {
-    let err = crate::stdio::__acrt_iob_func(2);
-    crate::stdio::with(err, (), |s| {
-        let put = |t: &[u8]| {
-            s.write(t.as_ptr() as u64, t.len() as u64);
-        };
+    let st = State::App;
+    stdio::with(st, stdio::stderr(st), stdio::Usage::WRITE, (), |s| {
+        let put = |t: &[u8]| _ = s.put(t);
         put(b"Assertion failed: ");
         text(&put, false);
         put(b", file ");

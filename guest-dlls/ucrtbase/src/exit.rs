@@ -20,12 +20,12 @@
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
+use crt_text::stdio;
 use guest_common::ptr::FnPtr;
 
 use crate::errno::State;
 use crate::imports::ExitProcess;
 use crate::startup::{self, AT_QUICK_EXIT, ATEXIT};
-use crate::stdio;
 
 /// `terminate_handler` (`eh.h`).
 pub type TerminateHandler = extern "C" fn();
@@ -55,7 +55,7 @@ fn clean_up(st: State, cleanup: Cleanup) {
         Cleanup::Full => {
             startup::run_tls_callback();
             ATEXIT.run();
-            stdio::flush_all_in(st);
+            stdio::flush_all(st);
         }
         Cleanup::Quick => AT_QUICK_EXIT.run(),
         Cleanup::None => {}

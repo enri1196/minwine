@@ -440,7 +440,8 @@ impl crt_text::Crt for State {
     }
 
     fn os_error(self, os: u32) {
-        crate::lowio::set_os_error_in(self, os);
+        self.doserrno().write(os);
+        set_in(self, crt::dosmap::errno_of(os));
     }
 
     fn invalid_parameter(self) {
@@ -563,7 +564,7 @@ impl crt_text::runtime::Runtime for State {
     }
 
     fn flush_all(self) {
-        crate::stdio::flush_all();
+        crt_text::stdio::flush_all(self);
     }
 
     fn exit_now(self, code: i32) -> ! {

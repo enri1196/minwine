@@ -10,8 +10,9 @@
 //! wrappers are compiled to a fail-fast there.
 
 pub use crt_text::imports::{
-    GetCommandLineA, GetCommandLineW, GetLastError, GetLocalTime, GetProcessHeap, HeapBlock, MultiByteToWideChar,
-    ProcessHeap, RtlInitializeCriticalSection, RtlLeaveCriticalSection, RtlSizeHeap, SetLastError,
+    GetCommandLineA, GetCommandLineW, GetFileAttributesW, GetFileType, GetLastError, GetLocalTime, GetLogicalDrives,
+    GetProcessHeap, GetStartupInfoW, GetStdHandle, HeapBlock, MultiByteToWideChar, ProcessHeap,
+    RtlInitializeCriticalSection, RtlLeaveCriticalSection, RtlSizeHeap, SetLastError,
 };
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;

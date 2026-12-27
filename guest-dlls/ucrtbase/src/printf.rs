@@ -1,6 +1,6 @@
 //! `__stdio_common_v*printf`: `crt::printf` over guest memory (D106).
 //!
-//! The `va_list` is a pointer to 8-byte slots (Win64). Streams are locked
+//! The `va_list` is a pointer to 8-byte slots (Win64). Streams are held
 //! for the whole call. The buffer functions follow the options word:
 //! with `STANDARD_SNPRINTF_BEHAVIOR` they are C's `vsnprintf` (always
 //! terminated, the full length returned); without it they are
@@ -10,17 +10,16 @@
 
 use core::sync::atomic::Ordering;
 use guest_common::ptr::GuestPtr;
-use nt_types::Ptr;
 
-use crt::printf::{self, Config, Out};
+use crt::printf::Config;
 use crt_text::locale::LocalePtr;
+use crt_text::stdio::{self, FilePtr, TextUnit};
 use crt_text::unit::Unit;
 // The cores this DLL shares with msvcrt.dll (D1322).
 pub(crate) use crt_text::printf::*;
 
-use crate::errno::{self, EILSEQ, State};
-use crate::stdio::{self, COUNT_OUTPUT, Stream};
-use crate::{invalid, locale};
+use crate::errno::State;
+use crate::stdio::COUNT_OUTPUT;
 
 /// The configuration of the call: `_set_printf_count_output`'s one setting
 /// serves both CRT states (r1 `printf-twin-app-count-on`, D888).
@@ -41,45 +40,26 @@ pub(crate) fn config_p(options: u64) -> Config {
     Config { positional: true, ..config(options) }
 }
 
-/// Narrow output to a locked stream, its errors in `st`.
-struct StreamOut<'a> {
-    s: &'a Stream,
+fn vfprintf_in<U: TextUnit>(
     st: State,
+    options: u64,
+    file: FilePtr,
+    format: GuestPtr<U>,
+    _locale: LocalePtr,
+    va: VaPtr,
+) -> i32 {
+    stdio::vfprintf_in(st, &config(options), file, format, va)
 }
 
-impl Out<u8> for StreamOut<'_> {
-    fn put(&mut self, s: &[u8]) {
-        self.s.write_in(self.st, s.as_ptr() as u64, s.len() as u64);
-    }
-}
-
-/// Wide output to a locked stream: each character in the code page of
-/// `st`'s locale, as UCRT does for a stream in ANSI text mode.
-struct WideStreamOut<'a> {
-    s: &'a Stream,
+fn vfprintf_p_in<U: TextUnit>(
     st: State,
-    unmappable: bool,
-}
-
-impl Out<u16> for WideStreamOut<'_> {
-    fn put(&mut self, units: &[u16]) {
-        let mut buf = [0u8; 512];
-        let mut n = 0;
-        for &u in units {
-            match locale::wide_to_mb_in(self.st, u32::from(u)) {
-                Some((b, k)) => {
-                    buf[n..n + k].copy_from_slice(&b[..k]);
-                    n += k;
-                }
-                None => self.unmappable = true,
-            }
-            if n > buf.len() - 4 {
-                self.s.write_in(self.st, buf.as_ptr() as u64, n as u64);
-                n = 0;
-            }
-        }
-        self.s.write_in(self.st, buf.as_ptr() as u64, n as u64);
-    }
+    options: u64,
+    file: FilePtr,
+    format: GuestPtr<U>,
+    _locale: LocalePtr,
+    va: VaPtr,
+) -> i32 {
+    stdio::vfprintf_in(st, &config_p(options), file, format, va)
 }
 
 // Each entry point below and its OS-mode twin run one core with the CRT
@@ -91,51 +71,14 @@ twin! {
     /// `int __stdio_common_vfprintf(unsigned __int64 options, FILE *stream,
     /// const char *format, _locale_t locale, va_list args)`
     __stdio_common_vfprintf, _o___stdio_common_vfprintf =>
-        vfprintf_in(options: u64, file: Ptr, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
-}
-
-fn vfprintf_in(st: State, options: u64, file: u64, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32 {
-    vfprintf_with(st, file, format, va, &config(options))
-}
-
-fn vfprintf_with(st: State, file: u64, format: GuestPtr<u8>, va: VaPtr, cfg: &Config) -> i32 {
-    if file == 0 || format.is_null() {
-        return invalid::fail_in(st, -1);
-    }
-    stdio::write_with_in(st, file, -1, |s| {
-        let failed = s.failed();
-        let r = printf::format::<u8, _, _>(format.addr(), &mut GuestEnv::new_in(st, va), &mut StreamOut { s, st }, cfg);
-        let n = to_result(st, r);
-        if n >= 0 && s.failed() && !failed { -1 } else { n }
-    })
+        vfprintf_in(options: u64, file: FilePtr, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 twin! {
     /// `int __stdio_common_vfwprintf(unsigned __int64 options, FILE *stream,
     /// const wchar_t *format, _locale_t locale, va_list args)`
     __stdio_common_vfwprintf, _o___stdio_common_vfwprintf =>
-        vfwprintf_in(options: u64, file: Ptr, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
-}
-
-fn vfwprintf_in(st: State, options: u64, file: u64, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32 {
-    vfwprintf_with(st, file, format, va, &config(options))
-}
-
-fn vfwprintf_with(st: State, file: u64, format: GuestPtr<u16>, va: VaPtr, cfg: &Config) -> i32 {
-    if file == 0 || format.is_null() {
-        return invalid::fail_in(st, -1);
-    }
-    stdio::write_with_in(st, file, -1, |s| {
-        let failed = s.failed();
-        let mut out = WideStreamOut { s, st, unmappable: false };
-        let r = printf::format::<u16, _, _>(format.addr(), &mut GuestEnv::new_in(st, va), &mut out, cfg);
-        if out.unmappable {
-            errno::set_in(st, EILSEQ);
-            return -1;
-        }
-        let n = to_result(st, r);
-        if n >= 0 && s.failed() && !failed { -1 } else { n }
-    })
+        vfprintf_in(options: u64, file: FilePtr, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 fn vsprintf_in<U: Unit>(
@@ -192,26 +135,18 @@ twin! {
 
 // ------------------------------------------------ positional and secure forms (D182)
 
-fn vfprintf_p_in(st: State, options: u64, file: u64, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32 {
-    vfprintf_with(st, file, format, va, &config_p(options))
-}
-
 twin! {
     /// `int __stdio_common_vfprintf_p(options, FILE *stream, const char *format,
     /// _locale_t locale, va_list args)`: `%n$` and `*n$` positions.
     __stdio_common_vfprintf_p, _o___stdio_common_vfprintf_p =>
-        vfprintf_p_in(options: u64, file: Ptr, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
-}
-
-fn vfwprintf_p_in(st: State, options: u64, file: u64, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32 {
-    vfwprintf_with(st, file, format, va, &config_p(options))
+        vfprintf_p_in(options: u64, file: FilePtr, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 twin! {
     /// `int __stdio_common_vfwprintf_p(options, FILE *stream, const wchar_t *format,
     /// _locale_t locale, va_list args)`
     __stdio_common_vfwprintf_p, _o___stdio_common_vfwprintf_p =>
-        vfwprintf_p_in(options: u64, file: Ptr, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
+        vfprintf_p_in(options: u64, file: FilePtr, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 fn vsprintf_p_in<U: Unit>(
@@ -247,14 +182,14 @@ twin! {
     /// for valid specifications (handler, -1, `EINVAL`), which the engine
     /// already does for every UCRT printf; positions are not accepted.
     __stdio_common_vfprintf_s, _o___stdio_common_vfprintf_s =>
-        vfprintf_in(options: u64, file: Ptr, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
+        vfprintf_in(options: u64, file: FilePtr, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 twin! {
     /// `int __stdio_common_vfwprintf_s(options, FILE *stream, const wchar_t *format,
     /// _locale_t locale, va_list args)`
     __stdio_common_vfwprintf_s, _o___stdio_common_vfwprintf_s =>
-        vfwprintf_in(options: u64, file: Ptr, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
+        vfprintf_in(options: u64, file: FilePtr, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 #[allow(clippy::too_many_arguments)]

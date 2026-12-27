@@ -86,7 +86,6 @@ pub mod locale;
 pub mod lowio;
 pub mod math;
 pub mod mbcs;
-mod old;
 pub mod printf;
 pub mod process;
 mod ptr;
@@ -142,7 +141,7 @@ extern "system" fn dll_main(_instance: Ptr, reason: u32, reserved: Ptr) -> u32 {
             mbcs::init();
         }
         DLL_PROCESS_DETACH => {
-            stdio::flush_all();
+            crt_text::stdio::flush_all(errno::State::App);
             if reserved == 0 {
                 errno::detach();
             }

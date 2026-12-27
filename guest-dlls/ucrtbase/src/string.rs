@@ -16,6 +16,7 @@ use guest_common::ptr::{self, GuestPtr};
 use crt::errtext::{MESSAGES, message};
 use crt_text::locale::LocalePtr;
 use crt_text::names::narrow_text;
+use crt_text::stdio;
 pub(crate) use crt_text::string::*;
 
 use crate::errno::{self, State};
@@ -537,21 +538,25 @@ twin! {
     _wcserror_s, _o__wcserror_s => wcserror_s_in(buffer: GuestPtr<u16>, size: usize, errnum: i32) -> i32
 }
 
+/// `errno`'s message on stderr, after `prefix` and a colon if there is one.
+fn report(st: State, prefix: &[u8]) {
+    let m = message(errno::get_in(st));
+    stdio::with(st, stdio::stderr(st), stdio::Usage::WRITE, (), |s| {
+        if !prefix.is_empty() {
+            s.put(prefix);
+            s.put(b": ");
+        }
+        s.put(&m[..m.len() - 1]);
+        s.put(b"\n");
+        s.flush();
+    });
+}
+
 /// `void perror(const char *prefix)`: "prefix: message\n" on stderr.
 #[unsafe(no_mangle)]
 pub extern "C" fn perror(prefix: GuestPtr<u8>) {
-    let m = message(errno::get());
-    let err = crate::stdio::__acrt_iob_func(2);
-    crate::stdio::with(err, (), |s| {
-        let text = if prefix.is_null() { &[][..] } else { cstr(prefix) };
-        if !text.is_empty() {
-            s.write(prefix.addr(), text.len() as u64);
-            s.write(b": ".as_ptr() as u64, 2);
-        }
-        s.write(m.as_ptr() as u64, m.len() as u64 - 1);
-        s.write_byte(b'\n');
-        s.flush();
-    });
+    let text = if prefix.is_null() { &[] } else { cstr(prefix) };
+    report(State::App, text);
 }
 
 /// `_wperror` (D893, Learn "perror, _wperror"): `perror` with a wide
@@ -560,21 +565,8 @@ pub extern "C" fn perror(prefix: GuestPtr<u8>) {
 /// form). The message is the one for `st`'s `errno`; the twin reads the OS
 /// state's. Written to `stderr`, the one stream table (D888).
 fn wperror_in(st: State, prefix: GuestPtr<u16>) {
-    let m = message(errno::get_in(st));
-    let err = crate::stdio::__acrt_iob_func(2);
     let text = if prefix.is_null() { None } else { narrow_text(st, crate::locale::codepage_in(st), prefix) };
-    crate::stdio::with_in(st, err, (), |s| {
-        if let Some(text) = &text {
-            let text = cstr(text.ptr());
-            if !text.is_empty() {
-                s.write_in(st, text.as_ptr() as u64, text.len() as u64);
-                s.write_in(st, b": ".as_ptr() as u64, 2);
-            }
-        }
-        s.write_in(st, m.as_ptr() as u64, m.len() as u64 - 1);
-        s.write_in(st, b"\n".as_ptr() as u64, 1);
-        s.flush_in(st);
-    });
+    report(st, text.as_ref().map_or(&[], |text| cstr(text.ptr())));
 }
 
 twin! {

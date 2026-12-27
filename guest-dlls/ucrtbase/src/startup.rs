@@ -6,6 +6,7 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicI32, Ordering};
 
 use crt::argv;
+use crt::fileinfo::oflag;
 use crt_text::block::Block;
 // argv and the environment, which this DLL shares with msvcrt.dll (D1329).
 pub(crate) use crt_text::environ::*;
@@ -24,13 +25,12 @@ use crate::errno::{self, EINVAL, ENOMEM, State};
 use crate::heap;
 use crate::imports::{GetCommandLineA, GetCommandLineW, HeapBlock, RtlInitializeCriticalSection};
 use crate::invalid;
-use crate::lowio::{O_BINARY, O_TEXT};
 
 static APP_TYPE: AtomicI32 = AtomicI32::new(0);
 /// `_fmode` of each CRT state ([`State::index`]). The OS state's is
 /// its own and starts `_O_TEXT` (D888, r1 `fmode-os-initial`,
 /// `fmode-p-fmode-twin-vs-plain`).
-static FMODE: [AtomicI32; 2] = [AtomicI32::new(0), AtomicI32::new(O_TEXT)];
+static FMODE: [AtomicI32; 2] = [AtomicI32::new(0), AtomicI32::new(oflag::TEXT)];
 static COMMODE: AtomicI32 = AtomicI32::new(0);
 static USER_MATHERR: Atomic<FnPtr<MathErr>> = Atomic::zero();
 
@@ -48,6 +48,11 @@ pub fn fmode() -> i32 {
 /// `st`'s `_fmode` default for new descriptors and streams (D888).
 pub fn fmode_in(st: State) -> i32 {
     FMODE[st.index()].load(Ordering::Relaxed)
+}
+
+/// `_commode`: whether a flush goes to the disk.
+pub fn commode() -> i32 {
+    COMMODE.load(Ordering::Relaxed)
 }
 
 /// `void _set_app_type(_crt_app_type type)`
@@ -78,7 +83,7 @@ pub extern "C" fn __p__commode() -> GuestPtr<i32> {
 }
 
 fn set_fmode_in(st: State, mode: i32) -> i32 {
-    if mode != O_TEXT && mode != O_BINARY && mode != 0x10000 {
+    if mode != oflag::TEXT && mode != oflag::BINARY && mode != 0x10000 {
         return invalid::fail_in(st, EINVAL);
     }
     FMODE[st.index()].store(mode, Ordering::Relaxed);

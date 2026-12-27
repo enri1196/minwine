@@ -37,20 +37,16 @@
 //! D676 item 3). The module helpers touch no CRT state, so their twins are
 //! `exports.def` aliases.
 
-use crt_text::environ::{EnvUnit, Table};
-use guest_common::handle::{HModule, Handle};
-use guest_common::ptr::{self, FnPtr, GuestPtr};
-use nt_types::Ptr;
-use nt_types::abi::SecurityAttributes;
-
-use crate::errno::{self, EBADF, EMFILE, State};
-use crate::imports::{FreeLibrary, GetLastError, GetProcAddress, LoadLibraryA};
-use crate::old::{CloseHandle, CreatePipe, DuplicateHandle, GetCurrentProcess, GetStdHandle};
-use crate::{invalid, lowio, startup, stdio};
-use crt::spawn::{self, Text};
+use crt_text::environ::Table;
+use crt_text::pipes::{pclose_in, pipe_in, popen_in};
 // The cores this DLL shares with msvcrt.dll (D1329).
 pub(crate) use crt_text::process::*;
-use crt_text::unit::Unit;
+use crt_text::stdio::FilePtr;
+use guest_common::handle::{HModule, Handle};
+use guest_common::ptr::{FnPtr, GuestPtr};
+
+use crate::errno::State;
+use crate::imports::{FreeLibrary, GetLastError, GetProcAddress, LoadLibraryA};
 
 // ------------------------------------------------------------- exports
 
@@ -202,260 +198,26 @@ twin! {
     _cwait, _o__cwait => cwait_in(termstat: GuestPtr<i32>, h: Handle, action: i32) -> isize
 }
 
-// ------------------------------------------------------------- _pipe
-
-/// `_pipe` (D675 item 8): `pfds` is set to -1, -1 first; the mode is
-/// checked (`crt::spawn::pipe_mode`); `CreatePipe` makes the handles,
-/// inheritable unless `_O_NOINHERIT`; the read end and the write end take
-/// the two lowest free descriptors, `FPIPE`, `FTEXT` in text mode (0 takes
-/// `state`'s `_fmode`, D888) and `FNOINHERIT`. A full table is `EMFILE`,
-/// and both handles are closed again.
-fn pipe(state: State, pfds: u64, size: u32, textmode: i32) -> i32 {
-    if pfds == 0 {
-        return invalid::fail_in(state, -1);
-    }
-    let fds = GuestPtr::<i32>::new(pfds);
-    fds.write(-1);
-    fds.add(1).write(-1);
-    let Some(mode) = spawn::pipe_mode(textmode) else { return invalid::fail_in(state, -1) };
-    let text = mode.text.unwrap_or(startup::fmode_in(state) & lowio::O_BINARY == 0);
-    let mut sa = SecurityAttributes {
-        length: size_of::<SecurityAttributes>() as u32,
-        inherit_handle: u32::from(mode.inherit),
-        ..SecurityAttributes::default()
-    };
-    let (mut r, mut w) = (0u64, 0u64);
-    if CreatePipe(ptr::addr_of(&mut r), ptr::addr_of(&mut w), ptr::addr_of(&mut sa), size) == 0 {
-        lowio::set_os_error_in(state, GetLastError());
-        return -1;
-    }
-    let mut f = lowio::FPIPE;
-    if text {
-        f |= lowio::FTEXT;
-    }
-    if !mode.inherit {
-        f |= lowio::FNOINHERIT;
-    }
-    let fd0 = lowio::allocate_in(state, r, f);
-    if fd0 < 0 {
-        CloseHandle(r);
-        CloseHandle(w);
-        return -1;
-    }
-    let fd1 = lowio::allocate_in(state, w, f);
-    if fd1 < 0 {
-        lowio::_close(fd0);
-        CloseHandle(w);
-        errno::set_in(state, EMFILE);
-        return -1;
-    }
-    fds.write(fd0);
-    fds.add(1).write(fd1);
-    0
-}
-
-/// `int _pipe(int *pfds, unsigned size, int textmode)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _pipe(pfds: Ptr, size: u32, textmode: i32) -> i32 {
-    let pfds = nt_types::wide(pfds);
-    pipe(State::App, pfds, size, textmode)
-}
-
-/// `_pipe` with the OS CRT state (D154)
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__pipe(pfds: Ptr, size: u32, textmode: i32) -> i32 {
-    let pfds = nt_types::wide(pfds);
-    pipe(State::Os, pfds, size, textmode)
-}
-
-// ------------------------------------------------------------- the interpreter
-
-/// `DUPLICATE_CLOSE_SOURCE | DUPLICATE_SAME_ACCESS`.
-const DUPLICATE_MOVE: u32 = 3;
-const DUPLICATE_SAME_ACCESS: u32 = 2;
-const STD_INPUT_HANDLE: u32 = 0xFFFF_FFF6;
+// ------------------------------------------------- _pipe, _popen, _pclose
 
 twin! {
-    /// `int system(const char *command)`: the twin has the OS state's errno and
-    /// environment tables, whose narrow one is the startup snapshot (D154, D676
-    /// item 3).
-    system, _o_system => run_system(command: GuestPtr<u8>) -> i32
+    /// `int _pipe(int *pfds, unsigned size, int textmode)`
+    _pipe, _o__pipe => pipe_in(fds: GuestPtr<i32>, size: u32, mode: i32) -> i32
 }
 
 twin! {
-    /// `int _wsystem(const wchar_t *command)`: the twin as [`_o_system`].
-    _wsystem, _o__wsystem => run_system(command: GuestPtr<u16>) -> i32
-}
-
-/// A mode string in guest memory, its length measured once, as [`Text`].
-struct Mode<U> {
-    text: GuestPtr<U>,
-    len: usize,
-}
-
-impl<U: Unit> Text for Mode<U> {
-    fn len(&self) -> usize {
-        self.len
-    }
-    fn unit(&self, i: usize) -> u16 {
-        self.text.add(i).read().code()
-    }
-}
-
-/// An inheritable duplicate of descriptor `fd`'s handle (the standard
-/// handle `which` when `fd` is not open), or the handle itself when it
-/// cannot be duplicated. `(handle, duplicated)`.
-fn inheritable_std(fd: i32, which: u32) -> (u64, bool) {
-    let h = if lowio::flags(fd) & lowio::FOPEN != 0 { lowio::handle(fd) } else { GetStdHandle(which) };
-    if h == 0 || h == u64::MAX {
-        return (h, false);
-    }
-    let me = GetCurrentProcess();
-    let mut dup = 0u64;
-    if DuplicateHandle(me, h, me, ptr::addr_of(&mut dup), 0, 1, DUPLICATE_SAME_ACCESS) == 0 {
-        return (h, false);
-    }
-    (dup, true)
-}
-
-/// The invalid parameter `_popen` reports when no interpreter starts (r3
-/// `nocomspec-*-popen`: NULL, `EBADF`, `_doserrno` 0, the handler run).
-fn no_interpreter(state: State) -> u64 {
-    invalid::parameter_for(state);
-    errno::set_in(state, EBADF);
-    state.doserrno().write(0);
-    0
-}
-
-/// `_popen` and `_wpopen` (D674 item 9, D675 item 8): a pipe whose parent
-/// end is not inheritable, the interpreter started on the other end as
-/// its standard output (`r`) or input (`w`) with the other standard
-/// handles inherited, and a stream over the parent end in the mode's text
-/// or binary mode (`state`'s `_fmode` when it names neither, D888) that remembers the
-/// child for `_pclose`.
-fn popen<U: EnvUnit>(state: State, command: GuestPtr<U>, mode: GuestPtr<U>) -> u64 {
-    if command.is_null() || mode.is_null() {
-        return invalid::fail_in(state, 0);
-    }
-    let parsed = spawn::popen_mode(&Mode { text: mode, len: U::length(mode) });
-    let Some(m) = parsed else { return invalid::fail_in(state, 0) };
-    if m.stray {
-        // r3 popen-rplus: the handler runs, and the stream is still made.
-        invalid::fail_in(state, ());
-    }
-    let text = m.text.unwrap_or(startup::fmode_in(state) & lowio::O_BINARY == 0);
-    let Some(command) = widen(state, command) else { return 0 };
-    popen_on::<U>(state, command.ptr(), m.write, text)
-}
-
-/// `U` gives the environment the command interpreter is looked up in.
-fn popen_on<U: EnvUnit>(state: State, command: GuestPtr<u16>, write: bool, text: bool) -> u64 {
-    let (mut read_end, mut write_end) = (0u64, 0u64);
-    if CreatePipe(ptr::addr_of(&mut read_end), ptr::addr_of(&mut write_end), 0, 0) == 0 {
-        lowio::set_os_error_in(state, GetLastError());
-        return 0;
-    }
-    let (parent, child_end) = if write { (write_end, read_end) } else { (read_end, write_end) };
-    // The child's end becomes inheritable; the parent's stays private, so
-    // no child holds it and the reader sees the end of the pipe.
-    let me = GetCurrentProcess();
-    let mut child = 0u64;
-    if DuplicateHandle(me, child_end, me, ptr::addr_of(&mut child), 0, 1, DUPLICATE_MOVE) == 0 {
-        lowio::set_os_error_in(state, GetLastError());
-        CloseHandle(child_end);
-        CloseHandle(parent);
-        return 0;
-    }
-    let mut f = lowio::FPIPE | lowio::FNOINHERIT;
-    if text {
-        f |= lowio::FTEXT;
-    }
-    let fd = lowio::allocate_in(state, parent, f);
-    if fd < 0 {
-        CloseHandle(child);
-        CloseHandle(parent);
-        return 0;
-    }
-    let file = stdio::open_child_stream(fd, write);
-    if file == 0 {
-        lowio::_close(fd);
-        CloseHandle(child);
-        errno::set_in(state, EMFILE);
-        return 0;
-    }
-    // The child's standard input (`w`) or output (`r`) is the pipe.
-    let piped = if write { 0 } else { 1 };
-    let mut std = [0u64; 3];
-    let mut owned = [false; 3];
-    for i in 0..3 {
-        if i == piped {
-            std[i] = child;
-        } else {
-            (std[i], owned[i]) = inheritable_std(i as i32, STD_INPUT_HANDLE - i as u32);
-        }
-    }
-    let process = interpret::<U>(state, command, P_NOWAIT, Some(&std.map(Handle::from_wide)), false);
-    CloseHandle(child);
-    for i in 0..3 {
-        if owned[i] {
-            CloseHandle(std[i]);
-        }
-    }
-    match process {
-        Some(h) => {
-            stdio::set_child(file, h as u64);
-            file
-        }
-        None => {
-            stdio::fclose(nt_types::narrow(file));
-            no_interpreter(state)
-        }
-    }
+    /// `FILE *_popen(const char *command, const char *mode)`
+    _popen, _o__popen => popen_in(command: GuestPtr<u8>, mode: GuestPtr<u8>) -> FilePtr
 }
 
 twin! {
-    /// `FILE *_popen(const char *command, const char *mode)`: the twin with the
-    /// OS CRT state (D154, D676 item 3).
-    _popen, _o__popen => popen(command: GuestPtr<u8>, mode: GuestPtr<u8>) -> u64
+    /// `FILE *_wpopen(const wchar_t *command, const wchar_t *mode)`
+    _wpopen, _o__wpopen => popen_in(command: GuestPtr<u16>, mode: GuestPtr<u16>) -> FilePtr
 }
 
 twin! {
-    /// `FILE *_wpopen(const wchar_t *command, const wchar_t *mode)`: the twin
-    /// with the OS CRT state (D154, D676 item 3).
-    _wpopen, _o__wpopen => popen(command: GuestPtr<u16>, mode: GuestPtr<u16>) -> u64
-}
-
-/// `_pclose` (D675 item 8): close the stream, wait for its child and give
-/// its full exit status. NULL is an invalid parameter (`EINVAL`); a
-/// stream `_popen` did not make is -1 with `EBADF` and stays open (r3
-/// `interp-pclose-fopen`). A failed wait is `_cwait`'s -1.
-fn pclose(state: State, file: u64) -> i32 {
-    if file == 0 {
-        return invalid::fail_in(state, -1);
-    }
-    let Some(h) = stdio::close_child_stream(file) else {
-        errno::set_in(state, EBADF);
-        return -1;
-    };
-    let mut code = 0i32;
-    if cwait(state, GuestPtr::of(&mut code), Handle::from_wide(h)) == -1 {
-        return -1;
-    }
-    code
-}
-
-/// `int _pclose(FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _pclose(file: Ptr) -> i32 {
-    let file = nt_types::wide(file);
-    pclose(State::App, file)
-}
-
-/// `_pclose` with the OS CRT state (D154)
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__pclose(file: Ptr) -> i32 {
-    let file = nt_types::wide(file);
-    pclose(State::Os, file)
+    /// `int _pclose(FILE *stream)`
+    _pclose, _o__pclose => pclose_in(file: FilePtr) -> i32
 }
 
 // ------------------------------------------------------------- modules
