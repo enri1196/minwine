@@ -1,0 +1,382 @@
+// level: crt
+// link: ole32 oleaut32 uuid
+//
+// M11, D1489: what the typing of oleaut32 found. Each part runs in a process
+// of its own, which has twenty seconds (m11_typed.h).
+//
+// What the values do while an object of the program's is added to or released
+// is as native runs D11 (52180115920) and D12 (52181547404) have it.
+#include "m11_typed.h"
+#include <oleauto.h>
+
+#define COUNT(a) (sizeof(a) / sizeof *(a))
+
+// ------------------------------------------------------------ an object and a record's description
+
+/// What was called.
+static char calls[600];
+static void said(const char *what) {
+    if (strlen(calls) + strlen(what) + 2 < sizeof calls) strcat(strcat(calls, *calls ? " " : ""), what);
+}
+/// The program's code was called like this since the last time.
+static void called(const char *what, const char *want) {
+    printf("%s: %s", what, strcmp(calls, want) ? "FAIL" : "ok\n");
+    if (strcmp(calls, want)) printf(" (%s, not %s)\n", *calls ? calls : "nothing", want), fails++;
+    fflush(stdout);
+    *calls = 0;
+}
+
+typedef struct {
+    const void *vtbl;
+    const char *name;
+    LONG count;
+    void (*released)(void);
+} Obj;
+static HRESULT STDMETHODCALLTYPE obj_qi(Obj *o, REFIID iid, void **out) {
+    const int known = IsEqualIID(iid, &IID_IUnknown) || IsEqualIID(iid, &IID_IDispatch);
+    *out = known ? o : NULL;
+    if (known) InterlockedIncrement(&o->count);
+    return known ? S_OK : E_NOINTERFACE;
+}
+static void says(const Obj *o, const char *what) {
+    char b[20];
+    snprintf(b, sizeof b, "%s%s", o->name, what), said(b);
+}
+static ULONG STDMETHODCALLTYPE obj_addref(Obj *o) { return says(o, "+"), InterlockedIncrement(&o->count); }
+static ULONG STDMETHODCALLTYPE obj_release(Obj *o) {
+    says(o, "-");
+    ULONG n = InterlockedDecrement(&o->count);
+    once(&o->released);
+    return n;
+}
+static HRESULT STDMETHODCALLTYPE obj_no(void) { return E_NOTIMPL; }
+static const void *const obj_vtbl[] = {obj_qi, obj_addref, obj_release, obj_no, obj_no, obj_no, obj_no};
+static Obj one = {obj_vtbl, "one", 1, NULL}, two = {obj_vtbl, "two", 1, NULL};
+#define UNK(o) ((IUnknown *)&(o))
+
+typedef struct {
+    int a, b;
+} Rec;
+static HRESULT STDMETHODCALLTYPE rec_clear(void *o UNUSED, Rec *r) { return said("clear"), *r = (Rec){0, 0}, S_OK; }
+static HRESULT STDMETHODCALLTYPE rec_copy(void *o UNUSED, Rec *from, Rec *to) {
+    return said(to->a || to->b ? "copy-over" : "copy"), *to = *from, S_OK;
+}
+static HRESULT STDMETHODCALLTYPE rec_size(void *o UNUSED, ULONG *n) { return *n = sizeof(Rec), S_OK; }
+static HRESULT STDMETHODCALLTYPE rec_no(void) { return said("other"), E_NOTIMPL; }
+static const void *const rec_vtbl[] = {obj_qi, obj_addref, obj_release, rec_no, rec_clear, rec_copy, rec_no, rec_no, rec_size, rec_no,
+                                       rec_no, rec_no, rec_no, rec_no, rec_no, rec_no, rec_no, rec_no, rec_no};
+static Obj info = {rec_vtbl, "info", 1, NULL};
+#define INFO ((IRecordInfo *)&info)
+
+static VARIANT var(VARTYPE t, void *p) {
+    VARIANT v;
+    VariantInit(&v);
+    v.vt = t, v.byref = p;
+    return v;
+}
+static VARIANT record(void *r) {
+    VARIANT v = var(VT_RECORD, r);
+    // The description is the union's second pointer.
+    ((void **)&v.llVal)[1] = INFO;
+    return v;
+}
+static SAFEARRAY *of_type(VARTYPE t, ULONG n) {
+    SAFEARRAYBOUND b = {n, 0};
+    return SafeArrayCreateEx(t, 1, &b, t == VT_RECORD ? INFO : NULL);
+}
+static void crashes(void) { *(volatile int *)16 = 1; }
+static void *const nowhere = (void *)16;
+
+// ------------------------------------------------------------ VARIANTs
+
+static VARIANT again;
+static HRESULT inner;
+static void clears_again(void) { inner = VariantClear(&again); }
+static void clears(void) { VariantClear(&again); }
+/// The object of a VARIANT that is cleared clears it too: it is empty by then.
+static void clear_again(void) {
+    again = var(VT_UNKNOWN, &one), one.released = clears_again, inner = E_PENDING;
+    result("clear", VariantClear(&again), S_OK);
+    result("clear-meanwhile", inner, S_OK);
+    expect("released-once", one.count == 0);
+
+    SAFEARRAY *a = of_type(VT_UNKNOWN, 2);
+    LONG i = 0;
+    one.count = 1, SafeArrayPutElement(a, &i, UNK(one));
+    again = var(VT_ARRAY | VT_UNKNOWN, a), one.released = clears_again, inner = E_PENDING;
+    result("clear-array", VariantClear(&again), S_OK);
+    result("clear-array-meanwhile", inner, S_OK);
+    expect("element-released-once", one.count == 1);
+}
+/// A VARIANT is empty when its object's Release crashes, and the pointer stays.
+static void clear_crash(void) {
+    again = var(VT_UNKNOWN, &one), one.released = crashes;
+    caught("a crash in Release", clears);
+    expect("empty-after", again.vt == VT_EMPTY && again.punkVal == UNK(one));
+    result("clear-again", VariantClear(&again), S_OK);
+    expect("released-once", one.count == 0);
+}
+/// A record is cleared by its description, and its block is oleaut32's.
+static void records(void) {
+    Rec *r = CoTaskMemAlloc(sizeof *r);
+    *r = (Rec){5, 5};
+    VARIANT v = record(r), c = var(VT_EMPTY, NULL);
+    result("copy", VariantCopy(&c, &v), S_OK);
+    called("copy-calls", "copy info+");
+    expect("another-block", c.byref != v.byref && ((Rec *)c.byref)->a == 5);
+    again = c, info.released = clears_again;
+    result("clear", VariantClear(&again), S_OK);
+    called("clear-calls", "clear info-");
+    v.vt = VT_RECORD, info.released = NULL;
+    result("clear-first", VariantClear(&v), S_OK);
+    called("clear-first-calls", "clear info-");
+    v = record(NULL);
+    result("clear-none", VariantClear(&v), S_OK);
+    called("clear-none-calls", "info-");
+}
+/// A destination that cannot be cleared: the source is not touched.
+static void refused(void) {
+    static const VARTYPE unknown[] = {0x7FFF, 15, VT_BYREF, VT_VECTOR | VT_I4};
+    VARIANT s = var(VT_UNKNOWN, &one);
+    for (size_t i = 0; i < COUNT(unknown); i++) {
+        VARIANT d = var(unknown[i], &two);
+        result("copy", VariantCopy(&d, &s), DISP_E_BADVARTYPE);
+        result("copy-ind", VariantCopyInd(&d, &s), DISP_E_BADVARTYPE);
+        expect("as-it-was", d.vt == unknown[i] && d.byref == &two);
+    }
+    SAFEARRAY *a = of_type(VT_I4, 1);
+    SafeArrayLock(a);
+    VARIANT d = var(VT_ARRAY | VT_I4, a);
+    result("copy-over-locked", VariantCopy(&d, &s), DISP_E_ARRAYISLOCKED);
+    called("nothing-called", "");
+}
+static void copies_nowhere(void) {
+    VARIANT s = var(VT_UNKNOWN, &one);
+    VariantCopy(nowhere, &s);
+}
+static void copy_nowhere(void) {
+    caught("no destination", copies_nowhere);
+    expect("no-reference-lost", one.count == 1);
+}
+
+static int is_empty(BSTR b) { return b && !SysStringByteLen(b); }
+/// NULL is the empty string, and a copy of a VARIANT has one that is not NULL.
+static void null_texts(void) {
+    BSTR none = NULL, out = NULL;
+    VARIANT in = var(VT_BSTR, NULL), d, by[] = {in, var(VT_BSTR | VT_BYREF, &none), var(VT_VARIANT | VT_BYREF, &in)};
+    for (size_t i = 0; i < COUNT(by); i++) {
+        VariantInit(&d);
+        result("copy-ind", VariantCopyInd(&d, &by[i]), S_OK);
+        expect("copy-ind-empty", d.vt == VT_BSTR && is_empty(d.bstrVal));
+        VariantClear(&d);
+        if (i == 2) break;
+        result("change", VariantChangeType(&d, &by[i], 0, VT_BSTR), S_OK);
+        expect("change-empty", d.vt == VT_BSTR && is_empty(d.bstrVal));
+        VariantClear(&d);
+    }
+    result("copy", VariantCopy(&d, &in), S_OK);
+    expect("copy-empty", d.vt == VT_BSTR && is_empty(d.bstrVal));
+
+    LONG i = 1;
+    SAFEARRAY *a = of_type(VT_BSTR, 2), *c = NULL, *v = of_type(VT_VARIANT, 2);
+    result("put-null", SafeArrayPutElement(a, &i, NULL), S_OK);
+    expect("put-stays-null", !((BSTR *)a->pvData)[1]);
+    result("get-null", SafeArrayGetElement(a, &i, &out), S_OK);
+    expect("get-empty", is_empty(out));
+    result("array-copy", SafeArrayCopy(a, &c), S_OK);
+    expect("array-copy-stays-null", !((BSTR *)c->pvData)[1]);
+    result("put-variant", SafeArrayPutElement(v, &i, &in), S_OK);
+    expect("put-variant-empty", is_empty(((VARIANT *)v->pvData)[1].bstrVal));
+    ((VARIANT *)v->pvData)[0] = in;
+    result("array-of-variants", SafeArrayCopy(v, &c), S_OK);
+    expect("array-of-variants-empty", is_empty(((VARIANT *)c->pvData)[0].bstrVal));
+}
+static void odd_texts(void) {
+    BSTR odd = SysAllocStringByteLen("a\0b", 3), even = SysAllocStringLen(L"a", 1), same = SysAllocStringByteLen("a\0b", 3);
+    BSTR byte = SysAllocStringByteLen("a", 1);
+    result("odd-greater", VarBstrCmp(odd, even, 0, 0), VARCMP_GT);
+    observe("even-less", VarBstrCmp(even, odd, 0, 0));
+    observe("odd-same", VarBstrCmp(odd, same, 0, 0));
+    observe("one-byte-none", VarBstrCmp(byte, NULL, 0, 0));
+    observe("one-byte-one-unit", VarBstrCmp(byte, even, 0, 0));
+    observe("odd-in-english", VarBstrCmp(odd, even, 0x409, 0));
+}
+
+// ------------------------------------------------------------ arrays
+
+static SAFEARRAY *hurt;
+static LONG at_zero;
+static void destroys(void) { SafeArrayDestroy(hurt); }
+static ULONG locks_then;
+static void looks_at_locks(void) { locks_then = hurt->cLocks; }
+/// An array is not locked while its elements are let go: after a crash in one's
+/// Release the program can destroy it still.
+static void destroy_unlocked(void) {
+    hurt = of_type(VT_UNKNOWN, 2);
+    SafeArrayPutElement(hurt, &at_zero, UNK(one));
+    one.released = looks_at_locks, locks_then = 99;
+    SAFEARRAYBOUND none = {0, 0}, some = {2, 0};
+    result("redim", SafeArrayRedim(hurt, &none), S_OK);
+    expect("redim-unlocked", locks_then == 0);
+    SafeArrayRedim(hurt, &some);
+    SafeArrayPutElement(hurt, &at_zero, UNK(one));
+    one.released = crashes;
+    caught("a crash in Release", destroys);
+    expect("no-lock-stays", hurt->cLocks == 0);
+    result("destroy-then", SafeArrayDestroy(hurt), S_OK);
+}
+/// The description of the program's records may go while one is put: the array
+/// holds it.
+static void record_elements(void) {
+    Rec r = {5, 5};
+    SAFEARRAY *a = of_type(VT_RECORD, 2);
+    called("create", "info+");
+    result("put", SafeArrayPutElement(a, &at_zero, &r), S_OK);
+    called("put-calls", "info+ copy info-");
+    result("get", SafeArrayGetElement(a, &at_zero, &r), S_OK);
+    called("get-calls", "info+ copy-over info-");
+    result("destroy", SafeArrayDestroy(a), S_OK);
+    called("destroy-calls", "clear clear info-");
+}
+static void lock_limit(void) {
+    SAFEARRAY *a = of_type(VT_I4, 1);
+    static const ULONG most[] = {0xFFFF, 0xFFFFFFFF};
+    void *p = NULL;
+    for (size_t i = 0; i < COUNT(most); i++) {
+        a->cLocks = most[i];
+        result("lock", SafeArrayLock(a), E_UNEXPECTED);
+        result("access", SafeArrayAccessData(a, &p), E_UNEXPECTED);
+        expect("as-many", a->cLocks == most[i]);
+    }
+    a->cLocks = 0xFFFE;
+    result("the-last", SafeArrayLock(a), S_OK);
+    a->cLocks = 0;
+    result("unlock-none", SafeArrayUnlock(a), E_UNEXPECTED);
+}
+static SAFEARRAY *no_data;
+static void copies_no_data(void) {
+    SAFEARRAY *c = NULL;
+    observe("copy-without-data", (unsigned long)SafeArrayCopy(no_data, &c));
+}
+static void without_data(void) {
+    LONG n = 77;
+    void *p = nowhere;
+    SafeArrayAllocDescriptorEx(VT_I4, 1, &no_data);
+    no_data->rgsabound[0] = (SAFEARRAYBOUND){3, 0}, no_data->cbElements = 4;
+    result("address", SafeArrayPtrOfIndex(no_data, &at_zero, &p), E_INVALIDARG);
+    expect("address-not-written", p == nowhere);
+    result("get", SafeArrayGetElement(no_data, &at_zero, &n), E_INVALIDARG);
+    expect("get-not-written", n == 77);
+    n = 5;
+    observe("put", (unsigned long)SafeArrayPutElement(no_data, &at_zero, &n));
+    result("access", SafeArrayAccessData(no_data, &p), S_OK);
+    expect("access-null", !p && no_data->cLocks == 1);
+}
+static SAFEARRAY *shared;
+static void locks_many(int r UNUSED) {
+    for (int i = 0; i < 20000; i++) SafeArrayLock(shared), SafeArrayUnlock(shared);
+}
+static int locks_lost;
+static void counts_locks(int r UNUSED) { locks_lost += shared->cLocks != 100, shared->cLocks = 100; }
+/// Windows loses some (native run D12).
+static void lock_race(void) {
+    shared = of_type(VT_I4, 1), shared->cLocks = 100;
+    together(20, locks_many, locks_many, NULL, counts_locks);
+    ours("no-lock-lost", !locks_lost);
+}
+
+// ------------------------------------------------------------ out-parameters
+
+static volatile LONGLONG number;
+static volatile LONG writing;
+static int halves;
+static void writes_numbers(int r UNUSED) {
+    writing = 1;
+    for (int i = 0; i < 200000; i++) VarI8FromR8(i & 1 ? -1.0 : 0.0, (LONGLONG *)&number);
+    writing = 0;
+}
+static void reads_numbers(int r UNUSED) {
+    while (!writing) YieldProcessor();
+    while (writing) {
+        const LONGLONG n = InterlockedCompareExchange64(&number, 7, 7);
+        halves += n != 0 && n != -1;
+    }
+}
+/// A number is written whole: another thread that reads it sees no half of one.
+static void number_whole(void) {
+    together(3, writes_numbers, reads_numbers, NULL, NULL);
+#ifdef _WIN64
+    expect("never-half", !halves);
+#else
+    observe("half-a-number", halves != 0);
+#endif
+}
+
+/// The bytes that the process' heap has given out.
+static SIZE_T heap_used(void) {
+    PROCESS_HEAP_ENTRY e = {.lpData = NULL};
+    SIZE_T n = 0;
+    HeapLock(GetProcessHeap());
+    while (HeapWalk(GetProcessHeap(), &e))
+        if (e.wFlags & PROCESS_HEAP_ENTRY_BUSY) n += e.cbData;
+    HeapUnlock(GetProcessHeap());
+    return n;
+}
+static BSTR *read_only;
+static VARIANT text_value;
+static BSTR long_text(void) {
+    BSTR b = SysAllocStringLen(NULL, 100000);
+    for (int i = 0; i < 100000; i++) b[i] = L'x';
+    return b;
+}
+static BSTR long_one;
+static void joins_nowhere(void) { VarBstrCat(long_one, long_one, nowhere); }
+static void joins_read_only(void) { VarBstrCat(long_one, long_one, read_only); }
+static void changes_nowhere(void) { VariantChangeType(nowhere, &text_value, 0, VT_BSTR); }
+static void reallocs(void) { SysReAllocString(read_only, L"new"); }
+static void reallocs_len(void) { SysReAllocStringLen(read_only, L"new", 3); }
+static void leaks(const char *what, void (*f)(void)) {
+    caught(what, f);
+    const SIZE_T before = heap_used();
+    for (int i = 0; i < 5; i++) caught(what, f);
+    ours("nothing-lost", heap_used() < before + 200000);
+}
+/// A text that has no place to go is not lost, and what was there stays good.
+static void bad_places(void) {
+    DWORD old = 0;
+    read_only = VirtualAlloc(NULL, 4096, MEM_COMMIT, PAGE_READWRITE);
+    *read_only = SysAllocString(L"old"), long_one = long_text(), text_value = var(VT_BSTR, long_one);
+    VirtualProtect(read_only, 4096, PAGE_READONLY, &old);
+    leaks("joined to nowhere", joins_nowhere);
+    leaks("joined to a page that is read only", joins_read_only);
+    leaks("changed to nowhere", changes_nowhere);
+    void (*f[])(void) = {reallocs, reallocs_len};
+    for (int i = 0; i < 2; i++) {
+        caught("another text in a page that is read only", f[i]);
+        // Freed, it would be somebody else's by now.
+        BSTR next = SysAllocString(L"NEW");
+        ours("old-text-good", next != *read_only && !wcscmp(*read_only, L"old"));
+    }
+}
+
+static const Part parts[] = {
+    {"clear-again", clear_again, 0},
+    {"clear-crash", clear_crash, 0},
+    {"records", records, 0},
+    {"refused", refused, 0},
+    {"copy-nowhere", copy_nowhere, 0},
+    {"null-texts", null_texts, 0},
+    {"odd-texts", odd_texts, 0},
+    {"destroy-unlocked", destroy_unlocked, 0},
+    {"record-elements", record_elements, 0},
+    {"lock-limit", lock_limit, 0},
+    {"without-data", without_data, 0},
+    {"copy-without-data", copies_no_data, 1},
+    {"lock-race", lock_race, 0},
+    {"number-whole", number_whole, 0},
+    {"bad-places", bad_places, 0},
+};
+int main(int argc, char **argv) {
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    return run_parts(parts, COUNT(parts), argc, argv);
+}
