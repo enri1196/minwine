@@ -38,10 +38,10 @@ const PROFILE_LIST: &str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Pro
 /// The units of a key name [`Sid::of_user`] asks for.
 const KEY_NAME_UNITS: usize = 510;
 
-/// The current-process, current-thread and current-thread-effective token
-/// pseudo-handles.
-const PSEUDO_TOKENS: [Handle; 3] =
-    [Handle::from_wide(-4i64 as u64), Handle::from_wide(-5i64 as u64), Handle::from_wide(-6i64 as u64)];
+/// The pseudo-handles of the current process' token and of the one that the
+/// current thread acts with. The thread's own (-5) is none while it does not
+/// impersonate (observed, D1442).
+const PSEUDO_TOKENS: [Handle; 2] = [Handle::from_wide(-4i64 as u64), Handle::from_wide(-6i64 as u64)];
 
 /// Room for a token's `TOKEN_MANDATORY_LABEL` and its SID.
 type IntegrityLevel = [u64; 4];
@@ -144,8 +144,8 @@ impl Directory {
 }
 
 /// The token argument (D737): a pseudo-handle of the current token, or a token
-/// handle with TOKEN_QUERY, which answers for its integrity level; NULL is
-/// ERROR_INVALID_HANDLE (inferred).
+/// handle with TOKEN_QUERY, which answers for its integrity level; anything else
+/// is ERROR_INVALID_HANDLE (observed, D1442).
 fn check_token(token: Handle) -> Result<(), u32> {
     if token.is_null() {
         return Err(ERROR_INVALID_HANDLE);
@@ -158,24 +158,24 @@ fn check_token(token: Handle) -> Result<(), u32> {
     let level = GuestPtr::of(&mut level);
     match k::NtQueryInformationToken(token, TOKEN_INTEGRITY_LEVEL, level, room, GuestPtr::of(&mut len)) {
         NtStatus::SUCCESS | NtStatus::BUFFER_TOO_SMALL => Ok(()),
-        status => Err(k::RtlNtStatusToDosError(status)),
+        _ => Err(ERROR_INVALID_HANDLE),
     }
 }
 
 /// `BOOL GetUserProfileDirectoryW(HANDLE hToken, LPWSTR lpProfileDir,
 /// LPDWORD lpcchSize)` (D737). A NULL `lpcchSize` is
-/// ERROR_INVALID_PARAMETER (inferred).
+/// ERROR_INVALID_PARAMETER, after the token (observed, D1442).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetUserProfileDirectoryW(token: Handle, buffer: GuestPtr<u16>, size: GuestPtr<u32>) -> u32 {
     let fail = |e: u32| {
         ptr::set_last_error(e);
         0
     };
-    if size.is_null() {
-        return fail(ERROR_INVALID_PARAMETER);
-    }
     if let Err(e) = check_token(token) {
         return fail(e);
+    }
+    if size.is_null() {
+        return fail(ERROR_INVALID_PARAMETER);
     }
     let path = match Directory::of_user() {
         Ok(path) => path,

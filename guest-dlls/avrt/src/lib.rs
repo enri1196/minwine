@@ -8,20 +8,29 @@
 //! native run 48516471360; minwine's registry seeds the same keys, D778);
 //! another name is `ERROR_INVALID_TASK_NAME` (Learn).
 //!
-//! An association is its thread's (D1440): only that thread ends it, and it
-//! ends with the thread.
+//! What an association is to its thread was observed (native run L1, D1442). A
+//! thread has one at most. It is not the thread's own: any thread sets its
+//! priority and ends it, once, also after the thread has ended.
 
 #![no_std]
 #![allow(non_snake_case)]
 
+extern crate alloc;
+
+mod imports;
+
+use alloc::vec::Vec;
+
 use guest_common::ptr::{self, GuestPtr, Pod};
-use guest_common::sync::SpinLock;
 use nt_types::Ptr;
+
+use imports::{ProcessHeap, RwLock};
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 guest_common::dll_entry!(dll_main);
+guest_common::explicit_allocators_only!();
 
 // Export each function at its `exports.def` ordinal: rustc would export a
 // `#[no_mangle]` function at an ordinal of its own choosing, so each export
@@ -35,9 +44,19 @@ guest_common::own_entry! {
 }
 
 guest_common::handle_types! {
-    /// The handle of a thread's association with a task: the address of its
-    /// slot's marker.
+    /// The handle of a thread's association with a task: a number that no other
+    /// has.
     HAvrt;
+}
+
+impl HAvrt {
+    /// `INVALID_HANDLE_VALUE`, whose end succeeds and ends nothing (observed).
+    const INVALID: HAvrt = HAvrt::from_wide(u64::MAX);
+
+    /// The `n`th, from 1.
+    fn number(n: u32) -> HAvrt {
+        HAvrt::from_wide(u64::from(n) * 4)
+    }
 }
 
 /// Why a function fails (`winerror.h`).
@@ -49,6 +68,7 @@ enum Error {
     InvalidParameter = 87,
     InvalidTaskName = 1550,
     InvalidTaskIndex = 1551,
+    ThreadAlreadyInTask = 1552,
 }
 
 /// `AVRT_PRIORITY_VERYLOW` (-2) to `AVRT_PRIORITY_CRITICAL` (2).
@@ -66,86 +86,70 @@ const TASKS: [&[u8]; 8] = [
     b"Window Manager",
 ];
 
-/// A task: its place in [`TASKS`].
-#[derive(Clone, Copy)]
-struct Task(usize);
-
-impl Task {
-    /// The task that the NUL-terminated `name` names.
-    fn named<T: Pod + Into<u32>>(name: GuestPtr<T>) -> Option<Task> {
-        if name.is_null() {
-            return None;
-        }
-        let at = |i: usize| -> u32 { name.add(i).read().into() };
-        let is = |task: &[u8]| {
-            task.iter().enumerate().all(|(i, b)| u8::try_from(at(i)).is_ok_and(|c| c.eq_ignore_ascii_case(b)))
-                && at(task.len()) == 0
-        };
-        TASKS.iter().position(|task| is(task)).map(Task)
-    }
-
-    /// Its `TaskIndex`; 0 is the program's "none yet".
-    fn index(self) -> u32 {
-        self.0 as u32 + 1
-    }
+/// Whether the NUL-terminated `name` names a task.
+fn is_task<T: Pod + Into<u32>>(name: GuestPtr<T>) -> bool {
+    let at = |i: usize| -> u32 { name.add(i).read().into() };
+    let is = |task: &[u8]| {
+        task.iter().enumerate().all(|(i, b)| u8::try_from(at(i)).is_ok_and(|c| c.eq_ignore_ascii_case(b)))
+            && at(task.len()) == 0
+    };
+    TASKS.iter().any(|task| is(task))
 }
 
-const SLOTS: usize = 256;
+/// A `TaskIndex`: what threads that work on one thing share.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct TaskIndex(u32);
 
-/// What the handles point to.
-static MARKERS: [u64; SLOTS] = [0; SLOTS];
+impl TaskIndex {
+    /// A program asks for a new one with 0 (Learn), or with this (observed).
+    fn is_new(self) -> bool {
+        matches!(self.0, 0 | u32::MAX)
+    }
+}
 
 /// A thread's association with a task.
-#[derive(Clone, Copy)]
 struct Association {
-    /// The thread that made it, and the only one that ends it.
-    thread: u32,
+    handle: HAvrt,
+    /// `None` once the thread has ended: a new one may have its number.
+    thread: Option<u32>,
+    index: TaskIndex,
 }
 
-/// What the service knows about this process.
+/// What the service knows about this process. An association that nobody ends
+/// stays, as its handle does on Windows.
 struct Service {
-    live: [Option<Association>; SLOTS],
-    /// The tasks whose index a program was given.
-    given: [bool; TASKS.len()],
+    live: Vec<Association, ProcessHeap>,
+    /// The number of the last handle, and the last index.
+    last: u32,
 }
 
-static SERVICE: SpinLock<Service> = SpinLock::new(Service { live: [None; SLOTS], given: [false; TASKS.len()] });
+static SERVICE: RwLock<Option<Service>> = RwLock::new(None);
 
 impl Service {
-    /// The association that `h` names.
-    fn slot(&mut self, h: HAvrt) -> Option<&mut Option<Association>> {
-        let i = MARKERS.iter().position(|m| &raw const *m as u64 == h.wide())?;
-        self.live.get_mut(i).filter(|slot| slot.is_some())
+    fn find(&self, h: HAvrt) -> Option<usize> {
+        self.live.iter().position(|a| a.handle == h)
     }
 
-    /// `TaskIndex` is 0, or an index given before (Learn). That it may be
-    /// another task's is inferred.
-    fn knows(&self, index: u32) -> bool {
-        index == 0 || (0..TASKS.len()).any(|i| self.given[i] && Task(i).index() == index)
+    /// Whether an association has `index`; that it may be with another task is
+    /// inferred.
+    fn has(&self, index: TaskIndex) -> bool {
+        self.live.iter().any(|a| a.index == index)
     }
 
-    fn associate(&mut self, thread: u32, task: Task, index: u32) -> Result<HAvrt, Error> {
-        if !self.knows(index) {
+    /// Associate `thread`, with a new index unless it is one that is in use.
+    fn associate(&mut self, thread: u32, index: TaskIndex) -> Result<(HAvrt, TaskIndex), Error> {
+        if !index.is_new() && !self.has(index) {
             return Err(Error::InvalidTaskIndex);
         }
-        let i = self.live.iter().position(Option::is_none).ok_or(Error::NotEnoughMemory)?;
-        self.live[i] = Some(Association { thread });
-        self.given[task.0] = true;
-        Ok(HAvrt::from_wide(&raw const MARKERS[i] as u64))
-    }
-
-    /// End the association that `h` names, if it is `thread`'s.
-    fn revert(&mut self, thread: u32, h: HAvrt) -> Result<(), Error> {
-        let slot = self.slot(h).filter(|slot| slot.is_some_and(|a| a.thread == thread)).ok_or(Error::InvalidHandle)?;
-        *slot = None;
-        Ok(())
-    }
-
-    /// `thread` ends, and its associations with it.
-    fn forget(&mut self, thread: u32) {
-        for slot in self.live.iter_mut().filter(|slot| slot.is_some_and(|a| a.thread == thread)) {
-            *slot = None;
+        if self.live.iter().any(|a| a.thread == Some(thread)) {
+            return Err(Error::ThreadAlreadyInTask);
         }
+        self.live.try_reserve(1).map_err(|_| Error::NotEnoughMemory)?;
+        self.last += 1;
+        let handle = HAvrt::number(self.last);
+        let index = if index.is_new() { TaskIndex(self.last) } else { index };
+        self.live.push(Association { handle, thread: Some(thread), index });
+        Ok((handle, index))
     }
 }
 
@@ -153,8 +157,11 @@ const DLL_THREAD_DETACH: u32 = 3;
 
 extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 {
     if reason == DLL_THREAD_DETACH {
-        let mut service = SERVICE.lock();
-        service.forget(ptr::thread_id());
+        let me = Some(ptr::thread_id());
+        let mut service = SERVICE.write();
+        if let Some(service) = service.as_mut() {
+            service.live.iter_mut().filter(|a| a.thread == me).for_each(|a| a.thread = None);
+        }
     }
     1
 }
@@ -170,22 +177,25 @@ fn answer(r: Result<(), Error>) -> u32 {
     }
 }
 
-/// Associate the calling thread with the task `name`.
+/// Associate the calling thread with the task `name`. A bad pointer faults, a
+/// NULL too (observed).
 fn set<T: Pod + Into<u32>>(name: GuestPtr<T>, index: GuestPtr<u32>) -> Result<HAvrt, Error> {
-    if index.is_null() {
-        return Err(Error::InvalidParameter);
+    if !is_task(name) {
+        return Err(Error::InvalidTaskName);
     }
-    let task = Task::named(name).ok_or(Error::InvalidTaskName)?;
     // The program's memory is touched only without the lock, and a word that
-    // cannot be written faults here, before there is an association.
+    // cannot be written faults here, before there is an association. (Windows
+    // faults after it: the thread has one then, whose handle nobody knows.)
     index.probe_write();
-    let given = index.read();
+    let given = TaskIndex(index.read());
     let thread = ptr::thread_id();
-    let mut service = SERVICE.lock();
-    let h = service.associate(thread, task, given);
+    let mut service = SERVICE.write();
+    let made = service
+        .get_or_insert_with(|| Service { live: Vec::new_in(ProcessHeap::new()), last: 0 })
+        .associate(thread, given);
     drop(service);
-    let h = h?;
-    index.write(task.index());
+    let (h, new) = made?;
+    index.write(new.0);
     Ok(h)
 }
 
@@ -199,8 +209,9 @@ fn handle(r: Result<HAvrt, Error>) -> HAvrt {
 
 /// `HANDLE AvSetMmThreadCharacteristicsA(LPCSTR TaskName, LPDWORD
 /// TaskIndex)`: an association handle; NULL on failure. `*TaskIndex` is 0 on
-/// the first call, or an index given before: another value is
-/// `ERROR_INVALID_TASK_INDEX` (Learn). It gets the task's index.
+/// the first call, or an index that another association has: another value is
+/// `ERROR_INVALID_TASK_INDEX` (Learn). It gets the task's index. A thread that
+/// has an association already is `ERROR_THREAD_ALREADY_IN_TASK` (observed).
 pub extern "system" fn AvSetMmThreadCharacteristicsA(name: GuestPtr<u8>, index: GuestPtr<u32>) -> HAvrt {
     handle(set(name, index))
 }
@@ -213,10 +224,10 @@ pub extern "system" fn AvSetMmThreadCharacteristicsW(name: GuestPtr<u16>, index:
 
 /// `BOOL AvSetMmThreadPriority(HANDLE AvrtHandle, AVRT_PRIORITY
 /// Priority)`: a priority outside the enumeration is
-/// `ERROR_INVALID_PARAMETER`.
+/// `ERROR_INVALID_PARAMETER` (observed).
 pub extern "system" fn AvSetMmThreadPriority(h: HAvrt, priority: i32) -> u32 {
-    let mut service = SERVICE.lock();
-    let live = service.slot(h).is_some();
+    let service = SERVICE.read();
+    let live = service.as_ref().is_some_and(|s| s.find(h).is_some());
     drop(service);
     answer(match live {
         false => Err(Error::InvalidHandle),
@@ -226,13 +237,18 @@ pub extern "system" fn AvSetMmThreadPriority(h: HAvrt, priority: i32) -> u32 {
 }
 
 /// `BOOL AvRevertMmThreadCharacteristics(HANDLE AvrtHandle)`: the
-/// association ends. The function "must be called from the same thread" that
-/// made it; "otherwise, the function will fail" (Learn), here with
-/// `ERROR_INVALID_HANDLE` (inferred, D1440).
+/// association ends, whichever thread asks. (Learn: the function "must be called
+/// from the same thread"; "otherwise, the function will fail". Windows does not
+/// fail it, L1.)
 pub extern "system" fn AvRevertMmThreadCharacteristics(h: HAvrt) -> u32 {
-    let thread = ptr::thread_id();
-    let mut service = SERVICE.lock();
-    let r = service.revert(thread, h);
+    if h == HAvrt::INVALID {
+        return 1;
+    }
+    let mut service = SERVICE.write();
+    let ended = service.as_mut().and_then(|s| {
+        let i = s.find(h)?;
+        Some(s.live.swap_remove(i))
+    });
     drop(service);
-    answer(r)
+    answer(ended.map(drop).ok_or(Error::InvalidHandle))
 }
