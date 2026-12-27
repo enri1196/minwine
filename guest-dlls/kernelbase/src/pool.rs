@@ -217,16 +217,22 @@ pub extern "system" fn RegisterWaitForSingleObjectEx(h: SPtr, callback: Ptr, ctx
 
 /// `BOOL UnregisterWaitEx(HANDLE WaitHandle, HANDLE CompletionEvent)`: with a
 /// callback running and no blocking asked for, FALSE and `ERROR_IO_PENDING`,
-/// which "does not indicate that the function has failed" (Learn).
+/// which "does not indicate that the function has failed" (Learn). NULL is
+/// `ERROR_INVALID_HANDLE` (native run 51923981536 has it of `UnregisterWait`,
+/// which this is with no event).
 #[unsafe(no_mangle)]
 pub extern "system" fn UnregisterWaitEx(r: SPtr, event: SPtr) -> u32 {
-    delete_result(imports::RtlDeregisterWaitEx(nt_types::wide_s(r), nt_types::wide_s(event)))
+    let r = nt_types::wide_s(r);
+    if r == 0 {
+        return base::fail(err::INVALID_HANDLE);
+    }
+    delete_result(imports::RtlDeregisterWaitEx(r, nt_types::wide_s(event)))
 }
 
 /// `BOOL UnregisterWait(HANDLE WaitHandle)`
 #[unsafe(no_mangle)]
 pub extern "system" fn UnregisterWait(r: SPtr) -> u32 {
-    delete_result(imports::RtlDeregisterWait(nt_types::wide_s(r)))
+    UnregisterWaitEx(r, 0)
 }
 
 // ------------------------------------------------------------ timer queues (M9 Task 08 follow-up, D346)

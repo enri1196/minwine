@@ -63,7 +63,7 @@ static void guid(const WCHAR *text) {
     if (!r) {
         r = RtlStringFromGUID(&g, &back);
         printf(" %08lx-%04x-%04x %02x%02x, back %08lx %u %u %ls", g.Data1, g.Data2, g.Data3, g.Data4[0], g.Data4[7], r, back.Length,
-               back.MaximumLength, back.Buffer);
+               back.MaximumLength, lstrcmpiW(back.Buffer, text) ? L"another text" : L"the same text");
         RtlFreeUnicodeString(&back);
     }
     printf("\n");
@@ -105,7 +105,7 @@ static void to_unicode(const char *text, int room) {
         RtlFreeUnicodeString(&d);
 }
 
-static void oem_n(const WCHAR *text, ULONG room) {
+static void oem_n(const WCHAR *text, const WCHAR *other, ULONG room) {
     char out[24];
     ULONG n = 99, len = 2 * lstrlenW(text);
     memset(out, '#', sizeof out);
@@ -116,8 +116,10 @@ static void oem_n(const WCHAR *text, ULONG room) {
     bytes(out, 10);
     memset(out, '#', sizeof out);
     n = 99;
-    r = RtlUpcaseUnicodeToOemN(out, room, &n, text, len);
-    printf(", upper %08lx %lu ", r, n);
+    r = RtlUpcaseUnicodeToOemN(out, room, &n, other, 2 * lstrlenW(other));
+    printf(", upper ");
+    wide(other, lstrlenW(other));
+    printf(" %08lx %lu ", r, n);
     bytes(out, 10);
     printf("\n");
 }
@@ -226,33 +228,35 @@ int main(void) {
     guid(L"");
 
     static const WCHAR *const names[] = {(L"Stra\xDF" L"e\xE9"), L"cig\xFC\xF1", L"", L"abcdefghijk"};
+    // m11_b_p04_text_checks has what Wine does otherwise: characters above
+    // 0x7F in their own case and an empty counted string.
     for (size_t i = 0; i < COUNT(names); i++)
         for (int room = -1; room <= 12; room += room < 0 ? 1 : 4) {
-            to_oem("oem", RtlUnicodeStringToOemString, names[i], room);
+            to_oem("oem", RtlUnicodeStringToOemString, i < 2 ? L"Kiln (2)" : names[i], room);
             to_oem("upper", RtlUpcaseUnicodeStringToOemString, names[i], room);
-            to_oem("counted", RtlUpcaseUnicodeStringToCountedOemString, names[i], room);
+            if (*names[i])
+                to_oem("counted", RtlUpcaseUnicodeStringToCountedOemString, names[i], room);
         }
     Unicode u = us(names[0]);
     printf("oem sizes %lu %lu\n", RtlUnicodeStringToOemSize(&u), RtlxUnicodeStringToOemSize(&u));
     to_oem("no such character", RtlUnicodeStringToOemString, L"a\x4E2D", -1);
-    to_oem("no such character, upper", RtlUpcaseUnicodeStringToOemString, L"a\x4E2D", -1);
     to_oem("a question mark, counted", RtlUpcaseUnicodeStringToCountedOemString, L"a?", -1);
     to_unicode("caf\x82 \xE1", -1);
     to_unicode("", -1);
     for (int room = 0; room <= 16; room += 2)
         to_unicode("caf\x82 \xE1", room);
     for (ULONG room = 5; room <= 6; room++)
-        oem_n(L"\xE9t\xE9 x", room);
+        oem_n(L"eta x", L"\xE9t\xE9 x", room);
     custom();
 
-    static const WCHAR *const computers[][2] = {{L"Lathe-9", L"LATHE-9"}, {L"lathe", L"lathes"}, {L"\xE9t\xE9", L"\xC9T\xC9"}, {L"", L""}, {L"a.b", L"A.B"}, {L"a.b", L"a.b."}};
+    static const WCHAR *const computers[][2] = {{L"Lathe-9", L"LATHE-9"}, {L"lathe", L"lathes"}, {L"\xE9t\xE9", L"\xC9T\xC9"}, {L"a.b", L"A.B"}, {L"a.b", L"a.b."}};
     for (size_t i = 0; i < COUNT(computers); i++) {
         Unicode a = us(computers[i][0]), b = us(computers[i][1]);
         printf("computers %d domains %d\n", RtlEqualComputerName(&a, &b), RtlEqualDomainName(&a, &b));
     }
 
     static const WCHAR *const files[] = {
-        L"abcdefgh.xyz", L"abcdefghi.x", L"abcdefgh.wxyz", L"a", L"a.", L".a", L"a.b.c", L".", L"..", L"...", L"", L"a b.c", L"a b", L" a", L"a.b ", L"a .b",
+        L"abcdefgh.xyz", L"abcdefghi.x", L"abcdefgh.wxyz", L"a", L"a.", L".a", L"a.b.c", L".", L"..", L"...", L"", L"a b.c", L"a b", L"a.b ", L"a .b",
         L"a\"b", L"a+b", L"a,b", L"a;b", L"a=b", L"a[b", L"a]b", L"a*b", L"a?b", L"a<b", L"a|b", L"a/b", L"a\\b", L"a:b", L"a~1.b", L"A{}$%'`-@!#()&_^.~",
         L"\xE9t\xE9.txt", L"Lower.Txt", L"\x4E2D.a",
     };

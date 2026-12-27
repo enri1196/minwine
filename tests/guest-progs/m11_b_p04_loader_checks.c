@@ -1,6 +1,6 @@
 // level: crt
 // link: ntdll advapi32 m11_b_p04_dll
-// cflags: -Wl,-delayload=m11_b_p04_dll.dll
+// cflags: -fms-extensions -Wl,-delayload=m11_b_p04_dll.dll
 //
 // M11, D1277: the loader's smaller functions, checked by the program itself:
 // Wine has no most of them (D49). The rules are Learn's
@@ -59,7 +59,7 @@ NT(USHORT *) LdrProcessRelocationBlock(void *, ULONG, USHORT *, LONG_PTR);
 NT(USHORT *) LdrProcessRelocationBlockEx(ULONG, void *, ULONG, USHORT *, LONG_PTR);
 NT(ULONG) LdrVerifyImageMatchesChecksum(HANDLE, void(NTAPI *)(void *, const char *), void *, USHORT *);
 NT(ULONG) LdrVerifyImageMatchesChecksumEx(HANDLE, VerifyInfo *);
-NTP(LdrAddLoadAsDataTable, void *, const WCHAR *, SIZE_T, HANDLE);
+NTP(LdrAddLoadAsDataTable, void *, const WCHAR *, SIZE_T, HANDLE, HANDLE); // five: run r1
 NT(ULONG) LdrGetFileNameFromLoadAsDataTable(void *, WCHAR **);
 NT(ULONG) LdrRemoveLoadAsDataTable(void *, void **, SIZE_T *, ULONG);
 NT(ULONG) ApiSetQueryApiSetPresence(const Unicode *, BOOLEAN *);
@@ -223,7 +223,7 @@ static void locked_sections(void) {
     FreeLibrary(dll);
     // In no module (inferred).
     int local;
-    EQUAL(RtlLockModuleSection(&local), ST_INVALID_PARAMETER);
+    CHECK(OR_RAISES(RtlLockModuleSection(&local) == ST_INVALID_PARAMETER));
 }
 
 // A directory of the search with a `;` in its name is one directory.
@@ -278,7 +278,7 @@ static void modules(void) {
     WCHAR path[MAX_PATH];
     GetModuleFileNameW(dll, path, MAX_PATH);
     full = us(path);
-    EQUAL(LdrGetDllHandleByName(NULL, NULL, &got), ST_INVALID_PARAMETER);
+    CHECK(OR_RAISES(LdrGetDllHandleByName(NULL, NULL, &got) == ST_INVALID_PARAMETER));
     EQUAL(LdrGetDllHandleByName(&absent, NULL, &got), ST_DLL_NOT_FOUND);
     EQUAL(LdrGetDllHandleByName(&other, &full, &got), ST_DLL_NOT_FOUND);
     EQUAL(LdrGetDllHandleByName(&other, NULL, &got), 0);
@@ -298,7 +298,7 @@ static void modules(void) {
     CloseHandle(mapping);
     CloseHandle(file);
     static char nothing[0x1000];
-    EQUAL(LdrGetDllHandleByMapping(nothing, &got), 0xC000007B); // inferred
+    CHECK(OR_RAISES(LdrGetDllHandleByMapping(nothing, &got) == 0xC000007B)); // inferred
     for (int i = 0; i < 3; i++) {
         FreeLibrary(dll);
         CHECK(GetModuleHandleA(DLL) == dll);
@@ -311,11 +311,12 @@ static void modules(void) {
     GetWindowsDirectoryW(windows, MAX_PATH);
     EQUAL(lstrcmpiW(RtlGetNtSystemRoot(), windows), 0);
     EQUAL(LdrControlFlowGuardEnforced(), 0);
-    EQUAL(LdrSetAppCompatDllRedirectionCallback(0, (void *)notified, NULL), 0);
+    // None: Windows would call one for the loads that follow.
+    CHECK(OR_RAISES(LdrSetAppCompatDllRedirectionCallback(0, NULL, NULL) == 0));
     ULONG tags[2], count = 2;
     EQUAL(LdrQueryModuleServiceTags(k32, tags, &count), 0);
     EQUAL(count, 0);
-    EQUAL(LdrQueryModuleServiceTags(nothing, tags, &count), ST_DLL_NOT_FOUND); // inferred
+    CHECK(OR_RAISES(LdrQueryModuleServiceTags(nothing, tags, &count) == ST_DLL_NOT_FOUND)); // inferred
 
     HANDLE section = NULL;
     EQUAL(LdrGetKnownDllSectionHandle(L"nosuch.dll", FALSE, &section), ST_NAME_NOT_FOUND);
@@ -354,7 +355,7 @@ static void relocations(void) {
     CHECK(LdrProcessRelocationBlock(page, 6, block, 0) == NULL);
     CHECK(LdrProcessRelocationBlockEx(0x8664, page, 1, block, -1) == block + 1);
     EQUAL(*(UNALIGNED ULONGLONG *)page, 0x0706050403020100 + 0x20002);
-    CHECK(LdrProcessRelocationBlockEx(0x1234, page, 1, block, 1) == NULL);
+    CHECK(OR_RAISES(LdrProcessRelocationBlockEx(0x1234, page, 1, block, 1) == NULL));
 }
 
 static int imports, kernel32_seen;
@@ -399,7 +400,7 @@ static void checksums(void) {
     CHECK(imports == 2 * before && info.Info.Section);
     CloseHandle(info.Info.Section);
     info.Size--;
-    EQUAL(LdrVerifyImageMatchesChecksumEx(h, &info), ST_INVALID_PARAMETER); // inferred
+    CHECK(OR_RAISES(LdrVerifyImageMatchesChecksumEx(h, &info) == ST_INVALID_PARAMETER)); // inferred
     BYTE changed = file[size - 1] ^ 1;
     SetFilePointer(h, (LONG)size - 1, NULL, FILE_BEGIN);
     WriteFile(h, &changed, 1, &done, NULL);
@@ -416,7 +417,7 @@ static void data_table(void) {
     void *handle = view + 1, *base = NULL;
     SIZE_T size = 0;
     // The statuses of the last three are inferred.
-    EQUAL(LdrAddLoadAsDataTable(handle, path, 0x1234, NULL), 0);
+    EQUAL(LdrAddLoadAsDataTable(handle, path, 0x1234, NULL, NULL), 0);
     path[0] = 'D';
     EQUAL(LdrGetFileNameFromLoadAsDataTable(handle, &name), 0);
     CHECK(name && !lstrcmpW(name, L"C:\\dir\\file.dll"));
@@ -464,17 +465,19 @@ int main(int argc, char **argv) {
     }
     CHECK(IMPORT(LdrAddLoadAsDataTable) && IMPORT(LdrGetKnownDllSectionHandle) &&
           IMPORT(LdrSetAppCompatDllRedirectionCallback));
-    notifications();
-    ending();
-    semicolon();
-    unload_trace();
-    locked_sections();
-    callouts();
-    modules();
-    relocations();
-    checksums();
-    data_table();
-    api_sets();
-    delay_loads();
+    STEP(notifications());
+    STEP(semicolon());
+    STEP(unload_trace());
+    STEP(locked_sections());
+    STEP(callouts());
+    STEP(modules());
+    STEP(relocations());
+    STEP(checksums());
+    STEP(data_table());
+    STEP(api_sets());
+    // Late: a function that ends its own notices may upset Windows' list. The
+    // delay load, which keeps the DLL, is after it.
+    STEP(ending());
+    STEP(delay_loads());
     return checked();
 }

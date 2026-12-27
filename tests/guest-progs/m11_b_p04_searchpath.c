@@ -5,7 +5,9 @@
 // RtlGetExePath, LdrGetDllPath), a search along one (RtlDosSearchPath_U), and
 // the directories of LdrAddDllDirectory. The application's and the Windows
 // directory are printed as APP and WIN; a trailing \ of a directory is not
-// (Wine has one after System32 for LOAD_LIBRARY_SEARCH_SYSTEM32).
+// (Wine has one after System32 for LOAD_LIBRARY_SEARCH_SYSTEM32). Flags that
+// name no directory are left out: 2 and 10, and 400 without an added
+// directory, have a path on Windows that is no text (run 51923981536, D1330).
 
 #include "m11_b_p04.h"
 
@@ -48,10 +50,12 @@ static void show(const char *what, ULONG status, WCHAR *path) {
     RtlReleasePath(path);
 }
 
-static void dll_paths(const char *when) {
-    static const ULONG flags[] = {0, 2, 8, 0x10, 0x100, 0x200, 0x400, 0x800, 0x1000, 0x900, 0x1100};
+static void dll_paths(const char *when, BOOL added) {
+    static const ULONG flags[] = {0, 8, 0x100, 0x200, 0x400, 0x800, 0x1000, 0x900, 0x1100};
     printf("-- %s\n", when);
     for (size_t i = 0; i < COUNT(flags); i++) {
+        if (flags[i] == 0x400 && !added)
+            continue;
         WCHAR *path = NULL, *rest = (WCHAR *)1;
         char what[32];
         ULONG s = LdrGetDllPath(L"C:\\dir\\x.dll", flags[i], &path, &rest);
@@ -93,7 +97,7 @@ int main(void) {
     show("exe, a directory", s, path);
     SetEnvironmentVariableA("PATH", "C:\\one");
 
-    dll_paths("as it starts");
+    dll_paths("as it starts", FALSE);
     s = LdrGetDllPath(L"x.dll", 0x100, &path, &(WCHAR *){0});
     show("a bare name, 100", s, path);
     s = LdrGetDllPath(L"x.dll", 8, &path, &(WCHAR *){0});
@@ -106,16 +110,16 @@ int main(void) {
     Unicode dir = us(place), relative = us(L"relative");
     printf("add: %lx\n", LdrAddDllDirectory(&dir, &cookie));
     printf("add a relative one: %lx\n", LdrAddDllDirectory(&relative, &cookie));
-    dll_paths("with a directory added");
+    dll_paths("with a directory added", TRUE);
     SetDllDirectoryA("C:\\dlls");
-    dll_paths("and a DLL directory");
+    dll_paths("and a DLL directory", TRUE);
     printf("remove: %lx\n", LdrRemoveDllDirectory(cookie));
     SetDllDirectoryA(NULL);
-    dll_paths("without one again");
+    dll_paths("without one again", FALSE);
     printf("default 0: %lx\n", LdrSetDefaultDllDirectories(0));
     printf("default 100: %lx\n", LdrSetDefaultDllDirectories(0x100));
     printf("default a00: %lx\n", LdrSetDefaultDllDirectories(0xA00));
-    dll_paths("with default directories");
+    dll_paths("with default directories", FALSE);
 
     static const ULONG modes[] = {0, 2, 0x8000, 0x10000, 1};
     for (size_t i = 0; i < COUNT(modes); i++)

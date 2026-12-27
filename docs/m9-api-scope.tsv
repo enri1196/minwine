@@ -369,8 +369,8 @@ advapi32.dll	GetSidSubAuthorityCount	later	later	implemented	POST	post-M9	notepa
 advapi32.dll	GetStringConditionFromBinary	later	M11	partial	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
 advapi32.dll	GetThreadWaitChain	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 advapi32.dll	GetTokenInformation	later	later	partial	POST	post-M9	notepadpp-handover-m10-post-m9	m10-notepadpp-handover
-advapi32.dll	GetTraceEnableFlags	later	M11	stub	POST	post-M9	broad-api-p09-m11-post-m9	m11-breadth-p09-advapi32
-advapi32.dll	GetTraceEnableLevel	later	M11	stub	POST	post-M9	broad-api-p09-m11-post-m9	m11-breadth-p09-advapi32
+advapi32.dll	GetTraceEnableFlags	later	M11	tested	POST	post-M9	broad-api-p09-m11-post-m9	m11-breadth-p09-advapi32
+advapi32.dll	GetTraceEnableLevel	later	M11	tested	POST	post-M9	broad-api-p09-m11-post-m9	m11-breadth-p09-advapi32
 advapi32.dll	GetTraceLoggerHandle	later	M11	tested	POST	post-M9	broad-api-p09-m11-post-m9	m11-breadth-p09-advapi32
 advapi32.dll	GetTrusteeFormA	later	M11	tested	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
 advapi32.dll	GetTrusteeFormW	later	M11	tested	POST	post-M9	broad-api-p08-m11-post-m9	m11-breadth-p08-advapi32
@@ -15349,8 +15349,8 @@ ntdll.dll	EtwEventWriteString	core	M11	tested	POST	post-M9	broad-api-p04-m11-pos
 ntdll.dll	EtwEventWriteTransfer	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	EtwFlushTraceA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	EtwFlushTraceW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	EtwGetTraceEnableFlags	core	M11	stub	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
-ntdll.dll	EtwGetTraceEnableLevel	core	M11	stub	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
+ntdll.dll	EtwGetTraceEnableFlags	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
+ntdll.dll	EtwGetTraceEnableLevel	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	EtwGetTraceLoggerHandle	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	EtwLogTraceEvent	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	EtwNotificationRegister	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16052,7 +16052,7 @@ ntdll.dll	RtlAnsiCharToUnicodeChar	core	M3	tested	POST	post-M9	tier-default-post
 ntdll.dll	RtlAnsiStringToUnicodeSize	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlAnsiStringToUnicodeString	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlAppendAsciizToString	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlAppendPathElement	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
+ntdll.dll	RtlAppendPathElement	core	M11	partial	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	RtlAppendStringToString	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlAppendUnicodeStringToString	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlAppendUnicodeToString	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16148,8 +16148,8 @@ ntdll.dll	RtlCopySid	core	M11	tested	POST	post-M9	broad-api-p02-m11-post-m9	m11-
 ntdll.dll	RtlCopySidAndAttributesArray	core	M11	tested	POST	post-M9	broad-api-p02-m11-post-m9	m11-breadth-p02-ntdll
 ntdll.dll	RtlCopyString	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlCopyUnicodeString	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlCrc32	core	M11	missing	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
-ntdll.dll	RtlCrc64	core	M11	missing	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
+ntdll.dll	RtlCrc32	core	M11	tested	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
+ntdll.dll	RtlCrc64	core	M11	tested	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
 ntdll.dll	RtlCreateAcl	core	M11	tested	POST	post-M9	broad-api-p02-m11-post-m9	m11-breadth-p02-ntdll
 ntdll.dll	RtlCreateActivationContext	core	M9	partial	T20	M9	manifests-actctx	actctx
 ntdll.dll	RtlCreateAndSetSD	core	M11	tested	POST	post-M9	broad-api-p02-m11-post-m9	m11-breadth-p02-ntdll
@@ -16189,7 +16189,7 @@ ntdll.dll	RtlCreateUserThread	core	M6	tested	POST	post-M9	tier-default-post-m9	p
 ntdll.dll	RtlCreateVirtualAccountSid	core	M11	tested	POST	post-M9	broad-api-p02-m11-post-m9	m11-breadth-p02-ntdll
 ntdll.dll	RtlCultureNameToLCID	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	RtlCustomCPToUnicodeN	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
-ntdll.dll	RtlCutoverTimeToSystemTime	core	M11	partial	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
+ntdll.dll	RtlCutoverTimeToSystemTime	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	RtlDeCommitDebugInfo	core	M11	missing	POST	post-M9	broad-api-p18-m11-post-m9	m11-breadth-p18-ntdll
 ntdll.dll	RtlDeNormalizeProcessParams	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlDeactivateActivationContext	core	M9	partial	T20	M9	manifests-actctx	actctx
@@ -16211,7 +16211,7 @@ ntdll.dll	RtlDeleteBoundaryDescriptor	core	M11	tested	POST	post-M9	broad-api-p02
 ntdll.dll	RtlDeleteCriticalSection	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlDeleteElementGenericTable	core	M11	tested	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
 ntdll.dll	RtlDeleteElementGenericTableAvl	core	M11	tested	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
-ntdll.dll	RtlDeleteElementGenericTableAvlEx	core	M11	missing	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
+ntdll.dll	RtlDeleteElementGenericTableAvlEx	core	M11	tested	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
 ntdll.dll	RtlDeleteFunctionTable	core	M7	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlDeleteGrowableFunctionTable	core	M7	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlDeleteHashTable	core	M11	tested	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
@@ -16256,7 +16256,7 @@ ntdll.dll	RtlDosSearchPath_Ustr	core	M11	partial	POST	post-M9	broad-api-p04-m11-
 ntdll.dll	RtlDowncaseUnicodeChar	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlDowncaseUnicodeString	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlDrainNonVolatileFlush	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlDumpResource	core	M11	tested	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
+ntdll.dll	RtlDumpResource	core	M11	partial	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
 ntdll.dll	RtlDuplicateUnicodeString	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlEmptyAtomTable	core	M11	tested	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
 ntdll.dll	RtlEnableEarlyCriticalSectionEventCreation	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
@@ -16289,8 +16289,8 @@ ntdll.dll	RtlEqualWnfChangeStamps	core	wontfix	missing	POST	post-M9	tier-default
 ntdll.dll	RtlEraseUnicodeString	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlEthernetAddressToStringA	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	RtlEthernetAddressToStringW	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
-ntdll.dll	RtlEthernetStringToAddressA	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
-ntdll.dll	RtlEthernetStringToAddressW	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
+ntdll.dll	RtlEthernetStringToAddressA	core	M11	partial	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
+ntdll.dll	RtlEthernetStringToAddressW	core	M11	partial	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	RtlExecuteUmsThread	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlExitUserProcess	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlExitUserThread	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16356,7 +16356,7 @@ ntdll.dll	RtlFreeUserFiberShadowStack	core	later	missing	POST	post-M9	tier-defau
 ntdll.dll	RtlFreeUserStack	core	M11	partial	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	RtlFreeUserThreadStack	core	M11	missing	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	RtlGUIDFromString	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
-ntdll.dll	RtlGenerate8dot3Name	core	M11	partial	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
+ntdll.dll	RtlGenerate8dot3Name	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	RtlGetAce	core	M11	tested	POST	post-M9	broad-api-p02-m11-post-m9	m11-breadth-p02-ntdll
 ntdll.dll	RtlGetActiveActivationContext	core	M9	partial	T20	M9	manifests-actctx	actctx
 ntdll.dll	RtlGetActiveConsoleId	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
@@ -16700,8 +16700,8 @@ ntdll.dll	RtlRaiseNoncontinuableException	core	M7	implemented	POST	post-M9	tier-
 ntdll.dll	RtlRaiseStatus	core	M7	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlRandom	core	M11	partial	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
 ntdll.dll	RtlRandomEx	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlRbInsertNodeEx	core	M11	partial	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
-ntdll.dll	RtlRbRemoveNode	core	M11	partial	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
+ntdll.dll	RtlRbInsertNodeEx	core	M11	tested	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
+ntdll.dll	RtlRbRemoveNode	core	M11	tested	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
 ntdll.dll	RtlReAllocateHeap	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlReadMemoryStream	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlReadOutOfProcessMemoryStream	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16803,7 +16803,7 @@ ntdll.dll	RtlSetSystemBootStatusEx	core	wontfix	missing	POST	post-M9	tier-defaul
 ntdll.dll	RtlSetThreadErrorMode	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlSetThreadIsCritical	core	M11	stub	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	RtlSetThreadPlaceholderCompatibilityMode	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlSetThreadPoolStartFunc	core	M11	partial	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
+ntdll.dll	RtlSetThreadPoolStartFunc	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	RtlSetThreadPreferredUILanguages	core	M9	partial	T41	M9	ui-language-mui-resources	ui-language
 ntdll.dll	RtlSetThreadPreferredUILanguages2	core	M9	partial	T41	M9	ui-language-mui-resources	ui-language
 ntdll.dll	RtlSetThreadSubProcessTag	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
@@ -16878,7 +16878,7 @@ ntdll.dll	RtlUnicodeToMultiByteN	core	M3	tested	POST	post-M9	tier-default-post-m
 ntdll.dll	RtlUnicodeToMultiByteSize	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlUnicodeToOemN	core	M11	partial	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	RtlUnicodeToUTF8N	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlUniform	core	M11	partial	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
+ntdll.dll	RtlUniform	core	M11	tested	POST	post-M9	broad-api-p03-m11-post-m9	m11-breadth-p03-ntdll
 ntdll.dll	RtlUnlockBootStatusData	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlUnlockCurrentThread	core	M11	stub	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	RtlUnlockHeap	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17071,7 +17071,7 @@ ntdll.dll	TpSetPoolMaxThreads	core	M6	tested	POST	post-M9	tier-default-post-m9	p
 ntdll.dll	TpSetPoolMaxThreadsSoftLimit	core	M11	missing	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	TpSetPoolMinThreads	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	TpSetPoolStackInformation	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	TpSetPoolThreadBasePriority	core	M11	tested	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
+ntdll.dll	TpSetPoolThreadBasePriority	core	M11	partial	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	TpSetPoolThreadCpuSets	core	M11	missing	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	TpSetPoolWorkerThreadIdleTimeout	core	M11	missing	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	TpSetTimer	core	M6	tested	T08	M9-owned-earlier	timers-scheduler	timers
@@ -17653,8 +17653,8 @@ ntdll.dll	_strset_s	core	M11	tested	POST	post-M9	broad-api-p01-m11-post-m9	m11-b
 ntdll.dll	_strupr	core	M11	tested	POST	post-M9	broad-api-p01-m11-post-m9	m11-breadth-p01-ntdll
 ntdll.dll	_strupr_s	core	M11	tested	POST	post-M9	broad-api-p01-m11-post-m9	m11-breadth-p01-ntdll
 ntdll.dll	_swprintf	core	M11	tested	POST	post-M9	broad-api-p01-m11-post-m9	m11-breadth-p01-ntdll
-ntdll.dll	_tolower	core	M11	tested	POST	post-M9	broad-api-p01-m11-post-m9	m11-breadth-p01-ntdll
-ntdll.dll	_toupper	core	M11	tested	POST	post-M9	broad-api-p01-m11-post-m9	m11-breadth-p01-ntdll
+ntdll.dll	_tolower	core	M11	missing	POST	post-M9	broad-api-p01-m11-post-m9	m11-breadth-p01-ntdll
+ntdll.dll	_toupper	core	M11	missing	POST	post-M9	broad-api-p01-m11-post-m9	m11-breadth-p01-ntdll
 ntdll.dll	_ui64toa	core	M11	tested	POST	post-M9	broad-api-p01-m11-post-m9	m11-breadth-p01-ntdll
 ntdll.dll	_ui64toa_s	core	M11	tested	POST	post-M9	broad-api-p01-m11-post-m9	m11-breadth-p01-ntdll
 ntdll.dll	_ui64tow	core	M11	tested	POST	post-M9	broad-api-p01-m11-post-m9	m11-breadth-p01-ntdll
@@ -17722,7 +17722,7 @@ ntdll.dll	log	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	longjmp	core	M7	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	mbstowcs	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	memchr	core	M11	tested	POST	post-M9	broad-api-p01-m11-post-m9	m11-breadth-p01-ntdll
-ntdll.dll	memcmp	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	memcmp	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	memcpy	core	M11	tested	POST	post-M9	broad-api-p01-m11-post-m9	m11-breadth-p01-ntdll
 ntdll.dll	memcpy_s	core	M11	tested	POST	post-M9	broad-api-p01-m11-post-m9	m11-breadth-p01-ntdll
 ntdll.dll	memmove	core	M11	tested	POST	post-M9	broad-api-p01-m11-post-m9	m11-breadth-p01-ntdll

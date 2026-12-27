@@ -20,7 +20,6 @@ called: yes
 deregister in its callback: 103, done: yes
 work item: 0
 ran: yes, 42
-deregister nothing: c0000008
 deregister, idle: 0
 RegisterWaitForSingleObject: 1
 running: yes

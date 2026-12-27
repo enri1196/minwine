@@ -461,6 +461,57 @@ variadic!("_snwscanf_s", 3, crate::crtfmt::snwscanf_s_va);
 variadic!("_snprintf_s", 4, crate::crtfmt::_vsnprintf_s);
 variadic!("_snwprintf_s", 4, crate::crtfmt::_vsnwprintf_s);
 
+// `int memcmp(const void *, const void *, size_t)`: guest-common's symbol,
+// which returns the difference of the bytes, and of that the sign alone, as
+// Windows' two ntdlls do (run r1, D1330). A thunk because Rust's own calls are
+// to the symbol `memcmp`.
+#[cfg(all(windows, target_arch = "x86_64"))]
+core::arch::global_asm!(
+    "    .text",
+    "    .globl nt_memcmp",
+    "    .def nt_memcmp; .scl 2; .type 32; .endef",
+    "    .p2align 4",
+    "nt_memcmp:",
+    "    .seh_proc nt_memcmp",
+    "    sub rsp, 40",
+    "    .seh_stackalloc 40",
+    "    .seh_endprologue",
+    "    call memcmp",
+    "    mov ecx, eax",
+    "    neg ecx",
+    "    sar eax, 31",
+    "    shr ecx, 31",
+    "    or eax, ecx",
+    "    add rsp, 40",
+    "    ret",
+    "    .seh_endproc",
+    "    .section .drectve,\"yni\"",
+    "    .ascii \" -export:memcmp=nt_memcmp\"",
+    "    .text",
+);
+#[cfg(all(windows, target_arch = "x86"))]
+core::arch::global_asm!(
+    "    .text",
+    "    .globl _nt_memcmp",
+    "    .def _nt_memcmp; .scl 2; .type 32; .endef",
+    "    .p2align 4",
+    "_nt_memcmp:",
+    "    push dword ptr [esp + 12]",
+    "    push dword ptr [esp + 12]",
+    "    push dword ptr [esp + 12]",
+    "    call _memcmp",
+    "    add esp, 12",
+    "    mov ecx, eax",
+    "    neg ecx",
+    "    sar eax, 31",
+    "    shr ecx, 31",
+    "    or eax, ecx",
+    "    ret",
+    "    .section .drectve,\"yni\"",
+    "    .ascii \" -export:memcmp=nt_memcmp\"",
+    "    .text",
+);
+
 // `NTSTATUS RtlInitializeSidEx(PSID, PSID_IDENTIFIER_AUTHORITY, UCHAR, ...)`
 // (D1273), a thunk as `_snwprintf_s`'s: the first variadic argument is in R9
 // on x64, stored to its home slot (32 above the return address's own place)

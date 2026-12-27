@@ -3,7 +3,7 @@
 // ntdll's registry helpers (D1277) by Learn's pages (wdm.h) and phnt.
 // Wine's RtlQueryRegistryValues fails the table entries that name a value,
 // so there is no golden. An expectation is Learn's unless its comment says
-// "inferred".
+// "inferred", or is native run 51923981536's (D1330): "run r1".
 
 #include "m11_b_p04.h"
 
@@ -90,11 +90,10 @@ static void setup(void) {
 static void routines(void) {
     EQUAL(QUERY({note, 0, L"text", (void *)1}, {note, 0, L"gone"}, {note, 0, L"count"}), 0);
     SEEN(L"text:1:lathe!;count:4:4;");
-    // The type of an expanded string is inferred.
     EQUAL(QUERY({note, 0, L"path"}, {note, 0, L"list"}), 0);
     SEEN(L"path:1:D:\\shop\\bin;list:1:one;list:1:two;");
     EQUAL(QUERY({note, NOEXPAND, L"path"}, {note, NOEXPAND, L"list"}), 0);
-    SEEN(L"path:2:%M11P04%\\bin;list:7:18;");
+    SEEN(L"path:2:%M11P04%\\bin;list:7:20;"); // run r1: a terminator more
     EQUAL(QUERY({note, NOVALUE, NULL}), 0);
     SEEN(L"-:0:0;");
     EQUAL(QUERY({note, 0, NULL}), 0);
@@ -103,15 +102,17 @@ static void routines(void) {
 
     EQUAL(QUERY({note, 0, L"gone", NULL, REG_SZ, L"default", 0}), 0);
     SEEN(L"gone:1:default;");
-    EQUAL(QUERY({note, REQUIRED, L"gone", NULL, REG_SZ, L"default", 0}), 0xC0000034);
+    EQUAL(QUERY({note, REQUIRED, L"gone", NULL, REG_SZ, L"default", 0}), 0); // run r1: the default will do
+    SEEN(L"gone:1:default;");
+    EQUAL(QUERY({note, REQUIRED, L"gone"}), 0xC0000034);
     EQUAL(QUERY({note, REQUIRED, L"text"}), 0);
 
     EQUAL(QUERY({NULL, SUBKEY, L"sub"}, {note, 0, L"inner"}, {note, 0, L"text"}, {note, TOPKEY, L"text"}), 0);
     SEEN(L"inner:1:deep;text:1:lathe;");
     EQUAL(QUERY({NULL, SUBKEY | REQUIRED, L"none"}, {note, 0, L"inner"}), 0xC0000034);
-    // Inferred: a missing subkey that is not required has no values.
-    EQUAL(QUERY({NULL, SUBKEY, L"none"}, {note, 0, L"text"}, {note, TOPKEY, L"text"}), 0);
-    SEEN(L"text:1:lathe;");
+    // Run r1: neither may a subkey be missing that is not required.
+    EQUAL(QUERY({NULL, SUBKEY, L"none"}, {note, 0, L"text"}, {note, TOPKEY, L"text"}), 0xC0000034);
+    SEEN(L"");
 
     // A routine's error ends the table, but for STATUS_BUFFER_TOO_SMALL.
     answer = 0xC0000001;
@@ -121,14 +122,14 @@ static void routines(void) {
     EQUAL(QUERY({note, 0, L"text"}, {note, 0, L"count"}), 0);
     EQUAL(calls, 2);
     answer = 0;
-    EQUAL(QUERY({NULL, 0, L"text"}), ST_INVALID_PARAMETER);
+    EQUAL(QUERY({NULL, 0, L"text"}), 0); // run r1
 
     Table one[2] = {{note, 0, L"text"}, {0}};
     seen[0] = 0;
     EQUAL(RtlQueryRegistryValuesEx(USER_KEY, KEY, one, (void *)0x77, NULL), 0);
     SEEN(L"text:1:lathe;");
     EQUAL(query_at(USER_KEY, KEY L"\\none", one), 0xC0000034);
-    EQUAL(query_at(USER_KEY | OPTIONAL_KEY, KEY L"\\none", one), 0); // inferred
+    EQUAL(query_at(USER_KEY | OPTIONAL_KEY, KEY L"\\none", one), 0xC0000034); // run r1
     HKEY key;
     CHECK(!RegOpenKeyW(HKEY_CURRENT_USER, KEY, &key));
     EQUAL(query_at(HANDLE_KEY, key, one), 0);
@@ -146,8 +147,12 @@ static void direct(void) {
     Unicode u = {0, 12, buffer};
     EQUAL(QUERY({NULL, DIRECT | TYPECHECK, L"text", &u, REG_SZ << 24}), 0);
     CHECK(u.Length == 10 && u.Buffer == buffer && !lstrcmpW(buffer, L"lathe"));
+    // Run r1: a short buffer is no error. What it then holds is open; it is
+    // printed for the next run.
     u.MaximumLength = 10;
-    EQUAL(QUERY({NULL, DIRECT | TYPECHECK, L"text", &u, REG_SZ << 24}), ST_BUFFER_TOO_SMALL);
+    wcscpy(buffer, L"......");
+    EQUAL(QUERY({NULL, DIRECT | TYPECHECK, L"text", &u, REG_SZ << 24}), 0);
+    printf("short string: %u '%.6ls'\n", u.Length, buffer);
     u = (Unicode){0};
     EQUAL(QUERY({NULL, DIRECT | TYPECHECK, L"path", &u, REG_EXPAND_SZ << 24}), 0);
     CHECK(u.Buffer && !lstrcmpW(u.Buffer, L"D:\\shop\\bin"));
@@ -164,7 +169,8 @@ static void direct(void) {
     EQUAL(QUERY({NULL, DIRECT | TYPECHECK, L"blob", blob, REG_BINARY << 24}), 0);
     CHECK(!memcmp(blob, "0123456789", 10));
     blob[0] = 17;
-    EQUAL(QUERY({NULL, DIRECT | TYPECHECK, L"blob", blob, REG_BINARY << 24}), ST_BUFFER_TOO_SMALL);
+    EQUAL(QUERY({NULL, DIRECT | TYPECHECK, L"blob", blob, REG_BINARY << 24}), 0);
+    printf("short blob: %ld %lx %lx\n", blob[0], blob[1], blob[2]);
     EQUAL(QUERY({note, DIRECT | TYPECHECK, L"count", &number, REG_DWORD << 24}), ST_INVALID_PARAMETER);
 }
 
@@ -203,8 +209,7 @@ static void fallbacks(void) {
     EQUAL(RtlQueryRegistryValueWithFallback(NULL, sub, &inner, sizeof data, NULL, data, &len), 0);
     EQUAL(RtlQueryRegistryValueWithFallback(top, NULL, &inner, sizeof data, NULL, data, &len), 0xC0000034);
     EQUAL(RtlQueryRegistryValueWithFallback(top, sub, &none, sizeof data, NULL, data, &len), 0xC0000034);
-    // The status is inferred.
-    EQUAL(RtlQueryRegistryValueWithFallback(top, sub, &inner, 8, NULL, data, &len), ST_BUFFER_TOO_SMALL);
+    EQUAL(RtlQueryRegistryValueWithFallback(top, sub, &inner, 8, NULL, data, &len), ST_BUFFER_OVERFLOW); // run r1
     EQUAL(len, 10);
     RegCloseKey(sub);
     RegCloseKey(top);

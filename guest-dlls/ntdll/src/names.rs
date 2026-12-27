@@ -71,19 +71,23 @@ pub extern "system" fn RtlStringFromGUID(guid: Ptr, s: Ptr) -> u32 {
 }
 
 /// `NTSTATUS RtlStringFromGUIDEx(PCGUID Guid, PUNICODE_STRING GuidString,
-/// BOOLEAN AllocateGuidString)`: 38 units and a terminator (phnt).
+/// BOOLEAN AllocateGuidString)`: 38 units and a terminator (phnt), with small
+/// letters (native run 51923981536, D1330).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlStringFromGUIDEx(guid: Ptr, s: Ptr, allocate: u8) -> u32 {
     let text = guid::format(&GuestPtr::new(wide(guid)).read());
-    let text = text[..guid::TEXT_UNITS - 1].iter().copied();
+    let text =
+        text[..guid::TEXT_UNITS - 1].iter().map(|&u| if u < 0x80 { (u as u8).to_ascii_lowercase().into() } else { u });
     raw(answer(s, text, allocate != 0, NtStatus::BUFFER_TOO_SMALL))
 }
 
 // ---------------------------------------------------------- computers, files
 
-/// Do two strings hold the same name, whatever its case?
+/// Do two strings hold the same name, whatever its case? An empty string is
+/// no name, and equal to none (native run 51923981536, D1330).
 fn same_name(a: Ptr, b: Ptr) -> u8 {
-    (compare_unicode(us_units(string(a)), us_units(string(b)), 1) == 0).into()
+    let (a, b) = (string(a), string(b));
+    (a.length != 0 && compare_unicode(us_units(a), us_units(b), 1) == 0).into()
 }
 
 /// `BOOLEAN RtlEqualComputerName(PCUNICODE_STRING ComputerName1,
@@ -227,18 +231,17 @@ pub extern "system" fn RtlLcidToLocaleName(lcid: u32, name: Ptr, flags: u32, all
 /// `NTSTATUS RtlGetParentLocaleName(PCWSTR LocaleName, PUNICODE_STRING
 /// ParentLocaleName, ULONG Flags, BOOLEAN AllocateDestinationString)`: the
 /// string and its buffer may not be null even when a new one is made (phnt).
-/// A neutral locale is a name here whatever the flags are *(inferred)*.
+/// A neutral locale is only a name with `RTL_LOCALE_ALLOW_NEUTRAL_NAMES`
+/// (native run 51923981536, D1330).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetParentLocaleName(name: Ptr, parent: Ptr, flags: u32, allocate: u8) -> u32 {
     if parent == 0 || string(parent).buffer.addr() == 0 {
         return PARAMETER_2.to_raw();
     }
-    raw(locale_named(name, flags, NEUTRAL)
-        .or_else(|e| locale_named(name, flags | NEUTRAL, NEUTRAL).map_err(|_| e))
-        .and_then(|l| {
-            let text = localename::parent(l).bytes().map(u16::from);
-            answer(parent, text, allocate != 0, NtStatus::BUFFER_TOO_SMALL)
-        }))
+    raw(locale_named(name, flags, NEUTRAL).and_then(|l| {
+        let text = localename::parent(l).bytes().map(u16::from);
+        answer(parent, text, allocate != 0, NtStatus::BUFFER_TOO_SMALL)
+    }))
 }
 
 /// `BOOLEAN RtlCultureNameToLCID(PCUNICODE_STRING String, PLCID Lcid)`

@@ -287,8 +287,9 @@ refused! {
 }
 
 /// `BOOL LdrInitShimEngineDynamic(PVOID ImageBase, PVOID ShimData)`: FALSE when
-/// the shim engine was not loaded (phnt), and there is none.
+/// the shim engine was not loaded (phnt), and there is none. Two arguments on
+/// Windows (run r1, D1330).
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrInitShimEngineDynamic(_image: Ptr) -> u32 {
+pub extern "system" fn LdrInitShimEngineDynamic(_image: Ptr, _data: Ptr) -> u32 {
     0
 }

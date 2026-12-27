@@ -429,7 +429,10 @@ pub extern "system" fn RtlDeleteTimer(queue: SPtr, timer: SPtr, event: SPtr) -> 
 }
 
 /// `NTSTATUS RtlDeleteTimerQueueEx(HANDLE TimerQueueHandle, HANDLE
-/// CompletionEvent)`
+/// CompletionEvent)`: `STATUS_PENDING` for a callback that runs of a timer it
+/// deletes. One of a timer deleted before it is waited for with
+/// `INVALID_HANDLE_VALUE`, and the event waits for it, but without a wait the
+/// status is a success (native run 51923981536, D1330).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDeleteTimerQueueEx(queue: SPtr, event: SPtr) -> u32 {
     let queue = nt_types::wide_s(queue);
@@ -444,6 +447,7 @@ pub extern "system" fn RtlDeleteTimerQueueEx(queue: SPtr, event: SPtr) -> u32 {
     if event != 0 && !blocking {
         field!(queue, TimerQueue.event).write(event);
     }
+    let mut pending = false;
     loop {
         lock(nt_types::narrow(field!(queue, TimerQueue.lock).addr()));
         // The first timer not yet being deleted.
@@ -455,10 +459,10 @@ pub extern "system" fn RtlDeleteTimerQueueEx(queue: SPtr, event: SPtr) -> u32 {
         if tm.is_null() {
             break;
         }
-        delete(tm, if blocking { INVALID_HANDLE_VALUE } else { 0 });
+        pending |= delete(tm, if blocking { INVALID_HANDLE_VALUE } else { 0 }) != NtStatus::SUCCESS;
     }
-    let waited = blocking && wait_for_timers(queue);
-    if release_queue(queue) || waited { NtStatus::SUCCESS } else { NtStatus::PENDING }.to_raw()
+    let done = if blocking { wait_for_timers(queue) } else { !pending };
+    if release_queue(queue) || done { NtStatus::SUCCESS } else { NtStatus::PENDING }.to_raw()
 }
 
 /// `NTSTATUS RtlDeleteTimerQueue(HANDLE TimerQueueHandle)`: as the Ex form

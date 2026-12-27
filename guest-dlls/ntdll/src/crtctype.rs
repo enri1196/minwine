@@ -166,27 +166,12 @@ pub extern "C" fn tolower(c: i32) -> i32 {
     ntcrt::lower(c)
 }
 
-/// `int _tolower(int c)`: for an uppercase letter, unchecked (Learn).
-#[unsafe(no_mangle)]
-pub extern "C" fn _tolower(c: i32) -> i32 {
-    c.wrapping_add(0x20)
-}
-
-/// `int _toupper(int c)`: for a lowercase letter, unchecked (Learn).
-#[unsafe(no_mangle)]
-pub extern "C" fn _toupper(c: i32) -> i32 {
-    c.wrapping_sub(0x20)
-}
-
 /// `int toupper(int c)`: the low byte in the ANSI code page, through the
 /// uppercase of `RtlUpcaseUnicodeChar`. A byte whose uppercase the code
 /// page lacks, and under a UTF-8 code page a byte that is no character,
-/// stays (inferred). -1 (`EOF`) is -1, as C says.
+/// stays (inferred). -1 (`EOF`) has 0xFF for its low byte (run r1).
 #[unsafe(no_mangle)]
 pub extern "C" fn toupper(c: i32) -> i32 {
-    if c == -1 {
-        return c;
-    }
     let byte = c as u8;
     let upper = if byte < 0x80 || crate::actctx::utf8_ansi() {
         byte.to_ascii_uppercase()
@@ -196,22 +181,28 @@ pub extern "C" fn toupper(c: i32) -> i32 {
     i32::from(upper)
 }
 
-/// `wint_t towlower(wint_t c)`: Latin-1's capitals only.
+/// `wint_t towlower(wint_t c)`: Latin-1's capitals only. The whole register
+/// is the result, for a caller that reads an `int` (run r1).
 #[unsafe(no_mangle)]
-pub extern "C" fn towlower(c: u16) -> u16 {
-    ntcrt::wide_lower(c)
+pub extern "C" fn towlower(c: u16) -> u32 {
+    ntcrt::wide_lower(c).into()
 }
 
 /// `wint_t towupper(wint_t c)`: `RtlUpcaseUnicodeChar`.
 #[unsafe(no_mangle)]
-pub extern "C" fn towupper(c: u16) -> u16 {
-    case::upcase(c)
+pub extern "C" fn towupper(c: u16) -> u32 {
+    case::upcase(c).into()
 }
 
-/// `int *_errno(void)`: the thread's `errno`, 0 until the program writes
-/// it. No function of ntdll does (D987, D1271). It is in minwine's own part
-/// of the TEB's pages, not in a TLS slot (D1272).
+/// `int *_errno(void)`: the thread's `errno`, 0 until the program or
+/// `strtol` and its relatives write it (run r1, D1330). It is in minwine's own
+/// part of the TEB's pages, not in a TLS slot (D1272).
 #[unsafe(no_mangle)]
 pub extern "C" fn _errno() -> u64 {
     field!(GuestPtr::<TebBlock>::new(ptr::teb()), TebBlock.crt_errno).addr()
+}
+
+/// Set the thread's `errno`.
+pub(crate) fn set_errno(v: i32) {
+    ptr::write_u32(_errno(), v as u32);
 }

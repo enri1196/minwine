@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include "m11_guard.h"
 
 #define NT(type) __declspec(dllimport) type NTAPI
 
@@ -137,6 +138,11 @@ __attribute__((unused)) static ULONG lcg(ULONG below) {
     return (lcg_state >> 16) % below;
 }
 
+// What a program printed is there when it ends early.
+__attribute__((constructor)) static void unbuffered(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);
+}
+
 static int fails;
 
 // One line per check; the program's exit code is the number that failed.
@@ -152,6 +158,7 @@ __attribute__((unused)) static void quiet(const char *name, int ok) {
 }
 
 __attribute__((unused)) static int finish(void) {
+    fails += steps_raised;
     printf("%s\n", fails ? "FAILED" : "all ok");
     return fails != 0;
 }

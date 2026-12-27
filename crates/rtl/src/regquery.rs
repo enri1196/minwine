@@ -2,13 +2,14 @@
 //! over a [`Registry`]: the paths of the `RTL_REGISTRY_*` places, the query
 //! table, and the forms a value takes in a caller's buffer.
 //!
-//! The rules are Learn's (wdm.h, "RtlQueryRegistryValues"). *Inferred*, as
-//! Learn is silent: a `REG_EXPAND_SZ` value is a `REG_SZ` one once expanded
-//! (as Wine has it); without `REQUIRED` a missing subkey is a key without
-//! values; a routine in a `SUBKEY` entry gets that key's values; a missing
-//! `OPTIONAL` key is a success without calls. A call that reads a user's
-//! hive with `DIRECT` but not `TYPECHECK` raises an exception on Windows;
-//! here it is answered.
+//! The rules are Learn's (wdm.h, "RtlQueryRegistryValues") and those of
+//! native run 51923981536 (D1330), which has: a `REG_EXPAND_SZ` value is a
+//! `REG_SZ` one once expanded; a missing subkey or `OPTIONAL` key is an error;
+//! `REQUIRED` does not keep a default from being used; an entry without a
+//! routine, `SUBKEY` or `DIRECT` is no error. *Inferred*: that such an entry
+//! ends the table, and that a routine in a `SUBKEY` entry gets that key's
+//! values. A call that reads a user's hive with `DIRECT` but not `TYPECHECK`
+//! raises an exception on Windows; here it is answered.
 
 use nt_types::NtStatus;
 use nt_types::registry::value_type::{DWORD, EXPAND_SZ, MULTI_SZ, NONE, SZ};
@@ -101,6 +102,8 @@ struct Data {
     kind: u32,
     at: u64,
     len: u32,
+    /// The registry's, and two bytes of 0 follow it.
+    stored: bool,
 }
 
 /// Read a value into a new block: a terminator follows its data, and its
@@ -122,6 +125,7 @@ fn read<R: Registry>(r: &mut R, key: u64, which: Which) -> Result<(u64, Data), N
                 kind: get(field!(block, FullInformation, kind)),
                 at: block + u64::from(get(field!(block, FullInformation, data_offset))),
                 len: get(field!(block, FullInformation, data_length)),
+                stored: true,
             };
             r.copy(data.name, block + size_of::<FullInformation>() as u64, name_len);
             return Ok((block, data));
@@ -164,7 +168,7 @@ fn default<M: Memory>(m: &M, e: &Entry<M::Ptr>) -> Option<Data> {
         }
         (n, _) => n,
     };
-    (kind != NONE).then_some(Data { name: e.name.wide(), kind, at, len })
+    (kind != NONE).then_some(Data { name: e.name.wide(), kind, at, len, stored: false })
 }
 
 /// Store a value in the buffer an entry's `EntryContext` points to.
@@ -246,19 +250,22 @@ impl Query {
     }
 
     fn give<R: Registry>(&self, r: &mut R, e: &Entry<R::Ptr>, d: Data) -> Result<(), NtStatus> {
-        if e.flags & DIRECT != 0 {
-            return store(r, e.entry_context.wide(), d);
-        }
-        let contexts = [self.context, e.entry_context.wide()];
-        // Learn: a routine's STATUS_BUFFER_TOO_SMALL is ignored.
-        match r.call(e.query_routine.wide(), d.name, d.kind, d.at, d.len, contexts) {
-            s if s.is_error() && s != NtStatus::BUFFER_TOO_SMALL => Err(s),
-            _ => Ok(()),
-        }
+        let done = if e.flags & DIRECT != 0 {
+            store(r, e.entry_context.wide(), d)
+        } else {
+            let contexts = [self.context, e.entry_context.wide()];
+            // The run has a list's length with one more terminator.
+            let len = d.len + if d.stored && d.kind == MULTI_SZ { 2 } else { 0 };
+            result(r.call(e.query_routine.wide(), d.name, d.kind, d.at, len, contexts))
+        };
+        // Learn: a routine's STATUS_BUFFER_TOO_SMALL is ignored. The run has
+        // the success for a short buffer of DIRECT too; that the buffer is
+        // left alone is inferred.
+        if done == Err(NtStatus::BUFFER_TOO_SMALL) { Ok(()) } else { done }
     }
 
-    /// One entry of the table for the key `key`, if there is one.
-    fn entry<R: Registry>(&self, r: &mut R, key: Option<u64>, e: &Entry<R::Ptr>) -> Result<(), NtStatus> {
+    /// One entry of the table for the key `key`.
+    fn entry<R: Registry>(&self, r: &mut R, key: u64, e: &Entry<R::Ptr>) -> Result<(), NtStatus> {
         let (name, routine) = (e.name.wide(), e.query_routine.wide());
         let direct = e.flags & DIRECT != 0;
         // SUBKEY's name is the key's: its routine gets every value.
@@ -267,34 +274,34 @@ impl Query {
             return Err(NtStatus::INVALID_PARAMETER);
         }
         if e.flags & NOVALUE != 0 && !direct {
-            return self.give(r, e, Data { name, kind: NONE, at: 0, len: 0 });
+            return self.give(r, e, Data { name, kind: NONE, at: 0, len: 0, stored: false });
         }
         if all {
             return self.values(r, key, e);
         }
-        let read = key.map_or(Err(NtStatus::OBJECT_NAME_NOT_FOUND), |key| read(r, key, Which::Named(name)));
-        let (block, d) = match read {
+        let (block, d) = match read(r, key, Which::Named(name)) {
             Ok((block, d)) => (block, Data { name, ..d }),
-            Err(NtStatus::OBJECT_NAME_NOT_FOUND) if e.flags & REQUIRED == 0 => match default(r, e) {
+            Err(NtStatus::OBJECT_NAME_NOT_FOUND) => match default(r, e) {
                 Some(d) => return self.deliver(r, e, d),
-                None => return Ok(()),
+                None if e.flags & REQUIRED == 0 => return Ok(()),
+                None => return Err(NtStatus::OBJECT_NAME_NOT_FOUND),
             },
             Err(s) => return Err(s),
         };
         let wrong = direct && e.flags & TYPECHECK != 0 && e.default_type >> 24 != d.kind;
         let mut done = if wrong { Err(NtStatus::OBJECT_TYPE_MISMATCH) } else { self.deliver(r, e, d) };
         r.free(block);
-        if let (Ok(()), Some(key), true) = (done, key, e.flags & DELETE != 0) {
+        if done.is_ok() && e.flags & DELETE != 0 {
             done = result(r.delete(key, name));
         }
         done
     }
 
     /// Every value of `key`.
-    fn values<R: Registry>(&self, r: &mut R, key: Option<u64>, e: &Entry<R::Ptr>) -> Result<(), NtStatus> {
+    fn values<R: Registry>(&self, r: &mut R, key: u64, e: &Entry<R::Ptr>) -> Result<(), NtStatus> {
         let mut index = 0;
         let mut any = false;
-        while let Some(key) = key {
+        loop {
             let (block, d) = match read(r, key, Which::At(index)) {
                 Ok(v) => v,
                 Err(NtStatus::NO_MORE_ENTRIES) => break,
@@ -335,18 +342,18 @@ fn load<M: Memory>(m: &M, at: u64) -> Entry<M::Ptr> {
 /// `RtlQueryRegistryValues`' table at `table` for the open key `top`.
 pub fn run<R: Registry>(r: &mut R, top: u64, table: u64, context: u64, environment: u64) -> Result<(), NtStatus> {
     let q = Query { context, environment };
-    let mut key = Some(top);
+    let mut key = top;
     let mut at = table;
     let mut done = Ok(());
     while done.is_ok() {
         let e = load(r, at);
         at += size_of::<Entry<R::Ptr>>() as u64;
-        if e.query_routine.wide() == 0 && e.name.wide() == 0 {
+        if e.query_routine.wide() == 0 && e.flags & (SUBKEY | DIRECT) == 0 {
             break;
         }
         if e.flags & (SUBKEY | TOPKEY) != 0 {
             close(r, key, top);
-            key = Some(top);
+            key = top;
         }
         if e.flags & SUBKEY != 0 {
             if e.name.wide() == 0 {
@@ -354,8 +361,7 @@ pub fn run<R: Registry>(r: &mut R, top: u64, table: u64, context: u64, environme
                 break;
             }
             key = match r.open(top, e.name.wide()) {
-                Ok(k) => Some(k),
-                Err(NtStatus::OBJECT_NAME_NOT_FOUND) if e.flags & REQUIRED == 0 => None,
+                Ok(k) => k,
                 Err(s) => {
                     done = Err(s);
                     break;
@@ -395,19 +401,19 @@ pub fn option<R: Registry>(
         done = Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
     if done.is_ok() {
-        done = put(r, d, buffer, room, returned, NtStatus::BUFFER_OVERFLOW);
+        done = put(r, d, buffer, room, returned);
     }
     r.free(block);
     done
 }
 
 /// Copy a value's data, if it fits, and answer its length either way.
-fn put<M: Memory>(m: &mut M, d: Data, buffer: u64, room: u32, returned: u64, short: NtStatus) -> Result<(), NtStatus> {
+fn put<M: Memory>(m: &mut M, d: Data, buffer: u64, room: u32, returned: u64) -> Result<(), NtStatus> {
     if returned != 0 {
         m.write_u32(returned, d.len);
     }
     if room < d.len {
-        return Err(short);
+        return Err(NtStatus::BUFFER_OVERFLOW);
     }
     m.copy(buffer, d.at, d.len.into());
     Ok(())
@@ -425,7 +431,7 @@ pub struct Target {
 
 /// `RtlQueryRegistryValueWithFallback`: the value `name` of the first of
 /// `keys` that has it; 0 is no key. A short buffer is
-/// `STATUS_BUFFER_TOO_SMALL` *(inferred)*.
+/// `STATUS_BUFFER_OVERFLOW` (native run 51923981536).
 pub fn with_fallback<R: Registry>(r: &mut R, keys: [u64; 2], name: u64, to: Target) -> Result<(), NtStatus> {
     let mut found = Err(NtStatus::OBJECT_NAME_NOT_FOUND);
     for key in keys.into_iter().filter(|&k| k != 0) {
@@ -438,13 +444,13 @@ pub fn with_fallback<R: Registry>(r: &mut R, keys: [u64; 2], name: u64, to: Targ
     if to.kind != 0 {
         r.write_u32(to.kind, d.kind);
     }
-    let done = put(r, d, to.buffer, to.room, to.returned, NtStatus::BUFFER_TOO_SMALL);
+    let done = put(r, d, to.buffer, to.room, to.returned);
     r.free(block);
     done
 }
 
-fn close<R: Registry>(r: &mut R, key: Option<u64>, top: u64) {
-    if let Some(key) = key.filter(|&k| k != top) {
+fn close<R: Registry>(r: &mut R, key: u64, top: u64) {
+    if key != top {
         r.close(key);
     }
 }

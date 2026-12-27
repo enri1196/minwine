@@ -6,10 +6,10 @@
 
 #include "m11_b_p03.h"
 
-NT(char) RtlAvlInsertNodeEx(Balanced **, Balanced *, BOOLEAN, Balanced *);
+NT(void) RtlAvlInsertNodeEx(Balanced **, Balanced *, BOOLEAN, Balanced *);
 NT(void) RtlAvlRemoveNode(Balanced **, Balanced *);
-NT(BOOLEAN) RtlRbRemoveNode(RbTree *, Balanced *);
-NT(BOOLEAN) RtlRbInsertNodeEx(RbTree *, Balanced *, BOOLEAN, Balanced *);
+NT(void) RtlRbRemoveNode(RbTree *, Balanced *);
+NT(void) RtlRbInsertNodeEx(RbTree *, Balanced *, BOOLEAN, Balanced *);
 NT(void) RtlInitializeGenericTable(Table *, TableCompare, TableAllocate, TableFree, void *);
 NT(void *) RtlLookupElementGenericTableFull(Table *, void *, void **, ULONG *);
 NT(void *) RtlInsertElementGenericTableFull(Table *, void *, ULONG, BOOLEAN *, void *, ULONG);
@@ -19,6 +19,7 @@ NT(void) RtlInitializeGenericTableAvl(AvlTable *, TableCompare, TableAllocate, T
 NT(void *) RtlInsertElementGenericTableAvl(AvlTable *, void *, ULONG, BOOLEAN *);
 NT(void *) RtlInsertElementGenericTableFullAvl(AvlTable *, void *, ULONG, BOOLEAN *, void *, ULONG);
 NT(BOOLEAN) RtlDeleteElementGenericTableAvl(AvlTable *, void *);
+NT(void) RtlDeleteElementGenericTableAvlEx(AvlTable *, void *);
 NT(void *) RtlLookupElementGenericTableAvl(AvlTable *, void *);
 NT(void *) RtlLookupElementGenericTableFullAvl(AvlTable *, void *, void **, ULONG *);
 NT(void *) RtlLookupFirstMatchingElementGenericTableAvl(AvlTable *, void *, void **);
@@ -82,10 +83,55 @@ static void avl_nodes(void) {
         bad += height(root, NULL) < 0;
     }
     check("AVL nodes stay balanced", bad == 0 && most > 40);
-    RbTree encoded = {NULL, (Balanced *)1};
-    Balanced node;
-    check("an encoded red-black tree is refused", !RtlRbInsertNodeEx(&encoded, NULL, FALSE, &node) && !encoded.Root &&
-                                                       !RtlRbRemoveNode(&encoded, &node));
+}
+
+// With bit 0 of Min set, a link is kept XORed with the address of the tree or
+// the node it is in, NULL as NULL, and the colour as it is (run r1, D1330).
+static Balanced *decoded(const void *owner, const void *link) {
+    return link ? (Balanced *)((ULONG_PTR)link ^ (ULONG_PTR)owner) : NULL;
+}
+
+static Balanced *previous;
+
+// Is the tree below n in order, with its parents right?
+static int in_order(Balanced *n, Balanced *up, int *count) {
+    if (!n)
+        return 1;
+    int ok = decoded(n, (void *)(n->ParentValue & ~(ULONG_PTR)3)) == up && in_order(decoded(n, n->Children[0]), n, count);
+    ok &= !previous || ((Item *)previous)->key < ((Item *)n)->key;
+    previous = n;
+    ++*count;
+    return ok && in_order(decoded(n, n->Children[1]), n, count);
+}
+
+static void encoded_nodes(void) {
+    RbTree t = {NULL, (Balanced *)1};
+    int ok = 1;
+    for (int i = 0; i < 100; i++) {
+        Item *it = &items[i * 37 % 100];
+        Balanced *p = decoded(&t, t.Root);
+        BOOLEAN right = FALSE;
+        it->key = i * 37 % 100;
+        while (p) {
+            right = it->key > ((Item *)p)->key;
+            Balanced *next = decoded(p, p->Children[right]);
+            if (!next)
+                break;
+            p = next;
+        }
+        RtlRbInsertNodeEx(&t, p, right, &it->node);
+        if (i >= 60)
+            RtlRbRemoveNode(&t, &items[(i - 60) * 37 % 100].node);
+        int count = 0;
+        previous = NULL;
+        ok &= in_order(decoded(&t, t.Root), NULL, &count) && count == (i < 60 ? i + 1 : 60);
+        ok &= ((ULONG_PTR)t.Min & 1) == 1;
+        Balanced *first = decoded(&t, t.Root);
+        while (first && first->Children[0])
+            first = decoded(first, first->Children[0]);
+        ok &= decoded(&t, (void *)((ULONG_PTR)t.Min & ~(ULONG_PTR)1)) == first;
+    }
+    check("an encoded red-black tree", ok);
 }
 
 static int live, fail, ignore;
@@ -203,6 +249,18 @@ static void avl_table(void) {
     check("AVL deletion", RtlDeleteElementGenericTableAvl(&t, &key) && !RtlDeleteElementGenericTableAvl(&t, &key) &&
                               t.DeleteCount == 1 && !RtlLookupElementGenericTableAvl(&t, &key));
 
+    // The "Ex" form takes the element's node, not its data (run r1).
+    key = 200;
+    RtlInsertElementGenericTableAvl(&t, &key, sizeof key, &fresh);
+    RtlLookupElementGenericTableFullAvl(&t, &key, &node, &where);
+    before = live;
+    RtlDeleteElementGenericTableAvlEx(&t, node);
+    check("AVL deletion by node", live == before - 1 && RtlNumberGenericTableElementsAvl(&t) == 64 &&
+                                      !RtlLookupElementGenericTableAvl(&t, &key));
+    before = live - 64;
+    ULONG64 deleted = t.DeleteCount;
+    check("its deletion is counted", deleted == 2);
+
     ignore = 3;
     key = 21;
     int *p = RtlLookupFirstMatchingElementGenericTableAvl(&t, &key, &node);
@@ -214,13 +272,13 @@ static void avl_table(void) {
     node = NULL;
     key = 7;
     p = RtlEnumerateGenericTableLikeADirectory(&t, every_third, &limit, FALSE, &node, &deletes, &key);
-    check("a directory's first match", is(p, 9) && deletes == 1);
+    check("a directory's first match", is(p, 9) && deletes == 2);
     p = RtlEnumerateGenericTableLikeADirectory(&t, every_third, &limit, TRUE, &node, &deletes, &key);
     check("its next", is(p, 12));
     key = 12;
     RtlDeleteElementGenericTableAvl(&t, &key);
     p = RtlEnumerateGenericTableLikeADirectory(&t, every_third, &limit, TRUE, &node, &deletes, &key);
-    check("after a deletion", is(p, 15) && deletes == 2);
+    check("after a deletion", is(p, 15) && deletes == 3);
     p = RtlEnumerateGenericTableLikeADirectory(&t, every_third, &limit, TRUE, &node, &deletes, &key);
     check("the last", is(p, 18));
     check("no more", !RtlEnumerateGenericTableLikeADirectory(&t, every_third, &limit, TRUE, &node, &deletes, &key));
@@ -281,6 +339,7 @@ static void mapping(void) {
 
 int main(void) {
     avl_nodes();
+    encoded_nodes();
     full();
     avl_table();
     prefixes();

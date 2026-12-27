@@ -47,10 +47,13 @@ pub extern "C" fn strcmp(a: Ptr, b: Ptr) -> i32 {
     sign(cstring::compare::<u8>(&Guest, wide(a), wide(b), ALL, false))
 }
 
-/// `int strncmp(const char *string1, const char *string2, size_t count)`
+/// `int strncmp(const char *string1, const char *string2, size_t count)`:
+/// -1, 0 or 1 in the 64-bit ntdll, the difference of the bytes in the 32-bit
+/// one (run r1, D1330).
 #[unsafe(no_mangle)]
 pub extern "C" fn strncmp(a: Ptr, b: Ptr, count: Ptr) -> i32 {
-    cstring::compare::<u8>(&Guest, wide(a), wide(b), wide(count), false)
+    let v = cstring::compare::<u8>(&Guest, wide(a), wide(b), wide(count), false);
+    if cfg!(target_arch = "x86") { v } else { sign(v) }
 }
 
 /// `_stricmp`, `_strcmpi` and `_strnicmp`: A to Z as a to z. The 64-bit

@@ -1,4 +1,4 @@
-guid {0A1B2C3D-4e5f-6071-8293-A4b5C6d7E8f9}: 00000000 0a1b2c3d-4e5f-6071 82f9, back 00000000 76 78 {0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9}
+guid {0A1B2C3D-4e5f-6071-8293-A4b5C6d7E8f9}: 00000000 0a1b2c3d-4e5f-6071 82f9, back 00000000 76 78 the same text
 guid {0A1B2C3D-4e5f-6071-8293-A4b5C6d7E8f9: c000000d
 guid 0A1B2C3D-4e5f-6071-8293-A4b5C6d7E8f9}: c000000d
 guid {0A1B2C3D-4e5f-6071-8293A-4b5C6d7E8f9}: c000000d
@@ -7,51 +7,46 @@ guid {0A1B2C3G-4e5f-6071-8293-A4b5C6d7E8f9}: c000000d
 guid {A1B2C3D-4e5f-6071-8293-A4b5C6d7E8f9}: c000000d
 guid  {0A1B2C3D-4e5f-6071-8293-A4b5C6d7E8f9}: c000000d
 guid : c000000d
-oem 'Stra\00dfe\00e9' room -1: 00000000 7 8 'Stra\e1e\82'
+oem 'Kiln (2)' room -1: 00000000 8 9 'Kiln (2)'
 upper 'Stra\00dfe\00e9' room -1: 00000000 7 8 'STRA\e1E\90'
 counted 'Stra\00dfe\00e9' room -1: 00000000 7 7 'STRA\e1E\90'
-oem 'Stra\00dfe\00e9' room 0: 80000005
+oem 'Kiln (2)' room 0: 80000005
 upper 'Stra\00dfe\00e9' room 0: 80000005
 counted 'Stra\00dfe\00e9' room 0: 80000005
-oem 'Stra\00dfe\00e9' room 4: 80000005
+oem 'Kiln (2)' room 4: 80000005
 upper 'Stra\00dfe\00e9' room 4: 80000005
 counted 'Stra\00dfe\00e9' room 4: 80000005
-oem 'Stra\00dfe\00e9' room 8: 00000000 7 8 'Stra\e1e\82\00####'
+oem 'Kiln (2)' room 8: 80000005
 upper 'Stra\00dfe\00e9' room 8: 00000000 7 8 'STRA\e1E\90\00####'
 counted 'Stra\00dfe\00e9' room 8: 00000000 7 8 'STRA\e1E\90#####'
-oem 'Stra\00dfe\00e9' room 12: 00000000 7 12 'Stra\e1e\82\00####'
+oem 'Kiln (2)' room 12: 00000000 8 12 'Kiln (2)\00###'
 upper 'Stra\00dfe\00e9' room 12: 00000000 7 12 'STRA\e1E\90\00####'
 counted 'Stra\00dfe\00e9' room 12: 00000000 7 12 'STRA\e1E\90#####'
-oem 'cig\00fc\00f1' room -1: 00000000 5 6 'cig\81\a4'
+oem 'Kiln (2)' room -1: 00000000 8 9 'Kiln (2)'
 upper 'cig\00fc\00f1' room -1: 00000000 5 6 'CIG\9a\a5'
 counted 'cig\00fc\00f1' room -1: 00000000 5 5 'CIG\9a\a5'
-oem 'cig\00fc\00f1' room 0: 80000005
+oem 'Kiln (2)' room 0: 80000005
 upper 'cig\00fc\00f1' room 0: 80000005
 counted 'cig\00fc\00f1' room 0: 80000005
-oem 'cig\00fc\00f1' room 4: 80000005
+oem 'Kiln (2)' room 4: 80000005
 upper 'cig\00fc\00f1' room 4: 80000005
 counted 'cig\00fc\00f1' room 4: 80000005
-oem 'cig\00fc\00f1' room 8: 00000000 5 8 'cig\81\a4\00######'
+oem 'Kiln (2)' room 8: 80000005
 upper 'cig\00fc\00f1' room 8: 00000000 5 8 'CIG\9a\a5\00######'
 counted 'cig\00fc\00f1' room 8: 00000000 5 8 'CIG\9a\a5#######'
-oem 'cig\00fc\00f1' room 12: 00000000 5 12 'cig\81\a4\00######'
+oem 'Kiln (2)' room 12: 00000000 8 12 'Kiln (2)\00###'
 upper 'cig\00fc\00f1' room 12: 00000000 5 12 'CIG\9a\a5\00######'
 counted 'cig\00fc\00f1' room 12: 00000000 5 12 'CIG\9a\a5#######'
 oem '' room -1: 00000000 0 1 ''
 upper '' room -1: 00000000 0 1 ''
-counted '' room -1: 00000000 0 0 ''
 oem '' room 0: 80000005
 upper '' room 0: 80000005
-counted '' room 0: 00000000 0 0 '############'
 oem '' room 4: 00000000 0 4 '\00###########'
 upper '' room 4: 00000000 0 4 '\00###########'
-counted '' room 4: 00000000 0 4 '############'
 oem '' room 8: 00000000 0 8 '\00###########'
 upper '' room 8: 00000000 0 8 '\00###########'
-counted '' room 8: 00000000 0 8 '############'
 oem '' room 12: 00000000 0 12 '\00###########'
 upper '' room 12: 00000000 0 12 '\00###########'
-counted '' room 12: 00000000 0 12 '############'
 oem 'abcdefghijk' room -1: 00000000 11 12 'abcdefghijk'
 upper 'abcdefghijk' room -1: 00000000 11 12 'ABCDEFGHIJK'
 counted 'abcdefghijk' room -1: 00000000 11 11 'ABCDEFGHIJK'
@@ -69,7 +64,6 @@ upper 'abcdefghijk' room 12: 00000000 11 12 'ABCDEFGHIJK\00'
 counted 'abcdefghijk' room 12: 00000000 11 12 'ABCDEFGHIJK#'
 oem sizes 8 8
 no such character 'a\4e2d' room -1: 00000000 2 3 'a?'
-no such character, upper 'a\4e2d' room -1: 00000000 2 3 'A?'
 a question mark, counted 'a?' room -1: 00000000 2 2 'A?'
 from oem 'caf\82 \e1' room -1: 00000000 12 14 'caf\00e9 \00df\0000' sizes 14 14
 from oem '' room -1: 00000000 0 2 '\0000' sizes 2 2
@@ -82,14 +76,13 @@ from oem 'caf\82 \e1' room 10: 80000005 sizes 14 14
 from oem 'caf\82 \e1' room 12: 80000005 sizes 14 14
 from oem 'caf\82 \e1' room 14: 00000000 12 14 'caf\00e9 \00df\0000' sizes 14 14
 from oem 'caf\82 \e1' room 16: 00000000 12 16 'caf\00e9 \00df\0000' sizes 14 14
-oem n '\00e9t\00e9 x' room 5: 00000000 5 '\82t\82 x#####', upper 00000000 5 '\90T\90 X#####'
-oem n '\00e9t\00e9 x' room 6: 00000000 5 '\82t\82 x#####', upper 00000000 5 '\90T\90 X#####'
+oem n 'eta x' room 5: 00000000 5 'eta x#####', upper '\00e9t\00e9 x' 00000000 5 '\90T\90 X#####'
+oem n 'eta x' room 6: 00000000 5 'eta x#####', upper '\00e9t\00e9 x' 00000000 5 '\90T\90 X#####'
 code page 9001 size 1 defaults 3f 3f 3f 3f dbcs 0 tables 1 1
 custom to unicode room 6: 00000000 6 'k\04ff\0480\5555', from 00000000 3 'k\80?#', upper 00000000 3 'K?\81#'
 custom to unicode room 8: 00000000 6 'k\04ff\0480\5555', from 00000000 3 'k\80?#', upper 00000000 3 'K?\81#'
 computers 1 domains 1
 computers 0 domains 0
-computers 1 domains 1
 computers 1 domains 1
 computers 1 domains 1
 computers 0 domains 0
@@ -106,7 +99,6 @@ computers 0 domains 0
 8.3 '': 1 spaces 0 0 ''
 8.3 'a b.c': 1 spaces 1 5 'A B.C'
 8.3 'a b': 1 spaces 1 3 'A B'
-8.3 ' a': 0
 8.3 'a.b ': 0
 8.3 'a .b': 0
 8.3 'a"b': 0

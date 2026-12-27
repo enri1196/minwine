@@ -5,7 +5,6 @@
 use crt::cstring::{Char, Mem};
 use crt::ntcrt;
 use crt::secure::{self, Outcome};
-use crt::strto;
 use nt_types::{Ptr, wide};
 
 use crate::convert::{RtlUnicodeToMultiByteN, RtlUnicodeToMultiByteSize};
@@ -14,13 +13,17 @@ use crate::ptr::{self, GuestPtr, addr_of};
 
 /// `strtol` and its forms, by `crt::strto`'s rules in units of `C` (D987):
 /// the value's bits, and `*end` past the number, or the string when there is
-/// none. A value out of range is the nearest limit (Learn). A NULL string and
-/// a base other than 0 or 2 to 36 are 0.
+/// none. A value out of range is the nearest limit (Learn) and sets `errno`
+/// (run r1 shows it of the narrow functions, D1330). A NULL string and a base
+/// other than 0 or 2 to 36 are 0.
 pub(crate) fn integer<C: Char>(s: Ptr, end: Ptr, base: i32, signed: bool, bits: u32) -> u64 {
     let (s, end) = (wide(s), wide(end));
     let valid = s != 0 && (base == 0 || (2..=36).contains(&base));
     let (value, n) = if valid {
-        let r = strto::int(|i| Guest.get::<C>(s, i).into(), base as u32, signed, bits);
+        let r = ntcrt::integer(|i| Guest.get::<C>(s, i).into(), base as u32, signed, bits, C::WIDE);
+        if r.overflow {
+            crate::crtctype::set_errno(secure::ERANGE);
+        }
         (r.value, r.end)
     } else {
         (0, 0)
@@ -31,9 +34,16 @@ pub(crate) fn integer<C: Char>(s: Ptr, end: Ptr, base: i32, signed: bool, bits: 
     value
 }
 
-fn decimal<C: Char>(s: Ptr) -> i64 {
+fn decimal<C: Char>(s: Ptr) -> i32 {
     let s = wide(s);
-    ntcrt::decimal(|i| Guest.get::<C>(s, i).into()) as i64
+    ntcrt::decimal(|i| Guest.get::<C>(s, i).into(), C::WIDE) as i32
+}
+
+/// `_atoi64` and `_wtoi64`: out of range is the nearest limit, unlike `atoi`
+/// (run r1).
+fn decimal64<C: Char>(s: Ptr) -> i64 {
+    let s = wide(s);
+    ntcrt::integer(|i| Guest.get::<C>(s, i).into(), 10, true, 64, C::WIDE).value as i64
 }
 
 /// `_itoa` and its forms: the text and its terminator, nothing checked.
@@ -63,6 +73,13 @@ fn text_s<C: Char>(value: (u64, bool), buffer: Ptr, size: Ptr, radix: i32) -> i3
             ret
         }
         Outcome::Fail { errno, clear } => {
+            if errno == secure::ERANGE {
+                // The digits are written last first until the room ends (run r1).
+                let sign = usize::from(value.1);
+                for i in 0..wide(size) as usize {
+                    Guest.put(buffer, i, if i < sign { digits[0] } else { digits[n - 1 - (i - sign)] });
+                }
+            }
             if clear {
                 put_text::<C>(buffer, &[]);
             }
@@ -83,37 +100,37 @@ fn signed64(value: i64, radix: i32) -> (u64, bool) {
 /// `int atoi(const char *str)`
 #[unsafe(no_mangle)]
 pub extern "C" fn atoi(s: Ptr) -> i32 {
-    decimal::<u8>(s) as i32
+    decimal::<u8>(s)
 }
 
 /// `long atol(const char *str)`
 #[unsafe(no_mangle)]
 pub extern "C" fn atol(s: Ptr) -> i32 {
-    decimal::<u8>(s) as i32
+    decimal::<u8>(s)
 }
 
 /// `__int64 _atoi64(const char *str)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _atoi64(s: Ptr) -> i64 {
-    decimal::<u8>(s)
+    decimal64::<u8>(s)
 }
 
 /// `int _wtoi(const wchar_t *str)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _wtoi(s: Ptr) -> i32 {
-    decimal::<u16>(s) as i32
+    decimal::<u16>(s)
 }
 
 /// `long _wtol(const wchar_t *str)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _wtol(s: Ptr) -> i32 {
-    decimal::<u16>(s) as i32
+    decimal::<u16>(s)
 }
 
 /// `__int64 _wtoi64(const wchar_t *str)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _wtoi64(s: Ptr) -> i64 {
-    decimal::<u16>(s)
+    decimal64::<u16>(s)
 }
 
 /// `long strtol(const char *str, char **end, int base)`
@@ -275,7 +292,8 @@ pub extern "C" fn _ui64tow_s(value: u64, buffer: Ptr, size: Ptr, radix: i32) -> 
 /// `size_t wcstombs(char *mbstr, const wchar_t *wcstr, size_t count)`: the
 /// NUL-terminated `wcstr` in the ANSI code page, as `RtlUnicodeToMultiByteN`
 /// converts it: at most `count` bytes, a NUL after them when fewer. Returns
-/// the bytes stored, NUL not counted; with a NULL `mbstr`, the bytes the
+/// the bytes stored less one, the NUL's when there was room for it and the
+/// text's last when not (run r1, D1330); with a NULL `mbstr`, the bytes the
 /// whole string needs. A NULL `wcstr` is `(size_t)-1`, as `mbstowcs`'s
 /// (D987).
 #[unsafe(no_mangle)]
@@ -295,6 +313,7 @@ pub extern "C" fn wcstombs(dst: Ptr, src: Ptr, count: Ptr) -> u64 {
     let n = u64::from(n);
     if n < count {
         GuestPtr::<u8>::new(wide(dst)).add(n as usize).write(0);
+        return n;
     }
-    n
+    n.wrapping_sub(1)
 }

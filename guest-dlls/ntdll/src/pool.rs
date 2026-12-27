@@ -316,9 +316,7 @@ fn count_worker(p: PoolPtr, n: i32) {
 
 fn start_worker(p: PoolPtr) -> bool {
     let (reserve, commit) = (field!(p, Pool.stack_reserve).read(), field!(p, Pool.stack_commit).read());
-    let start = if p.addr() == DEFAULT_POOL.load(Ordering::Acquire) { START.load(Ordering::Acquire) } else { 0 };
-    let started = if start != 0 { spawn_with(start, p) } else { spawn(worker, p.addr(), reserve, commit) };
-    if started {
+    if spawn(worker, p.addr(), reserve, commit) {
         true
     } else {
         lock(nt_types::narrow(field!(p, Pool.lock).addr()));
@@ -328,30 +326,12 @@ fn start_worker(p: PoolPtr) -> bool {
     }
 }
 
-/// The program's routine that starts the default pool's workers
-/// (`RtlSetThreadPoolStartFunc`), 0 for none.
-static START: AtomicU64 = AtomicU64::new(0);
-
-/// Start a worker of `p` with the program's routine `start`:
-/// `NTSTATUS StartPoolThread(PUSER_THREAD_START_ROUTINE, PVOID, PHANDLE)`. The
-/// thread may come suspended.
-fn spawn_with(start: u64, p: PoolPtr) -> bool {
-    let mut h = 0u64;
-    if call3(start, worker as *const () as u64, p.addr(), addr_of(&mut h)) as u32 != 0 {
-        return false;
-    }
-    stubs::NtResumeThread(nt_types::narrow(h), 0);
-    stubs::NtClose(nt_types::narrow(h));
-    true
-}
-
 /// `NTSTATUS RtlSetThreadPoolStartFunc(PRTL_START_POOL_THREAD StartPoolThread,
-/// PRTL_EXIT_POOL_THREAD ExitPoolThread)`: the default pool, which the legacy
-/// functions use, starts its workers with the first from now on; they never
-/// end, so the second is never called.
+/// PRTL_EXIT_POOL_THREAD ExitPoolThread)`: a success that calls neither, also
+/// when the legacy functions need more workers (native run 51923981536,
+/// D1330).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetThreadPoolStartFunc(start: Ptr, _exit: Ptr) -> u32 {
-    START.store(nt_types::wide(start), Ordering::Release);
+pub extern "system" fn RtlSetThreadPoolStartFunc(_start: Ptr, _exit: Ptr) -> u32 {
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -370,7 +350,12 @@ extern "system" fn worker(p: Ptr) -> u32 {
     // Whether it is still counted in `spare` as on its way.
     let mut coming = true;
     let mut spent: Option<NodePtr> = None;
-    let mut priority = 0;
+    let mut priority = load_u32(field!(p, Pool.priority).addr());
+    if priority != 0 {
+        let value = nt_types::narrow(addr_of(&mut priority));
+        let current = nt_types::narrow(Handle::CURRENT_THREAD.0);
+        stubs::NtSetInformationThread(current, thread_class::BASE_PRIORITY, value, 4);
+    }
     // Whether this worker's poll of the empty queue has run out since its
     // last callback: then it sleeps (D424). Before, it polled again at
     // once, and so never slept: an idle pool kept one processor busy for
@@ -445,17 +430,6 @@ extern "system" fn worker(p: Ptr) -> u32 {
         }
         add(spare, 1);
         unlock(nt_types::narrow(lock_at));
-        let wanted = load_u32(field!(p, Pool.priority).addr());
-        if priority != wanted {
-            priority = wanted;
-            let value = nt_types::narrow(addr_of(&mut priority));
-            stubs::NtSetInformationThread(
-                nt_types::narrow(Handle::CURRENT_THREAD.0),
-                thread_class::BASE_PRIORITY,
-                value,
-                4,
-            );
-        }
         run(ObjPtr::new(field!(n, Node.object).read()), n);
         spent = Some(n);
         lingered = false;

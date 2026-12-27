@@ -167,10 +167,6 @@ struct Wanted {
 
 /// The process, with its first thread suspended.
 fn create(w: Wanted) -> Result<(), u32> {
-    // `NtCreateUserProcess` is not for 32-bit callers (D1132).
-    if cfg!(target_arch = "x86") {
-        return Err(NtStatus::NOT_IMPLEMENTED.to_raw());
-    }
     if w.image == 0 || w.parameters == 0 || w.out == 0 {
         return Err(NtStatus::INVALID_PARAMETER.to_raw());
     }
@@ -195,8 +191,9 @@ fn create(w: Wanted) -> Result<(), u32> {
         |descriptor: Ptr| ObjectAttributes { security_descriptor: descriptor, ..ObjectAttributes::new(0, 0) };
     let (mut process_attributes, mut thread_attributes) =
         (described(w.process_descriptor), described(w.thread_descriptor));
-    let mut info = [0u64; user::CREATE_INFO_SIZE as usize / 8];
-    info[0] = user::CREATE_INFO_SIZE;
+    const INFO: u64 = if cfg!(target_arch = "x86") { user::CREATE_INFO_SIZE_X86 } else { user::CREATE_INFO_SIZE };
+    let mut info = [0 as Ptr; INFO as usize / size_of::<Ptr>()];
+    info[0] = narrow(INFO);
     let (mut process, mut thread) = (0u64, 0u64);
     /// `MAXIMUM_ALLOWED`.
     const ACCESS: u32 = 0x0200_0000;
@@ -228,9 +225,27 @@ fn create(w: Wanted) -> Result<(), u32> {
 }
 
 /// Another process as the parent, a port, a token or a job: none is there
-/// (D991).
-fn unsupported(parent: Ptr, others: [Ptr; 3]) -> bool {
-    (parent != 0 && wide_s(parent as SPtr) != Handle::CURRENT_PROCESS.0) || others != [0; 3]
+/// (D991). A token or job handle that is none has its own error first; a
+/// pseudo-handle is no token here (native run 51923981536, D1330).
+fn supported(parent: Ptr, port: Ptr, token: Ptr, job: Ptr) -> Result<(), u32> {
+    /// `JobObjectBasicAccountingInformation` and `TokenType`.
+    const ACCOUNTING: u32 = 1;
+    const TOKEN_TYPE: u32 = 8;
+    let checked = |s: u32| if s == 0 { Ok(()) } else { Err(s) };
+    let mut info = [0u64; 6];
+    let at = narrow(addr_of(&mut info));
+    if job != 0 {
+        checked(stubs::NtQueryInformationJobObject(job as SPtr, ACCOUNTING, at, size_of_val(&info) as u32, 0))?;
+    }
+    if token != 0 {
+        if wide_s(token as SPtr) as i64 <= 0 {
+            return Err(NtStatus::INVALID_HANDLE.to_raw());
+        }
+        let mut size = 0u32;
+        checked(stubs::NtQueryInformationToken(token as SPtr, TOKEN_TYPE, at, 4, narrow(addr_of(&mut size))))?;
+    }
+    let own = parent == 0 || wide_s(parent as SPtr) == Handle::CURRENT_PROCESS.0;
+    if own && [port, token, job] == [0; 3] { Ok(()) } else { Err(NtStatus::NOT_SUPPORTED.to_raw()) }
 }
 
 /// `NTSTATUS RtlCreateUserProcess(PCUNICODE_STRING NtImagePathName, ULONG
@@ -253,9 +268,6 @@ pub extern "system" fn RtlCreateUserProcess(
     token: Ptr,
     out: Ptr,
 ) -> u32 {
-    if unsupported(parent, [debug_port, token, 0]) {
-        return NtStatus::NOT_SUPPORTED.to_raw();
-    }
     let wanted = Wanted {
         image: wide(image),
         parameters: wide(parameters),
@@ -264,7 +276,7 @@ pub extern "system" fn RtlCreateUserProcess(
         inherit: inherit != 0,
         out: wide(out),
     };
-    create(wanted).err().unwrap_or(0)
+    supported(parent, debug_port, token, 0).and_then(|()| create(wanted)).err().unwrap_or(0)
 }
 
 /// `NTSTATUS RtlCreateUserProcessEx(PCUNICODE_STRING NtImagePathName,
@@ -293,8 +305,8 @@ pub extern "system" fn RtlCreateUserProcessEx(
         if e.version != VERSION {
             return NtStatus::INVALID_PARAMETER.to_raw();
         }
-        if unsupported(e.parent_process, [e.debug_port, e.token, e.job]) {
-            return NtStatus::NOT_SUPPORTED.to_raw();
+        if let Err(s) = supported(e.parent_process, e.debug_port, e.token, e.job) {
+            return s;
         }
         wanted.process_descriptor = e.process_security_descriptor;
         wanted.thread_descriptor = e.thread_security_descriptor;

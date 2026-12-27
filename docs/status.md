@@ -2469,7 +2469,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - P05, second half (D1301), in both widths: a file's extended attributes, mailslots by the
   NT calls, sections made larger, reserve objects, `NtSuspendProcess` with the state
   change objects, the global atoms by the NT calls, and 37 calls ntdll makes of others.
-- P01 (D1271, D1272): the C runtime names of ntdll and what ucrtbase lacked, in both
+- P01 (D1271, D1272, D1330): the C runtime names of ntdll and what ucrtbase lacked, in both
   widths. ntdll exports 158 more: the string, memory, wide-string, `_s`,
   number, character-class, printf, scanf, sorting and path functions, without
   a locale or an invalid parameter handler, and a per-thread `_errno`.
@@ -2485,13 +2485,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   uses (the crate `crt-text`). Text to numbers and dates follow the runtimes
   before Visual Studio 2015. `_setmbcp`, and so the double-byte pages, are
   missing. `_atoldbl` reads decimal text to the full 80 bits in both runtimes.
-- ntdll's containers and algorithms (P03, D1275): bitmaps, splay, AVL and
+- ntdll's containers and algorithms (P03, D1275, D1330): bitmaps, splay, AVL and
   red-black trees, generic tables, prefix tables, dynamic hash tables, private
   atom tables, handle tables, `RTL_RESOURCE` locks, memory zones and block
-  lookasides, MD4, SHA-1, CRC-32, and LZNT1, XPRESS and XPRESS_HUFF
-  compression, in 64-bit and 32-bit programs. Missing are `RtlCrc32`,
-  `RtlCrc64` and `RtlDeleteElementGenericTableAvlEx`.
-- The rest of ntdll's helpers (P04, D1277), in both widths: IPv4, IPv6 and
+  lookasides, MD4, SHA-1, CRC-32, CRC-32C, CRC-64, and LZNT1, XPRESS and
+  XPRESS_HUFF compression, in 64-bit and 32-bit programs.
+- The rest of ntdll's helpers (P04, D1277, D1330), in both widths: IPv4, IPv6 and
   Ethernet address text, GUID and OEM strings, custom code pages, 8.3, computer
   and locale names; `RtlQueryRegistryValues` and the other registry helpers, and
   the image file execution options; ntdll's own DLL directories, search paths
@@ -2507,7 +2506,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   full a heap is, zeroed and read-only heaps; secure memory callbacks, sections
   of images locked in memory, and the trace of the last 64 unloaded DLLs;
   activation contexts in a program's own stack frames, user stacks, and
-  `RtlCreateUserProcess` for 64-bit programs; the file a DLL name stands for in
+  `RtlCreateUserProcess`; the file a DLL name stands for in
   the active activation context, failed assertions, verifier stops and loads,
   and a token's object directory.
 - gdi32's regions, paths, curves, palettes, bitmaps and fonts (P10, D1310), in

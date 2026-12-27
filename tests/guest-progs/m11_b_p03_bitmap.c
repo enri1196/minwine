@@ -32,8 +32,8 @@ NT(void) MD4Init(MD4_CTX *);
 NT(void) MD4Update(MD4_CTX *, const void *, ULONG);
 NT(void) MD4Final(MD4_CTX *);
 typedef struct {
-    ULONG finish_flag, value[5], state[5], count[2];
-    UCHAR buffer[64];
+    // The fields are m11_b_p03_bitmap2's to look at.
+    ULONG words[29];
 } SHA_CTX;
 NT(void) A_SHAInit(SHA_CTX *);
 NT(void) A_SHAUpdate(SHA_CTX *, const void *, ULONG);
@@ -104,10 +104,8 @@ static void digests(void) {
     SHA_CTX s;
     UCHAR d[20];
     A_SHAInit(&s);
-    printf("sha state: %08lx %08lx\n", s.state[0], s.state[4]);
     A_SHAUpdate(&s, text, 10);
     A_SHAUpdate(&s, text + 10, sizeof(text) - 11);
-    printf("sha state: %08lx %08lx\n", s.state[0], s.state[4]);
     A_SHAFinal(&s, d);
     hex("sha", d, 20);
 }

@@ -6,18 +6,20 @@
 //!
 //! - there are no floating-point conversions (WDK "DbgPrint": `%f`, `%e`,
 //!   `%E`, `%g`, `%G`, `%a` and `%A` are not supported) and no `%n`; such a
-//!   letter is written as it is and takes no argument (D187);
+//!   letter is written as it is and takes no argument (D187), except by the
+//!   `_s` functions, for which it is an error (run r1, D1330);
 //! - `l` and `w` make text wide, `h` makes it narrow and an integer a
 //!   `short`; `ll`, `I64` and `j` make an integer 64 bits wide; `I`, `z` and
 //!   `t` give it a pointer's size; `I32` changes nothing (Learn's sizes).
 //!
-//! Known from Wine's behaviour only, and unverified against Windows (D1272):
+//! Known from Wine's behaviour first (D1272); run r1 has the size prefixes and
+//! the letters it asked for so:
 //!
 //! - any character that is no conversion is written like those letters, and
 //!   a specification the string ends in is dropped: nothing is an error;
 //! - size prefixes add up in any order and number: a pair `ll`, `I64` or `j`
 //!   decides whatever else is there, `hh` is `h` (Learn, for the UCRT: a
-//!   `char`), and `L` and `F` change nothing;
+//!   `char`), and `L`, `F` and `N` change nothing (`%N%d` is `%d`, run r1);
 //! - a character the ANSI code page lacks is `?`.
 //!
 //! `%Z` takes an `ANSI_STRING` and `%wZ` a `UNICODE_STRING` (WDK
@@ -158,8 +160,9 @@ impl Text {
     }
 }
 
-/// Format the string at `format` into `out`; returns the units written.
-pub fn format<C: Unit, E: Env, O: Out<C>>(format: u64, env: &mut E, out: &mut O) -> usize {
+/// Format the string at `format` into `out`; returns the units written, or
+/// `None` where a character that is no conversion ends a `strict` format.
+pub fn format<C: Unit, E: Env, O: Out<C>>(format: u64, env: &mut E, out: &mut O, strict: bool) -> Option<usize> {
     let mut w = Sink { out, held: [C::default(); 64], n: 0, count: 0 };
     let mut f = Reader { at: format, wide: C::WIDE };
     while let Some(c) = f.next(env) {
@@ -169,10 +172,12 @@ pub fn format<C: Unit, E: Env, O: Out<C>>(format: u64, env: &mut E, out: &mut O)
         }
         let spec = f.spec(env);
         let Some(conversion) = f.next(env) else { break };
-        convert(&mut w, env, spec, conversion);
+        if !convert(&mut w, env, spec, conversion) && strict {
+            return None;
+        }
     }
     w.flush();
-    w.count
+    Some(w.count)
 }
 
 /// The format string, read no further than its NUL.
@@ -270,7 +275,7 @@ impl Reader {
                     s.double = true;
                     1
                 }
-                b'L' | b'F' => 1,
+                b'L' | b'F' | b'N' => 1,
                 b'z' | b't' if integer(after) => {
                     s.pointer = true;
                     1
@@ -292,7 +297,8 @@ impl Reader {
     }
 }
 
-fn convert<C: Unit, E: Env, O: Out<C>>(w: &mut Sink<'_, C, O>, env: &mut E, s: Spec, conversion: u32) {
+/// Write one conversion; false for a character that is none.
+fn convert<C: Unit, E: Env, O: Out<C>>(w: &mut Sink<'_, C, O>, env: &mut E, s: Spec, conversion: u32) -> bool {
     // `h` and `w` beat the capital's "other width"; in a narrow function a
     // wide prefix beats `h`, in a wide one `h` beats it.
     let wide = |capital: bool| {
@@ -316,8 +322,12 @@ fn convert<C: Unit, E: Env, O: Out<C>>(w: &mut Sink<'_, C, O>, env: &mut E, s: S
         }
         c @ (b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p') => integer(w, env, s, c),
         // `%%`, and whatever is no conversion.
-        _ => w.put(C::from_u32(conversion)),
+        _ => {
+            w.put(C::from_u32(conversion));
+            return conversion == u32::from(b'%');
+        }
     }
+    true
 }
 
 /// The buffer and `Length` of the `STRING` at `at`.
@@ -547,7 +557,7 @@ mod tests {
         let at = 0x100 + t.mem.len() as u64;
         t.mem.extend(if C::WIDE { wide_bytes(f) } else { f.bytes().chain([0]).collect() });
         let mut out = Collect(Vec::new());
-        let n = format::<C, _, _>(at, &mut t, &mut out);
+        let n = format::<C, _, _>(at, &mut t, &mut out, false).unwrap();
         assert_eq!(n, out.0.len());
         assert_eq!(t.next, t.args.len(), "{f}: arguments taken");
         out.0.iter().map(|&c| char::from_u32(c).unwrap()).collect()
@@ -688,10 +698,12 @@ mod tests {
     #[test]
     fn a_character_that_is_no_conversion_is_written() {
         // Flags, digits, `.`, `*`, the size prefixes and the conversions.
-        for c in ('!'..='~').filter(|&c| !"-+ 0#123456789.*hlLwjztIFdiuoxXpcCsSZ".contains(c)) {
+        for c in ('!'..='~').filter(|&c| !"-+ 0#123456789.*hlLwjztIFNdiuoxXpcCsSZ".contains(c)) {
             both(&format!("%{c}%d"), &[N(3)], &format!("{c}3"));
             both(&format!("[%-4.2{c}]"), &[], &format!("[{c}]"));
         }
+        // `N` is a prefix, so the second `%` is the conversion (run r1).
+        both("[%N%d]", &[], "[%d]");
         // A specification the string ends in is dropped.
         for f in ["", "-", "8", ".8", "l", "ll", "h", "w", "j", "I64", "+08.3l"] {
             both(&format!("a%{f}"), &[], "a");
@@ -775,7 +787,20 @@ mod tests {
         // The precision bounds what is read: the text has no terminator.
         let mut t = T::<false> { mem: b"%.4s\0wxyz".to_vec(), args: Vec::from([0x105]), next: 0 };
         let mut out = Collect(Vec::new());
-        assert_eq!(format::<u8, _, _>(0x100, &mut t, &mut out), 4);
+        assert_eq!(format::<u8, _, _>(0x100, &mut t, &mut out, true), Some(4));
+    }
+
+    #[test]
+    fn what_is_no_conversion_ends_a_strict_format() {
+        for f in ["%f", "ab%y", "%n!", "%Lf", "%.3e|%g", "%a"] {
+            let mem = f.bytes().chain([0]).collect();
+            let mut t = T::<false> { mem, args: Vec::new(), next: 0 };
+            assert_eq!(format::<u8, _, _>(0x100, &mut t, &mut Collect(Vec::new()), true), None, "{f}");
+        }
+        let mut t = T::<false> { mem: b"%%%hhd\0".to_vec(), args: Vec::from([300]), next: 0 };
+        let mut out = Collect(Vec::new());
+        assert_eq!(format::<u8, _, _>(0x100, &mut t, &mut out, true), Some(4));
+        assert_eq!(out.0, b"%300".map(u32::from));
     }
 
     #[test]
@@ -790,7 +815,7 @@ mod tests {
         mem.extend(b"xyzh\0i\0");
         let mut t = T::<false> { mem, args: Vec::from([0x110, 0x120, 0]), next: 0 };
         let mut out = Collect(Vec::new());
-        format::<u8, _, _>(0x100, &mut t, &mut out);
+        format::<u8, _, _>(0x100, &mut t, &mut out, false).unwrap();
         let s: String = out.0.iter().map(|&c| char::from_u32(c).unwrap()).collect();
         assert_eq!(s, "xyz|hi|(null)");
     }

@@ -238,10 +238,16 @@ pub extern "system" fn RtlReleasePath(path: Ptr) {
 /// *SearchPaths)`: the directories a load with `Flags`
 /// (`LOAD_LIBRARY_SEARCH_*`, `LOAD_WITH_ALTERED_SEARCH_PATH`) looks in. The
 /// altered path begins with the directory of a name that has a `\`; of
-/// another, with the program's (inferred, from what Wine expects).
+/// another, with the program's (native run 51923981536, D1330). Other flags
+/// alone name no directory: the run's path for them is not one, and ours is
+/// empty.
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrGetDllPath(name: Ptr, flags: u32, out: Ptr, rest: Ptr) -> u32 {
-    let s = dll_path(SEMICOLON, wide(name), flags, out);
+    let s = if flags != 0 && flags & (search::ANY | search::ALTERED) == 0 {
+        answer_with(SEMICOLON, out, |_| Ok(()))
+    } else {
+        dll_path(SEMICOLON, wide(name), flags, out)
+    };
     if rest != 0 && s != NtStatus::INVALID_PARAMETER.to_raw() {
         write_ptr(wide(rest), 0);
     }

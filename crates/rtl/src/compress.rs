@@ -18,10 +18,11 @@ pub enum Format {
     XpressHuff,
 }
 
-/// The `CompressionFormat` of the decompressing functions, which takes no
-/// engine: above 8 nothing is a format (phnt), and 5 to 8 are not here.
+/// The `CompressionFormat` of the decompressing functions: the format is the
+/// low byte, and an engine beside it does not matter (run r1). Above 8 nothing
+/// is a format, and 5 to 8, which Windows has, are not here.
 pub fn format(v: u16) -> Result<Format, NtStatus> {
-    match v {
+    match v & 0xFF {
         0 | 1 => Err(NtStatus::INVALID_PARAMETER),
         2 => Ok(Format::Lznt1),
         3 => Ok(Format::Xpress),
@@ -33,11 +34,26 @@ pub fn format(v: u16) -> Result<Format, NtStatus> {
 /// `CompressionFormatAndEngine`, the format in its low byte: whether the
 /// engine is `COMPRESSION_ENGINE_MAXIMUM`.
 pub fn format_and_engine(v: u16) -> Result<(Format, bool), NtStatus> {
-    let format = format(v & 0xFF)?;
+    let format = format(v)?;
     match v >> 8 {
         0 => Ok((format, false)),
         1 => Ok((format, true)),
         _ => Err(NtStatus::NOT_SUPPORTED),
+    }
+}
+
+/// `RtlGetCompressionWorkSpaceSize`: the bytes that Windows' compression and
+/// its fragments need, in a 64-bit or a 32-bit process (run r1). None of it is
+/// used here, but a program may allocate what is said.
+pub fn work_space(format: Format, maximum: bool, wide: bool) -> (u32, u32) {
+    match (format, maximum) {
+        (Format::Lznt1, false) => (if wide { 65_568 } else { 32_784 }, CHUNK),
+        (Format::Lznt1, true) => (if wide { 32 } else { 16 }, CHUNK),
+        (Format::Xpress, false) => (if wide { 61_223 } else { 30_611 }, 0),
+        (Format::Xpress, true) => (if wide { 393_223 } else { 196_611 }, 0),
+        // The run does not have the maximum engine's; the same is inferred.
+        (Format::XpressHuff, _) if wide => (166_495, 5161),
+        (Format::XpressHuff, _) => (123_575, 5157),
     }
 }
 
@@ -53,6 +69,9 @@ pub const CHUNK: u32 = 0x1000;
 /// The uncompressed bytes that share a table of Huffman codes.
 const BLOCK: u64 = 0x1_0000;
 const MIN_MATCH: u32 = 3;
+/// The least that XPRESS compresses: Windows has no room large enough for 5
+/// bytes and takes 18 (run r1); that 6 are enough is inferred.
+const XPRESS_LEAST: u32 = 6;
 
 /// A buffer of the program.
 #[derive(Clone, Copy, Debug)]
@@ -139,15 +158,30 @@ impl Cursor {
 
 // ---------------------------------------------------------- decompression
 
-/// `RtlDecompressBufferEx`: the bytes written.
-pub fn decompress<M: Memory>(m: &mut M, format: Format, dst: Buffer, src: Buffer) -> Result<u32, NtStatus> {
+/// `RtlDecompressBufferEx`: the status, and the size to store. An error stores
+/// 0 or nothing (run r1).
+pub fn decompress<M: Memory>(m: &mut M, format: Format, dst: Buffer, src: Buffer) -> (NtStatus, Option<u32>) {
     let (mut out, mut input) = (dst.cursor(), src.cursor());
     let result = match format {
         Format::Lznt1 => lznt1_start(m, &input).and_then(|()| lznt1(m, &mut out, &mut input)),
-        Format::Xpress => xpress(m, &mut out, &mut input),
-        Format::XpressHuff => huffman(m, &mut out, &mut input),
+        Format::Xpress => xpress(m, &mut out, &mut input).ok_or(Bad::Quiet),
+        Format::XpressHuff => huffman(m, &mut out, &mut input).ok_or(Bad::Quiet),
     };
-    result.map(|()| out.done()).ok_or(BAD_COMPRESSION_BUFFER)
+    match result {
+        Ok(()) => (NtStatus::SUCCESS, Some(out.done())),
+        Err(Bad::NoSize) => (BAD_COMPRESSION_BUFFER, Some(0)),
+        Err(Bad::Quiet) => (BAD_COMPRESSION_BUFFER, None),
+    }
+}
+
+/// Data that cannot be decompressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Bad {
+    /// The size is stored, as 0.
+    NoSize,
+    /// The size is left as it was. (Windows leaves it, or stores what is no
+    /// size at all.)
+    Quiet,
 }
 
 /// The bits of a match's distance after `u` bytes of its chunk.
@@ -156,8 +190,8 @@ fn distance_bits(u: u32) -> u32 {
 }
 
 /// There is a chunk at all.
-fn lznt1_start<M: Memory>(m: &M, input: &Cursor) -> Option<()> {
-    { *input }.u16(m).map(drop)
+fn lznt1_start<M: Memory>(m: &M, input: &Cursor) -> Result<(), Bad> {
+    { *input }.u16(m).map(drop).ok_or(Bad::NoSize)
 }
 
 /// The next chunk: whether it is compressed, and its data. `Ok(None)` at
@@ -175,9 +209,9 @@ fn lznt1_header<M: Memory>(m: &M, input: &mut Cursor) -> Option<Option<(bool, Cu
 
 /// Decompress the chunks at `input`. A chunk that is not the last fills
 /// 4096 bytes, with zeroes if need be. The end of the output ends it.
-fn lznt1<M: Memory>(m: &mut M, out: &mut Cursor, input: &mut Cursor) -> Option<()> {
+fn lznt1<M: Memory>(m: &mut M, out: &mut Cursor, input: &mut Cursor) -> Result<(), Bad> {
     let mut chunk_end = out.at;
-    while let Some((compressed, data)) = lznt1_header(m, input)? {
+    while let Some((compressed, data)) = lznt1_header(m, input).ok_or(Bad::Quiet)? {
         let pad = chunk_end - out.at;
         if pad >= out.left() {
             break;
@@ -187,49 +221,57 @@ fn lznt1<M: Memory>(m: &mut M, out: &mut Cursor, input: &mut Cursor) -> Option<(
         chunk_end = out.at + u64::from(CHUNK);
         lznt1_chunk(m, out, compressed, data)?;
     }
-    Some(())
+    Ok(())
 }
 
 /// Decompress one chunk. Literals may be cut off by the end of the output,
 /// a match may not.
-fn lznt1_chunk<M: Memory>(m: &mut M, out: &mut Cursor, compressed: bool, mut data: Cursor) -> Option<()> {
+fn lznt1_chunk<M: Memory>(m: &mut M, out: &mut Cursor, compressed: bool, mut data: Cursor) -> Result<(), Bad> {
     let most = u64::from(CHUNK).min(out.left());
     let mut chunk = Cursor { start: out.at, at: out.at, end: out.at + most };
     if !compressed {
         let len = data.left().min(most);
         m.copy(chunk.at, data.at, len);
         out.at += len;
-        return Some(());
+        return Ok(());
     }
     'chunk: while data.left() != 0 {
-        let flags = data.u8(m)?;
+        let flags = data.u8(m).ok_or(Bad::NoSize)?;
         for i in 0..8 {
             if data.left() == 0 || chunk.at == out.end {
                 break 'chunk;
             }
             if flags >> i & 1 == 0 {
-                let byte = data.u8(m)?;
-                chunk.put_u8(m, byte)?;
+                let byte = data.u8(m).ok_or(Bad::NoSize)?;
+                chunk.put_u8(m, byte).ok_or(Bad::NoSize)?;
                 continue;
             }
-            let word = data.u16(m)?;
+            let word = data.u16(m).ok_or(Bad::NoSize)?;
             let length_bits = 16 - distance_bits(chunk.done());
             let len = (word & ((1 << length_bits) - 1)) + MIN_MATCH;
-            chunk.repeat(m, u64::from(word >> length_bits) + 1, len.into())?;
+            let offset = u64::from(word >> length_bits) + 1;
+            if offset > chunk.done().into() {
+                return Err(Bad::Quiet);
+            }
+            chunk.repeat(m, offset, len.into()).ok_or(Bad::NoSize)?;
         }
     }
     out.at = chunk.at;
-    Some(())
+    Ok(())
 }
 
 /// `RtlDecompressFragment` for LZNT1: the bytes from `offset` on, each
 /// chunk decompressed in a block of our own, so any part of it can be had.
 ///
-/// The data of a chunk that ends in front of the offset goes on with zeroes
-/// up to 4096 bytes, and a short uncompressed chunk is an error (D1275).
+/// The data of a compressed chunk that ends in front of the offset goes on
+/// with zeroes up to 4096 bytes; where it ends at the offset, that is the end.
+/// An uncompressed chunk is taken for 4096 bytes when its own reach the
+/// offset, so the compressed data behind a short one is part of it; else it is
+/// an error (all run r1's). Never more than the input is read, which Windows
+/// is not known to keep to.
 pub fn decompress_fragment<M: Heap>(m: &mut M, dst: Buffer, src: Buffer, offset: u32) -> Result<u32, NtStatus> {
     let (mut out, mut input) = (dst.cursor(), src.cursor());
-    lznt1_start(m, &input).ok_or(BAD_COMPRESSION_BUFFER)?;
+    lznt1_start(m, &input).map_err(|_| BAD_COMPRESSION_BUFFER)?;
     let work = m.allocate(CHUNK.into());
     if work == 0 {
         return Err(NtStatus::NO_MEMORY);
@@ -246,22 +288,30 @@ fn lznt1_fragment<M: Memory>(m: &mut M, out: &mut Cursor, input: &mut Cursor, of
         }
     }
     let (full, mut skip, mut pad) = (u64::from(CHUNK), u64::from(offset % CHUNK), 0);
-    while let Some((compressed, data)) = lznt1_header(m, input)? {
+    while let Some((compressed, mut data)) = lznt1_header(m, input)? {
         if pad >= out.left() {
             break;
         }
         m.fill(out.at, pad, 0);
         out.at += pad;
-        if !compressed && data.left() != full {
-            return None;
-        }
-        let mut chunk = work.cursor();
-        lznt1_chunk(m, &mut chunk, compressed, data)?;
-        m.fill(chunk.at, chunk.left(), 0);
-        let done = u64::from(chunk.done());
-        let size = if skip != 0 && done <= skip { full } else { done };
-        let len = (size - skip).min(out.left());
-        m.copy(out.at, work.at + skip, len);
+        let len = if compressed {
+            let mut chunk = work.cursor();
+            lznt1_chunk(m, &mut chunk, compressed, data).ok()?;
+            m.fill(chunk.at, chunk.left(), 0);
+            let done = u64::from(chunk.done());
+            if done == skip {
+                break;
+            }
+            let size = if done < skip { full } else { done };
+            let len = (size - skip).min(out.left());
+            m.copy(out.at, work.at + skip, len);
+            len
+        } else {
+            data.skip(skip).filter(|_| data.left() != 0)?;
+            let len = (full - skip).min(out.left()).min(input.end - data.at);
+            m.copy(out.at, data.at, len);
+            len
+        };
         out.at += len;
         pad = full - skip - len;
         skip = 0;
@@ -554,8 +604,11 @@ impl Finder {
 }
 
 /// `RtlCompressBuffer`: the status, a success or not, and with a success
-/// the bytes written.
+/// the bytes written. Only LZNT1 says that all bytes are 0, as also of none.
 pub fn compress<M: Heap>(m: &mut M, format: Format, maximum: bool, dst: Buffer, src: Buffer) -> (NtStatus, u32) {
+    if format == Format::Xpress && src.len < XPRESS_LEAST {
+        return (NtStatus::BUFFER_TOO_SMALL, 0);
+    }
     let tokens = if format == Format::XpressHuff { 4 * BLOCK } else { 0 };
     let work = m.allocate(Finder::BYTES + tokens);
     if work == 0 {
@@ -571,7 +624,7 @@ pub fn compress<M: Heap>(m: &mut M, format: Format, maximum: bool, dst: Buffer, 
         }
     };
     m.free(work);
-    let zeroes = src.len != 0 && (0..src.len.into()).all(|i| m.get(At::<u8>::new(src.at).add(i)) == 0);
+    let zeroes = format == Format::Lznt1 && (0..src.len.into()).all(|i| m.get(At::<u8>::new(src.at).add(i)) == 0);
     match result {
         None => (NtStatus::BUFFER_TOO_SMALL, 0),
         Some(()) if zeroes => (BUFFER_ALL_ZEROS, out.done()),
@@ -583,8 +636,9 @@ fn lznt1_pack<M: Memory>(m: &mut M, finder: &Finder, out: &mut Cursor) -> Option
     for start in (0..finder.len).step_by(CHUNK as usize) {
         let len = CHUNK.min(finder.len - start);
         let header = out.skip(2)?;
-        // What is not smaller than the bytes themselves is not worth it.
-        let room = out.left().min(u64::from(len) - 1);
+        // Bytes that take more than a whole chunk's are stored as they are.
+        // (Run r1 has 5 bytes in 8, so not only what is smaller counts.)
+        let room = out.left().min(CHUNK.into());
         let mut chunk = Cursor { start: out.at, at: out.at, end: out.at + room };
         let kind = if lznt1_pack_chunk(m, finder, start, len, &mut chunk).is_some() {
             out.at = chunk.at;
@@ -897,9 +951,12 @@ mod tests {
     fn unpack(format: Format, data: &[u8], len: u32) -> Result<Vec<u8>, NtStatus> {
         let mut m = Fake::<u64>::default();
         let (src, dst) = (buffer(&mut m, data), room(&mut m, len + 8));
-        let result = decompress(&mut m, format, Buffer { len, ..dst }, src);
+        let (status, size) = decompress(&mut m, format, Buffer { len, ..dst }, src);
         assert_eq!(m.at(dst.at + u64::from(len), 8), [0xCC; 8]);
-        result.map(|n| m.at(dst.at, n.into()).to_vec())
+        match status {
+            NtStatus::SUCCESS => Ok(m.at(dst.at, size.unwrap().into()).to_vec()),
+            status => Err(status),
+        }
     }
 
     fn pack(format: Format, maximum: bool, data: &[u8], len: u32) -> (NtStatus, Vec<u8>) {
@@ -986,17 +1043,28 @@ D E F# G F# E D E A F# F# G A A G F# E D D E F# E D D\0";
             for format in FORMATS {
                 for maximum in [false, true] {
                     let (status, packed) = pack(format, maximum, &data, 2 * len + 300);
-                    assert_eq!(status, NtStatus::SUCCESS);
+                    if format == Xpress && len < XPRESS_LEAST {
+                        assert_eq!(status, NtStatus::BUFFER_TOO_SMALL);
+                        continue;
+                    }
+                    let none = format == Lznt1 && len == 0;
+                    assert_eq!(status, if none { BUFFER_ALL_ZEROS } else { NtStatus::SUCCESS });
                     if packed.is_empty() {
                         // Nothing makes no chunk, and no chunk is an error.
-                        assert!(len == 0 && format == Lznt1);
+                        assert!(none);
                         continue;
                     }
                     assert_eq!(unpack(format, &packed, len).as_deref(), Ok(&*data), "{format:?} {len}");
                     // It fits exactly, and not in less.
                     assert_eq!(pack(format, maximum, &data, packed.len() as u32), (status, packed.clone()));
                     if let Some(less) = (packed.len() as u32).checked_sub(1) {
-                        assert_eq!(pack(format, maximum, &data, less).0, NtStatus::BUFFER_TOO_SMALL);
+                        // A chunk of LZNT1 may still fit as it is.
+                        match pack(format, maximum, &data, less) {
+                            (NtStatus::SUCCESS, packed) if format == Lznt1 => {
+                                assert_eq!(unpack(format, &packed, len).as_deref(), Ok(&*data));
+                            }
+                            (status, _) => assert_eq!(status, NtStatus::BUFFER_TOO_SMALL),
+                        }
                     }
                 }
             }
@@ -1007,7 +1075,7 @@ D E F# G F# E D E A F# F# G A A G F# E D D E F# E D D\0";
     fn zeroes_and_ratios() {
         for format in FORMATS {
             let (status, packed) = pack(format, false, &[0; 10_000], 10_000);
-            assert_eq!(status, BUFFER_ALL_ZEROS);
+            assert_eq!(status, if format == Lznt1 { BUFFER_ALL_ZEROS } else { NtStatus::SUCCESS });
             assert_eq!(unpack(format, &packed, 10_000), Ok(vec![0; 10_000]));
             let text = TEXT.repeat(100);
             let (standard, best) = (pack(format, false, &text, 20_000).1, pack(format, true, &text, 20_000).1);
@@ -1190,6 +1258,57 @@ D E F# G F# E D E A F# F# G A A G F# E D D E F# E D D\0";
         }
     }
 
+    /// Run r1's: which errors store a size of 0.
+    #[test]
+    fn sizes_of_errors() {
+        let size = |data: &str, len: u32| {
+            let mut m = Fake::<u64>::default();
+            let (src, dst) = (buffer(&mut m, &hex(data)), room(&mut m, len));
+            decompress(&mut m, Lznt1, dst, src)
+        };
+        let (no_size, quiet) = ((BAD_COMPRESSION_BUFFER, Some(0)), (BAD_COMPRESSION_BUFFER, None));
+        let a_match = "06 b0 10 70 71 72 73 09 30";
+        assert_eq!(size(a_match, 16), (NtStatus::SUCCESS, Some(16)));
+        assert_eq!(size(a_match, 15), no_size);
+        assert_eq!(size("05 b0 10 70 71 72 73 09", 32), no_size, "a match cut in two");
+        assert_eq!((size("", 32), size("03", 32)), (no_size, no_size));
+        assert_eq!(size("02 b0 01 00 30", 32), quiet, "a match before the start");
+        assert_eq!((size("03 b0", 32), size("03 b0 00 6b 6c", 32)), (quiet, quiet));
+    }
+
+    #[test]
+    fn chunks_that_do_not_shrink() {
+        let (few, zeroes) = (hex("01 02 03 04 05"), [vec![0; 4096], vec![1]].concat());
+        assert_eq!(pack(Lznt1, false, &few, 100).1, hex("05 b0 00 01 02 03 04 05"));
+        assert_eq!(pack(Lznt1, false, &zeroes, 100).1, hex("03 b0 02 00 fc 0f 01 b0 00 01"));
+        let mut r = Lcg(3);
+        let noise: Vec<u8> = (0..4096).map(|_| r.next() as u8).collect();
+        assert_eq!(pack(Lznt1, false, &noise, 5000).1, [&hex("ff 3f")[..], &noise].concat());
+    }
+
+    /// Run r1's fragments of a short chunk and one of 2 bytes: what is at the
+    /// offset, with room for 6 bytes.
+    #[test]
+    fn fragments_of_short_chunks() {
+        let compressed = hex("03 b0 00 6b 6c 6d 02 b0 00 78 79");
+        let stored = hex("03 30 6b 6c 6d 6e 02 b0 00 78 79");
+        for (offset, packed, plain) in [
+            (0, "6b 6c 6d", Some("6b 6c 6d 6e 02 b0")),
+            (2, "6d", Some("6d 6e 02 b0 00 78")),
+            (3, "", Some("6e 02 b0 00 78 79")),
+            (4, "00 00 00 00 00 00", None),
+            (100, "00 00 00 00 00 00", None),
+            (4095, "00 78 79", None),
+            (4096, "78 79", Some("78 79")),
+            (4098, "", Some("")),
+            (4099, "00 00 00 00 00 00", Some("00 00 00 00 00 00")),
+            (8192, "", Some("")),
+        ] {
+            assert_eq!(fragment(&compressed, offset, 6), Ok(hex(packed)), "{offset}");
+            assert_eq!(fragment(&stored, offset, 6), plain.map(hex).ok_or(BAD_COMPRESSION_BUFFER), "{offset}");
+        }
+    }
+
     fn fragment(data: &[u8], offset: u32, len: u32) -> Result<Vec<u8>, NtStatus> {
         let mut m = Fake::<u64>::default();
         let (src, dst) = (buffer(&mut m, data), room(&mut m, len));
@@ -1233,7 +1352,7 @@ D E F# G F# E D E A F# F# G A A G F# E D D E F# E D D\0";
                 assert_eq!(fragment(&packed, offset, len).as_deref(), Ok(&data[offset as usize..][..len as usize]));
             }
         }
-        // A plain chunk has to be full, and there has to be a header.
+        // There has to be a header.
         let mut s = Stream::default();
         for len in [4096usize, 50] {
             s.chunk(false, |s| {
@@ -1242,7 +1361,7 @@ D E F# G F# E D E A F# F# G A A G F# E D D E F# E D D\0";
             });
         }
         assert_eq!(fragment(&s.packed, 96, 4000), Ok(vec![9; 4000]));
-        assert_eq!(fragment(&s.packed, 96, 4001), Err(BAD_COMPRESSION_BUFFER));
+        assert_eq!(fragment(&s.packed, 96, 4001), Ok(vec![9; 4001]));
         assert_eq!(fragment(&s.packed[..1], 0, 100), Err(BAD_COMPRESSION_BUFFER));
         let mut m = Fake::<u64>::default();
         m.fail_after = Some(0);
@@ -1303,9 +1422,11 @@ D E F# G F# E D E A F# F# G A A G F# E D D E F# E D D\0";
 
     #[test]
     fn formats_and_engines() {
-        let all = [0, 1, 2, 3, 4, 5, 8, 9, 0x100, 0x102, 0xFFFF].map(format);
+        let all = [0, 1, 0x100, 2, 0x102, 0x402, 3, 4, 5, 8, 9, 0xFFFF].map(format);
         let (invalid, unsupported) = (Err(NtStatus::INVALID_PARAMETER), Err(UNSUPPORTED_COMPRESSION));
-        let want = [invalid, invalid, Ok(Lznt1), Ok(Xpress), Ok(XpressHuff)].into_iter().chain([unsupported; 6]);
+        let want = [invalid, invalid, invalid, Ok(Lznt1), Ok(Lznt1), Ok(Lznt1), Ok(Xpress), Ok(XpressHuff)]
+            .into_iter()
+            .chain([unsupported; 4]);
         assert!(all.into_iter().eq(want));
         assert_eq!(format_and_engine(0x103), Ok((Xpress, true)));
         assert_eq!(format_and_engine(0x204), Err(NtStatus::NOT_SUPPORTED));

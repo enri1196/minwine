@@ -388,10 +388,9 @@ static DATA_FILES: SharedList<DataFile> = SharedList::new();
 /// FileSize, HANDLE FileHandle, PACTIVATION_CONTEXT ActCtx)`: phnt has the
 /// table and its arguments, not the statuses, which are inferred, here and
 /// below. The file handle and the activation context are not kept: nothing
-/// gives them back. The context is no parameter here: the SDK's x86 import
-/// library has 16 bytes of arguments, without it.
+/// gives them back. Five arguments on Windows (run r1, D1330).
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrAddLoadAsDataTable(module: Ptr, path: Ptr, size: Ptr, _file: SPtr) -> u32 {
+pub extern "system" fn LdrAddLoadAsDataTable(module: Ptr, path: Ptr, size: Ptr, _file: SPtr, _context: Ptr) -> u32 {
     let path = wide(path);
     let Some(mut copy) = copy_in(path, if path == 0 { 0 } else { ptr::wcslen(path) }) else {
         return NtStatus::NO_MEMORY.to_raw();

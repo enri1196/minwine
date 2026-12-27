@@ -1,16 +1,19 @@
-//! OEM strings (code page 437, as `convert.rs`) and code page tables
-//! (D1277): `convert.rs`'s twins for the OEM code page, whose
-//! `RtlOemToUnicodeN` is there, and `rtl::codepage`.
+//! OEM strings and code page tables (D1277): `convert.rs`'s twins for the
+//! OEM code page, whose `RtlOemToUnicodeN` is there, and `rtl::codepage`.
+//!
+//! The upper-case functions write code page 437; the others write the ANSI
+//! code page's bytes, although their names say OEM: native run 51923981536
+//! has 'é' as E9 and as 90 (D1330).
 //!
 //! Learn (ntifs.h) gives the statuses: a buffer that takes only part of the
 //! text is `STATUS_BUFFER_OVERFLOW`, and a character without an OEM form
-//! fails a counted conversion with `STATUS_UNMAPPABLE_CHARACTER`; elsewhere
-//! it is `?`. Windows also has best fits for some, which cp437 lacks.
+//! fails a counted or an upper-case string with
+//! `STATUS_UNMAPPABLE_CHARACTER`; elsewhere it is `?`. Windows also has best fits for some, which cp437 lacks.
 
 use nt_types::abi::{AnsiString, BuffPtr, UnicodeString};
 use nt_types::{NtStatus, Ptr, narrow, wide};
 use rtl::codepage::{self, Done};
-use rtl::{case, cp437};
+use rtl::{case, cp437, cp1252};
 
 use crate::convert::{RtlOemToUnicodeN, RtlUTF8ToUnicodeN, RtlUnicodeToUTF8N};
 use crate::mem::{Guest, release};
@@ -19,7 +22,7 @@ use crate::strings::{self, set, units, us_units};
 
 /// `STATUS_INVALID_PARAMETER_2`: a string too long for a counted one.
 const TOO_LONG: NtStatus = NtStatus::INVALID_PARAMETER_2;
-/// The character cp437 has for one it does not.
+/// The character a code page has for one it does not.
 const DEFAULT: u8 = b'?';
 
 /// Report the bytes written, and whether they are all.
@@ -30,16 +33,22 @@ fn finish(done: Done, written: Ptr) -> u32 {
     if done.whole { NtStatus::SUCCESS.to_raw() } else { NtStatus::BUFFER_OVERFLOW.to_raw() }
 }
 
-fn same(c: u16) -> u16 {
-    c
+/// The byte of `c` in code page 1252.
+fn plain(c: u16) -> Option<u8> {
+    cp1252::from_unicode(c)
+}
+
+/// The byte of `c`'s upper case in code page 437.
+fn upper(c: u16) -> Option<u8> {
+    cp437::from_unicode(case::upcase(c))
 }
 
 /// The OEM bytes of `text`, as many as `room` takes, to `dst`.
-fn to_oem(dst: u64, room: u32, text: impl Iterator<Item = u16>, len: u32, map: fn(u16) -> u16) -> Done {
+fn to_oem(dst: u64, room: u32, text: impl Iterator<Item = u16>, len: u32, byte: fn(u16) -> Option<u8>) -> Done {
     let out = GuestPtr::<u8>::new(dst);
     let n = len.min(room);
     for (i, c) in text.take(n as usize).enumerate() {
-        out.add(i).write(cp437::from_unicode(map(c)).unwrap_or(DEFAULT));
+        out.add(i).write(byte(c).unwrap_or(DEFAULT));
     }
     Done { bytes: n, whole: n == len }
 }
@@ -48,7 +57,7 @@ fn to_oem(dst: u64, room: u32, text: impl Iterator<Item = u16>, len: u32, map: f
 /// PULONG BytesInOemString, PCWCH UnicodeString, ULONG BytesInUnicodeString)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlUnicodeToOemN(dst: Ptr, room: u32, written: Ptr, src: Ptr, len: u32) -> u32 {
-    finish(to_oem(wide(dst), room, units(wide(src), len as usize / 2), len / 2, same), written)
+    finish(to_oem(wide(dst), room, units(wide(src), len as usize / 2), len / 2, plain), written)
 }
 
 /// `NTSTATUS RtlUpcaseUnicodeToOemN(PCHAR OemString, ULONG
@@ -56,7 +65,7 @@ pub extern "system" fn RtlUnicodeToOemN(dst: Ptr, room: u32, written: Ptr, src: 
 /// BytesInUnicodeString)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlUpcaseUnicodeToOemN(dst: Ptr, room: u32, written: Ptr, src: Ptr, len: u32) -> u32 {
-    finish(to_oem(wide(dst), room, units(wide(src), len as usize / 2), len / 2, case::upcase), written)
+    finish(to_oem(wide(dst), room, units(wide(src), len as usize / 2), len / 2, upper), written)
 }
 
 /// `ULONG RtlUnicodeStringToOemSize(PCUNICODE_STRING UnicodeString)`: the
@@ -86,25 +95,34 @@ pub extern "system" fn RtlxOemStringToUnicodeSize(s: Ptr) -> u32 {
 }
 
 /// An OEM string of `src` in `dst`'s buffer, or in a new one the caller
-/// frees with `RtlFreeOemString`. A counted one has no terminator and only
-/// characters the code page has.
-fn oem_string(dst: Ptr, src: Ptr, allocate: u8, map: fn(u16) -> u16, counted: bool) -> u32 {
+/// frees with `RtlFreeOemString`. A counted one has no terminator, and an
+/// empty one no buffer. With `strict` every character needs a byte: without
+/// one the descriptor a new buffer was meant for has lost its own (run
+/// 51923981536; the lengths it then has are inferred).
+fn oem_string(dst: Ptr, src: Ptr, allocate: u8, byte: fn(u16) -> Option<u8>, strict: bool, counted: bool) -> u32 {
     let dst = GuestPtr::<AnsiString>::new(wide(dst));
     let s = GuestPtr::<UnicodeString>::new(wide(src)).read();
     let len = u32::from(s.length) / 2;
     let total = len + u32::from(!counted);
-    if counted && us_units(s).any(|c| cp437::from_unicode(map(c)).is_none()) {
+    if total == 0 {
+        set(dst, AnsiString { length: 0, maximum_length: 0, buffer: BuffPtr::new(0) });
+        return NtStatus::SUCCESS.to_raw();
+    }
+    if strict && us_units(s).any(|c| byte(c).is_none()) {
+        if allocate != 0 {
+            set(dst, AnsiString { length: len as u16, maximum_length: total as u16, buffer: BuffPtr::new(0) });
+        }
         return NtStatus::UNMAPPABLE_CHARACTER.to_raw();
     }
     let mut d = dst.read();
     d.length = len as u16;
     if allocate != 0 {
-        let Some(b) = strings::caller_buffer(total.max(1).into()) else { return NtStatus::NO_MEMORY.to_raw() };
+        let Some(b) = strings::caller_buffer(total.into()) else { return NtStatus::NO_MEMORY.to_raw() };
         d = AnsiString { length: d.length, maximum_length: total as u16, buffer: BuffPtr::new(b) };
     } else if u32::from(d.maximum_length) < total {
         return NtStatus::BUFFER_OVERFLOW.to_raw();
     }
-    to_oem(d.buffer.addr(), len, us_units(s), len, map);
+    to_oem(d.buffer.addr(), len, us_units(s), len, byte);
     if !counted {
         GuestPtr::from(d.buffer.add(len as usize)).write(0);
     }
@@ -116,7 +134,7 @@ fn oem_string(dst: Ptr, src: Ptr, allocate: u8, map: fn(u16) -> u16, counted: bo
 /// PCUNICODE_STRING SourceString, BOOLEAN AllocateDestinationString)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlUnicodeStringToOemString(dst: Ptr, src: Ptr, allocate: u8) -> u32 {
-    oem_string(dst, src, allocate, same, false)
+    oem_string(dst, src, allocate, plain, false, false)
 }
 
 /// `NTSTATUS RtlUpcaseUnicodeStringToOemString(POEM_STRING
@@ -124,7 +142,7 @@ pub extern "system" fn RtlUnicodeStringToOemString(dst: Ptr, src: Ptr, allocate:
 /// AllocateDestinationString)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlUpcaseUnicodeStringToOemString(dst: Ptr, src: Ptr, allocate: u8) -> u32 {
-    oem_string(dst, src, allocate, case::upcase, false)
+    oem_string(dst, src, allocate, upper, true, false)
 }
 
 /// `NTSTATUS RtlUnicodeStringToCountedOemString(POEM_STRING
@@ -132,7 +150,7 @@ pub extern "system" fn RtlUpcaseUnicodeStringToOemString(dst: Ptr, src: Ptr, all
 /// AllocateDestinationString)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlUnicodeStringToCountedOemString(dst: Ptr, src: Ptr, allocate: u8) -> u32 {
-    oem_string(dst, src, allocate, same, true)
+    oem_string(dst, src, allocate, plain, true, true)
 }
 
 /// `NTSTATUS RtlUpcaseUnicodeStringToCountedOemString(POEM_STRING
@@ -140,7 +158,7 @@ pub extern "system" fn RtlUnicodeStringToCountedOemString(dst: Ptr, src: Ptr, al
 /// AllocateDestinationString)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlUpcaseUnicodeStringToCountedOemString(dst: Ptr, src: Ptr, allocate: u8) -> u32 {
-    oem_string(dst, src, allocate, case::upcase, true)
+    oem_string(dst, src, allocate, upper, true, true)
 }
 
 /// `NTSTATUS RtlOemStringToUnicodeString(PUNICODE_STRING DestinationString,

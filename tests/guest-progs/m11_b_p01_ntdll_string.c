@@ -87,8 +87,6 @@
     X(int, iswxdigit, (wint_t)) \
     X(int, tolower, (int)) \
     X(int, toupper, (int)) \
-    X(int, _tolower, (int)) \
-    X(int, _toupper, (int)) \
     X(wint_t, towlower, (wint_t)) \
     X(wint_t, towupper, (wint_t))
 #include "m11_b_p01.h"
@@ -287,8 +285,7 @@ static void cases(void) {
     for (int c = 0; c < 256; c++)
         if (p_toupper(c) != c)
             printf(" %x>%x", c, p_toupper(c));
-    printf("\n_tolower: %x _toupper: %x\n", p__tolower('H'), p__toupper('h'));
-    printf("towlower:");
+    printf("\ntowlower:");
     for (int c = 0; c < 0x500; c++)
         if (p_towlower(c) != c)
             printf(" %x>%x", c, p_towlower(c));

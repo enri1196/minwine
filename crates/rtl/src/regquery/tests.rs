@@ -193,7 +193,7 @@ fn routines<P: Word>(mut w: World<P>) {
     assert_eq!(w.calls, ["text 1 lathe 3", "path 1 drive\\x 0"]);
     w.query(&[(true, 0, "list", 0, 0, NO), (true, NOEXPAND, "list", 0, 0, NO), (true, NOEXPAND, "path", 0, 0, NO)])
         .unwrap();
-    assert_eq!(w.calls, ["list 1 a 0", "list 1 bc 0", "list 7 12 0", "path 2 %D%\\x 0"]);
+    assert_eq!(w.calls, ["list 1 a 0", "list 1 bc 0", "list 7 14 0", "path 2 %D%\\x 0"]);
     w.query(&[(true, 0, "", 0, 0, NO)]).unwrap();
     assert_eq!(w.calls.len(), 7, "every value, the list's strings apart");
     w.query(&[(true, NOVALUE, "", 5, 0, NO), (true, NOVALUE, "gone", 5, 0, NO)]).unwrap();
@@ -203,9 +203,16 @@ fn routines<P: Word>(mut w: World<P>) {
 fn defaults<P: Word>(mut w: World<P>) {
     w.query(&[(true, 0, "gone", 0, SZ, &bytes("def\0")), (true, 0, "gone", 0, MULTI_SZ, &bytes("a\0b\0\0"))]).unwrap();
     assert_eq!(w.calls, ["gone 1 def 0", "gone 1 a 0", "gone 1 b 0"]);
+    w.query(&[
+        (true, REQUIRED, "gone", 0, SZ, &bytes("def\0")),
+        (true, NOEXPAND, "gone", 0, MULTI_SZ, &bytes("a\0\0")),
+    ])
+    .unwrap();
+    assert_eq!(w.calls, ["gone 1 def 0", "gone 7 6 0"]);
     let missing = Err(NtStatus::OBJECT_NAME_NOT_FOUND);
-    assert_eq!(w.query(&[(true, REQUIRED, "gone", 0, SZ, &bytes("def\0"))]), missing);
-    assert_eq!(w.query(&[(true, REQUIRED | SUBKEY, "gone", 0, 0, NO)]), missing);
+    for flags in [REQUIRED, SUBKEY, REQUIRED | SUBKEY] {
+        assert_eq!(w.query(&[(true, flags, "gone", 0, 0, NO)]), missing);
+    }
 }
 
 fn subkeys<P: Word>(mut w: World<P>) {
@@ -215,9 +222,9 @@ fn subkeys<P: Word>(mut w: World<P>) {
         (true, 0, "text", 0, SZ, &bytes("def\0")),
         (true, TOPKEY, "text", 0, 0, NO),
         (true, SUBKEY, "sub", 0, 0, NO),
-        (false, SUBKEY, "gone", 0, 0, NO),
-        (true, 0, "text", 0, 0, NO),
-        (true, 0, "", 0, 0, NO),
+        // The end of the table.
+        (false, 0, "text", 0, 0, NO),
+        (true, TOPKEY, "text", 0, 0, NO),
     ])
     .unwrap();
     assert_eq!(w.calls, ["one 1 1 0", "text 1 def 0", "text 1 lathe 0", "one 1 1 0", "two 1 2 0"]);
@@ -230,7 +237,7 @@ fn answers<P: Word>(mut w: World<P>) {
     w.answer = NtStatus::UNSUCCESSFUL;
     assert_eq!((w.query(&two), w.calls.len()), (Err(NtStatus::UNSUCCESSFUL), 1));
     let bad = Err(NtStatus::INVALID_PARAMETER);
-    assert_eq!(w.query(&[(false, 0, "text", 0, 0, NO)]), bad);
+    assert_eq!(w.query(&[(false, DIRECT, "", 0, 0, NO)]), bad);
     assert_eq!(w.query(&[(true, DIRECT, "text", 0, 0, NO)]), bad);
     assert_eq!(w.query(&[(true, SUBKEY, "", 0, 0, NO)]), bad);
 }
@@ -263,7 +270,8 @@ fn direct<P: Word>(mut w: World<P>) {
     assert_eq!((text(&w, at).as_str(), w.read_u16(at)), ("lathe", 10));
     one(&mut w, "open", at, 0, 0).unwrap();
     assert_eq!((text(&w, at).as_str(), w.read_u16(at)), ("mill", 8));
-    assert_eq!(one(&mut w, "path", at, 0, 0), Err(NtStatus::BUFFER_TOO_SMALL));
+    one(&mut w, "path", at, 0, 0).unwrap();
+    assert_eq!((text(&w, at).as_str(), w.read_u16(at)), ("mill", 8), "a short buffer is left alone");
     assert_eq!(one(&mut w, "list", at, 0, 0), Err(NtStatus::INVALID_PARAMETER));
     one(&mut w, "list", at, NOEXPAND, 0).unwrap();
     assert_eq!(w.read_u16(at), 10, "the strings and their terminators");
@@ -284,12 +292,14 @@ fn direct<P: Word>(mut w: World<P>) {
         (10, 3, 9)
     );
     w.write_u32(buffer, 17);
-    assert_eq!(one(&mut w, "blob", buffer, 0, 0), Err(NtStatus::BUFFER_TOO_SMALL));
+    one(&mut w, "blob", buffer, 0, 0).unwrap();
+    assert_eq!(w.read_u32(buffer), 17);
     w.write_u32(buffer, -10i32 as u32);
     one(&mut w, "blob", buffer, 0, 0).unwrap();
     assert_eq!((w.read_u8(buffer), w.get(At::<u8>::new(buffer).add(9))), (0, 9));
     w.write_u32(buffer, -9i32 as u32);
-    assert_eq!(one(&mut w, "blob", buffer, 0, 0), Err(NtStatus::BUFFER_TOO_SMALL));
+    one(&mut w, "blob", buffer, 0, 0).unwrap();
+    assert_eq!(w.read_u32(buffer), -9i32 as u32);
 }
 
 fn no_memory<P: Word>(mut w: World<P>) {
@@ -331,7 +341,7 @@ fn fallbacks<P: Word>(mut w: World<P>) {
     };
     assert_eq!(ask("one", [1, 2], 12), (Ok(()), SZ, 4));
     assert_eq!(ask("blob", [1, 2], 12), (Ok(()), 3, 10));
-    assert_eq!(ask("blob", [0, 1], 9), (Err(NtStatus::BUFFER_TOO_SMALL), 3, 10));
+    assert_eq!(ask("blob", [0, 1], 9), (Err(NtStatus::BUFFER_OVERFLOW), 3, 10));
     let missing = Err(NtStatus::OBJECT_NAME_NOT_FOUND);
     assert_eq!((ask("blob", [2, 0], 12).0, ask("blob", [0, 0], 12).0), (missing, missing));
 }

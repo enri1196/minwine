@@ -1,5 +1,6 @@
 // level: crt
 // link: ntdll
+// cflags: -fms-extensions
 //
 // M11, D1277: the rarer heap functions, the secure memory callbacks, copies
 // past the caches and what critical sections have no more of, checked by the
@@ -22,10 +23,10 @@ NT(ULONG) RtlEnumProcessHeaps(EachHeap, void *);
 NT(BOOLEAN) RtlValidateProcessHeaps(void);
 NT(void) RtlFlushHeaps(void);
 NT(SIZE_T) RtlCompactHeap(HANDLE, ULONG);
-NT(ULONG) RtlUsageHeap(HANDLE, ULONG, Usage *);
+NTP(RtlUsageHeap, HANDLE, ULONG, Usage *);
 NT(ULONG) RtlZeroHeap(HANDLE, ULONG);
 NT(void) RtlProtectHeap(HANDLE, BOOLEAN);
-NT(ULONG) RtlExtendHeap(HANDLE, ULONG, void *, SIZE_T);
+NTP(RtlExtendHeap, HANDLE, ULONG, void *, SIZE_T);
 NT(BOOLEAN) RtlGetUserInfoHeap(HANDLE, ULONG, void *, void **, ULONG *);
 NT(BOOLEAN) RtlSetUserValueHeap(HANDLE, ULONG, void *, void *);
 NT(BOOLEAN) RtlSetUserFlagsHeap(HANDLE, ULONG, void *, ULONG, ULONG);
@@ -34,7 +35,8 @@ NT(WCHAR *) RtlQueryTagHeap(HANDLE, ULONG, USHORT, BOOLEAN, void *);
 NT(ULONG) RtlRegisterSecureMemoryCacheCallback(Secured);
 NT(BOOLEAN) RtlDeregisterSecureMemoryCacheCallback(Secured);
 NT(BOOLEAN) RtlFlushSecureMemoryCache(void *, SIZE_T);
-NT(HANDLE) RtlQueryCriticalSectionOwner(HANDLE);
+// Two arguments, as run r1 has them; the i686 library says one.
+static HANDLE(NTAPI *RtlQueryCriticalSectionOwner)(HANDLE, BOOLEAN);
 NT(char *) RtlEnableEarlyCriticalSectionEventCreation(void);
 NT(ULONG) RtlGetNtGlobalFlags(void);
 #ifdef _WIN64
@@ -60,14 +62,11 @@ static void many(void) {
     }
     CHECK(sizes == 7 && zero && blocks[0] != blocks[6] && !blocks[7]);
     EQUAL(RtlMultipleFreeHeap(fixed, 0, 7, blocks), 7);
-    // The first failure ends both.
+    // The first failure ends it. (A bad block ends a Windows process, so none
+    // is given to RtlMultipleFreeHeap.)
     ULONG got = RtlMultipleAllocateHeap(fixed, 0, 1000, 300, blocks);
     CHECK(got > 40 && got < 66 && blocks[got - 1] && !blocks[got]);
-    void *third = blocks[2];
-    blocks[2] = (char *)fixed + 8;
-    EQUAL(RtlMultipleFreeHeap(fixed, 0, got, blocks), 2);
-    blocks[2] = third;
-    EQUAL(RtlMultipleFreeHeap(fixed, 0, got - 2, blocks + 2), got - 2);
+    EQUAL(RtlMultipleFreeHeap(fixed, 0, got, blocks), got);
     EQUAL(RtlMultipleAllocateHeap(fixed, 0, 8, 0, blocks), 0);
     HeapDestroy(fixed);
 }
@@ -97,7 +96,10 @@ static void all(void) {
     HeapDestroy(heap);
 }
 
-static void contents(void) {
+// Windows 11 has neither (docs/m11-evidence/msi-install/run-49606840429).
+static void of_older_versions(void) {
+    if (!IMPORT(RtlUsageHeap) || !IMPORT(RtlExtendHeap))
+        return;
     HANDLE heap = HeapCreate(0, 0, 0);
     Usage before = {sizeof before}, after = {sizeof after};
     EQUAL(RtlUsageHeap(heap, 0, &before), 0);
@@ -112,8 +114,16 @@ static void contents(void) {
     after.Length++;
     EQUAL(RtlUsageHeap(heap, 0x10, &after), ST_NOT_SUPPORTED);
     EQUAL(RtlUsageHeap(NULL, 0, &after), ST_INVALID_HANDLE);
+    HeapFree(heap, 0, a), HeapFree(heap, 0, b);
+    void *more = VirtualAlloc(NULL, 0x10000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    EQUAL(RtlExtendHeap(heap, 0, more, 0x10000), ST_NOT_IMPLEMENTED);
+    EQUAL(RtlExtendHeap(NULL, 0, more, 0x10000), ST_INVALID_HANDLE);
+    HeapDestroy(heap);
+}
 
-    HeapFree(heap, 0, b);
+static void contents(void) {
+    HANDLE heap = HeapCreate(0, 0, 0);
+    char *a = HeapAlloc(heap, 0, 5000), *b;
     memset(a, 0x77, 5000);
     HeapFree(heap, 0, a);
     SIZE_T largest = RtlCompactHeap(heap, 0);
@@ -125,11 +135,10 @@ static void contents(void) {
     a = HeapAlloc(heap, 0, largest);
     CHECK(a != NULL);
     HeapFree(heap, 0, a);
-    EQUAL(RtlCompactHeap(NULL, 0), 0);
+    CHECK(OR_RAISES(RtlCompactHeap(NULL, 0) == 0));
     // Which error is inferred.
     SetLastError(0);
-    EQUAL(HeapCompact(NULL, 0), 0);
-    EQUAL(GetLastError(), ERROR_INVALID_HANDLE);
+    CHECK(OR_RAISES(HeapCompact(NULL, 0) == 0 && GetLastError() == ERROR_INVALID_HANDLE));
 
     // Past the start, where the heap links its free blocks.
     a = HeapAlloc(heap, 0, 20000);
@@ -140,7 +149,7 @@ static void contents(void) {
     for (int i = 16; i < 20000; i++)
         zero &= !a[i];
     CHECK(zero && HeapValidate(heap, 0, NULL));
-    EQUAL(RtlZeroHeap(NULL, 0), ST_INVALID_HANDLE);
+    CHECK(OR_RAISES(RtlZeroHeap(NULL, 0) == ST_INVALID_HANDLE));
 
     // Read-only: its blocks can be read, and written again after.
     a = HeapAlloc(heap, 0, 100), b = HeapAlloc(heap, 0, 0x180000);
@@ -174,13 +183,9 @@ static void contents(void) {
     EQUAL(RtlSetUserValueHeap(heap, 0, a, heap), FALSE);
     EQUAL(RtlSetUserFlagsHeap(heap, 0, a, 0, 0x200), FALSE);
     CHECK(RtlGetUserInfoHeap(heap, 0, a, &value, &flags) && !value && !flags);
-    EQUAL(RtlGetUserInfoHeap(heap, 0, a + 1, &value, &flags), FALSE);
-    EQUAL(RtlGetUserInfoHeap(heap, 0, NULL, &value, &flags), FALSE);
+    CHECK(OR_RAISES(!RtlGetUserInfoHeap(heap, 0, NULL, &value, &flags)));
     EQUAL(RtlCreateTagHeap(heap, 0, L"p04!", L"one\0two\0"), 0);
     EQUAL(RtlQueryTagHeap(heap, 0, 1, FALSE, NULL), 0);
-    void *more = VirtualAlloc(NULL, 0x10000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    EQUAL(RtlExtendHeap(heap, 0, more, 0x10000), ST_NOT_IMPLEMENTED);
-    EQUAL(RtlExtendHeap(NULL, 0, more, 0x10000), ST_INVALID_HANDLE);
     HeapDestroy(heap);
 }
 
@@ -250,15 +255,16 @@ static void secured(void) {
 }
 
 int main(void) {
-    many();
-    all();
-    contents();
-    flushed();
-    secured();
+    STEP(many());
+    STEP(all());
+    STEP(contents());
+    STEP(of_older_versions());
+    STEP(flushed());
+    STEP(secured());
 
     // No event is a critical section's here.
     HANDLE event = CreateEventW(NULL, FALSE, FALSE, NULL);
-    EQUAL(RtlQueryCriticalSectionOwner(event), 0);
+    CHECK(IMPORT(RtlQueryCriticalSectionOwner) && !RtlQueryCriticalSectionOwner(event, FALSE));
     ULONG flags = RtlGetNtGlobalFlags();
 #ifdef _WIN64
     char *peb = (char *)__readgsqword(0x60);

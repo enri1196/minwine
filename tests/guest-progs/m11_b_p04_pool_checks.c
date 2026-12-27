@@ -3,7 +3,8 @@
 //
 // M11, D1277: thread pool functions Wine lacks (D49), checked by the program
 // itself against phnt: the older timer calls, a program's own routine to start
-// the default pool's workers, and a pool's base priority.
+// the default pool's workers, and a pool's base priority. "Run r1" is native
+// run 51923981536 (D1330).
 
 #include "m11_b_p04.h"
 
@@ -12,6 +13,7 @@ NTP(RtlDeleteTimerQueueEx, HANDLE, HANDLE);
 NTP(RtlSetTimer, HANDLE, HANDLE *, WAITORTIMERCALLBACK, void *, ULONG, ULONG, ULONG);
 NTP(RtlCancelTimer, HANDLE, HANDLE);
 NTP(RtlSetThreadPoolStartFunc, void *, void *);
+NTP(RtlDeregisterWait, HANDLE);
 NTP(RtlQueueWorkItem, void(NTAPI *)(void *), void *, ULONG);
 NTP(TpSetPoolThreadBasePriority, TP_POOL *, LONG);
 
@@ -56,8 +58,9 @@ static VOID CALLBACK until_done(void *context, BOOLEAN timed_out) {
         return;
     while (!again.wait)
         SwitchToThread();
-    // Its own wait: never waited for, whatever is asked.
-    again.error = UnregisterWaitEx(again.wait, INVALID_HANDLE_VALUE) ? 0 : GetLastError();
+    // Its own wait. Asked to wait for itself, Windows does so for ever (run
+    // r1; Learn forbids it), so that is not tried.
+    again.error = UnregisterWaitEx(again.wait, NULL) ? 0 : GetLastError();
     SetEvent(again.ended);
 }
 static void repeating(void) {
@@ -122,11 +125,11 @@ static void groups(void) {
 }
 
 // A queue is deleted after its timer, whose callback still runs: the deletion
-// waits for it or says it is pending, as if the timer were still there (Learn,
-// DeleteTimerQueueEx).
+// waits for it if asked to, and so does the event; without either it is a
+// plain success (run r1), unlike with a running timer still there.
 static struct {
     HANDLE queue, timer, running, go_on;
-    BOOL by_itself, whole_queue;
+    BOOL by_itself;
     LONG ended;
 } late;
 static VOID CALLBACK outlives(void *context, BOOLEAN timed_out) {
@@ -136,10 +139,7 @@ static VOID CALLBACK outlives(void *context, BOOLEAN timed_out) {
         SwitchToThread();
     if (late.by_itself) {
         SetLastError(0);
-        // Its own deletion never waits for itself, whatever it asks for.
-        BOOL done = late.whole_queue ? DeleteTimerQueueEx(late.queue, INVALID_HANDLE_VALUE)
-                                     : DeleteTimerQueueTimer(late.queue, late.timer, NULL);
-        CHECK(!done && GetLastError() == ERROR_IO_PENDING);
+        CHECK(!DeleteTimerQueueTimer(late.queue, late.timer, NULL) && GetLastError() == ERROR_IO_PENDING);
     }
     SetEvent(late.running);
     WaitForSingleObject(late.go_on, 10000);
@@ -151,8 +151,8 @@ static DWORD WINAPI lets_it_end(void *unused) {
     Sleep(30);
     return SetEvent(late.go_on);
 }
-static void start_late(BOOL by_itself, BOOL whole_queue) {
-    late.by_itself = by_itself, late.whole_queue = whole_queue, late.ended = 0, late.timer = NULL;
+static void start_late(BOOL by_itself) {
+    late.by_itself = by_itself, late.ended = 0, late.timer = NULL;
     late.queue = CreateTimerQueue();
     HANDLE timer;
     CHECK(CreateTimerQueueTimer(&timer, late.queue, outlives, NULL, 0, 0, WT_EXECUTELONGFUNCTION));
@@ -168,7 +168,7 @@ static void late_deletions(void) {
     HANDLE all = CreateEventW(NULL, FALSE, FALSE, NULL);
     for (int by_itself = 0; by_itself < 2; by_itself++) {
         // Another timer, which never runs, changes nothing.
-        start_late(by_itself, FALSE);
+        start_late(by_itself);
         HANDLE never, thread;
         CHECK(CreateTimerQueueTimer(&never, late.queue, outlives, NULL, 100000, 0, 0));
         thread = CreateThread(NULL, 0, lets_it_end, NULL, 0, NULL);
@@ -178,10 +178,8 @@ static void late_deletions(void) {
         CloseHandle(thread);
 
         for (int with_event = 0; with_event < 2; with_event++) {
-            start_late(by_itself, FALSE);
-            SetLastError(0);
-            CHECK(!DeleteTimerQueueEx(late.queue, with_event ? all : NULL));
-            EQUAL(GetLastError(), ERROR_IO_PENDING);
+            start_late(by_itself);
+            CHECK(DeleteTimerQueueEx(late.queue, with_event ? all : NULL));
             EQUAL(late.ended, 0);
             if (with_event)
                 EQUAL(WaitForSingleObject(all, 20), WAIT_TIMEOUT);
@@ -193,11 +191,6 @@ static void late_deletions(void) {
             EQUAL(late.ended, 1);
         }
     }
-    start_late(TRUE, TRUE);
-    SetEvent(late.go_on);
-    for (int i = 0; i < 1000 && !late.ended; i++)
-        Sleep(1);
-    EQUAL(late.ended, 1);
 }
 
 // A DllMain that ends a wait, a timer queue and a work object of its own when
@@ -269,9 +262,9 @@ static void exits(void) {
 }
 
 #ifndef _WIN64
-// A wait for which there is no memory left is refused. 63 waits share a
+// A wait for which there is no memory left is refused whole. 63 waits share a
 // thread here, so the next one needs a stack, and the address space of a
-// 32-bit program can be used up.
+// 32-bit program can be used up. Windows needs none and registers it (run r1).
 static void no_room(void) {
     HANDLE waits[63], last = &last, event = CreateEventW(NULL, TRUE, FALSE, NULL);
     for (int i = 0; i < 63; i++)
@@ -286,9 +279,10 @@ static void no_room(void) {
     DWORD error = GetLastError();
     while (n)
         VirtualFree(taken[--n], 0, MEM_RELEASE);
-    EQUAL(registered, FALSE);
-    EQUAL(error, ERROR_NOT_ENOUGH_MEMORY);
-    CHECK(last == &last); // inferred
+    if (registered)
+        CHECK(UnregisterWaitEx(last, INVALID_HANDLE_VALUE));
+    else
+        CHECK(error == ERROR_NOT_ENOUGH_MEMORY && last == &last);
     CHECK(RegisterWaitForSingleObject(&last, event, until_done, NULL, INFINITE, WT_EXECUTEONLYONCE));
     CHECK(UnregisterWaitEx(last, INVALID_HANDLE_VALUE));
     for (int i = 0; i < 63; i++)
@@ -349,7 +343,7 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "child"))
         return child();
     CHECK(IMPORT(RtlCreateTimerQueue) && IMPORT(RtlDeleteTimerQueueEx) && IMPORT(RtlSetTimer) &&
-          IMPORT(RtlCancelTimer) && IMPORT(RtlSetThreadPoolStartFunc) && IMPORT(RtlQueueWorkItem) &&
+          IMPORT(RtlCancelTimer) && IMPORT(RtlSetThreadPoolStartFunc) && IMPORT(RtlQueueWorkItem) && IMPORT(RtlDeregisterWait) &&
           IMPORT(TpSetPoolThreadBasePriority));
     if (failures)
         return checked();
@@ -365,6 +359,7 @@ int main(int argc, char **argv) {
     no_room();
 #endif
 
+    EQUAL(RtlDeregisterWait(NULL), ST_INVALID_PARAMETER_1); // run r1
     HANDLE queue, timer;
     EQUAL(RtlCreateTimerQueue(&queue), 0);
     EQUAL(RtlSetTimer(queue, &timer, slow, &calls, 10, 0, WT_EXECUTEDEFAULT), 0);
@@ -385,30 +380,35 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 1000 && calls < 8; i++)
         Sleep(10);
     EQUAL(calls, 8);
-    CHECK(started > 0);
+    EQUAL(started, 0); // run r1: the routine is not called
     EQUAL(RtlSetThreadPoolStartFunc(NULL, NULL), 0);
     SetEvent(leave);
     for (int i = 0; i < 1000 && calls; i++)
         Sleep(10);
     EQUAL(calls, 0);
 
-    TP_POOL *pool = CreateThreadpool(NULL);
-    TP_CALLBACK_ENVIRON env;
-    InitializeThreadpoolEnvironment(&env);
-    SetThreadpoolCallbackPool(&env, pool);
-    SetThreadpoolThreadMaximum(pool, 1);
-    int got = 99;
-    TP_WORK *w = CreateThreadpoolWork(priority, &got, &env);
     static const struct {
         LONG set, seen;
-    } cases[] = {{0, 0}, {1, 1}, {-2, -2}, {15, THREAD_PRIORITY_TIME_CRITICAL}, {-99, THREAD_PRIORITY_IDLE}, {0, 0}};
+    } cases[] = {{0, 0}, {1, 1}, {-2, -2}, {15, THREAD_PRIORITY_TIME_CRITICAL}, {-99, THREAD_PRIORITY_IDLE}};
     for (size_t i = 0; i < COUNT(cases); i++) {
+        TP_POOL *pool = CreateThreadpool(NULL);
+        TP_CALLBACK_ENVIRON env;
+        InitializeThreadpoolEnvironment(&env);
+        SetThreadpoolCallbackPool(&env, pool);
+        SetThreadpoolThreadMaximum(pool, 1);
+        int got = 99;
+        TP_WORK *w = CreateThreadpoolWork(priority, &got, &env);
         EQUAL(TpSetPoolThreadBasePriority(pool, cases[i].set), 0);
         SubmitThreadpoolWork(w);
         WaitForThreadpoolWorkCallbacks(w, FALSE);
+        EQUAL(got, cases[i].seen); // that a new worker starts with it is inferred
+        // Run r1: a worker that has started keeps the priority it has.
+        EQUAL(TpSetPoolThreadBasePriority(pool, 2), 0);
+        SubmitThreadpoolWork(w);
+        WaitForThreadpoolWorkCallbacks(w, FALSE);
         EQUAL(got, cases[i].seen);
+        CloseThreadpoolWork(w);
+        CloseThreadpool(pool);
     }
-    CloseThreadpoolWork(w);
-    CloseThreadpool(pool);
     return checked();
 }

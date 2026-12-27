@@ -185,7 +185,8 @@ fn free_number<M: Heap>(m: &mut M, table: u64) -> Option<u32> {
     Some(capacity)
 }
 
-/// The string a name must be for [`add`] and [`lookup`].
+/// The string a name must be for [`add`] and [`lookup`]. One too long is none
+/// to [`lookup`] (run r1).
 fn string(name: Name) -> Result<core::result::Result<u16, (At<u16>, u32)>> {
     match name {
         Name::Integer(n) => Ok(Ok(n)),
@@ -250,6 +251,9 @@ pub fn lookup<M: Memory>(m: &M, table: u64, name: u64) -> (NtStatus, Option<u16>
     };
     match string(name) {
         Ok(Ok(integer)) => (NtStatus::SUCCESS, Some(integer)),
+        Err(NtStatus::INVALID_PARAMETER) if matches!(name, Name::Text { .. }) => {
+            (NtStatus::OBJECT_NAME_NOT_FOUND, None)
+        }
         Ok(Err((at, len))) => match find(m, table, at, len) {
             Some(atom) => (NtStatus::SUCCESS, Some(m.get(field!(atom, Entry<M>, number)))),
             None => (NtStatus::OBJECT_NAME_NOT_FOUND, None),
@@ -338,7 +342,8 @@ pub struct Query {
 
 /// `RtlQueryAtomInAtomTable`. The name is cut to the buffer, whose size in
 /// bytes counts its NUL; the length written does not. With no room for a
-/// character and its NUL the length is the whole name's.
+/// character and its NUL the length is the whole name's, or stays if there
+/// is room for a NUL (run r1).
 pub fn query<M: Memory>(m: &mut M, table: u64, n: u16, q: Query) -> NtStatus {
     let mut own = [0; INTEGER_NAME_UNITS];
     let (references, flags, len, atom) = if is_integer(n) {
@@ -365,6 +370,9 @@ pub fn query<M: Memory>(m: &mut M, table: u64, n: u16, q: Query) -> NtStatus {
         m.set(length, 2 * len);
         return NtStatus::BUFFER_TOO_SMALL;
     };
+    if room == 0 {
+        return NtStatus::BUFFER_TOO_SMALL;
+    }
     let to = At::<u16>::new(q.name);
     let len = len.min(room);
     for i in 0..len {
@@ -430,6 +438,7 @@ mod tests {
         assert_eq!(name_of(&mut m, t, 0xC000, 64), (OK, 8, "Oder\0".into()));
         assert_eq!(name_of(&mut m, t, 0xC000, 8), (OK, 6, "Ode\0".into()));
         assert_eq!(name_of(&mut m, t, 0xC000, 0), (NtStatus::BUFFER_TOO_SMALL, 8, "".into()));
+        assert_eq!(name_of(&mut m, t, 0xC000, 3), (NtStatus::BUFFER_TOO_SMALL, 3, "".into()));
         assert_eq!(delete(&mut m, t, 0xC000), OK);
         assert_eq!(delete(&mut m, t, 0xC000), OK);
         assert_eq!(delete(&mut m, t, 0xC000), NtStatus::INVALID_HANDLE);
@@ -470,8 +479,10 @@ mod tests {
             (&"x".repeat(255), (OK, Some(0xC002))),
         ] {
             assert_eq!(named(&mut m, t, s), want, "{s}");
+            let found =
+                if s.starts_with("xx") && want.1.is_none() { (NtStatus::OBJECT_NAME_NOT_FOUND, None) } else { want };
             let s = string(&mut m, s);
-            assert_eq!(lookup(&m, t, s), want);
+            assert_eq!(lookup(&m, t, s), found);
         }
         assert_eq!((delete(&mut m, t, 5), pin(&mut m, t, 5)), (OK, OK));
         for n in [0, 0xC003, 0xFFFF] {

@@ -116,7 +116,7 @@ static void wcstoul_cases(void) {
     ul_case("overflow", L"4294967296", 10, 0xFFFFFFFFul, 10);
     ul_case("max", L"4294967295", 10, 0xFFFFFFFFul, 10);
     ul_case("no_digits", L"  xyz", 10, 0, 0);
-    ul_case("zero_x_alone", L"0xg", 16, 0, 1);
+    ul_case("zero_x_alone", L"0xg", 16, 0, 0); // As strtol in run r1 (D1330)
     ul_case("bad_base", L"12", 1, 0, 0);
     ul_case("bad_base_high", L"12", 37, 0, 0);
     check("ul.null_end", Ul(L"77", NULL, 8), 63);

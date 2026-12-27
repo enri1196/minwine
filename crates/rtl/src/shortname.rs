@@ -2,9 +2,8 @@
 //! and NetBIOS computer names (`RtlDnsHostNameToComputerName`) (D1277).
 //!
 //! The rules are Learn's (ntifs.h, winbase.h `DnsHostnameToComputerName`,
-//! "Naming Files, Paths, and Namespaces"). Marked *(inferred)* below: the
-//! order of the names a repeated call gives, their check digits, and what a
-//! name without a usable character becomes; Learn leaves them open.
+//! "Naming Files, Paths, and Namespaces"); the names a repeated call gives
+//! and their check digits are those of native run 51923981536 (D1330).
 
 use nt_types::NtStatus;
 
@@ -44,8 +43,8 @@ impl Legal {
 
 /// `RtlIsNameLegalDOS8Dot3`: the upper-case OEM form of `name` when it is a
 /// legal 8.3 name. One to eight characters, then optionally a period and one
-/// to three more; no part begins or ends with a space at the name's edges or
-/// before the period; `.` and `..` are legal.
+/// to three more; no part ends with a space, but one may begin with
+/// it (native run 51923981536, D1330); `.` and `..` are legal.
 pub fn legal(name: impl Iterator<Item = u16>) -> Option<Legal> {
     let mut out = Legal { bytes: [0; SHORT], len: 0, spaces: false };
     for c in name {
@@ -59,13 +58,13 @@ pub fn legal(name: impl Iterator<Item = u16>) -> Option<Legal> {
     if matches!(name, b"" | b"." | b"..") {
         return Some(out);
     }
-    let edge = |part: &[u8]| part.first() == Some(&b' ') || part.last() == Some(&b' ');
     let (base, ext) = match name.iter().position(|&b| b == b'.') {
         Some(i) => (&name[..i], Some(&name[i + 1..])),
         None => (name, None),
     };
     let fits = |part: &[u8], most: usize| (1..=most).contains(&part.len()) && !part.contains(&b'.');
-    let ok = fits(base, 8) && !edge(base) && ext.is_none_or(|e| fits(e, 3) && e.last() != Some(&b' '));
+    let ends = |part: &[u8]| part.last() == Some(&b' ');
+    let ok = fits(base, 8) && !ends(base) && ext.is_none_or(|e| fits(e, 3) && !ends(e));
     ok.then_some(out)
 }
 
@@ -132,33 +131,49 @@ fn short_unit(c: u16, extended: bool) -> Option<u16> {
     kept.then_some(c)
 }
 
-/// The first `N` short units of `part`, and how many there are.
+/// The first `N` short units of `part`, and how many there are in all.
 fn squeeze<const N: usize>(part: &[u16], extended: bool) -> ([u16; N], usize) {
     let mut out = [0; N];
     let mut n = 0;
-    for c in part.iter().filter_map(|&c| short_unit(c, extended)).take(N) {
-        out[n] = c;
+    for c in part.iter().filter_map(|&c| short_unit(c, extended)) {
+        if let Some(o) = out.get_mut(n) {
+            *o = c;
+        }
         n += 1;
     }
     (out, n)
 }
 
+/// The check digits of a long name, as run 51923981536 gives them for nine
+/// names (D1330): a hash of all its units, multiplied and reduced. The first
+/// digit is the lowest four bits.
+fn checksum(long: &[u16]) -> u16 {
+    let h = long.iter().fold(0u16, |h, &c| h.wrapping_mul(0x25).wrapping_add(c));
+    let h = i32::from(h).wrapping_mul(314_159_269).unsigned_abs();
+    h.wrapping_sub(((u64::from(h) * 1_152_921_497) >> 60) as u32 * 1_000_000_007) as u16
+}
+
 /// `RtlGenerate8dot3Name`: the next short name for `long`. The first calls
 /// give the first six characters with `~1` to `~4`, the later ones two
-/// characters and the name's four check digits, so that they stay distinct
-/// from other names' *(inferred)*.
+/// characters and the name's four check digits; a digit more in the number is
+/// a character less before it. An extension of more than three characters
+/// keeps two and gets a `~` (D1330).
 pub fn generate(long: &[u16], extended: bool, state: &mut Context) -> Result<([u16; SHORT], usize), NtStatus> {
     if state.last_index == 0 {
+        let sum = checksum(long);
         let start = long.iter().position(|&c| c != DOT).unwrap_or(long.len());
         let long = &long[start..];
         let dot = long.iter().rposition(|&c| c == DOT);
         let (base, extension) = (&long[..dot.unwrap_or(long.len())], &long[dot.map_or(long.len(), |i| i + 1)..]);
         let (name, n) = squeeze::<6>(base, extended);
-        let (ext, e) = squeeze::<3>(extension, extended);
-        *state = Context { name_length: n as u8, extension_length: e as u32, ..Context::default() };
+        let (mut ext, e) = squeeze::<3>(extension, extended);
+        if e > 3 {
+            ext[2] = TILDE;
+        }
+        let (n, e) = (n.min(6), e.min(3));
+        *state = Context { checksum: sum, name_length: n as u8, extension_length: e as u32, ..Context::default() };
         state.name[..n].copy_from_slice(&name[..n]);
         state.extension[..e].copy_from_slice(&ext[..e]);
-        state.checksum = long.iter().fold(0, |s: u16, &c| s.rotate_left(5).wrapping_add(c));
         if n <= 2 {
             insert_checksum(state);
         }
@@ -174,7 +189,7 @@ pub fn generate(long: &[u16], extended: bool, state: &mut Context) -> Result<([u
     let mut digits = [0u8; 64];
     let digits = crate::number::format(state.last_index.into(), 10, &mut digits)?;
     let mut out = [0; SHORT];
-    let base = usize::from(state.name_length).min(7 - digits.len());
+    let base = (usize::from(state.name_length) + 1).saturating_sub(digits.len()).min(7 - digits.len());
     let tail = core::iter::once(TILDE).chain(digits.iter().map(|&d| d.into()));
     let ext = &state.extension[..(state.extension_length as usize).min(3)];
     let dot = (!ext.is_empty()).then_some(DOT);
@@ -190,7 +205,7 @@ pub fn generate(long: &[u16], extended: bool, state: &mut Context) -> Result<([u
 fn insert_checksum(state: &mut Context) {
     let n = usize::from(state.name_length).min(2);
     for k in 0..4 {
-        let digit = (state.checksum >> (12 - 4 * k)) & 15;
+        let digit = (state.checksum >> (4 * k)) & 15;
         state.name[n + k] = char::from_digit(digit.into(), 16).map_or(0, |c| c.to_ascii_uppercase() as u16);
     }
     state.name_length = n as u8 + 4;
@@ -240,9 +255,11 @@ mod tests {
             ("..", b".."),
             ("", b""),
             ("été.c", b"\x90T\x90.C"),
+            // Native run 51923981536 (D1330).
+            (" a", b" A"),
         ] {
             let l = legal(w(name).into_iter()).unwrap_or_else(|| panic!("{name}"));
-            assert_eq!((l.oem(), l.spaces), (oem, false), "{name}");
+            assert_eq!((l.oem(), l.spaces), (oem, name.contains(' ')), "{name}");
         }
         assert!(legal(w("a b.c").into_iter()).unwrap().spaces);
         for name in [
@@ -252,7 +269,6 @@ mod tests {
             ".a",
             "a.b.c",
             "...",
-            " a",
             "a ",
             "a .b",
             "a.b ",
@@ -283,8 +299,23 @@ mod tests {
     fn generated_names() {
         assert_eq!(
             names("A long file name.text", false, 4),
-            ["ALONGF~1.TEX", "ALONGF~2.TEX", "ALONGF~3.TEX", "ALONGF~4.TEX"]
+            ["ALONGF~1.TE~", "ALONGF~2.TE~", "ALONGF~3.TE~", "ALONGF~4.TE~"]
         );
+        // Native run 51923981536's (D1330).
+        for (long, fifth, fourteenth) in [
+            ("Long name of a file.text", "LO2316~1.TE~", "LO231~10.TE~"),
+            ("Another long name.text", "AN26F2~1.TE~", "AN26F~10.TE~"),
+            ("a.b.c.data", "ABEC82~1.DA~", "ABEC8~10.DA~"),
+            ("ab", "AB69D1~5", "AB69D~14"),
+            ("[x]+y,z.c++", "_X4D0B~1.C__", "_X4D0~10.C__"),
+            ("été sans fin.txt", "TS7E1B~1.TXT", "TS7E1~10.TXT"),
+            ("...", "A535~5", "A53~14"),
+            (".profile", "PREA01~1", "PREA0~10"),
+            ("nine45678", "NI9449~1", "NI944~10"),
+        ] {
+            let all = names(long, false, 14);
+            assert_eq!((all[4].as_str(), all[13].as_str()), (fifth, fourteenth), "{long}");
+        }
         assert_eq!(names("..profile", false, 1), ["PROFIL~1"]);
         assert_eq!(names("a;b,c+d=e[f]", false, 1), ["A_B_C_~1"]);
         assert_eq!(names("été.tar.gz", true, 1), ["ÉTÉTAR~1.GZ"]);

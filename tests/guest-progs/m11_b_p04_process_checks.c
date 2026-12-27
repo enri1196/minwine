@@ -5,7 +5,7 @@
 // an activation context stack of a program's own, checked by the program
 // itself (D49): minwine commits a stack whole, and Wine lacks half of them.
 // The stack sizes are Learn's ("Thread Stack Size"); the checks marked
-// "inferred" are minwine's.
+// "inferred" are minwine's. "Run r1" is native run 51923981536 (D1330).
 
 #include "m11_b_p04.h"
 
@@ -43,8 +43,6 @@ NTP(RtlAllocateActivationContextStack, void **);
 NTP(RtlFreeActivationContextStack, void *);
 NT(IMAGE_NT_HEADERS *) RtlImageNtHeader(void *);
 
-#define ST_NOT_SUPPORTED 0xC00000BBu
-#define ST_NOT_IMPLEMENTED 0xC0000002u
 #define ST_NAME_NOT_FOUND 0xC0000034u
 
 // Calls `f(argument)` on the stack `base`, as a switch of fibers would: the
@@ -215,7 +213,6 @@ static void processes(void) {
     Unicode image = us(nt), missing = us(L"\\??\\C:\\nosuch\\p04.exe");
     void *p = parameters(self, L"p04 child");
     Created c = {0};
-#ifdef _WIN64
     for (int ex = 0; ex < 2; ex++) {
         Extended e = {1};
         memset(&c, 0, sizeof c);
@@ -240,18 +237,11 @@ static void processes(void) {
         CloseHandle(c.Thread);
     }
     EQUAL(RtlCreateUserProcess(&missing, 0, p, NULL, NULL, NULL, FALSE, NULL, NULL, &c), 0xC000003Au);
-    // What NtCreateUserProcess does not do (D991).
-    EQUAL(RtlCreateUserProcess(&image, 0, p, NULL, NULL, NULL, FALSE, NULL, (HANDLE)(LONG_PTR)-4, &c),
-          ST_NOT_SUPPORTED);
+    // Run r1: a pseudo-handle is no token, and a process is no job.
+    EQUAL(RtlCreateUserProcess(&image, 0, p, NULL, NULL, NULL, FALSE, NULL, (HANDLE)(LONG_PTR)-4, &c), 0xC0000008u);
     Extended wrong = {7}, job = {1, 0, NULL, NULL, NULL, NULL, NULL, GetCurrentProcess()};
     EQUAL(RtlCreateUserProcessEx(&image, p, FALSE, &wrong, &c), ST_INVALID_PARAMETER);
-    EQUAL(RtlCreateUserProcessEx(&image, p, FALSE, &job, &c), ST_NOT_SUPPORTED);
-#else
-    // Not for 32-bit programs (D1132).
-    EQUAL(RtlCreateUserProcess(&image, 0, p, NULL, NULL, NULL, FALSE, NULL, NULL, &c), ST_NOT_IMPLEMENTED);
-    EQUAL(RtlCreateUserProcessEx(&image, p, FALSE, NULL, &c), ST_NOT_IMPLEMENTED);
-    (void)missing;
-#endif
+    EQUAL(RtlCreateUserProcessEx(&image, p, FALSE, &job, &c), 0xC0000024u);
     RtlDestroyProcessParameters(p);
 }
 

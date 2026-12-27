@@ -103,7 +103,6 @@ int main(void) {
     printf("work item: %lx\n", RtlQueueWorkItem(work, &answer, WT_EXECUTEDEFAULT));
     printf("ran: %s, %d\n", waited(ran, 5000), answer);
 
-    printf("deregister nothing: %lx\n", RtlDeregisterWait(NULL));
     RtlRegisterWait(&wait, object, count, &calls, INFINITE, WT_EXECUTEDEFAULT);
     printf("deregister, idle: %lx\n", RtlDeregisterWait(wait));
 

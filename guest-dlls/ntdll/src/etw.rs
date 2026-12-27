@@ -13,8 +13,10 @@
 //!
 //! The classic provider's calls (D1277), `EtwRegisterTraceGuidsW` to
 //! `EtwTraceMessage`, are the same way without a session: the control callback
-//! is never called, and no handle of a session is one. An activity id is the
-//! thread's own state, and kept.
+//! is never called, and no handle of a session is one. Their registrations are
+//! the others' too: native run 51923981536 writes to one with
+//! `EtwEventWriteEx` and ends it with `EtwEventUnregister` (D1330). An
+//! activity id is the thread's own state, and kept.
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -29,6 +31,7 @@ const ERROR_SUCCESS: u32 = 0;
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_NOT_SUPPORTED: u32 = 50;
+const ERROR_FILE_CORRUPT: u32 = 1392;
 const ERROR_NO_SYSTEM_RESOURCES: u32 = 1450;
 
 /// Live registrations per process (Windows' own limit is not documented).
@@ -39,25 +42,22 @@ static LIVE: [AtomicU64; SLOTS] = [const { AtomicU64::new(0) }; SLOTS];
 /// The next handle: never 0, never reused within the process.
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
-/// What the handles of classic registrations have and others do not.
-const CLASSIC: u64 = 1 << 62;
-
 fn live(handle: u64) -> bool {
     handle != 0 && LIVE.iter().any(|s| s.load(Ordering::Acquire) == handle)
 }
 
-/// Keep a new registration's handle, with the bits `kind`; `None` when the
-/// process has as many as it may.
-fn register(kind: u64) -> Option<u64> {
-    let handle = NEXT.fetch_add(1, Ordering::Relaxed) | kind;
+/// Keep a new registration's handle; `None` when the process has as many as it
+/// may.
+fn register() -> Option<u64> {
+    let handle = NEXT.fetch_add(1, Ordering::Relaxed);
     let free = |s: &&AtomicU64| s.compare_exchange(0, handle, Ordering::AcqRel, Ordering::Relaxed).is_ok();
     LIVE.iter().find(free).map(|_| handle)
 }
 
-/// End the registration `handle`; false when there is none.
-fn unregister(handle: u64) -> bool {
+/// End the registration `handle`; `ERROR_INVALID_HANDLE` when there is none.
+fn unregister(handle: u64) -> u32 {
     let ours = |s: &AtomicU64| s.compare_exchange(handle, 0, Ordering::AcqRel, Ordering::Relaxed).is_ok();
-    handle != 0 && LIVE.iter().any(ours)
+    if handle != 0 && LIVE.iter().any(ours) { ERROR_SUCCESS } else { ERROR_INVALID_HANDLE }
 }
 
 /// `ULONG EtwEventRegister(LPCGUID ProviderId, PENABLECALLBACK
@@ -73,7 +73,7 @@ pub extern "system" fn EtwEventRegister(provider: Ptr, _callback: Ptr, _context:
     if provider == 0 || out == 0 {
         return ERROR_INVALID_PARAMETER;
     }
-    let handle = register(0);
+    let handle = register();
     write_u64(out, handle.unwrap_or(0));
     if handle.is_some() { ERROR_SUCCESS } else { ERROR_NO_SYSTEM_RESOURCES }
 }
@@ -81,12 +81,12 @@ pub extern "system" fn EtwEventRegister(provider: Ptr, _callback: Ptr, _context:
 /// `ULONG EtwEventUnregister(REGHANDLE RegHandle)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn EtwEventUnregister(handle: u64) -> u32 {
-    if handle & CLASSIC == 0 && unregister(handle) { ERROR_SUCCESS } else { ERROR_INVALID_HANDLE }
+    unregister(handle)
 }
 
 /// A write to `handle`: nothing is written, no session enabled it.
 fn write(handle: u64, descriptor: u64) -> u32 {
-    if handle & CLASSIC != 0 || !live(handle) {
+    if !live(handle) {
         return ERROR_INVALID_HANDLE;
     }
     if descriptor == 0 {
@@ -128,14 +128,39 @@ pub extern "system" fn EtwEventWriteTransfer(
 /// the classes Learn names (`EventProviderBinaryTrackInfo` to
 /// `EventProviderUseDescriptorType`) are accepted and change nothing
 /// visible without a session; another class is `ERROR_NOT_SUPPORTED`
-/// (inferred).
+/// (inferred). Provider traits (class 2) that are damaged are
+/// `ERROR_FILE_CORRUPT` (native run 51923981536, D1330).
 #[unsafe(no_mangle)]
-pub extern "system" fn EtwEventSetInformation(handle: u64, class: u32, _info: Ptr, _len: u32) -> u32 {
-    let _info = nt_types::wide(_info);
-    if handle & CLASSIC != 0 || !live(handle) {
+pub extern "system" fn EtwEventSetInformation(handle: u64, class: u32, info: Ptr, len: u32) -> u32 {
+    if !live(handle) {
         return ERROR_INVALID_HANDLE;
     }
-    if class > 3 { ERROR_NOT_SUPPORTED } else { ERROR_SUCCESS }
+    match class {
+        2 if info == 0 => ERROR_INVALID_PARAMETER,
+        2 if !whole_traits(ptr::bytes(wide(info), len as usize)) => ERROR_FILE_CORRUPT,
+        0..=3 => ERROR_SUCCESS,
+        _ => ERROR_NOT_SUPPORTED,
+    }
+}
+
+/// Are these the traits of a provider (Learn, "Provider Traits"): the size of
+/// all, the provider's name with its NUL, and entries of their size, a type
+/// and data? The run has one damaged example, a byte that starts an entry; the
+/// other refusals are inferred.
+fn whole_traits(t: &[u8]) -> bool {
+    let size = |t: &[u8]| t.first_chunk().map(|s| usize::from(u16::from_le_bytes(*s)));
+    if size(t) != Some(t.len()) {
+        return false;
+    }
+    let Some(end) = t[2..].iter().position(|&b| b == 0) else { return false };
+    let mut rest = &t[2 + end + 1..];
+    while !rest.is_empty() {
+        match size(rest).filter(|&n| n >= 3).and_then(|n| rest.get(n..)) {
+            Some(r) => rest = r,
+            None => return false,
+        }
+    }
+    true
 }
 
 /// `BOOLEAN EtwEventEnabled(REGHANDLE RegHandle, PCEVENT_DESCRIPTOR
@@ -267,7 +292,7 @@ pub extern "system" fn EtwRegisterTraceGuidsW(
     if callback == 0 || control == 0 || out == 0 {
         return ERROR_INVALID_PARAMETER;
     }
-    let Some(handle) = register(CLASSIC) else { return ERROR_NO_SYSTEM_RESOURCES };
+    let Some(handle) = register() else { return ERROR_NO_SYSTEM_RESOURCES };
     if guids != 0 {
         let guids = GuestPtr::<TraceGuidRegistration>::new(wide(guids));
         for i in 0..count as usize {
@@ -283,56 +308,50 @@ pub extern "system" fn EtwRegisterTraceGuidsW(
 /// `ULONG EtwUnregisterTraceGuids(TRACEHANDLE RegistrationHandle)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn EtwUnregisterTraceGuids(handle: u64) -> u32 {
-    if handle & CLASSIC != 0 && unregister(handle) { ERROR_SUCCESS } else { ERROR_INVALID_PARAMETER }
+    unregister(handle)
 }
 
 /// `TRACEHANDLE EtwGetTraceLoggerHandle(PVOID Buffer)`: the session's handle a
 /// control callback's `WNODE_HEADER` has as its `HistoricalContext`; NULL is
-/// `INVALID_HANDLE_VALUE` with `ERROR_INVALID_PARAMETER` (Learn has the value,
-/// the error is inferred).
+/// `INVALID_HANDLE_VALUE`, a pointer's -1 (0xFFFFFFFF in a 32-bit process),
+/// with `ERROR_INVALID_PARAMETER` (native run 51923981536, D1330).
 #[unsafe(no_mangle)]
 pub extern "system" fn EtwGetTraceLoggerHandle(buffer: Ptr) -> u64 {
     if buffer == 0 {
         RtlSetLastWin32Error(ERROR_INVALID_PARAMETER);
-        return u64::MAX;
+        return wide(Ptr::MAX);
     }
     // `BufferSize` and `ProviderId` come first.
     GuestPtr::<u64>::new(wide(buffer)).add(1).read()
 }
 
-/// `ULONG EtwGetTraceEnableFlags(TRACEHANDLE TraceHandle)`: no session has the
-/// handle, which is 0 with the last error (Learn); which one is inferred.
+/// `ULONG EtwGetTraceEnableFlags(TRACEHANDLE TraceHandle)`: a session's handle
+/// has them in its upper half; whether a session has it is not asked (native
+/// run 51923981536, D1330).
 #[unsafe(no_mangle)]
-pub extern "system" fn EtwGetTraceEnableFlags(_handle: u64) -> u32 {
-    RtlSetLastWin32Error(ERROR_INVALID_HANDLE);
-    0
+pub extern "system" fn EtwGetTraceEnableFlags(handle: u64) -> u32 {
+    (handle >> 32) as u32
 }
 
-/// `UCHAR EtwGetTraceEnableLevel(TRACEHANDLE TraceHandle)`, likewise.
+/// `UCHAR EtwGetTraceEnableLevel(TRACEHANDLE TraceHandle)`, likewise from the
+/// byte after the session's number.
 #[unsafe(no_mangle)]
-pub extern "system" fn EtwGetTraceEnableLevel(_handle: u64) -> u8 {
-    RtlSetLastWin32Error(ERROR_INVALID_HANDLE);
-    0
+pub extern "system" fn EtwGetTraceEnableLevel(handle: u64) -> u8 {
+    (handle >> 16) as u8
 }
 
 /// `ULONG EtwTraceMessageVa(TRACEHANDLE LoggerHandle, ULONG MessageFlags,
 /// LPCGUID MessageGuid, USHORT MessageNumber, va_list MessageArgList)`: no
-/// session has the handle.
+/// session has the handle, whatever the flags are (native run 51923981536).
 #[unsafe(no_mangle)]
-pub extern "system" fn EtwTraceMessageVa(_session: u64, flags: u32, _guid: Ptr, _number: u16, _args: Ptr) -> u32 {
-    trace_message(flags)
+pub extern "system" fn EtwTraceMessageVa(_session: u64, _flags: u32, _guid: Ptr, _number: u16, _args: Ptr) -> u32 {
+    ERROR_INVALID_HANDLE
 }
 
 /// `ULONG __cdecl EtwTraceMessage(TRACEHANDLE LoggerHandle, ULONG MessageFlags,
 /// LPCGUID MessageGuid, USHORT MessageNumber, ...)`: nothing is written, so the
 /// arguments after the number are not looked at.
 #[unsafe(no_mangle)]
-pub extern "C" fn EtwTraceMessage(_session: u64, flags: u32, _guid: Ptr, _number: u16) -> u32 {
-    trace_message(flags)
-}
-
-fn trace_message(flags: u32) -> u32 {
-    /// `TRACE_MESSAGE_FLAG_MASK`.
-    const KNOWN: u32 = 0xFFFF;
-    if flags & !KNOWN != 0 { ERROR_INVALID_PARAMETER } else { ERROR_INVALID_HANDLE }
+pub extern "C" fn EtwTraceMessage(_session: u64, _flags: u32, _guid: Ptr, _number: u16) -> u32 {
+    ERROR_INVALID_HANDLE
 }

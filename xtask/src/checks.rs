@@ -1056,11 +1056,19 @@ pub(crate) fn x86_image_base(x64: u64) -> u64 {
 /// keeps its prototype.
 /// - `RtlProcessFlsData(FlsData, Flags)` gained its `Flags` in Windows 8;
 ///   only minwine's kernelbase calls it (D1131).
+/// - Windows' own ntdll (run r1, D1330) has a second argument to
+///   `LdrInitShimEngineDynamic` and `RtlQueryCriticalSectionOwner`, and a
+///   fifth to `LdrAddLoadAsDataTable`.
 /// - `CreateFX` has four arguments and is cdecl (libxaudio2_8.a and
 ///   libxapofx1_5.a have `_CreateFX`); libxaudio2_9.a's `@0` is a
 ///   placeholder (D1185).
-const SDK_STALE_DECORATIONS: &[(&str, &str, Option<u32>)] =
-    &[("ntdll", "RtlProcessFlsData", Some(8)), ("xaudio2_9", "CreateFX", None)];
+const SDK_STALE_DECORATIONS: &[(&str, &str, Option<u32>)] = &[
+    ("ntdll", "LdrAddLoadAsDataTable", Some(20)),
+    ("ntdll", "LdrInitShimEngineDynamic", Some(8)),
+    ("ntdll", "RtlProcessFlsData", Some(8)),
+    ("ntdll", "RtlQueryCriticalSectionOwner", Some(8)),
+    ("xaudio2_9", "CreateFX", None),
+];
 
 /// After `guest-dlls` is built, each DLL of `target/guest/syswow64/`
 /// (D1126, D1129):

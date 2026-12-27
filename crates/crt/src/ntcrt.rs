@@ -1,13 +1,12 @@
 //! What ntdll's C runtime does its own way (M11, D1271): its character
 //! classes, which know Latin-1 and nothing beyond, and the number
-//! conversions that check nothing. ntdll's CRT has the "C" locale only. The
-//! rules are those of D1271, D1272 and D1283; `strtol` and its relatives are
-//! [`crate::strto::int`], as ucrtbase's (D987), and the string functions
-//! both runtimes share are in [`crate::cstring`].
+//! conversions. ntdll's CRT has the "C" locale only. The rules are those of
+//! D1271 and D1272 as Windows' run r1 corrects them (D1330); `strtol` and its
+//! relatives are [`crate::strto::int`] with ntdll's differences, and the
+//! string functions are in [`crate::cstring`].
 
-use crate::classification::ctype1;
 use crate::printf::Unit;
-use crate::strto;
+use crate::strto::{self, Int};
 
 /// The `_ctype` bits.
 pub const UPPER: u16 = 0x1;
@@ -20,26 +19,31 @@ pub const BLANK: u16 = 0x40;
 pub const HEX: u16 = 0x80;
 /// The bit only the wide classification sets.
 pub const LETTER: u16 = 0x100;
-/// CTYPE1's mark of an assigned character, which no class function has.
-const DEFINED: u16 = 0x200;
 /// `isalpha`, `isalnum`, `isgraph`, `isprint` as masks of a byte.
 pub const ALPHA: u16 = UPPER | LOWER;
 pub const ALNUM: u16 = ALPHA | DIGIT;
 pub const GRAPH: u16 = ALNUM | PUNCT;
 pub const PRINT: u16 = GRAPH | BLANK;
 
-/// The class of UTF-16 unit `c`: Latin-1's, and 0 for any other (D1283).
+/// The class of UTF-16 unit `c`: Latin-1's, and 0 for any other (run r1).
 ///
-/// The bits are those of [`ctype1`], this crate's CTYPE1 from the Unicode
-/// Character Database (D177), whose [`PUNCT`] above ASCII is Unicode's
-/// punctuation only. Learn has `iswpunct` true for each printable character
-/// that is no space, letter or digit, so a symbol or a number that is no
-/// digit is [`PUNCT`] too. The soft hyphen, a format character, has no class.
+/// The superscript digits are [`DIGIT`] and [`PUNCT`]; the ordinal
+/// indicators, the micro sign and the soft hyphen are punctuation, as every
+/// other sign above ASCII.
 pub fn wide_class(c: u32) -> u16 {
-    let Ok(unit @ 0..=0xff) = u16::try_from(c) else { return 0 };
-    match ctype1(unit).unwrap_or(0) & !DEFINED {
-        0 if unit != 0xad => PUNCT,
-        class => class,
+    match c {
+        0x09 => CONTROL | SPACE | BLANK,
+        0x0a..=0x0d => CONTROL | SPACE,
+        0..=0x1f | 0x7f..=0x9f => CONTROL,
+        0x20 | 0xa0 => SPACE | BLANK,
+        0x30..=0x39 => DIGIT | HEX,
+        0x41..=0x46 => LETTER | UPPER | HEX,
+        0x61..=0x66 => LETTER | LOWER | HEX,
+        0x41..=0x5a | 0xc0..=0xd6 | 0xd8..=0xde => LETTER | UPPER,
+        0x61..=0x7a | 0xdf..=0xf6 | 0xf8..=0xff => LETTER | LOWER,
+        0xb2 | 0xb3 | 0xb9 => DIGIT | PUNCT,
+        0x21..=0xff => PUNCT,
+        _ => 0,
     }
 }
 
@@ -76,10 +80,61 @@ pub fn lower(c: i32) -> i32 {
     if (c as u8).is_ascii_uppercase() { c.wrapping_add(0x20) } else { c }
 }
 
-/// `atoi`, `atol`, `_atoi64` and the wide forms: white space, a sign and
-/// decimal digits, the value modulo 2^64 (the caller keeps its low half for
-/// an `int`).
-pub fn decimal(at: impl Fn(usize) -> u32) -> u64 {
+/// The zeros of the scripts whose decimal digits the wide functions read, up
+/// to 9 above each. Run r1 shows U+0660, U+0966, U+0E50 and U+FF10; that the
+/// others are those of Unicode 3.0 with ten digits is inferred.
+const ZEROS: [u16; 17] = [
+    0x660, 0x6f0, 0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xc66, 0xce6, 0xd66, 0xe50, 0xed0, 0xf20, 0x1040, 0x17e0, 0x1810,
+    0xff10,
+];
+
+/// The unit `c` of a number's text as a narrow function reads it: another
+/// script's digit as ASCII's, a no-break space as a space.
+fn plain(c: u32) -> u32 {
+    let digit = |&z: &u16| c.checked_sub(u32::from(z)).filter(|&d| d < 10);
+    match c {
+        0..=0x9f => c,
+        0xa0 => 0x20,
+        _ => ZEROS.iter().find_map(digit).map_or(c, |d| 0x30 + d),
+    }
+}
+
+/// Does the text start with a `0x` that no hexadecimal digit follows? ntdll's
+/// functions see no number there (run r1).
+pub fn prefix_alone(at: impl Fn(usize) -> u32, base: u32) -> bool {
+    let mut i = 0;
+    while strto::is_space(at(i)) {
+        i += 1;
+    }
+    if matches!(at(i), 0x2b | 0x2d) {
+        i += 1;
+    }
+    let digit = |c: u32| char::from_u32(c).is_some_and(|c| c.is_ascii_hexdigit());
+    (base == 0 || base == 16) && at(i) == 0x30 && matches!(at(i + 1), 0x58 | 0x78) && !digit(at(i + 2))
+}
+
+/// `strtol`, `strtoul` and their relatives: [`strto::int`], but a `0x` alone
+/// is no number, and a negative number out of an unsigned type's range is the
+/// largest one negated, 1 (run r1). `wide` text may have the digits of other
+/// scripts and no-break spaces.
+pub fn integer(at: impl Fn(usize) -> u32, base: u32, signed: bool, bits: u32, wide: bool) -> Int {
+    let at = |i| if wide { plain(at(i)) } else { at(i) };
+    if prefix_alone(at, base) {
+        return Int { value: 0, end: 0, overflow: false };
+    }
+    let mut r = strto::int(at, base, signed, bits);
+    let negative = || (0..r.end).map(at).find(|&c| !strto::is_space(c)) == Some(0x2d);
+    if r.overflow && !signed && negative() {
+        r.value = 1;
+    }
+    r
+}
+
+/// `atoi`, `atol` and the wide forms: white space, a sign and decimal digits,
+/// the value modulo 2^64, of which the caller keeps the low half. `_atoi64`
+/// is [`integer`].
+pub fn decimal(at: impl Fn(usize) -> u32, wide: bool) -> u64 {
+    let at = |i| if wide { plain(at(i)) } else { at(i) };
     let mut i = 0;
     while strto::is_space(at(i)) {
         i += 1;
@@ -138,31 +193,43 @@ mod tests {
     use super::*;
     use std::string::{String, ToString};
 
-    /// Each Latin-1 character by Unicode's properties and Learn's
-    /// definitions of the `isw*` functions, without the table's help.
+    /// ASCII by the properties Learn names, and the rest as run r1 has it
+    /// (`iswctype:` of m11_waves_nt_probe).
     #[test]
     fn classes_of_latin_1() {
-        for ch in '\0'..='\u{ff}' {
-            let ascii_or_no_break_space = ch.is_ascii() || ch == '\u{a0}';
+        for ch in '\0'..='\u{7f}' {
             let mut want = 0;
             for (bit, has) in [
-                (LETTER, ch.is_alphabetic()),
-                (UPPER, ch.is_uppercase()),
-                // With a capital: the ordinal indicators have none.
-                (LOWER, ch.is_lowercase() && ch.to_uppercase().next() != Some(ch)),
+                (LETTER, ch.is_ascii_alphabetic()),
+                (UPPER, ch.is_ascii_uppercase()),
+                (LOWER, ch.is_ascii_lowercase()),
                 (DIGIT, ch.is_ascii_digit()),
                 (HEX, ch.is_ascii_hexdigit()),
                 (CONTROL, ch.is_control()),
-                // U+0085 is a control only.
-                (SPACE, ch.is_whitespace() && ascii_or_no_break_space),
-                (BLANK, matches!(ch, '\t' | ' ' | '\u{a0}')),
+                (SPACE, ch.is_whitespace()),
+                (BLANK, matches!(ch, '\t' | ' ')),
+                (PUNCT, ch.is_ascii_punctuation()),
             ] {
                 want |= if has { bit } else { 0 };
             }
-            if want == 0 && ch != '\u{ad}' {
-                want = PUNCT;
-            }
             assert_eq!(wide_class(u32::from(ch)), want, "{ch:?}");
+        }
+        for (first, last, want) in [
+            (0x80, 0x9f, 0x20),
+            (0xa0, 0xa0, 0x48),
+            (0xa1, 0xb1, 0x10),
+            (0xb2, 0xb3, 0x14),
+            (0xb4, 0xb8, 0x10),
+            (0xb9, 0xb9, 0x14),
+            (0xba, 0xbf, 0x10),
+            (0xc0, 0xd6, 0x101),
+            (0xd7, 0xd7, 0x10),
+            (0xd8, 0xde, 0x101),
+            (0xdf, 0xf6, 0x102),
+            (0xf7, 0xf7, 0x10),
+            (0xf8, 0xff, 0x102),
+        ] {
+            (first..=last).for_each(|c| assert_eq!(wide_class(c), want, "{c:#x}"));
         }
         for c in (0x100..0x10000).chain([0x10041, u32::MAX]) {
             assert_eq!(wide_class(c), 0, "{c:#x}");
@@ -206,7 +273,53 @@ mod tests {
 
     fn dec(s: &str) -> u64 {
         let b = s.as_bytes();
-        decimal(|i| b.get(i).map_or(0, |&c| u32::from(c)))
+        decimal(|i| b.get(i).map_or(0, |&c| u32::from(c)), false)
+    }
+
+    fn narrow(s: &str, base: u32, signed: bool, bits: u32) -> (i64, usize, bool) {
+        let b: std::vec::Vec<u32> = s.chars().map(u32::from).collect();
+        let r = integer(|i| b.get(i).copied().unwrap_or(0), base, signed, bits, false);
+        (r.value as i64, r.end, r.overflow)
+    }
+
+    /// The lines of run r1's crt-numbers.
+    #[test]
+    fn numbers_of_run_r1() {
+        for (s, long, unsigned) in [
+            ("2147483648", (0x7fff_ffff, 10, true), (0x8000_0000, 10, false)),
+            ("-2147483649", (-0x8000_0000, 11, true), (0x7fff_ffff, 11, false)),
+            ("4294967296", (0x7fff_ffff, 10, true), (0xffff_ffff, 10, true)),
+            ("-4294967297", (-0x8000_0000, 11, true), (1, 11, true)),
+            ("-99999999999999999999", (-0x8000_0000, 21, true), (1, 21, true)),
+            ("-1", (-1, 2, false), (0xffff_ffff, 2, false)),
+            ("0x", (0, 0, false), (0, 0, false)),
+            ("0x1F", (31, 4, false), (31, 4, false)),
+            ("\u{a0}5", (0, 0, false), (0, 0, false)),
+        ] {
+            assert_eq!(narrow(s, 0, true, 32), long, "{s}");
+            assert_eq!(narrow(s, 0, false, 32), unsigned, "{s}");
+        }
+        assert_eq!(narrow(" -0Xg", 16, true, 32), (0, 0, false));
+        assert_eq!(narrow("0x", 10, true, 32), (0, 1, false));
+        assert_eq!(narrow("-18446744073709551616", 10, false, 64), (1, 21, true));
+        assert_eq!(narrow("99999999999999999999", 10, true, 64).0, i64::MAX);
+        for (s, value, end) in [
+            ("\u{664}\u{665}", 45, 2),
+            ("\u{967}", 1, 1),
+            ("\u{e53}", 3, 1),
+            ("\u{ff15}", 5, 1),
+            ("\u{b2}", 0, 0),
+            ("\u{a0}5", 5, 2),
+            ("\u{3000}5", 0, 0),
+            ("\u{85}5", 0, 0),
+            ("\u{ff0d}5", 0, 0),
+        ] {
+            let b: std::vec::Vec<u32> = s.chars().map(u32::from).collect();
+            let at = |i: usize| b.get(i).copied().unwrap_or(0);
+            let r = integer(at, 10, true, 32, true);
+            assert_eq!((r.value, r.end), (value, end), "{s:?}");
+            assert_eq!(decimal(at, true), value, "{s:?}");
+        }
     }
 
     #[test]

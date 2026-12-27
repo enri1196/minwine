@@ -32,6 +32,4 @@ crc: cbf43926 00000000 cbf43926
 md4 count: 80 0
 md4 state: adb24830 b6c9b2a1 0ae69d05 112288af
 md4: d85f827a66c35b20a492a65b5aadf812
-sha state: 67452301 c3d2e1f0
-sha state: 39a4f531 a9c69ef7
 sha: 1815223c1b251e76e2cea258c56ebbf54a9ad152

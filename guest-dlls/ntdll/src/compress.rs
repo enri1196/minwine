@@ -2,7 +2,7 @@
 
 use nt_types::status::NtStatus;
 use nt_types::{Ptr, wide};
-use rtl::compress::{self as lz, Buffer, CHUNK, Format, UNSUPPORTED_COMPRESSION};
+use rtl::compress::{self as lz, Buffer, Format, UNSUPPORTED_COMPRESSION};
 
 use crate::mem::Guest;
 use crate::ptr::write_u32;
@@ -18,6 +18,9 @@ fn answer(out: Ptr, size: u32) {
     }
 }
 
+/// `STATUS_INVALID_USER_BUFFER`.
+const INVALID_USER_BUFFER: NtStatus = NtStatus(0xC000_00E8);
+
 fn finish(size_out: Ptr, result: Result<u32, NtStatus>) -> u32 {
     match result {
         Ok(size) => {
@@ -29,15 +32,17 @@ fn finish(size_out: Ptr, result: Result<u32, NtStatus>) -> u32 {
 }
 
 /// `NTSTATUS RtlGetCompressionWorkSpaceSize(USHORT CompressionFormatAndEngine, PULONG CompressBufferWorkSpaceSize, PULONG CompressFragmentWorkSpaceSize)`:
-/// a chunk's size, a choice of ours (D1276). The functions use memory of
-/// their own instead, so a program with its own idea of the size is safe.
+/// Windows' sizes (D1330). The functions use memory of their own instead, so
+/// a program with its own idea of the size is safe.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetCompressionWorkSpaceSize(format_and_engine: u16, compress: Ptr, fragment: Ptr) -> u32 {
-    if let Err(status) = lz::format_and_engine(format_and_engine) {
-        return status.0;
-    }
-    answer(compress, CHUNK);
-    answer(fragment, CHUNK);
+    let (format, maximum) = match lz::format_and_engine(format_and_engine) {
+        Ok(f) => f,
+        Err(status) => return status.0,
+    };
+    let sizes = lz::work_space(format, maximum, size_of::<Ptr>() == 8);
+    answer(compress, sizes.0);
+    answer(fragment, sizes.1);
     NtStatus::SUCCESS.0
 }
 
@@ -65,7 +70,8 @@ pub extern "system" fn RtlCompressBuffer(
 }
 
 /// `NTSTATUS RtlDecompressBuffer(USHORT CompressionFormat, PUCHAR UncompressedBuffer, ULONG UncompressedBufferSize, PUCHAR CompressedBuffer, ULONG CompressedBufferSize, PULONG FinalUncompressedSize)`:
-/// not for `COMPRESSION_FORMAT_XPRESS_HUFF`, which needs a work space.
+/// not for `COMPRESSION_FORMAT_XPRESS_HUFF`, which needs a work space
+/// (`STATUS_INVALID_USER_BUFFER`, run r1).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDecompressBuffer(
     format: u16,
@@ -76,7 +82,7 @@ pub extern "system" fn RtlDecompressBuffer(
     size_out: Ptr,
 ) -> u32 {
     if lz::format(format) == Ok(Format::XpressHuff) {
-        return UNSUPPORTED_COMPRESSION.0;
+        return INVALID_USER_BUFFER.0;
     }
     RtlDecompressBufferEx(format, dst, dst_size, src, src_size, size_out, 0)
 }
@@ -93,7 +99,15 @@ pub extern "system" fn RtlDecompressBufferEx(
     _work_space: Ptr,
 ) -> u32 {
     let (dst, src) = (buffer(dst, dst_size), buffer(src, src_size));
-    finish(size_out, lz::format(format).and_then(|format| lz::decompress(&mut Guest, format, dst, src)))
+    let format = match lz::format(format) {
+        Ok(format) => format,
+        Err(status) => return status.0,
+    };
+    let (status, size) = lz::decompress(&mut Guest, format, dst, src);
+    if let Some(size) = size {
+        answer(size_out, size);
+    }
+    status.0
 }
 
 /// `NTSTATUS RtlDecompressFragment(USHORT CompressionFormat, PUCHAR UncompressedFragment, ULONG UncompressedFragmentSize, PUCHAR CompressedBuffer, ULONG CompressedBufferSize, ULONG FragmentOffset, PULONG FinalUncompressedSize, PVOID WorkSpace)`:

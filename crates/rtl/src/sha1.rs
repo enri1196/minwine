@@ -3,28 +3,26 @@
 //!
 //! ```c
 //! typedef struct {
-//!     DWORD FinishFlag;
-//!     UCHAR HashVal[20];
+//!     UCHAR buffer[64];    /* the block being filled */
 //!     ULONG state[5];
 //!     ULONG count[2];      /* bytes hashed, high word first */
-//!     UCHAR buffer[64];    /* the block being filled */
 //! } A_SHA_CTX;
 //! ```
 //!
-//! That is `A_SHA_CTX` of the `sha.h` in Microsoft's Windows Media Format
-//! SDK; Learn's page on `A_SHAUpdate` names the header. When the first two
-//! fields are written is not documented: they are not touched. The block
-//! function is the pinned `sha1` crate's.
+//! Native run 51923981536 has the text being hashed at the context's start
+//! (D1330), not behind the state, as the `sha.h` of Microsoft's Windows Media
+//! Format SDK has it, whose structure is 24 bytes larger. What follows the
+//! block is inferred. The block function is the pinned `sha1` crate's.
 
-/// Where `state` starts.
-pub const STATE_AT: u64 = 24;
-/// The bytes of `state`, `count` and `buffer`.
+/// The bytes of a context.
 pub const STATE_LEN: usize = 92;
+/// Those behind `buffer`, which `A_SHAInit` writes.
+pub const STATE_AT: usize = 64;
 
 /// FIPS 180-4's initial state.
 const INIT: [u32; 5] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0];
 
-/// The context without the bytes in front of `state`.
+/// The context.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sha1 {
     pub state: [u32; 5],
@@ -42,16 +40,17 @@ impl Default for Sha1 {
 
 impl Sha1 {
     pub fn from_bytes(b: &[u8; STATE_LEN]) -> Sha1 {
-        let word = |i: usize| u32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+        let words = b[STATE_AT..].as_chunks().0;
+        let word = |i: usize| u32::from_le_bytes(words[i]);
         let mut block = [0; 64];
-        block.copy_from_slice(&b[28..]);
+        block.copy_from_slice(&b[..STATE_AT]);
         Sha1 { state: core::array::from_fn(word), count: u64::from(word(5)) << 32 | u64::from(word(6)), block }
     }
 
     pub fn to_bytes(&self) -> [u8; STATE_LEN] {
         let mut b = [0; STATE_LEN];
         let count = [(self.count >> 32) as u32, self.count as u32];
-        let (words, block) = b.split_at_mut(28);
+        let (block, words) = b.split_at_mut(STATE_AT);
         for (d, w) in words.as_chunks_mut().0.iter_mut().zip(self.state.into_iter().chain(count)) {
             *d = w.to_le_bytes();
         }
@@ -110,7 +109,10 @@ mod tests {
             }
         }
         let h = Sha1 { count: 0x1_0000_0002, ..Sha1::default() };
-        assert_eq!(h.to_bytes()[20..28], [1, 0, 0, 0, 2, 0, 0, 0]);
+        assert_eq!(h.to_bytes()[84..], [1, 0, 0, 0, 2, 0, 0, 0]);
+        let mut h = Sha1::default();
+        h.update(b"at the start");
+        assert_eq!(h.to_bytes()[..12], *b"at the start");
         assert_eq!(Sha1::from_bytes(&h.to_bytes()), h);
     }
 }

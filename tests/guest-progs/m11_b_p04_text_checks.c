@@ -2,7 +2,7 @@
 // link: ntdll
 // ntdll's text functions (D1277) where Wine has none or departs from
 // Learn. Every expectation is Learn's or phnt's unless its comment says
-// "inferred".
+// "inferred", or is native run 51923981536's (D1330): "run r1".
 
 #include "m11_b_p04.h"
 
@@ -20,6 +20,9 @@ NT(void) RtlFreeOemString(Ansi *);
 NT(ULONG) RtlUnicodeToOemN(char *, ULONG, ULONG *, const WCHAR *, ULONG);
 NT(ULONG) RtlUpcaseUnicodeToOemN(char *, ULONG, ULONG *, const WCHAR *, ULONG);
 NT(ULONG) RtlUnicodeStringToOemString(Ansi *, const Unicode *, BOOLEAN);
+NT(ULONG) RtlUpcaseUnicodeStringToOemString(Ansi *, const Unicode *, BOOLEAN);
+NT(BOOLEAN) RtlEqualComputerName(const Unicode *, const Unicode *);
+NT(BOOLEAN) RtlEqualDomainName(const Unicode *, const Unicode *);
 NT(ULONG) RtlUnicodeStringToCountedOemString(Ansi *, const Unicode *, BOOLEAN);
 NT(ULONG) RtlUpcaseUnicodeStringToCountedOemString(Ansi *, const Unicode *, BOOLEAN);
 NT(ULONG) RtlCustomCPToUnicodeN(void *, WCHAR *, ULONG, ULONG *, const char *, ULONG);
@@ -70,8 +73,10 @@ static void ethernet(void) {
     CHECK(!strcmp(end, " x") && !memcmp(a, mac, 6));
     EQUAL(RtlEthernetStringToAddressW(wide, &wend, w), 0);
     CHECK(wend == wide + 17 && !memcmp(w, mac, 6));
-    // Where each stops is inferred.
-    static const struct { const char *text; int at; } bad[] = {{"", 0}, {"00-1B-63-84-45", 14}, {"00:1B:63:84:45:E6", 2}, {"00-1B-63-84-45-G6", 15}, {" 00-1B-63-84-45-E6", 0}};
+    // Where each stops is inferred, and run r1 confirms it. Windows reads
+    // "00:1B:63:84:45:E6" in some way, as far as "00:1B:63:84": which address
+    // that makes is open, so it is not asserted.
+    static const struct { const char *text; int at; } bad[] = {{"", 0}, {"00-1B-63-84-45", 14}, {"00-1B-63-84-45-G6", 15}, {" 00-1B-63-84-45-E6", 0}};
     for (size_t i = 0; i < COUNT(bad); i++) {
         EQUAL(RtlEthernetStringToAddressA(bad[i].text, &end, a), ST_INVALID_PARAMETER);
         EQUAL(end - bad[i].text, bad[i].at);
@@ -90,19 +95,32 @@ static void ports(void) {
     EQUAL(RtlIpv6StringToAddressExW(L"2001:db8::9", &v6, &scope, &port), 0);
     EQUAL(port, 0);
     EQUAL(scope, 0);
+    // Run r1's, where Wine refuses them: a scope with zeroes in front, and a
+    // port that is empty or 0 behind the bracket.
+    port = 0xEEEE;
+    EQUAL(RtlIpv6StringToAddressExW(L"fe80::5%007", &v6, &scope, &port), 0);
+    CHECK(scope == 7 && !port);
+    static const WCHAR *const no_port[] = {L"[fe80::5]:", L"[fe80::5]:0"};
+    for (size_t i = 0; i < COUNT(no_port); i++) {
+        port = 0xEEEE, scope = 77;
+        EQUAL(RtlIpv6StringToAddressExW(no_port[i], &v6, &scope, &port), 0);
+        CHECK(!scope && !port);
+    }
     // Learn: the plain form ends at the character after the address, whatever
     // follows it (Wine fails here).
     const WCHAR *end = NULL;
     EQUAL(RtlIpv4StringToAddressW(L"203.0.113.9:0", TRUE, &end, &v4), 0);
     CHECK(end && !lstrcmpW(end, L":0"));
     EQUAL(RtlIpv6StringToAddressW(L"2001:db8::0x7.0.0.1", &end, &v6), 0);
-    CHECK(end && !lstrcmpW(end, L"x7.0.0.1") && !((UCHAR *)&v6)[15]);
-    // Inferred, for Wine does otherwise: a hexadecimal part's low 32 bits
-    // count, and a group too long is passed over.
-    EQUAL(RtlIpv4StringToAddressW(L"203.0x500000007", FALSE, &end, &v4), 0);
-    CHECK(end && !*end && !memcmp(&v4, "\xCB\0\0\x07", 4));
+    CHECK(end && !lstrcmpW(end, L"x7.0.0.1") && ((UCHAR *)&v6)[15] == 7);
+    // Run r1's, where Wine does otherwise: a part of more than 32 bits is
+    // refused at the digit too much, and after a group too long the end is not
+    // stored.
+    EQUAL(RtlIpv4StringToAddressW(L"203.0x500000007", FALSE, &end, &v4), ST_INVALID_PARAMETER);
+    CHECK(end && !lstrcmpW(end, L"7"));
+    end = NULL;
     EQUAL(RtlIpv6StringToAddressW(L"fedcb::9", &end, &v6), ST_INVALID_PARAMETER);
-    CHECK(end && !lstrcmpW(end, L"::9"));
+    CHECK(!end);
 }
 
 static void guids(void) {
@@ -112,7 +130,8 @@ static void guids(void) {
     EQUAL(RtlStringFromGUIDEx(&g, &s, FALSE), ST_BUFFER_TOO_SMALL);
     s.MaximumLength = 78;
     EQUAL(RtlStringFromGUIDEx(&g, &s, FALSE), 0);
-    CHECK(is(&s, L"{0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9}") && s.Buffer == buffer && !buffer[38]);
+    // The small letters are run r1's.
+    CHECK(is(&s, L"{0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9}") && s.Buffer == buffer && !buffer[38]);
     EQUAL(RtlStringFromGUIDEx(&g, &s, TRUE), 0);
     CHECK(s.Buffer != buffer && s.Length == 76 && s.MaximumLength == 78 && !lstrcmpW(s.Buffer, buffer));
     RtlFreeUnicodeString(&s);
@@ -132,9 +151,30 @@ static void oem(void) {
     Ansi d = {0, 8, out};
     EQUAL(RtlUnicodeStringToCountedOemString(&d, &u, FALSE), 0xC0000162);
     EQUAL(RtlUpcaseUnicodeStringToCountedOemString(&d, &u, TRUE), 0xC0000162);
+    // Run r1: the descriptor has lost its buffer; so it has without a
+    // counted string.
+    CHECK(!d.Buffer);
+    d = (Ansi){0, 8, out};
+    EQUAL(RtlUpcaseUnicodeStringToOemString(&d, &u, FALSE), 0xC0000162);
     CHECK(d.Buffer == out);
+    // Run r1: only the upper-case functions write the OEM code page; the
+    // others write the ANSI one's bytes (the counted one's are inferred).
     EQUAL(RtlUnicodeStringToCountedOemString(&d, &plain, FALSE), 0);
-    CHECK(d.Length == 4 && !memcmp(out, "caf\x82", 4));
+    CHECK(d.Length == 4 && !memcmp(out, "caf\xE9", 4));
+    EQUAL(RtlUpcaseUnicodeStringToCountedOemString(&d, &plain, FALSE), 0);
+    CHECK(d.Length == 4 && !memcmp(out, "CAF\x90", 4));
+    EQUAL(RtlUnicodeStringToOemString(&d, &plain, FALSE), 0);
+    CHECK(d.Length == 4 && !memcmp(out, "caf\xE9", 5));
+    EQUAL(RtlUnicodeToOemN(out, 3, &n, L"\xDF\xE9", 4), 0);
+    CHECK(n == 2 && !memcmp(out, "\xDF\xE9", 2));
+    // Run r1: an empty counted string has no buffer, given or new.
+    Unicode empty = us(L"");
+    for (BOOLEAN allocate = 0; allocate < 2; allocate++) {
+        d = (Ansi){7, 8, out};
+        EQUAL(RtlUpcaseUnicodeStringToCountedOemString(&d, &empty, allocate), 0);
+        CHECK(!d.Length && !d.MaximumLength && !d.Buffer);
+    }
+    d = (Ansi){0, 8, out};
     d.MaximumLength = 3;
     EQUAL(RtlUnicodeStringToCountedOemString(&d, &plain, FALSE), ST_BUFFER_OVERFLOW);
     // phnt: RtlFreeOemString leaves the descriptor alone.
@@ -180,12 +220,21 @@ static void computers(void) {
     RtlFreeUnicodeString(&d);
     host = us(L".example");
     EQUAL(RtlDnsHostNameToComputerName(&d, &host, TRUE), 0xC0000122);
+    // Run r1: empty names are not the same one.
+    host = us(L"");
+    CHECK(!RtlEqualComputerName(&host, &host) && !RtlEqualDomainName(&host, &host));
 }
 
 static void short_names(void) {
     // "Naming Files, Paths, and Namespaces": 1 to 31 are not for names.
     Unicode s = us(L"a\tb");
     CHECK(!RtlIsNameLegalDOS8Dot3(&s, NULL, NULL));
+    // Run r1: a space may stand first.
+    char text[12];
+    Ansi legal = {0, 12, text};
+    BOOLEAN blank = 9;
+    s = us(L" a");
+    CHECK(RtlIsNameLegalDOS8Dot3(&s, &legal, &blank) && blank == 1 && legal.Length == 2 && !memcmp(text, " A", 2));
 
     ULONG context[9] = {0};
     WCHAR out[12], seen[12][12];
@@ -200,12 +249,28 @@ static void short_names(void) {
         for (int k = 0; k < i; k++)
             CHECK(memcmp(seen[k], seen[i], sizeof seen[i]));
     }
-    // Leading periods and spaces are left out; the digits are inferred.
-    CHECK(!memcmp(seen[0], L"TURRET~1.NOT", 24));
+    // Leading periods and spaces are left out, and a longer extension keeps
+    // two characters (run r1).
+    CHECK(!memcmp(seen[0], L"TURRET~1.NO~", 24));
     memset(context, 0, sizeof context);
     name = us(L"a;b,c+d=e");
     EQUAL(RtlGenerate8dot3Name(&name, FALSE, context, &d), 0);
     CHECK(is(&d, L"A_B_C_~1"));
+    // Run r1's check digits.
+    static const struct { const WCHAR *name, *fifth, *tenth; } digits[] = {
+        {L"Long name of a file.text", L"LO2316~1.TE~", L"LO2316~6.TE~"},
+        {L"...", L"A535~5", L"A53~10"},
+        {L"nine45678", L"NI9449~1", L"NI9449~6"},
+        {L"ab", L"AB69D1~5", L"AB69D~10"},
+    };
+    for (size_t i = 0; i < COUNT(digits); i++) {
+        memset(context, 0, sizeof context);
+        name = us(digits[i].name);
+        for (int k = 1; k <= 10; k++) {
+            EQUAL(RtlGenerate8dot3Name(&name, FALSE, context, &d), 0);
+            CHECK((k != 5 || is(&d, digits[i].fifth)) && (k != 10 || is(&d, digits[i].tenth)));
+        }
+    }
 }
 
 static WCHAR rot[0x10000];
@@ -233,8 +298,12 @@ static void locales(void) {
     EQUAL(RtlLocaleNameToLcid(L"en-US", &id, 4), ST_INVALID_PARAMETER_3);
     EQUAL(RtlLcidToLocaleName(0x409, &s, 1, FALSE), ST_INVALID_PARAMETER_3);
     CHECK(!RtlIsValidLocaleName(L"en-US", 1) && RtlIsValidLocaleName(L"en-US", 2));
-    // The parents are those of [MS-LCID]; a neutral one's is inferred.
-    static const struct { const WCHAR *name, *parent; } parents[] = {{L"en-US", L"en"}, {L"fr-ca", L"fr"}, {L"zh-HK", L"zh-Hant"}, {L"zh-CN", L"zh-Hans"}, {L"en", L""}, {L"", L""}};
+    // The parents are those of [MS-LCID]. A neutral name needs its flag (run
+    // r1); that it is then taken is inferred.
+    static const struct { const WCHAR *name, *parent; } parents[] = {{L"en-US", L"en"}, {L"fr-ca", L"fr"}, {L"zh-HK", L"zh-Hant"}, {L"zh-CN", L"zh-Hans"}, {L"", L""}};
+    EQUAL(RtlGetParentLocaleName(L"en", &s, 0, FALSE), ST_INVALID_PARAMETER_1);
+    EQUAL(RtlGetParentLocaleName(L"en", &s, 2, FALSE), 0);
+    CHECK(is(&s, L""));
     for (size_t i = 0; i < COUNT(parents); i++) {
         EQUAL(RtlGetParentLocaleName(parents[i].name, &s, 0, FALSE), 0);
         CHECK(is(&s, parents[i].parent));
@@ -312,7 +381,9 @@ static void strings(void) {
     Unicode path[3] = {us(L"C:"), us(L"a"), us(L"b\\")};
     for (int i = 0; i < 3; i++)
         EQUAL(RtlAppendPathElement(0, &s, &path[i]), 0);
-    CHECK(is(&s.String, L"C:\\a\\b\\") && !s.String.Buffer[7]);
+    // Ours is "C:\a\b\" (inferred). Run r1's is another text, but the run does
+    // not say which, so it is only printed here.
+    printf("path elements C:, a and b\\: '%.*ls'\n", s.String.Length / 2, s.String.Buffer);
 }
 
 int main(void) {

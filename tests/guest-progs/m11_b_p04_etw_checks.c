@@ -5,7 +5,7 @@
 // activity id, checked by the program itself: Wine's do nothing (D49). The
 // rules are Learn's (EventActivityIdControl, EventWriteEx, EventWriteString,
 // RegisterTraceGuidsW, GetTraceLoggerHandle, TraceMessage); the checks marked
-// "inferred" are minwine's.
+// "inferred" are minwine's. "Run r1" is native run 51923981536 (D1330).
 
 #include "m11_b_p04.h"
 #include <evntprov.h>
@@ -82,8 +82,12 @@ static void writes(void) {
     EQUAL(EtwEventWriteFull(h, &event, 0, &provider, NULL, 0, NULL), 0);
     EQUAL(EtwEventWriteString(h, 4, 1, L"text"), 0);
     EQUAL(EtwEventWriteString(h, 4, 1, NULL), ERROR_INVALID_PARAMETER);
-    BYTE traits[4] = {4};
-    EQUAL(EtwEventSetInformation(h, SET_TRAITS, traits, sizeof traits), 0);
+    // Size, name and NUL, and in the last one a trait: 5 bytes of type 1.
+    // Run r1 refuses the byte too much; that it takes the others is inferred.
+    BYTE traits[4] = {4}, plain[4] = {4, 0, 'P'}, one[9] = {9, 0, 'P', 0, 5, 0, 1};
+    EQUAL(EtwEventSetInformation(h, SET_TRAITS, traits, sizeof traits), 0x570); // ERROR_FILE_CORRUPT
+    EQUAL(EtwEventSetInformation(h, SET_TRAITS, plain, sizeof plain), 0);
+    EQUAL(EtwEventSetInformation(h, SET_TRAITS, one, sizeof one), 0);
     EQUAL(EtwEventUnregister(h), 0);
     EQUAL(EtwEventSetInformation(h, SET_TRAITS, traits, sizeof traits), ERROR_INVALID_HANDLE);
     EQUAL(EtwEventWriteEx(h, &event, 0, 0, NULL, NULL, 0, NULL), ERROR_INVALID_HANDLE);
@@ -111,32 +115,32 @@ static void classic(void) {
     EQUAL(EtwRegisterTraceGuidsW(NULL, NULL, &provider, 0, NULL, NULL, NULL, &other), ERROR_INVALID_PARAMETER);
     EQUAL(EtwRegisterTraceGuidsW((void *)control, NULL, NULL, 0, NULL, NULL, NULL, &other), ERROR_INVALID_PARAMETER);
     EQUAL(EtwRegisterTraceGuidsW((void *)control, NULL, &provider, 0, NULL, NULL, NULL, NULL), ERROR_INVALID_PARAMETER);
-    // The two kinds of registration are not one another's (inferred).
-    EQUAL(EtwEventWriteEx(h, &event, 0, 0, NULL, NULL, 0, NULL), ERROR_INVALID_HANDLE);
-    EQUAL(EtwEventUnregister(h), ERROR_INVALID_HANDLE);
+    // Run r1: the two kinds of registration are one.
+    EQUAL(EtwEventWriteEx(h, &event, 0, 0, NULL, NULL, 0, NULL), 0);
+    EQUAL(EtwEventUnregister(h), 0);
     BYTE traits[4] = {4};
     EQUAL(EtwEventSetInformation(h, SET_TRAITS, traits, sizeof traits), ERROR_INVALID_HANDLE);
+    EQUAL(EtwUnregisterTraceGuids(h), ERROR_INVALID_HANDLE);
+    EQUAL(EtwUnregisterTraceGuids(0), ERROR_INVALID_HANDLE);
+    EQUAL(EtwRegisterTraceGuidsW((void *)control, NULL, &provider, 0, NULL, NULL, NULL, &h), 0);
     EQUAL(EtwUnregisterTraceGuids(h), 0);
-    EQUAL(EtwUnregisterTraceGuids(h), ERROR_INVALID_PARAMETER);
-    EQUAL(EtwUnregisterTraceGuids(0), ERROR_INVALID_PARAMETER);
+    EQUAL(EtwUnregisterTraceGuids(h), ERROR_INVALID_HANDLE);
 
     WNODE_HEADER node = {sizeof node, 0, {.HistoricalContext = 0x500040003}, {0}, {0}, 0, WNODE_FLAG_TRACED_GUID};
     EQUAL(EtwGetTraceLoggerHandle(&node), 0x500040003);
     SetLastError(0);
-    EQUAL(EtwGetTraceLoggerHandle(NULL), (TRACEHANDLE)-1);
-    EQUAL(GetLastError(), ERROR_INVALID_PARAMETER); // inferred
-    // Without a session every handle is wrong: 0 with an error, whose number
-    // is inferred.
+    EQUAL(EtwGetTraceLoggerHandle(NULL), (ULONG_PTR)-1);
+    EQUAL(GetLastError(), ERROR_INVALID_PARAMETER);
+    // Run r1: flags and level are the handle's own, whether or not a session
+    // has it.
     SetLastError(0);
-    EQUAL(EtwGetTraceEnableFlags(node.HistoricalContext), 0);
-    EQUAL(GetLastError(), ERROR_INVALID_HANDLE);
-    SetLastError(0);
-    EQUAL(EtwGetTraceEnableLevel(node.HistoricalContext), 0);
-    EQUAL(GetLastError(), ERROR_INVALID_HANDLE);
+    EQUAL(EtwGetTraceEnableFlags(node.HistoricalContext), 5);
+    EQUAL(EtwGetTraceEnableLevel(node.HistoricalContext), 4);
+    EQUAL(GetLastError(), 0);
     EQUAL(EtwTraceMessage(0, TRACE_MESSAGE_GUID, &provider, 1, L"a", (SIZE_T)4, NULL), ERROR_INVALID_HANDLE);
-    EQUAL(EtwTraceMessage(1, 0x10000, &provider, 1, NULL), ERROR_INVALID_PARAMETER);
+    EQUAL(EtwTraceMessage(1, 0x10000, &provider, 1, NULL), ERROR_INVALID_HANDLE);
     EQUAL(va(0, TRACE_MESSAGE_GUID, L"a", (SIZE_T)4, NULL), ERROR_INVALID_HANDLE);
-    EQUAL(va(1, 0x10000, NULL), ERROR_INVALID_PARAMETER);
+    EQUAL(va(1, 0x10000, NULL), ERROR_INVALID_HANDLE);
 }
 
 int main(void) {

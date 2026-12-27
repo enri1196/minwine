@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1283
+- **Amended by:** D1283, D1330
 - **Superseded by:** —
 
 A guest DLL gets a function from the DLL whose `imports!` block names it, in

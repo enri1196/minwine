@@ -192,6 +192,14 @@ pub extern "system" fn RtlDeleteElementGenericTableAvl(table: Ptr, buffer: Ptr) 
     avl_table::delete(&mut Guest, &Avl, wide(table), wide(buffer)) as u8
 }
 
+/// `VOID RtlDeleteElementGenericTableAvlEx(PRTL_AVL_TABLE Table, PVOID
+/// NodeOrParent)`: the node a lookup gave, which goes back to the free routine
+/// (run r1, D1330: Windows faults on an element or a key).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlDeleteElementGenericTableAvlEx(table: Ptr, node: Ptr) {
+    avl_table::delete_node(&mut Guest, &Avl, wide(table), wide(node));
+}
+
 /// The data of a lookup's node, 0 unless it was found.
 fn avl_data(found: Search) -> u64 {
     match found {
