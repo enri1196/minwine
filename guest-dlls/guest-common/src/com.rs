@@ -101,6 +101,17 @@ impl Arg for u16 {
     }
 }
 
+/// A `SIZE_T` (D1481).
+impl Arg for usize {
+    type Passed = usize;
+    fn pass(self) -> usize {
+        self
+    }
+    fn take(passed: usize) -> usize {
+        passed
+    }
+}
+
 impl Arg for u64 {
     type Passed = Arg64;
     fn pass(self) -> Arg64 {

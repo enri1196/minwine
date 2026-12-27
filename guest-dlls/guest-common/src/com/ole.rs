@@ -1,5 +1,5 @@
-//! The interfaces of combase.dll and ole32.dll (D1480): `objidl.h`,
-//! `objidlbase.h` and `ctxtcall.h`. The order of the methods, their arguments
+//! The interfaces of combase.dll and ole32.dll (D1480, D1481): `unknwn.h`,
+//! `objidl.h`, `objidlbase.h`, `ctxtcall.h` and `oaidl.h`. The order of the methods, their arguments
 //! and the IIDs are those of Microsoft's `windows` crate 0.62.2.
 
 use nt_types::abi::{CallInterfaceInfo, StatStg};
@@ -27,6 +27,23 @@ pub mod stream_seek {
 }
 
 interface! {
+    /// `IClassFactory` (`unknwn.h`). `outer` is the object that aggregates the
+    /// new one.
+    IClassFactory(IClassFactoryVtbl): IUnknown = iid::IID_ICLASSFACTORY {
+        3 => create_instance(outer: GuestPtr<IUnknown>, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>);
+        4 => lock_server(lock: u32);
+    }
+
+    /// `IMalloc` (`objidlbase.h`).
+    IMalloc(IMallocVtbl): IUnknown = iid::IID_IMALLOC {
+        3 => alloc(len: usize) -> GuestPtr<u8>;
+        4 => realloc(block: GuestPtr<u8>, len: usize) -> GuestPtr<u8>;
+        5 => free(block: GuestPtr<u8>) -> ();
+        6 => get_size(block: GuestPtr<u8>) -> usize;
+        7 => did_alloc(block: GuestPtr<u8>) -> i32;
+        8 => heap_minimize() -> ();
+    }
+
     /// `ISequentialStream` (`objidlbase.h`): `Read` and `Write`. Those two
     /// names are a pointer's own, whatever it points to.
     ISequentialStream(ISequentialStreamVtbl): IUnknown = iid::IID_ISEQUENTIALSTREAM {
@@ -62,6 +79,27 @@ interface! {
             f: GuestFn<ContextCall>, data: GuestPtr<ComCallData>, iid: GuestPtr<Guid>, method: i32,
             object: GuestPtr<IUnknown>,
         );
+    }
+
+    /// `IExternalConnection` (`objidlbase.h`). Both methods return how many
+    /// connections there are now.
+    IExternalConnection(IExternalConnectionVtbl): IUnknown = iid::IID_IEXTERNALCONNECTION {
+        3 => add_connection(kind: u32, reserved: u32) -> u32;
+        4 => release_connection(kind: u32, reserved: u32, last_closes: u32) -> u32;
+    }
+
+    /// `IClientSecurity` (`objidlbase.h`). `identity` is what the
+    /// authentication service `authn` takes.
+    IClientSecurity(IClientSecurityVtbl): IUnknown = iid::IID_ICLIENTSECURITY {
+        3 => query_blanket(
+            proxy: GuestPtr<IUnknown>, authn: GuestPtr<u32>, authz: GuestPtr<u32>, name: GuestPtr<GuestPtr<u16>>,
+            level: GuestPtr<u32>, imp: GuestPtr<u32>, identity: GuestPtr<GuestPtr<u8>>, caps: GuestPtr<u32>,
+        );
+        4 => set_blanket(
+            proxy: GuestPtr<IUnknown>, authn: u32, authz: u32, name: GuestPtr<u16>, level: u32, imp: u32,
+            identity: GuestPtr<u8>, caps: u32,
+        );
+        5 => copy_proxy(proxy: GuestPtr<IUnknown>, out: GuestPtr<GuestPtr<IUnknown>>);
     }
 
     /// `IServerSecurity` (`objidlbase.h`).
@@ -112,5 +150,23 @@ interface! {
         );
         7 => release_marshal_data(stream: GuestPtr<IStream>);
         8 => disconnect_object(reserved: u32);
+    }
+
+    /// `ICreateErrorInfo` (`oaidl.h`).
+    ICreateErrorInfo(ICreateErrorInfoVtbl): IUnknown = iid::IID_ICREATEERRORINFO {
+        3 => set_guid(iid: GuestPtr<Guid>);
+        4 => set_source(text: GuestPtr<u16>);
+        5 => set_description(text: GuestPtr<u16>);
+        6 => set_help_file(text: GuestPtr<u16>);
+        7 => set_help_context(id: u32);
+    }
+
+    /// `IErrorInfo` (`oaidl.h`). The strings it gives are `BSTR`s.
+    IErrorInfo(IErrorInfoVtbl): IUnknown = iid::IID_IERRORINFO {
+        3 => get_guid(out: GuestPtr<Guid>);
+        4 => get_source(out: GuestPtr<GuestPtr<u16>>);
+        5 => get_description(out: GuestPtr<GuestPtr<u16>>);
+        6 => get_help_file(out: GuestPtr<GuestPtr<u16>>);
+        7 => get_help_context(out: GuestPtr<u32>);
     }
 }

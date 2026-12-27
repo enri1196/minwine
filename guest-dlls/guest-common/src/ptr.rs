@@ -2132,6 +2132,8 @@ impl Arg32 for u32 {}
 #[cfg(target_arch = "x86")]
 impl Arg32 for i32 {}
 #[cfg(target_arch = "x86")]
+impl Arg32 for usize {}
+#[cfg(target_arch = "x86")]
 impl Arg32 for u16 {}
 #[cfg(target_arch = "x86")]
 impl Arg32 for i16 {}
