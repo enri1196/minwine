@@ -36,6 +36,9 @@ pub trait Unit: Pod {
     fn cut(to: GuestPtr<Self>, text: &str, count: usize);
     /// `getnameinfo`'s error for a host's name that has no room (native run B10).
     const SHORT_HOST: WsaError;
+    /// The last error of `inet_pton` for text that is no address, if it sets one
+    /// (native run B15).
+    const NO_ADDRESS: WsaError;
     /// The NUL-terminated text at `at` as ASCII, for an address: `WSAEINVAL`
     /// for one of `N` characters or more, or with another character.
     fn short<const N: usize>(at: GuestPtr<Self>) -> R<Short<N>>;
@@ -80,6 +83,7 @@ impl Unit for u8 {
     }
 
     const SHORT_HOST: WsaError = ERROR_INSUFFICIENT_BUFFER;
+    const NO_ADDRESS: WsaError = WsaError::NONE;
 
     fn short<const N: usize>(at: GuestPtr<u8>) -> R<Short<N>> {
         let mut b = [0u8; N];
@@ -128,6 +132,7 @@ impl Unit for u16 {
     }
 
     const SHORT_HOST: WsaError = WSAEFAULT;
+    const NO_ADDRESS: WsaError = WSAEINVAL;
 
     fn short<const N: usize>(at: GuestPtr<u16>) -> R<Short<N>> {
         let mut b = [0u8; N];

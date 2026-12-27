@@ -160,7 +160,8 @@ static void by_list(void) {
     closesocket(s);
     s = socket(AF_INET, SOCK_STREAM, 0);
     limit.tv_sec = -1;
-    check("list-negative", lost(!WSAConnectByList(s, &to.list, NULL, NULL, NULL, NULL, &limit, NULL), WSAEINVAL));
+    // Any limit is taken (native run B14, 52161775695, D1441).
+    check("list-negative", WSAConnectByList(s, &to.list, NULL, NULL, NULL, NULL, &limit, NULL));
     closesocket(s);
     // Only for connection-oriented sockets (the code is inferred).
     s = socket(AF_INET, SOCK_DGRAM, 0);

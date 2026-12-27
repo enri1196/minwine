@@ -22,6 +22,13 @@ pub fn read(at: GuestPtr<SockAddr>, len: i32) -> R<Addr> {
     Ok(proto::sockaddr_from(&b[..n])?)
 }
 
+/// The family, `AF_*`, that the `sockaddr` at `at` gives.
+pub fn family_at(at: GuestPtr<SockAddr>) -> i32 {
+    let mut b = [0u8; 2];
+    ptr::read_bytes_into(at.cast(), &mut b);
+    u16::from_ne_bytes(b).into()
+}
+
 /// The bytes of a `sockaddr` of the family `fam`.
 fn size(fam: u32) -> usize {
     if fam == family::V6 { SOCKADDR_IN6_SIZE } else { SOCKADDR_IN_SIZE }

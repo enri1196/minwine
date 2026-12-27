@@ -12,7 +12,7 @@ use crate::error::*;
 use crate::imports::HeapBlock;
 use crate::names::{Found, Resolved};
 use crate::ptr::{self, GuestPtr, Pod};
-use crate::text::{Place, Unit, str_of};
+use crate::text::{Place, Unit, bytes, str_of};
 
 /// A node: a structure with what it points to behind it.
 pub trait Node: Pod {
@@ -104,11 +104,12 @@ impl<N: Node> Chain<N> {
         let sockaddr_at = size_of::<N>();
         let own_at = sockaddr_at + SOCKADDR_IN6_SIZE + 4;
         let name_at = own_at + N::OWN;
-        let name = str_of(r.canonical());
+        let name = if canon { r.canonical()? } else { bytes() };
+        let name = str_of(&name);
         let mut chain = Chain(GuestPtr::null());
         let mut last = GuestPtr::<N>::null();
         for e in r.entries() {
-            let with_name = canon && last.is_null() && !name.is_empty();
+            let with_name = last.is_null() && !name.is_empty();
             let size = name_at + if with_name { (T::count(name) + 1) * size_of::<T>() } else { 0 };
             let block = HeapBlock::new_zeroed(size as u64).ok_or(WSA_NOT_ENOUGH_MEMORY)?;
             // The chain owns it from here on.
@@ -120,7 +121,7 @@ impl<N: Node> Chain<N> {
                 T::put(place.part(name_at), name);
             }
             let name = if with_name { place.pointer(name_at) } else { 0 };
-            N::write(place, &e, r.flags(), name, (place.pointer(sockaddr_at), len), own_at);
+            N::write(place, &e, r.flags(&e.addr), name, (place.pointer(sockaddr_at), len), own_at);
             if last.is_null() {
                 chain.0 = node;
             } else {

@@ -14,8 +14,8 @@ use nt_types::abi::{AddrInfo, HostEnt, Plain, ProtoEnt, ServEnt, WsaProtocolInfo
 use nt_types::socket::{self as ns, Addr, HOST_NAME, MAX_TRANSFER, ai, family, kind, ni, op, proto as np};
 use nt_types::{NtStatus, Ptr};
 use winsock::database::{self, Protocol, Service};
-use winsock::proto::{self, AF_INET, AF_INET6};
-use winsock::text;
+use winsock::proto::{self, AF_INET, AF_INET6, SOCKADDR_IN_SIZE, SOCKADDR_IN6_SIZE};
+use winsock::text::{self, Stored};
 
 use crate::address::{self, SockAddr};
 use crate::chain::Chain;
@@ -67,8 +67,8 @@ pub struct Resolved {
     protocol: i32,
     /// No host was named: the addresses are this one's own.
     own: bool,
-    /// The host's address was given as a number.
-    numeric: bool,
+    /// The host's address, if it was given as a number.
+    number: Option<Addr>,
     /// The name asked for was `localhost`.
     localhost: bool,
 }
@@ -77,17 +77,24 @@ impl Resolved {
     /// The canonical name follows the [`ns::ResolvedHeader`].
     const NAME_AT: usize = <ns::ResolvedHeader as Plain>::SIZE;
 
-    /// `localhost` is a name of this computer (native run B12).
-    pub fn canonical(&self) -> &[u8] {
-        if self.localhost && self.canon_len != 0 {
-            return HOST_NAME.as_bytes();
+    /// The canonical name: a number's is the text of the address with the port
+    /// (native run B15), and `localhost` is a name of this computer (B12).
+    pub fn canonical(&self) -> R<Bytes> {
+        if let Some(addr) = self.number {
+            let (text, n) = text::sockaddr_text(&Addr { port: self.port, ..addr }).ok_or(WSANO_RECOVERY)?;
+            return copy_of(&text[..n]);
         }
-        &self.out[Self::NAME_AT..Self::NAME_AT + self.canon_len]
+        copy_of(if self.localhost && self.canon_len != 0 {
+            HOST_NAME.as_bytes()
+        } else {
+            &self.out[Self::NAME_AT..Self::NAME_AT + self.canon_len]
+        })
     }
 
-    /// `AI_NUMERICHOST` in each entry of a numeric host (native run B9).
-    pub fn flags(&self) -> i32 {
-        if self.numeric { proto::AI_NUMERICHOST } else { 0 }
+    /// The flags of the entry of `addr`: `AI_NUMERICHOST` for a numeric host
+    /// (native run B9), but not for one mapped into IPv6 (B15).
+    pub fn flags(&self, addr: &Addr) -> i32 {
+        if self.number.is_some_and(|n| n.family == addr.family) { proto::AI_NUMERICHOST } else { 0 }
     }
 
     fn address(&self, i: usize) -> Option<Addr> {
@@ -115,9 +122,14 @@ pub fn resolve(node: Option<&[u8]>, service: Option<&[u8]>, hints: Hints) -> R<R
     let numeric_service = hints.flags & ai::NUMERICSERV != 0;
     let (port, socket_type) = database::service(service.unwrap_or(&[]), hints.socket_type, numeric_service)?;
     let number = node.and_then(text::numeric_host);
+    if let Some(node) = node
+        && !is_host(node, hints)
+    {
+        return Err(WSAHOST_NOT_FOUND);
+    }
     let localhost = node.is_some_and(is_localhost);
-    let (own, numeric) = (node.is_none(), number.is_some());
-    let node = number.or(node);
+    let own = node.is_none();
+    let node = number.map(|n| n.text).or(node);
     // The host wants one of the two.
     let service: Option<&[u8]> = own.then_some(b"0");
     let len = |s: Option<&[u8]>| s.map_or(ns::NO_STRING, |s| s.len() as u32);
@@ -150,7 +162,7 @@ pub fn resolve(node: Option<&[u8]>, service: Option<&[u8]>, hints: Hints) -> R<R
             continue;
         }
         // A number of the other family is no host of this one (native run B10).
-        check(status).map_err(|e| if numeric && e == WSANO_DATA { WSAHOST_NOT_FOUND } else { e })?;
+        check(status).map_err(|e| if number.is_some() && e == WSANO_DATA { WSAHOST_NOT_FOUND } else { e })?;
         break;
     }
     let h = ns::ResolvedHeader::read_from(&out).ok_or(WSANO_RECOVERY)?;
@@ -158,7 +170,16 @@ pub fn resolve(node: Option<&[u8]>, service: Option<&[u8]>, hints: Hints) -> R<R
     if Resolved::NAME_AT + canon_len + count * ns::RESOLVED_SIZE > out.len() {
         return Err(WSANO_RECOVERY);
     }
-    Ok(Resolved { out, count, canon_len, port, socket_type, protocol: hints.protocol, own, numeric, localhost })
+    let number = number.map(|n| n.addr);
+    Ok(Resolved { out, count, canon_len, port, socket_type, protocol: hints.protocol, own, number, localhost })
+}
+
+/// Whether `node` can be a host at all: with `AI_NUMERICHOST` only a number is
+/// one, and without it a number in one of the loose forms is not (native run
+/// B15).
+fn is_host(node: &[u8], hints: Hints) -> bool {
+    let numeric = hints.flags & ai::NUMERICHOST != 0;
+    text::numeric_host(node).map_or(!numeric, |n| numeric || !n.loose)
 }
 
 fn is_localhost(name: &[u8]) -> bool {
@@ -179,6 +200,18 @@ pub fn host_or_own(name: Bytes) -> R<Bytes> {
     } else {
         Ok(name)
     }
+}
+
+/// `AI_CANONNAME` without a node, which has no name to give, is `WSAEINVAL` before
+/// the other hints are judged (native run B15).
+pub fn named(node: Option<&[u8]>, flags: i32) -> R<()> {
+    if node.is_none() && flags & proto::AI_CANONNAME != 0 { Err(WSAEINVAL) } else { Ok(()) }
+}
+
+/// [`host_or_own`], but with `AI_NUMERICHOST` an empty name stays one, and is no
+/// number (native run B15).
+pub fn asked(name: Bytes, hints: Hints) -> R<Bytes> {
+    if hints.flags & ai::NUMERICHOST != 0 { Ok(name) } else { host_or_own(name) }
 }
 
 /// `getaddrinfo`'s and `GetAddrInfoW`'s work: the hints checked (each
@@ -204,9 +237,10 @@ fn addrinfo<T: Unit>(
     if node.is_none() && service.is_none() {
         return Err(WSAHOST_NOT_FOUND);
     }
+    named(node.as_deref(), h.flags)?;
     let hints = Hints::new(h.flags, h.family, h.socktype, h.protocol)?;
     proto::hinted_type(h.socktype)?;
-    let node = node.map(host_or_own).transpose()?;
+    let node = node.map(|n| asked(n, hints)).transpose()?;
     let r = resolve(node.as_deref(), service.as_deref(), hints)?;
     res.write(Chain::of::<T>(&r, hints.canonical())?.give());
     Ok(())
@@ -435,7 +469,10 @@ pub fn lookup(queried: &[u8]) -> R<Host> {
     if count == 0 {
         return Err(WSANO_DATA);
     }
-    let name = copy_of(if r.canonical().is_empty() { queried } else { r.canonical() })?;
+    let mut name = r.canonical()?;
+    if name.is_empty() {
+        name = copy_of(queried)?;
+    }
     Ok(Host { name, af: AF_INET, length: 4, addrs, count })
 }
 
@@ -665,8 +702,10 @@ pub extern "system" fn InetNtopW(af: i32, addr: GuestPtr<u8>, buf: GuestPtr<u16>
 }
 
 /// `inet_pton`'s and `InetPtonW`'s work: 1 with the address of `af` at `dst`,
-/// 0 for text that is none, or -1 with `WSAEAFNOSUPPORT` (another family) or
-/// `WSAEFAULT` (a NULL pointer).
+/// 0 for text that is none, which the wide form alone calls `WSAEINVAL`
+/// (native run B15), or -1 with `WSAEAFNOSUPPORT` (another family) or
+/// `WSAEFAULT` (a NULL pointer). What could be read of an address before the text
+/// went wrong is stored too (B15).
 fn pton<T: Unit>(af: i32, src: GuestPtr<T>, dst: GuestPtr<u8>) -> i32 {
     if af != AF_INET && af != AF_INET6 {
         return int(Err(WSAEAFNOSUPPORT));
@@ -674,12 +713,13 @@ fn pton<T: Unit>(af: i32, src: GuestPtr<T>, dst: GuestPtr<u8>) -> i32 {
     if src.is_null() || dst.is_null() {
         return int(Err(WSAEFAULT));
     }
-    let Ok(s) = T::short::<64>(src) else { return 0 };
-    let written = match af {
-        AF_INET => text::pton4(s.as_bytes()).map(|ip| ptr::write_bytes(dst, &ip)),
-        _ => text::pton6(s.as_bytes()).map(|ip| ptr::write_bytes(dst, &ip)),
-    };
-    i32::from(written.is_some())
+    let family = if af == AF_INET { family::V4 } else { family::V6 };
+    let read = T::short::<64>(src).map_or_else(|_| Stored::default(), |s| Stored::of(s.as_bytes(), family));
+    ptr::write_bytes(dst, read.bytes());
+    if !read.whole && T::NO_ADDRESS != WsaError::NONE {
+        T::NO_ADDRESS.set();
+    }
+    i32::from(read.whole)
 }
 
 /// `inet_pton(Family, pszAddrString, pAddrBuf)`.
@@ -701,9 +741,12 @@ fn address_text<T: Unit>(addr: GuestPtr<SockAddr>, addr_len: u32, buf: GuestPtr<
         if len.is_null() {
             return Err(WSAEFAULT);
         }
-        let addr_len = i32::try_from(addr_len).unwrap_or(i32::MAX);
-        // Learn: `WSAEINVAL` for a family no provider has.
-        let a = address::read(addr, addr_len).map_err(|e| if e == WSAEAFNOSUPPORT { WSAEINVAL } else { e })?;
+        // Learn: `WSAEINVAL` for a family no provider has, whatever the length;
+        // no length at all is that too (native run B15).
+        if addr_len == 0 || !addr.is_null() && !matches!(address::family_at(addr), AF_INET | AF_INET6) {
+            return Err(WSAEINVAL);
+        }
+        let a = address::read(addr, i32::try_from(addr_len).unwrap_or(i32::MAX))?;
         let (text, n) = text::sockaddr_text(&a).ok_or(WSAEINVAL)?;
         let room = len.read();
         len.write(n as u32 + 1);
@@ -740,27 +783,30 @@ pub extern "system" fn WSAAddressToStringA(
 }
 
 /// `WSAStringToAddress`'s work (D1075): the `sockaddr` of a numeric address
-/// with an optional scope and port; anything else is `WSAEINVAL`. The length
-/// is written back, also when the buffer is too small (`WSAEFAULT`, Learn).
+/// with an optional scope and port; anything else is `WSAEINVAL`. The room comes
+/// first: if it is too small, the length it needs is written back (`WSAEFAULT`,
+/// Learn) and the text is not looked at. Text that is no address leaves a
+/// `sockaddr` of zeroes (native run B15; Windows leaves there also the parts of
+/// the address that it has read).
 fn text_address<T: Unit>(string: GuestPtr<T>, af: i32, addr: GuestPtr<SockAddr>, len: GuestPtr<i32>) -> i32 {
     done(started().and_then(|()| {
         if string.is_null() || len.is_null() {
             return Err(WSAEFAULT);
         }
-        let family = match af {
-            AF_INET => family::V4,
-            AF_INET6 => family::V6,
+        let (family, size) = match af {
+            AF_INET => (family::V4, SOCKADDR_IN_SIZE),
+            AF_INET6 => (family::V6, SOCKADDR_IN6_SIZE),
             _ => return Err(WSAEINVAL),
         };
-        let s = T::short::<{ 2 * text::SOCKADDR_TEXT }>(string)?;
-        let a = text::sockaddr_parse(s.as_bytes(), family).ok_or(WSAEINVAL)?;
-        let (bytes, size) = proto::sockaddr_to(&a);
-        let room = len.read();
-        len.write(size as i32);
-        if addr.is_null() || room < size as i32 {
+        if addr.is_null() || usize::try_from(len.read()).map_or(true, |room| room < size) {
+            len.write(size as i32);
             return Err(WSAEFAULT);
         }
-        ptr::write_bytes(addr.cast(), &bytes[..size]);
+        ptr::write_bytes(addr.cast(), &[0; SOCKADDR_IN6_SIZE][..size]);
+        let s = T::short::<{ 2 * text::SOCKADDR_TEXT }>(string)?;
+        let a = text::sockaddr_parse(s.as_bytes(), family).ok_or(WSAEINVAL)?;
+        len.write(size as i32);
+        ptr::write_bytes(addr.cast(), &proto::sockaddr_to(&a).0[..size]);
         Ok(())
     }))
 }

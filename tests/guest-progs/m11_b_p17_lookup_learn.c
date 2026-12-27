@@ -89,10 +89,9 @@ static void arguments(void) {
     r = NULL;
     check("localmachine", !GetAddrInfoExW(L"..localmachine", NULL, NS_DNS, NULL, &h, &r, NULL, NULL, NULL, NULL) && nodes(r) >= 1);
     FreeAddrInfoExW(r);
-    // A limit without an overlapped structure bounds the call itself.
+    // A limit needs an overlapped structure (native run B14, 52161775695, D1441).
     r = NULL;
-    check("limited", !GetAddrInfoExW(L"localhost", L"80", NS_DNS, NULL, &h, &r, &limit, NULL, NULL, NULL) && r && one(r, INADDR_LOOPBACK, 80));
-    FreeAddrInfoExW(r);
+    check("limited", GetAddrInfoExW(L"localhost", L"80", NS_DNS, NULL, &h, &r, &limit, NULL, NULL, NULL) == WSAEINVAL && !r);
     limit.tv_usec = -1;
     check("limit-negative", GetAddrInfoExW(L"localhost", NULL, NS_DNS, NULL, &h, &r, &limit, NULL, NULL, NULL) == WSAEINVAL); // inferred
 }

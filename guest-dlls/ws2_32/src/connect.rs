@@ -299,7 +299,8 @@ impl Buffers {
     fn check(&self, fam: u32) -> R<Wanted> {
         let room = |out: Option<AddressOut>| out.map(|o| o.room(|| Ok(fam))).transpose();
         let (own, peer) = (room(self.own)?, room(self.peer)?);
-        let limit = if self.timeout.is_null() { None } else { Some(connect::millis(self.timeout.read())?) };
+        // Any limit is taken; a negative one has passed already (native run B14).
+        let limit = (!self.timeout.is_null()).then(|| connect::millis(self.timeout.read()).unwrap_or(0));
         Ok(Wanted { own, peer, limit })
     }
 }
@@ -315,13 +316,14 @@ fn connect_any(s: Socket, to: &[Addr], wanted: &Wanted) -> R<()> {
         sock::set_nonblocking(s, false)?;
     }
     let mut r = Err(WSAEHOSTUNREACH);
-    for a in to {
-        r = sock::connect_to(s, a);
-        if r.is_ok() {
+    for (i, a) in to.iter().enumerate() {
+        // The first address is always tried (native run B14).
+        if i > 0 && wanted.limit.is_some_and(|ms| im::GetTickCount64().wrapping_sub(begin) >= u64::from(ms)) {
+            r = Err(WSAETIMEDOUT);
             break;
         }
-        if wanted.limit.is_some_and(|ms| im::GetTickCount64().wrapping_sub(begin) >= u64::from(ms)) {
-            r = Err(WSAETIMEDOUT);
+        r = sock::connect_to(s, a);
+        if r.is_ok() {
             break;
         }
     }

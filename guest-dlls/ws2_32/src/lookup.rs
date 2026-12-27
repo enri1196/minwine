@@ -30,7 +30,7 @@ use crate::completion::{self, Event, ended_with};
 use crate::error::*;
 use crate::imports::ProcessHeap;
 use crate::kernel;
-use crate::names::{self, Found, Hints, Resolved, host_or_own, official};
+use crate::names::{self, Found, Hints, Resolved, asked, host_or_own, named, official};
 use crate::ptr::{self, GuestFn, GuestPtr, GuestSlice};
 use crate::sock;
 use crate::started;
@@ -122,18 +122,9 @@ impl Destination {
     }
 }
 
-/// Who a lookup's result is for.
-enum Client {
-    Program(Destination),
-    /// A thread in [`limited`], which looks here.
-    Thread,
-    /// The result for that thread.
-    Answered(R<Chain>),
-}
-
 struct Pending {
     id: HNameLookup,
-    client: Client,
+    to: Destination,
 }
 
 /// The lookups that nothing has completed yet. One more is
@@ -144,51 +135,29 @@ static PENDING: SpinLock<[Option<Pending>; 256]> = SpinLock::new([const { None }
 /// takes another lookup's entry.
 static LAST: AtomicU32 = AtomicU32::new(0);
 
-fn register(client: Client) -> R<HNameLookup> {
+fn register(to: Destination) -> R<HNameLookup> {
     let id = loop {
         let n = LAST.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
         if n != 0 {
             break HNameLookup::from_wide(u64::from(n));
         }
     };
-    let pending = Pending { id, client };
     let mut list = PENDING.lock();
-    match list.iter_mut().find(|p| p.is_none()) {
-        Some(free) => {
-            *free = Some(pending);
-            Ok(id)
-        }
-        None => {
-            // A handle of `pending` is closed after the lock.
-            drop(list);
-            drop(pending);
-            Err(WSA_NOT_ENOUGH_MEMORY)
-        }
-    }
+    let free = list.iter_mut().find(|p| p.is_none()).ok_or(WSA_NOT_ENOUGH_MEMORY)?;
+    *free = Some(Pending { id, to });
+    Ok(id)
 }
 
 /// Take lookup `id`: whoever gets it completes it.
-fn claim(id: HNameLookup) -> Option<Client> {
+fn claim(id: HNameLookup) -> Option<Destination> {
     let mut list = PENDING.lock();
-    Some(list.iter_mut().find(|p| p.as_ref().is_some_and(|p| p.id == id))?.take()?.client)
+    Some(list.iter_mut().find(|p| p.as_ref().is_some_and(|p| p.id == id))?.take()?.to)
 }
 
 /// Complete lookup `id` with `r`; whether it was still pending. The answer of a
 /// lookup that is already completed is freed.
 fn complete(id: HNameLookup, r: R<Chain>) -> bool {
-    let to = {
-        let mut list = PENDING.lock();
-        let entry = list.iter_mut().find(|p| p.as_ref().is_some_and(|p| p.id == id));
-        match entry {
-            Some(Some(Pending { client: client @ Client::Thread, .. })) => {
-                *client = Client::Answered(r);
-                return true;
-            }
-            Some(entry) => entry.take_if(|p| matches!(p.client, Client::Program(_))),
-            None => None,
-        }
-    };
-    let Some(Pending { client: Client::Program(to), .. }) = to else { return false };
+    let Some(to) = claim(id) else { return false };
     to.complete(r);
     true
 }
@@ -249,6 +218,15 @@ struct Extra {
     handle: GuestPtr<HNameLookup>,
 }
 
+/// A limit of time in milliseconds: neither nothing nor with a negative part
+/// (native run B14).
+fn limit(t: TimeVal) -> R<u32> {
+    match millis(t)? {
+        0 => Err(WSAEINVAL),
+        ms => Ok(ms),
+    }
+}
+
 /// `asynchronous`: whether the export takes the last four arguments at all;
 /// the ANSI form does not (Learn).
 fn addrinfo<T: Unit>(node: GuestPtr<T>, service: GuestPtr<T>, x: &Extra, asynchronous: bool) -> R<()> {
@@ -265,23 +243,32 @@ fn addrinfo<T: Unit>(node: GuestPtr<T>, service: GuestPtr<T>, x: &Extra, asynchr
     if has_routine && field!(x.block, Overlapped.event).read() != 0 {
         return Err(WSAEINVAL);
     }
+    // A limit of time is for a lookup that does not keep the caller (native run
+    // B14).
+    let limit = match (x.timeout.is_null(), x.block.is_null()) {
+        (true, _) => None,
+        (false, true) => return Err(WSAEINVAL),
+        (false, false) => Some(limit(x.timeout.read())?),
+    };
     let h = if x.hints.is_null() { AddrInfoEx::default() } else { x.hints.read() };
     if [h.addrlen, h.canonname, h.addr, h.next].iter().any(|v| *v != 0) {
         return Err(WSANO_RECOVERY);
     }
-    // Any type of socket will do here (native run B10).
-    let hints = Hints::new(h.flags, h.family, h.socktype, h.protocol)?;
-    let limit = if x.timeout.is_null() { None } else { Some(millis(x.timeout.read())?) };
     let (node, service) = (optional(node)?, optional(service)?);
     if node.is_none() && service.is_none() {
         return Err(WSAHOST_NOT_FOUND);
     }
-    // The text form of an address needs no lookup, in no name space.
-    let number = node.as_deref().is_none_or(|n| text::numeric_host(n).is_some());
-    if !number {
+    named(node.as_deref(), h.flags)?;
+    // Any type of socket will do here (native run B10).
+    let hints = Hints::new(h.flags, h.family, h.socktype, h.protocol)?;
+    // What needs no lookup is answered in no matter what name space, if the hints
+    // name a family (native run B15).
+    let numeric = hints.flags & ai::NUMERICHOST != 0;
+    let number = node.as_deref().is_none_or(|n| text::numeric_host(n).is_some_and(|n| numeric || !n.loose));
+    if hints.family == family::UNSPEC || !(number || numeric) {
         namespace::select(x.name_space, guid(x.provider))?;
     }
-    let node = node.map(host_or_own).transpose()?;
+    let node = node.map(|n| asked(n, hints)).transpose()?;
     let query = Query { node, service, hints, chain: Chain::of::<T> };
     if !x.block.is_null() {
         // The call has the answer, or knows that there is none, and nobody is told
@@ -290,17 +277,13 @@ fn addrinfo<T: Unit>(node: GuestPtr<T>, service: GuestPtr<T>, x: &Extra, asynchr
             // There is nothing to cancel, unless it waits.
             x.handle.write(HNameLookup::NULL);
         }
-        if !number && hints.flags & ai::NUMERICHOST == 0 {
+        if !(number || numeric) {
             return pending(query, x, limit);
         }
         x.result.write(query.run(hints)?.give());
         return Ok(());
     }
-    let chain = match limit {
-        None => query.run(hints)?,
-        Some(ms) => limited(query, ms)?,
-    };
-    x.result.write(chain.give());
+    x.result.write(query.run(hints)?.give());
     Ok(())
 }
 
@@ -318,7 +301,7 @@ fn pending(query: Query, x: &Extra, limit: Option<u32>) -> R<()> {
         completion::reset_event(x.block)?;
         Notify::Event
     };
-    let id = register(Client::Program(Destination { block: x.block, result: x.result, notify }))?;
+    let id = register(Destination { block: x.block, result: x.result, notify })?;
     completion::begin(x.block);
     // Before the thread runs: its completion may read it.
     if !x.handle.is_null() {
@@ -327,24 +310,13 @@ fn pending(query: Query, x: &Extra, limit: Option<u32>) -> R<()> {
     match start(Job { query, id, limit }) {
         Ok(_) => Err(WSA_IO_PENDING),
         Err(e) => {
-            drop(claim(id));
+            claim(id);
             completion::end(x.block, ended_with(Err(e)));
             if !x.handle.is_null() {
                 x.handle.write(HNameLookup::NULL);
             }
             Err(e)
         }
-    }
-}
-
-/// A synchronous lookup that gives up after `ms` with `WSAETIMEDOUT`.
-fn limited(query: Query, ms: u32) -> R<Chain> {
-    let id = register(Client::Thread)?;
-    let t = start(Job { query, id, limit: None }).inspect_err(|_| drop(claim(id)))?;
-    t.wait(ms);
-    match claim(id) {
-        Some(Client::Answered(r)) => r,
-        _ => Err(WSAETIMEDOUT),
     }
 }
 
