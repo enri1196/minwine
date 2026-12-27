@@ -3,31 +3,31 @@
 
 use automation::hash;
 use com::hr;
-use guest_common::ptr::{self, GuestPtr, GuestSlice, write_ptr};
-use nt_types::{Ptr, narrow, wide};
+use guest_common::ptr::{self, GuestPtr, GuestSlice};
 
 use crate::imports::{self as k, HeapBlock};
 
 /// `ULONG LHashValOfNameSysA(SYSKIND syskind, LCID lcid, LPCSTR szName)`. The
 /// system makes no difference ([MS-OAUT] 2.2.51 has none); no name is 0.
-pub extern "system" fn LHashValOfNameSysA(_system: u32, lcid: u32, name: Ptr) -> u32 {
-    let name = wide(name);
-    if name == 0 {
+pub extern "system" fn LHashValOfNameSysA(_system: u32, lcid: u32, name: GuestPtr<u8>) -> u32 {
+    if name.is_null() {
         return 0;
     }
-    hash::of_name(lcid, GuestSlice::<u8>::new(GuestPtr::new(name), ptr::strlen(name)).iter())
+    hash::of_name(lcid, GuestSlice::new(name, ptr::strlen(name.addr())).iter())
 }
 
 /// `ULONG LHashValOfNameSys(SYSKIND syskind, LCID lcid, const OLECHAR
 /// *szName)`: of the name in the ANSI code page ([MS-OAUT] 2.2.50.2).
-pub extern "system" fn LHashValOfNameSys(system: u32, lcid: u32, name: Ptr) -> u32 {
-    if name == 0 {
+pub extern "system" fn LHashValOfNameSys(system: u32, lcid: u32, name: GuestPtr<u16>) -> u32 {
+    if name.is_null() {
         return 0;
     }
-    let n = k::WideCharToMultiByte(0, 0, wide(name), -1, 0, 0, 0, 0);
+    let ansi = |out, room| k::WideCharToMultiByte(0, 0, name, -1, out, room, GuestPtr::null(), GuestPtr::null());
+    let n = ansi(GuestPtr::null(), 0);
     let Some(block) = u64::try_from(n).ok().filter(|&n| n > 0).and_then(HeapBlock::new) else { return 0 };
-    k::WideCharToMultiByte(0, 0, wide(name), -1, block.addr(), n, 0, 0);
-    LHashValOfNameSysA(system, lcid, narrow(block.addr()))
+    let text = GuestPtr::new(block.addr());
+    // It has no NUL when the program's name has grown meanwhile.
+    if ansi(text, n) <= 0 { 0 } else { LHashValOfNameSysA(system, lcid, text) }
 }
 
 /// One character of `s` from byte `i`, and where the next begins. All of
@@ -59,7 +59,7 @@ const fn units<const N: usize>(s: &str) -> [u16; N] {
 }
 
 /// The names of a language's months, as pointers to NUL-terminated text, and
-/// a NULL.
+/// a NULL: an array of `LPOLESTR`.
 type Months = [Option<&'static u16>; 13];
 
 macro_rules! months {
@@ -88,8 +88,8 @@ static RUSSIAN: Months = months!["января" "февраля" "марта" "�
 /// or FALSE and NULL for any other language, as Learn says though the
 /// prototype has an `HRESULT`. The locale data of `GetCalendarInfoW` has none
 /// of these languages, so the names are here.
-pub extern "system" fn GetAltMonthNames(lcid: u32, out: Ptr) -> u32 {
-    if out == 0 {
+pub extern "system" fn GetAltMonthNames(lcid: u32, out: GuestPtr<GuestPtr<GuestPtr<u16>>>) -> u32 {
+    if out.is_null() {
         return hr::E_INVALIDARG;
     }
     let names = match lcid & 0x3FF {
@@ -97,10 +97,10 @@ pub extern "system" fn GetAltMonthNames(lcid: u32, out: Ptr) -> u32 {
         0x15 => &POLISH,
         0x19 => &RUSSIAN,
         _ => {
-            write_ptr(wide(out), 0);
+            out.write(GuestPtr::null());
             return 0;
         }
     };
-    write_ptr(wide(out), names.as_ptr() as u64);
+    out.write(GuestPtr::new(names.as_ptr() as u64));
     1
 }

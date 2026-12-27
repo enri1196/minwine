@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use com::hr;
 use guest_common::object::{self, Answer, Com, Item, OK};
-use guest_common::ptr::{self, addr_of};
+use guest_common::ptr::{self, GuestPtr, addr_of};
 use nt_types::Ptr;
 use nt_types::abi::ISequentialStreamVtbl;
 
@@ -58,6 +58,15 @@ pub fn with_nul(s: &[u16]) -> Result<Vector<u16>, u32> {
     let mut v = copied(s)?;
     push(&mut v, 0)?;
     Ok(v)
+}
+
+/// Clear the program's out-parameter; `E_POINTER` for none.
+pub fn cleared<T>(out: GuestPtr<GuestPtr<T>>) -> Result<(), u32> {
+    if out.is_null() {
+        return Err(hr::E_POINTER);
+    }
+    out.write(GuestPtr::null());
+    Ok(())
 }
 
 /// `out`, NULL until there is something to give; `E_POINTER` for none.

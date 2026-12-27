@@ -8,19 +8,17 @@ use automation::locale::{Item, Locale, lctype};
 use automation::picture;
 use com::hr;
 use com::variant::{Val, vt};
-use guest_common::object::code;
-use guest_common::ptr::{self, GuestPtr};
-use nt_types::Ptr;
-use nt_types::abi::{CurrencyFmtW, NumberFmtW};
+use guest_common::com::BStr;
+use guest_common::object::{OK, code};
+use guest_common::ptr::{GuestPtr, read_bytes_into, start_of, start_of_mut, write_bytes};
+use nt_types::abi::{CurrencyFmtW, NumberFmtW, Variant};
 
-use crate::bstr;
-use crate::convert::{self, How, Writer, flag, give_text};
+use crate::bstr::{self, Bstr, give_text};
+use crate::convert::{self, How, Writer, flag};
 use crate::imports as k;
 use crate::imports::ProcessHeap;
-use crate::locale::Texts;
+use crate::locale::{LOCALE_USER_DEFAULT as USER, Texts};
 use crate::variant::Operand;
-
-const USER: u32 = 0x400;
 
 /// What a format is applied with: a locale's texts.
 struct Formats {
@@ -55,14 +53,13 @@ impl Host for Formats {
         const LCMAP_UPPERCASE: u32 = 0x200;
         let (mut from, mut to) = (c, c);
         let how = if upper { LCMAP_UPPERCASE } else { LCMAP_LOWERCASE };
-        k::LCMapStringW(self.texts.lcid, how, ptr::addr_of(&mut from), 1, ptr::addr_of(&mut to), 1);
+        k::LCMapStringW(self.texts.lcid, how, GuestPtr::of(&mut from), 1, GuestPtr::of(&mut to), 1);
         to
     }
 
     fn plain(&self, v: Val, out: &mut dyn FnMut(u16)) -> Result<(), u32> {
         let text = convert::to_text(v, &self.how)?;
-        let at = convert::units_of(text.addr());
-        (0..(bstr::byte_len(text.addr()) / 2) as usize).for_each(|i| out(at(i)));
+        bstr::units(text.ptr()).iter().for_each(out);
         Ok(())
     }
 
@@ -75,20 +72,21 @@ impl Host for Formats {
     }
 }
 
-/// The units of a text.
-fn units(at: impl Fn(usize) -> u16, n: usize) -> Result<Vec<u16, ProcessHeap>, u32> {
+/// The units of a BSTR of this DLL's.
+fn units(s: &Bstr) -> Result<Vec<u16, ProcessHeap>, u32> {
+    let s = bstr::units(s.ptr());
     let mut v = Vec::new_in(ProcessHeap::new());
-    v.try_reserve_exact(n).map_err(|_| hr::E_OUTOFMEMORY)?;
-    (0..n).for_each(|i| v.push(at(i)));
+    v.try_reserve_exact(s.len()).map_err(|_| hr::E_OUTOFMEMORY)?;
+    v.extend(s.iter());
     Ok(v)
 }
 
 /// A format, as much of it as counts; NULL is an empty one.
-fn format_at(s: u64) -> ([u16; LONGEST], usize) {
+fn format_at(s: GuestPtr<u16>) -> ([u16; LONGEST], usize) {
     let mut own = [0; LONGEST];
     let mut n = 0;
-    while s != 0 && n < LONGEST {
-        let c = GuestPtr::<u16>::new(s).add(n).read();
+    while !s.is_null() && n < LONGEST {
+        let c = s.add(n).read();
         if c == 0 {
             break;
         }
@@ -120,8 +118,8 @@ fn weeks(first_day: i32, first_week: i32, lcid: u32) -> Result<Weeks, u32> {
     Ok(Weeks { first_day, first_week })
 }
 
-/// Apply tokens, or no format, to the VARIANT at `v`.
-fn applied(v: Ptr, format: &[u16], tokens: Option<&[u8]>, formats: &Formats) -> Result<bstr::Bstr, u32> {
+/// Apply tokens, or no format, to the program's VARIANT.
+fn applied(v: GuestPtr<Variant>, format: &[u16], tokens: Option<&[u8]>, formats: &Formats) -> Result<Bstr, u32> {
     let mut w = Writer::new();
     let mut out = |c| w.push(c);
     let mut apply = |v| match tokens {
@@ -129,10 +127,7 @@ fn applied(v: Ptr, format: &[u16], tokens: Option<&[u8]>, formats: &Formats) -> 
         None => f::apply_none(v, formats, &mut out),
     };
     match Operand::read(v)? {
-        Operand::Text(s) => {
-            let text = units(convert::units_of(s.addr()), (bstr::byte_len(s.addr()) / 2) as usize)?;
-            apply(f::Operand::Text(&text))?;
-        }
+        Operand::Text(s) => apply(f::Operand::Text(&units(&s)?))?,
         Operand::Val(v) => apply(f::Operand::Value(v))?,
     }
     w.finish()
@@ -142,21 +137,20 @@ fn applied(v: Ptr, format: &[u16], tokens: Option<&[u8]>, formats: &Formats) -> 
 /// cbTok, int iFirstDay, int iFirstWeek, LCID lcid, int *pcbActual)`: the
 /// symbols of a format are the same in every locale.
 pub extern "system" fn VarTokenizeFormatString(
-    format: Ptr,
-    tokens: Ptr,
+    format: GuestPtr<u16>,
+    tokens: GuestPtr<u8>,
     room: i32,
     first_day: i32,
     first_week: i32,
     lcid: u32,
-    actual: Ptr,
+    actual: GuestPtr<i32>,
 ) -> u32 {
-    let (tokens, actual) = (nt_types::wide(tokens), nt_types::wide(actual));
-    let run = || {
-        if tokens == 0 {
+    code((|| {
+        if tokens.is_null() {
             return Err(hr::E_INVALIDARG);
         }
         let weeks = weeks(first_day, first_week, lcid)?;
-        let (format, n) = format_at(nt_types::wide(format));
+        let (format, n) = format_at(format);
         let mut own = [0u8; MOST_BYTES];
         let size = f::tokenize(&format[..n], weeks, &mut own)?;
         // Windows wants more room than it says it took (native run r2; that one
@@ -164,41 +158,56 @@ pub extern "system" fn VarTokenizeFormatString(
         if size >= usize::try_from(room).unwrap_or(0) {
             return Err(hr::DISP_E_BUFFERTOOSMALL);
         }
-        own[..size].iter().enumerate().for_each(|(i, &b)| GuestPtr::<u8>::new(tokens).add(i).write(b));
-        if actual != 0 {
-            GuestPtr::<i32>::new(actual).write(size as i32);
+        write_bytes(tokens, &own[..size]);
+        if !actual.is_null() {
+            actual.write(size as i32);
         }
-        Ok(hr::S_OK)
-    };
-    code(run())
+        OK
+    })())
 }
 
 /// `HRESULT VarFormatFromTokens(LPVARIANT pvarIn, LPOLESTR pstrFormat,
 /// LPBYTE pbTokCur, ULONG dwFlags, BSTR *pbstrOut, LCID lcid)`: `S_OK` without
 /// tokens too (native run r2; that the text is that of no format is inferred).
-pub extern "system" fn VarFormatFromTokens(v: Ptr, format: Ptr, tokens: Ptr, flags: u32, out: Ptr, lcid: u32) -> u32 {
-    let tokens = nt_types::wide(tokens);
+pub extern "system" fn VarFormatFromTokens(
+    v: GuestPtr<Variant>,
+    format: GuestPtr<u16>,
+    tokens: GuestPtr<u8>,
+    flags: u32,
+    out: GuestPtr<GuestPtr<BStr>>,
+    lcid: u32,
+) -> u32 {
     code(give_text(out, || {
         let formats = Formats::new(lcid, flags)?;
-        if tokens == 0 {
+        if tokens.is_null() {
             return applied(v, &[], None, &formats);
         }
-        let at = |i| GuestPtr::<u8>::new(tokens).add(i).read();
-        let size = f::size([at(0), at(1), at(2)]).ok_or(hr::E_INVALIDARG)?;
+        // The size that is checked is the one that is used: the program may write
+        // there meanwhile.
+        const HEADER: usize = 3;
         let mut own = [0u8; MOST_BYTES];
-        own[..size].iter_mut().enumerate().for_each(|(i, b)| *b = at(i));
-        let (format, n) = format_at(nt_types::wide(format));
+        read_bytes_into(tokens, &mut own[..HEADER]);
+        let size = f::size([own[0], own[1], own[2]]).ok_or(hr::E_INVALIDARG)?;
+        read_bytes_into(tokens.add(HEADER), &mut own[HEADER..size]);
+        let (format, n) = format_at(format);
         applied(v, &format[..n], Some(&own[..size]), &formats)
     }))
 }
 
 /// `HRESULT VarFormat(LPVARIANT pvarIn, LPOLESTR pstrFormat, int iFirstDay,
 /// int iFirstWeek, ULONG dwFlags, BSTR *pbstrOut)`
-pub extern "system" fn VarFormat(v: Ptr, format: Ptr, first_day: i32, first_week: i32, flags: u32, out: Ptr) -> u32 {
+pub extern "system" fn VarFormat(
+    v: GuestPtr<Variant>,
+    format: GuestPtr<u16>,
+    first_day: i32,
+    first_week: i32,
+    flags: u32,
+    out: GuestPtr<GuestPtr<BStr>>,
+) -> u32 {
     code(give_text(out, || {
         let formats = Formats::new(USER, flags)?;
         let weeks = weeks(first_day, first_week, USER)?;
-        let (format, n) = format_at(nt_types::wide(format));
+        let (format, n) = format_at(format);
         let mut tokens = [0u8; MOST_BYTES];
         let size = f::tokenize(&format[..n], weeks, &mut tokens)?;
         applied(v, &format[..n], Some(&tokens[..size]), &formats)
@@ -262,18 +271,18 @@ fn amount(l: &Formats, x: Digits, o: &Options, money: bool, out: &mut dyn FnMut(
         (false, false) => 1,
     };
     let group = choice(o.group, || true)?;
-    let mut symbols = [
+    let symbols = [
         l.text(pick(lctype::SMONDECIMALSEP, lctype::SDECIMAL)),
         l.text(pick(lctype::SMONTHOUSANDSEP, lctype::STHOUSAND)),
         l.text(lctype::SCURRENCY),
     ];
-    let [decimal_sep, thousand_sep, currency_symbol] = &mut symbols;
+    let [decimal_sep, thousand_sep, currency_symbol] = &symbols;
     let mut number = NumberFmtW {
         num_digits: digits,
         leading_zero: choice(o.lead, || l.setting(lctype::ILZERO) != 0)?.into(),
         grouping: if group { grouping(&l.text(pick(lctype::SMONGROUPING, lctype::SGROUPING))) } else { 0 },
-        decimal_sep: nt_types::narrow(ptr::addr_of(&mut decimal_sep.units)),
-        thousand_sep: nt_types::narrow(ptr::addr_of(&mut thousand_sep.units)),
+        decimal_sep: start_of(&decimal_sep.units).arg(),
+        thousand_sep: start_of(&thousand_sep.units).arg(),
         negative_order: order,
         ..NumberFmtW::default()
     };
@@ -285,7 +294,7 @@ fn amount(l: &Formats, x: Digits, o: &Options, money: bool, out: &mut dyn FnMut(
         thousand_sep: number.thousand_sep,
         negative_order: order,
         positive_order: positive,
-        currency_symbol: nt_types::narrow(ptr::addr_of(&mut currency_symbol.units)),
+        currency_symbol: start_of(&currency_symbol.units).arg(),
         ..CurrencyFmtW::default()
     };
     // The longest number is a double's, of 309 digits and those behind.
@@ -298,11 +307,12 @@ fn amount(l: &Formats, x: Digits, o: &Options, money: bool, out: &mut dyn FnMut(
         }
     });
     let mut text = [0u16; 1024];
-    let (from, to, room) = (ptr::addr_of(&mut plain), ptr::addr_of(&mut text), text.len() as i32);
+    let room = text.len() as i32;
+    let (from, to) = (start_of(&plain), start_of_mut(&mut text));
     let n = if money {
-        k::GetCurrencyFormatW(l.texts.lcid, 0, from, ptr::addr_of(&mut amount), to, room)
+        k::GetCurrencyFormatW(l.texts.lcid, 0, from, GuestPtr::of(&mut amount), to, room)
     } else {
-        k::GetNumberFormatW(l.texts.lcid, 0, from, ptr::addr_of(&mut number), to, room)
+        k::GetNumberFormatW(l.texts.lcid, 0, from, GuestPtr::of(&mut number), to, room)
     };
     if n <= 0 {
         return Err(hr::E_INVALIDARG);
@@ -311,17 +321,17 @@ fn amount(l: &Formats, x: Digits, o: &Options, money: bool, out: &mut dyn FnMut(
     Ok(())
 }
 
-/// The number in the VARIANT at `v`; `None` for NULL.
-fn number(v: Ptr, l: &Formats) -> Result<Option<Digits>, u32> {
+/// The number in the program's VARIANT; `None` for NULL.
+fn number(v: GuestPtr<Variant>, l: &Formats) -> Result<Option<Digits>, u32> {
     let v = match Operand::read(v)? {
         Operand::Val(Val::Null) => return Ok(None),
         Operand::Val(v) => v,
-        Operand::Text(s) => convert::from_text(convert::units_of(s.addr()), &l.how, vt::R8)?,
+        Operand::Text(s) => convert::from_text(convert::units_of(s.ptr()), &l.how, vt::R8)?,
     };
     digits_of(v).map(Some)
 }
 
-fn amount_text(v: Ptr, o: &Options, flags: u32, money: bool, percent: bool) -> Result<bstr::Bstr, u32> {
+fn amount_text(v: GuestPtr<Variant>, o: &Options, flags: u32, money: bool, percent: bool) -> Result<Bstr, u32> {
     let l = Formats::new(USER, flags)?;
     let mut w = Writer::new();
     // NULL has no text (native run r2).
@@ -345,20 +355,25 @@ fn amount_text(v: Ptr, o: &Options, flags: u32, money: bool, percent: bool) -> R
 /// iUseParens, int iGroup, ULONG dwFlags, BSTR *pbstrOut)`, and with `HOW`
 /// `VarFormatCurrency` (1) and `VarFormatPercent` (2).
 pub extern "system" fn amounts<const HOW: u8>(
-    v: Ptr,
+    v: GuestPtr<Variant>,
     digits: i32,
     lead: i32,
     parens: i32,
     group: i32,
     flags: u32,
-    out: Ptr,
+    out: GuestPtr<GuestPtr<BStr>>,
 ) -> u32 {
     code(give_text(out, || amount_text(v, &Options { digits, lead, parens, group }, flags, HOW == 1, HOW == 2)))
 }
 
 /// `HRESULT VarFormatDateTime(LPVARIANT pvarIn, int iNamedFormat, ULONG
 /// dwFlags, BSTR *pbstrOut)`
-pub extern "system" fn VarFormatDateTime(v: Ptr, named: i32, flags: u32, out: Ptr) -> u32 {
+pub extern "system" fn VarFormatDateTime(
+    v: GuestPtr<Variant>,
+    named: i32,
+    flags: u32,
+    out: GuestPtr<GuestPtr<BStr>>,
+) -> u32 {
     code(give_text(out, || {
         let l = Formats::new(USER, flags)?;
         let symbols = match named {
@@ -381,7 +396,7 @@ pub extern "system" fn VarFormatDateTime(v: Ptr, named: i32, flags: u32, out: Pt
 
 /// `HRESULT VarMonthName(int iMonth, int fAbbrev, ULONG dwFlags, BSTR
 /// *pbstrOut)`
-pub extern "system" fn VarMonthName(month: i32, short: i32, flags: u32, out: Ptr) -> u32 {
+pub extern "system" fn VarMonthName(month: i32, short: i32, flags: u32, out: GuestPtr<GuestPtr<BStr>>) -> u32 {
     code(give_text(out, || {
         let l = Formats::new(USER, flags)?;
         if !(1..=12).contains(&month) {
@@ -396,7 +411,13 @@ pub extern "system" fn VarMonthName(month: i32, short: i32, flags: u32, out: Ptr
 /// `HRESULT VarWeekdayName(int iWeekday, int fAbbrev, int iFirstDay, ULONG
 /// dwFlags, BSTR *pbstrOut)`: the name of a day of a week that starts on
 /// `iFirstDay`.
-pub extern "system" fn VarWeekdayName(day: i32, short: i32, first_day: i32, flags: u32, out: Ptr) -> u32 {
+pub extern "system" fn VarWeekdayName(
+    day: i32,
+    short: i32,
+    first_day: i32,
+    flags: u32,
+    out: GuestPtr<GuestPtr<BStr>>,
+) -> u32 {
     code(give_text(out, || {
         let l = Formats::new(USER, flags)?;
         if !(1..=7).contains(&day) {

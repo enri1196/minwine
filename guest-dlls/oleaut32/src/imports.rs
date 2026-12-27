@@ -1,9 +1,8 @@
 //! Functions imported from our ntdll.dll, kernelbase.dll and combase.dll, through the
 //! import libraries guest-build generates from their `exports.def`.
 //!
-//! Each import gets a safe wrapper of the same name: the arguments are
-//! integers and guest pointers (numbers). On a host `cargo check` there is
-//! nothing to link, so the wrappers are compiled to a fail-fast there.
+//! Each import gets a safe wrapper of the same name. On a host `cargo check`
+//! there is nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
@@ -14,57 +13,117 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetProcessHeap() -> u64;
     fn GetLastError() -> u32;
-    fn CompareStringW(lcid: u32, flags: u32, a: Ptr, an: i32, b: Ptr, bn: i32) -> i32;
-    fn GetCalendarInfoW(lcid: u32, calendar: u32, what: u32, buf: Ptr, n: i32, value: Ptr) -> i32;
-    fn GetCurrencyFormatW(lcid: u32, flags: u32, value: Ptr, fmt: Ptr, buf: Ptr, n: i32) -> i32;
-    fn GetNumberFormatW(lcid: u32, flags: u32, value: Ptr, fmt: Ptr, buf: Ptr, n: i32) -> i32;
-    fn LCMapStringW(lcid: u32, flags: u32, src: Ptr, sn: i32, dst: Ptr, dn: i32) -> i32;
-    fn GetLocalTime(st: Ptr) -> ();
-    fn GetLocaleInfoW(lcid: u32, what: u32, buf: Ptr, n: i32) -> i32;
+    fn CompareStringW(
+        lcid: u32, flags: u32, a: (crate::ptr::GuestPtr<u16>), an: i32, b: (crate::ptr::GuestPtr<u16>), bn: i32,
+    ) -> i32;
+    fn GetCalendarInfoW(
+        lcid: u32, calendar: u32, what: u32, buf: (crate::ptr::GuestPtr<u16>), n: i32,
+        value: (crate::ptr::GuestPtr<u32>),
+    ) -> i32;
+    fn GetCurrencyFormatW(
+        lcid: u32, flags: u32, value: (crate::ptr::GuestPtr<u16>),
+        fmt: (crate::ptr::GuestPtr<nt_types::abi::CurrencyFmtW>), buf: (crate::ptr::GuestPtr<u16>), n: i32,
+    ) -> i32;
+    fn GetNumberFormatW(
+        lcid: u32, flags: u32, value: (crate::ptr::GuestPtr<u16>),
+        fmt: (crate::ptr::GuestPtr<nt_types::abi::NumberFmtW>), buf: (crate::ptr::GuestPtr<u16>), n: i32,
+    ) -> i32;
+    fn LCMapStringW(
+        lcid: u32, flags: u32, src: (crate::ptr::GuestPtr<u16>), sn: i32, dst: (crate::ptr::GuestPtr<u16>), dn: i32,
+    ) -> i32;
+    fn GetLocalTime(st: (crate::ptr::GuestPtr<nt_types::abi::SystemTime>)) -> ();
+    fn GetLocaleInfoW(lcid: u32, what: u32, buf: (crate::ptr::GuestPtr<u16>), n: i32) -> i32;
     fn IsValidLocale(lcid: u32, flags: u32) -> u32;
-    fn CloseHandle(h: SPtr) -> u32;
-    fn CreateFileW(name: Ptr, access: u32, share: u32, sa: Ptr, how: u32, flags: u32, like: SPtr) -> u64;
-    fn GetFileSizeEx(h: SPtr, out: Ptr) -> u32;
-    fn GetModuleFileNameW(module: Ptr, buf: Ptr, n: u32) -> u32;
-    fn GetModuleHandleW(name: Ptr) -> u64;
-    fn MultiByteToWideChar(cp: u32, flags: u32, a: Ptr, an: i32, w: Ptr, wn: i32) -> i32;
-    fn ReadFile(h: SPtr, buf: Ptr, n: u32, done: Ptr, ov: Ptr) -> u32;
-    fn RegCloseKey(key: SPtr) -> i32;
+    fn CloseHandle(h: (crate::handle::Handle)) -> u32;
+    fn CreateFileW(
+        name: (crate::ptr::GuestPtr<u16>), access: u32, share: u32,
+        sa: (crate::ptr::GuestPtr<nt_types::abi::SecurityAttributes>), how: u32, flags: u32,
+        like: (crate::handle::FileHandle),
+    ) -> crate::handle::FileHandle;
+    fn GetFileSizeEx(h: (crate::handle::FileHandle), out: (crate::ptr::GuestPtr<u64>)) -> u32;
+    fn MultiByteToWideChar(
+        cp: u32, flags: u32, a: (crate::ptr::GuestPtr<u8>), an: i32, w: (crate::ptr::GuestPtr<u16>), wn: i32,
+    ) -> i32;
+    fn ReadFile(
+        h: (crate::handle::FileHandle), buf: (crate::ptr::GuestPtr<u8>), n: u32, done: (crate::ptr::GuestPtr<u32>),
+        ov: (crate::ptr::GuestPtr<nt_types::abi::Overlapped>),
+    ) -> u32;
+    fn RegCloseKey(key: (crate::handle::HKey)) -> u32;
     fn RegCreateKeyExW(
-        key: SPtr, name: Ptr, reserved: u32, class: Ptr, options: u32, access: u32, sa: Ptr, out: Ptr, how: Ptr,
-    ) -> i32;
-    fn RegDeleteTreeW(key: SPtr, name: Ptr) -> i32;
-    fn RegSetValueExW(key: SPtr, name: Ptr, reserved: u32, kind: u32, data: Ptr, n: u32) -> i32;
-    fn WriteFile(h: SPtr, buf: Ptr, n: u32, done: Ptr, ov: Ptr) -> u32;
-    fn FindResourceW(module: Ptr, name: Ptr, kind: Ptr) -> u64;
-    fn FreeLibrary(module: Ptr) -> u32;
-    fn GetFileAttributesW(name: Ptr) -> u32;
-    fn GetFullPathNameW(name: Ptr, n: u32, buf: Ptr, file: Ptr) -> u32;
-    fn GetSystemDirectoryW(buf: Ptr, n: u32) -> u32;
-    fn LoadResource(module: Ptr, resource: Ptr) -> u64;
-    fn LockResource(resource: Ptr) -> u64;
+        key: (crate::handle::HKey), name: (crate::ptr::GuestPtr<u16>), reserved: u32,
+        class: (crate::ptr::GuestPtr<u16>), options: u32, access: u32,
+        sa: (crate::ptr::GuestPtr<nt_types::abi::SecurityAttributes>),
+        out: (crate::ptr::GuestPtr<crate::handle::HKey>), how: (crate::ptr::GuestPtr<u32>),
+    ) -> u32;
+    fn RegDeleteTreeW(key: (crate::handle::HKey), name: (crate::ptr::GuestPtr<u16>)) -> u32;
+    fn RegSetValueExW(
+        key: (crate::handle::HKey), name: (crate::ptr::GuestPtr<u16>), reserved: u32, kind: u32,
+        data: (crate::ptr::GuestPtr<u8>), n: u32,
+    ) -> u32;
+    fn WriteFile(
+        h: (crate::handle::FileHandle), buf: (crate::ptr::GuestPtr<u8>), n: u32, done: (crate::ptr::GuestPtr<u32>),
+        ov: (crate::ptr::GuestPtr<nt_types::abi::Overlapped>),
+    ) -> u32;
+    fn FindResourceW(
+        module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u16>), kind: (crate::ptr::GuestPtr<u16>),
+    ) -> crate::handle::HRsrc;
+    fn FreeLibrary(module: (crate::handle::HModule)) -> u32;
+    fn GetFileAttributesW(name: (crate::ptr::GuestPtr<u16>)) -> u32;
+    fn GetFullPathNameW(
+        name: (crate::ptr::GuestPtr<u16>), n: u32, buf: (crate::ptr::GuestPtr<u16>),
+        file: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<u16>>),
+    ) -> u32;
+    fn GetSystemDirectoryW(buf: (crate::ptr::GuestPtr<u16>), n: u32) -> u32;
+    fn LoadResource(module: (crate::handle::HModule), resource: (crate::handle::HRsrc)) -> crate::handle::HResData;
+    fn LockResource(resource: (crate::handle::HResData)) -> crate::ptr::GuestPtr<u8>;
     fn RegEnumKeyExW(
-        key: SPtr, i: u32, name: Ptr, n: Ptr, reserved: Ptr, class: Ptr, class_n: Ptr, time: Ptr,
+        key: (crate::handle::HKey), i: u32, name: (crate::ptr::GuestPtr<u16>), n: (crate::ptr::GuestPtr<u32>),
+        reserved: (crate::ptr::GuestPtr<u32>), class: (crate::ptr::GuestPtr<u16>),
+        class_n: (crate::ptr::GuestPtr<u32>), time: (crate::ptr::GuestPtr<nt_types::abi::FileTime>),
+    ) -> u32;
+    fn RegOpenKeyExW(
+        key: (crate::handle::HKey), name: (crate::ptr::GuestPtr<u16>), options: u32, access: u32,
+        out: (crate::ptr::GuestPtr<crate::handle::HKey>),
+    ) -> u32;
+    fn RegQueryValueExW(
+        key: (crate::handle::HKey), name: (crate::ptr::GuestPtr<u16>), reserved: (crate::ptr::GuestPtr<u32>),
+        kind: (crate::ptr::GuestPtr<u32>), data: (crate::ptr::GuestPtr<u8>), n: (crate::ptr::GuestPtr<u32>),
+    ) -> u32;
+    fn SearchPathW(
+        path: (crate::ptr::GuestPtr<u16>), name: (crate::ptr::GuestPtr<u16>), extension: (crate::ptr::GuestPtr<u16>),
+        n: u32, buf: (crate::ptr::GuestPtr<u16>), file: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<u16>>),
+    ) -> u32;
+    fn SizeofResource(module: (crate::handle::HModule), resource: (crate::handle::HRsrc)) -> u32;
+    fn GetProcAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>)) -> u64;
+    fn LoadLibraryExW(
+        name: (crate::ptr::GuestPtr<u16>), file: (crate::handle::Handle), flags: u32,
+    ) -> crate::handle::HModule;
+    fn WideCharToMultiByte(
+        cp: u32, flags: u32, w: (crate::ptr::GuestPtr<u16>), wn: i32, a: (crate::ptr::GuestPtr<u8>), an: i32,
+        default: (crate::ptr::GuestPtr<u8>), used: (crate::ptr::GuestPtr<u32>),
     ) -> i32;
-    fn RegOpenKeyExW(key: SPtr, name: Ptr, options: u32, access: u32, out: Ptr) -> i32;
-    fn RegQueryValueExW(key: SPtr, name: Ptr, reserved: Ptr, kind: Ptr, data: Ptr, n: Ptr) -> i32;
-    fn SearchPathW(path: Ptr, name: Ptr, extension: Ptr, n: u32, buf: Ptr, file: Ptr) -> u32;
-    fn SizeofResource(module: Ptr, resource: Ptr) -> u32;
-    fn GetProcAddress(module: Ptr, name: Ptr) -> u64;
-    fn LoadLibraryExW(name: Ptr, file: Ptr, flags: u32) -> u64;
-    fn WideCharToMultiByte(cp: u32, flags: u32, w: Ptr, wn: i32, a: Ptr, an: i32, default: Ptr, used: Ptr) -> i32;
 }
 
 // combase's `GetErrorInfo`, `SetErrorInfo` and `CreateErrorInfo` are
 // reached by `lib.rs`'s import-form entries, which jump through
 // `__imp_<name>`.
 guest_common::imports! { "minwine_combase", raw_combase;
-    fn CoCreateInstance(clsid: Ptr, outer: Ptr, context: u32, iid: Ptr, out: Ptr) -> u32;
+    fn CoCreateInstance(
+        clsid: (crate::ptr::GuestPtr<guest_common::com::Guid>),
+        outer: (crate::ptr::GuestPtr<guest_common::com::IUnknown>), context: u32,
+        iid: (crate::ptr::GuestPtr<guest_common::com::Guid>),
+        out: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<guest_common::com::IUnknown>>),
+    ) -> u32;
     fn CoTaskMemAlloc(n: Ptr) -> u64;
     fn CoTaskMemFree(p: Ptr) -> ();
-    fn GetErrorInfo(reserved: u32, out: Ptr) -> u32;
-    fn SetErrorInfo(reserved: u32, info: Ptr) -> u32;
-    fn CreateStreamOnHGlobal(h: SPtr, own: u32, out: Ptr) -> u32;
+    fn GetErrorInfo(
+        reserved: u32, out: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<guest_common::com::IErrorInfo>>),
+    ) -> u32;
+    fn SetErrorInfo(reserved: u32, info: (crate::ptr::GuestPtr<guest_common::com::IErrorInfo>)) -> u32;
+    fn CreateStreamOnHGlobal(
+        h: (crate::handle::HGlobal), own: u32,
+        out: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<guest_common::com::IStream>>),
+    ) -> u32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlReAllocateHeap, RtlFreeHeap);

@@ -7,12 +7,14 @@ use automation::arith::{self, Op, Unary};
 use com::decimal::Dec;
 use com::hr;
 use com::variant::{Val, convert as change, vt};
+use guest_common::com::BStr;
 use guest_common::object::{Answer, OK, code};
-use guest_common::ptr::GuestPtr;
-use nt_types::Ptr;
+use guest_common::ptr::{GuestPtr, Pod};
+use nt_types::abi::{Decimal, Variant};
 
 use crate::bstr::{self, Bstr};
 use crate::convert::{self, How, read_dec, write_dec};
+use crate::locale::LOCALE_USER_DEFAULT;
 use crate::variant::{Held, Operand};
 
 fn pow(x: f64, y: f64) -> f64 {
@@ -21,25 +23,30 @@ fn pow(x: f64, y: f64) -> f64 {
 }
 
 /// The user's locale, which every function here without an LCID uses.
-const USER: How = How { lcid: 0x400, flags: 0, words: true };
+const USER: How = How { lcid: LOCALE_USER_DEFAULT, flags: 0, words: true };
 
 /// Write `f`'s result into the program's VARIANT at `out`, which is not
 /// cleared before.
-fn result(out: Ptr, f: impl FnOnce() -> Result<Held, u32>) -> u32 {
-    let out = nt_types::wide(out);
-    if out == 0 {
+fn result(out: GuestPtr<Variant>, f: impl FnOnce() -> Result<Held, u32>) -> u32 {
+    if out.is_null() {
         return hr::E_INVALIDARG;
     }
-    match f() {
-        Ok(v) => {
-            v.give(out);
-            hr::S_OK
+    // Before there is a text that nobody would free.
+    out.probe_write();
+    let (v, answer) = f().map_or_else(|e| (Held::new(), e), |v| (v, hr::S_OK));
+    v.give(out);
+    answer
+}
+
+/// Give the program a number.
+fn give<T: Pod>(out: GuestPtr<T>, x: Result<T, u32>) -> u32 {
+    code(x.and_then(|x| {
+        if out.is_null() {
+            return Err(hr::E_INVALIDARG);
         }
-        Err(e) => {
-            Held::new().give(out);
-            e
-        }
-    }
+        out.write(x);
+        OK
+    }))
 }
 
 /// The number an operand is: a string becomes a double, or a DECIMAL beside
@@ -48,7 +55,7 @@ fn number(v: &Operand, beside: &Operand) -> Result<Val, u32> {
     match v {
         Operand::Text(s) => {
             let t = if matches!(beside, Operand::Val(Val::Dec(_))) { vt::DECIMAL } else { vt::R8 };
-            convert::from_text(convert::units_of(s.addr()), &USER, t)
+            convert::from_text(convert::units_of(s.ptr()), &USER, t)
         }
         Operand::Val(v) => Ok(*v),
     }
@@ -56,14 +63,14 @@ fn number(v: &Operand, beside: &Operand) -> Result<Val, u32> {
 
 /// `HRESULT Var<Op>(LPVARIANT pvarLeft, LPVARIANT pvarRight, LPVARIANT
 /// pvarResult)`
-pub extern "system" fn binary<const OP: u8>(l: Ptr, r: Ptr, out: Ptr) -> u32 {
+pub extern "system" fn binary<const OP: u8>(l: GuestPtr<Variant>, r: GuestPtr<Variant>, out: GuestPtr<Variant>) -> u32 {
     const OPS: [Op; 12] =
         [Op::Add, Op::Sub, Op::Mul, Op::Div, Op::Idiv, Op::Mod, Op::Pow, Op::And, Op::Or, Op::Xor, Op::Eqv, Op::Imp];
     let op = OPS[usize::from(OP)];
     result(out, || {
         let (l, r) = (Operand::read(l)?, Operand::read(r)?);
         if let (Op::Add, Operand::Text(a), Operand::Text(b)) = (op, &l, &r) {
-            return Ok(Held::of_text(bstr::joined(a.addr(), b.addr())?));
+            return Ok(Held::of_text(Bstr::joined(a.ptr(), b.ptr())?));
         }
         // EMPTY and a string: the string, unchanged.
         let (l, r) = match (op, l, r) {
@@ -78,7 +85,7 @@ pub extern "system" fn binary<const OP: u8>(l: Ptr, r: Ptr, out: Ptr) -> u32 {
 }
 
 /// `HRESULT Var<Op>(LPVARIANT pvarIn, LPVARIANT pvarResult)`
-pub extern "system" fn unary<const OP: u8>(v: Ptr, out: Ptr) -> u32 {
+pub extern "system" fn unary<const OP: u8>(v: GuestPtr<Variant>, out: GuestPtr<Variant>) -> u32 {
     const OPS: [Unary; 5] = [Unary::Neg, Unary::Not, Unary::Abs, Unary::Fix, Unary::Int];
     result(out, || {
         let v = Operand::read(v)?;
@@ -87,7 +94,7 @@ pub extern "system" fn unary<const OP: u8>(v: Ptr, out: Ptr) -> u32 {
 }
 
 /// `HRESULT VarRound(LPVARIANT pvarIn, int cDecimals, LPVARIANT pvarResult)`
-pub extern "system" fn VarRound(v: Ptr, places: i32, out: Ptr) -> u32 {
+pub extern "system" fn VarRound(v: GuestPtr<Variant>, places: i32, out: GuestPtr<Variant>) -> u32 {
     result(out, || {
         let v = Operand::read(v)?;
         arith::round(number(&v, &v)?, places).map(Held::of)
@@ -97,7 +104,7 @@ pub extern "system" fn VarRound(v: Ptr, places: i32, out: Ptr) -> u32 {
 /// `HRESULT VarCat(LPVARIANT pvarLeft, LPVARIANT pvarRight, LPVARIANT
 /// pvarResult)`: the texts of both; NULL is the empty text beside anything
 /// else.
-pub extern "system" fn VarCat(l: Ptr, r: Ptr, out: Ptr) -> u32 {
+pub extern "system" fn VarCat(l: GuestPtr<Variant>, r: GuestPtr<Variant>, out: GuestPtr<Variant>) -> u32 {
     let text = |v: Operand| match v {
         Operand::Text(s) => Ok(s),
         Operand::Val(Val::Null) => Bstr::new(&[]),
@@ -109,7 +116,7 @@ pub extern "system" fn VarCat(l: Ptr, r: Ptr, out: Ptr) -> u32 {
             return Ok(Held::of(Val::Null));
         }
         let (l, r) = (text(l)?, text(r)?);
-        Ok(Held::of_text(bstr::joined(l.addr(), r.addr())?))
+        Ok(Held::of_text(Bstr::joined(l.ptr(), r.ptr())?))
     })
 }
 
@@ -124,12 +131,12 @@ fn order(o: Ordering) -> u32 {
 /// dwFlags)`: whatever has no text is less than any string, a date and a
 /// Boolean included, whatever the string says (native run r2; [MS-VBAL]
 /// 5.6.9.5 has those two apart).
-pub extern "system" fn VarCmp(l: Ptr, r: Ptr, lcid: u32, flags: u32) -> u32 {
+pub extern "system" fn VarCmp(l: GuestPtr<Variant>, r: GuestPtr<Variant>, lcid: u32, flags: u32) -> u32 {
     let f = || -> Answer {
         let (l, r) = (Operand::read(l)?, Operand::read(r)?);
         // Refuses what cannot be compared.
         let above = |v: Val| arith::compare(v, Val::Empty).map(|_| Ordering::Greater);
-        let strings = |l: u64, r: u64| match bstr::VarBstrCmp(nt_types::narrow(l), nt_types::narrow(r), lcid, flags) {
+        let strings = |l: GuestPtr<BStr>, r: GuestPtr<BStr>| match bstr::VarBstrCmp(l, r, lcid, flags) {
             o if o & 0x8000_0000 != 0 => Err(o),
             o => Ok(o),
         };
@@ -137,9 +144,9 @@ pub extern "system" fn VarCmp(l: Ptr, r: Ptr, lcid: u32, flags: u32) -> u32 {
             (Operand::Val(Val::Null), Operand::Text(_)) | (Operand::Text(_), Operand::Val(Val::Null)) => {
                 Ok(VARCMP_NULL)
             }
-            (Operand::Text(l), Operand::Text(r)) => strings(l.addr(), r.addr()),
-            (Operand::Text(l), Operand::Val(Val::Empty)) => strings(l.addr(), 0),
-            (Operand::Val(Val::Empty), Operand::Text(r)) => strings(0, r.addr()),
+            (Operand::Text(l), Operand::Text(r)) => strings(l.ptr(), r.ptr()),
+            (Operand::Text(l), Operand::Val(Val::Empty)) => strings(l.ptr(), GuestPtr::null()),
+            (Operand::Val(Val::Empty), Operand::Text(r)) => strings(GuestPtr::null(), r.ptr()),
             (Operand::Text(_), Operand::Val(r)) => above(*r).map(order),
             (Operand::Val(l), Operand::Text(_)) => above(*l).map(Ordering::reverse).map(order),
             (Operand::Val(l), Operand::Val(r)) => Ok(arith::compare(*l, *r)?.map_or(VARCMP_NULL, order)),
@@ -150,10 +157,9 @@ pub extern "system" fn VarCmp(l: Ptr, r: Ptr, lcid: u32, flags: u32) -> u32 {
 
 // ------------------------------------------------------------ DECIMAL
 
-fn give_dec(out: Ptr, d: Result<Dec, u32>) -> u32 {
-    let out = nt_types::wide(out);
+fn give_dec(out: GuestPtr<Decimal>, d: Result<Dec, u32>) -> u32 {
     code(d.and_then(|d| {
-        if out == 0 {
+        if out.is_null() {
             return Err(hr::E_INVALIDARG);
         }
         write_dec(out, d);
@@ -161,28 +167,32 @@ fn give_dec(out: Ptr, d: Result<Dec, u32>) -> u32 {
     }))
 }
 
-fn decs(l: Ptr, r: Ptr) -> Result<(Dec, Dec), u32> {
-    Ok((read_dec(nt_types::wide(l))?, read_dec(nt_types::wide(r))?))
+fn decs(l: GuestPtr<Decimal>, r: GuestPtr<Decimal>) -> Result<(Dec, Dec), u32> {
+    Ok((read_dec(l)?, read_dec(r)?))
 }
 
 /// `HRESULT VarDec<Op>(LPDECIMAL pdecLeft, LPDECIMAL pdecRight, LPDECIMAL
 /// pdecResult)`
-pub extern "system" fn dec_binary<const OP: u8>(l: Ptr, r: Ptr, out: Ptr) -> u32 {
+pub extern "system" fn dec_binary<const OP: u8>(
+    l: GuestPtr<Decimal>,
+    r: GuestPtr<Decimal>,
+    out: GuestPtr<Decimal>,
+) -> u32 {
     type Operator = fn(Dec, Dec) -> Result<Dec, u32>;
     const OPS: [Operator; 4] = [Dec::plus, Dec::minus, Dec::times, Dec::over];
     give_dec(out, decs(l, r).and_then(|(l, r)| OPS[usize::from(OP)](l, r)))
 }
 
 /// `HRESULT VarDec<Op>(LPDECIMAL pdecIn, LPDECIMAL pdecResult)`
-pub extern "system" fn dec_unary<const OP: u8>(v: Ptr, out: Ptr) -> u32 {
+pub extern "system" fn dec_unary<const OP: u8>(v: GuestPtr<Decimal>, out: GuestPtr<Decimal>) -> u32 {
     const OPS: [fn(Dec) -> Dec; 4] = [Dec::negated, Dec::abs, Dec::fix, Dec::floor];
-    give_dec(out, read_dec(nt_types::wide(v)).map(OPS[usize::from(OP)]))
+    give_dec(out, read_dec(v).map(OPS[usize::from(OP)]))
 }
 
 /// `HRESULT VarDecRound(LPDECIMAL pdecIn, int cDecimals, LPDECIMAL
 /// pdecResult)`
-pub extern "system" fn VarDecRound(v: Ptr, places: i32, out: Ptr) -> u32 {
-    let d = read_dec(nt_types::wide(v)).and_then(|d| {
+pub extern "system" fn VarDecRound(v: GuestPtr<Decimal>, places: i32, out: GuestPtr<Decimal>) -> u32 {
+    let d = read_dec(v).and_then(|d| {
         let places = u32::try_from(places).map_err(|_| hr::E_INVALIDARG)?;
         Ok(d.round(places.min(u8::MAX.into()) as u8))
     });
@@ -190,14 +200,14 @@ pub extern "system" fn VarDecRound(v: Ptr, places: i32, out: Ptr) -> u32 {
 }
 
 /// `HRESULT VarDecCmp(LPDECIMAL pdecLeft, LPDECIMAL pdecRight)`
-pub extern "system" fn VarDecCmp(l: Ptr, r: Ptr) -> u32 {
+pub extern "system" fn VarDecCmp(l: GuestPtr<Decimal>, r: GuestPtr<Decimal>) -> u32 {
     code(decs(l, r).map(|(l, r)| order(l.compare(r))))
 }
 
 /// `HRESULT VarDecCmpR8(LPDECIMAL pdecLeft, double dblRight)`: compared as
 /// DECIMALs; a double beyond them is beyond any.
-pub extern "system" fn VarDecCmpR8(l: Ptr, r: f64) -> u32 {
-    code(read_dec(nt_types::wide(l)).and_then(|l| match arith::compare(Val::Dec(l), Val::R8(r)) {
+pub extern "system" fn VarDecCmpR8(l: GuestPtr<Decimal>, r: f64) -> u32 {
+    code(read_dec(l).and_then(|l| match arith::compare(Val::Dec(l), Val::R8(r)) {
         Err(hr::DISP_E_OVERFLOW) if !r.is_nan() => Ok(order(if r > 0.0 { Ordering::Less } else { Ordering::Greater })),
         o => o.map(|o| o.map_or(VARCMP_NULL, order)),
     }))
@@ -205,51 +215,39 @@ pub extern "system" fn VarDecCmpR8(l: Ptr, r: f64) -> u32 {
 
 // ------------------------------------------------------------ currency
 
-/// Write a currency value.
-fn give_cy(out: Ptr, c: Result<i64, u32>) -> u32 {
-    let out = nt_types::wide(out);
-    code(c.and_then(|c| {
-        if out == 0 {
-            return Err(hr::E_INVALIDARG);
-        }
-        GuestPtr::<i64>::new(out).write(c);
-        OK
-    }))
-}
-
 fn within(c: i128) -> Result<i64, u32> {
     i64::try_from(c).map_err(|_| hr::DISP_E_OVERFLOW)
 }
 
 /// `HRESULT VarCyAdd(CY cyLeft, CY cyRight, LPCY pcyResult)`
-pub extern "system" fn VarCyAdd(l: i64, r: i64, out: Ptr) -> u32 {
-    give_cy(out, within(i128::from(l) + i128::from(r)))
+pub extern "system" fn VarCyAdd(l: i64, r: i64, out: GuestPtr<i64>) -> u32 {
+    give(out, within(i128::from(l) + i128::from(r)))
 }
 
 /// `HRESULT VarCySub(CY cyLeft, CY cyRight, LPCY pcyResult)`
-pub extern "system" fn VarCySub(l: i64, r: i64, out: Ptr) -> u32 {
-    give_cy(out, within(i128::from(l) - i128::from(r)))
+pub extern "system" fn VarCySub(l: i64, r: i64, out: GuestPtr<i64>) -> u32 {
+    give(out, within(i128::from(l) - i128::from(r)))
 }
 
 /// `HRESULT VarCyMul(CY cyLeft, CY cyRight, LPCY pcyResult)`
-pub extern "system" fn VarCyMul(l: i64, r: i64, out: Ptr) -> u32 {
-    give_cy(out, arith::cy_times(l, r))
+pub extern "system" fn VarCyMul(l: i64, r: i64, out: GuestPtr<i64>) -> u32 {
+    give(out, arith::cy_times(l, r))
 }
 
 /// `HRESULT VarCyMulI4(CY cyLeft, LONG lRight, LPCY pcyResult)`
-pub extern "system" fn VarCyMulI4(l: i64, r: i32, out: Ptr) -> u32 {
-    give_cy(out, within(i128::from(l) * i128::from(r)))
+pub extern "system" fn VarCyMulI4(l: i64, r: i32, out: GuestPtr<i64>) -> u32 {
+    give(out, within(i128::from(l) * i128::from(r)))
 }
 
 /// `HRESULT VarCyMulI8(CY cyLeft, LONG64 lRight, LPCY pcyResult)`
-pub extern "system" fn VarCyMulI8(l: i64, r: i64, out: Ptr) -> u32 {
-    give_cy(out, within(i128::from(l) * i128::from(r)))
+pub extern "system" fn VarCyMulI8(l: i64, r: i64, out: GuestPtr<i64>) -> u32 {
+    give(out, within(i128::from(l) * i128::from(r)))
 }
 
 /// `HRESULT VarCy<Op>(CY cyIn, LPCY pcyResult)`
-pub extern "system" fn cy_unary<const OP: u8>(c: i64, out: Ptr) -> u32 {
+pub extern "system" fn cy_unary<const OP: u8>(c: i64, out: GuestPtr<i64>) -> u32 {
     const OPS: [Unary; 4] = [Unary::Neg, Unary::Abs, Unary::Fix, Unary::Int];
-    give_cy(
+    give(
         out,
         match arith::unary(OPS[usize::from(OP)], Val::Cy(c)) {
             Ok(Val::Cy(c)) => Ok(c),
@@ -259,8 +257,8 @@ pub extern "system" fn cy_unary<const OP: u8>(c: i64, out: Ptr) -> u32 {
 }
 
 /// `HRESULT VarCyRound(CY cyIn, int cDecimals, LPCY pcyResult)`
-pub extern "system" fn VarCyRound(c: i64, places: i32, out: Ptr) -> u32 {
-    give_cy(out, u32::try_from(places).map_err(|_| hr::E_INVALIDARG).and_then(|p| arith::round_cy(c, p)))
+pub extern "system" fn VarCyRound(c: i64, places: i32, out: GuestPtr<i64>) -> u32 {
+    give(out, u32::try_from(places).map_err(|_| hr::E_INVALIDARG).and_then(|p| arith::round_cy(c, p)))
 }
 
 /// `HRESULT VarCyCmp(CY cyLeft, CY cyRight)`
@@ -275,17 +273,6 @@ pub extern "system" fn VarCyCmpR8(l: i64, r: f64) -> u32 {
 
 // ------------------------------------------------------------ real
 
-fn give_real(out: Ptr, x: Result<f64, u32>) -> u32 {
-    let out = nt_types::wide(out);
-    code(x.and_then(|x| {
-        if out == 0 {
-            return Err(hr::E_INVALIDARG);
-        }
-        GuestPtr::<f64>::new(out).write(x);
-        OK
-    }))
-}
-
 /// `HRESULT VarR4CmpR8(float fltLeft, double dblRight)`: compared as floats
 /// ([MS-VBAL] 5.6.9.5).
 pub extern "system" fn VarR4CmpR8(l: f32, r: f64) -> u32 {
@@ -293,13 +280,13 @@ pub extern "system" fn VarR4CmpR8(l: f32, r: f64) -> u32 {
 }
 
 /// `HRESULT VarR8Pow(double dblLeft, double dblRight, double *pdblResult)`
-pub extern "system" fn VarR8Pow(l: f64, r: f64, out: Ptr) -> u32 {
-    give_real(out, arith::power(l, r, pow))
+pub extern "system" fn VarR8Pow(l: f64, r: f64, out: GuestPtr<f64>) -> u32 {
+    give(out, arith::power(l, r, pow))
 }
 
 /// `HRESULT VarR8Round(double dblIn, int cDecimals, double *pdblResult)`
-pub extern "system" fn VarR8Round(x: f64, places: i32, out: Ptr) -> u32 {
-    give_real(out, u32::try_from(places).map_err(|_| hr::E_INVALIDARG).map(|p| arith::round_real(x, p)))
+pub extern "system" fn VarR8Round(x: f64, places: i32, out: GuestPtr<f64>) -> u32 {
+    give(out, u32::try_from(places).map_err(|_| hr::E_INVALIDARG).map(|p| arith::round_real(x, p)))
 }
 
 guest_common::own_entry! {

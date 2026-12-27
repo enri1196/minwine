@@ -1,0 +1,11 @@
+# M11, D1489 (tests/guest-progs/m11_typed_oleaut32.c): oleaut32's VARIANTs, arrays and texts, called from the program's own
+# code, from several threads and with bad addresses; by native runs D11 (52180115920), D12 (52181547404) and D15
+# (52184841496).
+# Self-checking: it must exit 0 (D49).
+exe = m11_typed_oleaut32.exe
+args = ours
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 300
+release-profiles = no-display

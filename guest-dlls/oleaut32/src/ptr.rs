@@ -2,6 +2,7 @@
 //! (`DispCallFunc`, `ITypeInfo::Invoke`; D1321): the frame is made in
 //! assembly, as in rpcrt4's stub interpreter (D967).
 
+pub use guest_common::ptr::*;
 use nt_types::Ptr;
 
 /// What a function left in the registers.

@@ -19,9 +19,9 @@ use nt_types::{Ptr, wide};
 use super::info::{INVOKE_PUT, func_of};
 use super::{Href, Info, Lib, Library, Page, Type, Which, dispatch, info, load, own_info, there, wanted};
 use crate::base::{HEAP, Vector, copied, push, text, units};
-use crate::bstr::byte_len;
 use crate::imports::ProcessHeap;
-use crate::variant::{Held, ptr_value};
+use crate::old::{byte_len, ptr_value};
+use crate::variant::Held;
 
 const POINTER: u32 = size_of::<Ptr>() as u32;
 const ENGLISH: u32 = 0x409;
@@ -63,7 +63,7 @@ fn said(p: u64) -> Result<Option<Vector<u16>>, u32> {
 /// A constant, a default or custom data. What has no value of its own, nothing
 /// and NULL included, is no constant (native run r2, section `constant`).
 pub fn constant(p: u64) -> Result<Const<ProcessHeap>, u32> {
-    let mut v = Held::copy(there(p)?)?;
+    let mut v = Held::copy_of(there(p)?)?;
     let t = guest_common::field!(GuestPtr::<Variant>::new(v.addr()), Variant.vt).read();
     if t == vt::BSTR {
         if ptr_value(v.addr()) == 0 {

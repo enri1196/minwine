@@ -212,7 +212,7 @@ interface! {
         }
         fn get_cust_data(s, guid: P, out: P) {
             let guid = custom::asked(guid, out)?;
-            s.read(|l| custom::one(&l.custom, &guid))?.give(out);
+            s.read(|l| custom::one(&l.custom, &guid))?.give_to(out);
             OK
         }
         fn get_lib_statistics(s, names: P, letters: P) {
