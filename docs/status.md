@@ -2813,3 +2813,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   threads are reading through the same handle; an avrt association belongs to its thread, ends with it,
   and a bad `TaskIndex` no longer hangs the next call; `IcmpSendEcho` refuses a handle that is none.
   Case `m11_small_edges`.
+- advapi32 with several threads and processes at once (D1421), in both widths: services, event logs, LSA
+  accounts and credentials have one writer at a time in a prefix; security descriptors, ACLs and texts
+  that change during a call stay inside their blocks; the CryptoAPI can be called while the program holds
+  its heap. About 300 answers are compared with Windows' line by line. Cases `m11_advapi32_races`,
+  `m11_advapi32_own`, `m11_advapi32_answers` and their `m11_wow64_` forms.
