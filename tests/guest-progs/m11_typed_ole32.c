@@ -890,9 +890,8 @@ static HRESULT WINAPI tells_leave(IDropTarget *t) {
 }
 
 static HWND from_window, to_window;
-/// The turns since the pointer was over the first target, or since `patience`
-/// milliseconds after the drag began.
-static int turns, patience = 1500;
+/// How long the first target is waited for, in milliseconds.
+static int patience = 1500;
 /// Called when the first target has heard some turns: the pointer comes to the
 /// other window, which is behind it.
 static void (*later)(void);
@@ -900,16 +899,20 @@ static void (*later)(void);
 static HRESULT answer_then = S_OK;
 static void hides_from(void) { printf("the other window\n"), ShowWindow(from_window, SW_HIDE); }
 static HRESULT WINAPI goes_over(IDropSource *s UNUSED, BOOL escape UNUSED, DWORD keys UNUSED) {
-    static DWORD began;
-    if (!began) began = GetTickCount();
+    // Windows asks the source more often than it tells a target: what
+    // happens next goes by the clock.
+    static DWORD began, step, seen;
+    const DWORD now = GetTickCount();
+    if (!began) began = now;
     PostMessageW(from_window, WM_MOUSEMOVE, MK_LBUTTON, 0);
-    if (!last_over && GetTickCount() - began < (DWORD)patience) return S_OK;
-    if (++turns == 5) {
+    if (!seen && (last_over || now - began > (DWORD)patience)) seen = now;
+    if (!seen || now - seen < 600 * (step + 1)) return S_OK;
+    if (++step == 1) {
         once(&later);
-        if (answer_then != S_OK) return answer_then;
+        return answer_then;
     }
-    if (turns == 10) hides_from();
-    return turns > 15 ? DRAGDROP_S_CANCEL : S_OK;
+    if (step == 2) hides_from();
+    return step > 3 ? DRAGDROP_S_CANCEL : S_OK;
 }
 static const IDropSourceVtbl goes_vtbl = {OBJ, goes_over, cursor};
 static Obj goes = {&goes_vtbl, &IID_IDropSource, 1, NULL, NULL, 0};
