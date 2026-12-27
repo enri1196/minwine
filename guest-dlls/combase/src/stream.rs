@@ -6,6 +6,8 @@
 //! is read and written with no lock held: a buffer that faults, or a stream of
 //! its own, stops nobody else.
 
+use core::mem::MaybeUninit;
+
 use com::hr;
 use guest_common::com::{Com, ISequentialStream, IStream, IUnknown, stream_seek};
 use guest_common::object::{Answer, OK, Shared, check, code, create};
@@ -96,10 +98,14 @@ impl Memory {
     }
 
     fn copy_in(&self, at: u64, from: GuestSlice<u8>) {
-        let n = self.span(at, from.len());
-        if n != 0 {
+        self.put(at, GuestSlice::new(from.ptr(), self.span(at, from.len())));
+    }
+
+    /// `from` over the bytes from `at` on, which are there.
+    fn put(&self, at: u64, from: GuestSlice<u8>) {
+        if !from.is_empty() {
             let bytes = self.lock();
-            ptr::copy(bytes.start.add(at as usize).addr(), from.ptr().addr(), n as u64);
+            ptr::copy(bytes.start.add(at as usize).addr(), from.ptr().addr(), from.len() as u64);
         }
     }
 
@@ -157,25 +163,25 @@ impl Drop for Bytes {
 
 /// Memory of combase's that a read or a write goes through, a piece at a time.
 struct Bounce {
-    small: [u8; Self::SMALL],
+    small: MaybeUninit<[u8; Self::SMALL]>,
     large: Option<HeapBlock>,
 }
 
 impl Bounce {
-    const SMALL: usize = 512;
+    const SMALL: usize = 4096;
     const LARGE: usize = 0x1_0000;
 
     /// For `len` bytes in all. Without memory the pieces are small ones.
     fn new(len: usize) -> Bounce {
         let large = if len > Self::SMALL { HeapBlock::new(len.min(Self::LARGE) as u64) } else { None };
-        Bounce { small: [0; Self::SMALL], large }
+        Bounce { small: MaybeUninit::uninit(), large }
     }
 
     /// Room for the next piece when `left` bytes are left.
     fn piece(&mut self, left: usize) -> GuestSlice<u8> {
         match &self.large {
             Some(b) => GuestSlice::new(GuestPtr::new(b.addr()), left.min(Self::LARGE)),
-            None => GuestSlice::new(ptr::start_of_mut(&mut self.small), left.min(Self::SMALL)),
+            None => GuestSlice::new(GuestPtr::of(&mut self.small).cast(), left.min(Self::SMALL)),
         }
     }
 }
@@ -217,7 +223,7 @@ impl Stream {
         memory.reserve(at + len)?;
         memory.size = memory.size.max(at + len);
         *position += len;
-        memory.copy_in(at, first);
+        memory.put(at, first);
         Ok(at)
     }
 }
@@ -225,7 +231,7 @@ impl Stream {
 implement! {
     IStream for Stream {
         ISequentialStream {
-            fn read_bytes(s, data: GuestPtr<u8>, len: u32, read: GuestPtr<u32>) {
+            fn read_bytes(s: Uncounted, data: GuestPtr<u8>, len: u32, read: GuestPtr<u32>) {
                 let mut bounce = Bounce::new(len as usize);
                 let mut piece = bounce.piece(len as usize);
                 let (at, len, mut n) = s.take(len.into(), piece);
@@ -243,7 +249,7 @@ implement! {
                 }
                 OK
             }
-            fn write_bytes(s, data: GuestPtr<u8>, len: u32, written: GuestPtr<u32>) {
+            fn write_bytes(s: Uncounted, data: GuestPtr<u8>, len: u32, written: GuestPtr<u32>) {
                 let all = len as usize;
                 let mut bounce = Bounce::new(all);
                 let mut piece = bounce.piece(all);
@@ -265,7 +271,7 @@ implement! {
         IStream {
             /// A bad origin or a position before the start leaves the position
             /// and reports it (run r5).
-            fn seek(s, distance: i64, origin: u32, to: GuestPtr<u64>) {
+            fn seek(s: Uncounted, distance: i64, origin: u32, to: GuestPtr<u64>) {
                 let (position, answer) = {
                     let mut position = s.position.write();
                     let from = match origin {
@@ -288,7 +294,7 @@ implement! {
                 }
                 answer
             }
-            fn set_size(s, size: u64) {
+            fn set_size(s: Uncounted, size: u64) {
                 s.contents.set_size(size)?;
                 OK
             }
@@ -320,27 +326,27 @@ implement! {
                 }
                 answer
             }
-            fn commit(s, _flags: u32) {
+            fn commit(s: Uncounted, _flags: u32) {
                 OK
             }
-            fn revert(s) {
+            fn revert(s: Uncounted) {
                 OK
             }
-            fn lock_region(s, _at: u64, _len: u64, _kind: u32) {
+            fn lock_region(s: Uncounted, _at: u64, _len: u64, _kind: u32) {
                 Err(hr::STG_E_INVALIDFUNCTION)
             }
-            fn unlock_region(s, _at: u64, _len: u64, _kind: u32) {
+            fn unlock_region(s: Uncounted, _at: u64, _len: u64, _kind: u32) {
                 Err(hr::STG_E_INVALIDFUNCTION)
             }
             /// No name, type `STGTY_STREAM`, the size; whatever the flag.
-            fn stat(s, out: GuestPtr<StatStg>, _flag: u32) {
+            fn stat(s: Uncounted, out: GuestPtr<StatStg>, _flag: u32) {
                 if out.is_null() {
                     return Err(hr::E_INVALIDARG);
                 }
                 out.write(StatStg { kind: STGTY_STREAM, size: s.contents.size(), ..Default::default() });
                 OK
             }
-            fn clone(s, out: GuestPtr<GuestPtr<IStream>>) {
+            fn clone(s: Uncounted, out: GuestPtr<GuestPtr<IStream>>) {
                 if out.is_null() {
                     return Err(hr::E_INVALIDARG);
                 }

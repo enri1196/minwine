@@ -125,6 +125,31 @@ static void copy_to_itself(void) {
     IStream_Release(s);
 }
 
+static IStream *kept;
+static void bad_read(void) { IStream_Read(kept, (void *)16, 4, NULL); }
+static void bad_write(void) { IStream_Write(kept, (void *)16, 4, NULL); }
+static void bad_long_read(void) { IStream_Read(kept, (void *)16, 4000, NULL); }
+
+/// A crash in the caller's buffer that the program catches leaves the stream
+/// with the caller's reference and no other (D1481).
+static void bad_buffers(void) {
+    static const struct {
+        const char *name;
+        void (*run)(void);
+    } bad[] = {{"bad-read", bad_read}, {"bad-write", bad_write}, {"bad-long-read", bad_long_read}};
+    BYTE b[5000] = {0};
+    CreateStreamOnHGlobal(NULL, TRUE, &kept);
+    IStream_Write(kept, b, sizeof b, NULL);
+    for (int i = 0; i < 3; i++) {
+        const int was = fails;
+        IStream_Seek(kept, by(8), STREAM_SEEK_SET, NULL);
+        part(bad[i].name, bad[i].run);
+        fails = was; // the crash is the program's own
+        check(bad[i].name, refs(kept) == 1);
+    }
+    check("bad-gone", IStream_Release(kept) == 0);
+}
+
 #define WRITERS 4
 #define PIECE 64
 #define PIECES 4000
@@ -202,6 +227,7 @@ int main(void) {
     part("filters", filters);
     part("copy", copy_to_clone);
     part("self", copy_to_itself);
+    bad_buffers();
     part("clones", clones);
     part("one-stream", one_stream);
     CoUninitialize();

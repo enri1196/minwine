@@ -52,7 +52,7 @@ const THDTYPE_PROCESSMESSAGES: u32 = 1;
 implement! {
     /// What the apartment and the calling thread are.
     IComThreadingInfo for Context {
-        fn get_current_apartment_type(s, out: GuestPtr<u32>) {
+        fn get_current_apartment_type(s: Uncounted, out: GuestPtr<u32>) {
             if out.is_null() {
                 return Err(hr::E_INVALIDARG);
             }
@@ -64,7 +64,7 @@ implement! {
             });
             OK
         }
-        fn get_current_thread_type(s, out: GuestPtr<u32>) {
+        fn get_current_thread_type(s: Uncounted, out: GuestPtr<u32>) {
             if out.is_null() {
                 return Err(hr::E_INVALIDARG);
             }
@@ -72,10 +72,10 @@ implement! {
             out.write(if sta { THDTYPE_PROCESSMESSAGES } else { THDTYPE_BLOCKMESSAGES });
             OK
         }
-        fn get_current_logical_thread_id(s, out: GuestPtr<Guid>) {
+        fn get_current_logical_thread_id(s: Uncounted, out: GuestPtr<Guid>) {
             check(CoGetCurrentLogicalThreadId(out))
         }
-        fn set_current_logical_thread_id(s, id: GuestPtr<Guid>) {
+        fn set_current_logical_thread_id(s: Uncounted, id: GuestPtr<Guid>) {
             if id.is_null() {
                 return Err(hr::E_INVALIDARG);
             }
@@ -241,7 +241,7 @@ implement! {
     /// The blanket is the proxy's (run r3).
     IServerSecurity for CallObject {
         fn query_blanket(
-            s, authn: GuestPtr<u32>, authz: GuestPtr<u32>, name: GuestPtr<GuestPtr<u16>>, level: GuestPtr<u32>,
+            s: Uncounted, authn: GuestPtr<u32>, authz: GuestPtr<u32>, name: GuestPtr<GuestPtr<u16>>, level: GuestPtr<u32>,
             imp: GuestPtr<u32>, privileges: GuestPtr<GuestPtr<u8>>, caps: GuestPtr<u32>,
         ) {
             // Learn wants no `imp`, Windows takes one (native run r2). What it
@@ -265,15 +265,15 @@ implement! {
             }
             OK
         }
-        fn impersonate_client(s) {
+        fn impersonate_client(s: Uncounted) {
             s.impersonating.store(1, Ordering::Relaxed);
             OK
         }
-        fn revert_to_self(s) {
+        fn revert_to_self(s: Uncounted) {
             s.impersonating.store(0, Ordering::Relaxed);
             OK
         }
-        fn is_impersonating(s) -> u32 {
+        fn is_impersonating(s: Uncounted) -> u32 {
             s.impersonating.load(Ordering::Relaxed)
         }
     }
@@ -282,10 +282,10 @@ implement! {
 implement! {
     /// Calls between apartments cannot be cancelled.
     ICancelMethodCalls for CallObject {
-        fn cancel(s, _seconds: u32) {
+        fn cancel(s: Uncounted, _seconds: u32) {
             Err(hr::E_NOTIMPL)
         }
-        fn test_cancel(s) {
+        fn test_cancel(s: Uncounted) {
             Err(hr::RPC_S_CALLPENDING)
         }
     }
@@ -665,7 +665,7 @@ impl Marshaler {
 implement! {
     IMarshal for Marshaler {
         fn get_unmarshal_class(
-            s, _iid: GuestPtr<Guid>, _object: GuestPtr<IUnknown>, _context: u32, _dest: GuestPtr<u8>, _flags: u32,
+            s: Uncounted, _iid: GuestPtr<Guid>, _object: GuestPtr<IUnknown>, _context: u32, _dest: GuestPtr<u8>, _flags: u32,
             out: GuestPtr<Guid>,
         ) {
             if out.is_null() {
