@@ -523,13 +523,14 @@ fn unit(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
 /// counterclockwise (on the screen) to `c + b`, about a tenth of a unit from
 /// it, and with `ends` those too. The steps are those of run 51923981536's
 /// caps of pens 1 and 5 wide, whose points between lie a hair within the pen:
-/// a sixteenth, the unit of a path's points.
+/// a sixteenth, the unit of a path's points. A pen wider than any surface has
+/// no more steps than one of some millions.
 fn turn(c: (f64, f64), a: (f64, f64), b: (f64, f64), ends: bool, out: &mut Vec<(f64, f64)>) {
     let r = a.0.hypot(a.1);
     let from = a.1.atan2(a.0);
     let sweep = (from - b.1.atan2(b.0)).rem_euclid(std::f64::consts::TAU);
     let step = 2.0 * (1.0 - (0.1 / r).min(1.0)).acos();
-    let n = (sweep / step).round().max(1.0) as u32;
+    let n = (sweep / step).round().clamp(1.0, 8192.0) as u32;
     if ends {
         out.push((c.0 + a.0, c.1 + a.1));
     }

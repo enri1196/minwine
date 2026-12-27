@@ -12,7 +12,7 @@ use super::dc::{RGN_AND, RGN_COPY, point};
 use super::ext::{AD_CLOCKWISE, polygons};
 use super::shapes::{Close, PenDraw, Shape, rop2_to_rop3};
 use super::*;
-use crate::raster::{self, Rows, Stroke, Work};
+use crate::raster::{self, Cap, Join, Rows, Stroke, Work};
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 pub const PT_CLOSEFIGURE: u8 = 1;
@@ -288,6 +288,9 @@ impl PenDraw {
 /// mapping that mirrors MM_TEXT's axes turns around (run 51923981536: Learn's
 /// "always counterclockwise in logical space" does not hold).
 pub(super) fn clockwise(dc: &Dc) -> bool {
+    if let Some(d) = dc.more.played_direction {
+        return d == AD_CLOCKWISE;
+    }
     let m = dc.map.matrix();
     let mirrored = dc.graphics_mode == xform::GM_ADVANCED && m.m11 * m.m22 - m.m12 * m.m21 < 0.0;
     (dc.more.arc_direction == AD_CLOCKWISE) != mirrored
@@ -342,6 +345,10 @@ impl Gdi {
         fill: bool,
     ) -> Result<(), Failed> {
         let p = self.pen_draw(dc);
+        if let DcKind::Meta { .. } = dc.kind {
+            let covered = Self::figures_cover(dc, &p, figures, pen, fill)?;
+            return self.draw_in(hdc, mem, frames, covered, 0, Some(Brush::Null), None, None);
+        }
         // How far the figures go. A wide pen goes further, and stroking with
         // one costs far more than looking for the window's edges.
         let extent = if pen && !p.null && !p.thin {
@@ -390,6 +397,64 @@ impl Gdi {
             self.paint(hdc, mem, frames, &gaps, r, Brush::Pen(bk))?;
         }
         self.paint(hdc, mem, frames, &outline, r, Brush::Pen(p.rgb))
+    }
+
+    /// The rectangle around what [`Gdi::draw_figures`] draws, from the points
+    /// alone: a metafile's DC has no pixels, and a drawing in 0.01 mm would
+    /// have millions of them. An open line's last pixel, which is not drawn,
+    /// is within too (inferred).
+    pub(super) fn figures_cover(
+        dc: &Dc,
+        p: &PenDraw,
+        figures: &[(impl AsRef<[P]>, bool)],
+        pen: bool,
+        fill: bool,
+    ) -> Result<Rect, Failed> {
+        const NONE: (P, P) = ((f64::INFINITY, f64::INFINITY), (f64::NEG_INFINITY, f64::NEG_INFINITY));
+        let around = |r: (P, P), q: &P| ((r.0.0.min(q.0), r.0.1.min(q.1)), (r.1.0.max(q.0), r.1.1.max(q.1)));
+        // The pixels whose centres are between two edges.
+        let inside =
+            |(a, b): (P, P)| Rect::new(a.0.ceil() as i32, a.1.ceil() as i32, b.0.ceil() as i32, b.1.ceil() as i32);
+        let points = figures.iter().flat_map(|f| f.0.as_ref()).fold(NONE, around);
+        if points.0.0 > points.1.0 {
+            return Ok(Rect::default());
+        }
+        let mut r = if fill { inside(points) } else { Rect::default() };
+        if pen && !p.null && p.thin {
+            let (a, b) = points;
+            let far = |v: f64| xform::round(v).saturating_add(1);
+            r = r.union(&Rect::new(xform::round(a.0), xform::round(a.1), far(b.0), far(b.1)));
+        } else if pen && !p.null {
+            // Round joins and caps reach half the width beyond their point,
+            // and the pen's straight parts give the rest: without the arcs a
+            // pen of any width costs a few points for each of the figure's.
+            let mut s = p.stroke(dc);
+            let (caps, joins) = (s.cap == Cap::Round, s.join == Join::Round);
+            if caps {
+                s.cap = Cap::Flat;
+            }
+            if joins {
+                s.join = Join::Bevel;
+            }
+            let h = s.width / 2.0;
+            let mut wide = NONE;
+            for (pts, closed) in figures {
+                let pts = pts.as_ref();
+                let lines = raster::widen(pts, *closed, &s, MAX_POINTS).ok_or(err::NOT_ENOUGH_MEMORY)?;
+                wide = lines.iter().flatten().fold(wide, around);
+                let dot = pts.iter().all(|q| *q == pts[0]);
+                for (i, q) in pts.iter().enumerate() {
+                    let end = dot || !closed && (i == 0 || i + 1 == pts.len());
+                    if if end { caps } else { joins } {
+                        wide = around(around(wide, &(q.0 - h, q.1 - h)), &(q.0 + h, q.1 + h));
+                    }
+                }
+            }
+            if wide.0.0 <= wide.1.0 {
+                r = r.union(&inside(wide));
+            }
+        }
+        Ok(r)
     }
 
     /// Whether a shape takes in its right and bottom edges: in GM_ADVANCED
@@ -471,9 +536,14 @@ impl Gdi {
             Shape::Arc(close, from, to) => {
                 // The rays are those of the whole rectangle's ellipse, its
                 // right and bottom edges included (the same run).
-                let h = less / 2.0;
+                // A record's rectangle leaves them out, so while one is played
+                // they are a unit further out, as if it was recorded in
+                // GM_COMPATIBLE (inferred: a record does not say).
+                let played = less == 0.0 && aligned && dc.more.played_direction.is_some();
+                let m = dc.map.matrix();
+                let (h, v) = if played { (m.m11.abs() / 2.0, m.m22.abs() / 2.0) } else { (less / 2.0, less / 2.0) };
                 let full =
-                    Round { c: (c.0 + h, c.1 + h), ax: (whole.ax.0 + h, whole.ax.1), ay: (whole.ay.0, whole.ay.1 - h) };
+                    Round { c: (c.0 + h, c.1 + v), ax: (whole.ax.0 + h, whole.ax.1), ay: (whole.ay.0, whole.ay.1 - v) };
                 let at = |p: (i32, i32)| full.angle(dc.map.to_device_f(f64::from(p.0), f64::from(p.1)));
                 let (a, b) = (at(from), at(to));
                 let turn = if clockwise { a - b } else { b - a }.rem_euclid(TAU);

@@ -785,7 +785,8 @@ crate::abi_struct! {
     #[layout(size = 104, no_padding, plain)]
     /// [`GDI_STRETCH_DIBITS`]'s arguments (D706), the signed ones
     /// sign-extended. Written by gdi32 `lib.rs` `StretchDIBits`; read once
-    /// by runtime `paint.rs`. Before: a `[u64; 13]` on each side.
+    /// by runtime `paint.rs`, and by gdi32 `record.rs` and `convert.rs` when
+    /// it is recorded. Before: a `[u64; 13]` on each side.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct StretchDibits {
@@ -802,6 +803,22 @@ crate::abi_struct! {
         pub info: u64 = 80,
         pub usage: u64 = 88,
         pub rop: u64 = 96,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// What [`gdi_ext::BRUSH_PATTERN`] writes before the pixels (P11, D1312):
+    /// `mono` 1 for pixels of 0 and 1 (the DC's text and background
+    /// colours), `indices` 1 for palette indices; RGB values otherwise.
+    /// Written by runtime `gdi_ext.rs`; read by gdi32 `picture.rs`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PatternHead {
+        pub width: u32 = 0,
+        pub height: u32 = 4,
+        pub mono: u32 = 8,
+        pub indices: u32 = 12,
     }
 }
 

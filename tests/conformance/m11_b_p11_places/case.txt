@@ -1,0 +1,9 @@
+# M11, D1312 (tests/guest-progs/m11_b_p11_places.c): where a metafile lands under
+# mirrored, scaled, turned and clipped targets, what a DC keeps, user32's
+# drawing on a metafile, and both clipboard formats. Self-checking: it must
+# exit 0 (D49).
+exe = m11_b_p11_places.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

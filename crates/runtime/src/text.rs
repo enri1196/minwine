@@ -5,6 +5,7 @@
 
 use crate::{Runtime, dispatch::lock, vm::Host};
 use gdi::blit::Coverage;
+use gdi::objects::dc::point;
 use gdi::objects::path::Path;
 use gdi::objects::text::state;
 use gdi::rect::Rect;
@@ -41,6 +42,8 @@ const GDI_ERROR: u64 = 0xFFFF_FFFF;
 pub(crate) struct Drawn {
     pub cov: Mask,
     pub cell: Rect,
+    /// Its advance in logical units.
+    pub advance: i32,
 }
 
 /// A DC's font as its text is measured and drawn. The font's height, the
@@ -111,6 +114,21 @@ fn pieces(units: &[u16], dx: &[i32], extra: i32) -> (Vec<(usize, usize, i32)>, i
         i += n;
     }
     (out, pen)
+}
+
+/// Under TA_UPDATECP text drawn moves the current position by its advance
+/// (Learn, SetTextAlign): to where the text ends, or where it begins under
+/// TA_RIGHT; under TA_CENTER it stays (both inferred, as Wine 11.23 does).
+fn text_moves(g: &mut gdi::objects::Gdi, hdc: u64, advance: i32) -> std::result::Result<(), u32> {
+    let align = g.text_state(hdc, state::TEXT_ALIGN, None)?;
+    let by = match align & TA_HORIZONTAL {
+        _ if align & TA_UPDATECP == 0 => return Ok(()),
+        2 => advance.saturating_neg(),
+        6 => return Ok(()),
+        _ => advance,
+    };
+    let (x, y) = g.get_dc_point(hdc, point::MOVE_TO)?;
+    g.move_to(hdc, x.saturating_add(by), y).map(drop)
 }
 
 /// The error of GetTextExtentPoint32 and GetCharWidth32 for a font that could
@@ -232,9 +250,6 @@ impl<H: Host> Runtime<H> {
             24 => y.saturating_sub(m.ascent),
             _ => y,
         };
-        if align & TA_UPDATECP != 0 {
-            self.restriction("text-updatecp", "absent", "TA_UPDATECP is ignored: text is drawn at the given point");
-        }
         Ok(Rect::new(left, top, left.saturating_add(width), top.saturating_add(m.height)))
     }
 
@@ -256,7 +271,8 @@ impl<H: Host> Runtime<H> {
         let dx = dx.map(|dx| f.advances(dx));
         let (width, cov) = self.render(&f.font, units, dx.as_deref());
         let cov = if f.stretch == 1.0 { cov } else { cov.stretch(f.stretch) };
-        Ok(Drawn { cov, cell: self.text_cell(hdc, at, f.wide(width), &f.font.metrics)? })
+        let cell = self.text_cell(hdc, at, f.wide(width), &f.font.metrics)?;
+        Ok(Drawn { cov, cell, advance: f.units(width) })
     }
 
     /// Text in an open path (Learn, BeginPath and TextOut), as native run
@@ -286,6 +302,7 @@ impl<H: Host> Runtime<H> {
         if let Some(r) = opaque {
             add(Figure::rect(r.left, r.top, r.right, r.bottom));
         }
+        let mut advance = 0;
         if !units.is_empty() {
             let f = if kerned { self.kerned_font(hdc)? } else { self.device_font(hdc)? };
             let dx = dx.map(|dx| f.advances(dx));
@@ -296,8 +313,12 @@ impl<H: Host> Runtime<H> {
             }
             let placed = |figure: &Figure| figure.placed(f.stretch, cell.left.into(), cell.top.into());
             o.glyphs.iter().chain(&o.lines).map(placed).for_each(&mut add);
+            advance = f.units(width);
         }
-        Ok(lock(&self.gdi).to_path(hdc, &path, false)?.into())
+        let mut g = lock(&self.gdi);
+        let done = g.to_path(hdc, &path, false)?;
+        text_moves(&mut g, hdc, advance)?;
+        Ok(done.into())
     }
 
     /// Draw `units` in `font`, not the DC's own, with the cell's top left at
@@ -339,8 +360,14 @@ impl<H: Host> Runtime<H> {
         if options & ETO_GLYPH_INDEX != 0 {
             return Err(NOT_SUPPORTED);
         }
-        // The point and the rectangle are logical (D438).
-        let at = lock(&self.gdi).to_device(hdc, x, y)?;
+        // The point and the rectangle are logical (D438); under TA_UPDATECP
+        // the point is the current position (Learn, SetTextAlign).
+        let at = {
+            let mut g = lock(&self.gdi);
+            let own = g.text_state(hdc, state::TEXT_ALIGN, None)? & TA_UPDATECP != 0;
+            let (x, y) = if own { g.get_dc_point(hdc, point::MOVE_TO)? } else { (x, y) };
+            g.to_device(hdc, x, y)?
+        };
         let kerned = options & sel::KERNED != 0;
         let rect = match rect {
             Some(r) => Some(lock(&self.gdi).rect_to_device(hdc, r)?),
@@ -376,6 +403,7 @@ impl<H: Host> Runtime<H> {
             alpha: &d.cov.alpha,
         };
         g.draw_text(hdc, mem, &f, &cov, opaque, clip)?;
+        text_moves(&mut g, hdc, d.advance)?;
         Ok(1)
     }
 

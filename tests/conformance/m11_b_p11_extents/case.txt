@@ -1,0 +1,9 @@
+# M11, D1312 and D1313 (tests/guest-progs/m11_b_p11_extents.c): drawings of 2 billion pixels
+# on a small bitmap, recorded ones of 200000 points, pens in a scaled picture,
+# bitmaps in a metafile that say they are larger than their record, and a
+# metafile deleted while it is enumerated. Self-checking: it must exit 0 (D49).
+exe = m11_b_p11_extents.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

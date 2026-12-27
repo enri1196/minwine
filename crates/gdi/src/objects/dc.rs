@@ -170,6 +170,10 @@ impl Gdi {
             kind::BITMAP => 7,
             kind::REGION => 8,
             kind::EXTPEN => 11,
+            kind::METADC => 4,
+            kind::METAFILE => 9,
+            kind::ENHMETADC => 12,
+            kind::ENHMETAFILE => 13,
             _ => 14,
         })
     }
@@ -184,6 +188,7 @@ impl Gdi {
             5 => dc.palette,
             6 => dc.font,
             7 => dc.bitmap,
+            14 => dc.more.color_space.unwrap_or(self.stock[20]),
             _ => return Err(err::INVALID_PARAMETER),
         })
     }
@@ -355,6 +360,7 @@ impl Gdi {
         match &dc.kind {
             DcKind::Memory => self.dc_bounds(dc),
             DcKind::Screen => screen,
+            DcKind::Meta { .. } => self.limit(dc),
             DcKind::Window(w) => {
                 let target = if w.root != 0 { w.root } else { w.hwnd };
                 let mut b = None;
@@ -552,7 +558,7 @@ impl Gdi {
         info: u64,
         usage: u32,
     ) -> Result<u32, Failed> {
-        self.bitmap(hbm).ok_or(0u32)?;
+        let to = self.bitmap(hbm).ok_or(0u32)?.layout.bounds();
         if bits == 0 {
             return Err(0);
         }
@@ -560,7 +566,7 @@ impl Gdi {
         let info = Info::read(mem, info).map_err(|_| 0u32)?;
         let (layout, pixel) = dib::transfer(&info, usage, &palette).ok_or(0u32)?;
         let (w, h) = (layout.width as i32, layout.height as i32);
-        let Some((plan, part, n)) = dib_scans(layout, (0, 0, w, h), (0, 0), start, lines) else { return Ok(0) };
+        let Some((plan, part, n)) = dib_scans(layout, to, (0, 0, w, h), (0, 0), start, lines) else { return Ok(0) };
         let g = GuestBits { mem, base: bits, len: part.size() };
         let b = self.bitmap(hbm).expect("checked");
         let dst = b.pixel.clone();
@@ -612,6 +618,6 @@ impl Gdi {
 
     /// Whether `hdc` is a DC of the display (a screen or window DC).
     pub fn is_display_dc(&self, hdc: Handle) -> bool {
-        self.dc(hdc).is_some_and(|d| d.kind != DcKind::Memory)
+        self.dc(hdc).is_some_and(|d| !matches!(d.kind, DcKind::Memory | DcKind::Meta { .. }))
     }
 }

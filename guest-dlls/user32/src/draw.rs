@@ -197,13 +197,20 @@ pub extern "system" fn DrawFocusRect(hdc: SPtr, rc: Ptr) -> u32 {
         let first = if a > from { a + ((a - from) & 1) } else { from };
         (first..to.min(b)).step_by(2)
     };
-    for x in dots(l, right, shown.left, shown.right) {
+    let (across, down) = (dots(l, right, shown.left, shown.right), dots(t + 2, bottom - 1, shown.top, shown.bottom));
+    // A metafile's DC has no edge near, and each dot is a record: more of them
+    // than this it does not get (D1313).
+    const MOST: usize = 1 << 15;
+    if crate::meta::is_meta(hdc) && [&across, &down].iter().any(|d| d.size_hint().0 > MOST) {
+        return 0;
+    }
+    for x in across {
         dot(x, t);
         if bottom - 1 > t {
             dot(x, bottom - 1);
         }
     }
-    for y in dots(t + 2, bottom - 1, shown.top, shown.bottom) {
+    for y in down {
         dot(l, y);
         if right - 1 > l {
             dot(right - 1, y);
@@ -451,7 +458,7 @@ pub(crate) fn metrics(hdc: u64) -> Option<Metrics> {
 /// The width of `n` units at `s` in `hdc`'s font, and each unit's extent
 /// into `dx` (when not 0). DrawText's text is kerned, TextOut's is not (native
 /// run 51923981536, D1404).
-fn extent(hdc: u64, s: u64, n: usize, dx: u64) -> i32 {
+pub(crate) fn extent(hdc: u64, s: u64, n: usize, dx: u64) -> i32 {
     measure(hdc, s, n, dx, true)
 }
 

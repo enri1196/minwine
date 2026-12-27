@@ -1,0 +1,8 @@
+# M11, D1312 (tests/guest-progs/m11_b_p11_records.c): enumeration, comments, palettes
+# and errors, and metafiles with damaged bytes, which must neither crash nor
+# take long. Self-checking: it must exit 0 (D49).
+exe = m11_b_p11_records.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

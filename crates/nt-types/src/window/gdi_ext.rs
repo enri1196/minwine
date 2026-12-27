@@ -62,6 +62,11 @@ pub const VALUE_MAPPER: u64 = 3;
 /// SetTextJustification, which is only set: the extra space is the value,
 /// and the breaks are one more slot after it. The value is 1.
 pub const VALUE_JUSTIFY: u64 = 4;
+/// SetICMMode: ICM_OFF (1) or ICM_ON (2) (P11, D1312).
+pub const VALUE_ICM_MODE: u64 = 5;
+/// The arc direction on the device while a metafile plays (AD_*), whatever
+/// the DC's mode and mapping; 0 for none (P11, D1312).
+pub const VALUE_PLAYED_DIRECTION: u64 = 6;
 
 /// `[hdc, op, a]`: a DC's path ([`path`]).
 pub const PATH: u64 = 69;
@@ -98,6 +103,43 @@ pub const BITMAP_DIMENSION: u64 = 81;
 pub const DIB_PATTERN: u64 = 82;
 /// `[dst, points*, src, sx, sy, sw, sh, mask, mx, my]`: PlgBlt.
 pub const PLG_BLT: u64 = 83;
+
+// Metafiles and colour spaces (P11, D1312).
+
+/// `[wmf]`: a DC that records an EMF (0) or a WMF (1): it keeps the state,
+/// the path and what drawing covers; gdi32 writes the records.
+pub const META_DC: u64 = 84;
+/// `[op, enh, a]`: a metafile's handle ([`meta_file`]).
+pub const META_FILE: u64 = 85;
+/// `[hdc, points*, count, out*]`: the rectangle around logical points joins
+/// what drawing on a metafile's DC covers (`count` 0 adds none); with `out`
+/// the device RECT covered since the last call that asked goes there and is
+/// forgotten. The value is 1, or with `out` 1 when it is not empty and 2
+/// when it is.
+pub const META_COVER: u64 = 86;
+/// `[hbrush, out*, capacity]`: a pattern brush's pixels: a
+/// [`PatternHead`](super::PatternHead), then one u32 a pixel, the rows from
+/// the top. The value is the size of it all; it is written when `capacity`
+/// holds it.
+pub const BRUSH_PATTERN: u64 = 87;
+/// `[logcolorspace*]`: CreateColorSpaceW.
+pub const COLOR_SPACE: u64 = 88;
+/// `[hdc, hcolorspace]`: SetColorSpace; the previous one.
+pub const SELECT_COLOR_SPACE: u64 = 89;
+/// `[hcolorspace, out*, size]`: GetLogColorSpaceW.
+pub const COLOR_SPACE_DATA: u64 = 90;
+/// `[hcolorspace]`: DeleteColorSpace.
+pub const DELETE_COLOR_SPACE: u64 = 91;
+
+/// [`META_FILE`]'s operations. `enh` is 1 for an HENHMETAFILE.
+pub mod meta_file {
+    /// A handle for the metafile whose bits gdi32 keeps at `a`.
+    pub const CREATE: u64 = 0;
+    /// The address handle `a` stands for.
+    pub const GET: u64 = 1;
+    /// As [`GET`]; the handle goes.
+    pub const DELETE: u64 = 2;
+}
 
 /// [`PATH`]'s operations.
 pub mod path {

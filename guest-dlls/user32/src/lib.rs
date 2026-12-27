@@ -41,6 +41,7 @@ mod listbox;
 mod mask;
 mod mdi;
 mod menu;
+mod meta;
 mod mouse;
 mod msgbox;
 mod pointer;
@@ -74,6 +75,9 @@ use ptr::{GuestPtr, GuestSlice};
 
 /// One bridge call: the value and the Win32 error (0 for none).
 fn call_e(operation: u32, args: &[u64]) -> (u64, u32) {
+    if let Some(r) = meta::call(operation, args) {
+        return r;
+    }
     let mut request = op::WindowCall::default();
     request.args[..args.len()].copy_from_slice(args);
     let mut result = op::WindowResult::default();

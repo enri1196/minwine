@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-19
 - **Milestone:** M9
-- **Amended by:** D433, D439, D1200, D1404
+- **Amended by:** D433, D439, D1200, D1312, D1404
 - **Superseded by:** —
 
 **Context.**

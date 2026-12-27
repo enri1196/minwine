@@ -12,6 +12,8 @@
 //! - one pixel more or fewer ([`axis`], where the caller says the rule
 //!   holds): the source pixels in order, the last one repeated or dropped.
 
+use std::ops::Range;
+
 /// For each destination index, its source indices (one or more), with the
 /// one-pixel-difference rule.
 pub fn axis(sw: u32, dw: u32) -> Vec<Vec<u32>> {
@@ -53,29 +55,35 @@ pub fn general(sw: u32, dw: u32) -> Vec<Vec<u32>> {
     out
 }
 
-/// [`axis`] (`rule`) or [`general`] flat (D741): every destination
-/// index's source indices, group after group, and where each group ends;
-/// `None` for the ends when every group is one index, which an enlarging
-/// or one-pixel-difference axis gives without a list per pixel.
-pub fn flat(sw: u32, dw: u32, rule: bool) -> (Vec<u32>, Option<Vec<usize>>) {
-    if rule && dw == sw + 1 {
-        return ((0..dw).map(|x| x.min(sw - 1)).collect(), None);
-    }
-    if rule && dw + 1 == sw {
-        return ((0..dw).collect(), None);
-    }
+/// [`axis`] (`rule`) or [`general`] flat (D741) for the destination indices
+/// of `to` and the source indices of `from` alone: every destination index's
+/// source indices, group after group, and where each group ends; `None` for
+/// the ends when every group is one index, which an enlarging or
+/// one-pixel-difference axis gives without a list per pixel. What is not in
+/// the two ranges costs nothing, however long the axis is.
+pub fn flat(sw: u32, dw: u32, rule: bool, to: Range<u32>, from: Range<u32>) -> (Vec<u32>, Option<Vec<usize>>) {
     if sw == 0 || dw == 0 {
         return (Vec::new(), None);
+    }
+    let to = to.start.min(dw)..to.end.min(dw);
+    if rule && u64::from(dw) == u64::from(sw) + 1 {
+        return (to.map(|x| x.min(sw - 1)).collect(), None);
+    }
+    if rule && u64::from(dw) + 1 == u64::from(sw) {
+        return (to.collect(), None);
     }
     let (sw64, dw64) = (u64::from(sw), u64::from(dw));
     if dw >= sw {
         let c = sw64 / 2;
-        return ((0..dw64).map(|x| ((x * sw64 + c) / dw64).min(sw64 - 1) as u32).collect(), None);
+        return (to.map(|x| ((u64::from(x) * sw64 + c) / dw64).min(sw64 - 1) as u32).collect(), None);
     }
-    let groups = general(sw, dw);
-    let (mut coords, mut ends) = (Vec::with_capacity(sw as usize), Vec::with_capacity(dw as usize));
-    for g in groups {
-        coords.extend(g);
+    // Shrinking, every destination index has a source index of its own; one
+    // whose are all outside `from` has none.
+    let c = (sw64 - 1) / 2;
+    let first = |d: u32| (u64::from(d) * sw64).saturating_sub(c).div_ceil(dw64).min(sw64) as u32;
+    let (mut coords, mut ends) = (Vec::new(), Vec::with_capacity(to.len()));
+    for d in to {
+        coords.extend(first(d).max(from.start)..first(d + 1).min(from.end));
         ends.push(coords.len());
     }
     let singles = ends.iter().enumerate().all(|(i, &e)| e == i + 1);
@@ -95,7 +103,7 @@ mod tests {
                         continue;
                     }
                     let groups = if rule { axis(sw, dw) } else { general(sw, dw) };
-                    let (coords, ends) = flat(sw, dw, rule);
+                    let (coords, ends) = flat(sw, dw, rule, 0..dw, 0..sw);
                     let mut at = 0;
                     for (i, g) in groups.iter().enumerate() {
                         let end = ends.as_ref().map_or(i + 1, |e| e[i]);
@@ -108,6 +116,30 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_part_of_a_mapping_is_that_part_of_it() {
+        let of = |(coords, ends): (Vec<u32>, Option<Vec<usize>>)| {
+            let ends = ends.unwrap_or_else(|| (1..=coords.len()).collect());
+            let mut at = 0;
+            ends.into_iter().map(|e| coords[std::mem::replace(&mut at, e)..e].to_vec()).collect::<Vec<_>>()
+        };
+        for (sw, dw) in [(8, 3), (30, 7), (7, 30), (8, 9), (9, 8), (5, 5)] {
+            for rule in [false, true] {
+                let whole = of(flat(sw, dw, rule, 0..dw, 0..sw));
+                assert_eq!(of(flat(sw, dw, rule, 1..dw - 1, 0..sw)), whole[1..dw as usize - 1]);
+                assert_eq!(of(flat(sw, dw, rule, 2..u32::MAX, 0..u32::MAX)), whole[2..]);
+                if dw + 1 < sw {
+                    let part = whole.iter().map(|g| g.iter().copied().filter(|s| (2..5).contains(s)).collect());
+                    assert_eq!(of(flat(sw, dw, rule, 0..dw, 2..5)), part.collect::<Vec<Vec<u32>>>());
+                }
+            }
+        }
+        let far = 1 << 31;
+        assert_eq!(flat(4, far, true, far - 2..far, 0..4).0, [3, 3]);
+        assert_eq!(flat(far, 2, true, 0..2, 0..3), (vec![0, 1, 2], Some(vec![3, 3])));
+        assert_eq!(flat(u32::MAX, u32::MAX - 1, true, 7..9, 0..9).0, [7, 8]);
     }
 
     #[test]

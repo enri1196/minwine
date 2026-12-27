@@ -38,6 +38,8 @@ ole-core = { path = "../crates/ole-core" }
 dde = { path = "../crates/dde" }
 shell = { path = "../crates/shell" }
 commdlg = { path = "../crates/commdlg" }
+# D1312: WMF and EMF records, for gdi32.dll.
+metafile = { path = "../crates/metafile" }
 inet = { path = "../crates/inet" }
 controls = { path = "../crates/controls" }
 crt = { path = "../crates/crt" }

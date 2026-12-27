@@ -79,7 +79,10 @@ impl Gdi {
         let style = p.style & ps::STYLE_MASK;
         let rgb = self.rgb_in(dc, if p.dc_pen { dc.dc_pen_color } else { p.color });
         let geometric = if p.ext { p.style & ps::TYPE_MASK == ps::GEOMETRIC } else { p.width > 1 };
-        let width = if geometric { (f64::from(p.width) * dc.map.scale()).max(1.0) } else { 1.0 };
+        // In sixteenths, as device coordinates are: a picture played a
+        // thousandth larger than it was recorded has lines no wider (inferred).
+        let scaled = (f64::from(p.width) * dc.map.scale() * 16.0).round() / 16.0;
+        let width = if geometric { scaled.max(1.0) } else { 1.0 };
         let thin = width < 1.5;
         // Cosmetic dash lengths in pixels: what Wine 11.22 draws (gdi_draw).
         let dashes = match style {
@@ -373,6 +376,7 @@ impl Gdi {
             return self.to_path(hdc, &path, false).map(|_| ());
         }
         let dc = live.clone();
+        let asked = shape;
         let pen = self.pen_draw(&dc);
         if pen.thin && !pen.null && shape != Shape::Rectangle {
             let d = Self::device_rect(&dc, rect);
@@ -424,6 +428,19 @@ impl Gdi {
             }
             _ => ((r - l) / 2.0, (b - t) / 2.0),
         };
+        if let DcKind::Meta { .. } = dc.kind {
+            // What is covered, without the pixels ([`Gdi::figures_cover`]).
+            if let Shape::Arc(close, ..) = asked {
+                let figures = self.shape_path(&dc, rect, asked).figures()?;
+                let all = Self::figures_cover(&dc, &pen, &figures, true, close != Close::Open)?;
+                let area = if pen.inside { all.intersect(&d) } else { all };
+                return self.draw_in(hdc, mem, frames, area, 0, Some(Brush::Null), None, None);
+            }
+            let h = if pen.null { 0.0 } else { pen.width / 2.0 };
+            let far = |v: f64| ((v + h).floor() as i32).saturating_add(1);
+            let area = Rect::new((l - h).ceil() as i32, (t - h).ceil() as i32, far(r), far(b));
+            return self.draw_in(hdc, mem, frames, area, 0, Some(Brush::Null), None, None);
+        }
         let out = if pen.null { 2 } else { xform::round(pen.width).saturating_add(2) };
         let extent = Rect::new(
             d.left.saturating_sub(out),
@@ -478,9 +495,12 @@ impl Gdi {
         let Some((sector, a0, a1)) = Self::sector(c, from, to) else {
             return Ok((outline, if close == Close::Open { Region::new() } else { area }));
         };
+        // The sector reaches far beyond the ellipse; only what the two parts
+        // hold is asked of it.
+        let near = limit.intersect(&outline.bounds().union(&area.bounds()));
         let filled = |p: Vec<(f64, f64)>| {
             let mut rows = Rows::new();
-            raster::polygon(&[p], true, limit, &mut rows);
+            raster::polygon(&[p], true, near, &mut rows);
             raster::region(&rows)
         };
         // The point of the ellipse in a direction from its centre.
@@ -562,10 +582,11 @@ impl Gdi {
         if dr.is_empty() || sr.is_empty() {
             return Ok(());
         }
+        let to = (dr.left, dr.top, dr.width(), dr.height());
         let plan = if (dr.width(), dr.height()) == (sr.width(), sr.height()) {
-            Plan::copy(dr.left, dr.top, dr.width(), dr.height(), sr.left, sr.top)
+            Plan::copy_in(&self.reach(&dd, &sd), to, (sr.left, sr.top))
         } else {
-            Plan::stretch(dr.left, dr.top, dr.width(), dr.height(), sr.left, sr.top, sr.width(), sr.height(), false)
+            Plan::stretch_in(&self.reach(&dd, &sd), to, (sr.left, sr.top, sr.width(), sr.height()), false)
         }
         .with_mode(blit::stretch_mode::COLORONCOLOR);
         let g =
@@ -616,10 +637,11 @@ impl Gdi {
         if dr.is_empty() || sr.is_empty() {
             return Ok(());
         }
+        let to = (dr.left, dr.top, dr.width(), dr.height());
         let plan = if (dr.width(), dr.height()) == (sr.width(), sr.height()) {
-            Plan::copy(dr.left, dr.top, dr.width(), dr.height(), sr.left, sr.top)
+            Plan::copy_in(&self.reach(&dd, &sd), to, (sr.left, sr.top))
         } else {
-            Plan::stretch(dr.left, dr.top, dr.width(), dr.height(), sr.left, sr.top, sr.width(), sr.height(), false)
+            Plan::stretch_in(&self.reach(&dd, &sd), to, (sr.left, sr.top, sr.width(), sr.height()), false)
         }
         .with_mode(blit::stretch_mode::COLORONCOLOR);
         let mut g =
