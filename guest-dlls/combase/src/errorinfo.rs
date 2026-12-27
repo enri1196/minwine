@@ -134,6 +134,15 @@ pub extern "system" fn CreateErrorInfo(out: GuestPtr<GuestPtr<ICreateErrorInfo>>
     }))
 }
 
+/// The thread's error object, which it no longer has. Its `Release` may set
+/// another.
+pub fn taken() -> Option<Com<IErrorInfo>> {
+    if base::state_if_any().is_null() {
+        return None;
+    }
+    Com::from_raw(base::ts_replace(ts::errinfo, GuestPtr::null()))
+}
+
 /// `HRESULT SetErrorInfo(ULONG dwReserved, IErrorInfo *perrinfo)`
 #[unsafe(no_mangle)]
 pub extern "system" fn SetErrorInfo(reserved: u32, info: GuestPtr<IErrorInfo>) -> u32 {

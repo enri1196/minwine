@@ -317,7 +317,7 @@ static void registers_one(void) {
 }
 /// A class object is revoked by a thread of another apartment: when, and on
 /// which thread, it is released.
-static void revoke_elsewhere(DWORD home, DWORD other) {
+static void revoke_from(DWORD home, DWORD other) {
     Home h;
     DWORD i;
     CoInitializeEx(NULL, other);
@@ -335,13 +335,67 @@ static void revoke_elsewhere(DWORD home, DWORD other) {
     seen("references after the apartment", (unsigned long)(one.count - 1));
     seen("released on another thread", (unsigned long)one.strangers);
 }
-static void revoke_sta(void) { revoke_elsewhere(COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED); }
-static void revoke_mta(void) { revoke_elsewhere(COINIT_MULTITHREADED, COINIT_APARTMENTTHREADED); }
+static void revoke_sta(void) { revoke_from(COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED); }
+static void revoke_mta(void) { revoke_from(COINIT_MULTITHREADED, COINIT_APARTMENTTHREADED); }
 
+static HANDLE go_on, went_on;
+static HRESULT finds_mine(void) {
+    IUnknown *u = NULL;
+    HRESULT hr = CoGetClassObject(&CLSID_Mine, CLSCTX_INPROC_SERVER, NULL, &IID_IUnknown, (void **)&u);
+    DROP(u);
+    return hr;
+}
+static DWORD WINAPI owner_of_one(void *model) {
+    CoInitializeEx(NULL, (DWORD)(ULONG_PTR)model);
+    registers_one();
+    SetEvent(went_on);
+    WaitForSingleObject(go_on, INFINITE);
+    seen("its apartment still finds it", finds_mine());
+    seen("its own revoke", CoRevokeClassObject(revoke_cookie));
+    seen("references then", (unsigned long)(one.count - 1));
+    seen("its apartment finds it then", finds_mine());
+    CoUninitialize();
+    return 0;
+}
+static DWORD WINAPI revokes_without(void *unused UNUSED) {
+    seen("revoke without an apartment", CoRevokeClassObject(revoke_cookie));
+    seen("references", (unsigned long)(one.count - 1));
+    return 0;
+}
+/// What another apartment's revoke has changed for the one that registered.
+static void revoke_twice(void) {
+    static const DWORD models[] = {COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED};
+    go_on = event(), went_on = event();
+    for (int i = 0; i < 2; i++) {
+        printf("registered in %s\n", i ? "the MTA" : "an STA");
+        one.count = 1;
+        HANDLE t = start(owner_of_one, (void *)(ULONG_PTR)models[i]);
+        WaitForSingleObject(went_on, INFINITE);
+        ends(start(revokes_without, NULL));
+        CoInitializeEx(NULL, models[!i]);
+        if (one.count > 1) seen("revoke from another apartment", CoRevokeClassObject(revoke_cookie));
+        seen("references", (unsigned long)(one.count - 1));
+        SetEvent(go_on);
+        ends(t);
+        CoUninitialize();
+    }
+}
+
+static void where(void) {
+    APTTYPE kind;
+    APTTYPEQUALIFIER more;
+    IErrorInfo *e = NULL;
+    seen("CoGetApartmentType in the error's Release", CoGetApartmentType(&kind, &more));
+    seen("GetErrorInfo in it", GetErrorInfo(0, &e));
+}
 static DWORD WINAPI leaves_one(void *model) {
+    CoInitializeEx(NULL, (DWORD)(ULONG_PTR)model);
     CoInitializeEx(NULL, (DWORD)(ULONG_PTR)model);
     SetErrorInfo(0, (IErrorInfo *)&one);
     seen("references of the error", (unsigned long)(one.count - 1));
+    CoUninitialize();
+    seen("references after the first CoUninitialize", (unsigned long)(one.count - 1));
+    one.released = where;
     CoUninitialize();
     seen("references after CoUninitialize", (unsigned long)(one.count - 1));
     return 0;
@@ -397,6 +451,7 @@ static const struct {
     {"variant-clears", clears},
     {"revoke-sta", revoke_sta},
     {"revoke-mta", revoke_mta},
+    {"revoke-twice", revoke_twice},
     {"error-ends", error_ends},
 };
 

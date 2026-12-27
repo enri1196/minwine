@@ -145,10 +145,9 @@ pub extern "system" fn CoFreeAllLibraries() {
 
 // ------------------------------------------------------------ registered class objects
 
-/// A class object that the program registered. Whoever has it last releases it:
-/// the revoke, on whichever thread that is (native `m9_com_probe`: it is gone
-/// although its apartment served nothing since another one revoked it), or an
-/// activation in its own apartment.
+/// A class object that the program registered. Only its own apartment gets at
+/// it, so it is released there: by the revoke, by an activation that still had
+/// it, or by the apartment's end.
 #[derive(Debug)]
 struct ClassObject(Com<IUnknown>);
 
@@ -210,15 +209,18 @@ pub extern "system" fn CoRegisterClassObject(
 }
 
 /// `HRESULT CoRevokeClassObject(DWORD dwRegister)`: a cookie that names
-/// nothing is `S_OK`; one an apartment's end released `CO_E_OBJNOTREG`
-/// (run r5).
+/// nothing is `S_OK`; one an apartment's end released `CO_E_OBJNOTREG` (run
+/// r5); one of another apartment's `S_OK`, and it stays registered (native run
+/// D3, 52155311013).
 #[unsafe(no_mangle)]
 pub extern "system" fn CoRevokeClassObject(cookie: ClassCookie) -> u32 {
+    let here = apt::current();
     let gone = {
         let mut registered = REGISTERED.write();
         match registered.all.iter().position(|r| r.cookie == cookie) {
             None => return hr::S_OK,
             Some(i) if registered.all[i].object.is_none() => return hr::CO_E_OBJNOTREG,
+            Some(i) if here != Some(registered.all[i].apt) => return hr::S_OK,
             Some(i) => registered.all.remove(i),
         }
     };

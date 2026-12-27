@@ -231,6 +231,24 @@ static void many_classes(void) {
     expect("given-back", one.count == 1);
 }
 
+static DWORD mine_cookie;
+static void registers_mine(void) {
+    one.home = GetCurrentThreadId();
+    CoRegisterClassObject(&CLSID_Mine, U(&one), CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE, &mine_cookie);
+}
+/// A class object belongs to the apartment that registered it: another one's
+/// revoke is S_OK and changes nothing (native run D3, 52155311013).
+static void revoke_elsewhere(void) {
+    Home sta;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    home_begin(&sta, COINIT_APARTMENTTHREADED, registers_mine);
+    result("revoke", CoRevokeClassObject(mine_cookie), S_OK);
+    expect("still-registered", one.count == 2);
+    home_end(&sta);
+    expect("released-with-its-apartment", one.count == 1);
+    expect("own-thread", !one.strangers);
+}
+
 // ------------------------------------------------------------ apartments
 
 static HANDLE all_in;
@@ -376,46 +394,41 @@ static void server_gone(void) {
     RegDeleteKeyW(HKEY_LOCAL_MACHINE, SERVER_KEY);
 }
 
-/// `ServerInformation`, which the SDK here does not have.
-typedef struct {
-    DWORD pid, tid;
-    ULONG64 address;
-} Server;
-typedef HRESULT(WINAPI *Decode)(DWORD, UINT64, Server *);
-
-enum { MAKERS = 12 };
-static LONG host[MAKERS];
-static HRESULT how[MAKERS];
+enum { MAKERS = 12, QI_TID = 23 };
+static IUnknown *guests[MAKERS];
 static HANDLE start_line;
 static DWORD WINAPI creates(void *data) {
     IUnknown *u = NULL;
-    Server info = {0};
-    Decode decode = (Decode)(void *)GetProcAddress(GetModuleHandleW(L"combase.dll"), "CoDecodeProxy");
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     // One that is not there first, so that all are equally fast afterwards.
     CoCreateInstance(&CLSID_Mine, NULL, CLSCTX_INPROC_SERVER, &IID_IUnknown, (void **)&u);
     WaitForSingleObject(start_line, INFINITE);
-    HRESULT hr = CoCreateInstance(&CLSID_Server, NULL, CLSCTX_INPROC_SERVER, &IID_IUnknown, (void **)&u);
-    if (hr == S_OK) hr = decode(GetCurrentProcessId(), (ULONG_PTR)u, &info);
-    host[(ULONG_PTR)data] = hr == S_OK ? (LONG)info.tid : 0;
-    how[(ULONG_PTR)data] = hr;
+    result("made", CoCreateInstance(&CLSID_Server, NULL, CLSCTX_INPROC_SERVER, &IID_IUnknown, (void **)&guests[(ULONG_PTR)data]), S_OK);
     return 0;
 }
 /// Objects that want a single-threaded apartment, made in the multithreaded
 /// one, share one that COM makes: Learn, "Choosing the Threading Model".
 static void one_host(void) {
     HANDLE t[MAKERS];
-    int same = 0, there = 0;
+    IUnknown *u;
+    LONG first = 0;
+    int same = 0;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
     server_with(L"Apartment");
     start_line = CreateEventW(NULL, TRUE, FALSE, NULL);
     for (int i = 0; i < MAKERS; i++) t[i] = start(creates, (void *)(ULONG_PTR)i);
     Sleep(300);
     SetEvent(start_line);
     for (int i = 0; i < MAKERS; i++) ends(t[i]);
-    for (int i = 0; i < MAKERS; i++) there += host[i] != 0, same += host[i] == host[0];
-    result("made", how[0], S_OK);
-    expect("all-made", there == MAKERS);
+    // The server says which thread asks its objects, its `m9_state.qi_tid`.
+    const LONG *state = (const LONG *)(void *)GetProcAddress(GetModuleHandleW(L"m9_com_server.dll"), "m9_state");
+    for (int i = 0; i < MAKERS && guests[i]; i++) {
+        IUnknown_QueryInterface(guests[i], &IID_IStream, (void **)&u);
+        if (!i) first = state[QI_TID];
+        same += state[QI_TID] == first;
+    }
     expect("same-host", same == MAKERS);
+    expect("not-this-thread", first != (LONG)GetCurrentThreadId());
     server_gone();
 }
 #endif
@@ -658,6 +671,19 @@ static void error_at_the_end(void) {
     expect("second", two.count == 1);
 }
 
+static DWORD WINAPI leaves_the_apartment(void *model) {
+    CoInitializeEx(NULL, (DWORD)(ULONG_PTR)model);
+    SetErrorInfo(0, (IErrorInfo *)&one);
+    CoUninitialize();
+    expect("released", one.count == 1);
+    return 0;
+}
+/// The thread's error object goes with its apartment (native run D3).
+static void error_and_apartment(void) {
+    expect("sta-ends", ends(start(leaves_the_apartment, (void *)COINIT_APARTMENTTHREADED)));
+    expect("mta-ends", ends(start(leaves_the_apartment, (void *)COINIT_MULTITHREADED)));
+}
+
 static ICreateErrorInfo *made;
 static IErrorInfo *error;
 static LONG torn;
@@ -774,6 +800,7 @@ static const struct {
     {"crash-in-register", crash_in_register, 0},
     {"addref-registers", addref_registers, 1},
     {"many-classes", many_classes, 0},
+    {"revoke-elsewhere", revoke_elsewhere, 0},
     {"many-apartments", many_apartments, 0},
     {"dying-apartment", dying_apartment, 0},
     {"next-mta", next_mta, 0},
@@ -788,6 +815,7 @@ static const struct {
     {"release-elsewhere", release_elsewhere, 0},
     {"free-threaded", free_threaded, 0},
     {"error-at-the-end", error_at_the_end, 1},
+    {"error-and-apartment", error_and_apartment, 0},
     {"error-strings", error_strings, 1},
     {"replies", replies, 0},
 #ifdef _WIN64

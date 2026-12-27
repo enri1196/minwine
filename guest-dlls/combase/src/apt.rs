@@ -21,7 +21,7 @@ use crate::context::{Context, Place};
 use crate::handle::{Event, Handle};
 use crate::imports::{self as k, HeapBlock, ProcessHeap, RwLock};
 use crate::ptr::GuestPtr;
-use crate::{activate, context, stub};
+use crate::{activate, context, errorinfo, stub};
 
 // ------------------------------------------------------------ which apartment
 
@@ -413,6 +413,9 @@ fn leave() {
     base::ts_set(ts::apt, Apt::NONE);
     base::ts_set(ts::init, 0);
     context::uninitialized();
+    // The thread's error object goes with the apartment (native run D3,
+    // 52155311013), not with a thread that is in none (run D2).
+    drop(errorinfo::taken());
     if a.is_sta() {
         end_sta(a);
     } else {
@@ -441,7 +444,7 @@ pub fn thread_detach() {
             break;
         }
         leave();
-        let error = Com::from_raw(base::ts_get(ts::errinfo));
+        let error = errorinfo::taken();
         base::drop_state();
         drop(error);
         context::thread_ended();
