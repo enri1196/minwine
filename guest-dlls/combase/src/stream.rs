@@ -1,10 +1,10 @@
 //! `CreateStreamOnHGlobal`'s stream (D321, run r5's stream family; D1480).
 //!
 //! Several threads may use one stream, and a stream with its clones, which
-//! have the same bytes and a position each. A call reserves its part of the
-//! stream at once, so two calls never have the same one. The program's memory
-//! is read and written with no lock held: a buffer that faults, or a stream of
-//! its own, stops nobody else.
+//! have the same bytes and a position each: two calls never have the same part
+//! of the stream (native run D1, 52144094260). The program's memory is read and
+//! written with no lock held: a buffer that faults, or a stream of its own,
+//! stops nobody else, and it leaves the position where it was, as on Windows.
 
 use core::mem::MaybeUninit;
 
@@ -19,6 +19,7 @@ use crate::imports::{self as k, GlobalBlock, HeapBlock, ProcessHeap, RwLock};
 use crate::ptr::{self, GuestPtr, GuestSlice};
 
 const GMEM_MOVEABLE: u32 = 2;
+const PAGE: usize = 4096;
 const STGTY_STREAM: u32 = 2;
 
 // ------------------------------------------------------------ the bytes
@@ -202,16 +203,26 @@ impl Stream {
         *position
     }
 
-    /// Go over the next `len` bytes, or those that are left, and copy the first
-    /// ones into `first`, memory of combase's: where they are, how many, and
-    /// how many of them `first` has.
-    fn take(&self, len: u64, first: GuestSlice<u8>) -> (u64, u64, usize) {
-        let mut position = self.position.write();
+    /// The next `len` bytes, or those that are left: where they are, how many,
+    /// and how many of them `first`, memory of combase's, now has. The position
+    /// stays where it is until [`pass`](Self::pass).
+    fn next(&self, len: u64, first: GuestSlice<u8>) -> (u64, u64, usize) {
+        let position = self.position.read();
         let at = *position;
         let memory = self.contents.memory.read();
         let n = memory.size.saturating_sub(at).min(len);
-        *position += n;
         (at, n, memory.copy_out(at, first))
+    }
+
+    /// Go over the `n` bytes from `at` on; false when another call has moved
+    /// the position since.
+    fn pass(&self, at: u64, n: u64) -> bool {
+        let mut position = self.position.write();
+        let there = *position == at;
+        if there {
+            *position += n;
+        }
+        there
     }
 
     /// Make room for `len` bytes, go over them, and copy `first`, memory of
@@ -233,16 +244,24 @@ implement! {
         ISequentialStream {
             fn read_bytes(s: Uncounted, data: GuestPtr<u8>, len: u32, read: GuestPtr<u32>) {
                 let mut bounce = Bounce::new(len as usize);
-                let mut piece = bounce.piece(len as usize);
-                let (at, len, mut n) = s.take(len.into(), piece);
-                let (len, mut done) = (len as usize, 0);
-                // No bytes: all are read, or another thread made the stream
-                // shorter.
-                while n != 0 {
-                    ptr::copy(data.add(done).addr(), piece.ptr().addr(), n as u64);
-                    done += n;
-                    piece = bounce.piece(len - done);
-                    n = if piece.is_empty() { 0 } else { s.contents.copy_out(at + done as u64, piece) };
+                let mut done;
+                loop {
+                    let mut piece = bounce.piece(len as usize);
+                    let (at, there, mut n) = s.next(len.into(), piece);
+                    done = 0;
+                    // No bytes: all are read, or another thread made the stream
+                    // shorter.
+                    while n != 0 {
+                        ptr::copy(data.add(done).addr(), piece.ptr().addr(), n as u64);
+                        done += n;
+                        piece = bounce.piece(there as usize - done);
+                        n = if piece.is_empty() { 0 } else { s.contents.copy_out(at + done as u64, piece) };
+                    }
+                    // Another call can have read or written these meanwhile: then
+                    // this one's are the next ones.
+                    if s.pass(at, there) {
+                        break;
+                    }
                 }
                 if !read.is_null() {
                     read.write(done as u32);
@@ -253,6 +272,11 @@ implement! {
                 let all = len as usize;
                 let mut bounce = Bounce::new(all);
                 let mut piece = bounce.piece(all);
+                // A fault past the first piece comes here too, before anything
+                // has changed.
+                for rest in GuestSlice::new(data, all).chunks(PAGE).skip(1) {
+                    let _ = core::hint::black_box((rest.ptr().read(), rest.ptr().add(rest.len() - 1).read()));
+                }
                 ptr::copy(piece.ptr().addr(), data.addr(), piece.len() as u64);
                 let at = s.make(len.into(), piece)?;
                 let mut done = piece.len();
@@ -299,7 +323,9 @@ implement! {
                 OK
             }
             /// As if the bytes were read into memory and then written (Learn),
-            /// so `to` can be this stream or a clone of it.
+            /// so `to` can be a clone of this stream. The position moves after
+            /// the write: a stream copied onto itself has each byte written
+            /// where it came from, and goes over them twice (native run D1).
             fn copy_to(s, to: GuestPtr<IStream>, len: u64, read: GuestPtr<u64>, written: GuestPtr<u64>) {
                 if to.is_null() {
                     return Err(hr::STG_E_INVALIDPOINTER);
@@ -307,7 +333,7 @@ implement! {
                 let room = s.contents.size().saturating_sub(s.position()).min(len);
                 let block = HeapBlock::new(room).ok_or(hr::E_OUTOFMEMORY)?;
                 let copy = GuestPtr::<u8>::new(block.addr());
-                let (_, _, n) = s.take(room, GuestSlice::new(copy, room as usize));
+                let (_, _, n) = s.next(room, GuestSlice::new(copy, room as usize));
                 let (mut put, mut answer) = (0u64, OK);
                 // One call, but for more than a call can write.
                 for part in GuestSlice::new(copy, n).chunks(PART) {
@@ -317,6 +343,10 @@ implement! {
                     if answer.is_err() || (wrote as usize) < part.len() {
                         break;
                     }
+                }
+                {
+                    let mut position = s.position.write();
+                    *position += n as u64;
                 }
                 if !read.is_null() {
                     read.write(n as u64);

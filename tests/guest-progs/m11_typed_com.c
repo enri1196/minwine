@@ -59,6 +59,9 @@ static void filters(void) {
     second.then = take_filter;
     result("filter-again", CoRegisterMessageFilter(&second.f, &outer), S_OK);
     check("filter-once", (outer == &first.f) + (inner == &first.f) == 1);
+    // The outer call has taken the first one before it asks the second for a
+    // reference (native run D1).
+    check("filter-outer", outer == &first.f && !inner);
     DROP(outer);
     DROP(inner);
     check("filter-first", first.count == 1);
@@ -79,6 +82,10 @@ static BYTE sign(ULONG i) { return (BYTE)(i * 31 + (i >> 9)); }
 /// Learn, IStream::CopyTo: "equivalent to reading cb bytes into memory [...]
 /// and then immediately writing to the destination stream", which "can be a
 /// clone of the source stream".
+///
+/// Windows itself crashes here (native run D1, 52144094260): it copies from where
+/// the bytes were before the stream grew. So a native run leaves this out: it is
+/// done when the program is given an argument, as the conformance case does.
 static void copy_to_clone(void) {
     IStream *s = NULL, *c = NULL;
     BYTE *b = malloc(BIG);
@@ -107,8 +114,8 @@ static void copy_to_clone(void) {
     free(b);
 }
 
-/// "It can also be used to copy a stream to itself": read first, so what is
-/// written follows what was read.
+/// A stream copied to itself goes over the bytes twice, and each is written
+/// where it came from (native run D1, 52144094260).
 static void copy_to_itself(void) {
     IStream *s = NULL;
     char b[9] = "";
@@ -121,7 +128,7 @@ static void copy_to_itself(void) {
     check("self-at", at.QuadPart == 8);
     IStream_Seek(s, by(0), STREAM_SEEK_SET, NULL);
     IStream_Read(s, b, 8, NULL);
-    check("self-bytes", !strcmp(b, "pearpear"));
+    check("self-bytes", !strcmp(b, "pear"));
     IStream_Release(s);
 }
 
@@ -131,7 +138,8 @@ static void bad_write(void) { IStream_Write(kept, (void *)16, 4, NULL); }
 static void bad_long_read(void) { IStream_Read(kept, (void *)16, 4000, NULL); }
 
 /// A crash in the caller's buffer that the program catches leaves the stream
-/// with the caller's reference and no other (D1481).
+/// with the caller's reference and no other, and where it was (D1481, native
+/// run D1).
 static void bad_buffers(void) {
     static const struct {
         const char *name;
@@ -146,6 +154,9 @@ static void bad_buffers(void) {
         part(bad[i].name, bad[i].run);
         fails = was; // the crash is the program's own
         check(bad[i].name, refs(kept) == 1);
+        ULARGE_INTEGER at = {0};
+        IStream_Seek(kept, by(0), STREAM_SEEK_CUR, &at);
+        check("bad-place", at.QuadPart == 8);
     }
     check("bad-gone", IStream_Release(kept) == 0);
 }
@@ -222,10 +233,10 @@ static void one_stream(void) {
     IStream_Release(s[0]);
 }
 
-int main(void) {
+int main(int argc, char **argv UNUSED) {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     part("filters", filters);
-    part("copy", copy_to_clone);
+    if (argc > 1) part("copy", copy_to_clone);
     part("self", copy_to_itself);
     bad_buffers();
     part("clones", clones);

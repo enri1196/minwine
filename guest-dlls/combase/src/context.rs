@@ -574,11 +574,11 @@ pub extern "system" fn CoRegisterMessageFilter(
     if !apt::own().is_some_and(apt::is_sta) {
         return hr::CO_E_NOT_SUPPORTED;
     }
-    // The program's `AddRef` may register a filter itself: only then is the
-    // old one looked at.
+    // The old one is no longer registered when the new one's `AddRef` runs,
+    // which may register one itself (native run D1, 52144094260).
+    let was = base::ts_replace(ts::filter, GuestPtr::null());
     let new = Com::of(new).map_or(GuestPtr::null(), Com::into_raw);
-    let was = base::ts_get(ts::filter);
-    base::ts_set(ts::filter, new);
+    drop(Com::from_raw(base::ts_replace(ts::filter, new)));
     if old.is_null() {
         drop(Com::from_raw(was));
     } else {

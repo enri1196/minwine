@@ -245,6 +245,13 @@ pub fn ts_set<F: Pod>(field: fn(GuestPtr<ThreadState>) -> GuestPtr<F>, v: F) {
     }
 }
 
+/// Set a field ([`ts`]) of this thread's state: what it was.
+pub fn ts_replace<F: Pod + Default>(field: fn(GuestPtr<ThreadState>) -> GuestPtr<F>, v: F) -> F {
+    let was = ts_get(field);
+    ts_set(field, v);
+    was
+}
+
 // ------------------------------------------------------------ strings
 
 /// A NUL-terminated UTF-16 string on the heap.
