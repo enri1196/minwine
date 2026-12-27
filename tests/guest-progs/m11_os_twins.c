@@ -181,6 +181,7 @@ static unsigned long dos_of(GetDos get) {
 // _doserrno), the OS handler ran when handler, the application's copies
 // are untouched.
 static void os_failed(const char *name, int want, int handler, unsigned long dos) {
+    int before = failures;
     check("os.errno", name, *os_errno() == want);
     check("os.app-errno", name, *app_errno() == APP_ERRNO);
     check("os.handler", name, os_hits == (handler ? 1 : 0));
@@ -188,6 +189,8 @@ static void os_failed(const char *name, int want, int handler, unsigned long dos
     check("os.app-doserrno", name, dos_of(app_get_dos) == APP_DOS);
     if (dos)
         check("os.doserrno", name, dos_of(os_get_dos) == dos);
+    if (before != failures)
+        printf("  %s: errno %d, handler %d, _doserrno %lu\n", name, *os_errno(), os_hits, dos_of(os_get_dos));
 }
 
 // After a failing plain function: the mirror image.
@@ -201,16 +204,20 @@ static void app_failed(const char *name, int want, int handler) {
 
 #define P(T, n) ((T)sym(#n))
 #define O(T, n) ((T)sym("_o_" #n))
+// The call of a check; m11_os_twins_native goes on behind one that faults.
+#ifndef GUARDED
+#define GUARDED(n, call) (void)(call)
+#endif
 #define OS_ERR(n, want, h, dos, call) \
     do { \
         seed(); \
-        (void)(call); \
+        GUARDED(n, call); \
         os_failed(#n, want, h, dos); \
     } while (0)
 #define APP_ERR(n, want, h, call) \
     do { \
         seed(); \
-        (void)(call); \
+        GUARDED(n, call); \
         app_failed(#n, want, h); \
     } while (0)
 #define SAME(tag, n, a, b) check(tag, #n, (a) == (b))
@@ -1932,10 +1939,10 @@ static void locales(void) {
     check("os-locale", "os-set.wcsrtombs",
           O(Wcsrtombs, wcsrtombs)(mb, &src, 4, NULL) == 1 && src == NULL && (unsigned char)mb[0] == 0x80);
     APP_ERR(wctomb, EILSEQ, 0, P(Wctomb, wctomb)(mb, 0x20AC));
-    // A name ours refuses is refused by both, as r1's fr-FR is accepted by
-    // both on Windows: the OS copy reaches exactly what the plain function
-    // reaches (D889). The OS locale stays.
-    check("os-locale", "refused", psl(LC_ALL, "fr-FR") == NULL && osl(LC_ALL, "fr-FR") == NULL &&
+    // A name that is refused is refused by both: the OS copy reaches exactly
+    // what the plain function reaches (D889). The OS locale stays. (Not
+    // "fr-FR", which Windows knows: native run C11.)
+    check("os-locale", "refused", psl(LC_ALL, "x") == NULL && osl(LC_ALL, "x") == NULL &&
                                       is_a(osl(LC_ALL, NULL), "English_United States.1252"));
     // One category: the LC_ALL query lists them (D203's form), the
     // application's stays "C".

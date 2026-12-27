@@ -3,8 +3,23 @@
 //
 // The case m11_os_twins on Windows (D1463), where it ends with an access violation
 // (native run C9): each of its parts in a thread of its own, which a fault ends, and
-// nothing kept back in stdout's buffer. A FAIL line is an expectation of the case that
-// Windows does not meet.
+// nothing kept back in stdout's buffer. A call that is to fail and faults instead is
+// named, and the part goes on behind it. A FAIL line is an expectation of the case
+// that Windows does not meet.
+#include <windows.h>
+static __thread CONTEXT behind;
+static __thread volatile int guarded, faulted;
+#define GUARDED(n, call) \
+    do { \
+        faulted = 0; \
+        guarded = 1; \
+        RtlCaptureContext(&behind); \
+        if (!faulted) \
+            (void)(call); \
+        else \
+            printf("faults %s\n", #n); \
+        guarded = 0; \
+    } while (0)
 #define main case_main
 #include "m11_os_twins.c"
 #undef main
@@ -15,6 +30,11 @@ static LONG CALLBACK fault(EXCEPTION_POINTERS *p) {
     DWORD code = p->ExceptionRecord->ExceptionCode;
     if (code >> 30 != 3 || code == 0xE06D7363)
         return EXCEPTION_CONTINUE_SEARCH;
+    if (guarded && !faulted) {
+        faulted = 1;
+        *p->ContextRecord = behind;
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
     printf("%s ends with 0x%08lX after %d checks\n", part, code, checks);
     ExitThread(1);
 }
