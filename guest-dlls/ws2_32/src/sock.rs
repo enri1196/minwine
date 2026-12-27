@@ -20,7 +20,7 @@ use crate::imports::{self as im, ProcessHeap, RwLock};
 use crate::kernel;
 use crate::pending;
 use crate::ptr::{self, GuestPtr, GuestSlice};
-use crate::request::{ask, ask_host, keep_private, receive, tell, tell_private};
+use crate::request::{ask, ask_host, end_private, make_private, receive, tell, tell_private};
 use crate::started;
 use crate::transfer::Lane;
 
@@ -49,7 +49,11 @@ impl Drop for NewSocket {
 impl NewSocket {
     /// The socket of a request's answer.
     fn of(answer: [u8; 8]) -> NewSocket {
-        let s = Socket::from_wide(u64::from_le_bytes(answer));
+        NewSocket::born(Socket::from_wide(u64::from_le_bytes(answer)))
+    }
+
+    /// The socket `s`, which the kernel has just made.
+    fn born(s: Socket) -> NewSocket {
         pending::born(s);
         NewSocket(s)
     }
@@ -126,9 +130,7 @@ pub struct Waker(NewSocket);
 
 impl Waker {
     pub fn new() -> R<Waker> {
-        let s = create((family::V4, kind::DGRAM, ns::proto::UDP), false)?;
-        keep_private(Some(s.0));
-        Ok(Waker(s))
+        make_private(|| make((family::V4, kind::DGRAM, ns::proto::UDP), false)).map(|s| Waker(NewSocket::born(s)))
     }
 
     pub fn socket(&self) -> Socket {
@@ -139,7 +141,7 @@ impl Waker {
 impl Drop for Waker {
     fn drop(&mut self) {
         // Before the close, after which the number may be the program's.
-        keep_private(None);
+        end_private();
     }
 }
 
@@ -149,11 +151,16 @@ pub fn wake(waker: Socket) {
     let _ = tell_private(waker, op::SHUTDOWN, &ns::SHUT_BOTH.to_le_bytes());
 }
 
-fn create((family, kind, protocol): (u32, u32, u32), inherit: bool) -> R<NewSocket> {
+fn create(triple: (u32, u32, u32), inherit: bool) -> R<NewSocket> {
+    make(triple, inherit).map(NewSocket::born)
+}
+
+/// `op::CREATE`.
+fn make((family, kind, protocol): (u32, u32, u32), inherit: bool) -> R<Socket> {
     let flags = if inherit { ns::create_flags::INHERIT } else { 0 };
     let mut out = [0u8; 8];
     check(ask_host(op::CREATE, &ns::Create { family, kind, protocol, flags }.encode(), &mut out).0)?;
-    Ok(NewSocket::of(out))
+    Ok(Socket::from_wide(u64::from_le_bytes(out)))
 }
 
 /// `SOCKET socket(int af, int type, int protocol)`: inheritable (Learn).
@@ -183,7 +190,6 @@ fn wsa_socket(
     if !info.is_null() {
         if field!(info, WsaProtocolInfoW.catalog_entry_id).read() == DUPLICATE_MARK {
             let s = Socket::from_wide(u64::from(field!(info, WsaProtocolInfoW.provider_reserved).read()));
-            pending::born(s);
             return Ok(NewSocket(s));
         }
         if af == FROM_PROTOCOL_INFO {

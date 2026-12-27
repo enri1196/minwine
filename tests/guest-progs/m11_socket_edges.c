@@ -156,7 +156,7 @@ static void o_number(void) {
     for (i = 0; i < count; i++)
         spinners[i] = CreateThread(NULL, 0, spins, NULL, 0, NULL);
     ULONGLONG until = GetTickCount64() + 5000;
-    for (i = 0; i < 1500 && GetTickCount64() < until && !stolen && !unanswered; i++) {
+    for (i = 0; i < 3000 && GetTickCount64() < until && !stolen && !unanswered; i++) {
         SOCKET c1 = client(&a), s1 = accept(l, NULL, NULL);
         SOCKET c2 = client(&a);
         send(c2, "fresh", 5, 0);
@@ -164,7 +164,10 @@ static void o_number(void) {
         static WSAOVERLAPPED ov;
         ResetEvent(event);
         post(s1, old, sizeof old, &ov, event);
-        closesocket(s1);
+        if (i % 2)
+            CloseHandle((HANDLE)s1);
+        else
+            closesocket(s1);
         SOCKET s2 = accept(l, NULL, NULL);
         limit(s2, 1000);
         stolen = recv(s2, now, sizeof now, 0) != 5;

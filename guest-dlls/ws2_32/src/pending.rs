@@ -79,11 +79,7 @@ impl Waiting {
 
     /// Its socket is closed.
     fn end_with_socket(self) {
-        let ended = match self.transfer.lane {
-            _ if self.transfer.is_datagram() => Ended::CANCELLED,
-            Lane::Send => Ended::DISCONNECTED,
-            Lane::Receive | Lane::Urgent => Ended::ABORTED,
-        };
+        let ended = self.transfer.closed();
         self.abort(ended);
     }
 }
@@ -356,11 +352,14 @@ pub fn wait_turn(s: Socket, lane: Lane) -> R<()> {
     }
 }
 
-/// A new socket has the number `s`, which one that was closed may have had.
+/// A new socket has the number `s`, which one that was closed may have had: by
+/// `CloseHandle`, and then its calls end now.
 pub fn born(s: Socket) {
-    if USED.load(Ordering::SeqCst) {
-        with(|state| state.closing.retain(|c| *c != s));
+    if !USED.load(Ordering::SeqCst) {
+        return;
     }
+    let lines = take_out(s, |state| state.closing.retain(|c| *c != s)).0;
+    end_with_socket(lines);
 }
 
 /// Take out what `f` picks once nobody tries a call that `busy` names.
@@ -372,6 +371,31 @@ fn once_idle<T>(busy: impl Fn(&Line) -> bool, mut f: impl FnMut(&mut State) -> T
             return done;
         }
         TURNS.wait(seen, UNWAKEABLE);
+    }
+}
+
+/// The lines of a socket, one for each lane at most.
+type Lines = [Option<Line>; 3];
+
+/// Take out the lines of `s`, and do `f` with them.
+fn take_out<T>(s: Socket, mut f: impl FnMut(&mut State) -> T) -> (Lines, T) {
+    once_idle(
+        |line| line.s == s && line.trying.is_some(),
+        |state| {
+            let lines = core::array::from_fn(|_| {
+                let i = state.lines.iter().position(|l| l.s == s)?;
+                Some(state.lines.remove(i))
+            });
+            (lines, f(state))
+        },
+    )
+}
+
+/// The calls of `lines` end: their socket is closed.
+fn end_with_socket(lines: Lines) {
+    TURNS.tell();
+    for call in lines.into_iter().flatten().flat_map(|line| line.calls) {
+        call.end_with_socket();
     }
 }
 
@@ -387,21 +411,13 @@ pub fn close(s: Socket, close: impl FnOnce() -> R<()>) -> R<()> {
         }
     });
     let polls = POLLS.now();
-    let (lines, held) = once_idle(
-        |line| line.s == s && line.trying.is_some(),
-        |state| {
-            // One for each lane at most.
-            let lines: [Option<Line>; 3] = core::array::from_fn(|_| {
-                let i = state.lines.iter().position(|l| l.s == s)?;
-                Some(state.lines.remove(i))
-            });
-            let held = state.held.contains(&s);
-            if held {
-                let _ = state.wake();
-            }
-            (lines, held)
-        },
-    );
+    let (lines, held) = take_out(s, |state| {
+        let held = state.held.contains(&s);
+        if held {
+            let _ = state.wake();
+        }
+        held
+    });
     if held {
         let begin = im::GetTickCount64();
         while with(|state| state.held.contains(&s)) && im::GetTickCount64() - begin < u64::from(LET_GO) {
@@ -415,10 +431,7 @@ pub fn close(s: Socket, close: impl FnOnce() -> R<()>) -> R<()> {
             state.closing.swap_remove(i);
         }
     });
-    TURNS.tell();
-    for call in lines.into_iter().flatten().flat_map(|line| line.calls) {
-        call.end_with_socket();
-    }
+    end_with_socket(lines);
     r
 }
 

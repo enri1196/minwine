@@ -293,6 +293,10 @@ fn addrinfo<T: Unit>(node: GuestPtr<T>, service: GuestPtr<T>, x: &Extra, asynchr
     if !x.block.is_null() {
         // The text form of an address needs no lookup: the call has the answer,
         // and nobody is told of an end (native run B6).
+        if !x.handle.is_null() {
+            // There is nothing to cancel, unless it waits.
+            x.handle.write(HNameLookup::NULL);
+        }
         let number = Hints { flags: hints.flags | ai::NUMERICHOST, ..hints };
         let Ok(chain) = query.run(number) else { return pending(query, x, limit) };
         x.result.write(chain.give());

@@ -3,11 +3,13 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::sync::NoStop;
 use nt_types::socket::{RecvHeader, op};
 use nt_types::{NtStatus, RawCall, Sysno};
 
 use crate::error::{R, WSAENOTSOCK, check};
 use crate::handle::Socket;
+use crate::imports::RwLock;
 use crate::ptr::{self, GuestPtr, GuestSlice};
 
 /// The socket of a request that is about none.
@@ -18,14 +20,34 @@ const NO_SOCKET: Socket = Socket::from_wide(0);
 /// use by mistake once more.
 static PRIVATE: AtomicU64 = AtomicU64::new(0);
 
-/// From now on only `s` is a private socket.
-pub fn keep_private(s: Option<Socket>) {
-    PRIVATE.store(s.map_or(0, Socket::wide), Ordering::SeqCst);
+/// [`PRIVATE`] while [`MAKING`] is held.
+const UNKNOWN: u64 = u64::MAX;
+static MAKING: RwLock<()> = RwLock::new(());
+
+/// Make the private socket. A call that would use its number before that is known
+/// waits.
+pub fn make_private(make: impl FnOnce() -> R<Socket>) -> R<Socket> {
+    let _stop = NoStop::new();
+    let _making = MAKING.write();
+    PRIVATE.store(UNKNOWN, Ordering::SeqCst);
+    let made = make();
+    PRIVATE.store(made.map_or(0, Socket::wide), Ordering::SeqCst);
+    made
+}
+
+/// The private socket is about to be closed.
+pub fn end_private() {
+    PRIVATE.store(0, Ordering::SeqCst);
 }
 
 /// `s` as the program's calls may use it: no private socket.
 fn public(s: Socket) -> R<Socket> {
-    if s.wide() == PRIVATE.load(Ordering::SeqCst) && s != NO_SOCKET { Err(WSAENOTSOCK) } else { Ok(s) }
+    let mut private = PRIVATE.load(Ordering::SeqCst);
+    if private == UNKNOWN {
+        drop(MAKING.read());
+        private = PRIVATE.load(Ordering::SeqCst);
+    }
+    if s.wide() == private && s != NO_SOCKET { Err(WSAENOTSOCK) } else { Ok(s) }
 }
 
 /// The same for an entry of a poll, which says itself that a socket is none.

@@ -247,13 +247,19 @@ impl Transfer {
         self.call.s
     }
 
-    pub fn is_datagram(&self) -> bool {
-        self.call.datagram
+    /// Its end when its socket is closed.
+    pub fn closed(&self) -> Ended {
+        match self.lane {
+            _ if self.call.datagram => Ended::CANCELLED,
+            Lane::Send => Ended::DISCONNECTED,
+            Lane::Receive | Lane::Urgent => Ended::ABORTED,
+        }
     }
 
     /// Its end with the result `r`.
     pub fn ended(&self, r: R<()>) -> Ended {
         match r {
+            Err(WSAENOTSOCK) => self.closed(),
             Err(WSAECONNRESET) if self.call.datagram => Ended::PORT_UNREACHABLE,
             Err(WSAECONNRESET) if self.lane == Lane::Send => Ended::REMOTE_DISCONNECT,
             r => ended_with(r),

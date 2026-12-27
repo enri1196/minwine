@@ -138,9 +138,11 @@ static void asynchronous(void) {
     check("routine-and-event", GetAddrInfoExW(L"127.0.0.1", NULL, NS_DNS, NULL, &h, &r, NULL, &o, routine, NULL) == WSAEINVAL);
     check("routine-alone", GetAddrInfoExW(L"127.0.0.1", NULL, NS_DNS, NULL, &h, &r, NULL, NULL, routine, NULL) == WSAEINVAL); // inferred
 
-    // A cancelled lookup, unless it was faster: then its answer stands.
+    // A cancelled lookup, unless it was faster: then its answer stands. Of a name:
+    // an address is answered at once (native run B6, D1441).
     r = NULL;
-    e = GetAddrInfoExW(L"127.0.0.1", NULL, NS_DNS, NULL, &h, &r, NULL, &o, NULL, &cancel);
+    h.ai_flags = 0;
+    e = GetAddrInfoExW(L"localhost", NULL, NS_DNS, NULL, &h, &r, NULL, &o, NULL, &cancel);
     int c = cancel_lookup(&cancel);
     check("cancel-event", e == WSA_IO_PENDING && WaitForSingleObject(o.hEvent, 20000) == WAIT_OBJECT_0);
     e = result_of(&o);
