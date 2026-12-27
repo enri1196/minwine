@@ -12,9 +12,9 @@ end within its minute; the program did not say where it stood. Run A14 asks agai
 - `FlsFree` waits for a callback of its index that a thread's end is running. `FlsAlloc`, `FlsGetValue`,
   `FlsSetValue` and the threads that end wait for no callback, that of an `FlsFree` included.
 - The index is not given again while `FlsFree`'s callbacks run, and a value can still be set there: it gets its
-  own callback (`fls.free-callback calls=2`; `fls.order free 20:gone 21:gone`). The two lines
-  `FlsSetValue-freed waits` and `FlsFree-again waits` are not about the calls: the thread that set a value ends
-  inside its callback, which the probe holds.
+  own callback (`fls.free-callback calls=2`; `fls.order free 20:gone 21:gone`). `FlsSetValue-freed waits` is not
+  about the call: the thread that set the value ends inside its callback, which the probe holds. A second `FlsFree`
+  of the index waits; its answer is not in this run.
 - At a thread's end a value is still there while its callback runs, and what the callback sets there is dropped.
 - 1100 threads can have FLS values.
 - `ReleaseSRWLockShared` of a free lock raises 0xC0000264; `ReleaseSRWLockExclusive` raises nothing.

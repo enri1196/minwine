@@ -64,6 +64,25 @@ static BOOL ends(HANDLE t, DWORD ms) { return WaitForSingleObject(t, ms) == WAIT
 
 static HANDLE event(BOOL manual) { return CreateEventA(NULL, manual, FALSE, NULL); }
 
+static FARPROC nt(const char *name) { return GetProcAddress(GetModuleHandleA("ntdll.dll"), name); }
+
+/// The code of the exception that `f` raises on a thread of its own, which ends there;
+/// 0 for none.
+static DWORD raised;
+
+static LONG CALLBACK ends_thread(EXCEPTION_POINTERS *e) {
+    raised = e->ExceptionRecord->ExceptionCode;
+    ExitThread(0);
+}
+
+static DWORD raises(LPTHREAD_START_ROUTINE f) {
+    void *h = AddVectoredExceptionHandler(1, ends_thread);
+    raised = 0;
+    if (!ends(start(f, NULL), 10000)) raised = 1;
+    RemoveVectoredExceptionHandler(h);
+    return raised;
+}
+
 // ------------------------------------------------------------- address waits
 
 static DWORD WINAPI wake_page(void *unused) {
@@ -169,6 +188,85 @@ static void try_of_held(void) {
     check(!got && done && n == 1, "section.try-of-held");
 }
 
+/// The flags and spin counts that RtlInitializeCriticalSectionEx takes, and what it
+/// makes of them.
+static void section_flags(void) {
+    typedef LONG(WINAPI * InitEx)(CRITICAL_SECTION *, ULONG, ULONG);
+    static const struct { DWORD spins, flags, status, kept; } cases[] = {
+        {0, 0, 0, 0x020007D0},
+        {0, RTL_CRITICAL_SECTION_FLAG_NO_DEBUG_INFO, 0, 0x030007D0},
+        {0, RTL_CRITICAL_SECTION_FLAG_RESOURCE_TYPE, 0, 0x0A0007D0},
+        {4000, 0, 0, 4000},
+        {0x01000000, 0, 0xC00000F0, 0},
+        {0, 0x20000000, 0xC00000F1, 0},
+        {0, 0x80000000, 0xC00000F1, 0},
+    };
+    InitEx init = (InitEx)nt("RtlInitializeCriticalSectionEx");
+    int bad = 0;
+    for (size_t i = 0; i < ARRAYSIZE(cases); i++) {
+        CRITICAL_SECTION s;
+        DWORD st = init(&s, cases[i].spins, cases[i].flags), kept = st ? 0 : (DWORD)s.SpinCount;
+        BOOL ok = st == cases[i].status && kept == cases[i].kept;
+        SAY(ok, "spins %#lx flags %#lx: %#lx, kept %#lx", cases[i].spins, cases[i].flags, st, kept);
+        bad += !ok;
+    }
+    SetLastError(0);
+    BOOL b = InitializeCriticalSectionEx(&section, 0x01000FA0, 0);
+    SAY(!b && GetLastError() == 87, "InitializeCriticalSectionEx %d error %lu", b, GetLastError());
+    check(!bad && !b && GetLastError() == 87, "section.flags");
+}
+
+// ------------------------------------------------------------- SRW locks, run-once
+
+static SRWLOCK srw;
+
+static DWORD WINAPI releases_free(void *unused) {
+    (void)unused;
+    ReleaseSRWLockShared(&srw);
+    return 0;
+}
+
+/// A shared release of a lock that nobody holds says so, and leaves it free.
+static void srw_free(void) {
+    DWORD code = raises(releases_free);
+    BOOL free = TryAcquireSRWLockExclusive(&srw);
+    SAY(code == 0xC0000264 && free, "exception %#lx, then free %d", code, free);
+    check(code == 0xC0000264 && free, "srw.release-of-free");
+}
+
+/// The statuses of run-once calls that do not fit the state.
+static void once_statuses(void) {
+    typedef LONG(WINAPI * Begin)(INIT_ONCE *, ULONG, void **);
+    typedef LONG(WINAPI * Complete)(INIT_ONCE *, ULONG, void *);
+    Begin begin = (Begin)nt("RtlRunOnceBeginInitialize");
+    Complete complete = (Complete)nt("RtlRunOnceComplete");
+    INIT_ONCE once = INIT_ONCE_STATIC_INIT, async = INIT_ONCE_STATIC_INIT;
+    void *c = NULL;
+    const DWORD got[] = {
+        complete(&once, 0, NULL),                      // not begun
+        begin(&once, 3, &c),                           // flags that exclude each other
+        begin(&once, RTL_RUN_ONCE_CHECK_ONLY, &c),     // not done
+        begin(&once, 0, &c),                           // begins
+        begin(&once, RTL_RUN_ONCE_ASYNC, &c),          // the other kind
+        complete(&once, 0, (void *)1),                 // a context with low bits
+        complete(&once, 0, (void *)8),                 // done
+        begin(&once, 0, &c),                           // and stays so
+        begin(&async, RTL_RUN_ONCE_ASYNC, &c),         // begins
+        complete(&async, RTL_RUN_ONCE_INIT_FAILED, 0), // an asynchronous one cannot fail
+        complete(&async, RTL_RUN_ONCE_ASYNC, NULL),    // done
+        complete(&async, RTL_RUN_ONCE_ASYNC, NULL),    // by another thread before
+    };
+    static const DWORD want[] = {0xC0000001, 0xC00000F0, 0xC0000001, 0x103, 0xC00000F0, 0xC00000F1,
+                                 0,          0,          0x103,      0xC00000F0, 0,     0xC0000001};
+    int bad = 0;
+    for (size_t i = 0; i < ARRAYSIZE(got); i++) {
+        SAY(got[i] == want[i], "call %d: %#lx, not %#lx", (int)i, got[i], want[i]);
+        bad += got[i] != want[i];
+    }
+    SAY(c == (void *)8, "context %d", (int)(ULONG_PTR)c);
+    check(!bad && c == (void *)8, "once.statuses");
+}
+
 // ------------------------------------------------------------- barriers
 
 enum { CROWD = 6, BARRIERS = 400 };
@@ -246,6 +344,18 @@ static __attribute__((aligned(16))) SLIST_HEADER head;
 static BYTE *entries;
 static volatile LONG passes;
 static volatile BOOL list_ends;
+static volatile int list_round;
+static const char *volatile list_at = "the start";
+
+/// Says where the test below stands, should one of its calls not come back.
+static DWORD WINAPI watches(void *unused) {
+    (void)unused;
+    Sleep(40000);
+    printf("  round %d stands in %s\n", list_round, list_at);
+    check(FALSE, "slist.freed-entry");
+    TerminateProcess(GetCurrentProcess(), 1);
+    return 0;
+}
 
 static DWORD WINAPI pops_and_pushes(void *unused) {
     (void)unused;
@@ -265,15 +375,24 @@ static void list_freed(void) {
     InitializeSListHead(&head);
     InterlockedPushEntrySList(&head, (SLIST_ENTRY *)entries);
     HANDLE t = start(pops_and_pushes, NULL);
-    for (int i = 0; i < 5000; i++) {
+    ULONGLONG begin = GetTickCount64();
+    start(watches, NULL);
+    for (int i = 0; i < 5000 && GetTickCount64() - begin < 15000; i++) {
+        list_round = i;
+        list_at = "SuspendThread";
         SuspendThread(t);
         // Stopped for sure once its context can be read.
         CONTEXT c = {.ContextFlags = CONTEXT_CONTROL};
+        list_at = "GetThreadContext";
         GetThreadContext(t, &c);
+        list_at = "InterlockedPopEntrySList";
         SLIST_ENTRY *e = InterlockedPopEntrySList(&head);
+        list_at = "VirtualFree";
         if (e) VirtualFree(e, 4096, MEM_DECOMMIT);
         LONG seen = passes;
+        list_at = "ResumeThread";
         ResumeThread(t);
+        list_at = "the wait for the other thread";
         ULONGLONG since = GetTickCount64();
         while (passes - seen < 2) {
             YieldProcessor();
@@ -291,6 +410,20 @@ static void list_freed(void) {
     BOOL done = ends(t, 10000);
     SAY(done && taken, "ends %d entries taken %d", done, taken);
     check(done && taken, "slist.freed-entry");
+}
+
+/// A list head that is not aligned is refused in a 64-bit process.
+static DWORD WINAPI list_init_misaligned(void *unused) {
+    static __attribute__((aligned(16))) BYTE at[32];
+    (void)unused;
+    InitializeSListHead((SLIST_HEADER *)(at + 8));
+    return 0;
+}
+
+static void list_misaligned(void) {
+    DWORD code = raises(list_init_misaligned), want = sizeof(void *) == 8 ? STATUS_DATATYPE_MISALIGNMENT : 0;
+    SAY(code == want, "exception %#lx", code);
+    check(code == want, "slist.init-misaligned");
 }
 
 /// An entry whose memory is really gone while it is in the list still faults.
@@ -351,7 +484,13 @@ static void fls_many(void) {
 
 static void WINAPI counts(void *v) { calls += v == (void *)7; }
 
-static void free_it(void) { FlsFree(slot); }
+static DWORD WINAPI frees(void *unused) {
+    (void)unused;
+    return FlsFree(slot);
+}
+
+/// On another thread, and not for long: this one may hold what that one needs.
+static void free_it(void) { ends(start(frees, NULL), 1000); }
 
 static DWORD WINAPI exits_with_value(void *unused) {
     (void)unused;
@@ -372,6 +511,83 @@ static void fls_once(void) {
     FlsFree(slot);
     SAY(calls == 1, "%ld calls for one value", calls);
     check(calls == 1, "fls.callback-once");
+}
+
+/// A callback that a thread's end runs, and FlsFree of its index meanwhile: once that
+/// has returned, nothing of the program's runs for the index any more.
+static HANDLE inside, leave;
+static volatile LONG running;
+
+static void WINAPI stays_inside(void *v) {
+    (void)v;
+    InterlockedIncrement(&running);
+    SetEvent(inside);
+    WaitForSingleObject(leave, 10000);
+    InterlockedDecrement(&running);
+    calls++;
+}
+
+static DWORD WINAPI sets_7(void *unused) {
+    (void)unused;
+    FlsSetValue(slot, (void *)7);
+    return 0;
+}
+
+static DWORD WINAPI frees_and_looks(void *unused) {
+    (void)unused;
+    FlsFree(slot);
+    return running;
+}
+
+static void fls_free_waits(void) {
+    DWORD ran = 9;
+    inside = event(TRUE), leave = event(TRUE);
+    slot = FlsAlloc(stays_inside);
+    HANDLE t = start(sets_7, NULL);
+    WaitForSingleObject(inside, 10000);
+    HANDLE f = start(frees_and_looks, NULL);
+    BOOL early_back = ends(f, 300);
+    SetEvent(leave);
+    BOOL done = ends(f, 10000) && ends(t, 10000);
+    GetExitCodeThread(f, &ran);
+    SAY(!early_back && done && !ran && calls == 1, "back at once %d ends %d callbacks still running %lu calls %ld", early_back, done,
+        ran, calls);
+    check(!early_back && done && !ran && calls == 1, "fls.free-waits-for-callback");
+}
+
+/// A callback that FlsFree runs: the index is not given again, a value set there
+/// gets its own callback, and a thread that has a value for it can end.
+static HANDLE stop, stayer;
+static DWORD got_slot;
+static BOOL set_again, stayer_ended;
+
+static void WINAPI looks_around(void *v) {
+    calls++;
+    if (v != (void *)7) return;
+    got_slot = FlsAlloc(NULL);
+    set_again = FlsSetValue(slot, (void *)8);
+    SetEvent(stop);
+    stayer_ended = ends(stayer, 5000);
+}
+
+static DWORD WINAPI sets_7_and_stays(void *unused) {
+    (void)unused;
+    FlsSetValue(slot, (void *)7);
+    SetEvent(inside);
+    WaitForSingleObject(stop, 10000);
+    return 0;
+}
+
+static void fls_free_calls(void) {
+    inside = event(TRUE), stop = event(TRUE);
+    slot = FlsAlloc(looks_around);
+    stayer = start(sets_7_and_stays, NULL);
+    WaitForSingleObject(inside, 10000);
+    HANDLE f = start(frees, NULL);
+    BOOL done = ends(f, 10000);
+    BOOL ok = done && got_slot != slot && set_again && stayer_ended && calls == 2;
+    SAY(ok, "ends %d the same index %d set %d the other thread ends %d calls %ld", done, got_slot == slot, set_again, stayer_ended, calls);
+    check(ok, "fls.free-callback");
 }
 
 /// The same with threads alone: many of them end while the slot is freed.
@@ -434,13 +650,19 @@ int main(int argc, char **argv) {
         {"wait-compare", compare_faults, FALSE},
         {"wait-ring", no_wake_lost, FALSE},
         {"section-try", try_of_held, FALSE},
+        {"section-flags", section_flags, FALSE},
+        {"srw-free", srw_free, FALSE},
+        {"once", once_statuses, FALSE},
         {"barrier-last", barrier_last, FALSE},
         {"barrier-other", barrier_other, FALSE},
         {"barrier-laps", barrier_laps, FALSE},
         {"slist-freed", list_freed, FALSE},
         {"slist-gone", list_gone, FALSE},
+        {"slist-misaligned", list_misaligned, FALSE},
         {"fls-many", fls_many, FALSE},
         {"fls-once", fls_once, FALSE},
+        {"fls-free-waits", fls_free_waits, FALSE},
+        {"fls-free-callback", fls_free_calls, FALSE},
         {"fls-race", fls_race, FALSE},
     };
     BOOL own = argc == 2 && !strcmp(argv[1], "own");
