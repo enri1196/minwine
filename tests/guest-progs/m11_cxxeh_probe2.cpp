@@ -7,7 +7,7 @@
 // `name=value`. m11_cxxeh_probe2_async.cpp is the same built without the
 // flag of /EHs, m11_wow64_cxxeh_probe2.cpp the same in 32 bits. The cases that
 // may end the process run in a child, `<program> <case>`; 77 means that it came
-// to its end, 78 that terminate() was called.
+// to its end, 78 that terminate() was called, 79 that abort() was.
 //
 //   code.*     a structured exception with this code passes, on its way to an
 //              __except, a function with an object, one with a try block around
@@ -196,8 +196,19 @@ __declspec(noinline) static void dropped() {
 
 // ------------------------------------------------------------ terminate
 
+static void __cdecl on_abort(int) {
+    out("abort() called\n");
+    ExitProcess(79);
+}
+
 static void __cdecl on_terminate() {
     out("terminate() called\n");
+    // EXCEPTION_RECORD: the code, then the parameters, the thrown object second.
+    if (const char *record = (const char *)*__current_exception()) {
+        value("terminate", "current-is-cxx", *(const DWORD *)record == 0xE06D7363u);
+        if (*(const DWORD *)record == 0xE06D7363u)
+            value("terminate", "current-object", **(const int *const *)(record + ABI(0x28, 0x18)));
+    }
     value("terminate", "current", *__current_exception() != 0);
     value("terminate", "uncaught", __uncaught_exceptions());
     ExitProcess(78);
@@ -253,6 +264,17 @@ __declspec(noinline) static void child(char which) {
         which = 'c';
     else
         set_terminate(on_terminate);
+    if (which == 'l') {
+        // STATUS_LONGJUMP, longjmp's. Out of a catch block it ended the process
+        // in the 64-bit run C1.
+        all("code.80000026", 0x80000026u);
+        ExitProcess(77);
+    }
+    void(__cdecl * (__cdecl * signal)(int, void(__cdecl *)(int)))(int) =
+        (void(__cdecl * (__cdecl *)(int, void(__cdecl *)(int)))(int))GetProcAddress(LoadLibraryA("ucrtbase.dll"),
+                                                                                    "signal");
+    // SIGABRT, which abort() raises.
+    signal(22, on_abort);
     mode = which;
     __try {
         if (which == 'd')
@@ -309,8 +331,7 @@ extern "C" void entry() {
     all("thrown", 0);
     all("code.e0001461", RAISED);
     all("code.c0000005", 0xC0000005u);
-    // STATUS_LONGJUMP and STATUS_UNWIND, which longjmp and RtlUnwind unwind with.
-    all("code.80000026", 0x80000026u);
+    // STATUS_UNWIND, which RtlUnwind unwinds with when it is given no record.
     all("code.c0000027", 0xC0000027u);
     // The number of a C++ exception, and nothing of what one says.
     all("code.e06d7363", 0xE06D7363u);
@@ -325,6 +346,7 @@ extern "C" void entry() {
     run_past(dropped);
     value("object.dropped", "current", in_current);
     value("object.dropped", "uncaught", in_uncaught);
+    run("child.longjump", 'l');
     run("child.structured-from-copy", 'c');
     run("child.structured-from-copy-default", 'C');
     run("child.thrown-from-copy", 't');

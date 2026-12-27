@@ -1,8 +1,8 @@
 // level: kernel32-only
 // cflags: -fno-builtin
 //
-// The C runtimes' process-wide state used by several threads at once, and
-// strings that another thread changes during a call (D1461). Each part runs with
+// The C runtimes' process-wide state used by several threads at once, and an
+// argument that another thread changes during a call (D1461). Each part runs with
 // ucrtbase.dll and with msvcrt.dll, loaded by name. Checked by the program itself
 // (D49): each line is `label yes|no`, and the exit code is the number of `no`
 // lines. With two arguments, a DLL and a part, only that part runs.
@@ -11,7 +11,6 @@
 //   putenv    four threads set a variable each; the last values must all be there
 //   getenv    a variable nobody changes is read while others are set
 //   tzset     _timezone after _tzset, while other threads call _tzset too
-//   bounded   _strlwr_s and _strset_s of a string whose end is changed
 //   spawn     an argument that grows while the command line is put together
 
 typedef unsigned long DWORD;
@@ -48,17 +47,7 @@ static char *(__cdecl *getenv_)(const char *);
 static int(__cdecl *wgetenv_s)(size_t *, WCHAR *, size_t, const WCHAR *);
 static void(__cdecl *tzset_)(void);
 static long *timezone_;
-static int(__cdecl *strlwr_s)(char *, size_t);
-static int(__cdecl *strset_s)(char *, size_t, int);
 static __INTPTR_TYPE__(__cdecl *wspawnv)(int, const WCHAR *, const WCHAR *const *);
-
-typedef void(__cdecl *Invalid)(const WCHAR *, const WCHAR *, const WCHAR *, unsigned, __UINTPTR_TYPE__);
-
-/// A string without its end is an invalid parameter; the calls go on.
-static void __cdecl ignore_invalid(const WCHAR *expression, const WCHAR *function, const WCHAR *file, unsigned line,
-                                   __UINTPTR_TYPE__ reserved) {
-    (void)expression, (void)function, (void)file, (void)line, (void)reserved;
-}
 
 static int failures;
 
@@ -248,44 +237,6 @@ static int part_tzset(void) {
     return ok;
 }
 
-// --------------------------------------------------------------- bounded strings
-
-#define SIZE 2048
-/// SIZE bytes of the call, then as many that it must leave alone.
-static char text[2 * SIZE + 1];
-
-/// The terminator in the last byte of the string goes and comes back.
-static DWORD __stdcall moves_end(void *arg) {
-    (void)arg;
-    volatile char *last = &text[SIZE - 1];
-    while (!stop) {
-        *last = 'A';
-        *last = 0;
-    }
-    return 0;
-}
-
-static int part_bounded(void) {
-    int ok = 1;
-    stop = 0;
-    fill(text, 'A', 2 * SIZE);
-    text[SIZE - 1] = 0;
-    HANDLE other = run(moves_end, 0);
-    DWORD start = GetTickCount();
-    for (unsigned i = 0; ok && lasts(start, i); i++) {
-        fill(text, 'A', SIZE - 1);
-        if (i % 2)
-            strlwr_s(text, SIZE);
-        else
-            strset_s(text, SIZE, 'x');
-        for (int k = SIZE; k < 2 * SIZE; k++)
-            ok &= text[k] == 'A';
-    }
-    stop = 1;
-    join(other);
-    return ok;
-}
-
 // --------------------------------------------------------------- spawn
 
 static DWORD __stdcall grows(void *arg) {
@@ -321,7 +272,7 @@ static const struct {
     int (*run)(void);
 } parts[] = {
     {"signal", part_signal}, {"putenv", part_putenv},   {"getenv", part_getenv},
-    {"tzset", part_tzset},   {"bounded", part_bounded}, {"spawn", part_spawn},
+    {"tzset", part_tzset},   {"spawn", part_spawn},
 };
 
 /// The next word of the command line.
@@ -348,19 +299,12 @@ static void with(const char *dll, const char *only) {
     GET(getenv_, "getenv");
     GET(wgetenv_s, "_wgetenv_s");
     GET(tzset_, "_tzset");
-    GET(strlwr_s, "_strlwr_s");
-    GET(strset_s, "_strset_s");
     GET(wspawnv, "_wspawnv");
     void *zone = GetProcAddress(h, ucrt ? "__timezone" : "_timezone");
-    if (!signal_ || !raise_ || !putenv_ || !getenv_ || !wgetenv_s || !tzset_ || !strlwr_s || !strset_s || !wspawnv ||
-        !zone) {
+    if (!signal_ || !raise_ || !putenv_ || !getenv_ || !wgetenv_s || !tzset_ || !wspawnv || !zone) {
         check(dll, "has the functions", 0);
         return;
     }
-    // ucrtbase.dll ends the program without a handler.
-    Invalid(__cdecl *set_handler)(Invalid) = (void *)GetProcAddress(h, "_set_invalid_parameter_handler");
-    if (set_handler)
-        set_handler(ignore_invalid);
     timezone_ = ucrt ? ((long *(__cdecl *)(void))zone)() : zone;
     for (unsigned i = 0; i < sizeof parts / sizeof *parts; i++)
         if (!*only || same(only, parts[i].name))

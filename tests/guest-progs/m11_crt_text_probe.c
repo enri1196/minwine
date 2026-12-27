@@ -4,10 +4,9 @@
 // What ucrtbase.dll and msvcrt.dll do where no documentation settles it
 // (D1461). It only observes. Every line starts with the DLL's name.
 //
-//   handler.*   errno and _doserrno as the invalid-parameter handler finds
-//               them, both 77 before the call, and after the call
 //   module.*    whether _beginthread(ex) keeps the DLL loaded that the thread's
 //               function is in: the thread stays suspended, and the DLL is freed
+//               (suspended), or that ran and ended (ends)
 //   signal.*    what a second thread's signal() gives for a signal whose handler
 //               the first one set, and the first one's afterwards
 //   search.*    whether _searchenv and _wsearchenv know a variable that only
@@ -15,6 +14,7 @@
 //   surrogate.* a lone surrogate in wcsrtombs and wcstombs_s
 //   tz.*        _timezone after a _tzset with the same TZ, when the program has
 //               written another value to it
+//   first.*     the environment's tables before and after the first question
 //   strings.*   _strlwr_s and _strset_s of a string without an end
 //   tempnam     whether _tempnam takes the process's TMP or the runtime's
 
@@ -32,9 +32,11 @@ __declspec(dllimport) int __stdcall FreeLibrary(HANDLE);
 __declspec(dllimport) HANDLE __stdcall GetModuleHandleA(const char *);
 __declspec(dllimport) void *__stdcall GetProcAddress(HANDLE, const char *);
 __declspec(dllimport) DWORD __stdcall WaitForSingleObject(HANDLE, DWORD);
-__declspec(dllimport) __declspec(noreturn) void __stdcall ExitThread(DWORD);
-__declspec(dllimport) HANDLE __stdcall AddVectoredExceptionHandler(DWORD, long(__stdcall *)(void *));
-__declspec(dllimport) DWORD __stdcall RemoveVectoredExceptionHandler(HANDLE);
+__declspec(dllimport) void __stdcall Sleep(DWORD);
+__declspec(dllimport) int __stdcall SetEnvironmentVariableW(const WCHAR *, const WCHAR *);
+__declspec(dllimport) DWORD __stdcall GetModuleFileNameA(HANDLE, char *, DWORD);
+__declspec(dllimport) int __stdcall CreateProcessA(const char *, char *, void *, void *, int, DWORD, void *,
+                                                   const char *, void *, void *);
 __declspec(dllimport) DWORD __stdcall GetSystemDirectoryA(char *, unsigned);
 __declspec(dllimport) int __stdcall SetEnvironmentVariableA(const char *, const char *);
 __declspec(dllimport) DWORD __stdcall GetEnvironmentVariableA(const char *, char *, DWORD);
@@ -80,124 +82,7 @@ static void value(const char *name, long long v) {
 
 static void *get(const char *name) { return GetProcAddress(module, name); }
 
-// --------------------------------------------------------------- the handler
-
-typedef void(__cdecl *Invalid)(const WCHAR *, const WCHAR *, const WCHAR *, unsigned, __UINTPTR_TYPE__);
-
 static int *(__cdecl *errno_)(void);
-static DWORD *(__cdecl *doserrno_)(void);
-static int calls, errno_inside, doserrno_inside;
-
-static void __cdecl invalid(const WCHAR *a, const WCHAR *b, const WCHAR *c, unsigned d, __UINTPTR_TYPE__ e) {
-    (void)a, (void)b, (void)c, (void)d, (void)e;
-    calls++;
-    errno_inside = *errno_();
-    doserrno_inside = (int)*doserrno_();
-}
-
-static void before(void) {
-    calls = 0;
-    errno_inside = doserrno_inside = -1;
-    *errno_() = 77;
-    *doserrno_() = 77;
-}
-
-static void after(const char *name, long long result) {
-    int e = *errno_(), d = (int)*doserrno_();
-    line("handler.");
-    out(name);
-    out("=");
-    number(result);
-    out(" calls ");
-    number(calls);
-    out(" inside ");
-    number(errno_inside);
-    out(" ");
-    number(doserrno_inside);
-    out(" after ");
-    number(e);
-    out(" ");
-    number(d);
-    out("\n");
-}
-
-#define TRY(name, type, ...)                                                                                           \
-    if (at++ == step) {                                                                                                \
-        type = get(name);                                                                                              \
-        if (!f) {                                                                                                      \
-            line(name);                                                                                                \
-            out(" is not exported\n");                                                                                 \
-        } else {                                                                                                       \
-            before();                                                                                                  \
-            long long r = (long long)f(__VA_ARGS__);                                                                   \
-            after(name, r);                                                                                            \
-        }                                                                                                              \
-    }
-
-/// A call with a bad argument may fault: each has a thread, which a fault ends.
-static long __stdcall fault(void *pointers) {
-    line("handler.fault 0x");
-    DWORD code = **(DWORD **)pointers;
-    char digits[9];
-    for (int i = 0; i < 8; i++)
-        digits[i] = "0123456789ABCDEF"[(code >> (28 - 4 * i)) & 15];
-    digits[8] = 0;
-    out(digits);
-    out("\n");
-    ExitThread(0);
-}
-
-static int calls_made;
-
-static DWORD __stdcall handlers(void *arg) {
-    int step = (int)(intptr_t)arg, at = 0;
-    static const WCHAR wide[] = {'a', 'b', 'c', 0};
-    char small[2];
-    WCHAR wsmall[2];
-    size_t n = 0;
-    TRY("strcpy_s", int(__cdecl * f)(char *, size_t, const char *), 0, 2, "abc");
-    TRY("strcpy_s", int(__cdecl * f)(char *, size_t, const char *), small, 2, "abc");
-    TRY("strcat_s", int(__cdecl * f)(char *, size_t, const char *), small, 2, 0);
-    TRY("wcscpy_s", int(__cdecl * f)(WCHAR *, size_t, const WCHAR *), wsmall, 2, wide);
-    TRY("memcpy_s", int(__cdecl * f)(void *, size_t, const void *, size_t), small, 2, "abc", 3);
-    TRY("_itoa_s", int(__cdecl * f)(int, char *, size_t, int), 12345, small, 2, 10);
-    TRY("_itoa_s", int(__cdecl * f)(int, char *, size_t, int), 1, small, 2, 99);
-    TRY("_strlwr_s", int(__cdecl * f)(char *, size_t), 0, 2);
-    TRY("strtol", long(__cdecl * f)(const char *, char **, int), "1", 0, 99);
-    TRY("atoi", int(__cdecl * f)(const char *), 0);
-    TRY("signal", intptr_t(__cdecl * f)(int, void *), 99, 0);
-    TRY("raise", int(__cdecl * f)(int), 99);
-    TRY("_putenv_s", int(__cdecl * f)(const char *, const char *), 0, "x");
-    TRY("_putenv", int(__cdecl * f)(const char *), 0);
-    TRY("getenv", intptr_t(__cdecl * f)(const char *), 0);
-    TRY("getenv_s", int(__cdecl * f)(size_t *, char *, size_t, const char *), &n, 0, 2, "PATH");
-    TRY("_wfullpath", intptr_t(__cdecl * f)(WCHAR *, const WCHAR *, size_t), wsmall, wide, 2);
-    TRY("_searchenv", int(__cdecl * f)(const char *, const char *, char *), "x", "PATH", 0);
-    TRY("_wfindfirst64", intptr_t(__cdecl * f)(const WCHAR *, void *), 0, 0);
-    TRY("_wsplitpath_s", int(__cdecl * f)(const WCHAR *, void *, size_t, void *, size_t, void *, size_t, void *, size_t), 0,
-        0, 0, 0, 0, 0, 0, 0, 0);
-    TRY("mbstowcs_s", int(__cdecl * f)(size_t *, WCHAR *, size_t, const char *, size_t), &n, wsmall, 2, "abc", 3);
-    TRY("_beginthreadex", intptr_t(__cdecl * f)(void *, unsigned, void *, void *, unsigned, void *), 0, 0, 0, 0, 0, 0);
-    TRY("_beginthread", intptr_t(__cdecl * f)(void *, unsigned, void *), 0, 0, 0);
-    TRY("_spawnv", intptr_t(__cdecl * f)(int, const char *, void *), 0, 0, 0);
-    TRY("_popen", intptr_t(__cdecl * f)(const char *, const char *), 0, "r");
-    TRY("_mktime64", long long(__cdecl * f)(void *), 0);
-    TRY("_get_osfhandle", intptr_t(__cdecl * f)(int), 99);
-    TRY("_close", int(__cdecl * f)(int), 99);
-    TRY("fopen", intptr_t(__cdecl * f)(const char *, const char *), 0, "r");
-    calls_made = at;
-    return 0;
-}
-
-static void all_handlers(void) {
-    calls_made = 1;
-    HANDLE filter = AddVectoredExceptionHandler(1, fault);
-    for (int i = 0; i < calls_made || i < 29; i++) {
-        HANDLE t = CreateThread(0, 0, handlers, (void *)(intptr_t)i, 0, 0);
-        WaitForSingleObject(t, 0xFFFFFFFF);
-    }
-    RemoveVectoredExceptionHandler(filter);
-}
 
 // --------------------------------------------------------------- the thread's module
 
@@ -218,6 +103,31 @@ static void thread_module(const char *label, int ex) {
     if (GetModuleHandleA(other))
         FreeLibrary(h);
     value("  loaded after two", GetModuleHandleA(other) != 0);
+}
+
+/// The same with a function that a thread can run, of one argument, which it
+/// refuses.
+static void thread_ends(int ex) {
+    static const char other[] = "avrt.dll";
+    HANDLE h = LoadLibraryA(other);
+    void *function = GetProcAddress(h, "AvRevertMmThreadCharacteristics");
+    HANDLE thread = 0;
+    line(ex ? "module.ends _beginthreadex" : "module.ends _beginthread");
+    out("\n");
+    if (ex) {
+        intptr_t(__cdecl * begin)(void *, unsigned, void *, void *, unsigned, void *) = get("_beginthreadex");
+        thread = (HANDLE)begin(0, 0, function, 0, 0, 0);
+        WaitForSingleObject(thread, 0xFFFFFFFF);
+    } else {
+        // It closes its handle itself.
+        intptr_t(__cdecl * begin)(void *, unsigned, void *) = get("_beginthread");
+        thread = (HANDLE)begin(function, 0, 0);
+        Sleep(1000);
+    }
+    value("  thread made", thread && thread != (HANDLE)-1);
+    value("  loaded after it", GetModuleHandleA(other) != 0);
+    FreeLibrary(h);
+    value("  loaded after one FreeLibrary", GetModuleHandleA(other) != 0);
 }
 
 // --------------------------------------------------------------- signal
@@ -413,6 +323,18 @@ static void strings(void) {
         value("strings.set second", other[1]);
         value("strings.set fourth", other[3]);
     }
+    int(__cdecl * wcsset_s)(WCHAR *, size_t, WCHAR) = get("_wcsset_s");
+    int(__cdecl * wcsnset_s)(WCHAR *, size_t, WCHAR, size_t) = get("_wcsnset_s");
+    if (wcsset_s && wcsnset_s) {
+        WCHAR other[] = {'A', 'B', 'C', 'D', 0}, more[] = {'A', 'B', 'C', 'D', 0}, ends[] = {'A', 'B', 'C', 0};
+        value("strings.wset", wcsset_s(other, 3, 'x'));
+        value("strings.wset first", other[0]);
+        value("strings.wset third", other[2]);
+        value("strings.wnset", wcsnset_s(more, 3, 'x', 1));
+        value("strings.wnset second", more[1]);
+        value("strings.wnset 0", wcsnset_s(ends, 0, 'x', 1));
+        value("strings.wnset 0 first", ends[0]);
+    }
     if (strnset_s) {
         char other[] = "ABCDEF";
         value("strings.nset", strnset_s(other, 3, 'x', 2));
@@ -421,18 +343,46 @@ static void strings(void) {
     }
 }
 
+static void __cdecl ignore(void) {}
+
+/// The tables before anything asked for one, and what a program gets of a
+/// variable that the code page has no letters for: PROBEFAR is U+4E00 and
+/// PROBEACUTE U+00E9, in the environment the process began with.
+static void first_environment(void) {
+    static const WCHAR far[] = {'P', 'R', 'O', 'B', 'E', 'F', 'A', 'R', 0};
+    int ucrt = dll[0] == 'u';
+    void *narrow = get(ucrt ? "__p__environ" : "_environ"), *wide = get(ucrt ? "__p__wenviron" : "_wenviron");
+    void **n = ucrt ? ((void **(__cdecl *)(void))narrow)() : narrow;
+    void **w = ucrt ? ((void **(__cdecl *)(void))wide)() : wide;
+    value("first _environ", *n != 0);
+    value("first _wenviron", *w != 0);
+    char *(__cdecl * getenv_)(const char *) = get("getenv");
+    WCHAR *(__cdecl * wgetenv_)(const WCHAR *) = get("_wgetenv");
+    value("first getenv", getenv_("PATH") != 0);
+    value("first _environ after getenv", *n != 0);
+    const WCHAR *v = wgetenv_(far);
+    value("first _wgetenv", v ? v[0] : -1);
+    value("first _wenviron after _wgetenv", *w != 0);
+    const char *c = getenv_("PROBEFAR"), *acute = getenv_("PROBEACUTE");
+    value("first getenv of U+4E00", c ? (unsigned char)c[0] : -1);
+    value("first getenv of U+00E9", acute ? (unsigned char)acute[0] : -1);
+}
+
 static void with(const char *name) {
     dll = name;
     module = LoadLibraryA(name);
     errno_ = get("_errno");
-    doserrno_ = get("__doserrno");
-    Invalid(__cdecl * set_handler)(Invalid) = get("_set_invalid_parameter_handler");
-    value("has a handler", set_handler != 0);
+    void(__cdecl * set_handler)(void *) = get("_set_invalid_parameter_handler");
     if (set_handler)
-        set_handler(invalid);
-    all_handlers();
+        set_handler(ignore);
+    first_environment();
     thread_module("module.CreateThread", 0);
     thread_module("module._beginthreadex", 1);
+    thread_ends(1);
+    // _beginthread's function leaves its argument to its caller, another
+    // convention on x86.
+    if (sizeof(void *) == 8)
+        thread_ends(0);
     threads_signals();
     surrogates();
     zones(name[0] == 'u');
@@ -440,7 +390,33 @@ static void with(const char *name) {
     searches();
 }
 
+/// Again in a process that has the variables from its beginning.
+static int child(void) {
+    static const WCHAR far[] = {'P', 'R', 'O', 'B', 'E', 'F', 'A', 'R', 0}, one[] = {0x4E00, 0};
+    static const WCHAR acute[] = {'P', 'R', 'O', 'B', 'E', 'A', 'C', 'U', 'T', 'E', 0}, e[] = {0xE9, 0};
+    static char exe[1024];
+    // STARTUPINFOA and PROCESS_INFORMATION.
+    static unsigned long long startup[16];
+    struct {
+        HANDLE process, thread;
+        DWORD ids[2];
+    } info;
+    char it[8];
+    if (GetEnvironmentVariableA("PROBEFAR", it, sizeof it))
+        return 1;
+    SetEnvironmentVariableW(far, one);
+    SetEnvironmentVariableW(acute, e);
+    GetModuleFileNameA(0, exe, sizeof exe);
+    *(volatile DWORD *)startup = sizeof(void *) == 8 ? 104 : 68;
+    if (!CreateProcessA(exe, 0, 0, 0, 0, 0, 0, 0, startup, &info))
+        return 1;
+    WaitForSingleObject(info.process, 0xFFFFFFFF);
+    return 0;
+}
+
 void entry(void) {
+    if (!child())
+        ExitProcess(0);
     with("ucrtbase.dll");
     with("msvcrt.dll");
     out("done\n");
