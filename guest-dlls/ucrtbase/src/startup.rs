@@ -61,6 +61,12 @@ pub extern "C" fn _set_app_type(kind: i32) {
     APP_TYPE.store(kind, Ordering::Relaxed);
 }
 
+/// Whether the program told `_set_app_type` that it is a console program.
+pub fn is_console_program() -> bool {
+    const CONSOLE: i32 = 1;
+    APP_TYPE.load(Ordering::Relaxed) == CONSOLE
+}
+
 /// `_crt_app_type _query_app_type(void)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _query_app_type() -> i32 {
@@ -652,8 +658,7 @@ pub extern "C" fn _crt_at_quick_exit(f: FnPtr<Initializer>) -> i32 {
 /// `_tls_callback_type`: an image's TLS callback.
 pub type TlsCallback = extern "system" fn(HModule, u32, GuestPtr<c_void>);
 
-/// The executable's TLS callback, which destroys the thread's objects; NULL
-/// once it ran.
+/// The executable's TLS callback, which destroys the thread's objects.
 static TLS_EXIT_CALLBACK: Atomic<FnPtr<TlsCallback>> = Atomic::zero();
 
 /// `void _register_thread_local_exe_atexit_callback(_tls_callback_type cb)`:
@@ -663,9 +668,9 @@ pub extern "C" fn _register_thread_local_exe_atexit_callback(callback: FnPtr<Tls
     TLS_EXIT_CALLBACK.store(callback);
 }
 
-/// Call the executable's TLS callback, once.
+/// Call the executable's TLS callback, which each `_cexit` does again (native run C12).
 pub fn run_tls_callback() {
-    if let Some(callback) = TLS_EXIT_CALLBACK.swap(FnPtr::null()).get() {
+    if let Some(callback) = TLS_EXIT_CALLBACK.load().get() {
         callback.call((HModule::NULL, crate::DLL_PROCESS_DETACH, GuestPtr::null()));
     }
 }

@@ -397,8 +397,8 @@ fn next_tmpnam<S: Crt>(out: &mut [u16; 300], wide: bool) -> Option<usize> {
 
 /// `tmpnam_s` and `_wtmpnam_s` (D893, Learn "tmpnam_s, _wtmpnam_s") in CRT
 /// state `st`: a NULL `str` is an invalid parameter (`EINVAL`); a buffer
-/// too small for the name is `ERANGE`, the buffer unchanged and no handler
-/// (Learn's table names no handler for it; inferred). The narrow name is
+/// too small for the name is `ERANGE` with an empty string and no handler
+/// (native run C12). The narrow name is
 /// in the file code page of `st`'s locale. The twins share the plain
 /// functions' counters (D897).
 pub fn tmpnam_s_at<S: Crt, U: NameUnit>(st: S, str: GuestPtr<U>, size: usize) -> i32 {
@@ -417,6 +417,9 @@ pub fn tmpnam_s_at<S: Crt, U: NameUnit>(st: S, str: GuestPtr<U>, size: usize) ->
     // for a buffer that is too small).
     st.doserrno().write(ERROR_FILE_NOT_FOUND);
     if need == 0 || need > size || !U::store(cp, str, need, start_of(&name)) {
+        if size > 0 {
+            str.write(U::NUL);
+        }
         errno::set_in(st, ERANGE);
         return ERANGE;
     }

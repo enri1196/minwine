@@ -30,6 +30,9 @@ const EDEADLOCK: i32 = 36;
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_BROKEN_PIPE: u32 = 109;
 
+/// `GetFileType` of what is no file.
+const FILE_TYPE_UNKNOWN: u32 = 0;
+
 // ------------------------------------------------------------- descriptors
 
 /// The flags of a descriptor: its `_osfile` byte.
@@ -169,11 +172,46 @@ pub trait Files: Crt {
     fn possible(self, fd: i32) -> bool;
     /// `_fmode`: `_O_TEXT` or `_O_BINARY`.
     fn fmode(self) -> i32;
+    /// Whether the program said that it is a console program (`_set_app_type`).
+    fn is_console_program(self) -> bool;
 }
 
 /// `_NO_CONSOLE_FILENO`: the descriptor of a standard stream that has no file, which is
 /// refused without the handler (native run C11).
 pub const NO_CONSOLE: i32 = -2;
+/// What the descriptors 0 to 2 of a process without standard handles have for a handle:
+/// they are taken, and every use fails (native run C12).
+pub const NO_FILE: FileHandle = FileHandle::from_wide(-2i64 as u64);
+
+/// The descriptors 0 to 2 and their standard handles.
+const STANDARD: [(i32, i32); 3] = [(0, -10), (1, -11), (2, -12)];
+
+/// At the start of the process: 0 to 2 are open, those that the process's creator did
+/// not give over the standard handles, or over [`NO_FILE`] where there is none.
+pub fn open_standard(st: impl Files) {
+    for (fd, which) in STANDARD {
+        if st.peek(fd).is_some() {
+            continue;
+        }
+        let file = FileHandle::of(GetStdHandle(which));
+        let (file, kind) = if file.is_null() || file.is_invalid() || GetFileType(file) == FILE_TYPE_UNKNOWN {
+            (NO_FILE, Flags::DEVICE)
+        } else {
+            (file, Flags::of_kind(file))
+        };
+        st.install(fd, file, Flags::TEXT.with(kind));
+    }
+}
+
+/// `file` is now the descriptor `fd`'s: a console program's standard handle, too, when
+/// that is one of 0 to 2 (native run C12).
+fn tell_process(st: impl Files, fd: i32, file: Handle) {
+    if let Some((_, which)) = STANDARD.iter().find(|(standard, _)| *standard == fd)
+        && st.is_console_program()
+    {
+        SetStdHandle(*which, file);
+    }
+}
 
 /// How a function tells that it refuses a descriptor or an argument: what the
 /// invalid-parameter handler finds, and whether `_doserrno` becomes 0 with `errno`
@@ -219,6 +257,12 @@ fn failed(st: impl Crt, e: i32) {
     st.doserrno().write(0);
 }
 
+/// A stream's descriptor is not open: `EBADF`, but no invalid parameter, as for a standard
+/// stream without a file.
+pub(crate) fn refuse_quietly(st: impl Crt) {
+    failed(st, EBADF);
+}
+
 /// Hold `fd`, or refuse it.
 pub(crate) fn hold<S: Files>(st: S, fd: i32, refusal: Refusal) -> Option<S::Open> {
     let open = st.hold(fd);
@@ -248,8 +292,9 @@ pub fn allocate(st: impl Files, file: OwnedFile, flags: Flags) -> Option<i32> {
 /// [`allocate`] for a handle that stays the caller's without a descriptor.
 fn descriptor_for(st: impl Files, file: FileHandle, flags: Flags) -> Option<i32> {
     let fd = st.allocate(file, flags);
-    if fd.is_none() {
-        failed(st, EMFILE);
+    match fd {
+        Some(fd) => tell_process(st, fd, file.into()),
+        None => failed(st, EMFILE),
     }
     fd
 }
@@ -286,7 +331,7 @@ pub fn dup_in(st: impl Files, fd: i32) -> i32 {
 }
 
 /// `_dup2`: `to` becomes a second descriptor for `from`'s file, and the file it had
-/// is closed; 0 or -1. The standard handles are not changed for 0 to 2 (partial).
+/// is closed; 0 or -1.
 pub fn dup2_in(st: impl Files, from: i32, to: i32) -> i32 {
     let Some(open) = hold(st, from, Refusal::After) else { return -1 };
     if !st.possible(to) {
@@ -306,6 +351,7 @@ pub fn dup2_in(st: impl Files, from: i32, to: i32) -> i32 {
         if let Some(open) = st.hold(to) {
             let shared = shares(st, to, open.handle());
             let old = open.exchange(file, flags);
+            tell_process(st, to, file.into());
             drop(open);
             if !shared {
                 CloseHandle(old.into());
@@ -313,6 +359,7 @@ pub fn dup2_in(st: impl Files, from: i32, to: i32) -> i32 {
             return 0;
         }
         if st.install(to, file, flags) {
+            tell_process(st, to, file.into());
             return 0;
         }
     }
@@ -333,6 +380,7 @@ fn shares(st: impl Files, fd: i32, file: FileHandle) -> bool {
 pub fn close_in(st: impl Files, fd: i32) -> i32 {
     let Some(open) = hold(st, fd, Refusal::After) else { return -1 };
     let shared = shares(st, fd, open.handle());
+    tell_process(st, fd, Handle::NULL);
     let file = OwnedFile(open.vacate());
     if shared {
         file.into_raw();
@@ -356,7 +404,6 @@ pub fn get_osfhandle_in(st: impl Files, fd: i32) -> FileHandle {
 /// `_O_APPEND`, `_O_NOINHERIT`, `_O_TEXT` and `_O_BINARY` count. What is no handle of a
 /// file has no descriptor (native run C11).
 pub fn open_osfhandle_in(st: impl Files, file: FileHandle, oflags: i32) -> i32 {
-    const FILE_TYPE_UNKNOWN: u32 = 0;
     if GetFileType(file) == FILE_TYPE_UNKNOWN {
         st.os_error(GetLastError());
         return -1;
@@ -698,6 +745,26 @@ pub fn lseek_in(st: impl Files, fd: i32, offset: i32, origin: i32) -> i32 {
 /// `_tell`
 pub fn tell_in(st: impl Files, fd: i32) -> i32 {
     long(st, telli64_in(st, fd))
+}
+
+/// A Ctrl+Z that ends the text file `file`, just opened for reading and writing, goes, so
+/// that what is written next is read again (Learn, "fopen"); `None` with the error in `st`
+/// when it cannot. An empty file leaves the error of the look at its last byte (native run
+/// C12).
+pub(crate) fn cut_end_mark(st: impl Crt, file: FileHandle) -> Option<()> {
+    const ERROR_NEGATIVE_SEEK: u32 = 131;
+    let Some(last) = seek(st, file, -1, FILE_END) else {
+        return (st.doserrno().read() == ERROR_NEGATIVE_SEEK).then_some(());
+    };
+    let mut byte = 0u8;
+    if read_some(st, file, GuestPtr::of(&mut byte), 1)? == 1 && byte == CTRL_Z {
+        seek(st, file, last, FILE_BEGIN)?;
+        if SetEndOfFile(file) == 0 {
+            st.os_error(GetLastError());
+            return None;
+        }
+    }
+    seek(st, file, 0, FILE_BEGIN).map(|_| ())
 }
 
 /// `_filelengthi64` (Learn "_filelength, _filelengthi64"): where the file ends, or

@@ -87,7 +87,7 @@ fn inheritable(h: Handle, options: u32) -> Option<OwnedFile> {
 /// process's standard handle; and the duplicate to close, unless there is none.
 fn standard(st: impl Files, i: usize) -> (Handle, Option<OwnedFile>) {
     const STD_INPUT_HANDLE: i32 = -10;
-    let open = st.peek(i as i32).map(|(file, _)| Handle::from(file));
+    let open = st.peek(i as i32).filter(|(file, _)| *file != lowio::NO_FILE).map(|(file, _)| Handle::from(file));
     let h = open.unwrap_or_else(|| GetStdHandle(STD_INPUT_HANDLE - i as i32));
     if h.is_null() || FileHandle::of(h).is_invalid() {
         return (h, None);

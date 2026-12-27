@@ -3,7 +3,8 @@
 //!
 //! At process attach the descriptors the creator passed in
 //! `STARTUPINFO.lpReserved2` are installed (D674 item 7, D675 item 8), and
-//! descriptors 0 to 2 that are still closed come from the standard handles.
+//! descriptors 0 to 2 that are still closed come from the standard handles
+//! ([`open_standard`]).
 //! Both CRT states share the table; each `_o_` twin reports its errors in the OS
 //! state (D154, D887; r3 of `m9_crtproc_probe`).
 //!
@@ -23,7 +24,7 @@ use guest_common::sync::CriticalSectionStorage;
 use nt_types::abi::StartupInfoW;
 
 use crate::errno::State;
-use crate::imports::{GetFileType, GetStartupInfoW, GetStdHandle, ProcessHeap, RtlInitializeCriticalSection};
+use crate::imports::{GetFileType, GetStartupInfoW, ProcessHeap, RtlInitializeCriticalSection};
 
 /// Most descriptors a process can have (`_NHANDLE_`).
 const MAX_FDS: usize = 8192;
@@ -187,18 +188,17 @@ impl Files for State {
     fn fmode(self) -> i32 {
         crate::startup::fmode_in(self)
     }
+
+    fn is_console_program(self) -> bool {
+        crate::startup::is_console_program()
+    }
 }
 
 /// Called from `DLL_PROCESS_ATTACH`.
 pub fn init() {
     RtlInitializeCriticalSection(TABLE.ptr());
     inherit();
-    for (fd, which) in [(0, -10), (1, -11), (2, -12)] {
-        let file = FileHandle::of(GetStdHandle(which));
-        if !file.is_null() && !file.is_invalid() {
-            State::App.install(fd, file, Flags::TEXT.with(Flags::of_kind(file)));
-        }
-    }
+    open_standard(State::App);
 }
 
 /// Install the descriptors the creator passed (D674 item 7): the table in

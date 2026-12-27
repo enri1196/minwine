@@ -567,13 +567,12 @@ pub extern "C" fn _fpclassf(x: f32) -> i32 {
 }
 
 /// `remquo`: the remainder of `x` over `y`, the quotient's low bits at
-/// `quotient`. NULL is an invalid parameter.
+/// `quotient`, unless that is NULL (native run C12).
 fn remquo_in<T: Float>(st: State, x: T, y: T, quotient: GuestPtr<i32>, name: &[u8]) -> T {
-    if quotient.is_null() {
-        return invalid::fail_in(st, T::of(0));
-    }
     let args = [x.bits(), y.bits(), 0];
-    quotient.write(guest_common::math::evaluate(T::FORMAT, Function::Remquo, args, 0).integer as i32);
+    if !quotient.is_null() {
+        quotient.write(guest_common::math::evaluate(T::FORMAT, Function::Remquo, args, 0).integer as i32);
+    }
     // The error and its report go with the remainder.
     T::of(run_in(T::FORMAT, Function::Remquo, args, 0, name, st))
 }

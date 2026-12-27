@@ -33,7 +33,6 @@ const ERROR_FILE_NOT_FOUND: u32 = 2;
 const ERROR_PATH_NOT_FOUND: u32 = 3;
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_DIR_NOT_EMPTY: u32 = 145;
-const ERROR_DIRECTORY: u32 = 267;
 
 const ENOTEMPTY: i32 = 41;
 
@@ -85,6 +84,9 @@ pub(crate) fn open_wide(st: impl Files, name: GuestPtr<u16>, oflags: i32, shflag
         return None;
     };
     let flags = Flags::of_open(file.handle(), oflags, st.fmode());
+    if oflags & oflag::RDWR != 0 && flags.any(Flags::TEXT) && !flags.any(Flags::DEVICE.with(Flags::PIPE)) {
+        lowio::cut_end_mark(st, file.handle())?;
+    }
     lowio::allocate(st, file, flags)
 }
 
@@ -213,9 +215,13 @@ fn status(st: impl Crt, name: GuestPtr<u16>) -> Option<Stat64> {
 
 /// `_stat64`, `_wstat64` and the forms with older structures: 0 or -1. A name or a
 /// buffer that is NULL is an invalid parameter with `_doserrno` 0 (native run C2).
-pub fn stat_in<U: NameUnit, T: Status>(st: impl Crt, name: GuestPtr<U>, buffer: GuestPtr<T>) -> i32 {
+/// ucrtbase leaves zeros at `buffer` when it fails, msvcrt what was there (native run C12).
+pub fn stat_in<S: Crt, U: NameUnit, T: Status>(st: S, name: GuestPtr<U>, buffer: GuestPtr<T>) -> i32 {
     if name.is_null() || buffer.is_null() {
         return Refusal::Before.with(st, EINVAL, -1);
+    }
+    if !S::LEGACY_TEXT {
+        buffer.write(T::default());
     }
     let status = U::with_wide(st, name, |name| status(st, name)).flatten();
     status.map_or(-1, |s| T::store(st, &s, buffer))
@@ -308,6 +314,10 @@ pub fn unlink_in<U: NameUnit>(st: impl Crt, name: GuestPtr<U>) -> i32 {
 /// replaces one that is there.
 pub fn rename_in<U: NameUnit>(st: impl Crt, old: GuestPtr<U>, new: GuestPtr<U>) -> i32 {
     const MOVEFILE_COPY_ALLOWED: u32 = 2;
+    if !old.is_null() && !new.is_null() {
+        // A name that cannot be read faults before the other has a copy.
+        U::length(new);
+    }
     with_name(st, old, |old| with_name(st, new, |new| os(st, MoveFileExW(old, new, MOVEFILE_COPY_ALLOWED))))
 }
 
@@ -316,8 +326,8 @@ pub fn mkdir_in<U: NameUnit>(st: impl Crt, name: GuestPtr<U>) -> i32 {
     with_name(st, name, |name| os(st, CreateDirectoryW(name, GuestPtr::null())))
 }
 
-/// `_rmdir` and `_wrmdir`: in ucrtbase a directory that is not empty is `ENOTEMPTY`,
-/// as is a name that is no directory (Learn "_rmdir, _wrmdir").
+/// `_rmdir` and `_wrmdir`: in ucrtbase a directory that is not empty is `ENOTEMPTY`. A
+/// name that is no directory is `EINVAL` (native run C12, where Learn has `ENOTEMPTY`).
 pub fn rmdir_in<S: Crt, U: NameUnit>(st: S, name: GuestPtr<U>) -> i32 {
     with_name(st, name, |name| {
         if RemoveDirectoryW(name) != 0 {
@@ -325,7 +335,7 @@ pub fn rmdir_in<S: Crt, U: NameUnit>(st: S, name: GuestPtr<U>) -> i32 {
         }
         let e = GetLastError();
         st.os_error(e);
-        if !S::LEGACY_TEXT && matches!(e, ERROR_DIR_NOT_EMPTY | ERROR_DIRECTORY) {
+        if !S::LEGACY_TEXT && e == ERROR_DIR_NOT_EMPTY {
             errno::set_in(st, ENOTEMPTY);
         }
         -1

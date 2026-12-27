@@ -197,6 +197,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     ) -> u32;
     fn GetLogicalDrives() -> u32;
     fn GetStdHandle(which: i32) -> guest_common::handle::Handle;
+    fn SetStdHandle(which: i32, h: (guest_common::handle::Handle)) -> u32;
     fn GetStartupInfoW(info: (guest_common::ptr::GuestPtr<nt_types::abi::StartupInfoW>)) -> ();
     fn Sleep(ms: u32) -> ();
     fn GetConsoleCP() -> u32;

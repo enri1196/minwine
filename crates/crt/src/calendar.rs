@@ -99,7 +99,7 @@ pub fn breakdown(t: i64) -> Tm {
     }
 }
 
-/// `_gmtime64`: `None` outside 1970 to the end of 3000.
+/// The fields of a UTC time from 1970 to [`MAX_TIME64`], or `None`.
 pub fn gmtime(t: i64) -> Option<Tm> {
     (0..=MAX_TIME64).contains(&t).then(|| breakdown(t))
 }
@@ -215,7 +215,7 @@ pub fn zone_from_tzi(tzi: &TimeZoneInformation) -> Zone {
     }
 }
 
-/// `_localtime64`: `None` outside 1970 to the end of 3000 (UTC).
+/// `_localtime64`: `None` outside 1970 to [`MAX_TIME64`].
 pub fn localtime(t: i64, zone: &Zone) -> Option<Tm> {
     if !(0..=MAX_TIME64).contains(&t) {
         return None;
@@ -240,7 +240,7 @@ fn fields_seconds(tm: &Tm) -> i64 {
 }
 
 /// `_mktime64`: the time the local fields name and the normalized fields,
-/// or `None` outside 1970 to the end of 3000. A positive `isdst` means the
+/// or `None` outside 1970 to [`MAX_TIME64`]. A positive `isdst` means the
 /// fields are daylight time, zero standard time, and a negative one asks
 /// the zone.
 pub fn mktime(tm: &Tm, zone: &Zone) -> Option<(i64, Tm)> {
@@ -830,7 +830,7 @@ mod tests {
         let t = gmtime(2_147_483_648).unwrap(); // 2038-01-19 03:14:08
         assert_eq!((t.year, t.mon, t.mday, t.hour, t.min, t.sec), (138, 0, 19, 3, 14, 8));
         let t = gmtime(MAX_TIME64).unwrap();
-        assert_eq!((t.year, t.mon, t.mday, t.hour, t.min, t.sec, t.yday), (1100, 11, 31, 23, 59, 59, 364));
+        assert_eq!((t.year, t.mon, t.mday, t.hour, t.min, t.sec, t.yday), (1101, 0, 19, 7, 59, 59, 18));
         assert_eq!(gmtime(-1), None);
         assert_eq!(gmtime(MAX_TIME64 + 1), None);
         assert_eq!(gmtime(0).unwrap().wday, 4);

@@ -11,8 +11,8 @@
 
 pub use crt_text::imports::{
     GetCommandLineA, GetCommandLineW, GetFileAttributesW, GetFileType, GetLastError, GetLocalTime, GetLogicalDrives,
-    GetProcessHeap, GetStartupInfoW, GetStdHandle, HeapBlock, MultiByteToWideChar, ProcessHeap,
-    RtlInitializeCriticalSection, RtlLeaveCriticalSection, RtlSizeHeap, SetLastError,
+    GetProcessHeap, GetStartupInfoW, HeapBlock, MultiByteToWideChar, ProcessHeap, RtlInitializeCriticalSection,
+    RtlLeaveCriticalSection, RtlSizeHeap, SetLastError,
 };
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;

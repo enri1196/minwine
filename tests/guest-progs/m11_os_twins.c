@@ -65,7 +65,9 @@
 // eight locale-time names in the calling state's LC_TIME locale (en-US
 // against "C"); __std_type_info_name's alias; mbrtoc16 and mbrtoc32 sharing
 // the plain function's internal state, errors in the OS errno; _mbbtombc,
-// _mbctombb and _ismbcspace under each state's page. Every plain
+// _mbctombb and _ismbcspace under each state's page. Errors that no run
+// backed were asked of Windows in runs C11 and C12 (docs/m11-evidence/typed/),
+// by m11_os_twins_native, and are as those have them (D1463). Every plain
 // function and twin is found by name in ucrtbase, so a missing export is a
 // FAIL line, not a load failure.
 //
@@ -179,7 +181,7 @@ static unsigned long dos_of(GetDos get) {
 
 // After a failing twin: the OS errno is want (dos, if nonzero, the OS
 // _doserrno), the OS handler ran when handler, the application's copies
-// are untouched.
+// are untouched. OS_ERRNO and OS_DOS say that a call leaves the error alone.
 static void os_failed(const char *name, int want, int handler, unsigned long dos) {
     int before = failures;
     check("os.errno", name, *os_errno() == want);
@@ -693,7 +695,7 @@ static void sorts_paths_time_heap(void) {
     SAME("ok", _mkgmtime64, P(Mkgmtime, _mkgmtime64)(&ptm), O(Mkgmtime, _mkgmtime64)(&otm));
     OS_ERR(_mkgmtime64, EINVAL, 1, 0, O(Mkgmtime, _mkgmtime64)(NULL));
     SAME("ok", _difftime64, P(Difftime, _difftime64)(10, 4), O(Difftime, _difftime64)(10, 4));
-    OS_ERR(_difftime64, EINVAL, 1, 0, O(Difftime, _difftime64)(-1, 0));
+    OS_ERR(_difftime64, EINVAL, 0, 0, O(Difftime, _difftime64)(-1, 0));
 
     void *p = malloc(24);
     SAME("ok", _msize, P(Msize, _msize)(p), O(Msize, _msize)(p));
@@ -909,7 +911,7 @@ static void descriptors(void) {
     OS_ERR(_wremove, ENOENT, 0, 2, O(WPath, _wremove)(missing));
     OS_ERR(_wunlink, ENOENT, 0, 2, O(WPath, _wunlink)(missing));
     OS_ERR(_wrmdir, ENOENT, 0, 0, O(WPath, _wrmdir)(missing));
-    OS_ERR(_wmkdir.null, EINVAL, 1, 0, O(WPath, _wmkdir)(NULL));
+    OS_ERR(_wmkdir.null, ENOENT, 0, ERROR_PATH_NOT_FOUND, O(WPath, _wmkdir)(NULL));
     OS_ERR(_wgetcwd, EINVAL, 1, 0, O(WGetcwd, _wgetcwd)((wchar_t *)tmp, 0));
     {
         wchar_t small[2];
@@ -1735,7 +1737,7 @@ static void time_zone(void) {
     OS_ERR(_get_daylight, EINVAL, 1, 0, O(GetInt, _get_daylight)(NULL));
     OS_ERR(_get_dstbias, EINVAL, 1, 0, O(GetLong, _get_dstbias)(NULL));
     OS_ERR(_get_tzname, EINVAL, 1, 0, O(GetTzname, _get_tzname)(NULL, nb, sizeof nb, 0));
-    OS_ERR(_get_tzname.small, ERANGE, 0, 0, O(GetTzname, _get_tzname)(&need, nb, 2, 0));
+    OS_ERR(_get_tzname.small, OS_ERRNO, 0, OS_DOS, O(GetTzname, _get_tzname)(&need, nb, 2, 0));
     OS_ERR(_localtime64, EINVAL, 1, 0, O(Localtime, _localtime64)(NULL));
     OS_ERR(_localtime64_s, EINVAL, 1, 0, O(LocaltimeS, _localtime64_s)(NULL, &t));
     OS_ERR(_mktime64, EINVAL, 1, 0, O(Mktime, _mktime64)(NULL));
@@ -2584,7 +2586,7 @@ static void narrow_names(void) {
     check("ok", "_findfirst64i32", oh != -1 && ph != -1 && !strcmp(od.name, pd.name) && od.size == pd.size);
     check("ok", "_findnext64i32", O(Findnext, _findnext64i32)(oh, &od) == 0 && P(Findnext, _findnext64i32)(ph, &pd) == 0 &&
                                       !strcmp(od.name, pd.name));
-    OS_ERR(_findnext64i32.end, ENOENT, 0, 18, O(Findnext, _findnext64i32)(oh, &od));
+    OS_ERR(_findnext64i32.end, ENOENT, 0, OS_DOS, O(Findnext, _findnext64i32)(oh, &od));
     if (oh != -1)
         _findclose(oh);
     if (ph != -1)
@@ -2628,7 +2630,7 @@ static void narrow_names(void) {
     OS_ERR(_utime64, EINVAL, 1, 0, O(Utime64, _utime64)(NULL, NULL));
     OS_ERR(_utime64.missing, ENOENT, 0, 2, O(Utime64, _utime64)(missing, NULL));
     OS_ERR(_mktemp_s, EINVAL, 1, 0, O(MktempS, _mktemp_s)(NULL, 4));
-    OS_ERR(_findfirst64i32, ENOENT, 0, 2, O(Findfirst, _findfirst64i32)(missing, &od));
+    OS_ERR(_findfirst64i32, ENOENT, 0, OS_DOS, O(Findfirst, _findfirst64i32)(missing, &od));
     OS_ERR(_findnext64i32, EINVAL, 1, 0, O(Findnext, _findnext64i32)(-1, &od));
     {
         char small[2];
@@ -3558,7 +3560,7 @@ static void slice3_group2(void) {
     struct tm late = {0};
     late.tm_year = 138, late.tm_mday = 19;
     OS_ERR(_mkgmtime32.2038, EINVAL, 0, 0, O(G2Mk32, _mkgmtime32)(&late));
-    OS_ERR(_difftime32, EINVAL, 1, 0, O(G2Diff32, _difftime32)(-1, 0));
+    OS_ERR(_difftime32, EINVAL, 0, 0, O(G2Diff32, _difftime32)(-1, 0));
     OS_ERR(_ctime32_s, EINVAL, 1, 0, O(G2Ctime32S, _ctime32_s)(NULL, 26, &t));
     OS_ERR(_ctime64_s.small, EINVAL, 1, 0, O(G2Ctime64S, _ctime64_s)(oc, 25, &t64));
     OS_ERR(_wctime32_s, EINVAL, 1, 0, O(G2WCtime32S, _wctime32_s)(owc, 26, NULL));
@@ -3575,13 +3577,13 @@ static void slice3_group2(void) {
     OS_ERR(_wstrdate, EINVAL, 1, 0, O(G2WStrdate, _wstrdate)(NULL));
     OS_ERR(_strtime, EINVAL, 1, 0, O(G2Strdate, _strtime)(NULL));
     OS_ERR(_wstrtime, EINVAL, 1, 0, O(G2WStrdate, _wstrtime)(NULL));
-    OS_ERR(_strdate_s, EINVAL, 1, 0, O(G2StrdateS, _strdate_s)(od, 8));
+    OS_ERR(_strdate_s, ERANGE, 1, OS_DOS, O(G2StrdateS, _strdate_s)(od, 8));
     OS_ERR(_wstrdate_s, EINVAL, 1, 0, O(G2WStrdateS, _wstrdate_s)(NULL, 9));
     OS_ERR(_strtime_s, EINVAL, 1, 0, O(G2StrdateS, _strtime_s)(od, 0));
-    OS_ERR(_wstrtime_s, EINVAL, 1, 0, O(G2WStrdateS, _wstrtime_s)(owd, 3));
+    OS_ERR(_wstrtime_s, ERANGE, 1, OS_DOS, O(G2WStrdateS, _wstrtime_s)(owd, 3));
     APP_ERR(_strtime_s, EINVAL, 1, P(G2StrdateS, _strtime_s)(pd, 0));
     OS_ERR(_getsystime, EINVAL, 1, 0, O(G2Getsystime, _getsystime)(NULL));
-    OS_ERR(_setsystime, EINVAL, 1, 0, O(G2Setsystime, _setsystime)(NULL, 0));
+    OS_ERR(_setsystime, OS_ERRNO, 0, OS_DOS, O(G2Setsystime, _setsystime)(NULL, 0));
     // The current time back (the clock unchanged either way): the plain
     // function's result and errno, in the OS state.
     P(G2Getsystime, _getsystime)(&pm);
@@ -3589,7 +3591,7 @@ static void slice3_group2(void) {
     unsigned pr = P(G2Setsystime, _setsystime)(&pm, 0);
     int pe = *app_errno();
     if (pr != 0) {
-        OS_ERR(_setsystime.refused, pe, 0, pr, O(G2Setsystime, _setsystime)(&pm, 0));
+        OS_ERR(_setsystime.refused, pe, 0, OS_DOS, O(G2Setsystime, _setsystime)(&pm, 0));
     } else {
         check("ok", "_setsystime", O(G2Setsystime, _setsystime)(&pm, 0) == 0);
     }
@@ -3688,7 +3690,11 @@ static void slice3_group2(void) {
         intptr_t ph_ = P(F, first)(fpat, &pf_), oh_ = O(F, first)(fpat, &of_);                                       \
         check("ok", #first, ph_ != -1 && oh_ != -1 && !memcmp(&pf_, &of_, sizeof pf_));                             \
         OS_ERR(next, ENOENT, 0, 0, O(G2Next, next)(oh_, &of_));                                                      \
-        OS_ERR(next.null, EINVAL, 1, 0, O(G2Next, next)(oh_, NULL));                                                 \
+        /* A narrow one asks for the next file first: there is none. */                                              \
+        if (sizeof pf_.name[0] == 1)                                                                                 \
+            OS_ERR(next.null, ENOENT, 0, OS_DOS, O(G2Next, next)(oh_, NULL));                                        \
+        else                                                                                                         \
+            OS_ERR(next.null, EINVAL, 1, 0, O(G2Next, next)(oh_, NULL));                                             \
         _findclose(ph_);                                                                                             \
         _findclose(oh_);                                                                                             \
         OS_ERR(first, ENOENT, 0, 0, O(F, first)(fnopat, &of_));                                                      \
@@ -4177,13 +4183,16 @@ static void slice3_group3(void) {
         fseek(f, -4, SEEK_END);
         check("ok", "_getw", O(G3File, _getw)(f) == 0x01020304 && P(G3File, _getw)(f) == EOF && feof(f));
         OS_ERR(fread_s, EINVAL, 1, 0, O(G3RwS, fread_s)(NULL, 4, 1, 2, f));
-        OS_ERR(fread_s.range, ERANGE, 1, 0, O(G3RwS, fread_s)(rb, 2, 1, 4, f));
+        // At the end there is nothing that would not fit.
+        OS_ERR(fread_s.end, OS_ERRNO, 0, OS_DOS, O(G3RwS, fread_s)(rb, 2, 1, 4, f));
+        fseek(f, 0, SEEK_SET);
+        OS_ERR(fread_s.range, ERANGE, 1, OS_DOS, O(G3RwS, fread_s)(rb, 2, 1, 4, f));
         OS_ERR(_fread_nolock_s, EINVAL, 1, 0, O(G3RwS, _fread_nolock_s)(NULL, 4, 1, 2, f));
         OS_ERR(_fread_nolock, EINVAL, 1, 0, O(G3Rw, _fread_nolock)(NULL, 1, 2, f));
         OS_ERR(_fwrite_nolock, EINVAL, 1, 0, O(G3Rw, _fwrite_nolock)(NULL, 1, 2, f));
-        OS_ERR(_fseek_nolock, EINVAL, 1, 0, O(G3Seek, _fseek_nolock)(f, 0, 7));
-        OS_ERR(_fseeki64_nolock, EINVAL, 1, 0, O(G3Seeki64, _fseeki64_nolock)(f, 0, 7));
-        APP_ERR(_fseek_nolock, EINVAL, 1, P(G3Seek, _fseek_nolock)(f, 0, 7));
+        OS_ERR(_fseek_nolock, EINVAL, 0, ERROR_INVALID_PARAMETER, O(G3Seek, _fseek_nolock)(f, 0, 7));
+        OS_ERR(_fseeki64_nolock, EINVAL, 0, ERROR_INVALID_PARAMETER, O(G3Seeki64, _fseeki64_nolock)(f, 0, 7));
+        APP_ERR(_fseek_nolock, EINVAL, 0, P(G3Seek, _fseek_nolock)(f, 0, 7));
         check("shared", "_fclose_nolock", O(G3File, _fclose_nolock)(f) == 0);
         remove(name);
     }
@@ -4237,10 +4246,10 @@ static void slice3_group3(void) {
     check("shared", "_fgetwchar", O(G3WintVoid, _fgetwchar)() == L'C' && P(G3WintVoid, getwchar)() == L'\n');
     OS_ERR(gets_s.small, ERANGE, 1, 0, O(G3GetsS, gets_s)(line, 4));
     OS_ERR(gets, EINVAL, 1, 0, O(G3Gets, gets)(NULL));
-    OS_ERR(gets_s, ERANGE, 1, 0, O(G3GetsS, gets_s)(NULL, 4));
+    OS_ERR(gets_s, EINVAL, 1, OS_DOS, O(G3GetsS, gets_s)(NULL, 4));
     OS_ERR(_getws, EINVAL, 1, 0, O(G3Getws, _getws)(NULL));
-    OS_ERR(_getws_s, ERANGE, 1, 0, O(G3GetwsS, _getws_s)(wl, 0));
-    APP_ERR(gets_s, ERANGE, 1, P(G3GetsS, gets_s)(NULL, 4));
+    OS_ERR(_getws_s, EINVAL, 1, OS_DOS, O(G3GetwsS, _getws_s)(wl, 0));
+    APP_ERR(gets_s, EINVAL, 1, P(G3GetsS, gets_s)(NULL, 4));
     check("shared", "gets.end", O(G3Gets, gets)(line) == NULL && feof(stdin));
     if (saved >= 0) {
         _dup2(saved, 0);
@@ -4665,7 +4674,7 @@ static void slice3_group5(void) {
     OS_ERR(_mbsnicmp, EINVAL, 1, 0, O(G5NCmp, _mbsnicmp)(s, NULL, 1));
     OS_ERR(_mbsncoll, EINVAL, 1, 0, O(G5NCmp, _mbsncoll)(NULL, s, 1));
     APP_ERR(_mbsnbcmp, EINVAL, 1, P(G5NCmp, _mbsnbcmp)(NULL, s, 1));
-    OS_ERR(_mbslwr, EINVAL, 1, 0, O(G5Case, _mbslwr)(NULL));
+    OS_ERR(_mbslwr, OS_ERRNO, 0, OS_DOS, O(G5Case, _mbslwr)(NULL));
     OS_ERR(_mbsset, EINVAL, 1, 0, O(G5Set, _mbsset)(NULL, 'x'));
     OS_ERR(_mbsnbset, EINVAL, 1, 0, O(G5NSet, _mbsnbset)(NULL, 'x', 1));
     OS_ERR(_mbsset_s, EINVAL, 1, 0, O(G5SetS, _mbsset_s)(NULL, 4, 'x'));

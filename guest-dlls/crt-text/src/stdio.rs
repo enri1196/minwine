@@ -203,10 +203,13 @@ fn set_up(file: FilePtr, fd: i32, marks: Marks) {
     field!(file, Iobuf.flag).cast::<u32>().store(marks.bits());
 }
 
-/// The standard streams, at the attach: read for stdin, write for the others.
+/// The standard streams, at the attach: read for stdin, write for the others. One without
+/// a file has the descriptor [`lowio::NO_CONSOLE`] (native run C12).
 pub fn init(st: impl Streams) {
-    for i in 0..STANDARD {
-        set_up(standard(st, i), i as i32, if i == 0 { Marks::READ } else { Marks::WRITE });
+    for (i, fd) in (0..).take(STANDARD).enumerate() {
+        let no_file = st.peek(fd).is_some_and(|(file, _)| file == lowio::NO_FILE);
+        let marks = if i == 0 { Marks::READ } else { Marks::WRITE };
+        set_up(standard(st, i), if no_file { lowio::NO_CONSOLE } else { fd }, marks);
     }
 }
 
@@ -507,7 +510,7 @@ impl<S: Streams> Stream<S> {
     fn on_descriptor<T>(&self, f: impl FnOnce(&S::Open) -> Option<T>) -> Option<T> {
         let open = self.st.hold(self.fd());
         if open.is_none() {
-            errno::set_in(self.st, EBADF);
+            lowio::refuse_quietly(self.st);
         }
         f(&open?)
     }
@@ -671,10 +674,10 @@ impl<S: Streams> Stream<S> {
         true
     }
 
-    /// Refill the empty buffer. False at the end or after an error. The end that was
-    /// seen stays the end in ucrtbase until something moves the stream.
+    /// Refill the empty buffer. False at the end or after an error. After an end the file
+    /// is asked again, for it may have grown (native run C12).
     fn fill(&self) -> bool {
-        if !self.start_reading() || (!S::LEGACY_TEXT && self.marks().any(Marks::AT_EOF)) {
+        if !self.start_reading() {
             return false;
         }
         let got = self.read_in(self.base(), self.size());
@@ -829,8 +832,7 @@ impl<S: Streams> Stream<S> {
         Some(at + self.length_in_file(self.base(), pending) - self.length_in_file(self.next(), left) - end)
     }
 
-    /// Move to `offset` from `origin`, which is one of `SEEK_SET`, `SEEK_CUR` and
-    /// `SEEK_END`: whether it did.
+    /// Move to `offset` from `origin` (`SEEK_*`): whether it did.
     fn seek(&self, offset: i64, origin: i32) -> bool {
         let (offset, origin) = if origin == 1 {
             // From the position the program sees, not the file's.
@@ -873,7 +875,14 @@ impl<S: Streams> Stream<S> {
             field!(self.file, Iobuf.file).write(-1);
         }
         // The program may have closed the descriptor itself.
-        let closed = self.st.peek(fd).is_none() || close_in(self.st, fd) == 0;
+        let closed = match self.st.peek(fd) {
+            Some(_) => close_in(self.st, fd) == 0,
+            None if fd == lowio::NO_CONSOLE => {
+                lowio::refuse_quietly(self.st);
+                false
+            }
+            None => true,
+        };
         self.set_marks(Marks::default());
         written && closed
     }
@@ -1469,9 +1478,9 @@ pub fn fseeki64_in(st: impl Streams, file: FilePtr, offset: i64, origin: i32) ->
     seek_with(st, origin, || with(st, file, Usage::SEEK, -1, |s| moved(s.seek(offset, origin))))
 }
 
-/// `_fseeki64_nolock`
+/// `_fseeki64_nolock`: an origin that is none is the OS's to refuse (native run C12).
 pub fn fseeki64_nolock_in(st: impl Streams, file: FilePtr, offset: i64, origin: i32) -> i32 {
-    seek_with(st, origin, || without(st, file, Usage::SEEK, -1, |s| moved(s.seek(offset, origin))))
+    without(st, file, Usage::SEEK, -1, |s| moved(s.seek(offset, origin)))
 }
 
 pub fn fseek_in(st: impl Streams, file: FilePtr, offset: i32, origin: i32) -> i32 {
@@ -1541,15 +1550,18 @@ struct Mode {
 /// `_commode`'s bit for a flush that goes to the disk.
 const IOCOMMIT: i32 = 0x4000;
 
-/// Parse the mode at `mode`: `r`, `w` or `a`, then any of `+`; `b` or `t`; `c` or `n`;
-/// `S` or `R`; `T`; `D`; `N`; and in ucrtbase `x` after `w`. There a character that is none
-/// of these, or a second `+`, `b` or `t`, is no mode; in msvcrt it ends the mode, and the
-/// rest is ignored. A Unicode stream (`ccs=`) is no mode in either, for there is none here
-/// (D105, D1328).
-fn parse_mode<S: Streams, U: Unit>(st: S, mode: GuestPtr<U>) -> Option<Mode> {
+/// Parse the mode at `mode`, for `_fdopen` when `over` is set: `r`, `w` or `a`, behind
+/// spaces that do not count, then at most one of each: `+`; `b` or `t`; `c` or `n`; `S` or
+/// `R`; `T`; `D`; `N`; and in ucrtbase `x` after `w`.
+///
+/// Anything else is no mode (native run C12). msvcrt lets the last character name one of
+/// them again, takes `rw` for `r`, and its `_fdopen` has only the first three. A Unicode
+/// stream (`ccs=`) is no mode in either, for there is none here (D105, D1328).
+fn parse_mode<S: Streams, U: Unit>(st: S, mode: GuestPtr<U>, over: bool) -> Option<Mode> {
     // A wide character that is no byte is no mode character.
     let at = |i: usize| u8::try_from(mode.add(i).read().code()).unwrap_or(0xff);
-    let (mut oflags, does) = match at(0) {
+    let first = (0..).find(|&i| at(i) != b' ')?;
+    let (mut oflags, does) = match at(first) {
         b'r' => (oflag::RDONLY, Marks::READ),
         b'w' => (oflag::WRONLY | oflag::CREAT | oflag::TRUNC, Marks::WRITE),
         b'a' => (oflag::WRONLY | oflag::CREAT | oflag::APPEND, Marks::WRITE),
@@ -1558,30 +1570,26 @@ fn parse_mode<S: Streams, U: Unit>(st: S, mode: GuestPtr<U>) -> Option<Mode> {
     let mut update = false;
     let mut commit = st.commode() & IOCOMMIT != 0;
     let mut seen = 0u128;
-    for i in 1.. {
+    for i in first + 1.. {
         let c = at(i);
         // Those of which a mode has one.
         let group = match c {
+            0 => break,
+            b' ' => continue,
+            b'+' | b'c' | b'b' => c,
             b't' => b'b',
             b'n' => b'c',
+            _ if S::LEGACY_TEXT && over => return None,
             b'R' => b'S',
-            c => c,
+            b'S' | b'D' | b'T' | b'N' => c,
+            b'x' if !S::LEGACY_TEXT && oflags & oflag::TRUNC != 0 => c,
+            b'w' if S::LEGACY_TEXT && oflags & (oflag::WRONLY | oflag::RDWR) == 0 && at(i + 1) == 0 => break,
+            _ => return None,
         };
-        let again = group < 128 && seen >> group & 1 != 0;
-        let known = matches!(group, b'+' | b'b' | b'c' | b'S' | b'D' | b'T' | b'N')
-            || (!S::LEGACY_TEXT && (c == b' ' || (c == b'x' && oflags & oflag::TRUNC != 0)));
-        if S::LEGACY_TEXT && (again || !known) {
-            let rest = (i..).find(|&i| !matches!(at(i), b' ' | b','))?;
-            // Stops at the first difference, so never past the NUL.
-            if b"ccs".iter().enumerate().all(|(k, &want)| at(rest + k) == want) {
-                return None;
+        if seen >> group & 1 != 0 {
+            if S::LEGACY_TEXT && at(i + 1) == 0 {
+                break;
             }
-            break;
-        }
-        if c == 0 {
-            break;
-        }
-        if !known || (again && matches!(group, b'+' | b'b' | b'x')) {
             return None;
         }
         seen |= 1 << group;
@@ -1637,7 +1645,7 @@ pub fn fsopen_in<U: NameUnit>(st: impl Streams, path: GuestPtr<U>, mode: GuestPt
     if path.is_null() || mode.is_null() {
         return invalid::fail_in(st, FilePtr::null());
     }
-    let Some(mode) = parse_mode(st, mode) else { return invalid::fail_in(st, FilePtr::null()) };
+    let Some(mode) = parse_mode(st, mode, false) else { return invalid::fail_in(st, FilePtr::null()) };
     if is_empty(st, path) {
         return FilePtr::null();
     }
@@ -1685,7 +1693,7 @@ fn reopen<U: NameUnit>(st: impl Streams, path: GuestPtr<U>, mode: GuestPtr<U>, f
     if is_empty(st, path) {
         return nothing;
     }
-    let Some(mode) = parse_mode(st, mode) else { return invalid::fail_in(st, nothing) };
+    let Some(mode) = parse_mode(st, mode, false) else { return invalid::fail_in(st, nothing) };
     let _held = hold_at(section);
     // One that `fclose` closed is the program's again, and no other thread gets it
     // while it has no file.
@@ -1739,7 +1747,7 @@ pub fn fdopen_in<U: Unit>(st: impl Streams, fd: i32, mode: GuestPtr<U>) -> FileP
     if lowio::peek(st, fd, Refusal::ErrnoOnly).is_none() {
         return nothing;
     }
-    let Some(mode) = parse_mode(st, mode) else { return invalid::fail_in(st, nothing) };
+    let Some(mode) = parse_mode(st, mode, true) else { return invalid::fail_in(st, nothing) };
     new_stream(st, fd, mode.marks, Owner::PROGRAM).unwrap_or(nothing)
 }
 
@@ -1842,19 +1850,18 @@ impl TextUnit for u8 {
 }
 
 impl TextUnit for u16 {
-    /// A character that has no bytes in the locale sets `EILSEQ` and does not make the
-    /// call fail (native runs 52106714478, D1418, and C11); that the output goes on
-    /// without it is inferred.
+    /// A character that has no bytes in the locale sets `EILSEQ`. In ucrtbase it ends the
+    /// output, in msvcrt it alone is missing (native runs 52106714478, D1418, and C12).
     fn put<S: Streams>(s: &Stream<S>, text: &[u16]) -> bool {
         let mut rest = text;
         loop {
             match s.put_wide(rest.iter().copied()) {
                 Ok(()) => return true,
-                Err(WideError::End) => return false,
-                Err(WideError::Unmappable) => {
+                Err(WideError::Unmappable) if S::LEGACY_TEXT => {
                     let first = rest.iter().position(|&c| s.bytes_of(true, c).is_none());
                     rest = first.and_then(|i| rest.get(i + 1..)).unwrap_or(&[]);
                 }
+                Err(_) => return false,
             }
         }
     }
