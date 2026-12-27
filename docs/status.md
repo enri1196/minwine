@@ -2803,3 +2803,5 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `ProcessPrng`; `DsGetSpnA` and `DsMakeSpnA` read each name once, so one that changes meanwhile stays inside
   the result; a TBS context can be closed while another thread uses it. Cases `m11_first_dlls` and
   `m11_wow64_first_dlls`.
+- `BCryptGenRandom` fills memory that a program commits when it is first touched, as `ProcessPrng` does (D1422).
+  Cases `m11_first_dlls` and `m11_wow64_first_dlls`.

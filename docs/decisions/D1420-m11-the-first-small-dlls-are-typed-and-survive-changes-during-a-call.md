@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1422
 - **Superseded by:** —
 
 **Decision.** bcryptprimitives, ncrypt, faultrep, ntdsapi, secur32 and tbs are converted as wintrust was (D1362): their exports, their imports and their own functions say in their types what a pointer, a handle, a status or an owner is, where they took a `u64`. cryptsp has forwarders only and stays as it is. They are the first group of row A in `docs/plans/typed-guest-dlls.md`. It amends D737 (`ProcessPrng`'s unwritable buffer), D779 (how the tables are filled), D955 (contexts) and D956 (when the strings are read).
