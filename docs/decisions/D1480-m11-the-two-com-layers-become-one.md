@@ -25,13 +25,13 @@ The lists and the IIDs are those of Microsoft's `windows` crate 0.62.2, which wa
 
 ## Who uses `object.rs`
 
-codegraph counts 41 files in three DLLs. It does not resolve calls through a vtable's fields; a text search counted those.
+50 files of three DLLs import it. codegraph finds 41 that use its types; the others (`arith`, `convert`, `format`, `grid`, `time` and the like) take only small things such as `Answer` and `code` from it. It does not resolve calls through a vtable's fields; a text search counted those.
 
 | | files | `invoke!` calls | objects' tables (`interface!`) |
 |---|---|---|---|
 | combase | `context`, `marshal`, `small` | 12, of which 7 are converted | 5, all converted |
 | ole32 | `advise bind cache clipboard create dragdrop embed link lockbytes medium menu moniker parse propset small source stamps storage`, and by their types `base keep variant` | 204 | 27 |
-| oleaut32 | `active base class connect dispatch font frame picture safearray variant`, `typelib/{create info invoke library load mod real record simple}` | 44 | 17 |
+| oleaut32 | `active base class connect dispatch font frame members picture safearray variant`, `typelib/{create info invoke library load mod real record simple}` | 44 | 17 |
 
 `Weak` is used by ole32's `cache` and `link` and by oleaut32's `typelib/load`.
 
