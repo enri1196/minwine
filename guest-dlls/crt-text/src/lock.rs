@@ -1,6 +1,5 @@
 //! The runtimes' critical sections, held by guards.
 
-use guest_common::ptr::GuestPtr;
 use guest_common::sync::CriticalSectionStorage;
 
 use crate::imports::{RtlEnterCriticalSection, RtlLeaveCriticalSection};
@@ -11,12 +10,12 @@ pub struct Held(&'static CriticalSectionStorage);
 
 /// Wait for `section` and hold it. A thread may hold a section twice.
 pub fn hold(section: &'static CriticalSectionStorage) -> Held {
-    RtlEnterCriticalSection(GuestPtr::new(section.addr()));
+    RtlEnterCriticalSection(section.ptr());
     Held(section)
 }
 
 impl Drop for Held {
     fn drop(&mut self) {
-        RtlLeaveCriticalSection(GuestPtr::new(self.0.addr()));
+        RtlLeaveCriticalSection(self.0.ptr());
     }
 }

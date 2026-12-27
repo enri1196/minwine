@@ -8,7 +8,7 @@ use crt_text::search::{
     Compare, CompareWith, bsearch_in, bsearch_s_in, lfind_in, lfind_s_in, lsearch_in, lsearch_s_in, qsort_in,
     qsort_s_in,
 };
-use guest_common::ptr::{self, FnPtr, GuestPtr};
+use guest_common::ptr::{FnPtr, GuestPtr};
 
 use crate::errno::{self, ENOMEM, State};
 use crate::invalid;
@@ -126,7 +126,7 @@ static CLOCK_START: core::sync::atomic::AtomicI64 = core::sync::atomic::AtomicI6
 /// Called from `DLL_PROCESS_ATTACH`.
 pub fn init() {
     let mut now = 0i64;
-    crate::imports::QueryPerformanceCounter(ptr::addr_of(&mut now));
+    crate::imports::QueryPerformanceCounter(GuestPtr::of(&mut now));
     CLOCK_START.store(now, core::sync::atomic::Ordering::Relaxed);
 }
 
@@ -135,8 +135,8 @@ pub fn init() {
 #[unsafe(no_mangle)]
 pub extern "C" fn clock() -> i32 {
     let (mut now, mut freq) = (0i64, 0i64);
-    if crate::imports::QueryPerformanceCounter(ptr::addr_of(&mut now)) == 0
-        || crate::imports::QueryPerformanceFrequency(ptr::addr_of(&mut freq)) == 0
+    if crate::imports::QueryPerformanceCounter(GuestPtr::of(&mut now)) == 0
+        || crate::imports::QueryPerformanceFrequency(GuestPtr::of(&mut freq)) == 0
     {
         return -1;
     }

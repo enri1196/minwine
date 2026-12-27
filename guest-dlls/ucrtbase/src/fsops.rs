@@ -16,7 +16,7 @@ use nt_types::Ptr;
 
 use crate::errno::{self, EACCES, EBADF, State};
 use crate::files::{stat_wide, with_wide_in};
-use crate::imports::{
+use crate::old::{
     CreateDirectoryW, DuplicateHandle, GetCurrentProcess, GetFileAttributesW, GetLastError, GetLogicalDrives, LockFile,
     RemoveDirectoryW, SetCurrentDirectoryW, SetFileAttributesW, SetLastError, Sleep, UnlockFile,
 };
@@ -389,7 +389,7 @@ fn dup_in(st: State, fd: i32) -> i32 {
     let Some(h) = duplicate(st, fd) else { return -1 };
     let new = lowio::allocate_in(st, h, kept(f));
     if new < 0 {
-        crate::imports::CloseHandle(h);
+        crate::old::CloseHandle(h);
     }
     new
 }
@@ -412,7 +412,7 @@ fn dup2_in(st: State, fd1: i32, fd2: i32) -> i32 {
         lowio::close_in(st, fd2);
     }
     if !lowio::install(fd2, h, kept(f)) {
-        crate::imports::CloseHandle(h);
+        crate::old::CloseHandle(h);
         errno::set_in(st, EBADF);
         return -1;
     }

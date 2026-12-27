@@ -16,11 +16,12 @@ use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use nt_types::abi::StartupInfoW;
 
 use crate::errno::{self, EBADF, EINVAL, EMFILE, ENOSPC, State};
-use crate::imports::{
-    CloseHandle, FlushFileBuffers, GetFileType, GetLastError, GetStartupInfoW, GetStdHandle, ProcessHeap, ReadFile,
+use crate::imports::ProcessHeap;
+use crate::invalid;
+use crate::old::{
+    CloseHandle, FlushFileBuffers, GetFileType, GetLastError, GetStartupInfoW, GetStdHandle, ReadFile,
     SetFilePointerEx, WriteFile,
 };
-use crate::invalid;
 
 /// Most descriptors a process can have (`_NHANDLE_`).
 pub const MAX_FDS: usize = 8192;

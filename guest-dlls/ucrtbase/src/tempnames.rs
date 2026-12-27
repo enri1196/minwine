@@ -12,7 +12,7 @@ use crt_text::process::widen;
 use crt_text::unit::{Unit, copy_units};
 
 use crate::errno::{self, EINVAL, Ptd, State};
-use crate::imports::GetFileAttributesW;
+use crate::old::GetFileAttributesW;
 
 /// `L_tmpnam`, `_MAX_PATH`: what a caller's buffer holds.
 const ROOM: usize = 260;

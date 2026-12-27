@@ -9,11 +9,11 @@
 //! `strftime` formats in the current `LC_TIME` locale (D107).
 
 use core::sync::atomic::{AtomicI32, Ordering};
-use guest_common::atomic::Atomic;
+use guest_common::atomic::{Atomic, variable};
 use guest_common::sync::CriticalSectionStorage;
-use nt_types::Ptr;
+use nt_types::abi::FileTime;
 
-use crt::abi::{Timeb32, Timeb64};
+use crt::abi::{Timeb32, Timeb64, Timespec32, Timespec64};
 use crt::calendar::{Tm, Zone};
 use crt_text::locale::LocalePtr;
 use guest_common::ptr::{self, GuestPtr};
@@ -57,50 +57,52 @@ const TIME_UTC: i32 = 1;
 
 /// The UTC time in seconds and nanoseconds.
 fn timespec_now() -> (i64, i32) {
-    let mut ticks = 0u64;
-    crate::imports::GetSystemTimeAsFileTime(&mut ticks as *mut u64 as u64);
+    let mut now = FileTime::default();
+    crate::imports::GetSystemTimeAsFileTime(GuestPtr::of(&mut now));
+    let ticks = now.ticks();
     (crt::time::filetime_to_time64(ticks).unwrap_or(-1), (ticks % 10_000_000 * 100) as i32)
 }
 
-/// `_timespec64_get` and `_timespec32_get` (D893, Learn "timespec_get,
-/// ..."): `base` when it is `TIME_UTC` and the time is stored, else 0. A
-/// NULL `ts` is an invalid parameter (inferred: Learn names no error); a
-/// time past 2038 is 0 for the 32-bit form (inferred).
-fn timespec_get_in(st: State, ts: u64, base: i32, t32: bool) -> i32 {
-    if ts == 0 {
+/// The checks of `_timespec64_get` and `_timespec32_get` (D893, Learn
+/// "timespec_get, ..."): `store`, unless it refuses the time, and `base` when
+/// that is `TIME_UTC`, else 0. A NULL `ts` is an invalid parameter (inferred:
+/// Learn names no error).
+fn timespec_get_in<T>(st: State, ts: GuestPtr<T>, base: i32, time: impl FnOnce(i64, i32) -> Option<T>) -> i32
+where
+    GuestPtr<T>: Copy,
+    T: guest_common::ptr::Pod,
+{
+    if ts.is_null() {
         return invalid::fail_in(st, 0);
     }
     if base != TIME_UTC {
         return 0;
     }
     let (sec, nsec) = timespec_now();
-    if t32 {
-        let Ok(sec) = i32::try_from(sec) else { return 0 };
-        GuestPtr::<crt::abi::Timespec32>::new(ts).write(crt::abi::Timespec32 { sec, nsec });
-    } else {
-        GuestPtr::<crt::abi::Timespec64>::new(ts).write(crt::abi::Timespec64 { sec, nsec, _pad0: 0 });
-    }
+    let Some(time) = time(sec, nsec) else { return 0 };
+    ts.write(time);
     base
 }
 
-fn timespec64_get_in(st: State, ts: u64, base: i32) -> i32 {
-    timespec_get_in(st, ts, base, false)
+fn timespec64_get_in(st: State, ts: GuestPtr<Timespec64>, base: i32) -> i32 {
+    timespec_get_in(st, ts, base, |sec, nsec| Some(Timespec64 { sec, nsec, _pad0: 0 }))
 }
 
-fn timespec32_get_in(st: State, ts: u64, base: i32) -> i32 {
-    timespec_get_in(st, ts, base, true)
+/// A time past 2038 is 0 for the 32-bit form (inferred).
+fn timespec32_get_in(st: State, ts: GuestPtr<Timespec32>, base: i32) -> i32 {
+    timespec_get_in(st, ts, base, |sec, nsec| Some(Timespec32 { sec: sec.try_into().ok()?, nsec }))
 }
 
 twin! {
     /// `int _timespec64_get(struct _timespec64 *ts, int base)`: see
     /// [`timespec_get_in`].
-    _timespec64_get, _o__timespec64_get => timespec64_get_in(ts: Ptr, base: i32) -> i32
+    _timespec64_get, _o__timespec64_get => timespec64_get_in(ts: GuestPtr<Timespec64>, base: i32) -> i32
 }
 
 twin! {
     /// `int _timespec32_get(struct _timespec32 *ts, int base)`: see
     /// [`timespec_get_in`].
-    _timespec32_get, _o__timespec32_get => timespec32_get_in(ts: Ptr, base: i32) -> i32
+    _timespec32_get, _o__timespec32_get => timespec32_get_in(ts: GuestPtr<Timespec32>, base: i32) -> i32
 }
 
 twin! {
@@ -177,7 +179,7 @@ static ZONE_LOCK: CriticalSectionStorage = CriticalSectionStorage::new();
 
 /// Called from `DLL_PROCESS_ATTACH`.
 pub fn init() {
-    crate::imports::RtlInitializeCriticalSection(ZONE_LOCK.addr());
+    crate::imports::RtlInitializeCriticalSection(ZONE_LOCK.ptr());
 }
 
 /// The variables of `st`'s zone.
@@ -205,31 +207,31 @@ twin! {
     _tzset, _o__tzset => tzset_in()
 }
 
-fn timezone_in(st: State) -> u64 {
-    TIMEZONE[st.index()].as_ptr() as u64
+fn timezone_in(st: State) -> GuestPtr<i32> {
+    variable(&TIMEZONE[st.index()])
 }
 
-fn daylight_in(st: State) -> u64 {
-    DAYLIGHT[st.index()].as_ptr() as u64
+fn daylight_in(st: State) -> GuestPtr<i32> {
+    variable(&DAYLIGHT[st.index()])
 }
 
-fn dstbias_in(st: State) -> u64 {
-    DSTBIAS[st.index()].as_ptr() as u64
+fn dstbias_in(st: State) -> GuestPtr<i32> {
+    variable(&DSTBIAS[st.index()])
 }
 
 twin! {
     /// `long *__timezone(void)`: the state's own `_timezone` (D888).
-    __timezone, _o___timezone => timezone_in() -> u64
+    __timezone, _o___timezone => timezone_in() -> GuestPtr<i32>
 }
 
 twin! {
     /// `int *__daylight(void)`: the state's own `_daylight` (D888).
-    __daylight, _o___daylight => daylight_in() -> u64
+    __daylight, _o___daylight => daylight_in() -> GuestPtr<i32>
 }
 
 twin! {
     /// `long *__dstbias(void)`: the state's own `_dstbias` (D888).
-    __dstbias, _o___dstbias => dstbias_in() -> u64
+    __dstbias, _o___dstbias => dstbias_in() -> GuestPtr<i32>
 }
 
 twin! {
@@ -237,40 +239,40 @@ twin! {
     __tzname, _o___tzname => tzname_in() -> GuestPtr<GuestPtr<u8>>
 }
 
-fn get_out(st: State, out: u64, v: i32) -> i32 {
-    if out == 0 {
+fn get_out(st: State, out: GuestPtr<i32>, v: i32) -> i32 {
+    if out.is_null() {
         return invalid::fail_in(st, EINVAL);
     }
-    ptr::write_u32(out, v as u32);
+    out.write(v);
     0
 }
 
-fn get_timezone_in(st: State, out: u64) -> i32 {
+fn get_timezone_in(st: State, out: GuestPtr<i32>) -> i32 {
     get_out(st, out, TIMEZONE[st.index()].load(Ordering::Relaxed))
 }
 
-fn get_daylight_in(st: State, out: u64) -> i32 {
+fn get_daylight_in(st: State, out: GuestPtr<i32>) -> i32 {
     get_out(st, out, DAYLIGHT[st.index()].load(Ordering::Relaxed))
 }
 
-fn get_dstbias_in(st: State, out: u64) -> i32 {
+fn get_dstbias_in(st: State, out: GuestPtr<i32>) -> i32 {
     get_out(st, out, DSTBIAS[st.index()].load(Ordering::Relaxed))
 }
 
 twin! {
     /// `errno_t _get_timezone(long *seconds)`: the state's own (D888, r1
     /// `tz-o-get-timezone-matches`).
-    _get_timezone, _o__get_timezone => get_timezone_in(out: Ptr) -> i32
+    _get_timezone, _o__get_timezone => get_timezone_in(out: GuestPtr<i32>) -> i32
 }
 
 twin! {
     /// `errno_t _get_daylight(int *hours)`: the state's own (D888).
-    _get_daylight, _o__get_daylight => get_daylight_in(out: Ptr) -> i32
+    _get_daylight, _o__get_daylight => get_daylight_in(out: GuestPtr<i32>) -> i32
 }
 
 twin! {
     /// `errno_t _get_dstbias(long *seconds)`: the state's own (D888).
-    _get_dstbias, _o__get_dstbias => get_dstbias_in(out: Ptr) -> i32
+    _get_dstbias, _o__get_dstbias => get_dstbias_in(out: GuestPtr<i32>) -> i32
 }
 
 /// `_get_tzname` of `st`: the size the name needs with its terminator, and

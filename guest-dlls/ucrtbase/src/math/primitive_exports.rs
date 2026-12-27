@@ -145,7 +145,7 @@ fn except1_in(flags: u32, op: i32, arg: f64, result: f64, cw: u32, state: State)
                 ..Default::default()
             };
             exception.exception_information[0] = nt_types::narrow(&record as *const crt::abi::FpieeeRecord as u64);
-            crate::imports::RtlRaiseException(ptr::addr_of(&mut exception));
+            crate::imports::RtlRaiseException(GuestPtr::of(&mut exception));
             // Continued: return the result under cw's controls (the oracle's behaviour).
             load_mxcsr_image((cw & 0xffc0) | (intrinsics::mxcsr() & 0x3f));
             except1_report(flags, op, arg, result, state)

@@ -23,10 +23,10 @@ use guest_common::sync::CriticalSectionStorage;
 use crt_text::names::{tmpnam_s_at, widen_in, with_wide_in};
 
 use crate::errno::{self, EBADF, EINVAL, State};
-use crate::imports::{
+use crate::lowio::{self, FDEV, O_BINARY};
+use crate::old::{
     CreateFileW, GetLastError, RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection,
 };
-use crate::lowio::{self, FDEV, O_BINARY};
 use crate::{heap, invalid};
 
 pub const MAX_STREAMS: usize = 512;
@@ -130,7 +130,7 @@ impl Stream {
         if self.base.load(R) != 0 || self.flags() & UNBUFFERED != 0 {
             return;
         }
-        let b = heap::alloc_in(st, u64::from(BUFSIZ), false);
+        let b = heap::alloc_in(st, BUFSIZ as usize, false).addr();
         if b == 0 {
             self.set(UNBUFFERED);
             return;
@@ -452,7 +452,7 @@ impl Stream {
     fn close_in(&self, st: State) -> bool {
         let mut ok = self.flush_in(st);
         if self.flags() & OWN_BUFFER != 0 {
-            heap::release(self.base.load(R));
+            heap::release(GuestPtr::new(self.base.load(R)));
         }
         self.base.store(0, R);
         self.cnt.store(0, R);
@@ -1086,7 +1086,7 @@ fn setvbuf_in(st: State, file: u64, buffer: u64, mode: i32, size: u64) -> i32 {
     with_in(st, file, -1, |s| {
         s.flush_in(st);
         if s.flags() & OWN_BUFFER != 0 {
-            heap::release(s.base.load(R));
+            heap::release(GuestPtr::new(s.base.load(R)));
         }
         s.clear(OWN_BUFFER | USER_BUFFER | UNBUFFERED);
         s.base.store(0, R);
@@ -1097,7 +1097,8 @@ fn setvbuf_in(st: State, file: u64, buffer: u64, mode: i32, size: u64) -> i32 {
             return 0;
         }
         let size = size & !1;
-        let (b, own) = if buffer == 0 { (heap::alloc_in(st, size, false), true) } else { (buffer, false) };
+        let (b, own) =
+            if buffer == 0 { (heap::alloc_in(st, size as usize, false).addr(), true) } else { (buffer, false) };
         if b == 0 {
             return -1;
         }
@@ -1953,7 +1954,7 @@ fn open_fd(st: State, path: u64, mode: &Mode, share: u32) -> i32 {
     }
     let fd = lowio::allocate_in(st, h, f);
     if fd < 0 {
-        crate::imports::CloseHandle(h);
+        crate::old::CloseHandle(h);
     }
     fd
 }
@@ -2300,9 +2301,7 @@ fn open_temp(st: State) -> u64 {
     }
     root[len] = u16::from(b'\\');
     let prefix = [u16::from(b't'), 0];
-    if crate::imports::GetTempFileNameW(ptr::addr_of(&mut root), prefix.as_ptr() as u64, 0, ptr::addr_of(&mut name))
-        == 0
-    {
+    if crate::old::GetTempFileNameW(ptr::addr_of(&mut root), prefix.as_ptr() as u64, 0, ptr::addr_of(&mut name)) == 0 {
         lowio::set_os_error_in(st, GetLastError());
         return 0;
     }
@@ -2320,12 +2319,12 @@ fn open_temp(st: State) -> u64 {
     );
     if h == u64::MAX {
         lowio::set_os_error_in(st, GetLastError());
-        crate::imports::DeleteFileW(ptr::addr_of(&mut name));
+        crate::old::DeleteFileW(ptr::addr_of(&mut name));
         return 0;
     }
     let fd = lowio::allocate_in(st, h, 0);
     if fd < 0 {
-        crate::imports::CloseHandle(h);
+        crate::old::CloseHandle(h);
         return 0;
     }
     match allocate_in(st, fd, UPDATE | TEMP) {
@@ -2418,9 +2417,7 @@ pub extern "C" fn _getmaxstdio() -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn _setmaxstdio(n: i32) -> i32 {
     if !(20..=8192).contains(&n) {
-        invalid::parameter();
-        errno::set(EINVAL);
-        return -1;
+        return invalid::fail_in(State::App, -1);
     }
     if n > MAX_STREAMS as i32 {
         errno::set(errno::ENOMEM);

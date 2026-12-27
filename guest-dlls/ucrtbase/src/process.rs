@@ -38,16 +38,14 @@
 //! `exports.def` aliases.
 
 use crt_text::environ::{EnvUnit, Table};
-use guest_common::handle::Handle;
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::handle::{HModule, Handle};
+use guest_common::ptr::{self, FnPtr, GuestPtr};
+use nt_types::Ptr;
 use nt_types::abi::SecurityAttributes;
-use nt_types::{Ptr, SPtr};
 
 use crate::errno::{self, EBADF, EMFILE, State};
-use crate::imports::{
-    CloseHandle, CreatePipe, DuplicateHandle, FreeLibrary, GetCurrentProcess, GetLastError, GetProcAddress,
-    GetStdHandle, LoadLibraryA,
-};
+use crate::imports::{FreeLibrary, GetLastError, GetProcAddress, LoadLibraryA};
+use crate::old::{CloseHandle, CreatePipe, DuplicateHandle, GetCurrentProcess, GetStdHandle};
 use crate::{invalid, lowio, startup, stdio};
 use crt::spawn::{self, Text};
 // The cores this DLL shares with msvcrt.dll (D1329).
@@ -462,34 +460,32 @@ pub extern "C" fn _o__pclose(file: Ptr) -> i32 {
 
 // ------------------------------------------------------------- modules
 
+/// `int (__cdecl *)()`, what `_getdllprocaddr` gives.
+pub type LibraryFunction = extern "C" fn() -> i32;
+
 /// `intptr_t _loaddll(char *name)`: `LoadLibraryA`; `errno` untouched
 /// (D675 item 8).
 #[unsafe(no_mangle)]
-pub extern "C" fn _loaddll(name: Ptr) -> u64 {
-    let name = nt_types::wide(name);
+pub extern "C" fn _loaddll(name: GuestPtr<u8>) -> HModule {
     LoadLibraryA(name)
 }
 
 /// `int _unloaddll(intptr_t handle)`: 0, or `GetLastError` when
 /// `FreeLibrary` fails (r2: 126 for a bad handle).
 #[unsafe(no_mangle)]
-pub extern "C" fn _unloaddll(h: Ptr) -> i32 {
-    let h = nt_types::wide(h);
-    if FreeLibrary(h) != 0 { 0 } else { GetLastError() as i32 }
+pub extern "C" fn _unloaddll(module: HModule) -> i32 {
+    if FreeLibrary(module) != 0 { 0 } else { GetLastError() as i32 }
 }
 
 /// `int (*_getdllprocaddr(intptr_t handle, char *name, intptr_t
 /// ordinal))(void)`: a name with ordinal -1, or an ordinal (0 to 65,535)
 /// with a NULL name; any other combination is NULL (D675 item 8).
 #[unsafe(no_mangle)]
-pub extern "C" fn _getdllprocaddr(h: Ptr, name: Ptr, ordinal: SPtr) -> u64 {
-    let h = nt_types::wide(h);
-    let name = nt_types::wide(name);
-    let ordinal = nt_types::wide_s(ordinal) as i64;
-    match (name, ordinal) {
-        (0, 0..=0xFFFF) => GetProcAddress(h, ordinal as u64),
-        (0, _) => 0,
-        (_, -1) => GetProcAddress(h, name),
-        _ => 0,
+pub extern "C" fn _getdllprocaddr(module: HModule, name: GuestPtr<u8>, ordinal: isize) -> FnPtr<LibraryFunction> {
+    match (name.is_null(), ordinal) {
+        // An ordinal goes where a name's address would.
+        (true, 0..=0xFFFF) => GetProcAddress(module, GuestPtr::new(ordinal as u64)), // raw-address: an ordinal
+        (false, -1) => GetProcAddress(module, name),
+        _ => FnPtr::null(),
     }
 }

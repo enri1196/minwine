@@ -28,12 +28,12 @@ use crt_text::stat::{store_stat32, store_stat32i64, store_stat64i32};
 use crt_text::unit::copy_units;
 
 use crate::errno::{self, EACCES, EINVAL, ENOENT, ERANGE, State};
-use crate::imports::{
+use crate::lowio::{self, FAPPEND, FDEV, FPIPE, FTEXT};
+use crate::old::{
     CloseHandle, CreateFileW, DeleteFileW, GetCurrentDirectoryW, GetFileAttributesExW, GetFileAttributesW,
     GetFileInformationByHandle, GetFullPathNameW, GetLastError, SetEndOfFile, SetFilePointerEx, SetFileTime,
     WideCharToMultiByte,
 };
-use crate::lowio::{self, FAPPEND, FDEV, FPIPE, FTEXT};
 use crate::{heap, invalid};
 
 const INVALID_HANDLE: u64 = u64::MAX;
@@ -497,7 +497,7 @@ fn futime_at(st: State, fd: i32, times: u64, t32: bool) -> i32 {
     }
     let (mut access, mut write) = if times == 0 {
         let mut now = 0u64;
-        crate::imports::GetSystemTimeAsFileTime(ptr::addr_of(&mut now));
+        crate::old::GetSystemTimeAsFileTime(ptr::addr_of(&mut now));
         (now, now)
     } else {
         let (a, m) = if t32 {
@@ -721,7 +721,7 @@ const MOVEFILE_COPY_ALLOWED: u32 = 2;
 /// volume copies), never replacing an existing file; an OS error goes
 /// through Windows' table to `errno` and `_doserrno`.
 fn wrename_in(st: State, old: u64, new: u64) -> i32 {
-    os(st, crate::imports::MoveFileExW(old, new, MOVEFILE_COPY_ALLOWED))
+    os(st, crate::old::MoveFileExW(old, new, MOVEFILE_COPY_ALLOWED))
 }
 
 twin! {
@@ -824,7 +824,7 @@ fn fullpath_in(st: State, abs: u64, rel: u64, max: u64) -> u64 {
         lowio::set_os_error_in(st, GetLastError());
         0
     } else if abs == 0 {
-        let b = heap::alloc_in(st, (need as u64).max(MAX_PATH as u64), false);
+        let b = heap::alloc_in(st, (need as usize).max(MAX_PATH), false).addr();
         if b != 0 {
             WideCharToMultiByte(cp, 0, w, -1, b, need, 0, 0);
         }

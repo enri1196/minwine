@@ -3,11 +3,11 @@
 
 use core::sync::atomic::AtomicU64;
 
-use crt::abi::{LocaleObject, MbState};
-use crt::locale::{Locale, State};
+use crt::abi::{Lconv, LocaleObject, MbState};
+use crt::locale::{Locale, NARROW, State, WIDE, WIDE_FIELDS, conventions};
 use crt::secure::{EILSEQ, EINVAL, ERANGE, Pending, STRUNCATE, Step, utf8_step};
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::ptr::{self, GuestPtr, GuestSlice};
 
 use crate::unit::{Unit, answer, length_within, put};
 use crate::{Crt, errno};
@@ -866,4 +866,32 @@ pub fn wsetlocale(
     }
     out.add(n).write(0);
     out
+}
+
+/// Build the `lconv` that `localeconv` gives at `at` for `state`: the narrow
+/// strings, the eight `char` fields, then the wide strings. The "C" locale's
+/// fields are `UCHAR_MAX` for a program with an unsigned `char`.
+pub fn fill_lconv(at: GuestPtr<Lconv>, state: State, unsigned_char: bool) {
+    let (strings, chars) = conventions(state, unsigned_char);
+    let narrow = GuestSlice::from(field!(at, Lconv.narrow));
+    for (i, &s) in strings.iter().enumerate() {
+        narrow.set(i, ptr::start_of(NARROW[s]).arg());
+    }
+    let fields = GuestSlice::from(field!(at, Lconv.chars));
+    for (i, &value) in chars.iter().enumerate() {
+        fields.set(i, value);
+    }
+    let wide = GuestSlice::from(field!(at, Lconv.wide));
+    for (i, &s) in WIDE_FIELDS.iter().enumerate() {
+        wide.set(i, ptr::start_of(WIDE[strings[s]]).arg());
+    }
+}
+
+/// `setlocale(LC_ALL, NULL)`'s answer for `state` in `buf`, a runtime's own of
+/// this thread.
+pub fn describe(buf: GuestPtr<[u8; 256]>, state: State) -> GuestPtr<u8> {
+    let mut text = [0; 256];
+    let n = state.describe(&mut text);
+    ptr::write_bytes(buf.cast(), &text[..n]);
+    buf.cast()
 }

@@ -558,9 +558,7 @@ pub extern "C" fn _fpclassf(x: f32) -> i32 {
 pub extern "C" fn remquo(x: f64, y: f64, output: Ptr) -> f64 {
     let output = nt_types::wide(output);
     if output == 0 {
-        crate::invalid::parameter();
-        crate::errno::set(crate::errno::EINVAL);
-        return 0.0;
+        return crate::invalid::fail_in(crate::errno::State::App, 0.0);
     }
     let outcome = guest_common::math::evaluate(Format::Binary64, Function::Remquo, [x.to_bits(), y.to_bits(), 0], 0);
     ptr::write_u32(output, outcome.integer as u32);
@@ -571,9 +569,7 @@ pub extern "C" fn remquo(x: f64, y: f64, output: Ptr) -> f64 {
 pub extern "C" fn remquof(x: f32, y: f32, output: Ptr) -> f32 {
     let output = nt_types::wide(output);
     if output == 0 {
-        crate::invalid::parameter();
-        crate::errno::set(crate::errno::EINVAL);
-        return 0.0;
+        return crate::invalid::fail_in(crate::errno::State::App, 0.0);
     }
     let args = [u64::from(x.to_bits()), u64::from(y.to_bits()), 0];
     let outcome = guest_common::math::evaluate(Format::Binary32, Function::Remquo, args, 0);

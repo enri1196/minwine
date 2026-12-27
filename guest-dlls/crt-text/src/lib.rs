@@ -59,7 +59,8 @@ pub mod environ;
 pub mod errno;
 pub mod findfile;
 #[allow(non_snake_case)]
-mod imports;
+pub mod imports;
+pub mod initterm;
 pub mod invalid;
 pub mod locale;
 pub mod lock;

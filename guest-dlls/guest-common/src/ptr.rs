@@ -948,7 +948,6 @@ pod!(
     crt::abi::Finddata64i32,
     crt::abi::MbState,
     crt::abi::FEnv,
-    crt::abi::OnexitTable,
     crt::abi::Utimbuf64,
     // D892: _stat32i64, _ftime64 and the _locale_t block.
     crt::abi::Stat32i64,
@@ -1247,7 +1246,6 @@ pod!(
     crt::abi::Lconv,
     crt::abi::LocaleObject,
     crt::abi::MbState,
-    crt::abi::OnexitTable,
     crt::abi::Stat32,
     crt::abi::Stat32i64,
     crt::abi::Stat64,

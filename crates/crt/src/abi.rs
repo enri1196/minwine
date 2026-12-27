@@ -188,21 +188,6 @@ pub struct FEnv {
 
 assert_layout!(FEnv, size = 8, { fe_ctl: 0, fe_stat: 4 });
 
-/// `_onexit_table_t` (`corecrt_startup.h`). Checked against ucrtbase
-/// `startup.rs` `_initialize_onexit_table`, `_register_onexit_function`
-/// and `_execute_onexit_table`'s former offsets (0, 8, 16), which use this
-/// struct now (step 7 unit E7), as do its `EXE_ATEXIT` and
-/// `EXE_QUICK_EXIT` tables' sizes.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OnexitTable {
-    pub first: Ptr,
-    pub last: Ptr,
-    pub end: Ptr,
-}
-
-assert_layout!(OnexitTable, size = 24 | 12, { first: 0, last: 8 | 4, end: 16 | 8 });
-
 /// `struct __utimbuf64` (`sys/utime.h`). Checked against ucrtbase
 /// `files.rs` `_futime64` and msvcrt `files.rs` `_utime64` (0, 8), which
 /// read it through this struct now.
