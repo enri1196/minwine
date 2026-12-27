@@ -2,14 +2,17 @@
 //! exports too, over ucrtbase's own exception block and state (D913), and
 //! the thread's `set_unexpected` and `_set_se_translator` handlers.
 
+use core::ffi::c_void;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use crt::abi::ThreadExceptionBlock;
+use crt::abi::{ThreadExceptionBlock, TypeDescriptor};
 use crt::cxxeh::rtti::Arch;
 use crt::cxxeh::{Mem, rtti};
 use guest_common::field;
-use guest_common::ptr::{GuestPtr, cdecl, copy, read_ptr};
+use guest_common::ptr::{GuestPtr, cdecl, copy};
 use nt_types::Ptr;
+use nt_types::abi::ExceptionPointers;
+use vcruntime_eh::Raised;
 
 use crate::errno::{self, Ptd};
 
@@ -82,23 +85,28 @@ pub extern "C" fn __std_type_info_compare(lhs: Ptr, rhs: Ptr) -> i32 {
 /// TargetType, BOOL isReference)`: vcruntime140's (D772), with its limit: a
 /// failed reference cast ends the process.
 #[unsafe(no_mangle)]
-pub extern "C" fn __RTDynamicCast(inptr: Ptr, vf_delta: i32, src: Ptr, target: Ptr, is_reference: i32) -> u64 {
-    let [inptr, src, target] = [inptr, src, target].map(nt_types::wide);
-    vcruntime_eh::rtti::dynamic_cast(inptr, vf_delta, src, target, is_reference != 0)
+pub extern "C" fn __RTDynamicCast(
+    object: GuestPtr<c_void>,
+    vf_delta: i32,
+    source: GuestPtr<TypeDescriptor>,
+    target: GuestPtr<TypeDescriptor>,
+    is_reference: i32,
+) -> GuestPtr<c_void> {
+    vcruntime_eh::rtti::dynamic_cast(object, vf_delta, source, target, is_reference != 0)
 }
 
 /// `PVOID __RTtypeid(PVOID inptr)`: vcruntime140's (D907), with its limit:
 /// NULL ends the process.
 #[unsafe(no_mangle)]
-pub extern "C" fn __RTtypeid(inptr: Ptr) -> u64 {
-    vcruntime_eh::rtti::type_id(nt_types::wide(inptr))
+pub extern "C" fn __RTtypeid(object: GuestPtr<c_void>) -> GuestPtr<TypeDescriptor> {
+    vcruntime_eh::rtti::type_id(object)
 }
 
 /// `PVOID __RTCastToVoid(PVOID inptr)`: `dynamic_cast<void *>`, the complete
 /// object of the polymorphic sub-object at `inptr`; NULL for NULL.
 #[unsafe(no_mangle)]
-pub extern "C" fn __RTCastToVoid(inptr: Ptr) -> u64 {
-    vcruntime_eh::rtti::cast_to_void(nt_types::wide(inptr))
+pub extern "C" fn __RTCastToVoid(object: GuestPtr<c_void>) -> GuestPtr<c_void> {
+    vcruntime_eh::rtti::cast_to_void(object)
 }
 
 /// `int _is_exception_typeof(const type_info &type, struct
@@ -108,13 +116,15 @@ pub extern "C" fn __RTCastToVoid(inptr: Ptr) -> u64 {
 /// (native run 51923981536, D1402); so do a NULL `ep` and a `throw;`
 /// (inferred).
 #[unsafe(no_mangle)]
-pub extern "C" fn _is_exception_typeof(type_info: Ptr, pointers: Ptr) -> i32 {
-    let pointers = nt_types::wide(pointers);
-    if pointers == 0 {
+pub extern "C" fn _is_exception_typeof(
+    type_info: GuestPtr<TypeDescriptor>,
+    pointers: GuestPtr<ExceptionPointers>,
+) -> i32 {
+    if pointers.is_null() {
         crate::exit::terminate();
     }
-    // `EXCEPTION_POINTERS.ExceptionRecord`, its first pointer.
-    match vcruntime_eh::is_type_of(read_ptr(pointers), nt_types::wide(type_info)) {
+    let record = field!(pointers, ExceptionPointers.exception_record).read();
+    match vcruntime_eh::is_type_of(Raised::at(GuestPtr::new(nt_types::wide(record))), type_info) {
         Some(found) => found.into(),
         None => crate::exit::terminate(),
     }

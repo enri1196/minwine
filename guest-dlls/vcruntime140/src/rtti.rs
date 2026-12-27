@@ -1,51 +1,50 @@
 //! RTTI at run time (D772): `__std_type_info_hash`, `__std_type_info_compare`,
 //! `__std_type_info_destroy_list`, `__std_type_info_name` (D897),
-//! `__RTDynamicCast` and `__AdjustPointer` (D1178), over `crt::cxxeh::rtti`. RTTI records are read under the guest-pointer
+//! `__RTDynamicCast` and `__AdjustPointer` (D1178), over `vcruntime_eh::rtti`.
+//! RTTI records are read under the guest-pointer
 //! contract (D14): a bad record faults in the caller, as on Windows.
 
-use crt::cxxeh::rtti::Arch;
-use crt::cxxeh::{Mem, rtti};
-use guest_common::ptr::{copy, read_ptr};
-use nt_types::Ptr;
+use core::ffi::c_void;
+
+use crt::abi::{Pmd, TypeDescriptor};
+use guest_common::field;
+use guest_common::ptr::GuestPtr;
+use vcruntime_eh::rtti::{self, TypeInfoData};
 
 use crate::imports;
 
-/// The program's memory.
-struct Guest;
+/// The list of a module's undecorated names (`__type_info_node`,
+/// `vcruntime_typeinfo.h`): an `SLIST_HEADER`, which only ntdll looks into.
+pub enum NameList {}
 
-impl Mem for Guest {
-    fn read(&self, addr: u64, buf: &mut [u8]) -> bool {
-        copy(buf.as_mut_ptr() as u64, addr, buf.len() as u64);
-        true
-    }
+/// One undecorated name, a `malloc` block on the [`NameList`]: the `SLIST_ENTRY`, then the text.
+#[repr(C)]
+pub struct NameNode {
+    next: GuestPtr<NameNode>,
 }
 
 /// `size_t __std_type_info_hash(const __std_type_info_data *data)`.
 #[unsafe(no_mangle)]
-pub extern "C" fn __std_type_info_hash(data: Ptr) -> u64 {
-    let data = nt_types::wide(data);
-    rtti::type_info_hash(&Guest, Arch::OWN, data).unwrap_or_else(vcruntime_eh::bad)
+pub extern "C" fn __std_type_info_hash(data: GuestPtr<TypeInfoData>) -> usize {
+    rtti::hash(data)
 }
 
 /// `int __std_type_info_compare(const __std_type_info_data *lhs, const
 /// __std_type_info_data *rhs)`.
 #[unsafe(no_mangle)]
-pub extern "C" fn __std_type_info_compare(lhs: Ptr, rhs: Ptr) -> i32 {
-    let lhs = nt_types::wide(lhs);
-    let rhs = nt_types::wide(rhs);
-    rtti::type_info_compare(&Guest, Arch::OWN, lhs, rhs).unwrap_or_else(vcruntime_eh::bad)
+pub extern "C" fn __std_type_info_compare(lhs: GuestPtr<TypeInfoData>, rhs: GuestPtr<TypeInfoData>) -> i32 {
+    rtti::compare(lhs, rhs)
 }
 
 /// `void __std_type_info_destroy_list(__type_info_node *root)`: free the
 /// cached names on the list, an `SLIST_HEADER` flushed at once. The nodes
 /// are `malloc`'s (`__std_type_info_name` allocates them).
 #[unsafe(no_mangle)]
-pub extern "C" fn __std_type_info_destroy_list(root: Ptr) {
-    let root = nt_types::wide(root);
+pub extern "C" fn __std_type_info_destroy_list(root: GuestPtr<NameList>) {
     let mut node = imports::RtlInterlockedFlushSList(root);
-    while node != 0 {
-        let next = read_ptr(node);
-        imports::free(node);
+    while !node.is_null() {
+        let next = field!(node, NameNode.next).read();
+        imports::free(node.cast());
         node = next;
     }
 }
@@ -54,12 +53,17 @@ pub extern "C" fn __std_type_info_destroy_list(root: Ptr) {
 /// __type_info_node *root)` (D897): guest-common's core with `malloc`'s
 /// nodes, as ucrtbase's export.
 #[unsafe(no_mangle)]
-pub extern "C" fn __std_type_info_name(data: Ptr, root: Ptr) -> u64 {
-    let data = nt_types::wide(data);
-    let root = nt_types::wide(root);
-    guest_common::typeinfo::name(data, root, imports::malloc, imports::free, |h, e| {
-        imports::RtlInterlockedPushEntrySList(h, e);
-    })
+pub extern "C" fn __std_type_info_name(data: GuestPtr<TypeInfoData>, root: GuestPtr<NameList>) -> GuestPtr<u8> {
+    let name = guest_common::typeinfo::name(
+        data.addr(),
+        root.addr(),
+        |size| imports::malloc(size as usize).addr(),
+        |node| imports::free(GuestPtr::new(node)),
+        |head, node| {
+            imports::RtlInterlockedPushEntrySList(GuestPtr::new(head), GuestPtr::new(node));
+        },
+    );
+    GuestPtr::new(name)
 }
 
 /// `PVOID __RTDynamicCast(PVOID inptr, LONG VfDelta, PVOID SrcType, PVOID
@@ -68,19 +72,22 @@ pub extern "C" fn __std_type_info_name(data: Ptr, root: Ptr) -> u64 {
 /// vcruntime140 cannot raise yet: it ends the process visibly
 /// (`STATUS_NOT_IMPLEMENTED`).
 #[unsafe(no_mangle)]
-pub extern "C" fn __RTDynamicCast(inptr: Ptr, vf_delta: i32, src: Ptr, target: Ptr, is_reference: i32) -> u64 {
-    let [inptr, src, target] = [inptr, src, target].map(nt_types::wide);
-    vcruntime_eh::rtti::dynamic_cast(inptr, vf_delta, src, target, is_reference != 0)
+pub extern "C" fn __RTDynamicCast(
+    object: GuestPtr<c_void>,
+    vf_delta: i32,
+    source: GuestPtr<TypeDescriptor>,
+    target: GuestPtr<TypeDescriptor>,
+    is_reference: i32,
+) -> GuestPtr<c_void> {
+    rtti::dynamic_cast(object, vf_delta, source, target, is_reference != 0)
 }
 
 /// `void *__AdjustPointer(void *this, const PMD &pmd)` (D1178): the base
 /// sub-object `pmd` places in `this`. msvcp140's `exception_ptr` calls it to
 /// copy a thrown object.
 #[unsafe(no_mangle)]
-pub extern "C" fn __AdjustPointer(this: Ptr, pmd: Ptr) -> u64 {
-    let this = nt_types::wide(this);
-    let pmd = nt_types::wide(pmd);
-    rtti::adjust_pointer(&Guest, Arch::OWN, this, pmd).unwrap_or_else(vcruntime_eh::bad)
+pub extern "C" fn __AdjustPointer(this: GuestPtr<c_void>, pmd: GuestPtr<Pmd>) -> GuestPtr<c_void> {
+    rtti::adjust_pointer(this, pmd)
 }
 
 /// `PVOID __RTtypeid(PVOID inptr)` (D907): `typeid` of a polymorphic
@@ -92,6 +99,6 @@ pub extern "C" fn __AdjustPointer(this: Ptr, pmd: Ptr) -> u64 {
 /// reference cast) and a bad locator as `__RTDynamicCast`'s does (`limit
 /// rtti-throw`).
 #[unsafe(no_mangle)]
-pub extern "C" fn __RTtypeid(inptr: Ptr) -> u64 {
-    vcruntime_eh::rtti::type_id(nt_types::wide(inptr))
+pub extern "C" fn __RTtypeid(object: GuestPtr<c_void>) -> GuestPtr<TypeDescriptor> {
+    rtti::type_id(object)
 }

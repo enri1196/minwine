@@ -1,7 +1,10 @@
 //! `_CxxThrowException`, `__CxxFrameHandler3` (M8b Task 14, D165) and
 //! `__CxxLongjmpUnwind` (D1150).
 
-use nt_types::Ptr;
+use core::ffi::c_void;
+
+use crt::abi::ThrowInfo;
+use guest_common::ptr::GuestPtr;
 
 use crate::imports;
 use crate::state::Vcr;
@@ -11,8 +14,14 @@ use crate::state::Vcr;
 /// one is assembly (`vcruntime_eh::assembly!`, D1150).
 #[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn __CxxFrameHandler3(record: u64, frame: u64, context: u64, dc: u64) -> u32 {
-    vcruntime_eh::eh::frame_handler3::<Vcr>(record, frame, context, dc)
+pub extern "system" fn __CxxFrameHandler3(
+    record: GuestPtr<nt_types::abi::ExceptionRecord>,
+    frame: GuestPtr<vcruntime_eh::StackFrame>,
+    context: GuestPtr<vcruntime_eh::Context>,
+    dispatcher: GuestPtr<nt_types::abi::DispatcherContext>,
+) -> vcruntime_eh::Disposition {
+    use vcruntime_eh::eh::{Dispatch, frame_handler3};
+    frame_handler3::<Vcr>(&Dispatch::new(record, frame, context, dispatcher))
 }
 
 /// `void _CxxThrowException(void *object, _ThrowInfo *info)`: raise the C++
@@ -23,11 +32,8 @@ pub extern "system" fn __CxxFrameHandler3(record: u64, frame: u64, context: u64,
 /// label below (D1150).
 #[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 #[allow(non_snake_case)]
-pub extern "system" fn _CxxThrowException(object: Ptr, info: Ptr) -> ! {
-    #[cfg(target_arch = "x86")]
-    vcruntime_eh::eh32::throw(object, info, imports::RtlRaiseException);
-    #[cfg(not(target_arch = "x86"))]
-    vcruntime_eh::eh::throw::<Vcr>(object, info, imports::RtlRaiseException)
+pub extern "system" fn _CxxThrowException(object: GuestPtr<c_void>, info: GuestPtr<ThrowInfo>) -> ! {
+    vcruntime_eh::throw::<Vcr>(object, info, imports::RtlRaiseException)
 }
 
 #[cfg(all(windows, target_arch = "x86"))]
@@ -47,6 +53,6 @@ core::arch::global_asm!(
 /// `longjmp` calls for a function with C++ exception handling.
 #[cfg(target_arch = "x86")]
 #[unsafe(no_mangle)]
-pub extern "system" fn __CxxLongjmpUnwind(buffer: Ptr) {
+pub extern "system" fn __CxxLongjmpUnwind(buffer: GuestPtr<vcruntime_eh::eh32::JumpBuffer>) {
     vcruntime_eh::eh32::longjmp_unwind::<Vcr>(buffer);
 }

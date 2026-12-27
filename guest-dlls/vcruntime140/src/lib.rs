@@ -37,10 +37,7 @@ vcruntime_eh::assembly!(state::Vcr);
 /// process attach.
 extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 {
     const DLL_PROCESS_ATTACH: u32 = 1;
-    if reason == DLL_PROCESS_ATTACH && !state::attach() {
-        return 0;
-    }
-    1
+    if reason == DLL_PROCESS_ATTACH { state::attach().into() } else { 1 }
 }
 
 guest_common::dll_entry!(dll_main);
