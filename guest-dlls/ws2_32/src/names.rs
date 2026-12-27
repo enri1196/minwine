@@ -329,9 +329,13 @@ fn nameinfo<T: Unit>(addr: (GuestPtr<SockAddr>, i32), host: Output<T>, service: 
         if !service.wanted() {
             flags |= ni::NUMERICSERV;
         }
-        let (h, s) = name_info(&a, flags)?;
+        let (h, number) = name_info(&a, flags | ni::NUMERICSERV)?;
         host.put(&h, T::SHORT_HOST)?;
-        service.put(&s, ERROR_INSUFFICIENT_BUFFER)
+        // The names are those of `getservbyport`, not of the host's file (native
+        // run B15).
+        let over: &[u8] = if flags & ni::DGRAM != 0 { b"udp" } else { b"tcp" };
+        let named = if flags & ni::NUMERICSERV != 0 { None } else { database::service_by_port(a.port, Some(over)) };
+        service.put(named.map_or(&number, |e| e.name.as_bytes()), ERROR_INSUFFICIENT_BUFFER)
     }))
 }
 

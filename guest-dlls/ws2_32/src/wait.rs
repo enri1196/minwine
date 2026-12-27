@@ -5,9 +5,9 @@
 use alloc::vec::Vec;
 
 use guest_common::field;
-use nt_types::NtStatus;
 use nt_types::abi::{FD_SETSIZE, FdSet, Plain, TimeVal, WsaNetworkEvents, WsaPollFd};
 use nt_types::socket::{self as ns, op, ready};
+use nt_types::{NtStatus, Ptr};
 use winsock::{events, poll};
 
 use crate::asynch;
@@ -17,7 +17,6 @@ use crate::imports::{self as im, ProcessHeap};
 use crate::kernel::{self, EventKind};
 use crate::ptr::{GuestPtr, GuestSlice};
 use crate::request::{ask, ask_host, polled, tell};
-use crate::sock;
 use crate::started;
 use crate::text::bytes;
 
@@ -156,6 +155,14 @@ struct Entry {
     events: i16,
 }
 
+impl Entry {
+    /// Whether the program gave no number of a socket, as `INVALID_SOCKET` is
+    /// none.
+    fn is_below_zero(&self) -> bool {
+        self.socket.wide() >> (Ptr::BITS - 1) != 0
+    }
+}
+
 fn poll_array(fds: GuestPtr<WsaPollFd>, n: u32, timeout_ms: i32) -> R<i32> {
     started()?;
     if n == 0 {
@@ -168,20 +175,19 @@ fn poll_array(fds: GuestPtr<WsaPollFd>, n: u32, timeout_ms: i32) -> R<i32> {
     if n > (ns::MAX_TRANSFER as usize - ns::PollHeader::SIZE) / ns::PollEntry::SIZE {
         return Err(WSAEINVAL);
     }
-    // Every entry is looked at in its turn before anything waits (native run
-    // B15): what is no socket is told so, whatever its events, and the events of
-    // a socket that there are not end the call. A bad array faults before this
-    // call has memory of its own.
+    // Every entry is looked at in its turn before anything waits (native runs B15
+    // and B16): a number below 0 is told that it is no socket, whatever its
+    // events, and events that there are not end the call. A bad array faults
+    // before this call has memory of its own.
     let entry = |i: usize| {
         let at = fds.add(i);
         let socket: Socket = field!(at, WsaPollFd.fd).cast().read();
         Entry { at, socket, events: field!(at, WsaPollFd.events).read() }
     };
-    let all_good = (0..n).map(entry).all(|e| poll::interest(e.events).is_ok());
     for e in (0..n).map(entry) {
         let revents = field!(e.at, WsaPollFd.revents);
         revents.write(0);
-        if !all_good && sock::info(e.socket).is_err() {
+        if e.is_below_zero() {
             revents.write(poll::POLLNVAL);
         } else {
             poll::interest(e.events)?;

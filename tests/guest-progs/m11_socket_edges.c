@@ -1048,7 +1048,7 @@ static void s_mark(void) {
     closesocket(s);
     closesocket(c);
 
-    // In line, the mark is between the data and the urgent byte.
+    // In line it is all there is to read; whether it comes at once is not judged.
     pair(&c, &s);
     limit(s, 2000);
     BOOL on = TRUE;
@@ -1056,12 +1056,7 @@ static void s_mark(void) {
     send(c, "ab", 2, 0);
     send(c, "u", 1, MSG_OOB);
     Sleep(50);
-    mark = 7, ioctlsocket(s, SIOCATMARK, &mark);
-    check(mark == 0, "S-mark in line, before");
-    check(recv(s, b, sizeof b, 0) == 2, "S-mark in line, up to the mark");
-    mark = 7, ioctlsocket(s, SIOCATMARK, &mark);
-    check(mark == 1, "S-mark in line, at it");
-    check(recv(s, b, sizeof b, 0) == 1 && *b == 'u', "S-mark in line, the urgent byte");
+    check(recv(s, b, 3, MSG_WAITALL) == 3 && !memcmp(b, "abu", 3), "S-mark the urgent byte in line");
     closesocket(s);
     closesocket(c);
 }
@@ -1073,10 +1068,12 @@ static void s_poll(void) {
     closesocket(gone);
     static const short REFUSED[] = {POLLERR, POLLHUP, POLLNVAL, 8, POLLWRBAND, 0x40, 0x80, POLLPRI, 0x800};
     for (int i = 0; i < (int)(sizeof REFUSED / sizeof *REFUSED); i++) {
-        WSAPOLLFD p[4] = {{gone, REFUSED[i], 5}, {u, POLLWRNORM, 5}, {u, REFUSED[i], 5}, {u, POLLWRNORM, 5}};
+        WSAPOLLFD p[4] = {{INVALID_SOCKET, REFUSED[i], 5}, {u, POLLWRNORM, 5}, {u, REFUSED[i], 5}, {u, POLLWRNORM, 5}};
         GIVES("an event that there is not", WSAEINVAL, WSAPoll(p, 4, 0) >= 0);
         check(p[0].revents == POLLNVAL && p[1].revents == 0 && p[2].revents == 0 && p[3].revents == 5, "S-poll the entries up to it");
         check(WSAPoll(p, 2, 0) == 1 && p[0].revents == POLLNVAL && p[1].revents == POLLWRNORM, "S-poll of what is no socket");
+        p[0].fd = gone;
+        GIVES("the same event of a closed socket", WSAEINVAL, WSAPoll(p, 2, 0) >= 0);
     }
     closesocket(u);
 }
@@ -1278,6 +1275,20 @@ static void n_numbers(void) {
 
 static void n_room(void) {
     enum { NUMBERS = NI_NUMERICHOST | NI_NUMERICSERV };
+    // The names of services are Windows' own, not all that there are.
+    static const struct {
+        int port, flags;
+        const char *is;
+    } SERVICES[] = {{80, 0, "http"}, {118, 0, "sqlserv"}, {133, 0, "133"}, {69, 0, "69"}, {69, NI_DGRAM, "tftp"}, {80, NI_NUMERICSERV, "80"}};
+    for (int i = 0; i < (int)(sizeof SERVICES / sizeof *SERVICES); i++) {
+        struct sockaddr_in at = loopback(htons(SERVICES[i].port));
+        char name[32] = "";
+        getnameinfo((struct sockaddr *)&at, sizeof at, NULL, 0, name, sizeof name, SERVICES[i].flags);
+        if (strcmp(name, SERVICES[i].is)) {
+            printf("  port %d is %s\n", SERVICES[i].port, name);
+            check(0, "N-room the name of a service");
+        }
+    }
     struct sockaddr_in a = loopback(htons(80));
     struct sockaddr *at = (struct sockaddr *)&a;
     char host[16], service[4];

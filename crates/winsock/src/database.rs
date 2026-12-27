@@ -4,7 +4,9 @@
 //! Windows reads `drivers\etc\protocol` and `drivers\etc\services`;
 //! minwine's prefix has neither file, so the entries are compiled in. The
 //! numbers are IANA's. Which entries and aliases a Windows installation
-//! lists, and in what order, is inferred until a native run lists them.
+//! lists, and in what order, is inferred until a native run lists them. The names
+//! of the ports below 200 are those that native runs B15 and B16 met; that the
+//! four they added are of TCP is inferred.
 
 use crate::error::{WSAHOST_NOT_FOUND, WSATYPE_NOT_FOUND};
 use crate::proto::{SOCK_DGRAM, SOCK_STREAM};
@@ -172,6 +174,7 @@ pub static SERVICES: &[Service] = &[
     s("sunrpc", 111, "udp", &["rpcbind", "portmap"]),
     s("auth", 113, "tcp", &["ident", "tap"]),
     s("uucp-path", 117, "tcp", &[]),
+    s("sqlserv", 118, "tcp", &[]),
     s("nntp", 119, "tcp", &["usenet"]),
     s("ntp", 123, "udp", &[]),
     s("epmap", 135, "tcp", &["loc-srv"]),
@@ -181,6 +184,9 @@ pub static SERVICES: &[Service] = &[
     s("netbios-dgm", 138, "udp", &["nbdatagram"]),
     s("netbios-ssn", 139, "tcp", &["nbsession"]),
     s("imap", 143, "tcp", &["imap4"]),
+    s("sql-net", 150, "tcp", &[]),
+    s("sqlsrv", 156, "tcp", &[]),
+    s("pcmail-srv", 158, "tcp", &[]),
     s("snmp", 161, "udp", &[]),
     s("snmptrap", 162, "udp", &["snmp-trap"]),
     s("print-srv", 170, "tcp", &[]),
