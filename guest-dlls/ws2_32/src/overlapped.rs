@@ -243,11 +243,14 @@ pub extern "system" fn WSASendTo(
     }))
 }
 
+/// `WSACMSGHDR`: a length as wide as a pointer, a level and a type.
+const CONTROL_HEADER: usize = size_of::<Ptr>() + 8;
+
 /// `int WSASendMsg(SOCKET Handle, LPWSAMSG lpMsg, DWORD dwFlags, LPDWORD
 /// lpNumberOfBytesSent, LPWSAOVERLAPPED lpOverlapped,
 /// LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)`: `WSASendTo` with
 /// the arguments in a `WSAMSG`. Control data (a source address, ...) cannot
-/// be passed on: `WSAEOPNOTSUPP` (inferred) rather than a send without it.
+/// be passed on: `WSAEOPNOTSUPP` (minwine's own) rather than a send without it.
 /// The structure's own flags are not looked at: only `dwFlags` is documented
 /// for a send.
 pub extern "system" fn WSASendMsg(
@@ -268,6 +271,15 @@ pub extern "system" fn WSASendMsg(
         }
         if m.control.len != 0 {
             sock::info(s)?;
+            // A record that is none (native run B12).
+            let record = if m.control.len as usize >= CONTROL_HEADER {
+                GuestPtr::<Ptr>::new(nt_types::wide(m.control.buf)).read() as usize
+            } else {
+                0
+            };
+            if record < CONTROL_HEADER || record > m.control.len as usize {
+                return Err(WSAEINVAL);
+            }
             return Err(WSAEOPNOTSUPP);
         }
         let buffers = GuestPtr::new(nt_types::wide(m.buffers));

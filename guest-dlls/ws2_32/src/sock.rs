@@ -307,8 +307,11 @@ pub extern "system" fn listen(s: Socket, backlog: i32) -> i32 {
 }
 
 /// `accept`'s look at the peer's buffer, before a connection is taken, as
-/// Windows does.
+/// Windows does. Without a length the peer is not asked for (native run B12).
 pub fn peer_room(s: Socket, addr: GuestPtr<SockAddr>, addrlen: GuestPtr<i32>) -> R<Option<Room>> {
+    if addrlen.is_null() {
+        return Ok(None);
+    }
     AddressOut::new(addr, addrlen).map(|out| out.room(|| Ok(info(s)?.family))).transpose()
 }
 

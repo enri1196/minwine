@@ -69,13 +69,19 @@ pub struct Resolved {
     own: bool,
     /// The host's address was given as a number.
     numeric: bool,
+    /// The name asked for was `localhost`.
+    localhost: bool,
 }
 
 impl Resolved {
     /// The canonical name follows the [`ns::ResolvedHeader`].
     const NAME_AT: usize = <ns::ResolvedHeader as Plain>::SIZE;
 
+    /// `localhost` is a name of this computer (native run B12).
     pub fn canonical(&self) -> &[u8] {
+        if self.localhost && self.canon_len != 0 {
+            return HOST_NAME.as_bytes();
+        }
         &self.out[Self::NAME_AT..Self::NAME_AT + self.canon_len]
     }
 
@@ -109,6 +115,7 @@ pub fn resolve(node: Option<&[u8]>, service: Option<&[u8]>, hints: Hints) -> R<R
     let numeric_service = hints.flags & ai::NUMERICSERV != 0;
     let (port, socket_type) = database::service(service.unwrap_or(&[]), hints.socket_type, numeric_service)?;
     let number = node.and_then(text::numeric_host);
+    let localhost = node.is_some_and(is_localhost);
     let (own, numeric) = (node.is_none(), number.is_some());
     let node = number.or(node);
     // The host wants one of the two.
@@ -151,7 +158,17 @@ pub fn resolve(node: Option<&[u8]>, service: Option<&[u8]>, hints: Hints) -> R<R
     if Resolved::NAME_AT + canon_len + count * ns::RESOLVED_SIZE > out.len() {
         return Err(WSANO_RECOVERY);
     }
-    Ok(Resolved { out, count, canon_len, port, socket_type, protocol: hints.protocol, own, numeric })
+    Ok(Resolved { out, count, canon_len, port, socket_type, protocol: hints.protocol, own, numeric, localhost })
+}
+
+fn is_localhost(name: &[u8]) -> bool {
+    name.strip_suffix(b".").unwrap_or(name).eq_ignore_ascii_case(b"localhost")
+}
+
+/// The name that a host of the name `name` has: this computer's for `localhost`
+/// (native runs B8 and B12).
+pub fn official(name: Bytes) -> R<Bytes> {
+    if is_localhost(&name) { copy_of(HOST_NAME.as_bytes()) } else { Ok(name) }
 }
 
 /// The name asked for: an empty one, and `..localmachine`, is this
@@ -462,7 +479,7 @@ impl HostAddress {
             }
         };
         let (name, _) = name_info(&a, ni::NAMEREQD | ni::NUMERICSERV)?;
-        Ok(Host { name, af, length, addrs, count: 1 })
+        Ok(Host { name: official(name)?, af, length, addrs, count: 1 })
     }
 }
 

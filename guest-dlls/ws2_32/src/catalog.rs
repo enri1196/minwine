@@ -169,37 +169,41 @@ pub extern "system" fn WSARemoveServiceClass(class: GuestPtr<Guid>) -> i32 {
     int(started().and(Err(if class.is_null() { WSAEINVAL } else { WSATYPE_NOT_FOUND })))
 }
 
+/// The error of a registration in `name_space`: DNS takes none, and nothing else
+/// is there (native run B12).
+pub fn unregistered(name_space: u32, provider: Option<Guid>) -> WsaError {
+    match namespace::select(name_space, provider).map_err(WsaError::from) {
+        Ok(()) => ERROR_NOT_SUPPORTED,
+        Err(WSASERVICE_NOT_FOUND) => WSANO_DATA,
+        Err(e) => e,
+    }
+}
+
 /// `WSASetServiceA` and `W(lpqsRegInfo, essOperation, dwControlFlags)`: DNS
 /// takes no registration. Learn calls the operation a "NOP for the DNS
-/// namespace"; minwine says `WSAEOPNOTSUPP` instead of a success that
-/// publishes nothing. A service to remove is not there
-/// (`WSASERVICE_NOT_FOUND`, Learn).
+/// namespace"; Windows refuses it.
 pub extern "system" fn set_service(info: GuestPtr<WsaQuerySet>, operation: u32, _flags: u32) -> i32 {
     /// `RNRSERVICE_REGISTER`, `RNRSERVICE_DEREGISTER`, `RNRSERVICE_DELETE`.
-    const REGISTER: u32 = 0;
     const DELETE: u32 = 2;
     int(started().and_then(|()| {
-        if info.is_null() || operation > DELETE {
+        if info.is_null() {
+            return Err(WSAEFAULT);
+        }
+        if operation > DELETE {
             return Err(WSAEINVAL);
         }
         let q = info.read();
-        if q.size as usize != size_of::<WsaQuerySet>() || q.instance_name == 0 || q.class_id == 0 {
-            return Err(WSAEINVAL);
-        }
         // Learn: with a provider named, the name space is ignored.
-        match guid(GuestPtr::new(nt_types::wide(q.provider))) {
-            Some(p) => namespace::select(namespace::NS_ALL, Some(p))?,
-            None => namespace::select(q.name_space, None)?,
-        }
-        Err(if operation == REGISTER { WSAEOPNOTSUPP } else { WSASERVICE_NOT_FOUND })
+        let provider = guid(GuestPtr::new(nt_types::wide(q.provider)));
+        Err(unregistered(if provider.is_some() { namespace::NS_ALL } else { q.name_space }, provider))
     }))
 }
 
 /// `WSAUnadvertiseProvider(puuidProviderId)`: no provider can be advertised
-/// here (`WSAAdvertiseProvider` is absent), so any is `WSAEINVAL`, the one
-/// error Learn gives.
+/// here (`WSAAdvertiseProvider` is absent), so there is none (the error is of
+/// native run B11).
 pub extern "system" fn WSAUnadvertiseProvider(_provider: GuestPtr<Guid>) -> i32 {
-    int(Err(WSAEINVAL))
+    int(Err(WSASERVICE_NOT_FOUND))
 }
 
 /// `BOOL WSAGetQOSByName(SOCKET s, LPWSABUF lpQOSName, LPQOS lpQOS)`: there

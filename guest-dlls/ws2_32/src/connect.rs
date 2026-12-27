@@ -221,22 +221,19 @@ fn accept(s: Socket, addr: GuestPtr<SockAddr>, addrlen: GuestPtr<i32>, condition
     }
     let room = sock::peer_room(s, addr, addrlen)?;
     let c = sock::take_connection(s)?;
-    let (c, closed) = match condition {
-        None => (c, false),
+    let c = match condition {
+        None => c,
         Some(condition) => choose(s, c, condition)?,
     };
-    if !closed {
-        crate::asynch::accepted(s, c.socket.socket());
-    }
+    crate::asynch::accepted(s, c.socket.socket());
     if let (Some(room), Some(peer)) = (room, c.peer) {
         room.write(&peer);
     }
     Ok(c.socket)
 }
 
-/// The condition function's word on `c`: the connection if it is accepted, and
-/// whether its listening socket `s` was closed meanwhile.
-fn choose(s: Socket, c: Connection, condition: Asked) -> R<(Connection, bool)> {
+/// The condition function's word on `c`: the connection if it is accepted.
+fn choose(s: Socket, c: Connection, condition: Asked) -> R<Connection> {
     let mut place = 0u32;
     let id = match asking(s, c.socket.socket(), Frame::of(&mut place)) {
         Ok(id) => id,
@@ -246,29 +243,31 @@ fn choose(s: Socket, c: Connection, condition: Asked) -> R<(Connection, bool)> {
         }
     };
     let verdict = condition.about(&c).unwrap_or(Verdict::Reject);
-    let closed = asked(id);
-    let e = match verdict {
-        Verdict::Accept => return Ok((c, closed)),
+    if asked(id) {
+        // Its listening socket was closed meanwhile: nothing comes of any verdict
+        // (native runs B11 and B12).
+        refuse(c.socket);
+        let gone = matches!(verdict, Verdict::Reject | Verdict::Defer) && sock::info(s).is_err();
+        return Err(if gone { WSAENOTSOCK } else { WSAEINVAL });
+    }
+    match verdict {
+        Verdict::Accept => Ok(c),
         Verdict::Reject => {
             refuse(c.socket);
-            return Err(WSAECONNREFUSED);
+            Err(WSAECONNREFUSED)
         }
-        Verdict::Defer => WSATRY_AGAIN,
+        Verdict::Defer => {
+            defer(s, c)?;
+            Err(WSATRY_AGAIN)
+        }
         // Learn: a value that is not valid is WSAEINVAL. The connection does not
         // stay for the next call (native run B9). Its peer hears nothing of that
         // on Windows; here it is refused, not left to wait.
         Verdict::Invalid => {
             refuse(c.socket);
-            return Err(WSAEINVAL);
+            Err(WSAEINVAL)
         }
-    };
-    if closed {
-        // Nothing is left to defer on (the code is inferred).
-        refuse(c.socket);
-        return Err(WSAENOTSOCK);
     }
-    defer(s, c)?;
-    Err(e)
 }
 
 /// Where a connect call's two addresses go, and its time limit.
@@ -418,6 +417,10 @@ fn by_name<T: Unit>(
         let r = names::resolve(Some(&node), Some(&service), hints)?;
         let mut to = addresses(r.count)?;
         to.extend(r.entries().filter_map(|e| connect::reachable(fam, e.addr)));
+        if to.is_empty() {
+            // Learn has WSAEHOSTUNREACH; Windows says this (native run B12).
+            return Err(WSAHOST_NOT_FOUND);
+        }
         connect_any(s, &to, &wanted)
     }))
 }
@@ -426,7 +429,6 @@ fn by_name<T: Unit>(
 /// LPDWORD LocalAddressLength, LPSOCKADDR LocalAddress, LPDWORD
 /// RemoteAddressLength, LPSOCKADDR RemoteAddress, const struct timeval
 /// *timeout, LPWSAOVERLAPPED Reserved)`: connect to the addresses of a name.
-/// A name with none the socket can reach is `WSAEHOSTUNREACH`.
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn WSAConnectByNameW(
     s: Socket,

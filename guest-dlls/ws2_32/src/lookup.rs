@@ -25,12 +25,12 @@ use winsock::namespace::{self, Class, PROVIDER};
 use winsock::proto::{self, SOCKADDR_IN6_SIZE};
 use winsock::text;
 
-use crate::catalog::guid;
+use crate::catalog::{guid, unregistered};
 use crate::completion::{self, Event, ended_with};
 use crate::error::*;
 use crate::imports::ProcessHeap;
 use crate::kernel;
-use crate::names::{self, Found, Hints, Resolved, host_or_own};
+use crate::names::{self, Found, Hints, Resolved, host_or_own, official};
 use crate::ptr::{self, GuestFn, GuestPtr, GuestSlice};
 use crate::sock;
 use crate::started;
@@ -253,9 +253,7 @@ struct Extra {
 /// the ANSI form does not (Learn).
 fn addrinfo<T: Unit>(node: GuestPtr<T>, service: GuestPtr<T>, x: &Extra, asynchronous: bool) -> R<()> {
     started()?;
-    if x.result.is_null() {
-        return Err(WSAEINVAL);
-    }
+    // NULL is as bad as any other (native run B11).
     x.result.write(GuestPtr::null());
     let has_routine = x.routine != 0;
     let any = !x.timeout.is_null() || !x.block.is_null() || has_routine || !x.handle.is_null();
@@ -267,7 +265,6 @@ fn addrinfo<T: Unit>(node: GuestPtr<T>, service: GuestPtr<T>, x: &Extra, asynchr
     if has_routine && field!(x.block, Overlapped.event).read() != 0 {
         return Err(WSAEINVAL);
     }
-    namespace::select(x.name_space, guid(x.provider))?;
     let h = if x.hints.is_null() { AddrInfoEx::default() } else { x.hints.read() };
     if [h.addrlen, h.canonname, h.addr, h.next].iter().any(|v| *v != 0) {
         return Err(WSANO_RECOVERY);
@@ -279,18 +276,24 @@ fn addrinfo<T: Unit>(node: GuestPtr<T>, service: GuestPtr<T>, x: &Extra, asynchr
     if node.is_none() && service.is_none() {
         return Err(WSAHOST_NOT_FOUND);
     }
+    // The text form of an address needs no lookup, in no name space.
+    let number = node.as_deref().is_none_or(|n| text::numeric_host(n).is_some());
+    if !number {
+        namespace::select(x.name_space, guid(x.provider))?;
+    }
     let node = node.map(host_or_own).transpose()?;
     let query = Query { node, service, hints, chain: Chain::of::<T> };
     if !x.block.is_null() {
-        // The text form of an address needs no lookup: the call has the answer,
-        // and nobody is told of an end (native run B6).
+        // The call has the answer, or knows that there is none, and nobody is told
+        // of an end (native runs B6 and B12).
         if !x.handle.is_null() {
             // There is nothing to cancel, unless it waits.
             x.handle.write(HNameLookup::NULL);
         }
-        let number = Hints { flags: hints.flags | ai::NUMERICHOST, ..hints };
-        let Ok(chain) = query.run(number) else { return pending(query, x, limit) };
-        x.result.write(chain.give());
+        if !number && hints.flags & ai::NUMERICHOST == 0 {
+            return pending(query, x, limit);
+        }
+        x.result.write(query.run(hints)?.give());
         return Ok(());
     }
     let chain = match limit {
@@ -413,12 +416,11 @@ pub extern "system" fn GetAddrInfoExOverlappedResult(block: GuestPtr<Overlapped>
 /// `SetAddrInfoExA` and `W(pName, pServiceName, pAddresses, dwAddressCount,
 /// lpBlob, dwFlags, dwNameSpace, lpNspId, timeout, lpOverlapped,
 /// lpCompletionRoutine, lpNameHandle)`: the DNS provider does "not currently
-/// support name registration" (Learn): `WSAEOPNOTSUPP` (the code is
-/// inferred). The last four are reserved. The names are not looked at, so both
-/// forms are one function.
+/// support name registration" (Learn). The last four are reserved. The names are
+/// not looked at, so both forms are one function.
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn set_addrinfo(
-    name: GuestPtr<u8>,
+    _name: GuestPtr<u8>,
     _service: GuestPtr<u8>,
     _addresses: GuestPtr<SocketAddress>,
     _count: u32,
@@ -433,11 +435,7 @@ pub extern "system" fn set_addrinfo(
 ) -> WsaError {
     resolver_result(started().and_then(|()| {
         let reserved = !timeout.is_null() || !block.is_null() || routine != 0 || !handle.is_null();
-        if name.is_null() || reserved {
-            return Err(WSAEINVAL);
-        }
-        namespace::select(name_space, guid(provider))?;
-        Err(WSAEOPNOTSUPP)
+        Err(if reserved { WSAEINVAL } else { unregistered(name_space, guid(provider)) })
     }))
 }
 
@@ -459,12 +457,14 @@ struct Lookup {
 static LOOKUPS: HandleTable<Box<Lookup, ProcessHeap>, 256, HLookup> = HandleTable::new();
 
 /// The one result of a query of `class` for `name` (NULL: this computer's),
-/// its addresses restricted to the pairs of family and protocol in `allowed`.
-fn answer(class: Class, name: Option<Bytes>, allowed: &[(i32, i32)]) -> R<Answer> {
+/// its addresses restricted to the pairs of family and protocol in `allowed`. A
+/// `service` of the program's own keeps the name it gives.
+fn answer(class: Class, name: Option<Bytes>, allowed: &[(i32, i32)], service: bool) -> R<Answer> {
     let mut addrs = Vec::new_in(ProcessHeap::new());
     let (udp, port) = match class {
         Class::Port { udp, port } => (udp, port),
-        _ => (false, 0),
+        // Datagrams, unless the program names others (native run B12).
+        _ => (!allowed.iter().any(|(_, p)| [0, proto::IPPROTO_TCP].contains(p)), 0),
     };
     if class == Class::HostByText {
         let name = name.ok_or(WSAEINVAL)?;
@@ -479,29 +479,38 @@ fn answer(class: Class, name: Option<Bytes>, allowed: &[(i32, i32)]) -> R<Answer
     let name = host_or_own(given.unwrap_or_else(bytes))?;
     let (socket_type, protocol) =
         if udp { (proto::SOCK_DGRAM, proto::IPPROTO_UDP) } else { (proto::SOCK_STREAM, proto::IPPROTO_TCP) };
-    let r = names::resolve(Some(&name), None, Hints { flags: 0, family: family::UNSPEC, socket_type, protocol })?;
+    // Of IPv4, unless the program names others (native run B12).
+    let family = if allowed.is_empty() { family::V4 } else { family::UNSPEC };
+    let r = names::resolve(Some(&name), None, Hints { flags: 0, family, socket_type, protocol })?;
     addrs.try_reserve_exact(r.count).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?;
     for found in r.entries() {
         if namespace::admits(allowed.iter().copied(), proto::family_to(found.addr.family), protocol) {
             addrs.push(Found { addr: Addr { port, ..found.addr }, ..found });
         }
     }
-    if addrs.is_empty() { Err(WSANO_DATA) } else { Ok(Answer { name, addrs }) }
+    if addrs.is_empty() {
+        return Err(WSANO_DATA);
+    }
+    Ok(Answer { name: if service { name } else { official(name)? }, addrs })
 }
 
 /// `INT WSALookupServiceBegin(LPWSAQUERYSET lpqsRestrictions, DWORD
 /// dwControlFlags, LPHANDLE lphLookup)`.
 fn begin<T: Unit>(query: GuestPtr<WsaQuerySet>, flags: u32, handle: GuestPtr<HLookup>) -> i32 {
     done(started().and_then(|()| {
-        if query.is_null() || handle.is_null() {
+        // The errors here are those of native run B12.
+        if query.is_null() {
+            return Err(WSAEFAULT);
+        }
+        if handle.is_null() {
             return Err(WSAEINVAL);
         }
         let q = query.read();
-        if q.size as usize != size_of::<WsaQuerySet>() {
-            return Err(WSAEINVAL);
+        if (q.size as usize) < size_of::<WsaQuerySet>() {
+            return Err(WSAEFAULT);
         }
         // Learn: the class is required.
-        let class = guid(GuestPtr::new(nt_types::wide(q.class_id))).ok_or(WSAEINVAL)?;
+        let class = guid(GuestPtr::new(nt_types::wide(q.class_id))).ok_or(WSA_INVALID_PARAMETER)?;
         namespace::select(q.name_space, guid(GuestPtr::new(nt_types::wide(q.provider))))?;
         if flags & namespace::LUP_CONTAINERS != 0 {
             // Learn: the answer of a name space without containers.
@@ -511,19 +520,17 @@ fn begin<T: Unit>(query: GuestPtr<WsaQuerySet>, flags: u32, handle: GuestPtr<HLo
         // A bad pointer faults before this call has memory of its own.
         handle.probe_write();
         let protocols = GuestPtr::<[i32; 2]>::new(nt_types::wide(q.protocols));
-        let count = q.protocol_count as usize;
-        if !protocols.is_null() {
+        // A count without a list is none.
+        let count = if protocols.is_null() { 0 } else { q.protocol_count as usize };
+        if count != 0 {
             let size = count.checked_mul(size_of::<[i32; 2]>()).ok_or(WSA_NOT_ENOUGH_MEMORY)?;
             sock::touch(GuestSlice::new(protocols.cast(), size));
         }
         let name = optional(GuestPtr::<T>::new(nt_types::wide(q.instance_name)))?;
-        if count != 0 && protocols.is_null() {
-            return Err(WSAEINVAL);
-        }
         let mut allowed: Vec<(i32, i32), ProcessHeap> = Vec::new_in(ProcessHeap::new());
         allowed.try_reserve_exact(count).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?;
         allowed.extend((0..count).map(|i| <(i32, i32)>::from(protocols.add(i).read())));
-        let answer = answer(known, name, &allowed)?;
+        let answer = answer(known, name, &allowed, flags & namespace::LUP_RES_SERVICE != 0)?;
         let lookup = Box::new_in(Lookup { flags, class, answer, given: false }, ProcessHeap::new());
         handle.write(LOOKUPS.insert(lookup).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?);
         Ok(())
@@ -639,9 +646,9 @@ impl Shape {
             T::put(to.part(self.name), str_of(&l.answer.name));
         }
         for (i, found) in addrs.iter().enumerate() {
-            // The service is the remote side, or with LUP_RES_SERVICE the
-            // local one; the other side is any address (Learn: it "needs to
-            // be usable in either case").
+            // The host is the remote side, and the local one any address (Learn:
+            // it "needs to be usable in either case"). With LUP_RES_SERVICE the
+            // remote side is any address too, at the port (native run B12).
             let any = Addr { port: 0, ip: [0; 16], flowinfo: 0, scope_id: 0, ..found.addr };
             let side = |which: usize, addr: &Addr| {
                 let at = self.sockaddrs + (2 * i + which) * Self::SOCKADDR;
@@ -649,8 +656,9 @@ impl Shape {
                 ptr::write_bytes(to.part(at), &sockaddr[..length]);
                 SocketAddress { sockaddr: to.pointer(at), length: length as i32 }
             };
-            let (service, other) = (side(0, &found.addr), side(1, &any));
-            let (local, remote) = if has(namespace::LUP_RES_SERVICE) { (service, other) } else { (other, service) };
+            let own = Addr { port: found.addr.port, ..any };
+            let host = if has(namespace::LUP_RES_SERVICE) { &own } else { &found.addr };
+            let (remote, local) = (side(0, host), side(1, &any));
             to.part::<CsAddrInfo>(self.records).add(i).write(CsAddrInfo {
                 local,
                 remote,

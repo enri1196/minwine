@@ -6,6 +6,7 @@
 /// The Winsock errors minwine returns.
 pub const WSA_INVALID_HANDLE: u32 = 6;
 pub const WSA_NOT_ENOUGH_MEMORY: u32 = 8;
+pub const ERROR_NOT_SUPPORTED: u32 = 50;
 pub const WSA_INVALID_PARAMETER: u32 = 87;
 pub const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 pub const WSAEINTR: u32 = 10004;
