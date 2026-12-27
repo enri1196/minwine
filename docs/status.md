@@ -2818,7 +2818,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - advapi32 with several threads and processes at once (D1421), in both widths: services, event logs, LSA
   accounts and credentials have one writer at a time in a prefix; security descriptors, ACLs and texts
   that change during a call stay inside their blocks; the CryptoAPI can be called while the program holds
-  its heap. About 300 answers are compared with Windows' line by line. Cases `m11_advapi32_races`,
+  its heap. About 350 answers are compared with Windows' line by line. Cases `m11_advapi32_races`,
   `m11_advapi32_own`, `m11_advapi32_answers` and their `m11_wow64_` forms.
 - C++ exceptions leave the program's code as native runs show (D1462): which destructors run for a structured
   exception, what a copy constructor or destructor that throws does, and a `throw;` of nothing, which reaches the
