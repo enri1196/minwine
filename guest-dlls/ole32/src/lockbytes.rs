@@ -52,7 +52,11 @@ impl Memory {
 
     /// `from` over the bytes from `at` on, which are the array's after it.
     fn write(&mut self, at: u64, from: &[u8]) -> Result<(), u32> {
-        self.grow(at + from.len() as u64)?;
+        let end = at + from.len() as u64;
+        // The call has made it that long, unless another one cut it since.
+        if end > self.size {
+            self.grow(end)?;
+        }
         let bytes = self.lock()?;
         ptr::copy(bytes.start.add(at as usize).addr(), start_of(from).addr(), from.len() as u64);
         Ok(())

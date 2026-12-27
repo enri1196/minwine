@@ -3,7 +3,7 @@
 
 use alloc::vec::Vec;
 use core::hint::black_box;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use com::hr;
 use guest_common::com::{Com, Guid, IUnknown, Identified, Interface, received};
@@ -272,10 +272,6 @@ impl Call {
         Call { thread: k::GetCurrentThreadId(), mark, number }
     }
 
-    pub fn is_of_same_thread(&self, other: &Call) -> bool {
-        self.thread == other.thread
-    }
-
     /// Whether `inner`, which is made now, is called from within this one. If
     /// this one has ended, its place is above the present frames or was used
     /// again since. That of a call on another stack, a fiber's, cannot be looked
@@ -284,7 +280,42 @@ impl Call {
         let teb = this_teb();
         let stack = wide(field!(teb, Teb.stack_limit).read())..wide(field!(teb, Teb.stack_base).read());
         let is_there = || inner.mark.addr() < self.mark.addr() && self.mark.read() == self.number;
-        self.is_of_same_thread(inner) && (!stack.contains(&self.mark.addr()) || is_there())
+        self.thread == inner.thread && (!stack.contains(&self.mark.addr()) || is_there())
+    }
+}
+
+/// The [`Call`] that holds a lock. The one who has the lock writes it, and a
+/// thread believes only what it wrote itself: so the parts need no order.
+#[derive(Debug)]
+pub struct Holder {
+    /// 0 for nobody.
+    thread: AtomicU32,
+    mark: AtomicU64,
+    number: AtomicU64,
+}
+
+impl Holder {
+    pub const fn new() -> Holder {
+        Holder { thread: AtomicU32::new(0), mark: AtomicU64::new(0), number: AtomicU64::new(0) }
+    }
+
+    pub fn set(&self, call: &Call) {
+        self.mark.store(call.mark.addr(), Ordering::Relaxed);
+        self.number.store(call.number, Ordering::Relaxed);
+        self.thread.store(call.thread, Ordering::Relaxed);
+    }
+
+    pub fn clear(&self) {
+        self.thread.store(0, Ordering::Relaxed);
+    }
+
+    /// The holder, if it is a call of the thread that makes `call`.
+    pub fn on_thread_of(&self, call: &Call) -> Option<Call> {
+        (self.thread.load(Ordering::Relaxed) == call.thread).then(|| Call {
+            thread: call.thread,
+            mark: GuestPtr::new(self.mark.load(Ordering::Relaxed)),
+            number: self.number.load(Ordering::Relaxed),
+        })
     }
 }
 

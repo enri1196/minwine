@@ -7,9 +7,7 @@ use core::cell::UnsafeCell;
 use core::fmt;
 use core::sync::atomic::AtomicU64;
 
-use guest_common::sync::SpinLock;
-
-use crate::base::Call;
+use crate::base::{Call, Holder};
 use crate::handle::{HGlobal, HKey};
 use crate::imports as k;
 
@@ -28,7 +26,7 @@ pub struct Monitor<T> {
     /// An `SRWLOCK`.
     lock: AtomicU64,
     /// The call that holds it.
-    holder: SpinLock<Option<Call>>,
+    holder: Holder,
     value: UnsafeCell<T>,
 }
 
@@ -37,33 +35,31 @@ pub struct Monitor<T> {
 // time; giving it to another thread needs `T: Send`.
 unsafe impl<T: Send> Sync for Monitor<T> {}
 
-struct Held<'a>(&'a AtomicU64, &'a SpinLock<Option<Call>>);
+struct Held<'a>(&'a AtomicU64, &'a Holder);
 
 impl Drop for Held<'_> {
     fn drop(&mut self) {
-        self.1.with(|holder| *holder = None);
+        self.1.clear();
         k::RtlReleaseSRWLockExclusive(self.0.as_ptr() as u64);
     }
 }
 
 impl<T> Monitor<T> {
     pub const fn new(value: T) -> Monitor<T> {
-        Monitor { lock: AtomicU64::new(0), holder: SpinLock::new(None), value: UnsafeCell::new(value) }
+        Monitor { lock: AtomicU64::new(0), holder: Holder::new(), value: UnsafeCell::new(value) }
     }
 
     /// Run `f` on the value; `None` when this thread already does.
     pub fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
         let mut mark = 0;
         let own = Call::new(GuestPtr::of(&mut mark));
-        // Only this thread stores a call of its own, so what it sees of one is
-        // exact.
-        match self.holder.with(|holder| *holder) {
+        match self.holder.on_thread_of(&own) {
             Some(outer) if outer.encloses(&own) => return None,
             // It has ended, and the lock is still this thread's.
-            Some(outer) if outer.is_of_same_thread(&own) => {}
-            _ => k::RtlAcquireSRWLockExclusive(self.lock.as_ptr() as u64),
+            Some(_) => {}
+            None => k::RtlAcquireSRWLockExclusive(self.lock.as_ptr() as u64),
         }
-        self.holder.with(|holder| *holder = Some(own));
+        self.holder.set(&own);
         let _held = Held(&self.lock, &self.holder);
         // SAFETY: this thread has the lock exclusively, and no `with` of its own
         // that still runs (checked above): the only reference to the value.
