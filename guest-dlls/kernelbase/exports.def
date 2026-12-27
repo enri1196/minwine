@@ -1219,6 +1219,17 @@ DuplicateTokenEx
 ImpersonateAnonymousToken
 PrivilegeCheck
 SetTokenInformation
+; P07 (D1304): DOS device names and volumes.
+DefineDosDeviceW
+DeleteVolumeMountPointW
+FindFirstVolumeW
+FindNextVolumeW
+FindVolumeClose
+GetDiskSpaceInformationA
+GetDiskSpaceInformationW
+FindFirstFileNameW
+FindNextFileNameW
+ReplaceFile
 ; P17 (D1324)
 IsCharSpaceA
 IsCharSpaceW

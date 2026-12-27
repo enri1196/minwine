@@ -286,6 +286,8 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 249 | NtOpenSession | Broker | 3 |
 | 250 | NtNotifyChangeSession | Broker | 8 |
 | 251 | NtAcquireProcessActivityReference | Broker | 3 |
+| 280 | NtSetVolumeInformationFile | Broker | 5 |
+| 281 | MinwineDosDevices | Broker | 6 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.
@@ -7682,3 +7684,32 @@ sends the setting's value in a WM_POWERBROADCAST. The fifth
 word of POST is 1 for the LB_DIR or CB_DIR that DlgDirList posts, whose path is
 a copy that user32 keeps until the list box has read it; nothing in the message
 says so (D1315).
+
+## M11 volumes and DOS devices (P07, D1304)
+
+NT calls 280 and 281; the child bootstrap does not change.
+
+- `NtSetVolumeInformationFile(FileHandle, IoStatusBlock, FsInformation, Length,
+  FsInformationClass)` takes `FileFsLabelInformation` (2) of the root directory
+  of C: or Z:, and keeps the label in the prefix.
+- `MinwineDosDevices(Operation, Name, Target, Buffer, Length, ReturnLength)` is
+  private to minwine's DLLs, through ntdll's private export
+  `minwine_dos_devices`. `Name` and `Target` are `PUNICODE_STRING`s, lengths are
+  in bytes, and the operations are `nt_types::volume::op`: 0 define, 1 remove by
+  the target's beginning, 2 remove the exact target, 3 the targets of a name
+  (newest first), 4 the names, 5 the mounted folders, each list with a NUL after
+  each string. At most 1024 names, 32766 units of mappings for one and 4 MiB for
+  all are kept: more is `STATUS_INSUFFICIENT_RESOURCES` (D1413).
+- The registry has the state, below `HKLM\SECURITY\minwine`: `DosDevices`
+  (volatile; a `REG_MULTI_SZ` per name), `MountPoints` (a value per folder, its
+  data the volume's drive letter) and `VolumeLabels` (a value per drive letter).
+- `\??\Volume{GUID}` and `\??\GLOBALROOT\...` are names of NT paths. A name that
+  is not there is looked up among the defined ones, through at most 32.
+- `FSCTL_SET_REPARSE_POINT` and `FSCTL_GET_REPARSE_POINT` know
+  `IO_REPARSE_TAG_MOUNT_POINT` with a volume's name, and
+  `FSCTL_DELETE_REPARSE_POINT` (`0x900AC`) takes such a point away again. In the
+  host such a folder is a symbolic link; `crates/nt-layer/src/reparse.rs` has the
+  markers its target begins with.
+- `FSCTL_MINWINE_LINK_NAMES` (`0x93408`), private: the names of the open file
+  as UTF-16, each from its volume's root (`\dir\file`) with a NUL, the one it is
+  open by first. `STATUS_BUFFER_OVERFLOW` when they do not all fit.

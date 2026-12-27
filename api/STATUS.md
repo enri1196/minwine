@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 608 | 76 | 528 | 11 | 448 | 0 | 36.4% |
+| api-ms-win-core-* | 1671 | 632 | 76 | 534 | 11 | 418 | 0 | 37.8% |
 | api-ms-win-crt-* | 2383 | 1001 | 419 | 933 | 2 | 28 | 0 | 42.0% |
-| kernel32.dll | 1709 | 626 | 88 | 434 | 8 | 553 | 0 | 36.6% |
-| ntdll.dll | 2523 | 1046 | 30 | 446 | 64 | 937 | 0 | 41.5% |
+| kernel32.dll | 1709 | 668 | 88 | 443 | 8 | 502 | 0 | 39.1% |
+| ntdll.dll | 2523 | 1046 | 30 | 448 | 64 | 935 | 0 | 41.5% |
 | ucrtbase.dll | 2392 | 1006 | 419 | 934 | 2 | 31 | 0 | 42.1% |
 | vcruntime140.dll | 71 | 24 | 6 | 6 | 0 | 35 | 0 | 33.8% |
-| **total** | 10749 | 4311 | 1038 | 3281 | 87 | 2032 | 0 | 40.1% |
+| **total** | 10749 | 4377 | 1038 | 3298 | 87 | 1949 | 0 | 40.7% |
 
 ### Core tier by target milestone
 
@@ -31,9 +31,9 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 1678 | 397 | 253 | 1026 | 2 | 0 |
 | M9 | 867 | 309 | 1 | 557 | 0 | 0 |
 | M10 | 120 | 23 | 1 | 96 | 0 | 0 |
-| M11 | 4537 | 2245 | 579 | 1332 | 85 | 296 |
-| later | 1050 | 60 | 18 | 137 | 0 | 835 |
-| wontfix | 928 | 15 | 8 | 4 | 0 | 901 |
+| M11 | 4537 | 2303 | 579 | 1346 | 85 | 224 |
+| later | 1050 | 68 | 18 | 138 | 0 | 826 |
+| wontfix | 928 | 15 | 8 | 6 | 0 | 899 |
 
 ## Later tier
 
@@ -148,7 +148,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-199 of 489 NT syscalls of the target build (10.0.26100) have a number in `nt-types` (506 known across all x64 builds).
+200 of 489 NT syscalls of the target build (10.0.26100) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -380,3 +380,5 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 249 | NtOpenSession | Broker | 3 |
 | 250 | NtNotifyChangeSession | Broker | 8 |
 | 251 | NtAcquireProcessActivityReference | Broker | 3 |
+| 280 | NtSetVolumeInformationFile | Broker | 5 |
+| 281 | MinwineDosDevices | Broker | 6 |

@@ -1,0 +1,7 @@
+# M11, D1304 (tests/guest-progs/m11_b_p07_backup.c): BackupRead, BackupWrite and BackupSeek
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p07_backup.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

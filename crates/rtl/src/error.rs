@@ -27,6 +27,8 @@ const TABLE: &[(u32, u32)] = &[
     (0x8000_0005, 234),         // BUFFER_OVERFLOW -> ERROR_MORE_DATA
     (0x8000_0006, 18),          // NO_MORE_FILES
     (0x8000_000D, 299),         // PARTIAL_COPY -> ERROR_PARTIAL_COPY
+    (0x8000_0013, 254),         // INVALID_EA_NAME (D1413, from the names)
+    (0x8000_0014, 255),         // EA_LIST_INCONSISTENT (D1413, from the names)
     (0x8000_001A, 259),         // NO_MORE_ENTRIES -> ERROR_NO_MORE_ITEMS
     (0xC000_0001, 31),          // UNSUCCESSFUL -> ERROR_GEN_FAILURE
     (0xC000_0002, 1),           // NOT_IMPLEMENTED -> ERROR_INVALID_FUNCTION
@@ -69,6 +71,8 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_004A, 156),         // SUSPEND_COUNT_EXCEEDED -> ERROR_SIGNAL_REFUSED
     (0xC000_004B, 5),           // THREAD_IS_TERMINATING -> ERROR_ACCESS_DENIED
     (0xC000_004E, 87),          // SECTION_PROTECTION -> ERROR_INVALID_PARAMETER
+    (0xC000_004F, 282),         // EAS_NOT_SUPPORTED (D1413, from the names)
+    (0xC000_0050, 255),         // EA_TOO_LARGE -> ERROR_EA_LIST_INCONSISTENT (D1413)
     (0xC000_0054, 33),          // FILE_LOCK_CONFLICT -> ERROR_LOCK_VIOLATION
     (0xC000_0055, 33),          // LOCK_NOT_GRANTED -> ERROR_LOCK_VIOLATION
     (0xC000_0056, 5),           // DELETE_PENDING -> ERROR_ACCESS_DENIED
@@ -90,6 +94,7 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_007D, 1340),        // BAD_INHERITANCE_ACL (D1281)
     (0xC000_007E, 158),         // RANGE_NOT_LOCKED -> ERROR_NOT_LOCKED
     (0xC000_007F, 112),         // DISK_FULL
+    (0xC000_0086, 154),         // INVALID_VOLUME_LABEL -> ERROR_LABEL_TOO_LONG (D1304, inferred from the names)
     (0xC000_0088, 487),         // NOT_MAPPED_DATA -> ERROR_INVALID_ADDRESS
     (0xC000_0089, 1812),        // RESOURCE_DATA_NOT_FOUND
     (0xC000_008A, 1813),        // RESOURCE_TYPE_NOT_FOUND
@@ -178,6 +183,7 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_0264, 288),   // RESOURCE_NOT_OWNED -> ERROR_NOT_OWNER
     (0xC000_0275, 4390),  // NOT_A_REPARSE_POINT (D302)
     (0xC000_0276, 4393),  // IO_REPARSE_TAG_INVALID -> ERROR_REPARSE_TAG_INVALID (D833)
+    (0xC000_0277, 4394),  // IO_REPARSE_TAG_MISMATCH -> ERROR_REPARSE_TAG_MISMATCH (D1304, inferred from the names)
     (0xC000_0278, 4392),  // IO_REPARSE_DATA_INVALID -> ERROR_INVALID_REPARSE_DATA (D833)
     (0xC000_02B3, 629),   // CANT_ENABLE_DENY_ONLY (D1301, inferred from the names)
     (0xC000_0446, 1299),  // INVALID_LABEL (D1301, inferred from the names)
@@ -235,6 +241,7 @@ mod tests {
         assert_eq!(dos_error(0xC000_005D), 1310, "a mandatory group disabled (D1301)");
         assert_eq!(dos_error(0xC000_02B3), 629, "a deny-only group enabled (D1301)");
         assert_eq!(dos_error(0xC000_0128), 38, "a mailslot whose server went (D1401)");
+        assert_eq!(dos_error(0x8000_0014), 255, "a wrong list of extended attributes (D1413)");
         assert_eq!(dos_error(0x0000_010B), 745, "a notify request cleaned up (D297)");
         assert_eq!(dos_error(0x0000_010C), 1022, "a notify overflow (D297)");
         assert_eq!(dos_error(0xC007_0005), 5, "FACILITY_WIN32 error");

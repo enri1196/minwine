@@ -421,6 +421,10 @@ syscalls! {
     249 NtOpenSession               Broker  3;
     250 NtNotifyChangeSession       Broker  8;
     251 NtAcquireProcessActivityReference Broker 3;
+    // D1304: a volume's label; the DOS device names programs define and the
+    // mounted folders (`nt_types::volume`).
+    280 NtSetVolumeInformationFile  Broker  5;
+    281 MinwineDosDevices           Broker  6;
 }
 
 impl Sysno {

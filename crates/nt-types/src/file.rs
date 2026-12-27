@@ -389,6 +389,9 @@ pub mod fsctl {
     pub const SET_REPARSE_POINT: u32 = 0x0009_00A4;
     /// `FSCTL_GET_REPARSE_POINT` (42, METHOD_BUFFERED, FILE_ANY_ACCESS).
     pub const GET_REPARSE_POINT: u32 = 0x0009_00A8;
+    /// `FSCTL_DELETE_REPARSE_POINT` (43, METHOD_BUFFERED, FILE_SPECIAL_ACCESS;
+    /// D1304).
+    pub const DELETE_REPARSE_POINT: u32 = 0x0009_00AC;
     /// `FSCTL_SET_SPARSE` (49, METHOD_BUFFERED, FILE_SPECIAL_ACCESS).
     pub const SET_SPARSE: u32 = 0x0009_00C4;
     /// `FSCTL_SET_ZERO_DATA` (50, METHOD_BUFFERED, FILE_WRITE_DATA).
@@ -410,6 +413,12 @@ pub mod fsctl {
     /// the host keeps and no query shows (D97, D833) among them, or a folder
     /// kept elsewhere (System32).
     pub const MINWINE_OWN_NAME: u32 = 0x0009_3404;
+    /// minwine's private list of a file's names (function 0xD02,
+    /// METHOD_BUFFERED, FILE_ANY_ACCESS; D1304, `docs/abi.md`): no input;
+    /// out, the names in UTF-16, each from the volume's root (`\work\f`)
+    /// with a NUL, the one the file is open by first. Names it cannot find
+    /// (a file of `Z:` in another directory) are left out.
+    pub const MINWINE_LINK_NAMES: u32 = 0x0009_3408;
     /// The most one [`MINWINE_COPY_RANGE`] copies (the copy's chunk).
     pub const MAX_COPY_RANGE: u64 = 1 << 20;
     /// NTFS's sparse allocation unit with 4 KiB clusters (D302).
@@ -425,6 +434,8 @@ pub mod fsctl {
 pub mod reparse {
     /// `IO_REPARSE_TAG_SYMLINK`.
     pub const TAG_SYMLINK: u32 = 0xA000_000C;
+    /// `IO_REPARSE_TAG_MOUNT_POINT`: a mounted folder or a junction (D1304).
+    pub const TAG_MOUNT_POINT: u32 = 0xA000_0003;
     /// `SYMLINK_FLAG_RELATIVE`: the substitute name is relative to the
     /// link's directory.
     pub const SYMLINK_FLAG_RELATIVE: u32 = 1;
@@ -432,6 +443,9 @@ pub mod reparse {
     pub const HEADER: usize = 8;
     /// Where a symlink's `PathBuffer` starts.
     pub const SYMLINK_PATHS: usize = 20;
+    /// Where a mount point's `PathBuffer` starts: as a symlink's, with no
+    /// flags before it.
+    pub const MOUNT_POINT_PATHS: usize = 16;
     /// `MAXIMUM_REPARSE_DATA_BUFFER_SIZE`.
     pub const MAX_BUFFER: usize = 16 * 1024;
 }

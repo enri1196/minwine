@@ -22,7 +22,8 @@
 //!   thread tokens; [`audit`]: the audit messages (M11, D1281);
 //! - [`shl_str`], [`shl_path`], [`shl_url`], [`shl_reg`]: shlwapi's string, path, URL
 //!   and registry functions (M11, D1324);
-//! - [`symlink`]: symbolic links (M11, D833);
+//! - [`symlink`]: symbolic links (M11, D833); [`dosdev`]: DOS device names
+//!   and the volumes' names and mount points (M11, D1304);
 //! - [`procinfo`], [`residency`]: process and system information, code
 //!   writes, page locks and page advice (M11, D1111, D1112);
 //! - [`uilang`]: UI-language settings and information (M9 Task 41, D667);
@@ -50,6 +51,7 @@ pub mod cpu_sets;
 pub mod create;
 pub mod cycles;
 mod datafile;
+pub mod dosdev;
 pub mod env;
 pub mod error;
 pub mod except;

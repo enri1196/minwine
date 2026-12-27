@@ -1,7 +1,8 @@
 //! `NtFsControlFile` on a file that is not a pipe end (M9 Task 17, D302):
 //! the sparse flag, zeroed and allocated ranges in 64 KiB units, symlink
-//! reparse points (D833), the compression query, and minwine's private
-//! range copy and question whether a name is the file's own (D1282).
+//! reparse points (D833) and mount points (D1304), the compression query, and minwine's
+//! private range copy, question whether a name is the file's own (D1282) and
+//! list of a file's names (D1304).
 //!
 //! Each request is checked under the NT-layer lock and runs on the blocking
 //! executor without it (D95, D255): its one terminal completion publishes
@@ -40,13 +41,16 @@ pub(crate) fn prepare(b: &mut NtLayer, ctx: &CallCtx, req: NtRequest) -> Result<
     let Object::File(f) = &object else { unreachable!("serves() admitted a file") };
     let f = f.clone();
     // Symlink reparse points (D833): done or built under the lock.
-    if matches!(code, fsctl::SET_REPARSE_POINT | fsctl::GET_REPARSE_POINT) {
+    if matches!(code, fsctl::SET_REPARSE_POINT | fsctl::GET_REPARSE_POINT | fsctl::DELETE_REPARSE_POINT) {
         input = crate::reparse::control(b, &f, access, code, &input, output_length)?;
     }
     if code == fsctl::MINWINE_OWN_NAME {
         let dir = <[u8; 8]>::try_from(input.as_slice()).map_err(|_| NtStatus::INVALID_PARAMETER)?;
         let (dir, _) = crate::files::file_of(b, Handle(u64::from_le_bytes(dir)))?;
         input = u32::from(own_name(b, &f, &dir)?).to_le_bytes().to_vec();
+    }
+    if code == fsctl::MINWINE_LINK_NAMES {
+        input = crate::links::place(&b.vfs, &f)?;
     }
     let source = check(b, &f, access, code, &input, output_length)?;
     let event = crate::files::event_of(b, notify)?;
@@ -138,7 +142,9 @@ fn check(
             }
         }
         // Checked by `reparse::control` (D833).
-        fsctl::GET_REPARSE_POINT | fsctl::SET_REPARSE_POINT => {}
+        fsctl::GET_REPARSE_POINT | fsctl::SET_REPARSE_POINT | fsctl::DELETE_REPARSE_POINT => {}
+        // Checked by `links::place` (D1304).
+        fsctl::MINWINE_LINK_NAMES => {}
         fsctl::GET_COMPRESSION => {
             if output_length < 2 {
                 return Err(NtStatus::BUFFER_TOO_SMALL);
@@ -203,13 +209,10 @@ pub(crate) fn execute(
         // COMPRESSION_FORMAT_NONE.
         fsctl::GET_COMPRESSION => Ok((NtStatus::SUCCESS, 2, vec![0, 0])),
         // Done under the lock (D833).
-        fsctl::SET_REPARSE_POINT => Ok((NtStatus::SUCCESS, 0, vec![])),
+        fsctl::SET_REPARSE_POINT | fsctl::DELETE_REPARSE_POINT => Ok((NtStatus::SUCCESS, 0, vec![])),
         // What was built under the lock, cut to the output.
-        fsctl::GET_REPARSE_POINT | fsctl::MINWINE_OWN_NAME => {
-            let n = input.len().min(length);
-            let status = if n < input.len() { NtStatus::BUFFER_OVERFLOW } else { NtStatus::SUCCESS };
-            Ok((status, n as u64, input[..n].to_vec()))
-        }
+        fsctl::GET_REPARSE_POINT | fsctl::MINWINE_OWN_NAME => Ok(cut(input, length)),
+        fsctl::MINWINE_LINK_NAMES => crate::links::names(f, input).map(|names| cut(&names, length)),
         fsctl::MINWINE_COPY_RANGE => match source {
             Some(src) => {
                 let d = DuplicateExtentsData::read_from(input).expect("checked");
@@ -226,6 +229,14 @@ pub(crate) fn execute(
         Ok((status, information, data)) => (Ok((status, information)), data),
         Err(s) => (Err(s), Vec::new()),
     }
+}
+
+/// `data` as an output of `length` bytes: `STATUS_BUFFER_OVERFLOW` when it does
+/// not all fit.
+fn cut(data: &[u8], length: usize) -> (NtStatus, u64, Vec<u8>) {
+    let n = data.len().min(length);
+    let status = if n < data.len() { NtStatus::BUFFER_OVERFLOW } else { NtStatus::SUCCESS };
+    (status, n as u64, data[..n].to_vec())
 }
 
 /// The status of an xattr call: a filesystem without user xattrs is one

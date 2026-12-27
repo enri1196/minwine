@@ -466,6 +466,21 @@ pub extern "system" fn ReplaceFileW(
     if NtStatus(s).is_success() { TRUE } else { fail(UNABLE_TO_MOVE_REPLACEMENT_2) }
 }
 
+/// `BOOL ReplaceFile(...)` (D1304): the exported name without a letter, which
+/// Microsoft does not document apart; it is taken to be [`ReplaceFileW`]
+/// (inferred: `ReplaceFileA` is another export).
+#[unsafe(no_mangle)]
+pub extern "system" fn ReplaceFile(
+    replaced: Ptr,
+    replacement: Ptr,
+    backup: Ptr,
+    flags: u32,
+    exclude: Ptr,
+    reserved: Ptr,
+) -> u32 {
+    ReplaceFileW(replaced, replacement, backup, flags, exclude, reserved)
+}
+
 /// `BOOL MoveFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, DWORD dwFlags)`
 #[unsafe(no_mangle)]
 pub extern "system" fn MoveFileExW(from: Ptr, to: Ptr, flags: u32) -> u32 {

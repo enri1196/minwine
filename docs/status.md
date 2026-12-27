@@ -2660,6 +2660,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Objects of servers in other processes stay unloaded (`REGDB_E_CLASSNOTREG`), OLE data on the
   clipboard and running objects are seen within their process only, and metafile pictures
   are kept but not drawn until gdi32 has metafiles.
+- P07, first half (D1304), in both widths: volumes, DOS device names and mounted folders of
+  the prefix (`DefineDosDevice`, `SetVolumeMountPoint`, `SetVolumeLabel` and the functions
+  that list them), mailslots, LZ files, the names of a file with hard links, and
+  `BackupRead`, `BackupWrite` and `BackupSeek`. The host's mounts and labels do not change.
 - P19 files (D1328): msvcrt exports 270 more names in both widths: the printf and
   scanf families with their `_l`, `_p`, `_s`, `_c`, wide and console forms, the wide,
   secure and older stream functions, low-level files with locks and pipes, searches and

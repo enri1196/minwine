@@ -71,6 +71,7 @@ mod apiset_table;
 pub mod atom;
 pub mod atom_table;
 pub mod avl_table;
+pub mod backup;
 pub mod balanced;
 pub mod bitmap;
 pub mod boundary;
@@ -140,6 +141,7 @@ pub mod splay;
 #[cfg(not(target_arch = "x86"))]
 pub mod stackwalk;
 pub mod strbuf;
+pub mod szdd;
 pub mod textuni;
 pub mod time;
 pub mod tone;

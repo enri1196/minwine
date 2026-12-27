@@ -32,7 +32,7 @@ const OPEN_EXISTING: u32 = 3;
 
 /// The handle an `HFILE`, an int, stands for: handle values fit 32 bits and
 /// are sign-extended.
-fn handle(h: i32) -> u64 {
+pub(crate) fn handle(h: i32) -> u64 {
     i64::from(h) as u64
 }
 
