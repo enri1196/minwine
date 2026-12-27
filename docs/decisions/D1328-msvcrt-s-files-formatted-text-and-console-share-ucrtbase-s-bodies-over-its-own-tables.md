@@ -106,7 +106,8 @@ The run also shows:
   `fclose` and `fgetc` give -1 and `fflush` 0 without an error. `_fileno` is -1 in
   ucrtbase; in msvcrt the old number stays.
 - **Short reads.** `fgets` and `fgetws` of 1 give an empty string and read nothing,
-  in ucrtbase too; of 0, NULL without an error; of less, `EINVAL`.
+  in ucrtbase too; of 0, NULL without an error; of less, `EINVAL`. The run shows 0
+  for `fgets`; that `fgetws` does the same is inferred, and replaces what D865 says of it.
 - **`fopen`'s handle** is inheritable unless the mode has `N`, in ucrtbase too.
 - **The creator's descriptors** in `lpReserved2` are installed at the start, by the
   same rules in both runtimes (D674, as D1329 amends it).
