@@ -18,7 +18,7 @@ extern crate alloc;
 use crate::handle::{HBcryptAlg, HBcryptKey, HBcryptSecret, Padding};
 use crate::kdf::param;
 use crate::key::Args;
-use crate::object::{Header, Layout, NewObject, Object, Retired, block_of};
+use crate::object::{Contents, Header, Layout, NewObject, Object, Retired, block_of};
 use crate::ptr::{self, GuestPtr, GuestSlice, copy_in, slice_of};
 use crate::{Get, Set, algorithm, fault, router, units};
 use alloc::vec::Vec;
@@ -55,21 +55,30 @@ fn wipe_vec(v: &mut [u8]) {
 
 // ------------------------------------------------------------ key objects
 
-/// The words of `key`.
-fn key_words(key: Object<AsymKey>) -> Option<Key> {
-    Key::of_words(key.alg().load(), key.stage().load(), key.bits().load(), key.curve().load(), key.key_flags().load())
+/// The words of `key`, which is locked as `state`.
+fn words_in(key: Object<AsymKey>, state: &Contents<AsymKey>) -> Result<Key, u32> {
+    let words = [state.stage(), state.bits(), state.curve(), state.key_flags()].map(GuestPtr::load);
+    let [stage, bits, curve, flags] = words;
+    Key::of_words(key.alg, stage, bits, curve, flags).ok_or(INVALID_HANDLE)
 }
 
-fn store_words(key: Object<AsymKey>, k: &Key) {
+fn key_words(key: Object<AsymKey>) -> Result<Key, u32> {
+    words_in(key, &*key.lock()?)
+}
+
+fn store_words(key: &Contents<AsymKey>, k: &Key) {
     key.stage().store(k.stage.word());
     key.bits().store(k.bits);
     key.curve().store(k.curve_word());
     key.key_flags().store(k.flags);
 }
 
-/// A copy of the key's material, taken under its lock.
-fn material(key: Object<AsymKey>) -> Result<Vec<u8>, u32> {
-    copy_in(key.lock().block())
+/// The key's words and a copy of its material, which belong together: another
+/// thread may have changed a key's length, or finished a pending one, since the
+/// words were looked at first.
+fn material(key: Object<AsymKey>) -> Result<(Key, Vec<u8>), u32> {
+    let (m, k) = key.look(|state| words_in(key, state))?;
+    Ok((k?, m))
 }
 
 /// Make a key object of `k` (and `m`, its material, if it has one) and
@@ -92,9 +101,9 @@ fn make_key(k: &Key, provider: HBcryptAlg, m: Option<&[u8]>, out: GuestPtr<HBcry
         count: m.len() as u32,
         extra: size,
     });
-    store_words(key.object(), k);
+    store_words(&key, k);
     // The program's handle: BCryptDestroyKey takes it back (`destroy`).
-    out.write(key.publish().handle());
+    out.write(key.publish());
     SUCCESS
 }
 
@@ -104,7 +113,7 @@ fn make_key(k: &Key, provider: HBcryptAlg, m: Option<&[u8]>, out: GuestPtr<HBcry
 fn asym_key(h: HBcryptKey, not_asym: u32) -> Result<(Object<AsymKey>, Key), u32> {
     let key = Object::named(h, tag::KEY).ok_or(INVALID_HANDLE)?;
     let key = key.downcast::<AsymKey>().ok_or(not_asym)?;
-    Ok((key, key_words(key).ok_or(INVALID_HANDLE)?))
+    Ok((key, key_words(key)?))
 }
 
 /// `BCryptDestroyKey`'s kind-5 row (the handle is gone already): the
@@ -172,17 +181,21 @@ pub extern "system" fn BCryptFinalizeKeyPair(h: HBcryptKey, flags: u32) -> u32 {
     if let Err(e) = ca::finalize_check(&k, flags) {
         return e;
     }
-    let mut params = match material(key) {
-        Ok(p) => p,
+    let (k, mut params) = match material(key) {
+        // Another thread finalized it first.
+        Ok((k, _)) if k.stage != Stage::Pending => return INVALID_HANDLE,
+        Ok(v) => v,
         Err(e) => return e,
     };
     let mut f = fill;
     let mut rng = Rng::new(&mut f);
     let r = ca::finalize_with(&k, (!params.is_empty()).then_some(params.as_slice()), &mut rng);
-    wipe_vec(&mut params);
     let mut m = match r {
         Ok(m) => m,
-        Err(e) => return e,
+        Err(e) => {
+            wipe_vec(&mut params);
+            return e;
+        }
     };
     let block = block_of(slice_of(&m));
     let count = m.len() as u32;
@@ -191,20 +204,26 @@ pub extern "system" fn BCryptFinalizeKeyPair(h: HBcryptKey, flags: u32) -> u32 {
         Ok(b) => b,
         Err(e) => return e,
     };
-    let state = key.lock();
-    if Stage::of_word(key.stage().load()) != Some(Stage::Pending) {
-        // Another thread finalized it first: the new block is dropped, once
-        // the key is unlocked.
+    let state = match key.lock() {
+        Ok(state) => state,
+        Err(e) => return e,
+    };
+    if words_in(key, &state) != Ok(k) || !state.block_is(&params) {
+        // Another thread finalized it first, or set its length or parameters:
+        // the new block is dropped, once the key is unlocked, and the call
+        // starts over, which refuses a key that is not pending.
         drop(state);
-        return INVALID_HANDLE;
+        drop(block);
+        return BCryptFinalizeKeyPair(h, flags);
     }
     // The parameters the pending key held.
     let old = state.take_block();
     state.set_block(block);
-    key.count().store(count);
-    key.stage().store(Stage::Private.word());
+    state.count().store(count);
+    state.stage().store(Stage::Private.word());
     drop(state);
     drop(old);
+    wipe_vec(&mut params);
     SUCCESS
 }
 
@@ -288,7 +307,10 @@ pub fn export(
     result: GuestPtr<u32>,
     flags: u32,
 ) -> u32 {
-    let Some(k) = key_words(key) else { return INVALID_HANDLE };
+    let k = match key_words(key) {
+        Ok(k) => k,
+        Err(e) => return e,
+    };
     if flags != 0 || blob_type.is_null() {
         return INVALID_PARAMETER;
     }
@@ -307,8 +329,8 @@ pub fn export(
     if zero {
         result.write(0);
     }
-    let mut m = match material(key) {
-        Ok(m) => m,
+    let (k, mut m) = match material(key) {
+        Ok(v) => v,
         Err(e) => return e,
     };
     let r = ca::export(&k, &m, blob);
@@ -472,8 +494,8 @@ pub extern "system" fn BCryptSignHash(
         }
         Family::Ecdh | Family::Dh | Family::MlKem | Family::CompositeMlKem => return NOT_SUPPORTED,
     }
-    let mut m = match material(key) {
-        Ok(m) => m,
+    let (k, mut m) = match material(key) {
+        Ok(v) => v,
         Err(e) => return e,
     };
     let st = sign(&k, &m, padding, input, output, result, flags);
@@ -612,8 +634,8 @@ pub extern "system" fn BCryptVerifySignature(
         (Ok(a), Ok(b)) => (a, b),
         (Err(e), _) | (_, Err(e)) => return e,
     };
-    let mut m = match material(key) {
-        Ok(m) => m,
+    let (k, mut m) = match material(key) {
+        Ok(v) => v,
         Err(e) => return e,
     };
     let r = match scheme {
@@ -700,8 +722,8 @@ fn verify_mldsa(
         Ok(m) => m,
         Err(e) => return e,
     };
-    let mut m = match material(key) {
-        Ok(m) => m,
+    let (_, mut m) = match material(key) {
+        Ok(v) => v,
         Err(e) => return e,
     };
     let r = match (set, mode) {
@@ -767,8 +789,8 @@ pub extern "system" fn BCryptEncapsulate(
         Ok(pq::KemCall::Run) => {}
         Err(e) => return e,
     }
-    let mut m = match material(key) {
-        Ok(m) => m,
+    let (_, mut m) = match material(key) {
+        Ok(v) => v,
         Err(e) => return e,
     };
     let mut f = fill;
@@ -832,8 +854,8 @@ pub extern "system" fn BCryptDecapsulate(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let mut m = match material(key) {
-        Ok(m) => m,
+    let (_, mut m) = match material(key) {
+        Ok(v) => v,
         Err(e) => return e,
     };
     let r = kem.decapsulate(&m, &c);
@@ -859,7 +881,10 @@ pub extern "system" fn BCryptDecapsulate(
 /// structure; the input; a decryption's plaintext size after decrypting.
 /// `pbIV` is ignored (r1 `rsaenc-args with-iv=0x0`).
 pub fn crypt(dir: Dir, key: Object<AsymKey>, a: &Args) -> u32 {
-    let Some(k) = key_words(key) else { return INVALID_HANDLE };
+    let k = match key_words(key) {
+        Ok(k) => k,
+        Err(e) => return e,
+    };
     if k.stage == Stage::Pending {
         return INVALID_HANDLE;
     }
@@ -869,8 +894,8 @@ pub fn crypt(dir: Dir, key: Object<AsymKey>, a: &Args) -> u32 {
     if a.flags & !(pad::NONE | pad::PKCS1 | pad::OAEP) != 0 {
         return INVALID_PARAMETER;
     }
-    let mut m = match material(key) {
-        Ok(m) => m,
+    let (_, mut m) = match material(key) {
+        Ok(v) => v,
         Err(e) => return e,
     };
     let st = crypt_rsa(dir, &m, a);
@@ -967,7 +992,10 @@ fn crypt_rsa(dir: Dir, m: &[u8], a: &Args) -> u32 {
 
 /// `BCryptGetProperty` on a kind-5 key (r1 `props-*`, D624 item 4).
 pub fn get_property(key: Object<AsymKey>, get: &Get) -> u32 {
-    let Some(k) = key_words(key) else { return INVALID_HANDLE };
+    let k = match key_words(key) {
+        Ok(k) => k,
+        Err(e) => return e,
+    };
     if let Err(e) = state::check_args(get.flags, get.name.is_null(), get.result.is_null()) {
         return e;
     }
@@ -983,15 +1011,15 @@ pub fn get_property(key: Object<AsymKey>, get: &Get) -> u32 {
     if zero {
         get.result.write(0);
     }
-    let mut m = if k.family.is_ffc() || (k.family.is_rsa() && k.stage != Stage::Pending) {
+    let (k, mut m) = if k.family.is_ffc() || (k.family.is_rsa() && k.stage != Stage::Pending) {
         match material(key) {
-            Ok(m) => m,
+            Ok(v) => v,
             Err(e) => return e,
         }
     } else {
-        Vec::new()
+        (k, Vec::new())
     };
-    let r = ca::key_property(&k, &m, prop, key.provider().wide());
+    let r = ca::key_property(&k, &m, prop, key.provider.wide());
     wipe_vec(&mut m);
     match r {
         Ok(Answered::Fixed(answer)) => fixed(get, &answer, if zero { 0 } else { answer.size() }),
@@ -1021,7 +1049,10 @@ fn fixed(get: &Get, answer: &cng::prop::Answer, short: u32) -> u32 {
 /// `BCryptSetProperty` on a kind-5 key (r1 `gen-unfinalized-RSA`,
 /// `gen-curve-on-key-*`, `props-*-set`).
 pub fn set_property(key: Object<AsymKey>, set: &Set) -> u32 {
-    let Some(k) = key_words(key) else { return INVALID_HANDLE };
+    let k = match key_words(key) {
+        Ok(k) => k,
+        Err(e) => return e,
+    };
     if let Err(e) = state::check_args(set.flags, set.name.is_null(), set.input.is_null()) {
         return e;
     }
@@ -1045,12 +1076,15 @@ pub fn set_property(key: Object<AsymKey>, set: &Set) -> u32 {
         },
         _ => None,
     };
-    let state = key.lock();
+    let state = match key.lock() {
+        Ok(state) => state,
+        Err(e) => return e,
+    };
     let mut old = None;
-    let st = match key_words(key) {
-        Some(now) if now.stage != Stage::Pending => match change {
+    let st = match words_in(key, &state) {
+        Ok(now) if now.stage != Stage::Pending => match change {
             SetKey::FinalBits(b) => {
-                store_words(key, &ca::with(now, &change));
+                store_words(&state, &ca::with(now, &change));
                 // `BitLength` is the RSA blob's second word: the key's copy
                 // holds it when it has 8 bytes.
                 let blob = state.block();
@@ -1062,17 +1096,17 @@ pub fn set_property(key: Object<AsymKey>, set: &Set) -> u32 {
             }
             _ => NOT_SUPPORTED,
         },
-        Some(now) if now.stage == Stage::Pending => {
-            store_words(key, &ca::with(now, &change));
+        Ok(now) => {
+            store_words(&state, &ca::with(now, &change));
             if let Some((b, n)) = block.take() {
                 old = state.take_block();
                 // The key's now: `destroy` takes it back.
                 state.set_block(b);
-                key.count().store(n);
+                state.count().store(n);
             }
             SUCCESS
         }
-        _ => NOT_SUPPORTED,
+        Err(e) => e,
     };
     drop(state);
     // The material replaced, or the new block not taken, wiped and freed.
@@ -1131,7 +1165,7 @@ pub extern "system" fn BCryptSecretAgreement(
     if kq.family != kp.family || kq.curve_id() != kp.curve_id() {
         return INVALID_PARAMETER;
     }
-    let (mut mp, mut mq) = match (material(private), material(public)) {
+    let ((kp, mut mp), (_, mut mq)) = match (material(private), material(public)) {
         (Ok(a), Ok(b)) => (a, b),
         (Err(e), _) | (_, Err(e)) => return e,
     };
@@ -1155,7 +1189,7 @@ pub extern "system" fn BCryptSecretAgreement(
         alg: kp.alg as u32,
         flags: 0,
         used: size_of::<Secret>() as u32,
-        provider: private.provider(),
+        provider: private.provider,
         block: None,
         count: z.len() as u32,
         extra: 0,
@@ -1163,7 +1197,7 @@ pub extern "system" fn BCryptSecretAgreement(
     secret.value().copy_from(&z);
     wipe_vec(&mut z);
     // The program's handle: BCryptDestroySecret takes it back.
-    out.write(secret.publish().handle());
+    out.write(secret.publish());
     SUCCESS
 }
 
@@ -1219,7 +1253,7 @@ pub fn secret_get_property(h: HBcryptSecret, get: &Get) -> u32 {
         Ok(cng::prop::Prop::ProviderHandle) => {}
         _ => return INVALID_HANDLE,
     }
-    fixed(get, &cng::prop::Answer::Handle(secret.provider().wide()), 8)
+    fixed(get, &cng::prop::Answer::Handle(secret.provider.wide()), 8)
 }
 
 /// Every buffer of a `BCryptBufferDesc`, in order (a NULL list is empty; a
@@ -1274,8 +1308,8 @@ pub extern "system" fn BCryptDeriveKey(
         Err(e) => return e,
     };
     let params = read_list(list);
-    let z_len = secret.count().load();
-    let spent = secret.flags().load() & csec::flag::SPENT != 0;
+    let z_len = secret.count;
+    let spent = secret.flags & csec::flag::SPENT != 0;
     let concat_default = match z_len {
         0..=32 => cng::hash::HashAlg::Sha256,
         33..=48 => cng::hash::HashAlg::Sha384,
@@ -1304,14 +1338,25 @@ pub extern "system" fn BCryptDeriveKey(
             Err(e) => return e,
         }
     }
-    let state = secret.lock();
-    let mut z = match copy_in(state.value()) {
-        Ok(z) => z,
+    let mut z = Vec::new();
+    if z.try_reserve_exact(z_len as usize).is_err() {
+        return NO_MEMORY;
+    }
+    z.resize(z_len as usize, 0);
+    let state = match secret.lock() {
+        Ok(state) => state,
         Err(e) => return e,
     };
+    if state.flags().load() != secret.flags {
+        // Another thread used the secret up meanwhile: the call starts over,
+        // which refuses it.
+        drop(state);
+        return BCryptDeriveKey(h, kdf, list, output.ptr(), cb_output, result, flags);
+    }
+    state.value().read_into(&mut z);
     if which == Kdf::Concat {
         // SP 800-56A's Z is destroyed after its use (D624 item 8).
-        secret.flags().store(secret.flags().load() | csec::flag::SPENT);
+        state.flags().store(state.flags().load() | csec::flag::SPENT);
         state.value().wipe();
     }
     drop(state);
