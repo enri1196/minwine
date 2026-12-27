@@ -1,0 +1,22 @@
+check read.response pass
+check read.accepted-or-refused pass
+check read.byte-to-its-buffer pass
+check read.count-to-its-count fail
+check read.others-untouched pass
+check write.one-accepted pass
+check write.whole pass
+check send.one-accepted fail
+check send.context-of-the-accepted pass
+check headers.added pass
+check headers.response fail
+check headers.all-sent fail
+check timeouts.time-out fail
+check timeouts.both-kept pass
+check close.closes pass
+check close.refused-is-not-told pass
+check close.accepted-is-told-once pass
+check close.closing-is-last pass
+check stale.redirected fail
+check stale.nothing-of-the-old-request pass
+observe stale.same-handle no
+failures 6

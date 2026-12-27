@@ -1,0 +1,45 @@
+a connect waits for a client: ok
+connect: it returns: ok
+connect: its stack is not written: ok
+the client: ok
+another write of the file: ok
+the other write: ok
+the client has it: ok
+a read outlasts another request of its file: ok
+read: it returns: ok
+read: its stack is not written: ok
+the byte read: ok
+another read of the file: ok
+the other read: ok
+a write outlasts another request of its file: ok
+write: it returns: ok
+write: its stack is not written: ok
+the bytes written: ok
+DuplicateHandle(GetCurrentProcess(), s, GetCurrentProcess(), &copy, 0, FALSE, DUPLICATE_SAME_ACCESS): ok
+another write of the file: ok
+the other write: ok
+the client has it: ok
+_read outlasts another request of its file: ok
+_read: it returns: ok
+_read: its stack is not written: ok
+the byte _read got: ok
+CancelIoEx(s, NULL): ok
+cancelled read: it returns: ok
+cancelled read: its stack is not written: ok
+ERROR_OPERATION_ABORTED: ok
+observe CancelSynchronousIo: 0
+observe its error: 1168
+read somebody tried to cancel: it returns: ok
+read somebody tried to cancel: its stack is not written: ok
+written: ok
+the byte is there for the next read: ok
+read of a file somebody closes: it returns: ok
+read of a file somebody closes: its stack is not written: ok
+it fails: ok
+observe its error: 109
+SetFileCompletionNotificationModes(s, FILE_SKIP_SET_EVENT_ON_HANDLE): ok
+a read of a file whose event is off waits: ok
+read without the file's event: it returns: FAIL
+read without the file's event: its stack is not written: FAIL
+the byte read: FAIL
+the directory is gone: ok

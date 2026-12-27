@@ -1,0 +1,26 @@
+number: 13 [8,765,432.11]
+number-size: 13 []
+number-negative: 6 [-0.50]
+number-own: 13 [- 98'765,432]
+number-small: 0 error 122
+number-text: 0 error 87
+number-buffer: 0 error 87
+currency: 10 [$4,321.99]
+currency-negative: 12 [($4,321.99)]
+currency-own: 11 euro yes
+currency-small: 0 error 122
+geo-iso2: 3 [DE]
+geo-name: 14 [United States]
+geo-size: 4 []
+geo-small: 0 error 122
+calendar-day: 9 [Thursday]
+calendar-month: 4 [Sep]
+calendar-size: 10 []
+calendar-small: 0 error 122
+calendar-number: 2 1
+enumerated: Saturday
+calendars: 1
+enumerated: M/d/yyyy
+dates: 1
+enumerated: h:mm:ss tt
+times: 1

@@ -1,0 +1,65 @@
+h:m:s gives 17:4:23: ok
+hh:mm:ss am/pm gives 05:04:23 pm: ok
+hh:mm:ss AM/PM gives 05:04:23 PM: ok
+dddd, mmm d yyyy gives Wednesday, Jan 27 1993: ok
+##,##0.00 gives 5,459.40: ok
+###0.00 gives 334.90: ok
+0.00% gives 500.00%: ok
+< gives hello: ok
+> gives THIS IS IT: ok
+$#,##0;;\Z\e\r\o gives Zero: ok
+$#,##0;;\Z\e\r\o gives $1,234: ok
+$#,##0;;\Z\e\r\o gives -$1,234: ok
+$#,##0;($#,##0) gives ($1,234): ok
+0;0;0;"none" gives none: ok
+##0,, gives 100: ok
+#,##0,.0 gives 1.5: ok
+0.00 gives 36526.50: ok
+%0 gives %5: FAILED
+    0 [%0]
+Medium Date gives 27-Jan-93: ok
+ttttt gives 5:04:23 PM: ok
+ttttt gives 12:00:00 AM: ok
+Long Time gives 12:00:00 AM: ok
+w gives 1: ok
+w gives 7: ok
+w gives 1: ok
+w gives 7: ok
+ww gives 1: ok
+ww gives 2: ok
+ww gives 54: ok
+ww gives 52: ok
+ww gives 1: ok
+ww gives 1: ok
+ww gives 53: ok
+ww gives 52: ok
+ww gives 1: ok
+@@@@@ gives   AbC: ok
+!@@@@@ gives AbC  : ok
+&&&&& gives AbC: ok
+@@@-@@@@ gives 555-1234: ok
+(@@@) @@@-@@@@ gives (206) 555-1234: ok
+@@-@@ gives  a-bc: ok
+!@@-@@ gives ab-c : ok
+@@-@@ gives abcd-ef: FAILED
+    0 [ab-cdef]
+@\x gives abcx: FAILED
+    0 [axbc]
+@;none gives none: ok
+@;none gives none: ok
+@;none gives abc: ok
+1E+20 has all its digits: ok
+a negative percentage in parentheses: ok
+midnight is a time: ok
+no result pointer: ok
+a choice that there is not: ok
+Hijri dates: FAILED, 0 and not 0x80070057
+tokens: ok
+their size: ok
+a buffer of just that size: FAILED, 0x80020013 and not 0
+a smaller one: ok
+no buffer: ok
+an unknown first day: ok
+an unknown first week: ok
+no tokens: FAILED, 0 and not 0x80070057
+FAILED

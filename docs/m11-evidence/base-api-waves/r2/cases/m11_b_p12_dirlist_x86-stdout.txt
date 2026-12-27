@@ -1,0 +1,38 @@
+DlgDirListW: ok
+the plain files: FAILED
+the path keeps its file name (inferred): ok
+the current directory changed: ok
+the label shows it: FAILED
+a file name alone: FAILED
+read-only files too: ok
+exclusive: read-only files alone: ok
+directories in brackets: ok
+drives alone: ok
+drives with files: FAILED
+a path without a file name: all files: ok
+the parent directory: FAILED
+label only: FAILED
+no such directory: FAILED
+no such list box: FAILED
+posted: nothing yet: ok
+posted: listed by the queue: FAILED
+DlgDirListA: FAILED
+DlgDirSelectExA: a file: ok
+DlgDirListComboBoxA: FAILED
+DlgDirSelectComboBoxExA: ok
+nothing chosen: ok
+a file: FALSE and its name: ok
+a directory: TRUE and a backslash: ok
+a drive: TRUE and a colon: ok
+cut to the buffer: ok
+DlgDirListComboBoxW: ok
+DlgDirSelectComboBoxExW: ok
+several selections: the buffer stays: FAILED
+LB_DIR adds, and says the last index: FAILED
+LB_DIR in bytes: FAILED
+LB_DIR finds nothing (inferred): FAILED
+LB_ADDFILE: ok
+bits beside the flags leave the path to its owner: FAILED
+LB_DIR is not posted: FAILED
+CB_DIR: ok
+the folder is gone: ok

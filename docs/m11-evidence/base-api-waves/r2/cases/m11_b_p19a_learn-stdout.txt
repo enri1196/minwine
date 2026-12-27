@@ -1,0 +1,5 @@
+WRONG: _vswprintf_c, no room: abc\0000\2323, not \0000bcd\2323
+WRONG: fwprintf, not in the code page: 0, not 1
+WRONG: sscanf_s, the small buffer: 0, not 35
+WRONG: _snwscanf_s, the small buffer: 0, not 8995
+crashed

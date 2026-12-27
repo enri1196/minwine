@@ -1,0 +1,83 @@
+SetSysColors: ok
+GetSysColor has the new colours: ok
+the brush keeps its handle: ok
+and has the new colour: ok
+the window hears of it: ok
+and is painted again: ok
+COLOR_HIGHLIGHT + 1 fills with it: ok
+back again: ok
+no arrays: FAILED
+SetCaretBlinkTime: ok
+no blinking: ok
+a caret that does not blink: ok
+the old rate: ok
+the layout is left to right: ok
+LAYOUT_RTL: ok
+a window without an owner takes it: ok
+an owned one does not: ok
+and back: ok
+no such layout: FAILED
+nowhere to put it: FAILED
+no rotation preference: ok
+two preferences: ok
+are kept: ok
+no such orientation: ok
+the rotation state: FAILED
+feedback is not configured: FAILED
+turned off: ok
+is answered: ok
+another kind is not: FAILED
+nor is the child: FAILED
+but with its parents: ok
+the child's own comes first: ok
+reset: ok
+no such feedback: FAILED
+reserved flags: ok
+another size: ok
+no window: ok
+a control under the touch: ok
+leaves the point: ok
+two controls beside it: ok
+the nearer one scores better: ok
+the point moves into it: ok
+one that the contact misses: FAILED
+a polygon: FAILED
+two corners are no polygon: FAILED
+no input: FAILED
+to the right of and below the point: ok
+centred: ok
+to the left and above: ok
+whole in the corner of the screen: ok
+off a rectangle, keeping its column: FAILED
+off a rectangle, keeping its row: FAILED
+no anchor: FAILED
+a GDI object more: ok
+a USER object more: ok
+both gone: FAILED
+a child's DCs go with it: ok
+the most of them: ok
+no such kind: FAILED
+no process: FAILED
+FlashWindow tells the state before: ok
+and the other one now: ok
+once more: FAILED
+and back to the window's own: ok
+where it was: ok
+the caption was told: FAILED
+no window: FAILED
+AllowForegroundActivation: ok
+SetMessageQueue: ok
+EndDeferWindowPosEx: ok
+moves the windows: ok
+no windows to move: ok
+no token of the thread's: ok
+ImpersonateDdeClientWindow: ok
+gives it one: FAILED
+that RevertToSelf takes: ok
+no client window: ok
+LockWorkStation: FAILED
+SoundSentry: ok
+DrawAnimatedRects: FAILED
+no rectangles: FAILED
+DragDetect without a pressed button: ok
+the pointer is not over the window: no button is pressed

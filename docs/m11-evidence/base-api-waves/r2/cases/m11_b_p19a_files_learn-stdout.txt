@@ -1,0 +1,16 @@
+WRONG: _wfopen, ccs=: 0, not 1
+WRONG: _wfopen, ccs=: 0, not EINVAL
+WRONG: no stream left open: 1, not 0
+WRONG: fputws, no string: 65535, not -1
+WRONG: _wsopen, Unicode text (D1328): 3, not -1
+WRONG: _wsopen, Unicode text (D1328): 0, not EINVAL
+WRONG: _locking, a mode that is none: EACCES, not EINVAL
+WRONG: _locking, a count below 0: EACCES, not EINVAL
+WRONG: _tell past a long: -1879048192, not -1
+WRONG: _tell past a long: 0, not EINVAL
+WRONG: _filelength past a long: -1879048192, not -1
+WRONG: _filelength past a long: 0, not EINVAL
+WRONG: _lseek past a long: -1879048192, not -1
+WRONG: _lseek past a long: 0, not EINVAL
+123 checks, 14 failures
+the directory is still there: 145

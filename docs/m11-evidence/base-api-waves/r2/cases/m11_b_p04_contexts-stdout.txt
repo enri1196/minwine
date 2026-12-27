@@ -1,0 +1,11 @@
+made: 1
+at first: none, active 0 0 0
+one: outer, active 1 0 0
+frame: 1 1
+two: inner, active 1 1 0
+below: 1
+one again: outer, active 1 0 0
+pushed on it: inner, active 1 1 0
+NULL on it: none, active 1 1 1
+query: 0 1 1
+at last: none, active 0 0 0

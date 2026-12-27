@@ -1,0 +1,48 @@
+18446744071562527888 (0xffffffff80070490), not 1: GetApplicationRecoveryCallback(me, &f, &with, &ping, &flags): FAIL
+RegisterApplicationRecoveryCallback(recover, &ping, 0, 0): ok
+GetApplicationRecoveryCallback(me, &f, &with, &ping, &flags): ok
+recovery: the callback and its parameter: ok
+5000 (0x1388), not 50000000: ping: FAIL
+flags: ok
+RegisterApplicationRecoveryCallback(recover_too, NULL, RECOVERY_MAX_PING_INTERVAL, 0): ok
+RegisterApplicationRecoveryCallback(recover, NULL, RECOVERY_MAX_PING_INTERVAL + 1, 0): ok
+GetApplicationRecoveryCallback(me, &f, &with, &ping, &flags): ok
+recovery: the second replaces the first: FAIL
+GetApplicationRecoveryCallback(me, NULL, &with, &ping, &flags): ok
+ApplicationRecoveryInProgress(&cancelled): ok
+ApplicationRecoveryInProgress(NULL): ok
+UnregisterApplicationRecoveryCallback(): ok
+0 (0x0), not 1: GetApplicationRecoveryCallback(me, &f, &with, &ping, &flags): FAIL
+observe unregistering no callback: 0
+p_WerRegisterMemoryBlock(block, 1): ok
+p_WerUnregisterMemoryBlock(block): ok
+p_WerUnregisterMemoryBlock(block): ok
+observe a block of more than 64 KiB: 2147942487
+observe a block at NULL: 2147942487
+p_WerRegisterExcludedMemoryBlock(block, sizeof block): ok
+p_WerUnregisterExcludedMemoryBlock(block): ok
+p_WerRegisterExcludedMemoryBlock(NULL, 1): ok
+p_WerRegisterExcludedMemoryBlock(block, 0): ok
+observe excluding none: 2147943568
+p_WerRegisterFile(L"C:\\p07\\a.log", 2, 2): ok
+p_WerUnregisterFile(L"C:\\p07\\a.log"): ok
+p_WerUnregisterFile(L"C:\\p07\\a.log"): ok
+observe a file of type 3: 2147942487
+p_WerRegisterCustomMetadata(L"Build", L"1.2 beta"): ok
+p_WerUnregisterCustomMetadata(L"Build"): ok
+p_WerUnregisterCustomMetadata(L"Build"): ok
+p_WerRegisterCustomMetadata(NULL, L"x"): ok
+p_WerRegisterCustomMetadata(L"Build", NULL): ok
+p_WerRegisterCustomMetadata(L"1 Build", L"x"): ok
+p_WerRegisterCustomMetadata(L"Build", L"caf\u00E9"): ok
+p_WerRegisterCustomMetadata(key, L"x"): ok
+18446744071562526807 (0xffffffff80070057), not 0: p_WerRegisterCustomMetadata(key, value): FAIL
+p_WerRegisterCustomMetadata(L"Build", value): ok
+18446744071562527888 (0xffffffff80070490), not 0: p_WerUnregisterCustomMetadata(key): FAIL
+kept: ok
+p_WerRegisterCustomMetadata(L"k8", L"x"): ok
+p_WerRegisterAdditionalProcess(0, 0): ok
+p_WerRegisterAdditionalProcess(me, GetCurrentThreadId()): ok
+p_WerUnregisterAdditionalProcess(me): ok
+p_WerUnregisterAdditionalProcess(me): ok
+crashed

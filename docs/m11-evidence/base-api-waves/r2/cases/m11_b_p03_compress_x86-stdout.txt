@@ -1,0 +1,51 @@
+format 0: c000000d c000000d c000000d c000000d
+format 1: c000000d c000000d c000000d c000000d
+format 9: c000025f c000025f c000025f c000025f
+format 200: c000025f c000025f c000025f c000025f
+work space: 00000000, some 1
+work space: 00000000, some 1
+Uncompressed_chunk 4096: 00000000, 4096 bytes, right
+Flag_group of literals 1: 00000000, 1 bytes, right
+Flag_group of literals 5: 00000000, 5 bytes, right
+Flag_group of literals 9: 00000000, 9 bytes, right
+Buffer of chunks 3: 00000000, 9426 bytes, right
+End_of_buffer and more 54: 00000000, 9426 bytes, right
+4 bits, after 1: 00000000, 4096 bytes, right
+4 bits, after 16: 00000000, 4096 bytes, right
+5 bits, after 17: 00000000, 2067 bytes, right
+5 bits, after 32: 00000000, 2082 bytes, right
+6 bits, after 33: 00000000, 1059 bytes, right
+6 bits, after 64: 00000000, 1090 bytes, right
+7 bits, after 65: 00000000, 579 bytes, right
+7 bits, after 128: 00000000, 642 bytes, right
+8 bits, after 129: 00000000, 387 bytes, right
+8 bits, after 256: 00000000, 514 bytes, right
+9 bits, after 257: 00000000, 387 bytes, right
+9 bits, after 512: 00000000, 642 bytes, right
+10 bits, after 513: 00000000, 579 bytes, right
+10 bits, after 1024: 00000000, 1090 bytes, right
+11 bits, after 1025: 00000000, 1059 bytes, right
+11 bits, after 2048: 00000000, 2082 bytes, right
+12 bits, after 2049: 00000000, 2067 bytes, right
+12 bits, after 4093: 00000000, 4096 bytes, right
+cut 1011: 00000000, 4096 bytes, right
+cut 1010: 00000000, 4096 bytes, right
+cut 30: 00000000, 8192 bytes, right
+cut 29: 00000000, 8192 bytes, right
+cut 0: 00000000, 8269 bytes, right
+refused: all but 5
+literals into 0: 00000000, 0 bytes, right
+literals into 4: 00000000, 4 bytes, right
+literals into 8: 00000000, 8 bytes, right
+literals into 12: 00000000, 12 bytes, right
+literals into 16: 00000000, 16 bytes, right
+literals into 20: 00000000, 19 bytes, right
+round trip of 1: 00000000 00000000 right
+round trip of 4095: 00000000 00000000 right
+round trip of 4096: 00000000 00000000 right
+round trip of 4097: 00000000 00000000 right
+round trip of 8191: 00000000 00000000 right
+round trip of 8192: 00000000 00000000 right
+round trip of 8193: 00000000 00000000 right
+fragments that are wrong: 0
+no room: c0000023

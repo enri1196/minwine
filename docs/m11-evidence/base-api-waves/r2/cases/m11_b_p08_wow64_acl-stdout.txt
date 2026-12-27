@@ -1,0 +1,59 @@
+allowed: 1
+denied: 1
+denied ex: 1
+audit: 1
+audit ex: 1
+plain: valid 1 size 1 5 156 356 revision 1 2
+  0 flags 02 mask 10 rid 1005
+  1 flags 00 mask 20 rid 18
+  1 flags 01 mask 40 rid 18
+  2 flags 40 mask 80 rid 1005
+  2 flags 88 mask 100 rid 1005
+delete: 1 0
+deleted: valid 1 size 1 4 136 376 revision 1 2
+  0 flags 02 mask 10 rid 1005
+  1 flags 01 mask 40 rid 18
+  2 flags 40 mask 80 rid 1005
+  2 flags 88 mask 100 rid 1005
+add: 1
+free: 1 at 64
+copied: valid 1 size 1 2 64 448 revision 1 4
+  0 flags 02 mask 10 rid 1005
+  0 flags 00 mask 1 rid 18
+mandatory: 1
+label: valid 1 size 1 1 28 484 revision 1 2
+  17 flags 00 mask 1 rid 8192
+all: 1 0 any: 1 0
+prefix: 0 1
+domain: 1 1 1 0
+well known: 1 0 1
+required: 12 68
+account domain: 1 24 1
+initialize: 1 1 2 16
+empty: valid 1 control 1 0000 revision 1 length 20
+  owner 1 0 0
+  group 1 0 0
+  dacl 1 0 -1 -1
+  sacl 1 0 -1 -1
+sacl: 1
+control: 1
+absolute: valid 1 control 1 1036 revision 1 length 1084
+  owner 1 1005 0
+  group 1 18 1
+  dacl 1 1 4 0
+  sacl 1 1 1 1
+size: 0 1084
+relative: 1
+relative: valid 1 control 1 9036 revision 1 length 1084
+  owner 1 1005 0
+  group 1 18 1
+  dacl 1 1 4 0
+  sacl 1 1 1 1
+sizes: 0 1 28 12
+absolute: 1
+absolute again: valid 1 control 1 1036 revision 1 length 1084
+  owner 1 1005 0
+  group 1 18 1
+  dacl 1 1 4 0
+  sacl 1 1 1 1
+errors: 1305 1308 1313 1340 1344 1345 1361

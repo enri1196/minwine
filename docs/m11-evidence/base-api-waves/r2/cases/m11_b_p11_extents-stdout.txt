@@ -1,0 +1,60 @@
+PatBlt, a hatch, wide: FAILED
+PatBlt, a hatch, high: FAILED
+PatBlt, a hatch, both: FAILED
+PatBlt, DSTINVERT, wide: FAILED
+PatBlt, DSTINVERT, high: FAILED
+PatBlt, DSTINVERT, both: FAILED
+BitBlt, wide: FAILED
+BitBlt, high: FAILED
+BitBlt, both: FAILED
+BitBlt, SRCINVERT, wide: FAILED
+BitBlt, SRCINVERT, high: FAILED
+BitBlt, SRCINVERT, both: FAILED
+BitBlt onto itself, wide: FAILED
+BitBlt onto itself, high: FAILED
+BitBlt onto itself, both: FAILED
+FillRect, wide: ok
+FillRect, high: ok
+FillRect, both: ok
+DrawFocusRect, wide: ok
+DrawFocusRect, high: ok
+DrawFocusRect, both: ok
+ETO_OPAQUE, wide: ok
+ETO_OPAQUE, high: ok
+ETO_OPAQUE, both: ok
+Rectangle, wide: FAILED
+Rectangle, high: FAILED
+Rectangle, both: FAILED
+StretchBlt of 2 billion: FAILED
+is one pixel's colour: FAILED
+StretchBlt from 2 billion: FAILED
+a polygon of 200000 points: ok
+a wide line: ok
+a large ellipse: ok
+their bounds: FAILED
+played small: ok
+a blend of 40000 by 40000: ok
+a pen of 2 billion: FAILED
+in a WMF of: FAILED
+a pen of 1: ok
+a pen of 2: ok
+a pen of 3: ok
+a pen of 4: ok
+a pen of 5: ok
+a pen of 6: ok
+the bitmap is in the EMF: ok
+EMF, 8 bytes said: ok
+EMF, 0 bytes said: FAILED
+EMF, 13 bytes said: FAILED
+EMF, 5000 bytes said: FAILED
+EMF, 2147483647 bytes said: FAILED
+EMF, 4294967295 bytes said: ok
+the bitmap is in the WMF: ok
+WMF, 8 bytes said: FAILED
+WMF, 0 bytes said: ok
+WMF, 13 bytes said: ok
+WMF, 5000 bytes said: ok
+WMF, 2147483647 bytes said: ok
+WMF, 4294967295 bytes said: ok
+an EMF deleted by its procedure: FAILED
+a WMF deleted by its procedure: ok

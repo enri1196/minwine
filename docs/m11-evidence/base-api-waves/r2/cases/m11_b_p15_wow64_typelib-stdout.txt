@@ -1,0 +1,31 @@
+load: 0
+again: 0 the same
+library 0 types 12 version 1.18 lcid 409 flags 8 system 1 {03020160-0504-0706-0809-0A0B0C0D0E0F} name "Sampler" doc "One of each" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp" custom {03020161-0504-0706-0809-0A0B0C0D0E0F}(8)"on the library"
+0: type kind 0 flags 0 version 0.0 size 4 align 4 vars 3 bases 0 slots 0 {03020170-0504-0706-0809-0A0B0C0D0E0F} name "Colour" doc "some colours" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp" context 55
+  var 0: id 40000000 kind 2 flags 0 type 3 value (3)1 names 0: Red name "Red" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp"
+  var 1: id 40000001 kind 2 flags 0 type 3 value (3)-5 names 0: Green name "Green" doc "not blue" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp" context 77
+  var 2: id 40000002 kind 2 flags 0 type 3 value (3)305419896 names 0: Blue name "Blue" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp" custom {03020161-0504-0706-0809-0A0B0C0D0E0F}(3)99
+1: type kind 1 flags 0 version 0.0 size 88 align 8 vars 9 bases 0 slots 0 {03020171-0504-0706-0809-0A0B0C0D0E0F} name "Rec" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp"
+  var 0: id 40000000 kind 0 flags 0 type 17 at 0 names 0: Small name "Small" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp"
+  var 1: id 40000001 kind 0 flags 0 type 5 at 8 names 0: Real name "Real" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp"
+  var 2: id 40000002 kind 0 flags 0 type [3 from 0][5 from 0]2 at 16 names 0: Grid name "Grid" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp"
+  var 3: id 40000003 kind 0 flags 0 type <Colour> at 48 names 0: Shade name "Shade" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp"
+  var 4: id 40000004 kind 0 flags 0 type 8 at 52 names 0: Text name "Text" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp"
+  var 5: id 40000005 kind 0 flags 0 type 12 at 56 names 0: Any name "Any" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp"
+  var 6: id 40000006 kind 0 flags 0 type array of 8 at 72 names 0: Names name "Names" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp"
+  var 7: id 40000007 kind 0 flags 0 type 9 at 76 names 0: Object name "Object" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp"
+  var 8: id 40000008 kind 0 flags 0 type <Point> at 80 names 0: Where name "Where" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp"
+2: type kind 1 flags 0 version 0.0 size 8 align 4 vars 2 bases 0 slots 0 {03020172-0504-0706-0809-0A0B0C0D0E0F} name "Point" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp"
+  var 0: id 40000000 kind 0 flags 0 type 3 at 0 names 0: X name "X" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp"
+  var 1: id 40000001 kind 0 flags 0 type 3 at 4 names 0: Y name "Y" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp"
+3: type kind 7 flags 0 version 0.0 size 8 align 8 vars 2 bases 0 slots 0 {00000000-0000-0000-0000-000000000000} name "Either" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp"
+  var 0: id 40000000 kind 0 flags 0 type 3 at 0 names 0: Whole name "Whole" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp"
+  var 1: id 40000001 kind 0 flags 0 type 5 at 0 names 0: Real name "Real" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp"
+4: type kind 6 flags 0 version 0.0 size 4 align 4 vars 0 bases 0 slots 0 {03020174-0504-0706-0809-0A0B0C0D0E0F} name "Hue" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp"
+  alias of <Colour>
+5: type kind 3 flags 100 version 0.0 size 4 align 4 vars 0 bases 1 slots 6 {03020175-0504-0706-0809-0A0B0C0D0E0F} name "IFace" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp" custom {03020161-0504-0706-0809-0A0B0C0D0E0F}(3)7
+  base 0: 0 flags 0 0 IUnknown kind 3 custom 8002802b
+  func 0: id 60010000 kind 1 invoke 1 call 4 params 3 optional 0 flags 0 slot 3 returns 25 names 0: First Count Place Shade
+    name "First" file "C:\Users\RUNNER~1\AppData\Local\Temp\sampler.hlp" custom {03020162-0504-0706-0809-0A0B0C0D0E0F}(8)"on a function"
+    param 0: flags 1 type 3
+    param 1: flags 3 type *<Rec> custom {03020161-0504

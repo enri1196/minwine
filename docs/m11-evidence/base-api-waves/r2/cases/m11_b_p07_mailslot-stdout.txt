@@ -1,0 +1,49 @@
+client() -> ERROR_FILE_NOT_FOUND: ok
+created: ok
+GetMailslotInfo(s, &max, &next, &count, &wait): ok
+max: ok
+next: ok
+count: ok
+wait: ok
+GetMailslotInfo(s, NULL, NULL, NULL, NULL): ok
+ReadFile(s, b, sizeof b, &n, NULL) -> ERROR_SEM_TIMEOUT: ok
+opened: ok
+WriteFile(c, "first", 5, &n, NULL): ok
+n: ok
+WriteFile(c, "second one", 10, &n, NULL): ok
+GetMailslotInfo(s, NULL, &next, &count, NULL): ok
+next: ok
+count: ok
+ReadFile(s, b, 3, &n, NULL) -> ERROR_INSUFFICIENT_BUFFER: ok
+ReadFile(s, b, sizeof b, &n, NULL): ok
+the first message: ok
+GetMailslotInfo(s, NULL, &next, &count, NULL): ok
+next: ok
+count: ok
+ReadFile(s, b, sizeof b, &n, NULL): ok
+the second message, its writer gone: ok
+SetMailslotInfo(s, 150): ok
+GetMailslotInfo(s, NULL, NULL, NULL, &wait): ok
+wait: ok
+ReadFile(s, b, sizeof b, &n, NULL) -> ERROR_SEM_TIMEOUT: ok
+it waited: ok
+SetMailslotInfo(s, MAILSLOT_WAIT_FOREVER): ok
+GetMailslotInfo(s, NULL, NULL, NULL, &wait): ok
+wait: ok
+CreateMailslotW(SLOT, 0, 0, NULL) -> ERROR_ALREADY_EXISTS: ok
+CreateMailslotA("\\\\.\\MAILSLOT\\M11_B_P07\\ONE", 0, 0, NULL) -> ERROR_ALREADY_EXISTS: ok
+CloseHandle(s): ok
+client() -> ERROR_FILE_NOT_FOUND: ok
+created by an ANSI name: ok
+GetHandleInformation(s, &flags): ok
+flags: ok
+GetMailslotInfo(s, &max, NULL, NULL, &wait): ok
+max: ok
+wait: ok
+CreateMailslotW(L"C:\\not a mailslot", 0, 0, NULL) -> ERROR_INVALID_NAME: ok
+CreateMailslotW(L"\\\\.\\pipe\\m11_b_p07", 0, 0, NULL) -> ERROR_INVALID_NAME: ok
+CreateMailslotW(NULL, 0, 0, NULL) -> ERROR_PATH_NOT_FOUND: ok
+CreateMailslotA(NULL, 0, 0, NULL) -> ERROR_PATH_NOT_FOUND: ok
+GetMailslotInfo((HANDLE)0x7770, &max, NULL, NULL, NULL) -> ERROR_INVALID_HANDLE: ok
+SetMailslotInfo((HANDLE)0x7770, 0) -> ERROR_INVALID_HANDLE: ok
+GetMailslotInfo(event, &max, NULL, NULL, NULL) -> ERROR_INVALID_HANDLE: ok

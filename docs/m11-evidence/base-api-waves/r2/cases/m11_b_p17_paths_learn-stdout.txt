@@ -1,0 +1,41 @@
+  got "D:\maps\field.map" want "D:\maps\field[].map"
+undecorate-empty: FAIL
+  got "field" want "field[]"
+undecorate-empty-a: FAIL
+pretty: ok
+inferred rel-self: ok
+inferred prefix-slash: FAIL
+inferred root-share: FAIL
+inferred lfn-space: ok
+inferred icon-text: ok
+icon-space: FAIL
+  got "...\a..." want "D:\a.map"
+ex-room: FAIL
+inferred make-file: ok
+make-honest: ok
+unmake: ok
+observe make: 1
+make-none: ok
+content: ok
+inferred content-case: ok
+inferred match-flag: FAIL
+match-spaces: ok
+inferred null: ok
+compact-narrow: FAIL
+inferred compact-name: FAIL
+observe compact 12: ...\vill...
+observe compact 4: ...
+inferred unexpand-server: ok
+inferred qualify-small: ok
+unexpand-small: ok
+inferred unexpand-whole: FAIL
+inferred type-plus: FAIL
+observe type slash: 0
+observe type e-acute: 3
+observe type colon: 8
+observe type plus: 3
+observe type space: 1
+dialog: ok
+item-fits: ok
+item-cut: FAIL
+failures: 12

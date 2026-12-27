@@ -1,0 +1,38 @@
+the palette: ok
+no pixel format: ok
+CreateEnhMetaFileW(NULL, L"p11-none\\a.emf", NULL, NULL): ok
+GetEnhMetaFileBits(m, 8, b): ok
+PlayEnhMetaFile(NULL, m, &(RECT){0, 0, 10, 10}): FAILED
+  0: 1, error 87
+without a DC: ok
+all records: ok
+stopped: ok
+the records: ok
+no rectangle: ok
+Windows records: ok
+shapes by records: 1, FAILED
+arcs by records: 1, FAILED
+polygons by records: 1, the same
+raster operations by records: 1, the same
+clipping by records: 1, the same
+regions by records: 1, the same
+DIBs by records: 1, the same
+bitmaps by records: 1, the same
+patterns by records: 1, the same
+text by records: 1, the same
+flood fills by records: 1, the same
+palettes by records: 1, FAILED
+curves by records: 1, FAILED
+paths by records: 1, the same
+world transforms by records: 1, the same
+mapping modes by records: 1, FAILED
+blends by records: 1, the same
+clip regions by records: 1, the same
+DC colours by records: 1, the same
+a comment: ok
+is in the metafile: ok
+which plays: FAILED
+and in one it is played into: FAILED
+on no metafile: FAILED
+damaged metafiles: ok
+cut short: ok

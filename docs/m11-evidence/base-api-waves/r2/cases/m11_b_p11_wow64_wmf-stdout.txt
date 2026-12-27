@@ -1,0 +1,19 @@
+shapes, played: the same, from its bits: the same, enhanced: 3953 pixels differ, converted: the same, scalable: as in pixels
+arcs, played: the same, from its bits: the same, enhanced: 444 pixels differ, converted: the same, scalable: as in pixels
+polygons, played: the same, from its bits: the same, enhanced: 629 pixels differ, converted: the same, scalable: as in pixels
+raster operations, played: the same, from its bits: the same, enhanced: 3402 pixels differ, converted: the same, scalable: as in pixels
+clipping, played: the same, from its bits: the same, enhanced: 3750 pixels differ, converted: the same, scalable: as in pixels
+regions, played: the same, from its bits: the same, enhanced: 4351 pixels differ, converted: the same, scalable: as in pixels
+DIBs, played: the same, from its bits: the same, enhanced: 991 pixels differ, converted: the same, scalable: as in pixels
+bitmaps, played: the same, from its bits: the same, enhanced: 4275 pixels differ, converted: nearly the same, scalable: as in pixels
+patterns, played: the same, from its bits: the same, enhanced: 3900 pixels differ, converted: the same, scalable: as in pixels
+text, played: the same, from its bits: the same, enhanced: 2229 pixels differ, converted: the same, scalable: as in pixels
+flood fills, played: the same, from its bits: the same, enhanced: the same, converted: the same, scalable: as in pixels
+palettes, played: 400 pixels differ, from its bits: 400 pixels differ, enhanced: 4740 pixels differ, converted: the same, scalable: as in pixels
+curves, converted: nearly the same, scalable: as in pixels
+paths, converted: nearly the same, scalable: as in pixels
+world transforms, converted: nearly the same, scalable: as in pixels
+mapping modes, converted: nearly the same, scalable: as in pixels
+blends, converted: FAILED, scalable: as in pixels
+clip regions, converted: nearly the same, scalable: as in pixels
+DC colours, converted: the same, scalable: as in pixels

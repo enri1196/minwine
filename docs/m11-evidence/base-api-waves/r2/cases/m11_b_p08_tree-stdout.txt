@@ -1,0 +1,30 @@
+tree-set: ok
+tree-told-of-each: FAIL
+tree-top: ok
+tree-container: ok
+tree-leaf: ok
+leaf-set: ok
+inner-set: ok
+leaf-again: ok
+source: ok
+source-count: ok
+source-own: ok
+source-parent: FAIL
+source-grandparent: FAIL
+source-free: ok
+  error 120
+source-a: FAIL
+source-unknown: ok
+keep: ok
+keep-leaf: ok
+keep-container: ok
+reset: FAIL
+  m11_b_p08_tree.tmp\in\leaf: (A;;CC;;;SY)(A;ID;FW;;;SY)(A;ID;FA;;;WD)
+reset-leaf: FAIL
+on-error-silent: FAIL
+pre-post: ok
+cancelled: ok
+observe cancelled-error: 0x5
+no-root: ok
+observe no-root-calls: 0x1
+null-dacl: ok

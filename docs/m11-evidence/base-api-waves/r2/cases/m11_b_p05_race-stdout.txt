@@ -1,0 +1,40 @@
+a racer: ok
+a racer: ok
+a racer: ok
+a racer: ok
+directory: ok
+symbolic link: ok
+event: ok
+private namespace: ok
+mailslot: ok
+section: ok
+a namespace with an event: ok
+make_directory(&d, local_name(L"\\p05race kept")): ok
+make_event(&e, d, L"e"): ok
+make_link(&l, local_name(L"\\p05race to"), local_name(L"\\p05race kept")): ok
+a long name: ok
+keeper: opened: ok
+open_event(&o, NULL, local_name(L"\\p05race to\\e")): ok
+keeper: through the link of the other: ok
+keeper: a long name: ok
+keeper: the old one's event: ok
+keeper: the new one: ok
+keeper: is not the old one: ok
+keeper: is empty: ok
+keeper: has what was made since: ok
+keeper failures: 0
+the link led there: ok
+open_event(&o, NULL, local_name(L"\\p05race to\\e")): ok
+destroy: ok
+not found: ok
+made again: ok
+empty: ok
+an event in it: ok
+the old event is the keeper's: ok
+the keeper: ok
+open_event(&o, NULL, local_name(L"\\p05race kept\\e")): ok
+make_directory(&d, local_name(L"\\p05race kept")): ok
+open_event(&o, d, L"e"): ok
+make_event(&x, d, L"e"): ok
+NT(ST, NtCompareObjects, HANDLE, HANDLE)(x, e): ok
+failures: 0

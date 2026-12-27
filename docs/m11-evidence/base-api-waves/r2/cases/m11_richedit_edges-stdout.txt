@@ -1,0 +1,36 @@
+check memory ok
+check line exact ok
+check line short ok
+check line with its end ok
+check line after a tab ok
+check line empty ok
+check line last FAILED
+check line none ok
+check line at the page's end ok
+check index ok
+check index none ok
+check point of a position ok
+check point behind the text FAILED
+check point filled ok
+check point back ok
+check point without text ok
+check high set text ok
+check high set selection ok
+check high selection ok
+check high EM_GETSEL ok
+check high selected text ok
+check high text range FAILED
+check high find ok
+check high find nothing ok
+check high get text FAILED
+check high set text ex ok
+check high length FAILED
+check high stream in ok
+check high stream out ok
+check high replace ok
+check high paragraph ok
+check high paragraph set ok
+check high scroll ok
+check face full FAILED
+check face full ansi FAILED
+check face FAILED

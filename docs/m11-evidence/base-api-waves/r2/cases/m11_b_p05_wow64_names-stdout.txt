@@ -1,0 +1,70 @@
+twins: ok
+make_directory(&d, NULL, local_name(L"\\p05dir")): ok
+make_directory(&o, NULL, local_name(L"\\p05dir")): ok
+make_directory(&sub, d, L"sub"): ok
+make_event(&e, d, L"e"): ok
+open_event(&o, NULL, local_name(L"\\p05dir\\e")): ok
+same(e, o): ok
+same(e, d): ok
+same(e, STALE_HANDLE): ok
+open_event(&o, NULL, local_name(L"\\p05none\\e")): ok
+open_event(&o, d, L"none"): ok
+open_event(&o, d, L"\\e"): ok
+open_event(&o, e, L"x"): ok
+make_link(&l, d, L"link", local_name(L"\\p05dir\\sub")): ok
+make_event(&in, d, L"link\\inner"): ok
+open_event(&o, sub, L"inner"): ok
+same(in, o): ok
+NT(ST, NtQuerySymbolicLinkObject, HANDLE, UNICODE_STRING *, ULONG *)(l, &us, &need): ok
+link target: ok
+make_link(&o, d, L"none", L""): ok
+observe SetInformationSymbolicLink: 0xc0000022
+NT(ST, NtCreateDirectoryObject, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *)(&u, 0xF000F, NULL): ok
+make_event(&x, u, L"e"): ok
+same(x, e): ok
+NT(ST, NtMakeTemporaryObject, HANDLE)(d): ok
+NT(ST, NtMakeTemporaryObject, HANDLE)(STALE_HANDLE): ok
+NT(ST, NtMakePermanentObject, HANDLE)(d): ok
+NT(ST, NtCreateDirectoryObjectEx, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, HANDLE, ULONG)(&o, 0xF000F, at(&n, NULL, local_name(L"\\p05bad")), NULL, 0x80): ok
+NT(ST, NtCreateDirectoryObject, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *)(NULL, 3, NULL): ok
+Win32 name through a directory: ok
+everyone: ok
+add SID: ok
+add label: ok
+create namespace: ok
+create in it: ok
+create in it again: ok
+not in the session: ok
+no such alias: ok
+a mapping in it: ok
+it exists: ok
+alias twice: ok
+open it here: ok
+close an alias: ok
+the alias is gone: ok
+close it twice: ok
+everyone: ok
+add SID: ok
+add label: ok
+child opens the namespace: ok
+child opens the event: ok
+child sets the event: ok
+child does not own it: ok
+open_event(&d, NULL, local_name(L"\\p05dir\\e")): ok
+start child: ok
+child: ok
+the child's event: ok
+not made: ok
+not in the boundary: ok
+observe no name: 0x5
+no SID: ok
+no boundary: ok
+observe no boundary: 0x3e6
+NT(ST, NtDeletePrivateNamespace, HANDLE)(STALE_HANDLE): ok
+destroy: ok
+destroyed: ok
+a new one: ok
+NT(ST, NtOpenPrivateNamespace, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, void *)(&raw, 3, NULL, b): ok
+NT(ST, NtOpenPrivateNamespace, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, void *)(NULL, 3, NULL, b): ok
+same(fresh, raw): ok
+failures: 0

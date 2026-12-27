@@ -1,0 +1,31 @@
+no positions: eight average widths: FAILED
+a second tab goes to the next column: FAILED
+one position is a distance: ok
+several positions are the stops: ok
+a tab after text past a stop: ok
+the count ends the string: ok
+GetTabbedTextExtentA: ok
+a count below zero: ok
+no DC: ok
+pairs that a font may kern are as wide as TextOut's: FAILED
+TabbedTextOutW: the size of the string: ok
+the pieces are at their stops: ok
+TabbedTextOutA: tabs from the origin: ok
+TA_UPDATECP starts at the current position and moves it: ok
+the background of a tab: ok
+GrayStringW: a procedure's image: ok
+half of it is left, in the brush: ok
+a procedure that fails: ok
+a count of -1 shows its image as it is: FAILED
+a string of its own length and size: ok
+it is thinner than the string: ok
+GrayStringW: a count: ok
+DrawStateA: DST_COMPLEX: ok
+DSS_MONO takes the brush: ok
+DSS_DISABLED embosses: ok
+DSS_UNION dithers: ok
+a bitmap in one colour: ok
+an icon in one colour, in its own size: ok
+DrawStateA: a string: ok
+a string's length: ok
+a string in one colour: ok

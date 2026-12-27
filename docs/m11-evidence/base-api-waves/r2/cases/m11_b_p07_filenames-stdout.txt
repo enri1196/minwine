@@ -1,0 +1,21 @@
+CreateHardLinkW(L"deep\\two", L"One", NULL): ok
+CreateHardLinkW(L"three", L"One", NULL): ok
+p_FindFirstFileNameW(L"alone", 0, &n, got) -> ERROR_MORE_DATA: ok
+63 (0x3f), not 60: n: FAIL
+p_FindFirstFileNameW(L"alone", 0, &n, NULL) -> ERROR_MORE_DATA: ok
+the one name of a file: ok
+p_FindNextFileNameW(h, &n, got) -> ERROR_HANDLE_EOF: ok
+FindClose(h): ok
+the names of a file: ok
+observe the name asked by is first: 0
+observe the length counts the NUL: 1
+p_FindNextFileNameW(h, &n, got) -> ERROR_MORE_DATA: ok
+the length it takes: ok
+observe the length counts the NUL: 1
+observe the length counts the NUL: 1
+GetLastError(): ok
+each of the three names once: FAIL
+FindClose(h): ok
+p_FindFirstFileNameW(L"none", 0, &n, got) -> ERROR_FILE_NOT_FOUND: ok
+p_FindFirstFileNameW(L"One", 1, &n, got) -> ERROR_INVALID_PARAMETER: ok
+crashed

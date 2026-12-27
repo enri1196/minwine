@@ -1,0 +1,23 @@
+create: 0x0, not 0xc00000bb
+create: FAILED
+create-ex: 0x0, not 0xc00000bb
+create-ex: FAILED
+no-room: ok
+small-bucket: ok
+large-bucket: ok
+whole-system: ok
+bad-process: ok
+no-handle: FAILED
+start-bad: ok
+stop-bad: ok
+start-event: ok
+stop-event: ok
+interval: ok
+interval-none: 0x2710, not 0x0
+interval-none: FAILED
+interval-null: ok
+set-interval: ok
+debug-control: 0xc0000354, not 0xc0000022
+debug-control: FAILED
+debug-control-nothing: ok
+failures: 5

@@ -1,0 +1,77 @@
+CreateTypeLib2: ok
+layout of enum: ok
+layout of record: ok
+layout of union: ok
+layout of alias: ok
+layout of interface: ok
+layout of child: ok
+layout of dual: ok
+layout of dispinterface: ok
+layout of module: ok
+layout of coclass: ok
+save: ok
+GetTypeInfoOfGuid: ok
+the record's size: FAILED
+where its last field is: FAILED
+GetTypeInfoOfGuid: ok
+custom data of a variable: ok
+is what was set: ok
+GetTypeInfoOfGuid: ok
+an interface's vtable: ok
+its own function comes last: ok
+GetTypeInfoOfGuid: ok
+custom data of a function: ok
+is what was set: ok
+custom data of a parameter: ok
+is what was set: ok
+GetTypeInfoOfGuid: ok
+what a dual interface implements: ok
+its type: ok
+is IDispatch: ok
+GetTypeInfoOfGuid: ok
+custom data of an interface of a class: ok
+is what was set: ok
+GetTypeInfoOfGuid: ok
+an entry by name: ok
+is what was defined: ok
+an entry by number: ok
+is what was defined: ok
+GetTypeInfoOfGuid: ok
+a dispinterface's functions: ok
+it can be asked for names: ok
+its method: ok
+is a method: ok
+no other: ok
+load what was saved: ok
+GetTypeInfoOfGuid: ok
+the record's size: FAILED
+where its last field is: FAILED
+GetTypeInfoOfGuid: ok
+custom data of a variable: ok
+is what was set: ok
+GetTypeInfoOfGuid: ok
+an interface's vtable: ok
+its own function comes last: ok
+GetTypeInfoOfGuid: ok
+custom data of a function: ok
+is what was set: ok
+custom data of a parameter: ok
+is what was set: ok
+GetTypeInfoOfGuid: ok
+what a dual interface implements: ok
+its type: ok
+is IDispatch: ok
+GetTypeInfoOfGuid: ok
+custom data of an interface of a class: ok
+is what was set: ok
+GetTypeInfoOfGuid: ok
+an entry by name: ok
+is what was defined: ok
+an entry by number: ok
+is what was defined: ok
+GetTypeInfoOfGuid: ok
+a dispinterface's functions: ok
+it can be asked for names: ok
+its method: ok
+is a method: ok
+no other: ok

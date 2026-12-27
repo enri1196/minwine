@@ -1,0 +1,98 @@
+native empty: ok
+native above a host: ok
+native above the root: ok
+native rooted dots: ok
+native host dots: ok
+native after opaque: ok
+native http up: ok
+native http plain: ok
+native up: ok
+native rooted up: ok
+native other scheme: ok
+native part host: ok
+native part port: ok
+native part query: ok
+native part scheme: ok
+native part no query: ok
+native part empty query: ok
+native part no scheme: ok
+native part no name: ok
+native part file host: ok
+native part none: ok
+native part file port: ok
+native part no host: ok
+native part 0: ok
+native part 7: ok
+native opaque: ok
+native not opaque: ok
+native no history: ok
+native not appliable: ok
+native directory: ok
+rfc query: ok
+rfc fragment: ok
+inferred empty query: ok
+rfc host: ok
+rfc dots in query: ok
+rfc other scheme: ok
+inferred above root: ok
+inferred help query: ok
+inferred own scheme: ok
+  got "odd:three" want "odd:one/three"
+inferred no root: FAIL
+inferred opaque: ok
+observe opaque mk: 0
+observe opaque vbscript: 1
+observe opaque res: 0
+observe opaque shell: 1
+inferred dots in base: ok
+observe dots in base: http://box.test/one/three
+observe above another root: odd:/three
+inferred file root: ok
+first-dots: ok
+inferred case: ok
+inferred blanks: ok
+inferred path: ok
+inferred host-case-unc: ok
+  got "http://box.test/a?b#c" want "http://box.test/a%3Fb%23c"
+keeps ? and #: FAIL
+  got "http://box.test/a%20b" want "http://box.test/a%2520b"
+percent: FAIL
+  got "http://box.test/utf8: FAIL
+opaque-spaces: ok
+opaque-unsafe: ok
+pluggable: ok
+observe apostrophe: 0
+observe apostrophe: http://box.test/a'b%60c
+observe query unsafe: 0
+observe query unsafe: http://box.test/a?b c
+observe port 80: 0
+observe port 80: http://box.test/
+combine-count: ok
+inferred null: ok
+inferred long-prefix: FAIL
+location-query: FAIL
+location-file: FAIL
+unescape-utf8: ok
+inferred part-empty: FAIL
+part-other: FAIL
+apply-force: ok
+apply-forced: ok
+appliable: FAIL
+observe no history about: 4
+observe no history vbscript: 4
+parse-file: ok
+is-query: ok
+inferred no-history: ok
+fix right: ok
+fix slashes: ok
+fix mail: ok
+fix abc: ok
+fix none: ok
+fix htpp: ok
+fix htps: ok
+fix htttp: ok
+  got "hcp://box.test" want "http://box.test"
+fix htp: FAIL
+inferred fix-small: FAIL
+observe hash of abcd: 14036075
+failures: 12

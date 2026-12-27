@@ -1,0 +1,24 @@
+sent: FAILED
+applications got it: ok
+to all components: FAILED
+no list of recipients: ok
+posted: ok
+arrives later: ok
+BSF_SENDNOTIFYMESSAGE: ok
+BSF_IGNORECURRENTTASK leaves this process out: ok
+query, all agree: FAILED
+query, denied: ok
+the denying window is told: FAILED
+query without a BSMINFO, by the name without A or W: ok
+unknown flag: FAILED
+a posted query: FAILED
+wrong cbSize: FAILED
+none of them was sent: ok
+a power setting: ok
+nothing during the call: ok
+its value comes: ok
+the console's display is on: FAILED
+an unknown setting has a handle and no value: FAILED
+unregistered: ok
+a second time: FAILED
+no window: FAILED

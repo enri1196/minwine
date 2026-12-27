@@ -1,0 +1,39 @@
+integer atom: ok
+integer atom, text: ok
+integer atom, out of range: ok
+integer atom, name: ok
+string atom as a pointer: ok
+256 characters: ok
+a name: ok
+room for no character: ok
+room for no character: ok
+no name: FAILED
+line 98 raised c0000005: RtlDestroyAtomTable(NULL) == INVALID
+destroy, no table: ok
+add, no table: ok
+every string atom: ok
+destroy: ok
+heap handle table: ok
+heap handle table, full: FAILED
+heap handle table, moved entries: FAILED
+heap handle table, no such index: FAILED
+heap handle table, free: ok
+heap handle table, reuse: ok
+heap handle table, destroy: ok
+handle table, no more than the most: FAILED
+handle table, destroy unused: ok
+resource size: ok
+shared to exclusive: ok
+owner takes it shared: ok
+one of each waits: ok
+still held: ok
+the writer goes first: FAILED
+exclusive to shared lets readers in: ok
+an upgrade waits for the other reader: FAILED
+and gets it: ok
+shared, a failed wait raises: ok
+exclusive, a failed wait raises: ok
+hash structure sizes: ok
+create in place: ok
+create: ok
+create, bad size: ok

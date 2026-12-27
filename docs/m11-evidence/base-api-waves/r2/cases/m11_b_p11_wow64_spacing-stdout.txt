@@ -1,0 +1,28 @@
+the font: ok
+DrawText kerns and TextOut does not: FAILED
+on a bitmap, 0 more: its extent: ok
+on a bitmap, 0 more: lpDx: ok
+on a bitmap, 3 more: its extent: ok
+on a bitmap, 3 more: lpDx: ok
+on a bitmap, -3 more: its extent: ok
+on a bitmap, -3 more: lpDx: ok
+on an EMF, 0 more: its extent: ok
+on an EMF, 0 more: lpDx: ok
+on an EMF, 3 more: its extent: ok
+on an EMF, 3 more: lpDx: ok
+on an EMF, -3 more: its extent: ok
+on an EMF, -3 more: lpDx: ok
+TextOut in an EMF: ok
+TextOut in a WMF: ok
+DrawText in an EMF: ok
+DrawText in a WMF: FAILED
+DrawText in lines in an EMF: ok
+DrawText in lines in a WMF: FAILED
+DrawText with extra space in an EMF: FAILED
+DrawText with extra space in a WMF: FAILED
+TextOut with extra space in an EMF: ok
+TextOut with extra space in a WMF: ok
+lpDx with extra space in an EMF: FAILED
+lpDx with extra space in a WMF: ok
+TA_UPDATECP in an EMF: FAILED
+TA_UPDATECP in a WMF: ok

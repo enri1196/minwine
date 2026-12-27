@@ -1,0 +1,38 @@
+an icon loaded by number: ok
+is an icon, its hot spot in the middle: ok
+has its bitmaps: ok
+has the resource's id and no name: ok
+comes from this program: ok
+an icon loaded by name: ok
+has the resource's name and no id: ok
+the ANSI form: ok
+has the ANSI name: ok
+and the ANSI module: FAILED
+a system icon: ok
+comes from user32: FAILED
+an icon made from bits: ok
+comes from no resource: ok
+another cbSize is refused: ok
+no icon: ok
+CopyIcon makes another icon: ok
+that is the program's to destroy: ok
+and the first one stays: ok
+CopyIcon of a destroyed icon: ok
+SetSystemCursor: ok
+destroys the cursor it was given: ok
+the system cursor keeps its handle: ok
+and has the new hot spot: ok
+and the new size: ok
+no such system cursor: ok
+leaves the cursor alone: ok
+no cursor: FAILED
+a plain cursor's first frame is itself: ok
+and it has one, for no time: ok
+there is no second one: FAILED
+without a cursor the name is loaded: FAILED
+and the numbers are not written: ok
+both icons of the program: ok
+large ones: ok
+small ones: ok
+a small one alone, with an ANSI path: ok
+no such file: FAILED

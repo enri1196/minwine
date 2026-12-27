@@ -1,0 +1,76 @@
+the frame: ok
+a window of the class MDICLIENT: ok
+no child is active at first: ok
+CreateMDIWindow without a client: ok
+CreateMDIWindowA: ok
+its MDICREATESTRUCT: ok
+a child's styles: FAILED
+WM_MDICREATE: ok
+CreateWindowEx with WS_EX_MDICHILD: ok
+a default place is inside the client: ok
+the newest child is active: ok
+the identifiers: ok
+the window menu: ok
+a new title reaches the menu: ok
+WM_MDIACTIVATE reaches both children: ok
+the active child is on top: ok
+and checked: ok
+WM_MDINEXT takes the one below: ok
+the one it left goes to the bottom: ok
+the previous one is the one it left: ok
+a choice of the window menu: ok
+SC_NEXTWINDOW: ok
+a child can keep its activation: ok
+and give it up: ok
+the focus follows: ok
+the focus activates a child: ok
+WM_MDIMAXIMIZE: ok
+its client area is the client window's: ok
+the menu bar has the child's window menu: ok
+the frame's title names the child: ok
+a new title of the frame: ok
+a new title of the child: ok
+the maximized state goes on to the next child: ok
+the title follows: ok
+the menu bar follows: ok
+a maximized child follows the client's size: ok
+Restore from the menu bar: ok
+the title is the frame's again: ok
+and the menu bar: ok
+WM_MDIGETACTIVE says so: ok
+WM_MDISETMENU: ok
+and back: ok
+WM_MDITILE side by side: FAILED
+WM_MDITILE one above the other: FAILED
+WM_MDICASCADE: FAILED
+a cascade steps down and right: ok
+MDITILE_SKIPDISABLED: ok
+ArrangeIconicWindows: the height of a row: FAILED
+the minimized children are at the lower edge: ok
+tiling leaves the icons' row free: FAILED
+WM_MDIRESTORE: ok
+TileWindows of a bad parent: ok
+TileWindows of all children: FAILED
+TileWindows of two in their order: FAILED
+a hidden window is left out: FAILED
+CascadeWindows of two in their order: FAILED
+TileChildWindows: FAILED
+CascadeChildWindows: FAILED
+ScrollChildren: FAILED
+a parent without children: ok
+a key without Ctrl is no accelerator: ok
+nor is another key, nor a released one: ok
+Ctrl+F6 goes to the next child: ok
+Ctrl+F4 closes the active one: ok
+a window that is no client: ok
+another child is active: ok
+WM_MDIDESTROY: ok
+the identifiers close up: ok
+and the window menu: ok
+WM_CLOSE ends a child: ok
+without a child none is active: FAILED
+at most nine children are listed: FAILED
+the ninth can be chosen: FAILED
+another window in the client is no MDI child: ok
+the client fills the frame: ok
+DefFrameProc without a client: ok

@@ -1,0 +1,3 @@
+FAIL line 90: EtwEventSetInformation(h, SET_TRAITS, one, sizeof one) == 0
+    got 1f, want 0
+59 checks, 1 failed

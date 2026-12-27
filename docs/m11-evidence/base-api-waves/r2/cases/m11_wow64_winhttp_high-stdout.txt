@@ -1,0 +1,11 @@
+observe above-2-GB session 1 connect 1 request 1
+check high.open pass
+check high.set-timeouts pass
+check high.set-option pass
+check high.add-headers pass
+check high.set-callback pass
+check high.receive pass
+check high.close-request pass
+check high.close-connect pass
+check high.close-session pass
+failures 0

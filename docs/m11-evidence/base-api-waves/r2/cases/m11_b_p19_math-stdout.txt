@@ -1,0 +1,154 @@
+exact.ceil: -1
+exact.ceil.zero: -0
+exact.floor: -2
+exact.ceilf: 3
+exact.floorf: -3
+exact.fabs: 0
+exact.sqrt: 12
+exact.sqrtf: 0.5
+exact.exp: 1
+exact.expf: 0
+exact.log: 0
+exact.logf: 0
+exact.log10: 3
+exact.log10f: 2
+exact.sin: -0
+exact.cos: 1
+exact.cosf: 1
+exact.coshf: 1
+exact.sinhf: -0
+exact.fmod: -1
+exact.fmodf: 1.5
+exact.pow: -8
+exact.pow.zero: 1
+exact.powf: 0.25
+exact.hypot: 13
+exact.hypotf: 5
+exact.hypot.inf: inf
+exact.cabs: 17
+exact.ldexp: 12
+exact.scalb: 1.5
+exact.scalbf: 12
+exact.frexp: -0.75
+exact.frexp.exponent: 4
+exact.modf: -0.25
+exact.modf.whole: -3
+exact.modff: 0.5
+exact.modff.whole: 6
+exact.logb: -2
+exact.logbf: 9
+exact.nextafter: 1
+exact.nextafterf: 1
+exact.copysign: -3
+exact.copysignf: 3
+exact.chgsign: -0
+exact.chgsignf: 2
+exact.jn.zero: 0
+exact.HUGE: yes
+exact.finite: 1
+exact.finitef: 1
+exact.fpclass: 9
+exact.fpclassf: 9
+exact.abs: 5
+exact.labs: 70000
+exact.abs64: 78187493530
+exact.div: 1
+exact.ldiv: 1
+exact.rotl: 24
+exact.rotr: 2147483649
+exact.lrotl: 24
+exact.lrotr: 2147483649
+exact.rotl64: 1
+exact.rotr64: 1
+near.exp: 2.71828
+near.expf: 2.71828
+near.log: 2.30259
+near.logf: 2.30259
+near.acos: 3.14159
+near.acosf: 3.14159
+near.asin: 0.52360
+near.asinf: 0.52360
+near.atan: 0.78540
+near.atanf: 0.78540
+near.atan2: 2.35619
+near.atan2f: -2.35619
+near.sin: 0.50000
+near.sinf: 0.50000
+near.cos: 0.50000
+near.tan: 1.00000
+near.tanf: 1.00000
+near.sinh: 1.17520
+near.sinhf: 1.17520
+near.cosh: 1.54308
+near.coshf: 1.54308
+near.tanh: 0.76159
+near.j0: 0.76520
+near.j1: 0.44005
+near.j2: 0.11490
+near.y0: 0.08826
+near.y1: -0.78121
+near.y2: -1.65068
+error.sqrt: 33
+error.sqrtf: 33
+error.log.zero: 34
+error.log.negative: 33
+error.logf.negative: 33
+error.log10f.negative: 33
+error.acosf: 33
+error.asinf: 33
+error.exp.over: 34
+error.expf.over: 34
+error.coshf.over: 34
+error.sinhf.over: 34
+error.pow.over: 34
+error.powf.domain: 33
+error.fmodf.zero: 33
+error.hypot.over: 34
+error.scalbf.over: 34
+error.y0.negative: 33
+error.yn.negative: 33
+error.sin.none: 0
+matherr.handled: 1
+matherr.kind: 3
+matherr.name: "_hypot"
+matherr.arguments: 0 WRONG
+  wanted 1
+matherr.declined: 0 WRONG
+  wanted 1
+matherr.removed: 2
+old.exp.infinity: 0
+old.exp.minus-infinity: 0
+old.exp.nan: 33
+old.atan.nan: 33
+old.tanh.nan: 33
+old.atan.infinity: 0
+old.tanh.infinity: 0
+control.exceptions: 31
+control.rounding: 0
+control.up: 512
+control.up.divides: 1
+control.chop: 768
+control.reset: 524319
+control.denormal: 0
+status.clear: 0
+status.zerodivide: 8
+status.inexact: 9
+status.cleared: 0
+fpecode: 132
+same.tan: no WRONG
+same._j0: no WRONG
+same._j1: no WRONG
+same._y0: no WRONG
+same._y1: no WRONG
+same.pow: no WRONG
+same._nextafter: no WRONG
+same.sinf: no WRONG
+same.powf: no WRONG
+same._nextafterf: no WRONG
+same._jn: no WRONG
+same._yn: no WRONG
+same.functions: 52
+same.wrong: 12 WRONG
+  wanted 0
+missing: 0
+failures: 3

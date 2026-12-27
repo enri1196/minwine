@@ -1,0 +1,65 @@
+make: ok
+fill: ok
+made: ok
+one failure: whole old or new state (minwine's own): FAIL
+one failure: goes on afterwards (minwine's own): FAIL
+all fail from there: whole old or new state (minwine's own): FAIL
+all fail from there: goes on afterwards (minwine's own): FAIL
+shared, one failure: whole old or new state (minwine's own): FAIL
+shared, one failure: goes on afterwards (minwine's own): ok
+full: old state kept: ok
+convert-full (minwine's own): FAIL (00030200, not 80030070)
+convert-full-kept (minwine's own): FAIL
+convert-transacted: ok
+not-yet-converted (minwine's own): FAIL
+never-converted (minwine's own): FAIL
+claimed-size: ok
+claimed-size-of-another: ok
+open-first: ok
+open-second: ok
+first-commits: ok
+second-commits-over-it: ok
+first-not-current: ok
+nothing-lost: ok
+reads-the-last: ok
+second-kept: ok
+first-writes-anyway: ok
+snapshot: ok
+reopen: ok
+first-kept: ok
+shared: ok
+priority: ok
+commit-waits: ok
+read-under-priority: ok
+commit-goes-on: ok
+commit-under-priority: ok
+reopen-after-priority: ok
+fourth-kept: ok
+direct-swmr: ok
+its-reader: ok
+reader-holds: ok
+delete: ok
+new-transacted: ok
+is-storage: ok
+open-empty: ok
+empty: ok
+convert: ok
+contents: ok
+letter-kept: ok
+convert-again: ok
+convert-commit: ok
+open-converted: ok
+converted: ok
+copy-into-own: ok
+copy-streams-into-own: FAIL (80030005, not 00000000)
+copied: FAIL
+root-storage: ok
+switch-to-existing: ok
+switch: ok
+change: ok
+open-first-file: ok
+first-file: ok
+open-second-file: ok
+second-file: ok
+delete-files: ok
+failures: 11

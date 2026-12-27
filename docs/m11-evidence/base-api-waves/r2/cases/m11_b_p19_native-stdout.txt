@@ -1,0 +1,308 @@
+msvcrt.stream.fgets-1: 1
+msvcrt.stream.fgets-1.errno: 0
+msvcrt.stream.fgets-1.handler: 0
+msvcrt.stream.fgets-1.text: 1
+msvcrt.stream.fgets-0: 1
+msvcrt.stream.fgets-0.errno: 0
+msvcrt.stream.fgets-0.handler: 0
+msvcrt.stream.fgets-0.text: 35
+msvcrt.stream.fgets-negative: 1
+msvcrt.stream.fgets-negative.errno: 22
+msvcrt.stream.fgets-negative.handler: 0
+msvcrt.stream.fgetws-1: 1
+msvcrt.stream.fgetws-1.errno: 0
+msvcrt.stream.fgetws-1.handler: 0
+msvcrt.stream.none-read: 120
+msvcrt.stream.fclose: 0
+msvcrt.stream.fclose.errno: 0
+msvcrt.stream.fclose.handler: 0
+msvcrt.stream.closed.fputc: -1
+msvcrt.stream.closed.fputc.errno: 9
+msvcrt.stream.closed.fputc.handler: 0
+msvcrt.stream.closed.fwrite: 0
+msvcrt.stream.closed.fwrite.errno: 9
+msvcrt.stream.closed.fwrite.handler: 0
+msvcrt.stream.closed.fclose: -1
+msvcrt.stream.closed.fclose.errno: 0
+msvcrt.stream.closed.fclose.handler: 0
+msvcrt.stream.closed.fflush: 0
+msvcrt.stream.closed.fflush.errno: 0
+msvcrt.stream.closed.fflush.handler: 0
+msvcrt.stream.closed.fgetc: -1
+msvcrt.stream.closed.fgetc.errno: 0
+msvcrt.stream.closed.fgetc.handler: 0
+msvcrt.stream.closed.fseek: -1
+msvcrt.stream.closed.fseek.errno: 22
+msvcrt.stream.closed.fseek.handler: 0
+msvcrt.stream.closed.fileno: 0
+msvcrt.stream.closed.fileno.errno: 0
+msvcrt.stream.closed.fileno.handler: 0
+msvcrt.file.inherited.w: 1
+msvcrt.file.inherited.wD: 1
+msvcrt.file.inherited.wN: 0
+msvcrt.file.inherited.r+N: 0
+msvcrt.time.asctime.errno: 0
+msvcrt.time.asctime.day: "Tue Jul 02 15:04:05 2013\0a"
+msvcrt.time.asctime.errno: 22
+msvcrt.time.asctime.february-31: ""
+msvcrt.time.asctime.errno: 22
+msvcrt.time.asctime.second-60: ""
+msvcrt.time.asctime.errno: 0
+msvcrt.time.asctime.year-10000: "Tue Jul 12 15:04:05 :000\0a"
+msvcrt.time.asctime.errno: 22
+msvcrt.time.asctime.year-1899: ""
+msvcrt.time.zone.first: "68 -3600 18000 ABC/DEF 8:00/1"
+msvcrt.time.zone.again: "7 1234 18000 ABC/DEF 6:39/1"
+msvcrt.time.zone.other: "0 1234 18000 ABC/ 7:00/0"
+msvcrt.time.zone.other-again: "7 1234 18000 ABC/ 6:39/1"
+msvcrt.time.zone.short: "0 1234 0 A5/ 12:00/0"
+msvcrt.time.zone.long: "68 1234 0 ABC/DE5 11:39/1"
+msvcrt.time.names.size: 84743 WRONG
+  wanted 967
+msvcrt.time.names.pairs: 0 WRONG
+  wanted 1
+msvcrt.time.names.wide-outside: 43
+msvcrt.time.names.wide: 43
+msvcrt.heap.aligned-0: 1
+msvcrt.heap.max-0: 2
+msvcrt.heap.max-17: 2
+msvcrt.heap.max-31: 2
+msvcrt.heap.max-4096: 2
+msvcrt.heap.calloc-over: 1
+msvcrt.heap.calloc-over.errno: 12
+msvcrt.signal.segv: 0 WRONG
+  wanted 1
+msvcrt.signal.ill: 0 WRONG
+  wanted 1
+msvcrt.signal.fpe: 1
+msvcrt.signal.int: 1
+msvcrt.signal.term: 1
+msvcrt.signal.abrt: 1
+msvcrt.digits.1.5/-2: ""
+msvcrt.digits.1.5/-2: 1
+msvcrt.digits.1.5/-2: ""
+msvcrt.digits.1.5/-2: 1
+msvcrt.digits.1.5/-2: "000"
+msvcrt.digits.1.5/0: ""
+msvcrt.digits.1.5/0: 1
+msvcrt.digits.1.5/0: "2"
+msvcrt.digits.1.5/0: 1
+msvcrt.digits.1.5/0: "e+000"
+msvcrt.digits.1.5/2: "15"
+msvcrt.digits.1.5/2: 1
+msvcrt.digits.1.5/2: "150"
+msvcrt.digits.1.5/2: 1
+msvcrt.digits.1.5/2: "1.5"
+msvcrt.digits.9.996/-1: ""
+msvcrt.digits.9.996/-1: 1
+msvcrt.digits.9.996/-1: "1"
+msvcrt.digits.9.996/-1: 2
+msvcrt.digits.9.996/-1: "NULL"
+msvcrt.digits.9.996/0: ""
+msvcrt.digits.9.996/0: 2
+msvcrt.digits.9.996/0: "10"
+msvcrt.digits.9.996/0: 2
+msvcrt.digits.9.996/0: "e+001"
+msvcrt.digits.9.996/1: "1"
+msvcrt.digits.9.996/1: 2
+msvcrt.digits.9.996/1: "100"
+msvcrt.digits.9.996/1: 2
+msvcrt.digits.9.996/1: "10"
+msvcrt.digits.9.996/2: "10"
+msvcrt.digits.9.996/2: 2
+msvcrt.digits.9.996/2: "1000"
+msvcrt.digits.9.996/2: 2
+msvcrt.digits.9.996/2: "10."
+msvcrt.digits.9.996/5: "99960"
+msvcrt.digits.9.996/5: 1
+msvcrt.digits.9.996/5: "999600"
+msvcrt.digits.9.996/5: 1
+msvcrt.digits.9.996/5: "9.996"
+msvcrt.digits.25: "1234560000000000000000000"
+msvcrt.digits.infinity: "1#J"
+msvcrt.math.exp-under: 1
+msvcrt.math.exp-under.errno: 0
+msvcrt.math.exp-infinity: 1
+msvcrt.math.exp-infinity.errno: 0
+msvcrt.math.exp-nan: 1
+msvcrt.math.exp-nan.errno: 33
+msvcrt.math.log-nan: 1
+msvcrt.math.log-nan.errno: 33
+msvcrt.math.sinh-denormal: 1
+msvcrt.math.sinh-denormal.errno: 0
+msvcrt.print.n: -1
+msvcrt.print.n.errno: 22
+msvcrt.print.n.stored: 77
+msvcrt.print.j: 8
+msvcrt.print.j.errno: 0
+msvcrt.print.j.text: "[] 41 42"
+msvcrt.print.wide-lost: -1
+msvcrt.print.wide-lost.errno: 42
+msvcrt.print.wide-lost.text: "a"
+msvcrt.print.character-lost: 1
+msvcrt.print.character-lost.errno: 42
+msvcrt.print.character-lost.text: "!"
+msvcrt.print.count: -1
+msvcrt.print.count.text: "\5c0000234\5c2323"
+msvcrt.print.s: -1
+msvcrt.print.s.errno: 34
+msvcrt.print.s.text: "\5c00002\5c0000\5c2323\5c2323"
+msvcrt.print.s.format: -1
+msvcrt.print.s.format.errno: 22
+msvcrt.print.s.format.text: "\5c2323\5c2323"
+msvcrt.print.sprintf_s.exported: 1
+msvcrt.print.sprintf_s: 4
+msvcrt.print.sprintf_s.errno: 0
+msvcrt.print.sprintf_s.text: "12 x"
+msvcrt.print.sprintf_s.short: -1
+msvcrt.print.sprintf_s.short.errno: 34
+print.sprintf_s.short.text: yes
+msvcrt.print.sn: -1
+msvcrt.print.sn.errno: 34
+print.sn.text: yes
+msvcrt.print.sn-cut: -1
+msvcrt.print.sn-cut.errno: 34
+print.sn-cut.text: yes
+msvcrt.scan.nothing: -1
+msvcrt.scan.nothing.errno: 0
+msvcrt.scan.spaces: -1
+msvcrt.scan.spaces.errno: 0
+msvcrt.scan.wide-nothing: 0
+msvcrt.scan.wide-nothing.errno: 0
+msvcrt.scan.prefix-end: -1
+msvcrt.scan.prefix-end.errno: 0
+msvcrt.scan.prefix: 0
+msvcrt.scan.prefix.errno: 0
+msvcrt.scan.F: 0
+msvcrt.scan.F.errno: 0
+msvcrt.scan.point: -1
+msvcrt.scan.point.errno: 0
+msvcrt.scan.stored: 77
+ucrtbase.stream.fgets-1: 1
+ucrtbase.stream.fgets-1.errno: 0
+ucrtbase.stream.fgets-1.handler: 0
+ucrtbase.stream.fgets-1.text: 1
+ucrtbase.stream.fgets-0: 1
+ucrtbase.stream.fgets-0.errno: 0
+ucrtbase.stream.fgets-0.handler: 0
+ucrtbase.stream.fgets-0.text: 35
+ucrtbase.stream.fgets-negative: 1
+ucrtbase.stream.fgets-negative.errno: 22
+ucrtbase.stream.fgets-negative.handler: 1
+ucrtbase.stream.fgetws-1: 1
+ucrtbase.stream.fgetws-1.errno: 0
+ucrtbase.stream.fgetws-1.handler: 0
+ucrtbase.stream.none-read: 120
+ucrtbase.stream.fclose: 0
+ucrtbase.stream.fclose.errno: 0
+ucrtbase.stream.fclose.handler: 0
+ucrtbase.stream.closed.fputc: -1
+ucrtbase.stream.closed.fputc.errno: 9
+ucrtbase.stream.closed.fputc.handler: 0
+ucrtbase.stream.closed.fwrite: 0
+ucrtbase.stream.closed.fwrite.errno: 9
+ucrtbase.stream.closed.fwrite.handler: 0
+ucrtbase.stream.closed.fclose: -1
+ucrtbase.stream.closed.fclose.errno: 0
+ucrtbase.stream.closed.fclose.handler: 0
+ucrtbase.stream.closed.fflush: 0
+ucrtbase.stream.closed.fflush.errno: 0
+ucrtbase.stream.closed.fflush.handler: 0
+ucrtbase.stream.closed.fgetc: -1
+ucrtbase.stream.closed.fgetc.errno: 0
+ucrtbase.stream.closed.fgetc.handler: 0
+ucrtbase.stream.closed.fseek: -1
+ucrtbase.stream.closed.fseek.errno: 22
+ucrtbase.stream.closed.fseek.handler: 0
+ucrtbase.stream.closed.fileno: 1
+ucrtbase.stream.closed.fileno.errno: 0
+ucrtbase.stream.closed.fileno.handler: 0
+ucrtbase.file.inherited.w: 1
+ucrtbase.file.inherited.wD: 1
+ucrtbase.file.inherited.wN: 0
+ucrtbase.file.inherited.r+N: 0
+ucrtbase.time.asctime.errno: 0
+ucrtbase.time.asctime.day: "Tue Jul  2 15:04:05 2013\0a"
+ucrtbase.time.asctime.errno: 22
+ucrtbase.time.asctime.february-31: ""
+ucrtbase.time.asctime.errno: 0
+ucrtbase.time.asctime.second-60: "Tue Jul 12 15:04:60 2013\0a"
+ucrtbase.time.asctime.errno: 0
+ucrtbase.time.asctime.year-10000: "Tue Jul 12 15:04:05 :000\0a"
+ucrtbase.time.asctime.errno: 22
+ucrtbase.time.asctime.year-1899: ""
+ucrtbase.time.zone.first: "1 -3600 18000 ABC/DEF 8:00/1"
+ucrtbase.time.zone.again: "7 1234 18000 ABC/DEF 6:39/1"
+ucrtbase.time.zone.other: "0 1234 18000 ABC/ 7:00/0"
+ucrtbase.time.zone.other-again: "7 1234 18000 ABC/ 6:39/1"
+ucrtbase.time.zone.short: "0 1234 0 A5/ 12:00/0"
+ucrtbase.time.zone.long: "1 1234 0 ABC/DE5 11:39/1"
+ucrtbase.heap.aligned-0: 1
+ucrtbase.heap.max-0: 2
+ucrtbase.heap.max-17: 2
+ucrtbase.heap.max-31: 2
+ucrtbase.heap.max-4096: 2
+ucrtbase.heap.calloc-over: 1
+ucrtbase.heap.calloc-over.errno: 12
+ucrtbase.signal.segv: 0 WRONG
+  wanted 1
+ucrtbase.signal.ill: 0 WRONG
+  wanted 1
+ucrtbase.signal.fpe: 1
+ucrtbase.signal.int: 1
+ucrtbase.signal.term: 1
+ucrtbase.signal.abrt: 1
+ucrtbase.digits.1.5/-2: ""
+ucrtbase.digits.1.5/-2: 1
+ucrtbase.digits.1.5/-2: ""
+ucrtbase.digits.1.5/-2: 1
+ucrtbase.digits.1.5/-2: "000"
+ucrtbase.digits.1.5/0: ""
+ucrtbase.digits.1.5/0: 1
+ucrtbase.digits.1.5/0: "2"
+ucrtbase.digits.1.5/0: 1
+ucrtbase.digits.1.5/0: "e+000"
+ucrtbase.digits.1.5/2: "15"
+ucrtbase.digits.1.5/2: 1
+ucrtbase.digits.1.5/2: "150"
+ucrtbase.digits.1.5/2: 1
+ucrtbase.digits.1.5/2: "1.5"
+ucrtbase.digits.9.996/-1: ""
+ucrtbase.digits.9.996/-1: 1
+ucrtbase.digits.9.996/-1: "1"
+ucrtbase.digits.9.996/-1: 2
+ucrtbase.digits.9.996/-1: "NULL"
+ucrtbase.digits.9.996/0: ""
+ucrtbase.digits.9.996/0: 2
+ucrtbase.digits.9.996/0: "10"
+ucrtbase.digits.9.996/0: 2
+ucrtbase.digits.9.996/0: "e+001"
+ucrtbase.digits.9.996/1: "1"
+ucrtbase.digits.9.996/1: 2
+ucrtbase.digits.9.996/1: "100"
+ucrtbase.digits.9.996/1: 2
+ucrtbase.digits.9.996/1: "10"
+ucrtbase.digits.9.996/2: "10"
+ucrtbase.digits.9.996/2: 2
+ucrtbase.digits.9.996/2: "1000"
+ucrtbase.digits.9.996/2: 2
+ucrtbase.digits.9.996/2: "10."
+ucrtbase.digits.9.996/5: "99960"
+ucrtbase.digits.9.996/5: 1
+ucrtbase.digits.9.996/5: "999600"
+ucrtbase.digits.9.996/5: 1
+ucrtbase.digits.9.996/5: "9.996"
+ucrtbase.digits.25: "1234560000000000030695446"
+ucrtbase.digits.infinity: "1#J"
+ucrtbase.math.exp-under: 1
+ucrtbase.math.exp-under.errno: 0
+ucrtbase.math.exp-infinity: 1
+ucrtbase.math.exp-infinity.errno: 0
+ucrtbase.math.exp-nan: 1
+ucrtbase.math.exp-nan.errno: 0
+ucrtbase.math.log-nan: 1
+ucrtbase.math.log-nan.errno: 0
+ucrtbase.math.sinh-denormal: 1
+ucrtbase.math.sinh-denormal.errno: 0
+missing: 0
+failures: 6

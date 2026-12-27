@@ -1,0 +1,142 @@
+OleSetClipboard before OleInitialize: ok
+OleFlushClipboard before OleInitialize: ok
+the object was left alone: ok
+OleFlushClipboard with nothing set: FAIL (80004005, not 00000000)
+OleSetClipboard: ok
+the object is held: ok
+nothing was asked for yet: ok
+it is current: ok
+another object is not: ok
+nor is NULL: ok
+the formats are there: ok
+so is DataObject: ok
+a window of this thread owns it: ok
+of OLE's class: ok
+DataObject is as long as a window: ok
+and has it (inferred): ok
+user32 gets the block: ok
+the object was asked once: ok
+and not again: ok
+the stream as a block: ok
+OleGetClipboard: ok
+what it gives is not the object itself: ok
+same thread: asked for the block: ok
+same thread: the block: ok
+same thread: the block's text: ok
+same thread: the stream: ok
+same thread: the stream's text: ok
+same thread: the storage: ok
+same thread: the storage's text: ok
+same thread: into the caller's storage: ok
+same thread: the caller's storage has it: ok
+same thread: the bitmap: ok
+same thread: the bitmap's size: ok
+same thread: asked for the block on a stream: ok
+same thread: the block on a stream: ok
+same thread: its text there: ok
+same thread: the stream in a block: ok
+same thread: its text in the block: ok
+same thread: asked for the storage in a block: ok
+same thread: the storage in a block: ok
+same thread: which is its file: ok
+same thread: the bitmap in a block: FAIL (00000000, not 80040069)
+same thread: is refused: ok
+same thread: not a format of it: FAIL (8004006a, not 80040064)
+same thread: not a medium of it: FAIL (00000000, not 80040069)
+same thread: its data refused: ok
+same thread: its formats: ok
+same thread: lists four, each on the medium it was offered on: ok
+observe setting data: 80004001
+observe the object was asked to: 00000001
+another thread: OleGetClipboard before OleInitialize: FAIL (00000000, not 800401f0)
+another thread: OleGetClipboard: ok
+another thread: asked for the block: ok
+another thread: the block: ok
+another thread: the block's text: ok
+another thread: the stream: ok
+another thread: the stream's text: ok
+another thread: the storage: ok
+another thread: the storage's text: ok
+another thread: into the caller's storage: ok
+another thread: the caller's storage has it: ok
+another thread: the bitmap: ok
+another thread: the bitmap's size: ok
+another thread: asked for the block on a stream: ok
+another thread: the block on a stream: ok
+another thread: its text there: ok
+another thread: the stream in a block: ok
+another thread: its text in the block: ok
+another thread: asked for the storage in a block: ok
+another thread: the storage in a block: ok
+another thread: which is its file: ok
+another thread: the bitmap in a block: FAIL (00000000, not 80040069)
+another thread: is refused: ok
+another thread: not a format of it: FAIL (8004006a, not 80040064)
+another thread: not a medium of it: FAIL (00000000, not 80040069)
+another thread: its data refused: ok
+another thread: its formats: ok
+another thread: lists four, each on the medium it was offered on: ok
+the flush: ok
+the object is released: ok
+it is not current any more: ok
+OleGetClipboard after it: ok
+flushed: asked for the block: ok
+flushed: the block: ok
+flushed: the block's text: ok
+flushed: the stream: ok
+flushed: the stream's text: ok
+flushed: the storage: ok
+flushed: the storage's text: ok
+flushed: into the caller's storage: ok
+flushed: the caller's storage has it: ok
+flushed: the bitmap: ok
+flushed: the bitmap's size: ok
+flushed: asked for the block on a stream: ok
+flushed: the block on a stream: ok
+flushed: its text there: ok
+flushed: the stream in a block: ok
+flushed: its text in the block: ok
+flushed: asked for the storage in a block: ok
+flushed: the storage in a block: ok
+flushed: which is its file: ok
+flushed: the bitmap in a block: FAIL (00000000, not 80040069)
+flushed: is refused: ok
+flushed: not a format of it: FAIL (8004006a, not 80040064)
+flushed: not a medium of it: FAIL (00000000, not 80040069)
+flushed: its data refused: ok
+flushed: its formats: ok
+flushed: lists four, each on the medium it was offered on: ok
+the object was not asked: ok
+another object: ok
+replaced by the first: ok
+the other is released: ok
+emptied by a window: released: ok
+and not current: ok
+OleSetClipboard of NULL: ok
+nothing is left: ok
+OleGetClipboard of an empty one: ok
+it has no text: FAIL (8004006a, not 80040064)
+OleGetClipboard of a plain text: ok
+it has a text: ok
+which it gives: ok
+the text: ok
+on a stream too: ok
+not as an icon: ok
+OleGetClipboard of a raw compound file: ok
+a storage is not said to be there: FAIL (00000000, not 80040069)
+but it is given: ok
+with what it holds: ok
+set while it is open: ok
+the object was not kept: ok
+flushed while it is open: ok
+still current: ok
+a refused format is NULL: ok
+a copied block: ok
+a copy in fixed memory: FAIL
+a copy of nothing: ok
+a copied bitmap: ok
+a copied palette: ok
+ReleaseStgMedium deletes a bitmap: ok
+OleUninitialize releases the object: FAIL
+its data stays: FAIL
+failures: 16

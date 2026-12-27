@@ -1,0 +1,126 @@
+GetRecordInfoFromTypeInfo: ok
+GetRecordInfoFromTypeInfo: ok
+RecordInit: ok
+how many fields: ok
+  nine: ok
+their names: ok
+  the last: ok
+a number: FAILED, 0x80070057 and not 0
+a number that is too large: FAILED, 0x80070057 and not 0x8002000a
+a text for a number: FAILED, 0x80070057 and not 0
+the case of a name: FAILED, 0x80070057 and not 0
+a text: FAILED, 0x80070057 and not 0
+another text: ok
+a VARIANT: FAILED, 0x80070057 and not 0
+an object: ok
+  is referred to: ok
+  the record: FAILED
+a number for an object: ok
+  leaves the object: ok
+  Invoke(0, no iid, flags 4, 1 and 1 arguments)
+a value for an object: ok
+  is given to it: ok
+  Invoke(0, no iid, flags 2, 0 and 0 arguments)
+an object's value for a VARIANT: ok
+  is what it answers: ok
+the object itself: ok
+  is referred to: ok
+nothing for the object: ok
+  releases it: ok
+a value for no object: FAILED, 0x80028029 and not 0x80070057
+no such field: ok
+other flags: ok
+both flags: ok
+no name: ok
+no value: ok
+no record: ok
+PutFieldNoCopy: FAILED, 0x80070057 and not 0
+  the field has the same text: FAILED
+  no other type: FAILED, 0x80070057 and not 0x80020005
+Shade: ok
+  a number: FAILED
+Any: ok
+  what is in it: ok
+Object: ok
+  none: ok
+a record for a record: FAILED, 0x80070057 and not 0
+  is copied: FAILED
+another record: FAILED, 0x80070057 and not 0x80020005
+another record, not copied: FAILED, 0x80070057 and not 0x80020005
+  leaves the field: FAILED
+Where: ok
+  a copy: FAILED
+  of the same type: ok
+Grid: ok
+  an array: ok
+  the first dimension: FAILED
+  the last element: FAILED
+  the second row: FAILED
+Names: FAILED, 0x80070057 and not 0
+  a copy: FAILED
+Names, read: ok
+  another copy: ok
+GetFieldNoCopy: ok
+  refers to the record: FAILED
+  a record: ok
+  refers to it: FAILED
+  no such field: ok
+no such field to read: ok
+no record to read: ok
+no VARIANT: ok
+RecordCreate: ok
+RecordCreateCopy: ok
+  the text is its own: ok
+  so is the array: ok
+  the object is shared: ok
+  the rest: FAILED
+RecordCopy: ok
+  one more: ok
+RecordCopy over it: ok
+  no more: ok
+RecordClear: ok
+  releases: ok
+RecordDestroy: ok
+RecordDestroy with what it has: ok
+  releases: ok
+no record: ok
+no copy: ok
+nothing to destroy: ok
+nothing to clear: ok
+VariantCopy: ok
+  has a copy: ok
+VariantClear: ok
+  releases it: ok
+  Turn(0, 0, 0)
+a record as an argument: ok
+  arrives: FAILED
+  and one is returned: FAILED
+  Turn(0, 0, 0)
+not by reference: ok
+another record: ok
+  is not given: ok
+not registered: FAILED
+register: ok
+GetRecordInfoFromGuids: ok
+  the same record: ok
+no such type: ok
+no record: FAILED, 0x80070057 and not 0x80028019
+no room: ok
+unregister: ok
+of an enumeration: FAILED, 0x80070057 and not 0x80028019
+  gives nothing: ok
+of a union: FAILED, 0x80070057 and not 0x80028019
+no room: ok
+of an interface: FAILED, 0x80070057 and not 0x80028019
+a library with a record: ok
+a record without a GUID: FAILED, 0x80070057 and not 0
+a library with a record: ok
+the same in another library: FAILED, 0x80070057 and not 0
+a library with a record: ok
+one of another name: FAILED, 0x80070057 and not 0
+a library with a record: ok
+one of another size: FAILED, 0x80070057 and not 0
+a library with a record: ok
+one with a pointer to a pointer: FAILED, 0x80070057 and not 0x80028019
+no reference is left: ok
+FAILED

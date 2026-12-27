@@ -1,0 +1,18 @@
+c16.ascii: 1 ok
+c16.three: 3 ok
+c16.three_text: [\e2\82\ac#] ok
+c16.high: 0 ok
+c16.high_unwritten: 35 ok
+c16.low: 4 ok
+c16.low_text: [\f0\9f\98\80#] ok
+c16.lone_low: -1 ok
+c16.lone_low_errno: 42 ok
+c16.after: 1 ok
+c16.null: 1 ok
+c16.pending: 0 ok
+c16.pending_null: 4294967295 FAIL (want 1)
+c16.pending_null_errno: 42 FAIL (want 0)
+c16.pending_gone: 1 ok
+c16.pending_nul_character: 4294967295 FAIL (want 1)
+c16.pending_nul_character_text: [##] FAIL (want [\00#])
+c16.pending_nul_gone: 1 ok

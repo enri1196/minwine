@@ -1,0 +1,42 @@
+the process's DPI for NULL is the system's: ok
+NULL is this process: ok
+a thread without its own has the process's: ok
+a thread's context is not the process's: ok
+96 for an unaware process: ok
+some DPI for any: ok
+a real handle of this process: ok
+a handle of no process: ok
+a thread starts with the default: ok
+mixed, the default before: ok
+mixed is set: ok
+an invalid value: ok
+changes nothing: ok
+another thread has the default: ok
+back, mixed before: ok
+a window made before: ok
+a window made under mixed keeps it: ok
+no window: ok
+dialog, nothing at first: ok
+dialog, set two: FAILED
+dialog, the mask limits the change: FAILED
+dialog, what is left: FAILED
+dialog, no window: FAILED
+dialog, no window to ask: FAILED
+control, set: ok
+control, kept apart from the dialog's: FAILED
+control, no window: FAILED
+logical to physical: FAILED
+physical to logical: FAILED
+a point outside the client area: ok
+a window without a size: ok
+no window: ok
+a hidden window is at no point: ok
+a per-monitor thread's points are physical: ok
+the five contexts are valid: ok
+a thread takes each: ok
+no two are equal: ok
+their awareness: ok
+no context: ok
+shcore knows the current process's pseudo-handle: ok
+the process takes one: ok
+once: ok

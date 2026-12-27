@@ -1,0 +1,64 @@
+decompression passes over the engine: ok
+engines: ok
+formats: ok
+work spaces: ok
+LZNT1, a chunk that does not shrink: ok
+LZNT1, a chunk of one byte: ok
+LZNT1, nothing: ok
+XPRESS, too little: ok
+the specification's XPRESS example: ok
+XPRESS, no room: ok
+XPRESS, cut: ok
+XPRESS, too far back: ok
+LZNT1, every smaller room: ok
+LZNT1, the size of an error: ok
+fragments, a short compressed chunk: FAILED
+fragments, a short plain chunk: ok
+long_match() raised c0000005
+LZNT1, text: ok
+it is smaller: ok
+LZNT1, text, maximum: ok
+it is smaller: ok
+LZNT1, text of 64 K: ok
+it is smaller: ok
+LZNT1, text of 64 K, maximum: ok
+it is smaller: ok
+LZNT1, noise: ok
+LZNT1, noise, maximum: ok
+LZNT1, forty bytes: ok
+LZNT1, forty bytes, maximum: ok
+LZNT1, one byte: ok
+LZNT1, one byte, maximum: ok
+LZNT1, the same byte: ok
+it is smaller: ok
+LZNT1, the same byte, maximum: ok
+it is smaller: ok
+zeroes: ok
+XPRESS, text: ok
+it is smaller: ok
+XPRESS, text, maximum: ok
+it is smaller: ok
+XPRESS, text of 64 K: ok
+it is smaller: ok
+XPRESS, text of 64 K, maximum: ok
+it is smaller: ok
+XPRESS, noise: ok
+XPRESS, noise, maximum: ok
+XPRESS, forty bytes: ok
+XPRESS, forty bytes, maximum: ok
+XPRESS, the same byte: ok
+it is smaller: ok
+XPRESS, the same byte, maximum: ok
+it is smaller: ok
+zeroes: ok
+XPRESS_HUFF, text: ok
+it is smaller: ok
+XPRESS_HUFF, text of 64 K: ok
+it is smaller: ok
+XPRESS_HUFF, noise: ok
+XPRESS_HUFF, forty bytes: ok
+XPRESS_HUFF, one byte: ok
+XPRESS_HUFF, the same byte: ok
+it is smaller: ok
+zeroes: ok
+FAILED

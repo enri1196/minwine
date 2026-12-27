@@ -1,0 +1,19 @@
+another thread's walk ends: ok
+the function that waits returns to its caller: FAIL
+and that one to its own, eight calls deep: FAIL
+the thread goes on: ok
+this thread's own walk ends: ok
+observe its frames: 6
+a stack pointer that points nowhere, in a function: ok
+the same outside any function: ok
+a dump with a thread whose stack pointer points nowhere: ok
+that thread is there, without a stack: FAIL
+this one has its own: ok
+the same with memory nothing may read: FAIL
+the thread ends as it would have: ok
+observe a dump into a file for overlapped input and output: 0
+it is whole, if it was written: ok
+observe a dump of an exception without its pointers: 1
+an exception without its pointers: ok
+  dump-at-once: does not end, code 0xdead
+four threads that write a dump at once: FAIL

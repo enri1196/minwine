@@ -1,0 +1,511 @@
+a copy of a picture: ok
+a copy's place and size: ok
+a copy's records: ok
+a released picture is gone: ok
+the first one is not: ok
+a copy of an enhanced one: ok
+a released enhanced one is gone: ok
+no copy of a small block: ok
+no copy of a dead metafile: FAIL
+no copy of the wrong kind: ok
+-- windows
+cache in memory: FAIL (00040170, not 80040069)
+cache: FAIL (00040171, not 00000000)
+blank: ok
+asked while blank: ok
+set: ok
+asked: ok
+asked for in memory: ok
+got in memory: ok
+given: ok
+draw: ok
+drawn: ok
+extent: ok
+extent's size: ok
+no colours: ok
+save: ok
+stream: FAIL
+load: ok
+given after a load: ok
+draw after a load: ok
+drawn after a load: ok
+discard: ok
+draw after a discard: ok
+drawn after a discard: ok
+set and given: ok
+gone: FAIL
+-- enhanced
+cache in memory: FAIL (00040170, not 80040069)
+cache: FAIL (00040171, not 00000000)
+blank: ok
+asked while blank: ok
+set: ok
+asked: ok
+asked for in memory: ok
+got in memory: ok
+given: ok
+draw: ok
+drawn: ok
+extent: ok
+extent's size: ok
+no colours: ok
+save: ok
+stream: FAIL
+load: ok
+given after a load: ok
+draw after a load: ok
+drawn after a load: ok
+discard: ok
+draw after a discard: ok
+drawn after a discard: ok
+set and given: ok
+gone: FAIL
+fill a view: ok
+a view's format: ok
+draw a view: ok
+view drawn: ok
+fill it again: ok
+view follows: ok
+fill a view: ok
+a view's format: ok
+draw a view: ok
+view drawn: ok
+fill it again: ok
+view follows: ok
+fill a view: ok
+a view's format: ok
+draw a view: ok
+view drawn: ok
+fill it again: ok
+view follows: ok
+fill a view: ok
+a view's format: FAIL
+draw a view: ok
+view drawn: ok
+fill it again: ok
+view follows: ok
+fill a view: FAIL (80040170, not 00000000)
+a view's format: FAIL
+draw a view: FAIL (80040007, not 00000000)
+fill it again: FAIL (80040170, not 00000000)
+view follows: FAIL
+-- hundredths
+set: FAIL (80004005, not 00000000)
+size: FAIL
+draw: FAIL (80040007, not 00000000)
+drawn: FAIL
+-- tenths
+set: FAIL (80004005, not 00000000)
+size: FAIL
+draw: FAIL (80040007, not 00000000)
+drawn: FAIL
+-- isotropic
+set: FAIL (80004005, not 00000000)
+size: FAIL
+draw: FAIL (80040007, not 00000000)
+drawn: FAIL
+set: ok
+size as it was: ok
+draw: ok
+drawn: ok
+set: ok
+size as it was: ok
+draw: ok
+drawn: ok
+set: ok
+size as it was: ok
+draw: ok
+drawn: ok
+set: ok
+size as it was: ok
+draw: ok
+drawn: ok
+set: ok
+size as it was: ok
+draw: ok
+drawn: ok
+set: ok
+size as it was: ok
+draw: ok
+drawn: ok
+set: ok
+size as it was: ok
+draw: ok
+drawn: ok
+observe odd place: 00000000
+observe odd place: 00000000
+observe odd place: 80004005
+observe odd place: 80004005
+observe odd place: 80004005
+draw after them: ok
+drawn after them: ok
+observe odd place: 00000000
+observe odd place: 00000000
+observe odd place: 00000000
+observe odd place: 00000000
+observe odd place: 00000000
+draw after them: ok
+drawn after them: ok
+-- windows
+draw in units: ok
+drawn in units: ok
+the DC is as it was: ok
+draw transformed: ok
+drawn transformed: FAIL
+the transform is as it was: ok
+told to stop: FAIL (00000000, not 80004004)
+stopped: FAIL
+told to go on: ok
+went on: FAIL
+draw into an enhanced one: ok
+it is there: ok
+draw into a windows one without its window: FAIL (80070057, not 80040140)
+draw into a windows one: ok
+play the outer one: ok
+the outer one's own: ok
+the inner one's place: ok
+-- enhanced
+draw in units: ok
+drawn in units: ok
+the DC is as it was: ok
+draw transformed: ok
+drawn transformed: ok
+the transform is as it was: ok
+told to stop: FAIL (00000000, not 80004004)
+stopped: FAIL
+told to go on: ok
+went on: FAIL
+draw into an enhanced one: ok
+it is there: ok
+draw into a windows one without its window: FAIL (80070057, not 80040140)
+draw into a windows one: FAIL (80070216, not 00000000)
+play the outer one: ok
+the outer one's own: ok
+the inner one's place: FAIL
+-- a whole one
+load: ok
+given: ok
+drawn: ok
+extent: ok
+save: ok
+saved: FAIL
+let go: ok
+-- a whole enhanced one
+load: FAIL (80070006, not 00000000)
+given: FAIL
+drawn: FAIL
+extent: FAIL
+save: ok
+saved: FAIL
+let go: ok
+-- no size
+load: ok
+given: ok
+drawn: ok
+extent: ok
+save: ok
+saved: FAIL
+let go: ok
+-- the largest size
+load: ok
+given: ok
+drawn: ok
+extent: ok
+save: ok
+saved: FAIL
+let go: ok
+-- a huge size
+load: FAIL (80070006, not 00000000)
+given: FAIL
+drawn: FAIL
+extent: FAIL
+save: ok
+saved: FAIL
+let go: ok
+-- half a header
+load: FAIL (8007000e, not 00000000)
+given: ok
+drawn: ok
+extent: FAIL
+save: ok
+saved: FAIL
+let go: ok
+-- a header alone
+load: FAIL (8007000e, not 00000000)
+given: ok
+drawn: ok
+extent: FAIL
+save: ok
+saved: FAIL
+let go: ok
+-- no end
+load: FAIL (8007000e, not 00000000)
+given: ok
+drawn: ok
+extent: FAIL
+save: ok
+saved: FAIL
+let go: ok
+-- one byte
+load: FAIL (8007000e, not 00000000)
+given: ok
+drawn: ok
+extent: FAIL
+save: ok
+saved: FAIL
+let go: ok
+-- a record of no size
+load: ok
+given: FAIL
+drawn: FAIL
+extent: ok
+save: ok
+saved: FAIL
+let go: ok
+-- a record of the largest size
+load: ok
+given: FAIL
+drawn: FAIL
+extent: ok
+save: ok
+saved: FAIL
+let go: ok
+-- a record whose size overflows
+load: ok
+given: FAIL
+drawn: FAIL
+extent: ok
+save: ok
+saved: FAIL
+let go: ok
+-- counts too large
+load: ok
+given: ok
+drawn: ok
+extent: ok
+save: ok
+saved: FAIL
+let go: ok
+-- noise
+load: FAIL (8007000e, not 00000000)
+given: ok
+drawn: ok
+extent: FAIL
+save: ok
+saved: FAIL
+let go: ok
+-- half an enhanced header
+load: FAIL (80070006, not 00000000)
+given: ok
+drawn: ok
+extent: FAIL
+save: ok
+saved: FAIL
+let go: ok
+-- an enhanced header alone
+load: FAIL (80070006, not 00000000)
+given: ok
+drawn: ok
+extent: FAIL
+save: ok
+saved: FAIL
+let go: ok
+-- an enhanced one cut short
+load: FAIL (80070006, not 00000000)
+given: ok
+drawn: ok
+extent: FAIL
+save: ok
+saved: FAIL
+let go: ok
+-- more bytes than there are
+load: FAIL (80070006, not 00000000)
+given: ok
+drawn: ok
+extent: FAIL
+save: ok
+saved: FAIL
+let go: ok
+-- a header larger than all
+load: FAIL (80070006, not 00000000)
+given: ok
+drawn: ok
+extent: FAIL
+save: ok
+saved: FAIL
+let go: ok
+-- enhanced noise
+load: FAIL (80070006, not 00000000)
+given: ok
+drawn: ok
+extent: FAIL
+save: ok
+saved: FAIL
+let go: ok
+-- the one as the other
+load: ok
+given: FAIL
+drawn: FAIL
+extent: ok
+save: ok
+saved: FAIL
+let go: ok
+-- the other as the one
+load: FAIL (8007000e, not 00000000)
+given: ok
+drawn: ok
+extent: FAIL
+save: ok
+saved: FAIL
+let go: ok
+a length that is not there: ok
+a length that is not there: ok
+a length that is not there: FAIL
+set a dead one: ok
+set a small one: ok
+set one in no mode: ok
+set a dead enhanced one: ok
+-- static 0
+query: FAIL (00000001, not 00040001)
+no object of it: FAIL (80040064, not 8004000b)
+create: FAIL (80040069, not 00000000)
+-- static 1
+query: FAIL (00000001, not 00040001)
+no object of it: FAIL (80040064, not 8004000b)
+create: FAIL (80040069, not 00000000)
+-- static 2
+query: FAIL (00000001, not 00040001)
+no object of it: FAIL (80040064, not 8004000b)
+create: ok
+class: ok
+format: ok
+draw: ok
+drawn: ok
+extent: ok
+extent's size: ok
+save: ok
+contents: FAIL
+load: ok
+draw after a load: ok
+drawn after a load: ok
+source let go: ok
+-- static 3
+query: FAIL (00000001, not 00040001)
+no object of it: FAIL (80040064, not 8004000b)
+create: ok
+class: ok
+format: ok
+draw: ok
+drawn: ok
+extent: ok
+extent's size: ok
+save: ok
+contents: ok
+contents' size: FAIL
+load: ok
+draw after a load: ok
+drawn after a load: ok
+a static object cut short: FAIL
+  at 0 of 154
+a static object cut short: FAIL
+  at 7 of 154
+a static object cut short: FAIL
+  at 14 of 154
+a static object cut short: FAIL
+  at 21 of 154
+a static object cut short: FAIL
+  at 28 of 154
+a static object cut short: FAIL
+  at 35 of 154
+a static object cut short: FAIL
+  at 75 of 154
+a static object cut short: FAIL
+  at 115 of 154
+source let go: ok
+-- static 4
+query: FAIL (00000001, not 00040001)
+no object of it: FAIL (80040064, not 8004000b)
+create: ok
+class: ok
+format: ok
+draw: ok
+save: ok
+contents: ok
+load: ok
+draw after a load: ok
+a static object cut short: FAIL
+  at 0 of 90
+a static object cut short: FAIL
+  at 7 of 90
+a static object cut short: FAIL
+  at 14 of 90
+a static object cut short: FAIL
+  at 21 of 90
+a static object cut short: FAIL
+  at 28 of 90
+a static object cut short: FAIL
+  at 35 of 90
+a static object cut short: FAIL
+  at 75 of 90
+source let go: ok
+-- static 5
+query: FAIL (00000001, not 00040001)
+no object of it: FAIL (80040064, not 8004000b)
+create: FAIL (80040069, not 00000000)
+a format it does not have: ok
+nothing drawn: ok
+as it is: ok
+no object: ok
+an embedded object: FAIL (80040064, not 00000000)
+statics: CRASHED (c0000005 in m11_b_p14_wow64_metafile.exe)
+no picture of no icon: ok
+no picture of what is no icon: FAIL
+-- an icon alone
+picture: ok
+icon: ok
+nothing else: FAIL
+as large as the icon: FAIL
+cache it: ok
+set it: ok
+draw it: ok
+it is drawn: FAIL
+-- an icon of a file
+picture: ok
+icon: ok
+label: ok
+where it is from: ok
+larger with a label: FAIL
+-- the first icon
+picture: ok
+icon: ok
+no comment of it: FAIL
+a label of a hundred thousand: ok
+a word of a hundred thousand: ok
+icons: CRASHED (c0000005 in ucrtbase.dll)
+an enhanced one is given: ok
+both are there: ok
+as a windows one: ok
+of its size: ok
+the same when asked again: ok
+the enhanced one is as it was: ok
+both are gone: ok
+a windows one is given: ok
+both are there again: ok
+as an enhanced one: ok
+of its size: ok
+it draws the picture: ok
+replaced: ok
+gone as well: ok
+a dead one has no enhanced one: ok
+nor has a short block: ok
+one of a huge size: ok
+offer: ok
+get: ok
+gives the windows one: ok
+gives the enhanced one: ok
+flush: ok
+get: ok
+gives the windows one: ok
+gives the enhanced one: ok
+clear: ok
+failures: 142

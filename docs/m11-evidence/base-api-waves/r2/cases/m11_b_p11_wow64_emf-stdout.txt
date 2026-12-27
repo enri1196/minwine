@@ -1,0 +1,19 @@
+shapes: recorded 1, played 1, draws 1, 8 pixels differ
+arcs: recorded 1, played 1, draws 1, 29 pixels differ
+polygons: recorded 1, played 1, draws 1, the same
+raster operations: recorded 1, played 1, draws 1, the same
+clipping: recorded 1, played 1, draws 1, the same
+regions: recorded 1, played 1, draws 1, the same
+DIBs: recorded 1, played 1, draws 1, the same
+bitmaps: recorded 1, played 1, draws 1, the same
+patterns: recorded 1, played 1, draws 1, the same
+text: recorded 1, played 1, draws 1, the same
+flood fills: recorded 1, played 1, draws 1, the same
+palettes: recorded 1, played 1, draws 1, the same
+curves: recorded 1, played 1, draws 1, 40 pixels differ
+paths: recorded 1, played 1, draws 1, the same
+world transforms: recorded 1, played 1, draws 1, the same
+mapping modes: recorded 1, played 1, draws 1, 58 pixels differ
+blends: recorded 1, played 1, draws 1, the same
+clip regions: recorded 1, played 1, draws 1, the same
+DC colours: recorded 1, played 1, draws 1, the same

@@ -1,0 +1,5 @@
+WRONG: %hlhlhld: 4, not 5
+WRONG: %hlhlhld: 4464, not 70000
+WRONG: fscanf_s, a small buffer: what is left: 8992, not 9000
+WRONG: a child of no table: -1073740791, not 2
+95 checks, 4 failures

@@ -1,0 +1,24 @@
+LoadMenuIndirectW: ok
+LoadMenuIndirectA has the same strings: ok
+an extended template: ok
+a version there is not: FAILED
+a template at the end of its memory: ok
+no help identifier: ok
+SetMenuContextHelpId: ok
+a menu that is none: ok
+HiliteMenuItem by position: ok
+MF_UNHILITE: ok
+an item there is not: FAILED
+ChangeMenuA appends: ok
+ChangeMenuW inserts before the item: ok
+ChangeMenuA changes the item: ok
+ChangeMenuW deletes by position: ok
+MF_REMOVE keeps the submenu: ok
+an item there is not: ok
+CreateDialogIndirectParamAorW: a W dialog: ok
+CreateDialogIndirectParamAorW: an A dialog: ok
+IsDialogMessage: ok
+IsDialogMessage of another window's: ok
+DialogBoxIndirectParamAorW: ok
+TranslateAccelerator: ok
+TranslateAccelerator: another key: ok
