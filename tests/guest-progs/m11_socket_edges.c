@@ -555,7 +555,7 @@ static void o_gone(void) {
         check(select(0, &r, NULL, NULL, &now) == SOCKET_ERROR && WSAGetLastError() == WSAENOTSOCK, "O-gone select");
         check(WSAPoll(&p, 1, 0) == SOCKET_ERROR && WSAGetLastError() == WSAENOTSOCK && p.revents == POLLNVAL, "O-gone WSAPoll");
         // It neither counts nor ends the wait for another.
-        WSAPOLLFD both[3] = {p, {INVALID_SOCKET, POLLRDNORM, 0}, {c, POLLWRNORM, 0}};
+        WSAPOLLFD both[3] = {p, {INVALID_SOCKET, POLLRDNORM, 0}, {idle, POLLWRNORM, 0}};
         check(WSAPoll(both, 3, 0) == 1 && both[1].revents == POLLNVAL && both[2].revents == POLLWRNORM, "O-gone WSAPoll beside a ready one");
         if (i == 0) {
             both[2] = (WSAPOLLFD){idle, POLLRDNORM, 0};
@@ -904,7 +904,8 @@ static void s_arguments(void) {
     SleepEx(0, TRUE);
     check(routines == 1, "S-arguments the routine");
 
-    WSABUF data = {3, "abc"};
+    char room[] = "abc";
+    WSABUF data = {3, room};
     QOS qos;
     memset(&qos, 0, sizeof qos);
     GIVES("the end of a stream with data", 0, !WSASendDisconnect(s, &data));

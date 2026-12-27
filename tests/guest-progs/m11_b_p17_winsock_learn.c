@@ -77,14 +77,8 @@ static void closed_while_asked(void) {
         check(what, lost(accept(next, NULL, NULL) == INVALID_SOCKET, WSAEWOULDBLOCK));
         patient(c);
         sprintf(what, "closed-%d", i);
-        if (answers[i] == CF_ACCEPT) {
-            // The connection was taken before (inferred).
-            check(what, s != INVALID_SOCKET && send(s, "w", 1, 0) == 1 && recv(c, &b, 1, 0) == 1 && b == 'w');
-            closesocket(s);
-        } else {
-            check(what, s == INVALID_SOCKET && recv(c, &b, 1, 0) <= 0 && WSAGetLastError() != WSAETIMEDOUT);
-            printf("observe error of a closed listener, answer %d: %d\n", i, e);
-        }
+        // Native run B11 (52157633207, D1441).
+        check(what, s == INVALID_SOCKET && e == WSAEINVAL && recv(c, &b, 1, 0) <= 0 && WSAGetLastError() != WSAETIMEDOUT);
         closesocket(c);
         closesocket(next);
     }
@@ -117,9 +111,11 @@ static void accept_errors(void) {
     struct sockaddr_in a;
     int small = 4;
     check("accept-small", lost(WSAAccept(l, (struct sockaddr *)&a, &small, NULL, 0) == INVALID_SOCKET, WSAEFAULT));
-    check("accept-no-length", lost(WSAAccept(l, (struct sockaddr *)&a, NULL, NULL, 0) == INVALID_SOCKET, WSAEFAULT));
-    SOCKET s = WSAAccept(l, NULL, NULL, NULL, 0);
-    check("accept-still-there", s != INVALID_SOCKET);
+    // The connection stayed. Without a length the address is not asked for
+    // (native run B11, 52157633207, D1441).
+    memset(&a, 0x5A, sizeof a);
+    SOCKET s = WSAAccept(l, (struct sockaddr *)&a, NULL, NULL, 0);
+    check("accept-no-length", s != INVALID_SOCKET && a.sin_family == 0x5A5A);
     check("accept-datagram", lost(WSAAccept(u, NULL, NULL, NULL, 0) == INVALID_SOCKET, WSAEOPNOTSUPP));
     u_long on = 1;
     ioctlsocket(l, FIONBIO, &on);

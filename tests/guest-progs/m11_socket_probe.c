@@ -1667,6 +1667,241 @@ static void rest(void) {
         wide_service[2]);
 }
 
+// -------------------------------------------------- what run B11 left open: the name spaces
+
+static const char *whose_a(const char *name) {
+    char own[256] = "";
+    gethostname(own, sizeof own);
+    return !name ? "none" : !_stricmp(name, own) ? "the computer's" : !strcmp(name, "localhost") ? "localhost" : "another";
+}
+
+static const char *whose(const WCHAR *name) {
+    char a[256];
+    if (!name)
+        return "none";
+    WideCharToMultiByte(CP_ACP, 0, name, -1, a, sizeof a, NULL, NULL);
+    return whose_a(a);
+}
+
+static void ex_call(const char *what, const WCHAR *node, DWORD space, GUID *id, ADDRINFOEXW *hints, int with_block, HANDLE event) {
+    ADDRINFOEXW *r = NULL;
+    OVERLAPPED ov;
+    memset(&ov, 0x77, sizeof ov);
+    ov.hEvent = event;
+    DWORD code = 0;
+    int e = 0;
+    if (event)
+        ResetEvent(event);
+    WSASetLastError(0);
+    FAULT_CODE(code, e = GetAddrInfoExW(node, NULL, space, id, hints, &r, NULL, with_block ? &ov : NULL, NULL, NULL));
+    if (code) {
+        SAY("spaces: %s: exception 0x%08lX", what, code);
+        return;
+    }
+    SAY("spaces: %s: %d, last error %d, %s, Internal 0x%lX", what, e, WSAGetLastError(), r ? "an answer" : "none", (unsigned long)ov.Internal);
+    if (e == WSA_IO_PENDING && event) {
+        e = WaitForSingleObject(event, 5000);
+        SAY("spaces:   its end: %d, Internal 0x%lX, %s", e, (unsigned long)ov.Internal, r ? "an answer" : "none");
+    }
+    if (r)
+        FreeAddrInfoExW(r);
+}
+
+static void query(const char *what, WSAQUERYSETW *q, DWORD flags) {
+    static union {
+        WSAQUERYSETW w;
+        char room[4096];
+    } out;
+    HANDLE h = NULL;
+    TRY(what, == 0, WSALookupServiceBeginW(q, flags, &h));
+    if (!h)
+        return;
+    for (int i = 0; i < 3; i++) {
+        DWORD len = sizeof out, code = 0;
+        int r = -1;
+        memset(&out, 0, sizeof out);
+        WSASetLastError(0);
+        FAULT_CODE(code, r = WSALookupServiceNextW(h, flags, &len, &out.w));
+        if (code || r) {
+            SAY("spaces:   next: error %d, exception 0x%lX", WSAGetLastError(), code);
+            break;
+        }
+        SAY("spaces:   next: name %s, class %s, space %lu, %lu addresses", whose(out.w.lpszServiceInstanceName), out.w.lpServiceClassId ? "given" : "none",
+            out.w.dwNameSpace, out.w.dwNumberOfCsAddrs);
+        for (DWORD k = 0; k < out.w.dwNumberOfCsAddrs && k < 2; k++) {
+            CSADDR_INFO *a = &out.w.lpcsaBuffer[k];
+            struct sockaddr_in *l = (void *)a->LocalAddr.lpSockaddr, *t = (void *)a->RemoteAddr.lpSockaddr;
+            SAY("spaces:     local %s, port %d; remote %s, port %d; type %d, protocol %d", !l ? "none" : l->sin_family == AF_INET && !l->sin_addr.s_addr ? "any" : "one",
+                l ? ntohs(l->sin_port) : -1, !t ? "none" : t->sin_family == AF_INET && !t->sin_addr.s_addr ? "any" : "one", t ? ntohs(t->sin_port) : -1,
+                a->iSocketType, a->iProtocol);
+        }
+    }
+    WSALookupServiceEnd(h);
+}
+
+static SOCKET ending_listener;
+
+static int CALLBACK ends_listener(LPWSABUF a, LPWSABUF b, LPQOS c, LPQOS d, LPWSABUF e, LPWSABUF f, GROUP *g, DWORD_PTR answer) {
+    (void)a, (void)b, (void)c, (void)d, (void)e, (void)f, (void)g;
+    closesocket(ending_listener);
+    return (int)answer;
+}
+
+static void spaces(void) {
+    static GUID stranger = {0x51A7C0DE, 0x1441, 0x4017, {0x88, 1, 2, 3, 4, 5, 6, 7}};
+    static GUID by_name = {0x0002A803, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}}, hostname = {0x0002A800, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+    static GUID tcp = {0x00090000 | 8048, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+    ADDRINFOEXW h = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM}, number = h, odd = h;
+    number.ai_flags = AI_NUMERICHOST;
+    odd.ai_addrlen = 1;
+    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    static const DWORD SPACES[] = {NS_ALL, NS_DNS, NS_NIS, NS_BTH, 77};
+    char what[80];
+    for (int i = 0; i < 5; i++) {
+        sprintf(what, "GetAddrInfoExW of a number in the space %lu", SPACES[i]);
+        ex_call(what, L"192.0.2.1", SPACES[i], NULL, &h, 0, NULL);
+        sprintf(what, "of localhost in the space %lu", SPACES[i]);
+        ex_call(what, L"localhost", SPACES[i], NULL, &h, 0, NULL);
+    }
+    ex_call("of a number by an unknown provider", L"192.0.2.1", NS_ALL, &stranger, &h, 0, NULL);
+    ex_call("of localhost by an unknown provider", L"localhost", NS_DNS, &stranger, &h, 0, NULL);
+    ex_call("with odd hints", L"192.0.2.1", NS_DNS, NULL, &odd, 0, NULL);
+    ex_call("no number, overlapped", L"not a number", NS_DNS, NULL, &number, 1, event);
+    ex_call("localhost, not to be looked up, overlapped", L"localhost", NS_DNS, NULL, &number, 1, event);
+    ex_call("localhost, overlapped", L"localhost", NS_DNS, NULL, &h, 1, event);
+    ex_call("the empty name, overlapped", L"", NS_DNS, NULL, &h, 1, event);
+    ex_call("this computer, overlapped", L"..localmachine", NS_DNS, NULL, &h, 1, event);
+
+    // The providers' identifiers, as they are listed.
+    static char buffer[16384];
+    DWORD len = sizeof buffer;
+    int n = WSAEnumNameSpaceProvidersW(&len, (WSANAMESPACE_INFOW *)buffer);
+    SAY("spaces: WSAEnumNameSpaceProvidersW: %s", n > 0 ? "ok" : "none");
+    for (int i = 0; i < n; i++) {
+        WSANAMESPACE_INFOW *p = (WSANAMESPACE_INFOW *)buffer + i;
+        if (p->dwNameSpace == NS_DNS)
+            ex_call("of a number by the provider of DNS", L"192.0.2.1", NS_DNS, &p->NSProviderId, &h, 0, NULL);
+    }
+    static char ex[16384];
+    len = sizeof ex;
+    DWORD code = 0;
+    FAULT_CODE(code, n = WSAEnumNameSpaceProvidersExW(&len, (WSANAMESPACE_INFOEXW *)ex));
+    SAY("spaces: WSAEnumNameSpaceProvidersExW: %s, exception 0x%lX", n > 0 ? "ok" : "none", code);
+    if (n > 0)
+        SAY("spaces:   the first: blob %lu, identifier %s", ((WSANAMESPACE_INFOEXW *)ex)->ProviderSpecific.cbSize,
+            ((WSANAMESPACE_INFOEXW *)ex)->lpszIdentifier ? "given" : "none");
+    len = 10;
+    TRY("spaces: WSAEnumNameSpaceProvidersExA without room", > 0, WSAEnumNameSpaceProvidersExA(&len, (WSANAMESPACE_INFOEXA *)ex));
+
+    // What a name is called.
+    struct hostent *entry = gethostbyname("localhost");
+    SAY("spaces: gethostbyname localhost: %s", entry ? whose_a(entry->h_name) : "error");
+    entry = gethostbyname("127.0.0.1");
+    SAY("spaces: gethostbyname 127.0.0.1: %s", entry ? whose_a(entry->h_name) : "error");
+    struct addrinfo ask = {.ai_flags = AI_CANONNAME, .ai_family = AF_INET, .ai_socktype = SOCK_STREAM}, *r = NULL;
+    static const char *const NAMES[] = {"localhost", "LocalHost", "localhost.", ""};
+    for (int i = 0; i < 4; i++) {
+        r = NULL;
+        int e = getaddrinfo(NAMES[i], NULL, &ask, &r);
+        SAY("spaces: getaddrinfo '%s', the canonical name: %d, %s", NAMES[i], e, r ? whose_a(r->ai_canonname) : "none");
+        if (r)
+            freeaddrinfo(r);
+    }
+
+    // Registration.
+    WCHAR name[] = L"p17-orchard", local[] = L"localhost";
+    TRY("spaces: SetAddrInfoExW DNS", == 0, (WSASetLastError(SetAddrInfoExW(name, NULL, NULL, 0, NULL, 0, NS_DNS, NULL, NULL, NULL, NULL, NULL)), WSAGetLastError()));
+    TRY("spaces: SetAddrInfoExW NIS", == 0, (WSASetLastError(SetAddrInfoExW(name, NULL, NULL, 0, NULL, 0, NS_NIS, NULL, NULL, NULL, NULL, NULL)), WSAGetLastError()));
+    TRY("spaces: SetAddrInfoExW no name", == 0, (WSASetLastError(SetAddrInfoExW(NULL, NULL, NULL, 0, NULL, 0, NS_DNS, NULL, NULL, NULL, NULL, NULL)), WSAGetLastError()));
+    WSAQUERYSETW q = {0};
+    q.dwSize = sizeof q;
+    q.lpszServiceInstanceName = name;
+    q.lpServiceClassId = &by_name;
+    q.dwNameSpace = NS_DNS;
+    TRY("spaces: WSASetServiceW DNS", == 0, WSASetServiceW(&q, RNRSERVICE_REGISTER, 0));
+    q.dwNameSpace = NS_NIS;
+    TRY("spaces: WSASetServiceW NIS", == 0, WSASetServiceW(&q, RNRSERVICE_REGISTER, 0));
+    TRY("spaces: WSASetServiceW NULL", == 0, WSASetServiceW(NULL, RNRSERVICE_REGISTER, 0));
+
+    // Queries.
+    q.dwNameSpace = NS_DNS;
+    q.lpszServiceInstanceName = local;
+    AFPROTOCOLS v4 = {AF_INET, IPPROTO_TCP};
+    q.dwNumberOfProtocols = 1;
+    q.lpafpProtocols = &v4;
+    DWORD all = LUP_RETURN_NAME | LUP_RETURN_TYPE | LUP_RETURN_ADDR;
+    query("spaces: WSALookupServiceBeginW localhost", &q, all);
+    q.lpServiceClassId = &tcp;
+    query("spaces: of a port", &q, all);
+    query("spaces: of a port, a service", &q, all | LUP_RES_SERVICE);
+    q.lpServiceClassId = &hostname;
+    query("spaces: of the computer's name", &q, all);
+    q.lpServiceClassId = NULL;
+    query("spaces: without a class", &q, all);
+    q.lpServiceClassId = &stranger;
+    query("spaces: of an unknown class", &q, all);
+    q.lpServiceClassId = &by_name;
+    q.dwNameSpace = NS_NIS;
+    query("spaces: in the space NIS", &q, all);
+    q.dwNameSpace = 77;
+    query("spaces: in the space 77", &q, all);
+    q.dwNameSpace = NS_DNS;
+    q.lpNSProviderId = &stranger;
+    query("spaces: of an unknown provider", &q, all);
+    q.lpNSProviderId = NULL;
+    query("spaces: containers", &q, LUP_CONTAINERS);
+    q.dwSize = 4;
+    query("spaces: of a small structure", &q, all);
+    q.dwSize = sizeof q + 8;
+    query("spaces: of a large structure", &q, all);
+    q.dwSize = sizeof q;
+    q.lpafpProtocols = NULL;
+    query("spaces: protocols missing", &q, all);
+    HANDLE none = NULL;
+    TRY("spaces: without a query", == 0, WSALookupServiceBeginW(NULL, all, &none));
+    DWORD size = sizeof buffer;
+    TRY("spaces: WSALookupServiceNextW of none", == 0, WSALookupServiceNextW(NULL, 0, &size, (WSAQUERYSETW *)buffer));
+    TRY("spaces: WSALookupServiceEnd of none", == 0, WSALookupServiceEnd(NULL));
+
+    // accept without a place for the length, and a listener that its condition function closes.
+    struct sockaddr_in a, peer;
+    SOCKET l = listener(&a), c = client(&a), s = INVALID_SOCKET;
+    nonblocking(l, 1);
+    Sleep(50);
+    memset(&peer, 0x77, sizeof peer);
+    TRY("spaces: accept with an address and no length", != INVALID_SOCKET, s = accept(l, (struct sockaddr *)&peer, NULL));
+    SAY("spaces:   the address is %s", peer.sin_family == 0x7777 ? "as it was" : "written");
+    closesocket(s), closesocket(c), closesocket(l);
+    static const int ANSWERS[] = {CF_ACCEPT, CF_REJECT, CF_DEFER, 77};
+    for (int i = 0; i < 4; i++) {
+        l = ending_listener = listener(&a);
+        c = client(&a);
+        limit(c, 2000);
+        s = INVALID_SOCKET;
+        sprintf(what, "spaces: a listener closed by its condition function, answer %d", ANSWERS[i]);
+        TRY(what, != INVALID_SOCKET, s = WSAAccept(l, NULL, NULL, ends_listener, ANSWERS[i]));
+        char b;
+        int got = recv(c, &b, 1, 0);
+        SAY("spaces:   its peer receives %d, error %d", got, got < 0 ? WSAGetLastError() : 0);
+        closesocket(s), closesocket(c);
+    }
+
+    // The other calls that need no connection.
+    SOCKET u = datagram(&a);
+    static const int VALUE[] = {0, 1};
+    for (int i = 0; i < 2; i++)
+        TRY("spaces: getsockname without a length", == 0, getsockname(u, (struct sockaddr *)&peer, i ? NULL : (int *)&VALUE[0]));
+    char data[8];
+    WSABUF buf = {sizeof data, data};
+    DWORD got = 0, flags = 0;
+    nonblocking(u, 1);
+    sendto(u, "x", 1, 0, (struct sockaddr *)&a, sizeof a);
+    Sleep(50);
+    TRY("spaces: recvfrom with an address and no length", >= 0, recvfrom(u, data, 8, MSG_PEEK, (struct sockaddr *)&peer, NULL));
+    TRY("spaces: WSARecvFrom with an address and no length", == 0, WSARecvFrom(u, &buf, 1, &got, &flags, (struct sockaddr *)&peer, NULL, NULL, NULL));
+    CloseHandle(event);
+}
+
 int main(int argc, char **argv) {
     static const struct {
         const char *name;
@@ -1691,7 +1926,7 @@ int main(int argc, char **argv) {
                  {"datagrams", datagrams},
                  {"more-options", more_options},
                  {"messages", messages},
-                 {"lookups", lookups}, {"last", last}, {"asks", asks}, {"refused", refused}, {"rest", rest}};
+                 {"lookups", lookups}, {"last", last}, {"asks", asks}, {"refused", refused}, {"rest", rest}, {"spaces", spaces}};
     if (argc > 3)
         return cleans(atoi(argv[2]), atoi(argv[3]));
     nowhere = VirtualAlloc(NULL, 4096, MEM_RESERVE, PAGE_NOACCESS);
