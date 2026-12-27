@@ -1,7 +1,7 @@
 # M11 (tests/guest-progs/m11_b_p14_cache.c):
 # advise holders and the data cache: who is told of a change, what is kept,
 # drawn, saved and loaded (P14, D1319).
-# Self-checking: it must exit 0 (D49). Rules that the decision marks inferred are
+# Self-checking: it must exit 0 (D49). Rules that the decisions (D1319, D1333) mark inferred are
 # checked as minwine's own answers.
 exe = m11_b_p14_cache.exe
 since = M11

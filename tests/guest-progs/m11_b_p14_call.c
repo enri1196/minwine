@@ -4,6 +4,10 @@
 // M11, D1319, self-checking: the small functions of the COM library,
 // contexts, the context of a call, message filters, cancellation, locks and
 // the standard marshaler. Calls go between two threads of this program.
+// `unapartmented`, `proxies` and the answers D1333 corrected are from native
+// run r1 (51923981536, docs/m11-evidence/base-api-waves/r1). Windows ended the
+// program there at `CoGetObjectContext(&IID_IUnknown, NULL)`, its third call:
+// nothing else here has been seen on Windows.
 #include "m11_b_p14.h"
 #include <ctxtcall.h>
 #include <ole2ver.h>
@@ -65,7 +69,7 @@ static HRESULT WINAPI f_create(IClassFactory *p, IUnknown *outer, REFIID iid, vo
     check("impersonating", IServerSecurity_IsImpersonating(s));
     result("revert", CoRevertToSelf(), S_OK);
     check("reverted", !IServerSecurity_IsImpersonating(s));
-    IServerSecurity_Release(s);
+    DROP(s);
     result("blanket", CoQueryClientBlanket(&n, &z, &name, &level, NULL, NULL, &caps), S_OK);
     check("blanket-values", n == RPC_C_AUTHN_WINNT && !z && !name && level == RPC_C_AUTHN_LEVEL_PKT_PRIVACY && !caps);
     result("blanket-level", CoQueryClientBlanket(NULL, NULL, NULL, NULL, &n, NULL, NULL), E_INVALIDARG);
@@ -74,11 +78,11 @@ static HRESULT WINAPI f_create(IClassFactory *p, IUnknown *outer, REFIID iid, vo
     check("old-context", old != NULL);
     result("switched", CoGetCallContext(&IID_IExternalConnection, (void **)&now), S_OK);
     check("switched-object", (void *)now == (void *)&factory.x);
-    IUnknown_Release(now);
+    DROP(now);
     result("switch-back", CoSwitchCallContext(old, &now), S_OK);
     check("switched-from", (void *)now == (void *)&factory.x);
     result("own-again", CoGetCallContext(&IID_IServerSecurity, (void **)&s), S_OK);
-    IServerSecurity_Release(s);
+    DROP(s);
     return CLASS_E_CLASSNOTAVAILABLE;
 }
 static const IClassFactoryVtbl factory_vt = {f_query, f_add, f_release, f_create, f_lock};
@@ -177,7 +181,7 @@ static DWORD WINAPI caller(void *arg) {
         check("served-by-main", factory.tid == main_thread);
         check("connected", CoIsHandlerConnected((IUnknown *)f));
         result("copy-proxy", CoCopyProxy((IUnknown *)f, (IUnknown **)&copy), S_OK);
-        IClassFactory_Release(copy);
+        DROP(copy);
         result("decode", decode(GetCurrentProcessId(), (UINT_PTR)f, &si), S_OK);
         check("decoded", si.pid == GetCurrentProcessId() && si.tid == main_thread && si.address);
         result("decode-other", decode(GetCurrentProcessId(), 0x1234, &si), RPC_E_INVALID_IPID);
@@ -186,7 +190,8 @@ static DWORD WINAPI caller(void *arg) {
         check("callback-thread", d.dwReserved == main_thread);
         d.dwDispid = 6;
         result("callback-result", IContextCallback_ContextCallback(main_context, in_main, &d, &IID_IContextCallback, 5, NULL), S_FALSE);
-        result("mta-filter", CoRegisterMessageFilter(&in.f, &old), S_FALSE);
+        result("mta-filter", CoRegisterMessageFilter(&in.f, &old), CO_E_NOT_SUPPORTED);
+        check("mta-filter-old", old == (IMessageFilter *)-1);
         // Without a filter a call that is not let in fails.
         in.answer = SERVERCALL_REJECTED;
         in.asked = 0;
@@ -213,9 +218,9 @@ static DWORD WINAPI caller(void *arg) {
         check("never-served", factory.served == served);
         result("take-filter", CoRegisterMessageFilter(NULL, &old), S_OK);
         check("given-back", old == &out_filter.f && out_filter.refs == 2);
-        IMessageFilter_Release(old);
+        DROP(old);
     }
-    IClassFactory_Release(f);
+    DROP(f);
     CoUninitialize();
     SetEvent(ended);
     return 0;
@@ -246,13 +251,13 @@ static void calls(void) {
     IMessageFilter *old;
     result("in-filter-back", CoRegisterMessageFilter(NULL, &old), S_OK);
     check("in-filter-object", old == &in.f);
-    IMessageFilter_Release(old);
+    DROP(old);
     check("in-filter-references", in.refs == 1);
     // In its own apartment the function just runs.
     ComCallData d = {1, 0, NULL};
     result("callback-here", IContextCallback_ContextCallback(main_context, in_main, &d, &IID_IContextCallback, 5, NULL), S_FALSE);
     check("callback-here-thread", d.dwReserved == main_thread);
-    IContextCallback_Release(main_context);
+    DROP(main_context);
 }
 
 static void contexts(void) {
@@ -261,19 +266,18 @@ static void contexts(void) {
     APTTYPE at = 77;
     THDTYPE tt = 77;
     GUID g, h;
-    result("context-null", CoGetObjectContext(&IID_IUnknown, NULL), E_INVALIDARG);
     result("context", CoGetObjectContext(&IID_IUnknown, (void **)&a), S_OK);
     result("default-context", CoGetDefaultContext(APTTYPE_CURRENT, &IID_IUnknown, (void **)&b), S_OK);
     check("one-context", a == b);
-    IUnknown_Release(b);
+    DROP(b);
     result("main-context", CoGetDefaultContext(APTTYPE_MAINSTA, &IID_IUnknown, (void **)&b), S_OK);
     check("main-is-this", a == b);
-    IUnknown_Release(b);
+    DROP(b);
     result("sta-context", CoGetDefaultContext(APTTYPE_STA, &IID_IUnknown, (void **)&b), E_INVALIDARG);
     result("no-mta", CoGetDefaultContext(APTTYPE_MTA, &IID_IUnknown, (void **)&b), CO_E_NOTINITIALIZED);
     result("no-interface", IUnknown_QueryInterface(a, &own_iid, (void **)&u), E_NOINTERFACE);
     result("threading", IUnknown_QueryInterface(a, &IID_IComThreadingInfo, (void **)&i), S_OK);
-    IUnknown_Release(a);
+    DROP(a);
     result("apartment-type", IComThreadingInfo_GetCurrentApartmentType(i, &at), S_OK);
     check("main-sta", at == APTTYPE_MAINSTA);
     result("thread-type", IComThreadingInfo_GetCurrentThreadType(i, &tt), S_OK);
@@ -285,8 +289,7 @@ static void contexts(void) {
     CoGetCurrentLogicalThreadId(&h);
     check("logical-set", IsEqualGUID(&h, &own_iid));
     IComThreadingInfo_SetCurrentLogicalThreadId(i, &g);
-    IComThreadingInfo_Release(i);
-    result("logical-null", CoGetCurrentLogicalThreadId(NULL), E_INVALIDARG);
+    DROP(i);
     result("disconnect-context", CoDisconnectContext(100), CO_E_NOT_SUPPORTED);
     // No call is being served.
     result("no-call", CoGetCallContext(&IID_IServerSecurity, (void **)&u), RPC_E_CALL_COMPLETE);
@@ -322,12 +325,12 @@ static void cancellation(void) {
     result("enable", CoEnableCallCancellation(NULL), S_OK);
     result("enable-twice", CoEnableCallCancellation(NULL), S_OK);
     result("no-object", CoGetCancelObject(0, &IID_ICancelMethodCalls, (void **)&got), E_NOINTERFACE);
-    result("no-object-cancel", CoCancelCall(me, 3), E_NOINTERFACE);
+    result("no-object-cancel", CoCancelCall(me, 3), RPC_E_NO_CONTEXT);
     result("set-object", CoSetCancelObject((IUnknown *)&object), S_OK);
     check("object-reference", cancel_refs == 2);
     result("get-object", CoGetCancelObject(me, &IID_ICancelMethodCalls, (void **)&got), S_OK);
     check("the-object", got == &object && cancel_refs == 3);
-    ICancelMethodCalls_Release(got);
+    DROP(got);
     result("get-wrong", CoGetCancelObject(me, &IID_IStream, (void **)&got), E_NOINTERFACE);
     result("cancel", CoCancelCall(0, 7), S_OK);
     check("cancel-seconds", cancel_seconds == 7);
@@ -444,21 +447,21 @@ static void marshaling(void) {
     IStream_Seek(s, zero, STREAM_SEEK_SET, NULL);
     result("standard-unmarshal", IMarshal_UnmarshalInterface(m, s, &IID_IClassFactory, (void **)&u), S_OK);
     check("own-object", u == o);
-    IUnknown_Release(u);
+    DROP(u);
     IStream_Seek(s, zero, STREAM_SEEK_SET, NULL);
     IMarshal_MarshalInterface(m, s, &IID_IClassFactory, o, MSHCTX_INPROC, NULL, 0);
     IStream_Seek(s, zero, STREAM_SEEK_SET, NULL);
     result("standard-release", IMarshal_ReleaseMarshalData(m, s), S_OK);
     result("standard-disconnect", IMarshal_DisconnectObject(m, 0), S_OK);
-    IMarshal_Release(m);
+    DROP(m);
     check("marshal-references", factory.refs == before);
     result("extended", CoGetStdMarshalEx(o, SMEXF_SERVER, &inner), S_OK);
     result("extended-query", IUnknown_QueryInterface(inner, &IID_IMarshal, (void **)&m), S_OK);
     result("extended-outer", IMarshal_QueryInterface(m, &IID_IClassFactory, (void **)&u), S_OK);
     check("extended-is-outer", u == o);
-    IUnknown_Release(u);
-    IMarshal_Release(m);
-    IUnknown_Release(inner);
+    DROP(u);
+    DROP(m);
+    DROP(inner);
     result("extended-flags", CoGetStdMarshalEx(o, 0, &inner), E_INVALIDARG);
     result("handler", CoGetStdMarshalEx(o, SMEXF_HANDLER, &inner), CO_E_NOT_SUPPORTED);
     check("extended-references", factory.refs == before);
@@ -472,7 +475,8 @@ static void marshaling(void) {
     result("unlock", CoLockObjectExternal(o, FALSE, TRUE), S_OK);
     check("disconnection-arguments", !factory.reserved && factory.last == TRUE);
     check("unlocked", !factory.connections && factory.refs == before);
-    result("unlock-again", CoLockObjectExternal(o, FALSE, TRUE), CO_E_OBJNOTREG);
+    result("unlock-again", CoLockObjectExternal(o, FALSE, TRUE), S_OK);
+    check("unlock-again-references", factory.refs == before && !factory.connections);
     result("lock-null", CoLockObjectExternal(NULL, TRUE, FALSE), E_INVALIDARG);
     CoLockObjectExternal(o, TRUE, FALSE);
     CoDisconnectObject(o, 0);
@@ -492,7 +496,7 @@ static void marshaling(void) {
     IStream_SetSize(s, two);
     IStream_Seek(s, zero, STREAM_SEEK_SET, NULL);
     result("short-hresult", CoUnmarshalHresult(s, &h), STG_E_READFAULT);
-    IStream_Release(s);
+    DROP(s);
 }
 
 static void small(void) {
@@ -519,9 +523,6 @@ static void small(void) {
     CoFreeAllLibraries();
 
     CLSID c;
-    result("proxy-class", CoGetPSClsid(&IID_IStream, &c), S_OK);
-    check("proxy-class-id", IsEqualCLSID(&c, &ole_proxies));
-    result("no-proxy-class", CoGetPSClsid(&own_iid, &c), REGDB_E_IIDNOTREG);
     result("register-proxy", CoRegisterPSClsid(&own_iid, &own_class), S_OK);
     result("own-proxy", CoGetPSClsid(&own_iid, &c), S_OK);
     check("own-proxy-id", IsEqualCLSID(&c, &own_class));
@@ -536,17 +537,61 @@ static void small(void) {
     result("foreground", CoAllowSetForegroundWindow((IUnknown *)&factory.f, NULL), E_NOINTERFACE);
 }
 
+static void unapartmented(void) {
+    IMessageFilter *old = (IMessageFilter *)-1;
+    CLSID c;
+    memset(&c, 0xee, sizeof c);
+    new_filter(&in);
+    result("no-apartment-filter", CoRegisterMessageFilter(&in.f, &old), CO_E_NOT_SUPPORTED);
+    check("no-apartment-old", old == (IMessageFilter *)-1 && in.refs == 1);
+    result("no-apartment-proxy", CoGetPSClsid(&IID_IStream, &c), CO_E_NOTINITIALIZED);
+    check("no-apartment-class", c.Data1 == 0xeeeeeeee);
+    result("no-apartment-lock", CoLockObjectExternal((IUnknown *)&in.f, TRUE, FALSE), CO_E_NOTINITIALIZED);
+    result("no-apartment-unlock", CoLockObjectExternal((IUnknown *)&in.f, FALSE, TRUE), CO_E_NOTINITIALIZED);
+    result("never-enabled", CoDisableCallCancellation(NULL), CO_E_CANCEL_DISABLED);
+    result("enable-early", CoEnableCallCancellation(NULL), S_OK);
+    result("cancel-itself", CoCancelCall(GetCurrentThreadId(), 0), RPC_E_NO_CONTEXT);
+    result("test-early", CoTestCancel(), RPC_E_CALL_COMPLETE);
+    result("disable-early", CoDisableCallCancellation(NULL), S_OK);
+}
+
+static void proxies(void) {
+    static const struct {
+        const char *name;
+        const IID *iid;
+        DWORD class;
+    } of[] = {{"IClassFactory", &IID_IClassFactory, 0x320}, {"IStream", &IID_IStream, 0x320},
+              {"IPersist", &IID_IPersist, 0x320},           {"IDataObject", &IID_IDataObject, 0x320},
+              {"IOleObject", &IID_IOleObject, 0x320},       {"IDispatch", &IID_IDispatch, 0x20420},
+              {"IUnknown", &IID_IUnknown, 0},               {"IMarshal", &IID_IMarshal, 0},
+              {"unknown", &own_iid, 0}};
+    for (unsigned i = 0; i < sizeof of / sizeof *of; i++) {
+        CLSID c, want = ole_proxies;
+        want.Data1 = of[i].class;
+        memset(&c, 0xee, sizeof c);
+        printf("proxy class of ");
+        result(of[i].name, CoGetPSClsid(of[i].iid, &c), of[i].class ? S_OK : REGDB_E_IIDNOTREG);
+        check("  class", IsEqualCLSID(&c, of[i].class ? &want : &zero_guid));
+    }
+}
+
+/// No page says what this does; it may not come back.
+static void logical_null(void) { observe("logical-null", CoGetCurrentLogicalThreadId(NULL)); }
+
 int main(void) {
     IUnknown *u;
     result("not-initialized", CoGetObjectContext(&IID_IUnknown, (void **)&u), CO_E_NOTINITIALIZED);
+    part("unapartmented", unapartmented);
     result("init", CoInitializeEx(NULL, COINIT_APARTMENTTHREADED), S_OK);
-    contexts();
-    calls();
-    cancellation();
-    many_threads();
-    late_filter();
-    marshaling();
-    small();
+    part("proxies", proxies);
+    part("contexts", contexts);
+    part("calls", calls);
+    part("cancellation", cancellation);
+    part("many-threads", many_threads);
+    part("late-filter", late_filter);
+    part("marshaling", marshaling);
+    part("small", small);
+    part("logical-null", logical_null);
     CoUninitialize();
     result("suspend-late", CoSuspendClassObjects(), CO_E_NOTINITIALIZED);
     return finish();

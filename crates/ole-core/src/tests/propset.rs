@@ -136,6 +136,57 @@ fn a_whole_set_and_its_dictionary() {
     }
 }
 
+/// The bytes run r1 shows for the same three calls: five properties, then two
+/// by their names from 100 on.
+#[test]
+fn a_set_as_windows_writes_it() {
+    fn hex(s: &str) -> std::vec::Vec<u8> {
+        s.split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
+    }
+    let run = include_str!("../../../../docs/m11-evidence/base-api-waves/r1/probes/m11_waves_ole_probe-stdout.txt");
+    let dump = |after: &str| {
+        let part = &run[run.find(after).unwrap()..];
+        let lines = part.lines().skip_while(|l| !l.ends_with(" bytes:")).skip(1);
+        hex(&lines.take_while(|l| l.starts_with("    ")).collect::<std::vec::Vec<_>>().join(" "))
+    };
+    let mut some = [0; 16];
+    some.copy_from_slice(&hex("30 2c 1d 5a 41 7b 0f 4e 9a 11 22 33 44 55 66 77"));
+    for (after, codepage, behavior) in
+        [("-- a set, Unicode", CP_UNICODE, 0), ("-- a set, ANSI", 1252, 0), ("-- a set, case", CP_UNICODE, 1)]
+    {
+        let mut s = Section::new(&System, some, codepage, Some(0x409));
+        s.behavior = behavior;
+        for (id, v) in [
+            (2, Value::Vector(vt::LPSTR, sys(&[ansi(b"a"), ansi(b"bcd"), ansi(b"efghi")]))),
+            (3, Value::Vector(vt::LPWSTR, sys(&[wide(vt::LPWSTR, "a"), wide(vt::LPWSTR, "bcd")]))),
+            (4, ansi(b"hello")),
+            (5, wide(vt::LPWSTR, "hell")),
+            (6, fixed(vt::I2, &[0x34, 0x12])),
+        ] {
+            s.set(id, v).unwrap();
+        }
+        for (id, name) in [(100, "first"), (101, "second")] {
+            s.set_name(&System, id, &w(name)).unwrap();
+            s.set(id, fixed(vt::I4, &[id as u8 - 99])).unwrap();
+        }
+        let mut set = Set::new(&System, [0; 16], 0x2000A);
+        set.sections = sys(&[s]);
+        let want = dump(after);
+        assert_eq!(set.write(&System, &Latin).unwrap(), want, "{after}");
+        let again = Set::parse(&System, &Latin, &want).unwrap();
+        assert_eq!(again, set);
+        assert_eq!(again.write(&System, &Latin).unwrap(), want, "{after}, once more");
+    }
+    // The user's own properties, which make a summary too.
+    let mut set = Set::new(&System, [0; 16], 0x2000A);
+    let mut user = Section::new(&System, FMTID_USER_DEFINED, 1252, Some(0x409));
+    user.dictionary = Dictionary::First;
+    set.sections = sys(&[Section::new(&System, FMTID_DOC_SUMMARY, 1252, Some(0x409)), user]);
+    let want = dump("-- the user's own");
+    assert_eq!(set.write(&System, &Latin).unwrap(), want);
+    assert_eq!(Set::parse(&System, &Latin, &want).unwrap().write(&System, &Latin).unwrap(), want);
+}
+
 #[test]
 fn names_and_free_numbers() {
     let mut s = Section::new(&System, [1; 16], CP_UNICODE, None);

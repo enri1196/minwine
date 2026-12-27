@@ -153,7 +153,7 @@ pub extern "system" fn OleCreateDefaultHandler(clsid: Ptr, outer: Ptr, iid: Ptr,
         }
         let iid = read_guid(iid);
         if outer != 0 && iid != IID_IUNKNOWN {
-            return Err(hr::CLASS_E_NOAGGREGATION);
+            return Err(hr::E_INVALIDARG);
         }
         give(handler(read_guid(clsid), outer)?.query(&iid), out)
     }))
@@ -211,7 +211,10 @@ impl Embedded {
         if storage == 0 {
             return Err(hr::E_INVALIDARG);
         }
-        self.state(|s| s.kept.may_save())??;
+        // Of the cache alone it is not refused (D1333).
+        if self.state(|s| s.kept.is_away())? {
+            return Err(hr::E_INVALIDARG);
+        }
         match self.kind {
             Kind::Picture => {}
             Kind::Handler => {
@@ -263,15 +266,14 @@ interface! {
             if s.kind == Kind::Link {
                 s.container_moved(Com::of(moniker).filter(|_| which == CONTAINER))?;
             }
-            if which == OBJFULL && moniker != 0 {
-                s.sinks.renamed(moniker)?;
-            }
+            // The sinks are the running object's to tell (D1333).
             OK
         }
-        // Learn: `E_UNEXPECTED` when it does not run or has no site.
+        // Learn: `E_UNEXPECTED` without a site. That it does not run is no
+        // reason (D1333).
         fn get_moniker(s, assign: u32, which: u32, out: P) {
             clear(out)?;
-            let site = s.site()?.filter(|_| s.live().is_ok()).ok_or(hr::E_UNEXPECTED)?;
+            let site = s.site()?.ok_or(hr::E_UNEXPECTED)?;
             invoke!(site.addr(), IOleClientSiteVtbl.get_moniker(assign, which, out))
         }
         fn init_from_data(s, data: P, creation: u32, reserved: u32) {
@@ -285,7 +287,7 @@ interface! {
             match s.kind {
                 Kind::Picture => return Err(hr::OLE_E_STATIC),
                 Kind::Handler => s.run(0),
-                Kind::Link => s.reach(0),
+                Kind::Link => s.bind(0, 0),
             }?;
             let o = s.live().map_err(|_| hr::OLEOBJ_E_NOVERBS)?;
             invoke!(o.addr(), IOleObjectVtbl.do_verb(verb, msg, site, lindex, window, bounds))
@@ -303,8 +305,8 @@ interface! {
         fn update(s) {
             match s.kind {
                 Kind::Picture => OK,
-                // It cannot run to give new data.
-                Kind::Handler => Err(hr::OLE_E_CANT_BINDTOSOURCE),
+                // It has to run to give new data, and cannot.
+                Kind::Handler => s.run(0),
                 Kind::Link => s.update(0),
             }
         }
@@ -379,20 +381,22 @@ interface! {
                 ptr::write_u32(out, OLEMISC_STATIC | OLEMISC_CANTLINKINSIDE);
                 return OK;
             }
+            // A link is one whatever its source is: it says so with an error
+            // too (D1333).
             let own = if s.kind == Kind::Link { OLEMISC_ISLINKOBJECT | OLEMISC_CANTLINKINSIDE } else { 0 };
+            ptr::write_u32(out, own);
             let asked = s.ask(|o| invoke!(o.addr(), IOleObjectVtbl.get_misc_status(aspect, out)));
             let bits = match asked? {
                 Some(_) => ptr::read_u32(out),
-                None => match classes::misc_status(&s.user_class()?, aspect) {
-                    // A link is one whatever its source is.
-                    Err(_) if s.kind == Kind::Link => 0,
-                    r => r?,
-                },
+                None => classes::misc_status(&s.user_class()?, aspect)?,
             };
             ptr::write_u32(out, bits | own);
             OK
         }
         fn set_color_scheme(s, palette: P) {
+            if palette == 0 {
+                return Err(hr::E_INVALIDARG);
+            }
             invoke!(s.live()?.addr(), IOleObjectVtbl.set_color_scheme(palette))
         }
     }
@@ -414,9 +418,11 @@ interface! {
         fn is_running(s) {
             Ok(u32::from(s.bound()?.is_some()))
         }
+        // A handler that does not run has nothing to lock, and says `S_OK`
+        // (D1333); a link's error is inferred.
         fn lock_running(s, lock: u32, last_closes: u32) {
             if s.bound()?.is_none() {
-                return Err(hr::E_FAIL);
+                return if s.kind == Kind::Handler { OK } else { Err(hr::E_FAIL) };
             }
             object::check(k::CoLockObjectExternal(s.head(1), lock, last_closes))
         }
@@ -456,7 +462,7 @@ interface! {
         }
         fn query_get_data(s, etc: P) {
             match s.cache.has(&asked(etc)?) {
-                Err(_) if s.kind != Kind::Picture => {
+                Err(_) | FALSE if s.kind != Kind::Picture => {
                     invoke!(s.live_data()?.addr(), IDataObjectVtbl.query_get_data(etc))
                 }
                 r => r,
@@ -561,8 +567,13 @@ interface! {
         fn save(s, storage: P, same: u32) {
             s.save(storage, same != 0)
         }
+        // Learn's errors are the cache's alone (D1333): without a `Save`
+        // there is nothing to do.
         fn save_completed(s, storage: P) {
-            s.cache.save_completed(storage)?;
+            match s.cache.save_completed(storage) {
+                Err(hr::E_UNEXPECTED | hr::E_INVALIDARG) => return OK,
+                r => r?,
+            };
             let new = Com::of(storage);
             let (_, old) = s.state(|s| s.kept.completed(new))??;
             drop(old);

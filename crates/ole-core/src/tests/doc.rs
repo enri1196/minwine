@@ -57,8 +57,10 @@ fn modes_of_the_root() {
         (STGM_READ | STGM_TRANSACTED | STGM_SHARE_DENY_NONE, false, Ok(())),
         (STGM_PRIORITY, false, Ok(())),
         (STGM_PRIORITY | STGM_READWRITE, false, bad),
-        (STGM_DIRECT_SWMR | STGM_READWRITE | STGM_SHARE_DENY_WRITE, false, bad),
-        (STGM_DIRECT_SWMR | STGM_SHARE_DENY_NONE, false, bad),
+        (STGM_DIRECT_SWMR | STGM_READWRITE | STGM_SHARE_DENY_WRITE, false, Ok(())),
+        (STGM_DIRECT_SWMR | STGM_SHARE_DENY_NONE, false, Ok(())),
+        (STGM_DIRECT_SWMR | STGM_READWRITE | STGM_SHARE_DENY_WRITE, true, bad),
+        (STGM_DIRECT_SWMR | STGM_SHARE_DENY_WRITE, false, bad),
         (STGM_DIRECT_SWMR | RW, false, bad),
         (RW | STGM_CREATE, false, bad),
         (RW | STGM_CREATE | STGM_CONVERT, true, bad),
@@ -74,17 +76,65 @@ fn modes_of_the_root() {
     }
 }
 
+/// The rows of run r1's [elements]: `OpenStream`, `CreateStream`,
+/// `OpenStorage` and `CreateStorage`, in a storage to write and in one to
+/// read.
 #[test]
 fn modes_of_elements() {
+    const F: u32 = hr::STG_E_INVALIDFLAG;
+    const U: u32 = hr::STG_E_INVALIDFUNCTION;
+    const D: u32 = hr::STG_E_ACCESSDENIED;
+    let rows = [
+        (0, [F; 4], [F; 4]),
+        (0x2, [F; 4], [F; 4]),
+        (0x40, [F; 4], [F; 4]),
+        (0x42, [F; 4], [F; 4]),
+        (0x20, [U; 4], [U; 4]),
+        (0x22, [F; 4], [F; 4]),
+        (0x30, [F; 4], [F; 4]),
+        (0x10, [0; 4], [0, D, 0, D]),
+        (0x11, [0; 4], [F, D, F, D]),
+        (0x12, [0; 4], [F, D, F, D]),
+        (0x1_0012, [U, U, 0, 0], [U, U, F, D]),
+        (0x1_0042, [U; 4], [U; 4]),
+        (0x4_0000, [U; 4], [U; 4]),
+        (0x400_0012, [U; 4], [U; 4]),
+        (0x800_0012, [0; 4], [F, D, F, D]),
+        (0x2_0012, [F, U, F, 0], [F, U, F, D]),
+    ];
+    for (root, read) in [(RW, false), (RW | STGM_TRANSACTED, false), (STGM_SHARE_DENY_WRITE, true)] {
+        for (mode, there, reading) in rows {
+            let (m, mut d) = new(RW);
+            put(&mut d, ROOT, "s", b"x");
+            let (sub, _) = d.create(ROOT, &w("d"), RW, Kind::Storage, 0).unwrap();
+            d.release(sub).unwrap();
+            d.release(ROOT).unwrap();
+            let mut d = reopen(&m, root);
+            let mut code = |create: bool, kind| {
+                let name = w(match (create, kind) {
+                    (true, _) => "new",
+                    (false, Kind::Stream) => "s",
+                    (false, _) => "d",
+                });
+                let r = if create {
+                    d.create(ROOT, &name, mode, kind, 0).map(|r| r.0)
+                } else {
+                    d.open(ROOT, &name, mode, kind)
+                };
+                let Ok(i) = r else { return r.unwrap_err() };
+                d.release(i).unwrap();
+                if create {
+                    d.destroy(ROOT, &name, 0).unwrap();
+                }
+                0
+            };
+            let got = [(false, Kind::Stream), (true, Kind::Stream), (false, Kind::Storage), (true, Kind::Storage)]
+                .map(|(create, kind)| code(create, kind));
+            assert_eq!(got, if read { reading } else { there }, "{mode:#x} in {root:#x}");
+        }
+    }
     let (_, mut d) = new(RW);
-    let mut make = |mode: u32, kind| d.create(ROOT, &w("e"), mode, kind, 0).map(|_| ()).unwrap_err();
-    assert_eq!(make(STGM_READWRITE, Kind::Stream), hr::STG_E_INVALIDFUNCTION);
-    assert_eq!(make(STGM_READWRITE | STGM_SHARE_DENY_WRITE, Kind::Storage), hr::STG_E_INVALIDFUNCTION);
-    assert_eq!(make(RW | STGM_TRANSACTED, Kind::Stream), hr::STG_E_INVALIDFUNCTION);
-    assert_eq!(make(RW | STGM_DELETEONRELEASE, Kind::Stream), hr::STG_E_INVALIDFUNCTION);
-    assert_eq!(make(RW | STGM_DELETEONRELEASE, Kind::Storage), hr::STG_E_INVALIDFLAG);
-    assert_eq!(make(RW | STGM_CONVERT, Kind::Stream), hr::STG_E_INVALIDFLAG);
-    assert_eq!(make(RW | 0x8000, Kind::Stream), hr::STG_E_INVALIDFLAG);
+    assert_eq!(d.create(ROOT, &w("e"), RW | 0x8000, Kind::Stream, 0).unwrap_err(), F);
     assert_eq!(d.create(ROOT, &w(""), RW, Kind::Stream, 0).unwrap_err(), hr::STG_E_INVALIDNAME);
     assert_eq!(d.open(ROOT, &w("none"), RW, Kind::Stream).unwrap_err(), hr::STG_E_FILENOTFOUND);
 }
@@ -119,7 +169,7 @@ fn a_reader_changes_nothing() {
     d.release(ROOT).unwrap();
     let mut d = reopen(&m, RD);
     let denied = hr::STG_E_ACCESSDENIED;
-    assert_eq!(d.open(ROOT, &w("s"), RW, Kind::Stream).unwrap_err(), denied);
+    assert_eq!(d.open(ROOT, &w("s"), RW, Kind::Stream).unwrap_err(), hr::STG_E_INVALIDFLAG);
     assert_eq!(d.create(ROOT, &w("t"), RW, Kind::Stream, 0).unwrap_err(), denied);
     assert_eq!(d.destroy(ROOT, &w("s"), 0), Err(denied));
     assert_eq!(d.set_class(ROOT, [1; 16]), Err(denied));
@@ -202,7 +252,7 @@ fn renames_swap_through_a_transaction() {
     put(&mut d, ROOT, "one", b"1");
     put(&mut d, ROOT, "two", b"2");
     d.commit(ROOT, 0).unwrap();
-    assert_eq!(d.rename(ROOT, &w("one"), &w("TWO"), 0), Err(hr::STG_E_FILEALREADYEXISTS));
+    assert_eq!(d.rename(ROOT, &w("one"), &w("TWO"), 0), Err(hr::STG_E_ACCESSDENIED));
     d.rename(ROOT, &w("one"), &w("x"), 0).unwrap();
     d.rename(ROOT, &w("two"), &w("one"), 0).unwrap();
     d.rename(ROOT, &w("x"), &w("two"), 0).unwrap();

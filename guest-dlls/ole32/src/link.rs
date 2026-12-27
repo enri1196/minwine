@@ -246,6 +246,19 @@ impl Embedded {
         OK
     }
 
+    /// `IOleLink::BindIfRunning`.
+    fn bind_if_running(&self) -> Answer {
+        if self.bound()?.is_some() {
+            return OK;
+        }
+        let m = self.source()?.ok_or(hr::E_FAIL)?;
+        let pbc = context(0)?;
+        match invoke!(m.addr(), IMonikerVtbl.is_running(&pbc, 0u64, 0u64)) {
+            OK => self.bind(0, pbc.addr()),
+            r => r.and(FALSE),
+        }
+    }
+
     /// Connect with the running source. The program's code ran since the
     /// link was seen unbound, and runs here: false when it was bound
     /// meanwhile, and `E_UNEXPECTED` when it has another source (inferred);
@@ -313,20 +326,13 @@ impl Embedded {
         Ok(())
     }
 
-    /// Bind, for what only needs the source: Learn's one error for it, but
-    /// for a class that changed.
-    pub fn reach(&self, pbc: u64) -> Answer {
-        self.bind(0, pbc).map_err(|e| match e {
-            hr::OLE_E_CLASSDIFF | hr::E_OUTOFMEMORY => e,
-            _ => hr::OLE_E_CANT_BINDTOSOURCE,
-        })
-    }
-
     /// `IOleLink::Update`. A source that did not run before is let go again
-    /// (inferred: Learn has the bind context keep it).
+    /// (inferred: Learn has the bind context keep it). One that cannot be
+    /// bound to is the moniker's error, not Learn's
+    /// `OLE_E_CANT_BINDTOSOURCE` (D1333).
     pub fn update(&self, pbc: u64) -> Answer {
         let ran = self.bound()?.is_some();
-        self.reach(pbc)?;
+        self.bind(0, pbc)?;
         let r = (|| {
             let b = self.bound()?.ok_or(hr::OLE_E_CANT_BINDTOSOURCE)?;
             if pbc != 0 {
@@ -433,26 +439,21 @@ interface! {
             object::check(r)?;
             let class = s.state(|s| s.link.clsid)?;
             s.set_source(m, class)?;
+            // One that runs is bound at once (D1333); that an error of it is
+            // none of this is inferred.
+            let _bound = s.bind_if_running();
             OK
         }
         fn get_source_display_name(s, out: P) {
             clear(out)?;
-            let m = s.source()?.ok_or(hr::MK_E_UNAVAILABLE)?;
+            let m = s.source()?.ok_or(hr::E_FAIL)?;
             invoke!(m.addr(), IMonikerVtbl.get_display_name(&context(0)?, 0u64, out))
         }
         fn bind_to_source(s, flags: u32, pbc: P) {
             s.bind(flags, pbc)
         }
         fn bind_if_running(s) {
-            if s.bound()?.is_some() {
-                return OK;
-            }
-            let Some(m) = s.source()? else { return FALSE };
-            let pbc = context(0)?;
-            match invoke!(m.addr(), IMonikerVtbl.is_running(&pbc, 0u64, 0u64)) {
-                OK => s.bind(0, pbc.addr()),
-                r => r.and(FALSE),
-            }
+            s.bind_if_running()
         }
         fn get_bound_source(s, out: P) {
             clear(out)?;

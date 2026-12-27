@@ -63,14 +63,20 @@ impl Kept {
         (self.dirty, self.since) = (false, false);
     }
 
-    /// `Save` is refused once the storage was taken away (inferred: Learn
-    /// has no such call in that mode).
-    pub fn may_save(&self) -> Result<(), u32> {
-        if matches!(self.mode, Mode::HandsOff { .. }) { Err(hr::E_UNEXPECTED) } else { Ok(()) }
+    /// Whether `HandsOffStorage` took the storage away and `SaveCompleted`
+    /// gave none back.
+    pub fn is_away(&self) -> bool {
+        matches!(self.mode, Mode::HandsOff { .. })
     }
 
-    /// `Save` succeeded. A copy leaves the object as new as it was.
+    /// `Save` succeeded. A copy leaves the object as new as it was. One that
+    /// is made while the object has no storage does not end that, and does
+    /// not make the next one the newest (native run r1 of D1333).
     pub fn saved(&mut self, same: bool) {
+        if self.is_away() {
+            (self.dirty, self.since, self.mode) = (true, true, Mode::HandsOff { copy: true });
+            return;
+        }
         if same {
             self.dirty = false;
         }

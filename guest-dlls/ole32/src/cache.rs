@@ -27,7 +27,7 @@ use crate::advise::{
     ADVF_DATAONSTOP, ADVF_NODATA, ADVF_ONLYONCE, ADVF_PRIMEFIRST, ADVFCACHE_ONSAVE, Stat, clear, tell,
 };
 use crate::base::{HEAP, Vector, copied, enumerate, give, push, to_bytes};
-use crate::clipboard::{DATA_S_SAMEFORMATETC, asked};
+use crate::clipboard::asked;
 use crate::enums::Format;
 use crate::imports::{CoTaskBlock, ProcessHeap};
 use crate::keep::Kept;
@@ -42,6 +42,10 @@ const READ: u32 = doc::STGM_READ | doc::STGM_SHARE_EXCLUSIVE;
 const CONTENTS: &str = "CONTENTS";
 /// More pictures than any object has.
 const MAX_STREAMS: u32 = 1000;
+
+fn is_picture(cf: u32) -> bool {
+    matches!(cf, CF_DIB | CF_BITMAP | CF_METAFILEPICT | CF_ENHMETAFILE)
+}
 
 /// One entry.
 struct Node {
@@ -69,7 +73,7 @@ impl Node {
     }
 
     fn is_picture(&self) -> bool {
-        matches!(self.cf(), CF_DIB | CF_BITMAP | CF_METAFILEPICT | CF_ENHMETAFILE)
+        is_picture(self.cf())
     }
 
     /// Whether `etc` is of this entry's view, and its format or one that can
@@ -198,12 +202,10 @@ struct Updates {
 }
 
 impl Updates {
+    /// Some that were not are no news: Windows does not answer Learn's
+    /// `CACHE_S_SOMECACHES_NOTUPDATED` for a format the object lacks (D1333).
     fn answer(&self) -> Answer {
-        match self.done {
-            0 if self.asked != 0 => Err(hr::CACHE_E_NOCACHE_UPDATED),
-            n if n < self.asked => Ok(hr::CACHE_S_SOMECACHES_NOTUPDATED),
-            _ => OK,
-        }
+        if self.done == 0 && self.asked != 0 { Err(hr::CACHE_E_NOCACHE_UPDATED) } else { OK }
     }
 }
 
@@ -313,13 +315,16 @@ impl Cache {
             )?;
             Ok((s.next, hr::S_OK))
         })??;
-        let source = self.state(|s| Com::of(s.source).filter(|_| code == hr::S_OK))?;
-        if let Some(source) = source
-            && !self.connect(source.addr(), id)?
-        {
-            return Ok((id, hr::CACHE_S_FORMATETC_NOTSUPPORTED));
+        if code != hr::S_OK {
+            return Ok((id, code));
         }
-        Ok((id, code))
+        // Without an object only a picture is sure to be one of its formats
+        // (native run r1 of D1333: a text and a registered format are not).
+        let known = match self.state(|s| Com::of(s.source))? {
+            Some(source) => self.connect(source.addr(), id)?,
+            None => is_picture(u32::from(etc.cf_format)) || etc.cf_format == 0,
+        };
+        Ok((id, if known { hr::S_OK } else { hr::CACHE_S_FORMATETC_NOTSUPPORTED }))
     }
 
     /// The formats to ask an object for, the best first.
@@ -384,17 +389,15 @@ impl Cache {
         Ok(())
     }
 
-    /// `SetData`: into the entry that is for `etc`.
-    pub fn set(&self, etc: &FormatEtc, data: Vector<u8>) -> Answer {
-        cacheable(etc)?;
-        let cf = u32::from(etc.cf_format);
+    /// The entry `SetData` puts data for `etc` into.
+    fn place(&self, etc: &FormatEtc) -> Result<u32, u32> {
         if self.fixed && etc.ptd != 0 {
             return Err(hr::DV_E_DVTARGETDEVICE);
         }
         let ids = self.ids(|n| n.takes(etc))?;
         let id = *ids.first().ok_or(hr::OLE_E_BLANK)?;
-        self.fill(id, cf, data)?;
-        OK
+        cacheable(etc)?;
+        Ok(id)
     }
 
     /// `UpdateCache`.
@@ -502,11 +505,11 @@ impl Cache {
         screen.first().or(any.first()).copied().ok_or(hr::OLE_E_BLANK)
     }
 
-    /// `GetData`.
+    /// `GetData`. What there is no entry for is as one without data (D1333).
     pub fn data(&self, etc: &FormatEtc) -> Result<Medium, u32> {
         let format = Format::of(*etc)?;
         let ids = self.ids(|n| n.serves(etc) && n.format.device() == format.device())?;
-        let id = *ids.first().ok_or(hr::DV_E_FORMATETC)?;
+        let id = *ids.first().ok_or(hr::OLE_E_BLANK)?;
         let cf = u32::from(etc.cf_format);
         let data = self.with_data(id, |_, d| copied(d))?.ok_or(hr::OLE_E_BLANK)??;
         match cf {
@@ -515,6 +518,7 @@ impl Cache {
         }
     }
 
+    /// `QueryGetData`: `S_FALSE` without the data (D1333).
     pub fn has(&self, etc: &FormatEtc) -> Answer {
         let found = self.ids(|n| n.serves(etc) && (n.data.is_some() || n.stream.is_some()))?;
         let media = match medium::natural(u32::from(etc.cf_format)) {
@@ -523,7 +527,7 @@ impl Cache {
             _ => 0,
         };
         match found.first() {
-            None => Err(hr::DV_E_FORMATETC),
+            None => FALSE,
             Some(_) if media & etc.tymed == 0 => Err(hr::DV_E_TYMED),
             Some(_) => OK,
         }
@@ -584,7 +588,6 @@ impl Cache {
         if storage == 0 {
             return Err(hr::E_INVALIDARG);
         }
-        self.state(|s| s.kept.may_save())??;
         let laid = self.write(storage)?;
         self.state(|s| {
             s.kept.saved(same);
@@ -819,8 +822,10 @@ fn put_data(s: &Cache, etc: u64, m: u64, release: u32) -> Answer {
     if m == 0 {
         return Err(hr::E_INVALIDARG);
     }
-    let data = medium::bytes_on(&GuestPtr::<StgMedium>::new(m).read(), u32::from(e.cf_format))?;
-    s.set(&e, data)?;
+    // Without an entry the medium is not looked at (native run r1).
+    let id = s.place(&e)?;
+    let cf = u32::from(e.cf_format);
+    s.fill(id, cf, medium::bytes_on(&GuestPtr::<StgMedium>::new(m).read(), cf)?)?;
     if release != 0 {
         crate::ReleaseStgMedium(narrow(m));
     }
@@ -1016,7 +1021,8 @@ interface! {
                 return Err(hr::E_INVALIDARG);
             }
             GuestPtr::<FormatEtc>::new(out).write(FormatEtc { ptd: 0, ..e });
-            Ok(DATA_S_SAMEFORMATETC)
+            // Not `DATA_S_SAMEFORMATETC` (D1333).
+            OK
         }
         fn set_data(s, etc: P, m: P, release: u32) {
             put_data(s, etc, m, release)
@@ -1113,7 +1119,7 @@ pub extern "system" fn CreateDataCache(outer: Ptr, clsid: Ptr, iid: Ptr, out: Pt
         let iid = read_guid(iid);
         // Who aggregates it needs its own IUnknown.
         if outer != 0 && iid != com::guid::IID_IUNKNOWN {
-            return Err(hr::CLASS_E_NOAGGREGATION);
+            return Err(hr::E_INVALIDARG);
         }
         let c = new(read_guid(clsid), false)?;
         c.aggregate(outer);

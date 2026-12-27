@@ -11,6 +11,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
     fn RtlReAllocateHeap(heap: Ptr, flags: u32, block: Ptr, size: Ptr) -> u64;
     fn RtlFreeHeap(heap: Ptr, flags: u32, block: Ptr) -> u32;
+    fn RtlGetNtVersionNumbers(major: Ptr, minor: Ptr, build: Ptr) -> ();
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
@@ -39,7 +40,6 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetModuleHandleW(name: Ptr) -> u64;
     fn GetProcAddress(module: Ptr, name: Ptr) -> u64;
     fn GetUserDefaultLCID() -> u32;
-    fn GetVersion() -> u32;
     fn RaiseException(code: u32, flags: u32, n: u32, args: Ptr) -> ();
     fn LoadLibraryExW(name: Ptr, file: Ptr, flags: u32) -> u64;
     fn FreeLibrary(module: Ptr) -> u32;

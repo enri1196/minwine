@@ -12,13 +12,13 @@ use nt_types::abi::{
 };
 use ole_core::Bytes;
 use ole_core::moniker::{self as wire, Pattern};
-use ole_core::path::same_text;
+use ole_core::path::{is_absolute, same_text};
 
 use crate::base::{self, HEAP, give, text, with_nul, zeroed};
 use crate::imports::{self as k, ProcessHeap};
 use crate::ptr::{self, addr_of};
 use crate::reg::{Key, ascii};
-use crate::source::{Disk, GENERIC_READ, How, OPEN_EXISTING};
+use crate::source::{Disk, GENERIC_READ, How, OPEN_EXISTING, Others};
 use crate::stamps::{class_in_stream, class_of_storage};
 use crate::storage::{is_storage, open_storage};
 use crate::{bind, embed, moniker};
@@ -53,9 +53,11 @@ pub fn class_of_text(s: &[u16]) -> Option<[u8; 16]> {
     (s.len() > 1 && k::CLSIDFromString(s.as_ptr() as u64, addr_of(&mut c)) == hr::S_OK).then_some(c)
 }
 
-/// The class whose byte patterns under `FileType` the file matches.
+/// The class whose byte patterns under `FileType` the file matches. Only the
+/// machine's are looked at: Windows does not find one of the user's (D1333,
+/// native run r1; that it reads the machine's key is inferred).
 fn class_by_pattern(f: &mut Disk) -> Result<Option<[u8; 16]>, u32> {
-    let Some(types) = Key::classes(&ascii("FileType")?) else { return Ok(None) };
+    let Some(types) = Key::machine_classes(&ascii("FileType")?) else { return Ok(None) };
     let size = f.size()?;
     let mut classes = 0;
     while let Some(name) = types.subkey(classes) {
@@ -87,7 +89,14 @@ fn class_by_pattern(f: &mut Disk) -> Result<Option<[u8; 16]>, u32> {
 
 /// `GetClassFile`.
 pub fn class_of_file(path: &[u16]) -> Result<[u8; 16], u32> {
-    let how = How { access: GENERIC_READ, share: 7, disposition: OPEN_EXISTING, delete: false, unbuffered: false };
+    let how = How {
+        others: Others::Any,
+        access: GENERIC_READ,
+        share: 7,
+        disposition: OPEN_EXISTING,
+        delete: false,
+        unbuffered: false,
+    };
     let mut f = Disk::open(path, how).map_err(|_| hr::MK_E_CANTOPENFILE)?;
     if is_storage(&mut f)? == hr::S_OK {
         // Read while others may write it: the class is in the directory.
@@ -126,6 +135,13 @@ pub extern "system" fn GetClassFile(name: Ptr, clsid: Ptr) -> u32 {
 
 // ------------------------------------------------------------ display names
 
+/// Whether a path in a display name may end before `s[n]`: at the end, or
+/// before what separates it from an item or goes on below it. Before a space
+/// or a `?` it does not end (native run r1).
+fn may_end(s: &[u16], n: usize) -> bool {
+    s.get(n).is_none_or(|&c| b"!\\/".iter().any(|&b| u16::from(b) == c))
+}
+
 /// The longest beginning of `s` that is the path of a running file moniker.
 fn running_prefix(pbc: u64, s: &[u16]) -> Result<usize, u32> {
     let rot = bind::table_of(pbc)?;
@@ -135,6 +151,7 @@ fn running_prefix(pbc: u64, s: &[u16]) -> Result<usize, u32> {
         if let Some(p) = moniker::file_path(m.addr())
             && p.len() > best
             && s.get(..p.len()).is_some_and(|b| same_text(b, &p))
+            && may_end(s, p.len())
         {
             best = p.len();
         }
@@ -142,19 +159,14 @@ fn running_prefix(pbc: u64, s: &[u16]) -> Result<usize, u32> {
     Ok(best)
 }
 
-/// The longest beginning of `s` that names an existing file. One ends where
-/// the name does, or before a character that is no letter or digit
-/// (inferred); a directory only counts as the whole name.
+/// The longest beginning of `s` that names an existing file; a directory only
+/// counts as the whole name.
 fn file_prefix(s: &[u16]) -> Result<Option<usize>, u32> {
     const INVALID: u32 = u32::MAX;
     const DIRECTORY: u32 = 0x10;
     let bad = |c: u16| c < 0x20 || b"<>\"|*?".iter().any(|&b| u16::from(b) == c);
     let most = s.iter().position(|&c| bad(c)).unwrap_or(s.len());
-    let part_of_name = |c: u16| char::from_u32(c.into()).is_none_or(char::is_alphanumeric);
-    for n in (1..=most).rev() {
-        if n < s.len() && part_of_name(s[n]) {
-            continue;
-        }
+    for n in (1..=most).rev().filter(|&n| may_end(s, n)) {
         let a = k::GetFileAttributesW(with_nul(&s[..n])?.as_ptr() as u64);
         if a != INVALID && (n == s.len() || a & DIRECTORY == 0) {
             return Ok(Some(n));
@@ -192,7 +204,7 @@ fn first(pbc: u64, s: &[u16]) -> Result<(Com, usize), u32> {
         |c: u16| char::from_u32(c.into()).is_some_and(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
     if let [0x40, rest @ ..] = s {
         let n = rest.iter().position(|&c| !in_progid(c)).unwrap_or(rest.len());
-        let clsid = class_of_text(&rest[..n]).ok_or(hr::MK_E_SYNTAX)?;
+        let clsid = class_of_text(&rest[..n]).ok_or(hr::CO_E_CLASSSTRING)?;
         return by_class(pbc, &clsid, s);
     }
     if let Some(n) = file_prefix(s)? {
@@ -208,7 +220,9 @@ fn first(pbc: u64, s: &[u16]) -> Result<(Com, usize), u32> {
     {
         return by_class(pbc, &clsid, s);
     }
-    Err(hr::MK_E_SYNTAX)
+    // `CoGetObject` answers so for the full path of a file that is not there
+    // (native run r1); that the parsing does it is inferred.
+    Err(if is_absolute(s) { hr::MK_E_CANTOPENFILE } else { hr::MK_E_SYNTAX })
 }
 
 /// Parse all of `s`. What was parsed before an error is in `so_far`.
@@ -244,11 +258,11 @@ pub extern "system" fn MkParseDisplayName(pbc: Ptr, name: Ptr, eaten: Ptr, out: 
         if eaten == 0 || pbc == 0 || name == 0 {
             return Err(hr::E_INVALIDARG);
         }
-        ptr::write_u32(eaten, 0);
         let s = text(name)?;
         if s.is_empty() {
-            return Err(hr::MK_E_SYNTAX);
+            return Err(hr::E_INVALIDARG);
         }
+        ptr::write_u32(eaten, 0);
         let (mut m, mut n) = (None, 0);
         let r = parse(pbc, &s, &mut m, &mut n);
         ptr::write_u32(eaten, n as u32);
@@ -334,12 +348,16 @@ fn instance(
     }
 }
 
-/// The program's `MULTI_QI`s, with nothing in them yet.
+/// The program's `MULTI_QI`s, with nothing in them yet. `E_INVALIDARG` when
+/// one has a pointer already (Learn: it must be NULL; native run r1).
 fn blank_results(count: u32, results: u64) -> Result<(), u32> {
     if count == 0 || results == 0 {
         return Err(hr::E_INVALIDARG);
     }
     let all = base::array::<MultiQi>(results, count as usize);
+    if (0..count as usize).any(|i| all.get(i).itf != 0) {
+        return Err(hr::E_INVALIDARG);
+    }
     for i in 0..count as usize {
         let q = all.get(i);
         all.set(i, MultiQi { itf: 0, hr: hr::E_NOINTERFACE, ..q });

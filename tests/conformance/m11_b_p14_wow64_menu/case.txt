@@ -1,5 +1,5 @@
 # M11: m11_b_p14_menu built for x86.
-# Self-checking: it must exit 0 (D49). Rules that the decision marks inferred are
+# Self-checking: it must exit 0 (D49). Rules that the decisions (D1319, D1333) mark inferred are
 # checked as minwine's own answers.
 exe = m11_b_p14_wow64_menu.exe
 since = M11

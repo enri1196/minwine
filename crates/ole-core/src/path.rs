@@ -24,9 +24,10 @@ pub fn same_text(a: &[u16], b: &[u16]) -> bool {
     a.iter().map(|&c| upper(c)).cmp(b.iter().map(|&c| upper(c))) == Ordering::Equal
 }
 
-/// A number for a text that does not mind its case (`IMoniker::Hash`).
+/// The number `IMoniker::Hash` gives for a text, which does not mind its case
+/// (D1333: the numbers of native run r1).
 pub fn hash_text(s: &[u16]) -> u32 {
-    s.iter().fold(0x811C_9DC5, |h: u32, &c| (h ^ u32::from(upper(c))).wrapping_mul(0x0100_0193))
+    s.iter().fold(0, |h: u32, &c| h.wrapping_mul(3) ^ u32::from(upper(c)))
 }
 
 /// The upper-cased text, as a running object table compares it.

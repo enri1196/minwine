@@ -6,10 +6,15 @@
 // any of its writes or is full, others who commit to the same file, a
 // conversion or a replacement that is never committed.
 //
-// Learn says what is checked here, except for: the error of a commit while
-// another has the file open in priority mode, the error for bytes that are no
-// compound file (inferred, D1318), and that STGM_DIRECT_SWMR is refused
-// (minwine has no IDirectWriterLock), which are minwine's own answers.
+// Native run r1 (51923981536) went as far as "priority" and was stopped after
+// its time: a commit waits there for as long as a priority opening lasts, and
+// this program made both on one thread (D1333). What comes after that has not
+// been seen on Windows.
+//
+// The lines that say "minwine's own" fail there. Windows leaves a byte array
+// in a state between two when a write fails, and changes the array before the
+// commit of a conversion: a program cannot count on what minwine does, which
+// keeps the old or the new state whole (D1318).
 #include "m11_b_p14.h"
 
 #define RW (STGM_READWRITE | STGM_SHARE_EXCLUSIVE)
@@ -115,7 +120,7 @@ static HRESULT put(IStorage *s, const WCHAR *name, const void *data, ULONG n) {
     HRESULT r = IStorage_CreateStream(s, name, NEW, 0, 0, &t);
     if (SUCCEEDED(r)) {
         r = IStream_Write(t, data, n, NULL);
-        IStream_Release(t);
+        DROP(t);
     }
     return r;
 }
@@ -127,19 +132,19 @@ static int holds(IStorage *s, const WCHAR *name, const void *data, ULONG n) {
     if (FAILED(IStorage_OpenStream(s, name, NULL, RD, 0, &t)))
         return 0;
     IStream_Read(t, buf, sizeof buf, &got);
-    IStream_Release(t);
+    DROP(t);
     return got == n && memcmp(buf, data, n) == 0;
 }
 
 static int elements(IStorage *s) {
-    IEnumSTATSTG *e;
+    IEnumSTATSTG *e = NULL;
     STATSTG st;
     int n = 0;
     if (FAILED(IStorage_EnumElements(s, 0, NULL, 0, &e)))
         return -1;
     while (IEnumSTATSTG_Next(e, 1, &st, NULL) == S_OK)
         CoTaskMemFree(st.pwcsName), n++;
-    IEnumSTATSTG_Release(e);
+    DROP(e);
     return n;
 }
 
@@ -164,12 +169,12 @@ static int change(IStorage *s) {
 /// state (1), the new one (2) or neither (0).
 static int state_of(const Array *a) {
     Array now = copy_of(a, 2);
-    IStorage *s;
+    IStorage *s = NULL;
     int r;
     if (FAILED(StgOpenStorageOnILockBytes(&now.i, NULL, RD, NULL, 0, &s)))
         return 0;
     r = is_old(s) ? 1 : is_new(s) ? 2 : 0;
-    IStorage_Release(s);
+    DROP(s);
     return r;
 }
 
@@ -177,7 +182,7 @@ static int state_of(const Array *a) {
 static void failing(const Array *old, DWORD mode, int on, const char *what) {
     int k, wrong = 0, failed = 0, retried = 0, reverted = 0;
     HRESULT r = E_FAIL;
-    char line[64];
+    char line[80];
     for (k = 1; k < 200 && r != S_OK; k++) {
         Array a = copy_of(old, 1);
         IStorage *s = NULL;
@@ -202,24 +207,24 @@ static void failing(const Array *old, DWORD mode, int on, const char *what) {
         } else {
             wrong += state_of(&a) != 2;
         }
-        IStorage_Release(s);
+        DROP(s);
         wrong += a.refs != 1;
     }
-    snprintf(line, sizeof line, "%s: whole old or new state", what);
+    snprintf(line, sizeof line, "%s: whole old or new state (minwine's own)", what);
     check(line, !wrong && r == S_OK && failed > 3);
-    snprintf(line, sizeof line, "%s: goes on afterwards", what);
+    snprintf(line, sizeof line, "%s: goes on afterwards (minwine's own)", what);
     check(line, retried + reverted == failed);
 }
 
 static void byte_arrays(void) {
     Array old = array(0), a;
-    IStorage *s;
+    IStorage *s = NULL;
     HRESULT r = E_FAIL;
     ULONGLONG room;
     int wrong = 0, refused = 0;
     result("make", StgCreateDocfileOnILockBytes(&old.i, NEW, 0, &s), S_OK);
     check("fill", make_old(s));
-    IStorage_Release(s);
+    DROP(s);
     check("made", state_of(&old) == 1);
     failing(&old, RW | STGM_TRANSACTED, 0, "one failure");
     failing(&old, RW | STGM_TRANSACTED, 1, "all fail from there");
@@ -238,22 +243,23 @@ static void byte_arrays(void) {
             refused++;
             wrong += r != STG_E_MEDIUMFULL || state_of(&a) != 1;
         }
-        IStorage_Release(s);
+        DROP(s);
     }
     check("full: old state kept", !wrong && r == S_OK && refused > 3);
 
-    // A conversion needs room for a second copy, and says so before it changes anything.
+    // A conversion needs room for a second copy, and says so before it changes
+    // anything. Windows does this one in the 8000 bytes.
     a = array(1);
     memset(a.data, 'x', 6000);
     a.size = 6000, a.room = 8000;
     s = NULL;
-    result("convert-full", StgCreateDocfileOnILockBytes(&a.i, RW | STGM_CONVERT, 0, &s), STG_E_MEDIUMFULL);
-    check("convert-full-kept", a.data[0] == 'x' && !memcmp(a.data, a.data + 1, 5999) && !s);
+    result("convert-full (minwine's own)", StgCreateDocfileOnILockBytes(&a.i, RW | STGM_CONVERT, 0, &s), STG_E_MEDIUMFULL);
+    check("convert-full-kept (minwine's own)", a.data[0] == 'x' && !memcmp(a.data, a.data + 1, 5999) && !s);
     a.size = 6000, a.room = ROOM;
     result("convert-transacted", StgCreateDocfileOnILockBytes(&a.i, RW | STGM_CONVERT | STGM_TRANSACTED, 0, &s), STG_S_CONVERTED);
-    check("not-yet-converted", a.data[0] == 'x' && a.size == 6000 && !memcmp(a.data, a.data + 1, 5999));
-    IStorage_Release(s);
-    check("never-converted", a.data[0] == 'x' && a.size == 6000 && !memcmp(a.data, a.data + 1, 5999));
+    check("not-yet-converted (minwine's own)", a.data[0] == 'x' && a.size == 6000 && !memcmp(a.data, a.data + 1, 5999));
+    DROP(s);
+    check("never-converted (minwine's own)", a.data[0] == 'x' && a.size == 6000 && !memcmp(a.data, a.data + 1, 5999));
 
     // A size nobody has.
     a = copy_of(&old, 1);
@@ -261,19 +267,32 @@ static void byte_arrays(void) {
     r = StgOpenStorageOnILockBytes(&a.i, NULL, SHARED, NULL, 0, &s);
     check("claimed-size", FAILED(r) || is_old(s));
     if (SUCCEEDED(r))
-        IStorage_Release(s);
+        DROP(s);
     a = array(1);
     memset(a.data, 'x', 600);
     a.size = 600, a.claims = 0x7000000000ULL;
     result("claimed-size-of-another", StgOpenStorageOnILockBytes(&a.i, NULL, SHARED, NULL, 0, &s), STG_E_FILEALREADYEXISTS);
 }
 
+/// A commit on a thread of its own, which has its own time.
+typedef struct {
+    IStorage *s;
+    HANDLE begun;
+    HRESULT r;
+} Commit;
+static DWORD WINAPI commit(void *p) {
+    Commit *c = p;
+    SetEvent(c->begun);
+    c->r = IStorage_Commit(c->s, STGC_DEFAULT);
+    return 0;
+}
+
 static void others(void) {
     const WCHAR *path = temp_name(L"mw-p14-others.tmp");
-    IStorage *s, *t, *u;
+    IStorage *s = NULL, *t = NULL, *u = NULL;
     StgCreateDocfile(path, NEW, 0, &s);
     make_old(s);
-    IStorage_Release(s);
+    DROP(s);
     result("open-first", StgOpenStorage(path, NULL, SHARED, NULL, 0, &s), S_OK);
     result("open-second", StgOpenStorage(path, NULL, SHARED, NULL, 0, &t), S_OK);
     put(s, L"First", "1", 1);
@@ -288,24 +307,40 @@ static void others(void) {
     check("second-kept", holds(u, L"Second", "2", 1) && elements(u) == 4 && holds(u, L"Report", big[0], sizeof big[0]));
     result("first-writes-anyway", IStorage_Commit(s, STGC_DEFAULT), S_OK);
     check("snapshot", holds(u, L"Second", "2", 1) && elements(u) == 4 && holds(u, L"Report", big[0], sizeof big[0]));
-    IStorage_Release(u);
-    IStorage_Release(t);
-    IStorage_Release(s);
+    DROP(u);
+    DROP(t);
+    DROP(s);
     result("reopen", StgOpenStorage(path, NULL, RD, NULL, 0, &s), S_OK);
     check("first-kept", holds(s, L"First", "1", 1) && holds(s, L"Third", "3", 1) && elements(s) == 5);
-    IStorage_Release(s);
+    DROP(s);
 
-    // Nobody commits while a priority opening lasts.
+    // Nobody commits while a priority opening lasts: a commit waits for its end.
     result("shared", StgOpenStorage(path, NULL, SHARED, NULL, 0, &s), S_OK);
     result("priority", StgOpenStorage(path, NULL, STGM_READ | STGM_SHARE_DENY_NONE | STGM_PRIORITY, NULL, 0, &t), S_OK);
     put(s, L"Fourth", "4", 1);
-    result("commit-under-priority", IStorage_Commit(s, STGC_DEFAULT), STG_E_LOCKVIOLATION);
-    check("read-under-priority", holds(t, L"First", "1", 1));
-    IStorage_Release(t);
-    result("commit-after-priority", IStorage_Commit(s, STGC_DEFAULT), S_OK);
-    IStorage_Release(s);
-    result("direct-swmr", StgOpenStorage(path, NULL, STGM_READWRITE | STGM_SHARE_DENY_WRITE | STGM_DIRECT_SWMR, NULL, 0, &s),
-           STG_E_INVALIDFLAG);
+    {
+        Commit c = {s, CreateEventW(NULL, TRUE, FALSE, NULL), E_PENDING};
+        // The storage is this apartment's, whose thread only waits meanwhile.
+        HANDLE h = CreateThread(NULL, 0, commit, &c, 0, NULL);
+        WaitForSingleObject(c.begun, 10000);
+        check("commit-waits", WaitForSingleObject(h, 500) == WAIT_TIMEOUT);
+        check("read-under-priority", holds(t, L"First", "1", 1));
+        DROP(t);
+        check("commit-goes-on", WaitForSingleObject(h, 20000) == WAIT_OBJECT_0);
+        result("commit-under-priority", c.r, S_OK);
+        CloseHandle(h);
+        CloseHandle(c.begun);
+    }
+    DROP(s);
+    result("reopen-after-priority", StgOpenStorage(path, NULL, RD, NULL, 0, &s), S_OK);
+    check("fourth-kept", holds(s, L"Fourth", "4", 1));
+    DROP(s);
+    // One that writes and those that read beside it.
+    result("direct-swmr", StgOpenStorage(path, NULL, STGM_READWRITE | STGM_SHARE_DENY_WRITE | STGM_DIRECT_SWMR, NULL, 0, &s), S_OK);
+    result("its-reader", StgOpenStorage(path, NULL, STGM_READ | STGM_SHARE_DENY_NONE | STGM_DIRECT_SWMR, NULL, 0, &t), S_OK);
+    check("reader-holds", holds(t, L"Fourth", "4", 1));
+    DROP(t);
+    DROP(s);
     check("delete", DeleteFileW(path));
 }
 
@@ -319,8 +354,8 @@ static ULONG text_of(const WCHAR *path, char *to, ULONG n) {
 
 static void files(void) {
     const WCHAR *path = temp_name(L"mw-p14-saving.tmp"), *other = temp_name(L"mw-p14-saving2.tmp");
-    IStorage *s, *a;
-    IRootStorage *r;
+    IStorage *s = NULL, *a = NULL;
+    IRootStorage *r = NULL;
     HANDLE h;
     DWORD n;
     char buf[64];
@@ -328,11 +363,11 @@ static void files(void) {
     // Made in a transaction and never committed: there, and empty.
     result("new-transacted", StgCreateDocfile(path, NEW | STGM_TRANSACTED, 0, &s), S_OK);
     put(s, L"Draft", "d", 1);
-    IStorage_Release(s);
+    DROP(s);
     result("is-storage", StgIsStorageFile(path), S_OK);
     result("open-empty", StgOpenStorage(path, NULL, RD, NULL, 0, &s), S_OK);
     check("empty", elements(s) == 0);
-    IStorage_Release(s);
+    DROP(s);
 
     // A conversion takes place with the commit.
     h = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
@@ -340,14 +375,14 @@ static void files(void) {
     CloseHandle(h);
     result("convert", StgCreateDocfile(path, RW | STGM_CONVERT | STGM_TRANSACTED, 0, &s), STG_S_CONVERTED);
     check("contents", holds(s, L"CONTENTS", "a letter", 8));
-    IStorage_Release(s);
+    DROP(s);
     check("letter-kept", text_of(path, buf, sizeof buf) == 8 && !memcmp(buf, "a letter", 8));
     result("convert-again", StgCreateDocfile(path, RW | STGM_CONVERT | STGM_TRANSACTED, 0, &s), STG_S_CONVERTED);
     result("convert-commit", IStorage_Commit(s, STGC_DEFAULT), S_OK);
-    IStorage_Release(s);
+    DROP(s);
     result("open-converted", StgOpenStorage(path, NULL, RD, NULL, 0, &s), S_OK);
     check("converted", holds(s, L"CONTENTS", "a letter", 8) && elements(s) == 1);
-    IStorage_Release(s);
+    DROP(s);
 
     // Into a storage of its own: only without the storages.
     StgCreateDocfile(path, NEW, 0, &s);
@@ -356,21 +391,21 @@ static void files(void) {
     result("copy-into-own", IStorage_CopyTo(s, 0, NULL, NULL, a), STG_E_ACCESSDENIED);
     result("copy-streams-into-own", IStorage_CopyTo(s, 1, &no_storages, NULL, a), S_OK);
     check("copied", is_old(a));
-    IStorage_Release(a);
+    DROP(a);
 
     // A direct storage goes to another file; the first one stays as it is.
     result("root-storage", IStorage_QueryInterface(s, &IID_IRootStorage, (void **)&r), S_OK);
     result("switch-to-existing", IRootStorage_SwitchToFile(r, (LPOLESTR)path), STG_E_FILEALREADYEXISTS);
     result("switch", IRootStorage_SwitchToFile(r, (LPOLESTR)other), S_OK);
     check("change", IStorage_DestroyElement(s, L"Own") == S_OK && change(s));
-    IRootStorage_Release(r);
-    IStorage_Release(s);
+    DROP(r);
+    DROP(s);
     result("open-first-file", StgOpenStorage(path, NULL, RD, NULL, 0, &s), S_OK);
     check("first-file", elements(s) == 4 && holds(s, L"Report", big[0], sizeof big[0]) && holds(s, L"Note", "old note", 8));
-    IStorage_Release(s);
+    DROP(s);
     result("open-second-file", StgOpenStorage(other, NULL, RD, NULL, 0, &s), S_OK);
     check("second-file", is_new(s));
-    IStorage_Release(s);
+    DROP(s);
     check("delete-files", DeleteFileW(path) && DeleteFileW(other));
 }
 
@@ -379,9 +414,9 @@ int main(void) {
     for (i = 0; i < (int)sizeof big[0]; i++)
         big[0][i] = (char)(i * 7 + i / 256), big[1][i] = (char)(i * 13 + i / 64 + 5);
     CoInitialize(NULL);
-    byte_arrays();
-    others();
-    files();
+    part("byte arrays", byte_arrays);
+    part("others", others);
+    part("files", files);
     CoUninitialize();
     return finish();
 }

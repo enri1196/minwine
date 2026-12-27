@@ -1,5 +1,5 @@
 # M11, D1318: m11_b_p14_propset built for x86.
-# Self-checking: it must exit 0 (D49). Rules that D1318 marks inferred are
+# Self-checking: it must exit 0 (D49). Rules that D1318 and D1333 mark inferred are
 # checked as minwine's own answers.
 exe = m11_b_p14_wow64_propset.exe
 since = M11

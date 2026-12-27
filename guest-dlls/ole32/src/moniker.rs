@@ -27,9 +27,9 @@ use crate::base::{self, HEAP, Vector, append, copied, give, push, task_text, tex
 use crate::bind::{self, OneMoniker, is_equal};
 use crate::imports::{self as k, CoTaskBlock, ProcessHeap};
 use crate::ptr::{self, GuestPtr, Monitor, addr_of};
-use crate::source::{Disk, How, OPEN_EXISTING};
+use crate::source::{Disk, How, OPEN_EXISTING, Others};
 use crate::stamps::{class_in_stream, read_all};
-use crate::storage::{open_storage, write_all};
+use crate::storage::{open_storage, open_storage_as_told, write_all};
 use crate::variant::System;
 use crate::{counted, parse};
 
@@ -359,7 +359,7 @@ impl Kind {
             (Kind::Item { delimiter: d, name: n }, Kind::Item { delimiter: e, name: m }) => {
                 same_text(d, e) && same_text(n, m)
             }
-            (Kind::Anti(_), Kind::Anti(_)) => true,
+            (Kind::Anti(a), Kind::Anti(b)) => a == b,
             (Kind::Pointer(a), Kind::Pointer(b)) => match (a, b) {
                 (Some(a), Some(b)) => same_object(a.addr(), b.addr()),
                 (a, b) => a.is_none() && b.is_none(),
@@ -373,27 +373,28 @@ impl Kind {
         }
     }
 
-    /// Equal for equal monikers; the numbers are minwine's own (FNV-1a), as
-    /// Microsoft documents none.
+    /// Equal for equal monikers. The numbers of files, items, anti-monikers,
+    /// classes and composites are Windows' (D1333, native run r1); those of
+    /// the others are minwine's own (FNV-1a), as nothing shows them.
     fn hash(&self) -> Result<u32, u32> {
         let bytes = |b: &[u8]| b.iter().fold(0x811C_9DC5, |h: u32, &c| (h ^ u32::from(c)).wrapping_mul(0x0100_0193));
         Ok(match self {
             Kind::File(p) => hash_text(p),
-            Kind::Item { delimiter, name } => hash_text(delimiter).rotate_left(7) ^ hash_text(name),
-            // Anti-monikers are equal whatever their count.
-            Kind::Anti(_) => bytes(&CLSID_ANTIMONIKER),
+            // Without the delimiter.
+            Kind::Item { name, .. } => hash_text(name),
+            Kind::Anti(n) => 0x8000_0000 | n,
             Kind::Pointer(None) => 0,
             Kind::Pointer(Some(c)) => {
                 let a = c.query(&IID_IUNKNOWN)?.addr();
                 (a >> 4) as u32
             }
-            Kind::Class { clsid, params } => bytes(clsid) ^ hash_text(params),
+            Kind::Class { clsid: [a, b, c, d, ..], params } => u32::from_le_bytes([*a, *b, *c, *d]) ^ hash_text(params),
             Kind::Composite(v) => {
                 let mut h = 0u32;
                 for c in v {
                     let mut n = 0u32;
                     invoke!(c.addr(), IMonikerVtbl.hash(addr_of(&mut n)))?;
-                    h = h.rotate_left(5) ^ n;
+                    h ^= n;
                 }
                 h
             }
@@ -401,32 +402,34 @@ impl Kind {
         })
     }
 
-    /// `IROTData`'s bytes, equal for equal monikers and no others: the class
-    /// and the name in capitals. Of two texts or parts in a row the length of
-    /// the first says where it ends.
+    /// `IROTData`'s bytes as Windows has them (D1333, native run r1): the
+    /// class and the name in capitals with its NUL, a class or a count; of a
+    /// composite its class and the bytes of its parts. Nothing says where an
+    /// item's delimiter ends, so `!` `ab` and `!a` `b` have the same bytes.
     fn comparison(&self) -> Result<Vector<u8>, u32> {
         let mut v = copied(&self.clsid())?;
-        let length = |n: usize| (n as u32).to_le_bytes();
         let units = |v: &mut _, s: &[u16]| upper_text(s).try_for_each(|c| append(v, &c.to_le_bytes()));
+        const NUL: [u8; 2] = [0; 2];
         match self {
-            Kind::File(p) => units(&mut v, p)?,
+            Kind::File(p) => {
+                units(&mut v, p)?;
+                append(&mut v, &NUL)?;
+            }
             Kind::Item { delimiter, name } => {
-                append(&mut v, &length(delimiter.len()))?;
                 units(&mut v, delimiter)?;
                 units(&mut v, name)?;
+                append(&mut v, &NUL)?;
             }
             Kind::Class { clsid, params } => {
                 append(&mut v, clsid)?;
                 units(&mut v, params)?;
             }
-            Kind::Anti(_) => {}
+            Kind::Anti(n) => append(&mut v, &n.to_le_bytes())?,
             Kind::Pointer(_) => return Err(hr::E_NOTIMPL),
             Kind::ObjRef(d) => append(&mut v, d)?,
             Kind::Composite(list) => {
                 for c in list {
-                    let part = comparison_of(c)?;
-                    append(&mut v, &length(part.len()))?;
-                    append(&mut v, &part)?;
+                    append(&mut v, &comparison_of(c)?)?;
                 }
             }
         }
@@ -665,7 +668,7 @@ impl Kind {
     fn bind_storage(&self, this: u64, pbc: u64, left: u64, iid: &[u8; 16], out: u64) -> Answer {
         match self {
             Kind::File(p) => match *iid {
-                IID_ISTORAGE => give(open_storage(p, bind::options(pbc)?.mode), out),
+                IID_ISTORAGE => give(open_storage_as_told(p, bind::options(pbc)?.mode), out),
                 // Learn's "E_UNSPEC", which no header has.
                 IID_ISTREAM | IID_ILOCKBYTES | IID_ISEQUENTIALSTREAM => Err(hr::E_FAIL),
                 _ => Err(hr::E_NOINTERFACE),
@@ -736,6 +739,7 @@ impl Kind {
                 if !running_time(pbc, this, out)? {
                     const READ_ATTRIBUTES: u32 = 0x80;
                     let how = How {
+                        others: Others::Any,
                         access: READ_ATTRIBUTES,
                         share: 7,
                         disposition: OPEN_EXISTING,
@@ -1117,7 +1121,8 @@ fn arg_text(p: Ptr) -> Result<Vector<u16>, u32> {
 /// `HRESULT CreateFileMoniker(LPCOLESTR lpszPathName, LPMONIKER *ppmk)`
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateFileMoniker(path: Ptr, out: Ptr) -> u32 {
-    made(out, || file(&arg_text(path)?))
+    // The one text whose absence is a syntax error (native run r1).
+    made(out, || if path == 0 { Err(hr::MK_E_SYNTAX) } else { file(&arg_text(path)?) })
 }
 
 /// `HRESULT CreateItemMoniker(LPCOLESTR lpszDelim, LPCOLESTR lpszItem,

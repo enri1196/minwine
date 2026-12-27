@@ -20,6 +20,17 @@ pub fn key_of(clsid: &[u8; 16]) -> Result<Key, u32> {
     Key::classes(&class_path(clsid, "")?).ok_or(hr::REGDB_E_CLASSNOTREG)
 }
 
+/// Whether the class has a server or a handler of any kind: with a key alone
+/// it is as one that is not registered (D1333).
+pub fn has_server(clsid: &[u8; 16]) -> Result<bool, u32> {
+    for sub in ["InprocHandler32", "LocalServer32", "InprocServer32", "LocalServer"] {
+        if subkey(clsid, sub)?.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// The class's subkey `sub`. It is looked up from `HKEY_CLASSES_ROOT`: the
 /// class may be the user's while the subkey is the machine's.
 fn subkey(clsid: &[u8; 16], sub: &str) -> Result<Option<Key>, u32> {

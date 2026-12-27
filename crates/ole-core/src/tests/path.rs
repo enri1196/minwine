@@ -54,6 +54,20 @@ fn ups_at_the_beginning() {
     assert_eq!(split_up(&w(r"..\..\a\b")), (2, &w(r"a\b")[..]));
     assert_eq!(split_up(&w("..")), (1, &[][..]));
     assert_eq!(split_up(&w(r"a\..")), (0, &w(r"a\..")[..]));
-    assert_eq!(hash_text(&w("AbC")), hash_text(&w("aBc")));
-    assert!(same_text(&w("é"), &w("É")) && !same_text(&w("a"), &w("ab")));
+}
+
+/// The numbers and pairs of native run r1 (51923981536, D1333).
+#[test]
+fn the_case_and_hash_of_texts() {
+    for (s, h) in [("gone.txt", 0x1_86E3), ("GONE.TXT", 0x1_86E3), (r"a\b\gone.txt", 0x74_EA82), ("item", 0x5F5)] {
+        assert_eq!(hash_text(&w(s)), h, "{s}");
+    }
+    for (a, b) in [("é", "É"), ("ÿ", "Ÿ"), ("ǆ", "Ǆ"), ("σ", "Σ"), ("ς", "Σ"), ("ⓐ", "Ⓐ"), ("ａ", "Ａ"), ("ⱡ", "Ⱡ")]
+    {
+        assert!(same_text(&w(a), &w(b)), "{a} {b}");
+    }
+    for (a, b) in [("a", "ab"), ("ı", "I"), ("ǆ", "ǅ"), ("ა", "Ა"), ("ſ", "S"), ("µ", "Μ"), ("ꙁ", "Ꙁ"), ("ᵹ", "Ᵹ")]
+    {
+        assert!(!same_text(&w(a), &w(b)), "{a} {b}");
+    }
 }

@@ -23,8 +23,8 @@ use nt_types::abi::{
 use ole_core::doc;
 use ole_core::names::{self, FMTID_DOC_SUMMARY, FMTID_USER_DEFINED};
 use ole_core::propset::{
-    CP_UNICODE, PID_BEHAVIOR, PID_CODEPAGE, PID_DICTIONARY, PID_FIRST_USABLE, PID_ILLEGAL, PID_LOCALE, Section, Set,
-    Value, vt,
+    CP_UNICODE, Dictionary, PID_BEHAVIOR, PID_CODEPAGE, PID_DICTIONARY, PID_FIRST_USABLE, PID_ILLEGAL, PID_LOCALE,
+    Section, Set, UNSUPPORTED, Value, vt,
 };
 
 use core::cell::RefCell;
@@ -44,11 +44,10 @@ const CASE_SENSITIVE: u32 = 8;
 const PRSPEC_LPWSTR: u32 = 0;
 const PRSPEC_PROPID: u32 = 1;
 
-/// The most units a property's name has, with its NUL (Learn,
-/// `WritePropertyNames`).
-const MAX_NAME: usize = 256;
-/// The most bytes of a property set (Learn, `WriteMultiple`).
-const MAX_SET: usize = 1 << 20;
+/// The most bytes of a property set. Learn (`WriteMultiple`) says 1 MB; run
+/// r1 shows that 4 KB more are taken and 4 MB are not. What is in between is
+/// not known.
+const MAX_SET: usize = 4 << 20;
 
 /// The stream of a set in a storage of its own ([MS-OLEPS] 2.25).
 const CONTENTS: &str = "CONTENTS";
@@ -115,7 +114,9 @@ impl<'a> Making<'a> {
             other[at] += i;
             match self.rename(name, &other) {
                 Ok(()) => return Ok(Some(other)),
-                Err(hr::STG_E_FILEALREADYEXISTS) => {}
+                // Windows' storages say that the name is taken with the same
+                // error as that the element is open (run r1).
+                Err(hr::STG_E_ACCESSDENIED | hr::STG_E_FILEALREADYEXISTS) => {}
                 Err(_) => break,
             }
         }
@@ -283,8 +284,10 @@ enum Spec {
 
 /// The `n` PROPSPECs at `p`.
 fn specs(n: u32, p: u64) -> Result<Vector<Spec>, u32> {
+    // Run r1, for `ReadMultiple`; that the other methods and the other lists
+    // answer the same is inferred.
     if p == 0 && n != 0 {
-        return Err(hr::STG_E_INVALIDPARAMETER);
+        return Err(hr::E_INVALIDARG);
     }
     let mut v = Vector::new_in(HEAP);
     for i in 0..u64::from(n) {
@@ -301,8 +304,21 @@ fn specs(n: u32, p: u64) -> Result<Vector<Spec>, u32> {
     Ok(v)
 }
 
+/// A name may be longer than the 255 units Learn allows (run r1: 259).
 fn good_name(n: &[u16]) -> Result<(), u32> {
-    if n.is_empty() || n.len() >= MAX_NAME { Err(hr::STG_E_INVALIDPARAMETER) } else { Ok(()) }
+    if n.is_empty() { Err(hr::STG_E_INVALIDPARAMETER) } else { Ok(()) }
+}
+
+/// The number from which a property with a new name gets its own
+/// (`propidNameFirst`; run r1's errors). `PID_ILLEGAL` is taken: that it means
+/// any number is inferred.
+fn first_number(first: u32) -> Result<u32, u32> {
+    match first {
+        PID_ILLEGAL => Ok(PID_FIRST_USABLE),
+        PID_LOCALE.. => Err(UNSUPPORTED),
+        PID_FIRST_USABLE.. => Ok(first),
+        _ => Err(hr::STG_E_INVALIDPARAMETER),
+    }
 }
 
 /// The value of property `id`, the special ones' too.
@@ -383,7 +399,7 @@ interface! {
     SheetVt: IPropertyStorageVtbl for Sheet[0] {
         fn read_multiple(s, n: u32, spec: P, out: P) {
             if out == 0 && n != 0 {
-                return Err(hr::STG_E_INVALIDPARAMETER);
+                return Err(hr::E_INVALIDARG);
             }
             let spec = specs(n, spec)?;
             variant::blank(out, u64::from(n));
@@ -417,7 +433,7 @@ interface! {
 
         fn write_multiple(s, n: u32, spec: P, vars: P, first: u32) {
             if vars == 0 && n != 0 {
-                return Err(hr::STG_E_INVALIDPARAMETER);
+                return Err(hr::E_INVALIDARG);
             }
             if s.mode & 3 == doc::STGM_READ {
                 return Err(hr::STG_E_ACCESSDENIED);
@@ -434,10 +450,7 @@ interface! {
                             Some(id) => id,
                             None => {
                                 good_name(n)?;
-                                if !(PID_FIRST_USABLE..PID_LOCALE).contains(&first) {
-                                    return Err(hr::STG_E_INVALIDPARAMETER);
-                                }
-                                let id = c.free_id(first).ok_or(hr::STG_E_INVALIDPARAMETER)?;
+                                let id = c.free_id(first_number(first)?).ok_or(hr::STG_E_INVALIDPARAMETER)?;
                                 c.set_name(&HEAP, id, n)?;
                                 id
                             }
@@ -514,7 +527,7 @@ interface! {
 
         fn read_property_names(s, n: u32, ids: P, out: P) {
             if n != 0 && (ids == 0 || out == 0) {
-                return Err(hr::STG_E_INVALIDPARAMETER);
+                return Err(hr::E_INVALIDARG);
             }
             let out = base::array::<Ptr>(out, n as usize);
             out.fill(0);
@@ -541,7 +554,7 @@ interface! {
 
         fn write_property_names(s, n: u32, ids: P, from: P) {
             if n != 0 && (ids == 0 || from == 0) {
-                return Err(hr::STG_E_INVALIDPARAMETER);
+                return Err(hr::E_INVALIDARG);
             }
             let mut list = Vector::new_in(HEAP);
             let (ids, from) = (base::array::<u32>(ids, n as usize), base::array::<Ptr>(from, n as usize));
@@ -561,7 +574,7 @@ interface! {
 
         fn delete_property_names(s, n: u32, ids: P) {
             if n != 0 && ids == 0 {
-                return Err(hr::STG_E_INVALIDPARAMETER);
+                return Err(hr::E_INVALIDARG);
             }
             let mut list = Vector::new_in(HEAP);
             for id in base::array::<u32>(ids, n as usize).iter() {
@@ -753,9 +766,12 @@ fn opened(fmtid: [u8; 16], flags: u32, mode: u32, storage: Option<Com>, stream: 
     sheet(fmtid, flags, mode, storage, State { set, at, stream, dirty: false })
 }
 
-/// `dwOSVersion`: Win32, and the version `GetVersion` gives.
+/// `dwOSVersion`: Win32, and the system's own version, whatever the program's
+/// manifest makes of it (run r1).
 fn os_version() -> u32 {
-    2 << 16 | k::GetVersion() & 0xFFFF
+    let (mut major, mut minor, mut build) = (0u32, 0u32, 0u32);
+    k::RtlGetNtVersionNumbers(addr_of(&mut major), addr_of(&mut minor), addr_of(&mut build));
+    2 << 16 | (minor & 0xFF) << 8 | major & 0xFF
 }
 
 /// Make the empty set `fmtid` in `stream`; `old` is what the stream has when
@@ -773,6 +789,9 @@ fn made(
     let section = |fmtid| {
         let mut s = Section::new(&HEAP, fmtid, cp, Some(k::GetUserDefaultLCID()));
         s.behavior = u32::from(flags & CASE_SENSITIVE != 0);
+        if fmtid == FMTID_USER_DEFINED {
+            s.dictionary = Dictionary::First;
+        }
         s
     };
     let mut set = match old {
@@ -809,12 +828,14 @@ pub fn create(s: u64, fmtid: u64, clsid: u64, flags: u32, mode: u32, out: u64) -
     if fmtid == 0 {
         return Err(hr::STG_E_INVALIDPARAMETER);
     }
-    // Learn asks for STGM_READWRITE (a set is read to be written, and one
-    // that cannot be written cannot be made). That other modes are this
-    // error is known only from Wine.
-    if flags & !(NONSIMPLE | ANSI | CASE_SENSITIVE) != 0 || mode & 3 != doc::STGM_READWRITE {
+    // A set is read to be written, and one that cannot be written cannot be
+    // made (Learn; the error is run r1's).
+    if mode & 3 != doc::STGM_READWRITE || mode & doc::STGM_DELETEONRELEASE != 0 {
         return Err(hr::STG_E_INVALIDFLAG);
     }
+    // That the set exists already comes before a flag nobody knows (run r1):
+    // the flags are looked at when the element is there.
+    let known = || if flags & !(NONSIMPLE | ANSI | CASE_SENSITIVE) != 0 { Err(hr::STG_E_INVALIDFLAG) } else { Ok(()) };
     let fmtid = read_guid(fmtid);
     let name = with_nul(names::from_fmtid(&fmtid).units())?;
     let z = name.as_ptr() as u64;
@@ -826,6 +847,7 @@ pub fn create(s: u64, fmtid: u64, clsid: u64, flags: u32, mode: u32, out: u64) -
         let making = Making::new(&parent);
         let make = || {
             let storage = making.create(&name, true, mode)?;
+            known()?;
             let n = named(CONTENTS)?;
             let inner = CHANGE | doc::STGM_CREATE;
             let stream = received(|p| {
@@ -836,6 +858,10 @@ pub fn create(s: u64, fmtid: u64, clsid: u64, flags: u32, mode: u32, out: u64) -
         let r = make();
         return give(making.end(r), out);
     }
+    // A simple set may be asked for as a transacted one (run r1); that it is
+    // a direct one all the same, its stream having no transactions, is
+    // inferred.
+    let mode = mode & !doc::STGM_TRANSACTED;
     if fmtid == FMTID_USER_DEFINED {
         // The second set of the document summary's stream.
         match received(|p| invoke!(s, IStorageVtbl.open_stream(z, 0u64, mode & !doc::STGM_CREATE, 0u32, p))) {
@@ -846,12 +872,16 @@ pub fn create(s: u64, fmtid: u64, clsid: u64, flags: u32, mode: u32, out: u64) -
                 if old.section(&fmtid).is_some() && mode & doc::STGM_CREATE == 0 {
                     return Err(hr::STG_E_FILEALREADYEXISTS);
                 }
+                known()?;
                 return give(made(fmtid, clsid, flags, mode, (None, stream), Some(old)), out);
             }
         }
     }
     let making = Making::new(&parent);
-    let r = making.create(&name, false, mode).and_then(|stream| made(fmtid, clsid, flags, mode, (None, stream), None));
+    let r = making.create(&name, false, mode).and_then(|stream| {
+        known()?;
+        made(fmtid, clsid, flags, mode, (None, stream), None)
+    });
     give(making.end(r), out)
 }
 
@@ -865,15 +895,17 @@ pub fn open(s: u64, fmtid: u64, mode: u32, out: u64) -> Answer {
         return Err(hr::STG_E_INVALIDPARAMETER);
     }
     if mode & 3 == doc::STGM_WRITE {
-        // Not supported (Learn); the error as for `create`.
-        return Err(hr::STG_E_INVALIDFLAG);
+        // Not supported (Learn); the error is run r1's.
+        return Err(hr::STG_E_ACCESSDENIED);
     }
     let fmtid = read_guid(fmtid);
     let name = with_nul(names::from_fmtid(&fmtid).units())?;
     let z = name.as_ptr() as u64;
-    match received(|p| invoke!(s, IStorageVtbl.open_stream(z, 0u64, mode, 0u32, p))) {
+    // As in `create`.
+    let direct = mode & !doc::STGM_TRANSACTED;
+    match received(|p| invoke!(s, IStorageVtbl.open_stream(z, 0u64, direct, 0u32, p))) {
         Err(hr::STG_E_FILENOTFOUND) => {}
-        r => return give(opened(fmtid, 0, mode, None, r?), out),
+        r => return give(opened(fmtid, 0, direct, None, r?), out),
     }
     let storage = received(|p| invoke!(s, IStorageVtbl.open_storage(z, 0u64, mode, 0u64, 0u32, p)))?;
     let stream = contents(&storage, mode & 3 | doc::STGM_SHARE_EXCLUSIVE)?;
@@ -982,12 +1014,12 @@ pub extern "system" fn StgCreatePropSetStg(storage: Ptr, reserved: u32, out: Ptr
 
 /// What `StgCreatePropStg` and `StgOpenPropStg` are given: the storage of a
 /// nonsimple set, or the stream.
-fn given(unk: u64, fmtid: u64, flags: u32, reserved: u32, out: u64) -> Result<Com, u32> {
+fn given(unk: u64, fmtid: u64, flags: u32, out: u64) -> Result<Com, u32> {
     if out == 0 {
         return Err(hr::E_INVALIDARG);
     }
     ptr::write_ptr(out, 0);
-    if unk == 0 || fmtid == 0 || reserved != 0 {
+    if unk == 0 || fmtid == 0 {
         return Err(hr::E_INVALIDARG);
     }
     if flags & !(NONSIMPLE | ANSI | UNBUFFERED | CASE_SENSITIVE) != 0 {
@@ -997,12 +1029,13 @@ fn given(unk: u64, fmtid: u64, flags: u32, reserved: u32, out: u64) -> Result<Co
 }
 
 /// `HRESULT StgCreatePropStg(IUnknown *pUnk, REFFMTID fmtid, const CLSID
-/// *pclsid, DWORD grfFlags, DWORD dwReserved, IPropertyStorage **ppPropStg)`
+/// *pclsid, DWORD grfFlags, DWORD dwReserved, IPropertyStorage **ppPropStg)`.
+/// Nobody looks at `dwReserved` (run r1 for `StgOpenPropStg`; inferred here).
 #[unsafe(no_mangle)]
-pub extern "system" fn StgCreatePropStg(unk: Ptr, fmtid: Ptr, clsid: Ptr, flags: u32, reserved: u32, out: Ptr) -> u32 {
+pub extern "system" fn StgCreatePropStg(unk: Ptr, fmtid: Ptr, clsid: Ptr, flags: u32, _reserved: u32, out: Ptr) -> u32 {
     let (fmtid, clsid, out) = (nt_types::wide(fmtid), nt_types::wide(clsid), nt_types::wide(out));
     let make = || {
-        let place = given(nt_types::wide(unk), fmtid, flags, reserved, out)?;
+        let place = given(nt_types::wide(unk), fmtid, flags, out)?;
         let place = if flags & NONSIMPLE == 0 {
             (None, place)
         } else {
@@ -1020,10 +1053,10 @@ pub extern "system" fn StgCreatePropStg(unk: Ptr, fmtid: Ptr, clsid: Ptr, flags:
 /// `HRESULT StgOpenPropStg(IUnknown *pUnk, REFFMTID fmtid, DWORD grfFlags,
 /// DWORD dwReserved, IPropertyStorage **ppPropStg)`
 #[unsafe(no_mangle)]
-pub extern "system" fn StgOpenPropStg(unk: Ptr, fmtid: Ptr, flags: u32, reserved: u32, out: Ptr) -> u32 {
+pub extern "system" fn StgOpenPropStg(unk: Ptr, fmtid: Ptr, flags: u32, _reserved: u32, out: Ptr) -> u32 {
     let (fmtid, out) = (nt_types::wide(fmtid), nt_types::wide(out));
     let open = || {
-        let place = given(nt_types::wide(unk), fmtid, flags, reserved, out)?;
+        let place = given(nt_types::wide(unk), fmtid, flags, out)?;
         let (storage, stream) = if flags & NONSIMPLE == 0 {
             (None, place)
         } else {
@@ -1055,14 +1088,18 @@ pub extern "system" fn FmtIdToPropStgName(fmtid: Ptr, name: Ptr) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn PropStgNameToFmtId(name: Ptr, fmtid: Ptr) -> u32 {
     let (name, fmtid) = (nt_types::wide(name), nt_types::wide(fmtid));
-    if name == 0 || fmtid == 0 {
+    if fmtid == 0 {
         return hr::E_INVALIDARG;
     }
-    match text(name).and_then(|n| names::to_fmtid(&n)) {
-        Ok(f) => {
-            object::write_guid(fmtid, &f);
-            hr::S_OK
-        }
-        Err(e) => e,
+    if name == 0 {
+        return hr::STG_E_INVALIDNAME;
     }
+    // What is no set's name is no error (run r1); that it gives the zero
+    // identifier is inferred.
+    let f = match text(name) {
+        Ok(n) => names::to_fmtid(&n).unwrap_or_default(),
+        Err(e) => return e,
+    };
+    object::write_guid(fmtid, &f);
+    hr::S_OK
 }

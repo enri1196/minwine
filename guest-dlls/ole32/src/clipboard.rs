@@ -113,8 +113,7 @@ fn make_window() -> Result<u64, u32> {
     if w != 0 {
         return Ok(w);
     }
-    // The name of Windows' own, which programs look for. No page of
-    // Microsoft's has it: it is known from Wine only.
+    // The name of Windows' own (native run r1 of D1333).
     let mut name = units::<20>("CLIPBRDWNDCLASS");
     let mut class = WndClassExW {
         cb_size: size_of::<WndClassExW>() as u32,
@@ -230,6 +229,12 @@ fn distinct(v: &[Format], out: &mut Vector<u32>) -> Result<(), u32> {
 
 // ------------------------------------------------------------ setting
 
+/// What `DataObject` has: the window, in as many bytes as the program's
+/// handles (native run r1 of D1333).
+fn window_block(w: u64) -> Result<u64, u32> {
+    medium::new_global(medium::GMEM_MOVEABLE, size_of::<Ptr>() as u64, |p| ptr::write_ptr(p, w))
+}
+
 /// The formats `object` gives.
 pub fn formats_of(object: &Com) -> Result<Vector<Format>, u32> {
     let list = received(|p| invoke!(object.addr(), IDataObjectVtbl.enum_format_etc(DATADIR_GET, p)))?;
@@ -283,7 +288,7 @@ fn set_clipboard(object: Option<Com>) -> Result<(), u32> {
         let mut each = Vector::new_in(crate::base::HEAP);
         distinct(&formats, &mut each)?;
         let words = private_data(&formats)?;
-        let own = medium::new_global(medium::GMEM_MOVEABLE, 8, |p| ptr::write_u64(p, w))?;
+        let own = window_block(w)?;
         let old = SOURCE.with(|s| s.replace(Source { window: w, thread: k::GetCurrentThreadId(), object, formats }));
         drop(old);
         set(data_object_format(), own).inspect_err(|_| forget(w))?;
@@ -311,14 +316,15 @@ fn own_source() -> Option<(u64, Com)> {
 #[unsafe(no_mangle)]
 pub extern "system" fn OleFlushClipboard() -> u32 {
     let flush = || {
+        // Not `CO_E_NOTINITIALIZED`, as from the others (D1333).
         if crate::ole_count() == 0 {
-            return Err(hr::CO_E_NOTINITIALIZED);
+            return Err(hr::E_FAIL);
         }
         let Some((w, object)) = own_source() else { return OK };
         let open = Open::by(w)?;
         render_all(w);
         // The window has nothing behind it any more.
-        set(data_object_format(), medium::new_global(medium::GMEM_MOVEABLE, 8, |p| ptr::write_u64(p, 0))?)?;
+        set(data_object_format(), window_block(0)?)?;
         drop(object);
         forget(w);
         open.close()?;
@@ -409,12 +415,6 @@ fn clipboard_formats() -> Result<(Vector<Format>, bool), u32> {
 /// available on any flat medium"; GDI's objects only on their own (Learn).
 fn available(tymed: u32) -> u32 {
     if tymed & (HGLOBAL | ISTREAM | ISTORAGE) == 0 { tymed } else { tymed | HGLOBAL | ISTREAM }
-}
-
-/// `v` with every medium its data can be had on, for an enumerator.
-fn widened(mut v: Vector<Format>) -> Vector<Format> {
-    v.iter_mut().for_each(|f| f.etc.tymed = available(f.etc.tymed));
-    v
 }
 
 /// Whether one of `v` gives what `etc` asks for: the media both have, those
@@ -529,8 +529,11 @@ interface! {
             GuestPtr::<FormatEtc>::new(out).write(FormatEtc { ptd: 0, ..e });
             Ok(DATA_S_SAMEFORMATETC)
         }
-        fn set_data(s, _etc: P, _medium: P, _release: u32) {
-            Err(hr::E_NOTIMPL)
+        // Passed on, as every other call is (inferred): on Windows a data
+        // cache on the clipboard answers `S_OK` (D1333).
+        fn set_data(s, etc: P, medium: P, release: u32) {
+            let o = s.direct.as_ref().ok_or(hr::E_NOTIMPL)?;
+            invoke!(o.addr(), IDataObjectVtbl.set_data(etc, medium, release))
         }
         fn enum_format_etc(s, direction: u32, out: P) {
             if out == 0 {
@@ -546,7 +549,7 @@ interface! {
                     clipboard_formats()?.0
                 }
             };
-            give(enumerate(widened(formats)), out)
+            give(enumerate(formats), out)
         }
         fn d_advise(s, _etc: P, _advf: u32, _sink: P, connection: P) {
             if connection != 0 {

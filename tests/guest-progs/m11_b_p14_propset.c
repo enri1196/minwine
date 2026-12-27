@@ -5,8 +5,14 @@
 // values of every kind, names, the special properties, sets with streams and
 // storages, the document summary's two sets, stand-alone sets in a stream,
 // enumerators and damaged input.
+//
+// Native run r1 (51923981536) went through all of it; what it answered
+// otherwise is corrected here (D1333), and [propsets] of its probe gives the
+// modes, numbers, names and sizes of `limits`. "truncated" fails there: that
+// no shorter stream is taken for a set is minwine's own (D1318).
 #include "m11_b_p14.h"
 #include <propidl.h>
+#include <stdlib.h>
 
 static const GUID mine = {0x7d1e4c20, 0x51aa, 0x4f0b, {0x91, 0x22, 0x3c, 0x5d, 0x6e, 0x7f, 0x80, 0x91}};
 static const GUID other = {0x7d1e4c21, 0x51aa, 0x4f0b, {0x91, 0x22, 0x3c, 0x5d, 0x6e, 0x7f, 0x80, 0x91}};
@@ -44,14 +50,15 @@ static void names(void) {
     check("own-name", n[0] == 5 && wcslen(n) == 27);
     result("back", PropStgNameToFmtId(n, &g), S_OK);
     check("same-fmtid", IsEqualGUID(&g, &mine));
-    result("no-set-name", PropStgNameToFmtId(L"WordDocument", &g), STG_E_INVALIDNAME);
+    result("no-set-name", PropStgNameToFmtId(L"WordDocument", &g), S_OK);
+    check("no-set-is-zero (inferred)", IsEqualGUID(&g, &zero_guid));
     result("null-name", FmtIdToPropStgName(&mine, NULL), E_INVALIDARG);
-    result("no-name", PropStgNameToFmtId(NULL, &g), E_INVALIDARG);
+    result("no-name", PropStgNameToFmtId(NULL, &g), STG_E_INVALIDNAME);
     result("null-fmtid", PropStgNameToFmtId(n, NULL), E_INVALIDARG);
 }
 
 static void values(IPropertySetStorage *sets) {
-    IPropertyStorage *p;
+    IPropertyStorage *p = NULL;
     PROPSPEC s[8];
     PROPVARIANT v[8], r[8];
     WCHAR *texts[2] = {(WCHAR *)L"north", (WCHAR *)L"south-west"};
@@ -117,17 +124,17 @@ static void values(IPropertySetStorage *sets) {
     s[0] = id(999), s[1] = id(10);
     result("one-absent", IPropertyStorage_ReadMultiple(p, 2, s, r), S_OK);
     check("one-found", r[0].vt == VT_EMPTY && r[1].vt == VT_I4);
-    result("no-specs", IPropertyStorage_ReadMultiple(p, 1, NULL, r), STG_E_INVALIDPARAMETER);
+    result("no-specs", IPropertyStorage_ReadMultiple(p, 1, NULL, r), E_INVALIDARG);
     check("one-reference", IPropertyStorage_Release(p) == 0);
 }
 
 static void named(IPropertySetStorage *sets) {
-    IPropertyStorage *p;
+    IPropertyStorage *p = NULL;
     PROPVARIANT v, r;
     PROPSPEC s;
     PROPID ids[2];
     WCHAR *out[2], *text = (WCHAR *)L"Width";
-    IEnumSTATPROPSTG *e;
+    IEnumSTATPROPSTG *e = NULL;
     STATPROPSTG row[4];
     STATPROPSETSTG st;
     ULONG n;
@@ -169,7 +176,8 @@ static void named(IPropertySetStorage *sets) {
     IEnumSTATPROPSTG_Release(e);
     result("stat", IPropertyStorage_Stat(p, &st), S_OK);
     check("stat-set", IsEqualGUID(&st.fmtid, &other) && IsEqualGUID(&st.clsid, &mine) && st.grfFlags == PROPSETFLAG_DEFAULT);
-    observe("os-version", st.dwOSVersion);
+    // Win32 and the system's version, not the one a program without a manifest is told.
+    check("os-version", st.dwOSVersion == 0x2000a);
 
     s = name(L"Width");
     result("delete", IPropertyStorage_DeleteMultiple(p, 1, &s), S_OK);
@@ -182,12 +190,16 @@ static void named(IPropertySetStorage *sets) {
     v.vt = VT_STREAM, v.pStream = NULL;
     result("stream-in-simple", put(p, id(30), &v), STG_E_PROPSETMISMATCHED);
     v.vt = VT_DISPATCH;
-    observe("dispatch", put(p, id(30), &v));
+    result("dispatch", put(p, id(30), &v), HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
     result("commit", IPropertyStorage_Commit(p, STGC_DEFAULT), S_OK);
     result("revert", IPropertyStorage_Revert(p), S_OK);
     IPropertyStorage_Release(p);
     result("exists", IPropertySetStorage_Create(sets, &other, NULL, 0, RW, &p), STG_E_FILEALREADYEXISTS);
-    result("bad-flag", IPropertySetStorage_Create(sets, &other, NULL, 0x100, RW, &p), STG_E_INVALIDFLAG);
+    result("bad-flag", IPropertySetStorage_Create(sets, &other, NULL, 0x100, RW, &p), STG_E_FILEALREADYEXISTS);
+    result("bad-flag-new (inferred)", IPropertySetStorage_Create(sets, &doc_summary, NULL, 0x100, RW, &p), STG_E_INVALIDFLAG);
+    DROP(p);
+    result("bad-flag-makes-nothing (inferred)", IPropertySetStorage_Open(sets, &doc_summary, RO, &p), STG_E_FILENOTFOUND);
+    DROP(p);
 
     result("ansi", IPropertySetStorage_Create(sets, &other, NULL, PROPSETFLAG_ANSI, RW | STGM_CREATE, &p), S_OK);
     get(p, id(PID_CODEPAGE), &r);
@@ -201,13 +213,13 @@ static void named(IPropertySetStorage *sets) {
 }
 
 static void nonsimple(IPropertySetStorage *sets, IStorage *root) {
-    IPropertyStorage *p;
-    IStream *t;
+    IPropertyStorage *p = NULL;
+    IStream *t = NULL;
     PROPVARIANT v, r;
     char buf[8] = "";
     ULONG n;
     STATPROPSETSTG st[4];
-    IEnumSTATPROPSETSTG *e;
+    IEnumSTATPROPSETSTG *e = NULL;
     int i, simple = 0, full = 0;
     LARGE_INTEGER zero = {{0}};
     result("nonsimple", IPropertySetStorage_Create(sets, &summary, NULL, PROPSETFLAG_NONSIMPLE, RW, &p), S_OK);
@@ -250,9 +262,9 @@ static void nonsimple(IPropertySetStorage *sets, IStorage *root) {
 }
 
 static void documents(IPropertySetStorage *sets, IStorage *root) {
-    IPropertyStorage *p;
+    IPropertyStorage *p = NULL;
     PROPVARIANT v, r;
-    IStream *t;
+    IStream *t = NULL;
     memset(&v, 0, sizeof v);
     result("create-doc", IPropertySetStorage_Create(sets, &doc_summary, NULL, PROPSETFLAG_ANSI, RW, &p), S_OK);
     v.vt = VT_I4, v.lVal = 3;
@@ -281,8 +293,8 @@ static void documents(IPropertySetStorage *sets, IStorage *root) {
 }
 
 static void alone(void) {
-    IStream *t;
-    IPropertyStorage *p;
+    IStream *t = NULL;
+    IPropertyStorage *p = NULL;
     PROPVARIANT v, r;
     LARGE_INTEGER at = {{0}};
     ULARGE_INTEGER size = {{0}};
@@ -303,7 +315,9 @@ static void alone(void) {
     check("alone-text", !wcscmp(r.pwszVal, L"sheet"));
     PropVariantClear(&r);
     IPropertyStorage_Release(p);
-    result("reserved", StgOpenPropStg((IUnknown *)t, &mine, 0, 1, &p), E_INVALIDARG);
+    // Nobody looks at the reserved argument.
+    result("reserved", StgOpenPropStg((IUnknown *)t, &mine, 0, 1, &p), S_OK);
+    DROP(p);
     result("not-a-storage", StgOpenPropStg((IUnknown *)t, &mine, PROPSETFLAG_NONSIMPLE, 0, &p), E_NOINTERFACE);
     // Every shorter stream is refused, none crashes.
     IStream_Stat(t, &st, STATFLAG_NONAME);
@@ -312,7 +326,7 @@ static void alone(void) {
         IStream_SetSize(t, size);
         if (SUCCEEDED(StgOpenPropStg((IUnknown *)t, &mine, 0, 0, &p))) IPropertyStorage_Release(p), bad++;
     }
-    check("truncated", !bad);
+    check("truncated (minwine's own)", !bad);
     IStream_Release(t);
 }
 
@@ -334,7 +348,7 @@ static void serialized(void) {
 
 /// The names of the elements in `s`, in the file's order.
 static void names_in(IStorage *s, WCHAR *to) {
-    IEnumSTATSTG *e;
+    IEnumSTATSTG *e = NULL;
     STATSTG st;
     *to = 0;
     IStorage_EnumElements(s, 0, NULL, 0, &e);
@@ -347,10 +361,10 @@ static void names_in(IStorage *s, WCHAR *to) {
 
 /// Calls that fail change nothing.
 static void refused(void) {
-    IStorage *root, *inner;
-    IPropertySetStorage *sets;
-    IPropertyStorage *p;
-    IStream *t;
+    IStorage *root = NULL, *inner = NULL;
+    IPropertySetStorage *sets = NULL;
+    IPropertyStorage *p = NULL;
+    IStream *t = NULL;
     PROPVARIANT v[2], r;
     PROPSPEC s[2];
     WCHAR before[256], after[256], name[32];
@@ -359,7 +373,6 @@ static void refused(void) {
     LARGE_INTEGER zero = {{0}};
     result("refused-root", StgCreateDocfile(NULL, RW | STGM_CREATE | STGM_DELETEONRELEASE, 0, &root), S_OK);
     IStorage_QueryInterface(root, &IID_IPropertySetStorage, (void **)&sets);
-    // Modes other than STGM_READWRITE: the error is known only from Wine.
     result("create-to-read", IPropertySetStorage_Create(sets, &mine, NULL, 0, RO | STGM_CREATE, &p), STG_E_INVALIDFLAG);
     result("create-to-write", IPropertySetStorage_Create(sets, &mine, NULL, 0, STGM_WRITE | STGM_SHARE_EXCLUSIVE | STGM_CREATE, &p),
            STG_E_INVALIDFLAG);
@@ -375,7 +388,7 @@ static void refused(void) {
     SysFreeString(v[0].bstrVal);
     IPropertyStorage_Release(p);
     names_in(root, before);
-    result("open-to-write", IPropertySetStorage_Open(sets, &mine, STGM_WRITE | STGM_SHARE_EXCLUSIVE, &p), STG_E_INVALIDFLAG);
+    result("open-to-write", IPropertySetStorage_Open(sets, &mine, STGM_WRITE | STGM_SHARE_EXCLUSIVE, &p), STG_E_ACCESSDENIED);
     result("again-to-read", IPropertySetStorage_Create(sets, &mine, NULL, 0, RO | STGM_CREATE, &p), STG_E_INVALIDFLAG);
     names_in(root, after);
     check("set-kept", !wcscmp(before, after));
@@ -416,11 +429,94 @@ static void refused(void) {
     check("refused-root-released", IStorage_Release(root) == 0);
 }
 
-int main(void) {
-    IStorage *root;
-    IPropertySetStorage *sets, *over;
-    CoInitialize(NULL);
-    names();
+/// Modes, numbers for new names, long names and sizes, as [propsets] of run r1.
+static void limits(void) {
+    static const struct {
+        DWORD mode;
+        HRESULT create, open;
+    } modes[] = {{0x10, STG_E_INVALIDFLAG, S_OK},           {0x11, STG_E_INVALIDFLAG, STG_E_ACCESSDENIED},
+                 {0x2, STG_E_INVALIDFLAG, STG_E_INVALIDFLAG}, {0x42, STG_E_INVALIDFLAG, STG_E_INVALIDFLAG},
+                 {0x12, S_OK, S_OK},                         {0x10012, S_OK, S_OK},
+                 {0x4000012, STG_E_INVALIDFLAG, STG_E_INVALIDFUNCTION}};
+    static const struct {
+        PROPID first;
+        HRESULT want;
+    } firsts[] = {{0, STG_E_INVALIDPARAMETER}, {1, STG_E_INVALIDPARAMETER}, {2, S_OK}, {0x7fffffff, S_OK},
+                  {0x80000000, HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)}, {0xffffffff, S_OK}};
+    static const struct {
+        ULONG size;
+        HRESULT want;
+    } sizes[] = {{1 << 18, S_OK}, {1 << 20, S_OK}, {(1 << 20) + 4096, S_OK}, {1 << 22, STG_E_MEDIUMFULL}};
+    IStorage *root = NULL;
+    IPropertySetStorage *sets = NULL;
+    IPropertyStorage *p = NULL;
+    PROPVARIANT v, r;
+    PROPSPEC s;
+    IStream *t = NULL;
+    WCHAR n[300];
+    char line[64];
+    BYTE *bytes = calloc(1, 1 << 22), head[64];
+    int i, kind;
+    result("limits-root", StgCreateDocfile(NULL, RW | STGM_CREATE | STGM_DELETEONRELEASE, 0, &root), S_OK);
+    IStorage_QueryInterface(root, &IID_IPropertySetStorage, (void **)&sets);
+    for (i = 0; i < 7; i++)
+        for (kind = 0; kind < 2; kind++) {
+            DWORD flags = kind ? PROPSETFLAG_NONSIMPLE : 0;
+            snprintf(line, sizeof line, "create-%lx-%d", modes[i].mode, kind);
+            result(line, IPropertySetStorage_Create(sets, &mine, NULL, flags, STGM_CREATE | modes[i].mode, &p), modes[i].create);
+            DROP(p);
+            IPropertySetStorage_Delete(sets, &mine);
+            if (IPropertySetStorage_Create(sets, &mine, NULL, flags, STGM_CREATE | RW, &p) == S_OK) DROP(p);
+            snprintf(line, sizeof line, "open-%lx-%d", modes[i].mode, kind);
+            result(line, IPropertySetStorage_Open(sets, &mine, modes[i].mode, &p), modes[i].open);
+            DROP(p);
+            IPropertySetStorage_Delete(sets, &mine);
+        }
+
+    memset(&v, 0, sizeof v);
+    v.vt = VT_I4, v.lVal = 1;
+    result("limits-set", IPropertySetStorage_Create(sets, &mine, NULL, 0, STGM_CREATE | RW, &p), S_OK);
+    for (i = 0; i < 6; i++) {
+        swprintf(n, 16, L"n%d", i);
+        s = name(n);
+        snprintf(line, sizeof line, "first-%lx", firsts[i].first);
+        result(line, IPropertyStorage_WriteMultiple(p, 1, &s, &v, firsts[i].first), firsts[i].want);
+    }
+    check("first-of-none (inferred)", get(p, s, &r) == S_OK && r.vt == VT_I4 && r.lVal == 1);
+    for (i = 254; i < 260; i++) {
+        for (kind = 0; kind < i; kind++) n[kind] = 'n';
+        n[i] = 0, s = name(n);
+        snprintf(line, sizeof line, "name-of-%d", i);
+        result(line, IPropertyStorage_WriteMultiple(p, 1, &s, &v, 200), S_OK);
+    }
+    DROP(p);
+
+    for (i = 0; i < 4; i++) {
+        v.vt = VT_BLOB, v.blob.cbSize = sizes[i].size, v.blob.pBlobData = bytes;
+        IPropertySetStorage_Create(sets, &mine, NULL, 0, STGM_CREATE | RW, &p);
+        snprintf(line, sizeof line, "size-%lx", (unsigned long)sizes[i].size);
+        result(line, put(p, id(2), &v), sizes[i].want);
+        result("  and commit", IPropertyStorage_Commit(p, 0), S_OK);
+        DROP(p);
+    }
+    // The user's own properties make an empty summary, and begin with a dictionary.
+    result("user-alone", IPropertySetStorage_Create(sets, &user_defined, NULL, PROPSETFLAG_ANSI, STGM_CREATE | RW, &p), S_OK);
+    DROP(p);
+    result("both-in-one", IStorage_OpenStream(root, L"\x05" L"DocumentSummaryInformation", NULL, RO, 0, &t), S_OK);
+    STATSTG st = {0};
+    IStream_Stat(t, &st, STATFLAG_NONAME);
+    IStream_Read(t, head, sizeof head, NULL);
+    check("two-sets", st.cbSize.QuadPart == 160 && head[24] == 2 && !memcmp(head + 28, &doc_summary, 16) && !memcmp(head + 48, &user_defined, 16));
+    DROP(t);
+    IPropertySetStorage_Release(sets);
+    check("limits-released", IStorage_Release(root) == 0);
+    free(bytes);
+}
+
+/// All that one storage holds.
+static void one_storage(void) {
+    IStorage *root = NULL;
+    IPropertySetStorage *sets = NULL, *over = NULL;
     result("root", StgCreateDocfile(NULL, RW | STGM_CREATE | STGM_DELETEONRELEASE, 0, &root), S_OK);
     result("sets-interface", IStorage_QueryInterface(root, &IID_IPropertySetStorage, (void **)&sets), S_OK);
     values(sets);
@@ -429,7 +525,7 @@ int main(void) {
     documents(sets, root);
     result("over-storage", StgCreatePropSetStg(root, 0, &over), S_OK);
     {
-        IPropertyStorage *p;
+        IPropertyStorage *p = NULL;
         result("over-open", IPropertySetStorage_Open(over, &mine, RO, &p), S_OK);
         IPropertyStorage_Release(p);
     }
@@ -437,9 +533,16 @@ int main(void) {
     result("over-nothing", StgCreatePropSetStg(NULL, 0, &over), E_INVALIDARG);
     IPropertySetStorage_Release(sets);
     check("root-released", IStorage_Release(root) == 0);
-    alone();
-    refused();
-    serialized();
+}
+
+int main(void) {
+    CoInitialize(NULL);
+    part("names", names);
+    part("one storage", one_storage);
+    part("alone", alone);
+    part("refused", refused);
+    part("limits", limits);
+    part("serialized", serialized);
     CoUninitialize();
     return finish();
 }

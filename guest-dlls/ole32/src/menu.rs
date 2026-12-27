@@ -75,12 +75,12 @@ impl Shared {
 }
 
 /// `HOLEMENU OleCreateMenuDescriptor(HMENU hmenuCombined,
-/// LPOLEMENUGROUPWIDTHS lpMenuWidths)`: a global block; NULL for no menu or
-/// no widths.
+/// LPOLEMENUGROUPWIDTHS lpMenuWidths)`: a global block, without a menu too
+/// (D1333); NULL for no widths.
 #[unsafe(no_mangle)]
 pub extern "system" fn OleCreateMenuDescriptor(menu: SPtr, widths: Ptr) -> u64 {
     let (menu, widths) = (wide_s(menu), wide(widths));
-    if menu == 0 || widths == 0 {
+    if widths == 0 {
         return 0;
     }
     let from = base::array::<u32>(widths, 6);
@@ -125,12 +125,14 @@ fn frames<R>(f: impl FnOnce(&mut Vector<Frame>) -> R) -> Option<R> {
 /// hwndActiveObject, LPOLEINPLACEFRAME lpFrame, LPOLEINPLACEACTIVEOBJECT
 /// lpActiveObj)`: the frame window gets a window procedure that passes the
 /// messages of the object's menus to the object's window; NULL takes it
-/// away. The filter for F1 that both interfaces ask for is not there.
+/// away. The filter for F1 that both interfaces ask for is not there. A
+/// frame that is no window is `OLE_E_INVALIDHWND` (D1333); that an object's
+/// is too is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn OleSetMenuDescriptor(h: SPtr, frame: SPtr, object: SPtr, _f: Ptr, _o: Ptr) -> u32 {
     let (h, window, object) = (wide_s(h), wide_s(frame), wide_s(object));
     if !crate::is_window(window) {
-        return hr::E_INVALIDARG;
+        return hr::OLE_E_INVALIDHWND;
     }
     if h == 0 {
         unhook(window);
@@ -138,7 +140,7 @@ pub extern "system" fn OleSetMenuDescriptor(h: SPtr, frame: SPtr, object: SPtr, 
     }
     let Some(shared) = Shared::read(h) else { return hr::E_INVALIDARG };
     if !crate::is_window(object) {
-        return hr::E_INVALIDARG;
+        return hr::OLE_E_INVALIDHWND;
     }
     let is_there = frames(|v| match v.iter_mut().find(|f| f.window == window) {
         Some(f) => {
@@ -241,6 +243,7 @@ extern "system" fn frame_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
 const WM_KEYDOWN: u32 = 0x100;
 const WM_CHAR: u32 = 0x102;
 const WM_SYSKEYDOWN: u32 = 0x104;
+const WM_SYSCHAR: u32 = 0x106;
 const FVIRTKEY: u8 = 1;
 const FSHIFT: u8 = 4;
 const FCONTROL: u8 = 8;
@@ -249,12 +252,12 @@ const MAX_ENTRIES: u32 = 0x7FFF;
 
 /// The command of the first entry of `table` for the message: a key by its
 /// virtual key and the modifiers held, a character by itself, as user32's
-/// TranslateAccelerator takes them (D409); no entry is for WM_SYSCHAR
-/// (`ta-syschar-a 0` of D409's native run).
+/// TranslateAccelerator takes them (D409), but WM_SYSCHAR too, which that
+/// does not (D1333).
 fn command(table: u64, n: u32, msg: &Msg) -> Option<u16> {
     let virt = match msg.message {
         WM_KEYDOWN | WM_SYSKEYDOWN => true,
-        WM_CHAR => false,
+        WM_CHAR | WM_SYSCHAR => false,
         _ => return None,
     };
     if table == 0 || n == 0 {
@@ -297,8 +300,8 @@ pub extern "system" fn IsAccelerator(table: SPtr, n: i32, msg: Ptr, cmd: Ptr) ->
 
 /// `HRESULT OleTranslateAccelerator(LPOLEINPLACEFRAME lpFrame,
 /// LPOLEINPLACEFRAMEINFO lpFrameInfo, LPMSG lpmsg)`: the container's answer
-/// for one of its accelerators; `E_FAIL`, go on with the message, for
-/// another key.
+/// for one of its accelerators; `S_FALSE`, go on with the message, for
+/// another key (D1333).
 #[unsafe(no_mangle)]
 pub extern "system" fn OleTranslateAccelerator(frame: Ptr, info: Ptr, msg: Ptr) -> u32 {
     let (frame, info, msg) = (wide(frame), wide(info), wide(msg));
@@ -309,6 +312,6 @@ pub extern "system" fn OleTranslateAccelerator(frame: Ptr, info: Ptr, msg: Ptr) 
     let m = GuestPtr::<Msg>::new(msg).read();
     match command(wide(info.accelerators), info.entries, &m) {
         Some(cmd) => code(invoke!(frame, IOleInPlaceFrameVtbl.translate_accelerator(msg, cmd))),
-        None => hr::E_FAIL,
+        None => hr::S_FALSE,
     }
 }

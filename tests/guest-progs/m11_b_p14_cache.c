@@ -4,7 +4,9 @@
 // M11, `m11_b_p14_cache` (P14, D1319): who hears of a change of an object,
 // and the pictures and data kept for it. Self-checking: each value is
 // Microsoft Learn's or the SDK headers', or a rule the decision marks as
-// inferred, checked as minwine's own.
+// inferred, checked as minwine's own. Native run r1 (51923981536, D1333) had
+// this program to its end; where Windows differs from Learn, it is Windows'
+// answer that is here.
 #include "m11_b_p14_source.h"
 
 /// `CreateDataAdviseHolder`.
@@ -34,7 +36,7 @@ static void data_sinks(void) {
                                d[0].formatetc.cfFormat == CF_DIB);
     for (ULONG i = 0; i < got; i++)
         IAdviseSink_Release(d[i].pAdvSink);
-    IEnumSTATDATA_Release(l);
+    DROP(l);
     result("data unadvise", IDataAdviseHolder_Unadvise(h, n), S_OK);
     result("data unadvise again", IDataAdviseHolder_Unadvise(h, n), OLE_E_NOCONNECTION);
     result("data advise no sink", IDataAdviseHolder_Advise(h, &s.data, &f, 0, NULL, &n), E_INVALIDARG);
@@ -61,7 +63,7 @@ static void ole_sinks_test(void) {
     result("ole unadvise", IOleAdviseHolder_Unadvise(h, n), S_OK);
     result("ole unadvise again", IOleAdviseHolder_Unadvise(h, n), OLE_E_NOCONNECTION);
     check("ole holder gone", IOleAdviseHolder_Release(h) == 0 && e.refs == 1);
-    IMoniker_Release(m);
+    DROP(m);
 }
 
 /// Draw `v` over a black bitmap: the colour in its middle, or -1.
@@ -95,7 +97,7 @@ static void cache(void) {
     SIZEL size = {1, 1};
     source_start(&s, DIB | TEXT_BLOCK, 40);
     result("cache", CreateDataCache(NULL, &class_source, &IID_IUnknown, (void **)&u), S_OK);
-    result("cache part for another", CreateDataCache(u, &class_source, &IID_IOleCache, (void **)&c), CLASS_E_NOAGGREGATION);
+    result("cache part for another", CreateDataCache(u, &class_source, &IID_IOleCache, (void **)&c), E_INVALIDARG);
     IUnknown_QueryInterface(u, &IID_IOleCache2, (void **)&c);
     IUnknown_QueryInterface(u, &IID_IOleCacheControl, (void **)&run);
     IUnknown_QueryInterface(u, &IID_IViewObject2, (void **)&v);
@@ -110,7 +112,7 @@ static void cache(void) {
     check("cache class is the caller's", IsEqualCLSID(&clsid, &class_source));
 
     result("cache a view", IOleCache2_Cache(c, &view, ADVF_PRIMEFIRST, &first), S_OK);
-    result("cache a text", IOleCache2_Cache(c, &text, 0, &second), S_OK);
+    result("cache a text", IOleCache2_Cache(c, &text, 0, &second), CACHE_S_FORMATETC_NOTSUPPORTED);
     result("cache the same", IOleCache2_Cache(c, &text, 0, &same), CACHE_S_SAMECACHE);
     check("cache the same number", same == second && first != second && first);
     FORMATETC bad = dib;
@@ -123,13 +125,13 @@ static void cache(void) {
     DWORD aspects = 0;
     result("view sink back", IViewObject2_GetAdvise(v, &aspects, NULL, &back), S_OK);
     check("view sink is ours", back == &e.sink && aspects == DVASPECT_CONTENT);
-    IAdviseSink_Release(back);
+    DROP(back);
     IEnumSTATDATA *l = NULL;
     STATDATA list[3];
     ULONG got = 0;
     IOleCache2_EnumCache(c, &l);
     IEnumSTATDATA_Next(l, 3, list, &got);
-    IEnumSTATDATA_Release(l);
+    DROP(l);
     check("cache list", got == 2 && list[0].dwConnection == first && list[1].formatetc.cfFormat == cf_text);
 
     // What runs fills the caches and tells of changes.
@@ -137,7 +139,9 @@ static void cache(void) {
     result("run", IOleCacheControl_OnRun(run, &s.data), S_OK);
     check("run connects both", s.advised == 2 && colour_in(d) == 40 && e.views == 1);
     recolour(&s, 80);
-    check("change arrives", colour_in(d) == 80 && e.views == 2);
+    // How often the view's sink hears of it is not known: not once more.
+    check("change arrives", colour_in(d) == 80);
+    observe("views told of", (unsigned long)e.views);
     check("cache draws the picture", drawn(v) == 80);
     // 4 and 3 pixels at 3780 a metre, in hundredths of a millimetre.
     result("picture size", IViewObject2_GetExtent(v, DVASPECT_CONTENT, -1, NULL, &size), S_OK);
@@ -154,7 +158,7 @@ static void cache(void) {
     result("cache from an object", IOleCache2_InitCache(c, &s.data), S_OK);
     check("cache from an object has it", colour_in(d) == 100);
     s.offers = DIB;
-    result("some not updated", IOleCache2_UpdateCache(c, &s.data, UPDFCACHE_ALL, NULL), CACHE_S_SOMECACHES_NOTUPDATED);
+    result("some not updated", IOleCache2_UpdateCache(c, &s.data, UPDFCACHE_ALL, NULL), S_OK);
     s.offers = 0;
     result("none updated", IOleCache2_UpdateCache(c, &s.data, UPDFCACHE_ALL, NULL), CACHE_E_NOCACHE_UPDATED);
 
@@ -165,6 +169,9 @@ static void cache(void) {
     m.pUnkForRelease = NULL;
     result("set data", IOleCache2_SetData(c, &dib, &m, TRUE), S_OK);
     check("set data is there", colour_in(d) == 33);
+    // The entry comes before the medium, which is gone here (the probe's [clipboard]).
+    FORMATETC absent = etc(CF_PRIVATEFIRST, TYMED_HGLOBAL);
+    result("no entry, no medium", IOleCache2_SetData(c, &absent, &m, FALSE), OLE_E_BLANK);
     own.head.biWidth = 40000;
     m.tymed = TYMED_HGLOBAL;
     m.hGlobal = block_of(&own, sizeof own);
@@ -176,7 +183,11 @@ static void cache(void) {
     check("the bitmap", m.tymed == TYMED_GDI && GetObjectW(m.hBitmap, sizeof b, &b) == sizeof b && b.bmWidth == 4 && b.bmHeight == 3);
     ReleaseStgMedium(&m);
     FORMATETC none = etc(CF_UNICODETEXT, TYMED_HGLOBAL);
-    result("not in the cache", IDataObject_GetData(d, &none, &m), DV_E_FORMATETC);
+    result("not in the cache", IDataObject_GetData(d, &none, &m), OLE_E_BLANK);
+    result("not said to be in it", IDataObject_QueryGetData(d, &none), S_FALSE);
+    m = (STGMEDIUM){TYMED_HGLOBAL, {.hGlobal = block_of("abc", 4)}, NULL};
+    result("no entry to set", IOleCache2_SetData(c, &none, &m, FALSE), OLE_E_BLANK);
+    ReleaseStgMedium(&m);
 
     // Kept in the storage. A copy elsewhere leaves the object as new as it was.
     check("cache dirty", IPersistStorage_IsDirty(p) == S_OK);
@@ -188,12 +199,12 @@ static void cache(void) {
                          stream_size(other, L"\2OlePres002") == -1);
     result("uncache", IOleCache2_Uncache(c, second), S_OK);
     result("uncache again", IOleCache2_Uncache(c, second), OLE_E_NOCONNECTION);
-    result("text gone", IDataObject_QueryGetData(d, &text), DV_E_FORMATETC);
-    IDataObject_Release(d);
-    IPersistStorage_Release(p);
-    IViewObject2_Release(v);
-    IOleCacheControl_Release(run);
-    IOleCache2_Release(c);
+    result("text gone", IDataObject_QueryGetData(d, &text), S_FALSE);
+    DROP(d);
+    DROP(p);
+    DROP(v);
+    DROP(run);
+    DROP(c);
     check("cache gone", IUnknown_Release(u) == 0 && e.refs == 1);
     check("storage let go", IStorage_Release(st) == 0);
 
@@ -208,16 +219,16 @@ static void cache(void) {
     check("the text", m.tymed == TYMED_HGLOBAL && !strcmp(GlobalLock(m.hGlobal), "the text"));
     GlobalUnlock(m.hGlobal);
     ReleaseStgMedium(&m);
-    IOleCache2_Release(c);
-    IDataObject_Release(d);
-    IPersistStorage_Release(p);
+    DROP(c);
+    DROP(d);
+    DROP(p);
 
     // A damaged picture is refused.
     put_stream(other, L"\2OlePres000", "\xff\xff\xff\xff\x08\0\0\0\x04\0\0\0", 12);
     CreateDataCache(NULL, &class_source, &IID_IPersistStorage, (void **)&p);
     check("damaged picture", FAILED(IPersistStorage_Load(p, other)));
-    IPersistStorage_Release(p);
-    IStorage_Release(other);
+    DROP(p);
+    DROP(other);
     check("source let go", s.refs == 1);
     source_end(&s);
 }
@@ -291,14 +302,24 @@ static void storages(void) {
     check("the old one is let go", refs(own) == 1);
     result("no storage to complete", IPersistStorage_SaveCompleted(p, NULL), E_INVALIDARG);
     result("discard in between (inferred)", IOleCache2_DiscardCache(c, DISCARDCACHE_SAVEIFDIRTY), OLE_E_NOSTORAGE);
-    result("save in between (inferred)", IPersistStorage_Save(p, copy, FALSE), E_UNEXPECTED);
+    result("save in between", IPersistStorage_Save(p, copy, FALSE), S_OK);
     result("saved as", IPersistStorage_SaveCompleted(p, moved), S_OK);
-    check("clean after it", IPersistStorage_IsDirty(p) == S_FALSE);
+    // The last save was not to it.
+    check("dirty after it", IPersistStorage_IsDirty(p) == S_OK);
     result("completed twice", IPersistStorage_SaveCompleted(p, NULL), E_UNEXPECTED);
     result("discard after it", IOleCache2_DiscardCache(c, DISCARDCACHE_NOSAVE), S_OK);
     check("read from the new one", text_is(d, &text, "two"));
-    IDataObject_Release(d);
-    IOleCache2_Release(c);
+
+    // The same without a save in between. No run has shown this.
+    put_text(c, &text, "three");
+    IPersistStorage_Save(p, copy, FALSE);
+    IPersistStorage_HandsOffStorage(p);
+    result("saved as again", IPersistStorage_SaveCompleted(p, copy), S_OK);
+    observe("clean after it", IPersistStorage_IsDirty(p) == S_FALSE);
+    IOleCache2_DiscardCache(c, DISCARDCACHE_NOSAVE);
+    check("read from the last one", text_is(d, &text, "three"));
+    DROP(d);
+    DROP(c);
     check("gone", IPersistStorage_Release(p) == 0);
     check("all storages let go", IStorage_Release(own) == 0 && IStorage_Release(copy) == 0 && IStorage_Release(moved) == 0);
 }
@@ -306,10 +327,10 @@ static void storages(void) {
 int main(void) {
     OleInitialize(NULL);
     source_formats();
-    data_sinks();
-    ole_sinks_test();
-    cache();
-    storages();
+    part("data-sinks", data_sinks);
+    part("ole-sinks", ole_sinks_test);
+    part("cache", cache);
+    part("storages", storages);
     OleUninitialize();
     return finish();
 }

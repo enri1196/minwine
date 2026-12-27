@@ -5,8 +5,11 @@
 //! compound file keeps unused for that ([MS-CFB] 2.6.1 calls it the range
 //! lock sector): one is held while a state is saved, and shared while it is
 //! read whole; the other is shared for as long as an opening with
-//! `STGM_PRIORITY` lasts, and stops a save. Which bytes Windows locks is not
-//! documented, so that these are minwine's own.
+//! `STGM_PRIORITY` lasts, and a save waits for its end. Who may have a file
+//! open at once is what run r1 shows for each pair of modes (D1333): a file
+//! opened for itself alone still lets others read it with `CreateFile`, and
+//! another storage on it is refused by a lock. Which bytes Windows locks is
+//! not documented, so that these are minwine's own.
 
 use com::hr;
 use guest_common::invoke;
@@ -29,12 +32,15 @@ const INVALID_HANDLE: u64 = nt_types::wide_s(nt_types::narrow(u64::MAX));
 
 /// `CreateFile`'s dispositions.
 pub const CREATE_NEW: u32 = 1;
-pub const CREATE_ALWAYS: u32 = 2;
 pub const OPEN_EXISTING: u32 = 3;
 
 /// The byte a save has to itself, and the one `STGM_PRIORITY` holds.
 const SAVING: u64 = RANGE_LOCK;
 const PRIORITY: u64 = RANGE_LOCK + 1;
+/// The byte every opening holds as long as it lasts: shared, or alone when it
+/// denies the others to read. It is past the end of any file, so that nobody
+/// needs to write there.
+const READERS: u64 = 1 << 62;
 
 /// `LockFileEx`'s flags.
 const LOCKFILE_FAIL_IMMEDIATELY: u32 = 1;
@@ -84,9 +90,19 @@ pub struct Disk {
     locked: bool,
 }
 
+/// Who else may have a storage in the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Others {
+    /// This is no opening of a storage: a look at the file.
+    Any,
+    Readers,
+    Nobody,
+}
+
 /// How [`Disk::open`] opens.
 #[derive(Clone, Copy, Debug)]
 pub struct How {
+    pub others: Others,
     pub access: u32,
     pub share: u32,
     pub disposition: u32,
@@ -139,7 +155,17 @@ impl Disk {
         if h == INVALID_HANDLE || h == u64::MAX || h == u64::from(u32::MAX) {
             return Err(last());
         }
-        Ok(Disk { handle: Handle(h), path, shared: how.share != 0, locked: false })
+        let d = Disk { handle: Handle(h), path, shared: how.others == Others::Readers, locked: false };
+        let alone = if how.others == Others::Nobody { LOCKFILE_EXCLUSIVE_LOCK } else { 0 };
+        if how.others != Others::Any
+            && let Err(e) = d.lock_byte(READERS, alone | LOCKFILE_FAIL_IMMEDIATELY)
+        {
+            // Of the openings that are alone, one to read says it as a file
+            // that is open does (run r1).
+            let reads = alone != 0 && how.access & GENERIC_WRITE == 0;
+            return Err(if reads && e == hr::STG_E_LOCKVIOLATION { hr::STG_E_SHAREVIOLATION } else { e });
+        }
+        Ok(d)
     }
 
     fn lock_byte(&self, at: u64, flags: u32) -> Result<(), u32> {
@@ -233,9 +259,15 @@ impl Bytes for Disk {
         if !self.shared {
             return Ok(());
         }
-        self.lock_byte(SAVING, if alone { LOCKFILE_EXCLUSIVE_LOCK } else { 0 })?;
-        if alone && let Err(e) = self.lock_byte(PRIORITY, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY) {
-            self.unlock_byte(SAVING);
+        // A save waits for the end of the priority openings, as Windows' does
+        // (run r1), and lets the others read until then.
+        if alone {
+            self.lock_byte(PRIORITY, LOCKFILE_EXCLUSIVE_LOCK)?;
+        }
+        if let Err(e) = self.lock_byte(SAVING, if alone { LOCKFILE_EXCLUSIVE_LOCK } else { 0 }) {
+            if alone {
+                self.unlock_byte(PRIORITY);
+            }
             return Err(e);
         }
         self.locked = alone;
@@ -427,7 +459,13 @@ pub fn remove(path: &[u16]) {
 pub fn set_file_times(name: &[u16], t: [Option<u64>; 3]) -> Result<(), u32> {
     // Writing attributes only: another opening does not stop it.
     const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
-    let how =
-        How { access: FILE_WRITE_ATTRIBUTES, share: 7, disposition: OPEN_EXISTING, delete: false, unbuffered: false };
+    let how = How {
+        others: Others::Any,
+        access: FILE_WRITE_ATTRIBUTES,
+        share: 7,
+        disposition: OPEN_EXISTING,
+        delete: false,
+        unbuffered: false,
+    };
     Disk::open(name, how)?.set_times(t)
 }

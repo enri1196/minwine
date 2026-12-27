@@ -3,7 +3,11 @@
 //
 // M11, D1319, self-checking: the system's monikers: names, comparison,
 // composition, common prefixes and relative paths, streams, and binding
-// through an object of the program's own.
+// through an object of the program's own. The numbers and bytes of `numbers`
+// and the answers corrected by D1333 are those of native run r1 (51923981536,
+// docs/m11-evidence/base-api-waves/r1), in which Windows ended this program at
+// `CreateFileMoniker(L"a", NULL)`: what it checks after that has not been seen
+// on Windows.
 #include "m11_b_p14.h"
 #include "m11_b_p14_thing.h"
 
@@ -12,8 +16,8 @@ static IBindCtx *ctx;
 /// The moniker's display name is `want`; the moniker is released.
 static void named(const char *what, IMoniker *m, const WCHAR *want) {
     LPOLESTR s = NULL;
-    if (!m) {
-        check(what, want == NULL);
+    if (!m || m == (IMoniker *)-1) {
+        check(what, !m && want == NULL);
         return;
     }
     HRESULT r = IMoniker_GetDisplayName(m, ctx, NULL, &s);
@@ -23,7 +27,7 @@ static void named(const char *what, IMoniker *m, const WCHAR *want) {
     fflush(stdout);
     fails += !ok;
     CoTaskMemFree(s);
-    IMoniker_Release(m);
+    DROP(m);
 }
 
 static IMoniker *file(const WCHAR *p) {
@@ -41,22 +45,30 @@ static IMoniker *anti(void) {
     CreateAntiMoniker(&m);
     return m;
 }
+/// A pointer moniker, which alone holds its object.
+static IMoniker *pointer(void) {
+    IMoniker *m = NULL;
+    Thing *t = new_thing();
+    CreatePointerMoniker((IUnknown *)&t->file, &m);
+    IPersistFile_Release(&t->file);
+    return m;
+}
 /// `a` composed with `b`; both are released.
 static IMoniker *plus(IMoniker *a, IMoniker *b) {
     IMoniker *m = (IMoniker *)-1;
     HRESULT r = IMoniker_ComposeWith(a, b, FALSE, &m);
     if (r != S_OK) m = NULL;
-    IMoniker_Release(a);
-    IMoniker_Release(b);
+    DROP(a);
+    DROP(b);
     return m;
 }
 
 static HRESULT only_simple(IMoniker *a, IMoniker *b) {
     IMoniker *m = NULL;
     HRESULT r = IMoniker_ComposeWith(a, b, TRUE, &m);
-    if (m) IMoniker_Release(m);
-    IMoniker_Release(a);
-    IMoniker_Release(b);
+    if (m) DROP(m);
+    DROP(a);
+    DROP(b);
     return r;
 }
 
@@ -64,15 +76,15 @@ static void prefix(const char *what, IMoniker *a, IMoniker *b, HRESULT want, con
     IMoniker *m = (IMoniker *)-1;
     result(what, IMoniker_CommonPrefixWith(a, b, &m), want);
     named("  prefix", m, name);
-    IMoniker_Release(a);
-    IMoniker_Release(b);
+    DROP(a);
+    DROP(b);
 }
 static void relative(const char *what, IMoniker *a, IMoniker *b, HRESULT want, const WCHAR *name) {
     IMoniker *m = (IMoniker *)-1;
     result(what, IMoniker_RelativePathTo(a, b, &m), want);
     named("  relative", m, name);
-    IMoniker_Release(a);
-    IMoniker_Release(b);
+    DROP(a);
+    DROP(b);
 }
 
 /// `m` is the same after a stream; it is released.
@@ -96,7 +108,7 @@ static void streamed(const char *what, IMoniker *m) {
         IMoniker_Hash(m, &a);
         IMoniker_Hash(n, &b);
         check("  hash", a == b);
-        IMoniker_Release(n);
+        DROP(n);
     }
     // One byte less is no moniker.
     if (end.QuadPart > 16) {
@@ -106,8 +118,8 @@ static void streamed(const char *what, IMoniker *m) {
         n = (IMoniker *)-1;
         check("  cut", FAILED(OleLoadFromStream(s, &IID_IMoniker, (void **)&n)) && !n);
     }
-    IStream_Release(s);
-    IMoniker_Release(m);
+    DROP(s);
+    DROP(m);
 }
 
 static void kind(const char *what, IMoniker *m, DWORD sys, REFCLSID class) {
@@ -126,8 +138,8 @@ static void kind(const char *what, IMoniker *m, DWORD sys, REFCLSID class) {
     IMoniker *r = NULL;
     result("  reduce", IMoniker_Reduce(m, ctx, MKRREDUCE_ALL, NULL, &r), MK_S_REDUCED_TO_SELF);
     check("  self", r == m);
-    if (r) IMoniker_Release(r);
-    IMoniker_Release(m);
+    if (r) DROP(r);
+    DROP(m);
 }
 
 DEFINE_GUID(class_file, 0x303, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0x46);
@@ -157,17 +169,15 @@ static void names(void) {
     result("pointer", CreatePointerMoniker((IUnknown *)&(t = new_thing())->file, &m), S_OK);
     IPersistFile_Release(&t->file);
     result("pointer-name", IMoniker_GetDisplayName(m, ctx, NULL, &s), E_NOTIMPL);
-    IMoniker_Release(m);
+    DROP(m);
     check("pointer-released", things == 0);
     m = (IMoniker *)-1;
-    result("no-path", CreateFileMoniker(NULL, &m), E_INVALIDARG);
+    result("no-path", CreateFileMoniker(NULL, &m), MK_E_SYNTAX);
     check("no-path-null", !m);
-    result("no-out", CreateFileMoniker(L"a", NULL), E_INVALIDARG);
     kind("is-file", file(L"a"), MKSYS_FILEMONIKER, &class_file);
     kind("is-item", item(L"a"), MKSYS_ITEMMONIKER, &class_item);
     kind("is-anti", anti(), MKSYS_ANTIMONIKER, &class_anti);
-    CreatePointerMoniker(NULL, &m);
-    kind("is-pointer", m, MKSYS_POINTERMONIKER, &class_pointer);
+    kind("is-pointer", pointer(), MKSYS_POINTERMONIKER, &class_pointer);
     kind("is-class", class_moniker(), MKSYS_CLASSMONIKER, &class_class);
     kind("is-composite", three(), MKSYS_GENERICCOMPOSITE, &class_composite);
 }
@@ -179,13 +189,13 @@ static void composing(void) {
     result("two-absolute", IMoniker_ComposeWith(a, b, FALSE, &m), MK_E_SYNTAX);
     check("two-absolute-null", !m);
     result("generic-absolute", CreateGenericComposite(a, b, &m), MK_E_SYNTAX);
-    IMoniker_Release(b);
+    DROP(b);
     result("first-only", CreateGenericComposite(a, NULL, &m), S_OK);
     check("first-itself", m == a);
-    IMoniker_Release(m);
+    DROP(m);
     result("neither", CreateGenericComposite(NULL, NULL, &m), S_OK);
     check("nothing", !m);
-    IMoniker_Release(a);
+    DROP(a);
     named("file+anti", plus(file(L"c:\\a"), anti()), NULL);
     named("item+anti", plus(item(L"a"), anti()), NULL);
     named("anti+item", plus(anti(), item(L"a")), L"\\..!a");
@@ -209,19 +219,19 @@ static void composing(void) {
     named("part-0", part[0], L"c:\\files\\ledger.bin");
     named("part-1", part[1], L"!sheet");
     named("part-2", part[2], L"!row");
-    IEnumMoniker_Release(e);
+    DROP(e);
     result("enum-back", IMoniker_Enum(m, FALSE, &e), S_OK);
     result("back-next", IEnumMoniker_Next(e, 1, part, NULL), S_OK);
     named("last-first", part[0], L"!row");
-    IEnumMoniker_Release(e);
+    DROP(e);
     result("inverse", IMoniker_Inverse(m, &a), S_OK);
     named("inverse-name", a, L"\\..\\..\\..");
-    IMoniker_Release(m);
+    DROP(m);
     m = anti();
     a = (IMoniker *)-1;
     result("no-inverse", IMoniker_Inverse(m, &a), MK_E_NOINVERSE);
     check("no-inverse-null", !a);
-    IMoniker_Release(m);
+    DROP(m);
 }
 
 static HRESULT equal(IMoniker *a, IMoniker *b) {
@@ -230,8 +240,8 @@ static HRESULT equal(IMoniker *a, IMoniker *b) {
     IMoniker_Hash(a, &h);
     IMoniker_Hash(b, &i);
     if (r == S_OK && h != i) r = E_FAIL;
-    IMoniker_Release(a);
-    IMoniker_Release(b);
+    DROP(a);
+    DROP(b);
     return r;
 }
 
@@ -243,6 +253,7 @@ static void comparing(void) {
     result("equal-composite", equal(three(), three()), S_OK);
     result("equal-class", equal(class_moniker(), class_moniker()), S_OK);
     result("equal-anti", equal(anti(), anti()), S_OK);
+    result("one-anti-and-two", equal(anti(), plus(anti(), anti())), S_FALSE);
 
     prefix("prefix-files", file(L"c:\\a\\b\\c.txt"), file(L"c:\\a\\d\\e.txt"), S_OK, L"c:\\a");
     prefix("prefix-same", file(L"c:\\a"), file(L"C:\\A"), MK_S_US, L"c:\\a");
@@ -267,7 +278,7 @@ static void comparing(void) {
     IMoniker *a = three(), *b = plus(file(L"c:\\files\\old\\b.bin"), item(L"x")), *r = NULL;
     result("relative-to-other-file", IMoniker_RelativePathTo(a, b, &r), S_OK);
     if (r) named("relative-composed", plus(a, r), L"c:\\files\\old\\b.bin!x");
-    IMoniker_Release(b);
+    DROP(b);
     a = file(L"c:\\a");
     b = file(L"c:\\b");
     result("reserved", MonikerRelativePathTo(a, b, &r, FALSE), E_INVALIDARG);
@@ -275,8 +286,8 @@ static void comparing(void) {
     named("function-relative-name", r, L"..\\b");
     result("function-prefix", MonikerCommonPrefixWith(a, b, &r), S_OK);
     named("function-prefix-name", r, L"c:");
-    IMoniker_Release(a);
-    IMoniker_Release(b);
+    DROP(a);
+    DROP(b);
 }
 
 static void streams(void) {
@@ -288,12 +299,12 @@ static void streams(void) {
     streamed("stream-composite", three());
     IMoniker *m;
     IStream *s;
-    CreatePointerMoniker(NULL, &m);
+    m = pointer();
     CreateStreamOnHGlobal(NULL, TRUE, &s);
     check("pointer-not-saved", FAILED(OleSaveToStream((IPersistStream *)m, s)));
-    IMoniker_Release(m);
+    DROP(m);
     result("save-nothing", OleSaveToStream(NULL, s), OLE_E_BLANK);
-    IStream_Release(s);
+    DROP(s);
     // A null class is nothing.
     CreateStreamOnHGlobal(NULL, TRUE, &s);
     WriteClassStm(s, &zero_guid);
@@ -302,14 +313,14 @@ static void streams(void) {
     m = (IMoniker *)-1;
     result("null-class", OleLoadFromStream(s, &IID_IMoniker, (void **)&m), S_OK);
     check("null-class-null", !m);
-    IStream_Release(s);
+    DROP(s);
     // The class objects, though no registry has them.
     result("create-instance", CoCreateInstance(&class_file, NULL, CLSCTX_INPROC_SERVER, &IID_IMoniker, (void **)&m), S_OK);
     named("empty-file", m, L"");
     IClassFactory *f;
     result("class-object", CoGetClassObject(&class_item, CLSCTX_INPROC_SERVER, NULL, &IID_IClassFactory, (void **)&f), S_OK);
     result("no-aggregation", IClassFactory_CreateInstance(f, (IUnknown *)f, &IID_IUnknown, (void **)&m), CLASS_E_NOAGGREGATION);
-    IClassFactory_Release(f);
+    DROP(f);
 }
 
 static void rot_data(void) {
@@ -320,17 +331,53 @@ static void rot_data(void) {
     result("rot-data", IMoniker_QueryInterface(x, &IID_IROTData, (void **)&d), S_OK);
     result("comparison", IROTData_GetComparisonData(d, a, sizeof a, &n), S_OK);
     result("no-room", IROTData_GetComparisonData(d, a, 4, &m), E_OUTOFMEMORY);
-    IROTData_Release(d);
+    DROP(d);
     IMoniker_QueryInterface(y, &IID_IROTData, (void **)&d);
     IROTData_GetComparisonData(d, b, sizeof b, &m);
     check("same-data", n == m && n > 16 && !memcmp(a, b, n));
-    IROTData_Release(d);
-    IMoniker_Release(x);
-    IMoniker_Release(y);
+    DROP(d);
+    DROP(x);
+    DROP(y);
 }
 
-/// Two items whose delimiter and name make the same text are not the same
-/// moniker, and the table must not take the one for the other.
+/// The moniker's hash and its comparison data's size and bytes from the 16th
+/// on; the moniker is released.
+static void numbered(const char *what, IMoniker *m, DWORD hash, const void *data, ULONG size) {
+    BYTE b[128];
+    ULONG n = 0;
+    DWORD h = 0;
+    IROTData *d = NULL;
+    CLSID c;
+    IMoniker_Hash(m, &h);
+    IMoniker_QueryInterface(m, &IID_IROTData, (void **)&d);
+    IMoniker_GetClassID(m, &c);
+    int ok = d && IROTData_GetComparisonData(d, b, sizeof b, &n) == S_OK && n == 16 + size;
+    printf("%s: %s (hash %08lx, %lu bytes)\n", what, ok ? "ok" : "FAIL", (unsigned long)h, (unsigned long)n);
+    fails += !ok;
+    check("  hash-number", h == hash);
+    check("  bytes", ok && !memcmp(b, &c, 16) && !memcmp(b + 16, data, size));
+    DROP(d);
+    DROP(m);
+}
+
+static void numbers(void) {
+    static const DWORD one = 1;
+    static const CLSID thing = {0x7b1f0c55, 0x14, 0x4a6e, {0x9c, 1, 1, 0x23, 0x45, 0x67, 0x89, 0xab}};
+    BYTE both[64];
+    numbered("number-file", file(L"gone.txt"), 0x186e3, L"GONE.TXT", 18);
+    numbered("number-path", file(L"a\\b\\Gone.txt"), 0x74ea82, L"A\\B\\GONE.TXT", 26);
+    numbered("number-item", item(L"item"), 0x5f5, L"!ITEM", 12);
+    numbered("number-anti", anti(), 0x80000001, &one, 4);
+    numbered("number-class", class_moniker(), 0x7b1f0c55, &thing, 16);
+    memcpy(both, &class_file, 16);
+    memcpy(both + 16, L"GONE.TXT", 18);
+    memcpy(both + 34, &class_item, 16);
+    memcpy(both + 50, L"!ITEM", 12);
+    numbered("number-composite", plus(file(L"gone.txt"), item(L"item")), 0x186e3 ^ 0x5f5, both, 62);
+}
+
+/// Two items whose delimiter and name make the same text: by the bytes seen
+/// in the native run nothing tells them apart.
 static void item_data(void) {
     BYTE a[128] = {0}, b[128] = {0};
     ULONG n = 0, m = 0;
@@ -340,13 +387,13 @@ static void item_data(void) {
     CreateItemMoniker(L"!a", L"b", &y);
     IMoniker_QueryInterface(x, &IID_IROTData, (void **)&d);
     result("item-data", IROTData_GetComparisonData(d, a, sizeof a, &n), S_OK);
-    IROTData_Release(d);
+    DROP(d);
     IMoniker_QueryInterface(y, &IID_IROTData, (void **)&d);
     result("item-data-other", IROTData_GetComparisonData(d, b, sizeof b, &m), S_OK);
-    IROTData_Release(d);
-    check("item-data-differs", n != m || memcmp(a, b, n));
-    IMoniker_Release(x);
-    IMoniker_Release(y);
+    DROP(d);
+    observe("item-data-same", n == m && !memcmp(a, b, n));
+    DROP(x);
+    DROP(y);
 }
 
 /// An anti-moniker of `count` in a stream.
@@ -359,8 +406,8 @@ static HRESULT load_anti(DWORD count) {
     IStream_Write(s, &count, sizeof count, NULL);
     IStream_Seek(s, zero, STREAM_SEEK_SET, NULL);
     HRESULT r = OleLoadFromStream(s, &IID_IMoniker, (void **)&m);
-    if (m) IMoniker_Release(m);
-    IStream_Release(s);
+    if (m) DROP(m);
+    DROP(s);
     return r;
 }
 
@@ -403,11 +450,40 @@ static HRESULT WINAPI n_reduce(IMoniker *p, IBindCtx *b, DWORD how, IMoniker **l
     return *o = p, MK_S_REDUCED_TO_SELF;
 }
 
+static HRESULT WINAPI n_class(IMoniker *p, CLSID *c) { return (void)p, memset(c, 0, sizeof *c), E_NOTIMPL; }
+static HRESULT WINAPI n_dirty(IMoniker *p) { return (void)p, S_FALSE; }
+static HRESULT WINAPI n_stream(IMoniker *p, IStream *s) { return (void)p, (void)s, E_NOTIMPL; }
+static HRESULT WINAPI n_save(IMoniker *p, IStream *s, BOOL c) { return (void)p, (void)s, (void)c, E_NOTIMPL; }
+static HRESULT WINAPI n_size(IMoniker *p, ULARGE_INTEGER *n) { return (void)p, n->QuadPart = 0, E_NOTIMPL; }
+static HRESULT WINAPI n_bind(IMoniker *p, IBindCtx *b, IMoniker *l, REFIID i, void **o) {
+    return (void)p, (void)b, (void)l, (void)i, *o = NULL, E_NOTIMPL;
+}
+static HRESULT WINAPI n_enum(IMoniker *p, BOOL f, IEnumMoniker **e) { return (void)p, (void)f, *e = NULL, S_OK; }
+static HRESULT WINAPI n_equal(IMoniker *p, IMoniker *q) { return p == q ? S_OK : S_FALSE; }
+static HRESULT WINAPI n_hash(IMoniker *p, DWORD *h) { return (void)p, *h = 1, S_OK; }
+static HRESULT WINAPI n_running(IMoniker *p, IBindCtx *b, IMoniker *l, IMoniker *n) {
+    return (void)p, (void)b, (void)l, (void)n, S_FALSE;
+}
+static HRESULT WINAPI n_time(IMoniker *p, IBindCtx *b, IMoniker *l, FILETIME *t) {
+    return (void)p, (void)b, (void)l, memset(t, 0, sizeof *t), MK_E_UNAVAILABLE;
+}
+static HRESULT WINAPI n_inverse(IMoniker *p, IMoniker **o) { return (void)p, *o = NULL, MK_E_NOINVERSE; }
+static HRESULT WINAPI n_prefix(IMoniker *p, IMoniker *q, IMoniker **o) {
+    return (void)p, (void)q, *o = NULL, MK_E_NOPREFIX;
+}
+static HRESULT WINAPI n_parse(IMoniker *p, IBindCtx *b, IMoniker *l, LPOLESTR s, ULONG *e, IMoniker **o) {
+    return (void)p, (void)b, (void)l, (void)s, *e = 0, *o = NULL, MK_E_SYNTAX;
+}
+
 static void reducing(void) {
-    IMonikerVtbl vt;
-    memset(&vt, 0, sizeof vt);
-    vt.QueryInterface = n_query, vt.AddRef = n_add, vt.Release = n_release;
-    vt.Reduce = n_reduce, vt.ComposeWith = n_compose, vt.GetDisplayName = n_name, vt.IsSystemMoniker = n_system;
+    // Nothing is left out: which of them a system asks is its own affair.
+    static IMonikerVtbl vt = {
+        .QueryInterface = n_query, .AddRef = n_add, .Release = n_release, .GetClassID = n_class, .IsDirty = n_dirty,
+        .Load = n_stream, .Save = n_save, .GetSizeMax = n_size, .BindToObject = n_bind, .BindToStorage = n_bind,
+        .Reduce = n_reduce, .ComposeWith = n_compose, .Enum = n_enum, .IsEqual = n_equal, .Hash = n_hash,
+        .IsRunning = n_running, .GetTimeOfLastChange = n_time, .Inverse = n_inverse, .CommonPrefixWith = n_prefix,
+        .RelativePathTo = n_prefix, .GetDisplayName = n_name, .ParseDisplayName = n_parse,
+        .IsSystemMoniker = n_system};
     Noter n = {{&vt}, 1, 0, {{0}}};
     IMoniker *all = NULL, *half = NULL, *r = NULL;
     n_add(&n.m), n_add(&n.m);
@@ -417,8 +493,8 @@ static void reducing(void) {
     result("reduce-twice", IMoniker_Reduce(all, ctx, MKRREDUCE_ALL, NULL, &r), MK_S_REDUCED_TO_SELF);
     check("reduce-left-first", n.asked == 2 && !wcscmp(n.left[0], L"c:\\a"));
     check("reduce-left-again", !wcscmp(n.left[1], L"c:\\a~!x"));
-    if (r) IMoniker_Release(r);
-    IMoniker_Release(all);
+    if (r) DROP(r);
+    DROP(all);
     check("reduce-released", n.refs == 1);
 }
 
@@ -429,7 +505,7 @@ static void binding(void) {
     result("pointer-to-thing", CreatePointerMoniker((IUnknown *)&t->file, &left), S_OK);
     result("bind-pointer", BindMoniker(left, 0, &IID_IOleItemContainer, (void **)&u), S_OK);
     check("bound-thing", (void *)u == (void *)&t->items);
-    IUnknown_Release(u);
+    DROP(u);
     result("bind-option", BindMoniker(left, 1, &IID_IUnknown, (void **)&u), E_INVALIDARG);
     check("bind-option-null", !u);
 
@@ -439,18 +515,18 @@ static void binding(void) {
     result("item-with-left", IMoniker_BindToObject(m, ctx, left, &IID_IPersistFile, (void **)&u), S_OK);
     check("item-object", (void *)u == (void *)&t->file);
     check("item-name", !wcscmp(t->asked, L"self"));
-    IUnknown_Release(u);
+    DROP(u);
     result("item-running", IMoniker_IsRunning(m, ctx, left, NULL), S_OK);
     m = plus(left, m);
     result("bind-composite", BindMoniker(m, 0, &IID_IPersistFile, (void **)&u), S_OK);
-    IUnknown_Release(u);
-    IMoniker_Release(m);
+    DROP(u);
+    DROP(m);
 
     CreatePointerMoniker((IUnknown *)&t->file, &left);
     m = plus(left, item(L"missing"));
     result("missing-item", BindMoniker(m, 0, &IID_IUnknown, (void **)&u), MK_E_NOOBJECT);
     check("missing-null", !u);
-    IMoniker_Release(m);
+    DROP(m);
 
     // The rest of a name is the object's to parse.
     ULONG eaten = 9;
@@ -458,48 +534,53 @@ static void binding(void) {
     result("parse", IMoniker_ParseDisplayName(left, ctx, NULL, (LPOLESTR)L"!abc", &eaten, &m), S_OK);
     check("parse-eaten", eaten == 4);
     named("parse-name", m, L"!abc");
-    IMoniker_Release(left);
+    DROP(left);
     m = anti();
     result("bind-anti", BindMoniker(m, 0, &IID_IUnknown, (void **)&u), E_NOTIMPL);
-    IMoniker_Release(m);
+    DROP(m);
 
     // An OBJREF moniker finds the object while it lives.
     result("objref", CreateObjrefMoniker((IUnknown *)&t->file, &m), S_OK);
     result("bind-objref", BindMoniker(m, 0, &IID_IPersistFile, (void **)&u), S_OK);
     check("objref-object", (void *)u == (void *)&t->file);
-    IUnknown_Release(u);
+    DROP(u);
     result("objref-running", IMoniker_IsRunning(m, ctx, NULL, NULL), S_OK);
     LPOLESTR s = NULL;
     result("objref-name", IMoniker_GetDisplayName(m, ctx, NULL, &s), S_OK);
     check("objref-prefix", s && !_wcsnicmp(s, L"objref:", 7));
     result("objref-get", CoGetObject(s, NULL, &IID_IPersistFile, (void **)&u), S_OK);
     check("objref-got", (void *)u == (void *)&t->file);
-    IUnknown_Release(u);
+    DROP(u);
     CoTaskMemFree(s);
     IMoniker_AddRef(m);
     kind("is-objref", m, MKSYS_OBJREFMONIKER, &class_objref);
     CoDisconnectObject((IUnknown *)&t->file, 0);
     result("objref-gone", BindMoniker(m, 0, &IID_IUnknown, (void **)&u), E_UNEXPECTED);
     result("objref-stopped", IMoniker_IsRunning(m, ctx, NULL, NULL), S_FALSE);
-    IMoniker_Release(m);
+    DROP(m);
     IPersistFile_Release(&t->file);
     check("things-released", things == 0);
+}
+
+static void anti_counts(void) {
+    result("anti-most", load_anti(1048576), S_OK);
+    check("anti-too-many", FAILED(load_anti(1048577)) && FAILED(load_anti(0xffffffff)));
 }
 
 int main(void) {
     CoInitialize(NULL);
     result("bind-ctx", CreateBindCtx(0, &ctx), S_OK);
-    names();
-    composing();
-    comparing();
-    streams();
-    rot_data();
-    item_data();
-    result("anti-most", load_anti(1048576), S_OK);
-    check("anti-too-many", FAILED(load_anti(1048577)) && FAILED(load_anti(0xffffffff)));
-    reducing();
-    binding();
-    IBindCtx_Release(ctx);
+    part("names", names);
+    part("composing", composing);
+    part("comparing", comparing);
+    part("numbers", numbers);
+    part("streams", streams);
+    part("rot-data", rot_data);
+    part("item-data", item_data);
+    part("anti-counts", anti_counts);
+    part("reducing", reducing);
+    part("binding", binding);
+    DROP(ctx);
     CoUninitialize();
     return finish();
 }

@@ -127,10 +127,19 @@ fn elements(t: u16, p: u64, n: u64, stride: u64, depth: u32) -> Result<Vector<Va
     Ok(v)
 }
 
+const VT_DISPATCH: u16 = 9;
+const VT_UNKNOWN: u16 = 13;
+const ERROR_INVALID_DATA: u32 = 13;
+
 /// The value of the variant at `p`. A type no property set holds is
 /// `HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)`.
 pub fn value_of(p: u64, places: &dyn Elements, depth: u32) -> Result<Val, u32> {
     let t = field!(at(p), PropVariant.vt).read();
+    // An object has another error (run r1 for `VT_DISPATCH`; that
+    // `VT_UNKNOWN` answers the same is inferred).
+    if matches!(t, VT_DISPATCH | VT_UNKNOWN) {
+        return Err(hr::from_win32(ERROR_INVALID_DATA));
+    }
     let plan = pv::plan(t).filter(|_| depth <= MAX_DEPTH && t & pv::VT_BYREF == 0).ok_or(UNSUPPORTED)?;
     let count = u64::from(field!(at(p), PropVariant.value).cast::<u32>().read());
     let data = nt_types::wide(field!(at(p), PropVariant.data).read());

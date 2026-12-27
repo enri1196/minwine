@@ -1,7 +1,7 @@
 # M11 (tests/guest-progs/m11_b_p14_embed.c):
 # the default handler, OleCreate* from classes, files and data, static
 # pictures, OleLoad, OleSave and automatic conversion (P14, D1319).
-# Self-checking: it must exit 0 (D49). Rules that the decision marks inferred are
+# Self-checking: it must exit 0 (D49). Rules that the decisions (D1319, D1333) mark inferred are
 # checked as minwine's own answers; that OleCreate refuses an unregistered class
 # is known from Wine only.
 exe = m11_b_p14_embed.exe

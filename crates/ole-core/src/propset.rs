@@ -280,16 +280,16 @@ impl<A: Alloc, T: Text<A>> Codec<'_, A, T> {
             vt::VECTOR if e > vt::NULL => {
                 let n = r.count(least)?;
                 let start = r.at;
-                // Strings in a code page follow each other without padding
-                // (inferred from [MS-OSHARED]'s unaligned strings); some
-                // writers pad them.
-                if e == vt::LPSTR && self.codepage != CP_UNICODE {
-                    if let Ok(v) = self.read_elements(r, e, n, false) {
-                        return Ok(Value::Vector(e, v));
+                // Strings in a code page are padded as Windows writes them
+                // (run r1), but [MS-OSHARED]'s unaligned strings are not.
+                let v = match self.read_elements(r, e, n, true) {
+                    Err(_) if e == vt::LPSTR && self.codepage != CP_UNICODE => {
+                        r.at = start;
+                        self.read_elements(r, e, n, false)
                     }
-                    r.at = start;
-                }
-                Ok(Value::Vector(e, self.read_elements(r, e, n, true)?))
+                    v => v,
+                }?;
+                Ok(Value::Vector(e, v))
             }
             vt::ARRAY if e > vt::NULL => {
                 if r.u32()? != u32::from(e) {
@@ -416,7 +416,7 @@ impl<A: Alloc, T: Text<A>> Codec<'_, A, T> {
             }
             v => return self.put_element(out, v, true),
         };
-        let packed = width(e).is_some() || (e == vt::LPSTR && self.codepage != CP_UNICODE && v.vt() & vt::VECTOR != 0);
+        let packed = width(e).is_some();
         for v in elements {
             if e == vt::VARIANT {
                 self.append_u32(out, usize::from(v.vt()))?;
@@ -480,6 +480,17 @@ impl<A: Alloc> PartialEq for Property<A> {
     }
 }
 
+/// Where the dictionary is among a set's properties. A set has them in the
+/// order they were made, and the dictionary comes with the first name; the
+/// user-defined properties begin with an empty one (run r1, D1333).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dictionary {
+    /// Before the code page, also while there are no names.
+    First,
+    /// Before the property with this place in [`Section::properties`].
+    At(usize),
+}
+
 /// One property set of a stream.
 #[derive(Clone, Debug)]
 pub struct Section<A: Alloc> {
@@ -487,6 +498,7 @@ pub struct Section<A: Alloc> {
     pub properties: Vec<Property<A>, A>,
     /// The dictionary.
     pub names: Vec<(u32, Vec<u16, A>), A>,
+    pub dictionary: Dictionary,
     pub codepage: u16,
     pub locale: Option<u32>,
     /// `PID_BEHAVIOR`: 1 when names differ by case.
@@ -505,7 +517,7 @@ impl<A: Alloc> PartialEq for Section<A> {
 impl<A: Alloc> Section<A> {
     pub fn new(a: &A, fmtid: [u8; 16], codepage: u16, locale: Option<u32>) -> Self {
         let (properties, names) = (Vec::new_in(a.clone()), Vec::new_in(a.clone()));
-        Section { fmtid, properties, names, codepage, locale, behavior: 0 }
+        Section { fmtid, properties, names, dictionary: Dictionary::At(0), codepage, locale, behavior: 0 }
     }
 
     pub fn get(&self, id: u32) -> Option<&Value<A>> {
@@ -534,12 +546,20 @@ impl<A: Alloc> Section<A> {
     /// Remove property `id`, and give the value it had.
     pub fn remove(&mut self, id: u32) -> Option<Value<A>> {
         let i = self.properties.iter().position(|p| p.id == id)?;
+        if let Dictionary::At(n) = &mut self.dictionary
+            && *n > i
+        {
+            *n -= 1;
+        }
         Some(self.properties.remove(i).value)
     }
 
     /// Give property `id` the name `name`; both lose what they had.
     pub fn set_name(&mut self, a: &A, id: u32, name: &[u16]) -> Result<()> {
         let name = copied(a, name)?;
+        if self.names.is_empty() && self.dictionary != Dictionary::First {
+            self.dictionary = Dictionary::At(self.properties.len());
+        }
         if let Some(old) = self.id_of(&name) {
             self.names.retain(|(i, _)| *i != old);
         }
@@ -603,6 +623,12 @@ impl<A: Alloc> Section<A> {
         }
         for &(id, p) in &list {
             if id == PID_DICTIONARY || id == PID_CODEPAGE {
+                if id == PID_DICTIONARY {
+                    s.dictionary = Dictionary::At(s.properties.len());
+                    if list.iter().take_while(|p| p.0 != id).all(|p| p.0 != PID_CODEPAGE) {
+                        s.dictionary = Dictionary::First;
+                    }
+                }
                 continue;
             }
             let (value, n) = codec.read(from(p, left)?)?;
@@ -620,8 +646,9 @@ impl<A: Alloc> Section<A> {
     fn write<T: Text<A>>(&self, a: &A, text: &T, out: &mut Vec<u8, A>) -> Result<()> {
         let c = Codec { a, text, codepage: self.codepage };
         let start = out.len();
+        let names = !self.names.is_empty() || self.dictionary == Dictionary::First;
         let count = 1
-            + usize::from(!self.names.is_empty())
+            + usize::from(names)
             + usize::from(self.locale.is_some())
             + usize::from(self.behavior != 0)
             + self.properties.len();
@@ -637,21 +664,33 @@ impl<A: Alloc> Section<A> {
             table += 8;
             Ok(())
         };
-        if !self.names.is_empty() {
+        if self.behavior != 0 {
+            entry(out, PID_BEHAVIOR)?;
+            c.write(out, &Value::u32(vt::UI4, self.behavior))?;
+        }
+        if self.dictionary == Dictionary::First {
             entry(out, PID_DICTIONARY)?;
             c.write_dictionary(out, &self.names)?;
         }
         entry(out, PID_CODEPAGE)?;
         c.write(out, &Value::u32(vt::I2, u32::from(self.codepage)))?;
-        for (id, v) in [(PID_LOCALE, self.locale), (PID_BEHAVIOR, Some(self.behavior).filter(|&b| b != 0))] {
-            if let Some(v) = v {
-                entry(out, id)?;
-                c.write(out, &Value::u32(vt::UI4, v))?;
-            }
+        if let Some(v) = self.locale {
+            entry(out, PID_LOCALE)?;
+            c.write(out, &Value::u32(vt::UI4, v))?;
         }
-        for p in &self.properties {
-            entry(out, p.id)?;
-            c.write(out, &p.value)?;
+        let place = match self.dictionary {
+            Dictionary::At(n) if names => Some(n.min(self.properties.len())),
+            _ => None,
+        };
+        for i in 0..=self.properties.len() {
+            if place == Some(i) {
+                entry(out, PID_DICTIONARY)?;
+                c.write_dictionary(out, &self.names)?;
+            }
+            if let Some(p) = self.properties.get(i) {
+                entry(out, p.id)?;
+                c.write(out, &p.value)?;
+            }
         }
         let size = u32::try_from(out.len() - start).map_err(|_| hr::STG_E_MEDIUMFULL)?;
         out[start..start + 4].copy_from_slice(&size.to_le_bytes());

@@ -187,11 +187,13 @@ fn handler_of(clsid: &[u8; 16]) -> Result<Com, u32> {
 
 /// [`handler_of`] for a new object: a class nobody registered has none, and
 /// the storage stays as it was. An object that is there already may still be
-/// loaded, by the default handler. Both are known from Wine only.
+/// loaded, by the default handler (native run r1 of D1333).
 fn new_of(clsid: &[u8; 16]) -> Result<Com, u32> {
     match parse::create(clsid, CLSCTX_INPROC, &IID_IUNKNOWN) {
         Err(hr::REGDB_E_CLASSNOTREG | hr::CO_E_DLLNOTFOUND) => {
-            classes::key_of(clsid)?;
+            if !classes::has_server(clsid)? {
+                return Err(hr::REGDB_E_CLASSNOTREG);
+            }
             embed::handler(*clsid, 0)
         }
         r => r,
@@ -821,10 +823,16 @@ pub extern "system" fn OleSetContainedObject(object: Ptr, contained: u32) -> u32
     }
 }
 
-/// `HRESULT OleNoteObjectVisible(LPUNKNOWN pUnknown, BOOL fVisible)`
+/// `HRESULT OleNoteObjectVisible(LPUNKNOWN pUnknown, BOOL fVisible)`. A
+/// handler that does not run is `E_UNEXPECTED` (D1333); that other objects
+/// that say so are too is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn OleNoteObjectVisible(object: Ptr, visible: u32) -> u32 {
-    k::CoLockObjectExternal(wide(object), visible, 1)
+    match runnable(wide(object)) {
+        Err(e) => e,
+        Ok(Some(_)) if OleIsRunning(object) == 0 => hr::E_UNEXPECTED,
+        Ok(_) => k::CoLockObjectExternal(wide(object), visible, 1),
+    }
 }
 
 /// `HRESULT OleDraw(LPUNKNOWN pUnknown, DWORD dwAspect, HDC hdcDraw,
