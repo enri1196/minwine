@@ -174,6 +174,11 @@ impl<O: Owner, const N: usize, H: Key> HandleTable<O, N, H> {
         self.table.remove(h.wide())
     }
 
+    /// As [`Table::remove_least`].
+    pub fn remove_least(&self, key: impl Fn(&O) -> Option<u32>) -> Option<O> {
+        self.table.remove_least(key)
+    }
+
     /// Lock the table, to reach its objects by their handles.
     pub fn lock(&self) -> Locked<'_, O, N, H> {
         Locked { slots: self.table.slots.lock(), handle: PhantomData }

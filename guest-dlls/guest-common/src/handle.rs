@@ -1,6 +1,7 @@
 //! [`Handle`]: a kernel object's handle as a type of its own (D1336), and
-//! [`HModule`], a loaded module's (D1339). [`handle_types!`](crate::handle_types)
-//! declares a DLL's own handles (D1340).
+//! [`HModule`], a loaded module's (D1339), and [`HKey`], a registry key's
+//! (D1421). [`handle_types!`](crate::handle_types) declares a DLL's own handles
+//! (D1340).
 
 use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
 
@@ -68,6 +69,48 @@ impl HModule {
 
 #[cfg(target_arch = "x86")]
 impl crate::ptr::Arg32 for HModule {}
+
+/// An `HKEY`: an open registry key, or one of the predefined ones, which are
+/// numbers and never close. It widens with its sign, as they are defined
+/// (`(ULONG_PTR)(LONG)0x80000001`), and does not own the key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct HKey(SPtr);
+
+impl HKey {
+    pub const NULL: HKey = HKey(0);
+    pub const CLASSES_ROOT: HKey = HKey::predefined(0x8000_0000);
+    pub const CURRENT_USER: HKey = HKey::predefined(0x8000_0001);
+    pub const LOCAL_MACHINE: HKey = HKey::predefined(0x8000_0002);
+    pub const USERS: HKey = HKey::predefined(0x8000_0003);
+
+    const fn predefined(n: u32) -> HKey {
+        HKey(n as i32 as SPtr)
+    }
+
+    /// A key in the `u64` form.
+    pub const fn from_wide(h: u64) -> HKey {
+        HKey(narrow(h))
+    }
+
+    /// The `u64` form.
+    pub const fn wide(self) -> u64 {
+        wide_s(self.0)
+    }
+
+    pub const fn is_null(self) -> bool {
+        self.0 == 0
+    }
+
+    /// The kernel object that an open key is, for a function that takes any
+    /// kind of handle.
+    pub const fn object(self) -> Handle {
+        Handle(self.0)
+    }
+}
+
+#[cfg(target_arch = "x86")]
+impl crate::ptr::Arg32 for HKey {}
 
 /// `handle_types! { /// doc  HName; … }`: a type for each kind of handle a
 /// DLL hands out or passes on that is not a kernel object's: pointer-sized,

@@ -1460,6 +1460,9 @@ unsafe impl<T> Pod for GuestPtr<T> {}
 unsafe impl Pod for crate::handle::Handle {}
 
 // SAFETY: a `#[repr(transparent)]` `SPtr`.
+unsafe impl Pod for crate::handle::HKey {}
+
+// SAFETY: a `#[repr(transparent)]` `SPtr`.
 unsafe impl Pod for crate::hwnd::Hwnd {}
 
 // SAFETY: a `#[repr(transparent)]` `Ptr`.
@@ -2147,6 +2150,11 @@ impl Arg32 for Arg64 {}
 impl Arg32 for () {}
 #[cfg(target_arch = "x86")]
 impl<T> Arg32 for GuestPtr<T> {}
+/// The answer of a function that returns its status.
+#[cfg(target_arch = "x86")]
+impl Arg32 for nt_types::NtStatus {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for crate::win32::Win32 {}
 /// By value, its 20 bytes on the stack.
 #[cfg(target_arch = "x86")]
 impl Arg32 for nt_types::abi::PropertyKey {}
