@@ -15,8 +15,9 @@
 //   csp.*     cryptsp.dll's CryptoAPI forwarders: MD5 of "abc"
 //   clog.*    msvcp140's std::clog is a constructed ostream
 //
-// "check" lines are Learn's rules or D880's choices; "observe" lines print
-// what D880 marks inferred (Windows not observed) without failing.
+// "check" lines are Learn's rules or D880's choices, svc.no-such-database what
+// native run 52106714478 shows (D1417); "observe" lines print what D880 marks
+// inferred (Windows not observed) without failing.
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -180,7 +181,7 @@ static void services(HMODULE adv) {
     check(ma != NULL && close(ma), "svc.open-manager-a");
     SetLastError(0);
     check(!scm_w(NULL, L"minwine-no-such-database", SC_MANAGER_CONNECT) &&
-              GetLastError() == ERROR_DATABASE_DOES_NOT_EXIST,
+              GetLastError() == ERROR_INVALID_NAME,
           "svc.no-such-database");
     SERVICE_TABLE_ENTRYW table[2] = {{L"", service_main}, {NULL, NULL}};
     SetLastError(0);

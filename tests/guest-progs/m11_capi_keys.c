@@ -17,9 +17,11 @@
 //   parameter NTE_BAD_TYPE; a flag on PP_NAME NTE_BAD_FLAGS; a bad
 //   context NTE_BAD_UID.
 // - CryptGetUserKey: NTE_NO_KEY; a bad context NTE_BAD_UID.
-// - CryptDestroyKey, CryptExportKey, CryptDecrypt: NTE_BAD_KEY.
-// - CryptSignHashW: NTE_NO_KEY for both key specs and the size query;
-//   a bad spec NTE_BAD_ALGID, a bad flag NTE_BAD_FLAGS, a bad hash
+// - CryptDestroyKey, CryptExportKey, CryptDecrypt of a handle that is no
+//   key: ERROR_INVALID_PARAMETER (D1417: native run 52106714478 shows it for
+//   a destroyed key's CryptDestroyKey; the others are inferred from it).
+// - CryptSignHashW: NTE_BAD_KEYSET for both key specs (the same run, for a
+//   pair the context lacks) and the size query (inferred); a bad spec NTE_BAD_ALGID, a bad flag NTE_BAD_FLAGS, a bad hash
 //   NTE_BAD_HASH.
 // - CryptSetHashParam: HP_HASHVAL sets the value CryptGetHashParam
 //   returns and finishes the hash (NTE_BAD_HASH_STATE after); a flag
@@ -28,7 +30,7 @@
 // Self-checking (D49): "FAIL <name> got <value> want <value>" for each
 // difference, the failure count as the exit code. Learn's rules, and
 // minwine's where D904 says inferred (the provider list, PP_VERSION, the
-// order of checks); no native run yet, so no goldens.
+// order of checks). No goldens.
 
 #include "k32.h"
 #include <wincrypt.h>
@@ -185,22 +187,22 @@ static void prov_params(void) {
     expect("user key", err_of(CryptGetUserKey(full, AT_SIGNATURE, &key)), NTE_NO_KEY);
     expect("user key exchange", err_of(CryptGetUserKey(aes, AT_KEYEXCHANGE, &key)), NTE_NO_KEY);
     expect("user key bad ctx", err_of(CryptGetUserKey(0x1234, AT_SIGNATURE, &key)), NTE_BAD_UID);
-    expect("destroy key", err_of(CryptDestroyKey(0x1234)), NTE_BAD_KEY);
+    expect("destroy key", err_of(CryptDestroyKey(0x1234)), ERROR_INVALID_PARAMETER);
     BYTE buf[64];
     cb = sizeof buf;
-    expect("export key", err_of(CryptExportKey(0x1234, 0, PUBLICKEYBLOB, 0, buf, &cb)), NTE_BAD_KEY);
+    expect("export key", err_of(CryptExportKey(0x1234, 0, PUBLICKEYBLOB, 0, buf, &cb)), ERROR_INVALID_PARAMETER);
     cb = 16;
-    expect("decrypt", err_of(CryptDecrypt(0x1234, 0, TRUE, 0, buf, &cb)), NTE_BAD_KEY);
+    expect("decrypt", err_of(CryptDecrypt(0x1234, 0, TRUE, 0, buf, &cb)), ERROR_INVALID_PARAMETER);
 
     // Signing needs the context's key pair.
     HCRYPTHASH h;
     expect("hash", CryptCreateHash(aes, CALG_SHA_256, 0, 0, &h), 1);
     expect("hash data", CryptHashData(h, (const BYTE *)"abc", 3, 0), 1);
     cb = sizeof buf;
-    expect("sign", err_of(CryptSignHashW(h, AT_SIGNATURE, NULL, 0, buf, &cb)), NTE_NO_KEY);
-    expect("sign exchange", err_of(CryptSignHashW(h, AT_KEYEXCHANGE, NULL, 0, buf, &cb)), NTE_NO_KEY);
+    expect("sign", err_of(CryptSignHashW(h, AT_SIGNATURE, NULL, 0, buf, &cb)), NTE_BAD_KEYSET);
+    expect("sign exchange", err_of(CryptSignHashW(h, AT_KEYEXCHANGE, NULL, 0, buf, &cb)), NTE_BAD_KEYSET);
     cb = 0;
-    expect("sign size", err_of(CryptSignHashW(h, AT_SIGNATURE, NULL, 0, NULL, &cb)), NTE_NO_KEY);
+    expect("sign size", err_of(CryptSignHashW(h, AT_SIGNATURE, NULL, 0, NULL, &cb)), NTE_BAD_KEYSET);
     expect("sign spec", err_of(CryptSignHashW(h, 7, NULL, 0, buf, &cb)), NTE_BAD_ALGID);
     expect("sign flags", err_of(CryptSignHashW(h, AT_SIGNATURE, NULL, 0x100, buf, &cb)), NTE_BAD_FLAGS);
     expect("sign bad hash", err_of(CryptSignHashW(0x1234, AT_SIGNATURE, NULL, 0, buf, &cb)), NTE_BAD_HASH);
