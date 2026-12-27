@@ -5,7 +5,8 @@
 // of its own, which has twenty seconds (m11_typed.h).
 //
 // What the values do while an object of the program's is added to or released
-// is as native runs D11 (52180115920) and D12 (52181547404) have it.
+// is as native runs D11 (52180115920) and D12 (52181547404) have it, and all of
+// it was asked again in D15 (52184841496).
 #include "m11_typed.h"
 #include <oleauto.h>
 
@@ -195,11 +196,11 @@ static void odd_texts(void) {
     BSTR odd = SysAllocStringByteLen("a\0b", 3), even = SysAllocStringLen(L"a", 1), same = SysAllocStringByteLen("a\0b", 3);
     BSTR byte = SysAllocStringByteLen("a", 1);
     result("odd-greater", VarBstrCmp(odd, even, 0, 0), VARCMP_GT);
-    observe("even-less", VarBstrCmp(even, odd, 0, 0));
-    observe("odd-same", VarBstrCmp(odd, same, 0, 0));
-    observe("one-byte-none", VarBstrCmp(byte, NULL, 0, 0));
-    observe("one-byte-one-unit", VarBstrCmp(byte, even, 0, 0));
-    observe("odd-in-english", VarBstrCmp(odd, even, 0x409, 0));
+    result("even-less", VarBstrCmp(even, odd, 0, 0), VARCMP_LT);
+    result("odd-same", VarBstrCmp(odd, same, 0, 0), VARCMP_EQ);
+    result("one-byte-none", VarBstrCmp(byte, NULL, 0, 0), VARCMP_GT);
+    result("one-byte-one-unit", VarBstrCmp(byte, even, 0, 0), VARCMP_LT);
+    result("odd-in-english", VarBstrCmp(odd, even, 0x409, 0), VARCMP_EQ);
 }
 
 // ------------------------------------------------------------ arrays
@@ -225,8 +226,8 @@ static void destroy_unlocked(void) {
     expect("no-lock-stays", hurt->cLocks == 0);
     result("destroy-then", SafeArrayDestroy(hurt), S_OK);
 }
-/// The description of the program's records may go while one is put: the array
-/// holds it.
+/// The description of the records is held while one of them is put or got: the
+/// array may lose it meanwhile.
 static void record_elements(void) {
     Rec r = {5, 5};
     SAFEARRAY *a = of_type(VT_RECORD, 2);
@@ -254,10 +255,6 @@ static void lock_limit(void) {
     result("unlock-none", SafeArrayUnlock(a), E_UNEXPECTED);
 }
 static SAFEARRAY *no_data;
-static void copies_no_data(void) {
-    SAFEARRAY *c = NULL;
-    observe("copy-without-data", (unsigned long)SafeArrayCopy(no_data, &c));
-}
 static void without_data(void) {
     LONG n = 77;
     void *p = nowhere;
@@ -268,7 +265,7 @@ static void without_data(void) {
     result("get", SafeArrayGetElement(no_data, &at_zero, &n), E_INVALIDARG);
     expect("get-not-written", n == 77);
     n = 5;
-    observe("put", (unsigned long)SafeArrayPutElement(no_data, &at_zero, &n));
+    result("put", SafeArrayPutElement(no_data, &at_zero, &n), E_INVALIDARG);
     result("access", SafeArrayAccessData(no_data, &p), S_OK);
     expect("access-null", !p && no_data->cLocks == 1);
 }
@@ -341,21 +338,29 @@ static void leaks(const char *what, void (*f)(void)) {
     for (int i = 0; i < 5; i++) caught(what, f);
     ours("nothing-lost", heap_used() < before + 200000);
 }
-/// A text that has no place to go is not lost, and what was there stays good.
-static void bad_places(void) {
+static void old_text_read_only(void) {
     DWORD old = 0;
     read_only = VirtualAlloc(NULL, 4096, MEM_COMMIT, PAGE_READWRITE);
-    *read_only = SysAllocString(L"old"), long_one = long_text(), text_value = var(VT_BSTR, long_one);
+    *read_only = SysAllocString(L"old");
     VirtualProtect(read_only, 4096, PAGE_READONLY, &old);
+}
+/// A text that has no place to go is not lost.
+static void bad_places(void) {
+    old_text_read_only(), long_one = long_text(), text_value = var(VT_BSTR, long_one);
     leaks("joined to nowhere", joins_nowhere);
     leaks("joined to a page that is read only", joins_read_only);
     leaks("changed to nowhere", changes_nowhere);
+}
+/// The old text is good when the new one has no place to go. On Windows the
+/// process ends at the look at it (native run D15).
+static void old_text(void) {
+    old_text_read_only();
     void (*f[])(void) = {reallocs, reallocs_len};
     for (int i = 0; i < 2; i++) {
         caught("another text in a page that is read only", f[i]);
         // Freed, it would be somebody else's by now.
         BSTR next = SysAllocString(L"NEW");
-        ours("old-text-good", next != *read_only && !wcscmp(*read_only, L"old"));
+        expect("old-text-good", next != *read_only && !wcscmp(*read_only, L"old"));
     }
 }
 
@@ -371,10 +376,10 @@ static const Part parts[] = {
     {"record-elements", record_elements, 0},
     {"lock-limit", lock_limit, 0},
     {"without-data", without_data, 0},
-    {"copy-without-data", copies_no_data, 1},
     {"lock-race", lock_race, 0},
     {"number-whole", number_whole, 0},
     {"bad-places", bad_places, 0},
+    {"old-text", old_text, 1},
 };
 int main(int argc, char **argv) {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);

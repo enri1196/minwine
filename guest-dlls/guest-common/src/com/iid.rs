@@ -25,6 +25,7 @@ pub const IID_IROOTSTORAGE: Guid = ole(0x012);
 pub const IID_IMESSAGEFILTER: Guid = ole(0x016);
 pub const IID_IEXTERNALCONNECTION: Guid = ole(0x019);
 pub const IID_ICANCELMETHODCALLS: Guid = ole(0x029);
+pub const IID_IRECORDINFO: Guid = ole(0x02F);
 pub const IID_IENUMUNKNOWN: Guid = ole(0x100);
 pub const IID_IENUMSTRING: Guid = ole(0x101);
 pub const IID_IENUMMONIKER: Guid = ole(0x102);
@@ -67,6 +68,16 @@ pub const IID_ICLASSACTIVATOR: Guid = ole(0x140);
 pub const IID_IFOREGROUNDTRANSFER: Guid = ole(0x145);
 pub const IID_ICOMTHREADINGINFO: Guid = ole(0x1CE);
 pub const IID_ICONTEXTCALLBACK: Guid = ole(0x1DA);
+pub const IID_IDISPATCH: Guid = ole(0x2_0400);
+pub const IID_ITYPEINFO: Guid = ole(0x2_0401);
+pub const IID_ITYPELIB: Guid = ole(0x2_0402);
+pub const IID_ITYPECOMP: Guid = ole(0x2_0403);
+pub const IID_ICREATETYPEINFO: Guid = ole(0x2_0405);
+pub const IID_ICREATETYPELIB: Guid = ole(0x2_0406);
+pub const IID_ICREATETYPEINFO2: Guid = ole(0x2_040E);
+pub const IID_ICREATETYPELIB2: Guid = ole(0x2_040F);
+pub const IID_ITYPELIB2: Guid = ole(0x2_0411);
+pub const IID_ITYPEINFO2: Guid = ole(0x2_0412);
 /// `{0c733a30-2a1c-11ce-ade5-00aa0044773d}`
 pub const IID_ISEQUENTIALSTREAM: Guid = Fields {
     data1: 0x0c73_3a30,
