@@ -2706,3 +2706,10 @@ _minwine_call_this32:
         }
     }
 }
+
+/// NULL.
+impl<T> Default for GuestPtr<T> {
+    fn default() -> GuestPtr<T> {
+        GuestPtr::null()
+    }
+}
