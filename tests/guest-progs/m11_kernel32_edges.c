@@ -19,6 +19,9 @@
 //   check W-text      a narrow text that changes while it is read is one of the two
 //   check Z-short     a compressed file that ends too early: what there is of it is
 //                     given before the error
+//   check B-damaged   BackupWrite of a security descriptor that points past its end is
+//                     refused
+//   check A-utf8      names of atoms and files in a process whose code page is UTF-8
 //   check S-ids       a string's id has 16 bits, and one that is not there empties the
 //                     buffer
 // Asked of Windows too, and not part of `asked`: a case of its own (its name is the
@@ -948,6 +951,106 @@ static void b_stale(void) {
     CloseHandle(h);
 }
 
+// A file's security descriptor written back, damaged in some way.
+static void b_damaged(void) {
+    static BYTE all[65536], one[65536];
+    spill(L"f", "the data of the file", 20);
+    HANDLE h = CreateFileW(L"f", GENERIC_READ, 7, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    void *ctx = NULL;
+    DWORD n = 0, size;
+    BackupRead(h, all, 20, &n, FALSE, TRUE, &ctx);
+    size = ((WIN32_STREAM_ID *)all)->Size.LowPart;
+    BackupRead(h, all + 20, size, &n, FALSE, TRUE, &ctx);
+    BackupRead(h, NULL, 0, &n, TRUE, FALSE, &ctx);
+    CloseHandle(h);
+    static const char *const WAYS[] = {"as it is", "the owner far away",  "the owner at the end", "a long ACL",
+                                       "a revision", "ten bytes of it", "many entries", "not relative"};
+    for (int i = 0; i < 8; i++) {
+        memcpy(one, all, sizeof one);
+        SECURITY_DESCRIPTOR_RELATIVE *d = (void *)(one + 20);
+        ACL *acl = (ACL *)(one + 20 + d->Dacl);
+        DWORD m = size;
+        switch (i) {
+        case 1: d->Owner = 0x7FFFFF00; break;
+        case 2: d->Owner = size; break;
+        case 3: acl->AclSize = 0xFFF0; break;
+        case 4: d->Revision = 9; break;
+        case 5: m = 10; break;
+        case 6: acl->AceCount = 5000; break;
+        case 7: d->Control &= ~SE_SELF_RELATIVE; break;
+        }
+        ((WIN32_STREAM_ID *)one)->Size.QuadPart = m;
+        h = CreateFileW(L"f", GENERIC_READ | GENERIC_WRITE | WRITE_DAC | WRITE_OWNER, 7, NULL, OPEN_EXISTING,
+                        FILE_FLAG_BACKUP_SEMANTICS, NULL);
+        ctx = NULL;
+        SetLastError(777);
+        BOOL r = BackupWrite(h, one, 20 + m, &n, FALSE, TRUE, &ctx);
+        DWORD e = GetLastError();
+        printf("observe B-damaged, %s: %d, error %lu, %s\n", WAYS[i], r, r ? 0 : e, n == 20 + m ? "all written" : n ? "in part" : "nothing");
+        check(i == 0 || !r, "B-damaged");
+        BackupWrite(h, NULL, 0, &n, TRUE, FALSE, &ctx);
+        CloseHandle(h);
+    }
+}
+
+// ------------------------------------------------------------ UTF-8
+
+// In a copy of this program whose manifest says that its code page is UTF-8.
+static void utf8_child(void) {
+    WCHAR name[256], back[256];
+    char bytes[3 * 256], got[1000];
+    wmemset(name, 0x20AC, 255)[255] = 0;
+    for (int i = 0; i < 765; i++)
+        bytes[i] = "\xE2\x82\xAC"[i % 3];
+    bytes[765] = 0;
+    check(GetACP() == CP_UTF8, "A-utf8, the code page");
+    ATOM a = GlobalAddAtomW(name), b = GlobalFindAtomA(bytes);
+    check(a && a == b, "A-utf8, the same name in bytes");
+    UINT n = GlobalGetAtomNameA(a, got, sizeof got);
+    check(n == 765 && !strcmp(got, bytes), "A-utf8, GlobalGetAtomNameA");
+    a = AddAtomA(bytes);
+    check(a && GetAtomNameW(a, back, 256) == 255 && !wcscmp(back, name), "A-utf8, AddAtomA");
+    n = GetAtomNameA(a, got, sizeof got);
+    check(n == 765 && !strcmp(got, bytes), "A-utf8, GetAtomNameA");
+    memset(got, 7, sizeof got);
+    n = GlobalGetAtomNameA(GlobalFindAtomW(name), got, 9);
+    printf("observe A-utf8: with room for 9 GlobalGetAtomNameA gives %u, and %02X %02X %02X %02X at 5 to 8\n", n,
+           (BYTE)got[5], (BYTE)got[6], (BYTE)got[7], (BYTE)got[8]);
+    typedef INT(WINAPI * Open)(LPWSTR, OFSTRUCT *, WORD);
+    PROC(Open, LZOpenFileW);
+    PROC(Read, LZRead);
+    PROC(Close, LZClose);
+    OFSTRUCT of;
+    CloseHandle(compressed(L"\x20AC.tx_", 'u'));
+    INT h = p_LZOpenFileW(L"\x20AC.tx_", &of, OF_READ);
+    got[0] = 0;
+    check(h >= 0 && p_LZRead(h, got, 5) == 5 && got[0] == 'u', "A-utf8, LZOpenFileW");
+    p_LZClose(h);
+}
+static void a_utf8(void) {
+    static const char manifest[] =
+        "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\r\n"
+        "<assembly xmlns='urn:schemas-microsoft-com:asm.v1' manifestVersion='1.0'>"
+        "<application xmlns='urn:schemas-microsoft-com:asm.v3'><windowsSettings>"
+        "<activeCodePage xmlns='http://schemas.microsoft.com/SMI/2019/WindowsSettings'>UTF-8</activeCodePage>"
+        "</windowsSettings></application></assembly>";
+    char self[MAX_PATH], line[] = "utf8.exe utf8-child";
+    GetModuleFileNameA(NULL, self, MAX_PATH);
+    CopyFileA(self, "utf8.exe", FALSE);
+    spill(L"utf8.exe.manifest", manifest, sizeof manifest - 1);
+    STARTUPINFOA si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    DWORD code = 1;
+    if (CreateProcessA("utf8.exe", line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        WaitForSingleObject(pi.hProcess, 20000);
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hThread), CloseHandle(pi.hProcess);
+    }
+    if (code > 100)
+        printf("  the UTF-8 process ends with 0x%lX\n", code);
+    check(!code, "A-utf8");
+}
+
 // ------------------------------------------------------------ what a bad pointer leaves
 
 static void g_files(void) {
@@ -1177,7 +1280,8 @@ static const struct {
     {"Z-close", z_close, 1},     {"V-wild", v_wild, 1},       {"V-twice", v_twice, 1},
     {"B-fault", b_fault, 1},     {"B-stale", b_stale, 1},     {"G-files", g_files, 1},
     {"H-views", h_views, 1},     {"L-texts", l_texts, 1},     {"P-child", p_child, 2},
-    {"Z-short", z_short, 0},     {"S-ids", s_ids, 0},
+    {"Z-short", z_short, 0},     {"S-ids", s_ids, 0},         {"B-damaged", b_damaged, 0},
+    {"A-utf8", a_utf8, 0},       {"utf8-child", utf8_child, 2},
 };
 
 // The check `name` in a process of its own: whether it fails.
