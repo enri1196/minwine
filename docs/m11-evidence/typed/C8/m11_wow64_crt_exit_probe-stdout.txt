@@ -1,0 +1,185 @@
+ucrtbase.dll exit-in-function
+  b
+  exits again
+  a
+  code 7
+ucrtbase.dll _exit-in-function
+  b
+  _exit
+  code 8
+ucrtbase.dll _cexit-in-function
+  b
+  _cexit in
+  a
+  _cexit out
+  code 3221225477
+ucrtbase.dll atexit-in-function
+  b
+  registers
+  c
+  a
+  code 5
+ucrtbase.dll exit-in-second-thread
+  b
+  slow in
+  second thread exits
+  slow out
+  a
+  code 9
+ucrtbase.dll _exit-in-second-thread
+  b
+  slow in
+  second thread _exits
+  slow out
+  a
+  code 5
+ucrtbase.dll atexit-in-second-thread
+  b
+  slow in
+  slow out
+  a
+  registered
+  code 5
+ucrtbase.dll _cexit-then-exit
+  a
+  cleaned once
+  b
+  cleaned twice
+  c
+  code 3
+ucrtbase.dll _c_exit-then-exit
+  _c_exit returned
+  a
+  code 3
+ucrtbase.dll setlocale "en-US.UTF-8" -> en-US.UTF-8 | LC_ALL en-US.UTF-8 | LC_CTYPE en-US.UTF-8 | code page 65001
+ucrtbase.dll setlocale "en-US.utf8" -> en-US.utf8 | LC_ALL en-US.utf8 | LC_CTYPE en-US.utf8 | code page 65001
+ucrtbase.dll setlocale "en-US" -> en-US | LC_ALL en-US | LC_CTYPE en-US | code page 1252
+ucrtbase.dll setlocale "en-us" -> en-us | LC_ALL en-us | LC_CTYPE en-us | code page 1252
+ucrtbase.dll setlocale "en-US.1252" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+ucrtbase.dll setlocale "en_US.UTF-8" -> en_US.UTF-8 | LC_ALL en_US.UTF-8 | LC_CTYPE en_US.UTF-8 | code page 65001
+ucrtbase.dll setlocale "en_US" -> en_US | LC_ALL en_US | LC_CTYPE en_US | code page 1252
+ucrtbase.dll setlocale "English" -> English_United States.1252 | LC_ALL English_United States.1252 | LC_CTYPE English_United States.1252 | code page 1252
+ucrtbase.dll setlocale "English.utf8" -> English_United States.utf8 | LC_ALL English_United States.utf8 | LC_CTYPE English_United States.utf8 | code page 65001
+ucrtbase.dll setlocale "English_United States.utf8" -> English_United States.utf8 | LC_ALL English_United States.utf8 | LC_CTYPE English_United States.utf8 | code page 65001
+ucrtbase.dll setlocale "English_United States.UTF-8" -> English_United States.utf8 | LC_ALL English_United States.utf8 | LC_CTYPE English_United States.utf8 | code page 65001
+ucrtbase.dll setlocale ".UTF-8" -> English_United States.utf8 | LC_ALL English_United States.utf8 | LC_CTYPE English_United States.utf8 | code page 65001
+ucrtbase.dll setlocale ".UTF8" -> English_United States.utf8 | LC_ALL English_United States.utf8 | LC_CTYPE English_United States.utf8 | code page 65001
+ucrtbase.dll setlocale ".utf8" -> English_United States.utf8 | LC_ALL English_United States.utf8 | LC_CTYPE English_United States.utf8 | code page 65001
+ucrtbase.dll setlocale ".65001" -> English_United States.utf8 | LC_ALL English_United States.utf8 | LC_CTYPE English_United States.utf8 | code page 65001
+ucrtbase.dll setlocale ".1252" -> English_United States.1252 | LC_ALL English_United States.1252 | LC_CTYPE English_United States.1252 | code page 1252
+ucrtbase.dll setlocale "en-GB" -> en-GB | LC_ALL en-GB | LC_CTYPE en-GB | code page 1252
+ucrtbase.dll setlocale "en" -> en | LC_ALL en | LC_CTYPE en | code page 1252
+ucrtbase.dll setlocale "de-DE" -> de-DE | LC_ALL de-DE | LC_CTYPE de-DE | code page 1252
+ucrtbase.dll setlocale "C.UTF-8" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+ucrtbase.dll setlocale "POSIX" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+ucrtbase.dll setlocale "" -> English_United States.1252 | LC_ALL English_United States.1252 | LC_CTYPE English_United States.1252 | code page 1252
+ucrtbase.dll C _wcsupr 0041 005A 00E9 00C9 00FF 0178 0131 0130 017F 00B5 03BC 039C
+ucrtbase.dll C _wcsupr_s 0041 005A 00E9 00C9 00FF 0178 0131 0130 017F 00B5 03BC 039C
+ucrtbase.dll C _wcsupr_l 0041 005A 00E9 00C9 00FF 0178 0131 0130 017F 00B5 03BC 039C
+ucrtbase.dll C towupper 0041 005A 00E9 00C9 00FF 0178 0131 0130 017F 00B5 03BC 039C
+ucrtbase.dll C _wcslwr 0061 007A 00E9 00C9 00FF 0178 0131 0130 017F 00B5 03BC 039C
+ucrtbase.dll C _wcslwr_s 0061 007A 00E9 00C9 00FF 0178 0131 0130 017F 00B5 03BC 039C
+ucrtbase.dll C _wcslwr_l 0061 007A 00E9 00C9 00FF 0178 0131 0130 017F 00B5 03BC 039C
+ucrtbase.dll C towlower 0061 007A 00E9 00C9 00FF 0178 0131 0130 017F 00B5 03BC 039C
+ucrtbase.dll English_United States.1252 _wcsupr 0041 005A 00C9 00C9 0178 0178 0131 0130 017F 00B5 039C 039C
+ucrtbase.dll English_United States.1252 _wcsupr_s 0041 005A 00C9 00C9 0178 0178 0131 0130 017F 00B5 039C 039C
+ucrtbase.dll English_United States.1252 _wcsupr_l 0041 005A 00C9 00C9 0178 0178 0131 0130 017F 00B5 039C 039C
+ucrtbase.dll English_United States.1252 towupper 0041 005A 00C9 00C9 009F 0178 0131 0130 017F 00B5 039C 039C
+ucrtbase.dll English_United States.1252 _wcslwr 0061 007A 00E9 00E9 00FF 00FF 0131 0130 017F 00B5 03BC 03BC
+ucrtbase.dll English_United States.1252 _wcslwr_s 0061 007A 00E9 00E9 00FF 00FF 0131 0130 017F 00B5 03BC 03BC
+ucrtbase.dll English_United States.1252 _wcslwr_l 0061 007A 00E9 00E9 00FF 00FF 0131 0130 017F 00B5 03BC 03BC
+ucrtbase.dll English_United States.1252 towlower 0061 007A 00E9 00E9 00FF 00FF 0131 0130 017F 00B5 03BC 03BC
+ucrtbase.dll NUL is a device: _open 64 fopen 64 freopen 64
+msvcrt.dll exit-in-function
+  b
+  exits again
+  a
+  code 7
+msvcrt.dll _exit-in-function
+  b
+  _exit
+  code 8
+msvcrt.dll _cexit-in-function
+  b
+  _cexit in
+  a
+  _cexit out
+  code 5
+msvcrt.dll atexit-in-function
+  b
+  registers
+  c
+  a
+  code 5
+msvcrt.dll exit-in-second-thread
+  b
+  slow in
+  second thread exits
+  slow out
+  a
+  code 5
+msvcrt.dll _exit-in-second-thread
+  b
+  slow in
+  second thread _exits
+  slow out
+  a
+  code 5
+msvcrt.dll atexit-in-second-thread
+  b
+  slow in
+  slow out
+  a
+  not registered
+  code 5
+msvcrt.dll _cexit-then-exit
+  a
+  cleaned once
+  b
+  cleaned twice
+  c
+  code 3
+msvcrt.dll _c_exit-then-exit
+  _c_exit returned
+  a
+  code 3
+msvcrt.dll setlocale "en-US.UTF-8" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale "en-US.utf8" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale "en-US" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale "en-us" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale "en-US.1252" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale "en_US.UTF-8" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale "en_US" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale "English" -> English_United States.1252 | LC_ALL English_United States.1252 | LC_CTYPE English_United States.1252 | code page 1252
+msvcrt.dll setlocale "English.utf8" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale "English_United States.utf8" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale "English_United States.UTF-8" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale ".UTF-8" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale ".UTF8" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale ".utf8" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale ".65001" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale ".1252" -> English_United States.1252 | LC_ALL English_United States.1252 | LC_CTYPE English_United States.1252 | code page 1252
+msvcrt.dll setlocale "en-GB" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale "en" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale "de-DE" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale "C.UTF-8" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale "POSIX" -> NULL | LC_ALL C | LC_CTYPE C | code page 0
+msvcrt.dll setlocale "" -> English_United States.1252 | LC_ALL English_United States.1252 | LC_CTYPE English_United States.1252 | code page 1252
+msvcrt.dll C _wcsupr 0041 005A 00E9 00C9 00FF 0178 0131 0130 017F 00B5 03BC 039C
+msvcrt.dll C _wcsupr_s 0041 005A 00E9 00C9 00FF 0178 0131 0130 017F 00B5 03BC 039C
+msvcrt.dll C _wcsupr_l 0041 005A 00E9 00C9 00FF 0178 0131 0130 017F 00B5 03BC 039C
+msvcrt.dll C towupper 0041 005A 00E9 00C9 00FF 0178 0131 0130 017F 00B5 03BC 039C
+msvcrt.dll C _wcslwr 0061 007A 00E9 00C9 00FF 0178 0131 0130 017F 00B5 03BC 039C
+msvcrt.dll C _wcslwr_s 0061 007A 00E9 00C9 00FF 0178 0131 0130 017F 00B5 03BC 039C
+msvcrt.dll C _wcslwr_l 0061 007A 00E9 00C9 00FF 0178 0131 0130 017F 00B5 03BC 039C
+msvcrt.dll C towlower 0061 007A 00E9 00C9 00FF 0178 0131 0130 017F 00B5 03BC 039C
+msvcrt.dll English_United States.1252 _wcsupr 0041 005A 00C9 00C9 0178 0178 0131 0130 017F 00B5 039C 039C
+msvcrt.dll English_United States.1252 _wcsupr_s 0041 005A 00C9 00C9 0178 0178 0131 0130 017F 00B5 039C 039C
+msvcrt.dll English_United States.1252 _wcsupr_l 0041 005A 00C9 00C9 0178 0178 0131 0130 017F 00B5 039C 039C
+msvcrt.dll English_United States.1252 towupper 0041 005A 00C9 00C9 009F 0178 0131 0130 017F 00B5 039C 039C
+msvcrt.dll English_United States.1252 _wcslwr 0061 007A 00E9 00E9 00FF 00FF 0131 0130 017F 00B5 03BC 03BC
+msvcrt.dll English_United States.1252 _wcslwr_s 0061 007A 00E9 00E9 00FF 00FF 0131 0130 017F 00B5 03BC 03BC
+msvcrt.dll English_United States.1252 _wcslwr_l 0061 007A 00E9 00E9 00FF 00FF 0131 0130 017F 00B5 03BC 03BC
+msvcrt.dll English_United States.1252 towlower 0061 007A 00E9 00E9 00FF 00FF 0131 0130 017F 00B5 03BC 03BC
+msvcrt.dll NUL is a device: _open 64 fopen 64 freopen 64
+done

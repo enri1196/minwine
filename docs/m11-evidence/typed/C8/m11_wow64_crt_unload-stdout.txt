@@ -1,0 +1,19 @@
+msvcrt.dll not loaded yet yes
+msvcrt.dll loaded yes
+msvcrt.dll main thread asked yes
+msvcrt.dll freed yes
+msvcrt.dll a thread that used it ended after that yes
+msvcrt.dll loaded and freed 64 times yes
+msvcrt.dll no fiber-local slot is lost yes
+msvcrt.dll loaded once more yes
+msvcrt.dll and it works in a new thread yes
+ucrtbase.dll not loaded yet yes
+ucrtbase.dll loaded yes
+ucrtbase.dll main thread asked yes
+ucrtbase.dll freed yes
+ucrtbase.dll a thread that used it ended after that yes
+ucrtbase.dll loaded and freed 64 times yes
+ucrtbase.dll no fiber-local slot is lost yes
+ucrtbase.dll loaded once more yes
+ucrtbase.dll and it works in a new thread yes
+done

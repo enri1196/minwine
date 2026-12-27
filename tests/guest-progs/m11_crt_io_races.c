@@ -126,14 +126,15 @@ static DWORD __stdcall writes_b(void *arg) {
     return 0;
 }
 
-/// The file is whole texts one after the other: each run of one letter is a
-/// multiple of a text.
+/// The file is `count` whole texts, one after the other, each line ended by a
+/// carriage return and a line feed. It is read as it is: a text of the
+/// descriptor's own mode comes in shorter pieces.
 static int whole_texts(int count) {
-    static char data[TEXT];
-    int f = open_(path, O_RDONLY | O_TEXT), ok = f >= 0, seen = 0;
-    while (read_(f, data, TEXT) == TEXT) {
-        for (int i = 0; i < TEXT; i++)
-            ok &= data[i] == (i % 50 == 49 ? '\n' : data[0]);
+    static char data[TEXT + TEXT / 50];
+    int f = open_(path, O_RDONLY | O_BINARY), ok = f >= 0, seen = 0;
+    while (read_(f, data, sizeof data) == sizeof data) {
+        for (unsigned i = 0; i < sizeof data; i++)
+            ok &= data[i] == (i % 51 == 49 ? '\r' : i % 51 == 50 ? '\n' : data[0]);
         seen++;
     }
     close_(f);
