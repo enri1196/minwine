@@ -444,7 +444,8 @@ static void dropped(int r UNUSED) {
     wrong += one.count != 1;
     one.count = 1;
 }
-/// The data is unmarshalled while the object is disconnected.
+/// The data is unmarshalled while the object is disconnected. Windows crashed in
+/// one of ten runs (D10, 52178669410).
 static void disconnect_meanwhile(void) {
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     data[0] = memory();
@@ -835,7 +836,7 @@ static const Part parts[] = {
     {"other-apartment", other_apartment, 0},
     {"taken-once", taken_once, 1},
     {"two-data", two_data, 0},
-    {"disconnect-meanwhile", disconnect_meanwhile, 0},
+    {"disconnect-meanwhile", disconnect_meanwhile, 1},
     {"disconnect-all", disconnect_all, 0},
     {"many-data", many_data, 0},
     {"many-proxies", many_proxies, 0},
