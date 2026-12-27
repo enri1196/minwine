@@ -132,6 +132,16 @@ impl Text {
         Ok(v)
     }
 
+    /// The first `n` characters, but only those before a NUL.
+    pub fn up_to(self, n: usize) -> Result<Units, Win32> {
+        let mut v = new_units();
+        for u in (0..n).map(|i| self.unit(i)).take_while(|&u| u != 0) {
+            v.try_reserve(1).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
+            v.push(u);
+        }
+        Ok(v)
+    }
+
     /// The same for a text that is a secret, as UTF-16 bytes.
     pub fn secret(self, n: usize) -> Result<Secret, Win32> {
         let mut v = engine::secret(2 * n).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
