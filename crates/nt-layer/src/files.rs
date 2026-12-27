@@ -1017,9 +1017,12 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     // A zero-length read pends like any other read; a zero-length write
     // completes before its call returns (D264, on native evidence).
     // A readiness request of a pipe end that is ready now completes before
-    // its call returns (observed, D284): the blocking executor runs it.
+    // its call returns (observed, D284): the blocking executor runs it. Not
+    // ahead of an older read, whose data that is.
     let ready_now = match &object {
-        Object::File(f) => crate::pipes::poll_op(f, &operation).is_some() && crate::pipes::ready(f, length),
+        Object::File(f) => {
+            crate::pipes::poll_op(f, &operation).is_some() && crate::pipes::ready(f, length) && !b.pending.read_waits(f)
+        }
         _ => false,
     };
     // A HID write is cut to its report on the blocking executor; a HID read

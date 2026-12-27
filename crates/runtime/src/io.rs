@@ -712,7 +712,8 @@ enum At {
     /// Waiting for readiness after `EAGAIN`.
     Retry,
     /// A named pipe write outside the ring (D285): waiting for its turn
-    /// among its end's writes, or for a timer.
+    /// among its end's writes, or for a timer. Or a readiness request behind
+    /// an older one of its file object.
     Parked,
 }
 
@@ -761,6 +762,14 @@ struct Entry {
     expired: bool,
 }
 
+/// A file object (its address: the entries keep it) and what its readiness
+/// requests wait for.
+type Waits = (usize, std::mem::Discriminant<nt_layer::pipes::PollOp>);
+
+fn waits(file: &Arc<nt_layer::FileObject>, op: &nt_layer::pipes::PollOp) -> Waits {
+    (Arc::as_ptr(file) as usize, std::mem::discriminant(op))
+}
+
 /// The reactor thread's state.
 struct Loop {
     shared: Arc<Shared>,
@@ -778,6 +787,9 @@ struct Loop {
     /// The named pipe writes of each file object, in submission order: only
     /// the first may send (D285's lock rule).
     order: HashMap<usize, VecDeque<u64>>,
+    /// The readiness requests of each file object, by kind, in submission
+    /// order: only the first polls, so what comes goes to the oldest.
+    waiting: HashMap<Waits, VecDeque<u64>>,
     /// Serial ports whose requests are to step (D1305).
     rechecks: VecDeque<Arc<nt_layer::FileObject>>,
     /// Rechecks of named pipe writes: (when, request, timer).
@@ -804,6 +816,7 @@ impl Loop {
             winding: false,
             held: VecDeque::new(),
             order: HashMap::new(),
+            waiting: HashMap::new(),
             rechecks: VecDeque::new(),
             timers: Vec::new(),
             next_timer: 0,
@@ -1308,9 +1321,12 @@ impl Loop {
     }
 
     /// A readiness request (D284): it may be ready at once; otherwise a
-    /// poll for input, which [`Loop::check_ready`] answers.
+    /// poll for input, which [`Loop::check_ready`] answers. Behind an older
+    /// one of its file object it waits for its turn.
     fn start_ready(&mut self, id: RequestId, file: Arc<nt_layer::FileObject>, op: nt_layer::pipes::PollOp) {
-        if let Some((result, staging)) = nt_layer::pipes::poll_ready(&file, op) {
+        let key = waits(&file, &op);
+        let first = !self.waiting.contains_key(&key);
+        if first && let Some((result, staging)) = nt_layer::pipes::poll_ready(&file, op) {
             self.shared.stats.completed.fetch_add(1, Ordering::Relaxed);
             self.shared.sink.complete(Completion { id, result, staging });
             return;
@@ -1333,7 +1349,7 @@ impl Loop {
                 round: 0,
                 buffer: 0,
                 buf: Some(Vec::new()),
-                at: At::Retry,
+                at: At::Parked,
                 retries: 0,
                 cancelled: false,
                 ready: Some((file, op)),
@@ -1345,7 +1361,10 @@ impl Loop {
                 expired: false,
             },
         );
-        self.arm_ready(raw);
+        self.waiting.entry(key).or_default().push_back(raw);
+        if first {
+            self.arm_ready(raw);
+        }
         if let Some(d) = bound {
             self.timer(raw, d);
         }
@@ -1458,6 +1477,7 @@ impl Loop {
             }
             match (e.at, &e.armed) {
                 (At::Parked, _) if e.serial.is_some() => self.step_serial(raw),
+                (At::Parked, _) if e.ready.is_some() => self.expire(raw),
                 (At::Parked, _) => self.step_write(raw),
                 // The futex wait wakes and the write steps again: a reader
                 // that died wakes nobody (D285).
@@ -1480,6 +1500,10 @@ impl Loop {
     fn expire(&mut self, raw: u64) {
         let Some(e) = self.entries.get_mut(&raw) else { return };
         e.expired = true;
+        if e.at == At::Parked {
+            // Behind an older one: nothing polls for it.
+            return self.finish_cancelled(raw);
+        }
         let target = user_data(KIND_RETRY, raw);
         if let Some(i) = self.backlog.iter().position(|(ud, _)| *ud == target) {
             // Never reached the kernel.
@@ -1533,6 +1557,35 @@ impl Loop {
                 self.arm_ready(raw);
             }
         }
+    }
+
+    /// The oldest readiness request of `key` ended: the next ones take what is
+    /// there, in order, and the first that finds nothing polls.
+    fn next_ready(&mut self, key: Waits) {
+        while let Some(&raw) = self.waiting.get(&key).and_then(VecDeque::front) {
+            let ready = self.entries.get(&raw).and_then(|e| e.ready.clone());
+            match ready.and_then(|(file, op)| nt_layer::pipes::poll_ready(&file, op)) {
+                Some((result, staging)) => {
+                    self.leave_waiting(key, raw);
+                    if let Some(e) = self.entries.get_mut(&raw) {
+                        e.buf = Some(staging);
+                    }
+                    self.finish(raw, result);
+                }
+                None => return self.arm_ready(raw),
+            }
+        }
+    }
+
+    /// Take `raw` out of its queue: was it the first?
+    fn leave_waiting(&mut self, key: Waits, raw: u64) -> bool {
+        let Some(q) = self.waiting.get_mut(&key) else { return false };
+        let first = q.front() == Some(&raw);
+        q.retain(|&r| r != raw);
+        if q.is_empty() {
+            self.waiting.remove(&key);
+        }
+        first
     }
 
     /// Push the data operation for what is left of request `raw`.
@@ -1614,6 +1667,7 @@ impl Loop {
             // One that ends without its port (a wind-down) leaves it too.
             nt_layer::serial::cancel(file, e.id);
         }
+        let ready = e.ready.as_ref().map(|(file, op)| waits(file, op));
         self.shared.stats.completed.fetch_add(1, Ordering::Relaxed);
         let (staging, turn) = match e.pipe_write {
             Some((file, mut w)) => {
@@ -1636,6 +1690,12 @@ impl Loop {
         self.shared.sink.complete(Completion { id: e.id, result, staging });
         if let Some(key) = turn {
             self.release_turn(key, raw);
+        }
+        if let Some(key) = ready
+            && self.leave_waiting(key, raw)
+            && !self.winding
+        {
+            self.next_ready(key);
         }
     }
 

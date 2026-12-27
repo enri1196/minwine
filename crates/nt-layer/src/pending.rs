@@ -722,6 +722,15 @@ impl Requests {
         self.get(id).map_or(State::Retired, Request::state)
     }
 
+    /// Does a read of `file` wait on its executor? A later one is behind it.
+    pub fn read_waits(&self, file: &std::sync::Arc<crate::FileObject>) -> bool {
+        self.slots.iter().filter_map(|s| s.request.as_ref()).any(|r| {
+            r.is_read
+                && r.state == State::Submitted
+                && matches!(&r.file, Object::File(f) if std::sync::Arc::ptr_eq(f, file))
+        })
+    }
+
     /// Could a request for `op` be recorded now? The checks of
     /// [`Requests::prepare`], without recording anything: a synchronous
     /// transfer that runs on its calling thread outside this table (D312).
