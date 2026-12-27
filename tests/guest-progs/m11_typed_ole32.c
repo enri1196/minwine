@@ -874,25 +874,32 @@ static Obj from = {&from_vtbl, &IID_IDropTarget, 1, NULL, NULL, 0};
 static Obj to = {&to_vtbl, &IID_IDropTarget, 1, NULL, NULL, 0}, to2 = {&to_vtbl, &IID_IDropTarget, 1, NULL, NULL, 0};
 static void (*passing)(void), (*leaving)(void);
 static const char *name_of(void *t) { return t == &from ? "from" : t == &to ? "to" : "to2"; }
-static HRESULT WINAPI tells_enter(IDropTarget *t, IDataObject *d UNUSED, DWORD k UNUSED, POINTL p UNUSED, DWORD *e UNUSED) { return printf("%s: enter\n", name_of(t)), S_OK; }
-static HRESULT WINAPI tells_drop(IDropTarget *t, IDataObject *d UNUSED, DWORD k UNUSED, POINTL p UNUSED, DWORD *e UNUSED) { return printf("%s: drop\n", name_of(t)), S_OK; }
+/// What the targets heard once `from` was revoked, and whether any target
+/// heard a drop, and `from` or `to2` its DragEnter.
+static LONG from_gone, over_after, leave_after, drop_told, from_entered, to2_entered;
+static HRESULT WINAPI tells_enter(IDropTarget *t, IDataObject *d UNUSED, DWORD k UNUSED, POINTL p UNUSED, DWORD *e UNUSED) {
+    from_entered += t == (void *)&from, to2_entered += t == (void *)&to2;
+    return printf("%s: enter\n", name_of(t)), S_OK;
+}
+static HRESULT WINAPI tells_drop(IDropTarget *t, IDataObject *d UNUSED, DWORD k UNUSED, POINTL p UNUSED, DWORD *e UNUSED) { return printf("%s: drop\n", name_of(t)), drop_told++, S_OK; }
 static void *last_over;
 static HRESULT WINAPI tells_over(IDropTarget *t, DWORD k UNUSED, POINTL p UNUSED, DWORD *e UNUSED) {
     if (last_over != t) printf("%s: over\n", name_of(t));
     last_over = t;
+    over_after += t == (void *)&from && from_gone;
     if (t == (void *)&from) once(&passing);
     return S_OK;
 }
 static HRESULT WINAPI tells_leave(IDropTarget *t) {
     printf("%s: leave\n", name_of(t));
+    leave_after += t == (void *)&from && from_gone;
     if (t == (void *)&from) once(&leaving);
     return S_OK;
 }
 
 static HWND from_window, to_window;
-/// The turns since the pointer was over the first target, or since `patience`
-/// milliseconds after the drag began.
-static int turns, patience = 1500;
+/// How long the first target is waited for, in milliseconds.
+static int patience = 1500;
 /// Called when the first target has heard some turns: the pointer comes to the
 /// other window, which is behind it.
 static void (*later)(void);
@@ -900,16 +907,20 @@ static void (*later)(void);
 static HRESULT answer_then = S_OK;
 static void hides_from(void) { printf("the other window\n"), ShowWindow(from_window, SW_HIDE); }
 static HRESULT WINAPI goes_over(IDropSource *s UNUSED, BOOL escape UNUSED, DWORD keys UNUSED) {
-    static DWORD began;
-    if (!began) began = GetTickCount();
+    // Windows asks the source more often than it tells a target: what
+    // happens next goes by the clock.
+    static DWORD began, step, seen;
+    const DWORD now = GetTickCount();
+    if (!began) began = now;
     PostMessageW(from_window, WM_MOUSEMOVE, MK_LBUTTON, 0);
-    if (!last_over && GetTickCount() - began < (DWORD)patience) return S_OK;
-    if (++turns == 5) {
+    if (!seen && (last_over || now - began > (DWORD)patience)) seen = now;
+    if (!seen || now - seen < 600 * (step + 1)) return S_OK;
+    if (++step == 1) {
         once(&later);
-        if (answer_then != S_OK) return answer_then;
+        return answer_then;
     }
-    if (turns == 10) hides_from();
-    return turns > 15 ? DRAGDROP_S_CANCEL : S_OK;
+    if (step == 2) hides_from();
+    return step > 3 ? DRAGDROP_S_CANCEL : S_OK;
 }
 static const IDropSourceVtbl goes_vtbl = {OBJ, goes_over, cursor};
 static Obj goes = {&goes_vtbl, &IID_IDropSource, 1, NULL, NULL, 0};
@@ -956,33 +967,45 @@ static void replaces_to(void) {
     revokes_to();
     result("register-another", RegisterDragDrop(to_window, (IDropTarget *)&to2), S_OK);
 }
-static void revokes_from(void) { result("revoke", RevokeDragDrop(from_window), S_OK); }
+static void revokes_from(void) { result("revoke", RevokeDragDrop(from_window), S_OK), from_gone = 1; }
 static void drag_revokes_next(void) { drags_over(NULL, revokes_to); }
 static void drag_replaces_next(void) { drags_over(NULL, replaces_to); }
-static void drag_revokes_itself(void) { drags_over(revokes_from, NULL); }
+/// A window's target is looked for when the pointer comes to it. One that was
+/// revoked meanwhile hears its DragLeave at the end of the drag only.
+static void then_hears(int leaves) {
+    observe("over-after", (unsigned long)over_after);
+    expect("leaves", leave_after == leaves);
+    expect("no-drop", !drop_told);
+    expect("no-enter", !to2_entered);
+}
+static void drag_revokes_itself(void) { drags_over(revokes_from, NULL), then_hears(0); }
 static void replaces_from(void) {
     revokes_from();
     result("register-another", RegisterDragDrop(from_window, (IDropTarget *)&to2), S_OK);
 }
-static void drag_replaces_itself(void) { drags_over(replaces_from, NULL); }
+static void drag_replaces_itself(void) { drags_over(replaces_from, NULL), then_hears(0); }
 /// The source drops where the target has just revoked itself.
 static void drops_on_revoked(void) {
     later = revokes_from, answer_then = DRAGDROP_S_DROP;
     drags_over(NULL, NULL);
+    then_hears(1);
 }
 static void drops_on_another(void) {
     later = replaces_from, answer_then = DRAGDROP_S_DROP;
     drags_over(NULL, NULL);
+    then_hears(1);
 }
 static void cancels_on_revoked(void) {
     later = revokes_from, answer_then = DRAGDROP_S_CANCEL;
     drags_over(NULL, NULL);
+    then_hears(1);
 }
 /// The window under the pointer gets a target while the pointer is over it.
 static void registers_late(void) { result("register-late", RegisterDragDrop(from_window, (IDropTarget *)&from), S_OK); }
 static void drag_registers_late(void) {
     later = registers_late, patience = 300;
     drags_over(NULL, NULL);
+    expect("no-enter", !from_entered);
 }
 
 // ------------------------------------------------------------ a frame's menu
@@ -1036,7 +1059,7 @@ static void menu_meanwhile(void) {
     observe("changed", (unsigned long)menu_changed);
     observe("sent", (unsigned long)sent);
     ours("every-message-heard", heard == sent);
-    expect("procedure-is-back", GetWindowLongPtrW(frame_window, GWLP_WNDPROC) == (LONG_PTR)counts);
+    ours("procedure-is-back", GetWindowLongPtrW(frame_window, GWLP_WNDPROC) == (LONG_PTR)counts);
 }
 
 // ------------------------------------------------------------ the clipboard

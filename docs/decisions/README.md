@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1340 entries: 1327 active, 13 superseded.
+1341 entries: 1328 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -462,7 +462,7 @@ is in `claude.md`, section "Decisions".
 | D446 | M9 Task 28: menus by mouse: the bar click, popup hit testing, cascades and the dismissing click (amends D370, D386, D412, D415, D430) | active | M9 | — | — | [D446-m9-task-28-menus-by-mouse-the-bar-click-popup-hit-testing-cascades-and-the-dismissing-click-amends-d370-d386-d412-d415-d430.md](D446-m9-task-28-menus-by-mouse-the-bar-click-popup-hit-testing-cascades-and-the-dismissing-click-amends-d370-d386-d412-d415-d430.md) |
 | D447 | M9 Task 28: the m9_mouse_raw fixture and its rules (amends D430) | active | M9 | D448, D449 | — | [D447-m9-task-28-the-m9-mouse-raw-fixture-and-its-rules-amends-d430.md](D447-m9-task-28-the-m9-mouse-raw-fixture-and-its-rules-amends-d430.md) |
 | D448 | M9 Task 28: the m9_mouse_raw fixture's native run r1 and the system's mouse moves (amends D447) | active | M9 | D1208 | — | [D448-m9-task-28-the-m9-mouse-raw-fixtures-native-run-r1-and-the-systems-mouse-moves-amends-d447.md](D448-m9-task-28-the-m9-mouse-raw-fixtures-native-run-r1-and-the-systems-mouse-moves-amends-d447.md) |
-| D449 | M9 Task 28: the controls and DoDragDrop by mouse, from run r5 (amends D371, D373, D394, D395, D396, D399, D430, D447) | active | M9 | D450, D451, D725 | — | [D449-m9-task-28-controls-and-dodragdrop-by-mouse-from-run-r5-amends-d371-d373-d394-d395-d396-d399-d430-d447.md](D449-m9-task-28-controls-and-dodragdrop-by-mouse-from-run-r5-amends-d371-d373-d394-d395-d396-d399-d430-d447.md) |
+| D449 | M9 Task 28: the controls and DoDragDrop by mouse, from run r5 (amends D371, D373, D394, D395, D396, D399, D430, D447) | active | M9 | D450, D451, D725, D1488 | — | [D449-m9-task-28-controls-and-dodragdrop-by-mouse-from-run-r5-amends-d371-d373-d394-d395-d396-d399-d430-d447.md](D449-m9-task-28-controls-and-dodragdrop-by-mouse-from-run-r5-amends-d371-d373-d394-d395-d396-d399-d430-d447.md) |
 | D450 | M9 Task 28: the fixture's native run r3, the held arrow's position and the replay exe (amends D449) | active | M9 | D451 | — | [D450-m9-task-28-the-fixtures-native-run-r3-the-held-arrows-position-and-the-replay-exe-amends-d449.md](D450-m9-task-28-the-fixtures-native-run-r3-the-held-arrows-position-and-the-replay-exe-amends-d449.md) |
 | D451 | M9 Task 28: the fixture's native run r4 passes, and the replay's first native run (amends D449, D450) | active | M9 | — | — | [D451-m9-task-28-the-fixtures-native-run-r4-passes-and-the-replays-first-native-run-amends-d449-d450.md](D451-m9-task-28-the-fixtures-native-run-r4-passes-and-the-replays-first-native-run-amends-d449-d450.md) |
 | D452 | M9 Task 29: scope, XInput exports, pads, mappings, background input and test devices | active | M9 | — | — | [D452-m9-task-29-scope-xinput-exports-pads-mappings-background-input-and-test-devices.md](D452-m9-task-29-scope-xinput-exports-pads-mappings-background-input-and-test-devices.md) |
@@ -1361,9 +1361,10 @@ is in `claude.md`, section "Decisions".
 | D1481 | M11: the rest of combase is typed, and what native runs D1 to D5 say (amends D318 to D321 and D1480) | active | M11 | D1486 | — | [D1481-m11-the-rest-of-combase-is-typed.md](D1481-m11-the-rest-of-combase-is-typed.md) |
 | D1482 | M11: ole32's storages and property sets are typed, and what native run D6 says (amends D1318) | active | M11 | D1486 | — | [D1482-m11-ole32s-storages-and-property-sets-are-typed.md](D1482-m11-ole32s-storages-and-property-sets-are-typed.md) |
 | D1483 | M11: ole32's monikers, contexts, running objects and classes are typed (amends D1319) | active | M11 | — | — | [D1483-m11-ole32s-monikers-contexts-and-classes-are-typed.md](D1483-m11-ole32s-monikers-contexts-and-classes-are-typed.md) |
-| D1484 | M11: ole32's data, cache, clipboard, drag and drop are typed (amends D1319) | active | M11 | D1486 | — | [D1484-m11-ole32s-data-cache-and-drag-and-drop-are-typed.md](D1484-m11-ole32s-data-cache-and-drag-and-drop-are-typed.md) |
+| D1484 | M11: ole32's data, cache, clipboard, drag and drop are typed (amends D1319) | active | M11 | D1486, D1488 | — | [D1484-m11-ole32s-data-cache-and-drag-and-drop-are-typed.md](D1484-m11-ole32s-data-cache-and-drag-and-drop-are-typed.md) |
 | D1485 | M11: ole32's embedded objects and links are typed (amends D1319) | active | M11 | — | — | [D1485-m11-ole32s-embedded-objects-and-links-are-typed.md](D1485-m11-ole32s-embedded-objects-and-links-are-typed.md) |
 | D1486 | M11: what native run D7 says of ole32 and of combase's marshalers (amends D1481, D1482 and D1484) | active | M11 | — | — | [D1486-m11-what-native-run-d7-says-of-ole32-and-of-combases-marshalers.md](D1486-m11-what-native-run-d7-says-of-ole32-and-of-combases-marshalers.md) |
 | D1487 | M11: PropVariantCopy copies a BSTR up to its NUL and leaves the destination after a failure | active | M11 | — | — | [D1487-m11-propvariantcopy-copies-a-bstr-up-to-its-nul-and-leaves-the-destination-after-a-failure.md](D1487-m11-propvariantcopy-copies-a-bstr-up-to-its-nul-and-leaves-the-destination-after-a-failure.md) |
+| D1488 | M11: a drop target is looked for when the pointer comes to its window (amends D449, D1484) | active | M11 | — | — | [D1488-m11-a-drop-target-is-looked-for-when-the-pointer-comes-to-its-window.md](D1488-m11-a-drop-target-is-looked-for-when-the-pointer-comes-to-its-window.md) |
 
 <!-- index:end -->

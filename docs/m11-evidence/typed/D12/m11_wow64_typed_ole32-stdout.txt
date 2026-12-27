@@ -1,0 +1,467 @@
+-- bytes-bad-buffer
+create: ok
+write: ok
+bad-read: CRASHED (c0000005 in ucrtbase.dll)
+it-crashed: ok
+this-thread-reads: ok
+another-reads: ok
+bad-write: CRASHED (c0000005 in ucrtbase.dll)
+it-crashed: ok
+this-thread-reads: ok
+another-reads: ok
+observe block-locks: 00000002
+bytes-bad-buffer: ok
+-- two-read
+stream: ok
+nothing-read-twice: ok
+everything-read: ok
+two-read: ok
+-- two-write
+stream: ok
+nothing-written-over: ok
+two-write: ok
+-- stream-bad-buffer
+stream: ok
+bad-read: CRASHED (c0000005 in ucrtbase.dll)
+it-crashed: ok
+observe place-after-read: 00000002
+bad-write: CRASHED (c0000005 in ucrtbase.dll)
+it-crashed: ok
+observe place-after-write: 00000002
+observe size-after-write: 0000000a
+stream-ends: ok
+stream-bad-buffer: ok
+-- list-meanwhile
+each-once: ok
+list-meanwhile: ok
+-- program-bytes
+create: ok
+stream: ok
+write: ok
+observe storage-asked-by-its-bytes: 00000000
+bytes-crash: CRASHED (c0000005 in m11_wow64_typed_ole32.exe)
+it-crashed: ok
+this-thread-after: ok
+observe another-goes-on: no
+program-bytes: ok
+-- two-name
+set: ok
+both-properties: ok
+two-name: ok
+-- only-once
+holder: ok
+advise: ok
+observe told: 00000006
+told-meanwhile: ok
+not-told-again: ok
+sink-given-back: ok
+only-once: ok
+-- holders-wait
+data-list: no AddRef
+data-changed: no AddRef
+saved: no AddRef
+sink-given-back: ok
+holders-wait: ok
+-- tables-wait
+object-param: ok
+object-param-got: ok
+register: ok
+running-object: ok
+running-object-got: ok
+object-given-back: ok
+tables-wait: ok
+-- site-waits
+handler: ok
+set-site: ok
+get-site: ok
+site-asked-by-its-addref: ok
+site-given-back: ok
+site-waits: ok
+-- cache-waits
+cache: ok
+set-advise: ok
+view-sink: ok
+sink-given-back: ok
+cache-waits: ok
+-- cache-on-run
+cache: ok
+control: ok
+run: ok
+observe references: 00000001
+observe connected: 00000001
+observe run-another: 00000000
+observe first-references: 00000001
+observe second-references: 00000001
+observe connected-then: 00000001
+observe ended-then: 00000000
+observe stop: 00000000
+observe ended: 00000001
+references-given-back: ok
+cache-on-run: ok
+-- outer-of-cache
+cache: ok
+- cache
+part: ok
+observe query-adds: 00000001
+observe methods-add: 00000000
+observe count: 00000000
+ends-once: ok
+no-reference-at-the-end: ok
+outer-of-cache: ok
+-- outer-of-ftm
+marshaler: ok
+- class
+part: ok
+observe query-adds: 00000001
+observe methods-add: 00000000
+observe count: 00000000
+ends-once: ok
+no-reference-at-the-end: ok
+marshaler: ok
+- size
+part: ok
+observe query-adds: 00000001
+observe methods-add: 00000000
+observe count: 00000000
+ends-once: ok
+no-reference-at-the-end: ok
+marshaler: ok
+- disconnect
+part: ok
+observe query-adds: 00000001
+observe methods-add: 00000001
+observe count: 00000000
+observe ends-once: no
+observe no-reference-at-the-end: no
+outer-of-ftm: ok
+-- outer-of-marshaler
+marshaler: ok
+- class
+part: ok
+observe query-adds: 00000001
+observe methods-add: 00000000
+observe count: 00000000
+ends-once: ok
+no-reference-at-the-end: ok
+marshaler: ok
+- size
+part: ok
+observe query-adds: 00000001
+observe methods-add: 00000000
+observe count: 00000000
+ends-once: ok
+no-reference-at-the-end: ok
+marshaler: ok
+- disconnect
+part: ok
+observe query-adds: 00000001
+observe methods-add: 00000000
+observe count: 00000000
+observe ends-once: yes
+observe no-reference-at-the-end: yes
+outer-of-marshaler: ok
+-- ftm-marshals
+marshaler: ok
+part: ok
+observe marshal: 00000000
+observe marshal-adds: 00000001
+observe unmarshal: 00000000
+observe unmarshal-adds: 00000000
+observe marshal: 00000000
+observe marshal-adds: 00000001
+observe release: 00000000
+observe release-adds: 00000000
+ftm-marshals: ok
+-- marshaler-marshals
+marshaler: ok
+part: ok
+observe marshal: 00000000
+observe marshal-adds: 00000001
+observe unmarshal: 00000000
+observe unmarshal-adds: 00000003
+observe marshal: 00000000
+observe marshal-adds: 00000001
+observe release: 00000000
+observe release-adds: 00000001
+marshaler-marshals: ok
+-- medium-again
+observe stream-tymed: 00000004
+observe stream-releases: 00000002
+observe owner-tymed: 00000001
+observe owner-releases: 00000002
+observe owner-kept: 00000000
+medium-again: ok
+-- priority
+create: ok
+priority: ok
+reader: ok
+observe open: 80030021
+observe references: 00000001
+observe bad-mode: 800300ff
+observe bad-mode-references: 00000001
+priority: ok
+-- drag
+observe drag: 00040101
+observe data-references: 00000005
+observe source-references: 00000001
+given-back: ok
+drag: ok
+-- target-waits
+register: ok
+registered: ok
+observe revoke-elsewhere: 8001010e
+observe target-given-back: no
+observe revoke-in-addref: 00000000
+observe register-then: 00000000
+observe references-then: 00000002
+target-waits: ok
+-- target-elsewhere
+revoke-none: ok
+revoke-none-elsewhere: ok
+register-elsewhere: ok
+register-then: ok
+register-again-elsewhere: ok
+observe references: 00000001
+target-elsewhere: ok
+-- drag-revokes-next
+under-the-pointer: ok
+register-from: ok
+register-to: ok
+from: enter
+from: over
+from: leave
+revoke: ok
+drag: ok
+observe to-references: 00000000
+not-used-after-its-end: ok
+drag-revokes-next: ok
+-- drag-replaces-next
+under-the-pointer: ok
+register-from: ok
+register-to: ok
+from: enter
+from: over
+from: leave
+revoke: ok
+register-another: ok
+drag: ok
+observe to-references: 00000000
+not-used-after-its-end: ok
+drag-replaces-next: ok
+-- drag-revokes-itself
+under-the-pointer: ok
+register-from: ok
+register-to: ok
+from: enter
+from: over
+revoke: ok
+to: enter
+to: over
+to: leave
+drag: ok
+observe to-references: 00000001
+not-used-after-its-end: ok
+drag-revokes-itself: ok
+-- menu-meanwhile
+ended: ok
+observe set: 00000000
+observe unset: 00000000
+observe other-thread-sets: 00000000
+observe number: 00000007
+observe rounds: 00027478
+observe changed: 00027478
+observe sent: 00222ec8
+every-message-heard: FAIL
+procedure-is-back: ok
+menu-meanwhile: FAIL
+-- clipboard-waits
+set: ok
+current: ok
+is-current: no AddRef
+data-given-back: ok
+clipboard-waits: ok
+-- link-crash
+moniker: ok
+running: ok
+link: ok
+source-crashes: CRASHED (c0000005 in m11_wow64_typed_ole32.exe)
+it-crashed: ok
+observe bind-again: 00000000
+link-crash: ok
+-- after-a-crash
+bad-param: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+observe context: 00000000
+observe param: 00000001
+bad-cache: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+cache-ends: ok
+after-a-crash: ok
+-- bad-texts
+set: ok
+- item
+item: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+item: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+item: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+item: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+item: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+observe nothing-kept: no
+- no-end
+no-end: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+no-end: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+no-end: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+no-end: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+no-end: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+nothing-kept: ok
+- object-param
+object-param: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+object-param: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+object-param: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+object-param: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+object-param: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+nothing-kept: ok
+- specs
+specs: CRASHED (c0000005 in coml2.dll)
+it-crashed: ok
+specs: CRASHED (c0000005 in coml2.dll)
+it-crashed: ok
+specs: CRASHED (c0000005 in coml2.dll)
+it-crashed: ok
+specs: CRASHED (c0000005 in coml2.dll)
+it-crashed: ok
+specs: CRASHED (c0000005 in coml2.dll)
+it-crashed: ok
+nothing-kept: ok
+- names
+names: CRASHED (c0000005 in coml2.dll)
+it-crashed: ok
+names: CRASHED (c0000005 in coml2.dll)
+it-crashed: ok
+names: CRASHED (c0000005 in coml2.dll)
+it-crashed: ok
+names: CRASHED (c0000005 in coml2.dll)
+it-crashed: ok
+names: CRASHED (c0000005 in coml2.dll)
+it-crashed: ok
+nothing-kept: ok
+- label
+label: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+label: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+label: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+label: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+label: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+nothing-kept: ok
+- class-id
+class-id: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+class-id: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+class-id: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+class-id: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+class-id: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+nothing-kept: ok
+- system-moniker
+system-moniker: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+system-moniker: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+system-moniker: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+system-moniker: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+system-moniker: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+nothing-kept: ok
+bad-texts: ok
+-- list-bad-array
+list: ok
+bad-array: CRASHED (c0000005 in ucrtbase.dll)
+it-crashed: ok
+next: ok
+observe goes-on-with: 00000061
+list-bad-array: ok
+-- program-stream
+set: ok
+write: ok
+observe write-again: no
+observe asked: 00000001
+observe read-by-its-stream: 00000000
+observe write-by-its-stream: 00000000
+observe written-by-its-stream: 00000000
+stream-crash: CRASHED (c0000005 in m11_wow64_typed_ole32.exe)
+it-crashed: ok
+this-thread-after: ok
+observe another-goes-on: no
+program-stream: ok
+-- cache-saved-meanwhile
+cache: ok
+init: ok
+set: ok
+save: ok
+observe set-meanwhile: 00000000
+completed: ok
+observe letter: 00000062
+observe dirty: 00000001
+observe newer-to-be-saved: no
+save-again: ok
+observe dirty-then: 00000001
+cache: ok
+load: ok
+observe letter-saved: 00000062
+cache-saved-meanwhile: ok
+-- cache-read-meanwhile
+cache: ok
+init: ok
+set: ok
+save: ok
+completed: ok
+discard: ok
+observe letter-read: 00000061
+observe set-meanwhile: 8000000a
+newer-stays: ok
+cache-read-meanwhile: ok
+-- link-unbinds
+moniker: ok
+running: ok
+link: ok
+observe cache: 00040170
+observe bind: 800401e5
+observe connected: 00000001
+observe ended: 00000000
+observe bound: 80004005
+observe no-connection-left: no
+observe every-connection-ended: no
+source-given-back: ok
+link-unbinds: ok
+-- flush-meanwhile
+set: ok
+observe flush: 800401d4
+observe set-meanwhile: 00000000
+observe other-is-current: 00000001
+observe other-stays: no
+given-back: ok
+flush-meanwhile: ok
+failures: 1
