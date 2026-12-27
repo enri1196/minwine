@@ -13,13 +13,7 @@
 // With `ours`, also the parts that Windows' own COM does not pass (native run
 // D2, 52150303458): it hangs or crashes where the program does what they do,
 // or keeps an object that minwine releases.
-#include "m11_b_p14.h"
-
-static void expect(const char *what, int ok) {
-    printf("%s: %s\n", what, ok ? "ok" : "FAIL");
-    fflush(stdout);
-    if (!ok) InterlockedIncrement((LONG *)&fails);
-}
+#include "m11_typed.h"
 
 // ------------------------------------------------------------ an object that counts
 
@@ -44,11 +38,6 @@ static HRESULT STDMETHODCALLTYPE thing_qi(IClassFactory *this, REFIID iid, void 
     }
     *out = NULL;
     return E_NOINTERFACE;
-}
-static void once(void (**hook)(void)) {
-    void (*f)(void) = *hook;
-    *hook = NULL;
-    if (f) f();
 }
 static ULONG STDMETHODCALLTYPE thing_addref(IClassFactory *this) {
     ULONG n = InterlockedIncrement(&((Thing *)this)->count);
@@ -76,11 +65,6 @@ static Thing one = THING, two = THING;
 DEFINE_GUID(CLSID_Mine, 0x5a1c0de1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
 
 // ------------------------------------------------------------ threads and streams
-
-static HANDLE event(void) { return CreateEventW(NULL, FALSE, FALSE, NULL); }
-static HANDLE start(LPTHREAD_START_ROUTINE f, void *data) { return CreateThread(NULL, 0, f, data, 0, NULL); }
-/// It ended by itself, soon.
-static int ends(HANDLE thread) { return WaitForSingleObject(thread, 8000) == WAIT_OBJECT_0; }
 
 /// A thread with an apartment that serves its calls until it is told to leave.
 typedef struct {
@@ -128,47 +112,6 @@ static HRESULT take(IStream *s, IUnknown **out) {
 static HRESULT forget(IStream *s) {
     rewind_stream(s);
     return CoReleaseMarshalData(s);
-}
-
-/// Two threads of the MTA that do `f` at one moment, round after round.
-static volatile LONG gate;
-static LONG rounds;
-static void (*pair[2])(int round);
-static HANDLE both[4];
-
-static DWORD WINAPI pair_main(void *data) {
-    const int k = (int)(ULONG_PTR)data;
-    CoInitializeEx(NULL, COINIT_MULTITHREADED);
-    for (int r = 0;; r++) {
-        WaitForSingleObject(both[k], INFINITE);
-        if (r == rounds) break;
-        InterlockedIncrement(&gate);
-        while (gate < 2) YieldProcessor();
-        pair[k](r);
-        SetEvent(both[2 + k]);
-    }
-    CoUninitialize();
-    return 0;
-}
-/// `before` and `after` run between the rounds, on this thread.
-static void together(int n, void (*a)(int), void (*b)(int), void (*before)(int), void (*after)(int)) {
-    HANDLE t[2];
-    pair[0] = a, pair[1] = b, rounds = n;
-    for (int k = 0; k < 4; k++) both[k] = event();
-    for (int k = 0; k < 2; k++) t[k] = start(pair_main, (void *)(ULONG_PTR)k);
-    for (int r = 0; r < n; r++) {
-        if (before) before(r);
-        gate = 0;
-        SetEvent(both[0]), SetEvent(both[1]);
-        // A crash ends its thread, and with it the part.
-        if (WaitForMultipleObjects(2, both + 2, TRUE, 5000) != WAIT_OBJECT_0) {
-            expect("every round ended", 0);
-            return;
-        }
-        if (after) after(r);
-    }
-    SetEvent(both[0]), SetEvent(both[1]);
-    WaitForMultipleObjects(2, t, TRUE, 5000);
 }
 
 // ------------------------------------------------------------ class objects
@@ -800,11 +743,7 @@ static void unload(void) {
 
 // ------------------------------------------------------------ the parts
 
-static const struct {
-    const char *name;
-    void (*run)(void);
-    int ours;
-} parts[] = {
+static const Part parts[] = {
     {"crash-in-register", crash_in_register, 0},
     {"addref-registers", addref_registers, 1},
     {"many-classes", many_classes, 0},
@@ -832,39 +771,4 @@ static const struct {
 #endif
 };
 
-/// Run part `name` in a process of its own.
-static void apart(const char *name) {
-    char exe[MAX_PATH], line[2 * MAX_PATH];
-    STARTUPINFOA si = {.cb = sizeof si};
-    PROCESS_INFORMATION pi;
-    DWORD code = 1;
-    GetModuleFileNameA(NULL, exe, MAX_PATH);
-    snprintf(line, sizeof line, "\"%s\" %s", exe, name);
-    printf("-- %s\n", name);
-    fflush(stdout);
-    if (!CreateProcessA(NULL, line, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) return check("process", 0);
-    if (WaitForSingleObject(pi.hProcess, 20000) != WAIT_OBJECT_0) {
-        TerminateProcess(pi.hProcess, 1);
-        WaitForSingleObject(pi.hProcess, INFINITE);
-        printf("%s: FAIL (it hangs)\n", name);
-    }
-    GetExitCodeProcess(pi.hProcess, &code);
-    check(name, code == 0);
-    CloseHandle(pi.hProcess);
-    CloseHandle(pi.hThread);
-}
-
-int main(int argc, char **argv) {
-    const int ours = argc > 1 && !strcmp(argv[1], "ours");
-    for (size_t i = 0; i < sizeof parts / sizeof *parts; i++) {
-        if (ours || (argc < 2 && !parts[i].ours))
-            apart(parts[i].name);
-        else if (argc > 1 && !strcmp(argv[1], parts[i].name)) {
-            part(parts[i].name, parts[i].run);
-            fflush(stdout);
-            // Threads that wait for ever may be left.
-            TerminateProcess(GetCurrentProcess(), fails != 0);
-        }
-    }
-    return finish();
-}
+int main(int argc, char **argv) { return run_parts(parts, sizeof parts / sizeof *parts, argc, argv); }
