@@ -83,6 +83,7 @@ impl HKey {
     pub const CURRENT_USER: HKey = HKey::predefined(0x8000_0001);
     pub const LOCAL_MACHINE: HKey = HKey::predefined(0x8000_0002);
     pub const USERS: HKey = HKey::predefined(0x8000_0003);
+    pub const CURRENT_CONFIG: HKey = HKey::predefined(0x8000_0005);
 
     const fn predefined(n: u32) -> HKey {
         HKey(n as i32 as SPtr)

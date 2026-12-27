@@ -1569,6 +1569,18 @@ impl<T: Pod> GuestPtr<T> {
         unsafe { core::ptr::read_unaligned(self.addr as *const T) }
     }
 
+    /// Copy the `T` out of guest memory, each byte once: for a header that says
+    /// how much follows, which another thread may change. The compiler may do a
+    /// [`GuestPtr::read`] again where the value is used a second time.
+    pub fn read_once(self) -> T {
+        #[repr(C, packed)]
+        struct Anywhere<T>(T);
+        // SAFETY: guest-pointer contract above; any bit pattern is a `T`
+        // (`Pod`), and `Anywhere` needs no alignment.
+        let Anywhere(t) = unsafe { core::ptr::read_volatile(self.addr as *const Anywhere<T>) };
+        t
+    }
+
     /// Copy `v` into guest memory.
     pub fn write(self, v: T) {
         // SAFETY: guest-pointer contract above; the write is unaligned.
