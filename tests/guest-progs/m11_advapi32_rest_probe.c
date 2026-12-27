@@ -49,6 +49,18 @@ static void try_after_no_function(void) {
     try_again();
 }
 
+static void try_after_empty_name(void) {
+    SERVICE_TABLE_ENTRYW entry = {(wchar_t *)L"", no_service};
+    try_now("try.empty-name", entry);
+    try_again();
+}
+
+static void try_ansi(void) {
+    SERVICE_TABLE_ENTRYA table[2] = {0};
+    printf("try.ansi.empty-table: error %lu\n", error_of(StartServiceCtrlDispatcherA(table)));
+    try_again();
+}
+
 #define PRESET ((HANDLE)0x7777)
 
 static void logon_ex(void) {
@@ -100,6 +112,56 @@ static void name_no_sid_size(void) { printf("lookup-name.no-sid-size: error %lu\
 static void name_no_domain_size(void) { printf("lookup-name.no-domain-size: error %lu\n", of_name(L"Everyone", 0, 1, 0)); }
 static void name_no_use(void) { printf("lookup-name.no-use: error %lu\n", of_name(L"Everyone", 0, 0, 1)); }
 
+/// What a call without a name finds, and one without room.
+static void name_found(const char *what, const WCHAR *name) {
+    BYTE sid[SECURITY_MAX_SID_SIZE] = {0};
+    WCHAR domain[64] = L"", *text = NULL;
+    DWORD n = sizeof sid, d = 64;
+    SID_NAME_USE use = 0;
+    DWORD e = error_of(LookupAccountNameW(NULL, name, sid, &n, domain, &d, &use));
+    if (!e) ConvertSidToStringSidW(sid, &text);
+    printf("%s: error %lu sid %ls size %lu domain %ls length %lu use %d\n", what, e, text ? text : L"-", n, domain, d, use);
+}
+
+static void name_none(void) { name_found("lookup-name.null.found", NULL); }
+static void name_empty(void) { name_found("lookup-name.empty.found", L""); }
+static void name_none_ansi(void) {
+    BYTE sid[SECURITY_MAX_SID_SIZE];
+    char domain[64] = "";
+    DWORD n = sizeof sid, d = 64;
+    SID_NAME_USE use = 0;
+    DWORD e = error_of(LookupAccountNameA(NULL, NULL, sid, &n, domain, &d, &use));
+    printf("lookup-name.ansi.null.found: error %lu size %lu domain %s length %lu use %d\n", e, n, domain, d, use);
+}
+
+/// Without room for the answer, and without a place for the use.
+static void name_small_no_use(void) {
+    DWORD n = 0, d = 0;
+    DWORD e = error_of(LookupAccountNameW(NULL, L"Everyone", NULL, &n, NULL, &d, NULL));
+    printf("lookup-name.small.no-use: error %lu sizes %lu %lu\n", e, n, d);
+}
+static void name_unknown_no_use(void) { printf("lookup-name.unknown.no-use: error %lu\n", of_name(L"m11_probe_nobody", 0, 0, 1)); }
+static void name_unknown_no_size(void) { printf("lookup-name.unknown.no-size: error %lu\n", of_name(L"m11_probe_nobody", 1, 0, 0)); }
+static void sid_small_no_use(void) {
+    DWORD n = 0, d = 0;
+    DWORD e = error_of(LookupAccountSidW(NULL, &everyone, NULL, &n, NULL, &d, NULL));
+    printf("lookup-sid.small.no-use: error %lu sizes %lu %lu\n", e, n, d);
+}
+static void sid_small_use(void) {
+    DWORD n = 0, d = 0;
+    SID_NAME_USE use = 77;
+    DWORD e = error_of(LookupAccountSidW(NULL, &everyone, NULL, &n, NULL, &d, &use));
+    printf("lookup-sid.small.use: error %lu use %d\n", e, use);
+    n = d = 0, use = 77, e = error_of(LookupAccountNameW(NULL, L"Everyone", NULL, &n, NULL, &d, &use));
+    printf("lookup-name.small.use: error %lu use %d\n", e, use);
+}
+static void sid_null_no_size(void) { printf("lookup-sid.null.no-size: error %lu\n", of_sid(NULL, 1, 1, 0)); }
+static void sid_unknown_no_size(void) {
+    SID nobody = {SID_REVISION, 1, SECURITY_NT_AUTHORITY, {0x7FFF0001}};
+    printf("lookup-sid.unknown.no-size: error %lu\n", of_sid(&nobody, 1, 1, 0));
+    printf("lookup-sid.unknown.no-use: error %lu\n", of_sid(&nobody, 0, 0, 1));
+}
+
 static void string_no_out(void) { printf("sid-string.no-out: error %lu\n", error_of(ConvertSidToStringSidW(&everyone, NULL))); }
 static void string_no_sid(void) {
     WCHAR *s;
@@ -117,9 +179,12 @@ int main(int argc, char **argv) {
     AddVectoredExceptionHandler(1, handler);
     dll = LoadLibraryA("advapi32.dll");
     ASK(try_after_null), ASK(try_after_empty), ASK(try_after_no_name), ASK(try_after_no_function);
+    ASK(try_after_empty_name), ASK(try_ansi);
     ASK(logon_ex);
     ASK(sid_null), ASK(sid_no_name_size), ASK(sid_no_domain_size), ASK(sid_no_use), ASK(sid_invalid);
     ASK(name_null), ASK(name_no_sid_size), ASK(name_no_domain_size), ASK(name_no_use);
+    ASK(name_none), ASK(name_empty), ASK(name_none_ansi), ASK(name_small_no_use), ASK(name_unknown_no_use), ASK(name_unknown_no_size);
+    ASK(sid_small_no_use), ASK(sid_small_use), ASK(sid_null_no_size), ASK(sid_unknown_no_size);
     ASK(string_no_out), ASK(string_no_sid), ASK(sid_no_out), ASK(sid_no_string);
     if (!only) printf("done\n");
     return 0;
