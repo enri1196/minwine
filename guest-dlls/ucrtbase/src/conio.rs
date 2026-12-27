@@ -12,7 +12,7 @@ use guest_common::ptr::GuestPtr;
 
 use crate::errno::State;
 use crate::imports::Sleep;
-use crate::printf::{PrintfOptions, config, config_p};
+use crate::printf::{PrintfOptions, config, config_p, config_s};
 use crate::scanf::ScanfOptions;
 
 /// `int _getch(void)`
@@ -156,10 +156,10 @@ macro_rules! vcprintf_entries {
 vcprintf_entries! {
     __conio_common_vcprintf, _o___conio_common_vcprintf, u8, config;
     __conio_common_vcprintf_p, _o___conio_common_vcprintf_p, u8, config_p;
-    __conio_common_vcprintf_s, _o___conio_common_vcprintf_s, u8, config;
+    __conio_common_vcprintf_s, _o___conio_common_vcprintf_s, u8, config_s;
     __conio_common_vcwprintf, _o___conio_common_vcwprintf, u16, config;
     __conio_common_vcwprintf_p, _o___conio_common_vcwprintf_p, u16, config_p;
-    __conio_common_vcwprintf_s, _o___conio_common_vcwprintf_s, u16, config;
+    __conio_common_vcwprintf_s, _o___conio_common_vcwprintf_s, u16, config_s;
 }
 
 fn vcscanf<U: Unit>(state: State, options: ScanfOptions, format: GuestPtr<U>, _locale: LocalePtr, va: VaPtr) -> i32 {

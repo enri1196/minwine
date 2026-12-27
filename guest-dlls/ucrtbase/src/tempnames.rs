@@ -71,8 +71,7 @@ fn optional<U: EnvUnit>(s: GuestPtr<U>) -> Option<Option<Name>> {
 
 /// A `malloc` block with a name no file has: the directory, a backslash, the
 /// prefix and a number. Learn's rules give the directory: the one the `TMP`
-/// variable names if it exists, else `dir` if it does; when both name
-/// directories that do not exist the call fails (`EINVAL`, inferred).
+/// variable names if it exists, else `dir` if it does (native run C17: neither has to).
 /// Otherwise it is "the current working directory", for which the name
 /// starts with a backslash, as `stdio.h`'s `_P_tmpdir` (inferred from Learn's
 /// `\fname21`, D1272). The number counts up from 1 in one sequence for the
@@ -89,12 +88,8 @@ fn tempnam<U: EnvUnit>(dir: GuestPtr<U>, prefix: GuestPtr<U>) -> Option<Name> {
         Some(value) => own_text(State::App, value).map(Some),
         None => Some(None),
     })?;
-    let given = tmp.is_some() && dir.is_some();
+    // Without one that exists it is the root (native run C17).
     let dir = [tmp, dir].into_iter().flatten().find(|d| is_directory(d.ptr()));
-    if dir.is_none() && given {
-        errno::set_in(State::App, EINVAL);
-        return None;
-    }
     let text = |name: &Option<Name>| name.as_ref().map_or(start_of(&NOTHING), Block::ptr);
     let (dir, prefix) = (text(&dir), text(&prefix));
     let (d, p) = (u16::length(dir), u16::length(prefix));

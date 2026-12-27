@@ -621,8 +621,14 @@ impl<S: Streams> Stream<S> {
         bytes
     }
 
+    /// Whether the locale's code page is UTF-8.
+    fn utf8(&self) -> bool {
+        self.st.locale().get(2) == Locale::Utf8
+    }
+
     /// Append the characters `units`. One that has no [`bytes_of`](Self::bytes_of) ends
-    /// it; what came before is written.
+    /// it; what came before is written. In UTF-8, where only a surrogate has none, Windows
+    /// writes nothing for it and goes on (native run C17).
     pub fn put_wide(&self, units: impl Iterator<Item = u16>) -> Result<(), WideError> {
         let text = self.text();
         let mut buffer = [0u8; 512];
@@ -630,6 +636,9 @@ impl<S: Streams> Stream<S> {
         let mut end = Ok(());
         for unit in units {
             let Some((bytes, len)) = self.bytes_of(text, unit) else {
+                if self.utf8() {
+                    continue;
+                }
                 end = Err(WideError::Unmappable);
                 break;
             };
@@ -744,7 +753,7 @@ impl<S: Streams> Stream<S> {
             return Ok(r);
         }
         let need = match first {
-            _ if self.st.locale().get(2) != Locale::Utf8 => 1,
+            _ if !self.utf8() => 1,
             0xc2..=0xdf => 2,
             0xe0..=0xef => 3,
             0xf0..=0xf4 => 4,
@@ -1143,8 +1152,13 @@ pub fn putwchar_in(st: impl Streams, c: u16) -> u16 {
     fputwc_in(st, c, stdout(st))
 }
 
+/// A surrogate in UTF-8 is taken and nothing goes back (native run C17).
 fn unread_wide<S: Streams>(s: &Stream<S>, c: u16) -> u16 {
-    let unread = c != WEOF && s.bytes_of(s.text(), c).is_some_and(|(bytes, n)| s.unread(&bytes[..n]));
+    let unread = c != WEOF
+        && match s.bytes_of(s.text(), c) {
+            Some((bytes, n)) => s.unread(&bytes[..n]),
+            None => s.utf8(),
+        };
     if unread { c } else { WEOF }
 }
 
@@ -1833,9 +1847,9 @@ pub fn close_child_stream(st: impl Streams, file: FilePtr) -> Option<Handle> {
 pub trait TextUnit: Unit {
     /// Append `text`: whether the stream took it.
     fn put<S: Streams>(s: &Stream<S>, text: &[Self]) -> bool;
-    /// What is written to `s` for `c`, a unit of an argument.
-    fn converted<S: Streams>(_s: &Stream<S>, c: Self) -> Self {
-        c
+    /// What is written to `s` for `c`, a unit of an argument, if anything.
+    fn converted<S: Streams>(_s: &Stream<S>, c: Self) -> Option<Self> {
+        Some(c)
     }
 }
 
@@ -1863,9 +1877,14 @@ impl TextUnit for u16 {
     }
 
     /// ucrtbase writes `?` for a character that a text stream's locale has not, and
-    /// `errno` stays (native run C16): only one of the format ends the output.
-    fn converted<S: Streams>(s: &Stream<S>, c: u16) -> u16 {
-        if S::LEGACY_TEXT || c < 0x80 || !s.text() || locale::has_character(s.st, c) { c } else { b'?'.into() }
+    /// `errno` stays (native run C16): only one of the format ends the output. In UTF-8
+    /// nothing is written for a surrogate (native run C17).
+    fn converted<S: Streams>(s: &Stream<S>, c: u16) -> Option<u16> {
+        if S::LEGACY_TEXT || c < 0x80 || !s.text() || locale::has_character(s.st, c) {
+            Some(c)
+        } else {
+            (!s.utf8()).then_some(b'?'.into())
+        }
     }
 }
 
@@ -1880,7 +1899,7 @@ impl<S: Streams, U: TextUnit> Out<U> for StreamOut<'_, S> {
     fn put(&mut self, text: &[U]) {
         self.failed = self.failed || !U::put(self.s, text);
     }
-    fn converted(&mut self, c: U) -> U {
+    fn converted(&mut self, c: U) -> Option<U> {
         U::converted(self.s, c)
     }
 }

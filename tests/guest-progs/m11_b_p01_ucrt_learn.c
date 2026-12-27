@@ -12,7 +12,7 @@
 //   text.*        __wcserror_s, __wcsncnt, _iswcsym_l, _isblank_l of a tab,
 //                 _strnset's result
 //   temp.*        tmpnam, _wtmpnam, _tempnam, _wtempnam: which directory, and
-//                 none when both named ones are missing (D1272)
+//                 the root when both named ones are missing (D1272, D1463)
 //   heap.*        _heapwalk finds a block and ends
 //   mode.*        _set_error_mode's bad argument
 //   signal.*      __pxcptinfoptrs while a signal handler runs
@@ -145,7 +145,8 @@ static void texts(void) {
         blanks += p__isblank_l(i, NULL) ? i : 0;
     for (int i = 0; i < 128; i++)
         wide_blanks += p__iswblank_l((wint_t)i, NULL) ? i : 0;
-    check("text.blank", blanks, '\t' + ' ');
+    // Only `isblank` knows the tab (native run C17).
+    check("text.blank", blanks, ' ');
     check("text.wide_blank", wide_blanks, '\t' + ' ');
     check("text.set_result", p__strnset(b, 'x', 2) == b, 1);
 }
@@ -175,8 +176,13 @@ static void temporary(void) {
     t = p__tempnam(NULL, "pre");
     check("temp.tmp_bad_no_dir", t && !strncmp(t, "\\pre", 4), 1);
     p_free(t);
-    check("temp.both_bad", p__tempnam(".\\nor this", "pre") == NULL, 1);
-    check("temp.both_bad_wide", p__wtempnam(L".\\nor this", L"pre") == NULL, 1);
+    // Neither directory has to exist (native run C17).
+    t = p__tempnam(".\\nor this", "pre");
+    check("temp.both_bad", t && !strncmp(t, "\\pre", 4), 1);
+    p_free(t);
+    u = p__wtempnam(L".\\nor this", L"pre");
+    check("temp.both_bad_wide", u && !wcsncmp(u, L"\\pre", 4), 1);
+    p_free(u);
     p__putenv("TMP=");
     t = p__tempnam(".\\nor this", "pre");
     check("temp.no_tmp_bad_dir", t && !strncmp(t, "\\pre", 4), 1);

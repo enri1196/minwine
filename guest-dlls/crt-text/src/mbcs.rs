@@ -858,18 +858,16 @@ pub fn mbsnset_in(st: impl Crt, s: GuestPtr<u8>, c: u32, count: usize, locale: L
     set(st, s, c, Count::Chars(count), locale)
 }
 
-/// `_mbsnbset` (Learn): a count of 0 returns the string unchanged.
 pub fn mbsnbset_in(st: impl Crt, s: GuestPtr<u8>, c: u32, count: usize, locale: LocalePtr) -> GuestPtr<u8> {
-    if count == 0 && !s.is_null() {
-        return s;
-    }
     set(st, s, c, Count::Bytes(count), locale)
 }
 
-/// The `_s` fills: [`in_place_s`]'s checks, then the plain fill. A character that the
-/// page has not empties the string, and one of two bytes that does not end with the filled
-/// part is written as far as it goes, `_mbsset_s`'s last byte 0: both `EILSEQ` (native
-/// run C16).
+/// The `_s` fills: [`in_place_s`]'s checks, then whole characters as far as `count` and
+/// the string go (native runs C16 and C17). Each of these is `EILSEQ`:
+/// - a character that the page has not, which empties the string;
+/// - a string that ends within the new character, 0 at that place;
+/// - an old character that is cut in half, whose rest is a space, or 0 at the string's end;
+/// - a count of bytes that ends within the new character.
 pub fn set_s(st: impl Crt, s: GuestPtr<u8>, size: usize, c: u32, count: Count, locale: LocalePtr) -> i32 {
     let len = match in_place_s(st, s, size) {
         Ok(len) => len,
@@ -880,17 +878,24 @@ pub fn set_s(st: impl Crt, s: GuestPtr<u8>, size: usize, c: u32, count: Count, l
         errno::set_in(st, EILSEQ);
         return EILSEQ;
     };
-    fill(st, s, len, c, count, locale);
-    let cut = match count {
-        Count::All => len % 2 != 0,
-        Count::Bytes(n) => len.min(n) % 2 != 0,
-        Count::Chars(n) => len % 2 != 0 && n > len / 2,
+    let one = if c > 0xff { 2 } else { 1 };
+    let (chars, mut whole) = match count {
+        Count::All => (usize::MAX, true),
+        Count::Bytes(n) => (n / one, n % one == 0),
+        Count::Chars(n) => (n, true),
     };
-    if c <= 0xff || !cut {
-        return 0;
+    let room = len / one;
+    let n = room.min(chars) * one;
+    if chars > room && n < len {
+        s.add(n).write(0);
+        whole = false;
+    } else if n < len && !mbs::begins_at(ptr::bytes(s.addr(), len), n, lead_of(st, locale)) {
+        s.add(n).write(if n + 1 == len { 0 } else { b' ' });
+        whole = false;
     }
-    if matches!(count, Count::All) {
-        s.add(len - 1).write(0);
+    mbs::fill(&mut GuestBytes(s), n, c);
+    if whole {
+        return 0;
     }
     errno::set_in(st, EILSEQ);
     EILSEQ

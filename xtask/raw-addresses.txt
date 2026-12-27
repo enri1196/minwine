@@ -10,7 +10,7 @@ cfgmgr32 0 0
 combase 31 112
 comctl32 77 304
 comdlg32 13 89
-crt-text 12 75
+crt-text 12 74
 crypt32 33 97
 cryptsp 0 0
 dbghelp 16 49

@@ -554,8 +554,8 @@ pub fn localtime_s_in<T: Time>(st: impl Runtime, dst: GuestPtr<Tm>, src: GuestPt
 /// -1 with `EINVAL` when it is not one of `times`, in `st` (D154). Of the `tm` only the
 /// month is then brought into its range (native run C13), and not even that for a year
 /// far from `times` (native runs C14 and C15).
-fn make(
-    st: impl Runtime,
+fn make<R: Runtime>(
+    st: R,
     tm: GuestPtr<Tm>,
     times: RangeInclusive<i64>,
     f: impl FnOnce(&Tm) -> Option<(i64, Tm)>,
@@ -564,14 +564,20 @@ fn make(
         return invalid::fail_in(st, -1);
     }
     let given = tm.read();
-    match f(&given).filter(|(t, _)| times.contains(t)) {
+    // The year is looked at before the month is added to it (native run C17).
+    let years = 69..=if *times.end() > i32::MAX.into() || R::LEGACY && !cfg!(target_arch = "x86") {
+        if R::LEGACY { 1101 } else { 1102 }
+    } else {
+        139
+    };
+    let made = if years.contains(&given.year) { f(&given) } else { None };
+    match made.filter(|(t, _)| times.contains(t)) {
         Some((t, n)) => {
             tm.write(n);
             t
         }
         None => {
-            let last = if *times.end() > i32::MAX.into() { 1102 } else { 139 };
-            if !(0..12).contains(&given.mon) && (69..=last).contains(&given.year) {
+            if !(0..12).contains(&given.mon) && years.contains(&given.year) {
                 field!(tm, Tm.mon).write(given.mon.rem_euclid(12));
             }
             errno::set_in(st, EINVAL);

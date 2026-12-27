@@ -109,11 +109,9 @@ pub fn wide_to_mb_at(ctype: Locale, c: u32) -> Option<([u8; 4], usize)> {
     }
 }
 
-/// Whether the `LC_CTYPE` locale of `st` has a byte for `c`; in UTF-8, where only half a
-/// surrogate pair has none, always.
+/// Whether the `LC_CTYPE` locale of `st` has bytes for `c`.
 pub fn has_character(st: impl Crt, c: u16) -> bool {
-    let ctype = state_in(st).get(2);
-    ctype == Locale::Utf8 || wide_to_mb_at(ctype, c.into()).is_some()
+    wide_to_mb_at(state_in(st).get(2), c.into()).is_some()
 }
 
 /// The byte that Windows' converter of one character leaves for one that `ctype` has not
@@ -135,7 +133,8 @@ pub enum NoCharacter {
 }
 
 /// The character at `src`, at most `max` bytes, in the `LC_CTYPE` locale
-/// `ctype`: its UTF-16 units and bytes.
+/// `ctype`: its UTF-16 units and bytes. In UTF-8 a byte that cannot go on with the
+/// character is found before the end of a text that cuts it (native run C17).
 pub fn read_character(ctype: Locale, src: GuestPtr<u8>, max: usize) -> Result<([u16; 2], usize, usize), NoCharacter> {
     if max == 0 {
         return Err(NoCharacter::Invalid);
@@ -145,22 +144,22 @@ pub fn read_character(ctype: Locale, src: GuestPtr<u8>, max: usize) -> Result<([
     let n = if ctype == Locale::Utf8 {
         match bytes[0] {
             0..=0x7f => 1,
-            0xc2..=0xdf => 2,
+            0xc0..=0xdf => 2,
             0xe0..=0xef => 3,
-            0xf0..=0xf4 => 4,
+            0xf0..=0xf7 => 4,
             _ => return Err(NoCharacter::Invalid),
         }
     } else {
         1
     };
+    for (i, byte) in bytes.iter_mut().enumerate().take(n.min(max)).skip(1) {
+        *byte = src.add(i).read();
+        if !matches!(*byte, 0x80..=0xbf) {
+            return Err(NoCharacter::Invalid);
+        }
+    }
     if max < n {
         return Err(NoCharacter::Cut);
-    }
-    for (i, byte) in bytes.iter_mut().enumerate().take(n).skip(1) {
-        *byte = src.add(i).read();
-        if *byte == 0 {
-            return Err(NoCharacter::Cut);
-        }
     }
     mb_to_wide_at(ctype, &bytes[..n]).ok_or(NoCharacter::Invalid)
 }
@@ -169,10 +168,10 @@ pub fn mbtowc_in(st: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usize
     mbtowc_l_in(st, out, src, max, LocalePtr::null())
 }
 
-/// msvcrt's gives 0 for no bytes, without an error (r1, D1402). A character that the text
-/// cuts is -1 without `EILSEQ` (native run C16).
-pub fn mbtowc_l_in<S: Crt>(st: S, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usize, locale: LocalePtr) -> i32 {
-    if src.is_null() || S::LEGACY_TEXT && max == 0 {
+/// 0 for no bytes, without an error (r1, D1402, and native run C17). A character that the
+/// count cuts is -1 without `EILSEQ` (native run C16).
+pub fn mbtowc_l_in(st: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usize, locale: LocalePtr) -> i32 {
+    if src.is_null() || max == 0 {
         return 0;
     }
     let (units, count, bytes) = match read_character(ctype_of(st, locale), src, max) {
@@ -214,7 +213,8 @@ pub fn mbstowcs_in(st: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usi
 }
 
 /// ucrtbase's looks at the count only where Windows converts by a code page of one
-/// byte for each character, and msvcrt's always (native run C14, D1463).
+/// byte for each character, and msvcrt's always (native run C14, D1463). In UTF-8 a text
+/// whose first character is invalid leaves an empty string (native run C17).
 pub fn mbstowcs_l_in<S: Crt>(st: S, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usize, locale: LocalePtr) -> usize {
     if let Some(result) = nothing_to_convert(st, out.is_null(), src.is_null(), max) {
         return result;
@@ -227,6 +227,9 @@ pub fn mbstowcs_l_in<S: Crt>(st: S, out: GuestPtr<u16>, src: GuestPtr<u8>, max: 
     let (mut bytes, mut written) = (0, 0);
     while out.is_null() || written < max {
         let Ok((units, n, used)) = read_character(ctype, src.add(bytes), 4) else {
+            if ctype == Locale::Utf8 && written == 0 {
+                answer(out, 0);
+            }
             errno::set_in(st, errno::EILSEQ);
             return INVALID;
         };
@@ -259,6 +262,9 @@ fn nothing_to_convert<S: Crt>(st: S, no_buffer: bool, no_text: bool, max: usize)
     (no_text || S::LEGACY_TEXT && max > i32::MAX as usize).then(|| crate::invalid::fail_late(st, INVALID))
 }
 
+/// In a code page a character that it has not is written as its [`substitute`], and the
+/// result is -1 with `EILSEQ` in the end; in "C" the first one ends the conversion, and in
+/// UTF-8 one is found behind the last place too (native run C17).
 pub fn wcstombs_l_in(st: impl Crt, out: GuestPtr<u8>, src: GuestPtr<u16>, max: usize, locale: LocalePtr) -> usize {
     if let Some(result) = nothing_to_convert(st, out.is_null(), src.is_null(), max) {
         return result;
@@ -269,11 +275,18 @@ pub fn wcstombs_l_in(st: impl Crt, out: GuestPtr<u8>, src: GuestPtr<u16>, max: u
         // for msvcrt, for ucrtbase inferred).
         return u16::length(src);
     }
-    let (mut units, mut written) = (0, 0);
-    while out.is_null() || written < max {
-        let Some((b, n, used)) = next_wide(ctype, src.add(units)) else {
-            errno::set_in(st, errno::EILSEQ);
-            return INVALID;
+    let (mut units, mut written, mut missing) = (0, 0, false);
+    while out.is_null() || written < max || ctype == Locale::Utf8 {
+        let (b, n, used) = match next_wide(ctype, src.add(units)) {
+            Some(character) => character,
+            None if matches!(ctype, Locale::Ansi | Locale::Oem) => {
+                missing = true;
+                ([b'?', 0, 0, 0], 1, 1)
+            }
+            None => {
+                errno::set_in(st, errno::EILSEQ);
+                return INVALID;
+            }
         };
         if !out.is_null() {
             if n > max - written {
@@ -286,6 +299,10 @@ pub fn wcstombs_l_in(st: impl Crt, out: GuestPtr<u8>, src: GuestPtr<u16>, max: u
         }
         written += n;
         units += used;
+    }
+    if missing {
+        errno::set_in(st, errno::EILSEQ);
+        return INVALID;
     }
     written
 }
@@ -366,7 +383,8 @@ pub fn store_pending(ps: GuestPtr<MbState>, p: Pending) {
     field!(ps, MbState.state).write(0);
 }
 
-/// `mbrtowc` in CRT state `cs`: its `LC_CTYPE` locale, its `errno`.
+/// `mbrtowc` in CRT state `cs`: its `LC_CTYPE` locale, its `errno`. In UTF-8 a NUL is
+/// stored when there is no character (native run C17).
 fn mbrtowc_at(cs: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, n: usize, ps: GuestPtr<MbState>) -> usize {
     let (src, n) = if src.is_null() { (GuestPtr::new(c"".as_ptr() as u64), 1) } else { (src, n) };
     let mut st = load_pending(ps);
@@ -375,6 +393,7 @@ fn mbrtowc_at(cs: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, n: usize, ps:
         loop {
             if used == n {
                 store_pending(ps, st);
+                answer(out, 0);
                 return INCOMPLETE;
             }
             let b = src.add(used).read();
@@ -384,6 +403,7 @@ fn mbrtowc_at(cs: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, n: usize, ps:
                 Step::Incomplete => {}
                 Step::Invalid => {
                     store_pending(ps, Pending::default());
+                    answer(out, 0);
                     errno::set_in(cs, EILSEQ);
                     return INVALID;
                 }
@@ -456,6 +476,8 @@ pub fn mbsrtowcs_in(
 /// `wcsrtombs`'s, by CRT state (D888).
 pub static WCSRTOMBS_STATE: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
+/// A character that the locale has not leaves its [`substitute`] in a code page. Where each
+/// character is one byte the one behind the last place is not looked at (native run C17).
 pub fn wcsrtombs_in(
     st: impl Crt,
     out: GuestPtr<u8>,
@@ -472,10 +494,18 @@ pub fn wcsrtombs_in(
         return crate::invalid::fail_late(st, INVALID);
     }
     store_pending(ps, Pending::default());
+    let ctype = state_in(st).get(2);
     let mut n = 0;
     loop {
-        let Some((b, k, used)) = next_wide(state_in(st).get(2), at) else {
+        if !out.is_null() && n == count && ctype != Locale::Utf8 {
+            src.write(at);
+            return n;
+        }
+        let Some((b, k, used)) = next_wide(ctype, at) else {
             if !out.is_null() {
+                if let Some(byte @ 1..) = substitute(ctype) {
+                    out.add(n).write(byte);
+                }
                 src.write(at);
             }
             errno::set_in(st, EILSEQ);
@@ -634,9 +664,11 @@ pub fn wcstombs_s_l_in(
         return fail_s(st, ret, dst, size, EINVAL);
     }
     let ctype = ctype_of(st, locale);
-    let (mut units, mut stored, mut truncated) = (0, 0, false);
+    let (mut units, mut stored) = (0, 0);
     loop {
-        if !dst.is_null() && count != TRUNCATE && stored == count {
+        // Where each character is one byte, the one behind the last place is not looked at.
+        let full = if count == TRUNCATE { ctype != Locale::Utf8 && stored == size } else { stored == count };
+        if !dst.is_null() && full {
             break;
         }
         let Some((b, n, used)) = next_wide(ctype, src.add(units)) else {
@@ -652,7 +684,6 @@ pub fn wcstombs_s_l_in(
             let capacity = if count == TRUNCATE { size } else { size - 1 };
             if !crt::secure::conversion_fits(capacity as u64, stored as u64, n as u64) {
                 if count == TRUNCATE {
-                    truncated = true;
                     break;
                 }
                 return fail_s(st, ret, dst, size, ERANGE);
@@ -662,11 +693,10 @@ pub fn wcstombs_s_l_in(
         stored += n;
         units += used;
     }
+    // A character of several bytes that does not fit is no truncation (native run C17).
+    let truncated = !dst.is_null() && stored == size;
     if !dst.is_null() {
-        if stored == size {
-            stored -= 1;
-            truncated = true;
-        }
+        stored -= usize::from(truncated);
         dst.add(stored).write(0);
     }
     answer(ret, stored + 1);

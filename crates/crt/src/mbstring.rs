@@ -317,10 +317,10 @@ impl Page {
         c <= 0xffff && self.lead((c >> 8) as u8) && self.trail(c as u8)
     }
 
-    /// Whether `c` is a character by itself: a byte that is no lead byte, or a
-    /// [`legal`](Self::legal) pair, as the `_mbsset_s` forms want it (native run C16).
+    /// Whether `c` is a character by itself: a byte that is no lead byte, or a lead byte
+    /// and any other but 0, as the `_mbsset_s` forms want it (native runs C16 and C17).
     pub fn valid(self, c: u32) -> bool {
-        if c <= 0xff { !self.lead(c as u8) } else { self.legal(c) }
+        if c <= 0xff { !self.lead(c as u8) } else { self.lead((c >> 8) as u8) && c & 0xff != 0 }
     }
 }
 
@@ -769,7 +769,14 @@ mod tests {
         }
         assert!(p.legal(0x8140) && p.legal(0xfcfc) && p.legal(0xe07e));
         assert!(!p.legal(0x817f) && !p.legal(0x8130) && !p.legal(0xa040) && !p.legal(0x41) && !p.legal(0x18140));
-        assert!(p.valid(0x41) && !p.valid(0x81) && p.valid(0x82a0) && !p.valid(0x827f) && !p.valid(0x15c));
+        assert!(
+            p.valid(0x41)
+                && !p.valid(0x81)
+                && p.valid(0x82a0)
+                && p.valid(0x827f)
+                && !p.valid(0x8200)
+                && !p.valid(0x15c)
+        );
         let none = Page(0);
         assert_eq!((0..=255u8).map(|b| none.bits(b)).max(), Some(0));
         assert!(none.valid(0x81) && !none.valid(0x8140));

@@ -2,7 +2,7 @@
 // cflags: -fno-builtin
 //
 // What the typed rework repaired in the C runtime's files, streams, locale, times and
-// exit (D1463), each line as native runs C8 and C11 to C14 (docs/m11-evidence/typed/)
+// exit (D1463), each line as native runs C8 and C11 to C18 (docs/m11-evidence/typed/)
 // have it. The program checks itself: one line for each thing, and the number of
 // those that are wrong as the exit code. An exit case and the process without
 // standard handles are children of it.
@@ -711,6 +711,174 @@ static void multibyte_fills(void) {
     _setmbcp(0);
 }
 
+// ------------------------------------------------------- what C17 and C18 answered
+
+static int print_in(unsigned options, char *out, size_t count, const char *format, ...) {
+    F(int, __stdio_common_vsprintf, (unsigned long long, char *, size_t, const char *, void *, __builtin_va_list));
+    __builtin_va_list va;
+    __builtin_va_start(va, format);
+    int n = __stdio_common_vsprintf(options, out, count, format, 0, va);
+    __builtin_va_end(va);
+    return n;
+}
+
+static int print_n_s(char *out, size_t size, size_t count, const char *format, ...) {
+    F(int, __stdio_common_vsnprintf_s,
+      (unsigned long long, char *, size_t, size_t, const char *, void *, __builtin_va_list));
+    __builtin_va_list va;
+    __builtin_va_start(va, format);
+    int n = __stdio_common_vsnprintf_s(0, out, size, count, format, 0, va);
+    __builtin_va_end(va);
+    return n;
+}
+
+static void formats(void) {
+    char b[16];
+    fill(b);
+    seed();
+    check("a format that ends inside a specification", print(b, "a%5") == 1 && left(77, 77, 0) && is(b, "a", 2));
+    check("a unit that is no conversion", print(b, "%5-d|%.3.4d|%y", 1) == 8 && left(77, 77, 0) && is(b, "-d|.4d|y", 9));
+    check("a width before %%", print(b, "%5%") == 1 && is(b, "%", 2));
+    check("an I that is no size", print(b, "%I6|%Ild", 5) == 3 && is(b, "6|5", 4));
+    check("the sizes of integers", print(b, "%hd|%hhd", 5, 6) == 3 && left(77, 77, 0) && is(b, "5|6", 4));
+    fill(b);
+    seed();
+    check("two sizes", print(b, "a%hld", 1) == -1 && left(22, 77, 1) && is(b, "a\0#", 3));
+    seed();
+    check("a w before %d", print(b, "a%wd", 1) == -1 && left(22, 77, 1));
+    fill(b);
+    seed();
+    check("an _s function with a width before %%", print_s(b, "a%5%") == -1 && left(22, 77, 1) && b[0] == 0);
+    check("and with a cut specification", print_s(b, "a%5") == -1 && b[0] == 0);
+}
+
+static void endings(void) {
+    char b[16];
+    fill(b);
+    seed();
+    check("a text as long as the buffer", print_in(0, b, 3, "abc") == -2 && left(77, 77, 0) && is(b, "ab\0#", 4));
+    fill(b);
+    check("the same for _snprintf", print_in(1, b, 3, "abc") == 3 && is(b, "abc#", 4));
+    fill(b);
+    check("the same for snprintf", print_in(2, b, 3, "abc") == 3 && is(b, "ab\0#", 4));
+    fill(b);
+    seed();
+    check("a bad format behind the end", print_in(1, b, 2, "abc%hld", 1) == -1 && left(77, 77, 0) && is(b, "ab#", 3));
+    fill(b);
+    check("a bad format for snprintf", print_in(2, b, 8, "ab%hld", 1) == -1 && is(b, "\0b#", 3));
+    fill(b);
+    seed();
+    check("a text and more than its place", print_n_s(b, 8, 8, "ab") == 2 && left(77, 77, 0) && is(b, "ab\0####\0#", 9));
+    fill(b);
+    check("and with a smaller count", print_n_s(b, 8, 3, "ab") == 2 && is(b, "ab\0#####", 8));
+}
+
+static void scans(void) {
+    F(const char *, setlocale, (int, const char *));
+    char b[16];
+    fill(b);
+    seed();
+    check("%3c of two characters", scan("ab", (size_t)-1, "%3c", b, 9u) == -1 && left(77, 77, 0) && is(b, "ab#", 3));
+    check("%*3c of two characters", scan("ab", (size_t)-1, "%*3c") == -1);
+    fill(b);
+    check("a size that text does not take", scan("a", (size_t)-1, "%hhs", b, 9u) == 0 && scan("a", (size_t)-1, "%zs", b, 9u) == 0 &&
+                                                scan("a", (size_t)-1, "%h[a]", b, 9u) == 0 && b[0] == '#');
+    check("%hf", scan("1", (size_t)-1, "%hf", b) == 0 && b[0] == '#');
+    WCHAR w[4] = {'#', '#', '#', '#'};
+    check("%Ls", scan("a", (size_t)-1, "%Ls", w, 4u) == 1 && w[0] == 'a' && w[1] == 0);
+    static const WCHAR upper[] = {'%', 'S', 0}, in[] = {'a', 0};
+    check("a wide scan for %S", scan_wide(in, upper, b) == 1 && is(b, "a\0#", 3));
+    setlocale(0, ".UTF-8");
+    fill(b);
+    check("%*lc goes on by one byte", scan("\xc3\xa9z", (size_t)-1, "%*lc%c", b, 1u) == 1 && b[0] == '\xa9');
+    setlocale(0, "C");
+}
+
+static void surrogates(void) {
+    F(const char *, setlocale, (int, const char *));
+    F(void *, fopen, (const char *, const char *));
+    F(int, fclose, (void *));
+    F(int, fgetc, (void *));
+    F(WCHAR, fputwc, (WCHAR, void *));
+    F(int, fputws, (const WCHAR *, void *));
+    F(WCHAR, ungetwc, (WCHAR, void *));
+    static const WCHAR pair[] = {'a', 0xD83D, 0xDE00, 'b', 0}, all[] = {'<', '%', 'l', 's', '>', 0};
+    setlocale(0, ".UTF-8");
+    void *f = fopen(file, "w");
+    seed();
+    check("fputwc of half a pair", fputwc(0xD83D, f) == 0xD83D && left(42, 77, 0));
+    seed();
+    check("fputws of a pair", fputws(pair, f) == 0 && left(42, 77, 0));
+    seed();
+    check("%ls of a pair", print_wide(f, all, pair) == 6 && left(77, 77, 0));
+    fclose(f);
+    check("the file has the rest", holds("ab<ab>", 6));
+    f = fopen(file, "r");
+    seed();
+    check("ungetwc of half a pair", ungetwc(0xD83D, f) == 0xD83D && left(42, 77, 0) && fgetc(f) == 'a');
+    fclose(f);
+    setlocale(0, "C");
+}
+
+static void texts_in_a_code_page(void) {
+    F(const char *, setlocale, (int, const char *));
+    F(int, mbtowc, (WCHAR *, const char *, size_t));
+    F(int, mblen, (const char *, size_t));
+    F(size_t, mbrtowc, (WCHAR *, const char *, size_t, void *));
+    F(size_t, mbstowcs, (WCHAR *, const char *, size_t));
+    F(size_t, wcstombs, (char *, const WCHAR *, size_t));
+    F(size_t, wcsrtombs, (char *, const WCHAR **, size_t, void *));
+    F(int, wcstombs_s, (size_t *, char *, size_t, const WCHAR *, size_t));
+    static const WCHAR other[] = {'a', 0x0436, 'b', 0}, euro[] = {'a', 0x20AC, 0};
+    char b[16];
+    size_t n;
+    WCHAR w = 7;
+    seed();
+    check("mbtowc and mblen of no bytes", mbtowc(&w, "a", 0) == 0 && mblen("a", 0) == 0 && w == 7 && left(77, 77, 0));
+    const WCHAR *at = other;
+    fill(b);
+    check("wcsrtombs stops at the last place", wcsrtombs(b, &at, 1, 0) == 1 && at == other + 1 && left(77, 77, 0) && is(b, "a#", 2));
+    setlocale(0, ".1252");
+    fill(b);
+    check("wcstombs in 1252 goes on", wcstombs(b, other, 9) == (size_t)-1 && left(42, 77, 0) && is(b, "a?b\0#", 5));
+    at = other, fill(b);
+    check("wcsrtombs in 1252 stops", wcsrtombs(b, &at, 9, 0) == (size_t)-1 && at == other + 1 && is(b, "a?#", 3));
+    setlocale(0, ".UTF-8");
+    seed();
+    check("mbtowc of a byte that does not go on", mbtowc(&w, "\xe2z", 2) == -1 && left(42, 77, 0));
+    seed();
+    check("mbtowc before the end is known", mbtowc(&w, "\xc0", 1) == -1 && left(77, 77, 0));
+    unsigned state[2] = {0};
+    w = 7;
+    check("mbrtowc of a part stores 0", mbrtowc(&w, "\xe2", 1, state) == (size_t)-2 && w == 0);
+    WCHAR out[4] = {7, 7, 7, 7};
+    check("mbstowcs of no character stores 0", mbstowcs(out, "\x80", 4) == (size_t)-1 && out[0] == 0 && out[1] == 7);
+    fill(b);
+    check("wcstombs_s without room for the last", wcstombs_s(&n, b, 3, euro, (size_t)-1) == 0 && n == 2 && is(b, "a\0", 2));
+    setlocale(0, "C");
+}
+
+static void small_things(void) {
+    F(int, _setmbcp, (int));
+    F(unsigned char *, _mbsset, (unsigned char *, unsigned));
+    F(unsigned char *, _mbsnbset, (unsigned char *, unsigned, size_t));
+    F(int, _isblank_l, (int, void *));
+    F(int, isblank, (int));
+    F(long long, _mktime64, (int *));
+    F(int, _mktime32, (int *));
+    int early[9] = {0, 0, 0, 2, 26, 68, 5, 5, 0}, late[9] = {0, 0, 0, 2, -14, 140, 5, 5, 0};
+    seed();
+    check("_mktime64 looks at the year first", _mktime64(early) == -1 && left(22, 77, 0) && early[4] == 26 && early[6] == 5);
+    check("_mktime32 looks at the year first", _mktime32(late) == -1 && late[4] == -14 && late[5] == 140);
+    check("_isblank_l has no tab", _isblank_l(9, 0) == 0 && _isblank_l(' ', 0) && isblank(9));
+    _setmbcp(932);
+    unsigned char a[] = "ab";
+    seed();
+    check("_mbsset with any second byte", _mbsset(a, 0x827F) && is((char *)a, "\x82\x7f", 3) && left(77, 77, 0));
+    check("_mbsnbset of nothing by a bad character", _mbsnbset(a, 0x8100, 0) == a && left(22, 77, 0));
+    _setmbcp(0);
+}
+
 /// Without standard handles: what is wrong, as the exit code.
 static void no_handles(void) {
     F(int, _open, (const char *, int, int));
@@ -773,6 +941,12 @@ void entry(void) {
     one_character();
     names_and_texts();
     multibyte_fills();
+    formats();
+    endings();
+    scans();
+    surrogates();
+    texts_in_a_code_page();
+    small_things();
     make("abc", 3);
     DWORD code = child('n');
     say("without standard handles it ends with "), number(code), say("\n");

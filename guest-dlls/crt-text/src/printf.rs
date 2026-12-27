@@ -1,6 +1,7 @@
 //! `printf` into the caller's buffer: `crt::printf` over guest memory (D106).
 
-use crt::printf::{self, Config, Env, Error, Out, STANDARD_SNPRINTF_BEHAVIOR};
+use crt::printf::{self, Config, Env, Error, LEGACY_VSPRINTF_NULL_TERMINATION, Out, STANDARD_SNPRINTF_BEHAVIOR};
+use crt::secure;
 use guest_common::ptr::{self, GuestPtr, PTR_BYTES, VaList, start_of};
 
 use crate::errno::{self, EILSEQ, ERANGE};
@@ -120,8 +121,60 @@ pub fn to_result(st: impl Crt, r: Result<usize, Error>) -> i32 {
     }
 }
 
-/// After a character that the locale has not, what was written stays, terminated; a
-/// bad format empties the buffer (native run C16).
+/// How the text in a buffer ends.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ending {
+    /// `_snprintf`'s: a NUL if there is room for it.
+    IfRoom,
+    /// C's `snprintf`: always a NUL, and the length that the whole output has.
+    Always,
+    /// Always a NUL, and [`CUT`] when the text and the NUL do not fit.
+    Cut,
+}
+
+/// The output and its NUL do not fit.
+const CUT: i32 = -2;
+
+/// Format to the `count` units at `buf`: the length, -1 after an error, or [`CUT`]. Without
+/// [`Ending::Always`] the first unit that does not fit ends the output, and a bad format
+/// behind it is not found (native run C18).
+fn format_into<C: Unit, S: Crt>(
+    st: S,
+    cfg: &Config,
+    ending: Ending,
+    buf: GuestPtr<C>,
+    count: usize,
+    format: GuestPtr<C>,
+    va: VaPtr,
+) -> i32 {
+    let terminate = |at: usize| buf.add(at).write(C::NUL);
+    let mut out = BufOut::new(buf, count);
+    let r = printf::format::<C, _, _>(format.addr(), &mut GuestEnv::new_in(st, va), &mut out, cfg);
+    let n = out.n;
+    if ending == Ending::Always {
+        if count > 0 {
+            terminate(if r.is_err() { 0 } else { n.min(count - 1) });
+        }
+        return to_result(st, r);
+    }
+    let result = if n > count && r != Err(Error::Encoding) { -1 } else { to_result(st, r) };
+    if n < count {
+        // msvcrt empties the buffer after a bad format (native run C16).
+        terminate(if S::LEGACY_TEXT && r == Err(Error::Invalid) { 0 } else { n });
+        result
+    } else if ending == Ending::Cut {
+        if count > 0 {
+            terminate(count - 1);
+        }
+        CUT
+    } else if n == count {
+        result
+    } else {
+        -1
+    }
+}
+
+/// The options word says how the text ends ([`Ending`]).
 pub fn common_vsprintf_with<C: Unit>(
     st: impl Crt,
     cfg: &Config,
@@ -130,35 +183,17 @@ pub fn common_vsprintf_with<C: Unit>(
     format: GuestPtr<C>,
     va: VaPtr,
 ) -> i32 {
-    let options = cfg.options;
     if format.is_null() || (buf.is_null() && count != 0) {
         return invalid::fail_late(st, -1);
     }
-    let terminate = |at: usize| buf.add(at).write(C::NUL);
-    let mut out = BufOut::new(buf, count);
-    let len = match printf::format::<C, _, _>(format.addr(), &mut GuestEnv::new_in(st, va), &mut out, cfg) {
-        Ok(len) => len,
-        Err(e) => {
-            if count > 0 {
-                terminate(if e == Error::Encoding { out.n.min(count - 1) } else { 0 });
-            }
-            return to_result(st, Err(e));
-        }
-    };
-    if options & STANDARD_SNPRINTF_BEHAVIOR != 0 {
-        if count > 0 {
-            terminate(len.min(count - 1));
-        }
-        return len.min(i32::MAX as usize) as i32;
-    }
-    if len < count {
-        terminate(len);
-        len as i32
-    } else if len == count {
-        len as i32
+    let ending = if cfg.options & STANDARD_SNPRINTF_BEHAVIOR != 0 {
+        Ending::Always
+    } else if cfg.msvcrt || cfg.options & LEGACY_VSPRINTF_NULL_TERMINATION != 0 {
+        Ending::IfRoom
     } else {
-        -1
-    }
+        Ending::Cut
+    };
+    format_into(st, cfg, ending, buf, count, format, va)
 }
 
 /// The `_s` buffer functions: the buffer and format must be given and the
@@ -167,7 +202,7 @@ pub fn common_vsprintf_with<C: Unit>(
 /// ("sprintf_s", Microsoft Learn). The rest of the buffer then holds the cut
 /// text with its terminator, and without a format nothing is written: msvcrt's
 /// in native run 51923981536, inferred for ucrtbase. A character that the locale has not
-/// leaves an empty string too, in ucrtbase with a terminator behind the text (C16).
+/// leaves an empty string too, with a terminator behind the text (C16).
 pub fn common_vsprintf_s<C: Unit, S: Crt>(
     st: S,
     cfg: &Config,
@@ -176,36 +211,28 @@ pub fn common_vsprintf_s<C: Unit, S: Crt>(
     format: GuestPtr<C>,
     va: VaPtr,
 ) -> i32 {
-    let terminate = |at: usize| buf.add(at).write(C::NUL);
     if format.is_null() || buf.is_null() || count == 0 {
         return invalid::fail_late(st, -1);
     }
-    let mut out = BufOut::new(buf, count - 1);
-    match printf::format::<C, _, _>(format.addr(), &mut GuestEnv::new_in(st, va), &mut out, cfg) {
-        Ok(n) if n < count => {
-            terminate(n);
-            n as i32
-        }
-        Ok(_) => {
-            terminate(count - 1);
-            terminate(0);
-            invalid::fail_late_with(st, ERANGE, -1)
-        }
-        Err(e) => {
-            if e == Error::Encoding && !S::LEGACY_TEXT {
-                terminate(out.n.min(count - 1));
-            }
-            terminate(0);
-            to_result(st, Err(e))
-        }
+    emptied(st, buf, format_into(st, cfg, Ending::Cut, buf, count, format, va))
+}
+
+/// The result `n` of an `_s` function: after an error `buf` is empty, and output that did
+/// not fit is one.
+fn emptied<C: Unit>(st: impl Crt, buf: GuestPtr<C>, n: i32) -> i32 {
+    if n < 0 {
+        buf.write(C::NUL);
     }
+    if n == CUT { invalid::fail_late_with(st, ERANGE, -1) } else { n }
 }
 
 /// Learn's `_vsnprintf_s` behaviour summary: `count` limits the
 /// characters written, `_TRUNCATE` writes what fits; output that does not
 /// fit the buffer without `_TRUNCATE` empties it (as [`common_vsprintf_s`]
 /// does), runs the handler and is -1 with `ERANGE`. msvcrt sets `ERANGE` for a
-/// text cut by `_TRUNCATE` too (native run 51923981536).
+/// text cut by `_TRUNCATE` too (native run 51923981536). A `count` that is no less than
+/// `size` puts a NUL at the buffer's last place too, whatever the text's length is (native
+/// run C18).
 pub fn common_vsnprintf_s<C: Unit>(
     st: impl Crt,
     cfg: &Config,
@@ -224,34 +251,22 @@ pub fn common_vsnprintf_s<C: Unit>(
     if size == 0 {
         return invalid::fail_late(st, -1);
     }
-    let terminate = |at: usize| buf.add(at).write(C::NUL);
     if count == 0 {
-        terminate(0);
+        buf.write(C::NUL);
         return -1;
     }
-    let truncate = count == crt::secure::TRUNCATE as usize;
-    // What may be stored before the terminator.
-    let cap = if truncate || count >= size { size - 1 } else { count };
-    let mut out = BufOut { buf, cap, n: 0 };
-    let len = match printf::format::<C, _, _>(format.addr(), &mut GuestEnv::new_in(st, va), &mut out, cfg) {
-        Ok(len) => len,
-        Err(e) => {
-            terminate(out.n.min(cap));
-            return to_result(st, Err(e));
-        }
-    };
-    if len <= cap {
-        terminate(len);
-        return len.min(i32::MAX as usize) as i32;
+    let truncate = count == secure::TRUNCATE as usize;
+    let limited = !truncate && size > count;
+    let room = if limited { count + 1 } else { size };
+    let n = format_into(st, cfg, Ending::Cut, buf, room, format, va);
+    if !limited {
+        buf.add(size - 1).write(C::NUL);
     }
-    if truncate || count < size {
-        terminate(cap);
+    if n == CUT && (truncate || limited) {
         if truncate && cfg.msvcrt {
             errno::set_in(st, ERANGE);
         }
         return -1;
     }
-    terminate(cap);
-    terminate(0);
-    invalid::fail_late_with(st, ERANGE, -1)
+    emptied(st, buf, n)
 }

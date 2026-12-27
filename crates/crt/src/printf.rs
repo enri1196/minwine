@@ -85,9 +85,10 @@ pub trait Env {
 /// Where the units go.
 pub trait Out<C: Unit> {
     fn put(&mut self, s: &[C]);
-    /// What is written for `c`, a unit of an argument and not of the format.
-    fn converted(&mut self, c: C) -> C {
-        c
+    /// What is written for `c`, a unit of an argument and not of the format: nothing for
+    /// `None`, which still counts.
+    fn converted(&mut self, c: C) -> Option<C> {
+        Some(c)
     }
 }
 
@@ -109,12 +110,15 @@ pub struct Config {
     /// A character that has no meaning as a conversion is copied, and a
     /// format that ends inside a specification ends the output, instead of
     /// [`Error::Invalid`]: msvcrt.dll's functions without `_s` or `_p`
-    /// (D1328).
+    /// (D1328), and ucrtbase's, where sizes that do not go together or with the
+    /// conversion are an error all the same (native run C18).
     pub lenient: bool,
     /// `%n$` and `*n$` are accepted (`__stdio_common_v*printf_p`, D182).
     pub positional: bool,
-    /// UCRT's `T` size prefix is accepted: `%Ts` and `%Tc` take an
-    /// argument as wide as the format string (D864).
+    /// ucrtbase's own size prefixes. `T` is accepted: `%Ts` and `%Tc` take an
+    /// argument as wide as the format string (D864). An `I` that no integer
+    /// conversion follows is none, a second prefix is an error, and so are `w`, `T` and
+    /// `L` before an integer conversion (native run C18).
     pub t_size: bool,
 }
 
@@ -155,8 +159,10 @@ impl<C: Unit, O: Out<C>> W<'_, C, O> {
     /// The units of an argument.
     fn text(&mut self, units: &[C]) {
         for &c in units {
-            let c = self.out.converted(c);
-            self.unit(c);
+            match self.out.converted(c) {
+                Some(c) => self.unit(c),
+                None => self.count += 1,
+            }
         }
     }
 
@@ -504,6 +510,7 @@ fn run<C: Unit, E: Env, O: Out<C>>(
             w.unit(C::from_u32(c));
             continue;
         }
+        let start = p;
         // The position of a `_p` specification.
         let index = if positional.is_some() { position::<C, E>(env, &mut p) } else { None };
         // Flags.
@@ -576,8 +583,20 @@ fn run<C: Unit, E: Env, O: Out<C>>(
             // Not for the usual conversions, which it would give back.
             (size, c) =
                 msvcrt_size(c, step, &mut p, |a| if C::WIDE { u32::from(env.unit(a)) } else { u32::from(env.byte(a)) });
-        } else if c < 0x80 {
-            match c as u8 {
+        } else {
+            let integer = |c: u32| matches!(u8::try_from(c), Ok(b'd' | b'i' | b'o' | b'u' | b'x' | b'X'));
+            if cfg.t_size && c == u32::from(b'I') {
+                // No further than the format's end.
+                let sized = match u8::try_from(peek(env, p, 0)) {
+                    Ok(b'6') => peek(env, p, 1) == u32::from(b'4'),
+                    Ok(b'3') => peek(env, p, 1) == u32::from(b'2'),
+                    _ => integer(peek(env, p, 0)),
+                };
+                if !sized {
+                    c = next(env, &mut p);
+                }
+            }
+            match u8::try_from(c).unwrap_or(0) {
                 b'h' => {
                     size = Size::Short;
                     c = next(env, &mut p);
@@ -626,6 +645,14 @@ fn run<C: Unit, E: Env, O: Out<C>>(
                 }
                 _ => {}
             }
+            if cfg.t_size {
+                let prefix =
+                    matches!(u8::try_from(c), Ok(b'h' | b'l' | b'L' | b'w' | b'j' | b'z' | b't' | b'T' | b'I'));
+                let text = matches!(size, Size::LongDouble | Size::Wide | Size::Same);
+                if size != Size::Default && prefix || text && integer(c) || c == u32::from(b'N') {
+                    return Err(Error::Invalid);
+                }
+            }
         }
         if c == 0 || c >= 0x80 {
             if !cfg.lenient {
@@ -646,6 +673,8 @@ fn run<C: Unit, E: Env, O: Out<C>>(
             env.seek(slots[n - 1].into());
         }
         match conv {
+            // Nothing may stand between the two for ucrtbase's `_s` functions (native run C18).
+            b'%' if cfg.t_size && !cfg.lenient && !cfg.positional && p != start + step => return Err(Error::Invalid),
             b'%' => w.unit(C::from_u32(u32::from(b'%'))),
             b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p' => {
                 // `0X` before a pointer is msvcrt's alone.
@@ -1440,5 +1469,37 @@ mod tests {
         let mut out: Vec<u8> = Vec::new();
         format(f, &mut Mem86 { m }, &mut out, &CFG).unwrap();
         assert_eq!(out, b"[count]");
+    }
+
+    /// Native run C18, both widths.
+    #[test]
+    fn ucrtbase_s_format_language() {
+        let plain = Config { lenient: true, ..CFG };
+        let run = |f: &str, cfg: &Config| run8(f, &[A::I(7), A::I(7), A::I(7)], *cfg);
+        let ok = |s: &str| Ok(std::string::String::from(s));
+        for (f, text) in [
+            ("a%", "a"),
+            ("a%5", "a"),
+            ("a%-", "a"),
+            ("a%l", "a"),
+            ("%y", "y"),
+            ("%5-d", "-d"),
+            ("%.3.4d", ".4d"),
+            ("%5$d", "$d"),
+            ("%5%", "%"),
+            ("%Ild", "7"),
+            ("%I6", "6"),
+            ("%Id", "7"),
+            ("%jd %zd %td", "7 7 7"),
+        ] {
+            assert_eq!(run(f, &plain), ok(text), "{f}");
+        }
+        for f in ["%hld", "%lhd", "%llld", "%hhhd", "%lId", "%I32hd", "%hI64d", "%hTs", "%Nd", "%wd", "%Td", "%Ld"] {
+            assert_eq!(run(f, &plain), Err(Error::Invalid), "{f}");
+        }
+        for f in ["a%", "a%5", "%y", "%5-d", "%5$d", "%5%", "%-%", "%h%", "% %", "%hld", "%Nd", "%wd"] {
+            assert_eq!(run(f, &CFG), Err(Error::Invalid), "{f}");
+        }
+        assert_eq!(run("%%", &CFG), ok("%"));
     }
 }

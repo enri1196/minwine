@@ -119,10 +119,21 @@ enum Size {
     LongLong,
     /// `I`, `z`, `t`: pointer-sized.
     Ptr,
+    /// `I32`.
+    Int32,
+    /// `I64`, `j`.
+    Int64,
     /// `L`.
     LongDouble,
     /// `w`.
     Wide,
+    /// ucrtbase's `T`: as wide as the function.
+    Same,
+}
+
+/// ucrtbase's rules, which are neither those of msvcrt nor of ntdll.
+const fn ucrt<S: Scan>() -> bool {
+    !S::MSVCRT && !S::NTDLL
 }
 
 fn space(c: u32) -> bool {
@@ -224,7 +235,7 @@ impl<S: Scan> State<'_, S> {
                 Ok(())
             }
             b'c' | b'C' | b's' | b'S' | b'[' => {
-                let wide = self.is_wide(conv, size);
+                let wide = self.is_wide(conv, self.text_size(conv, size)?);
                 let width = if has_width {
                     width
                 } else if conv == b'c' || conv == b'C' {
@@ -234,6 +245,7 @@ impl<S: Scan> State<'_, S> {
                 };
                 self.text(conv.to_ascii_lowercase(), suppress, width, wide)
             }
+            _ if size == Size::Same => Err(Stop::Matching),
             b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p' => self.integer(conv, suppress, width, size),
             b'F' | b'a' | b'A' if S::OLD_FLOATS => self.literal(u32::from(conv)),
             b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' if S::FLOATS => self.floating(suppress, width, size),
@@ -255,15 +267,31 @@ impl<S: Scan> State<'_, S> {
         }
     }
 
-    /// Whether a `c`/`C`/`s`/`S`/`[` destination holds wide characters.
+    /// The size before `conv`, which stores text: the C runtimes end the scan at one that
+    /// does not go with it, and for msvcrt some mean nothing (native run C18).
+    fn text_size(&self, conv: u8, size: Size) -> Result<Size, Stop> {
+        match size {
+            Size::Int32 | Size::Int64 | Size::LongLong if S::MSVCRT => Ok(Size::Default),
+            Size::Ptr if S::MSVCRT => Err(Stop::Matching),
+            Size::Char | Size::Ptr | Size::Int32 | Size::Int64 if ucrt::<S>() => Err(Stop::Matching),
+            Size::Short | Size::LongLong | Size::LongDouble | Size::Same if ucrt::<S>() && conv == b'[' => {
+                Err(Stop::Matching)
+            }
+            _ => Ok(size),
+        }
+    }
+
+    /// Whether a `c`/`C`/`s`/`S`/`[` destination holds wide characters. In the wide
+    /// functions `%C` and `%S` never do, whatever the options are (native run C18).
     fn is_wide(&self, conv: u8, size: Size) -> bool {
         match size {
             Size::Short | Size::Char => false,
-            Size::Long | Size::Wide | Size::LongLong => true,
+            Size::Long | Size::Wide | Size::LongLong | Size::Int32 | Size::Int64 => true,
+            Size::LongDouble if ucrt::<S>() => true,
+            Size::Same => self.cfg.wide,
             _ => {
-                let natural = self.cfg.wide && self.cfg.legacy_wide;
                 let upper = conv == b'C' || conv == b'S';
-                natural != upper
+                if self.cfg.wide { !upper && self.cfg.legacy_wide } else { upper }
             }
         }
     }
@@ -277,14 +305,15 @@ impl<S: Scan> State<'_, S> {
             b'l' => (Size::Long, 1),
             b'L' => (Size::LongDouble, 1),
             b'w' => (Size::Wide, 1),
-            b'j' => (Size::LongLong, 1),
+            b'j' => (Size::Int64, 1),
             b'z' | b't' => (Size::Ptr, 1),
+            b'T' if ucrt::<S>() => (Size::Same, 1),
             // The format is read no further than its NUL.
             b'I' => {
                 if c(1) == u32::from(b'6') && c(2) == u32::from(b'4') {
-                    (Size::LongLong, 3)
+                    (Size::Int64, 3)
                 } else if c(1) == u32::from(b'3') && c(2) == u32::from(b'2') {
-                    (Size::Long, 3)
+                    (Size::Int32, 3)
                 } else {
                     (Size::Ptr, 1)
                 }
@@ -372,7 +401,12 @@ impl<S: Scan> State<'_, S> {
         Ok(())
     }
 
+    /// ucrtbase refuses `%hf`, for which msvcrt stores a `double` (native run C18).
     fn floating(&mut self, suppress: bool, width: usize, size: Size) -> Result<(), Stop> {
+        let short = matches!(size, Size::Short | Size::Char);
+        if short && ucrt::<S>() {
+            return Err(Stop::Matching);
+        }
         self.skip_space();
         if self.s.input(self.i).is_none() {
             return Err(Stop::Input);
@@ -386,7 +420,8 @@ impl<S: Scan> State<'_, S> {
             }
         }
         let at = |k| self.at(width, k);
-        let (bits, bytes, end) = if matches!(size, Size::Long | Size::LongLong | Size::LongDouble) {
+        let double = matches!(size, Size::Long | Size::LongLong | Size::Int32 | Size::Int64 | Size::LongDouble);
+        let (bits, bytes, end) = if double || short && S::MSVCRT {
             let r = strto::float_in::<f64>(at, syntax);
             (r.value.to_bits(), 8, r.end)
         } else {
@@ -445,7 +480,10 @@ impl<S: Scan> State<'_, S> {
         }
     }
 
-    /// `%c`, `%s` and `%[`: copy matching characters, up to `width`.
+    /// `%c`, `%s` and `%[`: copy matching characters, up to `width`. Without a place for
+    /// them the C runtimes take unit after unit and convert none, and in ucrtbase an input
+    /// that ends inside the `width` of a `%c` ends the scan, with what was read stored
+    /// (native run C18).
     fn text(&mut self, conv: u8, suppress: bool, width: usize, wide: bool) -> Result<(), Stop> {
         let set = if conv == b'[' { Some(self.scanset()?) } else { None };
         if conv == b's' {
@@ -488,7 +526,20 @@ impl<S: Scan> State<'_, S> {
                 return Err(Stop::Matching);
             }
         }
+        let cut = |chars: usize| ucrt::<S>() && conv == b'c' && chars < width;
         let mut chars = 0usize;
+        if suppress && !S::NTDLL {
+            while chars < width && self.s.input(self.i).is_some_and(|u| self.takes(conv, &set, u)) {
+                self.i += 1;
+                chars += 1;
+                self.s.commit(self.i);
+            }
+            if chars == 0 || cut(chars) {
+                return Err(if chars == 0 { Stop::Matching } else { Stop::Input });
+            }
+            self.done(true);
+            return Ok(());
+        }
         let mut stored = 0u64;
         while chars < width {
             let Some(u) = self.s.input(self.i) else { break };
@@ -524,6 +575,9 @@ impl<S: Scan> State<'_, S> {
             chars += 1;
             self.s.commit(self.i);
         }
+        if cut(chars) {
+            return Err(Stop::Input);
+        }
         // msvcrt goes by what is stored (native run C16).
         if chars == 0 || S::MSVCRT && !suppress && stored == 0 {
             return Err(Stop::Matching);
@@ -536,7 +590,8 @@ impl<S: Scan> State<'_, S> {
     }
 
     /// The set of a `%[` after its `[`: `^` negates, a leading `]` is a
-    /// member, and `a-z` (or `z-a`) is a range, as Microsoft documents.
+    /// member, and `a-z` (or `z-a`) is a range, as Microsoft documents. One without its `]`
+    /// ends the scan; Windows' msvcrt reads on behind the format's end (native run C18).
     fn scanset(&mut self) -> Result<Set, Stop> {
         let negate = self.s.fmt(self.f) == u32::from(b'^');
         if negate {
@@ -586,7 +641,7 @@ fn int_size<S: Scan>(size: Size) -> usize {
         Size::Char => 1,
         Size::Short => 2,
         Size::Ptr if S::X86 => 4,
-        Size::LongLong | Size::Ptr => 8,
+        Size::LongLong | Size::Int64 | Size::Ptr => 8,
         _ => 4,
     }
 }
@@ -945,5 +1000,34 @@ mod tests {
             assert_eq!(t.mem[16 * k + 4], 0xee, "4 bytes are written");
         }
         assert_eq!(t.mem[16 * 3 + 8], 0xee);
+    }
+
+    /// Native run C18, both widths.
+    #[test]
+    fn sizes_before_text_and_floats() {
+        for bad in ["%hhs", "%js", "%zs", "%ts", "%I64s", "%I32c", "%Ic", "%h[a]", "%ll[a]", "%L[a]", "%Td", "%hf"] {
+            assert_eq!(run("a1", bad).0, 0, "{bad}");
+        }
+        for (wide, text) in
+            [("%ls", 2), ("%lls", 2), ("%Ls", 2), ("%ws", 2), ("%S", 2), ("%s", 1), ("%hs", 1), ("%Ts", 1)]
+        {
+            let (r, t) = run("a", wide);
+            assert_eq!((r, t.mem[0], t.mem[1], t.mem[2]), (1, 0x61, 0, if text == 2 { 0 } else { 0xee }), "{wide}");
+        }
+        // `%S` is narrow in the wide functions, whatever the options are.
+        for legacy_wide in [false, true] {
+            let (r, t) = run_cfg("a", "%S", Config { wide: true, secure: false, legacy_wide }, &[]);
+            assert_eq!((r.result, &t.mem[..3]), (1, &[0x61, 0, 0xee][..]));
+        }
+    }
+
+    /// Native run C18: an input that ends inside the width of a `%c`.
+    #[test]
+    fn a_cut_field_of_characters() {
+        let (r, t) = run("ab", "%3c");
+        assert_eq!((r, &t.mem[..3]), (EOF, &[0x61, 0x62, 0xee][..]));
+        assert_eq!(run("ab", "%*3c").0, EOF);
+        assert_eq!(run("1ab", "%1d%3c").0, 1);
+        assert_eq!(run("abc", "%3c").0, 1);
     }
 }

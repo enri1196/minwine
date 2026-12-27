@@ -35,15 +35,20 @@ pub(crate) fn config(options: PrintfOptions) -> Config {
         mxcsr: crate::ptr::mxcsr(),
         count_output: COUNT_OUTPUT.load(Ordering::Relaxed) != 0,
         msvcrt: false,
-        lenient: false,
+        lenient: true,
         positional: false,
         t_size: true,
     }
 }
 
+/// The `_s` functions' configuration: every specification has to be one.
+pub(crate) fn config_s(options: PrintfOptions) -> Config {
+    Config { lenient: false, ..config(options) }
+}
+
 /// The `_p` functions' configuration: positions allowed (D182).
 pub(crate) fn config_p(options: PrintfOptions) -> Config {
-    Config { positional: true, ..config(options) }
+    Config { positional: true, ..config_s(options) }
 }
 
 fn vfprintf_in<U: TextUnit>(
@@ -55,6 +60,17 @@ fn vfprintf_in<U: TextUnit>(
     va: VaPtr,
 ) -> i32 {
     stdio::vfprintf_in(st, &config(options), file, format, va)
+}
+
+fn vfprintf_s_in<U: TextUnit>(
+    st: State,
+    options: PrintfOptions,
+    file: FilePtr,
+    format: GuestPtr<U>,
+    _locale: LocalePtr,
+    va: VaPtr,
+) -> i32 {
+    stdio::vfprintf_in(st, &config_s(options), file, format, va)
 }
 
 fn vfprintf_p_in<U: TextUnit>(
@@ -122,7 +138,7 @@ fn vsprintf_s_in<U: Unit>(
     _locale: LocalePtr,
     va: VaPtr,
 ) -> i32 {
-    common_vsprintf_s(st, &config(options), buf, count, format, va)
+    common_vsprintf_s(st, &config_s(options), buf, count, format, va)
 }
 
 twin! {
@@ -185,17 +201,16 @@ twin! {
 twin! {
     /// `int __stdio_common_vfprintf_s(options, FILE *stream, const char *format,
     /// _locale_t locale, va_list args)`: Learn's `fprintf_s` checks the format
-    /// for valid specifications (handler, -1, `EINVAL`), which the engine
-    /// already does for every UCRT printf; positions are not accepted.
+    /// for valid specifications (handler, -1, `EINVAL`); positions are not accepted.
     __stdio_common_vfprintf_s, _o___stdio_common_vfprintf_s =>
-        vfprintf_in(options: PrintfOptions, file: FilePtr, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
+        vfprintf_s_in(options: PrintfOptions, file: FilePtr, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 twin! {
     /// `int __stdio_common_vfwprintf_s(options, FILE *stream, const wchar_t *format,
     /// _locale_t locale, va_list args)`
     __stdio_common_vfwprintf_s, _o___stdio_common_vfwprintf_s =>
-        vfprintf_in(options: PrintfOptions, file: FilePtr, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
+        vfprintf_s_in(options: PrintfOptions, file: FilePtr, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -209,7 +224,7 @@ fn vsnprintf_s_in<U: Unit>(
     _locale: LocalePtr,
     va: VaPtr,
 ) -> i32 {
-    common_vsnprintf_s(st, &config(options), buf, size, count, format, va)
+    common_vsnprintf_s(st, &config_s(options), buf, size, count, format, va)
 }
 
 twin! {
