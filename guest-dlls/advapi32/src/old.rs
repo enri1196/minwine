@@ -8,8 +8,6 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
-    fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
     fn RtlNtStatusToDosError(status: u32) -> u32;
     fn RtlDosPathNameToNtPathName_U_WithStatus(name: Ptr, nt: Ptr, file_part: Ptr, rel: Ptr) -> u32;
     fn RtlFreeUnicodeString(s: Ptr) -> ();
@@ -96,10 +94,117 @@ guest_common::imports! { "minwine_bcryptprimitives", raw_bcryptprimitives;
     fn ProcessPrng(data: Ptr, len: Ptr) -> u32;
 }
 
-// advapi32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap
-// (D682 item 2).
-guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
+pub use crate::imports::{HeapBlock, LocalBlock, ProcessHeap};
 
-// The descriptors of `ConvertStringSecurityDescriptorToSecurityDescriptorW`,
-// which the caller frees with `LocalFree` (D793).
-guest_common::local_mem!(LocalAlloc, LocalFree);
+/// What the files not yet converted take from the converted ones, with plain
+/// numbers (goes with the last of them).
+pub mod store {
+    use crate::engine::Secret;
+    pub use crate::error::Win32;
+    use crate::handle::HKey;
+    use crate::imports::LocalBlock;
+    use crate::ptr::{GuestPtr, GuestSlice};
+    use crate::store::{self as new, Text};
+    pub use crate::store::{
+        Bytes, Pack, Part, REG_BINARY, REG_EXPAND_SZ, REG_MULTI_SZ, REG_SZ, Units, hashed, new_bytes, new_units,
+    };
+
+    pub const HKCU: HKey = HKey::CURRENT_USER;
+    pub const HKLM: HKey = HKey::LOCAL_MACHINE;
+    pub const NO_MEMORY: u32 = 8;
+
+    pub fn fail(e: u32) -> u32 {
+        crate::error::fail(Win32(e))
+    }
+    pub fn done(r: Result<(), u32>) -> u32 {
+        crate::error::done(r.map_err(Win32))
+    }
+    pub fn copy_units(s: &[u16]) -> Result<Units, u32> {
+        new::copy_units(s).map_err(|e| e.0)
+    }
+    pub fn units(p: u64, n: usize) -> Result<Units, u32> {
+        chars(p, false, n)
+    }
+    pub fn chars(p: u64, ansi: bool, n: usize) -> Result<Units, u32> {
+        Text::of(GuestPtr::<u8>::new(p), ansi).chars(n).map_err(|e| e.0)
+    }
+    pub fn secret_chars(p: u64, ansi: bool, n: usize) -> Result<Secret, u32> {
+        Text::of(GuestPtr::<u8>::new(p), ansi).secret(n).map_err(|e| e.0)
+    }
+    pub fn text(p: u64, ansi: bool, max: usize, long: u32) -> Result<Option<Units>, u32> {
+        Text::of(GuestPtr::<u8>::new(p), ansi).copy(max, Win32(long)).map_err(|e| e.0)
+    }
+    pub fn list(p: u64, ansi: bool, long: u32) -> Result<Option<Units>, u32> {
+        Text::of(GuestPtr::<u8>::new(p), ansi).list(Win32(long)).map_err(|e| e.0)
+    }
+    pub fn bytes(p: u64, n: usize) -> Result<Bytes, u32> {
+        new::bytes(GuestSlice::new(GuestPtr::new(p), n)).map_err(|e| e.0)
+    }
+    pub fn delete_tree(root: HKey, path: &[Part]) -> Result<(), u32> {
+        new::delete_tree(root, path).map_err(|e| e.0)
+    }
+    pub fn answer(pack: &Pack, buf: u64, size: u32, needed: u64) -> Result<(), u32> {
+        pack.answer(GuestPtr::new(buf), size, GuestPtr::new(needed)).map_err(|e| e.0)
+    }
+    pub fn give(pack: &Pack) -> Result<LocalBlock, u32> {
+        pack.give().map_err(|e| e.0)
+    }
+
+    pub struct Key(new::Key);
+
+    impl Key {
+        pub fn open(root: HKey, path: &[Part], write: bool) -> Result<Key, u32> {
+            new::Key::open(root, path, write).map(Key).map_err(|e| e.0)
+        }
+        pub fn create(root: HKey, path: &[Part]) -> Result<(Key, bool), u32> {
+            new::Key::create(root, path).map(|(k, n)| (Key(k), n)).map_err(|e| e.0)
+        }
+        pub fn create_volatile(root: HKey, path: &[Part]) -> Result<Key, u32> {
+            new::Key::create_volatile(root, path).map(Key).map_err(|e| e.0)
+        }
+        pub fn dword(&self, name: &str) -> Option<u32> {
+            self.0.dword(name)
+        }
+        pub fn string(&self, name: &str) -> Option<Units> {
+            self.0.string(name)
+        }
+        pub fn strings(&self, name: &str) -> Option<Units> {
+            self.0.strings(name)
+        }
+        pub fn binary(&self, name: &str) -> Option<Bytes> {
+            self.0.binary(name)
+        }
+        pub fn set(&self, name: &str, ty: u32, data: &[u8]) -> Result<(), u32> {
+            self.0.set(name, ty, data).map_err(|e| e.0)
+        }
+        pub fn set_dword(&self, name: &str, v: u32) -> Result<(), u32> {
+            self.0.set_dword(name, v).map_err(|e| e.0)
+        }
+        pub fn set_text(&self, name: &str, ty: u32, s: &[u16]) -> Result<(), u32> {
+            self.0.set_text(name, ty, s).map_err(|e| e.0)
+        }
+        pub fn remove(&self, name: &str) -> Result<(), u32> {
+            self.0.remove(name).map_err(|e| e.0)
+        }
+        pub fn child(&self, i: u32) -> Option<Units> {
+            self.0.child(i).ok()
+        }
+    }
+}
+
+/// An ANSI argument in UTF-16, by its address.
+pub struct Wide(crate::store::Wide);
+
+impl Wide {
+    pub fn from_ansi(s: u64) -> Option<Wide> {
+        crate::store::Wide::from_ansi(crate::ptr::GuestPtr::new(s)).ok().map(Wide)
+    }
+    pub fn ptr(&self) -> u64 {
+        self.0.ptr().addr()
+    }
+}
+
+pub fn local(machine: u64) -> bool {
+    let p = crate::ptr::GuestPtr::<u16>::new(machine);
+    crate::store::this_computer(p.into()).unwrap_or(false)
+}

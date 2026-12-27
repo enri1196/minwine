@@ -18,10 +18,10 @@ use guest_common::sync::SpinLock;
 use nt_types::{Ptr, SPtr, wide, wide_s};
 use rtl::eventlog::{self as format, Header, Log, Read, Record, Text};
 
-use crate::imports::{self as k, ProcessHeap};
-use crate::keyset::Part;
+use crate::old::store::Part;
+use crate::old::store::{self, Bytes, HKLM, Key, NO_MEMORY, Units, done, fail};
+use crate::old::{self as k, ProcessHeap};
 use crate::security;
-use crate::store::{self, Bytes, HKLM, Key, NO_MEMORY, Units, done, fail};
 
 type R<T> = Result<T, u32>;
 
@@ -126,7 +126,7 @@ fn local(server: Ptr, ansi: bool) -> R<()> {
     let Some(mut s) = text(server, ansi, 256)? else { return Ok(()) };
     s.try_reserve(1).map_err(|_| NO_MEMORY)?;
     s.push(0);
-    if crate::local(s.as_ptr() as u64) { Ok(()) } else { Err(RPC_S_SERVER_UNAVAILABLE) }
+    if crate::old::local(s.as_ptr() as u64) { Ok(()) } else { Err(RPC_S_SERVER_UNAVAILABLE) }
 }
 
 // ---------------------------------------------------------------------------

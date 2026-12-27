@@ -10,7 +10,7 @@ use rtl::secdesc::Sid;
 
 use crate::account::{FULL_NAME, full_name};
 use crate::ansi::to_ansi;
-use crate::imports::LocalBlock;
+use crate::old::LocalBlock;
 use crate::security::{current_user, relative_copy, trustee_sid};
 
 const SUCCESS: u32 = 0;

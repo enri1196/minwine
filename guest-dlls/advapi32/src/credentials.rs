@@ -27,9 +27,9 @@ use rtl::credential::{
 };
 
 use crate::engine;
-use crate::imports::{self as k, LocalBlock, ProcessHeap};
-use crate::keyset::Part;
-use crate::store::{self, Bytes, HKCU, Key, NO_MEMORY, Pack, Units, done};
+use crate::old::store::Part;
+use crate::old::store::{self, Bytes, HKCU, Key, NO_MEMORY, Pack, Units, done};
+use crate::old::{self as k, LocalBlock, ProcessHeap};
 
 type R<T> = Result<T, u32>;
 
@@ -346,7 +346,7 @@ fn add(p: &mut Pack, c: &Credential, namespace: bool) -> R<()> {
 }
 
 fn give(p: &Pack, out: Ptr) -> R<()> {
-    ptr::write_ptr(wide(out), p.give()?.into_raw());
+    ptr::write_ptr(wide(out), crate::old::store::give(p)?.into_raw());
     Ok(())
 }
 

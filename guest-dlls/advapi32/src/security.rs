@@ -8,7 +8,7 @@
 
 use guest_common::ptr::{GuestPtr, write_ptr, write_u32};
 
-use crate::imports::{self as k, HeapBlock, LocalBlock};
+use crate::old::{self as k, HeapBlock, LocalBlock};
 use nt_types::Ptr;
 
 const TRUE: u32 = 1;
@@ -636,7 +636,7 @@ pub extern "system" fn LookupPrivilegeValueW(system: Ptr, name: Ptr, luid: Ptr) 
         return fail(ERROR_INVALID_PARAMETER);
     }
     let unit = |i: usize| GuestPtr::<u16>::new(name).add(i).read();
-    lookup_privilege(!crate::local(system), &unit, luid)
+    lookup_privilege(!crate::old::local(system), &unit, luid)
 }
 
 /// `BOOL LookupPrivilegeValueA(LPCSTR lpSystemName, LPCSTR lpName, PLUID
@@ -661,7 +661,7 @@ pub extern "system" fn LookupPrivilegeValueA(system: Ptr, name: Ptr, luid: Ptr) 
             wide[n] = u16::from(GuestPtr::<u8>::new(system).add(n).read());
             n += 1;
         }
-        !crate::local(guest_common::ptr::addr_of(&mut wide))
+        !crate::old::local(guest_common::ptr::addr_of(&mut wide))
     };
     let unit = |i: usize| u16::from(GuestPtr::<u8>::new(name).add(i).read());
     lookup_privilege(remote, &unit, luid)

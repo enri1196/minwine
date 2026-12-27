@@ -1,0 +1,64 @@
+//! advapi32's handles, each as a type of its own, and the owners of what it
+//! opens itself (D1421).
+
+pub use guest_common::handle::{HKey, HModule, Handle};
+use guest_common::win32::Win32;
+
+use crate::imports as k;
+use crate::ptr::GuestPtr;
+
+guest_common::handle_types! {
+    /// `HCRYPTPROV`: a context of the CryptoAPI, a number of its table.
+    HCryptProv;
+    /// `HCRYPTHASH`, a number of its table.
+    HCryptHash;
+    /// `HCRYPTKEY`: the address of the key, whose block the program never reads.
+    HCryptKey;
+    /// `BCRYPT_ALG_HANDLE`, here only pseudo-handles.
+    HBcryptAlg;
+    /// `BCRYPT_KEY_HANDLE`.
+    HBcryptKey;
+}
+
+/// An open registry key, closed when dropped.
+pub struct RegKey(HKey);
+
+impl RegKey {
+    /// The key at `path` (a string with a NUL) under `root`.
+    pub fn open(root: HKey, path: GuestPtr<u16>, access: u32) -> Result<RegKey, Win32> {
+        let mut key = HKey::NULL;
+        k::RegOpenKeyExW(root, path, 0, access, GuestPtr::of(&mut key)).ok()?;
+        Ok(RegKey(key))
+    }
+
+    /// The same, made when it is not there, and whether it was made.
+    /// `options` are `REG_OPTION_*`.
+    pub fn create(root: HKey, path: GuestPtr<u16>, options: u32, access: u32) -> Result<(RegKey, bool), Win32> {
+        /// `REG_CREATED_NEW_KEY`.
+        const CREATED: u32 = 1;
+        let (mut key, mut disposition) = (HKey::NULL, 0);
+        k::RegCreateKeyExW(
+            root,
+            path,
+            0,
+            GuestPtr::null(),
+            options,
+            access,
+            GuestPtr::null(),
+            GuestPtr::of(&mut key),
+            GuestPtr::of(&mut disposition),
+        )
+        .ok()?;
+        Ok((RegKey(key), disposition == CREATED))
+    }
+
+    pub fn handle(&self) -> HKey {
+        self.0
+    }
+}
+
+impl Drop for RegKey {
+    fn drop(&mut self) {
+        k::RegCloseKey(self.0);
+    }
+}

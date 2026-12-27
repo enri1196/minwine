@@ -22,10 +22,12 @@ use nt_types::{Ptr, SPtr, wide, wide_s};
 use rtl::descriptor;
 use rtl::scm::{self, Account};
 
-use crate::imports::{self as k, LocalBlock, ProcessHeap};
-use crate::keyset::Part;
 use crate::objsec::Secured;
-use crate::store::{self, Bytes, HKLM, Key, NO_MEMORY, Pack, REG_EXPAND_SZ, REG_MULTI_SZ, REG_SZ, Units, done, text};
+use crate::old::store::Part;
+use crate::old::store::{
+    self, Bytes, HKLM, Key, NO_MEMORY, Pack, REG_EXPAND_SZ, REG_MULTI_SZ, REG_SZ, Units, done, text,
+};
+use crate::old::{self as k, LocalBlock, ProcessHeap};
 use crate::{account, objsec};
 
 const ERROR_FILE_NOT_FOUND: u32 = 2;
@@ -381,7 +383,7 @@ fn open_manager(machine: Ptr, database: Ptr, access: u32, ansi: bool) -> R<u64> 
     if let Some(mut m) = machine {
         m.try_reserve(1).map_err(|_| NO_MEMORY)?;
         m.push(0);
-        if !crate::local(m.as_ptr() as u64) {
+        if !crate::old::local(m.as_ptr() as u64) {
             return Err(RPC_S_SERVER_UNAVAILABLE);
         }
     }
@@ -1074,7 +1076,7 @@ fn give<'a>(entries: impl Iterator<Item = &'a Entry>, out: &Out, words: usize, a
         if next.is_none() {
             let m = p.mark();
             put(&mut p, e);
-            if p.size()? <= room {
+            if p.size().map_err(|e| e.0)? <= room {
                 count += 1;
                 continue;
             }
@@ -1083,11 +1085,11 @@ fn give<'a>(entries: impl Iterator<Item = &'a Entry>, out: &Out, words: usize, a
         }
         put(&mut rest, e);
     }
-    let needed = rest.size()?;
+    let needed = rest.size().map_err(|e| e.0)?;
     ptr::write_u32(out.needed, needed as u32);
     ptr::write_u32(out.returned, count);
     if count != 0 {
-        p.write(out.buf);
+        p.write(GuestPtr::new(out.buf));
     }
     if out.resume != 0 {
         ptr::write_u32(out.resume, next.unwrap_or(0));

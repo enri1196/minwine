@@ -20,7 +20,7 @@ use nt_types::file::fsctl;
 use rtl::secdesc::{self, Acl, Child, Entry, Mapping, Sid};
 use rtl::sid;
 
-use crate::imports::{self as k, HeapBlock, LocalBlock};
+use crate::old::{self as k, HeapBlock, LocalBlock};
 use crate::security::{MAX_ENTRIES, explicit_entry, read_sid};
 use nt_types::{Ptr, SPtr};
 
@@ -390,7 +390,7 @@ pub extern "system" fn GetNamedSecurityInfoA(
     let dacl = nt_types::wide(dacl);
     let sacl = nt_types::wide(sacl);
     let sd = nt_types::wide(sd);
-    let Some(w) = crate::Wide::from_ansi(name) else { return ERROR_NOT_ENOUGH_MEMORY };
+    let Some(w) = crate::old::Wide::from_ansi(name) else { return ERROR_NOT_ENOUGH_MEMORY };
     get_named(w.ptr(), ty, info, [owner, group, dacl, sacl], sd)
 }
 
@@ -758,7 +758,7 @@ pub extern "system" fn SetNamedSecurityInfoA(
     let group = nt_types::wide(group);
     let dacl = nt_types::wide(dacl);
     let sacl = nt_types::wide(sacl);
-    let Some(w) = crate::Wide::from_ansi(name) else { return ERROR_NOT_ENOUGH_MEMORY };
+    let Some(w) = crate::old::Wide::from_ansi(name) else { return ERROR_NOT_ENOUGH_MEMORY };
     set_named(w.ptr(), ty, info, owner, group, dacl, sacl)
 }
 

@@ -6,8 +6,8 @@
 use guest_common::ptr::{GuestPtr, read_u32, wcslen, write_u32};
 use nt_types::{Ptr, wide};
 
-use crate::Wide;
 use crate::ansi::fail;
+use crate::old::Wide;
 
 const NOT_ENOUGH_MEMORY: u32 = 8;
 const INVALID_PARAMETER: u32 = 87;
@@ -44,7 +44,7 @@ fn name(system: u64, luid: Ptr, out: Ptr, size: Ptr, unicode: bool) -> u32 {
     if luid == 0 || size == 0 {
         return fail(INVALID_PARAMETER);
     }
-    if !crate::local(system) {
+    if !crate::old::local(system) {
         return fail(RPC_S_SERVER_UNAVAILABLE);
     }
     let luid = GuestPtr::<u32>::new(wide(luid));
@@ -71,7 +71,7 @@ fn display(system: u64, name: u64, out: Ptr, size: Ptr, language: Ptr, unicode: 
     if name == 0 || size == 0 {
         return fail(INVALID_PARAMETER);
     }
-    if !crate::local(system) {
+    if !crate::old::local(system) {
         return fail(RPC_S_SERVER_UNAVAILABLE);
     }
     let units = GuestPtr::<u16>::new(name);

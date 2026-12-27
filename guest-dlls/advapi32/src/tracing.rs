@@ -14,8 +14,8 @@ use guest_common::sync::SpinLock;
 use nt_types::abi::{EventTraceLogfileStart, EventTraceProperties};
 use nt_types::{Ptr, SPtr, wide};
 
-use crate::imports::{self as k, ProcessHeap};
-use crate::store::{self, Units, fail};
+use crate::old::store::{self, Units, fail};
+use crate::old::{self as k, ProcessHeap};
 
 /// What the functions give back: `ERROR_SUCCESS` or the error.
 type R<T> = Result<T, u32>;

@@ -8,7 +8,7 @@ use rtl::condition::{self, Scratch, WORDS};
 
 use crate::aclentries::acl_at;
 use crate::ansi::fail;
-use crate::imports::{HeapBlock, LocalBlock};
+use crate::old::{HeapBlock, LocalBlock};
 use crate::security::read_sid;
 
 const NOT_ENOUGH_MEMORY: u32 = 8;

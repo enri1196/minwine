@@ -1,0 +1,10 @@
+# M11, D1421: advapi32.dll when the program's memory changes while a call
+# runs, when two threads call at once, and when the program holds its heap
+# (tests/guest-progs/m11_advapi32_races.c). Self-checking, no golden: Wine is
+# not the oracle here and no native run observed this yet (its observing
+# program is m11_advapi32_probe.c).
+exe = m11_advapi32_races.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

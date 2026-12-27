@@ -5,8 +5,6 @@
 use guest_common::ptr;
 use nt_types::{Ptr, wide};
 
-use crate::crypt;
-
 /// What Windows answers a caller without the shutdown privilege (inferred:
 /// shutdown.exe reports this error then).
 const ERROR_ACCESS_DENIED: u32 = 5;
@@ -93,7 +91,7 @@ pub extern "system" fn InitiateShutdownW(machine: Ptr, _message: Ptr, grace: u32
     const GRACE_OVERRIDE: u32 = 0x20;
     const ERROR_BAD_ARGUMENTS: u32 = 160;
     const RPC_S_SERVER_UNAVAILABLE: u32 = 1722;
-    if !crate::local(wide(machine)) {
+    if !crate::old::local(wide(machine)) {
         return RPC_S_SERVER_UNAVAILABLE;
     }
     if grace != 0 && flags & GRACE_OVERRIDE != 0 { ERROR_BAD_ARGUMENTS } else { ERROR_ACCESS_DENIED }
@@ -102,8 +100,8 @@ pub extern "system" fn InitiateShutdownW(machine: Ptr, _message: Ptr, grace: u32
 /// `DWORD InitiateShutdownA(...)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn InitiateShutdownA(machine: Ptr, message: Ptr, grace: u32, flags: u32, reason: u32) -> u32 {
-    match crypt::ansi(wide(machine)) {
+    match crate::old::Wide::from_ansi(wide(machine)).ok_or(8u32) {
         Ok(m) => InitiateShutdownW(nt_types::narrow(m.ptr()), message, grace, flags, reason),
-        Err(_) => crate::store::NO_MEMORY,
+        Err(_) => crate::old::store::NO_MEMORY,
     }
 }

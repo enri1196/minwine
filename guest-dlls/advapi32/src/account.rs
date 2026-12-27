@@ -16,7 +16,7 @@ use nt_types::Ptr;
 use rtl::secdesc::Sid;
 use rtl::sid;
 
-use crate::imports::{self as k, LocalBlock};
+use crate::old::{self as k, LocalBlock};
 use crate::security::{current_user, read_sid};
 
 const TRUE: u32 = 1;

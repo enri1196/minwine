@@ -13,32 +13,57 @@
 //! A verification context's pairs are in memory only and end with it.
 
 use alloc::boxed::Box;
-use alloc::vec::Vec;
+use core::cell::Cell;
+use core::ops::Deref;
 
 use cng::capi::{self, Contexts, blob};
-use guest_common::ptr::{GuestPtr, GuestSlice, addr_of};
 use guest_common::sync::SpinLock;
 
 use crate::engine::{self, Secret};
-use crate::imports::{self as k, ProcessHeap};
-use crate::{Sub, user};
+use crate::error::{self, Win32};
+use crate::handle::{HCryptProv, HKey};
+use crate::imports::ProcessHeap;
+use crate::store::{self, Key, Part, REG_BINARY, REG_SZ, Units};
+use crate::user;
 
-type Units = Vec<u16, ProcessHeap>;
-
-const HKCU: u64 = 0xFFFF_FFFF_8000_0001;
-const HKLM: u64 = 0xFFFF_FFFF_8000_0002;
 const USER_KEYS: &str = "Software\\Microsoft\\Cryptography\\UserKeys";
 const MACHINE_KEYS: &str = "SOFTWARE\\Microsoft\\Cryptography\\MachineKeys";
-const REG_BINARY: u32 = 3;
 /// `MAX_PATH`: the longest container name, NUL included (Learn).
 const MAX_NAME: usize = 260;
+
+/// The longest container name, without its NUL.
+pub const LONGEST: usize = MAX_NAME - 1;
+
+/// A container's name, by value: it is copied under a lock, where no memory
+/// is allocated.
+#[derive(Clone, Copy)]
+pub struct Name {
+    units: [u16; LONGEST],
+    len: usize,
+}
+
+impl Name {
+    fn new(name: &[u16]) -> Result<Name, Win32> {
+        let mut n = Name { units: [0; LONGEST], len: name.len() };
+        n.units.get_mut(..name.len()).ok_or(error::NTE_BAD_KEYSET_PARAM)?.copy_from_slice(name);
+        Ok(n)
+    }
+}
+
+impl Deref for Name {
+    type Target = [u16];
+
+    fn deref(&self) -> &[u16] {
+        &self.units[..self.len]
+    }
+}
 
 /// A context's container and pairs.
 pub struct Set {
     /// `None` for a verification context.
-    name: Option<Units>,
+    name: Option<Name>,
     machine: bool,
-    pub silent: bool,
+    silent: bool,
     /// The verification context's own pairs, by [`slot`].
     pairs: [Option<Secret>; 2],
     exportable: [bool; 2],
@@ -52,120 +77,76 @@ type Owned = Box<Set, ProcessHeap>;
 /// contexts' lock when both are held.
 static SETS: SpinLock<[Option<Owned>; capi::SLOTS]> = SpinLock::new([const { None }; capi::SLOTS]);
 
-fn with<R>(ctx: u64, f: impl FnOnce(&mut Set) -> R) -> Result<R, u32> {
-    let i = Contexts::slot(ctx).ok_or(capi::NTE_BAD_UID)?;
-    SETS.with(|s| s[i].as_deref_mut().map(f)).ok_or(capi::NTE_BAD_UID)
-}
-
-/// A piece of a registry path.
-#[derive(Clone, Copy)]
-pub enum Part<'a> {
-    Text(&'a str),
-    Units(&'a [u16]),
-}
-
-use Part::{Text, Units as List};
-
-/// The units of `parts` and a NUL.
-pub fn units(parts: &[Part]) -> Option<Units> {
-    let len = |p: &Part| match p {
-        Text(s) => s.len(),
-        List(u) => u.len(),
-    };
-    let n: usize = parts.iter().map(len).sum();
-    let mut v = Vec::new_in(ProcessHeap::new());
-    v.try_reserve_exact(n + 1).ok()?;
-    for p in parts {
-        match p {
-            Text(s) => v.extend(s.bytes().map(u16::from)),
-            List(u) => v.extend_from_slice(u),
-        }
-    }
-    v.push(0);
-    Some(v)
+fn with<R>(ctx: HCryptProv, f: impl FnOnce(&mut Set) -> R) -> Result<R, Win32> {
+    let i = Contexts::slot(ctx.wide()).ok_or(error::NTE_BAD_UID)?;
+    SETS.with(|s| s[i].as_deref_mut().map(f)).ok_or(error::NTE_BAD_UID)
 }
 
 /// The container a `CryptAcquireContext` call names (its units, no NUL):
-/// NULL is the user's name (Learn). `NTE_BAD_KEYSET_PARAM` for a name longer
-/// than Learn allows, or with a `\`, which a registry key cannot have
-/// (inferred).
-pub fn name(container: u64) -> Result<Units, u32> {
-    let mut v = Vec::new_in(ProcessHeap::new());
-    v.try_reserve_exact(MAX_NAME).map_err(|_| capi::NTE_NO_MEMORY)?;
-    if container == 0 {
-        let mut buf = [0u16; user::UNLEN + 1];
-        let n = user::name(&mut buf).ok_or(capi::NTE_BAD_KEYSET_PARAM)?;
-        v.extend_from_slice(&buf[..n]);
-    } else {
-        for i in 0.. {
-            match GuestPtr::<u16>::new(container).add(i).read() {
-                0 => break,
-                u if i + 1 >= MAX_NAME || u == b'\\' as u16 => return Err(capi::NTE_BAD_KEYSET_PARAM),
-                u => v.push(u),
-            }
-        }
-        if v.is_empty() {
-            return name(0);
+/// NULL or an empty name is the user's name (Learn). `NTE_BAD_KEYSET_PARAM`
+/// for a name longer than Learn allows, or with a `\`, which a registry key
+/// cannot have (inferred).
+pub fn name(container: Option<Units>) -> Result<Units, Win32> {
+    match container.filter(|c| !c.is_empty()) {
+        Some(c) if c.contains(&u16::from(b'\\')) => Err(error::NTE_BAD_KEYSET_PARAM),
+        Some(c) => Ok(c),
+        None => {
+            let mut buf = [0u16; user::UNLEN + 1];
+            let n = user::name(&mut buf).ok_or(error::NTE_BAD_KEYSET_PARAM)?;
+            store::copy_units(&buf[..n]).map_err(no_memory)
         }
     }
-    Ok(v)
 }
 
-fn path(name: &[u16], machine: bool) -> Option<(u64, Units)> {
-    let (root, base) = if machine { (HKLM, MACHINE_KEYS) } else { (HKCU, USER_KEYS) };
-    Some((root, units(&[Text(base), Text("\\"), List(name)])?))
+/// The CryptoAPI's own error for a lack of memory.
+fn no_memory(e: Win32) -> Win32 {
+    if e == Win32::NOT_ENOUGH_MEMORY { error::NTE_NO_MEMORY } else { e }
 }
 
-/// `KEY_READ` and `KEY_WRITE` with `KEY_WOW64_64KEY`: a 32-bit program's
-/// containers are the 64-bit programs' (Windows' are files, inferred).
-const KEY_READ: u32 = 0x20119;
-const KEY_WRITE: u32 = 0x20106;
-const WOW64_64KEY: u32 = 0x100;
-
-fn open(name: &[u16], machine: bool, access: u32) -> Result<Sub, u32> {
-    let (root, p) = path(name, machine).ok_or(capi::NTE_NO_MEMORY)?;
-    let mut h = 0u64;
-    match k::RegOpenKeyExW(root, p.as_ptr() as u64, 0, access, addr_of(&mut h)) {
-        0 => Ok(Sub { h, owned: true }),
-        2 | 3 => Err(capi::NTE_BAD_KEYSET),
-        e => Err(e),
+/// The error for a container whose key is not there.
+fn no_keyset(e: Win32) -> Win32 {
+    match e {
+        Win32::FILE_NOT_FOUND | Win32::PATH_NOT_FOUND => error::NTE_BAD_KEYSET,
+        e => no_memory(e),
     }
+}
+
+/// Where the containers are: under a root, a path.
+fn place(machine: bool) -> (HKey, &'static str) {
+    if machine { (HKey::LOCAL_MACHINE, MACHINE_KEYS) } else { (HKey::CURRENT_USER, USER_KEYS) }
+}
+
+/// A 32-bit program's containers are the 64-bit programs' (Windows' are
+/// files, inferred): [`Key`] has the 64-bit view.
+fn open(name: &[u16], machine: bool, write: bool) -> Result<Key, Win32> {
+    let (root, base) = place(machine);
+    Key::open(root, &[Part::Text(base), Part::Text("\\"), Part::Units(name)], write).map_err(no_keyset)
 }
 
 /// Does the container exist?
-pub fn exists(name: &[u16], machine: bool) -> Result<(), u32> {
-    open(name, machine, KEY_READ).map(drop)
+pub fn exists(name: &[u16], machine: bool) -> Result<(), Win32> {
+    open(name, machine, false).map(drop)
 }
 
 /// `CRYPT_NEWKEYSET`: `NTE_EXISTS` for one that is there.
-pub fn create(name: &[u16], machine: bool) -> Result<(), u32> {
-    let (root, p) = path(name, machine).ok_or(capi::NTE_NO_MEMORY)?;
-    let (mut h, mut disposition) = (0u64, 0u32);
-    let e =
-        k::RegCreateKeyExW(root, p.as_ptr() as u64, 0, 0, 0, KEY_READ, 0, addr_of(&mut h), addr_of(&mut disposition));
-    if e != 0 {
-        return Err(e);
-    }
-    drop(Sub { h, owned: true });
-    // REG_OPENED_EXISTING_KEY.
-    if disposition == 2 { Err(capi::NTE_EXISTS) } else { Ok(()) }
+pub fn create(name: &[u16], machine: bool) -> Result<(), Win32> {
+    let (root, base) = place(machine);
+    let (_, made) = Key::create(root, &[Part::Text(base), Part::Text("\\"), Part::Units(name)]).map_err(no_memory)?;
+    if made { Ok(()) } else { Err(error::NTE_EXISTS) }
 }
 
 /// `CRYPT_DELETEKEYSET`.
-pub fn delete(name: &[u16], machine: bool) -> Result<(), u32> {
-    let (root, p) = path(name, machine).ok_or(capi::NTE_NO_MEMORY)?;
-    match k::RegDeleteKeyExW(root, p.as_ptr() as u64, WOW64_64KEY, 0) {
-        0 => Ok(()),
-        2 | 3 => Err(capi::NTE_BAD_KEYSET),
-        e => Err(e),
-    }
+pub fn delete(name: &[u16], machine: bool) -> Result<(), Win32> {
+    let (root, base) = place(machine);
+    store::delete_key(root, &[Part::Text(base), Part::Text("\\"), Part::Units(name)]).map_err(no_keyset)
 }
 
 /// Give new context `ctx` its container (`None`: a verification context).
-pub fn attach(ctx: u64, name: Option<Units>, machine: bool, silent: bool) -> Result<(), u32> {
+pub fn attach(ctx: HCryptProv, name: Option<&[u16]>, machine: bool, silent: bool) -> Result<(), Win32> {
+    let name = name.map(Name::new).transpose()?;
     let set = Set { name, machine, silent, pairs: [None, None], exportable: [false; 2], cursor: 0 };
-    let b = guest_common::try_box!(set, ProcessHeap::new()).map_err(|_| capi::NTE_NO_MEMORY)?;
-    let i = Contexts::slot(ctx).ok_or(capi::NTE_BAD_UID)?;
+    let b = guest_common::try_box!(set, ProcessHeap::new()).map_err(|_| error::NTE_NO_MEMORY)?;
+    let i = Contexts::slot(ctx.wide()).ok_or(error::NTE_BAD_UID)?;
     let old = SETS.with(|s| s[i].replace(b));
     drop(old);
     Ok(())
@@ -174,82 +155,65 @@ pub fn attach(ctx: u64, name: Option<Units>, machine: bool, silent: bool) -> Res
 /// Take the set of a context that goes, under the contexts' lock: the slot
 /// may be the next context's as soon as that lock is free. The caller drops
 /// the set after it.
-pub fn detach(ctx: u64) -> Option<Owned> {
-    Contexts::slot(ctx).and_then(|i| SETS.with(|s| s[i].take()))
+pub fn detach(ctx: HCryptProv) -> Option<Owned> {
+    Contexts::slot(ctx.wide()).and_then(|i| SETS.with(|s| s[i].take()))
 }
 
-pub fn silent(ctx: u64) -> bool {
+pub fn silent(ctx: HCryptProv) -> bool {
     with(ctx, |s| s.silent).unwrap_or(false)
 }
 
-/// The value name and index of a key spec.
-fn slot(spec: u32) -> (usize, [u16; 10]) {
-    let (i, s) = if spec == capi::AT_SIGNATURE { (1, "Signature") } else { (0, "Exchange") };
-    let mut w = [0u16; 10];
-    w.iter_mut().zip(s.bytes()).for_each(|(w, b)| *w = u16::from(b));
-    (i, w)
-}
-
-fn copy_units(v: &[u16]) -> Option<Units> {
-    let mut c = Vec::new_in(ProcessHeap::new());
-    c.try_reserve_exact(v.len()).ok()?;
-    c.extend_from_slice(v);
-    Some(c)
+/// The index and value name of a key spec.
+fn slot(spec: u32) -> (usize, &'static str) {
+    if spec == capi::AT_SIGNATURE { (1, "Signature") } else { (0, "Exchange") }
 }
 
 /// The container's name (`None`: a verification context) and whether it is
 /// the machine's.
-pub fn named(ctx: u64) -> Result<(Option<Units>, bool), u32> {
-    with(ctx, |s| (s.name.as_deref().map(copy_units), s.machine)).and_then(|(n, m)| match n {
-        Some(None) => Err(capi::NTE_NO_MEMORY),
-        Some(n) => Ok((n, m)),
-        None => Ok((None, m)),
-    })
+pub fn named(ctx: HCryptProv) -> Result<(Option<Name>, bool), Win32> {
+    with(ctx, |s| (s.name, s.machine))
 }
 
 /// The context's pair for `spec` as a `PRIVATEKEYBLOB`, and whether it may
 /// be exported: `NTE_NO_KEY` when there is none (Learn).
-pub fn pair(ctx: u64, spec: u32) -> Result<(Secret, bool), u32> {
+pub fn pair(ctx: HCryptProv, spec: u32) -> Result<(Secret, bool), Win32> {
     let (i, value) = slot(spec);
     let (name, machine) = named(ctx)?;
     let Some(name) = name else {
-        let r = with(ctx, |s| s.pairs[i].as_deref().map(|b| (engine::copy(b), s.exportable[i])))?;
-        return match r {
-            Some((Some(b), e)) => Ok((b, e)),
-            Some((None, _)) => Err(capi::NTE_NO_MEMORY),
-            None => Err(capi::NTE_NO_KEY),
-        };
+        let exportable = Cell::new(false);
+        let blob = engine::copy_held(|copy| {
+            with(ctx, |s| {
+                exportable.set(s.exportable[i]);
+                s.pairs[i].as_deref().map(copy)
+            })?
+            .ok_or(error::NTE_NO_KEY)
+        })?;
+        return Ok((blob, exportable.get()));
     };
-    let key = open(&name, machine, KEY_READ)?;
-    let v = value.as_ptr() as u64;
-    let (mut ty, mut size) = (0u32, 0u32);
-    if k::RegQueryValueExW(key.h, v, 0, addr_of(&mut ty), 0, addr_of(&mut size)) != 0 || ty != REG_BINARY {
-        return Err(capi::NTE_NO_KEY);
-    }
-    if size as usize > 4 * blob::MAX_BLOB {
-        return Err(capi::NTE_BAD_KEYSET);
-    }
-    let mut stored = engine::secret(size as usize).ok_or(capi::NTE_NO_MEMORY)?;
-    if k::RegQueryValueExW(key.h, v, 0, 0, stored.as_mut_ptr() as u64, addr_of(&mut size)) != 0 {
-        return Err(capi::NTE_BAD_KEYSET);
-    }
-    let n = (size as usize).min(stored.len());
+    // Read whole, however long another thread or process has made it
+    // meanwhile (D1421).
+    let stored = match open(&name, machine, false)?.read(value) {
+        Ok((REG_BINARY, v)) => v,
+        Ok(_) | Err(Win32::FILE_NOT_FOUND) => return Err(error::NTE_NO_KEY),
+        Err(Win32::NOT_ENOUGH_MEMORY) => return Err(error::NTE_NO_MEMORY),
+        Err(_) => return Err(error::NTE_BAD_KEYSET),
+    };
     // A value nobody can open, or that holds no private key, is a damaged
     // container.
-    let open = engine::protect(&stored[..n], machine, true).ok_or(capi::NTE_BAD_KEYSET)?;
-    let (flags, key) = open.split_first_chunk::<4>().ok_or(capi::NTE_BAD_KEYSET)?;
+    let open = engine::protect(&stored, machine, true).ok_or(error::NTE_BAD_KEYSET)?;
+    let (flags, key) = open.split_first_chunk::<4>().ok_or(error::NTE_BAD_KEYSET)?;
     if !blob::rsa(key).is_ok_and(|r| r.private) {
-        return Err(capi::NTE_BAD_KEYSET);
+        return Err(error::NTE_BAD_KEYSET);
     }
-    Ok((engine::copy(key).ok_or(capi::NTE_NO_MEMORY)?, flags[0] & 1 != 0))
+    Ok((engine::copy(key).ok_or(error::NTE_NO_MEMORY)?, flags[0] & 1 != 0))
 }
 
 /// Make `blob` the context's pair for `spec`, replacing the one there.
-pub fn set_pair(ctx: u64, spec: u32, key: &[u8], exportable: bool) -> Result<(), u32> {
+pub fn set_pair(ctx: HCryptProv, spec: u32, key: &[u8], exportable: bool) -> Result<(), Win32> {
     let (i, value) = slot(spec);
     let (name, machine) = named(ctx)?;
     let Some(name) = name else {
-        let b = engine::copy(key).ok_or(capi::NTE_NO_MEMORY)?;
+        let b = engine::copy(key).ok_or(error::NTE_NO_MEMORY)?;
         let old = with(ctx, |s| {
             s.exportable[i] = exportable;
             s.pairs[i].replace(b)
@@ -257,58 +221,51 @@ pub fn set_pair(ctx: u64, spec: u32, key: &[u8], exportable: bool) -> Result<(),
         drop(old);
         return Ok(());
     };
-    let mut plain = engine::secret(4 + key.len()).ok_or(capi::NTE_NO_MEMORY)?;
+    let mut plain = engine::secret(4 + key.len()).ok_or(error::NTE_NO_MEMORY)?;
     plain[0] = u8::from(exportable);
     plain[4..].copy_from_slice(key);
-    let stored = engine::protect(&plain, machine, false).ok_or(capi::NTE_FAIL)?;
-    let k2 = open(&name, machine, KEY_READ | KEY_WRITE)?;
-    let e = k::RegSetValueExW(k2.h, value.as_ptr() as u64, 0, REG_BINARY, stored.as_ptr() as u64, stored.len() as u32);
-    if e != 0 { Err(e) } else { Ok(()) }
+    let stored = engine::protect(&plain, machine, false).ok_or(error::NTE_FAIL)?;
+    open(&name, machine, true)?.set(value, REG_BINARY, &stored)
 }
 
 /// `PP_DELETEKEY`: the pair of `spec` goes; `NTE_NO_KEY` when there is none.
-pub fn delete_pair(ctx: u64, spec: u32) -> Result<(), u32> {
+pub fn delete_pair(ctx: HCryptProv, spec: u32) -> Result<(), Win32> {
     let (i, value) = slot(spec);
     let (name, machine) = named(ctx)?;
     let Some(name) = name else {
         let old = with(ctx, |s| s.pairs[i].take())?;
-        return old.map(drop).ok_or(capi::NTE_NO_KEY);
+        return old.map(drop).ok_or(error::NTE_NO_KEY);
     };
-    let k2 = open(&name, machine, KEY_WRITE)?;
-    match k::RegDeleteValueW(k2.h, value.as_ptr() as u64) {
-        0 => Ok(()),
-        2 => Err(capi::NTE_NO_KEY),
-        e => Err(e),
+    open(&name, machine, true)?
+        .delete(value)
+        .map_err(|e| if e == Win32::FILE_NOT_FOUND { error::NTE_NO_KEY } else { e })
+}
+
+/// Where `PP_ENUMCONTAINERS` is in a list of containers.
+pub struct Position {
+    ctx: HCryptProv,
+    at: u32,
+}
+
+impl Position {
+    /// The next call answers the next container.
+    pub fn advance(self) -> Result<(), Win32> {
+        with(self.ctx, |s| s.cursor = self.at + 1)
     }
 }
 
 /// `PP_ENUMCONTAINERS`: the name (units, no NUL) at the context's position
-/// (the first with `first`), `ERROR_NO_MORE_ITEMS` past the last. The
-/// position moves only with `advance`.
-pub fn enumerate(ctx: u64, machine: bool, first: bool, advance: bool) -> Result<Units, u32> {
+/// (the first with `first`), `ERROR_NO_MORE_ITEMS` past the last.
+pub fn enumerate(ctx: HCryptProv, machine: bool, first: bool) -> Result<(Units, Position), Win32> {
     let (at, own) = with(ctx, |s| {
         if first {
             s.cursor = 0;
         }
         (s.cursor, s.machine)
     })?;
-    let (root, base) = if machine || own { (HKLM, MACHINE_KEYS) } else { (HKCU, USER_KEYS) };
-    let p = units(&[Text(base)]).ok_or(capi::NTE_NO_MEMORY)?;
-    let mut h = 0u64;
-    if k::RegOpenKeyExW(root, p.as_ptr() as u64, 0, KEY_READ, addr_of(&mut h)) != 0 {
-        return Err(capi::ERROR_NO_MORE_ITEMS);
-    }
-    let key = Sub { h, owned: true };
-    let mut buf = [0u16; MAX_NAME];
-    let mut n = buf.len() as u32;
-    let e = k::RegEnumKeyExW(key.h, at, buf.as_mut_ptr() as u64, addr_of(&mut n), 0, 0, 0, 0);
-    if e != 0 {
-        return Err(e);
-    }
-    if advance {
-        with(ctx, |s| s.cursor = at + 1)?;
-    }
-    copy_units(&buf[..(n as usize).min(MAX_NAME)]).ok_or(capi::NTE_NO_MEMORY)
+    let (root, base) = place(machine || own);
+    let key = Key::open(root, &[Part::Text(base)], false).map_err(|_| Win32::NO_MORE_ITEMS)?;
+    Ok((key.child(at).map_err(no_memory)?, Position { ctx, at }))
 }
 
 // ---------------------------------------------------------------------------
@@ -316,63 +273,29 @@ pub fn enumerate(ctx: u64, machine: bool, first: bool, advance: bool) -> Result<
 
 const USER_DEFAULTS: &str = "Software\\Microsoft\\Cryptography\\Providers\\Type ";
 const MACHINE_DEFAULTS: &str = "SOFTWARE\\Microsoft\\Cryptography\\Defaults\\Provider Types\\Type ";
-const VALUE: [u16; 5] = [b'N' as u16, b'a' as u16, b'm' as u16, b'e' as u16, 0];
 
-fn defaults(ptype: u32, machine: bool) -> Option<(u64, Units)> {
-    let (root, base) = if machine { (HKLM, MACHINE_DEFAULTS) } else { (HKCU, USER_DEFAULTS) };
-    let digits = [ptype / 100 % 10, ptype / 10 % 10, ptype % 10].map(|d| b'0' as u16 + d as u16);
-    Some((root, units(&[Text(base), List(&digits)])?))
+/// Run `f` on the root and the path of a type's default provider.
+fn defaults<R>(ptype: u32, machine: bool, f: impl FnOnce(HKey, &[Part]) -> R) -> R {
+    let (root, base) =
+        if machine { (HKey::LOCAL_MACHINE, MACHINE_DEFAULTS) } else { (HKey::CURRENT_USER, USER_DEFAULTS) };
+    let digits = [ptype / 100 % 10, ptype / 10 % 10, ptype % 10].map(|d| u16::from(b'0') + d as u16);
+    f(root, &[Part::Text(base), Part::Units(&digits)])
 }
 
 /// The default provider's name set for a type (units, no NUL), if any.
 pub fn default(ptype: u32, machine: bool) -> Option<Units> {
-    let (root, p) = defaults(ptype, machine)?;
-    let mut h = 0u64;
-    if k::RegOpenKeyExW(root, p.as_ptr() as u64, 0, KEY_READ, addr_of(&mut h)) != 0 {
-        return None;
-    }
-    let key = Sub { h, owned: true };
-    let mut buf = [0u16; MAX_NAME];
-    let (mut ty, mut size) = (0u32, 2 * (MAX_NAME as u32 - 1));
-    let e = k::RegQueryValueExW(
-        key.h,
-        VALUE.as_ptr() as u64,
-        0,
-        addr_of(&mut ty),
-        buf.as_mut_ptr() as u64,
-        addr_of(&mut size),
-    );
-    if e != 0 || ty != 1 {
-        return None;
-    }
-    let n = buf.iter().position(|&u| u == 0)?;
-    if n == 0 { None } else { copy_units(&buf[..n]) }
+    let key = defaults(ptype, machine, |root, path| Key::open(root, path, false)).ok()?;
+    key.text("Name", &[REG_SZ]).filter(|n| !n.is_empty() && n.len() < MAX_NAME)
 }
 
 /// Set (`Some`) or delete a type's default provider.
-pub fn set_default(ptype: u32, machine: bool, name: Option<u64>) -> Result<(), u32> {
-    let (root, p) = defaults(ptype, machine).ok_or(capi::NTE_NO_MEMORY)?;
-    let e = match name {
-        Some(name) => {
-            let mut h = 0u64;
-            let e = k::RegCreateKeyExW(root, p.as_ptr() as u64, 0, 0, 0, KEY_WRITE, 0, addr_of(&mut h), 0);
-            if e != 0 {
-                return Err(e);
-            }
-            let key = Sub { h, owned: true };
-            let n = guest_common::ptr::wide_str(GuestPtr::new(name)).len();
-            if n >= MAX_NAME {
-                return Err(capi::ERROR_INVALID_PARAMETER);
-            }
-            // Copied first: the size is the copy's.
-            let mut buf = [0u16; MAX_NAME];
-            GuestSlice::new(GuestPtr::<u16>::new(name), n).read_into(&mut buf[..n]);
-            k::RegSetValueExW(key.h, VALUE.as_ptr() as u64, 0, 1, buf.as_ptr() as u64, 2 * (n as u32 + 1))
-        }
-        None => match k::RegDeleteKeyExW(root, p.as_ptr() as u64, WOW64_64KEY, 0) {
-            2 | 3 => 0,
-            e => e,
-        },
+pub fn set_default(ptype: u32, machine: bool, name: Option<&[u16]>) -> Result<(), Win32> {
+    let Some(name) = name else {
+        return match defaults(ptype, machine, store::delete_key) {
+            Err(Win32::FILE_NOT_FOUND | Win32::PATH_NOT_FOUND) => Ok(()),
+            r => r.map_err(no_memory),
+        };
     };
-    if e != 0 { Err(e) } else { Ok(()) }
+    let (key, _) = defaults(ptype, machine, Key::create).map_err(no_memory)?;
+    key.set_text("Name", REG_SZ, name)
 }

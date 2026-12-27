@@ -5,8 +5,9 @@
 use guest_common::ptr::{GuestPtr, addr_of, read_ptr, read_u32, write_ptr, write_u32};
 use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
 
-use crate::imports::{self as k, LocalBlock};
-use crate::{Wide, account, security};
+use crate::old::Wide;
+use crate::old::{self as k, LocalBlock};
+use crate::{account, security};
 
 const TRUE: u32 = 1;
 const FALSE: u32 = 0;

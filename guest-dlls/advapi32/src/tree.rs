@@ -14,7 +14,7 @@ use guest_common::ptr::{self, GuestPtr, addr_of, wcslen};
 use nt_types::abi::Win32FindDataW;
 use nt_types::{Ptr, wide};
 
-use crate::imports::{self as k, HeapBlock};
+use crate::old::{self as k, HeapBlock};
 use crate::secinfo::{
     self, DACL, GROUP, Kind, LABEL, OWNER, Opened, Part, READ_CONTROL, SACL, SE_DACL_PRESENT, UNPROTECTED_DACL, Within,
 };

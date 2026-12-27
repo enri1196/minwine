@@ -21,10 +21,10 @@ use rtl::lsa::{self as rules, Rights};
 use rtl::privilege;
 use rtl::sidstr::Sid;
 
-use crate::imports::{self as k, LocalBlock, ProcessHeap};
-use crate::keyset::Part;
 use crate::objsec::{self, Secured};
-use crate::store::{self, HKLM, Key, Pack, Units};
+use crate::old::store::Part;
+use crate::old::store::{self, HKLM, Key, Pack, Units};
+use crate::old::{self as k, LocalBlock, ProcessHeap};
 use crate::{account, engine, security};
 
 /// What a function returns, or its error: an `NTSTATUS`.
@@ -73,7 +73,7 @@ fn done(r: R<()>) -> u32 {
 
 /// Store the block `pack` makes at `out`, which is not NULL.
 fn give(pack: &Pack, out: Ptr) -> R<()> {
-    ptr::write_ptr(wide(out), pack.give().map_err(status)?.into_raw());
+    ptr::write_ptr(wide(out), crate::old::store::give(pack).map_err(status)?.into_raw());
     Ok(())
 }
 
@@ -142,7 +142,7 @@ fn local(system: Ptr) -> R<()> {
     let mut name = string(system)?;
     name.try_reserve(1).map_err(|_| NO_MEMORY)?;
     name.push(0);
-    if crate::local(name.as_ptr() as u64) { Ok(()) } else { Err(SERVER_UNAVAILABLE) }
+    if crate::old::local(name.as_ptr() as u64) { Ok(()) } else { Err(SERVER_UNAVAILABLE) }
 }
 
 /// `NTSTATUS LsaOpenPolicy(PLSA_UNICODE_STRING SystemName,
@@ -223,8 +223,8 @@ impl Domains {
 /// Both answers of a lookup, and the status of `mapped` of `count`. They
 /// are given even when nothing was mapped (Learn).
 fn translated(domains: &Domains, domains_out: Ptr, list: &Pack, out: Ptr, mapped: u32, count: u32) -> R<u32> {
-    let first = domains.pack().give().map_err(status)?;
-    let second = list.give().map_err(status)?;
+    let first = crate::old::store::give(&domains.pack()).map_err(status)?;
+    let second = crate::old::store::give(list).map_err(status)?;
     ptr::write_ptr(wide(domains_out), first.into_raw());
     ptr::write_ptr(wide(out), second.into_raw());
     Ok(match mapped {

@@ -6,9 +6,9 @@
 use rtl::descriptor::{self, Parts};
 use rtl::secdesc::Mapping;
 
-use crate::keyset::Part;
+use crate::old::store::Part;
+use crate::old::store::{self, Bytes, HKLM, Key, NO_MEMORY};
 use crate::security;
-use crate::store::{self, Bytes, HKLM, Key, NO_MEMORY};
 
 const ERROR_INVALID_PARAMETER: u32 = 87;
 

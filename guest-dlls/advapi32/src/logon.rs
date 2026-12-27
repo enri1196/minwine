@@ -9,10 +9,10 @@ use guest_common::ptr::{self, GuestPtr, addr_of};
 use nt_types::{Ptr, SPtr, wide, wide_s};
 
 use crate::account::account_of_name;
-use crate::imports as k;
-use crate::keyset::Part;
+use crate::old as k;
+use crate::old::store::Part;
+use crate::old::store::{self, HKLM, Key, NO_MEMORY, Units, done};
 use crate::security;
-use crate::store::{self, HKLM, Key, NO_MEMORY, Units, done};
 
 type R<T> = Result<T, u32>;
 

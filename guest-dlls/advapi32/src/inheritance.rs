@@ -9,7 +9,7 @@ use rtl::aclinfo::{Heir, came_from};
 use rtl::secdesc::{FILE_MAPPING, KEY_MAPPING, Mapping};
 
 use crate::aclentries::acl_at;
-use crate::imports::{HeapBlock, LocalBlock};
+use crate::old::{HeapBlock, LocalBlock};
 use crate::secinfo::{self, DACL, GROUP, Kind, OWNER, Parent, Part, READ_CONTROL, SACL};
 
 const SUCCESS: u32 = 0;
