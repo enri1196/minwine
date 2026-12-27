@@ -78,20 +78,29 @@ static void arm(void (*what)(void)) {
 /// `beside`'s threads: one calls `other`, `READERS` call `question`.
 #define READERS 6
 static int readers = READERS;
+/// The milliseconds between two calls of a thread: Windows' service manager has
+/// stopped answering for minutes when threads called without any (native runs
+/// 52150693778 and 52157531892).
+static DWORD rest;
 static volatile LONG stop, wrong;
 static void (*other)(void);
 static int (*question)(void);
 
 static DWORD WINAPI repeat(void *unused) {
     (void)unused;
-    while (!stop) other();
+    while (!stop) {
+        other();
+        if (rest) Sleep(rest);
+    }
     return 0;
 }
 
 static DWORD WINAPI ask(void *unused) {
     (void)unused;
-    while (!stop)
+    while (!stop) {
         if (question()) InterlockedIncrement(&wrong);
+        if (rest) Sleep(rest);
+    }
     return 0;
 }
 
@@ -886,9 +895,9 @@ static void service_tests(void) {
     created_once();
     different_tags();
     // Fewer than elsewhere: a 32-bit process on Windows took minutes with six.
-    readers = 2;
+    readers = 2, rest = 1;
     check(!not_listed() && beside(come_and_go, not_listed, 3000) == 0, "service.enumeration");
-    readers = READERS;
+    readers = READERS, rest = 0;
     user_descriptors();
     together(set_part, 2);
     check(!lost, "service.security");
@@ -1149,11 +1158,11 @@ static void (*held)(void);
 
 static DWORD WINAPI with_heap(void *unused) {
     (void)unused;
-    for (int i = 0; i < 200; i++) {
+    for (int i = 0; i < (rest ? 60 : 200); i++) {
         HeapLock(GetProcessHeap());
         held();
         HeapUnlock(GetProcessHeap());
-        Sleep(i % 2);
+        Sleep(rest + i % 2);
     }
     stop = 1;
     return 0;
@@ -1184,6 +1193,7 @@ static void make_and_delete(void) {
 
 static void service_held_heap(void) {
     manager = OpenSCManagerW(NULL, NULL, SC_MANAGER_ALL_ACCESS);
+    rest = 1;
     beside_heap(make_and_delete, "service.held-heap");
 }
 
