@@ -41,6 +41,10 @@ impl Owned {
         core::mem::ManuallyDrop::new(self).0
     }
 
+    pub fn handle(&self) -> Handle {
+        self.0
+    }
+
     /// Wait for the object, at most `ms` milliseconds: whether it is signaled.
     pub fn wait(&self, ms: u32) -> bool {
         im::WaitForSingleObject(self.0, ms) == WAIT_OBJECT_0
@@ -58,6 +62,13 @@ pub fn duplicate(h: Handle) -> Result<Owned, NtStatus> {
     let at = GuestPtr::of(&mut to);
     success(im::NtDuplicateObject(CURRENT_PROCESS, h, CURRENT_PROCESS, at, 0, 0, DUPLICATE_SAME_ACCESS))?;
     Owned::new(to).ok_or(NtStatus::INVALID_HANDLE)
+}
+
+/// Write `bytes` into the program's memory at `to`, from a thread the program
+/// does not know of: whether all of it was there, instead of an exception.
+pub fn write(to: GuestPtr<u8>, bytes: &[u8]) -> bool {
+    let from = ptr::start_of(bytes);
+    im::NtWriteVirtualMemory(CURRENT_PROCESS, to, from, bytes.len() as u64, GuestPtr::null()).to_raw() == 0
 }
 
 /// `NtCreateEvent`'s `EVENT_TYPE`.
@@ -88,10 +99,10 @@ pub fn pin() {
 /// A thread's start routine.
 pub type Start = extern "system" fn(Ptr) -> u32;
 
-/// A thread of this DLL's own that runs `start(argument)`, the DLL kept loaded
-/// for it; `None` when it cannot be made.
+/// A thread of this DLL's own that runs `start(argument)`; `None` when it cannot
+/// be made. The DLL must be [`pin`]ned: that takes the loader's lock, so it is
+/// done before the caller's own.
 pub fn thread(start: Start, argument: u64) -> Option<Owned> {
-    pin();
     let routine = ptr::fn_addr(start as *const ());
     Owned::new(im::CreateThread(0, 0, routine, argument, 0, GuestPtr::null()))
 }

@@ -10,31 +10,33 @@
 //! `WSAAsyncGetHostByName` runs `gethostbyname`'s lookup on a thread of its
 //! own; the others do the same with theirs.
 
-use alloc::boxed::Box;
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use nt_types::{Ptr, SPtr};
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU32, Ordering};
 
-use guest_common::handles::Table;
-use guest_common::sync::SpinLock;
-use nt_types::abi::Plain;
-use nt_types::socket::{self as ns, op};
+use guest_common::hwnd::Hwnd;
+use nt_types::Ptr;
 use winsock::database;
 use winsock::events::{self, FD_ACCEPT, FD_CLOSE, FD_CONNECT, FD_OOB, FD_READ, FD_WRITE};
 
 use crate::error::*;
 use crate::handle::{HModule, Handle, Socket};
-use crate::imports::{self as im, ProcessHeap};
-use crate::kernel::{self, EventKind};
-use crate::names::{self, Bytes, Entry, HostAddress};
-use crate::ptr::GuestPtr;
-use crate::{check, gate, ptr, started};
+use crate::imports::{self as im, ProcessHeap, RwLock};
+use crate::kernel::{self, EventKind, Owned};
+use crate::names::{self, Entry, HostAddress};
+use crate::ptr::{self, GuestFn, GuestPtr};
+use crate::sock;
+use crate::started;
+use crate::text::{Bytes, Place, bytes, needed, optional};
+use crate::wait::{event_select, take_events};
 
-/// The sockets with a selection at once; one more is `WSAENOBUFS`.
-const MAX_SELECTED: usize = 1024;
+guest_common::handle_types! {
+    /// The task handle of a name request.
+    HTask;
+}
+
 /// The name requests at once; one more is `WSAEWOULDBLOCK` ("cannot be
 /// scheduled at this time due to resource constraints", Learn).
 const MAX_REQUESTS: usize = 64;
-const INFINITE: u32 = u32::MAX;
 
 /// The order in which the messages of one record are posted.
 const ORDER: [i32; 6] = [FD_CONNECT, FD_ACCEPT, FD_OOB, FD_READ, FD_WRITE, FD_CLOSE];
@@ -42,25 +44,23 @@ const ORDER: [i32; 6] = [FD_CONNECT, FD_ACCEPT, FD_OOB, FD_READ, FD_WRITE, FD_CL
 /// Where a message goes.
 #[derive(Clone, Copy)]
 struct Target {
-    hwnd: u64,
+    hwnd: Hwnd,
     msg: u32,
 }
 
-static SELECTED: SpinLock<[Option<(u64, Target)>; MAX_SELECTED]> = SpinLock::new([None; MAX_SELECTED]);
+/// user32's functions. ws2_32 does not import user32: it is loaded by the
+/// first call that names a window, and stays.
+#[derive(Clone, Copy)]
+struct User32 {
+    is_window: GuestFn<extern "system" fn(Hwnd) -> i32>,
+    post_message: GuestFn<extern "system" fn(Hwnd, u32, Ptr, Ptr) -> i32>,
+}
 
-/// The event the sockets' records set, or 0 before the first selection.
-static EVENT: AtomicU64 = AtomicU64::new(0);
-/// Whether the worker thread runs.
-static WORKER: SpinLock<bool> = SpinLock::new(false);
+static USER32: RwLock<Option<User32>> = RwLock::new(None);
 
-/// user32's `IsWindow` and `PostMessageW`. ws2_32 does not import user32:
-/// it is loaded by the first call that names a window, and stays.
-static IS_WINDOW: AtomicU64 = AtomicU64::new(0);
-static POST_MESSAGE: AtomicU64 = AtomicU64::new(0);
-
-fn user32() -> R<()> {
-    if POST_MESSAGE.load(Ordering::Acquire) != 0 {
-        return Ok(());
+fn user32() -> R<User32> {
+    if let Some(user32) = *USER32.read() {
+        return Ok(user32);
     }
     let mut name = [0u16; 11];
     for (d, c) in name.iter_mut().zip("user32.dll".encode_utf16()) {
@@ -70,170 +70,203 @@ fn user32() -> R<()> {
     if dll == HModule::NULL {
         return Err(WSAENOBUFS);
     }
-    let of = |name: &[u8]| match im::GetProcAddress(dll, ptr::start_of(name)) {
+    let function = |name: &[u8]| match im::GetProcAddress(dll, ptr::start_of(name)) {
         0 => Err(WSAENOBUFS),
-        f => Ok(f),
+        at => Ok(at),
     };
-    IS_WINDOW.store(of(b"IsWindow\0")?, Ordering::Release);
-    POST_MESSAGE.store(of(b"PostMessageW\0")?, Ordering::Release);
-    Ok(())
+    let user32 = User32 {
+        is_window: GuestFn::new(function(b"IsWindow\0")?),
+        post_message: GuestFn::new(function(b"PostMessageW\0")?),
+    };
+    *USER32.write() = Some(user32);
+    Ok(user32)
 }
 
 /// `WSAEINVAL` for a window that does not exist (Learn).
-fn window(hwnd: u64) -> R<()> {
-    user32()?;
-    if ptr::call1(IS_WINDOW.load(Ordering::Acquire), hwnd) as u32 == 0 { Err(WSAEINVAL) } else { Ok(()) }
+fn window(hwnd: Hwnd) -> R<()> {
+    if user32()?.is_window.call((hwnd,)) == 0 { Err(WSAEINVAL) } else { Ok(()) }
 }
 
-/// A message with `low` and the error in its `lParam` (`WSAMAKESELECTREPLY`
-/// and `WSAMAKEASYNCREPLY`). A window that is gone gets nothing.
-fn post(to: Target, wparam: u64, low: u16, error: WsaError) {
-    let lparam = u32::from(low) | error.code() << 16;
-    ptr::call4(POST_MESSAGE.load(Ordering::Acquire), to.hwnd, u64::from(to.msg), wparam, u64::from(lparam));
-}
-
-/// The shared event, with the worker thread behind it.
-fn event() -> R<u64> {
-    let mut running = WORKER.lock();
-    if !*running {
-        let mut e = EVENT.load(Ordering::Acquire);
-        if e == 0 {
-            e = kernel::event(EventKind::Auto).map_err(|_| WSAENOBUFS)?.into_handle().wide();
-            EVENT.store(e, Ordering::Release);
+impl Target {
+    /// Post a message with `low` and the error in its `lParam`
+    /// (`WSAMAKESELECTREPLY` and `WSAMAKEASYNCREPLY`). A window that is gone
+    /// gets nothing.
+    fn post(self, wparam: Ptr, low: u16, error: WsaError) {
+        let lparam = u32::from(low) | error.code() << 16;
+        if let Ok(user32) = user32() {
+            user32.post_message.call((self.hwnd, self.msg, wparam, nt_types::narrow(u64::from(lparam))));
         }
-        kernel::thread(selector, 0).ok_or(WSAENOBUFS)?;
-        *running = true;
     }
-    Ok(EVENT.load(Ordering::Acquire))
+}
+
+// --------------------------------------------------------------- selections
+
+/// The sockets that post messages, and the event that their records set.
+struct Selections {
+    event: Owned,
+    /// By the socket's number.
+    sockets: Vec<(Socket, Target), ProcessHeap>,
+}
+
+impl Selections {
+    fn find(&self, s: Socket) -> Result<usize, usize> {
+        self.sockets.binary_search_by_key(&s.wide(), |(s, _)| s.wide())
+    }
+
+    fn target(&self, s: Socket) -> Option<Target> {
+        self.find(s).ok().map(|i| self.sockets[i].1)
+    }
+
+    /// `s` posts to `to` from now on, and to nobody for `None`; what it did
+    /// before.
+    fn set(&mut self, s: Socket, to: Option<Target>) -> R<Option<Target>> {
+        match (self.find(s), to) {
+            (Ok(i), Some(to)) => Ok(Some(core::mem::replace(&mut self.sockets[i].1, to))),
+            (Ok(i), None) => Ok(Some(self.sockets.remove(i).1)),
+            (Err(i), Some(to)) => {
+                self.sockets.try_reserve(1).map_err(|_| WSAENOBUFS)?;
+                self.sockets.insert(i, (s, to));
+                Ok(None)
+            }
+            (Err(_), None) => Ok(None),
+        }
+    }
+
+    /// `s` posts to `to` once `select` has set its record up; if that fails, all
+    /// stays as it was.
+    fn change(&mut self, s: Socket, to: Option<Target>, select: impl FnOnce(Handle) -> R<()>) -> R<()> {
+        let before = self.set(s, to)?;
+        select(self.event.handle()).inspect_err(|_| {
+            // There is room: an entry taken out left it, and a new one goes.
+            let _ = self.set(s, before);
+        })
+    }
+}
+
+/// `None` before the first selection. A socket's record is set up and taken
+/// under this lock, so that it always goes with the entry here, and so that
+/// the number of a socket that is closed is not looked at again.
+static SELECTIONS: RwLock<Option<Selections>> = RwLock::new(None);
+
+/// Run `f` on the selections, the worker thread behind them.
+fn with_selections<T>(f: impl FnOnce(&mut Selections) -> R<T>) -> R<T> {
+    if SELECTIONS.read().is_none() {
+        // Outside the lock: these take the loader's.
+        kernel::pin();
+        let mut selections = SELECTIONS.write();
+        if selections.is_none() {
+            let event = kernel::event(EventKind::Auto).map_err(|_| WSAENOBUFS)?;
+            kernel::thread(selector, event.handle().wide()).ok_or(WSAENOBUFS)?;
+            *selections = Some(Selections { event, sockets: Vec::new_in(ProcessHeap::new()) });
+        }
+    }
+    f(SELECTIONS.write().as_mut().ok_or(WSAENOBUFS)?)
 }
 
 /// The worker: each time the event is set, every selected socket's record is
-/// taken and posted. A record is taken under the lock, so that a socket the
-/// program closes is not looked at again; the messages are posted outside.
-extern "system" fn selector(_: Ptr) -> u32 {
-    let event = EVENT.load(Ordering::Acquire);
-    loop {
-        if im::WaitForSingleObject(Handle::from_wide(event), INFINITE) != 0 {
-            return 0;
-        }
-        for i in 0..MAX_SELECTED {
-            let taken = {
-                let slots = SELECTED.lock();
-                slots[i].and_then(|(s, to)| take(s).map(|record| (s, to, record)))
+/// taken, and posted outside the lock.
+extern "system" fn selector(event: Ptr) -> u32 {
+    let event = Handle::from_wide(nt_types::wide(event));
+    while im::WaitForSingleObject(event, kernel::INFINITE) == kernel::WAIT_OBJECT_0 {
+        // By number, not by place: the list may change between two sockets.
+        let mut next = 0u64;
+        loop {
+            let (s, to, record) = {
+                let selections = SELECTIONS.read();
+                let Some(list) = selections.as_ref().map(|s| &s.sockets) else { break };
+                let i = list.partition_point(|(s, _)| s.wide() < next);
+                let Some(&(s, to)) = list.get(i) else { break };
+                (s, to, take_events(s, Handle::NULL))
             };
-            let Some((s, to, (posted, errors))) = taken else { continue };
-            for ev in ORDER {
-                if posted & ev != 0 {
-                    post(to, s, ev as u16, WsaError::new(errors[ev.trailing_zeros() as usize] as u32));
+            if let Ok(record) = record {
+                for event in ORDER.into_iter().filter(|event| record.network_events & event != 0) {
+                    let error = WsaError::new(record.error_code[event.trailing_zeros() as usize] as u32);
+                    to.post(nt_types::narrow(s.wide()), event as u16, error);
                 }
             }
+            let Some(after) = s.wide().checked_add(1) else { break };
+            next = after;
         }
     }
+    0
 }
 
-/// The socket's recorded events and their errors, cleared; `None` when there
-/// are none.
-fn take(s: u64) -> Option<(i32, [i32; 10])> {
-    let mut got = [0u8; ns::NETWORK_EVENTS_SIZE];
-    check(gate(s, op::ENUM_EVENTS, &0u64.to_le_bytes(), ptr::buf_addr_mut(&mut got), got.len() as u32, 0)).ok()?;
-    let ns::NetworkEvents { events, errors } = ns::NetworkEvents::read_from(&got)?;
-    (events != 0).then(|| events::network_events_to(events, &errors))
-}
-
-/// The socket's messages end: it is being closed, or `WSAEventSelect` takes
-/// its record over (Learn: each cancels the other).
-pub(crate) fn forget(s: Socket) {
-    let s = s.wide();
+/// The socket's messages end: it is being closed.
+pub fn forget(s: Socket) {
     // No selection was ever made: the common case of a close.
-    if EVENT.load(Ordering::Acquire) == 0 {
+    if SELECTIONS.read().is_none() {
         return;
     }
-    for e in SELECTED.lock().iter_mut() {
-        if e.is_some_and(|(h, _)| h == s) {
-            *e = None;
-        }
+    if let Some(selections) = SELECTIONS.write().as_mut() {
+        let _ = selections.set(s, None);
     }
 }
 
-/// `s` posts to `to` from now on.
-fn remember(s: u64, to: Target) -> R<()> {
-    let mut slots = SELECTED.lock();
-    let same = slots.iter().position(|e| e.is_some_and(|(h, _)| h == s));
-    let at = same.or_else(|| slots.iter().position(Option::is_none)).ok_or(WSAENOBUFS)?;
-    slots[at] = Some((s, to));
-    Ok(())
+/// `select` takes over the record of `s`, whose messages end; they go on when
+/// it fails.
+pub fn instead_of_messages(s: Socket, select: impl FnOnce() -> R<()>) -> R<()> {
+    if SELECTIONS.read().is_none() {
+        return select();
+    }
+    match SELECTIONS.write().as_mut() {
+        Some(selections) => selections.change(s, None, |_| select()),
+        None => select(),
+    }
 }
 
 /// An accepted socket has the listening one's selection (Learn). The host
 /// has copied the record's mask and event; its messages start here.
-pub(crate) fn accepted(listener: Socket, s: Socket) {
-    let (listener, s) = (listener.wide(), s.wide());
-    let event = EVENT.load(Ordering::Acquire);
-    if event == 0 {
+pub fn accepted(listener: Socket, s: Socket) {
+    if SELECTIONS.read().is_none() {
         return;
     }
-    let to = SELECTED.lock().iter().flatten().find(|(h, _)| *h == listener).map(|(_, to)| *to);
-    if let Some(to) = to
-        && remember(s, to).is_ok()
+    if let Some(selections) = SELECTIONS.write().as_mut()
+        && let Some(to) = selections.target(listener)
+        && selections.set(s, Some(to)).is_ok()
     {
         // What the host recorded before the line above.
-        im::NtSetEvent(Handle::from_wide(event), GuestPtr::null());
+        im::NtSetEvent(selections.event.handle(), GuestPtr::null());
     }
-}
-
-fn event_select(s: u64, event: u64, mask: u32) -> R<()> {
-    let input: [u8; <ns::EventSelect as Plain>::SIZE] = ns::encoded(&ns::EventSelect { event, mask });
-    check(gate(s, op::EVENT_SELECT, &input, 0, 0, 0))
 }
 
 /// `int WSAAsyncSelect(SOCKET s, HWND hWnd, unsigned int wMsg, long lEvent)`
 /// (D1203): the socket becomes non-blocking and its events are posted to the
 /// window; `lEvent` 0 ends that, and the socket stays non-blocking.
-pub extern "system" fn WSAAsyncSelect(s: SPtr, hwnd: SPtr, msg: u32, mask: i32) -> i32 {
-    let s = nt_types::wide_s(s);
-    let hwnd = nt_types::wide_s(hwnd);
-    int(started().and_then(|()| {
-        crate::sock::info(Socket::from_wide(s))?;
-        let m = events::mask_from(mask)?;
+pub extern "system" fn WSAAsyncSelect(s: Socket, hwnd: Hwnd, msg: u32, mask: i32) -> i32 {
+    done(started().and_then(|()| {
+        sock::info(s)?;
+        let mask = events::mask_from(mask)?;
         if mask == 0 {
-            forget(Socket::from_wide(s));
-            event_select(s, 0, 0)?;
-            crate::sock::set_nonblocking(Socket::from_wide(s), true)?;
-            return Ok(0);
+            instead_of_messages(s, || event_select(s, Handle::NULL, 0))?;
+            return sock::set_nonblocking(s, true);
         }
         window(hwnd)?;
-        let event = event()?;
-        remember(s, Target { hwnd, msg })?;
-        if let Err(e) = event_select(s, event, m) {
-            forget(Socket::from_wide(s));
-            return Err(e);
-        }
-        Ok(0)
+        with_selections(|all| all.change(s, Some(Target { hwnd, msg }), |event| event_select(s, event, mask)))
     }))
 }
 
 // ------------------------------------------------------------ name requests
 
-/// A name request that has not completed: its task handle, its window and
-/// the caller's buffer.
-#[derive(Clone, Copy)]
+/// A name request that has not completed.
 struct Request {
-    id: u32,
+    task: HTask,
     to: Target,
-    buf: u64,
+    buffer: Buffer,
+    /// What it asks, or the error its message brings; its thread takes it.
+    question: Option<R<Question>>,
+}
+
+/// The program's buffer for an answer.
+#[derive(Clone, Copy)]
+struct Buffer {
+    at: GuestPtr<u8>,
     len: i32,
 }
 
-static REQUESTS: SpinLock<[Option<Request>; MAX_REQUESTS]> = SpinLock::new([None; MAX_REQUESTS]);
-/// The task handles given out so far, which count from 1.
+/// The requests under way, and the last task handle given out; they count from
+/// 1.
+static REQUESTS: RwLock<Option<Vec<Request, ProcessHeap>>> = RwLock::new(None);
 static ISSUED: AtomicU32 = AtomicU32::new(0);
-
-/// What a request's thread starts with.
-struct Job {
-    id: u32,
-    /// Or the error its message brings.
-    question: R<Question>,
-}
 
 /// What a request asks. The two databases are in memory, so their entry is
 /// found by the call and only its delivery is left to the thread.
@@ -262,57 +295,111 @@ impl Question {
 }
 
 impl Answer {
-    fn size(&self) -> u64 {
+    fn size(&self) -> usize {
         match self {
             Answer::Host(h) => h.size(),
             Answer::Entry(e) => e.size(),
         }
     }
 
-    fn write(&self, base: u64) {
+    /// The structure and what it points to, as they will be at `at`.
+    fn image(&self, at: GuestPtr<u8>) -> R<Bytes> {
+        let mut image = bytes();
+        image.try_reserve_exact(self.size()).map_err(|_| WSAENOBUFS)?;
+        image.resize(self.size(), 0);
+        let to = Place::image(&mut image, at);
         match self {
-            Answer::Host(h) => h.write(base),
-            Answer::Entry(e) => e.write(base),
+            Answer::Host(h) => h.write(to),
+            Answer::Entry(e) => e.write(to),
+        }
+        Ok(image)
+    }
+}
+
+impl Buffer {
+    /// Put `answer` there: its size, or the size it takes (Learn), and the
+    /// error. A buffer that the program has freed is `WSAEFAULT`, as a NULL one
+    /// (inferred).
+    fn put(self, answer: &Answer) -> (u16, WsaError) {
+        let size = answer.size();
+        if usize::try_from(self.len).unwrap_or(0) < size {
+            return (size as u16, WSAENOBUFS);
+        }
+        if self.at.is_null() {
+            return (0, WSAEFAULT);
+        }
+        match answer.image(self.at) {
+            Ok(image) if kernel::write(self.at, &image) => (size as u16, WsaError::NONE),
+            Ok(_) => (0, WSAEFAULT),
+            Err(e) => (0, e),
         }
     }
 }
 
-static JOBS: Table<Box<Job, ProcessHeap>, MAX_REQUESTS> = Table::new();
-
-/// The request `id`, unregistered.
-fn retire(id: u32) -> Option<Request> {
-    REQUESTS.lock().iter_mut().find(|r| r.is_some_and(|r| r.id == id)).and_then(Option::take)
+/// The requests, locked: `f` on the one `task`, if it is still there.
+fn with_request<T>(task: HTask, f: impl FnOnce(&mut Vec<Request, ProcessHeap>, usize) -> T) -> Option<T> {
+    let mut requests = REQUESTS.write();
+    let list = requests.as_mut()?;
+    let i = list.iter().position(|r| r.task == task)?;
+    Some(f(list, i))
 }
 
-/// A request's thread: the lookup, the caller's buffer, the message. The
+/// The request `task`, unregistered.
+fn retire(task: HTask) -> Option<Request> {
+    with_request(task, |list, i| list.swap_remove(i))
+}
+
+/// A request's thread: the lookup, the program's buffer, the message. The
 /// buffer is written under the lock, so that after a successful cancel the
 /// program may free it.
-extern "system" fn lookup(h: Ptr) -> u32 {
-    let Some(job) = JOBS.remove(nt_types::wide(h)) else { return 0 };
-    let Job { id, question } = *job;
-    let found = question.and_then(Question::answer);
-    let (request, size, error) = {
-        let mut slots = REQUESTS.lock();
-        let Some(slot) = slots.iter_mut().find(|r| r.is_some_and(|r| r.id == id)) else { return 0 };
-        let Some(request) = slot.take() else { return 0 };
-        match found {
-            Ok(f) => {
-                let size = f.size();
-                if request.len < 0 || (request.len as u64) < size {
-                    // The size it takes (Learn).
-                    (request, size as u16, WSAENOBUFS)
-                } else if request.buf == 0 {
-                    (request, 0, WSAEFAULT)
-                } else {
-                    f.write(request.buf);
-                    (request, size as u16, WsaError::NONE)
-                }
-            }
-            Err(e) => (request, 0, e),
-        }
-    };
-    post(request.to, u64::from(request.id), size, error);
+extern "system" fn lookup(task: Ptr) -> u32 {
+    let task = HTask::new(task);
+    let Some(question) = with_request(task, |list, i| list[i].question.take()).flatten() else { return 0 };
+    let answer = question.and_then(Question::answer);
+    let told = with_request(task, |list, i| {
+        let Request { to, buffer, .. } = list.swap_remove(i);
+        let (size, error) = answer.as_ref().map_or_else(|e| (0, *e), |a| buffer.put(a));
+        (to, size, error)
+    });
+    if let Some((to, size, error)) = told {
+        to.post(task.raw(), size, error);
+    }
     0
+}
+
+/// Start a request. `read` copies the program's arguments in: its outer error
+/// is this call's, its inner one the message's.
+fn ask(to: Target, buffer: Buffer, read: impl FnOnce() -> R<R<Question>>) -> HTask {
+    let task = started().and_then(|()| {
+        if to.hwnd.is_null() { user32().map(drop) } else { window(to.hwnd) }?;
+        let question = read()?;
+        let task = loop {
+            let n = ISSUED.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+            if n != 0 {
+                break HTask::from_wide(u64::from(n));
+            }
+        };
+        let request = Request { task, to, buffer, question: Some(question) };
+        {
+            let mut requests = REQUESTS.write();
+            let list = requests.get_or_insert_with(|| Vec::new_in(ProcessHeap::new()));
+            if list.len() == MAX_REQUESTS {
+                return Err(WSAEWOULDBLOCK);
+            }
+            list.try_reserve(1).map_err(|_| WSAENOBUFS)?;
+            list.push(request);
+        }
+        kernel::pin();
+        if kernel::thread(lookup, task.wide()).is_none() {
+            drop(retire(task));
+            return Err(WSAEWOULDBLOCK);
+        }
+        Ok(task)
+    });
+    task.unwrap_or_else(|e| {
+        e.set();
+        HTask::NULL
+    })
 }
 
 /// `HANDLE WSAAsyncGetHostByName(HWND hWnd, unsigned int wMsg, const char
@@ -323,9 +410,14 @@ extern "system" fn lookup(h: Ptr) -> u32 {
 /// high half. A NULL window and a NULL buffer give a task handle too (native
 /// run 51756426351, D1255): nobody gets the first one's message, and the
 /// second one's has the error (inferred).
-pub extern "system" fn WSAAsyncGetHostByName(hwnd: SPtr, msg: u32, name: Ptr, buf: Ptr, len: i32) -> u64 {
-    let name = nt_types::wide(name);
-    ask(hwnd, msg, buf, len, || names::queried(name).map(|n| Ok(Question::Host(n))))
+pub extern "system" fn WSAAsyncGetHostByName(
+    hwnd: Hwnd,
+    msg: u32,
+    name: GuestPtr<u8>,
+    at: GuestPtr<u8>,
+    len: i32,
+) -> HTask {
+    ask(Target { hwnd, msg }, Buffer { at, len }, || names::queried(name).map(|n| Ok(Question::Host(n))))
 }
 
 /// `HANDLE WSAAsyncGetHostByAddr(HWND hWnd, unsigned int wMsg, const char
@@ -334,48 +426,61 @@ pub extern "system" fn WSAAsyncGetHostByName(hwnd: SPtr, msg: u32, name: Ptr, bu
 /// address that cannot be read, so this and the four calls below give a task
 /// handle for any argument.
 pub extern "system" fn WSAAsyncGetHostByAddr(
-    hwnd: SPtr,
+    hwnd: Hwnd,
     msg: u32,
-    addr: Ptr,
+    addr: GuestPtr<u8>,
     addr_len: i32,
     ty: i32,
-    buf: Ptr,
+    at: GuestPtr<u8>,
     len: i32,
-) -> u64 {
-    let addr = nt_types::wide(addr);
-    ask(hwnd, msg, buf, len, || Ok(HostAddress::read(addr, addr_len, ty).map(Question::Address)))
-}
-
-/// A name or a protocol of a request: NULL, where one is needed, is
-/// `WSAEFAULT`.
-fn needed(name: u64) -> R<Bytes> {
-    if name == 0 { Err(WSAEFAULT) } else { names::c_string(GuestPtr::new(name)) }
+) -> HTask {
+    ask(Target { hwnd, msg }, Buffer { at, len }, || Ok(HostAddress::read(addr, addr_len, ty).map(Question::Address)))
 }
 
 /// `HANDLE WSAAsyncGetProtoByName(HWND hWnd, unsigned int wMsg, const char
 /// *name, char *buf, int buflen)` (D1325): `getprotobyname` as a request, a
 /// `protoent` in `buf`.
-pub extern "system" fn WSAAsyncGetProtoByName(hwnd: SPtr, msg: u32, name: Ptr, buf: Ptr, len: i32) -> u64 {
-    let name = nt_types::wide(name);
-    ask(hwnd, msg, buf, len, || {
-        Ok(needed(name).and_then(|n| Entry::protocol(database::protocol_by_name(&n))).map(Question::Entry))
+pub extern "system" fn WSAAsyncGetProtoByName(
+    hwnd: Hwnd,
+    msg: u32,
+    name: GuestPtr<u8>,
+    at: GuestPtr<u8>,
+    len: i32,
+) -> HTask {
+    ask(Target { hwnd, msg }, Buffer { at, len }, || {
+        let found = needed(name).and_then(|n| Entry::protocol(database::protocol_by_name(&n)));
+        Ok(found.map(Question::Entry))
     })
 }
 
 /// `HANDLE WSAAsyncGetProtoByNumber(HWND hWnd, unsigned int wMsg, int number,
 /// char *buf, int buflen)` (D1325).
-pub extern "system" fn WSAAsyncGetProtoByNumber(hwnd: SPtr, msg: u32, number: i32, buf: Ptr, len: i32) -> u64 {
-    ask(hwnd, msg, buf, len, || Ok(Entry::protocol(database::protocol_by_number(number)).map(Question::Entry)))
+pub extern "system" fn WSAAsyncGetProtoByNumber(
+    hwnd: Hwnd,
+    msg: u32,
+    number: i32,
+    at: GuestPtr<u8>,
+    len: i32,
+) -> HTask {
+    ask(Target { hwnd, msg }, Buffer { at, len }, || {
+        Ok(Entry::protocol(database::protocol_by_number(number)).map(Question::Entry))
+    })
 }
 
 /// `HANDLE WSAAsyncGetServByName(HWND hWnd, unsigned int wMsg, const char
 /// *name, const char *proto, char *buf, int buflen)` (D1325):
 /// `getservbyname` as a request, a `servent` in `buf`; a NULL `proto` is any.
-pub extern "system" fn WSAAsyncGetServByName(hwnd: SPtr, msg: u32, name: Ptr, proto: Ptr, buf: Ptr, len: i32) -> u64 {
-    let (name, proto) = (nt_types::wide(name), nt_types::wide(proto));
-    ask(hwnd, msg, buf, len, || {
+pub extern "system" fn WSAAsyncGetServByName(
+    hwnd: Hwnd,
+    msg: u32,
+    name: GuestPtr<u8>,
+    proto: GuestPtr<u8>,
+    at: GuestPtr<u8>,
+    len: i32,
+) -> HTask {
+    ask(Target { hwnd, msg }, Buffer { at, len }, || {
         let found = needed(name).and_then(|n| {
-            let proto = names::service_proto(proto)?;
+            let proto = optional(proto)?;
             Entry::service(database::service_by_name(&n, proto.as_deref()))
         });
         Ok(found.map(Question::Entry))
@@ -385,57 +490,31 @@ pub extern "system" fn WSAAsyncGetServByName(hwnd: SPtr, msg: u32, name: Ptr, pr
 /// `HANDLE WSAAsyncGetServByPort(HWND hWnd, unsigned int wMsg, int port,
 /// const char *proto, char *buf, int buflen)` (D1325): the port in network
 /// order.
-pub extern "system" fn WSAAsyncGetServByPort(hwnd: SPtr, msg: u32, port: i32, proto: Ptr, buf: Ptr, len: i32) -> u64 {
-    let proto = nt_types::wide(proto);
-    ask(hwnd, msg, buf, len, || {
-        let found = names::service_proto(proto)
+pub extern "system" fn WSAAsyncGetServByPort(
+    hwnd: Hwnd,
+    msg: u32,
+    port: i32,
+    proto: GuestPtr<u8>,
+    at: GuestPtr<u8>,
+    len: i32,
+) -> HTask {
+    ask(Target { hwnd, msg }, Buffer { at, len }, || {
+        let found = optional(proto)
             .and_then(|p| Entry::service(database::service_by_port(u16::from_be(port as u16), p.as_deref())));
         Ok(found.map(Question::Entry))
     })
-}
-
-/// Start a request. `read` copies the caller's arguments in: its outer error
-/// is this call's, its inner one the message's.
-fn ask(hwnd: SPtr, msg: u32, buf: Ptr, len: i32, read: impl FnOnce() -> R<R<Question>>) -> u64 {
-    let hwnd = nt_types::wide_s(hwnd);
-    let buf = nt_types::wide(buf);
-    crate::pointer(started().and_then(|()| {
-        if hwnd == 0 { user32() } else { window(hwnd) }?;
-        let question = read()?;
-        let id = loop {
-            let id = ISSUED.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
-            if id != 0 {
-                break id;
-            }
-        };
-        let job = guest_common::try_box!(Job { id, question }, ProcessHeap::new()).map_err(|_| WSAENOBUFS)?;
-        let request = Request { id, to: Target { hwnd, msg }, buf, len };
-        *REQUESTS.lock().iter_mut().find(|r| r.is_none()).ok_or(WSAEWOULDBLOCK)? = Some(request);
-        let started = JOBS.insert(job).ok().map(|h| (h, kernel::thread(lookup, h)));
-        match started {
-            Some((_, Some(_))) => Ok(u64::from(id)),
-            other => {
-                if let Some((h, _)) = other {
-                    drop(JOBS.remove(h));
-                }
-                retire(id);
-                Err(WSAEWOULDBLOCK)
-            }
-        }
-    }))
 }
 
 /// `int WSACancelAsyncRequest(HANDLE hAsyncTaskHandle)`: no message comes
 /// and the buffer is not touched after it. `WSAEALREADY` for a request that
 /// has completed or was cancelled, `WSAEINVAL` for a handle never given out
 /// (Learn).
-pub extern "system" fn WSACancelAsyncRequest(h: SPtr) -> i32 {
-    let h = nt_types::wide_s(h);
-    int(started().and_then(|()| {
-        let id = u32::try_from(h).map_err(|_| WSAEINVAL)?;
-        if retire(id).is_some() {
-            return Ok(0);
+pub extern "system" fn WSACancelAsyncRequest(task: HTask) -> i32 {
+    done(started().and_then(|()| {
+        if retire(task).is_some() {
+            return Ok(());
         }
-        Err(if id != 0 && id <= ISSUED.load(Ordering::Acquire) { WSAEALREADY } else { WSAEINVAL })
+        let given = !task.is_null() && task.wide() <= u64::from(ISSUED.load(Ordering::Acquire));
+        Err(if given { WSAEALREADY } else { WSAEINVAL })
     }))
 }

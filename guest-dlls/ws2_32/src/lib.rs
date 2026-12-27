@@ -32,6 +32,8 @@ extern crate alloc;
 mod address;
 mod asynch;
 mod catalog;
+mod chain;
+mod completion;
 mod connect;
 mod error;
 mod imports;
@@ -42,6 +44,7 @@ mod overlapped;
 mod ptr;
 mod request;
 mod sock;
+mod text;
 mod thread;
 mod wait;
 
@@ -206,9 +209,6 @@ extern "system" fn dll_main(_instance: Ptr, reason: u32, reserved: Ptr) -> u32 {
 
 guest_common::dll_entry!(dll_main);
 
-/// `SOCKET_ERROR`.
-pub(crate) const SOCKET_ERROR: i32 = -1;
-
 /// `MinwineSocket(h, operation, input, output, out_len, ret)`: the status.
 pub(crate) fn gate(h: u64, operation: u32, input: &[u8], output: u64, out_len: u32, ret: u64) -> u32 {
     let args = [h, u64::from(operation), ptr::buf_addr(input), input.len() as u64, output, u64::from(out_len), ret];
@@ -223,14 +223,6 @@ pub(crate) fn check(status: u32) -> R<()> {
 /// Set the last error to `e`.
 pub(crate) fn fail(e: WsaError) {
     e.set();
-}
-
-/// A pointer result: the value, or NULL with the error set.
-pub(crate) fn pointer(r: R<u64>) -> u64 {
-    r.unwrap_or_else(|e| {
-        fail(e);
-        0
-    })
 }
 
 /// `WSAStartup`'s count (D749 item 9).

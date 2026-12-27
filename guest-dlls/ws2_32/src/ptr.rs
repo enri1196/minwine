@@ -5,6 +5,7 @@
 
 pub use guest_common::ptr::*;
 
+use crate::lookup::{HLookup, HNameLookup};
 use crate::sock::WsaProtocolInfoA;
 
 /// The address of `b`'s first byte, as `MinwineSocket`'s input or output
@@ -31,3 +32,7 @@ pub fn write_out(dst: u64, src: &[u8]) {
 
 // SAFETY: the bytes of a `WSAPROTOCOL_INFOA`; every value of them is one.
 unsafe impl Pod for WsaProtocolInfoA {}
+// SAFETY: a number; every value of it is one.
+unsafe impl Pod for HLookup {}
+// SAFETY: as above.
+unsafe impl Pod for HNameLookup {}

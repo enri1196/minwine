@@ -27,6 +27,12 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
         target_process: (crate::handle::Handle), target: (crate::ptr::GuestPtr<crate::handle::Handle>),
         access: u32, attributes: u32, options: u32,
     ) -> (nt_types::NtStatus);
+    // D1441: a lookup's or an overlapped call's end, written into memory that
+    // the program may have freed since.
+    fn NtWriteVirtualMemory(
+        process: (crate::handle::Handle), base: (crate::ptr::GuestPtr<u8>), buffer: (crate::ptr::GuestPtr<u8>),
+        size: Ptr, written: (crate::ptr::GuestPtr<nt_types::Ptr>),
+    ) -> (nt_types::NtStatus);
     fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();
     fn RtlReleaseSRWLockExclusive(lock: Ptr) -> ();
     fn RtlAcquireSRWLockShared(lock: Ptr) -> ();

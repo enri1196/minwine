@@ -14,10 +14,11 @@ use crate::address::{self, AddressOut, Room, SockAddr};
 use crate::error::*;
 use crate::handle::Socket;
 use crate::imports::{self as im, ProcessHeap, RwLock};
-use crate::names::{self, Bytes};
+use crate::names::{self, Hints};
 use crate::ptr::{self, GuestFn, GuestPtr};
 use crate::sock::{self, Connection, End, NewSocket, Qos, socket_result};
 use crate::started;
+use crate::text::Unit;
 
 type List<T> = Vec<T, ProcessHeap>;
 
@@ -392,14 +393,12 @@ fn addresses(count: usize) -> R<List<Addr>> {
     Ok(v)
 }
 
-/// `WSAConnectByName`'s work; `read` copies a name in. Neither may be NULL
-/// (Learn).
-fn by_name<T>(
+/// `WSAConnectByName`'s work. Neither name may be NULL (Learn).
+fn by_name<T: Unit>(
     s: Socket,
     (node, service): (GuestPtr<T>, GuestPtr<T>),
     buffers: Buffers,
     reserved: GuestPtr<Overlapped>,
-    read: impl Fn(GuestPtr<T>) -> R<Bytes>,
 ) -> i32 {
     boolean(started().and_then(|()| {
         let fam = stream_family(s)?;
@@ -407,10 +406,11 @@ fn by_name<T>(
             return Err(WSAEINVAL);
         }
         let wanted = buffers.check(fam)?;
-        let (node, service) = (read(node)?, read(service)?);
-        let r = names::resolve(Some(&node), Some(&service), (0, family::UNSPEC, kind::STREAM, ns::proto::TCP))?;
+        let (node, service) = (T::read(node)?, T::read(service)?);
+        let hints = Hints { flags: 0, family: family::UNSPEC, kind: kind::STREAM, protocol: ns::proto::TCP };
+        let r = names::resolve(Some(&node), Some(&service), hints)?;
         let mut to = addresses(r.count)?;
-        to.extend((0..r.count).filter_map(|i| connect::reachable(fam, r.entry(i)?.3)));
+        to.extend((0..r.count).filter_map(|i| connect::reachable(fam, r.entry(i)?.addr)));
         connect_any(s, &to, &wanted)
     }))
 }
@@ -433,7 +433,7 @@ pub extern "system" fn WSAConnectByNameW(
     reserved: GuestPtr<Overlapped>,
 ) -> i32 {
     let buffers = Buffers::new((local, local_len), (remote, remote_len), timeout);
-    by_name(s, (node, service), buffers, reserved, names::wide_string)
+    by_name(s, (node, service), buffers, reserved)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -449,7 +449,7 @@ pub extern "system" fn WSAConnectByNameA(
     reserved: GuestPtr<Overlapped>,
 ) -> i32 {
     let buffers = Buffers::new((local, local_len), (remote, remote_len), timeout);
-    by_name(s, (node, service), buffers, reserved, names::c_string)
+    by_name(s, (node, service), buffers, reserved)
 }
 
 /// `WSAJoinLeaf(s, name, namelen, lpCallerData, lpCalleeData, lpSQOS, lpGQOS,

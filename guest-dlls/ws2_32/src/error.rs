@@ -5,7 +5,7 @@ use nt_types::NtStatus;
 use winsock::error as we;
 use winsock::overlapped as ov;
 
-use crate::ptr;
+use crate::ptr::{self, GuestPtr};
 
 /// A Winsock error: what `WSAGetLastError` gives, and what the resolver's
 /// functions and `WSAStartup` return. The program may set any number, so it is
@@ -107,4 +107,12 @@ pub fn resolver_result(r: R<()>) -> WsaError {
         },
         |()| WsaError::NONE,
     )
+}
+
+/// A pointer result: NULL with the error set.
+pub fn pointer<T>(r: R<GuestPtr<T>>) -> GuestPtr<T> {
+    r.unwrap_or_else(|e| {
+        e.set();
+        GuestPtr::null()
+    })
 }

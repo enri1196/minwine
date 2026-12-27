@@ -339,6 +339,7 @@ fn run(mut o: Op, count: u64, flags_out: u64) -> R<i32> {
             field!(ovp, Overlapped.internal_high).write(0);
             ptr::store_ptr_release(field!(ovp, Overlapped.internal).addr(), u64::from(STATUS_PENDING));
             let h = OPS.insert(o).map_err(|_| WSAENOBUFS)?;
+            crate::kernel::pin();
             if crate::kernel::thread(worker, h).is_none() {
                 drop(OPS.remove(h));
                 return Err(WSAENOBUFS);
