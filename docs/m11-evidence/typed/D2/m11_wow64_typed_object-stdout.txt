@@ -1,0 +1,27 @@
+holder: ok
+advise: ok
+advise: ok
+advise: ok
+enum: ok
+next: this system found memory
+next-references: ok
+enum: ok
+next: this system found memory
+next-references: ok
+sink-gone: ok
+info: ok
+std-dispatch: ok
+dispatch: ok
+outer-counts: ok
+invoke: ok
+invoke-set: ok
+invoke-last: ok
+last-set: ok
+last-counts: ok
+handler: ok
+ole-object: ok
+handler-counts: ok
+site: ok
+site-alive: ok
+site-gone: ok
+failures: 0
