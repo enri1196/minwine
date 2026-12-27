@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1260 entries: 1247 active, 13 superseded.
+1261 entries: 1248 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1212,7 +1212,7 @@ is in `claude.md`, section "Decisions".
 | D1206 | M11: a minimized window comes back with the focus (amends D341, D367, D415) | active | M11 | — | — | [D1206-m11-a-minimized-window-comes-back-with-the-focus-amends-d341-d367-d415.md](D1206-m11-a-minimized-window-comes-back-with-the-focus-amends-d341-d367-d415.md) |
 | D1207 | M11: the two roots of Valve's old signatures, and time stamps without a DigestInfo (amends D739, D1184) | active | M11 | — | — | [D1207-m11-the-two-roots-of-valves-old-signatures-and-time-stamps-without-a-digestinfo.md](D1207-m11-the-two-roots-of-valves-old-signatures-and-time-stamps-without-a-digestinfo.md) |
 | D1208 | M11: SendInput, keybd_event and mouse_event reach the process's own windows (amends D405, D428, D431, D442, D448, D905 and D1201) | active | M11 | D1263 | — | [D1208-m11-sendinput-keybd-event-and-mouse-event-reach-the-process-s-own-windows-amends-d405-d428-d431-d442-d448-d905-and-d1201.md](D1208-m11-sendinput-keybd-event-and-mouse-event-reach-the-process-s-own-windows-amends-d405-d428-d431-d442-d448-d905-and-d1201.md) |
-| D1209 | The Games Explorer's class answers what a game asks of it | active | M11 | D1264 | — | [D1209-the-games-explorers-class-answers-what-a-game-asks-of-it.md](D1209-the-games-explorers-class-answers-what-a-game-asks-of-it.md) |
+| D1209 | The Games Explorer's class answers what a game asks of it | active | M11 | D1264, D1360 | — | [D1209-the-games-explorers-class-answers-what-a-game-asks-of-it.md](D1209-the-games-explorers-class-answers-what-a-game-asks-of-it.md) |
 | D1210 | M11: the directories of `PATH` end the standard DLL search (amends D445, D908, D912) | active | M11 | — | — | [D1210-m11-the-directories-of-path-end-the-standard-dll-search.md](D1210-m11-the-directories-of-path-end-the-standard-dll-search.md) |
 | D1211 | M11: the Steam client's own callbacks pass to the game as they are (amends D788) | active | M11 | — | — | [D1211-m11-the-steam-clients-own-callbacks-pass-as-they-are.md](D1211-m11-the-steam-clients-own-callbacks-pass-as-they-are.md) |
 | D1215 | M11: the empty image of an absent DLL is a last resort, behind a file in the prefix's own System32 (amends D735, D859, D928, D1084, D1140) | active | M11 | — | — | [D1215-m11-the-image-of-an-absent-dll-is-a-last-resort.md](D1215-m11-the-image-of-an-absent-dll-is-a-last-resort.md) |
@@ -1249,7 +1249,7 @@ is in `claude.md`, section "Decisions".
 | D1261 | M11: pipe attributes are kept, and waits, path flags and heap lists answer as a native run shows (amends D1120, D1121, D1122, D1158) | active | M11 | — | — | [D1261-m11-pipe-attributes-are-kept-and-waits-path-flags-and-heap-lists-answer-as-a-native-run-shows.md](D1261-m11-pipe-attributes-are-kept-and-waits-path-flags-and-heap-lists-answer-as-a-native-run-shows.md) |
 | D1262 | M11: normalization, domain names and message languages answer as a second native run shows (amends D1115, D1116, D1117, D1159) | active | M11 | — | — | [D1262-m11-normalization-domain-names-and-message-languages-answer-as-a-second-native-run-shows.md](D1262-m11-normalization-domain-names-and-message-languages-answer-as-a-second-native-run-shows.md) |
 | D1263 | M11: SendInput's errors by width, inputs of no type, and the low bit of GetAsyncKeyState (amends D406 and D1208) | active | M11 | — | — | [D1263-m11-sendinput-s-errors-and-the-low-bit-of-getasynckeystate.md](D1263-m11-sendinput-s-errors-and-the-low-bit-of-getasynckeystate.md) |
-| D1264 | M11: the Games Explorer's class answers S_OK to every call (amends D1209) | active | M11 | — | — | [D1264-m11-the-games-explorer-s-class-answers-s-ok-to-every-call.md](D1264-m11-the-games-explorer-s-class-answers-s-ok-to-every-call.md) |
+| D1264 | M11: the Games Explorer's class answers S_OK to every call (amends D1209) | active | M11 | D1360 | — | [D1264-m11-the-games-explorer-s-class-answers-s-ok-to-every-call.md](D1264-m11-the-games-explorer-s-class-answers-s-ok-to-every-call.md) |
 | D1265 | M11: _Mbrtowc keeps no part of a character and __strncnt reads through NULL | active | M11 | — | — | [D1265-m11-mbrtowc-keeps-no-part-of-a-character-and-strncnt-reads-null.md](D1265-m11-mbrtowc-keeps-no-part-of-a-character-and-strncnt-reads-null.md) |
 | D1266 | M11: Windows keeps a pool wait's object after its handle is closed, and minwine does not yet | active | M11 | — | — | [D1266-m11-windows-keeps-a-pool-wait-s-object-after-its-handle-is-closed-and-minwine-does-not-yet.md](D1266-m11-windows-keeps-a-pool-wait-s-object-after-its-handle-is-closed-and-minwine-does-not-yet.md) |
 | D1267 | M11: a 32-bit process gets mfplat's observed answers, and the probe goes on after a fault | active | M11 | — | — | [D1267-m11-a-32-bit-process-gets-mfplat-s-observed-answers-and-the-probe-goes-on-after-a-fault.md](D1267-m11-a-32-bit-process-gets-mfplat-s-observed-answers-and-the-probe-goes-on-after-a-fault.md) |
@@ -1285,5 +1285,6 @@ is in `claude.md`, section "Decisions".
 | D1357 | M11: uxtheme is typed, and its buffer handles fit 32 bits | active | M11 | — | — | [D1357-m11-uxtheme-is-typed-and-its-buffer-handles-fit-32-bits.md](D1357-m11-uxtheme-is-typed-and-its-buffer-handles-fit-32-bits.md) |
 | D1358 | M11: dbghelp is typed, and its dumps and walks end | active | M11 | — | — | [D1358-m11-dbghelp-is-typed-and-its-dumps-and-walks-end.md](D1358-m11-dbghelp-is-typed-and-its-dumps-and-walks-end.md) |
 | D1359 | M11: setupapi is typed, and a device set keeps its devices | active | M11 | — | — | [D1359-m11-setupapi-is-typed-and-a-device-set-keeps-its-devices.md](D1359-m11-setupapi-is-typed-and-a-device-set-keeps-its-devices.md) |
+| D1360 | M11: gameux is typed, and one program changes its list at a time | active | M11 | — | — | [D1360-m11-gameux-is-typed-and-one-program-changes-its-list-at-a-time.md](D1360-m11-gameux-is-typed-and-one-program-changes-its-list-at-a-time.md) |
 
 <!-- index:end -->

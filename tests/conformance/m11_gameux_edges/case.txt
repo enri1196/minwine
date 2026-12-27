@@ -1,0 +1,11 @@
+# M11, D1360, self-checking (tests/guest-progs/m11_gameux_edges.c): the list of
+# games that gameux.dll keeps in the registry, when two threads or two programs
+# use it at once; the folder of a path with slashes and of a file in the root;
+# the arguments' checks. Minwine only: it reads minwine's own keys (D1209), and
+# Windows registers nothing a program can see (D1264). No goldens.
+exe = m11_gameux_edges.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display
+release-profiles = no-display

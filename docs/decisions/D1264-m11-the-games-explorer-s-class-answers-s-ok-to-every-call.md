@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1360
 - **Superseded by:** —
 
 **Decision.** The methods of `IGameExplorer` and `IGameExplorer2` answer `S_OK` where D1209 had

@@ -2490,7 +2490,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - `gameux.dll` (M11, D1209, D1264), in both widths: the Games Explorer's class, which BioShock
   asks at its start whether the user may play it. It answers S_OK to every call, as Windows
   Server 2025 does. Registered games are kept in the registry
-  (seed level 23); no window lists them, and there are no parental controls.
+  (seed level 23); no window lists them, and there are no parental controls. Threads and
+  programs that register games at once register each one once (D1360).
 - A process registers up to 4096 window classes (M11, D1226); BioShock needs 65.
 - The report of a fault in 32-bit code has the registers, the callers and the stack's words
   that point into a module, and in both widths what an access violation did and where
