@@ -1,0 +1,29 @@
+check container.pair yes
+check container.replaced-pair yes
+check key.no-memory-under-lock yes
+check container.no-memory-under-lock yes
+check sd.from-string.wide yes
+check sd.from-string.ansi yes
+check sd.to-string yes
+check sd.build yes
+check acl.set-entries yes
+check acl.explicit-entries yes
+  alone 1 result 122
+check acl.set-named no
+part named: exit code 0x1
+check condition.add yes
+check condition.text yes
+check service.created-once yes
+check service.tags yes
+  part service took 150 s
+part service: exit code 0x102
+check service.no-memory-under-lock no
+part service-heap: exit code 0x1
+check eventlog.event-handle yes
+check eventlog.sequential-read yes
+check lsa.rights yes
+check lsa.created-once yes
+check lsa.accounts yes
+check credential.two-writers yes
+check profile.one-guid yes
+done failures=3
