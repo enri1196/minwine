@@ -59,6 +59,14 @@ static void tabs(void) {
     check("GetTabbedTextExtentA", GetTabbedTextExtentA(dc, "a\t\tb", 4, 1, &one) == GetTabbedTextExtentW(dc, L"a\t\tb", 4, 1, &one));
     check("a count below zero", GetTabbedTextExtentW(dc, L"ab", -3, 0, NULL) == 0);
     check("no DC", GetTabbedTextExtentW(NULL, L"ab", 2, 0, NULL) == 0);
+    // TextOut does not kern (native run 51923981536, D1404), so neither does the text between tabs.
+    HFONT big = CreateFontW(-40, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, NONANTIALIASED_QUALITY, 0, L"Arial");
+    HGDIOBJ before = SelectObject(dc, big);
+    SIZE pairs;
+    GetTextExtentPoint32W(dc, L"AVAVToTo", 8, &pairs);
+    check("pairs that a font may kern are as wide as TextOut's",
+          LOWORD(GetTabbedTextExtentW(dc, L"AVAVToTo", 8, 0, NULL)) == pairs.cx);
+    DeleteObject(SelectObject(dc, before));
 
     clear();
     LONG s = TabbedTextOutW(dc, 10, 20, L"a\tb", 3, 1, &one, 10);

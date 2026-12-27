@@ -451,12 +451,21 @@ pub(crate) fn metrics(hdc: u64) -> Option<Metrics> {
 /// The width of `n` units at `s` in `hdc`'s font, and each unit's extent
 /// into `dx` (when not 0). DrawText's text is kerned, TextOut's is not (native
 /// run 51923981536, D1404).
-pub(crate) fn extent(hdc: u64, s: u64, n: usize, dx: u64) -> i32 {
+fn extent(hdc: u64, s: u64, n: usize, dx: u64) -> i32 {
+    measure(hdc, s, n, dx, true)
+}
+
+/// The width of `n` units at `s` as TextOut draws them, without kerning.
+pub(crate) fn plain_extent(hdc: u64, s: u64, n: usize) -> i32 {
+    measure(hdc, s, n, 0, false)
+}
+
+fn measure(hdc: u64, s: u64, n: usize, dx: u64, kerned: bool) -> i32 {
     if n == 0 {
         return 0;
     }
     let mut size = [0i32; 2];
-    let args = [t::EXTENT, hdc, s, n as u64, u64::MAX, 0, dx, ptr::addr_of(&mut size), 1];
+    let args = [t::EXTENT, hdc, s, n as u64, u64::MAX, 0, dx, ptr::addr_of(&mut size), u64::from(kerned)];
     let (ok, _) = call_e(op::GDI_TEXT, &args);
     if ok == 0 { 0 } else { size[0] }
 }

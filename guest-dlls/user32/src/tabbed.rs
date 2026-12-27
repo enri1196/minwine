@@ -1,7 +1,7 @@
 //! TabbedTextOut, GetTabbedTextExtent and GrayString (D1314), over the text
 //! output and the masks of the host's GDI.
 
-use crate::draw::{GetSysColorBrush, extent, metrics};
+use crate::draw::{GetSysColorBrush, metrics, plain_extent};
 use crate::imports::{self as k, HeapBlock};
 use crate::mask::Canvas;
 use crate::ptr::{self, GuestPtr};
@@ -80,7 +80,7 @@ fn lay_out(
         }
         let at = units.add(first).addr();
         draw(end, pen, at, i - first);
-        pen = pen.saturating_add(extent(hdc, at, i - first, 0));
+        pen = pen.saturating_add(plain_extent(hdc, at, i - first));
         end = pen;
     }
     if pen != end {
@@ -228,7 +228,7 @@ fn gray(hdc: u64, brush: u64, image: Image, at: (i32, i32), size: (i32, i32)) ->
         && let Image::Text { units, n } = image
     {
         if w == 0 {
-            w = extent(hdc, units, n as usize, 0);
+            w = plain_extent(hdc, units, n as usize);
         }
         if h == 0 {
             h = metrics(hdc).map_or(0, |m| m.height);
@@ -338,7 +338,7 @@ fn gray_string(hdc: u64, brush: u64, f: u64, data: u64, n: i32, at: (i32, i32), 
         }
         return gray(hdc, brush, Image::Text { units, n: count }, at, size);
     }
-    let w = if size.0 == 0 { extent(hdc, units, count as usize, 0) } else { size.0 };
+    let w = if size.0 == 0 { plain_extent(hdc, units, count as usize) } else { size.0 };
     let h = if size.1 == 0 { metrics(hdc).map_or(0, |m| m.height) } else { size.1 };
     gray(hdc, brush, Image::Program { f, data, n }, at, (w, h))
 }
