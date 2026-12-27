@@ -403,7 +403,11 @@ static void without_a_buffer(void) {
     _putenv("M11X=");
 }
 
-void entry(void) {
+void sixth_round(void) {
     static const PART parts[] = {taken, sets, widths, ends_early, halves, counts, last_years, cut, without_a_buffer};
     in_children(parts, 9, 9);
 }
+
+#ifndef SEVENTH_ROUND
+void entry(void) { sixth_round(); }
+#endif
