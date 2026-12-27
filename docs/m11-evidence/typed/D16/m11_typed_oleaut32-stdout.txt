@@ -1,0 +1,197 @@
+-- clear-again
+clear: ok
+clear-meanwhile: ok
+released-once: ok
+clear-array: ok
+clear-array-meanwhile: ok
+element-released-once: ok
+clear-again: ok
+-- clear-crash
+a crash in Release: CRASHED (c0000005 in m11_typed_oleaut32.exe)
+it-crashed: ok
+empty-after: ok
+clear-again: ok
+released-once: ok
+clear-crash: ok
+-- records
+copy: ok
+copy-calls: ok
+another-block: ok
+clear: ok
+clear-calls: ok
+clear-first: ok
+clear-first-calls: ok
+clear-none: ok
+clear-none-calls: ok
+records: ok
+-- refused
+copy: ok
+copy-ind: ok
+as-it-was: ok
+copy: ok
+copy-ind: ok
+as-it-was: ok
+copy: ok
+copy-ind: ok
+as-it-was: ok
+copy: ok
+copy-ind: ok
+as-it-was: ok
+copy-over-locked: ok
+nothing-called: ok
+refused: ok
+-- copy-nowhere
+no destination: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+no-reference-lost: ok
+copy-nowhere: ok
+-- null-texts
+copy-ind: ok
+copy-ind-empty: ok
+change: ok
+change-empty: ok
+copy-ind: ok
+copy-ind-empty: ok
+change: ok
+change-empty: ok
+copy-ind: ok
+copy-ind-empty: ok
+copy: ok
+copy-empty: ok
+put-null: ok
+put-stays-null: ok
+get-null: ok
+get-empty: ok
+array-copy: ok
+array-copy-stays-null: ok
+put-variant: ok
+put-variant-empty: ok
+array-of-variants: ok
+array-of-variants-empty: ok
+null-texts: ok
+-- odd-texts
+odd-greater: ok
+even-less: ok
+odd-same: ok
+one-byte-none: ok
+one-byte-one-unit: ok
+odd-in-english: ok
+odd-texts: ok
+-- destroy-unlocked
+redim: ok
+redim-unlocked: ok
+a crash in Release: CRASHED (c0000005 in m11_typed_oleaut32.exe)
+it-crashed: ok
+no-lock-stays: ok
+destroy-then: ok
+destroy-unlocked: ok
+-- record-elements
+create: ok
+put: ok
+put-calls: ok
+get: ok
+get-calls: ok
+destroy: ok
+destroy-calls: ok
+record-elements: ok
+-- lock-limit
+lock: ok
+access: ok
+as-many: ok
+lock: ok
+access: ok
+as-many: ok
+the-last: ok
+unlock-none: ok
+lock-limit: ok
+-- without-data
+address: ok
+address-not-written: ok
+get: ok
+get-not-written: ok
+put: ok
+access: ok
+access-null: ok
+without-data: ok
+-- lock-race
+observe no-lock-lost: no
+lock-race: ok
+-- number-whole
+never-half: ok
+number-whole: ok
+-- failed-invoke
+change: 80020005
+observe change-type: 00000000
+change-calls: asks? two-
+add: 80004005
+observe add-type: 00000000
+add-calls: asks?
+compare: 80004005
+compare-calls: asks?
+change: 80020005
+observe change-type: 00000000
+change-calls: asks? two-
+add: 80020009
+observe add-type: 00000000
+add-calls: asks?
+compare: 80020009
+compare-calls: asks?
+change: 80020005
+observe change-type: 00000000
+change-calls: asks? two-
+add: 80020003
+observe add-type: 00000000
+add-calls: asks?
+compare: 80020003
+compare-calls: asks?
+change: 80020005
+observe change-type: 00000000
+change-calls: asks? two-
+add: 80004001
+observe add-type: 00000000
+add-calls: asks?
+compare: 80004001
+compare-calls: asks?
+failed-invoke: ok
+-- bad-places
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe nothing-lost: no
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe nothing-lost: no
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe nothing-lost: no
+bad-places: ok
+failures: 0
