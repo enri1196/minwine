@@ -16,7 +16,7 @@ use crate::error::*;
 use crate::handle::Handle;
 use crate::imports as im;
 use crate::kernel::{self, Owned};
-use crate::ptr::{self, FnPtr, GuestFn, GuestPtr};
+use crate::ptr::{FnPtr, GuestFn, GuestPtr};
 
 /// The event of the block `at`, NULL for none. Its low bit only keeps a
 /// completion packet away (Learn).
@@ -61,18 +61,29 @@ impl Event {
 }
 
 /// The call of the block `at` is on its way: whether the block is still there.
+/// Nobody may look at a block before the call that it was given to returns, so
+/// this need not be one store, as the status in [`end`] must.
 pub fn begin(at: GuestPtr<Overlapped>) -> bool {
     write_value(field!(at, Overlapped.internal), nt_types::narrow(STATUS_PENDING.into()))
 }
 
 /// It has ended; all else it gives is written already.
+///
+/// The program may watch the status (`HasOverlappedIoCompleted`), as
+/// [`ended`] does. The runtime copies byte by byte, so a watcher could take half
+/// of the new status and half of `STATUS_PENDING` for the end. The runtime
+/// therefore only finds out whether the block is there, by writing
+/// `STATUS_PENDING` once more, and the status is one store. A program that takes
+/// its block away between the two is wrong, and gets an exception on this thread.
 pub fn end(at: GuestPtr<Overlapped>, ended: Ended) {
-    write_value(field!(at, Overlapped.internal), nt_types::narrow(ended.status().into()));
+    if begin(at) {
+        field!(at, Overlapped.internal).store(nt_types::narrow(ended.status().into()));
+    }
 }
 
 /// How the call of the block `at` ended; `None` while it is on its way.
 pub fn ended(at: GuestPtr<Overlapped>) -> Option<Ended> {
-    Ended::from_status(ptr::load_ptr(field!(at, Overlapped.internal).addr()) as u32)
+    Ended::from_status(nt_types::wide(field!(at, Overlapped.internal).load()) as u32)
 }
 
 /// The bytes that the ended call of the block `at` moved.
@@ -81,7 +92,8 @@ pub fn moved(at: GuestPtr<Overlapped>) -> u32 {
 }
 
 /// Write a pointer-sized value of the program's where an exception must not be:
-/// whether its place was still there.
+/// whether its place was still there. It is written byte by byte, so this is for
+/// what nobody may look at yet: before the call returns, or before [`end`].
 pub fn write_value(at: GuestPtr<Ptr>, value: Ptr) -> bool {
     kernel::write(at.cast(), &value.to_ne_bytes())
 }
@@ -133,7 +145,7 @@ impl Completion {
     /// The call ended before it returned, with `moved` bytes.
     pub fn now(self, moved: usize, ended: Ended) {
         field!(self.block, Overlapped.internal_high).write(nt_types::narrow(moved as u64));
-        ptr::store_ptr_release(field!(self.block, Overlapped.internal).addr(), u64::from(ended.status()));
+        field!(self.block, Overlapped.internal).store(nt_types::narrow(ended.status().into()));
         match self.notify {
             Notify::Nobody => {}
             Notify::Event(event) => {

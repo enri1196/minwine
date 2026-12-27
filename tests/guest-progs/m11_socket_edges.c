@@ -28,6 +28,8 @@
 //   check O-datagram  the same of a datagram cut short, and of one to nobody
 //   check O-block     calls whose OVERLAPPED cannot be written any more once they are
 //                     on their way: the socket can still be closed
+//   check O-watch     who watches Internal sees the call pending or ended, and no
+//                     value between the two
 //   check O-loader    a DllMain (here a TLS callback) closes a socket whose first
 //                     overlapped call another thread is making
 //   check S-duplicate what WSADuplicateSocket gave is one socket, however often
@@ -587,15 +589,78 @@ static void o_gone(void) {
     CloseHandle(event);
 }
 
-static volatile LONG turning;
+// 1: the page changes; 2: it rests, writable, and `resting` says so.
+static volatile LONG turning, resting;
 
 static DWORD WINAPI protects(void *page) {
     DWORD old;
     while (turning) {
+        if (turning == 2) {
+            resting = 1;
+            YieldProcessor();
+            continue;
+        }
         VirtualProtect(page, 4096, PAGE_READONLY, &old);
         VirtualProtect(page, 4096, PAGE_READWRITE, &old);
     }
     return 0;
+}
+
+// The block that `watches` looks at, NULL for none, and what it saw first that was
+// not STATUS_PENDING.
+static WSAOVERLAPPED *volatile watched;
+static volatile ULONG_PTR seen;
+
+static DWORD WINAPI watches(void *done) {
+    for (;;) {
+        WSAOVERLAPPED *ov = watched;
+        if (ov == (void *)done)
+            return 0;
+        if (!ov) {
+            YieldProcessor();
+            continue;
+        }
+        volatile ULONG_PTR *status = &ov->Internal;
+        ULONG_PTR v;
+        do
+            v = *status;
+        while (v == STATUS_PENDING);
+        seen = v;
+        watched = NULL;
+    }
+}
+
+static void o_watch(void) {
+    enum { ROUNDS = 20000 };
+    static WSAOVERLAPPED ov, end;
+    static char buf[8];
+    SOCKET c, s;
+    pair(&c, &s);
+    BOOL on = TRUE;
+    setsockopt(c, IPPROTO_TCP, TCP_NODELAY, (const char *)&on, sizeof on);
+    HANDLE t = CreateThread(NULL, 0, watches, &end, 0, NULL);
+    int pending = 0, between = 0;
+    for (int i = 0; i < ROUNDS; i++) {
+        if (!post(s, buf, 1, &ov, NULL)) {
+            check(0, "O-watch WSARecv");
+            break;
+        }
+        pending += ov.Internal == STATUS_PENDING;
+        watched = &ov;
+        if (send(c, "x", 1, 0) != 1)
+            check(0, "O-watch send");
+        while (watched)
+            YieldProcessor();
+        if (seen != 0 && !between++)
+            printf("  the status was seen as %#Ix\n", (size_t)seen);
+    }
+    watched = &end;
+    WaitForSingleObject(t, 5000);
+    CloseHandle(t);
+    check(pending > ROUNDS / 2, "O-watch the receives wait");
+    check(!between, "O-watch");
+    closesocket(c);
+    closesocket(s);
 }
 
 static DWORD WINAPI closes(void *s) {
@@ -618,9 +683,16 @@ static void o_block(void) {
             FAULT_CODE(code, WSARecv(u, &b, 1, &n, &flags, ov, NULL));
             (void)code;
         }
+        // The end of a call is written to a block that is there again: taking it
+        // away then is the program's fault.
+        resting = 0;
+        turning = 2;
+        while (!resting)
+            YieldProcessor();
         HANDLE c = CreateThread(NULL, 0, closes, (void *)u, 0, NULL);
         closed = WaitForSingleObject(c, 5000) == WAIT_OBJECT_0;
         CloseHandle(c);
+        turning = 1;
     }
     turning = 0;
     if (!closed)
@@ -1685,7 +1757,7 @@ static const struct {
     {"O-number", o_number}, {"O-order", o_order}, {"O-stream", o_stream}, {"O-shutdown", o_shutdown},
     {"O-routines", o_routines}, {"O-event", o_event}, {"O-thread", o_thread}, {"O-bind", o_bind},
     {"O-plain", o_plain}, {"O-ends", o_ends}, {"O-gone", o_gone}, {"O-datagram", o_datagram},
-    {"O-block", o_block}, {"O-loader", o_loader}, {"S-duplicate", s_duplicate},
+    {"O-block", o_block}, {"O-watch", o_watch}, {"O-loader", o_loader}, {"S-duplicate", s_duplicate},
     {"S-accept", s_accept}, {"S-fromlen", s_fromlen}, {"S-condition", s_condition}, {"S-cleanup", s_cleanup},
     {"S-options", s_options}, {"S-flags", s_flags}, {"S-arguments", s_arguments}, {"S-refused", s_refused},
     {"S-state", s_state}, {"S-mark", s_mark}, {"S-poll", s_poll}, {"S-text", s_text}, {"N-numbers", n_numbers},
