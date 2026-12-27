@@ -1,0 +1,622 @@
+//! The overlapped calls that wait (D914, D1441).
+//!
+//! The calls of one socket and [`Lane`] stand in a [`Line`], in the order they
+//! were made. Only one thread at a time tries the first of them, so that a
+//! stream's bytes go in order: the calling thread for a line it has just opened,
+//! and otherwise the reactor, one thread of this DLL for all lines, which waits
+//! for their sockets in one `op::POLL`. It starts with the first call that waits
+//! and ends when none has for a second.
+//!
+//! A line belongs to its socket and not to the socket's number:
+//! [`close`] takes the lines out before the number can be another socket's, and
+//! ends their calls with `WSA_OPERATION_ABORTED`.
+//!
+//! Locks: [`STATE`] is held for looks at the lines alone, never for a transfer,
+//! a completion or a wait. While a thread tries a call, its line says so
+//! ([`Line::trying`]), others wait for that ([`TURNS`]), and it is not stopped by
+//! another thread ([`NoStop`]).
+
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, Ordering};
+
+use guest_common::sync::NoStop;
+use nt_types::Ptr;
+use nt_types::socket::{self as ns, info_flags, op, ready};
+
+use crate::completion::{Completion, Ending, Event, Outcome};
+use crate::error::*;
+use crate::handle::Socket;
+use crate::imports::{self as im, ProcessHeap, RwLock};
+use crate::kernel::{self, Changes};
+use crate::ptr;
+use crate::request::ask_host;
+use crate::sock::{self, NewSocket};
+use crate::text::{Bytes, bytes};
+use crate::transfer::{Lane, Step, Transfer};
+
+type List<T> = Vec<T, ProcessHeap>;
+
+/// A call that waits.
+pub struct Waiting {
+    transfer: Transfer,
+    ending: Ending,
+    /// The thread that made it, 0 for none: its calls end with it.
+    thread: u32,
+}
+
+/// A call in a line.
+type Call = Box<Waiting, ProcessHeap>;
+
+impl Waiting {
+    /// The call of `transfer` waits from now on.
+    pub fn of(mut transfer: Transfer, completion: Completion) -> R<Call> {
+        transfer.outlive_the_call()?;
+        // The block says that it waits only once nothing can fail any more.
+        let waiting = Waiting { transfer, ending: Ending::UNTOLD, thread: ptr::thread_id() };
+        let mut call = boxed(waiting)?;
+        call.ending = completion.later()?;
+        Ok(call)
+    }
+
+    /// Give the program what there is and tell it of the end. The event that is
+    /// still to be set comes back.
+    fn finish(self, r: Outcome) -> Option<Event> {
+        let Waiting { transfer, ending, .. } = self;
+        let there = r.is_err_and(|e| e != Some(WSAEMSGSIZE)) || transfer.deliver(kernel::write);
+        ending.tell(transfer.done, if there { r } else { Err(Some(WSAEFAULT)) })
+    }
+
+    /// The call ends undone.
+    fn abort(self, r: Outcome) {
+        if let Some(event) = self.finish(r) {
+            event.set();
+        }
+    }
+}
+
+struct Line {
+    id: LineId,
+    s: Socket,
+    lane: Lane,
+    calls: List<Call>,
+    /// A thread tries the first call, which is out of `calls` meanwhile: who made
+    /// that call.
+    trying: Option<u32>,
+    /// The reactor's poll of now waits for it.
+    polled: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct LineId(u64);
+
+struct State {
+    /// By socket number and lane.
+    lines: List<Line>,
+    last: LineId,
+    /// The sockets that are about to be closed: they take no call any more.
+    closing: List<Socket>,
+    reactor: Reactor,
+    /// The sockets that the reactor's poll holds.
+    held: List<Socket>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reactor {
+    None,
+    /// It looks at the lines again before it waits.
+    Awake,
+    /// It waits, until this socket is shut down; or not for long.
+    Asleep(Option<Socket>),
+}
+
+static STATE: RwLock<Option<State>> = RwLock::new(None);
+/// Whether an overlapped call was ever made: most programs' sockets have none.
+static USED: AtomicBool = AtomicBool::new(false);
+/// A line has gone, or nobody tries its first call any more.
+static TURNS: Changes = Changes::new();
+/// The reactor's poll has ended.
+static POLLS: Changes = Changes::new();
+
+/// How long the reactor stays without a line, and how long it waits when it
+/// cannot be woken, in milliseconds.
+const IDLE: u32 = 1000;
+const UNWAKEABLE: u32 = 10;
+/// The most that a close waits for the reactor to let go of the socket.
+const LET_GO: u32 = 100;
+/// The calls of a line that are tried one after the other.
+const MOST_CALLS: usize = 16;
+
+fn boxed(waiting: Waiting) -> R<Call> {
+    guest_common::try_box!(waiting, ProcessHeap::new()).map_err(|_| WSAENOBUFS)
+}
+
+fn list<T>() -> List<T> {
+    Vec::new_in(ProcessHeap::new())
+}
+
+fn with<T>(f: impl FnOnce(&mut State) -> T) -> T {
+    // Let go of the lock first, then of this.
+    let _stop = NoStop::new();
+    let mut state = STATE.write();
+    f(state.get_or_insert_with(|| State {
+        lines: list(),
+        last: LineId(0),
+        closing: list(),
+        reactor: Reactor::None,
+        held: list(),
+    }))
+}
+
+impl State {
+    fn find(&self, s: Socket, lane: Lane) -> Result<usize, usize> {
+        self.lines.binary_search_by_key(&(s.wide(), lane), |l| (l.s.wide(), l.lane))
+    }
+
+    fn by_id(&self, id: LineId) -> Option<usize> {
+        self.lines.iter().position(|l| l.id == id)
+    }
+
+    /// A new line at place `i`.
+    fn open(&mut self, i: usize, s: Socket, lane: Lane) -> R<&mut Line> {
+        self.lines.try_reserve(1).map_err(|_| WSAENOBUFS)?;
+        self.last.0 += 1;
+        let mut calls = list();
+        // For a call that comes back from its turn.
+        calls.try_reserve(1).map_err(|_| WSAENOBUFS)?;
+        self.lines.insert(i, Line { id: self.last, s, lane, calls, trying: None, polled: false });
+        Ok(&mut self.lines[i])
+    }
+
+    fn takes_calls(&self, s: Socket) -> R<()> {
+        if self.closing.contains(&s) { Err(WSAENOTSOCK) } else { Ok(()) }
+    }
+
+    /// See to it that the reactor looks at line `i`. If there can be none, the
+    /// line's calls come back, which nobody would end.
+    fn attend(&mut self, i: usize) -> List<Call> {
+        if !self.lines[i].polled && self.wake().is_err() {
+            return self.lines.remove(i).calls;
+        }
+        list()
+    }
+
+    fn wake(&mut self) -> R<()> {
+        match self.reactor {
+            Reactor::None => {
+                kernel::thread(reactor, 0).ok_or(WSAENOBUFS)?;
+            }
+            Reactor::Awake => {}
+            Reactor::Asleep(waker) => {
+                if let Some(waker) = waker {
+                    // The host says that it is not connected, and wakes who
+                    // polls it all the same.
+                    let _ = sock::shut_now(waker, ns::SHUT_BOTH);
+                }
+            }
+        }
+        self.reactor = Reactor::Awake;
+        Ok(())
+    }
+}
+
+/// End `calls`, which no thread can be found for.
+fn give_up(calls: List<Call>) {
+    for call in calls {
+        call.abort(Err(Some(WSAENOBUFS)));
+    }
+}
+
+/// The turn of a line's first call. Everything that waits for the line waits
+/// until it is given up or back.
+#[must_use = "the line waits until the turn ends"]
+pub struct Turn {
+    id: LineId,
+    _stop: NoStop,
+}
+
+/// The turn for a call on `s`, or `None` behind others.
+pub fn turn(s: Socket, lane: Lane) -> R<Option<Turn>> {
+    USED.store(true, Ordering::SeqCst);
+    let stop = NoStop::new();
+    let id = with(|state| -> R<Option<LineId>> {
+        state.takes_calls(s)?;
+        let Err(i) = state.find(s, lane) else { return Ok(None) };
+        let line = state.open(i, s, lane)?;
+        line.trying = Some(ptr::thread_id());
+        Ok(Some(line.id))
+    })?;
+    Ok(id.map(|id| Turn { id, _stop: stop }))
+}
+
+impl Turn {
+    /// The call has ended: the next one's turn.
+    pub fn end(self) {
+        let lost = with(|state| {
+            let i = state.by_id(self.id)?;
+            state.lines[i].trying = None;
+            if state.lines[i].calls.is_empty() {
+                state.lines.remove(i);
+                return None;
+            }
+            Some(state.attend(i))
+        });
+        TURNS.tell();
+        if let Some(lost) = lost {
+            give_up(lost);
+        }
+    }
+
+    /// The call waits, in front of those that came meanwhile.
+    pub fn wait(self, call: Call) {
+        let lost = with(|state| {
+            // Whoever takes lines out waits for the turn first.
+            let i = state.by_id(self.id)?;
+            let line = &mut state.lines[i];
+            line.trying = None;
+            line.calls.insert(0, call);
+            Some(state.attend(i))
+        });
+        TURNS.tell();
+        if let Some(lost) = lost {
+            give_up(lost);
+        }
+    }
+}
+
+/// `call` waits behind the others of its line.
+pub fn wait_behind(call: Call) -> R<()> {
+    let (s, lane) = (call.transfer.socket(), call.transfer.lane);
+    let mut call = Some(call);
+    let lost = with(|state| {
+        state.takes_calls(s)?;
+        let i = match state.find(s, lane) {
+            Ok(i) => i,
+            Err(i) => {
+                state.open(i, s, lane)?;
+                i
+            }
+        };
+        let line = &mut state.lines[i];
+        // One place stays for a call that comes back from its turn.
+        if line.calls.try_reserve(2).is_err() {
+            if line.calls.is_empty() && line.trying.is_none() {
+                state.lines.remove(i);
+            }
+            return Err(WSAENOBUFS);
+        }
+        line.calls.extend(call.take());
+        Ok(if line.trying.is_some() { None } else { Some(state.attend(i)) })
+    });
+    match lost {
+        Ok(None) => Ok(()),
+        Ok(Some(lost)) => {
+            give_up(lost);
+            Ok(())
+        }
+        Err(e) => {
+            if let Some(call) = call {
+                call.abort(Err(Some(e)));
+            }
+            Err(e)
+        }
+    }
+}
+
+/// The end of the sending side of `s` waits behind its sends; `false` if none
+/// waits.
+pub fn shut_behind(s: Socket) -> R<bool> {
+    if !USED.load(Ordering::SeqCst) || !with(|state| state.find(s, Lane::Send).is_ok()) {
+        return Ok(false);
+    }
+    let call = Waiting { transfer: Transfer::shutdown(s), ending: Ending::UNTOLD, thread: 0 };
+    wait_behind(boxed(call)?).map(|()| true)
+}
+
+/// Wait until no overlapped call of `s` waits in `lane`, for a call that is not
+/// overlapped: it comes behind them. On a non-blocking socket it would wait
+/// (`WSAEWOULDBLOCK`).
+pub fn wait_turn(s: Socket, lane: Lane) -> R<()> {
+    if !USED.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    // Whether calls wait, or one is only being tried.
+    let ahead = || with(|state| state.find(s, lane).ok().map(|i| !state.lines[i].calls.is_empty()));
+    let mut until = None;
+    loop {
+        let seen = TURNS.now();
+        let Some(waiting) = ahead() else { return Ok(()) };
+        let mut ms = UNWAKEABLE;
+        if waiting {
+            if sock::info(s)?.flags & info_flags::NONBLOCKING != 0 {
+                return Err(WSAEWOULDBLOCK);
+            }
+            let now = im::GetTickCount64();
+            let until = match until {
+                Some(until) => until,
+                None => *until.insert(sock::time_limit(s, lane)?.map(|ms| now + u64::from(ms))),
+            };
+            ms = until.map_or(kernel::INFINITE, |t| t.saturating_sub(now) as u32);
+            if ms == 0 {
+                return Err(WSAETIMEDOUT);
+            }
+        }
+        TURNS.wait(seen, ms);
+    }
+}
+
+/// A new socket has the number `s`, which one that was closed may have had.
+pub fn born(s: Socket) {
+    if USED.load(Ordering::SeqCst) {
+        with(|state| state.closing.retain(|c| *c != s));
+    }
+}
+
+/// Take out what `f` picks once nobody tries a call that `busy` names.
+fn once_idle<T>(busy: impl Fn(&Line) -> bool, mut f: impl FnMut(&mut State) -> T) -> T {
+    loop {
+        let seen = TURNS.now();
+        let done = with(|state| if state.lines.iter().any(&busy) { None } else { Some(f(state)) });
+        if let Some(done) = done {
+            return done;
+        }
+        TURNS.wait(seen, UNWAKEABLE);
+    }
+}
+
+/// Close `s` with `close`. Its overlapped calls end with
+/// `WSA_OPERATION_ABORTED`, and nothing of this DLL holds the socket when it is
+/// closed, so its port is free at once.
+pub fn close(s: Socket, close: impl FnOnce() -> R<()>) -> R<()> {
+    if !USED.load(Ordering::SeqCst) {
+        return close();
+    }
+    with(|state| {
+        if state.closing.try_reserve(1).is_ok() {
+            state.closing.push(s);
+        }
+    });
+    let polls = POLLS.now();
+    let (lines, held) = once_idle(
+        |line| line.s == s && line.trying.is_some(),
+        |state| {
+            // One for each lane at most.
+            let lines: [Option<Line>; 3] = core::array::from_fn(|_| {
+                let i = state.lines.iter().position(|l| l.s == s)?;
+                Some(state.lines.remove(i))
+            });
+            let held = state.held.contains(&s);
+            if held {
+                let _ = state.wake();
+            }
+            (lines, held)
+        },
+    );
+    if held {
+        let begin = im::GetTickCount64();
+        while with(|state| state.held.contains(&s)) && im::GetTickCount64() - begin < u64::from(LET_GO) {
+            POLLS.wait(polls, UNWAKEABLE);
+        }
+    }
+    let r = close();
+    // Unless a new socket has the number and did it already.
+    with(|state| {
+        if let Some(i) = state.closing.iter().position(|c| *c == s) {
+            state.closing.swap_remove(i);
+        }
+    });
+    TURNS.tell();
+    for call in lines.into_iter().flatten().flat_map(|line| line.calls) {
+        call.abort(Err(None));
+    }
+    r
+}
+
+/// The calling thread ends, and with it the calls it made (Learn, `WSARecv`):
+/// nothing is received for it any more. A send that is partly on its way goes on,
+/// for the stream's sake.
+pub fn thread_ends() {
+    if !USED.load(Ordering::SeqCst) {
+        return;
+    }
+    let me = ptr::thread_id();
+    let is_mine = |call: &Call| call.thread == me && !call.transfer.is_partly_sent();
+    let mut over = list();
+    loop {
+        // One at a time: the list of them may need memory.
+        let call = once_idle(
+            |line| line.trying == Some(me),
+            |state| {
+                let (l, i) = state
+                    .lines
+                    .iter()
+                    .enumerate()
+                    .find_map(|(l, line)| line.calls.iter().position(is_mine).map(|i| (l, i)))?;
+                let call = state.lines[l].calls.remove(i);
+                if state.lines[l].calls.is_empty() {
+                    state.lines.remove(l);
+                }
+                Some(call)
+            },
+        );
+        let Some(mut call) = call else { break };
+        call.ending = core::mem::replace(&mut call.ending, Ending::UNTOLD).without_routine();
+        if over.try_reserve(1).is_ok() {
+            over.push(call);
+        } else {
+            call.abort(Err(None));
+        }
+    }
+    TURNS.tell();
+    for call in over {
+        call.abort(Err(None));
+    }
+}
+
+// ---------------------------------------------------------------- the reactor
+
+/// One round's poll: a request, the lines it is about, and its answer.
+struct Poll {
+    lines: List<LineId>,
+    request: Bytes,
+    answer: Bytes,
+}
+
+impl Poll {
+    /// Take up the lines whose first call waits, and the waker behind them. From
+    /// here on the reactor counts as asleep.
+    fn take_up(&mut self, state: &mut State, waker: Option<Socket>) -> R<()> {
+        self.lines.clear();
+        self.request.clear();
+        let count = state.lines.len() + 1;
+        let memory = |_| WSAENOBUFS;
+        self.lines.try_reserve(count).map_err(memory)?;
+        self.request.try_reserve(ns::PollHeader::SIZE + count * ns::PollEntry::SIZE).map_err(memory)?;
+        self.answer.try_reserve(4 * count).map_err(memory)?;
+        state.held.try_reserve(count).map_err(memory)?;
+        self.request.resize(ns::PollHeader::SIZE, 0);
+        let mut add = |s: Socket, events: u32| {
+            self.request.extend_from_slice(&ns::PollEntry { handle: s.wide(), events }.encode());
+        };
+        for line in state.lines.iter_mut().filter(|l| l.trying.is_none() && !l.calls.is_empty()) {
+            line.polled = true;
+            self.lines.push(line.id);
+            state.held.push(line.s);
+            add(line.s, line.lane.interest());
+        }
+        if let Some(waker) = waker {
+            add(waker, ready::READ);
+        }
+        state.reactor = Reactor::Asleep(waker);
+        Ok(())
+    }
+
+    /// Wait at most `ms` milliseconds: whether the answer is one.
+    fn wait(&mut self, ms: u32, waker: bool) -> bool {
+        let count = self.lines.len() + usize::from(waker);
+        let timeout_us = if ms == kernel::INFINITE { -1 } else { i64::from(ms) * 1000 };
+        self.request[..ns::PollHeader::SIZE]
+            .copy_from_slice(&ns::PollHeader { timeout_us, count: count as u32 }.encode());
+        self.answer.clear();
+        self.answer.resize(4 * count, 0);
+        count != 0 && ask_host(op::POLL, &self.request, &mut self.answer).0.is_success()
+    }
+
+    /// The lines that are ready, and how.
+    fn ready(&self) -> impl Iterator<Item = (LineId, u32)> {
+        let answers = self.answer.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b));
+        self.lines.iter().copied().zip(answers).filter(|(_, bits)| *bits != 0)
+    }
+}
+
+extern "system" fn reactor(_: Ptr) -> u32 {
+    let mut poll = Poll { lines: list(), request: bytes(), answer: bytes() };
+    let mut waker: Option<NewSocket> = None;
+    loop {
+        if waker.is_none() {
+            waker = NewSocket::waker().ok();
+        }
+        let wake_by = waker.as_ref().map(NewSocket::socket);
+        if with(|state| poll.take_up(state, wake_by)).is_err() {
+            pause(UNWAKEABLE);
+            continue;
+        }
+        let idle = poll.lines.is_empty();
+        let ms = match (wake_by, idle) {
+            (None, _) => UNWAKEABLE,
+            (Some(_), true) => IDLE,
+            (Some(_), false) => kernel::INFINITE,
+        };
+        let answered = poll.wait(ms, wake_by.is_some());
+        let (woken, over) = with(|state| {
+            let woken = state.reactor == Reactor::Awake;
+            state.held.clear();
+            state.lines.iter_mut().for_each(|l| l.polled = false);
+            let over = idle && !woken && state.lines.is_empty();
+            state.reactor = if over { Reactor::None } else { Reactor::Awake };
+            (woken, over)
+        });
+        POLLS.tell();
+        if over {
+            return 0;
+        }
+        if woken {
+            waker = None;
+        }
+        if !answered {
+            // Without an answer every first call is tried.
+            pause(UNWAKEABLE);
+            poll.answer.clear();
+            for _ in 0..poll.lines.len() {
+                poll.answer.extend_from_slice(&ready::ERR.to_le_bytes());
+            }
+        }
+        let mut any = false;
+        let mut moved = false;
+        for (id, bits) in poll.ready() {
+            any = true;
+            moved |= serve(id, bits);
+        }
+        if any && !moved && !woken {
+            // Ready, and yet nothing could be moved: not at once again.
+            pause(1);
+        }
+    }
+}
+
+fn pause(ms: u32) {
+    // Nobody tells this one.
+    static NEVER: Changes = Changes::new();
+    NEVER.wait(NEVER.now(), ms);
+}
+
+/// The socket of line `id` is ready: go on with its calls. Whether anything
+/// moved.
+fn serve(id: LineId, bits: u32) -> bool {
+    if bits & (ready::CLOSED | ready::NVAL) != 0 {
+        // Closed behind this DLL's back, by `CloseHandle`.
+        let line = with(|state| state.by_id(id).map(|i| state.lines.remove(i)));
+        TURNS.tell();
+        for call in line.into_iter().flat_map(|line| line.calls) {
+            call.abort(Err(None));
+        }
+        return true;
+    }
+    let mut any = false;
+    for _ in 0..MOST_CALLS {
+        let stop = NoStop::new();
+        let taken = with(|state| {
+            let i = state.by_id(id)?;
+            let line = &mut state.lines[i];
+            if line.calls.is_empty() || line.trying.is_some() {
+                return None;
+            }
+            let call = line.calls.remove(0);
+            line.trying = Some(call.thread);
+            Some(call)
+        });
+        let Some(mut call) = taken else { break };
+        let turn = Turn { id, _stop: stop };
+        let before = call.transfer.done;
+        match call.transfer.attempt() {
+            Step::Done(r) => {
+                any = true;
+                // Told before the turn ends, so that a later call is not told
+                // first. The event may wait: the block is written already.
+                let event = call.finish(r.map_err(Some));
+                turn.end();
+                if let Some(event) = event {
+                    event.set();
+                }
+            }
+            step => {
+                any |= call.transfer.done != before;
+                turn.wait(call);
+                if matches!(step, Step::Wait) {
+                    break;
+                }
+            }
+        }
+    }
+    any
+}

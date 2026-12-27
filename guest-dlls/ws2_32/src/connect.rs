@@ -1,201 +1,301 @@
 //! Connections with a choice (P17, D1325): `WSAAccept` and its condition
 //! function, `WSAConnectByList`, `WSAConnectByName` and `WSAJoinLeaf`.
 
-use core::mem::size_of;
-use nt_types::{Ptr, SPtr, narrow};
-
 use alloc::vec::Vec;
 
 use guest_common::field;
-use guest_common::sync::SpinLock;
-use nt_types::abi::{Linger, SocketAddress, SocketAddressList, TimeVal, WsaBuf};
-use nt_types::socket::{self as ns, Addr, family, info_flags, kind, op};
+use nt_types::Ptr;
+use nt_types::abi::{Overlapped, SocketAddress, SocketAddressList, TimeVal, WsaBuf};
+use nt_types::socket::{self as ns, Addr, family, info_flags, kind};
 use winsock::connect::{self, Verdict};
-use winsock::error::*;
-use winsock::proto::{self, SO_LINGER, SOL_SOCKET};
+use winsock::proto::{self, SO_LINGER, SOCKADDR_IN6_SIZE, SOL_SOCKET};
 
-use crate::imports::{self as im, ProcessHeap};
-use crate::names::{self, Bytes};
-use crate::{INVALID_SOCKET, R, check, fail, gate, ptr, sock, started};
+use crate::address::{self, AddressOut, Room, SockAddr};
+use crate::error::*;
+use crate::handle::Socket;
+use crate::imports::{self as im, ProcessHeap, RwLock};
+use crate::names::{self, Hints};
+use crate::ptr::{self, GuestFn, GuestPtr};
+use crate::sock::{self, Connection, End, NewSocket, Qos, socket_result};
+use crate::started;
+use crate::text::Unit;
 
-/// A connection a condition function deferred: its listening socket, its own
-/// socket and its peer.
-type Deferred = (u64, u64, Option<Addr>);
+type List<T> = Vec<T, ProcessHeap>;
 
 struct Waiting {
-    /// The deferred connections. The host has completed them already, so they
+    /// The connections a condition function deferred, with their listening
+    /// sockets, the oldest first. The host has completed them already, so they
     /// wait here and not in the listening socket: the next `accept` or
     /// `WSAAccept` takes them, but `select` does not show them.
-    deferred: [Option<Deferred>; 64],
-    /// The condition functions that run now: each one's listening socket, and
-    /// whether that was closed since. A new socket may have its number by the
-    /// time the function returns.
-    asking: [Option<(u64, bool)>; 64],
+    deferred: List<(Socket, Connection)>,
+    asking: List<Asking>,
 }
 
-static WAITING: SpinLock<Waiting> = SpinLock::new(Waiting { deferred: [None; 64], asking: [None; 64] });
+/// A condition function that runs now, or that an exception left.
+struct Asking {
+    id: u32,
+    listener: Socket,
+    /// The listening socket was closed since. A new socket may have its number
+    /// by the time the function returns.
+    closed: bool,
+    /// The connection it was asked about.
+    connection: Socket,
+    from: Frame,
+}
 
-/// The connection deferred on `s`, taken off the list.
-pub fn take_deferred(s: u64) -> Option<(u64, Option<Addr>)> {
-    let mut list = WAITING.lock();
-    let slot = list.deferred.iter_mut().find(|d| d.is_some_and(|(l, _, _)| l == s))?;
-    slot.take().map(|(_, h, a)| (h, a))
+/// Where a call of this DLL runs: the stack, by its end, and the place on it.
+#[derive(Clone, Copy)]
+struct Frame {
+    stack: Ptr,
+    at: Ptr,
+}
+
+impl Frame {
+    /// The place of a caller's local.
+    fn of(local: &mut u32) -> Frame {
+        let (mut low, mut high): (Ptr, Ptr) = (0, 0);
+        im::GetCurrentThreadStackLimits(GuestPtr::of(&mut low), GuestPtr::of(&mut high));
+        Frame { stack: high, at: nt_types::narrow(ptr::addr_of(local)) }
+    }
+
+    /// Whether a call that was at `self` is gone when one is at `now`: a stack
+    /// grows down, so what is under a running call has ended.
+    fn is_under(self, now: Frame) -> bool {
+        self.stack == now.stack && self.at <= now.at
+    }
+}
+
+/// `None` before the first condition function.
+static WAITING: RwLock<Option<Waiting>> = RwLock::new(None);
+
+fn with<T>(f: impl FnOnce(&mut Waiting) -> T) -> T {
+    let mut waiting = WAITING.write();
+    f(waiting.get_or_insert_with(|| Waiting {
+        deferred: Vec::new_in(ProcessHeap::new()),
+        asking: Vec::new_in(ProcessHeap::new()),
+    }))
+}
+
+/// The oldest connection deferred on `s`, taken off the list.
+pub fn take_deferred(s: Socket) -> Option<Connection> {
+    // No condition function ever ran: the common case.
+    if WAITING.read().is_none() {
+        return None;
+    }
+    with(|w| {
+        let i = w.deferred.iter().position(|(listener, _)| *listener == s)?;
+        Some(w.deferred.remove(i).1)
+    })
 }
 
 /// `s` is about to be closed: its deferred connections are refused, and a
 /// condition function that runs for it defers no more.
-pub fn drop_deferred(s: u64) {
-    WAITING.lock().asking.iter_mut().flatten().filter(|(l, _)| *l == s).for_each(|(_, closed)| *closed = true);
-    while let Some((h, _)) = take_deferred(s) {
-        refuse(h);
+pub fn drop_deferred(s: Socket) {
+    if WAITING.read().is_none() {
+        return;
+    }
+    with(|w| w.asking.iter_mut().filter(|a| a.listener == s).for_each(|a| a.closed = true));
+    while let Some(c) = take_deferred(s) {
+        refuse(c.socket);
     }
 }
 
-/// A condition function starts for `s`; its place in the list.
-fn asking(s: u64) -> R<usize> {
-    let mut list = WAITING.lock();
-    let i = list.asking.iter().position(|a| a.is_none()).ok_or(WSAENOBUFS)?;
-    list.asking[i] = Some((s, false));
-    Ok(i)
+/// A condition function starts, at `from`, for `connection` on `listener`: its
+/// number. A function that an exception left (Learn has nothing on it) never
+/// came back: its connection is refused as soon as a call of the same stack
+/// shows that it is gone (D1441).
+fn asking(listener: Socket, connection: Socket, from: Frame) -> R<u32> {
+    while let Some(left) = with(|w| {
+        let i = w.asking.iter().position(|a| a.from.is_under(from))?;
+        Some(w.asking.swap_remove(i))
+    }) {
+        refuse(NewSocket::again(left.connection));
+    }
+    with(|w| {
+        w.asking.try_reserve(1).map_err(|_| WSAENOBUFS)?;
+        let id = w.asking.iter().map(|a| a.id).max().map_or(1, |id| id.wrapping_add(1));
+        w.asking.push(Asking { id, listener, closed: false, connection, from });
+        Ok(id)
+    })
 }
 
-/// The condition function at `place` has returned: was its socket closed? If
-/// it was not, `keep` is deferred.
-fn asked(place: usize, keep: Option<Deferred>) -> R<bool> {
-    let mut list = WAITING.lock();
-    let closed = list.asking[place].take().is_some_and(|(_, closed)| closed);
-    if let Some(d) = keep.filter(|_| !closed) {
-        *list.deferred.iter_mut().find(|d| d.is_none()).ok_or(WSAENOBUFS)? = Some(d);
-    }
-    Ok(closed)
+/// The condition function `id` has returned: whether its listening socket was
+/// closed.
+fn asked(id: u32) -> bool {
+    with(|w| {
+        let i = w.asking.iter().position(|a| a.id == id)?;
+        Some(w.asking.swap_remove(i).closed)
+    })
+    .unwrap_or(true)
+}
+
+/// Put `c` off to the next `accept` on `s`.
+fn defer(s: Socket, c: Connection) -> R<()> {
+    with(|w| {
+        w.deferred.try_reserve(1).map_err(|_| WSAENOBUFS)?;
+        w.deferred.push((s, c));
+        Ok(())
+    })
 }
 
 /// Close a connection the program does not want so that its peer sees a
 /// reset: no lingering.
-fn refuse(h: u64) {
-    let mut linger = Linger { onoff: 1, linger: 0 };
-    let at = narrow(ptr::addr_of(&mut linger));
-    sock::setsockopt(narrow(h), SOL_SOCKET, SO_LINGER, at, size_of::<Linger>() as i32);
-    // Nobody else has the handle, so the close cannot fail.
-    let _ = check(gate(h, op::CLOSE, &[], 0, 0, 0));
+fn refuse(s: NewSocket) {
+    /// `struct linger { u_short l_onoff; u_short l_linger; }`, on, 0 seconds.
+    const NO_LINGER: [u8; 4] = [1, 0, 0, 0];
+    let _ = sock::set_option(s.socket(), SOL_SOCKET, SO_LINGER, &NO_LINGER);
 }
 
-/// Ask the condition function at `f` about the connection `h` from `peer`:
-/// both addresses, no caller data, no quality of service and no room for
-/// callee data, which TCP/IP does not carry (Learn). The group it may set is
-/// not looked at: minwine has no socket groups.
-fn ask(f: u64, data: u64, h: u64, peer: Option<Addr>) -> R<Verdict> {
-    let text = |a: Option<Addr>| a.map_or(([0u8; proto::SOCKADDR_IN6_SIZE], 0), |a| proto::sockaddr_to(&a));
-    let (mut caller, caller_len) = text(peer);
-    let (mut callee, callee_len) = text(Some(sock::address(h, 0)?));
-    let buffer =
-        |b: &mut [u8], len: usize| WsaBuf { len: len as u32, buf: narrow(ptr::buf_addr_mut(b)), ..WsaBuf::default() };
-    let mut caller_id = buffer(&mut caller, caller_len);
-    let mut callee_id = buffer(&mut callee, callee_len);
-    let mut callee_data = WsaBuf::default();
-    let mut group = 0u32;
-    let args = [
-        ptr::addr_of(&mut caller_id),
-        0,
-        0,
-        0,
-        ptr::addr_of(&mut callee_id),
-        ptr::addr_of(&mut callee_data),
-        ptr::addr_of(&mut group),
-        data,
-    ];
-    Ok(connect::verdict(ptr::condition(f, args)))
+/// `int CALLBACK ConditionFunc(LPWSABUF lpCallerId, LPWSABUF lpCallerData,
+/// LPQOS lpSQOS, LPQOS lpGQOS, LPWSABUF lpCalleeId, LPWSABUF lpCalleeData,
+/// GROUP *g, DWORD_PTR dwCallbackData)`.
+type Condition = extern "system" fn(
+    GuestPtr<WsaBuf>,
+    GuestPtr<WsaBuf>,
+    GuestPtr<Qos>,
+    GuestPtr<Qos>,
+    GuestPtr<WsaBuf>,
+    GuestPtr<WsaBuf>,
+    GuestPtr<u32>,
+    Ptr,
+) -> i32;
+
+/// The program's condition function and its argument.
+#[derive(Clone, Copy)]
+struct Asked {
+    function: GuestFn<Condition>,
+    data: Ptr,
+}
+
+impl Asked {
+    /// Ask about `c`: both addresses, no caller data, no quality of service and
+    /// no room for callee data, which TCP/IP does not carry (Learn). The group
+    /// it may set is not looked at: minwine has no socket groups.
+    fn about(self, c: &Connection) -> R<Verdict> {
+        let text = |a: Option<Addr>| a.map_or(([0u8; SOCKADDR_IN6_SIZE], 0), |a| proto::sockaddr_to(&a));
+        let (mut caller, caller_len) = text(c.peer);
+        let (mut callee, callee_len) = text(Some(sock::end(c.socket.socket(), End::Own)?));
+        let buffer = |b: &mut [u8], len: usize| WsaBuf {
+            len: len as u32,
+            buf: if len == 0 { 0 } else { ptr::start_of_mut(b).arg() },
+            ..WsaBuf::default()
+        };
+        let mut caller_id = buffer(&mut caller, caller_len);
+        let mut callee_id = buffer(&mut callee, callee_len);
+        let mut callee_data = WsaBuf::default();
+        let mut group = 0u32;
+        Ok(connect::verdict(self.function.call((
+            GuestPtr::of(&mut caller_id),
+            GuestPtr::null(),
+            GuestPtr::null(),
+            GuestPtr::null(),
+            GuestPtr::of(&mut callee_id),
+            GuestPtr::of(&mut callee_data),
+            GuestPtr::of(&mut group),
+            self.data,
+        ))))
+    }
 }
 
 /// `SOCKET WSAAccept(SOCKET s, struct sockaddr *addr, LPINT addrlen,
 /// LPCONDITIONPROC lpfnCondition, DWORD_PTR dwCallbackData)`: `accept` with
 /// a condition function (Learn). The host has completed the connection by
 /// then, as Learn says of current Windows: a refused peer sees a reset.
-pub extern "system" fn WSAAccept(s: SPtr, addr: Ptr, addrlen: Ptr, condition: Ptr, data: Ptr) -> u64 {
-    let r = accept(
-        nt_types::wide_s(s),
-        nt_types::wide(addr),
-        nt_types::wide(addrlen),
-        nt_types::wide(condition),
-        nt_types::wide(data),
-    );
-    r.unwrap_or_else(|e| {
-        fail(e);
-        INVALID_SOCKET
-    })
+pub extern "system" fn WSAAccept(
+    s: Socket,
+    addr: GuestPtr<SockAddr>,
+    addrlen: GuestPtr<i32>,
+    condition: Ptr,
+    data: Ptr,
+) -> Socket {
+    let asked = (condition != 0).then(|| Asked { function: GuestFn::new(nt_types::wide(condition)), data });
+    socket_result(accept(s, addr, addrlen, asked))
 }
 
-fn accept(s: u64, addr: u64, addrlen: u64, condition: u64, data: u64) -> R<u64> {
+fn accept(s: Socket, addr: GuestPtr<SockAddr>, addrlen: GuestPtr<i32>, condition: Option<Asked>) -> R<NewSocket> {
     started()?;
     if sock::info(s)?.kind != kind::STREAM {
         return Err(WSAEOPNOTSUPP);
     }
-    sock::accept_room(s, addr, addrlen)?;
-    let (h, peer) = sock::take_connection(s)?;
-    let mut closed = false;
-    if condition != 0 {
-        let place = asking(s).inspect_err(|_| refuse(h))?;
-        let verdict = ask(condition, data, h, peer).unwrap_or(Verdict::Reject);
-        let e = match verdict {
-            Verdict::Accept => 0,
-            Verdict::Reject => WSAECONNREFUSED,
-            Verdict::Defer => WSATRY_AGAIN,
-            // Learn: a value that is not valid is WSAEINVAL. The connection
-            // stays for the next call (inferred).
-            Verdict::Invalid => WSAEINVAL,
-        };
-        let stays = matches!(verdict, Verdict::Defer | Verdict::Invalid);
-        closed = asked(place, stays.then_some((s, h, peer))).inspect_err(|_| refuse(h))?;
-        if verdict == Verdict::Reject || (stays && closed) {
-            refuse(h);
-        }
-        if e != 0 {
-            // Nothing is left to defer on (the code is inferred).
-            return Err(if stays && closed { WSAENOTSOCK } else { e });
-        }
-    }
+    let room = sock::peer_room(s, addr, addrlen)?;
+    let c = sock::take_connection(s)?;
+    let (c, closed) = match condition {
+        None => (c, false),
+        Some(condition) => choose(s, c, condition)?,
+    };
     if !closed {
-        crate::asynch::accepted(s, h);
+        crate::asynch::accepted(s, c.socket.socket());
     }
-    if addr != 0
-        && let Some(a) = peer
-    {
-        sock::sockaddr_out(&a, addr, addrlen)?;
+    if let (Some(room), Some(peer)) = (room, c.peer) {
+        room.write(&peer);
     }
-    Ok(h)
+    Ok(c.socket)
 }
 
-/// The two address buffers and the time limit of the two connect calls.
+/// The condition function's word on `c`: the connection if it is accepted, and
+/// whether its listening socket `s` was closed meanwhile.
+fn choose(s: Socket, c: Connection, condition: Asked) -> R<(Connection, bool)> {
+    let mut place = 0u32;
+    let id = match asking(s, c.socket.socket(), Frame::of(&mut place)) {
+        Ok(id) => id,
+        Err(e) => {
+            refuse(c.socket);
+            return Err(e);
+        }
+    };
+    let verdict = condition.about(&c).unwrap_or(Verdict::Reject);
+    let closed = asked(id);
+    let e = match verdict {
+        Verdict::Accept => return Ok((c, closed)),
+        Verdict::Reject => {
+            refuse(c.socket);
+            return Err(WSAECONNREFUSED);
+        }
+        Verdict::Defer => WSATRY_AGAIN,
+        // Learn: a value that is not valid is WSAEINVAL. The connection
+        // stays for the next call (inferred).
+        Verdict::Invalid => WSAEINVAL,
+    };
+    if closed {
+        // Nothing is left to defer on (the code is inferred).
+        refuse(c.socket);
+        return Err(WSAENOTSOCK);
+    }
+    defer(s, c)?;
+    Err(e)
+}
+
+/// Where a connect call's two addresses go, and its time limit.
 struct Wanted {
-    local: (u64, u64),
-    remote: (u64, u64),
+    own: Option<Room>,
+    peer: Option<Room>,
     /// Milliseconds.
     limit: Option<u32>,
 }
 
-impl Wanted {
-    /// The arguments, checked for a socket of family `fam` before anything
-    /// is connected: a buffer too small for it is `WSAEFAULT` (inferred).
-    fn new(fam: u32, local: (u64, u64), remote: (u64, u64), timeout: u64) -> R<Wanted> {
-        for (at, len) in [local, remote] {
-            if at != 0 {
-                sock::room_for(fam, len)?;
-            }
-        }
-        let limit = match timeout {
-            0 => None,
-            t => Some(connect::millis(ptr::GuestPtr::<TimeVal>::new(t).read())?),
-        };
-        Ok(Wanted { local, remote, limit })
+/// The program's two address buffers and its time limit.
+struct Buffers {
+    own: Option<AddressOut>,
+    peer: Option<AddressOut>,
+    timeout: GuestPtr<TimeVal>,
+}
+
+impl Buffers {
+    fn new(
+        (own, own_len): (GuestPtr<SockAddr>, GuestPtr<i32>),
+        (peer, peer_len): (GuestPtr<SockAddr>, GuestPtr<i32>),
+        timeout: GuestPtr<TimeVal>,
+    ) -> Buffers {
+        Buffers { own: AddressOut::new(own, own_len), peer: AddressOut::new(peer, peer_len), timeout }
     }
 
-    fn fill(&self, s: u64) -> R<()> {
-        for ((at, len), which) in [(self.local, 0), (self.remote, 1)] {
-            if at != 0 {
-                sock::sockaddr_out(&sock::address(s, which)?, at, len)?;
-            }
-        }
-        Ok(())
+    /// The arguments, checked for a socket of family `fam` before anything
+    /// is connected: a buffer too small for it is `WSAEFAULT` (inferred).
+    fn check(&self, fam: u32) -> R<Wanted> {
+        let room = |out: Option<AddressOut>| out.map(|o| o.room(|| Ok(fam))).transpose();
+        let (own, peer) = (room(self.own)?, room(self.peer)?);
+        let limit = if self.timeout.is_null() { None } else { Some(connect::millis(self.timeout.read())?) };
+        Ok(Wanted { own, peer, limit })
     }
 }
 
@@ -203,15 +303,15 @@ impl Wanted {
 /// callers block even on a non-blocking socket, the time limit is looked at
 /// between two attempts, not in one, and the error is the last attempt's
 /// (all Learn).
-fn connect_any(s: u64, to: &[Addr], wanted: &Wanted) -> R<()> {
+fn connect_any(s: Socket, to: &[Addr], wanted: &Wanted) -> R<()> {
     let begin = im::GetTickCount64();
     let nonblocking = sock::info(s)?.flags & info_flags::NONBLOCKING != 0;
     if nonblocking {
-        sock::ioctl(s, ns::ioctl::NONBLOCK, 0)?;
+        sock::set_nonblocking(s, false)?;
     }
     let mut r = Err(WSAEHOSTUNREACH);
     for a in to {
-        r = check(gate(s, op::CONNECT, &a.encode(), 0, 0, 0));
+        r = sock::connect_to(s, a);
         if r.is_ok() {
             break;
         }
@@ -221,28 +321,23 @@ fn connect_any(s: u64, to: &[Addr], wanted: &Wanted) -> R<()> {
         }
     }
     if nonblocking {
-        let back = sock::ioctl(s, ns::ioctl::NONBLOCK, 1);
+        let back = sock::set_nonblocking(s, true);
         if r.is_ok() {
             back?;
         }
     }
     r?;
-    wanted.fill(s)
-}
-
-fn boolean(r: R<()>) -> i32 {
-    r.map_or_else(
-        |e| {
-            fail(e);
-            0
-        },
-        |()| 1,
-    )
+    for (room, which) in [(wanted.own, End::Own), (wanted.peer, End::Peer)] {
+        if let Some(room) = room {
+            room.write(&sock::end(s, which)?);
+        }
+    }
+    Ok(())
 }
 
 /// The family of the stream socket `s`; Learn: the calls work "only for
 /// connection-oriented sockets", another is `WSAEINVAL` (inferred).
-fn stream_family(s: u64) -> R<u32> {
+fn stream_family(s: Socket) -> R<u32> {
     let i = sock::info(s)?;
     if i.kind == kind::STREAM { Ok(i.family) } else { Err(WSAEINVAL) }
 }
@@ -254,79 +349,70 @@ fn stream_family(s: u64) -> R<u32> {
 /// each destination.
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn WSAConnectByList(
-    s: SPtr,
-    list: Ptr,
-    local_len: Ptr,
-    local: Ptr,
-    remote_len: Ptr,
-    remote: Ptr,
-    timeout: Ptr,
-    reserved: Ptr,
+    s: Socket,
+    list: GuestPtr<SocketAddressList>,
+    local_len: GuestPtr<i32>,
+    local: GuestPtr<SockAddr>,
+    remote_len: GuestPtr<i32>,
+    remote: GuestPtr<SockAddr>,
+    timeout: GuestPtr<TimeVal>,
+    reserved: GuestPtr<Overlapped>,
 ) -> i32 {
-    let s = nt_types::wide_s(s);
-    let list = nt_types::wide(list);
-    boolean((|| {
-        started()?;
+    let buffers = Buffers::new((local, local_len), (remote, remote_len), timeout);
+    boolean(started().and_then(|()| {
         let fam = stream_family(s)?;
-        if list == 0 || nt_types::wide(reserved) != 0 {
+        if list.is_null() || !reserved.is_null() {
             return Err(WSAEINVAL);
         }
-        let head = ptr::GuestPtr::<SocketAddressList>::new(list);
-        let count = usize::try_from(field!(head, SocketAddressList.count).read()).map_err(|_| WSAEINVAL)?;
+        let count = usize::try_from(field!(list, SocketAddressList.count).read()).map_err(|_| WSAEINVAL)?;
         if count == 0 {
             return Err(WSAEINVAL);
         }
-        let wanted = Wanted::new(
-            fam,
-            (nt_types::wide(local), nt_types::wide(local_len)),
-            (nt_types::wide(remote), nt_types::wide(remote_len)),
-            nt_types::wide(timeout),
-        )?;
-        let mut to = addresses(count)?;
-        let first = field!(head, SocketAddressList.first).cast::<SocketAddress>();
-        for i in 0..count {
+        let wanted = buffers.check(fam)?;
+        let first = field!(list, SocketAddressList.first).cast::<SocketAddress>();
+        let entry = |i: usize| {
             let a = first.add(i).read();
-            to.push(sock::sockaddr_in(nt_types::wide(a.sockaddr), a.length)?);
+            address::read(GuestPtr::new(nt_types::wide(a.sockaddr)), a.length)
+        };
+        // Every entry is looked at before this call has memory of its own: a
+        // bad one faults here.
+        for i in 0..count {
+            entry(i)?;
+        }
+        let mut to = addresses(count)?;
+        for i in 0..count {
+            to.push(entry(i)?);
         }
         connect_any(s, &to, &wanted)
-    })())
+    }))
 }
 
-fn addresses(count: usize) -> R<Vec<Addr, ProcessHeap>> {
+fn addresses(count: usize) -> R<List<Addr>> {
     let mut v = Vec::new_in(ProcessHeap::new());
     v.try_reserve_exact(count).map_err(|_| WSAENOBUFS)?;
     Ok(v)
 }
 
-/// The two names of a `WSAConnectByName` and where its other arguments are.
-struct ByName {
-    s: u64,
-    names: R<(Bytes, Bytes)>,
-    local: (u64, u64),
-    remote: (u64, u64),
-    timeout: u64,
-    reserved: u64,
-}
-
-fn by_name(c: ByName) -> i32 {
-    boolean((|| {
-        started()?;
-        let fam = stream_family(c.s)?;
-        if c.reserved != 0 {
+/// `WSAConnectByName`'s work. Neither name may be NULL (Learn).
+fn by_name<T: Unit>(
+    s: Socket,
+    (node, service): (GuestPtr<T>, GuestPtr<T>),
+    buffers: Buffers,
+    reserved: GuestPtr<Overlapped>,
+) -> i32 {
+    boolean(started().and_then(|()| {
+        let fam = stream_family(s)?;
+        if !reserved.is_null() || node.is_null() || service.is_null() {
             return Err(WSAEINVAL);
         }
-        let (node, service) = c.names?;
-        let wanted = Wanted::new(fam, c.local, c.remote, c.timeout)?;
-        let r = names::resolve(Some(&node), Some(&service), (0, family::UNSPEC, kind::STREAM, ns::proto::TCP))?;
+        let wanted = buffers.check(fam)?;
+        let (node, service) = (T::read(node)?, T::read(service)?);
+        let hints = Hints { flags: 0, family: family::UNSPEC, kind: kind::STREAM, protocol: ns::proto::TCP };
+        let r = names::resolve(Some(&node), Some(&service), hints)?;
         let mut to = addresses(r.count)?;
-        to.extend((0..r.count).filter_map(|i| connect::reachable(fam, r.entry(i)?.3)));
-        connect_any(c.s, &to, &wanted)
-    })())
-}
-
-/// Both names of a `WSAConnectByName`: neither may be NULL (Learn).
-fn both(node: u64, service: u64, read: fn(u64) -> R<Bytes>) -> R<(Bytes, Bytes)> {
-    if node == 0 || service == 0 { Err(WSAEINVAL) } else { Ok((read(node)?, read(service)?)) }
+        to.extend((0..r.count).filter_map(|i| connect::reachable(fam, r.entry(i)?.addr)));
+        connect_any(s, &to, &wanted)
+    }))
 }
 
 /// `BOOL WSAConnectByNameW(SOCKET s, LPWSTR nodename, LPWSTR servicename,
@@ -336,46 +422,34 @@ fn both(node: u64, service: u64, read: fn(u64) -> R<Bytes>) -> R<(Bytes, Bytes)>
 /// A name with none the socket can reach is `WSAEHOSTUNREACH`.
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn WSAConnectByNameW(
-    s: SPtr,
-    node: Ptr,
-    service: Ptr,
-    local_len: Ptr,
-    local: Ptr,
-    remote_len: Ptr,
-    remote: Ptr,
-    timeout: Ptr,
-    reserved: Ptr,
+    s: Socket,
+    node: GuestPtr<u16>,
+    service: GuestPtr<u16>,
+    local_len: GuestPtr<i32>,
+    local: GuestPtr<SockAddr>,
+    remote_len: GuestPtr<i32>,
+    remote: GuestPtr<SockAddr>,
+    timeout: GuestPtr<TimeVal>,
+    reserved: GuestPtr<Overlapped>,
 ) -> i32 {
-    by_name(ByName {
-        s: nt_types::wide_s(s),
-        names: both(nt_types::wide(node), nt_types::wide(service), names::wide_string),
-        local: (nt_types::wide(local), nt_types::wide(local_len)),
-        remote: (nt_types::wide(remote), nt_types::wide(remote_len)),
-        timeout: nt_types::wide(timeout),
-        reserved: nt_types::wide(reserved),
-    })
+    let buffers = Buffers::new((local, local_len), (remote, remote_len), timeout);
+    by_name(s, (node, service), buffers, reserved)
 }
 
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn WSAConnectByNameA(
-    s: SPtr,
-    node: Ptr,
-    service: Ptr,
-    local_len: Ptr,
-    local: Ptr,
-    remote_len: Ptr,
-    remote: Ptr,
-    timeout: Ptr,
-    reserved: Ptr,
+    s: Socket,
+    node: GuestPtr<u8>,
+    service: GuestPtr<u8>,
+    local_len: GuestPtr<i32>,
+    local: GuestPtr<SockAddr>,
+    remote_len: GuestPtr<i32>,
+    remote: GuestPtr<SockAddr>,
+    timeout: GuestPtr<TimeVal>,
+    reserved: GuestPtr<Overlapped>,
 ) -> i32 {
-    by_name(ByName {
-        s: nt_types::wide_s(s),
-        names: both(nt_types::wide(node), nt_types::wide(service), names::c_string),
-        local: (nt_types::wide(local), nt_types::wide(local_len)),
-        remote: (nt_types::wide(remote), nt_types::wide(remote_len)),
-        timeout: nt_types::wide(timeout),
-        reserved: nt_types::wide(reserved),
-    })
+    let buffers = Buffers::new((local, local_len), (remote, remote_len), timeout);
+    by_name(s, (node, service), buffers, reserved)
 }
 
 /// `WSAJoinLeaf(s, name, namelen, lpCallerData, lpCalleeData, lpSQOS, lpGQOS,
@@ -384,15 +458,14 @@ pub extern "system" fn WSAConnectByNameA(
 /// `WSAEINVAL`. Programs join a group with `IP_ADD_MEMBERSHIP` too.
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn WSAJoinLeaf(
-    s: SPtr,
-    _name: Ptr,
+    s: Socket,
+    _name: GuestPtr<SockAddr>,
     _namelen: i32,
-    _caller: Ptr,
-    _callee: Ptr,
-    _sqos: Ptr,
-    _gqos: Ptr,
+    _caller: GuestPtr<WsaBuf>,
+    _callee: GuestPtr<WsaBuf>,
+    _sqos: GuestPtr<Qos>,
+    _gqos: GuestPtr<Qos>,
     _flags: u32,
-) -> u64 {
-    fail(started().and_then(|()| sock::info(nt_types::wide_s(s))).err().unwrap_or(WSAEINVAL));
-    INVALID_SOCKET
+) -> Socket {
+    socket_result(started().and_then(|()| sock::info(s)).and(Err(WSAEINVAL)))
 }

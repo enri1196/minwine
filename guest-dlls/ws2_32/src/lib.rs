@@ -29,24 +29,36 @@
 
 extern crate alloc;
 
+mod address;
 mod asynch;
 mod catalog;
+mod chain;
+mod completion;
 mod connect;
+mod error;
 mod imports;
+mod kernel;
 mod lookup;
 mod names;
 mod overlapped;
+mod pending;
 mod ptr;
+mod request;
 mod sock;
+mod text;
+mod thread;
+mod transfer;
 mod wait;
 
 use core::sync::atomic::{AtomicU32, Ordering};
-use nt_types::Ptr;
 
-use imports::HeapBlock;
-use nt_types::{NtStatus, RawCall, Sysno};
-use winsock::error::{self as we, WSAEFAULT, WSANOTINITIALISED};
+use guest_common::handle;
+use nt_types::Ptr;
+use nt_types::abi::WsaData;
 use winsock::startup;
+
+use error::{R, WSAEFAULT, WSANOTINITIALISED, WsaError};
+use ptr::GuestPtr;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -181,61 +193,26 @@ guest_common::own_entry! {
     WSAUnhookBlockingHook => catalog::removed_call,
 }
 
+const DLL_PROCESS_DETACH: u32 = 0;
 const DLL_PROCESS_ATTACH: u32 = 1;
 const DLL_THREAD_DETACH: u32 = 3;
 
-extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 {
+/// `reserved` of a detach is NULL for an unload, else the process ends: its
+/// memory goes with it, and a thread that is gone may hold any lock.
+extern "system" fn dll_main(_instance: Ptr, reason: u32, reserved: Ptr) -> u32 {
     match reason {
-        DLL_PROCESS_ATTACH => u32::from(thread::init()),
+        DLL_PROCESS_ATTACH => return u32::from(thread::init()),
         DLL_THREAD_DETACH => {
-            thread::drop_buffers();
-            1
+            pending::thread_ends();
+            thread::end();
         }
-        _ => 1,
+        DLL_PROCESS_DETACH if reserved == 0 => thread::unload(),
+        _ => {}
     }
+    1
 }
 
 guest_common::dll_entry!(dll_main);
-
-/// `SOCKET_ERROR`.
-pub(crate) const SOCKET_ERROR: i32 = -1;
-/// `INVALID_SOCKET`.
-pub(crate) const INVALID_SOCKET: u64 = !0;
-
-/// A Winsock result: the value, or the Winsock error to set.
-pub(crate) type R<T> = Result<T, u32>;
-
-/// `MinwineSocket(h, operation, input, output, out_len, ret)`: the status.
-pub(crate) fn gate(h: u64, operation: u32, input: &[u8], output: u64, out_len: u32, ret: u64) -> u32 {
-    let args = [h, u64::from(operation), ptr::buf_addr(input), input.len() as u64, output, u64::from(out_len), ret];
-    ptr::gate_call(&RawCall::new(Sysno::MinwineSocket, &args)).0
-}
-
-/// `Ok` for a success status, else its Winsock error.
-pub(crate) fn check(status: u32) -> R<()> {
-    if NtStatus(status).is_success() { Ok(()) } else { Err(we::from_status(status)) }
-}
-
-/// Set the last error to `e`.
-pub(crate) fn fail(e: u32) {
-    ptr::set_last_error(e);
-}
-
-/// An `int` result: the value, or `SOCKET_ERROR` with the error set.
-pub(crate) fn int(r: R<i32>) -> i32 {
-    r.unwrap_or_else(|e| {
-        fail(e);
-        SOCKET_ERROR
-    })
-}
-
-/// A pointer result: the value, or NULL with the error set.
-pub(crate) fn pointer(r: R<u64>) -> u64 {
-    r.unwrap_or_else(|e| {
-        fail(e);
-        0
-    })
-}
 
 /// `WSAStartup`'s count (D749 item 9).
 static STARTED: AtomicU32 = AtomicU32::new(0);
@@ -248,40 +225,34 @@ pub(crate) fn started() -> R<()> {
 
 /// `WSAStartup(wVersionRequested, lpWSAData)`: the error is returned, not
 /// set (Learn).
-extern "system" fn WSAStartup(requested: u16, data: Ptr) -> i32 {
-    let data = nt_types::wide(data);
-    if data == 0 {
-        return WSAEFAULT as i32;
+extern "system" fn WSAStartup(requested: u16, data: GuestPtr<WsaData>) -> WsaError {
+    if data.is_null() {
+        return WSAEFAULT;
     }
-    let (version, r) = match startup::negotiate(requested) {
-        Ok(v) => (v, 0),
-        Err(e) => (startup::HIGH_VERSION, e),
-    };
-    write_wsa_data(data, &startup::wsa_data(version));
-    if r == 0 {
-        STARTED.fetch_add(1, Ordering::AcqRel);
+    let negotiated = startup::negotiate(requested);
+    data.write(startup::wsa_data(negotiated.unwrap_or(startup::HIGH_VERSION)));
+    match negotiated {
+        Ok(_) => {
+            STARTED.fetch_add(1, Ordering::AcqRel);
+            WsaError::NONE
+        }
+        Err(e) => e.into(),
     }
-    r as i32
-}
-
-/// `WSADATA` in the program's layout, whole.
-fn write_wsa_data(at: u64, d: &nt_types::abi::WsaData) {
-    ptr::GuestPtr::<nt_types::abi::WsaData>::new(at).write(*d);
 }
 
 /// `WSACleanup()`: one `WSAStartup` undone. Open sockets stay open
 /// (inferred, D749 item 9).
 extern "system" fn WSACleanup() -> i32 {
     let r = STARTED.try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
-    int(r.map(|_| 0).map_err(|_| WSANOTINITIALISED))
+    error::done(r.map(|_| ()).map_err(|_| WSANOTINITIALISED))
 }
 
-extern "system" fn WSAGetLastError() -> i32 {
-    ptr::last_error() as i32
+extern "system" fn WSAGetLastError() -> WsaError {
+    WsaError::new(ptr::last_error())
 }
 
-extern "system" fn WSASetLastError(e: i32) {
-    ptr::set_last_error(e as u32);
+extern "system" fn WSASetLastError(e: WsaError) {
+    e.set();
 }
 
 /// `htonl` and `ntohl`: one function, as on Windows.
@@ -292,64 +263,4 @@ extern "system" fn swap_u32(v: u32) -> u32 {
 /// `htons` and `ntohs`.
 extern "system" fn swap_u16(v: u16) -> u16 {
     v.swap_bytes()
-}
-
-/// The per-thread buffers of `gethostbyname`/`gethostbyaddr`,
-/// `inet_ntoa` (D749 item 8), `getprotoby*` and `getservby*` (D1074): one process-heap block per thread in a TLS
-/// slot, made at first use and freed at `DLL_THREAD_DETACH`. A result stays
-/// valid until the same thread's next call of its family.
-pub(crate) mod thread {
-    use super::*;
-    use winsock::database::ENTRY_SIZE;
-
-    /// The `hostent` area: the structure, its two pointer arrays, the
-    /// addresses and the name.
-    pub const HOSTENT: u64 = 0;
-    pub const HOSTENT_SIZE: u64 = 1024;
-    /// `inet_ntoa`'s 16 bytes.
-    pub const NTOA: u64 = HOSTENT + HOSTENT_SIZE;
-    /// The `protoent` area, then the `servent` one: each the structure, its
-    /// alias list and its strings.
-    pub const PROTOENT: u64 = NTOA + 16;
-    pub const SERVENT: u64 = PROTOENT + ENTRY_SIZE as u64;
-    const SIZE: u64 = SERVENT + ENTRY_SIZE as u64;
-
-    static SLOT: AtomicU32 = AtomicU32::new(u32::MAX);
-
-    pub fn init() -> bool {
-        let s = imports::TlsAlloc();
-        SLOT.store(s, Ordering::Relaxed);
-        s != u32::MAX
-    }
-
-    /// This thread's block, made on first use; `None` without memory. The
-    /// last error is kept: `TlsGetValue` sets it.
-    pub fn buffers() -> Option<u64> {
-        let slot = SLOT.load(Ordering::Relaxed);
-        if slot == u32::MAX {
-            return None;
-        }
-        let saved = ptr::last_error();
-        let mut b = imports::TlsGetValue(slot);
-        if b == 0 {
-            // The slot owns it until `drop_buffers`.
-            b = HeapBlock::new_zeroed(SIZE).map_or(0, HeapBlock::into_raw);
-            if b != 0 {
-                imports::TlsSetValue(slot, b);
-            }
-        }
-        ptr::set_last_error(saved);
-        (b != 0).then_some(b)
-    }
-
-    pub fn drop_buffers() {
-        let slot = SLOT.load(Ordering::Relaxed);
-        if slot == u32::MAX {
-            return;
-        }
-        if let Some(b) = HeapBlock::from_raw(imports::TlsGetValue(slot)) {
-            imports::TlsSetValue(slot, 0);
-            drop(b);
-        }
-    }
 }
