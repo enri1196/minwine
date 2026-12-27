@@ -865,19 +865,21 @@ static ULONG STDMETHODCALLTYPE ending_release(Obj *o) {
 static HRESULT WINAPI tells_enter(IDropTarget *t, IDataObject *d, DWORD k, POINTL p, DWORD *e);
 static HRESULT WINAPI tells_over(IDropTarget *t, DWORD k, POINTL p, DWORD *e);
 static HRESULT WINAPI tells_leave(IDropTarget *t);
-static const IDropTargetVtbl from_vtbl = {OBJ, tells_enter, tells_over, tells_leave, enters};
+static HRESULT WINAPI tells_drop(IDropTarget *t, IDataObject *d, DWORD k, POINTL p, DWORD *e);
+static const IDropTargetVtbl from_vtbl = {OBJ, tells_enter, tells_over, tells_leave, tells_drop};
 static const IDropTargetVtbl to_vtbl = {.QueryInterface = (void *)obj_qi, .AddRef = (void *)obj_addref, .Release = (void *)ending_release,
-                                        .DragEnter = tells_enter, .DragOver = tells_over, .DragLeave = tells_leave, .Drop = enters};
+                                        .DragEnter = tells_enter, .DragOver = tells_over, .DragLeave = tells_leave, .Drop = tells_drop};
 /// Where the drag comes from, where it goes to, and another target for there.
 static Obj from = {&from_vtbl, &IID_IDropTarget, 1, NULL, NULL, 0};
 static Obj to = {&to_vtbl, &IID_IDropTarget, 1, NULL, NULL, 0}, to2 = {&to_vtbl, &IID_IDropTarget, 1, NULL, NULL, 0};
 static void (*passing)(void), (*leaving)(void);
 static const char *name_of(void *t) { return t == &from ? "from" : t == &to ? "to" : "to2"; }
 static HRESULT WINAPI tells_enter(IDropTarget *t, IDataObject *d UNUSED, DWORD k UNUSED, POINTL p UNUSED, DWORD *e UNUSED) { return printf("%s: enter\n", name_of(t)), S_OK; }
+static HRESULT WINAPI tells_drop(IDropTarget *t, IDataObject *d UNUSED, DWORD k UNUSED, POINTL p UNUSED, DWORD *e UNUSED) { return printf("%s: drop\n", name_of(t)), S_OK; }
+static void *last_over;
 static HRESULT WINAPI tells_over(IDropTarget *t, DWORD k UNUSED, POINTL p UNUSED, DWORD *e UNUSED) {
-    static void *last;
-    if (last != t) printf("%s: over\n", name_of(t));
-    last = t;
+    if (last_over != t) printf("%s: over\n", name_of(t));
+    last_over = t;
     if (t == (void *)&from) once(&passing);
     return S_OK;
 }
@@ -888,12 +890,26 @@ static HRESULT WINAPI tells_leave(IDropTarget *t) {
 }
 
 static HWND from_window, to_window;
-static int turns;
+/// The turns since the pointer was over the first target, or since `patience`
+/// milliseconds after the drag began.
+static int turns, patience = 1500;
+/// Called when the first target has heard some turns: the pointer comes to the
+/// other window, which is behind it.
+static void (*later)(void);
+/// The source's answer when the first target has heard some turns.
+static HRESULT answer_then = S_OK;
+static void hides_from(void) { printf("the other window\n"), ShowWindow(from_window, SW_HIDE); }
 static HRESULT WINAPI goes_over(IDropSource *s UNUSED, BOOL escape UNUSED, DWORD keys UNUSED) {
-    // The other window is behind it.
-    if (++turns == 3) ShowWindow(from_window, SW_HIDE);
+    static DWORD began;
+    if (!began) began = GetTickCount();
     PostMessageW(from_window, WM_MOUSEMOVE, MK_LBUTTON, 0);
-    return turns > 8 ? DRAGDROP_S_CANCEL : S_OK;
+    if (!last_over && GetTickCount() - began < (DWORD)patience) return S_OK;
+    if (++turns == 5) {
+        once(&later);
+        if (answer_then != S_OK) return answer_then;
+    }
+    if (turns == 10) hides_from();
+    return turns > 15 ? DRAGDROP_S_CANCEL : S_OK;
 }
 static const IDropSourceVtbl goes_vtbl = {OBJ, goes_over, cursor};
 static Obj goes = {&goes_vtbl, &IID_IDropSource, 1, NULL, NULL, 0};
@@ -924,13 +940,14 @@ static void drags_over(void (*over)(void), void (*leave)(void)) {
     OleInitialize(NULL);
     DestroyWindow(window());
     expect("under-the-pointer", two_windows());
-    result("register-from", RegisterDragDrop(from_window, (IDropTarget *)&from), S_OK);
+    if (patience > 1000) result("register-from", RegisterDragDrop(from_window, (IDropTarget *)&from), S_OK);
     result("register-to", RegisterDragDrop(to_window, (IDropTarget *)&to), S_OK);
     // The window has the only reference.
     to.count = 1;
     passing = over, leaving = leave;
     PostMessageW(from_window, WM_MOUSEMOVE, MK_LBUTTON, 0);
-    result("drag", DoDragDrop((IDataObject *)&data, (IDropSource *)&goes, DROPEFFECT_COPY, &effect), DRAGDROP_S_CANCEL);
+    result("drag", DoDragDrop((IDataObject *)&data, (IDropSource *)&goes, DROPEFFECT_COPY, &effect), answer_then == S_OK ? DRAGDROP_S_CANCEL : answer_then);
+    observe("effect", effect);
     observe("to-references", (unsigned long)to.count);
     expect("not-used-after-its-end", !used_after_end);
 }
@@ -943,6 +960,30 @@ static void revokes_from(void) { result("revoke", RevokeDragDrop(from_window), S
 static void drag_revokes_next(void) { drags_over(NULL, revokes_to); }
 static void drag_replaces_next(void) { drags_over(NULL, replaces_to); }
 static void drag_revokes_itself(void) { drags_over(revokes_from, NULL); }
+static void replaces_from(void) {
+    revokes_from();
+    result("register-another", RegisterDragDrop(from_window, (IDropTarget *)&to2), S_OK);
+}
+static void drag_replaces_itself(void) { drags_over(replaces_from, NULL); }
+/// The source drops where the target has just revoked itself.
+static void drops_on_revoked(void) {
+    later = revokes_from, answer_then = DRAGDROP_S_DROP;
+    drags_over(NULL, NULL);
+}
+static void drops_on_another(void) {
+    later = replaces_from, answer_then = DRAGDROP_S_DROP;
+    drags_over(NULL, NULL);
+}
+static void cancels_on_revoked(void) {
+    later = revokes_from, answer_then = DRAGDROP_S_CANCEL;
+    drags_over(NULL, NULL);
+}
+/// The window under the pointer gets a target while the pointer is over it.
+static void registers_late(void) { result("register-late", RegisterDragDrop(from_window, (IDropTarget *)&from), S_OK); }
+static void drag_registers_late(void) {
+    later = registers_late, patience = 300;
+    drags_over(NULL, NULL);
+}
 
 // ------------------------------------------------------------ a frame's menu
 
@@ -994,7 +1035,7 @@ static void menu_meanwhile(void) {
     observe("rounds", (unsigned long)menu_rounds);
     observe("changed", (unsigned long)menu_changed);
     observe("sent", (unsigned long)sent);
-    expect("every-message-heard", heard == sent);
+    ours("every-message-heard", heard == sent);
     expect("procedure-is-back", GetWindowLongPtrW(frame_window, GWLP_WNDPROC) == (LONG_PTR)counts);
 }
 
@@ -1449,6 +1490,11 @@ static const Part parts[] = {
     {"drag-revokes-next", drag_revokes_next, 0},
     {"drag-replaces-next", drag_replaces_next, 0},
     {"drag-revokes-itself", drag_revokes_itself, 0},
+    {"drag-replaces-itself", drag_replaces_itself, 0},
+    {"drops-on-revoked", drops_on_revoked, 0},
+    {"drops-on-another", drops_on_another, 0},
+    {"cancels-on-revoked", cancels_on_revoked, 0},
+    {"drag-registers-late", drag_registers_late, 0},
     {"menu-meanwhile", menu_meanwhile, 0},
     {"clipboard-waits", clipboard_waits, 0},
     {"link-crash", link_crash, 0},
