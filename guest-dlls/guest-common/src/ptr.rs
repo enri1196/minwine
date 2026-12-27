@@ -2151,8 +2151,6 @@ impl Arg32 for u8 {}
 #[cfg(target_arch = "x86")]
 impl Arg32 for i8 {}
 #[cfg(target_arch = "x86")]
-impl Arg32 for usize {}
-#[cfg(target_arch = "x86")]
 impl Arg32 for f32 {}
 #[cfg(target_arch = "x86")]
 impl Arg32 for f64 {}
