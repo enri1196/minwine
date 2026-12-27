@@ -292,7 +292,7 @@ impl Catching {
     /// The catch is over: destroy the exception's object, unless an outer
     /// catch still has it. A C++ exception may leave its destructor (native run
     /// C2, D1462).
-    fn release_object<R: Runtime>(self) {
+    fn release_object(self) {
         if self.shares_object() {
             return;
         }
@@ -348,7 +348,7 @@ fn run_catch<R: Runtime>(c: &x86::Catch, exception: Raised, context: GuestPtr<Co
     let esp = field!(catching.0, Running.esp).read();
     frame.saved_esp().write(esp);
     state.set_current(catching.previous());
-    catching.release_object::<R>();
+    catching.release_object();
     frame32::enter(continuation.arg(), frame.ebp().arg(), esp)
 }
 
@@ -373,7 +373,7 @@ extern "C" fn catch_handler<R: Runtime>(
     frame.saved_esp().write(field!(running, Running.esp).read());
     ThreadState::of::<R>().set_current(catching.previous());
     if raised.object() != catching.exception().object() {
-        catching.release_object::<R>();
+        catching.release_object();
     }
     Disposition::ContinueSearch
 }
