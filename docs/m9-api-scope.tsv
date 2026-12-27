@@ -9073,12 +9073,12 @@ hid.dll	HidP_GetData	later	later	missing	POST	post-M9	input-hid-xinput9-m10-post
 hid.dll	HidP_GetExtendedAttributes	later	later	missing	POST	post-M9	input-hid-xinput9-m10-post-m9	input-m10
 hid.dll	HidP_GetLinkCollectionNodes	later	later	tested	POST	post-M9	input-hid-xinput9-m10-post-m9	input-m10
 hid.dll	HidP_GetScaledUsageValue	later	later	tested	POST	post-M9	input-hid-xinput9-m10-post-m9	input-m10
-hid.dll	HidP_GetSpecificButtonCaps	later	later	partial	POST	post-M9	input-hid-xinput9-m10-post-m9	input-m10
+hid.dll	HidP_GetSpecificButtonCaps	later	later	tested	POST	post-M9	input-hid-xinput9-m10-post-m9	input-m10
 hid.dll	HidP_GetSpecificValueCaps	later	later	tested	POST	post-M9	input-hid-xinput9-m10-post-m9	input-m10
 hid.dll	HidP_GetUsageValue	later	later	tested	POST	post-M9	input-hid-xinput9-m10-post-m9	input-m10
 hid.dll	HidP_GetUsageValueArray	later	later	missing	POST	post-M9	input-hid-xinput9-m10-post-m9	input-m10
 hid.dll	HidP_GetUsages	later	later	tested	POST	post-M9	input-hid-xinput9-m10-post-m9	input-m10
-hid.dll	HidP_GetUsagesEx	later	later	partial	POST	post-M9	input-hid-xinput9-m10-post-m9	input-m10
+hid.dll	HidP_GetUsagesEx	later	later	tested	POST	post-M9	input-hid-xinput9-m10-post-m9	input-m10
 hid.dll	HidP_GetValueCaps	later	M10	tested	POST	post-M9	input-hid-xinput9-m10-post-m9	input-m10
 hid.dll	HidP_InitializeReportForID	later	later	missing	POST	post-M9	input-hid-xinput9-m10-post-m9	input-m10
 hid.dll	HidP_MaxDataListLength	later	later	missing	POST	post-M9	input-hid-xinput9-m10-post-m9	input-m10

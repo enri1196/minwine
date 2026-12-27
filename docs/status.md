@@ -2038,7 +2038,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     data, feature, input and output reports, strings and the input buffer
     count (syscall 182 `MinwineHidDevice` lists the records, D942);
   - hid.dll's `HidD_` functions over those codes and `HidP_` caps, button,
-    value and link-node functions over the preparsed data;
+    value and link-node functions over the preparsed data, media keys and
+    key codes over 127 included (D1361);
   - the XInput twin rule (D943): a pad reads disconnected in XInput while
     its HID collection is open for reading, and returns when the last such
     handle closes; one diagnostic line each way;

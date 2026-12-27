@@ -50,6 +50,8 @@ pub struct Cap {
     pub report_count: u16,
     pub units_exp: u32,
     pub units: u32,
+    /// The item's logical range; for an array the part of it that numbers
+    /// this cap's usages.
     pub logical_min: i32,
     pub logical_max: i32,
     pub physical_min: i32,
@@ -420,10 +422,22 @@ fn main_item(b: &mut Building, g: &Globals, l: &Locals, kind: u32, flags: u16, s
         }
         c
     };
+    let span = |u: &Usage| match *u {
+        Usage::One(..) => 1,
+        Usage::Range(_, lo, hi) => u32::from(hi - lo) + 1,
+    };
     if array {
-        // An array: every usage (or range) names the whole field.
+        // An array: each field holds the number of a usage, counted through the
+        // item's usages and ranges from the logical minimum. Each cap has the
+        // numbers of its own usages as its logical range.
+        let mut first = i64::from(g.logical_min);
         for u in &l.usages {
-            b.caps.push(with(u, count, start));
+            let next = first + i64::from(span(u));
+            let mut c = with(u, count, start);
+            c.logical_min = first.min(i64::from(i32::MAX)) as i32;
+            c.logical_max = (next - 1).min(i64::from(g.logical_max)) as i32;
+            b.caps.push(c);
+            first = next;
         }
         return;
     }
@@ -435,11 +449,7 @@ fn main_item(b: &mut Building, g: &Globals, l: &Locals, kind: u32, flags: u16, s
         if slot >= count {
             break;
         }
-        let span = match *u {
-            Usage::One(..) => 1,
-            Usage::Range(_, lo, hi) => u32::from(hi - lo) + 1,
-        };
-        let mut n = span.min(count - slot);
+        let mut n = span(u).min(count - slot);
         if i == last && !button {
             n = count - slot;
         }

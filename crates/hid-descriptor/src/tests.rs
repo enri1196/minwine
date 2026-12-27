@@ -1,5 +1,6 @@
 use alloc::vec::Vec;
 
+use super::ReportType::{Feature, Input, Output};
 use super::*;
 
 /// The DualSense's descriptor over Bluetooth, as Linux's hidraw gives it
@@ -27,9 +28,17 @@ const JOYSTICK: &[u8] = &[
     0xC0, 0xC0,
 ];
 
-fn usages(p: &Preparsed<'_>, kind: u32, page: u16, report: &[u8]) -> Result<Vec<(u16, u16)>, u32> {
+const X: Usage = Usage(0x30);
+const Y: Usage = Usage(0x31);
+const HAT: Usage = Usage(0x39);
+const DESKTOP: UsagePage = UsagePage(1);
+const BUTTONS: UsagePage = UsagePage(9);
+const ANYWHERE: LinkCollection = LinkCollection::UNSPECIFIED;
+
+/// The buttons on in an input report, as (page, usage).
+fn usages(p: &Preparsed<'_>, page: UsagePage, report: &[u8]) -> Result<Vec<(u16, u16)>, Status> {
     let mut v = Vec::new();
-    p.usages(kind, page, 0, report, |pg, u| v.push((pg, u))).map(|()| v)
+    p.usages(Input, page, ANYWHERE, report, |pg, u| v.push((pg.0, u.0))).map(|()| v)
 }
 
 #[test]
@@ -130,9 +139,11 @@ fn the_blob_reads_back_and_refuses_what_is_not_one() {
     let c = &parse(JOYSTICK).unwrap()[0];
     let b = c.preparsed();
     let p = Preparsed::new(&b).unwrap();
-    assert_eq!(p.caps(), &c.caps_struct()[..]);
+    assert_eq!(p.caps(), &c.caps_struct());
     assert_eq!((p.node_count(), p.cap_count()), (2, c.caps.len()));
-    assert_eq!(p.cap(0).windows(), &c.caps[0].windows()[..]);
+    let nodes: Vec<(u16, u16, u16)> = p.nodes().map(|n| (n.link_usage, n.parent, n.first_child)).collect();
+    assert_eq!(nodes, [(4, 0, 1), (0, 0, 0)]);
+    assert_eq!(p.cap(0).windows(), &c.caps[0].windows());
     assert_eq!(Preparsed::size_of(&b[..HEADER_SIZE]), Some(b.len()));
     let mut bad = b.clone();
     bad[0] ^= 1;
@@ -149,18 +160,18 @@ fn report_functions_read_buttons_and_values() {
     let b = c.preparsed();
     let p = Preparsed::new(&b).unwrap();
     let report = [0u8, 0b0000_0101, 0x10, 0xF0];
-    assert_eq!(usages(&p, INPUT, 9, &report), Ok(alloc::vec![(9, 1), (9, 3)]));
-    assert_eq!(p.usage_value(INPUT, 1, 0, 0x31, &report), Ok(0xF0));
-    assert_eq!(p.usage_value(INPUT, 1, LINK_ROOT, 0x31, &report), Err(status::USAGE_NOT_FOUND));
-    assert_eq!(p.usage_value(INPUT, 1, 1, 0x31, &report), Ok(0xF0));
-    assert_eq!(p.usage_value(INPUT, 1, 0, 0x32, &report), Err(status::USAGE_NOT_FOUND));
+    assert_eq!(usages(&p, BUTTONS, &report), Ok(alloc::vec![(9, 1), (9, 3)]));
+    assert_eq!(p.usage_value(Input, DESKTOP, ANYWHERE, Y, &report), Ok(0xF0));
+    assert_eq!(p.usage_value(Input, DESKTOP, LinkCollection::ROOT, Y, &report), Err(Status::USAGE_NOT_FOUND));
+    assert_eq!(p.usage_value(Input, DESKTOP, LinkCollection(1), Y, &report), Ok(0xF0));
+    assert_eq!(p.usage_value(Input, DESKTOP, ANYWHERE, Usage(0x32), &report), Err(Status::USAGE_NOT_FOUND));
     // No physical range: Learn's bad-range status.
-    assert_eq!(p.scaled_usage_value(INPUT, 1, 0, 0x30, &report), Err(status::BAD_LOG_PHY_VALUES));
-    assert_eq!(p.usage_value(INPUT, 1, 0, 0x30, &report[..3]), Err(status::INVALID_REPORT_LENGTH));
-    assert_eq!(p.usage_value(3, 1, 0, 0x30, &report), Err(status::INVALID_REPORT_TYPE));
-    assert_eq!(p.usage_value(OUTPUT, 1, 0, 0x30, &[0]), Err(status::REPORT_DOES_NOT_EXIST));
-    assert_eq!(p.max_usage_list_length(INPUT, 9), 8);
-    assert_eq!(p.max_usage_list_length(INPUT, 0), 8);
+    assert_eq!(p.scaled_usage_value(Input, DESKTOP, ANYWHERE, X, &report), Err(Status::BAD_LOG_PHY_VALUES));
+    assert_eq!(p.usage_value(Input, DESKTOP, ANYWHERE, X, &report[..3]), Err(Status::INVALID_REPORT_LENGTH));
+    assert_eq!((ReportType::given(2), ReportType::given(3)), (Ok(Feature), Err(Status::INVALID_REPORT_TYPE)));
+    assert_eq!(p.usage_value(Output, DESKTOP, ANYWHERE, X, &[0]), Err(Status::REPORT_DOES_NOT_EXIST));
+    assert_eq!(p.max_usage_list_length(Input, BUTTONS), 8);
+    assert_eq!(p.max_usage_list_length(Input, UsagePage::ANY), 8);
 }
 
 #[test]
@@ -169,12 +180,12 @@ fn arrays_give_their_usages_and_report_ids_are_matched() {
     let b = c.preparsed();
     let p = Preparsed::new(&b).unwrap();
     let report = [1u8, 0x02, 0, 0x04, 0x05, 0, 0, 0, 0];
-    assert_eq!(usages(&p, INPUT, 7, &report), Ok(alloc::vec![(7, 0xE1), (7, 0x04), (7, 0x05)]));
+    assert_eq!(usages(&p, UsagePage(7), &report), Ok(alloc::vec![(7, 0xE1), (7, 0x04), (7, 0x05)]));
     // A report of another ID: no cap of this collection reads it.
     let other = [2u8, 0, 0, 0, 0, 0, 0, 0, 0];
-    assert_eq!(usages(&p, INPUT, 7, &other), Err(status::INCOMPATIBLE_REPORT_ID));
-    assert_eq!(p.max_usage_list_length(INPUT, 7), 8 + 6);
-    assert_eq!(p.max_usage_list_length(OUTPUT, 8), 5);
+    assert_eq!(usages(&p, UsagePage(7), &other), Err(Status::INCOMPATIBLE_REPORT_ID));
+    assert_eq!(p.max_usage_list_length(Input, UsagePage(7)), 8 + 6);
+    assert_eq!(p.max_usage_list_length(Output, UsagePage(8)), 5);
 }
 
 #[test]
@@ -186,11 +197,11 @@ fn the_dualsense_hat_scales_to_degrees_and_its_null_is_reported() {
     report[0] = 1;
     report[1] = 0x80; // X
     report[5] = 0x02; // the hat: east (2 of 0..7), no buttons
-    assert_eq!(p.usage_value(INPUT, 1, 0, 0x30, &report), Ok(0x80));
-    assert_eq!(p.scaled_usage_value(INPUT, 1, 0, 0x39, &report), Ok(90));
+    assert_eq!(p.usage_value(Input, DESKTOP, ANYWHERE, X, &report), Ok(0x80));
+    assert_eq!(p.scaled_usage_value(Input, DESKTOP, ANYWHERE, HAT, &report), Ok(90));
     report[5] = 0x08 | 0x20; // the hat's null (8), button 2
-    assert_eq!(p.scaled_usage_value(INPUT, 1, 0, 0x39, &report), Err(status::NULL));
-    assert_eq!(usages(&p, INPUT, 9, &report), Ok(alloc::vec![(9, 2)]));
+    assert_eq!(p.scaled_usage_value(Input, DESKTOP, ANYWHERE, HAT, &report), Err(Status::NULL));
+    assert_eq!(usages(&p, BUTTONS, &report), Ok(alloc::vec![(9, 2)]));
 }
 
 #[test]
@@ -204,4 +215,82 @@ fn malformed_descriptors_are_refused() {
     assert_eq!(parse(&[0xFE, 0x05, 0x00]), Err(Error::Truncated));
     // A report longer than a USHORT length.
     assert_eq!(parse(&[0xA1, 0x01, 0x75, 0x20, 0x96, 0xFF, 0x7F, 0x81, 0x02, 0xC0]), Err(Error::ReportTooLong));
+}
+
+/// Media keys, no report IDs: two fields of three listed usages, two of key
+/// codes 0 to 255, and eight buttons in a collection of their own (D1361).
+const MEDIA_KEYS: &[u8] = &[
+    0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x09, 0xCD, 0x09, 0xB5, 0x09, 0xB6, //
+    0x15, 0x01, 0x25, 0x03, 0x75, 0x08, 0x95, 0x02, 0x81, 0x00, //
+    0x05, 0x07, 0x19, 0x00, 0x2A, 0xFF, 0x00, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x02, 0x81, 0x00, //
+    0x05, 0x09, 0x09, 0x01, 0xA1, 0x02, //
+    0x19, 0x01, 0x29, 0x08, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02, 0xC0, 0xC0,
+];
+
+#[test]
+fn an_arrays_field_gives_one_of_the_listed_usages() {
+    let b = parse(MEDIA_KEYS).unwrap()[0].preparsed();
+    let p = Preparsed::new(&b).unwrap();
+    let media = |a, b| usages(&p, UsagePage(12), &[0, a, b, 0, 0, 0]);
+    assert_eq!(media(1, 0), Ok(alloc::vec![(12, 0xCD)]));
+    assert_eq!(media(3, 2), Ok(alloc::vec![(12, 0xB5), (12, 0xB6)]));
+    assert_eq!(media(4, 0xFF), Ok(Vec::new()));
+}
+
+#[test]
+fn an_array_counts_through_ranges_and_single_usages_and_below_zero() {
+    // Usages 10 to 12, 20 and 31, logical -1 to 3.
+    let d = [
+        0x05, 0x09, 0x09, 0x01, 0xA1, 0x01, 0x19, 0x0A, 0x29, 0x0C, 0x09, 0x14, 0x09, 0x1F, //
+        0x15, 0xFF, 0x25, 0x03, 0x75, 0x08, 0x95, 0x01, 0x81, 0x00, 0xC0,
+    ];
+    let b = parse(&d).unwrap()[0].preparsed();
+    let p = Preparsed::new(&b).unwrap();
+    let on = |v| usages(&p, BUTTONS, &[0, v]).unwrap();
+    assert_eq!([0xFF, 0, 1, 2, 3].map(|v| on(v)[0].1), [10, 11, 12, 20, 31]);
+    assert_eq!((on(4).len(), on(0xFE).len(), on(0x80).len(), on(1).len()), (0, 0, 0, 1));
+}
+
+#[test]
+fn a_key_code_over_127_is_given() {
+    let b = parse(MEDIA_KEYS).unwrap()[0].preparsed();
+    let p = Preparsed::new(&b).unwrap();
+    assert_eq!(usages(&p, UsagePage(7), &[0, 0, 0, 0xE8, 0x7F, 0]), Ok(alloc::vec![(7, 0xE8), (7, 0x7F)]));
+}
+
+#[test]
+fn a_search_for_the_root_finds_what_is_in_no_inner_collection() {
+    let b = parse(MEDIA_KEYS).unwrap()[0].preparsed();
+    let p = Preparsed::new(&b).unwrap();
+    let found = |link| p.caps_of(Input, true).filter(|c| c.is_found(UsagePage::ANY, link, Usage::ANY)).count();
+    assert_eq!((found(LinkCollection::ROOT), found(LinkCollection(1)), found(ANYWHERE)), (4, 1, 5));
+}
+
+/// A 32-bit signed X with the same physical range, then six usages for two
+/// 8-bit fields, then a hat.
+const WIDE: &[u8] = &[
+    0x05, 0x01, 0x09, 0x04, 0xA1, 0x01, 0x09, 0x30, 0x17, 0, 0, 0, 0x80, 0x27, 0xFF, 0xFF, 0xFF, 0x7F, //
+    0x37, 0, 0, 0, 0x80, 0x47, 0xFF, 0xFF, 0xFF, 0x7F, 0x75, 0x20, 0x95, 0x01, 0x81, 0x02, //
+    0x19, 0x31, 0x29, 0x36, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x02, 0x81, 0x02, //
+    0x09, 0x39, 0x95, 0x01, 0x81, 0x02, 0xC0,
+];
+
+#[test]
+fn a_value_of_32_bits_is_scaled_without_overflow() {
+    let b = parse(WIDE).unwrap()[0].preparsed();
+    let p = Preparsed::new(&b).unwrap();
+    for v in [i32::MIN, i32::MIN + 1, -1, 0, 1, 0x4000_0000, i32::MAX - 1, i32::MAX] {
+        let mut report = [0u8; 8];
+        report[1..5].copy_from_slice(&v.to_le_bytes());
+        assert_eq!(p.scaled_usage_value(Input, DESKTOP, ANYWHERE, X, &report), Ok(v));
+    }
+}
+
+#[test]
+fn a_usage_without_a_field_has_no_value() {
+    let b = parse(WIDE).unwrap()[0].preparsed();
+    let p = Preparsed::new(&b).unwrap();
+    let value = |u| p.usage_value(Input, DESKTOP, ANYWHERE, u, &[0, 0, 0, 0, 0, 0x11, 0x22, 0x33]);
+    assert_eq!((value(Y), value(Usage(0x32)), value(HAT)), (Ok(0x11), Ok(0x22), Ok(0x33)));
+    assert_eq!([0x33, 0x36].map(|u| value(Usage(u))), [Err(Status::USAGE_NOT_FOUND); 2]);
 }

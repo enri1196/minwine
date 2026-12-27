@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1261 entries: 1248 active, 13 superseded.
+1262 entries: 1249 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -949,7 +949,7 @@ is in `claude.md`, section "Decisions".
 | D938 | Vulkan's Win32 external handles over the host's file descriptors, as shared GPU objects in the handle table (amends D754) | active | M11 | — | — | [D938-vulkan-win32-external-handles-over-the-host-s-file-descriptors-as-shared-gpu-objects-amends-d754.md](D938-vulkan-win32-external-handles-over-the-host-s-file-descriptors-as-shared-gpu-objects-amends-d754.md) |
 | D939 | The SDL device buffer is Windows' 10 ms engine period (amends D483, D517) | active | M11 | — | — | [D939-the-sdl-device-buffer-is-windows-10-ms-engine-period-amends-d483-d517.md](D939-the-sdl-device-buffer-is-windows-10-ms-engine-period-amends-d483-d517.md) |
 | D940 | M11: every hidraw device the user can open is passed through as Windows HID collections (amends D770) | active | M11 | — | — | [D940-m11-every-hidraw-device-the-user-can-open-is-passed-through-as-windows-hid-collections-amends-d770.md](D940-m11-every-hidraw-device-the-user-can-open-is-passed-through-as-windows-hid-collections-amends-d770.md) |
-| D941 | M11: the hid-descriptor crate parses report descriptors into minwine's own preparsed data | active | M11 | — | — | [D941-m11-the-hid-descriptor-crate-parses-report-descriptors-into-minwine-s-own-preparsed-data.md](D941-m11-the-hid-descriptor-crate-parses-report-descriptors-into-minwine-s-own-preparsed-data.md) |
+| D941 | M11: the hid-descriptor crate parses report descriptors into minwine's own preparsed data | active | M11 | D1361 | — | [D941-m11-the-hid-descriptor-crate-parses-report-descriptors-into-minwine-s-own-preparsed-data.md](D941-m11-the-hid-descriptor-crate-parses-report-descriptors-into-minwine-s-own-preparsed-data.md) |
 | D942 | M11: HID collections in the NT layer, their names, records, codes and setupapi sets (amends D770, D778, D825) | active | M11 | D946, D1359 | — | [D942-m11-hid-collections-in-the-nt-layer-their-names-records-codes-and-setupapi-sets-amends-d770-d778-d825.md](D942-m11-hid-collections-in-the-nt-layer-their-names-records-codes-and-setupapi-sets-amends-d770-d778-d825.md) |
 | D943 | M11: an XInput pad hides while its HID collection is open for reading (amends D454) | active | M11 | — | — | [D943-m11-an-xinput-pad-hides-while-its-hid-collection-is-open-for-reading-amends-d454.md](D943-m11-an-xinput-pad-hides-while-its-hid-collection-is-open-for-reading-amends-d454.md) |
 | D944 | M11: scripted HID devices through MINWINE_TEST_HID | active | M11 | D1359 | — | [D944-m11-scripted-hid-devices-through-minwine-test-hid.md](D944-m11-scripted-hid-devices-through-minwine-test-hid.md) |
@@ -1286,5 +1286,6 @@ is in `claude.md`, section "Decisions".
 | D1358 | M11: dbghelp is typed, and its dumps and walks end | active | M11 | — | — | [D1358-m11-dbghelp-is-typed-and-its-dumps-and-walks-end.md](D1358-m11-dbghelp-is-typed-and-its-dumps-and-walks-end.md) |
 | D1359 | M11: setupapi is typed, and a device set keeps its devices | active | M11 | — | — | [D1359-m11-setupapi-is-typed-and-a-device-set-keeps-its-devices.md](D1359-m11-setupapi-is-typed-and-a-device-set-keeps-its-devices.md) |
 | D1360 | M11: gameux is typed, and one program changes its list at a time | active | M11 | — | — | [D1360-m11-gameux-is-typed-and-one-program-changes-its-list-at-a-time.md](D1360-m11-gameux-is-typed-and-one-program-changes-its-list-at-a-time.md) |
+| D1361 | M11: hid is typed, and its report functions read arrays and wide values | active | M11 | — | — | [D1361-m11-hid-is-typed-and-its-report-functions-read-arrays-and-wide-values.md](D1361-m11-hid-is-typed-and-its-report-functions-read-arrays-and-wide-values.md) |
 
 <!-- index:end -->
