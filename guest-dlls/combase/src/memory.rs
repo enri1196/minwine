@@ -1,136 +1,125 @@
-//! CoTaskMem and IMalloc over the process heap (D318, run r2).
+//! CoTaskMem and IMalloc over the process heap (D318, run r2). The blocks are
+//! the program's, so the functions deal in addresses; combase's own are
+//! [`CoTaskBlock`]s.
 
-use core::sync::atomic::{AtomicU64, Ordering};
-
-use com::guid::{IID_IMALLOC, IID_IUNKNOWN};
 use com::hr;
+use guest_common::com::{Guid, IMalloc, IMallocVtbl, IUnknown, Identified};
 
-use crate::base::{self, read_guid};
-use crate::f;
-use crate::imports::{self as k, HeapBlock};
-use crate::ptr::write_ptr;
-use nt_types::Ptr;
+use crate::base::table;
+use crate::imports as k;
+use crate::ptr::{GuestPtr, VTable};
 
-/// `LPVOID CoTaskMemAlloc(SIZE_T cb)`
-#[unsafe(no_mangle)]
-pub extern "system" fn CoTaskMemAlloc(n: Ptr) -> u64 {
-    let n = nt_types::wide(n);
-    k::RtlAllocateHeap(k::GetProcessHeap(), 0, n)
+fn allocate(len: u64) -> u64 {
+    k::RtlAllocateHeap(k::GetProcessHeap(), 0, len)
 }
 
-guest_common::co_task_mem!(CoTaskMemAlloc, CoTaskMemRealloc, CoTaskMemFree);
+fn reallocate(block: u64, len: u64) -> u64 {
+    k::RtlReAllocateHeap(k::GetProcessHeap(), 0, block, len)
+}
+
+fn free(block: u64) {
+    k::RtlFreeHeap(k::GetProcessHeap(), 0, block);
+}
+
+guest_common::co_task_mem!(allocate, reallocate, free);
+
+/// `LPVOID CoTaskMemAlloc(SIZE_T cb)`. The address is returned in 64 bits, as
+/// minwine's other DLLs import it.
+#[unsafe(no_mangle)]
+pub extern "system" fn CoTaskMemAlloc(len: usize) -> u64 {
+    allocate(len as u64)
+}
 
 /// `void CoTaskMemFree(LPVOID pv)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoTaskMemFree(p: Ptr) {
-    let p = nt_types::wide(p);
-    if p != 0 {
-        k::RtlFreeHeap(k::GetProcessHeap(), 0, p);
-    }
+pub extern "system" fn CoTaskMemFree(block: GuestPtr<u8>) {
+    drop(CoTaskBlock::from_raw(block.addr()));
 }
 
 /// `LPVOID CoTaskMemRealloc(LPVOID pv, SIZE_T cb)`: NULL allocates, 0
-/// frees and returns NULL.
+/// frees and returns NULL. As [`CoTaskMemAlloc`].
 #[unsafe(no_mangle)]
-pub extern "system" fn CoTaskMemRealloc(p: Ptr, n: Ptr) -> u64 {
-    let p = nt_types::wide(p);
-    let n = nt_types::wide(n);
-    if p == 0 {
-        return CoTaskMemAlloc(nt_types::narrow(n));
+pub extern "system" fn CoTaskMemRealloc(block: GuestPtr<u8>, len: usize) -> u64 {
+    match (block.is_null(), len) {
+        (true, _) => CoTaskMemAlloc(len),
+        (false, 0) => {
+            CoTaskMemFree(block);
+            0
+        }
+        (false, _) => reallocate(block.addr(), len as u64),
     }
-    if n == 0 {
-        CoTaskMemFree(nt_types::narrow(p));
-        return 0;
-    }
-    k::RtlReAllocateHeap(k::GetProcessHeap(), 0, p, n)
 }
 
-/// The one IMalloc: a heap block holding its vtable.
-static MALLOC: AtomicU64 = AtomicU64::new(0);
+// ------------------------------------------------------------ IMalloc
 
-extern "system" fn m_qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let iid = nt_types::wide(iid);
-    let out = nt_types::wide(out);
-    if out == 0 {
-        return hr::E_POINTER;
-    }
-    let g = read_guid(iid);
-    if g == IID_IUNKNOWN || g == IID_IMALLOC {
-        write_ptr(out, this);
-        return hr::S_OK;
-    }
-    write_ptr(out, 0);
-    hr::E_NOINTERFACE
-}
-extern "system" fn m_addref(_this: Ptr) -> u32 {
-    let _this = nt_types::wide(_this);
-    1
-}
-extern "system" fn m_release(_this: Ptr) -> u32 {
-    let _this = nt_types::wide(_this);
-    1
-}
-extern "system" fn m_alloc(_this: Ptr, n: Ptr) -> u64 {
-    let _this = nt_types::wide(_this);
-    let n = nt_types::wide(n);
-    CoTaskMemAlloc(nt_types::narrow(n))
-}
-extern "system" fn m_realloc(_this: Ptr, p: Ptr, n: Ptr) -> u64 {
-    let _this = nt_types::wide(_this);
-    let p = nt_types::wide(p);
-    let n = nt_types::wide(n);
-    CoTaskMemRealloc(nt_types::narrow(p), nt_types::narrow(n))
-}
-extern "system" fn m_free(_this: Ptr, p: Ptr) {
-    let _this = nt_types::wide(_this);
-    let p = nt_types::wide(p);
-    CoTaskMemFree(nt_types::narrow(p))
-}
-extern "system" fn m_getsize(_this: Ptr, p: Ptr) -> u64 {
-    let _this = nt_types::wide(_this);
-    let p = nt_types::wide(p);
-    if p == 0 { u64::MAX } else { k::RtlSizeHeap(k::GetProcessHeap(), 0, p) }
-}
-extern "system" fn m_didalloc(_this: Ptr, p: Ptr) -> i32 {
-    let _this = nt_types::wide(_this);
-    let p = nt_types::wide(p);
-    if p == 0 { -1 } else { i32::from(k::RtlValidateHeap(k::GetProcessHeap(), 0, p) != 0) }
-}
-extern "system" fn m_minimize(_this: Ptr) {
-    let _this = nt_types::wide(_this);
-}
+table!(VTABLE: IMalloc [malloc::query_interface, malloc::count, malloc::count] {
+    IMallocVtbl::alloc(malloc::alloc),
+    IMallocVtbl::realloc(malloc::realloc),
+    IMallocVtbl::free(malloc::free),
+    IMallocVtbl::get_size(malloc::get_size),
+    IMallocVtbl::did_alloc(malloc::did_alloc),
+    IMallocVtbl::heap_minimize(malloc::heap_minimize),
+});
 
-pub fn init() -> bool {
-    let vt = base::vtable(&[
-        f!(m_qi),
-        f!(m_addref),
-        f!(m_release),
-        f!(m_alloc),
-        f!(m_realloc),
-        f!(m_free),
-        f!(m_getsize),
-        f!(m_didalloc),
-        f!(m_minimize),
-    ]);
-    let Some(o) = HeapBlock::new_zeroed(8).filter(|_| vt != 0) else {
-        return false;
-    };
-    write_ptr(o.addr(), vt);
-    // The one IMalloc, for the rest of the process.
-    MALLOC.store(o.into_raw(), Ordering::Release);
-    true
+/// The one `IMalloc`, which is there as long as combase: its only word is its
+/// vtable's address.
+static MALLOC: VTable<1> = VTable([(&raw const VTABLE).cast()]);
+
+mod malloc {
+    use super::*;
+
+    pub extern "system" fn query_interface(
+        this: GuestPtr<IUnknown>,
+        iid: GuestPtr<Guid>,
+        out: GuestPtr<GuestPtr<IUnknown>>,
+    ) -> u32 {
+        if out.is_null() {
+            return hr::E_POINTER;
+        }
+        let known = [IUnknown::IID, IMalloc::IID].contains(&iid.read());
+        out.write(if known { this } else { GuestPtr::null() });
+        if known { hr::S_OK } else { hr::E_NOINTERFACE }
+    }
+
+    /// `AddRef` and `Release`: it is not counted.
+    pub extern "system" fn count(_this: GuestPtr<IUnknown>) -> u32 {
+        1
+    }
+
+    pub extern "system" fn alloc(_this: GuestPtr<IMalloc>, len: usize) -> GuestPtr<u8> {
+        GuestPtr::new(CoTaskMemAlloc(len))
+    }
+
+    pub extern "system" fn realloc(_this: GuestPtr<IMalloc>, block: GuestPtr<u8>, len: usize) -> GuestPtr<u8> {
+        GuestPtr::new(CoTaskMemRealloc(block, len))
+    }
+
+    pub extern "system" fn free(_this: GuestPtr<IMalloc>, block: GuestPtr<u8>) {
+        CoTaskMemFree(block);
+    }
+
+    pub extern "system" fn get_size(_this: GuestPtr<IMalloc>, block: GuestPtr<u8>) -> usize {
+        if block.is_null() { usize::MAX } else { k::RtlSizeHeap(k::GetProcessHeap(), 0, block.addr()) as usize }
+    }
+
+    pub extern "system" fn did_alloc(_this: GuestPtr<IMalloc>, block: GuestPtr<u8>) -> i32 {
+        if block.is_null() {
+            return -1;
+        }
+        i32::from(k::RtlValidateHeap(k::GetProcessHeap(), 0, block.addr()) != 0)
+    }
+
+    pub extern "system" fn heap_minimize(_this: GuestPtr<IMalloc>) {}
 }
 
 /// `HRESULT CoGetMalloc(DWORD dwMemContext, LPMALLOC *ppMalloc)`: context 1
 /// only; a NULL out-pointer faults, as on Windows.
 #[unsafe(no_mangle)]
-pub extern "system" fn CoGetMalloc(context: u32, out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
+pub extern "system" fn CoGetMalloc(context: u32, out: GuestPtr<GuestPtr<IMalloc>>) -> u32 {
     if context != 1 {
-        write_ptr(out, 0);
+        out.write(GuestPtr::null());
         return hr::E_INVALIDARG;
     }
-    write_ptr(out, MALLOC.load(Ordering::Acquire));
+    out.write(GuestPtr::new(nt_types::wide(MALLOC.addr())));
     hr::S_OK
 }

@@ -1,0 +1,165 @@
+ucrtbase.dll first _environ=1
+ucrtbase.dll first _wenviron=0
+ucrtbase.dll first getenv=1
+ucrtbase.dll first _environ after getenv=1
+ucrtbase.dll first _wgetenv=19968
+ucrtbase.dll first _wenviron after _wgetenv=1
+ucrtbase.dll first getenv of U+4E00=63
+ucrtbase.dll first getenv of U+00E9=233
+ucrtbase.dll module.CreateThread
+ucrtbase.dll   loaded before=0
+ucrtbase.dll   thread made=1
+ucrtbase.dll   loaded after one FreeLibrary=0
+ucrtbase.dll   loaded after two=0
+ucrtbase.dll module._beginthreadex
+ucrtbase.dll   loaded before=0
+ucrtbase.dll   thread made=1
+ucrtbase.dll   loaded after one FreeLibrary=1
+ucrtbase.dll   loaded after two=0
+ucrtbase.dll module.ends _beginthreadex
+ucrtbase.dll   thread made=1
+ucrtbase.dll   loaded after it=1
+ucrtbase.dll   loaded after one FreeLibrary=0
+ucrtbase.dll signal.SIGINT second thread found 1000, first thread then 2000
+ucrtbase.dll signal.SIGILL second thread found 0, first thread then 1000
+ucrtbase.dll signal.SIGFPE second thread found 0, first thread then 1000
+ucrtbase.dll signal.SIGSEGV second thread found 0, first thread then 1000
+ucrtbase.dll signal.SIGTERM second thread found 1000, first thread then 2000
+ucrtbase.dll signal.SIGBREAK second thread found 1000, first thread then 2000
+ucrtbase.dll signal.SIGABRT second thread found 1000, first thread then 2000
+ucrtbase.dll C=1
+ucrtbase.dll surrogate.lone wcsrtombs -1 errno 42 state 0 at 1 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+ucrtbase.dll surrogate.last wcsrtombs -1 errno 42 state 0 at 1 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+ucrtbase.dll surrogate.low wcsrtombs -1 errno 42 state 0 at 0 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+ucrtbase.dll surrogate.pair wcsrtombs -1 errno 42 state 0 at 0 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+ucrtbase.dll surrogate.latin wcsrtombs 2 errno 0 state 0 at -1 count 2 errno 0 state 0 at 0 wcstombs 2 errno 0 wcsrtombs_s 0 size 3 first 97
+ucrtbase.dll surrogate.far wcsrtombs -1 errno 42 state 0 at 1 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+ucrtbase.dll .1252=1
+ucrtbase.dll surrogate.lone wcsrtombs -1 errno 42 state 0 at 1 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+ucrtbase.dll surrogate.last wcsrtombs -1 errno 42 state 0 at 1 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+ucrtbase.dll surrogate.low wcsrtombs -1 errno 42 state 0 at 0 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+ucrtbase.dll surrogate.pair wcsrtombs -1 errno 42 state 0 at 0 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+ucrtbase.dll surrogate.latin wcsrtombs 2 errno 0 state 0 at -1 count 2 errno 0 state 0 at 0 wcstombs 2 errno 0 wcsrtombs_s 0 size 3 first 97
+ucrtbase.dll surrogate.far wcsrtombs -1 errno 42 state 0 at 1 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+ucrtbase.dll .UTF8=1
+ucrtbase.dll surrogate.lone wcsrtombs -1 errno 42 state 0 at 1 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+ucrtbase.dll surrogate.last wcsrtombs -1 errno 42 state 0 at 1 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+ucrtbase.dll surrogate.low wcsrtombs -1 errno 42 state 0 at 0 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+ucrtbase.dll surrogate.pair wcsrtombs 4 errno 0 state 0 at -1 count 4 errno 0 state 0 at 0 wcstombs 4 errno 0 wcsrtombs_s 0 size 5 first -16
+ucrtbase.dll surrogate.latin wcsrtombs 3 errno 0 state 0 at -1 count 3 errno 0 state 0 at 0 wcstombs 3 errno 0 wcsrtombs_s 0 size 4 first 97
+ucrtbase.dll surrogate.far wcsrtombs 4 errno 0 state 0 at -1 count 4 errno 0 state 0 at 0 wcstombs 4 errno 0 wcsrtombs_s 0 size 5 first 97
+ucrtbase.dll tz.first=18000
+ucrtbase.dll tz.same-again=1234
+ucrtbase.dll tz.another=21600
+ucrtbase.dll strings.lwr=22
+ucrtbase.dll strings.lwr first=0
+ucrtbase.dll strings.lwr second=66
+ucrtbase.dll strings.lwr fourth=68
+ucrtbase.dll strings.set=22
+ucrtbase.dll strings.set first=0
+ucrtbase.dll strings.set second=120
+ucrtbase.dll strings.set fourth=68
+ucrtbase.dll strings.wset=22
+ucrtbase.dll strings.wset first=0
+ucrtbase.dll strings.wset third=67
+ucrtbase.dll strings.wnset=22
+ucrtbase.dll strings.wnset second=66
+ucrtbase.dll strings.wnset 0=22
+ucrtbase.dll strings.wnset 0 first=65
+ucrtbase.dll strings.nset=22
+ucrtbase.dll strings.nset first=0
+ucrtbase.dll strings.nset second=120
+ucrtbase.dll search.os getenv=0
+ucrtbase.dll search.os _wgetenv=0
+ucrtbase.dll search.os _searchenv=0
+ucrtbase.dll search.os _wsearchenv=0
+ucrtbase.dll search.crt the process has it=1
+ucrtbase.dll search.crt getenv=1
+ucrtbase.dll search.crt _wgetenv=1
+ucrtbase.dll search.crt _searchenv=1
+ucrtbase.dll search.crt _wsearchenv=1
+ucrtbase.dll tempnam directory=2
+ucrtbase.dll wtempnam directory=2
+msvcrt.dll first _environ=1
+msvcrt.dll first _wenviron=0
+msvcrt.dll first getenv=1
+msvcrt.dll first _environ after getenv=1
+msvcrt.dll first _wgetenv=19968
+msvcrt.dll first _wenviron after _wgetenv=1
+msvcrt.dll first getenv of U+4E00=63
+msvcrt.dll first getenv of U+00E9=233
+msvcrt.dll module.CreateThread
+msvcrt.dll   loaded before=0
+msvcrt.dll   thread made=1
+msvcrt.dll   loaded after one FreeLibrary=0
+msvcrt.dll   loaded after two=0
+msvcrt.dll module._beginthreadex
+msvcrt.dll   loaded before=0
+msvcrt.dll   thread made=1
+msvcrt.dll   loaded after one FreeLibrary=0
+msvcrt.dll   loaded after two=0
+msvcrt.dll module.ends _beginthreadex
+msvcrt.dll   thread made=1
+msvcrt.dll   loaded after it=1
+msvcrt.dll   loaded after one FreeLibrary=0
+msvcrt.dll signal.SIGINT second thread found 1000, first thread then 2000
+msvcrt.dll signal.SIGILL second thread found 0, first thread then 1000
+msvcrt.dll signal.SIGFPE second thread found 0, first thread then 1000
+msvcrt.dll signal.SIGSEGV second thread found 0, first thread then 1000
+msvcrt.dll signal.SIGTERM second thread found 1000, first thread then 2000
+msvcrt.dll signal.SIGBREAK second thread found 1000, first thread then 2000
+msvcrt.dll signal.SIGABRT second thread found 1000, first thread then 2000
+msvcrt.dll C=1
+msvcrt.dll surrogate.lone wcsrtombs -1 errno 42 state 0 at 1 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+msvcrt.dll surrogate.last wcsrtombs -1 errno 42 state 0 at 1 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+msvcrt.dll surrogate.low wcsrtombs -1 errno 42 state 0 at 0 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+msvcrt.dll surrogate.pair wcsrtombs -1 errno 42 state 0 at 0 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+msvcrt.dll surrogate.latin wcsrtombs 2 errno 0 state 0 at -1 count 2 errno 0 state 0 at 0 wcstombs 2 errno 0 wcsrtombs_s 0 size 3 first 97
+msvcrt.dll surrogate.far wcsrtombs -1 errno 42 state 0 at 1 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+msvcrt.dll .1252=1
+msvcrt.dll surrogate.lone wcsrtombs -1 errno 42 state 0 at 1 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+msvcrt.dll surrogate.last wcsrtombs -1 errno 42 state 0 at 1 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+msvcrt.dll surrogate.low wcsrtombs -1 errno 42 state 0 at 0 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+msvcrt.dll surrogate.pair wcsrtombs -1 errno 42 state 0 at 0 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+msvcrt.dll surrogate.latin wcsrtombs 2 errno 0 state 0 at -1 count 2 errno 0 state 0 at 0 wcstombs 2 errno 0 wcsrtombs_s 0 size 3 first 97
+msvcrt.dll surrogate.far wcsrtombs -1 errno 42 state 0 at 1 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+msvcrt.dll .UTF8=0
+msvcrt.dll surrogate.lone wcsrtombs -1 errno 42 state 0 at 1 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+msvcrt.dll surrogate.last wcsrtombs -1 errno 42 state 0 at 1 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+msvcrt.dll surrogate.low wcsrtombs -1 errno 42 state 0 at 0 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+msvcrt.dll surrogate.pair wcsrtombs -1 errno 42 state 0 at 0 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+msvcrt.dll surrogate.latin wcsrtombs 2 errno 0 state 0 at -1 count 2 errno 0 state 0 at 0 wcstombs 2 errno 0 wcsrtombs_s 0 size 3 first 97
+msvcrt.dll surrogate.far wcsrtombs -1 errno 42 state 0 at 1 count -1 errno 42 state 0 at 0 wcstombs -1 errno 42 wcsrtombs_s 42 size -1 first 0
+msvcrt.dll tz.first=18000
+msvcrt.dll tz.same-again=1234
+msvcrt.dll tz.another=21600
+msvcrt.dll strings.lwr=22
+msvcrt.dll strings.lwr first=0
+msvcrt.dll strings.lwr second=66
+msvcrt.dll strings.lwr fourth=68
+msvcrt.dll strings.set=22
+msvcrt.dll strings.set first=0
+msvcrt.dll strings.set second=120
+msvcrt.dll strings.set fourth=68
+msvcrt.dll strings.wset=22
+msvcrt.dll strings.wset first=0
+msvcrt.dll strings.wset third=67
+msvcrt.dll strings.wnset=22
+msvcrt.dll strings.wnset second=66
+msvcrt.dll strings.wnset 0=22
+msvcrt.dll strings.wnset 0 first=65
+msvcrt.dll strings.nset=22
+msvcrt.dll strings.nset first=0
+msvcrt.dll strings.nset second=120
+msvcrt.dll search.os getenv=0
+msvcrt.dll search.os _wgetenv=0
+msvcrt.dll search.os _searchenv=0
+msvcrt.dll search.os _wsearchenv=0
+msvcrt.dll search.crt the process has it=1
+msvcrt.dll search.crt getenv=1
+msvcrt.dll search.crt _wgetenv=1
+msvcrt.dll search.crt _searchenv=1
+msvcrt.dll search.crt _wsearchenv=1
+msvcrt.dll tempnam directory=2
+msvcrt.dll wtempnam directory=2
+done

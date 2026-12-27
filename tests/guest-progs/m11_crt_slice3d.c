@@ -219,8 +219,8 @@ static void test_multibyte(void) {
     arm();
     LEARN_CHECK(_mbstowcs_s_l(&n, NULL, 8, "a", 1, ansi) == EINVAL && handled == 1, "_mbstowcs_s_l NULL buffer: EINVAL, handler");
     arm();
-    LEARN_CHECK(_wctomb_s_l(&r, NULL, 4, L'a', c_loc) == EINVAL && errno == EINVAL && handled == 1,
-                "_wctomb_s_l NULL with a size: EINVAL, handler");
+    // As wctomb_s in native run C4 (52148117732, D1461).
+    LEARN_CHECK(_wctomb_s_l(&r, NULL, 4, L'a', c_loc) == 0 && handled == 0, "_wctomb_s_l NULL with a size: 0, no handler");
 }
 
 static void test_strings(void) {

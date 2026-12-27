@@ -11,6 +11,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use nt_types::Ptr;
 
 use crt::abi::{Lconv, ThreadExceptionBlock, Tm};
+use crt_text::signal::ThreadHandlers;
 use guest_common::field;
 use guest_common::ptr::GuestPtr;
 
@@ -31,8 +32,8 @@ pub const EILSEQ: i32 = 42;
 
 nt_types::abi_struct! {
     // Today's offsets (the `field` constants this struct replaces).
-    #[layout(size = 2504, x86 = 2416, no_padding)]
-    /// The per-thread block, minwine's own layout: a zeroed process-heap block (2504 bytes on x64) a heap walk or
+    #[layout(size = 2536, x86 = 2432, no_padding)]
+    /// The per-thread block, minwine's own layout: a zeroed process-heap block (2536 bytes on x64) a heap walk or
     /// `HeapSize` shows (D688 rule 3). The program holds interior pointers into
     /// it (`_errno`, `__doserrno`, `localeconv`, the `tm` conversions,
     /// `setlocale`'s query) and writes through them, so it is reached only
@@ -88,6 +89,10 @@ nt_types::abi_struct! {
         /// `_wtmpnam`'s and `tmpnam`'s names (D1328): `L_tmpnam`, 14, fits.
         pub wtmpnam_buf: [u16; 16] = 2456 | 2368,
         pub tmpnam_buf: [u8; 16] = 2488 | 2400,
+        /// The thread's own signal handlers (D1461).
+        pub signals: ThreadHandlers = 2504 | 2416,
+        /// Keeps the block a multiple of 8 bytes on x86 too; zero.
+        pub _pad4: Ptr = 2528 | 2428,
     }
 }
 

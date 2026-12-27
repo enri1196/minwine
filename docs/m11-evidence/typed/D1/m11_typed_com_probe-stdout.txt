@@ -1,0 +1,95 @@
+bad read: CRASHED (c0000005 in ucrtbase.dll)
+after bad read: observe place: 00000002
+observe size: 0000000a
+bad write: CRASHED (c0000005 in ucrtbase.dll)
+after bad write: observe place: 00000008
+observe size: 0000000c
+copy to NULL: CRASHED (c0000005 in combase.dll)
+after copy to NULL: observe place: 00000002
+observe size: 0000000c
+no IID: CRASHED (c0000005 in combase.dll)
+observe references after all this: 00000001
+same handle: ok
+observe size over a smaller HGLOBAL: 00000040
+observe read of 8 over 4 answers: 00000000
+observe read of 8 over 4 gives: 00000008
+observe place after it: 00000008
+observe copy to itself answers: 00000000
+observe copy to itself read: 00000004
+observe copy to itself wrote: 00000004
+observe copy to itself place: 00000008
+observe copy to itself size: 00000004
+copy to itself bytes: "pear"
+observe filter: references of a registered one: 00000002
+observe filter: the inner call answers: 00000000
+observe filter: the outer call answers: 00000000
+observe filter: the outer call's old one: 00000001
+observe filter: the inner call's old one: 00000000
+observe filter: references of the first: 00000002
+observe filter: references of the second: 00000002
+observe filter: the one that was left: 00000002
+-- normal
+observe CoMarshalInterface: 00000000
+observe size: 0000004c
+observe references: 00000001
+observe CoReleaseMarshalData: 00000000
+observe references: 00000000
+-- table strong
+observe CoMarshalInterface: 00000000
+observe size: 0000004c
+observe references: 00000001
+observe CoUnmarshalInterface: 00000000
+observe references: 00000002
+observe references after Release: 00000001
+observe CoUnmarshalInterface: 00000000
+observe references: 00000002
+observe references after Release: 00000001
+observe CoReleaseMarshalData: 00000000
+observe references: 00000000
+-- table weak
+observe CoMarshalInterface: 00000000
+observe size: 0000004c
+observe references: 00000000
+observe CoUnmarshalInterface: 00000000
+observe references: 00000001
+observe references after Release: 00000000
+observe CoUnmarshalInterface: 00000000
+observe references: 00000001
+observe references after Release: 00000000
+observe CoReleaseMarshalData: 00000000
+observe references: 00000000
+observe next: Advise: 00000000
+observe next: Advise: 00000000
+observe next: Advise: 00000000
+observe next: EnumAdvise: 00000000
+observe next: without memory: 00000000
+observe next: count: 00000002
+observe next: references more: 00000002
+observe next: first sink is 0: 00000000
+observe next: first sink is as it was: 00000000
+observe next: first device is 0: 00000000
+observe next: second sink is as it was: 00000000
+observe next: Advise: 00000000
+observe next: Advise: 00000000
+observe next: Advise: 00000000
+observe next: EnumAdvise: 00000000
+observe next: without memory: 00000000
+observe next: count: 00000002
+observe next: references more: 00000002
+observe next: first sink is 0: 00000000
+observe next: first sink is as it was: 00000000
+observe next: first device is 0: 00000000
+observe next: second sink is as it was: 00000000
+observe part: CreateStdDispatch: 00000000
+observe part: Invoke: 00000000
+observe part: AddRefs of the outer object by Invoke: 00000000
+observe part: Invoke that lets go: 00000000
+observe part: the outer object was there for the method: 00000000
+observe part: OleCreateDefaultHandler: 00000000
+observe part: GetUserClassID: 00000000
+observe part: AddRefs by GetUserClassID: 00000003
+observe part: SetClientSite: 00000000
+observe part: AddRefs by SetClientSite: 00000003
+observe part: Close: 00000000
+observe part: AddRefs by Close: 00000002
+done

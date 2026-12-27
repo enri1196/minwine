@@ -11,6 +11,9 @@
 //!
 //! The OXID names combase's apartment, the OID its stub, the IPID the
 //! interface; they are meaningful in the marshaling process only.
+//!
+//! The free-threaded marshaler's data has the custom form (D1481):
+//! [`ObjRefCustom`], then [`FreeData`].
 
 use core::mem::size_of;
 
@@ -65,13 +68,9 @@ nt_types::abi_struct! {
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 56, no_padding, plain)]
-    /// `OBJREF` with `OBJREF_CUSTOM` (MS-DCOM 2.2.18.6) as minwine's
-    /// free-threaded marshaler writes it into the 68 bytes, the rest zero:
-    /// the class, `cbExtension` 0, `reserved` (8, the data's size) and the
-    /// object's address as the data. Before: combase `marshal.rs`
-    /// `custom_objref` at 0, 4, 8, 24, 44 and 48, and its readers at 4,
-    /// 24 and 48.
+    #[layout(size = 48, no_padding, plain)]
+    /// `OBJREF` with `OBJREF_CUSTOM` up to its data (MS-DCOM 2.2.18.6): the
+    /// class that reads the data, and how many bytes it has.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ObjRefCustom {
@@ -79,9 +78,26 @@ nt_types::abi_struct! {
         pub flags: u32 = 4,
         pub iid: [u8; 16] = 8,
         pub clsid: [u8; 16] = 24,
+        /// `cbExtension`: 0 (native run D2, 52150303458).
         pub extension: u32 = 40,
-        pub reserved: u32 = 44,
-        pub data: u64 = 48,
+        /// `size` (`reserved` in older headers).
+        pub size: u32 = 44,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 28, no_padding, plain)]
+    /// What the free-threaded marshaler writes, as native run D2 (52150303458)
+    /// shows it in both widths: the kind of marshaling, the interface pointer in
+    /// 8 bytes, and a GUID that is the same in all of a process.
+    #[repr(C, packed(4))]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FreeData {
+        /// `MSHLFLAGS_*`.
+        pub flags: u32 = 0,
+        pub object: u64 = 4,
+        /// Whoever does not have it did not make the data in this process.
+        pub secret: [u8; 16] = 12,
     }
 }
 
@@ -170,31 +186,73 @@ impl ObjRef {
     }
 }
 
-/// The `OBJREF` flags word (its form) of marshal data `b`.
-pub fn form(b: &[u8; SIZE]) -> u32 {
-    ObjRefStandard::read_from(b).map_or(0, |o| o.flags)
+/// The bytes that every form begins with: the signature, the form, the IID.
+pub const HEAD: usize = 24;
+/// The size of [`ObjRefCustom`], and of [`FreeData`] and both.
+pub const CUSTOM_SIZE: usize = size_of::<ObjRefCustom>();
+pub const FREE_SIZE: usize = size_of::<FreeData>();
+pub const CUSTOM_FREE_SIZE: usize = CUSTOM_SIZE + FREE_SIZE;
+
+/// How marshal data that begins with `head` goes on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    /// [`SIZE`] bytes in all.
+    Standard,
+    /// [`CUSTOM_SIZE`] bytes, then the data of a class.
+    Custom,
 }
 
-/// Custom marshal data for `iid` of class `clsid` carrying the address
-/// `data` ([`ObjRefCustom`]), in the 68 bytes, the rest zero.
-pub fn encode_custom(iid: &[u8; 16], clsid: &[u8; 16], data: u64) -> [u8; SIZE] {
-    let o = ObjRefCustom {
-        signature: SIGNATURE,
-        flags: OBJREF_CUSTOM,
-        iid: *iid,
-        clsid: *clsid,
-        extension: 0,
-        reserved: 8,
-        data,
-    };
-    let mut b = [0u8; SIZE];
-    o.write_to(&mut b);
-    b
+pub fn form(head: &[u8; HEAD]) -> Option<Form> {
+    let signature = SIGNATURE.to_le_bytes();
+    match head.strip_prefix(&signature)?.first_chunk().map(|f| u32::from_le_bytes(*f))? {
+        OBJREF_STANDARD => Some(Form::Standard),
+        OBJREF_CUSTOM => Some(Form::Custom),
+        _ => None,
+    }
 }
 
-/// The class and data of custom marshal data `b`; `None` if its form is
-/// not `OBJREF_CUSTOM` (the signature is not checked).
-pub fn decode_custom(b: &[u8; SIZE]) -> Option<([u8; 16], u64)> {
+/// The class whose data follows the custom head `b`, with its size.
+pub fn custom_class(b: &[u8; CUSTOM_SIZE]) -> Option<([u8; 16], u32)> {
     let o = ObjRefCustom::read_from(b)?;
-    (o.flags == OBJREF_CUSTOM).then_some((o.clsid, o.data))
+    (o.signature == SIGNATURE && o.flags == OBJREF_CUSTOM).then_some((o.clsid, o.size))
+}
+
+impl FreeData {
+    pub fn encode(&self) -> [u8; FREE_SIZE] {
+        let mut b = [0u8; FREE_SIZE];
+        self.write_to(&mut b);
+        b
+    }
+
+    pub fn decode(b: &[u8; FREE_SIZE]) -> Option<FreeData> {
+        FreeData::read_from(b)
+    }
+
+    /// Whether it can be unmarshaled more than once.
+    pub fn is_table(&self) -> bool {
+        self.flags & (MSHLFLAGS_TABLESTRONG | MSHLFLAGS_TABLEWEAK) != 0
+    }
+
+    /// The data has a reference to the object, which whoever takes it out
+    /// takes over (native run D1, 52144094260: weak data has none).
+    pub fn has_reference(&self) -> bool {
+        self.flags & MSHLFLAGS_TABLEWEAK == 0
+    }
+
+    /// What `CoMarshalInterface` writes for interface `iid`.
+    pub fn encode_custom(&self, iid: &[u8; 16]) -> [u8; CUSTOM_FREE_SIZE] {
+        let head = ObjRefCustom {
+            signature: SIGNATURE,
+            flags: OBJREF_CUSTOM,
+            iid: *iid,
+            clsid: crate::guid::CLSID_FREEMARSHALER,
+            extension: 0,
+            size: FREE_SIZE as u32,
+        };
+        let mut b = [0u8; CUSTOM_FREE_SIZE];
+        let (to_head, to_data) = b.split_at_mut(CUSTOM_SIZE);
+        head.write_to(to_head);
+        self.write_to(to_data);
+        b
+    }
 }

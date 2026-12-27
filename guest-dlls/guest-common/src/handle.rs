@@ -41,6 +41,9 @@ impl crate::com::Arg for Handle {
     fn pass(self) -> Handle {
         self
     }
+    fn take(passed: Handle) -> Handle {
+        passed
+    }
 }
 
 /// An `HMODULE` or `HINSTANCE`: the address of a loaded module's image, or
@@ -248,5 +251,15 @@ macro_rules! handle_types {
 
         #[cfg(target_arch = "x86")]
         impl $crate::ptr::Arg32 for $name {}
+
+        impl $crate::com::Arg for $name {
+            type Passed = $name;
+            fn pass(self) -> $name {
+                self
+            }
+            fn take(passed: $name) -> $name {
+                passed
+            }
+        }
     )* };
 }

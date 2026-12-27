@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-14
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1461
 - **Superseded by:** —
 
 ucrtbase exports `_putenv_s` next to the existing `_wputenv_s`, and both go

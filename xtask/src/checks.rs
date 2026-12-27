@@ -49,6 +49,7 @@ pub fn lints(root: &Path, list_warnings: bool) -> Vec<String> {
         }
     }
     errs.extend(source_findings(root, &SOURCE_RULES, list_warnings));
+    errs.extend(crate::rawaddr::check(root));
     errs
 }
 
@@ -166,7 +167,7 @@ const SOURCE_RULES: [SourceRule; 4] = [
 /// marker (D721): `Some(true)` for `<rule>: <reason>`, `Some(false)` for a
 /// marker with no reason, which silences nothing, and `None` for any other
 /// comment.
-fn marker(rule: &str, comment: &str) -> Option<bool> {
+pub(crate) fn marker(rule: &str, comment: &str) -> Option<bool> {
     let reason = comment.trim_start().strip_prefix(rule)?.strip_prefix(':')?;
     Some(!reason.trim().is_empty())
 }
@@ -177,7 +178,7 @@ fn marker(rule: &str, comment: &str) -> Option<bool> {
 /// between allowed), or past the end. Rust keeps that module last in a
 /// file, so every line from it on is test code; `#[cfg(test)] mod x;`
 /// names a file of its own and is not a start.
-fn test_code_from(rel: &str, text: &str) -> usize {
+pub(crate) fn test_code_from(rel: &str, text: &str) -> usize {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     if name == "tests.rs" || name.ends_with("_tests.rs") || rel.split('/').any(|c| c == "tests") {
         return 0;
@@ -778,7 +779,7 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 81] = [
     ("ucrtbase.dll", 0x3ff8_0300_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("vcruntime140.dll", 0x3ff8_0400_0000, &["ntdll.dll", "ucrtbase.dll"]),
     ("msvcrt.dll", 0x3ff8_0500_0000, &["ntdll.dll", "kernelbase.dll"]),
-    ("vcruntime140_1.dll", 0x3ff8_0600_0000, &["ntdll.dll", "vcruntime140.dll"]),
+    ("vcruntime140_1.dll", 0x3ff8_0600_0000, &["ntdll.dll", "ucrtbase.dll", "vcruntime140.dll"]),
     ("msvcp140.dll", 0x3ff8_0700_0000, &["ntdll.dll", "kernelbase.dll", "ucrtbase.dll", "vcruntime140.dll"]),
     ("user32.dll", 0x3ff8_0800_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("advapi32.dll", 0x3ff8_0900_0000, &["ntdll.dll", "kernelbase.dll", "bcryptprimitives.dll"]),

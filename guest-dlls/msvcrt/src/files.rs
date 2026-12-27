@@ -9,7 +9,9 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use crt::abi::{Stat64, Utimbuf32, Utimbuf64};
 use crt::fileinfo::{self, stat};
-use crt_text::names::{wgetcwd_in, wide_dir_into};
+use crt_text::block::Block;
+use crt_text::environ::with_value;
+use crt_text::names::{dir_into, getcwd_in};
 #[cfg(not(target_arch = "x86"))]
 use crt_text::stat::store_stat64i32;
 #[cfg(target_arch = "x86")]
@@ -28,7 +30,7 @@ use crate::imports::{
     SetFileAttributesW, SetFileTime, WideCharToMultiByte,
 };
 use crate::lowio::{self, S_IWRITE};
-use crate::text::Vc;
+use crate::text::{Msvcrt, Vc};
 
 const INVALID_ATTRIBUTES: u32 = u32::MAX;
 const FILE_ATTRIBUTE_READONLY: u32 = 0x1;
@@ -233,10 +235,11 @@ pub extern "C" fn _wchmod(path: Ptr, mode: i32) -> i32 {
 /// caller frees the block.
 #[unsafe(no_mangle)]
 pub extern "C" fn _tempnam(dir: Ptr, prefix: Ptr) -> u64 {
-    let tmp = crate::startup::getenv(nt_types::narrow(c"TMP".as_ptr() as u64));
     // A name that cannot be widened is no directory.
     let w = |s: u64| if s == 0 { 0 } else { widen(s).unwrap_or(0) };
-    let [tmp, dir, prefix] = [tmp, nt_types::wide(dir), nt_types::wide(prefix)].map(w);
+    // Another thread may change the variable once this returns.
+    let tmp = with_value::<u8, _>(Vc, b"TMP", |value| w(value.map_or(0, GuestPtr::addr)));
+    let [dir, prefix] = [dir, prefix].map(|s| w(nt_types::wide(s)));
     let name = tempnam([tmp, dir], prefix);
     for p in [tmp, dir, prefix] {
         heap::release(p);
@@ -252,33 +255,27 @@ pub extern "C" fn _tempnam(dir: Ptr, prefix: Ptr) -> u64 {
 /// `wchar_t *_wtempnam(const wchar_t *dir, const wchar_t *prefix)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _wtempnam(dir: Ptr, prefix: Ptr) -> u64 {
-    let tmp = variable(crate::wide!(b"TMP").as_ptr() as u64);
-    let name = tempnam([tmp, nt_types::wide(dir)], nt_types::wide(prefix));
-    heap::release(tmp);
-    name
+    let tmp = variable(ptr::start_of(crate::wide!(b"TMP")));
+    // `tmp` is read until the name is made.
+    tempnam([tmp.as_ref().map_or(0, |v| v.ptr().addr()), nt_types::wide(dir)], nt_types::wide(prefix))
 }
 
-/// The value of the environment variable `name`, both wide, in a block the
-/// caller frees; 0 when it is not defined. The process's, which `_putenv`
-/// keeps in step with msvcrt's own table.
-pub fn variable(name: u64) -> u64 {
+/// The value of the environment variable `name`; `None` when it is not defined.
+/// The process's, which `_putenv` keeps in step with msvcrt's own table.
+pub fn variable(name: GuestPtr<u16>) -> Option<Block<Msvcrt, u16>> {
     let mut size = 0;
-    let mut at = 0;
     loop {
-        let n = GetEnvironmentVariableW(name, at, size);
-        if n != 0 && n < size {
-            return at;
-        }
-        heap::release(at);
+        let value = if size == 0 { None } else { Some(Block::new(Vc, size as usize)?) };
+        let at = value.as_ref().map_or(GuestPtr::null(), Block::ptr);
+        let n = GetEnvironmentVariableW(name.addr(), at.addr(), size);
         if n == 0 {
-            return 0;
+            return None;
+        }
+        if n < size {
+            return value;
         }
         // One more, so that a value that fits is always shorter.
         size = n + 1;
-        at = heap::alloc(2 * u64::from(size), false);
-        if at == 0 {
-            return 0;
-        }
     }
 }
 
@@ -423,13 +420,12 @@ pub extern "C" fn _fullpath(abs: Ptr, rel: Ptr, max: Ptr) -> u64 {
 /// `wchar_t *_wfullpath(wchar_t *absPath, const wchar_t *relPath, size_t
 /// maxLength)`: [`_fullpath`].
 #[unsafe(no_mangle)]
-pub extern "C" fn _wfullpath(abs: Ptr, rel: Ptr, max: Ptr) -> u64 {
-    let (abs, rel) = (nt_types::wide(abs), nt_types::wide(rel));
-    let max = if abs == 0 { MAX_PATH as i32 } else { i32::try_from(nt_types::wide(max)).unwrap_or(i32::MAX) };
-    if rel == 0 || ptr::read_u16(rel) == 0 {
-        return wgetcwd_in(Vc, abs, max);
+pub extern "C" fn _wfullpath(abs: GuestPtr<u16>, rel: GuestPtr<u16>, max: usize) -> GuestPtr<u16> {
+    let max = if abs.is_null() { MAX_PATH as i32 } else { i32::try_from(max).unwrap_or(i32::MAX) };
+    if rel.is_null() || rel.read() == 0 {
+        return getcwd_in(Vc, abs, max);
     }
-    wide_dir_into(Vc, abs, max, wide_result(|n, b| GetFullPathNameW(rel, n, b, 0)))
+    dir_into(Vc, abs, max, crt_text::names::wide_result(Vc, |n, b| GetFullPathNameW(rel.addr(), n, b.addr(), 0)))
 }
 
 /// Whether the name at `w` ends in an extension Windows runs.
@@ -517,9 +513,10 @@ fn store64(s: &Stat64, buffer: u64) -> i32 {
 /// `_USE_32BIT_TIME_T`; with 32-bit times on x86, where msvcrt.dll's plain
 /// names keep their first meaning (D1328).
 #[cfg(not(target_arch = "x86"))]
-const PLAIN: (Store, Store) = (|s, at| store_stat64i32(Vc, s, at), store64);
+const PLAIN: (Store, Store) = (|s, at| store_stat64i32(Vc, s, GuestPtr::new(at)), store64);
 #[cfg(target_arch = "x86")]
-const PLAIN: (Store, Store) = (|s, at| store_stat32(Vc, s, at), |s, at| store_stat32i64(Vc, s, at));
+const PLAIN: (Store, Store) =
+    (|s, at| store_stat32(Vc, s, GuestPtr::new(at)), |s, at| store_stat32i64(Vc, s, GuestPtr::new(at)));
 
 /// A `_stat*` on a narrow (`wide` false) or wide name.
 fn stat_into(path: Ptr, buffer: Ptr, wide: bool, store: Store) -> i32 {

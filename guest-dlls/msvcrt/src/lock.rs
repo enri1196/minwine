@@ -15,13 +15,23 @@ use crate::imports::{
 pub const COUNT: usize = 48;
 /// `_EXIT_LOCK1`, which guards the onexit tables.
 pub const EXIT_LOCK1: i32 = 8;
+/// `_ENV_LOCK`, around the environment.
+pub const ENV_LOCK: usize = 7;
+/// `_TIME_LOCK`, around the time zone (the number is from memory of the C
+/// runtime's sources, inferred).
+pub const TIME_LOCK: usize = 6;
 /// `_RT_LOCK`: R6017.
 const RT_LOCK: i32 = 17;
 
 static TABLE: [CriticalSectionStorage; COUNT] = [const { CriticalSectionStorage::new() }; COUNT];
 
+/// The `n`th section, for a guard on it.
+pub fn entry(n: usize) -> &'static CriticalSectionStorage {
+    &TABLE[n]
+}
+
 fn section(n: usize) -> u64 {
-    TABLE[n].addr()
+    entry(n).addr()
 }
 
 /// Called from `DLL_PROCESS_ATTACH`: every section, or none (the ones

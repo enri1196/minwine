@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D897
+- **Amended by:** D897, D1461
 - **Superseded by:** —
 
 **Decision.** ucrtbase gains 85 plain functions of the file, directory and

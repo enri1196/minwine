@@ -427,7 +427,8 @@ static void test_directories(void) {
               df.avail_clusters <= df.total_clusters,
           "_getdiskfree of the current drive");
     arm();
-    LEARN_CHECK(_getdiskfree(27, &df) == EINVAL && handled == 1, "_getdiskfree 27: EINVAL, handler");
+    // The system's error, ERROR_INVALID_PARAMETER (native run C2, 52145886854, D1461).
+    LEARN_CHECK(_getdiskfree(27, &df) == 87 && errno == EINVAL && handled == 1, "_getdiskfree 27: 87, EINVAL, handler");
     _chdir(saved);
 
     char file[MAX_PATH];

@@ -370,7 +370,7 @@ impl Stream {
                 continue;
             }
             let k = left.min(size - pending);
-            copy_text(self.ptr(), src + done, k);
+            copy_text(GuestPtr::<u8>::new(self.ptr()), ptr::bytes(src + done, k as usize));
             self.set_ptr(self.ptr() + k);
             done += k;
             if pending + k == size && !self.flush() {

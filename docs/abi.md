@@ -1192,8 +1192,9 @@ which of our DLLs it may import from (D103, D164), against a table in
 
 - Exports exactly `__CxxFrameHandler4`. The debugger hooks
   `__NLG_Dispatch2` and `__NLG_Return2` of Microsoft's DLL are absent.
-- Imports ntdll's `RtlUnwindEx` and `RtlPcToFileHeader`, and
-  vcruntime140's `__current_exception` and `__std_terminate`. It shares
+- Imports ntdll's `RtlUnwindEx` and `RtlPcToFileHeader`,
+  vcruntime140's `__current_exception` and `__std_terminate`, and
+  ucrtbase's `abort` (D1462). It shares
   vcruntime140's glue source and its own copy of the assembly; the
   thread block is vcruntime140's.
 - Like vcruntime140, it comes from the DLL set, not from the prefix.
@@ -7815,3 +7816,13 @@ NT calls 280 and 281; the child bootstrap does not change.
 - `FSCTL_MINWINE_LINK_NAMES` (`0x93408`), private: the names of the open file
   as UTF-16, each from its volume's root (`\dir\file`) with a NUL, the one it is
   open by first. `STATUS_BUFFER_OVERFLOW` when they do not all fit.
+
+## combase's data (D1481)
+
+This replaces what "M9 COM" says of two things:
+
+- **The free-threaded marshaler's data** is 76 bytes: the 48 of an `OBJREF_CUSTOM` with
+  `CLSID_InProcFreeMarshaler`, then the 28 that the marshaler itself writes and reads: the `MSHLFLAGS`, the
+  interface pointer in 8 bytes, and a GUID of the process's own. In bytes without that GUID the pointer is not
+  used (`crates/com/src/objref.rs`).
+- **The thread state** has no fixed offsets that another DLL reads.

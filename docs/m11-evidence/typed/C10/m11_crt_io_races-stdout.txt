@@ -1,0 +1,15 @@
+ucrtbase.dll write yes
+ucrtbase.dll length yes
+ucrtbase.dll read yes
+ucrtbase.dll setmode yes
+ucrtbase.dll close yes
+ucrtbase.dll unlock yes
+ucrtbase.dll reopen yes
+ucrtbase.dll order yes
+msvcrt.dll write yes
+msvcrt.dll length yes
+msvcrt.dll read yes
+msvcrt.dll setmode yes
+msvcrt.dll close yes
+msvcrt.dll reopen yes
+done

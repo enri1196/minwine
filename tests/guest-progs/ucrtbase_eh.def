@@ -1,0 +1,9 @@
+; ucrtbase's own C++ exception functions for m11_ucrt_eh_probe.cpp (D1462).
+LIBRARY ucrtbase.dll
+EXPORTS
+__CxxFrameHandler3
+_CxxThrowException
+__current_exception
+__uncaught_exceptions
+memcpy
+memset

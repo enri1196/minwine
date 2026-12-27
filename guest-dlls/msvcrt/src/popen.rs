@@ -9,7 +9,8 @@
 
 use crt::spawn;
 use crt_text::process::{P_NOWAIT, cwait, interpret};
-use guest_common::ptr;
+use guest_common::handle::Handle;
+use guest_common::ptr::{self, GuestPtr};
 use nt_types::{Ptr, wide};
 
 use crate::errno::{self, EBADF, EINVAL};
@@ -71,7 +72,12 @@ fn open(command: u64, write: bool, text: bool, narrow: bool) -> u64 {
         let h = lowio::info(i as i32).map_or_else(|| GetStdHandle(STD_INPUT_HANDLE - i as u32), |(h, _)| h);
         if h == 0 || h == INVALID_HANDLE { h } else { inheritable(h, 0).unwrap_or(0) }
     });
-    let process = interpret(Vc, narrow, command, P_NOWAIT, Some(&std), false);
+    let (command, child_std) = (GuestPtr::new(command), std.map(Handle::from_wide));
+    let process = if narrow {
+        interpret::<u8>(Vc, command, P_NOWAIT, Some(&child_std), false)
+    } else {
+        interpret::<u16>(Vc, command, P_NOWAIT, Some(&child_std), false)
+    };
     for h in std {
         if h != 0 && h != INVALID_HANDLE {
             CloseHandle(h);
@@ -136,9 +142,9 @@ pub extern "C" fn _pclose(file: Ptr) -> i32 {
         return -1;
     }
     stdio::fclose(file);
-    let mut code = 0u32;
-    if cwait(Vc, ptr::addr_of(&mut code), process) == -1 {
+    let mut code = 0i32;
+    if cwait(Vc, GuestPtr::of(&mut code), Handle::from_wide(process)) == -1 {
         return -1;
     }
-    code as i32
+    code
 }

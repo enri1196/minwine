@@ -3,8 +3,8 @@
 //!
 //! `is_wctype` is `iswctype` under its older name, by an `exports.def` alias.
 
+use crt_text::locale::LocalePtr;
 use crt_text::string::*;
-use nt_types::Ptr;
 
 use super::Vc;
 
@@ -13,8 +13,8 @@ macro_rules! narrow_l {
     ($($name:ident = $mask:expr;)*) => {$(
         #[doc = concat!("`int ", stringify!($name), "(int c, _locale_t locale)`")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(c: i32, locale: Ptr) -> i32 {
-            narrow_at(Vc, crt_text::locale::ctype_of(Vc, nt_types::wide(locale)), c, $mask)
+        pub extern "C" fn $name(c: i32, locale: LocalePtr) -> i32 {
+            narrow_at(Vc, crt_text::locale::ctype_of(Vc, locale), c, $mask)
         }
     )*};
 }
@@ -61,7 +61,7 @@ macro_rules! wide_l {
     ($($name:ident = $mask:expr;)*) => {$(
         #[doc = concat!("`int ", stringify!($name), "(wint_t c, _locale_t locale)`")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(c: u16, _locale: Ptr) -> i32 {
+        pub extern "C" fn $name(c: u16, _locale: LocalePtr) -> i32 {
             iswctype_in(Vc, c, ($mask) as u16)
         }
     )*};
@@ -83,12 +83,12 @@ wide_l! {
 
 text! {
     _isctype => isctype_in(c: i32, mask: i32) -> i32;
-    _isctype_l => isctype_l_in(c: i32, mask: i32, locale: Ptr) -> i32;
-    _isleadbyte_l => isleadbyte_l_in(c: i32, locale: Ptr) -> i32;
-    _tolower_l => tolower_l_in(c: i32, locale: Ptr) -> i32;
-    _toupper_l => toupper_l_in(c: i32, locale: Ptr) -> i32;
-    _towlower_l => towlower_l_in(c: u16, locale: Ptr) -> u16;
-    _towupper_l => towupper_l_in(c: u16, locale: Ptr) -> u16;
+    _isctype_l => isctype_l_in(c: i32, mask: i32, locale: LocalePtr) -> i32;
+    _isleadbyte_l => isleadbyte_l_in(c: i32, locale: LocalePtr) -> i32;
+    _tolower_l => tolower_l_in(c: i32, locale: LocalePtr) -> i32;
+    _toupper_l => toupper_l_in(c: i32, locale: LocalePtr) -> i32;
+    _towlower_l => towlower_l_in(c: u16, locale: LocalePtr) -> u16;
+    _towupper_l => towupper_l_in(c: u16, locale: LocalePtr) -> u16;
     iswctype => iswctype_in(c: u16, mask: u16) -> i32;
     towlower => towlower_in(c: u16) -> u16;
     towupper => towupper_in(c: u16) -> u16;
@@ -148,6 +148,6 @@ pub extern "C" fn _chvalidator(c: i32, mask: i32) -> i32 {
 /// `int _chvalidator_l(_locale_t locale, int c, int mask)`: the locale comes
 /// first.
 #[unsafe(no_mangle)]
-pub extern "C" fn _chvalidator_l(locale: Ptr, c: i32, mask: i32) -> i32 {
-    isctype_l_in(Vc, c, mask, nt_types::wide(locale))
+pub extern "C" fn _chvalidator_l(locale: LocalePtr, c: i32, mask: i32) -> i32 {
+    isctype_l_in(Vc, c, mask, locale)
 }
