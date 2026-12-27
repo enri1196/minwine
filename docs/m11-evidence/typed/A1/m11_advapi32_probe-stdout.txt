@@ -1,0 +1,87 @@
+svc.manager: yes
+svc.open.null-name: error 487
+svc.open.empty-name: error 123
+svc.create.dependency.a/b: error 0
+svc.create.dependency.+: error 0
+svc.create.dependency.m11_probe_absent: error 0
+svc.create.tag-without-group: error 87 tag 77
+svc.create.tag.0: error 0 tag is 0: no, is 77: no
+svc.create.tag.1: error 0 tag is 0: no, is 77: no
+svc.config.path: has the variable: no
+svc.control.0: error 87
+svc.control.1: error 1062
+svc.control.4: error 1062
+svc.control.5: error 87
+svc.control.11: error 87
+svc.control.12: error 87
+svc.control.13: error 87
+svc.control.14: error 87
+svc.control.15: error 87
+svc.control.16: error 87
+svc.control.96: error 1062
+svc.control.127: error 87
+svc.control.128: error 1062
+svc.control.255: error 1062
+svc.control.256: error 87
+svc.type-changed: this handle 0x20 another 0x20
+svc.descriptor: O:SYG:SYD:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)
+svc.manager-descriptor: O:SYG:SYD:(A;;LCRPRC;;;HA)(A;;CC;;;AU)(A;;CCLCRPRC;;;IU)(A;;CCLCRPRC;;;SU)(A;;CCLCRPWPRC;;;SY)(A;;KA;;;BA)(A;;CC;;;AC)(A;;CC;;;S-1-15-3-1024-528118966-3876874398-709513571-1907873084-3598227634-3698730060-278077788-3990600205)
+svc.deleted.config: error 0
+svc.deleted.status: error 0
+svc.deleted.again: error 1072
+svc.deleted.change: error 1072
+svc.wait.timeout: 0 error 1460
+svc.wait.event: 0 error 1223
+svc.wait.stopped: 1 error 1
+svc.wait.no-state: 0 error 1460
+notify.stopped: 0
+notify.stopped.before-the-wait: status filled yes, state filled yes, event filled no, calls 0
+notify.stopped.after-the-wait: status 0 state 1 event 0x1 calls 1
+notify.callback-replaced: 0, the first called 0, the second 1
+notify.closed-before-the-wait: 0, closed yes, calls 0, buffer filled yes
+notify.two-of-a-handle: 0, then 0
+notify.version-7: 87
+notify.without-suffix: yes
+notify.created: 0
+notify.created.before-the-wait: status filled yes, event filled no, calls 0
+notify.created.after-the-wait: status 0 event 0x80 calls 1 names /m11_probe_made type 0x10 state 1
+svc_dispatcher: access violation
+log.source.null: error 87
+log.source.empty: error 87
+log.open.null: error 87
+log.type.0x40: error 23
+log.type.3: error 23
+log.null-string: error 87
+log.null-string.read: another record is the last
+log.own-handle: error 0
+log.own-handle.source: Application
+log.seek.past-the-end: error 87
+log.seek.0: error 87
+log.read.no-way: error 87
+log.read.both-ways: error 87
+log.strings.null: error 87
+log.data.null: error 1783
+log.backup.over-a-file: error 183
+log.notify: error 0
+log.notify.handle-closed: the event is set: yes
+log.notify.no-event: error 6
+lsa.right.odd-length: 0xc000000d
+lsa.right.null-text: 0xc000000d
+lsa.private.store: 0
+lsa.private.other-case: 0, there: yes
+lsa.private.same-case: 0, there: yes
+lsa.private.delete: 0
+lsa.private.delete-again: 0xc0000034
+lsa.lookup.no-name: 0xc0000073
+lsa.lookup.no-name.0: name 0000270F use 8 domain 0
+lsa.lookup.no-name.1: name S-1-5-21-1-2-3-4 use 8 domain -1
+lsa.policy-descriptor: O:BAG:SYD:(D;;0x800;;;AN)(A;;0xf1fff;;;BA)(A;;0x20801;;;WD)(A;;0x801;;;AN)(A;;0x1000;;;LS)(A;;0x1000;;;NS)(A;;0x1000;;;S-1-5-17)(A;;0x801;;;AC)(A;;0x801;;;S-1-15-2-2)
+lsa.account.create: 0
+lsa.account.create-again: 0xc0000035
+lsa.account-descriptor: O:BAG:SYD:(A;;CCDCLCSWSDRCWDWO;;;BA)(A;;RC;;;WD)
+lsa.account.add-privilege: 0
+lsa.account.remove-all: 0
+lsa.account.there-without-privileges: 0
+lsa.account.system-access.0x8000: 0xc000000d
+lsa.account.system-access.1: 0
+lsa.delete: 0
