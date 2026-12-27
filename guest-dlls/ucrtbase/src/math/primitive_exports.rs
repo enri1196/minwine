@@ -106,10 +106,10 @@ pub extern "C" fn _except1(flags: u32, op: i32, arg: f64, result: f64, cw: u32, 
 
 fn except1_report(flags: u32, op: i32, arg: f64, result: f64, state: State) -> f64 {
     let Some((kind, error)) = crt::math::except_support::error_report(flags) else { return result };
-    let handler = if state == State::App && op == 20 { crate::startup::user_matherr() } else { 0 };
-    if handler != 0 {
+    let handler = if state == State::App && op == 20 { crate::startup::user_matherr().get() } else { None };
+    if let Some(handler) = handler {
         let mut exception = guest_common::math::Exception { kind, name: nt_types::narrow(c"exp".as_ptr() as u64), arg1: arg, arg2: 0.0, retval: result };
-        if ptr::cdecl::call1(handler, &mut exception as *mut _ as u64) as i32 != 0 {
+        if handler.call((GuestPtr::of(&mut exception),)) != 0 {
             return exception.retval;
         }
     }

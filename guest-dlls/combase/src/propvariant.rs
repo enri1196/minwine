@@ -32,11 +32,17 @@ fn pointer<T>(v: &PropVariant) -> GuestPtr<T> {
     GuestPtr::new(wide(v.value))
 }
 
-/// The bytes or elements of a counted value (`cbSize` and `pBlobData`, `cElems`
-/// and `pElems`): the value's low `DWORD` of them; none for NULL.
+/// How many bytes or elements a counted value has (`cbSize`, `cElems`): the
+/// value's low `DWORD`.
+fn count(v: &PropVariant) -> u32 {
+    wide(v.value) as u32 // raw-address: a count in the value field, not an address
+}
+
+/// The bytes or elements of a counted value (`pBlobData`, `pElems`); none for
+/// NULL.
 fn counted<T>(v: &PropVariant) -> GuestSlice<T> {
     let data = GuestPtr::new(wide(v.data));
-    GuestSlice::new(data, if data.is_null() { 0 } else { v.value as u32 as usize })
+    GuestSlice::new(data, if data.is_null() { 0 } else { count(v) as usize })
 }
 
 /// A `SAFEARRAY`, which only oleaut32 looks into.
@@ -235,7 +241,7 @@ fn deep_copy(v: &PropVariant, plan: Plan, depth: u32) -> Result<Copied, u32> {
         Plan::Bstr => with_value(bstr_copy(pointer(v))?.arg()),
         Plan::CoTask if v.vt == pv::VT_CLSID => with_value(block_copy(GuestSlice::new(pointer(v), 16))?),
         Plan::CoTask => with_value(string_copy(pointer(v), v.vt)?),
-        Plan::Blob => with_data(block_copy(GuestSlice::new(GuestPtr::new(wide(v.data)), v.value as u32 as usize))?),
+        Plan::Blob => with_data(block_copy(GuestSlice::new(GuestPtr::new(wide(v.data)), count(v) as usize))?),
         Plan::Interface => {
             pointer::<IUnknown>(v).add_ref();
             with(*v)
@@ -260,7 +266,7 @@ fn deep_copy(v: &PropVariant, plan: Plan, depth: u32) -> Result<Copied, u32> {
         }
         Plan::Vector { .. } if v.data == 0 => with(*v),
         Plan::Vector { size, each } => {
-            let len = u64::from(v.value as u32).checked_mul(size).ok_or(hr::E_OUTOFMEMORY)?;
+            let len = u64::from(count(v)).checked_mul(size).ok_or(hr::E_OUTOFMEMORY)?;
             // An element that is not copied yet owns nothing.
             let block = CoTaskBlock::new_zeroed(len.max(1)).ok_or(hr::E_OUTOFMEMORY)?;
             let new = with_data(raw(block));
@@ -283,7 +289,7 @@ fn copy_elements(from: &PropVariant, to: &PropVariant, size: u64, each: Element,
     let vt = from.vt & !pv::VT_VECTOR;
     match each {
         Element::Nothing => {
-            ptr::copy(wide(to.data), wide(from.data), u64::from(from.value as u32) * size);
+            ptr::copy(wide(to.data), wide(from.data), u64::from(count(from)) * size);
             Ok(())
         }
         Element::Bstr => all(from, to, bstr_copy),

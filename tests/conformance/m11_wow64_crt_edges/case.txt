@@ -1,0 +1,11 @@
+# D1461: what the C runtimes do at the edges of their contract in a 32-bit process: when errno is
+# set, the values of signal(), the DLL of a thread's function, the environment at
+# load, strings without an end (tests/guest-progs/m11_crt_edges.c). Windows shows
+# it in runs C2 and C4 (docs/m11-evidence/typed/).
+# Checked by the program itself; no goldens: it must exit 0.
+exe = m11_wow64_crt_edges.exe
+files = m11_wow64_crt_edges_dll.dll
+since = M11
+timeout-seconds = 60
+profiles = no-display
+oracle = no

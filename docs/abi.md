@@ -1192,8 +1192,9 @@ which of our DLLs it may import from (D103, D164), against a table in
 
 - Exports exactly `__CxxFrameHandler4`. The debugger hooks
   `__NLG_Dispatch2` and `__NLG_Return2` of Microsoft's DLL are absent.
-- Imports ntdll's `RtlUnwindEx` and `RtlPcToFileHeader`, and
-  vcruntime140's `__current_exception` and `__std_terminate`. It shares
+- Imports ntdll's `RtlUnwindEx` and `RtlPcToFileHeader`,
+  vcruntime140's `__current_exception` and `__std_terminate`, and
+  ucrtbase's `abort` (D1462). It shares
   vcruntime140's glue source and its own copy of the assembly; the
   thread block is vcruntime140's.
 - Like vcruntime140, it comes from the DLL set, not from the prefix.

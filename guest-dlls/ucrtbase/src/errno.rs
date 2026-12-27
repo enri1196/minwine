@@ -13,6 +13,13 @@ use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 
 use crate::imports::{FlsAlloc, FlsGetValue, FlsSetValue, GetLastError, HeapBlock, SetLastError};
+use crt_text::environ::{EnvUnit, Environment};
+use crt_text::math::MathErr;
+use crt_text::signal::ThreadHandlers;
+use guest_common::handle::{HModule, Handle};
+use guest_common::ptr::FnPtr;
+use guest_common::sync::CriticalSectionStorage;
+use nt_types::abi::ExceptionPointers;
 
 pub const ENOENT: i32 = 2;
 pub const EBADF: i32 = 9;
@@ -27,8 +34,8 @@ pub const EILSEQ: i32 = 42;
 
 nt_types::abi_struct! {
     // Today's offsets (the `field` constants this struct replaces).
-    #[layout(size = 5632, x86 = 5488, no_padding)]
-    /// The per-thread block, minwine's own layout: a zeroed 5632-byte (5488 on x86) process-heap block a heap walk or `HeapSize`
+    #[layout(size = 5696, x86 = 5520, no_padding)]
+    /// The per-thread block, minwine's own layout: a zeroed 5696-byte (5520 on x86) process-heap block a heap walk or `HeapSize`
     /// shows (D688 rule 3). The program holds interior pointers into it
     /// (`_errno`, `__doserrno`, `__fpecode`, `localeconv`, `gmtime`,
     /// `asctime`, `_wasctime`) and writes through them, so it is reached only
@@ -132,6 +139,13 @@ nt_types::abi_struct! {
         /// characters and padding.
         pub tmpnam: [u8; 264] = 4848 | 4704,
         pub wtmpnam: [u16; 260] = 5112 | 4968,
+        /// Each state's handlers of the thread's own signals, and the DLL that a
+        /// thread of `_beginthreadex` keeps loaded (D1461).
+        pub signals: ThreadHandlers = 5632 | 5488,
+        pub os_signals: ThreadHandlers = 5656 | 5500,
+        pub thread_module: HModule = 5680 | 5512,
+        /// Keeps the block a multiple of 8 bytes on x86 too; zero.
+        pub _pad3: Ptr = 5688 | 5516,
     }
 }
 
@@ -234,21 +248,21 @@ impl State {
     }
 
     /// This thread's `strtok` position of the state.
-    pub fn strtok(self) -> GuestPtr<u64> {
+    pub fn strtok(self) -> GuestPtr<GuestPtr<u8>> {
         let p = ptd();
-        if self == Self::App { field!(p, Ptd.strtok) } else { field!(p, Ptd.os_strtok) }
+        if self == Self::App { field!(p, Ptd.strtok).cast() } else { field!(p, Ptd.os_strtok).cast() }
     }
 
     /// This thread's `wcstok` position of the state.
-    pub fn wcstok(self) -> GuestPtr<u64> {
+    pub fn wcstok(self) -> GuestPtr<GuestPtr<u16>> {
         let p = ptd();
-        if self == Self::App { field!(p, Ptd.wcstok) } else { field!(p, Ptd.os_wcstok) }
+        if self == Self::App { field!(p, Ptd.wcstok).cast() } else { field!(p, Ptd.os_wcstok).cast() }
     }
 
     /// This thread's `_mbstok` position of the state (D896).
-    pub fn mbstok(self) -> GuestPtr<u64> {
+    pub fn mbstok(self) -> GuestPtr<GuestPtr<u8>> {
         let p = ptd();
-        if self == Self::App { field!(p, Ptd.mbstok) } else { field!(p, Ptd.os_mbstok) }
+        if self == Self::App { field!(p, Ptd.mbstok).cast() } else { field!(p, Ptd.os_mbstok).cast() }
     }
 
     /// This thread's `rand` state of the state.
@@ -264,40 +278,40 @@ impl State {
     }
 
     /// This thread's `gmtime` result of the state.
-    pub fn tm(self) -> u64 {
+    pub fn tm(self) -> GuestPtr<Tm> {
         let p = ptd();
-        if self == Self::App { field!(p, Ptd.tm).addr() } else { field!(p, Ptd.os_tm).addr() }
+        if self == Self::App { field!(p, Ptd.tm) } else { field!(p, Ptd.os_tm) }
     }
 
     /// This thread's `asctime` text buffer of the state.
-    pub fn asctime(self) -> u64 {
+    pub fn asctime(self) -> GuestPtr<[u8; 32]> {
         let p = ptd();
-        if self == Self::App { field!(p, Ptd.asctime).addr() } else { field!(p, Ptd.os_asctime).addr() }
+        if self == Self::App { field!(p, Ptd.asctime) } else { field!(p, Ptd.os_asctime) }
     }
 
     /// This thread's `_wasctime` text buffer of the state.
-    pub fn wasctime(self) -> u64 {
+    pub fn wasctime(self) -> GuestPtr<[u16; 28]> {
         let p = ptd();
-        if self == Self::App { field!(p, Ptd.wasctime).addr() } else { field!(p, Ptd.os_wasctime).addr() }
+        if self == Self::App { field!(p, Ptd.wasctime) } else { field!(p, Ptd.os_wasctime) }
     }
 
     /// This thread's `_strerror` buffer of the state (136 bytes, D894).
-    pub fn strerror_buf(self) -> u64 {
+    pub fn strerror_buf(self) -> GuestPtr<[u8; 136]> {
         let p = ptd();
-        if self == Self::App { field!(p, Ptd.strerror_buf).addr() } else { field!(p, Ptd.os_strerror_buf).addr() }
+        if self == Self::App { field!(p, Ptd.strerror_buf) } else { field!(p, Ptd.os_strerror_buf) }
     }
 
     /// This thread's `_wcserror` buffer of the state (136 units, D894).
-    pub fn wcserror_buf(self) -> u64 {
+    pub fn wcserror_buf(self) -> GuestPtr<[u16; 136]> {
         let p = ptd();
-        if self == Self::App { field!(p, Ptd.wcserror_buf).addr() } else { field!(p, Ptd.os_wcserror_buf).addr() }
+        if self == Self::App { field!(p, Ptd.wcserror_buf) } else { field!(p, Ptd.os_wcserror_buf) }
     }
 
     /// This thread's `_wsetlocale` result buffer of the state (512 units,
     /// D894).
-    pub fn wlocale(self) -> u64 {
+    pub fn wlocale(self) -> GuestPtr<[u16; 512]> {
         let p = ptd();
-        if self == Self::App { field!(p, Ptd.wlocale).addr() } else { field!(p, Ptd.os_wlocale).addr() }
+        if self == Self::App { field!(p, Ptd.wlocale) } else { field!(p, Ptd.os_wlocale) }
     }
 }
 
@@ -430,23 +444,23 @@ impl crt_text::Crt for State {
         State::index(self)
     }
 
-    fn strtok_slot(self) -> u64 {
-        self.strtok().addr()
+    fn strtok_slot(self) -> GuestPtr<GuestPtr<u8>> {
+        self.strtok()
     }
 
-    fn wcstok_slot(self) -> u64 {
-        self.wcstok().addr()
+    fn wcstok_slot(self) -> GuestPtr<GuestPtr<u16>> {
+        self.wcstok()
     }
 
-    fn mbstok_slot(self) -> u64 {
-        self.mbstok().addr()
+    fn mbstok_slot(self) -> GuestPtr<GuestPtr<u8>> {
+        self.mbstok()
     }
 
-    fn strerror_buf(self) -> u64 {
+    fn strerror_buf(self) -> GuestPtr<[u8; 136]> {
         State::strerror_buf(self)
     }
 
-    fn wcserror_buf(self) -> u64 {
+    fn wcserror_buf(self) -> GuestPtr<[u16; 136]> {
         State::wcserror_buf(self)
     }
 
@@ -466,20 +480,16 @@ impl crt_text::Crt for State {
         crate::mbcs::casemap(self)
     }
 
-    fn alloc(self, size: u64, zero: bool) -> u64 {
-        crate::heap::alloc_in(self, size, zero)
+    fn alloc(self, size: usize, zero: bool) -> GuestPtr<u8> {
+        GuestPtr::new(crate::heap::alloc_in(self, size as u64, zero))
     }
 
-    fn free(self, block: u64) {
-        crate::heap::release(block);
+    fn free(self, block: GuestPtr<u8>) {
+        crate::heap::release(block.addr());
     }
 
-    fn zone(self) -> crt::calendar::Zone {
-        crate::time::zone_in(self)
-    }
-
-    fn zone_name(self, daylight: usize) -> u64 {
-        crate::time::name_addr(self, daylight)
+    fn zone(self) -> (crt::calendar::Zone, [crt_text::clock::ZoneName; 2]) {
+        crt_text::clock::named_zone_in(self)
     }
 
     fn local_time(self) -> [u16; 6] {
@@ -489,48 +499,48 @@ impl crt_text::Crt for State {
         [f.month, f.day, f.year, f.hour, f.minute, f.second]
     }
 
-    fn ansi_to_wide(self, src: u64, n: i32, dst: u64, room: i32) -> i32 {
-        crate::imports::MultiByteToWideChar(0, 0, src, n, dst, room)
+    fn ansi_to_wide(self, src: GuestPtr<u8>, n: i32, dst: GuestPtr<u16>, room: i32) -> i32 {
+        crate::imports::MultiByteToWideChar(0, 0, src.addr(), n, dst.addr(), room)
     }
 }
 
 /// The state as the shared runtime functions see it (D1329).
 impl crt_text::runtime::Runtime for State {
     /// The OS state has none of its own to call (D154).
-    fn user_matherr(self) -> u64 {
-        if self == State::App { crate::startup::user_matherr() } else { 0 }
+    fn user_matherr(self) -> FnPtr<MathErr> {
+        if self == State::App { crate::startup::user_matherr() } else { FnPtr::null() }
     }
 
     fn zone_slots(self) -> crt_text::clock::ZoneSlots {
         crate::time::slots(self)
     }
 
-    fn getenv(self, name: u64) -> u64 {
-        crate::startup::getenv_in(self, name)
-    }
-
-    fn tm_buf(self) -> u64 {
+    fn tm_buf(self) -> GuestPtr<Tm> {
         self.tm()
     }
 
-    fn asctime_buf(self) -> u64 {
-        self.asctime()
+    fn asctime_buf(self) -> GuestPtr<u8> {
+        self.asctime().cast()
     }
 
-    fn wasctime_buf(self) -> u64 {
-        self.wasctime()
+    fn wasctime_buf(self) -> GuestPtr<u16> {
+        self.wasctime().cast()
     }
 
-    fn realloc(self, block: u64, size: u64) -> u64 {
-        crate::heap::realloc_in(self, block, size)
+    fn realloc(self, block: GuestPtr<u8>, size: usize) -> GuestPtr<u8> {
+        GuestPtr::new(crate::heap::realloc_in(self, block.addr(), size as u64))
     }
 
-    fn env_slot(self, wide: bool) -> &'static guest_common::sync::AtomicPointer {
-        crate::startup::env_slot(self, wide)
+    fn environment(self) -> Environment {
+        crate::startup::environment(self)
     }
 
-    fn make_environment(self, wide: bool) -> i32 {
-        crate::startup::initialize_environment_in(self, wide)
+    fn environment_lock(self) -> &'static CriticalSectionStorage {
+        &crate::startup::ENVIRONMENT_LOCK
+    }
+
+    fn make_environment<U: EnvUnit>(self) -> bool {
+        crate::startup::make_environment::<U>(self)
     }
 
     fn file_codepage(self) -> u32 {
@@ -557,20 +567,29 @@ impl crt_text::runtime::Runtime for State {
         crate::exit::abort_in(self)
     }
 
-    fn thread_handle() -> GuestPtr<u64> {
-        field!(ptd(), Ptd.thread_handle)
+    fn thread_handle() -> GuestPtr<Handle> {
+        field!(ptd(), Ptd.thread_handle).cast()
     }
 
-    fn cvt_buf(self) -> u64 {
+    fn thread_module() -> GuestPtr<HModule> {
+        field!(ptd(), Ptd.thread_module)
+    }
+
+    fn thread_signals(self) -> GuestPtr<ThreadHandlers> {
         let p = ptd();
-        if self == Self::App { field!(p, Ptd.cvt_buf).addr() } else { field!(p, Ptd.os_cvt_buf).addr() }
+        if self == Self::App { field!(p, Ptd.signals) } else { field!(p, Ptd.os_signals) }
+    }
+
+    fn cvt_buf(self) -> GuestPtr<[u8; 352]> {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.cvt_buf) } else { field!(p, Ptd.os_cvt_buf) }
     }
 
     fn fpecode(self) -> GuestPtr<i32> {
         GuestPtr::new(crate::fp_control::__fpecode())
     }
 
-    fn exception_pointers(self) -> GuestPtr<u64> {
+    fn exception_pointers(self) -> GuestPtr<GuestPtr<ExceptionPointers>> {
         GuestPtr::new(crate::cxxstate::__pxcptinfoptrs())
     }
 }

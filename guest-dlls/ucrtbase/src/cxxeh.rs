@@ -32,6 +32,9 @@ impl Runtime for Ucrt {
     fn terminate() -> ! {
         crate::exit::terminate()
     }
+    fn copy_failed() -> ! {
+        crate::exit::abort()
+    }
     fn se_translator() -> FnPtr<vcruntime_eh::SeTranslator> {
         FnPtr::new(crate::cxxstate::se_translator())
     }

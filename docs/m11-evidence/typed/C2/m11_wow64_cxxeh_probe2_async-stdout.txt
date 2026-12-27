@@ -1,0 +1,100 @@
+thrown.object.destructors=1
+thrown.object.uncaught=1
+thrown.object.after=0
+thrown.try.destructors=2
+thrown.try.uncaught=1
+thrown.try.after=0
+thrown.catch.destructors=1
+thrown.catch.uncaught=1
+thrown.catch.after=0
+thrown.catch.current-after=0
+code.e0001461.object.destructors=1
+code.e0001461.object.uncaught=1
+code.e0001461.object.after=0
+code.e0001461.try.destructors=2
+code.e0001461.try.uncaught=1
+code.e0001461.try.after=0
+code.e0001461.catch.destructors=1
+code.e0001461.catch.uncaught=1
+code.e0001461.catch.after=0
+code.e0001461.catch.current-after=0
+code.c0000005.object.destructors=1
+code.c0000005.object.uncaught=1
+code.c0000005.object.after=0
+code.c0000005.try.destructors=2
+code.c0000005.try.uncaught=1
+code.c0000005.try.after=0
+code.c0000005.catch.destructors=1
+code.c0000005.catch.uncaught=1
+code.c0000005.catch.after=0
+code.c0000005.catch.current-after=0
+code.c0000027.object.destructors=1
+code.c0000027.object.uncaught=1
+code.c0000027.object.after=0
+code.c0000027.try.destructors=2
+code.c0000027.try.uncaught=1
+code.c0000027.try.after=0
+code.c0000027.catch.destructors=1
+code.c0000027.catch.uncaught=1
+code.c0000027.catch.after=0
+code.c0000027.catch.current-after=0
+code.e06d7363.object.destructors=1
+code.e06d7363.object.uncaught=1
+code.e06d7363.object.after=0
+code.e06d7363.try.destructors=2
+code.e06d7363.try.uncaught=1
+code.e06d7363.try.after=0
+code.e06d7363.catch.destructors=1
+code.e06d7363.catch.uncaught=1
+code.e06d7363.catch.after=0
+code.e06d7363.catch.current-after=0
+any.caught=1
+any.current=1
+any.uncaught=0
+any.destructors=2
+any.uncaught-in-destructor=0
+any.after=0
+object.ends.current=0
+object.ends.uncaught=0
+object.left.current=0
+object.left.uncaught=0
+object.left.current-in-handler=1
+object.nested.current=1
+object.nested.uncaught=0
+object.dropped.current=0
+object.dropped.uncaught=0
+-- child.longjump
+code.80000026.object.destructors=1
+code.80000026.object.uncaught=1
+code.80000026.object.after=0
+code.80000026.try.destructors=2
+code.80000026.try.uncaught=1
+code.80000026.try.after=0
+code.80000026.catch.destructors=1
+code.80000026.catch.uncaught=1
+code.80000026.catch.after=0
+code.80000026.catch.current-after=0
+exit 0x0000004D
+-- child.structured-from-copy
+abort() called
+exit 0x0000004F
+-- child.structured-from-copy-default
+abort() called
+exit 0x0000004F
+-- child.thrown-from-copy
+abort() called
+exit 0x0000004F
+-- child.thrown-in-unwind
+a filter further out was asked
+terminate() called
+terminate.current-is-cxx=1
+terminate.current-object=6
+terminate.current=1
+terminate.uncaught=1
+exit 0x0000004E
+-- child.thrown-from-object
+the second exception was caught
+caught.current=1
+caught.uncaught=0
+exit 0x0000004D
+done

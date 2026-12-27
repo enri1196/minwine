@@ -31,17 +31,17 @@ extern crate alloc;
 /// state first (D154, D887): the plain name passes `State::App`, the twin
 /// `State::Os`. The core is the only body, so the two cannot drift apart.
 macro_rules! twin {
-    ($(#[$m:meta])* $name:ident, $o_name:ident => $core:ident($($a:ident: $t:tt),* $(,)?) $(-> $r:ty)?) => {
+    ($(#[$m:meta])* $name:ident, $o_name:ident => $core:ident($($a:ident: $t:tt $(<$g:ty>)?),* $(,)?) $(-> $r:ty)?) => {
         $(#[$m])*
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name($($a: $t),*) $(-> $r)? {
-            $core($crate::errno::State::App $(, crt_text::arg!($t, $a))*)
+        pub extern "C" fn $name($($a: $t $(<$g>)?),*) $(-> $r)? {
+            $core($crate::errno::State::App $(, crt_text::arg!($t $(<$g>)?, $a))*)
         }
 
         #[doc = concat!("`", stringify!($name), "`'s OS-mode twin: the OS CRT state (D154, D887).")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $o_name($($a: $t),*) $(-> $r)? {
-            $core($crate::errno::State::Os $(, crt_text::arg!($t, $a))*)
+        pub extern "C" fn $o_name($($a: $t $(<$g>)?),*) $(-> $r)? {
+            $core($crate::errno::State::Os $(, crt_text::arg!($t $(<$g>)?, $a))*)
         }
     };
 }
@@ -51,17 +51,17 @@ macro_rules! twin {
 /// argument) not read. The plain name passes `State::App`, the twin
 /// `State::Os`, for the `errno` and handler a failure reports through.
 macro_rules! twin_l {
-    ($(#[$m:meta])* $name:ident, $o_name:ident => $core:ident($($a:ident: $t:tt),* $(,)?) $(-> $r:ty)?) => {
+    ($(#[$m:meta])* $name:ident, $o_name:ident => $core:ident($($a:ident: $t:tt $(<$g:ty>)?),* $(,)?) $(-> $r:ty)?) => {
         $(#[$m])*
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name($($a: $t,)* _locale: nt_types::Ptr) $(-> $r)? {
-            $core($crate::errno::State::App $(, crt_text::arg!($t, $a))*)
+        pub extern "C" fn $name($($a: $t $(<$g>)?,)* _locale: crt_text::locale::LocalePtr) $(-> $r)? {
+            $core($crate::errno::State::App $(, crt_text::arg!($t $(<$g>)?, $a))*)
         }
 
         #[doc = concat!("`", stringify!($name), "`'s OS-mode twin: the OS CRT state (D154, D895).")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $o_name($($a: $t,)* _locale: nt_types::Ptr) $(-> $r)? {
-            $core($crate::errno::State::Os $(, crt_text::arg!($t, $a))*)
+        pub extern "C" fn $o_name($($a: $t $(<$g>)?,)* _locale: crt_text::locale::LocalePtr) $(-> $r)? {
+            $core($crate::errno::State::Os $(, crt_text::arg!($t $(<$g>)?, $a))*)
         }
     };
 }
@@ -126,6 +126,7 @@ extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 
         DLL_PROCESS_ATTACH => {
             heap::init();
             startup::init();
+            time::init();
             if !errno::init() {
                 return 0;
             }

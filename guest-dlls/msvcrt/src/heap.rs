@@ -11,7 +11,7 @@ use nt_types::Ptr;
 
 use crt::allocation::HEAP_MAXREQ;
 use crt_text::memory::{
-    aligned_free, aligned_malloc_in, aligned_offset_malloc_in, aligned_offset_realloc_in, aligned_realloc_in,
+    HeapInfo, aligned_free, aligned_malloc_in, aligned_offset_malloc_in, aligned_offset_realloc_in, aligned_realloc_in,
     expand_in, heapchk, heapwalk_in, msize_in,
 };
 use guest_common::ptr::{GuestPtr, cdecl};
@@ -165,14 +165,14 @@ pub extern "C" fn realloc(block: Ptr, size: Ptr) -> u64 {
 }
 
 text! {
-    _msize => msize_in(block: Ptr) -> u64;
-    _expand => expand_in(block: Ptr, size: Ptr) -> u64;
-    _heapwalk => heapwalk_in(entry: Ptr) -> i32;
-    _aligned_malloc => aligned_malloc_in(size: Ptr, align: Ptr) -> u64;
-    _aligned_offset_malloc => aligned_offset_malloc_in(size: Ptr, align: Ptr, offset: Ptr) -> u64;
-    _aligned_realloc => aligned_realloc_in(block: Ptr, size: Ptr, align: Ptr) -> u64;
-    _aligned_offset_realloc => aligned_offset_realloc_in(block: Ptr, size: Ptr, align: Ptr, offset: Ptr) -> u64;
-    _aligned_free => aligned_free(block: Ptr);
+    _msize => msize_in(block: GuestPtr<u8>) -> usize;
+    _expand => expand_in(block: GuestPtr<u8>, size: usize) -> GuestPtr<u8>;
+    _heapwalk => heapwalk_in(entry: GuestPtr<HeapInfo>) -> i32;
+    _aligned_malloc => aligned_malloc_in(size: usize, align: usize) -> GuestPtr<u8>;
+    _aligned_offset_malloc => aligned_offset_malloc_in(size: usize, align: usize, offset: usize) -> GuestPtr<u8>;
+    _aligned_realloc => aligned_realloc_in(block: GuestPtr<u8>, size: usize, align: usize) -> GuestPtr<u8>;
+    _aligned_offset_realloc => aligned_offset_realloc_in(block: GuestPtr<u8>, size: usize, align: usize, offset: usize) -> GuestPtr<u8>;
+    _aligned_free => aligned_free(block: GuestPtr<u8>);
 }
 
 /// `int _heapset(unsigned int fill)`: the heap's check, as `_heapchk`. The

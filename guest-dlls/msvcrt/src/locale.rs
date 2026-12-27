@@ -85,11 +85,9 @@ pub extern "C" fn ___mb_cur_max_func() -> i32 {
 /// `wchar_t *_wsetlocale(int category, const wchar_t *locale)`: `setlocale`
 /// with the name and the result in UTF-16.
 #[unsafe(no_mangle)]
-pub extern "C" fn _wsetlocale(category: i32, name: Ptr) -> u64 {
-    let buf = field!(errno::ptd(), Ptd.wlocale).addr();
-    crt_text::locale::wsetlocale(category, nt_types::wide(name), buf, |name| {
-        setlocale(category, nt_types::narrow(name))
-    })
+pub extern "C" fn _wsetlocale(category: i32, name: ptr::GuestPtr<u16>) -> ptr::GuestPtr<u16> {
+    let buf = field!(errno::ptd(), Ptd.wlocale);
+    crt_text::locale::wsetlocale(category, name, buf, |name| ptr::GuestPtr::new(setlocale(category, name.arg())))
 }
 
 /// `int __crtLCMapStringW(LCID Locale, DWORD dwMapFlags, LPCWSTR lpSrcStr, int

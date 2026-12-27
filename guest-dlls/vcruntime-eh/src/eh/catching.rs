@@ -25,7 +25,7 @@ use nt_types::abi::{Context, ExceptionRecord, Teb};
 use super::{Dispatch, Guarded, Guest, thrown};
 use crate::record::Raised;
 use crate::state::{Current, ThreadState};
-use crate::{Code, Disposition, FAST_FAIL_FATAL_APP_EXIT, Program, Runtime, StackFrame, bad, fast_fail};
+use crate::{Code, Disposition, FAST_FAIL_FATAL_APP_EXIT, Guards, Program, Runtime, StackFrame, bad, fast_fail};
 
 /// `ConsolidationParams::tag`: minwine's consolidation record, with its
 /// [`Format`] in the low byte.
@@ -161,7 +161,7 @@ impl Consolidation {
                 from: GuestPtr::new(src),
                 virtual_base,
             }
-            .run(None),
+            .run(Guards::CatchObject),
         }
     }
 }
@@ -300,7 +300,7 @@ impl Catching {
         let mem = Guest::<R>::new(exception, GuestPtr::null());
         let thrown = thrown(&mem, throw);
         if thrown.destructor != 0 {
-            Guarded::Destructor { code: GuestPtr::new(thrown.destructor), object: throw.object }.run(None);
+            Guarded::Destructor { code: GuestPtr::new(thrown.destructor), object: throw.object }.run(Guards::Exception);
         }
     }
 }
@@ -314,16 +314,17 @@ pub extern "system" fn catch_enter<R: Runtime>(
 ) -> GuestPtr<Code> {
     let c = Consolidation::own(record);
     let catching = Catching(slot);
-    // A copy constructor may be left by a structured exception, and the frame's
-    // handler must not take what is on the stack for a running catch (D1460).
+    // An unwind out of a copy constructor must not take what is on the stack for
+    // a running catch (D1460).
     catching.set_status(0);
     c.build_object::<R>();
     catching.push(&c, ThreadState::of::<R>());
     c.funclet
 }
 
-/// After the catch block returned `ret`: pop the record, restore the
-/// previous exception, destroy this one, and check the continuation.
+/// After the catch block returned `ret`: pop the record, destroy the exception,
+/// which is still the current one (native run C2, D1462), restore the previous
+/// one, and check the continuation.
 #[doc(hidden)]
 pub extern "system" fn catch_leave<R: Runtime>(
     ret: GuestPtr<Code>,
@@ -333,9 +334,9 @@ pub extern "system" fn catch_leave<R: Runtime>(
     let state = ThreadState::of::<R>();
     let catching = Catching(slot);
     chain::pop(&mut Records, state.chain(), slot.addr()).unwrap_or_else(bad);
-    state.set_current(catching.previous());
     catching.set_status(0);
     catching.release_object::<R>();
+    state.set_current(catching.previous());
     let mem = Guest::<R>::new(Raised::at(GuestPtr::null()), GuestPtr::null());
     let c = Consolidation::own(record);
     let image = Image::from_headers(&mem, c.image.wide()).unwrap_or_else(bad);
@@ -345,8 +346,8 @@ pub extern "system" fn catch_leave<R: Runtime>(
 }
 
 /// The handler of the callback's frame: an exception leaves the catch
-/// block (D168). Mark the record unwound, restore the previous exception,
-/// and destroy this one unless the same object is rethrown.
+/// block (D168). Mark the record unwound, destroy the exception, unless the same
+/// object is rethrown, and restore the previous one.
 #[doc(hidden)]
 pub extern "system" fn catch_unwind_handler<R: Runtime>(
     record: GuestPtr<ExceptionRecord>,
@@ -360,10 +361,10 @@ pub extern "system" fn catch_unwind_handler<R: Runtime>(
         return Disposition::ContinueSearch;
     }
     catching.set_status(chain::UNWOUND);
-    ThreadState::of::<R>().set_current(catching.previous());
     let leaving = Consolidation::of(raised).and_then(|c| c.exception.object());
     if leaving.is_none() || leaving != catching.object() {
         catching.release_object::<R>();
     }
+    ThreadState::of::<R>().set_current(catching.previous());
     Disposition::ContinueSearch
 }

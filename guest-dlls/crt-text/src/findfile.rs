@@ -6,17 +6,48 @@ use crt::abi::{
 };
 use crt::fileinfo::{self, time32};
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice};
+use guest_common::handle::Handle;
+use guest_common::ptr::{GuestPtr, GuestSlice};
 use nt_types::abi::{FileTime, Win32FindDataW};
 
 use crate::errno::{self, EINVAL, ENOENT, ENOMEM};
-use crate::imports::*;
+use crate::imports::{FindClose, FindFirstFileW, FindNextFileW, GetLastError};
 use crate::locale::file_codepage_in;
-use crate::names::with_wide_in;
+use crate::names::NameUnit;
 use crate::{Crt, invalid};
 
-const INVALID_HANDLE: u64 = u64::MAX;
+const INVALID_HANDLE: Handle = Handle::from_wide(u64::MAX);
 const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
+
+/// A search that is ended when this goes.
+pub struct Search(Handle);
+
+impl Search {
+    /// The search for the wide `pattern` and its first file.
+    pub fn first(pattern: GuestPtr<u16>, data: &mut Win32FindDataW) -> Option<Search> {
+        let h = FindFirstFileW(pattern, GuestPtr::of(data));
+        // Not `then_some`: a search that is none would be ended, and take the error.
+        (h != INVALID_HANDLE).then(|| Search(h))
+    }
+
+    /// The next file, if there is one.
+    pub fn next(&self, data: &mut Win32FindDataW) -> bool {
+        FindNextFileW(self.0, GuestPtr::of(data)) != 0
+    }
+
+    /// The handle for the program, which ends the search itself.
+    fn into_raw(self) -> Handle {
+        let h = self.0;
+        core::mem::forget(self);
+        h
+    }
+}
+
+impl Drop for Search {
+    fn drop(&mut self) {
+        FindClose(self.0);
+    }
+}
 
 /// A `FILETIME` as `time_t`; -1 when the file system has none.
 fn time_of(t: FileTime) -> i64 {
@@ -24,78 +55,71 @@ fn time_of(t: FileTime) -> i64 {
     if ft == 0 { -1 } else { fileinfo::unix_time(ft) }
 }
 
+/// What a search found, as the widest `_finddata*_t` holds it.
+pub struct Found {
+    attrib: u32,
+    /// Created, last read, last written.
+    times: [i64; 3],
+    size: u64,
+}
+
+impl Found {
+    fn of(data: &Win32FindDataW) -> Found {
+        let a = data.file_attributes;
+        Found {
+            attrib: if a == FILE_ATTRIBUTE_NORMAL { 0 } else { a },
+            times: [data.creation_time, data.last_access_time, data.last_write_time].map(time_of),
+            size: u64::from(data.file_size_high) << 32 | u64::from(data.file_size_low),
+        }
+    }
+}
+
 /// The `_finddata*_t` a search fills (D893): the widths of its times and
 /// size, and a narrow or wide name.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Layout {
-    /// `_finddata64i32_t`, the one `_findfirst64i32` fills.
-    F64i32,
-    F32,
-    F32i64,
-    F64,
-    W32,
-    W32i64,
-    W64,
-    W64i32,
+pub trait FindData: Sized {
+    type Name: NameUnit;
+    /// Store all but the name, and give the name's field: neither a hole nor the
+    /// name past its NUL is written.
+    fn put(out: GuestPtr<Self>, found: &Found) -> GuestSlice<Self::Name>;
 }
 
-impl Layout {
-    fn wide(self) -> bool {
-        matches!(self, Layout::W32 | Layout::W32i64 | Layout::W64 | Layout::W64i32)
-    }
-}
+/// `$ty`'s [`FindData`], its times and size through `$time` and `$size`: a
+/// 32-bit time past 2038 is -1 (D892's rule), a 32-bit size the low half.
+macro_rules! find_data {
+    ($($ty:ident, $name:ty, $time:expr, $size:ty;)*) => { $(
+        impl FindData for $ty {
+            type Name = $name;
 
-/// Store the attributes, the three times, the size and return the name
-/// field of the `$ty` at `$out`, field by field: neither a hole nor the name
-/// past its NUL is written.
-macro_rules! put_find {
-    ($ty:ident, $out:expr, $attrib:expr, [$c:expr, $a:expr, $w:expr], $size:expr) => {{
-        let o = GuestPtr::<$ty>::new($out);
-        field!(o, $ty.attrib).write($attrib);
-        field!(o, $ty.time_create).write($c);
-        field!(o, $ty.time_access).write($a);
-        field!(o, $ty.time_write).write($w);
-        field!(o, $ty.size).write($size);
-        field!(o, $ty.name)
-    }};
-}
-
-/// Fill the `layout` at `out` from a `WIN32_FIND_DATAW`: a 32-bit time
-/// past 2038 is -1 (D892's rule), a 32-bit size the low half; a narrow
-/// name in the file-name code page of `st`'s locale (ANSI, or UTF-8 in a
-/// UTF-8 locale), a wide one as found.
-fn fill(st: impl Crt, out: u64, data: &mut Win32FindDataW, layout: Layout) -> bool {
-    let a = data.file_attributes;
-    let attrib = if a == FILE_ATTRIBUTE_NORMAL { 0 } else { a };
-    let [c, x, w] = [data.creation_time, data.last_access_time, data.last_write_time].map(time_of);
-    let t32 = [time32(c), time32(x), time32(w)];
-    let low = data.file_size_low;
-    let full = (u64::from(data.file_size_high) << 32 | u64::from(low)) as i64;
-    let name = field!(GuestPtr::of(data), Win32FindDataW.file_name).addr();
-    let narrow = |to: GuestSlice<u8>| {
-        let cp = file_codepage_in(st);
-        WideCharToMultiByte(cp, 0, name, -1, to.ptr().addr(), to.len() as i32, 0, 0) > 0
-    };
-    let wide = |to: GuestSlice<u16>| {
-        let n = ptr::wcslen(name).min(to.len() - 1);
-        ptr::copy(to.ptr().addr(), name, 2 * n as u64);
-        to.ptr().add(n).write(0);
-        true
-    };
-    match layout {
-        Layout::F64i32 => narrow(GuestSlice::from(put_find!(Finddata64i32, out, attrib, [c, x, w], low))),
-        Layout::F32 => narrow(GuestSlice::from(put_find!(Finddata32, out, attrib, [t32[0], t32[1], t32[2]], low))),
-        Layout::F32i64 => {
-            narrow(GuestSlice::from(put_find!(Finddata32i64, out, attrib, [t32[0], t32[1], t32[2]], full)))
+            fn put(out: GuestPtr<$ty>, found: &Found) -> GuestSlice<$name> {
+                let [create, access, write] = found.times.map($time);
+                field!(out, $ty.attrib).write(found.attrib);
+                field!(out, $ty.time_create).write(create);
+                field!(out, $ty.time_access).write(access);
+                field!(out, $ty.time_write).write(write);
+                field!(out, $ty.size).write(found.size as $size);
+                GuestSlice::from(field!(out, $ty.name))
+            }
         }
-        Layout::F64 => narrow(GuestSlice::from(put_find!(Finddata64, out, attrib, [c, x, w], full))),
-        Layout::W32 => wide(GuestSlice::from(put_find!(Wfinddata32, out, attrib, [t32[0], t32[1], t32[2]], low))),
-        Layout::W32i64 => {
-            wide(GuestSlice::from(put_find!(Wfinddata32i64, out, attrib, [t32[0], t32[1], t32[2]], full)))
-        }
-        Layout::W64 => wide(GuestSlice::from(put_find!(Wfinddata64, out, attrib, [c, x, w], full))),
-        Layout::W64i32 => wide(GuestSlice::from(put_find!(Wfinddata64i32, out, attrib, [c, x, w], low))),
-    }
+    )* };
+}
+
+find_data! {
+    Finddata64i32, u8, |t| t, u32;
+    Finddata32, u8, time32, u32;
+    Finddata32i64, u8, time32, i64;
+    Finddata64, u8, |t| t, i64;
+    Wfinddata32, u16, time32, u32;
+    Wfinddata32i64, u16, time32, i64;
+    Wfinddata64, u16, |t| t, i64;
+    Wfinddata64i32, u16, |t| t, u32;
+}
+
+/// Fill `out` from a `WIN32_FIND_DATAW`: a narrow name in the file-name code page
+/// of `st`'s locale (ANSI, or UTF-8 in a UTF-8 locale), a wide one as found.
+fn fill<D: FindData>(st: impl Crt, out: GuestPtr<D>, data: &mut Win32FindDataW) -> bool {
+    let to = D::put(out, &Found::of(data));
+    let name = field!(GuestPtr::of(data), Win32FindDataW.file_name).cast();
+    D::Name::store(file_codepage_in(st), to.ptr(), to.len(), name)
 }
 
 /// Learn's `errno` for a failed search, in `st`: no match is `ENOENT`.
@@ -112,51 +136,50 @@ fn search_error(st: impl Crt) {
     );
 }
 
-/// `_findfirst*` filling `layout` (D893): a narrow pattern converts as
-/// every narrow name, a wide one is used as it is.
-pub fn find_first(st: impl Crt, spec: u64, out: u64, layout: Layout) -> i64 {
-    if spec == 0 || out == 0 {
+/// The `intptr_t` that a search's handle is to the program; -1 is none.
+pub type SearchHandle = isize;
+
+/// `_findfirst*` filling `out` (D893): a narrow pattern converts as every
+/// narrow name, a wide one is used as it is.
+pub fn find_first<D: FindData>(st: impl Crt, spec: GuestPtr<D::Name>, out: GuestPtr<D>) -> SearchHandle {
+    if spec.is_null() || out.is_null() {
         return invalid::fail_in(st, -1);
     }
     let mut data = Win32FindDataW::default();
-    let h = if layout.wide() {
-        FindFirstFileW(spec, ptr::addr_of(&mut data))
-    } else {
-        with_wide_in(st, spec, INVALID_HANDLE, |w| FindFirstFileW(w, ptr::addr_of(&mut data)))
-    };
-    if h == INVALID_HANDLE {
+    let Some(search) = D::Name::with_wide(st, spec, |w| Search::first(w, &mut data)).flatten() else {
         search_error(st);
         return -1;
-    }
-    if !fill(st, out, &mut data, layout) {
-        FindClose(h);
+    };
+    if !fill(st, out, &mut data) {
+        drop(search);
         errno::set_in(st, EINVAL);
         return -1;
     }
-    h as i64
+    search.into_raw().wide() as SearchHandle
 }
 
-/// `_findnext*` filling `layout` (D893).
-pub fn find_next(st: impl Crt, handle: u64, out: u64, layout: Layout) -> i32 {
-    if out == 0 || handle == u64::MAX {
+/// `_findnext*` filling `out` (D893).
+pub fn find_next<D: FindData>(st: impl Crt, handle: SearchHandle, out: GuestPtr<D>) -> i32 {
+    if out.is_null() || handle == -1 {
         return invalid::fail_in(st, -1);
     }
     let mut data = Win32FindDataW::default();
-    if FindNextFileW(handle, ptr::addr_of(&mut data)) == 0 {
+    if FindNextFileW(Handle::from_wide(handle as u64), GuestPtr::of(&mut data)) == 0 {
         search_error(st);
         return -1;
     }
-    if !fill(st, out, &mut data, layout) {
+    if !fill(st, out, &mut data) {
         errno::set_in(st, EINVAL);
         return -1;
     }
     0
 }
 
-pub fn findclose_in(st: impl Crt, handle: u64) -> i32 {
-    if FindClose(handle) == 0 {
-        st.os_error(GetLastError());
-        errno::set_in(st, ENOENT);
+/// `_findclose`; a handle that is none is `EINVAL`, without `_doserrno` (native
+/// run C2, D1461).
+pub fn findclose_in(st: impl Crt, handle: SearchHandle) -> i32 {
+    if FindClose(Handle::from_wide(handle as u64)) == 0 {
+        errno::set_in(st, EINVAL);
         return -1;
     }
     0

@@ -1,12 +1,14 @@
 //! `rand`, `srand`, `rand_s`, `qsort` and `bsearch` (D178), over
 //! `crt::sort`. `rand`'s state is per thread, as in UCRT (D104).
 
+use core::ffi::c_void;
+
 use crt::sort;
 use crt_text::search::{
-    bsearch_in, bsearch_s_in, lfind_in, lfind_s_in, lsearch_in, lsearch_s_in, qsort_in, qsort_s_in,
+    Compare, CompareWith, bsearch_in, bsearch_s_in, lfind_in, lfind_s_in, lsearch_in, lsearch_s_in, qsort_in,
+    qsort_s_in,
 };
-use guest_common::ptr;
-use nt_types::Ptr;
+use guest_common::ptr::{self, FnPtr, GuestPtr};
 
 use crate::errno::{self, ENOMEM, State};
 use crate::invalid;
@@ -34,110 +36,48 @@ twin! {
     srand, _o_srand => srand_in(seed: u32)
 }
 
-/// `errno_t rand_s(unsigned *value)`: 32 random bits from the processor's
-/// DRBG, independent of `srand` (Microsoft Learn: "uses the operating
-/// system to generate cryptographically secure random numbers"). A NULL
-/// pointer is an invalid parameter; when no random bits are available,
-/// `*value` is 0 and the result `ENOMEM` (D178).
-#[unsafe(no_mangle)]
-pub extern "C" fn rand_s(value: Ptr) -> i32 {
-    let value = nt_types::wide(value);
-    rand_s_in(State::App, value)
+twin! {
+    /// `errno_t rand_s(unsigned *value)`: 32 random bits from the processor's
+    /// DRBG, independent of `srand` (Microsoft Learn: "uses the operating
+    /// system to generate cryptographically secure random numbers"). A NULL
+    /// pointer is an invalid parameter; when no random bits are available,
+    /// `*value` is 0 and the result `ENOMEM` (D178).
+    rand_s, _o_rand_s => rand_s_in(value: GuestPtr<u32>) -> i32
 }
 
-/// `rand_s`'s OS-mode twin (D154, D887).
-#[unsafe(no_mangle)]
-pub extern "C" fn _o_rand_s(value: Ptr) -> i32 {
-    let value = nt_types::wide(value);
-    rand_s_in(State::Os, value)
-}
-
-fn rand_s_in(st: State, value: u64) -> i32 {
-    if value == 0 {
+fn rand_s_in(st: State, value: GuestPtr<u32>) -> i32 {
+    if value.is_null() {
         return invalid::fail_in(st, errno::EINVAL);
     }
-    match crate::ptr::rdrand32() {
-        Some(v) => {
-            ptr::write_u32(value, v);
-            0
-        }
-        None => {
-            ptr::write_u32(value, 0);
-            errno::set_in(st, ENOMEM);
-            ENOMEM
-        }
+    let random = crate::ptr::rdrand32();
+    value.write(random.unwrap_or(0));
+    if random.is_none() {
+        errno::set_in(st, ENOMEM);
+        return ENOMEM;
     }
+    0
 }
 
-/// `void qsort(void *base, size_t number, size_t width, int (__cdecl
-/// *compare)(const void *, const void *))`: a NULL base with elements, a
-/// zero width or a NULL comparison is an invalid parameter.
-#[unsafe(no_mangle)]
-pub extern "C" fn qsort(base: Ptr, number: Ptr, width: Ptr, cmp: Ptr) {
-    let base = nt_types::wide(base);
-    let number = nt_types::wide(number);
-    let width = nt_types::wide(width);
-    let cmp = nt_types::wide(cmp);
-    qsort_in(State::App, base, number, width, cmp);
+twin! {
+    /// `void qsort(void *base, size_t number, size_t width, int (__cdecl
+    /// *compare)(const void *, const void *))`: a NULL base with elements, a
+    /// zero width or a NULL comparison is an invalid parameter.
+    qsort, _o_qsort => qsort_in(base: GuestPtr<c_void>, number: usize, width: usize, cmp: FnPtr<Compare>)
 }
 
-/// `qsort`'s OS-mode twin (D154, D887).
-#[unsafe(no_mangle)]
-pub extern "C" fn _o_qsort(base: Ptr, number: Ptr, width: Ptr, cmp: Ptr) {
-    let base = nt_types::wide(base);
-    let number = nt_types::wide(number);
-    let width = nt_types::wide(width);
-    let cmp = nt_types::wide(cmp);
-    qsort_in(State::Os, base, number, width, cmp);
+twin! {
+    /// `void qsort_s(void *base, size_t number, size_t width, int (__cdecl
+    /// *compare)(void *, const void *, const void *), void *context)` (D796),
+    /// Learn "qsort_s": `qsort`'s sort, `compare(context, a, b)`. Learn's
+    /// table: a NULL base with elements, a zero width and a NULL comparison
+    /// are invalid parameters (`EINVAL`), whatever the count for the last two.
+    qsort_s, _o_qsort_s => qsort_s_in(base: GuestPtr<c_void>, number: usize, width: usize, cmp: FnPtr<CompareWith>, context: GuestPtr<c_void>)
 }
 
-/// `void qsort_s(void *base, size_t number, size_t width, int (__cdecl
-/// *compare)(void *, const void *, const void *), void *context)` (D796),
-/// Learn "qsort_s": `qsort`'s sort, `compare(context, a, b)`. Learn's
-/// table: a NULL base with elements, a zero width and a NULL comparison
-/// are invalid parameters (`EINVAL`), whatever the count for the last two.
-#[unsafe(no_mangle)]
-pub extern "C" fn qsort_s(base: Ptr, number: Ptr, width: Ptr, cmp: Ptr, context: Ptr) {
-    let base = nt_types::wide(base);
-    let number = nt_types::wide(number);
-    let width = nt_types::wide(width);
-    let cmp = nt_types::wide(cmp);
-    let context = nt_types::wide(context);
-    qsort_s_in(State::App, base, number, width, cmp, context);
-}
-
-/// `qsort_s`'s OS-mode twin (D154, D887).
-#[unsafe(no_mangle)]
-pub extern "C" fn _o_qsort_s(base: Ptr, number: Ptr, width: Ptr, cmp: Ptr, context: Ptr) {
-    let base = nt_types::wide(base);
-    let number = nt_types::wide(number);
-    let width = nt_types::wide(width);
-    let cmp = nt_types::wide(cmp);
-    let context = nt_types::wide(context);
-    qsort_s_in(State::Os, base, number, width, cmp, context);
-}
-
-/// `void *bsearch(const void *key, const void *base, size_t number, size_t
-/// width, int (__cdecl *compare)(const void *key, const void *datum))`
-#[unsafe(no_mangle)]
-pub extern "C" fn bsearch(key: Ptr, base: Ptr, number: Ptr, width: Ptr, cmp: Ptr) -> u64 {
-    let key = nt_types::wide(key);
-    let base = nt_types::wide(base);
-    let number = nt_types::wide(number);
-    let width = nt_types::wide(width);
-    let cmp = nt_types::wide(cmp);
-    bsearch_in(State::App, key, base, number, width, cmp)
-}
-
-/// `bsearch`'s OS-mode twin (D154, D887).
-#[unsafe(no_mangle)]
-pub extern "C" fn _o_bsearch(key: Ptr, base: Ptr, number: Ptr, width: Ptr, cmp: Ptr) -> u64 {
-    let key = nt_types::wide(key);
-    let base = nt_types::wide(base);
-    let number = nt_types::wide(number);
-    let width = nt_types::wide(width);
-    let cmp = nt_types::wide(cmp);
-    bsearch_in(State::Os, key, base, number, width, cmp)
+twin! {
+    /// `void *bsearch(const void *key, const void *base, size_t number, size_t
+    /// width, int (__cdecl *compare)(const void *key, const void *datum))`
+    bsearch, _o_bsearch => bsearch_in(key: GuestPtr<c_void>, base: GuestPtr<c_void>, number: usize, width: usize, cmp: FnPtr<Compare>) -> GuestPtr<c_void>
 }
 
 twin! {
@@ -147,35 +87,35 @@ twin! {
     /// NULL key, a NULL base with elements, a zero width or a NULL
     /// comparison is an invalid parameter (NULL, `EINVAL`), whatever the
     /// count for the first and the last two.
-    bsearch_s, _o_bsearch_s => bsearch_s_in(key: Ptr, base: Ptr, number: Ptr, width: Ptr, cmp: Ptr, context: Ptr) -> u64
+    bsearch_s, _o_bsearch_s => bsearch_s_in(key: GuestPtr<c_void>, base: GuestPtr<c_void>, number: usize, width: usize, cmp: FnPtr<CompareWith>, context: GuestPtr<c_void>) -> GuestPtr<c_void>
 }
 
 twin! {
     /// `void *_lfind(const void *key, const void *base, unsigned int *num,
     /// unsigned int width, int (__cdecl *compare)(const void *, const void
     /// *))` (D894): the first element the comparison finds equal, or NULL.
-    _lfind, _o__lfind => lfind_in(key: Ptr, base: Ptr, num: Ptr, width: u32, cmp: Ptr) -> u64
+    _lfind, _o__lfind => lfind_in(key: GuestPtr<c_void>, base: GuestPtr<c_void>, num: GuestPtr<u32>, width: u32, cmp: FnPtr<Compare>) -> GuestPtr<c_void>
 }
 
 twin! {
     /// `void *_lsearch(const void *key, void *base, unsigned int *num,
     /// unsigned int width, int (__cdecl *compare)(const void *, const void
     /// *))` (D894): `_lfind`, appending the key when it is not found.
-    _lsearch, _o__lsearch => lsearch_in(key: Ptr, base: Ptr, num: Ptr, width: u32, cmp: Ptr) -> u64
+    _lsearch, _o__lsearch => lsearch_in(key: GuestPtr<c_void>, base: GuestPtr<c_void>, num: GuestPtr<u32>, width: u32, cmp: FnPtr<Compare>) -> GuestPtr<c_void>
 }
 
 twin! {
     /// `void *_lfind_s(const void *key, const void *base, unsigned int *num,
     /// size_t size, int (__cdecl *compare)(void *, const void *, const void
     /// *), void *context)` (D894)
-    _lfind_s, _o__lfind_s => lfind_s_in(key: Ptr, base: Ptr, num: Ptr, width: Ptr, cmp: Ptr, context: Ptr) -> u64
+    _lfind_s, _o__lfind_s => lfind_s_in(key: GuestPtr<c_void>, base: GuestPtr<c_void>, num: GuestPtr<u32>, width: usize, cmp: FnPtr<CompareWith>, context: GuestPtr<c_void>) -> GuestPtr<c_void>
 }
 
 twin! {
     /// `void *_lsearch_s(const void *key, void *base, unsigned int *num,
     /// size_t size, int (__cdecl *compare)(void *, const void *, const void
     /// *), void *context)` (D894)
-    _lsearch_s, _o__lsearch_s => lsearch_s_in(key: Ptr, base: Ptr, num: Ptr, width: Ptr, cmp: Ptr, context: Ptr) -> u64
+    _lsearch_s, _o__lsearch_s => lsearch_s_in(key: GuestPtr<c_void>, base: GuestPtr<c_void>, num: GuestPtr<u32>, width: usize, cmp: FnPtr<CompareWith>, context: GuestPtr<c_void>) -> GuestPtr<c_void>
 }
 
 // ------------------------------------------------ small runtime exports (D182)
@@ -322,13 +262,11 @@ fn assert_report(line: u32, text: impl Fn(&dyn Fn(&[u8]), bool)) -> ! {
 /// bytes, then `abort`. The message box of a Windows-subsystem program is
 /// not implemented.
 #[unsafe(no_mangle)]
-pub extern "C" fn _assert(message: Ptr, file: Ptr, line: u32) -> ! {
-    let message = nt_types::wide(message);
-    let file = nt_types::wide(file);
+pub extern "C" fn _assert(message: GuestPtr<u8>, file: GuestPtr<u8>, line: u32) -> ! {
     assert_report(line, |put, is_file| {
         let p = if is_file { file } else { message };
-        if p != 0 {
-            put(ptr::bytes(p, ptr::strlen(p)));
+        if !p.is_null() {
+            put(crate::ptr::cstr(p));
         }
     })
 }
@@ -338,16 +276,14 @@ pub extern "C" fn _assert(message: Ptr, file: Ptr, line: u32) -> ! {
 /// locale's code page ('?' for a unit it lacks), then `abort`. The message
 /// box of a Windows-subsystem program is not implemented.
 #[unsafe(no_mangle)]
-pub extern "C" fn _wassert(message: Ptr, file: Ptr, line: u32) -> ! {
-    let message = nt_types::wide(message);
-    let file = nt_types::wide(file);
+pub extern "C" fn _wassert(message: GuestPtr<u16>, file: GuestPtr<u16>, line: u32) -> ! {
     assert_report(line, |put, is_file| {
         let mut p = if is_file { file } else { message };
-        if p == 0 {
+        if p.is_null() {
             return;
         }
         loop {
-            let u = ptr::read_u16(p);
+            let u = p.read();
             if u == 0 {
                 break;
             }
@@ -355,7 +291,7 @@ pub extern "C" fn _wassert(message: Ptr, file: Ptr, line: u32) -> ! {
                 Some((b, n)) => put(&b[..n]),
                 None => put(b"?"),
             }
-            p += 2;
+            p = p.add(1);
         }
     })
 }

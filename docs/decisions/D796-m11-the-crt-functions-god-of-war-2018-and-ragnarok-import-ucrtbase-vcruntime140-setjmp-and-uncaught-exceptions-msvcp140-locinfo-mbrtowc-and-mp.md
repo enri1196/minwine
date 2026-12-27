@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M11
-- **Amended by:** D1265, D1460
+- **Amended by:** D1265, D1460, D1462
 - **Superseded by:** —
 
 **Decision.** God of War (2018) and God of War Ragnarok import 31 C

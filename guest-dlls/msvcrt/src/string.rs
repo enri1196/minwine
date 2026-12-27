@@ -162,14 +162,14 @@ pub extern "C" fn strpbrk(s: Ptr, accept: Ptr) -> u64 {
 /// `int strcoll(const char *a, const char *b)`: byte order in the "C"
 /// locale, the language's in an English one (D1402).
 #[unsafe(no_mangle)]
-pub extern "C" fn strcoll(a: Ptr, b: Ptr) -> i32 {
-    strcoll_in(Vc, nt_types::wide(a), nt_types::wide(b))
+pub extern "C" fn strcoll(a: GuestPtr<u8>, b: GuestPtr<u8>) -> i32 {
+    strcoll_in(Vc, a, b)
 }
 
 /// `char *_strdup(const char *s)`: NULL gives NULL.
 #[unsafe(no_mangle)]
-pub extern "C" fn _strdup(s: Ptr) -> u64 {
-    strdup_in(Vc, nt_types::wide(s))
+pub extern "C" fn _strdup(s: GuestPtr<u8>) -> GuestPtr<u8> {
+    strdup_in(Vc, s)
 }
 
 /// `size_t wcslen(const wchar_t *s)`
@@ -304,33 +304,33 @@ pub extern "C" fn toupper(c: i32) -> i32 {
 /// `int _stricmp(const char *a, const char *b)`: the difference of the first
 /// two bytes that differ in the locale's lowercase (D1402).
 #[unsafe(no_mangle)]
-pub extern "C" fn _stricmp(a: Ptr, b: Ptr) -> i32 {
-    stricmp_in(Vc, nt_types::wide(a), nt_types::wide(b))
+pub extern "C" fn _stricmp(a: GuestPtr<u8>, b: GuestPtr<u8>) -> i32 {
+    stricmp_in(Vc, a, b)
 }
 
 /// `int _strnicmp(const char *a, const char *b, size_t n)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _strnicmp(a: Ptr, b: Ptr, n: Ptr) -> i32 {
-    strnicmp_in(Vc, nt_types::wide(a), nt_types::wide(b), nt_types::wide(n))
+pub extern "C" fn _strnicmp(a: GuestPtr<u8>, b: GuestPtr<u8>, n: usize) -> i32 {
+    strnicmp_in(Vc, a, b, n)
 }
 
 /// `int _wcsnicmp(const wchar_t *a, const wchar_t *b, size_t n)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _wcsnicmp(a: Ptr, b: Ptr, n: Ptr) -> i32 {
-    wcsnicmp_in(Vc, nt_types::wide(a), nt_types::wide(b), nt_types::wide(n))
+pub extern "C" fn _wcsnicmp(a: GuestPtr<u16>, b: GuestPtr<u16>, n: usize) -> i32 {
+    wcsnicmp_in(Vc, a, b, n)
 }
 
 /// `char *strtok(char *s, const char *delim)`: the position is kept per
 /// thread (`Ptd.strtok`). A NULL `delim` sets `EINVAL` and returns NULL.
 #[unsafe(no_mangle)]
-pub extern "C" fn strtok(s: Ptr, delim: Ptr) -> u64 {
-    strtok_in(Vc, nt_types::wide(s), nt_types::wide(delim))
+pub extern "C" fn strtok(s: GuestPtr<u8>, delim: GuestPtr<u8>) -> GuestPtr<u8> {
+    strtok_in(Vc, s, delim)
 }
 
 /// `int wctomb(char *dst, wchar_t c)`: the bytes of `c` in msvcrt's own
 /// `LC_CTYPE`; 0 for a NULL `dst` (no shift states); -1 and `EILSEQ` for a
 /// character the locale has not (D1196).
 #[unsafe(no_mangle)]
-pub extern "C" fn wctomb(dst: Ptr, c: u16) -> i32 {
-    crt_text::locale::wctomb_in(Vc, nt_types::wide(dst), c)
+pub extern "C" fn wctomb(dst: GuestPtr<u8>, c: u16) -> i32 {
+    crt_text::locale::wctomb_in(Vc, dst, c)
 }
