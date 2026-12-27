@@ -13,11 +13,13 @@ use guest_common::field;
 use nt_types::abi::{InterfaceInfo, Plain, WsaProtocolInfoW};
 use nt_types::socket::{self as ns, Addr, MAX_TRANSFER, family, op};
 use winsock::catalog;
-use winsock::error::*;
 use winsock::proto::{self, *};
 
+use crate::error::*;
+use crate::handle::Handle;
 use crate::imports::{self as im, ProcessHeap};
-use crate::{INVALID_SOCKET, R, check, fail, gate, int, ptr, started};
+use crate::kernel;
+use crate::{INVALID_SOCKET, check, fail, gate, ptr, started};
 
 /// A SOCKET result: the handle, or `INVALID_SOCKET` with the error set.
 fn socket_result(r: R<u64>) -> u64 {
@@ -135,7 +137,7 @@ pub(crate) fn sockaddr_in(name: u64, len: i32) -> R<Addr> {
     let mut b = [0u8; SOCKADDR_IN6_SIZE];
     let n = (len as usize).min(b.len());
     ptr::read_in(name, &mut b[..n]);
-    proto::sockaddr_from(&b[..n])
+    Ok(proto::sockaddr_from(&b[..n])?)
 }
 
 /// `a` as a `sockaddr` at `name`, whose `*namelen` must hold it
@@ -627,10 +629,6 @@ pub extern "system" fn WSAIoctl(
     }))
 }
 
-/// `DUPLICATE_SAME_ACCESS`; the current process's pseudo-handle.
-const DUPLICATE_SAME_ACCESS: u32 = 2;
-const CURRENT_PROCESS: u64 = !0;
-
 /// `WSADuplicateSocket` for the calling process only (D749 item 11): a
 /// duplicate handle in `dwProviderReserved` that `WSASocket` returns once.
 /// Another process is `WSAEINVAL`, a recorded limit.
@@ -643,16 +641,7 @@ fn duplicate(s: u64, pid: u32, out: u64) -> R<WsaProtocolInfoW> {
     if pid != im::GetCurrentProcessId() {
         return Err(WSAEINVAL);
     }
-    let mut dup = 0u64;
-    check(im::NtDuplicateObject(
-        CURRENT_PROCESS,
-        s,
-        CURRENT_PROCESS,
-        ptr::addr_of(&mut dup),
-        0,
-        0,
-        DUPLICATE_SAME_ACCESS,
-    ))?;
+    let dup = kernel::duplicate(Handle::from_wide(s)).map_err(WsaError::of)?.into_handle().wide();
     Ok(catalog::info((i.family, i.kind, i.protocol), DUPLICATE_MARK, dup as u32))
 }
 

@@ -7,10 +7,10 @@ use nt_types::{Ptr, SPtr, narrow};
 
 use nt_types::abi::{Guid, WsaBuf, WsaNamespaceInfo, WsaNamespaceInfoEx, WsaProtocolInfoW, WsaQuerySet};
 use winsock::catalog;
-use winsock::error::*;
 use winsock::namespace;
 
-use crate::{R, SOCKET_ERROR, fail, int, ptr, sock, started};
+use crate::error::*;
+use crate::{SOCKET_ERROR, fail, ptr, sock, started};
 
 /// The GUID at `at`; `None` for NULL.
 pub fn guid(at: u64) -> Option<Guid> {

@@ -21,12 +21,13 @@ use nt_types::NtStatus;
 use nt_types::abi::{AddrInfo, HostEnt, Plain, ProtoEnt, ServEnt};
 use nt_types::socket::{self as ns, Addr, HOST_NAME, MAX_TRANSFER, ai, family, kind, ni, op, proto as np};
 use winsock::database::{self, Protocol, Service};
-use winsock::error::*;
 use winsock::proto::{self, AF_INET, AF_INET6, SOCKADDR_IN6_SIZE};
 use winsock::text;
 
+use crate::error::*;
 use crate::imports::{HeapBlock, ProcessHeap};
-use crate::{R, check, fail, gate, int, pointer, ptr, started, thread};
+use crate::thread::{self, Buffers};
+use crate::{check, fail, gate, pointer, ptr, started};
 
 pub(crate) type Bytes = Vec<u8, ProcessHeap>;
 
@@ -214,18 +215,7 @@ fn addrinfo(node: Option<Bytes>, service: Option<Bytes>, hints: u64, res: u64, w
     Ok(())
 }
 
-/// The return value of a resolver call: 0, or the error, also set (Learn).
-pub(crate) fn resolver_result(r: R<()>) -> i32 {
-    match r {
-        Ok(()) => 0,
-        Err(e) => {
-            fail(e);
-            e as i32
-        }
-    }
-}
-
-pub extern "system" fn getaddrinfo(node: Ptr, service: Ptr, hints: Ptr, res: Ptr) -> i32 {
+pub extern "system" fn getaddrinfo(node: Ptr, service: Ptr, hints: Ptr, res: Ptr) -> WsaError {
     let node = nt_types::wide(node);
     let service = nt_types::wide(service);
     let hints = nt_types::wide(hints);
@@ -241,7 +231,7 @@ pub extern "system" fn getaddrinfo(node: Ptr, service: Ptr, hints: Ptr, res: Ptr
     }))
 }
 
-pub extern "system" fn GetAddrInfoW(node: Ptr, service: Ptr, hints: Ptr, res: Ptr) -> i32 {
+pub extern "system" fn GetAddrInfoW(node: Ptr, service: Ptr, hints: Ptr, res: Ptr) -> WsaError {
     let node = nt_types::wide(node);
     let service = nt_types::wide(service);
     let hints = nt_types::wide(hints);
@@ -333,7 +323,7 @@ pub extern "system" fn getnameinfo(
     serv: Ptr,
     servlen: u32,
     flags: i32,
-) -> i32 {
+) -> WsaError {
     let sa = nt_types::wide(sa);
     let host = nt_types::wide(host);
     let serv = nt_types::wide(serv);
@@ -348,7 +338,7 @@ pub extern "system" fn GetNameInfoW(
     serv: Ptr,
     servlen: u32,
     flags: i32,
-) -> i32 {
+) -> WsaError {
     let sa = nt_types::wide(sa);
     let host = nt_types::wide(host);
     let serv = nt_types::wide(serv);
@@ -424,8 +414,8 @@ fn write_hostent(base: u64, name: &[u8], af: i32, length: usize, addrs: &[[u8; 1
 
 /// Write this thread's `hostent`. The name is cut to fit the buffer.
 fn hostent(name: &[u8], af: i32, length: usize, addrs: &[[u8; 16]]) -> R<u64> {
-    let base = thread::buffers().ok_or(WSAENOBUFS)? + thread::HOSTENT;
-    let room = thread::HOSTENT_SIZE - hostent_size(0, length, addrs.len());
+    let base = field!(thread::buffers()?, Buffers.host).addr();
+    let room = thread::HOST_SIZE as u64 - hostent_size(0, length, addrs.len());
     write_hostent(base, &name[..name.len().min(room as usize)], af, length, addrs);
     Ok(base)
 }
@@ -613,11 +603,12 @@ impl Entry {
 
     /// This thread's structure of it.
     fn thread(&self) -> R<u64> {
-        let at = match self {
-            Entry::Protocol(_) => thread::PROTOENT,
-            Entry::Service(_) => thread::SERVENT,
-        };
-        let base = thread::buffers().ok_or(WSAENOBUFS)? + at;
+        let mine = thread::buffers()?;
+        let base = match self {
+            Entry::Protocol(_) => field!(mine, Buffers.protocol),
+            Entry::Service(_) => field!(mine, Buffers.service),
+        }
+        .addr();
         self.write(base);
         Ok(base)
     }
@@ -722,15 +713,13 @@ pub extern "system" fn inet_addr(cp: Ptr) -> u32 {
 
 /// `inet_ntoa(in)`: this thread's 16-byte buffer; NULL without memory.
 pub extern "system" fn inet_ntoa(addr: u32) -> u64 {
-    let Some(base) = thread::buffers() else {
-        fail(WSAENOBUFS);
-        return 0;
-    };
-    let mut b = [0u8; 16];
-    let n = text::ntop4(addr.to_le_bytes(), &mut b).unwrap_or(0);
-    let at = base + thread::NTOA;
-    ptr::write_out(at, &b[..n + 1]);
-    at
+    pointer(thread::buffers().map(|mine| {
+        let mut b = [0u8; 16];
+        let n = text::ntop4(addr.to_le_bytes(), &mut b).unwrap_or(0);
+        let at = field!(mine, Buffers.address).addr();
+        ptr::write_out(at, &b[..n + 1]);
+        at
+    }))
 }
 
 /// `inet_ntop(Family, pAddr, pStringBuf, StringBufSize)`: a NULL buffer or
@@ -749,7 +738,7 @@ pub extern "system" fn inet_ntop(af: i32, addr: Ptr, buf: Ptr, size: Ptr) -> u64
 
 /// The text of `af`'s address at `addr` with its NUL, after
 /// `inet_ntop`'s checks of the family and of a buffer of `size` units.
-fn ntop_text(af: i32, addr: u64, buf: u64, size: u64) -> Result<([u8; 46], usize), u32> {
+fn ntop_text(af: i32, addr: u64, buf: u64, size: u64) -> R<([u8; 46], usize)> {
     let mut out = [0u8; 46];
     let n = match af {
         AF_INET => {
@@ -892,7 +881,7 @@ fn address_text(sa: u64, salen: u32, buf: u64, len: u64) -> R<([u8; text::SOCKAD
 }
 
 /// Both calls give `WSAEINVAL` for a family no provider has (Learn).
-fn not_supported_is_invalid(e: u32) -> u32 {
+fn not_supported_is_invalid(e: WsaError) -> WsaError {
     if e == WSAEAFNOSUPPORT { WSAEINVAL } else { e }
 }
 

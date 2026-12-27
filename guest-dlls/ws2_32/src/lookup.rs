@@ -22,17 +22,19 @@ use guest_common::sync::SpinLock;
 use nt_types::abi::{AddrInfoEx, CsAddrInfo, Guid, Overlapped, SocketAddress, TimeVal, WsaQuerySet};
 use nt_types::socket::{Addr, HOST_NAME, ai, family, kind, ni, proto as np};
 use winsock::connect::millis;
-use winsock::error::*;
 use winsock::namespace::{self, Class, PROVIDER};
 use winsock::overlapped::{self as ov, STATUS_PENDING};
 use winsock::proto::{self, SOCKADDR_IN6_SIZE};
 use winsock::text;
 
 use crate::catalog::{guid, write_text};
+use crate::error::*;
+use crate::handle::Handle;
 use crate::imports::{self as im, HeapBlock, ProcessHeap};
+use crate::kernel;
 use crate::names::{self, Bytes, Resolved};
 use crate::ptr::GuestPtr;
-use crate::{R, int, ptr, started};
+use crate::{ptr, started};
 
 /// The name asked for: an empty one, and `..localmachine`, is this
 /// computer's (Learn).
@@ -170,13 +172,13 @@ fn complete(id: u32, r: R<u64>) -> bool {
     ptr::write_ptr(p.result, r.unwrap_or(0));
     let o = GuestPtr::<Overlapped>::new(p.overlapped);
     field!(o, Overlapped.offset).cast::<Ptr>().write(narrow(p.result));
-    let status = ov::completion_status(r.map(|_| ()).map_err(Some));
+    let status = ov::completion_status(r.map(|_| ()).map_err(|e| Some(e.code())));
     let event = nt_types::wide_s(field!(o, Overlapped.event).read()) & !1;
     ptr::store_ptr_release(field!(o, Overlapped.internal).addr(), u64::from(status));
     if p.routine != 0 {
-        ptr::call3(p.routine, u64::from(r.err().unwrap_or(0)), 0, p.overlapped);
+        ptr::call3(p.routine, u64::from(r.err().map_or(0, WsaError::code)), 0, p.overlapped);
     } else if event != 0 {
-        im::NtSetEvent(event, 0);
+        im::NtSetEvent(Handle::from_wide(event), GuestPtr::null());
     }
     true
 }
@@ -192,22 +194,14 @@ struct Job {
 
 static JOBS: Table<Box<Job, ProcessHeap>, 256> = Table::new();
 
-/// `GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS`.
-const PIN_FROM_ADDRESS: u32 = 1 | 4;
-
 /// Start `job` on a thread; the thread's handle. ws2_32 stays loaded from
 /// then on: a cancelled lookup's thread may run on for long.
-fn start(job: Job) -> R<u64> {
-    let mut module = 0u64;
-    im::GetModuleHandleExW(PIN_FROM_ADDRESS, ptr::fn_addr(lookup_thread as *const ()), ptr::addr_of(&mut module));
+fn start(job: Job) -> R<kernel::Owned> {
     let h = JOBS.insert(Box::new_in(job, ProcessHeap::new())).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?;
-    match im::CreateThread(0, 0, ptr::fn_addr(lookup_thread as *const ()), h, 0, 0) {
-        0 => {
-            drop(JOBS.remove(h));
-            Err(WSA_NOT_ENOUGH_MEMORY)
-        }
-        t => Ok(t),
-    }
+    kernel::thread(lookup_thread, h).ok_or_else(|| {
+        drop(JOBS.remove(h));
+        WSA_NOT_ENOUGH_MEMORY
+    })
 }
 
 extern "system" fn lookup_thread(h: Ptr) -> u32 {
@@ -219,14 +213,11 @@ extern "system" fn lookup_thread(h: Ptr) -> u32 {
     };
     match start(*job) {
         Ok(t) => {
-            /// `WAIT_OBJECT_0`
-            const DONE: u32 = 0;
             // Anything but the end of the lookup, a failed wait too, ends it
             // here.
-            if im::WaitForSingleObject(t, ms) != DONE {
+            if !t.wait(ms) {
                 complete(id, Err(WSAETIMEDOUT));
             }
-            im::NtClose(t);
         }
         Err(e) => {
             complete(id, Err(e));
@@ -304,7 +295,7 @@ fn pending(query: Query, x: &Extra, limit: Option<u32>) -> R<()> {
     let event = nt_types::wide_s(field!(o, Overlapped.event).read()) & !1;
     let id = register(x.overlapped, x.routine, x.result)?;
     if event != 0 {
-        im::NtResetEvent(event, 0);
+        im::NtResetEvent(Handle::from_wide(event), GuestPtr::null());
     }
     ptr::store_ptr_release(field!(o, Overlapped.internal).addr(), u64::from(STATUS_PENDING));
     // Before the thread runs: its completion may read it.
@@ -312,10 +303,7 @@ fn pending(query: Query, x: &Extra, limit: Option<u32>) -> R<()> {
         ptr::write_ptr(x.handle, u64::from(id));
     }
     match start(Job { query, id, limit }) {
-        Ok(t) => {
-            im::NtClose(t);
-            Err(ov::WSA_IO_PENDING)
-        }
+        Ok(_) => Err(WSA_IO_PENDING),
         Err(e) => {
             claim(id);
             if x.handle != 0 {
@@ -328,9 +316,6 @@ fn pending(query: Query, x: &Extra, limit: Option<u32>) -> R<()> {
 
 /// A synchronous lookup that gives up after `ms` with `WSAETIMEDOUT`.
 fn limited(query: Query, ms: u32) -> R<u64> {
-    /// `WAIT_OBJECT_0`; `INFINITE`.
-    const DONE: u32 = 0;
-    const INFINITE: u32 = u32::MAX;
     let mut o = Overlapped::default();
     let mut head = 0u64;
     let at = ptr::addr_of(&mut o);
@@ -339,20 +324,19 @@ fn limited(query: Query, ms: u32) -> R<u64> {
     let t = start(Job { query, id, limit: None }).inspect_err(|_| {
         claim(id);
     })?;
-    let late = im::WaitForSingleObject(t, ms) != DONE && claim(id).is_some();
+    let late = !t.wait(ms) && claim(id).is_some();
     if !late {
         // The thread has the entry, and with it these two locals, until it
         // ends.
-        im::WaitForSingleObject(t, INFINITE);
+        t.wait(kernel::INFINITE);
     }
-    im::NtClose(t);
     if late {
         return Err(WSAETIMEDOUT);
     }
     match ov::completion_error(ptr::load_ptr(field!(GuestPtr::<Overlapped>::new(at), Overlapped.internal).addr()) as u32)
     {
         0 => Ok(ptr::read_ptr(result)),
-        e => Err(e),
+        e => Err(e.into()),
     }
 }
 
@@ -380,9 +364,9 @@ pub extern "system" fn GetAddrInfoExW(
     overlapped: Ptr,
     routine: Ptr,
     handle: Ptr,
-) -> i32 {
+) -> WsaError {
     let x = extra(name_space, [provider, hints, result, timeout, overlapped, routine, handle]);
-    names::resolver_result(addrinfo(pair(node, service, names::wide_string), &x, true))
+    resolver_result(addrinfo(pair(node, service, names::wide_string), &x, true))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -397,9 +381,9 @@ pub extern "system" fn GetAddrInfoExA(
     overlapped: Ptr,
     routine: Ptr,
     handle: Ptr,
-) -> i32 {
+) -> WsaError {
     let x = extra(name_space, [provider, hints, result, timeout, overlapped, routine, handle]);
-    names::resolver_result(addrinfo(pair(node, service, names::c_string), &x, false))
+    resolver_result(addrinfo(pair(node, service, names::c_string), &x, false))
 }
 
 fn extra(name_space: u32, a: [Ptr; 7]) -> Extra {
@@ -410,27 +394,27 @@ fn extra(name_space: u32, a: [Ptr; 7]) -> Extra {
 /// `INT GetAddrInfoExCancel(LPHANDLE lpHandle)`: the lookup completes at
 /// once with `WSA_E_CANCELLED`; one that has completed, or no lookup, is
 /// `WSA_INVALID_HANDLE` (Learn).
-pub extern "system" fn GetAddrInfoExCancel(handle: Ptr) -> i32 {
+pub extern "system" fn GetAddrInfoExCancel(handle: Ptr) -> WsaError {
     let handle = nt_types::wide(handle);
     let r = started().and_then(|()| {
         let id = if handle == 0 { 0 } else { ptr::read_ptr(handle) };
         let id = u32::try_from(id).map_err(|_| WSA_INVALID_HANDLE)?;
         if complete(id, Err(WSA_E_CANCELLED)) { Ok(()) } else { Err(WSA_INVALID_HANDLE) }
     });
-    names::resolver_result(r)
+    resolver_result(r)
 }
 
 /// `INT GetAddrInfoExOverlappedResult(LPOVERLAPPED lpOverlapped)`: the
 /// lookup's error, or `WSAEINPROGRESS` before its end (Learn).
-pub extern "system" fn GetAddrInfoExOverlappedResult(overlapped: Ptr) -> i32 {
+pub extern "system" fn GetAddrInfoExOverlappedResult(overlapped: Ptr) -> WsaError {
     let overlapped = nt_types::wide(overlapped);
     if overlapped == 0 {
-        return WSAEINVAL as i32;
+        return WSAEINVAL;
     }
     let o = GuestPtr::<Overlapped>::new(overlapped);
     match ptr::load_ptr(field!(o, Overlapped.internal).addr()) as u32 {
-        STATUS_PENDING => WSAEINPROGRESS as i32,
-        status => ov::completion_error(status) as i32,
+        STATUS_PENDING => WSAEINPROGRESS,
+        status => ov::completion_error(status).into(),
     }
 }
 
@@ -453,8 +437,8 @@ pub extern "system" fn set_addrinfo(
     overlapped: Ptr,
     routine: Ptr,
     handle: Ptr,
-) -> i32 {
-    names::resolver_result(started().and_then(|()| {
+) -> WsaError {
+    resolver_result(started().and_then(|()| {
         if name == 0 || [timeout, overlapped, routine, handle].iter().any(|v| *v != 0) {
             return Err(WSAEINVAL);
         }

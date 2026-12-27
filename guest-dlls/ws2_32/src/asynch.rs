@@ -16,28 +16,25 @@ use nt_types::{Ptr, SPtr};
 
 use guest_common::handles::Table;
 use guest_common::sync::SpinLock;
-use nt_types::NtStatus;
 use nt_types::abi::Plain;
 use nt_types::socket::{self as ns, op};
 use winsock::database;
-use winsock::error::*;
 use winsock::events::{self, FD_ACCEPT, FD_CLOSE, FD_CONNECT, FD_OOB, FD_READ, FD_WRITE};
 
+use crate::error::*;
+use crate::handle::{HModule, Handle};
 use crate::imports::{self as im, ProcessHeap};
+use crate::kernel::{self, EventKind};
 use crate::names::{self, Bytes, Entry, HostAddress};
-use crate::{R, check, gate, int, ptr, started};
+use crate::ptr::GuestPtr;
+use crate::{check, gate, ptr, started};
 
 /// The sockets with a selection at once; one more is `WSAENOBUFS`.
 const MAX_SELECTED: usize = 1024;
 /// The name requests at once; one more is `WSAEWOULDBLOCK` ("cannot be
 /// scheduled at this time due to resource constraints", Learn).
 const MAX_REQUESTS: usize = 64;
-const EVENT_ALL_ACCESS: u32 = 0x1F_0003;
-/// `SynchronizationEvent` (auto reset).
-const SYNCHRONIZATION_EVENT: u32 = 1;
 const INFINITE: u32 = u32::MAX;
-/// `GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS`.
-const PIN_FROM_ADDRESS: u32 = 1 | 4;
 
 /// The order in which the messages of one record are posted.
 const ORDER: [i32; 6] = [FD_CONNECT, FD_ACCEPT, FD_OOB, FD_READ, FD_WRITE, FD_CLOSE];
@@ -69,11 +66,11 @@ fn user32() -> R<()> {
     for (d, c) in name.iter_mut().zip("user32.dll".encode_utf16()) {
         *d = c;
     }
-    let dll = im::LoadLibraryExW(ptr::addr_of(&mut name), 0, 0);
-    if dll == 0 {
+    let dll = im::LoadLibraryExW(ptr::start_of(&name), Handle::NULL, 0);
+    if dll == HModule::NULL {
         return Err(WSAENOBUFS);
     }
-    let of = |name: &[u8]| match im::GetProcAddress(dll, ptr::buf_addr(name)) {
+    let of = |name: &[u8]| match im::GetProcAddress(dll, ptr::start_of(name)) {
         0 => Err(WSAENOBUFS),
         f => Ok(f),
     };
@@ -90,15 +87,9 @@ fn window(hwnd: u64) -> R<()> {
 
 /// A message with `low` and the error in its `lParam` (`WSAMAKESELECTREPLY`
 /// and `WSAMAKEASYNCREPLY`). A window that is gone gets nothing.
-fn post(to: Target, wparam: u64, low: u16, error: u32) {
-    let lparam = u32::from(low) | error << 16;
+fn post(to: Target, wparam: u64, low: u16, error: WsaError) {
+    let lparam = u32::from(low) | error.code() << 16;
     ptr::call4(POST_MESSAGE.load(Ordering::Acquire), to.hwnd, u64::from(to.msg), wparam, u64::from(lparam));
-}
-
-/// ws2_32 stays loaded while a thread of its own may run.
-fn pin() {
-    let mut module = 0u64;
-    im::GetModuleHandleExW(PIN_FROM_ADDRESS, ptr::fn_addr(selector as *const ()), ptr::addr_of(&mut module));
 }
 
 /// The shared event, with the worker thread behind it.
@@ -107,19 +98,10 @@ fn event() -> R<u64> {
     if !*running {
         let mut e = EVENT.load(Ordering::Acquire);
         if e == 0 {
-            if !NtStatus(im::NtCreateEvent(ptr::addr_of(&mut e), EVENT_ALL_ACCESS, 0, SYNCHRONIZATION_EVENT, 0))
-                .is_success()
-            {
-                return Err(WSAENOBUFS);
-            }
+            e = kernel::event(EventKind::Auto).map_err(|_| WSAENOBUFS)?.into_handle().wide();
             EVENT.store(e, Ordering::Release);
         }
-        pin();
-        let t = im::CreateThread(0, 0, ptr::fn_addr(selector as *const ()), 0, 0, 0);
-        if t == 0 {
-            return Err(WSAENOBUFS);
-        }
-        im::NtClose(t);
+        kernel::thread(selector, 0).ok_or(WSAENOBUFS)?;
         *running = true;
     }
     Ok(EVENT.load(Ordering::Acquire))
@@ -131,7 +113,7 @@ fn event() -> R<u64> {
 extern "system" fn selector(_: Ptr) -> u32 {
     let event = EVENT.load(Ordering::Acquire);
     loop {
-        if im::WaitForSingleObject(event, INFINITE) != 0 {
+        if im::WaitForSingleObject(Handle::from_wide(event), INFINITE) != 0 {
             return 0;
         }
         for i in 0..MAX_SELECTED {
@@ -142,7 +124,7 @@ extern "system" fn selector(_: Ptr) -> u32 {
             let Some((s, to, (posted, errors))) = taken else { continue };
             for ev in ORDER {
                 if posted & ev != 0 {
-                    post(to, s, ev as u16, errors[ev.trailing_zeros() as usize] as u32);
+                    post(to, s, ev as u16, WsaError::new(errors[ev.trailing_zeros() as usize] as u32));
                 }
             }
         }
@@ -193,7 +175,7 @@ pub(crate) fn accepted(listener: u64, s: u64) {
         && remember(s, to).is_ok()
     {
         // What the host recorded before the line above.
-        im::NtSetEvent(event, 0);
+        im::NtSetEvent(Handle::from_wide(event), GuestPtr::null());
     }
 }
 
@@ -321,7 +303,7 @@ extern "system" fn lookup(h: Ptr) -> u32 {
                     (request, 0, WSAEFAULT)
                 } else {
                     f.write(request.buf);
-                    (request, size as u16, 0)
+                    (request, size as u16, WsaError::NONE)
                 }
             }
             Err(e) => (request, 0, e),
@@ -427,14 +409,9 @@ fn ask(hwnd: SPtr, msg: u32, buf: Ptr, len: i32, read: impl FnOnce() -> R<R<Ques
         let job = guest_common::try_box!(Job { id, question }, ProcessHeap::new()).map_err(|_| WSAENOBUFS)?;
         let request = Request { id, to: Target { hwnd, msg }, buf, len };
         *REQUESTS.lock().iter_mut().find(|r| r.is_none()).ok_or(WSAEWOULDBLOCK)? = Some(request);
-        pin();
-        let started =
-            JOBS.insert(job).ok().map(|h| (h, im::CreateThread(0, 0, ptr::fn_addr(lookup as *const ()), h, 0, 0)));
+        let started = JOBS.insert(job).ok().map(|h| (h, kernel::thread(lookup, h)));
         match started {
-            Some((_, t)) if t != 0 => {
-                im::NtClose(t);
-                Ok(u64::from(id))
-            }
+            Some((_, Some(_))) => Ok(u64::from(id)),
             other => {
                 if let Some((h, _)) = other {
                     drop(JOBS.remove(h));

@@ -21,16 +21,14 @@ use guest_common::field;
 use guest_common::handles::Table;
 use nt_types::abi::{Overlapped, WsaBuf, WsaMsg};
 use nt_types::socket::{self as ns, Addr, MAX_TRANSFER, family, kind, msg, op, ready};
-use winsock::error::*;
 use winsock::overlapped::{self as ov, STATUS_PENDING};
 
+use crate::error::*;
+use crate::handle::Handle;
 use crate::imports::{self as im, ProcessHeap};
 use crate::ptr::GuestPtr;
-use crate::{R, check, gate, int, ptr, started};
+use crate::{check, gate, ptr, started};
 
-const CURRENT_PROCESS: u64 = !0;
-const CURRENT_THREAD: u64 = !1;
-const DUPLICATE_SAME_ACCESS: u32 = 2;
 const INFINITE: u32 = u32::MAX;
 
 /// One `WSARecv` or `WSASend`.
@@ -64,7 +62,7 @@ struct Op {
 impl Drop for Op {
     fn drop(&mut self) {
         if self.thread != 0 {
-            im::NtClose(self.thread);
+            im::NtClose(Handle::from_wide(self.thread));
         }
     }
 }
@@ -105,7 +103,7 @@ fn zeroed(n: usize) -> R<Vec<u8, ProcessHeap>> {
 enum Step {
     /// Ended: `Ok`, or its Winsock error (`WSAEMSGSIZE` with the bytes it
     /// did move).
-    Done(Result<(), u32>),
+    Done(R<()>),
     /// It would wait.
     Wait,
 }
@@ -227,26 +225,29 @@ fn scatter(o: &Op) {
 /// `WSAOVERLAPPED` written, `InternalHigh` before `Internal` (D263), then
 /// its completion routine queued to the calling thread, or else its event
 /// set.
-fn complete(mut o: Owned, r: Result<(), Option<u32>>) {
+fn complete(mut o: Owned, r: Result<(), Option<WsaError>>) {
     scatter(&o);
     let ovp = GuestPtr::<Overlapped>::new(o.overlapped);
     field!(ovp, Overlapped.internal_high).write(nt_types::narrow(o.done as u64));
-    ptr::store_ptr_release(field!(ovp, Overlapped.internal).addr(), u64::from(ov::completion_status(r)));
+    ptr::store_ptr_release(
+        field!(ovp, Overlapped.internal).addr(),
+        u64::from(ov::completion_status(r.map_err(|e| e.map(WsaError::code)))),
+    );
     if o.routine == 0 {
         let event = nt_types::wide_s(field!(ovp, Overlapped.event).read()) & !1;
         if event != 0 {
-            im::NtSetEvent(event, 0);
+            im::NtSetEvent(Handle::from_wide(event), GuestPtr::null());
         }
         return;
     }
     o.error = match r {
         Ok(()) => 0,
         Err(None) => ov::WSA_OPERATION_ABORTED,
-        Err(Some(e)) => e,
+        Err(Some(e)) => e.code(),
     };
     let thread = o.thread;
     if let Ok(h) = OPS.insert(o)
-        && im::QueueUserAPC(ptr::fn_addr(routine_apc as *const ()), thread, h) == 0
+        && im::QueueUserAPC(ptr::fn_addr(routine_apc as *const ()), Handle::from_wide(thread), h) == 0
     {
         // The thread is gone: nobody to call.
         drop(OPS.remove(h));
@@ -291,7 +292,7 @@ extern "system" fn worker(h: Ptr) -> u32 {
 /// gets the bytes moved and `flags_out` 0 (no `MSG_PARTIAL`: TCP and UDP
 /// are not message-oriented) when it ends in the call.
 fn run(mut o: Op, count: u64, flags_out: u64) -> R<i32> {
-    let finish = |o: &Op, r: Result<(), u32>| {
+    let finish = |o: &Op, r: R<()>| {
         if count != 0 {
             ptr::write_u32(count, o.done as u32);
         }
@@ -313,23 +314,14 @@ fn run(mut o: Op, count: u64, flags_out: u64) -> R<i32> {
     }
     let ovp = GuestPtr::<Overlapped>::new(o.overlapped);
     if o.routine != 0 {
-        let mut t = 0u64;
-        check(im::NtDuplicateObject(
-            CURRENT_PROCESS,
-            CURRENT_THREAD,
-            CURRENT_PROCESS,
-            ptr::addr_of(&mut t),
-            0,
-            0,
-            DUPLICATE_SAME_ACCESS,
-        ))?;
-        o.thread = t;
+        let t = crate::kernel::duplicate(crate::kernel::CURRENT_THREAD).map_err(WsaError::of)?;
+        o.thread = t.into_handle().wide();
     } else {
         // The event starts unsignaled, as an overlapped file call's does
         // (inferred for a socket).
         let event = nt_types::wide_s(field!(ovp, Overlapped.event).read()) & !1;
         if event != 0 {
-            im::NtResetEvent(event, 0);
+            im::NtResetEvent(Handle::from_wide(event), GuestPtr::null());
         }
     }
     let mut o = Box::new_in(o, ProcessHeap::new());
@@ -348,13 +340,11 @@ fn run(mut o: Op, count: u64, flags_out: u64) -> R<i32> {
             field!(ovp, Overlapped.internal_high).write(0);
             ptr::store_ptr_release(field!(ovp, Overlapped.internal).addr(), u64::from(STATUS_PENDING));
             let h = OPS.insert(o).map_err(|_| WSAENOBUFS)?;
-            let t = im::CreateThread(0, 0, ptr::fn_addr(worker as *const ()), h, 0, 0);
-            if t == 0 {
+            if crate::kernel::thread(worker, h).is_none() {
                 drop(OPS.remove(h));
                 return Err(WSAENOBUFS);
             }
-            im::NtClose(t);
-            Err(ov::WSA_IO_PENDING)
+            Err(WSA_IO_PENDING)
         }
     }
 }
@@ -553,23 +543,23 @@ pub extern "system" fn WSAGetOverlappedResult(s: SPtr, ovl: Ptr, cb: Ptr, wait: 
         let mut st = status();
         if st == STATUS_PENDING {
             if wait == 0 {
-                return Err(ov::WSA_IO_INCOMPLETE);
+                return Err(WSA_IO_INCOMPLETE);
             }
             let event = nt_types::wide_s(field!(o, Overlapped.event).read()) & !1;
             if event == 0 {
                 return Err(WSA_INVALID_PARAMETER);
             }
-            im::WaitForSingleObject(event, INFINITE);
+            im::WaitForSingleObject(Handle::from_wide(event), INFINITE);
             st = status();
             if st == STATUS_PENDING {
-                return Err(ov::WSA_IO_INCOMPLETE);
+                return Err(WSA_IO_INCOMPLETE);
             }
         }
         ptr::write_u32(cb, field!(o, Overlapped.internal_high).read() as u32);
         ptr::write_u32(flags, 0);
         match ov::completion_error(st) {
             0 => Ok(()),
-            e => Err(e),
+            e => Err(e.into()),
         }
     });
     match r {

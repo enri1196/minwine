@@ -9,11 +9,13 @@ use guest_common::field;
 use nt_types::NtStatus;
 use nt_types::abi::{FD_SETSIZE, FdSet, Plain, TimeVal, WsaNetworkEvents, WsaPollFd};
 use nt_types::socket::{self as ns, op, ready};
-use winsock::error::*;
 use winsock::{events, poll};
 
+use crate::error::*;
+use crate::handle::Handle;
 use crate::imports::{self as im, ProcessHeap};
-use crate::{R, check, fail, gate, int, ptr, started};
+use crate::kernel::{self, EventKind};
+use crate::{check, fail, gate, ptr, started};
 
 /// A set's sockets: `fd_count` (at most `FD_SETSIZE`, else `WSAEINVAL`,
 /// inferred) and the first `fd_count` of `fd_array`. NULL is empty.
@@ -220,8 +222,8 @@ pub extern "system" fn WSAEnumNetworkEvents(s: SPtr, event: SPtr, out: Ptr) -> i
 /// The error of a failed event call: `WSA_INVALID_HANDLE` for a handle
 /// that is not an event, `WSA_NOT_ENOUGH_MEMORY` without memory, else
 /// `WSA_INVALID_PARAMETER`.
-fn event_error(status: u32) -> u32 {
-    match NtStatus(status) {
+fn event_error(status: NtStatus) -> WsaError {
+    match status {
         NtStatus::INVALID_HANDLE | NtStatus::OBJECT_TYPE_MISMATCH => WSA_INVALID_HANDLE,
         NtStatus::NO_MEMORY | NtStatus::INSUFFICIENT_RESOURCES => WSA_NOT_ENOUGH_MEMORY,
         _ => WSA_INVALID_PARAMETER,
@@ -229,8 +231,8 @@ fn event_error(status: u32) -> u32 {
 }
 
 /// A `BOOL` result of an event call.
-fn event_bool(status: u32) -> i32 {
-    if NtStatus(status).is_success() {
+fn event_bool(status: NtStatus) -> i32 {
+    if status.is_success() {
         1
     } else {
         fail(event_error(status));
@@ -238,36 +240,31 @@ fn event_bool(status: u32) -> i32 {
     }
 }
 
-/// `EVENT_ALL_ACCESS`; `NotificationEvent` (manual reset).
-const EVENT_ALL_ACCESS: u32 = 0x1F_0003;
-const NOTIFICATION_EVENT: u32 = 0;
-
 /// `WSACreateEvent()`: a manual-reset, non-signalled, unnamed event;
 /// `WSA_INVALID_EVENT` (NULL) on failure.
-pub extern "system" fn WSACreateEvent() -> u64 {
-    let mut h = 0u64;
-    let st = im::NtCreateEvent(ptr::addr_of(&mut h), EVENT_ALL_ACCESS, 0, NOTIFICATION_EVENT, 0);
-    if NtStatus(st).is_success() {
-        h
-    } else {
-        fail(event_error(st));
-        0
-    }
+pub extern "system" fn WSACreateEvent() -> Handle {
+    kernel::event(EventKind::Manual).map_or_else(
+        |status| {
+            event_error(status).set();
+            Handle::NULL
+        },
+        kernel::Owned::into_handle,
+    )
 }
 
 pub extern "system" fn WSASetEvent(h: SPtr) -> i32 {
     let h = nt_types::wide_s(h);
-    event_bool(im::NtSetEvent(h, 0))
+    event_bool(im::NtSetEvent(crate::handle::Handle::from_wide(h), ptr::GuestPtr::null()))
 }
 
 pub extern "system" fn WSAResetEvent(h: SPtr) -> i32 {
     let h = nt_types::wide_s(h);
-    event_bool(im::NtResetEvent(h, 0))
+    event_bool(im::NtResetEvent(crate::handle::Handle::from_wide(h), ptr::GuestPtr::null()))
 }
 
 pub extern "system" fn WSACloseEvent(h: SPtr) -> i32 {
     let h = nt_types::wide_s(h);
-    event_bool(im::NtClose(h))
+    event_bool(im::NtClose(crate::handle::Handle::from_wide(h)))
 }
 
 const WSA_MAXIMUM_WAIT_EVENTS: u32 = 64;
@@ -296,9 +293,15 @@ pub extern "system" fn WSAWaitForMultipleEvents(
     let mut relative = -(i64::from(timeout) * 10_000);
     let at = if timeout == INFINITE { 0 } else { ptr::addr_of(&mut relative) };
     let wait = if all != 0 { WAIT_ALL } else { WAIT_ANY };
-    let st = im::NtWaitForMultipleObjects(count, handles, wait, u8::from(alertable != 0), at);
-    match st {
-        0..=0x3F | 0x80..=0xBF | 0xC0 | 0x102 => st,
+    let st = im::NtWaitForMultipleObjects(
+        count,
+        ptr::GuestPtr::new(handles),
+        wait,
+        u8::from(alertable != 0),
+        ptr::GuestPtr::new(at),
+    );
+    match st.0 {
+        0..=0x3F | 0x80..=0xBF | 0xC0 | 0x102 => st.0,
         _ => {
             fail(event_error(st));
             WSA_WAIT_FAILED

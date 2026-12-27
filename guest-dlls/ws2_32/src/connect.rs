@@ -11,12 +11,12 @@ use guest_common::sync::SpinLock;
 use nt_types::abi::{Linger, SocketAddress, SocketAddressList, TimeVal, WsaBuf};
 use nt_types::socket::{self as ns, Addr, family, info_flags, kind, op};
 use winsock::connect::{self, Verdict};
-use winsock::error::*;
 use winsock::proto::{self, SO_LINGER, SOL_SOCKET};
 
+use crate::error::*;
 use crate::imports::{self as im, ProcessHeap};
 use crate::names::{self, Bytes};
-use crate::{INVALID_SOCKET, R, check, fail, gate, ptr, sock, started};
+use crate::{INVALID_SOCKET, check, fail, gate, ptr, sock, started};
 
 /// A connection a condition function deferred: its listening socket, its own
 /// socket and its peer.
@@ -137,7 +137,7 @@ fn accept(s: u64, addr: u64, addrlen: u64, condition: u64, data: u64) -> R<u64> 
         let place = asking(s).inspect_err(|_| refuse(h))?;
         let verdict = ask(condition, data, h, peer).unwrap_or(Verdict::Reject);
         let e = match verdict {
-            Verdict::Accept => 0,
+            Verdict::Accept => WsaError::NONE,
             Verdict::Reject => WSAECONNREFUSED,
             Verdict::Defer => WSATRY_AGAIN,
             // Learn: a value that is not valid is WSAEINVAL. The connection
@@ -149,7 +149,7 @@ fn accept(s: u64, addr: u64, addrlen: u64, condition: u64, data: u64) -> R<u64> 
         if verdict == Verdict::Reject || (stays && closed) {
             refuse(h);
         }
-        if e != 0 {
+        if e != WsaError::NONE {
             // Nothing is left to defer on (the code is inferred).
             return Err(if stays && closed { WSAENOTSOCK } else { e });
         }
@@ -228,16 +228,6 @@ fn connect_any(s: u64, to: &[Addr], wanted: &Wanted) -> R<()> {
     }
     r?;
     wanted.fill(s)
-}
-
-fn boolean(r: R<()>) -> i32 {
-    r.map_or_else(
-        |e| {
-            fail(e);
-            0
-        },
-        |()| 1,
-    )
 }
 
 /// The family of the stream socket `s`; Learn: the calls work "only for
