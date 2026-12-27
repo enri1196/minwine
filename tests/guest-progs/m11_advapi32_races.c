@@ -17,6 +17,9 @@
 #include <wincrypt.h>
 #include <aclapi.h>
 #include <sddl.h>
+#include <ntsecapi.h>
+#include <wincred.h>
+#include <winsvc.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -558,6 +561,419 @@ static void condition_tests(void) {
     condition_string();
 }
 
+// ---------------------------------------------------------------- the stores
+// What advapi32 keeps in the prefix: services, event logs, the LSA's accounts,
+// credentials. Two threads change or read them at once.
+
+/// Runs `f(0)` to `f(n - 1)`, each on a thread of its own, at the same time.
+static void (*each)(int);
+static HANDLE all_go;
+
+static DWORD WINAPI one_of(void *i) {
+    WaitForSingleObject(all_go, INFINITE);
+    each((INT_PTR)i);
+    return 0;
+}
+
+static void together(void (*f)(int), int n) {
+    HANDLE t[8];
+    each = f;
+    all_go = CreateEventA(NULL, TRUE, FALSE, NULL);
+    for (INT_PTR i = 0; i < n; i++) t[i] = CreateThread(NULL, 0, one_of, (void *)i, 0, NULL);
+    Sleep(5);
+    SetEvent(all_go);
+    WaitForMultipleObjects(n, t, TRUE, INFINITE);
+    for (int i = 0; i < n; i++) CloseHandle(t[i]);
+    CloseHandle(all_go);
+}
+
+static SC_HANDLE manager, made[4], fixed;
+static DWORD tags[4];
+
+static SC_HANDLE make_service(const char *name, const char *group, DWORD *tag) {
+    return CreateServiceA(manager, name, NULL, SERVICE_ALL_ACCESS, SERVICE_WIN32_OWN_PROCESS, SERVICE_DEMAND_START,
+                          SERVICE_ERROR_IGNORE, "x.exe", group, tag, NULL, NULL, NULL);
+}
+
+static BOOL drop_service(SC_HANDLE h) {
+    BOOL ok = DeleteService(h);
+    CloseServiceHandle(h);
+    return ok;
+}
+
+static void make_same(int i) {
+    made[i] = make_service("m11_race_same", NULL, NULL);
+}
+
+static void make_tagged(int i) {
+    char name[] = "m11_race_tag0";
+    name[12] += i;
+    made[i] = make_service(name, "m11_race_group", &tags[i]);
+}
+
+static void created_once(void) {
+    BOOL ok = TRUE;
+    for (int round = 0; ok && round < 20; round++) {
+        int n = 0;
+        together(make_same, 4);
+        for (int i = 0; i < 4; i++) n += made[i] != NULL;
+        ok = n == 1;
+        for (int i = 0; i < 4; i++) if (made[i]) DeleteService(made[i]);
+        for (int i = 0; i < 4; i++) if (made[i]) CloseServiceHandle(made[i]);
+    }
+    check(ok, "service.created-once");
+}
+
+static void different_tags(void) {
+    BOOL ok = TRUE;
+    for (int round = 0; ok && round < 20; round++) {
+        together(make_tagged, 2);
+        ok = made[0] && made[1] && tags[0] != tags[1];
+        for (int i = 0; i < 2; i++) drop_service(made[i]);
+    }
+    check(ok, "service.tags");
+}
+
+static void come_and_go(void) {
+    drop_service(make_service("m11_race_aaa", NULL, NULL));
+}
+
+/// Whether the service that is there all the time is missing from the list.
+static int not_listed(void) {
+    static __thread union {
+        ENUM_SERVICE_STATUSA list[1];
+        BYTE room[65536];
+    } all;
+    DWORD need, n = 0, resume = 0;
+    if (!EnumServicesStatusA(manager, SERVICE_WIN32, SERVICE_STATE_ALL, all.list, sizeof all, &need, &n, &resume)) return 1;
+    for (DWORD i = 0; i < n; i++)
+        if (!strcmp(all.list[i].lpServiceName, "m11_race_zzz")) return 0;
+    return 1;
+}
+
+/// One thread sets the owner and reads it back, the other the group.
+static volatile LONG lost;
+
+static void set_part(int i) {
+    static const SECURITY_INFORMATION part[] = {OWNER_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION};
+    for (int round = 0; round < 100 && !lost; round++) {
+        PSECURITY_DESCRIPTOR sd;
+        BYTE got[256];
+        DWORD need;
+        BOOL is;
+        PSID want, has = NULL;
+        ConvertStringSecurityDescriptorToSecurityDescriptorA(round % 2 ? "O:BAG:BA" : "O:SYG:SY", 1, &sd, NULL);
+        SetServiceObjectSecurity(fixed, part[i], sd);
+        QueryServiceObjectSecurity(fixed, part[i], got, sizeof got, &need);
+        i ? GetSecurityDescriptorGroup(sd, &want, &is) : GetSecurityDescriptorOwner(sd, &want, &is);
+        i ? GetSecurityDescriptorGroup(got, &has, &is) : GetSecurityDescriptorOwner(got, &has, &is);
+        if (!has || !EqualSid(has, want)) InterlockedIncrement(&lost);
+        LocalFree(sd);
+    }
+}
+
+static void query_status(void) {
+    SERVICE_STATUS st;
+    QueryServiceStatus(fixed, &st);
+}
+
+static void close_none(void) {
+    CloseServiceHandle((SC_HANDLE)8);
+}
+
+/// A request's buffer is the program's again once the handle is closed. Another
+/// thread that makes a service is in the middle of telling it then.
+static SC_HANDLE watching;
+static HANDLE do_close, is_closed;
+static DWORD asking;
+
+static VOID CALLBACK told(void *p) {
+    (void)p;
+}
+
+static void close_meanwhile(void) {
+    if (GetCurrentThreadId() == asking) return;
+    SetEvent(do_close);
+    WaitForSingleObject(is_closed, 5000);
+}
+
+static DWORD WINAPI make_other(void *unused) {
+    (void)unused;
+    drop_service(make_service("m11_race_other", NULL, NULL));
+    SetEvent(do_close);
+    return 0;
+}
+
+static void notify_closed(void) {
+    SERVICE_NOTIFYA *n = (SERVICE_NOTIFYA *)page;
+    BYTE before[sizeof *n];
+    ZeroMemory(n, sizeof *n);
+    n->dwVersion = SERVICE_NOTIFY_STATUS_CHANGE, n->pfnNotifyCallback = told;
+    n->dwNotificationStatus = 0x5A5A5A5A;
+    memcpy(before, n, sizeof before);
+    asking = GetCurrentThreadId();
+    do_close = CreateEventA(NULL, FALSE, FALSE, NULL), is_closed = CreateEventA(NULL, FALSE, FALSE, NULL);
+    watching = OpenSCManagerA(NULL, NULL, SC_MANAGER_ALL_ACCESS);
+    DWORD r = NotifyServiceStatusChangeA(watching, SERVICE_NOTIFY_CREATED, n);
+    arm(close_meanwhile);
+    HANDLE t = CreateThread(NULL, 0, make_other, NULL, 0, NULL);
+    WaitForSingleObject(do_close, INFINITE);
+    BOOL closed = CloseServiceHandle(watching);
+    SetEvent(is_closed);
+    WaitForSingleObject(t, INFINITE);
+    act = NULL;
+    DWORD old;
+    VirtualProtect(page, 4096, PAGE_READWRITE, &old);
+    check(r == ERROR_SUCCESS && closed && !memcmp(before, n, sizeof before), "service.notify-closed");
+    SleepEx(0, TRUE);
+    CloseHandle(t), CloseHandle(do_close), CloseHandle(is_closed);
+}
+
+/// A process has one try: of two at once, one is told so.
+static DWORD first_try;
+
+static VOID WINAPI service_main(DWORD n, char **args) {
+    (void)n, (void)args;
+}
+
+static void dispatch(void) {
+    SERVICE_TABLE_ENTRYA table[2] = {{(char *)"x", service_main}, {0}};
+    first_try = StartServiceCtrlDispatcherA(table) ? 0 : GetLastError();
+}
+
+static void one_try(void) {
+    SERVICE_TABLE_ENTRYA *table = (SERVICE_TABLE_ENTRYA *)page;
+    ZeroMemory(table, 2 * sizeof *table);
+    table->lpServiceName = (char *)"x", table->lpServiceProc = service_main;
+    arm(dispatch);
+    DWORD second = StartServiceCtrlDispatcherA(table) ? 0 : GetLastError();
+    act = NULL;
+    check(faults == 1 && first_try == ERROR_FAILED_SERVICE_CONTROLLER_CONNECT && second == ERROR_SERVICE_ALREADY_RUNNING,
+          "service.one-try");
+}
+
+static void service_tests(void) {
+    manager = OpenSCManagerA(NULL, NULL, SC_MANAGER_ALL_ACCESS);
+    fixed = make_service("m11_race_zzz", NULL, NULL);
+    check(apart(query_status, close_none), "service.no-memory-under-lock");
+    created_once();
+    different_tags();
+    check(!not_listed() && beside(come_and_go, not_listed, 3000) == 0, "service.enumeration");
+    together(set_part, 2);
+    check(!lost, "service.security");
+    notify_closed();
+    one_try();
+    drop_service(fixed);
+    CloseServiceHandle(manager);
+}
+
+// ----------------------------------------------------------------- event logs
+
+/// The event a program asked to be told by is closed, and its number is that of
+/// another event now.
+static HANDLE source, event_log;
+
+static void event_handle(void) {
+    HANDLE told_by = CreateEventA(NULL, FALSE, FALSE, NULL), other_event = NULL;
+    BOOL ok = NotifyChangeEventLog(event_log, told_by);
+    CloseHandle(told_by);
+    HANDLE some[64];
+    int n = 0;
+    while (n < 64 && other_event != told_by) other_event = some[n++] = CreateEventA(NULL, TRUE, TRUE, NULL);
+    ReportEventA(source, EVENTLOG_SUCCESS, 0, 1, NULL, 0, 0, NULL, NULL);
+    for (int i = 0; i < n; i++) ok &= WaitForSingleObject(some[i], 0) == WAIT_OBJECT_0;
+    check(ok, "eventlog.event-handle");
+    while (n) CloseHandle(some[--n]);
+}
+
+/// Every record once, whoever reads it.
+#define RECORDS 60
+static volatile LONG seen[RECORDS + 1];
+
+static void read_on(int i) {
+    (void)i;
+    union {
+        EVENTLOGRECORD record;
+        BYTE room[400];
+    } b;
+    DWORD got, need;
+    while (ReadEventLogA(event_log, EVENTLOG_SEQUENTIAL_READ | EVENTLOG_FORWARDS_READ, 0, &b, sizeof b, &got, &need))
+        for (DWORD at = 0; at < got; at += ((EVENTLOGRECORD *)(b.room + at))->Length) {
+            DWORD number = ((EVENTLOGRECORD *)(b.room + at))->RecordNumber;
+            if (number <= RECORDS) InterlockedIncrement(&seen[number]);
+        }
+}
+
+static void eventlog_tests(void) {
+    source = RegisterEventSourceA(NULL, "m11_race");
+    event_log = OpenEventLogA(NULL, "Application");
+    ClearEventLogA(event_log, NULL);
+    CloseEventLog(event_log);
+    event_log = OpenEventLogA(NULL, "Application");
+    event_handle();
+    for (int i = 1; i < RECORDS; i++) ReportEventA(source, EVENTLOG_SUCCESS, 0, 1, NULL, 0, 0, NULL, NULL);
+    together(read_on, 2);
+    BOOL ok = TRUE;
+    for (int i = 1; i <= RECORDS; i++) ok &= seen[i] == 1;
+    check(ok, "eventlog.sequential-read");
+    CloseEventLog(event_log), DeregisterEventSource(source);
+}
+
+// ------------------------------------------------------------------- accounts
+
+static LSA_HANDLE policy, accounts[4];
+static BYTE account_sid[SECURITY_MAX_SID_SIZE], other_sid[SECURITY_MAX_SID_SIZE];
+static NTSTATUS(NTAPI *create_account)(LSA_HANDLE, PSID, ACCESS_MASK, LSA_HANDLE *);
+
+static LSA_UNICODE_STRING right_name(int i) {
+    static WCHAR names[2][32] = {L"SeBackupPrivilege", L"SeRestorePrivilege"};
+    return (LSA_UNICODE_STRING){wcslen(names[i]) * 2, sizeof names[i], names[i]};
+}
+
+static void add_right(int i) {
+    LSA_UNICODE_STRING name = right_name(i);
+    LsaAddAccountRights(policy, account_sid, &name, 1);
+}
+
+static void both_rights(void) {
+    BOOL ok = TRUE;
+    for (int round = 0; ok && round < 60; round++) {
+        LSA_UNICODE_STRING *list;
+        ULONG n = 0;
+        together(add_right, 2);
+        ok = LsaEnumerateAccountRights(policy, account_sid, &list, &n) == 0 && n == 2;
+        LsaFreeMemory(list);
+        LsaRemoveAccountRights(policy, account_sid, TRUE, NULL, 0);
+    }
+    check(ok, "lsa.rights");
+}
+
+static void make_account(int i) {
+    accounts[i] = NULL;
+    create_account(policy, account_sid, 0xF000F, &accounts[i]);
+}
+
+static void account_once(void) {
+    BOOL ok = TRUE;
+    for (int round = 0; ok && round < 60; round++) {
+        int n = 0;
+        together(make_account, 4);
+        for (int i = 0; i < 4; i++) if (accounts[i]) n++, LsaClose(accounts[i]);
+        ok = n == 1;
+        LsaRemoveAccountRights(policy, account_sid, TRUE, NULL, 0);
+    }
+    check(ok, "lsa.created-once");
+}
+
+static void right_and_none(void) {
+    add_right(0);
+    LsaRemoveAccountRights(policy, account_sid, TRUE, NULL, 0);
+}
+
+static int no_account(void) {
+    LSA_ENUMERATION_INFORMATION *list;
+    ULONG n = 0;
+    int missing = 1;
+    if (LsaEnumerateAccountsWithUserRight(policy, NULL, (void **)&list, &n)) return 1;
+    for (ULONG i = 0; i < n; i++) missing &= !EqualSid(list[i].Sid, other_sid);
+    LsaFreeMemory(list);
+    return missing;
+}
+
+static void lsa_tests(void) {
+    LSA_OBJECT_ATTRIBUTES none = {0};
+    LSA_UNICODE_STRING name = right_name(0);
+    create_account = (void *)GetProcAddress(GetModuleHandleA("advapi32.dll"), "LsaCreateAccount");
+    LsaOpenPolicy(NULL, &none, POLICY_ALL_ACCESS, &policy);
+    put_sid(account_sid, 2), put_sid(other_sid, 3);
+    *GetSidSubAuthority(other_sid, 0) = 900;
+    both_rights();
+    account_once();
+    LsaAddAccountRights(policy, other_sid, &name, 1);
+    check(!no_account() && beside(right_and_none, no_account, 3000) == 0, "lsa.accounts");
+    LsaRemoveAccountRights(policy, other_sid, TRUE, NULL, 0);
+    LsaClose(policy);
+}
+
+// ---------------------------------------------------------------- credentials
+
+static BOOL put_credential(DWORD persist, const char *secret, DWORD flags) {
+    CREDENTIALA c = {0};
+    c.Type = CRED_TYPE_GENERIC, c.TargetName = (char *)"m11_race", c.Persist = persist;
+    c.CredentialBlob = (BYTE *)secret, c.CredentialBlobSize = strlen(secret);
+    return CredWriteA(&c, flags);
+}
+
+/// Whether the secret cannot be read or is not `want`; NULL for any.
+static int no_secret(const char *want) {
+    CREDENTIALA *c;
+    if (!CredReadA("m11_race", CRED_TYPE_GENERIC, 0, &c)) return 1;
+    int bad = want && (c->CredentialBlobSize != strlen(want) || memcmp(c->CredentialBlob, want, strlen(want)));
+    CredFree(c);
+    return bad;
+}
+
+static int no_credential(void) {
+    return no_secret(NULL);
+}
+
+static void move_credential(void) {
+    put_credential(CRED_PERSIST_SESSION, "a", 0);
+    put_credential(CRED_PERSIST_LOCAL_MACHINE, "b", 0);
+}
+
+static void put_one(int i) {
+    put_credential(i ? CRED_PERSIST_SESSION : CRED_PERSIST_LOCAL_MACHINE, "c", 0);
+}
+
+/// Either order leaves the new secret.
+static volatile LONG changed;
+
+static void keep_or_change(int i) {
+    if (i) put_credential(CRED_PERSIST_LOCAL_MACHINE, "new", 0), changed = 1;
+    while (!i && !changed)
+        if (!put_credential(CRED_PERSIST_LOCAL_MACHINE, "", CRED_PRESERVE_CREDENTIAL_BLOB)) InterlockedIncrement(&lost);
+}
+
+static void credential_tests(void) {
+    BOOL ok = TRUE;
+    move_credential();
+    check(!no_credential() && beside(move_credential, no_credential, 3000) == 0, "credential.read");
+    for (int round = 0; ok && round < 60; round++) {
+        together(put_one, 2);
+        ok = !no_credential();
+    }
+    check(ok, "credential.two-writers");
+    ok = TRUE;
+    for (int round = 0; ok && round < 60; round++) {
+        put_credential(CRED_PERSIST_LOCAL_MACHINE, "old", 0);
+        changed = lost = 0;
+        together(keep_or_change, 2);
+        ok = !lost && !no_secret("new");
+    }
+    check(ok, "credential.preserved-blob");
+    CredDeleteA("m11_race", CRED_TYPE_GENERIC, 0);
+}
+
+// ------------------------------------------------------- the hardware profile
+
+static HW_PROFILE_INFOA profiles[8];
+
+static void ask_profile(int i) {
+    GetCurrentHwProfileA(&profiles[i]);
+}
+
+static void profile_tests(void) {
+    BOOL ok = TRUE;
+    for (int round = 0; ok && round < 400; round++) {
+        RegDeleteKeyValueA(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Control\\IDConfigDB\\Hardware Profiles\\0001",
+                           "HwProfileGuid");
+        together(ask_profile, 8);
+        for (int i = 1; i < 8; i++) ok &= !strcmp(profiles[0].szHwProfileGuid, profiles[i].szHwProfileGuid);
+    }
+    check(ok, "profile.one-guid");
+}
+
 /// With an argument, only that part: a failing one can end the process.
 int main(int argc, char **argv) {
     static const struct {
@@ -566,7 +982,12 @@ int main(int argc, char **argv) {
     } parts[] = {{"registry", registry_tests}, {"container", container_tests}, {"key", key_tests},
                  {"security", security_tests},
                  {"named", set_named},
-                 {"condition", condition_tests}};
+                 {"condition", condition_tests},
+                 {"service", service_tests},
+                 {"eventlog", eventlog_tests},
+                 {"lsa", lsa_tests},
+                 {"credential", credential_tests},
+                 {"profile", profile_tests}};
     AddVectoredExceptionHandler(1, handler);
     pages = VirtualAlloc(NULL, 8192, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     page = pages + 4096;
