@@ -1,0 +1,787 @@
+// level: crt
+// link: ole32 oleaut32 uuid
+//
+// M11, D1481: what the typing of combase's apartments, marshal data, proxies,
+// class objects and error objects found. Each part runs in a process of its
+// own, which has twenty seconds: a lock that is never let go, or a call that is
+// never answered, ends that part and no other.
+//
+// COM's rules, as Learn has them: a reference is given back once, on a thread
+// of the object's apartment; normal marshal data is unmarshalled once; an
+// object has one proxy in an apartment; a call is answered.
+#include "m11_b_p14.h"
+
+static void expect(const char *what, int ok) {
+    printf("%s: %s\n", what, ok ? "ok" : "FAIL");
+    fflush(stdout);
+    if (!ok) InterlockedIncrement((LONG *)&fails);
+}
+
+// ------------------------------------------------------------ an object that counts
+
+typedef struct {
+    IClassFactory f;
+    LONG count;
+    /// Run once, by the next AddRef and the next Release.
+    void (*added)(void), (*released)(void);
+    /// The thread that alone may release it, and how often another one did.
+    DWORD home;
+    LONG strangers;
+    IUnknown *marshaler;
+} Thing;
+
+static HRESULT STDMETHODCALLTYPE thing_qi(IClassFactory *this, REFIID iid, void **out) {
+    Thing *t = (Thing *)this;
+    if (IsEqualIID(iid, &IID_IMarshal) && t->marshaler) return IUnknown_QueryInterface(t->marshaler, iid, out);
+    if (IsEqualIID(iid, &IID_IUnknown) || IsEqualIID(iid, &IID_IClassFactory)) {
+        IClassFactory_AddRef(this);
+        *out = this;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static void once(void (**hook)(void)) {
+    void (*f)(void) = *hook;
+    *hook = NULL;
+    if (f) f();
+}
+static ULONG STDMETHODCALLTYPE thing_addref(IClassFactory *this) {
+    ULONG n = InterlockedIncrement(&((Thing *)this)->count);
+    once(&((Thing *)this)->added);
+    return n;
+}
+static ULONG STDMETHODCALLTYPE thing_release(IClassFactory *this) {
+    Thing *t = (Thing *)this;
+    if (t->home && t->home != GetCurrentThreadId()) InterlockedIncrement(&t->strangers);
+    ULONG n = InterlockedDecrement(&t->count);
+    once(&t->released);
+    return n;
+}
+static HRESULT STDMETHODCALLTYPE thing_create(IClassFactory *this UNUSED, IUnknown *outer UNUSED, REFIID iid UNUSED, void **out) {
+    *out = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE thing_lock(IClassFactory *this UNUSED, BOOL lock UNUSED) { return S_OK; }
+static IClassFactoryVtbl thing_vtbl = {thing_qi, thing_addref, thing_release, thing_create, thing_lock};
+#define THING {.f = {&thing_vtbl}, .count = 1}
+
+static Thing one = THING, two = THING;
+#define U(t) ((IUnknown *)&(t)->f)
+
+DEFINE_GUID(CLSID_Mine, 0x5a1c0de1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+
+// ------------------------------------------------------------ threads and streams
+
+static HANDLE event(void) { return CreateEventW(NULL, FALSE, FALSE, NULL); }
+static HANDLE start(LPTHREAD_START_ROUTINE f, void *data) { return CreateThread(NULL, 0, f, data, 0, NULL); }
+/// It ended by itself, soon.
+static int ends(HANDLE thread) { return WaitForSingleObject(thread, 8000) == WAIT_OBJECT_0; }
+
+/// A thread with an apartment that serves its calls until it is told to leave.
+typedef struct {
+    DWORD model;
+    void (*begin)(void);
+    HANDLE ready, leave, thread;
+} Home;
+
+static DWORD WINAPI home_main(void *data) {
+    Home *h = data;
+    DWORD i;
+    CoInitializeEx(NULL, h->model);
+    if (h->begin) h->begin();
+    SetEvent(h->ready);
+    CoWaitForMultipleHandles(0, INFINITE, 1, &h->leave, &i);
+    CoUninitialize();
+    return 0;
+}
+static void home_begin(Home *h, DWORD model, void (*begin)(void)) {
+    *h = (Home){model, begin, event(), event(), NULL};
+    h->thread = start(home_main, h);
+    WaitForSingleObject(h->ready, INFINITE);
+}
+static int home_end(Home *h) {
+    SetEvent(h->leave);
+    return ends(h->thread);
+}
+
+static IStream *memory(void) {
+    IStream *s = NULL;
+    CreateStreamOnHGlobal(NULL, TRUE, &s);
+    return s;
+}
+static void rewind_stream(IStream *s) { IStream_Seek(s, (LARGE_INTEGER){0}, STREAM_SEEK_SET, NULL); }
+static HRESULT put(IStream *s, IUnknown *u, DWORD flags) {
+    rewind_stream(s);
+    HRESULT hr = CoMarshalInterface(s, &IID_IUnknown, u, MSHCTX_INPROC, NULL, flags);
+    rewind_stream(s);
+    return hr;
+}
+static HRESULT take(IStream *s, IUnknown **out) {
+    rewind_stream(s);
+    return CoUnmarshalInterface(s, &IID_IUnknown, (void **)out);
+}
+static HRESULT forget(IStream *s) {
+    rewind_stream(s);
+    return CoReleaseMarshalData(s);
+}
+
+/// Two threads of the MTA that do `f` at one moment, round after round.
+static volatile LONG gate;
+static LONG rounds;
+static void (*pair[2])(int round);
+static HANDLE both[4];
+
+static DWORD WINAPI pair_main(void *data) {
+    const int k = (int)(ULONG_PTR)data;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    for (int r = 0;; r++) {
+        WaitForSingleObject(both[k], INFINITE);
+        if (r == rounds) break;
+        InterlockedIncrement(&gate);
+        while (gate < 2) YieldProcessor();
+        pair[k](r);
+        SetEvent(both[2 + k]);
+    }
+    CoUninitialize();
+    return 0;
+}
+/// `before` and `after` run between the rounds, on this thread.
+static void together(int n, void (*a)(int), void (*b)(int), void (*before)(int), void (*after)(int)) {
+    HANDLE t[2];
+    pair[0] = a, pair[1] = b, rounds = n;
+    for (int k = 0; k < 4; k++) both[k] = event();
+    for (int k = 0; k < 2; k++) t[k] = start(pair_main, (void *)(ULONG_PTR)k);
+    for (int r = 0; r < n; r++) {
+        if (before) before(r);
+        gate = 0;
+        SetEvent(both[0]), SetEvent(both[1]);
+        // A crash ends its thread, and with it the part.
+        if (WaitForMultipleObjects(2, both + 2, TRUE, 5000) != WAIT_OBJECT_0) {
+            expect("every round ended", 0);
+            return;
+        }
+        if (after) after(r);
+    }
+    SetEvent(both[0]), SetEvent(both[1]);
+    WaitForMultipleObjects(2, t, TRUE, 5000);
+}
+
+// ------------------------------------------------------------ class objects
+
+static DWORD WINAPI finds_the_class(void *data UNUSED) {
+    IUnknown *u = NULL;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    CoGetClassObject(&CLSID_Mine, CLSCTX_INPROC_SERVER, NULL, &IID_IUnknown, (void **)&u);
+    DROP(u);
+    return 0;
+}
+static void bad_cookie(void) {
+    CoRegisterClassObject(&CLSID_Mine, U(&one), CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE, (DWORD *)16);
+}
+/// A crash in the caller's variable that the program catches holds up nobody.
+static void crash_in_register(void) {
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    part("bad-cookie", bad_cookie);
+    fails = 0; // the crash is the program's own
+    expect("others-go-on", ends(start(finds_the_class, NULL)));
+}
+
+static HRESULT inner_answer = E_FAIL;
+static void registers(void) {
+    DWORD cookie;
+    inner_answer = CoRegisterClassObject(&CLSID_Mine, U(&two), CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE, &cookie);
+}
+static DWORD WINAPI gets_it(void *data UNUSED) {
+    DWORD cookie;
+    IUnknown *u = NULL;
+    CLSID id = CLSID_Mine;
+    id.Data1++;
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    CoRegisterClassObject(&id, U(&one), CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE, &cookie);
+    one.added = registers;
+    CoGetClassObject(&id, CLSCTX_INPROC_SERVER, NULL, &IID_IUnknown, (void **)&u);
+    DROP(u);
+    return 0;
+}
+/// The AddRef of a class object may register another one.
+static void addref_registers(void) {
+    expect("get-answers", ends(start(gets_it, NULL)));
+    expect("inner-registered", inner_answer == S_OK);
+}
+
+static void many_classes(void) {
+    enum { N = 150 };
+    DWORD cookie[N];
+    int bad = 0;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    for (int i = 0; i < N; i++) {
+        CLSID id = CLSID_Mine;
+        id.Data1 += i;
+        cookie[i] = 0;
+        bad += CoRegisterClassObject(&id, U(&one), CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE, &cookie[i]) != S_OK;
+    }
+    expect("registered", !bad);
+    for (int i = 0; i < N; i++) CoRevokeClassObject(cookie[i]);
+    expect("given-back", one.count == 1);
+}
+
+// ------------------------------------------------------------ apartments
+
+static HANDLE all_in;
+static LONG refused;
+static DWORD WINAPI enters(void *data UNUSED) {
+    HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    if (hr != S_OK) InterlockedIncrement(&refused);
+    WaitForSingleObject(all_in, INFINITE);
+    if (hr == S_OK) CoUninitialize();
+    return 0;
+}
+static void many_apartments(void) {
+    HANDLE t[100];
+    all_in = CreateEventW(NULL, TRUE, FALSE, NULL);
+    for (int i = 0; i < 100; i++) t[i] = start(enters, NULL);
+    Sleep(300);
+    SetEvent(all_in);
+    int left = 0;
+    for (int i = 0; i < 100; i++) left += !ends(t[i]);
+    expect("all-entered", !refused && !left);
+}
+
+static IStream *data[2];
+static HANDLE dying;
+static IUnknown *proxy[2];
+static HRESULT late_answer = S_OK;
+
+static void marshal_two(void) {
+    for (int i = 0; i < 2; i++) put(data[i], U(i ? &two : &one), MSHLFLAGS_NORMAL);
+}
+static void slow_end(void) {
+    SetEvent(dying);
+    Sleep(500);
+}
+static DWORD WINAPI calls_late(void *data UNUSED) {
+    IUnknown *u = NULL;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    WaitForSingleObject(dying, INFINITE);
+    // The object is asked: no proxy knows this answer.
+    late_answer = IUnknown_QueryInterface(proxy[1], &IID_IStream, (void **)&u);
+    return 0;
+}
+/// An apartment ends: it releases its objects, and while the first one's
+/// Release runs, another thread calls the second. It gets an answer.
+static void dying_apartment(void) {
+    Home sta;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    for (int i = 0; i < 2; i++) data[i] = memory();
+    dying = event();
+    home_begin(&sta, COINIT_APARTMENTTHREADED, marshal_two);
+    for (int i = 0; i < 2; i++) result("unmarshal", take(data[i], &proxy[i]), S_OK);
+    one.released = slow_end;
+    HANDLE t = start(calls_late, NULL);
+    expect("apartment-ends", home_end(&sta));
+    expect("call-is-answered", ends(t));
+    expect("answer-is-a-failure", FAILED(late_answer));
+}
+
+static HANDLE second_in, second_go;
+static HRESULT second_answer = E_FAIL;
+static DWORD WINAPI second_mta(void *unused UNUSED) {
+    IUnknown *u = NULL;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    put(data[1], U(&two), MSHLFLAGS_NORMAL);
+    SetEvent(second_in);
+    WaitForSingleObject(second_go, INFINITE);
+    second_answer = take(data[1], &u);
+    DROP(u);
+    CoUninitialize();
+    return 0;
+}
+static HANDLE second;
+static void begin_second(void) {
+    second = start(second_mta, NULL);
+    WaitForSingleObject(second_in, 8000);
+}
+static DWORD WINAPI first_mta(void *unused UNUSED) {
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    put(data[0], U(&one), MSHLFLAGS_NORMAL);
+    one.released = begin_second;
+    CoUninitialize();
+    return 0;
+}
+/// The last thread of the multithreaded apartment leaves, and before it has
+/// let go of everything a thread begins the next one: what that marshals is
+/// its own.
+static void next_mta(void) {
+    for (int i = 0; i < 2; i++) data[i] = memory();
+    second_in = event(), second_go = event();
+    expect("first-ends", ends(start(first_mta, NULL)));
+    SetEvent(second_go);
+    expect("second-ends", ends(second));
+    result("second-unmarshals", second_answer, S_OK);
+    expect("first-released", one.count == 1);
+    expect("second-released", two.count == 1);
+}
+
+static DWORD WINAPI unmarshals(void *unused UNUSED) {
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    take(data[0], &proxy[0]);
+    CoUninitialize();
+    return 0;
+}
+static HRESULT other_answer = S_OK;
+static DWORD WINAPI uses_it(void *unused UNUSED) {
+    IUnknown *u = NULL;
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    other_answer = IUnknown_QueryInterface(proxy[0], &IID_IClassFactory, (void **)&u);
+    DROP(u);
+    CoUninitialize();
+    return 0;
+}
+/// A proxy belongs to the apartment it was unmarshalled in, not to one that
+/// begins after that has ended. Which failure it is, is minwine's.
+static void other_apartment(void) {
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    data[0] = memory();
+    put(data[0], U(&one), MSHLFLAGS_TABLESTRONG);
+    expect("first", ends(start(unmarshals, NULL)));
+    expect("second", ends(start(uses_it, NULL)));
+    expect("not-its-proxy", FAILED(other_answer));
+}
+
+DEFINE_GUID(CLSID_Link, 0x00021401, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46);
+/// `ServerInformation`, which the SDK here does not have.
+typedef struct {
+    DWORD pid, tid;
+    ULONG64 address;
+} Server;
+typedef HRESULT(WINAPI *Decode)(DWORD, UINT64, Server *);
+
+static LONG host[2];
+static void creates(int k) {
+    IUnknown *u = NULL;
+    Server info = {0};
+    Decode decode = (Decode)(void *)GetProcAddress(GetModuleHandleW(L"combase.dll"), "CoDecodeProxy");
+    HRESULT hr = CoCreateInstance(&CLSID_Link, NULL, CLSCTX_INPROC_SERVER, &IID_IUnknown, (void **)&u);
+    if (hr == S_OK) hr = decode(GetCurrentProcessId(), (ULONG_PTR)u, &info);
+    host[k] = hr == S_OK ? (LONG)info.tid : 0;
+}
+static void creates0(int r UNUSED) { creates(0); }
+static void creates1(int r UNUSED) { creates(1); }
+/// Objects that want a single-threaded apartment, made in the multithreaded
+/// one, share one that COM makes: Learn, "Choosing the Threading Model".
+static void one_host(void) {
+    together(1, creates0, creates1, NULL, NULL);
+    expect("both-made", host[0] && host[1]);
+    expect("same-host", host[0] == host[1]);
+}
+
+// ------------------------------------------------------------ marshal data
+
+static IStream *own[2];
+static IUnknown *got[2];
+static int twice, wrong;
+
+static void takes(int k) {
+    got[k] = NULL;
+    CoUnmarshalInterface(own[k], &IID_IUnknown, (void **)&got[k]);
+}
+static void takes0(int r UNUSED) { takes(0); }
+static void takes1(int r UNUSED) { takes(1); }
+static void one_datum(int r UNUSED) {
+    put(data[0], U(&one), MSHLFLAGS_NORMAL);
+    for (int k = 0; k < 2; k++) IStream_Clone(data[0], &own[k]);
+}
+static void one_taken(int r UNUSED) {
+    twice += got[0] && got[1];
+    for (int k = 0; k < 2; k++) {
+        DROP(got[k]);
+        IStream_Release(own[k]);
+    }
+    wrong += one.count != 1;
+    one.count = 1;
+}
+/// Learn, CoUnmarshalInterface: normal data is unmarshalled once.
+static void taken_once(void) {
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    data[0] = memory();
+    together(30000, takes0, takes1, one_datum, one_taken);
+    expect("one-got-it", !twice);
+    expect("count", !wrong);
+}
+
+static LONG lost;
+static void puts_and_takes(int k) {
+    IUnknown *u = NULL;
+    for (int i = 0; i < 40000; i++) {
+        if (put(own[k], U(&one), MSHLFLAGS_NORMAL) != S_OK || take(own[k], &u) != S_OK) InterlockedIncrement(&lost);
+        DROP(u);
+    }
+}
+static void puts0(int r UNUSED) { puts_and_takes(0); }
+static void puts1(int r UNUSED) { puts_and_takes(1); }
+/// The data of two threads for one object: each is good until it is used.
+static void two_data(void) {
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    for (int k = 0; k < 2; k++) own[k] = memory();
+    together(1, puts0, puts1, NULL, NULL);
+    expect("every-one-good", !lost);
+    expect("count", one.count == 1);
+}
+
+static void takes_here(int r UNUSED) {
+    got[0] = NULL;
+    take(data[0], &got[0]);
+}
+static void disconnects(int r UNUSED) { CoDisconnectObject(U(&one), 0); }
+static void datum(int r UNUSED) { put(data[0], U(&one), MSHLFLAGS_NORMAL); }
+static void dropped(int r UNUSED) {
+    DROP(got[0]);
+    forget(data[0]);
+    wrong += one.count != 1;
+    one.count = 1;
+}
+/// The data is unmarshalled while the object is disconnected.
+static void disconnect_meanwhile(void) {
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    data[0] = memory();
+    together(60000, takes_here, disconnects, datum, dropped);
+    expect("count", !wrong);
+}
+
+static DWORD WINAPI marshals_it(void *p) {
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    put(p, U(&one), MSHLFLAGS_NORMAL);
+    SetEvent(second_in);
+    WaitForSingleObject(all_in, INFINITE);
+    CoUninitialize();
+    return 0;
+}
+/// Learn, CoDisconnectObject: "disconnects all remote process connections".
+static void disconnect_all(void) {
+    enum { N = 12 };
+    HANDLE t[N];
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    second_in = event();
+    all_in = CreateEventW(NULL, TRUE, FALSE, NULL);
+    for (int i = 0; i < N; i++) {
+        t[i] = start(marshals_it, memory());
+        WaitForSingleObject(second_in, INFINITE);
+    }
+    expect("held", one.count == 1 + N);
+    result("disconnect", CoDisconnectObject(U(&one), 0), S_OK);
+    // An apartment's reference is given back by the apartment.
+    SetEvent(all_in);
+    for (int i = 0; i < N; i++) ends(t[i]);
+    expect("let-go", one.count == 1);
+}
+
+static void many_data(void) {
+    enum { N = 700 };
+    IStream *s[N];
+    int bad = 0;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    for (int i = 0; i < N; i++) bad += put(s[i] = memory(), U(&one), MSHLFLAGS_TABLESTRONG) != S_OK;
+    expect("marshalled", !bad);
+    for (int i = 0; i < N; i++) {
+        forget(s[i]);
+        IStream_Release(s[i]);
+    }
+    expect("given-back", one.count == 1);
+}
+
+enum { OBJECTS = 300 };
+static Thing things[OBJECTS];
+static IStream *streams[OBJECTS];
+static int unmarshalled;
+static void marshal_many(void) {
+    for (int i = 0; i < OBJECTS; i++) {
+        things[i] = (Thing)THING;
+        unmarshalled += put(streams[i] = memory(), U(&things[i]), MSHLFLAGS_TABLESTRONG) != S_OK;
+    }
+}
+/// COM's identity rule: one object, one IUnknown, for its proxies too.
+static void many_proxies(void) {
+    static IUnknown *p[OBJECTS], *again;
+    Home sta;
+    int bad = 0;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    home_begin(&sta, COINIT_APARTMENTTHREADED, marshal_many);
+    expect("marshalled", !unmarshalled);
+    for (int i = 0; i < OBJECTS; i++) bad += take(streams[i], &p[i]) != S_OK;
+    expect("unmarshalled", !bad);
+    bad = 0;
+    for (int i = 0; i < OBJECTS; i++) {
+        take(streams[i], &again);
+        bad += !again || again != p[i];
+        DROP(again);
+        DROP(p[i]);
+    }
+    expect("one-identity", !bad);
+    home_end(&sta);
+}
+
+static void takes_and_drops(int k) {
+    IUnknown *u = NULL;
+    for (int i = 0; i < 150000; i++) {
+        if (take(own[k], &u) != S_OK) InterlockedIncrement(&lost);
+        DROP(u);
+    }
+}
+static void drops0(int r UNUSED) { takes_and_drops(0); }
+static void drops1(int r UNUSED) { takes_and_drops(1); }
+static void marshal_one(void) {
+    one.home = GetCurrentThreadId();
+    put(data[0], U(&one), MSHLFLAGS_TABLESTRONG);
+}
+/// One thread gets the apartment's proxy while another lets go of it.
+static void one_proxy(void) {
+    Home sta;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    data[0] = memory();
+    home_begin(&sta, COINIT_APARTMENTTHREADED, marshal_one);
+    for (int k = 0; k < 2; k++) IStream_Clone(data[0], &own[k]);
+    together(1, drops0, drops1, NULL, NULL);
+    expect("every-one-good", !lost);
+    forget(data[0]);
+    expect("apartment-ends", home_end(&sta));
+    expect("count", one.count == 1);
+}
+
+/// Learn, "Single-Threaded Apartments": the object is called on its thread
+/// alone, whoever releases the data.
+static void release_elsewhere(void) {
+    Home sta;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    data[0] = memory();
+    home_begin(&sta, COINIT_APARTMENTTHREADED, marshal_one);
+    result("release", forget(data[0]), S_OK);
+    expect("apartment-ends", home_end(&sta));
+    expect("own-thread", !one.strangers);
+    expect("count", one.count == 1);
+}
+
+// ------------------------------------------------------------ the free-threaded marshaler
+
+/// Learn, MSHLFLAGS and CoReleaseMarshalData: strong data holds the object
+/// until it is released, weak data does not, normal data until it is
+/// unmarshalled or released.
+static void free_threaded(void) {
+    static const struct {
+        const char *name;
+        DWORD flags;
+        LONG holds;
+    } kinds[] = {{"normal", MSHLFLAGS_NORMAL, 1}, {"strong", MSHLFLAGS_TABLESTRONG, 1}, {"weak", MSHLFLAGS_TABLEWEAK, 0}};
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    CoCreateFreeThreadedMarshaler(U(&one), &one.marshaler);
+    const LONG base = one.count;
+    for (int i = 0; i < 3; i++) {
+        IStream *s = memory();
+        IUnknown *u = NULL;
+        printf("%s: ", kinds[i].name);
+        result("marshal", put(s, U(&one), kinds[i].flags), S_OK);
+        printf("%s: ", kinds[i].name);
+        expect("holds", one.count == base + kinds[i].holds);
+        for (int k = 0; k < 2 && kinds[i].flags != MSHLFLAGS_NORMAL; k++) {
+            printf("%s: ", kinds[i].name);
+            result("unmarshal", take(s, &u), S_OK);
+            DROP(u);
+        }
+        printf("%s: ", kinds[i].name);
+        expect("holds-still", one.count == base + kinds[i].holds);
+        forget(s);
+        printf("%s: ", kinds[i].name);
+        expect("released", one.count == base);
+        one.count = base;
+        IStream_Release(s);
+    }
+}
+
+// ------------------------------------------------------------ error objects
+
+static void sets_another(void) { SetErrorInfo(0, (IErrorInfo *)&two); }
+static DWORD WINAPI leaves_an_error(void *unused UNUSED) {
+    SetErrorInfo(0, (IErrorInfo *)&one);
+    one.released = sets_another;
+    return 0;
+}
+/// A thread ends with an error object, whose Release sets another one: the
+/// thread keeps neither.
+static void error_at_the_end(void) {
+    expect("thread-ends", ends(start(leaves_an_error, NULL)));
+    expect("first", one.count == 1);
+    expect("second", two.count == 1);
+}
+
+static ICreateErrorInfo *made;
+static IErrorInfo *error;
+static LONG torn;
+static WCHAR as[301], bs[301];
+static void sets_source(int r UNUSED) {
+    for (int i = 0; i < 60000; i++) ICreateErrorInfo_SetSource(made, i & 1 ? as : bs);
+}
+static void gets_source(int r UNUSED) {
+    for (int i = 0; i < 60000; i++) {
+        BSTR b = NULL;
+        if (IErrorInfo_GetSource(error, &b) != S_OK || !b || wcscmp(b, b[0] == 'a' ? as : bs)) InterlockedIncrement(&torn);
+        SysFreeString(b);
+    }
+}
+static void error_strings(void) {
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    for (int i = 0; i < 300; i++) as[i] = 'a', bs[i] = 'b';
+    CreateErrorInfo(&made);
+    ICreateErrorInfo_QueryInterface(made, &IID_IErrorInfo, (void **)&error);
+    ICreateErrorInfo_SetSource(made, as);
+    together(1, sets_source, gets_source, NULL, NULL);
+    expect("whole-strings", !torn);
+}
+
+// ------------------------------------------------------------ calls
+
+static volatile LONG stop;
+static LONG stray;
+static DWORD WINAPI watches(void *unused UNUSED) {
+    while (!stop) {
+        HANDLE e[8];
+        for (int i = 0; i < 8; i++) e[i] = event();
+        for (int i = 0; i < 8; i++) {
+            // Nobody sets it.
+            if (WaitForSingleObject(e[i], 0) != WAIT_TIMEOUT) InterlockedIncrement(&stray);
+            CloseHandle(e[i]);
+        }
+    }
+    return 0;
+}
+static DWORD WINAPI wakes(void *s) {
+    IUnknown *p = NULL, *u = NULL;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    take(s, &p);
+    while (!stop) IUnknown_QueryInterface(p, &IID_IStream, (void **)&u);
+    DROP(p);
+    CoUninitialize();
+    return 0;
+}
+static void marshal_other(void) { put(data[1], U(&two), MSHLFLAGS_NORMAL); }
+/// A call's reply wakes the caller and nothing else, however the caller found
+/// out that it is there.
+static void replies(void) {
+    Home mta;
+    HANDLE t[3];
+    IUnknown *p = NULL, *u = NULL;
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    for (int i = 0; i < 2; i++) data[i] = memory();
+    put(data[0], U(&one), MSHLFLAGS_NORMAL);
+    home_begin(&mta, COINIT_MULTITHREADED, marshal_other);
+    take(data[1], &p);
+    t[0] = start(watches, NULL), t[1] = start(watches, NULL), t[2] = start(wakes, data[0]);
+    const ULONGLONG until = GetTickCount64() + 4000;
+    while (GetTickCount64() < until) IUnknown_QueryInterface(p, &IID_IStream, (void **)&u);
+    stop = 1;
+    DWORD i;
+    CoWaitForMultipleHandles(COWAIT_WAITALL, 8000, 3, t, &i);
+    expect("no-stray-wake", !stray);
+    DROP(p);
+    home_end(&mta);
+}
+
+// ------------------------------------------------------------ server DLLs
+
+#ifdef _WIN64
+/// m9_com_server.dll's plain class, whose DllCanUnloadNow goes by its objects.
+DEFINE_GUID(CLSID_Server, 0x6d770001, 0, 0x4d77, 0x80, 0, 0, 0, 0, 0, 0, 1);
+static LONG not_made;
+static void makes(int r UNUSED) {
+    got[0] = NULL;
+    if (CoCreateInstance(&CLSID_Server, NULL, CLSCTX_INPROC_SERVER, &IID_IUnknown, (void **)&got[0]) != S_OK)
+        InterlockedIncrement(&not_made);
+}
+static void frees(int r UNUSED) { CoFreeUnusedLibraries(); }
+static void unload_all(int r UNUSED) { CoFreeUnusedLibraries(); }
+static void uses(int r UNUSED) {
+    if (got[0]) refs(got[0]);
+    DROP(got[0]);
+}
+/// A server is not unloaded under the activation that is using it.
+static void unload(void) {
+    static const WCHAR key[] = L"Software\\Classes\\CLSID\\{6d770001-0000-4d77-8000-000000000001}\\InprocServer32";
+    WCHAR path[MAX_PATH];
+    HKEY k;
+    GetModuleFileNameW(NULL, path, MAX_PATH);
+    wcscpy(wcsrchr(path, '\\') + 1, L"m9_com_server.dll");
+    RegCreateKeyExW(HKEY_LOCAL_MACHINE, key, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL);
+    RegSetValueExW(k, NULL, 0, REG_SZ, (BYTE *)path, (DWORD)(2 * wcslen(path) + 2));
+    RegSetValueExW(k, L"ThreadingModel", 0, REG_SZ, (BYTE *)L"Both", 10);
+    RegCloseKey(k);
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    together(3000, makes, frees, unload_all, uses);
+    expect("every-one-made", !not_made);
+}
+#endif
+
+// ------------------------------------------------------------ the parts
+
+static const struct {
+    const char *name;
+    void (*run)(void);
+} parts[] = {
+    {"crash-in-register", crash_in_register},
+    {"addref-registers", addref_registers},
+    {"many-classes", many_classes},
+    {"many-apartments", many_apartments},
+    {"dying-apartment", dying_apartment},
+    {"next-mta", next_mta},
+    {"other-apartment", other_apartment},
+    {"one-host", one_host},
+    {"taken-once", taken_once},
+    {"two-data", two_data},
+    {"disconnect-meanwhile", disconnect_meanwhile},
+    {"disconnect-all", disconnect_all},
+    {"many-data", many_data},
+    {"many-proxies", many_proxies},
+    {"one-proxy", one_proxy},
+    {"release-elsewhere", release_elsewhere},
+    {"free-threaded", free_threaded},
+    {"error-at-the-end", error_at_the_end},
+    {"error-strings", error_strings},
+    {"replies", replies},
+#ifdef _WIN64
+    {"unload", unload},
+#endif
+};
+
+/// Run part `name` in a process of its own.
+static void apart(const char *name) {
+    char exe[MAX_PATH], line[2 * MAX_PATH];
+    STARTUPINFOA si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    DWORD code = 1;
+    GetModuleFileNameA(NULL, exe, MAX_PATH);
+    snprintf(line, sizeof line, "\"%s\" %s", exe, name);
+    printf("-- %s\n", name);
+    fflush(stdout);
+    if (!CreateProcessA(NULL, line, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) return check("process", 0);
+    if (WaitForSingleObject(pi.hProcess, 20000) != WAIT_OBJECT_0) {
+        TerminateProcess(pi.hProcess, 1);
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        printf("%s: FAIL (it hangs)\n", name);
+    }
+    GetExitCodeProcess(pi.hProcess, &code);
+    check(name, code == 0);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+}
+
+int main(int argc, char **argv) {
+    for (size_t i = 0; i < sizeof parts / sizeof *parts; i++) {
+        if (argc < 2)
+            apart(parts[i].name);
+        else if (!strcmp(argv[1], parts[i].name)) {
+            part(parts[i].name, parts[i].run);
+            fflush(stdout);
+            // Threads that wait for ever may be left.
+            TerminateProcess(GetCurrentProcess(), fails != 0);
+        }
+    }
+    return finish();
+}
