@@ -171,10 +171,7 @@ const ERROR_INVALID_DRIVE: u32 = 15;
 /// parameter with `EACCES` and `_doserrno` `ERROR_INVALID_DRIVE`.
 pub fn chdrive_in(st: impl Crt, drive: i32) -> i32 {
     if !(1..=26).contains(&drive) {
-        invalid::parameter_for(st);
-        st.doserrno().write(ERROR_INVALID_DRIVE);
-        errno::set_in(st, EACCES);
-        return -1;
+        return invalid::fail_dos(st, ERROR_INVALID_DRIVE, EACCES, -1);
     }
     let name = [u16::from(b'A') + drive as u16 - 1, u16::from(b':'), 0];
     os(st, SetCurrentDirectoryW(start_of(&name)))
@@ -186,11 +183,11 @@ const ERROR_INVALID_PARAMETER: u32 = 87;
 /// or 1 to 26; the clusters and sector sizes `GetDiskFreeSpaceW` gives, 0;
 /// else the operating system's error, recorded in `_doserrno` and `errno`.
 /// A NULL `driveinfo` or a drive above 26 is an invalid parameter
-/// returning `EINVAL`, in msvcrt `ERROR_INVALID_PARAMETER` (native run
-/// 52106714478, D1418).
-pub fn getdiskfree_in<S: Crt>(st: S, drive: u32, out: GuestPtr<Diskfree>) -> u32 {
+/// returning `ERROR_INVALID_PARAMETER` (native runs 52106714478 for msvcrt,
+/// D1418, and C2 for both, D1461).
+pub fn getdiskfree_in(st: impl Crt, drive: u32, out: GuestPtr<Diskfree>) -> u32 {
     if out.is_null() || drive > 26 {
-        return invalid::fail_in(st, if S::LEGACY_TEXT { ERROR_INVALID_PARAMETER } else { EINVAL as u32 });
+        return invalid::fail_in(st, ERROR_INVALID_PARAMETER);
     }
     let root = [u16::from(b'A') + drive as u16 - 1, u16::from(b':'), u16::from(b'\\'), 0];
     let at = if drive == 0 { GuestPtr::null() } else { start_of(&root) };
@@ -248,7 +245,8 @@ const DRIVE_NO_ROOT_DIR: u32 = 1;
 
 /// The current directory of `drive` (0 the current drive's) in UTF-16, or `None` with the failure reported in `st` (`_wgetdcwd`,
 /// `_getdcwd`): a drive outside A: to Z: or one that does not exist is an
-/// invalid parameter with `EACCES`.
+/// invalid parameter with `EACCES` and `_doserrno` `ERROR_INVALID_DRIVE`. Windows
+/// runs the handler twice for it (native run C2), ours once.
 pub fn drive_dir<S: Crt>(st: S, drive: i32) -> Option<Block<S, u16>> {
     if drive == 0 {
         return wide_result(st, GetCurrentDirectoryW);
@@ -256,9 +254,7 @@ pub fn drive_dir<S: Crt>(st: S, drive: i32) -> Option<Block<S, u16>> {
     let letter = if (1..=26).contains(&drive) { u16::from(b'A') + drive as u16 - 1 } else { 0 };
     let root = [letter, u16::from(b':'), u16::from(b'\\'), 0];
     if letter == 0 || GetDriveTypeW(start_of(&root)) <= DRIVE_NO_ROOT_DIR {
-        invalid::parameter_for(st);
-        errno::set_in(st, EACCES);
-        return None;
+        return invalid::fail_dos(st, ERROR_INVALID_DRIVE, EACCES, None);
     }
     let name = [letter, u16::from(b':'), u16::from(b'.'), 0];
     wide_result(st, |n, b| GetFullPathNameW(start_of(&name), n, b, GuestPtr::null()))
@@ -268,9 +264,10 @@ pub fn drive_dir<S: Crt>(st: S, drive: i32) -> Option<Block<S, u16>> {
 /// new block of at least `maxlen` units the caller frees; `ERANGE` when the
 /// directory does not fit. `char *_getcwd(char *buffer, int maxlen)` (D892) is
 /// the same with the directory converted as every narrow name is (the file code
-/// page of the state's locale, D888, D890); its `maxlen` counts bytes.
-pub fn getcwd_in<U: NameUnit>(st: impl Crt, buffer: GuestPtr<U>, maxlen: i32) -> GuestPtr<U> {
-    if !buffer.is_null() && maxlen <= 0 {
+/// page of the state's locale, D888, D890); its `maxlen` counts bytes. For
+/// msvcrt a buffer of 0 is one too small (native run C2, D1461).
+pub fn getcwd_in<S: Crt, U: NameUnit>(st: S, buffer: GuestPtr<U>, maxlen: i32) -> GuestPtr<U> {
+    if !buffer.is_null() && maxlen < i32::from(!S::LEGACY_TEXT) {
         return invalid::fail_in(st, GuestPtr::null());
     }
     dir_into(st, buffer, maxlen, wide_result(st, GetCurrentDirectoryW))
@@ -530,9 +527,7 @@ pub fn searchenv_s_at<S: Crt, U: NameUnit>(
     }
     if !U::store(file_codepage_in(st), path, size, start_of(&out)) {
         empty();
-        invalid::parameter_for(st);
-        errno::set_in(st, ERANGE);
-        return ERANGE;
+        return invalid::fail_with(st, ERANGE, ERANGE);
     }
     0
 }

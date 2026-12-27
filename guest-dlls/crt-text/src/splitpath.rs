@@ -76,9 +76,7 @@ pub fn makepath_s_at<U: Unit>(st: impl Crt, path: GuestPtr<U>, size: usize, part
     );
     if made.is_none() {
         path.write(U::NUL);
-        invalid::parameter_for(st);
-        errno::set_in(st, ERANGE);
-        return ERANGE;
+        return invalid::fail_with(st, ERANGE, ERANGE);
     }
     0
 }

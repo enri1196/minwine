@@ -1,23 +1,25 @@
 //! `signal`, `raise` and the exception-to-signal filter of the startup code
-//! for the calling runtime (D104, D187, D1271, D1329). The table of handlers
-//! is process-wide and each state's own. A handler is reset to `SIG_DFL`
-//! before it runs, but for a raised `SIGSEGV` or `SIGILL`.
+//! for the calling runtime (D104, D187, D1271, D1329). Each state has handlers
+//! of its own: those of `SIGILL`, `SIGFPE` and `SIGSEGV`, which an exception of
+//! the thread raises, are each thread's own, the others the process's (native run
+//! C2, D1461). A handler is reset to `SIG_DFL` before it runs, but for a raised
+//! `SIGSEGV` or `SIGILL`.
 
 use crt::signals::{SIGFPE, SIGILL, SIGSEGV, fpe_code, signal_of};
 use guest_common::atomic::Atomic;
 use guest_common::ptr::{FnPtr, GuestPtr};
 use nt_types::abi::ExceptionPointers;
 
-use crate::invalid;
 use crate::runtime::Runtime;
+use crate::{errno, invalid};
 
 /// A handler: `void (__cdecl *)(int)`. That of `SIGFPE` gets the
 /// floating-point error too ("signal", Microsoft Learn); the C calling
 /// convention lets a function take less than it is given.
 pub type SignalFn = extern "C" fn(i32, i32);
 
-/// What `signal` takes and gives: a function, or `SIG_DFL` 0, `SIG_IGN` 1 or
-/// `SIG_ERR` -1.
+/// What `signal` takes and gives: a function, or `SIG_DFL` 0, `SIG_IGN` 1,
+/// `SIG_GET` 2, `SIG_SGE` 3, `SIG_ACK` 4 or `SIG_ERR` -1.
 pub type Handler = FnPtr<SignalFn>;
 
 pub const SIGINT: i32 = 2;
@@ -28,9 +30,54 @@ pub const SIGABRT: i32 = 22;
 
 /// `_FPE_EXPLICITGEN`: the second argument of a raised `SIGFPE`.
 const FPE_EXPLICITGEN: i32 = 0x8c;
-const SIGNALS: [i32; 7] = [SIGINT, SIGILL, SIGFPE, SIGSEGV, SIGTERM, SIGBREAK, SIGABRT];
-/// The handlers of each CRT state ([`Crt::index`](crate::Crt::index)).
-static HANDLERS: [[Atomic<Handler>; 7]; 2] = [const { [const { Atomic::zero() }; 7] }; 2];
+/// The signals of the process, and their handlers in each CRT state
+/// ([`Crt::index`](crate::Crt::index)).
+const SIGNALS: [i32; 4] = [SIGINT, SIGTERM, SIGBREAK, SIGABRT];
+static HANDLERS: [[Atomic<Handler>; 4]; 2] = [const { [const { Atomic::zero() }; 4] }; 2];
+/// The signals of a thread, in the order of [`ThreadHandlers`].
+const THREAD_SIGNALS: [i32; 3] = [SIGILL, SIGFPE, SIGSEGV];
+/// A thread's own handlers.
+pub type ThreadHandlers = [Handler; 3];
+
+/// Where a signal's handler is.
+#[derive(Clone, Copy)]
+enum Slot {
+    Process(&'static Atomic<Handler>),
+    /// The calling thread's.
+    Thread(GuestPtr<Handler>),
+}
+
+impl Slot {
+    fn get(self) -> Handler {
+        match self {
+            Slot::Process(slot) => slot.load(),
+            Slot::Thread(slot) => slot.read(),
+        }
+    }
+
+    /// Put `handler` there, and give the one before it.
+    fn swap(self, handler: Handler) -> Handler {
+        match self {
+            Slot::Process(slot) => slot.swap(handler),
+            Slot::Thread(slot) => {
+                let old = slot.read();
+                slot.write(handler);
+                old
+            }
+        }
+    }
+
+    /// Put `SIG_DFL` in the place of `handler`; false when it is no longer there.
+    fn reset(self, handler: Handler) -> bool {
+        match self {
+            Slot::Process(slot) => slot.compare_exchange(handler, Handler::null()).is_ok(),
+            Slot::Thread(slot) => {
+                slot.write(Handler::null());
+                true
+            }
+        }
+    }
+}
 
 /// What to do about a signal.
 enum Action {
@@ -49,35 +96,40 @@ impl Action {
     }
 }
 
-/// `sig`'s handler in `st`'s table.
-fn slot(st: impl Runtime, sig: i32) -> Option<&'static Atomic<Handler>> {
+/// `sig`'s handler in `st`.
+fn slot(st: impl Runtime, sig: i32) -> Option<Slot> {
     let sig = if sig == SIGABRT_COMPAT { SIGABRT } else { sig };
-    SIGNALS.iter().position(|&s| s == sig).map(|i| &HANDLERS[st.index()][i])
+    if let Some(i) = THREAD_SIGNALS.iter().position(|&s| s == sig) {
+        return Some(Slot::Thread(st.thread_signals().cast::<Handler>().add(i)));
+    }
+    SIGNALS.iter().position(|&s| s == sig).map(|i| Slot::Process(&HANDLERS[st.index()][i]))
 }
 
-/// `signal` in `st`: the previous handler; an unknown signal, or a handler
-/// that can be no function, is an invalid parameter and `SIG_ERR`.
-/// msvcrt leaves `errno` as it was for the unknown one (native run 52106714478,
-/// D1418).
+/// `signal` in `st`: the handler until now. `SIG_GET` only asks for it. An unknown
+/// signal, `SIG_SGE` and `SIG_ACK` are `SIG_ERR` with `EINVAL`, but no invalid
+/// parameter, and in msvcrt without `errno`; any other number is taken for a
+/// function (native runs 52106714478, D1418, C2 and C4, D1461).
 pub fn signal_in<R: Runtime>(st: R, sig: i32, handler: Handler) -> Handler {
-    let error = Handler::new(nt_types::wide(nt_types::Ptr::MAX));
-    let Some(s) = slot(st, sig) else {
-        return if R::LEGACY { error } else { invalid::fail_in(st, error) };
-    };
-    if handler == error || (2..0x10000).contains(&handler.addr()) {
-        return invalid::fail_in(st, error);
+    match (slot(st, sig), handler.addr()) {
+        (None, _) | (_, 3 | 4) => {
+            if !R::LEGACY {
+                errno::set_in(st, errno::EINVAL);
+            }
+            Handler::new(nt_types::wide(nt_types::Ptr::MAX))
+        }
+        (Some(s), 2) => s.get(),
+        (Some(s), _) => s.swap(handler),
     }
-    s.swap(handler)
 }
 
 /// What `s` says of its signal now. A function to call is `SIG_DFL` from here,
 /// if `reset` asks for it: another thread may set another handler at any time,
 /// and what is called is what was there when it was reset (D1461).
-fn take(s: &Atomic<Handler>, reset: bool) -> Action {
+fn take(s: Slot, reset: bool) -> Action {
     loop {
-        let handler = s.load();
+        let handler = s.get();
         let action = Action::of(handler);
-        if !reset || !matches!(action, Action::Call(_)) || s.compare_exchange(handler, Handler::null()).is_ok() {
+        if !reset || !matches!(action, Action::Call(_)) || s.reset(handler) {
             return action;
         }
     }
@@ -133,7 +185,9 @@ pub fn raise_in(st: impl Runtime, sig: i32) -> i32 {
 /// `abort`'s `raise(SIGABRT)` in `st`'s table: runs a handler if one is
 /// set, and returns otherwise so `abort` can finish.
 pub fn raise_abort_in(st: impl Runtime) {
-    if let Action::Call(handler) = take(&HANDLERS[st.index()][6], true) {
+    if let Some(s) = slot(st, SIGABRT)
+        && let Action::Call(handler) = take(s, true)
+    {
         deliver(st, SIGABRT, handler, None);
     }
 }

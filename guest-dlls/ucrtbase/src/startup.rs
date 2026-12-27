@@ -328,15 +328,12 @@ pub(crate) fn environment(st: errno::State) -> Environment {
 /// Make `st`'s table of the width `U` if there is none; whether there is one.
 /// The caller holds [`ENVIRONMENT_LOCK`].
 pub(crate) fn make_environment<U: EnvUnit>(st: errno::State) -> bool {
-    if st == errno::State::App {
-        return make_from_os::<U>(st);
-    }
-    // The OS state's narrow table exists from startup (D676), so a wide change
-    // reaches it too.
-    let snapshot = OS_SNAPSHOT.load();
-    if OS_ENVIRON.load().is_null() && !snapshot.is_null() {
+    // Each state's narrow table exists from startup (D676; native runs C2 and C4,
+    // D1461), so a wide change reaches it too.
+    let (tables, snapshot) = (environment(st), SNAPSHOT.load());
+    if tables.narrow.load().is_null() && !snapshot.is_null() {
         let Some(table) = build_environment::<_, u8>(st, snapshot) else { return false };
-        table.publish(&environment(st));
+        table.publish(&tables);
     }
     make_from_os::<u8>(st) && make_from_os::<U>(st)
 }
@@ -389,13 +386,11 @@ twin! {
     _get_initial_wide_environment, _o__get_initial_wide_environment => initial_wide_in() -> Table<u16>
 }
 
-/// `st`'s `_environ`. The OS state's table exists from startup (D676: a
-/// copy of the environment then), so its pointer is never NULL; the
-/// application's is made by the program's CRT startup.
+/// `st`'s `_environ`. The table exists from startup, a copy of the environment
+/// then (D676; the application's too, native runs C2 and C4, D1461), so its
+/// pointer is never NULL.
 fn p_environ_in(st: errno::State) -> GuestPtr<Table<u8>> {
-    if st == errno::State::Os {
-        table_of::<u8>(st);
-    }
+    table_of::<u8>(st);
     environment(st).narrow.ptr()
 }
 
@@ -418,19 +413,19 @@ twin! {
 
 // ------------------------------------------- the OS state's environment
 
-/// The OS global state's own environment (D154, D676 item 3): a copy of
-/// the OS block taken at process attach, its narrow table built from that
-/// copy on first use, and its wide table built from the process
-/// environment on first use. The `_o_` process twins read `PATH` and
+/// A copy of the OS block taken at process attach, which each state's narrow
+/// table is built from on first use.
+static SNAPSHOT: Atomic<GuestPtr<u16>> = Atomic::zero();
+/// The OS global state's own environment (D154, D676 item 3): its narrow table
+/// from [`SNAPSHOT`], its wide one from the process environment on first use. The `_o_` process twins read `PATH` and
 /// `SystemRoot` there; the OS-mode environment twins read and change them
 /// (D888): `_o__putenv` reaches them and the process environment, never the
 /// application's tables (r1 `env-after-os-putenv`).
-static OS_SNAPSHOT: Atomic<GuestPtr<u16>> = Atomic::zero();
 static OS_ENVIRON: TableSlot<u8> = Atomic::zero();
 static OS_WENVIRON: TableSlot<u16> = Atomic::zero();
 
 /// Called from `DLL_PROCESS_ATTACH`, after the heap: copy the OS block for
-/// the OS state's narrow table (its strings as they are at startup).
+/// the narrow tables (their strings as they are at startup).
 pub fn init() {
     RtlInitializeCriticalSection(ENVIRONMENT_LOCK.addr());
     let Some(os) = OsStrings::get() else { return };
@@ -439,7 +434,7 @@ pub fn init() {
     let copy = HeapBlock::new_zeroed(2 * units as u64);
     if let Some(copy) = copy {
         ptr::copy(copy.addr(), os.ptr().addr(), 2 * (units as u64 - 1));
-        OS_SNAPSHOT.store(GuestPtr::new(copy.into_raw()));
+        SNAPSHOT.store(GuestPtr::new(copy.into_raw()));
     }
 }
 

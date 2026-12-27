@@ -4,7 +4,7 @@
 
 use crt::calendar::Tm;
 use crt::fdinherit::Entry;
-use guest_common::handle::Handle;
+use guest_common::handle::{HModule, Handle};
 use guest_common::ptr::{FnPtr, GuestPtr};
 use guest_common::sync::CriticalSectionStorage;
 use nt_types::abi::ExceptionPointers;
@@ -13,6 +13,7 @@ use crate::Crt;
 use crate::clock::ZoneSlots;
 use crate::environ::{self, EnvUnit, Environment};
 use crate::math::MathErr;
+use crate::signal::ThreadHandlers;
 
 /// A C runtime's state, as its runtime functions need it.
 pub trait Runtime: Crt {
@@ -64,6 +65,14 @@ pub trait Runtime: Crt {
     /// This thread's slot for the handle `_endthread` closes: the one of a
     /// thread `_beginthread` made, or NULL.
     fn thread_handle() -> GuestPtr<Handle>;
+    /// This thread's slot for the DLL its function is in, which
+    /// `_beginthreadex` and `_beginthread` keep loaded until it ends; NULL in a
+    /// runtime that does not, msvcrt (native runs C2 and C4, D1461).
+    fn thread_module() -> GuestPtr<HModule> {
+        GuestPtr::null()
+    }
+    /// This thread's handlers of the signals that its own exceptions raise.
+    fn thread_signals(self) -> GuestPtr<ThreadHandlers>;
     /// This thread's `_fpecode` and `_pxcptinfoptrs`.
     fn fpecode(self) -> GuestPtr<i32>;
     fn exception_pointers(self) -> GuestPtr<GuestPtr<ExceptionPointers>>;

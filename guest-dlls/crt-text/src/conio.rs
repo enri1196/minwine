@@ -42,7 +42,7 @@ use guest_common::sync::CriticalSectionStorage;
 use crate::Crt;
 use crate::errno::{self, EBADF, EILSEQ, EINVAL};
 use crate::imports::*;
-use crate::invalid::fail_in;
+use crate::invalid::{fail_dos, fail_in, fail_late};
 use crate::locale::{file_codepage_in, mb_to_wide_in};
 use crate::lock::hold;
 use crate::printf::{GuestEnv, VaPtr};
@@ -436,7 +436,7 @@ pub fn putch_impl(st: impl Crt, c: i32) -> i32 {
 
 pub fn cputs_in(st: impl Crt, state: impl Crt, s: GuestPtr<u8>) -> i32 {
     if s.is_null() {
-        return fail_in(state, -1);
+        return fail_dos(state, 0, EINVAL, -1);
     }
     locked(|| {
         let mut sink = NarrowSink::new(st);
@@ -448,7 +448,7 @@ pub fn cputs_in(st: impl Crt, state: impl Crt, s: GuestPtr<u8>) -> i32 {
 
 pub fn cputws_in(state: impl Crt, s: GuestPtr<u16>) -> i32 {
     if s.is_null() {
-        return fail_in(state, -1);
+        return fail_dos(state, 0, EINVAL, -1);
     }
     locked(|| {
         let mut sink = WideSink { buf: [0; 256], n: 0, failed: false };
@@ -464,7 +464,7 @@ pub fn cputws_in(state: impl Crt, s: GuestPtr<u16>) -> i32 {
 
 fn print_result(state: impl Crt, r: Result<usize, Error>, failed: bool, unmappable: bool) -> i32 {
     match r {
-        Err(Error::Invalid) => fail_in(state, -1),
+        Err(Error::Invalid) => fail_late(state, -1),
         Err(Error::Encoding) => {
             errno::set_in(state, EILSEQ);
             -1
@@ -480,7 +480,7 @@ fn print_result(state: impl Crt, r: Result<usize, Error>, failed: bool, unmappab
 
 pub fn vcprintf_with<C: Unit>(st: impl Crt, state: impl Crt, format: GuestPtr<C>, va: VaPtr, cfg: &Config) -> i32 {
     if format.is_null() {
-        return fail_in(state, -1);
+        return fail_late(state, -1);
     }
     locked(|| {
         let mut env = GuestEnv::new_in(st, va);
@@ -566,11 +566,11 @@ fn cooked_read<U: Unit>(h: Handle, buf: GuestPtr<U>, count: u32) -> Result<usize
 /// `_cgets_s`/`_cgetws_s` in `state` (D660 item 2).
 pub fn cgets_in<U: Unit>(state: impl Crt, buf: GuestPtr<U>, size: usize, size_read: GuestPtr<usize>) -> i32 {
     if buf.is_null() || size == 0 {
-        return fail_in(state, EINVAL);
+        return fail_dos(state, 0, EINVAL, EINVAL);
     }
     buf.write(U::NUL);
     if size_read.is_null() {
-        return fail_in(state, EINVAL);
+        return fail_dos(state, 0, EINVAL, EINVAL);
     }
     size_read.write(0);
     locked(|| {

@@ -23,6 +23,7 @@ use crt_text::clock::ZoneName;
 use crt_text::environ::Environment;
 use crt_text::locale::LocalePtr;
 use crt_text::math::MathErr;
+use crt_text::signal::ThreadHandlers;
 use guest_common::field;
 use guest_common::handle::Handle;
 use guest_common::ptr::{self, FnPtr, GuestPtr};
@@ -199,6 +200,10 @@ impl crt_text::runtime::Runtime for Msvcrt {
 
     fn thread_handle() -> GuestPtr<Handle> {
         field!(errno::ptd(), Ptd.thread_handle).cast()
+    }
+
+    fn thread_signals(self) -> GuestPtr<ThreadHandlers> {
+        field!(errno::ptd(), Ptd.signals)
     }
 
     fn fpecode(self) -> GuestPtr<i32> {

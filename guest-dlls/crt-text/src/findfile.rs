@@ -26,7 +26,8 @@ impl Search {
     /// The search for the wide `pattern` and its first file.
     pub fn first(pattern: GuestPtr<u16>, data: &mut Win32FindDataW) -> Option<Search> {
         let h = FindFirstFileW(pattern, GuestPtr::of(data));
-        (h != INVALID_HANDLE).then_some(Search(h))
+        // Not `then_some`: a search that is none would be ended, and take the error.
+        (h != INVALID_HANDLE).then(|| Search(h))
     }
 
     /// The next file, if there is one.
@@ -174,10 +175,11 @@ pub fn find_next<D: FindData>(st: impl Crt, handle: SearchHandle, out: GuestPtr<
     0
 }
 
+/// `_findclose`; a handle that is none is `EINVAL`, without `_doserrno` (native
+/// run C2, D1461).
 pub fn findclose_in(st: impl Crt, handle: SearchHandle) -> i32 {
     if FindClose(Handle::from_wide(handle as u64)) == 0 {
-        st.os_error(GetLastError());
-        errno::set_in(st, ENOENT);
+        errno::set_in(st, EINVAL);
         return -1;
     }
     0

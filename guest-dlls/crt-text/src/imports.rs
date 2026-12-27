@@ -64,6 +64,13 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
         buffer: (guest_common::ptr::GuestPtr<u16>),
         size: u32,
     ) -> u32;
+    fn GetModuleHandleExW(
+        flags: u32,
+        name: (guest_common::ptr::GuestPtr<u16>),
+        module: (guest_common::ptr::GuestPtr<guest_common::handle::HModule>),
+    ) -> u32;
+    fn FreeLibrary(module: (guest_common::handle::HModule)) -> u32;
+    fn FreeLibraryAndExitThread(module: (guest_common::handle::HModule), code: u32) -> !;
     fn GetEnvironmentStringsW() -> guest_common::ptr::GuestPtr<u16>;
     fn FreeEnvironmentStringsW(block: (guest_common::ptr::GuestPtr<u16>)) -> u32;
     fn SetEnvironmentVariableA(

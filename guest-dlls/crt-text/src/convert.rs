@@ -8,7 +8,7 @@ use crt::secure::{Outcome, int_text, int_text_s};
 use crt::strto;
 use guest_common::ptr::GuestPtr;
 
-use crate::errno::{self, EINVAL, ERANGE};
+use crate::errno::{self, ERANGE};
 use crate::locale::LocalePtr;
 use crate::unit::{Unit, answer};
 use crate::{Crt, invalid};
@@ -44,8 +44,11 @@ pub fn integer<S: Crt, U: Unit>(
     bits: u32,
 ) -> u64 {
     answer(end, s);
-    if s.is_null() || base == 1 || !(0..=36).contains(&base) {
+    if s.is_null() {
         return invalid::fail_in(st, 0);
+    }
+    if base == 1 || !(0..=36).contains(&base) {
+        return invalid::fail_late(st, 0);
     }
     let r = strto::int_in(digits::<S, U>(s), base as u32, signed, bits, S::LEGACY_TEXT);
     if r.end > 0 {
@@ -69,7 +72,12 @@ pub fn atoi_in<S: Crt, U: Unit>(st: S, s: GuestPtr<U>) -> i32 {
     }
 }
 
-pub fn atoll_in<U: Unit>(st: impl Crt, s: GuestPtr<U>) -> i64 {
+/// `_atoi64` and `_wtoi64`; msvcrt's take a NULL string as 0 too (native run C2,
+/// D1461).
+pub fn atoll_in<S: Crt, U: Unit>(st: S, s: GuestPtr<U>) -> i64 {
+    if S::LEGACY_TEXT && s.is_null() {
+        return 0;
+    }
     integer(st, s, GuestPtr::null(), 10, true, 64) as i64
 }
 
@@ -178,9 +186,7 @@ impl Digits {
 fn to_text<U: Unit>(st: impl Crt, v: Digits, buf: GuestPtr<U>, radix: i32) -> GuestPtr<U> {
     if buf.is_null() || !(2..=36).contains(&radix) {
         answer(buf, U::NUL);
-        errno::set_in(st, EINVAL);
-        invalid::parameter_for(st);
-        return buf;
+        return invalid::fail_in(st, buf);
     }
     let (text, n) = v.text(radix);
     put_ascii(buf, &text[..n]);
@@ -260,6 +266,8 @@ pub fn ui64toa_s_in<U: Unit>(st: impl Crt, value: u64, buf: GuestPtr<U>, size: u
 /// return for a number out of range.
 const OVERFLOW: i32 = 3;
 const UNDERFLOW: i32 = 4;
+/// What they return for a NULL argument (native run C2, D1461).
+const NO_ARGUMENT: i32 = 1;
 
 /// What `_atodbl` and `_atoflt` return for a result `r`.
 fn range_code<T: strto::Real>(r: &strto::Float<T>) -> i32 {
@@ -282,7 +290,7 @@ fn old_code(range: OldRange) -> i32 {
 /// `value` is an `_CRT_DOUBLE`, a structure of one `double`.
 pub fn atodbl_in<S: Crt>(st: S, value: GuestPtr<f64>, s: GuestPtr<u8>) -> i32 {
     if value.is_null() || s.is_null() {
-        return invalid::fail_in(st, EINVAL);
+        return invalid::fail_in(st, NO_ARGUMENT);
     }
     let (v, code) = if S::LEGACY_FLOATS {
         let (v, range) = longdouble::old_real::<f64>(float_units::<S, u8>(s));
@@ -298,7 +306,7 @@ pub fn atodbl_in<S: Crt>(st: S, value: GuestPtr<f64>, s: GuestPtr<u8>) -> i32 {
 /// `value` is an `_CRT_FLOAT`, a structure of one `float`.
 pub fn atoflt_in<S: Crt>(st: S, value: GuestPtr<f32>, s: GuestPtr<u8>) -> i32 {
     if value.is_null() || s.is_null() {
-        return invalid::fail_in(st, EINVAL);
+        return invalid::fail_in(st, NO_ARGUMENT);
     }
     let (v, code) = if S::LEGACY_FLOATS {
         let (v, range) = longdouble::old_real::<f32>(float_units::<S, u8>(s));
@@ -313,7 +321,7 @@ pub fn atoflt_in<S: Crt>(st: S, value: GuestPtr<f32>, s: GuestPtr<u8>) -> i32 {
 
 pub fn atoldbl_in<S: Crt>(st: S, value: GuestPtr<LongDouble>, s: GuestPtr<u8>) -> i32 {
     if value.is_null() || s.is_null() {
-        return invalid::fail_in(st, EINVAL);
+        return invalid::fail_in(st, NO_ARGUMENT);
     }
     let (d, code) = if S::LEGACY_FLOATS {
         let (d, range) = longdouble::old_extended(float_units::<S, u8>(s));

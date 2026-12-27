@@ -25,7 +25,7 @@ impl<S: Crt, T> Block<S, T> {
     fn allocate(st: S, n: usize, zero: bool) -> Option<Block<S, T>> {
         // No heap has room for a product too large for a `size_t`.
         let at = st.alloc(n.saturating_mul(size_of::<T>()), zero).cast();
-        (!at.is_null()).then_some(Block { st, at })
+        (!at.is_null()).then(|| Block { st, at })
     }
 
     pub fn ptr(&self) -> GuestPtr<T> {

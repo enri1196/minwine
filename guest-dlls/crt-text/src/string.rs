@@ -803,14 +803,22 @@ pub fn strset(st: impl Crt, s: GuestPtr<u8>, c: i32, count: usize) -> GuestPtr<u
     s
 }
 
-/// The `_s` forms' checks, then [`set_units`].
+/// The `_s` forms' checks, then [`set_units`]. The narrow ones look for the end
+/// while they write: without one, all but the last of the `size` characters are
+/// set, then the first is NUL (native run C2, D1461).
 pub fn set_s<U: Unit>(st: impl Crt, s: GuestPtr<U>, size: usize, c: U, count: usize) -> i32 {
     match crate::secure::in_place(s, size) {
         Ok(len) => {
             set_units(s, c, count.min(len));
             0
         }
-        Err(e) => invalid::fail_in(st, e),
+        Err(e) => {
+            if !U::WIDE && !s.is_null() && size > 1 {
+                // The first is NUL by now.
+                set_units(s.add(1), c, count.min(size - 1).saturating_sub(1));
+            }
+            invalid::fail_in(st, e)
+        }
     }
 }
 

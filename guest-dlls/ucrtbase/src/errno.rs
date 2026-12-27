@@ -15,7 +15,8 @@ use guest_common::ptr::{self, GuestPtr};
 use crate::imports::{FlsAlloc, FlsGetValue, FlsSetValue, GetLastError, HeapBlock, SetLastError};
 use crt_text::environ::{EnvUnit, Environment};
 use crt_text::math::MathErr;
-use guest_common::handle::Handle;
+use crt_text::signal::ThreadHandlers;
+use guest_common::handle::{HModule, Handle};
 use guest_common::ptr::FnPtr;
 use guest_common::sync::CriticalSectionStorage;
 use nt_types::abi::ExceptionPointers;
@@ -33,8 +34,8 @@ pub const EILSEQ: i32 = 42;
 
 nt_types::abi_struct! {
     // Today's offsets (the `field` constants this struct replaces).
-    #[layout(size = 5632, x86 = 5488, no_padding)]
-    /// The per-thread block, minwine's own layout: a zeroed 5632-byte (5488 on x86) process-heap block a heap walk or `HeapSize`
+    #[layout(size = 5696, x86 = 5520, no_padding)]
+    /// The per-thread block, minwine's own layout: a zeroed 5696-byte (5520 on x86) process-heap block a heap walk or `HeapSize`
     /// shows (D688 rule 3). The program holds interior pointers into it
     /// (`_errno`, `__doserrno`, `__fpecode`, `localeconv`, `gmtime`,
     /// `asctime`, `_wasctime`) and writes through them, so it is reached only
@@ -138,6 +139,13 @@ nt_types::abi_struct! {
         /// characters and padding.
         pub tmpnam: [u8; 264] = 4848 | 4704,
         pub wtmpnam: [u16; 260] = 5112 | 4968,
+        /// Each state's handlers of the thread's own signals, and the DLL that a
+        /// thread of `_beginthreadex` keeps loaded (D1461).
+        pub signals: ThreadHandlers = 5632 | 5488,
+        pub os_signals: ThreadHandlers = 5656 | 5500,
+        pub thread_module: HModule = 5680 | 5512,
+        /// Keeps the block a multiple of 8 bytes on x86 too; zero.
+        pub _pad3: Ptr = 5688 | 5516,
     }
 }
 
@@ -561,6 +569,15 @@ impl crt_text::runtime::Runtime for State {
 
     fn thread_handle() -> GuestPtr<Handle> {
         field!(ptd(), Ptd.thread_handle).cast()
+    }
+
+    fn thread_module() -> GuestPtr<HModule> {
+        field!(ptd(), Ptd.thread_module)
+    }
+
+    fn thread_signals(self) -> GuestPtr<ThreadHandlers> {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.signals) } else { field!(p, Ptd.os_signals) }
     }
 
     fn cvt_buf(self) -> GuestPtr<[u8; 352]> {

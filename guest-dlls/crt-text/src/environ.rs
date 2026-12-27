@@ -368,7 +368,7 @@ pub struct OsStrings(GuestPtr<u16>);
 impl OsStrings {
     pub fn get() -> Option<OsStrings> {
         let block = GetEnvironmentStringsW();
-        (!block.is_null()).then_some(OsStrings(block))
+        (!block.is_null()).then(|| OsStrings(block))
     }
 
     pub fn ptr(&self) -> GuestPtr<u16> {
@@ -519,11 +519,11 @@ pub fn value_copy<S: Runtime, U: EnvUnit>(st: S, name: GuestPtr<U>) -> Result<Op
     }
 }
 
-/// `getenv_s` and `_wgetenv_s`. msvcrt returns `ERANGE` for a buffer too small
-/// without setting `errno`, which its wide form showed (native run 52106714478,
-/// D1418).
-pub fn getenv_s_in<R: Runtime, U: EnvUnit>(
-    st: R,
+/// `getenv_s` and `_wgetenv_s`: `ERANGE` for a buffer too small, without setting
+/// `errno` (native runs 52106714478 for msvcrt's wide form, D1418, and C4 for
+/// both runtimes, D1461).
+pub fn getenv_s_in<U: EnvUnit>(
+    st: impl Runtime,
     required: GuestPtr<usize>,
     buffer: GuestPtr<U>,
     size: usize,
@@ -547,9 +547,6 @@ pub fn getenv_s_in<R: Runtime, U: EnvUnit>(
         return 0;
     }
     if size < need {
-        if !R::LEGACY {
-            errno::set_in(st, ERANGE);
-        }
         return ERANGE;
     }
     copy_units(buffer, value.ptr(), need);
@@ -686,15 +683,16 @@ fn change<U: EnvUnit>(st: impl Runtime, text: GuestPtr<U>, name_len: usize) -> O
     Some(())
 }
 
-/// `_putenv` and `_wputenv`: 0, or -1.
+/// `_putenv` and `_wputenv`: 0, or -1. A text without a name or a `=` is
+/// `EINVAL`, but no invalid parameter (native run C4, D1461).
 pub fn putenv_in<U: EnvUnit>(st: impl Runtime, text: GuestPtr<U>) -> i32 {
     if text.is_null() {
         return invalid::fail_in(st, -1);
     }
     let Some(own) = own_text(st, text) else { return -1 };
     let Some(name_len) = name_length(own.ptr()) else {
-        drop(own);
-        return invalid::fail_in(st, -1);
+        errno::set_in(st, EINVAL);
+        return -1;
     };
     change(st, own.ptr(), name_len).map_or(-1, |()| 0)
 }
@@ -702,10 +700,10 @@ pub fn putenv_in<U: EnvUnit>(st: impl Runtime, text: GuestPtr<U>) -> i32 {
 /// `_putenv_s` and `_wputenv_s` (D883): a NULL `varname` or `value_string`
 /// is the invalid parameter, `EINVAL` returned and set (Learn's table); an
 /// empty value removes the variable (Learn), as `_putenv("name=")` does.
-/// An empty name or one holding `=` is `EINVAL` too (inferred: Learn does
-/// not say). The "name=value" text goes as `_putenv`'s, so both CRT
-/// tables and the OS block change together (D211). A failure that set no
-/// errno (an allocation) is `ENOMEM` (inferred).
+/// A name with a `=` ends there, as `_putenv` would have it (native run C4,
+/// D1461); an empty one is `EINVAL` as there (inferred). The "name=value" text
+/// goes as `_putenv`'s, so both CRT tables and the OS block change together
+/// (D211). A failure that set no errno (an allocation) is `ENOMEM` (inferred).
 pub fn putenv_s_in<U: EnvUnit>(st: impl Runtime, name: GuestPtr<U>, value: GuestPtr<U>) -> i32 {
     if name.is_null() || value.is_null() {
         return invalid::fail_in(st, EINVAL);
@@ -716,11 +714,10 @@ pub fn putenv_s_in<U: EnvUnit>(st: impl Runtime, name: GuestPtr<U>, value: Guest
     copy_units(text.ptr(), name, n);
     text.ptr().add(n).write(equals);
     copy_units(text.ptr().add(n + 1), value, v);
-    // The name up to its first `=` is the whole one, unless it has one.
-    if n == 0 || name_length(text.ptr()) != Some(n) {
-        drop(text);
-        return invalid::fail_in(st, EINVAL);
-    }
+    let Some(n) = name_length(text.ptr()) else {
+        errno::set_in(st, EINVAL);
+        return EINVAL;
+    };
     let saved = errno::get_in(st);
     errno::set_in(st, 0);
     if change(st, text.ptr(), n).is_some() {

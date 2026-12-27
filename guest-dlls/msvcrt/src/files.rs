@@ -256,7 +256,8 @@ pub extern "C" fn _tempnam(dir: Ptr, prefix: Ptr) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn _wtempnam(dir: Ptr, prefix: Ptr) -> u64 {
     let tmp = variable(ptr::start_of(crate::wide!(b"TMP")));
-    tempnam([tmp.map_or(0, |v| v.ptr().addr()), nt_types::wide(dir)], nt_types::wide(prefix))
+    // `tmp` is read until the name is made.
+    tempnam([tmp.as_ref().map_or(0, |v| v.ptr().addr()), nt_types::wide(dir)], nt_types::wide(prefix))
 }
 
 /// The value of the environment variable `name`; `None` when it is not defined.

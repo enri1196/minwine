@@ -3,7 +3,7 @@
 //! msvcrt's own state.
 
 use crt::abi::*;
-use crt_text::environ::value_copy;
+use crt_text::environ::{EnvUnit, value_copy};
 use crt_text::findfile::{SearchHandle, find_first, find_next, findclose_in};
 use crt_text::names::*;
 use crt_text::splitpath::{makepath_s_at, split_s, split_unbounded};
@@ -120,16 +120,10 @@ splits! {
     _wsplitpath, _wsplitpath_s, _wmakepath, _wmakepath_s, u16;
 }
 
-/// `_searchenv_s`: `file` in the current directory, then in the directories the
-/// variable `var` lists.
-fn searchenv(file: GuestPtr<u8>, var: GuestPtr<u8>, path: GuestPtr<u8>, size: usize) -> i32 {
+/// `_searchenv_s` and `_wsearchenv_s`: `file` in the current directory, then in
+/// the directories that msvcrt's own variable `var` lists.
+fn searchenv<U: NameUnit + EnvUnit>(file: GuestPtr<U>, var: GuestPtr<U>, path: GuestPtr<U>, size: usize) -> i32 {
     let value = || if var.is_null() { Ok(None) } else { value_copy(Vc, var) };
-    searchenv_s_at(Vc, file, value, path, size)
-}
-
-/// [`searchenv`] with the process's own variable.
-fn wsearchenv(file: GuestPtr<u16>, var: GuestPtr<u16>, path: GuestPtr<u16>, size: usize) -> i32 {
-    let value = || Ok(if var.is_null() { None } else { crate::files::variable(var) });
     searchenv_s_at(Vc, file, value, path, size)
 }
 
@@ -150,14 +144,14 @@ pub extern "C" fn _searchenv_s(file: GuestPtr<u8>, var: GuestPtr<u8>, path: Gues
 /// *pathname)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _wsearchenv(file: GuestPtr<u16>, var: GuestPtr<u16>, path: GuestPtr<u16>) {
-    wsearchenv(file, var, path, MAX_PATH);
+    searchenv(file, var, path, MAX_PATH);
 }
 
 /// `errno_t _wsearchenv_s(const wchar_t *filename, const wchar_t *varname,
 /// wchar_t *pathname, size_t numberOfElements)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _wsearchenv_s(file: GuestPtr<u16>, var: GuestPtr<u16>, path: GuestPtr<u16>, size: usize) -> i32 {
-    wsearchenv(file, var, path, size)
+    searchenv(file, var, path, size)
 }
 
 // -------------------------------------------------------- temporary names

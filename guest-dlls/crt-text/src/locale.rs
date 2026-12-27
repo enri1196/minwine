@@ -167,7 +167,7 @@ pub fn mbstowcs_in(st: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usi
 
 pub fn mbstowcs_l_in(st: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usize, locale: LocalePtr) -> usize {
     if src.is_null() || max > i32::MAX as usize {
-        return crate::invalid::fail_in(st, INVALID);
+        return crate::invalid::fail_late(st, INVALID);
     }
     let ctype = ctype_of(st, locale);
     let (mut bytes, mut written) = (0, 0);
@@ -197,7 +197,7 @@ pub fn wcstombs_in(st: impl Crt, out: GuestPtr<u8>, src: GuestPtr<u16>, max: usi
 
 pub fn wcstombs_l_in(st: impl Crt, out: GuestPtr<u8>, src: GuestPtr<u16>, max: usize, locale: LocalePtr) -> usize {
     if src.is_null() || max > i32::MAX as usize {
-        return crate::invalid::fail_in(st, INVALID);
+        return crate::invalid::fail_late(st, INVALID);
     }
     let ctype = ctype_of(st, locale);
     if out.is_null() && ctype == Locale::C {
@@ -356,12 +356,12 @@ pub fn mbsrtowcs_in(
     ps: GuestPtr<MbState>,
 ) -> usize {
     if src.is_null() {
-        return crate::invalid::fail_in(st, INVALID);
+        return crate::invalid::fail_late(st, INVALID);
     }
     let ps = state_at(ps, &MBSRTOWCS_STATE);
     let mut at = src.read();
     if at.is_null() {
-        return crate::invalid::fail_in(st, INVALID);
+        return crate::invalid::fail_late(st, INVALID);
     }
     let mut n = 0;
     while out.is_null() || n < count {
@@ -400,12 +400,12 @@ pub fn wcsrtombs_in(
     ps: GuestPtr<MbState>,
 ) -> usize {
     if src.is_null() {
-        return crate::invalid::fail_in(st, INVALID);
+        return crate::invalid::fail_late(st, INVALID);
     }
     let ps = state_at(ps, &WCSRTOMBS_STATE[st.index()]);
     let mut at = src.read();
     if at.is_null() {
-        return crate::invalid::fail_in(st, INVALID);
+        return crate::invalid::fail_late(st, INVALID);
     }
     store_pending(ps, Pending::default());
     let mut n = 0;
@@ -462,7 +462,7 @@ fn fail_s<U: Unit>(st: impl Crt, ret: GuestPtr<usize>, dst: GuestPtr<U>, size: u
         dst.write(U::NUL);
     }
     if e != EILSEQ {
-        crate::invalid::parameter_for(st);
+        return crate::invalid::fail_late_with(st, e, e);
     }
     errno::set_in(st, e);
     e
@@ -752,6 +752,9 @@ pub fn wcsrtombs_s_in(
     if truncated { STRUNCATE } else { 0 }
 }
 
+/// A buffer of size 0 gets the one byte of a character that has one, as on
+/// Windows; without a buffer and a size the character is only measured (native
+/// run C4, D1461).
 pub fn wcrtomb_s_in(
     st: impl Crt,
     ret: GuestPtr<usize>,
@@ -760,20 +763,21 @@ pub fn wcrtomb_s_in(
     wc: u16,
     ps: GuestPtr<MbState>,
 ) -> i32 {
-    store_pending(state_at(ps, &WCRTOMB_S_STATE[st.index()]), Pending::default());
-    if out.is_null() {
-        answer(ret, 1);
-        return 0;
+    if out.is_null() && size > 0 {
+        return crate::invalid::fail_in(st, EINVAL);
     }
+    store_pending(state_at(ps, &WCRTOMB_S_STATE[st.index()]), Pending::default());
     let Some((b, k)) = wide_to_mb_in(st, u32::from(wc)).filter(|_| !(0xd800..=0xdfff).contains(&wc)) else {
         answer(ret, INVALID);
         errno::set_in(st, EILSEQ);
         return EILSEQ;
     };
-    if k > size {
-        return crate::invalid::fail_in(st, EINVAL);
+    if !out.is_null() {
+        if k > size.max(1) {
+            return crate::invalid::fail_in(st, EINVAL);
+        }
+        put(out, &b[..k]);
     }
-    put(out, &b[..k]);
     answer(ret, k);
     0
 }
@@ -782,33 +786,36 @@ pub fn wctomb_s_in(st: impl Crt, ret: GuestPtr<i32>, out: GuestPtr<u8>, size: us
     wctomb_s_l_in(st, ret, out, size, wc, LocalePtr::null())
 }
 
-/// msvcrt answers whether the encoding has states, 0, for a NULL buffer with a
-/// size, and measures the character for one without (native run 52106714478,
-/// D1418); in ucrtbase it is the other way round, by Learn.
-pub fn wctomb_s_l_in<S: Crt>(
-    st: S,
+/// A NULL buffer with a size asks whether the encoding has states: 0. Without a
+/// size the character is measured (native runs 52106714478 for msvcrt, D1418, and
+/// C4 for both, D1461; Learn has it the other way round).
+pub fn wctomb_s_l_in(
+    st: impl Crt,
     ret: GuestPtr<i32>,
     out: GuestPtr<u8>,
     size: usize,
     wc: u16,
     locale: LocalePtr,
 ) -> i32 {
-    let asks = out.is_null() && (size > 0) == S::LEGACY_TEXT;
-    if (out.is_null() && size > 0 && !asks) || size > i32::MAX as usize {
-        return crate::invalid::fail_in(st, EINVAL);
-    }
-    if asks {
+    if out.is_null() && size > 0 {
         answer(ret, 0);
         return 0;
     }
+    if size > i32::MAX as usize {
+        return crate::invalid::fail_in(st, EINVAL);
+    }
     let Some((b, k)) = wide_to_mb_at(ctype_of(st, locale), u32::from(wc)) else {
+        if size > 0 {
+            out.write(0);
+        }
         answer(ret, -1);
         errno::set_in(st, EILSEQ);
         return EILSEQ;
     };
     if !out.is_null() {
         if k > size {
-            return crate::invalid::fail_in(st, EINVAL);
+            answer(ret, -1);
+            return crate::invalid::fail_with(st, ERANGE, ERANGE);
         }
         put(out, &b[..k]);
     }

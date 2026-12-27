@@ -396,8 +396,18 @@ pub fn envp_after<U>(args: Table<U>) -> Table<U> {
 /// return it. `action` is ignored, and the handle is not checked to be a
 /// process (an event gives `*termstat` 0). A handle the wait refuses is
 /// -1 with `*termstat` -1 and `ECHILD` (`_doserrno` 6), or the mapped
-/// error (r2/r3 `modes-cwait-closed`, `modes-cwait-null`).
-pub fn cwait(state: impl Runtime, termstat: GuestPtr<i32>, h: Handle) -> isize {
+/// error (r2/r3 `modes-cwait-closed`, `modes-cwait-null`). -1 and -2, the
+/// calling process and thread, would never end: `ECHILD` at once, and nothing
+/// else (native runs C2 and C4, D1461).
+pub fn cwait<R: Runtime>(state: R, termstat: GuestPtr<i32>, h: Handle) -> isize {
+    if [-1, -2].map(|h: i64| Handle::from_wide(h as u64)).contains(&h) {
+        // ucrtbase's code is -1 by now, msvcrt's as it was (native run C4).
+        if !R::LEGACY {
+            answer(termstat, -1);
+        }
+        errno::set_in(state, ECHILD);
+        return -1;
+    }
     if WaitForSingleObject(h, INFINITE) == WAIT_FAILED {
         let e = GetLastError();
         answer(termstat, -1);

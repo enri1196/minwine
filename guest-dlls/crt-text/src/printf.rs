@@ -110,7 +110,7 @@ impl<C: Unit> Out<C> for BufOut<C> {
 pub fn to_result(st: impl Crt, r: Result<usize, Error>) -> i32 {
     match r {
         Ok(n) => n.min(i32::MAX as usize) as i32,
-        Err(Error::Invalid) => invalid::fail_in(st, -1),
+        Err(Error::Invalid) => invalid::fail_late(st, -1),
         Err(Error::Encoding) => {
             errno::set_in(st, EILSEQ);
             -1
@@ -128,7 +128,7 @@ pub fn common_vsprintf_with<C: Unit>(
 ) -> i32 {
     let options = cfg.options;
     if format.is_null() || (buf.is_null() && count != 0) {
-        return invalid::fail_in(st, -1);
+        return invalid::fail_late(st, -1);
     }
     let terminate = |at: usize| buf.add(at).write(C::NUL);
     let mut out = BufOut::new(buf, count);
@@ -173,7 +173,7 @@ pub fn common_vsprintf_s<C: Unit>(
 ) -> i32 {
     let terminate = |at: usize| buf.add(at).write(C::NUL);
     if format.is_null() || buf.is_null() || count == 0 {
-        return invalid::fail_in(st, -1);
+        return invalid::fail_late(st, -1);
     }
     let mut out = BufOut::new(buf, count - 1);
     match printf::format::<C, _, _>(format.addr(), &mut GuestEnv::new_in(st, va), &mut out, cfg) {
@@ -184,9 +184,7 @@ pub fn common_vsprintf_s<C: Unit>(
         Ok(_) => {
             terminate(count - 1);
             terminate(0);
-            invalid::parameter_for(st);
-            errno::set_in(st, ERANGE);
-            -1
+            invalid::fail_late_with(st, ERANGE, -1)
         }
         Err(e) => {
             terminate(0);
@@ -210,13 +208,13 @@ pub fn common_vsnprintf_s<C: Unit>(
     va: VaPtr,
 ) -> i32 {
     if format.is_null() {
-        return invalid::fail_in(st, -1);
+        return invalid::fail_late(st, -1);
     }
     if buf.is_null() {
-        return if size == 0 && count == 0 { 0 } else { invalid::fail_in(st, -1) };
+        return if size == 0 && count == 0 { 0 } else { invalid::fail_late(st, -1) };
     }
     if size == 0 {
-        return invalid::fail_in(st, -1);
+        return invalid::fail_late(st, -1);
     }
     let terminate = |at: usize| buf.add(at).write(C::NUL);
     if count == 0 {
@@ -247,7 +245,5 @@ pub fn common_vsnprintf_s<C: Unit>(
     }
     terminate(cap);
     terminate(0);
-    invalid::parameter_for(st);
-    errno::set_in(st, ERANGE);
-    -1
+    invalid::fail_late_with(st, ERANGE, -1)
 }
