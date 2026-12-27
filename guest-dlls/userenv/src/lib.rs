@@ -181,7 +181,8 @@ pub extern "system" fn GetUserProfileDirectoryW(token: Handle, buffer: GuestPtr<
         Ok(path) => path,
         Err(e) => return fail(e),
     };
-    match shell::userenv::profile_fit(buffer.is_null(), size.read(), path.len) {
+    let given = size.read();
+    match shell::userenv::profile_fit(buffer.is_null(), given, path.len) {
         Ok(units) => {
             for (i, &c) in path.as_slice().iter().chain(&[0]).enumerate() {
                 buffer.add(i).write(c);
@@ -191,7 +192,7 @@ pub extern "system" fn GetUserProfileDirectoryW(token: Handle, buffer: GuestPtr<
         }
         Err(need) => {
             // As much as there is room for, with its NUL (observed, D1442).
-            if let Some(room) = size.read().checked_sub(1).filter(|_| !buffer.is_null()) {
+            if let Some(room) = given.checked_sub(1).filter(|_| !buffer.is_null()) {
                 let part = path.as_slice().iter().take(room as usize);
                 for (i, &c) in part.chain(&[0]).enumerate() {
                     buffer.add(i).write(c);
