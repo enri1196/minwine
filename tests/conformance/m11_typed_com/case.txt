@@ -1,0 +1,8 @@
+# M11, D1480 (tests/guest-progs/m11_typed_com.c): combase's message filters and streams, by Learn's pages.
+# Self-checking: it must exit 0 (D49).
+exe = m11_typed_com.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60
+release-profiles = no-display

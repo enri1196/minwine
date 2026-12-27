@@ -2799,3 +2799,5 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   windows, never the host's input.
 - ole32, user32 (lists, layered windows, broadcasts, DDE, hooks, WinEvents, desktops, pointers) and
   uxtheme answer as native run r2 shows (D1419), which also names what stays unconfirmed.
+- One `CreateStreamOnHGlobal` stream, or a stream and its clones, can be used by several threads at once,
+  and copied onto itself; a message filter can register another one while it is registered (D1480).
