@@ -1,5 +1,5 @@
 //! ntdll's MD4 and SHA-1 functions, checksums (D1275) and random numbers
-//! (D1330) over [`rtl::md4`], [`rtl::sha1`], [`rtl::crc`] and [`rtl::random`].
+//! (D1400) over [`rtl::md4`], [`rtl::sha1`], [`rtl::crc`] and [`rtl::random`].
 //! `MD5*` are in `misc.rs`.
 
 use core::sync::atomic::{AtomicU64, Ordering};

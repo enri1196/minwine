@@ -148,7 +148,7 @@ pub(super) fn create(
 /// `NtChangeProcessState` and `NtChangeThreadState`. The target must be the
 /// object's, and only a suspension of this object is resumed with it. An
 /// action there is not does nothing to a thread, without an error (both run
-/// 51923981536, D1331); that it is refused for a process is inferred.
+/// 51923981536, D1401); that it is refused for a process is inferred.
 pub(super) fn change(
     b: &NtLayer,
     ctx: &CallCtx,

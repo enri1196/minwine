@@ -2465,11 +2465,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   its own token with every right, copies, restricts and changes tokens, and runs access
   checks by object type. It makes object directories, symbolic links and private
   namespaces (`CreatePrivateNamespace`), which other processes of the family open too.
-  D1331 corrects packages P02, P05 and P08 by what native run 51923981536 showed.
+  D1401 corrects packages P02, P05 and P08 by what native run 51923981536 showed.
 - P05, second half (D1301), in both widths: a file's extended attributes, mailslots by the
   NT calls, sections made larger, reserve objects, `NtSuspendProcess` with the state
   change objects, the global atoms by the NT calls, and 37 calls ntdll makes of others.
-- P01 (D1271, D1272, D1330): the C runtime names of ntdll and what ucrtbase lacked, in both
+- P01 (D1271, D1272, D1400): the C runtime names of ntdll and what ucrtbase lacked, in both
   widths. ntdll exports 158 more: the string, memory, wide-string, `_s`,
   number, character-class, printf, scanf, sorting and path functions, without
   a locale or an invalid parameter handler, and a per-thread `_errno`.
@@ -2479,18 +2479,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   vcruntime140 (RTTI, `_is_exception_typeof`, `_set_se_translator`, the
   purecall and unexpected handlers). A failed `dynamic_cast` to a reference
   still ends the process.
-- P16 (D1322, D1323, D1332): msvcrt exports 404 more names in both widths (`_isnanf` in
+- P16 (D1322, D1323, D1402): msvcrt exports 404 more names in both widths (`_isnanf` in
   64-bit only), its strings, character classes, multibyte and number-text
   functions, conversions, wide formatting and scanning, over the bodies ucrtbase
   uses (the crate `crt-text`). Text to numbers and dates follow the runtimes
   before Visual Studio 2015. `_setmbcp`, and so the double-byte pages, are
   missing. `_atoldbl` reads decimal text to the full 80 bits in both runtimes.
-- ntdll's containers and algorithms (P03, D1275, D1330): bitmaps, splay, AVL and
+- ntdll's containers and algorithms (P03, D1275, D1400): bitmaps, splay, AVL and
   red-black trees, generic tables, prefix tables, dynamic hash tables, private
   atom tables, handle tables, `RTL_RESOURCE` locks, memory zones and block
   lookasides, MD4, SHA-1, CRC-32, CRC-32C, CRC-64, and LZNT1, XPRESS and
   XPRESS_HUFF compression, in 64-bit and 32-bit programs.
-- The rest of ntdll's helpers (P04, D1277, D1330), in both widths: IPv4, IPv6 and
+- The rest of ntdll's helpers (P04, D1277, D1400), in both widths: IPv4, IPv6 and
   Ethernet address text, GUID and OEM strings, custom code pages, 8.3, computer
   and locale names; `RtlQueryRegistryValues` and the other registry helpers, and
   the image file execution options; ntdll's own DLL directories, search paths
@@ -2562,7 +2562,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   both widths: access list and SID editing, descriptors in both forms, private objects'
   descriptors, trustees, explicit entries and effective rights, the source of inherited
   entries, access lists set over a tree of files or keys, conditional entries (in descriptor
-  strings too; the access check works them out, but no token has claims, D1331), privilege and account names in ANSI, impersonation of a
+  strings too; the access check works them out, but no token has claims, D1401), privilege and account names in ANSI, impersonation of a
   named pipe's client, `RegRenameKey` and `RegUnLoadKey`. The audit functions fail with
   `ERROR_PRIVILEGE_NOT_HELD`. Tokens are copied, changed, restricted and checked
   (`DuplicateToken(Ex)`, `SetTokenInformation`, `PrivilegeCheck`, `AdjustTokenGroups`,

@@ -7,7 +7,7 @@
 // minwine gave and what is wanted; the exit code counts the differences. Every
 // line is what native run 51923981536 gave
 // (docs/m11-evidence/base-api-waves/r1/cases/m11_b_p16_ucrt_learn-stdout.txt,
-// D1332).
+// D1402).
 //
 //   float.*   a float is the nearest one to the text, not to the double next to
 //             it; ERANGE for overflow and underflow (Learn, strtof). A

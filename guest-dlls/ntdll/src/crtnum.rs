@@ -14,7 +14,7 @@ use crate::ptr::{self, GuestPtr, addr_of};
 /// `strtol` and its forms, by `crt::strto`'s rules in units of `C` (D987):
 /// the value's bits, and `*end` past the number, or the string when there is
 /// none. A value out of range is the nearest limit (Learn) and sets `errno`
-/// (run r1 shows it of the narrow functions, D1330). A NULL string and a base
+/// (run r1 shows it of the narrow functions, D1400). A NULL string and a base
 /// other than 0 or 2 to 36 are 0.
 pub(crate) fn integer<C: Char>(s: Ptr, end: Ptr, base: i32, signed: bool, bits: u32) -> u64 {
     let (s, end) = (wide(s), wide(end));
@@ -293,7 +293,7 @@ pub extern "C" fn _ui64tow_s(value: u64, buffer: Ptr, size: Ptr, radix: i32) -> 
 /// NUL-terminated `wcstr` in the ANSI code page, as `RtlUnicodeToMultiByteN`
 /// converts it: at most `count` bytes, a NUL after them when fewer. Returns
 /// the bytes stored less one, the NUL's when there was room for it and the
-/// text's last when not (run r1, D1330); with a NULL `mbstr`, the bytes the
+/// text's last when not (run r1, D1400); with a NULL `mbstr`, the bytes the
 /// whole string needs. A NULL `wcstr` is `(size_t)-1`, as `mbstowcs`'s
 /// (D987).
 #[unsafe(no_mangle)]

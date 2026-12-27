@@ -160,7 +160,7 @@ pub extern "C" fn strpbrk(s: Ptr, accept: Ptr) -> u64 {
 }
 
 /// `int strcoll(const char *a, const char *b)`: byte order in the "C"
-/// locale, the language's in an English one (D1332).
+/// locale, the language's in an English one (D1402).
 #[unsafe(no_mangle)]
 pub extern "C" fn strcoll(a: Ptr, b: Ptr) -> i32 {
     strcoll_in(Vc, nt_types::wide(a), nt_types::wide(b))
@@ -302,7 +302,7 @@ pub extern "C" fn toupper(c: i32) -> i32 {
 // handler ABI here).
 
 /// `int _stricmp(const char *a, const char *b)`: the difference of the first
-/// two bytes that differ in the locale's lowercase (D1332).
+/// two bytes that differ in the locale's lowercase (D1402).
 #[unsafe(no_mangle)]
 pub extern "C" fn _stricmp(a: Ptr, b: Ptr) -> i32 {
     stricmp_in(Vc, nt_types::wide(a), nt_types::wide(b))

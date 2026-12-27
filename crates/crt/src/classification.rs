@@ -1,4 +1,4 @@
-//! CTYPE1 (D1332), code pages (D177) and Windows-observed BMP CTYPE2/3 (D206).
+//! CTYPE1 (D1402), code pages (D177) and Windows-observed BMP CTYPE2/3 (D206).
 #[path = "casing_data.rs"]
 mod casing;
 #[path = "ctype1_data.rs"]
@@ -94,7 +94,7 @@ pub fn wctrans(name: &[u8]) -> u16 {
     }
 }
 
-/// CTYPE1 mask of one UTF-16 unit; never `None` (D1332). The table is computed
+/// CTYPE1 mask of one UTF-16 unit; never `None` (D1402). The table is computed
 /// from Unicode; native run 51923981536 has the same mask for each unit up to
 /// U+00FF and the same number of units per mask, but for three units, not known
 /// which, that are letters there and only assigned here.
@@ -130,7 +130,7 @@ pub fn class(c: u32) -> u32 {
     }
 }
 
-/// The class bits of the UTF-16 unit `c` in ucrtbase: CTYPE1's (D1332; native
+/// The class bits of the UTF-16 unit `c` in ucrtbase: CTYPE1's (D1402; native
 /// run 51923981536 has 12 characters above ASCII, the rest is inferred). A
 /// symbol or a number above U+00FF has none.
 pub fn wide_class(c: u32) -> u32 {

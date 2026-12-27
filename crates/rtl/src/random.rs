@@ -1,4 +1,4 @@
-//! ntdll's random numbers (D1330).
+//! ntdll's random numbers (D1400).
 
 /// `2^31 - 1`.
 const MODULUS: u64 = 0x7FFF_FFFF;

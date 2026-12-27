@@ -76,7 +76,7 @@ impl Shared {
 
 /// `HOLEMENU OleCreateMenuDescriptor(HMENU hmenuCombined,
 /// LPOLEMENUGROUPWIDTHS lpMenuWidths)`: a global block, without a menu too
-/// (D1333); NULL for no widths.
+/// (D1403); NULL for no widths.
 #[unsafe(no_mangle)]
 pub extern "system" fn OleCreateMenuDescriptor(menu: SPtr, widths: Ptr) -> u64 {
     let (menu, widths) = (wide_s(menu), wide(widths));
@@ -126,7 +126,7 @@ fn frames<R>(f: impl FnOnce(&mut Vector<Frame>) -> R) -> Option<R> {
 /// lpActiveObj)`: the frame window gets a window procedure that passes the
 /// messages of the object's menus to the object's window; NULL takes it
 /// away. The filter for F1 that both interfaces ask for is not there. A
-/// frame that is no window is `OLE_E_INVALIDHWND` (D1333); that an object's
+/// frame that is no window is `OLE_E_INVALIDHWND` (D1403); that an object's
 /// is too is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn OleSetMenuDescriptor(h: SPtr, frame: SPtr, object: SPtr, _f: Ptr, _o: Ptr) -> u32 {
@@ -253,7 +253,7 @@ const MAX_ENTRIES: u32 = 0x7FFF;
 /// The command of the first entry of `table` for the message: a key by its
 /// virtual key and the modifiers held, a character by itself, as user32's
 /// TranslateAccelerator takes them (D409), but WM_SYSCHAR too, which that
-/// does not (D1333).
+/// does not (D1403).
 fn command(table: u64, n: u32, msg: &Msg) -> Option<u16> {
     let virt = match msg.message {
         WM_KEYDOWN | WM_SYSKEYDOWN => true,
@@ -301,7 +301,7 @@ pub extern "system" fn IsAccelerator(table: SPtr, n: i32, msg: Ptr, cmd: Ptr) ->
 /// `HRESULT OleTranslateAccelerator(LPOLEINPLACEFRAME lpFrame,
 /// LPOLEINPLACEFRAMEINFO lpFrameInfo, LPMSG lpmsg)`: the container's answer
 /// for one of its accelerators; `S_FALSE`, go on with the message, for
-/// another key (D1333).
+/// another key (D1403).
 #[unsafe(no_mangle)]
 pub extern "system" fn OleTranslateAccelerator(frame: Ptr, info: Ptr, msg: Ptr) -> u32 {
     let (frame, info, msg) = (wide(frame), wide(info), wide(msg));

@@ -2,7 +2,7 @@
 // link: ntdll
 // ntdll's text functions (D1277) where Wine has none or departs from
 // Learn. Every expectation is Learn's or phnt's unless its comment says
-// "inferred", or is native run 51923981536's (D1330): "run r1".
+// "inferred", or is native run 51923981536's (D1400): "run r1".
 
 #include "m11_b_p04.h"
 

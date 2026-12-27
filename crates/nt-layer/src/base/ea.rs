@@ -151,7 +151,7 @@ fn store(file: &File, all: &[Ea]) -> Result<(), NtStatus> {
 }
 
 /// `EaSize` of `all`: 0x28 for two entries of 0x11 and 0x13 bytes in run
-/// 51923981536 (D1331). That it is the length of their whole list, and not the
+/// 51923981536 (D1401). That it is the length of their whole list, and not the
 /// bytes behind a length of four, is inferred.
 fn size_of(all: &[Ea]) -> u32 {
     all.iter().map(Ea::listed).sum::<usize>() as u32

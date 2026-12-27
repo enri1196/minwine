@@ -2,7 +2,7 @@
 //
 // M11, D1273, self-checking (D49, oracle = no): the SID and ACL functions of
 // ntdll that Wine lacks or answers differently, by phnt's and Learn's
-// contracts and what Windows gave (run 51923981536, D1331). "observe" lines
+// contracts and what Windows gave (run 51923981536, D1401). "observe" lines
 // are inferred rules, or what that run left open, for a native run.
 #include "m11_b_p02.h"
 

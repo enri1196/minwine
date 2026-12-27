@@ -211,7 +211,7 @@ impl Embedded {
         if storage == 0 {
             return Err(hr::E_INVALIDARG);
         }
-        // Of the cache alone it is not refused (D1333).
+        // Of the cache alone it is not refused (D1403).
         if self.state(|s| s.kept.is_away())? {
             return Err(hr::E_INVALIDARG);
         }
@@ -266,11 +266,11 @@ interface! {
             if s.kind == Kind::Link {
                 s.container_moved(Com::of(moniker).filter(|_| which == CONTAINER))?;
             }
-            // The sinks are the running object's to tell (D1333).
+            // The sinks are the running object's to tell (D1403).
             OK
         }
         // Learn: `E_UNEXPECTED` without a site. That it does not run is no
-        // reason (D1333).
+        // reason (D1403).
         fn get_moniker(s, assign: u32, which: u32, out: P) {
             clear(out)?;
             let site = s.site()?.ok_or(hr::E_UNEXPECTED)?;
@@ -382,7 +382,7 @@ interface! {
                 return OK;
             }
             // A link is one whatever its source is: it says so with an error
-            // too (D1333).
+            // too (D1403).
             let own = if s.kind == Kind::Link { OLEMISC_ISLINKOBJECT | OLEMISC_CANTLINKINSIDE } else { 0 };
             ptr::write_u32(out, own);
             let asked = s.ask(|o| invoke!(o.addr(), IOleObjectVtbl.get_misc_status(aspect, out)));
@@ -419,7 +419,7 @@ interface! {
             Ok(u32::from(s.bound()?.is_some()))
         }
         // A handler that does not run has nothing to lock, and says `S_OK`
-        // (D1333); a link's error is inferred.
+        // (D1403); a link's error is inferred.
         fn lock_running(s, lock: u32, last_closes: u32) {
             if s.bound()?.is_none() {
                 return if s.kind == Kind::Handler { OK } else { Err(hr::E_FAIL) };
@@ -567,7 +567,7 @@ interface! {
         fn save(s, storage: P, same: u32) {
             s.save(storage, same != 0)
         }
-        // Learn's errors are the cache's alone (D1333): without a `Save`
+        // Learn's errors are the cache's alone (D1403): without a `Save`
         // there is nothing to do.
         fn save_completed(s, storage: P) {
             match s.cache.save_completed(storage) {

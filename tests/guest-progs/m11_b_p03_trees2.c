@@ -86,7 +86,7 @@ static void avl_nodes(void) {
 }
 
 // With bit 0 of Min set, a link is kept XORed with the address of the tree or
-// the node it is in, NULL as NULL, and the colour as it is (run r1, D1330).
+// the node it is in, NULL as NULL, and the colour as it is (run r1, D1400).
 static Balanced *decoded(const void *owner, const void *link) {
     return link ? (Balanced *)((ULONG_PTR)link ^ (ULONG_PTR)owner) : NULL;
 }

@@ -22,7 +22,7 @@
 // is the number of `no` lines. Native run 51923981536
 // (docs/m11-evidence/base-api-waves/r1/cases/m11_b_p01_ucrt_cxx-stdout.txt)
 // gave `yes` up to `typeof-other` and ended in the structured exception's
-// _is_exception_typeof (D1332); the lines after `typeof-structured` are not
+// _is_exception_typeof (D1402); the lines after `typeof-structured` are not
 // confirmed.
 
 #include "msvc_abi.h"

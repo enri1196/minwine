@@ -9,7 +9,7 @@
 // CreateStream with STGM_CREATE failed in a simple-mode storage, and the
 // program wrote to the stream it did not get. What comes after that has not
 // been seen on Windows, but for `openings`, `element_modes` and `other_files`,
-// which are the rows of that run's probe (D1333).
+// which are the rows of that run's probe (D1403).
 #include "m11_b_p14.h"
 
 #define RW (STGM_READWRITE | STGM_SHARE_EXCLUSIVE)

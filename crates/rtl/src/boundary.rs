@@ -77,7 +77,7 @@ pub fn entries(b: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
 /// entry of the type `ty` after the others, written whole through `put`;
 /// its size. There is at most one label: a second is
 /// `STATUS_DUPLICATE_OBJECTID`, before its SID is looked at (run 51923981536,
-/// D1331). A label is a SID of authority 16; a SID already there is not added
+/// D1401). A label is a SID of authority 16; a SID already there is not added
 /// again (both inferred).
 pub fn add(b: &[u8], ty: u32, sid: &[u8], put: &mut dyn FnMut(usize, &[u8])) -> Result<usize, NtStatus> {
     let sid = sid::first(sid).ok_or(NtStatus::INVALID_SID)?;

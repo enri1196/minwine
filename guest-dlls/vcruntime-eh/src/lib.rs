@@ -66,7 +66,7 @@ fn translate<R: Runtime>(code: u32, record: u64, context: u64) {
 
 /// `_is_exception_typeof`'s test (D1271): whether a handler of type `td`
 /// could catch what the exception `record` throws; `None` for a `throw;` and
-/// for what is no C++ exception (D1332).
+/// for what is no C++ exception (D1402).
 pub fn is_type_of(record: u64, td: u64) -> Option<bool> {
     #[cfg(target_arch = "x86")]
     return eh32::is_type_of(record as u32, td as u32);

@@ -5,7 +5,7 @@
 // there is no golden (tests/conformance/m11_b_p01_ucrt_learn). Each line
 // names a value, what minwine gave and what the contract says; the exit code
 // counts the differences. Not confirmed: in native run 51923981536 the program
-// ended in an access violation with its output still in the buffer (D1332).
+// ended in an access violation with its output still in the buffer (D1402).
 //
 //   c16.*, c32.*  c16rtomb, c32rtomb: UTF-8, a pair in two calls, EILSEQ, and
 //                 the initial state after a NULL buffer or a null character

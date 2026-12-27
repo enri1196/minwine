@@ -324,7 +324,7 @@ const USE_FOR_DENY_ONLY: u32 = 0x10;
 const GROUP_INTEGRITY: u32 = 0x20;
 
 /// The RIDs from 0 to 1023 that Windows finds elevated, the same for a
-/// domain's SIDs and for BUILTIN's (run 51923981536, D1331).
+/// domain's SIDs and for BUILTIN's (run 51923981536, D1401).
 const ELEVATED_RIDS: [u32; 18] =
     [498, 512, 516, 517, 518, 519, 520, 521, 544, 547, 548, 549, 550, 551, 553, 554, 556, 569];
 
@@ -350,7 +350,7 @@ pub const HASH_SIZE: usize = 32;
 
 /// The two words of the hash that have a bit for a SID: by the low and the
 /// high four bits of its last sub-authority's lowest byte, the second in the
-/// upper half (run 51923981536, D1331). A SID without a sub-authority goes by
+/// upper half (run 51923981536, D1401). A SID without a sub-authority goes by
 /// 0 (inferred).
 pub fn hash_slots(sid: &[u8]) -> [usize; 2] {
     let b = if sid.len() < 12 { 0 } else { usize::from(sid[sid.len() - 4]) };

@@ -3,7 +3,7 @@
 //
 // M11, D1273, self-checking (D49, oracle = no): ntdll's functions on tokens
 // and privileges, by Learn's and phnt's contracts and what Windows gave
-// (run 51923981536, D1331). "observe" lines are inferred rules, or what
+// (run 51923981536, D1401). "observe" lines are inferred rules, or what
 // depends on the user, for a native run.
 #include "m11_b_p02.h"
 

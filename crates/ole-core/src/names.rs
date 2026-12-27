@@ -56,7 +56,7 @@ impl Name {
 }
 
 /// The upper case ole32 compares names by, from the pairs of native run r1
-/// (D1333): `RtlUpcaseUnicodeChar`'s, not Unicode's (U+017F is not an S,
+/// (D1403): `RtlUpcaseUnicodeChar`'s, not Unicode's (U+017F is not an S,
 /// U+0131 no I), but the final sigma is a sigma, and a letter whose capital
 /// came after Unicode 5.0 has none. Two such pairs were seen (U+A641, U+1D79)
 /// and U+2C61, of 5.0, which has its capital; the rest of the list is

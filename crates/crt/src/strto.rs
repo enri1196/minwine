@@ -29,7 +29,7 @@ fn lower(c: u32) -> u32 {
     if (0x41..=0x5a).contains(&c) { c + 0x20 } else { c }
 }
 
-/// The unit `c` as msvcrt's wide conversions read it (D1332): the decimal
+/// The unit `c` as msvcrt's wide conversions read it (D1402): the decimal
 /// digits of every script are digits, and the no-break and the ideographic
 /// space are white space. The native run r1 shows U+0665, U+0967, U+0E53 and
 /// U+FF15, U+00A0 and U+3000; that the other scripts are as these is inferred.
@@ -48,7 +48,7 @@ pub fn old_wide(c: u32) -> u32 {
 }
 
 /// msvcrt's `atoi`: the digits' value modulo 2^32, whatever their number
-/// (D1332).
+/// (D1402).
 pub fn old_atoi(at: impl Fn(usize) -> u32) -> i32 {
     let mut i = 0;
     while is_space(at(i)) {
@@ -83,7 +83,7 @@ pub fn int(at: impl Fn(usize) -> u32, base: u32, signed: bool, bits: u32) -> Int
     int_in(at, base, signed, bits, false)
 }
 
-/// [`int`], or as msvcrt does it if `old` (D1332): "0x" without a digit is no
+/// [`int`], or as msvcrt does it if `old` (D1402): "0x" without a digit is no
 /// number, and what is too small for an unsigned type is its largest value
 /// negated, 1.
 pub fn int_in(at: impl Fn(usize) -> u32, base: u32, signed: bool, bits: u32, old: bool) -> Int {
@@ -160,7 +160,7 @@ pub struct Float<T = f64> {
 /// sticky digit: more than enough to round any double correctly.
 const KEEP: usize = 800;
 
-/// The digits the old conversions read; those after them count as 0 (D1332).
+/// The digits the old conversions read; those after them count as 0 (D1402).
 /// The native run r1 shows the cut between 25 digits, which `"1.000000059
 /// 604644775390625"` needs, and the 30th; that it is after the 25th is
 /// inferred.
@@ -174,7 +174,7 @@ pub enum Syntax {
     /// The C runtimes' before Visual Studio 2015 (Learn, "Microsoft Visual C++
     /// change history 2003 - 2015"): decimal numbers only. A number in the
     /// middle of two goes to the one nearer 0, and only the first
-    /// [`OLD_KEEP`] digits count (D1332).
+    /// [`OLD_KEEP`] digits count (D1402).
     Old {
         /// `d` and `D` start an exponent as `e` and `E` do: `strtod`'s
         /// documented form, `[{d | D | e | E}[sign]digits]`; `scanf`'s has
@@ -482,7 +482,7 @@ fn hex<T: Real>(at: &impl Fn(usize) -> u32, mut i: usize) -> Option<Float<T>> {
 /// even, with subnormals and overflow; `true` if it is out of range.
 ///
 /// What is less than the smallest normal number and rounds to it is 0, and in
-/// range, as ucrtbase has it (D1332: r1's "0x0.ffffffp-126" as a `float`; that
+/// range, as ucrtbase has it (D1402: r1's "0x0.ffffffp-126" as a `float`; that
 /// a `double` does the same is inferred).
 fn compose<T: Real>(mant: u64, exp: i64, sticky: bool) -> (T, bool) {
     if mant == 0 {
@@ -616,7 +616,7 @@ mod tests {
             ("0x1.000000000000001p-150", 1),
             ("1.4e-45", 1),
             ("0x0.fffffep-126", 0x007f_ffff),
-            // Rounds up to 2^-126; natively 0 (run r1, D1332).
+            // Rounds up to 2^-126; natively 0 (run r1, D1402).
             ("0x0.ffffffp-126", 0),
         ] {
             assert_eq!(bits(s), (want, false), "{s}");
@@ -652,7 +652,7 @@ mod tests {
         assert_eq!(old("8e-400", true), (0.0, 6, true));
     }
 
-    /// msvcrt in the native run r1 (D1332): `strtod`'s and `_atoflt_l`'s rows.
+    /// msvcrt in the native run r1 (D1402): `strtod`'s and `_atoflt_l`'s rows.
     #[test]
     fn old_floats_round_down_in_the_middle() {
         let old = Syntax::Old { d_exponent: true };

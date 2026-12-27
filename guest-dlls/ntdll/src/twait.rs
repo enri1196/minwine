@@ -167,7 +167,7 @@ pub extern "system" fn RtlRegisterWait(
 pub extern "system" fn RtlDeregisterWaitEx(handle: SPtr, event: SPtr) -> u32 {
     let (r, event) = (WaitPtr::new(wide_s(handle)), wide_s(event));
     if r.is_null() {
-        // Native run 51923981536 (D1330).
+        // Native run 51923981536 (D1400).
         return NtStatus::INVALID_PARAMETER_1.to_raw();
     }
     store_u64(field!(r, RegisteredWait.deregistered).addr(), 1);

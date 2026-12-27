@@ -47,7 +47,7 @@ pub fn ctype(st: impl Crt, locale: u64) -> Locale {
 /// [`ctype`].
 ///
 /// msvcrt's multibyte functions map by the page, in the "C" locale too (r1,
-/// D1332): [`page_case`].
+/// D1402): [`page_case`].
 pub fn case_of<S: Crt>(st: S, locale: u64, b: u8, upper: bool) -> u8 {
     if S::LEGACY_TEXT {
         return match page_case(st, locale, b) {
@@ -176,7 +176,7 @@ pub fn double_byte_class(st: impl Crt, c: u32, locale: u64, db: u8) -> i32 {
 
 /// `_ismbcspace`'s single bytes: `_SPACE` (as `isspace`) for 0x20 and 0x09
 /// to 0x0D (Learn's "_ismbc routines" table), whatever the locale; msvcrt's
-/// is `isspace`, with 0xA0 on code page 1252 (r1, D1332).
+/// is `isspace`, with 0xA0 on code page 1252 (r1, D1402).
 pub fn space_byte<S: Crt>(st: S, c: u32, locale: u64) -> i32 {
     if S::LEGACY_TEXT {
         return narrow_at(st, ctype(st, locale), c as i32, SPACE);
@@ -187,7 +187,7 @@ pub fn space_byte<S: Crt>(st: S, c: u32, locale: u64) -> i32 {
 /// `isdigit`, `islower` and `isupper` of the `LC_CTYPE` locale, the single
 /// bytes of `_ismbcdigit`, `_ismbclower` and `_ismbcupper` (Learn's 932
 /// examples: the ASCII digits and letters). msvcrt's two cases are the page's
-/// instead, in the "C" locale too (r1, D1332).
+/// instead, in the "C" locale too (r1, D1402).
 pub fn digit_byte(st: impl Crt, c: u32, locale: u64) -> i32 {
     narrow_at(st, ctype(st, locale), c as i32, DIGIT)
 }
@@ -557,7 +557,7 @@ pub fn mbsstr_in(st: impl Crt, s: u64, sub: u64, locale: u64) -> u64 {
 
 /// Compare `a` and `b` character by character, single bytes in lowercase
 /// when `fold` (the `LC_CTYPE` locale's `tolower`). On a page without lead
-/// bytes msvcrt's `_mbsicmp` is its `_stricmp` (r1, D1332).
+/// bytes msvcrt's `_mbsicmp` is its `_stricmp` (r1, D1402).
 pub fn compare<S: Crt>(st: S, a: &[u8], b: &[u8], fold: bool, locale: u64) -> i32 {
     let lead = lead_of(st, locale);
     // Every double-byte page has the lead byte 0x81.

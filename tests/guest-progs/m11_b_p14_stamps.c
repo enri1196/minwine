@@ -4,7 +4,7 @@
 // M11, D1318, self-checking: what OLE notes in an object's storage: class, user type and clipboard format, the convert bit;
 // and classes in streams. Learn has no page for ReadOleStg.
 //
-// Native run r1 (51923981536, D1333) confirms all up to `write-class-stm`. It
+// Native run r1 (51923981536, D1403) confirms all up to `write-class-stm`. It
 // ended at WriteStringStream, another function without a page: its first
 // argument is no IStream, and nothing is said here of it and ReadStringStream.
 #include "m11_b_p14.h"

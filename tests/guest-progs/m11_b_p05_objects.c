@@ -5,7 +5,7 @@
 // rules and the session calls): reserve objects, the session and activity
 // references. What a reserve for an APC answers is native run r2 of
 // m9_apc_ex_probe (docs/m9-evidence/task07-apc-ex-probe-r2-windows); the rest
-// is phnt's and run 51923981536's (D1331). "observe" lines are inferred rules, for a native run.
+// is phnt's and run 51923981536's (D1401). "observe" lines are inferred rules, for a native run.
 #include "m11_b_p05.h"
 
 #define E_PARAM_2 ((ST)0xC00000F0)

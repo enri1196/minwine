@@ -40,14 +40,14 @@ pub fn integer<S: Crt>(st: S, s: u64, end: u64, base: i32, signed: bool, bits: u
     r.value
 }
 
-/// [`at16`] as msvcrt reads digits and white space (D1332).
+/// [`at16`] as msvcrt reads digits and white space (D1402).
 fn old_at16(s: u64) -> impl Fn(usize) -> u32 {
     let at = at16(s);
     move |i| strto::old_wide(at(i))
 }
 
 /// `atoi` and its wide and `long` forms. msvcrt's take a value out of range
-/// modulo 2^32 and a NULL string as 0, and leave `errno` alone (D1332).
+/// modulo 2^32 and a NULL string as 0, and leave `errno` alone (D1402).
 fn atoi<S: Crt>(st: S, s: u64, wide: bool) -> i32 {
     if !S::LEGACY_TEXT {
         integer(st, s, 0, 10, true, 32, wide) as i32
@@ -128,7 +128,7 @@ pub fn atof_in(st: impl Crt, s: u64) -> f64 {
 }
 
 /// `atof` and `_wtof`. msvcrt's leave `errno` alone when the number is out of
-/// range (D1332).
+/// range (D1402).
 fn atof<S: Crt>(st: S, s: u64, wide: bool) -> f64 {
     if !S::LEGACY_TEXT || s == 0 {
         floating(st, s, 0, wide)
@@ -269,7 +269,7 @@ pub fn to_text_s<S: Crt>(st: S, v: u64, neg: bool, buf: u64, size: u64, radix: i
     0
 }
 
-/// What msvcrt's `_itoa_s` forms leave in a buffer too small (D1332, r1's
+/// What msvcrt's `_itoa_s` forms leave in a buffer too small (D1402, r1's
 /// "<0>543" of 12345 in 4): the sign and the digits, the last one first, up
 /// to the buffer's end, the first unit 0. That the wide forms do too is
 /// inferred.

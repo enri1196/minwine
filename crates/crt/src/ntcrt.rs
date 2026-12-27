@@ -1,7 +1,7 @@
 //! What ntdll's C runtime does its own way (M11, D1271): its character
 //! classes, which know Latin-1 and nothing beyond, and the number
 //! conversions. ntdll's CRT has the "C" locale only. The rules are those of
-//! D1271 and D1272 as Windows' run r1 corrects them (D1330); `strtol` and its
+//! D1271 and D1272 as Windows' run r1 corrects them (D1400); `strtol` and its
 //! relatives are [`crate::strto::int`] with ntdll's differences, and the
 //! string functions are in [`crate::cstring`].
 

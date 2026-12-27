@@ -5,7 +5,7 @@
 //! an ordinary program on Windows. There is no security log to write to: a
 //! process that held the privilege would get `ERROR_CALL_NOT_IMPLEMENTED`.
 //!
-//! Before that comes what run 51923981536 showed (D1331): a check with an
+//! Before that comes what run 51923981536 showed (D1401): a check with an
 //! answer for each type needs types, and a close or delete whose opening asked
 //! for no audit has nothing to do.
 

@@ -20,7 +20,7 @@ pub struct BalancedNode<P> {
 
 /// `RTL_RB_TREE`. Bit 0 of `min` says that the links are encoded: each link
 /// but a NULL one is kept XORed with the address of the structure it is in, the
-/// tree or the node (run r1, D1330). A node's colour is not.
+/// tree or the node (run r1, D1400). A node's colour is not.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub struct RbTree<P> {

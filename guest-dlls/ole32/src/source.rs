@@ -6,7 +6,7 @@
 //! lock sector): one is held while a state is saved, and shared while it is
 //! read whole; the other is shared for as long as an opening with
 //! `STGM_PRIORITY` lasts, and a save waits for its end. Who may have a file
-//! open at once is what run r1 shows for each pair of modes (D1333): a file
+//! open at once is what run r1 shows for each pair of modes (D1403): a file
 //! opened for itself alone still lets others read it with `CreateFile`, and
 //! another storage on it is refused by a lock. Which bytes Windows locks is
 //! not documented, so that these are minwine's own.

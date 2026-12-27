@@ -7,7 +7,7 @@
 // enumerators and damaged input.
 //
 // Native run r1 (51923981536) went through all of it; what it answered
-// otherwise is corrected here (D1333), and [propsets] of its probe gives the
+// otherwise is corrected here (D1403), and [propsets] of its probe gives the
 // modes, numbers, names and sizes of `limits`. "truncated" fails there: that
 // no shorter stream is taken for a set is minwine's own (D1318).
 #include "m11_b_p14.h"

@@ -4,7 +4,7 @@
 // M11, D1301, self-checking (D49, oracle = no): the extended attributes of a
 // file and a section made larger. The lists are written here by MS-FSCC 2.4.16
 // and 2.4.17, the statuses are Learn's (ZwQueryEaFile, ZwSetEaFile) and run
-// 51923981536's (D1331). "observe" lines are inferred rules, for a native run.
+// 51923981536's (D1401). "observe" lines are inferred rules, for a native run.
 #include "m11_b_p05.h"
 
 #define E_BUFFER_TOO_SMALL ((ST)0xC0000023)

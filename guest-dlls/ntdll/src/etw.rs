@@ -15,7 +15,7 @@
 //! `EtwTraceMessage`, are the same way without a session: the control callback
 //! is never called, and no handle of a session is one. Their registrations are
 //! the others' too: native run 51923981536 writes to one with
-//! `EtwEventWriteEx` and ends it with `EtwEventUnregister` (D1330). An
+//! `EtwEventWriteEx` and ends it with `EtwEventUnregister` (D1400). An
 //! activity id is the thread's own state, and kept.
 
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -129,7 +129,7 @@ pub extern "system" fn EtwEventWriteTransfer(
 /// `EventProviderUseDescriptorType`) are accepted and change nothing
 /// visible without a session; another class is `ERROR_NOT_SUPPORTED`
 /// (inferred). Provider traits (class 2) that are damaged are
-/// `ERROR_FILE_CORRUPT` (native run 51923981536, D1330).
+/// `ERROR_FILE_CORRUPT` (native run 51923981536, D1400).
 #[unsafe(no_mangle)]
 pub extern "system" fn EtwEventSetInformation(handle: u64, class: u32, info: Ptr, len: u32) -> u32 {
     if !live(handle) {
@@ -314,7 +314,7 @@ pub extern "system" fn EtwUnregisterTraceGuids(handle: u64) -> u32 {
 /// `TRACEHANDLE EtwGetTraceLoggerHandle(PVOID Buffer)`: the session's handle a
 /// control callback's `WNODE_HEADER` has as its `HistoricalContext`; NULL is
 /// `INVALID_HANDLE_VALUE`, a pointer's -1 (0xFFFFFFFF in a 32-bit process),
-/// with `ERROR_INVALID_PARAMETER` (native run 51923981536, D1330).
+/// with `ERROR_INVALID_PARAMETER` (native run 51923981536, D1400).
 #[unsafe(no_mangle)]
 pub extern "system" fn EtwGetTraceLoggerHandle(buffer: Ptr) -> u64 {
     if buffer == 0 {
@@ -327,7 +327,7 @@ pub extern "system" fn EtwGetTraceLoggerHandle(buffer: Ptr) -> u64 {
 
 /// `ULONG EtwGetTraceEnableFlags(TRACEHANDLE TraceHandle)`: a session's handle
 /// has them in its upper half; whether a session has it is not asked (native
-/// run 51923981536, D1330).
+/// run 51923981536, D1400).
 #[unsafe(no_mangle)]
 pub extern "system" fn EtwGetTraceEnableFlags(handle: u64) -> u32 {
     (handle >> 32) as u32

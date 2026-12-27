@@ -1117,7 +1117,7 @@ pub(crate) fn blocking_listen(f: &FileObject) -> Result<(NtStatus, u64), NtStatu
 /// D1281)? The documented rules are that only the server end may, and that
 /// something must have been read from the client first
 /// (`ERROR_CANNOT_IMPERSONATE`'s text), which an instance without a client is
-/// refused with too (run 51923981536, D1331). That of a disconnected one is
+/// refused with too (run 51923981536, D1401). That of a disconnected one is
 /// inferred.
 pub(crate) fn may_impersonate(f: &FileObject) -> Result<(), NtStatus> {
     let ne = named_of(f).ok_or(NtStatus::ILLEGAL_FUNCTION)?;

@@ -5,7 +5,7 @@
 // security descriptors or answers differently, boundary descriptors, and the
 // descriptors of a program's own objects (RtlNewSecurityObject and its kin),
 // by phnt's and Learn's contracts and what Windows gave (run 51923981536,
-// D1331, up to the boundary descriptors: the program ended there). "observe"
+// D1401, up to the boundary descriptors: the program ended there). "observe"
 // lines are inferred rules, or what that run left open, for a native run.
 #include "m11_b_p02.h"
 #include <sddl.h>

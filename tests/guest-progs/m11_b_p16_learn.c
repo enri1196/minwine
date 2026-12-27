@@ -6,7 +6,7 @@
 // value, what minwine gave and what is wanted; the exit code counts the
 // differences. Native run 51923981536
 // (docs/m11-evidence/base-api-waves/r1/cases/m11_b_p16_learn-stdout.txt) shows
-// the lines up to `mbs.ismbbkprint.1252` as they are wanted here (D1332); it
+// the lines up to `mbs.ismbbkprint.1252` as they are wanted here (D1402); it
 // ended there in an access violation, so what follows is not confirmed.
 //
 //   text.*     _strerror_s, _strset_s, _strnset's result, errno after a failed

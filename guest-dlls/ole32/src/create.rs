@@ -187,7 +187,7 @@ fn handler_of(clsid: &[u8; 16]) -> Result<Com, u32> {
 
 /// [`handler_of`] for a new object: a class nobody registered has none, and
 /// the storage stays as it was. An object that is there already may still be
-/// loaded, by the default handler (native run r1 of D1333).
+/// loaded, by the default handler (native run r1 of D1403).
 fn new_of(clsid: &[u8; 16]) -> Result<Com, u32> {
     match parse::create(clsid, CLSCTX_INPROC, &IID_IUNKNOWN) {
         Err(hr::REGDB_E_CLASSNOTREG | hr::CO_E_DLLNOTFOUND) => {
@@ -824,7 +824,7 @@ pub extern "system" fn OleSetContainedObject(object: Ptr, contained: u32) -> u32
 }
 
 /// `HRESULT OleNoteObjectVisible(LPUNKNOWN pUnknown, BOOL fVisible)`. A
-/// handler that does not run is `E_UNEXPECTED` (D1333); that other objects
+/// handler that does not run is `E_UNEXPECTED` (D1403); that other objects
 /// that say so are too is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn OleNoteObjectVisible(object: Ptr, visible: u32) -> u32 {

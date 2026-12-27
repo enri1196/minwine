@@ -1,4 +1,4 @@
-# M11, D1322, D1323, D1332: ucrtbase's floats, rounded once, the E and O
+# M11, D1322, D1323, D1402: ucrtbase's floats, rounded once, the E and O
 # modifiers of strftime, and character classes, all as native run 51923981536
 # gives them (docs/m11-evidence/base-api-waves/r1/cases;
 # tests/guest-progs/m11_b_p16_ucrt_learn.c).

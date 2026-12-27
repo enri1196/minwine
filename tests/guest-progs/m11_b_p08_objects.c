@@ -24,7 +24,7 @@ static void descriptors(void) {
     // Neither has a Learn page.
     check("relative-valid", IsValidRelativeSecurityDescriptor(room, size, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION));
     check("relative-cut", !IsValidRelativeSecurityDescriptor(room, size - 4, 0));
-    // A list that is not there is as good as one (run 51923981536, D1331).
+    // A list that is not there is as good as one (run 51923981536, D1401).
     check("relative-no-part", IsValidRelativeSecurityDescriptor(room, size, SACL_SECURITY_INFORMATION));
     n = size;
     SetLastError(0);

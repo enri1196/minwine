@@ -482,7 +482,7 @@ impl<A: Alloc> PartialEq for Property<A> {
 
 /// Where the dictionary is among a set's properties. A set has them in the
 /// order they were made, and the dictionary comes with the first name; the
-/// user-defined properties begin with an empty one (run r1, D1333).
+/// user-defined properties begin with an empty one (run r1, D1403).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dictionary {
     /// Before the code page, also while there are no names.

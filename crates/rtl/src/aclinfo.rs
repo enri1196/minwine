@@ -69,7 +69,7 @@ pub struct Explicit<'a> {
 /// The explicit entries of `acl` in order: the inherited ones are left out.
 /// An audit entry for both successes and failures is described twice. A list
 /// with a conditional entry is `ERROR_INVALID_PARAMETER` (all observed in run
-/// 51923981536, D1331); so is a malformed one (inferred: the run shows that it
+/// 51923981536, D1401); so is a malformed one (inferred: the run shows that it
 /// is not `ERROR_INVALID_ACL`). Entries that allow, deny and audit nothing (a
 /// mandatory label) are left out (inferred).
 pub fn explicit(bytes: &[u8]) -> Result<impl Iterator<Item = Explicit<'_>> + Clone, Error> {
@@ -139,7 +139,7 @@ fn applying<'a>(
 /// the canonical order, or with an entry that is conditional or audits, is
 /// `ERROR_INVALID_ACL`, one with an object entry `ERROR_UNKNOWN_PROPERTY`; an
 /// inherited access-denied entry, which Learn says is refused, is not (run
-/// 51923981536, D1331). What is inside the inherited entries is not ordered
+/// 51923981536, D1401). What is inside the inherited entries is not ordered
 /// (inferred: each ancestor's are in the order of their own).
 pub fn effective(bytes: &[u8], holds: &dyn Fn(&[u8]) -> bool) -> Result<u32, u32> {
     let ranks = || acl::entries(bytes).filter_map(Result::ok).map(|(_, ace)| rank(ace[0], ace[1]));
@@ -162,7 +162,7 @@ pub fn effective(bytes: &[u8], holds: &dyn Fn(&[u8]) -> bool) -> Result<u32, u32
 
 /// The rights whose use, and whose refused use, by that trustee is audited. A
 /// list with an entry that does not audit is `ERROR_INVALID_ACL`. An entry
-/// that audits both outcomes counted for neither in run 51923981536 (D1331);
+/// that audits both outcomes counted for neither in run 51923981536 (D1401);
 /// that one for a single outcome counts is Learn's word, that an object
 /// entry's rights are left out is inferred.
 pub fn audited(bytes: &[u8], holds: &dyn Fn(&[u8]) -> bool) -> Result<(u32, u32), u32> {

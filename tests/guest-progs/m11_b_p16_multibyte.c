@@ -14,7 +14,7 @@
 // _mbsstr_l, _mbsncat_s, _mbsncpy_s, the _s fills, _mbcasemap) or answers
 // otherwise (_ismbcsymbol, 0x80 to 0xFF, also of _mbslwr and _mbsupr in the "C"
 // locale, _TRUNCATE, what the fills return). The rest is what native run
-// 51923981536 gave too (D1332).
+// 51923981536 gave too (D1402).
 #define MODULE L"msvcrt.dll"
 typedef const unsigned char *U8;
 #define BYTE_CLASS(n) X(int, _ismbb##n, (unsigned)) X(int, _ismbb##n##_l, (unsigned, _locale_t))

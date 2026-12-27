@@ -11,7 +11,7 @@
 // wcsftime, NULL arguments, the time zone's name and the conversions that came
 // with Visual Studio 2015. Nor `%n` in swprintf and swscanf of an empty text,
 // which native run 51923981536 answers with -1 and 0, Wine with 4 and -1; the rest
-// is what that run gave too (D1332).
+// is what that run gave too (D1402).
 #define MODULE L"msvcrt.dll"
 #include <wchar.h>
 #include <time.h>

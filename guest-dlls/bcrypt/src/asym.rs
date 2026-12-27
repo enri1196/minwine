@@ -195,7 +195,7 @@ pub extern "system" fn BCryptGenerateKeyPair(alg: Ptr, out: Ptr, bits: u32, flag
     }
 }
 
-/// The key pair [`pseudo::CAPI_RSA`] stands for (D1335).
+/// The key pair [`pseudo::CAPI_RSA`] stands for (D1405).
 fn generate_capi_rsa(out: u64, bits: u32, flags: u32) -> u32 {
     /// `BCRYPT_RSA_ALG_HANDLE`.
     const RSA_ALG: u64 = 0xE1;

@@ -128,7 +128,7 @@ pub extern "C" fn __RTCastToVoid(inptr: Ptr) -> u64 {
 /// _EXCEPTION_POINTERS *ep)` (`eh.h`): 1 when the C++ exception `ep` is for
 /// has `type` among the types a handler could catch it as, else 0. An
 /// exception that is not a C++ one ends the process as `terminate` does
-/// (native run 51923981536, D1332); so do a NULL `ep` and a `throw;`
+/// (native run 51923981536, D1402); so do a NULL `ep` and a `throw;`
 /// (inferred).
 #[unsafe(no_mangle)]
 pub extern "C" fn _is_exception_typeof(type_info: Ptr, pointers: Ptr) -> i32 {
@@ -181,7 +181,7 @@ pub extern "C" fn set_unexpected(func: Ptr) -> u64 {
 }
 
 /// `unexpected_handler _get_unexpected(void)`: the default one where none is
-/// set, which is not NULL (native run 51923981536, D1332). That it is
+/// set, which is not NULL (native run 51923981536, D1402). That it is
 /// `terminate`, Learn's default of `unexpected`, is inferred.
 #[unsafe(no_mangle)]
 pub extern "C" fn _get_unexpected() -> u64 {

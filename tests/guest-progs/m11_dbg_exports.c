@@ -106,7 +106,7 @@ static void rand_ex(void) {
     check("rand.present", r != NULL, 1);
     if (!r)
         return;
-    // The value may be above MAXLONG (run r1, D1330).
+    // The value may be above MAXLONG (run r1, D1400).
     ULONG seed = 12345;
     r(&seed);
     check("rand.seed_advanced", seed, 0x7FFC9BC1);

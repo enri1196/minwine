@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** D1333
+- **Amended by:** D1403
 - **Superseded by:** —
 
 Package P14 of the broad API work (D1270) gives ole32 compound files, byte

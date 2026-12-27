@@ -113,7 +113,7 @@ fn make_window() -> Result<u64, u32> {
     if w != 0 {
         return Ok(w);
     }
-    // The name of Windows' own (native run r1 of D1333).
+    // The name of Windows' own (native run r1 of D1403).
     let mut name = units::<20>("CLIPBRDWNDCLASS");
     let mut class = WndClassExW {
         cb_size: size_of::<WndClassExW>() as u32,
@@ -230,7 +230,7 @@ fn distinct(v: &[Format], out: &mut Vector<u32>) -> Result<(), u32> {
 // ------------------------------------------------------------ setting
 
 /// What `DataObject` has: the window, in as many bytes as the program's
-/// handles (native run r1 of D1333).
+/// handles (native run r1 of D1403).
 fn window_block(w: u64) -> Result<u64, u32> {
     medium::new_global(medium::GMEM_MOVEABLE, size_of::<Ptr>() as u64, |p| ptr::write_ptr(p, w))
 }
@@ -316,7 +316,7 @@ fn own_source() -> Option<(u64, Com)> {
 #[unsafe(no_mangle)]
 pub extern "system" fn OleFlushClipboard() -> u32 {
     let flush = || {
-        // Not `CO_E_NOTINITIALIZED`, as from the others (D1333).
+        // Not `CO_E_NOTINITIALIZED`, as from the others (D1403).
         if crate::ole_count() == 0 {
             return Err(hr::E_FAIL);
         }
@@ -530,7 +530,7 @@ interface! {
             Ok(DATA_S_SAMEFORMATETC)
         }
         // Passed on, as every other call is (inferred): on Windows a data
-        // cache on the clipboard answers `S_OK` (D1333).
+        // cache on the clipboard answers `S_OK` (D1403).
         fn set_data(s, etc: P, medium: P, release: u32) {
             let o = s.direct.as_ref().ok_or(hr::E_NOTIMPL)?;
             invoke!(o.addr(), IDataObjectVtbl.set_data(etc, medium, release))

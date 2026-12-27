@@ -152,7 +152,7 @@ static void extended(void) {
 static void extended(void) {}
 #endif
 
-// Run r1 (D1330): RtlCrc32 is CRC-32C, and both go on from a value.
+// Run r1 (D1400): RtlCrc32 is CRC-32C, and both go on from a value.
 static void checksums(void) {
     static const char text[] = "123456789";
     HMODULE nt = GetModuleHandleA("ntdll.dll");
@@ -162,7 +162,7 @@ static void checksums(void) {
     check("crc64", crc64 && crc64(text, 9, 0) == 0xAE8B14860A799888 && crc64(text, 9, ~0ull) == 0x87FF3F9B2B57C87B);
 }
 
-// Run r1 (D1330): A_SHA_CTX starts with the block being filled.
+// Run r1 (D1400): A_SHA_CTX starts with the block being filled.
 static void sha(void) {
     HMODULE nt = GetModuleHandleA("ntdll.dll");
     void(NTAPI * init)(void *) = (void *)GetProcAddress(nt, "A_SHAInit");

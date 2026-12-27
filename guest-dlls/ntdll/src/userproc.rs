@@ -226,7 +226,7 @@ fn create(w: Wanted) -> Result<(), u32> {
 
 /// Another process as the parent, a port, a token or a job: none is there
 /// (D991). A token or job handle that is none has its own error first; a
-/// pseudo-handle is no token here (native run 51923981536, D1330).
+/// pseudo-handle is no token here (native run 51923981536, D1400).
 fn supported(parent: Ptr, port: Ptr, token: Ptr, job: Ptr) -> Result<(), u32> {
     /// `JobObjectBasicAccountingInformation` and `TokenType`.
     const ACCOUNTING: u32 = 1;

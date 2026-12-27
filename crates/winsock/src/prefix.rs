@@ -6,7 +6,7 @@
 //! Learn (ip2string.h) gives the forms and that the terminator is the
 //! character after the address. Which character that is in a text that is
 //! only partly an address, Learn shows for `::::` alone; the rest are the
-//! answers of the native run r1 (D1330), and of Wine 12 where a rule is
+//! answers of the native run r1 (D1400), and of Wine 12 where a rule is
 //! marked *(Wine)*.
 //!
 //! A text is a function from an index to its unit, 0 at and after its end,

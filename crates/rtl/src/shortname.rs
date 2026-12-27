@@ -3,7 +3,7 @@
 //!
 //! The rules are Learn's (ntifs.h, winbase.h `DnsHostnameToComputerName`,
 //! "Naming Files, Paths, and Namespaces"); the names a repeated call gives
-//! and their check digits are those of native run 51923981536 (D1330).
+//! and their check digits are those of native run 51923981536 (D1400).
 
 use nt_types::NtStatus;
 
@@ -44,7 +44,7 @@ impl Legal {
 /// `RtlIsNameLegalDOS8Dot3`: the upper-case OEM form of `name` when it is a
 /// legal 8.3 name. One to eight characters, then optionally a period and one
 /// to three more; no part ends with a space, but one may begin with
-/// it (native run 51923981536, D1330); `.` and `..` are legal.
+/// it (native run 51923981536, D1400); `.` and `..` are legal.
 pub fn legal(name: impl Iterator<Item = u16>) -> Option<Legal> {
     let mut out = Legal { bytes: [0; SHORT], len: 0, spaces: false };
     for c in name {
@@ -145,7 +145,7 @@ fn squeeze<const N: usize>(part: &[u16], extended: bool) -> ([u16; N], usize) {
 }
 
 /// The check digits of a long name, as run 51923981536 gives them for nine
-/// names (D1330): a hash of all its units, multiplied and reduced. The first
+/// names (D1400): a hash of all its units, multiplied and reduced. The first
 /// digit is the lowest four bits.
 fn checksum(long: &[u16]) -> u16 {
     let h = long.iter().fold(0u16, |h, &c| h.wrapping_mul(0x25).wrapping_add(c));
@@ -157,7 +157,7 @@ fn checksum(long: &[u16]) -> u16 {
 /// give the first six characters with `~1` to `~4`, the later ones two
 /// characters and the name's four check digits; a digit more in the number is
 /// a character less before it. An extension of more than three characters
-/// keeps two and gets a `~` (D1330).
+/// keeps two and gets a `~` (D1400).
 pub fn generate(long: &[u16], extended: bool, state: &mut Context) -> Result<([u16; SHORT], usize), NtStatus> {
     if state.last_index == 0 {
         let sum = checksum(long);
@@ -255,7 +255,7 @@ mod tests {
             ("..", b".."),
             ("", b""),
             ("été.c", b"\x90T\x90.C"),
-            // Native run 51923981536 (D1330).
+            // Native run 51923981536 (D1400).
             (" a", b" A"),
         ] {
             let l = legal(w(name).into_iter()).unwrap_or_else(|| panic!("{name}"));
@@ -301,7 +301,7 @@ mod tests {
             names("A long file name.text", false, 4),
             ["ALONGF~1.TE~", "ALONGF~2.TE~", "ALONGF~3.TE~", "ALONGF~4.TE~"]
         );
-        // Native run 51923981536's (D1330).
+        // Native run 51923981536's (D1400).
         for (long, fifth, fourteenth) in [
             ("Long name of a file.text", "LO2316~1.TE~", "LO231~10.TE~"),
             ("Another long name.text", "AN26F2~1.TE~", "AN26F~10.TE~"),

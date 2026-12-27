@@ -41,7 +41,7 @@ fn ty(p: Ptr) -> u32 {
 
 /// `ptstrName`, whatever the form. Learn's `GetTrusteeName` says NULL for a SID
 /// trustee; run 51923981536 gave something else for one, which is inferred to
-/// be the member as it is for the object forms (D1331).
+/// be the member as it is for the object forms (D1401).
 fn name(p: Ptr) -> Ptr {
     get(p).name
 }

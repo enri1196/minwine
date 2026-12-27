@@ -1,5 +1,5 @@
 //! The condition of a conditional ACE, between its text and the bytes that
-//! follow the entry's SID (M11, D1281, D1331): `AddConditionalAce`,
+//! follow the entry's SID (M11, D1281, D1401): `AddConditionalAce`,
 //! `GetStringConditionFromBinary` and the `XA`, `XD`, `XU` and `ZA` entries of
 //! a descriptor string; and what it says of a token ([`truth`]).
 //!

@@ -12,7 +12,7 @@ const APP: u8 = 8;
 /// Does the signer `a` dominate `b`? One of Windows' own dominates itself and
 /// every signer listed before it, any other only itself; antimalware, LSA and
 /// Windows' own also apps', which dominates none, not even itself (run
-/// 51923981536, D1331).
+/// 51923981536, D1401).
 fn dominates(a: u8, b: u8) -> bool {
     let apps = b == APP && (ANTIMALWARE..=WIN_SYSTEM).contains(&a);
     (1..APP).contains(&a) && b != 0 && (a == b || apps || a >= WINDOWS && b < a)

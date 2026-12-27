@@ -5,7 +5,7 @@
 // activity id, checked by the program itself: Wine's do nothing (D49). The
 // rules are Learn's (EventActivityIdControl, EventWriteEx, EventWriteString,
 // RegisterTraceGuidsW, GetTraceLoggerHandle, TraceMessage); the checks marked
-// "inferred" are minwine's. "Run r1" is native run 51923981536 (D1330).
+// "inferred" are minwine's. "Run r1" is native run 51923981536 (D1400).
 
 #include "m11_b_p04.h"
 #include <evntprov.h>

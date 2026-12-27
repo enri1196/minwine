@@ -85,7 +85,7 @@ pub extern "system" fn SetTokenInformation(token: SPtr, class: u32, info: Ptr, l
 pub extern "system" fn PrivilegeCheck(token: SPtr, set: Ptr, result: Ptr) -> u32 {
     let mut yes = 0u8;
     let s = imports::NtPrivilegeCheck(wide_s(token), wide(set), ptr::addr_of(&mut yes));
-    // Written on failure too (run 51923981536, D1331; that it is FALSE then is
+    // Written on failure too (run 51923981536, D1401; that it is FALSE then is
     // inferred).
     ptr::write_u32(wide(result), yes.into());
     bool_of(s)

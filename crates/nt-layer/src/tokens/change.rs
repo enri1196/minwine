@@ -94,7 +94,7 @@ fn deny_only(g: &mut Group) {
 
 /// A token limited as a user account control token is: the medium level,
 /// Administrators for denying only, a standard user's privileges. A user with
-/// one token still has one (run 51923981536, D1331).
+/// one token still has one (run 51923981536, D1401).
 pub(super) fn limit(state: &mut State) {
     let (authority, subs) = rtl::sid::ADMINISTRATORS;
     let administrators = super::sid_of(authority, subs);
@@ -117,7 +117,7 @@ pub(super) fn limit(state: &mut State) {
 /// that has some are those in both lists (Learn); with none in both, or when
 /// one restricted for every access is to be one for writing only, the answer is
 /// `STATUS_INVALID_PARAMETER`. A flag that has no meaning is ignored (run
-/// 51923981536 shows these three, D1331).
+/// 51923981536 shows these three, D1401).
 pub(super) fn filter(
     b: &mut NtLayer,
     token: Handle,

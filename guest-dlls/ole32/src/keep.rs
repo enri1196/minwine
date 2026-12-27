@@ -71,7 +71,7 @@ impl Kept {
 
     /// `Save` succeeded. A copy leaves the object as new as it was. One that
     /// is made while the object has no storage does not end that, and does
-    /// not make the next one the newest (native run r1 of D1333).
+    /// not make the next one the newest (native run r1 of D1403).
     pub fn saved(&mut self, same: bool) {
         if self.is_away() {
             (self.dirty, self.since, self.mode) = (true, true, Mode::HandsOff { copy: true });

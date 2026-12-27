@@ -87,7 +87,7 @@ static void lists_and_sids(void) {
                                   a->AclRevision == ACL_REVISION_DS && a->AceCount == 1);
     a->AclRevision = 9;
     SetLastError(0xDEAD);
-    // Learn: no extended error information; run 51923981536 (D1331) had some.
+    // Learn: no extended error information; run 51923981536 (D1401) had some.
     check("invalid-acl", !IsValidAcl(a) && GetLastError() != 0xDEAD);
     observe("invalid-acl-error", GetLastError());
     a->AclRevision = ACL_REVISION;

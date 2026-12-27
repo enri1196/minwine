@@ -10,7 +10,7 @@
 //! ```
 //!
 //! Native run 51923981536 has the text being hashed at the context's start
-//! (D1330), not behind the state, as the `sha.h` of Microsoft's Windows Media
+//! (D1400), not behind the state, as the `sha.h` of Microsoft's Windows Media
 //! Format SDK has it, whose structure is 24 bytes larger. What follows the
 //! block is inferred. The block function is the pinned `sha1` crate's.
 

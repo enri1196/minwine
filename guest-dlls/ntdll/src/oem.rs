@@ -3,7 +3,7 @@
 //!
 //! The upper-case functions write code page 437; the others write the ANSI
 //! code page's bytes, although their names say OEM: native run 51923981536
-//! has 'é' as E9 and as 90 (D1330).
+//! has 'é' as E9 and as 90 (D1400).
 //!
 //! Learn (ntifs.h) gives the statuses: a buffer that takes only part of the
 //! text is `STATUS_BUFFER_OVERFLOW`, and a character without an OEM form

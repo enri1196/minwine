@@ -74,7 +74,7 @@ impl Image {
 }
 
 /// `TOKEN_GROUPS`; of none, its count and what aligns the list after it (run
-/// 51923981536 for `AdjustTokenGroups`' previous state, D1331).
+/// 51923981536 for `AdjustTokenGroups`' previous state, D1401).
 pub(super) fn token_groups(at: u64, groups: &[Group]) -> Vec<u8> {
     if groups.is_empty() {
         return vec![0; 8];
@@ -191,7 +191,7 @@ fn answer(t: &TokenObject, class: u32, at: u64) -> Result<Vec<u8>, NtStatus> {
         tc::ORIGIN => Ok(t.origin.to_le_bytes().to_vec()),
         tc::ELEVATION_TYPE => number(s.elevation),
         tc::ELEVATION => number((s.elevation == ELEVATION_FULL).into()),
-        // A `BOOLEAN` (run 51923981536, D1331).
+        // A `BOOLEAN` (run 51923981536, D1401).
         tc::HAS_RESTRICTIONS => Ok(vec![s.filtered.into()]),
         tc::VIRTUALIZATION_ALLOWED => number(s.virtualization_allowed.into()),
         tc::VIRTUALIZATION_ENABLED => number(s.virtualization_enabled.into()),
@@ -222,7 +222,7 @@ fn answer(t: &TokenObject, class: u32, at: u64) -> Result<Vec<u8>, NtStatus> {
 /// `NtQueryInformationToken`: what the token says for `class`. A buffer too
 /// small is `STATUS_BUFFER_TOO_SMALL` with the size in `ReturnLength`;
 /// `TokenElevation` takes a buffer of its size only
-/// (`STATUS_INFO_LENGTH_MISMATCH`; run 51923981536, D1331).
+/// (`STATUS_INFO_LENGTH_MISMATCH`; run 51923981536, D1401).
 pub(crate) fn query(
     b: &mut NtLayer,
     ctx: &CallCtx,

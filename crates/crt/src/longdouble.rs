@@ -65,7 +65,7 @@ pub fn parse(at: impl Fn(usize) -> u32, syntax: Syntax) -> (Extended, bool) {
     }
 }
 
-/// What msvcrt's `_atodbl` and `_atoflt` read (D1332), and what they return.
+/// What msvcrt's `_atodbl` and `_atoflt` read (D1402), and what they return.
 /// The value goes through the 80-bit format: too small for it is 0 and no
 /// underflow, and text without a number is 0 with the sign it has. A float
 /// below the normal numbers is an underflow (r1's "1e-40"); that a double is
@@ -271,7 +271,7 @@ mod tests {
         assert_eq!(Extended::from(f64::from_bits(1)), Extended::new(false, (BIAS - 1074) as u16, 1 << 63));
     }
 
-    /// The native run r1's `_atodbl`, `_atoflt_l` and `_atoldbl` rows (D1332).
+    /// The native run r1's `_atodbl`, `_atoflt_l` and `_atoldbl` rows (D1402).
     #[test]
     fn as_msvcrt() {
         use OldRange::*;

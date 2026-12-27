@@ -6,7 +6,7 @@
 // window, and what IsAccelerator and OleTranslateAccelerator find. Its
 // menus, tables and messages are its own.
 //
-// Native run r1 (51923981536, D1333) had this program with windows for
+// Native run r1 (51923981536, D1403) had this program with windows for
 // messages only, where nothing reached the object's: whom each message is for
 // is Learn's, and not confirmed. The run ended at OleTranslateAccelerator
 // without a message, which Windows does not survive and is not called here.

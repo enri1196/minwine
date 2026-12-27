@@ -3,7 +3,7 @@
 // ntdll's registry helpers (D1277) by Learn's pages (wdm.h) and phnt.
 // Wine's RtlQueryRegistryValues fails the table entries that name a value,
 // so there is no golden. An expectation is Learn's unless its comment says
-// "inferred", or is native run 51923981536's (D1330): "run r1".
+// "inferred", or is native run 51923981536's (D1400): "run r1".
 
 #include "m11_b_p04.h"
 

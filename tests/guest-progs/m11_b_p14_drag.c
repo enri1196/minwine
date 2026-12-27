@@ -7,7 +7,7 @@
 // program's stack), and the effect. The mouse messages are posted; the
 // target is a window under the pointer, wherever that is.
 //
-// In native run r1 (51923981536, D1333) DoDragDrop answered
+// In native run r1 (51923981536, D1403) DoDragDrop answered
 // 0x80004021: its objects said to have every interface that they
 // were asked for, which they do no more. Nothing of the drag is confirmed.
 #include "m11_b_p14.h"

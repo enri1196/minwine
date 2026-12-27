@@ -13,7 +13,7 @@
 //! Object ACEs (`OA`, `OD`, `OU`, `OL`) carry their object and inherited
 //! object type GUIDs; an ACL holding one has `ACL_REVISION_DS` (4).
 //! Conditional ACEs (`XA`, `XD`, `XU`, `ZA`) have their condition as a seventh
-//! field ([`condition`], D1331). Resource-attribute ACEs are refused
+//! field ([`condition`], D1401). Resource-attribute ACEs are refused
 //! ([`Error::InvalidDatatype`]); so are the aliases of a domain's SIDs (`DA`,
 //! `DU`, `LA`, …), which need a domain minwine does not have, as on a machine
 //! in no domain ([`Error::InvalidSid`]).

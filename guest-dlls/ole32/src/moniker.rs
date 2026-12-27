@@ -374,7 +374,7 @@ impl Kind {
     }
 
     /// Equal for equal monikers. The numbers of files, items, anti-monikers,
-    /// classes and composites are Windows' (D1333, native run r1); those of
+    /// classes and composites are Windows' (D1403, native run r1); those of
     /// the others are minwine's own (FNV-1a), as nothing shows them.
     fn hash(&self) -> Result<u32, u32> {
         let bytes = |b: &[u8]| b.iter().fold(0x811C_9DC5, |h: u32, &c| (h ^ u32::from(c)).wrapping_mul(0x0100_0193));
@@ -402,7 +402,7 @@ impl Kind {
         })
     }
 
-    /// `IROTData`'s bytes as Windows has them (D1333, native run r1): the
+    /// `IROTData`'s bytes as Windows has them (D1403, native run r1): the
     /// class and the name in capitals with its NUL, a class or a count; of a
     /// composite its class and the bytes of its parts. Nothing says where an
     /// item's delimiter ends, so `!` `ab` and `!a` `b` have the same bytes.

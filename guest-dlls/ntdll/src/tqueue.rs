@@ -432,7 +432,7 @@ pub extern "system" fn RtlDeleteTimer(queue: SPtr, timer: SPtr, event: SPtr) -> 
 /// CompletionEvent)`: `STATUS_PENDING` for a callback that runs of a timer it
 /// deletes. One of a timer deleted before it is waited for with
 /// `INVALID_HANDLE_VALUE`, and the event waits for it, but without a wait the
-/// status is a success (native run 51923981536, D1330).
+/// status is a success (native run 51923981536, D1400).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDeleteTimerQueueEx(queue: SPtr, event: SPtr) -> u32 {
     let queue = nt_types::wide_s(queue);

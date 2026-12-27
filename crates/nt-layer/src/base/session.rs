@@ -7,7 +7,7 @@
 //!   ends at its access check.
 //! - An activity reference keeps a process from being suspended because
 //!   nothing of it is seen. Windows gave none, not even to an administrator
-//!   (run 51923981536, D1331).
+//!   (run 51923981536, D1401).
 
 use std::sync::Arc;
 
@@ -66,7 +66,7 @@ fn in_directory(name: &str) -> bool {
 /// `NtNotifyChangeSession`, whose payload is at most 0x100 bytes (phnt).
 pub(super) fn notify(b: &NtLayer, h: Handle, payload: u32) -> Result<NtReply, NtStatus> {
     if payload > session::MAX_PAYLOAD {
-        // Windows names the sixth parameter (run 51923981536, D1331).
+        // Windows names the sixth parameter (run 51923981536, D1401).
         return Err(NtStatus::INVALID_PARAMETER_6);
     }
     names::base_of(b, h, session::MODIFY, |o| matches!(o, BaseObject::Session).then_some(()))?;
@@ -75,7 +75,7 @@ pub(super) fn notify(b: &NtLayer, h: Handle, payload: u32) -> Result<NtReply, Nt
 }
 
 /// `NtAcquireProcessActivityReference`: refused before the process handle is
-/// looked at (run 51923981536, D1331). Who gets one is not known.
+/// looked at (run 51923981536, D1401). Who gets one is not known.
 pub(super) fn activity(kind: u32) -> NtStatus {
     if kind == AUDIO { NtStatus::ACCESS_DENIED } else { NtStatus::INVALID_PARAMETER_3 }
 }

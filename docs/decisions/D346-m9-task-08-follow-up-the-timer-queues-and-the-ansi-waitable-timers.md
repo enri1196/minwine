@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-17
 - **Milestone:** M9
-- **Amended by:** D1330
+- **Amended by:** D1400
 - **Superseded by:** —
 
 **Decision.** ntdll implements the timer queues (`RtlCreateTimerQueue`,

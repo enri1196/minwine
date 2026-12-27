@@ -120,7 +120,7 @@ pub fn acquire_exclusive<M: Memory>(m: &mut M, r: u64, thread: u64, wait: bool) 
 }
 
 /// `RtlReleaseResource`. A resource nobody holds is held afterwards: run r1
-/// shows that nobody gets it exclusively any more (D1330); that the count goes
+/// shows that nobody gets it exclusively any more (D1400); that the count goes
 /// up, as for an exclusive holder, is inferred.
 pub fn release<M: Memory>(m: &mut M, r: u64) -> Wake {
     let left = match active(m, r) {

@@ -1,4 +1,4 @@
-//! `RtlMapSecurityErrorToNtStatus` (D1273, D1331): the SSPI errors of
+//! `RtlMapSecurityErrorToNtStatus` (D1273, D1401): the SSPI errors of
 //! `winerror.h` as the NTSTATUS Windows gives for each (the native run
 //! 51923981536 asked for 0x80090300 to 0x80090369).
 

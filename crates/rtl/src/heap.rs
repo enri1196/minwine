@@ -92,7 +92,7 @@ pub const MAX_SEGMENT: u64 = 256 << 20;
 pub const LARGE: u64 = 512 << 10;
 /// The largest block, header included, of a fixed-size heap in a 64-bit
 /// process: "slightly less than 1,024 KB" (Learn, `HeapCreate`); run r1 has one
-/// of half a megabyte and a bit (D1330), and that the slight difference is a
+/// of half a megabyte and a bit (D1400), and that the slight difference is a
 /// page is inferred. In a 32-bit process it is [`LARGE`].
 pub const FIXED_LARGE: u64 = (1 << 20) - 0x1000;
 /// Requests above this fail (`MAXIMUM_ALLOCATION` on a 64-bit Windows is

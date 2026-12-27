@@ -147,7 +147,7 @@ static void audits(void) {
     check("audit-check-list",
           FAILS(AccessCheckByTypeResultListAndAuditAlarmA("server", &id, "type", "name", sd, NULL, 1, AuditEventObjectAccess, 0,
                                                           NULL, 0, &mapping, FALSE, &granted, (DWORD *)&status, &on_close),
-                ERROR_INVALID_PARAMETER)); // no types (run 51923981536, D1331)
+                ERROR_INVALID_PARAMETER)); // no types (run 51923981536, D1401)
     check("audit-check-handle",
           FAILS(AccessCheckByTypeResultListAndAuditAlarmByHandleA("server", &id, token, "type", "name", sd, NULL, 1,
                                                                   AuditEventObjectAccess, 0, NULL, 0, &mapping, FALSE, &granted,

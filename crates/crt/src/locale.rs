@@ -35,7 +35,7 @@ impl Locale {
             _ => None,
         }
     }
-    /// The names msvcrt's `setlocale` takes besides [`Self::lookup`]'s (D1332,
+    /// The names msvcrt's `setlocale` takes besides [`Self::lookup`]'s (D1402,
     /// run 51923981536), all of them this locale: natively also other
     /// languages and code pages, which there is no data for. That the case of
     /// the letters does not count is inferred from "english".
@@ -100,7 +100,7 @@ impl State {
         let shift = 2 * (category - 1);
         Self((self.0 & !(3 << shift)) | ((locale as u32) << shift))
     }
-    /// msvcrt's `setlocale(category, name)` (D1332): `None` if it refuses the
+    /// msvcrt's `setlocale(category, name)` (D1402): `None` if it refuses the
     /// name. For `LC_ALL` also what [`Self::describe`] writes, or a part of
     /// it, which leaves the other categories as they are (inferred).
     pub fn set_old(self, category: i32, name: &[u8]) -> Option<Self> {
@@ -251,7 +251,7 @@ mod tests {
             assert_eq!(Locale::lookup(name), None);
         }
     }
-    /// Run 51923981536's rows of msvcrt's `setlocale` (D1332).
+    /// Run 51923981536's rows of msvcrt's `setlocale` (D1402).
     #[test]
     fn msvcrt_names() {
         let us = State(0).set(0, Locale::Ansi);

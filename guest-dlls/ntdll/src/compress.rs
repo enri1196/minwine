@@ -32,7 +32,7 @@ fn finish(size_out: Ptr, result: Result<u32, NtStatus>) -> u32 {
 }
 
 /// `NTSTATUS RtlGetCompressionWorkSpaceSize(USHORT CompressionFormatAndEngine, PULONG CompressBufferWorkSpaceSize, PULONG CompressFragmentWorkSpaceSize)`:
-/// Windows' sizes (D1330). The functions use memory of their own instead, so
+/// Windows' sizes (D1400). The functions use memory of their own instead, so
 /// a program with its own idea of the size is safe.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetCompressionWorkSpaceSize(format_and_engine: u16, compress: Ptr, fragment: Ptr) -> u32 {

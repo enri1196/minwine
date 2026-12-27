@@ -1,7 +1,7 @@
 //! ntdll's checksums, each continued from an earlier result, 0 for a new
 //! one: `RtlComputeCrc32` (D1275), the CRC-32 of IEEE 802.3, zip and PNG;
 //! `RtlCrc32`, the CRC-32C of iSCSI; `RtlCrc64`, the CRC-64 of NVM Express
-//! (their polynomials from Windows' answers in run r1, D1330).
+//! (their polynomials from Windows' answers in run r1, D1400).
 
 /// The byte-at-a-time table of a reflected polynomial.
 const fn table(polynomial: u64) -> [u64; 256] {

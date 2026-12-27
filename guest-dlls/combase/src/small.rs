@@ -146,7 +146,7 @@ const CLSID_PSOLEINTERFACES: [u8; 16] = com::guid::ole(0x0000_0320);
 const CLSID_PSDISPATCH: [u8; 16] = com::guid::ole(0x0002_0420);
 
 /// The class of an interface of COM's own, for the interfaces native run r1
-/// asked for (D1333): `IClassFactory`, `IStream`, `IPersist`, `IDataObject`,
+/// asked for (D1403): `IClassFactory`, `IStream`, `IPersist`, `IDataObject`,
 /// `IOleObject` and `IDispatch`. A registry of Windows' has it for them.
 /// `IUnknown` and `IMarshal` have none.
 fn own_proxies(iid: &[u8; 16]) -> Option<[u8; 16]> {

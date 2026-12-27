@@ -5,7 +5,7 @@
 // an activation context stack of a program's own, checked by the program
 // itself (D49): minwine commits a stack whole, and Wine lacks half of them.
 // The stack sizes are Learn's ("Thread Stack Size"); the checks marked
-// "inferred" are minwine's. "Run r1" is native run 51923981536 (D1330).
+// "inferred" are minwine's. "Run r1" is native run 51923981536 (D1400).
 
 #include "m11_b_p04.h"
 

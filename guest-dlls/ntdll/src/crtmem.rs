@@ -3,9 +3,9 @@
 //!
 //! `memcpy`, `memmove`, `memset`, `memcmp` and `strlen` are guest-common's
 //! symbols, exported by alias lines (`exports.def`, D11, D972), but for
-//! `memcmp`, a thunk in `ptr.rs` that keeps the result's sign alone (D1330).
+//! `memcmp`, a thunk in `ptr.rs` that keeps the result's sign alone (D1400).
 //! ntdll's C runtime has the "C" locale and no invalid parameter handler, and
-//! only `strtol` and its relatives set `errno` (D987, D1330): what Learn
+//! only `strtol` and its relatives set `errno` (D987, D1400): what Learn
 //! reports through the handler is the value it gives when execution goes on.
 //! A bad pointer faults in the caller (D14).
 

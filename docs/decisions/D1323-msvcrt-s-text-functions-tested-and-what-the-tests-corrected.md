@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** D1332
+- **Amended by:** D1402
 - **Superseded by:** —
 
 Each of the 404 functions D1322 added to msvcrt is called by a program of its

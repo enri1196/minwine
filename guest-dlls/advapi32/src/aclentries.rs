@@ -39,7 +39,7 @@ enum Named {
 }
 
 /// The name of `sid` at `out` (0: only measured), and its size in bytes with
-/// the NUL. A SID without a name is no error (run 51923981536, D1331); that
+/// the NUL. A SID without a name is no error (run 51923981536, D1401); that
 /// its string stands for the name is inferred.
 fn put_name(sid: &[u8], how: Named, out: u64) -> Result<u32, u32> {
     let mut s: Sid = ([0; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)], sid.len());

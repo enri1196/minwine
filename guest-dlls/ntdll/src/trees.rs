@@ -57,7 +57,7 @@ pub extern "system" fn RtlRealPredecessor(links: Ptr) -> u64 {
 }
 
 /// `VOID RtlAvlInsertNodeEx(PRTL_BALANCED_NODE *Root, PRTL_BALANCED_NODE Parent, BOOLEAN Right, PRTL_BALANCED_NODE Node)`:
-/// what Windows leaves in the result register is no answer (run r1, D1330),
+/// what Windows leaves in the result register is no answer (run r1, D1400),
 /// of this function and the three below.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAvlInsertNodeEx(root: Ptr, parent: Ptr, right: u8, node: Ptr) {

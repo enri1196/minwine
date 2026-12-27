@@ -238,7 +238,7 @@ pub extern "system" fn RtlReleasePath(path: Ptr) {
 /// *SearchPaths)`: the directories a load with `Flags`
 /// (`LOAD_LIBRARY_SEARCH_*`, `LOAD_WITH_ALTERED_SEARCH_PATH`) looks in. The
 /// altered path begins with the directory of a name that has a `\`; of
-/// another, with the program's (native run 51923981536, D1330). Other flags
+/// another, with the program's (native run 51923981536, D1400). Other flags
 /// alone name no directory: the run's path for them is not one, and ours is
 /// empty.
 #[unsafe(no_mangle)]

@@ -56,7 +56,7 @@ fn ups_at_the_beginning() {
     assert_eq!(split_up(&w(r"a\..")), (0, &w(r"a\..")[..]));
 }
 
-/// The numbers and pairs of native run r1 (51923981536, D1333).
+/// The numbers and pairs of native run r1 (51923981536, D1403).
 #[test]
 fn the_case_and_hash_of_texts() {
     for (s, h) in [("gone.txt", 0x1_86E3), ("GONE.TXT", 0x1_86E3), (r"a\b\gone.txt", 0x74_EA82), ("item", 0x5F5)] {

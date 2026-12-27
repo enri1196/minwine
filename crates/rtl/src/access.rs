@@ -18,7 +18,7 @@
 //!   deny entry for a right not yet granted denies; an allow entry grants
 //!   its rights. Generic rights in an entry are rights of their own: they are
 //!   not mapped, and `MAXIMUM_ALLOWED` gives them back (run 51923981536,
-//!   D1331). An entry that would grant or deny and whose SID cannot be read
+//!   D1401). An entry that would grant or deny and whose SID cannot be read
 //!   spoils the list (`STATUS_INVALID_ACL`, inferred).
 //! - The condition of a callback entry is worked out
 //!   ([`condition::truth`]); an allow entry grants when it holds, a deny
@@ -28,25 +28,25 @@
 //!   below it, and to nothing when the type is not in the tree (Learn's
 //!   `AccessCheckByType`). A node all of whose children are allowed a right
 //!   is allowed it; one with a denied child is denied it. In a check that is
-//!   given no types such an entry does not grant, and does deny (D1331).
+//!   given no types such an entry does not grant, and does deny (D1401).
 //! - An entry for S-1-5-10 (`PRINCIPAL_SELF`) is one for the principal's SID,
 //!   when the call gives one.
 //! - A group held for denying only counts for deny entries only. A token with
 //!   restricting SIDs must be allowed twice, by its groups and by those SIDs
 //!   (Learn's "Restricted Tokens"); a write-restricted one the second time
 //!   for the rights only the mapping's `GENERIC_WRITE` has, and for `DELETE`,
-//!   `WRITE_DAC` and `WRITE_OWNER` (D1331).
+//!   `WRITE_DAC` and `WRITE_OWNER` (D1401).
 //! - Before any of that, a token whose integrity level is below the object's
 //!   is allowed only what the object's mandatory label leaves it (Learn's
 //!   "Mandatory Integrity Control"; [MS-DTYP] 2.5.3.3): without
 //!   `NO_WRITE_UP`'s write access what the mapping's `GENERIC_READ` and
 //!   `GENERIC_EXECUTE` have, and so on; where reading or running is left, so
-//!   are `READ_CONTROL` and `SYNCHRONIZE` (D1331). An object without a label is
+//!   are `READ_CONTROL` and `SYNCHRONIZE` (D1401). An object without a label is
 //!   one of the medium level with `NO_WRITE_UP`. A label that forbids nothing leaves
 //!   everything (inferred: [MS-DTYP] still refuses writing there).
 //! - `MAXIMUM_ALLOWED` collects every right allowed before it is denied.
 //!
-//! Not in Learn, observed (D1331): a desired access of 0 without
+//! Not in Learn, observed (D1401): a desired access of 0 without
 //! `MAXIMUM_ALLOWED` is denied; `MAXIMUM_ALLOWED` that ends with no right is
 //! denied.
 
@@ -181,7 +181,7 @@ pub struct Node {
     pub object_type: Option<[u8; GUID]>,
     /// The access granted, and `STATUS_SUCCESS` or why it is not all that was
     /// asked for: `AccessCheckByTypeResultList` then gives the part of it that
-    /// would be granted, the other checks 0 (run 51923981536, D1331).
+    /// would be granted, the other checks 0 (run 51923981536, D1401).
     pub granted: u32,
     pub status: u32,
     /// What the entries read so far allow and deny.

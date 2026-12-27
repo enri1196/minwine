@@ -83,7 +83,7 @@ pub(super) fn open(
     };
     let o = match (there, create) {
         (Some(_), true) => return Err(NtStatus::OBJECT_NAME_COLLISION),
-        // Windows' Win32 error is that of a path (run 51923981536, D1331).
+        // Windows' Win32 error is that of a path (run 51923981536, D1401).
         (None, false) => return Err(NtStatus::OBJECT_PATH_NOT_FOUND),
         (Some(o), false) => o,
         (None, true) => new_directory(b, path, false, false)?.ok_or(NtStatus::OBJECT_NAME_COLLISION)?.1,

@@ -23,10 +23,10 @@ classification data. DBCS pages are not implemented. Surrogate units are assigne
 no supplementary scalar classification is promised. See D177 and its
 implementation/oracle addenda for the exact boundaries and known choices.
 
-Since D1332 this table only declares the units whose case `map_case` knows;
+Since D1402 this table only declares the units whose case `map_case` knows;
 CTYPE1 itself is the next section's.
 
-# CTYPE1 (D1332)
+# CTYPE1 (D1402)
 
 `crates/crt/src/ctype1_data.rs` has Windows' CTYPE1 of every UTF-16 unit. It is
 computed from the same Unicode 16.0.0 `UnicodeData.txt` and from the CTYPE2 and

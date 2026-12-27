@@ -197,7 +197,7 @@ pub extern "system" fn RtlAddCompoundAce(p: Ptr, revision: u32, kind: u8, mask: 
 /// The mandatory label's entry: the argument order is phnt's. The type must
 /// be the label's, the SID one of authority 16, the mask of the three
 /// `SYSTEM_MANDATORY_LABEL_NO_*_UP` bits. The SID is read last: a wrong type
-/// or mask with a SID that is none is refused, not a fault (D1331).
+/// or mask with a SID that is none is refused, not a fault (D1401).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAddMandatoryAce(p: Ptr, revision: u32, flags: u32, s: Ptr, ty: u8, mask: u32) -> u32 {
     if ty != acl::MANDATORY_LABEL || mask & !acl::LABEL_MASK != 0 {

@@ -1,4 +1,4 @@
-//! `_create_locale`. The native run r1 shows that msvcrt exports it (D1332);
+//! `_create_locale`. The native run r1 shows that msvcrt exports it (D1402);
 //! what it does is ucrtbase's (inferred). Whether msvcrt exports a
 //! `_free_locale` was not asked, so there is none here.
 

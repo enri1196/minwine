@@ -329,7 +329,7 @@ impl Embedded {
     /// `IOleLink::Update`. A source that did not run before is let go again
     /// (inferred: Learn has the bind context keep it). One that cannot be
     /// bound to is the moniker's error, not Learn's
-    /// `OLE_E_CANT_BINDTOSOURCE` (D1333).
+    /// `OLE_E_CANT_BINDTOSOURCE` (D1403).
     pub fn update(&self, pbc: u64) -> Answer {
         let ran = self.bound()?.is_some();
         self.bind(0, pbc)?;
@@ -439,7 +439,7 @@ interface! {
             object::check(r)?;
             let class = s.state(|s| s.link.clsid)?;
             s.set_source(m, class)?;
-            // One that runs is bound at once (D1333); that an error of it is
+            // One that runs is bound at once (D1403); that an error of it is
             // none of this is inferred.
             let _bound = s.bind_if_running();
             OK

@@ -752,7 +752,7 @@ pub(super) fn token(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         tc::GROUPS_AND_PRIVILEGES => Shape::Token(TokenHead::GroupsAndPrivileges),
         tc::LINKED_TOKEN => Shape::Ptr,
         // Windows' 32-bit code does not have this class (run 51923981536,
-        // D1331).
+        // D1401).
         tc::IS_RESTRICTED => return Err(NtStatus::INVALID_INFO_CLASS),
         // TokenAccessInformation, and the claims (attribute lists).
         22 | 33..=36 | 39 => return Err(NtStatus::NOT_IMPLEMENTED),

@@ -203,7 +203,7 @@ struct Updates {
 
 impl Updates {
     /// Some that were not are no news: Windows does not answer Learn's
-    /// `CACHE_S_SOMECACHES_NOTUPDATED` for a format the object lacks (D1333).
+    /// `CACHE_S_SOMECACHES_NOTUPDATED` for a format the object lacks (D1403).
     fn answer(&self) -> Answer {
         if self.done == 0 && self.asked != 0 { Err(hr::CACHE_E_NOCACHE_UPDATED) } else { OK }
     }
@@ -319,7 +319,7 @@ impl Cache {
             return Ok((id, code));
         }
         // Without an object only a picture is sure to be one of its formats
-        // (native run r1 of D1333: a text and a registered format are not).
+        // (native run r1 of D1403: a text and a registered format are not).
         let known = match self.state(|s| Com::of(s.source))? {
             Some(source) => self.connect(source.addr(), id)?,
             None => is_picture(u32::from(etc.cf_format)) || etc.cf_format == 0,
@@ -505,7 +505,7 @@ impl Cache {
         screen.first().or(any.first()).copied().ok_or(hr::OLE_E_BLANK)
     }
 
-    /// `GetData`. What there is no entry for is as one without data (D1333).
+    /// `GetData`. What there is no entry for is as one without data (D1403).
     pub fn data(&self, etc: &FormatEtc) -> Result<Medium, u32> {
         let format = Format::of(*etc)?;
         let ids = self.ids(|n| n.serves(etc) && n.format.device() == format.device())?;
@@ -518,7 +518,7 @@ impl Cache {
         }
     }
 
-    /// `QueryGetData`: `S_FALSE` without the data (D1333).
+    /// `QueryGetData`: `S_FALSE` without the data (D1403).
     pub fn has(&self, etc: &FormatEtc) -> Answer {
         let found = self.ids(|n| n.serves(etc) && (n.data.is_some() || n.stream.is_some()))?;
         let media = match medium::natural(u32::from(etc.cf_format)) {
@@ -1021,7 +1021,7 @@ interface! {
                 return Err(hr::E_INVALIDARG);
             }
             GuestPtr::<FormatEtc>::new(out).write(FormatEtc { ptd: 0, ..e });
-            // Not `DATA_S_SAMEFORMATETC` (D1333).
+            // Not `DATA_S_SAMEFORMATETC` (D1403).
             OK
         }
         fn set_data(s, etc: P, m: P, release: u32) {

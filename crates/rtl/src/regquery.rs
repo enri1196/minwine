@@ -3,7 +3,7 @@
 //! table, and the forms a value takes in a caller's buffer.
 //!
 //! The rules are Learn's (wdm.h, "RtlQueryRegistryValues") and those of
-//! native run 51923981536 (D1330), which has: a `REG_EXPAND_SZ` value is a
+//! native run 51923981536 (D1400), which has: a `REG_EXPAND_SZ` value is a
 //! `REG_SZ` one once expanded; a missing subkey or `OPTIONAL` key is an error;
 //! `REQUIRED` does not keep a default from being used; an entry without a
 //! routine, `SUBKEY` or `DIRECT` is no error. *Inferred*: that such an entry

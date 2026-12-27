@@ -309,7 +309,7 @@ pub extern "system" fn RtlSetCriticalSectionSpinCount(c: Ptr, spin: u32) -> u32 
 /// `HANDLE RtlQueryCriticalSectionOwner(HANDLE EventHandle, BOOLEAN
 /// AcquireLock)`: the owner of the section whose event is `EventHandle`. NULL:
 /// waiters sleep on an address here, so no event is a section's, and no list
-/// of sections is kept to look in. Two arguments on Windows (run r1, D1330).
+/// of sections is kept to look in. Two arguments on Windows (run r1, D1400).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlQueryCriticalSectionOwner(_event: SPtr, _lock: u8) -> u64 {
     0

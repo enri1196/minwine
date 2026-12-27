@@ -54,7 +54,7 @@ pub fn class_of_text(s: &[u16]) -> Option<[u8; 16]> {
 }
 
 /// The class whose byte patterns under `FileType` the file matches. Only the
-/// machine's are looked at: Windows does not find one of the user's (D1333,
+/// machine's are looked at: Windows does not find one of the user's (D1403,
 /// native run r1; that it reads the machine's key is inferred).
 fn class_by_pattern(f: &mut Disk) -> Result<Option<[u8; 16]>, u32> {
     let Some(types) = Key::machine_classes(&ascii("FileType")?) else { return Ok(None) };

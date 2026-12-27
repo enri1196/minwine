@@ -4,7 +4,7 @@
 // M11, D1277: thread pool functions Wine lacks (D49), checked by the program
 // itself against phnt: the older timer calls, a program's own routine to start
 // the default pool's workers, and a pool's base priority. "Run r1" is native
-// run 51923981536 (D1330).
+// run 51923981536 (D1400).
 
 #include "m11_b_p04.h"
 

@@ -195,7 +195,7 @@ pub extern "C" fn towupper(c: u16) -> u32 {
 }
 
 /// `int *_errno(void)`: the thread's `errno`, 0 until the program or
-/// `strtol` and its relatives write it (run r1, D1330). It is in minwine's own
+/// `strtol` and its relatives write it (run r1, D1400). It is in minwine's own
 /// part of the TEB's pages, not in a TLS slot (D1272).
 #[unsafe(no_mangle)]
 pub extern "C" fn _errno() -> u64 {

@@ -8,7 +8,7 @@
 //
 // Native run r1 (51923981536) went as far as "priority" and was stopped after
 // its time: a commit waits there for as long as a priority opening lasts, and
-// this program made both on one thread (D1333). What comes after that has not
+// this program made both on one thread (D1403). What comes after that has not
 // been seen on Windows.
 //
 // The lines that say "minwine's own" fail there. Windows leaves a byte array

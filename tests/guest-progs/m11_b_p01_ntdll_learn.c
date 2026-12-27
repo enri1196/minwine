@@ -1,6 +1,6 @@
 // level: crt
 //
-// M11 (D1271, D1330): ntdll's C runtime functions where Wine has none or does
+// M11 (D1271, D1400): ntdll's C runtime functions where Wine has none or does
 // otherwise than Windows, so there is no golden
 // (tests/conformance/m11_b_p01_ntdll_learn). Each line names a value, what the
 // ntdll at hand gave and what Windows' gave in run r1

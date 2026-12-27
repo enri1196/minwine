@@ -71,7 +71,7 @@ fn length<C: Char>(format: Ptr, args: Ptr) -> i32 {
 /// NULL buffer with neither is 0. A character that is no conversion, those of
 /// floating point and `n` among them, leaves an empty string and is -1; text
 /// that does not fit stays behind the emptied first unit, cut and terminated
-/// (run r1, D1330).
+/// (run r1, D1400).
 fn bounded_s<C: Char>(buffer: Ptr, size: Ptr, count: Ptr, format: Ptr, args: Ptr) -> i32 {
     if buffer == 0 && size == 0 && count == 0 && format != 0 {
         return 0;

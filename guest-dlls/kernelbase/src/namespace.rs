@@ -74,7 +74,7 @@ fn named(alias: u64, open: impl FnOnce(u64) -> u32) -> u64 {
         return 0;
     }
     let mut first = ALIASES.lock();
-    // One alias names one namespace in a process (run 51923981536, D1331).
+    // One alias names one namespace in a process (run 51923981536, D1401).
     if find(&mut first, |a, text| a[2] == units as u64 && same(text, alias, units)).is_some() {
         drop(first);
         imports::NtClose(h);

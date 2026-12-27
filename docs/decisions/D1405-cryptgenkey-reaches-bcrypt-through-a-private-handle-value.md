@@ -1,4 +1,4 @@
-# D1335. CryptGenKey reaches bcrypt.dll through a private handle value (amends D1309)
+# D1405. CryptGenKey reaches bcrypt.dll through a private handle value (amends D1309)
 
 - **Status:** active
 - **Recorded:** 2026-12-27

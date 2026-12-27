@@ -7,7 +7,7 @@
 //! - there are no floating-point conversions (WDK "DbgPrint": `%f`, `%e`,
 //!   `%E`, `%g`, `%G`, `%a` and `%A` are not supported) and no `%n`; such a
 //!   letter is written as it is and takes no argument (D187), except by the
-//!   `_s` functions, for which it is an error (run r1, D1330);
+//!   `_s` functions, for which it is an error (run r1, D1400);
 //! - `l` and `w` make text wide, `h` makes it narrow and an integer a
 //!   `short`; `ll`, `I64` and `j` make an integer 64 bits wide; `I`, `z` and
 //!   `t` give it a pointer's size; `I32` changes nothing (Learn's sizes).

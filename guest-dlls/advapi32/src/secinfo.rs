@@ -842,7 +842,7 @@ fn set_entries_in_acl(count: u32, list: u64, old: u64, new_out: u64, wide: bool)
 /// PEXPLICIT_ACCESS_W pListOfExplicitEntries, PACL OldAcl, PACL *NewAcl)`
 /// (Learn): the entries merged into a copy of `OldAcl`
 /// (`rtl::secdesc::set_entries`, the merge of `BuildSecurityDescriptorW`, by
-/// what native run 51923981536 shows, D1331), in `LocalAlloc` memory. Trustees as
+/// what native run 51923981536 shows, D1401), in `LocalAlloc` memory. Trustees as
 /// `BuildSecurityDescriptorW`'s (D794, D844, D1282); at most 32 entries.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetEntriesInAclW(count: u32, list: Ptr, old: Ptr, new_acl: Ptr) -> u32 {

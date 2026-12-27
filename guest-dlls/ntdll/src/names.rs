@@ -72,7 +72,7 @@ pub extern "system" fn RtlStringFromGUID(guid: Ptr, s: Ptr) -> u32 {
 
 /// `NTSTATUS RtlStringFromGUIDEx(PCGUID Guid, PUNICODE_STRING GuidString,
 /// BOOLEAN AllocateGuidString)`: 38 units and a terminator (phnt), with small
-/// letters (native run 51923981536, D1330).
+/// letters (native run 51923981536, D1400).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlStringFromGUIDEx(guid: Ptr, s: Ptr, allocate: u8) -> u32 {
     let text = guid::format(&GuestPtr::new(wide(guid)).read());
@@ -84,7 +84,7 @@ pub extern "system" fn RtlStringFromGUIDEx(guid: Ptr, s: Ptr, allocate: u8) -> u
 // ---------------------------------------------------------- computers, files
 
 /// Do two strings hold the same name, whatever its case? An empty string is
-/// no name, and equal to none (native run 51923981536, D1330).
+/// no name, and equal to none (native run 51923981536, D1400).
 fn same_name(a: Ptr, b: Ptr) -> u8 {
     let (a, b) = (string(a), string(b));
     (a.length != 0 && compare_unicode(us_units(a), us_units(b), 1) == 0).into()
@@ -232,7 +232,7 @@ pub extern "system" fn RtlLcidToLocaleName(lcid: u32, name: Ptr, flags: u32, all
 /// ParentLocaleName, ULONG Flags, BOOLEAN AllocateDestinationString)`: the
 /// string and its buffer may not be null even when a new one is made (phnt).
 /// A neutral locale is only a name with `RTL_LOCALE_ALLOW_NEUTRAL_NAMES`
-/// (native run 51923981536, D1330).
+/// (native run 51923981536, D1400).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetParentLocaleName(name: Ptr, parent: Ptr, flags: u32, allocate: u8) -> u32 {
     if parent == 0 || string(parent).buffer.addr() == 0 {

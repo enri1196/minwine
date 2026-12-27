@@ -329,7 +329,7 @@ fn start_worker(p: PoolPtr) -> bool {
 /// `NTSTATUS RtlSetThreadPoolStartFunc(PRTL_START_POOL_THREAD StartPoolThread,
 /// PRTL_EXIT_POOL_THREAD ExitPoolThread)`: a success that calls neither, also
 /// when the legacy functions need more workers (native run 51923981536,
-/// D1330).
+/// D1400).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlSetThreadPoolStartFunc(_start: Ptr, _exit: Ptr) -> u32 {
     NtStatus::SUCCESS.to_raw()

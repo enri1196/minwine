@@ -49,7 +49,7 @@ pub trait Scan {
     /// The floating-point conversions take decimal numbers only, as the C
     /// runtimes before Visual Studio 2015 do (D1322).
     const OLD_FLOATS: bool = false;
-    /// ntdll's scanf (run r1, D1330): `%hhd` stores an `int`, a `0x` alone is
+    /// ntdll's scanf (run r1, D1400): `%hhd` stores an `int`, a `0x` alone is
     /// no number, and text that does not fit leaves an empty string.
     const NTDLL: bool = false;
     /// The format unit at index `i`; 0 ends the format.

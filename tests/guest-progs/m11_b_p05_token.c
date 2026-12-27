@@ -6,7 +6,7 @@
 // of ntdll, by Learn's contracts of the Win32 functions over them
 // (DuplicateTokenEx, CreateRestrictedToken, AdjustTokenGroups,
 // SetTokenInformation, PrivilegeCheck, AccessCheckByType), and what Windows
-// gave (run 51923981536, D1331). "observe" lines are inferred rules, for a
+// gave (run 51923981536, D1401). "observe" lines are inferred rules, for a
 // native run.
 #include "m11_b_p05.h"
 

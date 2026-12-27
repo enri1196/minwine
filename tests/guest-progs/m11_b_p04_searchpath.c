@@ -7,7 +7,7 @@
 // directory are printed as APP and WIN; a trailing \ of a directory is not
 // (Wine has one after System32 for LOAD_LIBRARY_SEARCH_SYSTEM32). Flags that
 // name no directory are left out: 2 and 10, and 400 without an added
-// directory, have a path on Windows that is no text (run 51923981536, D1330).
+// directory, have a path on Windows that is no text (run 51923981536, D1400).
 
 #include "m11_b_p04.h"
 

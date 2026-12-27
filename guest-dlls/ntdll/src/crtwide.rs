@@ -38,7 +38,7 @@ pub extern "C" fn wcsrchr(s: Ptr, c: u16) -> u64 {
 }
 
 /// `int wcscmp(const wchar_t *string1, const wchar_t *string2)`: -1, 0 or 1
-/// (run r1, D1330).
+/// (run r1, D1400).
 #[unsafe(no_mangle)]
 pub extern "C" fn wcscmp(a: Ptr, b: Ptr) -> i32 {
     cstring::compare::<u16>(&Guest, wide(a), wide(b), ALL, false).signum()

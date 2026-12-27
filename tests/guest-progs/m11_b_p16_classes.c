@@ -9,7 +9,7 @@
 // Not here, because Wine's answers are not Windows': the characters in `apart`,
 // byte 0x88 of the narrow classes, the upper case of U+00FF, and EOF to tolower
 // and toupper. They are in m11_b_p16_learn. The rest is what native run
-// 51923981536 gave too (D1332).
+// 51923981536 gave too (D1402).
 #define MODULE L"msvcrt.dll"
 #define NARROW(Y) Y(alpha) Y(upper) Y(lower) Y(digit) Y(xdigit) Y(space) Y(punct) Y(alnum) Y(print) Y(graph) Y(cntrl)
 #define CLASS(c) \

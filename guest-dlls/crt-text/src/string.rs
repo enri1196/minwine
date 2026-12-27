@@ -45,7 +45,7 @@ pub fn narrow(st: impl Crt, c: i32, mask: u32) -> i32 {
 }
 
 /// [`narrow`] in the `LC_CTYPE` locale `ctype` (D895: a `_locale_t`'s).
-/// msvcrt's tab is also blank in a code page 1252 locale (D1332).
+/// msvcrt's tab is also blank in a code page 1252 locale (D1402).
 pub fn narrow_at<S: Crt>(_st: S, ctype: Locale, c: i32, mask: u32) -> i32 {
     if (0..0x80).contains(&c) {
         let blank = if S::LEGACY_TEXT && c == 0x09 && ctype.codepage() == 1252 { BLANK } else { 0 };
@@ -86,7 +86,7 @@ pub fn tolower_l_in(st: impl Crt, c: i32, locale: u64) -> i32 {
 }
 
 /// msvcrt's `tolower` and `toupper` of EOF: byte 0xFF's cases in code page
-/// 1252, 255 and 159, also in the "C" locale (D1332).
+/// 1252, 255 and 159, also in the "C" locale (D1402).
 fn old_eof<S: Crt>(_st: S, c: i32, upper: bool) -> Option<i32> {
     (S::LEGACY_TEXT && c == -1).then(|| case_byte(Locale::Ansi, 0xff, upper))
 }
@@ -147,7 +147,7 @@ pub fn wide_case(st: impl Crt, c: u16, upper: bool) -> u16 {
 
 /// [`wide_case_at`], or in msvcrt what `towupper` and `towlower` do there: a
 /// letter below U+0100 maps as the byte it is in the locale's code page, so
-/// that U+00FF becomes U+009F; U+0131 and U+017F have no upper case (D1332).
+/// that U+00FF becomes U+009F; U+0131 and U+017F have no upper case (D1402).
 fn wide_case_in<S: Crt>(_st: S, ctype: Locale, c: u16, upper: bool) -> u16 {
     if S::LEGACY_TEXT && upper && matches!(c, 0x131 | 0x17f) {
         return c;
@@ -211,7 +211,7 @@ pub fn fold(a: &[u8], b: &[u8]) -> i32 {
 /// `a` and `b` without their case, in `st`'s locale or the `_locale_t`'s:
 /// [`fold`], or in msvcrt the difference of the first two bytes whose
 /// `tolower` differs, of which the 32-bit one gives only the sign in the "C"
-/// locale (D1332).
+/// locale (D1402).
 pub fn fold_in<S: Crt>(st: S, a: &[u8], b: &[u8], locale: u64) -> i32 {
     if !S::LEGACY_TEXT {
         return fold(a, b);
@@ -239,7 +239,7 @@ fn wide_fold_in<S: Crt>(st: S, a: u64, b: u64, n: u64, locale: u64) -> i32 {
 }
 
 /// Whether the locale has an order of its own: msvcrt's English one has (r1:
-/// `strcoll("ab", "AE")` is -1; D1332), ucrtbase's was not observed.
+/// `strcoll("ab", "AE")` is -1; D1402), ucrtbase's was not observed.
 fn collates<S: Crt>(st: S, locale: u64) -> bool {
     S::LEGACY_TEXT && crate::locale::locale_of(st, locale).get(1) != Locale::C
 }
@@ -563,7 +563,7 @@ pub fn error_text_s(st: impl Crt, buffer: u64, size: u64, text: &[u16], unit: u6
 /// `_strerror_s`. msvcrt's text has no newline, and it leaves the prefix out
 /// when the buffer has no room for all of it (r1: 8 bytes for "open: No such
 /// file or directory" get "No such"; that the limit is the whole text is
-/// inferred; D1332).
+/// inferred; D1402).
 pub fn strerror_prefixed_s_in<S: Crt>(st: S, buffer: u64, size: u64, prefix: u64) -> i32 {
     if S::LEGACY_TEXT {
         let e = errno::get_in(st);

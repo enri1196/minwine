@@ -257,7 +257,7 @@ fn make_relative(from: &Parts, out: Ptr, len: Ptr) -> u32 {
 
 /// Either form is converted (phnt's note). For one that is self-relative
 /// already the length is stored only when the buffer is short (run
-/// 51923981536, D1331; that it is left alone otherwise is inferred).
+/// 51923981536, D1401; that it is left alone otherwise is inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlMakeSelfRelativeSD(p: Ptr, out: Ptr, len: Ptr) -> u32 {
     let room = read_u32(wide(len));
@@ -384,7 +384,7 @@ pub extern "system" fn RtlCopySecurityDescriptor(p: Ptr, out: Ptr) -> u32 {
 /// many of `new`'s sub-authorities in their place: the owner's, the group's
 /// and the entries'. The SID there keeps its header, the authority too
 /// (phnt), so `new`'s is not used. A `new` with fewer sub-authorities than
-/// `old` is taken too (run 51923981536, D1331): what it has is replaced
+/// `old` is taken too (run 51923981536, D1401): what it has is replaced
 /// (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlReplaceSidInSd(p: Ptr, old: Ptr, new: Ptr, changes: Ptr) -> u32 {

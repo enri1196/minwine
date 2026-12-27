@@ -21,7 +21,7 @@ pub fn key_of(clsid: &[u8; 16]) -> Result<Key, u32> {
 }
 
 /// Whether the class has a server or a handler of any kind: with a key alone
-/// it is as one that is not registered (D1333).
+/// it is as one that is not registered (D1403).
 pub fn has_server(clsid: &[u8; 16]) -> Result<bool, u32> {
     for sub in ["InprocHandler32", "LocalServer32", "InprocServer32", "LocalServer"] {
         if subkey(clsid, sub)?.is_some() {

@@ -62,7 +62,7 @@ Published commit messages keep the old ones. On this branch the change is made, 
 | D1164 (P02) | D1274 | | D1171 (P06) | D1279 | | D1200 (P08) | D1284 |
 
 Waves 3 to 7: package *n* has D(1290+2*n*) and D(1291+2*n*), P05 D1300 and D1301 up to P19 D1328 and D1329. The next free one is
-D1330. The `-wip` branches are renumbered; `wp/P05`, `wp/P10` and `wp/P16` are old copies with the old numbers. `base-api-tools/renumber.py`
+D1400. The `-wip` branches are renumbered; `wp/P05`, `wp/P10` and `wp/P16` are old copies with the old numbers. `base-api-tools/renumber.py`
 holds the whole table and refuses a checkout that already holds master's decisions.
 
 NT calls do not change: P05 220 to 259, P18 260 to 279, P07 280 to 289. D1155 to D1159 and calls 206 to 219 belong to the

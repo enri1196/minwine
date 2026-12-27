@@ -113,7 +113,7 @@ pub fn mbtowc_in(st: impl Crt, out: u64, src: u64, max: usize) -> i32 {
     mbtowc_l_in(st, out, src, max, 0)
 }
 
-/// msvcrt's gives 0 for no bytes, without an error (r1, D1332).
+/// msvcrt's gives 0 for no bytes, without an error (r1, D1402).
 pub fn mbtowc_l_in<S: Crt>(st: S, out: u64, src: u64, max: usize, locale: u64) -> i32 {
     if src == 0 || S::LEGACY_TEXT && max == 0 {
         return 0;

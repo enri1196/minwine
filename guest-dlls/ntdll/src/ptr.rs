@@ -463,7 +463,7 @@ variadic!("_snwprintf_s", 4, crate::crtfmt::_vsnwprintf_s);
 
 // `int memcmp(const void *, const void *, size_t)`: guest-common's symbol,
 // which returns the difference of the bytes, and of that the sign alone, as
-// Windows' two ntdlls do (run r1, D1330). A thunk because Rust's own calls are
+// Windows' two ntdlls do (run r1, D1400). A thunk because Rust's own calls are
 // to the symbol `memcmp`.
 #[cfg(all(windows, target_arch = "x86_64"))]
 core::arch::global_asm!(

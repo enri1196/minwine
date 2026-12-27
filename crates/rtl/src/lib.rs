@@ -58,7 +58,7 @@
 //! - P08 (D1281): [`aclinfo`], what an ACL says to advapi32;
 //!   [`condition`], the text and bytes of a conditional entry; [`textuni`],
 //!   `IsTextUnicode`.
-//! - [`random`], `RtlUniform` and `RtlRandomEx` (D1330).
+//! - [`random`], `RtlUniform` and `RtlRandomEx` (D1400).
 
 #![no_std]
 

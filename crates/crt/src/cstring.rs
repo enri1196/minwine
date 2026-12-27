@@ -11,7 +11,7 @@
 //! The bounded `_s` forms take their decisions from [`crate::secure`]
 //! (D182, D796, D865) and return the `errno_t` alone. A failure empties the
 //! buffer whatever was wrong, and text that does not fit leaves behind that
-//! what did (run r1, D1330).
+//! what did (run r1, D1400).
 
 use crate::printf::Unit;
 use crate::secure::{self, EINVAL, ERANGE, MemCopy, Outcome, TRUNCATE};

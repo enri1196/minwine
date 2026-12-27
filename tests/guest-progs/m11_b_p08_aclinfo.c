@@ -5,7 +5,7 @@
 // described as EXPLICIT_ACCESS entries, the rights and audits they give a
 // trustee, a descriptor's parts, and conditional entries, by Learn's
 // contracts, [MS-DTYP] 2.4.4.17 and 2.5.1.1, and native run 51923981536
-// (D1331). "observe" lines are inferred rules for a native run.
+// (D1401). "observe" lines are inferred rules for a native run.
 #include "m11_b_p08.h"
 
 WINADVAPI BOOL WINAPI GetStringConditionFromBinary(PBYTE, DWORD, DWORD, LPWSTR *);

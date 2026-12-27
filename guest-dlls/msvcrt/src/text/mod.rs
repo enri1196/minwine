@@ -51,7 +51,7 @@ use crate::imports::{GetACP, GetLocalTime, MultiByteToWideChar};
 
 /// msvcrt's state, in the locale of the `_locale_t` it holds, or its own for
 /// NULL. [`locales::_create_locale`] makes one; ucrtbase's have the same form
-/// here ([`LocaleObject`]), though natively msvcrt faults on them (r1, D1332).
+/// here ([`LocaleObject`]), though natively msvcrt faults on them (r1, D1402).
 #[derive(Clone, Copy)]
 pub struct Msvcrt(pub u64);
 

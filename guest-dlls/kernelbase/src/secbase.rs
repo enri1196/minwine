@@ -96,7 +96,7 @@ pub extern "system" fn AddMandatoryAce(acl: Ptr, revision: u32, flags: u32, poli
     bool_of(imports::RtlAddMandatoryAce(wide(acl), revision, flags, wide(label), ty, policy))
 }
 
-/// Run 51923981536 (D1331) shows that a malformed ACL sets the last error,
+/// Run 51923981536 (D1401) shows that a malformed ACL sets the last error,
 /// against Learn ("no extended error information"); that it is
 /// `ERROR_INVALID_ACL` is inferred from `FindFirstFreeAce`.
 #[unsafe(no_mangle)]
@@ -104,7 +104,7 @@ pub extern "system" fn IsValidAcl(acl: Ptr) -> u32 {
     if imports::RtlValidAcl(wide(acl)) == 0 { fail(INVALID_ACL) } else { 1 }
 }
 
-/// NULL and `ERROR_INVALID_ACL` (D1331) for a malformed ACL; the
+/// NULL and `ERROR_INVALID_ACL` (D1401) for a malformed ACL; the
 /// address after the ACL for a full one (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn FindFirstFreeAce(acl: Ptr, ace: Ptr) -> u32 {
@@ -212,7 +212,7 @@ pub extern "system" fn IsWellKnownSid(p: Ptr, ty: u32) -> u32 {
 // ---------------------------------------------------------------------------
 // Security descriptors.
 
-/// The last error is set as `IsValidAcl` sets it (D1331); that it is
+/// The last error is set as `IsValidAcl` sets it (D1401); that it is
 /// `ERROR_INVALID_SECURITY_DESCR` is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn IsValidSecurityDescriptor(sd: Ptr) -> u32 {
@@ -342,7 +342,7 @@ fn token_number(token: u64, class: u32) -> Result<u32, u32> {
 }
 
 /// An impersonation token is given to the thread as it is, one below
-/// `SecurityImpersonation` too (run 51923981536, D1331). A primary token's handle needs `TOKEN_QUERY` and
+/// `SecurityImpersonation` too (run 51923981536, D1401). A primary token's handle needs `TOKEN_QUERY` and
 /// `TOKEN_DUPLICATE`: the thread gets an impersonation token made of it
 /// (Learn).
 #[unsafe(no_mangle)]
@@ -363,7 +363,7 @@ pub extern "system" fn ImpersonateLoggedOnUser(token: SPtr) -> u32 {
 }
 
 /// Does the token have restricting SIDs (`TokenRestrictedSids`)? The answer
-/// leaves the last error as it was (run 51923981536, D1331).
+/// leaves the last error as it was (run 51923981536, D1401).
 #[unsafe(no_mangle)]
 pub extern "system" fn IsTokenRestricted(token: SPtr) -> u32 {
     let h = wide_s(token);

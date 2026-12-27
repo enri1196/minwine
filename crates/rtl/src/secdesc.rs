@@ -16,7 +16,7 @@
 //!   `SetEntriesInAcl` only).
 //!
 //! What native run 51923981536 shows of `SetEntriesInAcl` (probe `token`,
-//! section `entries`; D1331):
+//! section `entries`; D1401):
 //! - the old list keeps its order. New deny entries go before it, new allow
 //!   entries after its last explicit deny entry: in a list in the canonical
 //!   order before the old allow entries, in another where they still have the
@@ -415,7 +415,7 @@ pub fn build(
 /// [`build`] applies them to a descriptor's DACL, or audit entries to a SACL,
 /// written through `put(offset, bytes)` from offset 0; returns its size. A
 /// `put` that keeps nothing measures it. `NOT_USED_ACCESS` is refused
-/// (D1331). With no entries the old ACL is copied as it is (inferred: nothing
+/// (D1401). With no entries the old ACL is copied as it is (inferred: nothing
 /// to merge).
 pub fn set_entries(old: Option<Acl>, entries: &[Entry], put: &mut dyn FnMut(usize, &[u8])) -> Result<usize, Error> {
     if entries.iter().any(|e| !(GRANT_ACCESS..=SET_AUDIT_FAILURE).contains(&e.mode) || e.inherit & !INHERIT_MASK != 0) {

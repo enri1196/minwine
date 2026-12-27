@@ -155,7 +155,7 @@ static void synchronous(void) {
   observe("a client's count", q.count);
   observe("a client's change", (ULONG)set_timeout(b, 0));
   CloseHandle(r);
-  // The error is run 51923981536's (D1331).
+  // The error is run 51923981536's (D1401).
   check("closed", !put(b, "x", 1) && GetLastError() == ERROR_HANDLE_EOF);
   check("gone", client() == INVALID_HANDLE_VALUE &&
                     GetLastError() == ERROR_FILE_NOT_FOUND);

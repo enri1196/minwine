@@ -4,7 +4,7 @@
 // M11, D1319, self-checking: the system's monikers: names, comparison,
 // composition, common prefixes and relative paths, streams, and binding
 // through an object of the program's own. The numbers and bytes of `numbers`
-// and the answers corrected by D1333 are those of native run r1 (51923981536,
+// and the answers corrected by D1403 are those of native run r1 (51923981536,
 // docs/m11-evidence/base-api-waves/r1), in which Windows ended this program at
 // `CreateFileMoniker(L"a", NULL)`: what it checks after that has not been seen
 // on Windows.

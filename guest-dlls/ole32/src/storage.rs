@@ -839,7 +839,7 @@ pub fn open_storage_as_told(name: &[u16], mode: u32) -> Result<Com, u32> {
 /// The root storage of what is in `source`. A transacted opening that lets
 /// others write works on a copy: it begins with what the file is now. So does
 /// a reader beside a single writer, which has no lock that would keep it
-/// waiting (D1333).
+/// waiting (D1403).
 fn open_source(source: Source, mode: u32, exclude: u64, out: u64) -> object::Answer {
     let names = excluded(exclude)?;
     let copy = mode & (doc::STGM_TRANSACTED | doc::STGM_DIRECT_SWMR) != 0 && is_shared(mode);

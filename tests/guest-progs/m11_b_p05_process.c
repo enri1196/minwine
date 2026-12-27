@@ -5,7 +5,7 @@
 // newer than Wine): the global atom table's NT calls, NtSuspendProcess,
 // NtResumeProcess and the state change objects of processes and threads.
 // Prototypes are phnt's; what the calls do is Learn's for GlobalAddAtom,
-// SuspendThread and ResumeThread, and run 51923981536's (D1331). "observe"
+// SuspendThread and ResumeThread, and run 51923981536's (D1401). "observe"
 // lines are inferred rules, for a native run. With an argument the program is its own child.
 #include "m11_b_p05.h"
 

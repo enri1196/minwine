@@ -1,5 +1,5 @@
 //! Conditional access entries (M11, D1281), over `rtl::condition`; the access
-//! check works a condition out (`rtl::access`, D1331).
+//! check works a condition out (`rtl::access`, D1401).
 
 use guest_common::ptr::{self, GuestPtr, write_ptr, write_u32};
 use nt_types::{Ptr, wide};
@@ -32,7 +32,7 @@ fn condition(text: u64) -> Result<(HeapBlock, usize), u32> {
 
 /// The bytes of the ACL in use, or with `ERROR_INSUFFICIENT_BUFFER` the bytes
 /// it would need, go to `length` when there is one; another failure stores 0.
-/// A malformed condition is `ERROR_INVALID_ACL` (run 51923981536, D1331), a
+/// A malformed condition is `ERROR_INVALID_ACL` (run 51923981536, D1401), a
 /// SID in it that is none `ERROR_INVALID_SID` (inferred).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]

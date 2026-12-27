@@ -6,7 +6,7 @@
 // them. Self-checking: each value is Microsoft Learn's or the SDK headers',
 // or a rule the decision marks as inferred, checked as minwine's own.
 //
-// Native run r1 (51923981536, D1333) confirms the handler and that a class
+// Native run r1 (51923981536, D1403) confirms the handler and that a class
 // nobody registered is refused. It ended in `creating`: OleCreate refused the
 // class, which had a key and no server or handler in it, and the program went
 // on without an object. What comes after that is not confirmed.

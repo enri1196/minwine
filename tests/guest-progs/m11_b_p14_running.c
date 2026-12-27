@@ -4,7 +4,7 @@
 // M11, D1319, self-checking: bind contexts, the running object table, the
 // class of a file, display names, objects made from files and storages, and
 // what the registry says of a class. The classes it registers are its own,
-// and are gone when it ends. What D1333 corrected is what native run r1
+// and are gone when it ends. What D1403 corrected is what native run r1
 // (51923981536, docs/m11-evidence/base-api-waves/r1) shows. Windows ended the
 // program there after `CoGetInstanceFromIStorage`, which refuses a MULTI_QI
 // whose pItf is not NULL: `registry` has not been seen on Windows.

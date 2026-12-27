@@ -166,7 +166,7 @@ impl Registry for Guest {
 /// `NTSTATUS RtlQueryRegistryValues(ULONG RelativeTo, PCWSTR Path,
 /// PRTL_QUERY_REGISTRY_TABLE QueryTable, PVOID Context, PVOID Environment)`: a
 /// missing key is an error with `RTL_REGISTRY_OPTIONAL` too (native run
-/// 51923981536, D1330).
+/// 51923981536, D1400).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlQueryRegistryValues(
     relative: u32,

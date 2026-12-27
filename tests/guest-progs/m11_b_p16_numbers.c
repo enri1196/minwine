@@ -13,7 +13,7 @@
 // a buffer too small, the text of floating-point numbers that only one of the
 // old and the new C runtimes reads, a sign without a number, a tie decided by
 // more than 25 digits or halfway between two numbers, and overflow in atof. The
-// rest is what native run 51923981536 gave too (D1332).
+// rest is what native run 51923981536 gave too (D1402).
 #define MODULE L"msvcrt.dll"
 #define TO_TEXT(name, type) \
     X(char *, _##name##toa, (type, char *, int)) \

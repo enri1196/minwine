@@ -6,7 +6,7 @@
 // same thread and on another one, flushed, replaced and taken away; and
 // OleDuplicateData. Its texts and objects are its own.
 //
-// Native run r1 (51923981536, D1333) confirms what is before OleInitialize;
+// Native run r1 (51923981536, D1403) confirms what is before OleInitialize;
 // it ended at OleGetClipboard(NULL), which Windows does not survive and is
 // not called here. The media a list has, the owner's class and the size of
 // DataObject are the probe `ole`'s of the same run. The rest is Learn's.

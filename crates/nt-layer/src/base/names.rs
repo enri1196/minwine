@@ -560,7 +560,7 @@ fn destination(b: &NtLayer, oa: &ObjectAttributes, link: bool) -> Result<Option<
 /// `NtCreateDirectoryObjectEx`. A shadow directory, where names the new one
 /// lacks are looked up, is not modelled: `STATUS_NOT_IMPLEMENTED`. Flags are
 /// for silos, which need `SeTcbPrivilege` (inferred); one there is not is the
-/// fifth parameter's fault (run 51923981536, D1331).
+/// fifth parameter's fault (run 51923981536, D1401).
 pub(super) fn create_directory(
     b: &mut NtLayer,
     handle_out: GuestPtr<Handle>,

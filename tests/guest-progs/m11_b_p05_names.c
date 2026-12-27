@@ -5,7 +5,7 @@
 // and links differently): object directories, symbolic links, object
 // comparison, and private namespaces of ntdll and kernel32, by Learn's
 // "Object Namespaces" and its pages of the functions, and by run 51923981536
-// (D1331). "observe" lines are inferred rules, for a native run. With an argument the program is its own
+// (D1401). "observe" lines are inferred rules, for a native run. With an argument the program is its own
 // second process, which opens what the first made.
 #include "m11_b_p05.h"
 

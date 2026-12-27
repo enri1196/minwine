@@ -113,7 +113,7 @@ pub fn read_sid(mem: &dyn GuestMemory, addr: u64) -> Result<Vec<u8>, NtStatus> {
 }
 
 /// The descriptor of an access check: NULL is none that is valid (run
-/// 51923981536 for `NtAccessCheck`, D1331).
+/// 51923981536 for `NtAccessCheck`, D1401).
 pub(crate) fn checked_descriptor(mem: &dyn GuestMemory, addr: u64) -> Result<Vec<u8>, NtStatus> {
     if addr == 0 {
         return Err(NtStatus::INVALID_SECURITY_DESCR);

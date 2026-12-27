@@ -259,7 +259,7 @@ pub(crate) fn decode(nr: Sysno, a: &[u64], mem: &dyn GuestMemory) -> Result<NtRe
             file: Handle(a[0]),
             io_status: io_status_ptr(a[1])?,
             list: match a[2] {
-                // Not a fault (run 51923981536, D1331).
+                // Not a fault (run 51923981536, D1401).
                 0 => return Err(NtStatus::INVALID_USER_BUFFER),
                 list => ea_list(mem, list, a[3] as u32)?,
             },

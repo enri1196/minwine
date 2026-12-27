@@ -6,7 +6,7 @@
 // Learn's or the SDK headers', or a rule the decision marks as inferred,
 // checked as minwine's own.
 //
-// Native run r1 (51923981536, D1333) confirms the first part up to loading
+// Native run r1 (51923981536, D1403) confirms the first part up to loading
 // the link; it ended at IOleLink::SetSourceMoniker with a NULL for the class,
 // which is a REFCLSID and Windows does not survive. The runner's temporary
 // directory had a short name, so no name of a file is confirmed. A name that

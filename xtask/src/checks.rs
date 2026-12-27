@@ -1056,7 +1056,7 @@ pub(crate) fn x86_image_base(x64: u64) -> u64 {
 /// keeps its prototype.
 /// - `RtlProcessFlsData(FlsData, Flags)` gained its `Flags` in Windows 8;
 ///   only minwine's kernelbase calls it (D1131).
-/// - Windows' own ntdll (run r1, D1330) has a second argument to
+/// - Windows' own ntdll (run r1, D1400) has a second argument to
 ///   `LdrInitShimEngineDynamic` and `RtlQueryCriticalSectionOwner`, and a
 ///   fifth to `LdrAddLoadAsDataTable`.
 /// - `CreateFX` has four arguments and is cdecl (libxaudio2_8.a and

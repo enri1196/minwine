@@ -107,7 +107,7 @@ pub fn check_root(mode: u32, create: bool) -> Result<()> {
 }
 
 /// What an element's mode must be: exclusive, and none of the root's own
-/// flags. Which error says so is run r1's (D1333): a combination that would
+/// flags. Which error says so is run r1's (D1403): a combination that would
 /// be wrong for a root too is `STG_E_INVALIDFLAG`, one that only an element
 /// has not is `STG_E_INVALIDFUNCTION`.
 fn check_element(mode: u32, kind: Kind, create: bool) -> Result<()> {

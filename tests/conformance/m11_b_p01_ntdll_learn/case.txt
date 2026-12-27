@@ -4,7 +4,7 @@
 # Windows: the class functions of Latin-1, numbers out of range, wcstombs,
 # comparisons' results, what a failed copy leaves, the _s functions' formats.
 # The program checks itself against native run r1
-# (docs/m11-evidence/base-api-waves/r1, D1330).
+# (docs/m11-evidence/base-api-waves/r1, D1400).
 exe = m11_b_p01_ntdll_learn.exe
 since = M11
 oracle = no

@@ -33,7 +33,7 @@ void entry(void) {
     SetLastError(0); expect("zero count",!GetStringTypeW(1,L"A",0,types) && GetLastError()==ERROR_INVALID_PARAMETER);
     SetLastError(0); expect("invalid information type",!GetStringTypeW(0,L"A",1,types) && GetLastError()==1004);
     // D206 moves CTYPE2/3 assertions to k32_classification_ctype_windows (native masks).
-    // Every unit has a CTYPE1 (D1332): a capital of Unicode 3.2, an unassigned one.
+    // Every unit has a CTYPE1 (D1402): a capital of Unicode 3.2, an unassigned one.
     static const WCHAR any[]={0x500,0x378,0}; types[0]=types[1]=0xeeee;
     expect("every unit",GetStringTypeW(1,any,2,types) && types[0]==0x301 && types[1]==0);
     const DWORD flags[]={0,LCID_INSTALLED,LCID_SUPPORTED,LCID_INSTALLED|LCID_ALTERNATE_SORTS,LCID_SUPPORTED|LCID_ALTERNATE_SORTS};
