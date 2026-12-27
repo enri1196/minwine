@@ -1,0 +1,8 @@
+# M11, D1421: advapi32 answers the questions of m11_advapi32_probe as Windows did
+# in native run 52152108655, line by line, but for the lines that the program
+# names with the reason. Self-checking, no golden.
+exe = m11_advapi32_answers.exe
+since = M11
+oracle = no
+timeout-seconds = 180
+profiles = no-display
