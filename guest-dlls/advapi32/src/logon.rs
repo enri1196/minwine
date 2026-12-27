@@ -55,10 +55,19 @@ fn logon(user: Text, domain: Text, ty: u32, provider: u32) -> u32 {
     fail(denied(user, domain).unwrap_or_else(|e| e))
 }
 
+/// Clear the optional token of the longer forms, as `LogonUserW` does its own
+/// (inferred for them).
+fn no_token(token: GuestPtr<Handle>) {
+    if !token.is_null() {
+        token.write(Handle::NULL);
+    }
+}
+
 /// `BOOL LogonUserW(LPCWSTR lpszUsername, LPCWSTR lpszDomain, LPCWSTR
 /// lpszPassword, DWORD dwLogonType, DWORD dwLogonProvider, PHANDLE phToken)`:
 /// always refused. An unknown type is `ERROR_INVALID_PARAMETER` (native run
-/// 52106714478, D1417).
+/// 52106714478, D1417). `*phToken` is NULL then, and a bad `phToken` faults
+/// (native run 52152108655, D1421).
 #[unsafe(no_mangle)]
 pub extern "system" fn LogonUserW(
     user: GuestPtr<u16>,
@@ -68,7 +77,8 @@ pub extern "system" fn LogonUserW(
     provider: u32,
     token: GuestPtr<Handle>,
 ) -> u32 {
-    if token.is_null() { fail(Win32::INVALID_PARAMETER) } else { logon(user.into(), domain.into(), ty, provider) }
+    token.write(Handle::NULL);
+    logon(user.into(), domain.into(), ty, provider)
 }
 
 /// `BOOL LogonUserA(LPCSTR lpszUsername, LPCSTR lpszDomain, LPCSTR
@@ -82,7 +92,8 @@ pub extern "system" fn LogonUserA(
     provider: u32,
     token: GuestPtr<Handle>,
 ) -> u32 {
-    if token.is_null() { fail(Win32::INVALID_PARAMETER) } else { logon(user.into(), domain.into(), ty, provider) }
+    token.write(Handle::NULL);
+    logon(user.into(), domain.into(), ty, provider)
 }
 
 /// `BOOL LogonUserExW(LPCWSTR lpszUsername, LPCWSTR lpszDomain, LPCWSTR
@@ -97,12 +108,13 @@ pub extern "system" fn LogonUserExW(
     _password: GuestPtr<u16>,
     ty: u32,
     provider: u32,
-    _token: GuestPtr<Handle>,
+    token: GuestPtr<Handle>,
     _sid: GuestPtr<GuestPtr<Sid>>,
     _profile: Ptr,
     _profile_size: GuestPtr<u32>,
     _quotas: Ptr,
 ) -> u32 {
+    no_token(token);
     logon(user.into(), domain.into(), ty, provider)
 }
 
@@ -118,12 +130,13 @@ pub extern "system" fn LogonUserExA(
     _password: GuestPtr<u8>,
     ty: u32,
     provider: u32,
-    _token: GuestPtr<Handle>,
+    token: GuestPtr<Handle>,
     _sid: GuestPtr<GuestPtr<Sid>>,
     _profile: Ptr,
     _profile_size: GuestPtr<u32>,
     _quotas: Ptr,
 ) -> u32 {
+    no_token(token);
     logon(user.into(), domain.into(), ty, provider)
 }
 
@@ -140,12 +153,13 @@ pub extern "system" fn LogonUserExExW(
     ty: u32,
     provider: u32,
     _groups: Ptr,
-    _token: GuestPtr<Handle>,
+    token: GuestPtr<Handle>,
     _sid: GuestPtr<GuestPtr<Sid>>,
     _profile: Ptr,
     _profile_size: GuestPtr<u32>,
     _quotas: Ptr,
 ) -> u32 {
+    no_token(token);
     logon(user.into(), domain.into(), ty, provider)
 }
 
@@ -480,21 +494,19 @@ where
         name.extend("Undocked Profile".encode_utf16());
         Ok(name)
     })?;
-    // Each filled up with NULs.
     field!(out, HwProfile<T>.dock).write(UNDOCKED);
-    field!(out, HwProfile<T>.guid).write(characters(&guid));
-    field!(out, HwProfile<T>.name).write(characters(&name));
+    put(field!(out, HwProfile<T>.guid).cast::<T>(), &guid);
+    put(field!(out, HwProfile<T>.name).cast::<T>(), &name);
     Ok(())
 }
 
-/// `text` in characters of the width that `T` has, and NULs after it.
-fn characters<T: Copy + Default + TryFrom<u16>, const N: usize>(text: &[u16]) -> [T; N] {
-    let mut all = [T::default(); N];
-    for (to, &u) in all.iter_mut().zip(text) {
+/// Write `text` in characters of the width that `T` has, and a NUL. What follows
+/// stays the program's (native run 52152108655, D1421).
+fn put<T: Pod + Default + TryFrom<u16>>(out: GuestPtr<T>, text: &[u16]) {
+    for (i, &u) in text.iter().chain(&[0]).enumerate() {
         let narrow = || rtl::cp1252::from_unicode(u).unwrap_or(rtl::cp1252::DEFAULT_CHAR);
-        *to = T::try_from(if size_of::<T>() == 1 { narrow().into() } else { u }).unwrap_or_default();
+        out.add(i).write(T::try_from(if size_of::<T>() == 1 { narrow().into() } else { u }).unwrap_or_default());
     }
-    all
 }
 
 /// `BOOL GetCurrentHwProfileW(LPHW_PROFILE_INFOW lpHwProfileInfo)` (Learn).

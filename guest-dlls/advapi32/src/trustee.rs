@@ -72,9 +72,9 @@ impl Who {
     fn new(form: u32, name: Ptr, ansi: bool) -> Result<Who, Win32> {
         let name = GuestPtr::<u8>::new(wide(name));
         match form {
+            IS_NAME => Ok(Who::Name(Text::of(name, ansi))),
             _ if name.is_null() => Err(Win32::INVALID_PARAMETER),
             IS_SID => Ok(Who::Sid(name.cast())),
-            IS_NAME => Ok(Who::Name(Text::of(name, ansi))),
             IS_OBJECTS_AND_SID => Ok(Who::Objects(name.cast())),
             _ => Err(Win32::INVALID_PARAMETER),
         }
@@ -95,10 +95,14 @@ impl Who {
 /// D844), or that of the user's own account name (`GetUserNameW`'s, ASCII case
 /// ignored, with or without a domain). Other names are `ERROR_NONE_MAPPED`
 /// (`limit trustee-names`: minwine has no account database to look names up
-/// in).
+/// in). No name is the domain `BUILTIN` (native run 52152108655, D1421).
 fn account(name: Text) -> Result<SidBytes, Win32> {
     const LONGEST: usize = 255;
-    let name = name.copy(LONGEST, error::NONE_MAPPED)?.ok_or(Win32::INVALID_PARAMETER)?;
+    let Some(name) = name.copy(LONGEST, error::NONE_MAPPED)? else {
+        /// `SECURITY_NT_AUTHORITY`, `SECURITY_BUILTIN_DOMAIN_RID`.
+        const BUILTIN: ([u8; 6], u32) = ([0, 0, 0, 0, 0, 5], 32);
+        return Ok(sid::encode(BUILTIN.0, &[BUILTIN.1]));
+    };
     let same = |a: &[u16], b: &mut dyn ExactSizeIterator<Item = u16>| {
         let fold = |c: u16| if (u16::from(b'a')..=u16::from(b'z')).contains(&c) { c - 32 } else { c };
         a.len() == b.len() && a.iter().zip(b).all(|(&a, b)| fold(a) == fold(b))

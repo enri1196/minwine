@@ -90,17 +90,17 @@ impl Scratch for Words {
 }
 
 /// The text of the condition at `bytes` (its `artx` signature first) in a
-/// `LocalAlloc` block. Learn has no page for this function: its errors, and
-/// that `reserved` must be 0, are inferred. More bytes than an entry can
-/// hold are no condition.
+/// `LocalAlloc` block. Learn has no page for this function. The reserved
+/// argument is not looked at (native run 52152108655, D1421); the errors are
+/// inferred. More bytes than an entry can hold are no condition.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetStringConditionFromBinary(
     bytes: GuestPtr<u8>,
     size: u32,
-    reserved: u32,
+    _reserved: u32,
     out: GuestPtr<GuestPtr<u16>>,
 ) -> u32 {
-    if bytes.is_null() || out.is_null() || reserved != 0 || size > u16::MAX.into() {
+    if bytes.is_null() || out.is_null() || size > u16::MAX.into() {
         return fail(Win32::INVALID_PARAMETER);
     }
     let text = (|| {
