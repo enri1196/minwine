@@ -1,4 +1,5 @@
 // level: crt
+// link: synchronization
 //
 // M11, D1425, observation only: what ntdll's fiber-local storage, critical
 // sections, SRW locks, lists, barriers and run-once do where Microsoft's
@@ -165,6 +166,66 @@ static void fls_order(void) {
     LINE("fls.order free %s", order);
 }
 
+// A callback that sets a value again, each time it is called (50 times at most).
+static void WINAPI sets_again(void *v) {
+    (void)v;
+    if (++calls < 50) FlsSetValue(slot, (void *)6);
+}
+
+static BOOL freed_inside;
+static DWORD free_error;
+
+static void WINAPI frees_itself(void *v) {
+    (void)v;
+    calls++;
+    if (calls > 1) return;
+    SetLastError(0);
+    freed_inside = FlsFree(slot);
+    free_error = GetLastError();
+}
+
+static DWORD WINAPI set_6_and_exit(void *unused) {
+    (void)unused;
+    FlsSetValue(slot, (void *)6);
+    return 0;
+}
+
+static DWORD WINAPI set_6_and_free(void *unused) {
+    (void)unused;
+    FlsSetValue(slot, (void *)6);
+    return FlsFree(slot);
+}
+
+static void fls_from_callbacks(void) {
+    BOOL any = FALSE;
+    calls = 0;
+    slot = FlsAlloc(sets_again);
+    end(CreateThread(NULL, 0, set_6_and_exit, NULL, 0, NULL));
+    LINE("fls.again exit calls=%ld", calls);
+    calls = 0;
+    end(CreateThread(NULL, 0, set_6_and_free, NULL, 0, NULL));
+    LINE("fls.again free calls=%ld", calls);
+    for (int i = 0; i < 2; i++) {
+        calls = 0, freed_inside = 9, free_error = 0;
+        slot = FlsAlloc(frees_itself);
+        HANDLE t = CreateThread(NULL, 0, i ? set_6_and_free : set_6_and_exit, NULL, 0, NULL);
+        BOOL waits = WaitForSingleObject(t, 3000) == WAIT_TIMEOUT;
+        LINE("fls.free-inside-%s hangs=%s calls=%ld result=%d error=%lu", i ? "free" : "exit", waits ? "yes" : "no", calls,
+             freed_inside, free_error);
+        any |= waits;
+    }
+    // Such a thread may hold a lock that the next calls need.
+    if (any) return;
+    slot = FlsAlloc(NULL);
+    BOOL a = FlsFree(slot);
+    SetLastError(0);
+    BOOL b = FlsFree(slot);
+    LINE("fls.free-twice %d %d error=%lu", a, b, GetLastError());
+    SetLastError(0);
+    b = FlsSetValue(slot, (void *)1);
+    LINE("fls.set-freed %d error=%lu", b, GetLastError());
+}
+
 static DWORD WINAPI set_value(void *unused) {
     (void)unused;
     return FlsSetValue(slot, (void *)5) ? 1 : 0;
@@ -233,6 +294,30 @@ static SRWLOCK lock;
 static void srw_exclusive(void) { ReleaseSRWLockExclusive(&lock); }
 static void srw_shared(void) { ReleaseSRWLockShared(&lock); }
 
+/// What a wrong release leaves: can the lock still be taken?
+static DWORD WINAPI takes(void *shared) {
+    BOOL got = shared ? TryAcquireSRWLockShared(&lock) : TryAcquireSRWLockExclusive(&lock);
+    if (got) shared ? ReleaseSRWLockShared(&lock) : ReleaseSRWLockExclusive(&lock);
+    return got;
+}
+
+static DWORD on_thread(LPTHREAD_START_ROUTINE f, void *arg) {
+    DWORD code = 9;
+    HANDLE t = CreateThread(NULL, 0, f, arg, 0, NULL);
+    if (WaitForSingleObject(t, 2000) == WAIT_TIMEOUT) return 99;
+    GetExitCodeThread(t, &code);
+    CloseHandle(t);
+    return code;
+}
+
+static void srw_state(const char *what) {
+    LINE("%s word=%#lx exclusive=%lu shared=%lu", what, (DWORD)(ULONG_PTR)lock.Ptr, on_thread(takes, NULL), on_thread(takes, (void *)1));
+    lock = (SRWLOCK)SRWLOCK_INIT;
+}
+
+static void srw_ex_as_shared(void) { AcquireSRWLockExclusive(&lock), ReleaseSRWLockShared(&lock); }
+static void srw_shared_as_ex(void) { AcquireSRWLockShared(&lock), ReleaseSRWLockExclusive(&lock); }
+
 static __attribute__((aligned(16))) struct { BYTE bytes[96]; } list;
 static void list_head_init(void) { InitializeSListHead((SLIST_HEADER *)(list.bytes + 8)); }
 static void list_push(void) {
@@ -282,6 +367,58 @@ static void sections(void) {
     LINE("section.leave-other then-try=%lu", got);
 }
 
+/// The older ways to make a section, with spin counts that hold more than a
+/// number.
+static void sections_plain(void) {
+    typedef LONG(WINAPI * InitSpin)(CRITICAL_SECTION *, ULONG);
+    InitSpin init_spin = (InitSpin)nt("RtlInitializeCriticalSectionAndSpinCount");
+    static const DWORD spins[] = {0, 4000, 0x01000FA0, 0x02000FA0, 0x04000FA0, 0x10000FA0, 0x20000FA0, 0x80000FA0};
+    for (size_t i = 0; i < ARRAYSIZE(spins); i++) {
+        memset(&section, 0xCC, sizeof section);
+        LONG st = init_spin(&section, spins[i]);
+        LINE("section.rtl-spin %#lx status=%#lx count=%ld spin=%#llx", spins[i], st, section.LockCount, (ULONGLONG)section.SpinCount);
+        SetLastError(0);
+        BOOL b = InitializeCriticalSectionAndSpinCount(&section, spins[i]);
+        LINE("section.k32-spin %#lx %d error=%lu", spins[i], b, GetLastError());
+        SetLastError(0);
+        b = InitializeCriticalSectionEx(&section, spins[i], 0);
+        LINE("section.k32-ex-spin %#lx %d error=%lu", spins[i], b, GetLastError());
+    }
+    memset(&section, 0xCC, sizeof section);
+    InitializeCriticalSection(&section);
+    LINE("section.plain spin=%#llx", (ULONGLONG)section.SpinCount);
+    LINE("section.k32-set-spin old=%#lx now=%#llx", SetCriticalSectionSpinCount(&section, 0xFF000020), (ULONGLONG)section.SpinCount);
+    EnterCriticalSection(&section);
+    LINE("section.held count=%ld recursion=%ld", section.LockCount, section.RecursionCount);
+    DeleteCriticalSection(&section);
+    LINE("section.deleted count=%ld recursion=%ld owner=%d debug=%s spin=%#llx", section.LockCount, section.RecursionCount,
+         section.OwningThread != NULL, section.DebugInfo ? "some" : "null", (ULONGLONG)section.SpinCount);
+}
+
+// ------------------------------------------------------------- address waits
+
+static void address_waits(void) {
+    typedef LONG(WINAPI * Wait)(volatile void *, void *, SIZE_T, LARGE_INTEGER *);
+    Wait wait = (Wait)nt("RtlWaitOnAddress");
+    static __attribute__((aligned(16))) BYTE at[32], same[32], other[32];
+    static const SIZE_T sizes[] = {0, 1, 2, 3, 4, 5, 8, 16};
+    LARGE_INTEGER ms20 = {.QuadPart = -200000};
+    memset(other, 1, sizeof other);
+    for (size_t i = 0; i < ARRAYSIZE(sizes); i++) {
+        SetLastError(0);
+        BOOL b = WaitOnAddress(at, other, sizes[i], 20);
+        DWORD e = GetLastError();
+        LINE("wait.size %d different %#lx same %#lx; WaitOnAddress %d error=%lu", (int)sizes[i], wait(at, other, sizes[i], &ms20),
+             wait(at, same, sizes[i], &ms20), b, e);
+    }
+    for (int off = 1; off < 5; off += 3) {
+        LINE("wait.misaligned %d of 8 different %#lx same %#lx", off, wait(at + off, other, 8, &ms20), wait(at + off, same, 8, &ms20));
+        LINE("wait.misaligned %d of 4 different %#lx same %#lx", off, wait(at + off, other, 4, &ms20), wait(at + off, same, 4, &ms20));
+    }
+    WakeByAddressAll(NULL), WakeByAddressSingle(NULL);
+    LINE("wait.wake-null returns");
+}
+
 // ------------------------------------------------------------- run once
 
 static void once(void) {
@@ -298,6 +435,32 @@ static void once(void) {
     LINE("once.complete-async %#lx again %#lx", complete(&o, 2, (void *)8), complete(&o, 2, (void *)12));
     LINE("once.begin-done %#lx context=%d", begin(&o, 0, &context), (int)(ULONG_PTR)context);
     LINE("once.check-async-done %#lx", begin(&o, 3, &context));
+    for (ULONG f = 0; f < 10; f++) {
+        INIT_ONCE fresh = INIT_ONCE_STATIC_INIT;
+        context = (void *)16;
+        LONG st = begin(&fresh, f, &context);
+        LINE("once.begin-fresh flags=%lu %#lx context=%d", f, st, (int)(ULONG_PTR)context);
+    }
+    for (ULONG f = 0; f < 10; f++) {
+        INIT_ONCE s = INIT_ONCE_STATIC_INIT, a = INIT_ONCE_STATIC_INIT;
+        begin(&s, 0, &context), begin(&a, 2, &context);
+        LONG x = complete(&s, f, NULL), y = complete(&a, f, NULL);
+        LINE("once.complete flags=%lu sync %#lx async %#lx now sync %d async %d", f, x, y, (int)(ULONG_PTR)s.Ptr & 3, (int)(ULONG_PTR)a.Ptr & 3);
+    }
+    for (ULONG_PTR c = 0; c < 9; c++) {
+        INIT_ONCE s = INIT_ONCE_STATIC_INIT;
+        begin(&s, 0, &context);
+        LONG x = complete(&s, 0, (void *)c);
+        LINE("once.complete-context %d %#lx word=%d", (int)c, x, (int)(ULONG_PTR)s.Ptr & 15);
+    }
+    // While it runs on another begin: check only.
+    INIT_ONCE p = INIT_ONCE_STATIC_INIT;
+    begin(&p, 0, &context);
+    LINE("once.check-pending %#lx", begin(&p, 1, &context));
+    LINE("once.async-while-sync %#lx", begin(&p, 2, &context));
+    INIT_ONCE q = INIT_ONCE_STATIC_INIT;
+    begin(&q, 2, &context);
+    LINE("once.check-async-pending %#lx async-again %#lx", begin(&q, 1, &context), begin(&q, 2, &context));
 }
 
 int main(void) {
@@ -307,12 +470,20 @@ int main(void) {
     fls_order();
     fls_many();
     raises(srw_exclusive, "srw.release-exclusive-free");
-    lock = (SRWLOCK)SRWLOCK_INIT;
+    srw_state("srw.release-exclusive-free then");
     raises(srw_shared, "srw.release-shared-free");
+    srw_state("srw.release-shared-free then");
+    raises(srw_ex_as_shared, "srw.exclusive-as-shared");
+    srw_state("srw.exclusive-as-shared then");
+    raises(srw_shared_as_ex, "srw.shared-as-exclusive");
+    srw_state("srw.shared-as-exclusive then");
     raises(list_head_init, "slist.init-misaligned");
     raises(list_push, "slist.push-misaligned");
     sections();
+    sections_plain();
+    address_waits();
     once();
+    fls_from_callbacks();
     LINE("done");
     return 0;
 }

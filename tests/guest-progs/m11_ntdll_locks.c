@@ -274,7 +274,14 @@ static void list_freed(void) {
         if (e) VirtualFree(e, 4096, MEM_DECOMMIT);
         LONG seen = passes;
         ResumeThread(t);
-        while (passes - seen < 2) YieldProcessor();
+        ULONGLONG since = GetTickCount64();
+        while (passes - seen < 2) {
+            YieldProcessor();
+            if (GetTickCount64() - since < 20000) continue;
+            printf("  round %d, the entry %s taken: the other thread stands\n", i, e ? "was" : "was not");
+            check(FALSE, "slist.freed-entry");
+            return;
+        }
         if (!e) continue;
         taken++;
         VirtualAlloc(entries, 4096, MEM_COMMIT, PAGE_READWRITE);
