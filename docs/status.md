@@ -2337,6 +2337,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   that fails leaves nothing behind, and a freed or changed binding does not pass its
   connection on. 32-bit programs can use binding handles above 2 GB. Cases
   `m11_rpc_threads` and `m11_wow64_rpc_high`.
+- Input contexts (M11, D1354): a 32-bit program can set and get the composition font with
+  a `LOGFONT` above 2 GB, and `ImmGetCompositionStringA` gives one whole string also when
+  the composition changes meanwhile. Cases `m11_imm` and `m11_wow64_imm`.
 - 32-bit programs, the C runtimes (M11, D1150): `ucrtbase.dll`,
   `vcruntime140.dll` and `msvcrt.dll`, the last with the names Visual C++ 6
   programs import. The x86 compilers' `__try` and C++ exceptions, the x87

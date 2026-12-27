@@ -3428,32 +3428,32 @@ user32.dll TranslateAcceleratorA                    implemented   # as Translate
 
 # M9 Task 27 (D410, D417): imm32 over input contexts the host keeps. Rules
 # from native runs r2 and r3 of m9_keyboard_probe (imm-*, dp-ime*).
-imm32.dll ImmGetContext                            tested   tests=nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmGetContext                            tested   tests=conformance:m11_imm,conformance:m11_wow64_imm,nt_layer::imm,runtime::dispatch::tests
 imm32.dll ImmReleaseContext                        implemented   # TRUE, the last error left alone (r2)
-imm32.dll ImmCreateContext                         tested   tests=nt_layer::imm,runtime::dispatch::tests
-imm32.dll ImmDestroyContext                        tested   tests=nt_layer::imm,runtime::dispatch::tests   # a default context is refused (D410)
-imm32.dll ImmAssociateContext                      tested   tests=nt_layer::imm,runtime::dispatch::tests
-imm32.dll ImmAssociateContextEx                    tested   tests=nt_layer::imm,runtime::dispatch::tests   # IACE_DEFAULT, IACE_CHILDREN, IACE_IGNORENOCONTEXT (D417)
+imm32.dll ImmCreateContext                         tested   tests=conformance:m11_imm,conformance:m11_wow64_imm,nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmDestroyContext                        tested   tests=conformance:m11_imm,conformance:m11_wow64_imm,nt_layer::imm,runtime::dispatch::tests   # a default context is refused (D410)
+imm32.dll ImmAssociateContext                      tested   tests=conformance:m11_imm,conformance:m11_wow64_imm,nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmAssociateContextEx                    tested   tests=conformance:m11_imm,conformance:m11_wow64_imm,nt_layer::imm,runtime::dispatch::tests   # IACE_DEFAULT, IACE_CHILDREN, IACE_IGNORENOCONTEXT (D417)
 imm32.dll ImmGetDefaultIMEWnd                      partial   # no default IME window: NULL (D410's row)
-imm32.dll ImmLockIMC                               tested   tests=nt_layer::imm,runtime::dispatch::tests   # a snapshot the host keeps current while locked (D417); an IME writing into it is unsupported
-imm32.dll ImmUnlockIMC                             tested   tests=nt_layer::imm,runtime::dispatch::tests
-imm32.dll ImmGetIMCLockCount                       tested   tests=nt_layer::imm,runtime::dispatch::tests
-imm32.dll ImmGetCompositionWindow                  tested   tests=nt_layer::imm,runtime::dispatch::tests
-imm32.dll ImmSetCompositionWindow                  tested   tests=nt_layer::imm,runtime::dispatch::tests
-imm32.dll ImmGetCandidateWindow                    tested   tests=nt_layer::imm,runtime::dispatch::tests
-imm32.dll ImmSetCandidateWindow                    tested   tests=nt_layer::imm,runtime::dispatch::tests
-imm32.dll ImmGetCompositionFontW                   implemented
-imm32.dll ImmSetCompositionFontW                   implemented
-imm32.dll ImmGetCompositionFontA                   implemented   # the face through the system code page (D408)
-imm32.dll ImmSetCompositionFontA                   implemented   # the face through the system code page (D408)
-imm32.dll ImmGetOpenStatus                         tested   tests=nt_layer::imm,runtime::dispatch::tests
-imm32.dll ImmSetOpenStatus                         tested   tests=nt_layer::imm,runtime::dispatch::tests
-imm32.dll ImmGetConversionStatus                   tested   tests=nt_layer::imm,runtime::dispatch::tests
-imm32.dll ImmSetConversionStatus                   tested   tests=nt_layer::imm,runtime::dispatch::tests
-imm32.dll ImmGetStatusWindowPos                    tested   tests=nt_layer::imm,runtime::dispatch::tests
-imm32.dll ImmSetStatusWindowPos                    implemented
+imm32.dll ImmLockIMC                               tested   tests=conformance:m11_imm,conformance:m11_wow64_imm,nt_layer::imm,runtime::dispatch::tests   # a snapshot the host keeps current while locked (D417); an IME writing into it is unsupported
+imm32.dll ImmUnlockIMC                             tested   tests=conformance:m11_imm,conformance:m11_wow64_imm,nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmGetIMCLockCount                       tested   tests=conformance:m11_imm,conformance:m11_wow64_imm,nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmGetCompositionWindow                  tested   tests=conformance:m11_imm,conformance:m11_wow64_imm,nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmSetCompositionWindow                  tested   tests=conformance:m11_imm,conformance:m11_wow64_imm,nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmGetCandidateWindow                    tested   tests=conformance:m11_imm,conformance:m11_wow64_imm,nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmSetCandidateWindow                    tested   tests=conformance:m11_imm,conformance:m11_wow64_imm,nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmGetCompositionFontW                   tested   tests=conformance:m11_imm,conformance:m11_wow64_imm
+imm32.dll ImmSetCompositionFontW                   tested   tests=conformance:m11_imm,conformance:m11_wow64_imm
+imm32.dll ImmGetCompositionFontA                   tested   tests=conformance:m11_imm,conformance:m11_wow64_imm   # the face through the system code page (D408)
+imm32.dll ImmSetCompositionFontA                   tested   tests=conformance:m11_imm,conformance:m11_wow64_imm   # the face through the system code page (D408)
+imm32.dll ImmGetOpenStatus                         tested   tests=conformance:m11_imm,conformance:m11_wow64_imm,nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmSetOpenStatus                         tested   tests=conformance:m11_imm,conformance:m11_wow64_imm,nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmGetConversionStatus                   tested   tests=conformance:m11_imm,conformance:m11_wow64_imm,nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmSetConversionStatus                   tested   tests=conformance:m11_imm,conformance:m11_wow64_imm,nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmGetStatusWindowPos                    tested   tests=conformance:m11_imm,conformance:m11_wow64_imm,nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmSetStatusWindowPos                    tested   tests=conformance:m11_imm,conformance:m11_wow64_imm
 imm32.dll ImmGetCompositionStringW                 tested   tests=nt_layer::imm,runtime::dispatch::tests   # the strings of the composition SDL gives (D410, D418)
-imm32.dll ImmGetCompositionStringA                 implemented   # as ImmGetCompositionStringW, one byte per unit (D417)
+imm32.dll ImmGetCompositionStringA                 implemented   # as ImmGetCompositionStringW, one byte per unit (D417, D1354): one whole string, also if it changes meanwhile
 imm32.dll ImmSetCompositionStringW                 partial   # FALSE: setting the composition is not supported (D410's row)
 imm32.dll ImmSetCompositionStringA                 partial   # as ImmSetCompositionStringW
 imm32.dll ImmGetCandidateListW                     partial   # no candidate lists: 0 (D410's row)

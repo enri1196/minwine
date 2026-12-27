@@ -1,0 +1,6 @@
+# m11_imm in a 32-bit process (D1354), over the i686 imm32.dll, with a 4 GB
+# address space and every structure above 2 GB.
+exe = m11_wow64_imm.exe
+since = M11
+oracle = no
+timeout-seconds = 60
