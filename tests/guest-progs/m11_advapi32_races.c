@@ -14,9 +14,9 @@
 // before it or after it.
 //
 // With the argument `own`: the checks that Windows itself does not pass (native
-// run 52146788941): it stores a cut text, reads a trustee's SID twice, and has
-// moments in which a credential that is written again is not there. minwine's
-// answers are whole there too.
+// runs 52146788941 and 52150693778): it stores a cut text, reads a trustee's SID
+// and, in a 64-bit process, an ACL twice, and has moments in which a credential
+// that is written again is not there. minwine's answers are whole there too.
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
 #include <wincrypt.h>
@@ -77,6 +77,7 @@ static void arm(void (*what)(void)) {
 
 /// `beside`'s threads: one calls `other`, `READERS` call `question`.
 #define READERS 6
+static int readers = READERS;
 static volatile LONG stop, wrong;
 static void (*other)(void);
 static int (*question)(void);
@@ -99,11 +100,15 @@ static DWORD WINAPI ask(void *unused) {
 static int beside(void (*g)(void), int (*f)(void), DWORD ms) {
     HANDLE t[READERS + 1];
     stop = wrong = 0, other = g, question = f;
-    for (int i = 0; i <= READERS; i++) t[i] = CreateThread(NULL, 0, i ? ask : repeat, NULL, 0, NULL);
+    for (int i = 0; i <= readers; i++) t[i] = CreateThread(NULL, 0, i ? ask : repeat, NULL, 0, NULL);
     for (ULONGLONG end = GetTickCount64() + ms; GetTickCount64() < end && !wrong;) Sleep(1);
     stop = 1;
-    WaitForMultipleObjects(READERS + 1, t, TRUE, INFINITE);
-    for (int i = 0; i <= READERS; i++) CloseHandle(t[i]);
+    for (int i = 0; i <= readers; i++) {
+        SAY(!WaitForSingleObject(t[i], 20000), "the thread that %s is still in its call", i ? "asks" : "changes");
+        fflush(stdout);
+        WaitForSingleObject(t[i], INFINITE);
+        CloseHandle(t[i]);
+    }
     return wrong;
 }
 
@@ -424,8 +429,9 @@ static volatile DWORD said;
 
 static int damaged(void) {
     DWORD r = SetNamedSecurityInfoA(file_name, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, (ACL *)eight, NULL);
-    // A header read half before the store and half after it is no valid ACL's.
-    int bad = (r && r != ERROR_INVALID_ACL) || !HeapValidate(GetProcessHeap(), 0, NULL);
+    // A header read half before the store and half after it is no valid ACL's:
+    // Windows calls that a small buffer (native run 52150693778).
+    int bad = (r && r != ERROR_INVALID_ACL && r != ERROR_INSUFFICIENT_BUFFER) || !HeapValidate(GetProcessHeap(), 0, NULL);
     if (bad) said = r;
     return bad;
 }
@@ -599,9 +605,12 @@ static void security_tests(void) {
     sd_text(sd_of_wide, "sd.from-string.wide");
     sd_text(sd_of_ansi, "sd.from-string.ansi");
     sd_to_string();
+    explicit_entries();
+}
+
+static void old_acl_tests(void) {
     build_sd();
     set_entries();
-    explicit_entries();
 }
 
 static void condition_tests(void) {
@@ -641,6 +650,13 @@ static DWORD tags[4];
 static SC_HANDLE make_service(const char *name, const char *group, DWORD *tag) {
     return CreateServiceA(manager, name, NULL, SERVICE_ALL_ACCESS, SERVICE_WIN32_OWN_PROCESS, SERVICE_DEMAND_START,
                           SERVICE_ERROR_IGNORE, "x.exe", group, tag, NULL, NULL, NULL);
+}
+
+/// The service that is there all the time, also when a process that ended early
+/// has left it.
+static SC_HANDLE the_service(void) {
+    SC_HANDLE h = make_service("m11_race_zzz", NULL, NULL);
+    return h ? h : OpenServiceA(manager, "m11_race_zzz", SERVICE_ALL_ACCESS);
 }
 
 static BOOL drop_service(SC_HANDLE h) {
@@ -857,18 +873,22 @@ static void one_try(void) {
     arm(dispatch);
     DWORD second = StartServiceCtrlDispatcherA(table) ? 0 : GetLastError();
     act = NULL;
-    SAY(first_try == ERROR_FAILED_SERVICE_CONTROLLER_CONNECT && second == ERROR_SERVICE_ALREADY_RUNNING, "faults %d errors %lu and %lu", faults,
-        first_try, second);
-    check(faults == 1 && first_try == ERROR_FAILED_SERVICE_CONTROLLER_CONNECT && second == ERROR_SERVICE_ALREADY_RUNNING,
+    // The call that was first has the try, though it was not done.
+    BOOL ok = first_try == ERROR_SERVICE_ALREADY_RUNNING && second == ERROR_FAILED_SERVICE_CONTROLLER_CONNECT;
+    SAY(ok, "faults %d errors %lu and %lu", faults, first_try, second);
+    check(faults == 1 && ok,
           "service.one-try");
 }
 
 static void service_tests(void) {
     manager = OpenSCManagerA(NULL, NULL, SC_MANAGER_ALL_ACCESS);
-    fixed = make_service("m11_race_zzz", NULL, NULL);
+    fixed = the_service();
     created_once();
     different_tags();
+    // Fewer than elsewhere: a 32-bit process on Windows took minutes with six.
+    readers = 2;
     check(!not_listed() && beside(come_and_go, not_listed, 3000) == 0, "service.enumeration");
+    readers = READERS;
     user_descriptors();
     together(set_part, 2);
     check(!lost, "service.security");
@@ -881,7 +901,7 @@ static void service_tests(void) {
 
 static void service_heap_tests(void) {
     manager = OpenSCManagerA(NULL, NULL, SC_MANAGER_ALL_ACCESS);
-    fixed = make_service("m11_race_zzz", NULL, NULL);
+    fixed = the_service();
     apart(fixed != NULL, query_status, close_none, "service.no-memory-under-lock");
     drop_service(fixed);
     CloseServiceHandle(manager);
@@ -1130,6 +1150,7 @@ int main(int argc, char **argv) {
         void (*run)(void);
         BOOL own;
     } parts[] = {{"registry", registry_tests, TRUE},
+                 {"acl", old_acl_tests, TRUE},
                  {"trustee", trustee_sid, TRUE},
                  {"credential-own", credential_own_tests, TRUE},
                  {"container", container_tests, FALSE},

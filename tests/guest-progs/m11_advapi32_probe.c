@@ -1111,8 +1111,17 @@ static void more_clients(void) {
 
 static void more_condition_text(void) {
     BOOL(WINAPI *text_of)(BYTE *, DWORD, DWORD, WCHAR **) = (void *)GetProcAddress(dll, "GetStringConditionFromBinary");
-    static BYTE exists[] = {'a', 'r', 't', 'x', 0xF9, 2, 0, 0, 0, 'a', 0, 0x87};
     if (!text_of) return;
+    // (Member_of {SID(BA)}), as [MS-DTYP] writes it, filled up to 4.
+    static BYTE member[] = {'a', 'r', 't', 'x', 0x50, 21, 0, 0, 0, 0x51, 16, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0, 5, 32, 0, 0, 0, 0x20, 2, 0, 0, 0x89, 0};
+    for (int i = 0; i < 4; i++) {
+        WCHAR *text = NULL;
+        static const DWORD sizes[] = {32, 32, 31, 30};
+        DWORD e = error_of(text_of(member, sizes[i], i == 1, &text));
+        printf("sec.condition-text.member.%lu%s: error %lu text %ls\n", sizes[i], i == 1 ? ".reserved" : "", e, text ? text : L"(none)");
+        LocalFree(text);
+    }
+    static BYTE exists[] = {'a', 'r', 't', 'x', 0xF9, 2, 0, 0, 0, 'a', 0, 0x87};
     for (int i = 0; i < 5; i++) {
         WCHAR *text = NULL;
         static const DWORD sizes[] = {12, 12, 11, 4, 0};
@@ -1224,14 +1233,53 @@ static void more_audit(void) {
     printf("other.audit-service: error %lu\n", error_of(PrivilegedServiceAuditAlarmW(L"m11", L"m11", NULL, &set, TRUE)));
 }
 
+static ULONG WINAPI no_request(WMIDPREQUESTCODE code, void *context, ULONG *size, void *buffer) {
+    (void)code, (void)context, (void)size, (void)buffer;
+    return ERROR_SUCCESS;
+}
+
 static void more_instances(void) {
+    static const GUID control = {0x6d31315f, 0x7072, 0x6f62, {9, 2, 3, 4, 5, 6, 7, 8}};
+    static const GUID class = {0x6d31315f, 0x7072, 0x6f62, {8, 2, 3, 4, 5, 6, 7, 8}};
+    TRACE_GUID_REGISTRATION reg = {&class, NULL};
+    TRACEHANDLE provider = 0;
+    ULONG r = RegisterTraceGuidsA(no_request, NULL, &control, 1, &reg, NULL, NULL, &provider);
+    printf("other.trace.register: %lu, a class handle %s\n", r, yes(reg.RegHandle != NULL));
+    if (r || !reg.RegHandle) return;
     EVENT_INSTANCE_INFO info;
     memset(&info, 0x55, sizeof info);
-    ULONG r = CreateTraceInstanceId((HANDLE)8, &info), first = info.InstanceId;
-    printf("other.trace.instance: %lu, the handle is kept %s\n", r, yes(info.RegHandle == (HANDLE)8));
-    r = CreateTraceInstanceId((HANDLE)16, &info);
+    r = CreateTraceInstanceId(reg.RegHandle, &info);
+    ULONG first = info.InstanceId;
+    printf("other.trace.instance: %lu, the first is %lu, the handle is kept %s\n", r, first, yes(info.RegHandle == reg.RegHandle));
+    r = CreateTraceInstanceId(reg.RegHandle, &info);
     printf("other.trace.instance-again: %lu, one more %s\n", r, yes(info.InstanceId == first + 1));
     printf("other.trace.instance-null: %lu\n", CreateTraceInstanceId(NULL, &info));
+    printf("other.trace.unregister: %lu\n", UnregisterTraceGuids(provider));
+}
+
+/// A name trustee without a name.
+static void more_no_name(void) {
+    EXPLICIT_ACCESSW e = {1, GRANT_ACCESS, NO_INHERITANCE};
+    ACL *acl = NULL;
+    BuildTrusteeWithNameW(&e.Trustee, NULL);
+    printf("sec.trustee.null-name: %lu\n", SetEntriesInAclW(1, &e, NULL, &acl));
+    if (!acl) return;
+    PSECURITY_DESCRIPTOR sd = LocalAlloc(LPTR, sizeof(SECURITY_DESCRIPTOR));
+    InitializeSecurityDescriptor(sd, 1), SetSecurityDescriptorDacl(sd, TRUE, acl, FALSE);
+    sddl("sec.trustee.null-name", sd, DACL_SECURITY_INFORMATION);
+    LocalFree(sd), LocalFree(acl);
+}
+
+/// What stays of the program's own bytes.
+static void more_leftovers(void) {
+    HW_PROFILE_INFOW w;
+    HW_PROFILE_INFOA a;
+    memset(&w, 0x55, sizeof w), memset(&a, 0x55, sizeof a);
+    GetCurrentHwProfileW(&w), GetCurrentHwProfileA(&a);
+    printf("other.profile.after-the-name: W %#x A %#x\n", w.szHwProfileName[79], (BYTE)a.szHwProfileName[79]);
+    HANDLE t = (HANDLE)77;
+    LogonUserW(L"m11_probe_nobody", L".", L"x", 2, 0, &t);
+    printf("logon.token-of-a-refused: untouched %s NULL %s\n", yes(t == (HANDLE)77), yes(!t));
 }
 
 int main(int argc, char **argv) {
@@ -1260,6 +1308,7 @@ int main(int argc, char **argv) {
     ASK(more_rights_masks), ASK(more_display_name), ASK(more_display_size), ASK(more_clients), ASK(more_condition_text);
     ASK(more_inheritance), ASK(more_logon), ASK(more_logon_null_token), ASK(more_logon_no_startup), ASK(more_logon_no_info);
     ASK(more_encryption), ASK(more_encryption_null), ASK(more_profile_null), ASK(more_audit), ASK(more_instances);
+    ASK(more_leftovers), ASK(more_no_name);
     // Last: each may take its time.
     ASK(svc_other_computer), ASK(log_other_computer), ASK(lsa_other_computer), ASK(sec_privilege_other_computer);
     if (!only) printf("done\n");
