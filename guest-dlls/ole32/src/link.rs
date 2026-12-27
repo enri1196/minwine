@@ -16,11 +16,11 @@ use guest_common::{class, implement};
 use nt_types::abi::{FileTime, FormatEtc, StgMedium};
 use ole_core::oleds::{self, FLAG_LINK, Ole};
 
-use crate::base::{HEAP, Kept, Vector, Wide, append, cleared, now, place, taken, text, touch_object, wanted};
+use crate::base::{Call, HEAP, Kept, Vector, Wide, append, cleared, now, place, taken, text, touch_object, wanted};
 use crate::bind;
 use crate::cache::{ALL_BUT_NODATA, Source};
 use crate::embed::{Embedded, container_moniker};
-use crate::imports::{self as k, ProcessHeap};
+use crate::imports::ProcessHeap;
 use crate::moniker::{component, memory_stream};
 use crate::parse::{self, NULL_CLASS};
 use crate::ptr::GuestPtr;
@@ -67,24 +67,6 @@ impl Bound {
     }
 }
 
-/// A call that binds a link, by a number of its own on its thread's stack.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Call {
-    thread: u32,
-    mark: GuestPtr<u64>,
-    number: u64,
-}
-
-impl Call {
-    /// Whether what `thread` calls now, with its own number at `deeper`, is
-    /// called from within this one. The source may have ended this one with a
-    /// crash that the program caught. Then nothing took it out of the link, but
-    /// its number is gone from the stack: other calls used the place since.
-    fn encloses(&self, thread: u32, deeper: GuestPtr<u64>) -> bool {
-        self.thread == thread && deeper.addr() < self.mark.addr() && self.mark.read() == self.number
-    }
-}
-
 /// What a link knows of its source.
 pub struct Link {
     /// From the document the link is in.
@@ -100,8 +82,6 @@ pub struct Link {
     turn: u32,
     /// The call that is binding it: its source's code runs.
     binding: Option<Call>,
-    /// How many there were.
-    calls: u64,
 }
 
 impl Default for Link {
@@ -115,7 +95,6 @@ impl Default for Link {
             bound: None,
             turn: 0,
             binding: None,
-            calls: 0,
         }
     }
 }
@@ -269,19 +248,17 @@ impl Embedded {
         if self.bound().is_some() {
             return OK;
         }
-        let mut mark = 0u64;
-        let (thread, mark) = (k::GetCurrentThreadId(), GuestPtr::of(&mut mark));
-        let own = {
+        let mut mark = 0;
+        let own = Call::new(GuestPtr::of(&mut mark));
+        {
             let mut state = self.state.write();
-            if state.link.binding.is_some_and(|c| c.encloses(thread, mark)) {
+            // The source may have ended an earlier one with a crash that the
+            // program caught. Then nothing took it out of the link.
+            if state.link.binding.is_some_and(|c| c.encloses(&own)) {
                 return Err(hr::E_FAIL);
             }
-            state.link.calls += 1;
-            let own = Call { thread, mark, number: state.link.calls };
-            mark.write(own.number);
             state.link.binding = Some(own);
-            own
-        };
+        }
         let answer = self.bind_now(flags, context);
         let mut state = self.state.write();
         if state.link.binding == Some(own) {

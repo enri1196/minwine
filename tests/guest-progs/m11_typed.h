@@ -72,6 +72,16 @@ typedef struct {
     int ours;
 } Part;
 
+/// What is asked of us and not of Windows, which a native run has shown to do
+/// something else: a check with `ours`, else a line that says what there is.
+static UNUSED void ours(const char *what, int ok) {
+    char v[4];
+    if (GetEnvironmentVariableA("TYPED_OURS", v, sizeof v))
+        expect(what, ok);
+    else
+        printf("observe %s: %s\n", what, ok ? "yes" : "no");
+}
+
 /// Run part `name` in a process of its own.
 static void apart(const char *name) {
     char exe[MAX_PATH], line[2 * MAX_PATH];
@@ -97,9 +107,11 @@ static void apart(const char *name) {
 /// Without arguments what Windows passes too, with `ours` everything, with a
 /// part's name that part, in this process.
 static int run_parts(const Part *parts, size_t n, int argc, char **argv) {
-    const int ours = argc > 1 && !strcmp(argv[1], "ours");
+    const int all = argc > 1 && !strcmp(argv[1], "ours");
+    // The parts' processes inherit it.
+    if (all) SetEnvironmentVariableA("TYPED_OURS", "1");
     for (size_t i = 0; i < n; i++) {
-        if (ours || (argc < 2 && !parts[i].ours))
+        if (all || (argc < 2 && !parts[i].ours))
             apart(parts[i].name);
         else if (argc > 1 && !strcmp(argv[1], parts[i].name)) {
             part(parts[i].name, parts[i].run);

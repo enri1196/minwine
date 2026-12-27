@@ -282,12 +282,15 @@ fn store_target(hwnd: Hwnd, target: GuestPtr<IDropTarget>) -> u32 {
     if stored == 0 { hr::E_OUTOFMEMORY } else { hr::S_OK }
 }
 
-/// `HRESULT RevokeDragDrop(HWND hwnd)`: only on the window's own thread
-/// (native run 52162518846).
+/// `HRESULT RevokeDragDrop(HWND hwnd)`: a target only on the window's own thread
+/// (native run 52162518846); without one it says so on any (52174655094).
 #[unsafe(no_mangle)]
 pub extern "system" fn RevokeDragDrop(hwnd: Hwnd) -> u32 {
     if !is_window(hwnd) {
         return hr::DRAGDROP_E_INVALIDHWND;
+    }
+    if registered(hwnd).is_null() {
+        return hr::DRAGDROP_E_NOTREGISTERED;
     }
     if k::GetWindowThreadProcessId(hwnd, GuestPtr::null()) != k::GetCurrentThreadId() {
         return hr::RPC_E_WRONG_THREAD;

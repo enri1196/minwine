@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1486
 - **Superseded by:** —
 
 **Decision.** ole32 is converted to D1480's types in groups, each with the repairs its reading surfaces. This is the first: byte arrays, files, compound files, the notes in a storage, property values, property sets and their enumerators (`base`, `lockbytes`, `source`, `storage`, `stamps`, `variant`, `propset`, `enums`). `old.rs` gives the groups that are still to come these functions with numbers; it goes away with the last group.

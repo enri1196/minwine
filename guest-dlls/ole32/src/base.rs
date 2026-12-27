@@ -3,15 +3,17 @@
 
 use alloc::vec::Vec;
 use core::hint::black_box;
+use core::sync::atomic::{AtomicU64, Ordering};
 
 use com::hr;
 use guest_common::com::{Com, Guid, IUnknown, Identified, Interface, received};
+use guest_common::field;
 use guest_common::object::{self, Answer, Class, Item, Shared, inner_vtable};
-use nt_types::Ptr;
-use nt_types::abi::FileTime;
+use nt_types::abi::{FileTime, Teb};
+use nt_types::{Ptr, wide};
 
 use crate::imports::{self as k, CoTaskBlock, ProcessHeap};
-use crate::ptr::{GuestPtr, GuestSlice, start_of, start_of_mut};
+use crate::ptr::{GuestPtr, GuestSlice, start_of, start_of_mut, this_teb};
 
 pub const HEAP: ProcessHeap = ProcessHeap::new();
 /// A vector on the process heap.
@@ -246,6 +248,44 @@ pub fn parts(n: u64, mut f: impl FnMut(u64, &mut [u8]) -> Result<usize, u32>) ->
         }
     }
     Ok(done)
+}
+
+// ------------------------------------------------------------ calls that call the program
+
+/// A call that the program's code runs in, by a number of its own in its frame.
+/// That code can end it with a crash that the program catches, and then nothing
+/// of ours is told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Call {
+    thread: u32,
+    /// Where the number is in the frame.
+    mark: GuestPtr<u64>,
+    number: u64,
+}
+
+impl Call {
+    /// The call that has the variable `mark`.
+    pub fn new(mark: GuestPtr<u64>) -> Call {
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        let number = LAST.fetch_add(1, Ordering::Relaxed) + 1;
+        mark.write(number);
+        Call { thread: k::GetCurrentThreadId(), mark, number }
+    }
+
+    pub fn is_of_same_thread(&self, other: &Call) -> bool {
+        self.thread == other.thread
+    }
+
+    /// Whether `inner`, which is made now, is called from within this one. If
+    /// this one has ended, its place is above the present frames or was used
+    /// again since. That of a call on another stack, a fiber's, cannot be looked
+    /// at: it counts as one that still runs.
+    pub fn encloses(&self, inner: &Call) -> bool {
+        let teb = this_teb();
+        let stack = wide(field!(teb, Teb.stack_limit).read())..wide(field!(teb, Teb.stack_base).read());
+        let is_there = || inner.mark.addr() < self.mark.addr() && self.mark.read() == self.number;
+        self.is_of_same_thread(inner) && (!stack.contains(&self.mark.addr()) || is_there())
+    }
 }
 
 // ------------------------------------------------------------ objects

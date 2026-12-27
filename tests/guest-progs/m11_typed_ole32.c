@@ -397,8 +397,9 @@ static void program_bytes(void) {
     caught("bytes-crash", reads_big);
     inner_answer = E_PENDING;
     asks_storage();
-    observe("this-thread-after", (unsigned long)inner_answer);
-    observe("another-after", (unsigned long)another(asks_storage));
+    result("this-thread-after", inner_answer, S_OK);
+    // On Windows it waits for ever (native runs D6 and D7).
+    ours("another-goes-on", another(asks_storage));
 }
 
 // ------------------------------------------------------------ properties
@@ -665,8 +666,10 @@ static void outer_ends(const char *what, REFIID iid, void **of, void (*asks)(voi
     outer_release(&outer);
     outer_release(&outer);
     observe("count", (unsigned long)outer.count);
-    observe("ends", (unsigned long)outer.ends);
-    observe("added-by-the-end", (unsigned long)outer.adds);
+    // Windows' free-threaded marshaler ends its object twice when it is
+    // disconnected then (native run D7).
+    (asks == disconnects_it ? ours : expect)("ends-once", outer.ends == 1);
+    (asks == disconnects_it ? ours : expect)("no-reference-at-the-end", outer.adds == 0);
     outer.count = 1000;
     DROP(outer.inner);
 }
@@ -815,7 +818,8 @@ static void target_waits(void) {
     observe("revoke-elsewhere", (unsigned long)revoked);
     // In the same thread.
     RevokeDragDrop(drops);
-    expect("target-given-back", target.count == 1);
+    // Windows keeps one (native runs D6 and D7).
+    ours("target-given-back", target.count == 1);
     target.added = revokes;
     revoked = E_PENDING;
     registers();
@@ -829,15 +833,15 @@ static void target_elsewhere(void) {
     OleInitialize(NULL);
     drops = window();
     revokes();
-    observe("revoke-none", (unsigned long)revoked);
+    result("revoke-none", revoked, DRAGDROP_E_NOTREGISTERED);
     another(revokes);
-    observe("revoke-none-elsewhere", (unsigned long)revoked);
+    result("revoke-none-elsewhere", revoked, DRAGDROP_E_NOTREGISTERED);
     another(registers);
-    observe("register-elsewhere", (unsigned long)registered);
+    result("register-elsewhere", registered, S_OK);
     registers();
-    observe("register-then", (unsigned long)registered);
+    result("register-then", registered, DRAGDROP_E_ALREADYREGISTERED);
     another(registers);
-    observe("register-again-elsewhere", (unsigned long)registered);
+    result("register-again-elsewhere", registered, DRAGDROP_E_ALREADYREGISTERED);
     observe("references", (unsigned long)target.count);
 }
 
@@ -942,13 +946,15 @@ enum { LONG_TEXT = 60000 };
 static WCHAR long_text[LONG_TEXT + 1];
 /// A text without an end: the page after it cannot be read.
 static WCHAR *endless;
+static void bad_item(void);
 static void keeps_nothing(const char *what, void (*f)(void)) {
     printf("- %s\n", what);
     caught(what, f);
     const size_t before = taken_bytes();
     for (int i = 0; i < 4; i++) caught(what, f);
     const size_t after = taken_bytes();
-    expect("nothing-kept", after < before + sizeof long_text);
+    // CreateItemMoniker keeps the first text on Windows (native run D7).
+    (f == bad_item ? ours : expect)("nothing-kept", after < before + sizeof long_text);
 }
 static void bad_item(void) { CreateItemMoniker(long_text, (WCHAR *)16, &item); }
 static void bad_end(void) { CreateItemMoniker(L"!", endless, &item); }
@@ -1055,7 +1061,9 @@ static void program_stream(void) {
     result("set", StgCreatePropStg((IUnknown *)&flow, &FMTID_Mine, NULL, PROPSETFLAG_UNBUFFERED, 0, &props), S_OK);
     result("write", write_number(5), S_OK);
     flow.writes = asks_set;
-    result("write-again", write_number(5), S_OK);
+    // Windows takes what its stream writes meanwhile, and the set is damaged:
+    // STG_E_INVALIDHEADER (native run D7).
+    ours("write-again", write_number(5) == S_OK);
     observe("asked", flow.writes == NULL);
     observe("read-by-its-stream", (unsigned long)read_then);
     observe("write-by-its-stream", (unsigned long)write_then);
@@ -1064,10 +1072,9 @@ static void program_stream(void) {
     caught("stream-crash", writes_seven);
     write_then = E_PENDING;
     writes_eight();
-    observe("this-thread-after", (unsigned long)write_then);
-    write_then = E_PENDING;
-    observe("another-ends", (unsigned long)another(writes_eight));
-    observe("another-after", (unsigned long)write_then);
+    result("this-thread-after", write_then, S_OK);
+    // On Windows it waits for ever (native run D7).
+    ours("another-goes-on", another(writes_eight) && write_then == S_OK);
 }
 
 // ------------------------------------------------------------ a cache in the program's storage
@@ -1151,7 +1158,8 @@ static void cache_saved_meanwhile(void) {
     result("completed", IPersistStorage_SaveCompleted(persist, NULL), S_OK);
     observe("letter", (unsigned long)get_letter());
     observe("dirty", (unsigned long)IPersistStorage_IsDirty(persist));
-    expect("newer-to-be-saved", get_letter() != 'b' || IPersistStorage_IsDirty(persist) == S_OK);
+    // Windows forgets that they are (native run D7).
+    ours("newer-to-be-saved", get_letter() != 'b' || IPersistStorage_IsDirty(persist) == S_OK);
     result("save-again", IPersistStorage_Save(persist, FILES, TRUE), S_OK);
     observe("dirty-then", (unsigned long)IPersistStorage_IsDirty(persist));
     IPersistStorage_SaveCompleted(persist, NULL);
@@ -1208,9 +1216,10 @@ static void link_unbinds(void) {
     observe("bound", (unsigned long)IOleLink_GetBoundSource(link_, &source));
     const int is_bound = source != NULL;
     DROP(source);
-    expect("no-connection-left", is_bound || connected == ended);
+    // Windows leaves the connection (native run D7).
+    ours("no-connection-left", is_bound || connected == ended);
     IOleLink_UnbindSource(link_);
-    expect("every-connection-ended", connected == ended);
+    ours("every-connection-ended", connected == ended);
     IRunningObjectTable_Revoke(running, cookie);
     expect("source-given-back", data.count == 1);
 }
@@ -1235,7 +1244,8 @@ static void flush_meanwhile(void) {
     observe("flush", (unsigned long)OleFlushClipboard());
     observe("set-meanwhile", (unsigned long)inner_answer);
     observe("other-is-current", (unsigned long)OleIsCurrentClipboard((IDataObject *)&data2));
-    expect("other-stays", inner_answer != S_OK || OleIsCurrentClipboard((IDataObject *)&data2) == S_OK);
+    // On Windows it is gone (native run D7).
+    ours("other-stays", inner_answer != S_OK || OleIsCurrentClipboard((IDataObject *)&data2) == S_OK);
     OleSetClipboard(NULL);
     expect("given-back", given.count == 1 && data2.count == 1);
 }
