@@ -137,10 +137,15 @@ pub fn check_private(b: &[u8]) -> Result<(), u32> {
 
 /// A new RSA key pair of `bits` as a `PRIVATEKEYBLOB` for `alg`.
 pub fn generate(bits: u32, alg: u32) -> Result<Secret, u32> {
-    // BCryptGenerateKeyPair makes none under 512 bits.
-    let f = BCRYPT.export(b"minwine_generate_rsa_key\0")?;
+    // With RSA's own handle it makes none under 512 bits.
+    let f = BCRYPT.export(b"BCryptGenerateKeyPair\0")?;
     let mut h = 0u64;
-    let s = GuestFn::<extern "system" fn(P, u32) -> u32>::new(f).call((n(addr_of(&mut h)), bits));
+    let s = GuestFn::<extern "system" fn(P, P, u32, u32) -> u32>::new(f).call((
+        n(cng::pseudo::CAPI_RSA),
+        n(addr_of(&mut h)),
+        bits,
+        0,
+    ));
     check(s, capi::NTE_FAIL)?;
     let key = Key(h);
     let f = BCRYPT.export(b"BCryptFinalizeKeyPair\0")?;

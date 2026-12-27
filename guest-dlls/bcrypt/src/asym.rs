@@ -29,6 +29,7 @@ use cng::asym::{
 use cng::cipher::Dir;
 use cng::hash::{self as ch, ObjectHeader, object_flag, object_kind};
 use cng::kdf::{BCryptBuffer, BCryptBufferDesc, Param};
+use cng::pseudo;
 use cng::state;
 use cng::status::*;
 use cng::tag;
@@ -178,6 +179,9 @@ pub extern "system" fn BCryptGenerateKeyPair(alg: Ptr, out: Ptr, bits: u32, flag
     if let Some(w) = crate::router::of(alg) {
         return crate::router::generate_key_pair(&w, out, bits, flags);
     }
+    if alg == pseudo::CAPI_RSA {
+        return generate_capi_rsa(out, bits, flags);
+    }
     let (s, provider) = match crate::handle(alg) {
         Ok(v) => v,
         Err(e) => return e,
@@ -191,19 +195,16 @@ pub extern "system" fn BCryptGenerateKeyPair(alg: Ptr, out: Ptr, bits: u32, flag
     }
 }
 
-/// `NTSTATUS minwine_generate_rsa_key(BCRYPT_KEY_HANDLE *phKey, ULONG
-/// dwLength)`, minwine's own, for advapi32's `CryptGenKey` (D1309): a pending
-/// RSA key as [`BCryptGenerateKeyPair`]'s, from 384 bits.
-#[unsafe(no_mangle)]
-pub extern "system" fn minwine_generate_rsa_key(out: Ptr, bits: u32) -> u32 {
+/// The key pair [`pseudo::CAPI_RSA`] stands for (D1335).
+fn generate_capi_rsa(out: u64, bits: u32, flags: u32) -> u32 {
     /// `BCRYPT_RSA_ALG_HANDLE`.
     const RSA_ALG: u64 = 0xE1;
-    if out == 0 {
+    if out == 0 || flags != 0 {
         return INVALID_PARAMETER;
     }
     let made = crate::handle(RSA_ALG).and_then(|(s, provider)| Ok((ca::generate_capi_rsa(&s, bits)?, provider)));
     match made {
-        Ok((k, provider)) => make_key(&k, provider, None, nt_types::wide(out)),
+        Ok((k, provider)) => make_key(&k, provider, None, out),
         Err(e) => e,
     }
 }

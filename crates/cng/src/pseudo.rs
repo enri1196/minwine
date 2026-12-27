@@ -15,6 +15,11 @@ use crate::open::flags;
 use crate::state::State;
 use crate::tables;
 
+/// minwine's own: `BCryptGenerateKeyPair` with this value makes the RSA key of
+/// advapi32's `CryptGenKey`, from 384 bits (D1335). Every other function
+/// refuses it, as Windows does any value it does not know.
+pub const CAPI_RSA: u64 = 0x4D57_3841;
+
 /// (value, algorithm, HMAC, chaining mode name or "").
 pub const PSEUDO: [(u64, &str, bool, &str); 75] = [
     (0x001, "MD2", false, ""),

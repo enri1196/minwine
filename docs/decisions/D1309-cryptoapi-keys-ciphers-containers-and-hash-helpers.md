@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1335
 - **Superseded by:** —
 
 advapi32's CryptoAPI has keys. `CryptGenKey`, `CryptDeriveKey`,

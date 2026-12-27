@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1257 entries: 1244 active, 13 superseded.
+1258 entries: 1245 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1273,7 +1273,7 @@ is in `claude.md`, section "Decisions".
 | D1300 | Token objects, object directories, symbolic links and private namespaces | active | M11 | D1301 | — | [D1300-m11-token-objects-and-the-object-namespace.md](D1300-m11-token-objects-and-the-object-namespace.md) |
 | D1301 | Suspended processes, extended attributes, mailslots and more NT calls | active | M11 | — | — | [D1301-m11-suspended-processes-extended-attributes-mailslots-and-more-nt-calls.md](D1301-m11-suspended-processes-extended-attributes-mailslots-and-more-nt-calls.md) |
 | D1308 | The service database, the LSA's policy, credentials, event logs and tracing are advapi32's own work over the prefix (amends D880) | active | M11 | — | — | [D1308-services-in-the-prefixs-registry-the-lsa-credentials-and-event-logs.md](D1308-services-in-the-prefixs-registry-the-lsa-credentials-and-event-logs.md) |
-| D1309 | CryptoAPI keys, ciphers, blobs, signatures and key containers, and the MD4 and MD5 helpers (amends D738, D747, D904) | active | M11 | — | — | [D1309-cryptoapi-keys-ciphers-containers-and-hash-helpers.md](D1309-cryptoapi-keys-ciphers-containers-and-hash-helpers.md) |
+| D1309 | CryptoAPI keys, ciphers, blobs, signatures and key containers, and the MD4 and MD5 helpers (amends D738, D747, D904) | active | M11 | D1335 | — | [D1309-cryptoapi-keys-ciphers-containers-and-hash-helpers.md](D1309-cryptoapi-keys-ciphers-containers-and-hash-helpers.md) |
 | D1310 | M11: gdi32's regions, paths, curves, palettes, bitmaps and fonts | active | M11 | — | — | [D1310-m11-gdi32-regions-paths-curves-palettes-bitmaps-and-fonts.md](D1310-m11-gdi32-regions-paths-curves-palettes-bitmaps-and-fonts.md) |
 | D1318 | ole32's structured storage and property sets | active | M11 | D1333 | — | [D1318-ole32-structured-storage-and-property-sets.md](D1318-ole32-structured-storage-and-property-sets.md) |
 | D1319 | ole32's monikers, clipboard and embedding | active | M11 | D1333 | — | [D1319-ole32-monikers-clipboard-and-embedding.md](D1319-ole32-monikers-clipboard-and-embedding.md) |
@@ -1282,5 +1282,6 @@ is in `claude.md`, section "Decisions".
 | D1324 | shlwapi's functions for programs | active | M11 | — | — | [D1324-shlwapi-s-functions-for-programs.md](D1324-shlwapi-s-functions-for-programs.md) |
 | D1325 | Winsock's remaining functions | active | M11 | — | — | [D1325-winsocks-remaining-functions.md](D1325-winsocks-remaining-functions.md) |
 | D1333 | ole32 corrected by the native run | active | M11 | — | — | [D1333-ole32-corrected-by-the-native-run.md](D1333-ole32-corrected-by-the-native-run.md) |
+| D1335 | CryptGenKey reaches bcrypt.dll through a private handle value (amends D1309) | active | M11 | — | — | [D1335-cryptgenkey-reaches-bcrypt-through-a-private-handle-value.md](D1335-cryptgenkey-reaches-bcrypt-through-a-private-handle-value.md) |
 
 <!-- index:end -->
