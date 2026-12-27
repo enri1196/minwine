@@ -226,6 +226,22 @@ static void fls_from_callbacks(void) {
     LINE("fls.set-freed %d error=%lu", b, GetLastError());
 }
 
+/// FlsFree of an index whose callback a thread ran when another one ended it.
+static void fls_of_terminated(void) {
+    inside = event(), leave = event(), hold = TRUE, calls = 0;
+    slot = FlsAlloc(held);
+    HANDLE t = CreateThread(NULL, 0, set_and_exit, NULL, 0, NULL);
+    WaitForSingleObject(inside, 10000);
+    TerminateThread(t, 7);
+    WaitForSingleObject(t, 10000);
+    hold = FALSE;
+    HANDLE f = CreateThread(NULL, 0, free_slot, NULL, 0, NULL);
+    DWORD code = 9;
+    BOOL waits = WaitForSingleObject(f, 5000) == WAIT_TIMEOUT;
+    GetExitCodeThread(f, &code);
+    LINE("fls.free-of-terminated waits=%s result=%lu calls=%ld", waits ? "yes" : "no", waits ? 0 : code, calls);
+}
+
 static DWORD WINAPI set_value(void *unused) {
     (void)unused;
     return FlsSetValue(slot, (void *)5) ? 1 : 0;
@@ -590,6 +606,7 @@ int main(void) {
     sections_plain();
     address_waits();
     once();
+    fls_of_terminated();
     fls_from_callbacks();
     slist_stopped();
     LINE("done");
