@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1462
 - **Superseded by:** —
 
 **Decision.** vcruntime-eh, vcruntime140 and vcruntime140_1 are converted as

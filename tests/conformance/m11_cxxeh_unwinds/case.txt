@@ -1,0 +1,10 @@
+# D1462: which destructors run when a C++ or a structured exception leaves the
+# program's code, what __uncaught_exceptions and __current_exception say in them,
+# and what ends the process, over vcruntime140, ucrtbase and msvcrt. Checked by
+# the program itself against native run C4 (docs/m11-evidence/typed/C4; the first
+# ones to ask were L1, C1, C2 and C3 beside it); no goldens: it must exit 0.
+exe = m11_cxxeh_unwinds.exe
+files = m11_cxxeh_probe2.exe m11_cxxeh_probe2_async.exe m11_ucrt_eh_probe.exe m11_msvcrt_eh_probe.exe
+since = M11
+timeout-seconds = 60
+oracle = no

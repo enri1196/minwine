@@ -1,0 +1,9 @@
+# M11, D1481 (tests/guest-progs/m11_typed_object.c): the enumerators and aggregated objects of ole32 and oleaut32, by Learn's pages.
+# Self-checking: it must exit 0 (D49).
+exe = m11_typed_object.exe
+args = memory-fails
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60
+release-profiles = no-display

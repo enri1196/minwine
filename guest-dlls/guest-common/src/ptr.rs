@@ -410,7 +410,7 @@ macro_rules! pod {
     )* };
 }
 
-pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
+pod!(u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize, f32, f64);
 // The debugger's events (D1326).
 pod!(nt_types::debug::DebugEvent, nt_types::debug::Kept, nt_types::debug::WaitStateChange);
 pod!(
@@ -2132,6 +2132,8 @@ impl Arg32 for u32 {}
 #[cfg(target_arch = "x86")]
 impl Arg32 for i32 {}
 #[cfg(target_arch = "x86")]
+impl Arg32 for usize {}
+#[cfg(target_arch = "x86")]
 impl Arg32 for u16 {}
 #[cfg(target_arch = "x86")]
 impl Arg32 for i16 {}
@@ -2782,6 +2784,13 @@ _minwine_call_this32:
             let _ = (method, this, args);
             crate::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
         }
+    }
+}
+
+/// NULL.
+impl<T> Default for GuestPtr<T> {
+    fn default() -> GuestPtr<T> {
+        GuestPtr::null()
     }
 }
 

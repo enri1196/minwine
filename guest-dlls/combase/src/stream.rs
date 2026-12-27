@@ -1,433 +1,438 @@
-//! `CreateStreamOnHGlobal`'s stream (D321, run r5's stream family).
+//! `CreateStreamOnHGlobal`'s stream (D321, run r5's stream family; D1480).
+//!
+//! Several threads may use one stream, and a stream with its clones, which
+//! have the same bytes and a position each: two calls never have the same part
+//! of the stream (native run D1, 52144094260). The program's memory is read and
+//! written with no lock held: a buffer that faults, or a stream of its own,
+//! stops nobody else, and it leaves the position where it was, as on Windows.
 
-use core::mem;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::mem::MaybeUninit;
 
-use com::guid::{IID_ISEQUENTIALSTREAM, IID_ISTREAM, IID_IUNKNOWN};
 use com::hr;
-use guest_common::field;
-use nt_types::abi::{ISequentialStreamVtbl, IStreamVtbl, StatStg};
+use guest_common::com::{Com, ISequentialStream, IStream, IUnknown, stream_seek};
+use guest_common::object::{Answer, OK, Shared, check, code, create};
+use guest_common::{class, implement};
+use nt_types::abi::StatStg;
 
-use crate::base::{self, read_guid};
-use crate::f;
-use crate::imports::{self as k, GlobalBlock, HeapBlock};
-use crate::ptr::{self, Arg64, GuestFn, GuestPtr, vtbl, write_ptr, write_u32, write_u64};
-use nt_types::Ptr;
-
-nt_types::abi_struct! {
-    // Before: `store::HGLOBAL` 0, `SIZE` 8, `REFS` 16, `DELETE` 20, `BYTES` 24.
-    #[layout(size = 24, no_padding)]
-    /// The data a stream and its clones share: a zeroed 24-byte process-heap
-    /// block, freed by the last stream's `Release`. Streams on other threads
-    /// reach it, so only through `GuestPtr` projections; `refs` changes only
-    /// atomically, through its field's address.
-    #[repr(C)]
-    struct HGlobalStore {
-        hglobal: u64 = 0,
-        size: u64 = 8,
-        refs: u32 = 16,
-        /// fDeleteOnRelease: 1 when the last stream frees the HGLOBAL.
-        delete: u32 = 20,
-    }
-}
-
-nt_types::abi_struct! {
-    // Before: `st::VT` 0, `REFS` 8, `STORE` 16, `POS` 24, `BYTES` 32.
-    #[layout(size = 32, no_padding)]
-    /// A stream: a zeroed 32-byte process-heap block whose address the
-    /// program holds as its `IStream`, the vtable first. It is reached only
-    /// through `GuestPtr` projections; `refs` changes only atomically,
-    /// through its field's address.
-    #[repr(C)]
-    struct HGlobalStream {
-        vt: u64 = 0,
-        refs: u32 = 8,
-        _pad0: u32 = 12,
-        /// Its [`HGlobalStore`].
-        store: u64 = 16,
-        pos: u64 = 24,
-    }
-}
-
-fn stream(s: u64) -> GuestPtr<HGlobalStream> {
-    GuestPtr::new(s)
-}
-
-fn store(sto: u64) -> GuestPtr<HGlobalStore> {
-    GuestPtr::new(sto)
-}
-
-fn pos(s: u64) -> u64 {
-    field!(stream(s), HGlobalStream.pos).read()
-}
-
-fn set_pos(s: u64, p: u64) {
-    field!(stream(s), HGlobalStream.pos).write(p)
-}
-
-fn hglobal(sto: u64) -> u64 {
-    field!(store(sto), HGlobalStore.hglobal).read()
-}
-
-fn set_hglobal(sto: u64, h: u64) {
-    field!(store(sto), HGlobalStore.hglobal).write(h)
-}
-
-fn store_refs(sto: u64) -> u64 {
-    field!(store(sto), HGlobalStore.refs).addr()
-}
+use crate::handle::HGlobal;
+use crate::imports::{self as k, GlobalBlock, HeapBlock, ProcessHeap, RwLock};
+use crate::ptr::{self, GuestPtr, GuestSlice};
 
 const GMEM_MOVEABLE: u32 = 2;
+const PAGE: usize = 4096;
 const STGTY_STREAM: u32 = 2;
 
-static VT: AtomicU64 = AtomicU64::new(0);
+// ------------------------------------------------------------ the bytes
 
-/// A new stream over `store`, the caller's until its last `Release`; 0
-/// without memory.
-fn new_stream(store: u64, pos: u64) -> u64 {
-    HeapBlock::new_zeroed(mem::size_of::<HGlobalStream>() as u64).map_or(0, |b| {
-        let s = stream(b.addr());
-        field!(s, HGlobalStream.vt).write(VT.load(Ordering::Acquire));
-        field!(s, HGlobalStream.refs).write(1);
-        field!(s, HGlobalStream.store).write(store);
-        field!(s, HGlobalStream.pos).write(pos);
-        b.into_raw()
-    })
+/// The bytes a stream and its clones share. Its lock is taken after a
+/// stream's position, never before.
+struct Contents {
+    memory: RwLock<Memory>,
 }
 
-fn store_of(s: u64) -> u64 {
-    field!(stream(s), HGlobalStream.store).read()
-}
+class! { Contents in ProcessHeap { IUnknown } }
 
-fn size_of(s: u64) -> u64 {
-    field!(store(store_of(s)), HGlobalStore.size).read()
-}
-
-/// Make the HGLOBAL hold at least `n` bytes.
-fn reserve(s: u64, n: u64) -> Result<(), u32> {
-    let sto = store_of(s);
-    let h = hglobal(sto);
-    if k::GlobalSize(h) >= n {
-        return Ok(());
+impl Contents {
+    fn size(&self) -> u64 {
+        let memory = self.memory.read();
+        memory.size
     }
-    let old = k::GlobalSize(h);
-    // The HGLOBAL is the program's unless the stream deletes it; either
-    // way the stream resizes it.
-    let Some((h2, true)) = GlobalBlock::borrowed(h, |b| b.reallocate(GMEM_MOVEABLE, n)) else {
-        return Err(hr::E_OUTOFMEMORY);
-    };
-    // New bytes read as zeros (run r5's garbage case: nothing old comes back).
-    let p = k::GlobalLock(h2);
-    ptr::fill(p + old, n - old, 0);
-    k::GlobalUnlock(h2);
-    set_hglobal(sto, h2);
-    Ok(())
-}
 
-extern "system" fn qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let iid = nt_types::wide(iid);
-    let out = nt_types::wide(out);
-    if out == 0 {
-        return hr::E_POINTER;
+    fn handle(&self) -> HGlobal {
+        let memory = self.memory.read();
+        memory.handle()
     }
-    let g = read_guid(iid);
-    if g == IID_IUNKNOWN || g == IID_ISEQUENTIALSTREAM || g == IID_ISTREAM {
-        addref(nt_types::narrow(this));
-        write_ptr(out, this);
-        return hr::S_OK;
+
+    fn set_size(&self, size: u64) -> Result<(), u32> {
+        let mut memory = self.memory.write();
+        memory.set_size(size)
     }
-    write_ptr(out, 0);
-    hr::E_NOINTERFACE
+
+    /// The bytes from `at` on into `to`, memory of combase's; how many there
+    /// were.
+    fn copy_out(&self, at: u64, to: GuestSlice<u8>) -> usize {
+        let memory = self.memory.read();
+        memory.copy_out(at, to)
+    }
+
+    /// `from`, memory of combase's, over the bytes from `at` on; what is past
+    /// the end, because another thread made the stream shorter, is dropped.
+    fn copy_in(&self, at: u64, from: GuestSlice<u8>) {
+        let memory = self.memory.write();
+        memory.copy_in(at, from);
+    }
 }
 
-fn refs(s: u64) -> u64 {
-    field!(stream(s), HGlobalStream.refs).addr()
+/// An HGLOBAL and how much of it is the stream's.
+struct Memory {
+    /// `None` only while it drops.
+    block: Option<GlobalBlock>,
+    size: u64,
+    /// Is the HGLOBAL freed with the last stream? If not it is the program's.
+    delete: bool,
 }
 
-extern "system" fn addref(this: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    ptr::fetch_add_u32(refs(this), 1) + 1
+impl Memory {
+    fn handle(&self) -> HGlobal {
+        HGlobal::from_wide(self.block.as_ref().map_or(0, GlobalBlock::addr))
+    }
+
+    fn lock(&self) -> Bytes {
+        let hglobal = self.handle();
+        Bytes { hglobal, start: GuestPtr::new(k::GlobalLock(hglobal)) }
+    }
+
+    /// How many of the `len` bytes from `at` on there are. The program can
+    /// have resized or freed the HGLOBAL itself.
+    fn span(&self, at: u64, len: usize) -> usize {
+        let end = self.size.min(k::GlobalSize(self.handle()));
+        end.saturating_sub(at).min(len as u64) as usize
+    }
+
+    fn copy_out(&self, at: u64, to: GuestSlice<u8>) -> usize {
+        let n = self.span(at, to.len());
+        if n != 0 {
+            let bytes = self.lock();
+            ptr::copy(to.ptr().addr(), bytes.start.add(at as usize).addr(), n as u64);
+        }
+        n
+    }
+
+    fn copy_in(&self, at: u64, from: GuestSlice<u8>) {
+        self.put(at, GuestSlice::new(from.ptr(), self.span(at, from.len())));
+    }
+
+    /// `from` over the bytes from `at` on, which are there.
+    fn put(&self, at: u64, from: GuestSlice<u8>) {
+        if !from.is_empty() {
+            let bytes = self.lock();
+            ptr::copy(bytes.start.add(at as usize).addr(), from.ptr().addr(), from.len() as u64);
+        }
+    }
+
+    fn resize(&mut self, size: u64) -> Result<(), u32> {
+        let done = self.block.as_mut().is_some_and(|b| b.reallocate(GMEM_MOVEABLE, size));
+        if done { Ok(()) } else { Err(hr::E_OUTOFMEMORY) }
+    }
+
+    /// Make the HGLOBAL hold at least `size` bytes. The new ones read as zeros
+    /// (run r5's garbage case: nothing old comes back).
+    fn reserve(&mut self, size: u64) -> Result<(), u32> {
+        let old = k::GlobalSize(self.handle());
+        if size > old {
+            self.resize(size)?;
+            let bytes = self.lock();
+            ptr::fill(bytes.start.addr() + old, size - old, 0);
+        }
+        Ok(())
+    }
+
+    /// The HGLOBAL follows the size (run r5: GlobalSize 4 after SetSize(4)).
+    fn set_size(&mut self, size: u64) -> Result<(), u32> {
+        if size < k::GlobalSize(self.handle()) {
+            // One that cannot shrink stays as it is.
+            let _ = self.resize(size);
+        } else {
+            self.reserve(size)?;
+        }
+        self.size = size;
+        Ok(())
+    }
 }
 
-extern "system" fn release(this: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let n = ptr::fetch_add_u32(refs(this), u32::MAX).wrapping_sub(1);
-    if n == 0 {
-        let sto = store_of(this);
-        drop(HeapBlock::from_raw(this));
-        if ptr::fetch_add_u32(store_refs(sto), u32::MAX) == 1 {
-            if field!(store(sto), HGlobalStore.delete).read() != 0 {
-                drop(GlobalBlock::from_raw(hglobal(sto)));
+impl Drop for Memory {
+    fn drop(&mut self) {
+        if !self.delete {
+            core::mem::forget(self.block.take());
+        }
+    }
+}
+
+/// The memory of an HGLOBAL, locked until this drops.
+struct Bytes {
+    hglobal: HGlobal,
+    start: GuestPtr<u8>,
+}
+
+impl Drop for Bytes {
+    fn drop(&mut self) {
+        k::GlobalUnlock(self.hglobal);
+    }
+}
+
+// ------------------------------------------------------------ between the program and the bytes
+
+/// Memory of combase's that a read or a write goes through, a piece at a time.
+struct Bounce {
+    small: MaybeUninit<[u8; Self::SMALL]>,
+    large: Option<HeapBlock>,
+}
+
+impl Bounce {
+    const SMALL: usize = 4096;
+    const LARGE: usize = 0x1_0000;
+
+    /// For `len` bytes in all. Without memory the pieces are small ones.
+    fn new(len: usize) -> Bounce {
+        let large = if len > Self::SMALL { HeapBlock::new(len.min(Self::LARGE) as u64) } else { None };
+        Bounce { small: MaybeUninit::uninit(), large }
+    }
+
+    /// Room for the next piece when `left` bytes are left.
+    fn piece(&mut self, left: usize) -> GuestSlice<u8> {
+        match &self.large {
+            Some(b) => GuestSlice::new(GuestPtr::new(b.addr()), left.min(Self::LARGE)),
+            None => GuestSlice::new(GuestPtr::of(&mut self.small).cast(), left.min(Self::SMALL)),
+        }
+    }
+}
+
+// ------------------------------------------------------------ the stream
+
+/// One stream: a position in the bytes.
+struct Stream {
+    contents: Shared<Contents>,
+    position: RwLock<u64>,
+}
+
+class! { Stream in ProcessHeap { IStream } }
+
+impl Stream {
+    fn position(&self) -> u64 {
+        let position = self.position.read();
+        *position
+    }
+
+    /// The next `len` bytes, or those that are left: where they are, how many,
+    /// and how many of them `first`, memory of combase's, now has. The position
+    /// stays where it is until [`pass`](Self::pass).
+    fn next(&self, len: u64, first: GuestSlice<u8>) -> (u64, u64, usize) {
+        let position = self.position.read();
+        let at = *position;
+        let memory = self.contents.memory.read();
+        let n = memory.size.saturating_sub(at).min(len);
+        (at, n, memory.copy_out(at, first))
+    }
+
+    /// Go over the `n` bytes from `at` on; false when another call has moved
+    /// the position since.
+    fn pass(&self, at: u64, n: u64) -> bool {
+        let mut position = self.position.write();
+        let there = *position == at;
+        if there {
+            *position += n;
+        }
+        there
+    }
+
+    /// Make room for `len` bytes, go over them, and copy `first`, memory of
+    /// combase's, over the first ones: where they are.
+    fn make(&self, len: u64, first: GuestSlice<u8>) -> Result<u64, u32> {
+        let mut position = self.position.write();
+        let at = *position;
+        let mut memory = self.contents.memory.write();
+        memory.reserve(at + len)?;
+        memory.size = memory.size.max(at + len);
+        *position += len;
+        memory.put(at, first);
+        Ok(at)
+    }
+}
+
+implement! {
+    IStream for Stream {
+        ISequentialStream {
+            fn read_bytes(s: Uncounted, data: GuestPtr<u8>, len: u32, read: GuestPtr<u32>) {
+                let mut bounce = Bounce::new(len as usize);
+                let mut done;
+                loop {
+                    let mut piece = bounce.piece(len as usize);
+                    let (at, there, mut n) = s.next(len.into(), piece);
+                    done = 0;
+                    // No bytes: all are read, or another thread made the stream
+                    // shorter.
+                    while n != 0 {
+                        ptr::copy(data.add(done).addr(), piece.ptr().addr(), n as u64);
+                        done += n;
+                        piece = bounce.piece(there as usize - done);
+                        n = if piece.is_empty() { 0 } else { s.contents.copy_out(at + done as u64, piece) };
+                    }
+                    // Another call can have read or written these meanwhile: then
+                    // this one's are the next ones.
+                    if s.pass(at, there) {
+                        break;
+                    }
+                }
+                if !read.is_null() {
+                    read.write(done as u32);
+                }
+                OK
             }
-            drop(HeapBlock::from_raw(sto));
-        }
-    }
-    n
-}
-
-extern "system" fn read(this: Ptr, pv: Ptr, cb: u32, got: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let pv = nt_types::wide(pv);
-    let got = nt_types::wide(got);
-    let pos = pos(this);
-    let size = size_of(this);
-    let n = if pos >= size { 0 } else { (size - pos).min(u64::from(cb)) };
-    if n > 0 {
-        let h = hglobal(store_of(this));
-        let p = k::GlobalLock(h);
-        ptr::copy(pv, p + pos, n);
-        k::GlobalUnlock(h);
-    }
-    set_pos(this, pos + n);
-    if got != 0 {
-        write_u32(got, n as u32);
-    }
-    hr::S_OK
-}
-
-extern "system" fn write(this: Ptr, pv: Ptr, cb: u32, done: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let pv = nt_types::wide(pv);
-    let done = nt_types::wide(done);
-    let pos = pos(this);
-    let end = pos + u64::from(cb);
-    if let Err(e) = reserve(this, end) {
-        return e;
-    }
-    let sto = store_of(this);
-    let size = field!(store(sto), HGlobalStore.size);
-    if end > size.read() {
-        size.write(end);
-    }
-    if cb > 0 {
-        let h = hglobal(sto);
-        let p = k::GlobalLock(h);
-        ptr::copy(p + pos, pv, u64::from(cb));
-        k::GlobalUnlock(h);
-    }
-    set_pos(this, end);
-    if done != 0 {
-        write_u32(done, cb);
-    }
-    hr::S_OK
-}
-
-extern "system" fn seek(this: Ptr, mv: u64, origin: u32, newpos: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let newpos = nt_types::wide(newpos);
-    let pos = pos(this);
-    let from = match origin {
-        0 => 0,
-        1 => pos,
-        2 => size_of(this),
-        _ => {
-            if newpos != 0 {
-                write_u64(newpos, pos);
+            fn write_bytes(s: Uncounted, data: GuestPtr<u8>, len: u32, written: GuestPtr<u32>) {
+                let all = len as usize;
+                let mut bounce = Bounce::new(all);
+                let mut piece = bounce.piece(all);
+                // A fault past the first piece comes here too, before anything
+                // has changed.
+                for rest in GuestSlice::new(data, all).chunks(PAGE).skip(1) {
+                    let _ = core::hint::black_box((rest.ptr().read(), rest.ptr().add(rest.len() - 1).read()));
+                }
+                ptr::copy(piece.ptr().addr(), data.addr(), piece.len() as u64);
+                let at = s.make(len.into(), piece)?;
+                let mut done = piece.len();
+                while done < all {
+                    piece = bounce.piece(all - done);
+                    ptr::copy(piece.ptr().addr(), data.add(done).addr(), piece.len() as u64);
+                    s.contents.copy_in(at + done as u64, piece);
+                    done += piece.len();
+                }
+                if !written.is_null() {
+                    written.write(len);
+                }
+                OK
             }
-            return hr::STG_E_SEEKERROR;
         }
-    };
-    let to = from as i64 + mv as i64;
-    if to < 0 {
-        // Run r5: the position stays and is reported.
-        if newpos != 0 {
-            write_u64(newpos, pos);
+        IStream {
+            /// A bad origin or a position before the start leaves the position
+            /// and reports it (run r5).
+            fn seek(s: Uncounted, distance: i64, origin: u32, to: GuestPtr<u64>) {
+                let (position, answer) = {
+                    let mut position = s.position.write();
+                    let from = match origin {
+                        stream_seek::SET => Some(0),
+                        stream_seek::CUR => Some(*position),
+                        stream_seek::END => Some(s.contents.size()),
+                        _ => None,
+                    };
+                    let new = from.and_then(|p| (p as i64).checked_add(distance)).filter(|p| *p >= 0);
+                    match new {
+                        Some(p) => {
+                            *position = p as u64;
+                            (*position, OK)
+                        }
+                        None => (*position, Err(hr::STG_E_SEEKERROR)),
+                    }
+                };
+                if !to.is_null() {
+                    to.write(position);
+                }
+                answer
+            }
+            fn set_size(s: Uncounted, size: u64) {
+                s.contents.set_size(size)?;
+                OK
+            }
+            /// As if the bytes were read into memory and then written (Learn),
+            /// so `to` can be a clone of this stream. The position moves after
+            /// the write: a stream copied onto itself has each byte written
+            /// where it came from, and goes over them twice (native run D1).
+            fn copy_to(s, to: GuestPtr<IStream>, len: u64, read: GuestPtr<u64>, written: GuestPtr<u64>) {
+                if to.is_null() {
+                    return Err(hr::STG_E_INVALIDPOINTER);
+                }
+                let room = s.contents.size().saturating_sub(s.position()).min(len);
+                let block = HeapBlock::new(room).ok_or(hr::E_OUTOFMEMORY)?;
+                let copy = GuestPtr::<u8>::new(block.addr());
+                let (_, _, n) = s.next(room, GuestSlice::new(copy, room as usize));
+                let (mut put, mut answer) = (0u64, OK);
+                // One call, but for more than a call can write.
+                for part in GuestSlice::new(copy, n).chunks(PART) {
+                    let mut wrote = 0u32;
+                    answer = check(to.base().write_bytes(part.ptr(), part.len() as u32, GuestPtr::of(&mut wrote)));
+                    put += u64::from(wrote);
+                    if answer.is_err() || (wrote as usize) < part.len() {
+                        break;
+                    }
+                }
+                {
+                    let mut position = s.position.write();
+                    *position += n as u64;
+                }
+                if !read.is_null() {
+                    read.write(n as u64);
+                }
+                if !written.is_null() {
+                    written.write(put);
+                }
+                answer
+            }
+            fn commit(s: Uncounted, _flags: u32) {
+                OK
+            }
+            fn revert(s: Uncounted) {
+                OK
+            }
+            fn lock_region(s: Uncounted, _at: u64, _len: u64, _kind: u32) {
+                Err(hr::STG_E_INVALIDFUNCTION)
+            }
+            fn unlock_region(s: Uncounted, _at: u64, _len: u64, _kind: u32) {
+                Err(hr::STG_E_INVALIDFUNCTION)
+            }
+            /// No name, type `STGTY_STREAM`, the size; whatever the flag.
+            fn stat(s: Uncounted, out: GuestPtr<StatStg>, _flag: u32) {
+                if out.is_null() {
+                    return Err(hr::E_INVALIDARG);
+                }
+                out.write(StatStg { kind: STGTY_STREAM, size: s.contents.size(), ..Default::default() });
+                OK
+            }
+            fn clone(s: Uncounted, out: GuestPtr<GuestPtr<IStream>>) {
+                if out.is_null() {
+                    return Err(hr::E_INVALIDARG);
+                }
+                out.write(GuestPtr::null());
+                let clone = Stream { contents: s.contents.clone(), position: RwLock::new(s.position()) };
+                create(clone)?.into_com::<IStream>().give(out);
+                OK
+            }
         }
-        return hr::STG_E_SEEKERROR;
     }
-    set_pos(this, to as u64);
-    if newpos != 0 {
-        write_u64(newpos, to as u64);
-    }
-    hr::S_OK
 }
 
-extern "system" fn set_size(this: Ptr, size: u64) -> u32 {
-    let this = nt_types::wide(this);
-    let sto = store_of(this);
-    let h = hglobal(sto);
-    // The HGLOBAL follows the size (run r5: GlobalSize 4 after SetSize(4)).
-    if size > k::GlobalSize(h) {
-        if let Err(e) = reserve(this, size) {
-            return e;
-        }
-    } else if size < k::GlobalSize(h)
-        && let Some((h2, true)) = GlobalBlock::borrowed(h, |b| b.reallocate(GMEM_MOVEABLE, size))
-    {
-        set_hglobal(sto, h2);
-    }
-    field!(store(sto), HGlobalStore.size).write(size);
-    hr::S_OK
+/// The most that [`IStream::copy_to`] writes with one call.
+const PART: usize = 0x4000_0000;
+
+/// A stream over `hglobal`, or over an HGLOBAL made here for NULL, which a
+/// failure frees again. One of the program's it leaves alone then.
+fn on_hglobal(hglobal: HGlobal, delete: bool) -> Result<Com<IStream>, u32> {
+    let made = hglobal.is_null();
+    let block = if made { GlobalBlock::with_flags(GMEM_MOVEABLE, 0) } else { GlobalBlock::from_raw(hglobal.wide()) };
+    let size = if made { 0 } else { k::GlobalSize(hglobal) };
+    let memory = Memory { block: Some(block.ok_or(hr::E_OUTOFMEMORY)?), size, delete: made };
+    let contents = create(Contents { memory: RwLock::new(memory) })?;
+    let stream = create(Stream { contents: contents.clone(), position: RwLock::new(0) })?;
+    // The program has both now, and says who frees the HGLOBAL.
+    let mut memory = contents.memory.write();
+    memory.delete = delete;
+    Ok(stream.into_com())
 }
 
-extern "system" fn copy_to(this: Ptr, dst: Ptr, cb: u64, read_out: Ptr, written_out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let dst = nt_types::wide(dst);
-    let read_out = nt_types::wide(read_out);
-    let written_out = nt_types::wide(written_out);
-    let pos = pos(this);
-    let size = size_of(this);
-    let n = if pos >= size { 0 } else { (size - pos).min(cb) };
-    let mut put = 0u32;
-    let mut r = hr::S_OK;
-    if n > 0 {
-        let h = hglobal(store_of(this));
-        let p = k::GlobalLock(h);
-        let write = field!(vtbl::<ISequentialStreamVtbl>(dst), ISequentialStreamVtbl.write).read();
-        r = ptr::call4(nt_types::wide(write), dst, p + pos, n, ptr::addr_of(&mut put)) as u32;
-        k::GlobalUnlock(h);
-    }
-    set_pos(this, pos + n);
-    if read_out != 0 {
-        write_u64(read_out, n);
-    }
-    if written_out != 0 {
-        write_u64(written_out, u64::from(put));
-    }
-    r
-}
-
-extern "system" fn commit(_this: Ptr, _flags: u32) -> u32 {
-    let _this = nt_types::wide(_this);
-    hr::S_OK
-}
-
-extern "system" fn revert(_this: Ptr) -> u32 {
-    let _this = nt_types::wide(_this);
-    hr::S_OK
-}
-
-extern "system" fn lock_region(_this: Ptr, _off: u64, _cb: u64, _ty: u32) -> u32 {
-    let _this = nt_types::wide(_this);
-    hr::STG_E_INVALIDFUNCTION
-}
-
-/// `STATSTG`: no name, type `STGTY_STREAM`, the size; whatever the flag.
-extern "system" fn stat(this: Ptr, out: Ptr, _flag: u32) -> u32 {
-    let this = nt_types::wide(this);
-    let out = nt_types::wide(out);
-    if out == 0 {
-        return hr::E_INVALIDARG;
-    }
-    // All 80 bytes, the hole at 12 zero, as before.
-    let stat = StatStg { kind: STGTY_STREAM, size: size_of(this), ..Default::default() };
-    ptr::GuestPtr::<StatStg>::new(out).write(stat);
-    hr::S_OK
-}
-
-extern "system" fn clone(this: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let out = nt_types::wide(out);
-    if out == 0 {
-        return hr::E_INVALIDARG;
-    }
-    let sto = store_of(this);
-    ptr::fetch_add_u32(store_refs(sto), 1);
-    let c = new_stream(sto, pos(this));
-    if c == 0 {
-        ptr::fetch_add_u32(store_refs(sto), u32::MAX);
-        write_ptr(out, 0);
-        return hr::E_OUTOFMEMORY;
-    }
-    write_ptr(out, c);
-    hr::S_OK
-}
-
-pub fn init() -> bool {
-    let vt = base::vtable(&[
-        f!(qi),
-        f!(addref),
-        f!(release),
-        f!(read),
-        f!(write),
-        f!(seek),
-        f!(set_size),
-        f!(copy_to),
-        f!(commit),
-        f!(revert),
-        f!(lock_region),
-        f!(lock_region),
-        f!(stat),
-        f!(clone),
-    ]);
-    VT.store(vt, Ordering::Release);
-    vt != 0
-}
-
-/// Whether the program's interface pointer `s` is one of our streams:
-/// its first qword (an abi read of any object's vtable pointer) is our
-/// vtable.
-fn ours(s: u64) -> bool {
-    vtbl::<IStreamVtbl>(s).addr() == VT.load(Ordering::Acquire)
-}
-
-/// `IStream::Seek(this, dlibMove, dwOrigin, plibNewPosition)`: the
-/// `LARGE_INTEGER` is by value, two stack slots in 32-bit code.
-type Seek = extern "system" fn(Ptr, Arg64, u32, Ptr) -> u32;
-
-/// Back to the start (`CoMarshalInterThreadInterfaceInStream`).
-pub fn rewind(s: u64) {
-    if ours(s) {
-        set_pos(s, 0);
-    } else {
-        let seek = nt_types::wide(field!(vtbl::<IStreamVtbl>(s), IStreamVtbl.seek).read());
-        GuestFn::<Seek>::new(seek).call((nt_types::narrow(s), Arg64(0), 0, 0));
-    }
+/// A stream over an HGLOBAL of its own, which goes with it.
+pub fn on_new_hglobal() -> Result<Com<IStream>, u32> {
+    on_hglobal(HGlobal::NULL, true)
 }
 
 /// `HRESULT CreateStreamOnHGlobal(HGLOBAL hGlobal, BOOL fDeleteOnRelease, LPSTREAM *ppstm)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateStreamOnHGlobal(h: Ptr, delete: u32, out: Ptr) -> u32 {
-    let h = nt_types::wide(h);
-    let out = nt_types::wide(out);
-    if out == 0 {
+pub extern "system" fn CreateStreamOnHGlobal(hglobal: HGlobal, delete: u32, out: GuestPtr<GuestPtr<IStream>>) -> u32 {
+    if out.is_null() {
         return hr::E_INVALIDARG;
     }
-    // An HGLOBAL of the stream's own when the program gives none.
-    let own = if h == 0 {
-        let Some(n) = GlobalBlock::with_flags(GMEM_MOVEABLE, 0) else {
-            write_ptr(out, 0);
-            return hr::E_OUTOFMEMORY;
-        };
-        Some(n)
-    } else {
-        None
-    };
-    let size = if h == 0 { 0 } else { k::GlobalSize(h) };
-    let Some(block) = HeapBlock::new_zeroed(mem::size_of::<HGlobalStore>() as u64) else {
-        write_ptr(out, 0);
-        return hr::E_OUTOFMEMORY;
-    };
-    let sto = block.addr();
-    let s = new_stream(sto, 0);
-    if s == 0 {
-        write_ptr(out, 0);
-        return hr::E_OUTOFMEMORY;
-    }
-    // The store is its streams' from here (the last one's `Release` frees
-    // it). An HGLOBAL made here is theirs to free only with
-    // fDeleteOnRelease; otherwise it is the program's, as on Windows.
-    let _ = block.into_raw();
-    let h = own.map_or(h, GlobalBlock::into_raw);
-    let st = store(sto);
-    field!(st, HGlobalStore.hglobal).write(h);
-    field!(st, HGlobalStore.size).write(size);
-    field!(st, HGlobalStore.refs).write(1);
-    field!(st, HGlobalStore.delete).write(u32::from(delete != 0));
-    write_ptr(out, s);
-    hr::S_OK
+    out.write(GuestPtr::null());
+    code(on_hglobal(hglobal, delete != 0).and_then(|s| {
+        s.give(out);
+        OK
+    }))
 }
 
 /// `HRESULT GetHGlobalFromStream(LPSTREAM pstm, HGLOBAL *phglobal)`: our
 /// streams only (run r5: another object is `E_INVALIDARG`).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetHGlobalFromStream(s: Ptr, out: Ptr) -> u32 {
-    let s = nt_types::wide(s);
-    let out = nt_types::wide(out);
-    if s == 0 || out == 0 || !ours(s) {
-        return hr::E_INVALIDARG;
-    }
-    write_ptr(out, hglobal(store_of(s)));
-    hr::S_OK
+pub extern "system" fn GetHGlobalFromStream(stream: GuestPtr<IStream>, out: GuestPtr<HGlobal>) -> u32 {
+    let answer = || -> Answer {
+        let stream = Shared::<Stream>::of_ptr(stream).filter(|_| !out.is_null()).ok_or(hr::E_INVALIDARG)?;
+        out.write(stream.contents.handle());
+        OK
+    };
+    code(answer())
 }

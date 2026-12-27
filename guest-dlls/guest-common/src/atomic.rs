@@ -93,7 +93,9 @@ impl<T: Word> GuestPtr<T> {
 
 /// A [`Word`] in a DLL's own `static` that several threads use at once
 /// (D1338), zero until one is stored: `static WAKE: Atomic<Handle> =
-/// Atomic::zero();`.
+/// Atomic::zero();`. It is the word and nothing else, so it can be a variable
+/// that a DLL exports (D1461).
+#[repr(transparent)]
 pub struct Atomic<T> {
     word: AtomicPointer,
     // `fn() -> T`: `Sync`, as the integer it is.
@@ -104,6 +106,11 @@ impl<T> Atomic<T> {
     /// NULL, for a pointer or a handle.
     pub const fn zero() -> Atomic<T> {
         Atomic { word: AtomicPointer::new(0), kind: PhantomData }
+    }
+
+    /// The word itself, for a program that reads and writes it (`_environ`).
+    pub fn ptr(&self) -> GuestPtr<T> {
+        GuestPtr::new(self.word.addr())
     }
 }
 
@@ -132,6 +139,11 @@ impl<T> Atomic<GuestPtr<T>> {
     pub fn compare_exchange(&self, old: GuestPtr<T>, new: GuestPtr<T>) -> Result<(), GuestPtr<T>> {
         ptr::cas_ptr_seen(self.word.addr(), old.addr(), new.addr()).map_err(GuestPtr::new)
     }
+
+    /// `new` into the word, and the pointer that was there.
+    pub fn swap(&self, new: GuestPtr<T>) -> GuestPtr<T> {
+        GuestPtr::new(ptr::swap_ptr(self.word.addr(), new.addr()))
+    }
 }
 
 impl<F> Atomic<FnPtr<F>> {
@@ -139,6 +151,12 @@ impl<F> Atomic<FnPtr<F>> {
     /// runtime's `_set_*_handler` functions do (D1460).
     pub fn swap(&self, new: FnPtr<F>) -> FnPtr<F> {
         FnPtr::new(ptr::swap_ptr(self.word.addr(), new.addr()))
+    }
+
+    /// [`compare_exchange`](Atomic::<Handle>::compare_exchange) for a function:
+    /// a signal handler that is reset before it runs (D1461).
+    pub fn compare_exchange(&self, old: FnPtr<F>, new: FnPtr<F>) -> Result<(), FnPtr<F>> {
+        ptr::cas_ptr_seen(self.word.addr(), old.addr(), new.addr()).map_err(FnPtr::new)
     }
 }
 

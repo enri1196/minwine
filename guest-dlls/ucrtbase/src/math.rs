@@ -2,6 +2,7 @@
 
 use crate::errno::{Ptd, State};
 use crt::math::{Error, Format, Function};
+use guest_common::ptr::GuestPtr;
 use guest_common::{intrinsics, ptr};
 use nt_types::Ptr;
 
@@ -251,8 +252,8 @@ pub extern "C" fn remainderf(x: f32, y: f32) -> f32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn frexp(x: f64, output: Ptr) -> f64 {
-    f64::from_bits(crt_text::math::frexp(State::App, x.to_bits(), nt_types::wide(output)))
+pub extern "C" fn frexp(x: f64, output: GuestPtr<i32>) -> f64 {
+    crt_text::math::frexp(State::App, x, output)
 }
 
 #[unsafe(no_mangle)]
@@ -261,15 +262,13 @@ pub extern "C" fn ldexp(x: f64, exponent: i32) -> f64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn modf(x: f64, output: Ptr) -> f64 {
-    f64::from_bits(crt_text::math::modf(State::App, Format::Binary64, x.to_bits(), nt_types::wide(output)))
+pub extern "C" fn modf(x: f64, output: GuestPtr<f64>) -> f64 {
+    crt_text::math::modf(State::App, x, output)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn modff(x: f32, output: Ptr) -> f32 {
-    f32::from_bits(
-        crt_text::math::modf(State::App, Format::Binary32, u64::from(x.to_bits()), nt_types::wide(output)) as u32
-    )
+pub extern "C" fn modff(x: f32, output: GuestPtr<f32>) -> f32 {
+    crt_text::math::modf(State::App, x, output)
 }
 
 #[unsafe(no_mangle)]

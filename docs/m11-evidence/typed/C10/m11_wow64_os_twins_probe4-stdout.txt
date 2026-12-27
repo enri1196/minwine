@@ -1,0 +1,35 @@
+_putenv("MWOSE=twin") gives 0, app 0 77 77, os 0 77 77
+getenv_s(&n, small, 2, "MWOSE") gives 34, app 0 77 77, os 0 77 77
+_putenv("MWOSE=") gives 0, app 0 77 77, os 0 77 77
+_putenv("MWOSX") gives -1, app 0 22 77, os 0 77 77
+_putenv("=x") gives -1, app 0 22 77, os 0 77 77
+_putenv(NULL) gives -1, app 1 22 77, os 0 77 77
+_putenv_s("", "x") gives 22, app 0 22 77, os 0 77 77
+_putenv_s("A=B", "x") gives 0, app 0 77 77, os 0 77 77
+_wputenv(L"MWOSX") gives -1, app 0 22 77, os 0 77 77
+_wputenv(L"=x") gives -1, app 0 22 77, os 0 77 77
+_wputenv(NULL) gives -1, app 1 22 77, os 0 77 77
+_wputenv_s(L"", L"x") gives 22, app 0 22 77, os 0 77 77
+_findclose(0) gives -1, app 0 22 77, os 0 77 77
+_findclose(-1) gives -1, app 0 22 77, os 0 77 77
+wctomb_s(&r, NULL, 4, 'a') gives 0, app 0 77 77, os 0 77 77
+wctomb_s(&r, small, 0, 'a') gives 34, app 1 34 77, os 0 77 77
+_wctomb_s_l(&r, NULL, 4, 'a', locale) gives 0, app 0 77 77, os 0 77 77
+_o__putenv("MWOSE=twin") gives 0, app 0 77 77, os 0 77 77
+_o_getenv_s(&n, small, 2, "MWOSE") gives 34, app 0 77 77, os 0 77 77
+_o__putenv("MWOSE=") gives 0, app 0 77 77, os 0 77 77
+_o__putenv("MWOSX") gives -1, app 0 77 77, os 0 22 77
+_o__putenv("=x") gives -1, app 0 77 77, os 0 22 77
+_o__putenv(NULL) gives -1, app 0 77 77, os 1 22 77
+_o__putenv_s("", "x") gives 22, app 0 77 77, os 0 22 77
+_o__putenv_s("A=B", "x") gives 0, app 0 77 77, os 0 77 77
+_o__wputenv(L"MWOSX") gives -1, app 0 77 77, os 0 22 77
+_o__wputenv(L"=x") gives -1, app 0 77 77, os 0 22 77
+_o__wputenv(NULL) gives -1, app 0 77 77, os 1 22 77
+_o__wputenv_s(L"", L"x") gives 22, app 0 77 77, os 0 22 77
+_o__findclose(0) gives -1, app 0 77 77, os 0 22 77
+_o__findclose(-1) gives -1, app 0 77 77, os 0 22 77
+_o_wctomb_s(&r, NULL, 4, 'a') gives 0, app 0 77 77, os 0 77 77
+_o_wctomb_s(&r, small, 0, 'a') gives 34, app 0 77 77, os 1 34 77
+_o__wctomb_s_l(&r, NULL, 4, 'a', locale) gives 0, app 0 77 77, os 0 77 77
+done

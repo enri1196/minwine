@@ -72,6 +72,12 @@ pub trait Memory {
     /// The highest address of the space: no reservation can be larger, and
     /// [`Memory::reserve`] is never asked for one that is.
     fn highest(&self) -> u64;
+    /// The `len` bytes of a small block's contents at `addr` were just freed.
+    /// ntdll's test build overwrites them (D1406); nothing else does anything.
+    fn freed(&mut self, _addr: u64, _len: u64) {}
+    /// The `len` bytes at `addr`, which [`Memory::freed`] was told about, are
+    /// about to be handed out: nobody may have written to them since.
+    fn reused(&mut self, _addr: u64, _len: u64) {}
 }
 
 pub const HEAP_NO_SERIALIZE: u32 = 0x1;
@@ -391,6 +397,19 @@ impl Heap {
         block + size_of::<BlockHeader>() as u64
     }
 
+    /// Tell the memory that the block of `class` whose header is at `block` is
+    /// free now, before its link is written (D1406).
+    pub fn freed<M: Memory>(m: &mut M, block: u64, class: usize) {
+        m.freed(block + HEADER, class_size(class) - HEADER);
+    }
+
+    /// Tell the memory that the free block of `class` whose header is at
+    /// `block` is about to be used: all of it but the link word (D1406).
+    fn reused<M: Memory>(m: &mut M, block: u64, class: usize) {
+        let link = size_of::<u64>() as u64;
+        m.reused(block + HEADER + link, class_size(class) - HEADER - link);
+    }
+
     /// Must an operation with `flags` take the heap's lock? Not if the heap
     /// or the call has `HEAP_NO_SERIALIZE`.
     pub fn serialized<M: Memory>(self, m: &M, flags: u32) -> bool {
@@ -521,6 +540,7 @@ impl Heap {
             0 => self.bump(m, csize)?,
             b => {
                 self.set(m, list, m.read_u64(Heap::link_word(b)));
+                Heap::reused(m, b, class);
                 b
             }
         };
@@ -635,6 +655,7 @@ impl Heap {
         }
         let list = free_list(class);
         m.write_u64(Heap::tag_word(block), tag(FREE, class));
+        Heap::freed(m, block, class);
         m.write_u64(Heap::link_word(block), self.get(m, list));
         self.set(m, list, block);
         true
@@ -698,7 +719,11 @@ impl Heap {
         while got < n {
             let block = match self.get(m, list) {
                 0 => match self.bump(m, class_size(class)) {
-                    Some(b) => b,
+                    Some(b) => {
+                        // It goes to a cache, whose blocks are all freed ones.
+                        Heap::freed(m, b, class);
+                        b
+                    }
                     None => break,
                 },
                 b => {
@@ -738,6 +763,7 @@ impl Heap {
     /// handed out as a busy block of `size` bytes. The user pointer.
     pub fn cached_to_busy<M: Memory>(self, m: &mut M, block: u64, flags: u32, size: u64) -> u64 {
         let class = (m.read_u64(Heap::tag_word(block)) & 0xFFFF) as usize;
+        Heap::reused(m, block, class);
         m.write_u64(Heap::size_word(block), size);
         m.write_u64(Heap::tag_word(block), tag(BUSY, class));
         if flags & HEAP_ZERO_MEMORY != 0 {
@@ -1015,7 +1041,11 @@ mod tests {
         /// A 32-bit address space: a size loses its upper half on its way to
         /// the kernel, as in x86's ntdll.
         x86: bool,
+        /// Overwrite freed blocks, as ntdll's test build does (D1406).
+        fill: bool,
     }
+
+    const FILL: u8 = 0xEE;
 
     /// The most the mock reserves at once.
     const MOCK_ROOM: u64 = 1 << 30;
@@ -1081,6 +1111,66 @@ mod tests {
         fn highest(&self) -> u64 {
             if self.x86 { u64::from(u32::MAX) } else { u64::MAX }
         }
+        fn freed(&mut self, addr: u64, len: u64) {
+            for i in (0..len).filter(|_| self.fill) {
+                let (b, o) = self.at(addr + i);
+                self.mem.get_mut(&b).unwrap().1[o] = FILL;
+            }
+        }
+        fn reused(&mut self, addr: u64, len: u64) {
+            for i in (0..len).filter(|_| self.fill) {
+                let (b, o) = self.at(addr + i);
+                assert_eq!(self.mem[&b].1[o], FILL, "{:#x} was written to after its free", addr + i);
+            }
+        }
+    }
+
+    /// D1406: every byte of a freed block but its link is overwritten, whether
+    /// it goes to the heap or to a thread's cache, a block that is handed out
+    /// again was not written to in between, and the block beside it is intact.
+    #[test]
+    fn a_test_build_overwrites_freed_blocks_and_checks_them_at_reuse() {
+        for size in [1, 16, 17, 24, 1000, 1008, 1009, 5000, LARGE - HEADER] {
+            let mut m = Mock { fill: true, ..Mock::default() };
+            let h = create(&mut m, HEAP_GROWABLE, 0).unwrap();
+            let (p, beside) = (h.alloc(&mut m, 0, size).unwrap(), h.alloc(&mut m, 0, size).unwrap());
+            let word = u64::from_le_bytes([FILL; 8]);
+            m.write_u64(beside, 7);
+            assert!(h.free(&mut m, p));
+            let room = class_of((size + HEADER).next_multiple_of(HEADER)).1 - HEADER;
+            assert_eq!(m.read_u64(p), 0, "the link: the only free block");
+            for at in (p + 8..p + room).step_by(8) {
+                assert_eq!(m.read_u64(at), word, "{size}: byte {}", at - p);
+            }
+            assert_eq!(m.read_u64(beside), 7);
+            assert_eq!(h.size(&m, beside), Some(size));
+            // Through a cache and out again, the freed one and carved ones.
+            if let Some(class) = Heap::cache_class(size) {
+                let (mut head, n) = h.cache_take(&mut m, class, 3);
+                assert_eq!(n, 3);
+                while head != 0 {
+                    let next = m.read_u64(Heap::link_word(head));
+                    let q = h.cached_to_busy(&mut m, head, 0, size);
+                    assert_eq!(h.size(&m, q), Some(size));
+                    head = next;
+                }
+            } else {
+                assert_eq!(h.alloc(&mut m, 0, size), Some(p));
+            }
+            assert_eq!(h.realloc(&mut m, 0, beside, size * 3).map(|q| m.read_u64(q)), Some(7));
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "was written to after its free")]
+    fn a_write_after_the_free_is_found_when_the_block_is_reused() {
+        let mut m = Mock { fill: true, ..Mock::default() };
+        let h = create(&mut m, HEAP_GROWABLE, 0).unwrap();
+        let p = h.alloc(&mut m, 0, 40).unwrap();
+        assert!(h.free(&mut m, p));
+        let third_word = p + 16;
+        m.write_u64(third_word, 1);
+        h.alloc(&mut m, 0, 40);
     }
 
     /// Sizes around every bound a request meets: the thread caches' largest,

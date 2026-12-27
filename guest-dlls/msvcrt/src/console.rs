@@ -5,7 +5,7 @@
 
 use crt::conio::WEOF;
 use crt_text::conio::*;
-use nt_types::{Ptr, wide};
+use guest_common::ptr::GuestPtr;
 
 use crate::imports::Sleep;
 use crate::text::Vc;
@@ -67,27 +67,27 @@ pub extern "C" fn _putwch(c: u16) -> u16 {
 
 /// `int _cputs(const char *str)`: 0, or -1.
 #[unsafe(no_mangle)]
-pub extern "C" fn _cputs(str: Ptr) -> i32 {
-    cputs_in(Vc, Vc, wide(str))
+pub extern "C" fn _cputs(str: GuestPtr<u8>) -> i32 {
+    cputs_in(Vc, Vc, str)
 }
 
 /// `int _cputws(const wchar_t *str)`: 0, or -1.
 #[unsafe(no_mangle)]
-pub extern "C" fn _cputws(str: Ptr) -> i32 {
-    cputws_in(Vc, wide(str))
+pub extern "C" fn _cputws(str: GuestPtr<u16>) -> i32 {
+    cputws_in(Vc, str)
 }
 
 /// `char *_cgets(char *buffer)`: element 0 is the size, element 1 gets the
 /// count, the line starts at element 2.
 #[unsafe(no_mangle)]
-pub extern "C" fn _cgets(buffer: Ptr) -> u64 {
-    cgets_legacy(Vc, wide(buffer), false)
+pub extern "C" fn _cgets(buffer: GuestPtr<u8>) -> GuestPtr<u8> {
+    cgets_legacy(Vc, buffer)
 }
 
 /// `wchar_t *_cgetws(wchar_t *buffer)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _cgetws(buffer: Ptr) -> u64 {
-    cgets_legacy(Vc, wide(buffer), true)
+pub extern "C" fn _cgetws(buffer: GuestPtr<u16>) -> GuestPtr<u16> {
+    cgets_legacy(Vc, buffer)
 }
 
 /// `void _beep(unsigned frequency, unsigned duration)`: waits `duration`

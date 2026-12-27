@@ -30,6 +30,7 @@ mod oracle;
 mod package;
 mod physical;
 mod privatesink;
+mod rawaddr;
 mod serialport;
 mod steamcheck;
 mod steamgen;
@@ -92,9 +93,11 @@ API coverage
                                               --only makes only the calls named (`inventory.*`, D1050)
 
 Builds
-  guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/, marked as a debug or
+  guest-dlls [--release] [--fill-freed]       build guest-dlls/ into target/guest/system32/, marked as a debug or
                                               release set in target/guest/system32.profile (D821); two cargo
-                                              builds, the DLLs that reach cng, then the rest (D976)
+                                              builds, the DLLs that reach cng, then the rest (D976);
+                                              --fill-freed: a test set, unmarked, whose heap overwrites freed
+                                              memory and ends a process that writes to it (D1406)
   guest-clippy [--target TRIPLE]              clippy -D warnings over guest-dlls/ in the same two runs (D976;
                                               default target x86_64-unknown-linux-gnu)
   guest-progs [name...]                      build tests/guest-progs/*.c, *.cpp, *.def, or only the programs
@@ -118,7 +121,9 @@ Builds
 Checks
   check-lints [--list-warnings]               unsafe-code lint levels of every crate; D682's source rules (#[path], raw allocations)
                                               and D688's computed-address rule, whose warnings print as a summary
-                                              unless --list-warnings lists each
+                                              unless --list-warnings lists each; and that a DLL whose types are done
+                                              gained no raw address (D1407, xtask/raw-addresses.txt)
+  check-lints --record-raw-addresses [dll...]  lower that file's counts to today's, and add the DLLs named
   decisions [--check|--index]                 validate docs/decisions/ and regenerate its index (claude.md, Decisions)
   check-guest-unsafe                          unsafe confinement in guest DLL sources; #[global_allocator] only in bcrypt and guest-common (D623, D682)
   check-guest-binaries                        imports/exports of built guest DLLs; no `alloc` feature outside
@@ -372,7 +377,8 @@ fn main() -> ExitCode {
         },
         "guest-dlls" => {
             let release = take_flag(&mut args, "--release");
-            no_more(&args).and_then(|()| guest::build_dlls(&root, release))
+            let build = if take_flag(&mut args, "--fill-freed") { guest::build_filled_dlls } else { guest::build_dlls };
+            no_more(&args).and_then(|()| build(&root, release))
         }
         "guest-clippy" => {
             let target = take_value(&mut args, "--target").unwrap_or_else(|| "x86_64-unknown-linux-gnu".into());
@@ -501,6 +507,9 @@ fn main() -> ExitCode {
             no_more(&args).and_then(|()| report(checks::nt_layer_deps(&root), "check-nt-layer-deps"))
         }
         "check-lints" => {
+            if take_flag(&mut args, "--record-raw-addresses") {
+                return finish(rawaddr::record(&root, &args));
+            }
             let list = take_flag(&mut args, "--list-warnings");
             no_more(&args).and_then(|()| report(checks::lints(&root, list), "check-lints"))
         }
@@ -515,6 +524,10 @@ fn main() -> ExitCode {
         }
         other => Err(format!("unknown command {other:?}; see `cargo xtask help`")),
     };
+    finish(r)
+}
+
+fn finish(r: Result<()>) -> ExitCode {
     match r {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

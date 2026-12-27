@@ -70,6 +70,25 @@ pub enum Disposition {
 #[cfg(target_arch = "x86")]
 impl guest_common::ptr::Arg32 for Disposition {}
 
+/// Which code of the program a guarded call runs, by what an exception that
+/// leaves it does (native run C2, D1462). A structured one passes, but out of a
+/// copy constructor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+enum Guards {
+    /// An unwind action: a C++ exception terminates, a current exception by
+    /// then. After any other the thread no longer counts the frame.
+    Action = 1,
+    /// The copy constructor of a `catch (T t)`: any exception ends the process
+    /// ([`Runtime::copy_failed`]).
+    CatchObject,
+    /// The destructor of a caught exception's object: a C++ exception
+    /// terminates as out of an unwind action. On x86 it passes, and the call is
+    /// not guarded.
+    #[cfg(not(target_arch = "x86"))]
+    Exception,
+}
+
 /// `_se_translator_function` (`eh.h`).
 pub type SeTranslator = extern "C" fn(u32, GuestPtr<ExceptionPointers>);
 
@@ -80,9 +99,14 @@ pub trait Runtime: 'static {
     fn block() -> GuestPtr<ThreadExceptionBlock>;
     /// `terminate()`.
     fn terminate() -> !;
-    /// A `throw;` with nothing to throw again goes on to the next frame, unhandled in
-    /// the end, instead of to `terminate` (msvcrt; native run 52106714478, D1418).
-    const EMPTY_THROW_PASSES: bool = false;
+    /// End the process after an exception out of the copy constructor of a
+    /// `catch (T t)`: `abort()`, `terminate()` in msvcrt (native runs C2 and C3,
+    /// D1462).
+    fn copy_failed() -> !;
+    /// On x86, whether that is before the constructor's own frames end (msvcrt;
+    /// native run C4, D1462).
+    #[cfg(target_arch = "x86")]
+    const COPY_FAILS_AT_ONCE: bool = false;
     /// The calling thread's `_set_se_translator` function, NULL for none: only
     /// ucrtbase exports it (D1271).
     fn se_translator() -> FnPtr<SeTranslator> {

@@ -42,7 +42,7 @@ macro_rules! arg {
     (SPtr, $a:ident) => {
         $crate::nt_types::wide_s($a)
     };
-    ($t:tt, $a:ident) => {
+    ($t:tt $(<$g:ty>)?, $a:ident) => {
         $a
     };
 }
@@ -50,6 +50,7 @@ macro_rules! arg {
 #[doc(hidden)]
 pub use nt_types;
 
+pub mod block;
 pub mod clock;
 pub mod conio;
 pub mod convert;
@@ -57,11 +58,11 @@ pub mod cvt;
 pub mod environ;
 pub mod errno;
 pub mod findfile;
-mod heap;
 #[allow(non_snake_case)]
 mod imports;
 pub mod invalid;
 pub mod locale;
+pub mod lock;
 pub mod math;
 pub mod mbcs;
 pub mod memory;
@@ -79,6 +80,7 @@ pub mod stat;
 pub mod string;
 pub mod thread;
 pub mod time;
+pub mod unit;
 
 use core::sync::atomic::AtomicU8;
 use crt::calendar::{TimeLocale, Zone};
@@ -117,15 +119,13 @@ pub trait Crt: Copy {
     /// The runtime's slot in this crate's per-state pairs: 0 or 1.
     fn index(self) -> usize;
 
-    /// The addresses of this thread's saved `strtok`, `wcstok` and `_mbstok`
-    /// positions, each a pointer.
-    fn strtok_slot(self) -> u64;
-    fn wcstok_slot(self) -> u64;
-    fn mbstok_slot(self) -> u64;
-    /// This thread's `_strerror` text: 136 bytes.
-    fn strerror_buf(self) -> u64;
-    /// This thread's `_wcserror` text: 136 units.
-    fn wcserror_buf(self) -> u64;
+    /// This thread's saved `strtok`, `wcstok` and `_mbstok` positions.
+    fn strtok_slot(self) -> GuestPtr<GuestPtr<u8>>;
+    fn wcstok_slot(self) -> GuestPtr<GuestPtr<u16>>;
+    fn mbstok_slot(self) -> GuestPtr<GuestPtr<u8>>;
+    /// This thread's `_strerror` and `_wcserror` texts.
+    fn strerror_buf(self) -> GuestPtr<[u8; 136]>;
+    fn wcserror_buf(self) -> GuestPtr<[u16; 136]>;
 
     /// The locale on this thread.
     fn locale(self) -> crt::locale::State;
@@ -138,27 +138,26 @@ pub trait Crt: Copy {
     /// The `_mbcasemap` table.
     fn casemap(self) -> &'static [AtomicU8; 256];
 
-    /// A block of `size` bytes as `malloc` gives it, zeroed if asked, or 0
+    /// A block of `size` bytes as `malloc` gives it, zeroed if asked, or NULL
     /// with `ENOMEM`.
-    fn alloc(self, size: u64, zero: bool) -> u64;
+    fn alloc(self, size: usize, zero: bool) -> GuestPtr<u8>;
 
-    /// Give back a block of [`Crt::alloc`]; 0 is none.
-    fn free(self, block: u64);
+    /// Give back a block of [`Crt::alloc`]; NULL is none.
+    fn free(self, block: GuestPtr<u8>);
 
-    /// The time zone, after `_tzset` if nobody ran it.
-    fn zone(self) -> Zone;
-    /// The name of standard time (0) or daylight time (1), a narrow string.
-    fn zone_name(self, daylight: usize) -> u64;
+    /// The time zone and the names of standard and daylight time, after
+    /// `_tzset` if nobody ran it.
+    fn zone(self) -> (Zone, [clock::ZoneName; 2]);
     /// The operating system's local time: month (1 to 12), day, year, hour,
     /// minute, second.
     fn local_time(self) -> [u16; 6];
     /// The `n` bytes at `src` in the ANSI code page as UTF-16 at `dst`, at
     /// most `room` units: how many, or 0.
-    fn ansi_to_wide(self, src: u64, n: i32, dst: u64, room: i32) -> i32;
+    fn ansi_to_wide(self, src: GuestPtr<u8>, n: i32, dst: GuestPtr<u16>, room: i32) -> i32;
 
     /// The `LC_TIME` conventions of a `_locale_t`, or of the runtime's locale
     /// for NULL.
-    fn time_locale(self, locale: u64) -> TimeLocale {
+    fn time_locale(self, locale: locale::LocalePtr) -> TimeLocale {
         match locale::locale_of(self, locale).get(5) {
             crt::locale::Locale::C => TimeLocale::C,
             _ => TimeLocale::EnglishUs,

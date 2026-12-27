@@ -17,29 +17,35 @@ use crt::mbstring::{self as mbs, Page};
 use guest_common::ptr::{self, GuestPtr};
 
 use crate::errno::{self, EILSEQ, EINVAL};
+use crate::locale::LocalePtr;
 use crate::ptr::{cstr, strlen};
 use crate::string::{
     ALPHA, BLANK, DIGIT, LOWER, NLSCMPERROR, PUNCT, SPACE, UPPER, bounded, bounded_checks, narrow_at, tolower_at,
     toupper_at, wide_case_at,
 };
+use crate::unit::{answer, copy_units, put};
 use crate::{Crt, invalid};
 
 /// The multibyte code page a function of state `st` reads (D896): the
 /// `LC_CTYPE` code page of a passed `_locale_t` (0 in "C", 1252, 65001:
 /// none of them has lead bytes in minwine), else the state's `_setmbcp`
 /// page.
-pub fn page_of(st: impl Crt, locale: u64) -> Page {
-    if locale == 0 { Page(crate::locale::mbcp_in(st)) } else { Page(crate::locale::ctype_of(st, locale).codepage()) }
+pub fn page_of(st: impl Crt, locale: LocalePtr) -> Page {
+    if locale.is_null() {
+        Page(crate::locale::mbcp_in(st))
+    } else {
+        Page(crate::locale::ctype_of(st, locale).codepage())
+    }
 }
 
 /// The lead-byte test of [`page_of`].
-pub fn lead_of(st: impl Crt, locale: u64) -> impl Fn(u8) -> bool + Copy {
+pub fn lead_of(st: impl Crt, locale: LocalePtr) -> impl Fn(u8) -> bool + Copy {
     let page = page_of(st, locale);
     move |b| page.lead(b)
 }
 
 /// The `LC_CTYPE` locale single bytes classify and map in.
-pub fn ctype(st: impl Crt, locale: u64) -> Locale {
+pub fn ctype(st: impl Crt, locale: LocalePtr) -> Locale {
     crate::locale::ctype_of(st, locale)
 }
 
@@ -48,7 +54,7 @@ pub fn ctype(st: impl Crt, locale: u64) -> Locale {
 ///
 /// msvcrt's multibyte functions map by the page, in the "C" locale too (r1,
 /// D1402): [`page_case`].
-pub fn case_of<S: Crt>(st: S, locale: u64, b: u8, upper: bool) -> u8 {
+pub fn case_of<S: Crt>(st: S, locale: LocalePtr, b: u8, upper: bool) -> u8 {
     if S::LEGACY_TEXT {
         return match page_case(st, locale, b) {
             Some((other, from)) if from == !upper => other,
@@ -62,8 +68,8 @@ pub fn case_of<S: Crt>(st: S, locale: u64, b: u8, upper: bool) -> u8 {
 
 /// [`other_case`] as `st`'s `_mbctype` and `_mbcasemap` have it, or of a
 /// `_locale_t`'s page (inferred).
-fn page_case(st: impl Crt, locale: u64, b: u8) -> Option<(u8, bool)> {
-    if locale != 0 {
+fn page_case(st: impl Crt, locale: LocalePtr, b: u8) -> Option<(u8, bool)> {
+    if !locale.is_null() {
         return other_case(page_of(st, locale).0, b);
     }
     let bits = st.mbctype()[usize::from(b) + 1].load(Ordering::Relaxed);
@@ -128,19 +134,19 @@ pub fn refresh(st: impl Crt) {
     }
 }
 
-pub fn p_mbctype_in(st: impl Crt) -> u64 {
-    st.mbctype().as_ptr() as u64
+pub fn p_mbctype_in(st: impl Crt) -> GuestPtr<u8> {
+    GuestPtr::new(st.mbctype().as_ptr() as u64)
 }
 
-pub fn p_mbcasemap_in(st: impl Crt) -> u64 {
-    st.casemap().as_ptr() as u64
+pub fn p_mbcasemap_in(st: impl Crt) -> GuestPtr<u8> {
+    GuestPtr::new(st.casemap().as_ptr() as u64)
 }
 
 /// `_ismbb*` (Learn "_ismbb routines"): byte `c` (its low byte) has one of
 /// the `LC_CTYPE` classes `mask` or one of the page's `_mbctype` bits
 /// `kmask`; the nonzero answer is the class or the bit. `_ismbbblank` also
 /// takes a tab, as `isblank` does.
-pub fn mbb_in(st: impl Crt, c: u32, mask: u32, kmask: u8, locale: u64) -> i32 {
+pub fn mbb_in(st: impl Crt, c: u32, mask: u32, kmask: u8, locale: LocalePtr) -> i32 {
     let b = c as u8;
     let k = page_of(st, locale).bits(b) & kmask;
     if k != 0 {
@@ -158,12 +164,12 @@ pub fn mbb_in(st: impl Crt, c: u32, mask: u32, kmask: u8, locale: u64) -> i32 {
 /// for the application and not for the OS state (r1
 /// `settings-app-ismbblead-81-932 1`,
 /// `settings-os-ismbblead-81-after-app-932 0`).
-pub fn ismbblead_in(st: impl Crt, c: u32, locale: u64) -> i32 {
+pub fn ismbblead_in(st: impl Crt, c: u32, locale: LocalePtr) -> i32 {
     i32::from(crt::classification::mbb_lead(page_of(st, locale).0, c))
 }
 
 /// 1 when the double-byte `c` of the page has one of the classes `db`.
-pub fn double_byte_class(st: impl Crt, c: u32, locale: u64, db: u8) -> i32 {
+pub fn double_byte_class(st: impl Crt, c: u32, locale: LocalePtr, db: u8) -> i32 {
     let page = page_of(st, locale);
     i32::from(page.kanji() && mbs::class_932(c) & db != 0)
 }
@@ -171,7 +177,7 @@ pub fn double_byte_class(st: impl Crt, c: u32, locale: u64, db: u8) -> i32 {
 /// `_ismbcspace`'s single bytes: `_SPACE` (as `isspace`) for 0x20 and 0x09
 /// to 0x0D (Learn's "_ismbc routines" table), whatever the locale; msvcrt's
 /// is `isspace`, with 0xA0 on code page 1252 (r1, D1402).
-pub fn space_byte<S: Crt>(st: S, c: u32, locale: u64) -> i32 {
+pub fn space_byte<S: Crt>(st: S, c: u32, locale: LocalePtr) -> i32 {
     if S::LEGACY_TEXT {
         return narrow_at(st, ctype(st, locale), c as i32, SPACE);
     }
@@ -182,18 +188,18 @@ pub fn space_byte<S: Crt>(st: S, c: u32, locale: u64) -> i32 {
 /// bytes of `_ismbcdigit`, `_ismbclower` and `_ismbcupper` (Learn's 932
 /// examples: the ASCII digits and letters). msvcrt's two cases are the page's
 /// instead, in the "C" locale too (r1, D1402).
-pub fn digit_byte(st: impl Crt, c: u32, locale: u64) -> i32 {
+pub fn digit_byte(st: impl Crt, c: u32, locale: LocalePtr) -> i32 {
     narrow_at(st, ctype(st, locale), c as i32, DIGIT)
 }
 
-pub fn lower_byte<S: Crt>(st: S, c: u32, locale: u64) -> i32 {
+pub fn lower_byte<S: Crt>(st: S, c: u32, locale: LocalePtr) -> i32 {
     if S::LEGACY_TEXT {
         return i32::from(matches!(page_case(st, locale, c as u8), Some((_, false)))) * LOWER as i32;
     }
     narrow_at(st, ctype(st, locale), c as i32, LOWER)
 }
 
-pub fn upper_byte<S: Crt>(st: S, c: u32, locale: u64) -> i32 {
+pub fn upper_byte<S: Crt>(st: S, c: u32, locale: LocalePtr) -> i32 {
     if S::LEGACY_TEXT {
         return i32::from(matches!(page_case(st, locale, c as u8), Some((_, true)))) * UPPER as i32;
     }
@@ -202,7 +208,7 @@ pub fn upper_byte<S: Crt>(st: S, c: u32, locale: u64) -> i32 {
 
 /// `_ismbclegal` (Learn): `c` is a lead byte then a trail byte of the
 /// page.
-pub fn ismbclegal_in(st: impl Crt, c: u32, locale: u64) -> i32 {
+pub fn ismbclegal_in(st: impl Crt, c: u32, locale: LocalePtr) -> i32 {
     i32::from(page_of(st, locale).legal(c))
 }
 
@@ -210,7 +216,7 @@ pub fn ismbclegal_in(st: impl Crt, c: u32, locale: u64) -> i32 {
 /// "_ismbcl0, ..., _ismbcl2", "_ismbcsymbol"): `c` a legal character of
 /// page 932 in `lo..=hi`; 0 on every other page (Learn: the routines are
 /// specific to code page 932).
-pub fn kanji_range(st: impl Crt, c: u32, locale: u64, lo: u32, hi: u32) -> i32 {
+pub fn kanji_range(st: impl Crt, c: u32, locale: LocalePtr, lo: u32, hi: u32) -> i32 {
     let page = page_of(st, locale);
     i32::from(page.kanji() && page.legal(c) && (lo..=hi).contains(&c))
 }
@@ -219,28 +225,28 @@ pub fn kanji_range(st: impl Crt, c: u32, locale: u64, lo: u32, hi: u32) -> i32 {
 /// the byte at `current` a lead byte (`trail` false) or a trail byte of
 /// the page? -1 if so, else 0; a terminator before `current` is 0. NULL is
 /// the invalid parameter, 0 with `EINVAL`.
-pub fn lead_or_trail(st: impl Crt, s: u64, current: u64, trail: bool, locale: u64) -> i32 {
-    if s == 0 || current == 0 {
+pub fn lead_or_trail(st: impl Crt, s: GuestPtr<u8>, current: GuestPtr<u8>, trail: bool, locale: LocalePtr) -> i32 {
+    if s.is_null() || current.is_null() {
         return invalid::fail_in(st, 0);
     }
     let lead = lead_of(st, locale);
     let mut at = s;
-    while at < current {
-        let b = ptr::read_u8(at);
+    while at.addr() < current.addr() {
+        let b = at.read();
         if b == 0 {
             return 0;
         }
-        at += if lead(b) && GuestPtr::<u8>::new(at).add(1).read() != 0 { 2 } else { 1 };
+        at = at.add(if lead(b) && at.add(1).read() != 0 { 2 } else { 1 });
     }
-    let yes = if trail { at > current } else { at == current && lead(ptr::read_u8(current)) };
+    let yes = if trail { at != current } else { at == current && lead(current.read()) };
     if yes { -1 } else { 0 }
 }
 
-pub fn ismbslead_in(st: impl Crt, s: u64, current: u64, locale: u64) -> i32 {
+pub fn ismbslead_in(st: impl Crt, s: GuestPtr<u8>, current: GuestPtr<u8>, locale: LocalePtr) -> i32 {
     lead_or_trail(st, s, current, false, locale)
 }
 
-pub fn ismbstrail_in(st: impl Crt, s: u64, current: u64, locale: u64) -> i32 {
+pub fn ismbstrail_in(st: impl Crt, s: GuestPtr<u8>, current: GuestPtr<u8>, locale: LocalePtr) -> i32 {
     lead_or_trail(st, s, current, true, locale)
 }
 
@@ -248,7 +254,7 @@ pub fn ismbstrail_in(st: impl Crt, s: u64, current: u64, locale: u64) -> i32 {
 /// gives `_MBC_TRAIL` or `_MBC_ILLEGAL`; any other `type` `_MBC_SINGLE`
 /// for an `_ismbbprint` byte, `_MBC_LEAD` for a lead byte, else
 /// `_MBC_ILLEGAL`.
-pub fn mbbtype_in(st: impl Crt, c: u8, ty: i32, locale: u64) -> i32 {
+pub fn mbbtype_in(st: impl Crt, c: u8, ty: i32, locale: LocalePtr) -> i32 {
     let single = ismbbprint_in(st, u32::from(c), locale) != 0;
     mbs::byte_type(page_of(st, locale), c, ty, single)
 }
@@ -257,50 +263,49 @@ pub fn mbbtype_in(st: impl Crt, c: u8, ty: i32, locale: u64) -> i32 {
 /// after the one before it; a terminator at or before it is
 /// `_MBC_ILLEGAL`. NULL is the invalid parameter, `_MBC_ILLEGAL` with
 /// `EINVAL`.
-pub fn mbsbtype_in(st: impl Crt, s: u64, count: u64, locale: u64) -> i32 {
-    if s == 0 {
+pub fn mbsbtype_in(st: impl Crt, s: GuestPtr<u8>, count: usize, locale: LocalePtr) -> i32 {
+    if s.is_null() {
         return invalid::fail_in(st, mbs::MBC_ILLEGAL);
     }
     let page = page_of(st, locale);
-    let at = |i: usize| GuestPtr::<u8>::new(s).add(i).read();
-    mbs::string_byte_type(at, count as usize, page, |b| ismbbprint_in(st, u32::from(b), locale) != 0)
+    let at = |i: usize| s.add(i).read();
+    mbs::string_byte_type(at, count, page, |b| ismbbprint_in(st, u32::from(b), locale) != 0)
 }
 
 /// `_mbclen` (Learn): 2 for a lead byte of the page at `c`, else 1.
-pub fn mbclen_in(st: impl Crt, c: u64, locale: u64) -> u64 {
-    mbs::width(ptr::read_u8(c), lead_of(st, locale)) as u64
+pub fn mbclen_in(st: impl Crt, c: GuestPtr<u8>, locale: LocalePtr) -> usize {
+    mbs::width(c.read(), lead_of(st, locale))
 }
 
 /// One character from `src` to `dst` (Learn "_mbccpy, _mbccpy_s"): a lead
 /// byte and the byte after it, else one byte. A lead byte before the
 /// terminator copies a 0 and is `EILSEQ`. The bytes it copies, or `Err`.
-pub fn copy_char(st: impl Crt, dst: u64, src: u64, room: u64, locale: u64) -> Result<u64, i32> {
-    let b = ptr::read_u8(src);
+fn copy_char(st: impl Crt, dst: GuestPtr<u8>, src: GuestPtr<u8>, room: usize, locale: LocalePtr) -> Result<i32, i32> {
+    let b = src.read();
     if !page_of(st, locale).lead(b) {
         if room < 1 {
             return Err(EINVAL);
         }
-        ptr::write_u8(dst, b);
+        dst.write(b);
         return Ok(1);
     }
-    let t = GuestPtr::<u8>::new(src).add(1).read();
+    let t = src.add(1).read();
     if t == 0 {
-        ptr::write_u8(dst, 0);
+        dst.write(0);
         return Err(EILSEQ);
     }
     if room < 2 {
         return Err(EINVAL);
     }
-    ptr::write_u8(dst, b);
-    GuestPtr::<u8>::new(dst).add(1).write(t);
+    put(dst, &[b, t]);
     Ok(2)
 }
 
 /// `_mbccpy` (Learn): NULL is the invalid parameter with `EINVAL`; a lead
 /// byte before the terminator copies a 0 and sets `EILSEQ` (inferred from
 /// `_mbccpy_s`).
-pub fn mbccpy_in(st: impl Crt, dst: u64, src: u64, locale: u64) {
-    if dst == 0 || src == 0 {
+pub fn mbccpy_in(st: impl Crt, dst: GuestPtr<u8>, src: GuestPtr<u8>, locale: LocalePtr) {
+    if dst.is_null() || src.is_null() {
         return invalid::fail_in(st, ());
     }
     if let Err(e) = copy_char(st, dst, src, 2, locale) {
@@ -312,8 +317,15 @@ pub fn mbccpy_in(st: impl Crt, dst: u64, src: u64, locale: u64) {
 /// invalid parameter with `EINVAL`; a lead byte before the terminator
 /// copies a 0, stores 1 and is `EILSEQ`; else 0 and 1 or 2 bytes stored in
 /// `*copied` when it is not NULL.
-pub fn mbccpy_s_in(st: impl Crt, dst: u64, size: u64, copied: u64, src: u64, locale: u64) -> i32 {
-    if dst == 0 || src == 0 || size == 0 {
+pub fn mbccpy_s_in(
+    st: impl Crt,
+    dst: GuestPtr<u8>,
+    size: usize,
+    copied: GuestPtr<i32>,
+    src: GuestPtr<u8>,
+    locale: LocalePtr,
+) -> i32 {
+    if dst.is_null() || src.is_null() || size == 0 {
         return invalid::fail_in(st, EINVAL);
     }
     let (n, ret) = match copy_char(st, dst, src, size, locale) {
@@ -324,16 +336,14 @@ pub fn mbccpy_s_in(st: impl Crt, dst: u64, size: u64, copied: u64, src: u64, loc
         }
         Err(e) => return invalid::fail_in(st, e),
     };
-    if copied != 0 {
-        ptr::write_u32(copied, n as u32);
-    }
+    answer(copied, n);
     ret
 }
 
 /// `_mbcjistojms` (Learn): a JIS X 0208 character as Shift JIS on code
 /// page 932; outside 0x21 to 0x7E in either byte 0 with `EILSEQ`. On any
 /// other page `c` unchanged (inferred: Learn describes 932 only).
-pub fn mbcjistojms_in(st: impl Crt, c: u32, locale: u64) -> u32 {
+pub fn mbcjistojms_in(st: impl Crt, c: u32, locale: LocalePtr) -> u32 {
     if !page_of(st, locale).kanji() {
         return c;
     }
@@ -346,7 +356,7 @@ pub fn mbcjistojms_in(st: impl Crt, c: u32, locale: u64) -> u32 {
 /// `_mbcjmstojis` (Learn): a Shift JIS character as JIS X 0208 on code
 /// page 932; an invalid one 0 with `EILSEQ` (inferred, as
 /// `_mbcjistojms`). On any other page `c` unchanged.
-pub fn mbcjmstojis_in(st: impl Crt, c: u32, locale: u64) -> u32 {
+pub fn mbcjmstojis_in(st: impl Crt, c: u32, locale: LocalePtr) -> u32 {
     if !page_of(st, locale).kanji() {
         return c;
     }
@@ -358,24 +368,24 @@ pub fn mbcjmstojis_in(st: impl Crt, c: u32, locale: u64) -> u32 {
 
 /// `_mbctohira` (Learn): a code page 932 katakana as hiragana; anything
 /// else, and every character on another page, unchanged.
-pub fn mbctohira_in(st: impl Crt, c: u32, locale: u64) -> u32 {
+pub fn mbctohira_in(st: impl Crt, c: u32, locale: LocalePtr) -> u32 {
     if page_of(st, locale).kanji() { mbs::to_hiragana(c) } else { c }
 }
 
 /// `_mbctokata` (Learn): a code page 932 hiragana as katakana.
-pub fn mbctokata_in(st: impl Crt, c: u32, locale: u64) -> u32 {
+pub fn mbctokata_in(st: impl Crt, c: u32, locale: LocalePtr) -> u32 {
     if page_of(st, locale).kanji() { mbs::to_katakana(c) } else { c }
 }
 
 /// `_mbbtombc` (D897): [`mbs::bbtombc`] on the page: a passed `_locale_t`'s,
 /// else the calling state's (r3 `mbctombb-twin-app-0-os-932 932`,
 /// `mbctombb-plain-l-locale-ja-JP 932`).
-pub fn mbbtombc_in(st: impl Crt, c: u32, locale: u64) -> u32 {
+pub fn mbbtombc_in(st: impl Crt, c: u32, locale: LocalePtr) -> u32 {
     mbs::bbtombc(page_of(st, locale), c)
 }
 
 /// `_mbctombb` (D897): [`mbs::ctombb`] on the page, as [`mbbtombc_in`].
-pub fn mbctombb_in(st: impl Crt, c: u32, locale: u64) -> u32 {
+pub fn mbctombb_in(st: impl Crt, c: u32, locale: LocalePtr) -> u32 {
     mbs::ctombb(page_of(st, locale), c)
 }
 
@@ -383,36 +393,36 @@ pub fn mbctombb_in(st: impl Crt, c: u32, locale: u64) -> u32 {
 /// locale's `tolower`/`toupper`; a double-byte character unchanged
 /// (partial: Windows maps the double-byte letters of pages whose letters
 /// have case, D896).
-pub fn mbc_case(st: impl Crt, c: u32, upper: bool, locale: u64) -> u32 {
+pub fn mbc_case(st: impl Crt, c: u32, upper: bool, locale: LocalePtr) -> u32 {
     if c > 0xff {
         return c;
     }
     case_of(st, locale, c as u8, upper).into()
 }
 
-pub fn mbctolower_in(st: impl Crt, c: u32, locale: u64) -> u32 {
+pub fn mbctolower_in(st: impl Crt, c: u32, locale: LocalePtr) -> u32 {
     mbc_case(st, c, false, locale)
 }
 
-pub fn mbctoupper_in(st: impl Crt, c: u32, locale: u64) -> u32 {
+pub fn mbctoupper_in(st: impl Crt, c: u32, locale: LocalePtr) -> u32 {
     mbc_case(st, c, true, locale)
 }
 
 /// `int isleadbyte(int c)` (D896, Learn "isleadbyte, _isleadbyte_l"):
 /// `_isleadbyte_l` with NULL, the state's `LC_CTYPE` locale.
 pub fn isleadbyte_in(st: impl Crt, c: i32) -> i32 {
-    crate::string::isleadbyte_l_in(st, c, 0)
+    crate::string::isleadbyte_l_in(st, c, LocalePtr::null())
 }
 
 /// A guest string, changed in place.
-pub struct GuestBytes(u64);
+struct GuestBytes(GuestPtr<u8>);
 
 impl mbs::Bytes for GuestBytes {
     fn get(&self, i: usize) -> u8 {
-        GuestPtr::<u8>::new(self.0).add(i).read()
+        self.0.add(i).read()
     }
     fn set(&mut self, i: usize, b: u8) {
-        GuestPtr::<u8>::new(self.0).add(i).write(b)
+        self.0.add(i).write(b)
     }
 }
 
@@ -422,31 +432,31 @@ impl mbs::Bytes for GuestBytes {
 /// invalid parameter (NULL, `EINVAL`). A lead byte followed by the
 /// terminator ends the search with NULL (inferred: an incomplete character
 /// matches nothing).
-pub fn mbschr_in(st: impl Crt, s: u64, c: u32, locale: u64) -> u64 {
-    if s == 0 {
-        return invalid::fail_in(st, 0);
+pub fn mbschr_in(st: impl Crt, s: GuestPtr<u8>, c: u32, locale: LocalePtr) -> GuestPtr<u8> {
+    if s.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
     let lead = lead_of(st, locale);
-    let p = GuestPtr::<u8>::new(s);
+    let p = s;
     let mut i = 0usize;
     loop {
         let b = p.add(i).read();
         if b != 0 && lead(b) {
             let trail = p.add(i + 1).read();
             if trail == 0 {
-                return 0;
+                return GuestPtr::null();
             }
             if (u32::from(b) << 8 | u32::from(trail)) == c {
-                return s + i as u64;
+                return s.add(i);
             }
             i += 2;
             continue;
         }
         if u32::from(b) == c {
-            return s + i as u64;
+            return s.add(i);
         }
         if b == 0 {
-            return 0;
+            return GuestPtr::null();
         }
         i += 1;
     }
@@ -459,13 +469,18 @@ pub fn mbschr_in(st: impl Crt, s: u64, c: u32, locale: u64) -> u64 {
 /// byte becomes a NUL (inferred; Learn only says the function recognizes
 /// multibyte characters). A NULL pointer is an invalid parameter (NULL,
 /// `EINVAL`).
-pub fn mbsnbcpy_in(st: impl Crt, dst: u64, src: u64, count: u64, locale: u64) -> u64 {
-    if dst == 0 || src == 0 {
-        return invalid::fail_in(st, 0);
+pub fn mbsnbcpy_in(
+    st: impl Crt,
+    dst: GuestPtr<u8>,
+    src: GuestPtr<u8>,
+    count: usize,
+    locale: LocalePtr,
+) -> GuestPtr<u8> {
+    if dst.is_null() || src.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
     let lead = lead_of(st, locale);
-    let (d, s) = (GuestPtr::<u8>::new(dst), GuestPtr::<u8>::new(src));
-    let count = count as usize;
+    let (d, s) = (dst, src);
     let mut i = 0usize;
     while i < count {
         let b = s.add(i).read();
@@ -494,66 +509,66 @@ pub fn mbsnbcpy_in(st: impl Crt, dst: u64, src: u64, count: u64, locale: u64) ->
 }
 
 /// `_mbsspn`: NULL is `EINVAL` and 0 (Learn).
-pub fn mbsspn_in(st: impl Crt, s: u64, set: u64, locale: u64) -> u64 {
-    if s == 0 || set == 0 {
+pub fn mbsspn_in(st: impl Crt, s: GuestPtr<u8>, set: GuestPtr<u8>, locale: LocalePtr) -> usize {
+    if s.is_null() || set.is_null() {
         return invalid::fail_in(st, 0);
     }
-    mbs::spn(cstr(s), cstr(set), lead_of(st, locale)) as u64
+    mbs::spn(cstr(s), cstr(set), lead_of(st, locale))
 }
 
 /// `_mbsspnp` (Learn): the first character of `s` not in `set`; NULL when
 /// every character is. NULL is `EINVAL` and NULL.
-pub fn mbsspnp_in(st: impl Crt, s: u64, set: u64, locale: u64) -> u64 {
-    if s == 0 || set == 0 {
-        return invalid::fail_in(st, 0);
+pub fn mbsspnp_in(st: impl Crt, s: GuestPtr<u8>, set: GuestPtr<u8>, locale: LocalePtr) -> GuestPtr<u8> {
+    if s.is_null() || set.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
     let lead = lead_of(st, locale);
     let bytes = cstr(s);
     let at = mbs::spn(bytes, cstr(set), lead);
-    if at >= mbs::whole(bytes, lead) { 0 } else { s + at as u64 }
+    if at >= mbs::whole(bytes, lead) { GuestPtr::null() } else { s.add(at) }
 }
 
 /// `_mbscspn`: NULL is `EINVAL` and 0 (Learn "strcspn, ...: _mbscspn
 /// validates").
-pub fn mbscspn_in(st: impl Crt, s: u64, set: u64, locale: u64) -> u64 {
-    if s == 0 || set == 0 {
+pub fn mbscspn_in(st: impl Crt, s: GuestPtr<u8>, set: GuestPtr<u8>, locale: LocalePtr) -> usize {
+    if s.is_null() || set.is_null() {
         return invalid::fail_in(st, 0);
     }
-    mbs::cspn(cstr(s), cstr(set), lead_of(st, locale)) as u64
+    mbs::cspn(cstr(s), cstr(set), lead_of(st, locale))
 }
 
 /// `_mbspbrk`: NULL is `EINVAL` and NULL (Learn).
-pub fn mbspbrk_in(st: impl Crt, s: u64, set: u64, locale: u64) -> u64 {
-    if s == 0 || set == 0 {
-        return invalid::fail_in(st, 0);
+pub fn mbspbrk_in(st: impl Crt, s: GuestPtr<u8>, set: GuestPtr<u8>, locale: LocalePtr) -> GuestPtr<u8> {
+    if s.is_null() || set.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
-    mbs::pbrk(cstr(s), cstr(set), lead_of(st, locale)).map_or(0, |i| s + i as u64)
+    mbs::pbrk(cstr(s), cstr(set), lead_of(st, locale)).map_or(GuestPtr::null(), |i| s.add(i))
 }
 
 /// `_mbsrchr`: the last character equal to `c` (a double-byte one as
 /// `lead << 8 | trail`), 0 the terminator; NULL is `EINVAL` and NULL
 /// (Learn).
-pub fn mbsrchr_in(st: impl Crt, s: u64, c: u32, locale: u64) -> u64 {
-    if s == 0 {
-        return invalid::fail_in(st, 0);
+pub fn mbsrchr_in(st: impl Crt, s: GuestPtr<u8>, c: u32, locale: LocalePtr) -> GuestPtr<u8> {
+    if s.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
-    mbs::rchr(cstr(s), c, lead_of(st, locale)).map_or(0, |i| s + i as u64)
+    mbs::rchr(cstr(s), c, lead_of(st, locale)).map_or(GuestPtr::null(), |i| s.add(i))
 }
 
 /// `_mbsstr`: a match starts on a character; NULL is `EINVAL` and NULL
 /// (Learn).
-pub fn mbsstr_in(st: impl Crt, s: u64, sub: u64, locale: u64) -> u64 {
-    if s == 0 || sub == 0 {
-        return invalid::fail_in(st, 0);
+pub fn mbsstr_in(st: impl Crt, s: GuestPtr<u8>, sub: GuestPtr<u8>, locale: LocalePtr) -> GuestPtr<u8> {
+    if s.is_null() || sub.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
-    mbs::find(cstr(s), cstr(sub), lead_of(st, locale)).map_or(0, |i| s + i as u64)
+    mbs::find(cstr(s), cstr(sub), lead_of(st, locale)).map_or(GuestPtr::null(), |i| s.add(i))
 }
 
 /// Compare `a` and `b` character by character, single bytes in lowercase
 /// when `fold` (the `LC_CTYPE` locale's `tolower`). On a page without lead
 /// bytes `_mbsicmp` is `_stricmp` (D1402, D1418); that the functions with a
 /// count, `counted`, are `_strnicmp` is inferred.
-pub fn compare(st: impl Crt, a: &[u8], b: &[u8], fold: bool, counted: bool, locale: u64) -> i32 {
+pub fn compare(st: impl Crt, a: &[u8], b: &[u8], fold: bool, counted: bool, locale: LocalePtr) -> i32 {
     let lead = lead_of(st, locale);
     // Every double-byte page has the lead byte 0x81.
     if fold && !lead(0x81) {
@@ -565,8 +580,8 @@ pub fn compare(st: impl Crt, a: &[u8], b: &[u8], fold: bool, counted: bool, loca
 /// `_mbscmp` (Learn): by character value; NULL is `EINVAL` and
 /// `_NLSCMPERROR`. `_mbscoll` is its order, though `strcoll` has the
 /// language's (D1418): what it does was not observed.
-pub fn mbscmp_in(st: impl Crt, a: u64, b: u64, locale: u64) -> i32 {
-    if a == 0 || b == 0 {
+pub fn mbscmp_in(st: impl Crt, a: GuestPtr<u8>, b: GuestPtr<u8>, locale: LocalePtr) -> i32 {
+    if a.is_null() || b.is_null() {
         return invalid::fail_in(st, NLSCMPERROR);
     }
     compare(st, cstr(a), cstr(b), false, false, locale)
@@ -574,17 +589,17 @@ pub fn mbscmp_in(st: impl Crt, a: u64, b: u64, locale: u64) -> i32 {
 
 /// `_mbsicmp` (Learn): single bytes compared in lowercase; NULL is
 /// `EINVAL` and `_NLSCMPERROR`. `_mbsicoll` is its order.
-pub fn mbsicmp_in(st: impl Crt, a: u64, b: u64, locale: u64) -> i32 {
-    if a == 0 || b == 0 {
+pub fn mbsicmp_in(st: impl Crt, a: GuestPtr<u8>, b: GuestPtr<u8>, locale: LocalePtr) -> i32 {
+    if a.is_null() || b.is_null() {
         return invalid::fail_in(st, NLSCMPERROR);
     }
     compare(st, cstr(a), cstr(b), true, false, locale)
 }
 
 /// The bytes of the first `n` characters of `s`.
-pub fn first_chars<'a>(s: u64, n: u64, lead: impl Fn(u8) -> bool + Copy) -> &'a [u8] {
+pub fn first_chars<'a>(s: GuestPtr<u8>, n: usize, lead: impl Fn(u8) -> bool + Copy) -> &'a [u8] {
     let bytes = cstr(s);
-    &bytes[..mbs::nbcnt(bytes, n as usize, lead)]
+    &bytes[..mbs::nbcnt(bytes, n, lead)]
 }
 
 /// How a bounded compare counts and compares: `n` bytes or characters,
@@ -601,7 +616,7 @@ pub struct Bound {
 /// or `n` characters; a count of 0 is 0; NULL is `EINVAL` and
 /// `_NLSCMPERROR`. The collating forms also take a count above `INT_MAX`
 /// as an invalid parameter, as `_strncoll` (D894).
-pub fn ncompare(st: impl Crt, a: u64, b: u64, n: u64, how: Bound, locale: u64) -> i32 {
+pub fn ncompare(st: impl Crt, a: GuestPtr<u8>, b: GuestPtr<u8>, n: usize, how: Bound, locale: LocalePtr) -> i32 {
     let Bound { bytes, fold, coll } = how;
     if coll {
         if let Some(r) = bounded_checks(st, a, b, n) {
@@ -611,7 +626,7 @@ pub fn ncompare(st: impl Crt, a: u64, b: u64, n: u64, how: Bound, locale: u64) -
         if n == 0 {
             return 0;
         }
-        if a == 0 || b == 0 {
+        if a.is_null() || b.is_null() {
             return invalid::fail_in(st, NLSCMPERROR);
         }
     }
@@ -623,96 +638,92 @@ pub fn ncompare(st: impl Crt, a: u64, b: u64, n: u64, how: Bound, locale: u64) -
 
 /// `_mbslen` (Learn "strlen, ..., _mbslen"): the characters of `s`; an
 /// incomplete last one does not count. No validation (Learn).
-pub fn mbslen_in(st: impl Crt, s: u64, locale: u64) -> u64 {
-    mbs::char_count(cstr(s), lead_of(st, locale)) as u64
+pub fn mbslen_in(st: impl Crt, s: GuestPtr<u8>, locale: LocalePtr) -> usize {
+    mbs::char_count(cstr(s), lead_of(st, locale))
 }
 
 /// `_mbsnlen` (Learn "strnlen, ..., _mbsnlen"): the characters of `s`
 /// before the terminator, `max` when no terminator comes within `max`
 /// bytes. No validation (Learn).
-pub fn mbsnlen_in(st: impl Crt, s: u64, max: u64, locale: u64) -> u64 {
+pub fn mbsnlen_in(st: impl Crt, s: GuestPtr<u8>, max: usize, locale: LocalePtr) -> usize {
     let bytes = bounded(s, max);
-    if bytes.len() as u64 == max { max } else { mbs::char_count(bytes, lead_of(st, locale)) as u64 }
+    if bytes.len() == max { max } else { mbs::char_count(bytes, lead_of(st, locale)) }
 }
 
 /// `_mbsinc`: the next character, two bytes past a lead byte (Learn).
 /// NULL is the invalid parameter with `EINVAL`; the answer is NULL (Learn
 /// says the function "returns EINVAL", which a pointer cannot be; NULL
 /// inferred).
-pub fn mbsinc_in(st: impl Crt, s: u64, locale: u64) -> u64 {
-    if s == 0 {
-        return invalid::fail_in(st, 0);
+pub fn mbsinc_in(st: impl Crt, s: GuestPtr<u8>, locale: LocalePtr) -> GuestPtr<u8> {
+    if s.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
-    s + mbs::width(ptr::read_u8(s), lead_of(st, locale)) as u64
+    s.add(mbs::width(s.read(), lead_of(st, locale)))
 }
 
 /// `_mbsninc` (Learn): `s` advanced by `count` characters, never past its
 /// terminator; NULL gives NULL without the handler (Learn).
-pub fn mbsninc_in(st: impl Crt, s: u64, count: u64, locale: u64) -> u64 {
-    if s == 0 {
-        return 0;
+pub fn mbsninc_in(st: impl Crt, s: GuestPtr<u8>, count: usize, locale: LocalePtr) -> GuestPtr<u8> {
+    if s.is_null() {
+        return GuestPtr::null();
     }
-    s + mbs::nbcnt(cstr(s), count as usize, lead_of(st, locale)) as u64
+    s.add(mbs::nbcnt(cstr(s), count, lead_of(st, locale)))
 }
 
 /// `_mbsdec` (Learn): the character before `current`, walking from
 /// `start`; NULL when `start` is not before `current`. NULL is the invalid
 /// parameter, NULL with `EINVAL`.
-pub fn mbsdec_in(st: impl Crt, start: u64, current: u64, locale: u64) -> u64 {
-    if start == 0 || current == 0 {
-        return invalid::fail_in(st, 0);
+pub fn mbsdec_in(st: impl Crt, start: GuestPtr<u8>, current: GuestPtr<u8>, locale: LocalePtr) -> GuestPtr<u8> {
+    if start.is_null() || current.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
-    if start >= current {
-        return 0;
+    if start.addr() >= current.addr() {
+        return GuestPtr::null();
     }
-    start + mbs::dec(ptr::bytes(start, (current - start) as usize), lead_of(st, locale)) as u64
+    let before = ptr::bytes(start.addr(), (current.addr() - start.addr()) as usize);
+    start.add(mbs::dec(before, lead_of(st, locale)))
 }
 
 /// `_mbsnextc` (Learn): the character at `s`, a lead byte and its trail
 /// byte as `lead << 8 | trail`. NULL is the invalid parameter, 0 with
 /// `EINVAL`.
-pub fn mbsnextc_in(st: impl Crt, s: u64, locale: u64) -> u32 {
-    if s == 0 {
+pub fn mbsnextc_in(st: impl Crt, s: GuestPtr<u8>, locale: LocalePtr) -> u32 {
+    if s.is_null() {
         return invalid::fail_in(st, 0);
     }
-    let b = ptr::read_u8(s);
-    if page_of(st, locale).lead(b) {
-        u32::from(b) << 8 | u32::from(GuestPtr::<u8>::new(s).add(1).read())
-    } else {
-        u32::from(b)
-    }
+    let b = s.read();
+    if page_of(st, locale).lead(b) { u32::from(b) << 8 | u32::from(s.add(1).read()) } else { u32::from(b) }
 }
 
 /// `_mbsnbcnt` and `_mbsnccnt` (Learn): the bytes of the first `count`
 /// characters, or the characters that start in the first `count` bytes.
 /// A NULL string with a nonzero count is the invalid parameter, 0 with
 /// `EINVAL` (inferred: Learn's "or count is 0" read as the NULL case's).
-pub fn count_in(st: impl Crt, s: u64, count: u64, bytes: bool, locale: u64) -> u64 {
+pub fn count_in(st: impl Crt, s: GuestPtr<u8>, count: usize, bytes: bool, locale: LocalePtr) -> usize {
     if count == 0 {
         return 0;
     }
-    if s == 0 {
+    if s.is_null() {
         return invalid::fail_in(st, 0);
     }
     let lead = lead_of(st, locale);
-    let n = if bytes { mbs::nbcnt(cstr(s), count as usize, lead) } else { mbs::nccnt(cstr(s), count as usize, lead) };
-    n as u64
+    if bytes { mbs::nbcnt(cstr(s), count, lead) } else { mbs::nccnt(cstr(s), count, lead) }
 }
 
-pub fn mbsnbcnt_in(st: impl Crt, s: u64, count: u64, locale: u64) -> u64 {
+pub fn mbsnbcnt_in(st: impl Crt, s: GuestPtr<u8>, count: usize, locale: LocalePtr) -> usize {
     count_in(st, s, count, true, locale)
 }
 
-pub fn mbsnccnt_in(st: impl Crt, s: u64, count: u64, locale: u64) -> u64 {
+pub fn mbsnccnt_in(st: impl Crt, s: GuestPtr<u8>, count: usize, locale: LocalePtr) -> usize {
     count_in(st, s, count, false, locale)
 }
 
 /// `_mbsrev`: the characters reversed in place, each double-byte
 /// character's bytes in order (Learn); an incomplete last character is cut
 /// (inferred). NULL is `EINVAL` and NULL (Learn).
-pub fn mbsrev_in(st: impl Crt, s: u64, locale: u64) -> u64 {
-    if s == 0 {
-        return invalid::fail_in(st, 0);
+pub fn mbsrev_in(st: impl Crt, s: GuestPtr<u8>, locale: LocalePtr) -> GuestPtr<u8> {
+    if s.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
     mbs::rev(&mut GuestBytes(s), strlen(s), lead_of(st, locale));
     s
@@ -721,38 +732,31 @@ pub fn mbsrev_in(st: impl Crt, s: u64, locale: u64) -> u64 {
 /// `_mbslwr` and `_mbsupr` (Learn): each single-byte character through
 /// the `LC_CTYPE` locale's `tolower` or `toupper`, in place; NULL is the
 /// invalid parameter, NULL with `EINVAL`.
-pub fn mb_case(st: impl Crt, s: u64, upper: bool, locale: u64) -> u64 {
-    if s == 0 {
-        return invalid::fail_in(st, 0);
+pub fn mb_case(st: impl Crt, s: GuestPtr<u8>, upper: bool, locale: LocalePtr) -> GuestPtr<u8> {
+    if s.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
     mbs::map_case(&mut GuestBytes(s), strlen(s), lead_of(st, locale), |b| case_of(st, locale, b, upper));
     s
 }
 
-pub fn mbslwr_in(st: impl Crt, s: u64, locale: u64) -> u64 {
+pub fn mbslwr_in(st: impl Crt, s: GuestPtr<u8>, locale: LocalePtr) -> GuestPtr<u8> {
     mb_case(st, s, false, locale)
 }
 
-pub fn mbsupr_in(st: impl Crt, s: u64, locale: u64) -> u64 {
+pub fn mbsupr_in(st: impl Crt, s: GuestPtr<u8>, locale: LocalePtr) -> GuestPtr<u8> {
     mb_case(st, s, true, locale)
 }
 
 /// `crt::secure::in_place`'s checks over the string at `s` of `size`
 /// bytes (as `_strlwr_s`): its length, or the error after the handler.
-pub fn in_place_s(st: impl Crt, s: u64, size: u64) -> Result<usize, i32> {
-    let len = if s != 0 && size != 0 { bounded(s, size).len() as u64 } else { 0 };
-    if let Err(crt::secure::Outcome::Fail { errno: e, clear }) = crt::secure::in_place(s != 0, size, len) {
-        if clear {
-            ptr::write_u8(s, 0);
-        }
-        return Err(invalid::fail_in(st, e));
-    }
-    Ok(len as usize)
+fn in_place_s(st: impl Crt, s: GuestPtr<u8>, size: usize) -> Result<usize, i32> {
+    crate::secure::in_place(s, size).map_err(|e| invalid::fail_in(st, e))
 }
 
 /// `_mbslwr_s`/`_mbsupr_s`: [`in_place_s`]'s checks, then each single-byte
 /// character through the `LC_CTYPE` locale's `tolower` or `toupper`.
-pub fn mb_case_s(st: impl Crt, s: u64, size: u64, upper: bool, locale: u64) -> i32 {
+pub fn mb_case_s(st: impl Crt, s: GuestPtr<u8>, size: usize, upper: bool, locale: LocalePtr) -> i32 {
     match in_place_s(st, s, size) {
         Ok(len) => {
             mbs::map_case(&mut GuestBytes(s), len, lead_of(st, locale), |b| case_of(st, locale, b, upper));
@@ -762,18 +766,18 @@ pub fn mb_case_s(st: impl Crt, s: u64, size: u64, upper: bool, locale: u64) -> i
     }
 }
 
-pub fn mbslwr_s_in(st: impl Crt, s: u64, size: u64, locale: u64) -> i32 {
+pub fn mbslwr_s_in(st: impl Crt, s: GuestPtr<u8>, size: usize, locale: LocalePtr) -> i32 {
     mb_case_s(st, s, size, false, locale)
 }
 
-pub fn mbsupr_s_in(st: impl Crt, s: u64, size: u64, locale: u64) -> i32 {
+pub fn mbsupr_s_in(st: impl Crt, s: GuestPtr<u8>, size: usize, locale: LocalePtr) -> i32 {
     mb_case_s(st, s, size, true, locale)
 }
 
 /// The fill character of `_mbsset` and friends: `c` when it is a character
 /// of the page, else a space with `EINVAL` (Learn "_mbsnbset": "if c is an
 /// invalid multibyte character", inferred for the others).
-pub fn fill_char(st: impl Crt, c: u32, locale: u64) -> u32 {
+pub fn fill_char(st: impl Crt, c: u32, locale: LocalePtr) -> u32 {
     if page_of(st, locale).valid(c) {
         c
     } else {
@@ -787,24 +791,24 @@ pub fn fill_char(st: impl Crt, c: u32, locale: u64) -> u32 {
 #[derive(Clone, Copy)]
 pub enum Count {
     All,
-    Chars(u64),
-    Bytes(u64),
+    Chars(usize),
+    Bytes(usize),
 }
 
-pub fn fill_len(st: impl Crt, s: u64, len: usize, count: Count, locale: u64) -> usize {
+pub fn fill_len(st: impl Crt, s: GuestPtr<u8>, len: usize, count: Count, locale: LocalePtr) -> usize {
     match count {
         Count::All => len,
-        Count::Chars(n) => mbs::nbcnt(ptr::bytes(s, len), n as usize, lead_of(st, locale)),
-        Count::Bytes(n) => len.min(n as usize),
+        Count::Chars(n) => mbs::nbcnt(ptr::bytes(s.addr(), len), n, lead_of(st, locale)),
+        Count::Bytes(n) => len.min(n),
     }
 }
 
 /// `_mbsset`, `_mbsnset` and `_mbsnbset` (Learn): the string's bytes
 /// filled with `c`, a double-byte `c` in pairs and an odd last byte a
 /// space; NULL is the invalid parameter, NULL with `EINVAL`.
-pub fn set(st: impl Crt, s: u64, c: u32, count: Count, locale: u64) -> u64 {
-    if s == 0 {
-        return invalid::fail_in(st, 0);
+pub fn set(st: impl Crt, s: GuestPtr<u8>, c: u32, count: Count, locale: LocalePtr) -> GuestPtr<u8> {
+    if s.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
     let c = fill_char(st, c, locale);
     let n = fill_len(st, s, strlen(s), count, locale);
@@ -812,24 +816,24 @@ pub fn set(st: impl Crt, s: u64, c: u32, count: Count, locale: u64) -> u64 {
     s
 }
 
-pub fn mbsset_in(st: impl Crt, s: u64, c: u32, locale: u64) -> u64 {
+pub fn mbsset_in(st: impl Crt, s: GuestPtr<u8>, c: u32, locale: LocalePtr) -> GuestPtr<u8> {
     set(st, s, c, Count::All, locale)
 }
 
-pub fn mbsnset_in(st: impl Crt, s: u64, c: u32, count: u64, locale: u64) -> u64 {
+pub fn mbsnset_in(st: impl Crt, s: GuestPtr<u8>, c: u32, count: usize, locale: LocalePtr) -> GuestPtr<u8> {
     set(st, s, c, Count::Chars(count), locale)
 }
 
 /// `_mbsnbset` (Learn): a count of 0 returns the string unchanged.
-pub fn mbsnbset_in(st: impl Crt, s: u64, c: u32, count: u64, locale: u64) -> u64 {
-    if count == 0 && s != 0 {
+pub fn mbsnbset_in(st: impl Crt, s: GuestPtr<u8>, c: u32, count: usize, locale: LocalePtr) -> GuestPtr<u8> {
+    if count == 0 && !s.is_null() {
         return s;
     }
     set(st, s, c, Count::Bytes(count), locale)
 }
 
 /// The `_s` fills: [`in_place_s`]'s checks, then the plain fill.
-pub fn set_s(st: impl Crt, s: u64, size: u64, c: u32, count: Count, locale: u64) -> i32 {
+pub fn set_s(st: impl Crt, s: GuestPtr<u8>, size: usize, c: u32, count: Count, locale: LocalePtr) -> i32 {
     match in_place_s(st, s, size) {
         Ok(len) => {
             let c = fill_char(st, c, locale);
@@ -841,60 +845,81 @@ pub fn set_s(st: impl Crt, s: u64, size: u64, c: u32, count: Count, locale: u64)
     }
 }
 
-pub fn mbsset_s_in(st: impl Crt, s: u64, size: u64, c: u32, locale: u64) -> i32 {
+pub fn mbsset_s_in(st: impl Crt, s: GuestPtr<u8>, size: usize, c: u32, locale: LocalePtr) -> i32 {
     set_s(st, s, size, c, Count::All, locale)
 }
 
-pub fn mbsnset_s_in(st: impl Crt, s: u64, size: u64, c: u32, count: u64, locale: u64) -> i32 {
+pub fn mbsnset_s_in(st: impl Crt, s: GuestPtr<u8>, size: usize, c: u32, count: usize, locale: LocalePtr) -> i32 {
     set_s(st, s, size, c, Count::Chars(count), locale)
 }
 
-pub fn mbsnbset_s_in(st: impl Crt, s: u64, size: u64, c: u32, count: u64, locale: u64) -> i32 {
+pub fn mbsnbset_s_in(st: impl Crt, s: GuestPtr<u8>, size: usize, c: u32, count: usize, locale: LocalePtr) -> i32 {
     set_s(st, s, size, c, Count::Bytes(count), locale)
 }
 
 /// The byte count of the first `count` characters of `src` (`chars`), or
 /// of its whole characters within `count` bytes; `_TRUNCATE` and NULL as
 /// they are.
-pub fn byte_count(st: impl Crt, src: u64, count: u64, chars: bool, locale: u64) -> u64 {
-    if src == 0 || count == crt::secure::TRUNCATE {
+fn byte_count(st: impl Crt, src: GuestPtr<u8>, count: usize, chars: bool, locale: LocalePtr) -> usize {
+    if src.is_null() || count as u64 == crt::secure::TRUNCATE {
         return count;
     }
     let lead = lead_of(st, locale);
     if chars {
-        return mbs::nbcnt(cstr(src), count as usize, lead) as u64;
+        return mbs::nbcnt(cstr(src), count, lead);
     }
     // A lead byte the count would split is left out; otherwise the count
     // stands, as `strncpy_s` reads it.
     let within = bounded(src, count);
     let whole = mbs::whole(within, lead);
-    if whole < within.len() { whole as u64 } else { count }
+    if whole < within.len() { whole } else { count }
 }
 
 /// `_mbscpy_s` (Learn): `strcpy_s` in bytes.
-pub fn mbscpy_s_in(st: impl Crt, dst: u64, size: u64, src: u64, _locale: u64) -> i32 {
-    crate::secure::copy_s(st, dst, size, src, 1)
+pub fn mbscpy_s_in(st: impl Crt, dst: GuestPtr<u8>, size: usize, src: GuestPtr<u8>, _locale: LocalePtr) -> i32 {
+    crate::secure::copy_s(st, dst, size, src)
 }
 
 /// `_mbscat_s` (Learn): `strcat_s` in bytes.
-pub fn mbscat_s_in(st: impl Crt, dst: u64, size: u64, src: u64, _locale: u64) -> i32 {
-    crate::secure::concat_s(st, dst, size, src, 1)
+pub fn mbscat_s_in(st: impl Crt, dst: GuestPtr<u8>, size: usize, src: GuestPtr<u8>, _locale: LocalePtr) -> i32 {
+    crate::secure::concat_s(st, dst, size, src)
 }
 
 /// `_mbsnbcpy_s` (Learn): `strncpy_s` over the whole characters within
 /// `count` bytes.
-pub fn mbsnbcpy_s_in(st: impl Crt, dst: u64, size: u64, src: u64, count: u64, locale: u64) -> i32 {
-    crate::secure::ncopy_s(st, dst, size, src, byte_count(st, src, count, false, locale), 1)
+pub fn mbsnbcpy_s_in(
+    st: impl Crt,
+    dst: GuestPtr<u8>,
+    size: usize,
+    src: GuestPtr<u8>,
+    count: usize,
+    locale: LocalePtr,
+) -> i32 {
+    crate::secure::ncopy_s(st, dst, size, src, byte_count(st, src, count, false, locale))
 }
 
 /// `_mbsncpy_s` (Learn): `strncpy_s` over the first `count` characters.
-pub fn mbsncpy_s_in(st: impl Crt, dst: u64, size: u64, src: u64, count: u64, locale: u64) -> i32 {
-    crate::secure::ncopy_s(st, dst, size, src, byte_count(st, src, count, true, locale), 1)
+pub fn mbsncpy_s_in(
+    st: impl Crt,
+    dst: GuestPtr<u8>,
+    size: usize,
+    src: GuestPtr<u8>,
+    count: usize,
+    locale: LocalePtr,
+) -> i32 {
+    crate::secure::ncopy_s(st, dst, size, src, byte_count(st, src, count, true, locale))
 }
 
 /// `_mbsncat_s` (Learn): `strncat_s` over the first `count` characters.
-pub fn mbsncat_s_in(st: impl Crt, dst: u64, size: u64, src: u64, count: u64, locale: u64) -> i32 {
-    crate::secure::nconcat_s(st, dst, size, src, byte_count(st, src, count, true, locale), 1)
+pub fn mbsncat_s_in(
+    st: impl Crt,
+    dst: GuestPtr<u8>,
+    size: usize,
+    src: GuestPtr<u8>,
+    count: usize,
+    locale: LocalePtr,
+) -> i32 {
+    crate::secure::nconcat_s(st, dst, size, src, byte_count(st, src, count, true, locale))
 }
 
 /// The offset `_mbsnbcat` appends at in `dst`: its end, or a lone lead
@@ -906,15 +931,22 @@ pub fn append_at(dst: &[u8], lead: impl Fn(u8) -> bool + Copy) -> usize {
 
 /// `_mbsnbcat_s` (Learn): `strncat_s` over the whole characters within
 /// `count` bytes, a lone lead byte at the end of `dst` overwritten.
-pub fn mbsnbcat_s_in(st: impl Crt, dst: u64, size: u64, src: u64, count: u64, locale: u64) -> i32 {
-    if dst != 0 && src != 0 && size != 0 {
+pub fn mbsnbcat_s_in(
+    st: impl Crt,
+    dst: GuestPtr<u8>,
+    size: usize,
+    src: GuestPtr<u8>,
+    count: usize,
+    locale: LocalePtr,
+) -> i32 {
+    if !dst.is_null() && !src.is_null() && size != 0 {
         let d = bounded(dst, size);
         let at = append_at(d, lead_of(st, locale));
         if at < d.len() {
-            GuestPtr::<u8>::new(dst).add(at).write(0);
+            dst.add(at).write(0);
         }
     }
-    crate::secure::nconcat_s(st, dst, size, src, byte_count(st, src, count, false, locale), 1)
+    crate::secure::nconcat_s(st, dst, size, src, byte_count(st, src, count, false, locale))
 }
 
 /// `_mbsncpy` (Learn "strncpy, ..., _mbsncpy"): the first `count`
@@ -922,18 +954,17 @@ pub fn mbsnbcat_s_in(st: impl Crt, dst: u64, size: u64, src: u64, count: u64, lo
 /// (inferred: Learn pads "up to length count"); not terminated when `src`
 /// has `count` characters. NULL is the invalid parameter, NULL with
 /// `EINVAL`.
-pub fn mbsncpy_in(st: impl Crt, dst: u64, src: u64, count: u64, locale: u64) -> u64 {
-    if dst == 0 || src == 0 {
-        return invalid::fail_in(st, 0);
+pub fn mbsncpy_in(st: impl Crt, dst: GuestPtr<u8>, src: GuestPtr<u8>, count: usize, locale: LocalePtr) -> GuestPtr<u8> {
+    if dst.is_null() || src.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
     let lead = lead_of(st, locale);
     let s = cstr(src);
-    let n = mbs::nbcnt(s, count as usize, lead);
-    let chars = mbs::char_count(&s[..n], lead) as u64;
-    ptr::copy(dst, src, n as u64);
-    let pad = count - chars;
-    for i in 0..pad {
-        GuestPtr::<u8>::new(dst).add(n + i as usize).write(0);
+    let n = mbs::nbcnt(s, count, lead);
+    let chars = mbs::char_count(&s[..n], lead);
+    copy_units(dst, src, n);
+    for i in 0..count - chars {
+        dst.add(n + i).write(0);
     }
     dst
 }
@@ -941,14 +972,14 @@ pub fn mbsncpy_in(st: impl Crt, dst: u64, src: u64, count: u64, locale: u64) -> 
 /// `_mbsncat` (Learn "strncat, ..., _mbsncat"): the first `count`
 /// characters of `src` after `dst`, terminated. NULL is the invalid
 /// parameter, NULL with `EINVAL`.
-pub fn mbsncat_in(st: impl Crt, dst: u64, src: u64, count: u64, locale: u64) -> u64 {
-    if dst == 0 || src == 0 {
-        return invalid::fail_in(st, 0);
+pub fn mbsncat_in(st: impl Crt, dst: GuestPtr<u8>, src: GuestPtr<u8>, count: usize, locale: LocalePtr) -> GuestPtr<u8> {
+    if dst.is_null() || src.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
-    let n = mbs::nbcnt(cstr(src), count as usize, lead_of(st, locale)) as u64;
-    let at = dst + strlen(dst) as u64;
-    ptr::copy(at, src, n);
-    GuestPtr::<u8>::new(at).add(n as usize).write(0);
+    let n = mbs::nbcnt(cstr(src), count, lead_of(st, locale));
+    let end = dst.add(strlen(dst));
+    copy_units(end, src, n);
+    end.add(n).write(0);
     dst
 }
 
@@ -956,63 +987,82 @@ pub fn mbsncat_in(st: impl Crt, dst: u64, src: u64, count: u64, locale: u64) -> 
 /// bytes of `src` after `dst`, terminated; a lone lead byte at the end of
 /// `dst` is overwritten. NULL is the invalid parameter, NULL with
 /// `EINVAL`.
-pub fn mbsnbcat_in(st: impl Crt, dst: u64, src: u64, count: u64, locale: u64) -> u64 {
-    if dst == 0 || src == 0 {
-        return invalid::fail_in(st, 0);
+pub fn mbsnbcat_in(
+    st: impl Crt,
+    dst: GuestPtr<u8>,
+    src: GuestPtr<u8>,
+    count: usize,
+    locale: LocalePtr,
+) -> GuestPtr<u8> {
+    if dst.is_null() || src.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
     let lead = lead_of(st, locale);
-    let n = mbs::whole(bounded(src, count), lead) as u64;
-    let at = dst + append_at(cstr(dst), lead) as u64;
-    ptr::copy(at, src, n);
-    GuestPtr::<u8>::new(at).add(n as usize).write(0);
+    let n = mbs::whole(bounded(src, count), lead);
+    let end = dst.add(append_at(cstr(dst), lead));
+    copy_units(end, src, n);
+    end.add(n).write(0);
     dst
 }
 
-/// `_mbstok`'s scan from `s`, or the position saved at `ctx` (Learn
+/// `_mbstok`'s scan from `start`, the next position saved in `ctx` (Learn
 /// "strtok, ..., _mbstok"): delimiters are characters of `delim`; the
 /// delimiter after the token, one or two bytes, becomes NULs.
-pub fn tok(st: impl Crt, s: u64, delim: u64, ctx: u64, locale: u64) -> u64 {
-    let p = if s != 0 { s } else { ptr::read_ptr(ctx) };
-    if p == 0 {
-        return 0;
-    }
-    let bytes = cstr(p);
-    let Some((start, end, next)) = mbs::token(bytes, cstr(delim), lead_of(st, locale)) else {
-        ptr::write_ptr(ctx, 0);
-        return 0;
+fn tok(
+    st: impl Crt,
+    start: GuestPtr<u8>,
+    delim: GuestPtr<u8>,
+    ctx: GuestPtr<GuestPtr<u8>>,
+    locale: LocalePtr,
+) -> GuestPtr<u8> {
+    let Some((token, end, next)) = mbs::token(cstr(start), cstr(delim), lead_of(st, locale)) else {
+        ctx.write(GuestPtr::null());
+        return GuestPtr::null();
     };
     for i in end..next {
-        GuestPtr::<u8>::new(p).add(i).write(0);
+        start.add(i).write(0);
     }
-    ptr::write_ptr(ctx, p + next as u64);
-    p + start as u64
+    ctx.write(start.add(next));
+    start.add(token)
 }
 
 /// `_mbstok` (Learn): the position kept per thread and per CRT state, apart
 /// from `strtok`'s (D896); a NULL `delim` is the invalid parameter, NULL
 /// with `EINVAL`.
-pub fn mbstok_in(st: impl Crt, s: u64, delim: u64, locale: u64) -> u64 {
-    if delim == 0 {
-        return invalid::fail_in(st, 0);
+pub fn mbstok_in(st: impl Crt, s: GuestPtr<u8>, delim: GuestPtr<u8>, locale: LocalePtr) -> GuestPtr<u8> {
+    if delim.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
-    tok(st, s, delim, st.mbstok_slot(), locale)
+    let saved = st.mbstok_slot();
+    let start = if s.is_null() { saved.read() } else { s };
+    if start.is_null() { start } else { tok(st, start, delim, saved, locale) }
 }
 
 /// `_mbstok_s` (Learn "strtok_s, ..., _mbstok_s"): the position at
 /// `*context`; a NULL `delim` or `context`, or a NULL `str` with a NULL
 /// `*context`, is the invalid parameter, NULL with `EINVAL`.
-pub fn mbstok_s_in(st: impl Crt, s: u64, delim: u64, context: u64, locale: u64) -> u64 {
-    if delim == 0 || context == 0 || (s == 0 && ptr::read_ptr(context) == 0) {
-        return invalid::fail_in(st, 0);
+pub fn mbstok_s_in(
+    st: impl Crt,
+    s: GuestPtr<u8>,
+    delim: GuestPtr<u8>,
+    context: GuestPtr<GuestPtr<u8>>,
+    locale: LocalePtr,
+) -> GuestPtr<u8> {
+    if delim.is_null() || context.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
-    tok(st, s, delim, context, locale)
+    let start = if s.is_null() { context.read() } else { s };
+    if start.is_null() {
+        return invalid::fail_in(st, start);
+    }
+    tok(st, start, delim, context, locale)
 }
 
 /// The `_ismbb*` cores over [`mbb_in`].
 macro_rules! mbb {
     ($($core:ident = $mask:expr, $kmask:expr;)*) => {$(
         #[doc = concat!("[`mbb_in`] with the classes `", stringify!($mask), "` and the bits `", stringify!($kmask), "`.")]
-        pub fn $core(st: impl Crt, c: u32, locale: u64) -> i32 {
+        pub fn $core(st: impl Crt, c: u32, locale: LocalePtr) -> i32 {
             mbb_in(st, c, $mask, $kmask, locale)
         }
     )*};
@@ -1040,7 +1090,7 @@ mbb! {
 macro_rules! mbc_class {
     ($($core:ident = $byte:ident, $db:expr;)*) => {$(
         #[doc = concat!("[`", stringify!($byte), "`] of a single byte, or the double-byte classes `", stringify!($db), "`.")]
-        pub fn $core(st: impl Crt, c: u32, locale: u64) -> i32 {
+        pub fn $core(st: impl Crt, c: u32, locale: LocalePtr) -> i32 {
             if c <= 0xff { $byte(st, c, locale) } else { double_byte_class(st, c, locale, $db) }
         }
     )*};
@@ -1063,7 +1113,7 @@ mbc_class! {
 macro_rules! mbc_range {
     ($($core:ident = $lo:expr, $hi:expr;)*) => {$(
         #[doc = concat!("Code page 932's ", stringify!($lo), " to ", stringify!($hi), " (Learn).")]
-        pub fn $core(st: impl Crt, c: u32, locale: u64) -> i32 {
+        pub fn $core(st: impl Crt, c: u32, locale: LocalePtr) -> i32 {
             kanji_range(st, c, locale, $lo, $hi)
         }
     )*};
@@ -1082,7 +1132,7 @@ mbc_range! {
 macro_rules! ncompares {
     ($($core:ident = $bytes:expr, $fold:expr, $coll:expr;)*) => {$(
         #[doc = concat!("[`ncompare`]: bytes ", stringify!($bytes), ", folded ", stringify!($fold), ", collating ", stringify!($coll), ".")]
-        pub fn $core(st: impl Crt, a: u64, b: u64, n: u64, locale: u64) -> i32 {
+        pub fn $core(st: impl Crt, a: GuestPtr<u8>, b: GuestPtr<u8>, n: usize, locale: LocalePtr) -> i32 {
             ncompare(st, a, b, n, Bound { bytes: $bytes, fold: $fold, coll: $coll }, locale)
         }
     )*};

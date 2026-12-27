@@ -12,9 +12,8 @@
 //! While a catch block runs, a [`Running`] of ours heads the chain: its
 //! handler ([`catch_handler`]) searches the try blocks written in the catch
 //! block, and ends the catch when an exception, a `longjmp` or another unwind
-//! leaves it. A copy constructor, a destructor and an unwind action run
-//! behind a registration whose handler terminates on a C++ exception
-//! ([`guarded`]).
+//! leaves it. A copy constructor and an unwind action run behind a registration
+//! that looks after the exceptions leaving them ([`guarded`]).
 //!
 //! An exception object lives until the last catch that handles it ends, which
 //! a [`Running`] further out on the chain may be (D1460).
@@ -35,7 +34,7 @@ use nt_types::abi::{ExceptionRecord, Teb};
 
 use crate::record::{Raised, Throw};
 use crate::state::{Current, ThreadState, Unwinding};
-use crate::{Code, Context, Disposition, Program, Runtime, StackFrame, bad};
+use crate::{Code, Context, Disposition, Guards, Program, Runtime, StackFrame, bad};
 
 /// `EXCEPTION_DISPOSITION handler(PEXCEPTION_RECORD, PVOID frame, PCONTEXT,
 /// PVOID dispatcher)`, `__cdecl`.
@@ -85,11 +84,10 @@ impl Frame {
         field!(self.0, Function.state)
     }
 
-    /// Run its unwind actions from its state down to `target`, for a thrown
-    /// exception (`cxx`, D796) or not. Each action runs with the state after
-    /// it, so an unwind out of one does not repeat it.
-    fn unwind_to<R: Runtime>(self, f: &FuncInfo, target: i32, cxx: bool) {
-        let unwinding = cxx.then(|| Unwinding::begin(ThreadState::of::<R>()));
+    /// Run its unwind actions from its state down to `target`. Each action runs
+    /// with the state after it, so an unwind out of one does not repeat it.
+    fn unwind_to<R: Runtime>(self, f: &FuncInfo, target: i32) {
+        let _counted = Unwinding::begin(ThreadState::of::<R>());
         let current = self.state();
         loop {
             let s = current.read();
@@ -99,12 +97,20 @@ impl Frame {
             let (to, action) = f.unwind_entry(&Program, s).unwrap_or_else(bad);
             current.write(to);
             if action != 0 {
-                guarded::<R>(unwinding.as_ref(), || {
+                guarded::<R>(Guards::Action, || {
                     frame32::call(action, self.ebp().arg());
                 });
             }
         }
     }
+}
+
+/// Whether `f` was compiled with `/EHs`: what [`FuncInfo::translates`] denies of
+/// a function with a `try` block.
+fn is_ehs(f: &FuncInfo) -> bool {
+    let mut with_try = *f;
+    with_try.try_count = 1;
+    !with_try.translates()
 }
 
 /// The object and the `ThrowInfo` of `throw`, checked.
@@ -120,45 +126,50 @@ fn thrown_by(raised: Raised) -> Option<Thrown32> {
 
 // ------------------------------------------------------------ guarded calls
 
-/// A registration whose handler terminates on a C++ exception.
+/// A registration that looks after the exceptions leaving a call.
 #[repr(C)]
 struct Guard {
     registration: Registration,
-    /// Whether the thread counts the frame whose unwind action it guards
-    /// (D1460).
-    counted: u32,
+    /// The [`Guards`].
+    guards: u32,
 }
 
-/// Run `call`, a copy constructor, destructor or unwind action of the
-/// program: a C++ exception leaving it terminates (D165). `unwinding` says
-/// that it is an action of a frame that unwinds for a thrown exception.
-fn guarded<R: Runtime>(unwinding: Option<&Unwinding>, call: impl FnOnce()) {
+/// Run `call`, code of the program, and look after the exceptions that leave it
+/// (D165) as `guards` says.
+fn guarded<R: Runtime>(guards: Guards, call: impl FnOnce()) {
     let next = chain().read();
     let mut guard = Guard {
         registration: Registration { next, handler: FnPtr::of(guard_handler::<R> as Handler) },
-        counted: unwinding.is_some().into(),
+        guards: guards as u32,
     };
     chain().write(GuestPtr::of(&mut guard).cast());
     call();
     chain().write(next);
 }
 
-/// The handler of a [`Guard`]. A structured exception or a `longjmp` may leave
-/// the call: then it is not coming back to [`Frame::unwind_to`], which would
-/// have ended the count (D1460).
+/// The handler of a [`Guard`]. An unwind action left by a structured exception
+/// or a `longjmp` is not coming back to [`Frame::unwind_to`], which would have
+/// ended the count (D1460).
 extern "C" fn guard_handler<R: Runtime>(
     record: GuestPtr<ExceptionRecord>,
     registration: GuestPtr<Registration>,
-    _context: GuestPtr<Context>,
+    context: GuestPtr<Context>,
     _dispatcher: GuestPtr<c_void>,
 ) -> Disposition {
     let raised = Raised::at(record);
+    let guards = field!(registration.cast::<Guard>(), Guard.guards).read();
     if raised.is_unwind() {
-        if field!(registration.cast::<Guard>(), Guard.counted).read() != 0 {
+        if guards == Guards::Action as u32 {
             ThreadState::of::<R>().stop_unwinding();
         }
+    } else if guards == Guards::CatchObject as u32 {
+        if !R::COPY_FAILS_AT_ONCE {
+            // The constructor's own frames end first.
+            R::rtl_unwind(registration, record);
+        }
+        R::copy_failed();
     } else if raised.code() == cxxeh::CXX_CODE {
-        R::terminate();
+        ThreadState::of::<R>().terminate_for::<R>(raised, context);
     }
     Disposition::ContinueSearch
 }
@@ -177,7 +188,9 @@ pub extern "C" fn frame_handler<R: Runtime>(
     let f = FuncInfo::read(&Program, info.arg()).unwrap_or_else(bad);
     let (raised, frame) = (Raised::at(record), Frame(function));
     if raised.is_unwind() {
-        frame.unwind_to::<R>(&f, -1, raised.is_cxx());
+        if !is_ehs(&f) || raised.unwinds_ehs() {
+            frame.unwind_to::<R>(&f, -1);
+        }
         return Disposition::ContinueSearch;
     }
     search::<R>(raised, context, Place { frame, info, inside: None, registration: function.cast() }, &f)
@@ -199,13 +212,11 @@ fn search<R: Runtime>(raised: Raised, context: GuestPtr<Context>, at: Place, f: 
     let mut exception = raised;
     let throw = raised.throw();
     if throw.is_some_and(Throw::is_rethrow) {
-        // `throw;` (D165): the current exception, or terminate.
+        // `throw;` (D165): the current exception. With none it goes on to the
+        // next frame, unhandled in the end (native runs C3 and C4, D1462).
         exception = ThreadState::of::<R>().current().exception;
         if exception.is_none() {
-            if R::EMPTY_THROW_PASSES {
-                return Disposition::ContinueSearch;
-            }
-            R::terminate();
+            return Disposition::ContinueSearch;
         }
     }
     if throw.is_none() && f.translates() {
@@ -279,17 +290,16 @@ impl Catching {
     }
 
     /// The catch is over: destroy the exception's object, unless an outer
-    /// catch still has it.
-    fn release_object<R: Runtime>(self) {
+    /// catch still has it. A C++ exception may leave its destructor (native run
+    /// C2, D1462).
+    fn release_object(self) {
         if self.shares_object() {
             return;
         }
         if let Some(t) = thrown_by(self.exception())
             && t.destructor != 0
         {
-            guarded::<R>(None, || {
-                frame32::call_this(t.destructor, t.object, &[]);
-            });
+            frame32::call_this(t.destructor, t.object, &[]);
         }
     }
 }
@@ -302,7 +312,7 @@ fn run_catch<R: Runtime>(c: &x86::Catch, exception: Raised, context: GuestPtr<Co
     let flags = field!(exception.record(), ExceptionRecord.exception_flags);
     flags.write(flags.read() & !ExceptionRecord::UNWIND);
     let frame = at.frame;
-    frame.unwind_to::<R>(f, c.low, exception.is_cxx());
+    frame.unwind_to::<R>(f, c.low);
     frame.state().write(c.state);
     if let Some((offset, object)) = c.object {
         let slot = GuestPtr::<c_void>::new(frame.ebp().arg().wrapping_add_signed(offset).into());
@@ -310,7 +320,7 @@ fn run_catch<R: Runtime>(c: &x86::Catch, exception: Raised, context: GuestPtr<Co
             CatchObject::None => {}
             CatchObject::Store(v) => slot.cast::<u32>().write(v as u32),
             CatchObject::Copy { src, len } => copy(slot.addr(), src, len),
-            CatchObject::Construct { copy, src, virtual_base } => guarded::<R>(None, || {
+            CatchObject::Construct { copy, src, virtual_base } => guarded::<R>(Guards::CatchObject, || {
                 // `T(const T &)`, and whether to construct the virtual bases.
                 let args = [src as u32, 1];
                 frame32::call_this(copy as u32, slot.arg(), if virtual_base { &args } else { &args[..1] });
@@ -338,7 +348,7 @@ fn run_catch<R: Runtime>(c: &x86::Catch, exception: Raised, context: GuestPtr<Co
     let esp = field!(catching.0, Running.esp).read();
     frame.saved_esp().write(esp);
     state.set_current(catching.previous());
-    catching.release_object::<R>();
+    catching.release_object();
     frame32::enter(continuation.arg(), frame.ebp().arg(), esp)
 }
 
@@ -363,7 +373,7 @@ extern "C" fn catch_handler<R: Runtime>(
     frame.saved_esp().write(field!(running, Running.esp).read());
     ThreadState::of::<R>().set_current(catching.previous());
     if raised.object() != catching.exception().object() {
-        catching.release_object::<R>();
+        catching.release_object();
     }
     Disposition::ContinueSearch
 }
@@ -401,5 +411,5 @@ const _: () = assert!(
 pub fn longjmp_unwind<R: Runtime>(buffer: GuestPtr<JumpBuffer>) {
     let f = FuncInfo::read(&Program, field!(buffer, JumpBuffer.info).read().arg()).unwrap_or_else(bad);
     let frame = Frame(field!(buffer, JumpBuffer.function).read());
-    frame.unwind_to::<R>(&f, field!(buffer, JumpBuffer.state).read(), false);
+    frame.unwind_to::<R>(&f, field!(buffer, JumpBuffer.state).read());
 }

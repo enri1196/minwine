@@ -3,14 +3,16 @@
 //! environment.
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr};
-use nt_types::Ptr;
+use guest_common::ptr::{GuestPtr, start_of};
 
-use crt_text::names::{tmpnam_s_at, widen_in};
+use crt_text::block::Block;
+use crt_text::environ::{EnvUnit, own_text, with_value};
+use crt_text::names::{NameUnit, narrow_text, tmpnam_s_at};
+use crt_text::process::widen;
+use crt_text::unit::{Unit, copy_units};
 
 use crate::errno::{self, EINVAL, Ptd, State};
-use crate::heap;
-use crate::imports::{GetFileAttributesW, WideCharToMultiByte};
+use crate::imports::GetFileAttributesW;
 
 /// `L_tmpnam`, `_MAX_PATH`: what a caller's buffer holds.
 const ROOM: usize = 260;
@@ -19,66 +21,52 @@ const ROOM: usize = 260;
 /// `tmpnam_s`'s next name in `str`, `L_tmpnam` characters, or in the
 /// thread's own buffer for NULL; NULL when no name can be made.
 #[unsafe(no_mangle)]
-pub extern "C" fn tmpnam(str: Ptr) -> u64 {
-    tmpnam_at(nt_types::wide(str), false)
+pub extern "C" fn tmpnam(str: GuestPtr<u8>) -> GuestPtr<u8> {
+    tmpnam_at(str, || field!(errno::ptd(), Ptd.tmpnam).cast())
 }
 
 /// `wchar_t *_wtmpnam(wchar_t *str)`: see [`tmpnam`].
 #[unsafe(no_mangle)]
-pub extern "C" fn _wtmpnam(str: Ptr) -> u64 {
-    tmpnam_at(nt_types::wide(str), true)
+pub extern "C" fn _wtmpnam(str: GuestPtr<u16>) -> GuestPtr<u16> {
+    tmpnam_at(str, || field!(errno::ptd(), Ptd.wtmpnam).cast())
 }
 
-fn tmpnam_at(str: u64, wide: bool) -> u64 {
-    let out = match (str, wide) {
-        (0, false) => field!(errno::ptd(), Ptd.tmpnam).addr(),
-        (0, true) => field!(errno::ptd(), Ptd.wtmpnam).addr(),
-        (s, _) => s,
-    };
-    if tmpnam_s_at(State::App, out, ROOM as u64, wide) == 0 { out } else { 0 }
+fn tmpnam_at<U: NameUnit>(str: GuestPtr<U>, own: impl FnOnce() -> GuestPtr<U>) -> GuestPtr<U> {
+    let out = if str.is_null() { own() } else { str };
+    if tmpnam_s_at(State::App, out, ROOM) == 0 { out } else { GuestPtr::null() }
 }
 
 const INVALID_ATTRIBUTES: u32 = u32::MAX;
 const DIRECTORY: u32 = 0x10;
 
 /// Is the NUL-terminated `path` a directory?
-fn is_directory(path: u64) -> bool {
-    let a = GetFileAttributesW(path);
+fn is_directory(path: GuestPtr<u16>) -> bool {
+    let a = GetFileAttributesW(path.addr());
     a != INVALID_ATTRIBUTES && a & DIRECTORY != 0
 }
 
-/// `char *_tempnam(const char *dir, const char *prefix)`: see [`tempnam_w`].
+/// `char *_tempnam(const char *dir, const char *prefix)`: see [`tempnam`].
 #[unsafe(no_mangle)]
-pub extern "C" fn _tempnam(dir: Ptr, prefix: Ptr) -> u64 {
-    let (dir, prefix) = (nt_types::wide(dir), nt_types::wide(prefix));
-    // NULL stays NULL.
-    let widen = |s: u64| if s == 0 { Some(0) } else { Some(widen_in(State::App, s)).filter(|&w| w != 0) };
-    let Some(d) = widen(dir) else { return 0 };
-    let Some(p) = widen(prefix) else {
-        heap::release(d);
-        return 0;
-    };
-    let name = tempnam_w(d, p);
-    heap::release(d);
-    heap::release(p);
-    if name == 0 {
-        return 0;
-    }
+pub extern "C" fn _tempnam(dir: GuestPtr<u8>, prefix: GuestPtr<u8>) -> GuestPtr<u8> {
     let cp = crate::locale::file_codepage_in(State::App);
-    let need = WideCharToMultiByte(cp, 0, name, -1, 0, 0, 0, 0);
-    let out = if need > 0 { heap::alloc(need as u64, false) } else { 0 };
-    if out != 0 {
-        WideCharToMultiByte(cp, 0, name, -1, out, need, 0, 0);
-    }
-    heap::release(name);
-    out
+    tempnam(dir, prefix)
+        .and_then(|name| narrow_text(State::App, cp, name.ptr()))
+        .map_or(GuestPtr::null(), Block::into_raw)
 }
 
 /// `wchar_t *_wtempnam(const wchar_t *dir, const wchar_t *prefix)`: see
-/// [`tempnam_w`].
+/// [`tempnam`].
 #[unsafe(no_mangle)]
-pub extern "C" fn _wtempnam(dir: Ptr, prefix: Ptr) -> u64 {
-    tempnam_w(nt_types::wide(dir), nt_types::wide(prefix))
+pub extern "C" fn _wtempnam(dir: GuestPtr<u16>, prefix: GuestPtr<u16>) -> GuestPtr<u16> {
+    tempnam(dir, prefix).map_or(GuestPtr::null(), Block::into_raw)
+}
+
+type Name = Block<State, u16>;
+
+/// A copy in UTF-16 of the argument `s`, which may be NULL; `None` when there is
+/// no memory or it does not convert.
+fn optional<U: EnvUnit>(s: GuestPtr<U>) -> Option<Option<Name>> {
+    if s.is_null() { Some(None) } else { widen(State::App, s).map(Some) }
 }
 
 /// A `malloc` block with a name no file has: the directory, a backslash, the
@@ -90,33 +78,33 @@ pub extern "C" fn _wtempnam(dir: Ptr, prefix: Ptr) -> u64 {
 /// `\fname21`, D1272). The number counts up from 1 in one sequence for the
 /// process, the names of files skipped (inferred: Learn says only that it is
 /// sequential).
-fn tempnam_w(dir: u64, prefix: u64) -> u64 {
-    const TMP: [u16; 4] = [b'T' as u16, b'M' as u16, b'P' as u16, 0];
-    const ROOT: [u16; 2] = [b'\\' as u16, 0];
-    let tmp = crate::startup::wgetenv_in(State::App, TMP.as_ptr() as u64);
-    let dir = match [tmp, dir].into_iter().find(|&d| d != 0 && is_directory(d)) {
-        Some(d) => d,
-        None if tmp != 0 && dir != 0 => {
-            errno::set_in(State::App, EINVAL);
-            return 0;
-        }
-        None => ROOT.as_ptr() as u64,
-    };
-    let (d, p) = (ptr::wcslen(dir), if prefix == 0 { 0 } else { ptr::wcslen(prefix) });
-    // A backslash, ten digits and the NUL.
-    let room = d + p + 12;
-    let name = heap::alloc(2 * room as u64, false);
-    if name == 0 {
-        return 0;
+fn tempnam<U: EnvUnit>(dir: GuestPtr<U>, prefix: GuestPtr<U>) -> Option<Name> {
+    static NOTHING: [u16; 1] = [0];
+    let (dir, prefix) = (optional(dir)?, optional(prefix)?);
+    // A copy: another thread may change the variable meanwhile.
+    let tmp = with_value(State::App, b"TMP", |value| match value {
+        Some(value) => own_text(State::App, value).map(Some),
+        None => Some(None),
+    })?;
+    let given = tmp.is_some() && dir.is_some();
+    let dir = [tmp, dir].into_iter().flatten().find(|d| is_directory(d.ptr()));
+    if dir.is_none() && given {
+        errno::set_in(State::App, EINVAL);
+        return None;
     }
-    let out = GuestPtr::<u16>::new(name);
-    ptr::copy(name, dir, 2 * d as u64);
+    let text = |name: &Option<Name>| name.as_ref().map_or(start_of(&NOTHING), Block::ptr);
+    let (dir, prefix) = (text(&dir), text(&prefix));
+    let (d, p) = (u16::length(dir), u16::length(prefix));
+    // A backslash, ten digits and the NUL.
+    let name = Name::new(State::App, d + p + 12)?;
+    let out = name.ptr();
+    copy_units(out, dir, d);
     let mut n = d;
     if d == 0 || !matches!(out.add(d - 1).read(), 0x5c | 0x2f) {
         out.add(n).write(b'\\'.into());
         n += 1;
     }
-    ptr::copy(out.add(n).addr(), prefix, 2 * p as u64);
+    copy_units(out.add(n), prefix, p);
     n += p;
     for _ in 0..i32::MAX {
         let (digits, first) = crt::fileinfo::decimal(NUMBER.fetch_add(1, core::sync::atomic::Ordering::Relaxed));
@@ -124,13 +112,12 @@ fn tempnam_w(dir: u64, prefix: u64) -> u64 {
             out.add(n + i).write(c.into());
         }
         out.add(n + digits.len() - first).write(0);
-        if GetFileAttributesW(name) == INVALID_ATTRIBUTES {
-            return name;
+        if GetFileAttributesW(out.addr()) == INVALID_ATTRIBUTES {
+            return Some(name);
         }
     }
-    heap::release(name);
     errno::set_in(State::App, EINVAL);
-    0
+    None
 }
 
 /// `_tempnam`'s next number.

@@ -3,13 +3,26 @@
 
 use core::sync::atomic::AtomicU64;
 
-use crt::abi::MbState;
+use crt::abi::{LocaleObject, MbState};
 use crt::locale::{Locale, State};
-use crt::secure::{EILSEQ, EINVAL, ERANGE, Pending, STRUNCATE, Step, TRUNCATE, utf8_step};
+use crt::secure::{EILSEQ, EINVAL, ERANGE, Pending, STRUNCATE, Step, utf8_step};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 
+use crate::unit::{Unit, answer, length_within, put};
 use crate::{Crt, errno};
+
+/// `_locale_t`: a locale `_create_locale` made, or NULL for the runtime's own
+/// on this thread.
+pub type LocalePtr = GuestPtr<LocaleObject>;
+
+/// `_TRUNCATE`.
+const TRUNCATE: usize = crt::secure::TRUNCATE as usize;
+
+/// `(size_t)-1`: an invalid character or argument.
+const INVALID: usize = usize::MAX;
+/// `(size_t)-2`: the start of a character, whose rest the state waits for.
+const INCOMPLETE: usize = usize::MAX - 1;
 
 /// The locale of the C runtime `st` on this thread.
 pub fn state_in(st: impl Crt) -> State {
@@ -19,8 +32,8 @@ pub fn state_in(st: impl Crt) -> State {
 /// The locale a `_locale_t` argument gives (D892, D895): the categories of
 /// the block `_create_locale` made, or `st`'s locale on this thread when it
 /// is NULL.
-pub fn locale_of(st: impl Crt, locale: u64) -> State {
-    if locale == 0 { st.locale() } else { State(GuestPtr::<crt::abi::LocaleObject>::new(locale).read().state) }
+pub fn locale_of(st: impl Crt, locale: LocalePtr) -> State {
+    if locale.is_null() { st.locale() } else { State(field!(locale, LocaleObject.state).read()) }
 }
 
 /// The code page `st`'s narrow file names are in: UTF-8 in a UTF-8 locale,
@@ -30,7 +43,7 @@ pub fn file_codepage_in(st: impl Crt) -> u32 {
 }
 
 /// The `LC_CTYPE` locale of [`locale_of`].
-pub fn ctype_of(st: impl Crt, locale: u64) -> Locale {
+pub fn ctype_of(st: impl Crt, locale: LocalePtr) -> Locale {
     locale_of(st, locale).get(2)
 }
 
@@ -86,12 +99,12 @@ pub fn wide_to_mb_at(ctype: Locale, c: u32) -> Option<([u8; 4], usize)> {
 
 /// The character at `src`, at most `max` bytes, in the `LC_CTYPE` locale
 /// `ctype`: its UTF-16 units and bytes, or `None` if it is invalid there.
-pub fn read_character(ctype: Locale, src: u64, max: usize) -> Option<([u16; 2], usize, usize)> {
+pub fn read_character(ctype: Locale, src: GuestPtr<u8>, max: usize) -> Option<([u16; 2], usize, usize)> {
     if max == 0 {
         return None;
     }
     let mut bytes = [0; 4];
-    bytes[0] = ptr::read_u8(src);
+    bytes[0] = src.read();
     let n = if ctype == Locale::Utf8 {
         match bytes[0] {
             0..=0x7f => 1,
@@ -107,7 +120,7 @@ pub fn read_character(ctype: Locale, src: u64, max: usize) -> Option<([u16; 2], 
         return None;
     }
     for (i, byte) in bytes.iter_mut().enumerate().take(n).skip(1) {
-        *byte = GuestPtr::<u8>::new(src).add(i).read();
+        *byte = src.add(i).read();
         if *byte == 0 {
             return None;
         }
@@ -115,116 +128,96 @@ pub fn read_character(ctype: Locale, src: u64, max: usize) -> Option<([u16; 2], 
     mb_to_wide_at(ctype, &bytes[..n])
 }
 
-pub fn mbtowc_in(st: impl Crt, out: u64, src: u64, max: usize) -> i32 {
-    mbtowc_l_in(st, out, src, max, 0)
+pub fn mbtowc_in(st: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usize) -> i32 {
+    mbtowc_l_in(st, out, src, max, LocalePtr::null())
 }
 
 /// msvcrt's gives 0 for no bytes, without an error (r1, D1402).
-pub fn mbtowc_l_in<S: Crt>(st: S, out: u64, src: u64, max: usize, locale: u64) -> i32 {
-    if src == 0 || S::LEGACY_TEXT && max == 0 {
+pub fn mbtowc_l_in<S: Crt>(st: S, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usize, locale: LocalePtr) -> i32 {
+    if src.is_null() || S::LEGACY_TEXT && max == 0 {
         return 0;
     }
     let Some((units, count, bytes)) = read_character(ctype_of(st, locale), src, max) else {
         errno::set_in(st, errno::EILSEQ);
         return -1;
     };
-    if out != 0 {
-        ptr::write_u16(out, if count == 1 { units[0] } else { 0xfffd });
-    }
+    answer(out, if count == 1 { units[0] } else { 0xfffd });
     if units[0] == 0 { 0 } else { bytes as i32 }
 }
 
-pub fn wctomb_in(st: impl Crt, out: u64, unit: u16) -> i32 {
-    wctomb_l_in(st, out, unit, 0)
+pub fn wctomb_in(st: impl Crt, out: GuestPtr<u8>, unit: u16) -> i32 {
+    wctomb_l_in(st, out, unit, LocalePtr::null())
 }
 
-pub fn wctomb_l_in(st: impl Crt, out: u64, unit: u16, locale: u64) -> i32 {
-    if out == 0 {
+pub fn wctomb_l_in(st: impl Crt, out: GuestPtr<u8>, unit: u16, locale: LocalePtr) -> i32 {
+    if out.is_null() {
         return 0;
     }
     let Some((b, n)) = wide_to_mb_at(ctype_of(st, locale), u32::from(unit)) else {
         errno::set_in(st, errno::EILSEQ);
         return -1;
     };
-    for (i, &v) in b[..n].iter().enumerate() {
-        GuestPtr::<u8>::new(out).add(i).write(v);
-    }
+    put(out, &b[..n]);
     n as i32
 }
 
-pub fn mbstowcs_in(st: impl Crt, out: u64, src: u64, max: usize) -> usize {
-    mbstowcs_l_in(st, out, src, max, 0)
+pub fn mbstowcs_in(st: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usize) -> usize {
+    mbstowcs_l_in(st, out, src, max, LocalePtr::null())
 }
 
-pub fn mbstowcs_l_in(st: impl Crt, out: u64, src: u64, max: usize, locale: u64) -> usize {
-    if src == 0 || max > i32::MAX as usize {
-        return crate::invalid::fail_in(st, usize::MAX);
+pub fn mbstowcs_l_in(st: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usize, locale: LocalePtr) -> usize {
+    if src.is_null() || max > i32::MAX as usize {
+        return crate::invalid::fail_late(st, INVALID);
     }
     let ctype = ctype_of(st, locale);
     let (mut bytes, mut written) = (0, 0);
-    while out == 0 || written < max {
-        let Some((units, n, used)) = read_character(ctype, src + bytes, 4) else {
+    while out.is_null() || written < max {
+        let Some((units, n, used)) = read_character(ctype, src.add(bytes), 4) else {
             errno::set_in(st, errno::EILSEQ);
-            return usize::MAX;
+            return INVALID;
         };
-        if out != 0 && n > max - written {
-            break;
-        }
-        if out != 0 {
-            for (i, &u) in units[..n].iter().enumerate() {
-                GuestPtr::<u16>::new(out).add(written + i).write(u);
+        if !out.is_null() {
+            if n > max - written {
+                break;
             }
+            put(out.add(written), &units[..n]);
         }
         if units[0] == 0 {
             break;
         }
         written += n;
-        bytes += used as u64;
+        bytes += used;
     }
     written
 }
 
-pub fn wcstombs_in(st: impl Crt, out: u64, src: u64, max: usize) -> usize {
-    wcstombs_l_in(st, out, src, max, 0)
+pub fn wcstombs_in(st: impl Crt, out: GuestPtr<u8>, src: GuestPtr<u16>, max: usize) -> usize {
+    wcstombs_l_in(st, out, src, max, LocalePtr::null())
 }
 
-pub fn wcstombs_l_in(st: impl Crt, out: u64, src: u64, max: usize, locale: u64) -> usize {
-    if src == 0 || max > i32::MAX as usize {
-        return crate::invalid::fail_in(st, usize::MAX);
+pub fn wcstombs_l_in(st: impl Crt, out: GuestPtr<u8>, src: GuestPtr<u16>, max: usize, locale: LocalePtr) -> usize {
+    if src.is_null() || max > i32::MAX as usize {
+        return crate::invalid::fail_late(st, INVALID);
     }
     let ctype = ctype_of(st, locale);
-    if out == 0 && ctype == Locale::C {
+    if out.is_null() && ctype == Locale::C {
         // The units are only counted, one with no byte too (run 52106714478
         // for msvcrt, for ucrtbase inferred).
-        return ptr::wcslen(src);
+        return ptr::wcslen(src.addr());
     }
     let (mut units, mut written) = (0, 0);
-    while out == 0 || written < max {
-        let u = GuestPtr::<u16>::new(src).add(units).read();
-        let mut c = u32::from(u);
-        let mut used = 1;
-        if (0xd800..=0xdbff).contains(&u) && ctype == Locale::Utf8 {
-            let low = GuestPtr::<u16>::new(src).add(units + 1).read();
-            if !(0xdc00..=0xdfff).contains(&low) {
-                errno::set_in(st, errno::EILSEQ);
-                return usize::MAX;
-            }
-            c = 0x10000 + ((u32::from(u) - 0xd800) << 10) + (u32::from(low) - 0xdc00);
-            used = 2;
-        }
-        let Some((b, n)) = wide_to_mb_at(ctype, c) else {
+    while out.is_null() || written < max {
+        let Some((b, n, used)) = next_wide(ctype, src.add(units)) else {
             errno::set_in(st, errno::EILSEQ);
-            return usize::MAX;
+            return INVALID;
         };
-        if out != 0 && n > max - written {
-            break;
-        }
-        if out != 0 {
-            for (i, &v) in b[..n].iter().enumerate() {
-                GuestPtr::<u8>::new(out).add(written + i).write(v);
+        if !out.is_null() {
+            if n > max - written {
+                break;
             }
+            put(out.add(written), &b[..n]);
         }
-        if u == 0 {
+        if b[0] == 0 {
             break;
         }
         written += n;
@@ -233,46 +226,46 @@ pub fn wcstombs_l_in(st: impl Crt, out: u64, src: u64, max: usize, locale: u64) 
     written
 }
 
-pub fn mbstrlen_in(st: impl Crt, s: u64) -> u64 {
-    mbstrlen_l_in(st, s, 0)
+pub fn mbstrlen_in(st: impl Crt, s: GuestPtr<u8>) -> usize {
+    mbstrlen_l_in(st, s, LocalePtr::null())
 }
 
-pub fn mbstrlen_l_in(st: impl Crt, s: u64, locale: u64) -> u64 {
-    if s == 0 {
-        return crate::invalid::fail_in(st, u64::MAX);
+pub fn mbstrlen_l_in(st: impl Crt, s: GuestPtr<u8>, locale: LocalePtr) -> usize {
+    if s.is_null() {
+        return crate::invalid::fail_in(st, INVALID);
     }
-    mb_characters(st, ctype_of(st, locale), s, u64::MAX)
+    mb_characters(st, ctype_of(st, locale), s, usize::MAX)
 }
 
 /// The characters of `s` in the `LC_CTYPE` locale `ctype` before the
 /// terminator or byte `max`, whichever comes first: `max` when no
 /// terminator ends a whole character within `max` bytes (Learn "strnlen,
 /// ..., _mbstrnlen"); an invalid character is -1 with `EILSEQ`.
-pub fn mb_characters(st: impl Crt, ctype: Locale, s: u64, max: u64) -> u64 {
-    let (mut n, mut at) = (0u64, s);
-    while at - s < max && ptr::read_u8(at) != 0 {
-        let room = (max - (at - s)).min(4) as usize;
-        let Some((_, _, used)) = read_character(ctype, at, room) else {
-            if room < 4 && read_character(ctype, at, 4).is_some() {
+pub fn mb_characters(st: impl Crt, ctype: Locale, s: GuestPtr<u8>, max: usize) -> usize {
+    let (mut n, mut at) = (0, 0);
+    while at < max && s.add(at).read() != 0 {
+        let room = (max - at).min(4);
+        let Some((_, _, used)) = read_character(ctype, s.add(at), room) else {
+            if room < 4 && read_character(ctype, s.add(at), 4).is_some() {
                 // A whole character does not fit before `max`.
                 return max;
             }
             errno::set_in(st, EILSEQ);
-            return u64::MAX;
+            return INVALID;
         };
         n += 1;
-        at += used as u64;
+        at += used;
     }
-    if at - s >= max { max } else { n }
+    if at >= max { max } else { n }
 }
 
-pub fn mbstrnlen_in(st: impl Crt, s: u64, max: u64) -> u64 {
-    mbstrnlen_l_in(st, s, max, 0)
+pub fn mbstrnlen_in(st: impl Crt, s: GuestPtr<u8>, max: usize) -> usize {
+    mbstrnlen_l_in(st, s, max, LocalePtr::null())
 }
 
-pub fn mbstrnlen_l_in(st: impl Crt, s: u64, max: u64, locale: u64) -> u64 {
-    if s == 0 || max > i32::MAX as u64 {
-        return crate::invalid::fail_in(st, u64::MAX);
+pub fn mbstrnlen_l_in(st: impl Crt, s: GuestPtr<u8>, max: usize, locale: LocalePtr) -> usize {
+    if s.is_null() || max > i32::MAX as usize {
+        return crate::invalid::fail_in(st, INVALID);
     }
     mb_characters(st, ctype_of(st, locale), s, max)
 }
@@ -292,19 +285,17 @@ pub static MBRLEN_STATE: AtomicU64 = AtomicU64::new(0);
 /// objects (r1 `locale-mbrtowc-split`, D888).
 pub static WCRTOMB_STATE: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
-pub fn state_at(ps: u64, internal: &AtomicU64) -> u64 {
-    if ps != 0 { ps } else { internal.as_ptr() as u64 }
+pub fn state_at(ps: GuestPtr<MbState>, internal: &'static AtomicU64) -> GuestPtr<MbState> {
+    if ps.is_null() { GuestPtr::new(internal.as_ptr() as u64) } else { ps }
 }
 
 /// `mbstate_t` ([`MbState`]): `_Wchar` and `_Byte` hold the pending
 /// sequence, `_State` is zero.
-pub fn load_pending(ps: u64) -> Pending {
-    let ps = GuestPtr::<MbState>::new(ps);
+pub fn load_pending(ps: GuestPtr<MbState>) -> Pending {
     Pending::unpack(field!(ps, MbState.wchar).read(), field!(ps, MbState.byte).read())
 }
 
-pub fn store_pending(ps: u64, p: Pending) {
-    let ps = GuestPtr::<MbState>::new(ps);
+pub fn store_pending(ps: GuestPtr<MbState>, p: Pending) {
     let (w, n) = p.pack();
     field!(ps, MbState.wchar).write(w);
     field!(ps, MbState.byte).write(n);
@@ -312,17 +303,17 @@ pub fn store_pending(ps: u64, p: Pending) {
 }
 
 /// `mbrtowc` in CRT state `cs`: its `LC_CTYPE` locale, its `errno`.
-pub fn mbrtowc_at(cs: impl Crt, out: u64, src: u64, n: u64, ps: u64) -> u64 {
-    let (src, n) = if src == 0 { (c"".as_ptr() as u64, 1) } else { (src, n) };
+fn mbrtowc_at(cs: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, n: usize, ps: GuestPtr<MbState>) -> usize {
+    let (src, n) = if src.is_null() { (GuestPtr::new(c"".as_ptr() as u64), 1) } else { (src, n) };
     let mut st = load_pending(ps);
-    let mut used = 0u64;
+    let mut used = 0;
     let ch = if state_in(cs).get(2) == Locale::Utf8 {
         loop {
             if used == n {
                 store_pending(ps, st);
-                return u64::MAX - 1;
+                return INCOMPLETE;
             }
-            let b = GuestPtr::<u8>::new(src).add(used as usize).read();
+            let b = src.add(used).read();
             used += 1;
             match utf8_step(&mut st, &[b]) {
                 Step::Done { ch, .. } => break ch,
@@ -330,187 +321,189 @@ pub fn mbrtowc_at(cs: impl Crt, out: u64, src: u64, n: u64, ps: u64) -> u64 {
                 Step::Invalid => {
                     store_pending(ps, Pending::default());
                     errno::set_in(cs, EILSEQ);
-                    return u64::MAX;
+                    return INVALID;
                 }
             }
         }
     } else {
         if n == 0 {
-            return u64::MAX - 1;
+            return INCOMPLETE;
         }
         used = 1;
-        let Some((units, _, _)) = mb_to_wide_in(cs, &[ptr::read_u8(src)]) else {
+        let Some((units, _, _)) = mb_to_wide_in(cs, &[src.read()]) else {
             errno::set_in(cs, EILSEQ);
-            return u64::MAX;
+            return INVALID;
         };
         u32::from(units[0])
     };
     store_pending(ps, Pending::default());
     let ch = crt::secure::single_wchar(ch);
-    if out != 0 {
-        ptr::write_u16(out, ch);
-    }
+    answer(out, ch);
     if ch == 0 { 0 } else { used }
 }
 
-pub fn mbrtowc_in(st: impl Crt, out: u64, src: u64, n: u64, ps: u64) -> u64 {
+pub fn mbrtowc_in(st: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, n: usize, ps: GuestPtr<MbState>) -> usize {
     mbrtowc_at(st, out, src, n, state_at(ps, &MBRTOWC_STATE))
 }
 
 pub static MBSRTOWCS_STATE: AtomicU64 = AtomicU64::new(0);
 
-pub fn mbsrtowcs_in(st: impl Crt, out: u64, src: u64, count: u64, ps: u64) -> u64 {
-    if src == 0 {
-        return crate::invalid::fail_in(st, u64::MAX);
+pub fn mbsrtowcs_in(
+    st: impl Crt,
+    out: GuestPtr<u16>,
+    src: GuestPtr<GuestPtr<u8>>,
+    count: usize,
+    ps: GuestPtr<MbState>,
+) -> usize {
+    if src.is_null() {
+        return crate::invalid::fail_late(st, INVALID);
     }
     let ps = state_at(ps, &MBSRTOWCS_STATE);
-    let mut at = ptr::read_ptr(src);
-    if at == 0 {
-        return crate::invalid::fail_in(st, u64::MAX);
+    let mut at = src.read();
+    if at.is_null() {
+        return crate::invalid::fail_late(st, INVALID);
     }
-    let mut n = 0u64;
-    while out == 0 || n < count {
+    let mut n = 0;
+    while out.is_null() || n < count {
         let mut unit = 0u16;
-        let used = mbrtowc_at(st, ptr::addr_of(&mut unit), at, u64::MAX, ps);
-        if used == u64::MAX {
-            if out != 0 {
-                ptr::write_ptr(src, at);
+        let used = mbrtowc_at(st, GuestPtr::of(&mut unit), at, usize::MAX, ps);
+        if used == INVALID {
+            if !out.is_null() {
+                src.write(at);
             }
-            return u64::MAX;
+            return INVALID;
         }
-        if out != 0 {
-            GuestPtr::<u16>::new(out).add(n as usize).write(unit);
+        if !out.is_null() {
+            out.add(n).write(unit);
         }
         if unit == 0 {
-            if out != 0 {
-                ptr::write_ptr(src, 0);
+            if !out.is_null() {
+                src.write(GuestPtr::null());
             }
             return n;
         }
-        at += used;
+        at = at.add(used);
         n += 1;
     }
-    ptr::write_ptr(src, at);
+    src.write(at);
     n
 }
 
 /// `wcsrtombs`'s, by CRT state (D888).
 pub static WCSRTOMBS_STATE: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
-pub fn wcsrtombs_in(st: impl Crt, out: u64, src: u64, count: u64, ps: u64) -> u64 {
-    if src == 0 {
-        return crate::invalid::fail_in(st, u64::MAX);
+pub fn wcsrtombs_in(
+    st: impl Crt,
+    out: GuestPtr<u8>,
+    src: GuestPtr<GuestPtr<u16>>,
+    count: usize,
+    ps: GuestPtr<MbState>,
+) -> usize {
+    if src.is_null() {
+        return crate::invalid::fail_late(st, INVALID);
     }
     let ps = state_at(ps, &WCSRTOMBS_STATE[st.index()]);
-    let at = ptr::read_ptr(src);
-    if at == 0 {
-        return crate::invalid::fail_in(st, u64::MAX);
+    let mut at = src.read();
+    if at.is_null() {
+        return crate::invalid::fail_late(st, INVALID);
     }
     store_pending(ps, Pending::default());
-    let units = GuestPtr::<u16>::new(at);
-    let dst = GuestPtr::<u8>::new(out);
-    let (mut i, mut n) = (0usize, 0u64);
+    let mut n = 0;
     loop {
-        let u = units.add(i).read();
-        let mut c = u32::from(u);
-        let mut used = 1;
-        if (0xd800..=0xdbff).contains(&u) && state_in(st).get(2) == Locale::Utf8 {
-            let low = units.add(i + 1).read();
-            if (0xdc00..=0xdfff).contains(&low) {
-                c = 0x10000 + ((u32::from(u) - 0xd800) << 10) + (u32::from(low) - 0xdc00);
-                used = 2;
-            }
-        }
-        let Some((b, k)) = wide_to_mb_in(st, c).filter(|_| !(0xd800..=0xdfff).contains(&c)) else {
-            if out != 0 {
-                ptr::write_ptr(src, units.add(i).addr());
+        let Some((b, k, used)) = next_wide(state_in(st).get(2), at) else {
+            if !out.is_null() {
+                src.write(at);
             }
             errno::set_in(st, EILSEQ);
-            return u64::MAX;
+            return INVALID;
         };
-        if out != 0 && n + k as u64 > count {
-            ptr::write_ptr(src, units.add(i).addr());
-            return n;
-        }
-        if out != 0 {
-            for (j, &v) in b[..k].iter().enumerate() {
-                dst.add(n as usize + j).write(v);
+        if !out.is_null() {
+            if n + k > count {
+                src.write(at);
+                return n;
             }
+            put(out.add(n), &b[..k]);
         }
-        if u == 0 {
-            if out != 0 {
-                ptr::write_ptr(src, 0);
+        if b[0] == 0 {
+            if !out.is_null() {
+                src.write(GuestPtr::null());
             }
             return n;
         }
-        n += k as u64;
-        i += used;
+        n += k;
+        at = at.add(used);
     }
 }
 
-pub fn mbrlen_in(st: impl Crt, src: u64, n: u64, ps: u64) -> u64 {
-    mbrtowc_at(st, 0, src, n, state_at(ps, &MBRLEN_STATE))
+pub fn mbrlen_in(st: impl Crt, src: GuestPtr<u8>, n: usize, ps: GuestPtr<MbState>) -> usize {
+    mbrtowc_at(st, GuestPtr::null(), src, n, state_at(ps, &MBRLEN_STATE))
 }
 
-pub fn wcrtomb_in(st: impl Crt, out: u64, wc: u16, ps: u64) -> u64 {
+pub fn wcrtomb_in(st: impl Crt, out: GuestPtr<u8>, wc: u16, ps: GuestPtr<MbState>) -> usize {
     let ps = state_at(ps, &WCRTOMB_STATE[st.index()]);
-    let (out, wc) = if out == 0 { (0, 0) } else { (out, wc) };
+    let wc = if out.is_null() { 0 } else { wc };
     store_pending(ps, Pending::default());
     let Some((b, k)) = wide_to_mb_in(st, u32::from(wc)) else {
         errno::set_in(st, EILSEQ);
-        return u64::MAX;
+        return INVALID;
     };
-    if out == 0 {
+    if out.is_null() {
         return 1;
     }
-    for (i, &v) in b[..k].iter().enumerate() {
-        GuestPtr::<u8>::new(out).add(i).write(v);
-    }
-    k as u64
+    put(out, &b[..k]);
+    k
 }
 
-pub fn fail_s(st: impl Crt, ret: u64, dst: u64, size: u64, e: i32, unit: u64) -> i32 {
-    if ret != 0 && e != EINVAL {
-        ptr::write_ptr(ret, 0);
+fn fail_s<U: Unit>(st: impl Crt, ret: GuestPtr<usize>, dst: GuestPtr<U>, size: usize, e: i32) -> i32 {
+    if e != EINVAL {
+        answer(ret, 0);
     }
-    if dst != 0 && size != 0 {
-        if unit == 2 { ptr::write_u16(dst, 0) } else { ptr::write_u8(dst, 0) }
+    if !dst.is_null() && size != 0 {
+        dst.write(U::NUL);
     }
     if e != EILSEQ {
-        crate::invalid::parameter_for(st);
+        return crate::invalid::fail_late_with(st, e, e);
     }
     errno::set_in(st, e);
     e
 }
 
-/// The next character of the narrow string at `src`: its UTF-16 units and
-/// bytes, or `None` if it is invalid in the locale.
-pub fn next_narrow(ctype: Locale, src: u64) -> Option<([u16; 2], usize, usize)> {
-    read_character(ctype, src, 4)
+pub fn mbstowcs_s_in(
+    st: impl Crt,
+    ret: GuestPtr<usize>,
+    dst: GuestPtr<u16>,
+    size: usize,
+    src: GuestPtr<u8>,
+    count: usize,
+) -> i32 {
+    mbstowcs_s_l_in(st, ret, dst, size, src, count, LocalePtr::null())
 }
 
-pub fn mbstowcs_s_in(st: impl Crt, ret: u64, dst: u64, size: u64, src: u64, count: u64) -> i32 {
-    mbstowcs_s_l_in(st, ret, dst, size, src, count, 0)
-}
-
-pub fn mbstowcs_s_l_in(st: impl Crt, ret: u64, dst: u64, size: u64, src: u64, count: u64, locale: u64) -> i32 {
-    if (dst == 0) != (size == 0) || src == 0 {
-        return fail_s(st, ret, dst, size, EINVAL, 2);
+pub fn mbstowcs_s_l_in(
+    st: impl Crt,
+    ret: GuestPtr<usize>,
+    dst: GuestPtr<u16>,
+    size: usize,
+    src: GuestPtr<u8>,
+    count: usize,
+    locale: LocalePtr,
+) -> i32 {
+    if dst.is_null() != (size == 0) || src.is_null() {
+        return fail_s(st, ret, dst, size, EINVAL);
     }
     let ctype = ctype_of(st, locale);
-    let (mut bytes, mut stored, mut truncated) = (0u64, 0u64, false);
+    let (mut bytes, mut stored, mut truncated) = (0, 0, false);
     loop {
-        if dst != 0 && count != TRUNCATE && stored == count {
+        if !dst.is_null() && count != TRUNCATE && stored == count {
             break;
         }
-        let Some((units, n, used)) = next_narrow(ctype, src + bytes) else {
-            return fail_s(st, ret, dst, size, EILSEQ, 2);
+        let Some((units, n, used)) = read_character(ctype, src.add(bytes), 4) else {
+            return fail_s(st, ret, dst, size, EILSEQ);
         };
         if units[0] == 0 {
             break;
         }
-        let n = n as u64;
-        if dst != 0 {
+        if !dst.is_null() {
             if count != TRUNCATE && stored + n > count {
                 break;
             }
@@ -519,31 +512,27 @@ pub fn mbstowcs_s_l_in(st: impl Crt, ret: u64, dst: u64, size: u64, src: u64, co
                     truncated = true;
                     break;
                 }
-                return fail_s(st, ret, dst, size, ERANGE, 2);
+                return fail_s(st, ret, dst, size, ERANGE);
             }
-            for (i, &u) in units[..n as usize].iter().enumerate() {
-                GuestPtr::<u16>::new(dst).add(stored as usize + i).write(u);
-            }
+            put(dst.add(stored), &units[..n]);
         }
         stored += n;
-        bytes += used as u64;
+        bytes += used;
     }
-    if dst != 0 {
-        GuestPtr::<u16>::new(dst).add(stored as usize).write(0);
+    if !dst.is_null() {
+        dst.add(stored).write(0);
     }
-    if ret != 0 {
-        ptr::write_ptr(ret, stored + 1);
-    }
+    answer(ret, stored + 1);
     if truncated { STRUNCATE } else { 0 }
 }
 
 /// The next character of the UTF-16 string at `src` (a surrogate pair is
 /// one in UTF-8) in the locale's code page: its bytes and the units it
-/// took, or `None`.
-pub fn next_wide(ctype: Locale, src: u64) -> Option<([u8; 4], usize, u64)> {
-    let u = ptr::read_u16(src);
+/// took, or `None`. The terminator is the only one whose first byte is 0.
+pub fn next_wide(ctype: Locale, src: GuestPtr<u16>) -> Option<([u8; 4], usize, usize)> {
+    let u = src.read();
     if (0xd800..=0xdbff).contains(&u) && ctype == Locale::Utf8 {
-        let low = GuestPtr::<u16>::new(src).add(1).read();
+        let low = src.add(1).read();
         if !(0xdc00..=0xdfff).contains(&low) {
             return None;
         }
@@ -553,56 +542,66 @@ pub fn next_wide(ctype: Locale, src: u64) -> Option<([u8; 4], usize, u64)> {
     wide_to_mb_at(ctype, u32::from(u)).map(|(b, n)| (b, n, 1))
 }
 
-pub fn wcstombs_s_in(st: impl Crt, ret: u64, dst: u64, size: u64, src: u64, count: u64) -> i32 {
-    wcstombs_s_l_in(st, ret, dst, size, src, count, 0)
+pub fn wcstombs_s_in(
+    st: impl Crt,
+    ret: GuestPtr<usize>,
+    dst: GuestPtr<u8>,
+    size: usize,
+    src: GuestPtr<u16>,
+    count: usize,
+) -> i32 {
+    wcstombs_s_l_in(st, ret, dst, size, src, count, LocalePtr::null())
 }
 
-pub fn wcstombs_s_l_in(st: impl Crt, ret: u64, dst: u64, size: u64, src: u64, count: u64, locale: u64) -> i32 {
-    if (dst == 0) != (size == 0) || src == 0 {
-        return fail_s(st, ret, dst, size, EINVAL, 1);
+pub fn wcstombs_s_l_in(
+    st: impl Crt,
+    ret: GuestPtr<usize>,
+    dst: GuestPtr<u8>,
+    size: usize,
+    src: GuestPtr<u16>,
+    count: usize,
+    locale: LocalePtr,
+) -> i32 {
+    if dst.is_null() != (size == 0) || src.is_null() {
+        return fail_s(st, ret, dst, size, EINVAL);
     }
     let ctype = ctype_of(st, locale);
-    let (mut units, mut stored, mut truncated) = (0u64, 0u64, false);
+    let (mut units, mut stored, mut truncated) = (0, 0, false);
     loop {
-        if dst != 0 && count != TRUNCATE && stored == count {
+        if !dst.is_null() && count != TRUNCATE && stored == count {
             break;
         }
-        if GuestPtr::<u16>::new(src).add(units as usize).read() == 0 {
-            break;
-        }
-        let Some((b, n, used)) = next_wide(ctype, src + 2 * units) else {
-            return fail_s(st, ret, dst, size, EILSEQ, 1);
+        let Some((b, n, used)) = next_wide(ctype, src.add(units)) else {
+            return fail_s(st, ret, dst, size, EILSEQ);
         };
-        let n = n as u64;
-        if dst != 0 {
+        if b[0] == 0 {
+            break;
+        }
+        if !dst.is_null() {
             if count != TRUNCATE && stored + n > count {
                 break;
             }
             let capacity = if count == TRUNCATE { size } else { size - 1 };
-            if !crt::secure::conversion_fits(capacity, stored, n) {
+            if !crt::secure::conversion_fits(capacity as u64, stored as u64, n as u64) {
                 if count == TRUNCATE {
                     truncated = true;
                     break;
                 }
-                return fail_s(st, ret, dst, size, ERANGE, 1);
+                return fail_s(st, ret, dst, size, ERANGE);
             }
-            for (i, &v) in b[..n as usize].iter().enumerate() {
-                GuestPtr::<u8>::new(dst).add(stored as usize + i).write(v);
-            }
+            put(dst.add(stored), &b[..n]);
         }
         stored += n;
         units += used;
     }
-    if dst != 0 {
+    if !dst.is_null() {
         if stored == size {
             stored -= 1;
             truncated = true;
         }
-        GuestPtr::<u8>::new(dst).add(stored as usize).write(0);
+        dst.add(stored).write(0);
     }
-    if ret != 0 {
-        ptr::write_ptr(ret, stored + 1);
-    }
+    answer(ret, stored + 1);
     if truncated { STRUNCATE } else { 0 }
 }
 
@@ -626,12 +625,12 @@ pub fn wctob_in(st: impl Crt, c: u16) -> i32 {
     }
 }
 
-pub fn mblen_in(st: impl Crt, src: u64, max: usize) -> i32 {
-    mblen_l_in(st, src, max, 0)
+pub fn mblen_in(st: impl Crt, src: GuestPtr<u8>, max: usize) -> i32 {
+    mblen_l_in(st, src, max, LocalePtr::null())
 }
 
-pub fn mblen_l_in(st: impl Crt, src: u64, max: usize, locale: u64) -> i32 {
-    mbtowc_l_in(st, 0, src, max, locale)
+pub fn mblen_l_in(st: impl Crt, src: GuestPtr<u8>, max: usize, locale: LocalePtr) -> i32 {
+    mbtowc_l_in(st, GuestPtr::null(), src, max, locale)
 }
 
 /// `mbsrtowcs_s`'s internal state, shared by the twin as `mbsrtowcs`'s
@@ -645,86 +644,93 @@ pub static WCSRTOMBS_S_STATE: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
 /// An `EILSEQ` of a restartable `_s` conversion (Learn): the count -1, the
 /// destination emptied, no handler.
-pub fn ilseq_s(st: impl Crt, ret: u64, dst: u64, size: u64, unit: u64) -> i32 {
-    if ret != 0 {
-        ptr::write_ptr(ret, u64::MAX);
-    }
-    fail_s(st, 0, dst, size, EILSEQ, unit)
+fn ilseq_s<U: Unit>(st: impl Crt, ret: GuestPtr<usize>, dst: GuestPtr<U>, size: usize) -> i32 {
+    answer(ret, INVALID);
+    fail_s(st, GuestPtr::null(), dst, size, EILSEQ)
 }
 
-pub fn mbsrtowcs_s_in(st: impl Crt, ret: u64, dst: u64, size: u64, src: u64, count: u64, ps: u64) -> i32 {
-    if (dst == 0) != (size == 0) || src == 0 || ptr::read_ptr(src) == 0 {
-        return fail_s(st, ret, dst, size, EINVAL, 2);
+pub fn mbsrtowcs_s_in(
+    st: impl Crt,
+    ret: GuestPtr<usize>,
+    dst: GuestPtr<u16>,
+    size: usize,
+    src: GuestPtr<GuestPtr<u8>>,
+    count: usize,
+    ps: GuestPtr<MbState>,
+) -> i32 {
+    let mut at = if src.is_null() { GuestPtr::null() } else { src.read() };
+    if dst.is_null() != (size == 0) || at.is_null() {
+        return fail_s(st, ret, dst, size, EINVAL);
     }
     let ps = state_at(ps, &MBSRTOWCS_S_STATE);
-    let mut at = ptr::read_ptr(src);
-    let (mut n, mut truncated) = (0u64, false);
+    let (mut n, mut truncated) = (0, false);
     loop {
-        if dst != 0 && count != TRUNCATE && n == count {
+        if !dst.is_null() && count != TRUNCATE && n == count {
             break;
         }
         let mut unit = 0u16;
-        let used = mbrtowc_at(st, ptr::addr_of(&mut unit), at, u64::MAX, ps);
-        if used == u64::MAX {
-            return ilseq_s(st, ret, dst, size, 2);
+        let used = mbrtowc_at(st, GuestPtr::of(&mut unit), at, usize::MAX, ps);
+        if used == INVALID {
+            return ilseq_s(st, ret, dst, size);
         }
         if unit == 0 {
-            if dst != 0 {
-                GuestPtr::<u16>::new(dst).add(n as usize).write(0);
-                ptr::write_ptr(src, 0);
+            if !dst.is_null() {
+                dst.add(n).write(0);
+                src.write(GuestPtr::null());
             }
-            if ret != 0 {
-                ptr::write_ptr(ret, n + 1);
-            }
+            answer(ret, n + 1);
             return 0;
         }
-        if dst != 0 {
+        if !dst.is_null() {
             if n + 1 >= size {
                 if count == TRUNCATE {
                     truncated = true;
                     break;
                 }
-                return fail_s(st, ret, dst, size, ERANGE, 2);
+                return fail_s(st, ret, dst, size, ERANGE);
             }
-            GuestPtr::<u16>::new(dst).add(n as usize).write(unit);
+            dst.add(n).write(unit);
         }
         n += 1;
-        at += used;
+        at = at.add(used);
     }
-    GuestPtr::<u16>::new(dst).add(n as usize).write(0);
-    ptr::write_ptr(src, at);
-    if ret != 0 {
-        ptr::write_ptr(ret, n + 1);
-    }
+    dst.add(n).write(0);
+    src.write(at);
+    answer(ret, n + 1);
     if truncated { STRUNCATE } else { 0 }
 }
 
-pub fn wcsrtombs_s_in(st: impl Crt, ret: u64, dst: u64, size: u64, src: u64, count: u64, ps: u64) -> i32 {
-    if (dst == 0) != (size == 0) || src == 0 || ptr::read_ptr(src) == 0 {
-        return fail_s(st, ret, dst, size, EINVAL, 1);
+pub fn wcsrtombs_s_in(
+    st: impl Crt,
+    ret: GuestPtr<usize>,
+    dst: GuestPtr<u8>,
+    size: usize,
+    src: GuestPtr<GuestPtr<u16>>,
+    count: usize,
+    ps: GuestPtr<MbState>,
+) -> i32 {
+    let mut at = if src.is_null() { GuestPtr::null() } else { src.read() };
+    if dst.is_null() != (size == 0) || at.is_null() {
+        return fail_s(st, ret, dst, size, EINVAL);
     }
     store_pending(state_at(ps, &WCSRTOMBS_S_STATE[st.index()]), Pending::default());
-    let mut at = ptr::read_ptr(src);
-    let (mut n, mut truncated) = (0u64, false);
+    let (mut n, mut truncated) = (0, false);
     loop {
-        if dst != 0 && count != TRUNCATE && n == count {
+        if !dst.is_null() && count != TRUNCATE && n == count {
             break;
         }
-        if ptr::read_u16(at) == 0 {
-            if dst != 0 {
-                GuestPtr::<u8>::new(dst).add(n as usize).write(0);
-                ptr::write_ptr(src, 0);
+        let Some((b, k, used)) = next_wide(state_in(st).get(2), at) else {
+            return ilseq_s(st, ret, dst, size);
+        };
+        if b[0] == 0 {
+            if !dst.is_null() {
+                dst.add(n).write(0);
+                src.write(GuestPtr::null());
             }
-            if ret != 0 {
-                ptr::write_ptr(ret, n + 1);
-            }
+            answer(ret, n + 1);
             return 0;
         }
-        let Some((b, k, used)) = next_wide(state_in(st).get(2), at) else {
-            return ilseq_s(st, ret, dst, size, 1);
-        };
-        let k = k as u64;
-        if dst != 0 {
+        if !dst.is_null() {
             if count != TRUNCATE && n + k > count {
                 break;
             }
@@ -733,86 +739,87 @@ pub fn wcsrtombs_s_in(st: impl Crt, ret: u64, dst: u64, size: u64, src: u64, cou
                     truncated = true;
                     break;
                 }
-                return fail_s(st, ret, dst, size, ERANGE, 1);
+                return fail_s(st, ret, dst, size, ERANGE);
             }
-            for (i, &v) in b[..k as usize].iter().enumerate() {
-                GuestPtr::<u8>::new(dst).add(n as usize + i).write(v);
-            }
+            put(dst.add(n), &b[..k]);
         }
         n += k;
-        at += 2 * used;
+        at = at.add(used);
     }
-    GuestPtr::<u8>::new(dst).add(n as usize).write(0);
-    ptr::write_ptr(src, at);
-    if ret != 0 {
-        ptr::write_ptr(ret, n + 1);
-    }
+    dst.add(n).write(0);
+    src.write(at);
+    answer(ret, n + 1);
     if truncated { STRUNCATE } else { 0 }
 }
 
-pub fn wcrtomb_s_in(st: impl Crt, ret: u64, out: u64, size: u64, wc: u16, ps: u64) -> i32 {
-    store_pending(state_at(ps, &WCRTOMB_S_STATE[st.index()]), Pending::default());
-    if out == 0 {
-        if ret != 0 {
-            ptr::write_ptr(ret, 1);
-        }
-        return 0;
+/// A buffer of size 0 gets the one byte of a character that has one, as on
+/// Windows; without a buffer and a size the character is only measured (native
+/// run C4, D1461).
+pub fn wcrtomb_s_in(
+    st: impl Crt,
+    ret: GuestPtr<usize>,
+    out: GuestPtr<u8>,
+    size: usize,
+    wc: u16,
+    ps: GuestPtr<MbState>,
+) -> i32 {
+    if out.is_null() && size > 0 {
+        return crate::invalid::fail_in(st, EINVAL);
     }
+    store_pending(state_at(ps, &WCRTOMB_S_STATE[st.index()]), Pending::default());
     let Some((b, k)) = wide_to_mb_in(st, u32::from(wc)).filter(|_| !(0xd800..=0xdfff).contains(&wc)) else {
-        if ret != 0 {
-            ptr::write_ptr(ret, u64::MAX);
-        }
+        answer(ret, INVALID);
         errno::set_in(st, EILSEQ);
         return EILSEQ;
     };
-    if size == 0 || (k as u64) > size {
-        return crate::invalid::fail_in(st, EINVAL);
+    if !out.is_null() {
+        if k > size.max(1) {
+            return crate::invalid::fail_in(st, EINVAL);
+        }
+        put(out, &b[..k]);
     }
-    for (i, &v) in b[..k].iter().enumerate() {
-        GuestPtr::<u8>::new(out).add(i).write(v);
-    }
-    if ret != 0 {
-        ptr::write_ptr(ret, k as u64);
-    }
+    answer(ret, k);
     0
 }
 
-pub fn wctomb_s_in(st: impl Crt, ret: u64, out: u64, size: u64, wc: u16) -> i32 {
-    wctomb_s_l_in(st, ret, out, size, wc, 0)
+pub fn wctomb_s_in(st: impl Crt, ret: GuestPtr<i32>, out: GuestPtr<u8>, size: usize, wc: u16) -> i32 {
+    wctomb_s_l_in(st, ret, out, size, wc, LocalePtr::null())
 }
 
-/// msvcrt answers whether the encoding has states, 0, for a NULL buffer with a
-/// size, and measures the character for one without (native run 52106714478,
-/// D1418); in ucrtbase it is the other way round, by Learn.
-pub fn wctomb_s_l_in<S: Crt>(st: S, ret: u64, out: u64, size: u64, wc: u16, locale: u64) -> i32 {
-    let asks = out == 0 && (size > 0) == S::LEGACY_TEXT;
-    if (out == 0 && size > 0 && !asks) || size > i32::MAX as u64 {
-        return crate::invalid::fail_in(st, EINVAL);
-    }
-    if asks {
-        if ret != 0 {
-            ptr::write_u32(ret, 0);
-        }
+/// A NULL buffer with a size asks whether the encoding has states: 0. Without a
+/// size the character is measured (native runs 52106714478 for msvcrt, D1418, and
+/// C4 for both, D1461; Learn has it the other way round).
+pub fn wctomb_s_l_in(
+    st: impl Crt,
+    ret: GuestPtr<i32>,
+    out: GuestPtr<u8>,
+    size: usize,
+    wc: u16,
+    locale: LocalePtr,
+) -> i32 {
+    if out.is_null() && size > 0 {
+        answer(ret, 0);
         return 0;
     }
+    if size > i32::MAX as usize {
+        return crate::invalid::fail_in(st, EINVAL);
+    }
     let Some((b, k)) = wide_to_mb_at(ctype_of(st, locale), u32::from(wc)) else {
-        if ret != 0 {
-            ptr::write_u32(ret, u32::MAX);
+        if size > 0 {
+            out.write(0);
         }
+        answer(ret, -1);
         errno::set_in(st, EILSEQ);
         return EILSEQ;
     };
-    if out != 0 {
-        if (k as u64) > size {
-            return crate::invalid::fail_in(st, EINVAL);
+    if !out.is_null() {
+        if k > size {
+            answer(ret, -1);
+            return crate::invalid::fail_with(st, ERANGE, ERANGE);
         }
-        for (i, &v) in b[..k].iter().enumerate() {
-            GuestPtr::<u8>::new(out).add(i).write(v);
-        }
+        put(out, &b[..k]);
     }
-    if ret != 0 {
-        ptr::write_u32(ret, k as u32);
-    }
+    answer(ret, k as i32);
     0
 }
 
@@ -820,44 +827,43 @@ pub fn wctomb_s_l_in<S: Crt>(st: S, ret: u64, out: u64, size: u64, wc: u16, loca
 /// name or NULL: the result in UTF-16 in the 512 units at `buf`. A name with a
 /// unit above 0x7F, or longer than 255 units, names no locale minwine has:
 /// NULL (inferred).
-pub fn wsetlocale(category: i32, name: u64, buf: u64, setlocale: impl Fn(u64) -> u64) -> u64 {
+pub fn wsetlocale(
+    category: i32,
+    name: GuestPtr<u16>,
+    buf: GuestPtr<[u16; 512]>,
+    setlocale: impl Fn(GuestPtr<u8>) -> GuestPtr<u8>,
+) -> GuestPtr<u16> {
     let mut narrow = [0u8; 256];
-    let arg = if name == 0 {
-        0
+    let arg = if name.is_null() {
+        GuestPtr::null()
     } else {
-        let w = GuestPtr::<u16>::new(name);
         let mut i = 0;
         loop {
-            let u = w.add(i).read();
+            let u = name.add(i).read();
             if u == 0 {
                 break;
             }
             if u >= 0x80 || i == narrow.len() - 1 {
                 // An invalid category reports as `setlocale` reports it.
                 if !(0..=5).contains(&category) {
-                    setlocale(0);
+                    setlocale(GuestPtr::null());
                 }
-                return 0;
+                return GuestPtr::null();
             }
             narrow[i] = u as u8;
             i += 1;
         }
-        ptr::addr_of(&mut narrow)
+        GuestPtr::of(&mut narrow).cast()
     };
     let r = setlocale(arg);
-    if r == 0 {
-        return 0;
+    if r.is_null() {
+        return GuestPtr::null();
     }
-    let out = GuestPtr::<u16>::new(buf);
-    let mut i = 0;
-    while i < 511 {
-        let b = GuestPtr::<u8>::new(r).add(i).read();
-        if b == 0 {
-            break;
-        }
-        out.add(i).write(u16::from(b));
-        i += 1;
+    let out = buf.cast::<u16>();
+    let n = length_within(r, 511);
+    for i in 0..n {
+        out.add(i).write(r.add(i).read().into());
     }
-    out.add(i).write(0);
-    out.addr()
+    out.add(n).write(0);
+    out
 }

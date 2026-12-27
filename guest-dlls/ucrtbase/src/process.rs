@@ -37,6 +37,8 @@
 //! D676 item 3). The module helpers touch no CRT state, so their twins are
 //! `exports.def` aliases.
 
+use crt_text::environ::{EnvUnit, Table};
+use guest_common::handle::Handle;
 use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::SecurityAttributes;
 use nt_types::{Ptr, SPtr};
@@ -50,200 +52,156 @@ use crate::{invalid, lowio, startup, stdio};
 use crt::spawn::{self, Text};
 // The cores this DLL shares with msvcrt.dll (D1329).
 pub(crate) use crt_text::process::*;
+use crt_text::unit::Unit;
 
 // ------------------------------------------------------------- exports
 
 /// The `v` forms: `(mode, name, argv[, envp])`; each plain name with its
 /// `_o_` twin (D154).
 macro_rules! spawn_v {
-    ($($name:ident, $twin:ident, $core:ident, $path:literal;)*) => {$(
+    ($($name:ident, $twin:ident, $unit:ty, $path:literal;)*) => {$(
         #[doc = concat!("`intptr_t ", stringify!($name), "(int mode, name, argv)`")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(mode: i32, name: Ptr, argv: Ptr) -> i64 {
-            $core(State::App, mode, nt_types::wide(name), nt_types::wide(argv), 0, $path)
+        pub extern "C" fn $name(mode: i32, name: GuestPtr<$unit>, argv: Table<$unit>) -> isize {
+            spawn_in(State::App, mode, name, argv, GuestPtr::null(), $path)
         }
         #[doc = concat!("`", stringify!($name), "` with the OS CRT state (D154)")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $twin(mode: i32, name: Ptr, argv: Ptr) -> i64 {
-            $core(State::Os, mode, nt_types::wide(name), nt_types::wide(argv), 0, $path)
+        pub extern "C" fn $twin(mode: i32, name: GuestPtr<$unit>, argv: Table<$unit>) -> isize {
+            spawn_in(State::Os, mode, name, argv, GuestPtr::null(), $path)
         }
     )*};
 }
 
 macro_rules! spawn_ve {
-    ($($name:ident, $twin:ident, $core:ident, $path:literal;)*) => {$(
+    ($($name:ident, $twin:ident, $unit:ty, $path:literal;)*) => {$(
         #[doc = concat!("`intptr_t ", stringify!($name), "(int mode, name, argv, envp)`")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(mode: i32, name: Ptr, argv: Ptr, envp: Ptr) -> i64 {
-            $core(State::App, mode, nt_types::wide(name), nt_types::wide(argv), nt_types::wide(envp), $path)
+        pub extern "C" fn $name(mode: i32, name: GuestPtr<$unit>, argv: Table<$unit>, envp: Table<$unit>) -> isize {
+            spawn_in(State::App, mode, name, argv, envp, $path)
         }
         #[doc = concat!("`", stringify!($name), "` with the OS CRT state (D154)")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $twin(mode: i32, name: Ptr, argv: Ptr, envp: Ptr) -> i64 {
-            $core(State::Os, mode, nt_types::wide(name), nt_types::wide(argv), nt_types::wide(envp), $path)
+        pub extern "C" fn $twin(mode: i32, name: GuestPtr<$unit>, argv: Table<$unit>, envp: Table<$unit>) -> isize {
+            spawn_in(State::Os, mode, name, argv, envp, $path)
         }
     )*};
 }
 
 /// The exec forms: `_P_OVERLAY` spawns.
 macro_rules! exec_v {
-    ($($name:ident, $twin:ident, $core:ident, $path:literal;)*) => {$(
+    ($($name:ident, $twin:ident, $unit:ty, $path:literal;)*) => {$(
         #[doc = concat!("`intptr_t ", stringify!($name), "(name, argv)`")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(name: Ptr, argv: Ptr) -> i64 {
-            $core(State::App, P_OVERLAY, nt_types::wide(name), nt_types::wide(argv), 0, $path)
+        pub extern "C" fn $name(name: GuestPtr<$unit>, argv: Table<$unit>) -> isize {
+            spawn_in(State::App, P_OVERLAY, name, argv, GuestPtr::null(), $path)
         }
         #[doc = concat!("`", stringify!($name), "` with the OS CRT state (D154)")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $twin(name: Ptr, argv: Ptr) -> i64 {
-            $core(State::Os, P_OVERLAY, nt_types::wide(name), nt_types::wide(argv), 0, $path)
+        pub extern "C" fn $twin(name: GuestPtr<$unit>, argv: Table<$unit>) -> isize {
+            spawn_in(State::Os, P_OVERLAY, name, argv, GuestPtr::null(), $path)
         }
     )*};
 }
 
 macro_rules! exec_ve {
-    ($($name:ident, $twin:ident, $core:ident, $path:literal;)*) => {$(
+    ($($name:ident, $twin:ident, $unit:ty, $path:literal;)*) => {$(
         #[doc = concat!("`intptr_t ", stringify!($name), "(name, argv, envp)`")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(name: Ptr, argv: Ptr, envp: Ptr) -> i64 {
-            $core(State::App, P_OVERLAY, nt_types::wide(name), nt_types::wide(argv), nt_types::wide(envp), $path)
+        pub extern "C" fn $name(name: GuestPtr<$unit>, argv: Table<$unit>, envp: Table<$unit>) -> isize {
+            spawn_in(State::App, P_OVERLAY, name, argv, envp, $path)
         }
         #[doc = concat!("`", stringify!($name), "` with the OS CRT state (D154)")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $twin(name: Ptr, argv: Ptr, envp: Ptr) -> i64 {
-            $core(State::Os, P_OVERLAY, nt_types::wide(name), nt_types::wide(argv), nt_types::wide(envp), $path)
+        pub extern "C" fn $twin(name: GuestPtr<$unit>, argv: Table<$unit>, envp: Table<$unit>) -> isize {
+            spawn_in(State::Os, P_OVERLAY, name, argv, envp, $path)
         }
     )*};
 }
 
 spawn_v! {
-    _spawnv, _o__spawnv, spawn_a, false;
-    _spawnvp, _o__spawnvp, spawn_a, true;
-    _wspawnv, _o__wspawnv, spawn_w, false;
-    _wspawnvp, _o__wspawnvp, spawn_w, true;
+    _spawnv, _o__spawnv, u8, false;
+    _spawnvp, _o__spawnvp, u8, true;
+    _wspawnv, _o__wspawnv, u16, false;
+    _wspawnvp, _o__wspawnvp, u16, true;
 }
 
 spawn_ve! {
-    _spawnve, _o__spawnve, spawn_a, false;
-    _spawnvpe, _o__spawnvpe, spawn_a, true;
-    _wspawnve, _o__wspawnve, spawn_w, false;
-    _wspawnvpe, _o__wspawnvpe, spawn_w, true;
+    _spawnve, _o__spawnve, u8, false;
+    _spawnvpe, _o__spawnvpe, u8, true;
+    _wspawnve, _o__wspawnve, u16, false;
+    _wspawnvpe, _o__wspawnvpe, u16, true;
 }
 
 exec_v! {
-    _execv, _o__execv, spawn_a, false;
-    _execvp, _o__execvp, spawn_a, true;
-    _wexecv, _o__wexecv, spawn_w, false;
-    _wexecvp, _o__wexecvp, spawn_w, true;
+    _execv, _o__execv, u8, false;
+    _execvp, _o__execvp, u8, true;
+    _wexecv, _o__wexecv, u16, false;
+    _wexecvp, _o__wexecvp, u16, true;
 }
 
 exec_ve! {
-    _execve, _o__execve, spawn_a, false;
-    _execvpe, _o__execvpe, spawn_a, true;
-    _wexecve, _o__wexecve, spawn_w, false;
-    _wexecvpe, _o__wexecvpe, spawn_w, true;
+    _execve, _o__execve, u8, false;
+    _execvpe, _o__execvpe, u8, true;
+    _wexecve, _o__wexecve, u16, false;
+    _wexecvpe, _o__wexecvpe, u16, true;
 }
 
 // The variadic forms: `ptr.rs`'s entry thunks pass the address of the
 // list (the slot of `arg0`) as `va` (D103). They have no `_o_` twins.
 
-pub extern "C" fn spawnl_va(mode: i32, name: Ptr, va: Ptr) -> i64 {
-    let name = nt_types::wide(name);
-    let va = nt_types::wide(va);
-    spawn_a(State::App, mode, name, va, 0, false)
+/// No `envp`: the child gets the process's environment.
+fn no_envp<U>(_args: Table<U>) -> Table<U> {
+    GuestPtr::null()
 }
-pub extern "C" fn spawnle_va(mode: i32, name: Ptr, va: Ptr) -> i64 {
-    let name = nt_types::wide(name);
-    let va = nt_types::wide(va);
-    spawn_a(State::App, mode, name, va, envp_after(va), false)
+
+macro_rules! spawn_l {
+    ($($name:ident: $unit:ty, $envp:ident, $path:literal;)*) => {$(
+        pub extern "C" fn $name(mode: i32, name: GuestPtr<$unit>, args: Table<$unit>) -> isize {
+            spawn_in(State::App, mode, name, args, $envp(args), $path)
+        }
+    )*};
 }
-pub extern "C" fn spawnlp_va(mode: i32, name: Ptr, va: Ptr) -> i64 {
-    let name = nt_types::wide(name);
-    let va = nt_types::wide(va);
-    spawn_a(State::App, mode, name, va, 0, true)
+
+macro_rules! exec_l {
+    ($($name:ident: $unit:ty, $envp:ident, $path:literal;)*) => {$(
+        pub extern "C" fn $name(name: GuestPtr<$unit>, args: Table<$unit>) -> isize {
+            spawn_in(State::App, P_OVERLAY, name, args, $envp(args), $path)
+        }
+    )*};
 }
-pub extern "C" fn spawnlpe_va(mode: i32, name: Ptr, va: Ptr) -> i64 {
-    let name = nt_types::wide(name);
-    let va = nt_types::wide(va);
-    spawn_a(State::App, mode, name, va, envp_after(va), true)
+
+spawn_l! {
+    spawnl_va: u8, no_envp, false;
+    spawnle_va: u8, envp_after, false;
+    spawnlp_va: u8, no_envp, true;
+    spawnlpe_va: u8, envp_after, true;
+    wspawnl_va: u16, no_envp, false;
+    wspawnle_va: u16, envp_after, false;
+    wspawnlp_va: u16, no_envp, true;
+    wspawnlpe_va: u16, envp_after, true;
 }
-pub extern "C" fn wspawnl_va(mode: i32, name: Ptr, va: Ptr) -> i64 {
-    let name = nt_types::wide(name);
-    let va = nt_types::wide(va);
-    spawn_w(State::App, mode, name, va, 0, false)
-}
-pub extern "C" fn wspawnle_va(mode: i32, name: Ptr, va: Ptr) -> i64 {
-    let name = nt_types::wide(name);
-    let va = nt_types::wide(va);
-    spawn_w(State::App, mode, name, va, envp_after(va), false)
-}
-pub extern "C" fn wspawnlp_va(mode: i32, name: Ptr, va: Ptr) -> i64 {
-    let name = nt_types::wide(name);
-    let va = nt_types::wide(va);
-    spawn_w(State::App, mode, name, va, 0, true)
-}
-pub extern "C" fn wspawnlpe_va(mode: i32, name: Ptr, va: Ptr) -> i64 {
-    let name = nt_types::wide(name);
-    let va = nt_types::wide(va);
-    spawn_w(State::App, mode, name, va, envp_after(va), true)
-}
-pub extern "C" fn execl_va(name: Ptr, va: Ptr) -> i64 {
-    let name = nt_types::wide(name);
-    let va = nt_types::wide(va);
-    spawn_a(State::App, P_OVERLAY, name, va, 0, false)
-}
-pub extern "C" fn execle_va(name: Ptr, va: Ptr) -> i64 {
-    let name = nt_types::wide(name);
-    let va = nt_types::wide(va);
-    spawn_a(State::App, P_OVERLAY, name, va, envp_after(va), false)
-}
-pub extern "C" fn execlp_va(name: Ptr, va: Ptr) -> i64 {
-    let name = nt_types::wide(name);
-    let va = nt_types::wide(va);
-    spawn_a(State::App, P_OVERLAY, name, va, 0, true)
-}
-pub extern "C" fn execlpe_va(name: Ptr, va: Ptr) -> i64 {
-    let name = nt_types::wide(name);
-    let va = nt_types::wide(va);
-    spawn_a(State::App, P_OVERLAY, name, va, envp_after(va), true)
-}
-pub extern "C" fn wexecl_va(name: Ptr, va: Ptr) -> i64 {
-    let name = nt_types::wide(name);
-    let va = nt_types::wide(va);
-    spawn_w(State::App, P_OVERLAY, name, va, 0, false)
-}
-pub extern "C" fn wexecle_va(name: Ptr, va: Ptr) -> i64 {
-    let name = nt_types::wide(name);
-    let va = nt_types::wide(va);
-    spawn_w(State::App, P_OVERLAY, name, va, envp_after(va), false)
-}
-pub extern "C" fn wexeclp_va(name: Ptr, va: Ptr) -> i64 {
-    let name = nt_types::wide(name);
-    let va = nt_types::wide(va);
-    spawn_w(State::App, P_OVERLAY, name, va, 0, true)
-}
-pub extern "C" fn wexeclpe_va(name: Ptr, va: Ptr) -> i64 {
-    let name = nt_types::wide(name);
-    let va = nt_types::wide(va);
-    spawn_w(State::App, P_OVERLAY, name, va, envp_after(va), true)
+
+exec_l! {
+    execl_va: u8, no_envp, false;
+    execle_va: u8, envp_after, false;
+    execlp_va: u8, no_envp, true;
+    execlpe_va: u8, envp_after, true;
+    wexecl_va: u16, no_envp, false;
+    wexecle_va: u16, envp_after, false;
+    wexeclp_va: u16, no_envp, true;
+    wexeclpe_va: u16, envp_after, true;
 }
 
 // ------------------------------------------------------------- _cwait
 
-/// `intptr_t _cwait(int *termstat, intptr_t handle, int action)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _cwait(termstat: Ptr, h: Ptr, _action: i32) -> i64 {
-    let termstat = nt_types::wide(termstat);
-    let h = nt_types::wide(h);
-    cwait(State::App, termstat, h)
+fn cwait_in(st: State, termstat: GuestPtr<i32>, h: Handle, _action: i32) -> isize {
+    cwait(st, termstat, h)
 }
 
-/// `_cwait` with the OS CRT state (D154)
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__cwait(termstat: Ptr, h: Ptr, _action: i32) -> i64 {
-    let termstat = nt_types::wide(termstat);
-    let h = nt_types::wide(h);
-    cwait(State::Os, termstat, h)
+twin! {
+    /// `intptr_t _cwait(int *termstat, intptr_t handle, int action)`
+    _cwait, _o__cwait => cwait_in(termstat: GuestPtr<i32>, h: Handle, action: i32) -> isize
 }
 
 // ------------------------------------------------------------- _pipe
@@ -319,47 +277,30 @@ const DUPLICATE_MOVE: u32 = 3;
 const DUPLICATE_SAME_ACCESS: u32 = 2;
 const STD_INPUT_HANDLE: u32 = 0xFFFF_FFF6;
 
-/// `int system(const char *command)`
-#[unsafe(no_mangle)]
-pub extern "C" fn system(command: Ptr) -> i32 {
-    let command = nt_types::wide(command);
-    run_system(State::App, command, false)
+twin! {
+    /// `int system(const char *command)`: the twin has the OS state's errno and
+    /// environment tables, whose narrow one is the startup snapshot (D154, D676
+    /// item 3).
+    system, _o_system => run_system(command: GuestPtr<u8>) -> i32
 }
 
-/// `int _wsystem(const wchar_t *command)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _wsystem(command: Ptr) -> i32 {
-    let command = nt_types::wide(command);
-    run_system(State::App, command, true)
+twin! {
+    /// `int _wsystem(const wchar_t *command)`: the twin as [`_o_system`].
+    _wsystem, _o__wsystem => run_system(command: GuestPtr<u16>) -> i32
 }
 
-/// `system` with the OS CRT state: its errno and its environment tables,
-/// whose narrow one is the startup snapshot (D154, D676 item 3)
-#[unsafe(no_mangle)]
-pub extern "C" fn _o_system(command: Ptr) -> i32 {
-    let command = nt_types::wide(command);
-    run_system(State::Os, command, false)
-}
-
-/// `_wsystem` with the OS CRT state (D154, D676 item 3)
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__wsystem(command: Ptr) -> i32 {
-    let command = nt_types::wide(command);
-    run_system(State::Os, command, true)
-}
-
-/// A narrow string in guest memory, as [`Text`].
-struct A {
-    addr: u64,
+/// A mode string in guest memory, its length measured once, as [`Text`].
+struct Mode<U> {
+    text: GuestPtr<U>,
     len: usize,
 }
 
-impl Text for A {
+impl<U: Unit> Text for Mode<U> {
     fn len(&self) -> usize {
         self.len
     }
     fn unit(&self, i: usize) -> u16 {
-        u16::from(GuestPtr::<u8>::new(self.addr).add(i).read())
+        self.text.add(i).read().code()
     }
 }
 
@@ -394,35 +335,23 @@ fn no_interpreter(state: State) -> u64 {
 /// handles inherited, and a stream over the parent end in the mode's text
 /// or binary mode (`state`'s `_fmode` when it names neither, D888) that remembers the
 /// child for `_pclose`.
-fn popen(state: State, command: u64, mode: u64, wide: bool) -> u64 {
-    if command == 0 || mode == 0 {
+fn popen<U: EnvUnit>(state: State, command: GuestPtr<U>, mode: GuestPtr<U>) -> u64 {
+    if command.is_null() || mode.is_null() {
         return invalid::fail_in(state, 0);
     }
-    let parsed = if wide {
-        spawn::popen_mode(&W::at(mode))
-    } else {
-        spawn::popen_mode(&A { addr: mode, len: ptr::strlen(mode) })
-    };
+    let parsed = spawn::popen_mode(&Mode { text: mode, len: U::length(mode) });
     let Some(m) = parsed else { return invalid::fail_in(state, 0) };
     if m.stray {
         // r3 popen-rplus: the handler runs, and the stream is still made.
         invalid::fail_in(state, ());
     }
     let text = m.text.unwrap_or(startup::fmode_in(state) & lowio::O_BINARY == 0);
-    // The narrow command's UTF-16 copy, freed on return.
-    let copy = if wide {
-        None
-    } else {
-        let Some(w) = widen(state, command) else { return 0 };
-        Some(w)
-    };
-    let w = copy.as_ref().map_or(command, |w| w.addr());
-    let r = popen_wide(state, w, m.write, text, !wide);
-    drop(copy);
-    r
+    let Some(command) = widen(state, command) else { return 0 };
+    popen_on::<U>(state, command.ptr(), m.write, text)
 }
 
-fn popen_wide(state: State, command: u64, write: bool, text: bool, narrow: bool) -> u64 {
+/// `U` gives the environment the command interpreter is looked up in.
+fn popen_on<U: EnvUnit>(state: State, command: GuestPtr<u16>, write: bool, text: bool) -> u64 {
     let (mut read_end, mut write_end) = (0u64, 0u64);
     if CreatePipe(ptr::addr_of(&mut read_end), ptr::addr_of(&mut write_end), 0, 0) == 0 {
         lowio::set_os_error_in(state, GetLastError());
@@ -467,7 +396,7 @@ fn popen_wide(state: State, command: u64, write: bool, text: bool, narrow: bool)
             (std[i], owned[i]) = inheritable_std(i as i32, STD_INPUT_HANDLE - i as u32);
         }
     }
-    let process = interpret(state, narrow, command, P_NOWAIT, Some(&std), false);
+    let process = interpret::<U>(state, command, P_NOWAIT, Some(&std.map(Handle::from_wide)), false);
     CloseHandle(child);
     for i in 0..3 {
         if owned[i] {
@@ -486,36 +415,16 @@ fn popen_wide(state: State, command: u64, write: bool, text: bool, narrow: bool)
     }
 }
 
-/// `FILE *_popen(const char *command, const char *mode)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _popen(command: Ptr, mode: Ptr) -> u64 {
-    let command = nt_types::wide(command);
-    let mode = nt_types::wide(mode);
-    popen(State::App, command, mode, false)
+twin! {
+    /// `FILE *_popen(const char *command, const char *mode)`: the twin with the
+    /// OS CRT state (D154, D676 item 3).
+    _popen, _o__popen => popen(command: GuestPtr<u8>, mode: GuestPtr<u8>) -> u64
 }
 
-/// `FILE *_wpopen(const wchar_t *command, const wchar_t *mode)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _wpopen(command: Ptr, mode: Ptr) -> u64 {
-    let command = nt_types::wide(command);
-    let mode = nt_types::wide(mode);
-    popen(State::App, command, mode, true)
-}
-
-/// `_popen` with the OS CRT state (D154, D676 item 3)
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__popen(command: Ptr, mode: Ptr) -> u64 {
-    let command = nt_types::wide(command);
-    let mode = nt_types::wide(mode);
-    popen(State::Os, command, mode, false)
-}
-
-/// `_wpopen` with the OS CRT state (D154, D676 item 3)
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__wpopen(command: Ptr, mode: Ptr) -> u64 {
-    let command = nt_types::wide(command);
-    let mode = nt_types::wide(mode);
-    popen(State::Os, command, mode, true)
+twin! {
+    /// `FILE *_wpopen(const wchar_t *command, const wchar_t *mode)`: the twin
+    /// with the OS CRT state (D154, D676 item 3).
+    _wpopen, _o__wpopen => popen(command: GuestPtr<u16>, mode: GuestPtr<u16>) -> u64
 }
 
 /// `_pclose` (D675 item 8): close the stream, wait for its child and give
@@ -530,11 +439,11 @@ fn pclose(state: State, file: u64) -> i32 {
         errno::set_in(state, EBADF);
         return -1;
     };
-    let mut code = 0u32;
-    if cwait(state, ptr::addr_of(&mut code), h) == -1 {
+    let mut code = 0i32;
+    if cwait(state, GuestPtr::of(&mut code), Handle::from_wide(h)) == -1 {
         return -1;
     }
-    code as i32
+    code
 }
 
 /// `int _pclose(FILE *stream)`

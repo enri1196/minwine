@@ -1,0 +1,27 @@
+filter: ok
+filter-held: ok
+filter-again: ok
+filter-once: ok
+filter-outer: ok
+filter-first: ok
+filter-second: ok
+self: ok
+self-at: ok
+self-bytes: ok
+bad-read: CRASHED (c0000005 in ucrtbase.dll)
+bad-read: ok
+bad-place: ok
+bad-write: CRASHED (c0000005 in ucrtbase.dll)
+bad-write: ok
+bad-place: ok
+bad-long-read: CRASHED (c0000005 in ucrtbase.dll)
+bad-long-read: ok
+bad-place: ok
+bad-gone: ok
+clones-writes: ok
+clones-size: ok
+clones-bytes: ok
+shared-writes: ok
+shared-size: ok
+shared-bytes: ok
+failures: 0

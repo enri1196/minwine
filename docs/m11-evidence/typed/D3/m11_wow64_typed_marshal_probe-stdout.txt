@@ -1,0 +1,300 @@
+-- free-data
+normal: size 76 and 76, form 4, the class is the marshaler's: yes
+normal: word at 40: 0, the same in the next data
+normal: word at 44: 0x1c, the same in the next data
+normal: word at 48: 0, the same in the next data
+normal: word at 52: the object, the same in the next data
+normal: word at 56: 0, the same in the next data
+normal: word at 60: another, the same in the next data
+normal: word at 64: another, the same in the next data
+normal: word at 68: another, the same in the next data
+normal: word at 72: another, the same in the next data
+strong: size 76 and 76, form 4, the class is the marshaler's: yes
+strong: word at 40: 0, the same in the next data
+strong: word at 44: 0x1c, the same in the next data
+strong: word at 48: 0x1, the same in the next data
+strong: word at 52: the object, the same in the next data
+strong: word at 56: 0, the same in the next data
+strong: word at 60: another, the same in the next data
+strong: word at 64: another, the same in the next data
+strong: word at 68: another, the same in the next data
+strong: word at 72: another, the same in the next data
+weak: size 76 and 76, form 4, the class is the marshaler's: yes
+weak: word at 40: 0, the same in the next data
+weak: word at 44: 0x1c, the same in the next data
+weak: word at 48: 0x2, the same in the next data
+weak: word at 52: the object, the same in the next data
+weak: word at 56: 0, the same in the next data
+weak: word at 60: another, the same in the next data
+weak: word at 64: another, the same in the next data
+weak: word at 68: another, the same in the next data
+weak: word at 72: another, the same in the next data
+context 0: CoGetMarshalSizeMax 0, 304
+CoMarshalInterface: 0
+size 68, form 1
+context 1: CoGetMarshalSizeMax 0, 304
+CoMarshalInterface: 0
+size 68, form 1
+context 2: CoGetMarshalSizeMax 0, 304
+CoMarshalInterface: 0
+size 192, form 1
+context 3: CoGetMarshalSizeMax 0, 116
+CoMarshalInterface: 0
+size 76, form 4
+context 4: CoGetMarshalSizeMax 0, 116
+CoMarshalInterface: 0
+size 76, form 4
+free-data: ok
+-- free-direct
+GetMarshalSizeMax: 0
+size max: 0x1c
+MarshalInterface: 0
+size 28, form 3919872
+CoUnmarshalInterface: 0x8001011d
+it is the object: 0
+references: 0x2
+references of the body: 0x3
+its UnmarshalInterface: 0
+place after it: 0x1c
+references then: 0x2
+references of the body: 0x3
+its ReleaseMarshalData: 0
+place after it: 0x1c
+references then: 0x2
+free-direct: ok
+-- standard-sta
+normal
+marshal: 0
+references of the data: 0x1
+unmarshal: 0
+references with the proxy: 0x1
+references without it: 0
+unmarshal: 0
+references with the proxy: 0
+references without it: 0
+release: 0
+references then: 0
+references after the apartment: 0
+strong
+marshal: 0
+references of the data: 0x1
+unmarshal: 0
+references with the proxy: 0x1
+references without it: 0x1
+unmarshal: 0
+references with the proxy: 0x1
+references without it: 0x1
+release: 0
+references then: 0x1
+references after the apartment: 0
+weak
+marshal: 0
+references of the data: 0x1
+unmarshal: 0
+references with the proxy: 0x1
+references without it: 0
+unmarshal: 0x800401fb
+references with the proxy: 0
+references without it: 0
+release: 0
+references then: 0
+references after the apartment: 0
+standard-sta: ok
+-- standard-mta
+normal
+marshal: 0
+references of the data: 0x1
+unmarshal: 0
+references with the proxy: 0x1
+references without it: 0
+unmarshal: 0
+references with the proxy: 0
+references without it: 0
+release: 0
+references then: 0
+references after the apartment: 0
+strong
+marshal: 0
+references of the data: 0x1
+unmarshal: 0
+references with the proxy: 0x1
+references without it: 0x1
+unmarshal: 0
+references with the proxy: 0x1
+references without it: 0x1
+release: 0
+references then: 0x1
+references after the apartment: 0
+weak
+marshal: 0
+references of the data: 0x1
+unmarshal: 0
+references with the proxy: 0x1
+references without it: 0
+unmarshal: 0x800401fb
+references with the proxy: 0
+references without it: 0
+release: 0
+references then: 0
+references after the apartment: 0
+standard-mta: ok
+-- at-home
+normal
+marshal: 0
+unmarshal: 0
+it is the object: 0x1
+references with it: 0x1
+references without it: 0
+unmarshal: 0x800401fd
+it is the object: 0
+references with it: 0
+references without it: 0
+release: 0
+references then: 0
+strong
+marshal: 0
+unmarshal: 0
+it is the object: 0x1
+references with it: 0x2
+references without it: 0x1
+unmarshal: 0
+it is the object: 0x1
+references with it: 0x2
+references without it: 0x1
+release: 0
+references then: 0
+weak
+marshal: 0
+unmarshal: 0
+it is the object: 0x1
+references with it: 0x2
+references without it: 0x1
+unmarshal: 0
+it is the object: 0x1
+references with it: 0x2
+references without it: 0x1
+release: 0
+references then: 0
+at-home: ok
+-- end-of-home
+normal
+marshal: 0
+references before: 0x1
+references after: 0
+unmarshal then: 0
+release then: 0
+references then: 0
+strong
+marshal: 0
+unmarshal: 0
+references before: 0x1
+references after: 0
+a call then: 0x80010012
+unmarshal then: 0x80010012
+release then: 0
+references then: 0
+weak
+marshal: 0
+unmarshal: 0
+references before: 0x1
+references after: 0
+a call then: 0x80010012
+unmarshal then: 0x80010012
+release then: 0
+references then: 0
+end-of-home: ok
+-- end-of-user-sta
+marshal: 0
+unmarshal: 0
+a call: 0
+references after its apartment: 0x3
+a call without an apartment: 0x8001010e
+a call in the next apartment: 0x800401fd
+another call there: 0x800401fd
+Release there: 0
+end-of-user-sta: ok
+-- end-of-user-mta
+marshal: 0
+unmarshal: 0
+a call: 0
+references after its apartment: 0x3
+a call without an apartment: 0x800401fd
+a call in the next apartment: 0x800401fd
+another call there: 0x800401fd
+Release there: 0
+end-of-user-mta: ok
+-- late-call
+unmarshal: ok
+unmarshal: ok
+apartment-ends: ok
+call-is-answered: ok
+answer-is-a-failure: ok
+the call to an apartment that ends: 0x80010012
+a call after it: 0x80010012
+late-call: ok
+-- other-disconnects
+marshal: 0
+unmarshal: 0
+disconnect: 0
+released on another thread: 0x1
+references then: 0x1
+released on another thread: 0x1
+a call then: 0x80004002
+unmarshal then: 0
+released on another thread: 0x1
+other-disconnects: ok
+-- proxy-answers
+unmarshal: 0
+QueryInterface for what the object has not: 0x80004002
+QueryInterface for what nobody knows: 0x80004002
+QueryInterface for the class factory: 0
+LockServer: 0
+the object heard of it: 0
+CreateInstance: 0x80004001
+it cleared the pointer: 0x1
+CreateInstance with an outer object: 0x80040110
+it cleared the pointer: 0x1
+proxy-answers: ok
+-- variant-clears
+its kind while the object is released: 0
+the object is in it then: 0x1
+PropVariantClear: 0
+its kind: 0
+the object is in it: 0
+its kind while the object is released: 0
+the object is in it then: 0x1
+VariantClear: 0
+its kind: 0
+the object is in it: 0x1
+variant-clears: ok
+-- revoke-sta
+register: 0
+suspended: 0
+references of the registration: 0x1
+revoke: 0
+references at once: 0x1
+released on another thread: 0
+references when its apartment serves: 0x1
+references after the apartment: 0
+released on another thread: 0
+revoke-sta: ok
+-- revoke-mta
+register: 0
+suspended: 0
+references of the registration: 0x1
+revoke: 0
+references at once: 0x1
+released on another thread: 0
+references when its apartment serves: 0x1
+references after the apartment: 0
+released on another thread: 0
+revoke-mta: ok
+-- error-ends
+references of the error: 0x1
+references after CoUninitialize: 0
+references after an STA's thread: 0
+references of the error: 0x1
+references after CoUninitialize: 0
+references after an MTA's thread: 0
+error-ends: ok
+done

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-15
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1481
 - **Superseded by:** —
 
 **Decision.** COM is three new guest DLLs laid out as Windows 10's:
