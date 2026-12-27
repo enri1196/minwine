@@ -3,16 +3,16 @@
 //! War target program import. Each works on the handles and host objects of
 //! lib.rs; nothing here talks to the network.
 
-use guest_common::ptr::{self, GuestPtr};
 use inet::wininet::add_header;
-use nt_types::abi::Plain;
-use nt_types::http::{self as nh, op};
-use nt_types::{Ptr, SPtr};
+use nt_types::http::{self as nh, Timeouts};
 
+use crate::handle::{Context, HInternet};
+use crate::object::{HANDLES, HostObject, Object, RequestKey, SETTINGS};
+use crate::ptr::{self, GuestPtr, GuestSlice, IeProxyConfig, ProxyInfo};
+use crate::text::{Bytes, bytes, copy, utf8};
 use crate::{
-    Bytes, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY, ERROR_NOT_SUPPORTED,
-    ERROR_WINHTTP_INCORRECT_HANDLE_STATE, ERROR_WINHTTP_INCORRECT_HANDLE_TYPE, Kind, bytes, fail, outcome, utf8, with,
-    with_any, with_kind,
+    ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY, ERROR_NOT_SUPPORTED,
+    ERROR_WINHTTP_INCORRECT_HANDLE_TYPE, succeeded,
 };
 
 /// `ERROR_WINHTTP_INVALID_OPTION`.
@@ -44,28 +44,30 @@ pub(crate) fn add_lines(block: &mut Bytes, text: &[u8], modifiers: u32) -> Resul
 /// the headers go with every later send of the request, before that
 /// send's own.
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpAddRequestHeaders(h: SPtr, headers: Ptr, len: u32, modifiers: u32) -> u32 {
-    let h = nt_types::wide_s(h);
-    let headers = nt_types::wide(headers);
-    let r = (|| {
-        let mut block = with_kind(h, Kind::Request, |o| {
-            if o.busy {
-                return Err(ERROR_WINHTTP_INCORRECT_HANDLE_STATE);
-            }
-            let mut v = bytes();
-            v.try_reserve(o.added.len()).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
-            v.extend_from_slice(&o.added);
-            Ok(v)
-        })??;
-        if headers == 0 {
-            return Err(ERROR_INVALID_PARAMETER);
-        }
-        let text = utf8(headers, if len == u32::MAX { None } else { Some(len as usize) })?;
-        add_lines(&mut block, &text, modifiers & 0xFFFF_0000)?;
-        with(h, |o| o.added = block)?;
-        Ok(1)
-    })();
-    r.unwrap_or_else(fail)
+pub extern "system" fn WinHttpAddRequestHeaders(h: HInternet, headers: GuestPtr<u16>, len: u32, modifiers: u32) -> u32 {
+    succeeded(add_request_headers(h, headers, len, modifiers))
+}
+
+fn add_request_headers(h: HInternet, headers: GuestPtr<u16>, len: u32, modifiers: u32) -> Result<(), u32> {
+    let request = {
+        let mut handles = HANDLES.lock();
+        let (_, request) = handles.request(h)?;
+        request.idle()?;
+        RequestKey { handle: h, id: request.id }
+    };
+    if headers.is_null() {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    let text = utf8(if len == u32::MAX { ptr::wide_str(headers) } else { GuestSlice::new(headers, len as usize) })?;
+    // The headers there are and the new ones in one step: another thread may
+    // be adding some too.
+    let mut handles = HANDLES.lock();
+    let (_, request) = handles.again(request)?;
+    request.idle()?;
+    let mut added = copy(&request.added)?;
+    add_lines(&mut added, &text, modifiers & 0xFFFF_0000)?;
+    request.added = added;
+    Ok(())
 }
 
 // `WINHTTP_OPTION_*` (SDK).
@@ -93,148 +95,172 @@ const DISABLE_KNOWN: u32 = 0xF;
 const TLS1_2: u32 = 0x800;
 const TLS1_3: u32 = 0x2000;
 
-/// A `DWORD` option's value.
-fn dword(buf: u64, len: u32) -> Result<u32, u32> {
-    if buf == 0 {
-        return Err(ERROR_INVALID_PARAMETER);
-    }
-    if len < 4 {
-        return Err(ERROR_INSUFFICIENT_BUFFER);
-    }
-    Ok(ptr::read_u32(buf))
+/// What kind of handle an option is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Session,
+    Connect,
+    Request,
 }
 
-/// Set one of the four timeouts of `h` (a session or a request) on the
-/// host; 0 and -1 are none, other negatives `ERROR_INVALID_PARAMETER`, as
-/// `WinHttpSetTimeouts`.
-fn set_timeout(h: u64, kind: Kind, option: u32, v: u32) -> Result<u32, u32> {
-    if kind == Kind::Connect {
-        return Err(ERROR_WINHTTP_INCORRECT_HANDLE_TYPE);
+/// The buffer of an option.
+#[derive(Clone, Copy, Debug)]
+struct Value(GuestSlice<u8>);
+
+impl Value {
+    fn is_null(self) -> bool {
+        self.0.is_null()
     }
-    let ms = match v as i32 {
-        -1 | 0 => 0,
-        v if v < 0 => return Err(ERROR_INVALID_PARAMETER),
-        v => v as u32,
+
+    /// The `T` in it.
+    fn read<T: ptr::Pod>(self) -> Result<T, u32> {
+        if self.is_null() {
+            return Err(ERROR_INVALID_PARAMETER);
+        }
+        if self.0.len() < size_of::<T>() {
+            return Err(ERROR_INSUFFICIENT_BUFFER);
+        }
+        Ok(self.0.ptr().cast::<T>().read())
+    }
+
+    fn dword(self) -> Result<u32, u32> {
+        self.read()
+    }
+}
+
+/// A timeout the program gives, in the host's terms: 0 and -1 are none, other
+/// negatives `ERROR_INVALID_PARAMETER`.
+pub(crate) fn milliseconds(ms: i32) -> Result<u32, u32> {
+    match ms {
+        -1 => Ok(0),
+        ms => u32::try_from(ms).map_err(|_| ERROR_INVALID_PARAMETER),
+    }
+}
+
+/// Change the timeouts of `h`, a session or a request, on the host and here.
+pub(crate) fn change_timeouts(h: HInternet, change: impl FnOnce(&mut Timeouts) -> Result<(), u32>) -> Result<(), u32> {
+    let _changing = SETTINGS.write();
+    let (object, mut timeouts) = {
+        let mut handles = HANDLES.lock();
+        let (object, settings) = handles.open(h)?.settings()?;
+        (object, settings.timeouts)
     };
-    let (host, mut t) = with(h, |o| (o.host, o.timeouts))?;
-    match option {
-        RESOLVE_TIMEOUT => t.resolve = ms,
-        CONNECT_TIMEOUT => t.connect = ms,
-        SEND_TIMEOUT => t.send = ms,
-        _ => t.receive = ms,
+    change(&mut timeouts)?;
+    object.set_timeouts(timeouts)?;
+    let mut handles = HANDLES.lock();
+    if let Some(Ok((same, settings))) = handles.any(h).map(|inet| inet.settings())
+        && same == object
+    {
+        settings.timeouts = timeouts;
     }
-    let mut rec = [0u8; 16];
-    t.write_to(&mut rec);
-    let r = outcome(host, op::SET_TIMEOUTS, &rec);
-    if r.error != 0 {
-        return Err(r.error);
-    }
-    with_any(h, |o| o.timeouts = t);
-    Ok(1)
+    Ok(())
 }
 
 /// A request's or a session's redirect policy: a request's goes to the
 /// host now, a session's to the requests opened after (D835 item 2).
-fn set_redirects(h: u64, kind: Kind, policy: u32) -> Result<u32, u32> {
-    if kind == Kind::Request {
-        let host = with(h, |o| o.host)?;
-        let r = outcome(host, op::SET_REDIRECTS, &policy.to_le_bytes());
-        if r.error != 0 {
-            return Err(r.error);
-        }
+fn change_redirects(h: HInternet, policy: u32) -> Result<(), u32> {
+    let _changing = SETTINGS.write();
+    let object = HANDLES.lock().open(h)?.settings()?.0;
+    if let HostObject::Request(request) = object {
+        request.set_redirects(policy)?;
     }
-    with(h, |o| o.redirects = policy)?;
-    Ok(1)
+    let mut handles = HANDLES.lock();
+    let (same, settings) = handles.open(h)?.settings()?;
+    if same == object {
+        settings.redirects = policy;
+    }
+    Ok(())
 }
 
 /// `BOOL WinHttpSetOption(HINTERNET hInternet, DWORD dwOption, LPVOID
 /// lpBuffer, DWORD dwBufferLength)` (D835 item 9).
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpSetOption(h: SPtr, option: u32, buf: Ptr, len: u32) -> u32 {
-    let h = nt_types::wide_s(h);
-    let buf = nt_types::wide(buf);
-    set_option(h, option, buf, len).unwrap_or_else(fail)
+pub extern "system" fn WinHttpSetOption(h: HInternet, option: u32, buf: GuestPtr<u8>, len: u32) -> u32 {
+    succeeded(set_option(h, option, Value(GuestSlice::new(buf, len as usize))))
 }
 
-fn set_option(h: u64, option: u32, buf: u64, len: u32) -> Result<u32, u32> {
-    if h == 0 {
+fn set_option(h: HInternet, option: u32, value: Value) -> Result<(), u32> {
+    if h.is_null() {
         // No option minwine knows is global.
         return Err(ERROR_WINHTTP_INCORRECT_HANDLE_TYPE);
     }
-    let kind = with(h, |o| o.kind)?;
-    let request_only = |k: Kind| if k == Kind::Request { Ok(()) } else { Err(ERROR_WINHTTP_INCORRECT_HANDLE_TYPE) };
-    let session_only = |k: Kind| if k == Kind::Session { Ok(()) } else { Err(ERROR_WINHTTP_INCORRECT_HANDLE_TYPE) };
+    let kind = match HANDLES.lock().open(h)?.object {
+        Object::Session(_) => Kind::Session,
+        Object::Connect(_) => Kind::Connect,
+        Object::Request(_) => Kind::Request,
+    };
+    let only = |k: Kind| if kind == k { Ok(()) } else { Err(ERROR_WINHTTP_INCORRECT_HANDLE_TYPE) };
+    let not_connect = || if kind == Kind::Connect { Err(ERROR_WINHTTP_INCORRECT_HANDLE_TYPE) } else { Ok(()) };
     match option {
         RESOLVE_TIMEOUT | CONNECT_TIMEOUT | SEND_TIMEOUT | RECEIVE_TIMEOUT | RECEIVE_RESPONSE_TIMEOUT => {
-            set_timeout(h, kind, option, dword(buf, len)?)
+            let ms = value.dword()? as i32;
+            change_timeouts(h, |t| {
+                let ms = milliseconds(ms)?;
+                match option {
+                    RESOLVE_TIMEOUT => t.resolve = ms,
+                    CONNECT_TIMEOUT => t.connect = ms,
+                    SEND_TIMEOUT => t.send = ms,
+                    _ => t.receive = ms,
+                }
+                Ok(())
+            })
         }
         CONTEXT_VALUE => {
-            if buf == 0 {
-                return Err(ERROR_INVALID_PARAMETER);
-            }
-            if (len as usize) < size_of::<Ptr>() {
-                return Err(ERROR_INSUFFICIENT_BUFFER);
-            }
-            let v = ptr::load_ptr(buf);
-            with(h, |o| o.cb.context = v)?;
-            Ok(1)
+            let context = value.read::<Context>()?;
+            HANDLES.lock().open(h)?.common.callback.context = context;
+            Ok(())
         }
         REDIRECT_POLICY => {
-            if kind == Kind::Connect {
-                return Err(ERROR_WINHTTP_INCORRECT_HANDLE_TYPE);
-            }
-            let policy = match dword(buf, len)? {
+            not_connect()?;
+            let policy = match value.dword()? {
                 0 => nh::redirect::NEVER,
                 1 => nh::redirect::NOT_TO_HTTP,
                 2 => nh::redirect::ALWAYS,
                 _ => return Err(ERROR_INVALID_PARAMETER),
             };
-            set_redirects(h, kind, policy)
+            change_redirects(h, policy)
         }
         DISABLE_FEATURE => {
-            request_only(kind)?;
-            let v = dword(buf, len)?;
+            only(Kind::Request)?;
+            let v = value.dword()?;
             if v & !DISABLE_KNOWN != 0 {
                 return Err(ERROR_INVALID_PARAMETER);
             }
             if v & DISABLE_REDIRECTS != 0 {
-                return set_redirects(h, kind, nh::redirect::NEVER);
+                return change_redirects(h, nh::redirect::NEVER);
             }
             // Cookies, authentication and keep-alive: minwine keeps no
             // cookies, answers no challenge and opens a connection per
             // request, so they are off already.
-            Ok(1)
+            Ok(())
         }
         SECURE_PROTOCOLS => {
-            session_only(kind)?;
-            let v = dword(buf, len)?;
+            only(Kind::Session)?;
+            let v = value.dword()?;
             // rustls speaks TLS 1.2 and 1.3; a set without either cannot be met.
-            if v & (TLS1_2 | TLS1_3) == 0 { Err(ERROR_NOT_SUPPORTED) } else { Ok(1) }
+            if v & (TLS1_2 | TLS1_3) == 0 { Err(ERROR_NOT_SUPPORTED) } else { Ok(()) }
         }
         MAX_CONNS_PER_SERVER | MAX_CONNS_PER_1_0_SERVER => {
-            session_only(kind)?;
+            only(Kind::Session)?;
             // Each request has its own connection: no pool to bound.
-            if dword(buf, len)? == 0 { Err(ERROR_INVALID_PARAMETER) } else { Ok(1) }
+            if value.dword()? == 0 { Err(ERROR_INVALID_PARAMETER) } else { Ok(()) }
         }
         DECOMPRESSION | ENABLE_HTTP_PROTOCOL => {
-            if kind == Kind::Connect {
-                return Err(ERROR_WINHTTP_INCORRECT_HANDLE_TYPE);
-            }
+            not_connect()?;
             // Asked for, not required: minwine sends no Accept-Encoding
             // (so a server sends the body as is) and speaks HTTP/1.1, which
             // a server without HTTP/2 answers on Windows too.
-            dword(buf, len)?;
-            Ok(1)
+            value.dword().map(|_| ())
         }
         CLIENT_CERT_CONTEXT => {
-            request_only(kind)?;
+            only(Kind::Request)?;
             // WINHTTP_NO_CLIENT_CERT_CONTEXT: none, what minwine sends.
-            if buf == 0 { Ok(1) } else { Err(ERROR_WINHTTP_INVALID_OPTION) }
+            if value.is_null() { Ok(()) } else { Err(ERROR_WINHTTP_INVALID_OPTION) }
         }
         SECURITY_FLAGS => {
-            request_only(kind)?;
+            only(Kind::Request)?;
             // The certificate is always checked: no SECURITY_FLAG_IGNORE_*.
-            if dword(buf, len)? == 0 { Ok(1) } else { Err(ERROR_WINHTTP_INVALID_OPTION) }
+            if value.dword()? == 0 { Ok(()) } else { Err(ERROR_WINHTTP_INVALID_OPTION) }
         }
         _ => Err(ERROR_WINHTTP_INVALID_OPTION),
     }
@@ -251,36 +277,29 @@ const ACCESS_TYPE_NO_PROXY: u32 = 1;
 
 /// `BOOL WinHttpGetDefaultProxyConfiguration(WINHTTP_PROXY_INFO
 /// *pProxyInfo)` (D835 item 10): no proxy, minwine reaches the network
-/// directly. `WINHTTP_PROXY_INFO` is `{ DWORD dwAccessType; LPWSTR
-/// lpszProxy; LPWSTR lpszProxyBypass; }` (24 bytes); both strings NULL,
-/// so there is nothing for `GlobalFree`.
+/// directly. Both strings are NULL, so there is nothing for `GlobalFree`.
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpGetDefaultProxyConfiguration(info: Ptr) -> u32 {
-    let info = nt_types::wide(info);
-    if info == 0 {
-        return fail(ERROR_INVALID_PARAMETER);
+pub extern "system" fn WinHttpGetDefaultProxyConfiguration(info: GuestPtr<ProxyInfo>) -> u32 {
+    if info.is_null() {
+        return succeeded(Err(ERROR_INVALID_PARAMETER));
     }
-    let p = GuestPtr::<Ptr>::new(info);
-    p.write(nt_types::narrow(u64::from(ACCESS_TYPE_NO_PROXY)));
-    p.add(1).write(0);
-    p.add(2).write(0);
+    info.write(ProxyInfo { access_type: ACCESS_TYPE_NO_PROXY, proxy: GuestPtr::null(), bypass: GuestPtr::null() });
     1
 }
 
 /// `BOOL WinHttpGetIEProxyConfigForCurrentUser(
-/// WINHTTP_CURRENT_USER_IE_PROXY_CONFIG *pProxyConfig)` (D835 item 10):
-/// `{ BOOL fAutoDetect; LPWSTR lpszAutoConfigUrl; LPWSTR lpszProxy; LPWSTR
-/// lpszProxyBypass; }` (32 bytes) with no auto-detection and no strings:
-/// direct.
+/// WINHTTP_CURRENT_USER_IE_PROXY_CONFIG *pProxyConfig)` (D835 item 10): no
+/// auto-detection and no strings, which is direct.
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpGetIEProxyConfigForCurrentUser(config: Ptr) -> u32 {
-    let config = nt_types::wide(config);
-    if config == 0 {
-        return fail(ERROR_INVALID_PARAMETER);
+pub extern "system" fn WinHttpGetIEProxyConfigForCurrentUser(config: GuestPtr<IeProxyConfig>) -> u32 {
+    if config.is_null() {
+        return succeeded(Err(ERROR_INVALID_PARAMETER));
     }
-    let p = GuestPtr::<Ptr>::new(config);
-    for i in 0..4 {
-        p.add(i).write(0);
-    }
+    config.write(IeProxyConfig {
+        auto_detect: 0,
+        auto_config_url: GuestPtr::null(),
+        proxy: GuestPtr::null(),
+        bypass: GuestPtr::null(),
+    });
     1
 }

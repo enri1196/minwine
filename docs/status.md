@@ -2322,6 +2322,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `MsiCloseAllHandles` leaves other threads' handles open, and an install keeps its
   package whatever other threads or a custom action's leaked handles do. Cases
   `m11_msi_threads` and `m11_wow64_msi_threads`.
+- WinHTTP in programs with several threads (M11, D1351), in both widths: a call that is
+  refused because the request is busy changes nothing of the running one, headers and
+  timeouts set by several threads are all kept, and a new request hears nothing of the
+  closed one whose handle it got. 32-bit programs can use handles above 2 GB. Cases
+  `m11_winhttp_threads`, `m11_wow64_winhttp_threads` and `m11_wow64_winhttp_high`.
 - 32-bit programs, the C runtimes (M11, D1150): `ucrtbase.dll`,
   `vcruntime140.dll` and `msvcrt.dll`, the last with the names Visual C++ 6
   programs import. The x86 compilers' `__try` and C++ exceptions, the x87

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1251 entries: 1238 active, 13 superseded.
+1252 entries: 1239 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1276,5 +1276,6 @@ is in `claude.md`, section "Decisions".
 | D1348 | M11: comctl32 is typed, and its controls notice when they end | active | M11 | — | — | [D1348-m11-comctl32-is-typed-and-its-controls-notice-when-they-end.md](D1348-m11-comctl32-is-typed-and-its-controls-notice-when-they-end.md) |
 | D1349 | M11: msvcp140 is typed, and a stream function that throws unlocks its buffer | active | M11 | — | — | [D1349-m11-msvcp140-is-typed-and-a-stream-function-that-throws-unlocks-its-buffer.md](D1349-m11-msvcp140-is-typed-and-a-stream-function-that-throws-unlocks-its-buffer.md) |
 | D1350 | M11: msi is typed, and a package stays open while something uses it | active | M11 | — | — | [D1350-m11-msi-is-typed-and-a-package-stays-open-while-something-uses-it.md](D1350-m11-msi-is-typed-and-a-package-stays-open-while-something-uses-it.md) |
+| D1351 | M11: winhttp is typed, and of two threads one starts an operation | active | M11 | — | — | [D1351-m11-winhttp-is-typed-and-of-two-threads-one-starts-an-operation.md](D1351-m11-winhttp-is-typed-and-of-two-threads-one-starts-an-operation.md) |
 
 <!-- index:end -->
