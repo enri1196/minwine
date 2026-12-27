@@ -7,7 +7,7 @@ use super::{not_null, stored, text, units};
 use crate::engine;
 use crate::error::{Win32, done};
 use crate::imports::LocalBlock;
-use crate::ptr::{CertCredential, GuestPtr};
+use crate::ptr::{self, CertCredential, GuestPtr};
 use crate::store::{self, Bytes, Pack, Units};
 
 const BAD: Win32 = Win32::INVALID_PARAMETER;
@@ -57,7 +57,7 @@ fn marshal<T>(ty: u32, credential: GuestPtr<u8>, out: GuestPtr<GuestPtr<T>>, ans
     }
     let units = rules::text_len(b.len()) + 1;
     let block = LocalBlock::new(if ansi { units } else { 2 * units } as u64).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
-    put(kind, &b, store::Text::of(GuestPtr::<u8>::new(block.addr()), ansi));
+    put(kind, &b, store::Text::of(ptr::block_at::<_, u8>(&block), ansi));
     store::hand(out, block);
     Ok(())
 }

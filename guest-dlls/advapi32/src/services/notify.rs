@@ -18,7 +18,7 @@ use super::{OPEN, Object, SERVICE_MARKED_FOR_DELETE, control, database};
 use crate::error::Win32;
 use crate::handle::{Owned, ScHandle};
 use crate::imports::{self as k, HeapBlock, LocalBlock, ProcessHeap};
-use crate::ptr::{FnPtr, GuestPtr, Notice, NotifyApc, NotifyCallback};
+use crate::ptr::{self, FnPtr, GuestPtr, Notice, NotifyApc, NotifyCallback};
 
 /// `SERVICE_NOTIFY_*`.
 pub mod event {
@@ -112,9 +112,9 @@ impl Request {
             *last += 1;
             *last
         };
-        let names_at = GuestPtr::new(names.as_ref().map_or(0, LocalBlock::addr));
+        let names_at = names.as_ref().map_or(GuestPtr::null(), ptr::block_at);
         let n = Notice { id, handle: h, buffer, names: names_at, version, event: 0, ty: 0 };
-        GuestPtr::new(notice.addr()).write(n);
+        ptr::block_at(&notice).write(n);
         let request = Request { id, mask, thread, mail: Some(Mail { notice, names }), next: Requests(None) };
         guest_common::try_box!(request, ProcessHeap::new()).map_err(|_| no_memory)
     }
@@ -126,12 +126,12 @@ impl Request {
     fn send(&mut self, event: u32, ty: u32, name: &[u16]) {
         self.mask = 0;
         let Some(mail) = &self.mail else { return };
-        let notice = GuestPtr::<Notice>::new(mail.notice.addr());
+        let notice = ptr::block_at::<_, Notice>(&mail.notice);
         if let Some(names) = &mail.names {
             // Learn: a created service's name comes after a slash.
             let slash = (event == event::CREATED).then_some(u16::from(b'/'));
             let units = slash.into_iter().chain(name.iter().copied().take(scm::MAX_NAME)).chain([0, 0]);
-            units.enumerate().for_each(|(i, u)| GuestPtr::<u16>::new(names.addr()).add(i).write(u));
+            units.enumerate().for_each(|(i, u)| ptr::block_at::<_, u16>(names).add(i).write(u));
         }
         field!(notice, Notice.event).write(event);
         // A service that is gone has no type (native run 52146788941, D1421).
@@ -165,8 +165,8 @@ fn fill(buffer: GuestPtr<ServiceNotify>, ty: u32) {
 /// When the handle has been closed nothing is told (the same run).
 extern "system" fn deliver(at: GuestPtr<Notice>) {
     let n = at.read();
-    drop(HeapBlock::from_raw(at.addr()));
-    let names = LocalBlock::from_raw(n.names.addr());
+    drop(HeapBlock::from_raw(at.addr())); // raw-address: guest-common's blocks have no type
+    let names = LocalBlock::from_raw(n.names.addr()); // raw-address: the same
     let request = OPEN.lock().get(n.handle).and_then(|o| o.requests.take(|r| r.id == n.id));
     if request.is_none() {
         return;

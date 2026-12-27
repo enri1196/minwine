@@ -77,20 +77,20 @@ impl Dll {
             let mut w = [0u16; 16];
             w.iter_mut().zip(self.name.bytes()).for_each(|(w, b)| *w = u16::from(b));
             m = k::LoadLibraryExW(ptr::start_of(&w), Handle::NULL, SEARCH_SYSTEM32);
-            self.module.store(m.wide(), Ordering::Release);
+            self.module.store(m.wide(), Ordering::Release); // raw-address: kept in an atomic
         }
         if m.is_null() {
             return Err(error::NTE_FAIL);
         }
         match k::GetProcAddress(m, ptr::start_of(name)) {
             0 => Err(error::NTE_FAIL),
-            f => Ok(GuestFn::new(f)),
+            f => Ok(GuestFn::new(f)), // raw-address: what GetProcAddress gives
         }
     }
 }
 
 /// A constant ASCII string as UTF-16 with its NUL.
-fn wide(s: &str) -> [u16; 20] {
+fn utf16(s: &str) -> [u16; 20] {
     let mut w = [0u16; 20];
     w.iter_mut().zip(s.bytes()).for_each(|(w, b)| *w = u16::from(b));
     w
@@ -164,11 +164,11 @@ fn import(b: &[u8]) -> Result<Key, Win32> {
     let info = blob::rsa(b).map_err(Win32)?;
     let mut public;
     let (kind, data) = if info.private {
-        (wide("CAPIPRIVATEBLOB"), &b[..info.len])
+        (utf16("CAPIPRIVATEBLOB"), &b[..info.len])
     } else {
         public = secret(blob::bcrypt_public_len(info.bits)).ok_or(error::NTE_NO_MEMORY)?;
         blob::to_bcrypt_public(b, info.bits, &mut public);
-        (wide("RSAPUBLICBLOB"), &public[..])
+        (utf16("RSAPUBLICBLOB"), &public[..])
     };
     let mut key = HBcryptKey::NULL;
     let s = BCRYPT.export::<Import>(b"BCryptImportKeyPair\0")?.call((
@@ -199,7 +199,7 @@ pub fn generate(bits: u32, alg: u32) -> Result<Secret, Win32> {
     let key = Key(key);
     check(BCRYPT.export::<Finalize>(b"BCryptFinalizeKeyPair\0")?.call((key.0, 0)), error::NTE_FAIL)?;
     let mut out = secret(blob::private_len(bits as usize)).ok_or(error::NTE_NO_MEMORY)?;
-    let kind = wide("CAPIPRIVATEBLOB");
+    let kind = utf16("CAPIPRIVATEBLOB");
     let mut size = 0u32;
     let len = out.len() as u32;
     let s = BCRYPT.export::<Export>(b"BCryptExportKey\0")?.call((
@@ -255,7 +255,7 @@ fn pkcs1(name: &Option<[u16; 20]>) -> Padding {
 /// identifier goes into the padding.
 pub fn sign(key: &[u8], alg: u32, oid: bool, value: &[u8]) -> Result<Secret, Win32> {
     let bits = blob::rsa(key).map_err(Win32)?.bits;
-    let name = hash_name(alg)?.filter(|_| oid).map(wide);
+    let name = hash_name(alg)?.filter(|_| oid).map(utf16);
     let mut pad = pkcs1(&name);
     let key = import(key)?;
     let mut out = secret(bits as usize / 8).ok_or(error::NTE_NO_MEMORY)?;
@@ -280,7 +280,7 @@ pub fn sign(key: &[u8], alg: u32, oid: bool, value: &[u8]) -> Result<Secret, Win
 /// Whether `sig` (least significant byte first) is `value`'s signature;
 /// `NTE_BAD_SIGNATURE` when it is not.
 pub fn verify(key: &[u8], alg: u32, oid: bool, value: &[u8], sig: &[u8]) -> Result<(), Win32> {
-    let name = hash_name(alg)?.filter(|_| oid).map(wide);
+    let name = hash_name(alg)?.filter(|_| oid).map(utf16);
     let mut pad = pkcs1(&name);
     let key = import(key)?;
     let mut be = copy(sig).ok_or(error::NTE_NO_MEMORY)?;
@@ -309,7 +309,7 @@ pub enum Pad {
 
 fn crypt(name: &'static [u8], key: &[u8], pad: Pad, data: &[u8], out: &mut [u8], err: Win32) -> Result<usize, Win32> {
     let key = import(key)?;
-    let sha1 = Some(wide("SHA1"));
+    let sha1 = Some(utf16("SHA1"));
     let mut info = pkcs1(&sha1);
     let (info, flags) = match pad {
         Pad::Pkcs1 => (GuestPtr::null(), PAD_PKCS1),
@@ -392,7 +392,7 @@ pub fn protect(data: &[u8], machine: bool, open: bool) -> Option<Secret> {
     if ok == 0 {
         return None;
     }
-    let _block = LocalBlock::from_raw(out.data.addr())?;
+    let _block = LocalBlock::from_raw(out.data.addr())?; // raw-address: guest-common's blocks have no type
     let answer = GuestSlice::new(out.data, out.len as usize);
     let v = secret(answer.len()).map(|mut v| {
         answer.read_into(&mut v);

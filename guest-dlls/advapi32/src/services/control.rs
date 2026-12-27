@@ -5,8 +5,8 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use guest_common::field;
 use guest_common::handles::HandleTable;
+use nt_types::Ptr;
 use nt_types::abi::ServiceControlStatusReasonParams;
-use nt_types::{Ptr, wide};
 use rtl::scm;
 
 use super::database::{self, Database};
@@ -19,7 +19,7 @@ use super::{
 use crate::error::{Win32, done, fail};
 use crate::handle::{Handle, ScHandle, ScLock, ServiceStatusHandle};
 use crate::imports::{self as k, ProcessHeap};
-use crate::ptr::{GuestPtr, ServiceStatus, ServiceStatusProcess, ServiceTableEntry};
+use crate::ptr::{self, GuestPtr, ServiceStatus, ServiceStatusProcess, ServiceTableEntry};
 use crate::store::{Pack, Text};
 
 /// The status of a service that is stopped, as every service is.
@@ -177,7 +177,7 @@ fn control_ex(
             return Err(Win32::INVALID_PARAMETER);
         }
         let comment = field!(params, ServiceControlStatusReasonParams.comment).read();
-        argument(Text::of(GuestPtr::<u8>::new(wide(comment)), ansi), MAX_COMMENT)?;
+        argument(Text::of(ptr::field_at::<u8>(comment), ansi), MAX_COMMENT)?;
     }
     field!(params, ServiceControlStatusReasonParams.service_status).cast().write(s);
     Err(NOT_ACTIVE)
@@ -211,9 +211,10 @@ pub extern "system" fn ControlServiceExA(
 /// `BOOL StartServiceCtrlDispatcherW(const SERVICE_TABLE_ENTRYW
 /// *lpServiceStartTable)` (Learn): `ERROR_FAILED_SERVICE_CONTROLLER_CONNECT`,
 /// as for any program not started by the manager. A NULL table is an access
-/// violation (native run 52144912557, D1421); a first entry without a name or a
-/// function `ERROR_INVALID_DATA` (Learn). A process has one try: later calls
-/// are `ERROR_SERVICE_ALREADY_RUNNING`, with whatever table (native run
+/// violation, and a first entry without a name is `ERROR_INVALID_PARAMETER`,
+/// where Learn has `ERROR_INVALID_DATA`; its function is not looked at (native
+/// run 52166444813, D1421). A process has one try, and these count too: later
+/// calls are `ERROR_SERVICE_ALREADY_RUNNING`, with whatever table (native run
 /// 52106714478, D1417), also while the first one still reads its table (native
 /// run 52150693778, D1421).
 #[unsafe(no_mangle)]
@@ -223,12 +224,7 @@ pub extern "system" fn StartServiceCtrlDispatcherW(table: GuestPtr<ServiceTableE
         return fail(SERVICE_ALREADY_RUNNING);
     }
     let first = table.read();
-    if first.name == 0 || first.main == 0 {
-        // That is not counted as the try (inferred).
-        TRIED.store(false, Ordering::Relaxed);
-        return fail(Win32::INVALID_DATA);
-    }
-    fail(FAILED_SERVICE_CONTROLLER_CONNECT)
+    fail(if first.name == 0 { Win32::INVALID_PARAMETER } else { FAILED_SERVICE_CONTROLLER_CONNECT })
 }
 
 #[unsafe(no_mangle)]
@@ -261,8 +257,8 @@ pub extern "system" fn RegisterServiceCtrlHandlerA(_name: GuestPtr<u8>, _handler
 #[unsafe(no_mangle)]
 pub extern "system" fn RegisterServiceCtrlHandlerExW(
     _name: GuestPtr<u16>,
-    _handler: Ptr,
-    _context: Ptr,
+    _handler: Ptr, // raw-address: never called
+    _context: Ptr, // raw-address: the program's own, not read
 ) -> ServiceStatusHandle {
     no_service_of_this_process()
 }
@@ -270,8 +266,8 @@ pub extern "system" fn RegisterServiceCtrlHandlerExW(
 #[unsafe(no_mangle)]
 pub extern "system" fn RegisterServiceCtrlHandlerExA(
     _name: GuestPtr<u8>,
-    _handler: Ptr,
-    _context: Ptr,
+    _handler: Ptr, // raw-address: never called
+    _context: Ptr, // raw-address: the program's own, not read
 ) -> ServiceStatusHandle {
     no_service_of_this_process()
 }

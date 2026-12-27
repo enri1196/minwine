@@ -93,15 +93,18 @@ pub struct Parts {
 impl Parts {
     /// Those of the self-relative or absolute descriptor at `sd`.
     pub fn of(sd: GuestPtr<SecurityDescriptor>) -> Parts {
-        fn at<T>(p: nt_types::Ptr) -> GuestPtr<T> {
-            GuestPtr::new(nt_types::wide(p))
-        }
         let control = field!(sd, SecurityDescriptor.control).read();
         if control & secdesc::SE_SELF_RELATIVE != 0 {
             return Parts::relative(control, sd.cast());
         }
         let abs = sd.read();
-        Parts { control, owner: at(abs.owner), group: at(abs.group), sacl: at(abs.sacl), dacl: at(abs.dacl) }
+        Parts {
+            control,
+            owner: ptr::field_at(abs.owner),
+            group: ptr::field_at(abs.group),
+            sacl: ptr::field_at(abs.sacl),
+            dacl: ptr::field_at(abs.dacl),
+        }
     }
 
     fn relative(control: u16, sd: GuestPtr<SecurityDescriptorRelative>) -> Parts {

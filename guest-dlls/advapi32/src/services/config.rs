@@ -1,7 +1,6 @@
 //! Making, changing and deleting services, and their configuration.
 
 use nt_types::abi::ServiceFailureActions;
-use nt_types::{Ptr, wide};
 use rtl::scm::{self, Account};
 
 use super::database::{self, Database, Entry};
@@ -428,14 +427,14 @@ impl Failure {
         const RESTART: u32 = 1;
         const LAST: u32 = 4;
         let a = at.read_once();
-        let text = |p: Ptr| argument(Text::of(GuestPtr::<u8>::new(wide(p)), ansi), MAX_TEXT);
+        let text = |p| argument(Text::of(ptr::field_at::<u8>(p), ansi), MAX_TEXT);
         let (message, command) = (text(a.reboot_message)?, text(a.command)?);
         let mut actions = None;
         if a.actions != 0 {
             if a.count as usize > scm::MAX_ACTIONS {
                 return Err(Win32::INVALID_PARAMETER);
             }
-            let given = GuestSlice::new(GuestPtr::<ScAction>::new(wide(a.actions)), a.count as usize);
+            let given = GuestSlice::new(ptr::field_at::<ScAction>(a.actions), a.count as usize);
             let mut v = store::new_bytes();
             v.try_reserve_exact(size_of::<ScAction>() * given.len()).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
             for ScAction { kind, delay } in given.iter() {

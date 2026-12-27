@@ -28,6 +28,16 @@ pub fn hashes<R>(f: impl FnOnce(&mut capi::Hashes) -> R) -> R {
     HASHES.with(f)
 }
 
+/// Work on context `h`, with the number it has in crates/cng's table.
+fn context_of<R>(h: HCryptProv, f: impl FnOnce(&mut capi::Contexts, u64) -> R) -> R {
+    contexts(|c| f(c, h.wide())) // raw-address: the key in that table
+}
+
+/// Work on hash `h`, likewise.
+fn hash<R>(h: HCryptHash, f: impl FnOnce(&mut capi::Hashes, u64) -> R) -> R {
+    hashes(|t| f(t, h.wide())) // raw-address: the key in that table
+}
+
 /// The error for a NULL pointer an answer or a value needs.
 pub fn need<T>(p: GuestPtr<T>) -> Result<(), Win32> {
     if p.is_null() { Err(Win32::INVALID_PARAMETER) } else { Ok(()) }
@@ -72,7 +82,7 @@ fn acquire(
     let h = HCryptProv::from_wide(contexts(|c| c.open_provider(opened)).map_err(Win32)?);
     let silent = flags & (capi::CRYPT_SILENT | capi::CRYPT_VERIFYCONTEXT) != 0;
     if let Err(e) = keyset::attach(h, name.as_deref(), machine, silent) {
-        contexts(|c| c.close(h.wide()));
+        context_of(h, |c, h| c.close(h));
         return Err(e);
     }
     out.write(h);
@@ -121,9 +131,10 @@ pub extern "system" fn CryptReleaseContext(h: HCryptProv, flags: u32) -> u32 {
     // Its hashes are orphaned with it (D747 §7) and its key set leaves the
     // slot before the lock does: the next context may take the slot at once.
     let released = contexts(|c| {
-        let last = c.release(h.wide())?;
+        let ctx = h.wide(); // raw-address: the key in crates/cng's tables
+        let last = c.release(ctx)?;
         if last {
-            hashes(|t| t.orphan(h.wide()));
+            hashes(|t| t.orphan(ctx));
         }
         Some(last.then(|| keyset::detach(h)))
     });
@@ -141,7 +152,7 @@ pub extern "system" fn CryptContextAddRef(h: HCryptProv, reserved: GuestPtr<u32>
     if !reserved.is_null() || flags != 0 {
         return fail(Win32::INVALID_PARAMETER);
     }
-    if contexts(|c| c.add_ref(h.wide())) { 1 } else { fail(error::NTE_BAD_UID) }
+    if context_of(h, |c, h| c.add_ref(h)) { 1 } else { fail(error::NTE_BAD_UID) }
 }
 
 /// Fill `b` with random bytes.
@@ -160,7 +171,7 @@ pub extern "system" fn CryptGenRandom(h: HCryptProv, len: u32, buffer: GuestPtr<
 
 /// Is `h` an open context?
 fn live(h: HCryptProv) -> bool {
-    contexts(|c| c.live(h.wide()))
+    context_of(h, |c, h| c.live(h))
 }
 
 // ---------------------------------------------------------------------------
@@ -178,7 +189,7 @@ pub extern "system" fn CryptCreateHash(
 ) -> u32 {
     done(need(out).and_then(|()| {
         let session = !key.is_null() && cryptkey::is_session(key);
-        let (ctx, key) = (prov.wide(), key.wide());
+        let (ctx, key) = (prov.wide(), key.wide()); // raw-address: the keys in crates/cng's tables
         let h = contexts(|c| hashes(|t| t.create(ctx, c.kind(ctx), alg, key, session, flags))).map_err(Win32)?;
         out.write(HCryptHash::from_wide(h));
         Ok(())
@@ -187,27 +198,27 @@ pub extern "system" fn CryptCreateHash(
 
 /// Add `data` to hash `h`.
 pub fn update(h: HCryptHash, data: &[u8]) -> Result<(), Win32> {
-    hashes(|t| t.update(h.wide(), data)).map_err(Win32)
+    hash(h, |t, h| t.update(h, data)).map_err(Win32)
 }
 
 /// Check the hash `h` that a call is about to feed.
 pub fn check(h: HCryptHash, flags: u32) -> Result<(), Win32> {
-    hashes(|t| t.check_data(h.wide(), flags)).map_err(Win32)
+    hash(h, |t, h| t.check_data(h, flags)).map_err(Win32)
 }
 
 /// The context of hash `h`.
 pub fn context(h: HCryptHash) -> Result<HCryptProv, Win32> {
-    hashes(|t| t.context(h.wide())).map(HCryptProv::from_wide).map_err(Win32)
+    hash(h, |t, h| t.context(h)).map(HCryptProv::from_wide).map_err(Win32)
 }
 
 /// The algorithm and the value of hash `h`, which is finished.
 pub fn value(h: HCryptHash) -> Result<(u32, capi::Param), Win32> {
-    hashes(|t| t.value(h.wide())).map(|(alg, _, v)| (alg, v)).map_err(Win32)
+    hash(h, |t, h| t.value(h)).map(|(alg, _, v)| (alg, v)).map_err(Win32)
 }
 
 /// The key of the HMAC `h`.
 fn hmac_key(h: HCryptHash) -> Result<HCryptKey, Win32> {
-    hashes(|t| t.hmac_key(h.wide())).map(HCryptKey::from_wide).map_err(Win32)
+    hash(h, |t, h| t.hmac_key(h)).map(HCryptKey::from_wide).map_err(Win32)
 }
 
 /// Hash the program's `data`, copied in 1 KiB pieces, none of them read
@@ -260,7 +271,7 @@ pub extern "system" fn CryptDuplicateHash(
     if !reserved.is_null() || flags != 0 || out.is_null() {
         return fail(Win32::INVALID_PARAMETER);
     }
-    let copy = hashes(|t| t.duplicate(h.wide())).map_err(Win32);
+    let copy = hash(h, |t, h| t.duplicate(h)).map_err(Win32);
     done(copy.map(|n| out.write(HCryptHash::from_wide(n))))
 }
 
@@ -275,7 +286,7 @@ pub extern "system" fn CryptGetHashParam(
     flags: u32,
 ) -> u32 {
     done(need(len).and_then(|()| {
-        let value = hashes(|t| t.param(h.wide(), param, flags)).map_err(Win32)?;
+        let value = hash(h, |t, h| t.param(h, param, flags)).map_err(Win32)?;
         give(data, len, &value.bytes[..value.len]).map(drop)
     }))
 }
@@ -283,7 +294,7 @@ pub extern "system" fn CryptGetHashParam(
 /// `BOOL CryptDestroyHash(HCRYPTHASH hHash)` (D747 §6).
 #[unsafe(no_mangle)]
 pub extern "system" fn CryptDestroyHash(h: HCryptHash) -> u32 {
-    done(hashes(|t| t.destroy(h.wide())).map_err(Win32))
+    done(hash(h, |t, h| t.destroy(h)).map_err(Win32))
 }
 
 /// `HMAC_INFO`'s bytes: the algorithm, then the inner and the outer string,
@@ -294,7 +305,7 @@ fn hmac_info(h: HCryptHash, info: GuestPtr<HmacInfo>) -> Result<(), Win32> {
     let mut pads = [[0u8; 128]; 2];
     let mut lens = [None; 2];
     for (i, (p, n)) in [(info.inner, info.inner_len), (info.outer, info.outer_len)].into_iter().enumerate() {
-        let (p, n) = (GuestPtr::<u8>::new(nt_types::wide(p)), n as usize);
+        let (p, n) = (ptr::field_at::<u8>(p), n as usize);
         // A NULL string is the default one (Learn). A count past the
         // longest block is refused before anything is read.
         if !p.is_null() && n != 0 {
@@ -305,7 +316,7 @@ fn hmac_info(h: HCryptHash, info: GuestPtr<HmacInfo>) -> Result<(), Win32> {
     }
     let key = cryptkey::session_material(key)?;
     let side = |i: usize| lens[i].map(|n| &pads[i][..n]);
-    hashes(|t| t.set_hmac(h.wide(), info.alg, &key, side(0), side(1))).map_err(Win32)
+    hash(h, |t, h| t.set_hmac(h, info.alg, &key, side(0), side(1))).map_err(Win32)
 }
 
 /// `BOOL CryptSetHashParam(HCRYPTHASH hHash, DWORD dwParam, const BYTE
@@ -327,12 +338,12 @@ fn set_hash_param(h: HCryptHash, param: u32, data: GuestPtr<u8>, flags: u32) -> 
     let mut value = [0u8; capi::MAX_HASH];
     if param == capi::HP_HASHVAL
         && flags == 0
-        && let Some(n) = hashes(|t| t.size_of(h.wide()))
+        && let Some(n) = hash(h, |t, h| t.size_of(h))
     {
         need(data)?;
         ptr::read_bytes_into(data, &mut value[..n]);
     }
-    hashes(|t| t.set_param(h.wide(), param, flags, |v| v.copy_from_slice(&value[..v.len()]))).map_err(Win32)
+    hash(h, |t, h| t.set_param(h, param, flags, |v| v.copy_from_slice(&value[..v.len()]))).map_err(Win32)
 }
 
 // ---------------------------------------------------------------------------
@@ -360,7 +371,7 @@ struct Buffer {
 }
 
 impl Buffer {
-    fn wide(data: GuestPtr<u16>, len: GuestPtr<u32>) -> Buffer {
+    fn utf16(data: GuestPtr<u16>, len: GuestPtr<u32>) -> Buffer {
         Buffer { data: data.cast(), len, wide: true }
     }
 
@@ -415,7 +426,7 @@ pub extern "system" fn CryptEnumProvidersW(
     name: GuestPtr<u16>,
     len: GuestPtr<u32>,
 ) -> u32 {
-    done(listed(capi::enum_provider, i, reserved, flags, ptype, Buffer::wide(name, len)))
+    done(listed(capi::enum_provider, i, reserved, flags, ptype, Buffer::utf16(name, len)))
 }
 
 /// `BOOL CryptEnumProvidersA(...)`
@@ -443,7 +454,7 @@ pub extern "system" fn CryptEnumProviderTypesW(
     name: GuestPtr<u16>,
     len: GuestPtr<u32>,
 ) -> u32 {
-    done(listed(capi::enum_type, i, reserved, flags, ptype, Buffer::wide(name, len)))
+    done(listed(capi::enum_type, i, reserved, flags, ptype, Buffer::utf16(name, len)))
 }
 
 /// `BOOL CryptEnumProviderTypesA(...)`
@@ -486,7 +497,7 @@ fn prov_param(prov: HCryptProv, param: u32, data: GuestPtr<u8>, len: GuestPtr<u3
         _ => {
             // The size first, without moving an enumeration; then the
             // value, which moves it only when the buffer takes it.
-            let get = |advance| contexts(|c| c.prov_param(prov.wide(), param, flags, advance)).map_err(Win32);
+            let get = |advance| context_of(prov, |c, h| c.prov_param(h, param, flags, advance)).map_err(Win32);
             let (bytes, n) = get(false)?.bytes();
             let given = give(data, len, &bytes[..n])?;
             if given && matches!(param, capi::PP_ENUMALGS | capi::PP_ENUMALGS_EX) {
@@ -651,7 +662,7 @@ pub extern "system" fn CryptGetDefaultProviderW(
     name: GuestPtr<u16>,
     len: GuestPtr<u32>,
 ) -> u32 {
-    done(default_provider(ptype, reserved, flags, Buffer::wide(name, len)))
+    done(default_provider(ptype, reserved, flags, Buffer::utf16(name, len)))
 }
 
 /// `BOOL CryptGetDefaultProviderA(...)`
@@ -668,7 +679,7 @@ pub extern "system" fn CryptGetDefaultProviderA(
 
 /// The provider of live context `h`, for the key functions.
 pub fn provider(h: HCryptProv) -> Result<usize, Win32> {
-    contexts(|c| c.provider_of(h.wide())).ok_or(error::NTE_BAD_UID)
+    context_of(h, |c, h| c.provider_of(h)).ok_or(error::NTE_BAD_UID)
 }
 
 /// `CryptGenKey`'s and `CryptImportKey`'s flags on context `h`, for a key

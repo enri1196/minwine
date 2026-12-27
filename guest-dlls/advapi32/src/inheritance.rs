@@ -14,7 +14,7 @@ use crate::descriptor::{AclCopy, sid_bytes};
 use crate::error::{self, Win32};
 use crate::imports::{LocalBlock, ProcessHeap};
 use crate::object::{self, Kind, ObjectType, READ_CONTROL, open_named, readable};
-use crate::ptr::{Acl, GenericMapping, GuestPtr, GuestSlice};
+use crate::ptr::{self, Acl, GenericMapping, GuestPtr, GuestSlice};
 use crate::store;
 
 /// The container's `name` (with its NUL) in a `LocalAlloc` block. A
@@ -144,7 +144,7 @@ fn source(
         out.add(i).write(InheritedFrom { generation_gap: Source::UNKNOWN, ..Default::default() });
     }
     for (i, s) in question.answer()?.into_iter().enumerate() {
-        let ancestor_name = s.name.map_or(GuestPtr::null(), |b| GuestPtr::<u16>::new(b.into_raw())).arg();
+        let ancestor_name = s.name.map_or(GuestPtr::null(), ptr::block_given::<_, u16>).arg();
         out.add(i).write(InheritedFrom { generation_gap: s.gap, ancestor_name, ..Default::default() });
     }
     Ok(())
@@ -160,7 +160,7 @@ pub extern "system" fn GetInheritanceSourceW(
     _guids: GuestPtr<GuestPtr<Guid>>,
     _guid_count: u32,
     acl: GuestPtr<Acl>,
-    _functions: Ptr,
+    _functions: Ptr, // raw-address: reserved (Learn), not read
     mapping: GuestPtr<GenericMapping>,
     out: GuestPtr<InheritedFrom>,
 ) -> Win32 {
@@ -178,7 +178,7 @@ pub extern "system" fn GetInheritanceSourceA(
     _guids: GuestPtr<GuestPtr<Guid>>,
     _guid_count: u32,
     _acl: GuestPtr<Acl>,
-    _functions: Ptr,
+    _functions: Ptr, // raw-address: reserved (Learn), not read
     _mapping: GuestPtr<GenericMapping>,
     _out: GuestPtr<InheritedFrom>,
 ) -> Win32 {
@@ -195,7 +195,7 @@ pub extern "system" fn FreeInheritedFromArray(array: GuestPtr<InheritedFrom>, co
         let from = slot.get(0);
         if from.ancestor_name != 0 {
             slot.set(0, InheritedFrom { ancestor_name: 0, ..from });
-            drop(LocalBlock::from_raw(nt_types::wide(from.ancestor_name)));
+            drop(LocalBlock::from_raw(nt_types::wide(from.ancestor_name))); // raw-address: nt_types' structures hold addresses
         }
     }
     Win32::SUCCESS

@@ -55,14 +55,6 @@ fn logon(user: Text, domain: Text, ty: u32, provider: u32) -> u32 {
     fail(denied(user, domain).unwrap_or_else(|e| e))
 }
 
-/// Clear the optional token of the longer forms, as `LogonUserW` does its own
-/// (inferred for them).
-fn no_token(token: GuestPtr<Handle>) {
-    if !token.is_null() {
-        token.write(Handle::NULL);
-    }
-}
-
 /// `BOOL LogonUserW(LPCWSTR lpszUsername, LPCWSTR lpszDomain, LPCWSTR
 /// lpszPassword, DWORD dwLogonType, DWORD dwLogonProvider, PHANDLE phToken)`:
 /// always refused. An unknown type is `ERROR_INVALID_PARAMETER` (native run
@@ -99,7 +91,8 @@ pub extern "system" fn LogonUserA(
 /// `BOOL LogonUserExW(LPCWSTR lpszUsername, LPCWSTR lpszDomain, LPCWSTR
 /// lpszPassword, DWORD dwLogonType, DWORD dwLogonProvider, PHANDLE phToken,
 /// PSID *ppLogonSid, PVOID *ppProfileBuffer, LPDWORD pdwProfileLength,
-/// PQUOTA_LIMITS pQuotaLimits)`, whose outputs are optional.
+/// PQUOTA_LIMITS pQuotaLimits)`, whose outputs are optional. A refused logon
+/// leaves `*phToken` as it was (native run 52166444813, D1421).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn LogonUserExW(
@@ -108,13 +101,12 @@ pub extern "system" fn LogonUserExW(
     _password: GuestPtr<u16>,
     ty: u32,
     provider: u32,
-    token: GuestPtr<Handle>,
+    _token: GuestPtr<Handle>,
     _sid: GuestPtr<GuestPtr<Sid>>,
-    _profile: Ptr,
+    _profile: Ptr, // raw-address: not read
     _profile_size: GuestPtr<u32>,
-    _quotas: Ptr,
+    _quotas: Ptr, // raw-address: not read
 ) -> u32 {
-    no_token(token);
     logon(user.into(), domain.into(), ty, provider)
 }
 
@@ -130,20 +122,21 @@ pub extern "system" fn LogonUserExA(
     _password: GuestPtr<u8>,
     ty: u32,
     provider: u32,
-    token: GuestPtr<Handle>,
+    _token: GuestPtr<Handle>,
     _sid: GuestPtr<GuestPtr<Sid>>,
-    _profile: Ptr,
+    _profile: Ptr, // raw-address: not read
     _profile_size: GuestPtr<u32>,
-    _quotas: Ptr,
+    _quotas: Ptr, // raw-address: not read
 ) -> u32 {
-    no_token(token);
     logon(user.into(), domain.into(), ty, provider)
 }
 
 /// `BOOL LogonUserExExW(LPCWSTR lpszUsername, LPCWSTR lpszDomain, LPCWSTR
 /// lpszPassword, DWORD dwLogonType, DWORD dwLogonProvider, PTOKEN_GROUPS
 /// pTokenGroups, PHANDLE phToken, PSID *ppLogonSid, PVOID *ppProfileBuffer,
-/// LPDWORD pdwProfileLength, PQUOTA_LIMITS pQuotaLimits)`
+/// LPDWORD pdwProfileLength, PQUOTA_LIMITS pQuotaLimits)`. Unlike the two
+/// above, this one clears `*phToken` (the same run); that it may be NULL is
+/// inferred.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn LogonUserExExW(
@@ -152,14 +145,16 @@ pub extern "system" fn LogonUserExExW(
     _password: GuestPtr<u16>,
     ty: u32,
     provider: u32,
-    _groups: Ptr,
+    _groups: Ptr, // raw-address: not read
     token: GuestPtr<Handle>,
     _sid: GuestPtr<GuestPtr<Sid>>,
-    _profile: Ptr,
+    _profile: Ptr, // raw-address: not read
     _profile_size: GuestPtr<u32>,
-    _quotas: Ptr,
+    _quotas: Ptr, // raw-address: not read
 ) -> u32 {
-    no_token(token);
+    if !token.is_null() {
+        token.write(Handle::NULL);
+    }
     logon(user.into(), domain.into(), ty, provider)
 }
 
@@ -179,9 +174,9 @@ pub extern "system" fn CreateProcessWithLogonW(
     app: GuestPtr<u16>,
     command: GuestPtr<u16>,
     _flags: u32,
-    _env: Ptr,
+    _env: Ptr, // raw-address: not read
     _dir: GuestPtr<u16>,
-    _startup: Ptr,
+    _startup: Ptr, // raw-address: not read
     _info: GuestPtr<ProcessInformation>,
 ) -> u32 {
     if logon_flags > MAX_LOGON_FLAGS || (app.is_null() && command.is_null()) {
@@ -268,9 +263,9 @@ pub extern "system" fn CreateProcessAsUserW(
     thread: GuestPtr<SecurityAttributes>,
     inherit: u32,
     flags: u32,
-    env: Ptr,
+    env: Ptr, // raw-address: a block without a layout, passed on
     dir: GuestPtr<u16>,
-    startup: Ptr,
+    startup: Ptr, // raw-address: STARTUPINFO or its longer form, passed on
     info: GuestPtr<ProcessInformation>,
 ) -> u32 {
     if !token.is_null()
@@ -296,9 +291,9 @@ pub extern "system" fn CreateProcessAsUserA(
     thread: GuestPtr<SecurityAttributes>,
     inherit: u32,
     flags: u32,
-    env: Ptr,
+    env: Ptr, // raw-address: a block without a layout, passed on
     dir: GuestPtr<u8>,
-    startup: Ptr,
+    startup: Ptr, // raw-address: STARTUPINFO or its longer form, passed on
     info: GuestPtr<ProcessInformation>,
 ) -> u32 {
     if !token.is_null()
@@ -322,9 +317,9 @@ pub extern "system" fn CreateProcessWithTokenW(
     app: GuestPtr<u16>,
     command: GuestPtr<u16>,
     flags: u32,
-    env: Ptr,
+    env: Ptr, // raw-address: a block without a layout, passed on
     dir: GuestPtr<u16>,
-    startup: Ptr,
+    startup: Ptr, // raw-address: STARTUPINFO or its longer form, passed on
     info: GuestPtr<ProcessInformation>,
 ) -> u32 {
     /// `CREATE_DEFAULT_ERROR_MODE | CREATE_NEW_PROCESS_GROUP`.

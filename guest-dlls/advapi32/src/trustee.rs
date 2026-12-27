@@ -5,8 +5,8 @@
 
 use alloc::vec::Vec;
 
+use nt_types::Ptr;
 use nt_types::abi::{ExplicitAccess, Guid, ObjectsAndName, ObjectsAndSid, Trustee};
-use nt_types::{Ptr, wide};
 use rtl::acl;
 use rtl::secdesc::Entry;
 use rtl::sid::{self, MAX_SUB_AUTHORITIES};
@@ -15,7 +15,7 @@ use crate::descriptor::{SidBytes, valid_sid};
 use crate::error::{self, Win32};
 use crate::handle::Handle;
 use crate::imports::{self as k, ProcessHeap};
-use crate::ptr::{GuestPtr, GuestSlice, Sid};
+use crate::ptr::{self, GuestPtr, GuestSlice, Sid};
 use crate::store::Text;
 
 /// `TRUSTEE_FORM`.
@@ -43,7 +43,7 @@ pub fn current_user() -> Option<SidBytes> {
     #[repr(C)]
     struct User {
         /// `SID_AND_ATTRIBUTES`: the SID's address and the attributes.
-        user: [Ptr; 2],
+        user: [Ptr; 2], // raw-address: two fields of one size
         sid: [u8; sid::length(MAX_SUB_AUTHORITIES)],
     }
     let mut token = Handle::NULL;
@@ -69,8 +69,7 @@ enum Who {
 impl Who {
     /// Other forms are `ERROR_INVALID_PARAMETER` (native run 52146788941,
     /// D1421).
-    fn new(form: u32, name: Ptr, ansi: bool) -> Result<Who, Win32> {
-        let name = GuestPtr::<u8>::new(wide(name));
+    fn new(form: u32, name: GuestPtr<u8>, ansi: bool) -> Result<Who, Win32> {
         match form {
             IS_NAME => Ok(Who::Name(Text::of(name, ansi))),
             _ if name.is_null() => Err(Win32::INVALID_PARAMETER),
@@ -127,15 +126,15 @@ fn account(name: Text) -> Result<SidBytes, Win32> {
 /// `ERROR_CALL_NOT_IMPLEMENTED` here (`limit trustee-client`). No client is
 /// `ERROR_INVALID_PARAMETER`, and one without a SID that error (native run
 /// 52150693778, D1421).
-fn client(operation: u32, multiple: Ptr, ansi: bool) -> Result<(), Win32> {
+fn client(operation: u32, multiple: GuestPtr<Trustee>, ansi: bool) -> Result<(), Win32> {
     if operation != IS_IMPERSONATE {
         return Ok(());
     }
-    if multiple == 0 {
+    if multiple.is_null() {
         return Err(Win32::INVALID_PARAMETER);
     }
-    let t = GuestPtr::<Trustee>::new(wide(multiple)).read();
-    Who::new(t.trustee_form, t.name, ansi)?.sid()?;
+    let t = multiple.read();
+    Who::new(t.trustee_form, ptr::field_at(t.name), ansi)?.sid()?;
     guest_common::log::log(&[b"SetEntriesInAcl: minwine has no compound access entries"]);
     Err(Win32::CALL_NOT_IMPLEMENTED)
 }
@@ -146,8 +145,8 @@ pub fn trustee(p: GuestPtr<Trustee>, ansi: bool) -> Result<Option<SidBytes>, Win
         return Ok(None);
     }
     let t = p.read();
-    client(t.multiple_trustee_operation, t.multiple_trustee, ansi)?;
-    Who::new(t.trustee_form, t.name, ansi)?.sid().map(Some)
+    client(t.multiple_trustee_operation, ptr::field_at(t.multiple_trustee), ansi)?;
+    Who::new(t.trustee_form, ptr::field_at(t.name), ansi)?.sid().map(Some)
 }
 
 /// The entries a program gives, whose trustees' names are of one width.
@@ -191,14 +190,14 @@ impl Entries {
 /// schema, which minwine has none of, and is refused (D1282, `limit
 /// trustee-objects`).
 fn entry(e: &ExplicitAccess, ansi: bool) -> Result<Entry, Win32> {
-    client(e.trustee_multiple_trustee_operation, e.trustee_multiple_trustee, ansi)?;
-    let who = Who::new(e.trustee_form, e.trustee_name, ansi)?;
+    client(e.trustee_multiple_trustee_operation, ptr::field_at(e.trustee_multiple_trustee), ansi)?;
+    let who = Who::new(e.trustee_form, ptr::field_at(e.trustee_name), ansi)?;
     let (sid, objects) = match who {
         Who::Objects(p) => {
             let o = p.read();
             let present = o.objects_present & (OBJECT | INHERITED);
             let objects = (present != 0).then_some((present, o.object_type_guid, o.inherited_object_type_guid));
-            (Who::new(IS_SID, o.sid, ansi)?.sid()?, objects)
+            (Who::new(IS_SID, ptr::field_at(o.sid), ansi)?.sid()?, objects)
         }
         who => (who.sid()?, None),
     };
@@ -235,7 +234,7 @@ fn ty(p: GuestPtr<Trustee>) -> u32 {
 /// `ptstrName`, whatever the form. Learn's `GetTrusteeName` says NULL for a SID
 /// trustee; Windows gives the SID's address (native run 52146788941, D1421).
 fn name(p: GuestPtr<Trustee>) -> Named {
-    GuestPtr::new(wide(get(p).name))
+    ptr::field_at(get(p).name)
 }
 
 /// The SID is not read (Learn, D880).

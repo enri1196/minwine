@@ -3,19 +3,23 @@
 // cflags: -std=gnu23
 //
 // M11, D1421: does advapi32.dll answer m11_advapi32_probe as Windows did in
-// native run 52152108655? The program runs the probe's questions, and compares
-// each line with the filed output. A line that is not Windows' is a failure
-// unless `KNOWN` names it.
-#define main probe
-#include "m11_advapi32_probe.c"
+// native run 52152108655, and m11_advapi32_rest_probe as in 52168810602? The
+// program runs the probes' questions, and compares each line with the filed
+// outputs. A line that is not Windows' is a failure unless `KNOWN` names it.
+#define REST_MAIN rest_probe
+#include "m11_advapi32_rest_probe.c"
 #undef main
 #include <stdlib.h>
 
 static const char WINDOWS[] = {
 #ifdef _WIN64
-#embed "../../docs/m11-evidence/typed/A4/m11_advapi32_probe-stdout.txt" suffix(, 0)
+#embed "../../docs/m11-evidence/typed/A4/m11_advapi32_probe-stdout.txt"
+    ,
+#embed "../../docs/m11-evidence/typed/A9/m11_advapi32_rest_probe-stdout.txt" suffix(, 0)
 #else
-#embed "../../docs/m11-evidence/typed/A4/m11_wow64_advapi32_probe-stdout.txt" suffix(, 0)
+#embed "../../docs/m11-evidence/typed/A4/m11_wow64_advapi32_probe-stdout.txt"
+    ,
+#embed "../../docs/m11-evidence/typed/A9/m11_wow64_advapi32_rest_probe-stdout.txt" suffix(, 0)
 #endif
 };
 
@@ -85,7 +89,11 @@ int main(int argc, char **argv) {
     static Lines windows, here;
     static char expected[sizeof WINDOWS];
     int failures = 0, same = 0;
-    if (argc > 1) return probe(strcmp(argv[1], "all") ? argc : 1, argv);
+    if (argc > 1) {
+        // Another word is one question, which only one of the two has.
+        int n = strcmp(argv[1], "all") ? argc : 1;
+        return probe(n, argv) | rest_probe(n, argv);
+    }
     memcpy(expected, WINDOWS, sizeof expected);
     split(&windows, expected);
     char *text = ours();

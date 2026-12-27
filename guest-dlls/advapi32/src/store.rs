@@ -56,7 +56,7 @@ impl Wide {
 
     /// The string's address, NULL for NULL.
     pub fn ptr(&self) -> GuestPtr<u16> {
-        GuestPtr::new(self.0.as_ref().map_or(0, HeapBlock::addr))
+        self.0.as_ref().map_or(GuestPtr::null(), ptr::block_at)
     }
 }
 
@@ -306,13 +306,13 @@ impl Chars {
 /// `v` in a `LocalAlloc` block, which the program frees with `LocalFree`.
 pub fn local<T: Pod>(v: &[T]) -> Result<LocalBlock, Win32> {
     let b = LocalBlock::new(size_of_val(v) as u64).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
-    GuestSlice::new(GuestPtr::new(b.addr()), v.len()).copy_from(v);
+    GuestSlice::new(ptr::block_at(&b), v.len()).copy_from(v);
     Ok(b)
 }
 
 /// Give the program a block: its address is stored at `out`.
 pub fn hand<T>(out: GuestPtr<GuestPtr<T>>, block: LocalBlock) {
-    out.write(GuestPtr::new(block.into_raw()));
+    out.write(ptr::block_given(block));
 }
 
 /// A piece of a registry path.
@@ -453,7 +453,7 @@ impl Key {
         Ok(v.and_then(|v| v.as_slice().try_into().ok().map(u32::from_le_bytes)))
     }
 
-    fn wide(&self, name: &str, types: &[u32]) -> Result<Option<Units>, Win32> {
+    fn utf16(&self, name: &str, types: &[u32]) -> Result<Option<Units>, Win32> {
         let Some(b) = self.typed(name, types)? else { return Ok(None) };
         let mut v = new_units();
         v.try_reserve_exact(b.len() / 2).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
@@ -468,7 +468,7 @@ impl Key {
 
     /// The same for a value of one of `types`.
     pub fn text(&self, name: &str, types: &[u32]) -> Result<Option<Units>, Win32> {
-        let mut v = self.wide(name, types)?;
+        let mut v = self.utf16(name, types)?;
         if let Some(v) = &mut v {
             v.truncate(v.iter().position(|&u| u == 0).unwrap_or(v.len()));
         }
@@ -477,7 +477,7 @@ impl Key {
 
     /// A list of strings, each with its NUL.
     pub fn strings(&self, name: &str) -> Result<Option<Units>, Win32> {
-        let Some(raw) = self.wide(name, &[REG_MULTI_SZ])? else { return Ok(None) };
+        let Some(raw) = self.utf16(name, &[REG_MULTI_SZ])? else { return Ok(None) };
         let mut v = new_units();
         v.try_reserve_exact(raw.len() + 1).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
         for s in rtl::scm::strings(&raw) {
@@ -768,7 +768,7 @@ impl Pack {
     /// The answer in a `LocalAlloc` block of its own.
     pub fn give(&self) -> Result<LocalBlock, Win32> {
         let b = LocalBlock::new(self.size()?.max(1) as u64).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
-        self.write(GuestPtr::new(b.addr()));
+        self.write(ptr::block_at(&b));
         Ok(b)
     }
 

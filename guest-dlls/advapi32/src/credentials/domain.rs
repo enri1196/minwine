@@ -1,13 +1,12 @@
 //! Domain credentials, and what is known of the servers they are for.
 
 use nt_types::abi::{Credential as Raw, CredentialTargetInformation as TargetInfo};
-use nt_types::wide;
 use rtl::credential::{self as rules, Server, Text};
 
 use super::vault::{Vault, all, save};
 use super::{Given, INVALID_FLAGS, List, ListOut, maybe, not_null, record, text, view};
 use crate::error::{Win32, done};
-use crate::ptr::{GuestPtr, GuestSlice};
+use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::store::{self, Bytes, Pack};
 
 /// A `CREDENTIAL_TARGET_INFORMATION` of the program, as [`Server::put`]
@@ -27,9 +26,9 @@ fn server(p: GuestPtr<TargetInfo>, ansi: bool) -> Result<Bytes, Win32> {
     ];
     let mut strings = [const { None }; 7];
     for (s, p) in strings.iter_mut().zip(names) {
-        *s = text(store::Text::of(GuestPtr::<u8>::new(wide(p)), ansi), rules::MAX_DOMAIN_TARGET, BAD)?;
+        *s = text(store::Text::of(ptr::field_at::<u8>(p), ansi), rules::MAX_DOMAIN_TARGET, BAD)?;
     }
-    let types = GuestPtr::<u8>::new(wide(raw.types));
+    let types = ptr::field_at::<u8>(raw.types);
     if raw.type_count as usize > rules::MAX_TYPES || (raw.type_count != 0 && types.is_null()) {
         return Err(BAD);
     }

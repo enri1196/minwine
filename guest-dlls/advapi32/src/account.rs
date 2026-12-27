@@ -219,19 +219,14 @@ impl<T> Buffer<T> {
     }
 }
 
-fn store_use(at: GuestPtr<u32>, use_: u8) {
-    if !at.is_null() {
-        at.write(use_.into());
-    }
-}
-
 /// Observed (run 50122810967): buffers too small (or absent) fail with
 /// `ERROR_INSUFFICIENT_BUFFER` and both counts set to the lengths with
 /// their NULs; a success sets them to the lengths without; a SID with no
-/// name is `ERROR_NONE_MAPPED`. Inferred: a NULL SID or count pointer is
-/// `ERROR_INVALID_PARAMETER`, an invalid SID `ERROR_INVALID_SID`; the
-/// system name is not looked at (`limit account-names`: the local machine
-/// only).
+/// name is `ERROR_NONE_MAPPED`. A NULL or invalid SID is
+/// `ERROR_INVALID_PARAMETER`; the counts are touched only for an account that
+/// was found and `*peUse` only by a success, and a NULL one is an access
+/// violation then (native run 52168810602, D1421). The system name is not
+/// looked at (`limit account-names`: the local machine only).
 fn lookup_sid<T>(
     sid: GuestPtr<Sid>,
     name: Buffer<T>,
@@ -239,10 +234,11 @@ fn lookup_sid<T>(
     use_: GuestPtr<u32>,
     ansi: bool,
 ) -> Result<(), Win32> {
-    if sid.is_null() || name.size.is_null() || domain.size.is_null() {
+    if sid.is_null() {
         return Err(Win32::INVALID_PARAMETER);
     }
-    let found = account_of_sid(&valid_sid(sid)?).ok_or(error::NONE_MAPPED)?;
+    let sid = valid_sid(sid).map_err(|_| Win32::INVALID_PARAMETER)?;
+    let found = account_of_sid(&sid).ok_or(error::NONE_MAPPED)?;
     let (its_name, its_domain) = (found.name.chars(ansi)?, found.domain.chars(ansi)?);
     if !name.fits(&its_name) || !domain.fits(&its_domain) {
         name.ask(&its_name);
@@ -251,7 +247,7 @@ fn lookup_sid<T>(
     }
     name.put(&its_name);
     domain.put(&its_domain);
-    store_use(use_, found.use_);
+    use_.write(found.use_.into());
     Ok(())
 }
 
@@ -293,8 +289,8 @@ const LONGEST: usize = 2 * MAX_NAME;
 /// `ERROR_INSUFFICIENT_BUFFER`, `*cbSid` the SID's size and the domain count
 /// its length with the NUL; a success leaves `*cbSid` as it was and sets the
 /// domain count to its length; a name not found is `ERROR_NONE_MAPPED` with
-/// both left as they were. Inferred: a NULL name or count pointer is
-/// `ERROR_INVALID_PARAMETER`.
+/// both left as they were. A NULL or empty name is the domain `BUILTIN`, and the
+/// other pointers are as [`lookup_sid`]'s (native run 52168810602, D1421).
 fn lookup_name<T>(
     name: Text,
     sid: GuestPtr<Sid>,
@@ -303,11 +299,10 @@ fn lookup_name<T>(
     use_: GuestPtr<u32>,
     ansi: bool,
 ) -> Result<(), Win32> {
-    if name.is_null() || sid_size.is_null() || domain.size.is_null() {
-        return Err(Win32::INVALID_PARAMETER);
-    }
-    let name = name.copy(LONGEST, error::NONE_MAPPED)?.ok_or(Win32::INVALID_PARAMETER)?;
-    let found = account_of_name(&name).ok_or(error::NONE_MAPPED)?;
+    let name = name.copy(LONGEST, error::NONE_MAPPED)?.filter(|n| !n.is_empty());
+    let builtin = b"BUILTIN".map(u16::from);
+    let name = name.as_deref().unwrap_or(&builtin);
+    let found = account_of_name(name).ok_or(error::NONE_MAPPED)?;
     let (its_sid, its_domain) = (sid_bytes(&found.sid), found.domain.chars(ansi)?);
     if sid.is_null() || (sid_size.read() as usize) < its_sid.len() || !domain.fits(&its_domain) {
         sid_size.write(its_sid.len() as u32);
@@ -316,7 +311,7 @@ fn lookup_name<T>(
     }
     ptr::write_bytes(sid.cast(), its_sid);
     domain.put(&its_domain);
-    store_use(use_, found.use_);
+    use_.write(found.use_.into());
     Ok(())
 }
 
@@ -350,8 +345,8 @@ pub extern "system" fn LookupAccountNameA(
 }
 
 /// The string in a `LocalAlloc` block. Observed (run 50122810967): a NULL SID
-/// is `ERROR_INVALID_PARAMETER`, a SID of revision 2 `ERROR_INVALID_SID`.
-/// Inferred: a NULL out pointer is `ERROR_INVALID_PARAMETER`.
+/// is `ERROR_INVALID_PARAMETER`, a SID of revision 2 `ERROR_INVALID_SID`. A NULL
+/// out pointer is `ERROR_INVALID_PARAMETER` (native run 52166444813, D1421).
 fn to_string<T>(sid: GuestPtr<Sid>, out: GuestPtr<GuestPtr<T>>, ansi: bool) -> Result<(), Win32> {
     if sid.is_null() || out.is_null() {
         return Err(Win32::INVALID_PARAMETER);
@@ -374,8 +369,8 @@ pub extern "system" fn ConvertSidToStringSidA(sid: GuestPtr<Sid>, out: GuestPtr<
 }
 
 /// The SID in a `LocalAlloc` block (`rtl::sidstr::parse`, the rules run
-/// 50122810967 showed). Inferred: a NULL argument is
-/// `ERROR_INVALID_PARAMETER`.
+/// 50122810967 showed). A NULL argument is `ERROR_INVALID_PARAMETER` (native
+/// run 52166444813, D1421).
 fn from_string(s: Text, out: GuestPtr<GuestPtr<Sid>>) -> Result<(), Win32> {
     if s.is_null() || out.is_null() {
         return Err(Win32::INVALID_PARAMETER);

@@ -76,7 +76,7 @@ impl Setting {
 
 /// `FN_PROGRESS`: the object's name, its status, the setting, the program's
 /// own argument and whether the parts were set.
-pub type Progress = extern "system" fn(GuestPtr<u16>, Win32, GuestPtr<Setting>, Ptr, u32);
+pub type Progress = extern "system" fn(GuestPtr<u16>, Win32, GuestPtr<Setting>, Ptr, u32); // raw-address: its own argument
 
 /// The program's progress function with its argument. The SDK gives it no
 /// convention, which is `__cdecl` in a program and `__stdcall` in Windows' own
@@ -85,7 +85,7 @@ pub type Progress = extern "system" fn(GuestPtr<u16>, Win32, GuestPtr<Setting>, 
 #[derive(Clone, Copy)]
 struct Watcher {
     f: GuestPtr<Progress>,
-    args: Ptr,
+    args: Ptr, // raw-address: the program's own, passed on
 }
 
 impl Watcher {
@@ -333,7 +333,7 @@ impl Find {
     /// The first entry of the pattern `name` (with its NUL).
     fn first(name: &[u16]) -> Result<Find, Win32> {
         let data = HeapBlock::new(size_of::<Win32FindDataW>() as u64).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
-        let handle = k::FindFirstFileW(ptr::start_of(name), GuestPtr::new(data.addr()));
+        let handle = k::FindFirstFileW(ptr::start_of(name), ptr::block_at(&data));
         if handle == INVALID_HANDLE_VALUE { Err(k::GetLastError()) } else { Ok(Find { handle, data }) }
     }
 
@@ -342,7 +342,7 @@ impl Find {
     }
 
     fn at(&self) -> GuestPtr<Win32FindDataW> {
-        GuestPtr::new(self.data.addr())
+        ptr::block_at(&self.data)
     }
 
     /// The entry's name, without its NUL.
@@ -405,7 +405,7 @@ pub extern "system" fn TreeSetNamedSecurityInfoW(
     action: u32,
     progress: GuestPtr<Progress>,
     setting: Setting,
-    args: Ptr,
+    args: Ptr, // raw-address: the program's own, passed on
 ) -> Win32 {
     let change = Change { info, owner, group, dacl, sacl };
     tree(name, ty, change, action, Watcher { f: progress, args }, setting).into()
@@ -424,7 +424,7 @@ pub extern "system" fn TreeResetNamedSecurityInfoW(
     keep: u32,
     progress: GuestPtr<Progress>,
     setting: Setting,
-    args: Ptr,
+    args: Ptr, // raw-address: the program's own, passed on
 ) -> Win32 {
     let change = Change { info, owner, group, dacl, sacl };
     let action = if keep == 0 { 2 } else { 3 };
@@ -447,7 +447,7 @@ pub extern "system" fn TreeSetNamedSecurityInfoA(
     _action: u32,
     _progress: GuestPtr<Progress>,
     _setting: Setting,
-    _args: Ptr,
+    _args: Ptr, // raw-address: the program's own, not read
 ) -> Win32 {
     Win32::CALL_NOT_IMPLEMENTED
 }
@@ -466,7 +466,7 @@ pub extern "system" fn TreeResetNamedSecurityInfoA(
     _keep: u32,
     _progress: GuestPtr<Progress>,
     _setting: Setting,
-    _args: Ptr,
+    _args: Ptr, // raw-address: the program's own, not read
 ) -> Win32 {
     Win32::CALL_NOT_IMPLEMENTED
 }

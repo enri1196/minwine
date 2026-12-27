@@ -11,7 +11,7 @@ use super::{INTERNAL_DB_CORRUPTION, counted, done, either, give, local, not_null
 use crate::descriptor::SidBytes;
 use crate::handle::LsaHandle;
 use crate::imports::ProcessHeap;
-use crate::ptr::{GuestPtr, GuestSlice, PTR_BYTES, Sid};
+use crate::ptr::{self, GuestPtr, GuestSlice, PTR_BYTES, Sid};
 use crate::store::{self, Pack, Units};
 use crate::{account, trustee};
 
@@ -69,8 +69,8 @@ struct Out {
 /// are given even when nothing was mapped (Learn).
 fn translated(domains: &Domains, list: &Pack, out: &Out, mapped: u32, count: u32) -> Result<NtStatus, NtStatus> {
     let blocks = (domains.pack().give().map_err(status)?, list.give().map_err(status)?);
-    out.domains.write(GuestPtr::new(blocks.0.into_raw()));
-    out.list.write(GuestPtr::new(blocks.1.into_raw()));
+    out.domains.write(ptr::block_given(blocks.0));
+    out.list.write(ptr::block_given(blocks.1));
     Ok(match mapped {
         0 => NONE_MAPPED,
         m if m == count => NtStatus::SUCCESS,
@@ -270,9 +270,9 @@ pub extern "system" fn LsaGetUserName(
         // Both blocks before the first is given: a failure leaves none behind.
         let blocks = (names[0].give().map_err(status)?, names[1].give().map_err(status)?);
         if !domain.is_null() {
-            domain.write(GuestPtr::new(blocks.1.into_raw()));
+            domain.write(ptr::block_given(blocks.1));
         }
-        user.write(GuestPtr::new(blocks.0.into_raw()));
+        user.write(ptr::block_given(blocks.0));
         Ok(())
     }))
 }

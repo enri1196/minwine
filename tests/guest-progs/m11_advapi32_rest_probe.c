@@ -8,6 +8,9 @@
 #define main probe
 #include "m11_advapi32_probe.c"
 #undef main
+#ifdef REST_MAIN // m11_advapi32_answers has a main of its own.
+#define main REST_MAIN
+#endif
 
 static DWORD WINAPI null_table(void *unused) {
     (void)unused;

@@ -1,8 +1,24 @@
 //! guest-common's pointers, and the types of this DLL that guest memory can
 //! hold (D1421).
 
+use guest_common::heap::{Block, Family};
 pub use guest_common::ptr::*;
 use guest_common::win32::Win32;
+
+/// Where a field of one of nt_types' structures points.
+pub fn field_at<T>(p: nt_types::Ptr) -> GuestPtr<T> {
+    GuestPtr::new(nt_types::wide(p)) // raw-address: the same
+}
+
+/// The start of a block that this DLL owns.
+pub fn block_at<F: Family, T>(b: &Block<F>) -> GuestPtr<T> {
+    GuestPtr::new(b.addr()) // raw-address: guest-common's blocks have no type
+}
+
+/// A block that is the program's from now on.
+pub fn block_given<F: Family, T>(b: Block<F>) -> GuestPtr<T> {
+    GuestPtr::new(b.into_raw()) // raw-address: the same
+}
 
 macro_rules! structures {
     ($( $(#[$doc:meta])* $name:ident { $( $(#[$fdoc:meta])* $field:ident: $ty:ty ),* $(,)? } )*) => { $(

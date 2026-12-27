@@ -2,6 +2,7 @@
 # raw addresses it holds (D1407). `cargo xtask check-lints` fails when a DLL has more, or fewer, than here.
 # `cargo xtask check-lints --record-raw-addresses [dll...]` lowers the counts and adds a DLL; it raises none.
 # One `<dll> <pointers made> <raw addresses>` line each, sorted.
+advapi32 5 53
 avrt 0 3
 bcrypt 35 129
 bcryptprimitives 0 5

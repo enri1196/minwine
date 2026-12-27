@@ -77,8 +77,13 @@ type Owned = Box<Set, ProcessHeap>;
 /// contexts' lock when both are held.
 static SETS: SpinLock<[Option<Owned>; capi::SLOTS]> = SpinLock::new([const { None }; capi::SLOTS]);
 
+/// The context's place in crates/cng's table.
+fn index(ctx: HCryptProv) -> Option<usize> {
+    Contexts::slot(ctx.wide()) // raw-address: the key in that table
+}
+
 fn with<R>(ctx: HCryptProv, f: impl FnOnce(&mut Set) -> R) -> Result<R, Win32> {
-    let i = Contexts::slot(ctx.wide()).ok_or(error::NTE_BAD_UID)?;
+    let i = index(ctx).ok_or(error::NTE_BAD_UID)?;
     SETS.with(|s| s[i].as_deref_mut().map(f)).ok_or(error::NTE_BAD_UID)
 }
 
@@ -156,7 +161,7 @@ pub fn attach(ctx: HCryptProv, name: Option<&[u16]>, machine: bool, silent: bool
     let name = name.map(Name::new).transpose()?;
     let set = Set { name, machine, silent, pairs: [None, None], exportable: [false; 2], cursor: 0 };
     let b = guest_common::try_box!(set, ProcessHeap::new()).map_err(|_| error::NTE_NO_MEMORY)?;
-    let i = Contexts::slot(ctx.wide()).ok_or(error::NTE_BAD_UID)?;
+    let i = index(ctx).ok_or(error::NTE_BAD_UID)?;
     let old = SETS.with(|s| s[i].replace(b));
     drop(old);
     Ok(())
@@ -166,7 +171,7 @@ pub fn attach(ctx: HCryptProv, name: Option<&[u16]>, machine: bool, silent: bool
 /// may be the next context's as soon as that lock is free. The caller drops
 /// the set after it.
 pub fn detach(ctx: HCryptProv) -> Option<Owned> {
-    Contexts::slot(ctx.wide()).and_then(|i| SETS.with(|s| s[i].take()))
+    index(ctx).and_then(|i| SETS.with(|s| s[i].take()))
 }
 
 pub fn silent(ctx: HCryptProv) -> bool {

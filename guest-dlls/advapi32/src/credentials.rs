@@ -25,7 +25,7 @@ use rtl::credential::{self as rules, Attribute, Attributes, Credential, Text};
 use crate::engine::{self, Secret};
 use crate::error::{Win32, done, fail};
 use crate::imports::{LocalBlock, ProcessHeap};
-use crate::ptr::{GuestPtr, GuestSlice};
+use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::store::{self, Bytes, Pack, Units};
 
 mod domain;
@@ -119,12 +119,12 @@ impl Given {
         const BAD: Win32 = Win32::INVALID_PARAMETER;
         not_null(p)?;
         let raw = p.read();
-        let string = |p: Ptr| store::Text::of(GuestPtr::<u8>::new(wide(p)), ansi);
+        let string = |p| store::Text::of(ptr::field_at::<u8>(p), ansi);
         let target = Target::read(string(raw.target_name), raw.ty)?.ok_or(BAD)?.name;
         let comment = text(string(raw.comment), rules::MAX_STRING, BAD)?;
         let alias = text(string(raw.target_alias), rules::MAX_STRING, BAD)?;
         let user = text(string(raw.user_name), rules::MAX_USER, Win32(rules::ERROR_BAD_USERNAME))?;
-        let from = GuestSlice::new(GuestPtr::<u8>::new(wide(raw.blob)), raw.blob_size as usize);
+        let from = GuestSlice::new(ptr::field_at::<u8>(raw.blob), raw.blob_size as usize);
         if from.len() > rules::MAX_BLOB {
             return Err(Win32(rules::RPC_X_BAD_STUB_DATA));
         }
@@ -135,15 +135,14 @@ impl Given {
         if !from.is_empty() {
             from.read_into(&mut blob);
         }
-        let list =
-            GuestSlice::new(GuestPtr::<CredentialAttribute>::new(wide(raw.attributes)), raw.attribute_count as usize);
+        let list = GuestSlice::new(ptr::field_at::<CredentialAttribute>(raw.attributes), raw.attribute_count as usize);
         if list.len() > rules::MAX_ATTRIBUTES || (!list.is_empty() && list.is_null()) {
             return Err(BAD);
         }
         let mut attributes = store::new_bytes();
         for a in list.iter() {
             let keyword = text(string(a.keyword), rules::MAX_STRING, BAD)?.ok_or(BAD)?;
-            let value = GuestSlice::new(GuestPtr::<u8>::new(wide(a.value)), a.value_size as usize);
+            let value = GuestSlice::new(ptr::field_at::<u8>(a.value), a.value_size as usize);
             if value.len() > rules::MAX_VALUE || (!value.is_empty() && value.is_null()) {
                 return Err(BAD);
             }
@@ -378,7 +377,7 @@ pub extern "system" fn CredEnumerateA(
 /// `void CredFree(PVOID Buffer)` (Learn): any of the blocks given here.
 #[unsafe(no_mangle)]
 pub extern "system" fn CredFree(p: Ptr) {
-    drop(LocalBlock::from_raw(wide(p)));
+    drop(LocalBlock::from_raw(wide(p))); // raw-address: the same
 }
 
 /// `BOOL CredRenameW(LPCWSTR OldTargetName, LPCWSTR NewTargetName, DWORD

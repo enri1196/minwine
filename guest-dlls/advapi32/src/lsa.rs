@@ -26,7 +26,7 @@ use crate::descriptor::{self, SidBytes};
 use crate::error::Win32;
 use crate::handle::{HKey, LsaHandle};
 use crate::imports::{self as k, LocalBlock, ProcessHeap};
-use crate::ptr::{GuestPtr, Sid};
+use crate::ptr::{self, GuestPtr, Sid};
 use crate::store::{self, Pack, Text, Units};
 
 mod accounts;
@@ -63,7 +63,7 @@ fn either(r: Result<NtStatus, NtStatus>) -> NtStatus {
 
 /// Store the block `pack` makes at `out`, which is not NULL.
 fn give<T>(pack: &Pack, out: GuestPtr<GuestPtr<T>>) -> Result<(), NtStatus> {
-    out.write(GuestPtr::new(pack.give().map_err(status)?.into_raw()));
+    out.write(ptr::block_given(pack.give().map_err(status)?));
     Ok(())
 }
 
@@ -197,7 +197,7 @@ pub extern "system" fn LsaClose(h: LsaHandle) -> NtStatus {
 /// `NTSTATUS LsaFreeMemory(PVOID Buffer)` (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn LsaFreeMemory(p: Ptr) -> NtStatus {
-    drop(LocalBlock::from_raw(nt_types::wide(p)));
+    drop(LocalBlock::from_raw(nt_types::wide(p))); // raw-address: the same
     NtStatus::SUCCESS
 }
 

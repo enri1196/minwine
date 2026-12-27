@@ -114,7 +114,7 @@ impl Opened {
     pub fn given(handle: Handle, kind: Kind) -> Opened {
         let object = match kind {
             Kind::Nt => Object::Nt(handle),
-            Kind::Key => Object::Key(HKey::from_wide(handle.wide())),
+            Kind::Key => Object::Key(HKey::from_wide(handle.wide())), // raw-address: the handle of a key, as its kind says
         };
         Opened { object, close: false }
     }
@@ -137,7 +137,7 @@ impl Opened {
                 0 => None,
                 n => Some(LocalBlock::new(n.into()).ok_or(Win32::NOT_ENOUGH_MEMORY)?),
             };
-            let at = GuestPtr::new(block.as_ref().map_or(0, LocalBlock::addr));
+            let at = block.as_ref().map_or(GuestPtr::null(), ptr::block_at);
             let mut got = need;
             let more = match self.object {
                 Object::Nt(h) => match k::NtQuerySecurityObject(h, info, at, need, GuestPtr::of(&mut got)) {
@@ -192,7 +192,7 @@ pub struct Descriptor(LocalBlock);
 
 impl Descriptor {
     fn at(&self) -> GuestPtr<SecurityDescriptor> {
-        GuestPtr::new(self.0.addr())
+        ptr::block_at(&self.0)
     }
 
     pub fn parts(&self) -> Parts {
@@ -217,7 +217,7 @@ impl Descriptor {
 
     /// The program's now.
     pub fn into_raw(self) -> GuestPtr<SecurityDescriptor> {
-        GuestPtr::new(self.0.into_raw())
+        ptr::block_given(self.0)
     }
 }
 

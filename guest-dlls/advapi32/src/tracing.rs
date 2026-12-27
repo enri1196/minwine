@@ -253,7 +253,11 @@ pub extern "system" fn FlushTraceA(id: SessionId, name: GuestPtr<u8>, props: Gue
 /// (native run 52106714478, D1417), as some session always runs. The most
 /// sessions Learn lets a system have are 256.
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryAllTracesW(array: GuestPtr<Ptr>, count: u32, sessions: GuestPtr<u32>) -> Win32 {
+pub extern "system" fn QueryAllTracesW(
+    array: GuestPtr<GuestPtr<EventTraceProperties>>,
+    count: u32,
+    sessions: GuestPtr<u32>,
+) -> Win32 {
     if array.is_null() || sessions.is_null() || count > 256 {
         return Win32::INVALID_PARAMETER;
     }
@@ -264,7 +268,11 @@ pub extern "system" fn QueryAllTracesW(array: GuestPtr<Ptr>, count: u32, session
 /// `ULONG QueryAllTracesA(PEVENT_TRACE_PROPERTIES *PropertyArray, ULONG
 /// PropertyArrayCount, PULONG LoggerCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryAllTracesA(array: GuestPtr<Ptr>, count: u32, sessions: GuestPtr<u32>) -> Win32 {
+pub extern "system" fn QueryAllTracesA(
+    array: GuestPtr<GuestPtr<EventTraceProperties>>,
+    count: u32,
+    sessions: GuestPtr<u32>,
+) -> Win32 {
     QueryAllTracesW(array, count, sessions)
 }
 
@@ -298,7 +306,7 @@ pub extern "system" fn EnableTraceEx(
     _any: u64,
     _all: u64,
     _property: u32,
-    _filter: Ptr,
+    _filter: Ptr, // raw-address: not read
 ) -> Win32 {
     refused(b"EnableTraceEx", Win32::INVALID_PARAMETER)
 }
@@ -317,7 +325,7 @@ pub extern "system" fn EnableTraceEx2(
     _any: u64,
     _all: u64,
     _timeout: u32,
-    _parameters: Ptr,
+    _parameters: Ptr, // raw-address: not read
 ) -> Win32 {
     refused(b"EnableTraceEx2", Win32::INVALID_PARAMETER)
 }
@@ -415,7 +423,7 @@ where
         return Err(Win32::INVALID_PARAMETER);
     }
     let l = logfile.read();
-    let text = |p: Ptr| Text::from(GuestPtr::<C>::new(nt_types::wide(p)));
+    let text = |p| Text::from(ptr::field_at::<C>(p));
     if l.mode & REAL_TIME != 0 && session_name(text(l.logger_name))?.is_some_and(|n| !n.is_empty()) {
         let b = guest_common::try_box!(0u8, ProcessHeap::new()).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
         return OPEN.insert(b).map_err(|_| NO_SYSTEM_RESOURCES);
@@ -535,7 +543,7 @@ pub extern "system" fn RemoveTraceCallback(class: GuestPtr<Guid>) -> Win32 {
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RegisterTraceGuidsA(
     request: FnPtr<TraceRequest>,
-    context: Ptr,
+    context: Ptr, // raw-address: the program's own, passed on
     control: GuestPtr<Guid>,
     count: u32,
     guids: GuestPtr<TraceGuidRegistration>,
