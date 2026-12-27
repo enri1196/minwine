@@ -60,7 +60,7 @@ pub fn umask_s_in(st: impl Crt, mode: i32, old: GuestPtr<i32>) -> i32 {
 }
 
 /// Open the wide name `name`: its descriptor, or `None` with the error in `st`.
-fn open_wide(st: impl Files, name: GuestPtr<u16>, oflags: i32, shflag: i32, pmode: i32) -> Option<i32> {
+pub(crate) fn open_wide(st: impl Files, name: GuestPtr<u16>, oflags: i32, shflag: i32, pmode: i32) -> Option<i32> {
     if oflags & (oflag::WTEXT | oflag::U16TEXT | oflag::U8TEXT) != 0 {
         // Unicode text modes come when a program needs them (D105).
         errno::set_in(st, EINVAL);

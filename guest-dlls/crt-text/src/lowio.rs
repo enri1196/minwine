@@ -229,7 +229,7 @@ pub(crate) fn hold<S: Files>(st: S, fd: i32, refusal: Refusal) -> Option<S::Open
 }
 
 /// `fd`'s handle and flags, or refuse it.
-fn peek(st: impl Files, fd: i32, refusal: Refusal) -> Option<(FileHandle, Flags)> {
+pub(crate) fn peek(st: impl Files, fd: i32, refusal: Refusal) -> Option<(FileHandle, Flags)> {
     let open = st.peek(fd);
     if open.is_none() {
         refusal.descriptor(st, fd);
@@ -587,22 +587,24 @@ fn translate(st: impl Crt, open: &impl Open, data: GuestPtr<u8>, have: usize) ->
                 k += 1;
                 continue;
             }
-            // A CR at the end of the data: look at the next byte.
+            // A CR at the end of the data: look at the next byte. Before the LF of a
+            // file the read ends without either, unless it would then give nothing
+            // (native run C11); the next read finds the LF.
             i += 1;
             let mut next = 0u8;
-            win[k] = match read_some(st, open.handle(), GuestPtr::of(&mut next), 1) {
-                Some(1) if next == b'\n' => b'\n',
-                Some(1) => {
-                    if flags.any(Flags::DEVICE.with(Flags::PIPE)) {
-                        open.keep_ahead(next);
-                    } else {
-                        SetFilePointerEx(open.handle(), -1, GuestPtr::null(), FILE_CURRENT);
-                    }
-                    b'\r'
-                }
-                _ => b'\r',
-            };
-            k += 1;
+            let found = read_some(st, open.handle(), GuestPtr::of(&mut next), 1) == Some(1);
+            let lf = found && next == b'\n';
+            let streamed = flags.any(Flags::DEVICE.with(Flags::PIPE));
+            let alone = w + k == 0;
+            if found && streamed && !lf {
+                open.keep_ahead(next);
+            } else if found && !streamed && !(lf && alone) {
+                SetFilePointerEx(open.handle(), -1, GuestPtr::null(), FILE_CURRENT);
+            }
+            if !lf || streamed || alone {
+                win[k] = if lf { b'\n' } else { b'\r' };
+                k += 1;
+            }
         }
         copy_units(data.add(w), start_of(&win[..k]), k);
         w += k;
@@ -648,6 +650,21 @@ pub fn seek_open(st: impl Crt, open: &impl Open, offset: i64, origin: u32) -> Op
     open.set_flags(open.flags().without(Flags::AT_END));
     open.take_ahead();
     Some(at)
+}
+
+/// Where `open` is, which stays as it is.
+pub fn position(st: impl Crt, open: &impl Open) -> Option<i64> {
+    seek(st, open.handle(), 0, FILE_CURRENT)
+}
+
+/// Where the file of `open` ends, and where it is from here.
+pub fn end_of(st: impl Crt, open: &impl Open) -> Option<i64> {
+    seek(st, open.handle(), 0, FILE_END)
+}
+
+/// The end of the text that was read is forgotten (`clearerr`).
+pub fn forget_end(open: &impl Open) {
+    open.set_flags(open.flags().without(Flags::AT_END));
 }
 
 /// `_lseeki64`: the new position, or -1. A bad `origin` is the OS's to refuse (native
