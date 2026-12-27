@@ -465,7 +465,13 @@ fn a_guest_lock_or_wait_node_puts_a_stop_off() {
 fn a_kill_that_waits_for_the_guest_drops_a_change() {
     let at = 0x2500_00E0_0000;
     let (gate, inside, go) = held_gate();
-    let mut t = Target::start(at, &gate_caller().0, [0; 3], gate);
+    // Without the `add eax, r9d`: R9 is volatile, and only a change that is
+    // carried out gives it a value.
+    let (mut code, after) = gate_caller();
+    let add = after as usize + 9;
+    assert_eq!(code[add..add + 3], [0x44, 0x01, 0xC8]);
+    code[add..add + 3].copy_from_slice(&[0x0F, 0x1F, 0x00]);
+    let mut t = Target::start(at, &code, [0; 3], gate);
     inside.recv().unwrap();
     t.word(TEB + offset_of!(TebBlock, no_stop) as u64).store(1 << 32, Ordering::SeqCst);
     let mut c = t.state.capture().unwrap();
