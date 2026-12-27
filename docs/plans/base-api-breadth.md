@@ -3,7 +3,10 @@
 - **Written:** 2026-12-24, at master `7d0e934b` (highest decision D1154, highest call number 205).
 - **Asked by the user (2026-12-24):** raise support in general, starting from the base system; not
   ranked by what games need. Several agents, most of it done, one pull request at the end.
-- **Status:** a plan. Nothing here is decided until D1270 is recorded (section 3).
+- **Status:** done on 2026-12-27 (D1270 to D1329, D1400 to D1419). Of the 3,955 functions in the ledger 3,772
+  exist, at least 85 % of each package; each package's decision names the others with the reason.
+  The ledger files, the hand-off and the agents' scripts are deleted; the Git history has them. The
+  text below is the plan as it was carried out.
 - **Not in this plan:** 32-bit Direct3D, `vulkan-1`, `xaudio2_9` and `msvcp140`. Someone else has
   that work. No agent edits `guest-dlls/vulkan-1`, `crates/vulkan`, `guest-dlls/msvcp140` or
   `guest-dlls/xaudio2_9`.
