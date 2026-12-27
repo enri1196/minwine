@@ -101,10 +101,10 @@ fn complete(r: u64, result: u32) {
 
 /// Run a record on this thread (its target apartment's).
 pub fn run(r: u64) {
-    let result = match crate::context::rejected(r) {
+    let result = match crate::context::rejected(rec(r)) {
         Some(result) => result,
         None => {
-            let saved = crate::context::enter(r);
+            let saved = crate::context::enter(rec(r));
             let result = crate::marshal::dispatch(r);
             crate::context::leave(saved);
             result

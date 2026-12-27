@@ -9,6 +9,8 @@
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use com::hr;
+use guest_common::atomic::Atomic;
+use guest_common::com::IUnknown;
 
 use crate::base::{self, lock, ts};
 use crate::f;
@@ -35,7 +37,7 @@ pub static EVENT: [AtomicU64; MAX] = [const { AtomicU64::new(0) }; MAX];
 pub static QHEAD: [AtomicU64; MAX] = [const { AtomicU64::new(0) }; MAX];
 pub static QTAIL: [AtomicU64; MAX] = [const { AtomicU64::new(0) }; MAX];
 /// The apartment's context object (`CoGetContextToken`).
-pub static CONTEXT: [AtomicU64; MAX] = [const { AtomicU64::new(0) }; MAX];
+pub static CONTEXT: [Atomic<GuestPtr<IUnknown>>; MAX] = [const { Atomic::zero() }; MAX];
 /// The main STA's index + 1.
 pub static MAIN: AtomicU32 = AtomicU32::new(0);
 /// The MTA's members that are minwine's own DLL worker threads (D561),
@@ -55,8 +57,8 @@ pub fn init() -> bool {
     PROCESS_ID.store(k::GetCurrentProcessId().rotate_left(13) ^ 0x4D57_0001, Ordering::Relaxed);
     KIND[NA].store(KIND_NA, Ordering::Release);
     let na = crate::context::new(NA, 0);
-    CONTEXT[NA].store(na, Ordering::Release);
-    na != 0
+    CONTEXT[NA].store(na);
+    !na.is_null()
 }
 
 // ------------------------------------------------------------ which apartment
@@ -86,9 +88,9 @@ fn join_mta_locked() {
     if USERS[MTA].fetch_add(1, Ordering::AcqRel) == 0 {
         GEN[MTA].fetch_add(1, Ordering::Relaxed);
         KIND[MTA].store(KIND_MTA, Ordering::Release);
-        if CONTEXT[MTA].load(Ordering::Acquire) == 0 {
+        if CONTEXT[MTA].load().is_null() {
             // It outlives this MTA and serves the next one.
-            CONTEXT[MTA].store(crate::context::new(MTA, 0), Ordering::Release);
+            CONTEXT[MTA].store(crate::context::new(MTA, 0));
         }
     }
 }
@@ -114,7 +116,7 @@ fn new_sta() -> Option<usize> {
     QTAIL[i].store(0, Ordering::Release);
     TID[i].store(k::GetCurrentThreadId(), Ordering::Release);
     GEN[i].fetch_add(1, Ordering::Relaxed);
-    CONTEXT[i].store(crate::context::new(i, GEN[i].load(Ordering::Relaxed)), Ordering::Release);
+    CONTEXT[i].store(crate::context::new(i, GEN[i].load(Ordering::Relaxed)));
     KIND[i].store(KIND_STA, Ordering::Release);
     // combase's host STA is never the main STA (run r5: a class without a
     // threading model ran in the caller's STA while the host STA lived).
@@ -344,7 +346,7 @@ pub extern "system" fn CoGetContextToken(out: Ptr) -> u32 {
     }
     match current() {
         Some(a) => {
-            write_ptr(out, CONTEXT[a].load(Ordering::Acquire));
+            write_ptr(out, CONTEXT[a].load().addr());
             hr::S_OK
         }
         None => hr::CO_E_NOTINITIALIZED,

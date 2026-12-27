@@ -13,6 +13,8 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlValidateHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u8;
     fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();
     fn RtlReleaseSRWLockExclusive(lock: Ptr) -> ();
+    fn RtlAcquireSRWLockShared(lock: Ptr) -> ();
+    fn RtlReleaseSRWLockShared(lock: Ptr) -> ();
 }
 
 #[cfg(not(target_arch = "x86"))]
@@ -58,11 +60,17 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn RaiseFailFastException(record: Ptr, context: Ptr, flags: u32) -> ();
     fn GlobalAlloc(flags: u32, size: Ptr) -> u64;
     fn GlobalReAlloc(h: Ptr, size: Ptr, flags: u32) -> u64;
-    fn GlobalSize(h: Ptr) -> u64;
-    fn GlobalLock(h: Ptr) -> u64;
-    fn GlobalUnlock(h: Ptr) -> u32;
+    fn GlobalSize(h: (crate::handle::HGlobal)) -> u64;
+    fn GlobalLock(h: (crate::handle::HGlobal)) -> u64;
+    fn GlobalUnlock(h: (crate::handle::HGlobal)) -> u32;
     fn GlobalFree(h: Ptr) -> u64;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
 guest_common::global_mem!(GlobalAlloc, GlobalReAlloc, GlobalFree);
+guest_common::srw_locks!(
+    RtlAcquireSRWLockExclusive,
+    RtlReleaseSRWLockExclusive,
+    RtlAcquireSRWLockShared,
+    RtlReleaseSRWLockShared
+);

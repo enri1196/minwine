@@ -19,6 +19,7 @@ mod call;
 mod context;
 mod errorinfo;
 mod guid;
+mod handle;
 mod imports;
 mod marshal;
 mod memory;
@@ -37,9 +38,9 @@ extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 
     let _instance = nt_types::wide(_instance);
     let _reserved = nt_types::wide(_reserved);
     match reason {
-        DLL_PROCESS_ATTACH => u32::from(
-            base::init_tls() && memory::init() && apt::init() && marshal::init() && stream::init() && errorinfo::init(),
-        ),
+        DLL_PROCESS_ATTACH => {
+            u32::from(base::init_tls() && memory::init() && apt::init() && marshal::init() && errorinfo::init())
+        }
         DLL_THREAD_DETACH => {
             apt::thread_detach();
             1

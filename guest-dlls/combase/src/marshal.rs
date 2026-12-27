@@ -12,6 +12,7 @@ use com::guid::{
 };
 use com::hr;
 use com::objref::{self, ObjRef};
+use guest_common::com::stream_seek;
 use guest_common::object::Answer;
 use guest_common::{field, invoke};
 use nt_types::abi::{
@@ -551,14 +552,13 @@ pub extern "system" fn CoMarshalInterThreadInterfaceInStream(iid: Ptr, unk: Ptr,
         Ok(b) => b,
         Err(e) => return e,
     };
-    let mut s = 0u64;
-    let r = crate::stream::CreateStreamOnHGlobal(0, 1, nt_types::narrow(addr_of(&mut s)));
-    if base::failed(r) {
-        return r;
-    }
-    stream_write(s, &bytes);
-    crate::stream::rewind(s);
-    write_ptr(out, s);
+    let s = match crate::stream::on_new_hglobal() {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    stream_write(s.ptr().addr(), &bytes);
+    s.ptr().seek(0, stream_seek::SET, GuestPtr::null());
+    s.give(GuestPtr::new(out));
     hr::S_OK
 }
 

@@ -7,6 +7,9 @@ pub use guest_common::ptr::*;
 #[cfg(windows)]
 use crate::call::guard_handler;
 
+// SAFETY: a `#[repr(transparent)]` `Ptr`: no padding, and any bits are a value.
+unsafe impl Pod for crate::handle::HGlobal {}
+
 #[cfg(all(windows, not(target_arch = "x86")))]
 core::arch::global_asm!(
     r#"

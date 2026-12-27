@@ -3,6 +3,7 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
+use guest_common::com::{IMessageFilter, IUnknown};
 use guest_common::field;
 use nt_types::abi::IUnknownVtbl;
 
@@ -99,49 +100,45 @@ pub fn failed(hr: u32) -> bool {
 
 // ------------------------------------------------------------ thread state
 
-nt_types::abi_struct! {
-    #[layout(size = 96, no_padding)]
-    /// Each thread's state: a zeroed 96-byte process-heap block found through
-    /// a TLS slot, which only its own thread uses. It is reached through
-    /// `GuestPtr` projections ([`ts`], [`ts_get`], [`ts_set`]), never a Rust
-    /// reference: the program's code runs between its uses.
-    #[repr(C)]
-    pub struct ThreadState {
-        /// Apartment index + 1, 0 for none.
-        pub apt: u64 = 0,
-        /// `CoInitialize(Ex)` count.
-        pub init: u32 = 8,
-        pub _pad0: u32 = 12,
-        /// The thread's error object (`SetErrorInfo`).
-        pub errinfo: u64 = 16,
-        /// `CoRegisterMessageFilter`'s filter.
-        pub filter: u64 = 24,
-        /// The calling thread of the incoming call this thread runs (0 for none
-        /// or an MTA caller).
-        pub caller: u32 = 32,
-        /// 1 on combase's MTA worker threads.
-        pub worker: u32 = 36,
-        /// 1 on minwine's own DLL worker threads (`minwine_com_internal_thread`,
-        /// D561): their MTA membership is not the program's.
-        pub internal: u32 = 40,
-        /// How many calls of its own the thread waits for.
-        pub waiting: u32 = 44,
-        /// `CoSwitchCallContext`'s object, which has no reference.
-        pub context: u64 = 48,
-        /// COM's own context of the call being served, made when asked for.
-        pub call_object: u64 = 56,
-        /// How many calls the thread serves, one inside the other.
-        pub serving: u32 = 64,
-        pub _pad1: u32 = 68,
-        /// The logical thread's GUID, zero until it is asked for.
-        pub logical: [u64; 2] = 72,
-        pub _pad2: u64 = 88,
-    }
+/// Each thread's state: a zeroed process-heap block found through a TLS slot,
+/// which only its own thread uses. It is reached through `GuestPtr`
+/// projections ([`ts`], [`ts_get`], [`ts_set`]), never a Rust reference: the
+/// program's code runs between its uses.
+#[repr(C)]
+pub struct ThreadState {
+    /// Apartment index + 1, 0 for none.
+    pub apt: u64,
+    /// `CoInitialize(Ex)` count.
+    pub init: u32,
+    /// The thread's error object (`SetErrorInfo`).
+    pub errinfo: u64,
+    /// `CoRegisterMessageFilter`'s filter, a reference of the thread's.
+    pub filter: GuestPtr<IMessageFilter>,
+    /// The calling thread of the incoming call this thread runs (0 for none
+    /// or an MTA caller).
+    pub caller: u32,
+    /// 1 on combase's MTA worker threads.
+    pub worker: u32,
+    /// 1 on minwine's own DLL worker threads (`minwine_com_internal_thread`,
+    /// D561): their MTA membership is not the program's.
+    pub internal: u32,
+    /// How many calls of its own the thread waits for.
+    pub waiting: u32,
+    /// `CoSwitchCallContext`'s object, which has no reference.
+    pub context: GuestPtr<IUnknown>,
+    /// COM's own context of the call being served, made when asked for; a
+    /// reference of the thread's.
+    pub call_object: GuestPtr<IUnknown>,
+    /// How many calls the thread serves, one inside the other.
+    pub serving: u32,
+    /// The logical thread's GUID, zero until it is asked for.
+    pub logical: [u64; 2],
 }
 
 /// [`ThreadState`]'s fields, as the projections [`ts_get`] and [`ts_set`]
 /// take.
 pub mod ts {
+    use guest_common::com::{IMessageFilter, IUnknown};
     use guest_common::field;
 
     use super::ThreadState;
@@ -158,16 +155,16 @@ pub mod ts {
     pub fn errinfo(s: State) -> GuestPtr<u64> {
         field!(s, ThreadState.errinfo)
     }
-    pub fn filter(s: State) -> GuestPtr<u64> {
+    pub fn filter(s: State) -> GuestPtr<GuestPtr<IMessageFilter>> {
         field!(s, ThreadState.filter)
     }
     pub fn waiting(s: State) -> GuestPtr<u32> {
         field!(s, ThreadState.waiting)
     }
-    pub fn context(s: State) -> GuestPtr<u64> {
+    pub fn context(s: State) -> GuestPtr<GuestPtr<IUnknown>> {
         field!(s, ThreadState.context)
     }
-    pub fn call_object(s: State) -> GuestPtr<u64> {
+    pub fn call_object(s: State) -> GuestPtr<GuestPtr<IUnknown>> {
         field!(s, ThreadState.call_object)
     }
     pub fn serving(s: State) -> GuestPtr<u32> {
