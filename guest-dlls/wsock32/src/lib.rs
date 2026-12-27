@@ -14,10 +14,11 @@
 #![no_std]
 #![allow(non_snake_case)]
 
-#[allow(dead_code)]
 mod imports;
 
-use nt_types::{Ptr, SPtr};
+use guest_common::handle::{self, Socket};
+use guest_common::ptr::{self, GuestPtr};
+use imports as ws2;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -44,7 +45,7 @@ const IPPROTO_IP: i32 = 0;
 /// 4, `IP_TOS` 8 → 3, `IP_DONTFRAGMENT` 9 → 14. A number `winsock.h` does
 /// not define passes unchanged (inferred). Other levels are the same in
 /// both headers.
-pub fn ws2_option(level: i32, name: i32) -> i32 {
+fn ws2_option(level: i32, name: i32) -> i32 {
     if level != IPPROTO_IP {
         return name;
     }
@@ -63,34 +64,31 @@ pub fn ws2_option(level: i32, name: i32) -> i32 {
 
 /// `int getsockopt(SOCKET s, int level, int optname, char *optval, int *optlen)`
 /// with the Windows Sockets 1.1 option numbers.
-pub extern "system" fn getsockopt_1_1(s: SPtr, level: i32, name: i32, val: Ptr, lenp: Ptr) -> i32 {
-    let s = nt_types::wide_s(s);
-    let val = nt_types::wide(val);
-    let lenp = nt_types::wide(lenp);
-    imports::getsockopt(s, level, ws2_option(level, name), val, lenp)
+pub extern "system" fn getsockopt_1_1(s: Socket, level: i32, name: i32, val: GuestPtr<u8>, len: GuestPtr<i32>) -> i32 {
+    ws2::getsockopt(s, level, ws2_option(level, name), val, len)
 }
 
 /// `int setsockopt(SOCKET s, int level, int optname, const char *optval, int optlen)`
 /// with the Windows Sockets 1.1 option numbers.
-pub extern "system" fn setsockopt_1_1(s: SPtr, level: i32, name: i32, val: Ptr, len: i32) -> i32 {
-    let s = nt_types::wide_s(s);
-    let val = nt_types::wide(val);
-    imports::setsockopt(s, level, ws2_option(level, name), val, len)
+pub extern "system" fn setsockopt_1_1(s: Socket, level: i32, name: i32, val: GuestPtr<u8>, len: i32) -> i32 {
+    ws2::setsockopt(s, level, ws2_option(level, name), val, len)
 }
 
 /// `int recv(SOCKET s, char *buf, int len, int flags)`: ws2_32's (D806).
-pub extern "system" fn recv_1_1(s: SPtr, buf: Ptr, len: i32, flags: i32) -> i32 {
-    let s = nt_types::wide_s(s);
-    let buf = nt_types::wide(buf);
-    imports::recv(s, buf, len, flags)
+pub extern "system" fn recv_1_1(s: Socket, buf: GuestPtr<u8>, len: i32, flags: i32) -> i32 {
+    ws2::recv(s, buf, len, flags)
 }
 
 /// `int recvfrom(SOCKET s, char *buf, int len, int flags, sockaddr *from,
-/// int *fromlen)`: ws2_32's (D806).
-pub extern "system" fn recvfrom_1_1(s: SPtr, buf: Ptr, len: i32, flags: i32, from: Ptr, fromlen: Ptr) -> i32 {
-    let s = nt_types::wide_s(s);
-    let buf = nt_types::wide(buf);
-    let from = nt_types::wide(from);
-    let fromlen = nt_types::wide(fromlen);
-    imports::recvfrom(s, buf, len, flags, from, fromlen)
+/// int *fromlen)`: ws2_32's (D806). `from` is an address of any family, of
+/// `*fromlen` bytes.
+pub extern "system" fn recvfrom_1_1(
+    s: Socket,
+    buf: GuestPtr<u8>,
+    len: i32,
+    flags: i32,
+    from: GuestPtr<u8>,
+    from_len: GuestPtr<i32>,
+) -> i32 {
+    ws2::recvfrom(s, buf, len, flags, from, from_len)
 }

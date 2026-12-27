@@ -1333,7 +1333,7 @@ pub fn compare(root: &Path, opts: Options) -> Result<()> {
     guest::build_dlls(root, true)?;
     // D821: the set just built is the release one its marker names.
     guest::require_release(&root.join(guest::SYSTEM32), "bench")?;
-    guest::build_progs(root)?;
+    guest::build_progs(root, &[])?;
     let run = create_run_dir(&root.join("target/bench").join(short_revision(root)?).join(host_name()?))?;
     let pins = pins(root)?;
     // Proton is the pinned build unless another program is given; a given

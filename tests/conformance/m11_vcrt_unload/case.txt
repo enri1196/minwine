@@ -1,0 +1,9 @@
+# D1460: vcruntime140.dll unloaded while a thread that used it lives, and loaded
+# and unloaded again and again
+# (tests/guest-progs/m11_vcrt_unload.c).
+# Checked by the program itself; no goldens: it must exit 0.
+exe = m11_vcrt_unload.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+oracle = no

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-04
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1460
 - **Superseded by:** —
 
 **Decision.** The three layouts D168 describes in prose and that vcruntime
