@@ -1,5 +1,6 @@
 // level: crt
 // link: ws2_32
+// cflags: -fms-extensions
 //
 // M11, D1441: random calls of ws2_32's functions, one line for each answer, to
 // lay the answers of two DLLs, or of Windows, side by side. It only observes.
@@ -16,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "fault_code.h"
 static unsigned long long rs;
 static unsigned r(void) { rs = rs * 6364136223846793005ull + 1442695040888963407ull; return (unsigned)(rs >> 33); }
 static unsigned below(unsigned n) { return r() % n; }
@@ -123,17 +125,24 @@ static void catalog(void) {
     for (int k = 0; k < 3000; k++) { int af = below(30), t = below(7), p = below(260); E; SOCKET s = socket(af, t, p); SAY("socket %d %d %d: %d %d\n", af, t, p, s != INVALID_SOCKET, s == INVALID_SOCKET ? L : 0); if (s != INVALID_SOCKET) closesocket(s); }
     gethostname(h, 0); SAY("hostname %d\n", L);
 }
+/// One step, whose exception ends it alone.
+static void step(void (*f)(int), int i) {
+    DWORD code = 0;
+    FAULT_CODE(code, f(i));
+    if (code) SAY("%d exception %lx in %s\n", i, code, f == texts ? "texts" : f == names ? "names" : "socks");
+    if (i % 100 == 0) fflush(stdout);
+}
 int main(int c, char **v) {
     setvbuf(stdout, NULL, _IOFBF, 1 << 16);
     WSADATA d; rs = (c > 1 ? strtoull(v[1], 0, 0) : 7) * 977 + 5; int k = (c > 2 ? atoi(v[2]) : 4) * 1000; WSAStartup(0x202, &d);
     for (int i = 0; i < (int)sizeof big; i++) big[i] = r();
     catalog();
     unsigned long long base = rs;
-    for (int i = 0; i < k; i++) rs = base * 31 + i, texts(i);
-    for (int i = 0; i < k / 2; i++) rs = base * 37 + i, names(i);
+    for (int i = 0; i < k; i++) rs = base * 31 + i, step(texts, i);
+    for (int i = 0; i < k / 2; i++) rs = base * 37 + i, step(names, i);
     for (int i = 0; i < k * 3; i++) {
         if (i % 60 == 0) { for (int q = 0; q < MANY; q++) if (live[q]) closesocket(pool[q]), live[q] = 0; memset(at, 0, sizeof at); }
-        rs = base * 41 + i, r(), r(); socks(i);
+        rs = base * 41 + i, r(), r(); step(socks, i);
     }
     SAY("end\n"); return 0;
 }
