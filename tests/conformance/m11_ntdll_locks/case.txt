@@ -1,0 +1,9 @@
+# M11, D1425: ntdll's address waits, critical sections, SRW locks, run-once, barriers,
+# lists and fiber-local storage when another thread frees, takes or changes what a call
+# works on (tests/guest-progs/m11_ntdll_locks.c). Self-checking, no golden: Windows passes
+# the same checks (native run 52186338174, docs/m11-evidence/typed/A17).
+exe = m11_ntdll_locks.exe
+since = M11
+oracle = no
+timeout-seconds = 300
+profiles = no-display

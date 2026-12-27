@@ -11428,3 +11428,6 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 # proxies, the free-threaded marshaler, error objects and server DLLs: conformance:m11_typed_combase,
 # conformance:m11_wow64_typed_combase; over ole32's and oleaut32's enumerators and aggregated objects:
 # conformance:m11_typed_object, conformance:m11_wow64_typed_object.
+
+# Typed DLLs, agent A (D1425): ntdll's lines above stand. New cases over its waits, sections, SRW locks, run-once,
+# barriers, lists and fiber-local storage: conformance:m11_ntdll_locks, conformance:m11_wow64_ntdll_locks.
