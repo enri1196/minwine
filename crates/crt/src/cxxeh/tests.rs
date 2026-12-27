@@ -183,6 +183,18 @@ fn fh3_decodes_states_maps_and_handlers() {
 }
 
 #[test]
+fn of_fh3_ip_entries_at_one_address_the_last_counts() {
+    let mut m = Mock::new();
+    let fi = fh3(&mut m);
+    // 0x1020 -> 2 and 0x1030 -> 1 become 0x1020 -> 2 and 0x1020 -> 1.
+    m.put32(0x4300 + 24, 0x1020);
+    assert_eq!(fi.state_from_ip(&m, BASE + 0x101F), Ok(1));
+    assert_eq!(fi.state_from_ip(&m, BASE + 0x1020), Ok(1));
+    m.put32(0x4300 + 28, 4);
+    assert_eq!(fi.state_from_ip(&m, BASE + 0x1020), Ok(4));
+}
+
+#[test]
 fn fh3_rejects_hostile_tables() {
     let cases: [(u32, i32); 8] = [
         (0x4000, 0x1993_0523), // unknown magic

@@ -10,6 +10,8 @@ use nt_types::Ptr;
 use super::Vc;
 
 text! {
+    __wcserror => wcserror_prefixed_in(prefix: Ptr) -> u64;
+    __wcserror_s => wcserror_prefixed_s_in(buffer: Ptr, size: Ptr, prefix: Ptr) -> i32;
     _memicmp => memicmp_in(a: Ptr, b: Ptr, n: Ptr) -> i32;
     _strerror => strerror_prefixed_in(prefix: Ptr) -> u64;
     _strerror_s => strerror_prefixed_s_in(buffer: Ptr, size: Ptr, prefix: Ptr) -> i32;

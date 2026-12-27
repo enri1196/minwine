@@ -67,20 +67,25 @@ fn private_log(format: Format, bits: u64, base: i32, name: &[u8]) -> u64 {
     )
 }
 
-fn private_sin(format: Format, bits: u64, quadrant: u32, name: &[u8]) -> u64 {
-    let outcome = crt::math::private_transcendental::sine(
+fn private_sin(format: Format, bits: u64, quadrant: u32, name: &[u8], state: State) -> u64 {
+    let mut outcome = crt::math::private_transcendental::sine(
         format,
         bits,
         quadrant,
         crt::math::Environment::from_mxcsr(intrinsics::mxcsr()),
     );
-    finish_outcome_with_arg2(
+    let function = if quadrant & 1 == 0 { Function::Sin } else { Function::Cos };
+    // As `sin` and `cos` report (inferred).
+    let runtime = crt::math::report::Runtime { msvcrt: false, x86: cfg!(target_arch = "x86") };
+    crt::math::report::settle(runtime, format, function, [bits, 0, 0], &mut outcome);
+    finish_outcome_for(
         format,
-        if quadrant & 1 == 0 { Function::Sin } else { Function::Cos },
+        function,
         [bits, 0, 0],
         name,
         outcome,
         f64::from(quadrant),
+        state,
     )
 }
 
@@ -101,17 +106,17 @@ pub extern "C" fn _fdlog(value: f32, base: i32) -> f32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn _dsin(value: f64, quadrant: u32) -> f64 {
-    f64::from_bits(private_sin(Format::Binary64, value.to_bits(), quadrant, b"_dsin\0"))
+    f64::from_bits(private_sin(Format::Binary64, value.to_bits(), quadrant, b"_dsin\0", State::App))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn _ldsin(value: f64, quadrant: u32) -> f64 {
-    f64::from_bits(private_sin(Format::Binary64, value.to_bits(), quadrant, b"_ldsin\0"))
+    f64::from_bits(private_sin(Format::Binary64, value.to_bits(), quadrant, b"_ldsin\0", State::App))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn _fdsin(value: f32, quadrant: u32) -> f32 {
-    f32::from_bits(private_sin(Format::Binary32, u64::from(value.to_bits()), quadrant, b"_fdsin\0") as u32)
+    f32::from_bits(private_sin(Format::Binary32, u64::from(value.to_bits()), quadrant, b"_fdsin\0", State::App) as u32)
 }
 
 fn private_scale_pointer(format: Format, value: u64, exponent: i32, name: &[u8], state: State) -> i16 {

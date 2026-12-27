@@ -17,10 +17,22 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlEnterCriticalSection(cs: Ptr) -> u32;
     fn RtlLeaveCriticalSection(cs: Ptr) -> u32;
     fn RtlTryEnterCriticalSection(cs: Ptr) -> u8;
+    fn RtlRaiseException(record: Ptr) -> ();
+    fn RtlPcToFileHeader(pc: Ptr, base: Ptr) -> u64;
+}
+
+#[cfg(not(target_arch = "x86"))]
+guest_common::imports! { "minwine_ntdll", raw_ntdll64;
+    fn RtlUnwindEx(frame: Ptr, target_ip: Ptr, record: Ptr, retval: Ptr, context: Ptr, history: Ptr) -> ();
+}
+#[cfg(target_arch = "x86")]
+guest_common::imports! { "minwine_ntdll", raw_ntdll32;
+    fn RtlUnwind(frame: Ptr, target_ip: Ptr, record: Ptr, retval: Ptr) -> ();
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetProcessHeap() -> u64;
+    fn HeapCompact(heap: SPtr, flags: u32) -> u64;
     fn GetCurrentProcessId() -> u32;
     fn GetLastError() -> u32;
     fn SetLastError(code: u32) -> u32;
@@ -28,15 +40,21 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn FlsFree(index: u32) -> u32;
     fn FlsGetValue(index: u32) -> u64;
     fn FlsSetValue(index: u32, value: Ptr) -> u32;
+    fn GetStartupInfoW(si: Ptr) -> ();
     fn GetStdHandle(which: u32) -> u64;
     fn WriteFile(h: SPtr, buffer: Ptr, n: u32, written: Ptr, ov: Ptr) -> u32;
     fn GetCommandLineA() -> u64;
+    fn GetCommandLineW() -> u64;
+    fn GetVersionExW(info: Ptr) -> u32;
+    fn GetEnvironmentVariableW(name: Ptr, value: Ptr, n: u32) -> u32;
     fn GetEnvironmentStringsW() -> u64;
     fn FreeEnvironmentStringsW(block: Ptr) -> u32;
     fn WideCharToMultiByte(cp: u32, flags: u32, src: Ptr, n: i32, dst: Ptr, size: i32, default: Ptr, used: Ptr) -> i32;
     fn ExitProcess(code: u32) -> u32;
     fn GetLocalTime(out: Ptr) -> u32;
     fn GetACP() -> u32;
+    fn GetOEMCP() -> u32;
+    fn LCMapStringW(lcid: u32, flags: u32, src: Ptr, n: i32, dst: Ptr, size: i32) -> i32;
     fn MultiByteToWideChar(cp: u32, flags: u32, src: Ptr, n: i32, dst: Ptr, size: i32) -> i32;
     fn CreateFileW(name: Ptr, access: u32, share: u32, sa: Ptr, disposition: u32, flags: u32, template: Ptr) -> u64;
     fn CloseHandle(h: SPtr) -> u32;
@@ -65,5 +83,10 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn CreateThread(sa: Ptr, stack: Ptr, start: Ptr, parameter: Ptr, flags: u32, tid: Ptr) -> u64;
     fn ExitThread(code: u32) -> !;
     fn GetTimeZoneInformation(tzi: Ptr) -> u32;
+    fn CreatePipe(read: Ptr, write: Ptr, sa: Ptr, size: u32) -> u32;
+    fn LockFile(h: SPtr, low: u32, high: u32, n_low: u32, n_high: u32) -> u32;
+    fn UnlockFile(h: SPtr, low: u32, high: u32, n_low: u32, n_high: u32) -> u32;
+    fn SetEndOfFile(h: SPtr) -> u32;
+    fn Sleep(ms: u32) -> ();
     fn SetEnvironmentVariableW(name: Ptr, value: Ptr) -> u32;
 }

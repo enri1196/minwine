@@ -10,7 +10,7 @@
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use nt_types::Ptr;
 
-use crt::abi::{Lconv, Tm};
+use crt::abi::{Lconv, ThreadExceptionBlock, Tm};
 use guest_common::field;
 use guest_common::ptr::GuestPtr;
 
@@ -26,12 +26,13 @@ pub const EINVAL: i32 = 22;
 pub const EMFILE: i32 = 24;
 pub const ENOSPC: i32 = 28;
 pub const ERANGE: i32 = 34;
+pub const EDEADLOCK: i32 = 36;
 pub const EILSEQ: i32 = 42;
 
 nt_types::abi_struct! {
     // Today's offsets (the `field` constants this struct replaces).
-    #[layout(size = 912, x86 = 824, no_padding)]
-    /// The per-thread block, minwine's own layout: a zeroed process-heap block (912 bytes on x64) a heap walk or
+    #[layout(size = 2504, x86 = 2416, no_padding)]
+    /// The per-thread block, minwine's own layout: a zeroed process-heap block (2504 bytes on x64) a heap walk or
     /// `HeapSize` shows (D688 rule 3). The program holds interior pointers into
     /// it (`_errno`, `__doserrno`, `localeconv`, the `tm` conversions,
     /// `setlocale`'s query) and writes through them, so it is reached only
@@ -63,6 +64,30 @@ nt_types::abi_struct! {
         /// `_strerror`'s and `_wcserror`'s texts (D1322).
         pub strerror_buf: [u8; 136] = 504 | 416,
         pub wcserror_buf: [u16; 136] = 640 | 552,
+        /// The handle `_endthread` closes for a `_beginthread` thread; what
+        /// follows is D1329's.
+        pub thread_handle: u64 = 912 | 824,
+        /// The thread's `set_terminate` and `_set_se_translator` functions, 0
+        /// for none; `set_unexpected`'s is in `cxx`.
+        pub terminate: u64 = 920 | 832,
+        pub se_translator: u64 = 928 | 840,
+        /// `_pxcptinfoptrs`.
+        pub exception_pointers: u64 = 936 | 848,
+        /// msvcrt's own C++ exception block, in vcruntime140's layout.
+        pub cxx: ThreadExceptionBlock = 944 | 856,
+        /// `_fpecode`.
+        pub fpecode: i32 = 984 | 896,
+        /// The hole before `asctime`; zero.
+        pub _pad3: u32 = 988 | 900,
+        pub asctime: [u8; 32] = 992 | 904,
+        pub wasctime: [u16; 28] = 1024 | 936,
+        /// `_ecvt`'s and `_fcvt`'s digits (`_CVTBUFSIZE` 349 and padding).
+        pub cvt_buf: [u8; 352] = 1080 | 992,
+        /// `_wsetlocale`'s result.
+        pub wlocale: [u16; 512] = 1432 | 1344,
+        /// `_wtmpnam`'s and `tmpnam`'s names (D1328): `L_tmpnam`, 14, fits.
+        pub wtmpnam_buf: [u16; 16] = 2456 | 2368,
+        pub tmpnam_buf: [u8; 16] = 2488 | 2400,
     }
 }
 

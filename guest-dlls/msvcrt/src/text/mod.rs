@@ -7,36 +7,13 @@
 //! floating-point text has the old grammar; `wcstok` and `swprintf` have
 //! their old prototypes.
 
-/// Exports over cores that take the C runtime first: `name => core(arguments)
-/// -> result;`.
-macro_rules! text {
-    ($($name:ident => $core:ident($($a:ident: $t:tt),*) $(-> $r:ty)?;)*) => {$(
-        #[doc = concat!("`", stringify!($name), "`")]
-        #[unsafe(no_mangle)]
-        pub extern "C" fn $name($($a: $t),*) $(-> $r)? {
-            $core(Vc $(, crt_text::arg!($t, $a))*)
-        }
-    )*};
-}
-
-/// [`text`] with a last argument `_locale_t`, which the function does not
-/// read.
-macro_rules! text_l {
-    ($($name:ident => $core:ident($($a:ident: $t:tt),*) $(-> $r:ty)?;)*) => {$(
-        #[doc = concat!("`", stringify!($name), "`")]
-        #[unsafe(no_mangle)]
-        pub extern "C" fn $name($($a: $t,)* _locale: Ptr) $(-> $r)? {
-            $core(Vc $(, crt_text::arg!($t, $a))*)
-        }
-    )*};
-}
-
 pub mod classes;
 pub mod format;
 pub mod locales;
 pub mod multibyte;
 pub mod numbers;
 pub mod strings;
+pub mod tables;
 
 use core::sync::atomic::AtomicU8;
 
@@ -46,8 +23,8 @@ use crt::locale::State;
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 
-use crate::errno::{self, ENOMEM, Ptd};
-use crate::imports::{GetACP, GetLocalTime, MultiByteToWideChar};
+use crate::errno::{self, Ptd};
+use crate::imports::{GetLocalTime, MultiByteToWideChar};
 
 /// msvcrt's state, in the locale of the `_locale_t` it holds, or its own for
 /// NULL. [`locales::_create_locale`] makes one; ucrtbase's have the same form
@@ -63,6 +40,7 @@ impl crt_text::Crt for Msvcrt {
     const LEGACY_TEXT: bool = true;
     const LEGACY_FLOATS: bool = true;
     const LEGACY_DATES: bool = true;
+    const LEGACY_NAMES: bool = true;
 
     fn wide_class(c: u32) -> u32 {
         crt::classification::msvcrt_wide_class(c)
@@ -70,6 +48,14 @@ impl crt_text::Crt for Msvcrt {
 
     fn errno(self) -> GuestPtr<i32> {
         field!(errno::ptd(), Ptd.errno)
+    }
+
+    fn doserrno(self) -> GuestPtr<u32> {
+        field!(errno::ptd(), Ptd.doserrno)
+    }
+
+    fn os_error(self, os: u32) {
+        errno::set_os_error(os);
     }
 
     /// There is no handler to call (D177).
@@ -106,10 +92,10 @@ impl crt_text::Crt for Msvcrt {
         }
     }
 
-    /// The page the runtime starts with, the system's ANSI one (Learn,
-    /// "_setmbcp"); ucrtbase starts with none (D890). `_setmbcp` is not there.
+    /// `_setmbcp`'s. It starts as the system's ANSI one (Learn, "_setmbcp");
+    /// ucrtbase starts with none (D890).
     fn mbcp(self) -> u32 {
-        GetACP()
+        multibyte::page()
     }
 
     fn mbctype(self) -> &'static [AtomicU8; 257] {
@@ -121,11 +107,11 @@ impl crt_text::Crt for Msvcrt {
     }
 
     fn alloc(self, size: u64, zero: bool) -> u64 {
-        let p = crate::heap::alloc(size, zero);
-        if p == 0 {
-            errno::set(ENOMEM);
-        }
-        p
+        crate::heap::program_block(size, || crate::heap::alloc(size, zero))
+    }
+
+    fn free(self, block: u64) {
+        crate::heap::release(block);
     }
 
     fn zone(self) -> Zone {
@@ -145,5 +131,89 @@ impl crt_text::Crt for Msvcrt {
 
     fn ansi_to_wide(self, src: u64, n: i32, dst: u64, room: i32) -> i32 {
         MultiByteToWideChar(0, 0, src, n, dst, room)
+    }
+}
+
+impl crt_text::runtime::Runtime for Msvcrt {
+    const LEGACY: bool = true;
+
+    fn user_matherr(self) -> u64 {
+        crate::math::user_matherr()
+    }
+
+    fn zone_slots(self) -> crt_text::clock::ZoneSlots {
+        crate::time::slots()
+    }
+
+    fn getenv(self, name: u64) -> u64 {
+        crate::startup::getenv(nt_types::narrow(name))
+    }
+
+    fn tm_buf(self) -> u64 {
+        field!(errno::ptd(), Ptd.tm).addr()
+    }
+
+    fn asctime_buf(self) -> u64 {
+        field!(errno::ptd(), Ptd.asctime).addr()
+    }
+
+    fn wasctime_buf(self) -> u64 {
+        field!(errno::ptd(), Ptd.wasctime).addr()
+    }
+
+    fn cvt_buf(self) -> u64 {
+        field!(errno::ptd(), Ptd.cvt_buf).addr()
+    }
+
+    fn realloc(self, block: u64, size: u64) -> u64 {
+        crate::heap::realloc(nt_types::narrow(block), nt_types::narrow(size))
+    }
+
+    fn env_slot(self, wide: bool) -> &'static guest_common::sync::AtomicPointer {
+        crate::startup::env_slot(wide)
+    }
+
+    fn make_environment(self, wide: bool) -> i32 {
+        crate::startup::make_environment(wide)
+    }
+
+    fn drop_environment(self, block: u64) {
+        crate::startup::drop_environment(block);
+    }
+
+    fn file_codepage(self) -> u32 {
+        crate::locale::file_codepage()
+    }
+
+    fn descriptors(self) -> usize {
+        crate::lowio::top()
+    }
+
+    fn inherited(self, fd: usize) -> Option<crt::fdinherit::Entry> {
+        crate::lowio::inherited(fd)
+    }
+
+    fn flush_all(self) {
+        crate::stdio::flush_all();
+    }
+
+    fn exit_now(self, code: i32) -> ! {
+        crate::exit::_exit(code)
+    }
+
+    fn abort(self) -> ! {
+        crate::utility::abort()
+    }
+
+    fn thread_handle() -> GuestPtr<u64> {
+        field!(errno::ptd(), Ptd.thread_handle)
+    }
+
+    fn fpecode(self) -> GuestPtr<i32> {
+        field!(errno::ptd(), Ptd.fpecode)
+    }
+
+    fn exception_pointers(self) -> GuestPtr<u64> {
+        field!(errno::ptd(), Ptd.exception_pointers)
     }
 }

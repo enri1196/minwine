@@ -21,7 +21,7 @@
 //!   [`xlocinfo`]: its `_Mbrtowc` and `_Locinfo` names (D796);
 //! - [`sort`]: `qsort`, `bsearch` and `rand`; [`fileinfo`]: open flags and
 //!   `_stat64`; [`calendar`]: `gmtime`, `localtime`, `mktime`, `strftime` (D178);
-//! - [`secure`]: the bounded `_s` string copies, restartable UTF-8 and
+//! - [`signals`]: the signal of an exception (D1329); [`secure`]: the bounded `_s` string copies, restartable UTF-8 and
 //!   `clock` (D182);
 //! - [`nls`]: kernelbase's English (United States) locale information,
 //!   date and time pictures and word sort (D183); [`collation`]: the root
@@ -64,6 +64,7 @@ pub mod printf;
 pub mod rterr;
 pub mod scanf;
 pub mod secure;
+pub mod signals;
 pub mod splitpath;
 pub mod strto;
 pub mod syserr;

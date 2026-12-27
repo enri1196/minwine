@@ -134,7 +134,8 @@ fn format_message(
         options: if ansi != 0 { 0 } else { LEGACY_WIDE_SPECIFIERS },
         mxcsr: 0,
         count_output: false,
-        msvcrt_sizes: false,
+        msvcrt: false,
+        lenient: false,
         positional: false,
         t_size: false,
     };

@@ -554,8 +554,8 @@ twin! {
 /// *strErrMsg)` (D1271): `_strerror_s` in UTF-16 units.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wcserror_s(buffer: Ptr, size: Ptr, prefix: Ptr) -> i32 {
-    let (text, n) = error_text(nt_types::wide(prefix), 2, errno::get_in(State::App), true);
-    error_text_s(State::App, nt_types::wide(buffer), nt_types::wide(size), &text[..n], 2)
+    let [buffer, size, prefix] = [buffer, size, prefix].map(nt_types::wide);
+    wcserror_prefixed_s_in(State::App, buffer, size, prefix)
 }
 
 twin! {

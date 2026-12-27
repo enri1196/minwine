@@ -1,7 +1,7 @@
 //! `strftime`, `wcsftime`, `_strdate` and `_strtime` over `crt::calendar`
 //! (D106, D764, D893, D895).
 
-use crt::calendar::{self, Context, FtimeError, TimeLocale, Tm};
+use crt::calendar::{self, Context, FtimeError, Names, TimeLocale, Tm};
 use guest_common::ptr::{self, GuestPtr};
 
 use crate::errno::{self, EINVAL, ERANGE};
@@ -118,22 +118,33 @@ impl calendar::Output for ProgramBuffer {
 /// (D895) take `LC_TIME` from their `_locale_t` (the zone stays the calling
 /// state's); NULL is the state's own locale, as the plain functions pass.
 pub fn ftime(st: impl Crt, buf: u64, size: u64, format: u64, tm: u64, locale: u64) -> u64 {
-    ftime_tl(st, buf, size, format, tm, st.time_locale(locale))
+    ftime_tl(st, buf, size, format, tm, st.time_locale(locale), None)
 }
 
-/// [`ftime`] with the conventions `tl`.
-pub fn ftime_tl<C: Crt>(st: C, buf: u64, size: u64, format: u64, tm: u64, tl: TimeLocale) -> u64 {
+/// [`ftime`] with the conventions `tl`, or a block's `names`. The runtimes before
+/// Visual Studio 2015 need no `tm` for a format without a conversion (known only
+/// from Wine).
+pub fn ftime_tl<C: Crt>(
+    st: C,
+    buf: u64,
+    size: u64,
+    format: u64,
+    tm: u64,
+    tl: TimeLocale,
+    names: Option<&Names<'_>>,
+) -> u64 {
     if buf == 0 || size == 0 {
         return invalid::fail_in(st, 0);
     }
     ptr::write_u8(buf, 0);
-    if format == 0 || tm == 0 {
+    if format == 0 || (tm == 0 && (!C::LEGACY_DATES || cstr(format).contains(&b'%'))) {
         return invalid::fail_in(st, 0);
     }
-    let t = GuestPtr::<Tm>::new(tm).read();
+    let t = if tm == 0 { Tm::default() } else { GuestPtr::<Tm>::new(tm).read() };
     let z = st.zone();
     let cx = Context {
         locale: tl,
+        names,
         zone: &z,
         std_name: cstr(st.zone_name(0)),
         dst_name: cstr(st.zone_name(1)),
@@ -167,17 +178,26 @@ pub fn wcsftime_in(st: impl Crt, buf: u64, size: u64, format: u64, tm: u64) -> u
 }
 
 pub fn wcsftime_l_in(st: impl Crt, buf: u64, size: u64, format: u64, tm: u64, locale: u64) -> u64 {
-    wcsftime_tl(st, buf, size, format, tm, st.time_locale(locale))
+    wcsftime_tl(st, buf, size, format, tm, st.time_locale(locale), None)
 }
 
-/// [`wcsftime_l_in`] with the conventions `tl`.
-pub fn wcsftime_tl(st: impl Crt, buf: u64, size: u64, format: u64, tm: u64, tl: TimeLocale) -> u64 {
+/// [`wcsftime_l_in`] with the conventions `tl`, or a block's `names`.
+pub fn wcsftime_tl<C: Crt>(
+    st: C,
+    buf: u64,
+    size: u64,
+    format: u64,
+    tm: u64,
+    tl: TimeLocale,
+    names: Option<&Names<'_>>,
+) -> u64 {
     if buf == 0 || size == 0 {
         return invalid::fail_in(st, 0);
     }
     let out = GuestPtr::<u16>::new(buf);
     out.write(0);
-    if format == 0 || tm == 0 {
+    // A conversion without a `tm` fails in `ftime_tl`.
+    if format == 0 || (tm == 0 && !C::LEGACY_DATES) {
         return invalid::fail_in(st, 0);
     }
     let cap = size.min(i32::MAX as u64);
@@ -225,7 +245,7 @@ pub fn wcsftime_tl(st: impl Crt, buf: u64, size: u64, format: u64, tm: u64, tl: 
         // failure; the caller's value stays when there is none.
         let saved = errno::get_in(st);
         errno::set_in(st, 0);
-        let m = ftime_tl(st, ptr::addr_of(&mut narrow), narrow.len() as u64, spec.as_ptr() as u64, tm, tl);
+        let m = ftime_tl(st, ptr::addr_of(&mut narrow), narrow.len() as u64, spec.as_ptr() as u64, tm, tl, names);
         match errno::get_in(st) {
             0 => errno::set_in(st, saved),
             ERANGE => return full(),

@@ -1,0 +1,6 @@
+# M11, D1328: msvcrt's wide, secure and older stream functions
+# (tests/guest-progs/m11_b_p19a_streams.c).
+exe = m11_b_p19a_streams.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

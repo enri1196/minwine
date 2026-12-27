@@ -3,6 +3,7 @@
 //! Visual Studio 2015 read it ([`crt_text::Crt::LEGACY_FLOATS`]).
 
 use crt_text::convert::*;
+use crt_text::cvt::*;
 use nt_types::Ptr;
 
 use super::Vc;
@@ -11,6 +12,12 @@ text! {
     _atodbl => atodbl_in(value: Ptr, s: Ptr) -> i32;
     _atoi64 => atoll_in(s: Ptr) -> i64;
     _atoldbl => atoldbl_in(value: Ptr, s: Ptr) -> i32;
+    _ecvt => ecvt_in(value: f64, count: i32, pdec: Ptr, psign: Ptr) -> u64;
+    _ecvt_s => ecvt_s_in(buf: Ptr, size: Ptr, value: f64, count: i32, pdec: Ptr, psign: Ptr) -> i32;
+    _fcvt => fcvt_in(value: f64, count: i32, pdec: Ptr, psign: Ptr) -> u64;
+    _fcvt_s => fcvt_s_in(buf: Ptr, size: Ptr, value: f64, count: i32, pdec: Ptr, psign: Ptr) -> i32;
+    _gcvt => gcvt_in(value: f64, digits: i32, buf: Ptr) -> u64;
+    _gcvt_s => gcvt_s_in(buf: Ptr, size: Ptr, value: f64, digits: i32) -> i32;
     _i64toa => i64toa_in(value: i64, buf: Ptr, radix: i32) -> u64;
     _i64toa_s => i64toa_s_in(value: i64, buf: Ptr, size: Ptr, radix: i32) -> i32;
     _i64tow => i64tow_in(value: i64, buf: Ptr, radix: i32) -> u64;

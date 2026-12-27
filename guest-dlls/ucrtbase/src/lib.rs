@@ -134,7 +134,7 @@ extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 
             lowio::init();
             stdio::init();
             utility::init();
-            conio::init();
+            crt_text::conio::init();
             locale::init();
             string::init();
             mbcs::init();

@@ -2483,8 +2483,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   64-bit only), its strings, character classes, multibyte and number-text
   functions, conversions, wide formatting and scanning, over the bodies ucrtbase
   uses (the crate `crt-text`). Text to numbers and dates follow the runtimes
-  before Visual Studio 2015. `_setmbcp`, and so the double-byte pages, are
-  missing. `_atoldbl` reads decimal text to the full 80 bits in both runtimes.
+  before Visual Studio 2015. `_atoldbl` reads decimal text to the full 80 bits in both runtimes.
 - ntdll's containers and algorithms (P03, D1275, D1400): bitmaps, splay, AVL and
   red-black trees, generic tables, prefix tables, dynamic hash tables, private
   atom tables, handle tables, `RTL_RESOURCE` locks, memory zones and block
@@ -2509,6 +2508,17 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `RtlCreateUserProcess`; the file a DLL name stands for in
   the active activation context, failed assertions, verifier stops and loads,
   and a token's object directory.
+- P19 runtime (D1329): msvcrt exports 238 more names in both widths, over the
+  bodies ucrtbase uses: the mathematics and floating-point control, the clock,
+  calendar and time zone, the environment and program data, wildcards in
+  `__getmainargs`, the spawn, exec and `system` families, `_heapwalk` and the
+  aligned blocks, sorting and searching, threads and signals, `_setmbcp` with the
+  double-byte pages, the locale and class tables, and C++ exceptions, casts and
+  the terminate family. `_heapset` fills nothing, and a failed `dynamic_cast` to a
+  reference ends the process. In both runtimes a `SIGFPE` handler gets the `_FPE_*` codes, and closed
+  streams, short reads, `_tzset`, `_ecvt` and its kin, `errno` of the mathematics and the
+  descriptors a child gets are as native run 51923981536 has them. Programs that
+  clang built with `-fasync-exceptions` can catch what a catch block rethrows.
 - gdi32's regions, paths, curves, palettes, bitmaps and fonts (P10, D1310), in
   64-bit and 32-bit programs: polygon and elliptic regions, meta regions, paths
   and what is made of them, text in paths too, Bézier curves and arcs,
@@ -2642,3 +2652,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Objects of servers in other processes stay unloaded (`REGDB_E_CLASSNOTREG`), OLE data on the
   clipboard and running objects are seen within their process only, and metafile pictures
   are kept but not drawn until gdi32 has metafiles.
+- P19 files (D1328): msvcrt exports 270 more names in both widths: the printf and
+  scanf families with their `_l`, `_p`, `_s`, `_c`, wide and console forms, the wide,
+  secure and older stream functions, low-level files with locks and pipes, searches and
+  file status in the 32-bit and 64-bit structures, directories, drives, paths and
+  temporary names, the console, and `_popen`. Streams and descriptors are msvcrt's own;
+  the rest shares ucrtbase's bodies. msvcrt's `printf` has the format language and the 17
+  digits of the C runtimes before Visual Studio 2015, a child gets its creator's open
+  descriptors, and a closed stream is refused instead of hanging the program. `_popen` needs a `ComSpec` program, since no command
+  interpreter ships. Unicode text streams (`ccs=`) are refused; `_winput_s` and
+  `_woutput_s` are missing. `ReadConsoleInput` and `PeekConsoleInput` now give 32-bit
+  programs the number of records.

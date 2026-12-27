@@ -8,6 +8,7 @@
 //!   vcruntime140_1 reaches them through vcruntime140's exports.
 //! - [`eh32`]: the same for 32-bit code (D1150), whose exceptions work
 //!   another way.
+//! - [`rtti`]: `dynamic_cast` and `typeid`.
 //! - `ptr`: the SEH assembly of the guarded caller and the consolidation
 //!   callback. Each DLL emits its own copy with [`assembly!`], naming its
 //!   runtime, so the assembly's handlers are that runtime's.
@@ -19,6 +20,7 @@ pub mod eh;
 #[cfg(target_arch = "x86")]
 pub mod eh32;
 mod ptr;
+pub mod rtti;
 
 #[cfg(not(target_arch = "x86"))]
 pub use ptr::guarded_call;

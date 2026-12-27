@@ -14,11 +14,16 @@
 use core::sync::atomic::{AtomicI32, Ordering};
 use nt_types::Ptr;
 
-use crt::abi::{Stat32, Stat32i64, Stat64, Stat64i32, Utimbuf32, Utimbuf64};
+use crt::abi::{Stat64, Utimbuf32, Utimbuf64};
 use crt::fileinfo::{self, oflag, share, stat};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use nt_types::abi::{ByHandleFileInformation, FileTime, SecurityAttributes, Win32FileAttributeData};
+
+use crt_text::names::{MAX_PATH, os};
+use crt_text::names::{mktemp_at, mktemp_plain};
+pub(crate) use crt_text::names::{wide_result, with_wide_in};
+use crt_text::stat::{store_stat32, store_stat32i64, store_stat64i32};
 
 use crate::errno::{self, EACCES, EINVAL, ENOENT, ERANGE, State};
 use crate::imports::{
@@ -27,14 +32,12 @@ use crate::imports::{
     WideCharToMultiByte,
 };
 use crate::lowio::{self, FAPPEND, FDEV, FPIPE, FTEXT};
-use crate::{heap, invalid, stdio};
+use crate::{heap, invalid};
 
 const INVALID_HANDLE: u64 = u64::MAX;
 const INVALID_ATTRIBUTES: u32 = u32::MAX;
 const FILE_ATTRIBUTE_READONLY: u32 = 0x1;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
-/// `MAX_PATH`, the size `_fullpath` allocates when given no buffer.
-const MAX_PATH: u64 = 260;
 
 /// `_umask`'s mask; `_open` clears these `pmode` bits.
 static UMASK: AtomicI32 = AtomicI32::new(0);
@@ -42,28 +45,6 @@ static UMASK: AtomicI32 = AtomicI32::new(0);
 /// Run `f` on the wide form of the narrow name `path`.
 pub(crate) fn with_wide<T>(path: u64, fail: T, f: impl FnOnce(u64) -> T) -> T {
     with_wide_in(State::App, path, fail, f)
-}
-
-/// [`with_wide`] in CRT state `st`: the name widens with the file code page
-/// of `st`'s locale, a failure recorded in `st` (D888, D890).
-pub(crate) fn with_wide_in<T>(st: State, path: u64, fail: T, f: impl FnOnce(u64) -> T) -> T {
-    let w = stdio::widen_in(st, path);
-    if w == 0 {
-        return fail;
-    }
-    let r = f(w);
-    heap::release(w);
-    r
-}
-
-/// 0 if the call succeeded, else -1 with the OS error recorded in `st`.
-fn os(st: State, ok: u32) -> i32 {
-    if ok != 0 {
-        0
-    } else {
-        lowio::set_os_error_in(st, GetLastError());
-        -1
-    }
 }
 
 // ------------------------------------------------------------- opening
@@ -347,93 +328,13 @@ fn fstat64i32_in(st: State, fd: i32, buffer: u64) -> i32 {
     if fstat64_in(st, fd, ptr::addr_of(&mut full)) != 0 {
         return -1;
     }
-    if full.size as u64 > i32::MAX as u64 {
-        errno::set_in(st, EOVERFLOW);
-        return -1;
-    }
-    GuestPtr::<Stat64i32>::new(buffer).write(Stat64i32 {
-        dev: full.dev,
-        ino: full.ino,
-        mode: full.mode,
-        nlink: full.nlink,
-        uid: full.uid,
-        gid: full.gid,
-        _pad0: full._pad0,
-        rdev: full.rdev,
-        size: full.size as i32,
-        atime: full.atime,
-        mtime: full.mtime,
-        ctime: full.ctime,
-    });
-    0
+    store_stat64i32(st, &full, buffer)
 }
-
-/// `EOVERFLOW` (`errno.h`).
-const EOVERFLOW: i32 = 132;
 
 twin! {
     /// `int _fstat64i32(int fd, struct _stat64i32 *buffer)`: see
     /// [`fstat64i32_in`].
     _fstat64i32, _o__fstat64i32 => fstat64i32_in(fd: i32, buffer: Ptr) -> i32
-}
-
-/// `full` as a `_stat32i64`: each time past 2038 -1 (D892's rule).
-pub(crate) fn to_stat32i64(full: &Stat64) -> Stat32i64 {
-    use crate::time::time32;
-    Stat32i64 {
-        dev: full.dev,
-        ino: full.ino,
-        mode: full.mode,
-        nlink: full.nlink,
-        uid: full.uid,
-        gid: full.gid,
-        _pad0: 0,
-        rdev: full.rdev,
-        _pad1: 0,
-        size: full.size,
-        atime: time32(full.atime),
-        mtime: time32(full.mtime),
-        ctime: time32(full.ctime),
-        _pad2: 0,
-    }
-}
-
-/// `full` as a `_stat32i64` at `buffer`, 0: a time that does not fit in 32
-/// bits is -1 and sets `EINVAL` in `st` without the handler, the call still
-/// succeeding (D897, r3 `misc-stat32i64 result=0 errno=22 iph=0/0
-/// ... mtime=0xffffffff` for `_stat32i64`; the wide and descriptor forms
-/// inferred the same).
-pub(crate) fn store_stat32i64(st: State, full: &Stat64, buffer: u64) -> i32 {
-    if [full.atime, full.mtime, full.ctime].iter().any(|&t| i32::try_from(t).is_err()) {
-        errno::set_in(st, EINVAL);
-    }
-    GuestPtr::<Stat32i64>::new(buffer).write(to_stat32i64(full));
-    0
-}
-
-/// `full` as a `_stat32` at `buffer` (D893): a size above 2 GiB - 1 is
-/// `EOVERFLOW` in `st`, as `_stat64i32`'s; each time past 2038 -1.
-pub(crate) fn store_stat32(st: State, full: &Stat64, buffer: u64) -> i32 {
-    use crate::time::time32;
-    if full.size as u64 > i32::MAX as u64 {
-        errno::set_in(st, EOVERFLOW);
-        return -1;
-    }
-    GuestPtr::<Stat32>::new(buffer).write(Stat32 {
-        dev: full.dev,
-        ino: full.ino,
-        mode: full.mode,
-        nlink: full.nlink,
-        uid: full.uid,
-        gid: full.gid,
-        _pad0: 0,
-        rdev: full.rdev,
-        size: full.size as i32,
-        atime: time32(full.atime),
-        mtime: time32(full.mtime),
-        ctime: time32(full.ctime),
-    });
-    0
 }
 
 /// `_fstat32` (D893): `_fstat64` into a `_stat32`, the checks in
@@ -699,9 +600,6 @@ twin! {
     _utime64, _o__utime64 => utime64_in(path: Ptr, times: Ptr) -> i32
 }
 
-/// `EEXIST`.
-const EEXIST: i32 = 17;
-
 /// `errno_t _mktemp_s(char *nameTemplate, size_t sizeInChars)` (D796),
 /// Learn "_mktemp_s, _wmktemp_s": the template `baseXXXXXX` (checked by
 /// `crt::fileinfo::mktemp_template`) becomes `base`, a letter from `a`,
@@ -718,59 +616,6 @@ fn mktemp_s_in(st: State, template: u64, size: u64) -> i32 {
     mktemp_at(st, template, size, false)
 }
 
-/// [`mktemp_s_in`] on a narrow or (`wide`) UTF-16 template, `size` in its
-/// units (D893: `_wmktemp_s`, Learn "_mktemp_s, _wmktemp_s").
-fn mktemp_at(st: State, template: u64, size: u64, wide: bool) -> i32 {
-    if template == 0 {
-        return invalid::fail_in(st, EINVAL);
-    }
-    let unit = |i: usize| -> u16 {
-        if wide {
-            GuestPtr::<u16>::new(template).add(i).read()
-        } else {
-            u16::from(GuestPtr::<u8>::new(template).add(i).read())
-        }
-    };
-    let put = |i: usize, c: u8| {
-        if wide {
-            GuestPtr::<u16>::new(template).add(i).write(u16::from(c));
-        } else {
-            GuestPtr::<u8>::new(template).add(i).write(c);
-        }
-    };
-    let mut len = 0u64;
-    while len < size && unit(len as usize) != 0 {
-        len += 1;
-    }
-    let tail = len.saturating_sub(fileinfo::MKTEMP_XS as u64) as usize;
-    let xs = (tail..len as usize).filter(|&i| unit(i) == u16::from(b'X')).count();
-    let Some(at) = fileinfo::mktemp_template(len, size, xs) else {
-        if size != 0 {
-            put(0, 0);
-        }
-        return invalid::fail_in(st, EINVAL);
-    };
-    for (i, d) in fileinfo::mktemp_digits(crate::imports::GetCurrentThreadId()).into_iter().enumerate() {
-        put(at + 1 + i, d);
-    }
-    let saved = errno::get_in(st);
-    for letter in b'a'..=b'z' {
-        put(at, letter);
-        let taken = if wide {
-            GetFileAttributesW(template) != INVALID_ATTRIBUTES
-        } else {
-            with_wide_in(st, template, false, |w| GetFileAttributesW(w) != INVALID_ATTRIBUTES)
-        };
-        if !taken {
-            errno::set_in(st, saved);
-            return 0;
-        }
-    }
-    put(0, 0);
-    errno::set_in(st, EEXIST);
-    EEXIST
-}
-
 fn wmktemp_s_in(st: State, template: u64, size: u64) -> i32 {
     mktemp_at(st, template, size, true)
 }
@@ -779,20 +624,6 @@ twin! {
     /// `errno_t _wmktemp_s(wchar_t *nameTemplate, size_t sizeInChars)`
     /// (D893): see [`mktemp_at`].
     _wmktemp_s, _o__wmktemp_s => wmktemp_s_in(template: Ptr, size: Ptr) -> i32
-}
-
-/// `_mktemp` and `_wmktemp` (D893, Learn "_mktemp, _wmktemp"): the `_s`
-/// form over the template's own length; the template, or NULL (a bad form
-/// `EINVAL`, all 26 names taken `EEXIST` with an empty template). The
-/// invalid-parameter handler runs where the `_s` form runs it (inferred:
-/// Learn names no handler).
-fn mktemp_plain(st: State, template: u64, wide: bool) -> u64 {
-    let size = match template {
-        0 => 0,
-        t if wide => ptr::wcslen(t) as u64 + 1,
-        t => ptr::strlen(t) as u64 + 1,
-    };
-    if mktemp_at(st, template, size, wide) == 0 { template } else { 0 }
 }
 
 fn mktemp_in(st: State, template: u64) -> u64 {
@@ -988,30 +819,6 @@ twin! {
 twin! {
     /// `errno_t _waccess_s(const wchar_t *path, int mode)`
     _waccess_s, _o__waccess_s => waccess_s_in(path: Ptr, mode: i32) -> i32
-}
-
-/// A wide string from `get(n, buffer)`, a Win32 "fill this buffer or say
-/// how big it must be" call, in a heap block the caller frees; a failure is
-/// recorded in `st`.
-pub(crate) fn wide_result(st: State, get: impl Fn(u32, u64) -> u32) -> Option<u64> {
-    let mut size = MAX_PATH as u32;
-    loop {
-        let w = heap::alloc_in(st, 2 * u64::from(size), false);
-        if w == 0 {
-            return None;
-        }
-        let n = get(size, w);
-        if n == 0 {
-            heap::release(w);
-            lowio::set_os_error_in(st, GetLastError());
-            return None;
-        }
-        if n < size {
-            return Some(w);
-        }
-        heap::release(w);
-        size = n + 1;
-    }
 }
 
 /// `char *_fullpath(char *absPath, const char *relPath, size_t maxLength)`:

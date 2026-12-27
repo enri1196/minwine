@@ -1,0 +1,7 @@
+# M11, D1329: m11_b_p19_math in a 32-bit process, over the i686
+# msvcrt.dll (tests/guest-progs/m11_b_p19_wow64_math.c).
+exe = m11_b_p19_wow64_math.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+oracle = no

@@ -76,21 +76,13 @@ pub type Decode = fn(u16) -> Option<u8>;
 
 /// The other case of single byte `b` on code page `cp`, and whether `b` is
 /// the uppercase one: the ASCII letters on every page; the letters above
-/// 0x7F of the single-byte pages 1252 and 437 through Unicode's simple case
-/// mapping where the other case is a byte of the page. Page 1252's
-/// lowercase letters without an uppercase byte (0x83, 0xAA, 0xB5, 0xBA,
-/// 0xDF) are `_SBLOW` and map to themselves (D897: r3's
-/// `mbcs-1252-mbctype` and `-mbcasemap` dumps, which this matches byte
-/// for byte; page 437 stays inferred).
+/// 0x7F of the single-byte pages 1252, 437 and 28591 through Unicode's simple
+/// case mapping. A lowercase letter without an uppercase one maps to itself,
+/// and an other case the page lacks is [`mbs::best_fit`]'s byte. Native run r3's
+/// `mbcs-1252-mbctype` and `-mbcasemap` (D897) and run 51923981536's
+/// checksums of `_mbcasemap` for 437 and 28591 have it so byte for byte;
+/// `_mbctype` of these two is inferred from the case map.
 pub fn other_case(cp: u32, b: u8) -> Option<(u8, bool)> {
-    let found = case_pair(cp, b);
-    if found.is_none() && cp == 1252 && matches!(b, 0x83 | 0xaa | 0xb5 | 0xba | 0xdf) {
-        return Some((b, false));
-    }
-    found
-}
-
-pub fn case_pair(cp: u32, b: u8) -> Option<(u8, bool)> {
     match b {
         b'A'..=b'Z' => return Some((b + 0x20, true)),
         b'a'..=b'z' => return Some((b - 0x20, false)),
@@ -100,18 +92,20 @@ pub fn case_pair(cp: u32, b: u8) -> Option<(u8, bool)> {
     let (to, from): (fn(u8) -> u16, Decode) = match cp {
         1252 => (rtl::cp1252::to_unicode, rtl::cp1252::from_unicode),
         437 => (rtl::cp437::to_unicode, rtl::cp437::from_unicode),
+        28591 => (u16::from, |u| u8::try_from(u).ok()),
         _ => return None,
     };
     let u = to(b);
+    if mbs::caseless_lower(u) {
+        return Some((b, false));
+    }
+    let byte = |other: u16| from(other).unwrap_or_else(|| mbs::best_fit(cp, other));
     let lower = wide_case_at(Locale::Ansi, u, false);
     if lower != u {
-        return from(lower).map(|x| (x, true));
+        return Some((byte(lower), true));
     }
     let upper = wide_case_at(Locale::Ansi, u, true);
-    if upper != u {
-        return from(upper).map(|x| (x, false));
-    }
-    None
+    (upper != u).then(|| (byte(upper), false))
 }
 
 /// Rebuild state `st`'s `_mbctype` and case map from its `_setmbcp` page:

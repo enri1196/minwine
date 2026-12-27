@@ -55,6 +55,22 @@ impl<S: Crt> Env for GuestEnv<S> {
     fn wide_to_mb(&self, c: u32) -> Option<([u8; 4], usize)> {
         locale::wide_to_mb_in(self.st, c)
     }
+    fn left_out(&mut self) {
+        errno::set_in(self.st, EILSEQ);
+    }
+}
+
+/// Copy `n` bytes that do not overlap. A few go one by one, as they were just
+/// written: a wider read, `memcpy`'s too, has to wait for those writes.
+#[inline]
+pub fn copy_text(to: u64, from: u64, n: u64) {
+    if n > 32 {
+        return ptr::copy(to, from, n);
+    }
+    let (to, from) = (GuestPtr::<u8>::new(to), GuestPtr::<u8>::new(from));
+    for i in 0..n as usize {
+        to.add(i).write(from.add(i).read());
+    }
 }
 
 /// Output to a caller's buffer of `cap` units, counting everything.
@@ -70,7 +86,7 @@ impl<C: Unit> Out<C> for BufOut {
         let room = self.cap.saturating_sub(self.n);
         let k = (s.len() as u64).min(room);
         if k > 0 {
-            ptr::copy(self.buf + self.unit * self.n, s.as_ptr() as u64, k * self.unit);
+            copy_text(self.buf + self.unit * self.n, s.as_ptr() as u64, k * self.unit);
         }
         self.n += s.len() as u64;
     }
@@ -133,7 +149,9 @@ pub fn common_vsprintf_with<C: Unit>(st: impl Crt, cfg: &Config, buf: u64, count
 /// The `_s` buffer functions: the buffer and format must be given and the
 /// count non-zero; output that does not fit with its terminator leaves an
 /// empty string, reports an invalid parameter and gives -1 with `ERANGE`
-/// ("sprintf_s", Microsoft Learn).
+/// ("sprintf_s", Microsoft Learn). The rest of the buffer then holds the cut
+/// text with its terminator, and without a format nothing is written: msvcrt's
+/// in native run 51923981536, inferred for ucrtbase.
 pub fn common_vsprintf_s<C: Unit>(st: impl Crt, cfg: &Config, buf: u64, count: u64, format: u64, va: u64) -> i32 {
     let unit = if C::WIDE { 2 } else { 1 };
     let terminate = |at: u64| {
@@ -144,14 +162,9 @@ pub fn common_vsprintf_s<C: Unit>(st: impl Crt, cfg: &Config, buf: u64, count: u
         }
     };
     if format == 0 || buf == 0 || count == 0 {
-        // Learn promises -1 and EINVAL only: that a NULL format empties the
-        // buffer, as a text that does not fit does, is inferred.
-        if buf != 0 && count != 0 {
-            terminate(0);
-        }
         return invalid::fail_in(st, -1);
     }
-    let mut out = BufOut { buf, cap: count, n: 0, unit };
+    let mut out = BufOut { buf, cap: count - 1, n: 0, unit };
     let r = printf::format::<C, _, _>(format, &mut GuestEnv::new_in(st, va), &mut out, cfg);
     match r {
         Ok(n) if (n as u64) < count => {
@@ -159,6 +172,7 @@ pub fn common_vsprintf_s<C: Unit>(st: impl Crt, cfg: &Config, buf: u64, count: u
             n as i32
         }
         Ok(_) => {
+            terminate(count - 1);
             terminate(0);
             invalid::parameter_for(st);
             errno::set_in(st, ERANGE);
@@ -173,8 +187,9 @@ pub fn common_vsprintf_s<C: Unit>(st: impl Crt, cfg: &Config, buf: u64, count: u
 
 /// Learn's `_vsnprintf_s` behaviour summary: `count` limits the
 /// characters written, `_TRUNCATE` writes what fits; output that does not
-/// fit the buffer without `_TRUNCATE` empties it, runs the handler and is
-/// -1 with `ERANGE`.
+/// fit the buffer without `_TRUNCATE` empties it (as [`common_vsprintf_s`]
+/// does), runs the handler and is -1 with `ERANGE`. msvcrt sets `ERANGE` for a
+/// text cut by `_TRUNCATE` too (native run 51923981536).
 pub fn common_vsnprintf_s<C: Unit>(
     st: impl Crt,
     cfg: &Config,
@@ -222,8 +237,12 @@ pub fn common_vsnprintf_s<C: Unit>(
     }
     if truncate || count < size {
         terminate(cap);
+        if truncate && cfg.msvcrt {
+            errno::set_in(st, ERANGE);
+        }
         return -1;
     }
+    terminate(cap);
     terminate(0);
     invalid::parameter_for(st);
     errno::set_in(st, ERANGE);

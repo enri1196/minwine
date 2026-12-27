@@ -70,7 +70,10 @@ impl Tables for FuncInfo {
         for i in 0..self.ip_count as u64 {
             let entry: IpToStateMapEntry = read_value(m, self.ip_map + i * len::<IpToStateMapEntry>())?;
             let ip = entry.ip as u64;
-            if last.is_some_and(|l| ip <= l) {
+            // Entries may share an address: clang writes one for each empty
+            // range of a function built with `-fasync-exceptions`, and the
+            // last one counts (D1329).
+            if last.is_some_and(|l| ip < l) {
                 return Err(Error::Table("FH3 IP map not ascending"));
             }
             last = Some(ip);

@@ -6,9 +6,11 @@ use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 use nt_types::Ptr;
 
+use crt_text::names::{tmpnam_s_at, widen_in};
+
 use crate::errno::{self, EINVAL, Ptd, State};
+use crate::heap;
 use crate::imports::{GetFileAttributesW, WideCharToMultiByte};
-use crate::{heap, stdio};
 
 /// `L_tmpnam`, `_MAX_PATH`: what a caller's buffer holds.
 const ROOM: usize = 260;
@@ -33,7 +35,7 @@ fn tmpnam_at(str: u64, wide: bool) -> u64 {
         (0, true) => field!(errno::ptd(), Ptd.wtmpnam).addr(),
         (s, _) => s,
     };
-    if stdio::tmpnam_s_at(State::App, out, ROOM as u64, wide) == 0 { out } else { 0 }
+    if tmpnam_s_at(State::App, out, ROOM as u64, wide) == 0 { out } else { 0 }
 }
 
 const INVALID_ATTRIBUTES: u32 = u32::MAX;
@@ -50,7 +52,7 @@ fn is_directory(path: u64) -> bool {
 pub extern "C" fn _tempnam(dir: Ptr, prefix: Ptr) -> u64 {
     let (dir, prefix) = (nt_types::wide(dir), nt_types::wide(prefix));
     // NULL stays NULL.
-    let widen = |s: u64| if s == 0 { Some(0) } else { Some(stdio::widen_in(State::App, s)).filter(|&w| w != 0) };
+    let widen = |s: u64| if s == 0 { Some(0) } else { Some(widen_in(State::App, s)).filter(|&w| w != 0) };
     let Some(d) = widen(dir) else { return 0 };
     let Some(p) = widen(prefix) else {
         heap::release(d);

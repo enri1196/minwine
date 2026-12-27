@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-03
 - **Milestone:** M9
-- **Amended by:** D675, D886, D888
+- **Amended by:** D675, D886, D888, D1329
 - **Superseded by:** —
 
 **Decision.** Task 42 owns the 140 `crt-process` rows of the M9 ledger

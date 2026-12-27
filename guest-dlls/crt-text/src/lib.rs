@@ -16,9 +16,20 @@
 //! - [`locale`]: conversions in the locale's code page;
 //! - [`convert`]: numbers and text;
 //! - [`printf`], [`scanf`]: over the caller's strings; [`time`]: `wcsftime`,
-//!   `_strdate` and `_strtime`.
+//!   `_strdate` and `_strtime`;
+//! - [`names`], [`findfile`], [`stat`], [`splitpath`]: files by name;
+//!   [`conio`]: the console (D1328). These call kernelbase, whose import
+//!   library both DLLs list in their `build.rs`.
+//!
+//! D1329 added the functions beyond text that both runtimes have, over the
+//! larger trait [`runtime::Runtime`]: [`math`]'s error reports, the [`clock`]
+//! and calendar time, argv and the environment ([`environ`]), child processes
+//! ([`process`]), the heap ([`memory`]), sorting and searching ([`search`]),
+//! [`signal`]s and [`thread`]s.
 
 #![no_std]
+
+extern crate alloc;
 
 /// An export's parameter as its core takes it: a pointer-wide one (`Ptr`)
 /// widened to 64 bits (D1150), with its sign for an `intptr_t` (`SPtr`), any
@@ -39,17 +50,34 @@ macro_rules! arg {
 #[doc(hidden)]
 pub use nt_types;
 
+pub mod clock;
+pub mod conio;
 pub mod convert;
+pub mod cvt;
+pub mod environ;
 pub mod errno;
+pub mod findfile;
 mod heap;
+#[allow(non_snake_case)]
+mod imports;
 pub mod invalid;
 pub mod locale;
+pub mod math;
 pub mod mbcs;
+pub mod memory;
+pub mod names;
 pub mod printf;
+pub mod process;
 pub mod ptr;
+pub mod runtime;
 pub mod scanf;
+pub mod search;
 pub mod secure;
+pub mod signal;
+pub mod splitpath;
+pub mod stat;
 pub mod string;
+pub mod thread;
 pub mod time;
 
 use core::sync::atomic::AtomicU8;
@@ -68,6 +96,9 @@ pub trait Crt: Copy {
     /// `strftime`'s conversions as they were before Visual Studio 2015
     /// ([`crt::calendar::Context::legacy`], D1323).
     const LEGACY_DATES: bool = false;
+    /// `tmpnam`'s names as they were before Visual Studio 2015: in the root of
+    /// the current drive, the first without a number (D1328).
+    const LEGACY_NAMES: bool = false;
 
     /// The class bits of the UTF-16 unit `c`.
     fn wide_class(c: u32) -> u32 {
@@ -76,6 +107,10 @@ pub trait Crt: Copy {
 
     /// This thread's `errno`.
     fn errno(self) -> GuestPtr<i32>;
+    /// Record the OS error `os` in this thread's `_doserrno` and `errno`.
+    fn os_error(self, os: u32);
+    /// This thread's `_doserrno`.
+    fn doserrno(self) -> GuestPtr<u32>;
     /// Report an invalid parameter to the runtime's handler. Returns when it
     /// has none, or the handler returned.
     fn invalid_parameter(self);
@@ -106,6 +141,9 @@ pub trait Crt: Copy {
     /// A block of `size` bytes as `malloc` gives it, zeroed if asked, or 0
     /// with `ENOMEM`.
     fn alloc(self, size: u64, zero: bool) -> u64;
+
+    /// Give back a block of [`Crt::alloc`]; 0 is none.
+    fn free(self, block: u64);
 
     /// The time zone, after `_tzset` if nobody ran it.
     fn zone(self) -> Zone;

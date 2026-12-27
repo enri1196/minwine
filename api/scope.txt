@@ -2410,6 +2410,7 @@ ref msvcrt.dll tmpfile
 # one of D119's frozen names; mingw-w64's import library leaves it out.
 ref msvcrt.dll isprint
 ref msvcrt.dll _create_locale
+ref msvcrt.dll sprintf_s
 # D894 (D120): Windows' ucrtbase.dll exports btowc and wctob (their twins
 # _o_btowc and _o_wctob are in the list, and Wine 11.23's ucrtbase, the
 # oracle, exports both); mingw-w64 supplies its own and leaves them out of

@@ -405,13 +405,13 @@ static void formats(void) {
     static const struct tm day = {5, 4, 3, 1, 0, 100, 6, 0, 0};
     FILL(w);
     check("format.c.short", p__swprintf_c(w, 4, L"%s", L"abcdef") < 0, 1);
-    same("format.c.cut", w, L"abc\0\x2323", 10);
+    same("format.c.cut", w, L"\0bcd\x2323", 10); // native run 51923981536
     FILL(w);
     ERR("format.s.short", p_swprintf_s(w, 4, L"%s", L"abcdef"), -1, 34)
     check("format.s.emptied", w[0], 0);
     FILL(w);
     ERR("format.s.null", p_swprintf_s(w, 4, NULL), -1, 22)
-    check("format.s.null.emptied", w[0], 0);
+    check("format.s.null.untouched", w[0], 0x2323); // native run 51923981536
     ERR("format.scan.null", p_swscanf(NULL, L"%d", b), -1, 22)
     ERR("format.time.short", p_wcsftime(w, 4, L"%Y", &day), 0, 34)
     check("format.time.exact", p_wcsftime(w, 5, L"%Y", &day), 4);

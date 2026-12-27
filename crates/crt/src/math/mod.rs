@@ -41,6 +41,7 @@ mod logarithm;
 mod logarithm_constants;
 mod reduction;
 mod reduction_constants;
+pub mod report;
 mod wide;
 
 pub use reduction::{Reduction, ReductionError, reduce_pi_2};

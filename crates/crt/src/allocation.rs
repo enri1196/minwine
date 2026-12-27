@@ -13,7 +13,10 @@ pub fn retry(mut allocate: impl FnMut() -> u64, mut handler: impl FnMut() -> boo
 }
 
 /// `_HEAP_MAXREQ`: the largest request the heap functions take, as wide as
-/// the DLL's own `size_t`.
+/// the DLL's own `size_t`. More is refused before the heap is asked: `ENOMEM`,
+/// and the last error stays (native run 51923981536, `[sizes]`, `malloc`,
+/// `realloc` and `calloc` of both runtimes). It is a failed allocation as any
+/// other for the new handler (D211; the run set none).
 pub const HEAP_MAXREQ: u64 = usize::MAX as u64 & !0x1F;
 
 /// `_recalloc`'s byte count (D865, Learn "_recalloc"): `count * size`, or
@@ -36,6 +39,13 @@ pub fn expand_bytes(size: u64) -> Option<u64> {
     (size <= HEAP_MAXREQ).then_some(size.max(1))
 }
 
+/// Whether `count` elements of `size` bytes from the address `base` on lie in an
+/// address space whose last address is `top` (D1329): what a sort or search
+/// over a program's array checks before it computes an element's address.
+pub fn addressable(base: u64, count: u64, size: u64, top: u64) -> bool {
+    count.checked_mul(size).and_then(|n| base.checked_add(n)).is_some_and(|end| end <= top)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -55,6 +65,18 @@ mod tests {
         assert_eq!(expand_bytes(0), Some(1));
         assert_eq!(expand_bytes(100), Some(100));
         assert_eq!(expand_bytes(HEAP_MAXREQ + 1), None);
+    }
+
+    #[test]
+    fn addressable_refuses_what_wraps() {
+        let x86 = u64::from(u32::MAX);
+        assert!(addressable(0x1000, 4, 8, x86));
+        assert!(addressable(0xffff_0000, 0xffff, 1, x86));
+        assert!(!addressable(0xffff_0000, 0x10000, 1, x86));
+        assert!(!addressable(0x1000, 1 << 31, 4, x86));
+        assert!(!addressable(0x1000, 1 << 62, 4, u64::MAX));
+        assert!(!addressable(u64::MAX, 1, 1, u64::MAX));
+        assert!(addressable(0, 0, u64::MAX, x86));
     }
 
     #[test]

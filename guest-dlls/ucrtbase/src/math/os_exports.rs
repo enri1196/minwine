@@ -110,12 +110,8 @@ macro_rules! os_private {
     ($name:ident, $ordinary:ident, $ty:ty, $format:ident, sin) => {
         #[unsafe(no_mangle)]
         pub extern "C" fn $name(x: $ty, quadrant: u32) -> $ty {
-            let f = Format::$format;
-            let bits = x.to_bits() as u64;
-            let out = crt::math::private_transcendental::sine(f, bits, quadrant,
-                crt::math::Environment::from_mxcsr(intrinsics::mxcsr()));
-            <$ty>::from_bits(finish_outcome_for(f, if quadrant & 1 == 0 { Function::Sin } else { Function::Cos },
-                [bits, 0, 0], concat!(stringify!($ordinary), "\0").as_bytes(), out, f64::from(quadrant), State::Os) as _)
+            let name = concat!(stringify!($ordinary), "\0").as_bytes();
+            <$ty>::from_bits(private_sin(Format::$format, x.to_bits() as u64, quadrant, name, State::Os) as _)
         }
     };
 }

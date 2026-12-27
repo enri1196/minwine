@@ -293,12 +293,6 @@ impl State {
         if self == Self::App { field!(p, Ptd.wcserror_buf).addr() } else { field!(p, Ptd.os_wcserror_buf).addr() }
     }
 
-    /// This thread's `_ecvt`/`_fcvt` buffer of the state (352 bytes, D894).
-    pub fn cvt_buf(self) -> u64 {
-        let p = ptd();
-        if self == Self::App { field!(p, Ptd.cvt_buf).addr() } else { field!(p, Ptd.os_cvt_buf).addr() }
-    }
-
     /// This thread's `_wsetlocale` result buffer of the state (512 units,
     /// D894).
     pub fn wlocale(self) -> u64 {
@@ -420,6 +414,14 @@ impl crt_text::Crt for State {
         State::errno(self)
     }
 
+    fn doserrno(self) -> GuestPtr<u32> {
+        State::doserrno(self)
+    }
+
+    fn os_error(self, os: u32) {
+        crate::lowio::set_os_error_in(self, os);
+    }
+
     fn invalid_parameter(self) {
         crate::invalid::parameter_for(self);
     }
@@ -468,6 +470,10 @@ impl crt_text::Crt for State {
         crate::heap::alloc_in(self, size, zero)
     }
 
+    fn free(self, block: u64) {
+        crate::heap::release(block);
+    }
+
     fn zone(self) -> crt::calendar::Zone {
         crate::time::zone_in(self)
     }
@@ -485,5 +491,86 @@ impl crt_text::Crt for State {
 
     fn ansi_to_wide(self, src: u64, n: i32, dst: u64, room: i32) -> i32 {
         crate::imports::MultiByteToWideChar(0, 0, src, n, dst, room)
+    }
+}
+
+/// The state as the shared runtime functions see it (D1329).
+impl crt_text::runtime::Runtime for State {
+    /// The OS state has none of its own to call (D154).
+    fn user_matherr(self) -> u64 {
+        if self == State::App { crate::startup::user_matherr() } else { 0 }
+    }
+
+    fn zone_slots(self) -> crt_text::clock::ZoneSlots {
+        crate::time::slots(self)
+    }
+
+    fn getenv(self, name: u64) -> u64 {
+        crate::startup::getenv_in(self, name)
+    }
+
+    fn tm_buf(self) -> u64 {
+        self.tm()
+    }
+
+    fn asctime_buf(self) -> u64 {
+        self.asctime()
+    }
+
+    fn wasctime_buf(self) -> u64 {
+        self.wasctime()
+    }
+
+    fn realloc(self, block: u64, size: u64) -> u64 {
+        crate::heap::realloc_in(self, block, size)
+    }
+
+    fn env_slot(self, wide: bool) -> &'static guest_common::sync::AtomicPointer {
+        crate::startup::env_slot(self, wide)
+    }
+
+    fn make_environment(self, wide: bool) -> i32 {
+        crate::startup::initialize_environment_in(self, wide)
+    }
+
+    fn file_codepage(self) -> u32 {
+        crate::locale::file_codepage_in(self)
+    }
+
+    fn descriptors(self) -> usize {
+        crate::lowio::top()
+    }
+
+    fn inherited(self, fd: usize) -> Option<crt::fdinherit::Entry> {
+        crate::lowio::inherited(fd)
+    }
+
+    fn flush_all(self) {
+        crate::stdio::flush_all();
+    }
+
+    fn exit_now(self, code: i32) -> ! {
+        crate::exit::_exit(code)
+    }
+
+    fn abort(self) -> ! {
+        crate::exit::abort_in(self)
+    }
+
+    fn thread_handle() -> GuestPtr<u64> {
+        field!(ptd(), Ptd.thread_handle)
+    }
+
+    fn cvt_buf(self) -> u64 {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.cvt_buf).addr() } else { field!(p, Ptd.os_cvt_buf).addr() }
+    }
+
+    fn fpecode(self) -> GuestPtr<i32> {
+        GuestPtr::new(crate::fp_control::__fpecode())
+    }
+
+    fn exception_pointers(self) -> GuestPtr<u64> {
+        GuestPtr::new(crate::cxxstate::__pxcptinfoptrs())
     }
 }
