@@ -60,7 +60,7 @@ enum Local {
     Drive,
     /// A path that starts with `X:`.
     OnDrive,
-    /// `LPT` or `COM`, a digit, and anything (observed: `LPT10`, `LPT1:x`).
+    /// `LPT` or `COM` and more, whatever it is (observed: `LPT0`, `LPT:`, `COMx`).
     Port,
     Other,
 }
@@ -81,7 +81,7 @@ impl Local {
         Ok(match units {
             [b'A'..=b'Z', b':', 0, ..] => Local::Drive,
             [b'A'..=b'Z', b':', ..] => Local::OnDrive,
-            [b'L', b'P', b'T', b'0'..=b'9'] | [b'C', b'O', b'M', b'0'..=b'9'] => Local::Port,
+            [b'L', b'P', b'T', 1..] | [b'C', b'O', b'M', 1..] => Local::Port,
             _ => Local::Other,
         })
     }

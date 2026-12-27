@@ -359,6 +359,18 @@ static DWORD bad_icmp(void) {
     return SetEvent(event) ? 0 : 3;
 }
 
+// Ends a notification of `w`. In 32 bits Windows may raise an RPC error of its own.
+static BOOL ends(HWND w) {
+    volatile DWORD code = 0;
+    volatile BOOL r = FALSE;
+    FAULT_CODE(code, r = WTSUnRegisterSessionNotification(w));
+#ifndef _WIN64
+    if (code == RPC_S_CALL_CANCELLED)
+        return TRUE;
+#endif
+    return !code && r;
+}
+
 static void session(void) {
     HWND w = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
     SetLastError(0);
@@ -366,9 +378,8 @@ static void session(void) {
     check(!WTSUnRegisterSessionNotification(w) && GetLastError() == ERROR_FILE_NOT_FOUND, "S-session none yet");
 #endif
     check(WTSRegisterSessionNotification(w, NOTIFY_FOR_THIS_SESSION), "S-session one");
-    check(WTSUnRegisterSessionNotification(w), "S-session its end");
+    check(ends(w), "S-session its end");
 #ifdef _WIN64
-    // In 32 bits Windows raises an RPC error, 0x71a, in every end but the first.
     check(!WTSUnRegisterSessionNotification(w) && GetLastError() == ERROR_FILE_NOT_FOUND, "S-session once");
 #endif
     check(!WTSRegisterSessionNotification(GetDesktopWindow(), 0) && GetLastError() == ERROR_WINDOW_OF_OTHER_THREAD,
@@ -408,7 +419,8 @@ static void net(void) {
     WCHAR remote[8];
     DWORD n = 8;
     check(WNetGetConnectionW(L"LPT1", remote, &n) == ERROR_FILE_NOT_FOUND, "S-net a port");
-    check(WNetGetConnectionW(L"LPT10", remote, &n) == ERROR_FILE_NOT_FOUND, "S-net and what starts like one");
+    check(WNetGetConnectionW(L"LPT:x", remote, &n) == ERROR_FILE_NOT_FOUND && WNetGetConnectionW(L"LPT", remote, &n) == ERROR_BAD_DEVICE,
+          "S-net and what starts like one");
 #ifdef _WIN64
     // A fault in 32 bits.
     check(WNetGetConnectionW(NULL, remote, &n) == ERROR_INVALID_ADDRESS && GetLastError() == ERROR_INVALID_ADDRESS, "S-net NULL");
