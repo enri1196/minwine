@@ -1,0 +1,573 @@
+-- memory
+new: at 0 of 10
+read 4: 0
+count: 4
+read 0: 0
+read without a count: 0
+read 64: 0
+count: 5
+read at the end: 1
+count: 0
+seek before the start: 80030001
+answer: 77
+then: at 10 of 10
+seek back past the start: 80030001
+answer: 77
+then: at 10 of 10
+seek from nowhere: 80030057
+then: at 10 of 10
+seek past the end: 0
+then: at 15 of 10
+read past the end: 1
+seek 2 GB: 80030001
+then: at 15 of 10
+seek 4 GB: 0
+then: at 3 of 10
+seek home: 0
+commit: 0
+revert: 80004001
+lock: 80004001
+unlock: 80004001
+stat: 0
+type 2, mode 2, locks 0, clsid 0, state 0, reserved 0, time 0, name (none)
+whole path: 0
+stat without a name: 0
+name: 0
+stat of an unknown flag: 0
+stat to NULL: exception c0000005
+clone to NULL: exception c0000005
+query to NULL: exception c0000005
+query of an IStorage: 80004002
+out: 0
+query of an ISequentialStream: 0
+clone: 0
+out: 1
+clone: at 3 of 10
+copy to NULL: exception c0000005
+counts: 77 77
+then: at 0 of 10
+copy nothing: 0
+counts: 0 0
+-- writing to memory
+write: 0
+count: 3
+then: at 3 of 10
+write nothing: 0
+count: 0
+set size: 0
+then: at 3 of 5
+set a larger size: 0
+then: at 3 of 20
+set size back: 0
+write past 2 GB: 80030008
+length: 10
+size of 2 GB: 0
+length: 0
+-- empty memory
+new: at 0 of 0
+read 4: 1
+count: 0
+read 0: 0
+read without a count: 1
+read 64: 1
+count: 0
+read at the end: 1
+count: 0
+seek before the start: 80030001
+answer: 77
+then: at 0 of 0
+seek back past the start: 80030001
+answer: 77
+then: at 0 of 0
+seek from nowhere: 80030057
+then: at 0 of 0
+seek past the end: 0
+then: at 5 of 0
+read past the end: 1
+seek 2 GB: 80030001
+then: at 5 of 0
+seek 4 GB: 0
+then: at 3 of 0
+seek home: 0
+commit: 0
+revert: 80004001
+lock: 80004001
+unlock: 80004001
+stat: 0
+type 2, mode 2, locks 0, clsid 0, state 0, reserved 0, time 0, name (none)
+whole path: 0
+stat without a name: 0
+name: 0
+stat of an unknown flag: 0
+stat to NULL: exception c0000005
+clone to NULL: exception c0000005
+query to NULL: exception c0000005
+query of an IStorage: 80004002
+out: 0
+query of an ISequentialStream: 0
+clone: 0
+out: 1
+clone: at 3 of 0
+copy to NULL: 0
+counts: 0 0
+then: at 0 of 0
+copy nothing: 0
+counts: 0 0
+memory of a bad address: exception c0000005
+-- copies
+clone: at 0 of 10000
+10000 of a stream into its clone: 0
+counts: 10000 10000, right: 10000
+clone: at 10000 of 10000
+a stream into itself: 0
+counts: 10000 10000
+then: at 20000 of 10000
+right: 10000
+copy without counts: 0
+source: at 10000 of 10000
+target: at 10 of 10
+-- a bad address, then the same thread again
+read: exception c0000005
+again: 0 7
+read with a bad count: exception c0000005
+again: 21 28
+write: exception c0000005
+again:: at 0 of 10
+copy with a bad count: exception c0000005
+again:: at 4 of 10
+target: at 4 of 4
+clone to a bad address: exception c0000005
+again:: at 0 of 10
+left: 0
+make a file: 0
+-- a file
+new: at 0 of 10
+read 4: 0
+count: 4
+read 0: 0
+read without a count: 0
+read 64: 1
+count: 5
+read at the end: 1
+count: 0
+seek before the start: 80070083
+answer: 77
+then: at 10 of 10
+seek back past the start: 80070083
+answer: 77
+then: at 10 of 10
+seek from nowhere: 80070057
+then: at 10 of 10
+seek past the end: 0
+then: at 15 of 10
+read past the end: 1
+seek 2 GB: 0
+then: at 2147483648 of 10
+seek 4 GB: 0
+then: at 4294967299 of 10
+seek home: 0
+commit: 0
+revert: 80004001
+lock: 0
+unlock: 0
+stat: 0
+type 2, mode 1002, locks 0, clsid 0, state 0, reserved 20, time 1, name m11-shcore-probe.txt
+whole path: 0
+stat without a name: 0
+name: 0
+stat of an unknown flag: 0
+stat to NULL: 80030009
+clone to NULL: exception c0000005
+query to NULL: 80004003
+query of an IStorage: 80004002
+out: 0
+query of an ISequentialStream: 0
+clone: 80004001
+out: 0
+copy to NULL: exception c0000005
+counts: 4 0
+then: at 4 of 10
+copy nothing: 0
+counts: 0 0
+-- writing to a file
+write: 0
+count: 3
+then: at 7 of 10
+write nothing: 0
+count: 0
+set size: 0
+then: at 7 of 5
+set a larger size: 0
+then: at 7 of 20
+set size back: 0
+copy a file: 0
+target: at 10 of 10
+a file to read: 0
+write there: 80030005
+count: 99
+set its size: 0
+read to a bad address: exception c0000005
+then: at 1 of 10
+a file to write: 0
+read there: 1
+count: 0
+write from a bad address: exception c0000005
+mode 3: 80070057
+out: 0
+mode 3 by the old function: 0
+out: 1
+mode 10000: 80070057
+out: 0
+mode 10000 by the old function: 80070057
+out: 0
+mode 20000: 0
+out: 1
+mode 20000 by the old function: 80070057
+out: 0
+mode 50: 0
+out: 1
+mode 50 by the old function: 0
+out: 1
+mode 70: 0
+out: 1
+mode 70 by the old function: 0
+out: 1
+mode 8000000: 0
+out: 1
+mode 8000000 by the old function: 80070057
+out: 0
+mode 40000: 0
+out: 1
+mode 40000 by the old function: 80070057
+out: 0
+mode 100000: 0
+out: 1
+mode 100000 by the old function: 80070057
+out: 0
+mode 200000: 0
+out: 1
+mode 200000 by the old function: 80070057
+out: 0
+mode 400000: 0
+out: 1
+mode 400000 by the old function: 80070057
+out: 0
+mode 0: 0
+out: 1
+mode 0 by the old function: 0
+out: 1
+mode 1000: 0
+out: 1
+mode 1000 by the old function: 0
+out: 1
+mode 10002: 0
+out: 1
+mode 10002 by the old function: 80070057
+out: 0
+mode 20002: 0
+out: 1
+mode 20002 by the old function: 80070057
+out: 0
+mode 100: 0
+out: 1
+mode 100 by the old function: 80070057
+out: 0
+mode 80: 0
+out: 1
+mode 80 by the old function: 80070057
+out: 0
+mode 80000000: 0
+out: 1
+mode 80000000 by the old function: 80070057
+out: 0
+no path: 80070057
+no path by the old function: 80070057
+an empty path: 80070003
+no out: 80070057
+no out by the old function: 80070057
+a bad out: exception c0000005
+then the file is free: 1
+a bad out by the old function: exception c0000005
+then the file is free: 1
+a value: 1
+-- a value
+new: at 0 of 10
+read 4: 0
+count: 4
+read 0: 0
+read without a count: 0
+read 64: 0
+count: 5
+read at the end: 1
+count: 0
+seek before the start: 80030001
+answer: 77
+then: at 10 of 10
+seek back past the start: 80030001
+answer: 77
+then: at 10 of 10
+seek from nowhere: 80030057
+then: at 10 of 10
+seek past the end: 0
+then: at 15 of 10
+read past the end: 1
+seek 2 GB: 80030001
+then: at 15 of 10
+seek 4 GB: 0
+then: at 3 of 10
+seek home: 0
+commit: 0
+revert: 80004001
+lock: 80004001
+unlock: 80004001
+stat: 0
+type 2, mode 2, locks 0, clsid 0, state 0, reserved 0, time 0, name (none)
+whole path: 0
+stat without a name: 0
+name: 0
+stat of an unknown flag: 0
+stat to NULL: exception c0000005
+clone to NULL: exception c0000005
+query to NULL: exception c0000005
+query of an IStorage: 80004002
+out: 0
+query of an ISequentialStream: 0
+clone: 0
+out: 1
+clone: at 3 of 10
+copy to NULL: exception c0000005
+counts: 77 77
+then: at 0 of 10
+copy nothing: 0
+counts: 0 0
+-- writing to a value
+write: 0
+count: 3
+then: at 3 of 10
+write nothing: 0
+count: 0
+set size: 0
+then: at 3 of 5
+set a larger size: 0
+then: at 3 of 20
+set size back: 0
+before the release: 0 type 3 size 10: 30 31 32 33 34 35 36 37 38 39
+after a commit: 0 type 3 size 10: 30 31 32 33 34 35 36 37 38 39
+after the release: 0 type 3 size 10: 58 59 5a 33 34 00 00 00 00 00
+a text: 1
+text: at 0 of 8
+write to one for reading: 0
+then: 0 type 1 size 8: 61 00 62 00 63 00 00 00
+a text to write: 1
+text: at 0 of 0
+read from one for writing: 1
+nothing written: 2 type 0 size 0:
+written: 0 type 3 size 2: 79 7a
+cut to nothing: 2 type 0 size 0:
+mode 0 of nothing: 0, key made: 0
+by the old function: 1
+it: at 0 of -1
+write: 80004001
+mode 1 of nothing: 1, key made: 1
+by the old function: 1
+it: at 0 of 0
+write: 0
+mode 2 of nothing: 1, key made: 1
+by the old function: 1
+it: at 0 of 0
+write: 0
+mode 3 of nothing: 1, key made: 1
+by the old function: 1
+it: at 0 of 0
+write: 0
+mode 1001 of nothing: 1, key made: 1
+by the old function: 1
+it: at 0 of 0
+write: 0
+mode 10 of nothing: 0, key made: 0
+by the old function: 1
+it: at 0 of -1
+write: 80004001
+mode 10000 of nothing: 0, key made: 0
+by the old function: 1
+it: at 0 of -1
+write: 80004001
+no name: 1
+the default value: 0 type 3 size 1: 64
+no key: 0
+no key by the old function: 1
+-- texts in streams
+write a text: 0
+write an empty text: 0
+write no text: 0
+reset: 0
+bytes: 02 00 61 00 62 00 00 00 00 00
+read a text: 0
+text: ab
+read a text: 0
+text: 
+read a text: 0
+text: 
+read a text: 80004005
+text: (null)
+read a text of 2 G: 80004005
+out: 0
+read a text that ends early: 0
+out: 1
+read more than there is: 80004005
+then: at 3 of 3
+copy more than there is: 80004005
+source: at 3 of 3
+copy nothing: 0
+size to a bad address: exception c0000005
+-- texts
+duplicate no text: 80070057
+out: 0
+duplicate no ANSI text: 80070057
+out: 0
+duplicate to NULL: exception c0000005
+duplicate a bad text: exception c0000005
+out: 0
+A to A of nothing: exception c0000005
+buffer: 0123456789
+W to W of nothing: exception c0000005
+buffer: 0123456789
+A to W of nothing: 1
+buffer: 
+W to A of nothing: 1
+buffer: 
+A to A, no room: 0
+buffer: 0123
+W to W, less than no room: 0
+buffer: 
+A to A, room for 1: 0
+buffer: 
+W to W, cut: 0
+buffer: xy
+A to W, cut: 3
+buffer: xy
+W to A, cut: 3
+buffer: xy
+A to A to NULL: exception c0000005
+W to A to NULL: 0
+-- lines
+no line: exception c0000005
+error 0, count 77
+no count: 0
+error 87
+a bad count: exception c0000005
+a bad line: exception c0000005
+-- threads
+release no reference: 1
+get no reference: 80004002
+out: 0
+get to NULL: exception c0000005
+a reference without a count: 80070057
+out: -1
+a reference to NULL: 80070057
+count: 5
+a reference: 0
+count: 1
+set it: 0
+count: 1
+get it to a bad address: exception c0000005
+count: 1
+a thread that holds it: 1
+count: 2
+count: 1, code 7
+query it for an IStream: 80004002
+release it: 1
+count: 1
+release it again: 1
+a thread that would hold it: 1
+a thread that holds the process: 1
+a thread to a bad address: exception c0000005
+-- scaling
+awareness: 0
+awareness of the own process: 0
+the same: 1, 0
+awareness by a handle of all rights: 0
+the same: 1, 0
+awareness of an event: 80070057
+the same: 0, -1
+awareness of no handle: 80070057
+the same: 0, -1
+awareness of a thread: 80070057
+the same: 0, -1
+awareness of a child: 80004005
+value: -1
+awareness to NULL: exception c0000005
+dots of no monitor: 80070006
+dots to one NULL: 80070006
+scale of no monitor: 0
+scale of a device: 64
+scale of an unknown device: exception c0000005
+-- registry
+delete a full key as empty: 91
+delete what is not there as empty: 2
+delete no subkey as empty: 91
+delete an empty name as empty: 91
+the key is there: 0
+copy what is not there: 2
+copy: 0
+copied: 0
+set in a key that is not there: 0
+set nothing: 0
+set a text without its NUL: 0
+get it: 0
+type 1, size 8, end 0
+get it with little room: ea
+size 10
+get only its size: 0
+size 10
+get data without a size: 57
+get whether it is there: 0
+get what is not there: 2
+get a variable: 0
+type 1, size 22, %M11NONE%x
+get a drive: 0
+type 1, size 28, 1
+get the size of a drive: 0
+size 28
+get with something reserved: 0
+delete a value: 0
+delete it again: 2
+delete in no key: 2
+a path of a number: 0
+a path to NULL: 0
+set no path: exception c0000005
+set a path: 0
+read it: 0
+type 1, size 26
+set a path of 270: 0
+read a path of 270: ea
+duplicate: 1 0
+duplicate of a root: 1 1
+duplicate of none: 0
+duplicate of a bad one: 0
+int 0: 12
+int 1: 55
+int 2: 55
+int 3: 0
+int 4: 55
+int 5: 55
+int 6: 55
+int of a DWORD: 55, of bytes: 55, of nothing: 55
+both roots: 0
+both roots, little room: ea
+size 4
+both roots, nothing: 2
+size 2
+a wrong type: 65e
+no type: 57
+in safe mode: 1f
+a key's name with little room: ea
+size 2
+delete no subkey: 0
+the key is there: 0
+below it: 2
+delete an empty name: 0
+the key is there: 2
+-- shcore unloaded
+loaded: 1
+freed at last, loaded: 0
