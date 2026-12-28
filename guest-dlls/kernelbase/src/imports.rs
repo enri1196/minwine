@@ -139,11 +139,6 @@ guest_common::imports! {
     fn RtlSetEnvironmentVariable(env: Ptr, name: Ptr, value: Ptr) -> u32;
     fn RtlExpandEnvironmentStrings_U(env: Ptr, source: Ptr, dest: Ptr, ret: Ptr) -> u32;
     fn RtlFindMessage(base: Ptr, kind: u32, language: u32, id: u32, out: Ptr) -> u32;
-    fn RtlNormalizeString(form: u32, src: Ptr, len: i32, dst: Ptr, dst_len: Ptr) -> u32;
-    fn RtlIsNormalizedString(form: u32, src: Ptr, len: i32, normalized: Ptr) -> u32;
-    fn RtlIdnToAscii(flags: u32, src: Ptr, len: i32, dst: Ptr, dst_len: Ptr) -> u32;
-    fn RtlIdnToNameprepUnicode(flags: u32, src: Ptr, len: i32, dst: Ptr, dst_len: Ptr) -> u32;
-    fn RtlIdnToUnicode(flags: u32, src: Ptr, len: i32, dst: Ptr, dst_len: Ptr) -> u32;
     fn RtlExitUserProcess(status: u32) -> ();
     fn RtlFreeUnicodeString(s: Ptr) -> ();
     fn RtlAcquirePebLock() -> ();

@@ -119,14 +119,14 @@ void entry(void) {
             expect("negative-count A/NUL",terminated[0]==(k?32832:1) && terminated[1]==0);
             expect("negative-count guard",terminated[2]==0xeeee);
         }
-        // Preserve existing pointer validation and the pre-D206 zero-count
-        // error precedence. These are regression checks, not sweep observations.
+        // Pointer validation is a regression check, not a sweep observation. A
+        // count of zero is error 87 (run B34, D1448).
         WORD untouched=0xeeee;WCHAR same=0x41;
         SetLastError(0);expect("NULL source",!GetStringTypeW(kinds[k],NULL,1,&untouched) && GetLastError()==87);
         SetLastError(0);expect("NULL output",!GetStringTypeW(kinds[k],L"A",1,NULL) && GetLastError()==87);
         SetLastError(0);expect("identical pointers",!GetStringTypeW(kinds[k],&same,1,(WORD *)&same) && GetLastError()==87);
         expect("identical pointer unchanged",same==0x41);
-        SetLastError(0);expect("zero count preserves previous error",!GetStringTypeW(kinds[k],L"A",0,&untouched) && GetLastError()==120);
+        SetLastError(0);expect("zero count",!GetStringTypeW(kinds[k],L"A",0,&untouched) && GetLastError()==87);
         expect("validation preserves output",untouched==0xeeee);
     }
     show("failures",failures);ExitProcess(failures!=0);

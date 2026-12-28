@@ -2933,3 +2933,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   are as native runs C41 to C49 show; the decision lists what stays different. Cases `m11_shlwapi_races`,
   `m11_shlwapi_strict`, `m11_shlwapi_closed_key`, `m11_shlwapi_new_key`, `m11_shlwapi_utf8`, the `m11_b_p17_*_learn` cases
   and their 32-bit twins.
+- kernelbase's texts, locales and code pages (D1448), in both widths: `CompareString`, `lstrcmp` and `lstrcmpi` order texts
+  as Windows does, under each flag too but `SORT_DIGITSASNUMBERS`; case mapping agrees with Windows for every character of
+  the basic plane; a picture, a time or a text that another thread changes during a call writes nothing past the program's
+  room; long texts and UTF-8 are compared whole; odd arguments answer as native runs show. Cases
+  `m11_kernelbase_text_edges`, `m11_kernelbase_text_own`, their 32-bit twins and `k32_collation_windows`.

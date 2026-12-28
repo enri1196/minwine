@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-05
 - **Milestone:** M8b
-- **Amended by:** —
+- **Amended by:** D1448
 - **Superseded by:** —
 
 CompareStringW corrected for the observed English-US pairs by D214 (run 42263530257).

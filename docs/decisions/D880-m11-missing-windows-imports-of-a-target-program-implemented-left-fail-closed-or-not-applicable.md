@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-14
 - **Milestone:** M11
-- **Amended by:** D882, D1308
+- **Amended by:** D882, D1308, D1448
 - **Superseded by:** —
 
 Each Windows function that the target program imports from a DLL that

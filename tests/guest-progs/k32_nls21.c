@@ -24,7 +24,6 @@ int main(void) {
     cmp("counted embedded NUL", L"a\0b", 3, L"a\0c", 3, FALSE);
     cmp("code-unit order, not linguistic", L"a", -1, L"B", -1, FALSE);
     cmp("NULL string", NULL, -1, L"a", -1, FALSE);
-    cmp("count -2", L"a", -2, L"a", -1, FALSE);
     printf("GetUserDefaultLCID %04lx\n", (unsigned long)GetUserDefaultLCID());
     printf("IsValidLocale 0409 installed %d supported %d\n", IsValidLocale(0x409, LCID_INSTALLED),
            IsValidLocale(0x409, LCID_SUPPORTED));

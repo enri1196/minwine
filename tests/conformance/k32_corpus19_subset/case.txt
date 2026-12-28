@@ -1,5 +1,5 @@
-# D178: LCMapString's retained-subset choices, not Windows equivalence
-# evidence (tests/guest-progs/k32_corpus19_subset.c).
+# D178: LCMapString's retained subset; its answers are Windows' (run B34, D1448),
+# the refusals are ours (tests/guest-progs/k32_corpus19_subset.c).
 exe = k32_corpus19_subset.exe
 since = M8
 oracle = no

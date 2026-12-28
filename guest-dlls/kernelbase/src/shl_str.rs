@@ -8,7 +8,6 @@
 
 use guest_common::ptr::{self, GuestPtr};
 use guest_common::{exports, exports_aw};
-use nt_types::narrow;
 use shell::strs;
 use shell::text::Text;
 
@@ -19,8 +18,6 @@ const FALSE: u32 = 0;
 const NORM_IGNORECASE: u32 = 1;
 const SORT_DIGITSASNUMBERS: u32 = 8;
 const LOCALE_USE_CP_ACP: u32 = 0x4000_0000;
-const CT_CTYPE1: u32 = 1;
-const C1_SPACE: u16 = 8;
 
 pub(crate) fn g(p: u64, wide: bool) -> G {
     G { p, wide }
@@ -106,9 +103,9 @@ fn compare(a: u64, b: u64, n: Option<i32>, flags: u32, wide: bool) -> i32 {
     let len = |s: u64| n.map_or(-1, |n| strs::bounded(&g(s, wide), n.max(0) as usize) as i32);
     let lcid = nls::GetThreadLocale();
     let r = if wide {
-        nls::CompareStringW(lcid, flags, narrow(a), len(a), narrow(b), len(b))
+        nls::CompareStringW(lcid, flags, GuestPtr::new(a), len(a), GuestPtr::new(b), len(b))
     } else {
-        nls::CompareStringA(lcid, flags | LOCALE_USE_CP_ACP, narrow(a), len(a), narrow(b), len(b))
+        nls::CompareStringA(lcid, flags | LOCALE_USE_CP_ACP, GuestPtr::new(a), len(a), GuestPtr::new(b), len(b))
     };
     // CSTR_LESS_THAN is 1, CSTR_EQUAL 2; 0, a failure, has no answer here and
     // counts as different.
@@ -130,10 +127,7 @@ fn number(t: u64, hex: bool, wide: bool) -> Option<i64> {
 /// Whether `c` is white space: `GetStringType`'s `C1_SPACE` (Learn names no
 /// table: inferred).
 fn is_space(c: u16) -> u32 {
-    let mut kind = 0u16;
-    let mut c = c;
-    nls::GetStringTypeW(CT_CTYPE1, narrow(ptr::addr_of(&mut c)), 1, narrow(ptr::addr_of(&mut kind)));
-    u32::from(kind & C1_SPACE != 0)
+    u32::from(nls::is_space(c))
 }
 
 exports_aw! {

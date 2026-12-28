@@ -42,6 +42,7 @@ use nt_types::console::{
 use nt_types::{NtStatus, RawCall, Sysno};
 
 use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, TRUE, bool_of, err, fail};
+use crate::codepage::{self, CodePage};
 use crate::imports::{self, HeapBlock};
 use nt_types::{Ptr, SPtr};
 
@@ -215,23 +216,16 @@ fn title_a(which: u32, buf: u64, n: u32) -> u32 {
         write_u8(buf, 0);
         return 0;
     }
-    let cp = GetConsoleCP();
-    let need = crate::string::WideCharToMultiByte(cp, 0, nt_types::narrow(units.addr()), len as i32, 0, 0, 0, 0);
+    let cp = CodePage(GetConsoleCP());
+    let null = GuestPtr::null();
+    let from = GuestPtr::new(units.addr());
+    let need = codepage::WideCharToMultiByte(cp, 0, from, len as i32, null, 0, null, GuestPtr::null());
     if need <= 0 || need as u32 + 1 > n {
         write_u8(buf, 0);
         base::set_error(err::SUCCESS);
         return 0;
     }
-    crate::string::WideCharToMultiByte(
-        cp,
-        0,
-        nt_types::narrow(units.addr()),
-        len as i32,
-        nt_types::narrow(buf),
-        need,
-        0,
-        0,
-    );
+    codepage::WideCharToMultiByte(cp, 0, from, len as i32, GuestPtr::new(buf), need, null, GuestPtr::null());
     GuestPtr::<u8>::new(buf).add(need as usize).write(0);
     need as u32
 }
@@ -292,12 +286,13 @@ pub extern "system" fn SetConsoleTitleA(t: Ptr) -> u32 {
         Ok(cp) => cp,
         Err(_) => return FALSE,
     };
-    let units = crate::string::MultiByteToWideChar(cp, 0, nt_types::narrow(t), n as i32, 0, 0);
+    let cp = CodePage(cp);
+    let units = codepage::MultiByteToWideChar(cp, 0, GuestPtr::new(t), n as i32, GuestPtr::null(), 0);
     if units <= 0 {
         return FALSE;
     }
     let Some(w) = HeapBlock::new(2 * units as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    crate::string::MultiByteToWideChar(cp, 0, nt_types::narrow(t), n as i32, nt_types::narrow(w.addr()), units);
+    codepage::MultiByteToWideChar(cp, 0, GuestPtr::new(t), n as i32, GuestPtr::new(w.addr()), units);
     bool_of(call(0, op::SET_TITLE, w.addr(), 2 * (units as usize).min(MAX_TITLE), 0, 0, 0))
 }
 

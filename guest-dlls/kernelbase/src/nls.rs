@@ -1,1151 +1,578 @@
-//! Retained NLS/classification subset, with explicit unsupported inputs (D177).
-use crate::base::{FALSE, TRUE, err, fail};
-use crate::imports::HeapBlock;
-use crate::nls_user::{self, Text, User};
+//! Texts and locales (NLS). minwine has two locales, English (United States) and the
+//! invariant one (D107), so the functions take the names and numbers that mean one of
+//! them; what Windows answers for each is in `docs/m11-evidence/typed/B34` and `B35`.
+//!
+//! One function serves the A and the W form of an export, and those that name the locale
+//! by its number or by its name: [`Form`] and [`Locale`]. The program's texts are read
+//! once, before anything is opened, and an answer is made as a whole before any of it is
+//! written.
+
+mod calendar;
+mod compare;
+mod format;
+mod geo;
+mod info;
+mod map;
+mod scripts;
+mod user;
+
+use core::ops::Deref;
+
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr};
-use nt_types::abi::{CurrencyFmtW, NumberFmtW, SystemTime};
-use nt_types::{Ptr, SPtr};
+use nt_types::abi::Teb;
 
-#[unsafe(no_mangle)]
-pub extern "system" fn IsDBCSLeadByteEx(cp: u32, byte: u8) -> u32 {
-    match crt::classification::dbcs_lead_byte(cp, byte) {
-        Some(lead) => u32::from(lead),
-        None => fail(err::INVALID_PARAMETER),
-    }
-}
+pub(crate) use compare::{CompareStringA, CompareStringW, Compared, compare};
+pub use map::NormForm;
+pub(crate) use map::is_space;
 
-/// `BOOL IsDBCSLeadByte(BYTE TestChar)` (D738): `IsDBCSLeadByteEx` for
-/// `CP_ACP` (Learn: "the system default Windows ANSI code page"). The ANSI
-/// pages minwine has are single-byte (or UTF-8), so it is FALSE for every
-/// byte, with the last error unchanged.
-#[unsafe(no_mangle)]
-pub extern "system" fn IsDBCSLeadByte(byte: u8) -> u32 {
-    IsDBCSLeadByteEx(0, byte)
-}
+use crate::ansi::Page;
+use crate::answer::*;
+use crate::nt::Param;
+use crate::ptr::{self, FnPtr, GuestPtr, GuestSlice, Pod};
+use crate::text::{Bytes, Char, Units, copy_in, put, with_room};
 
-#[unsafe(no_mangle)]
-pub extern "system" fn GetStringTypeW(kind: u32, src: Ptr, count: i32, out: Ptr) -> u32 {
-    let src = nt_types::wide(src);
-    let out = nt_types::wide(out);
-    if src == 0 || out == 0 || src == out {
-        return fail(err::INVALID_PARAMETER);
-    }
-    match kind {
-        1 => {}
-        2 | 4 if count != 0 => {
-            let n = if count < 0 { ptr::wcslen(src) + 1 } else { count as usize };
-            for i in 0..n {
-                let unit = GuestPtr::<u16>::new(src).add(i).read();
-                let mask =
-                    if kind == 2 { crt::classification::ctype2(unit) } else { crt::classification::ctype3(unit) };
-                GuestPtr::<u16>::new(out).add(i).write(mask);
-            }
-            return TRUE;
-        }
-        // Preserve the pre-D206 zero-count error for these kinds.
-        2 | 4 => return fail(err::CALL_NOT_IMPLEMENTED),
-        _ => return fail(err::INVALID_FLAGS),
-    }
-    if count == 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    let n = if count < 0 { ptr::wcslen(src) + 1 } else { count as usize };
-    // Validate the declared table coverage before mutating the output.
-    for i in 0..n {
-        if crt::classification::ctype1(GuestPtr::<u16>::new(src).add(i).read()).is_none() {
-            return fail(err::CALL_NOT_IMPLEMENTED);
-        }
-    }
-    for i in 0..n {
-        let mask = crt::classification::ctype1(GuestPtr::<u16>::new(src).add(i).read()).unwrap_or(0);
-        GuestPtr::<u16>::new(out).add(i).write(mask);
-    }
-    TRUE
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn EnumSystemLocalesW(callback: Ptr, flags: u32) -> u32 {
-    let callback = nt_types::wide(callback);
-    if callback == 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    if flags & !7 != 0 || flags & 3 == 3 {
-        return fail(err::INVALID_FLAGS);
-    }
-    // ALTERNATE_SORTS alone requests only alternate sorts; none retained.
-    if flags != 4 {
-        let mut lcid = [48u16, 48, 48, 48, 48, 52, 48, 57, 0];
-        ptr::call1(callback, lcid.as_mut_ptr() as u64);
-    }
-    TRUE
-}
-
-// ------------------------------------------------------------ D178: case mapping
-
-/// The locales D107 retains, as LCIDs: neutral, user and system default,
-/// English (United States) and the invariant locale.
-fn known_lcid(lcid: u32) -> bool {
-    matches!(lcid, 0 | 0x400 | 0x800 | 0x409 | 0x7f)
-}
-
-/// The same locales by name: NULL (user default), "" (invariant), "en-US"
-/// and `LOCALE_NAME_SYSTEM_DEFAULT`.
-fn known_name(name: u64) -> bool {
-    if name == 0 {
-        return true;
-    }
-    let n = ptr::wcslen(name);
-    let eq = |s: &str| {
-        n == s.len() && s.bytes().enumerate().all(|(i, b)| GuestPtr::<u16>::new(name).add(i).read() == u16::from(b))
-    };
-    n == 0 || eq("en-US") || eq("!x-sys-default-locale")
-}
-
-const LCMAP_LOWERCASE: u32 = 0x100;
-const LCMAP_UPPERCASE: u32 = 0x200;
-const LCMAP_LINGUISTIC_CASING: u32 = 0x0100_0000;
-/// Every flag `LCMapStringEx` documents (mapping, sort key and NORM_*).
-const LCMAP_KNOWN: u32 = 0x0100_0000
-    | 0x0000_0100
-    | 0x0000_0200
-    | 0x0000_0300
-    | 0x0000_0400
-    | 0x0000_0800
-    | 0x0004_0000
-    | 0x0010_0000
-    | 0x0020_0000
-    | 0x0040_0000
-    | 0x0080_0000
-    | 0x0200_0000
-    | 0x0400_0000
-    | 0x2000_0000
-    | 0x0000_0001
-    | 0x0000_0002
-    | 0x0000_0004
-    | 0x0000_0008
-    | 0x0000_0010
-    | 0x0000_0020
-    | 0x0001_0000
-    | 0x0002_0000
-    | 0x0000_1000
-    | 0x0800_0000;
-
-/// The retained mapping: `LCMAP_LOWERCASE` or `LCMAP_UPPERCASE`, optionally
-/// with `LCMAP_LINGUISTIC_CASING`, over the declared table's simple case
-/// mappings (D177, D178). Other documented flags fail with
-/// `ERROR_CALL_NOT_IMPLEMENTED`; unknown or conflicting ones with
 /// `ERROR_INVALID_FLAGS`.
-fn map_string(flags: u32, src: u64, count: i32, dst: u64, cap: i32) -> i32 {
-    let case = flags & (LCMAP_LOWERCASE | LCMAP_UPPERCASE);
-    if flags & !LCMAP_KNOWN != 0 || case == 0 && flags & !LCMAP_LINGUISTIC_CASING == 0 {
-        fail(err::INVALID_FLAGS);
-        return 0;
-    }
-    // LCMAP_TITLECASE is both bits; sort keys, widths, kana, Chinese and
-    // the NORM_* flags are documented but not retained.
-    if case == LCMAP_LOWERCASE | LCMAP_UPPERCASE || flags & !(case | LCMAP_LINGUISTIC_CASING) != 0 {
-        fail(err::CALL_NOT_IMPLEMENTED);
-        return 0;
-    }
-    if src == 0 || count == 0 || cap < 0 || (cap > 0 && dst == 0) {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    }
-    let n = if count < 0 { ptr::wcslen(src) + 1 } else { count as usize };
-    let upper = flags & LCMAP_UPPERCASE != 0;
-    for i in 0..n {
-        if crt::classification::map_case(GuestPtr::<u16>::new(src).add(i).read(), upper).is_none() {
-            fail(err::CALL_NOT_IMPLEMENTED);
-            return 0;
+pub(crate) const INVALID_FLAGS: Win32 = Win32(1004);
+/// `ERROR_NO_UNICODE_TRANSLATION`.
+pub(crate) const NO_UNICODE_TRANSLATION: Win32 = Win32(1113);
+/// `ERROR_CANNOT_COPY`: what Windows' `GetUserDefaultLocaleName` answers for a buffer too
+/// small (native run 48553838401, D784), not Learn's `ERROR_INSUFFICIENT_BUFFER`.
+const CANNOT_COPY: Win32 = Win32(266);
+
+/// `LOCALE_NOUSEROVERRIDE`, `LOCALE_USE_CP_ACP`: they combine with the flags of the most
+/// functions, and with an `LCTYPE` and a `CALTYPE`.
+pub(crate) const NO_USER_OVERRIDE: u32 = 0x8000_0000;
+pub(crate) const USE_CP_ACP: u32 = 0x4000_0000;
+/// `LOCALE_ALLOW_NEUTRAL_NAMES`.
+const ALLOW_NEUTRAL_NAMES: u32 = 0x0800_0000;
+
+// ------------------------------------------------------------ locales
+
+/// An `LCID`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct Lcid(pub u32);
+
+impl Lcid {
+    pub const EN_US: Lcid = Lcid(0x409);
+    pub const INVARIANT: Lcid = Lcid(0x7F);
+
+    /// The locale it means: the defaults and "English" are English (United States).
+    pub(crate) fn locale(self) -> R<Locale> {
+        match self.0 {
+            // LOCALE_NEUTRAL, _USER_DEFAULT, _SYSTEM_DEFAULT, _CUSTOM_DEFAULT; English.
+            0 | 0x400 | 0x800 | 0xC00 | 0x9 | 0x409 => Ok(Locale::EnUs),
+            0x7F => Ok(Locale::Invariant),
+            _ => Err(Win32::INVALID_PARAMETER),
         }
     }
-    if cap == 0 {
-        return n as i32;
-    }
-    if (cap as usize) < n {
-        fail(err::INSUFFICIENT_BUFFER);
-        return 0;
-    }
-    for i in 0..n {
-        let u = GuestPtr::<u16>::new(src).add(i).read();
-        GuestPtr::<u16>::new(dst).add(i).write(crt::classification::map_case(u, upper).unwrap_or(u));
-    }
-    n as i32
-}
 
-/// `int LCMapStringW(LCID Locale, DWORD dwMapFlags, LPCWSTR lpSrcStr, int
-/// cchSrc, LPWSTR lpDestStr, int cchDest)`: case mapping only (D178).
-#[unsafe(no_mangle)]
-pub extern "system" fn LCMapStringW(lcid: u32, flags: u32, src: Ptr, count: i32, dst: Ptr, cap: i32) -> i32 {
-    let src = nt_types::wide(src);
-    let dst = nt_types::wide(dst);
-    if !known_lcid(lcid) {
-        fail(err::INVALID_PARAMETER);
-        return 0;
+    /// The language, its country left out (`PRIMARYLANGID`).
+    pub(crate) fn language(self) -> u32 {
+        self.0 & 0x3FF
     }
-    map_string(flags, src, count, dst, cap)
-}
 
-/// `int LCMapStringEx(LPCWSTR lpLocaleName, DWORD dwMapFlags, LPCWSTR
-/// lpSrcStr, int cchSrc, LPWSTR lpDestStr, int cchDest, LPNLSVERSIONINFO
-/// lpVersionInformation, LPVOID lpReserved, LPARAM sortHandle)`
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub extern "system" fn LCMapStringEx(
-    name: Ptr,
-    flags: u32,
-    src: Ptr,
-    count: i32,
-    dst: Ptr,
-    cap: i32,
-    version: Ptr,
-    reserved: Ptr,
-    handle: SPtr,
-) -> i32 {
-    let name = nt_types::wide(name);
-    let src = nt_types::wide(src);
-    let dst = nt_types::wide(dst);
-    let version = nt_types::wide(version);
-    let reserved = nt_types::wide(reserved);
-    let handle = nt_types::wide_s(handle);
-    if !known_name(name) || version != 0 || reserved != 0 || handle != 0 {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    }
-    map_string(flags, src, count, dst, cap)
-}
-
-// ------------------------------------------------------------ D182: corpus-required NLS
-
-const CSTR_LESS_THAN: i32 = 1;
-const CSTR_EQUAL: i32 = 2;
-const CSTR_GREATER_THAN: i32 = 3;
-
-/// `int CompareStringOrdinal(LPCWCH s1, int n1, LPCWCH s2, int n2, BOOL ignore_case)`:
-/// code-unit order; a negative count stops at the terminator (as the
-/// oracle; Learn names -1). With `ignore_case`
-/// both sides are upper-cased first with D178's table; a unit outside it
-/// fails with `ERROR_CALL_NOT_IMPLEMENTED` (the table is a subset).
-#[unsafe(no_mangle)]
-pub extern "system" fn CompareStringOrdinal(s1: Ptr, n1: i32, s2: Ptr, n2: i32, ignore_case: u32) -> i32 {
-    let s1 = nt_types::wide(s1);
-    let s2 = nt_types::wide(s2);
-    if s1 == 0 || s2 == 0 {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    }
-    let len = |s: u64, n: i32| if n < 0 { ptr::wcslen(s) } else { n as usize };
-    let (l1, l2) = (len(s1, n1), len(s2, n2));
-    let unit = |s: u64, i: usize| -> Option<u16> {
-        let u = GuestPtr::<u16>::new(s).add(i).read();
-        if ignore_case != 0 { crt::classification::map_case(u, true) } else { Some(u) }
-    };
-    for i in 0..l1.min(l2) {
-        let (Some(a), Some(b)) = (unit(s1, i), unit(s2, i)) else {
-            fail(err::CALL_NOT_IMPLEMENTED);
-            return 0;
-        };
-        if a != b {
-            return if a < b { CSTR_LESS_THAN } else { CSTR_GREATER_THAN };
+    /// Whether it can be a locale, for what is the same in all of them. Run B35 has the
+    /// numbers that Windows takes; here every country of a language it knows is one.
+    pub(crate) fn plausible(self) -> bool {
+        match self.language() {
+            0 => matches!(self.0, 0 | 0x400 | 0x800 | 0xC00 | 0x1000),
+            0x7F => self == Lcid::INVARIANT,
+            0x01..=0x7A | 0x7C | 0x7E..=0x88 | 0x8C | 0x91 | 0x92 => self.0 >> 20 == 0,
+            _ => false,
         }
     }
-    match l1.cmp(&l2) {
-        core::cmp::Ordering::Less => CSTR_LESS_THAN,
-        core::cmp::Ordering::Equal => CSTR_EQUAL,
-        core::cmp::Ordering::Greater => CSTR_GREATER_THAN,
+}
+
+/// The locales minwine has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Locale {
+    EnUs,
+    Invariant,
+}
+
+impl Locale {
+    /// The one that `at` names: NULL is the user's.
+    pub(crate) fn named(at: GuestPtr<u16>) -> R<Locale> {
+        if at.is_null() { Ok(Locale::EnUs) } else { Name::read(at).ok_or(Win32::INVALID_PARAMETER)?.locale() }
+    }
+
+    fn lcid(self) -> Lcid {
+        match self {
+            Locale::EnUs => Lcid::EN_US,
+            Locale::Invariant => Lcid::INVARIANT,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Locale::EnUs => "en-US",
+            Locale::Invariant => "",
+        }
     }
 }
 
-/// `LCID GetUserDefaultLCID(void)`: D107/D177's only locale, English
-/// (United States).
-#[unsafe(no_mangle)]
-pub extern "system" fn GetUserDefaultLCID() -> u32 {
-    0x409
+/// `LOCALE_NAME_MAX_LENGTH`, the NUL included.
+const NAME_MAX: usize = 85;
+
+/// A name that the program gave, read once.
+pub(crate) struct Name(Short<NAME_MAX>);
+
+impl Name {
+    /// The one at `at`, which is not NULL; `None` if it is longer than names can be.
+    pub(crate) fn read(at: GuestPtr<u16>) -> Option<Name> {
+        Short::read(at).map(Name)
+    }
+
+    /// Whether it is `name`, in ASCII whatever case.
+    pub(crate) fn is(&self, name: &str) -> bool {
+        let lower = |u: u16| u8::try_from(u).map_or(u, |b| u16::from(b.to_ascii_lowercase()));
+        self.0.iter().map(|&u| lower(u)).eq(name.bytes().map(|b| u16::from(b.to_ascii_lowercase())))
+    }
+
+    /// The neutral "en".
+    fn is_neutral(&self) -> bool {
+        self.is("en")
+    }
+
+    fn locale(&self) -> R<Locale> {
+        // LOCALE_NAME_SYSTEM_DEFAULT; "en" and "en_US" as run 48995863837 has them.
+        if ["en-US", "en", "en_US", "!x-sys-default-locale"].iter().any(|n| self.is(n)) {
+            Ok(Locale::EnUs)
+        } else if self.0.is_empty() {
+            Ok(Locale::Invariant)
+        } else {
+            Err(Win32::INVALID_PARAMETER)
+        }
+    }
+
+    /// The words between '-' and '_'.
+    fn words(&self) -> impl Iterator<Item = &[u16]> {
+        self.0.split(|&u| u == u16::from(b'-') || u == u16::from(b'_'))
+    }
+
+    /// Whether Windows takes it for a locale's name, known or not (run B35): words of
+    /// letters and digits, the first no longer than a language's (that three is the most
+    /// is inferred; eight are too many).
+    fn well_formed(&self) -> bool {
+        let word =
+            |w: &[u16]| !w.is_empty() && w.iter().all(|&u| u8::try_from(u).is_ok_and(|b| b.is_ascii_alphanumeric()));
+        self.0.is_empty()
+            || self.0.len() > 1 && self.words().all(word) && self.words().next().is_some_and(|w| w.len() <= 3)
+    }
+
+    /// As [`Lcid::plausible`].
+    pub(crate) fn plausible(&self) -> bool {
+        self.well_formed() || self.locale().is_ok()
+    }
+
+    /// Whether the language is one of `languages`.
+    pub(crate) fn speaks(&self, languages: &[&str]) -> bool {
+        self.words().next().is_some_and(|w| languages.iter().any(|l| l.encode_utf16().eq(w.iter().map(|u| u | 0x20))))
+    }
 }
 
-/// `LANGID GetUserDefaultLangID()`: the user locale's language.
+/// At most `MAX` units of a text, on the stack.
+#[derive(Clone, Copy)]
+pub(crate) struct Short<const MAX: usize> {
+    units: [u16; MAX],
+    len: usize,
+}
+
+impl<const MAX: usize> Short<MAX> {
+    pub(crate) const EMPTY: Self = Short { units: [0; MAX], len: 0 };
+
+    /// The program's text at `at`, which is not NULL; `None` if it and its NUL are more
+    /// than `MAX`.
+    pub(crate) fn read(at: GuestPtr<u16>) -> Option<Self> {
+        let mut text = Self::EMPTY;
+        loop {
+            match at.add(text.len).read() {
+                0 => return Some(text),
+                _ if text.len + 1 >= MAX => return None,
+                unit => text.push(unit),
+            }
+        }
+    }
+
+    /// The first `MAX` of `units`.
+    pub(crate) fn of(units: impl IntoIterator<Item = u16>) -> Self {
+        let mut text = Self::EMPTY;
+        units.into_iter().take(MAX).for_each(|u| text.push(u));
+        text
+    }
+
+    /// What `fill` puts there and says the length of.
+    pub(crate) fn filled(fill: impl FnOnce(&mut [u16; MAX]) -> Option<usize>) -> Option<Self> {
+        let mut text = Self::EMPTY;
+        text.len = fill(&mut text.units)?.min(MAX);
+        Some(text)
+    }
+
+    /// Add `unit`, if there is room.
+    pub(crate) fn push(&mut self, unit: u16) {
+        if let Some(to) = self.units.get_mut(self.len) {
+            *to = unit;
+            self.len += 1;
+        }
+    }
+}
+
+impl<const MAX: usize> Deref for Short<MAX> {
+    type Target = [u16];
+
+    fn deref(&self) -> &[u16] {
+        &self.units[..self.len]
+    }
+}
+
+/// A picture as `crt::nls` reads it: 0 behind its end.
+pub(crate) fn ended(units: &[u16]) -> impl Fn(usize) -> u16 {
+    move |i| units.get(i).copied().unwrap_or(0)
+}
+
+// ------------------------------------------------------------ the two forms
+
+/// The program's room for `count` characters at `to`. None asks for the size.
+pub(crate) fn room<T: Pod>(to: GuestPtr<T>, count: i32) -> R<GuestSlice<T>> {
+    let n = usize::try_from(count).map_err(|_| Win32::INVALID_PARAMETER)?;
+    if n > 0 {
+        given(to)?;
+    }
+    Ok(GuestSlice::new(to, n))
+}
+
+/// `count` characters at `from`; for a negative count those up to the NUL.
+pub(crate) fn upto<T: Char>(from: GuestPtr<T>, count: i32) -> GuestSlice<T> {
+    GuestSlice::new(from, usize::try_from(count).unwrap_or_else(|_| T::length(from)))
+}
+
+/// The same with the NUL.
+pub(crate) fn upto_nul<T: Char>(from: GuestPtr<T>, count: i32) -> GuestSlice<T> {
+    GuestSlice::new(from, usize::try_from(count).unwrap_or_else(|_| T::length(from) + 1))
+}
+
+/// A form of an export: its texts are in the page that the function's flags mean, or
+/// UTF-16.
+pub(crate) trait Form: Char {
+    /// The page of the texts under `flags`: the locale's, 1252, or the process's with
+    /// `LOCALE_USE_CP_ACP`. Nothing to the W form.
+    fn page(flags: u32) -> Page {
+        if flags & USE_CP_ACP != 0 { Page::process() } else { Page::Latin1 }
+    }
+
+    /// The program's text `from` as UTF-16, with room for a NUL.
+    fn taken(from: GuestSlice<Self>, page: Page) -> R<Units>;
+
+    /// `text` to `room`, its NUL being part of it: how many characters it has. If they do
+    /// not fit, it is an error; the A form writes as many as do, the W form none (run
+    /// B34). No room asks how many.
+    fn answer(text: Units, page: Page, room: GuestSlice<Self>) -> R<i32>;
+}
+
+impl Form for u8 {
+    fn taken(from: GuestSlice<u8>, page: Page) -> R<Units> {
+        let bytes = copy_in(from, 0)?;
+        // No character has more units than bytes, and an invalid one is one unit.
+        let mut units = with_room(bytes.len() + 1)?;
+        page.widen(&bytes, |u| units.push(u));
+        Ok(units)
+    }
+
+    fn answer(text: Units, page: Page, room: GuestSlice<u8>) -> R<i32> {
+        let n = page.count(&text);
+        if room.is_empty() {
+            return size(n);
+        }
+        let start = page.start_of(&text, room.len());
+        let mut bytes: Bytes = with_room(page.count(start))?;
+        page.encode(start.iter().copied(), |b| bytes.push(b));
+        drop(text);
+        ptr::keeping(bytes, |bytes| put(room.ptr(), bytes));
+        if n > room.len() { Err(Win32::INSUFFICIENT_BUFFER) } else { size(n) }
+    }
+}
+
+impl Form for u16 {
+    fn taken(from: GuestSlice<u16>, _: Page) -> R<Units> {
+        copy_in(from, 1)
+    }
+
+    fn answer(text: Units, _: Page, room: GuestSlice<u16>) -> R<i32> {
+        let n = size(text.len())?;
+        if room.is_empty() {
+            return Ok(n);
+        }
+        if text.len() > room.len() {
+            return Err(Win32::INSUFFICIENT_BUFFER);
+        }
+        ptr::keeping(text, |text| put(room.ptr(), text));
+        Ok(n)
+    }
+}
+
+/// The start of `text` that fits in `room`, as the few W forms do that write it.
+pub(crate) fn answer_start(text: Units, room: GuestSlice<u16>) -> R<i32> {
+    if room.is_empty() || text.len() <= room.len() {
+        return u16::answer(text, Page::Latin1, room);
+    }
+    ptr::keeping(text, |text| put(room.ptr(), &text[..room.len()]));
+    Err(Win32::INSUFFICIENT_BUFFER)
+}
+
+/// A length as the functions answer it.
+pub(crate) fn size(n: usize) -> R<i32> {
+    i32::try_from(n).map_err(|_| Win32::NOT_ENOUGH_MEMORY)
+}
+
+/// The units that `emit` gives, which are the same each time, and `more` behind them.
+pub(crate) fn composed(more: &[u16], emit: impl Fn(&mut dyn FnMut(u16))) -> R<Units> {
+    let mut n = 0;
+    emit(&mut |_| n += 1);
+    let mut units = with_room(n + more.len())?;
+    emit(&mut |u| units.push(u));
+    units.extend_from_slice(more);
+    Ok(units)
+}
+
+/// `units` and a NUL.
+pub(crate) fn with_nul(units: &[u16]) -> R<Units> {
+    composed(&[0], |put| units.iter().for_each(|&u| put(u)))
+}
+
+// ------------------------------------------------------------ which locale
+
+/// `LCID GetUserDefaultLCID(void)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetUserDefaultLCID() -> Lcid {
+    Lcid::EN_US
+}
+
+/// `LCID GetSystemDefaultLCID(void)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetSystemDefaultLCID() -> Lcid {
+    Lcid::EN_US
+}
+
+/// `LANGID GetUserDefaultLangID(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetUserDefaultLangID() -> u16 {
-    GetUserDefaultLCID() as u16
+    Lcid::EN_US.0 as u16
 }
 
-/// `LANGID GetSystemDefaultLangID()`: the system locale's language, the
-/// same.
+/// `LANGID GetSystemDefaultLangID(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSystemDefaultLangID() -> u16 {
-    GetUserDefaultLCID() as u16
+    Lcid::EN_US.0 as u16
 }
 
-/// `BOOL IsValidLocale(LCID locale, DWORD flags)`: `LCID_INSTALLED` (1) or
-/// `LCID_SUPPORTED` (2); only English (United States) is installed and
-/// supported here. Other flags fail with `ERROR_INVALID_FLAGS`
-/// (unverified choice).
+/// `LCID ConvertDefaultLocale(LCID Locale)`: the default locales become the
+/// user's, and a neutral language its default locale. Any other value comes
+/// back as it is (Learn), `LOCALE_INVARIANT` and `LOCALE_CUSTOM_UI_DEFAULT`
+/// too. A native run shows the languages 0x4, 0x9, 0x10, 0x14, 0x1A and
+/// 0x7C04 (D1159); the others are inferred, and only those minwine knows
+/// change.
 #[unsafe(no_mangle)]
-pub extern "system" fn IsValidLocale(lcid: u32, flags: u32) -> u32 {
-    if !matches!(flags, 1 | 2) {
-        return fail(err::INVALID_FLAGS);
-    }
-    if lcid == 0x409 { TRUE } else { FALSE }
+pub extern "system" fn ConvertDefaultLocale(lcid: Lcid) -> Lcid {
+    // LOCALE_NEUTRAL, LOCALE_USER_DEFAULT, LOCALE_SYSTEM_DEFAULT,
+    // LOCALE_CUSTOM_DEFAULT and _UNSPECIFIED; Chinese, simplified and
+    // traditional, and Spanish; Norwegian, which `uilang` lacks. Then those
+    // whose first country is not the default (D1262): Irish, Central Atlas
+    // Tamazight, Nynorsk and Serbian in Latin letters.
+    Lcid(match lcid.0 {
+        0 | 0x400 | 0x800 | 0xC00 | 0x1000 => return Lcid::EN_US,
+        0x4 => 0x804,
+        0x7C04 => 0xC04,
+        0xA => 0xC0A,
+        0x14 => 0x414,
+        0x3C => 0x83C,
+        0x5F => 0x85F,
+        0x7814 => 0x814,
+        0x7C1A => 0x241A,
+        language @ 1..=0x3FF if rtl::uilang::by_id(language as u16).is_some() => language | 0x400,
+        other => other,
+    })
+}
+
+/// `BOOL IsValidLocale(LCID Locale, DWORD dwFlags)`: the two locales that are here, not a
+/// default or a neutral one. Flags are none, `LCID_INSTALLED` or `LCID_SUPPORTED`; any
+/// other is FALSE too, and no answer sets the last error (run B34).
+#[unsafe(no_mangle)]
+pub extern "system" fn IsValidLocale(lcid: Lcid, flags: u32) -> u32 {
+    u32::from(flags <= 2 && matches!(lcid, Lcid::EN_US | Lcid::INVARIANT))
 }
 
 /// `LCID GetThreadLocale(void)` (D862): the TEB's `CurrentLocale`, which
 /// the host sets to the user's default LCID for each new thread
 /// (`Teb::DEFAULT_LOCALE`; focus probe run r3 `thread-locale 0x409`).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThreadLocale() -> u32 {
-    use nt_types::abi::Teb;
-    field!(ptr::this_teb(), Teb.current_locale).read()
+pub extern "system" fn GetThreadLocale() -> Lcid {
+    Lcid(field!(ptr::this_teb(), Teb.current_locale).read())
 }
 
-/// `BOOL SetThreadLocale(LCID Locale)` (D862): `LOCALE_USER_DEFAULT` and
-/// `LOCALE_SYSTEM_DEFAULT` are stored as the LCID they stand for (inferred),
-/// English (United States) and `LOCALE_INVARIANT` (Learn lists it) as
-/// given. Any other locale is FALSE with `ERROR_INVALID_PARAMETER` (the
-/// code inferred): minwine has no other locale (D107), where Windows takes
-/// any installed one.
+/// `BOOL SetThreadLocale(LCID Locale)` (D862): a default is stored as the locale it stands
+/// for, "English" and the two locales as they are (run B34). Any other is
+/// `ERROR_INVALID_PARAMETER`: minwine has none (D107), Windows takes all it knows.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadLocale(lcid: u32) -> u32 {
-    use nt_types::abi::Teb;
-    let stored = match lcid {
-        0x400 | 0x800 | 0x409 => GetUserDefaultLCID(),
-        LOCALE_INVARIANT => LOCALE_INVARIANT,
-        _ => return fail(err::INVALID_PARAMETER),
+pub extern "system" fn SetThreadLocale(lcid: Lcid) -> u32 {
+    let stored = match lcid.0 {
+        0 | 0x400 | 0x800 | 0xC00 | 0x1000 => Ok(Lcid::EN_US),
+        _ => lcid.locale().map(|_| lcid),
     };
-    field!(ptr::this_teb(), Teb.current_locale).write(stored);
-    TRUE
+    boolean(stored.map(|lcid| field!(ptr::this_teb(), Teb.current_locale).write(lcid.0)))
 }
 
-// ------------------------------------------------------------ D183: locale basics
+// ------------------------------------------------------------ names
 
-use crt::nls::{self, Info};
-
-const LOCALE_NOUSEROVERRIDE: u32 = 0x8000_0000;
-const LOCALE_USE_CP_ACP: u32 = 0x4000_0000;
-const LOCALE_RETURN_NUMBER: u32 = 0x2000_0000;
-const LOCALE_RETURN_GENITIVE_NAMES: u32 = 0x1000_0000;
-const LOCALE_INVARIANT: u32 = 0x7f;
-
-/// How a locale argument resolves (D183): English (United States), the
-/// invariant locale (whose different data is not retained), or neither.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Which {
-    EnUs,
-    Invariant,
-    Other,
-}
-
-pub(crate) fn which_lcid(lcid: u32) -> Which {
-    match lcid {
-        0 | 0x400 | 0x800 | 0x409 => Which::EnUs,
-        LOCALE_INVARIANT => Which::Invariant,
-        _ => Which::Other,
-    }
-}
-
-/// NULL (user default), `LOCALE_NAME_SYSTEM_DEFAULT`, "en-US" (ASCII
-/// case-insensitive) or "" (invariant).
-fn which_name(name: u64) -> Which {
-    if name == 0 {
-        return Which::EnUs;
-    }
-    let n = ptr::wcslen(name);
-    let eq = |s: &str| {
-        n == s.len()
-            && s.bytes().enumerate().all(|(i, b)| {
-                let u = GuestPtr::<u16>::new(name).add(i).read();
-                u < 128 && (u as u8).eq_ignore_ascii_case(&b)
-            })
+/// `int GetUserDefaultLocaleName(LPWSTR lpLocaleName, int cchLocaleName)` (D780): a room
+/// too small gets the start of the name and is `ERROR_CANNOT_COPY` (D784, run B34). No
+/// size can be asked for.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetUserDefaultLocaleName(to: GuestPtr<u16>, count: i32) -> i32 {
+    let answer = || {
+        let n = usize::try_from(count).map_err(|_| Win32::INVALID_PARAMETER)?;
+        name_to(Locale::EnUs.name(), GuestSlice::new(to, n), true).map_err(|_| CANNOT_COPY)
     };
-    if n == 0 {
-        Which::Invariant
-    } else if eq("en-US") || eq("!x-sys-default-locale") {
-        Which::EnUs
-    } else {
-        Which::Other
-    }
+    or(answer(), 0)
 }
 
-/// Whether the wide string `name` is `s`, ASCII case-insensitively.
-fn name_is(name: u64, s: &str) -> bool {
-    ptr::wcslen(name) == s.len()
-        && s.bytes().enumerate().all(|(i, b)| {
-            let u = GuestPtr::<u16>::new(name).add(i).read();
-            u < 128 && (u as u8).eq_ignore_ascii_case(&b)
-        })
-}
-
-/// A locale name of the formatting and comparing Ex functions (D838):
-/// [`which_name`]'s, plus the neutral "en" and "en_US", which run
-/// 48995863837 formats as English (United States). Windows also formats
-/// any other name (a real locale's data, or the invariant-like data of an
-/// unknown one such as "xx-YY"); minwine has no data for those and fails
-/// them with `ERROR_INVALID_PARAMETER` (D107).
-pub(crate) fn which_ex_name(name: u64) -> Which {
-    match which_name(name) {
-        Which::Other if name_is(name, "en") || name_is(name, "en_US") => Which::EnUs,
-        w => w,
-    }
-}
-
-// ------------------------------------------------------------ D780: locale names
-
-/// English (United States)'s name, the only locale's (D107).
-const EN_US: &str = "en-US";
-
-/// `name` and its terminator into `buf` of `cch` units: the units with the
-/// terminator; with `cch` 0 the units needed (`query`); too small is
-/// `small` (`ERROR_INSUFFICIENT_BUFFER` per Learn, or what Windows answers).
-fn put_name(name: &str, buf: u64, cch: i32, query: bool, small: u32) -> i32 {
-    let need = name.len() as i32 + 1;
-    if query && cch == 0 {
-        return need;
-    }
-    if cch < need || buf == 0 {
-        fail(if cch < 0 || buf == 0 { err::INVALID_PARAMETER } else { small });
-        return 0;
-    }
-    let out = GuestPtr::<u16>::new(buf);
-    for (i, b) in name.bytes().enumerate() {
-        out.add(i).write(u16::from(b));
-    }
-    out.add(name.len()).write(0);
-    need
-}
-
-/// `ERROR_CANNOT_COPY`: what Windows' `GetUserDefaultLocaleName` answers
-/// for a buffer too small (native run 48553838401, D784), not Learn's
-/// `ERROR_INSUFFICIENT_BUFFER`.
-const ERROR_CANNOT_COPY: u32 = 266;
-
-/// `int GetUserDefaultLocaleName(LPWSTR lpLocaleName, int cchLocaleName)`
-/// (M10, D780): "en-US", the locale `GetUserDefaultLCID` names; a buffer
-/// too small is `ERROR_CANNOT_COPY` (observed, D784).
+/// `int GetSystemDefaultLocaleName(LPWSTR lpLocaleName, int cchLocaleName)` (D780): in a
+/// room too small nothing is written, and it is `ERROR_INSUFFICIENT_BUFFER` (D786).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetUserDefaultLocaleName(buf: Ptr, cch: i32) -> i32 {
-    let buf = nt_types::wide(buf);
-    put_name(EN_US, buf, cch, false, ERROR_CANNOT_COPY)
-}
-
-/// `int GetSystemDefaultLocaleName(LPWSTR lpLocaleName, int cchLocaleName)`
-/// (D780): "en-US", as the user's; a buffer too small is
-/// `ERROR_INSUFFICIENT_BUFFER`, unlike the user's (native run 48571346960,
-/// D786).
-#[unsafe(no_mangle)]
-pub extern "system" fn GetSystemDefaultLocaleName(buf: Ptr, cch: i32) -> i32 {
-    let buf = nt_types::wide(buf);
-    put_name(EN_US, buf, cch, false, err::INSUFFICIENT_BUFFER)
-}
-
-/// `LCID LocaleNameToLCID(LPCWSTR lpName, DWORD dwFlags)` (D780): NULL,
-/// `LOCALE_NAME_SYSTEM_DEFAULT` and "en-US" are 0x409, "" (invariant) is
-/// `LOCALE_INVARIANT`; any other name is 0 with `ERROR_INVALID_PARAMETER`,
-/// as minwine has no other locale (D107; Windows knows every name it
-/// ships). The flags change nothing (Learn's only one,
-/// `LOCALE_ALLOW_NEUTRAL_NAMES`, matters for neutral names).
-#[unsafe(no_mangle)]
-pub extern "system" fn LocaleNameToLCID(name: Ptr, _flags: u32) -> u32 {
-    let name = nt_types::wide(name);
-    match which_name(name) {
-        Which::EnUs => 0x409,
-        Which::Invariant => LOCALE_INVARIANT,
-        Which::Other => fail(err::INVALID_PARAMETER),
-    }
-}
-
-/// `int LCIDToLocaleName(LCID Locale, LPWSTR lpName, int cchName, DWORD
-/// dwFlags)` (D780): English (United States) and the defaults that are it
-/// are "en-US", `LOCALE_INVARIANT` is ""; `cchName` 0 asks the size
-/// (Learn). Any other LCID is 0 with `ERROR_INVALID_PARAMETER` (D107).
-#[unsafe(no_mangle)]
-pub extern "system" fn LCIDToLocaleName(lcid: u32, buf: Ptr, cch: i32, _flags: u32) -> i32 {
-    let buf = nt_types::wide(buf);
-    match which_lcid(lcid) {
-        Which::EnUs => put_name(EN_US, buf, cch, true, err::INSUFFICIENT_BUFFER),
-        Which::Invariant => put_name("", buf, cch, true, err::INSUFFICIENT_BUFFER),
-        Which::Other => {
-            fail(err::INVALID_PARAMETER);
-            0
-        }
-    }
-}
-
-/// `BOOL IsValidLocaleName(LPCWSTR lpLocaleName)` (D780): TRUE for "en-US"
-/// (and `LOCALE_NAME_SYSTEM_DEFAULT`) and "" (invariant), FALSE for NULL
-/// and any other name (D107; inferred for NULL).
-#[unsafe(no_mangle)]
-pub extern "system" fn IsValidLocaleName(name: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    if name == 0 {
-        return FALSE;
-    }
-    match which_name(name) {
-        Which::EnUs | Which::Invariant => TRUE,
-        Which::Other => FALSE,
-    }
-}
-
-/// The text of an LCTYPE without its flags: the user's, else the locale's.
-/// Of the invariant locale's only what differs from English (United States)
-/// among the formats is kept (`GetLocaleInfo` does not answer for it); the
-/// names of its days and months are English.
-pub(crate) fn locale_text(which: Which, user: &User, lctype: u32, out: &mut Text) -> Option<usize> {
-    if let Some(n) = user.text(lctype, out) {
-        return Some(n);
-    }
-    let text = match (which, lctype) {
-        (Which::Invariant, 0x1f) => nls::INVARIANT_SHORT_DATE,
-        (Which::Invariant, 0x20) => nls::INVARIANT_LONG_DATE,
-        (Which::Invariant, 0x1006) => nls::INVARIANT_YEAR_MONTH,
-        (Which::Invariant, 0x78) => "MMMM dd",
-        _ => match nls::info(lctype) {
-            Info::Value(t, _) => t,
-            _ => return None,
-        },
+pub extern "system" fn GetSystemDefaultLocaleName(to: GuestPtr<u16>, count: i32) -> i32 {
+    let answer = || {
+        let n = usize::try_from(count).map_err(|_| Win32::INVALID_PARAMETER)?;
+        name_to(Locale::EnUs.name(), GuestSlice::new(to, n), false)
     };
-    let mut n = 0;
-    for (to, c) in out.iter_mut().zip(text.encode_utf16()) {
-        *to = c;
-        n += 1;
-    }
-    Some(n)
+    or(answer(), 0)
 }
 
-/// The shared body of `GetLocaleInfo*`: `unit` is 2 for W/Ex, 1 for A.
-fn locale_info(which: Which, lctype: u32, buf: u64, cch: i32, unit: u64) -> i32 {
-    if cch < 0 || (buf == 0 && cch > 0) {
-        fail(err::INVALID_PARAMETER);
-        return 0;
+/// `name` and a NUL to `to`: their number. If they do not fit it is an error, with the
+/// start of the name written if `start`.
+fn name_to(name: &str, to: GuestSlice<u16>, start: bool) -> R<i32> {
+    let mut text = Short::<NAME_MAX>::of(name.encode_utf16());
+    text.push(0);
+    if text.len() <= to.len() {
+        put(to.ptr(), &text);
+        return size(text.len());
     }
-    match which {
-        Which::EnUs => {}
-        Which::Invariant => {
-            fail(err::CALL_NOT_IMPLEMENTED);
-            return 0;
-        }
-        Which::Other => {
-            fail(err::INVALID_PARAMETER);
-            return 0;
-        }
+    if start && !to.is_empty() {
+        put(to.ptr(), &text[..to.len() - 1]);
+        to.set(to.len() - 1, 0);
     }
-    let flags = lctype & 0xf800_0000;
-    let base = lctype & !0xf800_0000;
-    let (text, number) = match nls::info(base) {
-        Info::Value(t, n) => (t, n),
-        Info::Unretained => {
-            fail(err::CALL_NOT_IMPLEMENTED);
-            return 0;
+    Err(Win32::INSUFFICIENT_BUFFER)
+}
+
+/// `LCID LocaleNameToLCID(LPCWSTR lpName, DWORD dwFlags)` (D780): NULL is the user's
+/// locale. "en" is English (United States), or with `LOCALE_ALLOW_NEUTRAL_NAMES` the
+/// neutral 9. Any other name is `ERROR_INVALID_PARAMETER`, as minwine has no other locale
+/// (D107; Windows knows every name it ships), and so is any other flag (run B34).
+#[unsafe(no_mangle)]
+pub extern "system" fn LocaleNameToLCID(name: GuestPtr<u16>, flags: u32) -> Lcid {
+    let find = || {
+        if name.is_null() {
+            return Ok(Lcid::EN_US);
         }
-        Info::Invalid => {
-            fail(err::INVALID_FLAGS);
-            return 0;
+        let name = Name::read(name).ok_or(Win32::INVALID_PARAMETER)?;
+        let lcid = name.locale()?.lcid();
+        match flags {
+            ALLOW_NEUTRAL_NAMES if name.is_neutral() => Ok(Lcid(9)),
+            0 | ALLOW_NEUTRAL_NAMES => Ok(lcid),
+            _ => Err(Win32::INVALID_PARAMETER),
         }
     };
-    let name = matches!(base, 0x2a..=0x4f | 0x100e | 0x100f);
-    if flags & LOCALE_RETURN_GENITIVE_NAMES != 0 && !name {
-        fail(err::INVALID_FLAGS);
-        return 0;
-    }
-    // LOCALE_ALLOW_NEUTRAL_NAMES changes nothing here: one locale. The
-    // locale's own data is ASCII; the user's may not be (D1279).
-    let mut changed = [0; crt::nls_user::MAX];
-    let changed = User::for_item(which, flags, base).text(base, &mut changed).map(|n| &changed[..n]);
-    if flags & LOCALE_RETURN_NUMBER != 0 {
-        let Some(v) = number else {
-            fail(err::INVALID_FLAGS);
-            return 0;
-        };
-        let v = changed.and_then(crt::nls_user::number).unwrap_or(v);
-        // A DWORD: 2 wide characters or 4 bytes (Learn).
-        let need = (4 / unit) as i32;
-        if cch == 0 {
-            return need;
+    or(find(), Lcid(0))
+}
+
+/// `int LCIDToLocaleName(LCID Locale, LPWSTR lpName, int cchName, DWORD dwFlags)` (D780):
+/// the other way. A room too small gets the start of the name (run B34).
+#[unsafe(no_mangle)]
+pub extern "system" fn LCIDToLocaleName(lcid: Lcid, to: GuestPtr<u16>, count: i32, flags: u32) -> i32 {
+    let answer = || {
+        let room = room(to, count)?;
+        if flags & !ALLOW_NEUTRAL_NAMES != 0 {
+            return Err(Win32::INVALID_PARAMETER);
         }
-        if cch < need {
-            fail(err::INSUFFICIENT_BUFFER);
-            return 0;
-        }
-        ptr::write_u32(buf, v);
-        return need;
-    }
-    if let Some(units) = changed {
-        if unit == 2 {
-            return emit_into(buf, cch, |out| units.iter().for_each(|&c| out(c)));
-        }
-        let mut whole = [0u16; crt::nls_user::MAX + 1];
-        whole[..units.len()].copy_from_slice(units);
-        return crate::nls_a::narrow(crate::nls_a::utf8(flags), ptr::addr_of(&mut whole), units.len() + 1, buf, cch);
-    }
-    let need = text.len() as i32 + 1;
-    if cch == 0 {
-        return need;
-    }
-    if cch < need {
-        fail(err::INSUFFICIENT_BUFFER);
-        return 0;
-    }
-    // The retained data is ASCII: the same in every code page.
-    for (i, b) in text.bytes().chain(core::iter::once(0)).enumerate() {
-        if unit == 2 {
-            GuestPtr::<u16>::new(buf).add(i).write(u16::from(b));
+        let name = if lcid == Lcid(9) && flags != 0 { "en" } else { lcid.locale()?.name() };
+        if room.is_empty() { size(name.len() + 1) } else { name_to(name, room, true) }
+    };
+    or(answer(), 0)
+}
+
+/// `BOOL IsValidLocaleName(LPCWSTR lpLocaleName)` (D780): of a name that minwine has,
+/// `LOCALE_NAME_SYSTEM_DEFAULT` being none (run B34). Windows says yes to every name that
+/// can be one, known or not (run B35); here it would fail in every other function (D107).
+/// No answer sets the last error.
+#[unsafe(no_mangle)]
+pub extern "system" fn IsValidLocaleName(name: GuestPtr<u16>) -> u32 {
+    let name = if name.is_null() { None } else { Name::read(name) };
+    u32::from(name.is_some_and(|n| n.locale().is_ok() && n.well_formed()))
+}
+
+/// `int ResolveLocaleName(LPCWSTR lpNameToResolve, LPWSTR lpLocaleName, int
+/// cchLocaleName)` (D838): the closest locale minwine has. A name whose language is
+/// English ("en", "en-XX", "en_US", any case) is "en-US" (run 48995863837 for those;
+/// "en-GB" is "en-GB" there, a locale minwine lacks), as is NULL, the user's. Every other,
+/// the invariant one and "x-IV" included, is "", Windows' answer for no match. What can be
+/// no name for its characters is `ERROR_INVALID_PARAMETER` (run B35). Without a buffer it
+/// is the size, whatever `cchLocaleName`; one too small gets the start of the name.
+#[unsafe(no_mangle)]
+pub extern "system" fn ResolveLocaleName(name: GuestPtr<u16>, to: GuestPtr<u16>, count: i32) -> i32 {
+    let answer = || {
+        let resolved = if name.is_null() {
+            "en-US"
         } else {
-            GuestPtr::<u8>::new(buf).add(i).write(b);
-        }
-    }
-    need
-}
-
-/// `int GetLocaleInfoW(LCID Locale, LCTYPE LCType, LPWSTR lpLCData, int cchData)`
-#[unsafe(no_mangle)]
-pub extern "system" fn GetLocaleInfoW(lcid: u32, lctype: u32, buf: Ptr, cch: i32) -> i32 {
-    let buf = nt_types::wide(buf);
-    locale_info(which_lcid(lcid), lctype, buf, cch, 2)
-}
-
-/// `int GetLocaleInfoA(LCID Locale, LCTYPE LCType, LPSTR lpLCData, int cchData)`
-#[unsafe(no_mangle)]
-pub extern "system" fn GetLocaleInfoA(lcid: u32, lctype: u32, buf: Ptr, cch: i32) -> i32 {
-    let buf = nt_types::wide(buf);
-    locale_info(which_lcid(lcid), lctype, buf, cch, 1)
-}
-
-/// `int GetLocaleInfoEx(LPCWSTR lpLocaleName, LCTYPE LCType, LPWSTR lpLCData, int cchData)`
-#[unsafe(no_mangle)]
-pub extern "system" fn GetLocaleInfoEx(name: Ptr, lctype: u32, buf: Ptr, cch: i32) -> i32 {
-    let name = nt_types::wide(name);
-    let buf = nt_types::wide(buf);
-    locale_info(which_name(name), lctype, buf, cch, 2)
-}
-
-/// Measure, then write, the units `emit` produces, with the buffer rules
-/// of GetDateFormat/GetTimeFormat (Learn): size 0 returns the length with
-/// the terminator, too small is `ERROR_INSUFFICIENT_BUFFER`.
-pub(crate) fn emit_into(buf: u64, cch: i32, emit: impl Fn(&mut dyn FnMut(u16))) -> i32 {
-    let mut n = 0usize;
-    emit(&mut |_| n += 1);
-    let need = n as i32 + 1;
-    if cch == 0 {
-        return need;
-    }
-    if cch < need {
-        fail(err::INSUFFICIENT_BUFFER);
-        return 0;
-    }
-    let out = GuestPtr::<u16>::new(buf);
-    let mut k = 0;
-    emit(&mut |c| {
-        out.add(k).write(c);
-        k += 1;
-    });
-    out.add(k).write(0);
-    need
-}
-
-/// A SYSTEMTIME: the caller's, or the current local time.
-fn system_time(st: u64) -> SystemTime {
-    if st == 0 {
-        let mut t = SystemTime::default();
-        crate::time::GetLocalTime(ptr::GuestPtr::of(&mut t));
-        t
-    } else {
-        GuestPtr::<SystemTime>::new(st).read()
-    }
-}
-
-/// A picture: the caller's wide string or the locale's.
-fn picture(fmt: u64, default: &[u16]) -> impl Fn(usize) -> u16 {
-    move |i| if fmt != 0 { GuestPtr::<u16>::new(fmt).add(i).read() } else { default.get(i).copied().unwrap_or(0) }
-}
-
-const DATE_SHORTDATE: u32 = 0x1;
-const DATE_LONGDATE: u32 = 0x2;
-const DATE_USE_ALT_CALENDAR: u32 = 0x4;
-const DATE_YEARMONTH: u32 = 0x8;
-const DATE_LTRREADING: u32 = 0x10;
-const DATE_RTLREADING: u32 = 0x20;
-const DATE_AUTOLAYOUT: u32 = 0x40;
-const DATE_MONTHDAY: u32 = 0x80;
-
-/// The shared body of `GetDateFormatW`/`GetDateFormatEx`: English (United
-/// States) or the invariant locale's pictures (D838: run 48995863837
-/// observed the invariant ones); another locale `ERROR_INVALID_PARAMETER`.
-fn date_format(which: Which, flags: u32, st: u64, fmt: u64, buf: u64, cch: i32) -> i32 {
-    if cch < 0 || (buf == 0 && cch > 0) {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    }
-    if matches!(which, Which::Other) {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    }
-    let known = DATE_SHORTDATE
-        | DATE_LONGDATE
-        | DATE_USE_ALT_CALENDAR
-        | DATE_YEARMONTH
-        | DATE_LTRREADING
-        | DATE_RTLREADING
-        | DATE_AUTOLAYOUT
-        | DATE_MONTHDAY
-        | LOCALE_NOUSEROVERRIDE
-        | LOCALE_USE_CP_ACP;
-    let kind = flags & (DATE_SHORTDATE | DATE_LONGDATE | DATE_YEARMONTH | DATE_MONTHDAY);
-    let reading = flags & (DATE_LTRREADING | DATE_RTLREADING | DATE_AUTOLAYOUT);
-    // Learn: the format flags only without a picture, one at a time, and
-    // one reading layout.
-    if flags & !known != 0
-        // DATE_MONTHDAY: native W (D187) and Ex (run 48995863837, en-US and
-        // the invariant locale) reject it.
-        || kind == DATE_MONTHDAY
-        || kind.count_ones() > 1
-        || reading.count_ones() > 1
-        || (fmt != 0 && flags & !(LOCALE_USE_CP_ACP | DATE_USE_ALT_CALENDAR) != 0)
-    {
-        fail(err::INVALID_FLAGS);
-        return 0;
-    }
-    // No reading marks are retained; neither locale has an alternate
-    // calendar, so DATE_USE_ALT_CALENDAR formats normally (run 48995863837).
-    if reading != 0 {
-        fail(err::CALL_NOT_IMPLEMENTED);
-        return 0;
-    }
-    let t = system_time(st);
-    let Some(d) = nls::date(t.year, t.month, t.day) else {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    };
-    let mut own = [0; crt::nls_user::MAX];
-    let mut n = 0;
-    if fmt == 0 {
-        // LOCALE_SLONGDATE, LOCALE_SYEARMONTH, LOCALE_SSHORTDATE.
-        let item = match kind {
-            DATE_LONGDATE => 0x20,
-            DATE_YEARMONTH => 0x1006,
-            _ => 0x1f,
+            let name = Name::read(name).ok_or(Win32::INVALID_PARAMETER)?;
+            let possible = |u: &u16| u8::try_from(*u).is_ok_and(|b| b.is_ascii_alphanumeric() || b"-_!".contains(&b));
+            if !name.0.iter().all(possible) {
+                return Err(Win32::INVALID_PARAMETER);
+            }
+            if name.speaks(&["en"]) || name.is("!x-sys-default-locale") { "en-US" } else { "" }
         };
-        n = locale_text(which, &User::of(which, flags), item, &mut own).unwrap_or(0);
-    }
-    let pic = picture(fmt, &own[..n]);
-    emit_into(buf, cch, |out| nls::format_date(&pic, &d, &mut |c| out(c)))
-}
-
-/// `int GetDateFormatW(LCID Locale, DWORD dwFlags, const SYSTEMTIME *lpDate,
-/// LPCWSTR lpFormat, LPWSTR lpDateStr, int cchDate)`
-#[unsafe(no_mangle)]
-pub extern "system" fn GetDateFormatW(lcid: u32, flags: u32, st: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32 {
-    let st = nt_types::wide(st);
-    let fmt = nt_types::wide(fmt);
-    let buf = nt_types::wide(buf);
-    date_format(which_lcid(lcid), flags, st, fmt, buf, cch)
-}
-
-/// `int GetDateFormatEx(LPCWSTR lpLocaleName, DWORD dwFlags, const
-/// SYSTEMTIME *lpDate, LPCWSTR lpFormat, LPWSTR lpDateStr, int cchDate,
-/// LPCWSTR lpCalendar)` (D838): `lpCalendar` must be NULL (run
-/// 48995863837: "1" and "" are `ERROR_INVALID_PARAMETER`).
-#[unsafe(no_mangle)]
-pub extern "system" fn GetDateFormatEx(
-    name: Ptr,
-    flags: u32,
-    st: Ptr,
-    fmt: Ptr,
-    buf: Ptr,
-    cch: i32,
-    calendar: Ptr,
-) -> i32 {
-    let name = nt_types::wide(name);
-    let st = nt_types::wide(st);
-    let fmt = nt_types::wide(fmt);
-    let buf = nt_types::wide(buf);
-    let calendar = nt_types::wide(calendar);
-    if calendar != 0 {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    }
-    date_format(which_ex_name(name), flags, st, fmt, buf, cch)
-}
-
-/// The shared body of `GetTimeFormatW`/`GetTimeFormatEx` (the invariant
-/// locale's "HH:mm:ss" from run 48995863837, D838).
-fn time_format(which: Which, flags: u32, st: u64, fmt: u64, buf: u64, cch: i32) -> i32 {
-    if cch < 0 || (buf == 0 && cch > 0) {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    }
-    if matches!(which, Which::Other) {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    }
-    let known = nls::TIME_NOMINUTESORSECONDS
-        | nls::TIME_NOSECONDS
-        | nls::TIME_NOTIMEMARKER
-        | nls::TIME_FORCE24HOURFORMAT
-        | LOCALE_NOUSEROVERRIDE
-        | LOCALE_USE_CP_ACP;
-    if flags & !known != 0 || (fmt != 0 && flags & LOCALE_NOUSEROVERRIDE != 0) {
-        fail(err::INVALID_FLAGS);
-        return 0;
-    }
-    let t = system_time(st);
-    if !nls::valid_time(t.hour, t.minute, t.second, t.milliseconds) {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    }
-    let mut own = [0; crt::nls_user::MAX];
-    let mut n = 0;
-    // A caller's picture without `t` needs nothing of the user's.
-    let marked = fmt == 0 || (0..ptr::wcslen(fmt)).any(|i| GuestPtr::<u16>::new(fmt).add(i).read() == u16::from(b't'));
-    let user = User::of(which, if marked { flags } else { LOCALE_NOUSEROVERRIDE });
-    if fmt == 0 {
-        // LOCALE_STIMEFORMAT.
-        n = match which {
-            Which::Invariant => nls::INVARIANT_TIME_FORMAT.encode_utf16().zip(&mut own).map(|(c, to)| *to = c).count(),
-            _ => locale_text(which, &user, 0x1003, &mut own).unwrap_or(0),
+        if to.is_null() || count == 0 {
+            return size(resolved.len() + 1);
+        }
+        // A negative count is an error that writes the NUL (runs B34 and B37).
+        let Ok(count) = usize::try_from(count) else {
+            to.write(0);
+            return Err(Win32::INSUFFICIENT_BUFFER);
         };
-    }
-    let pic = picture(fmt, &own[..n]);
-    // LOCALE_S1159 and LOCALE_S2359.
-    let (am, pm) = (user.short::<14>(0x28, nls::MARKS[0]), user.short::<14>(0x29, nls::MARKS[1]));
-    let marks = [&am.0[..am.1], &pm.0[..pm.1]];
-    emit_into(buf, cch, |out| nls::format_time(&pic, [t.hour, t.minute, t.second], flags, marks, &mut |c| out(c)))
-}
-
-/// `int GetTimeFormatW(LCID Locale, DWORD dwFlags, const SYSTEMTIME *lpTime,
-/// LPCWSTR lpFormat, LPWSTR lpTimeStr, int cchTime)`
-#[unsafe(no_mangle)]
-pub extern "system" fn GetTimeFormatW(lcid: u32, flags: u32, st: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32 {
-    let st = nt_types::wide(st);
-    let fmt = nt_types::wide(fmt);
-    let buf = nt_types::wide(buf);
-    time_format(which_lcid(lcid), flags, st, fmt, buf, cch)
-}
-
-/// `int GetTimeFormatEx(LPCWSTR lpLocaleName, DWORD dwFlags, const
-/// SYSTEMTIME *lpTime, LPCWSTR lpFormat, LPWSTR lpTimeStr, int cchTime)` (D838)
-#[unsafe(no_mangle)]
-pub extern "system" fn GetTimeFormatEx(name: Ptr, flags: u32, st: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32 {
-    let name = nt_types::wide(name);
-    let st = nt_types::wide(st);
-    let fmt = nt_types::wide(fmt);
-    let buf = nt_types::wide(buf);
-    time_format(which_ex_name(name), flags, st, fmt, buf, cch)
-}
-
-/// `int CompareStringW(LCID Locale, DWORD dwCmpFlags, PCNZWCH lpString1, int
-/// cchCount1, PCNZWCH lpString2, int cchCount2)`: English-US flags 0 uses
-/// Windows BMP keys (D214); invariant/nonzero flags retain D185/D187.
-#[unsafe(no_mangle)]
-pub extern "system" fn CompareStringW(lcid: u32, flags: u32, s1: Ptr, n1: i32, s2: Ptr, n2: i32) -> i32 {
-    let s1 = nt_types::wide(s1);
-    let s2 = nt_types::wide(s2);
-    if matches!(which_lcid(lcid), Which::Other) {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    }
-    if flags & !nls::COMPARE_FLAGS != 0 {
-        fail(err::INVALID_FLAGS);
-        return 0;
-    }
-    if s1 == 0 || s2 == 0 {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    }
-    let len = |s: u64, n: i32| if n < 0 { ptr::wcslen(s) } else { n as usize };
-    let at = |s: u64| move |i: usize| GuestPtr::<u16>::new(s).add(i).read();
-    let order = if flags == 0 && matches!(which_lcid(lcid), Which::EnUs) {
-        crt::windows_collation::compare(&at(s1), len(s1, n1), &at(s2), len(s2, n2))
-    } else {
-        nls::compare(at(s1), len(s1, n1), at(s2), len(s2, n2), flags)
+        name_to(resolved, GuestSlice::new(to, count), true)
     };
-    nls::cstr(order)
+    or(answer(), 0)
 }
 
-/// `int CompareStringA(LCID Locale, DWORD dwCmpFlags, PCNZCH lpString1, int
-/// cchCount1, PCNZCH lpString2, int cchCount2)` (D435): both strings (a
-/// negative count is NUL-terminated, a count is bytes) widened through the
-/// locale's ANSI code page, or the process's with `LOCALE_USE_CP_ACP`,
-/// then CompareStringW's comparison with its checks. Every locale minwine
-/// has (English-US, invariant) has code page 1252.
+// ------------------------------------------------------------ enumerations
+
+/// `LOCALE_ENUMPROC`: it gets the text of an `LCID`, which it may write.
+pub type LocaleProc<T> = extern "system" fn(GuestPtr<T>) -> i32;
+/// `LOCALE_ENUMPROCEX`: a name, its flags, the caller's parameter.
+pub type LocaleProcEx = extern "system" fn(GuestPtr<u16>, u32, Param) -> i32;
+
+/// `LCID_INSTALLED`, `LCID_SUPPORTED`, `LCID_ALTERNATE_SORTS`.
+fn enum_locales<T: Form + From<u8>>(callback: FnPtr<LocaleProc<T>>, flags: u32) -> R<()> {
+    let callback = callback.get().ok_or(Win32::INVALID_PARAMETER)?;
+    if flags & !7 != 0 || flags & 3 == 3 {
+        return Err(INVALID_FLAGS);
+    }
+    // LCID_ALTERNATE_SORTS alone asks only for other sorts, of which there are none.
+    if flags != 4 {
+        let mut lcid = b"00000409\0".map(T::from);
+        callback.call((GuestPtr::of(&mut lcid).cast(),));
+    }
+    Ok(())
+}
+
+/// `BOOL EnumSystemLocalesW(LOCALE_ENUMPROCW lpLocaleEnumProc, DWORD dwFlags)` (D177)
 #[unsafe(no_mangle)]
-pub extern "system" fn CompareStringA(lcid: u32, flags: u32, s1: Ptr, n1: i32, s2: Ptr, n2: i32) -> i32 {
-    let s1 = nt_types::wide(s1);
-    let s2 = nt_types::wide(s2);
-    if s1 == 0 || s2 == 0 {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    }
-    let utf8 = flags & LOCALE_USE_CP_ACP != 0 && crate::ansi::utf8();
-    let bytes = |s: u64, n: i32| if n < 0 { ptr::strlen(s) } else { n as usize };
-    let widen = |s: u64, n: usize| {
-        // The units the string becomes (embedded NULs of a counted string
-        // kept), then a NUL-terminated copy of them.
-        let mut units = 0usize;
-        crate::ansi::decode_as(utf8, s, n, |_| units += 1);
-        let w = HeapBlock::new(2 * (units as u64 + 1))?;
-        let mut at = w.addr();
-        crate::ansi::decode_as(utf8, s, n, |u| {
-            ptr::write_u16(at, u);
-            at += 2;
-        });
-        ptr::write_u16(at, 0);
-        Some((w, units))
-    };
-    let (Some((w1, u1)), Some((w2, u2))) = (widen(s1, bytes(s1, n1)), widen(s2, bytes(s2, n2))) else {
-        fail(err::NOT_ENOUGH_MEMORY);
-        return 0;
-    };
-    CompareStringW(
-        lcid,
-        flags & !LOCALE_USE_CP_ACP,
-        nt_types::narrow(w1.addr()),
-        u1 as i32,
-        nt_types::narrow(w2.addr()),
-        u2 as i32,
-    )
+pub extern "system" fn EnumSystemLocalesW(callback: FnPtr<LocaleProc<u16>>, flags: u32) -> u32 {
+    boolean(enum_locales(callback, flags))
 }
 
-/// `BOOL GetStringTypeExW(LCID Locale, DWORD dwInfoType, LPCWSTR lpSrcStr,
-/// int cchSrc, LPWORD lpCharType)` (D740 item 6): `GetStringTypeW`'s
-/// answer; the locale only converts ANSI text (doc), so the W form does
-/// not use it.
+/// `BOOL EnumSystemLocalesA(LOCALE_ENUMPROCA lpLocaleEnumProc, DWORD dwFlags)` (D880)
 #[unsafe(no_mangle)]
-pub extern "system" fn GetStringTypeExW(_locale: u32, kind: u32, src: Ptr, count: i32, out: Ptr) -> u32 {
-    let src = nt_types::wide(src);
-    let out = nt_types::wide(out);
-    GetStringTypeW(kind, nt_types::narrow(src), count, nt_types::narrow(out))
-}
-
-// ------------------------------------------------------------ D838: numbers, currency, Ex functions
-
-/// A wide string of 1 to `N` units at `at` (a separator or a symbol), or
-/// `None` for NULL or a longer one.
-fn short_string<const N: usize>(at: u64, min: usize) -> Option<([u16; N], usize)> {
-    if at == 0 {
-        return None;
-    }
-    let mut units = [0u16; N];
-    let mut n = 0;
-    loop {
-        let u = GuestPtr::<u16>::new(at).add(n).read();
-        if u == 0 {
-            break;
-        }
-        if n == N {
-            return None;
-        }
-        units[n] = u;
-        n += 1;
-    }
-    (n >= min).then_some((units, n))
-}
-
-/// NUMBERFMTW's and CURRENCYFMTW's shared head: NumDigits, LeadingZero,
-/// Grouping, lpDecimalSep (16), lpThousandSep (24), NegativeOrder (32).
-struct Caller {
-    digits: u32,
-    leading_zero: u32,
-    grouping: u32,
-    decimal: ([u16; 3], usize),
-    thousand: ([u16; 3], usize),
-    negative: u32,
-}
-
-/// The user's numbers (or amounts of money, `money`) and negative order,
-/// each the locale's where not changed (D1279).
-fn user_format(user: &User, money: bool) -> Caller {
-    let own = nls::LOCALE_NUMBER;
-    // LOCALE_SDECIMAL, STHOUSAND, SGROUPING, IDIGITS and INEGNUMBER;
-    // LOCALE_SMONDECIMALSEP, SMONTHOUSANDSEP, SMONGROUPING, ICURRDIGITS and
-    // INEGCURR.
-    let [decimal, thousand, grouping, digits, order] =
-        if money { [0x16, 0x17, 0x18, 0x19, 0x1c] } else { [0xe, 0xf, 0x10, 0x11, 0x1010] };
-    let negative = if money { nls::LOCALE_NEGATIVE_CURRENCY } else { nls::LOCALE_NEGATIVE_NUMBER };
-    Caller {
-        digits: user.number(digits, own.digits),
-        // LOCALE_ILZERO.
-        leading_zero: user.number(0x12, own.leading_zero),
-        grouping: user.grouping(grouping, own.grouping),
-        decimal: user.short(decimal, own.decimal),
-        thousand: user.short(thousand, own.thousand),
-        negative: user.number(order, negative),
-    }
-}
-
-/// Read a caller's NUMBERFMTW/CURRENCYFMTW head; a NULL separator, one longer
-/// than 3 units and an empty decimal one are `None` (run 48995863837, whose
-/// empty separators were both). An empty thousand separator alone is not
-/// refused as a bad parameter (run 52106714478); that the digits are then
-/// written together is inferred.
-fn caller_format(fmt: u64) -> Option<Caller> {
-    let f = GuestPtr::<NumberFmtW>::new(fmt).read();
-    let decimal = short_string::<3>(nt_types::wide(f.decimal_sep), 1)?;
-    let thousand = short_string::<3>(nt_types::wide(f.thousand_sep), 0)?;
-    Some(Caller {
-        digits: f.num_digits,
-        leading_zero: f.leading_zero,
-        grouping: f.grouping,
-        decimal,
-        thousand,
-        negative: f.negative_order,
-    })
-}
-
-impl Caller {
-    fn number(&self) -> nls::NumberFormat<'_> {
-        nls::NumberFormat {
-            digits: self.digits,
-            leading_zero: self.leading_zero,
-            grouping: self.grouping,
-            decimal: &self.decimal.0[..self.decimal.1],
-            thousand: &self.thousand.0[..self.thousand.1],
-            sign: &nls::MINUS,
-        }
-    }
-}
-
-/// The sign of a negative `r`: the user's, whoever gave the format. Learn has
-/// a CURRENCYFMT leave "the string value for the negative sign" to the
-/// locale; that a NUMBERFMT does too, and that the user's change counts
-/// there, is inferred (D1280). `user` is what the format was read from.
-fn negative_sign(r: &nls::Rounded, user: Option<User>, which: Which, flags: u32) -> ([u16; 4], usize) {
-    let user = if r.is_negative() { user.or_else(|| Some(User::of(which, flags))) } else { None };
-    // LOCALE_SNEGATIVESIGN.
-    user.map_or(([0; 4], 0), |u| u.short(0x51, &nls::MINUS))
-}
-
-/// The checks GetNumberFormat and GetCurrencyFormat share before their
-/// format (run 48995863837): the buffer, the locale, the flags
-/// (`LOCALE_NOUSEROVERRIDE` and `LOCALE_USE_CP_ACP`, the first not with a
-/// format) and a value.
-fn number_checks(which: &Which, flags: u32, value: u64, fmt: u64, buf: u64, cch: i32) -> bool {
-    if cch < 0 || (buf == 0 && cch > 0) || matches!(which, Which::Other) {
-        fail(err::INVALID_PARAMETER);
-        return false;
-    }
-    if flags & !(LOCALE_NOUSEROVERRIDE | LOCALE_USE_CP_ACP) != 0 || (fmt != 0 && flags & LOCALE_NOUSEROVERRIDE != 0) {
-        fail(err::INVALID_FLAGS);
-        return false;
-    }
-    if value == 0 {
-        fail(err::INVALID_PARAMETER);
-        return false;
-    }
-    true
-}
-
-/// The shared body of `GetNumberFormatW`/`GetNumberFormatEx` (D838).
-fn number_format(which: Which, flags: u32, value: u64, fmt: u64, buf: u64, cch: i32) -> i32 {
-    if !number_checks(&which, flags, value, fmt, buf, cch) {
-        return 0;
-    }
-    let user = if fmt == 0 { Some(User::of(which, flags)) } else { None };
-    let caller = match &user {
-        Some(user) => Some(user_format(user, false)),
-        None => {
-            caller_format(fmt).filter(|c| nls::valid_number_format(&c.number()) && nls::valid_number_order(c.negative))
-        }
-    };
-    let Some(caller) = caller else {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    };
-    let (f, order) = (caller.number(), caller.negative);
-    let at = |i: usize| GuestPtr::<u16>::new(value).add(i).read();
-    let Some(r) = nls::parse_number(at, ptr::wcslen(value), f.digits as usize) else {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    };
-    let sign = negative_sign(&r, user, which, flags);
-    let f = nls::NumberFormat { sign: &sign.0[..sign.1], ..f };
-    emit_into(buf, cch, |out| nls::put_number(&r, &f, order, &mut |c| out(c)))
-}
-
-/// `int GetNumberFormatW(LCID Locale, DWORD dwFlags, LPCWSTR lpValue, const
-/// NUMBERFMTW *lpFormat, LPWSTR lpNumberStr, int cchNumber)` (D838)
-#[unsafe(no_mangle)]
-pub extern "system" fn GetNumberFormatW(lcid: u32, flags: u32, value: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32 {
-    let value = nt_types::wide(value);
-    let fmt = nt_types::wide(fmt);
-    let buf = nt_types::wide(buf);
-    number_format(which_lcid(lcid), flags, value, fmt, buf, cch)
-}
-
-/// `int GetNumberFormatEx(LPCWSTR lpLocaleName, DWORD dwFlags, LPCWSTR
-/// lpValue, const NUMBERFMTW *lpFormat, LPWSTR lpNumberStr, int
-/// cchNumber)` (D838)
-#[unsafe(no_mangle)]
-pub extern "system" fn GetNumberFormatEx(name: Ptr, flags: u32, value: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32 {
-    let name = nt_types::wide(name);
-    let value = nt_types::wide(value);
-    let fmt = nt_types::wide(fmt);
-    let buf = nt_types::wide(buf);
-    number_format(which_ex_name(name), flags, value, fmt, buf, cch)
-}
-
-/// The longest CURRENCYFMTW symbol taken (an inferred bound; Learn gives
-/// LOCALE_SCURRENCY 13 characters with the terminator).
-const SYMBOL_MAX: usize = 64;
-
-/// The shared body of `GetCurrencyFormatW`/`GetCurrencyFormatEx` (D838):
-/// "$" for English (United States), U+00A4 for the invariant locale
-/// (run 48995863837); a caller's PositiveOrder (36) and lpCurrencySymbol
-/// (40, not NULL) after NUMBERFMTW's fields.
-fn currency_format(which: Which, flags: u32, value: u64, fmt: u64, buf: u64, cch: i32) -> i32 {
-    if !number_checks(&which, flags, value, fmt, buf, cch) {
-        return 0;
-    }
-    let user = if fmt == 0 { Some(User::of(which, flags)) } else { None };
-    let (caller, positive, (symbol, symbol_len)) = if let Some(user) = &user {
-        let s = if matches!(which, Which::Invariant) { nls::INVARIANT_CURRENCY } else { nls::EN_US_CURRENCY };
-        let mut own = [0; 1];
-        s.encode_utf16().zip(&mut own).for_each(|(c, to)| *to = c);
-        // LOCALE_SCURRENCY, LOCALE_ICURRENCY.
-        let symbol = user.short::<SYMBOL_MAX>(0x14, &own);
-        (user_format(user, true), user.number(0x1b, nls::LOCALE_POSITIVE_CURRENCY), symbol)
-    } else {
-        let f = GuestPtr::<CurrencyFmtW>::new(fmt);
-        let positive = field!(f, CurrencyFmtW.positive_order).read();
-        let head = caller_format(fmt)
-            .filter(|c| nls::valid_number_format(&c.number()) && nls::valid_currency_orders(positive, c.negative));
-        let sym = short_string::<SYMBOL_MAX>(nt_types::wide(field!(f, CurrencyFmtW.currency_symbol).read()), 0);
-        let (Some(head), Some(sym)) = (head, sym) else {
-            fail(err::INVALID_PARAMETER);
-            return 0;
-        };
-        (head, positive, sym)
-    };
-    let (f, negative) = (caller.number(), caller.negative);
-    let at = |i: usize| GuestPtr::<u16>::new(value).add(i).read();
-    let Some(r) = nls::parse_number(at, ptr::wcslen(value), f.digits as usize) else {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    };
-    let symbol = &symbol[..symbol_len];
-    let sign = negative_sign(&r, user, which, flags);
-    let f = nls::NumberFormat { sign: &sign.0[..sign.1], ..f };
-    emit_into(buf, cch, |out| nls::put_currency(&r, &f, positive, negative, symbol, &mut |c| out(c)))
-}
-
-/// `int GetCurrencyFormatW(LCID Locale, DWORD dwFlags, LPCWSTR lpValue,
-/// const CURRENCYFMTW *lpFormat, LPWSTR lpCurrencyStr, int cchCurrency)` (D838)
-#[unsafe(no_mangle)]
-pub extern "system" fn GetCurrencyFormatW(lcid: u32, flags: u32, value: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32 {
-    let value = nt_types::wide(value);
-    let fmt = nt_types::wide(fmt);
-    let buf = nt_types::wide(buf);
-    currency_format(which_lcid(lcid), flags, value, fmt, buf, cch)
-}
-
-/// `int GetCurrencyFormatEx(LPCWSTR lpLocaleName, DWORD dwFlags, LPCWSTR
-/// lpValue, const CURRENCYFMTW *lpFormat, LPWSTR lpCurrencyStr, int
-/// cchCurrency)` (D838)
-#[unsafe(no_mangle)]
-pub extern "system" fn GetCurrencyFormatEx(name: Ptr, flags: u32, value: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32 {
-    let name = nt_types::wide(name);
-    let value = nt_types::wide(value);
-    let fmt = nt_types::wide(fmt);
-    let buf = nt_types::wide(buf);
-    currency_format(which_ex_name(name), flags, value, fmt, buf, cch)
+pub extern "system" fn EnumSystemLocalesA(callback: FnPtr<LocaleProc<u8>>, flags: u32) -> u32 {
+    boolean(enum_locales(callback, flags))
 }
 
 const LOCALE_WINDOWS: u32 = 0x1;
@@ -1168,384 +595,31 @@ const ENUM_LOCALES: [(&str, u32, bool); 3] = [("", 0x21, true), ("en", 0x11, tru
 /// `LOCALE_REPLACEMENT` and unknown bits are `ERROR_INVALID_FLAGS`. The
 /// callback's FALSE stops the enumeration, which still returns TRUE.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumSystemLocalesEx(callback: Ptr, flags: u32, lparam: SPtr, reserved: Ptr) -> u32 {
-    let callback = nt_types::wide(callback);
-    let lparam = nt_types::wide_s(lparam);
-    let reserved = nt_types::wide(reserved);
-    if callback == 0 || reserved != 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    let known =
-        LOCALE_WINDOWS | LOCALE_SUPPLEMENTAL | LOCALE_ALTERNATE_SORTS | LOCALE_NEUTRALDATA | LOCALE_SPECIFICDATA;
-    if flags & !known != 0 {
-        return fail(err::INVALID_FLAGS);
-    }
-    for (name, locale_flags, neutral) in ENUM_LOCALES {
-        let listed = flags == 0
-            || flags & LOCALE_WINDOWS != 0
-            || (flags & LOCALE_NEUTRALDATA != 0 && neutral)
-            || (flags & LOCALE_SPECIFICDATA != 0 && !neutral);
-        if !listed {
-            continue;
-        }
-        let mut wide = [0u16; 8];
-        for (i, b) in name.bytes().enumerate() {
-            wide[i] = u16::from(b);
-        }
-        if ptr::call3(callback, wide.as_mut_ptr() as u64, u64::from(locale_flags), lparam) as u32 == 0 {
-            break;
-        }
-    }
-    TRUE
-}
-
-/// `int CompareStringEx(LPCWSTR lpLocaleName, DWORD dwCmpFlags, LPCWCH
-/// lpString1, int cchCount1, LPCWCH lpString2, int cchCount2,
-/// LPNLSVERSIONINFO lpVersionInformation, LPVOID lpReserved, LPARAM
-/// lParam)` (D838): `CompareStringW`'s comparison for the locale. Run
-/// 48995863837: a version structure whose size is 0 is
-/// `ERROR_INSUFFICIENT_BUFFER` (sizes 12 and 32 taken; others are taken
-/// from 12 up, inferred), lpReserved is ignored, a nonzero lParam is
-/// `ERROR_INVALID_PARAMETER`, `LOCALE_USE_CP_ACP` changes nothing.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub extern "system" fn CompareStringEx(
-    name: Ptr,
+pub extern "system" fn EnumSystemLocalesEx(
+    callback: FnPtr<LocaleProcEx>,
     flags: u32,
-    s1: Ptr,
-    n1: i32,
-    s2: Ptr,
-    n2: i32,
-    version: Ptr,
-    _reserved: Ptr,
-    lparam: SPtr,
-) -> i32 {
-    let name = nt_types::wide(name);
-    let s1 = nt_types::wide(s1);
-    let s2 = nt_types::wide(s2);
-    let version = nt_types::wide(version);
-    let _reserved = nt_types::wide(_reserved);
-    let lparam = nt_types::wide_s(lparam);
-    let lcid = match which_ex_name(name) {
-        Which::EnUs => 0x409,
-        Which::Invariant => LOCALE_INVARIANT,
-        Which::Other => {
-            fail(err::INVALID_PARAMETER);
-            return 0;
+    param: Param,
+    reserved: GuestPtr<u8>,
+) -> u32 {
+    let list = || {
+        let callback = callback.get().filter(|_| reserved.is_null()).ok_or(Win32::INVALID_PARAMETER)?;
+        let known =
+            LOCALE_WINDOWS | LOCALE_SUPPLEMENTAL | LOCALE_ALTERNATE_SORTS | LOCALE_NEUTRALDATA | LOCALE_SPECIFICDATA;
+        if flags & !known != 0 {
+            return Err(INVALID_FLAGS);
         }
+        for (name, locale_flags, neutral) in ENUM_LOCALES {
+            let data = if neutral { LOCALE_NEUTRALDATA } else { LOCALE_SPECIFICDATA };
+            if flags != 0 && flags & (LOCALE_WINDOWS | data) == 0 {
+                continue;
+            }
+            let mut text = [0u16; 8];
+            text.iter_mut().zip(name.encode_utf16()).for_each(|(to, u)| *to = u);
+            if callback.call((GuestPtr::of(&mut text).cast(), locale_flags, param)) == 0 {
+                break;
+            }
+        }
+        Ok(())
     };
-    if flags & !nls::COMPARE_FLAGS != 0 {
-        fail(err::INVALID_FLAGS);
-        return 0;
-    }
-    if s1 == 0 || s2 == 0 || lparam != 0 {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    }
-    if version != 0 && ptr::read_u32(version) < 12 {
-        fail(err::INSUFFICIENT_BUFFER);
-        return 0;
-    }
-    CompareStringW(lcid, flags & !LOCALE_USE_CP_ACP, nt_types::narrow(s1), n1, nt_types::narrow(s2), n2)
-}
-
-/// `int ResolveLocaleName(LPCWSTR lpNameToResolve, LPWSTR lpLocaleName, int
-/// cchLocaleName)` (D838): the closest locale minwine has. A name whose
-/// language is English ("en", "en-XX", "en_US", any case) is "en-US"
-/// (run 48995863837 for those; "en-GB" is "en-GB" there, a locale minwine
-/// lacks); NULL is the user default; every other name, the invariant
-/// locale and "x-IV" included, is "" (Windows' answer for no match). A
-/// NULL buffer returns the size whatever `cchLocaleName`; a buffer too
-/// small or a negative size is `ERROR_INSUFFICIENT_BUFFER`.
-#[unsafe(no_mangle)]
-pub extern "system" fn ResolveLocaleName(name: Ptr, buf: Ptr, cch: i32) -> i32 {
-    let name = nt_types::wide(name);
-    let buf = nt_types::wide(buf);
-    let english = name == 0 || {
-        let n = ptr::wcslen(name);
-        let unit = |i: usize| GuestPtr::<u16>::new(name).add(i).read();
-        n >= 2
-            && (unit(0) | 0x20) == u16::from(b'e')
-            && (unit(1) | 0x20) == u16::from(b'n')
-            && (n == 2 || unit(2) == u16::from(b'-') || unit(2) == u16::from(b'_'))
-    };
-    let resolved = if english { EN_US } else { "" };
-    let need = resolved.len() as i32 + 1;
-    if buf == 0 {
-        return need;
-    }
-    if cch < need {
-        fail(err::INSUFFICIENT_BUFFER);
-        return 0;
-    }
-    let out = GuestPtr::<u16>::new(buf);
-    for (i, b) in resolved.bytes().enumerate() {
-        out.add(i).write(u16::from(b));
-    }
-    out.add(resolved.len()).write(0);
-    need
-}
-
-// ------------------------------------------------------------ D838: geographical locations
-
-/// GEOCLASS_NATION, GEOCLASS_REGION.
-const GEOCLASS_NATION: u32 = 16;
-const GEOCLASS_REGION: u32 = 14;
-/// GEOID_NOT_AVAILABLE.
-const GEOID_NOT_AVAILABLE: i32 = -1;
-/// The user's nation and region: the United States (244) in the World
-/// (39070), as run 48995863837's machine.
-const USER_NATION: i32 = 244;
-const USER_REGION: i32 = 39070;
-
-/// A location: its GeoID, its GetGeoInfoEx names, and the text of
-/// GEO_NATION (1) to GEO_ID (18) for GetGeoInfoW (`None`: not answered,
-/// 0 with the last error untouched, as GEO_TIMEZONES and
-/// GEO_OFFICIALLANGUAGES in run 48995863837). GEO_PARENT (13) is a GeoID
-/// for GetGeoInfoW and the UN M.49 code for GetGeoInfoEx.
-struct Geo {
-    id: i32,
-    names: [&'static str; 2],
-    text: [Option<&'static str>; 18],
-    m49_parent: &'static str,
-}
-
-/// Run 48995863837's rows for the United States, Germany and Japan, and
-/// GetGeoInfoEx's "World" rows (its GetGeoInfoW rows were not captured:
-/// `ERROR_CALL_NOT_IMPLEMENTED`).
-const GEOS: [Geo; 4] = [
-    Geo {
-        id: 244,
-        names: ["US", "US"],
-        text: [
-            Some("244"),
-            Some("39.450"),
-            Some("-98.908"),
-            Some("US"),
-            Some("USA"),
-            Some("en-us"),
-            Some("00000409"),
-            Some("United States"),
-            Some("United States of America"),
-            None,
-            None,
-            Some("840"),
-            Some("23581"),
-            Some("1"),
-            Some("USD"),
-            Some("$"),
-            Some("US"),
-            Some("244"),
-        ],
-        m49_parent: "021",
-    },
-    Geo {
-        id: 94,
-        names: ["DE", "DE"],
-        text: [
-            Some("94"),
-            Some("51.202"),
-            Some("10.382"),
-            Some("DE"),
-            Some("DEU"),
-            Some("en-de"),
-            Some("00000409"),
-            Some("Germany"),
-            Some("Federal Republic of Germany"),
-            None,
-            None,
-            Some("276"),
-            Some("10210824"),
-            Some("49"),
-            Some("EUR"),
-            Some("\u{20ac}"),
-            Some("DE"),
-            Some("94"),
-        ],
-        m49_parent: "155",
-    },
-    Geo {
-        id: 122,
-        names: ["JP", "JP"],
-        text: [
-            Some("122"),
-            Some("35.156"),
-            Some("136.060"),
-            Some("JP"),
-            Some("JPN"),
-            Some("en-jp"),
-            Some("00000409"),
-            Some("Japan"),
-            Some("Japan"),
-            None,
-            None,
-            Some("392"),
-            Some("47600"),
-            Some("81"),
-            Some("JPY"),
-            Some("\u{a5}"),
-            Some("JP"),
-            Some("122"),
-        ],
-        m49_parent: "030",
-    },
-    Geo {
-        id: 39070,
-        names: ["001", "XX"],
-        text: [
-            None,
-            None,
-            None,
-            Some("XX"),
-            Some("XX"),
-            None,
-            None,
-            Some("World"),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some("XDR"),
-            None,
-            Some("001"),
-            Some("39070"),
-        ],
-        m49_parent: "001",
-    },
-];
-
-/// Which GEO_* answers were captured for the World (the others are
-/// `ERROR_CALL_NOT_IMPLEMENTED` rather than a guess).
-fn world_captured(geo_type: u32) -> bool {
-    matches!(geo_type, 4 | 5 | 8 | 13 | 15 | 17 | 18)
-}
-
-/// The nation the user set (D1279), else the United States (D838).
-fn user_nation() -> &'static Geo {
-    let set = nls_user::geo("Nation").and_then(|(v, n)| crt::nls_user::number(&v[..n]));
-    let id = set.map_or(USER_NATION, |id| id as i32);
-    let of = |id: i32| GEOS.iter().find(move |g| g.id == id && id != USER_REGION);
-    of(id).or_else(|| of(USER_NATION)).unwrap_or(&GEOS[0])
-}
-
-/// `BOOL SetUserGeoID(GEOID GeoId)` (Learn; D1279): a nation minwine knows,
-/// for the user; another is `ERROR_INVALID_PARAMETER`.
-#[unsafe(no_mangle)]
-pub extern "system" fn SetUserGeoID(id: i32) -> u32 {
-    match GEOS.iter().find(|g| g.id == id && id != USER_REGION) {
-        Some(g) => nls_user::set_geo(g.id as u32, g.names[0]),
-        None => nls_user::no_geo(),
-    }
-}
-
-/// `BOOL SetUserGeoName(PWSTR geoName)` (Learn; D1279): the same by the ISO
-/// 3166 or UN M.49 code. The World (001) is a region, which minwine does not
-/// take (`ERROR_INVALID_PARAMETER`).
-#[unsafe(no_mangle)]
-pub extern "system" fn SetUserGeoName(name: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    let known = |g: &&Geo| g.id != USER_REGION && g.names.iter().any(|n| name_is(name, n));
-    match GEOS.iter().find(|g| name != 0 && known(g)) {
-        Some(g) => nls_user::set_geo(g.id as u32, g.names[0]),
-        None => nls_user::no_geo(),
-    }
-}
-
-/// `GEOID GetUserGeoID(GEOCLASS GeoClass)` (D838): the nation, 244 unless
-/// the user set one (D1279), and the region 39070; any other class `GEOID_NOT_AVAILABLE`, the last error
-/// untouched (run 48995863837).
-#[unsafe(no_mangle)]
-pub extern "system" fn GetUserGeoID(class: u32) -> i32 {
-    match class {
-        GEOCLASS_NATION => user_nation().id,
-        GEOCLASS_REGION => USER_REGION,
-        _ => GEOID_NOT_AVAILABLE,
-    }
-}
-
-/// `int GetUserDefaultGeoName(LPWSTR geoName, int geoNameCount)` (D838):
-/// the user nation's ISO 3166 code, "US" unless set (D1279); the size protocol of run
-/// 48995863837 (a buffer too small untouched).
-#[unsafe(no_mangle)]
-pub extern "system" fn GetUserDefaultGeoName(buf: Ptr, cch: i32) -> i32 {
-    let buf = nt_types::wide(buf);
-    if cch < 0 || (buf == 0 && cch > 0) {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    }
-    let name = user_nation().names[0];
-    emit_into(buf, cch, |out| name.encode_utf16().for_each(&mut *out))
-}
-
-/// The answer of one GEO_* type for a location, in `buf`: types 1 to 18
-/// (others `ERROR_INVALID_FLAGS`), `ex` for GetGeoInfoEx's GEO_PARENT.
-fn geo_info(geo: &Geo, geo_type: u32, buf: u64, cch: i32, ex: bool) -> i32 {
-    if !(1..=18).contains(&geo_type) {
-        fail(err::INVALID_FLAGS);
-        return 0;
-    }
-    if geo.id == USER_REGION && !world_captured(geo_type) {
-        fail(err::CALL_NOT_IMPLEMENTED);
-        return 0;
-    }
-    let text = if ex && geo_type == 13 { Some(geo.m49_parent) } else { geo.text[geo_type as usize - 1] };
-    match text {
-        Some(t) => emit_into(buf, cch, |out| t.encode_utf16().for_each(&mut *out)),
-        None => 0,
-    }
-}
-
-/// `int GetGeoInfoW(GEOID Location, GEOTYPE GeoType, LPWSTR lpGeoData, int
-/// cchData, LANGID LangId)` (D838): run 48995863837's answers for the
-/// locations minwine knows (the United States, Germany, Japan); another
-/// GeoID `ERROR_INVALID_PARAMETER`, as Windows answers for an unknown one
-/// (Windows knows about 300). The names are English whatever LangId (run
-/// 48995863837, 0x0407); a LangId whose primary language is not a defined
-/// one (beyond 0x9f, an inferred bound) is `ERROR_INVALID_PARAMETER`.
-#[unsafe(no_mangle)]
-pub extern "system" fn GetGeoInfoW(location: i32, geo_type: u32, buf: Ptr, cch: i32, langid: u16) -> i32 {
-    let buf = nt_types::wide(buf);
-    if cch < 0 || (buf == 0 && cch > 0) {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    }
-    let Some(geo) = GEOS.iter().find(|g| g.id == location && g.id != USER_REGION) else {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    };
-    if !(1..=18).contains(&geo_type) {
-        fail(err::INVALID_FLAGS);
-        return 0;
-    }
-    if langid & 0x3ff > 0x9f {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    }
-    geo_info(geo, geo_type, buf, cch, false)
-}
-
-/// `int GetGeoInfoEx(PWSTR location, GEOTYPE geoType, PWSTR geoData, int
-/// geoDataCount)` (D838): the location by its ISO 3166 code (any case) or
-/// UN M.49 code; "XX" and "001" are the World (run 48995863837). GEO_NATION
-/// and GEO_LCID are `ERROR_INVALID_FLAGS` here (observed); GEO_PARENT is the
-/// M.49 code. An empty or unknown location is `ERROR_INVALID_PARAMETER`.
-#[unsafe(no_mangle)]
-pub extern "system" fn GetGeoInfoEx(location: Ptr, geo_type: u32, buf: Ptr, cch: i32) -> i32 {
-    let location = nt_types::wide(location);
-    let buf = nt_types::wide(buf);
-    if cch < 0 || (buf == 0 && cch > 0) || location == 0 {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    }
-    let Some(geo) = GEOS.iter().find(|g| g.names.iter().any(|n| name_is(location, n))) else {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    };
-    if matches!(geo_type, 1 | 7) {
-        fail(err::INVALID_FLAGS);
-        return 0;
-    }
-    geo_info(geo, geo_type, buf, cch, true)
+    boolean(list())
 }

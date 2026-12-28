@@ -106,10 +106,12 @@ int main(void) {
         CALL("number-en-US-value", GetNumberFormatEx(L"en-US", 0, numbers[i].value, NULL, b, 128),
              lstrlenW(numbers[i].text) + 1, any, numbers[i].text);
     }
-    static const WCHAR *bad_values[] = {L"12a", L"1e5", L"", L" 12", L"+12"};
-    for (unsigned i = 0; i < 5; i++) {
+    static const WCHAR *bad_values[] = {L"12a", L"1e5", L" 12", L"+12"};
+    for (unsigned i = 0; i < 4; i++) {
         CALL("number-bad-value", GetNumberFormatEx(L"en-US", 0, bad_values[i], NULL, b, 128), 0, 87, NULL);
     }
+    // The ninth value of run 48995863837, and run B34.
+    CALL("number-empty", GetNumberFormatEx(L"en-US", 0, L"", NULL, b, 128), 5, any, L"0.00");
     CALL("number-null", GetNumberFormatEx(NULL, 0, L"1234.5", NULL, b, 128), 9, any, L"1,234.50");
     CALL("number-user-default", GetNumberFormatEx(LOCALE_NAME_USER_DEFAULT, 0, L"1234.5", NULL, b, 128), 9, any,
          L"1,234.50");

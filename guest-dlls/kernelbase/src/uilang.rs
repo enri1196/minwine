@@ -306,12 +306,18 @@ pub extern "system" fn EnumLanguageGroupLocalesW(
     boolean(enumerate())
 }
 
+/// `MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT)`, with the name of run B37.
+const PROCESS_DEFAULT: u32 = 0x400;
+
 /// The name of the language `language`, a LANGID, to `room`, as much of it as fits
 /// with its NUL: its length.
 fn language_name<T: Char>(language: u32, room: GuestSlice<T>) -> R<u32> {
     touch_room(room);
     // All of them are ASCII: a unit is a byte.
-    let name = uilang::display_name(u16::try_from(language).unwrap_or(0));
+    let name = match language {
+        PROCESS_DEFAULT => "Process Default Language",
+        _ => uilang::display_name(u16::try_from(language).unwrap_or(0)),
+    };
     let n = name.len().min(room.len() - 1);
     let mut units = units_with(&[], n)?;
     units.extend(name.bytes().take(n).map(u16::from));
