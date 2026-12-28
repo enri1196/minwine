@@ -63,6 +63,10 @@ HEX = units((0x30, 0x39), (0x41, 0x46), (0x61, 0x66))
 HEX |= {u + 0xfee0 for u in HEX}
 C3_ALPHA = 0x8000
 NO_LETTER = units((0x2b9, 0x2ba), (0x2c6, 0x2cf), (0x2ec, 0x2ec))
+# The marks that are letters, and the modifier letters that are none, in run
+# 52259299635 (D1465).
+LETTER = units((0xe31, 0xe31), (0xe34, 0xe3a), (0xe47, 0xe4e))
+NO_LETTER |= units((0x374, 0x374), (0x2e2f, 0x2e2f), (0xa67f, 0xa67f), (0xa717, 0xa71f), (0xa788, 0xa788))
 
 
 def mask(c):
@@ -76,7 +80,7 @@ def mask(c):
         m |= 0x102
     # Letters and the letter-like numbers: all with C3_ALPHA, and of the letters
     # without it those that run 51923981536's iswalpha has.
-    if (ctype[3][c] & C3_ALPHA or cat[0] == 'L') and c not in NO_LETTER:
+    if c in LETTER or (ctype[3][c] & C3_ALPHA or cat[0] == 'L') and c not in NO_LETTER:
         m |= 0x100
     if cat == 'Nd' or c in (0xb2, 0xb3, 0xb9):
         m |= 4

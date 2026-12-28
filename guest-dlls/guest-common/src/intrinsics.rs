@@ -96,6 +96,12 @@ memset:
     // `memcmp` and `strlen` take 16 bytes at a step with SSE2 (D827): a
     // byte loop was a tenth of a game's main thread. XMM0 and XMM1 are
     // volatile in Win64.
+    //
+    // `memcmp` answers -1, 0 or 1 as Windows' does (D1465): the carry of the
+    // comparison that differs, spread over EAX, with the lowest bit set. It
+    // and its byte loop are aligned: across a 64-byte line the loop took half
+    // as long again for a last byte that differs.
+    .p2align 4
     .globl memcmp
     .def memcmp; .scl 2; .type 32; .endef
 memcmp:
@@ -114,26 +120,28 @@ memcmp:
     cmp r8, 16
     jae 8b
 4:
-    xor eax, eax
     test r8, r8
     jz 5f
+    .p2align 4
 10:
     movzx eax, byte ptr [rcx]
-    movzx r9d, byte ptr [rdx]
-    sub eax, r9d
-    jnz 5f
+    cmp al, byte ptr [rdx]
+    jne 11f
     inc rcx
     inc rdx
     dec r8
     jnz 10b
 5:
+    xor eax, eax
     ret
 9:
     // The first differing byte of the block.
     bsf eax, eax
-    movzx r9d, byte ptr [rdx + rax]
-    movzx eax, byte ptr [rcx + rax]
-    sub eax, r9d
+    movzx r9d, byte ptr [rcx + rax]
+    cmp r9b, byte ptr [rdx + rax]
+11:
+    sbb eax, eax
+    or eax, 1
     ret
 
     .globl bcmp
@@ -282,7 +290,7 @@ _memset:
     ret
 
     // A byte loop: the SSE2 forms of D827 can follow when a 32-bit
-    // profile asks for them.
+    // profile asks for them. The answer is -1, 0 or 1 as in the x64 set.
     .globl _memcmp
     .def _memcmp; .scl 2; .type 32; .endef
 _memcmp:
@@ -295,14 +303,17 @@ _memcmp:
     test ecx, ecx
     jz 5f
 4:
-    movzx eax, byte ptr [esi]
-    movzx edx, byte ptr [edi]
-    sub eax, edx
-    jnz 5f
+    movzx edx, byte ptr [esi]
+    cmp dl, byte ptr [edi]
+    jne 6f
     inc esi
     inc edi
     dec ecx
     jnz 4b
+    jmp 5f
+6:
+    sbb eax, eax
+    or eax, 1
 5:
     pop edi
     pop esi

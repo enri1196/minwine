@@ -2,8 +2,8 @@
 // cflags: -fno-builtin
 //
 // What the typed rework repaired in the C runtime's files, streams, locale, times and
-// exit (D1463), each line as native runs C8 and C11 to C28 (docs/m11-evidence/typed/)
-// have it. The program checks itself: one line for each thing, and the number of
+// exit (D1463, D1465), each line as native runs C8 and C11 to C28
+// (docs/m11-evidence/typed/) have it. The program checks itself: one line for each thing, and the number of
 // those that are wrong as the exit code. An exit case and the process without
 // standard handles are children of it.
 #define entry probe_entry
@@ -1032,6 +1032,64 @@ static void random_answers(void) {
 }
 
 // What native runs C28 and C29 say of scans that end early, and of the values of the character functions.
+/// `memcmp` answers -1, 0 or 1 in every DLL that has it (run C26, D1465), wherever the
+/// bytes differ and by how much.
+static void signs(void) {
+    static const char *const dlls[] = {"ucrtbase.dll", "msvcrt.dll", "vcruntime140.dll", "ntdll.dll"};
+    static const unsigned char pairs[][2] = {{0, 1}, {0, 255}, {127, 128}, {1, 200}};
+    unsigned char a[80], b[80];
+    for (int d = 0; d < 4; d++) {
+        int(__cdecl * compare)(const void *, const void *, size_t);
+        *(void **)&compare = GetProcAddress(LoadLibraryA(dlls[d]), "memcmp");
+        int bad = !compare;
+        for (int n = 0; n <= 66 && !bad; n++) {
+            for (int i = 0; i < 80; i++)
+                a[i] = b[i] = (unsigned char)(i * 37);
+            b[n + 1] ^= 1; // behind the end: not compared
+            bad |= compare(a + 1, b + 1, (size_t)n) != 0;
+            for (int at = 0; at < n; at++) {
+                unsigned char before = a[at + 1];
+                for (int k = 0; k < 4; k++) {
+                    a[at + 1] = pairs[k][0], b[at + 1] = pairs[k][1];
+                    bad |= compare(a + 1, b + 1, (size_t)n) != -1;
+                    bad |= compare(b + 1, a + 1, (size_t)n) != 1;
+                }
+                a[at + 1] = b[at + 1] = before;
+            }
+        }
+        say(dlls[d]), check(" memcmp gives -1, 0 or 1", !bad);
+    }
+}
+
+__declspec(dllimport) int __stdcall GetStringTypeW(DWORD, const WCHAR *, int, unsigned short *);
+
+/// The letters that the table had wrong, and their neighbours (run C22, D1465).
+static void letters(void) {
+    static const struct {
+        WCHAR first, last;
+        int is;
+    } runs[] = {{0x372, 0x373, 1}, {0x374, 0x375, 0}, {0x376, 0x377, 1}, {0xE01, 0xE3A, 1}, {0xE3F, 0xE3F, 0},
+                {0xE40, 0xE4E, 1}, {0xE4F, 0xE5B, 0}, {0x2E2F, 0x2E2F, 0}, {0xA67F, 0xA67F, 0}, {0xA680, 0xA697, 1},
+                {0xA700, 0xA721, 0}, {0xA722, 0xA787, 1}, {0xA788, 0xA78A, 0}, {0xA78B, 0xA78C, 1}};
+    HANDLE old = LoadLibraryA("msvcrt.dll");
+    int(__cdecl * of[2])(unsigned short, unsigned short);
+    *(void **)&of[0] = GetProcAddress(module, "iswctype");
+    *(void **)&of[1] = GetProcAddress(old, "iswctype");
+    int bad[3] = {0, 0, 0};
+    for (int i = 0; i < (int)(sizeof runs / sizeof *runs); i++) {
+        for (int c = runs[i].first; c <= runs[i].last; c++) {
+            WCHAR one = (WCHAR)c;
+            unsigned short type = 0;
+            bad[0] += !GetStringTypeW(1, &one, 1, &type) || !!(type & 0x100) != runs[i].is;
+            for (int k = 0; k < 2; k++)
+                bad[k + 1] += !!of[k]((unsigned short)c, 0x100) != runs[i].is;
+        }
+    }
+    check("letters of GetStringTypeW", !bad[0]);
+    check("letters of ucrtbase's iswctype", !bad[1]);
+    check("letters of msvcrt's iswctype", !bad[2]);
+}
+
 static void early_ends(void) {
     F(const char *, setlocale, (int, const char *));
     F(int, _setmbcp, (int));
@@ -1230,6 +1288,8 @@ void entry(void) {
     last_answers();
     random_answers();
     halves();
+    signs();
+    letters();
     early_ends();
     make("abc", 3);
     DWORD code = child('n');
