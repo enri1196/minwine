@@ -2486,8 +2486,9 @@ guests.
   `Microsoft Primitive Provider`, and every property value of a plain and
   an HMAC open.
 - **Algorithm handles** are 32-byte, 16-aligned process-heap blocks whose
-  first `u32` is minwine's algorithm tag (`cALG`), then the table index, the
-  open flags, the chaining mode, the message block length, the effective key
+  first `u32` is minwine's algorithm tag (`cALG`), then the table index (its
+  low 7 bits; the next one is set while a thread changes the object, those
+  above number the objects, D1433), the open flags, the chaining mode, the message block length, the effective key
   length (each a `u32`) and the curve (`u64`), each its own aligned word
   (D569, D576 item 4). The tag is written last at open and cleared first at
   close (then the block is zeroed and freed), so a stale or double-closed

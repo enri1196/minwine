@@ -81,6 +81,16 @@ fn material(key: Object<AsymKey>) -> Result<(Key, Vec<u8>), u32> {
     Ok((k?, m))
 }
 
+/// What `f` finds in the key's words and a copy of its material, which is wiped
+/// after it. `f` touches no memory of the program's: a fault there would leave
+/// the copy (D1433).
+fn with_material<R>(key: Object<AsymKey>, f: impl FnOnce(&Key, &[u8]) -> R) -> Result<R, u32> {
+    let (k, mut m) = material(key)?;
+    let found = f(&k, &m);
+    wipe_vec(&mut m);
+    Ok(found)
+}
+
 /// Make a key object of `k` (and `m`, its material, if it has one) and
 /// publish it in `*out`.
 fn make_key(k: &Key, provider: HBcryptAlg, m: Option<&[u8]>, out: GuestPtr<HBcryptKey>) -> u32 {
@@ -494,93 +504,69 @@ pub extern "system" fn BCryptSignHash(
         }
         Family::Ecdh | Family::Dh | Family::MlKem | Family::CompositeMlKem => return NOT_SUPPORTED,
     }
-    let (k, mut m) = match material(key) {
-        Ok(v) => v,
-        Err(e) => return e,
-    };
-    let st = sign(&k, &m, padding, input, output, result, flags);
-    wipe_vec(&mut m);
-    st
+    sign(key, padding, input, output, result, flags).err().unwrap_or(SUCCESS)
 }
 
+/// The length of a signature with key `k` of material `m`.
+fn signature_len(k: &Key, m: &[u8]) -> Result<usize, u32> {
+    Ok(match k.family {
+        Family::Dsa => dsa::signature_len(m),
+        _ if k.family.is_rsa() => crsa::modulus_len(m),
+        _ => 2 * ecc::order_len(k.curve_id().ok_or(INVALID_HANDLE)?),
+    })
+}
+
+/// [`BCryptSignHash`] from `*pcbResult` on. The key's material is looked at
+/// anew for each thing that needs it, between the uses of the program's memory.
 fn sign(
-    k: &Key,
-    m: &[u8],
+    key: Object<AsymKey>,
     padding: GuestPtr<Padding>,
     input: GuestSlice<u8>,
     output: GuestSlice<u8>,
     result: GuestPtr<u32>,
     flags: u32,
-) -> u32 {
-    let rsa = k.family.is_rsa();
-    let size = if rsa {
-        crsa::modulus_len(m)
-    } else if k.family == Family::Dsa {
-        dsa::signature_len(m)
-    } else {
-        let Some(id) = k.curve_id() else { return INVALID_HANDLE };
-        2 * ecc::order_len(id)
-    };
+) -> Result<(), u32> {
+    let (k, size) = with_material(key, |k, m| signature_len(k, m).map(|size| (*k, size)))??;
     result.write(size as u32);
-    if let Err(e) = sign_flags(k, flags, padding, false) {
-        return e;
-    }
+    sign_flags(&k, flags, padding, false)?;
     if k.stage != Stage::Private {
-        return INVALID_PARAMETER;
+        return Err(INVALID_PARAMETER);
     }
     if output.is_null() {
-        return SUCCESS;
+        return Ok(());
     }
     if output.len() < size {
-        return BUFFER_TOO_SMALL;
+        return Err(BUFFER_TOO_SMALL);
     }
     if input.is_null() {
-        return INVALID_PARAMETER;
+        return Err(INVALID_PARAMETER);
     }
+    let len = input.len();
     let mut f = fill;
     let mut rng = Rng::new(&mut f);
-    let r = if rsa {
-        let scheme = match rsa_scheme(flags, padding) {
-            Ok(s) => s,
-            Err(e) => return e,
-        };
-        if let Err(e) = crsa::sign_check(scheme, m, input.len()) {
-            return e;
-        }
-        let msg = match copy_in(input) {
-            Ok(v) => v,
-            Err(e) => return e,
-        };
-        crsa::sign(m, scheme, &msg, &mut rng)
+    let sig = if k.family.is_rsa() {
+        let scheme = rsa_scheme(flags, padding)?;
+        with_material(key, |_, m| crsa::sign_check(scheme, m, len))??;
+        let msg = copy_in(input)?;
+        with_material(key, |_, m| crsa::sign(m, scheme, &msg, &mut rng))??
     } else if k.family == Family::Dsa {
         // r1 `dsasign-dsa1024-lengths`: exactly q's length.
-        if !dsa::input_ok(m, input.len()) {
-            return INVALID_PARAMETER;
+        if !with_material(key, |_, m| dsa::input_ok(m, len))? {
+            return Err(INVALID_PARAMETER);
         }
-        let msg = match copy_in(input) {
-            Ok(v) => v,
-            Err(e) => return e,
-        };
-        dsa::sign(m, &msg, &mut rng)
+        let msg = copy_in(input)?;
+        with_material(key, |_, m| dsa::sign(m, &msg, &mut rng))??
     } else {
         if input.is_empty() {
-            return INVALID_PARAMETER;
+            return Err(INVALID_PARAMETER);
         }
-        let Some(id) = k.curve_id() else { return INVALID_HANDLE };
+        let id = k.curve_id().ok_or(INVALID_HANDLE)?;
         let f = ecc::field_len(id);
-        let msg = match copy_in(input) {
-            Ok(v) => v,
-            Err(e) => return e,
-        };
-        ecc::sign(id, &m[2 * f..3 * f], &msg, &mut rng)
+        let msg = copy_in(input)?;
+        with_material(key, |_, m| ecc::sign(id, &m[2 * f..3 * f], &msg, &mut rng))??
     };
-    match r {
-        Ok(sig) => {
-            write_all(output.ptr(), &sig[..size]);
-            SUCCESS
-        }
-        Err(e) => e,
-    }
+    write_all(output.ptr(), &sig[..size]);
+    Ok(())
 }
 
 /// `NTSTATUS BCryptVerifySignature(BCRYPT_KEY_HANDLE hKey, VOID
@@ -894,18 +880,14 @@ pub fn crypt(dir: Dir, key: Object<AsymKey>, a: &Args) -> u32 {
     if a.flags & !(pad::NONE | pad::PKCS1 | pad::OAEP) != 0 {
         return INVALID_PARAMETER;
     }
-    let (_, mut m) = match material(key) {
-        Ok(v) => v,
-        Err(e) => return e,
-    };
-    let st = crypt_rsa(dir, &m, a);
-    wipe_vec(&mut m);
-    st
+    crypt_rsa(dir, key, a).err().unwrap_or(SUCCESS)
 }
 
-fn crypt_rsa(dir: Dir, m: &[u8], a: &Args) -> u32 {
+/// [`crypt`] from the key's size on. Its material is looked at again after the
+/// program's memory was read.
+fn crypt_rsa(dir: Dir, key: Object<AsymKey>, a: &Args) -> Result<(), u32> {
     let Args { input, padding, output, result, flags, .. } = *a;
-    let size = crsa::modulus_len(m);
+    let (size, private) = with_material(key, |_, m| (crsa::modulus_len(m), crsa::is_private(m)))?;
     // OAEP's label is read first: a NULL label with a length faults before
     // `*pcbResult` is written (r1 `rsaenc-oaep-null-label-len5
     // st=exc:0xc0000005 res=untouched`).
@@ -925,67 +907,47 @@ fn crypt_rsa(dir: Dir, m: &[u8], a: &Args) -> u32 {
     result.write(if dir == Dir::Encrypt { size as u32 } else { 0 });
     if dir == Dir::Encrypt {
         if output.is_null() {
-            return SUCCESS;
+            return Ok(());
         }
         if output.len() < size {
-            return BUFFER_TOO_SMALL;
+            return Err(BUFFER_TOO_SMALL);
         }
     }
     let scheme = if flags & pad::PKCS1 != 0 {
         Crypt::Pkcs1
     } else if flags & pad::OAEP != 0 {
         if info.is_null() {
-            return INVALID_PARAMETER;
+            return Err(INVALID_PARAMETER);
         }
         let alg = ptr::read_pointer::<u16>(field!(info, BCryptOaepPaddingInfo.alg_id));
         let label = label();
         if alg.is_null() {
-            return INVALID_PARAMETER;
+            return Err(INVALID_PARAMETER);
         }
-        let hash = match ca::hash_name(units(alg)) {
-            Ok(h) => h,
-            Err(e) => return e,
-        };
-        let l = match copy_in(label) {
-            Ok(v) => v,
-            Err(e) => return e,
-        };
-        Crypt::Oaep(hash, l.into_boxed_slice())
+        let hash = ca::hash_name(units(alg))?;
+        Crypt::Oaep(hash, copy_in(label)?.into_boxed_slice())
     } else {
         Crypt::Raw
     };
-    if input.is_null() {
-        return INVALID_PARAMETER;
+    if input.is_null() || (dir == Dir::Decrypt && !private) {
+        return Err(INVALID_PARAMETER);
     }
-    if dir == Dir::Decrypt && !crsa::is_private(m) {
-        return INVALID_PARAMETER;
-    }
-    let mut data = match copy_in(input) {
-        Ok(v) => v,
-        Err(e) => return e,
-    };
+    let mut data = copy_in(input)?;
     let mut f = fill;
     let mut rng = Rng::new(&mut f);
-    let r = match dir {
+    let r = with_material(key, |_, m| match dir {
         Dir::Encrypt => crsa::encrypt(m, &scheme, &data, &mut rng),
         Dir::Decrypt => crsa::decrypt(m, &scheme, &data, &mut rng),
-    };
+    });
     wipe_vec(&mut data);
-    let mut out = match r {
-        Ok(v) => v,
-        Err(e) => return e,
-    };
-    let st = if output.is_null() {
-        SUCCESS
-    } else if output.len() < out.len() {
-        BUFFER_TOO_SMALL
-    } else {
+    let mut out = r??;
+    let short = !output.is_null() && output.len() < out.len();
+    if !short && !output.is_null() {
         write_all(output.ptr(), &out);
-        SUCCESS
-    };
+    }
     wipe_vec(&mut out);
     result.write(out.len() as u32);
-    st
+    if short { Err(BUFFER_TOO_SMALL) } else { Ok(()) }
 }
 
 // ------------------------------------------------------------ properties

@@ -1,0 +1,21 @@
+check key.copy-of-longer yes
+check key.copy-of-other-kind yes
+check hash.copy-of-longer yes
+check key.derive-replaced yes
+check keypair.verify-replaced yes
+  the handle was not given again
+check keypair.export-replaced yes
+check hash.customize-both yes
+check hash.no-memory-under-lock yes
+check key.no-memory-under-lock yes
+check keypair.no-memory-under-lock yes
+check secret.no-memory-under-lock yes
+  faults 1 close 0 set 0 get 0
+check algorithm.mode-replaced yes
+  faults 1 close 0 set 0 get 0
+check algorithm.length-replaced yes
+  exception 0xc0000005 in m11_wow64_bcrypt_races.exe
+part sign-faults: exit code 0xc0000005
+  exception 0xc0000005 in m11_wow64_bcrypt_races.exe
+part decrypt-faults: exit code 0xc0000005
+done failures=2

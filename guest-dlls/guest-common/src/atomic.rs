@@ -44,6 +44,15 @@ impl Word for u64 {
     }
 }
 
+impl Word for i32 {
+    fn load_at(addr: u64) -> i32 {
+        ptr::load_u32(addr) as i32
+    }
+    fn store_at(addr: u64, v: i32) {
+        ptr::store_u32(addr, v as u32);
+    }
+}
+
 impl Word for f32 {
     fn load_at(addr: u64) -> f32 {
         f32::from_bits(ptr::load_u32(addr))
@@ -208,5 +217,80 @@ impl GuestPtr<u32> {
     /// not hold `old` (D1341).
     pub fn compare_exchange(self, old: u32, new: u32) -> bool {
         ptr::cas_u32(self.addr(), old, new)
+    }
+
+    /// `new` into the word, and what it held before.
+    pub fn swap(self, new: u32) -> u32 {
+        ptr::swap_u32(self.addr(), new)
+    }
+}
+
+/// 64 bits on both targets. With the methods of `GuestPtr<u32>` it makes those
+/// of a pointer-sized word, a `GuestPtr<nt_types::Ptr>` (D1425).
+impl GuestPtr<u64> {
+    /// Load the word where nothing depends on the order of other accesses, as
+    /// a critical section's owner.
+    pub fn load_relaxed(self) -> u64 {
+        ptr::load_u64_relaxed(self.addr())
+    }
+
+    /// Store as [`load_relaxed`](Self::load_relaxed) loads.
+    pub fn store_relaxed(self, v: u64) {
+        ptr::store_u64_relaxed(self.addr(), v);
+    }
+
+    /// Add `n` to the word, wrapping, and give what it held before.
+    pub fn fetch_add(self, n: u64) -> u64 {
+        ptr::fetch_add_u64(self.addr(), n)
+    }
+
+    /// Take `n` from the word, wrapping, and give what it held before.
+    pub fn fetch_sub(self, n: u64) -> u64 {
+        ptr::fetch_add_u64(self.addr(), n.wrapping_neg())
+    }
+
+    /// `new` in place of `old`: false, and nothing stored, if the word does
+    /// not hold `old`.
+    pub fn compare_exchange(self, old: u64, new: u64) -> bool {
+        ptr::cas_u64(self.addr(), old, new)
+    }
+
+    /// `new` into the word, and what it held before.
+    pub fn swap(self, new: u64) -> u64 {
+        ptr::swap_u64(self.addr(), new)
+    }
+
+    /// Store where only what came before must be seen: no locked instruction
+    /// on x64.
+    pub fn store_release(self, v: u64) {
+        ptr::store_u64_release(self.addr(), v);
+    }
+}
+
+/// An interlocked `LONG`, as a critical section's `LockCount` (D1425).
+impl GuestPtr<i32> {
+    /// Add `n` to the word, wrapping, and give what it holds then.
+    pub fn add_fetch(self, n: i32) -> i32 {
+        ptr::atomic_add_i32(self.addr(), n)
+    }
+
+    /// `new` in place of `old`: false, and nothing stored, if the word does
+    /// not hold `old`.
+    pub fn compare_exchange(self, old: i32, new: i32) -> bool {
+        ptr::compare_exchange_i32(self.addr(), old, new)
+    }
+}
+
+/// A pointer that several threads change (D1425).
+impl<T> GuestPtr<GuestPtr<T>> {
+    /// `new` into the word, and the pointer that was there.
+    pub fn swap(self, new: GuestPtr<T>) -> GuestPtr<T> {
+        GuestPtr::new(ptr::swap_ptr(self.addr(), new.addr()))
+    }
+
+    /// `new` in place of `old`: false, and nothing stored, if the word does
+    /// not hold `old`.
+    pub fn compare_exchange(self, old: GuestPtr<T>, new: GuestPtr<T>) -> bool {
+        ptr::cas_ptr(self.addr(), old.addr(), new.addr())
     }
 }

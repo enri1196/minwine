@@ -139,10 +139,10 @@ pub extern "system" fn RtlExitUserThread(status: u32) -> ! {
     // stay until after it (D783): a detach that sets a value, as a static
     // CRT's freeing its per-thread data does, finds the thread's array
     // instead of making a new one that no thread frees.
-    let fls = field!(ptr::this_teb(), Teb.fls_data);
-    crate::fls::RtlProcessFlsData(fls.read(), crate::fls::FLS_RUN_CALLBACKS);
+    let fls = || ptr::GuestPtr::new(nt_types::wide(field!(ptr::this_teb(), Teb.fls_data).read()));
+    crate::fls::RtlProcessFlsData(fls(), crate::fls::FLS_RUN_CALLBACKS);
     stubs::LdrShutdownThread();
-    crate::fls::RtlProcessFlsData(fls.read(), crate::fls::FLS_FREE);
+    crate::fls::RtlProcessFlsData(fls(), crate::fls::FLS_FREE);
     // The thread's activation stack and the frames left on it, after
     // `DLL_THREAD_DETACH`, which may still read the context (D685).
     crate::actctx::RtlFreeThreadActivationContextStack();

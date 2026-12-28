@@ -1,0 +1,14 @@
+check wait.address-faults yes
+check wait.compare-faults yes
+check wait.no-wake-lost yes
+check section.try-of-held yes
+check barrier.deleted-by-last yes
+check barrier.deleted-by-another yes
+check barrier.laps yes
+  part slist-freed does not end
+part slist-freed: exit code 0x1
+check slist.entry-gone yes
+check fls.many-threads yes
+check fls.callback-once yes
+check fls.free-while-threads-end yes
+done failures=1

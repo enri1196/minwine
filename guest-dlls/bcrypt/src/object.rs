@@ -153,9 +153,10 @@ pub fn block_of(bytes: GuestSlice<u8>) -> Result<Option<SecretBlock>, u32> {
 /// object's number.
 const KIND_BITS: u32 = 0xFF;
 
-/// The kind word of a new object of `kind`: its number is its own until 2^24
+/// The kind word of a new object of `kind`, or an algorithm object's word of its
+/// index: its number is its own until 2^24
 /// more are made.
-fn numbered(kind: u32) -> u32 {
+pub fn numbered(kind: u32) -> u32 {
     static MADE: AtomicU32 = AtomicU32::new(0);
     MADE.fetch_add(KIND_BITS + 1, Ordering::Relaxed) & !KIND_BITS | kind & KIND_BITS
 }

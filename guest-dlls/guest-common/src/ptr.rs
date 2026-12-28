@@ -2016,6 +2016,16 @@ pub fn store_u32_relaxed(addr: u64, v: u32) {
     atomic_u32(addr).store(v, Ordering::Relaxed)
 }
 
+#[inline]
+pub fn load_u64_relaxed(addr: u64) -> u64 {
+    atomic_u64(addr).load(Ordering::Relaxed)
+}
+
+#[inline]
+pub fn store_u64_relaxed(addr: u64, v: u64) {
+    atomic_u64(addr).store(v, Ordering::Relaxed)
+}
+
 /// Returns the previous value.
 pub fn swap_u32(addr: u64, v: u32) -> u32 {
     atomic_u32(addr).swap(v, Ordering::SeqCst)
