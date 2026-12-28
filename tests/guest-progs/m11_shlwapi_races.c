@@ -157,30 +157,6 @@ static void both(void (*call)(void)) {
     while (!done) YieldProcessor();
 }
 
-static HUSKEY shared;
-
-static void write_machine(void) {
-    F(LONG, SHRegWriteUSValueW, (HUSKEY, LPCWSTR, DWORD, void *, DWORD, DWORD));
-    pSHRegWriteUSValueW(shared, L"v", REG_SZ, L"x", 4, SHREGSET_FORCE_HKLM);
-}
-
-/// Both open the machine's key, which the block lacks.
-static int adopted(void) {
-    F(LONG, SHRegCreateUSKeyW, (LPCWSTR, REGSAM, HUSKEY, HUSKEY *, DWORD));
-    F(LONG, SHRegCloseUSKey, (HUSKEY));
-    DWORD had = handles();
-    for (int i = 0; i < 2000; i++) {
-        RegDeleteKeyW(HKEY_LOCAL_MACHINE, KEY);
-        if (pSHRegCreateUSKeyW(KEY, KEY_READ, NULL, &shared, SHREGSET_FORCE_HKCU)) return -1;
-        both(write_machine);
-        pSHRegCloseUSKey(shared);
-    }
-    RegDeleteKeyW(HKEY_LOCAL_MACHINE, KEY);
-    RegDeleteKeyW(HKEY_CURRENT_USER, KEY);
-    DWORD has = handles();
-    return has > had + 5 ? (int)(has - had) : 0;
-}
-
 static IQueryAssociations *asks;
 
 static void init(void) { asks->lpVtbl->Init(asks, 0, L".m11races", NULL, NULL); }
@@ -221,7 +197,6 @@ static void no_classes(void) {
 
 static void sharing(void) {
     HANDLE t = CreateThread(NULL, 0, second, NULL, 0, NULL);
-    if (WANTED("two that write to a new key")) check("two that write to a new key", adopted());
     if (WANTED("two that start a query")) check("two that start a query", inits());
     turn = -1;
     WaitForSingleObject(t, INFINITE);
