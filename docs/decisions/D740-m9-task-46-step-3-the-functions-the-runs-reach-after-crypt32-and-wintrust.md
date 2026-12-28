@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-07
 - **Milestone:** M9
-- **Amended by:** D798, D1324, D1416
+- **Amended by:** D798, D1324, D1416, D1445
 - **Superseded by:** —
 
 **Decision.** After crypt32 and wintrust (D739), Task 46 step 3 runs
