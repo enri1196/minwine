@@ -86,10 +86,10 @@ fn decode(bytes: &[u8]) -> R<(Units, Kind)> {
 /// sections, no keys).
 fn contents(name: Option<&Text>) -> Option<Units> {
     let path = file_name(name).ok()?;
-    let file = File::open(path.ptr(), owned::GENERIC_READ, owned::SHARE_ALL, owned::OPEN_EXISTING).ok()?;
     let bytes = {
+        let file = File::open(path.ptr(), owned::GENERIC_READ, owned::SHARE_ALL, owned::OPEN_EXISTING).ok()?;
         // A file system without locks is read all the same.
-        let _locked = file.lock(LockKind::Shared);
+        let _ = file.lock(LockKind::Shared);
         file.contents(LARGEST).ok()?
     };
     decode(&bytes).ok().map(|(u, _)| u)
@@ -350,7 +350,7 @@ fn edit_file(name: Option<&Text>, edit: impl FnOnce(&[u16], &mut dyn FnMut(&[u16
     let access = owned::GENERIC_READ | owned::GENERIC_WRITE;
     let file = File::open(path.ptr(), access, owned::SHARE_READ_WRITE, owned::OPEN_ALWAYS)?;
     // A file system without locks is written all the same.
-    let _locked = file.lock(LockKind::Exclusive);
+    let _ = file.lock(LockKind::Exclusive);
     let (text, kind) = decode(&file.contents(LARGEST)?)?;
     let mut new: Units = text::empty();
     let mut full = false;
