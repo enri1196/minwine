@@ -137,8 +137,9 @@ const OLD_WIN_VERSION: Win32 = Win32(1150);
 
 fn verify(wanted: &Version, type_mask: u32, conditions: u64) -> u32 {
     boolean(rtl::version::verify(&compat(), wanted, type_mask, conditions).map_err(|status| match status {
+        // Also a type without a condition (run B29).
         NtStatus::REVISION_MISMATCH => OLD_WIN_VERSION,
-        // An empty type mask or condition.
+        _ if type_mask != 0 => OLD_WIN_VERSION,
         _ => BAD_ARGUMENTS,
     }))
 }

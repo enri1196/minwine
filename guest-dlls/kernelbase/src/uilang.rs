@@ -109,10 +109,16 @@ pub extern "system" fn GetThreadPreferredUILanguages(
     size: GuestPtr<u32>,
 ) -> u32 {
     let query = || {
-        let (count, size) = (given(count)?, given(size)?);
-        let room = room_at(list, size.read());
-        check(ntdll::RtlGetThreadPreferredUILanguages(flags, count, list, size))
-            .inspect_err(|_| GuestSlice::new(list, room.len().min(2)).fill(0))
+        let room = room_at(list, given(size)?.read());
+        if list.is_null() && size.read() != 0 {
+            return Err(Win32::INVALID_PARAMETER);
+        }
+        // Without a count the list may still be too long for the room (run B29).
+        let mut there = 0;
+        let at = if count.is_null() { GuestPtr::of(&mut there) } else { count };
+        check(ntdll::RtlGetThreadPreferredUILanguages(flags, at, list, size))
+            .inspect_err(|_| GuestSlice::new(list, room.len().min(2)).fill(0))?;
+        given(count).map(|_| ())
     };
     boolean(query())
 }

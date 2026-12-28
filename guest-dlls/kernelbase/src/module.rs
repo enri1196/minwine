@@ -15,7 +15,7 @@ use nt_types::{NtStatus, wide};
 use crate::answer::*;
 use crate::create::basic;
 use crate::datafile;
-use crate::fileops::full_path;
+use crate::fileops::{attributes, full_path};
 use crate::handle::{HModule, Handle};
 use crate::nt::{self, imports as ntdll};
 use crate::psapi::{self, Name};
@@ -30,6 +30,16 @@ pub(crate) fn exe() -> HModule {
 /// No function takes a module's name of 32,766 units or more (run B28).
 fn not_too_long(name: &Text) -> R<()> {
     if name.units().len() < 32_766 { Ok(()) } else { Err(FILENAME_EXCED_RANGE) }
+}
+
+/// A module's name: one in ANSI that is too long only as a UTF-16 string is
+/// `ERROR_INVALID_PARAMETER` (run B29).
+fn name_at<T: Char>(name: GuestPtr<T>) -> R<Text> {
+    let ansi = size_of::<T>() == 1;
+    if ansi && (32_767..65_535).contains(&T::length(name)) {
+        return Err(Win32::INVALID_PARAMETER);
+    }
+    Text::new(name)
 }
 
 /// The loaded module `name`.
@@ -64,7 +74,7 @@ pub(crate) fn referenced_by_name(name: &Text) -> R<HModule> {
 }
 
 fn handle<T: Char>(name: GuestPtr<T>) -> R<HModule> {
-    Text::optional(name)?.map_or(Ok(exe()), |name| by_name(&name))
+    if name.is_null() { Ok(exe()) } else { by_name(&name_at(name)?) }
 }
 
 /// `HMODULE GetModuleHandleW(LPCWSTR lpModuleName)`: NULL is the exe.
@@ -154,11 +164,34 @@ pub struct DllPath(usize);
 /// `*DllCharacteristics` of `LdrLoadDll` that leaves the imports alone.
 const NO_IMPORTS: u32 = 2;
 
+/// `name` without the spaces and dots behind it, as Windows loads a module (run B29); a
+/// data file's name is a path like any other. One dot stays where it says that the name
+/// has no extension.
+fn ends_trimmed(name: Text) -> R<Text> {
+    let units = name.units();
+    let is = |unit: u16, c: u8| unit == u16::from(c);
+    let kept = units.iter().rposition(|&c| !is(c, b' ') && !is(c, b'.')).map_or(0, |last| last + 1);
+    if kept == units.len() {
+        return Ok(name);
+    }
+    if kept == 0 {
+        return Err(Win32::INVALID_PARAMETER);
+    }
+    let file = units[..kept].rsplit(|&c| is(c, b'\\') || is(c, b'/')).next();
+    let extension = file.is_some_and(|file| file.contains(&u16::from(b'.')));
+    let dot = !extension && units[kept..].contains(&u16::from(b'.'));
+    let mut trimmed = units_with(&units[..kept], 2)?;
+    if dot {
+        trimmed.push(b'.'.into());
+    }
+    Ok(Text::ended(trimmed))
+}
+
 fn load<T: Char>(name: GuestPtr<T>, file: Handle, flags: u32) -> R<HModule> {
     if name.is_null() || !file.is_null() || name.read() == T::default() {
         return Err(Win32::INVALID_PARAMETER);
     }
-    let name = Text::new(name)?;
+    let name = name_at(name)?;
     let kind = ntdll::RtlDetermineDosPathNameType_U(name.ptr());
     // LOAD_WITH_ALTERED_SEARCH_PATH "cannot be combined with any
     // LOAD_LIBRARY_SEARCH flag"; with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR "the
@@ -181,6 +214,7 @@ fn load<T: Char>(name: GuestPtr<T>, file: Handle, flags: u32) -> R<HModule> {
         };
         return datafile::load(&name, kind, flags & SEARCH_FLAGS);
     }
+    let name = ends_trimmed(name)?;
     let has_directory = name.units().iter().any(|&c| c == u16::from(b'\\') || c == u16::from(b'/'));
     // A relative path with a directory part is made absolute here, as
     // Windows does; the loader only takes names and absolute paths. A
@@ -400,11 +434,21 @@ fn counted(name: GuestPtr<u16>) -> R<UnicodeString> {
 }
 
 /// `DLL_DIRECTORY_COOKIE AddDllDirectory(PCWSTR NewDirectory)`. A path that is
-/// not absolute is `ERROR_INVALID_PARAMETER`, as on Windows (D179).
+/// not absolute is `ERROR_INVALID_PARAMETER`, as on Windows (D179); one of 260 characters
+/// or more `ERROR_FILENAME_EXCED_RANGE`, and what is not there has its own error (run B29).
 #[unsafe(no_mangle)]
 pub extern "system" fn AddDllDirectory(directory: GuestPtr<u16>) -> DllDirectory {
     let add = |directory| {
-        let mut name = counted(given(directory)?)?;
+        let name = Text::new(given(directory)?)?;
+        let kind = ntdll::RtlDetermineDosPathNameType_U(name.ptr());
+        if !matches!(kind, path_type::UNC | path_type::DRIVE_ABSOLUTE | path_type::DEVICE) {
+            return Err(Win32::INVALID_PARAMETER);
+        }
+        if name.units().len() >= 260 {
+            return Err(FILENAME_EXCED_RANGE);
+        }
+        attributes(name.ptr())?;
+        let mut name = counted(name.ptr())?;
         let mut cookie = DllDirectory::NULL;
         check(ntdll::LdrAddDllDirectory(GuestPtr::of(&mut name), GuestPtr::of(&mut cookie)))?;
         Ok(cookie)

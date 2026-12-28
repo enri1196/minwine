@@ -4,7 +4,7 @@
 //! `RtlCreateActivationContext`.
 
 use alloc::vec::Vec;
-use core::mem::ManuallyDrop;
+use core::mem::{ManuallyDrop, offset_of};
 use core::ops::Range;
 
 use guest_common::field;
@@ -18,7 +18,7 @@ use pe_core::resource_file;
 
 use crate::answer::*;
 use crate::file_version::read_whole;
-use crate::fileops::full_path;
+use crate::fileops::{attributes, full_path};
 use crate::find::Files;
 use crate::imports::{HeapBlock, ProcessHeap};
 use crate::nt::{self, imports as ntdll};
@@ -46,6 +46,15 @@ const FLAG_SET_PROCESS_DEFAULT: u32 = 0x10;
 const FLAG_ASSEMBLY_DIRECTORY_VALID: u32 = 0x4;
 const FLAG_HMODULE_VALID: u32 = 0x80;
 const FLAGS_KNOWN: u32 = 0xFF;
+/// The fields that need a flag, and the size with which the structure has them.
+const OPTIONAL_FIELDS: [(u32, usize); 6] = [
+    (0x1, offset_of!(ActCtxW, lang_id)),
+    (0x2, offset_of!(ActCtxW, assembly_directory)),
+    (FLAG_ASSEMBLY_DIRECTORY_VALID, offset_of!(ActCtxW, resource_name)),
+    (FLAG_RESOURCE_NAME_VALID, offset_of!(ActCtxW, application_name)),
+    (0x20, offset_of!(ActCtxW, module)),
+    (FLAG_HMODULE_VALID, size_of::<ActCtxW>()),
+];
 
 /// `RT_MANIFEST`.
 const RT_MANIFEST: u32 = 24;
@@ -54,6 +63,10 @@ const RESOURCE_DATA_NOT_FOUND: Win32 = Win32(1812);
 const RESOURCE_TYPE_NOT_FOUND: Win32 = Win32(1813);
 const RESOURCE_NAME_NOT_FOUND: Win32 = Win32(1814);
 const SXS_PROCESS_DEFAULT_ALREADY_SET: Win32 = Win32(14011);
+const SXS_KEY_NOT_FOUND: Win32 = Win32(14007);
+/// The highest `PROCESSOR_ARCHITECTURE_*`; Windows refuses 77 (run B29).
+const ARCHITECTURES: u16 = 14;
+const ARCHITECTURE_UNKNOWN: u16 = 0xFFFF;
 
 /// Assemblies one `CreateActCtx` loads (a bound of this implementation).
 const MAX_ITEMS: usize = 16;
@@ -263,15 +276,24 @@ fn compiled(bytes: &[u8], path: &[u8], app: Bytes) -> Result<Bytes, Error> {
 }
 
 /// `CreateActCtx` with the structure `asked`: `ACTCTXA`'s layout is `ACTCTXW`'s. A
-/// field counts when its flag is given, and is read once.
+/// field counts when its flag is given, which the structure's size must reach (run B29),
+/// and is read once.
 fn create<T: Char>(asked: GuestPtr<ActCtxW>) -> R<HActCtx> {
     let size = field!(given(asked)?, ActCtxW.cb_size).read();
     let flags = field!(asked, ActCtxW.flags).read();
-    let source = GuestPtr::<T>::new(wide(field!(asked, ActCtxW.source).read()));
-    if size == 0 || flags & !FLAGS_KNOWN != 0 {
+    let is = |flag| flags & flag != 0;
+    let needed = OPTIONAL_FIELDS.iter().filter(|&&(flag, _)| is(flag)).map(|&(_, end)| end).max();
+    let needed = needed.unwrap_or(offset_of!(ActCtxW, processor_architecture));
+    if (size as usize) < needed || flags & !FLAGS_KNOWN != 0 {
         return Err(Win32::INVALID_PARAMETER);
     }
-    let is = |flag| flags & flag != 0;
+    if is(0x1) {
+        let architecture = field!(asked, ActCtxW.processor_architecture).read();
+        if architecture > ARCHITECTURES && architecture != ARCHITECTURE_UNKNOWN {
+            return Err(Win32::INVALID_PARAMETER);
+        }
+    }
+    let source = GuestPtr::<T>::new(wide(field!(asked, ActCtxW.source).read()));
     if source.is_null() {
         // Without a source: a module's resource is 126 (run r2), a module
         // alone 14001 (fixture run r1), nothing at all 87.
@@ -282,13 +304,24 @@ fn create<T: Char>(asked: GuestPtr<ActCtxW>) -> R<HActCtx> {
         });
     }
     let directory = match is(FLAG_ASSEMBLY_DIRECTORY_VALID) {
-        true => GuestPtr::<T>::new(wide(field!(asked, ActCtxW.assembly_directory).read())),
+        true => given(GuestPtr::<T>::new(wide(field!(asked, ActCtxW.assembly_directory).read())))?,
         false => GuestPtr::null(),
     };
     let resource = is(FLAG_RESOURCE_NAME_VALID).then(|| wide(field!(asked, ActCtxW.resource_name).read()));
     touch!(source, directory);
 
-    let path = Text::ended(full_path(Text::new(source)?.ptr())?.0);
+    let (source, directory) = (Text::new(source)?, Text::optional(directory)?);
+    // What Windows says of an empty name, an empty directory and one that is missing (run B29).
+    if source.units().is_empty() {
+        return Err(Win32::NOT_ENOUGH_MEMORY);
+    }
+    if let Some(directory) = &directory {
+        if directory.units().is_empty() {
+            return Err(Win32::INVALID_PARAMETER);
+        }
+        attributes(directory.ptr()).map_err(|_| Win32::PATH_NOT_FOUND)?;
+    }
+    let path = Text::ended(full_path(source.ptr())?.0);
     let name = utf8(path.units())?;
     let file = read_whole(path)?;
     let manifest: &[u8] = match resource {
@@ -303,8 +336,8 @@ fn create<T: Char>(asked: GuestPtr<ActCtxW>) -> R<HActCtx> {
         None => &file,
     };
     // Where private assemblies are: the directory that is given, or the source's.
-    let given = Text::optional(directory)?.map(|directory| utf8(directory.units())).transpose()?;
-    let app = match &given {
+    let directory = directory.map(|directory| utf8(directory.units())).transpose()?;
+    let app = match &directory {
         Some(directory) => as_str(directory).trim_end_matches('\\'),
         None => as_str(&name).rsplit_once('\\').map_or("", |(directory, _)| directory),
     };
@@ -418,7 +451,12 @@ pub extern "system" fn QueryActCtxW(
     needed: GuestPtr<usize>,
 ) -> u32 {
     boolean(query_flags(flags).and_then(|flags| {
-        check(ntdll::RtlQueryInformationActivationContext(flags, context, part, class, buffer, size, needed))
+        let query = ntdll::RtlQueryInformationActivationContext;
+        check(query(flags, context, part, class, buffer, size, needed)).map_err(|e| match e {
+            // A buffer that is too short needs a place for its size (run B29).
+            Win32::INSUFFICIENT_BUFFER if needed.is_null() => Win32::INVALID_PARAMETER,
+            e => e,
+        })
     }))
 }
 
@@ -449,7 +487,8 @@ fn find_string<T: Char>(
 ) -> R<()> {
     touch_out(data.cast::<u32>());
     let key = Text::new(given(key)?)?;
-    let mut name: UnicodeString = nt::string(key.units()).map_err(|_| Win32::INVALID_PARAMETER)?;
+    // No section has a name that is too long for one (run B29).
+    let mut name: UnicodeString = nt::string(key.units()).map_err(|_| SXS_KEY_NOT_FOUND)?;
     check(ntdll::RtlFindActivationContextSectionString(flags, extension, section, GuestPtr::of(&mut name), data))
 }
 

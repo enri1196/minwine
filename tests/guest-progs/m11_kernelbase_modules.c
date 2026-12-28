@@ -216,7 +216,7 @@ static void f_names(void) {
     SAY("F-names: AddDllDirectory of a missing directory", AddDllDirectory(L"C:\\no-such-directory"));
     SAY("F-names: SetDllDirectoryW of a bad place", SetDllDirectoryW((WCHAR *)nowhere));
     SetDllDirectoryW(L"C:\\Windows");
-    SAY_NUMBER("F-names: GetDllDirectoryW without a place", GetDllDirectoryW(100, NULL));
+    // Without a place GetDllDirectoryW faults on Windows, a lock held (run B29).
     SAY_NUMBER("F-names: GetDllDirectoryW without room", GetDllDirectoryW(0, w));
     SAY_NUMBER("F-names: GetDllDirectoryW with room for 3", GetDllDirectoryW(3, w));
     printf("F-names: the first character is then %u, the second %u\n", w[0], w[1]);

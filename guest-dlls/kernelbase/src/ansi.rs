@@ -77,6 +77,23 @@ pub fn encode(units: impl Iterator<Item = u16>, mut f: impl FnMut(u8)) {
     }
 }
 
+/// How many of `units` there are in `room` bytes, no character cut in two.
+pub fn fitting(units: &[u16], room: usize) -> usize {
+    if !utf8() {
+        return units.len().min(room);
+    }
+    let (mut bytes, mut kept) = (0, 0);
+    for c in char::decode_utf16(units.iter().copied()) {
+        let c = c.unwrap_or(char::REPLACEMENT_CHARACTER);
+        bytes += c.len_utf8();
+        if bytes > room {
+            break;
+        }
+        kept += c.len_utf16();
+    }
+    kept
+}
+
 /// The bytes [`encode`] produces.
 pub fn encode_len(units: impl Iterator<Item = u16>) -> usize {
     let mut k = 0;

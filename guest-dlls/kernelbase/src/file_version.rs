@@ -13,13 +13,18 @@ use crate::search;
 use crate::text::*;
 use crate::touch;
 
+/// What Windows says without a name (run B29).
+const RESOURCE_DATA_NOT_FOUND: Win32 = Win32(1812);
+/// A file without a resource directory; also what `VerQueryValue` does not find (run B29).
+const RESOURCE_TYPE_NOT_FOUND: Win32 = Win32(1813);
+
 /// Open the file `name` for reading. With `search`, a bare name (no `\`, `/` or
 /// drive) is looked for in the standard search order and is
 /// `ERROR_FILE_NOT_FOUND` when no directory has it (D902); any other name,
 /// and every name without `search`, is opened as it is.
 fn open(name: Text, search: bool) -> R<File> {
     if name.units().is_empty() {
-        return Err(Win32::INVALID_PARAMETER);
+        return Err(RESOURCE_DATA_NOT_FOUND);
     }
     let search = search && rtl::path::is_bare_name(name.units().iter().copied());
     let name = if search { search::standard(name.units())? } else { name };
@@ -97,61 +102,60 @@ pub(crate) fn read_whole(name: Text) -> R<Bytes> {
 /// `ERROR_RESOURCE_TYPE_NOT_FOUND` (1813: observed, native run 48995863837,
 /// D834); one without RT_VERSION `ERROR_RESOURCE_NAME_NOT_FOUND` (1814,
 /// D197, not observed).
-fn with_version<V>(name: Text, flags: u32, f: impl FnOnce(&[u8]) -> R<V>) -> R<V> {
-    if flags & !7 != 0 {
-        return Err(Win32::INVALID_PARAMETER);
+fn with_version<T: Char, V>(name: GuestPtr<T>, f: impl FnOnce(&[u8]) -> R<V>) -> R<V> {
+    if name.is_null() {
+        return Err(RESOURCE_DATA_NOT_FOUND);
     }
-    let file = resources(&open(name, true)?)?;
+    let file = resources(&open(Text::new(name)?, true)?)?;
     f(resource_file::version(&file).map_err(|e| {
         Win32(match e {
-            resource_file::PeError::MissingResource => 1813,
+            resource_file::PeError::MissingResource => RESOURCE_TYPE_NOT_FOUND.0,
             resource_file::PeError::MissingVersion => 1814,
             _ => 13,
         })
     })?)
 }
 
-/// The 4 bytes `GetFileVersionInfo(Ex)A` writes right after the block's
-/// `wLength` bytes when the buffer has the room `GetFileVersionInfoSizeA`
-/// asks for (D767). The ANSI copies of the strings follow them, each at its
-/// wide value's offset in the block, so each has the wide value's own bytes
-/// of room. These bytes are minwine's own mark: what Windows writes in the
-/// room besides the strings is not observed (inferred).
+/// The 4 bytes that `GetFileVersionInfo` writes right after the block's `wLength` bytes
+/// when the buffer has the room `GetFileVersionInfoSize` asks for (D767). The ANSI copies
+/// of the strings follow them, each at its wide value's offset in the block. These bytes
+/// are minwine's own mark: what Windows writes in the room besides the strings is not
+/// observed (inferred).
 const ANSI_ROOM: [u8; 4] = *b"ANSI";
 
 /// The string of `n` units at `at` of `block` in the ANSI code page (D314), its NUL
-/// among them when it has one. `None` when that, with a NUL, needs more than the `2n`
-/// bytes the wide value has (UTF-8 can: inferred to fail).
-fn ansi_value(block: &[u8], at: usize, n: u32) -> R<Option<Bytes>> {
-    let room = 2 * n as usize;
-    let Some(wide) = block.get(at..at + room) else { return Ok(None) };
+/// among them when it has one. `None` when that, with a NUL, needs more than `room`.
+fn ansi_value(block: &[u8], (at, n): (usize, u32), room: usize) -> R<Option<Bytes>> {
+    let Some(wide) = block.get(at..at + 2 * n as usize) else { return Ok(None) };
     let units = || wide.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c));
     let nul = units().next_back() != Some(0);
-    if ansi::encode_len(units()) + usize::from(nul) > room {
+    let length = ansi::encode_len(units());
+    if length + usize::from(nul) > room {
         return Ok(None);
     }
-    let mut bytes = with_room(room)?;
+    let mut bytes = with_room(length)?;
     ansi::encode(units(), |b| bytes.push(b));
     Ok(Some(bytes))
 }
 
-/// How much room there is asked for a block of `n` bytes.
+/// How much room there is asked for a block of `n` bytes: 492 for 242 (run B29).
 fn wanted(n: usize) -> usize {
-    2 * n + 4
+    2 * n.next_multiple_of(4) + ANSI_ROOM.len()
 }
 
-/// Copy the block `v` to `out` for the ANSI functions (D767).
-/// With room for the 2n + 4 bytes `GetFileVersionInfoSizeA` gave, the room
-/// after the block gets [`ANSI_ROOM`] and each `\StringFileInfo` string in
-/// the ANSI code page, NUL-terminated, at its wide value's offset; the rest
-/// of the room is zero. A shorter buffer gets the block as the wide
-/// functions copy it, and no mark.
-fn ansi_block(v: &[u8], out: GuestSlice<u8>) -> R<()> {
+/// The room for the ANSI copies behind a block of `n` bytes and the mark.
+fn strings_room(n: usize) -> usize {
+    wanted(n) - n - ANSI_ROOM.len()
+}
+
+/// Copy the block `v` to `out`, as much as there is room for. With the room that
+/// `GetFileVersionInfoSize` asks for, [`ANSI_ROOM`] is behind it and then each
+/// `\StringFileInfo` string in the ANSI code page at its wide value's offset, up to where
+/// the next one's is: a string can be longer in UTF-8. The rest of the room is zero. The
+/// wide functions do the same (`VerQueryValueA` finds a string in their block, run B29).
+fn copied(v: &[u8], out: GuestSlice<u8>) -> R<()> {
     if out.len() < wanted(v.len()) {
-        wide_block(v, out)?;
-        if out.len() >= v.len() + ANSI_ROOM.len() {
-            put(out.ptr().add(v.len()), &[0; ANSI_ROOM.len()]);
-        }
+        put(out.ptr(), &v[..v.len().min(out.len())]);
         return Ok(());
     }
     let mut all: Bytes = zeroed(wanted(v.len()))?;
@@ -160,46 +164,60 @@ fn ansi_block(v: &[u8], out: GuestSlice<u8>) -> R<()> {
     let (mark, strings) = room.split_at_mut(ANSI_ROOM.len());
     mark.copy_from_slice(&ANSI_ROOM);
     let mut done = Ok(());
-    resource_file::string_values(v, |at, n| match ansi_value(v, at, n) {
-        Ok(Some(value)) => strings[at..at + value.len()].copy_from_slice(&value),
+    let mut convert = |value: (usize, u32), end: usize| match ansi_value(v, value, end - value.0) {
+        Ok(Some(text)) => strings[value.0..value.0 + text.len()].copy_from_slice(&text),
         Ok(None) => {}
         Err(e) => done = Err(e),
+    };
+    let mut last: Option<(usize, u32)> = None;
+    resource_file::string_values(v, |at, n| {
+        if let Some(before) = last.replace((at, n)) {
+            convert(before, at);
+        }
     });
+    if let Some(last) = last {
+        convert(last, strings_room(v.len()));
+    }
     done?;
     put(out.ptr(), &all);
     Ok(())
 }
 
-/// Copy the block `v` to `out`, as much as there is room for, for the wide functions
-/// (D768).
-fn wide_block(v: &[u8], out: GuestSlice<u8>) -> R<()> {
-    put(out.ptr(), &v[..v.len().min(out.len())]);
-    if out.len() >= wanted(v.len()) {
-        GuestSlice::new(out.ptr().add(v.len()), wanted(v.len()) - v.len()).fill(0);
-    }
-    Ok(())
+/// Where the ANSI copy of the string at `at` of the block `v` must end.
+fn copy_end(v: &[u8], at: usize) -> usize {
+    let mut end = strings_room(v.len());
+    resource_file::string_values(v, |other, _| {
+        if other > at {
+            end = end.min(other);
+        }
+    });
+    end
 }
 
-fn info_size<T: Char>(flags: u32, name: GuestPtr<T>, handle: GuestPtr<u32>) -> R<u32> {
+fn info_size<T: Char>(name: GuestPtr<T>, handle: GuestPtr<u32>) -> R<u32> {
     if !handle.is_null() {
         handle.write(0);
     }
-    let name = Text::new(given(name)?)?;
-    with_version(name, flags, |v| Ok(wanted(v.len()) as u32))
+    if !name.is_null() {
+        touch(name);
+    }
+    with_version(name, |v| Ok(wanted(v.len()) as u32))
 }
 
-fn info<T: Char>(
-    flags: u32,
-    name: GuestPtr<T>,
-    out: GuestSlice<u8>,
-    copied: impl FnOnce(&[u8], GuestSlice<u8>) -> R<()>,
-) -> u32 {
+/// The smallest buffer: the head of a block. Windows refuses 0 and 1 (run B29), the rest
+/// is inferred.
+const BLOCK_HEAD: usize = 6;
+
+fn info<T: Char>(name: GuestPtr<T>, out: GuestSlice<u8>) -> u32 {
     let info = || {
-        if out.is_null() || out.is_empty() {
+        if out.is_null() {
             return Err(Win32::INVALID_PARAMETER);
         }
+        if out.len() < BLOCK_HEAD {
+            return Err(Win32::INSUFFICIENT_BUFFER);
+        }
         touch_room(out);
-        with_version(Text::new(given(name)?)?, flags, |v| copied(v, out))
+        with_version(name, |v| copied(v, out))
     };
     boolean(info())
 }
@@ -209,44 +227,39 @@ fn room(out: GuestPtr<u8>, size: u32) -> GuestSlice<u8> {
     GuestSlice::new(out, size as usize)
 }
 
-/// The flags of the functions without them: `FILE_VER_GET_NEUTRAL`.
-const NEUTRAL: u32 = 2;
-
 /// `DWORD GetFileVersionInfoSizeExW(DWORD dwFlags, LPCWSTR lpwstrFilename,
 /// LPDWORD lpdwHandle)`: twice the block's size plus 4, as the A size is
 /// (D767); Windows answered the W size equal to the A size in native run
-/// 48503769901 (D768). 0 when there is no block.
+/// 48503769901 (D768). 0 when there is no block. No flag is refused (run B29), and none
+/// changes the block that is found.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileVersionInfoSizeExW(flags: u32, name: GuestPtr<u16>, handle: GuestPtr<u32>) -> u32 {
-    or_zero(info_size(flags, name, handle))
+pub extern "system" fn GetFileVersionInfoSizeExW(_flags: u32, name: GuestPtr<u16>, handle: GuestPtr<u32>) -> u32 {
+    or_zero(info_size(name, handle))
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileVersionInfoSizeW(name: GuestPtr<u16>, handle: GuestPtr<u32>) -> u32 {
-    or_zero(info_size(NEUTRAL, name, handle))
+    or_zero(info_size(name, handle))
 }
 
 /// `BOOL GetFileVersionInfoExW(DWORD dwFlags, LPCWSTR lpwstrFilename, DWORD
 /// dwHandle, DWORD dwLen, LPVOID lpData)`: the block, truncated to `dwLen`.
-/// With the 2n + 4 bytes `GetFileVersionInfoSizeExW` asks for, the n + 4
-/// bytes of room after the block are zero (D768): what Windows writes there
-/// is not observed (inferred), and with no [`ANSI_ROOM`] mark
-/// `VerQueryValueA` fails a string on this block, as D767 has it. A
-/// shorter buffer gets the block alone.
+/// With the room `GetFileVersionInfoSizeExW` asks for, the ANSI copies are behind it
+/// ([`copied`]).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileVersionInfoExW(
-    flags: u32,
+    _flags: u32,
     name: GuestPtr<u16>,
     _handle: u32,
     size: u32,
     out: GuestPtr<u8>,
 ) -> u32 {
-    info(flags, name, room(out, size), wide_block)
+    info(name, room(out, size))
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileVersionInfoW(name: GuestPtr<u16>, _handle: u32, size: u32, out: GuestPtr<u8>) -> u32 {
-    info(NEUTRAL, name, room(out, size), wide_block)
+    info(name, room(out, size))
 }
 
 /// `DWORD GetFileVersionInfoSizeExA(DWORD dwFlags, LPCSTR lptstrFilename,
@@ -254,33 +267,33 @@ pub extern "system" fn GetFileVersionInfoW(name: GuestPtr<u16>, _handle: u32, si
 /// copies of its strings (D767; Windows answered 2n + 4 in native run
 /// 48496565596). The wide size, which is the same (D768).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileVersionInfoSizeExA(flags: u32, name: GuestPtr<u8>, handle: GuestPtr<u32>) -> u32 {
-    or_zero(info_size(flags, name, handle))
+pub extern "system" fn GetFileVersionInfoSizeExA(_flags: u32, name: GuestPtr<u8>, handle: GuestPtr<u32>) -> u32 {
+    or_zero(info_size(name, handle))
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileVersionInfoSizeA(name: GuestPtr<u8>, handle: GuestPtr<u32>) -> u32 {
-    or_zero(info_size(NEUTRAL, name, handle))
+    or_zero(info_size(name, handle))
 }
 
 /// `BOOL GetFileVersionInfoExA(DWORD dwFlags, LPCSTR lpwstrFilename, DWORD
 /// dwHandle, DWORD dwLen, LPVOID lpData)`: the block, and with the room
 /// `GetFileVersionInfoSizeExA` asks for, the ANSI copies of its strings
-/// that `VerQueryValueA` answers (D767, [`ansi_block`]).
+/// that `VerQueryValueA` answers (D767, [`copied`]).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileVersionInfoExA(
-    flags: u32,
+    _flags: u32,
     name: GuestPtr<u8>,
     _handle: u32,
     size: u32,
     out: GuestPtr<u8>,
 ) -> u32 {
-    info(flags, name, room(out, size), ansi_block)
+    info(name, room(out, size))
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileVersionInfoA(name: GuestPtr<u8>, _handle: u32, size: u32, out: GuestPtr<u8>) -> u32 {
-    info(NEUTRAL, name, room(out, size), ansi_block)
+    info(name, room(out, size))
 }
 
 // Private app-file placement only. Shared-system policy and in-use detection
@@ -386,6 +399,9 @@ impl Value {
     /// The one that `path` names, if it is there.
     fn find(block: GuestPtr<VersionBlock>, path: &[u16]) -> R<Option<Value>> {
         let size = block.cast::<u16>().read();
+        if size == 0 {
+            return Err(Win32::INVALID_DATA);
+        }
         let mut copy = copy_in(GuestSlice::new(block.cast::<u8>(), size.into()), 0)?;
         // The length was read before: the copy says the same.
         if let Some(head) = copy.get_mut(..2) {
@@ -404,8 +420,9 @@ fn names_string(path: &[u16]) -> bool {
         && path[start..].iter().zip(key).all(|(&c, k)| u8::try_from(c).is_ok_and(|c| c.eq_ignore_ascii_case(k)))
 }
 
-/// `VerQueryValue`: where the value is, to `out`, and its length, to `length`. FALSE
-/// with the last error as it was when the block does not have it.
+/// `VerQueryValue`: where the value is, to `out`, and its length, to `length`, the last
+/// error then 0. When the block does not have it, the length is 0 and the error 1813; a
+/// block of no length is `ERROR_INVALID_DATA` (run B29).
 fn query<T: Char>(
     block: GuestPtr<VersionBlock>,
     path: GuestPtr<T>,
@@ -417,21 +434,22 @@ fn query<T: Char>(
         touch_out(out);
         touch_out(length);
         let path = Text::new(path)?;
-        let Some(found) = Value::find(block, path.units())? else { return Ok(None) };
-        value(&found, path.units())
+        let found = Value::find(block, path.units())?;
+        let found = found.map(|found| value(&found, path.units())).transpose()?;
+        found.flatten().ok_or(RESOURCE_TYPE_NOT_FOUND)
     };
     if block.is_null() || path.is_null() {
         return 0;
     }
-    or_zero(query().map(|found| {
-        let Some((at, n)) = found else { return 0 };
+    let found = query();
+    if !length.is_null() {
+        length.write(found.map_or(0, |(_, n)| n));
+    }
+    boolean(found.map(|(at, _)| {
         if !out.is_null() {
             out.write(block.cast::<u8>().add(at));
         }
-        if !length.is_null() {
-            length.write(n);
-        }
-        1
+        set_last(Win32::SUCCESS);
     }))
 }
 
@@ -453,11 +471,10 @@ pub extern "system" fn VerQueryValueW(
 /// `VerQueryValueW` (D764). The binary values (`\`, the
 /// `VS_FIXEDFILEINFO`, and `\VarFileInfo\...`) are the same in both. A
 /// `\StringFileInfo\...` string is its ANSI copy in the room after the
-/// block (D767, [`ansi_block`]; Windows answered the string in ANSI in
+/// block (D767, [`copied`]; Windows answered the string in ANSI in
 /// native run 48496565596), its length the copy's bytes; a block without
-/// the mark in that room (from the wide functions, whose room is zero
-/// (D768), or a short buffer) fails. A node there with no value (a table)
-/// answers as in `VerQueryValueW`.
+/// the mark in that room (from a short buffer) fails. A node there with no
+/// value (a table) answers as in `VerQueryValueW`.
 #[unsafe(no_mangle)]
 pub extern "system" fn VerQueryValueA(
     block: GuestPtr<VersionBlock>,
@@ -469,14 +486,18 @@ pub extern "system" fn VerQueryValueA(
         if !names_string(path) || value.length == 0 {
             return Ok(Some((value.at, value.length)));
         }
-        // The mark that `GetFileVersionInfo(Ex)A` leaves behind the block.
+        // The mark that `GetFileVersionInfo` leaves behind the block.
         let strings = value.block.len() + ANSI_ROOM.len();
         let mut mark = [0; ANSI_ROOM.len()];
         GuestSlice::new(block.cast::<u8>().add(value.block.len()), mark.len()).read_into(&mut mark);
         if mark != ANSI_ROOM {
             return Ok(None);
         }
-        let text = ansi_value(&value.block, value.at, value.length)?;
-        Ok(text.map(|text| (strings + value.at, text.len() as u32)))
+        let room = copy_end(&value.block, value.at) - value.at;
+        let Some(text) = ansi_value(&value.block, (value.at, value.length), room)? else { return Ok(None) };
+        // The room may be another block's, from before a short copy of this one.
+        let copy = GuestSlice::new(block.cast::<u8>().add(strings + value.at), text.len());
+        let same = copy.iter().eq(text.iter().copied());
+        Ok(same.then_some((strings + value.at, text.len() as u32)))
     })
 }

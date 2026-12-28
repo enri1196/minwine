@@ -9,6 +9,7 @@ use nt_types::abi::{LdrEnumResourceEntry, LdrResourceInfo};
 use nt_types::{NtStatus, Ptr, narrow, wide};
 use pe_core::image::ImageResourceDirStringU;
 
+use crate::ansi;
 use crate::answer::*;
 use crate::handle::HModule;
 use crate::imports::ProcessHeap;
@@ -47,7 +48,8 @@ impl<T: Char> ResourceId<T> {
 /// `HRSRC`: a resource's entry in its module.
 pub enum DataEntry {}
 
-/// The type or the name that is looked for: a copy of a text, a number for `"#123"`.
+/// The type or the name that is looked for: a copy of a text, a number for `"#123"`. The
+/// number ends where its digits end, and is 0 without any; `"#"` alone is refused (run B29).
 enum Id {
     Number(u16),
     Named(Text),
@@ -63,11 +65,12 @@ impl Id {
             Some((&first, digits)) if first == u16::from(b'#') => digits,
             _ => return Ok(Id::Named(text)),
         };
-        let number = digits.iter().try_fold(0u16, |n, &c| {
-            let digit = char::from_u32(c.into())?.to_digit(10)? as u16;
-            n.checked_mul(10)?.checked_add(digit)
-        });
-        number.filter(|_| !digits.is_empty()).map(Id::Number).ok_or(Win32::INVALID_PARAMETER)
+        if digits.is_empty() {
+            return Err(Win32::INVALID_PARAMETER);
+        }
+        let mut digits = digits.iter().map_while(|&c| char::from_u32(c.into())?.to_digit(10));
+        let number = digits.try_fold(0u16, |n, digit| n.checked_mul(10)?.checked_add(digit as u16));
+        number.map(Id::Number).ok_or(Win32::INVALID_PARAMETER)
     }
 
     /// As ntdll takes it.
@@ -184,6 +187,7 @@ const ENUM_LN: u32 = 1;
 const ENUM_MUI: u32 = 2;
 const ENUM_MUI_SYSTEM: u32 = 4;
 const ENUM_VALIDATE: u32 = 8;
+const ENUM_MODULE_EXACT: u32 = 0x10;
 
 const RESOURCE_DATA_NOT_FOUND: Win32 = Win32(1812);
 const RESOURCE_TYPE_NOT_FOUND: Win32 = Win32(1813);
@@ -286,7 +290,9 @@ fn enumerate(
 /// The callback and the flags, checked in Windows' order.
 fn asked<F: ptr::Signature>(callback: FnPtr<F>, flags: u32) -> R<ptr::GuestFn<F>> {
     let callback = callback.get().ok_or(Win32::INVALID_PARAMETER)?;
-    if flags & !(ENUM_LN | ENUM_MUI | ENUM_MUI_SYSTEM | ENUM_VALIDATE) != 0 {
+    let known = ENUM_LN | ENUM_MUI | ENUM_MUI_SYSTEM | ENUM_VALIDATE | ENUM_MODULE_EXACT;
+    // Only a search of the MUI files can be one of the system's (run B29).
+    if flags & !known != 0 || flags & (ENUM_MUI | ENUM_MUI_SYSTEM) == ENUM_MUI_SYSTEM {
         return Err(Win32::INVALID_PARAMETER);
     }
     Ok(callback)
@@ -530,20 +536,23 @@ pub extern "system" fn LoadStringW(module: HModule, id: u32, buffer: GuestPtr<u1
 }
 
 /// `int LoadStringA(HINSTANCE hInstance, UINT uID, LPSTR lpBuffer, int
-/// cchBufferMax)`: the string converted whole in the ANSI code page, then
-/// cut to the buffer.
+/// cchBufferMax)`: the string in the ANSI code page, as many whole characters as the
+/// buffer has room for (run B29).
 #[unsafe(no_mangle)]
 pub extern "system" fn LoadStringA(module: HModule, id: u32, buffer: GuestPtr<u8>, max: i32) -> i32 {
     let most = usize::try_from(max).ok().and_then(|max| max.checked_sub(1));
     let (false, Some(most)) = (buffer.is_null(), most) else { return or(Err(Win32::INVALID_PARAMETER), 0) };
     touch_out(buffer);
     let text = string_of(module, id).and_then(|string| match string {
-        Some(string) => narrowed(&copy_in(string, 0)?),
+        Some(string) => {
+            let string = copy_in(string, 0)?;
+            narrowed(&string[..ansi::fitting(&string, most)])
+        }
         None => with_room(0),
     });
-    let taken = text.as_ref().map_or(0, |text| text.len().min(most));
+    let taken = text.as_ref().map_or(0, |text| text.len());
     if let Ok(text) = &text {
-        put(buffer, &text[..taken]);
+        put(buffer, text);
     }
     buffer.add(taken).write(0);
     or(text.map(|_| taken as i32), 0)

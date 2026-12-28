@@ -190,7 +190,10 @@ pub extern "system" fn SHLoadIndirectString(
     size: u32,
     _reserved: GuestPtr<u8>,
 ) -> HResult {
-    if out.is_null() || size == 0 || source.is_null() {
+    if source.is_null() {
+        return Win32::INVALID_PARAMETER.into();
+    }
+    if out.is_null() || size == 0 {
         return E_FAIL;
     }
     touch!(source);
