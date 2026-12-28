@@ -337,6 +337,10 @@ fn launch<S: Runtime>(
         }
     };
     SetLastError(saved);
+    if std.is_none() {
+        // Native run C22.
+        state.doserrno().write(0);
+    }
     Some(match mode {
         P_WAIT => {
             WaitForSingleObject(process.0, INFINITE);

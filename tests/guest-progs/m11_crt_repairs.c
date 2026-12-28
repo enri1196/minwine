@@ -929,6 +929,19 @@ static void last_answers(void) {
     at = text = "a\xf0\x9f\x98\x80";
     check("mbsrtowcs_s of a surrogate pair", mbsrtowcs_s(&n, w, 8, &at, 7, state) == 0 && n == 4 && !at && w[1] == 0xD83D && w[2] == 0xDE00);
     at = text;
+    // Native run C22.
+    F(int, _searchenv_s, (const char *, const char *, char *, size_t));
+    F(int, _putenv, (const char *));
+    F(intptr_t, _spawnv, (int, const char *, const char *const *));
+    char self[512], place[600];
+    _putenv("M11_REPAIRS=C:\\none;C:\\Windows\\System32");
+    seed();
+    check("_searchenv_s leaves what an earlier folder answered", _searchenv_s("ucrtbase.dll", "M11_REPAIRS", place, sizeof place) == 0 && left(77, 3, 0));
+    _putenv("M11_REPAIRS=");
+    GetModuleFileNameA(0, self, sizeof self);
+    static const char *const end_at_once[] = {"x", "-q", 0};
+    seed();
+    check("_spawnv leaves _doserrno 0", _spawnv(0, self, end_at_once) == 7 && left(77, 0, 0));
     // Native run C21.
     F(int, iswprint, (int));
     F(int, iswctype, (int, int));
@@ -989,6 +1002,8 @@ void entry(void) {
     if (n > 2 && line[n - 2] == '-') {
         if (line[n - 1] == 'n')
             no_handles();
+        if (line[n - 1] == 'q')
+            ExitProcess(7);
         ends(line[n - 1] == 's' ? 1 : line[n - 1] == 'l' ? 2 : 0);
     }
     bad_arguments();

@@ -447,10 +447,22 @@ const SEARCH_MAX: usize = 1024;
 /// directory of the wide list `dirs` (that directory, a `\` when it has no
 /// separator at its end, and the name). `dirs` is NULL when the variable is
 /// not defined. Whether the path is in `out`.
-fn search_wide(file: GuestPtr<u16>, dirs: GuestPtr<u16>, out: &mut [u16; SEARCH_MAX]) -> bool {
+fn search_wide(
+    file: GuestPtr<u16>,
+    dirs: GuestPtr<u16>,
+    out: &mut [u16; SEARCH_MAX],
+    missed: &mut Option<u32>,
+) -> bool {
     let at = start_of_mut(out);
+    let mut there = || {
+        let found = GetFileAttributesW(at) != INVALID_ATTRIBUTES;
+        if !found {
+            *missed = Some(GetLastError());
+        }
+        found
+    };
     let n = GetFullPathNameW(file, SEARCH_MAX as u32, at, GuestPtr::null()) as usize;
-    if n > 0 && n < SEARCH_MAX && GetFileAttributesW(at) != INVALID_ATTRIBUTES {
+    if n > 0 && n < SEARCH_MAX && there() {
         return true;
     }
     if dirs.is_null() {
@@ -479,7 +491,7 @@ fn search_wide(file: GuestPtr<u16>, dirs: GuestPtr<u16>, out: &mut [u16; SEARCH_
                     out[end - start + sep + k] = file.add(k).read();
                 }
                 out[len] = 0;
-                if GetFileAttributesW(at) != INVALID_ATTRIBUTES {
+                if there() {
                     return true;
                 }
             }
@@ -522,13 +534,19 @@ pub fn searchenv_s_at<S: Crt, U: NameUnit>(
         return errno::ENOMEM;
     };
     let mut out = [0u16; SEARCH_MAX];
+    let mut missed = None;
     let found = U::with_wide(st, file, |file| match &value {
-        None => Some(search_wide(file, GuestPtr::null(), &mut out)),
-        Some(value) => U::with_wide(st, value.ptr(), |dirs| search_wide(file, dirs, &mut out)),
+        None => Some(search_wide(file, GuestPtr::null(), &mut out, &mut missed)),
+        Some(value) => U::with_wide(st, value.ptr(), |dirs| search_wide(file, dirs, &mut out, &mut missed)),
     });
+    // What the last place without the file answered stays in `_doserrno`, also when a later
+    // one has it (native run C22).
+    if let Some(e) = missed {
+        st.doserrno().write(e);
+    }
     if found.flatten() != Some(true) {
         empty();
-        st.os_error(ERROR_FILE_NOT_FOUND);
+        errno::set_in(st, ENOENT);
         return ENOENT;
     }
     if !U::store(file_codepage_in(st), path, size, start_of(&out)) {

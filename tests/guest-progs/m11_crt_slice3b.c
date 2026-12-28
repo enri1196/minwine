@@ -454,7 +454,9 @@ static void test_directories(void) {
           "_wsearchenv_s");
     _wsearchenv(L"m11s3b_env.dat", L"M11S3B_PATH", wfound);
     check(_wcsicmp(wfound, wfile) == 0, "_wsearchenv");
-    check(_searchenv_s("m11s3b_env.dat", "M11S3B_PATH", found, 4) == ERANGE, "_searchenv_s into 4 bytes: ERANGE");
+    // Of a list of one folder ucrtbase answers ENOENT where not even the name fits (native
+    // run 52259299635, docs/m11-evidence/typed/C22).
+    check(_searchenv_s("m11s3b_env.dat", "M11S3B_PATH", found, 15) == ERANGE, "_searchenv_s into 4 bytes: ERANGE");
     arm();
     LEARN_CHECK(_searchenv_s(NULL, "M11S3B_PATH", found, MAX_PATH) == EINVAL && handled == 1,
                 "_searchenv_s NULL name: EINVAL, handler");
