@@ -205,6 +205,21 @@ pub struct SecretHeap<I>(PhantomData<fn() -> I>);
 allocator!(SecretHeap, Free::Wiped);
 
 // SAFETY: as for `Allocator` above; `GlobalAlloc` callers pass `dealloc`
+// the pointer and layout of an earlier `alloc`. oleaut32.dll's global
+// allocator, for zune-jpeg (D1490).
+unsafe impl<I: Imports> GlobalAlloc for ProcessHeap<I> {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let (size, align) = sizes(layout);
+        heap_core::allocate(&raw::<I>(), size, align, false) as *mut u8
+    }
+
+    unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
+        let (size, align) = sizes(layout);
+        heap_core::deallocate(&raw::<I>(), p as u64, size, align, Free::Plain)
+    }
+}
+
+// SAFETY: as for `Allocator` above; `GlobalAlloc` callers pass `dealloc`
 // the pointer and layout of an earlier `alloc`. bcrypt.dll's global
 // allocator (D623 item 3).
 unsafe impl<I: Imports> GlobalAlloc for SecretHeap<I> {
