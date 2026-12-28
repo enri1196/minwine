@@ -1,0 +1,19 @@
+a command line: FAIL (4320)
+a text to copy: FAIL (30898)
+an ANSI text to copy: FAIL (39400)
+a path for the registry: FAIL (4927)
+the name of a value: FAIL (2513)
+the name of a file: FAIL (5000)
+a source that ends early: FAIL (1613200)
+no place for the arguments' count: ok
+a second text that is bad: ok
+no place for a file's stream: ok
+a reference without a count: FAIL (1600)
+no place for a file's data: ok
+no place for the thread's reference: ok
+no place for a clone: ok
+bytes to write that end early: ok
+a place to read to that ends early: ok
+the stream after all that: FAIL (1)
+shcore loaded over and over: ok
+failures: 9

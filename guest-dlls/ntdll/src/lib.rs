@@ -99,6 +99,7 @@ pub mod normalize;
 pub mod ntbase;
 pub mod objsec;
 pub mod oem;
+mod ownhandle;
 pub mod path;
 pub mod pathextra;
 pub mod pool;

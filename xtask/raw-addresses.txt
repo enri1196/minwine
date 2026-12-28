@@ -7,7 +7,7 @@ avrt 0 2
 bcrypt 21 119
 bcryptprimitives 0 5
 cfgmgr32 0 0
-combase 31 112
+combase 28 100
 comctl32 77 304
 comdlg32 13 89
 crt-text 12 74
@@ -34,10 +34,10 @@ mpr 0 0
 msi 1 39
 msvcrt 0 9
 ncrypt 0 0
-ntdll 533 5270
+ntdll 447 4733
 ntdsapi 2 9
 ole32 30 98
-oleaut32 110 509
+oleaut32 49 159
 powrprof 0 1
 psapi 0 4
 riched20 7 36
@@ -45,6 +45,7 @@ rpcrt4 12 54
 secur32 0 1
 sensapi 0 2
 setupapi 1 15
+shcore 0 25
 shell32 33 84
 shfolder 0 0
 tbs 1 11

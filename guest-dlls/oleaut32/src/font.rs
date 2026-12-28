@@ -1,405 +1,480 @@
-//! The standard font object (D1320): `IFont`, its properties through
+//! The standard font object (D1320, D1491): `IFont`, its properties through
 //! `IDispatch` as `IFontDisp`, a stream's `StdFont`, and those who listen.
+//!
+//! What a font is said to be is what a program made it, until somebody asks: then
+//! it gets its handle, and is what GDI found for it (native run D24).
 
-use automation::font::{self as saved, HIMETRIC, Saved, is_bold, logical, on_screen};
-use com::guid::{of, ole};
+use automation::font::{self as saved, HIMETRIC, Saved, is_bold};
+use com::guid::CLSID_STDFONT;
 use com::hr;
 use com::variant::{Val, vt};
-use guest_common::interface;
-use guest_common::object::{Answer, Class, Com, OK, Shared, code, create, write_guid};
-use guest_common::ptr::{GuestPtr, addr_of, start_of, start_of_mut, write_ptr, write_u16, write_u32, write_u64};
-use guest_common::sync::SpinLock;
-use nt_types::abi::{
-    DispParams, FontDesc, IConnectionPointContainerVtbl, IDispatchVtbl, IFontVtbl, IPersistStreamVtbl,
-    IPropertyNotifySinkVtbl, LogFontW,
+use guest_common::com::{
+    BStr, Com, Guid, IConnectionPointContainer, IDispatch, IFont, IFontDisp, IPersist, IPersistStream, IStream,
+    IUnknown,
 };
-use nt_types::{Ptr, narrow, wide};
+use guest_common::object::{Answer, FALSE, OK, Shared, Weak, check, code, create};
+use guest_common::ptr::{GuestPtr, start_of, start_of_mut};
+use guest_common::sync::SpinLock;
+use guest_common::{class, implement};
+use nt_types::abi::{FontDesc, LogFontW, TextMetricW};
+use nt_types::wide;
 
-use crate::base::{self, HEAP, Vector, clear, copied, hand_out, place, read_all, write_all, zeroed};
+use crate::base::{HEAP, Vector, cleared, read_all, there, touch, with_room, write_all, zeroed};
 use crate::bstr::Bstr;
-use crate::connect::{IID_ICONNECTIONPOINTCONTAINER, Listeners, container};
+use crate::connect::{Kind, Listeners, Owner, container};
+use crate::handle::{HDc, HFont, Owned, Selected, memory_dc};
 use crate::imports::{self as k, ProcessHeap};
 use crate::late::gdi32;
-use crate::members::{Member, Members, What, dispatch};
+use crate::members::{Arguments, Member, Members, What, dispatch};
 use crate::variant::Held;
 
-use com::guid::CLSID_STDFONT;
-const IID_IFONT: [u8; 16] = in_olectl(0xBEF6_E002);
-const IID_IFONTDISP: [u8; 16] = in_olectl(0xBEF6_E003);
-const IID_IFONTEVENTSDISP: [u8; 16] = of(0x4EF6_100A, 0xAF88, 0x11D0, [0x98, 0x46, 0x00, 0xC0, 0x4F, 0xC2, 0x99, 0x93]);
-pub const IID_IDISPATCH: [u8; 16] = ole(0x0002_0400);
-pub const IID_IPERSIST: [u8; 16] = ole(0x0000_010C);
-pub const IID_IPERSISTSTREAM: [u8; 16] = ole(0x0000_0109);
-pub const IID_IPROPERTYNOTIFYSINK: [u8; 16] =
-    of(0x9BFB_BC02, 0xEFF1, 0x101A, [0x84, 0xED, 0x00, 0xAA, 0x00, 0x34, 0x1D, 0x07]);
+const CTL_E_OVERFLOW: u32 = 0x800A_0006;
+const CTL_E_INVALIDPROPERTYVALUE: u32 = 0x800A_017C;
 
-const fn in_olectl(d1: u32) -> [u8; 16] {
-    of(d1, 0xA874, 0x101A, [0x8B, 0xBA, 0x00, 0xAA, 0x00, 0x30, 0x0C, 0xAB])
+/// A font's properties: their `DISPID`s.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum Property {
+    Name = 0,
+    Size = 2,
+    Bold = 3,
+    Italic = 4,
+    Underline = 5,
+    Strikethrough = 6,
+    Weight = 7,
+    Charset = 8,
 }
 
-const NAME: i32 = 0;
-const SIZE: i32 = 2;
-const BOLD: i32 = 3;
-const ITALIC: i32 = 4;
-const UNDERLINE: i32 = 5;
-const STRIKE: i32 = 6;
-const WEIGHT: i32 = 7;
-const CHARSET: i32 = 8;
-/// More than one property.
-const ALL: i32 = -1;
-/// `DISPID_FONT_CHANGED`, `IFontEventsDisp`'s one member.
-const FONT_CHANGED: i32 = 9;
+impl From<Property> for i32 {
+    fn from(p: Property) -> i32 {
+        p as i32
+    }
+}
 
 const FW_NORMAL: i16 = 400;
 const FW_BOLD: i16 = 700;
 
-/// A font is normal or bold: weights of 100 and 300 are read as 400, and 900 as
-/// 700 (native run r2, `m11_b_p15_font`; that this is so of a description and a
-/// stream too, and where the two meet, is inferred).
-fn either(weight: i16) -> i16 {
-    if is_bold(weight) { FW_BOLD } else { FW_NORMAL }
+const fn weight_of(bold: bool) -> i16 {
+    if bold { FW_BOLD } else { FW_NORMAL }
 }
 
-const LOGPIXELSY: i32 = 90;
+/// The name of a typeface and a NUL, as a `LOGFONT` has it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Face([u16; Face::ROOM]);
+
+impl Face {
+    const ROOM: usize = 32;
+
+    /// The program's text. A name with no room is `CTL_E_INVALIDPROPERTYVALUE`, and
+    /// so is none (native run D24).
+    fn read(p: GuestPtr<u16>) -> Result<Face, u32> {
+        let mut face = [0; Face::ROOM];
+        if !p.is_null() {
+            for (i, to) in face.iter_mut().enumerate() {
+                *to = p.add(i).read_once();
+                if *to == 0 {
+                    return Ok(Face(face));
+                }
+            }
+        }
+        Err(CTL_E_INVALIDPROPERTYVALUE)
+    }
+
+    /// As much of a name as there is room for.
+    fn cut(name: impl Iterator<Item = u16>) -> Face {
+        let mut face = [0; Face::ROOM];
+        face.iter_mut().zip(name.take_while(|&c| c != 0).take(Face::ROOM - 1)).for_each(|(to, c)| *to = c);
+        Face(face)
+    }
+
+    fn units(&self) -> &[u16] {
+        &self.0[..self.0.iter().position(|&c| c == 0).unwrap_or(Face::ROOM)]
+    }
+
+    /// The same name, in capitals or not.
+    fn is(&self, other: &Face) -> bool {
+        let upper = |c: u16| if (0x61..=0x7A).contains(&c) { c - 0x20 } else { c };
+        self.0.iter().zip(&other.0).all(|(&a, &b)| upper(a) == upper(b))
+    }
+}
 
 /// What a font is.
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Look {
-    name: Vector<u16>,
+    face: Face,
     /// Ten-thousandths of a point.
     size: i64,
     weight: i16,
-    charset: i16,
+    charset: u8,
     italic: bool,
     underline: bool,
     strike: bool,
 }
 
+/// `IFont::SetRatio`'s two numbers: logical units, and the `HIMETRIC` units they
+/// are.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Ratio {
+    logical: i32,
+    himetric: i32,
+}
+
+impl Ratio {
+    /// That of a device with `dpi` units in an inch.
+    fn of_dpi(dpi: i32) -> Ratio {
+        Ratio { logical: dpi, himetric: HIMETRIC }
+    }
+}
+
 impl Look {
-    fn copy(&self) -> Result<Look, u32> {
-        Ok(Look { name: copied(&self.name)?, ..*self })
+    /// The font of a program that describes none (native run D24).
+    fn plain() -> Look {
+        Look {
+            face: Face::cut("MS Sans Serif".encode_utf16()),
+            size: 82_500,
+            weight: FW_NORMAL,
+            charset: 0,
+            italic: false,
+            underline: false,
+            strike: false,
+        }
     }
 
-    /// The font of a program that describes none (inferred: no page says).
-    pub fn default() -> Result<Look, u32> {
-        let mut name = Vector::new_in(HEAP);
-        name.try_reserve(6).map_err(|_| hr::E_OUTOFMEMORY)?;
-        name.extend("System".encode_utf16());
-        let plain =
-            Look { name, size: 97_500, weight: FW_NORMAL, charset: 0, italic: false, underline: false, strike: false };
-        Ok(plain)
-    }
-
-    fn logfont(&self, ratio: (i32, i32)) -> LogFontW {
-        let mut f = LogFontW {
-            height: -logical(self.size, ratio.0, ratio.1),
+    fn logfont(&self, ratio: Ratio) -> LogFontW {
+        LogFontW {
+            height: -saved::height(self.size, ratio.logical, ratio.himetric),
             weight: self.weight.into(),
             italic: self.italic.into(),
             underline: self.underline.into(),
             strike_out: self.strike.into(),
-            char_set: self.charset as u8,
+            char_set: self.charset,
+            face_name: self.face.0,
             ..LogFontW::default()
-        };
-        let most = f.face_name.len() - 1;
-        f.face_name.iter_mut().zip(self.name.iter().take(most)).for_each(|(to, &c)| *to = c);
-        f
+        }
     }
+
+    /// What it is with the handle `font`: GDI's name and character set, the size of
+    /// whole units, and a weight that is normal or bold (native run D24).
+    ///
+    /// GDI's name only when it is the same one in other letters: a program gets
+    /// "Arial" on every Windows, where a host may have another font for it.
+    fn with(&self, font: HFont, ratio: Ratio) -> Result<Look, u32> {
+        let (face, metrics) = in_a_dc(font, |dc| {
+            let mut face = [0; Face::ROOM];
+            gdi32::GetTextFaceW(dc, Face::ROOM as i32, start_of_mut(&mut face))?;
+            Some((face, metrics(dc)?))
+        })?;
+        let face = Face::cut(face.into_iter());
+        Ok(Look {
+            face: if face.is(&self.face) || self.face.units().is_empty() { face } else { self.face },
+            size: saved::realized(self.size, ratio.logical, ratio.himetric),
+            weight: weight_of(is_bold(self.weight)),
+            charset: metrics.char_set,
+            ..*self
+        })
+    }
+}
+
+/// Run `f` with a device context of `font`.
+fn in_a_dc<R>(font: HFont, f: impl FnOnce(HDc) -> Option<R>) -> Result<R, u32> {
+    let dc = memory_dc()?;
+    let _selected = Selected::new(dc.get(), font)?;
+    f(dc.get()).ok_or(hr::E_UNEXPECTED)
+}
+
+fn metrics(dc: HDc) -> Option<TextMetricW> {
+    let mut m = TextMetricW::default();
+    gdi32::GetTextMetricsW(dc, GuestPtr::of(&mut m)).filter(|&done| done != 0).map(|_| m)
 }
 
 struct State {
     look: Look,
-    /// Logical units, and the `HIMETRIC` units they are.
-    ratio: (i32, i32),
-    /// The handle it has from the cache, or 0.
-    handle: u64,
-    dirty: bool,
+    ratio: Ratio,
+    /// The handle, while `look` is what GDI found for it.
+    hold: Option<cache::Hold>,
 }
 
 /// A font object.
 pub struct Font {
+    /// What is in it is taken out to be dropped: a handle's end calls GDI.
     state: SpinLock<State>,
     points: [Shared<Listeners>; 2],
 }
 
-impl Class for Font {
-    type Heads = [Ptr; 4];
-    type Heap = ProcessHeap;
-    fn heads() -> [Ptr; 4] {
-        [FontVt::vtable(), DispVt::vtable(), StreamVt::vtable(), PointsVt::vtable()]
-    }
-    fn find(&self, iid: &[u8; 16]) -> Option<usize> {
-        match *iid {
-            IID_IFONT => Some(0),
-            IID_IFONTDISP | IID_IDISPATCH => Some(1),
-            IID_IPERSIST | IID_IPERSISTSTREAM => Some(2),
-            IID_ICONNECTIONPOINTCONTAINER => Some(3),
-            _ => None,
-        }
-    }
+class! { Font in ProcessHeap { IFont, IFontDisp, IPersistStream, IConnectionPointContainer }
     fn end(&self) {
-        cache::let_go(self.state.with(|s| core::mem::take(&mut s.handle)));
+        self.points.iter().for_each(|p| p.close());
     }
 }
 
 /// The pixels in an inch of the screen.
 pub fn screen_dpi() -> i32 {
-    let dc = gdi32::CreateCompatibleDC(0).unwrap_or(0);
-    let dpi = gdi32::GetDeviceCaps(dc, LOGPIXELSY).unwrap_or(0);
-    gdi32::DeleteDC(dc);
-    if dpi > 0 { dpi } else { 96 }
+    memory_dc().ok().and_then(|dc| dots(dc.get())).unwrap_or(96)
 }
 
-fn new(look: Look) -> Result<Com, u32> {
-    let dpi = screen_dpi();
-    make(Look { size: on_screen(look.size, dpi), ..look }, (dpi, HIMETRIC))
+/// The pixels in an inch of a device, from top to bottom.
+fn dots(dc: HDc) -> Option<i32> {
+    const LOGPIXELSY: i32 = 90;
+    gdi32::GetDeviceCaps(dc, LOGPIXELSY).filter(|&dpi| dpi > 0)
 }
 
-fn make(look: Look, ratio: (i32, i32)) -> Result<Com, u32> {
-    let points = [Listeners::of(IID_IPROPERTYNOTIFYSINK)?, Listeners::of(IID_IFONTEVENTSDISP)?];
-    let state = State { look, ratio, handle: 0, dirty: true };
-    Ok(create(Font { state: SpinLock::new(state), points })?.into_interface(0))
+fn make(look: Look, ratio: Ratio) -> Result<Shared<Font>, u32> {
+    let points = [
+        Listeners::of(Kind::Properties, Owner::Font(Weak::new()))?,
+        Listeners::of(Kind::FontEvents, Owner::Font(Weak::new()))?,
+    ];
+    let font = create(Font { state: SpinLock::new(State { look, ratio, hold: None }), points })?;
+    for p in &font.points {
+        if let Owner::Font(owner) = p.owner() {
+            owner.set(&font);
+        }
+    }
+    Ok(font)
+}
+
+fn on_screen(look: Look) -> Result<Shared<Font>, u32> {
+    make(look, Ratio::of_dpi(screen_dpi()))
 }
 
 /// A font as `CoCreateInstance` makes it.
-pub fn blank() -> Result<Com, u32> {
-    new(Look::default()?)
+pub fn blank() -> Result<Com<IUnknown>, u32> {
+    Ok(on_screen(Look::plain())?.into_com::<IFont>().into_base())
 }
 
 impl Font {
-    /// Change the font, and tell the listeners that member `id` changed.
-    fn change(&self, id: i32, f: impl FnOnce(&mut Look)) -> Answer {
-        let old = self.state.with(|s| {
-            f(&mut s.look);
-            s.dirty = true;
-            core::mem::take(&mut s.handle)
+    /// Make the font another. Whether it is one: as it was, nobody hears of it
+    /// (native run D24).
+    fn become_one(&self, f: impl FnOnce(&mut Look)) -> bool {
+        let (changed, gone) = self.state.with(|s| {
+            let mut look = s.look;
+            f(&mut look);
+            if look == s.look {
+                return (false, None);
+            }
+            s.look = look;
+            (true, s.hold.take())
         });
-        cache::let_go(old);
-        self.points[0].each(|sink| {
-            let _ = guest_common::invoke!(sink, IPropertyNotifySinkVtbl.on_changed(id));
-        });
-        let name = <Font as Members>::MEMBERS.iter().find(|m| m.id == id).map_or("", |m| m.name);
-        self.points[1].each(|sink| {
-            let _ = tell(sink, name);
-        });
+        drop(gone);
+        changed
+    }
+
+    /// Change a property, and tell the listeners.
+    fn set(&self, what: Property, f: impl FnOnce(&mut Look)) -> Answer {
+        if self.become_one(f) {
+            self.tell(what);
+        }
         OK
     }
 
-    fn copy(&self) -> Result<Look, u32> {
-        self.state.with(|s| s.look.copy())
+    fn tell(&self, what: Property) {
+        let name = Font::MEMBERS.iter().find(|m| m.id == what).map_or("", |m| m.name);
+        self.points.iter().for_each(|p| p.changed(what.into(), name));
     }
 
-    /// Its handle, of the cache.
-    fn handle(&self) -> Result<u64, u32> {
+    fn scale(&self, ratio: Ratio) -> Answer {
+        let gone = self.state.with(|s| {
+            s.ratio = ratio;
+            s.hold.take()
+        });
+        drop(gone);
+        OK
+    }
+
+    /// The font with its handle, which GDI makes if there is none yet.
+    fn realize(&self) -> Result<(Look, cache::Hold), u32> {
         loop {
-            let (font, held) = self.state.with(|s| (s.look.logfont(s.ratio), s.handle));
-            if held != 0 {
-                return Ok(held);
+            let (look, ratio, hold) = self.state.with(|s| (s.look, s.ratio, s.hold.clone()));
+            if let Some(hold) = hold {
+                return Ok((look, hold));
             }
-            let new = cache::get(font)?;
-            // Another thread may have changed it, or been first.
-            let kept = self.state.with(|s| {
-                let ours = s.handle == 0 && s.look.logfont(s.ratio) == font;
-                if ours {
-                    s.handle = new;
+            let hold = cache::get(&look.logfont(ratio))?;
+            let real = look.with(hold.get(), ratio)?;
+            let mut kept = Some(hold.clone());
+            self.state.with(|s| {
+                // Another thread may have changed it, or been first.
+                if s.hold.is_none() && s.look == look && s.ratio == ratio {
+                    s.look = real;
+                    s.hold = kept.take();
                 }
-                ours
             });
-            if kept {
-                return Ok(new);
+            if kept.is_none() {
+                return Ok((real, hold));
             }
-            cache::let_go(new);
         }
     }
 
-    fn put_name(&self, name: u64) -> Answer {
-        let name = base::text(place(name)?)?;
-        self.change(NAME, |l| l.name = name)
+    /// What it says that it is: as it was made, when GDI has no more handles.
+    fn seen(&self) -> Look {
+        let known = self.state.with(|s| s.hold.is_some().then_some(s.look));
+        known.or_else(|| self.realize().map(|(look, _)| look).ok()).unwrap_or_else(|| self.look())
+    }
+
+    /// What it was made, or what GDI made of that if anybody asked.
+    fn look(&self) -> Look {
+        self.state.with(|s| s.look)
+    }
+
+    fn put_name(&self, name: GuestPtr<u16>) -> Answer {
+        let face = Face::read(name)?;
+        // The same name in other letters is no change (native run D27).
+        self.set(Property::Name, |l| {
+            if !face.is(&l.face) {
+                l.face = face;
+            }
+        })
     }
 
     fn put_size(&self, size: i64) -> Answer {
-        // Learn: E_POINTER for no usable size.
-        if size <= 0 {
-            return Err(hr::E_POINTER);
+        // The limits are native run D24's.
+        const MOST: i64 = 1 << 33;
+        match size {
+            ..=0 => Err(CTL_E_INVALIDPROPERTYVALUE),
+            MOST.. => Err(CTL_E_OVERFLOW),
+            _ => self.set(Property::Size, |l| l.size = size),
         }
-        let size = on_screen(size, screen_dpi());
-        self.change(SIZE, |l| l.size = size)
     }
 
     fn put_charset(&self, charset: i16) -> Answer {
-        if !(0..=255).contains(&charset) {
-            return Err(hr::E_INVALIDARG);
-        }
-        self.change(CHARSET, |l| l.charset = charset)
+        let charset = u8::try_from(charset).map_err(|_| CTL_E_INVALIDPROPERTYVALUE)?;
+        self.set(Property::Charset, |l| l.charset = charset)
     }
 
+    /// Another weight that is bold already is the usual one then (native run D25).
     fn put_bold(&self, bold: bool) -> Answer {
-        self.change(BOLD, |l| l.weight = if bold { FW_BOLD } else { FW_NORMAL })
+        self.set(Property::Bold, |l| l.weight = weight_of(bold))
+    }
+
+    /// The flag of a `BOOL`, whose lowest bit says it (native run D25). The listeners
+    /// hear of every value but 0 and 1, which it may have been already (native run
+    /// D27).
+    fn put_flag(&self, what: Property, value: u32, flag: impl FnOnce(&mut Look) -> &mut bool) -> Answer {
+        if self.become_one(|l| *flag(l) = value & 1 != 0) || value > 1 {
+            self.tell(what);
+        }
+        OK
     }
 
     fn put_weight(&self, weight: i16) -> Answer {
-        if weight < 0 {
-            return Err(hr::E_INVALIDARG);
+        // 1000 is taken and 32767 is not (native run D24); that the limit is that
+        // of a LOGFONT is inferred.
+        if !(0..=1000).contains(&weight) {
+            return Err(CTL_E_INVALIDPROPERTYVALUE);
         }
-        self.change(WEIGHT, |l| l.weight = either(weight))
+        self.set(Property::Weight, |l| l.weight = weight)
     }
 }
 
-/// `IFontEventsDisp::FontChanged(PropertyName)`.
-fn tell(sink: u64, name: &str) -> Answer {
-    let mut units = Vector::new_in(HEAP);
-    units.try_reserve(name.len()).map_err(|_| hr::E_OUTOFMEMORY)?;
-    units.extend(name.encode_utf16());
-    let mut arg = Held::of_text(Bstr::new(&units)?);
-    let mut params = DispParams { args: narrow(arg.addr()), arg_count: 1, ..DispParams::default() };
-    let (mut none, mut result) = ([0u8; 16], Held::new());
-    const DISPATCH_METHOD: u16 = 1;
-    guest_common::invoke!(
-        sink,
-        IDispatchVtbl.invoke(
-            FONT_CHANGED,
-            addr_of(&mut none),
-            0u32,
-            DISPATCH_METHOD,
-            addr_of(&mut params),
-            result.addr(),
-            0u64,
-            0u64
-        )
-    )
-}
-
-interface! {
-    FontVt: IFontVtbl for Font[0] {
-        fn get_name(s, out: P) {
-            let out = clear(out)?;
-            write_ptr(out, Bstr::new(&s.copy()?.name)?.into_addr());
+implement! {
+    IFont for Font {
+        fn get_name(s: Uncounted, out: GuestPtr<GuestPtr<BStr>>) {
+            cleared(out)?;
+            Bstr::new(s.seen().face.units())?.give(out);
             OK
         }
-        fn put_name(s, name: P) { s.put_name(name) }
-        fn get_size(s, out: P) {
-            write_u64(place(out)?, s.state.with(|s| s.look.size) as u64);
+        fn put_name(s, name: GuestPtr<BStr>) { s.put_name(name.cast()) }
+        fn get_size(s: Uncounted, out: GuestPtr<i64>) {
+            there(out)?.write(s.seen().size);
             OK
         }
-        fn put_size(s, size: u64) { s.put_size(size as i64) }
-        fn get_bold(s, out: P) {
-            write_u32(place(out)?, s.state.with(|s| is_bold(s.look.weight)).into());
+        fn put_size(s, size: i64) { s.put_size(size) }
+        fn get_bold(s: Uncounted, out: GuestPtr<u32>) {
+            there(out)?.write(is_bold(s.seen().weight).into());
             OK
         }
         fn put_bold(s, bold: u32) { s.put_bold(bold != 0) }
-        fn get_italic(s, out: P) {
-            write_u32(place(out)?, s.state.with(|s| s.look.italic).into());
+        fn get_italic(s: Uncounted, out: GuestPtr<u32>) {
+            there(out)?.write(s.seen().italic.into());
             OK
         }
-        fn put_italic(s, italic: u32) { s.change(ITALIC, |l| l.italic = italic != 0) }
-        fn get_underline(s, out: P) {
-            write_u32(place(out)?, s.state.with(|s| s.look.underline).into());
+        fn put_italic(s, italic: u32) { s.put_flag(Property::Italic, italic, |l| &mut l.italic) }
+        fn get_underline(s: Uncounted, out: GuestPtr<u32>) {
+            there(out)?.write(s.seen().underline.into());
             OK
         }
-        fn put_underline(s, underline: u32) { s.change(UNDERLINE, |l| l.underline = underline != 0) }
-        fn get_strikethrough(s, out: P) {
-            write_u32(place(out)?, s.state.with(|s| s.look.strike).into());
+        fn put_underline(s, underline: u32) { s.put_flag(Property::Underline, underline, |l| &mut l.underline) }
+        fn get_strikethrough(s: Uncounted, out: GuestPtr<u32>) {
+            there(out)?.write(s.seen().strike.into());
             OK
         }
-        fn put_strikethrough(s, strike: u32) { s.change(STRIKE, |l| l.strike = strike != 0) }
-        fn get_weight(s, out: P) {
-            write_u16(place(out)?, s.state.with(|s| s.look.weight) as u16);
+        fn put_strikethrough(s, strike: u32) { s.put_flag(Property::Strikethrough, strike, |l| &mut l.strike) }
+        fn get_weight(s: Uncounted, out: GuestPtr<i16>) {
+            there(out)?.write(s.seen().weight);
             OK
         }
         fn put_weight(s, weight: i16) { s.put_weight(weight) }
-        fn get_charset(s, out: P) {
-            write_u16(place(out)?, s.state.with(|s| s.look.charset) as u16);
+        fn get_charset(s: Uncounted, out: GuestPtr<i16>) {
+            there(out)?.write(s.seen().charset.into());
             OK
         }
         fn put_charset(s, charset: i16) { s.put_charset(charset) }
-        fn get_handle(s, out: P) {
-            let out = clear(out)?;
-            write_ptr(out, s.handle()?);
+        fn get_handle(s: Uncounted, out: GuestPtr<HFont>) {
+            let out = there(out)?;
+            out.write(HFont::NULL);
+            out.write(s.realize()?.1.get());
             OK
         }
-        fn clone(s, out: P) {
-            let out = clear(out)?;
-            let ratio = s.state.with(|s| s.ratio);
-            make(s.copy()?, ratio)?.give(out);
+        fn clone(s: Uncounted, out: GuestPtr<GuestPtr<IFont>>) {
+            cleared(out)?;
+            let (look, ratio, hold) = s.state.with(|s| (s.look, s.ratio, s.hold.clone()));
+            let new = make(look, ratio)?;
+            new.state.with(|s| s.hold = hold);
+            new.into_com().give(out);
             OK
         }
-        fn is_equal(s, other: P) {
-            let (ours, theirs) = (s.copy()?, read(place(other)?)?);
-            let same = ours.name.len() == theirs.name.len()
-                && ours.name.iter().zip(&theirs.name).all(|(&a, &b)| upper(a) == upper(b))
-                && (ours.size, ours.weight, ours.charset) == (theirs.size, theirs.weight, theirs.charset)
-                && (ours.italic, ours.underline, ours.strike) == (theirs.italic, theirs.underline, theirs.strike);
-            Ok((!same).into())
+        fn is_equal(s, other: GuestPtr<IFont>) {
+            let (ours, theirs) = (s.seen(), read(there(other)?)?);
+            // With another ratio they are two (native run D24). A font of another
+            // DLL's says nothing of that.
+            let ratio = |f: &Font| f.state.with(|s| s.ratio);
+            let scaled = Shared::<Font>::of_ptr(other).is_none_or(|o| ratio(&o) == ratio(s));
+            let same = scaled && ours.face.is(&theirs.face) && Look { face: theirs.face, ..ours } == theirs;
+            if same { OK } else { FALSE }
         }
-        fn set_ratio(s, logical: i32, himetric: i32) {
+        fn set_ratio(s: Uncounted, logical: i32, himetric: i32) {
             if logical == 0 || himetric == 0 {
-                return Err(hr::E_INVALIDARG);
+                return Err(hr::E_FAIL);
             }
-            s.scale((logical, himetric))
+            s.scale(Ratio { logical, himetric })
         }
-        fn query_text_metrics(s, out: P) {
-            let (out, font) = (place(out)?, s.handle()?);
-            let dc = gdi32::CreateCompatibleDC(0).filter(|&dc| dc != 0).ok_or(hr::E_UNEXPECTED)?;
-            let old = gdi32::SelectObject(dc, narrow(font)).unwrap_or(0);
-            let done = gdi32::GetTextMetricsW(dc, narrow(out)).unwrap_or(0);
-            gdi32::SelectObject(dc, old);
-            gdi32::DeleteDC(dc);
-            if done == 0 { Err(hr::E_UNEXPECTED) } else { OK }
+        fn query_text_metrics(s: Uncounted, out: GuestPtr<TextMetricW>) {
+            touch(there(out)?);
+            let (_, hold) = s.realize()?;
+            out.write(in_a_dc(hold.get(), metrics)?);
+            OK
         }
-        fn add_ref_hfont(s, font: P) { cache::lock(font) }
-        fn release_hfont(s, font: P) { cache::unlock(font) }
-        fn set_hdc(s, dc: P) {
-            if dc == 0 {
-                return Err(hr::E_INVALIDARG);
-            }
-            // The logical units of an inch of the context.
-            let dpi = gdi32::GetDeviceCaps(narrow(dc), LOGPIXELSY).filter(|&d| d > 0).ok_or(hr::E_INVALIDARG)?;
-            let mut inch = [0, 0, 0, dpi];
-            if gdi32::DPtoLP(narrow(dc), narrow(addr_of(&mut inch)), 2) != Some(1) {
-                return Err(hr::E_INVALIDARG);
-            }
-            let [_, from, _, to] = inch;
-            s.scale((from.abs_diff(to).clamp(1, i32::MAX as u32) as i32, HIMETRIC))
-        }
+        fn add_ref_hfont(s: Uncounted, font: HFont) { cache::lock(font) }
+        fn release_hfont(s: Uncounted, font: HFont) { cache::unlock(font) }
+        /// It changes nothing, whatever it gets and whatever Learn says (native run
+        /// D25).
+        fn set_hdc(s: Uncounted, _dc: HDc) { OK }
     }
-}
-
-impl Font {
-    fn scale(&self, ratio: (i32, i32)) -> Answer {
-        let old = self.state.with(|s| {
-            s.ratio = ratio;
-            core::mem::take(&mut s.handle)
-        });
-        cache::let_go(old);
-        OK
-    }
-}
-
-fn upper(c: u16) -> u16 {
-    if (0x61..=0x7A).contains(&c) { c - 0x20 } else { c }
 }
 
 /// What the font object of anyone, at `p`, is.
-fn read(p: u64) -> Result<Look, u32> {
+fn read(p: GuestPtr<IFont>) -> Result<Look, u32> {
     macro_rules! ask {
-        ($m:ident, $t:ty) => {{
-            let mut v: $t = Default::default();
-            guest_common::invoke!(p, IFontVtbl.$m(addr_of(&mut v)))?;
+        ($m:ident) => {{
+            let mut v = Default::default();
+            check(p.$m(GuestPtr::of(&mut v)))?;
             v
         }};
     }
-    let name = Bstr::take(wide(ask!(get_name, Ptr)));
-    let name = name.map_or(Ok(Vector::new_in(HEAP)), |n| base::text(n.addr()))?;
+    let name = Bstr::from_raw(ask!(get_name));
+    let face = name.map_or(Ok(Face::cut([].into_iter())), |name| Face::read(name.ptr().cast()))?;
+    let [italic, underline, strike]: [u32; 3] = [ask!(get_italic), ask!(get_underline), ask!(get_strikethrough)];
+    let charset: i16 = ask!(get_charset);
     Ok(Look {
-        name,
-        size: ask!(get_size, i64),
-        weight: ask!(get_weight, i16),
-        charset: ask!(get_charset, i16),
-        italic: ask!(get_italic, u32) != 0,
-        underline: ask!(get_underline, u32) != 0,
-        strike: ask!(get_strikethrough, u32) != 0,
+        face,
+        size: ask!(get_size),
+        weight: ask!(get_weight),
+        charset: charset as u8,
+        italic: italic != 0,
+        underline: underline != 0,
+        strike: strike != 0,
     })
 }
 
-const fn property(name: &'static str, id: i32, t: u16) -> Member {
+const fn property(name: &'static str, id: Property, t: u16) -> Member<Property> {
     Member { name, id, what: What::Property(t, true) }
 }
 
@@ -407,119 +482,131 @@ const fn bool_of(b: bool) -> Val {
     Val::Bool(if b { -1 } else { 0 })
 }
 
+/// The `BOOL` that `v`, a `VT_BOOL`, is: all of its bits (native run D28).
+fn flag(v: Held) -> Result<u32, u32> {
+    if let Val::Bool(b) = v.val()? { Ok(i32::from(b) as u32) } else { Err(hr::DISP_E_TYPEMISMATCH) }
+}
+
+/// The number that `v`, a `VT_I2`, has.
+fn short(v: Held) -> Result<i16, u32> {
+    if let Val::Int(n, _) = v.val()? { Ok(n as i16) } else { Err(hr::DISP_E_TYPEMISMATCH) }
+}
+
 impl Members for Font {
-    const MEMBERS: &'static [Member] = &[
-        property("Name", NAME, vt::BSTR),
-        property("Size", SIZE, vt::CY),
-        property("Bold", BOLD, vt::BOOL),
-        property("Italic", ITALIC, vt::BOOL),
-        property("Underline", UNDERLINE, vt::BOOL),
-        property("Strikethrough", STRIKE, vt::BOOL),
-        property("Weight", WEIGHT, vt::I2),
-        property("Charset", CHARSET, vt::I2),
+    type Id = Property;
+    const MEMBERS: &'static [Member<Property>] = &[
+        property("Name", Property::Name, vt::BSTR),
+        property("Size", Property::Size, vt::CY),
+        property("Bold", Property::Bold, vt::BOOL),
+        property("Italic", Property::Italic, vt::BOOL),
+        property("Underline", Property::Underline, vt::BOOL),
+        property("Strikethrough", Property::Strikethrough, vt::BOOL),
+        property("Weight", Property::Weight, vt::I2),
+        property("Charset", Property::Charset, vt::I2),
     ];
 
-    fn get(&self, id: i32) -> Result<Held, u32> {
-        if id == NAME {
-            return Ok(Held::of_text(Bstr::new(&self.copy()?.name)?));
-        }
-        Ok(Held::of(self.state.with(|s| match id {
-            SIZE => Val::Cy(s.look.size),
-            BOLD => bool_of(is_bold(s.look.weight)),
-            ITALIC => bool_of(s.look.italic),
-            UNDERLINE => bool_of(s.look.underline),
-            STRIKE => bool_of(s.look.strike),
-            WEIGHT => Val::Int(s.look.weight.into(), vt::I2),
-            _ => Val::Int(s.look.charset.into(), vt::I2),
-        })))
+    fn get(&self, id: Property) -> Result<Held, u32> {
+        let look = self.seen();
+        Ok(Held::of(match id {
+            Property::Name => return Bstr::new(look.face.units()).map(Held::of_text),
+            Property::Size => Val::Cy(look.size),
+            Property::Bold => bool_of(is_bold(look.weight)),
+            Property::Italic => bool_of(look.italic),
+            Property::Underline => bool_of(look.underline),
+            Property::Strikethrough => bool_of(look.strike),
+            Property::Weight => Val::Int(look.weight.into(), vt::I2),
+            Property::Charset => Val::Int(look.charset.into(), vt::I2),
+        }))
     }
 
-    fn put(&self, id: i32, v: Held) -> Answer {
-        if id == NAME {
-            return self.put_name(v.into_text().ok_or(hr::DISP_E_TYPEMISMATCH)?.addr());
-        }
-        match (id, v.val()?) {
-            (SIZE, Val::Cy(n)) => self.put_size(n),
-            (BOLD, Val::Bool(b)) => self.put_bold(b != 0),
-            (ITALIC, Val::Bool(b)) => self.change(ITALIC, |l| l.italic = b != 0),
-            (UNDERLINE, Val::Bool(b)) => self.change(UNDERLINE, |l| l.underline = b != 0),
-            (STRIKE, Val::Bool(b)) => self.change(STRIKE, |l| l.strike = b != 0),
-            (WEIGHT, Val::Int(n, _)) => self.put_weight(n as i16),
-            (CHARSET, Val::Int(n, _)) => self.put_charset(n as i16),
-            _ => Err(hr::DISP_E_TYPEMISMATCH),
+    fn put(&self, id: Property, v: Held) -> Answer {
+        match id {
+            Property::Name => self.put_name(v.into_text().ok_or(hr::DISP_E_TYPEMISMATCH)?.ptr().cast()),
+            Property::Size => match v.val()? {
+                Val::Cy(size) => self.put_size(size),
+                _ => Err(hr::DISP_E_TYPEMISMATCH),
+            },
+            Property::Bold => self.put_bold(flag(v)? != 0),
+            Property::Italic => self.put_flag(id, flag(v)?, |l| &mut l.italic),
+            Property::Underline => self.put_flag(id, flag(v)?, |l| &mut l.underline),
+            Property::Strikethrough => self.put_flag(id, flag(v)?, |l| &mut l.strike),
+            Property::Weight => self.put_weight(short(v)?),
+            Property::Charset => self.put_charset(short(v)?),
         }
     }
 
-    fn call(&self, _id: i32, _args: &mut dyn Iterator<Item = u64>, _lcid: u32) -> Answer {
+    fn call(&self, _id: Property, _args: Arguments) -> Answer {
         Err(hr::DISP_E_MEMBERNOTFOUND)
     }
 }
 
-dispatch!(DispVt for Font[1]);
-container!(PointsVt for Font[3]);
+dispatch!(IFontDisp for Font);
+container!(Font);
 
-interface! {
-    StreamVt: IPersistStreamVtbl for Font[2] {
-        fn get_class_id(s, out: P) {
-            write_guid(place(out)?, &CLSID_STDFONT);
-            OK
+implement! {
+    /// The font in a stream. It always says that it was changed since (native run
+    /// D24).
+    IPersistStream for Font {
+        IPersist {
+            fn get_class_id(s: Uncounted, out: GuestPtr<Guid>) {
+                there(out)?.write(CLSID_STDFONT);
+                OK
+            }
         }
-        fn is_dirty(s) { Ok(s.state.with(|s| !s.dirty).into()) }
-        fn load(s, stream: P) {
-            let stream = place(stream)?;
-            let mut head = [0; saved::HEAD];
-            read_all(stream, &mut head)?;
-            let (f, n) = Saved::read(head).ok_or(hr::E_FAIL)?;
-            let mut name = zeroed(n.into())?;
-            read_all(stream, &mut name)?;
-            let name = to_units(&name)?;
-            let size = on_screen(f.size.into(), screen_dpi());
-            s.change(ALL, |l| {
-                *l = Look {
-                    name,
-                    size,
-                    weight: either(f.weight),
-                    charset: f.charset,
+        IPersistStream {
+            fn is_dirty(s: Uncounted) { OK }
+            fn load_from(s, stream: GuestPtr<IStream>) {
+                let stream = there(stream)?.base();
+                let mut head = [0; saved::HEAD];
+                read_all(stream, &mut head)?;
+                let (f, n) = Saved::read(head).ok_or(hr::E_FAIL)?;
+                let mut name = [0; Face::ROOM - 1];
+                // Not cut off (native run D25).
+                let name = name.get_mut(..n.into()).ok_or(hr::E_FAIL)?;
+                read_all(stream, name)?;
+                let look = Look {
+                    face: Face::cut(to_units(name)?.into_iter()),
+                    size: f.size.into(),
+                    // 550 is bold here and not in a description (native run D24).
+                    weight: weight_of(f.weight >= 550),
+                    charset: f.charset as u8,
                     italic: f.italic,
                     underline: f.underline,
                     strike: f.strike,
                 };
-            })?;
-            s.state.with(|s| s.dirty = false);
-            OK
-        }
-        fn save(s, stream: P, clear_dirty: u32) {
-            let (stream, look) = (place(stream)?, s.copy()?);
-            let name = to_bytes(&look.name)?;
-            let name = &name[..name.len().min(saved::MAX_NAME)];
-            let f = Saved {
-                charset: look.charset,
-                italic: look.italic,
-                underline: look.underline,
-                strike: look.strike,
-                weight: look.weight,
-                size: u32::try_from(look.size).unwrap_or(0),
-            };
-            write_all(stream, &f.head(name.len() as u8))?;
-            write_all(stream, name)?;
-            if clear_dirty != 0 {
-                s.state.with(|s| s.dirty = false);
+                // Nobody is told (native run D24).
+                s.become_one(|l| *l = look);
+                OK
             }
-            OK
-        }
-        fn get_size_max(s, out: P) {
-            let n = to_bytes(&s.copy()?.name)?.len().min(saved::MAX_NAME);
-            write_u64(place(out)?, (saved::HEAD + n) as u64);
-            OK
+            fn save(s, stream: GuestPtr<IStream>, clear_dirty: u32) {
+                let (stream, look) = (there(stream)?.base(), s.look());
+                let name = to_bytes(look.face.units())?;
+                let name = &name[..name.len().min(saved::MAX_NAME)];
+                let f = Saved {
+                    charset: look.charset.into(),
+                    italic: look.italic,
+                    underline: look.underline,
+                    strike: look.strike,
+                    weight: look.weight,
+                    size: u32::try_from(look.size).unwrap_or(0),
+                };
+                write_all(stream, &f.head(name.len() as u8))?;
+                write_all(stream, name)?;
+                OK
+            }
+            fn get_size_max(s: Uncounted, out: GuestPtr<u64>) {
+                // The head and 32 bytes, whatever the name (native run D24).
+                there(out)?.write((saved::HEAD + Face::ROOM) as u64);
+                OK
+            }
         }
     }
 }
 
 fn to_bytes(s: &[u16]) -> Result<Vector<u8>, u32> {
     let mut b = zeroed(4 * s.len())?;
-    let (len, room) = (s.len() as i32, b.len() as i32);
-    let n =
-        k::WideCharToMultiByte(0, 0, start_of(s), len, start_of_mut(&mut b), room, GuestPtr::null(), GuestPtr::null());
+    let (len, room, none) = (s.len() as i32, b.len() as i32, GuestPtr::null());
+    let n = k::WideCharToMultiByte(0, 0, start_of(s), len, start_of_mut(&mut b), room, none, GuestPtr::null());
     b.truncate(usize::try_from(n).unwrap_or(0));
     Ok(b)
 }
@@ -535,32 +622,35 @@ fn to_units(s: &[u8]) -> Result<Vector<u16>, u32> {
 }
 
 /// `WINOLECTLAPI OleCreateFontIndirect(LPFONTDESC lpFontDesc, REFIID riid,
-/// LPVOID *lplpvObj)`: without a description the font is a default one, as
-/// Learn has NO_ERROR for it.
-pub extern "system" fn OleCreateFontIndirect(desc: Ptr, iid: Ptr, out: Ptr) -> u32 {
+/// LPVOID *lplpvObj)`: without a description the font is a default one.
+pub extern "system" fn OleCreateFontIndirect(
+    desc: GuestPtr<FontDesc>,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+) -> u32 {
     code((|| {
-        let out = clear(wide(out))?;
-        if iid == 0 {
+        cleared(out)?;
+        if iid.is_null() {
             return Err(hr::E_INVALIDARG);
         }
-        let font = if desc == 0 {
-            blank()?
+        let iid = iid.read();
+        let look = if desc.is_null() {
+            Look::plain()
         } else {
-            let d = GuestPtr::<FontDesc>::new(wide(desc)).read();
-            if d.name == 0 {
-                return Err(hr::E_INVALIDARG);
-            }
-            new(Look {
-                name: base::text(wide(d.name))?,
-                size: d.height as i64,
-                weight: either(d.weight),
-                charset: d.charset,
+            // Nothing but the name is refused (native run D24).
+            let d = desc.read();
+            Look {
+                face: Face::read(GuestPtr::new(wide(d.name)))?,
+                size: (d.height as u32).into(),
+                weight: d.weight,
+                charset: d.charset as u8,
                 italic: d.italic != 0,
                 underline: d.underline != 0,
                 strike: d.strike != 0,
-            })?
+            }
         };
-        hand_out(font, wide(iid), out)
+        on_screen(look)?.as_ptr::<IFont>().query_as(&iid)?.give(out);
+        OK
     })())
 }
 
@@ -571,86 +661,123 @@ mod cache {
 
     struct Cached {
         font: LogFontW,
-        handle: u64,
-        /// The objects that have it now.
-        users: u32,
-        /// `AddRefHfont`'s.
-        locks: u32,
+        handle: Owned<HFont>,
+        /// How many [`Hold`]s there are.
+        users: i32,
+        /// `AddRefHfont`'s, less `ReleaseHfont`'s: a program can let go what the fonts
+        /// hold too, which keep it all the same.
+        locks: i32,
+    }
+
+    impl Cached {
+        /// Nobody has it any more.
+        fn is_spare(&self) -> bool {
+            self.users == 0 && self.locks <= 0
+        }
     }
 
     /// The handles that nobody has any more, but a program may still use:
     /// "The font object can remove font handles from this cache at will".
     const SPARE: usize = 16;
 
-    /// Those nobody has are in the order in which they were let go.
+    /// Those nobody has are in the order in which they were let go. GDI is not
+    /// called while this is held.
     static CACHE: SpinLock<Option<Vector<Cached>>> = SpinLock::new(None);
 
-    fn cached<R>(f: impl FnOnce(&mut Vector<Cached>) -> R) -> R {
-        CACHE.with(|all| f(all.get_or_insert_with(|| Vector::new_in(HEAP))))
+    fn list(all: &mut Option<Vector<Cached>>) -> &mut Vector<Cached> {
+        all.get_or_insert(Vector::new_in(HEAP))
     }
 
-    pub fn get(font: LogFontW) -> Result<u64, u32> {
-        let known = |all: &mut Vector<Cached>| {
-            let c = all.iter_mut().find(|c| c.font == font)?;
+    /// A handle that stays for as long as this lives.
+    #[derive(Debug)]
+    pub struct Hold(HFont);
+
+    impl Hold {
+        pub fn get(&self) -> HFont {
+            self.0
+        }
+    }
+
+    impl Clone for Hold {
+        fn clone(&self) -> Hold {
+            change(self.0, |c| c.users += 1);
+            Hold(self.0)
+        }
+    }
+
+    /// Not while a lock is held: the end of a handle calls GDI.
+    impl Drop for Hold {
+        fn drop(&mut self) {
+            change(self.0, |c| {
+                c.users -= 1;
+                // Of a handle that is spare nothing is left to be let go.
+                if c.is_spare() {
+                    c.locks = 0;
+                }
+            });
+            let old = CACHE.with(|all| {
+                let all = list(all);
+                let many = all.iter().filter(|c| c.is_spare()).count() > SPARE;
+                many.then(|| all.iter().position(Cached::is_spare).map(|i| all.remove(i))).flatten()
+            });
+            drop(old);
+        }
+    }
+
+    pub fn get(font: &LogFontW) -> Result<Hold, u32> {
+        let known = |all: &mut Option<Vector<Cached>>| {
+            let c = list(all).iter_mut().find(|c| c.font == *font)?;
             c.users += 1;
-            Some(c.handle)
+            Some(Hold(c.handle.get()))
         };
-        if let Some(h) = cached(known) {
-            return Ok(h);
+        if let Some(hold) = CACHE.with(known) {
+            return Ok(hold);
         }
-        let mut f = font;
-        let new = gdi32::CreateFontIndirectW(narrow(addr_of(&mut f))).filter(|&h| h != 0);
-        let new = wide(new.ok_or(hr::E_UNEXPECTED)?);
-        let kept = cached(|all| match known(all) {
-            Some(h) => Ok(h),
-            None => base::push(all, Cached { font, handle: new, users: 1, locks: 0 }).map(|()| new),
-        });
-        if kept != Ok(new) {
-            gdi32::DeleteObject(narrow(new));
-        }
-        kept
-    }
-
-    pub fn let_go(handle: u64) {
-        if handle == 0 {
-            return;
-        }
-        change(handle, |c| c.users = c.users.saturating_sub(1));
-        let old = cached(|all| {
-            let spare = |c: &Cached| c.users == 0 && c.locks == 0;
-            if all.iter().filter(|c| spare(c)).count() <= SPARE {
-                return None;
-            }
-            all.iter().position(spare).map(|i| all.remove(i).handle)
-        });
-        if let Some(h) = old {
-            gdi32::DeleteObject(narrow(h));
-        }
+        let mut f = *font;
+        let handle = Owned::made(gdi32::CreateFontIndirectW(GuestPtr::of(&mut f)), hr::E_UNEXPECTED)?;
+        let mut new = Some(Cached { font: *font, handle, users: 0, locks: 0 });
+        // Another thread may have been first; then the new handle goes, after the
+        // lock.
+        with_room(&CACHE, list, |all| {
+            known(all).or_else(|| {
+                list(all).extend(new.take());
+                known(all)
+            })
+        })?
+        .ok_or(hr::E_UNEXPECTED)
     }
 
     /// Change the entry of `handle`, and move it to the end.
-    fn change<R>(handle: u64, f: impl FnOnce(&mut Cached) -> R) -> Option<R> {
-        cached(|all| {
-            let i = all.iter().position(|c| c.handle == handle)?;
+    fn change<R>(handle: HFont, f: impl FnOnce(&mut Cached) -> R) -> Option<R> {
+        CACHE.with(|all| {
+            let all = list(all);
+            let i = all.iter().position(|c| c.handle.get() == handle)?;
             let r = f(&mut all[i]);
             all[i..].rotate_left(1);
             Some(r)
         })
     }
 
-    pub fn lock(handle: u64) -> Answer {
-        change(handle, |c| c.locks += 1).map(|()| 0).ok_or(hr::E_INVALIDARG)
-    }
-
-    pub fn unlock(handle: u64) -> Answer {
-        if handle == 0 {
+    /// `AddRefHfont`: `S_FALSE` for a handle that is no font object's (native run
+    /// D24).
+    pub fn lock(handle: HFont) -> Answer {
+        if handle.is_null() {
             return Err(hr::E_INVALIDARG);
         }
-        let was = change(handle, |c| {
-            let was = c.locks;
-            c.locks = was.saturating_sub(1);
-            was
+        if change(handle, |c| c.locks = c.locks.saturating_add(1)).is_some() { OK } else { FALSE }
+    }
+
+    /// `ReleaseHfont`: `S_FALSE` when it was let go as often as it was held, by the
+    /// fonts too (native runs D25 and D26). A font's own hold stays.
+    pub fn unlock(handle: HFont) -> Answer {
+        if handle.is_null() {
+            return Err(hr::E_INVALIDARG);
+        }
+        let held = change(handle, |c| {
+            let held = c.users.saturating_add(c.locks) > 0;
+            c.locks -= i32::from(held);
+            held
         });
-        Ok((was.unwrap_or(0) == 0).into())
+        if held == Some(true) { OK } else { FALSE }
     }
 }

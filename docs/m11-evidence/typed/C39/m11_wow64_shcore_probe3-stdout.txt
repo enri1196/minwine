@@ -1,0 +1,201 @@
+-- the stream of no key: 1, the same: 1
+stat: 80004001
+type 55555555 size 5555555555555555
+read: 80004001
+count 0
+read without a count: 80004001
+read none: 80004001
+write: 80004001
+count 0
+write none: 80004001
+seek: 80004001
+at 0
+seek back: 80004001
+at 0
+seek from nowhere: 80004001
+seek without an answer: 80004001
+set size: 80004001
+copy: 80004001
+counts 0 0
+copy without counts: 80004001
+commit: 80004001
+revert: 80004001
+lock: 80004001
+unlock: 80004001
+clone: 80004001
+out 0
+an IStream: 0
+an ISequentialStream: 80004002
+an IStorage: 80004002
+counts: 2 2 1 1
+an IStream after the last release: 0
+-- registry
+int of 11 digits: 7, without a NUL: 7
+int of 12 digits: 7, without a NUL: 7
+int of 13 digits: 7, without a NUL: 7
+int of 14 digits: 7, without a NUL: 7
+int of 15 digits: 7, without a NUL: 7
+int of 16 digits: 7, without a NUL: 7
+int of 17 digits: 7, without a NUL: 7
+int of 18 digits: 7, without a NUL: 7
+int of 19 digits: 7, without a NUL: 7
+int of 20 digits: 55, without a NUL: 55
+int of 21 digits: 55, without a NUL: 55
+int of 22 digits: 55, without a NUL: 55
+int of 23 digits: 55, without a NUL: 55
+int of 24 digits: 55, without a NUL: 55
+int of 25 digits: 55, without a NUL: 55
+int of 26 digits: 55, without a NUL: 55
+int of 27 digits: 55, without a NUL: 55
+int of 28 digits: 55, without a NUL: 55
+int of 29 digits: 55, without a NUL: 55
+int of 30 digits: 55, without a NUL: 55
+int of 31 digits: 55, without a NUL: 55
+int of the DWORD 35: 5, of its bytes: 5
+int of the DWORD 360035: 56, of its bytes: 56
+int of the DWORD 3a: 55, of its bytes: 55
+int of the DWORD 2f: 55, of its bytes: 55
+int of the DWORD 39: 9, of its bytes: 9
+int of the DWORD 30: 0, of its bytes: 0
+to write by a key for reading: 1
+released: 0
+then: type 3, size 4
+below it: 1
+a key made for nothing: 0
+-- threads
+flags 1008: 0, error 87, handle -1
+flags 1800: 1, error 0, handle 1
+flags 1808: 0, error 87, handle -1
+flags 1009: 1, error 0, handle -1
+flags 10000: 1, error 0, handle 1
+flags 40: 1, error 0, handle 1
+flags 200: 1, error 0, handle 1
+flags 240: 1, error 0, handle 1
+-- more
+ write 10copy with a size over 4 GB: 0
+counts 10 10
+ write 10copy of all: 0
+counts 10 10
+ write 5copy past the end: 0
+calls 1, counts 5 5
+cut: 0 61 62 80 0 70 70 70 0
+lock none: 0
+unlock none: 0
+lock past 4 GB: 0
+unlock past 4 GB: 0
+write nowhere: 0
+read none: 0
+seek to the most: 0
+at 7fffffffffffffff
+one more: 80070083
+-- memory to a stream of kind 0: write 70000
+answer 0, counts 70000 70000, then: at 70000 of 70000
+-- memory to a stream of kind 1: write 70000
+answer 0, counts 70000 35000, then: at 70000 of 70000
+-- memory to a stream of kind 2: write 70000
+answer 1, counts 70000 35000, then: at 70000 of 70000
+-- memory to a stream of kind 3: write 70000
+answer 80030070, counts 70000 3, then: at 70000 of 70000
+-- memory to a stream of kind 4: write 70000
+answer 0, counts 70000 0, then: at 70000 of 70000
+-- a file to a stream of kind 0: write 65536 write 4464
+answer 0, counts 70000 70000, then: at 70000 of 70000
+-- a file to a stream of kind 1: write 65536 write 32768 write 16384 write 8192 write 4096 write 2048 write 1024 write 512
+answer 0, counts 70000 70000, then: at 70000 of 70000
+-- a file to a stream of kind 2: write 65536 write 32768 write 16384 write 8192 write 4096 write 2048 write 1024 write 512
+answer 0, counts 70000 70000, then: at 70000 of 70000
+-- a file to a stream of kind 3: write 65536 write 4464
+answer 0, counts 70000 0, then: at 70000 of 70000
+-- a file to a stream of kind 4: write 65536 write 65536 write 65536 write 65536 write 65536 write 65536 write 65536 write 65536
+answer 0, counts 70000 70000, then: at 70000 of 70000
+memory to a file for reading: 80030005
+counts 10 0, then: at 10 of 70000
+-- a stream of kind 0
+ write 20000 IStream_Copy to it: 0
+ IStream_Copy from it: exception c0000005
+ IStream_Copy of too few: exception c0000005
+ read 10 IStream_Read: 0
+ write 10 IStream_Write: 0
+ read 0 IStream_Read of nothing: 0
+ stat 1 IStream_Size: 0
+size 123456789
+ seek 0 0 (no answer) IStream_Reset: 0
+ write 2 (no count) write 6 (no count) IStream_WriteStr: 0
+ write 2 (no count) write 0 (no count) IStream_WriteStr of none: 0
+ read 2 read 58596 IStream_ReadStr: 0
+out 1
+-- a stream of kind 1
+ write 20000 IStream_Copy to it: 80004005
+ IStream_Copy from it: exception c0000005
+ IStream_Copy of too few: exception c0000005
+ read 10 IStream_Read: 80004005
+ write 10 IStream_Write: 80004005
+ read 0 IStream_Read of nothing: 0
+ stat 1 IStream_Size: 0
+size 123456789
+ seek 0 0 (no answer) IStream_Reset: 0
+ write 2 (no count) write 6 (no count) IStream_WriteStr: 0
+ write 2 (no count) write 0 (no count) IStream_WriteStr of none: 0
+ read 2 IStream_ReadStr: 80004005
+out 0
+-- a stream of kind 2
+ write 20000 IStream_Copy to it: 80004005
+ IStream_Copy from it: exception c0000005
+ IStream_Copy of too few: exception c0000005
+ read 10 IStream_Read: 80004005
+ write 10 IStream_Write: 80004005
+ read 0 IStream_Read of nothing: 1
+ stat 1 IStream_Size: 0
+size 123456789
+ seek 0 0 (no answer) IStream_Reset: 0
+ write 2 (no count) write 6 (no count) IStream_WriteStr: 1
+ write 2 (no count) write 0 (no count) IStream_WriteStr of none: 1
+ read 2 IStream_ReadStr: 80004005
+out 0
+-- a stream of kind 3
+ write 20000 IStream_Copy to it: 80030070
+ IStream_Copy from it: exception c0000005
+ IStream_Copy of too few: exception c0000005
+ read 10 IStream_Read: 80030070
+ write 10 IStream_Write: 80030070
+ read 0 IStream_Read of nothing: 80030070
+ stat 1 IStream_Size: 80070005
+size 4d
+ seek 0 0 (no answer) IStream_Reset: 0
+ write 2 (no count) IStream_WriteStr: 80030070
+ write 2 (no count) IStream_WriteStr of none: 80030070
+ read 2 IStream_ReadStr: 80030070
+out 0
+-- a stream of kind 4
+ write 20000 IStream_Copy to it: 80004005
+ IStream_Copy from it: exception c0000005
+ IStream_Copy of too few: exception c0000005
+ read 10 IStream_Read: 80004005
+ write 10 IStream_Write: 80004005
+ read 0 IStream_Read of nothing: 0
+ stat 1 IStream_Size: 0
+size 123456789
+ seek 0 0 (no answer) IStream_Reset: 0
+ write 2 (no count) write 6 (no count) IStream_WriteStr: 0
+ write 2 (no count) write 0 (no count) IStream_WriteStr of none: 0
+ read 2 IStream_ReadStr: 80004005
+out 0
+32767 characters: write: 0
+length 65536, read: 0
+text: 32767
+32768 characters: write: 0
+length 65538, read: 0
+text: 32768
+65534 characters: write: 0
+length 131070, read: 0
+text: 65534
+65535 characters: write: 0
+length 131072, read: 0
+text: 65535
+65536 characters: write: 0
+length 2, read: 0
+text: 0
+70000 characters: write: 0
+length 8930, read: 0
+text: 4464
+end

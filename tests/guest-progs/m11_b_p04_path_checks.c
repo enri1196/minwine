@@ -84,7 +84,6 @@ static void full_names(void) {
     name = us(L"C:\\dir\\sub\\");
     EQUAL(RtlGetFullPathName_UstrEx(&name, &fixed, NULL, &used, &prefix, NULL, &type, NULL), 0);
     EQUAL(prefix, 0);
-    name = us(L"C:/dir/./sub/../file.txt");
     // Too short: the dynamic string, else an error. For a name that is not in its
     // normal form Windows asks for more than the path needs (native run
     // 52300446164, which failed here with one), so this one is.

@@ -2909,3 +2909,19 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   key that is replaced while another thread uses it stays open for that thread; names and values are whole in a UTF-8
   process; two threads can close one `HUSKEY`; `RegCopyTree` of a key below itself ends. Cases
   `m11_kernelbase_registry_edges`, `m11_kernelbase_registry_own` and their 32-bit twins.
+- Automation's standard fonts and pictures and the property frame (oleaut32; D1491), in both widths: several threads can use
+  one picture; listeners are told as Windows tells them; a picture destroys what it owns. Cases `m11_typed_controls`,
+  `m11_b_p15_frame` and their 32-bit twins.
+- Type libraries, records and calls through them (oleaut32; D1493, D1497), in both widths: libraries can be loaded, read and changed
+  by several threads, for either width; records hold references and arrays as Windows' do; records and C arrays by value are
+  refused as on Windows. Cases `m11_typed_typelib` and `m11_wow64_typed_typelib`.
+- shcore's streams, command lines, registry helpers and thread references (D1466), in both widths: they hold when another
+  thread changes a text during the call, and a bad pointer leaves nothing open or locked. Streams over memory, files and
+  registry values, cut texts, stored paths and numbers, and `SHReleaseThreadRef` answer as native runs C37 to C40 show; the
+  decision lists what stays different. Cases `m11_shcore_repairs`, `m11_shcore_races` and their 32-bit twins.
+- ntdll's thread pool, timer queues, registered waits, threads, stacks, processes and tracing (D1427), in both widths:
+  a pool lives until its last object is closed, a signal is not lost when a wait is armed again, a timer may delete
+  itself while its queue is deleted, a thread that holds the process heap does not stop the pool, and a bad pointer
+  leaves nothing behind; `RtlCreateUserThread` writes a 32-bit program's ids in their size; unusual arguments are
+  answered or raised as native runs A31 to A33 show. Cases `m11_ntdll_pool`, `m11_ntdll_pool_own`,
+  `m11_ntdll_threads` and their 32-bit twins.

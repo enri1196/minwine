@@ -1,0 +1,150 @@
+observe NULL, TpReleaseTimer: raises 0xc000000d
+observe NULL, TpReleaseWait: raises 0xc0000005
+observe NULL, TpReleaseIoCompletion: raises 0xc000000d
+observe NULL, TpReleaseCleanupGroup: raises 0xc000000d
+observe NULL, TpReleaseCleanupGroupMembers: raises 0xc000000d
+observe NULL, TpWaitForTimer: raises 0xc000000d
+observe NULL, TpWaitForWait: raises 0xc0000005
+observe NULL, TpWaitForIoCompletion: raises 0xc000000d
+observe NULL, TpStartAsyncIoOperation: raises 0xc000000d
+observe NULL, TpCancelAsyncIoOperation: raises 0xc000000d
+observe NULL, TpIsTimerSet: raises 0xc000000d
+observe NULL, TpSetPoolThreadBasePriority: 0xc000000d
+observe no pool, TpSetPoolStackInformation: 0xc000000d
+observe no sizes, TpSetPoolStackInformation: 0xc000000d
+observe no pool, TpQueryPoolStackInformation: 0xc000000d
+observe no place, TpQueryPoolStackInformation: 0xc000000d
+observe no place, TpAllocIoCompletion: raises 0xc000000d
+observe no callback, TpAllocIoCompletion: raises 0xc000000d
+observe no place, TpAllocWait: raises 0xc000000d
+observe no place, TpAllocTimer: raises 0xc000000d
+observe a pool with a maximum of 1
+observe CallbackMayRunLong: 0
+observe a pool with a maximum of 2
+observe CallbackMayRunLong: 0x1
+observe CallbackMayRunLong: 0x1
+observe CallbackMayRunLong again: raises 0xc000000d
+observe SetEventWhenCallbackReturns: 0
+observe SetEventWhenCallbackReturns again: raises 0xc000000d
+observe two events: set 1, 0
+observe ReleaseSemaphoreWhenCallbackReturns: 0
+observe ReleaseSemaphoreWhenCallbackReturns again: raises 0xc000000d
+observe two semaphores: released 1, 0
+observe DisassociateCurrentThreadFromCallback: 0
+observe a callback that left its object: 0 done when the wait ends
+observe DisassociateCurrentThreadFromCallback: 0
+observe DisassociateCurrentThreadFromCallback again: raises 0xc000000d
+observe a wait for a section: raises 0xc000070a
+observe 0 callbacks
+observe a wait for a token: raises 0xc000070a
+observe 0 callbacks
+observe a wait for an object directory: raises 0xc000070a
+observe 0 callbacks
+observe a wait for a symbolic link: raises 0xc000070a
+observe 0 callbacks
+observe a wait for a completion port: raises 0xc000070a
+observe 0 callbacks
+observe a wait for a job: 0
+observe 0 callbacks
+observe a wait for a file: 0
+observe 1 callbacks
+observe a wait for a semaphore: 0
+observe 0 callbacks
+observe a wait for a timer: 0
+observe 0 callbacks
+observe a wait for a keyed event: raises 0xc000070a
+observe 0 callbacks
+observe a wait for this process: 0
+observe 0 callbacks
+observe a wait for this thread: 0
+observe 0 callbacks
+observe a wait for a mutex: raises 0xc000070a
+observe 0 callbacks
+observe a wait with a bad time: raises 0xc0000005
+  part wait_bad_time does not end
+part wait_bad_time: exit code 0x1
+observe an armed wait for a mutex: raises 0xc000070a
+observe the object before it: 0 callbacks
+observe work posted after the close, waited for without cancel: the wait ends 0, 0 callbacks
+observe work posted after the close, waited for with cancel: the wait ends 1, 0 callbacks
+observe a simple callback for a closed pool: 1, raises 0
+observe 0 callbacks
+observe a timer set after the close: 0 callbacks
+observe a wait for it ends 1
+observe a wait armed after the close: 0 callbacks, its event is still set 0
+observe a wait for it ends 1
+observe new work for a closed pool: made 1, raises 0
+observe a base priority of 0: 0, the thread that was there runs at 0
+observe a base priority of 1: 0, the thread that was there runs at 0
+observe a base priority of 2: 0, the thread that was there runs at 0
+observe a base priority of -1: 0, the thread that was there runs at 0
+observe a base priority of 15: 0, the thread that was there runs at 0
+observe a base priority of -15: 0, the thread that was there runs at 0
+observe a base priority of 3: 0, the thread that was there runs at 0
+observe a base priority of 1000: 0, the thread that was there runs at 0
+observe a base priority of 0: 0, the thread that was there runs at 0
+observe a new pool's base priority of 0: its thread runs at 0
+observe a new pool's base priority of 1: its thread runs at 1
+observe a new pool's base priority of 2: its thread runs at 2
+observe a new pool's base priority of -1: its thread runs at -1
+observe a new pool's base priority of 15: its thread runs at 15
+observe a new pool's base priority of -15: its thread runs at -15
+observe a new pool's base priority of 3: its thread runs at 0
+observe a new pool's base priority of 1000: its thread runs at 15
+observe a new pool's base priority of 0: its thread runs at 0
+observe by its callback, deleted: raises 0xc000000d
+observe the first deletion ends 0, with 0x103
+observe the first deletion ends 1, with 0x103
+observe by its callback, deleted: raises 0xc000000d
+part timer_wait_twice: exit code 0xc0000409
+observe the first deletion ends 1, with 0x103
+part timer_null_twice: exit code 0xc0000409
+observe by its callback, updated: 0
+observe the first deletion ends 1, with 0
+observe the first deletion ends 1, with 0x103
+observe by its callback, updated: 0
+observe a timer without a callback: 1
+  exception 0xc0000005 in ?
+part timer_no_callback: exit code 0x1
+observe by its callback, deregistered: 0x103
+  exception 0xc000000d in ntdll.dll
+part deregistered_wait: exit code 0x1
+observe the first deregistration ends 1, with 0x103
+observe by its callback, deregistered: raises 0xc000000d
+observe a registration for a mutex: raises 0xc000070a
+observe its place is set
+observe 0 callbacks
+observe a registration for a closed handle: raises 0xc000070a
+observe its place is set
+observe 0 callbacks
+observe a registration of nothing for NULL: 0xc000000d
+observe a thread with a bad place for its ids: raises 0xc0000005
+observe its handle's place is set
+observe a thread with a bad place for its handle: raises 0xc0000005
+observe the place of its ids is as it was
+observe a process without anything: 0xc000000d
+observe a process of another version without a place: 0xc000000d
+class 0 with 1 bytes: observe information: 0x57
+class 0 with 2 bytes: observe information: 0x57
+class 0 with 3 bytes: observe information: 0x57
+class 1 with 1 bytes: observe information: 0x32
+class 1 with 2 bytes: observe information: 0x32
+class 1 with 3 bytes: observe information: 0x32
+class 2 with 1 bytes: observe information: 0x57
+class 2 with 2 bytes: observe information: 0x57
+class 2 with 3 bytes: observe information: 0x570
+class 3 with 1 bytes: observe information: 0
+class 3 with 2 bytes: observe information: 0x57
+class 3 with 3 bytes: observe information: 0x57
+class 4 with 1 bytes: observe information: 0x32
+class 4 with 2 bytes: observe information: 0x32
+class 4 with 3 bytes: observe information: 0x32
+class 5 with 1 bytes: observe information: 0x32
+class 5 with 2 bytes: observe information: 0x32
+class 5 with 3 bytes: observe information: 0x32
+observe corrupt traits: 0x570
+observe traits at a bad place: 0x3e6
+observe good traits after them: 0
+observe corrupt traits after those: 0x1f
+observe traits at a bad place after those: 0x1f
+done failures=5

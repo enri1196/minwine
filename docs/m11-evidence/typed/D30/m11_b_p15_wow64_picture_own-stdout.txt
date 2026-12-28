@@ -1,0 +1,87 @@
+no such interface: ok
+and nothing either: ok
+no such type: ok
+none yet is no type to give: ok
+no description: ok
+is not initialised: ok
+has no palette: ok
+can change: ok
+has no file to save: ok
+loads: ok
+handle: ok
+palette: ok
+type: ok
+width: ok
+height: ok
+context: ok
+keep: ok
+attributes: ok
+no palette: ok
+is 0: ok
+no width to draw: ok
+no height to draw from: ok
+no picture (r2): ok
+no IPersist (r2): ok
+select: ok
+does not tell the bitmap (r2): ok
+a palette: ok
+is there: ok
+that one: ok
+the picture's palette went with it: ok
+no stream: ok
+no place: ok
+no such interface: ok
+and nothing: ok
+not at run time: the file is kept: ok
+all of it: ok
+a copy of the memory is made anew (r2): ok
+not kept any more: ok
+there is no file any more: ok
+a copy can be made: ok
+at run time: not kept: ok
+so many bytes: ok
+and no more are read: ok
+too few bytes: ok
+and nothing: ok
+fewer than none: ok
+an empty stream: ok
+a header of 200 bytes: ok
+17 bits: ok
+a width that is too large: ok
+a height that is too large: ok
+an offset past the end: ok
+an icon past the end: ok
+fewer bytes than the picture says: ok
+a picture of none: ok
+is none: ok
+a JPEG without pixels: ok
+a cursor: ok
+is an icon: ok
+the file is kept: ok
+one is made of the handle: ok
+which loads: ok
+and is the same: ok
+select: ok
+the file is still the first: ok
+changed: ok
+it still is: ok
+a copy has the pixel: ok
+and stays selected: ok
+no bitmap to select: ok
+nor one for a palette: ok
+save: ok
+save none: ok
+save nowhere: ok
+load: ok
+that picture: ok
+with a size: ok
+by its path: ok
+by its URL: ok
+a file that is no picture: ok
+and nothing: ok
+no file: ok
+the place stays as it was: ok
+no path: ok
+nothing there: ok
+no name: ok
+all right

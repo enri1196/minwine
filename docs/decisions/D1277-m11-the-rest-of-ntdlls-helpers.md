@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** D1404, D1400, D1416, D1425, D1426
+- **Amended by:** D1404, D1400, D1416, D1425, D1426, D1427
 - **Superseded by:** —
 
 ntdll exports 229 of package P04's 265 functions (D1270): address and OEM text, locale names, registry helpers, the loader's, paths and process parameters, registered waits and timers, event tracing, times and system information, heap extras, activation contexts, user stacks and processes. 143 are `tested`, 60 `partial`, and 26 are `stub`s that refuse with a status, each with its reason in `api/status.txt`. The other 36 are left out.

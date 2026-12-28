@@ -19,6 +19,7 @@ use crate::ptr::{Arg32, Arg64, FnPtr, GuestFn, GuestPtr, Pod, Signature};
 
 mod audio;
 mod automation;
+mod controls;
 mod document;
 pub mod iid;
 mod mf;
@@ -30,6 +31,7 @@ mod storage;
 mod xaudio2;
 pub use audio::*;
 pub use automation::*;
+pub use controls::*;
 pub use document::*;
 pub use mf::*;
 pub use moniker::*;
@@ -105,6 +107,17 @@ impl Arg for u16 {
         self
     }
     fn take(passed: u16) -> u16 {
+        passed
+    }
+}
+
+/// A `SHORT` (D1491).
+impl Arg for i16 {
+    type Passed = i16;
+    fn pass(self) -> i16 {
+        self
+    }
+    fn take(passed: i16) -> i16 {
         passed
     }
 }

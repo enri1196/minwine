@@ -21,15 +21,39 @@ use crate::{stubs, text};
 pub extern "system" fn RtlAssert(assertion: GuestPtr<u8>, file: GuestPtr<u8>, line: u32, message: GuestPtr<u8>) {
     let mut digits = [0u8; 16];
     let line = number(line.into(), 10, &mut digits);
-    let note = text(message);
+    let (what, file, note) = (Note::copy(assertion), Note::copy(file), Note::copy(message));
     let (open, close): (&[u8], &[u8]) = if note.is_empty() { (b"", b"") } else { (b" (", b")") };
-    let what = text(assertion);
-    log(&[b"RtlAssert at ", text(file), b":", line, b": \"", what, b"\" does not hold", open, note, close]);
+    log(&[b"RtlAssert at ", &file, b":", line, b": \"", &what, b"\" does not hold", open, &note, close]);
 }
 
-/// The NUL-terminated bytes at `at`; none for NULL.
-fn text<'a>(at: GuestPtr<u8>) -> &'a [u8] {
-    if at.is_null() { &[] } else { ptr::bytes(at.addr(), ptr::strlen(at.addr()) as usize) } // raw-address: both take numbers
+/// A text of the program for the log, copied: another thread may write it
+/// meanwhile. What is past the room is left out.
+struct Note {
+    bytes: [u8; 512],
+    n: usize,
+}
+
+impl Note {
+    /// The bytes at `at` up to a NUL; none for NULL.
+    fn copy(at: GuestPtr<u8>) -> Note {
+        let mut note = Note { bytes: [0; 512], n: 0 };
+        while !at.is_null() && note.n < note.bytes.len() {
+            match at.add(note.n).read_once() {
+                0 => break,
+                b => note.bytes[note.n] = b,
+            }
+            note.n += 1;
+        }
+        note
+    }
+}
+
+impl core::ops::Deref for Note {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.bytes[..self.n]
+    }
 }
 
 /// `v` in base `base`, 10 or 16.
@@ -66,13 +90,13 @@ pub extern "system" fn RtlApplicationVerifierStop(
     description4: GuestPtr<u8>,
 ) {
     let mut digits = [0u8; 16];
-    log(&[b"RtlApplicationVerifierStop: stop 0x", number(code as u64, 16, &mut digits), b": ", text(message)]);
+    log(&[b"RtlApplicationVerifierStop: stop 0x", number(code as u64, 16, &mut digits), b": ", &Note::copy(message)]);
     for (value, description) in
         [(param1, description1), (param2, description2), (param3, description3), (param4, description4)]
     {
         // One without a description is not there.
         if !description.is_null() {
-            log(&[b"    0x", number(value as u64, 16, &mut digits), b": ", text(description)]);
+            log(&[b"    0x", number(value as u64, 16, &mut digits), b": ", &Note::copy(description)]);
         }
     }
 }

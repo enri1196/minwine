@@ -3,6 +3,7 @@
 # Self-checking: it must exit 0 (D49).
 exe = m11_wow64_typed_combase.exe
 args = ours
+files = m11_wow64_typed_unload_server.dll
 since = M11
 oracle = no
 profiles = no-display

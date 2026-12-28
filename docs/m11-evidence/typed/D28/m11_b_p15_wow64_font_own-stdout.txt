@@ -1,0 +1,83 @@
+no description: ok
+it has a handle: ok
+a flag is TRUE or FALSE: ok
+a weight is normal or bold: ok
+so it is when it is put (r2): ok
+size 0: ok
+size below 0: ok
+size stays: ok
+no name: ok
+weight below 0: ok
+charset too large: ok
+get name: ok
+get size: ok
+get bold: ok
+get italic: ok
+get underline: ok
+get strike: ok
+get weight: ok
+get charset: ok
+get handle: ok
+metrics: ok
+ratio 0: ok
+ratio of 0: ok
+height stays: ok
+82500 is 11 pixels and 82500: ok
+80000 is 11 pixels and 82500: ok
+97500 is 13 pixels and 97500: ok
+120000 is 16 pixels and 120000: ok
+720000 is 96 pixels and 720000: ok
+a font that is not there has a name: ok
+the charset too: ok
+a clone has the same handle: ok
+until it changes: ok
+no context: ok
+a context in twips: ok
+the height stays in pixels: ok
+a context in pixels: ok
+and here: ok
+no context at all: ok
+is no fault either: ok
+a ratio below 0: ok
+is of a pixel: ok
+metrics: ok
+they are this font's: ok
+fonts that are the same have one handle: ok
+hold it: ok
+not a font's: ok
+none: ok
+it is not held any more: ok
+hold the font's: ok
+let it go more often: ok
+let it go more often: ok
+let it go more often: ok
+it is the font's still: ok
+no handle to let go: ok
+loads: ok
+as it says: ok
+changed since, as always: ok
+another version: ok
+no name after its length: ok
+nothing: ok
+a name of 32: ok
+the font stays: ok
+one of 31: ok
+the first again: ok
+changed: ok
+no such member: ok
+no method: ok
+the reserved interface id: ok
+of names too: ok
+a get with an argument: ok
+text for a flag: ok
+text for a size: ok
+is that size: ok
+its class object: ok
+makes a font: ok
+one: ok
+no aggregation: ok
+and nothing: ok
+the proxies' is no class factory: ok
+nobody's: ok
+it stays loaded: ok
+all right

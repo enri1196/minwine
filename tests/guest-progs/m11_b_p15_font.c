@@ -308,7 +308,7 @@ static void listeners(void) {
     printf("weight\n");
     IFont_put_Weight(f, 700);
     printf("bold\n");
-    IFont_put_Bold(f, TRUE);
+    IFont_put_Bold(f, FALSE);
     printf("charset\n");
     IFont_put_Charset(f, 2);
     printf("unadvise: %lx", (unsigned long)IConnectionPoint_Unadvise(a, ca));

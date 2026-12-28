@@ -687,6 +687,8 @@ pod!(
     nt_types::abi::FileTime,
     nt_types::abi::Luid,
     nt_types::abi::ClientId,
+    nt_types::abi::TpCallbackEnvironV3,
+    nt_types::abi::TpPoolStackInformation,
     nt_types::abi::SecurityAttributes,
     nt_types::abi::Overlapped,
     nt_types::abi::StartupInfoW,
@@ -1244,6 +1246,8 @@ pod!(
     nt_types::abi::ThreadEntry32,
     nt_types::abi::TimeFields,
     nt_types::abi::TimeZoneInformation,
+    nt_types::abi::TpCallbackEnvironV3,
+    nt_types::abi::TpPoolStackInformation,
     nt_types::abi::UnicodeString,
     nt_types::abi::UrlComponents,
     nt_types::abi::ValentW,
@@ -1484,6 +1488,12 @@ unsafe impl Pod for crate::hwnd::Hwnd {}
 
 // SAFETY: a `#[repr(transparent)]` `Ptr`.
 unsafe impl Pod for crate::handle::HModule {}
+
+// SAFETY: a `#[repr(transparent)]` `Ptr`: no padding, and any bits are a value.
+unsafe impl Pod for crate::com::HDc {}
+
+// SAFETY: a `#[repr(transparent)]` `Ptr`: no padding, and any bits are a value.
+unsafe impl Pod for crate::com::HFont {}
 
 /// The address of a `T` in guest memory, with the type it points to. It is
 /// pointer-sized, 8 bytes or 4, so an export or a method takes it as an

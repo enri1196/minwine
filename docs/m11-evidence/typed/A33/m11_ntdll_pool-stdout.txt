@@ -1,0 +1,19 @@
+check pool.closed-early yes
+check pool.used-after yes
+check pool.threads-end yes
+check heap-held.timer yes
+check heap-held.wait yes
+check heap-held.work yes
+check wait.armed-by-two yes
+check wait.armed-again yes
+check group.closed yes
+check leaves.pool yes
+check leaves.cleanup-group yes
+check leaves.work yes
+check leaves.timer-queue yes
+check leaves.timer yes
+check leaves.registered-wait yes
+check queue.threads-end yes
+check queue.timers-set-themselves yes
+check wait.unregistered yes
+done failures=0

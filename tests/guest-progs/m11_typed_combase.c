@@ -14,6 +14,7 @@
 // D2, 52150303458): it hangs or crashes where the program does what they do,
 // or keeps an object that minwine releases.
 #include "m11_typed.h"
+#include "m11_typed_unload_server.h"
 
 // ------------------------------------------------------------ an object that counts
 
@@ -742,6 +743,52 @@ static void unload(void) {
 }
 #endif
 
+#ifdef _WIN64
+#define UNLOAD_SERVER L"m11_typed_unload_server.dll"
+#else
+#define UNLOAD_SERVER L"m11_wow64_typed_unload_server.dll"
+#endif
+DEFINE_GUID(CLSID_Unload, 0x6d770002, 0, 0x4d77, 0x80, 0, 0, 0, 0, 0, 0, 1);
+#define UNLOAD_KEY L"Software\\Classes\\CLSID\\{6d770002-0000-4d77-8000-000000000001}"
+static HRESULT slowly_made;
+static DWORD WINAPI makes_slowly(void *unused UNUSED) {
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    slowly_made = CoCreateInstance(&CLSID_Unload, NULL, CLSCTX_INPROC_SERVER, &IID_IUnknown, (void **)&got[0]);
+    server_set(IS_MADE);
+    CoUninitialize();
+    return 0;
+}
+/// A server is asked whether it can go while it makes its first object, which it has not
+/// counted yet. The object is there when the answer comes: the server stays.
+static void asked_meanwhile(void) {
+    WCHAR path[MAX_PATH];
+    HKEY k;
+    HANDLE all[SERVER_EVENTS];
+    // They are there as long as this process.
+    for (int i = 0; i < SERVER_EVENTS; i++) all[i] = server_event(i);
+    GetModuleFileNameW(NULL, path, MAX_PATH);
+    wcscpy(wcsrchr(path, '\\') + 1, UNLOAD_SERVER);
+    RegCreateKeyExW(HKEY_LOCAL_MACHINE, UNLOAD_KEY L"\\InprocServer32", 0, NULL, 0, KEY_WRITE, NULL, &k, NULL);
+    RegSetValueExW(k, NULL, 0, REG_SZ, (BYTE *)path, (DWORD)(2 * wcslen(path) + 2));
+    RegSetValueExW(k, L"ThreadingModel", 0, REG_SZ, (BYTE *)L"Both", 10), RegCloseKey(k);
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    HANDLE t = start(makes_slowly, NULL);
+    expect("it-is-being-made", WaitForSingleObject(all[IN_CREATE], 8000) == WAIT_OBJECT_0);
+    CoFreeUnusedLibraries();
+    // When the server was not asked at all.
+    SetEvent(all[CAN_COUNT]);
+    expect("ended", ends(t)), result("made", slowly_made, S_OK);
+    const int there = GetModuleHandleW(UNLOAD_SERVER) != NULL;
+    expect("the-server-stays", there);
+    if (there) {
+        expect("the-object-works", refs(got[0]) == 1);
+        DROP(got[0]);
+        // Windows waits some minutes before it unloads one.
+        CoFreeUnusedLibraries(), ours("goes-afterwards", !GetModuleHandleW(UNLOAD_SERVER));
+    }
+    RegDeleteKeyW(HKEY_LOCAL_MACHINE, UNLOAD_KEY L"\\InprocServer32"), RegDeleteKeyW(HKEY_LOCAL_MACHINE, UNLOAD_KEY);
+}
+
 // ------------------------------------------------------------ the parts
 
 // ------------------------------------------------------------ PROPVARIANTs
@@ -823,7 +870,67 @@ static void variant_types(void) {
     expect("all-let-go", one.count == 1 && v.vt == VT_EMPTY);
 }
 
+/// A record's description that says what is asked of it.
+static char asked[100];
+static void asks(const char *what, int n) { snprintf(asked + strlen(asked), sizeof asked - strlen(asked), "%s(%d) ", what, n); }
+static HRESULT STDMETHODCALLTYPE rec_qi(IClassFactory *this UNUSED, REFIID iid UNUSED, void **out) { return *out = NULL, E_NOINTERFACE; }
+static ULONG STDMETHODCALLTYPE rec_addref(IClassFactory *this) { return asks("add", 1), thing_addref(this); }
+static ULONG STDMETHODCALLTYPE rec_release(IClassFactory *this) { return asks("release", 1), thing_release(this); }
+static HRESULT STDMETHODCALLTYPE rec_clear(void *this UNUSED, int *r) { return asks("clear", *r), *r = 0, S_OK; }
+static HRESULT STDMETHODCALLTYPE rec_copy(void *this UNUSED, int *from, int *to) { return asks("copy", *from), asks("over", *to), *to = *from, S_OK; }
+static HRESULT STDMETHODCALLTYPE rec_size(void *this UNUSED, ULONG *n) { return asks("size", 4), *n = 4, S_OK; }
+static HRESULT STDMETHODCALLTYPE rec_no(void) { return asks("another", 0), E_NOTIMPL; }
+static const void *const rec_vtbl[19] = {rec_qi, rec_addref, rec_release, rec_no, rec_clear, rec_copy, rec_no, rec_no, rec_size, rec_no,
+                                         rec_no, rec_no, rec_no, rec_no, rec_no, rec_no, rec_no, rec_no, rec_no};
+static Thing described = {.f = {(IClassFactoryVtbl *)rec_vtbl}, .count = 1};
+static BLOB bytes_of(const char *text) {
+    BLOB b = {4, CoTaskMemAlloc(4)};
+    return memcpy(b.pBlobData, text, 4), b;
+}
+/// The types that D1487 had left (native runs D12, 52181547404, and D27,
+/// 52317025655).
+static void variant_more(void) {
+    PROPVARIANT d, v = {.vt = VT_RECORD};
+    int kept, *r = CoTaskMemAlloc(4);
+    *r = 3, v.pvarVal = (PROPVARIANT *)r, ((void **)&v.pvarVal)[1] = &described;
+    result("record", copy_over(&d, v, &kept), S_OK);
+    expect("as-windows-asks", !strcmp(asked, "size(4) copy(3) over(0) add(1) ") && (int *)d.pvarVal != r && *(int *)d.pvarVal == 3);
+    *asked = 0;
+    result("record-cleared", PropVariantClear(&d), S_OK);
+    expect("cleared-and-let-go", !strcmp(asked, "clear(3) release(1) ") && described.count == 1 && d.vt == VT_EMPTY && !d.pvarVal);
+    // Without a description a record is copied when it has no value.
+    v = (PROPVARIANT){.vt = VT_RECORD}, v.pvarVal = (PROPVARIANT *)CoTaskMemAlloc(4);
+    result("undescribed", copy_over(&d, v, &kept), E_INVALIDARG), expect("  it-stays", kept);
+    result("undescribed-cleared", PropVariantClear(&v), S_OK);
+    v = (PROPVARIANT){.vt = VT_RECORD};
+    result("nothing-at-all", copy_over(&d, v, &kept), S_OK), expect("  a-record", d.vt == VT_RECORD && !d.pvarVal);
+    v = (PROPVARIANT){.vt = VT_BSTR_BLOB, .blob = bytes_of("abc")};
+    result("bytes", copy_over(&d, v, &kept), S_OK);
+    expect("other-bytes", d.vt == VT_BSTR_BLOB && d.blob.pBlobData != v.blob.pBlobData && !memcmp(d.blob.pBlobData, "abc", 4));
+    result("bytes-cleared", PropVariantClear(&d), S_OK);
+    PropVariantClear(&v);
+    BLOB *all = CoTaskMemAlloc(2 * sizeof *all);
+    all[0] = bytes_of("abc"), all[1] = bytes_of("xyz");
+    v = (PROPVARIANT){.vt = VT_VECTOR | VT_BSTR_BLOB, .cal = {2, (LONG *)all}};
+    result("many-bytes", copy_over(&d, v, &kept), S_OK);
+    const BLOB *b = (const BLOB *)d.cal.pElems;
+    expect("other-many", b != all && b[1].cbSize == 4 && b[1].pBlobData != all[1].pBlobData && !memcmp(b[1].pBlobData, "xyz", 4));
+    result("many-cleared", PropVariantClear(&d), S_OK);
+    PropVariantClear(&v);
+    // What cannot be copied, and is cleared.
+    static const VARTYPE none[] = {VT_VARIANT, 0xFFFF, VT_BYREF | VT_CLSID, VT_BYREF | VT_ARRAY | VT_CLSID, VT_ARRAY | VT_CLSID};
+    int refused = 1, cleared = 1;
+    for (int i = 0; i < 5; i++) {
+        v = (PROPVARIANT){.vt = none[i]};
+        refused &= copy_over(&d, v, &kept) == (i ? DISP_E_BADVARTYPE : STG_E_INVALIDPARAMETER) && kept;
+        cleared &= PropVariantClear(&v) == S_OK && v.vt == VT_EMPTY;
+    }
+    expect("not-copied", refused);
+    expect("but-cleared", cleared);
+}
+
 static const Part parts[] = {
+    {"variant-more", variant_more, 0},
     {"variant-texts", variant_texts, 0},
     {"variant-types", variant_types, 0},
     {"crash-in-register", crash_in_register, 0},
@@ -851,6 +958,7 @@ static const Part parts[] = {
     {"one-host", one_host, 0},
     {"unload", unload, 0},
 #endif
+    {"asked-meanwhile", asked_meanwhile, 0},
 };
 
 int main(int argc, char **argv) { return run_parts(parts, sizeof parts / sizeof *parts, argc, argv); }

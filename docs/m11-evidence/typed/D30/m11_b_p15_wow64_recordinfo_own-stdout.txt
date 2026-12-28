@@ -1,0 +1,129 @@
+GetRecordInfoFromTypeInfo: ok
+GetRecordInfoFromTypeInfo: ok
+RecordInit: ok
+how many fields: ok
+  nine: ok
+their names: ok
+  the last: ok
+a number: ok
+a number that is too large: ok
+a text for a number: ok
+the case of a name: ok
+a text: ok
+another text: ok
+a VARIANT: ok
+a reference to a number: ok
+to one that is too large: ok
+to a text for a number: ok
+to a text: ok
+to a number in a VARIANT: ok
+an object: ok
+  is referred to: ok
+  the record: ok
+a number for an object: ok
+  leaves the object: ok
+  Invoke(0, no iid, flags 4, 1 and 1 arguments)
+a value for an object: ok
+  is given to it: ok
+  Invoke(0, no iid, flags 2, 0 and 0 arguments)
+an object's value for a VARIANT: ok
+  is what it answers: ok
+the object itself: ok
+  is referred to: ok
+nothing for the object: ok
+  releases it: ok
+a value for no object: ok
+no such field: ok
+other flags: ok
+both flags: ok
+no name: ok
+no value: ok
+no record: ok
+PutFieldNoCopy of a reference: ok
+PutFieldNoCopy: ok
+  the field has the same text: ok
+  no other type: ok
+Shade: ok
+  a number: ok
+Any: ok
+  what is in it: ok
+Object: ok
+  none: ok
+a reference to a record: ok
+a record for a record: ok
+  is copied: ok
+another record: ok
+another record, not copied: ok
+  leaves the field: ok
+Where: ok
+  a copy: ok
+  of the same type: ok
+Grid: ok
+  an array: ok
+  the first dimension: ok
+  the last element: ok
+  the second row: ok
+a reference to Names: ok
+Names: ok
+  a copy: ok
+Names, read: ok
+  another copy: ok
+GetFieldNoCopy: ok
+  refers to the record: ok
+  a record: ok
+  refers to it: ok
+  an array: ok
+  has its address: ok
+  no such field: ok
+no such field to read: ok
+no record to read: ok
+no VARIANT: ok
+RecordCreate: ok
+RecordCreateCopy: ok
+  the text is its own: ok
+  so is the array: ok
+  the object is shared: ok
+  the rest: ok
+RecordCopy: ok
+  one more: ok
+RecordCopy over it: ok
+  no more: ok
+RecordClear: ok
+  releases: ok
+RecordDestroy: ok
+RecordDestroy with what it has: ok
+  releases: ok
+no record: ok
+no copy: ok
+nothing to destroy: ok
+nothing to clear: ok
+VariantCopy: ok
+  has a copy: ok
+VariantClear: ok
+  releases it: ok
+  Turn(200, 30, 40)
+a record as an argument: ok
+  arrives: ok
+  and one is returned: ok
+  Turn(200, 30, 40)
+not by reference: ok
+another record: ok
+  is not given: ok
+not registered: FAILED
+register: ok
+GetRecordInfoFromGuids: ok
+  the same record: ok
+no such type: ok
+no record: ok
+no room: ok
+unregister: ok
+of an enumeration: ok
+  gives nothing: ok
+of a union: ok
+no room: ok
+of an interface: ok
+a library with a record: ok
+  loaded: ok
+a record without a GUID: ok
+no reference is left: ok
+FAILED

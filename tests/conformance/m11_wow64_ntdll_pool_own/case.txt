@@ -1,0 +1,10 @@
+# M11, D1427, 32-bit: the checks of m11_wow64_ntdll_pool that Windows itself does not pass (native runs
+# 52314991875 and 52330972225, docs/m11-evidence/typed/A31 and A32): a wait for work of a
+# closed pool ends, a user stack is given back when its place cannot be written, and a
+# callback may delete its timer while its queue is deleted. Self-checking, no golden.
+exe = m11_wow64_ntdll_pool.exe
+args = own
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

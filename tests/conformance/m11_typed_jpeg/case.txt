@@ -1,5 +1,5 @@
 # M11, D1490 (tests/guest-progs/m11_typed_jpeg.c): JPEG pictures in OleLoadPicture, whole, damaged, read by two threads
-# at once and without memory; by native runs D12 (52181547404) and D24 (52278536349).
+# at once and without memory; by native runs D12 (52181547404), D24 (52278536349) and D25 (52299831369).
 # Self-checking: it must exit 0 (D49).
 exe = m11_typed_jpeg.exe
 args = ours

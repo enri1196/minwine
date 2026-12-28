@@ -1,0 +1,144 @@
+-- used
+a page's class: ok
+a page's class: ok
+before the first page is seen: ok
+the caption: ok
+the owner takes no input: ok
+a tab for each page: ok
+  with its title: ok
+a window for the page: ok
+  with room for the largest: ok
+the site's locale: ok
+  is the frame's: ok
+the site's container: ok
+  is not written: ok
+the place is the owner's: ok
+nothing to apply: ok
+a change: ok
+  can be applied, whatever the page says: ok
+no change: ok
+  cannot: ok
+an unknown status: ok
+  is a change: ok
+a change to apply now: ok
+  is not applied: ok
+Apply: ok
+  once: ok
+no help: ok
+observe   but the page's, for who presses it: no
+a key: ok
+the second tab, and no key of the frame's: ok
+  one page is seen: ok
+the first again: ok
+  is seen: ok
+the second again: ok
+nothing to apply, and the button is off: ok
+Apply: ok
+a page that fails: ok
+  keeps the frame: ok
+  and is not left: ok
+  nor hidden: ok
+OK: ok
+OleCreatePropertyFrame: ok
+the end: ok
+  every step: ok
+  the owner takes input again: ok
+no reference is left: ok
+used: ok
+-- of-a-property
+a page's class: ok
+a page's class: ok
+-- the page of a property
+before the page is seen: ok
+  it is made: ok
+  Cancel applies nothing: ok
+no reference is left: ok
+of-a-property: ok
+-- of-no-page
+a page's class: ok
+a page's class: ok
+-- a property of no page
+before the page is seen: ok
+  it is made: ok
+  Cancel applies nothing: ok
+of-no-page: ok
+-- closed
+a page's class: ok
+a page's class: ok
+without an owner: ok
+  closed: ok
+closed: ok
+-- quits
+a page's class: ok
+a page's class: ok
+the program ends meanwhile: ok
+  its own loop hears of it: ok
+quits: ok
+-- has-help
+a page's class: ok
+a page's class: ok
+  help of the second page: ok
+  when it is seen: ok
+  and not of the first: ok
+a page with help: ok
+has-help: ok
+-- stays
+a page's class: ok
+a page's class: ok
+a second page that cannot be shown: ok
+  the first page is seen, tab 0
+observe   leaves the first: yes
+the frame stays: ok
+  until it is closed: ok
+stays: ok
+-- not-its-object
+a page's class: ok
+a page's class: ok
+-- a page that does not know the object
+before the page is seen: ok
+  it is made: ok
+  Cancel applies nothing: ok
+not-its-object: ok
+-- no-class
+a page's class: ok
+a page's class: ok
+-- a page that is no class
+before the page is seen: ok
+  it is made: ok
+  Cancel applies nothing: ok
+no-class: ok
+-- no-caption
+a page's class: ok
+a page's class: ok
+-- no caption, and what must be 0
+before the page is seen: ok
+  it is made: ok
+  Cancel applies nothing: ok
+no-caption: ok
+-- no-object
+a page's class: ok
+a page's class: ok
+-- no object
+before the page is seen: ok
+  it is made: ok
+  Cancel applies nothing: ok
+no-object: ok
+-- other-size
+a page's class: ok
+a page's class: ok
+-- another size
+before the page is seen: ok
+  it is made: ok
+  Cancel applies nothing: ok
+no reference is left: ok
+other-size: ok
+-- refused
+a page's class: ok
+a page's class: ok
+no objects: ok
+no pages: ok
+none of them: ok
+no structure: ok
+nothing was called: ok
+refused: ok
+failures: 0

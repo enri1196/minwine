@@ -1,98 +1,110 @@
 //! `CommandLineToArgvW` (D435) over `shell::argv`'s splitting.
 
-use nt_types::Ptr;
 use shell::argv::{self, Count, Sink};
 
-use crate::imports::{self as k, LocalBlock};
-use crate::ptr::{self, GuestPtr};
+use crate::handle::{HModule, Win32};
+use crate::imports::{self as k, HeapBlock, LocalBlock};
+use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::text::{Text, Unit};
 
-const ERROR_INVALID_PARAMETER: u32 = 87;
-const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
 /// The longest module path `GetModuleFileNameW` gives (a long path).
-const PATH_UNITS: u32 = 32768;
+const PATH_UNITS: usize = 32768;
 
-/// Writes the arguments into the block: each string after the pointer
-/// array, its pointer in the array.
+/// Writes the arguments into the block: each string after the pointer array, its
+/// pointer in the array.
 struct Fill {
-    table: GuestPtr<Ptr>,
-    at: GuestPtr<u16>,
-    start: GuestPtr<u16>,
+    table: GuestSlice<GuestPtr<u16>>,
+    strings: GuestSlice<u16>,
+    /// How many units are written, and where the current argument starts.
+    at: usize,
+    start: usize,
     index: usize,
 }
 
 impl Sink for Fill {
     fn unit(&mut self, c: u16) {
-        self.at.write(c);
-        self.at = self.at.add(1);
+        self.strings.set(self.at, c);
+        self.at += 1;
     }
     fn end(&mut self) {
-        self.at.write(0);
-        self.at = self.at.add(1);
-        self.table.add(self.index).write(nt_types::narrow(self.start.addr()));
+        self.unit(0);
+        self.table.set(self.index, self.strings.ptr().add(self.start));
         self.index += 1;
         self.start = self.at;
     }
 }
 
-/// A fixed `LocalAlloc` block of `size` bytes; `None` when it cannot be
-/// had (the error set).
-fn local(size: u64) -> Option<LocalBlock> {
-    let b = LocalBlock::new(size);
-    if b.is_none() {
-        k::SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+impl Fill {
+    /// A block for the pointers of `count`, a NULL after them, and the strings.
+    fn new(count: &Count) -> Option<(LocalBlock, Fill)> {
+        let pointers = count.args + 1;
+        let block = LocalBlock::new((pointers * size_of::<GuestPtr<u16>>() + 2 * count.units) as u64)?;
+        let table = GuestSlice::new(block.ptr(), pointers);
+        let strings = GuestSlice::new(table.ptr().add(pointers).cast(), count.units);
+        table.set(count.args, GuestPtr::null());
+        Some((block, Fill { table, strings, at: 0, start: 0, index: 0 }))
     }
-    b
 }
 
-/// The block for `count`: the `args + 1` pointers (the last NULL), then
-/// the strings.
-fn block(count: &Count) -> Option<LocalBlock> {
-    local(ptr::PTR_BYTES * (count.args as u64 + 1) + 2 * count.units as u64)
+/// `argv::split` wants a sink of a known size.
+struct To<'a>(&'a mut dyn Sink);
+
+impl Sink for To<'_> {
+    fn unit(&mut self, c: u16) {
+        self.0.unit(c);
+    }
+    fn end(&mut self) {
+        self.0.end();
+    }
+}
+
+/// The arguments that `split` makes, the same each time, and how many they are.
+fn arguments(split: impl Fn(&mut dyn Sink)) -> Option<(LocalBlock, usize)> {
+    let mut count = Count::default();
+    split(&mut count);
+    let (block, mut fill) = Fill::new(&count)?;
+    split(&mut fill);
+    Some((block, count.args))
 }
 
 /// The process's module path as the only argument (an empty command line).
-fn module_path(num: u64) -> u64 {
-    let Some(tmp) = local(2 * u64::from(PATH_UNITS)) else { return 0 };
-    let n = k::GetModuleFileNameW(0, tmp.addr(), PATH_UNITS) as usize;
-    let Some(b) = block(&Count { args: 1, units: n + 1 }) else { return 0 };
-    // `argv[0]` and the NULL, then the string.
-    let table = GuestPtr::<Ptr>::new(b.addr());
-    let s = table.add(2).cast::<u16>();
-    ptr::copy(s.addr(), tmp.addr(), 2 * n as u64);
-    s.add(n).write(0);
-    table.write(nt_types::narrow(s.addr()));
-    table.add(1).write(0);
-    ptr::write_u32(num, 1);
-    // The caller's, for `LocalFree`.
-    b.into_raw()
+fn module_path() -> Option<(LocalBlock, usize)> {
+    let block = HeapBlock::new(2 * PATH_UNITS as u64)?;
+    let n = k::GetModuleFileNameW(HModule::NULL, block.ptr(), PATH_UNITS as u32) as usize;
+    let path = GuestSlice::<u16>::new(block.ptr(), n.min(PATH_UNITS));
+    arguments(|sink| {
+        path.iter().for_each(|c| sink.unit(c));
+        sink.end();
+    })
 }
 
-/// `LPWSTR *CommandLineToArgvW(LPCWSTR lpCmdLine, int *pNumArgs)`: the
-/// arguments in one `LocalAlloc` block the caller frees with `LocalFree`,
-/// `argv[argc]` NULL. An empty line gives the module's path. A NULL
-/// `pNumArgs` is ERROR_INVALID_PARAMETER and NULL.
+/// `LPWSTR *CommandLineToArgvW(LPCWSTR lpCmdLine, int *pNumArgs)`: the arguments in
+/// one `LocalAlloc` block the caller frees with `LocalFree`, `argv[argc]` NULL. An
+/// empty line gives the module's path. A NULL `pNumArgs` is
+/// `ERROR_INVALID_PARAMETER` and NULL, and no line faults (run C37).
+///
+/// The line is copied: it is gone through twice, and another thread may write to it.
 #[unsafe(no_mangle)]
-pub extern "system" fn CommandLineToArgvW(line: Ptr, num: Ptr) -> u64 {
-    let line = nt_types::wide(line);
-    let num = nt_types::wide(num);
-    if num == 0 {
-        k::SetLastError(ERROR_INVALID_PARAMETER);
-        return 0;
+pub extern "system" fn CommandLineToArgvW(line: GuestPtr<u16>, num: GuestPtr<i32>) -> GuestPtr<GuestPtr<u16>> {
+    if num.is_null() {
+        k::SetLastError(Win32::INVALID_PARAMETER);
+        return GuestPtr::null();
     }
-    let line = GuestPtr::<u16>::new(line);
-    let at = |i: usize| line.add(i).read();
-    if at(0) == 0 {
-        return module_path(num);
-    }
-    let mut count = Count::default();
-    argv::split(at, &mut count);
-    let Some(block) = block(&count) else { return 0 };
-    let table = GuestPtr::<Ptr>::new(block.addr());
-    let strings = table.add(count.args + 1).cast::<u16>();
-    let mut fill = Fill { table, at: strings, start: strings, index: 0 };
-    argv::split(at, &mut fill);
-    table.add(count.args).write(0);
-    ptr::write_u32(num, count.args as u32);
-    // The caller's, for `LocalFree`.
-    block.into_raw()
+    let line = u16::measure(line);
+    num.probe_write();
+    let made = if line.is_empty() {
+        module_path()
+    } else {
+        u16::copied(line).and_then(|line: Text| {
+            let line = GuestSlice::new(line.ptr(), line.units().len() + 1);
+            arguments(|sink| argv::split(|i| line.get(i), &mut To(sink)))
+        })
+    };
+    let Some((block, args)) = made else {
+        k::SetLastError(Win32::NOT_ENOUGH_MEMORY);
+        return GuestPtr::null();
+    };
+    let argv = block.into_ptr();
+    ptr::give(num, args as i32, || drop(LocalBlock::from_ptr(argv)));
+    argv
 }

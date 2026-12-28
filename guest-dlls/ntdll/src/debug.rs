@@ -8,14 +8,16 @@
 //! - The debugger's: `DbgUi*` over the debug object of the calling thread,
 //!   which `TEB.DbgSsReserved[1]` names.
 
-use nt_types::abi::{ExceptionRecord, KuserSharedDataPage, Peb, Teb, ThreadBasicInformation};
+use nt_types::abi::{ClientId, ExceptionRecord, KuserSharedDataPage, Peb, Teb, ThreadBasicInformation};
 use nt_types::debug::{self as dbg, DebugEvent, WaitStateChange, info, report as how, state};
 use nt_types::layout::KUSER_SHARED_DATA;
-use nt_types::{NtStatus, Ptr, SPtr, Sysno, narrow, wide, wide_s};
+use nt_types::{NtStatus, Ptr, Sysno, narrow, wide};
 
 use guest_common::field;
+use guest_common::handle::Handle;
 
 use crate::ntbase::debugobj;
+use crate::ownhandle::OwnedHandle;
 use crate::ptr::{self, GuestPtr, addr_of};
 use crate::stubs::{self, call};
 
@@ -61,12 +63,13 @@ pub(crate) fn raised(record: u64, context: u64, by_nt: bool) -> bool {
 
 const NARROW: bool = cfg!(target_pointer_width = "32");
 
+/// `EXCEPTION_SOFTWARE_ORIGINATE`.
+const SOFTWARE_ORIGINATE: u32 = 0x80;
+
 /// The debugger of a 64-bit program sees `EXCEPTION_SOFTWARE_ORIGINATE` in what
-/// `RtlRaiseException` raises (the same run). That the program's handlers see
-/// it too is not observed, so its own record stays as it is.
+/// `RtlRaiseException` raises (the same run).
 #[cold]
 fn ask_raised(record: u64, context: u64, by_nt: bool) -> bool {
-    const SOFTWARE_ORIGINATE: u32 = 0x80;
     if by_nt || NARROW {
         return ask(record, context, how::FIRST_CHANCE);
     }
@@ -90,7 +93,8 @@ pub(crate) fn initial_breakpoint() {
 
 /// Raise the exception `code` with `parameters` for a debugger, and for the
 /// vectored handlers if it does not take it, which see it without a debugger
-/// too (native run 52106714478, D1417): true if one goes on. The caller is
+/// too (native run 52106714478, D1417), in a 64-bit program with
+/// `EXCEPTION_SOFTWARE_ORIGINATE` (native run A31): true if one goes on. The caller is
 /// the frame that handles it otherwise, so no other frame's handler is asked.
 pub(crate) fn tell(code: u32, parameters: &[u64]) -> bool {
     if !debugged() && !crate::except::has_vectored() {
@@ -99,6 +103,7 @@ pub(crate) fn tell(code: u32, parameters: &[u64]) -> bool {
     let mut c = ptr::here();
     let mut r = ExceptionRecord {
         exception_code: code,
+        exception_flags: if NARROW { 0 } else { SOFTWARE_ORIGINATE },
         exception_address: ptr::pc_of(&c),
         number_parameters: parameters.len() as u32,
         ..ExceptionRecord::default()
@@ -113,11 +118,11 @@ pub(crate) fn tell(code: u32, parameters: &[u64]) -> bool {
 /// `BOOL minwine_debug_string(DWORD Code, PULONG_PTR Parameters, DWORD
 /// Count)`: a private export (D1326) for kernelbase's `OutputDebugString`.
 #[unsafe(no_mangle)]
-pub extern "system" fn minwine_debug_string(code: u32, parameters: Ptr, count: u32) -> u32 {
+pub extern "system" fn minwine_debug_string(code: u32, parameters: GuestPtr<Ptr>, count: u32) -> u32 {
     let mut p = [0u64; 4];
     let n = (count as usize).min(p.len());
     for (i, p) in p[..n].iter_mut().enumerate() {
-        *p = wide(GuestPtr::<Ptr>::new(wide(parameters)).add(i).read());
+        *p = wide(parameters.add(i).read());
     }
     tell(code, &p[..n]).into()
 }
@@ -125,34 +130,34 @@ pub extern "system" fn minwine_debug_string(code: u32, parameters: Ptr, count: u
 // ------------------------------------------------------------ the debugger
 
 /// `TEB.DbgSsReserved[1]`.
-fn slot() -> GuestPtr<Ptr> {
-    GuestPtr::<Ptr>::new(field!(ptr::this_teb(), Teb.dbg_ss_reserved).addr()).add(1)
+fn slot() -> GuestPtr<Handle> {
+    field!(ptr::this_teb(), Teb.dbg_ss_reserved).cast().add(1)
 }
 
 /// `NTSTATUS DbgUiConnectToDbg(VOID)`: a debug object for the calling thread,
 /// whose debuggees end with it, unless it has one.
 #[unsafe(no_mangle)]
-pub extern "system" fn DbgUiConnectToDbg() -> u32 {
-    if slot().read() != 0 {
-        return NtStatus::SUCCESS.0;
+pub extern "system" fn DbgUiConnectToDbg() -> NtStatus {
+    if !slot().read().is_null() {
+        return NtStatus::SUCCESS;
     }
-    let mut handle: Ptr = 0;
-    let s = debugobj::NtCreateDebugObject(narrow(addr_of(&mut handle)), dbg::ALL_ACCESS, 0, dbg::KILL_ON_CLOSE);
-    if NtStatus(s).is_success() {
-        slot().write(handle);
+    match OwnedHandle::made(|out| debugobj::NtCreateDebugObject(out, dbg::ALL_ACCESS, 0, dbg::KILL_ON_CLOSE)) {
+        // The thread's, until `thread_exits`.
+        Ok(debug) => slot().write(debug.into_raw()),
+        Err(status) => return status,
     }
-    s
+    NtStatus::SUCCESS
 }
 
 /// `HANDLE DbgUiGetThreadDebugObject(VOID)`
 #[unsafe(no_mangle)]
-pub extern "system" fn DbgUiGetThreadDebugObject() -> u64 {
-    wide_s(slot().read())
+pub extern "system" fn DbgUiGetThreadDebugObject() -> Handle {
+    slot().read()
 }
 
 /// `VOID DbgUiSetThreadDebugObject(HANDLE DebugObject)`
 #[unsafe(no_mangle)]
-pub extern "system" fn DbgUiSetThreadDebugObject(debug: SPtr) {
+pub extern "system" fn DbgUiSetThreadDebugObject(debug: Handle) {
     slot().write(debug);
 }
 
@@ -163,56 +168,53 @@ pub(crate) fn thread_exits() {
     if cfg!(target_pointer_width = "32") {
         return;
     }
-    let h = slot().read();
-    if h != 0 {
-        slot().write(0);
-        stubs::NtClose(h);
+    let debug = slot().read();
+    if !debug.is_null() {
+        slot().write(Handle::NULL);
+        stubs::NtClose(debug.arg());
     }
 }
 
 /// `NTSTATUS DbgUiWaitStateChange(PDBGUI_WAIT_STATE_CHANGE StateChange,
 /// PLARGE_INTEGER Timeout)`: an alertable wait.
 #[unsafe(no_mangle)]
-pub extern "system" fn DbgUiWaitStateChange(change: Ptr, timeout: Ptr) -> u32 {
-    debugobj::NtWaitForDebugEvent(slot().read(), 1, timeout, change)
+pub extern "system" fn DbgUiWaitStateChange(change: GuestPtr<WaitStateChange>, timeout: GuestPtr<i64>) -> NtStatus {
+    NtStatus(debugobj::NtWaitForDebugEvent(slot().read().arg(), 1, timeout.arg(), change.arg()))
 }
 
 /// `NTSTATUS DbgUiContinue(PCLIENT_ID AppClientId, NTSTATUS ContinueStatus)`
 #[unsafe(no_mangle)]
-pub extern "system" fn DbgUiContinue(client_id: Ptr, status: u32) -> u32 {
-    debugobj::NtDebugContinue(slot().read(), client_id, status)
+pub extern "system" fn DbgUiContinue(client_id: GuestPtr<ClientId>, status: NtStatus) -> NtStatus {
+    NtStatus(debugobj::NtDebugContinue(slot().read().arg(), client_id.arg(), status.0))
 }
 
 /// `NTSTATUS DbgUiStopDebugging(HANDLE Process)`
 #[unsafe(no_mangle)]
-pub extern "system" fn DbgUiStopDebugging(process: SPtr) -> u32 {
-    debugobj::NtRemoveProcessDebug(process, slot().read())
+pub extern "system" fn DbgUiStopDebugging(process: Handle) -> NtStatus {
+    NtStatus(debugobj::NtRemoveProcessDebug(process.arg(), slot().read().arg()))
 }
 
 /// `NTSTATUS DbgUiDebugActiveProcess(HANDLE Process)`: the calling thread
 /// debugs the process, which gets a thread that breaks.
 #[unsafe(no_mangle)]
-pub extern "system" fn DbgUiDebugActiveProcess(process: SPtr) -> u32 {
-    let s = debugobj::NtDebugActiveProcess(process, slot().read());
-    if !NtStatus(s).is_success() {
-        return s;
+pub extern "system" fn DbgUiDebugActiveProcess(process: Handle) -> NtStatus {
+    let status = NtStatus(debugobj::NtDebugActiveProcess(process.arg(), slot().read().arg()));
+    if !status.is_success() {
+        return status;
     }
-    let s = crate::thread::DbgUiIssueRemoteBreakin(process);
-    if !NtStatus(s).is_success() {
+    let status = crate::thread::DbgUiIssueRemoteBreakin(process);
+    if !status.is_success() {
         DbgUiStopDebugging(process);
     }
-    s
+    status
 }
 
 /// The caller's `DBGUI_WAIT_STATE_CHANGE` as the x64 one.
-fn change_at(change: Ptr) -> WaitStateChange {
-    if cfg!(target_pointer_width = "64") {
-        return GuestPtr::<WaitStateChange>::new(wide(change)).read();
-    }
-    rtl::debug::widen32(&GuestPtr::<[u32; rtl::debug::WORDS32]>::new(wide(change)).read())
+fn change_at(change: GuestPtr<WaitStateChange>) -> WaitStateChange {
+    if NARROW { rtl::debug::widen32(&change.cast::<[u32; rtl::debug::WORDS32]>().read()) } else { change.read() }
 }
 
-fn convert(change: Ptr, event: Ptr, unicode: bool) -> u32 {
+fn convert(change: GuestPtr<WaitStateChange>, event: GuestPtr<DebugEvent>, unicode: bool) -> NtStatus {
     /// `ThreadBasicInformation`.
     const THREAD_BASIC_INFORMATION: u32 = 0;
     let w = change_at(change);
@@ -222,24 +224,27 @@ fn convert(change: Ptr, event: Ptr, unicode: bool) -> u32 {
     };
     let local_base = || {
         let mut t = ThreadBasicInformation::default();
-        let out = narrow(addr_of(&mut t));
+        let out = GuestPtr::of(&mut t).arg();
         let size = size_of::<ThreadBasicInformation>() as u32;
         stubs::NtQueryInformationThread(narrow(thread), THREAD_BASIC_INFORMATION, out, size, 0);
         wide(t.teb_base_address)
     };
     match rtl::debug::event_of(&w, unicode, local_base) {
         Some(e) => {
-            GuestPtr::<DebugEvent>::new(wide(event)).write(e);
-            NtStatus::SUCCESS.0
+            event.write(e);
+            NtStatus::SUCCESS
         }
-        None => NtStatus::UNSUCCESSFUL.0,
+        None => NtStatus::UNSUCCESSFUL,
     }
 }
 
 /// `NTSTATUS DbgUiConvertStateChangeStructure(PDBGUI_WAIT_STATE_CHANGE
 /// StateChange, LPDEBUG_EVENT DebugEvent)`: what `WaitForDebugEvent` gives.
 #[unsafe(no_mangle)]
-pub extern "system" fn DbgUiConvertStateChangeStructure(change: Ptr, event: Ptr) -> u32 {
+pub extern "system" fn DbgUiConvertStateChangeStructure(
+    change: GuestPtr<WaitStateChange>,
+    event: GuestPtr<DebugEvent>,
+) -> NtStatus {
     convert(change, event, false)
 }
 
@@ -247,6 +252,9 @@ pub extern "system" fn DbgUiConvertStateChangeStructure(change: Ptr, event: Ptr)
 /// StateChange, LPDEBUG_EVENT DebugEvent)`: what `WaitForDebugEventEx` gives,
 /// with the strings of `OutputDebugStringW` in Unicode.
 #[unsafe(no_mangle)]
-pub extern "system" fn DbgUiConvertStateChangeStructureEx(change: Ptr, event: Ptr) -> u32 {
+pub extern "system" fn DbgUiConvertStateChangeStructureEx(
+    change: GuestPtr<WaitStateChange>,
+    event: GuestPtr<DebugEvent>,
+) -> NtStatus {
     convert(change, event, true)
 }

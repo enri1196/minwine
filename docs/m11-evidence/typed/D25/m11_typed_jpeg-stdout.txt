@@ -1,0 +1,72 @@
+-- whole
+colour: 00000000
+loads: ok
+a bitmap: ok
+a section of 24 bits: ok
+the pixels of Windows: ok
+halved: 00000000
+loads: ok
+a bitmap: ok
+a section of 24 bits: ok
+the pixels of Windows: ok
+progressive: 00000000
+loads: ok
+a bitmap: ok
+a section of 24 bits: ok
+the pixels of Windows: ok
+grey: 00000000
+loads: ok
+a bitmap: ok
+a section of 24 bits: ok
+the pixels of Windows: ok
+spoilt: 00000000
+loads: ok
+a bitmap: ok
+a section of 24 bits: ok
+the pixels of Windows: ok
+cut: 00000000
+loads: ok
+a bitmap: ok
+a section of 24 bits: ok
+the pixels of Windows: ok
+noend: 00000000
+loads: ok
+a bitmap: ok
+a section of 24 bits: ok
+the pixels of Windows: ok
+whole: ok
+-- refused
+CMYK: ok
+YCCK: ok
+PNG: ok
+cut off before its pixels: ok
+two bytes: ok
+one byte: ok
+a progressive one without its end: ok
+12 bits: ok
+a frame of another kind: ok
+a frame of another kind: ok
+a frame of another kind: ok
+a frame of another kind: ok
+an extended frame: ok
+too many codes: ok
+no codes: ok
+a quantization table that is not there: ok
+Huffman tables that are not there: ok
+samples of 0x0: ok
+no width: ok
+no height: ok
+one pixel: ok
+wider than any: ok
+as wide as any: ok
+higher than any: ok
+larger than memory: ok
+refused: ok
+-- damaged
+damaged: FAIL (it hangs)
+damaged: FAIL
+-- at-once
+every round ended: FAIL
+two threads at once: ok
+at-once: FAIL
+failures: 2
