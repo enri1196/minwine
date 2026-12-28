@@ -3,252 +3,232 @@
 //! `EndUpdateResourceA/W`, kernel32's own code on 26100 (r1 `exports`).
 //! Every answer is native run r2 of `m9_resupdate_probe`'s.
 //!
-//! The handle owns an [`UpdateState`]: the full path, the file's bytes as
-//! Begin read them (zero past the end up to a page, as a mapped view
-//! reads) and the table of type, name and language to data, each a `Vec`
-//! on the process heap (D682 item 1). The handle is the state's address,
-//! checked against the live handles of [`UPDATES`] before anything reads
-//! the state. Nothing touches the file before `EndUpdateResource`. A
-//! commit writes the whole new image to a temporary file in the same
-//! directory, flushes it and renames it over the original (D292's rename
-//! rules: a target loaded as an image refuses with ERROR_ACCESS_DENIED, r2
-//! `loaded`); a failure at any step removes the temporary file and leaves
-//! the original as it was. The writer is `pe_core`'s (D682 item 5).
+//! The handle names an [`Update`] in [`UPDATES`]: the full path, the file's
+//! bytes as Begin read them (zero past the end up to a page, as a mapped view
+//! reads) and the table of type, name and language to data. Nothing touches the
+//! file before `EndUpdateResource`. A commit writes the whole new image to a
+//! temporary file in the same directory, flushes it and renames it over the
+//! original (D292's rename rules: a target loaded as an image refuses with
+//! ERROR_ACCESS_DENIED, r2 `loaded`); a failure at any step removes the
+//! temporary file and leaves the original as it was. The writer is `pe_core`'s
+//! (D682 item 5).
 
-use alloc::boxed::Box;
-use alloc::vec::Vec;
-
-use guest_common::handles::Table;
-use guest_common::ptr::{self, GuestPtr};
-
-use crate::imports::{self, ProcessHeap};
-
-use nt_types::{Ptr, SPtr};
 use pe_core::resource_write::{self, ImageError, Key};
 
-const ERROR_FILE_INVALID: u32 = 1006;
-const ERROR_BAD_EXE_FORMAT: u32 = 193;
-const ERROR_WRITE_PROTECT: u32 = 19;
-const ERROR_INVALID_HANDLE: u32 = 6;
-const ERROR_INVALID_PARAMETER: u32 = 87;
-const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
-const ERROR_INTERNAL_ERROR: u32 = 1359;
+use crate::error::*;
+use crate::imports::{self, RwLock};
+use crate::owned::{CREATE_ALWAYS, File, GENERIC_READ, GENERIC_WRITE, OPEN_EXISTING, SHARE_ALL};
+use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::slots::{Gone, Slots};
+use crate::text::{Bytes, Char, Text, Units, copied, copy_in, empty, touch, touch_data, zeroed};
 
-const GENERIC_READ: u32 = 0x8000_0000;
-const GENERIC_WRITE: u32 = 0x4000_0000;
-const SHARE_ALL: u32 = 7;
-const OPEN_EXISTING: u32 = 3;
-const CREATE_ALWAYS: u32 = 2;
-const FILE_ATTRIBUTE_READONLY: u32 = 1;
-const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
-const INVALID: u64 = u64::MAX;
-const MOVEFILE_REPLACE_EXISTING: u32 = 1;
-const MOVEFILE_WRITE_THROUGH: u32 = 8;
+const BAD_EXE_FORMAT: Win32 = Win32(193);
+const FILE_INVALID: Win32 = Win32(1006);
+const INTERNAL_ERROR: Win32 = Win32(1359);
+const WRITE_PROTECT: Win32 = Win32(19);
 
 /// The largest file Begin reads.
 const MAX_FILE: u64 = 1 << 30;
 /// The page size Begin's view is rounded to.
-const PAGE: u64 = 0x1000;
-/// `GetTempFileNameW`'s buffer: `MAX_PATH` units and room to spare.
-const TEMP_UNITS: usize = 262;
+const PAGE: usize = 0x1000;
+/// The bytes of a file that one call reads or writes.
+const PART: usize = 1 << 24;
 
-/// A process-heap `Vec`.
-type HeapVec<T> = Vec<T, ProcessHeap>;
+guest_common::handle_types! {
+    /// An update of a file's resources, as `BeginUpdateResource` gives it.
+    UpdateHandle;
+}
 
-/// What a handle holds between Begin and End.
-struct UpdateState {
-    /// The file's full path, NUL-terminated.
-    path: HeapVec<u16>,
+/// Held while the records of an update are changed, and while one is ended, so
+/// that no other call finds an update that is out of [`UPDATES`]. Not much waits
+/// for it: the records are copied and nothing of the program's is touched.
+static CHANGING: RwLock<()> = RwLock::new(());
+
+static UPDATES: Slots<Update, UpdateHandle> = Slots::new(Slots::<Update, UpdateHandle>::MANY);
+
+/// What is kept between Begin and End.
+struct Update {
+    path: Text,
     /// The file's bytes, zero past its end up to a page.
-    view: HeapVec<u8>,
-    /// The file's length, at most `view.len()`.
-    file_len: usize,
-    /// `resource_write`'s record table.
-    table: HeapVec<u8>,
+    view: Bytes,
+    records: Records,
 }
 
-/// The live handles: Update and End find theirs here before reading it.
-static UPDATES: Table<Box<UpdateState, ProcessHeap>, 256> = Table::new();
+/// `resource_write`'s table of type, name and language to data.
+struct Records(Bytes);
 
-fn fail<T: Default>(e: u32) -> T {
-    imports::SetLastError(e);
-    T::default()
-}
+impl Records {
+    fn new() -> Records {
+        Records(empty())
+    }
 
-/// `n` zeros on the process heap, or `None` when it is out of memory.
-fn zeros<T: Copy + Default>(n: usize) -> Option<HeapVec<T>> {
-    let mut v = Vec::new_in(ProcessHeap::new());
-    v.try_reserve_exact(n).ok()?;
-    v.resize(n, T::default());
-    Some(v)
-}
+    /// Append a record; none when out of memory or a name is too long to store.
+    fn append(&mut self, ty: &Key<'_>, name: &Key<'_>, lang: u16, data: &[u8]) -> R<()> {
+        let n = resource_write::record_len(ty, name, data.len()).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
+        let at = self.0.len();
+        self.0.try_reserve(n).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
+        self.0.resize(at + n, 0);
+        resource_write::put_record(&mut self.0[at..], ty, name, lang, data);
+        Ok(())
+    }
 
-/// The address of a buffer of ours, as the guest pointer an API takes.
-fn addr<T>(v: &[T]) -> u64 {
-    v.as_ptr() as u64
-}
+    /// Put `new`'s record in, and take out the one it replaces: a failure changes
+    /// nothing.
+    fn replace(&mut self, new: &Records, ty: &Key<'_>, name: &Key<'_>, lang: u16) -> R<()> {
+        let before = self.0.len();
+        self.0.try_reserve(new.0.len()).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
+        self.0.extend_from_slice(&new.0);
+        resource_write::kill(&mut self.0[..before], ty, name, lang);
+        Ok(())
+    }
 
-impl UpdateState {
-    /// Append a record to the table; false when out of memory or a name is
-    /// too long to store.
-    fn append(table: &mut HeapVec<u8>, ty: &Key<'_>, name: &Key<'_>, lang: u16, data: &[u8]) -> bool {
-        let Some(n) = resource_write::record_len(ty, name, data.len()) else { return false };
-        let at = table.len();
-        if table.try_reserve(n).is_err() {
-            return false;
-        }
-        table.resize(at + n, 0);
-        resource_write::put_record(&mut table[at..], ty, name, lang, data);
-        true
+    /// Take a record out; one that is not there is `ERROR_INVALID_PARAMETER`.
+    fn delete(&mut self, ty: &Key<'_>, name: &Key<'_>, lang: u16) -> R<()> {
+        let gone = resource_write::kill(&mut self.0, ty, name, lang);
+        if gone == 0 { Err(Win32::INVALID_PARAMETER) } else { Ok(()) }
     }
 }
 
 /// The file's bytes into a buffer rounded up to a page, zero past the
 /// end; with the file's length.
-fn read_file(path: &[u16]) -> Result<(HeapVec<u8>, usize), u32> {
-    let f = imports::CreateFileW(addr(path), GENERIC_READ, SHARE_ALL, 0, OPEN_EXISTING, 0, 0);
-    if f == INVALID {
-        return Err(imports::GetLastError());
-    }
-    let r = (|| {
-        let mut size = 0u64;
-        if imports::GetFileSizeEx(f, ptr::addr_of(&mut size)) == 0 {
-            return Err(imports::GetLastError());
-        }
+fn read_file(path: &Text) -> R<(Bytes, usize)> {
+    let file = File::open(path.ptr(), GENERIC_READ, SHARE_ALL, OPEN_EXISTING)?;
+    let size = match file.size()? {
         // An empty file cannot be mapped (r2 `empty`: 1006).
-        if size == 0 {
-            return Err(ERROR_FILE_INVALID);
+        0 => return Err(FILE_INVALID),
+        size if size > MAX_FILE => return Err(Win32::NOT_ENOUGH_MEMORY),
+        size => size as usize,
+    };
+    let mut view: Bytes = zeroed(size.next_multiple_of(PAGE))?;
+    let mut at = 0;
+    while at < size {
+        match file.read(&mut view[at..size.min(at + PART)])? {
+            0 => return Err(FILE_INVALID),
+            got => at += got,
         }
-        if size > MAX_FILE {
-            return Err(ERROR_NOT_ENOUGH_MEMORY);
+    }
+    Ok((view, size))
+}
+
+/// The full path of `name`. The directory it is found from may be another one
+/// from call to call, so each asks for all of it.
+fn full_path(name: &Text) -> R<Text> {
+    let mut room = 260;
+    loop {
+        let mut path: Units = zeroed(room)?;
+        let at = ptr::start_of_mut(&mut path);
+        let n = imports::GetFullPathNameW(name.ptr(), room as u32, at, GuestPtr::null()) as usize;
+        done(n as u32)?;
+        if n < room {
+            path.truncate(n);
+            return Ok(Text::ended(path));
         }
-        let mut view = zeros::<u8>(size.next_multiple_of(PAGE) as usize).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
-        let mut at = 0u64;
-        while at < size {
-            let mut got = 0u32;
-            let want = (size - at).min(1 << 24) as u32;
-            let dst = view.as_mut_ptr() as u64 + at;
-            if imports::ReadFile(f, dst, want, ptr::addr_of(&mut got), 0) == 0 || got == 0 {
-                let e = imports::GetLastError();
-                return Err(if e == 0 { ERROR_FILE_INVALID } else { e });
+        room = n + 1;
+    }
+}
+
+/// `BeginUpdateResource`, in either character.
+fn begin<T: Char>(name: GuestPtr<T>, delete_existing: bool) -> R<UpdateHandle> {
+    const FILE_ATTRIBUTE_READONLY: u32 = 1;
+    const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+    let path = full_path(&Text::new(given(name)?)?)?;
+    let saved = last();
+    // A read-only file and a directory: ERROR_WRITE_PROTECT (r2 `readonly`,
+    // `dirpath`); a missing file its open's error (r2 `missing`: 2).
+    let attributes = imports::GetFileAttributesW(path.ptr());
+    if attributes == u32::MAX {
+        return Err(last());
+    }
+    if attributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY) != 0 {
+        return Err(WRITE_PROTECT);
+    }
+    let (view, size) = read_file(&path)?;
+    resource_write::check_image(&view).map_err(|_| BAD_EXE_FORMAT)?;
+    let mut records = Records::new();
+    if !delete_existing {
+        let mut kept = Ok(());
+        let _ = resource_write::existing(&view[..size], |ty, name, lang, data| {
+            if kept.is_ok() {
+                kept = records.append(&ty, &name, lang, data);
             }
-            at += got as u64;
-        }
-        Ok((view, size as usize))
-    })();
-    imports::CloseHandle(f);
-    r
+        });
+        kept?;
+    }
+    let update = UPDATES.insert(Update { path, view, records }).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
+    // Success leaves the last error as it was (r2 `begin ok 0`).
+    imports::SetLastError(saved);
+    Ok(update)
 }
 
 /// `HANDLE BeginUpdateResourceW(LPCWSTR pFileName, BOOL bDeleteExistingResources)`
 #[unsafe(no_mangle)]
-pub extern "system" fn BeginUpdateResourceW(name: Ptr, delete_existing: u32) -> u64 {
-    let name = nt_types::wide(name);
-    if name == 0 {
-        return fail(ERROR_INVALID_PARAMETER);
-    }
-    let units = imports::GetFullPathNameW(name, 0, 0, 0);
-    if units == 0 {
-        return fail(imports::GetLastError());
-    }
-    let saved = imports::GetLastError();
-    match begin(name, units, delete_existing != 0) {
-        Ok(h) => {
-            // Success leaves the last error as it was (r2 `begin ok 0`).
-            imports::SetLastError(saved);
-            h
-        }
-        Err(e) => fail(e),
-    }
-}
-
-fn begin(name: u64, units: u32, delete_existing: bool) -> Result<u64, u32> {
-    let mut path = zeros::<u16>(units as usize + 1).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
-    if imports::GetFullPathNameW(name, units, path.as_mut_ptr() as u64, 0) == 0 {
-        return Err(imports::GetLastError());
-    }
-    // A read-only file and a directory: ERROR_WRITE_PROTECT (r2 `readonly`,
-    // `dirpath`); a missing file its open's error (r2 `missing`: 2).
-    let attrs = imports::GetFileAttributesW(addr(&path));
-    if attrs == u32::MAX {
-        return Err(imports::GetLastError());
-    }
-    if attrs & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY) != 0 {
-        return Err(ERROR_WRITE_PROTECT);
-    }
-    let (view, file_len) = read_file(&path)?;
-    if resource_write::check_image(&view).is_err() {
-        return Err(ERROR_BAD_EXE_FORMAT);
-    }
-    let mut state = UpdateState { path, view, file_len, table: Vec::new_in(ProcessHeap::new()) };
-    if !delete_existing {
-        let mut ok = true;
-        let UpdateState { view, file_len, table, .. } = &mut state;
-        let _ = resource_write::existing(&view[..*file_len], |ty, name, lang, data| {
-            ok &= UpdateState::append(table, &ty, &name, lang, data);
-        });
-        if !ok {
-            return Err(ERROR_NOT_ENOUGH_MEMORY);
-        }
-    }
-    // try_box! keeps an allocation failure ERROR_NOT_ENOUGH_MEMORY, as the
-    // raw block before D682 gave (`Box::try_new_in` is not stable in 1.100).
-    let state = guest_common::try_box!(state, ProcessHeap::new()).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
-    UPDATES.insert(state).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)
+pub extern "system" fn BeginUpdateResourceW(name: GuestPtr<u16>, delete_existing: u32) -> UpdateHandle {
+    or(begin(name, delete_existing != 0), UpdateHandle::NULL)
 }
 
 /// `HANDLE BeginUpdateResourceA(LPCSTR pFileName, BOOL bDeleteExistingResources)`
 #[unsafe(no_mangle)]
-pub extern "system" fn BeginUpdateResourceA(name: Ptr, delete_existing: u32) -> u64 {
-    let name = nt_types::wide(name);
-    if name == 0 {
-        return fail(ERROR_INVALID_PARAMETER);
-    }
-    match ansi(name) {
-        Some(w) => BeginUpdateResourceW(nt_types::narrow(addr(&w)), delete_existing),
-        None => fail(ERROR_NOT_ENOUGH_MEMORY),
-    }
-}
-
-/// The ANSI string at `s`, NUL included, as UTF-16.
-fn ansi(s: u64) -> Option<HeapVec<u16>> {
-    let n = ptr::strlen(s) as i32 + 1;
-    let units = imports::MultiByteToWideChar(0, 0, s, n, 0, 0).max(1);
-    let mut w = zeros::<u16>(units as usize)?;
-    imports::MultiByteToWideChar(0, 0, s, n, w.as_mut_ptr() as u64, units);
-    Some(w)
-}
-
-/// The UTF-16 string at `s` upper-cased, without its NUL, as the
-/// little-endian bytes a key holds (r2 `names`: "MiXed" is stored as
-/// "MIXED", "#123" stays a name).
-fn upper(s: u64) -> Option<HeapVec<u8>> {
-    let s = ptr::wide_str(GuestPtr::new(s));
-    let mut w = Vec::new_in(ProcessHeap::new());
-    w.try_reserve_exact(2 * s.len()).ok()?;
-    for u in s.iter() {
-        w.extend_from_slice(&imports::RtlUpcaseUnicodeChar(u).to_le_bytes());
-    }
-    Some(w)
+pub extern "system" fn BeginUpdateResourceA(name: GuestPtr<u8>, delete_existing: u32) -> UpdateHandle {
+    or(begin(name, delete_existing != 0), UpdateHandle::NULL)
 }
 
 /// A type or name argument: an ID (`IS_INTRESOURCE`), or its upper-cased
-/// string.
+/// string, as the little-endian bytes a key holds (r2 `names`: "MiXed" is stored
+/// as "MIXED", "#123" stays a name).
 enum KeyArg {
     Id(u16),
-    Name(HeapVec<u8>),
+    Name(Bytes),
+}
+
+/// The ID that a type or name argument is, `None` for a string.
+fn id<T>(key: GuestPtr<T>) -> Option<u16> {
+    u16::try_from(key.addr()).ok()
 }
 
 impl KeyArg {
-    fn of(v: u64) -> Option<KeyArg> {
-        if v >> 16 == 0 { Some(KeyArg::Id(v as u16)) } else { upper(v).map(KeyArg::Name) }
+    fn new<T: Char>(key: GuestPtr<T>) -> R<KeyArg> {
+        if let Some(id) = id(key) {
+            return Ok(KeyArg::Id(id));
+        }
+        let text = Text::new(key)?;
+        let mut name = copied(&[], 2 * text.units().len())?;
+        for &unit in text.units() {
+            name.extend_from_slice(&imports::RtlUpcaseUnicodeChar(unit).to_le_bytes());
+        }
+        Ok(KeyArg::Name(name))
     }
 
     fn key(&self) -> Key<'_> {
         match self {
             KeyArg::Id(id) => Key::Id(*id),
-            KeyArg::Name(s) => Key::Name(s),
+            KeyArg::Name(name) => Key::Name(name),
         }
+    }
+}
+
+/// `UpdateResource`, in either character. The new record is made of the program's
+/// bytes before the update is taken out: reading them may fault or take long. The
+/// handle names the same update then, or none.
+fn update<T: Char>(update: UpdateHandle, ty: GuestPtr<T>, name: GuestPtr<T>, lang: u16, data: GuestSlice<u8>) -> R<()> {
+    // One that another thread changes just now is there.
+    if UPDATES.with(update, |_| ()) == Err(Gone::Closed) || data.is_null() != data.is_empty() {
+        return Err(Win32::INVALID_PARAMETER);
+    }
+    [ty, name].into_iter().filter(|&key| id(key).is_none()).for_each(touch);
+    touch_data(data);
+    let (ty, name) = (KeyArg::new(ty)?, KeyArg::new(name)?);
+    let (ty, name) = (ty.key(), name.key());
+    let mut new = Records::new();
+    if !data.is_null() {
+        new.append(&ty, &name, lang, &copy_in(data, 0)?)?;
+    }
+    let _changing = CHANGING.write();
+    // Ended by another thread since the check above.
+    let mut update = UPDATES.lend(update).map_err(|_| Win32::INVALID_PARAMETER)?;
+    if data.is_null() {
+        update.records.delete(&ty, &name, lang)
+    } else {
+        update.records.replace(&new, &ty, &name, lang)
     }
 }
 
@@ -258,166 +238,130 @@ impl KeyArg {
 /// a deletion of a resource the table lacks give 87 (r2 `delete`,
 /// `badhandle`). Replacing or adding appends the new record.
 #[unsafe(no_mangle)]
-pub extern "system" fn UpdateResourceW(h: SPtr, ty: Ptr, name: Ptr, lang: u16, data: Ptr, size: u32) -> u32 {
-    let h = nt_types::wide_s(h);
-    let ty = nt_types::wide(ty);
-    let name = nt_types::wide(name);
-    let data = nt_types::wide(data);
-    if !UPDATES.contains(h) || (data == 0) != (size == 0) {
-        return fail(ERROR_INVALID_PARAMETER);
-    }
-    let (Some(kt), Some(kn)) = (KeyArg::of(ty), KeyArg::of(name)) else {
-        return fail(ERROR_NOT_ENOUGH_MEMORY);
-    };
-    let (t, n) = (kt.key(), kn.key());
-    // The new record is built from the caller's bytes before the table's
-    // lock is taken: reading `lpData` may fault or take long, and neither
-    // may happen while every handle's updates wait on the lock. The bytes
-    // are copied in first, so no Rust slice spans the program's buffer
-    // (D688 rule 7).
-    let mut record = Vec::new_in(ProcessHeap::new());
-    if data != 0 {
-        let Some(mut bytes) = zeros::<u8>(size as usize) else {
-            return fail(ERROR_NOT_ENOUGH_MEMORY);
-        };
-        ptr::read_bytes_into(GuestPtr::new(data), &mut bytes);
-        if !UpdateState::append(&mut record, &t, &n, lang, &bytes) {
-            return fail(ERROR_NOT_ENOUGH_MEMORY);
-        }
-    }
-    let r = UPDATES.with(h, |state| {
-        let table = &mut state.table;
-        if data == 0 {
-            return if resource_write::kill(table, &t, &n, lang) == 0 { Err(ERROR_INVALID_PARAMETER) } else { Ok(()) };
-        }
-        // The old record goes once the new one is in (a failed append
-        // changes nothing): kill the live ones before the new record.
-        let before = table.len();
-        if table.try_reserve(record.len()).is_err() {
-            return Err(ERROR_NOT_ENOUGH_MEMORY);
-        }
-        table.extend_from_slice(&record);
-        resource_write::kill(&mut table[..before], &t, &n, lang);
-        Ok(())
-    });
-    match r {
-        Some(Ok(())) => 1,
-        Some(Err(e)) => fail(e),
-        // Ended by another thread since the check above.
-        None => fail(ERROR_INVALID_PARAMETER),
-    }
+pub extern "system" fn UpdateResourceW(
+    h: UpdateHandle,
+    ty: GuestPtr<u16>,
+    name: GuestPtr<u16>,
+    lang: u16,
+    data: GuestPtr<u8>,
+    size: u32,
+) -> u32 {
+    boolean(update(h, ty, name, lang, GuestSlice::new(data, size as usize)))
 }
 
 /// `BOOL UpdateResourceA(HANDLE hUpdate, LPCSTR lpType, LPCSTR lpName,
 /// WORD wLanguage, LPVOID lpData, DWORD cb)`: strings in the ANSI code
-/// page, then as UpdateResourceW (r2 `ansi`).
+/// page (r2 `ansi`).
 #[unsafe(no_mangle)]
-pub extern "system" fn UpdateResourceA(h: SPtr, ty: Ptr, name: Ptr, lang: u16, data: Ptr, size: u32) -> u32 {
-    let h = nt_types::wide_s(h);
-    let ty = nt_types::wide(ty);
-    let name = nt_types::wide(name);
-    let data = nt_types::wide(data);
-    let conv = |v: u64| if v >> 16 == 0 { Some(None) } else { ansi(v).map(Some) };
-    match (conv(ty), conv(name)) {
-        (Some(t), Some(n)) => UpdateResourceW(
-            nt_types::narrow(h),
-            t.as_deref().map_or(nt_types::narrow(ty), |b| nt_types::narrow(addr(b))),
-            n.as_deref().map_or(nt_types::narrow(name), |b| nt_types::narrow(addr(b))),
-            lang,
-            nt_types::narrow(data),
-            size,
-        ),
-        _ => fail(ERROR_NOT_ENOUGH_MEMORY),
-    }
+pub extern "system" fn UpdateResourceA(
+    h: UpdateHandle,
+    ty: GuestPtr<u8>,
+    name: GuestPtr<u8>,
+    lang: u16,
+    data: GuestPtr<u8>,
+    size: u32,
+) -> u32 {
+    boolean(update(h, ty, name, lang, GuestSlice::new(data, size as usize)))
 }
 
 /// `BOOL EndUpdateResourceW(HANDLE hUpdate, BOOL fDiscard)`: NULL 87, an
 /// unknown handle 6 (r2 `badhandle`); the handle is freed either way.
 #[unsafe(no_mangle)]
-pub extern "system" fn EndUpdateResourceW(h: SPtr, discard: u32) -> u32 {
-    let h = nt_types::wide_s(h);
-    if h == 0 {
-        return fail(ERROR_INVALID_PARAMETER);
-    }
-    let Some(state) = UPDATES.remove(h) else {
-        return fail(ERROR_INVALID_HANDLE);
-    };
-    let saved = imports::GetLastError();
-    let r = if discard != 0 { Ok(()) } else { commit(&state) };
-    drop(state);
-    match r {
-        Ok(()) => {
-            // Success leaves the last error as it was (r2 `end 1 0`).
-            imports::SetLastError(saved);
-            1
+pub extern "system" fn EndUpdateResourceW(h: UpdateHandle, discard: u32) -> u32 {
+    let end = || {
+        if h.is_null() {
+            return Err(Win32::INVALID_PARAMETER);
         }
-        Err(e) => fail(e),
-    }
+        let ended = {
+            let _changing = CHANGING.write();
+            UPDATES.close(h)?
+        };
+        let update = ended.ok_or(Win32::INVALID_HANDLE)?;
+        let saved = last();
+        if discard == 0 {
+            update.commit()?;
+        }
+        // Success leaves the last error as it was (r2 `end 1 0`).
+        imports::SetLastError(saved);
+        Ok(())
+    };
+    boolean(end())
 }
 
 /// `BOOL EndUpdateResourceA(HANDLE hUpdate, BOOL fDiscard)`
 #[unsafe(no_mangle)]
-pub extern "system" fn EndUpdateResourceA(h: SPtr, discard: u32) -> u32 {
-    let h = nt_types::wide_s(h);
-    EndUpdateResourceW(nt_types::narrow(h), discard)
+pub extern "system" fn EndUpdateResourceA(h: UpdateHandle, discard: u32) -> u32 {
+    EndUpdateResourceW(h, discard)
 }
 
-fn commit(state: &UpdateState) -> Result<(), u32> {
-    let t = &state.table;
-    if resource_write::emptied_name(t) {
-        return Err(ERROR_INTERNAL_ERROR);
+impl Update {
+    fn commit(&self) -> R<()> {
+        let records = &self.records.0;
+        if resource_write::emptied_name(records) {
+            return Err(INTERNAL_ERROR);
+        }
+        let mut order = zeroed(resource_write::live_count(records))?;
+        resource_write::sort(records, &mut order);
+        let tree = resource_write::tree_len(records, &order).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
+        let plan = resource_write::plan(&self.view, tree).map_err(|e| match e {
+            ImageError::NotPe => BAD_EXE_FORMAT,
+            ImageError::Layout => INTERNAL_ERROR,
+        })?;
+        let mut out: Bytes = zeroed(plan.out_len())?;
+        resource_write::write_image(&self.view, &plan, &mut out).map_err(|_| INTERNAL_ERROR)?;
+        resource_write::write_tree(records, &order, plan.rva, &mut out[plan.raw as usize..]).ok_or(INTERNAL_ERROR)?;
+        replace(&self.path, &out)
     }
-    let mut order = zeros::<u32>(resource_write::live_count(t)).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
-    resource_write::sort(t, &mut order);
-    let tree = resource_write::tree_len(t, &order).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
-    let plan = resource_write::plan(&state.view, tree).map_err(|e| match e {
-        ImageError::NotPe => ERROR_BAD_EXE_FORMAT,
-        ImageError::Layout => ERROR_INTERNAL_ERROR,
-    })?;
-    let mut out = zeros::<u8>(plan.out_len()).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
-    resource_write::write_image(&state.view, &plan, &mut out).map_err(|_| ERROR_INTERNAL_ERROR)?;
-    resource_write::write_tree(t, &order, plan.rva, &mut out[plan.raw as usize..]).ok_or(ERROR_INTERNAL_ERROR)?;
-    replace(&state.path, &out)
 }
 
-/// Write `data` to a temporary file beside `path` (NUL-terminated), flush
-/// it and rename it over `path`; on failure the temporary file goes.
-fn replace(path: &[u16], data: &[u8]) -> Result<(), u32> {
-    let len = path.iter().position(|&u| u == 0).unwrap_or(path.len());
-    let cut = path[..len].iter().rposition(|&u| u == u16::from(b'\\')).unwrap_or(0);
-    let mut dir = zeros::<u16>(cut + 1).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
-    dir[..cut].copy_from_slice(&path[..cut]);
-    let mut tmp = [0u16; TEMP_UNITS];
-    let prefix = [u16::from(b'R'), u16::from(b'C'), u16::from(b'X'), 0];
-    if imports::GetTempFileNameW(addr(&dir), addr(&prefix), 0, tmp.as_mut_ptr() as u64) == 0 {
-        return Err(imports::GetLastError());
+/// A temporary file's name; the file is deleted when it drops, unless it became
+/// another.
+struct Temporary([u16; Temporary::ROOM]);
+
+impl Temporary {
+    /// `GetTempFileNameW`'s buffer: `MAX_PATH` units and room to spare.
+    const ROOM: usize = 262;
+
+    /// A new file beside `path`.
+    fn beside(path: &Text) -> R<Temporary> {
+        let units = path.units();
+        let cut = units.iter().rposition(|&u| u == u16::from(b'\\')).unwrap_or(0);
+        let directory = Text::ended(copied(&units[..cut], 1)?);
+        let prefix = [u16::from(b'R'), u16::from(b'C'), u16::from(b'X'), 0];
+        let mut name = [0; Temporary::ROOM];
+        let to = ptr::start_of_mut(&mut name);
+        done(imports::GetTempFileNameW(directory.ptr(), ptr::start_of(&prefix), 0, to))?;
+        Ok(Temporary(name))
     }
-    let r = (|| {
-        let f = imports::CreateFileW(addr(&tmp), GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
-        if f == INVALID {
-            return Err(imports::GetLastError());
-        }
-        let mut ok = true;
-        let mut rest = data;
-        while ok && !rest.is_empty() {
-            let mut put = 0u32;
-            let want = rest.len().min(1 << 24) as u32;
-            ok = imports::WriteFile(f, addr(rest), want, ptr::addr_of(&mut put), 0) != 0 && put != 0;
-            rest = &rest[(put as usize).min(rest.len())..];
-        }
-        ok = ok && imports::FlushFileBuffers(f) != 0;
-        let e = imports::GetLastError();
-        imports::CloseHandle(f);
-        if !ok {
-            return Err(e);
-        }
-        if imports::MoveFileExW(addr(&tmp), addr(path), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0 {
-            return Err(imports::GetLastError());
-        }
+
+    fn name(&self) -> GuestPtr<u16> {
+        ptr::start_of(&self.0)
+    }
+
+    /// Give it the name `path`, in place of the file there.
+    fn become_file(self, path: &Text) -> R<()> {
+        const MOVEFILE_REPLACE_EXISTING: u32 = 1;
+        const MOVEFILE_WRITE_THROUGH: u32 = 8;
+        let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+        done(imports::MoveFileExW(self.name(), path.ptr(), flags))?;
+        core::mem::forget(self);
         Ok(())
-    })();
-    if r.is_err() {
-        imports::DeleteFileW(addr(&tmp));
     }
-    r
+}
+
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        imports::DeleteFileW(self.name());
+    }
+}
+
+/// Write `data` to a temporary file beside `path`, flush it and rename it over
+/// `path`.
+fn replace(path: &Text, data: &[u8]) -> R<()> {
+    let temporary = Temporary::beside(path)?;
+    let file = File::open(temporary.name(), GENERIC_WRITE, 0, CREATE_ALWAYS)?;
+    data.chunks(PART).try_for_each(|part| file.write(part))?;
+    done(imports::FlushFileBuffers(file.handle()))?;
+    drop(file);
+    temporary.become_file(path)
 }

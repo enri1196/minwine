@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** D1486
+- **Amended by:** D1486, D1488
 - **Superseded by:** —
 
 **Decision.** The third group of ole32's files has D1480's types: `medium`, `metafile`, `iconic`, `advise`, `cache`, `keep`, `clipboard`, `dragdrop`, `menu`, `small`, and the exports in `lib`. What a medium holds is an enumeration (`On` for the program's, `Content` for ours), each kind of handle has a type and an owner, and a program's object that several calls use is a `Shared<Kept<I>>`: it is counted under a lock without a call of the program's code.

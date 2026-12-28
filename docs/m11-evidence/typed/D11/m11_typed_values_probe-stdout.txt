@@ -1,0 +1,42 @@
+-- clear-order
+clear of an object: 00000000 one-[type 0]
+  inner 00000000, references 0
+  after: type 0000, value there
+clear of a record: 00000000 clear(1)[type 0] info-[type 0]
+  after: type 0000, value there
+put of an object: 00000000 one+[type 0]
+clear of an array: 00000000 one-[type 0][0 locks]
+  inner 00000000
+  after: type 0000, value there
+  a string after: type 0000, value there
+-- clear-no-record
+clear of no record: 00000000 info-[type 0, NULL]
+-- clear-no-info
+clear of a record without a description: 00000000 nothing
+-- clear-crash
+(a crash is meant here): CRASHED (c0000005 in m11_typed_values_probe.exe)
+  after the crash: type 0000, value there
+-- copy-order
+copy of an object over another: 00000000 two-[type 0] one+[type d]
+  after: type 000d, value there
+copy of a reference over another: 00000000 two-[type 0] one+[type 0]
+change over another: 00000000 two-[type 0]
+  after: type 0009, value there
+change in place: 00000000 one-[type 0]
+  after: type 000d, value there
+copy of a record over an object: 00000000 two-[type 0] size[type 0] copy(2 over 0)[type 0] info+[type 0]
+  the same record: 0, records 2
+clear of the copy: 00000000 clear(2)[type 0] info-[type 0]
+clear of the first: 00000000 clear(2)[type 0] info-[type 0]
+  records 2
+-- copy-no-record
+copy of no record: 00000000 info+
+  after: type 0024, value NULL
+-- copy-to-bad
+copy over type 7fff: 80020008 nothing
+  after: type 7fff, value there
+change over type 7fff: 80020008 one+ one-
+  after: type 7fff, value there
+copy over type 000f: 80020008 nothing
+  after: type 000f, value there
+change over type 000f: 80020008 one+ one-

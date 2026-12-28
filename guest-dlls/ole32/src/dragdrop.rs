@@ -92,16 +92,15 @@ impl Drop for Tracker {
     }
 }
 
-/// The drop target at the screen point `at`: the window there or its nearest
-/// ancestor with a registered target, and the target. A target of another
+/// The drop target of window `w`, which is under the pointer: the window itself
+/// or its nearest ancestor with a registered target, and the target. A target of another
 /// thread is not called: its apartment would need IDropTarget and IDataObject
 /// marshaling, which D320's subset lacks (D399). One of this thread can only be
 /// revoked by this thread. So the pointer is good until the program's code runs
 /// next, and what calls that code first takes a reference.
-fn target_at(at: Point) -> Option<(Hwnd, GuestPtr<IDropTarget>)> {
+fn target_of(mut w: Hwnd) -> Option<(Hwnd, GuestPtr<IDropTarget>)> {
     static OTHER_THREAD: Once = Once::new();
     let desktop = k::GetDesktopWindow();
-    let mut w = k::WindowFromPoint(at);
     while !w.is_null() && w != desktop {
         let target = registered(w);
         if !target.is_null() {
@@ -184,6 +183,13 @@ struct Over {
     effect: u32,
 }
 
+impl Over {
+    /// The window still has this target.
+    fn stands(&self) -> bool {
+        registered(self.window) == self.target.ptr()
+    }
+}
+
 /// How a drag ended.
 struct End {
     answer: u32,
@@ -217,6 +223,8 @@ struct Drag {
     /// The buttons and keys held, and where the pointer is on the screen.
     keys: u32,
     at: Point,
+    /// The window under the pointer at the last turn, once there was one turn.
+    under: Option<Hwnd>,
     over: Option<Over>,
     /// The source has heard that the pointer is over no target.
     told_none: bool,
@@ -231,33 +239,46 @@ impl Drag {
     }
 
     /// Tell the target under the pointer: DragEnter for a new one, DragOver
-    /// each turn after that.
+    /// each turn after that. A window's target is looked for when the pointer
+    /// comes to the window: one that it gets later is not entered. A target that
+    /// was revoked meanwhile hears nothing when the pointer goes on, but its
+    /// DragLeave when the drag ends, also by a drop (native run 52182834466).
+    /// That it hears no DragOver either is inferred.
     fn tell_target(&mut self) {
-        let mut found = target_at(self.at);
-        let mut effect = self.allowed;
-        if let (Some(over), Some((window, target))) = (&self.over, found)
-            && over.window == window
-            && over.target.ptr() == target
-        {
-            let _ = target.drag_over(self.keys, self.at, GuestPtr::of(&mut effect));
-        } else {
-            if self.over.is_some() {
-                self.told_none = false;
+        let under = k::WindowFromPoint(self.at);
+        if self.under.replace(under) != Some(under) {
+            let found = target_of(under);
+            let same = |over: &Over| found == Some((over.window, over.target.ptr()));
+            if !self.over.as_ref().is_some_and(same) {
+                return self.go_on(under);
+            }
+        }
+        let Some(over) = &mut self.over else { return };
+        let mut effect = DROPEFFECT_NONE;
+        if over.stands() {
+            effect = self.allowed;
+            let _ = over.target.ptr().drag_over(self.keys, self.at, GuestPtr::of(&mut effect));
+        }
+        over.effect = effect & self.allowed;
+    }
+
+    /// The pointer has come to window `under`, which has another target than the
+    /// last one, or none.
+    fn go_on(&mut self, under: Hwnd) {
+        if let Some(over) = &self.over {
+            self.told_none = false;
+            if over.stands() {
                 self.leave();
-                // The DragLeave may have revoked the next target, or registered
-                // another one.
-                found = target_at(self.at);
             }
-            let Some((window, target)) = found.and_then(|(w, t)| Some((w, Com::of(t)?))) else { return };
-            let answer = target.ptr().drag_enter(self.data.ptr(), self.keys, self.at, GuestPtr::of(&mut effect));
-            if check(answer).is_err() {
-                effect = DROPEFFECT_NONE;
-            }
-            self.over = Some(Over { window, target, effect: DROPEFFECT_NONE });
+            self.over = None;
         }
-        if let Some(over) = &mut self.over {
-            over.effect = effect & self.allowed;
-        }
+        // Only now: the DragLeave may have revoked the next target, or registered
+        // another one.
+        let Some((window, target)) = target_of(under).and_then(|(w, t)| Some((w, Com::of(t)?))) else { return };
+        let mut effect = self.allowed;
+        let answer = target.ptr().drag_enter(self.data.ptr(), self.keys, self.at, GuestPtr::of(&mut effect));
+        let effect = if check(answer).is_ok() { effect & self.allowed } else { DROPEFFECT_NONE };
+        self.over = Some(Over { window, target, effect });
     }
 
     /// One turn of the drag (run r5 `t-dd-*`, D449): the source asked with
@@ -287,9 +308,10 @@ impl Drag {
     /// Drop gets the allowed effects (r5 `dt.drop:0x0,60,59,0x3`) and
     /// answers the effect; with no target that took an effect the drag
     /// still ends DRAGDROP_S_DROP, with DROPEFFECT_NONE (r5
-    /// `dd-drop-on-source hr=0x40100 effect=0x0`).
+    /// `dd-drop-on-source hr=0x40100 effect=0x0`), and so it does over a target
+    /// that was revoked, which hears its DragLeave (native run 52182834466).
     fn dropped(&mut self) -> End {
-        let Some(over) = self.over.take_if(|o| o.effect != DROPEFFECT_NONE) else {
+        let Some(over) = self.over.take_if(|o| o.effect != DROPEFFECT_NONE && o.stands()) else {
             self.leave();
             return End::without_effect(hr::DRAGDROP_S_DROP);
         };
@@ -376,7 +398,7 @@ pub extern "system" fn DoDragDrop(
     let tracker = Tracker::new();
     let mut at = Point::default();
     k::GetCursorPos(GuestPtr::of(&mut at));
-    let mut drag = Drag { data, source, allowed, keys: keys_now(), at, over: None, told_none: false };
+    let mut drag = Drag { data, source, allowed, keys: keys_now(), at, under: None, over: None, told_none: false };
     let end = drag.run();
     drop(tracker);
     if !effect.is_null() {

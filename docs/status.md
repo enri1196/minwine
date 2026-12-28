@@ -2856,6 +2856,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   pending; `WSAPoll` goes on when one socket of many is closed; socket options, flags, texts of addresses,
   names of services and the errors of bad arguments. Cases `m11_socket_edges`, `m11_socket_unload` and their
   32-bit twins.
+- kernel32's own functions (D1443), in both widths, hold with several threads: two programs can write one INI
+  file at the same time and no key is lost; resource updates, LZ files, backups and searches of mounted folders
+  have handles that name nothing once they are closed; a list of heaps is whole; a bad pointer leaves nothing open. A
+  compressed file that is cut short gives what it has. Cases `m11_kernel32_edges`, `m11_kernel32_own`,
+  `m11_kernel32_directory` and their 32-bit twins.
 - ntdll's locks and waits (D1425), in both widths: a wait or a barrier whose memory another thread frees, a list
   entry that is popped and freed during a pop, and any number of threads with fiber-local values; `FlsFree` waits
   for a callback that an ending thread runs, and each value gets one callback; `TryEnterCriticalSection` of a
