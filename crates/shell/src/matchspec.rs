@@ -1,6 +1,7 @@
 //! `PathMatchSpec` (D740 item 4, D1467): DOS wildcards, `*` and `?`, matched
 //! without regard to case, against a list of patterns separated by `;`.
-//! [`match_spec`] is kernelbase's, with the older rules.
+//! [`path_match_spec`] and [`match_spec`] have the older rules, for comdlg32 and for
+//! kernelbase's `PathMatchSpecEx`; shlwapi's function is [`path_match_by`].
 
 fn fold(c: u16) -> u16 {
     if (u16::from(b'a')..=u16::from(b'z')).contains(&c) { c - 32 } else { c }
@@ -112,11 +113,18 @@ fn matches_one(
         || (wild(1) && wild(3) && spec.at(end - 2) == DOT && without(3))
 }
 
+/// Whether `name` matches one of the `;`-separated patterns of `spec`, each with its
+/// leading spaces skipped (inferred); `*.*` matches every name, a dot or none; an empty
+/// pattern matches nothing (inferred).
+pub fn path_match_spec(name: &(impl Text + ?Sized), spec: &(impl Text + ?Sized)) -> bool {
+    match_spec(name, spec, PMSF_MULTIPLE)
+}
+
 /// `PathMatchSpec`: whether `name` matches one of the `;`-separated patterns of
 /// `spec`, each without its leading spaces; an empty list matches every name, an
 /// empty pattern the empty one. These rules give every answer of runs
 /// 52351796023, 52354630882 and 52358195642; `fold` makes the cases of a letter one.
-pub fn path_match_spec(name: &(impl Text + ?Sized), spec: &(impl Text + ?Sized), fold: impl Fn(u16) -> u16) -> bool {
+pub fn path_match_by(name: &(impl Text + ?Sized), spec: &(impl Text + ?Sized), fold: impl Fn(u16) -> u16) -> bool {
     if spec.at(0) == NUL {
         return true;
     }
@@ -177,7 +185,7 @@ mod tests {
 
     fn m(name: &str, spec: &str) -> bool {
         let w = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
-        path_match_spec(&w(name)[..], &w(spec)[..], fold)
+        path_match_by(&w(name)[..], &w(spec)[..], fold)
     }
 
     #[test]

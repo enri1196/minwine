@@ -4,7 +4,7 @@
 
 use shell::color::{adjust_luma, hls_to_colorref};
 use shell::dates;
-use shell::matchspec::path_match_spec;
+use shell::matchspec::path_match_by;
 use shell::nprintf::{self, Call, Form, Room};
 use shell::paths::{self, Fit};
 use shell::text::{NUL, Text, TextMut, upper};
@@ -108,6 +108,7 @@ impl TextMut for Buf {
 }
 
 const C41: Probe = run!("C41", "m11_shlwapi_probe");
+const SMALL: Probe = run!("C41", "m11_shlwapi_probe3");
 const KEYS: Probe = run!("C42", "m11_shlwapi_probe2");
 const NAMES: Probe = run!("C43", "m11_shlwapi_probe2");
 const C43: Probe = run!("C43", "m11_shlwapi_probe4");
@@ -165,7 +166,7 @@ fn table(files: &[Vec<u16>], specs: &[Vec<u16>], lines: &[&str]) {
     for (spec, line) in specs.iter().zip(lines) {
         let native = line.split_once(": ").unwrap().1.split(',').next().unwrap();
         let ours: Vec<_> =
-            files.iter().map(|f| u8::from(path_match_spec(&f[..], &spec[..], upper)).to_string()).collect();
+            files.iter().map(|f| u8::from(path_match_by(&f[..], &spec[..], upper)).to_string()).collect();
         assert_eq!(ours.join(" "), native, "{:?}", String::from_utf16_lossy(spec));
     }
 }
@@ -183,7 +184,7 @@ fn patterns() {
     }
     let pairs = C41.list("*const specs[][2] =");
     let ours: Vec<_> =
-        pairs.chunks(2).map(|p| u8::from(path_match_spec(&p[0][..], &p[1][..], upper)).to_string()).collect();
+        pairs.chunks(2).map(|p| u8::from(path_match_by(&p[0][..], &p[1][..], upper)).to_string()).collect();
     assert_eq!(ours.join(" "), C41.answers("partsW", "match: ")[0]);
 }
 
@@ -664,4 +665,23 @@ fn programs() {
         }
     }
     assert_eq!(n, 33);
+}
+
+#[test]
+fn guids() {
+    let (_, source) = SMALL.source.split_once("NAME(guids)").unwrap();
+    let texts = Probe { source, native: SMALL.native }.list("texts[] = {");
+    assert_eq!(texts.len(), 17);
+    for part in ["guidsA", "guidsW"] {
+        for (i, text) in texts.iter().enumerate() {
+            let native = SMALL.answers(part, &format!("guid {i}: "))[0];
+            let (answer, bytes) = native.split_once(' ').unwrap();
+            let bytes = bytes.rsplit(')').next().unwrap();
+            let mut ours = [0xEE; 16];
+            let (id, n) = strs::guid(&text[..]);
+            ours[..n].copy_from_slice(&id[..n]);
+            let ours: Vec<u32> = ours.into_iter().map(u32::from).collect();
+            assert_eq!((u32::from(n == 16).to_string().as_str(), ours), (answer, hex(bytes)), "{part} {i}");
+        }
+    }
 }

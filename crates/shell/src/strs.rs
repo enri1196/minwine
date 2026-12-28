@@ -265,6 +265,51 @@ pub fn bounded(t: &(impl Text + ?Sized), n: usize) -> usize {
     (0..n).find(|&i| t.at(i) == NUL).unwrap_or(n)
 }
 
+/// `GUIDFromString`: the bytes of the GUID in braces that `text` begins with, and how many
+/// of them Windows writes, 16 for a whole one. What follows the closing brace is not looked
+/// at, and of a wrong text the parts before the fault count: the first number without its
+/// hyphen, the others with what must follow them (run 52348517945).
+pub fn guid(text: &(impl Text + ?Sized)) -> ([u8; 16], usize) {
+    const DASH: u16 = b'-' as u16;
+    const END: u16 = b'}' as u16;
+    /// Each number: its place and its bytes, and what follows it.
+    const PARTS: [(usize, usize, Option<u16>); 11] = [
+        (0, 4, Some(DASH)),
+        (4, 2, Some(DASH)),
+        (6, 2, Some(DASH)),
+        (8, 1, None),
+        (9, 1, Some(DASH)),
+        (10, 1, None),
+        (11, 1, None),
+        (12, 1, None),
+        (13, 1, None),
+        (14, 1, None),
+        (15, 1, Some(END)),
+    ];
+    let mut id = [0; 16];
+    if text.at(0) != u16::from(b'{') {
+        return (id, 0);
+    }
+    let mut i = 1;
+    for (at, n, after) in PARTS {
+        let mut value = 0u32;
+        for _ in 0..2 * n {
+            let digit = u8::try_from(text.at(i)).ok().and_then(|c| char::from(c).to_digit(16));
+            let Some(digit) = digit else { return (id, at) };
+            value = value << 4 | digit;
+            i += 1;
+        }
+        id[at..at + n].copy_from_slice(&value.to_le_bytes()[..n]);
+        if let Some(after) = after {
+            if text.at(i) != after {
+                return (id, if at == 0 { n } else { at });
+            }
+            i += 1;
+        }
+    }
+    (id, 16)
+}
+
 /// `SHStripMneumonic`: the character marked with `&` in a menu text, the first
 /// one of the text for none, and the text without its markers (Learn's table).
 /// With `suffix` (the W form) a whole `(&S)` goes too, with the spaces before
