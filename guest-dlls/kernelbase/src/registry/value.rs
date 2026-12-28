@@ -203,7 +203,7 @@ impl Value {
     /// The value's data in its form `shown` to `room`: `ERROR_MORE_DATA` when it does not fit.
     /// A text is converted in place there, as Windows does it when its UTF-16 fits: what is
     /// behind the shorter bytes is the end of that.
-    fn put(&self, shown: &Data<'_>, room: GuestSlice<u8>) -> R<()> {
+    pub fn put(&self, shown: &Data<'_>, room: GuestSlice<u8>) -> R<()> {
         if matches!(shown, Data::Converted(_)) && self.bytes().len() <= room.len() {
             put(room.ptr(), self.bytes());
         }
@@ -481,13 +481,15 @@ impl Wanted {
                 }
             };
             tell(self.size, needed as u32);
+            // The data is there before its type is looked at (run B32).
+            let put = if self.data.is_null() { Ok(()) } else { value.put(data, self.room) };
             if !taken(self.flags, kind) {
                 return Err(UNSUPPORTED_TYPE);
             }
+            put?;
             if self.data.is_null() {
                 return Ok(());
             }
-            value.put(data, self.room)?;
             let characters = GuestSlice::new(self.data.cast::<T>(), room / size_of::<T>());
             match expanded {
                 Some(text) if needed > room => T::cut_expanded(text.units(), characters),

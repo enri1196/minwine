@@ -410,8 +410,8 @@ fn truth<T: Form>(path: GuestPtr<T>, name: GuestPtr<T>, ignore_user: bool) -> Op
     touch!(path, name);
     let (path, name) = (value::name(path).ok()?, value::name(name).ok()?);
     let pair = Pair::open(path.units(), ka::QUERY_VALUE, HUsKey::NULL, ignore_user).ok()?;
-    let keys = [&pair.user, &pair.machine].into_iter().flatten();
-    keys.filter_map(|key| Value::read(key.handle(), name.units()).ok()).find_map(|value| truth_of(&value))
+    let value = |key: HKey| Key::of(key).ok()?.value(name.units()).ok();
+    pair.keys().searched(false).filter_map(value).find_map(|value| truth_of(&value))
 }
 
 /// `BOOL SHRegGetBoolUSValueA(PCSTR pszSubKey, PCSTR pszValue, BOOL fIgnoreHKCU,

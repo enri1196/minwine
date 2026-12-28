@@ -394,6 +394,7 @@ static void k_answers(void) {
     n = 100, memset(d, '-', 100);
     SAY_KEY("RegGetValueW(another type)", RegGetValueW(key, NULL, L"v", RRF_RT_REG_DWORD, &t, d, &n));
     printf("K-answers: the size is then %lu, the type %lu, the data %s\n", n, t, d[0] == '-' ? "as it was" : "there");
+    check(d[0] == 't', "K-answers the data of another type is there");
     for (int room = 0; room < 40; room++) {
         n = room, memset(w, '-', sizeof w);
         LSTATUS r = RegGetValueW(key, NULL, L"e", RRF_RT_ANY, &t, w, &n);
@@ -592,6 +593,17 @@ static void k_more(void) {
     SIZE_OF("K-more: RegSetValueExA(\"\", 0)", RegSetValueExA(key, "s", 0, REG_SZ, (BYTE *)"", 0));
     SIZE_OF("K-more: RegSetKeyValueA(\"text\", 4)", RegSetKeyValueA(key, NULL, "s", REG_SZ, "text", 4));
     SIZE_OF("K-more: RegSetKeyValueA(\"textX\", 4)", RegSetKeyValueA(key, NULL, "s", REG_SZ, "textX", 4));
+    // A value of HKEY_CURRENT_USER itself, by an empty path.
+    RegSetValueExW(HKEY_CURRENT_USER, L"m11-kernelbase", 0, REG_SZ, (BYTE *)L"yes", 8);
+    check(SHRegGetBoolUSValueW(L"", L"m11-kernelbase", FALSE, FALSE), "K-more a value of the root");
+    RegDeleteValueW(HKEY_CURRENT_USER, L"m11-kernelbase");
+    // The end of a converted text's place.
+    char name[40], room[40];
+    DWORD size = sizeof room;
+    memset(room, '-', sizeof room), n = sizeof name;
+    RegSetValueExW(key, L"s", 0, REG_SZ, (BYTE *)L"text", 10);
+    LSTATUS e = RegEnumValueA(key, 0, name, &n, NULL, NULL, (BYTE *)room, &size);
+    bytes("K-more: RegEnumValueA(text)", e, size, room);
     // Copies of a tree into itself and near it.
     RegDeleteTreeW(key, NULL);
     RegCreateKeyExW(key, L"a", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &a, NULL);

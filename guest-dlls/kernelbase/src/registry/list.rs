@@ -240,11 +240,10 @@ fn enum_value<T: Form>(key: HKey, index: u32, to: Places<T>, reserved: GuestPtr<
             } else {
                 return Err(Win32::MORE_DATA);
             };
-            let fits = to.data.is_null() || data.len() <= room.len();
-            if fits && !to.data.is_null() {
-                put(to.data, data);
+            if !to.data.is_null() {
+                value.put(data, room)?;
             }
-            if named && fits { Ok(()) } else { Err(Win32::MORE_DATA) }
+            if named { Ok(()) } else { Err(Win32::MORE_DATA) }
         })
         .1
     })
@@ -541,10 +540,11 @@ fn copy_tree(from: HKey, to: HKey, place: &[u16]) -> R<()> {
         let name = info.behind::<KeyNodeInformation>(head.name_length);
         let class = Some(info.units(head.class_offset, head.class_length)).filter(|class| !class.is_empty());
         let source = OpenKey::open(from, name, ka::READ, 0)?;
+        let (copy, _) = OpenKey::create(to, name, &New { access: ka::ALL, class, ..New::default() })?;
+        // Windows has made the key when it says so (run B32).
         if is_in(place, &name_of(source.handle())?) {
             return Err(Win32::INVALID_PARAMETER);
         }
-        let (copy, _) = OpenKey::create(to, name, &New { access: ka::ALL, class, ..New::default() })?;
         copy_tree(source.handle(), copy.handle(), place)?;
     }
     Ok(())

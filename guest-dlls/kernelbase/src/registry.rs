@@ -27,20 +27,20 @@ fn open<T: Form>(key: HKey, sub: GuestPtr<T>, options: u32, access: u32, out: Gu
     touch_out(out);
     let opened = || {
         let sub = name(sub)?;
-        if sub.units().is_empty() && Predefined::of(key).is_some() {
-            // The predefined value itself (run r3), if it can be opened.
-            return Key::of(key).map(|_| key);
-        }
         open_key(key, sub.units(), options, access).map(OpenKey::into_handle)
     };
     give(out, opened())
 }
 
-/// Open `sub` below the program's key `key`, or `key` once more for an empty name.
+/// Open `sub` below the program's key `key`. For an empty name it is `key` once more, and a
+/// predefined key itself (run r3).
 pub(crate) fn open_key(key: HKey, sub: &[u16], options: u32, access: u32) -> R<OpenKey> {
-    let key = Key::of(key)?;
     relative(sub)?;
-    key.open(sub, access, options & ko::OPEN_VALID).map(|(key, _)| key)
+    let of = Key::of(key)?;
+    if sub.is_empty() && Predefined::of(key).is_some() {
+        return Ok(OpenKey::new(key));
+    }
+    of.open(sub, access, options & ko::OPEN_VALID).map(|(key, _)| key)
 }
 
 /// Open or make `sub` below the program's key `key`: the key and its disposition.

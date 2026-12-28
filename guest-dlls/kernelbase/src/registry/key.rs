@@ -156,13 +156,15 @@ pub fn open_to(to: GuestPtr<HKey>, root: HKey, name: &[u16], access: u32, option
     check(ntdll::NtOpenKeyEx(to, access, GuestPtr::of(&mut attributes), options))
 }
 
-/// A key of kernelbase's own, closed when dropped.
+/// A key of kernelbase's own, closed when dropped; a predefined one stays.
 #[derive(Debug)]
 pub struct OpenKey(HKey);
 
 impl Drop for OpenKey {
     fn drop(&mut self) {
-        ntdll::NtClose(self.0.object());
+        if Predefined::of(self.0).is_none() {
+            ntdll::NtClose(self.0.object());
+        }
     }
 }
 
