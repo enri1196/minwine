@@ -3,7 +3,7 @@
 
 pub use guest_common::ptr::*;
 
-use crate::{dosdev, file, file2, find, memory, nt, volume};
+use crate::{actctx, dosdev, file, file2, find, memory, nt, volume};
 
 // SAFETY: `#[repr(C)]`: numbers, and no padding between or behind them.
 unsafe impl Pod for nt::Basic {}
@@ -47,3 +47,7 @@ unsafe impl Pod for memory::HLocal {}
 unsafe impl Pod for memory::MoveablePrefix {}
 // SAFETY: a number.
 unsafe impl Pod for nt::Param {}
+// SAFETY: a number.
+unsafe impl Pod for actctx::HActCtx {}
+// SAFETY: a number.
+unsafe impl Pod for actctx::Cookie {}

@@ -15,313 +15,285 @@
 //! count pointer, a NULL buffer with a count, a group other than 0, a
 //! nonzero reserved word and masks that name no processor there is.
 
-use core::mem::size_of;
-use nt_types::{Ptr, SPtr};
-
-use guest_common::field;
-use guest_common::ptr::{GuestPtr, addr_of, write_u16, write_u32};
 use nt_types::abi::{GroupAffinity, SystemCpuSetInformation};
 use nt_types::memory::{
     PROCESS_AFFINITY_UPDATE_MODE, PROCESS_DEFAULT_CPU_SETS, PROCESS_GROUP_INFORMATION, SYSTEM_CPU_SET_INFORMATION,
 };
 use nt_types::sync::thread as th;
 
-use crate::base::{FALSE, TRUE, bool_of, err, fail};
-use crate::imports;
+use crate::answer::{NOACCESS, R, Win32, boolean, check, of_status};
+use crate::handle::Handle;
+use crate::nt::{self, imports as ntdll};
+use crate::ptr::{GuestPtr, GuestSlice};
+use crate::thread;
 
 /// `ERROR_CPU_SET_INVALID`.
-const ERROR_CPU_SET_INVALID: u32 = 813;
+const CPU_SET_INVALID: Win32 = Win32(813);
 /// The most CPU sets: one per processor, at most 64.
 const MAX_SETS: usize = 64;
 
-/// The id of each processor's CPU set (0 for a processor there is not), or
-/// the status.
-fn set_ids() -> Result<[u32; MAX_SETS], u32> {
-    let mut sets = [SystemCpuSetInformation::default(); MAX_SETS];
-    let mut needed = 0u32;
-    let size = size_of_val(&sets) as u32;
-    let s = imports::NtQuerySystemInformationEx(
-        SYSTEM_CPU_SET_INFORMATION,
-        0,
-        0,
-        addr_of(&mut sets),
-        size,
-        addr_of(&mut needed),
-    );
-    if s != 0 {
-        return Err(s);
+/// Processors of the one group, a bit each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Processors(u64);
+
+impl Processors {
+    const NONE: Processors = Processors(0);
+
+    fn numbers(self) -> impl Iterator<Item = usize> {
+        (0..MAX_SETS).filter(move |p| self.0 & 1 << p != 0)
     }
-    let n = (needed as usize / size_of::<SystemCpuSetInformation>()).min(MAX_SETS);
+
+    fn count(self) -> u32 {
+        self.0.count_ones()
+    }
+
+    fn with(self, processor: usize) -> Processors {
+        Processors(self.0 | 1 << processor)
+    }
+}
+
+/// The id of each processor's CPU set (0 for a processor there is not).
+fn set_ids() -> R<[u32; MAX_SETS]> {
+    let mut sets = [SystemCpuSetInformation::default(); MAX_SETS];
+    let (mut needed, room) = (0, size_of_val(&sets) as u32);
+    let (at, needed_at) = (GuestPtr::of(&mut sets).cast(), GuestPtr::of(&mut needed));
+    let class = SYSTEM_CPU_SET_INFORMATION;
+    check(ntdll::NtQuerySystemInformationEx(class, GuestPtr::null(), 0, at, room, needed_at))?;
     let mut ids = [0; MAX_SETS];
-    for s in &sets[..n] {
-        if let Some(id) = ids.get_mut(usize::from(s.logical_processor_index)) {
-            *id = s.id;
+    for set in sets.iter().take(needed as usize / size_of::<SystemCpuSetInformation>()) {
+        if let Some(id) = ids.get_mut(usize::from(set.logical_processor_index)) {
+            *id = set.id;
         }
     }
     Ok(ids)
 }
 
-/// The processors of the `count` ids at `ids`, or FALSE with the error set.
-fn mask_of_ids(ids: u64, count: u32) -> Result<u64, u32> {
-    if count == 0 {
-        return Ok(0);
+/// The processors of the CPU sets with the ids `ids`.
+fn of_ids(ids: GuestSlice<u32>) -> R<Processors> {
+    if ids.is_empty() {
+        return Ok(Processors::NONE);
     }
-    if ids == 0 {
-        return Err(fail(err::INVALID_PARAMETER));
-    }
-    let known = set_ids().map_err(bool_of)?;
-    let ids = GuestPtr::<u32>::new(ids);
-    let mut mask = 0;
-    for i in 0..count as usize {
-        let id = ids.add(i).read();
-        match known.iter().position(|&k| k == id && id != 0) {
-            Some(p) => mask |= 1u64 << p,
-            None => return Err(fail(ERROR_CPU_SET_INVALID)),
-        }
-    }
-    Ok(mask)
-}
-
-/// The processors of the `count` `GROUP_AFFINITY`s at `masks`, or FALSE with
-/// the error set.
-fn mask_of_groups(masks: u64, count: u16) -> Result<u64, u32> {
-    if count == 0 || masks == 0 {
-        return if count == 0 { Ok(0) } else { Err(fail(err::INVALID_PARAMETER)) };
-    }
-    let mut mask = 0;
-    for i in 0..usize::from(count) {
-        let a = GuestPtr::<GroupAffinity>::new(masks).add(i);
-        let reserved = field!(a, GroupAffinity.reserved0).read()
-            | field!(a, GroupAffinity.reserved1).read()
-            | field!(a, GroupAffinity.reserved2).read();
-        if field!(a, GroupAffinity.group).read() != 0 || reserved != 0 {
-            return Err(fail(err::INVALID_PARAMETER));
-        }
-        mask |= nt_types::wide(field!(a, GroupAffinity.mask).read());
-    }
-    let known = set_ids().map_err(bool_of)?;
-    let there = (0..MAX_SETS).filter(|&p| known[p] != 0).fold(0, |m, p| m | 1u64 << p);
-    if mask & there == 0 {
-        return Err(fail(err::INVALID_PARAMETER));
-    }
-    Ok(mask & there)
-}
-
-/// `mask` as CPU set ids into the `count` ULONGs at `ids`, their number into
-/// `required`.
-fn give_ids(mask: u64, ids: u64, count: u32, required: u64) -> u32 {
-    write_u32(required, mask.count_ones());
-    if mask == 0 {
-        return TRUE;
-    }
-    if count < mask.count_ones() {
-        return fail(err::INSUFFICIENT_BUFFER);
-    }
-    let known = match set_ids() {
-        Ok(k) => k,
-        Err(s) => return bool_of(s),
-    };
-    let ids = GuestPtr::<u32>::new(ids);
-    for (i, p) in (0..MAX_SETS).filter(|p| mask & 1 << p != 0).enumerate() {
-        ids.add(i).write(known[p]);
-    }
-    TRUE
-}
-
-/// `mask` as `GROUP_AFFINITY`s, one for the one group (none for no mask).
-fn give_groups(mask: u64, masks: u64, count: u16, required: u64) -> u32 {
-    write_u16(required, u16::from(mask != 0));
-    if mask == 0 {
-        return TRUE;
-    }
-    if count == 0 {
-        return fail(err::INSUFFICIENT_BUFFER);
-    }
-    give_affinity(masks, mask, 0);
-    TRUE
-}
-
-/// `mask` of `group` into the `GROUP_AFFINITY` at `at`, field by field.
-pub(crate) fn give_affinity(at: u64, mask: u64, group: u16) {
-    let p = GuestPtr::<GroupAffinity>::new(at);
-    field!(p, GroupAffinity.mask).write(nt_types::narrow(mask));
-    field!(p, GroupAffinity.group).write(group);
-    field!(p, GroupAffinity.reserved0).write(0);
-    field!(p, GroupAffinity.reserved1).write(0);
-    field!(p, GroupAffinity.reserved2).write(0);
-}
-
-/// A thread's or the process's selection, or FALSE with the error set. The
-/// output pointers are checked first.
-fn selection(of: Of, buffer: u64, count: u32, required: u64) -> Result<u64, u32> {
-    if required == 0 || (buffer == 0 && count != 0) {
-        return Err(fail(err::INVALID_PARAMETER));
-    }
-    let mut mask = 0u64;
-    let s = match of {
-        Of::Thread(h) => imports::NtQueryInformationThread(h, th::SELECTED_CPU_SETS, addr_of(&mut mask), 8, 0),
-        Of::Process(h) => imports::NtQueryInformationProcess(h, PROCESS_DEFAULT_CPU_SETS, addr_of(&mut mask), 8, 0),
-    };
-    if s == 0 { Ok(mask) } else { Err(bool_of(s)) }
-}
-
-fn select(of: Of, mask: Result<u64, u32>) -> u32 {
-    let mut mask = match mask {
-        Ok(m) => m,
-        Err(failed) => return failed,
-    };
-    bool_of(match of {
-        Of::Thread(h) => imports::NtSetInformationThread(h, th::SELECTED_CPU_SETS, addr_of(&mut mask), 8),
-        Of::Process(h) => imports::NtSetInformationProcess(h, PROCESS_DEFAULT_CPU_SETS, addr_of(&mut mask), 8),
+    let known = set_ids()?;
+    ids.iter().try_fold(Processors::NONE, |of, id| match known.iter().position(|&k| k == id && id != 0) {
+        Some(p) => Ok(of.with(p)),
+        None => Err(CPU_SET_INVALID),
     })
 }
 
+/// The processors in `groups` that there are.
+fn of_groups(groups: GuestSlice<GroupAffinity>) -> R<Processors> {
+    if groups.is_empty() {
+        return Ok(Processors::NONE);
+    }
+    let asked = groups.iter().try_fold(0, |mask, a| match a {
+        GroupAffinity { group: 0, reserved0: 0, reserved1: 0, reserved2: 0, .. } => Ok(mask | nt_types::wide(a.mask)),
+        _ => Err(Win32::INVALID_PARAMETER),
+    })?;
+    let known = set_ids()?;
+    let there = (0..MAX_SETS).filter(|&p| known[p] != 0).fold(Processors::NONE, Processors::with);
+    match asked & there.0 {
+        0 => Err(Win32::INVALID_PARAMETER),
+        both => Ok(Processors(both)),
+    }
+}
+
+/// `processors` as CPU set ids into the room `ids`, their number to
+/// `required`.
+fn give_ids(processors: Processors, ids: GuestSlice<u32>, required: GuestPtr<u32>) -> R<()> {
+    required.write(processors.count());
+    if (ids.len() as u32) < processors.count() {
+        return Err(Win32::INSUFFICIENT_BUFFER);
+    }
+    if processors != Processors::NONE {
+        let known = set_ids()?;
+        processors.numbers().enumerate().for_each(|(i, p)| ids.set(i, known[p]));
+    }
+    Ok(())
+}
+
+/// `affinity` as the program's `GROUP_AFFINITY`s, one for the one group (none for no
+/// processor).
+pub(crate) fn give_groups(
+    affinity: GroupAffinity,
+    groups: GuestSlice<GroupAffinity>,
+    required: GuestPtr<u16>,
+) -> R<()> {
+    let some = affinity.mask != 0;
+    required.write(some.into());
+    if some && groups.is_empty() {
+        return Err(Win32::INSUFFICIENT_BUFFER);
+    }
+    if some {
+        groups.set(0, affinity);
+    }
+    Ok(())
+}
+
 /// Whose CPU sets, by handle.
+#[derive(Clone, Copy)]
 enum Of {
-    Thread(u64),
-    Process(u64),
+    Thread(Handle),
+    Process(Handle),
+}
+
+impl Of {
+    /// What is selected.
+    fn selection(self) -> R<Processors> {
+        let mask = match self {
+            Of::Thread(h) => nt::thread_information(h, th::SELECTED_CPU_SETS),
+            Of::Process(h) => nt::process_information(h, PROCESS_DEFAULT_CPU_SETS),
+        };
+        mask.map(Processors).map_err(of_status)
+    }
+
+    fn select(self, processors: R<Processors>) -> u32 {
+        boolean(processors.and_then(|Processors(mask)| {
+            check(match self {
+                Of::Thread(h) => nt::set_thread_information(h, th::SELECTED_CPU_SETS, mask),
+                Of::Process(h) => nt::set_process_information(h, PROCESS_DEFAULT_CPU_SETS, mask),
+            })
+        }))
+    }
+
+    fn give_ids(self, ids: GuestPtr<u32>, count: u32, required: GuestPtr<u32>) -> R<()> {
+        give_ids(self.selection()?, GuestSlice::new(ids, count as usize), required)
+    }
+
+    fn give_groups(self, groups: GuestPtr<GroupAffinity>, count: u16, required: GuestPtr<u16>) -> R<()> {
+        let affinity = GroupAffinity { mask: nt_types::narrow(self.selection()?.0), ..Default::default() };
+        give_groups(affinity, GuestSlice::new(groups, count.into()), required)
+    }
 }
 
 /// `BOOL SetThreadSelectedCpuSets(HANDLE Thread, const ULONG *CpuSetIds,
 /// ULONG CpuSetIdCount)`: each id one of `GetSystemCpuSetInformation`'s.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadSelectedCpuSets(thread: SPtr, ids: Ptr, count: u32) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let ids = nt_types::wide(ids);
-    select(Of::Thread(thread), mask_of_ids(ids, count))
+pub extern "system" fn SetThreadSelectedCpuSets(thread: Handle, ids: GuestPtr<u32>, count: u32) -> u32 {
+    Of::Thread(thread).select(of_ids(GuestSlice::new(ids, count as usize)))
 }
 
 /// `BOOL SetThreadSelectedCpuSetMasks(HANDLE Thread, PGROUP_AFFINITY
 /// CpuSetMasks, USHORT CpuSetMaskCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadSelectedCpuSetMasks(thread: SPtr, masks: Ptr, count: u16) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let masks = nt_types::wide(masks);
-    select(Of::Thread(thread), mask_of_groups(masks, count))
+pub extern "system" fn SetThreadSelectedCpuSetMasks(thread: Handle, masks: GuestPtr<GroupAffinity>, count: u16) -> u32 {
+    Of::Thread(thread).select(of_groups(GuestSlice::new(masks, count.into())))
 }
 
 /// `BOOL SetProcessDefaultCpuSets(HANDLE Process, const ULONG *CpuSetIds,
 /// ULONG CpuSetIdCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessDefaultCpuSets(process: SPtr, ids: Ptr, count: u32) -> u32 {
-    let process = nt_types::wide_s(process);
-    let ids = nt_types::wide(ids);
-    select(Of::Process(process), mask_of_ids(ids, count))
+pub extern "system" fn SetProcessDefaultCpuSets(process: Handle, ids: GuestPtr<u32>, count: u32) -> u32 {
+    Of::Process(process).select(of_ids(GuestSlice::new(ids, count as usize)))
 }
 
 /// `BOOL SetProcessDefaultCpuSetMasks(HANDLE Process, PGROUP_AFFINITY
 /// CpuSetMasks, USHORT CpuSetMaskCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessDefaultCpuSetMasks(process: SPtr, masks: Ptr, count: u16) -> u32 {
-    let process = nt_types::wide_s(process);
-    let masks = nt_types::wide(masks);
-    select(Of::Process(process), mask_of_groups(masks, count))
+pub extern "system" fn SetProcessDefaultCpuSetMasks(
+    process: Handle,
+    masks: GuestPtr<GroupAffinity>,
+    count: u16,
+) -> u32 {
+    Of::Process(process).select(of_groups(GuestSlice::new(masks, count.into())))
 }
 
 /// `BOOL GetThreadSelectedCpuSets(HANDLE Thread, PULONG CpuSetIds, ULONG
 /// CpuSetIdCount, PULONG RequiredIdCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThreadSelectedCpuSets(thread: SPtr, ids: Ptr, count: u32, required: Ptr) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let ids = nt_types::wide(ids);
-    let required = nt_types::wide(required);
-    selection(Of::Thread(thread), ids, count, required).map_or_else(|f| f, |m| give_ids(m, ids, count, required))
+pub extern "system" fn GetThreadSelectedCpuSets(
+    thread: Handle,
+    ids: GuestPtr<u32>,
+    count: u32,
+    required: GuestPtr<u32>,
+) -> u32 {
+    boolean(Of::Thread(thread).give_ids(ids, count, required))
 }
 
 /// `BOOL GetThreadSelectedCpuSetMasks(HANDLE Thread, PGROUP_AFFINITY
 /// CpuSetMasks, USHORT CpuSetMaskCount, PUSHORT RequiredMaskCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThreadSelectedCpuSetMasks(thread: SPtr, masks: Ptr, count: u16, required: Ptr) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let masks = nt_types::wide(masks);
-    let required = nt_types::wide(required);
-    let m = selection(Of::Thread(thread), masks, u32::from(count), required);
-    m.map_or_else(|f| f, |m| give_groups(m, masks, count, required))
+pub extern "system" fn GetThreadSelectedCpuSetMasks(
+    thread: Handle,
+    masks: GuestPtr<GroupAffinity>,
+    count: u16,
+    required: GuestPtr<u16>,
+) -> u32 {
+    boolean(Of::Thread(thread).give_groups(masks, count, required))
 }
 
 /// `BOOL GetProcessDefaultCpuSets(HANDLE Process, PULONG CpuSetIds, ULONG
 /// CpuSetIdCount, PULONG RequiredIdCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessDefaultCpuSets(process: SPtr, ids: Ptr, count: u32, required: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let ids = nt_types::wide(ids);
-    let required = nt_types::wide(required);
-    selection(Of::Process(process), ids, count, required).map_or_else(|f| f, |m| give_ids(m, ids, count, required))
+pub extern "system" fn GetProcessDefaultCpuSets(
+    process: Handle,
+    ids: GuestPtr<u32>,
+    count: u32,
+    required: GuestPtr<u32>,
+) -> u32 {
+    boolean(Of::Process(process).give_ids(ids, count, required))
 }
 
 /// `BOOL GetProcessDefaultCpuSetMasks(HANDLE Process, PGROUP_AFFINITY
 /// CpuSetMasks, USHORT CpuSetMaskCount, PUSHORT RequiredMaskCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessDefaultCpuSetMasks(process: SPtr, masks: Ptr, count: u16, required: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let masks = nt_types::wide(masks);
-    let required = nt_types::wide(required);
-    let m = selection(Of::Process(process), masks, u32::from(count), required);
-    m.map_or_else(|f| f, |m| give_groups(m, masks, count, required))
+pub extern "system" fn GetProcessDefaultCpuSetMasks(
+    process: Handle,
+    masks: GuestPtr<GroupAffinity>,
+    count: u16,
+    required: GuestPtr<u16>,
+) -> u32 {
+    boolean(Of::Process(process).give_groups(masks, count, required))
 }
 
 /// `BOOL GetThreadGroupAffinity(HANDLE hThread, PGROUP_AFFINITY
 /// GroupAffinity)`: group 0 and the mask `SetThreadAffinityMask` or
-/// `SetThreadGroupAffinity` recorded. NULL is `ERROR_NOACCESS` (inferred, as
-/// `SetThreadGroupAffinity`'s).
+/// `SetThreadGroupAffinity` recorded. NULL is `ERROR_NOACCESS`, for 32-bit code
+/// `ERROR_INVALID_PARAMETER` (native run 52289337856).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThreadGroupAffinity(thread: SPtr, affinity: Ptr) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let affinity = nt_types::wide(affinity);
-    if affinity == 0 {
-        return fail(err::NOACCESS);
+pub extern "system" fn GetThreadGroupAffinity(thread: Handle, affinity: GuestPtr<GroupAffinity>) -> u32 {
+    if affinity.is_null() {
+        let wow64 = cfg!(target_pointer_width = "32");
+        return boolean(Err(if wow64 { Win32::INVALID_PARAMETER } else { NOACCESS }));
     }
-    match crate::thread::basic(thread) {
-        Ok(b) => {
-            give_affinity(affinity, nt_types::wide(b.affinity_mask), 0);
-            TRUE
-        }
-        Err(_) => FALSE,
-    }
+    boolean(thread::basic(thread).map(|info| {
+        affinity.write(GroupAffinity { mask: info.affinity_mask, ..Default::default() });
+    }))
 }
 
 /// `BOOL GetProcessGroupAffinity(HANDLE hProcess, PUSHORT GroupCount, PUSHORT
 /// GroupArray)`: `GroupCount` is the array's elements on input, the groups
 /// on output, also when the array is short (`ERROR_INSUFFICIENT_BUFFER`,
-/// Learn). NULL pointers are `ERROR_INVALID_PARAMETER` (inferred).
+/// Learn). No place for the count is `ERROR_INVALID_PARAMETER` (inferred), an array of
+/// some elements at NULL `ERROR_NOACCESS` (native run 52289337856).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessGroupAffinity(process: SPtr, count: Ptr, groups: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let count = nt_types::wide(count);
-    let groups = nt_types::wide(groups);
-    let count = GuestPtr::<u16>::new(count);
-    if count.is_null() || (groups == 0 && count.read() != 0) {
-        return fail(err::INVALID_PARAMETER);
-    }
-    let mut group = 0u16;
-    let s = imports::NtQueryInformationProcess(process, PROCESS_GROUP_INFORMATION, addr_of(&mut group), 2, 0);
-    if s != 0 {
-        return bool_of(s);
+pub extern "system" fn GetProcessGroupAffinity(process: Handle, count: GuestPtr<u16>, groups: GuestPtr<u16>) -> u32 {
+    if count.is_null() {
+        return boolean(Err(Win32::INVALID_PARAMETER));
     }
     let room = count.read();
-    count.write(1);
-    if room == 0 {
-        return fail(err::INSUFFICIENT_BUFFER);
+    if groups.is_null() && room != 0 {
+        return boolean(Err(NOACCESS));
     }
-    write_u16(groups, group);
-    TRUE
+    boolean(nt::process_information(process, PROCESS_GROUP_INFORMATION).map_err(of_status).and_then(|group: u16| {
+        count.write(1);
+        if room == 0 {
+            return Err(Win32::INSUFFICIENT_BUFFER);
+        }
+        groups.write(group);
+        Ok(())
+    }))
 }
 
 /// `BOOL QueryProcessAffinityUpdateMode(HANDLE hProcess, PDWORD
-/// lpdwFlags)`: `PROCESS_AFFINITY_ENABLE_AUTO_UPDATE` or 0, the default.
+/// lpdwFlags)`: `PROCESS_AFFINITY_ENABLE_AUTO_UPDATE` or 0, the default. No
+/// place for it is fine (native run 52289337856).
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryProcessAffinityUpdateMode(process: SPtr, flags: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let flags = nt_types::wide(flags);
-    if flags == 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    let mut mode = 0u32;
-    let s = imports::NtQueryInformationProcess(process, PROCESS_AFFINITY_UPDATE_MODE, addr_of(&mut mode), 4, 0);
-    if s == 0 {
-        write_u32(flags, mode);
-    }
-    bool_of(s)
+pub extern "system" fn QueryProcessAffinityUpdateMode(process: Handle, flags: GuestPtr<u32>) -> u32 {
+    boolean(nt::process_information(process, PROCESS_AFFINITY_UPDATE_MODE).map_err(of_status).map(|mode| {
+        if !flags.is_null() {
+            flags.write(mode);
+        }
+    }))
 }
 
 /// `BOOL SetProcessAffinityUpdateMode(HANDLE hProcess, DWORD dwFlags)`:
@@ -329,8 +301,6 @@ pub extern "system" fn QueryProcessAffinityUpdateMode(process: SPtr, flags: Ptr)
 /// Learn: the update cannot be turned on again once it was turned off
 /// (`ERROR_ACCESS_DENIED`, inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessAffinityUpdateMode(process: SPtr, flags: u32) -> u32 {
-    let process = nt_types::wide_s(process);
-    let mut mode = flags;
-    bool_of(imports::NtSetInformationProcess(process, PROCESS_AFFINITY_UPDATE_MODE, addr_of(&mut mode), 4))
+pub extern "system" fn SetProcessAffinityUpdateMode(process: Handle, flags: u32) -> u32 {
+    boolean(check(nt::set_process_information(process, PROCESS_AFFINITY_UPDATE_MODE, flags)))
 }

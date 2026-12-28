@@ -12,19 +12,22 @@
 //! NULL length pointer and an unknown class are `ERROR_INVALID_PARAMETER`.
 
 use guest_common::field;
-use guest_common::ptr::{GuestPtr, addr_of, read_u32, write_u32};
 use nt_types::NtStatus;
 use nt_types::abi::{
     CacheRelationship, GroupAffinity, LogicalProcessorCacheInformation, LogicalProcessorCoreInformation,
-    LogicalProcessorNumaInformation, NumaNodeRelationship, ProcessorRelationship, SystemLogicalProcessorInformation,
+    LogicalProcessorNumaInformation, NumaNodeRelationship, ProcessorNumber, ProcessorRelationship,
+    SystemCpuSetInformation, SystemLogicalProcessorInformation,
 };
 use nt_types::memory::{SYSTEM_CPU_SET_INFORMATION, SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION};
 use nt_types::sync::thread as th;
 
-use crate::base::{FALSE, TRUE, bool_of, err, fail, nt_error};
-use crate::imports;
-use crate::imports::HeapBlock;
-use nt_types::{Ptr, SPtr};
+use crate::answer::{GEN_FAILURE, NOACCESS, R, Win32, boolean, check, given, of_status};
+use crate::cpu_sets::give_groups;
+use crate::handle::Handle;
+use crate::nt::{self, CURRENT_PROCESS, imports as ntdll};
+use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::text::{Bytes, zeroed};
+use crate::thread;
 
 /// `THREAD_INFORMATION_CLASS`.
 const THREAD_MEMORY_PRIORITY: u32 = 0;
@@ -36,30 +39,36 @@ const POWER_THROTTLING_VERSION: u32 = 1;
 /// `THREAD_POWER_THROTTLING_EXECUTION_SPEED`, the only state (Learn).
 const POWER_THROTTLING_VALID: u32 = 0x1;
 
-/// One `NtQuerySystemInformationEx` into a caller's buffer with an in/out
-/// length: TRUE, or FALSE with `ERROR_INSUFFICIENT_BUFFER` and the length
-/// needed (Learn), or the status's error.
-fn query(class: u32, input: u64, input_length: u32, buffer: u64, returned: u64, in_out: bool) -> u32 {
-    if returned == 0 {
-        return fail(err::INVALID_PARAMETER);
+/// `LOGICAL_PROCESSOR_RELATIONSHIP`: a core, a NUMA node, a cache, a package, all.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct Relationship(u32);
+
+impl Relationship {
+    const PROCESSOR_CORE: Relationship = Relationship(0);
+    const NUMA_NODE: Relationship = Relationship(1);
+    const CACHE: Relationship = Relationship(2);
+    const PROCESSOR_PACKAGE: Relationship = Relationship(3);
+    const ALL: Relationship = Relationship(0xFFFF);
+
+    /// The records of this relationship into `room`, or how many bytes they need
+    /// there. The length goes to `needed` in both cases.
+    fn records(mut self, room: GuestSlice<u8>, needed: &mut u32) -> NtStatus {
+        let input = GuestPtr::of(&mut self).cast();
+        let class = SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION;
+        let (at, length) = (room.ptr(), room.len() as u32);
+        ntdll::NtQuerySystemInformationEx(class, input, 4, at, length, GuestPtr::of(needed))
     }
-    let length = if in_out { read_u32(returned) } else { 0 };
-    query_into(class, input, input_length, buffer, length, returned)
 }
 
-fn query_into(class: u32, input: u64, input_length: u32, buffer: u64, length: u32, returned: u64) -> u32 {
-    let mut needed = 0u32;
-    let s = imports::NtQuerySystemInformationEx(class, input, input_length, buffer, length, addr_of(&mut needed));
-    if s == NtStatus::INFO_LENGTH_MISMATCH.to_raw() {
-        write_u32(returned, needed);
-        return fail(err::INSUFFICIENT_BUFFER);
+/// The answer of a query whose length is `needed`: TRUE, or `ERROR_INSUFFICIENT_BUFFER`,
+/// both with the length in `returned` (Learn), or the status's error.
+fn answer(status: NtStatus, needed: u32, returned: GuestPtr<u32>) -> u32 {
+    let short = status == NtStatus::INFO_LENGTH_MISMATCH;
+    if short || status == NtStatus::SUCCESS {
+        returned.write(needed);
     }
-    if s != 0 {
-        nt_error(s);
-        return FALSE;
-    }
-    write_u32(returned, needed);
-    TRUE
+    boolean(if short { Err(Win32::INSUFFICIENT_BUFFER) } else { check(status) })
 }
 
 /// `BOOL GetLogicalProcessorInformationEx(LOGICAL_PROCESSOR_RELATIONSHIP
@@ -67,15 +76,52 @@ fn query_into(class: u32, input: u64, input_length: u32, buffer: u64, length: u3
 /// ReturnedLength)`: `ReturnedLength` is the buffer's size on input, the
 /// bytes written (or needed) on output.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetLogicalProcessorInformationEx(relationship: u32, buffer: Ptr, returned: Ptr) -> u32 {
-    let buffer = nt_types::wide(buffer);
-    let returned = nt_types::wide(returned);
-    let mut r = relationship;
-    query(SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION, addr_of(&mut r), 4, buffer, returned, true)
+pub extern "system" fn GetLogicalProcessorInformationEx(
+    relationship: Relationship,
+    buffer: GuestPtr<ProcessorRelationship>,
+    returned: GuestPtr<u32>,
+) -> u32 {
+    if returned.is_null() {
+        return boolean(Err(Win32::INVALID_PARAMETER));
+    }
+    let mut needed = 0;
+    let room = GuestSlice::new(buffer.cast(), returned.read() as usize);
+    answer(relationship.records(room, &mut needed), needed, returned)
 }
 
-/// `RelationNumaNode`.
-const RELATION_NUMA_NODE: u32 = 1;
+/// The NUMA nodes' records (D777: one group each).
+struct Nodes {
+    records: [NumaNodeRelationship; 64],
+    count: usize,
+}
+
+impl Nodes {
+    fn all() -> R<Nodes> {
+        let (mut nodes, mut length) = (Nodes { records: [NumaNodeRelationship::default(); 64], count: 0 }, 0);
+        let room = GuestSlice::new(GuestPtr::of(&mut nodes.records).cast(), size_of_val(&nodes.records));
+        check(Relationship::NUMA_NODE.records(room, &mut length))?;
+        nodes.count = (length as usize / size_of::<NumaNodeRelationship>()).min(nodes.records.len());
+        Ok(nodes)
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &NumaNodeRelationship> {
+        self.records[..self.count].iter()
+    }
+
+    /// The node `number`; `ERROR_INVALID_PARAMETER` for none.
+    fn node(number: u32) -> R<NumaNodeRelationship> {
+        Nodes::all()?.iter().find(|r| r.node_number == number).copied().ok_or(Win32::INVALID_PARAMETER)
+    }
+
+    /// The number of the node that `processor` is in.
+    fn of_processor(processor: ProcessorNumber) -> R<u16> {
+        let ProcessorNumber { group: 0, number: number @ 0..64, reserved: 0 } = processor else {
+            return Err(Win32::INVALID_PARAMETER);
+        };
+        let holds = |r: &&NumaNodeRelationship| r.group == 0 && nt_types::wide(r.mask) & 1 << number != 0;
+        Nodes::all()?.iter().find(holds).map(|r| r.node_number as u16).ok_or(Win32::INVALID_PARAMETER)
+    }
+}
 
 /// `BOOL GetNumaHighestNodeNumber(PULONG HighestNodeNumber)` (D790): the
 /// highest `NodeNumber` of the NUMA node records
@@ -84,28 +130,11 @@ const RELATION_NUMA_NODE: u32 = 1;
 /// reads it from the system's NUMA map rather than these records is
 /// inferred; so is `ERROR_INVALID_PARAMETER` for NULL.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNumaHighestNodeNumber(highest: Ptr) -> u32 {
-    let highest = nt_types::wide(highest);
-    if highest == 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    let mut nodes = [NumaNodeRelationship::default(); 64];
-    let mut length = size_of_val(&nodes) as u32;
-    let mut r = RELATION_NUMA_NODE;
-    let ok = query_into(
-        SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION,
-        addr_of(&mut r),
-        4,
-        addr_of(&mut nodes),
-        length,
-        addr_of(&mut length),
-    );
-    if ok == FALSE {
-        return FALSE;
-    }
-    let n = (length as usize / size_of::<NumaNodeRelationship>()).min(nodes.len());
-    write_u32(highest, nodes[..n].iter().map(|r| r.node_number).max().unwrap_or(0));
-    TRUE
+pub extern "system" fn GetNumaHighestNodeNumber(highest: GuestPtr<u32>) -> u32 {
+    boolean(given(highest).and_then(|_| {
+        highest.write(Nodes::all()?.iter().map(|r| r.node_number).max().unwrap_or(0));
+        Ok(())
+    }))
 }
 
 /// `BOOL GetSystemCpuSetInformation(PSYSTEM_CPU_SET_INFORMATION Information,
@@ -114,24 +143,28 @@ pub extern "system" fn GetNumaHighestNodeNumber(highest: Ptr) -> u32 {
 /// allocated to any process, so `Process` changes no flag.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSystemCpuSetInformation(
-    info: Ptr,
+    info: GuestPtr<SystemCpuSetInformation>,
     length: u32,
-    returned: Ptr,
-    process: SPtr,
+    returned: GuestPtr<u32>,
+    process: Handle,
     flags: u32,
 ) -> u32 {
-    let info = nt_types::wide(info);
-    let returned = nt_types::wide(returned);
-    let process = nt_types::wide_s(process);
-    if flags != 0 || returned == 0 {
-        return fail(err::INVALID_PARAMETER);
+    if flags != 0 || returned.is_null() {
+        return boolean(Err(Win32::INVALID_PARAMETER));
     }
-    if process != 0 && process != u64::MAX && crate::create::GetProcessId(nt_types::narrow(process)) == 0 {
-        return FALSE;
+    if !process.is_null()
+        && process != CURRENT_PROCESS
+        && crate::create::GetProcessId(process.wide() as nt_types::SPtr) == 0
+    {
+        return boolean(Err(crate::answer::last()));
     }
-    let mut p = process;
-    let (input, input_length) = if process != 0 { (addr_of(&mut p), 8) } else { (0, 0) };
-    query_into(SYSTEM_CPU_SET_INFORMATION, input, input_length, info, length, returned)
+    // The class takes the handle in 8 bytes (`topology.rs`).
+    let (mut wide, mut needed) = (process.wide(), 0);
+    let (input, input_length) = if process.is_null() { (GuestPtr::null(), 0) } else { (GuestPtr::of(&mut wide), 8) };
+    let (at, needed_at) = (info.cast(), GuestPtr::of(&mut needed));
+    let class = SYSTEM_CPU_SET_INFORMATION;
+    let status = ntdll::NtQuerySystemInformationEx(class, input.cast(), input_length, at, length, needed_at);
+    answer(status, needed, returned)
 }
 
 /// `BOOL SetThreadInformation(HANDLE hThread, THREAD_INFORMATION_CLASS
@@ -140,26 +173,25 @@ pub extern "system" fn GetSystemCpuSetInformation(
 /// `ThreadPowerThrottling` checked and accepted; minwine has neither memory
 /// priorities nor EcoQoS, so nothing else changes.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadInformation(thread: SPtr, class: u32, info: Ptr, size: u32) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let info = nt_types::wide(info);
-    if crate::thread::basic(thread).is_err() {
-        return FALSE;
-    }
-    let words = GuestPtr::<u32>::new(info);
-    let ok = match class {
-        THREAD_MEMORY_PRIORITY if size == 4 && info != 0 => {
-            return bool_of(imports::NtSetInformationThread(thread, th::PAGE_PRIORITY, info, size));
+pub extern "system" fn SetThreadInformation(thread: Handle, class: u32, info: GuestPtr<u32>, size: u32) -> u32 {
+    boolean(thread::basic(thread).and_then(|_| match (class, size) {
+        (THREAD_MEMORY_PRIORITY, 4) => {
+            check(nt::set_thread_information(thread, th::PAGE_PRIORITY, given(info)?.read()))
         }
-        THREAD_POWER_THROTTLING => {
-            size == 12 && info != 0 && {
-                let (version, control, state) = (words.read(), words.add(1).read(), words.add(2).read());
-                version == POWER_THROTTLING_VERSION && control & !POWER_THROTTLING_VALID == 0 && state & !control == 0
+        (THREAD_POWER_THROTTLING, 12) => {
+            let mut state = [0; 3];
+            GuestSlice::new(given(info)?, 3).read_into(&mut state);
+            match state {
+                [POWER_THROTTLING_VERSION, control, state]
+                    if control & !POWER_THROTTLING_VALID == 0 && state & !control == 0 =>
+                {
+                    Ok(())
+                }
+                _ => Err(Win32::INVALID_PARAMETER),
             }
         }
-        _ => false,
-    };
-    if ok { TRUE } else { fail(err::INVALID_PARAMETER) }
+        _ => Err(Win32::INVALID_PARAMETER),
+    }))
 }
 
 /// `BOOL GetThreadInformation(HANDLE hThread, THREAD_INFORMATION_CLASS
@@ -172,127 +204,106 @@ pub extern "system" fn SetThreadInformation(thread: SPtr, class: u32, info: Ptr,
 /// (`ThreadPowerThrottling`, which Learn gives `SetThreadInformation` only)
 /// or size is `ERROR_INVALID_PARAMETER` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThreadInformation(thread: SPtr, class: u32, info: Ptr, size: u32) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let info = nt_types::wide(info);
+pub extern "system" fn GetThreadInformation(thread: Handle, class: u32, info: GuestPtr<u32>, size: u32) -> u32 {
     let nt_class = match class {
         THREAD_MEMORY_PRIORITY => th::PAGE_PRIORITY,
         THREAD_ABSOLUTE_CPU_PRIORITY | THREAD_DYNAMIC_CODE_POLICY => th::DYNAMIC_CODE_POLICY,
-        _ => return fail(err::INVALID_PARAMETER),
+        _ => return boolean(Err(Win32::INVALID_PARAMETER)),
     };
-    if size != 4 || info == 0 {
-        return fail(err::INVALID_PARAMETER);
+    if size != 4 || info.is_null() {
+        return boolean(Err(Win32::INVALID_PARAMETER));
     }
     // The absolute priority is the basic class's, which needs only the
     // limited right: the policy class is asked first for the full one.
-    let mut value = 0u32;
-    let s = imports::NtQueryInformationThread(thread, nt_class, addr_of(&mut value), 4, 0);
-    if s != 0 {
-        nt_error(s);
-        return FALSE;
-    }
-    if class == THREAD_ABSOLUTE_CPU_PRIORITY {
-        match crate::thread::basic(thread) {
-            Ok(b) => value = b.priority as u32,
-            Err(_) => return FALSE,
-        }
-    }
-    write_u32(info, value);
-    TRUE
+    let value = nt::thread_information(thread, nt_class).map_err(of_status);
+    boolean(value.and_then(|value: u32| {
+        info.write(match class {
+            THREAD_ABSOLUTE_CPU_PRIORITY => thread::basic(thread)?.priority as u32,
+            _ => value,
+        });
+        Ok(())
+    }))
 }
 
 // ------------------------------------------------------------ M11 (D832)
 
-/// `RelationAll`.
-const RELATION_ALL: u32 = 0xFFFF;
-/// `LOGICAL_PROCESSOR_RELATIONSHIP` values `GetLogicalProcessorInformation`
-/// keeps (0 to 3).
-const RELATION_PROCESSOR_CORE: u32 = 0;
-const RELATION_CACHE: u32 = 2;
-const RELATION_PROCESSOR_PACKAGE: u32 = 3;
-
-/// Every `GetLogicalProcessorInformationEx(RelationAll)` record, in a heap
-/// block, and their length; `Err` holds the error to set.
-fn all_records() -> Result<(HeapBlock, u32), u32> {
-    let mut r = RELATION_ALL;
-    let mut needed = 0u32;
-    let class = SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION;
-    let s = imports::NtQuerySystemInformationEx(class, addr_of(&mut r), 4, 0, 0, addr_of(&mut needed));
-    if s != NtStatus::INFO_LENGTH_MISMATCH.to_raw() {
-        return Err(imports::RtlNtStatusToDosError(s));
+/// Every `GetLogicalProcessorInformationEx(RelationAll)` record.
+fn all_records() -> R<Bytes> {
+    let mut length = 0;
+    let status = Relationship::ALL.records(GuestSlice::new(GuestPtr::null(), 0), &mut length);
+    if status != NtStatus::INFO_LENGTH_MISMATCH {
+        return Err(check(status).err().unwrap_or(GEN_FAILURE));
     }
-    let block = HeapBlock::new(u64::from(needed.max(1))).ok_or(err::NOT_ENOUGH_MEMORY)?;
-    let mut got = 0u32;
-    let s = imports::NtQuerySystemInformationEx(class, addr_of(&mut r), 4, block.addr(), needed, addr_of(&mut got));
-    if s != 0 {
-        return Err(imports::RtlNtStatusToDosError(s));
-    }
-    Ok((block, got.min(needed)))
+    let mut records: Bytes = zeroed(length as usize)?;
+    let room = GuestSlice::new(ptr::start_of_mut(&mut records), records.len());
+    check(Relationship::ALL.records(room, &mut length))?;
+    records.truncate(length as usize);
+    Ok(records)
 }
 
-/// The size of the Ex record at `at` (every record starts with the
-/// relationship and the size).
-fn record_size(at: u64) -> u32 {
-    field!(GuestPtr::<ProcessorRelationship>::new(at), ProcessorRelationship.size).read()
+/// A record of `GetLogicalProcessorInformation`.
+enum Legacy {
+    Core(LogicalProcessorCoreInformation),
+    Node(LogicalProcessorNumaInformation),
+    Cache(LogicalProcessorCacheInformation),
 }
 
-/// Write the `SYSTEM_LOGICAL_PROCESSOR_INFORMATION` of the Ex record at `at`
-/// to `dst` (0: only count it); false for a relationship above 3 or a
-/// record of another group than 0 (native run 48995863837
-/// `glpi-every-record-matches-an-ex-record`, `glpi-as-many-records-as-ex-group0`).
-fn legacy_record(at: u64, dst: u64) -> bool {
-    let relationship = field!(GuestPtr::<ProcessorRelationship>::new(at), ProcessorRelationship.relationship).read();
-    match relationship {
-        RELATION_PROCESSOR_CORE | RELATION_PROCESSOR_PACKAGE => {
-            let r = GuestPtr::<ProcessorRelationship>::new(at).read();
-            if r.group != 0 {
-                return false;
-            }
-            if dst != 0 {
+impl Legacy {
+    /// The record of `GetLogicalProcessorInformationEx` at `at`; `None` for a
+    /// relationship above 3 or a record of another group than 0 (native run 48995863837
+    /// `glpi-every-record-matches-an-ex-record`, `glpi-as-many-records-as-ex-group0`).
+    fn of(at: GuestPtr<ProcessorRelationship>) -> Option<Legacy> {
+        let relationship = field!(at, ProcessorRelationship.relationship).read();
+        match Relationship(relationship) {
+            Relationship::PROCESSOR_CORE | Relationship::PROCESSOR_PACKAGE => {
+                let r = at.read();
                 // `ProcessorCore.Flags`; the rest zero (`glpi-core-package-rest-zero`).
-                GuestPtr::<LogicalProcessorCoreInformation>::new(dst).write(LogicalProcessorCoreInformation {
-                    processor_mask: r.mask,
-                    relationship,
-                    flags: r.flags,
-                    ..Default::default()
-                });
+                (r.group == 0).then(|| {
+                    Legacy::Core(LogicalProcessorCoreInformation {
+                        processor_mask: r.mask,
+                        relationship,
+                        flags: r.flags,
+                        ..Default::default()
+                    })
+                })
             }
+            Relationship::NUMA_NODE => {
+                let r = at.cast::<NumaNodeRelationship>().read();
+                (r.group == 0).then(|| {
+                    Legacy::Node(LogicalProcessorNumaInformation {
+                        processor_mask: r.mask,
+                        relationship,
+                        node_number: r.node_number,
+                        ..Default::default()
+                    })
+                })
+            }
+            Relationship::CACHE => {
+                let r = at.cast::<CacheRelationship>().read();
+                (r.group == 0).then(|| {
+                    Legacy::Cache(LogicalProcessorCacheInformation {
+                        processor_mask: r.mask,
+                        relationship,
+                        level: r.level,
+                        associativity: r.associativity,
+                        line_size: r.line_size,
+                        cache_size: r.cache_size,
+                        cache_type: r.cache_type,
+                        ..Default::default()
+                    })
+                })
+            }
+            _ => None,
         }
-        RELATION_NUMA_NODE => {
-            let r = GuestPtr::<NumaNodeRelationship>::new(at).read();
-            if r.group != 0 {
-                return false;
-            }
-            if dst != 0 {
-                GuestPtr::<LogicalProcessorNumaInformation>::new(dst).write(LogicalProcessorNumaInformation {
-                    processor_mask: r.mask,
-                    relationship,
-                    node_number: r.node_number,
-                    ..Default::default()
-                });
-            }
-        }
-        RELATION_CACHE => {
-            let r = GuestPtr::<CacheRelationship>::new(at).read();
-            if r.group != 0 {
-                return false;
-            }
-            if dst != 0 {
-                GuestPtr::<LogicalProcessorCacheInformation>::new(dst).write(LogicalProcessorCacheInformation {
-                    processor_mask: r.mask,
-                    relationship,
-                    level: r.level,
-                    associativity: r.associativity,
-                    line_size: r.line_size,
-                    cache_size: r.cache_size,
-                    cache_type: r.cache_type,
-                    ..Default::default()
-                });
-            }
-        }
-        _ => return false,
     }
-    true
+
+    fn write(self, to: GuestPtr<SystemLogicalProcessorInformation>) {
+        match self {
+            Legacy::Core(r) => to.cast().write(r),
+            Legacy::Node(r) => to.cast().write(r),
+            Legacy::Cache(r) => to.cast().write(r),
+        }
+    }
 }
 
 /// `BOOL GetLogicalProcessorInformation(PSYSTEM_LOGICAL_PROCESSOR_INFORMATION
@@ -305,60 +316,39 @@ fn legacy_record(at: u64, dst: u64) -> bool {
 /// the length needed; success writes the length used and leaves the last
 /// error.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetLogicalProcessorInformation(buffer: Ptr, returned: Ptr) -> u32 {
-    let buffer = nt_types::wide(buffer);
-    let returned = nt_types::wide(returned);
-    if returned == 0 {
-        return fail(err::INVALID_PARAMETER);
+pub extern "system" fn GetLogicalProcessorInformation(
+    buffer: GuestPtr<SystemLogicalProcessorInformation>,
+    returned: GuestPtr<u32>,
+) -> u32 {
+    if returned.is_null() {
+        return boolean(Err(Win32::INVALID_PARAMETER));
     }
-    let (block, len) = match all_records() {
-        Ok(v) => v,
-        Err(e) => return fail(e),
-    };
-    let length = read_u32(returned);
-    let size = core::mem::size_of::<SystemLogicalProcessorInformation>() as u32;
-    let fit = length / size;
-    let (mut at, end) = (block.addr(), block.addr() + u64::from(len));
-    let mut count = 0u32;
-    let records = GuestPtr::<SystemLogicalProcessorInformation>::new(buffer);
-    while at + 8 <= end {
-        let record_size = record_size(at);
-        if record_size == 0 {
-            break;
+    let length = returned.read();
+    boolean(all_records().and_then(|records| {
+        let size = size_of::<SystemLogicalProcessorInformation>() as u32;
+        let room = if buffer.is_null() { 0 } else { length / size };
+        let (mut rest, mut count) = (&records[..], 0);
+        // Every record starts with the relationship and the size.
+        while let Some(&[_, _, _, _, a, b, c, d]) = rest.first_chunk() {
+            let next = match u32::from_ne_bytes([a, b, c, d]) as usize {
+                0 => break,
+                n => rest.get(n..).unwrap_or_default(),
+            };
+            if let Some(record) = Legacy::of(ptr::start_of(rest).cast()) {
+                if count < room {
+                    record.write(buffer.add(count as usize));
+                }
+                count += 1;
+            }
+            rest = next;
         }
-        let dst = if buffer != 0 && count < fit { records.add(count as usize).addr() } else { 0 };
-        if legacy_record(at, dst) {
-            count += 1;
+        returned.write(count * size);
+        match () {
+            () if length < count * size => Err(Win32::INSUFFICIENT_BUFFER),
+            () if buffer.is_null() => Err(NOACCESS),
+            () => Ok(()),
         }
-        at += u64::from(record_size);
-    }
-    let need = count * size;
-    write_u32(returned, need);
-    if length < need {
-        return fail(err::INSUFFICIENT_BUFFER);
-    }
-    if buffer == 0 {
-        return fail(err::NOACCESS);
-    }
-    TRUE
-}
-
-/// The NUMA node records (D777: one group each), how many.
-fn numa_records(nodes: &mut [NumaNodeRelationship; 64]) -> usize {
-    let mut length = size_of_val(nodes) as u32;
-    let mut r = RELATION_NUMA_NODE;
-    let s = imports::NtQuerySystemInformationEx(
-        SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION,
-        addr_of(&mut r),
-        4,
-        addr_of(nodes),
-        length,
-        addr_of(&mut length),
-    );
-    if s != 0 {
-        return 0;
-    }
-    (length as usize / size_of::<NumaNodeRelationship>()).min(nodes.len())
+    }))
 }
 
 /// `BOOL GetNumaProcessorNodeEx(PPROCESSOR_NUMBER Processor, PUSHORT
@@ -367,27 +357,10 @@ fn numa_records(nodes: &mut [NumaNodeRelationship; 64]) -> usize {
 /// `Reserved` is `ERROR_INVALID_PARAMETER` with the node 0xFFFF; NULL
 /// pointers fault.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNumaProcessorNodeEx(processor: Ptr, node: Ptr) -> u32 {
-    let processor = nt_types::wide(processor);
-    let node = nt_types::wide(node);
-    let p = GuestPtr::<u32>::new(processor).read();
-    let (group, number, reserved) = (p & 0xFFFF, (p >> 16) & 0xFF, p >> 24);
-    let mut nodes = [NumaNodeRelationship::default(); 64];
-    let n = numa_records(&mut nodes);
-    let found = (group == 0 && reserved == 0 && number < 64)
-        .then(|| nodes[..n].iter().find(|r| r.group == 0 && nt_types::wide(r.mask) & (1u64 << number) != 0))
-        .flatten();
-    let out = GuestPtr::<u16>::new(node);
-    match found {
-        Some(r) => {
-            out.write(r.node_number as u16);
-            TRUE
-        }
-        None => {
-            out.write(0xFFFF);
-            fail(err::INVALID_PARAMETER)
-        }
-    }
+pub extern "system" fn GetNumaProcessorNodeEx(processor: GuestPtr<ProcessorNumber>, node: GuestPtr<u16>) -> u32 {
+    let found = Nodes::of_processor(processor.read());
+    node.write(found.unwrap_or(0xFFFF));
+    boolean(found.map(drop))
 }
 
 /// `BOOL GetNumaNodeProcessorMaskEx(USHORT Node, PGROUP_AFFINITY
@@ -396,20 +369,10 @@ pub extern "system" fn GetNumaProcessorNodeEx(processor: Ptr, node: Ptr) -> u32 
 /// is `ERROR_INVALID_PARAMETER` with the output untouched; a NULL output
 /// faults.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNumaNodeProcessorMaskEx(node: u16, mask: Ptr) -> u32 {
-    let mask = nt_types::wide(mask);
-    let mut nodes = [NumaNodeRelationship::default(); 64];
-    let n = numa_records(&mut nodes);
-    let Some(r) = nodes[..n].iter().find(|r| r.node_number == u32::from(node)) else {
-        return fail(err::INVALID_PARAMETER);
-    };
-    let out = GuestPtr::<GroupAffinity>::new(mask);
-    field!(out, GroupAffinity.mask).write(r.mask);
-    field!(out, GroupAffinity.group).write(r.group);
-    field!(out, GroupAffinity.reserved0).write(0);
-    field!(out, GroupAffinity.reserved1).write(0);
-    field!(out, GroupAffinity.reserved2).write(0);
-    TRUE
+pub extern "system" fn GetNumaNodeProcessorMaskEx(node: u16, mask: GuestPtr<GroupAffinity>) -> u32 {
+    boolean(Nodes::node(node.into()).map(|r| {
+        mask.write(GroupAffinity { mask: r.mask, group: r.group, ..Default::default() });
+    }))
 }
 
 // ------------------------------------------------------------ M11 (D1112)
@@ -421,23 +384,16 @@ pub extern "system" fn GetNumaNodeProcessorMaskEx(node: u16, mask: Ptr) -> u32 {
 /// `ERROR_INSUFFICIENT_BUFFER` with the count needed, a node past the highest
 /// `ERROR_INVALID_PARAMETER`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNumaNodeProcessorMask2(node: u16, masks: Ptr, count: u16, required: Ptr) -> u32 {
-    let masks = nt_types::wide(masks);
-    let required = nt_types::wide(required);
-    let mut nodes = [NumaNodeRelationship::default(); 64];
-    let n = numa_records(&mut nodes);
-    let Some(r) = nodes[..n].iter().find(|r| r.node_number == u32::from(node)) else {
-        return fail(err::INVALID_PARAMETER);
-    };
-    let need = u16::from(r.mask != 0);
-    GuestPtr::<u16>::new(required).write(need);
-    if count < need {
-        return fail(err::INSUFFICIENT_BUFFER);
-    }
-    if need != 0 {
-        crate::cpu_sets::give_affinity(masks, nt_types::wide(r.mask), r.group);
-    }
-    TRUE
+pub extern "system" fn GetNumaNodeProcessorMask2(
+    node: u16,
+    masks: GuestPtr<GroupAffinity>,
+    count: u16,
+    required: GuestPtr<u16>,
+) -> u32 {
+    boolean(Nodes::node(node.into()).and_then(|r| {
+        let affinity = GroupAffinity { mask: r.mask, group: r.group, ..Default::default() };
+        give_groups(affinity, GuestSlice::new(masks, count.into()), required)
+    }))
 }
 
 /// `BOOL GetNumaProximityNodeEx(ULONG ProximityId, PUSHORT NodeNumber)`: the
@@ -446,12 +402,10 @@ pub extern "system" fn GetNumaNodeProcessorMask2(node: u16, masks: Ptr, count: u
 /// numberings agree is inferred. An unknown domain is `ERROR_NOT_FOUND` with
 /// the node 0 (native run 51620172278, `proximity-ex-12345`, D1157).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNumaProximityNodeEx(proximity: u32, node: Ptr) -> u32 {
-    const ERROR_NOT_FOUND: u32 = 1168;
-    let node = nt_types::wide(node);
-    let mut nodes = [NumaNodeRelationship::default(); 64];
-    let n = numa_records(&mut nodes);
-    let known = nodes[..n].iter().any(|r| r.node_number == proximity);
-    GuestPtr::<u16>::new(node).write(if known { proximity as u16 } else { 0 });
-    if known { TRUE } else { fail(ERROR_NOT_FOUND) }
+pub extern "system" fn GetNumaProximityNodeEx(proximity: u32, node: GuestPtr<u16>) -> u32 {
+    /// `ERROR_NOT_FOUND`.
+    const NOT_FOUND: Win32 = Win32(1168);
+    let found = Nodes::node(proximity).map(|r| r.node_number as u16).map_err(|_| NOT_FOUND);
+    node.write(found.unwrap_or(0));
+    boolean(found.map(drop))
 }

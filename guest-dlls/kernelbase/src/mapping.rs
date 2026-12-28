@@ -201,7 +201,7 @@ const MEM_PRESERVE_PLACEHOLDER: u32 = 2;
 fn node_ok(node: u32) -> R<()> {
     let mut highest = 0u32;
     let known = node == NUMA_NO_PREFERRED_NODE
-        || cpu::GetNumaHighestNodeNumber(GuestPtr::of(&mut highest).arg()) != 0 && node <= highest;
+        || cpu::GetNumaHighestNodeNumber(GuestPtr::of(&mut highest)) != 0 && node <= highest;
     if known { Ok(()) } else { Err(Win32::INVALID_PARAMETER) }
 }
 

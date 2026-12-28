@@ -3,17 +3,21 @@
 //! guest (D313), and hands the compiled context to
 //! `RtlCreateActivationContext`.
 
+use core::mem::ManuallyDrop;
+
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of};
 use manifest::blob::{ASM_PRIVATE, ASM_STORE, Blob};
 use manifest::compile::{self, Ident, Source};
 use manifest::{Error, installed, schema, store, text};
-use nt_types::abi::{ActCtxA, ActCtxW, Peb};
+use nt_types::NtStatus;
+use nt_types::abi::{ActCtxA, ActCtxW, Peb, Teb};
 use nt_types::file::info_class as ic;
 
 use crate::base::{self, BuffPtr, TRUE, UnicodeString, Wide, err};
 use crate::find::Files;
 use crate::imports::{self, HeapBlock, ProcessHeap};
+use crate::nt::imports as ntdll;
 use alloc::vec::Vec;
 use nt_types::{Ptr, SPtr};
 
@@ -589,55 +593,74 @@ pub extern "system" fn FindActCtxSectionGuid(flags: u32, ext: Ptr, section: u32,
     base::bool_of(imports::RtlFindActivationContextSectionGuid(flags, ext, section, guid, data))
 }
 
-/// For `QueueUserAPC` and new threads (D315): the active context with a
-/// reference, 0 for none.
-pub fn active() -> u64 {
-    let mut h = 0u64;
-    if imports::RtlGetActiveActivationContext(addr_of(&mut h)) != 0 {
-        return 0;
-    }
-    h
+guest_common::handle_types! {
+    /// `HANDLE` of an activation context, which is no kernel object's.
+    HActCtx;
 }
 
-/// Run `f` with `h` activated (0: as is), then release `h`: a user APC's
-/// context (D315). A new thread's is a frame `CreateRemoteThreadEx` pushes
-/// on its stack instead (D685).
-pub fn with_context<R>(h: u64, f: impl FnOnce() -> R) -> R {
-    let activated = Activated::new(h);
-    let r = f();
-    drop(activated);
-    r
-}
+/// What an activation is ended with (`ULONG_PTR`), ntdll's own number.
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(transparent)]
+pub struct Cookie(Ptr);
 
-/// A user APC's context while it runs (D689 §5): activated when made, and
-/// when it goes, deactivated (which raises on an early deactivation,
-/// D315) if the activation succeeded, then released. The same imports in
-/// the same order as before; for 0 it does nothing.
-struct Activated {
-    h: u64,
-    /// The activation's cookie, `None` when it failed.
-    cookie: Option<u64>,
-}
+#[cfg(target_arch = "x86")]
+impl crate::ptr::Arg32 for Cookie {}
 
-impl Activated {
-    fn new(h: u64) -> Activated {
-        if h == 0 {
-            return Activated { h, cookie: None };
-        }
-        let mut cookie = 0u64;
-        let activated = imports::RtlActivateActivationContext(0, h, addr_of(&mut cookie)) == 0;
-        Activated { h, cookie: activated.then_some(cookie) }
-    }
-}
+/// `RTL_ACTIVATE_ACTIVATION_CONTEXT_EX_FLAG_RELEASE_ON_STACK_DEALLOCATION`.
+const RELEASE_ON_STACK_DEALLOCATION: u32 = 1;
 
-impl Drop for Activated {
+/// A reference to an activation context, for `QueueUserAPC` and new threads (D315).
+#[derive(Debug)]
+pub struct Context(HActCtx);
+
+impl Drop for Context {
     fn drop(&mut self) {
-        if self.h == 0 {
-            return;
+        ntdll::RtlReleaseActivationContext(self.0);
+    }
+}
+
+impl Context {
+    /// The calling thread's active context, if it has one.
+    pub fn active() -> Option<Context> {
+        let mut h = HActCtx::NULL;
+        let status = ntdll::RtlGetActiveActivationContext(GuestPtr::of(&mut h));
+        if status == NtStatus::SUCCESS { Context::handed(h) } else { None }
+    }
+
+    /// The reference that [`Context::into_handle`] gave away; NULL is none.
+    pub fn handed(h: HActCtx) -> Option<Context> {
+        (!h.is_null()).then_some(Context(h))
+    }
+
+    pub fn handle(&self) -> HActCtx {
+        self.0
+    }
+
+    /// The handle, whose reference is who gets it's.
+    pub fn into_handle(self) -> HActCtx {
+        ManuallyDrop::new(self).0
+    }
+
+    /// Activate it in a frame on the stack of the suspended thread `teb`, which
+    /// releases it when it goes (D685).
+    pub fn start_with(self, teb: GuestPtr<Teb>) -> NtStatus {
+        let (mut cookie, flags) = (Cookie::default(), RELEASE_ON_STACK_DEALLOCATION);
+        let status = ntdll::RtlActivateActivationContextEx(flags, teb, self.0, GuestPtr::of(&mut cookie));
+        if status == NtStatus::SUCCESS {
+            self.into_handle();
         }
-        if let Some(cookie) = self.cookie {
-            imports::RtlDeactivateActivationContext(0, cookie);
+        status
+    }
+
+    /// Run `f` with it active: a user APC's (D689 §5). It is deactivated after that
+    /// (which raises on an early deactivation, D315) if it could be activated, then
+    /// released.
+    pub fn run(self, f: impl FnOnce()) {
+        let mut cookie = Cookie::default();
+        let status = ntdll::RtlActivateActivationContext(0, self.0, GuestPtr::of(&mut cookie));
+        f();
+        if status == NtStatus::SUCCESS {
+            ntdll::RtlDeactivateActivationContext(0, cookie);
         }
-        imports::RtlReleaseActivationContext(self.h);
     }
 }

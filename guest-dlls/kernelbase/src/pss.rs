@@ -556,7 +556,7 @@ fn threads(m: &mut Making, process: u64, flags: Option<u32>) -> Result<PssList, 
 /// The cycles of this thread and the time in microseconds.
 fn clock() -> PssCost {
     let mut c = PssCost::default();
-    crate::cycles::QueryThreadCycleTime(narrow(nt_types::Handle::CURRENT_THREAD.0), narrow(addr_of(&mut c.cycles)));
+    crate::cycles::QueryThreadCycleTime(crate::nt::CURRENT_THREAD, crate::ptr::GuestPtr::of(&mut c.cycles));
     let (mut counter, mut frequency) = (0u64, 0u64);
     imports::NtQueryPerformanceCounter(addr_of(&mut counter), addr_of(&mut frequency));
     c.period = (u128::from(counter) * 1_000_000 / u128::from(frequency.max(1))) as u64;

@@ -271,7 +271,7 @@ fn attributes(list: GuestPtr<AttributeList>, creation: u32, image: u64) -> Resul
             }
             cp::ATTRIBUTE_PREFERRED_NODE => {
                 let mut mask = GroupAffinity::default();
-                crate::cpu::GetNumaNodeProcessorMaskEx(read_u16(value), nt_types::narrow(addr_of(&mut mask))) != 0
+                crate::cpu::GetNumaNodeProcessorMaskEx(read_u16(value), crate::ptr::GuestPtr::of(&mut mask)) != 0
             }
             // GROUP_AFFINITY: the mask, then the group and three words 0.
             cp::ATTRIBUTE_GROUP_AFFINITY => {

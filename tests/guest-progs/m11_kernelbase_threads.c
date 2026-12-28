@@ -19,6 +19,7 @@
 //   check S-hold      a name whose page goes does not stop the next call
 //   check T-name      the name of a thread that changes while it is asked for
 //   check T-tid       a thread whose number cannot be stored
+//   check T-answers   what the functions of threads and processors say of odd arguments (run B27)
 //   check P-start     two threads that ask GetStartupInfoA for the first time
 //   check P-restart   a bad place for the restart settings does not stop the next call
 //   check P-module    the name of a module that another thread frees
@@ -370,6 +371,62 @@ static void t_tid(void) {
     check(run(counts, NULL) != NULL, "T-tid the next thread starts");
 }
 
+// Run B27.
+static void t_answers(void) {
+    HMODULE k = GetModuleHandleW(L"kernelbase.dll");
+    HANDLE me = GetCurrentThread(), self = GetCurrentProcess();
+    ULONG size = 0;
+    SetThreadStackGuarantee(&size);
+    size = 1;
+    check(SetThreadStackGuarantee(&size) && size == 0, "T-answers there was no guarantee");
+    size = 20000;
+    check(SetThreadStackGuarantee(&size) && size == (sizeof(void *) == 8 ? 8192 : 4096), "T-answers the least one");
+    size = 100;
+    check(SetThreadStackGuarantee(&size) && size == 20480, "T-answers whole pages");
+    size = 0;
+    check(SetThreadStackGuarantee(&size) && size == 20480, "T-answers it does not shrink");
+    size = 0x7FFFFFFF;
+    FAILS(87, SetThreadStackGuarantee(&size));
+    check(SetThreadPriority(me, -16) && GetThreadPriority(me) == THREAD_PRIORITY_IDLE, "T-answers priority -16");
+    check(SetThreadPriority(me, 16) && GetThreadPriority(me) == THREAD_PRIORITY_TIME_CRITICAL, "T-answers priority 16");
+    SetThreadPriority(me, 0);
+    FAILS(87, SetThreadPriority(me, 3));
+    SetLastError(777);
+    check(FlsGetValue(100) == NULL && GetLastError() == 0, "T-answers FlsGetValue of an index nobody has");
+    FAILS(87, FlsGetValue(5000));
+    FAILS(87, TlsFree(1000));
+    PVOID(WINAPI * get2)(DWORD) = (PVOID(WINAPI *)(DWORD))(void *)GetProcAddress(k, "TlsGetValue2");
+    if (get2) {
+        SetLastError(777);
+        get2(5000);
+        check(GetLastError() == 777, "T-answers TlsGetValue2 leaves the last error");
+    }
+    PROCESSOR_NUMBER n = {.Number = 0, .Reserved = 1};
+    FAILS(87, SetThreadIdealProcessorEx(me, &n, NULL));
+    FAILS(87, SetThreadIdealProcessor(me, 65) != MAXDWORD);
+    FAILS(sizeof(void *) == 8 ? 998 : 87, GetThreadGroupAffinity(me, NULL));
+    HANDLE ended = run(counts, NULL);
+    WaitForSingleObject(ended, 5000);
+    check(TerminateThread(ended, 3), "T-answers TerminateThread of one that ended");
+    CloseHandle(ended);
+    USHORT groups = 1;
+    FAILS(998, GetProcessGroupAffinity(self, &groups, NULL));
+    BOOL(WINAPI * mode)(HANDLE, DWORD *) = (BOOL(WINAPI *)(HANDLE, DWORD *))(void *)GetProcAddress(k, "QueryProcessAffinityUpdateMode");
+    check(mode(self, NULL), "T-answers QueryProcessAffinityUpdateMode into nothing");
+    ULONG bytes = 0;
+    check(QueryIdleProcessorCycleTime(&bytes, NULL) && bytes >= 8 && bytes % 8 == 0, "T-answers the size of the idle times");
+    FAILS(998, GetThreadContext(me, NULL));
+    // A name of 32,766 characters is the longest.
+    static WCHAR name[32768];
+    SetName set = (SetName)(void *)GetProcAddress(k, "SetThreadDescription");
+    for (int i = 0; i < 32767; i++)
+        name[i] = L'c';
+    check(set(me, name) == (HRESULT)0xD0000106, "T-answers a name of 32,767 characters");
+    name[32766] = 0;
+    check(set(me, name) >= 0, "T-answers a name of 32,766 characters");
+    set(me, NULL);
+}
+
 // ------------------------------------------------------------ processes
 
 static void *start_text[2][2];
@@ -578,6 +635,7 @@ static const struct part parts[] = {
     {"S-names", s_names, ASKED},     {"S-space", s_space, ASKED},
     {"S-hold", s_hold, ASKED},
     {"T-name", t_name, ASKED},       {"T-tid", t_tid, ASKED},
+    {"T-answers", t_answers, ASKED},
     {"P-start", p_start, ASKED},     {"P-start-child", p_start_child, INNER},
     {"P-restart", p_restart, ASKED}, {"P-module", p_module, ASKED},
     {"P-list", p_list, ASKED},       {"W-patch", w_patch, ASKED},

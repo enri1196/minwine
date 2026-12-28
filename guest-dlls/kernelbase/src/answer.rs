@@ -31,6 +31,8 @@ pub const FILENAME_EXCED_RANGE: Win32 = Win32(206);
 pub const PIPE_BUSY: Win32 = Win32(231);
 /// `ERROR_DIRECTORY`: what should be a directory is none.
 pub const DIRECTORY: Win32 = Win32(267);
+/// `Win32::NO_MORE_ITEMS`, of a table that is full.
+pub const NO_MORE_ITEMS: Win32 = Win32::NO_MORE_ITEMS;
 pub const ABANDONED_WAIT_0: Win32 = Win32(735);
 /// `ERROR_TIMEOUT`, of a wait that a function reports as a failure.
 pub const TIMEOUT: Win32 = Win32(1460);

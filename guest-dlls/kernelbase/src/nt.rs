@@ -15,7 +15,7 @@ use self::imports as ntdll;
 use crate::answer::*;
 use crate::handle::{FileHandle, Handle};
 use crate::owned::{File, Owned, set};
-use crate::ptr::{FnPtr, GuestPtr, GuestSlice, start_of_mut};
+use crate::ptr::{FnPtr, GuestPtr, GuestSlice, Pod, start_of_mut};
 use crate::text::zeroed;
 
 pub const OBJ_INHERIT: u32 = 2;
@@ -402,3 +402,31 @@ impl Drop for PebLock {
 
 /// `NtCurrentProcess()`.
 pub const CURRENT_PROCESS: Handle = Handle::from_wide(u64::MAX);
+/// `NtCurrentThread()`.
+pub const CURRENT_THREAD: Handle = Handle::from_wide(u64::MAX - 1);
+
+/// The information `class` of `thread`, which is a `T`.
+pub fn thread_information<T: Pod + Default>(thread: Handle, class: u32) -> N<T> {
+    let mut info = T::default();
+    let (at, length) = (GuestPtr::of(&mut info).cast(), size_of::<T>() as u32);
+    success(ntdll::NtQueryInformationThread(thread, class, at, length, GuestPtr::null()))?;
+    Ok(info)
+}
+
+/// Set the information `class` of `thread` to `info`.
+pub fn set_thread_information<T: Pod>(thread: Handle, class: u32, mut info: T) -> NtStatus {
+    ntdll::NtSetInformationThread(thread, class, GuestPtr::of(&mut info).cast(), size_of::<T>() as u32)
+}
+
+/// The information `class` of `process`, which is a `T`.
+pub fn process_information<T: Pod + Default>(process: Handle, class: u32) -> N<T> {
+    let mut info = T::default();
+    let (at, length) = (GuestPtr::of(&mut info).cast(), size_of::<T>() as u32);
+    success(ntdll::NtQueryInformationProcess(process, class, at, length, GuestPtr::null()))?;
+    Ok(info)
+}
+
+/// Set the information `class` of `process` to `info`.
+pub fn set_process_information<T: Pod>(process: Handle, class: u32, mut info: T) -> NtStatus {
+    ntdll::NtSetInformationProcess(process, class, GuestPtr::of(&mut info).cast(), size_of::<T>() as u32)
+}
