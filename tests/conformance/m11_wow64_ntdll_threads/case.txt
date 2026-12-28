@@ -1,0 +1,9 @@
+# M11, D1427, 32-bit: what ntdll's thread pool, timer queues, registered waits, threads, stacks,
+# processes, event tracing and debug texts answer to unusual arguments
+# (tests/guest-progs/m11_ntdll_threads.c). Self-checking, no golden: Windows passes the
+# same checks (docs/m11-evidence/typed/A33).
+exe = m11_wow64_ntdll_threads.exe
+since = M11
+oracle = no
+timeout-seconds = 300
+profiles = no-display

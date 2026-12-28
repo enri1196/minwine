@@ -2891,3 +2891,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   from what it freed; paths, searches, environments and DLL directories answer as native runs show. Cases
   `m11_ntdll_state`, `m11_ntdll_state_own` and their 32-bit twins, `m11_wow64_ntdll_high_heap` and
   `m11_wow64_ntdll_full_heap`.
+- ntdll's thread pool, timer queues, registered waits, threads, stacks, processes and tracing (D1427), in both widths:
+  a pool lives until its last object is closed, a signal is not lost when a wait is armed again, a timer may delete
+  itself while its queue is deleted, a thread that holds the process heap does not stop the pool, and a bad pointer
+  leaves nothing behind; `RtlCreateUserThread` writes a 32-bit program's ids in their size; unusual arguments are
+  answered or raised as native runs A31 to A33 show. Cases `m11_ntdll_pool`, `m11_ntdll_pool_own`,
+  `m11_ntdll_threads` and their 32-bit twins.

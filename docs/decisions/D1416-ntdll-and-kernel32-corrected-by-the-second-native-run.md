@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** D1426
+- **Amended by:** D1426, D1427
 - **Superseded by:** —
 
 What native run 52106714478 (Windows Server 2025, build 26100,

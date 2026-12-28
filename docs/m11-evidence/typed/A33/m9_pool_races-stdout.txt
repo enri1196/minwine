@@ -1,0 +1,8 @@
+posters: ok
+objects: ok
+simple: ok
+wake: ok
+cancel: ok
+pools: ok
+chain: ok
+idle: ok
