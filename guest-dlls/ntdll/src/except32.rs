@@ -590,11 +590,12 @@ extern "system" fn ki_user_exception_dispatcher(record: u32, context: u32) -> ! 
 fn load_failed(record: u64, context: u64) -> bool {
     let eip = field!(GuestPtr::<Context32>::new(context), Context32.eip);
     let Some(failed) = ptr::failed_load(eip.read().into()) else { return false };
-    let violation = field!(record_at(record), ExceptionRecord.exception_code).read() == NtStatus::ACCESS_VIOLATION.0;
-    if violation {
+    let code = field!(record_at(record), ExceptionRecord.exception_code).read();
+    let unreadable = [NtStatus::ACCESS_VIOLATION, NtStatus::IN_PAGE_ERROR].contains(&NtStatus(code));
+    if unreadable {
         eip.write(failed as u32);
     }
-    violation
+    unreadable
 }
 
 /// Nothing handled the exception: log it and end the process with its code

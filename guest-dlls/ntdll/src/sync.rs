@@ -227,6 +227,11 @@ impl Entry {
     /// Enter `node`, this thread's, for `key`. With `hands_on` another thread
     /// that ends this one lets it finish first (D1106), until [`no_kill_leave`].
     fn new(node: NodePtr, key: Key, hands_on: bool) -> Entry {
+        Entry::in_list(Entry::list_without(node, key), node, key, hands_on)
+    }
+
+    /// The list of `key`, which `node`, this thread's, is not in, nor in another.
+    fn list_without(node: NodePtr, key: Key) -> Waiters {
         let bucket = key.bucket();
         let mut waiters = bucket.lock();
         while is_linked(node) {
@@ -235,6 +240,10 @@ impl Entry {
             take_out(node);
             waiters = bucket.lock();
         }
+        waiters
+    }
+
+    fn in_list(mut waiters: Waiters, node: NodePtr, key: Key, hands_on: bool) -> Entry {
         let count = field!(node, WaitNode.seq);
         let seq = count.load().wrapping_add(1);
         count.store(seq);
@@ -314,20 +323,21 @@ impl Watched {
             return NtStatus::SUCCESS;
         }
         let key = Key::of(self.address);
-        let entry = Entry::new(node, key, true);
-        // A thread that changed the value before the node was in the list
-        // woke nobody, but its change is seen now. A word that is gone ends
-        // the wait too, whose caller looks at it again.
-        let stays = try_load(self.address, self.size) == Some(self.seen);
-        let status = if stays { entry.park(timeout) } else { NtStatus::SUCCESS };
+        let waiters = Entry::list_without(node, key);
+        // A thread that changes the value from here on finds the node: it wakes
+        // under the list's lock. This load runs no code of the program's, also
+        // when it fails; a word that is gone ends the wait, whose caller looks
+        // at it again.
+        if try_load(self.address, self.size) != Some(self.seen) {
+            return NtStatus::SUCCESS;
+        }
+        let entry = Entry::in_list(waiters, node, key, true);
+        let status = entry.park(timeout);
         let woken = entry.end();
         if woken && stop_pending() {
             // Another thread ends this one, which will not use its wake-up:
             // the next waiter gets it.
             wake_one(key);
-        } else if woken && !stays {
-            // The alert that comes with the wake-up, if it is here already.
-            guest_common::fastsync::take_alert(thread_id() as u32);
         }
         // Does not return in a thread that another one ends.
         no_kill_leave();

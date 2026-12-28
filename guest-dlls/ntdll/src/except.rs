@@ -934,11 +934,12 @@ extern "system" fn ki_user_exception_dispatcher(record: u64, context: u64) -> ! 
 fn load_failed(record: u64, context: u64) -> bool {
     let rip = field!(GuestPtr::<Context>::new(context), Context.rip);
     let Some(failed) = ptr::failed_load(rip.read()) else { return false };
-    let violation = field!(record_at(record), ExceptionRecord.exception_code).read() == NtStatus::ACCESS_VIOLATION.0;
-    if violation {
+    let code = field!(record_at(record), ExceptionRecord.exception_code).read();
+    let unreadable = [NtStatus::ACCESS_VIOLATION, NtStatus::IN_PAGE_ERROR].contains(&NtStatus(code));
+    if unreadable {
         rip.write(failed);
     }
-    violation
+    unreadable
 }
 
 /// Nothing handled the exception: log it (and its stack, when `context`
