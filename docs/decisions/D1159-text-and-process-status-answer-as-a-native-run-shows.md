@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1262
+- **Amended by:** D1262, D1448
 - **Superseded by:** —
 
 **Decision.** What D1115 to D1118 inferred is replaced by what Windows Server 2025

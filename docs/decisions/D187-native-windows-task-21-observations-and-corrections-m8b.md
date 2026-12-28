@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-05
 - **Milestone:** M8b
-- **Amended by:** —
+- **Amended by:** D1448
 - **Superseded by:** —
 
 Recorded 2026-11-05 before implementation. Authority: GitHub Actions run
