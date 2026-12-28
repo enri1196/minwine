@@ -109,7 +109,9 @@ pub extern "system" fn GetProcessInformation(h: SPtr, class: u32, info: Ptr, siz
             {
                 return FALSE;
             }
-            let Some((commit, _)) = crate::memory::memory() else { return fail(err::NOT_ENOUGH_MEMORY) };
+            let Ok(crate::memory::Memory { physical: commit, .. }) = crate::memory::Memory::ask() else {
+                return fail(err::NOT_ENOUGH_MEMORY);
+            };
             let out = GuestPtr::<u64>::new(info);
             // AvailableCommit is GlobalMemoryStatusEx's free page file, all
             // of it (D58).

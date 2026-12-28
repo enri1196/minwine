@@ -460,7 +460,9 @@ pub extern "system" fn K32GetPerformanceInfo(info: Ptr, cb: u32) -> u32 {
         return fail(ERROR_BAD_LENGTH);
     }
     let page = nt_types::layout::PAGE_SIZE;
-    let Some((phys, _)) = crate::memory::memory() else { return fail(err::INVALID_PARAMETER) };
+    let Ok(crate::memory::Memory { physical: phys, .. }) = crate::memory::Memory::ask() else {
+        return fail(err::INVALID_PARAMETER);
+    };
     let (processes, threads, handles) = process_counts();
     GuestPtr::<PerformanceInformation>::new(info).write(PerformanceInformation {
         cb: size_of::<PerformanceInformation>() as u32,

@@ -52,7 +52,6 @@ use core::mem::size_of;
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::{Peb, Teb};
-use nt_types::layout::PAGE_SIZE;
 use pe_core::image::ImageDosHeader;
 #[cfg(target_arch = "x86")]
 use pe_core::image::ImageNtHeaders32 as ImageNtHeaders;
@@ -61,7 +60,7 @@ use pe_core::image::ImageNtHeaders64 as ImageNtHeaders;
 
 use crate::base::{self, FALSE, TRUE, err};
 use crate::imports::{self, HeapBlock};
-use crate::memory;
+use crate::memory::Stack;
 use nt_types::Ptr;
 
 /// `FIBER_FLAG_FLOAT_SWITCH`: the only flag (Learn).
@@ -363,17 +362,16 @@ pub extern "system" fn CreateFiberEx(commit: Ptr, reserve: Ptr, flags: u32, star
     let Some(block) = HeapBlock::new_zeroed(size_of::<Fiber>() as u64) else {
         return fail0(err::NOT_ENOUGH_MEMORY);
     };
-    // The error is set when it fails.
-    let stack = memory::alloc_stack(sizes.reserve);
-    if stack == 0 {
-        return 0;
-    }
-    let top = stack + sizes.reserve;
+    let stack = match Stack::new(sizes.reserve as usize) {
+        Ok(stack) => stack,
+        Err(e) => return fail0(e.0),
+    };
+    let top = stack.top().addr();
     let f = GuestPtr::<Fiber>::new(block.addr());
     field!(f, Fiber.fiber_data).write(parameter);
     field!(f, Fiber.stack_base).write(top);
-    field!(f, Fiber.stack_limit).write(stack + PAGE_SIZE);
-    field!(f, Fiber.deallocation_stack).write(stack);
+    field!(f, Fiber.stack_limit).write(stack.limit().addr());
+    field!(f, Fiber.deallocation_stack).write(stack.into_base().addr());
     field!(f, Fiber.flags).write(flags);
     field!(f, Fiber.kind).write(KIND_CREATED);
     let c = context(f);
@@ -443,7 +441,7 @@ pub extern "system" fn DeleteFiber(fiber: Ptr) {
         imports::RtlProcessFlsData(fls, FLS_RUN_CALLBACKS_AND_FREE);
     }
     if field!(f, Fiber.kind).read() == KIND_CREATED {
-        memory::free_stack(field!(f, Fiber.deallocation_stack).read());
+        drop(Stack::from_base(GuestPtr::new(field!(f, Fiber.deallocation_stack).read())));
     }
     drop(HeapBlock::from_raw(fiber));
 }

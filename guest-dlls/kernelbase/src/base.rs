@@ -24,7 +24,6 @@ pub mod err {
     pub const INSUFFICIENT_BUFFER: u32 = 122;
     pub const INVALID_NAME: u32 = 123;
     pub const MOD_NOT_FOUND: u32 = 126;
-    pub const DISCARDED: u32 = 157;
     pub const NOT_LOCKED: u32 = 158;
     pub const ALREADY_EXISTS: u32 = 183;
     pub const DUP_NAME: u32 = 52;

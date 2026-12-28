@@ -11,6 +11,8 @@
 //   check M-count     two threads that lock and unlock one block lose no lock
 //   check M-guard     a guard page is no page to read, and says so once
 //   check M-odd       a text at an odd address whose last character lies in two pages
+//   check M-going     a text whose page goes while it is looked at
+//   check M-answers   what the memory functions say of odd arguments (run B27)
 //   check S-barrier   a barrier deleted by the last thread is touched by none after it
 //   check T-name      the name of a thread that changes while it is asked for
 //   check T-tid       a thread whose number cannot be stored
@@ -64,34 +66,86 @@ static void m_count(void) {
     }
 }
 
+// Windows finds a bad page by touching it, which a vectored handler sees first in
+// 32-bit code (run B27): the calls stand alone.
 static void m_guard(void) {
     BYTE *p = VirtualAlloc(NULL, 8192, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    DWORD old, code = 0;
-    BOOL bad = 5;
+    DWORD old;
     MEMORY_BASIC_INFORMATION m;
-    VirtualProtect(p, 4096, PAGE_READWRITE | PAGE_GUARD, &old);
-    FAULT_CODE(code, bad = IsBadReadPtr(p, 1));
-    check(!code && bad == TRUE, "M-guard IsBadReadPtr says bad");
+    if (!VirtualProtect(p, 4096, PAGE_READWRITE | PAGE_GUARD, &old)) {
+        printf("observe M-guard: there are no guard pages (D36)\n");
+        return;
+    }
+    check(IsBadReadPtr(p, 1), "M-guard IsBadReadPtr says bad");
     VirtualQuery(p, &m, sizeof m);
     printf("observe M-guard: after IsBadReadPtr the page is 0x%lX\n", m.Protect);
     VirtualProtect(p, 4096, PAGE_READWRITE | PAGE_GUARD, &old);
-    code = 0, bad = 5;
-    FAULT_CODE(code, bad = IsBadStringPtrA((char *)p, 10));
-    check(!code && bad == TRUE, "M-guard IsBadStringPtrA says bad");
+    check(IsBadStringPtrA((char *)p, 10), "M-guard IsBadStringPtrA says bad");
     VirtualProtect(p, 4096, PAGE_READWRITE | PAGE_GUARD, &old);
-    code = 0, bad = 5;
-    FAULT_CODE(code, bad = IsBadWritePtr(p, 1));
-    check(!code && bad == TRUE, "M-guard IsBadWritePtr says bad");
+    check(IsBadWritePtr(p, 1), "M-guard IsBadWritePtr says bad");
 }
 
 static void m_odd(void) {
     BYTE *p = VirtualAlloc(NULL, 8192, MEM_RESERVE, PAGE_READWRITE);
-    DWORD code = 0;
-    BOOL bad = 5;
     VirtualAlloc(p, 4096, MEM_COMMIT, PAGE_READWRITE);
     memset(p, 'a', 4096);
-    FAULT_CODE(code, bad = IsBadStringPtrW((WCHAR *)(p + 4091), 10));
-    check(!code && bad == TRUE, "M-odd half a character in a page that is not there");
+    check(IsBadStringPtrW((WCHAR *)(p + 4091), 10), "M-odd half a character in a page that is not there");
+    check(!IsBadStringPtrW((WCHAR *)(p + 4091), 2), "M-odd two characters before it");
+    p[4094] = p[4095] = 0;
+    check(!IsBadStringPtrW((WCHAR *)(p + 4000), 1000), "M-odd a text that ends with the page");
+    check(!IsBadStringPtrA((char *)p, 5000), "M-odd the same for bytes");
+}
+
+static BYTE *going;
+static DWORD WINAPI goes(void *p) {
+    DWORD old;
+    (void)p;
+    for (int i = 0; i < 200000; i++)
+        VirtualProtect(going, 4096, i & 1 ? PAGE_READWRITE : PAGE_NOACCESS, &old);
+    return 0;
+}
+static void m_going(void) {
+    going = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    memset(going, 'a', 4095);
+    HANDLE t = run(goes, NULL);
+    int n = 0;
+    while (WaitForSingleObject(t, 0) != WAIT_OBJECT_0)
+        IsBadStringPtrA((char *)going, 5000), IsBadStringPtrW((WCHAR *)going, 2000), n++;
+    check(n > 0, "M-going it was asked");
+}
+
+// Run B27.
+static void m_answers(void) {
+    BYTE *p = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    DWORD old;
+    BOOL low;
+    FAILS(87, VirtualProtect(p, 0, PAGE_READONLY, &old));
+    check(!IsBadCodePtr((FARPROC)(void *)p), "M-answers IsBadCodePtr of data");
+    check(IsBadCodePtr(NULL), "M-answers IsBadCodePtr of nothing");
+    check(IsBadReadPtr(p, (UINT_PTR)-1), "M-answers IsBadReadPtr over the end of the addresses");
+    FAILS(87, QueryMemoryResourceNotification(NULL, &low));
+    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, 10);
+    GlobalLock(h);
+    FAILS(777, GlobalReAlloc(h, 0, GMEM_MOVEABLE));
+    check(GlobalSize(h) >= 10, "M-answers a locked block keeps its bytes");
+    GlobalUnlock(h);
+    check(GlobalReAlloc(h, 0, GMEM_MOVEABLE) == h, "M-answers the block is discarded");
+    FAILS(157, GlobalLock(h));
+    h = GlobalReAlloc(h, 20, GMEM_MOVEABLE | GMEM_ZEROINIT);
+    BYTE *b = GlobalLock(h);
+    check(b && !b[0] && !b[19], "M-answers and comes back empty");
+    FAILS(87, GlobalAlloc(0x8000, 10));
+    HLOCAL f = LocalAlloc(LMEM_FIXED, 10);
+    check(LocalLock(f) == f, "M-answers LocalLock of a fixed one");
+    FAILS(158, LocalUnlock(f));
+    check(GlobalUnlock(f), "M-answers GlobalUnlock of a fixed one");
+    FAILS(777, LocalLock(NULL));
+    FAILS(158, LocalUnlock(NULL));
+    check(GlobalLock((HGLOBAL)nowhere) == nowhere, "M-answers GlobalLock of an address that is no block");
+#ifdef _WIN64
+    SetLastError(777);
+    check(LocalFlags(NULL) == LMEM_INVALID_HANDLE && GetLastError() == 998, "M-answers LocalFlags of nothing");
+#endif
 }
 
 // ------------------------------------------------------------ waits
@@ -398,6 +452,7 @@ static void l_threads(void) {
 
 static const struct part parts[] = {
     {"M-count", m_count, ASKED},     {"M-guard", m_guard, ASKED},
+    {"M-going", m_going, ASKED},     {"M-answers", m_answers, ASKED},
     {"M-odd", m_odd, ASKED},         {"S-barrier", s_barrier, ASKED},
     {"T-name", t_name, ASKED},       {"T-tid", t_tid, ASKED},
     {"P-start", p_start, ASKED},     {"P-start-child", p_start_child, INNER},
