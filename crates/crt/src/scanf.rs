@@ -86,6 +86,9 @@ pub trait Scan {
     }
     /// A secure buffer was too small, which the C runtimes report.
     fn no_room(&mut self) {}
+    /// An integer was too large for 64 bits, which ucrtbase reports, one without a place
+    /// too (native run C26).
+    fn out_of_range(&mut self) {}
     /// UTF-16 unit `c` in the code page, or `None`.
     fn wide_to_mb(&self, c: u16) -> Option<([u8; 4], usize)> {
         Some(([c as u8, 0, 0, 0], 1))
@@ -453,9 +456,13 @@ impl<S: Scan> State<'_, S> {
             return Err(if ended { Stop::Input } else { Stop::Matching });
         }
         let at = |k| self.at(width, k);
-        let r = if S::MSVCRT && conv == b'p' {
-            let digit = |k| Some(at(k)).filter(|c| c | 0x20 != u32::from(b'x')).unwrap_or(0);
-            strto::int(digit, base, signed, 64)
+        let r = if S::MSVCRT {
+            let digit = |k| match at(k) {
+                c if conv == b'p' && c | 0x20 == u32::from(b'x') => 0,
+                c => c,
+            };
+            let r = strto::int(digit, base, signed, 64);
+            if r.overflow { strto::Int { value: strto::wrapped(digit, base), ..r } } else { r }
         } else {
             strto::int(at, base, signed, 64)
         };
@@ -463,6 +470,9 @@ impl<S: Scan> State<'_, S> {
             return Err(Stop::Matching);
         }
         self.i += r.end;
+        if ucrt::<S>() && r.overflow {
+            self.s.out_of_range();
+        }
         if !suppress {
             let addr = self.s.arg();
             let n = int_size::<S>(if conv == b'p' { Size::Ptr } else { size });
@@ -483,7 +493,7 @@ impl<S: Scan> State<'_, S> {
         if self.s.input(self.i).is_none() {
             return Err(Stop::Input);
         }
-        let syntax = if S::OLD_FLOATS { strto::Syntax::Old { d_exponent: false } } else { strto::Syntax::C99 };
+        let syntax = if S::OLD_FLOATS { strto::Syntax::Old { d_exponent: false } } else { strto::Syntax::Ucrt };
         if S::OLD_FLOATS {
             let sign = self.sign(width);
             let k = sign + usize::from(self.at(width, sign) == u32::from(b'.'));

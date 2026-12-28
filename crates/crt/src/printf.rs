@@ -90,6 +90,11 @@ pub trait Out<C: Unit> {
     fn converted(&mut self, c: C) -> Option<C> {
         Some(c)
     }
+    /// How many units it has room for. No conversion begins once there are more: the CRTs'
+    /// functions stop there, and find no fault behind it (native run C24).
+    fn room(&self) -> usize {
+        usize::MAX
+    }
 }
 
 /// The options word and the rounding resolved from it.
@@ -510,6 +515,9 @@ fn run<C: Unit, E: Env, O: Out<C>>(
         if c != u32::from(b'%') {
             w.unit(C::from_u32(c));
             continue;
+        }
+        if w.count > w.out.room() {
+            return Ok(());
         }
         let start = p;
         // The position of a `_p` specification.
@@ -976,6 +984,8 @@ fn floating<C: Unit, O: Out<C>>(
         });
     }
     if !x.is_finite() {
+        // Spaces only (native run C26).
+        let flags = Flags { zero: false, ..flags };
         let s = float::nonfinite(bits, upper);
         return padded(w, flags, width, &prefix[..plen], s.len(), |w| {
             w.ascii(s.as_bytes());
