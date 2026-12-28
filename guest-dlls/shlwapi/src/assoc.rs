@@ -334,15 +334,18 @@ impl Found {
         Ok(Found { kind: Kind::Key, flags, name: Text::new(), ext: None, named: None, class: Some(class) })
     }
 
-    /// What the first key with an answer gives. After the class come the keys for files of
-    /// a kind: those of the extension and of its perceived type, `Unknown` when there is
-    /// no class, and `*` (`Folder` with its flag). That the perceived type's comes third is
-    /// inferred from Learn. `BaseClass` is not followed (run C45).
+    /// The key that a query is about: the class, or the extension's own when it names none.
+    fn own(&self) -> Option<&RegKey> {
+        self.class.as_ref().or(self.ext.as_ref().filter(|_| self.named.is_none()))
+    }
+
+    /// What the first key with an answer gives. After the class comes `Unknown` when there is
+    /// none (run C48), then the keys for files of a kind, those of the extension and of its
+    /// perceived type, and `*` (`Folder` with its flag). That the perceived type's comes after
+    /// the extension's is inferred from Learn. `BaseClass` is not followed (run C45).
     fn first<T>(&self, mut ask: impl FnMut(HKey) -> Answer<Option<T>>) -> Answer<T> {
         let is_file = self.kind == Kind::Extension;
-        let own =
-            if self.named.is_some() { &self.class } else { self.class.as_ref().map_or(&self.ext, |_| &self.class) };
-        if let Some(key) = own
+        if let Some(key) = self.own()
             && let Some(answer) = ask(key.get())?
         {
             return Ok(answer);
@@ -351,6 +354,14 @@ impl Found {
             Some(key) => ask(key.get()),
             None => Ok(None),
         };
+        let has = |flag: u32| self.flags & flag != 0;
+        if is_file
+            && self.class.is_none()
+            && !has(assoc::ASSOCF_INIT_IGNOREUNKNOWN)
+            && let Some(answer) = below("Unknown", &[])?
+        {
+            return Ok(answer);
+        }
         const OF_SYSTEM: &str = "SystemFileAssociations\\";
         if is_file && self.name.units().len() > 1 {
             if let Some(answer) = below(OF_SYSTEM, self.name.units())? {
@@ -366,10 +377,7 @@ impl Found {
                 return Ok(answer);
             }
         }
-        let has = |flag: u32| self.flags & flag != 0;
-        let unknown = is_file && self.class.is_none() && !has(assoc::ASSOCF_INIT_IGNOREUNKNOWN);
         let rest = [
-            (unknown, "Unknown"),
             (has(assoc::ASSOCF_INIT_DEFAULTTOFOLDER), "Folder"),
             (is_file || has(assoc::ASSOCF_INIT_DEFAULTTOSTAR), "*"),
         ];
@@ -407,16 +415,17 @@ impl Found {
     }
 
     /// The icon of a class: its own, or the program of its verb `open`, whatever the verb asked
-    /// for, its default one and what the program's own key says (runs C45 and C47). An ID has
-    /// only the first kind, and a program none.
+    /// for, its default one and what the program's own key says (runs C45 and C47). An ID and a
+    /// kind of file have only the first (run C48), and a program none.
     fn icon(&self) -> Answer<Text> {
         if self.kind == Kind::Executable {
             return Err(assoc::NO_ASSOCIATION);
         }
+        let own = self.own().filter(|_| self.kind != Kind::Clsid).map(RegKey::get);
         self.first(|key| {
-            let own = filled(key, &[Ascii("DefaultIcon")], "")?;
-            if own.is_some() || self.kind == Kind::Clsid {
-                return Ok(own);
+            let icon = filled(key, &[Ascii("DefaultIcon")], "")?;
+            if icon.is_some() || own != Some(key) {
+                return Ok(icon);
             }
             match filled(key, &[Ascii("shell\\open\\command")], "")?.map(|command| started(&command, false)) {
                 Some(Err(hr::E_OUTOFMEMORY)) => Err(hr::E_OUTOFMEMORY),
@@ -440,7 +449,7 @@ impl Found {
             (Kind::Class | Kind::Key, Some(key)) => {
                 command?;
                 value(key.get(), &[], "URL Protocol")?.ok_or(assoc::NO_FILE)?;
-                // That a key without a name gives none is inferred.
+                // A class by its key has no name to give (run C48).
                 if self.name.is_empty() {
                     return Err(assoc::NO_FILE);
                 }
@@ -543,6 +552,7 @@ impl Found {
             Place::ExtraSubkey(sub) => {
                 let extra = extra.filter(|extra| !extra.is_empty()).ok_or(self.missing())?;
                 self.first(|key| filled(key, &[Ascii(sub), Ascii("\\"), Units(extra.units())], ""))
+                    .map_err(|e| if e == assoc::NO_ASSOCIATION { self.missing() } else { e })
             }
             Place::Verb(sub, name) => {
                 let sub = joined(&[Ascii("\\"), Ascii(sub)])?;
@@ -874,11 +884,12 @@ implement! {
     IQueryAssociations for Query {
         fn init(s: Uncounted, flags: u32, name: GuestPtr<u16>, key: HKey, _window: Hwnd) {
             s.set(None);
+            // Of a key and a name the key counts (run C48).
             let found = match optional(name) {
+                _ if !key.is_null() => Found::of_key(flags, key)?,
+                None => return Err(hr::E_INVALIDARG),
                 Some(name) if name.is_empty() => return Err(hr::E_INVALIDARG),
                 Some(name) => Found::of(flags, &u16::copied(name)?)?,
-                None if key.is_null() => return Err(hr::E_INVALIDARG),
-                None => Found::of_key(flags, key)?,
             };
             s.set(Some(create(found)?));
             OK

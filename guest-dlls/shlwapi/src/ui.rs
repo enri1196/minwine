@@ -560,8 +560,9 @@ fn checked_box(owner: Hwnd, text: &Text, title: &Text, style: u32) -> Result<Opt
 
 widths! {
     /// `int SHMessageBoxCheck(HWND hwnd, LPCTSTR pszText, LPCTSTR pszCaption, UINT
-    /// uType, int iDefault, LPCTSTR pszRegVal)`: -1 for a box that does not come. Without a name there is nothing to remember, and without a title it is
-    /// the program's name (run C45).
+    /// uType, int iDefault, LPCTSTR pszRegVal)`: -1 for a box that does not come. Without a name
+    /// there is nothing to remember, and the program's name stands for a title that is not given
+    /// or empty (runs C45 and C48).
     fn SHMessageBoxCheckA/SHMessageBoxCheckW(
         owner: Hwnd, text: GuestPtr<T>, title: GuestPtr<T>, style: u32, default: i32, name: GuestPtr<T>,
     ) -> i32 {
@@ -575,7 +576,8 @@ widths! {
             // A NUL that another thread puts in would end a text of the dialog's template
             // early, and the rest of it would be taken for the items.
             let text = copied(text)?.unwrap_or(Text::new()).up_to_nul();
-            let title = copied(title)?.map(Text::up_to_nul).map_or_else(program_name, Ok)?;
+            let title = copied(title)?.map(Text::up_to_nul).filter(|title| !title.is_empty());
+            let title = title.map_or_else(program_name, Ok)?;
             let Some((button, last)) = checked_box(owner, &text, &title, style)? else { return Ok(None) };
             if let Some(name) = name.filter(|_| last) {
                 // A Boolean that says no to showing the box (run C45).

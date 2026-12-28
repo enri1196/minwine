@@ -30,6 +30,18 @@ static BOOL none_w(ASSOCF f, ASSOCSTR s, const WCHAR *what, const WCHAR *extra, 
     return got == want && !w[0] && n == ARRAYSIZE(w);
 }
 
+/// The same as ask_w for a path of this program's registry: in what a 32-bit program writes
+/// below Software\\Classes, Windows puts SysWow64 for a System32 in some places (C48 probe9,
+/// "== written").
+static BOOL ask_path(ASSOCF f, ASSOCSTR s, const WCHAR *what, const WCHAR *extra, const WCHAR *want) {
+    n = ARRAYSIZE(w);
+    w[0] = 0;
+    HRESULT got = AssocQueryStringW(f, s, what, extra, w, &n);
+    WCHAR *at = StrStrIW(w, L"SysWow64");
+    if (at) memcpy(at, L"System32", 16);
+    return got == S_OK && same_w(w, want) && n == (DWORD)lstrlenW(want) + 1;
+}
+
 /// Whether there is a class of this name.
 static BOOL there(const WCHAR *name) {
     HKEY k;
@@ -175,10 +187,16 @@ static void strings(void) {
     put(L".p17seed", NULL, L"p17seed.class");
     put(L"p17seed.class\\shell\\open\\command", NULL, cmd);
     check("verify", ask_w(ASSOCF_VERIFY, ASSOCSTR_EXECUTABLE, L".p17seed", NULL, self));
+    // Without COM Windows has no name for such a program (inferred: C48, this line, and "string 4
+    // of .m11class" of probe9, which starts COM).
+    n = 260;
+    observe("app-name-file without COM", AssocQueryStringW(0, ASSOCSTR_FRIENDLYAPPNAME, L".p17seed", NULL, w, &n));
+    CoInitialize(NULL);
     PathRemoveExtensionW(self);
     check("app-name-file", ask_w(0, ASSOCSTR_FRIENDLYAPPNAME, L".p17seed", NULL, PathFindFileNameW(self)));
     // "string 22 of .m11own".
     check("no-publisher", none_w(0, ASSOCSTR_APPPUBLISHER, L".p17seed", NULL, HRESULT_FROM_WIN32(ERROR_NOT_FOUND)));
+    CoUninitialize();
     // C43 probe2, "flags 40, string 2 of .m11fruit".
     check("verify-none", none_w(ASSOCF_VERIFY, ASSOCSTR_EXECUTABLE, L".p17apple", NULL, MISSING));
     put(L"Applications\\p17press.exe", L"FriendlyAppName", L"The cider press");
@@ -231,14 +249,8 @@ static void classes(void) {
 /// here (m11bare.class, m11noproto, m11empty, m11none.class, .m11lost).
 static void lacking(void) {
     const HRESULT no_file = HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
-    put(L"p17bare\\shell\\open\\command", NULL, L"C:\\Windows\\System32\\regsvr32.exe %1");
-    // Windows puts SysWow64 for System32 into what a 32-bit program writes here (C47, "bare-icon"
-    // of the 32-bit program), so the path is what the registry has.
-    WCHAR program[60] = L"", command[60];
-    n = sizeof program;
-    RegGetValueW(HKEY_CLASSES_ROOT, L"p17bare\\shell\\open\\command", NULL, RRF_RT_REG_SZ, NULL, program, &n);
-    lstrcpyW(command, program);
-    program[max(lstrlenW(program), 3) - 3] = 0;
+    const WCHAR *program = L"C:\\Windows\\System32\\regsvr32.exe", *command = L"C:\\Windows\\System32\\regsvr32.exe %1";
+    put(L"p17bare\\shell\\open\\command", NULL, command);
     put(L".p17bare", NULL, L"p17bare");
     put(L"p17empty", NULL, L"");
     put(L".p17lost", NULL, L"p17lost.class");
@@ -246,7 +258,7 @@ static void lacking(void) {
     check("bare-tip", none_w(0, ASSOCSTR_INFOTIP, L"p17bare", NULL, no_file) && none_w(0, ASSOCSTR_TILEINFO, L"p17bare", NULL, no_file));
     check("bare-type", none_w(0, ASSOCSTR_CONTENTTYPE, L"p17bare", NULL, no_file));
     check("bare-protocol", none_w(0, ASSOCSTR_SUPPORTED_URI_PROTOCOLS, L"p17bare", NULL, no_file));
-    check("bare-icon", ask_w(0, ASSOCSTR_DEFAULTICON, L"p17bare", NULL, program) && ask_w(0, ASSOCSTR_DEFAULTICON, L".p17bare", NULL, program));
+    check("bare-icon", ask_path(0, ASSOCSTR_DEFAULTICON, L"p17bare", NULL, program) && ask_path(0, ASSOCSTR_DEFAULTICON, L".p17bare", NULL, program));
     put(L"p17bare", L"URL Protocol", L"");
     check("protocol", ask_w(0, ASSOCSTR_SUPPORTED_URI_PROTOCOLS, L"p17bare", NULL, L"p17bare:"));
     check("empty", none_w(0, ASSOCSTR_FRIENDLYDOCNAME, L"p17empty", NULL, no_file) && none_w(0, ASSOCSTR_DDETOPIC, L"p17empty", NULL, NONE)
@@ -257,7 +269,7 @@ static void lacking(void) {
         && ask_w(0, ASSOCSTR_SUPPORTED_URI_PROTOCOLS, L".p17lost", NULL, L"*:") && none_w(ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_PROGID, L".p17lost", NULL, NONE));
     // Neither flag leaves the user's classes out ("flags 8000" and "flags 8010").
     check("per-machine", ask_w(PER_MACHINE_ONLY, ASSOCSTR_FRIENDLYDOCNAME, L".p17lost", NULL, L"p17lost.class")
-        && ask_w(PER_MACHINE_ONLY | ASSOCF_NOUSERSETTINGS, ASSOCSTR_COMMAND, L"p17bare", NULL, command));
+        && ask_path(PER_MACHINE_ONLY | ASSOCF_NOUSERSETTINGS, ASSOCSTR_COMMAND, L"p17bare", NULL, command));
     // The icon is the program of open, whatever the verb asked for, the default one and the
     // program's own key (C47 probe8, "string 15 of .m11icon by lost", "of .m11self by none"; C45
     // probe6, "string 15 of .m11cmd", which has no open).
@@ -266,7 +278,14 @@ static void lacking(void) {
     check("icon-other", none_w(0, ASSOCSTR_DEFAULTICON, L"p17icon", NULL, NONE));
     put(L"p17icon\\shell\\open\\command", NULL, command);
     put(L"Applications\\regsvr32.exe\\DefaultIcon", NULL, L"C:\\p17\\own.dll,1");
-    check("icon-open", ask_w(0, ASSOCSTR_DEFAULTICON, L"p17icon", L"none", program) && ask_w(0, ASSOCSTR_DEFAULTICON, L"p17icon", L"other", program));
+    check("icon-open", ask_path(0, ASSOCSTR_DEFAULTICON, L"p17icon", L"none", program) && ask_path(0, ASSOCSTR_DEFAULTICON, L"p17icon", L"other", program));
+    // A kind of file has verbs, but only an icon that it names, and that after the class's
+    // program (C48 probe9, "of .m11kind" with 400, "string 15 of .m11system").
+    put(L"SystemFileAssociations\\.p17kind\\shell\\open\\command", NULL, command);
+    check("kind", ask_path(ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_COMMAND, L".p17kind", NULL, command)
+        && none_w(ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_DEFAULTICON, L".p17kind", NULL, NONE));
+    put(L"SystemFileAssociations\\.p17bare\\DefaultIcon", NULL, L"C:\\p17\\kind.dll,2");
+    check("kind-icon", ask_path(0, ASSOCSTR_DEFAULTICON, L".p17bare", NULL, program));
     // Nor has the program itself one ("flags 2, string 15 of regsvr32.exe").
     check("icon-program", none_w(ASSOCF_INIT_BYEXENAME, ASSOCSTR_DEFAULTICON, L"regsvr32.exe", NULL, NONE));
     // What takes a command, without one ("of .m11self by none", "of .m11none" with 400).
@@ -277,7 +296,8 @@ static void lacking(void) {
     put(L"Applications\\p17press.exe\\shell\\open\\command", NULL, command);
     check("protocol-program", ask_w(ASSOCF_INIT_BYEXENAME, ASSOCSTR_SUPPORTED_URI_PROTOCOLS, L"p17press.exe", NULL, L"file:"));
     // "string 21 of m11icon.class", "string 11 of m11icon.class by none".
-    check("bare-id", none_w(0, ASSOCSTR_APPID, L"p17bare", NULL, no_file) && none_w(0, ASSOCSTR_INFOTIP, L"p17bare", L"none", no_file));
+    check("bare-id", none_w(0, ASSOCSTR_APPID, L"p17bare", NULL, no_file) && none_w(0, ASSOCSTR_INFOTIP, L"p17bare", L"none", no_file)
+        && none_w(0, ASSOCSTR_SHELLEXTENSION, L"p17bare", L"{none}", no_file)); // C48 probe9, "string 16 of m11proto by {none}"
     HKEY k = (HKEY)1;
     // "keys of m11none.exe", "keys of {A9B1C2D3-0117-".
     check("key-no-program", AssocQueryKeyW(ASSOCF_INIT_BYEXENAME, ASSOCKEY_CLASS, L"p17none.exe", NULL, &k) == HRESULT_FROM_WIN32(ERROR_NOT_FOUND) && !k);
@@ -288,7 +308,7 @@ static void lacking(void) {
     // A program without its extension, in quotes or not ("by plain", "by quoted", "by quotedbare").
     put(L"p17bare\\shell\\short\\command", NULL, L"C:\\Windows\\System32\\regsvr32 %1");
     put(L"p17bare\\shell\\quoted\\command", NULL, L"\"C:\\Windows\\System32\\regsvr32\" %1");
-    check("exe-short", ask_w(0, ASSOCSTR_EXECUTABLE, L"p17bare", L"short", program) && ask_w(0, ASSOCSTR_EXECUTABLE, L"p17bare", L"quoted", program));
+    check("exe-short", ask_path(0, ASSOCSTR_EXECUTABLE, L"p17bare", L"short", program) && ask_path(0, ASSOCSTR_EXECUTABLE, L"p17bare", L"quoted", program));
     put(L"p17bare\\shell\\name\\command", NULL, L"\"regsvr32\" %1");
     n = 260;
     check("exe-name", !AssocQueryStringW(0, ASSOCSTR_EXECUTABLE, L"p17bare", L"name", w, &n) && !lstrcmpiW(w, program));
@@ -316,6 +336,11 @@ static void object(void) {
     size = 1;
     w[0] = 0x7E7E;
     check("value-short", !q->lpVtbl->GetData(q, 0, ASSOCDATA_VALUE, L"InfoTip", w, &size) && size == 34 && w[0] == (0x7E00 | 'p'));
+    // Of a key and a name the key counts, which has no name to give (C48 probe9, "an object of
+    // the key and its name").
+    n = 260;
+    check("init-both", !q->lpVtbl->Init(q, 0, L"p17apple.fruit", key, NULL)
+        && q->lpVtbl->GetString(q, 0, ASSOCSTR_PROGID, NULL, w, &n) == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
     // "This method is not implemented" (Learn).
     check("enum", q->lpVtbl->GetEnum(q, 0, 0, NULL, &IID_IEnumString, (void **)&e) == E_NOTIMPL && !e);
     // The last Init counts, also of an extension that nothing is known of (C45 probe6, "a name

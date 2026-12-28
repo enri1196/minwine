@@ -124,6 +124,11 @@ static void boxes(void) {
     // "Simply returns the default value", whichever button was clicked.
     check("check-default", SHMessageBoxCheckW(NULL, L"Water them?", L"P17 none", MB_OKCANCEL, 1717, NAME) == 1717);
     RegDeleteKeyValueW(HKEY_CURRENT_USER, SUPPRESSED, NAME);
+    // An empty title is none (C48 probe9, "an empty title").
+    t = next(PathFindFileNameW(self), IDOK, FALSE);
+    r = SHMessageBoxCheckW(NULL, L"Water them?", L"", MB_OK, 5, NAME);
+    end(t);
+    check("check-no-title", r == IDOK && plan.seen);
     // No text is an empty one (C45 probe6, "a checked box without a text").
     t = next(L"P17 none", IDOK, FALSE);
     r = SHMessageBoxCheckW(NULL, NULL, L"P17 none", MB_OK, 5, NAME);
