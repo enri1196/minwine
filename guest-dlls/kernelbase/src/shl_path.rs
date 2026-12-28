@@ -5,8 +5,8 @@
 use alloc::vec::Vec;
 
 use guest_common::ptr;
+use guest_common::ptr::GuestPtr;
 use guest_common::{exports, exports_aw};
-use nt_types::narrow;
 use shell::text::{Text, TextMut};
 use shell::{hr, matchspec, paths};
 
@@ -50,9 +50,7 @@ fn sized(call: impl Fn(u32, u64) -> u32) -> Option<Vec<u16, ProcessHeap>> {
 
 /// The environment variable `name`, if it is set to something.
 fn environment(name: &str) -> Option<Vec<u16, ProcessHeap>> {
-    let mut z = base::zeros::<u16>(name.len() + 1)?;
-    z.iter_mut().zip(name.bytes()).for_each(|(u, b)| *u = u16::from(b));
-    sized(|size, buf| crate::env::GetEnvironmentVariableW(narrow(z.as_ptr() as u64), narrow(buf), size))
+    crate::env::variable(name)
 }
 
 /// The variables of Learn's table that name a folder, longest match first,
@@ -199,11 +197,16 @@ exports_aw! {
         let Some((path, _w)) = widened(p, wide) else { return FALSE };
         if paths::is_file_spec(&G::w(path))
             && !G::w(path).is_empty()
-            && let Some(found) = sized(|size, out| crate::fileops::SearchPathW(0, narrow(path), 0, size, narrow(out), 0))
+            && let Some(found) = sized(|size, out| {
+                let (name, none) = (GuestPtr::new(path), GuestPtr::null());
+                crate::search::SearchPathW(none, name, none, size, GuestPtr::new(out), GuestPtr::null())
+            })
         {
             return u32::from(put_whole(&found, buf, cch as usize, wide).is_some());
         }
-        let full = sized(|size, out| crate::fileops::GetFullPathNameW(narrow(path), size, narrow(out), 0));
+        let full = sized(|size, out| {
+            crate::fileops::GetFullPathNameW(GuestPtr::new(path), size, GuestPtr::new(out), GuestPtr::null())
+        });
         u32::from(full.is_some_and(|f| put_whole(&f, buf, cch as usize, wide).is_some()))
     }
     /// `BOOL PathUnExpandEnvStrings(PCTSTR pszPath, PTSTR pszBuf, UINT

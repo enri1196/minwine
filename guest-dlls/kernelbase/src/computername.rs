@@ -11,10 +11,13 @@
 
 use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, write_u32};
 use nt_types::registry::{disposition, options as ko};
-use nt_types::{Ptr, SPtr, narrow, wide};
+use nt_types::{Ptr, narrow, wide};
 use rtl::computername as rules;
 
+use crate::answer::*;
 use crate::base::{self, TRUE, Wide, err, fail};
+use crate::handle::FileHandle;
+use crate::pipe::{AttributeOf, attribute};
 use crate::registry;
 
 const DEFAULT: &str = "MINWINE";
@@ -314,22 +317,17 @@ pub extern "system" fn DnsHostnameToComputerNameExW(host: Ptr, out: Ptr, size: P
 /// without a client fails as `GetNamedPipeClientProcessId`. A name set as the
 /// connection's attribute `ClientComputerName` is told.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNamedPipeClientComputerNameW(pipe: SPtr, out: Ptr, length: u32) -> u32 {
-    const CONNECTION: u32 = 1;
-    let get = |name: &core::ffi::CStr, value: u64, size: u64| {
-        let mut size = narrow(size);
-        let name = narrow(name.as_ptr() as u64);
-        crate::pipe::GetNamedPipeAttribute(pipe, CONNECTION, name, narrow(value), narrow(addr_of(&mut size)))
+pub extern "system" fn GetNamedPipeClientComputerNameW(pipe: FileHandle, out: GuestPtr<u8>, length: u32) -> u32 {
+    let get = |name: &core::ffi::CStr, value| {
+        let name = name.to_bytes_with_nul();
+        attribute(pipe, AttributeOf::Connection, GuestSlice::new(ptr::start_of(name), name.len()), value).map(|_| ())
     };
-    let mut pid = 0u64;
-    if get(c"ClientProcessId", addr_of(&mut pid), 4) == 0 {
-        return 0;
-    }
-    if get(c"ClientComputerName", wide(out), length.into()) != 0 {
-        return TRUE;
-    }
-    match ptr::last_error() {
-        NOT_FOUND => fail(PIPE_LOCAL),
-        e => fail(e),
-    }
+    let mut pid = 0u32;
+    let process = get(c"ClientProcessId", GuestSlice::new(GuestPtr::of(&mut pid).cast(), size_of::<u32>()));
+    boolean(process.and_then(|()| {
+        get(c"ClientComputerName", GuestSlice::new(out, length as usize)).map_err(|e| match e {
+            Win32(NOT_FOUND) => Win32(PIPE_LOCAL),
+            e => e,
+        })
+    }))
 }

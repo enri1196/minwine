@@ -32,8 +32,16 @@ pub fn decode(src: u64, n: usize, f: impl FnMut(u16)) {
 
 /// [`decode`] in UTF-8 (`utf8`) or code page 1252, whatever the process's
 /// ANSI code page is.
-pub fn decode_as(utf8: bool, src: u64, n: usize, mut f: impl FnMut(u16)) {
-    let bytes = ptr::bytes(src, n);
+pub fn decode_as(utf8: bool, src: u64, n: usize, f: impl FnMut(u16)) {
+    widen_as(utf8, ptr::bytes(src, n), f)
+}
+
+/// [`decode`] of bytes of our own.
+pub fn widen(bytes: &[u8], f: impl FnMut(u16)) {
+    widen_as(utf8(), bytes, f)
+}
+
+fn widen_as(utf8: bool, bytes: &[u8], mut f: impl FnMut(u16)) {
     if !utf8 {
         bytes.iter().for_each(|&b| f(cp1252::to_unicode(b)));
         return;
@@ -67,6 +75,23 @@ pub fn encode(units: impl Iterator<Item = u16>, mut f: impl FnMut(u8)) {
         let mut b = [0u8; 4];
         c.unwrap_or(char::REPLACEMENT_CHARACTER).encode_utf8(&mut b).bytes().for_each(&mut f);
     }
+}
+
+/// How many of `units` there are in `room` bytes, no character cut in two.
+pub fn fitting(units: &[u16], room: usize) -> usize {
+    if !utf8() {
+        return units.len().min(room);
+    }
+    let (mut bytes, mut kept) = (0, 0);
+    for c in char::decode_utf16(units.iter().copied()) {
+        let c = c.unwrap_or(char::REPLACEMENT_CHARACTER);
+        bytes += c.len_utf8();
+        if bytes > room {
+            break;
+        }
+        kept += c.len_utf16();
+    }
+    kept
 }
 
 /// The bytes [`encode`] produces.

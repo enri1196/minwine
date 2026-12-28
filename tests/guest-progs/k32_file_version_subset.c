@@ -24,19 +24,21 @@ void entry(void){
  DWORD ignored=99;DWORD size=sw(L"resource-fixture.dll",&ignored);verify("size and handle",size==2*92+4&&ignored==0);
  verify("all size variants",sew(0,L"resource-fixture.dll",0)==size);
  verify("A size variants",sa("resource-fixture.dll",0)==size&&sea(2,"resource-fixture.dll",0)==size);
- // D768: with the room the W size asks for, the room is zero (inferred).
+ // D1446: with the room the W size asks for, the ANSI strings are behind the block of the
+ // W functions too: VerQueryValueA finds them there (native run B29 of the typed DLLs).
  for(unsigned i=0;i<sizeof buf;i++)buf[i]=0xa5;
- verify("info W room",size==188&&iw(L"resource-fixture.dll",0,size,buf)&&*(WORD*)buf==92&&buf[92]==0&&buf[size-1]==0&&buf[size]==0xa5);
+ verify("info W room",size==188&&iw(L"resource-fixture.dll",0,size,buf)&&*(WORD*)buf==92&&buf[size-1]==0&&buf[size]==0xa5);
  for(unsigned i=0;i<sizeof buf;i++)buf[i]=0xa5;
  verify("info W short",size==188&&iw(L"resource-fixture.dll",0,size-1,buf)&&*(WORD*)buf==92&&buf[92]==0xa5);
  verify("info W",iw(L"resource-fixture.dll",0x12345678,sizeof buf,buf));
  verify("fixed version",*(WORD*)buf==92&&*(WORD*)(buf+2)==52&&*(DWORD*)(buf+40)==0xfeef04bd&&*(DWORD*)(buf+48)==0x10002&&*(DWORD*)(buf+52)==0x30004);
  verify("info A",ia("resource-fixture.dll",0,sizeof buf,buf));verify("info Ex W",iew(2,L"resource-fixture.dll",0,sizeof buf,buf));verify("info Ex A",iea(0,"resource-fixture.dll",0,sizeof buf,buf));
  buf[12]=0xa5;verify("truncated copy",iew(0,L"resource-fixture.dll",0,12,buf)&&buf[12]==0xa5);
- SetLastError(0);verify("zero length",!iw(L"resource-fixture.dll",0,0,buf)&&GetLastError()==87);
+ // Native run B29: ERROR_INSUFFICIENT_BUFFER, and no flag is refused.
+ SetLastError(0);verify("zero length",!iw(L"resource-fixture.dll",0,0,buf)&&GetLastError()==122);
  verify("null buffer",!ia("resource-fixture.dll",0,sizeof buf,0));verify("null filename",sw(0,0)==0);
  SetLastError(0);verify("missing file",sw(L"absent-file.dll",0)==0&&GetLastError()==2);
- verify("invalid flags",sew(0x100,L"resource-fixture.dll",0)==0);
+ verify("unknown flags",sew(0x100,L"resource-fixture.dll",0)==size);
  WCHAR cur[32],dest[32];UINT cn=32,dn=32;
  verify("private file placement",fw(0,L"resource-fixture.dll",0,L"C:\\work",cur,&cn,dest,&dn)==0&&cn==8&&dn==8&&lstrcmpW(cur,L"C:\\work")==0&&lstrcmpW(dest,L"C:\\work")==0);
  cn=32;dn=32;verify("absent current file",fw(0,L"absent-file.dll",0,L"C:\\work",cur,&cn,dest,&dn)==0&&cn==1&&cur[0]==0&&dn==8);

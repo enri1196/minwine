@@ -498,7 +498,8 @@ fn begin<T: Unit>(query: GuestPtr<WsaQuerySet>, flags: u32, handle: GuestPtr<HLo
         let count = if protocols.is_null() { 0 } else { q.protocol_count as usize };
         let size = count.checked_mul(size_of::<[i32; 2]>()).ok_or(WSA_NOT_ENOUGH_MEMORY)?;
         for byte in one_of_each_page(GuestSlice::new(protocols.cast(), size)) {
-            byte.read();
+            // A `read` that nobody looks at is not in a release build.
+            byte.read_once();
         }
         let name = optional(GuestPtr::<T>::new(nt_types::wide(q.instance_name)))?;
         let mut allowed: Vec<(i32, i32), ProcessHeap> = Vec::new_in(ProcessHeap::new());

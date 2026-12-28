@@ -3,7 +3,9 @@
 # D767: the A sizes are 2n + 4 (native run 48496565596,
 # docs/m10-evidence/dxvk/run-48496565596/). D768: the W sizes are too
 # (native run 48503769901, docs/m10-evidence/dxvk/run-48503769901/), and
-# a W copy with that room leaves it zero (inferred). D834: a file with no
+# the ANSI strings are
+# behind a W copy with that room too, a buffer of no length is error 122 and no flag is
+# refused (native run B29 of the typed DLLs, docs/m11-evidence/typed/B29/, D1446). D834: a file with no
 # resource directory is ERROR_RESOURCE_TYPE_NOT_FOUND, 1813 (native run
 # 48995863837, docs/m11-evidence/three-games/run-48995863837/).
 exe = k32_file_version_subset.exe

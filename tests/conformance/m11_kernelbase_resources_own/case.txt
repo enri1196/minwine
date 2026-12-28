@@ -1,0 +1,9 @@
+# M11, D1446, self-checking, in a 64-bit process: a registry string that grows while it is read, what stays when a pointer is bad
+# (tests/guest-progs/m11_kernelbase_resources.c, docs/m11-evidence/typed/B29).
+exe = m11_kernelbase_resources.exe
+args = own
+since = M11
+oracle = no
+timeout-seconds = 200
+profiles = no-display
+release-profiles = no-display

@@ -16,26 +16,41 @@
 //! both kinds, as is a second `FreeLibrary` of a handle, and a load that
 //! succeeds leaves the last error alone.
 //!
-//! Inferred: a plain data file is opened with all sharing;
-//! a data-file flag with `LOAD_LIBRARY_AS_IMAGE_RESOURCE` maps an image and
+//! Seen in run B27 (D1444): no kind loads a file that somebody has open for writing; a
+//! directory is `ERROR_ACCESS_DENIED`, an empty file as an image resource no image.
+//!
+//! Inferred: a data-file flag with `LOAD_LIBRARY_AS_IMAGE_RESOURCE` maps an image and
 //! falls back to a data file ("the loader chooses", Learn).
 
-use guest_common::ptr::{self, GuestPtr, addr_of, last_error, read_u16};
 use guest_common::sync::SpinLock;
 use nt_types::NtStatus;
-use nt_types::file::{access, options as opt, share};
+use nt_types::file::{access, attribute, options as opt, share};
 use nt_types::memory::PAGE_READONLY;
 use nt_types::section::{self, sec};
 
-use crate::base::{self, CURRENT_PROCESS, NtPath, err};
-use crate::fileops::{TryDir, search_with};
-use crate::imports::{self, HeapBlock};
+use alloc::vec::Vec;
 
-/// The handle's tags: a data file, an image resource
+use crate::answer::*;
+use crate::fileops::GetFileAttributesW;
+use crate::handle::{HModule, Handle};
+use crate::imports::ProcessHeap;
+use crate::module::referenced_by_name;
+use crate::nt::{self, CURRENT_PROCESS, Create, NtPath, OBJ_CASE_INSENSITIVE, imports as ntdll};
+use crate::owned::{File, Owned};
+use crate::ptr::{self, GuestPtr};
+use crate::search::Search;
+use crate::text::*;
+
+/// The tags of the handle of a data file and of an image resource
 /// (`LDR_IS_DATAFILE`, `LDR_IS_IMAGEMAPPING`).
 const DATA: u64 = 1;
 const IMAGE: u64 = 2;
-pub(crate) const TAGS: u64 = DATA | IMAGE;
+const TAGS: u64 = DATA | IMAGE;
+
+/// Does `module` have a tag? Then it is no executable module.
+pub(crate) fn is_tagged(module: HModule) -> bool {
+    module.wide() & TAGS != 0
+}
 
 /// How to load a file for its resources.
 #[derive(Clone, Copy)]
@@ -48,194 +63,204 @@ pub(crate) struct Kind {
     pub image: bool,
 }
 
-/// The mappings `LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE` made: the view and the
-/// file handle that keeps writers out until `FreeLibrary`. View 0 is a free
-/// slot.
-const EXCLUSIVE_SLOTS: usize = 64;
-static EXCLUSIVE: SpinLock<[(u64, u64); EXCLUSIVE_SLOTS]> = SpinLock::new([(0, 0); EXCLUSIVE_SLOTS]);
+/// A mapping `LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE` made: where it is, and the open file
+/// that keeps writers out until `FreeLibrary`.
+struct Exclusive {
+    base: GuestPtr<u8>,
+    file: File,
+}
 
-/// `ERROR_EXE_MACHINE_TYPE_MISMATCH`.
-const ERROR_EXE_MACHINE_TYPE_MISMATCH: u32 = 216;
+type Mappings = Vec<Exclusive, ProcessHeap>;
+static EXCLUSIVE: SpinLock<Option<Mappings>> = SpinLock::new(None);
 
-/// The units of a path buffer.
-const PATH_UNITS: u32 = 32800;
+/// Keep `mapping`'s file open.
+fn keep(mapping: Exclusive) -> R<()> {
+    // Declared first: the smaller list is given back when the lock is.
+    let mut larger: Mappings = with_room(0)?;
+    loop {
+        let needed = {
+            let mut kept = EXCLUSIVE.lock();
+            let kept = kept.get_or_insert_with(|| Vec::new_in(ProcessHeap::new()));
+            if larger.capacity() > kept.len() && kept.len() == kept.capacity() {
+                larger.append(kept);
+                core::mem::swap(kept, &mut larger);
+            }
+            if kept.len() < kept.capacity() {
+                kept.push(mapping);
+                return Ok(());
+            }
+            kept.len() + 1
+        };
+        larger = with_room(2 * needed)?;
+    }
+}
+
+const EXE_MACHINE_TYPE_MISMATCH: Win32 = Win32(216);
 
 /// Load `name` as `kind` says, looking for a name without a full path as
 /// `search` (`LOAD_LIBRARY_SEARCH_*`, 0: the standard order) says: the
-/// tagged handle, or the Win32 error.
-pub(crate) fn load(name: u64, kind: Kind, search: u32) -> Result<u64, u32> {
-    if read_u16(name) == 0 {
-        return Err(err::INVALID_PARAMETER);
-    }
-    let mut us = base::unicode_string(name);
-    let mut module = 0u64;
-    if imports::LdrGetDllHandle(0, 0, addr_of(&mut us), addr_of(&mut module)) == 0
-        && imports::LdrAddRefDll(0, module) == 0
-    {
+/// tagged handle.
+pub(crate) fn load(name: &Text, kind: Kind, search: u32) -> R<HModule> {
+    // An executable module that is loaded gains a reference.
+    if let Ok(module) = referenced_by_name(name) {
         return Ok(module);
     }
-    // The search leaves the error of each directory without the file.
-    let before = last_error();
-    let path = HeapBlock::new(2 * u64::from(PATH_UNITS)).ok_or(err::NOT_ENOUGH_MEMORY)?;
-    let mut dll = [b'.' as u16, b'd' as u16, b'l' as u16, b'l' as u16, 0];
-    let relative = is_relative(name);
-    let n = search_with(name, addr_of(&mut dll), PATH_UNITS, path.addr(), 0, |try_dir| {
-        if relative { search_dirs(name, search, try_dir) } else { try_dir(name, 0) }
-    });
-    if n == 0 || n >= PATH_UNITS {
-        return Err(err::FILE_NOT_FOUND);
-    }
-    base::set_error(before);
-    let file = open(path.addr(), kind.exclusive)?;
-    let made = map(file, kind);
-    let keep = match made {
-        Ok(h) if kind.exclusive => EXCLUSIVE.with(|slots| {
-            let slot = slots.iter_mut().find(|s| s.0 == 0)?;
-            *slot = (h & !TAGS, file);
-            Some(())
-        }),
-        _ => None,
+    let dll = nt::units::<4>(".dll");
+    let what = Search::new(name.units(), &dll);
+    let found = if is_relative(name) {
+        what.in_list(&directories(name, search).map_err(|_| Win32::FILE_NOT_FOUND)?)
+    } else {
+        what.in_directory(&[])
     };
-    if keep.is_some() {
-        return made;
+    let missing = || match GetFileAttributesW(name.ptr()) {
+        a if a != u32::MAX && a & attribute::DIRECTORY != 0 => Win32::ACCESS_DENIED,
+        _ => Win32::FILE_NOT_FOUND,
+    };
+    let file = open(&found?.ok_or_else(missing)?)?;
+    let (view, tag) = map(&file, kind)?;
+    if kind.exclusive {
+        keep(Exclusive { base: view.base, file })?;
     }
-    base::close(file);
-    match made {
-        Ok(h) if kind.exclusive => {
-            // No slot to keep the file open with: not an exclusive load.
-            unmap(h);
-            Err(err::NOT_ENOUGH_MEMORY)
-        }
-        r => r,
-    }
+    Ok(HModule::from_wide(view.into_base().addr() | tag))
 }
 
 /// Is `name` looked up in the search directories? A bare name or a relative
 /// path, except one that starts with `.` or `..`, which a data-file load
 /// treats as an absolute path (Learn).
-fn is_relative(name: u64) -> bool {
+fn is_relative(name: &Text) -> bool {
     const RELATIVE: u32 = 5;
-    let at = |i: usize| GuestPtr::<u16>::new(name).add(i).read();
-    let dot = u16::from(b'.');
-    let sep = |c: u16| c == u16::from(b'\\') || c == u16::from(b'/');
-    if imports::RtlDetermineDosPathNameType_U(name) != RELATIVE {
-        return false;
-    }
-    let dots = (0..2).take_while(|&i| at(i) == dot).count();
-    dots == 0 || !sep(at(dots))
+    let units = name.units();
+    let dots = units.iter().take(2).take_while(|&&c| c == u16::from(b'.')).count();
+    ntdll::RtlDetermineDosPathNameType_U(name.ptr()) == RELATIVE
+        && (dots == 0 || !matches!(units.get(dots), Some(0x5C | 0x2F)))
 }
 
-/// Try the directories a load of `name` with `search` looks in, which ntdll
-/// knows (D1277).
-fn search_dirs(name: u64, search: u32, try_dir: TryDir<'_>) -> Option<u32> {
-    let mut dirs = 0u64;
-    let s = imports::minwine_dll_directories(name, search, addr_of(&mut dirs));
-    if s != 0 {
-        base::nt_error(s);
-        return Some(0);
-    }
-    // Strings one after another, an empty one at the end. Windows makes one
-    // text of them for a data file, so a `;` in a directory's name ends it (run
-    // 52106714478, D1416).
-    let mut found = None;
-    let mut dir = GuestPtr::<u16>::new(dirs);
-    while found.is_none() && dir.read() != 0 {
-        let n = ptr::wcslen(dir.addr());
-        let mut from = 0;
-        while found.is_none() && from < n {
-            let end = (from..n).find(|&i| dir.add(i).read() == u16::from(b';')).unwrap_or(n);
-            if end > from {
-                found = try_dir(dir.add(from).addr(), end - from);
-            }
-            from = end + 1;
+/// The directories that a load of `name` with `search` looks in, which ntdll
+/// knows (D1277), with a `;` behind each. Windows makes one text of them for a
+/// data file, so a `;` in a directory's name ends it (run 52106714478, D1416).
+fn directories(name: &Text, search: u32) -> R<Units> {
+    /// ntdll's strings, one after another, an empty one at the end; given back when
+    /// dropped.
+    struct List(GuestPtr<u16>);
+    impl Drop for List {
+        fn drop(&mut self) {
+            ntdll::RtlReleasePath(self.0);
         }
-        dir = dir.add(n + 1);
     }
-    imports::RtlReleasePath(dirs);
-    found
+    let mut dirs = GuestPtr::null();
+    check(ntdll::minwine_dll_directories(name.ptr(), search, GuestPtr::of(&mut dirs)))?;
+    let list = List(dirs);
+    let mut from = list.0;
+    let mut all = with_room(0)?;
+    while from.read() != 0 {
+        let directory = copy_in(ptr::wide_str(from), 0)?;
+        all.try_reserve(directory.len() + 1).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
+        all.extend_from_slice(&directory);
+        all.push(u16::from(b';'));
+        from = from.add(directory.len() + 1);
+    }
+    Ok(all)
 }
 
-fn open(path: u64, exclusive: bool) -> Result<u64, u32> {
-    let win32 = imports::RtlNtStatusToDosError;
-    let mut nt = NtPath::new(path).map_err(win32)?;
-    let sharing = if exclusive { share::READ | share::DELETE } else { share::VALID };
-    base::open_nt(
-        &mut nt.us,
-        access::FILE_GENERIC_READ,
-        sharing,
-        opt::FILE_SYNCHRONOUS_IO_NONALERT | opt::FILE_NON_DIRECTORY_FILE,
-    )
-    .map_err(win32)
+/// Open the file at `path`, which nobody may have open for writing, whatever the kind
+/// (run B27).
+fn open(path: &Text) -> R<File> {
+    let mut path = NtPath::new(path.ptr()).map_err(of_status)?;
+    let create = Create {
+        access: access::FILE_GENERIC_READ | access::SYNCHRONIZE,
+        attributes: 0,
+        share: share::READ | share::DELETE,
+        disposition: nt_types::file::disposition::FILE_OPEN,
+        options: opt::FILE_SYNCHRONOUS_IO_NONALERT | opt::FILE_NON_DIRECTORY_FILE,
+    };
+    create.file(&mut path.attributes(OBJ_CASE_INSENSITIVE)).map(|(file, _)| file).map_err(of_status)
 }
 
-fn map(file: u64, kind: Kind) -> Result<u64, u32> {
+/// A view of a file, unmapped when dropped.
+pub(crate) struct View {
+    base: GuestPtr<u8>,
+    size: usize,
+}
+
+impl Drop for View {
+    fn drop(&mut self) {
+        ntdll::NtUnmapViewOfSection(CURRENT_PROCESS, self.base);
+    }
+}
+
+impl View {
+    /// A read-only one with the section attributes `attributes`.
+    pub fn new(file: &File, attributes: u32) -> R<View> {
+        let mut section = Handle::NULL;
+        check(ntdll::NtCreateSection(
+            GuestPtr::of(&mut section),
+            section::QUERY | section::MAP_READ,
+            GuestPtr::null(),
+            GuestPtr::null(),
+            PAGE_READONLY,
+            attributes,
+            file.handle(),
+        ))?;
+        let section = Owned::new(section);
+        let (mut base, mut size) = (GuestPtr::null(), 0);
+        let status = ntdll::NtMapViewOfSection(
+            section.handle(),
+            CURRENT_PROCESS,
+            GuestPtr::of(&mut base),
+            0,
+            0,
+            GuestPtr::null(),
+            GuestPtr::of(&mut size),
+            section::VIEW_UNMAP,
+            0,
+            PAGE_READONLY,
+        );
+        // An image not at its base, or of another machine, is a success (D445).
+        if status.is_error() { Err(of_status(status)) } else { Ok(View { base, size }) }
+    }
+
+    /// An image for the resource functions, while it is mapped.
+    pub fn module(&self) -> HModule {
+        HModule::from_wide(self.base.addr())
+    }
+
+    /// Where it is, to be unmapped by `FreeLibrary`.
+    fn into_base(self) -> GuestPtr<u8> {
+        core::mem::ManuallyDrop::new(self).base
+    }
+}
+
+/// The view of `file` that `kind` asks for, and the tag of its handle.
+fn map(file: &File, kind: Kind) -> R<(View, u64)> {
     if kind.image {
-        let r = view(file, sec::IMAGE);
-        if r.is_ok() || !kind.data {
+        match View::new(file, sec::IMAGE) {
+            Ok(view) => return Ok((view, IMAGE)),
+            Err(_) if kind.data => {}
             // Whatever the section call finds wrong with the image.
-            return r.map(|(base, _)| base | IMAGE).map_err(|e| match e {
-                ERROR_EXE_MACHINE_TYPE_MISMATCH => err::BAD_EXE_FORMAT,
-                e => e,
-            });
+            Err(EXE_MACHINE_TYPE_MISMATCH | FILE_INVALID) => return Err(BAD_EXE_FORMAT),
+            Err(e) => return Err(e),
         }
     }
-    let (base, size) = view(file, sec::COMMIT)?;
-    let mut nt = 0u64;
-    if imports::RtlImageNtHeaderEx(0, base, size, addr_of(&mut nt)) != 0 {
-        unmap(base);
-        return Err(err::BAD_EXE_FORMAT);
+    let view = View::new(file, sec::COMMIT)?;
+    let mut headers = GuestPtr::null();
+    match ntdll::RtlImageNtHeaderEx(0, view.base, view.size as u64, GuestPtr::of(&mut headers)) {
+        NtStatus::SUCCESS => Ok((view, DATA)),
+        _ => Err(BAD_EXE_FORMAT),
     }
-    Ok(base | DATA)
 }
 
-/// A read-only view of `file` with the section attributes `attributes`: its
-/// base and size.
-fn view(file: u64, attributes: u32) -> Result<(u64, u64), u32> {
-    let mut section = 0u64;
-    let s = imports::NtCreateSection(
-        addr_of(&mut section),
-        section::QUERY | section::MAP_READ,
-        0,
-        0,
-        PAGE_READONLY,
-        attributes,
-        file,
-    );
-    if s != 0 {
-        return Err(imports::RtlNtStatusToDosError(s));
-    }
-    let (mut base, mut size) = (0u64, 0u64);
-    let s = imports::NtMapViewOfSection(
-        section,
-        CURRENT_PROCESS,
-        addr_of(&mut base),
-        0,
-        0,
-        0,
-        addr_of(&mut size),
-        section::VIEW_UNMAP,
-        0,
-        PAGE_READONLY,
-    );
-    base::close(section);
-    // An image not at its base, or of another machine, is a success (D445).
-    if (s as i32) < 0 { Err(imports::RtlNtStatusToDosError(s)) } else { Ok((base, size)) }
-}
-
-fn unmap(h: u64) -> u32 {
-    imports::NtUnmapViewOfSection(CURRENT_PROCESS, h & !TAGS)
-}
-
-/// `FreeLibrary` of the tagged handle `h`: the NTSTATUS. A handle that maps
-/// nothing is no image (seen: `ERROR_BAD_EXE_FORMAT`).
-pub(crate) fn free(h: u64) -> u32 {
-    let file = EXCLUSIVE.with(|slots| {
-        let slot = slots.iter_mut().find(|s| s.0 == h & !TAGS)?;
-        Some(core::mem::take(slot).1)
+/// `FreeLibrary` of the tagged handle `module`. One that maps nothing is no image
+/// (seen: `ERROR_BAD_EXE_FORMAT`).
+pub(crate) fn free(module: HModule) -> R<()> {
+    let base = GuestPtr::new(module.wide() & !TAGS);
+    // Its file is closed behind the unmapping, when this is dropped.
+    let _file = EXCLUSIVE.with(|kept| {
+        let kept = kept.as_mut()?;
+        let at = kept.iter().position(|mapping| mapping.base == base)?;
+        Some(kept.swap_remove(at).file)
     });
-    let s = unmap(h);
-    if let Some(file) = file {
-        base::close(file);
+    match ntdll::NtUnmapViewOfSection(CURRENT_PROCESS, base) {
+        NtStatus::SUCCESS => Ok(()),
+        _ => Err(of_status(NtStatus::INVALID_IMAGE_FORMAT)),
     }
-    if s == 0 { s } else { NtStatus::INVALID_IMAGE_FORMAT.to_raw() }
 }

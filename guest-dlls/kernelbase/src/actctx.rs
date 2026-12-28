@@ -3,28 +3,38 @@
 //! guest (D313), and hands the compiled context to
 //! `RtlCreateActivationContext`.
 
+use alloc::vec::Vec;
+use core::mem::{ManuallyDrop, offset_of};
+use core::ops::Range;
+
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of};
 use manifest::blob::{ASM_PRIVATE, ASM_STORE, Blob};
 use manifest::compile::{self, Ident, Source};
 use manifest::{Error, installed, schema, store, text};
-use nt_types::abi::{ActCtxA, ActCtxW, Peb, Win32FindDataW};
+use nt_types::abi::{ActCtxA, ActCtxSectionKeyedData, ActCtxW, Guid, Peb, Teb, UnicodeString};
+use nt_types::file::info_class as ic;
+use nt_types::{NtStatus, Ptr, narrow, wide};
+use pe_core::resource_file;
 
-use crate::base::{self, BuffPtr, TRUE, UnicodeString, Wide, err};
-use crate::imports::{self, HeapBlock, ProcessHeap};
-use alloc::vec::Vec;
-use nt_types::{Ptr, SPtr};
+use crate::answer::*;
+use crate::file_version::read_whole;
+use crate::fileops::{attributes, full_path};
+use crate::find::Files;
+use crate::imports::{HeapBlock, ProcessHeap};
+use crate::nt::{self, imports as ntdll};
+use crate::ptr::{self, GuestPtr};
+use crate::text::*;
+use crate::touch;
 
 /// The compiled context `PEB.ActivationContextData` names (D314), viewed
 /// for the process's life as ntdll views it (`ptr::peb_activation_context`,
 /// D689): the PEB's contexts are never freed or changed.
 pub fn process_blob() -> Option<Blob<'static>> {
-    let a = field!(ptr::peb(), Peb.activation_context_data).read();
+    let a = wide(field!(ptr::peb(), Peb.activation_context_data).read());
     if a == 0 {
         return None;
     }
-    Blob::new(ptr::peb_activation_context(nt_types::wide(a), ptr::activation_context_total(nt_types::wide(a)) as usize))
-        .ok()
+    Blob::new(ptr::peb_activation_context(a, ptr::activation_context_total(a) as usize)).ok()
 }
 
 /// This process's `processorArchitecture` in the assembly store (D1153).
@@ -36,66 +46,100 @@ const FLAG_SET_PROCESS_DEFAULT: u32 = 0x10;
 const FLAG_ASSEMBLY_DIRECTORY_VALID: u32 = 0x4;
 const FLAG_HMODULE_VALID: u32 = 0x80;
 const FLAGS_KNOWN: u32 = 0xFF;
+/// The fields that need a flag, and the size with which the structure has them.
+const OPTIONAL_FIELDS: [(u32, usize); 6] = [
+    (0x1, offset_of!(ActCtxW, lang_id)),
+    (0x2, offset_of!(ActCtxW, assembly_directory)),
+    (FLAG_ASSEMBLY_DIRECTORY_VALID, offset_of!(ActCtxW, resource_name)),
+    (FLAG_RESOURCE_NAME_VALID, offset_of!(ActCtxW, application_name)),
+    (0x20, offset_of!(ActCtxW, module)),
+    (FLAG_HMODULE_VALID, size_of::<ActCtxW>()),
+];
 
-const ERROR_MOD_NOT_FOUND: u32 = 126;
-const ERROR_RESOURCE_DATA_NOT_FOUND: u32 = 1812;
-const ERROR_RESOURCE_TYPE_NOT_FOUND: u32 = 1813;
-const ERROR_RESOURCE_NAME_NOT_FOUND: u32 = 1814;
-const ERROR_SXS_PROCESS_DEFAULT_ALREADY_SET: u32 = 14011;
+/// `RT_MANIFEST`.
+const RT_MANIFEST: u32 = 24;
+
+const RESOURCE_DATA_NOT_FOUND: Win32 = Win32(1812);
+const RESOURCE_TYPE_NOT_FOUND: Win32 = Win32(1813);
+const RESOURCE_NAME_NOT_FOUND: Win32 = Win32(1814);
+const SXS_PROCESS_DEFAULT_ALREADY_SET: Win32 = Win32(14011);
+const SXS_KEY_NOT_FOUND: Win32 = Win32(14007);
+/// The highest `PROCESSOR_ARCHITECTURE_*`; Windows refuses 77 (run B29).
+const ARCHITECTURES: u16 = 14;
+const ARCHITECTURE_UNKNOWN: u16 = 0xFFFF;
 
 /// Assemblies one `CreateActCtx` loads (a bound of this implementation).
 const MAX_ITEMS: usize = 16;
-const PATH: usize = 1040;
 
-/// A manifest's text in a `Vec` of kernelbase's, with the DOS paths it
-/// came with.
-struct Item {
-    block: Vec<u8, ProcessHeap>,
-    start: usize,
-    len: usize,
-    dir: [u8; PATH],
-    dir_n: usize,
-    man: [u8; PATH],
-    man_n: usize,
-    flags: u32,
-}
-
-struct GuestSource {
-    items: [Option<Item>; MAX_ITEMS],
-    n: usize,
-    app: [u8; PATH],
-    app_n: usize,
+fn no_memory(_: Win32) -> Error {
+    Error::TooMany
 }
 
 fn as_str(b: &[u8]) -> &str {
     core::str::from_utf8(b).unwrap_or("")
 }
 
-/// Read a whole file named by a UTF-8 DOS path; `None` sets the last error.
-fn read(path: &str) -> Option<Vec<u8, ProcessHeap>> {
-    let mut w = [0u16; PATH];
-    let mut n = 0;
-    for u in path.encode_utf16() {
-        if n + 1 >= w.len() {
-            base::set_error(err::FILENAME_EXCED_RANGE);
-            return None;
-        }
-        w[n] = u;
-        n += 1;
-    }
-    w[n] = 0;
-    crate::file_version::read_whole(addr_of(&mut w), 0)
+/// `parts` one after another, in UTF-8.
+fn joined(parts: &[&str]) -> Result<Bytes, Error> {
+    let mut all = with_room(parts.iter().map(|part| part.len()).sum()).map_err(no_memory)?;
+    parts.iter().for_each(|part| all.extend_from_slice(part.as_bytes()));
+    Ok(all)
 }
 
-/// `dir\name` in `out`, cut to its length; what of it is used.
-fn joined<'o>(out: &'o mut [u8; PATH], dir: &str, name: &str) -> &'o str {
-    let mut n = 0;
-    for part in [dir, "\\", name] {
-        let k = part.len().min(PATH - n);
-        out[n..n + k].copy_from_slice(&part.as_bytes()[..k]);
-        n += k;
+/// `units` as UTF-8.
+fn utf8(units: &[u16]) -> R<Bytes> {
+    let mut all: Bytes = with_room(3 * units.len())?;
+    for c in char::decode_utf16(units.iter().copied()) {
+        let mut t = [0u8; 4];
+        all.extend_from_slice(c.unwrap_or(char::REPLACEMENT_CHARACTER).encode_utf8(&mut t).as_bytes());
     }
-    as_str(&out[..n])
+    Ok(all)
+}
+
+/// The whole file at a UTF-8 DOS path.
+fn read(path: &[u8]) -> R<Bytes> {
+    let mut units = with_room(path.len() + 1)?;
+    units.extend(as_str(path).encode_utf16());
+    read_whole(Text::ended(units))
+}
+
+/// A manifest's text, with the DOS paths it came with.
+struct Item {
+    block: Bytes,
+    /// Where in `block` the text is.
+    text: Range<usize>,
+    /// Where the assembly's files are.
+    directory: Bytes,
+    manifest: Bytes,
+    flags: u32,
+}
+
+impl Item {
+    /// The manifest whose file or resource holds `bytes`.
+    fn new(bytes: &[u8], directory: &str, manifest: &str, flags: u32) -> Result<Item, Error> {
+        let (block, text) = decoded(bytes)?;
+        Ok(Item { block, text, directory: joined(&[directory])?, manifest: joined(&[manifest])?, flags })
+    }
+
+    fn text(&self) -> &str {
+        as_str(&self.block[self.text.clone()])
+    }
+}
+
+/// Decode a manifest's bytes: a block, and where the text is in it.
+fn decoded(bytes: &[u8]) -> Result<(Bytes, Range<usize>), Error> {
+    text::check_size(bytes.len())?;
+    let scratch = text::scratch_len(bytes);
+    let mut own: Bytes = zeroed(scratch.max(bytes.len())).map_err(no_memory)?;
+    if scratch == 0 {
+        own[..bytes.len()].copy_from_slice(bytes);
+        let s = text::decode(&own[..bytes.len()], &mut [])?;
+        let start = s.as_ptr() as usize - own.as_ptr() as usize;
+        let text = start..start + s.len();
+        return Ok((own, text));
+    }
+    let length = text::decode(bytes, &mut own)?.len();
+    Ok((own, 0..length))
 }
 
 /// The files of the side-by-side store's manifest directory (D1195).
@@ -103,89 +147,52 @@ struct Installed;
 
 impl installed::Store for Installed {
     fn list(&mut self, prefix: &str, f: &mut dyn FnMut(&str)) {
-        let mut path = [0u8; PATH];
-        let mut pattern = [0u16; PATH];
-        for (d, u) in pattern[..PATH - 1]
-            .iter_mut()
-            .zip(joined(&mut path, store::DIR, prefix).encode_utf16().chain([u16::from(b'*')]))
-        {
-            *d = u;
-        }
-        let Some(data) = HeapBlock::new(size_of::<Win32FindDataW>() as u64) else { return };
-        let name = field!(GuestPtr::<Win32FindDataW>::new(data.addr()), Win32FindDataW.file_name).addr();
-        let to = nt_types::narrow(data.addr());
-        let find = crate::find::FindFirstFileW(nt_types::narrow(addr_of(&mut pattern)), to);
-        if find == base::INVALID_HANDLE_VALUE {
-            return;
-        }
+        let Ok(pattern) = joined(&[store::DIR, "\\", prefix, "*"]) else { return };
+        let Ok(mut units) = with_room(pattern.len()) else { return };
+        units.extend(as_str(&pattern).encode_utf16());
+        let class = ic::FILE_FULL_DIRECTORY_INFORMATION;
+        let Ok((mut files, mut file)) = Files::new(&units, class) else { return };
         loop {
-            let mut text = [0u8; PATH];
-            let n = utf8_of(name, &mut text);
-            f(as_str(&text[..n]));
-            if crate::find::FindNextFileW(nt_types::narrow(find), to) == 0 {
-                break;
-            }
+            let Ok(name) = utf8(file.name()) else { return };
+            f(as_str(&name));
+            file = match files.next() {
+                Ok(next) => next,
+                Err(_) => return,
+            };
         }
-        crate::find::FindClose(nt_types::narrow(find));
     }
 
     fn text(&mut self, name: &str, f: &mut dyn FnMut(&str) -> Result<(), Error>) -> Result<(), Error> {
-        let mut path = [0u8; PATH];
-        let bytes = read(joined(&mut path, store::DIR, name)).ok_or(Error::MissingDependency)?;
-        let (own, start, len) = decoded(&bytes)?;
-        f(as_str(&own[start..start + len]))
+        let path = joined(&[store::DIR, "\\", name])?;
+        let bytes = read(&path).map_err(|_| Error::MissingDependency)?;
+        let (own, text) = decoded(&bytes)?;
+        f(as_str(&own[text]))
     }
 }
 
-/// Decode a manifest's bytes into a `Vec` of kernelbase's.
-fn decoded(bytes: &[u8]) -> Result<(Vec<u8, ProcessHeap>, usize, usize), Error> {
-    text::check_size(bytes.len())?;
-    let scratch_n = text::scratch_len(bytes);
-    let mut own = base::zeros(scratch_n.max(bytes.len())).ok_or(Error::TooMany)?;
-    if scratch_n == 0 {
-        own[..bytes.len()].copy_from_slice(bytes);
-        let s = text::decode(&own[..bytes.len()], &mut [])?;
-        let (start, len) = (s.as_ptr() as usize - own.as_ptr() as usize, s.len());
-        return Ok((own, start, len));
-    }
-    let len = text::decode(bytes, &mut own)?.len();
-    Ok((own, 0, len))
-}
-
-fn put(dst: &mut [u8; PATH], s: &str) -> usize {
-    let n = s.len().min(PATH);
-    dst[..n].copy_from_slice(&s.as_bytes()[..n]);
-    n
+/// The manifests of one context: the program's own first.
+struct GuestSource {
+    items: Vec<Item, ProcessHeap>,
+    /// Where private assemblies are looked for.
+    app: Bytes,
 }
 
 impl GuestSource {
-    fn add(&mut self, bytes: &[u8], dir: &str, man: &str, flags: u32) -> Result<usize, Error> {
-        for (i, item) in self.items.iter().enumerate().take(self.n) {
-            if let Some(it) = item
-                && as_str(&it.man[..it.man_n]).eq_ignore_ascii_case(man)
-            {
-                return Ok(i);
-            }
+    /// The number of `item`, or of the one that is there from the same file.
+    fn add(&mut self, item: Item) -> Result<usize, Error> {
+        if let Some(i) = self.items.iter().position(|have| have.manifest.eq_ignore_ascii_case(&item.manifest)) {
+            return Ok(i);
         }
-        if self.n == MAX_ITEMS {
+        if self.items.len() == MAX_ITEMS {
             return Err(Error::TooMany);
         }
-        let (block, start, len) = decoded(bytes)?;
-        let mut it = Item { block, start, len, dir: [0; PATH], dir_n: 0, man: [0; PATH], man_n: 0, flags };
-        it.dir_n = put(&mut it.dir, dir);
-        it.man_n = put(&mut it.man, man);
-        self.items[self.n] = Some(it);
-        self.n += 1;
-        Ok(self.n - 1)
+        self.items.try_reserve(1).map_err(|_| Error::TooMany)?;
+        self.items.push(item);
+        Ok(self.items.len() - 1)
     }
 
-    fn item(&self, i: usize) -> &Item {
-        self.items[i].as_ref().expect("an added item")
-    }
-
-    fn private(&mut self, path: &str, id: &Ident) -> Result<Option<usize>, Error> {
-        let Some(b) = read(path) else { return Ok(None) };
-        let idx = self.add(&b, path.rsplit_once('\\').map_or("", |(d, _)| d), path, ASM_PRIVATE)?;
+    /// The assembly `id` of the manifest at `path`, if it is that one's.
+    fn private(&mut self, path: &[u8], id: &Ident) -> Result<Option<usize>, Error> {
         struct Own(Option<Ident>);
         impl<'a> schema::Visitor<'a> for Own {
             fn identity(&mut self, id: &schema::Identity<'a>) -> Result<(), Error> {
@@ -193,81 +200,62 @@ impl GuestSource {
                 Ok(())
             }
         }
+        let Ok(bytes) = read(path) else { return Ok(None) };
+        let path = as_str(path);
+        let item = Item::new(&bytes, path.rsplit_once('\\').map_or("", |(d, _)| d), path, ASM_PRIVATE)?;
         let mut own = Own(None);
-        schema::parse(self.text(idx), &mut own)?;
-        let ok = own.0.is_some_and(|o| {
+        schema::parse(item.text(), &mut own)?;
+        let is_it = own.0.is_some_and(|o| {
             o.name.as_str().eq_ignore_ascii_case(id.name.as_str()) && (id.version.is_none() || o.version == id.version)
         });
-        if !ok {
-            // Not the assembly asked for: forget it.
-            self.items[idx] = None;
-            self.n -= 1;
-            return Ok(None);
-        }
-        Ok(Some(idx))
+        // Another assembly's is not added; it may be there already as what it is.
+        if is_it { self.add(item).map(Some) } else { Ok(None) }
     }
 }
 
 impl Source for GuestSource {
     fn text(&self, i: usize) -> &str {
-        let it = self.item(i);
-        as_str(&it.block[it.start..it.start + it.len])
+        self.items[i].text()
     }
     fn dir(&self, i: usize) -> &str {
-        let it = self.item(i);
-        as_str(&it.dir[..it.dir_n])
+        as_str(&self.items[i].directory)
     }
     fn manifest_path(&self, i: usize) -> &str {
-        let it = self.item(i);
-        as_str(&it.man[..it.man_n])
+        as_str(&self.items[i].manifest)
     }
     fn flags(&self, i: usize) -> u32 {
-        self.item(i).flags
+        self.items[i].flags
     }
 
     fn load(&mut self, _from: usize, id: &Ident) -> Result<Option<usize>, Error> {
         let mut buf = [0u8; 512];
         if let Some(name) = store::file_name(id, ARCH, &mut buf) {
-            let mut path = [0u8; PATH];
-            let p = joined(&mut path, store::DIR, name);
-            if let Some(b) = read(p) {
-                return self.add(&b, store::FILES_DIR, p, ASM_STORE).map(Some);
+            let path = joined(&[store::DIR, "\\", name])?;
+            let known = store::FILES.iter().find(|(file, _)| *file == name);
+            let of = |bytes: &[u8]| Item::new(bytes, store::FILES_DIR, as_str(&path), ASM_STORE);
+            if let Ok(bytes) = read(&path) {
+                return self.add(of(&bytes)?).map(Some);
             }
-            if let Some((_, t)) = store::FILES.iter().find(|(f, _)| *f == name) {
-                return self.add(t.as_bytes(), store::FILES_DIR, p, ASM_STORE).map(Some);
+            if let Some((_, text)) = known {
+                return self.add(of(text.as_bytes())?).map(Some);
             }
         }
         // An assembly an installer put into the store (D1195).
         if let Some(file) = installed::resolve(&mut Installed, id, ARCH)? {
-            let (mut path, mut dir) = ([0u8; PATH], [0u8; PATH]);
-            let p = joined(&mut path, store::DIR, file.as_str());
-            let bytes = read(p).ok_or(Error::MissingDependency)?;
-            let dir = joined(&mut dir, installed::ROOT, installed::entry_of(file.as_str()));
-            return self.add(&bytes, dir, p, ASM_STORE).map(Some);
+            let path = joined(&[store::DIR, "\\", file.as_str()])?;
+            let bytes = read(&path).map_err(|_| Error::MissingDependency)?;
+            let directory = joined(&[installed::ROOT, "\\", installed::entry_of(file.as_str())])?;
+            return self.add(Item::new(&bytes, as_str(&directory), as_str(&path), ASM_STORE)?).map(Some);
         }
         let name = id.name.as_str();
         if name.is_empty() || name.contains(['\\', '/', ':']) || name == "." || name == ".." {
             return Ok(None);
         }
-        let app = self.app;
-        let app = as_str(&app[..self.app_n]);
-        let mut p = [0u8; PATH];
-        for sub in [false, true] {
-            let mut n = put(&mut p, app);
-            let mut push = |s: &str| {
-                let k = s.len().min(PATH - n);
-                p[n..n + k].copy_from_slice(&s.as_bytes()[..k]);
-                n += k;
-            };
-            push("\\");
-            push(name);
-            if sub {
-                push("\\");
-                push(name);
-            }
-            push(".manifest");
-            let path = p;
-            if let Some(i) = self.private(as_str(&path[..n]), id)? {
+        // In the program's directory, then in one with the assembly's name.
+        for parts in [&["\\", name, ".manifest"][..], &["\\", name, "\\", name, ".manifest"]] {
+            let mut path = joined(&[as_str(&self.app)])?;
+            path.extend_from_slice(&joined(parts)?);
+            if let Some(i) = self.private(&path, id)? {
                 return Ok(Some(i));
             }
         }
@@ -275,254 +263,201 @@ impl Source for GuestSource {
     }
 }
 
-/// A NUL-terminated wide string as UTF-8 in `out`.
-fn utf8_of(w: u64, out: &mut [u8; PATH]) -> usize {
-    let units = ptr::wide_str(GuestPtr::new(w)).iter();
-    let mut k = 0;
-    for c in char::decode_utf16(units) {
-        let mut t = [0u8; 4];
-        let s = c.unwrap_or(char::REPLACEMENT_CHARACTER).encode_utf8(&mut t);
-        if k + s.len() > PATH {
-            break;
-        }
-        out[k..k + s.len()].copy_from_slice(s.as_bytes());
-        k += s.len();
-    }
-    k
+/// The compiled context of the manifest `bytes`, whose file is at `path`.
+fn compiled(bytes: &[u8], path: &[u8], app: Bytes) -> Result<Bytes, Error> {
+    let first = Item::new(bytes, as_str(&app), as_str(path), 0)?;
+    let mut source = GuestSource { items: Vec::new_in(ProcessHeap::new()), app };
+    source.add(first)?;
+    let roster = compile::roster(&mut source)?;
+    let size = compile::compile(&source, &roster, &mut [])?;
+    let mut out = zeroed(size).map_err(no_memory)?;
+    compile::compile(&source, &roster, &mut out)?;
+    Ok(out)
 }
 
-fn create(actctx: u64) -> Result<u64, u32> {
-    if actctx == 0 {
-        return Err(err::INVALID_PARAMETER);
+/// `CreateActCtx` with the structure `asked`: `ACTCTXA`'s layout is `ACTCTXW`'s. A
+/// field counts when its flag is given, which the structure's size must reach (run B29),
+/// and is read once.
+fn create<T: Char>(asked: GuestPtr<ActCtxW>) -> R<HActCtx> {
+    let size = field!(given(asked)?, ActCtxW.cb_size).read();
+    let flags = field!(asked, ActCtxW.flags).read();
+    let is = |flag| flags & flag != 0;
+    let needed = OPTIONAL_FIELDS.iter().filter(|&&(flag, _)| is(flag)).map(|&(_, end)| end).max();
+    let needed = needed.unwrap_or(offset_of!(ActCtxW, processor_architecture));
+    if (size as usize) < needed || flags & !FLAGS_KNOWN != 0 {
+        return Err(Win32::INVALID_PARAMETER);
     }
-    // Read field by field, each when it is needed, as before (D689 §4).
-    let actctx = GuestPtr::<ActCtxW>::new(actctx);
-    let size = field!(actctx, ActCtxW.cb_size).read();
-    let flags = field!(actctx, ActCtxW.flags).read();
-    let source = field!(actctx, ActCtxW.source).read();
-    if size == 0 || flags & !FLAGS_KNOWN != 0 {
-        return Err(err::INVALID_PARAMETER);
+    if is(0x1) {
+        let architecture = field!(asked, ActCtxW.processor_architecture).read();
+        if architecture > ARCHITECTURES && architecture != ARCHITECTURE_UNKNOWN {
+            return Err(Win32::INVALID_PARAMETER);
+        }
     }
-    if source == 0 {
+    let source = GuestPtr::<T>::new(wide(field!(asked, ActCtxW.source).read()));
+    if source.is_null() {
         // Without a source: a module's resource is 126 (run r2), a module
         // alone 14001 (fixture run r1), nothing at all 87.
-        return Err(match (flags & FLAG_HMODULE_VALID != 0, flags & FLAG_RESOURCE_NAME_VALID != 0) {
-            (true, true) => ERROR_MOD_NOT_FOUND,
-            (true, false) => manifest::ERROR_SXS_CANT_GEN_ACTCTX,
-            _ => err::INVALID_PARAMETER,
+        return Err(match (is(FLAG_HMODULE_VALID), is(FLAG_RESOURCE_NAME_VALID)) {
+            (true, true) => MOD_NOT_FOUND,
+            (true, false) => Win32(manifest::ERROR_SXS_CANT_GEN_ACTCTX),
+            _ => Win32::INVALID_PARAMETER,
         });
     }
-    // The full path of the source, and its directory for private
-    // assemblies (or lpAssemblyDirectory).
-    let full = HeapBlock::new(2 * 32768).ok_or(err::NOT_ENOUGH_MEMORY)?;
-    let n = crate::fileops::GetFullPathNameW(source, 32768, nt_types::narrow(full.addr()), 0);
-    if n == 0 || n >= 32768 {
-        return Err(ptr::last_error());
-    }
-    let mut src_path = [0u8; PATH];
-    let src_n = utf8_of(full.addr(), &mut src_path);
-    let file = crate::file_version::read_whole(full.addr(), 0).ok_or_else(ptr::last_error)?;
-    let bytes = &file[..];
-    let is_image = bytes.starts_with(b"MZ");
-    let manifest: &[u8] = if flags & FLAG_RESOURCE_NAME_VALID != 0 {
-        let name = field!(actctx, ActCtxW.resource_name).read();
-        if name >> 16 != 0 {
-            // Resource names that are strings are not supported (D315).
-            return Err(ERROR_RESOURCE_NAME_NOT_FOUND);
-        }
-        match crate::file_version::resource_file::resource(bytes, 24, nt_types::wide(name) as u32) {
-            Ok(Some(m)) => m,
-            Ok(None) => return Err(ERROR_RESOURCE_NAME_NOT_FOUND),
-            Err(_) => return Err(ERROR_RESOURCE_DATA_NOT_FOUND),
-        }
-    } else if is_image {
-        return Err(ERROR_RESOURCE_TYPE_NOT_FOUND);
-    } else {
-        bytes
+    let directory = match is(FLAG_ASSEMBLY_DIRECTORY_VALID) {
+        true => given(GuestPtr::<T>::new(wide(field!(asked, ActCtxW.assembly_directory).read())))?,
+        false => GuestPtr::null(),
     };
-    let mut src = GuestSource { items: [const { None }; MAX_ITEMS], n: 0, app: [0; PATH], app_n: 0 };
-    let src_str = as_str(&src_path[..src_n]);
-    let dir = if flags & FLAG_ASSEMBLY_DIRECTORY_VALID != 0 && field!(actctx, ActCtxW.assembly_directory).read() != 0 {
-        let mut d = [0u8; PATH];
-        let k = utf8_of(nt_types::wide(field!(actctx, ActCtxW.assembly_directory).read()), &mut d);
-        src.app_n = put(&mut src.app, as_str(&d[..k]).trim_end_matches('\\'));
-        as_str(&src.app[..src.app_n])
-    } else {
-        src.app_n = put(&mut src.app, src_str.rsplit_once('\\').map_or("", |(d, _)| d));
-        as_str(&src.app[..src.app_n])
+    let resource = is(FLAG_RESOURCE_NAME_VALID).then(|| wide(field!(asked, ActCtxW.resource_name).read()));
+    touch!(source, directory);
+
+    let (source, directory) = (Text::new(source)?, Text::optional(directory)?);
+    // What Windows says of an empty name, an empty directory and one that is missing (run B29).
+    if source.units().is_empty() {
+        return Err(Win32::NOT_ENOUGH_MEMORY);
+    }
+    if let Some(directory) = &directory {
+        if directory.units().is_empty() {
+            return Err(Win32::INVALID_PARAMETER);
+        }
+        attributes(directory.ptr()).map_err(|_| Win32::PATH_NOT_FOUND)?;
+    }
+    let path = Text::ended(full_path(source.ptr())?.0);
+    let name = utf8(path.units())?;
+    let file = read_whole(path)?;
+    let manifest: &[u8] = match resource {
+        // Resource names that are strings are not supported (D315).
+        Some(id) if id >> 16 != 0 => return Err(RESOURCE_NAME_NOT_FOUND),
+        Some(id) => match resource_file::resource(&file, RT_MANIFEST, id as u32) {
+            Ok(Some(manifest)) => manifest,
+            Ok(None) => return Err(RESOURCE_NAME_NOT_FOUND),
+            Err(_) => return Err(RESOURCE_DATA_NOT_FOUND),
+        },
+        None if file.starts_with(b"MZ") => return Err(RESOURCE_TYPE_NOT_FOUND),
+        None => &file,
     };
-    let mut dir_copy = [0u8; PATH];
-    let dir_n = put(&mut dir_copy, dir);
-    let built = (|| -> Result<Vec<u8, ProcessHeap>, Error> {
-        src.add(manifest, as_str(&dir_copy[..dir_n]), src_str, 0)?;
-        let r = compile::roster(&mut src)?;
-        let size = compile::compile(&src, &r, &mut [])?;
-        let mut out = base::zeros(size).ok_or(Error::TooMany)?;
-        compile::compile(&src, &r, &mut out)?;
-        Ok(out)
-    })();
-    let blob = built.map_err(|e| if e == Error::TooMany { err::NOT_ENOUGH_MEMORY } else { e.win32() })?;
-    if flags & FLAG_SET_PROCESS_DEFAULT != 0 {
-        // The process default, when the process has none: NULL, error 0
-        // (runs r2 and fixture r1). The compiled context stays for the
-        // process's life. One already set is 14011 (not measured).
-        let field = field!(ptr::peb(), Peb.activation_context_data);
-        if field.read() != 0 {
-            return Err(ERROR_SXS_PROCESS_DEFAULT_ALREADY_SET);
-        }
-        let len = ptr::activation_context_total(blob.as_ptr() as u64);
-        let keep = HeapBlock::new(len).ok_or(err::NOT_ENOUGH_MEMORY)?;
-        ptr::copy(keep.addr(), blob.as_ptr() as u64, len);
-        if !ptr::cas_ptr(field.addr(), 0, keep.addr()) {
-            return Err(ERROR_SXS_PROCESS_DEFAULT_ALREADY_SET);
-        }
-        // The PEB's for the rest of the process.
-        let _ = keep.into_raw();
-        return Ok(0);
+    // Where private assemblies are: the directory that is given, or the source's.
+    let directory = directory.map(|directory| utf8(directory.units())).transpose()?;
+    let app = match &directory {
+        Some(directory) => as_str(directory).trim_end_matches('\\'),
+        None => as_str(&name).rsplit_once('\\').map_or("", |(directory, _)| directory),
+    };
+    let app = joined(&[app]).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
+    let blob = compiled(manifest, &name, app)
+        .map_err(|e| if e == Error::TooMany { Win32::NOT_ENOUGH_MEMORY } else { Win32(e.win32()) })?;
+    if is(FLAG_SET_PROCESS_DEFAULT) {
+        set_default(&blob)?;
+        return Ok(HActCtx::NULL);
     }
-    let mut h = 0u64;
-    let s = imports::RtlCreateActivationContext(0, blob.as_ptr() as u64, 0, 0, 0, addr_of(&mut h));
-    if s != 0 {
-        return Err(rtl::error::dos_error(s));
+    let mut context = HActCtx::NULL;
+    let (data, at) = (ptr::start_of(&blob), GuestPtr::of(&mut context));
+    check(ntdll::RtlCreateActivationContext(0, data, 0, GuestPtr::null(), GuestPtr::null(), at))?;
+    Ok(context)
+}
+
+/// Make `blob` the process default, when the process has none: NULL, error 0
+/// (runs r2 and fixture r1). One already set is 14011 (not measured).
+fn set_default(blob: &[u8]) -> R<()> {
+    let default = field!(ptr::peb(), Peb.activation_context_data);
+    if default.read() != 0 {
+        return Err(SXS_PROCESS_DEFAULT_ALREADY_SET);
     }
-    Ok(h)
+    let length = ptr::activation_context_total(ptr::start_of(blob).addr()) as usize;
+    let keep = HeapBlock::from_bytes(&blob[..length]).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
+    if !default.compare_exchange(0, narrow(keep.addr())) {
+        return Err(SXS_PROCESS_DEFAULT_ALREADY_SET);
+    }
+    // The PEB's for the rest of the process.
+    keep.into_raw();
+    Ok(())
+}
+
+/// The context, the last error then 0, or `INVALID_HANDLE_VALUE`.
+fn created(context: R<HActCtx>) -> HActCtx {
+    or(context.inspect(|_| set_last(Win32::SUCCESS)), HActCtx::INVALID)
 }
 
 /// `HANDLE CreateActCtxW(PCACTCTXW pActCtx)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateActCtxW(actctx: Ptr) -> u64 {
-    let actctx = nt_types::wide(actctx);
-    match create(actctx) {
-        Ok(h) => {
-            base::set_error(0);
-            h
-        }
-        Err(e) => {
-            base::set_error(e);
-            base::INVALID_HANDLE_VALUE
-        }
-    }
+pub extern "system" fn CreateActCtxW(actctx: GuestPtr<ActCtxW>) -> HActCtx {
+    created(create::<u16>(actctx))
 }
 
-/// `HANDLE CreateActCtxA(PCACTCTXA pActCtx)`: the strings converted from
-/// the ANSI code page, then `CreateActCtxW`.
+/// `HANDLE CreateActCtxA(PCACTCTXA pActCtx)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateActCtxA(actctx: Ptr) -> u64 {
-    let actctx = nt_types::wide(actctx);
-    if actctx == 0 {
-        base::set_error(err::INVALID_PARAMETER);
-        return base::INVALID_HANDLE_VALUE;
-    }
-    // One 56-byte read, as the seven words before (D689 §4).
-    let a = GuestPtr::<ActCtxA>::new(actctx).read();
-    // Strings (not integer resource IDs) converted; the copies live until
-    // the W call returns.
-    let conv = |a: u64| if a >> 16 == 0 { Some(None) } else { Wide::from_ansi(a).map(Some) };
-    let (Some(src), Some(dir), Some(res), Some(app)) = (
-        Wide::from_ansi(nt_types::wide(a.source)),
-        conv(nt_types::wide(a.assembly_directory)),
-        conv(nt_types::wide(a.resource_name)),
-        conv(nt_types::wide(a.application_name)),
-    ) else {
-        base::set_error(err::NOT_ENOUGH_MEMORY);
-        return base::INVALID_HANDLE_VALUE;
-    };
-    let or = |c: &Option<Wide>, a: u64| c.as_ref().map_or(a, Wide::ptr);
-    let mut w = ActCtxW {
-        cb_size: a.cb_size,
-        flags: a.flags,
-        source: nt_types::narrow(src.ptr()),
-        processor_architecture: a.processor_architecture,
-        lang_id: a.lang_id,
-        _pad: a._pad,
-        assembly_directory: nt_types::narrow(or(&dir, nt_types::wide(a.assembly_directory))),
-        resource_name: nt_types::narrow(or(&res, nt_types::wide(a.resource_name))),
-        application_name: nt_types::narrow(or(&app, nt_types::wide(a.application_name))),
-        module: a.module,
-    };
-    CreateActCtxW(nt_types::narrow(addr_of(&mut w)))
+pub extern "system" fn CreateActCtxA(actctx: GuestPtr<ActCtxA>) -> HActCtx {
+    const { assert!(size_of::<ActCtxA>() == size_of::<ActCtxW>()) };
+    created(create::<u8>(actctx.cast()))
 }
 
 /// `void AddRefActCtx(HANDLE hActCtx)`
 #[unsafe(no_mangle)]
-pub extern "system" fn AddRefActCtx(h: SPtr) {
-    let h = nt_types::wide_s(h);
-    imports::RtlAddRefActivationContext(h);
+pub extern "system" fn AddRefActCtx(context: HActCtx) {
+    ntdll::RtlAddRefActivationContext(context);
 }
 
 /// `void ReleaseActCtx(HANDLE hActCtx)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ReleaseActCtx(h: SPtr) {
-    let h = nt_types::wide_s(h);
-    imports::RtlReleaseActivationContext(h);
+pub extern "system" fn ReleaseActCtx(context: HActCtx) {
+    ntdll::RtlReleaseActivationContext(context);
 }
 
 /// `BOOL ZombifyActCtx(HANDLE hActCtx)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ZombifyActCtx(h: SPtr) -> u32 {
-    let h = nt_types::wide_s(h);
-    base::bool_of(imports::RtlZombifyActivationContext(h))
+pub extern "system" fn ZombifyActCtx(context: HActCtx) -> u32 {
+    boolean(check(ntdll::RtlZombifyActivationContext(context)))
 }
 
 /// `BOOL ActivateActCtx(HANDLE hActCtx, ULONG_PTR *lpCookie)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ActivateActCtx(h: SPtr, cookie: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let cookie = nt_types::wide(cookie);
-    base::bool_of(imports::RtlActivateActivationContext(0, h, cookie))
+pub extern "system" fn ActivateActCtx(context: HActCtx, cookie: GuestPtr<Cookie>) -> u32 {
+    boolean(check(ntdll::RtlActivateActivationContext(0, context, cookie)))
 }
 
 /// `BOOL DeactivateActCtx(DWORD dwFlags, ULONG_PTR ulCookie)`: an earlier
 /// frame's or an unknown cookie raises (D315).
 #[unsafe(no_mangle)]
-pub extern "system" fn DeactivateActCtx(flags: u32, cookie: Ptr) -> u32 {
-    let cookie = nt_types::wide(cookie);
+pub extern "system" fn DeactivateActCtx(flags: u32, cookie: Cookie) -> u32 {
     if flags & !1 != 0 {
-        return base::fail(err::INVALID_PARAMETER);
+        return boolean(Err(Win32::INVALID_PARAMETER));
     }
-    imports::RtlDeactivateActivationContext(flags, cookie);
-    TRUE
+    ntdll::RtlDeactivateActivationContext(flags, cookie);
+    1
 }
 
 /// `BOOL GetCurrentActCtx(HANDLE *lphActCtx)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentActCtx(out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    if out == 0 {
-        return base::fail(err::INVALID_PARAMETER);
-    }
-    base::bool_of(imports::RtlGetActiveActivationContext(out))
+pub extern "system" fn GetCurrentActCtx(out: GuestPtr<HActCtx>) -> u32 {
+    boolean(given(out).and_then(|out| check(ntdll::RtlGetActiveActivationContext(out))))
 }
 
 /// `QUERY_ACTCTX_FLAG_*` to ntdll's.
-fn query_flags(f: u32) -> Option<u32> {
-    if f & !(0x4 | 0x8 | 0x10 | 0x8000_0000) != 0 {
-        return None;
-    }
-    let mut r = f & 0x8000_0000;
-    if f & 0x4 != 0 {
-        r |= 1;
-    }
-    if f & 0x8 != 0 {
-        r |= 2;
-    }
-    if f & 0x10 != 0 {
-        r |= 4;
-    }
-    Some(r)
+fn query_flags(f: u32) -> R<u32> {
+    const NO_ADDREF: u32 = 0x8000_0000;
+    /// `USE_ACTIVE_ACTCTX`, `ACTCTX_IS_HMODULE` and `ACTCTX_IS_ADDRESS`: ntdll's 1, 2 and 4.
+    const OF: u32 = 0x4 | 0x8 | 0x10;
+    if f & !(OF | NO_ADDREF) != 0 { Err(Win32::INVALID_PARAMETER) } else { Ok(f & NO_ADDREF | (f & OF) >> 2) }
 }
 
 /// `BOOL QueryActCtxW(DWORD dwFlags, HANDLE hActCtx, PVOID pvSubInstance, ULONG ulInfoClass,
 /// PVOID pvBuffer, SIZE_T cbBuffer, SIZE_T *pcbWrittenOrRequired)`
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryActCtxW(flags: u32, h: SPtr, sub: Ptr, class: u32, buf: Ptr, len: Ptr, ret: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let sub = nt_types::wide(sub);
-    let buf = nt_types::wide(buf);
-    let len = nt_types::wide(len);
-    let ret = nt_types::wide(ret);
-    let Some(f) = query_flags(flags) else { return base::fail(err::INVALID_PARAMETER) };
-    base::bool_of(imports::RtlQueryInformationActivationContext(f, h, sub, class, buf, len, ret))
+pub extern "system" fn QueryActCtxW(
+    flags: u32,
+    context: HActCtx,
+    part: GuestPtr<u32>,
+    class: u32,
+    buffer: GuestPtr<u8>,
+    size: usize,
+    needed: GuestPtr<usize>,
+) -> u32 {
+    boolean(query_flags(flags).and_then(|flags| {
+        let query = ntdll::RtlQueryInformationActivationContext;
+        check(query(flags, context, part, class, buffer, size, needed)).map_err(|e| match e {
+            // A buffer that is too short needs a place for its size (run B29).
+            Win32::INSUFFICIENT_BUFFER if needed.is_null() => Win32::INVALID_PARAMETER,
+            e => e,
+        })
+    }))
 }
 
 /// `BOOL QueryActCtxSettingsW(DWORD dwFlags, HANDLE hActCtx, PCWSTR settingsNameSpace,
@@ -530,113 +465,144 @@ pub extern "system" fn QueryActCtxW(flags: u32, h: SPtr, sub: Ptr, class: u32, b
 #[unsafe(no_mangle)]
 pub extern "system" fn QueryActCtxSettingsW(
     flags: u32,
-    h: SPtr,
-    ns: Ptr,
-    name: Ptr,
-    buf: Ptr,
-    size: Ptr,
-    written: Ptr,
+    context: HActCtx,
+    namespace: GuestPtr<u16>,
+    name: GuestPtr<u16>,
+    buffer: GuestPtr<u16>,
+    size: usize,
+    needed: GuestPtr<usize>,
 ) -> u32 {
-    let h = nt_types::wide_s(h);
-    let ns = nt_types::wide(ns);
-    let name = nt_types::wide(name);
-    let buf = nt_types::wide(buf);
-    let size = nt_types::wide(size);
-    let written = nt_types::wide(written);
-    base::bool_of(imports::RtlQueryActivationContextApplicationSettings(flags, h, ns, name, buf, size, written))
+    boolean(check(ntdll::RtlQueryActivationContextApplicationSettings(
+        flags, context, namespace, name, buffer, size, needed,
+    )))
+}
+
+/// The entry of `key` in a section of strings, to `data`.
+fn find_string<T: Char>(
+    flags: u32,
+    extension: GuestPtr<Guid>,
+    section: u32,
+    key: GuestPtr<T>,
+    data: GuestPtr<ActCtxSectionKeyedData>,
+) -> R<()> {
+    touch_out(data.cast::<u32>());
+    let key = Text::new(given(key)?)?;
+    // No section has a name that is too long for one (run B29).
+    let mut name: UnicodeString = nt::string(key.units()).map_err(|_| SXS_KEY_NOT_FOUND)?;
+    check(ntdll::RtlFindActivationContextSectionString(flags, extension, section, GuestPtr::of(&mut name), data))
 }
 
 /// `BOOL FindActCtxSectionStringW(DWORD dwFlags, const GUID *lpExtensionGuid, ULONG ulSectionId,
 /// LPCWSTR lpStringToFind, PACTCTX_SECTION_KEYED_DATA ReturnedData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindActCtxSectionStringW(flags: u32, ext: Ptr, section: u32, key: Ptr, data: Ptr) -> u32 {
-    let ext = nt_types::wide(ext);
-    let key = nt_types::wide(key);
-    let data = nt_types::wide(data);
-    if key == 0 {
-        return base::fail(err::INVALID_PARAMETER);
-    }
-    let n = ptr::wcslen(key);
-    if n > 0x7FFE {
-        return base::fail(err::INVALID_PARAMETER);
-    }
-    let mut us = UnicodeString::terminated(BuffPtr::new(key), n);
-    base::bool_of(imports::RtlFindActivationContextSectionString(flags, ext, section, addr_of(&mut us), data))
+pub extern "system" fn FindActCtxSectionStringW(
+    flags: u32,
+    extension: GuestPtr<Guid>,
+    section: u32,
+    key: GuestPtr<u16>,
+    data: GuestPtr<ActCtxSectionKeyedData>,
+) -> u32 {
+    boolean(find_string(flags, extension, section, key, data))
 }
 
-/// `BOOL FindActCtxSectionStringA(...)`: the key converted from the ANSI
-/// code page.
+/// `BOOL FindActCtxSectionStringA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindActCtxSectionStringA(flags: u32, ext: Ptr, section: u32, key: Ptr, data: Ptr) -> u32 {
-    let ext = nt_types::wide(ext);
-    let key = nt_types::wide(key);
-    let data = nt_types::wide(data);
-    if key == 0 {
-        return base::fail(err::INVALID_PARAMETER);
-    }
-    let Some(w) = Wide::from_ansi(key) else { return base::fail(err::NOT_ENOUGH_MEMORY) };
-    FindActCtxSectionStringW(flags, nt_types::narrow(ext), section, nt_types::narrow(w.ptr()), nt_types::narrow(data))
+pub extern "system" fn FindActCtxSectionStringA(
+    flags: u32,
+    extension: GuestPtr<Guid>,
+    section: u32,
+    key: GuestPtr<u8>,
+    data: GuestPtr<ActCtxSectionKeyedData>,
+) -> u32 {
+    boolean(find_string(flags, extension, section, key, data))
 }
 
 /// `BOOL FindActCtxSectionGuid(DWORD dwFlags, const GUID *lpExtensionGuid, ULONG ulSectionId,
 /// const GUID *lpGuidToFind, PACTCTX_SECTION_KEYED_DATA ReturnedData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindActCtxSectionGuid(flags: u32, ext: Ptr, section: u32, guid: Ptr, data: Ptr) -> u32 {
-    let ext = nt_types::wide(ext);
-    let guid = nt_types::wide(guid);
-    let data = nt_types::wide(data);
-    base::bool_of(imports::RtlFindActivationContextSectionGuid(flags, ext, section, guid, data))
+pub extern "system" fn FindActCtxSectionGuid(
+    flags: u32,
+    extension: GuestPtr<Guid>,
+    section: u32,
+    guid: GuestPtr<Guid>,
+    data: GuestPtr<ActCtxSectionKeyedData>,
+) -> u32 {
+    boolean(check(ntdll::RtlFindActivationContextSectionGuid(flags, extension, section, guid, data)))
 }
 
-/// For `QueueUserAPC` and new threads (D315): the active context with a
-/// reference, 0 for none.
-pub fn active() -> u64 {
-    let mut h = 0u64;
-    if imports::RtlGetActiveActivationContext(addr_of(&mut h)) != 0 {
-        return 0;
-    }
-    h
+guest_common::handle_types! {
+    /// `HANDLE` of an activation context, which is no kernel object's.
+    HActCtx;
 }
 
-/// Run `f` with `h` activated (0: as is), then release `h`: a user APC's
-/// context (D315). A new thread's is a frame `CreateRemoteThreadEx` pushes
-/// on its stack instead (D685).
-pub fn with_context<R>(h: u64, f: impl FnOnce() -> R) -> R {
-    let activated = Activated::new(h);
-    let r = f();
-    drop(activated);
-    r
+impl HActCtx {
+    /// `INVALID_HANDLE_VALUE`, which `CreateActCtx` fails with.
+    const INVALID: HActCtx = HActCtx::from_wide(u64::MAX);
 }
 
-/// A user APC's context while it runs (D689 §5): activated when made, and
-/// when it goes, deactivated (which raises on an early deactivation,
-/// D315) if the activation succeeded, then released. The same imports in
-/// the same order as before; for 0 it does nothing.
-struct Activated {
-    h: u64,
-    /// The activation's cookie, `None` when it failed.
-    cookie: Option<u64>,
-}
+/// What an activation is ended with (`ULONG_PTR`), ntdll's own number.
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(transparent)]
+pub struct Cookie(Ptr);
 
-impl Activated {
-    fn new(h: u64) -> Activated {
-        if h == 0 {
-            return Activated { h, cookie: None };
-        }
-        let mut cookie = 0u64;
-        let activated = imports::RtlActivateActivationContext(0, h, addr_of(&mut cookie)) == 0;
-        Activated { h, cookie: activated.then_some(cookie) }
-    }
-}
+#[cfg(target_arch = "x86")]
+impl crate::ptr::Arg32 for Cookie {}
 
-impl Drop for Activated {
+/// `RTL_ACTIVATE_ACTIVATION_CONTEXT_EX_FLAG_RELEASE_ON_STACK_DEALLOCATION`.
+const RELEASE_ON_STACK_DEALLOCATION: u32 = 1;
+
+/// A reference to an activation context, for `QueueUserAPC` and new threads (D315).
+#[derive(Debug)]
+pub struct Context(HActCtx);
+
+impl Drop for Context {
     fn drop(&mut self) {
-        if self.h == 0 {
-            return;
+        ntdll::RtlReleaseActivationContext(self.0);
+    }
+}
+
+impl Context {
+    /// The calling thread's active context, if it has one.
+    pub fn active() -> Option<Context> {
+        let mut h = HActCtx::NULL;
+        let status = ntdll::RtlGetActiveActivationContext(GuestPtr::of(&mut h));
+        if status == NtStatus::SUCCESS { Context::handed(h) } else { None }
+    }
+
+    /// The reference that [`Context::into_handle`] gave away; NULL is none.
+    pub fn handed(h: HActCtx) -> Option<Context> {
+        (!h.is_null()).then_some(Context(h))
+    }
+
+    pub fn handle(&self) -> HActCtx {
+        self.0
+    }
+
+    /// The handle, whose reference is who gets it's.
+    pub fn into_handle(self) -> HActCtx {
+        ManuallyDrop::new(self).0
+    }
+
+    /// Activate it in a frame on the stack of the suspended thread `teb`, which
+    /// releases it when it goes (D685).
+    pub fn start_with(self, teb: GuestPtr<Teb>) -> NtStatus {
+        let (mut cookie, flags) = (Cookie::default(), RELEASE_ON_STACK_DEALLOCATION);
+        let status = ntdll::RtlActivateActivationContextEx(flags, teb, self.0, GuestPtr::of(&mut cookie));
+        if status == NtStatus::SUCCESS {
+            self.into_handle();
         }
-        if let Some(cookie) = self.cookie {
-            imports::RtlDeactivateActivationContext(0, cookie);
+        status
+    }
+
+    /// Run `f` with it active: a user APC's (D689 §5). It is deactivated after that
+    /// (which raises on an early deactivation, D315) if it could be activated, then
+    /// released.
+    pub fn run(self, f: impl FnOnce()) {
+        let mut cookie = Cookie::default();
+        let status = ntdll::RtlActivateActivationContext(0, self.0, GuestPtr::of(&mut cookie));
+        f();
+        if status == NtStatus::SUCCESS {
+            ntdll::RtlDeactivateActivationContext(0, cookie);
         }
-        imports::RtlReleaseActivationContext(self.h);
     }
 }

@@ -2891,3 +2891,16 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   from what it freed; paths, searches, environments and DLL directories answer as native runs show. Cases
   `m11_ntdll_state`, `m11_ntdll_state_own` and their 32-bit twins, `m11_wow64_ntdll_high_heap` and
   `m11_wow64_ntdll_full_heap`.
+- kernelbase's files, searches, volumes and environment (D1444), in both widths: two threads can read or close one
+  search, and searches have handles that name nothing once they are closed; a cancelled copy deletes its own file only;
+  a UTF-8 process gets its command line and long names whole; any number of data files that nobody else may write; names
+  that are empty or missing, and texts that do not fit, answer as native runs show. Cases `m11_kernelbase_files_edges`,
+  `m11_kernelbase_files_own` and their 32-bit twins.
+- kernelbase's memory, waits, threads, processes and modules (D1445), in both widths: no lock count of `GlobalLock` is
+  lost; a bad pointer stops no later call and loses no process, debug event or snapshot; the name of a module that another
+  thread frees is its own or none. Cases `m11_kernelbase_threads_edges`, `m11_kernelbase_modules_edges`,
+  `m11_kernelbase_security_edges`, those with `_own`, and their 32-bit twins.
+- kernelbase's activation contexts, resources and file versions (D1446), in both widths: `VerQueryValueA` reads the
+  strings of a block that `GetFileVersionInfoW` made; a manifest may name two versions of one private assembly; names of
+  resources may be long in UTF-8. Cases `m11_kernelbase_resources_edges`, `m11_kernelbase_resources_own` and their
+  32-bit twins.
