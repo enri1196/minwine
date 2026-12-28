@@ -9,7 +9,7 @@
 //! (`cng::with_engine!` names it from the object's kind), and a cipher
 //! key's RC4 position a `cng::cipher::Rc4`: written in place by [`init`] at
 //! creation or duplication, and copied out, changed and copied back by
-//! [`with_state`] while the object's busy word is held. The object lies in
+//! [`with_state`] while the object is held. The object lies in
 //! memory the program can reach, so no reference is formed over it (D688
 //! rule 1). Both check that the value is aligned for its type and lies
 //! before `end`, the end of the bytes the object uses from its buffer; a
@@ -21,6 +21,9 @@ use alloc::vec::Vec;
 #[cfg(target_arch = "x86")]
 use cng::status::INVALID_PARAMETER;
 use cng::status::NO_MEMORY;
+use guest_common::field;
+use nt_types::Ptr;
+use nt_types::abi::ExceptionRecord;
 
 use crate::handle::{HBcryptAlg, HBcryptHash, HBcryptKey, HBcryptObject, HBcryptSecret, HProvider, HandleValue};
 
@@ -104,7 +107,7 @@ pub fn init<T>(at: GuestPtr<T>, end: GuestPtr<u8>, make: impl FnOnce() -> T) {
 
 /// Run `f` on a copy of the `T` that [`init`] wrote at `at`, then store
 /// the copy back; the copy on the stack is wiped after (D586 item 1). The
-/// caller holds the object's busy word (D581 item 8), so no other copy of
+/// caller holds the object (D581 item 8), so no other copy of
 /// the state is taken or stored meanwhile.
 pub fn with_state<T, R>(at: GuestPtr<T>, end: GuestPtr<u8>, f: impl FnOnce(&mut T) -> R) -> R {
     check(at, end);
@@ -113,7 +116,7 @@ pub fn with_state<T, R>(at: GuestPtr<T>, end: GuestPtr<u8>, f: impl FnOnce(&mut 
     // buffer, and holds a `T` written by `init` (the object's tag and kind
     // were checked by the caller). The bitwise copy moves the value out and
     // the copy back moves it in again, so it is never dropped twice and no
-    // reference over the object is formed; the busy word makes the two
+    // reference over the object is formed; holding the object makes the two
     // copies the only accesses to the state meanwhile.
     let r = unsafe {
         core::ptr::copy_nonoverlapping(at.addr() as *const T, copy.as_mut_ptr(), 1);
@@ -138,24 +141,136 @@ pub fn copy_in(src: GuestSlice<u8>) -> Result<Vec<u8>, u32> {
     Ok(v)
 }
 
-/// `len` bytes built by `f` in a zeroed buffer of bcrypt.dll's, then
-/// copied to `dst` (copy-out, D688 rule 7): a short one on the stack, a
-/// longer one in the heap (`STATUS_NO_MEMORY` if it refuses). The buffer
-/// is wiped after (D586 item 1): it may hold a derived key.
+/// `len` bytes built by `f` in an [`Answer`], then copied to `dst`.
 pub fn copy_out<R>(dst: GuestPtr<u8>, len: usize, f: impl FnOnce(&mut [u8]) -> R) -> Result<R, u32> {
-    let mut small = [0u8; 256];
-    let mut large = Vec::new();
-    let buf = if len <= small.len() {
-        &mut small[..len]
-    } else {
-        large.try_reserve_exact(len).map_err(|_| NO_MEMORY)?;
-        large.resize(len, 0);
-        &mut large[..]
-    };
-    let r = f(buf);
-    write_bytes(dst, buf);
-    cng::hash::wipe(&mut small);
+    let mut answer = Answer::new(len)?;
+    let r = f(answer.bytes());
+    answer.give(dst);
     Ok(r)
+}
+
+/// A buffer of bcrypt.dll's, all 0 at first, for an answer that is copied out
+/// once it is whole (D688 rule 7): a short one on the stack, a longer one in
+/// the heap.
+pub struct Answer {
+    small: [u8; 256],
+    large: Vec<u8>,
+    len: usize,
+}
+
+impl Answer {
+    /// `STATUS_NO_MEMORY` if the heap refuses.
+    pub fn new(len: usize) -> Result<Answer, u32> {
+        let mut answer = Answer { small: [0; 256], large: Vec::new(), len };
+        if len > answer.small.len() {
+            answer.large.try_reserve_exact(len).map_err(|_| NO_MEMORY)?;
+            answer.large.resize(len, 0);
+        }
+        Ok(answer)
+    }
+
+    pub fn bytes(&mut self) -> &mut [u8] {
+        if self.large.is_empty() { &mut self.small[..self.len] } else { &mut self.large }
+    }
+
+    /// Copy the answer to `dst` and wipe ours: it may be a derived key.
+    pub fn give(&mut self, dst: GuestPtr<u8>) {
+        if self.large.is_empty() {
+            write_bytes(dst, &self.small[..self.len]);
+            cng::hash::wipe(&mut self.small);
+        } else {
+            write_secret(dst, core::mem::take(&mut self.large));
+        }
+    }
+}
+
+// ------------------------------------------------------------ secrets
+
+/// A secret on its way to the program.
+struct Handout {
+    dst: GuestPtr<u8>,
+    secret: Vec<u8>,
+}
+
+/// Write `secret` at `dst`, which is touched to its end before any of it is
+/// written, and free ours, which wipes it. A fault at `dst` is the program's to
+/// handle, as on Windows, and abandons the frames of the call: [`unwound`]
+/// frees it then (D1434).
+pub fn write_secret(dst: GuestPtr<u8>, secret: Vec<u8>) {
+    let mut handout = Handout { dst, secret };
+    let at = &raw mut handout as u64;
+    #[cfg(all(windows, not(target_arch = "x86")))]
+    // SAFETY: the stub calls `hand_out` with `at`, which outlives the call, and
+    // returns normally or is unwound with this function's frame.
+    unsafe {
+        minwine_bcrypt_hand_out(at);
+    }
+    #[cfg(all(windows, target_arch = "x86"))]
+    {
+        // `unwound` never ends the call, so there is no `Err`.
+        let _ = guarded_call32(unwound, hand_out as *const () as u64, [nt_types::narrow(at)]);
+    }
+    #[cfg(not(windows))]
+    hand_out(nt_types::narrow(at));
+}
+
+#[cfg(all(windows, not(target_arch = "x86")))]
+core::arch::global_asm!(
+    r#"
+    .text
+
+    // void minwine_bcrypt_hand_out(u64 at): hand_out(at) under a frame whose
+    // handler runs when the frame is unwound, and finds `at` 0x20 bytes into it.
+    .globl minwine_bcrypt_hand_out
+    .def minwine_bcrypt_hand_out; .scl 2; .type 32; .endef
+    .p2align 4
+minwine_bcrypt_hand_out:
+    .seh_proc minwine_bcrypt_hand_out
+    .seh_handler {unwound}, @unwind
+    sub rsp, 0x38
+    .seh_stackalloc 0x38
+    .seh_endprologue
+    mov [rsp + 0x20], rcx
+    call {hand_out}
+    nop
+    add rsp, 0x38
+    ret
+    .seh_endproc
+"#,
+    unwound = sym unwound,
+    hand_out = sym hand_out,
+);
+
+#[cfg(all(windows, not(target_arch = "x86")))]
+unsafe extern "system" {
+    fn minwine_bcrypt_hand_out(at: u64);
+}
+
+/// Write the secret of the [`Handout`] at `at`.
+extern "system" fn hand_out(at: Ptr) {
+    // SAFETY: `at` is `write_secret`'s `handout`, which nothing else uses until
+    // this returns.
+    let handout = unsafe { &*(at as *const Handout) };
+    probe_write(GuestSlice::new(handout.dst, handout.secret.len()));
+    write_bytes(handout.dst, &handout.secret);
+}
+
+/// The exception handler of [`hand_out`]'s frame: once the frame is given up,
+/// free the secret.
+extern "system" fn unwound(record: Ptr, frame: Ptr, _context: Ptr, _dispatcher: Ptr) -> u32 {
+    let flags = field!(GuestPtr::<ExceptionRecord>::new(nt_types::wide(record)), ExceptionRecord.exception_flags);
+    if flags.read() & ExceptionRecord::UNWIND != 0 {
+        let frame = nt_types::wide(frame);
+        #[cfg(target_arch = "x86")]
+        let at = guarded_arg32(frame, 0);
+        #[cfg(not(target_arch = "x86"))]
+        let at = read_u64(frame + 0x20);
+        // SAFETY: the stub's frame has the address of `write_secret`'s
+        // `handout`, whose frame is above it and not unwound yet; the code that
+        // read it is gone.
+        drop(unsafe { core::mem::take(&mut (*(at as *mut Handout)).secret) });
+    }
+    nt_types::abi::disposition::CONTINUE_SEARCH
 }
 
 /// The bytes of the program's output buffer at `output`, handed to `f`,
@@ -294,7 +409,6 @@ pub fn call(f: Entry, a: &[u64]) -> u32 {
 /// has exactly the prototype's (every one a 4-byte slot).
 #[cfg(target_arch = "x86")]
 pub fn call(f: Entry, a: &[u64]) -> u32 {
-    use nt_types::Ptr;
     macro_rules! by_count {
         ($($n:literal: [$($i:tt)*])*) => {
             match a.len() {
