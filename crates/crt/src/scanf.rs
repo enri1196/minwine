@@ -25,7 +25,8 @@
 //! `c`) writes nothing and ends the scan (Learn's `scanf_s`).
 //!
 //! The result is the number of assignments, or `EOF` (-1) when the input
-//! ends before the first conversion completes, as C and Learn say.
+//! ends before the first conversion completes, as C and Learn say; to ucrtbase
+//! one without an assignment is none (native run C28).
 
 use crate::strto;
 
@@ -482,6 +483,24 @@ impl<S: Scan> State<'_, S> {
         Ok(())
     }
 
+    /// The units behind a number of `end` units that begin an exponent, or hexadecimal digits,
+    /// that are not there. The scan has read them: msvcrt drops them, and to ucrtbase the whole
+    /// is no number (native run C28).
+    fn begun(&self, width: usize, end: usize) -> usize {
+        let first = self.sign(width);
+        let is = |k, c: u8| self.lower(width, k) == u32::from(c);
+        let hex = !S::OLD_FLOATS && self.at(width, first) == u32::from(b'0') && is(first + 1, b'x');
+        if hex && end == first + 1 {
+            return 1;
+        }
+        if !matches!(u8::try_from(self.at(width, first)), Ok(b'0'..=b'9' | b'.'))
+            || !is(end, if hex { b'p' } else { b'e' })
+        {
+            return 0;
+        }
+        1 + usize::from(matches!(u8::try_from(self.at(width, end + 1)), Ok(b'-' | b'+')))
+    }
+
     /// ucrtbase takes no size but `l`, `L` and `w`. msvcrt stores a `double` for `%hf` and
     /// a `float` for `%llf` and `%I64f` (native runs C18 and C19).
     fn floating(&mut self, suppress: bool, width: usize, size: Size) -> Result<(), Stop> {
@@ -512,7 +531,12 @@ impl<S: Scan> State<'_, S> {
         if end == 0 {
             return Err(Stop::Matching);
         }
-        self.i += end;
+        let begun = self.begun(width, end);
+        self.i += end + begun;
+        if begun > 0 && !S::OLD_FLOATS {
+            self.s.commit(self.i);
+            return Err(if self.s.input(self.i).is_none() { Stop::Input } else { Stop::Matching });
+        }
         if !suppress {
             let addr = self.s.arg();
             self.s.store(addr, bits, bytes);
@@ -742,7 +766,9 @@ pub fn scan_with<S: Scan>(s: &mut S, cfg: Config) -> Scanned {
     while st.s.fmt(st.f) != 0 {
         match st.directive() {
             Ok(()) => {}
-            Err(Stop::Input) if !st.converted => return Scanned { result: EOF, consumed: st.i },
+            Err(Stop::Input) if !st.converted || ucrt::<S>() && st.assigned == 0 => {
+                return Scanned { result: EOF, consumed: st.i };
+            }
             Err(_) => break,
         }
     }
@@ -965,13 +991,34 @@ mod tests {
         assert_eq!(run("5", "%d,%d").0, 1);
         assert_eq!(run("x", "x%d").0, EOF);
         assert_eq!(run("100%", "%d%%").0, 1);
-        assert_eq!(run("a", "%*c%d").0, 0);
+        assert_eq!(run("a", "%*c%d").0, EOF);
         // Learn: an unknown conversion character is an ordinary one.
         assert_eq!(run("1q2", "%d%q%d").0, 2);
         let (r, t) = run("ab", "%c%c%c");
         assert_eq!((r, t.int(0, 1), t.int(1, 1)), (2, i64::from(b'a'), i64::from(b'b')));
         let (r, t) = run("abcdef", "%3c");
         assert_eq!((r, &t.mem[..4]), (1, &b"abc\xee"[..]));
+    }
+
+    /// Native run C28.
+    #[test]
+    fn numbers_that_end_early() {
+        for (text, format, want) in [
+            ("-1", "%*3s,", -1),
+            ("4.9e-324", "%*3s,", 0),
+            ("4.9e-324", "%*4g%3s", 0),
+            ("90E\n 0.1", "%e", 0),
+            ("0e", "%g", -1),
+            ("0e+", "%4le", -1),
+            ("0x", "%g", -1),
+            ("0x1p", "%g", -1),
+            ("1.e5x", "%g", 1),
+            (".e5", "%g", 0),
+            ("0Z", "%g", 1),
+            ("1e+7", "%*lf%3s", -1),
+        ] {
+            assert_eq!(run(text, format).0, want, "{text} {format}");
+        }
     }
 
     #[test]

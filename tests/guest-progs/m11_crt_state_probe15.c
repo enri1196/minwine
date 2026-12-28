@@ -53,7 +53,7 @@ static void classes_of_bytes(void) {
     all_values("page 932");
     for (int i = 24; i < 39; i++)
         if (i != 35)
-            values(byte_classes[i], 0x8100, 0x8500);
+            values(byte_classes[i], 0x8100, 0xfd00);
     setlocale(0, "en-US");
     all_values("page 932 in English");
     _setmbcp(-3);

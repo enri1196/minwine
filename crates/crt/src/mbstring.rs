@@ -209,12 +209,6 @@ pub fn map_case<B: Bytes + ?Sized>(s: &mut B, n: usize, page: Page, map: impl Fn
     true
 }
 
-/// `_ismbcspace` (Learn "_ismbc routines"): `c` is 0x20 or 0x09 to 0x0D;
-/// Learn's table names no double-byte white space.
-pub fn mbc_space(c: u32) -> bool {
-    c == 0x20 || (0x09..=0x0d).contains(&c)
-}
-
 // ------------------------------------------- the multibyte code page (D896)
 
 /// `_mbctype`'s bits (the SDK's `mbctype.h`): `MS` a single-byte letter of
@@ -653,33 +647,41 @@ pub const DB_DIGIT: u8 = 0x08;
 pub const DB_SPACE: u8 = 0x10;
 pub const DB_PUNCT: u8 = 0x20;
 pub const DB_BLANK: u8 = 0x40;
+/// `_ismbcprint` alone has it.
+pub const DB_PRINT: u8 = 0x80;
 
 /// The classes of a legal double-byte character of code page 932, as the
-/// `_ismbc*` functions answer for it (D897). r3 observes `_ismbcalpha` and
-/// `_ismbcupper(0x8260)`, `_ismbclower(0x8281)`, `_ismbcdigit(0x824F)`,
-/// `_ismbcspace(0x8140)`, `_ismbcprint(0x8140)`, not `_ismbcgraph(0x8140)`,
-/// and `_ismbcpunct(0x8141)`: the Unicode classes of the characters, which
-/// Learn's tables do not give. The rest is inferred from JIS X 0208's
-/// published layout, each row classed as those samples are: row 1 the
-/// ideographic space (white space and blank) and symbols (punctuation; the
-/// iteration and length marks and the ideographic marks of 0x8152 to
-/// 0x815B letters), row 2's assigned symbols, row 3's full-width digits and
-/// Latin letters, rows 4 and 5 kana, rows 6 and 7 Greek and Cyrillic
-/// letters with their case, row 8 box drawing, and the kanji of levels 1
-/// and 2 letters. Vendor rows (NEC, IBM) are not classed.
+/// `_ismbc*` functions answer for it: rows 1 to 8 as native run C29 has them. The kanji of
+/// levels 1 and 2 are letters (inferred), and the characters of the vendors' rows are not
+/// classed.
 pub fn class_932(c: u32) -> u8 {
     if !Page(932).legal(c) {
         return 0;
     }
     match c {
         0x8140 => DB_SPACE | DB_BLANK,
-        0x8152..=0x8155 | 0x8158..=0x815b => DB_ALPHA,
-        0x8141..=0x81ac | 0x81b8..=0x81bf | 0x81c8..=0x81ce | 0x81da..=0x81e8 | 0x81f0..=0x81f7 | 0x81fc => DB_PUNCT,
+        0x8152..=0x8155 | 0x8157..=0x815b => DB_ALPHA,
+        0x81f0 => DB_ALPHA | DB_UPPER,
+        0x8141..=0x8149
+        | 0x814c
+        | 0x814e
+        | 0x8151
+        | 0x8156
+        | 0x815c..=0x815f
+        | 0x8163..=0x817a
+        | 0x817c..=0x817e
+        | 0x8180
+        | 0x818b..=0x818d
+        | 0x8193..=0x8198
+        | 0x81a6
+        | 0x81f1
+        | 0x81f5..=0x81f7 => DB_PUNCT,
+        0x814a..=0x81ac | 0x81b8..=0x81bf | 0x81c8..=0x81ce | 0x81da..=0x81e8 | 0x81f2..=0x81f4 | 0x81fc => DB_PRINT,
         0x824f..=0x8258 => DB_DIGIT,
         0x8260..=0x8279 | 0x839f..=0x83b6 | 0x8440..=0x8460 => DB_ALPHA | DB_UPPER,
         0x8281..=0x829a | 0x83bf..=0x83d6 | 0x8470..=0x8491 => DB_ALPHA | DB_LOWER,
         0x829f..=0x82f1 | 0x8340..=0x8396 | 0x889f..=0x9872 | 0x989f..=0xeaa4 => DB_ALPHA,
-        0x849f..=0x84be => DB_PUNCT,
+        0x849f..=0x84be => DB_PRINT,
         _ => 0,
     }
 }
@@ -855,16 +857,6 @@ mod tests {
             assert_eq!((page.double_case(upper, false), page.double_case(lower, true)), (lower, upper));
             assert_eq!((page.double_case(upper, true), page.double_case(lower, false)), (upper, lower));
             assert_eq!(Page(936).double_case(upper, false), upper);
-        }
-    }
-
-    #[test]
-    fn white_space() {
-        for c in [0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20] {
-            assert!(mbc_space(c));
-        }
-        for c in [0x08, 0x0e, 0x1f, 0x21, 0xa0, 0x8140, 0] {
-            assert!(!mbc_space(c));
         }
     }
 
@@ -1089,6 +1081,10 @@ mod tests {
         assert_eq!(
             (class_932(0x82a0), class_932(0x889f), class_932(0x817f), class_932(0x8259)),
             (DB_ALPHA, DB_ALPHA, 0, 0)
+        );
+        assert_eq!(
+            (class_932(0x81f0), class_932(0x817b), class_932(0x84a0), class_932(0x81f7)),
+            (DB_ALPHA | DB_UPPER, DB_PRINT, DB_PRINT, DB_PUNCT)
         );
     }
 

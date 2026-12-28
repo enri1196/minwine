@@ -147,18 +147,14 @@ pub fn p_mbcasemap_in(st: impl Crt) -> GuestPtr<u8> {
 
 /// `_ismbb*` (Learn "_ismbb routines"): byte `c` (its low byte) has one of
 /// the `LC_CTYPE` classes `mask` or one of the page's `_mbctype` bits
-/// `kmask`; the nonzero answer is the class or the bit. `_ismbbblank` also
-/// takes a tab, as `isblank` does.
+/// `kmask`: 1, or 64 for `_ismbbblank` of a tab (native run C29).
 pub fn mbb_in(st: impl Crt, c: u32, mask: u32, kmask: u8, locale: LocalePtr) -> i32 {
     let b = c as u8;
-    let k = page_of(st, locale).bits(b) & kmask;
-    if k != 0 {
-        return i32::from(k);
-    }
     if mask == BLANK && b == 0x09 {
         return BLANK as i32;
     }
-    narrow_at(st, ctype(st, locale), i32::from(b), mask)
+    let of_page = page_of(st, locale).bits(b) & kmask != 0;
+    (of_page || narrow_at(st, ctype(st, locale), i32::from(b), mask) != 0).into()
 }
 
 /// `_ismbblead` (D435, D890) and `_ismbblead_l` (D896): nonzero (1) for a
@@ -177,36 +173,25 @@ pub fn double_byte_class(st: impl Crt, c: u32, locale: LocalePtr, db: u8) -> i32
     i32::from(page.kanji() && mbs::class_932(c) & db != 0)
 }
 
-/// `_ismbcspace`'s single bytes: `_SPACE` (as `isspace`) for 0x20 and 0x09
-/// to 0x0D (Learn's "_ismbc routines" table), whatever the locale; msvcrt's
-/// is `isspace`, with 0xA0 on code page 1252 (r1, D1402).
-pub fn space_byte<S: Crt>(st: S, c: u32, locale: LocalePtr) -> i32 {
-    if S::LEGACY_TEXT {
-        return narrow_at(st, ctype(st, locale), c as i32, SPACE);
-    }
-    if mbs::mbc_space(c) { SPACE as i32 } else { 0 }
+/// `isspace` of the `LC_CTYPE` locale, the single bytes of `_ismbcspace` (r1 and native run
+/// C29, D1402).
+pub fn space_byte(st: impl Crt, c: u32, locale: LocalePtr) -> i32 {
+    narrow_at(st, ctype(st, locale), c as i32, SPACE)
 }
 
-/// `isdigit`, `islower` and `isupper` of the `LC_CTYPE` locale, the single
-/// bytes of `_ismbcdigit`, `_ismbclower` and `_ismbcupper` (Learn's 932
-/// examples: the ASCII digits and letters). msvcrt's two cases are the page's
-/// instead, in the "C" locale too (r1, D1402).
+/// `isdigit` of the `LC_CTYPE` locale, the single bytes of `_ismbcdigit`.
 pub fn digit_byte(st: impl Crt, c: u32, locale: LocalePtr) -> i32 {
     narrow_at(st, ctype(st, locale), c as i32, DIGIT)
 }
 
-pub fn lower_byte<S: Crt>(st: S, c: u32, locale: LocalePtr) -> i32 {
-    if S::LEGACY_TEXT {
-        return i32::from(matches!(page_case(st, locale, c as u8), Some((_, false)))) * LOWER as i32;
-    }
-    narrow_at(st, ctype(st, locale), c as i32, LOWER)
+/// The single bytes of `_ismbclower` and `_ismbcupper`: 1 for a letter of that case of the
+/// page, whatever the `LC_CTYPE` locale (r1 and native run C28, D1402).
+pub fn lower_byte(st: impl Crt, c: u32, locale: LocalePtr) -> i32 {
+    matches!(page_case(st, locale, c as u8), Some((_, false))).into()
 }
 
-pub fn upper_byte<S: Crt>(st: S, c: u32, locale: LocalePtr) -> i32 {
-    if S::LEGACY_TEXT {
-        return i32::from(matches!(page_case(st, locale, c as u8), Some((_, true)))) * UPPER as i32;
-    }
-    narrow_at(st, ctype(st, locale), c as i32, UPPER)
+pub fn upper_byte(st: impl Crt, c: u32, locale: LocalePtr) -> i32 {
+    matches!(page_case(st, locale, c as u8), Some((_, true))).into()
 }
 
 /// `_ismbclegal` (Learn): `c` is a lead byte then a trail byte of the
@@ -1258,7 +1243,7 @@ macro_rules! mbb {
 mbb! {
     ismbbalnum_in = ALPHA | DIGIT, mbs::MS;
     ismbbalpha_in = ALPHA, mbs::MS;
-    ismbbblank_in = BLANK, 0;
+    ismbbblank_in = BLANK, mbs::MP;
     ismbbgraph_in = PUNCT | ALPHA | DIGIT, mbs::MS | mbs::MP;
     ismbbprint_in = BLANK | PUNCT | ALPHA | DIGIT, mbs::MS | mbs::MP;
     ismbbpunct_in = PUNCT, mbs::MP;
@@ -1291,7 +1276,7 @@ mbc_class! {
     ismbcalnum_in = ismbbalnum_in, mbs::DB_ALPHA | mbs::DB_DIGIT;
     ismbcalpha_in = ismbbalpha_in, mbs::DB_ALPHA;
     ismbcgraph_in = ismbbgraph_in, mbs::DB_ALPHA | mbs::DB_DIGIT | mbs::DB_PUNCT;
-    ismbcprint_in = ismbbprint_in, mbs::DB_ALPHA | mbs::DB_DIGIT | mbs::DB_PUNCT | mbs::DB_BLANK;
+    ismbcprint_in = ismbbprint_in, mbs::DB_ALPHA | mbs::DB_DIGIT | mbs::DB_PUNCT | mbs::DB_BLANK | mbs::DB_PRINT;
     ismbcpunct_in = ismbbpunct_in, mbs::DB_PUNCT;
     ismbcblank_in = ismbbblank_in, mbs::DB_BLANK;
     ismbcdigit_in = digit_byte, mbs::DB_DIGIT;
