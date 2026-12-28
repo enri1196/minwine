@@ -163,11 +163,15 @@ pub fn args(t: &(impl Text + ?Sized)) -> usize {
 }
 
 /// `PathRemoveArgs`: the path without its arguments and the spaces before
-/// them.
+/// them. The last of these becomes a terminator too, so that the arguments
+/// stand after one (run 52348517945).
 pub fn remove_args(t: &mut (impl TextMut + ?Sized)) {
-    let i = command_end(t);
-    if t.at(i) != NUL {
-        t.put(i, NUL);
+    let (end, args) = (command_end(t), args(t));
+    if args > end {
+        t.put(end, NUL);
+        if t.at(args) != NUL {
+            t.put(args - 1, NUL);
+        }
     }
 }
 
@@ -330,7 +334,9 @@ fn split_name(t: &(impl Text + ?Sized)) -> (u16, usize) {
 /// `PathCompactPathEx`: `t` in at most `room` characters, written by `push`:
 /// as much of its start as fits before "...\" and the file name, then the
 /// file name cut with an ellipsis of its own (Learn). Below that only dots
-/// are left (inferred). A path that has just the room is shortened as well (run
+/// are left, with the separator as the fourth character, and a room of up to
+/// five has nothing else even when a name of one letter would fit (run
+/// 52351796023). A path that has just the room is shortened as well (run
 /// 52106714478).
 pub fn compact(t: &(impl Text + ?Sized), room: usize, mut push: impl FnMut(u16)) {
     let n = t.len();
@@ -341,7 +347,8 @@ pub fn compact(t: &(impl Text + ?Sized), room: usize, mut push: impl FnMut(u16))
     let mut left = room;
     if name > 0 {
         let whole = ELLIPSIS + 1 + (n - name);
-        if whole <= room {
+        let fits = whole <= room && room > ELLIPSIS + 2;
+        if fits {
             (0..room - whole).for_each(|i| push(t.at(i)));
         }
         if room > ELLIPSIS {
@@ -349,7 +356,7 @@ pub fn compact(t: &(impl Text + ?Sized), room: usize, mut push: impl FnMut(u16))
             push(sep);
             left -= ELLIPSIS + 1;
         }
-        if whole <= room {
+        if fits {
             return (name..n).for_each(|i| push(t.at(i)));
         }
     }
@@ -358,46 +365,53 @@ pub fn compact(t: &(impl Text + ?Sized), room: usize, mut push: impl FnMut(u16))
     (0..left.min(ELLIPSIS)).for_each(|_| push(DOT));
 }
 
-/// What fits in a width.
+/// How `PathCompactPath` writes a path for a width.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fit {
-    /// The whole path.
     Whole,
-    /// This many of its first characters, then "...\" and the name.
-    Cut(usize),
-    /// Not even the name.
-    Nothing,
+    /// This many of its first characters, then "...\" and the file name.
+    Start(usize),
+    /// "...\" when there is a path before the file name, and this many of the
+    /// name's characters with an ellipsis after them.
+    Name(usize),
 }
 
-/// How `PathCompactPath` shortens a path of `n` units for a width that
-/// `fits` tests, given how many of its first characters stay before
-/// "...\" and the name: with the most characters that do.
-pub fn compact_width(name: usize, mut fits: impl FnMut(Option<usize>) -> bool) -> Fit {
-    if fits(None) {
+/// The shape with the most characters of `t` that `fits` accepts. Where nothing
+/// does it is the whole name with its ellipsis (run 52351796023, which also has
+/// a backslash for the separator of any path).
+pub fn compact_width(t: &(impl Text + ?Sized), mut fits: impl FnMut(Fit) -> bool) -> Fit {
+    if fits(Fit::Whole) {
         return Fit::Whole;
     }
-    if name == 0 || !fits(Some(0)) {
-        return Fit::Nothing;
-    }
     // The width grows with the characters: halve the range.
-    let (mut good, mut bad) = (0, name);
-    while bad - good > 1 {
-        let mid = (good + bad) / 2;
-        if fits(Some(mid)) { good = mid } else { bad = mid }
-    }
-    Fit::Cut(good)
+    let mut most = |all: usize, shape: fn(usize) -> Fit| {
+        if !fits(shape(0)) {
+            return None;
+        }
+        let (mut good, mut bad) = (0, all);
+        while bad - good > 1 {
+            let mid = (good + bad) / 2;
+            if fits(shape(mid)) { good = mid } else { bad = mid }
+        }
+        Some(shape(good))
+    };
+    let (n, name) = (t.len(), legacy::find_file_name(t));
+    let start = if name > 0 { most(name, Fit::Start) } else { None };
+    start.or_else(|| most(n - name + 1, Fit::Name)).unwrap_or(Fit::Name(n - name))
 }
 
-/// The text of [`compact_width`]'s `keep`.
-pub fn compacted<'a>(t: &'a (impl Text + ?Sized), keep: usize) -> impl Iterator<Item = u16> + 'a {
-    let (sep, name) = split_name(t);
-    let n = t.len();
-    (0..keep).map(|i| t.at(i)).chain([DOT, DOT, DOT, sep]).chain((name..n).map(|i| t.at(i)))
-}
-
-/// Where the file name of `t` starts, 0 when it has no path before it.
-pub fn name_at(t: &(impl Text + ?Sized)) -> usize {
-    split_name(t).1
+/// The text of a [`Fit`].
+pub fn compacted<'a>(t: &'a (impl Text + ?Sized), fit: Fit) -> impl Iterator<Item = u16> + 'a {
+    let (n, name) = (t.len(), legacy::find_file_name(t));
+    let dots = [DOT; ELLIPSIS];
+    let (start, middle, part, end) = match fit {
+        Fit::Whole => (n, false, n..n, false),
+        Fit::Start(keep) => (keep, true, name..n, false),
+        Fit::Name(keep) => (0, name > 0, name..name + keep, true),
+    };
+    let middle = middle.then(|| dots.into_iter().chain([BACKSLASH])).into_iter().flatten();
+    let end = end.then_some(dots).into_iter().flatten();
+    (0..start).map(|i| t.at(i)).chain(middle).chain(part.map(|i| t.at(i))).chain(end)
 }
 
 /// `PathUnExpandEnvStrings`: does `t` begin with the folder `value`, whole
@@ -572,17 +586,12 @@ mod tests {
     fn widths() {
         // One pixel a character.
         let t = w("C:\\path1\\path2\\sample.txt");
-        let run =
-            |dx: usize| match compact_width(name_at(&t), |k| k.map_or(t.len(), |k| compacted(&t, k).count()) <= dx) {
-                Fit::Whole => s("whole".encode_utf16()),
-                Fit::Cut(k) => s(compacted(&t, k)),
-                Fit::Nothing => String::new(),
-            };
-        assert_eq!(run(25), "whole");
+        let run = |dx: usize| s(compacted(&t, compact_width(&t, |fit| compacted(&t, fit).count() <= dx)));
+        assert_eq!(run(25), "C:\\path1\\path2\\sample.txt");
         assert_eq!(run(23), "C:\\path1\\...\\sample.txt");
         assert_eq!(run(20), "C:\\pat...\\sample.txt");
         assert_eq!(run(14), "...\\sample.txt");
-        assert_eq!(run(13), "");
+        assert_eq!(run(13), "...\\sample...");
     }
 
     #[test]

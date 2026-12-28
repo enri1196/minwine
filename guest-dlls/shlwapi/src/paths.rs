@@ -1,328 +1,325 @@
-//! shlwapi's own path helpers (M11, D1324): the ones kernelbase has no name
+//! shlwapi's own path helpers (M11, D1324, D1467): the ones kernelbase has no name
 //! for. The rules are `shell::paths`'; the file system, the registry and the
-//! window's font are asked here.
+//! window's font are asked here. A path that is used more than once is copied first, so
+//! that each use has the same one.
 
-use guest_common::exports_aw;
-use guest_common::ptr;
-use shell::paths::Fit;
-use shell::text::{Text, TextMut};
-use shell::{legacy, paths, utf16z};
+use nt_types::abi::{Rect, Size, Win32FindDataW};
+use shell::legacy;
+use shell::paths::{self, Fit, MAX_PATH};
+use shell::text::utf16;
 
-use crate::base::{self, Wide, g};
+use crate::handle::{HDc, HKey, Hwnd, Owned, Win32, WindowDc, window_font};
 use crate::imports as k;
 use crate::late;
+use crate::ptr::{GuestPtr, GuestSlice, keeping, start_of, start_of_mut};
+use crate::text::{Case, InPlace, NoMemory, Text, Unit, copied, mapped, numbers, optional, put_last, zeros};
+use crate::widths;
 
 const FALSE: u32 = 0;
 const TRUE: u32 = 1;
-const INVALID_FILE_ATTRIBUTES: u32 = u32::MAX;
+pub const INVALID_FILE_ATTRIBUTES: u32 = u32::MAX;
+pub const DIRECTORY: u32 = 0x10;
 const READONLY: u32 = 1;
 const SYSTEM: u32 = 4;
-const DIRECTORY: u32 = 0x10;
-const HKEY_CLASSES_ROOT: u64 = 0xFFFF_FFFF_8000_0000;
-/// `RRF_RT_REG_SZ`.
-const REG_SZ_ONLY: u32 = 2;
-const WM_GETFONT: u32 = 0x31;
-
-/// The string at `p` in UTF-16 with its terminator; `None` for NULL.
-pub fn terminated(p: u64, wide: bool) -> Option<Wide> {
-    if p == 0 {
-        return None;
-    }
-    let mut t = base::text_of(p, wide)?;
-    base::push(&mut t, [0])?;
-    Some(t)
-}
-
-pub fn at(t: &Wide) -> u64 {
-    t.as_ptr() as u64
-}
-
-fn attributes(p: u64, wide: bool) -> u32 {
-    if wide { k::GetFileAttributesW(p) } else { k::GetFileAttributesA(p) }
-}
+const BACKSLASH: u16 = b'\\' as u16;
 
 /// The attributes of a folder, `None` for a file or nothing.
-fn folder(p: u64, wide: bool) -> Option<u32> {
-    let a = if p == 0 { INVALID_FILE_ATTRIBUTES } else { attributes(p, wide) };
+fn folder(path: &Text) -> Option<u32> {
+    let a = k::GetFileAttributesW(path.ptr());
     (a != INVALID_FILE_ATTRIBUTES && a & DIRECTORY != 0).then_some(a)
 }
 
 /// Learn, "How to Customize Folders with Desktop.ini": `PathMakeSystemFolder`
-/// "sets the read-only bit on the folder"; the system bit counts too
-/// (inferred).
+/// "sets the read-only bit on the folder"; the system bit counts too (run C41).
 fn is_system(attributes: u32) -> bool {
     attributes != INVALID_FILE_ATTRIBUTES && attributes & DIRECTORY != 0 && attributes & (READONLY | SYSTEM) != 0
 }
 
-/// Give a folder these attributes. minwine's file layer keeps no read-only or
-/// system bit for a folder, so a change it does not keep is a failure and not
-/// a false success.
-fn set_folder(p: u64, wide: bool, value: u32) -> u32 {
-    const ERROR_NOT_SUPPORTED: u32 = 50;
-    let set = if wide { k::SetFileAttributesW(p, value) } else { k::SetFileAttributesA(p, value) };
-    if set == 0 {
+/// Give the folder at `path` the attributes that `change` makes of its own. minwine's
+/// file layer keeps no read-only or system bit for a folder, so a change it does not keep
+/// is a failure and not a false success.
+fn change_folder<T: Unit>(path: GuestPtr<T>, change: impl FnOnce(u32) -> u32) -> u32 {
+    let Ok(Some(path)) = copied(optional(path)) else { return FALSE };
+    let Some(value) = folder(&path).map(change) else { return FALSE };
+    if k::SetFileAttributesW(path.ptr(), value) == 0 {
         return FALSE;
     }
-    if is_system(attributes(p, wide)) != is_system(value) {
-        k::SetLastError(ERROR_NOT_SUPPORTED);
+    if is_system(k::GetFileAttributesW(path.ptr())) != is_system(value) {
+        k::SetLastError(Win32::NOT_SUPPORTED);
         return FALSE;
     }
     TRUE
 }
 
-/// A folder that a function writes to a buffer of `size` characters.
-fn system_folder(get: fn(u64, u32) -> u32) -> Option<Wide> {
-    let mut v = base::zeros::<u16>(paths::MAX_PATH)?;
-    let n = get(v.as_mut_ptr() as u64, paths::MAX_PATH as u32) as usize;
-    v.truncate(n);
-    (0 < n && n < paths::MAX_PATH).then_some(v)
+/// A folder that a function writes to a buffer of so many characters.
+fn system_folder(get: fn(GuestPtr<u16>, u32) -> u32) -> Result<Text, NoMemory> {
+    Text::filled(MAX_PATH, |to| match get(to.ptr(), MAX_PATH as u32) as usize {
+        n if n < MAX_PATH => n,
+        _ => 0,
+    })
 }
 
-/// `folder\name`, if it is a file and fits in `MAX_PATH`.
-fn file_in(folder: &[u16], name: &Wide) -> Option<Wide> {
-    if folder.is_empty() {
-        return None;
+/// `folder\name`, if it is there and has room in `MAX_PATH` characters: a file, or a
+/// folder too (run C41).
+fn found_in(folder: &[u16], name: &Text) -> Result<Option<Text>, NoMemory> {
+    if folder.is_empty() || folder.len() + name.units().len() + 2 > MAX_PATH {
+        return Ok(None);
     }
-    let mut path = base::empty();
-    let sep = (folder.last() != Some(&0x5C)).then_some(0x5C);
-    base::push(&mut path, folder.iter().copied().chain(sep).chain(name.iter().copied()))?;
-    let a = k::GetFileAttributesW(at(&path));
-    (path.len() <= paths::MAX_PATH && a != INVALID_FILE_ATTRIBUTES && a & DIRECTORY == 0).then_some(path)
+    // One more for the separator and one for the NUL.
+    let mut path = zeros::<u16>(MAX_PATH)?;
+    if legacy::combine(&mut InPlace(start_of_mut(&mut path)), Some(folder), Some(name), false).is_none() {
+        return Ok(None);
+    }
+    let path = Text::of(path)?.up_to_nul();
+    Ok((k::GetFileAttributesW(path.ptr()) != INVALID_FILE_ATTRIBUTES).then_some(path))
 }
 
-/// The first of the caller's folders, the system folders and those of PATH
-/// that has the file.
-fn on_path(name: &Wide, others: u64, wide: bool) -> Option<Wide> {
+/// The value of the variable PATH, empty without one.
+fn path_variable() -> Result<Text, NoMemory> {
+    let name = utf16::<5>("PATH");
+    let mut size = 0;
+    loop {
+        // Another thread may set it between the two calls.
+        let mut need = 0;
+        let value = Text::filled(size as usize, |to| {
+            need = k::GetEnvironmentVariableW(start_of(&name), to.ptr(), size);
+            if need < size { need as usize } else { 0 }
+        })?;
+        if need < size || need == 0 {
+            return Ok(value);
+        }
+        size = need;
+    }
+}
+
+/// The first of the caller's folders, the system folders and those of PATH that has the
+/// file.
+fn on_path<T: Unit>(name: &Text, others: GuestPtr<GuestPtr<T>>) -> Result<Option<Text>, NoMemory> {
     let mut entry = others;
-    while entry != 0 {
-        let folder = ptr::read_ptr(entry);
-        if folder == 0 {
-            break;
+    while !entry.is_null() {
+        let Some(folder) = optional(entry.read()) else { break };
+        let folder = T::copied(folder)?;
+        if let Some(found) = found_in(folder.units(), name)? {
+            return Ok(Some(found));
         }
-        if let Some(found) = file_in(&base::text_of(folder, wide)?, name) {
-            return Some(found);
-        }
-        entry += ptr::PTR_BYTES;
+        entry = entry.add(1);
     }
-    for get in [k::GetSystemDirectoryW as fn(u64, u32) -> u32, k::GetWindowsDirectoryW] {
-        if let Some(found) = system_folder(get).and_then(|f| file_in(&f, name)) {
-            return Some(found);
+    for get in [k::GetSystemDirectoryW as fn(GuestPtr<u16>, u32) -> u32, k::GetWindowsDirectoryW] {
+        if let Some(found) = found_in(system_folder(get)?.units(), name)? {
+            return Ok(Some(found));
         }
     }
-    let key = utf16z!("PATH");
-    let size = k::GetEnvironmentVariableW(key, 0, 0);
-    let mut list = base::zeros::<u16>(size as usize)?;
-    let n = k::GetEnvironmentVariableW(key, list.as_mut_ptr() as u64, size);
-    list.truncate((n as usize).min(size as usize));
-    list.split(|&c| c == u16::from(b';')).find_map(|f| file_in(f, name))
+    let list = path_variable()?;
+    for folder in list.units().split(|&c| c == u16::from(b';')) {
+        if let Some(found) = found_in(folder, name)? {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
 }
 
-/// The width of `units` in the font of `dc`.
-fn width(dc: u64, units: impl Iterator<Item = u16>) -> Option<i32> {
-    let mut text = base::empty();
-    base::push(&mut text, units)?;
-    let mut size = [0i32; 2];
-    late::GetTextExtentPoint32W(dc, at(&text), text.len() as i32, base::addr_of(&mut size));
-    Some(size[0])
+/// The width of `units` in the font of `dc`: 0 without one.
+fn width(dc: HDc, units: impl Iterator<Item = u16>) -> Result<i32, NoMemory> {
+    let text = Text::of(units)?;
+    let mut size = Size { cx: 0, cy: 0 };
+    late::GetTextExtentPoint32W(dc, text.ptr(), text.units().len() as i32, GuestPtr::of(&mut size));
+    Ok(size.cx)
 }
 
 /// `PathCompactPath` on a UTF-16 path: what the text becomes.
-fn compact(dc: u64, path: &[u16], dx: u32) -> Option<Wide> {
-    // Without a DC, the screen's and its font (inferred).
-    let own = if dc == 0 { late::GetDC(0) } else { 0 };
-    let dc = if dc == 0 { own } else { dc };
-    let mut memory = true;
-    let result = paths::compact_width(paths::name_at(path), |keep| {
-        let w = match keep {
-            None => width(dc, path.iter().copied()),
-            Some(n) => width(dc, paths::compacted(path, n)),
-        };
-        memory &= w.is_some();
-        w.is_some_and(|w| w <= dx.min(i32::MAX as u32) as i32)
-    });
-    if own != 0 {
-        late::ReleaseDC(0, own);
-    }
-    let mut text = base::empty();
-    match result {
-        Fit::Whole => base::push(&mut text, path.iter().copied())?,
-        Fit::Cut(keep) => base::push(&mut text, paths::compacted(path, keep))?,
-        // Learn's program gets "...\sample.txt" for a width it does not fit.
-        Fit::Nothing if paths::name_at(path) > 0 => base::push(&mut text, paths::compacted(path, 0))?,
-        Fit::Nothing => base::push(&mut text, path.iter().copied())?,
-    }
-    memory.then_some(text)
+fn compact(dc: HDc, path: &Text, dx: u32) -> Result<Text, NoMemory> {
+    let most = i32::try_from(dx).unwrap_or(i32::MAX);
+    let mut memory = Ok(());
+    let mut fits = |fit: Fit| match width(dc, paths::compacted(path, fit)) {
+        Ok(w) => w <= most,
+        Err(e) => {
+            memory = Err(e);
+            true
+        }
+    };
+    let fit = paths::compact_width(path, &mut fits);
+    memory?;
+    Text::of(paths::compacted(path, fit))
 }
 
-exports_aw! {
+widths! {
     /// `PTSTR PathBuildRoot(PTSTR pszRoot, int iDrive)`: an empty string for a
-    /// number that is no drive's (run 52106714478).
-    fn PathBuildRootA/PathBuildRootW(root: Ptr, drive: i32; wide) -> u64 {
-        if root != 0 {
-            let mut r = g(root, wide);
-            let text = if (0..26).contains(&drive) { [b'A' + drive as u8, b':', b'\\', 0] } else { [0; 4] };
-            let n = text.iter().position(|&b| b == 0).unwrap_or(0);
-            text[..=n].iter().enumerate().for_each(|(i, &b)| r.put(i, u16::from(b)));
+    /// number that is no drive's (run 52106714478). NULL is an error of the A form
+    /// alone (run C41).
+    fn PathBuildRootA/PathBuildRootW(root: GuestPtr<T>, drive: i32) -> GuestPtr<T> {
+        if T::WIDE || !root.is_null() {
+            let text = if (0..26).contains(&drive) { &[b'A' + drive as u8, b':', b'\\', 0][..] } else { &[0] };
+            text.iter().enumerate().for_each(|(i, &b)| root.add(i).write(T::of(b.into())));
         }
         root
     }
     /// `BOOL PathCompactPathEx(PTSTR pszOut, PCTSTR pszSrc, UINT cchMax, DWORD
-    /// dwFlags)`: `dwFlags` has no meaning Learn names.
-    fn PathCompactPathExA/PathCompactPathExW(out: Ptr, src: Ptr, cch: u32, _flags: u32; wide) -> u32 {
-        if out == 0 || src == 0 || cch == 0 {
+    /// dwFlags)`: `dwFlags` has no meaning Learn names. All of the room is filled (run
+    /// C41). Where the two buffers are one, Windows loses the text; it is shortened here.
+    fn PathCompactPathExA/PathCompactPathExW(out: GuestPtr<T>, src: GuestPtr<T>, cch: u32, _flags: u32) -> u32 {
+        if out.is_null() || src.is_null() || cch == 0 {
             return FALSE;
         }
-        // The buffer may be the source's own.
-        let Some(text) = base::copy_of(src, wide) else { return FALSE };
-        let (mut o, mut n) = (g(out, wide), 0);
-        paths::compact(&g(text.addr(), wide), cch as usize - 1, |u| {
-            o.put(n, u);
-            n += 1;
+        let Ok(text) = Text::of(numbers(T::measure(src))) else { return FALSE };
+        let room = GuestSlice::new(out, cch as usize);
+        keeping(text.up_to_nul(), |text| {
+            room.fill(T::NUL);
+            let mut n = 0;
+            paths::compact(text, room.len() - 1, |c| {
+                room.set(n, T::of(c));
+                n += 1;
+            });
         });
-        g(out, wide).put(n, 0);
         TRUE
     }
     /// `BOOL PathCompactPath(HDC hDC, PTSTR pszPath, UINT dx)`: TRUE for a
-    /// width that not even the file name fits, too (run 52106714478).
-    fn PathCompactPathA/PathCompactPathW(dc: SPtr, path: Ptr, dx: u32; wide) -> u32 {
-        if path == 0 {
-            return FALSE;
-        }
-        let Some(text) = base::text_of(path, wide).and_then(|t| compact(dc, &t, dx)) else { return FALSE };
-        // "...\" can be longer than what it replaces: the buffer holds
-        // MAX_PATH characters (Learn).
-        base::put(&text, path, paths::MAX_PATH.max(text.len() + 1), wide);
-        TRUE
+    /// width that not even the file name fits, too (run 52106714478), and without a path
+    /// (run C43).
+    fn PathCompactPathA/PathCompactPathW(dc: HDc, path: GuestPtr<T>, dx: u32) -> u32 {
+        let Some(text) = optional(path) else { return TRUE };
+        // "...\" can be longer than what it replaces: the buffer holds MAX_PATH
+        // characters (Learn).
+        let room = MAX_PATH.max(text.len() + 1);
+        let shown = T::copied(text).and_then(|text| {
+            if !dc.is_null() {
+                return compact(dc, &text, dx);
+            }
+            // The screen's and its font (inferred).
+            let screen = WindowDc::screen();
+            compact(screen.get(), &text, dx)
+        });
+        shown.and_then(|text| put_last(text, path, room)).is_ok().into()
     }
     /// `void PathSetDlgItemPath(HWND hDlg, int id, PCTSTR pszPath)`: the path
-    /// shortened to the control's client width in the control's font.
-    fn PathSetDlgItemPathA/PathSetDlgItemPathW(dialog: SPtr, id: i32, path: Ptr; wide) -> () {
+    /// shortened to the control's client width in the control's font; in a control without
+    /// one the whole path, and without a path an empty text. Learn says `void`; Windows
+    /// answers TRUE, or FALSE without the control (run C46).
+    fn PathSetDlgItemPathA/PathSetDlgItemPathW(dialog: Hwnd, id: i32, path: GuestPtr<T>) -> u32 {
         let control = late::GetDlgItem(dialog, id);
-        let Some(text) = (path != 0).then(|| base::text_of(path, wide)).flatten().filter(|_| control != 0) else {
-            return;
-        };
-        let mut rect = [0i32; 4];
-        late::GetClientRect(control, base::addr_of(&mut rect));
-        let dc = late::GetDC(control);
-        let font = late::SendMessageW(control, WM_GETFONT, 0, 0);
-        let old = if font != 0 { late::SelectObject(dc, font) } else { 0 };
-        let shown = compact(dc, &text, (rect[2] - rect[0]).max(0) as u32);
-        if old != 0 {
-            late::SelectObject(dc, old);
+        if control.is_null() {
+            return FALSE;
         }
-        late::ReleaseDC(control, dc);
-        if let Some(mut shown) = shown
-            && base::push(&mut shown, [0]).is_some()
-        {
-            late::SetWindowTextW(control, at(&shown));
+        let path = optional(path);
+        // The control's procedure is the program's.
+        let font = window_font(control);
+        let set = |text: Text| keeping(text, |text| late::SetWindowTextW(control, text.ptr())).1;
+        let Ok(text) = copied(path) else { return FALSE };
+        let text = text.unwrap_or(Text::new());
+        if font.is_null() || text.is_empty() {
+            return set(text);
         }
+        let mut rect = Rect { left: 0, top: 0, right: 0, bottom: 0 };
+        late::GetClientRect(control, GuestPtr::of(&mut rect));
+        let dc = WindowDc::of(control, font);
+        let shown = compact(dc.get(), &text, (rect.right - rect.left).max(0) as u32);
+        drop(dc);
+        drop(text);
+        shown.map_or(FALSE, set)
     }
-    /// `BOOL PathFindOnPath(PTSTR pszPath, PZPCTSTR ppszOtherDirs)`: a file,
-    /// by its name alone (inferred); the buffer holds `MAX_PATH` characters.
-    fn PathFindOnPathA/PathFindOnPathW(path: Ptr, others: Ptr; wide) -> u32 {
-        if path == 0 || g(path, wide).is_empty() || !paths::is_file_spec(&g(path, wide)) {
+    /// `BOOL PathFindOnPath(PTSTR pszPath, PZPCTSTR ppszOtherDirs)`: something with this
+    /// name, which has no folder in it (run C41); the buffer holds `MAX_PATH` characters.
+    fn PathFindOnPathA/PathFindOnPathW(path: GuestPtr<T>, others: GuestPtr<GuestPtr<T>>) -> u32 {
+        let Ok(Some(name)) = copied(optional(path)) else { return FALSE };
+        if !paths::is_file_spec(&name) {
             return FALSE;
         }
         let saved = k::GetLastError();
-        let Some(name) = terminated(path, wide) else { return FALSE };
-        let Some(found) = on_path(&name, others, wide) else { return FALSE };
+        // The list and its folders may be bad.
+        let Ok(Some(found)) = keeping(name, |name| on_path(name, others)).1 else { return FALSE };
         k::SetLastError(saved);
-        // The path without its terminator, which `put` writes.
-        u32::from(base::put(&found[..found.len() - 1], path, paths::MAX_PATH, wide).is_some_and(|(_, whole)| whole))
+        put_last(found, path, MAX_PATH).is_ok_and(|put| put.is_whole()).into()
     }
     /// `PCTSTR PathFindSuffixArray(PCTSTR pszPath, const PCTSTR *apszSuffix,
-    /// int iArraySize)`: Learn's "a pointer to a string with the matching
-    /// suffix" is the entry of the array (inferred).
-    fn PathFindSuffixArrayA/PathFindSuffixArrayW(path: Ptr, list: Ptr, count: i32; wide) -> u64 {
-        if path == 0 || list == 0 {
-            return 0;
+    /// int iArraySize)`: where the first suffix that fits begins in the path (run C41),
+    /// against Learn's "a pointer to a string with the matching suffix".
+    fn PathFindSuffixArrayA/PathFindSuffixArrayW(
+        path: GuestPtr<T>, list: GuestPtr<GuestPtr<T>>, count: i32,
+    ) -> GuestPtr<T> {
+        if path.is_null() || list.is_null() {
+            return GuestPtr::null();
         }
-        (0..count.max(0) as u64)
-            .map(|i| ptr::read_ptr(list + i * ptr::PTR_BYTES))
-            .find(|&s| s != 0 && paths::suffix(&g(path, wide), &g(s, wide)).is_some())
-            .unwrap_or(0)
+        (0..count.max(0) as usize)
+            .map(|i| list.add(i).read())
+            .filter(|suffix| !suffix.is_null())
+            .find_map(|suffix| paths::suffix(&InPlace(path), &InPlace(suffix)))
+            .map_or(GuestPtr::null(), |at| path.add(at))
     }
-    /// `BOOL PathIsContentType(PCTSTR pszPath, PCTSTR pszContentType)`: the
-    /// extension's `Content Type` under `HKEY_CLASSES_ROOT`.
-    fn PathIsContentTypeA/PathIsContentTypeW(path: Ptr, content: Ptr; wide) -> u32 {
-        let (Some(path), Some(content)) = (terminated(path, wide), terminated(content, wide)) else { return FALSE };
-        let ext = legacy::find_extension(&path[..]);
-        if path[ext] == 0 {
+    /// `BOOL PathIsContentType(PCTSTR pszPath, PCTSTR pszContentType)`: the extension's
+    /// `Content Type` under `HKEY_CLASSES_ROOT`, of fewer than `MAX_PATH` characters (run
+    /// C41).
+    fn PathIsContentTypeA/PathIsContentTypeW(path: GuestPtr<T>, content: GuestPtr<T>) -> u32 {
+        const RRF_RT_REG_SZ: u32 = 2;
+        let (path, content) = (optional(path), optional(content));
+        let (Ok(Some(path)), Ok(Some(content))) = (copied(path), copied(content)) else { return FALSE };
+        let ext = legacy::find_extension(&path);
+        if ext == path.units().len() {
             return FALSE;
         }
-        let (key, name) = (at(&path) + 2 * ext as u64, utf16z!("Content Type"));
-        let mut size = 0u32;
-        if k::RegGetValueW(HKEY_CLASSES_ROOT, key, name, REG_SZ_ONLY, 0, 0, base::addr_of(&mut size)) != 0 {
-            return FALSE;
-        }
-        let Some(mut value) = base::zeros::<u16>(size as usize / 2 + 1) else { return FALSE };
-        let mut size = value.len() as u32 * 2;
-        let (data, bytes) = (value.as_mut_ptr() as u64, base::addr_of(&mut size));
-        if k::RegGetValueW(HKEY_CLASSES_ROOT, key, name, REG_SZ_ONLY, 0, data, bytes) != 0 {
-            return FALSE;
-        }
-        u32::from(k::StrCmpIW(at(&value), at(&content)) == 0)
+        let name = utf16::<13>("Content Type");
+        let mut value = [0u16; MAX_PATH];
+        let mut size = size_of_val(&value) as u32;
+        let (data, none) = (start_of_mut(&mut value).cast(), GuestPtr::null());
+        let (key, name) = (path.from(ext), start_of(&name));
+        k::RegGetValueW(HKey::CLASSES_ROOT, key, name, RRF_RT_REG_SZ, none, data, GuestPtr::of(&mut size))
+            .ok()
+            .is_ok_and(|()| k::StrCmpIW(start_of(&value), content.ptr()) == 0)
+            .into()
     }
     /// `BOOL PathIsDirectoryEmpty(PCTSTR pszPath)`
-    fn PathIsDirectoryEmptyA/PathIsDirectoryEmptyW(path: Ptr; wide) -> u32 {
-        if folder(path, wide).is_none() {
+    fn PathIsDirectoryEmptyA/PathIsDirectoryEmptyW(path: GuestPtr<T>) -> u32 {
+        const DOT: u16 = b'.' as u16;
+        let Ok(Some(mut pattern)) = copied(optional(path)) else { return FALSE };
+        let Some(&last) = pattern.units().last() else { return FALSE };
+        let sep = (last != BACKSLASH && last != u16::from(b'/')).then_some(BACKSLASH);
+        if pattern.push(sep.into_iter().chain([u16::from(b'*')])).is_err() {
             return FALSE;
         }
-        let Some(mut pattern) = base::text_of(path, wide) else { return FALSE };
-        let sep = pattern.last().is_none_or(|&c| c != 0x5C && c != 0x2F).then_some(0x5C);
-        if base::push(&mut pattern, sep.into_iter().chain([u16::from(b'*'), 0])).is_none() {
-            return FALSE;
-        }
-        // A `WIN32_FIND_DATAW`, whose name is at byte 44 in both widths.
-        const NAME: u64 = 44;
-        let mut data = [0u32; 148];
-        let data = base::addr_of(&mut data);
-        let find = k::FindFirstFileW(at(&pattern), data);
-        if find == k::INVALID_HANDLE {
-            return FALSE;
-        }
-        let mut empty = TRUE;
+        let mut data = Win32FindDataW::default();
+        let Some(find) = Owned::new(k::FindFirstFileW(pattern.ptr(), GuestPtr::of(&mut data))) else { return FALSE };
         loop {
-            let name = g(data + NAME, true);
-            let dots = name.at(0) == 0x2E && (name.at(1) == 0 || (name.at(1) == 0x2E && name.at(2) == 0));
-            if !dots {
-                empty = FALSE;
-                break;
+            // Its own name and its parent's are no content.
+            if !matches!(data.file_name, [DOT, 0, ..] | [DOT, DOT, 0, ..]) {
+                return FALSE;
             }
-            if k::FindNextFileW(find, data) == 0 {
-                break;
+            if k::FindNextFileW(find.get(), GuestPtr::of(&mut data)) == 0 {
+                return TRUE;
             }
         }
-        k::FindClose(find);
-        empty
     }
-    /// `BOOL PathIsSystemFolder(PCTSTR pszPath, DWORD dwAttrb)`
-    fn PathIsSystemFolderA/PathIsSystemFolderW(path: Ptr, given: u32; wide) -> u32 {
-        u32::from(is_system(if path == 0 { given } else { attributes(path, wide) }))
+    /// `BOOL PathIsSystemFolder(PCTSTR pszPath, DWORD dwAttrb)`: the attributes count
+    /// without a path.
+    fn PathIsSystemFolderA/PathIsSystemFolderW(path: GuestPtr<T>, given: u32) -> u32 {
+        let attributes = match copied(optional(path)) {
+            Ok(Some(path)) => k::GetFileAttributesW(path.ptr()),
+            Ok(None) => given,
+            Err(NoMemory) => INVALID_FILE_ATTRIBUTES,
+        };
+        is_system(attributes).into()
     }
-    /// `BOOL PathMakeSystemFolder(PCTSTR pszPath)`
-    fn PathMakeSystemFolderA/PathMakeSystemFolderW(path: Ptr; wide) -> u32 {
-        folder(path, wide).map_or(FALSE, |a| set_folder(path, wide, a | READONLY))
+    /// `BOOL PathMakeSystemFolder(PCTSTR pszPath)`: the read-only bit takes the place of
+    /// the system bit (run C41).
+    fn PathMakeSystemFolderA/PathMakeSystemFolderW(path: GuestPtr<T>) -> u32 {
+        change_folder(path, |a| a & !SYSTEM | READONLY)
     }
     /// `BOOL PathUnmakeSystemFolder(PCTSTR pszPath)`
-    fn PathUnmakeSystemFolderA/PathUnmakeSystemFolderW(path: Ptr; wide) -> u32 {
-        folder(path, wide).map_or(FALSE, |a| set_folder(path, wide, a & !(READONLY | SYSTEM)))
+    fn PathUnmakeSystemFolderA/PathUnmakeSystemFolderW(path: GuestPtr<T>) -> u32 {
+        change_folder(path, |a| a & !(READONLY | SYSTEM))
     }
     /// `BOOL PathMakePretty(PTSTR pszPath)`
-    fn PathMakePrettyA/PathMakePrettyW(path: Ptr; wide) -> u32 {
-        // `CharUpper` and `CharLower`'s tables, through `LCMapString`.
-        u32::from(path != 0 && paths::make_pretty(&mut g(path, wide), base::mapped(wide, true), base::mapped(wide, false)))
+    fn PathMakePrettyA/PathMakePrettyW(path: GuestPtr<T>) -> u32 {
+        let pretty = |path| paths::make_pretty(&mut InPlace(path), mapped::<T>(Case::Upper), mapped::<T>(Case::Lower));
+        (!path.is_null() && pretty(path)).into()
     }
     /// `void PathRemoveArgs(PTSTR pszPath)`
-    fn PathRemoveArgsA/PathRemoveArgsW(path: Ptr; wide) -> () {
-        if path != 0 {
-            paths::remove_args(&mut g(path, wide));
+    fn PathRemoveArgsA/PathRemoveArgsW(path: GuestPtr<T>) {
+        if !path.is_null() {
+            paths::remove_args(&mut InPlace(path));
         }
     }
     /// `void PathUndecorate(PTSTR pszPath)`
-    fn PathUndecorateA/PathUndecorateW(path: Ptr; wide) -> () {
-        if path != 0 {
-            paths::undecorate(&mut g(path, wide));
+    fn PathUndecorateA/PathUndecorateW(path: GuestPtr<T>) {
+        if !path.is_null() {
+            paths::undecorate(&mut InPlace(path));
         }
     }
 }

@@ -1,0 +1,618 @@
+== new_keys
+made with 20019 for the user: 0
+  after 0: info 0 0 2 77; value 2 2; there 0 none; handles +0; write 5
+  after 1: info 0 0 0 0; value 2 2; there 0 0; handles +1; write 5
+  after 2: info 0 0 0 0; value 2 2; there 0 0; handles +1; write 5
+  after 3: info 0 0 0 0; value 2 2; there 0 0; handles +1
+  close 0 handles -1
+opened with 20019 for the user: 0
+  after 0: info 0 0 2 77; value 2 2; there 0 none; handles +0; write 5
+  after 1: info 0 0 0 0; value 2 2; there 0 0; handles +1; write 5
+  after 2: info 0 0 0 0; value 2 2; there 0 0; handles +1; write 5
+  after 3: info 0 0 0 0; value 2 2; there 0 0; handles +1
+  close 0 handles -1
+made with 20019 for the machine: 0
+  after 0: info 2 77 0 0; value 2 2; there none 0; handles +0; write 5
+  after 1: info 0 0 0 0; value 2 2; there 0 0; handles +1; write 5
+  after 2: info 0 0 0 0; value 2 2; there 0 0; handles +1; write 5
+  after 3: info 0 0 0 0; value 2 2; there 0 0; handles +1
+  close 0 handles -1
+opened with 20019 for the machine: 0
+  after 0: info 87 77 0 0; value 2 2; there none 0; handles +0; write 87
+  after 1: info 87 77 0 0; value 2 2; there none 0; handles +0; write 87
+  after 2: info 87 77 0 0; value 2 2; there none 0; handles +0; write 5
+  after 3: info 87 77 0 0; value 2 2; there none 0; handles +0
+  close 0 handles -1
+made with 1 for the user: 0
+  after 0: info 0 0 2 77; value 2 2; there 0 none; handles +0; write 5
+  after 1: info 0 0 0 0; value 2 2; there 0 0; handles +1; write 5
+  after 2: info 0 0 0 0; value 2 2; there 0 0; handles +1; write 5
+  after 3: info 0 0 0 0; value 2 2; there 0 0; handles +1
+  close 0 handles -1
+opened with 1 for the user: 0
+  after 0: info 0 0 2 77; value 2 2; there 0 none; handles +0; write 5
+  after 1: info 0 0 0 0; value 2 2; there 0 0; handles +1; write 5
+  after 2: info 0 0 0 0; value 2 2; there 0 0; handles +1; write 5
+  after 3: info 0 0 0 0; value 2 2; there 0 0; handles +1
+  close 0 handles -1
+made with 1 for the machine: 0
+  after 0: info 2 77 0 0; value 2 2; there none 0; handles +0; write 5
+  after 1: info 0 0 0 0; value 2 2; there 0 0; handles +1; write 5
+  after 2: info 0 0 0 0; value 2 2; there 0 0; handles +1; write 5
+  after 3: info 0 0 0 0; value 2 2; there 0 0; handles +1
+  close 0 handles -1
+opened with 1 for the machine: 0
+  after 0: info 87 77 0 0; value 2 2; there none 0; handles +0; write 87
+  after 1: info 87 77 0 0; value 2 2; there none 0; handles +0; write 87
+  after 2: info 87 77 0 0; value 2 2; there none 0; handles +0; write 5
+  after 3: info 87 77 0 0; value 2 2; there none 0; handles +0
+  close 0 handles -1
+made with 2001b for the user: 0
+  after 0: info 0 0 2 77; value 2 2; there 0 none; handles +0; write 0
+  after 1: info 0 0 0 1; value 0 0; there 0 1; handles +1; write 0
+  after 2: info 0 0 0 2; value 0 0; there 0 2; handles +1; write 0
+  after 3: info 0 1 0 2; value 0 0; there 1 2; handles +1
+  close 0 handles -1
+opened with 2001b for the user: 0
+  after 0: info 0 0 2 77; value 2 2; there 0 none; handles +0; write 0
+  after 1: info 0 0 0 1; value 0 0; there 0 1; handles +1; write 0
+  after 2: info 0 0 0 2; value 0 0; there 0 2; handles +1; write 0
+  after 3: info 0 1 0 2; value 0 0; there 1 2; handles +1
+  close 0 handles -1
+made with 2001b for the machine: 0
+  after 0: info 2 77 0 0; value 2 2; there none 0; handles +0; write 0
+  after 1: info 0 1 0 0; value 0 2; there 1 0; handles +1; write 0
+  after 2: info 0 2 0 0; value 0 2; there 2 0; handles +1; write 0
+  after 3: info 0 2 0 1; value 0 2; there 2 1; handles +1
+  close 0 handles -1
+opened with 2001b for the machine: 0
+  after 0: info 87 77 0 0; value 2 2; there none 0; handles +0; write 87
+  after 1: info 87 77 0 0; value 2 2; there none 0; handles +0; write 87
+  after 2: info 87 77 0 0; value 2 2; there none 0; handles +0; write 0
+  after 3: info 87 77 0 1; value 2 2; there none 1; handles +0
+  close 0 handles -1
+made with 2 for the user: 0
+  after 0: info 5 0 2 77; value 2 2; there 0 none; handles +0; write 0
+  after 1: info 5 0 5 0; value 5 5; there 0 1; handles +1; write 0
+  after 2: info 5 0 5 0; value 5 5; there 0 2; handles +1; write 0
+  after 3: info 5 0 5 0; value 5 5; there 1 2; handles +1
+  close 0 handles -1
+opened with 2 for the user: 0
+  after 0: info 5 0 2 77; value 2 2; there 0 none; handles +0; write 0
+  after 1: info 5 0 5 0; value 5 5; there 0 1; handles +1; write 0
+  after 2: info 5 0 5 0; value 5 5; there 0 2; handles +1; write 0
+  after 3: info 5 0 5 0; value 5 5; there 1 2; handles +1
+  close 0 handles -1
+made with 2 for the machine: 0
+  after 0: info 2 77 5 0; value 5 5; there none 0; handles +0; write 0
+  after 1: info 5 0 5 0; value 5 5; there 1 0; handles +1; write 0
+  after 2: info 5 0 5 0; value 5 5; there 2 0; handles +1; write 0
+  after 3: info 5 0 5 0; value 5 5; there 2 1; handles +1
+  close 0 handles -1
+opened with 2 for the machine: 0
+  after 0: info 87 77 5 0; value 5 5; there none 0; handles +0; write 87
+  after 1: info 87 77 5 0; value 5 5; there none 0; handles +0; write 87
+  after 2: info 87 77 5 0; value 5 5; there none 0; handles +0; write 0
+  after 3: info 87 77 5 0; value 5 5; there none 1; handles +0
+  close 0 handles -1
+made with 20006 for the user: 0
+  after 0: info 5 0 2 77; value 2 2; there 0 none; handles +0; write 0
+  after 1: info 5 0 5 0; value 5 5; there 0 1; handles +1; write 0
+  after 2: info 5 0 5 0; value 5 5; there 0 2; handles +1; write 0
+  after 3: info 5 0 5 0; value 5 5; there 1 2; handles +1
+  close 0 handles -1
+opened with 20006 for the user: 0
+  after 0: info 5 0 2 77; value 2 2; there 0 none; handles +0; write 0
+  after 1: info 5 0 5 0; value 5 5; there 0 1; handles +1; write 0
+  after 2: info 5 0 5 0; value 5 5; there 0 2; handles +1; write 0
+  after 3: info 5 0 5 0; value 5 5; there 1 2; handles +1
+  close 0 handles -1
+made with 20006 for the machine: 0
+  after 0: info 2 77 5 0; value 5 5; there none 0; handles +0; write 0
+  after 1: info 5 0 5 0; value 5 5; there 1 0; handles +1; write 0
+  after 2: info 5 0 5 0; value 5 5; there 2 0; handles +1; write 0
+  after 3: info 5 0 5 0; value 5 5; there 2 1; handles +1
+  close 0 handles -1
+opened with 20006 for the machine: 0
+  after 0: info 87 77 5 0; value 5 5; there none 0; handles +0; write 87
+  after 1: info 87 77 5 0; value 5 5; there none 0; handles +0; write 87
+  after 2: info 87 77 5 0; value 5 5; there none 0; handles +0; write 0
+  after 3: info 87 77 5 0; value 5 5; there none 1; handles +0
+  close 0 handles -1
+made with f003f for the user: 0
+  after 0: info 0 0 2 77; value 2 2; there 0 none; handles +0; write 0
+  after 1: info 0 0 0 1; value 0 0; there 0 1; handles +1; write 0
+  after 2: info 0 0 0 2; value 0 0; there 0 2; handles +1; write 0
+  after 3: info 0 1 0 2; value 0 0; there 1 2; handles +1
+  close 0 handles -1
+opened with f003f for the user: 0
+  after 0: info 0 0 2 77; value 2 2; there 0 none; handles +0; write 0
+  after 1: info 0 0 0 1; value 0 0; there 0 1; handles +1; write 0
+  after 2: info 0 0 0 2; value 0 0; there 0 2; handles +1; write 0
+  after 3: info 0 1 0 2; value 0 0; there 1 2; handles +1
+  close 0 handles -1
+made with f003f for the machine: 0
+  after 0: info 2 77 0 0; value 2 2; there none 0; handles +0; write 0
+  after 1: info 0 1 0 0; value 0 2; there 1 0; handles +1; write 0
+  after 2: info 0 2 0 0; value 0 2; there 2 0; handles +1; write 0
+  after 3: info 0 2 0 1; value 0 2; there 2 1; handles +1
+  close 0 handles -1
+opened with f003f for the machine: 0
+  after 0: info 87 77 0 0; value 2 2; there none 0; handles +0; write 87
+  after 1: info 87 77 0 0; value 2 2; there none 0; handles +0; write 87
+  after 2: info 87 77 0 0; value 2 2; there none 0; handles +0; write 0
+  after 3: info 87 77 0 1; value 2 2; there none 1; handles +0
+  close 0 handles -1
+made with 2000000 for the user: 0
+  after 0: info 0 0 2 77; value 2 2; there 0 none; handles +0; write 0
+  after 1: info 0 0 0 1; value 0 0; there 0 1; handles +1; write 0
+  after 2: info 0 0 0 2; value 0 0; there 0 2; handles +1; write 0
+  after 3: info 0 1 0 2; value 0 0; there 1 2; handles +1
+  close 0 handles -1
+opened with 2000000 for the user: 0
+  after 0: info 0 0 2 77; value 2 2; there 0 none; handles +0; write 0
+  after 1: info 0 0 0 1; value 0 0; there 0 1; handles +1; write 0
+  after 2: info 0 0 0 2; value 0 0; there 0 2; handles +1; write 0
+  after 3: info 0 1 0 2; value 0 0; there 1 2; handles +1
+  close 0 handles -1
+made with 2000000 for the machine: 0
+  after 0: info 2 77 0 0; value 2 2; there none 0; handles +0; write 0
+  after 1: info 0 1 0 0; value 0 2; there 1 0; handles +1; write 0
+  after 2: info 0 2 0 0; value 0 2; there 2 0; handles +1; write 0
+  after 3: info 0 2 0 1; value 0 2; there 2 1; handles +1
+  close 0 handles -1
+opened with 2000000 for the machine: 0
+  after 0: info 87 77 0 0; value 2 2; there none 0; handles +0; write 87
+  after 1: info 87 77 0 0; value 2 2; there none 0; handles +0; write 87
+  after 2: info 87 77 0 0; value 2 2; there none 0; handles +0; write 0
+  after 3: info 87 77 0 1; value 2 2; there none 1; handles +0
+  close 0 handles -1
+== fonts
+font none, seen 0, width 0: 1 1 whole, not as PathCompactPath's, in bytes the same
+font none, seen 0, width 30: 1 1 whole, not as PathCompactPath's, in bytes the same
+font none, seen 0, width 60: 1 1 whole, not as PathCompactPath's, in bytes the same
+font none, seen 0, width 90: 1 1 whole, not as PathCompactPath's, in bytes the same
+font none, seen 0, width 120: 1 1 whole, not as PathCompactPath's, in bytes the same
+font none, seen 0, width 150: 1 1 whole, not as PathCompactPath's, in bytes the same
+font none, seen 0, width 180: 1 1 whole, not as PathCompactPath's, in bytes the same
+font none, seen 0, width 210: 1 1 whole, not as PathCompactPath's, in bytes the same
+font none, seen 0, width 240: 1 1 whole, as PathCompactPath's, in bytes the same
+font none, seen 0, width 270: 1 1 whole, as PathCompactPath's, in bytes the same
+font none, seen 0, width 300: 1 1 whole, as PathCompactPath's, in bytes the same
+font none, seen 0, width 330: 1 1 whole, as PathCompactPath's, in bytes the same
+font none, seen 0, width 360: 1 1 whole, as PathCompactPath's, in bytes the same
+font none, seen 0, width 390: 1 1 whole, as PathCompactPath's, in bytes the same
+font none, seen 1, width 0: 1 1 whole, not as PathCompactPath's, in bytes the same
+font none, seen 1, width 30: 1 1 whole, not as PathCompactPath's, in bytes the same
+font none, seen 1, width 60: 1 1 whole, not as PathCompactPath's, in bytes the same
+font none, seen 1, width 90: 1 1 whole, not as PathCompactPath's, in bytes the same
+font none, seen 1, width 120: 1 1 whole, not as PathCompactPath's, in bytes the same
+font none, seen 1, width 150: 1 1 whole, not as PathCompactPath's, in bytes the same
+font none, seen 1, width 180: 1 1 whole, not as PathCompactPath's, in bytes the same
+font none, seen 1, width 210: 1 1 whole, not as PathCompactPath's, in bytes the same
+font none, seen 1, width 240: 1 1 whole, as PathCompactPath's, in bytes the same
+font none, seen 1, width 270: 1 1 whole, as PathCompactPath's, in bytes the same
+font none, seen 1, width 300: 1 1 whole, as PathCompactPath's, in bytes the same
+font none, seen 1, width 330: 1 1 whole, as PathCompactPath's, in bytes the same
+font none, seen 1, width 360: 1 1 whole, as PathCompactPath's, in bytes the same
+font none, seen 1, width 390: 1 1 whole, as PathCompactPath's, in bytes the same
+font the default one, seen 0, width 0: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the default one, seen 0, width 30: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the default one, seen 0, width 60: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the default one, seen 0, width 90: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the default one, seen 0, width 120: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the default one, seen 0, width 150: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the default one, seen 0, width 180: 1 1 whole, as PathCompactPath's, in bytes the same
+font the default one, seen 0, width 210: 1 1 whole, as PathCompactPath's, in bytes the same
+font the default one, seen 0, width 240: 1 1 whole, as PathCompactPath's, in bytes the same
+font the default one, seen 0, width 270: 1 1 whole, as PathCompactPath's, in bytes the same
+font the default one, seen 0, width 300: 1 1 whole, as PathCompactPath's, in bytes the same
+font the default one, seen 0, width 330: 1 1 whole, as PathCompactPath's, in bytes the same
+font the default one, seen 0, width 360: 1 1 whole, as PathCompactPath's, in bytes the same
+font the default one, seen 0, width 390: 1 1 whole, as PathCompactPath's, in bytes the same
+font the default one, seen 1, width 0: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the default one, seen 1, width 30: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the default one, seen 1, width 60: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the default one, seen 1, width 90: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the default one, seen 1, width 120: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the default one, seen 1, width 150: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the default one, seen 1, width 180: 1 1 whole, as PathCompactPath's, in bytes the same
+font the default one, seen 1, width 210: 1 1 whole, as PathCompactPath's, in bytes the same
+font the default one, seen 1, width 240: 1 1 whole, as PathCompactPath's, in bytes the same
+font the default one, seen 1, width 270: 1 1 whole, as PathCompactPath's, in bytes the same
+font the default one, seen 1, width 300: 1 1 whole, as PathCompactPath's, in bytes the same
+font the default one, seen 1, width 330: 1 1 whole, as PathCompactPath's, in bytes the same
+font the default one, seen 1, width 360: 1 1 whole, as PathCompactPath's, in bytes the same
+font the default one, seen 1, width 390: 1 1 whole, as PathCompactPath's, in bytes the same
+font the system's, seen 0, width 0: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the system's, seen 0, width 30: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the system's, seen 0, width 60: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the system's, seen 0, width 90: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the system's, seen 0, width 120: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the system's, seen 0, width 150: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the system's, seen 0, width 180: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the system's, seen 0, width 210: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the system's, seen 0, width 240: 1 1 whole, as PathCompactPath's, in bytes the same
+font the system's, seen 0, width 270: 1 1 whole, as PathCompactPath's, in bytes the same
+font the system's, seen 0, width 300: 1 1 whole, as PathCompactPath's, in bytes the same
+font the system's, seen 0, width 330: 1 1 whole, as PathCompactPath's, in bytes the same
+font the system's, seen 0, width 360: 1 1 whole, as PathCompactPath's, in bytes the same
+font the system's, seen 0, width 390: 1 1 whole, as PathCompactPath's, in bytes the same
+font the system's, seen 1, width 0: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the system's, seen 1, width 30: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the system's, seen 1, width 60: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the system's, seen 1, width 90: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the system's, seen 1, width 120: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the system's, seen 1, width 150: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the system's, seen 1, width 180: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the system's, seen 1, width 210: 1 1 shorter, as PathCompactPath's, in bytes the same
+font the system's, seen 1, width 240: 1 1 whole, as PathCompactPath's, in bytes the same
+font the system's, seen 1, width 270: 1 1 whole, as PathCompactPath's, in bytes the same
+font the system's, seen 1, width 300: 1 1 whole, as PathCompactPath's, in bytes the same
+font the system's, seen 1, width 330: 1 1 whole, as PathCompactPath's, in bytes the same
+font the system's, seen 1, width 360: 1 1 whole, as PathCompactPath's, in bytes the same
+font the system's, seen 1, width 390: 1 1 whole, as PathCompactPath's, in bytes the same
+font a fixed one, seen 0, width 0: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 0, width 30: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 0, width 60: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 0, width 90: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 0, width 120: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 0, width 150: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 0, width 180: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 0, width 210: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 0, width 240: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 0, width 270: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 0, width 300: 1 1 whole, as PathCompactPath's, in bytes the same
+font a fixed one, seen 0, width 330: 1 1 whole, as PathCompactPath's, in bytes the same
+font a fixed one, seen 0, width 360: 1 1 whole, as PathCompactPath's, in bytes the same
+font a fixed one, seen 0, width 390: 1 1 whole, as PathCompactPath's, in bytes the same
+font a fixed one, seen 1, width 0: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 1, width 30: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 1, width 60: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 1, width 90: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 1, width 120: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 1, width 150: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 1, width 180: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 1, width 210: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 1, width 240: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 1, width 270: 1 1 shorter, as PathCompactPath's, in bytes the same
+font a fixed one, seen 1, width 300: 1 1 whole, as PathCompactPath's, in bytes the same
+font a fixed one, seen 1, width 330: 1 1 whole, as PathCompactPath's, in bytes the same
+font a fixed one, seen 1, width 360: 1 1 whole, as PathCompactPath's, in bytes the same
+font a fixed one, seen 1, width 390: 1 1 whole, as PathCompactPath's, in bytes the same
+== lengths
+a list in c002 bytes: 0 (error 0) a list up to c006
+a list in f000 bytes: 0 (error 0) a list up to f004
+a list in fff0 bytes: 0 (error 0) a list up to fff4
+a list in fffc bytes: 0 (error 0) a list up to 10000
+a list in fffd bytes: 0 (error 0) a list up to 10001
+a list in fffe bytes: 0 (error 0) a list up to 10002
+a list in ffff bytes: 0 (error 0) a list up to 10003
+a list in 10000 bytes: 8007000d (error 0) NULL up to 4
+a list in 10001 bytes: 8007000d (error 0) NULL up to 4
+a list in 10002 bytes: 8007000d (error 0) NULL up to 4
+== strings
+the program's key 0:
+flags 0, string 4 of .m11icon: 0 (error 14007) 29 [Microsoft(C) Register Server]
+flags 0, string 4 of .m11icon by open: 0 (error 1008) 29 [Microsoft(C) Register Server]
+flags 0, string 4 of .m11icon by lost: 80070483 (error 3) 600 []
+flags 0, string 4 of m11icon.class: 0 (error 1008) 29 [Microsoft(C) Register Server]
+flags 0, string 15 of .m11icon: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 15 of .m11icon by open: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 15 of .m11icon by lost: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 15 of m11icon.class: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 21 of .m11icon: 80070483 (error 0) 600 []
+flags 0, string 21 of .m11icon by open: 80070483 (error 0) 600 []
+flags 0, string 21 of .m11icon by lost: 80070483 (error 0) 600 []
+flags 0, string 21 of m11icon.class: 80070002 (error 0) 600 []
+flags 0, string 23 of .m11icon: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 23 of .m11icon by open: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 23 of .m11icon by lost: 800401f5 (error 3) 600 []
+flags 0, string 23 of m11icon.class: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 2, string 15 of regsvr32.exe: 80070483 600 []
+flags 2, string 4 of regsvr32.exe: 80070483 600 []
+flags 2, string 2 of regsvr32.exe: 80070483 600 []
+the program's key 1:
+flags 0, string 4 of .m11icon: 0 (error 1008) 13 [Its own name]
+flags 0, string 4 of .m11icon by open: 0 (error 1008) 13 [Its own name]
+flags 0, string 4 of .m11icon by lost: 80070483 (error 3) 600 []
+flags 0, string 4 of m11icon.class: 0 (error 1008) 13 [Its own name]
+flags 0, string 15 of .m11icon: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 15 of .m11icon by open: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 15 of .m11icon by lost: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 15 of m11icon.class: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 21 of .m11icon: 80070483 (error 0) 600 []
+flags 0, string 21 of .m11icon by open: 80070483 (error 0) 600 []
+flags 0, string 21 of .m11icon by lost: 80070483 (error 0) 600 []
+flags 0, string 21 of m11icon.class: 80070002 (error 0) 600 []
+flags 0, string 23 of .m11icon: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 23 of .m11icon by open: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 23 of .m11icon by lost: 800401f5 (error 3) 600 []
+flags 0, string 23 of m11icon.class: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 2, string 15 of regsvr32.exe: 80070483 600 []
+flags 2, string 4 of regsvr32.exe: 80070490 600 []
+flags 2, string 2 of regsvr32.exe: 80070483 600 []
+the program's key 2:
+flags 0, string 4 of .m11icon: 0 (error 1008) 13 [Its own name]
+flags 0, string 4 of .m11icon by open: 0 (error 1008) 13 [Its own name]
+flags 0, string 4 of .m11icon by lost: 80070483 (error 3) 600 []
+flags 0, string 4 of m11icon.class: 0 (error 1008) 13 [Its own name]
+flags 0, string 15 of .m11icon: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 15 of .m11icon by open: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 15 of .m11icon by lost: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 15 of m11icon.class: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 21 of .m11icon: 80070483 (error 0) 600 []
+flags 0, string 21 of .m11icon by open: 80070483 (error 0) 600 []
+flags 0, string 21 of .m11icon by lost: 80070483 (error 0) 600 []
+flags 0, string 21 of m11icon.class: 80070002 (error 0) 600 []
+flags 0, string 23 of .m11icon: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 23 of .m11icon by open: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 23 of .m11icon by lost: 800401f5 (error 3) 600 []
+flags 0, string 23 of m11icon.class: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 2, string 15 of regsvr32.exe: 80070483 600 []
+flags 2, string 4 of regsvr32.exe: 0 (error 1008) 13 [Its own name]
+flags 2, string 2 of regsvr32.exe: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+the program's key 3:
+flags 0, string 4 of .m11icon: 0 (error 1008) 13 [Its own name]
+flags 0, string 4 of .m11icon by open: 0 (error 1008) 13 [Its own name]
+flags 0, string 4 of .m11icon by lost: 80070483 (error 3) 600 []
+flags 0, string 4 of m11icon.class: 0 (error 1008) 13 [Its own name]
+flags 0, string 15 of .m11icon: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 15 of .m11icon by open: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 15 of .m11icon by lost: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 15 of m11icon.class: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 21 of .m11icon: 80070483 (error 0) 600 []
+flags 0, string 21 of .m11icon by open: 80070483 (error 0) 600 []
+flags 0, string 21 of .m11icon by lost: 80070483 (error 0) 600 []
+flags 0, string 21 of m11icon.class: 80070002 (error 0) 600 []
+flags 0, string 23 of .m11icon: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 23 of .m11icon by open: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 23 of .m11icon by lost: 800401f5 (error 3) 600 []
+flags 0, string 23 of m11icon.class: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 2, string 15 of regsvr32.exe: 80070483 600 []
+flags 2, string 4 of regsvr32.exe: 0 (error 1008) 13 [Its own name]
+flags 2, string 2 of regsvr32.exe: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 1 of .m11mute: 80070483 (error 0) 600 []
+flags 0, string 3 of .m11mute: 0 (error 0) 23 [A class without a verb]
+flags 0, string 9 of .m11mute: 80070483 (error 0) 600 []
+flags 0, string 10 of .m11mute: 80070483 (error 0) 600 []
+flags 0, string 11 of .m11mute: 0 (error 0) 57 [prop:System.ItemTypeText;System.Size;System.DateModified]
+flags 0, string 14 of .m11mute: 80070483 (error 0) 600 []
+flags 0, string 15 of .m11mute: 80070483 (error 0) 600 []
+flags 0, string 19 of .m11mute: 80070483 (error 0) 600 []
+flags 0, string 20 of .m11mute: 0 (error 0) 14 [m11mute.class]
+flags 0, string 21 of .m11mute: 80070483 (error 0) 600 []
+flags 400, string 1 of .m11mute: 80070483 (error 0) 600 []
+flags 400, string 3 of .m11mute: 0 (error 0) 23 [A class without a verb]
+flags 400, string 9 of .m11mute: 80070483 (error 0) 600 []
+flags 400, string 10 of .m11mute: 80070483 (error 0) 600 []
+flags 400, string 11 of .m11mute: 0 (error 0) 57 [prop:System.ItemTypeText;System.Size;System.DateModified]
+flags 400, string 14 of .m11mute: 80070483 (error 0) 600 []
+flags 400, string 15 of .m11mute: 80070483 (error 0) 600 []
+flags 400, string 19 of .m11mute: 80070483 (error 0) 600 []
+flags 400, string 20 of .m11mute: 0 (error 0) 14 [m11mute.class]
+flags 400, string 21 of .m11mute: 80070483 (error 0) 600 []
+flags 0, string 1 of m11mute.class: 80070483 (error 0) 600 []
+flags 0, string 3 of m11mute.class: 0 (error 0) 23 [A class without a verb]
+flags 0, string 9 of m11mute.class: 80070483 (error 0) 600 []
+flags 0, string 10 of m11mute.class: 80070483 (error 0) 600 []
+flags 0, string 11 of m11mute.class: 80070002 (error 0) 600 []
+flags 0, string 14 of m11mute.class: 80070002 (error 0) 600 []
+flags 0, string 15 of m11mute.class: 80070483 (error 0) 600 []
+flags 0, string 19 of m11mute.class: 80070483 (error 0) 600 []
+flags 0, string 20 of m11mute.class: 0 (error 0) 14 [m11mute.class]
+flags 0, string 21 of m11mute.class: 80070002 (error 0) 600 []
+flags 0, string 1 of .m11self: 0 (error 0) 36 [C:\Windows\SysWow64\regsvr32.exe %1]
+flags 0, string 3 of .m11self: 0 (error 0) 13 [M11SELF File]
+flags 0, string 9 of .m11self: 0 (error 1008) 9 [regsvr32]
+flags 0, string 10 of .m11self: 0 (error 0) 7 [System]
+flags 0, string 11 of .m11self: 0 (error 0) 57 [prop:System.ItemTypeText;System.Size;System.DateModified]
+flags 0, string 14 of .m11self: 80070483 (error 0) 600 []
+flags 0, string 15 of .m11self: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 19 of .m11self: 0 (error 1008) 6 [file:]
+flags 0, string 20 of .m11self: 0 (error 0) 8 [Unknown]
+flags 0, string 21 of .m11self: 80070483 (error 0) 600 []
+flags 400, string 1 of .m11self: 0 (error 0) 36 [C:\Windows\SysWow64\regsvr32.exe %1]
+flags 400, string 3 of .m11self: 0 (error 0) 13 [M11SELF File]
+flags 400, string 9 of .m11self: 0 (error 1008) 9 [regsvr32]
+flags 400, string 10 of .m11self: 0 (error 0) 7 [System]
+flags 400, string 11 of .m11self: 0 (error 0) 57 [prop:System.ItemTypeText;System.Size;System.DateModified]
+flags 400, string 14 of .m11self: 80070483 (error 0) 600 []
+flags 400, string 15 of .m11self: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 400, string 19 of .m11self: 0 (error 1008) 6 [file:]
+flags 400, string 20 of .m11self: 80070483 (error 0) 600 []
+flags 400, string 21 of .m11self: 80070483 (error 0) 600 []
+flags 0, string 1 of .m11self by open: 0 (error 0) 36 [C:\Windows\SysWow64\regsvr32.exe %1]
+flags 0, string 3 of .m11self by open: 0 (error 0) 13 [M11SELF File]
+flags 0, string 9 of .m11self by open: 0 (error 1008) 9 [regsvr32]
+flags 0, string 10 of .m11self by open: 0 (error 0) 7 [System]
+flags 0, string 11 of .m11self by open: 80070483 (error 0) 600 []
+flags 0, string 14 of .m11self by open: 80070483 (error 0) 600 []
+flags 0, string 15 of .m11self by open: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 19 of .m11self by open: 0 (error 1008) 6 [file:]
+flags 0, string 20 of .m11self by open: 0 (error 0) 8 [Unknown]
+flags 0, string 21 of .m11self by open: 80070483 (error 0) 600 []
+flags 0, string 1 of .m11self by none: 80070483 (error 0) 600 []
+flags 0, string 3 of .m11self by none: 0 (error 0) 13 [M11SELF File]
+flags 0, string 9 of .m11self by none: 80070483 (error 0) 600 []
+flags 0, string 10 of .m11self by none: 80070483 (error 0) 600 []
+flags 0, string 11 of .m11self by none: 80070483 (error 0) 600 []
+flags 0, string 14 of .m11self by none: 80070483 (error 0) 600 []
+flags 0, string 15 of .m11self by none: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 19 of .m11self by none: 80070483 (error 0) 600 []
+flags 0, string 20 of .m11self by none: 0 (error 0) 8 [Unknown]
+flags 0, string 21 of .m11self by none: 80070483 (error 0) 600 []
+flags 0, string 1 of .m11icon by none: 80070483 (error 0) 600 []
+flags 0, string 3 of .m11icon by none: 0 (error 0) 8 [A class]
+flags 0, string 9 of .m11icon by none: 80070483 (error 0) 600 []
+flags 0, string 10 of .m11icon by none: 80070483 (error 0) 600 []
+flags 0, string 11 of .m11icon by none: 80070483 (error 0) 600 []
+flags 0, string 14 of .m11icon by none: 80070483 (error 0) 600 []
+flags 0, string 15 of .m11icon by none: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 19 of .m11icon by none: 80070483 (error 0) 600 []
+flags 0, string 20 of .m11icon by none: 0 (error 0) 14 [m11icon.class]
+flags 0, string 21 of .m11icon by none: 80070483 (error 0) 600 []
+flags 0, string 1 of m11icon.class by none: 80070483 (error 0) 600 []
+flags 0, string 3 of m11icon.class by none: 0 (error 0) 8 [A class]
+flags 0, string 9 of m11icon.class by none: 80070483 (error 0) 600 []
+flags 0, string 10 of m11icon.class by none: 80070483 (error 0) 600 []
+flags 0, string 11 of m11icon.class by none: 80070002 (error 0) 600 []
+flags 0, string 14 of m11icon.class by none: 80070002 (error 0) 600 []
+flags 0, string 15 of m11icon.class by none: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+flags 0, string 19 of m11icon.class by none: 80070483 (error 0) 600 []
+flags 0, string 20 of m11icon.class by none: 0 (error 0) 14 [m11icon.class]
+flags 0, string 21 of m11icon.class by none: 80070002 (error 0) 600 []
+flags 0, string 1 of .m11none by none: 80070483 (error 0) 600 []
+flags 0, string 3 of .m11none by none: 0 (error 0) 13 [M11NONE File]
+flags 0, string 9 of .m11none by none: 80070483 (error 0) 600 []
+flags 0, string 10 of .m11none by none: 80070483 (error 0) 600 []
+flags 0, string 11 of .m11none by none: 80070483 (error 0) 600 []
+flags 0, string 14 of .m11none by none: 80070483 (error 0) 600 []
+flags 0, string 15 of .m11none by none: 0 (error 0) 34 [C:\Windows\System32\shell32.dll,0]
+flags 0, string 19 of .m11none by none: 80070483 (error 0) 600 []
+flags 0, string 20 of .m11none by none: 0 (error 0) 8 [Unknown]
+flags 0, string 21 of .m11none by none: 80070483 (error 0) 600 []
+flags 400, string 1 of .m11none: 80070483 (error 0) 600 []
+flags 400, string 3 of .m11none: 0 (error 0) 13 [M11NONE File]
+flags 400, string 9 of .m11none: 80070483 (error 0) 600 []
+flags 400, string 10 of .m11none: 80070483 (error 0) 600 []
+flags 400, string 11 of .m11none: 0 (error 0) 57 [prop:System.ItemTypeText;System.Size;System.DateModified]
+flags 400, string 14 of .m11none: 80070483 (error 0) 600 []
+flags 400, string 15 of .m11none: 80070483 (error 0) 600 []
+flags 400, string 19 of .m11none: 80070483 (error 0) 600 []
+flags 400, string 20 of .m11none: 80070483 (error 0) 600 []
+flags 400, string 21 of .m11none: 80070483 (error 0) 600 []
+flags 0, string 1 of {A9B1C2D3-0117-4A5B-8C6D-000000000008}: 0 36 [C:\Windows\SysWow64\regsvr32.exe %1]
+flags 0, string 3 of {A9B1C2D3-0117-4A5B-8C6D-000000000008}: 80070483 600 []
+flags 0, string 9 of {A9B1C2D3-0117-4A5B-8C6D-000000000008}: 0 (error 1008) 9 [regsvr32]
+flags 0, string 10 of {A9B1C2D3-0117-4A5B-8C6D-000000000008}: 0 7 [System]
+flags 0, string 11 of {A9B1C2D3-0117-4A5B-8C6D-000000000008}: 80070483 600 []
+flags 0, string 14 of {A9B1C2D3-0117-4A5B-8C6D-000000000008}: 80070483 600 []
+flags 0, string 15 of {A9B1C2D3-0117-4A5B-8C6D-000000000008}: 80070483 600 []
+flags 0, string 19 of {A9B1C2D3-0117-4A5B-8C6D-000000000008}: 80070483 (error 1008) 600 []
+flags 0, string 20 of {A9B1C2D3-0117-4A5B-8C6D-000000000008}: 80070483 600 []
+flags 0, string 21 of {A9B1C2D3-0117-4A5B-8C6D-000000000008}: 80070483 600 []
+flags 2, string 1 of m11look.exe: 0 36 [C:\Windows\SysWow64\regsvr32.exe %1]
+flags 2, string 3 of m11look.exe: 80070483 600 []
+flags 2, string 9 of m11look.exe: 0 (error 1008) 9 [regsvr32]
+flags 2, string 10 of m11look.exe: 0 7 [System]
+flags 2, string 11 of m11look.exe: 80070483 600 []
+flags 2, string 14 of m11look.exe: 80070483 600 []
+flags 2, string 15 of m11look.exe: 80070483 600 []
+flags 2, string 19 of m11look.exe: 0 (error 1008) 6 [file:]
+flags 2, string 20 of m11look.exe: 80070483 600 []
+flags 2, string 21 of m11look.exe: 80070483 600 []
+flags 2, string 1 of m11none.exe: 80070483 600 []
+flags 2, string 3 of m11none.exe: 80070483 600 []
+flags 2, string 9 of m11none.exe: 80070483 600 []
+flags 2, string 10 of m11none.exe: 80070483 600 []
+flags 2, string 11 of m11none.exe: 80070483 600 []
+flags 2, string 14 of m11none.exe: 80070483 600 []
+flags 2, string 15 of m11none.exe: 80070483 600 []
+flags 2, string 19 of m11none.exe: 80070483 600 []
+flags 2, string 20 of m11none.exe: 80070483 600 []
+flags 2, string 21 of m11none.exe: 80070483 600 []
+flags 0, string 4 of .m11own: 0 (error 14007) 25 [m11_wow64_shlwapi_probe8]
+flags 0, string 9 of .m11own: 0 (error 0) 25 [m11_wow64_shlwapi_probe8]
+flags 0, string 22 of .m11own: 80070490 (error 14007) 600 []
+== keys
+string 1 by the key of m11icon.class: 0 36 [C:\Windows\SysWow64\regsvr32.exe %1]
+string 2 by the key of m11icon.class: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+string 3 by the key of m11icon.class: 0 8 [A class]
+string 4 by the key of m11icon.class: 0 (error 1008) 13 [Its own name]
+string 5 by the key of m11icon.class: 80070002 300 []
+string 6 by the key of m11icon.class: 80070057 300 []
+string 7 by the key of m11icon.class: 80070483 300 []
+string 8 by the key of m11icon.class: 80070483 300 []
+string 9 by the key of m11icon.class: 0 (error 1008) 9 [regsvr32]
+string 10 by the key of m11icon.class: 0 7 [System]
+string 11 by the key of m11icon.class: 80070002 300 []
+string 12 by the key of m11icon.class: 80070002 300 []
+string 13 by the key of m11icon.class: 80070002 300 []
+string 14 by the key of m11icon.class: 80070002 300 []
+string 15 by the key of m11icon.class: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+string 16 by the key of m11icon.class: 80070002 300 []
+string 17 by the key of m11icon.class: 80070483 300 []
+string 18 by the key of m11icon.class: 80070483 300 []
+string 19 by the key of m11icon.class: 80070002 (error 1008) 300 []
+string 20 by the key of m11icon.class: 80070002 300 []
+string 21 by the key of m11icon.class: 80070002 300 []
+string 22 by the key of m11icon.class: 0 (error 1008) 22 [Microsoft Corporation]
+string 23 by the key of m11icon.class: 0 (error 1008) 33 [C:\Windows\SysWow64\regsvr32.exe]
+string 1 by the key of m11mute.class: 80070483 300 []
+string 2 by the key of m11mute.class: 80070483 300 []
+string 3 by the key of m11mute.class: 0 23 [A class without a verb]
+string 4 by the key of m11mute.class: 80070483 300 []
+string 5 by the key of m11mute.class: 80070002 300 []
+string 6 by the key of m11mute.class: 80070057 300 []
+string 7 by the key of m11mute.class: 80070483 300 []
+string 8 by the key of m11mute.class: 80070483 300 []
+string 9 by the key of m11mute.class: 80070483 300 []
+string 10 by the key of m11mute.class: 80070483 300 []
+string 11 by the key of m11mute.class: 80070002 300 []
+string 12 by the key of m11mute.class: 80070002 300 []
+string 13 by the key of m11mute.class: 80070002 300 []
+string 14 by the key of m11mute.class: 80070002 300 []
+string 15 by the key of m11mute.class: 80070483 300 []
+string 16 by the key of m11mute.class: 80070002 300 []
+string 17 by the key of m11mute.class: 80070483 300 []
+string 18 by the key of m11mute.class: 80070483 300 []
+string 19 by the key of m11mute.class: 80070483 300 []
+string 20 by the key of m11mute.class: 80070002 300 []
+string 21 by the key of m11mute.class: 80070002 300 []
+string 22 by the key of m11mute.class: 80070483 300 []
+string 23 by the key of m11mute.class: 80070483 300 []
+keys of m11none.class, flags 0: 80070483 (error 0) NULL; 80070483 (error 0) NULL; 80070490 (error 0) NULL; 80070490 (error 0) NULL;
+keys of m11mute.class, flags 0: 80070483 (error 0) NULL; 80070483 (error 0) NULL; 0 (error 0) a key; 80070490 (error 0) NULL;
+keys of .m11mute, flags 0: 80070483 (error 0) NULL; 80070483 (error 0) NULL; 0 (error 0) a key; 0 (error 0) a key;
+keys of m11none.exe, flags 2: 80070483 NULL; 80070483 NULL; 80070490 NULL; 80070490 NULL;
+keys of m11look.exe, flags 2: 0 a key; 0 a key; 0 a key; 80070490 NULL;
+keys of {A9B1C2D3-0117-4A5B-8C6D-000000000009}, flags 0: 80070483 NULL; 80070483 NULL; 80070490 NULL; 80070490 NULL;
+keys of {A9B1C2D3-0117-4A5B-8C6D-000000000008}, flags 0: 0 a key; 0 (error 1008) a key; 0 a key; 80070490 NULL;
+letters in 0: 1 (error 0) 24 0 (error 0) 0 [~~~~~~~~~~~~~~~~]
+letters in 1: 1 (error 0) 24 0 (error 122) 1 [.~~~~~~~~~~~~~~~]
+letters in 2: 1 (error 0) 24 0 (error 122) 2 [\xc4.~~~~~~~~~~~~~~]
+letters in 3: 1 (error 0) 24 0 (error 122) 3 [\xc4p.~~~~~~~~~~~~~]
+letters in 4: 1 (error 0) 24 0 (error 122) 4 [\xc4pf.~~~~~~~~~~~~]
+letters in 5: 1 (error 0) 24 0 (error 122) 5 [\xc4pfe.~~~~~~~~~~~]
+letters in 6: 1 (error 0) 24 0 (error 122) 6 [\xc4pfel.~~~~~~~~~~]
+letters in 7: 1 (error 0) 24 0 (error 122) 7 [\xc4pfel .~~~~~~~~~]
+letters in 8: 1 (error 0) 24 0 (error 122) 8 [\xc4pfel ?.~~~~~~~~]
+letters in 9: 1 (error 0) 24 0 (error 122) 9 [\xc4pfel ? .~~~~~~~]
+letters in 10: 1 (error 0) 24 0 (error 122) 10 [\xc4pfel ? u.~~~~~~]
+letters in 11: 1 (error 0) 24 0 (error 122) 11 [\xc4pfel ? un.~~~~~]
+letters in 12: 1 (error 0) 24 0 (error 0) 12 [\xc4pfel ? und.~~~~]
+letters in 13: 1 (error 0) 24 0 (error 0) 12 [\xc4pfel ? und.~~~~]
+letters in 14: 1 (error 0) 24 0 (error 0) 12 [\xc4pfel ? und.~~~~]
+letters in 15: 1 (error 0) 24 0 (error 0) 12 [\xc4pfel ? und.~~~~]
+object: 0
+value in 0: 0 (error 0) 20 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e
+value in 1: 0 20 73 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e
+value in 2: 0 20 73 00 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e
+value in 3: 0 20 73 00 6f 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e
+value in 4: 0 20 73 00 6f 00 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e
+value in 8: 0 20 73 00 6f 00 6d 00 65 00 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e
+value in 12: 0 20 73 00 6f 00 6d 00 65 00 20 00 74 00 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e 7e
+value in 16: 0 20 73 00 6f 00 6d 00 65 00 20 00 74 00 65 00 78 00 7e 7e 7e 7e 7e 7e 7e 7e
+value in 20: 0 20 73 00 6f 00 6d 00 65 00 20 00 74 00 65 00 78 00 74 00 00 00 7e 7e 7e 7e
+value in 24: 0 20 73 00 6f 00 6d 00 65 00 20 00 74 00 65 00 78 00 74 00 00 00 7e 7e 7e 7e
+== boxes
+ok: 1 (error 0) [title] not closed
+ok and cancel: 2 (error 0) [title]
+abort, retry, ignore: 4 (error 0) [title] not closed
+yes, no, cancel: 2 (error 0) [title]
+yes and no: 7 (error 0) [title] not closed
+retry and cancel: 2 (error 0) [title]
+cancel, try, continue: 2 (error 0) [title]
+another icon: 2 (error 87) [title]
+the last icon: 2 (error 87) [title]
+of an owner: 7 (error 0) [m11_wow64_shlwapi_probe8.exe]
+of an owner, bytes: 7 (error 0) [m11_wow64_shlwapi_probe8.exe]
+of an owner, an empty title: 7 (error 0) [m11_wow64_shlwapi_probe8.exe]
+of an owner, a title: 7 (error 0) [its title]
+of an owner, a string that is none: 7 (error 0) [m11_wow64_shlwapi_probe8.exe]
+of an owner without a title: 7 (error 0) [m11_wow64_shlwapi_probe8.exe]
+of a child: 7 (error 0) [m11_wow64_shlwapi_probe8.exe]
+of no owner: 7 (error 0) [m11_wow64_shlwapi_probe8.exe]
+a checked box of an owner: 7 (error 0) [m11_wow64_shlwapi_probe8.exe]
+end

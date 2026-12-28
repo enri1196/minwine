@@ -73,10 +73,8 @@ static void parts(void) {
     const WCHAR *ends[] = {L"-old.map", L".MAP", L".map"};
     const char *aends[] = {".txt", ".doc"};
     check("suffix-none", !PathFindSuffixArrayA("north.map", aends, 2));
-    // One of the two is another on Windows (run 52106714478): the case may not
-    // count, against Learn, or the answer be in the path.
-    observe("suffix", PathFindSuffixArrayW(L"north.map", ends, 3) == ends[2]);
-    observe("suffix case", !PathFindSuffixArrayW(L"north.map", ends, 2));
+    // The place in the path, against Learn (runs C41 and C43): in m11_b_p17_paths_learn.c.
+    check("suffix case", !PathFindSuffixArrayW(L"north.map", ends, 2));
 }
 
 static void shapes(void) {

@@ -140,6 +140,15 @@ pub const IID_IFONTEVENTSDISP: Guid = Fields {
 pub const IID_IPICTURE: Guid = picture(0x7bf8_0980);
 pub const IID_IPICTUREDISP: Guid = picture(0x7bf8_0981);
 
+/// `{c46ca590-3c3f-11d2-bee6-0000f805ca57}`: `shlwapi.h`'s, from the SDK.
+pub const IID_IQUERYASSOCIATIONS: Guid = Fields {
+    data1: 0xc46c_a590,
+    data2: 0x3c3f,
+    data3: 0x11d2,
+    data4: [0xbe, 0xe6, 0x00, 0x00, 0xf8, 0x05, 0xca, 0x57],
+}
+.to_bytes();
+
 /// `{data1-a874-101a-8bba-00aa00300cab}`: `ocidl.h`'s fonts.
 const fn font(data1: u32) -> Guid {
     let data4 = [0x8b, 0xba, 0x00, 0xaa, 0x00, 0x30, 0x0c, 0xab];

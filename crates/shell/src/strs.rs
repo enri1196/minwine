@@ -265,31 +265,85 @@ pub fn bounded(t: &(impl Text + ?Sized), n: usize) -> usize {
     (0..n).find(|&i| t.at(i) == NUL).unwrap_or(n)
 }
 
-/// `SHStripMneumonic`: the character marked with `&` in a menu text, 0 for
-/// none, and the text without the marker (Learn's table). With `suffix` (the
-/// W form) a whole ` (&S)` goes too. `&&` becomes the `&` it stands for, only
-/// the first marker counts, and an `&` at the very end goes (inferred).
+/// `GUIDFromString`: the bytes of the GUID in braces that `text` begins with, and how many
+/// of them Windows writes, 16 for a whole one. What follows the closing brace is not looked
+/// at, and of a wrong text the parts before the fault count: the first number without its
+/// hyphen, the others with what must follow them (run 52348517945).
+pub fn guid(text: &(impl Text + ?Sized)) -> ([u8; 16], usize) {
+    const DASH: u16 = b'-' as u16;
+    const END: u16 = b'}' as u16;
+    /// Each number: its place and its bytes, and what follows it.
+    const PARTS: [(usize, usize, Option<u16>); 11] = [
+        (0, 4, Some(DASH)),
+        (4, 2, Some(DASH)),
+        (6, 2, Some(DASH)),
+        (8, 1, None),
+        (9, 1, Some(DASH)),
+        (10, 1, None),
+        (11, 1, None),
+        (12, 1, None),
+        (13, 1, None),
+        (14, 1, None),
+        (15, 1, Some(END)),
+    ];
+    let mut id = [0; 16];
+    if text.at(0) != u16::from(b'{') {
+        return (id, 0);
+    }
+    let mut i = 1;
+    for (at, n, after) in PARTS {
+        let mut value = 0u32;
+        for _ in 0..2 * n {
+            let digit = u8::try_from(text.at(i)).ok().and_then(|c| char::from(c).to_digit(16));
+            let Some(digit) = digit else { return (id, at) };
+            value = value << 4 | digit;
+            i += 1;
+        }
+        id[at..at + n].copy_from_slice(&value.to_le_bytes()[..n]);
+        if let Some(after) = after {
+            if text.at(i) != after {
+                return (id, if at == 0 { n } else { at });
+            }
+            i += 1;
+        }
+    }
+    (id, 16)
+}
+
+/// `SHStripMneumonic`: the character marked with `&` in a menu text, the first
+/// one of the text for none, and the text without its markers (Learn's table).
+/// With `suffix` (the W form) a whole `(&S)` goes too, with the spaces before
+/// it, or after it where the text starts with it. `&&` becomes the `&` it stands
+/// for, the last marker counts, and an `&` at the very end stays (runs
+/// 52348517945 and 52351796023).
 pub fn strip_mnemonic(t: &mut (impl TextMut + ?Sized), suffix: bool) -> u16 {
     const AMP: u16 = b'&' as u16;
-    let mut key = NUL;
+    const BLANK: u16 = b' ' as u16;
+    let mut key = t.at(0);
     let (mut from, mut to) = (0, 0);
     loop {
         let mut c = t.at(from);
-        if c == AMP {
+        let next = if c == AMP { t.at(from + 1) } else { NUL };
+        if next != NUL {
             from += 1;
-            c = t.at(from);
-            if c != AMP && c != NUL && key == NUL {
-                key = c;
-                let enclosed = to > 0 && t.at(to - 1) == u16::from(b'(') && t.at(from + 1) == u16::from(b')');
-                if suffix && enclosed {
-                    // The text before the parenthesis, then what follows it.
-                    to -= 1;
-                    if to > 0 && t.at(to - 1) == u16::from(b' ') {
-                        to -= 1;
+            c = next;
+        }
+        if next != NUL && next != AMP {
+            key = next;
+            let enclosed = to > 0 && t.at(to - 1) == u16::from(b'(') && t.at(from + 1) == u16::from(b')');
+            if suffix && enclosed {
+                // The text before the parenthesis, then what follows it.
+                from += 2;
+                to -= 1;
+                if to == 0 {
+                    while t.at(from) == BLANK {
+                        from += 1;
                     }
-                    from += 2;
-                    c = t.at(from);
                 }
+                while to > 0 && t.at(to - 1) == BLANK {
+                    to -= 1;
+                }
+                c = t.at(from);
             }
         }
         t.put(to, c);
@@ -533,9 +587,10 @@ mod tests {
         assert_eq!(strip("Str&ing", false), ('i', "String".into()));
         assert_eq!(strip("String (&S)", true), ('S', "String".into()));
         assert_eq!(strip("String (&S)", false), ('S', "String (S)".into()));
-        assert_eq!(strip("Quit", true), ('\0', "Quit".into()));
+        // Without a marker it is the first character.
+        assert_eq!(strip("Quit", true), ('Q', "Quit".into()));
         assert_eq!(strip("Cut && &paste", true), ('p', "Cut & paste".into()));
-        assert_eq!(strip("End&", true), ('\0', "End".into()));
+        assert_eq!(strip("End&", true), ('E', "End&".into()));
         assert_eq!(strip("(&F)...", true), ('F', "...".into()));
         assert_eq!(strip("", true), ('\0', String::new()));
     }

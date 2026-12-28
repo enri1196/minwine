@@ -90,13 +90,14 @@ pub fn kb_size(value: i64, thousands: &[u16], mut push: impl FnMut(u16)) {
 
 /// `StrFromTimeInterval`: hours, minutes and seconds with `digits`
 /// significant digits in all, each after a space; the fields that no digit is
-/// left for are not written, nor hours and minutes that are zero. The time is
+/// left for are not written, nor hours and minutes that are zero. A count below
+/// 0 is no limit (run 52351796023). The time is
 /// rounded to the nearest second, and the sum that does so wraps (all in run
 /// 51923981536; Learn says "Fractions of seconds are ignored").
 pub fn time_interval(ms: u32, digits: i32, mut push: impl FnMut(u16)) {
     let seconds = ms.wrapping_add(500) / 1000;
     let fields = [(seconds / 3600, " hr"), (seconds / 60 % 60, " min"), (seconds % 60, " sec")];
-    let mut left = digits.max(0) as u32;
+    let mut left = u32::try_from(digits).unwrap_or(u32::MAX);
     for (i, (value, name)) in fields.into_iter().enumerate() {
         if (value == 0 && i + 1 < fields.len()) || left == 0 {
             continue;
@@ -202,6 +203,6 @@ mod tests {
         assert_eq!([t(3_600_000, 5), t(3_600_000, 2)], [" 1 hr 0 sec", " 1 hr 0 sec"]);
         assert_eq!([t(3_661_000, 2), t(120_000, 2)], [" 1 hr 1 min", " 2 min 0 sec"]);
         assert_eq!(t(5000, 0), "");
-        assert_eq!(t(5000, -1), "");
+        assert_eq!(t(93_784_000, -3), " 26 hr 3 min 4 sec");
     }
 }

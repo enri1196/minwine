@@ -1,0 +1,1101 @@
+== shortA
+short 0 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 0 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 0 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 0 in 4: 1 [....~~~~~~~~~~~~~~]
+short 0 in 5: 1 [...\.~~~~~~~~~~~~~]
+short 0 in 6: 1 [...\..~~~~~~~~~~~~]
+short 0 in 7: 1 [D...\a.~~~~~~~~~~~]
+short 0 in 8: 1 [D:...\a.~~~~~~~~~~]
+short 0 in 9: 1 [D:\...\a.~~~~~~~~~]
+short 0 in 10: 1 [D:\l...\a.~~~~~~~~]
+short 0 in 11: 1 [D:\lo...\a.~~~~~~~]
+short 0 in 12: 1 [D:\lon...\a.~~~~~~]
+short 0 in 13: 1 [D:\long...\a.~~~~~]
+short 1 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 1 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 1 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 1 in 4: 1 [....~~~~~~~~~~~~~~]
+short 1 in 5: 1 [...\.~~~~~~~~~~~~~]
+short 1 in 6: 1 [...\..~~~~~~~~~~~~]
+short 1 in 7: 1 [...\ab.~~~~~~~~~~~]
+short 1 in 8: 1 [D...\ab.~~~~~~~~~~]
+short 1 in 9: 1 [D:...\ab.~~~~~~~~~]
+short 1 in 10: 1 [D:\...\ab.~~~~~~~~]
+short 1 in 11: 1 [D:\l...\ab.~~~~~~~]
+short 1 in 12: 1 [D:\lo...\ab.~~~~~~]
+short 1 in 13: 1 [D:\lon...\ab.~~~~~]
+short 2 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 2 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 2 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 2 in 4: 1 [....~~~~~~~~~~~~~~]
+short 2 in 5: 1 [...\.~~~~~~~~~~~~~]
+short 2 in 6: 1 [...\..~~~~~~~~~~~~]
+short 2 in 7: 1 [...\...~~~~~~~~~~~]
+short 2 in 8: 1 [...\abc.~~~~~~~~~~]
+short 2 in 9: 1 [D...\abc.~~~~~~~~~]
+short 2 in 10: 1 [D:...\abc.~~~~~~~~]
+short 2 in 11: 1 [D:\...\abc.~~~~~~~]
+short 2 in 12: 1 [D:\l...\abc.~~~~~~]
+short 2 in 13: 1 [D:\lo...\abc.~~~~~]
+short 3 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 3 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 3 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 3 in 4: 1 [....~~~~~~~~~~~~~~]
+short 3 in 5: 1 [...\.~~~~~~~~~~~~~]
+short 3 in 6: 1 [...\..~~~~~~~~~~~~]
+short 3 in 7: 1 [...\...~~~~~~~~~~~]
+short 3 in 8: 1 [...\....~~~~~~~~~~]
+short 3 in 9: 1 [...\abcd.~~~~~~~~~]
+short 3 in 10: 1 [D...\abcd.~~~~~~~~]
+short 3 in 11: 1 [D:...\abcd.~~~~~~~]
+short 3 in 12: 1 [D:\...\abcd.~~~~~~]
+short 3 in 13: 1 [D:\l...\abcd.~~~~~]
+short 4 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 4 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 4 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 4 in 4: 1 [....~~~~~~~~~~~~~~]
+short 4 in 5: 1 [...\.~~~~~~~~~~~~~]
+short 4 in 6: 1 [...\..~~~~~~~~~~~~]
+short 4 in 7: 1 [...\...~~~~~~~~~~~]
+short 4 in 8: 1 [...\....~~~~~~~~~~]
+short 4 in 9: 1 [...\a....~~~~~~~~~]
+short 4 in 10: 1 [...\abcde.~~~~~~~~]
+short 4 in 11: 1 [D...\abcde.~~~~~~~]
+short 4 in 12: 1 [D:...\abcde.~~~~~~]
+short 4 in 13: 1 [D:\...\abcde.~~~~~]
+short 5 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 5 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 5 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 5 in 4: 1 [....~~~~~~~~~~~~~~]
+short 5 in 5: 1 [.../.~~~~~~~~~~~~~]
+short 5 in 6: 1 [.../..~~~~~~~~~~~~]
+short 5 in 7: 1 [.../ab.~~~~~~~~~~~]
+short 5 in 8: 1 [D.../ab.~~~~~~~~~~]
+short 5 in 9: 1 [D:.../ab.~~~~~~~~~]
+short 5 in 10: 1 [D:/.../ab.~~~~~~~~]
+short 5 in 11: 1 [D:/l.../ab.~~~~~~~]
+short 5 in 12: 1 [D:/lo.../ab.~~~~~~]
+short 5 in 13: 1 [D:/lon.../ab.~~~~~]
+short 6 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 6 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 6 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 6 in 4: 1 [....~~~~~~~~~~~~~~]
+short 6 in 5: 1 [...\.~~~~~~~~~~~~~]
+short 6 in 6: 1 [...\..~~~~~~~~~~~~]
+short 6 in 7: 1 [...\...~~~~~~~~~~~]
+short 6 in 8: 1 [...\....~~~~~~~~~~]
+short 6 in 9: 1 [...\l....~~~~~~~~~]
+short 6 in 10: 1 [...\lo....~~~~~~~~]
+short 6 in 11: 1 [...\lon....~~~~~~~]
+short 6 in 12: 1 [...\long....~~~~~~]
+short 6 in 13: 1 [...\longe....~~~~~]
+short 7 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 7 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 7 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 7 in 4: 1 [....~~~~~~~~~~~~~~]
+short 7 in 5: 1 [a....~~~~~~~~~~~~~]
+short 7 in 6: 1 [ab....~~~~~~~~~~~~]
+short 7 in 7: 1 [abc....~~~~~~~~~~~]
+short 7 in 8: 1 [abcd....~~~~~~~~~~]
+short 7 in 9: 1 [abcde....~~~~~~~~~]
+short 7 in 10: 1 [abcdef....~~~~~~~~]
+short 7 in 11: 1 [abcdefg....~~~~~~~]
+short 7 in 12: 1 [abcdefgh....~~~~~~]
+short 7 in 13: 1 [abcdefghi....~~~~~]
+short 8 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 8 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 8 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 8 in 4: 1 [....~~~~~~~~~~~~~~]
+short 8 in 5: 1 [...\.~~~~~~~~~~~~~]
+short 8 in 6: 1 [...\..~~~~~~~~~~~~]
+short 8 in 7: 1 [...\...~~~~~~~~~~~]
+short 8 in 8: 1 [...\....~~~~~~~~~~]
+short 8 in 9: 1 [...\a....~~~~~~~~~]
+short 8 in 10: 1 [...\ab....~~~~~~~~]
+short 8 in 11: 1 [...\abc....~~~~~~~]
+short 8 in 12: 1 [...\abcd....~~~~~~]
+short 8 in 13: 1 [...\abcde....~~~~~]
+short 9 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 9 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 9 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 9 in 4: 1 [....~~~~~~~~~~~~~~]
+short 9 in 5: 1 [a....~~~~~~~~~~~~~]
+short 9 in 6: 1 [ab....~~~~~~~~~~~~]
+short 9 in 7: 1 [abc....~~~~~~~~~~~]
+short 9 in 8: 1 [abcd....~~~~~~~~~~]
+short 9 in 9: 1 [abcde....~~~~~~~~~]
+short 9 in 10: 1 [abcdef....~~~~~~~~]
+short 9 in 11: 1 [abcdefg....~~~~~~~]
+short 9 in 12: 1 [abcdefgh....~~~~~~]
+short 9 in 13: 1 [abcdefghi....~~~~~]
+short 10 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 10 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 10 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 10 in 4: 1 [....~~~~~~~~~~~~~~]
+short 10 in 5: 1 [...\.~~~~~~~~~~~~~]
+short 10 in 6: 1 [...\..~~~~~~~~~~~~]
+short 10 in 7: 1 [...\ab.~~~~~~~~~~~]
+short 10 in 8: 1 [D...\ab.~~~~~~~~~~]
+short 10 in 9: 1 [D:...\ab.~~~~~~~~~]
+short 10 in 10: 1 [D:/...\ab.~~~~~~~~]
+short 10 in 11: 1 [D:/a...\ab.~~~~~~~]
+short 10 in 12: 1 [D:/a ...\ab.~~~~~~]
+short 10 in 13: 1 [D:/a f...\ab.~~~~~]
+short 11 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 11 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 11 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 11 in 4: 1 [....~~~~~~~~~~~~~~]
+short 11 in 5: 1 [.../.~~~~~~~~~~~~~]
+short 11 in 6: 1 [.../..~~~~~~~~~~~~]
+short 11 in 7: 1 [.../ab.~~~~~~~~~~~]
+short 11 in 8: 1 [D.../ab.~~~~~~~~~~]
+short 11 in 9: 1 [D:.../ab.~~~~~~~~~]
+short 11 in 10: 1 [D:\.../ab.~~~~~~~~]
+short 11 in 11: 1 [D:\a.../ab.~~~~~~~]
+short 11 in 12: 1 [D:\a .../ab.~~~~~~]
+short 11 in 13: 1 [D:\a f.../ab.~~~~~]
+long in 255: 1 254 [nopqrstuvwxyzabcdefghijkl\n...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 256: 1 255 [opqrstuvwxyzabcdefghijkl\no...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 257: 1 256 [pqrstuvwxyzabcdefghijkl\nop...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 258: 1 257 [qrstuvwxyzabcdefghijkl\nopq...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 259: 1 258 [rstuvwxyzabcdefghijkl\nopqr...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 260: 1 259 [stuvwxyzabcdefghijkl\nopqrs...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 261: 1 260 [tuvwxyzabcdefghijkl\nopqrst...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 262: 1 261 [uvwxyzabcdefghijkl\nopqrstu...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 263: 1 262 [vwxyzabcdefghijkl\nopqrstuv...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 264: 1 263 [wxyzabcdefghijkl\nopqrstuvw...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 265: 1 264 [xyzabcdefghijkl\nopqrstuvwx...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 325: 1 324 [fghij\lmnopqrstuvwxyzabcdef...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 385: 1 384 [nopqrstuvwxyzabcdefghijklmn...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 445: 1 399 [vwxyzabcdefghi..............................................~~]
+== shortW
+short 0 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 0 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 0 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 0 in 4: 1 [....~~~~~~~~~~~~~~]
+short 0 in 5: 1 [...\.~~~~~~~~~~~~~]
+short 0 in 6: 1 [...\..~~~~~~~~~~~~]
+short 0 in 7: 1 [D...\a.~~~~~~~~~~~]
+short 0 in 8: 1 [D:...\a.~~~~~~~~~~]
+short 0 in 9: 1 [D:\...\a.~~~~~~~~~]
+short 0 in 10: 1 [D:\l...\a.~~~~~~~~]
+short 0 in 11: 1 [D:\lo...\a.~~~~~~~]
+short 0 in 12: 1 [D:\lon...\a.~~~~~~]
+short 0 in 13: 1 [D:\long...\a.~~~~~]
+short 1 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 1 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 1 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 1 in 4: 1 [....~~~~~~~~~~~~~~]
+short 1 in 5: 1 [...\.~~~~~~~~~~~~~]
+short 1 in 6: 1 [...\..~~~~~~~~~~~~]
+short 1 in 7: 1 [...\ab.~~~~~~~~~~~]
+short 1 in 8: 1 [D...\ab.~~~~~~~~~~]
+short 1 in 9: 1 [D:...\ab.~~~~~~~~~]
+short 1 in 10: 1 [D:\...\ab.~~~~~~~~]
+short 1 in 11: 1 [D:\l...\ab.~~~~~~~]
+short 1 in 12: 1 [D:\lo...\ab.~~~~~~]
+short 1 in 13: 1 [D:\lon...\ab.~~~~~]
+short 2 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 2 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 2 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 2 in 4: 1 [....~~~~~~~~~~~~~~]
+short 2 in 5: 1 [...\.~~~~~~~~~~~~~]
+short 2 in 6: 1 [...\..~~~~~~~~~~~~]
+short 2 in 7: 1 [...\...~~~~~~~~~~~]
+short 2 in 8: 1 [...\abc.~~~~~~~~~~]
+short 2 in 9: 1 [D...\abc.~~~~~~~~~]
+short 2 in 10: 1 [D:...\abc.~~~~~~~~]
+short 2 in 11: 1 [D:\...\abc.~~~~~~~]
+short 2 in 12: 1 [D:\l...\abc.~~~~~~]
+short 2 in 13: 1 [D:\lo...\abc.~~~~~]
+short 3 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 3 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 3 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 3 in 4: 1 [....~~~~~~~~~~~~~~]
+short 3 in 5: 1 [...\.~~~~~~~~~~~~~]
+short 3 in 6: 1 [...\..~~~~~~~~~~~~]
+short 3 in 7: 1 [...\...~~~~~~~~~~~]
+short 3 in 8: 1 [...\....~~~~~~~~~~]
+short 3 in 9: 1 [...\abcd.~~~~~~~~~]
+short 3 in 10: 1 [D...\abcd.~~~~~~~~]
+short 3 in 11: 1 [D:...\abcd.~~~~~~~]
+short 3 in 12: 1 [D:\...\abcd.~~~~~~]
+short 3 in 13: 1 [D:\l...\abcd.~~~~~]
+short 4 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 4 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 4 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 4 in 4: 1 [....~~~~~~~~~~~~~~]
+short 4 in 5: 1 [...\.~~~~~~~~~~~~~]
+short 4 in 6: 1 [...\..~~~~~~~~~~~~]
+short 4 in 7: 1 [...\...~~~~~~~~~~~]
+short 4 in 8: 1 [...\....~~~~~~~~~~]
+short 4 in 9: 1 [...\a....~~~~~~~~~]
+short 4 in 10: 1 [...\abcde.~~~~~~~~]
+short 4 in 11: 1 [D...\abcde.~~~~~~~]
+short 4 in 12: 1 [D:...\abcde.~~~~~~]
+short 4 in 13: 1 [D:\...\abcde.~~~~~]
+short 5 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 5 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 5 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 5 in 4: 1 [....~~~~~~~~~~~~~~]
+short 5 in 5: 1 [.../.~~~~~~~~~~~~~]
+short 5 in 6: 1 [.../..~~~~~~~~~~~~]
+short 5 in 7: 1 [.../ab.~~~~~~~~~~~]
+short 5 in 8: 1 [D.../ab.~~~~~~~~~~]
+short 5 in 9: 1 [D:.../ab.~~~~~~~~~]
+short 5 in 10: 1 [D:/.../ab.~~~~~~~~]
+short 5 in 11: 1 [D:/l.../ab.~~~~~~~]
+short 5 in 12: 1 [D:/lo.../ab.~~~~~~]
+short 5 in 13: 1 [D:/lon.../ab.~~~~~]
+short 6 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 6 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 6 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 6 in 4: 1 [....~~~~~~~~~~~~~~]
+short 6 in 5: 1 [...\.~~~~~~~~~~~~~]
+short 6 in 6: 1 [...\..~~~~~~~~~~~~]
+short 6 in 7: 1 [...\...~~~~~~~~~~~]
+short 6 in 8: 1 [...\....~~~~~~~~~~]
+short 6 in 9: 1 [...\l....~~~~~~~~~]
+short 6 in 10: 1 [...\lo....~~~~~~~~]
+short 6 in 11: 1 [...\lon....~~~~~~~]
+short 6 in 12: 1 [...\long....~~~~~~]
+short 6 in 13: 1 [...\longe....~~~~~]
+short 7 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 7 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 7 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 7 in 4: 1 [....~~~~~~~~~~~~~~]
+short 7 in 5: 1 [a....~~~~~~~~~~~~~]
+short 7 in 6: 1 [ab....~~~~~~~~~~~~]
+short 7 in 7: 1 [abc....~~~~~~~~~~~]
+short 7 in 8: 1 [abcd....~~~~~~~~~~]
+short 7 in 9: 1 [abcde....~~~~~~~~~]
+short 7 in 10: 1 [abcdef....~~~~~~~~]
+short 7 in 11: 1 [abcdefg....~~~~~~~]
+short 7 in 12: 1 [abcdefgh....~~~~~~]
+short 7 in 13: 1 [abcdefghi....~~~~~]
+short 8 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 8 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 8 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 8 in 4: 1 [....~~~~~~~~~~~~~~]
+short 8 in 5: 1 [...\.~~~~~~~~~~~~~]
+short 8 in 6: 1 [...\..~~~~~~~~~~~~]
+short 8 in 7: 1 [...\...~~~~~~~~~~~]
+short 8 in 8: 1 [...\....~~~~~~~~~~]
+short 8 in 9: 1 [...\a....~~~~~~~~~]
+short 8 in 10: 1 [...\ab....~~~~~~~~]
+short 8 in 11: 1 [...\abc....~~~~~~~]
+short 8 in 12: 1 [...\abcd....~~~~~~]
+short 8 in 13: 1 [...\abcde....~~~~~]
+short 9 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 9 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 9 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 9 in 4: 1 [....~~~~~~~~~~~~~~]
+short 9 in 5: 1 [a....~~~~~~~~~~~~~]
+short 9 in 6: 1 [ab....~~~~~~~~~~~~]
+short 9 in 7: 1 [abc....~~~~~~~~~~~]
+short 9 in 8: 1 [abcd....~~~~~~~~~~]
+short 9 in 9: 1 [abcde....~~~~~~~~~]
+short 9 in 10: 1 [abcdef....~~~~~~~~]
+short 9 in 11: 1 [abcdefg....~~~~~~~]
+short 9 in 12: 1 [abcdefgh....~~~~~~]
+short 9 in 13: 1 [abcdefghi....~~~~~]
+short 10 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 10 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 10 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 10 in 4: 1 [....~~~~~~~~~~~~~~]
+short 10 in 5: 1 [...\.~~~~~~~~~~~~~]
+short 10 in 6: 1 [...\..~~~~~~~~~~~~]
+short 10 in 7: 1 [...\ab.~~~~~~~~~~~]
+short 10 in 8: 1 [D...\ab.~~~~~~~~~~]
+short 10 in 9: 1 [D:...\ab.~~~~~~~~~]
+short 10 in 10: 1 [D:/...\ab.~~~~~~~~]
+short 10 in 11: 1 [D:/a...\ab.~~~~~~~]
+short 10 in 12: 1 [D:/a ...\ab.~~~~~~]
+short 10 in 13: 1 [D:/a f...\ab.~~~~~]
+short 11 in 1: 1 [.~~~~~~~~~~~~~~~~~]
+short 11 in 2: 1 [..~~~~~~~~~~~~~~~~]
+short 11 in 3: 1 [...~~~~~~~~~~~~~~~]
+short 11 in 4: 1 [....~~~~~~~~~~~~~~]
+short 11 in 5: 1 [.../.~~~~~~~~~~~~~]
+short 11 in 6: 1 [.../..~~~~~~~~~~~~]
+short 11 in 7: 1 [.../ab.~~~~~~~~~~~]
+short 11 in 8: 1 [D.../ab.~~~~~~~~~~]
+short 11 in 9: 1 [D:.../ab.~~~~~~~~~]
+short 11 in 10: 1 [D:\.../ab.~~~~~~~~]
+short 11 in 11: 1 [D:\a.../ab.~~~~~~~]
+short 11 in 12: 1 [D:\a .../ab.~~~~~~]
+short 11 in 13: 1 [D:\a f.../ab.~~~~~]
+long in 255: 1 254 [nopqrstuvwxyzabcdefghijkl\n...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 256: 1 255 [opqrstuvwxyzabcdefghijkl\no...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 257: 1 256 [pqrstuvwxyzabcdefghijkl\nop...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 258: 1 257 [qrstuvwxyzabcdefghijkl\nopq...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 259: 1 258 [rstuvwxyzabcdefghijkl\nopqr...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 260: 1 259 [stuvwxyzabcdefghijkl\nopqrs...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 261: 1 260 [tuvwxyzabcdefghijkl\nopqrst...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 262: 1 261 [uvwxyzabcdefghijkl\nopqrstu...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 263: 1 262 [vwxyzabcdefghijkl\nopqrstuv...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 264: 1 263 [wxyzabcdefghijkl\nopqrstuvw...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 265: 1 264 [xyzabcdefghijkl\nopqrstuvwx...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 325: 1 324 [fghij\lmnopqrstuvwxyzabcdef...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 385: 1 384 [nopqrstuvwxyzabcdefghijklmn...\hijklmnopqrstuvwxyzabcdefghi.~~]
+long in 445: 1 399 [vwxyzabcdefghi..............................................~~]
+== pixelsA
+dots 21, a character 7
+pixels 0 from 0: 1 [...\village.map...] 126 wide
+pixels 0 from 49: 1 [...\...] 49 wide
+pixels 0 from 56: 1 [...\v...] 56 wide
+pixels 0 from 63: 1 [...\vi...] 63 wide
+pixels 0 from 70: 1 [...\vil...] 70 wide
+pixels 0 from 77: 1 [...\vill...] 77 wide
+pixels 0 from 84: 1 [...\villa...] 84 wide
+pixels 0 from 91: 1 [...\villag...] 91 wide
+pixels 0 from 98: 1 [...\village...] 98 wide
+pixels 0 from 105: 1 [...\village.map] 105 wide
+pixels 0 from 112: 1 [D...\village.map] 112 wide
+pixels 0 from 119: 1 [D:...\village.map] 119 wide
+pixels 0 from 126: 1 [D:\...\village.map] 126 wide
+pixels 0 from 133: 1 [D:\m...\village.map] 133 wide
+pixels 0 from 140: 1 [D:\ma...\village.map] 140 wide
+pixels 0 from 147: 1 [D:\map...\village.map] 147 wide
+pixels 0 from 154: 1 [D:\maps...\village.map] 154 wide
+pixels 0 from 161: 1 [D:\maps\...\village.map] 161 wide
+pixels 0 from 168: 1 [D:\maps\n...\village.map] 168 wide
+pixels 0 from 175: 1 [D:\maps\no...\village.map] 175 wide
+pixels 0 from 182: 1 [D:\maps\nor...\village.map] 182 wide
+pixels 0 from 189: 1 [D:\maps\nort...\village.map] 189 wide
+pixels 0 from 196: 1 [D:\maps\northern\village.map] 196 wide
+pixels 1 from 0: 1 [village.map...] 98 wide
+pixels 1 from 21: 1 [...] 21 wide
+pixels 1 from 28: 1 [v...] 28 wide
+pixels 1 from 35: 1 [vi...] 35 wide
+pixels 1 from 42: 1 [vil...] 42 wide
+pixels 1 from 49: 1 [vill...] 49 wide
+pixels 1 from 56: 1 [villa...] 56 wide
+pixels 1 from 63: 1 [villag...] 63 wide
+pixels 1 from 70: 1 [village...] 70 wide
+pixels 1 from 77: 1 [village.map] 77 wide
+pixels 2 from 0: 1 [...\village.map...] 126 wide
+pixels 2 from 49: 1 [...\...] 49 wide
+pixels 2 from 56: 1 [...\v...] 56 wide
+pixels 2 from 63: 1 [...\vi...] 63 wide
+pixels 2 from 70: 1 [...\vil...] 70 wide
+pixels 2 from 77: 1 [...\vill...] 77 wide
+pixels 2 from 84: 1 [...\villa...] 84 wide
+pixels 2 from 91: 1 [...\villag...] 91 wide
+pixels 2 from 98: 1 [...\village...] 98 wide
+pixels 2 from 105: 1 [...\village.map] 105 wide
+pixels 2 from 112: 1 [D...\village.map] 112 wide
+pixels 2 from 119: 1 [D:...\village.map] 119 wide
+pixels 2 from 126: 1 [D:/...\village.map] 126 wide
+pixels 2 from 133: 1 [D:/m...\village.map] 133 wide
+pixels 2 from 140: 1 [D:/ma...\village.map] 140 wide
+pixels 2 from 147: 1 [D:/map...\village.map] 147 wide
+pixels 2 from 154: 1 [D:/maps...\village.map] 154 wide
+pixels 2 from 161: 1 [D:/maps/...\village.map] 161 wide
+pixels 2 from 168: 1 [D:/maps/n...\village.map] 168 wide
+pixels 2 from 175: 1 [D:/maps/no...\village.map] 175 wide
+pixels 2 from 182: 1 [D:/maps/nor...\village.map] 182 wide
+pixels 2 from 189: 1 [D:/maps/nort...\village.map] 189 wide
+pixels 2 from 196: 1 [D:/maps/northern/village.map] 196 wide
+pixels 3 from 0: 1 [...\maps\...] 84 wide
+pixels 3 from 49: 1 [...\...] 49 wide
+pixels 3 from 56: 1 [D:\maps\] 56 wide
+pixels 4 from 0: 1 [...\b...] 56 wide
+pixels 4 from 21: 1 [a\b] 21 wide
+pixels 5 from 0: 1 [a...] 28 wide
+pixels 5 from 7: 1 [a] 7 wide
+pixels 6 from 0: 1 [...\a...] 56 wide
+pixels 6 from 35: 1 [...\a] 35 wide
+pixels 6 from 42: 1 [\...\a] 42 wide
+pixels 6 from 49: 1 [\\...\a] 49 wide
+pixels 6 from 56: 1 [\\s...\a] 56 wide
+pixels 6 from 63: 1 [\\se...\a] 63 wide
+pixels 6 from 70: 1 [\\ser...\a] 70 wide
+pixels 6 from 77: 1 [\\serv...\a] 77 wide
+pixels 6 from 84: 1 [\\serve...\a] 84 wide
+pixels 6 from 91: 1 [\\server...\a] 91 wide
+pixels 6 from 98: 1 [\\server\...\a] 98 wide
+pixels 6 from 105: 1 [\\server\s...\a] 105 wide
+pixels 6 from 112: 1 [\\server\share\a] 112 wide
+== pixelsW
+dots 21, a character 7
+pixels 0 from 0: 1 [...\village.map...] 126 wide
+pixels 0 from 49: 1 [...\...] 49 wide
+pixels 0 from 56: 1 [...\v...] 56 wide
+pixels 0 from 63: 1 [...\vi...] 63 wide
+pixels 0 from 70: 1 [...\vil...] 70 wide
+pixels 0 from 77: 1 [...\vill...] 77 wide
+pixels 0 from 84: 1 [...\villa...] 84 wide
+pixels 0 from 91: 1 [...\villag...] 91 wide
+pixels 0 from 98: 1 [...\village...] 98 wide
+pixels 0 from 105: 1 [...\village.map] 105 wide
+pixels 0 from 112: 1 [D...\village.map] 112 wide
+pixels 0 from 119: 1 [D:...\village.map] 119 wide
+pixels 0 from 126: 1 [D:\...\village.map] 126 wide
+pixels 0 from 133: 1 [D:\m...\village.map] 133 wide
+pixels 0 from 140: 1 [D:\ma...\village.map] 140 wide
+pixels 0 from 147: 1 [D:\map...\village.map] 147 wide
+pixels 0 from 154: 1 [D:\maps...\village.map] 154 wide
+pixels 0 from 161: 1 [D:\maps\...\village.map] 161 wide
+pixels 0 from 168: 1 [D:\maps\n...\village.map] 168 wide
+pixels 0 from 175: 1 [D:\maps\no...\village.map] 175 wide
+pixels 0 from 182: 1 [D:\maps\nor...\village.map] 182 wide
+pixels 0 from 189: 1 [D:\maps\nort...\village.map] 189 wide
+pixels 0 from 196: 1 [D:\maps\northern\village.map] 196 wide
+pixels 1 from 0: 1 [village.map...] 98 wide
+pixels 1 from 21: 1 [...] 21 wide
+pixels 1 from 28: 1 [v...] 28 wide
+pixels 1 from 35: 1 [vi...] 35 wide
+pixels 1 from 42: 1 [vil...] 42 wide
+pixels 1 from 49: 1 [vill...] 49 wide
+pixels 1 from 56: 1 [villa...] 56 wide
+pixels 1 from 63: 1 [villag...] 63 wide
+pixels 1 from 70: 1 [village...] 70 wide
+pixels 1 from 77: 1 [village.map] 77 wide
+pixels 2 from 0: 1 [...\village.map...] 126 wide
+pixels 2 from 49: 1 [...\...] 49 wide
+pixels 2 from 56: 1 [...\v...] 56 wide
+pixels 2 from 63: 1 [...\vi...] 63 wide
+pixels 2 from 70: 1 [...\vil...] 70 wide
+pixels 2 from 77: 1 [...\vill...] 77 wide
+pixels 2 from 84: 1 [...\villa...] 84 wide
+pixels 2 from 91: 1 [...\villag...] 91 wide
+pixels 2 from 98: 1 [...\village...] 98 wide
+pixels 2 from 105: 1 [...\village.map] 105 wide
+pixels 2 from 112: 1 [D...\village.map] 112 wide
+pixels 2 from 119: 1 [D:...\village.map] 119 wide
+pixels 2 from 126: 1 [D:/...\village.map] 126 wide
+pixels 2 from 133: 1 [D:/m...\village.map] 133 wide
+pixels 2 from 140: 1 [D:/ma...\village.map] 140 wide
+pixels 2 from 147: 1 [D:/map...\village.map] 147 wide
+pixels 2 from 154: 1 [D:/maps...\village.map] 154 wide
+pixels 2 from 161: 1 [D:/maps/...\village.map] 161 wide
+pixels 2 from 168: 1 [D:/maps/n...\village.map] 168 wide
+pixels 2 from 175: 1 [D:/maps/no...\village.map] 175 wide
+pixels 2 from 182: 1 [D:/maps/nor...\village.map] 182 wide
+pixels 2 from 189: 1 [D:/maps/nort...\village.map] 189 wide
+pixels 2 from 196: 1 [D:/maps/northern/village.map] 196 wide
+pixels 3 from 0: 1 [...\maps\...] 84 wide
+pixels 3 from 49: 1 [...\...] 49 wide
+pixels 3 from 56: 1 [D:\maps\] 56 wide
+pixels 4 from 0: 1 [...\b...] 56 wide
+pixels 4 from 21: 1 [a\b] 21 wide
+pixels 5 from 0: 1 [a...] 28 wide
+pixels 5 from 7: 1 [a] 7 wide
+pixels 6 from 0: 1 [...\a...] 56 wide
+pixels 6 from 35: 1 [...\a] 35 wide
+pixels 6 from 42: 1 [\...\a] 42 wide
+pixels 6 from 49: 1 [\\...\a] 49 wide
+pixels 6 from 56: 1 [\\s...\a] 56 wide
+pixels 6 from 63: 1 [\\se...\a] 63 wide
+pixels 6 from 70: 1 [\\ser...\a] 70 wide
+pixels 6 from 77: 1 [\\serv...\a] 77 wide
+pixels 6 from 84: 1 [\\serve...\a] 84 wide
+pixels 6 from 91: 1 [\\server...\a] 91 wide
+pixels 6 from 98: 1 [\\server\...\a] 98 wide
+pixels 6 from 105: 1 [\\server\s...\a] 105 wide
+pixels 6 from 112: 1 [\\server\share\a] 112 wide
+== menusA
+menu 0: 66 [A(B) c..~~~~~~~~~~~~]
+menu 1: 66 [A (B) c..~~~~~~~~~~~]
+menu 2: 66 [ (B) c..~~~~~~~~~~~~]
+menu 3: 66 [(B)  c..~~~~~~~~~~~~]
+menu 4: 66 [(B)..~~~~~~~~~~~~~~~]
+menu 5: 66 [A  (B)  c..~~~~~~~~~]
+menu 6: 67 [A (B)C.C.~~~~~~~~~~~]
+menu 7: 66 [A (B).).~~~~~~~~~~~~]
+menu 8: 67 [A (B) (C).).~~~~~~~~]
+menu 9: 66 [(B)c..~~~~~~~~~~~~~~]
+menu 10: 65 [A (&)..~~~~~~~~~~~~~]
+menu 11: 66 [A (B)...~~~~~~~~~~~~]
+menu 12: 98 [&ab.b.~~~~~~~~~~~~~~]
+menu 13: 98 [ab&.&.~~~~~~~~~~~~~~]
+menu 14: 98 [ab&..~~~~~~~~~~~~~~~]
+menu 15: 97 [a&.&.~~~~~~~~~~~~~~~]
+menu 16: 66 [A\x9(B)..~~~~~~~~~~~~~]
+menu 17: 40 [A(B)..~~~~~~~~~~~~~~]
+menu 18: 41 [A (B)..~~~~~~~~~~~~~]
+menu 19: 66 [A ((B))..~~~~~~~~~~~]
+menu 20: 32 [A ( )..~~~~~~~~~~~~~]
+menu 21: 38 [&&.&.~~~~~~~~~~~~~~~]
+menu 22: 66 [(B).).~~~~~~~~~~~~~~]
+== menusW
+menu 0: 66 [A c.) c.~~~~~~~~~~~~]
+menu 1: 66 [A c.B) c.~~~~~~~~~~~]
+menu 2: 66 [ c.B) c.~~~~~~~~~~~~]
+menu 3: 66 [c.B)  c.~~~~~~~~~~~~]
+menu 4: 66 [.&B).~~~~~~~~~~~~~~~]
+menu 5: 66 [A  c.B)  c.~~~~~~~~~]
+menu 6: 66 [A&C.B)&C.~~~~~~~~~~~]
+menu 7: 66 [A.((&B).~~~~~~~~~~~~]
+menu 8: 67 [A.(&B) (&C).~~~~~~~~]
+menu 9: 66 [c.B)c.~~~~~~~~~~~~~~]
+menu 10: 65 [A (&)..~~~~~~~~~~~~~]
+menu 11: 66 [A..&B)..~~~~~~~~~~~~]
+menu 12: 98 [&ab.b.~~~~~~~~~~~~~~]
+menu 13: 98 [ab&.&.~~~~~~~~~~~~~~]
+menu 14: 98 [ab&..~~~~~~~~~~~~~~~]
+menu 15: 97 [a&.&.~~~~~~~~~~~~~~~]
+menu 16: 66 [A\x9.&B).~~~~~~~~~~~~~]
+menu 17: 40 [A(B)..~~~~~~~~~~~~~~]
+menu 18: 41 [A (B)..~~~~~~~~~~~~~]
+menu 19: 66 [A ().B)).~~~~~~~~~~~]
+menu 20: 32 [A.(& ).~~~~~~~~~~~~~]
+menu 21: 38 [&&.&.~~~~~~~~~~~~~~~]
+menu 22: 66 [.(&B).~~~~~~~~~~~~~~]
+== matchesA
+spec 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 0: 0 1 1 1 1 1 1 1 1 1 1 1, ex 1: 0 0 0 0 0 0 0 0 0 0 0 0, ex 10001: 0 0 0 0 0 0 0 0 0 0 0 0
+spec 1: 1 0 0 0 0 0 0 0 0 0 0 0, ex 0: 0 1 1 1 1 1 1 1 1 1 1 1, ex 1: 0 1 1 1 1 1 1 1 1 1 1 1, ex 10001: 1 1 1 1 1 1 1 1 1 1 1 1
+spec 2: 1 0 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 0 1 1 1, ex 1: 0 1 1 1 1 1 1 1 1 1 1 1, ex 10001: 0 1 1 1 1 1 1 1 1 1 1 1
+spec 3: 1 0 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 0 1 1 1 1 1 1 1 1 1 1 1, ex 10001: 0 1 1 1 1 1 1 1 1 1 1 1
+spec 4: 1 1 0 0 0 0 0 0 1 0 0 1, ex 0: 0 0 1 1 1 1 1 1 0 1 1 0, ex 1: 0 0 1 1 1 1 1 1 0 1 1 0, ex 10001: 0 0 1 1 1 1 1 1 0 1 1 0
+spec 5: 0 1 1 1 0 0 1 1 1 0 0 1, ex 0: 1 0 0 0 1 1 0 0 0 1 1 0, ex 1: 1 0 0 0 1 1 0 0 0 1 1 0, ex 10001: 1 0 0 0 1 1 0 0 0 1 1 0
+spec 6: 0 0 1 1 1 0 0 1 0 1 0 0, ex 0: 1 1 0 0 0 1 1 0 1 0 1 1, ex 1: 1 1 0 0 0 1 1 0 1 0 1 1, ex 10001: 1 1 0 0 0 1 1 0 1 0 1 1
+spec 7: 0 0 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 1 1 1 1 1 1 1 1 1 1 1 1, ex 10001: 1 1 1 1 1 1 1 1 1 1 1 1
+spec 8: 0 0 0 0 0 0 1 0 0 0 0 0, ex 0: 1 1 1 1 1 1 0 1 1 1 1 1, ex 1: 1 1 1 1 1 1 0 1 1 1 1 1, ex 10001: 1 1 1 1 1 1 0 1 1 1 1 1
+spec 9: 0 0 1 1 1 1 0 1 0 1 1 0, ex 0: 1 1 0 0 0 0 1 0 1 0 0 1, ex 1: 1 1 0 0 0 0 1 0 1 0 0 1, ex 10001: 1 1 0 0 0 0 1 0 1 0 0 1
+spec 10: 0 0 1 1 1 1 0 1 0 1 1 0, ex 0: 1 1 0 0 0 0 1 0 1 0 0 1, ex 1: 1 1 0 0 0 0 1 0 1 0 0 1, ex 10001: 1 1 0 0 0 0 1 0 1 0 0 1
+spec 11: 0 0 1 0 1 0 0 0 0 1 1 0, ex 0: 1 1 0 1 0 1 1 1 1 0 0 1, ex 1: 1 1 0 1 0 1 1 1 1 0 0 1, ex 10001: 1 1 0 1 0 1 1 1 1 0 0 1
+spec 12: 0 0 0 1 1 1 0 0 0 0 0 0, ex 0: 1 1 1 0 0 0 1 1 1 1 1 1, ex 1: 1 1 1 0 0 0 1 1 1 1 1 1, ex 10001: 1 1 1 0 0 0 1 1 1 1 1 1
+spec 13: 0 0 0 1 1 0 0 0 0 0 0 0, ex 0: 1 1 1 0 0 1 1 1 1 1 1 1, ex 1: 1 1 1 0 0 1 1 1 1 1 1 1, ex 10001: 1 1 1 0 0 1 1 1 1 1 1 1
+spec 14: 0 0 0 1 0 0 0 0 0 0 0 0, ex 0: 1 1 1 0 1 1 1 1 1 1 1 1, ex 1: 1 1 1 0 1 1 1 1 1 1 1 1, ex 10001: 1 1 1 0 1 1 1 1 1 1 1 1
+spec 15: 0 0 0 0 1 0 0 0 0 0 0 0, ex 0: 1 1 1 1 0 1 1 1 1 1 1 1, ex 1: 1 1 1 1 0 1 1 1 1 1 1 1, ex 10001: 1 1 1 1 0 1 1 1 1 1 1 1
+spec 16: 1 1 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 0 0 1 1 1 1 1 1 1 1 1 1, ex 10001: 0 0 1 1 1 1 1 1 1 1 1 1
+spec 17: 1 1 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 0 0 1 1 1 1 1 1 1 1 1 1, ex 10001: 0 0 1 1 1 1 1 1 1 1 1 1
+spec 18: 1 0 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 0 1 1 1 1 1 1 1 1 1 1 1, ex 10001: 0 1 1 1 1 1 1 1 1 1 1 1
+spec 19: 1 0 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 0 1 1 1 1 1 1 1 1 1 1 1, ex 10001: 1 1 1 1 1 1 1 1 1 1 1 1
+spec 20: 0 0 0 0 0 0 0 1 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 1 1 1 1 1 1 1 0 1 1 1 1, ex 10001: 1 1 1 1 1 1 1 0 1 1 1 1
+spec 21: 0 0 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 1 1 1 1 1 1 1 1 1 1 1 1, ex 10001: 1 1 1 1 1 1 1 1 1 1 1 1
+spec 22: 1 1 1 1 1 1 1 1 1 1 1 1, ex 0: 0 0 0 0 0 0 0 0 0 0 0 0, ex 1: 0 0 0 0 0 0 0 0 0 0 0 0, ex 10001: 0 0 0 0 0 0 0 0 0 0 0 0
+spec 23: 1 1 1 1 1 1 1 1 1 1 1 1, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 0 0 0 0 0 0 0 0 0 0 0 0, ex 10001: 0 0 0 0 0 0 0 0 0 0 0 0
+spec 24: 0 0 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 1 1 1 1 1 1 1 1 1 1 1 1, ex 10001: 1 1 1 1 1 1 1 1 1 1 1 1
+spec 25: 0 0 0 0 1 0 0 0 0 0 0 0, ex 0: 1 1 1 1 0 1 1 1 1 1 1 1, ex 1: 1 1 1 1 0 1 1 1 1 1 1 1, ex 10001: 1 1 1 1 0 1 1 1 1 1 1 1
+spec 26: 0 0 1 0 0 0 0 0 0 0 1 0, ex 0: 1 1 0 1 1 1 1 1 1 1 0 1, ex 1: 1 1 0 1 1 1 1 1 1 1 0 1, ex 10001: 1 1 0 1 1 1 1 1 1 1 0 1
+spec 27: 1 1 1 1 1 1 1 1 1 1 1 1, ex 0: 1 1 1 1 1 1 1 1 0 1 1 1, ex 1: 0 0 0 0 0 0 0 0 0 0 0 0, ex 10001: 0 0 0 0 0 0 0 0 0 0 0 0
+spec 28: 0 0 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 1 1 1 1 1 1 1 1 1 1 1 1, ex 10001: 1 1 1 1 1 1 1 1 1 1 1 1
+spec 29: 0 1 0 0 0 0 0 0 0 0 0 0, ex 0: 1 0 1 1 1 1 1 1 1 1 1 1, ex 1: 1 0 1 1 1 1 1 1 1 1 1 1, ex 10001: 1 1 1 1 1 1 1 1 1 1 1 1
+spec 30: 0 0 1 0 1 0 0 0 0 1 1 0, ex 0: 1 1 0 1 0 1 1 1 1 0 0 1, ex 1: 1 1 0 1 0 1 1 1 1 0 0 1, ex 10001: 1 1 0 1 0 1 1 1 1 0 0 1
+spec 31: 1 0 0 1 1 0 0 0 0 0 0 0, ex 0: 0 1 1 0 0 1 1 1 1 1 1 1, ex 1: 0 1 1 0 0 1 1 1 1 1 1 1, ex 10001: 0 1 1 0 0 1 1 1 1 1 1 1
+spec 32: 0 1 1 1 1 1 1 1 1 1 1 1, ex 0: 1 0 0 0 0 0 0 0 0 0 0 0, ex 1: 1 0 0 0 0 0 0 0 0 0 0 0, ex 10001: 1 0 0 0 0 0 0 0 0 0 0 0
+spec 33: 0 0 1 1 1 1 1 1 0 1 1 0, ex 0: 1 1 0 0 0 0 0 0 1 0 0 1, ex 1: 1 1 0 0 0 0 0 0 1 0 0 1, ex 10001: 1 1 0 0 0 0 0 0 1 0 0 1
+== matchesW
+spec 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 0: 0 1 1 1 1 1 1 1 1 1 1 1, ex 1: 0 0 0 0 0 0 0 0 0 0 0 0, ex 10001: 0 0 0 0 0 0 0 0 0 0 0 0
+spec 1: 1 0 0 0 0 0 0 0 0 0 0 0, ex 0: 0 1 1 1 1 1 1 1 1 1 1 1, ex 1: 0 1 1 1 1 1 1 1 1 1 1 1, ex 10001: 1 1 1 1 1 1 1 1 1 1 1 1
+spec 2: 1 0 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 0 1 1 1, ex 1: 0 1 1 1 1 1 1 1 1 1 1 1, ex 10001: 0 1 1 1 1 1 1 1 1 1 1 1
+spec 3: 1 0 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 0 1 1 1 1 1 1 1 1 1 1 1, ex 10001: 0 1 1 1 1 1 1 1 1 1 1 1
+spec 4: 1 1 0 0 0 0 0 0 1 0 0 1, ex 0: 0 0 1 1 1 1 1 1 0 1 1 0, ex 1: 0 0 1 1 1 1 1 1 0 1 1 0, ex 10001: 0 0 1 1 1 1 1 1 0 1 1 0
+spec 5: 0 1 1 1 0 0 1 1 1 0 0 1, ex 0: 1 0 0 0 1 1 0 0 0 1 1 0, ex 1: 1 0 0 0 1 1 0 0 0 1 1 0, ex 10001: 1 0 0 0 1 1 0 0 0 1 1 0
+spec 6: 0 0 1 1 1 0 0 1 0 1 0 0, ex 0: 1 1 0 0 0 1 1 0 1 0 1 1, ex 1: 1 1 0 0 0 1 1 0 1 0 1 1, ex 10001: 1 1 0 0 0 1 1 0 1 0 1 1
+spec 7: 0 0 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 1 1 1 1 1 1 1 1 1 1 1 1, ex 10001: 1 1 1 1 1 1 1 1 1 1 1 1
+spec 8: 0 0 0 0 0 0 1 0 0 0 0 0, ex 0: 1 1 1 1 1 1 0 1 1 1 1 1, ex 1: 1 1 1 1 1 1 0 1 1 1 1 1, ex 10001: 1 1 1 1 1 1 0 1 1 1 1 1
+spec 9: 0 0 1 1 1 1 0 1 0 1 1 0, ex 0: 1 1 0 0 0 0 1 0 1 0 0 1, ex 1: 1 1 0 0 0 0 1 0 1 0 0 1, ex 10001: 1 1 0 0 0 0 1 0 1 0 0 1
+spec 10: 0 0 1 1 1 1 0 1 0 1 1 0, ex 0: 1 1 0 0 0 0 1 0 1 0 0 1, ex 1: 1 1 0 0 0 0 1 0 1 0 0 1, ex 10001: 1 1 0 0 0 0 1 0 1 0 0 1
+spec 11: 0 0 1 0 1 0 0 0 0 1 1 0, ex 0: 1 1 0 1 0 1 1 1 1 0 0 1, ex 1: 1 1 0 1 0 1 1 1 1 0 0 1, ex 10001: 1 1 0 1 0 1 1 1 1 0 0 1
+spec 12: 0 0 0 1 1 1 0 0 0 0 0 0, ex 0: 1 1 1 0 0 0 1 1 1 1 1 1, ex 1: 1 1 1 0 0 0 1 1 1 1 1 1, ex 10001: 1 1 1 0 0 0 1 1 1 1 1 1
+spec 13: 0 0 0 1 1 0 0 0 0 0 0 0, ex 0: 1 1 1 0 0 1 1 1 1 1 1 1, ex 1: 1 1 1 0 0 1 1 1 1 1 1 1, ex 10001: 1 1 1 0 0 1 1 1 1 1 1 1
+spec 14: 0 0 0 1 0 0 0 0 0 0 0 0, ex 0: 1 1 1 0 1 1 1 1 1 1 1 1, ex 1: 1 1 1 0 1 1 1 1 1 1 1 1, ex 10001: 1 1 1 0 1 1 1 1 1 1 1 1
+spec 15: 0 0 0 0 1 0 0 0 0 0 0 0, ex 0: 1 1 1 1 0 1 1 1 1 1 1 1, ex 1: 1 1 1 1 0 1 1 1 1 1 1 1, ex 10001: 1 1 1 1 0 1 1 1 1 1 1 1
+spec 16: 1 1 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 0 0 1 1 1 1 1 1 1 1 1 1, ex 10001: 0 0 1 1 1 1 1 1 1 1 1 1
+spec 17: 1 1 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 0 0 1 1 1 1 1 1 1 1 1 1, ex 10001: 0 0 1 1 1 1 1 1 1 1 1 1
+spec 18: 1 0 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 0 1 1 1 1 1 1 1 1 1 1 1, ex 10001: 0 1 1 1 1 1 1 1 1 1 1 1
+spec 19: 1 0 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 0 1 1 1 1 1 1 1 1 1 1 1, ex 10001: 1 1 1 1 1 1 1 1 1 1 1 1
+spec 20: 0 0 0 0 0 0 0 1 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 1 1 1 1 1 1 1 0 1 1 1 1, ex 10001: 1 1 1 1 1 1 1 0 1 1 1 1
+spec 21: 0 0 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 1 1 1 1 1 1 1 1 1 1 1 1, ex 10001: 1 1 1 1 1 1 1 1 1 1 1 1
+spec 22: 1 1 1 1 1 1 1 1 1 1 1 1, ex 0: 0 0 0 0 0 0 0 0 0 0 0 0, ex 1: 0 0 0 0 0 0 0 0 0 0 0 0, ex 10001: 0 0 0 0 0 0 0 0 0 0 0 0
+spec 23: 1 1 1 1 1 1 1 1 1 1 1 1, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 0 0 0 0 0 0 0 0 0 0 0 0, ex 10001: 0 0 0 0 0 0 0 0 0 0 0 0
+spec 24: 0 0 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 1 1 1 1 1 1 1 1 1 1 1 1, ex 10001: 1 1 1 1 1 1 1 1 1 1 1 1
+spec 25: 0 0 0 0 1 0 0 0 0 0 0 0, ex 0: 1 1 1 1 0 1 1 1 1 1 1 1, ex 1: 1 1 1 1 0 1 1 1 1 1 1 1, ex 10001: 1 1 1 1 0 1 1 1 1 1 1 1
+spec 26: 0 0 1 0 0 0 0 0 0 0 1 0, ex 0: 1 1 0 1 1 1 1 1 1 1 0 1, ex 1: 1 1 0 1 1 1 1 1 1 1 0 1, ex 10001: 1 1 0 1 1 1 1 1 1 1 0 1
+spec 27: 1 1 1 1 1 1 1 1 1 1 1 1, ex 0: 1 1 1 1 1 1 1 1 0 1 1 1, ex 1: 0 0 0 0 0 0 0 0 0 0 0 0, ex 10001: 0 0 0 0 0 0 0 0 0 0 0 0
+spec 28: 0 0 0 0 0 0 0 0 0 0 0 0, ex 0: 1 1 1 1 1 1 1 1 1 1 1 1, ex 1: 1 1 1 1 1 1 1 1 1 1 1 1, ex 10001: 1 1 1 1 1 1 1 1 1 1 1 1
+spec 29: 0 1 0 0 0 0 0 0 0 0 0 0, ex 0: 1 0 1 1 1 1 1 1 1 1 1 1, ex 1: 1 0 1 1 1 1 1 1 1 1 1 1, ex 10001: 1 1 1 1 1 1 1 1 1 1 1 1
+spec 30: 0 0 1 0 1 0 0 0 0 1 1 0, ex 0: 1 1 0 1 0 1 1 1 1 0 0 1, ex 1: 1 1 0 1 0 1 1 1 1 0 0 1, ex 10001: 1 1 0 1 0 1 1 1 1 0 0 1
+spec 31: 1 0 0 1 1 0 0 0 0 0 0 0, ex 0: 0 1 1 0 0 1 1 1 1 1 1 1, ex 1: 0 1 1 0 0 1 1 1 1 1 1 1, ex 10001: 0 1 1 0 0 1 1 1 1 1 1 1
+spec 32: 0 1 1 1 1 1 1 1 1 1 1 1, ex 0: 1 0 0 0 0 0 0 0 0 0 0 0, ex 1: 1 0 0 0 0 0 0 0 0 0 0 0, ex 10001: 1 0 0 0 0 0 0 0 0 0 0 0
+spec 33: 0 0 1 1 1 1 1 1 0 1 1 0, ex 0: 1 1 0 0 0 0 0 0 1 0 0 1, ex 1: 1 1 0 0 0 0 0 0 1 0 0 1, ex 10001: 1 1 0 0 0 0 0 0 1 0 0 1
+== daysA
+day -8, flags 10: none, flags 10 []
+day -8, flags 11: text, flags 11 [??#:# PM]
+day -8, flags 12: none, flags 12 []
+day -8, flags 13: text, flags 13 [ ??#:# PM]
+day -8, flags 14: text, flags 14 [?S(name), ?December ?#, ?#]
+day -8, flags 15: text, flags 15 [?S(name), ?December ?#, ?#, ??#:# PM]
+day -8, flags 16: none, flags 16 []
+day -8, flags 17: text, flags 17 [, ??#:# PM]
+day -8, flags 18: text, flags 18 [??#:#:# PM]
+day -8, flags 19: text, flags 19 [??#:#:# PM]
+day -8, flags 1a: text, flags 1a [ ??#:#:# PM]
+day -8, flags 1b: text, flags 1b [ ??#:#:# PM]
+day -8, flags 1c: text, flags 1c [?S(name), ?December ?#, ?#, ??#:#:# PM]
+day -8, flags 1d: text, flags 1d [?S(name), ?December ?#, ?#, ??#:#:# PM]
+day -8, flags 1e: text, flags 1e [, ??#:#:# PM]
+day -8, flags 1f: text, flags 1f [, ??#:#:# PM]
+day -1, flags 10: none, flags 10 []
+day -1, flags 11: text, flags 11 [??#:# PM]
+day -1, flags 12: text, flags 12 [Ye(name)]
+day -1, flags 13: text, flags 13 [Ye(name)]
+day -1, flags 14: text, flags 14 [?Yesterday, ?December ?#, ?#]
+day -1, flags 15: text, flags 15 [?Yesterday, ?December ?#, ?#, ??#:# PM]
+day -1, flags 16: text, flags 16 [Ye(name)]
+day -1, flags 17: text, flags 17 [Ye(name), ??#:# PM]
+day -1, flags 18: text, flags 18 [??#:#:# PM]
+day -1, flags 19: text, flags 19 [??#:#:# PM]
+day -1, flags 1a: text, flags 1a [Ye(name)]
+day -1, flags 1b: text, flags 1b [Ye(name)]
+day -1, flags 1c: text, flags 1c [?Yesterday, ?December ?#, ?#, ??#:#:# PM]
+day -1, flags 1d: text, flags 1d [?Yesterday, ?December ?#, ?#, ??#:#:# PM]
+day -1, flags 1e: text, flags 1e [Ye(name), ??#:#:# PM]
+day -1, flags 1f: text, flags 1f [Ye(name), ??#:#:# PM]
+day 0, flags 10: none, flags 10 []
+day 0, flags 11: text, flags 11 [??# hours ago]
+day 0, flags 12: text, flags 12 [To(name)]
+day 0, flags 13: text, flags 13 [To(name)]
+day 0, flags 14: text, flags 14 [?Today, ?December ?#, ?#]
+day 0, flags 15: text, flags 15 [?Today, ?December ?#, ?#, ??# hours ago]
+day 0, flags 16: text, flags 16 [To(name)]
+day 0, flags 17: text, flags 17 [To(name), ??# hours ago]
+day 0, flags 18: text, flags 18 [??# hours ago]
+day 0, flags 19: text, flags 19 [??# hours ago]
+day 0, flags 1a: text, flags 1a [To(name)]
+day 0, flags 1b: text, flags 1b [To(name)]
+day 0, flags 1c: text, flags 1c [?Today, ?December ?#, ?#, ??# hours ago]
+day 0, flags 1d: text, flags 1d [?Today, ?December ?#, ?#, ??# hours ago]
+day 0, flags 1e: text, flags 1e [To(name), ??# hours ago]
+day 0, flags 1f: text, flags 1f [To(name), ??# hours ago]
+day 1, flags 10: none, flags 10 []
+day 1, flags 11: text, flags 11 [??#:# PM]
+day 1, flags 12: text, flags 12 [To(name)]
+day 1, flags 13: text, flags 13 [To(name)]
+day 1, flags 14: text, flags 14 [?Tomorrow, ?December ?#, ?#]
+day 1, flags 15: text, flags 15 [?Tomorrow, ?December ?#, ?#, ??#:# PM]
+day 1, flags 16: text, flags 16 [To(name)]
+day 1, flags 17: text, flags 17 [To(name), ??#:# PM]
+day 1, flags 18: text, flags 18 [??#:#:# PM]
+day 1, flags 19: text, flags 19 [??#:#:# PM]
+day 1, flags 1a: text, flags 1a [To(name)]
+day 1, flags 1b: text, flags 1b [To(name)]
+day 1, flags 1c: text, flags 1c [?Tomorrow, ?December ?#, ?#, ??#:#:# PM]
+day 1, flags 1d: text, flags 1d [?Tomorrow, ?December ?#, ?#, ??#:#:# PM]
+day 1, flags 1e: text, flags 1e [To(name), ??#:#:# PM]
+day 1, flags 1f: text, flags 1f [To(name), ??#:#:# PM]
+day 8, flags 10: none, flags 10 []
+day 8, flags 11: text, flags 11 [??#:# PM]
+day 8, flags 12: text, flags 12 [?#/?#/?#]
+day 8, flags 13: text, flags 13 [?#/?#/?# ??#:# PM]
+day 8, flags 14: text, flags 14 [?Tuesday, ?January ?#, ?#]
+day 8, flags 15: text, flags 15 [?Tuesday, ?January ?#, ?#, ??#:# PM]
+day 8, flags 16: text, flags 16 [?Tuesday, ?January ?#, ?#]
+day 8, flags 17: text, flags 17 [?Tuesday, ?January ?#, ?#, ??#:# PM]
+day 8, flags 18: text, flags 18 [??#:#:# PM]
+day 8, flags 19: text, flags 19 [??#:#:# PM]
+day 8, flags 1a: text, flags 1a [?#/?#/?# ??#:#:# PM]
+day 8, flags 1b: text, flags 1b [?#/?#/?# ??#:#:# PM]
+day 8, flags 1c: text, flags 1c [?Tuesday, ?January ?#, ?#, ??#:#:# PM]
+day 8, flags 1d: text, flags 1d [?Tuesday, ?January ?#, ?#, ??#:#:# PM]
+day 8, flags 1e: text, flags 1e [?Tuesday, ?January ?#, ?#, ??#:#:# PM]
+day 8, flags 1f: text, flags 1f [?Tuesday, ?January ?#, ?#, ??#:#:# PM]
+order 501: 10 flags 501 [??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 502: 12 flags 502 [?3/?5/?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 503: 22 flags 503 [?3/?5/?2026 ??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 504: 28 flags 504 [?Thursday, ?March ?5, ?2026.~~~~~~~~~~~~~~~~~~~~~~]
+order 505: 39 flags 505 [?Thursday, ?March ?5, ?2026, ??2:07 PM.~~~~~~~~~~~]
+order 601: 10 flags 601 [??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 602: 12 flags 602 [?3/?5/?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 603: 22 flags 603 [?3/?5/?2026 ??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 604: 28 flags 604 [?Thursday, ?March ?5, ?2026.~~~~~~~~~~~~~~~~~~~~~~]
+order 605: 39 flags 605 [?Thursday, ?March ?5, ?2026, ??2:07 PM.~~~~~~~~~~~]
+order 301: 10 flags 301 [??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 302: 12 flags 302 [?3/?5/?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 303: 22 flags 303 [?3/?5/?2026 ??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 304: 28 flags 304 [?Thursday, ?March ?5, ?2026.~~~~~~~~~~~~~~~~~~~~~~]
+order 305: 39 flags 305 [?Thursday, ?March ?5, ?2026, ??2:07 PM.~~~~~~~~~~~]
+order 701: 10 flags 701 [??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 702: 12 flags 702 [?3/?5/?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 703: 22 flags 703 [?3/?5/?2026 ??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 704: 28 flags 704 [?Thursday, ?March ?5, ?2026.~~~~~~~~~~~~~~~~~~~~~~]
+order 705: 39 flags 705 [?Thursday, ?March ?5, ?2026, ??2:07 PM.~~~~~~~~~~~]
+order 101: 10 flags 101 [??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 102: 12 flags 102 [?3/?5/?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 103: 22 flags 103 [?3/?5/?2026 ??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 104: 28 flags 104 [?Thursday, ?March ?5, ?2026.~~~~~~~~~~~~~~~~~~~~~~]
+order 105: 39 flags 105 [?Thursday, ?March ?5, ?2026, ??2:07 PM.~~~~~~~~~~~]
+order 201: 10 flags 201 [??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 202: 12 flags 202 [?3/?5/?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 203: 22 flags 203 [?3/?5/?2026 ??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 204: 28 flags 204 [?Thursday, ?March ?5, ?2026.~~~~~~~~~~~~~~~~~~~~~~]
+order 205: 39 flags 205 [?Thursday, ?March ?5, ?2026, ??2:07 PM.~~~~~~~~~~~]
+order 401: 8 flags 401 [2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 402: 9 flags 402 [3/5/2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 403: 17 flags 403 [3/5/2026 2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 404: 24 flags 404 [Thursday, March 5, 2026.~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 405: 33 flags 405 [Thursday, March 5, 2026, 2:07 PM.~~~~~~~~~~~~~~~~~]
+== daysW
+day -8, flags 10: none, flags 10 []
+day -8, flags 11: text, flags 11 [\x200f\x200e(name)]
+day -8, flags 12: none, flags 12 []
+day -8, flags 13: text, flags 13 [ \x200f(name)]
+day -8, flags 14: text, flags 14 [\x200eS(name), \x200eDecember \x200e#, \x200e#]
+day -8, flags 15: text, flags 15 [\x200eS(name), \x200eDecember \x200e#, \x200e#, \x200f\x200e#:# PM]
+day -8, flags 16: none, flags 16 []
+day -8, flags 17: text, flags 17 [, \x200f\x200e#:# PM]
+day -8, flags 18: text, flags 18 [\x200f\x200e(name)]
+day -8, flags 19: text, flags 19 [\x200f\x200e(name)]
+day -8, flags 1a: text, flags 1a [ \x200f(name)]
+day -8, flags 1b: text, flags 1b [ \x200f(name)]
+day -8, flags 1c: text, flags 1c [\x200eS(name), \x200eDecember \x200e#, \x200e#, \x200f\x200e#:#:# PM]
+day -8, flags 1d: text, flags 1d [\x200eS(name), \x200eDecember \x200e#, \x200e#, \x200f\x200e#:#:# PM]
+day -8, flags 1e: text, flags 1e [, \x200f\x200e#:#:# PM]
+day -8, flags 1f: text, flags 1f [, \x200f\x200e#:#:# PM]
+day -1, flags 10: none, flags 10 []
+day -1, flags 11: text, flags 11 [\x200f\x200e(name)]
+day -1, flags 12: text, flags 12 [Ye(name)]
+day -1, flags 13: text, flags 13 [Ye(name)]
+day -1, flags 14: text, flags 14 [\x200eYesterday, \x200eDecember \x200e#, \x200e#]
+day -1, flags 15: text, flags 15 [\x200eYesterday, \x200eDecember \x200e#, \x200e#, \x200f\x200e#:# PM]
+day -1, flags 16: text, flags 16 [Ye(name)]
+day -1, flags 17: text, flags 17 [Ye(name), \x200f\x200e#:# PM]
+day -1, flags 18: text, flags 18 [\x200f\x200e(name)]
+day -1, flags 19: text, flags 19 [\x200f\x200e(name)]
+day -1, flags 1a: text, flags 1a [Ye(name)]
+day -1, flags 1b: text, flags 1b [Ye(name)]
+day -1, flags 1c: text, flags 1c [\x200eYesterday, \x200eDecember \x200e#, \x200e#, \x200f\x200e#:#:# PM]
+day -1, flags 1d: text, flags 1d [\x200eYesterday, \x200eDecember \x200e#, \x200e#, \x200f\x200e#:#:# PM]
+day -1, flags 1e: text, flags 1e [Ye(name), \x200f\x200e#:#:# PM]
+day -1, flags 1f: text, flags 1f [Ye(name), \x200f\x200e#:#:# PM]
+day 0, flags 10: none, flags 10 []
+day 0, flags 11: text, flags 11 [\x200f\x200e(name)]
+day 0, flags 12: text, flags 12 [To(name)]
+day 0, flags 13: text, flags 13 [To(name)]
+day 0, flags 14: text, flags 14 [\x200eToday, \x200eDecember \x200e#, \x200e#]
+day 0, flags 15: text, flags 15 [\x200eToday, \x200eDecember \x200e#, \x200e#, \x200f\x200e# hours ago]
+day 0, flags 16: text, flags 16 [To(name)]
+day 0, flags 17: text, flags 17 [To(name), \x200f\x200e# hours ago]
+day 0, flags 18: text, flags 18 [\x200f\x200e(name)]
+day 0, flags 19: text, flags 19 [\x200f\x200e(name)]
+day 0, flags 1a: text, flags 1a [To(name)]
+day 0, flags 1b: text, flags 1b [To(name)]
+day 0, flags 1c: text, flags 1c [\x200eToday, \x200eDecember \x200e#, \x200e#, \x200f\x200e# hours ago]
+day 0, flags 1d: text, flags 1d [\x200eToday, \x200eDecember \x200e#, \x200e#, \x200f\x200e# hours ago]
+day 0, flags 1e: text, flags 1e [To(name), \x200f\x200e# hours ago]
+day 0, flags 1f: text, flags 1f [To(name), \x200f\x200e# hours ago]
+day 1, flags 10: none, flags 10 []
+day 1, flags 11: text, flags 11 [\x200f\x200e(name)]
+day 1, flags 12: text, flags 12 [To(name)]
+day 1, flags 13: text, flags 13 [To(name)]
+day 1, flags 14: text, flags 14 [\x200eTomorrow, \x200eDecember \x200e#, \x200e#]
+day 1, flags 15: text, flags 15 [\x200eTomorrow, \x200eDecember \x200e#, \x200e#, \x200f\x200e#:# PM]
+day 1, flags 16: text, flags 16 [To(name)]
+day 1, flags 17: text, flags 17 [To(name), \x200f\x200e#:# PM]
+day 1, flags 18: text, flags 18 [\x200f\x200e(name)]
+day 1, flags 19: text, flags 19 [\x200f\x200e(name)]
+day 1, flags 1a: text, flags 1a [To(name)]
+day 1, flags 1b: text, flags 1b [To(name)]
+day 1, flags 1c: text, flags 1c [\x200eTomorrow, \x200eDecember \x200e#, \x200e#, \x200f\x200e#:#:# PM]
+day 1, flags 1d: text, flags 1d [\x200eTomorrow, \x200eDecember \x200e#, \x200e#, \x200f\x200e#:#:# PM]
+day 1, flags 1e: text, flags 1e [To(name), \x200f\x200e#:#:# PM]
+day 1, flags 1f: text, flags 1f [To(name), \x200f\x200e#:#:# PM]
+day 8, flags 10: none, flags 10 []
+day 8, flags 11: text, flags 11 [\x200f\x200e(name)]
+day 8, flags 12: text, flags 12 [\x200e#/\x200e#/\x200e#]
+day 8, flags 13: text, flags 13 [\x200e#/\x200e#/\x200e# \x200f\x200e#:# PM]
+day 8, flags 14: text, flags 14 [\x200eTuesday, \x200eJanuary \x200e#, \x200e#]
+day 8, flags 15: text, flags 15 [\x200eTuesday, \x200eJanuary \x200e#, \x200e#, \x200f\x200e#:# PM]
+day 8, flags 16: text, flags 16 [\x200eTuesday, \x200eJanuary \x200e#, \x200e#]
+day 8, flags 17: text, flags 17 [\x200eTuesday, \x200eJanuary \x200e#, \x200e#, \x200f\x200e#:# PM]
+day 8, flags 18: text, flags 18 [\x200f\x200e(name)]
+day 8, flags 19: text, flags 19 [\x200f\x200e(name)]
+day 8, flags 1a: text, flags 1a [\x200e#/\x200e#/\x200e# \x200f\x200e#:#:# PM]
+day 8, flags 1b: text, flags 1b [\x200e#/\x200e#/\x200e# \x200f\x200e#:#:# PM]
+day 8, flags 1c: text, flags 1c [\x200eTuesday, \x200eJanuary \x200e#, \x200e#, \x200f\x200e#:#:# PM]
+day 8, flags 1d: text, flags 1d [\x200eTuesday, \x200eJanuary \x200e#, \x200e#, \x200f\x200e#:#:# PM]
+day 8, flags 1e: text, flags 1e [\x200eTuesday, \x200eJanuary \x200e#, \x200e#, \x200f\x200e#:#:# PM]
+day 8, flags 1f: text, flags 1f [\x200eTuesday, \x200eJanuary \x200e#, \x200e#, \x200f\x200e#:#:# PM]
+order 501: 9 flags 501 [\x200f\x200e2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 502: 11 flags 502 [\x200e3/\x200e5/\x200e2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 503: 21 flags 503 [\x200e3/\x200e5/\x200e2026 \x200f\x200e2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 504: 27 flags 504 [\x200eThursday, \x200eMarch \x200e5, \x200e2026.~~~~~~~~~~~~~~~~~~~~~~]
+order 505: 38 flags 505 [\x200eThursday, \x200eMarch \x200e5, \x200e2026, \x200f\x200e2:07 PM.~~~~~~~~~~~]
+order 601: 9 flags 601 [\x200e\x200f2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 602: 11 flags 602 [\x200f3/\x200f5/\x200f2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 603: 21 flags 603 [\x200f3/\x200f5/\x200f2026 \x200e\x200f2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 604: 27 flags 604 [\x200fThursday, \x200fMarch \x200f5, \x200f2026.~~~~~~~~~~~~~~~~~~~~~~]
+order 605: 38 flags 605 [\x200fThursday, \x200fMarch \x200f5, \x200f2026, \x200e\x200f2:07 PM.~~~~~~~~~~~]
+order 301: 9 flags 301 [\x200e\x200f2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 302: 11 flags 302 [\x200e3/\x200e5/\x200e2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 303: 21 flags 303 [\x200e3/\x200e5/\x200e2026 \x200e\x200f2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 304: 27 flags 304 [\x200eThursday, \x200eMarch \x200e5, \x200e2026.~~~~~~~~~~~~~~~~~~~~~~]
+order 305: 38 flags 305 [\x200eThursday, \x200eMarch \x200e5, \x200e2026, \x200e\x200f2:07 PM.~~~~~~~~~~~]
+order 701: 9 flags 701 [\x200e\x200f2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 702: 11 flags 702 [\x200e3/\x200e5/\x200e2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 703: 21 flags 703 [\x200e3/\x200e5/\x200e2026 \x200e\x200f2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 704: 27 flags 704 [\x200eThursday, \x200eMarch \x200e5, \x200e2026.~~~~~~~~~~~~~~~~~~~~~~]
+order 705: 38 flags 705 [\x200eThursday, \x200eMarch \x200e5, \x200e2026, \x200e\x200f2:07 PM.~~~~~~~~~~~]
+order 101: 9 flags 101 [\x200f\x200e2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 102: 11 flags 102 [\x200e3/\x200e5/\x200e2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 103: 21 flags 103 [\x200e3/\x200e5/\x200e2026 \x200f\x200e2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 104: 27 flags 104 [\x200eThursday, \x200eMarch \x200e5, \x200e2026.~~~~~~~~~~~~~~~~~~~~~~]
+order 105: 38 flags 105 [\x200eThursday, \x200eMarch \x200e5, \x200e2026, \x200f\x200e2:07 PM.~~~~~~~~~~~]
+order 201: 9 flags 201 [\x200e\x200f2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 202: 11 flags 202 [\x200f3/\x200f5/\x200f2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 203: 21 flags 203 [\x200f3/\x200f5/\x200f2026 \x200e\x200f2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 204: 27 flags 204 [\x200fThursday, \x200fMarch \x200f5, \x200f2026.~~~~~~~~~~~~~~~~~~~~~~]
+order 205: 38 flags 205 [\x200fThursday, \x200fMarch \x200f5, \x200f2026, \x200e\x200f2:07 PM.~~~~~~~~~~~]
+order 401: 7 flags 401 [2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 402: 8 flags 402 [3/5/2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 403: 16 flags 403 [3/5/2026 2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 404: 23 flags 404 [Thursday, March 5, 2026.~~~~~~~~~~~~~~~~~~~~~~~~~~]
+order 405: 32 flags 405 [Thursday, March 5, 2026, 2:07 PM.~~~~~~~~~~~~~~~~~]
+== restA
+room of a time: 6 3 6 6 6 6 6 6 6 6 6 6 7 6 7 7 7 7 6 7 6 13 6 13 6 13 6 18 6 18 18 18 18 0
+ChrCmpI: -1 1 1 -1 0 -1 1 1 1 -1 0 1 1 0 -1
+equal: 11111111/11111111 11111111/11111111 00111100/00111100 00100000/00100000 11110011/11110011 00100000/00100000 00100000/00100000 11111111/11111111 11111111/11111111 00111100/00111100 00100000/00100000 11110011/11110011 00100000/00100000 00100000/00100000 00111100/00111100 00111100/00111100 11111111/11111111 00100000/00100000 00110000/00110000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 11111111/11111111 00100000/00100000 00100000/00100000 00100000/00100000 11110011/11110011 11110011/11110011 00110000/00110000 00100000/00100000 11111111/11111111 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 11111111/11111111 00111000/00111000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00111000/00111000 11111111/11111111 11111111/11111111 00100000/00100000 00111100/00111100 00100000/00100000 11110011/11110011 00100000/00100000 00100000/00100000 00100000/00100000 11111111/11111111 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00111100/00111100 00100000/00100000 11111111/11111111 00100000/00100000 00110000/00110000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 11111111/11111111 00100000/00100000 00100000/00100000 00100000/00100000 11110011/11110011 00100000/00100000 00110000/00110000 00100000/00100000 11111111/11111111 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 11111111/11111111 00111000/00111000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00111000/00111000 11111111/11111111
+suffix at: -1 10 10 -1 10 10 10 10 6 6 0 13
+content of 250=1 251=1 252=1 253=1 254=1 255=1 256=1 257=1 258=1 259=1 260=0 261=0 262=0 263=0 264=0 265=0 266=0 267=0 268=0 269=0
+delete 0, flags 0: 2 left 0 0, asked 0
+delete 0, flags 1: 2 left 0 0, asked 0
+delete 0, flags 2: 87 left 0 0, asked 87
+delete 0, flags 3: 2 left 0 0, asked 87
+delete 0, flags 4: 87 left 0 0, asked 87
+delete 0, flags 10: 2 left 0 0, asked 0
+delete 0, flags 11: 2 left 0 0, asked 120
+delete 0, flags 12: 2 left 0 0, asked 87
+delete 0, flags 13: 2 left 0 0, asked 87
+delete 0, flags 14: 2 left 0 0, asked 87
+delete 0, flags 15: 2 left 0 0, asked 87
+delete 0, flags 16: 2 left 0 0, asked 87
+delete 0, flags 17: 2 left 0 0, asked 87
+delete 0, flags 18: 2 left 0 0, asked 87
+delete 0, flags 19: 2 left 0 0, asked 87
+delete 0, flags 1a: 2 left 0 0, asked 87
+delete 0, flags 1b: 2 left 0 0, asked 87
+delete 0, flags 1c: 2 left 0 0, asked 87
+delete 0, flags 1d: 2 left 0 0, asked 87
+delete 0, flags 1e: 2 left 0 0, asked 87
+delete 0, flags 1f: 2 left 0 0, asked 87
+delete 0, flags 20: 87 left 0 0, asked 87
+delete 0, flags 21: 2 left 0 0, asked 87
+delete 0, flags 22: 87 left 0 0, asked 87
+delete 0, flags 23: 2 left 0 0, asked 87
+delete 1, flags 0: 0 left 0 0
+delete 1, flags 1: 0 left 0 0
+delete 1, flags 2: 87 left 1 0
+delete 1, flags 3: 0 left 0 0
+delete 1, flags 4: 87 left 1 0
+delete 1, flags 10: 2 left 1 0
+delete 1, flags 11: 2 left 0 0
+delete 1, flags 12: 2 left 1 0
+delete 1, flags 13: 2 left 0 0
+delete 1, flags 14: 2 left 1 0
+delete 1, flags 15: 2 left 0 0
+delete 1, flags 16: 2 left 1 0
+delete 1, flags 17: 2 left 0 0
+delete 1, flags 18: 2 left 1 0
+delete 1, flags 19: 2 left 0 0
+delete 1, flags 1a: 2 left 1 0
+delete 1, flags 1b: 2 left 0 0
+delete 1, flags 1c: 2 left 1 0
+delete 1, flags 1d: 2 left 0 0
+delete 1, flags 1e: 2 left 1 0
+delete 1, flags 1f: 2 left 0 0
+delete 1, flags 20: 87 left 1 0
+delete 1, flags 21: 0 left 0 0
+delete 1, flags 22: 87 left 1 0
+delete 1, flags 23: 0 left 0 0
+delete 2, flags 0: 0 left 0 0
+delete 2, flags 1: 0 left 0 0
+delete 2, flags 2: 87 left 0 1
+delete 2, flags 3: 0 left 0 0
+delete 2, flags 4: 87 left 0 1
+delete 2, flags 10: 0 left 0 0
+delete 2, flags 11: 0 left 0 0
+delete 2, flags 12: 0 left 0 0
+delete 2, flags 13: 0 left 0 0
+delete 2, flags 14: 0 left 0 0
+delete 2, flags 15: 0 left 0 0
+delete 2, flags 16: 0 left 0 0
+delete 2, flags 17: 0 left 0 0
+delete 2, flags 18: 0 left 0 0
+delete 2, flags 19: 0 left 0 0
+delete 2, flags 1a: 0 left 0 0
+delete 2, flags 1b: 0 left 0 0
+delete 2, flags 1c: 0 left 0 0
+delete 2, flags 1d: 0 left 0 0
+delete 2, flags 1e: 0 left 0 0
+delete 2, flags 1f: 0 left 0 0
+delete 2, flags 20: 87 left 0 1
+delete 2, flags 21: 0 left 0 0
+delete 2, flags 22: 87 left 0 1
+delete 2, flags 23: 0 left 0 0
+delete 3, flags 0: 0 left 0 1
+delete 3, flags 1: 0 left 0 1
+delete 3, flags 2: 87 left 1 1
+delete 3, flags 3: 0 left 0 1
+delete 3, flags 4: 87 left 1 1
+delete 3, flags 10: 0 left 1 0
+delete 3, flags 11: 0 left 0 0
+delete 3, flags 12: 0 left 1 0
+delete 3, flags 13: 0 left 0 0
+delete 3, flags 14: 0 left 1 0
+delete 3, flags 15: 0 left 0 0
+delete 3, flags 16: 0 left 1 0
+delete 3, flags 17: 0 left 0 0
+delete 3, flags 18: 0 left 1 0
+delete 3, flags 19: 0 left 0 0
+delete 3, flags 1a: 0 left 1 0
+delete 3, flags 1b: 0 left 0 0
+delete 3, flags 1c: 0 left 1 0
+delete 3, flags 1d: 0 left 0 0
+delete 3, flags 1e: 0 left 1 0
+delete 3, flags 1f: 0 left 0 0
+delete 3, flags 20: 87 left 1 1
+delete 3, flags 21: 0 left 0 1
+delete 3, flags 22: 87 left 1 1
+delete 3, flags 23: 0 left 0 1
+== restW
+room of a time: 6 0 6 6 6 6 6 6 6 6 6 6 7 6 7 7 7 7 6 7 6 13 6 13 6 13 6 18 6 18 18 18 18 0
+ChrCmpI: -1 1 1 -1 0 -1 1 1 1 -1 -1 0 1 1 -1
+equal: 11111111/11111111 11111111/11111111 00111100/00111100 00100000/00100000 11110011/11110011 00100000/00100000 00100000/00100000 11111111/11111111 11111111/11111111 00111100/00111100 00100000/00100000 11110011/11110011 00100000/00100000 00100000/00100000 00111100/00111100 00111100/00111100 11111111/11111111 00100000/00100000 00110000/00110000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 11111111/11111111 00100000/00100000 00100000/00100000 00100000/00100000 11110011/11110011 11110011/11110011 00110000/00110000 00100000/00100000 11111111/11111111 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 11111111/11111111 00111000/00111000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00111000/00111000 11111111/11111111 11111111/11111111 00100000/00100000 00111100/00111100 00100000/00100000 11110011/11110011 00100000/00100000 00100000/00100000 00100000/00100000 11111111/11111111 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00111100/00111100 00100000/00100000 11111111/11111111 00100000/00100000 00110000/00110000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 11111111/11111111 00100000/00100000 00100000/00100000 00100000/00100000 11110011/11110011 00100000/00100000 00110000/00110000 00100000/00100000 11111111/11111111 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 11111111/11111111 00111000/00111000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00100000/00100000 00111000/00111000 11111111/11111111
+suffix at: -1 10 10 -1 10 10 10 10 6 6 0 13
+content of 250=1 251=1 252=1 253=1 254=1 255=1 256=1 257=1 258=1 259=1 260=0 261=0 262=0 263=0 264=0 265=0 266=0 267=0 268=0 269=0
+delete 0, flags 0: 2 left 0 0, asked 0
+delete 0, flags 1: 2 left 0 0, asked 0
+delete 0, flags 2: 87 left 0 0, asked 87
+delete 0, flags 3: 2 left 0 0, asked 87
+delete 0, flags 4: 87 left 0 0, asked 87
+delete 0, flags 10: 2 left 0 0, asked 0
+delete 0, flags 11: 2 left 0 0, asked 120
+delete 0, flags 12: 2 left 0 0, asked 87
+delete 0, flags 13: 2 left 0 0, asked 87
+delete 0, flags 14: 2 left 0 0, asked 87
+delete 0, flags 15: 2 left 0 0, asked 87
+delete 0, flags 16: 2 left 0 0, asked 87
+delete 0, flags 17: 2 left 0 0, asked 87
+delete 0, flags 18: 2 left 0 0, asked 87
+delete 0, flags 19: 2 left 0 0, asked 87
+delete 0, flags 1a: 2 left 0 0, asked 87
+delete 0, flags 1b: 2 left 0 0, asked 87
+delete 0, flags 1c: 2 left 0 0, asked 87
+delete 0, flags 1d: 2 left 0 0, asked 87
+delete 0, flags 1e: 2 left 0 0, asked 87
+delete 0, flags 1f: 2 left 0 0, asked 87
+delete 0, flags 20: 87 left 0 0, asked 87
+delete 0, flags 21: 2 left 0 0, asked 87
+delete 0, flags 22: 87 left 0 0, asked 87
+delete 0, flags 23: 2 left 0 0, asked 87
+delete 1, flags 0: 0 left 0 0
+delete 1, flags 1: 0 left 0 0
+delete 1, flags 2: 87 left 1 0
+delete 1, flags 3: 0 left 0 0
+delete 1, flags 4: 87 left 1 0
+delete 1, flags 10: 2 left 1 0
+delete 1, flags 11: 2 left 0 0
+delete 1, flags 12: 2 left 1 0
+delete 1, flags 13: 2 left 0 0
+delete 1, flags 14: 2 left 1 0
+delete 1, flags 15: 2 left 0 0
+delete 1, flags 16: 2 left 1 0
+delete 1, flags 17: 2 left 0 0
+delete 1, flags 18: 2 left 1 0
+delete 1, flags 19: 2 left 0 0
+delete 1, flags 1a: 2 left 1 0
+delete 1, flags 1b: 2 left 0 0
+delete 1, flags 1c: 2 left 1 0
+delete 1, flags 1d: 2 left 0 0
+delete 1, flags 1e: 2 left 1 0
+delete 1, flags 1f: 2 left 0 0
+delete 1, flags 20: 87 left 1 0
+delete 1, flags 21: 0 left 0 0
+delete 1, flags 22: 87 left 1 0
+delete 1, flags 23: 0 left 0 0
+delete 2, flags 0: 0 left 0 0
+delete 2, flags 1: 0 left 0 0
+delete 2, flags 2: 87 left 0 1
+delete 2, flags 3: 0 left 0 0
+delete 2, flags 4: 87 left 0 1
+delete 2, flags 10: 0 left 0 0
+delete 2, flags 11: 0 left 0 0
+delete 2, flags 12: 0 left 0 0
+delete 2, flags 13: 0 left 0 0
+delete 2, flags 14: 0 left 0 0
+delete 2, flags 15: 0 left 0 0
+delete 2, flags 16: 0 left 0 0
+delete 2, flags 17: 0 left 0 0
+delete 2, flags 18: 0 left 0 0
+delete 2, flags 19: 0 left 0 0
+delete 2, flags 1a: 0 left 0 0
+delete 2, flags 1b: 0 left 0 0
+delete 2, flags 1c: 0 left 0 0
+delete 2, flags 1d: 0 left 0 0
+delete 2, flags 1e: 0 left 0 0
+delete 2, flags 1f: 0 left 0 0
+delete 2, flags 20: 87 left 0 1
+delete 2, flags 21: 0 left 0 0
+delete 2, flags 22: 87 left 0 1
+delete 2, flags 23: 0 left 0 0
+delete 3, flags 0: 0 left 0 1
+delete 3, flags 1: 0 left 0 1
+delete 3, flags 2: 87 left 1 1
+delete 3, flags 3: 0 left 0 1
+delete 3, flags 4: 87 left 1 1
+delete 3, flags 10: 0 left 1 0
+delete 3, flags 11: 0 left 0 0
+delete 3, flags 12: 0 left 1 0
+delete 3, flags 13: 0 left 0 0
+delete 3, flags 14: 0 left 1 0
+delete 3, flags 15: 0 left 0 0
+delete 3, flags 16: 0 left 1 0
+delete 3, flags 17: 0 left 0 0
+delete 3, flags 18: 0 left 1 0
+delete 3, flags 19: 0 left 0 0
+delete 3, flags 1a: 0 left 1 0
+delete 3, flags 1b: 0 left 0 0
+delete 3, flags 1c: 0 left 1 0
+delete 3, flags 1d: 0 left 0 0
+delete 3, flags 1e: 0 left 1 0
+delete 3, flags 1f: 0 left 0 0
+delete 3, flags 20: 87 left 1 1
+delete 3, flags 21: 0 left 0 1
+delete 3, flags 22: 87 left 1 1
+delete 3, flags 23: 0 left 0 1
+== colours
+luma of 808080: 7d7d7d 7d7d7d 7d7d7d 7d7d7d 7d7d7d 7d7d7d 7d7d7d 7d7d7d 7e7e7e 7e7e7e 7e7e7e 7e7e7e 7e7e7e 7e7e7e 7e7e7e 7e7e7e 7e7e7e 7f7f7f 7e7e7e 7f7f7f 7e7e7e 7f7f7f 7e7e7e 7f7f7f 808080 808080 7f7f7f 7f7f7f 7f7f7f 7f7f7f 7f7f7f 7f7f7f 7f7f7f 7f7f7f 7f7f7f 808080 7f7f7f 808080 7f7f7f 808080 7f7f7f 808080 808080 818181 808080 818181 808080 818181 808080 818181 838383 898989 8a8a8a 949494 959595 adadad aeaeae dddddd dfdfdf ffffff 3f3f3f ffffff 7a7a7a 757575 737373 6a6a6a 686868 515151 4f4f4f 222222 1f1f1f 0 c1c1c1 0 9a9a9a 7f7f7f 7f7f7f 7f7f7f
+luma of 123456: 123354 113253 123354 113253 123354 113253 123354 113253 123354 123354 123354 123354 123354 123354 123354 123354 123354 123456 123354 123456 123354 123456 123354 123456 123456 123456 123456 123456 123456 123456 123456 123456 123456 123456 123456 123558 123558 123558 123558 123558 123558 123558 123558 133659 123558 133659 133659 133659 133659 133659 143c63 153e66 174573 1a4979 1f5892 2262a2 2c7ed1 4a92d9 abcced e8f1fb 975511 ffffff 113253 f2b46 102f4e b1f33 f2b46 2060b b2035 0 40d15 0 d70d1 0 123354 123456 9c6225 123456
+luma of ff: fb fb fb fb fb fb fb fb fd fd fd fd fd fd fd fd fd ff fd ff fd ff fd ff ff ff ff ff ff ff ff ff ff ff ff 202ff ff 202ff ff 202ff ff 202ff 202ff 404ff 202ff 404ff 202ff 404ff 202ff 404ff 909ff 1313ff 1515ff 2b2bff 2d2dff 5b5bff 5e5eff bbbbff bfbfff ffffff 7070ff ffffff f4 ec e8 d5 d0 a4 9f 44 40 0 a6a6ff 0 5959ff ff ff ff
+luma of ff7f8081: 7c7d7e 7c7d7e 7c7d7e 7c7d7e 7c7d7e 7c7d7e 7c7d7e 7c7d7e 7d7e80 7d7e80 7d7e80 7d7e80 7d7e80 7d7e80 7d7e80 7d7e80 7d7e80 7e8081 7d7e80 7e8081 7d7e80 7e8081 7d7e80 7e8081 ff7f8081 ff7f8081 7e8081 7e8081 7e8081 7e8081 7e8081 7e8081 7e8081 7e8081 7e8081 808182 7e8081 808182 7e8081 808182 7e8081 808182 808182 818283 808182 818283 808182 818283 808182 818283 838485 88898a 898a8b 949596 959697 acadae adaeaf dddddd dfdfdf ffffff 30302e ffffff 797a7b 757677 737475 696a6b 676869 515253 4f5051 222222 202020 0 f24ab3 0 21ad26 7e8081 7e8081 7e8081
+luma of ffffff: fbfbfb fcfcfc fbfbfb fcfcfc fbfbfb fcfcfc fbfbfb fcfcfc fcfcfc fdfdfd fcfcfc fdfdfd fcfcfc fdfdfd fcfcfc fdfdfd fdfdfd ffffff fdfdfd ffffff fdfdfd ffffff fdfdfd ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 0 ffffff f4f4f4 f5f5f5 e8e8e8 e9e9e9 d0d0d0 d1d1d1 a0a0a0 a1a1a1 404040 414141 818181 0 1a1a1a ffffff ffffff ffffff
+luma of 0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 10101 10101 10101 10101 10101 10101 10101 10101 20202 20202 20202 20202 20202 20202 20202 20202 90909 90909 151515 151515 2d2d2d 2d2d2d 5d5d5d 5d5d5d bebebe bdbdbd 7e7e7e ffffff 0 0 0 0 0 0 0 0 0 0 0 0 e4e4e4 0 0 0
+hls with luminance 0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+hls with luminance 1: 0 10101 2 2 2 e0e05 10112 0 10101 202 202 202 e0506 11213 0 10101 200 200 200 e050e 11201 0 10101 20200 20200 20200 56c0e 126b01 0 10101 20000 20000 20000 50ea9 1201aa 0 10101 2 2 2 a90e05 aa0112 0 10101 102 102 102 e6705 12012 0 10101 200 200 200 e050e 11201 0 10101 0 0 0 e0e0e 10101 0 10101 0 0 0 e0e0e 10101 0 10101 0 0 0 e0e0e 10101
+hls with luminance 39: 0 1c1c37 e0e45 53 a0a5a 8d8dd7 d0d094 0 1c3737 e4545 5353 a5a5b 8dd7d8 d09495 0 1c371c e450e 5300 a5a0a 8dd78d d094d0 0 37361c 45440e 535100 5abf0a d7248d 94e9d0 0 371c1d 450e0f 530002 5a0aa7 d78d31 94d07e 0 1d1c37 f0e45 20053 a70a5a 318dd7 7ed094 0 1c2637 e2345 1f53 a845a 8d65d7 d03294 0 1c371c e450e 5300 a5a0a 8dd78d d094d0 0 1c1c1c e0e0e 0 a0a0a 8d8d8d d0d0d0 0 1c1c1c e0e0e 0 a0a0a 8d8d8d d0d0d0 0 1c1c1c e0e0e 0 a0a0a 8d8d8d d0d0d0
+hls with luminance 40: 0 1d1d38 e0e47 55 a0a5c 8a8adc c2c2a5 0 1d3838 e4747 5555 a5c5e 8adcdd c2a5a6 0 1d381d e470e 5500 a5c0a 8adc8a c2a5c2 0 38371d 47460e 555300 5cc10a dc298a a5ebc2 0 381d1e 470e0f 550002 5c0aa7 dc8a2e a5c27e 0 1e1d38 f0e47 20055 a70a5c 2e8adc 7ec2a5 0 1d2738 e2347 2055 a855c 8a65dc c2fca5 0 1d381d e470e 5500 a5c0a 8adc8a c2a5c2 0 1d1d1d e0e0e 0 a0a0a 8a8a8a c2c2c2 0 1d1d1d e0e0e 0 a0a0a 8a8a8a c2c2c2 0 1d1d1d e0e0e 0 a0a0a 8a8a8a c2c2c2
+hls with luminance 41: 0 1e1e39 f0f48 57 a0a5f 8787e1 b2b2b7 0 1e3939 f4848 5757 a5f60 87e1e2 b2b7b8 0 1e391e f480f 5700 a5f0a 87e187 b2b7b2 0 39381e 48470f 575500 5fc30a e12f87 b7eeb2 0 391e1f 480f10 570002 5f0aa7 e1872b b7b27d 0 1f1e39 100f48 20057 a70a5f 2b87e1 7db2b7 0 1e2839 f2448 2157 a865f 8765e1 b2b4b7 0 1e391e f480f 5700 a5f0a 87e187 b2b7b2 0 1e1e1e f0f0f 0 a0a0a 878787 b2b2b2 0 1e1e1e f0f0f 0 a0a0a 878787 b2b2b2 0 1e1e1e f0f0f 0 a0a0a 878787 b2b2b2
+hls with luminance 79: 0 383870 1d1d8b a8 303b6 707a0 818127 0 387070 1d8b8b a8a8 3b6b7 7a0a1 812728 0 387038 1d8b1d a800 3b603 7a007 812781 0 706f38 8b881d a8a400 b60703 a0f607 275a81 0 703839 8b1d20 a80004 b603a3 a007c5 278150 0 393870 201d8b 400a8 a303b6 c507a0 508127 0 384e70 1d468b 3fa8 3a3b6 764a0 81c627 0 387038 1d8b1d a800 3b603 7a007 812781 0 383838 1d1d1d 0 30303 70707 818181 0 383838 1d1d1d 0 30303 70707 818181 0 383838 1d1d1d 0 30303 70707 818181
+hls with luminance 80: 0 393971 1d1d8d aa 202b9 404a6 717139 0 397171 1d8d8d aaaa 2b9ba 4a6a7 71393a 0 397139 1d8d1d aa00 2b902 4a604 713971 0 717039 8d8a1d aaa600 b90b02 a6fc04 395d71 0 71393a 8d1d20 aa0004 b902a2 a604c1 39714f 0 3a3971 201d8d 400aa a202b9 c104a6 4f7139 0 394f71 1d478d 40aa 2a3b9 464a6 717f39 0 397139 1d8d1d aa00 2b902 4a604 713971 0 393939 1d1d1d 0 20202 40404 717171 0 393939 1d1d1d 0 20202 40404 717171 0 393939 1d1d1d 0 20202 40404 717171
+hls with luminance 119: 0 5555a8 2b2bd2 fd fcfc01 92926b 3131cb 0 55a8a8 2bd2d2 fdfd fc0102 926b6c 31cbcd 0 55a855 2bd22b fd00 fc01fc 926b92 31cb31 0 a8a655 d2ce2b fdf700 161fc 6bb992 cbde31 0 a85557 d22b2f fd0006 1fc9e 6b9246 cb3121 0 5755a8 2f2bd2 600fd 9efc01 46926b 2131cb 0 5574a8 2b69d2 5ffd fcc101 92626b 314acb 0 55a855 2bd22b fd00 fc01fc 926b92 31cb31 0 555555 2b2b2b 0 fcfcfc 929292 313131 0 555555 2b2b2b 0 fcfcfc 929292 313131 0 555555 2b2b2b 0 fcfcfc 929292 313131
+hls with luminance 120: 0 5555aa 2b2bd5 ff fbfb04 8e8e71 2121de 0 55aaaa 2bd5d5 ffff fb0405 8e7172 21dedf 0 55aa55 2bd52b ff00 fb04fb 8e718e 21de21 0 aaa855 d5d02b fff900 464fb 71bd8e dee121 0 aa5557 d52b2f ff0006 4fb9d 718e44 de2120 0 5755aa 2f2bd5 600ff 9dfb04 448e71 2021de 0 5575aa 2b6ad5 60ff fbc204 8e6271 2103de 0 55aa55 2bd52b ff00 fb04fb 8e718e 21de21 0 555555 2b2b2b 0 fbfbfb 8e8e8e 212121 0 555555 2b2b2b 0 fbfbfb 8e8e8e 212121 0 555555 2b2b2b 0 fbfbfb 8e8e8e 212121
+hls with luminance 121: 0 5757aa 2d2dd5 202ff fefe03 94946d 3434ce 0 57aaaa 2dd5d5 2ffff fe0304 946d6e 34cecf 0 57aa57 2dd52d 2ff02 fe03fe 946d94 34ce34 0 aaa857 d5d02d fff902 363fe 6dbb94 cee034 0 aa5759 d52d31 ff0209 3fea0 6d9448 ce3424 0 5957aa 312dd5 902ff a0fe03 48946d 2434ce 0 5776aa 2d6bd5 261ff fec303 94646d 344cce 0 57aa57 2dd52d 2ff02 fe03fe 946d94 34ce34 0 575757 2d2d2d 20202 fefefe 949494 343434 0 575757 2d2d2d 20202 fefefe 949494 343434 0 575757 2d2d2d 20202 fefefe 949494 343434
+hls with luminance 159: 0 8c8cc6 7070e2 5353ff 44440e 5454fe b5b59d 0 8cc6c6 70e2e2 53ffff 440e0e 54feff b59d9e 0 8cc68c 70e270 53ff53 440e44 54fe54 b59db5 0 c6c58c e2df70 fffb53 e0944 fe4354 9db3b5 0 c68c8d e27073 ff5357 e4449 fe5400 9db5a1 0 8d8cc6 7370e2 5753ff 49440e 54fe a1b59d 0 8ca2c6 709be2 5394ff 448f0e 54b7fe b58b9d 0 8cc68c 70e270 53ff53 440e44 54fe54 b59db5 0 8c8c8c 707070 535353 444444 545454 b5b5b5 0 8c8c8c 707070 535353 444444 545454 b5b5b5 0 8c8c8c 707070 535353 444444 545454 b5b5b5
+hls with luminance 160: 0 8e8ec6 7272e2 5555ff 46460e 5959fb c6c68e 0 8ec6c6 72e2e2 55ffff 460e0e 59fbfc c68e8f 0 8ec68e 72e272 55ff55 460e46 59fb59 c68ec6 0 c6c58e e2df72 fffb55 e0946 fb4059 8eb2c6 0 c68e8f e27275 ff5559 e464b fb5905 8ec6a4 0 8f8ec6 7572e2 5955ff 4b460e 559fb a4c68e 0 8ea4c6 729ce2 5595ff 46920e 59b9fb c6d48e 0 8ec68e 72e272 55ff55 460e46 59fb59 c68ec6 0 8e8e8e 727272 555555 464646 595959 c6c6c6 0 8e8e8e 727272 555555 464646 595959 c6c6c6 0 8e8e8e 727272 555555 464646 595959 c6c6c6
+hls with luminance 161: 0 8f8fc7 7474e2 5757ff 49490d 5f5ff8 d8d87e 0 8fc7c7 74e2e2 57ffff 490d0d 5ff8f9 d87e7f 0 8fc78f 74e274 57ff57 490d49 5ff85f d87ed8 0 c7c68f e2df74 fffb57 d0849 f83d5f 7eb1d8 0 c78f91 e27477 ff575b d494f f85f0b 7ed8a7 0 918fc7 7774e2 5b57ff 4f490d b5ff8 a7d87e 0 8fa5c7 749de2 5796ff 49930d 5fbbf8 d80c7e 0 8fc78f 74e274 57ff57 490d49 5ff85f d87ed8 0 8f8f8f 747474 575757 494949 5f5f5f d8d8d8 0 8f8f8f 747474 575757 494949 5f5f5f d8d8d8 0 8f8f8f 747474 575757 494949 5f5f5f d8d8d8
+hls with luminance 199: 0 c6c6e1 b7b7f0 a8a8ff a0a006 1e1e78 48484d 0 c6e1e1 b7f0f0 a8ffff a00606 1e7878 484d4e 0 c6e1c6 b7f0b7 a8ffa8 a006a0 1e781e 484d48 0 e1e0c6 f0efb7 fffda8 604a0 786e1e 4d8548 0 e1c6c7 f0b7b8 ffa8aa 6a0a3 781e27 4d4813 0 c7c6e1 b8b7f0 aaa8ff a3a006 271e78 13484d 0 c6d0e1 b7ccf0 a8c9ff a0c706 1ea678 484b4d 0 c6e1c6 b7f0b7 a8ffa8 a006a0 1e781e 484d48 0 c6c6c6 b7b7b7 a8a8a8 a0a0a0 1e1e1e 484848 0 c6c6c6 b7b7b7 a8a8a8 a0a0a0 1e1e1e 484848 0 c6c6c6 b7b7b7 a8a8a8 a0a0a0 1e1e1e 484848
+hls with luminance 200: 0 c7c7e2 b9b9f0 aaaaff a3a306 232375 5a5a3d 0 c7e2e2 b9f0f0 aaffff a30606 237575 5a3d3f 0 c7e2c7 b9f0b9 aaffaa a306a3 237523 5a3d5a 0 e2e1c7 f0efb9 fffdaa 604a3 756c23 3d845a 0 e2c7c8 f0b9ba ffaaac 6a3a5 75232c 3d5a17 0 c8c7e2 bab9f0 acaaff a5a306 2c2375 175a3d 0 c7d1e2 b9cef0 aacaff a3c806 23a875 5a953d 0 c7e2c7 b9f0b9 aaffaa a306a3 237523 5a3d5a 0 c7c7c7 b9b9b9 aaaaaa a3a3a3 232323 5a5a5a 0 c7c7c7 b9b9b9 aaaaaa a3a3a3 232323 5a5a5a 0 c7c7c7 b9b9b9 aaaaaa a3a3a3 232323 5a5a5a
+hls with luminance 239: 0 fefefe fdfdff fdfdff fdfdff fafa02 eded0f 0 fefefe fdffff fdffff fdffff fa0202 ed0f10 0 fefefe fdfffd fdfffd fdfffd fa02fa ed0fed 0 fefefe fffffd fffffd fffffd 202fa f57ed 0 fefefe fffdfd fffdfd fffdfd 2fafa fed96 0 fefefe fdfdff fdfdff fdfdff fafa02 96ed0f 0 fefefe fdfeff fdfeff fdfeff fafd02 ed0c0f 0 fefefe fdfffd fdfffd fdfffd fa02fa ed0fed 0 fefefe fdfdfd fdfdfd fdfdfd fafafa ededed 0 fefefe fdfdfd fdfdfd fdfdfd fafafa ededed 0 fefefe fdfdfd fdfdfd fdfdfd fafafa ededed
+hls with luminance 240: 0 ffffff ffffff ffffff ffffff ffffff ffffff 0 ffffff ffffff ffffff ffffff ffffff ffffff 0 ffffff ffffff ffffff ffffff ffffff ffffff 0 ffffff ffffff ffffff ffffff ffffff ffffff 0 ffffff ffffff ffffff ffffff ffffff ffffff 0 ffffff ffffff ffffff ffffff ffffff ffffff 0 ffffff ffffff ffffff ffffff ffffff ffffff 0 ffffff ffffff ffffff ffffff ffffff ffffff 0 ffffff ffffff ffffff ffffff ffffff ffffff 0 ffffff ffffff ffffff ffffff ffffff ffffff 0 ffffff ffffff ffffff ffffff ffffff ffffff
+hls with luminance 241: 0 0 101ff 101ff 101ff 404fc ef 0 0 1ff00 1ff00 1ff00 4fcfd efef 0 0 1ff01 1ff01 1ff01 4fc04 ef00 0 0 ff0001 ff0001 ff0001 fcfd04 ef9700 0 0 ff0101 ff0101 ff0101 fc0404 ef0058 0 0 101ff 101ff 101ff 404fc 5800ef 0 0 101ff 101ff 101ff 402fc e2ef 0 0 1ff01 1ff01 1ff01 4fc04 ef00 0 0 10101 10101 10101 40404 0 0 0 10101 10101 10101 40404 0 0 0 10101 10101 10101 40404 0
+hls with luminance 255: 0 3030a 80804 e0eff 1111fc 4141cc f9f914 0 30a0b 80405 eff00 11fcfd 41cccd f91414 0 30a03 80408 eff0e 11fc11 41cc41 f914f9 0 a0b03 40508 ff010e fcfe11 ccd041 1487f9 0 a0303 40808 ff0e0e fc1111 cc413f 14f986 0 3030a 80804 e0eff 1111fc 3f41cc 86f914 0 3000a 80104 e03ff 1103fc 4110cc f9a314 0 30a03 80408 eff0e 11fc11 41cc41 f914f9 0 30303 80808 e0e0e 111111 414141 f9f9f9 0 30303 80808 e0e0e 111111 414141 f9f9f9 0 30303 80808 e0e0e 111111 414141 f9f9f9
+hls with luminance 280: 0 26260b 35350d 4343ff 4a4af8 caca78 9292af 0 260b0c 350d0e 43ff00 4af8f9 ca7879 92afaf 0 260b26 350d35 43ff43 4af84a ca78ca 92af92 0 b0d26 d0f35 ff0243 f8fb4a 7882ca af6a92 0 b2626 d3535 ff4342 f84a49 78cac2 af92d7 0 26260b 35350d 4243ff 494af8 c2ca78 d792af 0 261d0b 35210d 4324ff 4a26f8 ca4678 9259af 0 260b26 350d35 43ff43 4af84a ca78ca 92af92 0 262626 353535 434343 4a4a4a cacaca 929292 0 262626 353535 434343 4a4a4a cacaca 929292 0 262626 353535 434343 4a4a4a cacaca 929292
+hls with luminance 281: 0 27270c 36360e 4545ff 4c4cf8 cfcf75 a5a5a0 0 270c0d 360e0f 45ff00 4cf8f9 cf7576 a5a0a0 0 270c27 360e36 45ff45 4cf84c cf75cf a5a0a5 0 c0e27 e1036 ff0245 f8fb4c 7580cf a069a5 0 c2727 e3636 ff4544 f84c4b 75cfc7 a0a5db 0 27270c 36360e 4445ff 4b4cf8 c7cf75 dba5a0 0 271e0c 36220e 4525ff 4c27f8 cf4875 a5a3a0 0 270c27 360e36 45ff45 4cf84c cf75cf a5a0a5 0 272727 363636 454545 4c4c4c cfcfcf a5a5a5 0 272727 363636 454545 4c4c4c cfcfcf a5a5a5 0 272727 363636 454545 4c4c4c cfcfcf a5a5a5
+hls with luminance 320: 0 5f5f27 7b7b0b 9898ff a7a7f0 949403 27275f 0 5f2728 7b0b0c 98ff00 a7f0f1 940303 275f5f 0 5f275f 7b0b7b 98ff98 a7f0a7 940394 275f27 0 27295f b0f7b ff0498 f0f7a7 3ae94 5f3c27 0 275f5f b7b79 ff9895 f0a7a3 394e9 5f274a 0 5f5f27 797b0b 9598ff a3a7f0 e99403 4a275f 0 5f4a27 7b520b 9859ff a75cf0 943503 271a5f 0 5f275f 7b0b7b 98ff98 a7f0a7 940394 275f27 0 5f5f5f 7b7b7b 989898 a7a7a7 949494 272727 0 5f5f5f 7b7b7b 989898 a7a7a7 949494 272727 0 5f5f5f 7b7b7b 989898 a7a7a7 949494 272727
+hls with luminance 479: 0 2f2f98 838344 d8d800 404d3 caca0e 868641 0 2f9899 834445 d80001 4d3d5 ca0e0e 864141 0 2f982f 834483 d800d8 4d304 ca0eca 864186 0 989d2f 444e83 ed8 d3e304 edcca 412e86 0 982f2c 44837b d8cc d304f6 ecafc 418699 0 2c2f98 7b8344 ccd800 f604d3 fcca0e 998641 0 2f0298 830544 d81b00 426d3 ca7d0e 868e41 0 2f982f 834483 d800d8 4d304 ca0eca 864186 0 2f2f2f 838383 d8d8d8 40404 cacaca 868686 0 2f2f2f 838383 d8d8d8 40404 cacaca 868686 0 2f2f2f 838383 d8d8d8 40404 cacaca 868686
+hls with luminance 480: 0 303099 858544 dada00 606d3 cfcf0b 989831 0 30999a 854445 da0001 6d3d5 cf0b0b 983131 0 309930 854485 da00da 6d306 cf0bcf 983198 0 999e30 444e85 eda d3e306 bdacf 312d98 0 99302d 44857d dace d306f9 bcf00 31989c 0 2d3099 7d8544 ceda00 f906d3 cf0b 9c9831 0 300399 850744 da1d00 627d3 cf7f0b 98d831 0 309930 854485 da00da 6d306 cf0bcf 983198 0 303030 858585 dadada 60606 cfcfcf 989898 0 303030 858585 dadada 60606 cfcfcf 989898 0 303030 858585 dadada 60606 cfcfcf 989898
+hls with luminance 481: 0 31319a 878744 dcdc00 909d3 d4d408 aaaa21 0 319a9b 874445 dc0001 9d3d5 d40808 aa2122 0 319a31 874487 dc00dc 9d309 d408d4 aa21aa 0 9a9f31 444e87 edc d3e309 8d7d4 212daa 0 9a312e 44877f dcd0 d309fb 8d405 21aaa0 0 2e319a 7f8744 d0dc00 fb09d3 5d408 a0aa21 0 31049a 870844 dc1e00 928d3 d48108 aa1121 0 319a31 874487 dc00dc 9d309 d408d4 aa21aa 0 313131 878787 dcdcdc 90909 d4d4d4 aaaaaa 0 313131 878787 dcdcdc 90909 d4d4d4 aaaaaa 0 313131 878787 dcdcdc 90909 d4d4d4 aaaaaa
+hls with luminance 1000: 0 ececfb e9e9fe e4e402 616175 3a3a9b 6e6e67 0 ecfbfc e9feff e40203 617576 3a9b9b 6e6767 0 ecfbec e9fee9 e402e4 617561 3a9b3a 6e676e 0 fb09ec fe08e9 21be4 75a561 9bdd3a 67156e 0 fbecdf fee9cf 2e4bd 756132 9b3a0a 676ec0 0 dfecfb cfe9fe bde402 326175 a3a9b c06e67 0 ec25fb e969fe e4ac02 61cf75 3aa39b 6ef467 0 ecfbec e9fee9 e402e4 617561 3a9b3a 6e676e 0 ececec e9e9e9 e4e4e4 616161 3a3a3a 6e6e6e 0 ececec e9e9e9 e4e4e4 616161 3a3a3a 6e6e6e 0 ececec e9e9e9 e4e4e4 616161 3a3a3a 6e6e6e
+hls with luminance 32767: 0 2b2be4 5e5eb1 91917e baba55 e5e52a 4343cc 0 2be4e5 5eb1b2 917e7f ba5555 e52a2b 43cccd 0 2be42b 5eb15e 917e91 ba55ba e52ae5 43cc43 0 e4fb2b b1e65e 7ed291 5509ba 2a07e5 cc6a43 0 e42b16 b15e2b 7e913f 55ba06 2ae50a cc43a7 0 162be4 2b5eb1 3f917e 6ba55 ae52a a743cc 0 2bfae4 5e7eb1 91037e bad855 e5e42a 43bbcc 0 2be42b 5eb15e 917e91 ba55ba e52ae5 43cc43 0 2b2b2b 5e5e5e 919191 bababa e5e5e5 434343 0 2b2b2b 5e5e5e 919191 bababa e5e5e5 434343 0 2b2b2b 5e5e5e 919191 bababa e5e5e5 434343
+hls with luminance 32768: 0 2c2ce5 6060b1 93937e bcbc55 eaea27 5555bc 0 2ce5e6 60b1b2 937e7f bc5555 ea2728 55bcbd 0 2ce52c 60b160 937e93 bc55bc ea27ea 55bc55 0 e5fd2c b1e660 7ed293 5509bc 2704ea bc6855 0 e52c17 b1602c 7e9341 55bc08 27ea0f bc55aa 0 172ce5 2c60b1 41937e 8bc55 fea27 aa55bc 0 2cfbe5 607fb1 93047e bcd955 eae627 5505bc 0 2ce52c 60b160 937e93 bc55bc ea27ea 55bc55 0 2c2c2c 606060 939393 bcbcbc eaeaea 555555 0 2c2c2c 606060 939393 bcbcbc eaeaea 555555 0 2c2c2c 606060 939393 bcbcbc eaeaea 555555
+hls with luminance 65000: 0 eaea09 e9e90a e7e70d 101f2 e3e310 73736f 0 ea0909 e90a0b e70d0e 1f2f2 e31010 736f70 0 ea09ea e90ae9 e70de7 1f201 e310e3 736f73 0 9caea a04e9 d2ce7 f28c01 1020e3 6f7e73 0 9ea18 ae9f2 de7b9 f20156 10e3c2 6f7367 0 18ea09 f2e90a b9e70d 5601f2 c2e310 67736f 0 ea4b09 e94c0a e74b0d 195f2 e30510 73b76f 0 ea09ea e90ae9 e70de7 1f201 e310e3 736f73 0 eaeaea e9e9e9 e7e7e7 10101 e3e3e3 737373 0 eaeaea e9e9e9 e7e7e7 10101 e3e3e3 737373 0 eaeaea e9e9e9 e7e7e7 10101 e3e3e3 737373
+hls with luminance 65295: 0 6969ca d0d064 25250e 7777bc d1d162 aaaa89 0 69caca d06465 250e0f 77bcbc d16262 aa898a 0 69ca69 d064d0 250e25 77bc77 d162d1 aa89aa 0 ca9169 6468d0 e3d25 bc6877 62c5d1 897daa 0 ca69a2 64d0cd e25f9 bc77cb 62d16e 89aab8 0 a269ca cdd064 f9250e cb77bc 6ed162 b8aa89 0 698eca d0a864 25c20e 7708bc d16362 aa5b89 0 69ca69 d064d0 250e25 77bc77 d162d1 aa89aa 0 696969 d0d0d0 252525 777777 d1d1d1 aaaaaa 0 696969 d0d0d0 252525 777777 d1d1d1 aaaaaa 0 696969 d0d0d0 252525 777777 d1d1d1 aaaaaa
+hls with luminance 65456: 0 3b3b2c dbdb9d 69690f d9d9a0 67 1c1c4b 0 3b2c2c db9d9e 690f10 d9a0a0 6767 1c4b4b 0 3b2c3b db9ddb 690f69 d9a0d9 6700 1c4b1c 0 2c073b 9da6db f4669 a056d9 67ed00 4b061c 0 2c3b71 9ddbd4 f6923 a0d911 67008b 4b1c61 0 713b2c d4db9d 23690f 11d9a0 8b0067 611c4b 0 3b362c db5e9d 69860f d9e5a0 af67 1cfa4b 0 3b2c3b db9ddb 690f69 d9a0d9 6700 1c4b1c 0 3b3b3b dbdbdb 696969 d9d9d9 0 1c1c1c 0 3b3b3b dbdbdb 696969 d9d9d9 0 1c1c1c 0 3b3b3b dbdbdb 696969 d9d9d9 0 1c1c1c
+hls with luminance 65535: 0 abab64 5555ba f 7e7e91 a1a16e 4343cc 0 ab6464 55babb f10 7e9191 a16e6e 43cccd 0 ab64ab 55ba55 f00 7e917e a16ea1 43cc43 0 642fab bac555 f4a00 914c7e 6e06a1 ccbc43 0 64abe0 ba554b f00c7 917ec3 6ea109 cc4355 0 e0ab64 4b55ba c7000f c37e91 9a16e 5543cc 0 ab9064 55c0ba ef0f 7e4191 a14a6e 4333cc 0 ab64ab 55ba55 f00 7e917e a16ea1 43cc43 0 ababab 555555 0 7e7e7e a1a1a1 434343 0 ababab 555555 0 7e7e7e a1a1a1 434343 0 ababab 555555 0 7e7e7e a1a1a1 434343
+all in range: d08c8070
+end

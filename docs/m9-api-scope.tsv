@@ -12773,6 +12773,8 @@ kernelbase.dll	lstrlen	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tra
 kernelbase.dll	lstrlenA	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	lstrlenW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	minwine_application_recovery	core	unplanned	tested	POST	post-M9	broad-api-p07-m11-post-m9	m11-breadth-p07-kernel32
+kernelbase.dll	minwine_uskey_adopt	core	unplanned	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
+kernelbase.dll	minwine_uskey_read	core	unplanned	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 kernelbase.dll	uaw_lstrcmpW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	uaw_lstrcmpiW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	uaw_lstrlenW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked

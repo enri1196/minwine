@@ -1,202 +1,202 @@
 //! The functions of user-specific registry keys (`SHReg*US*`) that no API set
-//! names, so that shlwapi has them itself (M11, D1324). kernelbase's
-//! `shl_reg.rs` makes the `HUSKEY` blocks they read.
+//! names, so that shlwapi has them itself (M11, D1324, D1467). kernelbase's
+//! `shl_reg.rs` keeps the handles; what each function does at its limits is what runs
+//! C43 and C45 of the typing work show.
 
-use guest_common::ptr::{self, GuestPtr};
-use guest_common::{exports, exports_aw, field};
-use nt_types::{SPtr, wide_s};
-use shell::text::Text;
-use shell::uskey::{self, Roots, UsKey};
+use shell::uskey;
 
-use crate::base::{self, Wide, g};
-use crate::imports as k;
-use crate::late;
-use crate::paths::{at, terminated};
+use crate::handle::{HKey, HUsKey, RegKey, Win32};
+use crate::ptr::{GuestPtr, GuestSlice, keeping};
+use crate::text::{Unit, at, copied, optional};
+use crate::uskey::{Keys, adopt, keys, path};
+use crate::{imports as k, late, widths};
 
-const SUCCESS: u32 = 0;
-const FILE_NOT_FOUND: u32 = 2;
-const INVALID_HANDLE: u32 = 6;
-const NOT_ENOUGH_MEMORY: u32 = 8;
-const INVALID_PARAMETER: u32 = 87;
-
-/// The block of a handle.
-fn block(h: u64) -> Result<GuestPtr<UsKey>, u32> {
-    let p = GuestPtr::<UsKey>::new(h);
-    if h == 0 || field!(p, UsKey.magic).read() != UsKey::MAGIC {
-        return Err(INVALID_HANDLE);
-    }
-    Ok(p)
+/// An `LSTATUS` of a function's own body.
+fn status(body: impl FnOnce() -> Result<(), Win32>) -> Win32 {
+    body().into()
 }
 
-/// Its keys under the user's and the machine's root.
-fn keys(h: u64) -> Result<(u64, u64), u32> {
-    let p = block(h)?;
-    Ok((wide_s(field!(p, UsKey.user).read()), wide_s(field!(p, UsKey.machine).read())))
+/// The registry's functions of one width.
+trait Registry: Unit {
+    #[allow(clippy::type_complexity)]
+    const ENUM_VALUE: fn(
+        HKey,
+        u32,
+        GuestPtr<Self>,
+        GuestPtr<u32>,
+        GuestPtr<u32>,
+        GuestPtr<u32>,
+        GuestPtr<u8>,
+        GuestPtr<u32>,
+    ) -> Win32;
+    const DELETE_EMPTY_KEY: fn(HKey, GuestPtr<Self>) -> Win32;
+    /// The counts and the longest names of a key's subkeys and values.
+    fn info(
+        key: HKey,
+        keys: GuestPtr<u32>,
+        key_len: GuestPtr<u32>,
+        values: GuestPtr<u32>,
+        value_len: GuestPtr<u32>,
+    ) -> Win32;
 }
 
-fn path(h: u64) -> Result<u64, u32> {
-    Ok(nt_types::wide(field!(block(h)?, UsKey.path).read()))
-}
-
-/// The key an enumeration reads.
-fn read_key(h: u64, flags: u32) -> Result<u64, u32> {
-    let (user, machine) = keys(h)?;
-    match uskey::reads(flags, user, machine) {
-        None => Err(INVALID_PARAMETER),
-        Some(0) => Err(FILE_NOT_FOUND),
-        Some(key) => Ok(key),
-    }
-}
-
-/// Make a key below one of the roots.
-fn create(root: u64, path: u64, sam: u32) -> u32 {
-    let mut key: SPtr = 0;
-    let r = k::RegCreateKeyExW(root, path, 0, 0, 0, sam, 0, base::addr_of(&mut key), 0);
-    if r == SUCCESS {
-        k::RegCloseKey(wide_s(key));
-    }
-    r
-}
-
-/// Open the keys that a write to `flags`' roots made and the handle lacks, so
-/// that it reads what it wrote (inferred).
-fn adopt(h: u64, path: u64, flags: u32) {
-    const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
-    let (Ok(p), Some(roots)) = (block(h), uskey::writes(flags)) else { return };
-    for ((root, _), at) in
-        roots.into_iter().zip([field!(p, UsKey.user), field!(p, UsKey.machine)]).filter_map(|(r, at)| Some((r?, at)))
-    {
-        if at.read() == 0 {
-            let mut key: SPtr = 0;
-            if k::RegOpenKeyExW(root, path, 0, MAXIMUM_ALLOWED, base::addr_of(&mut key)) == SUCCESS {
-                at.write(key);
+macro_rules! registry {
+    ($($unit:ty: $enum_value:path, $delete_empty_key:path, $query_info:path;)*) => { $(
+        impl Registry for $unit {
+            #[allow(clippy::type_complexity)]
+            const ENUM_VALUE: fn(
+                HKey, u32, GuestPtr<$unit>, GuestPtr<u32>, GuestPtr<u32>, GuestPtr<u32>, GuestPtr<u8>, GuestPtr<u32>,
+            ) -> Win32 = $enum_value;
+            const DELETE_EMPTY_KEY: fn(HKey, GuestPtr<$unit>) -> Win32 = $delete_empty_key;
+            fn info(
+                key: HKey, keys: GuestPtr<u32>, key_len: GuestPtr<u32>, values: GuestPtr<u32>, value_len: GuestPtr<u32>,
+            ) -> Win32 {
+                let no = GuestPtr::null();
+                $query_info(
+                    key, GuestPtr::null(), no, no, keys, key_len, no, values, value_len, no, no, GuestPtr::null(),
+                )
             }
         }
+    )* };
+}
+
+registry! {
+    u8: k::RegEnumValueA, late::SHDeleteEmptyKeyA, k::RegQueryInfoKeyA;
+    u16: k::RegEnumValueW, late::SHDeleteEmptyKeyW, k::RegQueryInfoKeyW;
+}
+
+/// What `read` answers of the key that `SHREGENUM_*` names. `SHREGENUM_BOTH` is "not
+/// used" (Learn).
+fn read(key: HUsKey, flags: u32, read: impl FnOnce(HKey) -> Win32) -> Win32 {
+    const SHREGENUM_BOTH: u32 = 0x11;
+    if key.is_null() {
+        return Win32::INVALID_PARAMETER;
     }
+    let keys = match keys(key) {
+        Ok(keys) => keys,
+        Err(e) => return e,
+    };
+    let of = |key: &Option<RegKey>| key.as_ref().map_or(HKey::NULL, RegKey::get);
+    // Another thread may close the handle now: these keys stay until the answer is there. What
+    // the program gave may be bad.
+    keeping(keys, |keys| {
+        match uskey::reads(flags, of(&keys.user).wide(), of(&keys.machine).wide()).map(HKey::from_wide) {
+            None if flags == SHREGENUM_BOTH => Win32::CALL_NOT_IMPLEMENTED,
+            None => Win32::INVALID_PARAMETER,
+            Some(HKey::NULL) => Win32::FILE_NOT_FOUND,
+            Some(key) => read(key),
+        }
+    })
+    .1
 }
 
-/// The bytes of an ANSI registry string in UTF-16.
-fn data_from_ansi(data: u64, size: u32) -> Option<Wide> {
-    let n = k::MultiByteToWideChar(base::CP_ACP, 0, data, size as i32, 0, 0);
-    let mut v = base::zeros::<u16>(n.max(0) as usize)?;
-    k::MultiByteToWideChar(base::CP_ACP, 0, data, size as i32, v.as_mut_ptr() as u64, n);
-    Some(v)
-}
-
-fn or_error(r: Result<u32, u32>) -> u32 {
-    r.unwrap_or_else(|e| e)
-}
-
-exports_aw! {
+widths! {
     /// `LONG SHRegCreateUSKey(PCTSTR pszPath, REGSAM samDesired, HUSKEY
     /// hRelativeUSKey, HUSKEY *phNewUSKey, DWORD dwFlags)`: a key that is there
-    /// is opened, whether the flag forces it or not (inferred); no root is
-    /// `ERROR_INVALID_PARAMETER` (inferred).
-    fn SHRegCreateUSKeyA/SHRegCreateUSKeyW(name: Ptr, sam: u32, relative: SPtr, out: Ptr, flags: u32; wide) -> u32 {
-        if out == 0 {
-            return INVALID_PARAMETER;
+    /// is opened, whether the flag forces it or not.
+    fn SHRegCreateUSKeyA/SHRegCreateUSKeyW(
+        name: GuestPtr<T>, sam: u32, relative: HUsKey, out: GuestPtr<HUsKey>, flags: u32,
+    ) -> Win32 {
+        const BAD_KEY: Win32 = Win32(1010);
+        if out.is_null() || (name.is_null() && !T::WIDE) {
+            return Win32::INVALID_PARAMETER;
         }
-        ptr::write_ptr(out, 0);
-        let Some(roots) = uskey::writes(flags).filter(|_| name != 0) else { return INVALID_PARAMETER };
-        let mut full = base::empty();
-        let whole = |full: &mut Wide| {
-            if relative != 0 {
-                let base = g(path(relative)?, true);
-                base::push(full, (0..base.len()).map(|i| base.at(i))).ok_or(NOT_ENOUGH_MEMORY)?;
-                base::push(full, [0x5C]).ok_or(NOT_ENOUGH_MEMORY)?;
+        // Without a name the W form faults where there is a key that it is below.
+        let name = if relative.is_null() { optional(name) } else { Some(T::measure(name)) };
+        out.write(HUsKey::NULL);
+        status(|| {
+            let roots = uskey::writes(flags).ok_or(Win32::INVALID_PARAMETER)?;
+            let name = T::copied(name.ok_or(BAD_KEY)?)?;
+            let full = if relative.is_null() {
+                name
+            } else {
+                let mut full = path(relative)?;
+                full.push([u16::from(b'\\')])?;
+                full.push(name.units().iter().copied())?;
+                full
+            };
+            let none = GuestPtr::null();
+            for (root, _) in roots.into_iter().flatten() {
+                let root = HKey::from_wide(root);
+                RegKey::opened(|out| {
+                    k::RegCreateKeyExW(root, full.ptr(), 0, none, 0, sam, GuestPtr::null(), out, GuestPtr::null())
+                })?;
             }
-            let own = terminated(name, wide).ok_or(NOT_ENOUGH_MEMORY)?;
-            base::push(full, own.iter().copied()).ok_or(NOT_ENOUGH_MEMORY)
-        };
-        if let Err(e) = whole(&mut full) {
-            return e;
-        }
-        for (root, _) in roots.into_iter().flatten() {
-            let r = create(root, at(&full), sam);
-            if r != SUCCESS {
-                return r;
-            }
-        }
-        k::SHRegOpenUSKeyW(at(&full), sam, 0, out, u32::from(roots[0].is_none()))
+            let machine_alone = roots[0].is_none().into();
+            k::SHRegOpenUSKeyW(full.ptr(), sam, HUsKey::NULL, out, machine_alone).ok()
+        })
     }
-    /// `LONG SHRegDeleteEmptyUSKey(HUSKEY hUSKey, PCTSTR pszSubKey,
-    /// SHREGDEL_FLAGS delRegFlags)`: from both, it succeeds when one had it
-    /// (inferred).
-    fn SHRegDeleteEmptyUSKeyA/SHRegDeleteEmptyUSKeyW(key: SPtr, name: Ptr, flags: u32; wide) -> u32 {
-        let (user, machine) = match keys(key) {
-            Ok(k) => k,
-            Err(e) => return e,
-        };
-        let delete = |key: u64| match key {
-            0 => FILE_NOT_FOUND,
-            _ if wide => late::SHDeleteEmptyKeyW(key, name),
-            _ => late::SHDeleteEmptyKeyA(key, name),
-        };
-        match uskey::roots(flags) {
-            None => INVALID_PARAMETER,
-            Some(Roots::User) => delete(user),
-            Some(Roots::Machine) => delete(machine),
-            Some(Roots::Either) => match delete(user) {
-                FILE_NOT_FOUND => delete(machine),
-                r => r,
-            },
-            Some(Roots::Both) => match (delete(user), delete(machine)) {
-                (FILE_NOT_FOUND, r) | (r, FILE_NOT_FOUND) | (SUCCESS, r) => r,
-                (r, _) => r,
-            },
+    /// `LONG SHRegDeleteEmptyUSKey(HUSKEY hUSKey, PCTSTR pszSubKey, SHREGDEL_FLAGS
+    /// delRegFlags)`
+    fn SHRegDeleteEmptyUSKeyA/SHRegDeleteEmptyUSKeyW(key: HUsKey, name: GuestPtr<T>, flags: u32) -> Win32 {
+        if key.is_null() || name.is_null() {
+            return Win32::INVALID_PARAMETER;
         }
+        status(|| {
+            let keys = keys(key)?;
+            let delete = |key: &Option<RegKey>| {
+                key.as_ref().map_or(Win32::FILE_NOT_FOUND, |key| T::DELETE_EMPTY_KEY(key.get(), name)).0
+            };
+            // The name may be bad.
+            let delete = |keys: &mut Keys| uskey::delete(flags, || delete(&keys.user), || delete(&keys.machine));
+            keeping(keys, delete).1.map_or(Win32::INVALID_PARAMETER, Win32).ok()
+        })
     }
     /// `LONG SHRegEnumUSValue(HUSKEY hUSkey, DWORD dwIndex, PTSTR
     /// pszValueName, DWORD *pcchValueName, DWORD *pdwType, void *pvData, DWORD
     /// *pcbData, SHREGENUM_FLAGS enumRegFlags)`
     fn SHRegEnumUSValueA/SHRegEnumUSValueW(
-        key: SPtr, index: u32, name: Ptr, cch: Ptr, kind: Ptr, data: Ptr, size: Ptr, flags: u32; wide
-    ) -> u32 {
-        let f = if wide { k::RegEnumValueW } else { k::RegEnumValueA };
-        or_error(read_key(key, flags).map(|key| f(key, index, name, cch, 0, kind, data, size)))
+        key: HUsKey, index: u32, name: GuestPtr<T>, cch: GuestPtr<u32>, kind: GuestPtr<u32>, data: GuestPtr<u8>,
+        size: GuestPtr<u32>, flags: u32,
+    ) -> Win32 {
+        read(key, flags, |key| T::ENUM_VALUE(key, index, name, cch, GuestPtr::null(), kind, data, size))
     }
     /// `LONG SHRegQueryInfoUSKey(HUSKEY hUSKey, DWORD *pcSubKeys, DWORD
     /// *pcchMaxSubKeyLen, DWORD *pcValues, DWORD *pcchMaxValueNameLen,
     /// SHREGENUM_FLAGS enumRegFlags)`
     fn SHRegQueryInfoUSKeyA/SHRegQueryInfoUSKeyW(
-        key: SPtr, keys: Ptr, key_len: Ptr, values: Ptr, value_len: Ptr, flags: u32; wide
-    ) -> u32 {
-        let f = if wide { k::RegQueryInfoKeyW } else { k::RegQueryInfoKeyA };
-        or_error(read_key(key, flags).map(|key| f(key, 0, 0, 0, keys, key_len, 0, values, value_len, 0, 0, 0)))
+        key: HUsKey, keys: GuestPtr<u32>, key_len: GuestPtr<u32>, values: GuestPtr<u32>, value_len: GuestPtr<u32>,
+        flags: u32,
+    ) -> Win32 {
+        read(key, flags, |key| T::info(key, keys, key_len, values, value_len))
     }
     /// `LONG SHRegWriteUSValue(HUSKEY hUSKey, PCTSTR pszValue, DWORD dwType,
     /// const void *pvData, DWORD cbData, DWORD dwFlags)`: under each root by the
-    /// handle's path, as `SHRegSetUSValue` writes it.
+    /// handle's path, as `SHRegSetUSValue` writes it; nothing for flags without a root.
     fn SHRegWriteUSValueA/SHRegWriteUSValueW(
-        key: SPtr, name: Ptr, kind: u32, data: Ptr, size: u32, flags: u32; wide
-    ) -> u32 {
+        key: HUsKey, name: GuestPtr<T>, kind: u32, data: GuestPtr<u8>, size: u32, flags: u32,
+    ) -> Win32 {
         // REG_SZ, REG_EXPAND_SZ and REG_MULTI_SZ.
-        let text = !wide && matches!(kind, 1 | 2 | 7) && data != 0 && size != 0;
-        let path = match path(key) {
-            Ok(p) => p,
-            Err(e) => return e,
-        };
-        let name_w = if wide || name == 0 { None } else { terminated(name, false) };
-        let data_w = if text { data_from_ansi(data, size) } else { None };
-        if (!wide && name != 0 && name_w.is_none()) || (text && data_w.is_none()) {
-            return NOT_ENOUGH_MEMORY;
-        }
-        let name = name_w.as_ref().map_or(name, at);
-        let (data, size) = data_w.as_ref().map_or((data, size), |d| (at(d), 2 * d.len() as u32));
-        let r = k::SHRegSetUSValueW(path, name, kind, data, size, flags);
-        if r == SUCCESS {
-            adopt(key, path, flags);
-        }
-        r
+        let is_text = !T::WIDE && matches!(kind, 1 | 2 | 7) && !data.is_null() && size != 0;
+        status(|| {
+            let path = path(key)?;
+            let name = copied(optional(name))?;
+            let mut text = is_text.then(|| u8::copied(GuestSlice::new(data, size as usize))).transpose()?;
+            let (data, size) = match &mut text {
+                Some(text) => {
+                    let size = 2 * text.units().len() as u32;
+                    // A NUL right behind the text would be written with it, which Windows does
+                    // not do here (run C43).
+                    text.push([1])?;
+                    (text.ptr().cast(), size)
+                }
+                None => (data, size),
+            };
+            if uskey::writes(flags).is_none() {
+                return Ok(());
+            }
+            k::SHRegSetUSValueW(path.ptr(), at(&name), kind, data, size, flags).ok()?;
+            adopt(key, &path, flags);
+            Ok(())
+        })
     }
 }
 
-exports! {
-    /// `BOOL SHRegGetBoolValueFromHKCUHKLM(PCWSTR pszKey, PCWSTR pszValue, BOOL
-    /// fDefault)`: the value's truth, or `fDefault` without one. Learn also
-    /// calls `fDefault` "the expected state" and the result a match with it;
-    /// that this is the plain value is inferred from the parameter's name.
-    fn SHRegGetBoolValueFromHKCUHKLM(path: Ptr, name: Ptr, default: u32) -> u32 {
-        k::SHRegGetBoolUSValueW(path, name, 0, default)
-    }
+/// `BOOL SHRegGetBoolValueFromHKCUHKLM(PCWSTR pszKey, PCWSTR pszValue, BOOL
+/// fDefault)`: the value's truth, or `fDefault` without one. Learn also
+/// calls `fDefault` "the expected state" and the result a match with it;
+/// that this is the plain value is what run C43 shows.
+#[unsafe(no_mangle)]
+pub extern "system" fn SHRegGetBoolValueFromHKCUHKLM(path: GuestPtr<u16>, name: GuestPtr<u16>, default: u32) -> u32 {
+    k::SHRegGetBoolUSValueW(path, name, 0, default)
 }

@@ -1,0 +1,5 @@
+a write makes the machine's key: ok
+two that make the machine's key: FAIL (1993)
+a write makes the user's key: ok
+two that make the user's key: FAIL (1996)
+failures: 2

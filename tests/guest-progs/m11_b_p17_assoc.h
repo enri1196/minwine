@@ -10,6 +10,7 @@
 // The values of Learn's pages that the SDK's header lacks.
 #define ASSOCSTR_PROGID 20
 #define ASSOCSTR_APPID 21
+#define ASSOCSTR_APPPUBLISHER 22
 #define ASSOCF_IS_FULL_URI 0x4000
 
 #define NONE HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION)
@@ -31,6 +32,8 @@ static void clear(void) {
     static const WCHAR *const all[] = {
         L".p17apple", L"p17apple.fruit", L"p17fruit.base", L"Applications\\p17press.exe", L"p17scheme",
         L"CLSID\\{A9B1C2D3-0017-4A5B-8C6D-000000000001}", L".p17seed", L".p17plain", L".p17run", L".shs",
+        L"p17bare", L".p17bare", L"p17empty", L".p17lost", L"p17seed.class", L"p17icon", L"SystemFileAssociations\\.p17kind", L"SystemFileAssociations\\.p17bare",
+        L"Applications\\regsvr32.exe",
     };
     if (key) RegCloseKey(key);
     key = NULL;

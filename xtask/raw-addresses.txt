@@ -48,6 +48,7 @@ setupapi 1 15
 shcore 0 25
 shell32 33 84
 shfolder 0 0
+shlwapi 0 26
 tbs 1 11
 ucrtbase 0 7
 userenv 0 0

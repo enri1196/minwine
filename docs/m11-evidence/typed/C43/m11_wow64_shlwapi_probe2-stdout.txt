@@ -1,0 +1,709 @@
+== usersA
+create, flags 0: 87 user- machine- NULL
+create, flags 1: 0 user+ machine- handle
+create, flags 2: 0 user+ machine- handle
+create, flags 3: 0 user+ machine- handle
+create, flags 4: 0 user- machine+ handle
+create, flags 5: 0 user+ machine+ handle
+create, flags 6: 0 user+ machine+ handle
+create, flags 7: 0 user+ machine+ handle
+create, flags 8: 0 user- machine+ handle
+create, flags 9: 0 user+ machine+ handle
+create, flags a: 0 user+ machine+ handle
+create, flags b: 0 user+ machine+ handle
+create, flags c: 0 user- machine+ handle
+create, flags d: 0 user+ machine+ handle
+create, flags e: 0 user+ machine+ handle
+create, flags f: 0 user+ machine+ handle
+create, flags 10: 87 user- machine- NULL
+create NULL: 87 (error 87) untouched 87 fault c0000005 fault c0000005
+create nothing: 0 handle 161 NULL
+below: 0 user+ machine+ 87 (error 87) untouched 0 handle
+delete, flags 0, there 0: 2 user- machine-
+delete, flags 0, there 1: 0 user- machine-
+delete, flags 0, there 2: 0 user- machine-
+delete, flags 0, there 3: 0 user- machine+
+delete, flags 1, there 0: 2 user- machine-
+delete, flags 1, there 1: 0 user- machine-
+delete, flags 1, there 2: 0 user- machine-
+delete, flags 1, there 3: 0 user- machine+
+delete, flags 2, there 0: 87 user- machine-
+delete, flags 2, there 1: 87 user+ machine-
+delete, flags 2, there 2: 87 user- machine+
+delete, flags 2, there 3: 87 user+ machine+
+delete, flags 10, there 0: 2 user- machine-
+delete, flags 10, there 1: 2 user+ machine-
+delete, flags 10, there 2: 0 user- machine-
+delete, flags 10, there 3: 0 user+ machine-
+delete, flags 11, there 0: 2 user- machine-
+delete, flags 11, there 1: 2 user- machine-
+delete, flags 11, there 2: 0 user- machine-
+delete, flags 11, there 3: 0 user- machine-
+delete, flags 12, there 0: 2 user- machine-
+delete, flags 12, there 1: 2 user+ machine-
+delete, flags 12, there 2: 0 user- machine-
+delete, flags 12, there 3: 0 user+ machine-
+delete NULL: 87 87 (error 87) 2 fault c0000005 fault c0000005
++write, flags 0: 0 2 40 [~] 2 40 [~]
+write, flags 1: 0 0 8 [one] 2 40 [~]
+write, flags 2: 0 0 8 [one] 2 40 [~]
+write, flags 3: 0 0 8 [one] 2 40 [~]
+write, flags 4: 0 2 40 [~] 0 8 [one]
+write, flags 5: 0 0 8 [one] 0 8 [one]
+write, flags 6: 0 0 8 [one] 0 8 [one]
+write, flags 7: 0 0 8 [one] 0 8 [one]
+write, flags 8: 0 2 40 [~] 0 8 [one]
+write, flags 9: 0 0 8 [one] 0 8 [one]
+write, flags a: 0 0 8 [one] 0 8 [one]
+write, flags b: 0 0 8 [one] 0 8 [one]
+write, flags c: 0 2 40 [~] 0 8 [one]
+write, flags d: 0 0 8 [one] 0 8 [one]
+write, flags e: 0 0 8 [one] 0 8 [one]
+write, flags f: 0 0 8 [one] 0 8 [one]
+write, flags 10: 0 2 40 [~] 2 40 [~]
+write type 1, 2: 0, then 0 type 1: 61 00 62 00
+write type 1, 0: 0, then 0 type 1:
+write type 1, 0: 0, then 0 type 1:
+write type 1, 4: 998, then 2 type 0:
+write type 2, 4: 0, then 0 type 2: 61 00 62 00 63 00 00 00
+write type 7, 5: 0, then 0 type 7: 61 00 00 00 62 00 00 00 00 00
+write type 3, 3: 0, then 0 type 3: 61 62 63
+write type 4, 4: 0, then 0 type 4: 61 62 63 00
+write type 0, 3: 0, then 0 type 0: 61 62 63
+write type 77, 4: 0, then 0 type 77: 61 62 63 00
+write type 1, 4: fault c0000005, then 2 type 0:
+write type 3, 4: 998, then 2 type 0:
+write type 3, 4: 998, then 2 type 0:
+write type 6, 4: 0, then 0 type 6: 61 62 63 00
+write type 1, 3: 0, then 0 type 1: e9 00 e8 00 00 00
+write NULL: fault c0000005 0 fault c0000005 fault c0000005
+the user's alone: 0 0 0 0 0 0 0 0 0 0 87 77 77 77 77 120 77 77 77 77 87 77 77 77 77
+after a write: 0 0 0 0 0 0 0 0 0 0 0 87 77 77 77 77
+both have values: 0 0 0 2 4 0 0 0 2 4 87 77 77 77 77 87 77 77 77 77 87 77 77 77 77
+info NULL: 0 87 fault c0000005 fault c0000005
+value 0, flags 0: 0 4 [name.~] type 1, 6 [value.u]
+value 1, flags 0: 0 1 [m.~~~~] type 1, 5 [user..r]
+value 2, flags 0: 259 12 [~~~~~~] type 99, 20 [~~~~~~~]
+value 0, flags 1: 0 4 [name.~] type 1, 6 [value.u]
+value 1, flags 1: 0 1 [m.~~~~] type 1, 5 [user..r]
+value 2, flags 1: 259 12 [~~~~~~] type 99, 20 [~~~~~~~]
+value 0, flags 2: 87 12 [~~~~~~] type 99, 20 [~~~~~~~]
+value 1, flags 2: 87 12 [~~~~~~] type 99, 20 [~~~~~~~]
+value 2, flags 2: 87 12 [~~~~~~] type 99, 20 [~~~~~~~]
+value 0, flags 3: 87 12 [~~~~~~] type 99, 20 [~~~~~~~]
+value 1, flags 3: 87 12 [~~~~~~] type 99, 20 [~~~~~~~]
+value 2, flags 3: 87 12 [~~~~~~] type 99, 20 [~~~~~~~]
+value in 0: 234 0 [~~~~~~] type 1, 6 [~~~~~~~]
+value in 1: 234 1 [~~~~~~] type 1, 6 [~~~~~~~]
+value in 2: 234 2 [~~~~~~] type 1, 6 [~~~~~~~]
+value in 3: 234 3 [~~~~~~] type 1, 6 [~~~~~~~]
+value in 4: 234 4 [nam.~~] type 1, 6 [value.~]
+value in 5: 0 4 [name.~] type 1, 6 [value.~]
+value NULL: 87 fault c0000005 0 0 6 87 87 fault c0000005
+close: 0 87
+== usersW
+create, flags 0: 87 user- machine- NULL
+create, flags 1: 0 user+ machine- handle
+create, flags 2: 0 user+ machine- handle
+create, flags 3: 0 user+ machine- handle
+create, flags 4: 0 user- machine+ handle
+create, flags 5: 0 user+ machine+ handle
+create, flags 6: 0 user+ machine+ handle
+create, flags 7: 0 user+ machine+ handle
+create, flags 8: 0 user- machine+ handle
+create, flags 9: 0 user+ machine+ handle
+create, flags a: 0 user+ machine+ handle
+create, flags b: 0 user+ machine+ handle
+create, flags c: 0 user- machine+ handle
+create, flags d: 0 user+ machine+ handle
+create, flags e: 0 user+ machine+ handle
+create, flags f: 0 user+ machine+ handle
+create, flags 10: 87 user- machine- NULL
+create NULL: 1010 NULL 87 fault c0000005 fault c0000005
+create nothing: 0 handle 161 NULL
+below: 0 user+ machine+ fault c0000005 NULL 0 handle
+delete, flags 0, there 0: 2 user- machine-
+delete, flags 0, there 1: 0 user- machine-
+delete, flags 0, there 2: 0 user- machine-
+delete, flags 0, there 3: 0 user- machine+
+delete, flags 1, there 0: 2 user- machine-
+delete, flags 1, there 1: 0 user- machine-
+delete, flags 1, there 2: 0 user- machine-
+delete, flags 1, there 3: 0 user- machine+
+delete, flags 2, there 0: 87 user- machine-
+delete, flags 2, there 1: 87 user+ machine-
+delete, flags 2, there 2: 87 user- machine+
+delete, flags 2, there 3: 87 user+ machine+
+delete, flags 10, there 0: 2 user- machine-
+delete, flags 10, there 1: 2 user+ machine-
+delete, flags 10, there 2: 0 user- machine-
+delete, flags 10, there 3: 0 user+ machine-
+delete, flags 11, there 0: 2 user- machine-
+delete, flags 11, there 1: 2 user- machine-
+delete, flags 11, there 2: 0 user- machine-
+delete, flags 11, there 3: 0 user- machine-
+delete, flags 12, there 0: 2 user- machine-
+delete, flags 12, there 1: 2 user+ machine-
+delete, flags 12, there 2: 0 user- machine-
+delete, flags 12, there 3: 0 user+ machine-
+delete NULL: 87 87 2 fault c0000005 fault c0000005
++write, flags 0: 0 2 40 [~] 2 40 [~]
+write, flags 1: 0 0 8 [one] 2 40 [~]
+write, flags 2: 0 0 8 [one] 2 40 [~]
+write, flags 3: 0 0 8 [one] 2 40 [~]
+write, flags 4: 0 2 40 [~] 0 8 [one]
+write, flags 5: 0 0 8 [one] 0 8 [one]
+write, flags 6: 0 0 8 [one] 0 8 [one]
+write, flags 7: 0 0 8 [one] 0 8 [one]
+write, flags 8: 0 2 40 [~] 0 8 [one]
+write, flags 9: 0 0 8 [one] 0 8 [one]
+write, flags a: 0 0 8 [one] 0 8 [one]
+write, flags b: 0 0 8 [one] 0 8 [one]
+write, flags c: 0 2 40 [~] 0 8 [one]
+write, flags d: 0 0 8 [one] 0 8 [one]
+write, flags e: 0 0 8 [one] 0 8 [one]
+write, flags f: 0 0 8 [one] 0 8 [one]
+write, flags 10: 0 2 40 [~] 2 40 [~]
+write type 1, 2: 0, then 0 type 1: 61 00 62 00
+write type 1, 0: 0, then 0 type 1:
+write type 1, 0: 0, then 0 type 1:
+write type 1, 4: 998, then 2 type 0:
+write type 2, 4: 0, then 0 type 2: 61 00 62 00 63 00 00 00
+write type 7, 5: 0, then 0 type 7: 61 00 00 00 62 00 00 00 00 00
+write type 3, 3: 0, then 0 type 3: 61 00 62
+write type 4, 4: 0, then 0 type 4: 61 00 62 00
+write type 0, 3: 0, then 0 type 0: 61 00 62
+write type 77, 4: 0, then 0 type 77: 61 00 62 00
+write type 1, 4: fault c0000005, then 2 type 0:
+write type 3, 4: 998, then 2 type 0:
+write type 3, 4: 998, then 2 type 0:
+write type 6, 4: 0, then 0 type 6: 61 00 62 00
+write type 1, 3: 0, then 0 type 1: e9 00 e8 00 00 00
+write NULL: fault c0000005 0 fault c0000005 fault c0000005
+the user's alone: 0 0 0 0 0 0 0 0 0 0 87 77 77 77 77 120 77 77 77 77 87 77 77 77 77
+after a write: 0 0 0 0 0 0 0 0 0 0 0 87 77 77 77 77
+both have values: 0 0 0 2 4 0 0 0 2 4 87 77 77 77 77 87 77 77 77 77 87 77 77 77 77
+info NULL: 0 87 fault c0000005 fault c0000005
+value 0, flags 0: 0 4 [name.~] type 1, 12 [value.~]
+value 1, flags 0: 0 1 [m.~~~~] type 1, 10 [user.~~]
+value 2, flags 0: 259 12 [~~~~~~] type 0, 40 [~~~~~~~]
+value 0, flags 1: 0 4 [name.~] type 1, 12 [value.~]
+value 1, flags 1: 0 1 [m.~~~~] type 1, 10 [user.~~]
+value 2, flags 1: 259 12 [~~~~~~] type 0, 40 [~~~~~~~]
+value 0, flags 2: 87 12 [~~~~~~] type 99, 40 [~~~~~~~]
+value 1, flags 2: 87 12 [~~~~~~] type 99, 40 [~~~~~~~]
+value 2, flags 2: 87 12 [~~~~~~] type 99, 40 [~~~~~~~]
+value 0, flags 3: 87 12 [~~~~~~] type 99, 40 [~~~~~~~]
+value 1, flags 3: 87 12 [~~~~~~] type 99, 40 [~~~~~~~]
+value 2, flags 3: 87 12 [~~~~~~] type 99, 40 [~~~~~~~]
+value in 0: 234 0 [~~~~~~] type 1, 12 [~~~~~~~]
+value in 1: 234 1 [~~~~~~] type 1, 12 [~~~~~~~]
+value in 2: 234 2 [~~~~~~] type 1, 12 [~~~~~~~]
+value in 3: 234 3 [~~~~~~] type 1, 12 [~~~~~~~]
+value in 4: 234 4 [~~~~~~] type 1, 12 [~~~~~~~]
+value in 5: 234 4 [name.~] type 1, 12 [~~~~~~~]
+value NULL: 87 fault c0000005 0 0 12 87 87 fault c0000005
+close: 0 87
+== truths
+truth of yes: 1 1 1
+truth of no: 0 0 0
+truth of true: 1 1 1
+truth of false: 0 0 0
+truth of TRUE: 1 1 1
+truth of 1: 1 1 1
+truth of 0: 0 0 0
+truth of y: 0 1 5
+truth of n: 0 1 5
+truth of : 0 1 5
+truth of perhaps: 0 1 5
+truth of on: 0 1 5
+truth of off: 0 1 5
+truth of YES: 1 1 1
+truth of noon: 0 1 5
+truth of 00: 0 1 5
+truth of -1: 0 1 5
+truth of type 4, 4 bytes, 0: 0 0
+truth of type 4, 4 bytes, 1: 1 1
+truth of type 4, 4 bytes, 100: 1 1
+truth of type 3, 4 bytes, 0: 0 0
+truth of type 3, 4 bytes, 7: 1 1
+truth of type 3, 1 bytes, 1: 1 1
+truth of type 3, 2 bytes, 1: 1 1
+truth of type 3, 0 bytes, 0: 0 0
+truth of type 11, 8 bytes, 1: 1 1
+truth of type 0, 4 bytes, 1: 0 1
+truth of nothing: 5 5 5 5 fault c0000005 fault c0000005
+== sharing
+share 0 of no data: 1, locked 1 at a00 of its page, region f000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share 0 bytes: 1, locked 1 at a00 of its page, region f000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share 1 of no data: 1, locked 1 at 898 of its page, region 1a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share 1 bytes: 1, locked 1 at 878 of its page, region 1a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share 8 of no data: 1, locked 1 at 618 of its page, region 1a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share 8 bytes: 1, locked 1 at 818 of its page, region 1a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share fa0 of no data: 1, locked 1 at 7c8 of its page, region a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share fa0 bytes: 1, locked 1 at 7c8 of its page, region a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share ff4 of no data: 1, locked 1 at 7c8 of its page, region a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share ff4 bytes: 1, locked 1 at 7c8 of its page, region a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share ff5 of no data: 1, locked 1 at 7c8 of its page, region a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share ff5 bytes: 1, locked 1 at 7c8 of its page, region a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share ff8 of no data: 1, locked 1 at 7c8 of its page, region a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share ff8 bytes: 1, locked 1 at 7c8 of its page, region a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share ff9 of no data: 1, locked 1 at 7c8 of its page, region a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share ff9 bytes: 1, locked 1 at 7c8 of its page, region a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share ffc of no data: 1, locked 1 at 7c8 of its page, region a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share ffc bytes: 1, locked 1 at 7c8 of its page, region a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share ffd of no data: 1, locked 1 at 7c8 of its page, region a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share ffd bytes: 1, locked 1 at 7c8 of its page, region a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share 1000 of no data: 1, locked 1 at 7c8 of its page, region a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share 1000 bytes: 1, locked 1 at 7c8 of its page, region a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share 2327 of no data: 1, locked 1 at 7c8 of its page, region a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share 2327 bytes: 1, locked 1 at 7c8 of its page, region a000, protect 4, type 20000, data whole, unlocked 1, freed 1
+share fffffff0 of no data: 0
+share ffffffff of no data: 0
+two views: 0 99
+unlock inside: 0 (error 487) 1 1
+freed: 1
+lock another's that is none: 0 0
+free another's that is none: 1 1 1
+no such process: 1 (error 0) 0 (error 87) 0 0 1
+bad data: fault c0000005 fault c0000005, handles left 0
+for another process: 1 (error 0), locked 1 at 10 of its page, region 1000, protect 4, type 40000, data 01 08 0f 16 1d 24 2b 32 39 40 1, freed 1 1 (error 6) 0 (error 6)
+another's 0: 1 (error 0), locked 1 at 10 of its page, region 1000, protect 4, type 40000 1 1
+another's 1: 1 (error 0), locked 1 at 10 of its page, region 1000, protect 4, type 40000 1 1
+another's ff4: 1 (error 0), locked 1 at 10 of its page, region 2000, protect 4, type 40000 1 1
+another's 1000: 1 (error 0), locked 1 at 10 of its page, region 2000, protect 4, type 40000 1 1
+another's ffffffff: 0 (error 8)
+another's bad data: fault c0000005 (error 0)
+== lists
+write list 0: 0 (error 0), bytes 00 00 00 00
+write list 1: 0 (error 0), bytes 02 00 00 00 00 00
+write list 2: 0 (error 0), bytes 07 00 00 00 05 00 61 62 63 00 00
+write list 3: 0 (error 0), bytes 0b 00 00 00 05 00 61 62 63 04 00 64 65 00 00
+write list 4: 0 (error 0), bytes 04 00 00 00 02 00 00 00
+write list 5: 0 (error 0), bytes 03 00 00 00 01 00 00
+write list 6: 0 (error 0), bytes 05 00 00 00 03 00 61 00 00
+read list 0: 8007000d (error 0) NULL, rest 0
+read list 1: 80004005 (error 0) NULL, rest 0
+read list 2: 80004005 NULL, rest 0
+read list 3: 0 (error 0) list 05 00 61 62 63 00 00, rest 0
+read list 4: 0 (error 0) list 05 00 61 62 63 00 00, rest 4
+read list 5: 80004005 (error 0) NULL, rest 0
+read list 6: 8007000d (error 0) NULL, rest 1
+read list 7: 0 (error 0) list 05 00 61 62 63 00 00 00, rest 0
+read list 8: 8007000d (error 0) NULL, rest 2
+read list 9: 0 (error 0) list 00 00, rest 0
+read list 10: 8007000d (error 0) NULL, rest 2
+read list 11: 0 (error 0) list 00 00 00, rest 0
+read list 12: 8007000d (error 0) NULL, rest 0
+read list 13: 8007000d (error 0) NULL, rest 0
+read list 14: 8007000d (error 0) NULL, rest 0
+read list 15: 0 (error 0) list 02 00 02 00 00 00, rest 0
+read list 16: 8007000d (error 0) NULL, rest 0
+read list 17: 8007000d (error 0) NULL, rest 7
+read list 18: 8007000d (error 0) NULL, rest 7
+read list 19: 80004005 (error 0) NULL, rest 0
+list NULL: fault c0000005 rest 11 fault c0000005 written fault c0000005 fault c0000005 rest 0 fault c0000005 rest 11
+== strings
+flags 0, string 0 of .m11fruit: 80070057 600 [~~]
+flags 0, string 1 of .m11fruit: 0 (error 0) 32 ["C:\m11 orchard\press.exe" "%1"]
+flags 0, string 2 of .m11fruit: 800401f5 (error 3) 600 []
+flags 0, string 3 of .m11fruit: 0 (error 0) 9 [An apple]
+flags 0, string 4 of .m11fruit: 80070483 (error 3) 600 []
+flags 0, string 5 of .m11fruit: 0 (error 0) 12 [Do not open]
+flags 0, string 6 of .m11fruit: 80070057 600 []
+flags 0, string 7 of .m11fruit: 80070483 (error 0) 600 []
+flags 0, string 8 of .m11fruit: 80070483 (error 0) 600 []
+flags 0, string 9 of .m11fruit: 800401f5 (error 3) 600 []
+flags 0, string 10 of .m11fruit: 0 (error 0) 7 [System]
+flags 0, string 11 of .m11fruit: 0 (error 0) 17 [prop:System.Size]
+flags 0, string 12 of .m11fruit: 0 (error 0) 57 [...;System.DateModified]
+flags 0, string 13 of .m11fruit: 0 (error 0) 57 [...;System.DateModified]
+flags 0, string 14 of .m11fruit: 0 (error 0) 15 [text/x-orchard]
+flags 0, string 15 of .m11fruit: 0 (error 0) 20 [C:\m11\fruit.dll,-3]
+flags 0, string 16 of .m11fruit: 80070483 (error 0) 600 []
+flags 0, string 17 of .m11fruit: 80070483 (error 0) 600 []
+flags 0, string 18 of .m11fruit: 80070483 (error 0) 600 []
+flags 0, string 19 of .m11fruit: 0 (error 0) 6 [file:]
+flags 0, string 20 of .m11fruit: 0 (error 0) 15 [m11fruit.apple]
+flags 0, string 21 of .m11fruit: 80070483 (error 0) 600 []
+flags 0, string 22 of .m11fruit: 80070483 (error 3) 600 []
+flags 0, string 23 of .m11fruit: 0 (error 0) 25 [C:\m11 orchard\press.exe]
+flags 0, string 24 of .m11fruit: 80070057 600 [~~]
+flags 0, string 25 of .m11fruit: 80070057 600 [~~]
+flags 0, string 26 of .m11fruit: 80070057 600 [~~]
+flags 0, string 27 of .m11fruit: 80070057 600 [~~]
+flags 0, string 28 of .m11fruit: 80070057 600 [~~]
+flags 0, string 29 of .m11fruit: 80070057 600 [~~]
+flags 0, string 1 of .m11fruit by slice: 0 (error 0) 25 [C:\m11\knife.exe -s "%1"]
+flags 0, string 2 of .m11fruit by slice: 800401f5 (error 3) 600 []
+flags 0, string 3 of .m11fruit by slice: 0 (error 0) 9 [An apple]
+flags 0, string 4 of .m11fruit by slice: 80070483 (error 3) 600 []
+flags 0, string 5 of .m11fruit by slice: 80070483 (error 0) 600 []
+flags 0, string 6 of .m11fruit by slice: 80070057 600 []
+flags 0, string 7 of .m11fruit by slice: 0 (error 0) 14 [[slice("%1")]]
+flags 0, string 8 of .m11fruit by slice: 80070483 (error 0) 600 []
+flags 0, string 9 of .m11fruit by slice: 800401f5 (error 3) 600 []
+flags 0, string 10 of .m11fruit by slice: 0 (error 0) 7 [System]
+flags 0, string 11 of .m11fruit by slice: 80070483 (error 0) 600 []
+flags 0, string 12 of .m11fruit by slice: 80070483 (error 0) 600 []
+flags 0, string 13 of .m11fruit by slice: 80070483 (error 0) 600 []
+flags 0, string 14 of .m11fruit by slice: 0 (error 0) 15 [text/x-orchard]
+flags 0, string 15 of .m11fruit by slice: 0 (error 0) 20 [C:\m11\fruit.dll,-3]
+flags 0, string 16 of .m11fruit by slice: 80070483 (error 0) 600 []
+flags 0, string 17 of .m11fruit by slice: 80070483 (error 0) 600 []
+flags 0, string 18 of .m11fruit by slice: 80070483 (error 0) 600 []
+flags 0, string 19 of .m11fruit by slice: 0 (error 3) 6 [file:]
+flags 0, string 20 of .m11fruit by slice: 0 (error 0) 15 [m11fruit.apple]
+flags 0, string 21 of .m11fruit by slice: 80070483 (error 0) 600 []
+flags 0, string 22 of .m11fruit by slice: 80070483 (error 3) 600 []
+flags 0, string 23 of .m11fruit by slice: 800401f5 (error 3) 600 []
+flags 0, string 1 of .m11none: 0 (error 0) 38 [C:\Windows\system32\OpenWith.exe "%1"]
+flags 0, string 2 of .m11none: 0 (error 1008) 33 [C:\Windows\system32\OpenWith.exe]
+flags 0, string 3 of .m11none: 0 (error 0) 13 [M11NONE File]
+flags 0, string 4 of .m11none: 0 (error 1008) 12 [Pick an app]
+flags 0, string 5 of .m11none: 80070483 (error 0) 600 []
+flags 0, string 6 of .m11none: 80070057 600 []
+flags 0, string 7 of .m11none: 80070483 (error 0) 600 []
+flags 0, string 8 of .m11none: 80070483 (error 0) 600 []
+flags 0, string 9 of .m11none: 0 (error 1008) 9 [OpenWith]
+flags 0, string 10 of .m11none: 0 (error 0) 7 [System]
+flags 0, string 11 of .m11none: 0 (error 0) 57 [...;System.DateModified]
+flags 0, string 12 of .m11none: 0 (error 0) 57 [...;System.DateModified]
+flags 0, string 13 of .m11none: 0 (error 0) 57 [...;System.DateModified]
+flags 0, string 14 of .m11none: 80070483 (error 0) 600 []
+flags 0, string 15 of .m11none: 0 (error 0) 34 [C:\Windows\System32\shell32.dll,0]
+flags 0, string 16 of .m11none: 80070483 (error 0) 600 []
+flags 0, string 17 of .m11none: 80070483 (error 0) 600 []
+flags 0, string 18 of .m11none: 0 (error 0) 39 [{e44e9428-bdbc-4987-a099-40dc8fd255e7}]
+flags 0, string 19 of .m11none: 0 (error 0) 3 [*:]
+flags 0, string 20 of .m11none: 0 (error 0) 8 [Unknown]
+flags 0, string 21 of .m11none: 80070483 (error 0) 600 []
+flags 0, string 22 of .m11none: 0 (error 1008) 22 [Microsoft Corporation]
+flags 0, string 23 of .m11none: 0 (error 1008) 33 [C:\Windows\system32\OpenWith.exe]
+flags 0, string 1 of .m11plain: 0 (error 0) 17 [C:\m11\plain.exe]
+flags 0, string 2 of .m11plain: 800401f5 (error 3) 600 []
+flags 0, string 3 of .m11plain: 0 (error 0) 14 [M11PLAIN File]
+flags 0, string 4 of .m11plain: 80070483 (error 3) 600 []
+flags 0, string 5 of .m11plain: 80070483 (error 0) 600 []
+flags 0, string 6 of .m11plain: 80070057 600 []
+flags 0, string 7 of .m11plain: 80070483 (error 0) 600 []
+flags 0, string 8 of .m11plain: 80070483 (error 0) 600 []
+flags 0, string 9 of .m11plain: 800401f5 (error 3) 600 []
+flags 0, string 10 of .m11plain: 0 (error 0) 7 [System]
+flags 0, string 11 of .m11plain: 0 (error 0) 57 [...;System.DateModified]
+flags 0, string 12 of .m11plain: 0 (error 0) 57 [...;System.DateModified]
+flags 0, string 13 of .m11plain: 0 (error 0) 57 [...;System.DateModified]
+flags 0, string 14 of .m11plain: 80070483 (error 0) 600 []
+flags 0, string 15 of .m11plain: 0 (error 3) 34 [C:\Windows\System32\shell32.dll,0]
+flags 0, string 16 of .m11plain: 80070483 (error 0) 600 []
+flags 0, string 17 of .m11plain: 80070483 (error 0) 600 []
+flags 0, string 18 of .m11plain: 80070483 (error 0) 600 []
+flags 0, string 19 of .m11plain: 0 (error 3) 6 [file:]
+flags 0, string 20 of .m11plain: 0 (error 0) 8 [Unknown]
+flags 0, string 21 of .m11plain: 80070483 (error 0) 600 []
+flags 0, string 22 of .m11plain: 80070483 (error 3) 600 []
+flags 0, string 23 of .m11plain: 800401f5 (error 3) 600 []
+flags 0, string 1 of .m11fruit by peel: 0 (error 0) 16 [C:\m11\peel.exe]
+flags 0, string 1 of .m11fruit by weigh: 80070483 (error 0) 600 []
+flags 1, string 1 of .m11fruit: 0 (error 0) 32 ["C:\m11 orchard\press.exe" "%1"]
+flags 0, string 1 of .m11fruit by : 80070483 (error 0) 600 []
+flags 0, string 16 of .m11fruit by {A9B1C2D3-0017-4A5B-8C6D-000000000017}: 0 (error 0) 39 [{A9B1C2D3-0017-4A5B-8C6D-7E8F90A1B2C3}]
+flags 0, string 16 of .m11fruit by {none}: 80070483 (error 0) 600 []
+flags 0, string 16 of .m11fruit by : 80070483 (error 0) 600 []
+flags 200, string 17 of .m11fruit: 80070483 (error 0) 600 []
+flags 200, string 1 of .m11fruit by weigh: 80070483 (error 0) 600 []
+flags 80, string 2 of .m11fruit by host: 80070002 (error 3) 600 []
+flags 0, string 2 of .m11fruit by host: 80070002 (error 3) 600 []
+flags 40, string 2 of .m11fruit: 800401f5 (error 3) 600 []
+flags 40, string 1 of .m11fruit: 0 (error 0) 32 ["C:\m11 orchard\press.exe" "%1"]
+flags 40, string 4 of .m11fruit: 80070483 (error 3) 600 []
+flags 2, string 1 of m11press.exe: 0 20 [C:\m11\m11press.exe]
+flags 2, string 4 of m11press.exe: 80070490 (error 3) 600 []
+flags 2, string 2 of D:\x\m11press.exe: 800401f5 (error 3) 600 []
+flags 2, string 1 of m11none.exe: 80070483 600 []
+flags 2, string 1 of m11press: 0 20 [C:\m11\m11press.exe]
+flags 0, string 1 of m11press.exe: 80070483 (error 0) 600 []
+flags 4000, string 1 of m11scheme://a/b: 80070483 (error 0) 600 []
+flags 0, string 1 of m11scheme: 0 (error 0) 21 [C:\m11\scheme.exe %1]
+flags 1000, string 1 of m11scheme: 0 (error 0) 21 [C:\m11\scheme.exe %1]
+flags 0, string 1 of m11scheme:: 80070483 (error 0) 600 []
+flags 1000, string 1 of m11scheme:x: 80070483 (error 0) 600 []
+flags 4000, string 1 of m11none:x: 80070483 (error 0) 600 []
+flags 4000, string 1 of m11scheme: 0 (error 0) 21 [C:\m11\scheme.exe %1]
+flags 0, string 3 of {A9B1C2D3-0117-4A5B-8C6D-000000000001}: 80070483 600 []
+flags 1, string 3 of {A9B1C2D3-0117-4A5B-8C6D-000000000001}: 80070483 600 []
+flags 0, string 20 of {A9B1C2D3-0117-4A5B-8C6D-000000000001}: 0 15 [m11fruit.apple]
+flags 4, string 1 of .m11none: 0 (error 0) 38 [C:\Windows\system32\OpenWith.exe "%1"]
+flags 8, string 1 of .m11none: 0 (error 0) 38 [C:\Windows\system32\OpenWith.exe "%1"]
+flags 400, string 1 of .m11none: 80070483 (error 0) 600 []
+flags 400, string 20 of .m11none: 80070483 (error 0) 600 []
+flags 10, string 1 of .m11fruit: 0 (error 0) 32 ["C:\m11 orchard\press.exe" "%1"]
+flags 800, string 1 of .m11fruit: 0 (error 0) 32 ["C:\m11 orchard\press.exe" "%1"]
+flags 0, string 1 of : 80070057 600 [~~]
+flags 0, string 1 of .: 0 (error 0) 38 [C:\Windows\system32\OpenWith.exe "%1"]
+flags 0, string 1 of D:\a\b.m11fruit: 0 (error 0) 32 ["C:\m11 orchard\press.exe" "%1"]
+flags 0, string 1 of b.m11fruit: 80070483 (error 0) 600 []
+flags 0, string 1 of *: 80070483 (error 0) 600 []
+flags 0, string 20 of .M11FRUIT: 0 (error 0) 15 [m11fruit.apple]
+flags 0, string 1 of .m11empty: 0 (error 0) 38 [C:\Windows\system32\OpenWith.exe "%1"]
+flags 0, string 20 of .m11empty: 0 (error 0) 8 [Unknown]
+flags 0, string 1 of .m11run: 0 (error 0) 8 ["%1" %*]
+string of NULL: 80070057 40 [~~~~~~~~~~~~~~~.\x8e30]
+string without a count: 80070057 40 [~~~~~~~~~~~~~~~.\x8e30]
+string without either: 80070057 40 [~~~~~~~~~~~~~~~.\x8e30]
+string without a place: 1 (error 0) 15 [~~~~~~~~~~~~~~~.\x8e30]
+string without a place, NOTRUNCATE: 1 (error 0) 15 [~~~~~~~~~~~~~~~.\x8e30]
+string with a bad place: fault c0000005 40 [~~~~~~~~~~~~~~~.\x8e30]
+string with a bad count: fault c0000005 40 [~~~~~~~~~~~~~~~.\x8e30]
+string with a bad name: fault c0000005 40 [~~~~~~~~~~~~~~~.\x8e30]
+string with a bad extra: 0 (error 0) 15 [text/x-orchard..\x8e30]
+string in 0, flags 0: 80070057 (error 0) 15 [~~~~~~~~~~~~~~~~~]
+string in 1, flags 0: 8007007a (error 0) 15 [.~~~~~~~~~~~~~~~~]
+string in 14, flags 0: 8007007a (error 0) 15 [text/x-orchar.~~~]
+string in 15, flags 0: 0 (error 0) 15 [text/x-orchard.~~]
+string in 16, flags 0: 0 (error 0) 15 [text/x-orchard.~~]
+string in 17, flags 0: 0 (error 0) 15 [text/x-orchard.~~]
+string in 0, flags 20: 80004003 (error 0) 15 [~~~~~~~~~~~~~~~~~]
+string in 1, flags 20: 80004003 (error 0) 15 [.~~~~~~~~~~~~~~~~]
+string in 14, flags 20: 80004003 (error 0) 15 [.~~~~~~~~~~~~~~~~]
+string in 15, flags 20: 0 (error 0) 15 [text/x-orchard.~~]
+string in 16, flags 20: 0 (error 0) 15 [text/x-orchard.~~]
+string in 17, flags 20: 0 (error 0) 15 [text/x-orchard.~~]
+== keys
+key 0 of .m11fruit by 0: 80070057 NULL
+key 0 of .m11fruit by 1: 80070057 NULL
+key 0 of .m11fruit by 2: 80070057 NULL
+key 1 of .m11fruit by 0: 0 (error 0) default 0 [An apple]
+key 1 of .m11fruit by 1: 0 (error 0) default 0 [An apple]
+key 1 of .m11fruit by 2: 80070483 (error 0) NULL
+key 2 of .m11fruit by 0: 80070483 (error 3) NULL
+key 2 of .m11fruit by 1: 80070483 (error 3) NULL
+key 2 of .m11fruit by 2: 80070483 (error 0) NULL
+key 3 of .m11fruit by 0: 0 (error 0) default 0 [An apple]
+key 3 of .m11fruit by 1: 0 (error 0) default 0 [An apple]
+key 3 of .m11fruit by 2: 0 (error 0) default 0 [An apple]
+key 4 of .m11fruit by 0: 0 (error 0) default 2 [~]
+key 4 of .m11fruit by 1: 0 (error 0) default 2 [~]
+key 4 of .m11fruit by 2: 0 (error 0) default 2 [~]
+key 5 of .m11fruit by 0: 80070057 NULL
+key 5 of .m11fruit by 1: 80070057 NULL
+key 5 of .m11fruit by 2: 80070057 NULL
+key 6 of .m11fruit by 0: 80070057 NULL
+key 6 of .m11fruit by 1: 80070057 NULL
+key 6 of .m11fruit by 2: 80070057 NULL
+key NULL: 80070057 written fault c0000005 fault c0000005 0 (error 0) written
+== objects
+create a query: 0 object
+create another class: 80070057 untouched
+create another interface: 80004002 NULL
+create by IID: 0 object
+create no interface: fault c0000005 NULL
+create bad interface: fault c0000005 NULL
+create no place: 80070057 untouched
+create bad place: fault c0000005 untouched
+create an unknown: 0 object
+before Init: fault c0000005 60 fault c0000005 untouched fault c0000005
+counts: 2 1
+Init: fault c0000005 fault c0000005 fault c0000005 fault c0000005 fault c0000005 fault c0000005 fault c0000005 fault c0000005
+after two: fault c0000005 [~]
+a failed third: fault c0000005 fault c0000005 [~] fault c0000005
+data 0 by 0: fault c0000005 60
+data 0 by 1: fault c0000005 60
+data 0 by 2: fault c0000005 60
+data 1 by 0: fault c0000005 60
+data 1 by 1: fault c0000005 60
+data 1 by 2: fault c0000005 60
+data 2 by 0: fault c0000005 60
+data 2 by 1: fault c0000005 60
+data 2 by 2: fault c0000005 60
+data 3 by 0: fault c0000005 60
+data 3 by 1: fault c0000005 60
+data 3 by 2: fault c0000005 60
+data 4 by 0: fault c0000005 60
+data 4 by 1: fault c0000005 60
+data 4 by 2: fault c0000005 60
+data 5 by 0: fault c0000005 60
+data 5 by 1: fault c0000005 60
+data 5 by 2: fault c0000005 60
+data 6 by 0: fault c0000005 60
+data 6 by 1: fault c0000005 60
+data 6 by 2: fault c0000005 60
+data 7 by 0: fault c0000005 60
+data 7 by 1: fault c0000005 60
+data 7 by 2: fault c0000005 60
+data in 1: fault c0000005 1 fault c0000005 1 fault c0000005 fault c0000005 fault c0000005
+string NULL: fault c0000005 fault c0000005 5 fault c0000005
+key NULL: fault c0000005 fault c0000005
+enum 0: fault c0000005 untouched
+enum 1: fault c0000005 untouched
+enum 2: fault c0000005 untouched fault c0000005
+query: 80004002 written 80004003 fault c0000005 fault c0000005
+last: 1
+== dangers
+dangerous: .ad=0 .ade=1 .adp=1 .app=1 .appref-ms=1 .asp=1 .aspx=0 .asx=0 .bas=1 .bat=1 .cer=1 .chm=1 .cmd=1 .cnt=1 .com=1 .cpl=1 .crt=1 .csh=1 .der=1 .diagcab=0 .dll=0 .doc=0 .docm=0 .exe=1 .fxp=1 .gadget=1 .grp=1 .hlp=1 .hpj=1 .hta=1 .htm=0 .html=0 .img=1 .inf=1 .ins=1 .iso=1 .isp=1 .its=1 .jar=0 .jnlp=0 .js=1 .jse=1 .ksh=1 .library-ms=1 .lnk=1 .mad=1 .maf=1 .mag=1 .mam=1 .maq=1 .mar=1 .mas=1 .mat=1 .mau=1 .mav=1 .maw=1 .mcf=1 .mda=1 .mdb=1 .mde=1 .mdt=1 .mdw=1 .mdz=1 .msc=1 .msh=1 .mshxml=1 .msi=1 .msp=1 .mst=1 .msu=1 .ocx=1 .ops=1 .osd=0 .pcd=1 .pif=1 .pl=1 .plg=1 .prf=1 .prg=1 .printerexport=1 .ps1=1 .ps1xml=1 .ps2=1 .psc1=1 .psd1=1 .psm1=1 .pst=1 .py=0 .rb=0 .reg=1 .scf=1 .scr=1 .sct=1 .search-ms=0 .settingcontent-ms=1 .shb=1 .shs=1 .sys=0 .theme=1 .tmp=1 .txt=0 .url=1 .vb=1 .vbe=1 .vbp=1 .vbs=1 .vhd=1 .vhdx=1 .vsmacros=1 .vsw=1 .vxd=0 .webpnp=1 .website=1 .ws=1 .wsc=1 .wsf=1 .wsh=1 .xbap=0 .xll=0 .xnk=1 .xls=0 .zip=0 .Cmd=1 exefile=1 batfile=1 JSFile=1 txtfile=0 exe=0 a.exe=0 C:\a.exe=0 =1 .=1 .m11fruit=0 m11fruit.apple=0 .m11run=1 .m11plain=0 m11scheme=0 piffile=1 lnkfile=1 htmlfile=0
+dangerous by its flag: 1 (error 0) 1 (error 0)
+dangerous NULL: 0 fault c0000005
+perceived .png: 0 type 2, flags 16, [image]
+perceived .PNG: 0 type 2, flags 16, [image]
+perceived .jpg: 0 type 2, flags 16, [image]
+perceived .jpeg: 0 type 2, flags 16, [image]
+perceived .jpe: 0 type 2, flags 16, [image]
+perceived .jfif: 0 type 2, flags 16, [image]
+perceived .bmp: 0 type 2, flags 16, [image]
+perceived .dib: 0 type 2, flags 16, [image]
+perceived .gif: 0 type 2, flags 16, [image]
+perceived .tif: 0 type 2, flags 16, [image]
+perceived .tiff: 0 type 2, flags 16, [image]
+perceived .ico: 0 type 2, flags 16, [image]
+perceived .webp: 0 type 2, flags 1, [image]
+perceived .svg: 80070002 type -2, flags 0, NULL
+perceived .emf: 0 type 2, flags 16, [image]
+perceived .wmf: 0 type 2, flags 16, [image]
+perceived .psd: 80070002 type -2, flags 0, NULL
+perceived .heic: 0 type 2, flags 1, [image]
+perceived .dds: 0 type 2, flags 1, [image]
+perceived .jxr: 0 type 2, flags 1, [image]
+perceived .wdp: 0 type 2, flags 1, [image]
+perceived .mp3: 0 type 3, flags 26, [audio]
+perceived .wav: 0 type 3, flags 26, [audio]
+perceived .wma: 0 type 3, flags 26, [audio]
+perceived .ogg: 0 type 3, flags 1, [audio]
+perceived .flac: 0 type 3, flags 1, [audio]
+perceived .mid: 0 type 3, flags 26, [audio]
+perceived .midi: 0 type 3, flags 26, [audio]
+perceived .m4a: 0 type 3, flags 1, [audio]
+perceived .aac: 0 type 3, flags 1, [audio]
+perceived .aif: 0 type 3, flags 26, [audio]
+perceived .aiff: 0 type 3, flags 26, [audio]
+perceived .aifc: 0 type 3, flags 26, [audio]
+perceived .au: 0 type 3, flags 26, [audio]
+perceived .snd: 0 type 3, flags 26, [audio]
+perceived .rmi: 0 type 3, flags 26, [audio]
+perceived .m3u: 0 type 3, flags 26, [audio]
+perceived .cda: 80070002 type -2, flags 0, NULL
+perceived .wax: 0 type 3, flags 26, [audio]
+perceived .avi: 0 type 4, flags 26, [video]
+perceived .mp4: 0 type 4, flags 1, [video]
+perceived .mpg: 0 type 4, flags 26, [video]
+perceived .mpeg: 0 type 4, flags 26, [video]
+perceived .mkv: 0 type 4, flags 1, [video]
+perceived .wmv: 0 type 4, flags 26, [video]
+perceived .mov: 0 type 4, flags 1, [video]
+perceived .webm: 0 type 4, flags 1, [video]
+perceived .m2v: 0 type 4, flags 1, [video]
+perceived .m4v: 0 type 4, flags 1, [video]
+perceived .asf: 0 type 4, flags 26, [video]
+perceived .asx: 0 type 4, flags 26, [video]
+perceived .wm: 0 type 4, flags 26, [video]
+perceived .wmx: 0 type 4, flags 26, [video]
+perceived .wvx: 0 type 4, flags 26, [video]
+perceived .mpe: 0 type 4, flags 26, [video]
+perceived .m1v: 0 type 4, flags 26, [video]
+perceived .mp2: 0 type 3, flags 26, [audio]
+perceived .mpa: 0 type 4, flags 26, [video]
+perceived .3gp: 0 type 4, flags 1, [video]
+perceived .flv: 80070002 type -2, flags 0, NULL
+perceived .ts: 0 type 1, flags 5, [text]
+perceived .vob: 0 type 4, flags 1, [video]
+perceived .zip: 0 type 5, flags 46, [compressed]
+perceived .7z: 0 type 5, flags 1, [compressed]
+perceived .rar: 0 type 5, flags 1, [compressed]
+perceived .gz: 0 type 5, flags 1, [compressed]
+perceived .tar: 0 type 5, flags 1, [compressed]
+perceived .cab: 0 type 5, flags 1, [compressed]
+perceived .arc: 80070002 type -2, flags 0, NULL
+perceived .arj: 80070002 type -2, flags 0, NULL
+perceived .z: 0 type 5, flags 1, [compressed]
+perceived .uu: 80070002 type -2, flags 0, NULL
+perceived .taz: 80070002 type -2, flags 0, NULL
+perceived .tgz: 0 type 5, flags 1, [compressed]
+perceived .lzh: 80070002 type -2, flags 0, NULL
+perceived .b64: 80070002 type -2, flags 0, NULL
+perceived .bz2: 0 type 5, flags 1, [compressed]
+perceived .iso: 80070002 type -2, flags 0, NULL
+perceived .txt: 0 type 1, flags 5, [text]
+perceived .c: 0 type 1, flags 5, [text]
+perceived .cpp: 0 type 1, flags 5, [text]
+perceived .h: 0 type 1, flags 5, [text]
+perceived .cs: 0 type 1, flags 5, [text]
+perceived .js: 0 type 1, flags 5, [text]
+perceived .vbs: 80070002 type -2, flags 0, NULL
+perceived .xml: 0 type 1, flags 5, [text]
+perceived .htm: 0 type 6, flags 2, [document]
+perceived .html: 0 type 6, flags 2, [document]
+perceived .css: 0 type 1, flags 5, [text]
+perceived .log: 80070002 type -2, flags 0, NULL
+perceived .ini: 0 type 1, flags 5, [text]
+perceived .inf: 80070002 type -2, flags 0, NULL
+perceived .bat: 0 type 8, flags 2, [application]
+perceived .cmd: 0 type 8, flags 2, [application]
+perceived .py: 0 type 1, flags 5, [text]
+perceived .json: 80070002 type -2, flags 0, NULL
+perceived .md: 80070002 type -2, flags 0, NULL
+perceived .reg: 0 type 8, flags 2, [application]
+perceived .diz: 0 type 1, flags 5, [text]
+perceived .sql: 0 type 1, flags 5, [text]
+perceived .asm: 0 type 1, flags 5, [text]
+perceived .java: 0 type 1, flags 5, [text]
+perceived .rtf: 0 type 6, flags 1, [document]
+perceived .csv: 0 type 1, flags 5, [text]
+perceived .xsl: 0 type 1, flags 5, [text]
+perceived .hxx: 0 type 1, flags 5, [text]
+perceived .idl: 0 type 1, flags 5, [text]
+perceived .rc: 0 type 1, flags 5, [text]
+perceived .sln: 80070002 type -2, flags 0, NULL
+perceived .tab: 80070002 type -2, flags 0, NULL
+perceived .dic: 80070002 type -2, flags 0, NULL
+perceived .mak: 0 type 1, flags 5, [text]
+perceived .doc: 0 type 6, flags 1, [document]
+perceived .docx: 0 type 6, flags 1, [document]
+perceived .xls: 0 type 6, flags 1, [document]
+perceived .xlsx: 80070002 type -2, flags 0, NULL
+perceived .ppt: 0 type 6, flags 1, [document]
+perceived .pptx: 80070002 type -2, flags 0, NULL
+perceived .pdf: 80070002 type -2, flags 0, NULL
+perceived .odt: 0 type 6, flags 1, [document]
+perceived .wri: 0 type 6, flags 1, [document]
+perceived .dot: 0 type 6, flags 1, [document]
+perceived .mht: 0 type 6, flags 2, [document]
+perceived .exe: 0 type 8, flags 2, [application]
+perceived .dll: 80070002 type -2, flags 0, NULL
+perceived .com: 0 type 8, flags 2, [application]
+perceived .sys: 0 type 7, flags 1, [system]
+perceived .lnk: 80004005 type -2, flags 2, NULL
+perceived .msi: 0 type 8, flags 2, [application]
+perceived .ocx: 0 type 7, flags 1, [system]
+perceived .cpl: 0 type 7, flags 2, [system]
+perceived .scr: 0 type 8, flags 2, [application]
+perceived .pif: 0 type 8, flags 2, [application]
+perceived .msc: 80070002 type -2, flags 0, NULL
+perceived .url: 80070002 type -2, flags 0, NULL
+perceived .hta: 0 type 8, flags 2, [application]
+perceived .contact: 80070002 type -2, flags 0, NULL
+perceived .library-ms: 80070002 type -2, flags 0, NULL
+perceived .cer: 80070002 type -2, flags 0, NULL
+perceived .crt: 80070002 type -2, flags 0, NULL
+perceived .vob: 0 type 4, flags 1, [video]
+perceived .wpl: 0 type 3, flags 1, [audio]
+perceived .zpl: 80070002 type -2, flags 0, NULL
+perceived .search-ms: 80004005 type -2, flags 2, NULL
+perceived .group: 80070002 type -2, flags 0, NULL
+perceived .gmmp: 80070002 type -2, flags 0, NULL
+perceived .wsz: 0 type 5, flags 1, [compressed]
+perceived .wmz: 0 type 5, flags 1, [compressed]
+perceived .m11text: 0 type 1, flags 5, [text]
+perceived .m11image: 0 type 2, flags 1, [image]
+perceived .m11other: 0 type -3, flags 1, [fruit]
+perceived .m11fruit: 0 type 2, flags 1, [image]
+perceived .m11none: 80070002 type -2, flags 0, NULL
+perceived .m11run: 80070002 type -2, flags 0, NULL
+perceived png: 80070002 type -2, flags 0, NULL
+perceived a.png: 80070002 type -2, flags 0, NULL
+perceived C:\a.png: 80070002 type -2, flags 0, NULL
+perceived : 80070002 type -2, flags 0, NULL
+perceived .: 80070002 type -2, flags 0, NULL
+perceived m11fruit.apple: 80070002 type -2, flags 0, NULL
+perceived folder: 80070002 type -2, flags 0, NULL
+perceived *: 80070002 type -2, flags 0, NULL
+perceived NULL: fault c0000005 -2 0 NULL fault c0000005 fault c0000005 0 0 fault c0000005 -2 0 fault c0000005 fault c0000005
+end

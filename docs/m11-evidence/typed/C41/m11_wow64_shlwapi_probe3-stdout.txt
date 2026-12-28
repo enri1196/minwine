@@ -1,0 +1,141 @@
+== guidsA
+guid 0: 1 (error 2) 0c 01 00 00 00 00 00 00 c0 00 00 00 00 00 00 46
+guid 1: 1 0c 01 00 00 cd ab 00 00 c0 00 00 00 00 00 00 46
+guid 2: 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+guid 3: 0 0c 01 00 00 00 00 00 00 c0 00 00 00 00 00 00 ee
+guid 4: 1 (error 122) 0c 01 00 00 00 00 00 00 c0 00 00 00 00 00 00 46
+guid 5: 0 0c 01 00 00 00 00 00 00 c0 00 00 00 00 00 00 ee
+guid 6: 0 (error 122) ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+guid 7: 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+guid 8: 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+guid 9: 0 0c 01 00 00 00 00 00 00 c0 00 00 00 00 00 00 ee
+guid 10: 0 0c 01 00 00 ee ee ee ee ee ee ee ee ee ee ee ee
+guid 11: 0 0c 01 00 00 00 00 00 00 c0 ee ee ee ee ee ee ee
+guid 12: 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+guid 13: 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+guid 14: 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+guid 15: 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+guid 16: 1 (error 122) 0c 01 00 00 00 00 00 00 c0 00 00 00 00 00 00 46
+guid NULL: 0 fault c0000005 0 fault c0000005 fault c0000005
+== guidsW
+guid 0: 1 0c 01 00 00 00 00 00 00 c0 00 00 00 00 00 00 46
+guid 1: 1 0c 01 00 00 cd ab 00 00 c0 00 00 00 00 00 00 46
+guid 2: 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+guid 3: 0 0c 01 00 00 00 00 00 00 c0 00 00 00 00 00 00 ee
+guid 4: 1 0c 01 00 00 00 00 00 00 c0 00 00 00 00 00 00 46
+guid 5: 0 0c 01 00 00 00 00 00 00 c0 00 00 00 00 00 00 ee
+guid 6: 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+guid 7: 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+guid 8: 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+guid 9: 0 0c 01 00 00 00 00 00 00 c0 00 00 00 00 00 00 ee
+guid 10: 0 0c 01 00 00 ee ee ee ee ee ee ee ee ee ee ee ee
+guid 11: 0 0c 01 00 00 00 00 00 00 c0 ee ee ee ee ee ee ee
+guid 12: 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+guid 13: 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+guid 14: 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+guid 15: 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+guid 16: 1 0c 01 00 00 00 00 00 00 c0 00 00 00 00 00 00 46
+guid NULL: fault c0000005 fault c0000005 0 fault c0000005 fault c0000005
+== datesA
+date, flags 0 in 100: 0 (error 0) flags 0 [.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 1 in 100: 10 flags 1 [??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 2 in 100: 12 flags 2 [?3/?5/?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 3 in 100: 22 flags 3 [?3/?5/?2026 ??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 4 in 100: 28 flags 4 [?Thursday, ?March ?5, ?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 5 in 100: 39 flags 5 [?Thursday, ?March ?5, ?2026, ??2:07 PM.~~~~~~~~~~~~~~~~~~~~~]
+date, flags 6 in 100: 28 flags 6 [?Thursday, ?March ?5, ?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 7 in 100: 39 flags 7 [?Thursday, ?March ?5, ?2026, ??2:07 PM.~~~~~~~~~~~~~~~~~~~~~]
+date, flags 8 in 100: 13 flags 8 [??2:07:09 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 9 in 100: 13 flags 9 [??2:07:09 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags a in 100: 25 flags a [?3/?5/?2026 ??2:07:09 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags b in 100: 25 flags b [?3/?5/?2026 ??2:07:09 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags c in 100: 42 flags c [?Thursday, ?March ?5, ?2026, ??2:07:09 PM.~~~~~~~~~~~~~~~~~~]
+date, flags d in 100: 42 flags d [?Thursday, ?March ?5, ?2026, ??2:07:09 PM.~~~~~~~~~~~~~~~~~~]
+date, flags e in 100: 42 flags e [?Thursday, ?March ?5, ?2026, ??2:07:09 PM.~~~~~~~~~~~~~~~~~~]
+date, flags f in 100: 42 flags f [?Thursday, ?March ?5, ?2026, ??2:07:09 PM.~~~~~~~~~~~~~~~~~~]
+date, flags 10 in 100: 0 flags 10 [.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 11 in 100: 10 flags 11 [??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 12 in 100: 0 flags 12 [.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 13 in 100: 11 flags 13 [ ??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 14 in 100: 28 (error 0) flags 14 [?Thursday, ?March ?5, ?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 15 in 100: 39 flags 15 [?Thursday, ?March ?5, ?2026, ??2:07 PM.~~~~~~~~~~~~~~~~~~~~~]
+date, flags 16 in 100: 0 flags 16 [.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 17 in 100: 12 flags 17 [, ??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 18 in 100: 13 flags 18 [??2:07:09 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 19 in 100: 13 flags 19 [??2:07:09 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 1a in 100: 14 flags 1a [ ??2:07:09 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 1b in 100: 14 flags 1b [ ??2:07:09 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 1c in 100: 42 flags 1c [?Thursday, ?March ?5, ?2026, ??2:07:09 PM.~~~~~~~~~~~~~~~~~~]
+date, flags 1d in 100: 42 flags 1d [?Thursday, ?March ?5, ?2026, ??2:07:09 PM.~~~~~~~~~~~~~~~~~~]
+date, flags 1e in 100: 15 flags 1e [, ??2:07:09 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 1f in 100: 15 flags 1f [, ??2:07:09 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 101 in 100: 10 flags 101 [??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 102 in 100: 12 flags 102 [?3/?5/?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 103 in 100: 22 flags 103 [?3/?5/?2026 ??2:07 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 10c in 100: 42 flags 10c [?Thursday, ?March ?5, ?2026, ??2:07:09 PM.~~~~~~~~~~~~~~~~~~]
+date, flags 204 in 100: 28 flags 204 [?Thursday, ?March ?5, ?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 208 in 100: 13 flags 208 [??2:07:09 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 304 in 100: 28 flags 304 [?Thursday, ?March ?5, ?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 10104 in 100: 28 flags 10104 [?Thursday, ?March ?5, ?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 100 in 100: 0 flags 100 [.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 200 in 100: 0 flags 200 [.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 400 in 100: 0 flags 400 [.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 800 in 100: 0 flags 800 [.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 80000000 in 100: 0 flags 80000000 [.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 20 in 100: 0 flags 20 [.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 40 in 100: 0 flags 40 [.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 80 in 100: 0 flags 80 [.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date, flags 15 in 100: 39 flags 15 [?Thursday, ?March ?5, ?2026, ??2:07 PM.~~~~~~~~~~~~~~~~~~~~~]
+date, flags 1c in 100: 42 flags 1c [?Thursday, ?March ?5, ?2026, ??2:07:09 PM.~~~~~~~~~~~~~~~~~~]
+date, flags 115 in 100: 39 flags 115 [?Thursday, ?March ?5, ?2026, ??2:07 PM.~~~~~~~~~~~~~~~~~~~~~]
+date, flags 18 in 100: 13 flags 18 [??2:07:09 PM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+in -3 days: 1 flags 14 [?Friday, ?Dece]
+in -2 days: 1 flags 14 [?Saturday, ?De]
+in -1 days: 1 flags 14 [?Yesterday, ?D]
+in 0 days: 1 flags 14 [?Today, ?Decem]
+in 1 days: 1 flags 14 [?Tomorrow, ?De]
+in 2 days: 1 flags 14 [?Wednesday, ?D]
+in 3 days: 1 flags 14 [?Thursday, ?De]
+odd date, flags 5 in 100: 0 flags 5 [.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+odd date, flags 1c in 100: 0 flags 1c [.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+odd date, flags 5 in 100: 40 flags 5 [?Monday, ?January ?1, ?1601, ??12:00 AM.~~~~~~~~~~~~~~~~~~~~]
+odd date, flags 1c in 100: 43 flags 1c [?Monday, ?January ?1, ?1601, ??12:00:00 AM.~~~~~~~~~~~~~~~~~]
+odd date, flags 5 in 100: 10 (error 87) flags 5 [ 12:00 AM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+odd date, flags 1c in 100: 13 (error 87) flags 1c [ 12:00:00 AM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+odd date, flags 5 in 100: 10 (error 87) flags 5 [ 12:00 AM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+odd date, flags 1c in 100: 13 (error 87) flags 1c [ 12:00:00 AM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+odd date, flags 5 in 100: 10 (error 87) flags 5 [ 12:00 AM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+odd date, flags 1c in 100: 13 (error 87) flags 1c [ 12:00:00 AM.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 5 in 0: 0 flags 5 [~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 5 in 1: 1 (error 122) flags 5 [.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 5 in 2: 2 (error 122) flags 5 [?.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 5 in 5: 5 (error 122) flags 5 [?Thu.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 5 in 8: 8 (error 122) flags 5 [?Thursd.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 5 in 9: 9 (error 122) flags 5 [?Thursda.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 5 in 10: 10 (error 122) flags 5 [?Thursday.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 5 in 11: 11 (error 122) flags 5 [?Thursday,.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 5 in 12: 12 (error 122) flags 5 [?Thursday, .~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 5 in 18: 18 (error 122) flags 5 [?Thursday, ?March.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 5 in 19: 19 (error 122) flags 5 [?Thursday, ?March .~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 5 in 20: 20 (error 122) flags 5 [?Thursday, ?March ?.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 5 in 21: 21 (error 122) flags 5 [?Thursday, ?March ?5.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 5 in 22: 22 (error 122) flags 5 [?Thursday, ?March ?5,.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 5 in 23: 23 (error 122) flags 5 [?Thursday, ?March ?5, .~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 5 in 24: 24 (error 122) flags 5 [?Thursday, ?March ?5, ?.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 102 in 0: 0 flags 102 [~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 102 in 1: 1 (error 122) flags 102 [.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 102 in 2: 2 (error 122) flags 102 [?.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 102 in 5: 5 (error 122) flags 102 [?3/?.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 102 in 8: 8 (error 122) flags 102 [?3/?5/?.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 102 in 9: 9 (error 122) flags 102 [?3/?5/?2.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 102 in 10: 10 (error 122) flags 102 [?3/?5/?20.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 102 in 11: 11 (error 122) flags 102 [?3/?5/?202.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 102 in 12: 12 flags 102 [?3/?5/?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 102 in 18: 12 flags 102 [?3/?5/?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 102 in 19: 12 flags 102 [?3/?5/?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 102 in 20: 12 flags 102 [?3/?5/?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 102 in 21: 12 flags 102 [?3/?5/?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 102 in 22: 12 flags 102 [?3/?5/?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 102 in 23: 12 flags 102 [?3/?5/?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+room, flags 102 in 24: 12 flags 102 [?3/?5/?2026.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+date NULL:

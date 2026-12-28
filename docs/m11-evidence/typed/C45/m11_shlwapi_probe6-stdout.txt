@@ -1,0 +1,624 @@
+== patternsA
+pattern 0: 0 1 1 1 1 1 1 1 1 0
+pattern 1: 0 1 1 1 1 1 1 1 1 1
+pattern 2: 0 1 0 1 1 1 1 0 1 0
+pattern 3: 0 1 0 1 1 1 1 1 1 1
+pattern 4: 0 0 0 0 0 0 0 0 0 0
+pattern 5: 0 1 1 1 1 1 1 1 1 1
+pattern 6: 0 0 0 1 1 0 1 0 1 0
+pattern 7: 0 0 0 0 0 1 1 0 0 0
+pattern 8: 0 0 0 1 1 0 1 0 0 0
+pattern 9: 0 0 0 1 1 1 1 0 1 0
+pattern 10: 0 0 0 1 1 1 1 0 1 0
+pattern 11: 0 0 0 1 1 1 1 0 1 0
+pattern 12: 0 0 0 0 0 0 0 1 0 0
+pattern 13: 0 0 0 0 0 0 0 1 1 0
+pattern 14: 0 0 0 0 0 0 0 1 1 0
+pattern 15: 0 0 0 0 0 0 0 1 0 0
+pattern 16: 0 0 1 1 1 1 1 1 1 0
+pattern 17: 0 0 1 1 1 1 1 1 1 0
+pattern 18: 0 0 0 0 1 0 0 0 1 0
+pattern 19: 0 0 0 0 1 0 1 0 1 0
+pattern 20: 0 0 0 0 0 1 1 0 0 0
+pattern 21: 0 0 0 0 1 0 0 0 1 0
+pattern 22: 0 0 0 1 0 0 0 0 0 0
+pattern 23: 0 0 0 0 0 0 0 0 0 0
+pattern 24: 0 0 0 0 0 0 0 0 0 0
+pattern 25: 0 1 1 1 1 1 1 1 1 0
+pattern 26: 1 1 0 0 0 0 0 0 0 0
+pattern 27: 1 1 0 0 0 0 0 0 0 0
+pattern 28: 1 0 0 0 0 0 0 0 0 0
+== patternsW
+pattern 0: 0 1 1 1 1 1 1 1 1 0
+pattern 1: 0 1 1 1 1 1 1 1 1 1
+pattern 2: 0 1 0 1 1 1 1 0 1 0
+pattern 3: 0 1 0 1 1 1 1 1 1 1
+pattern 4: 0 0 0 0 0 0 0 0 0 0
+pattern 5: 0 1 1 1 1 1 1 1 1 1
+pattern 6: 0 0 0 1 1 0 1 0 1 0
+pattern 7: 0 0 0 0 0 1 1 0 0 0
+pattern 8: 0 0 0 1 1 0 1 0 0 0
+pattern 9: 0 0 0 1 1 1 1 0 1 0
+pattern 10: 0 0 0 1 1 1 1 0 1 0
+pattern 11: 0 0 0 1 1 1 1 0 1 0
+pattern 12: 0 0 0 0 0 0 0 1 0 0
+pattern 13: 0 0 0 0 0 0 0 1 1 0
+pattern 14: 0 0 0 0 0 0 0 1 1 0
+pattern 15: 0 0 0 0 0 0 0 1 0 0
+pattern 16: 0 0 1 1 1 1 1 1 1 0
+pattern 17: 0 0 1 1 1 1 1 1 1 0
+pattern 18: 0 0 0 0 1 0 0 0 1 0
+pattern 19: 0 0 0 0 1 0 1 0 1 0
+pattern 20: 0 0 0 0 0 1 1 0 0 0
+pattern 21: 0 0 0 0 1 0 0 0 1 0
+pattern 22: 0 0 0 1 0 0 0 0 0 0
+pattern 23: 0 0 0 0 0 0 0 0 0 0
+pattern 24: 0 0 0 0 0 0 0 0 0 0
+pattern 25: 0 1 1 1 1 1 1 1 1 0
+pattern 26: 1 1 0 0 0 0 0 0 0 0
+pattern 27: 1 1 0 0 0 0 0 0 0 0
+pattern 28: 1 0 0 0 0 0 0 0 0 0
+== printsA
+%Z of bytes: 4 [abc|.~~~~~~~~~~~~~~~]
+%hZ: 4 [abc|.~~~~~~~~~~~~~~~]
+%wZ: 4 [uvw|.~~~~~~~~~~~~~~~]
+%lZ: 7 [u.v.w.|.~~~~~~~~~~~~]
+%5.2Z: 6 [  abc|.~~~~~~~~~~~~~]
+%Z of NULL: 8 [(null)|7.~~~~~~~~~~~]
+%N: 2 [|5.~~~~~~~~~~~~~~~~~]
+%n: 4 [an|0.~~~~~~~~~~~~~~~]
+%#.0o: 4 [0||7.~~~~~~~~~~~~~~~]
+%05.2s: 12 [000te|0000c|.~~~~~~~]
+out of room, then bad: -1 [ab.~~~~~~~~~~~~~~~~~]
+full, then bad: fault c0000005 [abcdef~~~~~~~~~~~~~~]
+one free, then bad: fault c0000005 [abcdef~~~~~~~~~~~~~~]
+a text that ends the room: -1 [abc.~~~~~~~~~~~~~~~~]
+a width beyond the room: -1 [   .~~~~~~~~~~~~~~~~]
+a pointer: 19 [00000000000000AB|P|.]
+== printsW
+%Z of bytes: 4 [abc|.~~~~~~~~~~~~~~~]
+%hZ: 4 [abc|.~~~~~~~~~~~~~~~]
+%wZ: 4 [uvw|.~~~~~~~~~~~~~~~]
+%lZ: -1 [u.~~~~~~~~~~~~~~~~~~]
+%5.2Z: 6 [  abc|.~~~~~~~~~~~~~]
+%Z of NULL: 8 [(null)|7.~~~~~~~~~~~]
+%N: 2 [|5.~~~~~~~~~~~~~~~~~]
+%n: 4 [an|0.~~~~~~~~~~~~~~~]
+%#.0o: 4 [0||7.~~~~~~~~~~~~~~~]
+%05.2s: 12 [000te|0000c|.~~~~~~~]
+out of room, then bad: -1 [ab.~~~~~~~~~~~~~~~~~]
+full, then bad: fault c0000005 [abcdef~~~~~~~~~~~~~~]
+one free, then bad: fault c0000005 [abcdef~~~~~~~~~~~~~~]
+a text that ends the room: -1 [abc.~~~~~~~~~~~~~~~~]
+a width beyond the room: -1 [   .~~~~~~~~~~~~~~~~]
+a pointer: 19 [00000000000000AB|P|.]
+== hoursA
+18:29:17 less 50 minutes: 17 (error 0) [??50 minutes ago]
+18:29:17 less 55 minutes: 17 [??55 minutes ago]
+18:29:17 less 60 minutes: 13 [??1 hour ago]
+18:29:17 less 65 minutes: 13 [??1 hour ago]
+18:29:17 less 70 minutes: 13 [??1 hour ago]
+18:29:17 less 75 minutes: 13 [??1 hour ago]
+18:29:17 less 80 minutes: 13 [??1 hour ago]
+18:29:17 less 85 minutes: 13 [??1 hour ago]
+18:29:17 less 90 minutes: 14 [??2 hours ago]
+18:29:17 less 95 minutes: 14 [??2 hours ago]
+18:29:17 less 100 minutes: 14 [??2 hours ago]
+18:29:17 less 105 minutes: 14 [??2 hours ago]
+18:29:17 less 110 minutes: 14 [??2 hours ago]
+18:29:17 less 115 minutes: 14 [??2 hours ago]
+18:29:17 less 120 minutes: 14 [??2 hours ago]
+18:29:17 less 125 minutes: 14 [??2 hours ago]
+18:29:17 less 130 minutes: 14 [??2 hours ago]
+18:29:17 less 135 minutes: 14 [??2 hours ago]
+18:29:17 less 140 minutes: 14 [??2 hours ago]
+18:29:17 less 145 minutes: 14 [??2 hours ago]
+18:29:17 less 150 minutes: 14 [??3 hours ago]
+18:29:17 less 155 minutes: 14 [??3 hours ago]
+18:29:17 less 160 minutes: 14 [??3 hours ago]
+18:29:17 less 165 minutes: 14 [??3 hours ago]
+18:29:17 less 170 minutes: 14 [??3 hours ago]
+18:29:17 less 175 minutes: 14 [??3 hours ago]
+18:29:17 less 180 minutes: 14 [??3 hours ago]
+18:29:17 less 185 minutes: 14 [??3 hours ago]
+18:29:17 less 190 minutes: 14 [??3 hours ago]
+18:29:17 less 195 minutes: 14 [??3 hours ago]
+18:29:17 less 200 minutes: 14 [??3 hours ago]
+18:29:18 less 205 minutes: 14 [??3 hours ago]
+18:29:18 less 210 minutes: 14 [??4 hours ago]
+18:29:18 less 215 minutes: 14 [??4 hours ago]
+18:29:18 less 220 minutes: 14 [??4 hours ago]
+18:29:18 less 225 minutes: 14 [??4 hours ago]
+18:29:18 less 230 minutes: 14 [??4 hours ago]
+18:29:18 less 235 minutes: 14 [??4 hours ago]
+18:29:18 less 240 minutes: 14 [??4 hours ago]
+18:29:18 less 245 minutes: 14 [??4 hours ago]
+18:29:18 less 250 minutes: 14 [??4 hours ago]
+18:29:18 less 255 minutes: 14 [??4 hours ago]
+== hoursW
+18:29:18 less 50 minutes: 16 [\x200f\x200e50 minutes ago]
+18:29:18 less 55 minutes: 16 [\x200f\x200e55 minutes ago]
+18:29:18 less 60 minutes: 12 [\x200f\x200e1 hour ago]
+18:29:18 less 65 minutes: 12 [\x200f\x200e1 hour ago]
+18:29:18 less 70 minutes: 12 [\x200f\x200e1 hour ago]
+18:29:18 less 75 minutes: 12 [\x200f\x200e1 hour ago]
+18:29:18 less 80 minutes: 12 [\x200f\x200e1 hour ago]
+18:29:18 less 85 minutes: 12 [\x200f\x200e1 hour ago]
+18:29:18 less 90 minutes: 13 [\x200f\x200e2 hours ago]
+18:29:18 less 95 minutes: 13 [\x200f\x200e2 hours ago]
+18:29:18 less 100 minutes: 13 [\x200f\x200e2 hours ago]
+18:29:18 less 105 minutes: 13 [\x200f\x200e2 hours ago]
+18:29:18 less 110 minutes: 13 [\x200f\x200e2 hours ago]
+18:29:18 less 115 minutes: 13 [\x200f\x200e2 hours ago]
+18:29:18 less 120 minutes: 13 [\x200f\x200e2 hours ago]
+18:29:18 less 125 minutes: 13 [\x200f\x200e2 hours ago]
+18:29:18 less 130 minutes: 13 [\x200f\x200e2 hours ago]
+18:29:18 less 135 minutes: 13 [\x200f\x200e2 hours ago]
+18:29:18 less 140 minutes: 13 [\x200f\x200e2 hours ago]
+18:29:18 less 145 minutes: 13 [\x200f\x200e2 hours ago]
+18:29:18 less 150 minutes: 13 [\x200f\x200e3 hours ago]
+18:29:18 less 155 minutes: 13 [\x200f\x200e3 hours ago]
+18:29:18 less 160 minutes: 13 [\x200f\x200e3 hours ago]
+18:29:18 less 165 minutes: 13 [\x200f\x200e3 hours ago]
+18:29:18 less 170 minutes: 13 [\x200f\x200e3 hours ago]
+18:29:18 less 175 minutes: 13 [\x200f\x200e3 hours ago]
+18:29:18 less 180 minutes: 13 [\x200f\x200e3 hours ago]
+18:29:18 less 185 minutes: 13 [\x200f\x200e3 hours ago]
+18:29:18 less 190 minutes: 13 [\x200f\x200e3 hours ago]
+18:29:18 less 195 minutes: 13 [\x200f\x200e3 hours ago]
+18:29:18 less 200 minutes: 13 [\x200f\x200e3 hours ago]
+18:29:18 less 205 minutes: 13 [\x200f\x200e3 hours ago]
+18:29:18 less 210 minutes: 13 [\x200f\x200e4 hours ago]
+18:29:18 less 215 minutes: 13 [\x200f\x200e4 hours ago]
+18:29:18 less 220 minutes: 13 [\x200f\x200e4 hours ago]
+18:29:18 less 225 minutes: 13 [\x200f\x200e4 hours ago]
+18:29:18 less 230 minutes: 13 [\x200f\x200e4 hours ago]
+18:29:18 less 235 minutes: 13 [\x200f\x200e4 hours ago]
+18:29:18 less 240 minutes: 13 [\x200f\x200e4 hours ago]
+18:29:18 less 245 minutes: 13 [\x200f\x200e4 hours ago]
+18:29:18 less 250 minutes: 13 [\x200f\x200e4 hours ago]
+18:29:18 less 255 minutes: 13 [\x200f\x200e4 hours ago]
+== rootsA
+made with 2: 0
+info, flags 0: 0 0 0 0 0; value 259 20 [~~~~] type 77, 20 [~~~~]; key 259 20 [~~~~~]
+info, flags 1: 0 0 0 0 0; value 259 20 [~~~~] type 77, 20 [~~~~]; key 259 20 [~~~~~]
+info, flags 2: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+info, flags 10: 2 77 77 77 77; value 2 20 [~~~~] type 77, 20 [~~~~]; key 2 20 [~~~~~]
+info, flags 11: 120 77 77 77 77; value 120 20 [~~~~] type 77, 20 [~~~~]; key 120 20 [~~~~~]
+info, flags 12: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+written to both: 0 0
+queried: 0 0 0
+info, flags 0: 0 1 4 1 1; value 0 1 [u.~~] type 1, 4 [one.]; key 0 4 [user.]
+info, flags 1: 0 1 4 1 1; value 0 1 [u.~~] type 1, 4 [one.]; key 0 4 [user.]
+info, flags 2: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+info, flags 10: 0 1 7 1 1; value 0 1 [m.~~] type 1, 4 [two.]; key 0 7 [machi]
+info, flags 11: 120 77 77 77 77; value 120 20 [~~~~] type 77, 20 [~~~~]; key 120 20 [~~~~~]
+info, flags 12: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+deleted: 0 0 2
+made with 8: 0
+info, flags 0: 0 0 0 0 0; value 259 20 [~~~~] type 77, 20 [~~~~]; key 259 20 [~~~~~]
+info, flags 1: 2 77 77 77 77; value 2 20 [~~~~] type 77, 20 [~~~~]; key 2 20 [~~~~~]
+info, flags 2: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+info, flags 10: 0 0 0 0 0; value 259 20 [~~~~] type 77, 20 [~~~~]; key 259 20 [~~~~~]
+info, flags 11: 120 77 77 77 77; value 120 20 [~~~~] type 77, 20 [~~~~]; key 120 20 [~~~~~]
+info, flags 12: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+written to both: 0 0
+queried: 0 0 0
+info, flags 0: 0 1 4 1 1; value 0 1 [u.~~] type 1, 4 [one.]; key 0 4 [user.]
+info, flags 1: 0 1 4 1 1; value 0 1 [u.~~] type 1, 4 [one.]; key 0 4 [user.]
+info, flags 2: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+info, flags 10: 0 1 7 1 1; value 0 1 [m.~~] type 1, 4 [two.]; key 0 7 [machi]
+info, flags 11: 120 77 77 77 77; value 120 20 [~~~~] type 77, 20 [~~~~]; key 120 20 [~~~~~]
+info, flags 12: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+deleted: 0 0 2
+made with a: 0
+info, flags 0: 0 0 0 0 0; value 259 20 [~~~~] type 77, 20 [~~~~]; key 259 20 [~~~~~]
+info, flags 1: 0 0 0 0 0; value 259 20 [~~~~] type 77, 20 [~~~~]; key 259 20 [~~~~~]
+info, flags 2: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+info, flags 10: 0 0 0 0 0; value 259 20 [~~~~] type 77, 20 [~~~~]; key 259 20 [~~~~~]
+info, flags 11: 120 77 77 77 77; value 120 20 [~~~~] type 77, 20 [~~~~]; key 120 20 [~~~~~]
+info, flags 12: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+written to both: 0 0
+queried: 0 0 0
+info, flags 0: 0 1 4 1 1; value 0 1 [u.~~] type 1, 4 [one.]; key 0 4 [user.]
+info, flags 1: 0 1 4 1 1; value 0 1 [u.~~] type 1, 4 [one.]; key 0 4 [user.]
+info, flags 2: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+info, flags 10: 0 1 7 1 1; value 0 1 [m.~~] type 1, 4 [two.]; key 0 7 [machi]
+info, flags 11: 120 77 77 77 77; value 120 20 [~~~~] type 77, 20 [~~~~]; key 120 20 [~~~~~]
+info, flags 12: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+deleted: 0 0 2
+== rootsW
+made with 2: 0
+info, flags 0: 0 0 0 0 0; value 259 20 [~~~~] type 0, 20 [~~~~]; key 259 20 [~~~~~]
+info, flags 1: 0 0 0 0 0; value 259 20 [~~~~] type 0, 20 [~~~~]; key 259 20 [~~~~~]
+info, flags 2: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+info, flags 10: 2 77 77 77 77; value 2 20 [~~~~] type 77, 20 [~~~~]; key 2 20 [~~~~~]
+info, flags 11: 120 77 77 77 77; value 120 20 [~~~~] type 77, 20 [~~~~]; key 120 20 [~~~~~]
+info, flags 12: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+written to both: 0 0
+queried: 0 0 0
+info, flags 0: 0 1 4 1 1; value 0 1 [u.~~] type 1, 8 [one.]; key 0 4 [user.]
+info, flags 1: 0 1 4 1 1; value 0 1 [u.~~] type 1, 8 [one.]; key 0 4 [user.]
+info, flags 2: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+info, flags 10: 0 1 7 1 1; value 0 1 [m.~~] type 1, 8 [two.]; key 0 7 [machi]
+info, flags 11: 120 77 77 77 77; value 120 20 [~~~~] type 77, 20 [~~~~]; key 120 20 [~~~~~]
+info, flags 12: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+deleted: 0 0 2
+made with 8: 0
+info, flags 0: 0 0 0 0 0; value 259 20 [~~~~] type 0, 20 [~~~~]; key 259 20 [~~~~~]
+info, flags 1: 2 77 77 77 77; value 2 20 [~~~~] type 77, 20 [~~~~]; key 2 20 [~~~~~]
+info, flags 2: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+info, flags 10: 0 0 0 0 0; value 259 20 [~~~~] type 0, 20 [~~~~]; key 259 20 [~~~~~]
+info, flags 11: 120 77 77 77 77; value 120 20 [~~~~] type 77, 20 [~~~~]; key 120 20 [~~~~~]
+info, flags 12: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+written to both: 0 0
+queried: 0 0 0
+info, flags 0: 0 1 4 1 1; value 0 1 [u.~~] type 1, 8 [one.]; key 0 4 [user.]
+info, flags 1: 0 1 4 1 1; value 0 1 [u.~~] type 1, 8 [one.]; key 0 4 [user.]
+info, flags 2: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+info, flags 10: 0 1 7 1 1; value 0 1 [m.~~] type 1, 8 [two.]; key 0 7 [machi]
+info, flags 11: 120 77 77 77 77; value 120 20 [~~~~] type 77, 20 [~~~~]; key 120 20 [~~~~~]
+info, flags 12: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+deleted: 0 0 2
+made with a: 0
+info, flags 0: 0 0 0 0 0; value 259 20 [~~~~] type 0, 20 [~~~~]; key 259 20 [~~~~~]
+info, flags 1: 0 0 0 0 0; value 259 20 [~~~~] type 0, 20 [~~~~]; key 259 20 [~~~~~]
+info, flags 2: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+info, flags 10: 0 0 0 0 0; value 259 20 [~~~~] type 0, 20 [~~~~]; key 259 20 [~~~~~]
+info, flags 11: 120 77 77 77 77; value 120 20 [~~~~] type 77, 20 [~~~~]; key 120 20 [~~~~~]
+info, flags 12: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+written to both: 0 0
+queried: 0 0 0
+info, flags 0: 0 1 4 1 1; value 0 1 [u.~~] type 1, 8 [one.]; key 0 4 [user.]
+info, flags 1: 0 1 4 1 1; value 0 1 [u.~~] type 1, 8 [one.]; key 0 4 [user.]
+info, flags 2: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+info, flags 10: 0 1 7 1 1; value 0 1 [m.~~] type 1, 8 [two.]; key 0 7 [machi]
+info, flags 11: 120 77 77 77 77; value 120 20 [~~~~] type 77, 20 [~~~~]; key 120 20 [~~~~~]
+info, flags 12: 87 77 77 77 77; value 87 20 [~~~~] type 77, 20 [~~~~]; key 87 20 [~~~~~]
+deleted: 0 0 2
+== strings
+flags 0, string 1 of .m11cmd by quoted: 0 (error 0) 38 ["C:\Windows\System32\cmd.exe" /c "%1"]
+flags 0, string 2 of .m11cmd by quoted: 0 (error 0) 28 [C:\Windows\System32\cmd.exe]
+flags 0, string 4 of .m11cmd by quoted: 0 (error 14007) 16 [Our own console]
+flags 0, string 9 of .m11cmd by quoted: 0 (error 0) 4 [cmd]
+flags 0, string 22 of .m11cmd by quoted: 0 (error 0) 22 [Microsoft Corporation]
+flags 0, string 23 of .m11cmd by quoted: 0 (error 0) 28 [C:\Windows\System32\cmd.exe]
+flags 0, string 1 of .m11cmd by plain: 0 (error 0) 34 [C:\Windows\System32\cmd.exe /c %1]
+flags 0, string 2 of .m11cmd by plain: 0 (error 0) 28 [C:\Windows\System32\cmd.exe]
+flags 0, string 4 of .m11cmd by plain: 0 (error 0) 19 [The verb's program]
+flags 0, string 9 of .m11cmd by plain: 0 (error 0) 7 [m11app]
+flags 0, string 22 of .m11cmd by plain: 0 (error 1008) 22 [Microsoft Corporation]
+flags 0, string 23 of .m11cmd by plain: 0 (error 1008) 28 [C:\Windows\System32\cmd.exe]
+flags 0, string 1 of .m11cmd by bare: 0 (error 0) 14 [cmd.exe /c %1]
+flags 0, string 2 of .m11cmd by bare: 0 (error 1008) 28 [C:\Windows\system32\cmd.exe]
+flags 0, string 4 of .m11cmd by bare: 0 (error 1008) 16 [Our own console]
+flags 0, string 9 of .m11cmd by bare: 0 (error 1008) 4 [cmd]
+flags 0, string 22 of .m11cmd by bare: 0 (error 1008) 22 [Microsoft Corporation]
+flags 0, string 23 of .m11cmd by bare: 0 (error 1008) 28 [C:\Windows\system32\cmd.exe]
+flags 0, string 1 of .m11cmd by short: 0 (error 0) 10 [cmd /c %1]
+flags 0, string 2 of .m11cmd by short: 0 (error 18) 28 [C:\Windows\system32\cmd.exe]
+flags 0, string 4 of .m11cmd by short: 0 (error 18) 16 [Our own console]
+flags 0, string 9 of .m11cmd by short: 0 (error 18) 4 [cmd]
+flags 0, string 22 of .m11cmd by short: 0 (error 18) 22 [Microsoft Corporation]
+flags 0, string 23 of .m11cmd by short: 0 (error 18) 28 [C:\Windows\system32\cmd.exe]
+flags 0, string 1 of .m11cmd by dll: 0 (error 0) 63 [rundll32.exe C:\Windows\System32\shell32.dll,Control_RunDLL %1]
+flags 0, string 2 of .m11cmd by dll: 0 (error 1008) 32 [C:\Windows\System32\shell32.dll]
+flags 0, string 4 of .m11cmd by dll: 0 (error 14007) 25 [Windows Shell Common Dll]
+flags 0, string 9 of .m11cmd by dll: 0 (error 1008) 8 [shell32]
+flags 0, string 22 of .m11cmd by dll: 0 (error 1008) 22 [Microsoft Corporation]
+flags 0, string 23 of .m11cmd by dll: 0 (error 1008) 32 [C:\Windows\System32\shell32.dll]
+flags 0, string 1 of .m11cmd by dllbare: 0 (error 0) 43 [rundll32.exe shell32.dll,Control_RunDLL %1]
+flags 0, string 2 of .m11cmd by dllbare: 0 (error 1008) 32 [C:\Windows\system32\shell32.dll]
+flags 0, string 4 of .m11cmd by dllbare: 0 (error 1008) 25 [Windows Shell Common Dll]
+flags 0, string 9 of .m11cmd by dllbare: 0 (error 1008) 8 [shell32]
+flags 0, string 22 of .m11cmd by dllbare: 0 (error 1008) 22 [Microsoft Corporation]
+flags 0, string 23 of .m11cmd by dllbare: 0 (error 1008) 32 [C:\Windows\system32\shell32.dll]
+flags 0, string 1 of .m11cmd by dllquoted: 0 (error 0) 87 ["C:\Windows\System32\rundll32.exe" "C:\Windows\System32\shell32.dll",Control_RunDLL %1]
+flags 0, string 2 of .m11cmd by dllquoted: 0 (error 0) 32 [C:\Windows\System32\shell32.dll]
+flags 0, string 4 of .m11cmd by dllquoted: 0 (error 0) 25 [Windows Shell Common Dll]
+flags 0, string 9 of .m11cmd by dllquoted: 0 (error 0) 8 [shell32]
+flags 0, string 22 of .m11cmd by dllquoted: 0 (error 0) 22 [Microsoft Corporation]
+flags 0, string 23 of .m11cmd by dllquoted: 0 (error 0) 32 [C:\Windows\System32\shell32.dll]
+flags 0, string 1 of .m11cmd by dllnone: 0 (error 0) 33 [C:\Windows\System32\rundll32.exe]
+flags 0, string 2 of .m11cmd by dllnone: 80070002 (error 1008) 600 []
+flags 0, string 4 of .m11cmd by dllnone: 80070483 (error 1008) 600 []
+flags 0, string 9 of .m11cmd by dllnone: 80070002 (error 1008) 600 []
+flags 0, string 22 of .m11cmd by dllnone: 80070483 (error 1008) 600 []
+flags 0, string 23 of .m11cmd by dllnone: 80070002 (error 1008) 600 []
+flags 0, string 1 of .m11cmd by missing: 0 (error 0) 21 ["C:\m11\none.exe" %1]
+flags 0, string 2 of .m11cmd by missing: 800401f5 (error 3) 600 []
+flags 0, string 4 of .m11cmd by missing: 80070483 (error 3) 600 []
+flags 0, string 9 of .m11cmd by missing: 800401f5 (error 3) 600 []
+flags 0, string 22 of .m11cmd by missing: 80070483 (error 3) 600 []
+flags 0, string 23 of .m11cmd by missing: 0 (error 0) 16 [C:\m11\none.exe]
+flags 0, string 1 of .m11cmd by spaces: 0 (error 0) 28 [C:\m11 orchard\press.exe %1]
+flags 0, string 2 of .m11cmd by spaces: 800401f5 (error 3) 600 []
+flags 0, string 4 of .m11cmd by spaces: 80070483 (error 3) 600 []
+flags 0, string 9 of .m11cmd by spaces: 800401f5 (error 3) 600 []
+flags 0, string 22 of .m11cmd by spaces: 80070483 (error 3) 600 []
+flags 0, string 23 of .m11cmd by spaces: 800401f5 (error 3) 600 []
+flags 0, string 1 of .m11cmd by empty: 80070483 (error 0) 600 []
+flags 0, string 2 of .m11cmd by empty: 80070483 (error 0) 600 []
+flags 0, string 4 of .m11cmd by empty: 80070483 (error 0) 600 []
+flags 0, string 9 of .m11cmd by empty: 80070483 (error 0) 600 []
+flags 0, string 22 of .m11cmd by empty: 80070483 (error 0) 600 []
+flags 0, string 23 of .m11cmd by empty: 80070483 (error 0) 600 []
+flags 80, string 2 of .m11cmd by quoted: 0 (error 0) 28 [C:\Windows\System32\cmd.exe]
+flags 40, string 2 of .m11cmd by quoted: 0 (error 0) 28 [C:\Windows\System32\cmd.exe]
+flags 40, string 1 of .m11cmd by quoted: 0 (error 0) 38 ["C:\Windows\System32\cmd.exe" /c "%1"]
+flags 80, string 2 of .m11cmd by plain: 0 (error 1008) 28 [C:\Windows\System32\cmd.exe]
+flags 40, string 2 of .m11cmd by plain: 0 (error 1008) 28 [C:\Windows\System32\cmd.exe]
+flags 40, string 1 of .m11cmd by plain: 0 (error 0) 34 [C:\Windows\System32\cmd.exe /c %1]
+flags 80, string 2 of .m11cmd by bare: 0 (error 1008) 28 [C:\Windows\system32\cmd.exe]
+flags 40, string 2 of .m11cmd by bare: 0 (error 1008) 28 [C:\Windows\system32\cmd.exe]
+flags 40, string 1 of .m11cmd by bare: 0 (error 0) 14 [cmd.exe /c %1]
+flags 80, string 2 of .m11cmd by short: 0 (error 18) 28 [C:\Windows\system32\cmd.exe]
+flags 40, string 2 of .m11cmd by short: 0 (error 18) 28 [C:\Windows\system32\cmd.exe]
+flags 40, string 1 of .m11cmd by short: 0 (error 0) 10 [cmd /c %1]
+flags 80, string 2 of .m11cmd by dll: 0 (error 1008) 32 [C:\Windows\System32\shell32.dll]
+flags 40, string 2 of .m11cmd by dll: 0 (error 1008) 32 [C:\Windows\System32\shell32.dll]
+flags 40, string 1 of .m11cmd by dll: 0 (error 0) 63 [rundll32.exe C:\Windows\System32\shell32.dll,Control_RunDLL %1]
+flags 80, string 2 of .m11cmd by dllbare: 0 (error 1008) 32 [C:\Windows\system32\shell32.dll]
+flags 40, string 2 of .m11cmd by dllbare: 0 (error 1008) 32 [C:\Windows\system32\shell32.dll]
+flags 40, string 1 of .m11cmd by dllbare: 0 (error 0) 43 [rundll32.exe shell32.dll,Control_RunDLL %1]
+flags 80, string 2 of .m11cmd by dllquoted: 0 (error 0) 32 [C:\Windows\System32\shell32.dll]
+flags 40, string 2 of .m11cmd by dllquoted: 0 (error 0) 32 [C:\Windows\System32\shell32.dll]
+flags 40, string 1 of .m11cmd by dllquoted: 0 (error 0) 87 ["C:\Windows\System32\rundll32.exe" "C:\Windows\System32\shell32.dll",Control_RunDLL %1]
+flags 80, string 2 of .m11cmd by dllnone: 80070002 (error 1008) 600 []
+flags 40, string 2 of .m11cmd by dllnone: 80070002 (error 1008) 600 []
+flags 40, string 1 of .m11cmd by dllnone: 0 (error 0) 33 [C:\Windows\System32\rundll32.exe]
+flags 80, string 2 of .m11cmd by missing: 800401f5 (error 3) 600 []
+flags 40, string 2 of .m11cmd by missing: 800401f5 (error 3) 600 []
+flags 40, string 1 of .m11cmd by missing: 0 (error 0) 21 ["C:\m11\none.exe" %1]
+flags 80, string 2 of .m11cmd by spaces: 800401f5 (error 3) 600 []
+flags 40, string 2 of .m11cmd by spaces: 800401f5 (error 3) 600 []
+flags 40, string 1 of .m11cmd by spaces: 0 (error 0) 28 [C:\m11 orchard\press.exe %1]
+flags 80, string 2 of .m11cmd by empty: 80070483 (error 0) 600 []
+flags 40, string 2 of .m11cmd by empty: 80070483 (error 0) 600 []
+flags 40, string 1 of .m11cmd by empty: 80070483 (error 0) 600 []
+flags 0, string 1 of .m11cmd by plain: 0 (error 0) 34 [C:\Windows\System32\cmd.exe /c %1]
+flags 0, string 2 of .m11cmd by plain: 0 (error 1008) 28 [C:\Windows\System32\cmd.exe]
+flags 0, string 3 of .m11cmd by plain: 0 (error 0) 16 [A friendly name]
+flags 0, string 4 of .m11cmd by plain: 0 (error 0) 19 [The verb's program]
+flags 0, string 5 of .m11cmd by plain: 80070483 (error 0) 600 []
+flags 0, string 6 of .m11cmd by plain: 80070057 600 []
+flags 0, string 7 of .m11cmd by plain: 0 (error 0) 6 [[run]]
+flags 0, string 8 of .m11cmd by plain: 0 (error 0) 5 [[if]]
+flags 0, string 9 of .m11cmd by plain: 0 (error 0) 7 [m11app]
+flags 0, string 10 of .m11cmd by plain: 0 (error 0) 9 [m11topic]
+flags 0, string 11 of .m11cmd by plain: 80070483 (error 0) 600 []
+flags 0, string 12 of .m11cmd by plain: 80070483 (error 0) 600 []
+flags 0, string 13 of .m11cmd by plain: 80070483 (error 0) 600 []
+flags 0, string 14 of .m11cmd by plain: 80070483 (error 0) 600 []
+flags 0, string 15 of .m11cmd by plain: 80070483 (error 0) 600 []
+flags 0, string 16 of .m11cmd by plain: 80070483 (error 0) 600 []
+flags 0, string 17 of .m11cmd by plain: 0 (error 0) 39 [{A9B1C2D3-0017-4A5B-8C6D-000000000017}]
+flags 0, string 18 of .m11cmd by plain: 0 (error 0) 39 [{A9B1C2D3-0017-4A5B-8C6D-000000000018}]
+flags 0, string 19 of .m11cmd by plain: 0 (error 1008) 6 [file:]
+flags 0, string 20 of .m11cmd by plain: 0 (error 0) 8 [m11.cmd]
+flags 0, string 21 of .m11cmd by plain: 0 (error 0) 8 [M11.App]
+flags 0, string 23 of .m11cmd by plain: 0 (error 1008) 28 [C:\Windows\System32\cmd.exe]
+flags 0, string 3 of .m11cmd: 0 (error 0) 16 [A friendly name]
+flags 0, string 4 of .m11cmd: 0 (error 1008) 16 [Our own console]
+flags 0, string 5 of .m11cmd: 80070483 (error 0) 600 []
+flags 0, string 6 of .m11cmd: 80070057 600 []
+flags 0, string 7 of .m11cmd: 80070483 (error 0) 600 []
+flags 0, string 8 of .m11cmd: 80070483 (error 0) 600 []
+flags 0, string 9 of .m11cmd: 0 (error 1008) 4 [cmd]
+flags 0, string 10 of .m11cmd: 0 (error 0) 7 [System]
+flags 0, string 11 of .m11cmd: 0 (error 0) 57 [prop:System.ItemTypeText;System.Size;System.DateModified]
+flags 0, string 12 of .m11cmd: 0 (error 0) 57 [prop:System.ItemTypeText;System.Size;System.DateModified]
+flags 0, string 13 of .m11cmd: 0 (error 0) 57 [prop:System.ItemTypeText;System.Size;System.DateModified]
+flags 0, string 14 of .m11cmd: 80070483 (error 0) 600 []
+flags 0, string 15 of .m11cmd: 80070483 (error 0) 600 []
+flags 0, string 16 of .m11cmd: 80070483 (error 0) 600 []
+flags 0, string 17 of .m11cmd: 80070483 (error 0) 600 []
+flags 0, string 18 of .m11cmd: 80070483 (error 0) 600 []
+flags 0, string 19 of .m11cmd: 0 (error 1008) 6 [file:]
+flags 0, string 20 of .m11cmd: 0 (error 0) 8 [m11.cmd]
+flags 0, string 21 of .m11cmd: 0 (error 0) 8 [M11.App]
+flags 0, string 6 of .m11cmd by NullFile: 80070057 600 []
+flags 0, string 6 of .m11cmd by : 80070057 600 []
+flags 0, string 6 of .m11cmd by none: 80070057 600 []
+flags 0, string 3 of .m11fruit: 0 (error 0) 9 [An apple]
+flags 0, string 5 of .m11fruit: 80070483 (error 0) 600 []
+flags 0, string 15 of .m11fruit: 80070483 (error 3) 600 []
+flags 200, string 15 of .m11fruit: 80070483 (error 3) 600 []
+flags 0, string 1 of .m11fruit by weigh: 80070483 (error 0) 600 []
+flags 0, string 1 of m11fruit.base by weigh: 0 (error 0) 17 [C:\m11\scale.exe]
+flags 0, string 3 of m11fruit.apple: 0 (error 0) 9 [An apple]
+flags 0, string 14 of m11fruit.apple: 80070002 (error 0) 600 []
+flags 0, string 20 of m11fruit.apple: 0 (error 0) 15 [m11fruit.apple]
+flags 0, string 1 of {A9B1C2D3-0117-4A5B-8C6D-000000000001} by plain: 80070483 600 []
+flags 0, string 3 of {A9B1C2D3-0117-4A5B-8C6D-000000000001}: 80070483 600 []
+flags 0, string 15 of {A9B1C2D3-0117-4A5B-8C6D-000000000001}: 0 19 [C:\m11\class.dll,1]
+flags 0, string 20 of {A9B1C2D3-0117-4A5B-8C6D-000000000001}: 0 8 [m11.cmd]
+flags 1, string 1 of {A9B1C2D3-0117-4A5B-8C6D-000000000001} by plain: 80070483 600 []
+flags 1, string 3 of {A9B1C2D3-0117-4A5B-8C6D-000000000001}: 80070483 600 []
+flags 1, string 15 of {A9B1C2D3-0117-4A5B-8C6D-000000000001}: 0 19 [C:\m11\class.dll,1]
+flags 1, string 20 of {A9B1C2D3-0117-4A5B-8C6D-000000000001}: 0 8 [m11.cmd]
+flags 0, string 1 of {A9B1C2D3-0117-4A5B-8C6D-000000000002} by open: 0 17 [C:\m11\class.exe]
+flags 0, string 3 of {A9B1C2D3-0117-4A5B-8C6D-000000000002}: 80070483 600 []
+flags 0, string 15 of {A9B1C2D3-0117-4A5B-8C6D-000000000002}: 0 19 [C:\m11\class.dll,2]
+flags 0, string 20 of {A9B1C2D3-0117-4A5B-8C6D-000000000002}: 80070483 600 []
+flags 1, string 1 of {A9B1C2D3-0117-4A5B-8C6D-000000000002} by open: 0 17 [C:\m11\class.exe]
+flags 1, string 3 of {A9B1C2D3-0117-4A5B-8C6D-000000000002}: 80070483 600 []
+flags 1, string 15 of {A9B1C2D3-0117-4A5B-8C6D-000000000002}: 0 19 [C:\m11\class.dll,2]
+flags 1, string 20 of {A9B1C2D3-0117-4A5B-8C6D-000000000002}: 80070483 600 []
+flags 0, string 1 of {A9B1C2D3-0117-4A5B-8C6D-000000000003} by open: 80070483 600 []
+flags 0, string 3 of {A9B1C2D3-0117-4A5B-8C6D-000000000003}: 80070483 600 []
+flags 0, string 15 of {A9B1C2D3-0117-4A5B-8C6D-000000000003}: 80070483 600 []
+flags 0, string 20 of {A9B1C2D3-0117-4A5B-8C6D-000000000003}: 80070483 600 []
+flags 1, string 1 of {A9B1C2D3-0117-4A5B-8C6D-000000000003} by open: 80070483 600 []
+flags 1, string 3 of {A9B1C2D3-0117-4A5B-8C6D-000000000003}: 80070483 600 []
+flags 1, string 15 of {A9B1C2D3-0117-4A5B-8C6D-000000000003}: 80070483 600 []
+flags 1, string 20 of {A9B1C2D3-0117-4A5B-8C6D-000000000003}: 80070483 600 []
+flags 0, string 1 of .m11list: 80070483 (error 0) 600 []
+flags 0, string 1 of .m11first: 0 (error 0) 5 [beta]
+flags 0, string 1 of .m11open: 0 (error 0) 5 [open]
+command of http: 1 (error 0) 1 (error 0) 1 (error 0) 1 (error 0)
+command of http:: 80070483 (error 0) 80070483 (error 0) 80070483 (error 0) 80070483 (error 0)
+command of http://example.com/: 80070483 (error 0) 80070483 (error 0) 80070483 (error 0) 80070483 (error 0)
+command of HTTP://example.com/: 80070483 (error 0) 80070483 (error 0) 80070483 (error 0) 80070483 (error 0)
+command of m11scheme: 1 (error 0) 1 (error 0) 1 (error 0) 1 (error 0)
+command of m11scheme:: 80070483 (error 0) 80070483 (error 0) 80070483 (error 0) 80070483 (error 0)
+command of m11scheme:x: 80070483 (error 0) 80070483 (error 0) 80070483 (error 0) 80070483 (error 0)
+command of m11scheme://a/b: 80070483 (error 0) 80070483 (error 0) 80070483 (error 0) 80070483 (error 0)
+command of file:///C:/a.txt: 80070483 (error 0) 80070483 (error 0) 80070483 (error 0) 80070483 (error 0)
+command of C:\a.m11cmd: 1 (error 0) 1 (error 0) 1 (error 0) 1 (error 0)
+flags 0, string 19 of m11scheme: 0 (error 1008) 11 [m11scheme:]
+flags 0, string 20 of m11scheme: 0 (error 0) 10 [m11scheme]
+flags 0, string 3 of m11scheme: 80070002 (error 0) 600 []
+flags 2, string 1 of m11run.exe: 0 28 [C:\Windows\System32\cmd.exe]
+flags 2, string 2 of m11run.exe: 0 (error 1008) 28 [C:\Windows\System32\cmd.exe]
+flags 2, string 3 of m11run.exe: 80070483 600 []
+flags 2, string 4 of m11run.exe: 0 (error 1008) 16 [Our own console]
+flags 2, string 20 of m11run.exe: 80070483 600 []
+flags 2, string 4 of cmd.exe: 80070490 600 []
+flags 2, string 2 of cmd.exe: 80070483 600 []
+flags 2, string 1 of C:\Windows\System32\cmd.exe: 80070483 600 []
+flags 2, string 2 of C:\Windows\System32\cmd.exe: 80070483 600 []
+flags 2, string 4 of C:\Windows\System32\cmd.exe: 0 16 [Our own console]
+== keys
+key 1 of .m11fruit, flags 0: 0 (error 0) default 0 [An apple] below 0 [shell]
+key 2 of .m11fruit, flags 0: 80070483 (error 3) NULL
+key 3 of .m11fruit, flags 0: 0 (error 0) default 0 [An apple] below 0 [shell]
+key 4 of .m11fruit, flags 0: 0 (error 0) default 2 [~] below 0 [OpenWithList]
+key 1 of .m11fruit, flags 200: 0 (error 0) default 0 [An apple] below 0 [shell]
+key 2 of .m11fruit, flags 200: 80070483 (error 3) NULL
+key 3 of .m11fruit, flags 200: 0 (error 0) default 0 [An apple] below 0 [shell]
+key 4 of .m11fruit, flags 200: 0 (error 0) default 2 [~] below 0 [OpenWithList]
+key 1 of .m11plain, flags 0: 0 (error 0) default 2 [~] below 0 [shell]
+key 2 of .m11plain, flags 0: 80070483 (error 3) NULL
+key 3 of .m11plain, flags 0: 0 (error 0) default 2 [~] below 0 [shell]
+key 4 of .m11plain, flags 0: 0 (error 0) default 2 [~] below 0 [OpenWithList]
+key 1 of .m11cmd, flags 0: 0 (error 0) default 0 [A list of commands] below 0 [shell]
+key 2 of .m11cmd, flags 0: 0 (error 1008) default 2 [~] below 259 [~]
+key 3 of .m11cmd, flags 0: 0 (error 0) default 0 [A list of commands] below 0 [shell]
+key 4 of .m11cmd, flags 0: 0 (error 0) default 2 [~] below 0 [OpenWithList]
+key 1 of .m11cmd, flags 0: 0 (error 0) default 0 [A list of commands] below 0 [shell]
+key 2 of .m11cmd, flags 0: 0 (error 1008) default 2 [~] below 259 [~]
+key 3 of .m11cmd, flags 0: 0 (error 0) default 0 [A list of commands] below 0 [shell]
+key 4 of .m11cmd, flags 0: 0 (error 0) default 2 [~] below 0 [OpenWithList]
+key 1 of m11scheme, flags 0: 0 (error 0) default 2 [~] below 0 [shell]
+key 2 of m11scheme, flags 0: 0 (error 1008) default 2 [~] below 259 [~]
+key 3 of m11scheme, flags 0: 0 (error 0) default 2 [~] below 0 [shell]
+key 4 of m11scheme, flags 0: 80070490 (error 0) NULL
+key 1 of m11run.exe, flags 2: 0 default 2 [~] below 0 [shell]
+key 2 of m11run.exe, flags 2: 0 default 2 [~] below 0 [shell]
+key 3 of m11run.exe, flags 2: 0 default 2 [~] below 0 [shell]
+key 4 of m11run.exe, flags 2: 80070490 NULL
+key 1 of cmd.exe, flags 2: 80070483 NULL
+key 2 of cmd.exe, flags 2: 0 default 2 [~] below 259 [~]
+key 3 of cmd.exe, flags 2: 0 default 2 [~] below 259 [~]
+key 4 of cmd.exe, flags 2: 80070490 NULL
+key 1 of {A9B1C2D3-0117-4A5B-8C6D-000000000001}, flags 0: 80070483 NULL
+key 2 of {A9B1C2D3-0117-4A5B-8C6D-000000000001}, flags 0: 80070483 NULL
+key 3 of {A9B1C2D3-0117-4A5B-8C6D-000000000001}, flags 0: 0 default 0 [The class] below 0 [DefaultIcon]
+key 4 of {A9B1C2D3-0117-4A5B-8C6D-000000000001}, flags 0: 80070490 NULL
+key 1 of {A9B1C2D3-0117-4A5B-8C6D-000000000001}, flags 1: 80070483 NULL
+key 2 of {A9B1C2D3-0117-4A5B-8C6D-000000000001}, flags 1: 80070483 NULL
+key 3 of {A9B1C2D3-0117-4A5B-8C6D-000000000001}, flags 1: 0 default 0 [The class] below 0 [DefaultIcon]
+key 4 of {A9B1C2D3-0117-4A5B-8C6D-000000000001}, flags 1: 80070490 NULL
+key 1 of {A9B1C2D3-0117-4A5B-8C6D-000000000002}, flags 0: 0 default 0 [Without a name] below 0 [DefaultIcon]
+key 2 of {A9B1C2D3-0117-4A5B-8C6D-000000000002}, flags 0: 80070483 (error 3) NULL
+key 3 of {A9B1C2D3-0117-4A5B-8C6D-000000000002}, flags 0: 0 default 0 [Without a name] below 0 [DefaultIcon]
+key 4 of {A9B1C2D3-0117-4A5B-8C6D-000000000002}, flags 0: 80070490 NULL
+key 1 of .m11none, flags 400: 80070483 (error 0) NULL
+key 2 of .m11none, flags 400: 80070483 (error 0) NULL
+key 3 of .m11none, flags 400: 0 (error 0) default 2 [~] below 0 [OpenWithList]
+key 4 of .m11none, flags 400: 0 (error 0) default 2 [~] below 0 [OpenWithList]
+== objects
+counts: 2 1
+Init: 80070057 fault c0000005 []
+Init of a name: 0 0 (error 0) ["C:\m11 orchard\press.exe" "%1"]
+a second name: 0 0 (error 0) [C:\m11\plain.exe]
+a name that is none: 0 80070483 (error 0) []
+a class that is none: 0 (error 0) 80070483 []
+an empty name: 80070057 fault c0000005 []
+a bad name: fault c0000005 fault c0000005 []
+a key: 0 0 ["C:\m11 orchard\press.exe" "%1"] 0
+data 0 by nothing: 80070057 120
+data 0 by plain: 80070057 120
+data 0 by none: 80070057 120
+data 0 by FriendlyTypeName: 80070057 120
+data 1 by nothing: 80070483 (error 0) 120
+data 1 by plain: 80070483 120
+data 1 by none: 80070483 120
+data 1 by FriendlyTypeName: 80070483 120
+data 2 by nothing: 80004005 120
+data 2 by plain: 80070483 120
+data 2 by none: 80070483 120
+data 2 by FriendlyTypeName: 80070483 120
+data 3 by nothing: 80070483 120
+data 3 by plain: 80070483 120
+data 3 by none: 80070483 120
+data 3 by FriendlyTypeName: 0 32 41 00 20 00 66 00 72 00 69 00 65 00 6e 00 64 00 6c 00 79 00 20 00 6e 00
+data 4 by nothing: 80070483 120
+data 4 by plain: 80070483 120
+data 4 by none: 80070483 120
+data 4 by FriendlyTypeName: 80070483 120
+data 5 by nothing: 80070483 120
+data 5 by plain: 80070483 120
+data 5 by none: 80070483 120
+data 5 by FriendlyTypeName: 0 32 41 00 20 00 66 00 72 00 69 00 65 00 6e 00 64 00 6c 00 79 00 20 00 6e 00
+data 6 by nothing: 0 38 41 00 20 00 6c 00 69 00 73 00 74 00 20 00 6f 00 66 00 20 00 63 00 6f 00
+data 6 by plain: 80070483 120
+data 6 by none: 80070483 120
+data 6 by FriendlyTypeName: 0 32 41 00 20 00 66 00 72 00 69 00 65 00 6e 00 64 00 6c 00 79 00 20 00 6e 00
+data 7 by nothing: 80070057 120
+data 7 by plain: 80070057 120
+data 7 by none: 80070057 120
+data 7 by FriendlyTypeName: 80070057 120
+flags in 0: 0 4 7e 7e 7e 7e 7e 7e
+flags in 1: 0 4 45 7e 7e 7e 7e 7e
+flags in 2: 0 4 45 23 7e 7e 7e 7e
+flags in 3: 0 4 45 23 01 7e 7e 7e
+flags in 4: 0 4 45 23 01 00 7e 7e
+flags in 5: 0 4 45 23 01 00 7e 7e
+flags of no place: 0 4 0 0 fault c0000005 4 fault c0000005
+string NULL: 80070057 1 16 fault c0000005 fault c0000005
+string in 0, flags 0: 80070057 16 [\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e]
+string in 1, flags 0: 8007007a 16 [.\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e]
+string in 15, flags 0: 8007007a 16 [A friendly nam.\x7e7e\x7e7e\x7e7e]
+string in 16, flags 0: 0 16 [A friendly name.\x7e7e\x7e7e]
+string in 17, flags 0: 0 16 [A friendly name.\x7e7e\x7e7e]
+string in 0, flags 20: 80004003 16 [\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e]
+string in 1, flags 20: 80004003 16 [.\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e]
+string in 15, flags 20: 80004003 16 [.\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e\x7e7e]
+string in 16, flags 20: 0 16 [A friendly name.\x7e7e\x7e7e]
+string in 17, flags 20: 0 16 [A friendly name.\x7e7e\x7e7e]
+key NULL: fault c0000005 fault c0000005 80070057 NULL
+enum 0: 80004001 NULL
+enum 1: 80004001 NULL
+enum 2: 80004001 NULL fault c0000005
+query: 80004002 NULL 80004003 fault c0000005 untouched fault c0000005
+before Init: fault c0000005 60 fault c0000005 NULL fault c0000005
+last: 0
+== perceived
+perceived .png as audio: 0 type 2, flags 16
+perceived .txt as audio: 0 type 3, flags 1
+perceived .mkv as audio: 0 type 3, flags 1
+perceived .lnk as audio: 80004005 type -2, flags 2
+perceived .exe as audio: 0 type 8, flags 2
+== boxes
+a box: 1 (error 0) title [title]
+a box of bytes: 1 (error 0) title [title %1]
+a box's yes: 6 (error 0) title [title]
+a box's no: 7 (error 0) title [title]
+a box without a title: 1 (error 0) title [m11_shlwapi_probe6.exe]
+a box without a text: 0 (error 14) title []
+a box of a bad text: 1 (error 0) title [title]
+a box of a bad title: 1 (error 0) title [m11_shlwapi_probe6.exe]
+a box of a string that is none: 1 (error 0) title [title]
+a checked box: 1 (error 0) title [title]
+a checked box's no: 7 (error 0) title [title]
+a checked box of bytes: 2 (error 0) title [title]
+a box not to show: 5 (error 0) title []
+a box to show: 1 (error 0) title [title]
+a checked box without a name: 1 (error 0) title [title]
+a checked box without a title: 1 (error 0) title [m11_shlwapi_probe6.exe]
+a checked box without a text: 1 (error 0) title [title]
+a checked box of a bad title: 1 (error 0) title [m11_shlwapi_probe6.exe]
+a checked box of a bad text: !! the box stays
+end

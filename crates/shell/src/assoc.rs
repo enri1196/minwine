@@ -1,60 +1,63 @@
-//! The association functions' rules (D740 item 5, D1324): which key under
-//! `HKEY_CLASSES_ROOT` an association string names, which verb a query
-//! without one uses, which program a command starts, and what Learn says of an
-//! extension's perceived type and danger.
+//! The association functions' rules (D740 item 5, D1324, D1467): which key under
+//! `HKEY_CLASSES_ROOT` a name means, which verb a query without one uses, which program
+//! a command starts, where each string is, and what Windows says of an extension's
+//! perceived type and danger. Runs 52351796023 (C43) and 52358195642 (C45) show them.
 
 use core::ops::Range;
 
-use crate::text::Text;
-
 /// What `pszAssoc` names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    /// `.ext`: the class is the key's default value (its ProgID).
-    Extension,
-    /// `{GUID}`: `CLSID\{GUID}`.
-    Clsid,
-    /// An executable's name with `ASSOCF_OPEN_BYEXENAME`:
-    /// `Applications\name`.
-    Executable,
-    /// Anything else: a ProgID, the class itself.
-    ProgId,
-    /// A URI with `ASSOCF_IS_FULL_URI`: its scheme is the class.
-    Uri,
+pub enum Named<'a> {
+    /// `.ext`, or the path of a file with one: the class is the key's default value.
+    /// A path without one, and the dot alone, have no key.
+    Extension(&'a [u16]),
+    /// `{GUID}`: `CLSID\{GUID}`, whose `ProgID` names a class but is not followed.
+    Clsid(&'a [u16]),
+    /// An executable's name with `ASSOCF_OPEN_BYEXENAME`: `Applications\name`.
+    Executable(&'a [u16]),
+    /// Anything else: the class itself, or a protocol's name. An address is none: Windows
+    /// finds nothing for `scheme:rest`, whatever the flags for it.
+    Class(&'a [u16]),
 }
 
-pub const ASSOCF_INIT_NOREMAPCLSID: u32 = 0x1;
 pub const ASSOCF_OPEN_BYEXENAME: u32 = 0x2;
 pub const ASSOCF_INIT_DEFAULTTOSTAR: u32 = 0x4;
 pub const ASSOCF_INIT_DEFAULTTOFOLDER: u32 = 0x8;
-pub const ASSOCF_NOUSERSETTINGS: u32 = 0x10;
 pub const ASSOCF_NOTRUNCATE: u32 = 0x20;
-pub const ASSOCF_VERIFY: u32 = 0x40;
-pub const ASSOCF_REMAPRUNDLL: u32 = 0x80;
-pub const ASSOCF_IGNOREBASECLASS: u32 = 0x200;
 pub const ASSOCF_INIT_IGNOREUNKNOWN: u32 = 0x400;
-pub const ASSOCF_IS_FULL_URI: u32 = 0x4000;
-pub const ASSOCF_PER_MACHINE_ONLY: u32 = 0x8000;
+
 /// `HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION)`.
 pub const NO_ASSOCIATION: u32 = 0x8007_0483;
+/// `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`: a program without a command or a file, and a key
+/// that only extensions have.
+pub const NOT_FOUND: u32 = 0x8007_0490;
+/// `HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)`: a class without the value.
+pub const NO_FILE: u32 = 0x8007_0002;
+/// `CO_E_APPNOTFOUND`: the program of the command is not there.
+pub const NO_PROGRAM: u32 = 0x8004_01F5;
 
-/// The kind of `assoc` (doc: the four forms of `pszAssoc`).
-pub fn kind(assoc: &(impl Text + ?Sized), flags: u32) -> Kind {
+const DOT: u16 = b'.' as u16;
+const BACKSLASH: u16 = b'\\' as u16;
+
+/// What `assoc` names.
+pub fn named(assoc: &[u16], flags: u32) -> Named<'_> {
     if flags & ASSOCF_OPEN_BYEXENAME != 0 {
-        Kind::Executable
-    } else if flags & ASSOCF_IS_FULL_URI != 0 {
-        Kind::Uri
-    } else if assoc.at(0) == u16::from(b'.') {
-        Kind::Extension
-    } else if assoc.at(0) == u16::from(b'{') {
-        Kind::Clsid
-    } else {
-        Kind::ProgId
+        return Named::Executable(file_name(assoc));
+    }
+    match assoc {
+        [DOT, ..] => Named::Extension(assoc),
+        [0x7B, ..] => Named::Clsid(assoc),
+        [_, 0x3A, BACKSLASH, ..] | [BACKSLASH, BACKSLASH, ..] => {
+            let name = file_name(assoc);
+            let dot = name.iter().rposition(|&c| c == DOT).unwrap_or(name.len());
+            Named::Extension(&name[dot..])
+        }
+        _ => Named::Class(assoc),
     }
 }
 
-/// The first verb of a `shell` key's default value, a comma-separated
-/// list (inferred): its length in units.
+/// The first verb of a `shell` key's default value, a list: its length in units. When it
+/// is not there, no other of the list is tried.
 pub fn first_verb(list: &[u16]) -> usize {
     list.iter().position(|&c| c == u16::from(b',') || c == u16::from(b' ')).unwrap_or(list.len())
 }
@@ -71,8 +74,14 @@ fn same(a: &[u16], b: &str) -> bool {
 
 /// The last part of a path.
 pub fn file_name(path: &[u16]) -> &[u16] {
-    let start = path.iter().rposition(|&c| c == 0x5C || c == 0x2F).map_or(0, |i| i + 1);
+    let start = path.iter().rposition(|&c| c == BACKSLASH || c == 0x2F).map_or(0, |i| i + 1);
     &path[start..]
+}
+
+/// The last part of a path without its extension.
+pub fn stem(path: &[u16]) -> &[u16] {
+    let name = file_name(path);
+    &name[..name.iter().rposition(|&c| c == DOT).unwrap_or(name.len())]
 }
 
 /// Where the program of a command is: what stands in quotes, or what ends
@@ -92,23 +101,35 @@ fn first_program(command: &[u16]) -> Range<usize> {
     from..from + n.unwrap_or(word)
 }
 
-/// The program that `command` starts; with `remap`, a DLL that rundll32 runs
-/// in its place (`ASSOCF_REMAPRUNDLL`).
-pub fn program(command: &[u16], remap: bool) -> Range<usize> {
+/// The program of a command.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Program {
+    /// Where its name is in the command, without quotes; empty for none.
+    pub name: Range<usize>,
+    pub quoted: bool,
+    /// It is the DLL that rundll32 is to run, which stands for rundll32 with or without
+    /// `ASSOCF_REMAPRUNDLL`.
+    pub hosted: bool,
+}
+
+impl Program {
+    /// What a query answers when the program is not there.
+    pub fn error(&self) -> u32 {
+        if self.hosted { NO_FILE } else { NO_PROGRAM }
+    }
+}
+
+pub fn program(command: &[u16]) -> Program {
+    let quoted = |name: &Range<usize>| name.start > 0 && command[name.start - 1] == 0x22;
     let first = first_program(command);
     let name = file_name(&command[first.clone()]);
-    let is_host = ["rundll32.exe", "rundll32", "rundll.exe", "rundll"].iter().any(|h| same(name, h));
-    if !remap || !is_host {
-        return first;
+    if !["rundll32.exe", "rundll32", "rundll.exe", "rundll"].iter().any(|h| same(name, h)) {
+        return Program { quoted: quoted(&first), name: first, hosted: false };
     }
     let rest = (first.end + usize::from(command.get(first.end) == Some(&0x22))).min(command.len());
     let target = first_program(&command[rest..]);
-    if target.is_empty() { first } else { rest + target.start..rest + target.end }
-}
-
-/// The part of a URI before its colon.
-pub fn scheme(uri: &(impl Text + ?Sized)) -> usize {
-    (0..uri.len()).find(|&i| uri.at(i) == 0x3A).unwrap_or(uri.len())
+    let name = (rest + target.start).min(command.len())..rest + target.end;
+    Program { quoted: quoted(&name), name, hosted: true }
 }
 
 /// Where a string of `ASSOCSTR` is in the registry.
@@ -118,57 +139,99 @@ pub enum Place {
     Command,
     /// The program of the verb's command.
     Executable,
-    /// The class's `FriendlyTypeName`, or its default value.
+    /// The same as it stands in the command, when that has it in quotes, there or not.
+    Icon,
+    /// The class's `FriendlyTypeName` or default value; `EXT File` for an extension
+    /// without a class.
     DocName,
-    /// The name of the program of the verb's command.
+    /// The name of that program: the verb's `FriendlyAppName`, the application's, the
+    /// description in the file, or the file's name without its extension.
     AppName,
-    /// A named value of the class.
+    /// The company in the program's file.
+    Publisher,
+    /// A value of the class.
     Value(&'static str),
-    /// The default value of a subkey of the class.
-    Subkey(&'static str),
-    /// The value `pszExtra` of a subkey of the class.
-    ExtraValue(&'static str),
+    /// A value of the class for a query without a verb.
+    Verbless(&'static str),
+    /// The same, with [`TIP`] for a file of any type.
+    Tip(&'static str),
+    /// A value of the extension's own key.
+    OfExtension(&'static str),
+    /// The class's icon, or the program of its verb `open`.
+    DefaultIcon,
     /// The default value of the subkey `pszExtra` of a subkey of the class.
     ExtraSubkey(&'static str),
     /// A value of a subkey of the verb.
     Verb(&'static str, &'static str),
-    /// The default value of the verb's `ddeexec`, or of a subkey of it.
-    Dde(&'static str),
+    /// The DDE application, or the program's name without its extension.
+    DdeApplication,
+    /// The DDE topic, or `System`.
+    DdeTopic,
+    /// `file:`, `*:` for a file that only `Unknown` opens, or the name of a protocol with
+    /// its colon.
+    Protocol,
     /// The class's own name.
     Name,
-    /// A string that minwine does not know a place for.
-    Unknown,
+    /// Not a string of a file type's any longer: `E_INVALIDARG`.
+    Gone,
 }
 
-/// The place of string `what`; `None` for a number that is none of
-/// `ASSOCSTR`'s. Learn names the values of 11 to 13, 17 and 18 and the DDE
-/// keys, and the names of the others are the registry's own.
+/// The place of string `what`; `None` for a number that is none of `ASSOCSTR`'s.
 pub fn place(what: u32) -> Option<Place> {
     Some(match what {
         1 => Place::Command,
         2 => Place::Executable,
         3 => Place::DocName,
         4 => Place::AppName,
-        5 => Place::Value("NoOpen"),
-        6 => Place::ExtraValue("ShellNew"),
-        7 => Place::Dde(""),
-        8 => Place::Dde("\\ifexec"),
-        9 => Place::Dde("\\application"),
-        10 => Place::Dde("\\topic"),
-        11 => Place::Value("InfoTip"),
-        12 => Place::Value("QuickTip"),
-        13 => Place::Value("TileInfo"),
-        14 => Place::Value("Content Type"),
-        15 => Place::Subkey("DefaultIcon"),
+        5 => Place::Verbless("NoOpen"),
+        // ASSOCSTR_SHELLNEWVALUE.
+        6 => Place::Gone,
+        7 => Place::Verb("ddeexec", ""),
+        8 => Place::Verb("ddeexec\\ifexec", ""),
+        9 => Place::DdeApplication,
+        10 => Place::DdeTopic,
+        11 => Place::Tip("InfoTip"),
+        12 => Place::Tip("QuickTip"),
+        13 => Place::Tip("TileInfo"),
+        14 => Place::OfExtension("Content Type"),
+        15 => Place::DefaultIcon,
         16 => Place::ExtraSubkey("shellex"),
         17 => Place::Verb("DropTarget", "Clsid"),
         18 => Place::Verb("command", "DelegateExecute"),
+        19 => Place::Protocol,
         20 => Place::Name,
-        // ASSOCSTR_SUPPORTED_URI_PROTOCOLS, _APPID, _APPPUBLISHER and
-        // _APPICONREFERENCE: of the user's default programs.
-        19 | 21..=23 => Place::Unknown,
+        21 => Place::Value("AppUserModelID"),
+        22 => Place::Publisher,
+        23 => Place::Icon,
         _ => return None,
     })
+}
+
+/// What Windows' own registry has as `InfoTip`, `QuickTip` and `TileInfo` of every file.
+pub const TIP: &str = "prop:System.ItemTypeText;System.Size;System.DateModified";
+
+/// Which value `ASSOCDATA` number `what` is: its name, or the error. `extra` stands for
+/// the name wherever one is looked up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Datum {
+    /// The value `command` of the verb's command.
+    Descriptor,
+    /// The class's value of the name `extra`, or of this one.
+    Value(&'static str),
+    Error(u32),
+}
+
+pub fn datum(what: u32, has_extra: bool) -> Datum {
+    match what {
+        1 => Datum::Descriptor,
+        // ASSOCDATA_NOACTIVATEHANDLER, of a drop target.
+        2 if !has_extra => Datum::Error(0x8000_4005),
+        3 if has_extra => Datum::Value(""),
+        5 => Datum::Value("EditFlags"),
+        6 => Datum::Value(""),
+        2..=4 => Datum::Error(NO_ASSOCIATION),
+        _ => Datum::Error(0x8007_0057),
+    }
 }
 
 /// `PERCEIVED_TYPE_UNSPECIFIED`.
@@ -184,42 +247,213 @@ pub fn perceived_name(name: &[u16]) -> i32 {
     PERCEIVED.iter().position(|p| same(name, p)).map_or(CUSTOM, |i| i as i32 + 1)
 }
 
-/// The type that minwine knows an extension by itself, with its name. Windows'
-/// own list is not published: these are the formats of the parts of Windows
-/// that minwine has (GDI+, Media Foundation, the loader, the command
-/// interpreter), so the list is inferred.
-pub fn perceived_builtin(ext: &[u16]) -> Option<(i32, &'static str)> {
-    let kind = match () {
-        () if any(ext, &[".txt"]) => 1,
-        () if any(ext, &[".bmp", ".gif", ".ico", ".jpeg", ".jpg", ".png", ".tif", ".tiff"]) => 2,
-        () if any(ext, &[".aac", ".m4a", ".mid", ".mp3", ".wav", ".wma"]) => 3,
-        () if any(ext, &[".avi", ".m4v", ".mov", ".mp4", ".mpeg", ".mpg", ".wmv"]) => 4,
-        () if any(ext, &[".cab", ".zip"]) => 5,
-        () if any(ext, &[".dll", ".sys"]) => 7,
-        () if any(ext, &[".bat", ".cmd", ".com", ".exe", ".msi"]) => 8,
-        () => return None,
-    };
-    Some((kind, PERCEIVED[kind as usize - 1]))
+/// `PERCEIVEDFLAG_SOFTCODED` of [`Perceived::flags`]: the registry says it.
+pub const SOFTCODED: u32 = 0x1;
+
+/// What `AssocGetPerceivedType` answers of an extension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Perceived {
+    /// The `PERCEIVED` number.
+    pub kind: i32,
+    /// `PERCEIVEDFLAG_*`.
+    pub flags: u32,
+}
+
+impl Perceived {
+    /// The type's name, `None` for one that has no name.
+    pub fn name(&self) -> Option<&'static str> {
+        PERCEIVED.get(usize::try_from(self.kind).ok()?.checked_sub(1)?).copied()
+    }
+}
+
+/// `PERCEIVEDFLAG_HARDCODED`, with what the flags after it say of the formats that parts of
+/// Windows read: `_NATIVESUPPORT` (4), `_GDIPLUS` (0x10), `_WMSDK` (0x20), `_ZIPFOLDER` (0x40).
+const HARD: u32 = 0x2;
+const GDIPLUS: u32 = HARD | 0x14;
+const WMSDK: u32 = HARD | 0x24;
+const ZIP: u32 = HARD | 0x44;
+/// Text of the registry's is native too.
+const SOFT_TEXT: u32 = SOFTCODED | 0x4;
+
+/// The types that the shell knows by itself, before the registry (run 52351796023, D1467).
+const HARDCODED: [(i32, u32, &[&str]); 9] = [
+    (
+        2,
+        GDIPLUS,
+        &[".bmp", ".dib", ".emf", ".gif", ".ico", ".jfif", ".jpe", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".wmf"],
+    ),
+    (
+        3,
+        WMSDK,
+        &[
+            ".aif", ".aifc", ".aiff", ".au", ".m3u", ".mid", ".midi", ".mp2", ".mp3", ".rmi", ".snd", ".wav", ".wax",
+            ".wma",
+        ],
+    ),
+    (4, WMSDK, &[".asf", ".asx", ".avi", ".m1v", ".mpa", ".mpe", ".mpeg", ".mpg", ".wm", ".wmv", ".wmx", ".wvx"]),
+    (5, ZIP, &[".zip"]),
+    (6, HARD, &[".htm", ".html", ".mht"]),
+    (7, HARD, &[".cpl"]),
+    (8, HARD, &[".bat", ".cmd", ".com", ".exe", ".hta", ".msi", ".pif", ".reg", ".scr"]),
+    // Of no type, with `E_FAIL`.
+    (UNSPECIFIED, HARD, &[".lnk"]),
+    (UNSPECIFIED, HARD, &[".search-ms"]),
+];
+
+/// The types that Windows' own registry gives, which minwine's has no keys for: asked after the
+/// registry (the same run).
+const DEFAULTS: [(i32, u32, &[&str]); 7] = [
+    (
+        1,
+        SOFT_TEXT,
+        &[
+            ".asm", ".c", ".cpp", ".cs", ".css", ".csv", ".diz", ".h", ".hxx", ".idl", ".ini", ".java", ".js", ".mak",
+            ".py", ".rc", ".sql", ".ts", ".txt", ".xml", ".xsl",
+        ],
+    ),
+    (2, SOFTCODED, &[".dds", ".heic", ".jxr", ".wdp", ".webp"]),
+    (3, SOFTCODED, &[".aac", ".flac", ".m4a", ".ogg", ".wpl"]),
+    (4, SOFTCODED, &[".3gp", ".m2v", ".m4v", ".mkv", ".mov", ".mp4", ".vob", ".webm"]),
+    (5, SOFTCODED, &[".7z", ".bz2", ".cab", ".gz", ".rar", ".tar", ".tgz", ".wmz", ".wsz", ".z"]),
+    (6, SOFTCODED, &[".doc", ".docx", ".dot", ".odt", ".ppt", ".rtf", ".wri", ".xls"]),
+    (7, SOFTCODED, &[".ocx", ".sys"]),
+];
+
+fn listed(ext: &[u16], of: &[(i32, u32, &[&str])]) -> Option<Perceived> {
+    of.iter().find(|(_, _, exts)| any(ext, exts)).map(|&(kind, flags, _)| Perceived { kind, flags })
+}
+
+/// The type that no registry changes.
+pub fn perceived_builtin(ext: &[u16]) -> Option<Perceived> {
+    listed(ext, &HARDCODED)
+}
+
+/// The type of an extension whose `PerceivedType` the registry does not have.
+pub fn perceived_default(ext: &[u16]) -> Option<Perceived> {
+    listed(ext, &DEFAULTS)
+}
+
+/// The type that a `PerceivedType` value names.
+pub fn perceived_registered(name: &[u16]) -> Perceived {
+    let kind = perceived_name(name);
+    Perceived { kind, flags: if kind == 1 { SOFT_TEXT } else { SOFTCODED } }
 }
 
 /// `FTA_AlwaysUnsafe` of a class's `EditFlags`.
 pub const FTA_ALWAYS_UNSAFE: u32 = 0x0002_0000;
 
-/// The extensions of files that run code: the examples of
-/// `SaferiIsExecutableFileType`'s page (which says that it is not the whole
-/// list), then the kinds of file that hold programs and installations for
-/// Windows' own interpreters (inferred).
-const DANGEROUS: [&str; 20] = [
-    ".bat", ".cmd", ".com", ".exe", ".js", ".lnk", ".pif", ".pl", ".shs", ".url", ".vbs", //
-    ".dll", ".hta", ".jse", ".msi", ".msp", ".ps1", ".reg", ".scr", ".wsf",
+/// The extensions of files that run code, as Windows' `AssocIsDangerous` answered of 122 of
+/// them in run 52351796023 (D1467).
+const DANGEROUS: [&str; 100] = [
+    ".ade",
+    ".adp",
+    ".app",
+    ".appref-ms",
+    ".asp",
+    ".bas",
+    ".bat",
+    ".cer",
+    ".chm",
+    ".cmd",
+    ".cnt",
+    ".com",
+    ".cpl",
+    ".crt",
+    ".csh",
+    ".der",
+    ".exe",
+    ".fxp",
+    ".gadget",
+    ".grp",
+    ".hlp",
+    ".hpj",
+    ".hta",
+    ".img",
+    ".inf",
+    ".ins",
+    ".iso",
+    ".isp",
+    ".its",
+    ".js",
+    ".jse",
+    ".ksh",
+    ".library-ms",
+    ".lnk",
+    ".mad",
+    ".maf",
+    ".mag",
+    ".mam",
+    ".maq",
+    ".mar",
+    ".mas",
+    ".mat",
+    ".mau",
+    ".mav",
+    ".maw",
+    ".mcf",
+    ".mda",
+    ".mdb",
+    ".mde",
+    ".mdt",
+    ".mdw",
+    ".mdz",
+    ".msc",
+    ".msh",
+    ".mshxml",
+    ".msi",
+    ".msp",
+    ".mst",
+    ".msu",
+    ".ocx",
+    ".ops",
+    ".pcd",
+    ".pif",
+    ".pl",
+    ".plg",
+    ".prf",
+    ".prg",
+    ".printerexport",
+    ".ps1",
+    ".ps1xml",
+    ".ps2",
+    ".psc1",
+    ".psd1",
+    ".psm1",
+    ".pst",
+    ".reg",
+    ".scf",
+    ".scr",
+    ".sct",
+    ".settingcontent-ms",
+    ".shb",
+    ".shs",
+    ".theme",
+    ".tmp",
+    ".url",
+    ".vb",
+    ".vbe",
+    ".vbp",
+    ".vbs",
+    ".vhd",
+    ".vhdx",
+    ".vsmacros",
+    ".vsw",
+    ".webpnp",
+    ".website",
+    ".ws",
+    ".wsc",
+    ".wsf",
+    ".wsh",
+    ".xnk",
 ];
 
 pub fn dangerous() -> impl Iterator<Item = &'static str> {
     DANGEROUS.into_iter()
 }
 
+/// A name without an extension is one, as Windows answers: no text, and only the dot.
 pub fn is_dangerous(ext: &[u16]) -> bool {
-    any(ext, &DANGEROUS)
+    matches!(ext, [] | [0x2E]) || any(ext, &DANGEROUS)
 }
 
 /// Whether a class is named like Windows' own of such an extension: Learn's
@@ -238,55 +472,70 @@ mod tests {
     extern crate std;
     use std::vec::Vec;
 
+    fn w(s: &str) -> Vec<u16> {
+        s.encode_utf16().collect()
+    }
+
     #[test]
-    fn kinds_and_verbs() {
-        let w = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
-        assert_eq!(kind(&w(".txt")[..], 0), Kind::Extension);
-        assert_eq!(kind(&w("{00000000-0000-0000-0000-000000000000}")[..], 0), Kind::Clsid);
-        assert_eq!(kind(&w("txtfile")[..], 0), Kind::ProgId);
-        assert_eq!(kind(&w("notepad.exe")[..], ASSOCF_OPEN_BYEXENAME), Kind::Executable);
-        assert_eq!(first_verb(&w("edit,open")), 4);
-        assert_eq!(first_verb(&w("open")), 4);
+    fn names_and_verbs() {
+        let of = |s: &str, flags| match named(&w(s), flags) {
+            Named::Extension(n) => std::format!("ext {}", std::string::String::from_utf16(n).unwrap()),
+            Named::Clsid(n) => std::format!("clsid {}", std::string::String::from_utf16(n).unwrap()),
+            Named::Executable(n) => std::format!("exe {}", std::string::String::from_utf16(n).unwrap()),
+            Named::Class(n) => std::format!("class {}", std::string::String::from_utf16(n).unwrap()),
+        };
+        assert_eq!(of(".txt", 0), "ext .txt");
+        assert_eq!(of(r"C:\a.b\c.txt", 0), "ext .txt");
+        assert_eq!(of(r"\\host\c.tar.gz", 0), "ext .gz");
+        assert_eq!(of(r"C:\a.b\c", 0), "ext ");
+        assert_eq!(of("c.txt", 0), "class c.txt");
+        assert_eq!(of("{0}", 0), "clsid {0}");
+        assert_eq!(of("http://a/b.c", 0), "class http://a/b.c");
+        assert_eq!(of(r"D:\x\notepad.exe", ASSOCF_OPEN_BYEXENAME), "exe notepad.exe");
+        assert_eq!((first_verb(&w("edit,open")), first_verb(&w("open")), first_verb(&w("a , b"))), (4, 4, 1));
+        assert_eq!(
+            (stem(&w(r"C:\x.y\cmd.exe")), stem(&w("a.b.dll")), stem(&w("cmd"))),
+            (&w("cmd")[..], &w("a.b")[..], &w("cmd")[..])
+        );
     }
 
     #[test]
     fn programs_of_commands() {
-        let w = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
-        let of = |s: &str, remap| {
+        let of = |s: &str| {
             let c = w(s);
-            std::string::String::from_utf16(&c[program(&c, remap)]).unwrap()
+            let p = program(&c);
+            (std::string::String::from_utf16(&c[p.name]).unwrap(), p.quoted, p.hosted)
         };
-        assert_eq!(of(r#""C:\my app\view.exe" "%1""#, false), r"C:\my app\view.exe");
-        assert_eq!(of(r"C:\my app\view.exe %1", false), r"C:\my app\view.exe");
-        assert_eq!(of("  view.exe", false), "view.exe");
-        assert_eq!(of("view %1", false), "view");
-        assert_eq!(of("", false), "");
-        assert_eq!(of("\"", false), "");
-        assert_eq!(of("\"open", false), "open");
-        assert_eq!(of(r"rundll32.exe C:\a\b.dll,Entry %1", false), "rundll32.exe");
-        assert_eq!(of(r"rundll32.exe C:\a\b.dll,Entry %1", true), r"C:\a\b.dll");
-        assert_eq!(of(r#""C:\s\RUNDLL32.EXE" "C:\a b\c.dll",Entry"#, true), r"C:\a b\c.dll");
-        assert_eq!(of("rundll32.exe", true), "rundll32.exe");
-        assert_eq!(of("\"rundll32", true), "rundll32");
+        let is = |s: &str, name: &str, quoted, hosted| assert_eq!(of(s), (name.into(), quoted, hosted), "{s}");
+        is(r#""C:\my app\view.exe" "%1""#, r"C:\my app\view.exe", true, false);
+        is(r"C:\my app\view.exe %1", r"C:\my app\view.exe", false, false);
+        is("  view.exe", "view.exe", false, false);
+        is("view %1", "view", false, false);
+        is("", "", false, false);
+        is("\"", "", true, false);
+        is("\"open", "open", true, false);
+        is(r"rundll32.exe C:\a\b.dll,Entry %1", r"C:\a\b.dll", false, true);
+        is(r#""C:\s\RUNDLL32.EXE" "C:\a b\c.dll",Entry"#, r"C:\a b\c.dll", true, true);
+        is("rundll32.exe", "", false, true);
+        is("rundll32.exe   ", "", false, true);
+        is("\"rundll32", "", false, true);
         assert_eq!(file_name(&w(r"a\b/c.exe")), w("c.exe"));
-        assert_eq!(scheme(&w("http://x")[..]), 4);
-        assert_eq!(scheme(&w("http")[..]), 4);
-        assert_eq!(kind(&w("http:x")[..], ASSOCF_IS_FULL_URI), Kind::Uri);
     }
 
     #[test]
     fn places_and_types() {
-        let w = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
         assert_eq!(place(0), None);
         assert_eq!(place(24), None);
         assert_eq!(place(u32::MAX), None);
-        assert_eq!(place(21), Some(Place::Unknown));
-        assert_eq!(place(7), Some(Place::Dde("")));
+        assert_eq!(place(6), Some(Place::Gone));
         assert!((1..24).all(|i| place(i).is_some()));
         assert_eq!(perceived_name(&w("Video")), 4);
         assert_eq!(perceived_name(&w("contacts")), 10);
         assert_eq!(perceived_name(&w("orchard")), CUSTOM);
-        assert_eq!(perceived_builtin(&w(".PNG")), Some((2, "image")));
+        let png = perceived_builtin(&w(".PNG")).unwrap();
+        assert_eq!((png.kind, png.name()), (2, Some("image")));
+        assert_eq!(perceived_builtin(&w(".lnk")).unwrap().name(), None);
+        assert_eq!(perceived_registered(&w("orchard")).name(), None);
         assert_eq!(perceived_builtin(&w(".orchard")), None);
         assert_eq!(perceived_builtin(&[]), None);
         assert!(is_dangerous(&w(".ExE")) && !is_dangerous(&w("exe")) && !is_dangerous(&w(".txt")));

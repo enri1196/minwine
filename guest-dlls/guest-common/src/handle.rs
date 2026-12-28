@@ -215,6 +215,16 @@ impl HKey {
 #[cfg(target_arch = "x86")]
 impl crate::ptr::Arg32 for HKey {}
 
+impl crate::com::Arg for HKey {
+    type Passed = HKey;
+    fn pass(self) -> HKey {
+        self
+    }
+    fn take(passed: HKey) -> HKey {
+        passed
+    }
+}
+
 crate::handle_types! {
     /// A heap's handle: the address of its header, so it widens as an address
     /// does. A heap of a 32-bit program may be above 2 GB.
