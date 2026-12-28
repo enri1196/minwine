@@ -8,7 +8,7 @@
 //!   a reference per timer and its own, and, made on first need, a pool of
 //!   one persistent thread for `WT_EXECUTEINTIMERTHREAD` and
 //!   `WT_EXECUTEINPERSISTENTTHREAD` callbacks (run r1 q-intimerthread: one
-//!   thread for both timers).
+//!   thread for both timers), which ends with the queue (D1427).
 //! - A **timer** is a heap block around a `TP_TIMER` whose callback calls
 //!   `WAITORTIMERCALLBACK(Parameter, TRUE)`. A one-shot timer that fired is
 //!   spent: `RtlUpdateTimer` answers success and changes nothing (run r1
@@ -23,6 +23,10 @@
 //!   starts after a delete has returned. The block goes when no callback
 //!   can reach it. A callback deleting its own timer gets `STATUS_PENDING`,
 //!   with `INVALID_HANDLE_VALUE` too (Windows would wait for itself).
+//! - One caller deletes a timer: whoever marks it. A second one raises
+//!   `STATUS_INVALID_PARAMETER` (native run A31; Windows ends the process where the
+//!   first deleted the timer and not its queue, run A32). An update of a timer that is
+//!   being deleted is a success that changes nothing (run A32).
 //! - A queue deletion deletes every timer the same way; its event is
 //!   signalled when the last of them is done. The timers deleted before it
 //!   count, while their callbacks run: it waits for them, or answers
@@ -31,85 +35,87 @@
 //!
 //! The queue and timer arguments are dereferenced as Windows does: a value
 //! that is not one faults in the caller (run r3 q-create-*-queue).
-
 //!
 //! The queue, its timers and its environment are process-heap blocks, the
-//! structs below, boxed and handed out as their addresses, then reached
+//! structs below, handed out as their addresses, then reached
 //! through `GuestPtr` field projections only (D688 rule 1).
 
-use alloc::boxed::Box;
+use core::ffi::c_void;
+use core::mem::{ManuallyDrop, size_of};
 
-use guest_common::field;
-use nt_types::NtStatus;
+use guest_common::handle::Handle;
+use guest_common::{field, locked_field};
 use nt_types::abi::TpCallbackEnvironV3;
+use nt_types::{NtStatus, pick};
 
-use crate::heap::ProcessHeap;
+use crate::heap::HeapBlock;
 use crate::pool::{
-    TpAllocPool, TpAllocTimer, TpReleaseTimer, TpSetPoolMaxThreads, TpSetPoolMinThreads, TpSetTimer, TpSimpleTryPost,
-    TpWaitForTimer,
+    CallbackInstance, Pool, Timer, TimerCallback, TpAllocPool, TpAllocTimer, TpReleasePool, TpReleaseTimer,
+    TpSetPoolMaxThreads, TpSetPoolMinThreads, TpSetTimer, TpSimpleTryPost, TpWaitForTimer, refuse,
 };
-use crate::ptr::{self, GuestPtr, addr_of, call2, fetch_add_u64, load_u32, load_u64, store_u32, store_u64, write_ptr};
+use crate::ptr::{self, FnPtr, GuestFn, GuestPtr};
 use crate::stubs;
-use crate::sync::{
-    RtlAcquireSRWLockExclusive as lock, RtlReleaseSRWLockExclusive as unlock, wait_changed, wake_word_all,
-};
-use nt_types::{Ptr, SPtr};
+use crate::sync::{GuestMutex, wait_changed, wake_word_all};
 
 nt_types::abi_struct! {
-    #[layout(size = 56, no_padding)]
+    #[layout(size = 56, x86 = 56, no_padding)]
     /// A timer queue: a 56-byte process-heap block a program can see in a heap
     /// walk, whose address is its `HANDLE` (D688 rules 3 and 4). Its magic is
     /// read first by `RtlCreateTimer` and cleared first when it is freed (rule
     /// 10); its words are reached through field projections only (rule 1).
     #[repr(C)]
-    #[derive(Default)]
-    struct TimerQueue {
+    pub struct TimerQueue {
         /// [`QUEUE_MAGIC`] while it lives.
-        magic: u32 = 0,
-        _pad0: u32 = 4,
+        magic: u32 = 0 | 0,
+        _pad0: u32 = 4 | 4,
         /// Its references: the program's and one per timer; changed only
         /// atomically.
-        refs: u64 = 8,
-        /// The one-thread pool and its callback environment (0 until needed).
-        pool: u64 = 16,
-        env: u64 = 24,
-        /// The SRW lock over its timer list, and the list's first timer.
-        lock: u64 = 32,
-        head: u64 = 40,
+        refs: u64 = 8 | 8,
+        /// The environment of its one-thread pool ([`OneThread`]), NULL until needed.
+        one_thread: EnvPtr = 16 | 16,
+        _pad1: [u8; pick(0, 4)] = 24 | 20,
+        timers: GuestMutex<Timers> = 24 | 24,
         /// Signalled when the last reference goes (a deletion's event).
-        event: u64 = 48,
+        event: Handle = 40 | 40,
+        _pad2: [u8; pick(8, 12)] = 48 | 44,
     }
 }
 
+/// A queue's timers: the first of them.
+#[repr(C)]
+struct Timers {
+    head: TimerPtr,
+    _pad: [u8; pick(0, 4)],
+}
+
 nt_types::abi_struct! {
-    #[layout(size = 96, no_padding)]
+    #[layout(size = 96, x86 = 96, no_padding)]
     /// A timer of a queue: a 96-byte process-heap block around a `TP_TIMER`,
     /// whose address is its `HANDLE` (D688 rules 3 and 4). Its magic is
     /// cleared first when it is freed (rule 10).
     #[repr(C)]
-    #[derive(Default)]
-    struct QueueTimer {
+    pub struct QueueTimer {
         /// [`TIMER_MAGIC`] while it lives.
-        magic: u32 = 0,
-        _pad0: u32 = 4,
-        queue: u64 = 8,
-        /// The pool timer.
-        tp: u64 = 16,
-        /// `WAITORTIMERCALLBACK` and its parameter.
-        callback: u64 = 24,
-        param: u64 = 32,
-        period: u32 = 40,
-        _pad1: u32 = 44,
+        magic: u32 = 0 | 0,
+        /// The period, and three flags: whether it is being deleted, which changes only
+        /// from 0 to 1 by one atomic operation, and whether it is a one-shot timer that
+        /// fired (spent).
+        period: u32 = 4 | 4,
+        deleted: u32 = 8 | 8,
+        fired: u32 = 12 | 12,
         /// Callbacks running now, and the thread of the last one to start.
-        running: u64 = 48,
-        runner: u64 = 56,
-        deleted: u64 = 64,
-        /// A one-shot timer that fired (spent).
-        fired: u64 = 72,
+        running: u64 = 16 | 16,
+        runner: u64 = 24 | 24,
+        queue: QueuePtr = 32 | 32,
+        /// The pool timer.
+        pool_timer: GuestPtr<Timer> = 40 | 36,
+        callback: FnPtr<WaitOrTimerCallback> = 48 | 40,
+        parameter: GuestPtr<c_void> = 56 | 44,
         /// The event to signal when a deferred deletion is done.
-        event: u64 = 80,
-        /// The next timer of its queue.
-        next: u64 = 88,
+        event: Handle = 64 | 48,
+        /// The next timer of its queue, under the queue's lock.
+        next: TimerPtr = 72 | 52,
+        _pad: [u8; pick(16, 40)] = 80 | 56,
     }
 }
 
@@ -117,315 +123,370 @@ type QueuePtr = GuestPtr<TimerQueue>;
 type TimerPtr = GuestPtr<QueueTimer>;
 type EnvPtr = GuestPtr<TpCallbackEnvironV3>;
 
-/// The blocks this module boxes, hands out as addresses ([`hand_out`]) and
-/// takes back to free ([`free`], through `ptr::tqueue_block_from_raw`): a
-/// queue, a timer, a queue's one-thread environment.
-pub(crate) trait TqueueBlock {}
-
-impl TqueueBlock for TimerQueue {}
-impl TqueueBlock for QueueTimer {}
-impl TqueueBlock for TpCallbackEnvironV3 {}
-
-/// A zeroed `T` boxed on the process heap and handed out as its address,
-/// until [`free`]; `None` without memory.
-fn hand_out<T: TqueueBlock + Default>() -> Option<GuestPtr<T>> {
-    let b = guest_common::try_box!(T::default(), ProcessHeap::new()).ok()?;
-    Some(GuestPtr::new(Box::into_raw_with_allocator(b).0 as u64))
-}
-
-/// Take back a block [`hand_out`] handed out, and free it; NULL is nothing.
-fn free<T: TqueueBlock>(p: GuestPtr<T>) {
-    if !p.is_null() {
-        drop(ptr::tqueue_block_from_raw::<T>(p.addr()));
-    }
-}
+/// `WAITORTIMERCALLBACK`
+pub(crate) type WaitOrTimerCallback = extern "system" fn(parameter: GuestPtr<c_void>, timed_out: u32);
 
 const QUEUE_MAGIC: u32 = 0x5154_574D; // "MWTQ"
 const TIMER_MAGIC: u32 = 0x5454_574D; // "MWTT"
 const WT_EXECUTEINTIMERTHREAD: u32 = 0x20;
 const WT_EXECUTEINPERSISTENTTHREAD: u32 = 0x80;
-const INVALID_HANDLE_VALUE: u64 = u64::MAX;
 /// `INFINITE` as a due time: never.
 const NEVER: u32 = u32::MAX;
 
-/// Drop a reference to queue `qp`; the last frees it, after signalling its
-/// event: then it is true. Its pool stays (a pool is never released, as the
-/// default one).
-fn release_queue(qp: QueuePtr) -> bool {
-    let refs = field!(qp, TimerQueue.refs).addr();
-    let last = fetch_add_u64(refs, u64::MAX) == 1;
-    if last {
-        let ev = field!(qp, TimerQueue.event).read();
-        if ev != 0 {
-            stubs::NtSetEvent(nt_types::narrow(ev), 0);
-        }
-        // `timer_thread_env`'s environment, then the queue the program had.
-        free(EnvPtr::new(field!(qp, TimerQueue.env).read()));
-        store_u32(field!(qp, TimerQueue.magic).addr(), 0);
-        free(qp);
-    } else {
-        // For `wait_for_timers`, which may have freed the queue by now: only
-        // the address counts.
-        wake_word_all(GuestPtr::<u64>::new(refs));
-    }
-    last
+/// How a caller that ends a timer, a queue or a registered wait learns that the last
+/// callback is over.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Completion {
+    /// `INVALID_HANDLE_VALUE`: the call waits for it.
+    Wait,
+    /// This event is signaled; none for NULL.
+    Event(Handle),
 }
 
-/// Wait until the timers of `qp`, all deleted, are gone. False, at once, when
-/// one of them runs this callback, which would wait for itself.
-fn wait_for_timers(qp: QueuePtr) -> bool {
-    lock(field!(qp, TimerQueue.lock).cast());
-    let mut tm = TimerPtr::new(field!(qp, TimerQueue.head).read());
-    while !tm.is_null() && !runs_here(tm) {
-        tm = TimerPtr::new(field!(tm, QueueTimer.next).read());
+impl Completion {
+    pub(crate) fn of(event: Handle) -> Completion {
+        if event == Handle::INVALID { Completion::Wait } else { Completion::Event(event) }
     }
-    unlock(field!(qp, TimerQueue.lock).cast());
-    let refs = field!(qp, TimerQueue.refs).addr();
-    while tm.is_null() {
-        let v = load_u64(refs);
+
+    /// The event to signal, NULL for none.
+    pub(crate) fn event(self) -> Handle {
+        match self {
+            Completion::Wait => Handle::NULL,
+            Completion::Event(event) => event,
+        }
+    }
+}
+
+/// Signal `event`, unless it is NULL.
+pub(crate) fn signal(event: Handle) {
+    if !event.is_null() {
+        stubs::NtSetEvent(event.arg(), 0);
+    }
+}
+
+/// A pool of one thread that stays, and the environment that names it, a heap block.
+struct OneThread(HeapBlock);
+
+impl OneThread {
+    fn new() -> Option<OneThread> {
+        let block = HeapBlock::new_zeroed(size_of::<TpCallbackEnvironV3>() as u64)?;
+        let mut pool = GuestPtr::<Pool>::null();
+        if TpAllocPool(GuestPtr::of(&mut pool), GuestPtr::null()) != NtStatus::SUCCESS {
+            return None;
+        }
+        TpSetPoolMaxThreads(pool, 1);
+        TpSetPoolMinThreads(pool, 1);
+        block.start().write(TpCallbackEnvironV3 { version: 3, pool: pool.arg(), ..Default::default() });
+        Some(OneThread(block))
+    }
+
+    /// The one whose environment is at `e`, taken back; none for NULL.
+    fn from_raw(e: EnvPtr) -> Option<OneThread> {
+        HeapBlock::from_raw(e.addr()).map(OneThread) // raw-address: guest-common's owner takes a number
+    }
+
+    fn environment(&self) -> EnvPtr {
+        self.0.start()
+    }
+}
+
+impl Drop for OneThread {
+    fn drop(&mut self) {
+        TpReleasePool(field!(self.environment(), TpCallbackEnvironV3.pool).cast().read());
+    }
+}
+
+/// The environment of `queue`'s one thread, made on first need.
+fn one_thread(queue: QueuePtr) -> Option<EnvPtr> {
+    let has = field!(queue, TimerQueue.one_thread);
+    if has.load().is_null() {
+        let new = OneThread::new()?;
+        if has.compare_exchange(GuestPtr::null(), new.environment()) {
+            // The queue's, until `release_queue`.
+            let _ = ManuallyDrop::new(new);
+        }
+    }
+    Some(has.load())
+}
+
+/// Drop a reference to `queue`; the last frees it, then signals its event: then it is
+/// true.
+fn release_queue(queue: QueuePtr) -> bool {
+    let refs = field!(queue, TimerQueue.refs);
+    if refs.fetch_sub(1) != 1 {
+        // For `wait_for_timers`, which may have freed the queue by now: only
+        // the address counts.
+        wake_word_all(refs);
+        return false;
+    }
+    let event = field!(queue, TimerQueue.event).read();
+    drop(OneThread::from_raw(field!(queue, TimerQueue.one_thread).load()));
+    field!(queue, TimerQueue.magic).store(0);
+    drop(HeapBlock::from_raw(queue.addr())); // raw-address: as above
+    signal(event);
+    true
+}
+
+/// Wait until the timers of `queue`, all deleted, are gone. False, at once, when
+/// one of them runs this callback, which would wait for itself.
+fn wait_for_timers(queue: QueuePtr) -> bool {
+    if find(queue, runs_here).is_some() {
+        return false;
+    }
+    let refs = field!(queue, TimerQueue.refs);
+    loop {
+        let v = refs.load();
         // In an exit nobody is left to end them (`pool::wait_idle`).
         if v == 1 || crate::exit::alone() {
             return true;
         }
-        wait_changed(GuestPtr::<u64>::new(refs), v);
+        wait_changed(refs, v);
     }
-    false
 }
 
-/// Is this thread in `tm`'s callback?
-fn runs_here(tm: TimerPtr) -> bool {
-    load_u64(field!(tm, QueueTimer.running).addr()) != 0
-        && load_u64(field!(tm, QueueTimer.runner).addr()) == crate::sync::thread_id()
+/// The first timer of `queue` that is `wanted`, which is asked under the queue's lock.
+fn find(queue: QueuePtr, wanted: impl Fn(TimerPtr) -> bool) -> Option<TimerPtr> {
+    let timers = field!(queue, TimerQueue.timers).lock();
+    let mut timer = locked_field!(timers, Timers.head).read();
+    while !timer.is_null() {
+        if wanted(timer) {
+            return Some(timer);
+        }
+        timer = field!(timer, QueueTimer.next).read();
+    }
+    None
 }
 
-/// Arm `tp` to `due` milliseconds from now, every `period` (0: once);
+/// Is this thread in `timer`'s callback?
+fn runs_here(timer: TimerPtr) -> bool {
+    field!(timer, QueueTimer.running).load() != 0 && field!(timer, QueueTimer.runner).load() == crate::sync::thread_id()
+}
+
+/// Whoever this is true for deletes `timer`: one caller.
+fn claim(timer: TimerPtr) -> bool {
+    field!(timer, QueueTimer.deleted).swap(1) == 0
+}
+
+/// Arm `timer` to `due` milliseconds from now, every `period` (0: once);
 /// `NEVER` disarms it.
-fn arm(tp: u64, due: u32, period: u32) {
+fn arm(timer: TimerPtr, due: u32, period: u32) {
+    let pool_timer = field!(timer, QueueTimer.pool_timer).read();
     if due == NEVER {
-        TpSetTimer(nt_types::narrow(tp), 0, 0, 0);
+        TpSetTimer(pool_timer, GuestPtr::null(), 0, 0);
         return;
     }
-    let mut li = -(i64::from(due) * 10_000);
-    TpSetTimer(nt_types::narrow(tp), nt_types::narrow(addr_of(&mut li)), period, 0);
+    let mut at = -(i64::from(due) * 10_000);
+    TpSetTimer(pool_timer, GuestPtr::of(&mut at), period, 0);
 }
 
 /// The pool callback: the timer's callback, unless the timer is deleted.
-extern "system" fn fire(_instance: Ptr, tm: Ptr, _tp: Ptr) {
-    let tm = TimerPtr::new(nt_types::wide(tm));
-    let running = field!(tm, QueueTimer.running).addr();
-    fetch_add_u64(running, 1);
-    if load_u64(field!(tm, QueueTimer.deleted).addr()) == 0 {
-        store_u64(field!(tm, QueueTimer.runner).addr(), crate::sync::thread_id());
-        if load_u32(field!(tm, QueueTimer.period).addr()) == 0 {
-            store_u64(field!(tm, QueueTimer.fired).addr(), 1);
+extern "system" fn fire(_: GuestPtr<CallbackInstance>, timer: GuestPtr<c_void>, _: GuestPtr<Timer>) {
+    let timer: TimerPtr = timer.cast();
+    let running = field!(timer, QueueTimer.running);
+    running.fetch_add(1);
+    if field!(timer, QueueTimer.deleted).load() == 0 {
+        field!(timer, QueueTimer.runner).store(crate::sync::thread_id());
+        if field!(timer, QueueTimer.period).load() == 0 {
+            field!(timer, QueueTimer.fired).store(1);
         }
-        // WAITORTIMERCALLBACK(Parameter, TimerOrWaitFired = TRUE).
-        call2(field!(tm, QueueTimer.callback).read(), field!(tm, QueueTimer.param).read(), 1);
+        let callback = field!(timer, QueueTimer.callback).read().addr(); // raw-address: NULL is called, and faults
+        GuestFn::<WaitOrTimerCallback>::new(callback).call((field!(timer, QueueTimer.parameter).read(), 1));
     }
-    if fetch_add_u64(running, u64::MAX) == 1 {
-        wake_word_all(GuestPtr::<u64>::new(running));
+    if running.fetch_sub(1) == 1 {
+        wake_word_all(running);
     }
 }
 
-/// Unlink `tm` from its queue, release its pool timer and its block.
-fn finish(tm: TimerPtr) {
-    let qp = QueuePtr::new(field!(tm, QueueTimer.queue).read());
-    lock(field!(qp, TimerQueue.lock).cast());
-    let mut at = field!(qp, TimerQueue.head);
-    while at.read() != 0 {
-        if at.read() == tm.addr() {
-            at.write(field!(tm, QueueTimer.next).read());
-            break;
+/// A timer that is on no queue's list: its pool timer and its block.
+struct LooseTimer(TimerPtr);
+
+impl LooseTimer {
+    fn new(
+        queue: QueuePtr,
+        callback: FnPtr<WaitOrTimerCallback>,
+        parameter: GuestPtr<c_void>,
+        period: u32,
+        e: EnvPtr,
+    ) -> Result<LooseTimer, NtStatus> {
+        let block = HeapBlock::new_zeroed(size_of::<QueueTimer>() as u64).ok_or(NtStatus::NO_MEMORY)?;
+        let timer: TimerPtr = block.start();
+        let pool_timer = field!(timer, QueueTimer.pool_timer);
+        let status = TpAllocTimer(pool_timer, FnPtr::<TimerCallback>::of(fire), timer.cast(), e);
+        if status != NtStatus::SUCCESS {
+            return Err(status);
         }
-        at = field!(TimerPtr::new(at.read()), QueueTimer.next);
+        field!(timer, QueueTimer.magic).store(TIMER_MAGIC);
+        field!(timer, QueueTimer.queue).write(queue);
+        field!(timer, QueueTimer.callback).write(callback);
+        field!(timer, QueueTimer.parameter).write(parameter);
+        field!(timer, QueueTimer.period).store(period);
+        let _ = block.into_raw();
+        Ok(LooseTimer(timer))
     }
-    unlock(field!(qp, TimerQueue.lock).cast());
-    TpReleaseTimer(nt_types::narrow(field!(tm, QueueTimer.tp).read()));
-    let ev = field!(tm, QueueTimer.event).read();
-    store_u32(field!(tm, QueueTimer.magic).addr(), 0);
-    free(tm);
-    if ev != 0 {
-        stubs::NtSetEvent(nt_types::narrow(ev), 0);
+
+    /// Put the timer on its queue's list, which has it from now on.
+    fn link(self) -> TimerPtr {
+        let timer = ManuallyDrop::new(self).0;
+        let queue = field!(timer, QueueTimer.queue).read();
+        field!(queue, TimerQueue.refs).fetch_add(1);
+        let timers = field!(queue, TimerQueue.timers).lock();
+        let head = locked_field!(timers, Timers.head);
+        field!(timer, QueueTimer.next).write(head.read());
+        head.write(timer);
+        timer
     }
-    release_queue(qp);
+
+    /// `timer`, which has no callback left, off its queue's list.
+    fn unlink(timer: TimerPtr) -> LooseTimer {
+        let queue = field!(timer, QueueTimer.queue).read();
+        let timers = field!(queue, TimerQueue.timers).lock();
+        let head = locked_field!(timers, Timers.head);
+        let next = field!(timer, QueueTimer.next).read();
+        if head.read() == timer {
+            head.write(next);
+        } else {
+            let mut at = head.read();
+            while !at.is_null() {
+                let link = field!(at, QueueTimer.next);
+                at = link.read();
+                if at == timer {
+                    link.write(next);
+                    break;
+                }
+            }
+        }
+        LooseTimer(timer)
+    }
+}
+
+impl Drop for LooseTimer {
+    fn drop(&mut self) {
+        TpReleaseTimer(field!(self.0, QueueTimer.pool_timer).read());
+        field!(self.0, QueueTimer.magic).store(0);
+        drop(HeapBlock::from_raw(self.0.addr())); // raw-address: as above
+    }
+}
+
+/// `timer`, whose last callback is over, goes.
+fn finish(timer: TimerPtr) {
+    let (queue, event) = (field!(timer, QueueTimer.queue).read(), field!(timer, QueueTimer.event).read());
+    drop(LooseTimer::unlink(timer));
+    signal(event);
+    release_queue(queue);
 }
 
 /// A deferred deletion, on a pool worker: wait for the timer's running
 /// callbacks (another thread's), then finish it.
-extern "system" fn finish_later(_instance: Ptr, tm: Ptr) {
-    let tm = TimerPtr::new(nt_types::wide(tm));
-    TpWaitForTimer(nt_types::narrow(field!(tm, QueueTimer.tp).read()), 1);
-    finish(tm);
+extern "system" fn finish_later(_: GuestPtr<CallbackInstance>, timer: GuestPtr<c_void>) {
+    let timer: TimerPtr = timer.cast();
+    TpWaitForTimer(field!(timer, QueueTimer.pool_timer).read(), 1);
+    finish(timer);
 }
 
-/// Delete timer `tm` (`event` as RtlDeleteTimer takes it).
-fn delete(tm: TimerPtr, event: u64) -> NtStatus {
-    store_u64(field!(tm, QueueTimer.deleted).addr(), 1);
-    let tp = field!(tm, QueueTimer.tp).read();
-    TpSetTimer(nt_types::narrow(tp), 0, 0, 0);
-    let running = load_u64(field!(tm, QueueTimer.running).addr());
-    let own = runs_here(tm);
-    if running == 0 || (event == INVALID_HANDLE_VALUE && !own) {
-        // Queued callbacks are dropped; a running one is waited for.
-        TpWaitForTimer(nt_types::narrow(tp), 1);
-        if event != INVALID_HANDLE_VALUE && event != 0 {
-            field!(tm, QueueTimer.event).write(event);
-        }
-        finish(tm);
-        return NtStatus::SUCCESS;
+/// Delete `timer`, which the caller has [claimed](claim).
+fn delete(timer: TimerPtr, completion: Completion) -> NtStatus {
+    let pool_timer = field!(timer, QueueTimer.pool_timer).read();
+    field!(timer, QueueTimer.event).write(completion.event());
+    TpSetTimer(pool_timer, GuestPtr::null(), 0, 0);
+    let (running, own) = (field!(timer, QueueTimer.running).load() != 0, runs_here(timer));
+    if running
+        && (completion != Completion::Wait || own)
+        && TpSimpleTryPost(FnPtr::of(finish_later), timer.cast(), GuestPtr::null()) == NtStatus::SUCCESS
+    {
+        return NtStatus::PENDING;
     }
-    if event != INVALID_HANDLE_VALUE {
-        field!(tm, QueueTimer.event).write(event);
+    // No worker for the deferred part: wait here, unless that is this
+    // callback's own thread (then the block is left, visibly).
+    if own {
+        return NtStatus::INSUFFICIENT_RESOURCES;
     }
-    if TpSimpleTryPost(nt_types::narrow(finish_later as *const () as u64), nt_types::narrow(tm.addr()), 0) != 0 {
-        // No worker for the deferred part: wait here, unless that is this
-        // callback's own thread (then the block is left, visibly).
-        if own {
-            return NtStatus::INSUFFICIENT_RESOURCES;
-        }
-        TpWaitForTimer(nt_types::narrow(tp), 1);
-        finish(tm);
-        return NtStatus::SUCCESS;
-    }
-    NtStatus::PENDING
-}
-
-/// The queue's one-thread environment, made on first need; 0 if it cannot be.
-fn timer_thread_env(qp: QueuePtr) -> u64 {
-    lock(field!(qp, TimerQueue.lock).cast());
-    let mut env = field!(qp, TimerQueue.env).read();
-    if env == 0 {
-        let mut pool = 0u64;
-        if TpAllocPool(nt_types::narrow(addr_of(&mut pool)), 0) == 0 {
-            TpSetPoolMaxThreads(nt_types::narrow(pool), 1);
-            TpSetPoolMinThreads(nt_types::narrow(pool), 1);
-            if let Some(e) = hand_out::<TpCallbackEnvironV3>() {
-                store_u32(field!(e, TpCallbackEnvironV3.version).addr(), 3);
-                field!(e, TpCallbackEnvironV3.pool).write(nt_types::narrow(pool));
-                field!(qp, TimerQueue.pool).write(pool);
-                // The queue's until `release_queue`.
-                env = e.addr();
-                field!(qp, TimerQueue.env).write(env);
-            }
-        }
-    }
-    unlock(field!(qp, TimerQueue.lock).cast());
-    env
+    // Queued callbacks are dropped; a running one is waited for.
+    TpWaitForTimer(pool_timer, 1);
+    finish(timer);
+    NtStatus::SUCCESS
 }
 
 /// `NTSTATUS RtlCreateTimerQueue(PHANDLE TimerQueueHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCreateTimerQueue(out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    if out == 0 {
-        return NtStatus::INVALID_PARAMETER.to_raw();
-    }
-    let Some(queue) = hand_out::<TimerQueue>() else { return NtStatus::NO_MEMORY.to_raw() };
-    store_u32(field!(queue, TimerQueue.magic).addr(), QUEUE_MAGIC);
-    store_u64(field!(queue, TimerQueue.refs).addr(), 1);
+pub extern "system" fn RtlCreateTimerQueue(out: GuestPtr<QueuePtr>) -> NtStatus {
+    let Some(block) = HeapBlock::new_zeroed(size_of::<TimerQueue>() as u64) else { return NtStatus::NO_MEMORY };
+    let queue: QueuePtr = block.start();
+    field!(queue, TimerQueue.magic).store(QUEUE_MAGIC);
+    field!(queue, TimerQueue.refs).store(1);
     // The program's reference, until `release_queue` drops the last.
-    write_ptr(out, queue.addr());
-    NtStatus::SUCCESS.to_raw()
+    crate::heap::give(out, block);
+    NtStatus::SUCCESS
 }
 
 /// `NTSTATUS RtlCreateTimer(HANDLE TimerQueueHandle, PHANDLE Handle,
 /// WAITORTIMERCALLBACKFUNC Function, PVOID Context, ULONG DueTime, ULONG
-/// Period, ULONG Flags)`: milliseconds.
+/// Period, ULONG Flags)`: milliseconds. Without a place for its handle there is no
+/// timer (native run A31).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCreateTimer(
-    queue: SPtr,
-    out: Ptr,
-    callback: Ptr,
-    context: Ptr,
+    queue: QueuePtr,
+    out: GuestPtr<TimerPtr>,
+    callback: FnPtr<WaitOrTimerCallback>,
+    context: GuestPtr<c_void>,
     due: u32,
     period: u32,
     flags: u32,
-) -> u32 {
-    let queue = nt_types::wide_s(queue);
-    let out = nt_types::wide(out);
-    let callback = nt_types::wide(callback);
-    let context = nt_types::wide(context);
-    let queue = QueuePtr::new(queue);
+) -> NtStatus {
     // The queue is read first: a value that is not one faults (run r4
     // rtl-create-timer-null-queue).
-    if load_u32(field!(queue, TimerQueue.magic).addr()) != QUEUE_MAGIC {
-        return NtStatus::INVALID_PARAMETER_1.to_raw();
+    if field!(queue, TimerQueue.magic).load() != QUEUE_MAGIC {
+        return NtStatus::INVALID_PARAMETER_1;
     }
-    let env = if flags & (WT_EXECUTEINTIMERTHREAD | WT_EXECUTEINPERSISTENTTHREAD) != 0 {
-        match timer_thread_env(queue) {
-            0 => return NtStatus::NO_MEMORY.to_raw(),
-            e => e,
-        }
-    } else {
-        0
+    let mut e = GuestPtr::null();
+    if flags & (WT_EXECUTEINTIMERTHREAD | WT_EXECUTEINPERSISTENTTHREAD) != 0 {
+        let Some(one_thread) = one_thread(queue) else { return NtStatus::NO_MEMORY };
+        e = one_thread;
+    }
+    let timer = match LooseTimer::new(queue, callback, context, period, e) {
+        Ok(timer) => timer,
+        Err(status) => return status,
     };
-    let Some(tm) = hand_out::<QueueTimer>() else { return NtStatus::NO_MEMORY.to_raw() };
-    let mut tp = 0u64;
-    let s = TpAllocTimer(
-        nt_types::narrow(addr_of(&mut tp)),
-        nt_types::narrow(fire as *const () as u64),
-        nt_types::narrow(tm.addr()),
-        nt_types::narrow(env),
-    );
-    if s != 0 {
-        free(tm);
-        return s;
-    }
-    // The queue's list and the program's handle, until the timer is
-    // deleted.
-    store_u32(field!(tm, QueueTimer.magic).addr(), TIMER_MAGIC);
-    field!(tm, QueueTimer.queue).write(queue.addr());
-    field!(tm, QueueTimer.tp).write(tp);
-    field!(tm, QueueTimer.callback).write(callback);
-    field!(tm, QueueTimer.param).write(context);
-    store_u32(field!(tm, QueueTimer.period).addr(), period);
-    fetch_add_u64(field!(queue, TimerQueue.refs).addr(), 1);
-    lock(field!(queue, TimerQueue.lock).cast());
-    field!(tm, QueueTimer.next).write(field!(queue, TimerQueue.head).read());
-    field!(queue, TimerQueue.head).write(tm.addr());
-    unlock(field!(queue, TimerQueue.lock).cast());
-    write_ptr(out, tm.addr());
-    arm(tp, due, period);
-    NtStatus::SUCCESS.to_raw()
+    let (timer, ()) = ptr::keeping(timer, |timer| out.write(timer.0));
+    // The queue's and the program's, until the timer is deleted.
+    arm(timer.link(), due, period);
+    NtStatus::SUCCESS
 }
 
 /// `NTSTATUS RtlUpdateTimer(HANDLE TimerQueueHandle, HANDLE TimerHandle,
 /// ULONG DueTime, ULONG Period)`: the timer's own queue is used whatever
 /// the first argument names, if it is not NULL (run r1 qc-wrong-queue).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUpdateTimer(queue: SPtr, timer: SPtr, due: u32, period: u32) -> u32 {
-    let queue = nt_types::wide_s(queue);
-    let timer = nt_types::wide_s(timer);
-    if queue == 0 {
-        return NtStatus::INVALID_PARAMETER_1.to_raw();
+pub extern "system" fn RtlUpdateTimer(queue: QueuePtr, timer: TimerPtr, due: u32, period: u32) -> NtStatus {
+    if queue.is_null() {
+        return NtStatus::INVALID_PARAMETER_1;
     }
-    if timer == 0 {
-        return NtStatus::INVALID_PARAMETER_2.to_raw();
+    if timer.is_null() {
+        return NtStatus::INVALID_PARAMETER_2;
     }
-    let timer = TimerPtr::new(timer);
-    if load_u64(field!(timer, QueueTimer.deleted).addr()) != 0 || load_u64(field!(timer, QueueTimer.fired).addr()) != 0
-    {
-        return NtStatus::SUCCESS.to_raw();
+    if field!(timer, QueueTimer.magic).load() != TIMER_MAGIC {
+        return refuse();
     }
-    store_u32(field!(timer, QueueTimer.period).addr(), period);
-    arm(field!(timer, QueueTimer.tp).read(), due, period);
-    NtStatus::SUCCESS.to_raw()
+    if field!(timer, QueueTimer.fired).load() == 0 && field!(timer, QueueTimer.deleted).load() == 0 {
+        field!(timer, QueueTimer.period).store(period);
+        arm(timer, due, period);
+    }
+    NtStatus::SUCCESS
 }
 
 /// `NTSTATUS RtlDeleteTimer(HANDLE TimerQueueHandle, HANDLE TimerToCancel,
 /// HANDLE Event)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDeleteTimer(queue: SPtr, timer: SPtr, event: SPtr) -> u32 {
-    let queue = nt_types::wide_s(queue);
-    let timer = nt_types::wide_s(timer);
-    let event = nt_types::wide_s(event);
-    if queue == 0 {
-        return NtStatus::INVALID_PARAMETER_1.to_raw();
+pub extern "system" fn RtlDeleteTimer(queue: QueuePtr, timer: TimerPtr, event: Handle) -> NtStatus {
+    if queue.is_null() {
+        return NtStatus::INVALID_PARAMETER_1;
     }
-    if timer == 0 {
-        return NtStatus::INVALID_PARAMETER_2.to_raw();
+    if timer.is_null() {
+        return NtStatus::INVALID_PARAMETER_2;
     }
-    delete(TimerPtr::new(timer), event).to_raw()
+    if field!(timer, QueueTimer.magic).load() != TIMER_MAGIC || !claim(timer) {
+        return refuse();
+    }
+    delete(timer, Completion::of(event))
 }
 
 /// `NTSTATUS RtlDeleteTimerQueueEx(HANDLE TimerQueueHandle, HANDLE
@@ -434,41 +495,27 @@ pub extern "system" fn RtlDeleteTimer(queue: SPtr, timer: SPtr, event: SPtr) -> 
 /// `INVALID_HANDLE_VALUE`, and the event waits for it, but without a wait the
 /// status is a success (native run 51923981536, D1400).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDeleteTimerQueueEx(queue: SPtr, event: SPtr) -> u32 {
-    let queue = nt_types::wide_s(queue);
-    let event = nt_types::wide_s(event);
-    if queue == 0 {
-        return NtStatus::INVALID_PARAMETER_1.to_raw();
+pub extern "system" fn RtlDeleteTimerQueueEx(queue: QueuePtr, event: Handle) -> NtStatus {
+    if queue.is_null() {
+        return NtStatus::INVALID_PARAMETER_1;
     }
-    let queue = QueuePtr::new(queue);
-    let blocking = event == INVALID_HANDLE_VALUE;
+    let completion = Completion::of(event);
     // The event goes with the queue's last reference: now, or when the
     // last deferred timer deletion is done.
-    if event != 0 && !blocking {
-        field!(queue, TimerQueue.event).write(event);
-    }
+    field!(queue, TimerQueue.event).write(completion.event());
+    let each = if completion == Completion::Wait { completion } else { Completion::Event(Handle::NULL) };
     let mut pending = false;
-    loop {
-        lock(field!(queue, TimerQueue.lock).cast());
-        // The first timer not yet being deleted.
-        let mut tm = TimerPtr::new(field!(queue, TimerQueue.head).read());
-        while !tm.is_null() && load_u64(field!(tm, QueueTimer.deleted).addr()) != 0 {
-            tm = TimerPtr::new(field!(tm, QueueTimer.next).read());
-        }
-        unlock(field!(queue, TimerQueue.lock).cast());
-        if tm.is_null() {
-            break;
-        }
-        pending |= delete(tm, if blocking { INVALID_HANDLE_VALUE } else { 0 }) != NtStatus::SUCCESS;
+    // Claimed under the lock, where it is still on the list and nobody frees it.
+    while let Some(timer) = find(queue, claim) {
+        pending |= delete(timer, each) != NtStatus::SUCCESS;
     }
-    let done = if blocking { wait_for_timers(queue) } else { !pending };
-    if release_queue(queue) || done { NtStatus::SUCCESS } else { NtStatus::PENDING }.to_raw()
+    let done = if completion == Completion::Wait { wait_for_timers(queue) } else { !pending };
+    if release_queue(queue) || done { NtStatus::SUCCESS } else { NtStatus::PENDING }
 }
 
 /// `NTSTATUS RtlDeleteTimerQueue(HANDLE TimerQueueHandle)`: as the Ex form
 /// with no event (run r4 rtl-delete-queue-running: it does not wait).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDeleteTimerQueue(queue: SPtr) -> u32 {
-    let queue = nt_types::wide_s(queue);
-    RtlDeleteTimerQueueEx(nt_types::narrow(queue), 0)
+pub extern "system" fn RtlDeleteTimerQueue(queue: QueuePtr) -> NtStatus {
+    RtlDeleteTimerQueueEx(queue, Handle::NULL)
 }

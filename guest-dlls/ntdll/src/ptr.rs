@@ -57,6 +57,38 @@ mod security {
     unsafe impl Pod for TokenStatistics {}
 }
 
+/// The `Pod` impls of the threads', the pool's and event tracing's types (D1427).
+mod threads {
+    use super::Pod;
+    use crate::etw::{RegHandle, SessionHandle};
+    use crate::pool::Outcome;
+    use crate::twait::WorkItem;
+    use crate::userproc::{ExtendedParameters, InitialTeb, StackSizes, UserProcessInformation};
+
+    // Each structure is `#[repr(C)]` with only integers, handles, `GuestPtr`s and
+    // structures of them, and every padding byte is spelled as a `_pad` field;
+    // `abi_struct!` asserts the sizes and offsets in both widths.
+
+    // SAFETY: as above, no padding, and every bit pattern of each field is
+    // a value.
+    unsafe impl Pod for Outcome {}
+    // SAFETY: as above.
+    unsafe impl Pod for StackSizes {}
+    // SAFETY: as above.
+    unsafe impl Pod for WorkItem {}
+    // SAFETY: as above.
+    unsafe impl Pod for InitialTeb {}
+    // SAFETY: as above.
+    unsafe impl Pod for UserProcessInformation {}
+    // SAFETY: as above.
+    unsafe impl Pod for ExtendedParameters {}
+    // SAFETY: `#[repr(transparent)]` over a `u64`, of which every value is one of the
+    // type.
+    unsafe impl Pod for RegHandle {}
+    // SAFETY: as above.
+    unsafe impl Pod for SessionHandle {}
+}
+
 /// The `Pod` impls of the types that the paths give out (D1426).
 mod paths {
     use super::Pod;
@@ -70,20 +102,6 @@ mod paths {
     unsafe impl Pod for RelativeName {}
 }
 
-/// The `Pod` impls of userproc.rs's structures (D1277).
-mod processes {
-    use super::Pod;
-    use crate::userproc::*;
-
-    // SAFETY: `#[repr(C)]`, integer fields only and no padding, which
-    // `abi_struct!` asserts; every bit pattern of each field is a value.
-    unsafe impl Pod for InitialTeb {}
-    // SAFETY: as above, `SectionImageInformation` being such a structure too.
-    unsafe impl Pod for UserProcessInformation {}
-    // SAFETY: as above.
-    unsafe impl Pod for ExtendedParameters {}
-}
-
 /// The boxes ntdll hands out and takes back, and the `Pod` blocks it reads.
 mod boxes {
     use super::*;
@@ -91,8 +109,6 @@ mod boxes {
 
     use crate::actctx::{ActCtxObject, ActCtxRef, Frame};
     use crate::heap::ProcessHeap;
-    use crate::pool::PoolBlock;
-    use crate::tqueue::TqueueBlock;
     use crate::uilang::LangBlock;
 
     // SAFETY: `#[repr(C)]`: a `u16`, then an array of `u16`s: 2 + 2 * N
@@ -138,41 +154,6 @@ mod boxes {
         // (D683 item 4). Nothing writes a compiled context once it is made;
         // bytes need no alignment.
         unsafe { GuestSlice::new(GuestPtr::<u8>::new(addr), len).as_slice_unchecked() }
-    }
-
-    /// A thread-pool block at `addr` back in the box `pool.rs` handed it out of
-    /// (the step 7 audit's §D unit 10): only `pool::free`, for a pool, a queued
-    /// node, a callback object, a cleanup group or a wait thread's block.
-    pub(crate) fn pool_block_from_raw<T: PoolBlock>(addr: u64) -> Box<T, ProcessHeap> {
-        // SAFETY: every `PoolBlock` is made only by `pool::hand_out`, which boxes
-        // it in a `Box<T, ProcessHeap>` and hands out its address with
-        // `Box::into_raw_with_allocator`. `pool.rs` frees each block once: a
-        // callback object when its last reference goes, a node past the free
-        // list's bound or with its pool, a pool when its last worker ends or
-        // `TpReleasePool` finds none, a wait thread's block or the default pool
-        // only when it could not be published. A pool or cleanup group handle
-        // the program passes (`TpReleasePool`, `TpReleaseCleanupGroup`) is
-        // trusted as Windows trusts it: a foreign or stale one is the program's
-        // error, freed by `RtlFreeHeap` as `HeapBlock::from_raw` freed it before.
-        unsafe { Box::from_raw_in(addr as *mut T, ProcessHeap::new()) }
-    }
-
-    /// A timer-queue block at `addr` back in the box `tqueue.rs` handed it out
-    /// of (the step 7 audit's §D unit 10): only `tqueue::free`, for a queue, a
-    /// queue's timer or a queue's one-thread environment.
-    pub(crate) fn tqueue_block_from_raw<T: TqueueBlock>(addr: u64) -> Box<T, ProcessHeap> {
-        // SAFETY: every `TqueueBlock` is made only by `tqueue::hand_out`, or in
-        // `twait.rs`, whose registrations and work items are freed once, by
-        // `finish` and by `work_item`; `hand_out`
-        // boxes it in a `Box<T, ProcessHeap>` and hands out its address with
-        // `Box::into_raw_with_allocator`. `tqueue.rs` frees each block once: a
-        // timer whose `TpAllocTimer` failed, a deleted timer in `finish`, and a
-        // queue with its environment when the queue's last reference goes, each
-        // magic cleared first. A queue or timer handle the program passes is
-        // dereferenced as Windows dereferences it (run r3): a foreign or stale
-        // one is the program's error, freed by `RtlFreeHeap` as
-        // `HeapBlock::from_raw` freed it before.
-        unsafe { Box::from_raw_in(addr as *mut T, ProcessHeap::new()) }
     }
 }
 
@@ -673,7 +654,7 @@ variadic!("_snwscanf_s", 3, crate::crtfmt::snwscanf_s_va);
 variadic!("_snprintf_s", 4, crate::crtfmt::_vsnprintf_s);
 variadic!("_snwprintf_s", 4, crate::crtfmt::_vsnwprintf_s);
 variadic!("DbgPrint", 1, crate::dbgprint::dbg_print);
-variadic!("DbgPrintReturnControlC", 1, crate::dbgprint::dbg_print);
+variadic!("DbgPrintReturnControlC", 1, crate::dbgprint::dbg_print_control_c);
 variadic!("DbgPrintEx", 3, crate::dbgprint::dbg_print_ex);
 
 // `int memcmp(const void *, const void *, size_t)`: guest-common's symbol,
