@@ -2749,7 +2749,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - oleaut32's Automation (P15, D1320, D1321), in both widths: conversions, arithmetic, comparison,
   dates, number parsing and Visual Basic formats, which follow the user's locale; every safe array
   function, records included; name hashes, colours, cursors and active objects of the same process;
-  the standard font and picture (BMP, GIF, ICO and CUR files; no JPEG, PNG or metafiles); type
+  the standard font and picture (BMP, GIF, JPEG, ICO and CUR files; no metafiles); type
   libraries read, made, saved and registered; calls through type information (`DispInvoke`,
   `DispCallFunc`, `CreateStdDispatch`); `IRecordInfo`; property frames. Only the Gregorian calendar
   is there, and files of 16-bit Automation are refused.
@@ -2878,3 +2878,6 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `scanf` answer as native runs C8 to C30 show; the decision lists what stays different. `memcmp` gives -1, 0 or 1, and
   the letters of `iswctype` and `GetStringTypeW` are those of Windows (D1465). Cases `m11_crt_io_races`,
   `m11_crt_unload`, `m11_crt_repairs` and their 32-bit twins.
+- JPEG files as Automation's standard picture (oleaut32; D1490), in both widths: `OleLoadPicture` and its relatives read
+  baseline and progressive files in colour and grey, with the pixels of Windows, and write them back as they were. A
+  damaged file is refused or shown as far as it goes. Cases `m11_typed_jpeg` and `m11_wow64_typed_jpeg`.

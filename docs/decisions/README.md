@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1349 entries: 1336 active, 13 superseded.
+1351 entries: 1338 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -694,7 +694,7 @@ is in `claude.md`, section "Decisions".
 | D679 | M9 Task 42 slice 4: `system`, `_popen` and `_pclose` as built | active | M9 | D680 | — | [D679-m9-task-42-slice-4-system-popen-and-pclose-as-built.md](D679-m9-task-42-slice-4-system-popen-and-pclose-as-built.md) |
 | D680 | M9 Task 42: native run r1 of m9_crtshell applied (amends D679) | active | M9 | — | — | [D680-m9-task-42-native-run-r1-of-m9-crtshell-applied-amends-d679.md](D680-m9-task-42-native-run-r1-of-m9-crtshell-applied-amends-d679.md) |
 | D681 | M9 Task 42 close-out: CRT process, pipe and interpreter wrappers | active | M9 | — | — | [D681-m9-task-42-close-out-crt-process-pipe-and-interpreter-wrappers.md](D681-m9-task-42-close-out-crt-process-pipe-and-interpreter-wrappers.md) |
-| D682 | Idiomatic Rust in the guest DLLs: typed owners, shared crates and checked rules (amends D14, D623) | active | M9 | D688, D860 | — | [D682-idiomatic-rust-in-the-guest-dlls-typed-owners-shared-crates-and-checked-rules.md](D682-idiomatic-rust-in-the-guest-dlls-typed-owners-shared-crates-and-checked-rules.md) |
+| D682 | Idiomatic Rust in the guest DLLs: typed owners, shared crates and checked rules (amends D14, D623) | active | M9 | D688, D860, D1490 | — | [D682-idiomatic-rust-in-the-guest-dlls-typed-owners-shared-crates-and-checked-rules.md](D682-idiomatic-rust-in-the-guest-dlls-typed-owners-shared-crates-and-checked-rules.md) |
 | D683 | Step 7 audit defects fixed: guest memory borrows, Windows layouts and copied activation contexts | active | M9 | D684 | — | [D683-step-7-audit-defects-fixed-guest-memory-borrows-windows-layouts-and-copied-activation-contexts.md](D683-step-7-audit-defects-fixed-guest-memory-borrows-windows-layouts-and-copied-activation-contexts.md) |
 | D684 | Activation frame Flags are 0x28, as Windows writes them (native run r4) | active | M9 | — | — | [D684-activation-frame-flags-are-0x28-as-windows-writes-them-native-run-r4.md](D684-activation-frame-flags-are-0x28-as-windows-writes-them-native-run-r4.md) |
 | D685 | A new thread's inherited activation frame owns its reference, and a thread's activation stack is freed at exit | active | M9 | D686 | — | [D685-a-new-thread-s-inherited-activation-frame-owns-its-reference-and-a-thread-s-activation-stack-is-freed-at-exit.md](D685-a-new-thread-s-inherited-activation-frame-owns-its-reference-and-a-thread-s-activation-stack-is-freed-at-exit.md) |
@@ -1285,7 +1285,7 @@ is in `claude.md`, section "Decisions".
 | D1317 | M11: window stations, desktops, pointer and touch functions and the shell window | active | M11 | D1419 | — | [D1317-m11-window-stations-desktops-pointers-and-the-shell-window.md](D1317-m11-window-stations-desktops-pointers-and-the-shell-window.md) |
 | D1318 | ole32's structured storage and property sets | active | M11 | D1403, D1419, D1482 | — | [D1318-ole32-structured-storage-and-property-sets.md](D1318-ole32-structured-storage-and-property-sets.md) |
 | D1319 | ole32's monikers, clipboard and embedding | active | M11 | D1403, D1414, D1419, D1480, D1483, D1484, D1485 | — | [D1319-ole32-monikers-clipboard-and-embedding.md](D1319-ole32-monikers-clipboard-and-embedding.md) |
-| D1320 | oleaut32's values, text, arrays, fonts and pictures | active | M11 | D1489 | — | [D1320-oleaut32-values-text-arrays-fonts-and-pictures.md](D1320-oleaut32-values-text-arrays-fonts-and-pictures.md) |
+| D1320 | oleaut32's values, text, arrays, fonts and pictures | active | M11 | D1489, D1490 | — | [D1320-oleaut32-values-text-arrays-fonts-and-pictures.md](D1320-oleaut32-values-text-arrays-fonts-and-pictures.md) |
 | D1321 | oleaut32's type libraries, calls through them, records and property frames | active | M11 | — | — | [D1321-oleaut32-type-libraries-calls-through-them-records-and-property-frames.md](D1321-oleaut32-type-libraries-calls-through-them-records-and-property-frames.md) |
 | D1322 | msvcrt's text functions share ucrtbase's bodies, in the crate crt-text | active | M11 | D1323, D1328, D1329, D1402, D1418 | — | [D1322-msvcrt-s-text-functions-share-ucrtbase-s-bodies-in-the-crate-crt-text.md](D1322-msvcrt-s-text-functions-share-ucrtbase-s-bodies-in-the-crate-crt-text.md) |
 | D1323 | msvcrt's text functions tested, and what the tests corrected | active | M11 | D1402, D1418 | — | [D1323-msvcrt-s-text-functions-tested-and-what-the-tests-corrected.md](D1323-msvcrt-s-text-functions-tested-and-what-the-tests-corrected.md) |
@@ -1373,6 +1373,8 @@ is in `claude.md`, section "Decisions".
 | D1486 | M11: what native run D7 says of ole32 and of combase's marshalers (amends D1481, D1482 and D1484) | active | M11 | — | — | [D1486-m11-what-native-run-d7-says-of-ole32-and-of-combases-marshalers.md](D1486-m11-what-native-run-d7-says-of-ole32-and-of-combases-marshalers.md) |
 | D1487 | M11: PropVariantCopy copies a BSTR up to its NUL and leaves the destination after a failure | active | M11 | — | — | [D1487-m11-propvariantcopy-copies-a-bstr-up-to-its-nul-and-leaves-the-destination-after-a-failure.md](D1487-m11-propvariantcopy-copies-a-bstr-up-to-its-nul-and-leaves-the-destination-after-a-failure.md) |
 | D1488 | M11: a drop target is looked for when the pointer comes to its window (amends D449, D1484) | active | M11 | — | — | [D1488-m11-a-drop-target-is-looked-for-when-the-pointer-comes-to-its-window.md](D1488-m11-a-drop-target-is-looked-for-when-the-pointer-comes-to-its-window.md) |
-| D1489 | M11: oleaut32's texts, VARIANTs and arrays are typed, and what native runs D11 to D23 say (amends D321, D1320) | active | M11 | — | — | [D1489-m11-oleaut32s-texts-variants-and-arrays-are-typed.md](D1489-m11-oleaut32s-texts-variants-and-arrays-are-typed.md) |
+| D1489 | M11: oleaut32's texts, VARIANTs and arrays are typed, and what native runs D11 to D23 say (amends D321, D1320) | active | M11 | D1492 | — | [D1489-m11-oleaut32s-texts-variants-and-arrays-are-typed.md](D1489-m11-oleaut32s-texts-variants-and-arrays-are-typed.md) |
+| D1490 | M11: JPEG pictures in oleaut32, by zune-jpeg (amends D682, D1320) | active | M11 | — | — | [D1490-m11-jpeg-pictures-in-oleaut32-by-zune-jpeg.md](D1490-m11-jpeg-pictures-in-oleaut32-by-zune-jpeg.md) |
+| D1492 | M11: oleaut32 looks at what a program passed before it locks or allocates, and follows a VARIANT as Windows does (amends D1489) | active | M11 | — | — | [D1492-m11-oleaut32-looks-at-what-a-program-passed-before-it-locks-or-allocates.md](D1492-m11-oleaut32-looks-at-what-a-program-passed-before-it-locks-or-allocates.md) |
 
 <!-- index:end -->

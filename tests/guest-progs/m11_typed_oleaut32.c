@@ -631,6 +631,100 @@ static void old_text(void) {
     }
 }
 
+/// Two bad strings: no address, and one whose text goes on past its page.
+static BSTR bad_text(int i) {
+    if (!i) return nowhere;
+    BYTE *page = VirtualAlloc(NULL, 1 << 16, MEM_RESERVE, PAGE_NOACCESS);
+    VirtualAlloc(page, 4096, MEM_COMMIT, PAGE_READWRITE);
+    *(DWORD *)(page + 4080) = 1 << 17;
+    return (BSTR)(page + 4084);
+}
+static void *given;
+static void puts_given(void) { SafeArrayPutElement(hurt, &at_zero, given); }
+/// A bad string, object or VARIANT leaves the array unlocked, and its element as
+/// it was. Windows leaves a lock (native run D24).
+static void bad_values(void) {
+    for (int i = 0; i < 2; i++) {
+        BSTR bad = bad_text(i), old = SysAllocString(L"old");
+        VARIANT v = var(VT_BSTR, bad), o = var(VT_UNKNOWN, nowhere);
+        hurt = of_type(VT_BSTR, 1), SafeArrayPutElement(hurt, &at_zero, old);
+        given = bad, caught("put a string", puts_given);
+        ours("string-unlocked", !hurt->cLocks);
+        expect("string-stays", !wcscmp(*(BSTR *)hurt->pvData, L"old"));
+        hurt = of_type(VT_VARIANT, 1);
+        given = &v, caught("put a VARIANT with one", puts_given);
+        ours("variant-unlocked", !hurt->cLocks);
+        given = &o, caught("put a VARIANT with an object", puts_given);
+        ours("variant-object-unlocked", !hurt->cLocks);
+        hurt = of_type(VT_UNKNOWN, 1);
+        given = nowhere, caught("put an object", puts_given);
+        ours("object-unlocked", !hurt->cLocks);
+        given = nowhere, hurt = of_type(VT_VARIANT, 1), caught("put a VARIANT from nowhere", puts_given);
+        ours("nowhere-unlocked", !hurt->cLocks);
+    }
+}
+static BSTR bad_one, given_text;
+static void copies_text(void) { SysAllocStringLen(bad_one, 1 << 16); }
+static void copies_bytes(void) { SysAllocStringByteLen((LPCSTR)bad_one, 1 << 17); }
+static void copies_value(void) {
+    VARIANT v = var(VT_BSTR, bad_one), d = var(VT_EMPTY, NULL);
+    VariantCopy(&d, &v);
+}
+static void joins_second(void) { VarBstrCat(long_one, bad_one, &given_text); }
+/// A text that cannot be read costs nothing.
+static void bad_sources(void) {
+    long_one = long_text();
+    for (int i = 0; i < 2; i++) {
+        bad_one = bad_text(i);
+        leaks("a copy", copies_text);
+        leaks("a copy of bytes", copies_bytes);
+        leaks("a VARIANT's copy", copies_value);
+        leaks("joined with one", joins_second);
+    }
+}
+/// What each type of a VARIANT is to the functions that copy and change it, by
+/// native run D24: a reference to it with VariantCopyInd, changed to a text and to
+/// its own type, and it alone with VariantCopy and VariantCopyInd. A digit is the
+/// end of a DISP_E, or 7 for E_INVALIDARG.
+static void types(void) {
+    static BYTE space[64];
+    static const struct {
+        const char *want;
+        VARTYPE t[12];
+    } all[] = {
+        {"00000", {VT_EMPTY, VT_I2, VT_DECIMAL, VT_I1, VT_UINT}},
+        {"05000", {VT_NULL}},
+        {"05500", {VT_VARIANT, 0x400D, 0x6002, 0x600C, 0x6024}},
+        {"88888", {15, 24, 31, 35, 38, 64, 72, 0xFFF, 0x1003, 0x2018, 0x8003}},
+        {"75777", {VT_RECORD}},
+        {"75577", {VT_RECORD | VT_BYREF}},
+        {"08880", {0x7FFF, 0xFFFF, 0x600F, 0x6000, 0x6001, 0x6018, 0x6048, 0x7003, 0xE003}},
+        {"78887", {0x4000, 0x4001, 0x400F, 0x4018, 0x4026, 0x4048, 0x4FFF, 0x5003, 0xC003}},
+        {"00500", {0x4002, 0x400E, 0x4010, 0x4017}},
+        {"77500", {VT_VARIANT | VT_BYREF}},
+    };
+    for (size_t i = 0; i < COUNT(all); i++) {
+        int same = 1;
+        for (size_t k = 0; k < COUNT(all[i].t) && (!k || all[i].t[k]); k++) {
+            const VARTYPE t = all[i].t[k], base = t & ~VT_BYREF;
+            VARIANT in = var(t, space), s = var(VT_BYREF | VT_VARIANT, &in), d[5];
+            HRESULT hr[5];
+            for (int f = 0; f < 5; f++) VariantInit(&d[f]);
+            hr[0] = VariantCopyInd(&d[0], &s), hr[1] = VariantChangeType(&d[1], &s, 0, VT_BSTR), hr[2] = VariantChangeType(&d[2], &s, 0, t);
+            hr[3] = VariantCopy(&d[3], &in), hr[4] = VariantCopyInd(&d[4], &in);
+            // `space` is an empty VARIANT.
+            const VARTYPE types[] = {base, VT_BSTR, t, t, t == (VT_VARIANT | VT_BYREF) ? VT_EMPTY : base};
+            for (int f = 0; f < 5; f++) {
+                const int n = all[i].want[f] - '0';
+                const HRESULT want = !n ? S_OK : n == 7 ? E_INVALIDARG : DISP_E_UNKNOWNINTERFACE - 1 + n;
+                if (hr[f] == want && d[f].vt == (n ? VT_EMPTY : types[f])) continue;
+                printf("  %x, function %d: %08lx type %x\n", t, f, (unsigned long)hr[f], d[f].vt), same = 0;
+            }
+        }
+        expect(all[i].want, same);
+    }
+}
+
 static const Part parts[] = {
     {"clear-again", clear_again, 0},
     {"clear-crash", clear_crash, 0},
@@ -653,6 +747,9 @@ static const Part parts[] = {
     {"pairs", pairs, 0},
     {"bad-places", bad_places, 0},
     {"old-text", old_text, 1},
+    {"bad-values", bad_values, 0},
+    {"bad-sources", bad_sources, 0},
+    {"types", types, 0},
 };
 int main(int argc, char **argv) {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
