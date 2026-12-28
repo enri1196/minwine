@@ -448,6 +448,10 @@ pod!(
 pod!(nt_types::winevent::Event);
 // Calendar dates and NLS versions (D1279).
 pod!(nt_types::abi::CalDateTime, nt_types::abi::NlsVersionInfoEx);
+// An access control list's head, and an entry's before its SID (D1445).
+pod!(nt_types::abi::AccessAllowedAce, nt_types::abi::Acl);
+// An error code, in a list of the program's (D1445).
+pod!(crate::win32::Win32);
 // `LoadModule`'s parameter block (D1305).
 pod!(nt_types::NtStatus, nt_types::procinfo::IoCounters, nt_types::procinfo::LoadParms);
 // Serial ports (D1305).
