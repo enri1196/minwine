@@ -411,6 +411,8 @@ macro_rules! pod {
 }
 
 pod!(u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize, f32, f64);
+// What kernelbase asks and tells about threads and processors (D1445).
+pod!(nt_types::abi::GroupAffinity, nt_types::abi::KernelUserTimes, nt_types::abi::ProcessorNumber);
 // The debugger's events (D1326).
 pod!(nt_types::debug::DebugEvent, nt_types::debug::Kept, nt_types::debug::WaitStateChange);
 pod!(
