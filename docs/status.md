@@ -2825,6 +2825,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   that change during a call stay inside their blocks; the CryptoAPI can be called while the program holds
   its heap. About 350 answers are compared with Windows' line by line. Cases `m11_advapi32_races`,
   `m11_advapi32_own`, `m11_advapi32_answers` and their `m11_wow64_` forms.
+- A hash, key or secret of bcrypt.dll that another thread destroys, replaces or changes during a call (D1424), in
+  both widths: the call keeps to the object it began with or is `STATUS_INVALID_HANDLE`, and a copy or an export
+  stays inside its buffer; keys and hashes can be used while the program holds its heap. Cases
+  `m11_bcrypt_races`, `m11_bcrypt_own` and their `m11_wow64_` forms.
 - C++ exceptions leave the program's code as native runs show (D1462): which destructors run for a structured
   exception, what a copy constructor or destructor that throws does, and a `throw;` of nothing, which reaches the
   unhandled-exception filter.

@@ -88,6 +88,9 @@ left out. The count is a guess from names, so each agent makes its own list firs
 - **vulkan-1 and crates/vulkan.** Most is generated from `vk.xml` by `xtask/src/vkgen.rs`. Someone else
   works on them, so this starts when that work is merged, and the user says so.
 
+**After the typing work:** a program's own `IMarshal` in combase, planned in `com-own-marshalers.md` (the user,
+2026-12-28).
+
 **What is done already** is reopened only for a defect.
 
 ## 3. Shared code
