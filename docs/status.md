@@ -2904,11 +2904,6 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   strings of a block that `GetFileVersionInfoW` made; a manifest may name two versions of one private assembly; names of
   resources may be long in UTF-8. Cases `m11_kernelbase_resources_edges`, `m11_kernelbase_resources_own` and their
   32-bit twins.
-- kernelbase's registry (D1447), in both widths: what the functions answer when a room is too small, a pointer is bad or a
-  value is missing is what native runs show, and a stored text gets no NUL that the program did not have; a predefined
-  key that is replaced while another thread uses it stays open for that thread; names and values are whole in a UTF-8
-  process; two threads can close one `HUSKEY`; `RegCopyTree` of a key below itself ends. Cases
-  `m11_kernelbase_registry_edges`, `m11_kernelbase_registry_own` and their 32-bit twins.
 - Automation's standard fonts and pictures and the property frame (oleaut32; D1491), in both widths: several threads can use
   one picture; listeners are told as Windows tells them; a picture destroys what it owns. Cases `m11_typed_controls`,
   `m11_b_p15_frame` and their 32-bit twins.
@@ -2925,3 +2920,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   leaves nothing behind; `RtlCreateUserThread` writes a 32-bit program's ids in their size; unusual arguments are
   answered or raised as native runs A31 to A33 show. Cases `m11_ntdll_pool`, `m11_ntdll_pool_own`,
   `m11_ntdll_threads` and their 32-bit twins.
+- `PlaySound` of data that the process cannot read faults in the call, and a `CreateFX` that faults leaves no effect behind
+  (D1408), in release builds too. Cases `m11_sound_places` and `m11_wow64_sound_places`.
+- kernelbase's registry (D1447), in both widths: what the functions answer when a room is too small, a pointer is bad or a
+  value is missing is what native runs show, and a stored text gets no NUL that the program did not have; a predefined
+  key that is replaced while another thread uses it stays open for that thread; names and values are whole in a UTF-8
+  process; two threads can close one `HUSKEY`; `RegCopyTree` of a key below itself ends. Cases
+  `m11_kernelbase_registry_edges`, `m11_kernelbase_registry_own` and their 32-bit twins.
