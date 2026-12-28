@@ -211,9 +211,10 @@ impl Algorithm {
         Err(INVALID_HANDLE)
     }
 
-    /// Set what a property changes.
-    fn change(self, change: Change) -> Result<(), u32> {
-        let _held = self.hold()?;
+    /// Set what a property changes. An object that is gone by now has it for
+    /// nobody to see, as on Windows (native run A19).
+    fn change(self, change: Change) {
+        let Ok(_held) = self.hold() else { return };
         match change {
             Change::Mode(m) => self.mode().store(m),
             Change::MessageBlock(v) => {
@@ -224,7 +225,6 @@ impl Algorithm {
             Change::Curve(c) => self.curve().store(c),
         }
         second_word(self.at).store(self.word);
-        Ok(())
     }
 
     /// End the object, whose handle names nothing from here on; its block, or
@@ -494,8 +494,13 @@ pub extern "system" fn BCryptSetProperty(
             }
         }
     });
-    // The program's memory was read since the object was looked up.
-    change.and_then(|c| o.change(c)).err().unwrap_or(SUCCESS)
+    match change {
+        Ok(c) => {
+            o.change(c);
+            SUCCESS
+        }
+        Err(e) => e,
+    }
 }
 
 /// `NTSTATUS BCryptEnumAlgorithms(ULONG dwAlgOperations, ULONG
