@@ -219,7 +219,7 @@ impl Answer {
 
 // Everything that a call has in the heap while it uses the program's memory is in the
 // `owned` of a `keeping` (D1434, D1435); `give` and `give_by` give out a new handle.
-guest_common::keeping!();
+pub use guest_common::ptr::{give, give_by, keeping};
 
 /// What `each` makes of every one of `from`, in their order. Those that are made
 /// are the call's while the next one is.
