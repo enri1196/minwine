@@ -11439,3 +11439,7 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 # threads use: conformance:m11_crt_io_races, conformance:m11_wow64_crt_io_races; over the DLL's unload:
 # conformance:m11_crt_unload, conformance:m11_wow64_crt_unload; over errors, files, locales, conversions, formats,
 # scans, multibyte text and exit: conformance:m11_crt_repairs, conformance:m11_wow64_crt_repairs.
+
+# Typed DLLs, agent C (D1464): msvcrt's lines above stand. New cases over formats, scans, numbers, names, locales and
+# texts that change: conformance:m11_msvcrt_repairs, conformance:m11_wow64_msvcrt_repairs; over bad pointers that a
+# program catches, in both C runtimes: conformance:m11_crt_held, conformance:m11_wow64_crt_held.

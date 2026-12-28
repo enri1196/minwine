@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-28
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1464
 - **Superseded by:** —
 
 **Decision.** ucrtbase is converted as `docs/plans/typed-guest-dlls.md` says, with the parts of
