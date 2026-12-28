@@ -12,7 +12,9 @@
 //   check T-utf8      bytes that change while they are read as UTF-8
 //   check T-fold      a text that grows while FoldStringW normalizes it
 //   check T-long      lstrcmpA and lstrcmpiA of long texts
-//   check T-answers   what the functions say of odd arguments, and what they write
+//   check T-lstr, T-pages, T-types, T-map, T-sort, T-locale, T-formats
+//                     what the functions say of odd arguments, and what they write
+//   check T-units     what becomes of each unit, and of each byte of a code page
 // minwine's own:
 //   check L-text      what stays open or allocated when a pointer is bad
 #include "edges.h"
@@ -460,6 +462,71 @@ static void ask_map(void) {
     printf("in place, wide: %d, error %lu", r, GetLastError()), wrote_w(6);
 }
 
+// What becomes of every unit, and which bytes of the code pages are which units and back.
+static void ask_units(void) {
+    static const struct {
+        DWORD flags;
+        const char *name;
+    } maps[] = {{LCMAP_UPPERCASE, "upper"},
+                {LCMAP_LOWERCASE, "lower"},
+                {LCMAP_UPPERCASE | LCMAP_LINGUISTIC_CASING, "upper, linguistic"},
+                {LCMAP_LOWERCASE | LCMAP_LINGUISTIC_CASING, "lower, linguistic"},
+                {LCMAP_TITLECASE, "title"},
+                {LCMAP_FULLWIDTH, "full"},
+                {LCMAP_HALFWIDTH, "half"},
+                {LCMAP_HIRAGANA, "hiragana"},
+                {LCMAP_KATAKANA, "katakana"}};
+    static const WCHAR *const names[] = {L"en-US", L""};
+    for (int l = 0; l < 2; l++)
+        for (int m = 0; m < 9; m++) {
+            int all = 0;
+            printf("units, %ls, %s:", names[l], maps[m].name);
+            for (int c = 1; c < 0x10000; c++) {
+                WCHAR from = c, to[8];
+                int n = LCMapStringEx(names[l], maps[m].flags, &from, 1, to, 8, NULL, NULL, 0);
+                if (n == 1 && to[0] == from)
+                    continue;
+                if (!n) {
+                    printf(" %04X fails with %lu", c, GetLastError());
+                    break;
+                }
+                printf(" %04X", c), all++;
+                for (int i = 0; i < n; i++)
+                    printf("%c%04X", i ? '+' : '>', to[i]);
+            }
+            printf("; %d\n", all);
+        }
+    printf("units, not equal to their capital without the case:");
+    for (int c = 0; c < 0x10000; c++) {
+        WCHAR a = c, b = c;
+        LCMapStringEx(L"", LCMAP_UPPERCASE, &a, 1, &b, 1, NULL, NULL, 0);
+        if (CompareStringOrdinal(&a, 1, &b, 1, TRUE) != CSTR_EQUAL)
+            printf(" %04X", c);
+    }
+    printf("\n");
+    static const UINT pages[] = {1252, 437, 20127, 28591, 10000};
+    for (int p = 0; p < 5; p++) {
+        printf("bytes of %u:", pages[p]);
+        for (int c = 0; c < 256; c++) {
+            char b = c;
+            WCHAR w = 0xEEEE;
+            MultiByteToWideChar(pages[p], 0, &b, 1, &w, 1);
+            if (w != c)
+                printf(" %02X>%04X", c, w);
+        }
+        printf("\nunits in %u:", pages[p]);
+        for (int c = 0; c < 0x10000; c++) {
+            WCHAR w = c, back = 0;
+            char b = 0;
+            BOOL lost = FALSE;
+            int n = WideCharToMultiByte(pages[p], 0, &w, 1, &b, 1, NULL, &lost);
+            if (n == 1 && !lost && MultiByteToWideChar(pages[p], 0, &b, 1, &back, 1) == 1 && back != w)
+                printf(" %04X>%02X", c, (BYTE)b);
+        }
+        printf("\n");
+    }
+}
+
 static const struct {
     DWORD flags;
     const char *name;
@@ -677,15 +744,17 @@ static void ask_formats(void) {
     N(GetGeoInfoEx(NOWHERE_W, GEO_ISO3, w_out, 8));
 }
 
-static void t_answers(void) {
-    ask_lstr();
-    ask_pages();
-    ask_types();
-    ask_map();
-    ask_sort();
-    ask_locale();
-    ask_formats();
-}
+// What a part says goes out in large pieces: it is much.
+#define ANSWERS(part, ask) \
+    static void part(void) { setvbuf(stdout, NULL, _IOFBF, 1 << 16), ask(); }
+ANSWERS(t_lstr, ask_lstr)
+ANSWERS(t_pages, ask_pages)
+ANSWERS(t_types, ask_types)
+ANSWERS(t_map, ask_map)
+ANSWERS(t_sort, ask_sort)
+ANSWERS(t_locale, ask_locale)
+ANSWERS(t_formats, ask_formats)
+ANSWERS(t_units, ask_units)
 
 // ------------------------------------------------------------ bad pointers
 
@@ -732,6 +801,8 @@ static void l_text(void) {
 
 static const struct part parts[] = {
     {"T-picture", t_picture, ASKED}, {"T-twice", t_twice, ASKED}, {"T-utf8", t_utf8, ASKED},       {"T-utf8-child", t_utf8_child, INNER},
-    {"T-fold", t_fold, ASKED},       {"T-long", t_long, ASKED},   {"T-answers", t_answers, ASKED}, {"L-text", l_text, OWN},
+    {"T-fold", t_fold, ASKED},       {"T-long", t_long, ASKED},   {"T-lstr", t_lstr, ASKED},     {"T-pages", t_pages, ASKED},
+    {"T-types", t_types, ASKED},     {"T-map", t_map, ASKED},     {"T-sort", t_sort, ASKED},       {"T-locale", t_locale, ASKED},
+    {"T-formats", t_formats, ASKED}, {"T-units", t_units, ASKED}, {"L-text", l_text, OWN},
 };
 EDGES("m11_kernelbase_text", parts)

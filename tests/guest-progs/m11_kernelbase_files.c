@@ -993,9 +993,18 @@ static void f_kept(void) {
     }
     DWORD has;
     CreateDirectoryW(L"there", NULL);
-    printf("F-kept: CREATE_ALWAYS of a folder with a backslash: %lu\n", made(L"there\\", CREATE_ALWAYS, 0, &has));
-    printf("F-kept: OPEN_ALWAYS of a folder with a backslash: %lu\n", made(L"there\\", OPEN_ALWAYS, 0, &has));
-    printf("F-kept: CREATE_ALWAYS of no file with a backslash: %lu\n", made(L"none\\", CREATE_ALWAYS, 0, &has));
+    spill(L"file", "text", 4);
+    for (DWORD how = CREATE_NEW; how <= TRUNCATE_EXISTING; how++) {
+        printf("F-kept: with a backslash, disposition %lu: a folder %lu,", how, made(L"there\\", how, 0, &has));
+        printf(" a folder for backup %lu,", made(L"there\\", how, FILE_FLAG_BACKUP_SEMANTICS, &has));
+        printf(" a file %lu,", made(L"file\\", how, 0, &has));
+        printf(" a file for backup %lu,", made(L"file\\", how, FILE_FLAG_BACKUP_SEMANTICS, &has));
+        printf(" nothing %lu,", made(L"none\\", how, 0, &has));
+        printf(" nothing for backup %lu;", made(L"none\\", how, FILE_FLAG_BACKUP_SEMANTICS, &has));
+        printf(" there is then a \"none\": %d\n", is_there(L"none"));
+        RemoveDirectoryW(L"none"), DeleteFileW(L"none");
+    }
+    DeleteFileW(L"file");
     RemoveDirectoryW(L"there");
 }
 

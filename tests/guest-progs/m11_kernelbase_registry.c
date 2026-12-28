@@ -931,6 +931,11 @@ static void k_tree(void) {
         {"of a key with a long name", L"p\\a-name-of-thirty-letters-or-so", NULL, L"q", NULL},
         {"to a name that begins alike", L"p", NULL, L"pq", NULL},
         {"to a shorter name", L"pq", NULL, L"p", NULL},
+        {"of class to a sister", L"p", L"class", L"q", NULL},
+        {"of class to a sister of it", L"p", L"class", L"q", L"class"},
+        {"of class to a sister of CLASS", L"p", L"class", L"q", L"CLASS"},
+        {"of class to a sister of another", L"p", L"class", L"q", L"other"},
+        {"of class to one of a longer", L"p", L"class", L"q", L"classes"},
     };
     fresh_with(0);
     for (int i = 0; i < (int)(sizeof trees / sizeof *trees); i++)
@@ -950,6 +955,29 @@ static void k_tree(void) {
             printf("K-tree: there are then %lu keys and %lu values\n", keys, values);
             RegCloseKey(a), RegCloseKey(b);
         }
+    // The class of the keys above one that is made, and keys that are in both, of other classes.
+    {
+        HKEY a, b, k;
+        WCHAR class[40] = L"";
+        DWORD n = 40, keys = 0, values = 0;
+        RegDeleteTreeW(key, NULL);
+        RegCreateKeyExW(key, L"p\\c", 0, (WCHAR *)L"class", 0, KEY_ALL_ACCESS, NULL, &k, NULL), RegCloseKey(k);
+        RegOpenKeyExW(key, L"p", 0, KEY_ALL_ACCESS, &a);
+        RegQueryInfoKeyW(a, class, &n, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+        printf("K-tree: the class of a key above one made with a class: \"%ls\"\n", class);
+        RegCloseKey(a);
+        RegCreateKeyExW(key, L"one", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &a, NULL);
+        RegCreateKeyExW(key, L"two", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &b, NULL);
+        RegSetValueExW(a, L"v", 0, REG_SZ, (BYTE *)L"text", 10);
+        RegCreateKeyExW(a, L"a", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &k, NULL), RegCloseKey(k);
+        RegCreateKeyExW(a, L"b", 0, (WCHAR *)L"class", 0, KEY_ALL_ACCESS, NULL, &k, NULL), RegCloseKey(k);
+        RegCreateKeyExW(a, L"c", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &k, NULL), RegCloseKey(k);
+        RegCreateKeyExW(b, L"b", 0, (WCHAR *)L"other", 0, KEY_ALL_ACCESS, NULL, &k, NULL), RegCloseKey(k);
+        SAY_KEY("K-tree: a key below it is there with another class", RegCopyTreeW(a, NULL, b));
+        RegQueryInfoKeyW(b, NULL, NULL, NULL, &keys, NULL, NULL, &values, NULL, NULL, NULL, NULL);
+        printf("K-tree: there are then %lu keys and %lu values\n", keys, values);
+        RegCloseKey(a), RegCloseKey(b);
+    }
     // The same with the key of the test, its class and its handle.
     for (int again = 0; again < 2; again++) {
         HKEY a, b;
