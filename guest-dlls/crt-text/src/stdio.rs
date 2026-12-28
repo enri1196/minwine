@@ -28,7 +28,7 @@ use crt::locale::Locale;
 use crt::printf::{self, Out};
 use guest_common::field;
 use guest_common::handle::Handle;
-use guest_common::ptr::{GuestPtr, GuestSlice, start_of, start_of_mut};
+use guest_common::ptr::{GuestPtr, GuestSlice, keeping, start_of, start_of_mut};
 use guest_common::sync::CriticalSectionStorage;
 use nt_types::abi::RtlCriticalSection;
 
@@ -298,7 +298,7 @@ pub struct Stream<S> {
 #[must_use]
 pub struct Locked<S> {
     stream: Stream<S>,
-    _held: Held,
+    held: Held,
 }
 
 impl<S> Deref for Locked<S> {
@@ -309,10 +309,19 @@ impl<S> Deref for Locked<S> {
     }
 }
 
+impl<S> Locked<S> {
+    /// `f`, which reads or writes the program's memory, and then the stream is free, also
+    /// when an exception ends `f`.
+    fn keeping<R>(self, f: impl FnOnce(&Stream<S>) -> R) -> R {
+        let Locked { stream, held } = self;
+        keeping(held, |_| f(&stream)).1
+    }
+}
+
 /// The open stream `file`, held.
 fn lock<S: Streams>(st: S, file: FilePtr, usage: Usage) -> Option<Locked<S>> {
     let Some(section) = st.section(file) else { return usage.invalid(st, None) };
-    let locked = Locked { _held: hold_at(section), stream: Stream { st, file } };
+    let locked = Locked { held: hold_at(section), stream: Stream { st, file } };
     usage.open(locked.stream)?;
     Some(locked)
 }
@@ -329,9 +338,29 @@ fn unlocked<S: Streams>(st: S, file: FilePtr, usage: Usage) -> Option<Stream<S>>
 /// Run `f` on the open stream `file` and end the call; `fail` when there is none.
 pub fn with<S: Streams, T>(st: S, file: FilePtr, usage: Usage, fail: T, f: impl FnOnce(&Stream<S>) -> T) -> T {
     let Some(s) = lock(st, file, usage) else { return fail };
-    let r = f(&s);
-    s.end_call();
-    r
+    s.keeping(|s| {
+        let r = f(s);
+        s.end_call();
+        r
+    })
+}
+
+/// [`with`] for one character, which `f` has or gives itself: the program's memory
+/// is in it only if the stream's buffer is, and only then does it pay for that.
+fn with_one<S: Streams, T>(st: S, file: FilePtr, usage: Usage, fail: T, f: impl FnOnce(&Stream<S>) -> T) -> T {
+    let Some(s) = lock(st, file, usage) else { return fail };
+    let whole = |s: &Stream<S>| {
+        let r = f(s);
+        s.end_call();
+        r
+    };
+    if s.marks().any(Marks::USER_BUFFER) {
+        return s.keeping(whole);
+    }
+    // A copy by its fields: `st` is one byte, and to copy its padding costs more than
+    // the rest of the call.
+    let Locked { stream: Stream { st, file }, held: _held } = s;
+    whole(&Stream { st, file })
 }
 
 /// [`with`] in a `_nolock` function (D894), which neither locks nor ends the call.
@@ -508,7 +537,7 @@ impl<S: Streams> Stream<S> {
     }
 
     fn on_descriptor<T>(&self, f: impl FnOnce(&S::Open) -> Option<T>) -> Option<T> {
-        f(&lowio::hold(self.st, self.fd(), Refusal::Before)?)
+        keeping(lowio::hold(self.st, self.fd(), Refusal::Before)?, |open| f(open)).1
     }
 
     // ---------------------------------------------------------------- writing
@@ -910,7 +939,7 @@ pub fn flush_all(st: impl Streams) -> bool {
             && let Some(s) = lock(st, s.file, Usage::READ)
             && s.marks().any(Marks::WRITE)
         {
-            ok &= s.flush();
+            ok &= s.keeping(Stream::flush);
         }
     }
     ok
@@ -944,7 +973,7 @@ fn close_all(st: impl Streams, which: impl Fn(Handle) -> bool) -> i32 {
             && let Some(s) = lock(st, s.file, Usage::READ)
             && picked()
         {
-            s.finish();
+            s.keeping(Stream::finish);
             n += 1;
         }
     }
@@ -1059,7 +1088,7 @@ fn byte_or_eof(byte: Option<u8>) -> i32 {
 
 /// `fgetc` and `getc`
 pub fn fgetc_in(st: impl Streams, file: FilePtr) -> i32 {
-    with(st, file, Usage::READ, EOF, |s| byte_or_eof(s.read_byte()))
+    with_one(st, file, Usage::READ, EOF, |s| byte_or_eof(s.read_byte()))
 }
 
 /// `_fgetc_nolock` and `_getc_nolock`
@@ -1085,7 +1114,7 @@ fn put_byte<S: Streams>(s: &Stream<S>, c: i32) -> i32 {
 
 /// `fputc` and `putc`
 pub fn fputc_in(st: impl Streams, c: i32, file: FilePtr) -> i32 {
-    with(st, file, Usage::WRITE, EOF, |s| put_byte(s, c))
+    with_one(st, file, Usage::WRITE, EOF, |s| put_byte(s, c))
 }
 
 /// `_fputc_nolock` and `_putc_nolock`
@@ -1119,7 +1148,7 @@ fn unread_byte<S: Streams>(s: &Stream<S>, c: i32) -> i32 {
 
 /// `ungetc`: `c`, or `EOF`.
 pub fn ungetc_in(st: impl Streams, c: i32, file: FilePtr) -> i32 {
-    with(st, file, Usage::READ, EOF, |s| unread_byte(s, c))
+    with_one(st, file, Usage::READ, EOF, |s| unread_byte(s, c))
 }
 
 /// `_ungetc_nolock`
@@ -1139,7 +1168,7 @@ fn put_wide<S: Streams>(s: &Stream<S>, c: u16) -> u16 {
 
 /// `fgetwc` and `getwc`: a character, or `WEOF`.
 pub fn fgetwc_in(st: impl Streams, file: FilePtr) -> u16 {
-    with(st, file, Usage::READ, WEOF, |s| next_wide(s).unwrap_or(WEOF))
+    with_one(st, file, Usage::READ, WEOF, |s| next_wide(s).unwrap_or(WEOF))
 }
 
 /// `_fgetwc_nolock` and `_getwc_nolock`
@@ -1154,7 +1183,7 @@ pub fn getwchar_in(st: impl Streams) -> u16 {
 
 /// `fputwc` and `putwc`: `c`, or `WEOF`.
 pub fn fputwc_in(st: impl Streams, c: u16, file: FilePtr) -> u16 {
-    with(st, file, Usage::WRITE, WEOF, |s| put_wide(s, c))
+    with_one(st, file, Usage::WRITE, WEOF, |s| put_wide(s, c))
 }
 
 /// `_fputwc_nolock` and `_putwc_nolock`
@@ -1180,7 +1209,7 @@ fn unread_wide<S: Streams>(s: &Stream<S>, c: u16) -> u16 {
 /// `ungetwc` (D764, D767, native run 48496565596): `c`, whose bytes the next read finds,
 /// or `WEOF`.
 pub fn ungetwc_in(st: impl Streams, c: u16, file: FilePtr) -> u16 {
-    with(st, file, Usage::READ, WEOF, |s| unread_wide(s, c))
+    with_one(st, file, Usage::READ, WEOF, |s| unread_wide(s, c))
 }
 
 /// `_ungetwc_nolock`

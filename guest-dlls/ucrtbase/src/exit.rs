@@ -65,10 +65,7 @@ fn clean_up(st: State, cleanup: Cleanup) {
 /// Clean up and end the process. Another thread's `atexit` or `exit` waits for the
 /// tables until the cleaning up is done, and may get them before the process ends.
 fn end_in(st: State, code: i32, cleanup: Cleanup) -> ! {
-    {
-        let _tables = startup::hold_tables();
-        clean_up(st, cleanup);
-    }
+    startup::holding_tables(|| clean_up(st, cleanup));
     // Not with the lock: this takes the loader's, and a thread that unloads a DLL has
     // that one when it runs the DLL's table.
     ExitProcess(code as u32)
@@ -106,8 +103,7 @@ pub extern "C" fn quick_exit(status: i32) -> ! {
 }
 
 fn cexit_in(st: State) {
-    let _tables = startup::hold_tables();
-    clean_up(st, Cleanup::Full);
+    startup::holding_tables(|| clean_up(st, Cleanup::Full));
 }
 
 twin! {

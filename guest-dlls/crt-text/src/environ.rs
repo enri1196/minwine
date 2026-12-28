@@ -23,7 +23,7 @@ use crate::imports::{
     GetModuleFileNameW, ProcessHeap, SetEnvironmentVariableA, SetEnvironmentVariableW,
 };
 use crate::locale::file_codepage_in;
-use crate::lock::hold;
+use crate::lock::{hold, holding};
 use crate::names::{CP_ACP, narrow_text, widen_text};
 use crate::runtime::Runtime;
 use crate::unit::{Unit, answer, copy_units};
@@ -526,16 +526,16 @@ pub fn getenv_in<U: EnvUnit>(st: impl Runtime, name: GuestPtr<U>) -> GuestPtr<U>
     }
     let mut short = [U::NUL; SHORT];
     let Some(name) = Key::new(st, name, &mut short) else { return GuestPtr::null() };
-    let _held = hold(st.environment_lock());
-    name.value(table_held(st)).unwrap_or(GuestPtr::null())
+    holding(st.environment_lock(), || name.value(table_held(st))).unwrap_or(GuestPtr::null())
 }
 
 /// Run `f` on the value of the ASCII `name`, `None` when it is not defined,
 /// which stays as it is until `f` returns.
 pub fn with_value<U: EnvUnit, T>(st: impl Runtime, name: &[u8], f: impl FnOnce(Option<GuestPtr<U>>) -> T) -> T {
-    let _held = hold(st.environment_lock());
-    let entry = find(table_held::<U>(st), name.len(), |i| name[i].into());
-    f(entry.map(|entry| entry.add(name.len() + 1)))
+    holding(st.environment_lock(), || {
+        let entry = find(table_held::<U>(st), name.len(), |i| name[i].into());
+        f(entry.map(|entry| entry.add(name.len() + 1)))
+    })
 }
 
 /// There was no memory; `ENOMEM` is set.
@@ -546,11 +546,10 @@ pub struct NoMemory;
 pub fn value_copy<S: Runtime, U: EnvUnit>(st: S, name: GuestPtr<U>) -> Result<Option<Block<S, U>>, NoMemory> {
     let mut short = [U::NUL; SHORT];
     let name = Key::new(st, name, &mut short).ok_or(NoMemory)?;
-    let _held = hold(st.environment_lock());
-    match name.value(table_held(st)) {
+    holding(st.environment_lock(), || match name.value(table_held(st)) {
         Some(value) => own_text(st, value).map(Some).ok_or(NoMemory),
         None => Ok(None),
-    }
+    })
 }
 
 /// `getenv_s` and `_wgetenv_s`: `ERANGE` for a buffer too small, without setting
@@ -697,9 +696,8 @@ fn name_length<U: Unit>(text: GuestPtr<U>) -> Option<usize> {
 /// `st` (D888): the OS state's `_o__putenv` changes the OS state's tables
 /// and the process environment, never the application's tables, and the
 /// application's `_putenv` never the OS state's (r1 `env-after-app-putenv`,
-/// `env-after-os-putenv`).
+/// `env-after-os-putenv`). The caller holds the lock.
 fn change<U: EnvUnit>(st: impl Runtime, text: GuestPtr<U>, name_len: usize) -> Option<()> {
-    let _held = hold(st.environment_lock());
     if !st.make_environment::<U>() {
         return None;
     }
@@ -737,7 +735,7 @@ pub fn putenv_in<U: EnvUnit>(st: impl Runtime, text: GuestPtr<U>) -> i32 {
         errno::set_in(st, EINVAL);
         return -1;
     };
-    change(st, own.ptr(), name_len).map_or(-1, |()| 0)
+    holding(st.environment_lock(), || change(st, own.ptr(), name_len)).map_or(-1, |()| 0)
 }
 
 /// `_putenv_s` and `_wputenv_s` (D883): a NULL `varname` or `value_string`
@@ -763,7 +761,7 @@ pub fn putenv_s_in<U: EnvUnit>(st: impl Runtime, name: GuestPtr<U>, value: Guest
     };
     let saved = errno::get_in(st);
     errno::set_in(st, 0);
-    if change(st, text.ptr(), n).is_some() {
+    if holding(st.environment_lock(), || change(st, text.ptr(), n)).is_some() {
         errno::set_in(st, saved);
         return 0;
     }

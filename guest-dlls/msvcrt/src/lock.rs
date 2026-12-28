@@ -44,6 +44,11 @@ pub fn hold(n: usize) -> Held {
     crt_text::lock::hold(entry(n))
 }
 
+/// What `f` answers, with the `n`th section held: [`crt_text::lock::holding`].
+pub fn holding<R>(n: usize, f: impl FnOnce() -> R) -> R {
+    crt_text::lock::holding(entry(n), f)
+}
+
 fn section(n: usize) -> GuestPtr<RtlCriticalSection> {
     entry(n).ptr()
 }

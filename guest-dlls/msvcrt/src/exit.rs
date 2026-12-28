@@ -111,10 +111,7 @@ pub extern "C" fn __dllonexit(
     if begin.is_null() || end.is_null() {
         return FnPtr::null();
     }
-    // Bad addresses fault here, where nobody waits for this thread.
-    core::hint::black_box((begin.read(), end.read()));
-    let _held = lock::hold(EXIT_LOCK1);
-    if append(func, begin, end) { func } else { FnPtr::null() }
+    if lock::holding(EXIT_LOCK1, || append(func, begin, end)) { func } else { FnPtr::null() }
 }
 
 /// `_onexit_t _onexit(_onexit_t func)`: `func`, or NULL when the table
@@ -151,9 +148,10 @@ pub fn flush_at_detach() -> bool {
 /// every stream flushed.
 #[unsafe(no_mangle)]
 pub extern "C" fn _cexit() {
-    let _held = lock::hold(EXIT_LOCK1);
-    run_onexit_table();
-    stdio::flush_all(Vc);
+    lock::holding(EXIT_LOCK1, || {
+        run_onexit_table();
+        stdio::flush_all(Vc);
+    });
 }
 
 /// `void exit(int status)`

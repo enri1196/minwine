@@ -14,7 +14,7 @@
 use crt::abi::Stat64;
 use crt::fileinfo::{self, oflag, stat};
 use guest_common::handle::{FileHandle, Handle};
-use guest_common::ptr::{GuestPtr, GuestSlice, start_of};
+use guest_common::ptr::{GuestPtr, GuestSlice, keeping, start_of};
 use nt_types::abi::{ByHandleFileInformation, FileTime, SecurityAttributes};
 
 use crate::errno::{self, EACCES, EBADF, EINVAL};
@@ -539,7 +539,7 @@ pub fn write_in(st: impl Files, fd: i32, buffer: GuestPtr<u8>, count: u32) -> i3
         drop(open);
         return Refusal::After.with(st, EINVAL, -1);
     }
-    write_open(st, &open, buffer, count as usize).map_or(-1, |n| n as i32)
+    keeping(open, |open| write_open(st, open, buffer, count as usize)).1.map_or(-1, |n| n as i32)
 }
 
 // ----------------------------------------------------------------- reading
@@ -669,7 +669,7 @@ pub fn read_in(st: impl Files, fd: i32, buffer: GuestPtr<u8>, count: u32) -> i32
         drop(open);
         return Refusal::Before.with(st, EINVAL, -1);
     }
-    read_open(st, &open, buffer, count).map_or(-1, |n| n as i32)
+    keeping(open, |open| read_open(st, open, buffer, count)).1.map_or(-1, |n| n as i32)
 }
 
 // ---------------------------------------------------- position and length
