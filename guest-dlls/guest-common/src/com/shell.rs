@@ -5,9 +5,27 @@
 
 use nt_types::abi::{IFileDialogControlEventsVtbl, IFileDialogEventsVtbl, IShellItemVtbl};
 
-use super::Interface;
+use super::{Guid, IUnknown, Interface, iid, interface};
 use crate::field;
+use crate::handle::HKey;
+use crate::hwnd::Hwnd;
 use crate::ptr::{GuestFn, GuestPtr};
+
+interface! {
+    /// `IQueryAssociations` (`shlwapi.h`, D1467). `what` is an `ASSOCSTR`, an `ASSOCKEY`, an
+    /// `ASSOCDATA` or an `ASSOCENUM`.
+    IQueryAssociations(IQueryAssociationsVtbl): IUnknown = iid::IID_IQUERYASSOCIATIONS {
+        3 => init(flags: u32, name: GuestPtr<u16>, key: HKey, window: Hwnd);
+        4 => get_string(
+            flags: u32, what: u32, extra: GuestPtr<u16>, out: GuestPtr<u16>, count: GuestPtr<u32>,
+        );
+        5 => get_key(flags: u32, what: u32, extra: GuestPtr<u16>, out: GuestPtr<HKey>);
+        6 => get_data(flags: u32, what: u32, extra: GuestPtr<u16>, out: GuestPtr<u8>, size: GuestPtr<u32>);
+        7 => get_enum(
+            flags: u32, what: u32, extra: GuestPtr<u16>, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>,
+        );
+    }
+}
 
 /// `IFileDialog` (`shobjidl_core.h`), as an argument: what `IFileOpenDialog`
 /// and `IFileSaveDialog` share.
