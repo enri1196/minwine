@@ -92,6 +92,23 @@ const LATER: [&[u8]; 41] = [
     b"operation would block\0",
 ];
 
+/// The length of the longest text without its NUL.
+pub const LONGEST: usize = {
+    let (first, later) = (longest(&MESSAGES), longest(&LATER));
+    if first > later { first } else { later }
+};
+
+const fn longest(texts: &[&[u8]]) -> usize {
+    let (mut n, mut i) = (0, 0);
+    while i < texts.len() {
+        if texts[i].len() - 1 > n {
+            n = texts[i].len() - 1;
+        }
+        i += 1;
+    }
+    n
+}
+
 /// msvcrt's text for `errno` value `e`; "Unknown error" outside the table.
 pub fn message(e: i32) -> &'static [u8] {
     usize::try_from(e).ok().and_then(|i| MESSAGES.get(i)).copied().unwrap_or(b"Unknown error\0")
@@ -113,6 +130,7 @@ mod tests {
         assert_eq!(super::message(138), b"Unknown error\0");
         assert_eq!(super::ucrt_message(138), b"timed out\0");
         assert_eq!(super::ucrt_message(140), b"operation would block\0");
+        assert_eq!(super::LONGEST, "Inappropriate I/O control operation".len());
         for e in [i32::MIN, -1, 0, 2, 42, 99, 141, i32::MAX] {
             assert_eq!(super::ucrt_message(e), super::message(e), "{e}");
         }

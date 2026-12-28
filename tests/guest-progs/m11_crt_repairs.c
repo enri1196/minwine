@@ -571,6 +571,15 @@ static int print_wide(void *f, const WCHAR *format, ...) {
     return n;
 }
 
+static int scan_wide_s(const WCHAR *in, const WCHAR *format, ...) {
+    F(int, __stdio_common_vswscanf, (unsigned long long, const WCHAR *, size_t, const WCHAR *, void *, __builtin_va_list));
+    __builtin_va_list va;
+    __builtin_va_start(va, format);
+    int n = __stdio_common_vswscanf(1, in, (size_t)-1, format, 0, va);
+    __builtin_va_end(va);
+    return n;
+}
+
 static int scan_wide(const WCHAR *in, const WCHAR *format, ...) {
     F(int, __stdio_common_vswscanf, (unsigned long long, const WCHAR *, size_t, const WCHAR *, void *, __builtin_va_list));
     __builtin_va_list va;
@@ -788,6 +797,18 @@ static void scans(void) {
     check("%Ls", scan("a", (size_t)-1, "%Ls", w, 4u) == 1 && w[0] == 'a' && w[1] == 0);
     static const WCHAR upper[] = {'%', 'S', 0}, in[] = {'a', 0};
     check("a wide scan for %S", scan_wide(in, upper, b) == 1 && is(b, "a\0#", 3));
+    static const WCHAR missing[] = {0x0436, 0};
+    static const WCHAR texts[][6] = {{'%', 'h', 's'}, {'%', '[', '^', 'a', ']'}, {'%', 'h', 'c'}};
+    for (int i = 0; i < 3; i++) {
+        // The result and `errno` are inferred from a character that C has.
+        WCHAR format[7] = {0};
+        for (int k = 0; k < 6; k++)
+            format[k] = texts[i][k];
+        fill(b);
+        seed();
+        int r = scan_wide_s(missing, format, b, 0u);
+        check("a wide scan of a character that C has not into no room", r == 0 && left(12, 77, 0) && is(b, "####", 4));
+    }
     setlocale(0, ".UTF-8");
     fill(b);
     check("%*lc goes on by one byte", scan("\xc3\xa9z", (size_t)-1, "%*lc%c", b, 1u) == 1 && b[0] == '\xa9');
@@ -1095,6 +1116,58 @@ static void no_handles(void) {
     ExitProcess(40 + (unsigned)bad);
 }
 
+// ------------------------------------------------------- texts that change
+
+static volatile char changing[4097];
+
+/// The last character is `b`, then the first byte of one of two.
+static DWORD __stdcall cut_short(void *unused) {
+    (void)unused;
+    for (;;)
+        changing[4095] = (char)0xC3, changing[4095] = 'b';
+}
+
+/// Characters of two bytes, then of one.
+static DWORD __stdcall widen_and_narrow(void *unused) {
+    (void)unused;
+    for (;;)
+        for (int c = 0; c < 2; c++)
+            for (int i = 0; i < 4096; i++)
+                changing[i] = c ? 'a' : (char)0x81;
+}
+
+/// Another thread writes the text that a function reads, which goes past neither of its
+/// ends nor of its own copy's. The ends of the process with 40.
+static void changed_meanwhile(char how) {
+    static char out[4096 * 3];
+    for (int i = 0; i < 4096; i++)
+        changing[i] = 'b';
+    CreateThread(0, 0, how == 'u' ? cut_short : widen_and_narrow, 0, 0, 0);
+    if (how == 'u') {
+        F(const char *, setlocale, (int, const char *));
+        F(int, strcoll, (const char *, const char *));
+        F(size_t, strxfrm, (char *, const char *, size_t));
+        if (!setlocale(0, ".UTF-8"))
+            ExitProcess(41);
+        for (int i = 0; i < 2000; i++)
+            strcoll("a", (const char *)changing);
+        for (int i = 0; i < 200; i++)
+            strxfrm(out, (const char *)changing, sizeof out);
+        ExitProcess(40);
+    }
+    F(int, _setmbcp, (int));
+    F(char *, _mbsncpy, (char *, const char *, size_t));
+    _setmbcp(932);
+    for (int i = 0; i < 4096 * 3; i++)
+        out[i] = '#';
+    for (int i = 0; i < 5000; i++)
+        _mbsncpy(out, (const char *)changing, 2048);
+    for (int i = 4096; i < 4096 * 3; i++)
+        if (out[i] != '#')
+            ExitProcess(42);
+    ExitProcess(40);
+}
+
 static DWORD child(char how) {
     char self[512], line[600];
     int n = 0;
@@ -1131,6 +1204,8 @@ void entry(void) {
             no_handles();
         if (line[n - 1] == 'q')
             ExitProcess(7);
+        if (line[n - 1] == 'u' || line[n - 1] == 'm')
+            changed_meanwhile(line[n - 1]);
         ends(line[n - 1] == 's' ? 1 : line[n - 1] == 'l' ? 2 : 0);
     }
     bad_arguments();
@@ -1160,6 +1235,8 @@ void entry(void) {
     DWORD code = child('n');
     say("without standard handles it ends with "), number(code), say("\n");
     check("a process without standard handles", code == 40);
+    check("a UTF-8 text that changes while strcoll reads it", child('u') == 40);
+    check("a text of page 932 that changes while _mbsncpy reads it", child('m') == 40);
     code = child('a');
     check("exit in an exit function runs the rest", code == 7 && holds("cba", 3));
     code = child('s');

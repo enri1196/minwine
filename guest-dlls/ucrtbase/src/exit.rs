@@ -62,7 +62,8 @@ fn clean_up(st: State, cleanup: Cleanup) {
     }
 }
 
-/// Clean up and end the process. No other thread gets the tables again.
+/// Clean up and end the process. Another thread's `atexit` or `exit` waits for the
+/// tables until the cleaning up is done, and may get them before the process ends.
 fn end_in(st: State, code: i32, cleanup: Cleanup) -> ! {
     {
         let _tables = startup::hold_tables();

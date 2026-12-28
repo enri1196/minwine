@@ -640,7 +640,9 @@ impl<S: Runtime, U: EnvUnit> Update<S, U> {
     /// the variable when the value is empty.
     fn new(st: S, old: Table<U>, text: GuestPtr<U>, name_len: usize) -> Option<Update<S, U>> {
         let replaced = find(old, name_len, |i| text.add(i).read().code()).unwrap_or(GuestPtr::null());
-        let table = Block::zeroed(st, entries(old).count() + 2)?;
+        // The program may write its table meanwhile: no more go into the new one than this.
+        let count = entries(old).count();
+        let table = Block::zeroed(st, count + 2)?;
         let added = if U::length(text) == name_len + 1 { None } else { Some(own_text(st, text)?) };
         let mut pending = added.as_ref().map(Block::ptr);
         let mut at = table.ptr();
@@ -648,7 +650,7 @@ impl<S: Runtime, U: EnvUnit> Update<S, U> {
             at.write(s);
             at = at.add(1);
         };
-        for s in entries(old) {
+        for s in entries(old).take(count) {
             // A new value takes the old one's place.
             if let Some(s) = if s == replaced { pending.take() } else { Some(s) } {
                 put(s);

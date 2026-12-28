@@ -652,6 +652,11 @@ impl<S: Scan> State<'_, S> {
                 break;
             }
             let Some((units, n, used)) = self.char_at(self.i, wide) else {
+                if cap == 0 && !S::MSVCRT {
+                    // As for a character that the locale has (inferred).
+                    self.s.no_room();
+                    return Err(Stop::Matching);
+                }
                 let byte = self.s.substitute().filter(|_| !wide).ok_or(Stop::Matching)?;
                 if !suppress && (stored as usize) < cap {
                     self.s.store(dst + stored, byte.into(), 1);
@@ -1084,6 +1089,51 @@ mod tests {
         // A size of 0 is as one of 1 (native run C14).
         let (r, t) = old("ab", "%s", &[0x1000, 0]);
         assert_eq!((r, &t.mem[..2]), (Scanned { result: 0, consumed: 1 }, &b"\0\xee"[..]));
+    }
+
+    /// [`T`] in a locale that has no character: 0 stays of each.
+    struct Lacking(T, bool);
+
+    impl Scan for Lacking {
+        fn fmt(&self, i: usize) -> u32 {
+            self.0.fmt(i)
+        }
+        fn input(&self, i: usize) -> Option<u32> {
+            self.0.input(i)
+        }
+        fn arg(&mut self) -> u64 {
+            self.0.arg()
+        }
+        fn store(&mut self, addr: u64, value: u64, size: usize) {
+            self.0.store(addr, value, size)
+        }
+        fn no_room(&mut self) {
+            self.1 = true;
+        }
+        fn wide_to_mb(&self, _: u16) -> Option<([u8; 4], usize)> {
+            None
+        }
+        fn substitute(&self) -> Option<u8> {
+            Some(0)
+        }
+    }
+
+    /// Nothing is written into no room, neither what stays of a character that the locale
+    /// has not nor the end of the text (D1463; the result is inferred).
+    #[test]
+    fn a_missing_character_and_no_room() {
+        for (format, size, want) in [
+            ("%hs", 0, (0, true, 0xee)),
+            ("%[^a]", 0, (0, true, 0xee)),
+            ("%hc", 0, (0, true, 0xee)),
+            ("%hs", 1, (1, false, 0)),
+        ] {
+            let t = run_cfg("\u{436}", format, Config::ucrt(SECURECRT, true), &[0x1000, size]).1;
+            let mut s =
+                Lacking(T { mem: [0xee; 16].to_vec(), args: [0x1000, size].to_vec(), committed: 0, ..t }, false);
+            let r = scan_with(&mut s, Config::ucrt(SECURECRT, true)).result;
+            assert_eq!((r, s.1, s.0.mem[0]), want, "{format} {size}");
+        }
     }
 
     #[test]

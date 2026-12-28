@@ -1115,13 +1115,26 @@ pub fn mbsncpy_in(st: impl Crt, dst: GuestPtr<u8>, src: GuestPtr<u8>, count: usi
         return invalid::fail_in(st, GuestPtr::null());
     }
     let lead = lead_of(st, locale);
-    let s = cstr(src);
-    let n = mbs::nbcnt(s, count, lead);
-    let chars = mbs::char_count(&s[..n], lead);
-    copy_units(dst, src, n);
-    let lacks = count - chars;
-    let half = lacks > 0 && mbs::cut(s, lead);
-    for i in 0..lacks + usize::from(half) {
+    // Each byte is read once: the program may write its string meanwhile.
+    let (mut n, mut lacks) = (0, count);
+    while lacks > 0 {
+        let first = src.add(n).read();
+        if first == 0 {
+            break;
+        }
+        if lead(first) {
+            let second = src.add(n + 1).read();
+            if second == 0 {
+                lacks += 1;
+                break;
+            }
+            dst.add(n + 1).write(second);
+        }
+        dst.add(n).write(first);
+        n += if lead(first) { 2 } else { 1 };
+        lacks -= 1;
+    }
+    for i in 0..lacks {
         dst.add(n + i).write(0);
     }
     dst

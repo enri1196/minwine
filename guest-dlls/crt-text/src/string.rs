@@ -276,21 +276,22 @@ struct Utf16<S: Crt> {
 }
 
 impl<S: Crt> Utf16<S> {
-    /// Of `s`, with U+FFFD for what is no UTF-8; `None` with `ENOMEM` in `st`. In a
-    /// block, for the runtimes have no global allocator (D1461).
-    fn of(st: S, s: &[u8]) -> Option<Utf16<S>> {
+    /// Of the string `s`; `None` with `ENOMEM` in `st`, or with `invalid` for what is no
+    /// UTF-8. In a block, for the runtimes have no global allocator (D1461).
+    fn of(st: S, s: &[u8], invalid: i32) -> Option<Utf16<S>> {
+        // The program may write its string meanwhile.
+        let copy = Block::<_, u8>::new(st, s.len())?;
+        copy_units(copy.ptr(), ptr::start_of(s), s.len());
+        let Ok(text) = core::str::from_utf8(bounded(copy.ptr(), s.len())) else {
+            errno::set_in(st, invalid);
+            return None;
+        };
         // No character has more units than bytes.
         let units = Block::new(st, s.len())?;
         let mut len = 0;
-        let mut put = |u| {
-            units.ptr().add(len).write(u);
+        for unit in text.encode_utf16() {
+            units.ptr().add(len).write(unit);
             len += 1;
-        };
-        for chunk in s.utf8_chunks() {
-            chunk.valid().encode_utf16().for_each(&mut put);
-            if !chunk.invalid().is_empty() {
-                put(0xFFFD);
-            }
         }
         Some(Utf16 { units, len })
     }
@@ -311,12 +312,9 @@ pub(crate) fn collate<S: Crt>(st: S, a: &[u8], b: &[u8], ignore_case: bool, coun
         Some(page) => {
             let flags = collation_flags(ignore_case);
             if page.codepage() == 65001 {
-                if core::str::from_utf8(a).is_err() || core::str::from_utf8(b).is_err() {
-                    // No invalid parameter (native run C13).
-                    errno::set_in(st, EINVAL);
-                    return NLSCMPERROR;
-                }
-                let (Some(a), Some(b)) = (Utf16::of(st, a), Utf16::of(st, b)) else { return NLSCMPERROR };
+                // No invalid parameter (native run C13).
+                let Some(a) = Utf16::of(st, a, EINVAL) else { return NLSCMPERROR };
+                let Some(b) = Utf16::of(st, b, EINVAL) else { return NLSCMPERROR };
                 return sign(crt::collation::compare(|i| a.at(i), a.len, |i| b.at(i), b.len, flags));
             }
             let at = |s: &[u8], i: usize| letter_of(page, s[i]).unwrap_or(0);
@@ -648,6 +646,8 @@ pub const PREFIX_MAX: usize = 94;
 
 /// The units of the `_strerror` texts' buffers.
 pub const ERROR_TEXT: usize = 136;
+// The prefix, ": ", the message, a newline and the NUL.
+const _: () = assert!(PREFIX_MAX + 2 + errtext::LONGEST + 2 <= ERROR_TEXT);
 
 /// A text of [`error_text`]: at most `ERROR_TEXT - 1` units.
 pub struct ErrorText {
@@ -1038,13 +1038,7 @@ pub fn strxfrm_in(st: impl Crt, dst: GuestPtr<u8>, src: GuestPtr<u8>, count: usi
     if page != Locale::Utf8 {
         return sort_key(st, |i| letter_of(page, text[i]).unwrap_or(0), text.len(), dst, count);
     }
-    let units = if core::str::from_utf8(text).is_ok() {
-        Utf16::of(st, text)
-    } else {
-        errno::set_in(st, EILSEQ);
-        None
-    };
-    match units {
+    match Utf16::of(st, text, EILSEQ) {
         Some(units) => sort_key(st, |i| units.at(i), units.len, dst, count),
         None => {
             if count > 0 {

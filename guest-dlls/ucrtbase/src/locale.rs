@@ -8,6 +8,7 @@ use crt::secure::{EILSEQ, EINVAL, Pending, Step, utf8_step};
 // The cores this DLL shares with msvcrt.dll (D1322).
 use crt_text::block::Block;
 use crt_text::conventions::Conventions;
+use crt_text::environ::own_text;
 use crt_text::invalid;
 pub(crate) use crt_text::locale::*;
 use crt_text::lock;
@@ -443,7 +444,9 @@ fn create_locale_in(st: errno::State, category: i32, name: GuestPtr<u8>) -> Loca
     if name.is_null() {
         return LocalePtr::null();
     }
-    let Some(state) = crt::locale::create(category, crate::ptr::cstr(name), &SPELLINGS) else {
+    // The program may write the name meanwhile.
+    let Some(name) = own_text(st, name) else { return LocalePtr::null() };
+    let Some(state) = crt::locale::create(category, cstr(name.ptr()), &SPELLINGS) else {
         return LocalePtr::null();
     };
     locale_object(st, state)

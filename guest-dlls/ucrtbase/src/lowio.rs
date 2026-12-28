@@ -140,10 +140,9 @@ impl Open for OpenFile {
     }
 
     fn vacate(self) -> FileHandle {
-        let old = self.handle();
-        self.slot.handle.store(Handle::NULL);
+        // The handle stays: `peek` may be between the flags and it.
         self.slot.set_flags(Flags::default());
-        old
+        self.handle()
     }
 }
 
