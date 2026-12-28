@@ -2,23 +2,22 @@
 //! `rtl::strbuf` and [`crate::path`].
 
 use guest_common::field;
+use nt_types::NtStatus;
 use nt_types::abi::{BuffPtr, Peb, RtlUserProcessParameters, UnicodeString};
-use nt_types::{NtStatus, SPtr, narrow};
 use pe_core::image::Infallibly as _;
 use rtl::path::{PathType, path_type};
 use rtl::pathtext;
 
 use crate::heap::HeapBlock;
-use crate::image::{RtlImageNtHeader, headers};
+use crate::image::{RtlImageNtHeaderEx, headers};
 use crate::path::{
     self, FullPath, RelativeName, RtlDosPathNameToNtPathName_U_WithStatus,
     RtlDosPathNameToRelativeNtPathName_U_WithStatus,
 };
 use crate::ptr::{self, GuestPtr, GuestSlice};
-use crate::resource::map_file;
+use crate::resource::View;
 use crate::searchpath::{self, system_root};
 use crate::strings::set;
-use crate::stubs;
 use crate::text::{Text, collected, copied, copied_all, counted, optional};
 
 /// Where a counted path goes: the caller's own buffer when it fits there,
@@ -470,13 +469,14 @@ fn privatized(name: &[u16], image: &[u16]) -> Result<(Text, Text), NtStatus> {
 /// image that runs on every machine has only its header's (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetImageFileMachines(name: GuestPtr<u16>, out: GuestPtr<u32>) -> NtStatus {
-    let (view, size) = match map_file(name) {
-        Ok(v) => v,
-        Err(s) => return NtStatus(s),
+    let view = match View::of_path(name) {
+        Ok(view) => view,
+        Err(status) => return status,
     };
-    let nt = RtlImageNtHeader(narrow(view));
-    let machine = (nt != 0 && nt - view < size).then(|| headers(nt).machine().infallible());
-    stubs::NtUnmapViewOfSection(SPtr::MAX, narrow(view));
+    let mut nt = GuestPtr::null();
+    let found = RtlImageNtHeaderEx(0, view.module(), view.bytes().len() as u64, GuestPtr::of(&mut nt));
+    let machine = (found == NtStatus::SUCCESS).then(|| headers(nt).machine().infallible());
+    drop(view);
     // MachineX86, MachineAmd64, MachineArm, MachineArm64.
     let bit = match machine {
         Some(0x14C) => 1,

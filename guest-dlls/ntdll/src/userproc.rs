@@ -54,10 +54,10 @@ const SEC_IMAGE: u32 = 0x0100_0000;
 
 /// The executable's `SizeOfStackReserve` and `SizeOfStackCommit`.
 pub(crate) fn image_stack_sizes() -> StackSizes {
-    let nt = RtlImageNtHeader(field!(ptr::peb(), Peb.image_base_address).read());
+    let nt = RtlImageNtHeader(field!(ptr::peb(), Peb.image_base_address).cast().read());
     // As pointers into the headers: the reserve is at 0x60 in both widths.
-    let sizes = GuestPtr::<u8>::new(nt).add(0x60).cast::<StackSizes>();
-    if nt == 0 { StackSizes::default() } else { sizes.read() }
+    let sizes = nt.cast::<u8>().add(0x60).cast::<StackSizes>();
+    if nt.is_null() { StackSizes::default() } else { sizes.read() }
 }
 
 /// How much `RtlCreateUserStack` reserves: a size of 0 is the image's, a commit size that

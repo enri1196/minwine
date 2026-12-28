@@ -58,8 +58,13 @@ impl<T> SharedList<T> {
         }
     }
 
+    /// What `f` finds in the first value that it finds something in.
+    pub fn find<R>(&self, mut f: impl FnMut(u64, &T) -> Option<R>) -> Option<R> {
+        self.0.with(|s| s.items().iter().find_map(|(cookie, v)| f(*cookie, v)))
+    }
+
     /// Take out the first value `which` picks.
-    pub fn take(&self, which: impl Fn(u64, &T) -> bool) -> Option<T> {
+    pub fn take(&self, mut which: impl FnMut(u64, &T) -> bool) -> Option<T> {
         self.0.with(|s| {
             let i = s.items().iter().position(|(cookie, v)| which(*cookie, v))?;
             Some(s.items.as_mut()?.remove(i).1)

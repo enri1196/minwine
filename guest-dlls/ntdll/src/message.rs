@@ -4,17 +4,18 @@
 //! Undocumented NT interface. D187 records Windows 26100.33674 byte
 //! lengths including NUL, overflow preserving the length, NULL length,
 //! literal unsupported conversion letters, and native line wrapping.
-//! Ex's insert ABI is unresolved: the probe's candidate calls faulted;
-//! plain Ex text succeeded. The final argument remains a candidate.
+//! Ex's last argument is phnt's `PARSE_MESSAGE_CONTEXT`, in which Windows notes how far a
+//! short buffer took it, to go on from there in the next call (run A35). minwine writes the
+//! whole text in every call and leaves the context as it is (D1428).
 
 use crt::printf::{self, Config, Env, LEGACY_WIDE_SPECIFIERS, Out};
 use rtl::message::{self, Error, Insert, Options};
 
-use crate::ptr::{GuestPtr, read_ptr, read_u8, read_u16, read_u64, write_u32};
-use nt_types::Ptr;
+use core::ffi::c_void;
 
-const STATUS_BUFFER_OVERFLOW: u32 = 0x8000_0005;
-const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
+use nt_types::NtStatus;
+
+use crate::ptr::{self, GuestPtr, read_ptr, read_u8, read_u16, read_u64};
 
 /// The argument slots of one insert, or a `va_list` (`crate::crtfmt`), read
 /// from the first slot on.
@@ -86,16 +87,16 @@ impl Out<u16> for Put<'_> {
 
 /// The caller's buffer: `cap` units, everything counted.
 struct Buffer {
-    addr: GuestPtr<u16>,
-    cap: u64,
-    n: u64,
-    insert_start: u64,
+    start: GuestPtr<u16>,
+    cap: usize,
+    n: usize,
+    insert_start: usize,
 }
 
 impl message::Out for Buffer {
     fn unit(&mut self, u: u16) {
         if self.n < self.cap {
-            self.addr.add(self.n as usize).write(u);
+            self.start.add(self.n).write(u);
         }
         self.n += 1;
     }
@@ -107,31 +108,29 @@ impl message::Out for Buffer {
         // An insert that fills the available room terminates inside that room;
         // ordinary literal overflow never reserves a terminator.
         if self.insert_start < self.cap && self.n >= self.cap {
-            self.addr.add(self.cap as usize - 1).write(0);
+            self.start.add(self.cap - 1).write(0);
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn format_message(
-    format: u64,
-    width: u32,
-    ignore_inserts: u8,
-    ansi: u8,
-    array: u8,
-    args: u64,
-    buffer: u64,
-    size: u32,
-    returned: u64,
-) -> u32 {
-    if format == 0 || (buffer == 0 && size != 0) {
-        return STATUS_INVALID_PARAMETER;
-    }
-    // A va_list is a pointer to the slots; an array is the slots.
-    let base = if args == 0 || array != 0 { args } else { read_ptr(args) };
-    let opts = Options { width, ignore_inserts: ignore_inserts != 0, array: array != 0, has_args: args != 0 };
+/// What both functions are asked for.
+struct Request {
+    format: GuestPtr<u16>,
+    options: Options,
+    ansi: bool,
+    /// The slots of the arguments, or with `options.array` unset the address of a `va_list`,
+    /// a pointer to them.
+    args: GuestPtr<c_void>,
+}
+
+/// Format into the `size` bytes at `buffer`, and write the bytes of the text with its NUL to
+/// `returned`.
+fn format_message(request: Request, buffer: GuestPtr<u16>, size: u32, returned: GuestPtr<u32>) -> NtStatus {
+    let Request { format, options, ansi, args } = request;
+    let slots = if args.is_null() || options.array { args } else { args.cast::<GuestPtr<c_void>>().read() };
+    let base = slots.addr(); // raw-address: `crt::printf` has numbers
     let cfg = Config {
-        options: if ansi != 0 { 0 } else { LEGACY_WIDE_SPECIFIERS },
+        options: if ansi { 0 } else { LEGACY_WIDE_SPECIFIERS },
         mxcsr: 0,
         count_output: false,
         msvcrt: false,
@@ -139,7 +138,7 @@ fn format_message(
         positional: false,
         t_size: false,
     };
-    let mut out = Buffer { addr: GuestPtr::new(buffer), cap: u64::from(size / 2), n: 0, insert_start: 0 };
+    let mut out = Buffer { start: buffer, cap: size as usize / 2, n: 0, insert_start: 0 };
     let insert = |ins: &Insert, put: &mut dyn FnMut(u16)| -> Result<(), Error> {
         let spec = &ins.spec[..ins.len];
         if spec.is_empty() {
@@ -157,68 +156,72 @@ fn format_message(
         f[0] = u16::from(b'%');
         f[1..=spec.len()].copy_from_slice(spec);
         let mut env = Slots { next: base + crate::ptr::PTR_BYTES * ins.slot as u64 };
-        printf::format::<u16, _, _>(f.as_ptr() as u64, &mut env, &mut Put { f: put }, &cfg)
-            .map(|_| ())
-            .map_err(|_| Error::Invalid)
+        let f = ptr::start_of(&f).addr(); // raw-address: as above
+        printf::format::<u16, _, _>(f, &mut env, &mut Put { f: put }, &cfg).map(|_| ()).map_err(|_| Error::Invalid)
     };
-    let format = GuestPtr::<u16>::new(format);
     let at = |i: usize| format.add(i).read();
-    if message::format(at, opts, &mut out, insert).is_err() {
-        return STATUS_INVALID_PARAMETER;
+    if message::format(at, options, &mut out, insert).is_err() {
+        return NtStatus::INVALID_PARAMETER;
     }
     let need = 2 * (out.n + 1);
-    if need > u64::from(size) {
-        return STATUS_BUFFER_OVERFLOW;
+    if need > size as usize {
+        return NtStatus::BUFFER_OVERFLOW;
     }
-    out.addr.add(out.n as usize).write(0);
-    if returned != 0 {
-        write_u32(returned, need as u32);
+    out.start.add(out.n).write(0);
+    if !returned.is_null() {
+        returned.write(need as u32);
     }
-    0
+    NtStatus::SUCCESS
 }
 
 /// `NTSTATUS RtlFormatMessage(PCWSTR format, ULONG width, BOOLEAN
 /// ignore_inserts, BOOLEAN ansi_args, BOOLEAN args_are_array, va_list
-/// *args, PWSTR buffer, ULONG size, PULONG returned)`
+/// *args, PWSTR buffer, ULONG size, PULONG returned)`: a NULL format, or a NULL buffer that is
+/// said to have room, is an access violation (run A35).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlFormatMessage(
-    format: Ptr,
+    format: GuestPtr<u16>,
     width: u32,
     ignore_inserts: u8,
     ansi: u8,
     array: u8,
-    args: Ptr,
-    buffer: Ptr,
+    args: GuestPtr<c_void>,
+    buffer: GuestPtr<u16>,
     size: u32,
-    returned: Ptr,
-) -> u32 {
-    let format = nt_types::wide(format);
-    let args = nt_types::wide(args);
-    let buffer = nt_types::wide(buffer);
-    let returned = nt_types::wide(returned);
-    format_message(format, width, ignore_inserts, ansi, array, args, buffer, size, returned)
+    returned: GuestPtr<u32>,
+) -> NtStatus {
+    let (array, has_args) = (array != 0, !args.is_null());
+    let options = Options { width, ignore_inserts: ignore_inserts != 0, array, has_args };
+    format_message(Request { format, options, ansi: ansi != 0, args }, buffer, size, returned)
 }
 
-/// Candidate `RtlFormatMessageEx` adapter: the final argument is unused.
-/// Its type and insert-context semantics remain unverified (D187/D188/D196);
-/// the existing plain-text check does not establish the insert ABI. Keep
-/// partial until independent Windows evidence resolves that argument.
+/// `NTSTATUS RtlFormatMessageEx(..., PPARSE_MESSAGE_CONTEXT ParseContext)` (phnt), which the
+/// file's comment is about.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlFormatMessageEx(
-    format: Ptr,
+    format: GuestPtr<u16>,
     width: u32,
     ignore_inserts: u8,
     ansi: u8,
     array: u8,
-    args: Ptr,
-    buffer: Ptr,
+    args: GuestPtr<c_void>,
+    buffer: GuestPtr<u16>,
     size: u32,
-    returned: Ptr,
-    _flags: u32,
-) -> u32 {
-    let (format, args, buffer, returned) =
-        (nt_types::wide(format), nt_types::wide(args), nt_types::wide(buffer), nt_types::wide(returned));
-    format_message(format, width, ignore_inserts, ansi, array, args, buffer, size, returned)
+    returned: GuestPtr<u32>,
+    _context: GuestPtr<ParseMessageContext>,
+) -> NtStatus {
+    RtlFormatMessage(format, width, ignore_inserts, ansi, array, args, buffer, size, returned)
+}
+
+/// `PARSE_MESSAGE_CONTEXT` (phnt).
+#[repr(C)]
+pub struct ParseMessageContext {
+    flags: u32,
+    saved_column: u32,
+    source: usize,
+    written: usize,
+    room: usize,
+    arguments: GuestPtr<c_void>,
 }

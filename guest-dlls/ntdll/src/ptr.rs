@@ -87,6 +87,20 @@ mod threads {
     unsafe impl Pod for SessionHandle {}
 }
 
+/// The `Pod` impls of the loader's types (D1428).
+mod loader {
+    use super::Pod;
+    use crate::{actctx::Cookie, dllnotify::NotifyCookie, resource::KeyArg};
+
+    // SAFETY: `#[repr(transparent)]` over a pointer-sized integer, of which every
+    // value is one of the type.
+    unsafe impl Pod for NotifyCookie {}
+    // SAFETY: as above.
+    unsafe impl Pod for KeyArg {}
+    // SAFETY: as above.
+    unsafe impl Pod for Cookie {}
+}
+
 /// The `Pod` impls of the types that the paths give out (D1426).
 mod paths {
     use super::Pod;
@@ -114,44 +128,43 @@ mod boxes {
     // uses); every bit pattern of each field is a value.
     unsafe impl<const N: usize> Pod for LangBlock<N> {}
 
-    /// The activation frame at `addr` back in the box it left (D689's first
+    /// The activation frame `frame` back in the box it left (D689's first
     /// `unsafe` site): only `actctx::Stack::take`, with a frame it found by
     /// walking a thread's activation stack from its `ActiveFrame`.
-    pub(crate) fn frame_from_raw(addr: u64) -> Box<Frame, ProcessHeap> {
+    pub(crate) fn frame_from_raw(frame: GuestPtr<Frame>) -> Box<Frame, ProcessHeap> {
         // SAFETY: every frame on an activation stack is one `actctx::Stack::link`
         // put there with `Box::into_raw_with_allocator` of a
         // `Box<Frame, ProcessHeap>`, and the caller takes it off (or frees the
         // stack it is on) before this call, so this is the only box over it.
         // A program that writes a foreign address into the stack breaks this,
         // as it breaks Windows' own heap frames.
-        unsafe { Box::from_raw_in(addr as *mut Frame, ProcessHeap::new()) }
+        unsafe { Box::from_raw_in(frame.addr() as *mut Frame, ProcessHeap::new()) }
     }
 
-    /// The context object at `addr` back in the box it was handed out from
+    /// The context object `object` back in the box it was handed out from
     /// (D689's second `unsafe` site): only `actctx::ActCtx::release`, when the
     /// last reference goes.
-    pub(crate) fn object_from_raw(addr: u64) -> Box<ActCtxObject, ProcessHeap> {
-        // SAFETY: `addr` is a validated handle (its magic read first), and every
+    pub(crate) fn object_from_raw(object: GuestPtr<ActCtxObject>) -> Box<ActCtxObject, ProcessHeap> {
+        // SAFETY: `object` is a validated handle (its magic read first), and every
         // object with the magic is one `actctx::new_object` boxed and handed out
         // with `Box::into_raw_with_allocator`. The caller's decrement took the
         // count to zero and cleared the magic, so no other release frees it
         // again. A release racing a program's use of a stale handle is the
         // program's, as on Windows (D683).
-        unsafe { Box::from_raw_in(addr as *mut ActCtxObject, ProcessHeap::new()) }
+        unsafe { Box::from_raw_in(object.addr() as *mut ActCtxObject, ProcessHeap::new()) }
     }
 
     /// A held context's compiled context, for as long as the reference
     /// (D689's fourth `unsafe` site, D688 rule 7's list): every lookup and
     /// query reads it in place.
     pub(crate) fn held_blob(r: &ActCtxRef) -> &[u8] {
-        let (addr, len) = r.blob_range();
         // SAFETY: `r` holds a reference on the object (or the object is a
         // never-freed default), so its blob is not freed while `r` is borrowed:
         // the PEB's contexts live for the process (D314) and
         // `RtlCreateActivationContext`'s copy is freed only by the last release
         // (D683 item 4). Nothing writes a compiled context once it is made;
         // bytes need no alignment.
-        unsafe { GuestSlice::new(GuestPtr::<u8>::new(addr), len).as_slice_unchecked() }
+        unsafe { r.blob_range().as_slice_unchecked() }
     }
 }
 

@@ -712,7 +712,7 @@ fn release(o: ObjPtr) {
         if Kind::of(o) == Kind::Io {
             forget_io(o);
         }
-        crate::actctx::RtlReleaseActivationContext(field!(o, Object.activation).read().arg());
+        crate::actctx::RtlReleaseActivationContext(field!(o, Object.activation).read());
         let p = field!(o, Object.pool).read();
         free(o);
         leave_pool(p);
@@ -1023,7 +1023,7 @@ impl NewObject {
         field!(o, Object.cancel_callback).write(environment.cancel_callback);
         field!(o, Object.finalize).write(environment.finalize);
         field!(o, Object.runs_long).write(environment.runs_long);
-        crate::actctx::RtlGetActiveActivationContext(field!(o, Object.activation).arg());
+        crate::actctx::RtlGetActiveActivationContext(field!(o, Object.activation));
         field!(pool, Pool.users).fetch_add(1);
         let _ = block.into_raw();
         Ok(NewObject { object: o, group: environment.group })

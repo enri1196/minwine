@@ -288,7 +288,9 @@ fn build() {
     let dir = if base == 0 {
         0
     } else {
-        crate::image::RtlImageDirectoryEntryToData(base, 1, IMAGE_DIRECTORY_ENTRY_EXPORT as u16, addr_of(&mut size))
+        let base = guest_common::handle::HModule::from_wide(base);
+        let size = GuestPtr::of(&mut size);
+        crate::image::RtlImageDirectoryEntryToData(base, 1, IMAGE_DIRECTORY_ENTRY_EXPORT as u16, size).addr()
     };
     let mut order = [0u32; CAPACITY];
     let mut n = 0;
