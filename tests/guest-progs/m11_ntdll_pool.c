@@ -3,7 +3,8 @@
 //
 // M11, D1427: ntdll's thread pool, timer queues and registered waits, when a pool is
 // closed before its objects are, when threads use one object at once and when a thread
-// holds the process heap. Self-checking: Windows passes the same checks.
+// holds the process heap. Self-checking: Windows passes the same checks, but for those of
+// the argument `own`.
 #include "m11_ntdll_parts.h"
 
 #include <tlhelp32.h>
@@ -34,9 +35,50 @@ static void CALLBACK waited(PTP_CALLBACK_INSTANCE i, void *p, PTP_WAIT w, TP_WAI
 
 // ------------------------------------------------------- a pool closed early
 
-/// Learn (CloseThreadpool): a pool with objects bound to it goes when they are gone. So
-/// they go on working.
+static void CALLBACK gated(PTP_CALLBACK_INSTANCE i, void *p, PTP_WORK w) { (void)i, (void)p, (void)w, WaitForSingleObject(go, INFINITE); }
+static void CALLBACK first_gated(PTP_CALLBACK_INSTANCE i, void *p, PTP_WORK w) {
+    (void)i, (void)w;
+    InterlockedIncrement(&count);
+    SetEvent(p), WaitForSingleObject(go, INFINITE);
+}
+
+/// A pool that is closed while a callback runs and others are queued: that one ends, the
+/// others are dropped, and a wait for them returns (native run A31). Nothing is written to
+/// what was the pool's.
 static void pool_closed_early(void) {
+    BOOL ok = TRUE;
+    HANDLE runs = event(FALSE);
+    go = event(TRUE);
+    for (int round = 0; round < 50 && ok; round++) {
+        TP_CALLBACK_ENVIRON e;
+        InitializeThreadpoolEnvironment(&e);
+        PTP_POOL pool = CreateThreadpool(NULL);
+        SetThreadpoolThreadMaximum(pool, 1), SetThreadpoolCallbackPool(&e, pool);
+        PTP_WORK w = CreateThreadpoolWork(first_gated, runs, &e);
+        count = 0;
+        for (int i = 0; i < 1 + round % 4; i++) SubmitThreadpoolWork(w);
+        ok = ends(runs, 10000);
+        CloseThreadpool(pool);
+        // What was the pool's is another's now, if it was freed.
+        void *others[40];
+        for (int i = 0; i < 40; i++) others[i] = memset(HeapAlloc(GetProcessHeap(), 0, 60 + 4 * i), 0x11, 60 + 4 * i);
+        SetEvent(go);
+        WaitForThreadpoolWorkCallbacks(w, FALSE);
+        SAY(count == 1, "round %d: %ld callbacks", round, count);
+        ok &= count == 1;
+        CloseThreadpoolWork(w);
+        for (int i = 0; i < 40; i++) {
+            for (int k = 0; k < 60 + 4 * i; k++) ok &= ((BYTE *)others[i])[k] == 0x11;
+            HeapFree(GetProcessHeap(), 0, others[i]);
+        }
+        ResetEvent(go);
+    }
+    check(ok, "pool.closed-early");
+}
+
+/// What is posted, set or armed after its pool was closed does not run, and a wait for it
+/// returns. On Windows it does not return (native run A31).
+static void pool_used_after(void) {
     BOOL ok = TRUE;
     for (int round = 0; round < 50 && ok; round++) {
         TP_CALLBACK_ENVIRON e;
@@ -45,26 +87,22 @@ static void pool_closed_early(void) {
         SetThreadpoolCallbackPool(&e, pool);
         PTP_WORK w = CreateThreadpoolWork(counted, NULL, &e);
         PTP_TIMER t = CreateThreadpoolTimer(timed, NULL, &e);
+        PTP_WAIT a = CreateThreadpoolWait(waited, NULL, &e);
+        HANDLE set_ = CreateEventA(NULL, TRUE, TRUE, NULL);
         // Of a pool that has had a thread, and of one that has not.
         if (round % 2) SubmitThreadpoolWork(w), WaitForThreadpoolWorkCallbacks(w, FALSE);
         CloseThreadpool(pool);
-        // What was the pool's is another's now, if it was freed.
-        void *others[40];
-        for (int i = 0; i < 40; i++) others[i] = memset(HeapAlloc(GetProcessHeap(), 0, 60 + 4 * i), 0x11, 60 + 4 * i);
         count = 0;
         FILETIME f;
         SubmitThreadpoolWork(w), SubmitThreadpoolWork(w);
-        SetThreadpoolTimer(t, in(1, &f), 0, 0);
-        for (int i = 0; i < 500 && count < 3; i++) Sleep(1);
-        ok = count == 3;
-        WaitForThreadpoolWorkCallbacks(w, FALSE), WaitForThreadpoolTimerCallbacks(t, FALSE);
-        CloseThreadpoolWork(w), CloseThreadpoolTimer(t);
-        for (int i = 0; i < 40; i++) {
-            for (int k = 0; k < 60 + 4 * i; k++) ok &= ((BYTE *)others[i])[k] == 0x11;
-            HeapFree(GetProcessHeap(), 0, others[i]);
-        }
+        SetThreadpoolTimer(t, in(1, &f), 0, 0), SetThreadpoolWait(a, set_, NULL);
+        ok = !TrySubmitThreadpoolCallback((PTP_SIMPLE_CALLBACK)(void *)counted, NULL, &e);
+        Sleep(20);
+        WaitForThreadpoolWorkCallbacks(w, FALSE), WaitForThreadpoolTimerCallbacks(t, FALSE), WaitForThreadpoolWaitCallbacks(a, FALSE);
+        ok &= !count;
+        CloseThreadpoolWork(w), CloseThreadpoolTimer(t), CloseThreadpoolWait(a), CloseHandle(set_);
     }
-    check(ok, "pool.closed-early");
+    check(ok && HeapValidate(GetProcessHeap(), 0, NULL), "pool.used-after");
 }
 
 /// The threads of pools that are closed end.
@@ -78,7 +116,6 @@ static void pool_threads_end(void) {
         PTP_WORK w = CreateThreadpoolWork(counted, NULL, &e);
         if (i % 3) SubmitThreadpoolWork(w), WaitForThreadpoolWorkCallbacks(w, FALSE);
         CloseThreadpool(pool);
-        if (i % 2) SubmitThreadpoolWork(w), WaitForThreadpoolWorkCallbacks(w, FALSE);
         CloseThreadpoolWork(w);
     }
     for (int i = 0; i < 300 && (after = threads()) > before + 5; i++) Sleep(10);
@@ -144,7 +181,6 @@ static void heap_held_wait(void) {
     WaitForThreadpoolWaitCallbacks(armed, FALSE);
     check(ends(start(holds_heap_wait, NULL), 10000), "heap-held.wait");
 }
-static void CALLBACK gated(PTP_CALLBACK_INSTANCE i, void *p, PTP_WORK w) { (void)i, (void)p, (void)w, WaitForSingleObject(go, INFINITE); }
 /// Much work that is done at once: more than a pool keeps memory for.
 static void heap_held_work(void) {
     TP_CALLBACK_ENVIRON e;
@@ -253,7 +289,7 @@ NT(LONG, RtlCreateUserStack, SIZE_T, SIZE_T, ULONG_PTR, SIZE_T, ULONG_PTR, void 
 
 static void leaves(void) {
     GET(TpAllocPool); GET(TpAllocCleanupGroup); GET(TpAllocWork); GET(RtlCreateTimerQueue); GET(RtlCreateTimer);
-    GET(RtlRegisterWait); GET(RtlCreateUserStack);
+    GET(RtlRegisterWait);
     void *bad = no_page();
     HANDLE q = CreateTimerQueue(), never_set = event(TRUE);
     LEAVES_NOTHING("pool", TpAllocPool(bad, NULL));
@@ -262,6 +298,11 @@ static void leaves(void) {
     LEAVES_NOTHING("timer-queue", RtlCreateTimerQueue(bad));
     LEAVES_NOTHING("timer", RtlCreateTimer(q, bad, ticks, NULL, 100000, 0, 0));
     LEAVES_NOTHING("registered-wait", RtlRegisterWait(bad, never_set, ticks, NULL, INFINITE, 0));
+}
+/// Windows leaves the stack (native run A31).
+static void leaves_stack(void) {
+    GET(RtlCreateUserStack);
+    void *bad = no_page();
     LEAVES_NOTHING("user-stack", RtlCreateUserStack(0x1000, 0x10000, 0, 0x1000, 0x10000, bad));
 }
 
@@ -272,9 +313,9 @@ static HANDLE queue, timers[16];
 static void CALLBACK deletes_itself(void *p, BOOLEAN fired) {
     (void)fired;
     InterlockedIncrement(&count);
-    // The timer may be the queue's to delete already.
+    // The timer may be the queue's to delete already: then this raises (native run A31).
     HANDLE t = timers[(ULONG_PTR)p];
-    if (t) DeleteTimerQueueTimer(queue, t, NULL);
+    if (t) CAUGHT(DeleteTimerQueueTimer(queue, t, NULL));
 }
 
 /// A timer whose callback deletes it, while another thread deletes the queue.
@@ -306,13 +347,13 @@ static void queue_threads_end(void) {
     check(ok && after <= before + 6, "queue.threads-end");
 }
 
-/// A callback that sets its own timer again while the queue is deleted: none comes
-/// after that.
+/// A callback that sets its own timer again while the queue is deleted, which raises
+/// (native run A31): none comes after that.
 static void CALLBACK sets_itself(void *p, BOOLEAN fired) {
     (void)fired;
     InterlockedIncrement(&count);
     HANDLE t = timers[(ULONG_PTR)p];
-    if (t) ChangeTimerQueueTimer(queue, t, 0, 1);
+    if (t) CAUGHT(ChangeTimerQueueTimer(queue, t, 0, 1));
 }
 static void queue_timers_set(void) {
     BOOL ok = TRUE;
@@ -359,6 +400,7 @@ static void waits_unregistered(void) {
 int main(int argc, char **argv) {
     static const Part parts[] = {
         {"pool-closed-early", pool_closed_early, FALSE},
+        {"pool-used-after", pool_used_after, TRUE},
         {"pool-threads-end", pool_threads_end, FALSE},
         {"heap-held-timer", heap_held_timer, FALSE},
         {"heap-held-wait", heap_held_wait, FALSE},
@@ -367,6 +409,7 @@ int main(int argc, char **argv) {
         {"wait-armed-again", wait_armed_again, FALSE},
         {"group-closed", group_closed, FALSE},
         {"leaves", leaves, FALSE},
+        {"leaves-stack", leaves_stack, TRUE},
         {"queue-and-its-timers", queue_and_its_timers, FALSE},
         {"queue-threads-end", queue_threads_end, FALSE},
         {"queue-timers-set", queue_timers_set, FALSE},
