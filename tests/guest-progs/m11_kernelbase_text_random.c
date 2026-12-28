@@ -1,5 +1,5 @@
 // level: crt
-// link: advapi32, version
+// link: advapi32 version
 // cflags: -fms-extensions -Wno-unused-function
 //
 // M11, D1448: random calls of kernelbase's functions for locales and texts, one readable
