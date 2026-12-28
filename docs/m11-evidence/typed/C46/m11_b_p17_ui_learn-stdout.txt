@@ -1,0 +1,29 @@
+today: ok
+yesterday: ok
+relative-short: ok
+marks: ok
+null-flags: ok
+marks-rtl: ok
+ansi: ok
+observe two dates: 29
+small: ok
+version: ok
+observe version platform: 1
+observe version whole: 10
+observe version: 1000
+version-size: ok
+guid: ok
+guid-bad: ok
+guid-ordinal: ok
+guid-a: ok
+check-yes: ok
+check-closed: FAIL
+check-ticked: ok
+check-stored: ok
+check-default: ok
+check-no-text: ok
+observe check-type: 2
+observe check-type shown: 1
+check-type: FAIL
+shell-box: ok
+shell-box-a: ok

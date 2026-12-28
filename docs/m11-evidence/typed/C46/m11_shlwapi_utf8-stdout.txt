@@ -1,0 +1,11 @@
+code page 65001
+text 0: ok, 2 [\xe9|]
+text 1: ok, -1 [\x20ac|]
+text 2: ok, -1 [\xd83d|]
+text 3: FAIL, -1 [\xfffd|]
+text 4: FAIL, -1 [\xfffd|]
+text 5: FAIL, 2 [\xfffd|]
+text 6: FAIL, -1 [\xfffd|]
+text 7: ok, 3 [\xfffdA|]
+text 8: ok, 1 [\xfffd]
+failures: 4
