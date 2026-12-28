@@ -7,21 +7,13 @@
 use core::ffi::c_void;
 
 use crt::abi::{Pmd, TypeDescriptor};
-use guest_common::field;
 use guest_common::ptr::GuestPtr;
+use guest_common::typeinfo;
 use vcruntime_eh::rtti::{self, TypeInfoData};
 
 use crate::imports;
 
-/// The list of a module's undecorated names (`__type_info_node`,
-/// `vcruntime_typeinfo.h`): an `SLIST_HEADER`, which only ntdll looks into.
-pub enum NameList {}
-
-/// One undecorated name, a `malloc` block on the [`NameList`]: the `SLIST_ENTRY`, then the text.
-#[repr(C)]
-pub struct NameNode {
-    next: GuestPtr<NameNode>,
-}
+pub use guest_common::typeinfo::{NameList, NameNode};
 
 /// `size_t __std_type_info_hash(const __std_type_info_data *data)`.
 #[unsafe(no_mangle)]
@@ -41,12 +33,7 @@ pub extern "C" fn __std_type_info_compare(lhs: GuestPtr<TypeInfoData>, rhs: Gues
 /// are `malloc`'s (`__std_type_info_name` allocates them).
 #[unsafe(no_mangle)]
 pub extern "C" fn __std_type_info_destroy_list(root: GuestPtr<NameList>) {
-    let mut node = imports::RtlInterlockedFlushSList(root);
-    while !node.is_null() {
-        let next = field!(node, NameNode.next).read();
-        imports::free(node.cast());
-        node = next;
-    }
+    typeinfo::free_names(imports::RtlInterlockedFlushSList(root), |node| imports::free(node.cast()));
 }
 
 /// `const char *__std_type_info_name(__std_type_info_data *data,
@@ -54,16 +41,15 @@ pub extern "C" fn __std_type_info_destroy_list(root: GuestPtr<NameList>) {
 /// nodes, as ucrtbase's export.
 #[unsafe(no_mangle)]
 pub extern "C" fn __std_type_info_name(data: GuestPtr<TypeInfoData>, root: GuestPtr<NameList>) -> GuestPtr<u8> {
-    let name = guest_common::typeinfo::name(
-        data.addr(),
-        root.addr(),
-        |size| imports::malloc(size as usize).addr(),
-        |node| imports::free(GuestPtr::new(node)),
-        |head, node| {
-            imports::RtlInterlockedPushEntrySList(GuestPtr::new(head), GuestPtr::new(node));
+    typeinfo::name(
+        data,
+        root,
+        |size| imports::malloc(size).cast(),
+        |node| imports::free(node.cast()),
+        |list, node| {
+            imports::RtlInterlockedPushEntrySList(list, node);
         },
-    );
-    GuestPtr::new(name)
+    )
 }
 
 /// `PVOID __RTDynamicCast(PVOID inptr, LONG VfDelta, PVOID SrcType, PVOID

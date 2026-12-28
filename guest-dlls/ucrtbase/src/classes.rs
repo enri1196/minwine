@@ -38,11 +38,11 @@ narrow_l! {
     _iscntrl_l = CONTROL;
 }
 
-/// `int _isblank_l(int c, _locale_t locale)`: the tab too, whose class bits
-/// have no `_BLANK`.
+/// `int _isblank_l(int c, _locale_t locale)`: not the tab, whose class bits have no
+/// `_BLANK` and which only `isblank` knows (native run C17).
 #[unsafe(no_mangle)]
 pub extern "C" fn _isblank_l(c: i32, locale: LocalePtr) -> i32 {
-    if c == 0x09 { BLANK as i32 } else { narrow_l(c, BLANK, locale) }
+    narrow_l(c, BLANK, locale)
 }
 
 fn wide(c: u16, mask: u32) -> i32 {

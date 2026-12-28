@@ -9,7 +9,8 @@
 //   _chmod            the read-only attribute follows _S_IWRITE; NULL and a
 //                     missing name fail
 //   _ctime64          asctime(_localtime64(t)) in asctime's buffer; a
-//                     negative time and one past year 3000 are NULL
+//                     negative time is NULL without the handler (native run
+//                     C11), and so is one past January 19, 3001 (C12)
 //   _filelengthi64    the length, the position kept; _telli64 the position;
 //   _telli64          a bad descriptor is EBADF through the handler
 //   freopen,          the same FILE on a new file, the old one closed; an
@@ -33,7 +34,8 @@
 // "observe" lines print what Learn leaves open (the _mktemp_s digits, the
 // _mktemp_s result when all 26 names exist is not reached). Self-checking
 // (D49): "FAIL <what>" for each difference, the failure count as the exit
-// code.
+// code. Where native runs C4, C11 and C12 (docs/m11-evidence/typed/, D1463) have it
+// otherwise than Learn, it is as they have it.
 #include <errno.h>
 #include <fcntl.h>
 #include <io.h>
@@ -119,13 +121,13 @@ static void test_ctime(void) {
     __time64_t neg = -1;
     handled = 0;
     errno = 0;
-    CHECK(_ctime64(&neg) == NULL && errno == EINVAL && handled == 1, "_ctime64 negative: NULL, EINVAL, handler");
+    CHECK(_ctime64(&neg) == NULL && errno == EINVAL && handled == 0, "_ctime64 negative: NULL, EINVAL");
     handled = 0;
     errno = 0;
     CHECK(_ctime64(NULL) == NULL && errno == EINVAL && handled == 1, "_ctime64 NULL: NULL, EINVAL, handler");
-    __time64_t late = 32535215999LL + 3 * 86400;
+    __time64_t late = 32536850400LL;
     errno = 0;
-    CHECK(_ctime64(&late) == NULL && errno == EINVAL, "_ctime64 past 3000: NULL, EINVAL");
+    CHECK(_ctime64(&late) == NULL && errno == EINVAL, "_ctime64 past 3001-01-19: NULL, EINVAL");
 
     /* D1030: the __time32_t forms. */
     __time32_t t32 = 86400 * 365;
@@ -135,7 +137,7 @@ static void test_ctime(void) {
     __time32_t neg32 = -1;
     handled = 0;
     errno = 0;
-    CHECK(_ctime32(&neg32) == NULL && errno == EINVAL && handled == 1, "_ctime32 negative: NULL, EINVAL, handler");
+    CHECK(_ctime32(&neg32) == NULL && errno == EINVAL && handled == 0, "_ctime32 negative: NULL, EINVAL");
     handled = 0;
     errno = 0;
     CHECK(_ctime32(NULL) == NULL && errno == EINVAL && handled == 1, "_ctime32 NULL: NULL, EINVAL, handler");
@@ -204,7 +206,7 @@ static void test_freopen(void) {
     if (f) {
         handled = 0;
         errno = 0;
-        CHECK(freopen("", "r", f) == NULL && errno == EINVAL && handled == 1, "freopen empty name: NULL, EINVAL, handler");
+        CHECK(freopen("", "r", f) == NULL && errno == EINVAL && handled == 0, "freopen empty name: NULL, EINVAL");
         handled = 0;
         errno = 0;
         CHECK(freopen("m11cg_b.txt", NULL, f) == NULL && errno == EINVAL && handled == 1,
@@ -316,8 +318,9 @@ static void test_ncat(void) {
     ncat("hello ", "!", _TRUNCATE, 0, "hello !");
     char d[10] = "keep";
     handled = 0;
-    CHECK(strncat_s(d, sizeof d, NULL, 1) == EINVAL && strcmp(d, "keep") == 0 && handled == 1,
-          "strncat_s NULL source: EINVAL, unchanged");
+    CHECK(strncat_s(d, sizeof d, NULL, 1) == EINVAL && d[0] == 0 && handled == 1,
+          "strncat_s NULL source: EINVAL, cleared"); // native run C13
+    strcpy_s(d, sizeof d, "keep");
     handled = 0;
     CHECK(strncat_s(d, 0, "x", 1) == EINVAL && strcmp(d, "keep") == 0 && handled == 1, "strncat_s size 0: EINVAL");
 
@@ -360,7 +363,7 @@ static void test_utime(void) {
     struct __utimbuf64 bad = {-5, 1000000000};
     handled = 0;
     errno = 0;
-    CHECK(_utime64(name, &bad) == -1 && errno == EINVAL && handled == 1, "_utime64 negative time: EINVAL, handler");
+    CHECK(_utime64(name, &bad) == -1 && errno == EINVAL && handled == 0, "_utime64 negative time: EINVAL");
     handled = 0;
     CHECK(_utime64(NULL, &ut) == -1 && handled == 1, "_utime64 NULL name: handler");
     DeleteFileA(name);

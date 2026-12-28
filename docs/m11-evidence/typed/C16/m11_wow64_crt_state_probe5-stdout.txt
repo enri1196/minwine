@@ -1,0 +1,5427 @@
+in C
+with 20AC
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  "<%ls>"
+ucrtbase.dll   vfwprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 0078 003F 0079 003E 
+  "<%5lc>"
+ucrtbase.dll   vfwprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 0020 0020 003F 003E 
+  "<*>"
+ucrtbase.dll   vfwprintf = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 1 003C 
+  without a buffer
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  <%lc>
+ucrtbase.dll   vfprintf = 2 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%5lc>
+ucrtbase.dll   vfprintf = 2 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%-5lc>
+ucrtbase.dll   vfprintf = 2 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%ls>
+ucrtbase.dll   vfprintf = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 0078 
+  <%5ls>
+ucrtbase.dll   vfprintf = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 0020 0020 0078 
+  <%.1ls>
+ucrtbase.dll   vfprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0078 003E 
+ucrtbase.dll   fputwc = 65535 (42 77)
+  error 0
+ucrtbase.dll   the file holds 0 
+ucrtbase.dll   fputws = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 1 0078 
+the twin with 20AC
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  "<%ls>"
+ucrtbase.dll   vfwprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 0078 003F 0079 003E 
+  "<%5lc>"
+ucrtbase.dll   vfwprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 0020 0020 003F 003E 
+  "<*>"
+ucrtbase.dll   vfwprintf = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 1 003C 
+  without a buffer
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  <%lc>
+ucrtbase.dll   vfprintf = 2 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%5lc>
+ucrtbase.dll   vfprintf = 2 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%-5lc>
+ucrtbase.dll   vfprintf = 2 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%ls>
+ucrtbase.dll   vfprintf = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 0078 
+  <%5ls>
+ucrtbase.dll   vfprintf = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 0020 0020 0078 
+  <%.1ls>
+ucrtbase.dll   vfprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0078 003E 
+ucrtbase.dll   fputwc = 65535 (77 77)
+  error 0
+ucrtbase.dll   the file holds 0 
+ucrtbase.dll   fputws = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 1 0078 
+with 0436
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  "<%ls>"
+ucrtbase.dll   vfwprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 0078 003F 0079 003E 
+  "<%5lc>"
+ucrtbase.dll   vfwprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 0020 0020 003F 003E 
+  "<*>"
+ucrtbase.dll   vfwprintf = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 1 003C 
+  without a buffer
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  <%lc>
+ucrtbase.dll   vfprintf = 2 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%5lc>
+ucrtbase.dll   vfprintf = 2 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%-5lc>
+ucrtbase.dll   vfprintf = 2 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%ls>
+ucrtbase.dll   vfprintf = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 0078 
+  <%5ls>
+ucrtbase.dll   vfprintf = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 0020 0020 0078 
+  <%.1ls>
+ucrtbase.dll   vfprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0078 003E 
+ucrtbase.dll   fputwc = 65535 (42 77)
+  error 0
+ucrtbase.dll   the file holds 0 
+ucrtbase.dll   fputws = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 1 0078 
+the twin with 0436
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  "<%ls>"
+ucrtbase.dll   vfwprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 0078 003F 0079 003E 
+  "<%5lc>"
+ucrtbase.dll   vfwprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 0020 0020 003F 003E 
+  "<*>"
+ucrtbase.dll   vfwprintf = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 1 003C 
+  without a buffer
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  <%lc>
+ucrtbase.dll   vfprintf = 2 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%5lc>
+ucrtbase.dll   vfprintf = 2 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%-5lc>
+ucrtbase.dll   vfprintf = 2 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%ls>
+ucrtbase.dll   vfprintf = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 0078 
+  <%5ls>
+ucrtbase.dll   vfprintf = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 0020 0020 0078 
+  <%.1ls>
+ucrtbase.dll   vfprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0078 003E 
+ucrtbase.dll   fputwc = 65535 (77 77)
+  error 0
+ucrtbase.dll   the file holds 0 
+ucrtbase.dll   fputws = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 1 0078 
+with D83D
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  "<%ls>"
+ucrtbase.dll   vfwprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 0078 003F 0079 003E 
+  "<%5lc>"
+ucrtbase.dll   vfwprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 0020 0020 003F 003E 
+  "<*>"
+ucrtbase.dll   vfwprintf = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 1 003C 
+  without a buffer
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  <%lc>
+ucrtbase.dll   vfprintf = 2 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%5lc>
+ucrtbase.dll   vfprintf = 2 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%-5lc>
+ucrtbase.dll   vfprintf = 2 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%ls>
+ucrtbase.dll   vfprintf = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 0078 
+  <%5ls>
+ucrtbase.dll   vfprintf = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 0020 0020 0078 
+  <%.1ls>
+ucrtbase.dll   vfprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0078 003E 
+ucrtbase.dll   fputwc = 65535 (42 77)
+  error 0
+ucrtbase.dll   the file holds 0 
+ucrtbase.dll   fputws = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 1 0078 
+the twin with D83D
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  "<%ls>"
+ucrtbase.dll   vfwprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 0078 003F 0079 003E 
+  "<%5lc>"
+ucrtbase.dll   vfwprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 0020 0020 003F 003E 
+  "<*>"
+ucrtbase.dll   vfwprintf = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 1 003C 
+  without a buffer
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  <%lc>
+ucrtbase.dll   vfprintf = 2 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%5lc>
+ucrtbase.dll   vfprintf = 2 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%-5lc>
+ucrtbase.dll   vfprintf = 2 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%ls>
+ucrtbase.dll   vfprintf = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 0078 
+  <%5ls>
+ucrtbase.dll   vfprintf = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 0020 0020 0078 
+  <%.1ls>
+ucrtbase.dll   vfprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0078 003E 
+ucrtbase.dll   fputwc = 65535 (77 77)
+  error 0
+ucrtbase.dll   the file holds 0 
+ucrtbase.dll   fputws = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 1 0078 
+in .1252
+with 20AC
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0080 003E 
+  "<%ls>"
+ucrtbase.dll   vfwprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 0078 0080 0079 003E 
+  "<%5lc>"
+ucrtbase.dll   vfwprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 0020 0020 0080 003E 
+  "<*>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0080 003E 
+  without a buffer
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0080 003E 
+  <%lc>
+ucrtbase.dll   vfprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0080 003E 
+  <%5lc>
+ucrtbase.dll   vfprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 0020 0020 0080 003E 
+  <%-5lc>
+ucrtbase.dll   vfprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0080 0020 0020 0020 0020 003E 
+  <%ls>
+ucrtbase.dll   vfprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 0078 0080 0079 003E 
+  <%5ls>
+ucrtbase.dll   vfprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 0078 0080 0079 003E 
+  <%.1ls>
+ucrtbase.dll   vfprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0078 003E 
+ucrtbase.dll   fputwc = 8364 (77 77)
+  error 0
+ucrtbase.dll   the file holds 1 0080 
+ucrtbase.dll   fputws = 0 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 0078 0080 0079 
+the twin with 20AC
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0080 003E 
+  "<%ls>"
+ucrtbase.dll   vfwprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 0078 0080 0079 003E 
+  "<%5lc>"
+ucrtbase.dll   vfwprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 0020 0020 0080 003E 
+  "<*>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0080 003E 
+  without a buffer
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0080 003E 
+  <%lc>
+ucrtbase.dll   vfprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0080 003E 
+  <%5lc>
+ucrtbase.dll   vfprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 0020 0020 0080 003E 
+  <%-5lc>
+ucrtbase.dll   vfprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0080 0020 0020 0020 0020 003E 
+  <%ls>
+ucrtbase.dll   vfprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 0078 0080 0079 003E 
+  <%5ls>
+ucrtbase.dll   vfprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 0078 0080 0079 003E 
+  <%.1ls>
+ucrtbase.dll   vfprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0078 003E 
+ucrtbase.dll   fputwc = 8364 (77 77)
+  error 0
+ucrtbase.dll   the file holds 1 0080 
+ucrtbase.dll   fputws = 0 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 0078 0080 0079 
+with 0436
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  "<%ls>"
+ucrtbase.dll   vfwprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 0078 003F 0079 003E 
+  "<%5lc>"
+ucrtbase.dll   vfwprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 0020 0020 003F 003E 
+  "<*>"
+ucrtbase.dll   vfwprintf = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 1 003C 
+  without a buffer
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  <%lc>
+ucrtbase.dll   vfprintf = 2 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%5lc>
+ucrtbase.dll   vfprintf = 2 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%-5lc>
+ucrtbase.dll   vfprintf = 2 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%ls>
+ucrtbase.dll   vfprintf = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 0078 
+  <%5ls>
+ucrtbase.dll   vfprintf = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 0020 0020 0078 
+  <%.1ls>
+ucrtbase.dll   vfprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0078 003E 
+ucrtbase.dll   fputwc = 65535 (42 77)
+  error 0
+ucrtbase.dll   the file holds 0 
+ucrtbase.dll   fputws = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 1 0078 
+the twin with 0436
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  "<%ls>"
+ucrtbase.dll   vfwprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 0078 003F 0079 003E 
+  "<%5lc>"
+ucrtbase.dll   vfwprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 0020 0020 003F 003E 
+  "<*>"
+ucrtbase.dll   vfwprintf = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 1 003C 
+  without a buffer
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  <%lc>
+ucrtbase.dll   vfprintf = 2 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%5lc>
+ucrtbase.dll   vfprintf = 2 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%-5lc>
+ucrtbase.dll   vfprintf = 2 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%ls>
+ucrtbase.dll   vfprintf = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 0078 
+  <%5ls>
+ucrtbase.dll   vfprintf = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 0020 0020 0078 
+  <%.1ls>
+ucrtbase.dll   vfprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0078 003E 
+ucrtbase.dll   fputwc = 65535 (77 77)
+  error 0
+ucrtbase.dll   the file holds 0 
+ucrtbase.dll   fputws = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 1 0078 
+with D83D
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  "<%ls>"
+ucrtbase.dll   vfwprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 0078 003F 0079 003E 
+  "<%5lc>"
+ucrtbase.dll   vfwprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 0020 0020 003F 003E 
+  "<*>"
+ucrtbase.dll   vfwprintf = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 1 003C 
+  without a buffer
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  <%lc>
+ucrtbase.dll   vfprintf = 2 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%5lc>
+ucrtbase.dll   vfprintf = 2 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%-5lc>
+ucrtbase.dll   vfprintf = 2 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%ls>
+ucrtbase.dll   vfprintf = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 0078 
+  <%5ls>
+ucrtbase.dll   vfprintf = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 0020 0020 0078 
+  <%.1ls>
+ucrtbase.dll   vfprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0078 003E 
+ucrtbase.dll   fputwc = 65535 (42 77)
+  error 0
+ucrtbase.dll   the file holds 0 
+ucrtbase.dll   fputws = -1 (42 77)
+  error 0
+ucrtbase.dll   the file holds 1 0078 
+the twin with D83D
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  "<%ls>"
+ucrtbase.dll   vfwprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 0078 003F 0079 003E 
+  "<%5lc>"
+ucrtbase.dll   vfwprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 0020 0020 003F 003E 
+  "<*>"
+ucrtbase.dll   vfwprintf = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 1 003C 
+  without a buffer
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 003F 003E 
+  <%lc>
+ucrtbase.dll   vfprintf = 2 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%5lc>
+ucrtbase.dll   vfprintf = 2 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%-5lc>
+ucrtbase.dll   vfprintf = 2 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%ls>
+ucrtbase.dll   vfprintf = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 0078 
+  <%5ls>
+ucrtbase.dll   vfprintf = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 0020 0020 0078 
+  <%.1ls>
+ucrtbase.dll   vfprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0078 003E 
+ucrtbase.dll   fputwc = 65535 (77 77)
+  error 0
+ucrtbase.dll   the file holds 0 
+ucrtbase.dll   fputws = -1 (77 77)
+  error 0
+ucrtbase.dll   the file holds 1 0078 
+in .UTF-8
+with 20AC
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 00E2 0082 00AC 003E 
+  "<%ls>"
+ucrtbase.dll   vfwprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0078 00E2 0082 00AC 0079 003E 
+  "<%5lc>"
+ucrtbase.dll   vfwprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 9 003C 0020 0020 0020 0020 00E2 0082 00AC 003E 
+  "<*>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 00E2 0082 00AC 003E 
+  without a buffer
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 00E2 0082 00AC 003E 
+  <%lc>
+ucrtbase.dll   vfprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 00E2 0082 00AC 003E 
+  <%5lc>
+ucrtbase.dll   vfprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 00E2 0082 00AC 003E 
+  <%-5lc>
+ucrtbase.dll   vfprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 00E2 0082 00AC 0020 0020 003E 
+  <%ls>
+ucrtbase.dll   vfprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0078 00E2 0082 00AC 0079 003E 
+  <%5ls>
+ucrtbase.dll   vfprintf = 9 (77 77)
+  error 0
+ucrtbase.dll   the file holds 9 003C 0020 0020 0078 00E2 0082 00AC 0079 003E 
+  <%.1ls>
+ucrtbase.dll   vfprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0078 003E 
+ucrtbase.dll   fputwc = 8364 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 00E2 0082 00AC 
+ucrtbase.dll   fputws = 0 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 0078 00E2 0082 00AC 0079 
+the twin with 20AC
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 00E2 0082 00AC 003E 
+  "<%ls>"
+ucrtbase.dll   vfwprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0078 00E2 0082 00AC 0079 003E 
+  "<%5lc>"
+ucrtbase.dll   vfwprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 9 003C 0020 0020 0020 0020 00E2 0082 00AC 003E 
+  "<*>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 00E2 0082 00AC 003E 
+  without a buffer
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 00E2 0082 00AC 003E 
+  <%lc>
+ucrtbase.dll   vfprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 003C 00E2 0082 00AC 003E 
+  <%5lc>
+ucrtbase.dll   vfprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 00E2 0082 00AC 003E 
+  <%-5lc>
+ucrtbase.dll   vfprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 00E2 0082 00AC 0020 0020 003E 
+  <%ls>
+ucrtbase.dll   vfprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0078 00E2 0082 00AC 0079 003E 
+  <%5ls>
+ucrtbase.dll   vfprintf = 9 (77 77)
+  error 0
+ucrtbase.dll   the file holds 9 003C 0020 0020 0078 00E2 0082 00AC 0079 003E 
+  <%.1ls>
+ucrtbase.dll   vfprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0078 003E 
+ucrtbase.dll   fputwc = 8364 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 00E2 0082 00AC 
+ucrtbase.dll   fputws = 0 (77 77)
+  error 0
+ucrtbase.dll   the file holds 5 0078 00E2 0082 00AC 0079 
+with 0436
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 00D0 00B6 003E 
+  "<%ls>"
+ucrtbase.dll   vfwprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 6 003C 0078 00D0 00B6 0079 003E 
+  "<%5lc>"
+ucrtbase.dll   vfwprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 8 003C 0020 0020 0020 0020 00D0 00B6 003E 
+  "<*>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 00D0 00B6 003E 
+  without a buffer
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 00D0 00B6 003E 
+  <%lc>
+ucrtbase.dll   vfprintf = 4 (77 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 00D0 00B6 003E 
+  <%5lc>
+ucrtbase.dll   vfprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 0020 00D0 00B6 003E 
+  <%-5lc>
+ucrtbase.dll   vfprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 00D0 00B6 0020 0020 0020 003E 
+  <%ls>
+ucrtbase.dll   vfprintf = 6 (77 77)
+  error 0
+ucrtbase.dll   the file holds 6 003C 0078 00D0 00B6 0079 003E 
+  <%5ls>
+ucrtbase.dll   vfprintf = 8 (77 77)
+  error 0
+ucrtbase.dll   the file holds 8 003C 0020 0020 0078 00D0 00B6 0079 003E 
+  <%.1ls>
+ucrtbase.dll   vfprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0078 003E 
+ucrtbase.dll   fputwc = 1078 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 00D0 00B6 
+ucrtbase.dll   fputws = 0 (77 77)
+  error 0
+ucrtbase.dll   the file holds 4 0078 00D0 00B6 0079 
+the twin with 0436
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 00D0 00B6 003E 
+  "<%ls>"
+ucrtbase.dll   vfwprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 6 003C 0078 00D0 00B6 0079 003E 
+  "<%5lc>"
+ucrtbase.dll   vfwprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 8 003C 0020 0020 0020 0020 00D0 00B6 003E 
+  "<*>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 00D0 00B6 003E 
+  without a buffer
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 00D0 00B6 003E 
+  <%lc>
+ucrtbase.dll   vfprintf = 4 (77 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 00D0 00B6 003E 
+  <%5lc>
+ucrtbase.dll   vfprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 0020 0020 0020 00D0 00B6 003E 
+  <%-5lc>
+ucrtbase.dll   vfprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 7 003C 00D0 00B6 0020 0020 0020 003E 
+  <%ls>
+ucrtbase.dll   vfprintf = 6 (77 77)
+  error 0
+ucrtbase.dll   the file holds 6 003C 0078 00D0 00B6 0079 003E 
+  <%5ls>
+ucrtbase.dll   vfprintf = 8 (77 77)
+  error 0
+ucrtbase.dll   the file holds 8 003C 0020 0020 0078 00D0 00B6 0079 003E 
+  <%.1ls>
+ucrtbase.dll   vfprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 3 003C 0078 003E 
+ucrtbase.dll   fputwc = 1078 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 00D0 00B6 
+ucrtbase.dll   fputws = 0 (77 77)
+  error 0
+ucrtbase.dll   the file holds 4 0078 00D0 00B6 0079 
+with D83D
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  "<%ls>"
+ucrtbase.dll   vfwprintf = 5 (77 77)
+  error 0
+ucrtbase.dll   the file holds 4 003C 0078 0079 003E 
+  "<%5lc>"
+ucrtbase.dll   vfwprintf = 7 (77 77)
+  error 0
+ucrtbase.dll   the file holds 6 003C 0020 0020 0020 0020 003E 
+  "<*>"
+ucrtbase.dll   vfwprintf = 3 (42 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  without a buffer
+  "<%lc>"
+ucrtbase.dll   vfwprintf = 3 (77 77)
+  error 0
+ucrtbase.dll   the file holds 2 003C 003E 
+  <%lc>
+  a fault
+part 0 of ucrtbase ends with 0
+in C
+with 20AC
+  "<%lc>"
+msvcrt.dll   vfwprintf = 3 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  "<%ls>"
+msvcrt.dll   vfwprintf = 5 (42 77)
+  error 0
+msvcrt.dll   the file holds 4 003C 0078 0079 003E 
+  "<%5lc>"
+msvcrt.dll   vfwprintf = 7 (42 77)
+  error 0
+msvcrt.dll   the file holds 6 003C 0020 0020 0020 0020 003E 
+  "<*>"
+msvcrt.dll   vfwprintf = 3 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  without a buffer
+  "<%lc>"
+msvcrt.dll   vfwprintf = 3 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%lc>
+msvcrt.dll   vfprintf = 2 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%5lc>
+msvcrt.dll   vfprintf = 2 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%-5lc>
+msvcrt.dll   vfprintf = 2 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%ls>
+msvcrt.dll   vfprintf = -1 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 0078 
+  <%5ls>
+msvcrt.dll   vfprintf = -1 (42 77)
+  error 0
+msvcrt.dll   the file holds 4 003C 0020 0020 0078 
+  <%.1ls>
+msvcrt.dll   vfprintf = 3 (77 77)
+  error 0
+msvcrt.dll   the file holds 3 003C 0078 003E 
+msvcrt.dll   fputwc = 65535 (42 77)
+  error 0
+msvcrt.dll   the file holds 0 
+msvcrt.dll   fputws = -1 (42 77)
+  error 0
+msvcrt.dll   the file holds 1 0078 
+with 0436
+  "<%lc>"
+msvcrt.dll   vfwprintf = 3 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  "<%ls>"
+msvcrt.dll   vfwprintf = 5 (42 77)
+  error 0
+msvcrt.dll   the file holds 4 003C 0078 0079 003E 
+  "<%5lc>"
+msvcrt.dll   vfwprintf = 7 (42 77)
+  error 0
+msvcrt.dll   the file holds 6 003C 0020 0020 0020 0020 003E 
+  "<*>"
+msvcrt.dll   vfwprintf = 3 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  without a buffer
+  "<%lc>"
+msvcrt.dll   vfwprintf = 3 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%lc>
+msvcrt.dll   vfprintf = 2 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%5lc>
+msvcrt.dll   vfprintf = 2 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%-5lc>
+msvcrt.dll   vfprintf = 2 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%ls>
+msvcrt.dll   vfprintf = -1 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 0078 
+  <%5ls>
+msvcrt.dll   vfprintf = -1 (42 77)
+  error 0
+msvcrt.dll   the file holds 4 003C 0020 0020 0078 
+  <%.1ls>
+msvcrt.dll   vfprintf = 3 (77 77)
+  error 0
+msvcrt.dll   the file holds 3 003C 0078 003E 
+msvcrt.dll   fputwc = 65535 (42 77)
+  error 0
+msvcrt.dll   the file holds 0 
+msvcrt.dll   fputws = -1 (42 77)
+  error 0
+msvcrt.dll   the file holds 1 0078 
+with D83D
+  "<%lc>"
+msvcrt.dll   vfwprintf = 3 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  "<%ls>"
+msvcrt.dll   vfwprintf = 5 (42 77)
+  error 0
+msvcrt.dll   the file holds 4 003C 0078 0079 003E 
+  "<%5lc>"
+msvcrt.dll   vfwprintf = 7 (42 77)
+  error 0
+msvcrt.dll   the file holds 6 003C 0020 0020 0020 0020 003E 
+  "<*>"
+msvcrt.dll   vfwprintf = 3 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  without a buffer
+  "<%lc>"
+msvcrt.dll   vfwprintf = 3 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%lc>
+msvcrt.dll   vfprintf = 2 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%5lc>
+msvcrt.dll   vfprintf = 2 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%-5lc>
+msvcrt.dll   vfprintf = 2 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%ls>
+msvcrt.dll   vfprintf = -1 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 0078 
+  <%5ls>
+msvcrt.dll   vfprintf = -1 (42 77)
+  error 0
+msvcrt.dll   the file holds 4 003C 0020 0020 0078 
+  <%.1ls>
+msvcrt.dll   vfprintf = 3 (77 77)
+  error 0
+msvcrt.dll   the file holds 3 003C 0078 003E 
+msvcrt.dll   fputwc = 65535 (42 77)
+  error 0
+msvcrt.dll   the file holds 0 
+msvcrt.dll   fputws = -1 (42 77)
+  error 0
+msvcrt.dll   the file holds 1 0078 
+in .1252
+with 20AC
+  "<%lc>"
+msvcrt.dll   vfwprintf = 3 (77 77)
+  error 0
+msvcrt.dll   the file holds 3 003C 0080 003E 
+  "<%ls>"
+msvcrt.dll   vfwprintf = 5 (77 77)
+  error 0
+msvcrt.dll   the file holds 5 003C 0078 0080 0079 003E 
+  "<%5lc>"
+msvcrt.dll   vfwprintf = 7 (77 77)
+  error 0
+msvcrt.dll   the file holds 7 003C 0020 0020 0020 0020 0080 003E 
+  "<*>"
+msvcrt.dll   vfwprintf = 3 (77 77)
+  error 0
+msvcrt.dll   the file holds 3 003C 0080 003E 
+  without a buffer
+  "<%lc>"
+msvcrt.dll   vfwprintf = 3 (77 77)
+  error 0
+msvcrt.dll   the file holds 3 003C 0080 003E 
+  <%lc>
+msvcrt.dll   vfprintf = 3 (77 77)
+  error 0
+msvcrt.dll   the file holds 3 003C 0080 003E 
+  <%5lc>
+msvcrt.dll   vfprintf = 7 (77 77)
+  error 0
+msvcrt.dll   the file holds 7 003C 0020 0020 0020 0020 0080 003E 
+  <%-5lc>
+msvcrt.dll   vfprintf = 7 (77 77)
+  error 0
+msvcrt.dll   the file holds 7 003C 0080 0020 0020 0020 0020 003E 
+  <%ls>
+msvcrt.dll   vfprintf = 5 (77 77)
+  error 0
+msvcrt.dll   the file holds 5 003C 0078 0080 0079 003E 
+  <%5ls>
+msvcrt.dll   vfprintf = 7 (77 77)
+  error 0
+msvcrt.dll   the file holds 7 003C 0020 0020 0078 0080 0079 003E 
+  <%.1ls>
+msvcrt.dll   vfprintf = 3 (77 77)
+  error 0
+msvcrt.dll   the file holds 3 003C 0078 003E 
+msvcrt.dll   fputwc = 8364 (77 77)
+  error 0
+msvcrt.dll   the file holds 1 0080 
+msvcrt.dll   fputws = 0 (77 77)
+  error 0
+msvcrt.dll   the file holds 3 0078 0080 0079 
+with 0436
+  "<%lc>"
+msvcrt.dll   vfwprintf = 3 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  "<%ls>"
+msvcrt.dll   vfwprintf = 5 (42 77)
+  error 0
+msvcrt.dll   the file holds 4 003C 0078 0079 003E 
+  "<%5lc>"
+msvcrt.dll   vfwprintf = 7 (42 77)
+  error 0
+msvcrt.dll   the file holds 6 003C 0020 0020 0020 0020 003E 
+  "<*>"
+msvcrt.dll   vfwprintf = 3 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  without a buffer
+  "<%lc>"
+msvcrt.dll   vfwprintf = 3 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%lc>
+msvcrt.dll   vfprintf = 2 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%5lc>
+msvcrt.dll   vfprintf = 2 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%-5lc>
+msvcrt.dll   vfprintf = 2 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%ls>
+msvcrt.dll   vfprintf = -1 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 0078 
+  <%5ls>
+msvcrt.dll   vfprintf = -1 (42 77)
+  error 0
+msvcrt.dll   the file holds 4 003C 0020 0020 0078 
+  <%.1ls>
+msvcrt.dll   vfprintf = 3 (77 77)
+  error 0
+msvcrt.dll   the file holds 3 003C 0078 003E 
+msvcrt.dll   fputwc = 65535 (42 77)
+  error 0
+msvcrt.dll   the file holds 0 
+msvcrt.dll   fputws = -1 (42 77)
+  error 0
+msvcrt.dll   the file holds 1 0078 
+with D83D
+  "<%lc>"
+msvcrt.dll   vfwprintf = 3 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  "<%ls>"
+msvcrt.dll   vfwprintf = 5 (42 77)
+  error 0
+msvcrt.dll   the file holds 4 003C 0078 0079 003E 
+  "<%5lc>"
+msvcrt.dll   vfwprintf = 7 (42 77)
+  error 0
+msvcrt.dll   the file holds 6 003C 0020 0020 0020 0020 003E 
+  "<*>"
+msvcrt.dll   vfwprintf = 3 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  without a buffer
+  "<%lc>"
+msvcrt.dll   vfwprintf = 3 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%lc>
+msvcrt.dll   vfprintf = 2 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%5lc>
+msvcrt.dll   vfprintf = 2 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%-5lc>
+msvcrt.dll   vfprintf = 2 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 003E 
+  <%ls>
+msvcrt.dll   vfprintf = -1 (42 77)
+  error 0
+msvcrt.dll   the file holds 2 003C 0078 
+  <%5ls>
+msvcrt.dll   vfprintf = -1 (42 77)
+  error 0
+msvcrt.dll   the file holds 4 003C 0020 0020 0078 
+  <%.1ls>
+msvcrt.dll   vfprintf = 3 (77 77)
+  error 0
+msvcrt.dll   the file holds 3 003C 0078 003E 
+msvcrt.dll   fputwc = 65535 (42 77)
+  error 0
+msvcrt.dll   the file holds 0 
+msvcrt.dll   fputws = -1 (42 77)
+  error 0
+msvcrt.dll   the file holds 1 0078 
+part 0 of msvcrt ends with 0
+in C
+with 20AC
+  <%lc>
+ucrtbase.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5lc>
+ucrtbase.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%-5lc>
+ucrtbase.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%ls>
+ucrtbase.dll   vsprintf = -1 (42 77)
+  003C 0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = -1 (42 77)
+  0000 0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5ls>
+ucrtbase.dll   vsprintf = -1 (42 77)
+  003C 0020 0020 0078 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = -1 (42 77)
+  0000 0020 0020 0078 0000 0023 0023 0023 0023 0023 0023 0023 
+  <%.1ls>
+ucrtbase.dll   vsprintf = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+with 0436
+  <%lc>
+ucrtbase.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5lc>
+ucrtbase.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%-5lc>
+ucrtbase.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%ls>
+ucrtbase.dll   vsprintf = -1 (42 77)
+  003C 0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = -1 (42 77)
+  0000 0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5ls>
+ucrtbase.dll   vsprintf = -1 (42 77)
+  003C 0020 0020 0078 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = -1 (42 77)
+  0000 0020 0020 0078 0000 0023 0023 0023 0023 0023 0023 0023 
+  <%.1ls>
+ucrtbase.dll   vsprintf = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+with D83D
+  <%lc>
+ucrtbase.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5lc>
+ucrtbase.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%-5lc>
+ucrtbase.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%ls>
+ucrtbase.dll   vsprintf = -1 (42 77)
+  003C 0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = -1 (42 77)
+  0000 0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5ls>
+ucrtbase.dll   vsprintf = -1 (42 77)
+  003C 0020 0020 0078 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = -1 (42 77)
+  0000 0020 0020 0078 0000 0023 0023 0023 0023 0023 0023 0023 
+  <%.1ls>
+ucrtbase.dll   vsprintf = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+  with 0080  "<%hc>"
+ucrtbase.dll   vswprintf = 3 (77 77)
+  003C 0080 003E 
+  with 0080  "<%hs>"
+ucrtbase.dll   vswprintf = 5 (77 77)
+  003C 0078 0080 0079 003E 
+  with 0080  "<%5hc>"
+ucrtbase.dll   vswprintf = 7 (77 77)
+  003C 0020 0020 0020 0020 0080 003E 
+  with 00E4  "<%hc>"
+ucrtbase.dll   vswprintf = 3 (77 77)
+  003C 00E4 003E 
+  with 00E4  "<%hs>"
+ucrtbase.dll   vswprintf = 5 (77 77)
+  003C 0078 00E4 0079 003E 
+  with 00E4  "<%5hc>"
+ucrtbase.dll   vswprintf = 7 (77 77)
+  003C 0020 0020 0020 0020 00E4 003E 
+  with 00C3  "<%hc>"
+ucrtbase.dll   vswprintf = 3 (77 77)
+  003C 00C3 003E 
+  with 00C3  "<%hs>"
+ucrtbase.dll   vswprintf = 4 (77 77)
+  003C 0078 00C3 003E 
+  with 00C3  "<%5hc>"
+ucrtbase.dll   vswprintf = 7 (77 77)
+  003C 0020 0020 0020 0020 00C3 003E 
+in .1252
+with 20AC
+  <%lc>
+ucrtbase.dll   vsprintf = 3 (77 77)
+  003C 0080 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 3 (77 77)
+  003C 0080 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5lc>
+ucrtbase.dll   vsprintf = 7 (77 77)
+  003C 0020 0020 0020 0020 0080 003E 0000 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 7 (77 77)
+  003C 0020 0020 0020 0020 0080 003E 0000 0023 0023 0023 0023 
+  <%-5lc>
+ucrtbase.dll   vsprintf = 7 (77 77)
+  003C 0080 0020 0020 0020 0020 003E 0000 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 7 (77 77)
+  003C 0080 0020 0020 0020 0020 003E 0000 0023 0023 0023 0023 
+  <%ls>
+ucrtbase.dll   vsprintf = 5 (77 77)
+  003C 0078 0080 0079 003E 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 5 (77 77)
+  003C 0078 0080 0079 003E 0000 0023 0023 0023 0023 0023 0023 
+  <%5ls>
+ucrtbase.dll   vsprintf = 7 (77 77)
+  003C 0020 0020 0078 0080 0079 003E 0000 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 7 (77 77)
+  003C 0020 0020 0078 0080 0079 003E 0000 0023 0023 0023 0023 
+  <%.1ls>
+ucrtbase.dll   vsprintf = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+with 0436
+  <%lc>
+ucrtbase.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5lc>
+ucrtbase.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%-5lc>
+ucrtbase.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%ls>
+ucrtbase.dll   vsprintf = -1 (42 77)
+  003C 0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = -1 (42 77)
+  0000 0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5ls>
+ucrtbase.dll   vsprintf = -1 (42 77)
+  003C 0020 0020 0078 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = -1 (42 77)
+  0000 0020 0020 0078 0000 0023 0023 0023 0023 0023 0023 0023 
+  <%.1ls>
+ucrtbase.dll   vsprintf = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+with D83D
+  <%lc>
+ucrtbase.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5lc>
+ucrtbase.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%-5lc>
+ucrtbase.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%ls>
+ucrtbase.dll   vsprintf = -1 (42 77)
+  003C 0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = -1 (42 77)
+  0000 0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5ls>
+ucrtbase.dll   vsprintf = -1 (42 77)
+  003C 0020 0020 0078 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = -1 (42 77)
+  0000 0020 0020 0078 0000 0023 0023 0023 0023 0023 0023 0023 
+  <%.1ls>
+ucrtbase.dll   vsprintf = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+  with 0080  "<%hc>"
+ucrtbase.dll   vswprintf = 3 (77 77)
+  003C 20AC 003E 
+  with 0080  "<%hs>"
+ucrtbase.dll   vswprintf = 5 (77 77)
+  003C 0078 20AC 0079 003E 
+  with 0080  "<%5hc>"
+ucrtbase.dll   vswprintf = 7 (77 77)
+  003C 0020 0020 0020 0020 20AC 003E 
+  with 00E4  "<%hc>"
+ucrtbase.dll   vswprintf = 3 (77 77)
+  003C 00E4 003E 
+  with 00E4  "<%hs>"
+ucrtbase.dll   vswprintf = 5 (77 77)
+  003C 0078 00E4 0079 003E 
+  with 00E4  "<%5hc>"
+ucrtbase.dll   vswprintf = 7 (77 77)
+  003C 0020 0020 0020 0020 00E4 003E 
+  with 00C3  "<%hc>"
+ucrtbase.dll   vswprintf = 3 (77 77)
+  003C 00C3 003E 
+  with 00C3  "<%hs>"
+ucrtbase.dll   vswprintf = 4 (77 77)
+  003C 0078 00C3 003E 
+  with 00C3  "<%5hc>"
+ucrtbase.dll   vswprintf = 7 (77 77)
+  003C 0020 0020 0020 0020 00C3 003E 
+in .UTF-8
+with 20AC
+  <%lc>
+ucrtbase.dll   vsprintf = 5 (77 77)
+  003C 00E2 0082 00AC 003E 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 5 (77 77)
+  003C 00E2 0082 00AC 003E 0000 0023 0023 0023 0023 0023 0023 
+  <%5lc>
+ucrtbase.dll   vsprintf = 7 (77 77)
+  003C 0020 0020 00E2 0082 00AC 003E 0000 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 7 (77 77)
+  003C 0020 0020 00E2 0082 00AC 003E 0000 0023 0023 0023 0023 
+  <%-5lc>
+ucrtbase.dll   vsprintf = 7 (77 77)
+  003C 00E2 0082 00AC 0020 0020 003E 0000 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 7 (77 77)
+  003C 00E2 0082 00AC 0020 0020 003E 0000 0023 0023 0023 0023 
+  <%ls>
+ucrtbase.dll   vsprintf = 7 (77 77)
+  003C 0078 00E2 0082 00AC 0079 003E 0000 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 7 (77 77)
+  003C 0078 00E2 0082 00AC 0079 003E 0000 0023 0023 0023 0023 
+  <%5ls>
+ucrtbase.dll   vsprintf = 9 (77 77)
+  003C 0020 0020 0078 00E2 0082 00AC 0079 003E 0000 0023 0023 
+ucrtbase.dll   vsprintf_s = 9 (77 77)
+  003C 0020 0020 0078 00E2 0082 00AC 0079 003E 0000 0023 0023 
+  <%.1ls>
+ucrtbase.dll   vsprintf = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+with 0436
+  <%lc>
+ucrtbase.dll   vsprintf = 4 (77 77)
+  003C 00D0 00B6 003E 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 4 (77 77)
+  003C 00D0 00B6 003E 0000 0023 0023 0023 0023 0023 0023 0023 
+  <%5lc>
+ucrtbase.dll   vsprintf = 7 (77 77)
+  003C 0020 0020 0020 00D0 00B6 003E 0000 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 7 (77 77)
+  003C 0020 0020 0020 00D0 00B6 003E 0000 0023 0023 0023 0023 
+  <%-5lc>
+ucrtbase.dll   vsprintf = 7 (77 77)
+  003C 00D0 00B6 0020 0020 0020 003E 0000 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 7 (77 77)
+  003C 00D0 00B6 0020 0020 0020 003E 0000 0023 0023 0023 0023 
+  <%ls>
+ucrtbase.dll   vsprintf = 6 (77 77)
+  003C 0078 00D0 00B6 0079 003E 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 6 (77 77)
+  003C 0078 00D0 00B6 0079 003E 0000 0023 0023 0023 0023 0023 
+  <%5ls>
+ucrtbase.dll   vsprintf = 8 (77 77)
+  003C 0020 0020 0078 00D0 00B6 0079 003E 0000 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 8 (77 77)
+  003C 0020 0020 0078 00D0 00B6 0079 003E 0000 0023 0023 0023 
+  <%.1ls>
+ucrtbase.dll   vsprintf = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+with D83D
+  <%lc>
+ucrtbase.dll   vsprintf = -1 (42 77)
+  003C 0020 00D0 00B6 00AC 0001 001C 0014 00A8 0077 00A4 00F9 
+ucrtbase.dll   vsprintf_s = -1 (34 77 handler)
+  0000 0020 00D0 00B6 00AC 0001 001C 0014 00A8 0077 00A4 00F9 
+  <%5lc>
+ucrtbase.dll   vsprintf = -1 (42 77)
+  003C 0020 0020 0020 0020 0020 0020 00D0 00B6 00AC 0001 001C 
+ucrtbase.dll   vsprintf_s = -1 (34 77 handler)
+  0000 0020 0020 0020 0020 0020 0020 00D0 00B6 00AC 0001 001C 
+  <%-5lc>
+ucrtbase.dll   vsprintf = -1 (42 77)
+  003C 00D0 00B6 00AC 0001 001C 0014 00A8 0077 00A4 00F9 0081 
+ucrtbase.dll   vsprintf_s = -1 (34 77 handler)
+  0000 00D0 00B6 00AC 0001 001C 0014 00A8 0077 00A4 00F9 0081 
+  <%ls>
+ucrtbase.dll   vsprintf = -1 (42 77)
+  003C 0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = -1 (42 77)
+  0000 0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5ls>
+ucrtbase.dll   vsprintf = -1 (42 77)
+  003C 0020 0020 0078 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = -1 (42 77)
+  0000 0020 0020 0078 0000 0023 0023 0023 0023 0023 0023 0023 
+  <%.1ls>
+ucrtbase.dll   vsprintf = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll   vsprintf_s = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+  with 0080  "<%hc>"
+ucrtbase.dll   vswprintf = 2 (42 77)
+  003C 003E 
+  with 0080  "<%hs>"
+ucrtbase.dll   vswprintf = -1 (42 77)
+  003C 
+  with 0080  "<%5hc>"
+ucrtbase.dll   vswprintf = 2 (42 77)
+  003C 003E 
+  with 00E4  "<%hc>"
+ucrtbase.dll   vswprintf = 2 (42 77)
+  003C 003E 
+  with 00E4  "<%hs>"
+ucrtbase.dll   vswprintf = -1 (42 77)
+  003C 
+  with 00E4  "<%5hc>"
+ucrtbase.dll   vswprintf = 2 (42 77)
+  003C 003E 
+  with 00C3  "<%hc>"
+ucrtbase.dll   vswprintf = 2 (42 77)
+  003C 003E 
+  with 00C3  "<%hs>"
+ucrtbase.dll   vswprintf = -1 (42 77)
+  003C 
+  with 00C3  "<%5hc>"
+ucrtbase.dll   vswprintf = 2 (42 77)
+  003C 003E 
+part 1 of ucrtbase ends with 0
+in C
+with 20AC
+  <%lc>
+msvcrt.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5lc>
+msvcrt.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%-5lc>
+msvcrt.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%ls>
+msvcrt.dll   vsprintf = -1 (42 77)
+  003C 0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = -1 (42 77)
+  0000 0078 0023 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5ls>
+msvcrt.dll   vsprintf = -1 (42 77)
+  003C 0020 0020 0078 0000 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = -1 (42 77)
+  0000 0020 0020 0078 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%.1ls>
+msvcrt.dll   vsprintf = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+with 0436
+  <%lc>
+msvcrt.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5lc>
+msvcrt.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%-5lc>
+msvcrt.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%ls>
+msvcrt.dll   vsprintf = -1 (42 77)
+  003C 0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = -1 (42 77)
+  0000 0078 0023 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5ls>
+msvcrt.dll   vsprintf = -1 (42 77)
+  003C 0020 0020 0078 0000 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = -1 (42 77)
+  0000 0020 0020 0078 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%.1ls>
+msvcrt.dll   vsprintf = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+with D83D
+  <%lc>
+msvcrt.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5lc>
+msvcrt.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%-5lc>
+msvcrt.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%ls>
+msvcrt.dll   vsprintf = -1 (42 77)
+  003C 0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = -1 (42 77)
+  0000 0078 0023 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5ls>
+msvcrt.dll   vsprintf = -1 (42 77)
+  003C 0020 0020 0078 0000 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = -1 (42 77)
+  0000 0020 0020 0078 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%.1ls>
+msvcrt.dll   vsprintf = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+  with 0080  "<%hc>"
+msvcrt.dll   vswprintf = 3 (77 77)
+  003C 0080 003E 
+  with 0080  "<%hs>"
+msvcrt.dll   vswprintf = 5 (77 77)
+  003C 0078 0080 0079 003E 
+  with 0080  "<%5hc>"
+msvcrt.dll   vswprintf = 7 (77 77)
+  003C 0020 0020 0020 0020 0080 003E 
+  with 00E4  "<%hc>"
+msvcrt.dll   vswprintf = 3 (77 77)
+  003C 00E4 003E 
+  with 00E4  "<%hs>"
+msvcrt.dll   vswprintf = 5 (77 77)
+  003C 0078 00E4 0079 003E 
+  with 00E4  "<%5hc>"
+msvcrt.dll   vswprintf = 7 (77 77)
+  003C 0020 0020 0020 0020 00E4 003E 
+  with 00C3  "<%hc>"
+msvcrt.dll   vswprintf = 3 (77 77)
+  003C 00C3 003E 
+  with 00C3  "<%hs>"
+msvcrt.dll   vswprintf = 4 (77 77)
+  003C 0078 00C3 003E 
+  with 00C3  "<%5hc>"
+msvcrt.dll   vswprintf = 7 (77 77)
+  003C 0020 0020 0020 0020 00C3 003E 
+in .1252
+with 20AC
+  <%lc>
+msvcrt.dll   vsprintf = 3 (77 77)
+  003C 0080 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 3 (77 77)
+  003C 0080 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5lc>
+msvcrt.dll   vsprintf = 7 (77 77)
+  003C 0020 0020 0020 0020 0080 003E 0000 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 7 (77 77)
+  003C 0020 0020 0020 0020 0080 003E 0000 0023 0023 0023 0023 
+  <%-5lc>
+msvcrt.dll   vsprintf = 7 (77 77)
+  003C 0080 0020 0020 0020 0020 003E 0000 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 7 (77 77)
+  003C 0080 0020 0020 0020 0020 003E 0000 0023 0023 0023 0023 
+  <%ls>
+msvcrt.dll   vsprintf = 5 (77 77)
+  003C 0078 0080 0079 003E 0000 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 5 (77 77)
+  003C 0078 0080 0079 003E 0000 0023 0023 0023 0023 0023 0023 
+  <%5ls>
+msvcrt.dll   vsprintf = 7 (77 77)
+  003C 0020 0020 0078 0080 0079 003E 0000 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 7 (77 77)
+  003C 0020 0020 0078 0080 0079 003E 0000 0023 0023 0023 0023 
+  <%.1ls>
+msvcrt.dll   vsprintf = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+with 0436
+  <%lc>
+msvcrt.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5lc>
+msvcrt.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%-5lc>
+msvcrt.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%ls>
+msvcrt.dll   vsprintf = -1 (42 77)
+  003C 0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = -1 (42 77)
+  0000 0078 0023 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5ls>
+msvcrt.dll   vsprintf = -1 (42 77)
+  003C 0020 0020 0078 0000 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = -1 (42 77)
+  0000 0020 0020 0078 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%.1ls>
+msvcrt.dll   vsprintf = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+with D83D
+  <%lc>
+msvcrt.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5lc>
+msvcrt.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%-5lc>
+msvcrt.dll   vsprintf = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 2 (42 77)
+  003C 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%ls>
+msvcrt.dll   vsprintf = -1 (42 77)
+  003C 0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = -1 (42 77)
+  0000 0078 0023 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%5ls>
+msvcrt.dll   vsprintf = -1 (42 77)
+  003C 0020 0020 0078 0000 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = -1 (42 77)
+  0000 0020 0020 0078 0023 0023 0023 0023 0023 0023 0023 0023 
+  <%.1ls>
+msvcrt.dll   vsprintf = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll   vsprintf_s = 3 (77 77)
+  003C 0078 003E 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+  with 0080  "<%hc>"
+msvcrt.dll   vswprintf = 3 (77 77)
+  003C 20AC 003E 
+  with 0080  "<%hs>"
+msvcrt.dll   vswprintf = 5 (77 77)
+  003C 0078 20AC 0079 003E 
+  with 0080  "<%5hc>"
+msvcrt.dll   vswprintf = 7 (77 77)
+  003C 0020 0020 0020 0020 20AC 003E 
+  with 00E4  "<%hc>"
+msvcrt.dll   vswprintf = 3 (77 77)
+  003C 00E4 003E 
+  with 00E4  "<%hs>"
+msvcrt.dll   vswprintf = 5 (77 77)
+  003C 0078 00E4 0079 003E 
+  with 00E4  "<%5hc>"
+msvcrt.dll   vswprintf = 7 (77 77)
+  003C 0020 0020 0020 0020 00E4 003E 
+  with 00C3  "<%hc>"
+msvcrt.dll   vswprintf = 3 (77 77)
+  003C 00C3 003E 
+  with 00C3  "<%hs>"
+msvcrt.dll   vswprintf = 4 (77 77)
+  003C 0078 00C3 003E 
+  with 00C3  "<%5hc>"
+msvcrt.dll   vswprintf = 7 (77 77)
+  003C 0020 0020 0020 0020 00C3 003E 
+part 1 of msvcrt ends with 0
+in C
+  0080 00E4 007A 
+  %lc
+ucrtbase.dll   sscanf = 1 (77 77)
+  FF80 EEEE EEEE EEEE EEEE EEEE EEEE 
+  0080 00E4 007A 
+  "%hc"
+ucrtbase.dll   swscanf = 1 (77 77)
+  0080 0023 0023 0023 0023 0023 0023 0023 
+  0080 00E4 007A 
+  %2lc
+ucrtbase.dll   sscanf = 1 (77 77)
+  FF80 FFE4 EEEE EEEE EEEE EEEE EEEE 
+  0080 00E4 007A 
+  "%2hc"
+ucrtbase.dll   swscanf = 1 (77 77)
+  0080 00E4 0023 0023 0023 0023 0023 0023 
+  0080 00E4 007A 
+  %ls
+ucrtbase.dll   sscanf = 1 (77 77)
+  FF80 FFE4 007A 
+  0080 00E4 007A 
+  "%hs"
+ucrtbase.dll   swscanf = 1 (77 77)
+  0080 00E4 007A 0000 0023 0023 0023 0023 
+  0080 00E4 007A 
+  %l[^z]
+ucrtbase.dll   sscanf = 1 (77 77)
+  FF80 FFE4 
+  0080 00E4 007A 
+  "%h[^z]"
+ucrtbase.dll   swscanf = 0 (77 77)
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  00C3 00A9 007A 
+  %lc
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFC3 EEEE EEEE EEEE EEEE EEEE EEEE 
+  20AC 0436 007A 
+  "%hc"
+ucrtbase.dll   swscanf = 1 (42 77)
+  0000 0000 0000 0000 0000 0023 0023 0023 
+  00C3 00A9 007A 
+  %2lc
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFC3 FFA9 EEEE EEEE EEEE EEEE EEEE 
+  20AC 0436 007A 
+  "%2hc"
+ucrtbase.dll   swscanf = 1 (42 77)
+  0000 0000 0000 0000 0000 0023 0023 0023 
+  00C3 00A9 007A 
+  %ls
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFC3 FFA9 007A 
+  20AC 0436 007A 
+  "%hs"
+ucrtbase.dll   swscanf = 1 (42 77)
+  007A 0000 0000 0000 0000 0023 0023 0023 
+  00C3 00A9 007A 
+  %l[^z]
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFC3 FFA9 
+  20AC 0436 007A 
+  "%h[^z]"
+ucrtbase.dll   swscanf = 0 (77 77)
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  00FF 0020 007A 
+  %lc
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFFF EEEE EEEE EEEE EEEE EEEE EEEE 
+  0061 0436 007A 
+  "%hc"
+ucrtbase.dll   swscanf = 1 (77 77)
+  0061 0023 0023 0023 0023 0023 0023 0023 
+  00FF 0020 007A 
+  %2lc
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFFF 0020 EEEE EEEE EEEE EEEE EEEE 
+  0061 0436 007A 
+  "%2hc"
+ucrtbase.dll   swscanf = 1 (42 77)
+  0061 0000 0000 0000 0000 0000 0023 0023 
+  00FF 0020 007A 
+  %ls
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFFF 
+  0061 0436 007A 
+  "%hs"
+ucrtbase.dll   swscanf = 1 (42 77)
+  0061 007A 0000 0000 0000 0000 0023 0023 
+  00FF 0020 007A 
+  %l[^z]
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFFF 0020 
+  0061 0436 007A 
+  "%h[^z]"
+ucrtbase.dll   swscanf = 0 (77 77)
+  0023 0023 0023 0023 0023 0023 0023 0023 
+in .1252
+  0080 00E4 007A 
+  %lc
+ucrtbase.dll   sscanf = 1 (77 77)
+  FF80 EEEE EEEE EEEE EEEE EEEE EEEE 
+  0080 00E4 007A 
+  "%hc"
+ucrtbase.dll   swscanf = 1 (42 77)
+  003F 0023 0023 0023 0023 0023 0023 0023 
+  0080 00E4 007A 
+  %2lc
+ucrtbase.dll   sscanf = 1 (77 77)
+  FF80 FFE4 EEEE EEEE EEEE EEEE EEEE 
+  0080 00E4 007A 
+  "%2hc"
+ucrtbase.dll   swscanf = 1 (42 77)
+  00E4 0023 0023 0023 0023 0023 0023 0023 
+  0080 00E4 007A 
+  %ls
+ucrtbase.dll   sscanf = 1 (77 77)
+  FF80 FFE4 007A 
+  0080 00E4 007A 
+  "%hs"
+ucrtbase.dll   swscanf = 1 (42 77)
+  00E4 007A 0000 0023 0023 0023 0023 0023 
+  0080 00E4 007A 
+  %l[^z]
+ucrtbase.dll   sscanf = 1 (77 77)
+  FF80 FFE4 
+  0080 00E4 007A 
+  "%h[^z]"
+ucrtbase.dll   swscanf = 0 (77 77)
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  00C3 00A9 007A 
+  %lc
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFC3 EEEE EEEE EEEE EEEE EEEE EEEE 
+  20AC 0436 007A 
+  "%hc"
+ucrtbase.dll   swscanf = 1 (77 77)
+  0080 0023 0023 0023 0023 0023 0023 0023 
+  00C3 00A9 007A 
+  %2lc
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFC3 FFA9 EEEE EEEE EEEE EEEE EEEE 
+  20AC 0436 007A 
+  "%2hc"
+ucrtbase.dll   swscanf = 1 (42 77)
+  0080 003F 0023 0023 0023 0023 0023 0023 
+  00C3 00A9 007A 
+  %ls
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFC3 FFA9 007A 
+  20AC 0436 007A 
+  "%hs"
+ucrtbase.dll   swscanf = 1 (42 77)
+  0080 007A 0000 0023 0023 0023 0023 0023 
+  00C3 00A9 007A 
+  %l[^z]
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFC3 FFA9 
+  20AC 0436 007A 
+  "%h[^z]"
+ucrtbase.dll   swscanf = 0 (77 77)
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  00FF 0020 007A 
+  %lc
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFFF EEEE EEEE EEEE EEEE EEEE EEEE 
+  0061 0436 007A 
+  "%hc"
+ucrtbase.dll   swscanf = 1 (77 77)
+  0061 0023 0023 0023 0023 0023 0023 0023 
+  00FF 0020 007A 
+  %2lc
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFFF 0020 EEEE EEEE EEEE EEEE EEEE 
+  0061 0436 007A 
+  "%2hc"
+ucrtbase.dll   swscanf = 1 (42 77)
+  0061 003F 0023 0023 0023 0023 0023 0023 
+  00FF 0020 007A 
+  %ls
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFFF 
+  0061 0436 007A 
+  "%hs"
+ucrtbase.dll   swscanf = 1 (42 77)
+  0061 007A 0000 0023 0023 0023 0023 0023 
+  00FF 0020 007A 
+  %l[^z]
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFFF 0020 
+  0061 0436 007A 
+  "%h[^z]"
+ucrtbase.dll   swscanf = 0 (77 77)
+  0023 0023 0023 0023 0023 0023 0023 0023 
+in .UTF-8
+  0080 00E4 007A 
+  %lc
+ucrtbase.dll   sscanf = 1 (42 77)
+  FF80 EEEE EEEE EEEE EEEE EEEE EEEE 
+  0080 00E4 007A 
+  "%hc"
+ucrtbase.dll   swscanf = 1 (77 77)
+  00C2 0080 0023 0023 0023 0023 0023 0023 
+  0080 00E4 007A 
+  %2lc
+ucrtbase.dll   sscanf = 1 (42 77)
+  FF80 FFE4 EEEE EEEE EEEE EEEE EEEE 
+  0080 00E4 007A 
+  "%2hc"
+ucrtbase.dll   swscanf = 1 (77 77)
+  00C2 0080 00C3 00A4 0023 0023 0023 0023 
+  0080 00E4 007A 
+  %ls
+ucrtbase.dll   sscanf = 1 (42 77)
+  FF80 FFE4 
+  0080 00E4 007A 
+  "%hs"
+ucrtbase.dll   swscanf = 1 (77 77)
+  00C2 0080 00C3 00A4 007A 0000 0023 0023 
+  0080 00E4 007A 
+  %l[^z]
+ucrtbase.dll   sscanf = 1 (42 77)
+  FF80 FFE4 
+  0080 00E4 007A 
+  "%h[^z]"
+ucrtbase.dll   swscanf = 0 (77 77)
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  00C3 00A9 007A 
+  %lc
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFC3 EEEE EEEE EEEE EEEE EEEE EEEE 
+  20AC 0436 007A 
+  "%hc"
+ucrtbase.dll   swscanf = 1 (77 77)
+  00E2 0082 00AC 0023 0023 0023 0023 0023 
+  00C3 00A9 007A 
+  %2lc
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFC3 007A EEEE EEEE EEEE EEEE EEEE 
+  20AC 0436 007A 
+  "%2hc"
+ucrtbase.dll   swscanf = 1 (77 77)
+  00E2 0082 00AC 00D0 00B6 0023 0023 0023 
+  00C3 00A9 007A 
+  %ls
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFC3 007A 
+  20AC 0436 007A 
+  "%hs"
+ucrtbase.dll   swscanf = 1 (77 77)
+  00E2 0082 00AC 00D0 00B6 007A 0000 0023 
+  00C3 00A9 007A 
+  %l[^z]
+ucrtbase.dll   sscanf = 1 (77 77)
+  FFC3 
+  20AC 0436 007A 
+  "%h[^z]"
+ucrtbase.dll   swscanf = 0 (77 77)
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  00FF 0020 007A 
+  %lc
+ucrtbase.dll   sscanf = 1 (42 77)
+  FFFF EEEE EEEE EEEE EEEE EEEE EEEE 
+  0061 0436 007A 
+  "%hc"
+ucrtbase.dll   swscanf = 1 (77 77)
+  0061 0023 0023 0023 0023 0023 0023 0023 
+  00FF 0020 007A 
+  %2lc
+ucrtbase.dll   sscanf = 1 (42 77)
+  FFFF 0020 EEEE EEEE EEEE EEEE EEEE 
+  0061 0436 007A 
+  "%2hc"
+ucrtbase.dll   swscanf = 1 (77 77)
+  0061 00D0 00B6 0023 0023 0023 0023 0023 
+  00FF 0020 007A 
+  %ls
+ucrtbase.dll   sscanf = 1 (42 77)
+  FFFF 
+  0061 0436 007A 
+  "%hs"
+ucrtbase.dll   swscanf = 1 (77 77)
+  0061 00D0 00B6 007A 0000 0023 0023 0023 
+  00FF 0020 007A 
+  %l[^z]
+ucrtbase.dll   sscanf = 1 (42 77)
+  FFFF 0020 
+  0061 0436 007A 
+  "%h[^z]"
+ucrtbase.dll   swscanf = 0 (77 77)
+  0023 0023 0023 0023 0023 0023 0023 0023 
+part 2 of ucrtbase ends with 0
+in C
+  0080 00E4 007A 
+  %lc
+msvcrt.dll   sscanf = 1 (77 77)
+  0080 EEEE EEEE EEEE EEEE EEEE EEEE 
+  0080 00E4 007A 
+  "%hc"
+msvcrt.dll   swscanf = 1 (77 77)
+  0080 0023 0023 0023 0023 0023 0023 0023 
+  0080 00E4 007A 
+  %2lc
+msvcrt.dll   sscanf = 1 (77 77)
+  0080 00E4 EEEE EEEE EEEE EEEE EEEE 
+  0080 00E4 007A 
+  "%2hc"
+msvcrt.dll   swscanf = 1 (77 77)
+  0080 00E4 0023 0023 0023 0023 0023 0023 
+  0080 00E4 007A 
+  %ls
+msvcrt.dll   sscanf = 1 (77 77)
+  0080 00E4 007A 
+  0080 00E4 007A 
+  "%hs"
+msvcrt.dll   swscanf = 1 (77 77)
+  0080 00E4 007A 0000 0023 0023 0023 0023 
+  0080 00E4 007A 
+  %l[^z]
+msvcrt.dll   sscanf = 1 (77 77)
+  0080 00E4 
+  0080 00E4 007A 
+  "%h[^z]"
+msvcrt.dll   swscanf = 1 (77 77)
+  0080 00E4 0000 0023 0023 0023 0023 0023 
+  00C3 00A9 007A 
+  %lc
+msvcrt.dll   sscanf = 1 (77 77)
+  00C3 EEEE EEEE EEEE EEEE EEEE EEEE 
+  20AC 0436 007A 
+  "%hc"
+msvcrt.dll   swscanf = 0 (42 77)
+  0000 0000 0000 0000 0000 0023 0023 0023 
+  00C3 00A9 007A 
+  %2lc
+msvcrt.dll   sscanf = 1 (77 77)
+  00C3 00A9 EEEE EEEE EEEE EEEE EEEE 
+  20AC 0436 007A 
+  "%2hc"
+msvcrt.dll   swscanf = 0 (42 77)
+  0000 0000 0000 0000 0000 0023 0023 0023 
+  00C3 00A9 007A 
+  %ls
+msvcrt.dll   sscanf = 1 (77 77)
+  00C3 00A9 007A 
+  20AC 0436 007A 
+  "%hs"
+msvcrt.dll   swscanf = 1 (42 77)
+  007A 0000 0000 0000 0000 0023 0023 0023 
+  00C3 00A9 007A 
+  %l[^z]
+msvcrt.dll   sscanf = 1 (77 77)
+  00C3 00A9 
+  20AC 0436 007A 
+  "%h[^z]"
+msvcrt.dll   swscanf = 0 (42 77)
+  0000 0000 0000 0000 0000 0023 0023 0023 
+  00FF 0020 007A 
+  %lc
+msvcrt.dll   sscanf = 1 (77 77)
+  00FF EEEE EEEE EEEE EEEE EEEE EEEE 
+  0061 0436 007A 
+  "%hc"
+msvcrt.dll   swscanf = 1 (77 77)
+  0061 0023 0023 0023 0023 0023 0023 0023 
+  00FF 0020 007A 
+  %2lc
+msvcrt.dll   sscanf = 1 (77 77)
+  00FF 0020 EEEE EEEE EEEE EEEE EEEE 
+  0061 0436 007A 
+  "%2hc"
+msvcrt.dll   swscanf = 1 (42 77)
+  0061 0000 0000 0000 0000 0000 0023 0023 
+  00FF 0020 007A 
+  %ls
+msvcrt.dll   sscanf = 1 (77 77)
+  00FF 
+  0061 0436 007A 
+  "%hs"
+msvcrt.dll   swscanf = 1 (42 77)
+  0061 007A 0000 0000 0000 0000 0023 0023 
+  00FF 0020 007A 
+  %l[^z]
+msvcrt.dll   sscanf = 1 (77 77)
+  00FF 0020 
+  0061 0436 007A 
+  "%h[^z]"
+msvcrt.dll   swscanf = 1 (42 77)
+  0061 0000 0000 0000 0000 0000 0023 0023 
+in .1252
+  0080 00E4 007A 
+  %lc
+msvcrt.dll   sscanf = 1 (77 77)
+  20AC EEEE EEEE EEEE EEEE EEEE EEEE 
+  0080 00E4 007A 
+  "%hc"
+msvcrt.dll   swscanf = 0 (42 77)
+  003F 0023 0023 0023 0023 0023 0023 0023 
+  0080 00E4 007A 
+  %2lc
+msvcrt.dll   sscanf = 1 (77 77)
+  20AC 00E4 EEEE EEEE EEEE EEEE EEEE 
+  0080 00E4 007A 
+  "%2hc"
+msvcrt.dll   swscanf = 1 (42 77)
+  00E4 0023 0023 0023 0023 0023 0023 0023 
+  0080 00E4 007A 
+  %ls
+msvcrt.dll   sscanf = 1 (77 77)
+  20AC 00E4 007A 
+  0080 00E4 007A 
+  "%hs"
+msvcrt.dll   swscanf = 1 (42 77)
+  00E4 007A 0000 0023 0023 0023 0023 0023 
+  0080 00E4 007A 
+  %l[^z]
+msvcrt.dll   sscanf = 1 (77 77)
+  20AC 00E4 
+  0080 00E4 007A 
+  "%h[^z]"
+msvcrt.dll   swscanf = 1 (42 77)
+  00E4 0000 0023 0023 0023 0023 0023 0023 
+  00C3 00A9 007A 
+  %lc
+msvcrt.dll   sscanf = 1 (77 77)
+  00C3 EEEE EEEE EEEE EEEE EEEE EEEE 
+  20AC 0436 007A 
+  "%hc"
+msvcrt.dll   swscanf = 1 (77 77)
+  0080 0023 0023 0023 0023 0023 0023 0023 
+  00C3 00A9 007A 
+  %2lc
+msvcrt.dll   sscanf = 1 (77 77)
+  00C3 00A9 EEEE EEEE EEEE EEEE EEEE 
+  20AC 0436 007A 
+  "%2hc"
+msvcrt.dll   swscanf = 1 (42 77)
+  0080 003F 0023 0023 0023 0023 0023 0023 
+  00C3 00A9 007A 
+  %ls
+msvcrt.dll   sscanf = 1 (77 77)
+  00C3 00A9 007A 
+  20AC 0436 007A 
+  "%hs"
+msvcrt.dll   swscanf = 1 (42 77)
+  0080 007A 0000 0023 0023 0023 0023 0023 
+  00C3 00A9 007A 
+  %l[^z]
+msvcrt.dll   sscanf = 1 (77 77)
+  00C3 00A9 
+  20AC 0436 007A 
+  "%h[^z]"
+msvcrt.dll   swscanf = 1 (42 77)
+  0080 0000 0023 0023 0023 0023 0023 0023 
+  00FF 0020 007A 
+  %lc
+msvcrt.dll   sscanf = 1 (77 77)
+  00FF EEEE EEEE EEEE EEEE EEEE EEEE 
+  0061 0436 007A 
+  "%hc"
+msvcrt.dll   swscanf = 1 (77 77)
+  0061 0023 0023 0023 0023 0023 0023 0023 
+  00FF 0020 007A 
+  %2lc
+msvcrt.dll   sscanf = 1 (77 77)
+  00FF 0020 EEEE EEEE EEEE EEEE EEEE 
+  0061 0436 007A 
+  "%2hc"
+msvcrt.dll   swscanf = 1 (42 77)
+  0061 003F 0023 0023 0023 0023 0023 0023 
+  00FF 0020 007A 
+  %ls
+msvcrt.dll   sscanf = 1 (77 77)
+  00FF 
+  0061 0436 007A 
+  "%hs"
+msvcrt.dll   swscanf = 1 (42 77)
+  0061 007A 0000 0023 0023 0023 0023 0023 
+  00FF 0020 007A 
+  %l[^z]
+msvcrt.dll   sscanf = 1 (77 77)
+  00FF 0020 
+  0061 0436 007A 
+  "%h[^z]"
+msvcrt.dll   swscanf = 1 (42 77)
+  0061 0000 0023 0023 0023 0023 0023 0023 
+part 2 of msvcrt ends with 0
+in C
+character 0061
+ucrtbase.dll   wctob = 97 (77 77)
+ucrtbase.dll   wctomb = 1 (77 77)
+  0061 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 34 (34 77 handler)
+  gives -1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 1 (77 77)
+character 0080
+ucrtbase.dll   wctob = -128 (77 77)
+ucrtbase.dll   wctomb = 1 (77 77)
+  0080 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 34 (34 77 handler)
+  gives -1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0080 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0080 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0080 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0080 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0080 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 1 (77 77)
+character 00E9
+ucrtbase.dll   wctob = -23 (77 77)
+ucrtbase.dll   wctomb = 1 (77 77)
+  00E9 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 34 (34 77 handler)
+  gives -1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00E9 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  00E9 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00E9 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  00E9 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00E9 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 1 (77 77)
+character 20AC
+ucrtbase.dll   wctob = -1 (42 77)
+ucrtbase.dll   wctomb = -1 (42 77)
+  0000 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  0000 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  0000 0000 0000 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 4294967295 (42 77)
+character 0436
+ucrtbase.dll   wctob = -1 (42 77)
+ucrtbase.dll   wctomb = -1 (42 77)
+  0000 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  0000 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  0000 0000 0000 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 4294967295 (42 77)
+character D83D
+ucrtbase.dll   wctob = -1 (42 77)
+ucrtbase.dll   wctomb = -1 (42 77)
+  0000 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  0000 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  0000 0000 0000 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 4294967295 (42 77)
+character 0000
+ucrtbase.dll   wctob = 0 (77 77)
+ucrtbase.dll   wctomb = 1 (77 77)
+  0000 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 34 (34 77 handler)
+  gives -1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 1 (77 77)
+character 00FF
+ucrtbase.dll   wctob = -1 (77 77)
+ucrtbase.dll   wctomb = 1 (77 77)
+  00FF 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 34 (34 77 handler)
+  gives -1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00FF 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  00FF 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00FF 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  00FF 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00FF 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 1 (77 77)
+character FFFF
+ucrtbase.dll   wctob = -1 (77 77)
+ucrtbase.dll   wctomb = -1 (42 77)
+  0000 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  0000 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  0000 0000 0000 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 4294967295 (42 77)
+byte 97
+ucrtbase.dll   btowc = 97 (77 77)
+ucrtbase.dll   mbtowc = 1 (77 77)
+  0061
+byte 128
+ucrtbase.dll   btowc = 128 (77 77)
+ucrtbase.dll   mbtowc = 1 (77 77)
+  0080
+byte 129
+ucrtbase.dll   btowc = 129 (77 77)
+ucrtbase.dll   mbtowc = 1 (77 77)
+  0081
+byte 228
+ucrtbase.dll   btowc = 228 (77 77)
+ucrtbase.dll   mbtowc = 1 (77 77)
+  00E4
+byte 255
+ucrtbase.dll   btowc = 255 (77 77)
+ucrtbase.dll   mbtowc = 1 (77 77)
+  00FF
+byte 0
+ucrtbase.dll   btowc = 0 (77 77)
+ucrtbase.dll   mbtowc = 0 (77 77)
+  0000
+byte -1
+ucrtbase.dll   btowc = 65535 (77 77)
+ucrtbase.dll   mbtowc = 1 (77 77)
+  00FF
+byte 256
+ucrtbase.dll   btowc = 0 (77 77)
+ucrtbase.dll   mbtowc = 0 (77 77)
+  0000
+in .1252
+character 0061
+ucrtbase.dll   wctob = 97 (77 77)
+ucrtbase.dll   wctomb = 1 (77 77)
+  0061 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 1 (77 77)
+character 0080
+ucrtbase.dll   wctob = -1 (42 77)
+ucrtbase.dll   wctomb = -1 (42 77)
+  003F 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  003F 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  003F 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  003F 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  003F 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 4294967295 (42 77)
+character 00E9
+ucrtbase.dll   wctob = -23 (77 77)
+ucrtbase.dll   wctomb = 1 (77 77)
+  00E9 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  00E9 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00E9 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  00E9 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00E9 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 1 (77 77)
+character 20AC
+ucrtbase.dll   wctob = -128 (77 77)
+ucrtbase.dll   wctomb = 1 (77 77)
+  0080 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0080 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0080 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0080 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0080 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 1 (77 77)
+character 0436
+ucrtbase.dll   wctob = -1 (42 77)
+ucrtbase.dll   wctomb = -1 (42 77)
+  003F 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  003F 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  003F 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  003F 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  003F 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 4294967295 (42 77)
+character D83D
+ucrtbase.dll   wctob = -1 (42 77)
+ucrtbase.dll   wctomb = -1 (42 77)
+  003F 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  003F 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  003F 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  003F 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  003F 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 4294967295 (42 77)
+character 0000
+ucrtbase.dll   wctob = 0 (77 77)
+ucrtbase.dll   wctomb = 1 (77 77)
+  0000 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 1 (77 77)
+character 00FF
+ucrtbase.dll   wctob = -1 (77 77)
+ucrtbase.dll   wctomb = 1 (77 77)
+  00FF 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  00FF 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00FF 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  00FF 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00FF 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 1 (77 77)
+character FFFF
+ucrtbase.dll   wctob = -1 (77 77)
+ucrtbase.dll   wctomb = -1 (42 77)
+  003F 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  003F 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  003F 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 42 (42 77)
+  gives -1  003F 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  003F 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 4294967295 (42 77)
+byte 97
+ucrtbase.dll   btowc = 97 (77 77)
+ucrtbase.dll   mbtowc = 1 (77 77)
+  0061
+byte 128
+ucrtbase.dll   btowc = 8364 (77 77)
+ucrtbase.dll   mbtowc = 1 (77 77)
+  20AC
+byte 129
+ucrtbase.dll   btowc = 129 (77 77)
+ucrtbase.dll   mbtowc = 1 (77 77)
+  0081
+byte 228
+ucrtbase.dll   btowc = 228 (77 77)
+ucrtbase.dll   mbtowc = 1 (77 77)
+  00E4
+byte 255
+ucrtbase.dll   btowc = 255 (77 77)
+ucrtbase.dll   mbtowc = 1 (77 77)
+  00FF
+byte 0
+ucrtbase.dll   btowc = 0 (77 77)
+ucrtbase.dll   mbtowc = 0 (77 77)
+  0000
+byte -1
+ucrtbase.dll   btowc = 65535 (77 77)
+ucrtbase.dll   mbtowc = 1 (77 77)
+  00FF
+byte 256
+ucrtbase.dll   btowc = 0 (77 77)
+ucrtbase.dll   mbtowc = 0 (77 77)
+  0000
+in .UTF-8
+character 0061
+ucrtbase.dll   wctob = 97 (77 77)
+ucrtbase.dll   wctomb = 1 (77 77)
+  0061 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 1 (77 77)
+character 0080
+ucrtbase.dll   wctob = -1 (77 77)
+ucrtbase.dll   wctomb = 2 (77 77)
+  00C2 0080 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 2  00C2 0080 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 2  00C2 0080 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 2  00C2 0080 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 2  00C2 0080 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 2  00C2 0080 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 2  00C2 0080 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 2 (77 77)
+character 00E9
+ucrtbase.dll   wctob = -1 (77 77)
+ucrtbase.dll   wctomb = 2 (77 77)
+  00C3 00A9 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 2  00C3 00A9 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 2  00C3 00A9 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 2  00C3 00A9 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 2  00C3 00A9 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 2  00C3 00A9 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 2  00C3 00A9 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 2 (77 77)
+character 20AC
+ucrtbase.dll   wctob = -1 (77 77)
+ucrtbase.dll   wctomb = 3 (77 77)
+  00E2 0082 00AC 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 3  00E2 0082 00AC 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 3  00E2 0082 00AC 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 3  00E2 0082 00AC 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 3  00E2 0082 00AC 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 3  00E2 0082 00AC 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 3  00E2 0082 00AC 0023 0023 
+ucrtbase.dll   wcrtomb = 3 (77 77)
+character 0436
+ucrtbase.dll   wctob = -1 (77 77)
+ucrtbase.dll   wctomb = 2 (77 77)
+  00D0 00B6 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 2  00D0 00B6 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 2  00D0 00B6 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 2  00D0 00B6 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 2  00D0 00B6 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 2  00D0 00B6 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 2  00D0 00B6 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 2 (77 77)
+character D83D
+ucrtbase.dll   wctob = -1 (42 77)
+ucrtbase.dll   wctomb = -1 (42 77)
+  0023 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 0 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 4294967295 (42 77)
+character 0000
+ucrtbase.dll   wctob = 0 (77 77)
+ucrtbase.dll   wctomb = 1 (77 77)
+  0000 0023 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 1 (77 77)
+character 00FF
+ucrtbase.dll   wctob = -1 (77 77)
+ucrtbase.dll   wctomb = 2 (77 77)
+  00C3 00BF 0023 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 2  00C3 00BF 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 2  00C3 00BF 0023 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 2  00C3 00BF 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 2  00C3 00BF 0023 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 2  00C3 00BF 0023 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 2  00C3 00BF 0023 0023 0023 
+ucrtbase.dll   wcrtomb = 2 (77 77)
+character FFFF
+ucrtbase.dll   wctob = -1 (77 77)
+ucrtbase.dll   wctomb = 3 (77 77)
+  00EF 00BF 00BF 0023 0023 
+  size 0
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 3  00EF 00BF 00BF 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 3  00EF 00BF 00BF 0023 0023 
+  size 1
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 3  00EF 00BF 00BF 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 3  00EF 00BF 00BF 0023 0023 
+  size 3
+ucrtbase.dll   wctomb_s = 0 (77 77)
+  gives 3  00EF 00BF 00BF 0023 0023 
+ucrtbase.dll   wcrtomb_s = 0 (77 77)
+  gives 3  00EF 00BF 00BF 0023 0023 
+ucrtbase.dll   wcrtomb = 3 (77 77)
+byte 97
+ucrtbase.dll   btowc = 97 (77 77)
+ucrtbase.dll   mbtowc = 1 (77 77)
+  0061
+byte 128
+ucrtbase.dll   btowc = 65535 (42 77)
+ucrtbase.dll   mbtowc = -1 (42 77)
+  EEEE
+byte 129
+ucrtbase.dll   btowc = 65535 (42 77)
+ucrtbase.dll   mbtowc = -1 (42 77)
+  EEEE
+byte 228
+ucrtbase.dll   btowc = 65535 (77 77)
+ucrtbase.dll   mbtowc = -1 (77 77)
+  EEEE
+byte 255
+ucrtbase.dll   btowc = 65535 (42 77)
+ucrtbase.dll   mbtowc = -1 (42 77)
+  EEEE
+byte 0
+ucrtbase.dll   btowc = 0 (77 77)
+ucrtbase.dll   mbtowc = 0 (77 77)
+  0000
+byte -1
+ucrtbase.dll   btowc = 65535 (77 77)
+ucrtbase.dll   mbtowc = -1 (42 77)
+  EEEE
+byte 256
+ucrtbase.dll   btowc = 0 (77 77)
+ucrtbase.dll   mbtowc = 0 (77 77)
+  0000
+part 3 of ucrtbase ends with 0
+in C
+character 0061
+msvcrt.dll   wctob = 97 (77 77)
+msvcrt.dll   wctomb = 1 (77 77)
+  0061 0023 0023 0023 0023 
+  size 0
+msvcrt.dll   wctomb_s = 34 (34 77)
+  gives -1  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+  size 1
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+  size 3
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb = 1 (77 77)
+character 0080
+msvcrt.dll   wctob = -128 (77 77)
+msvcrt.dll   wctomb = 1 (77 77)
+  0080 0023 0023 0023 0023 
+  size 0
+msvcrt.dll   wctomb_s = 34 (34 77)
+  gives -1  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0080 0023 0023 0023 0023 
+  size 1
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  0080 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0080 0023 0023 0023 0023 
+  size 3
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  0080 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0080 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb = 1 (77 77)
+character 00E9
+msvcrt.dll   wctob = -23 (77 77)
+msvcrt.dll   wctomb = 1 (77 77)
+  00E9 0023 0023 0023 0023 
+  size 0
+msvcrt.dll   wctomb_s = 34 (34 77)
+  gives -1  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00E9 0023 0023 0023 0023 
+  size 1
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  00E9 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00E9 0023 0023 0023 0023 
+  size 3
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  00E9 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00E9 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb = 1 (77 77)
+character 20AC
+msvcrt.dll   wctob = -1 (42 77)
+msvcrt.dll   wctomb = -1 (42 77)
+  0000 0023 0023 0023 0023 
+  size 0
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 1
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  0000 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 3
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  0000 0000 0000 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb = 4294967295 (42 77)
+character 0436
+msvcrt.dll   wctob = -1 (42 77)
+msvcrt.dll   wctomb = -1 (42 77)
+  0000 0023 0023 0023 0023 
+  size 0
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 1
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  0000 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 3
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  0000 0000 0000 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb = 4294967295 (42 77)
+character D83D
+msvcrt.dll   wctob = -1 (42 77)
+msvcrt.dll   wctomb = -1 (42 77)
+  0000 0023 0023 0023 0023 
+  size 0
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 1
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  0000 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 3
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  0000 0000 0000 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb = 4294967295 (42 77)
+character 0000
+msvcrt.dll   wctob = 0 (77 77)
+msvcrt.dll   wctomb = 1 (77 77)
+  0000 0023 0023 0023 0023 
+  size 0
+msvcrt.dll   wctomb_s = 34 (34 77)
+  gives -1  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+  size 1
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+  size 3
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb = 1 (77 77)
+character 00FF
+msvcrt.dll   wctob = -1 (77 77)
+msvcrt.dll   wctomb = 1 (77 77)
+  00FF 0023 0023 0023 0023 
+  size 0
+msvcrt.dll   wctomb_s = 34 (34 77)
+  gives -1  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00FF 0023 0023 0023 0023 
+  size 1
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  00FF 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00FF 0023 0023 0023 0023 
+  size 3
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  00FF 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00FF 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb = 1 (77 77)
+character FFFF
+msvcrt.dll   wctob = -1 (77 77)
+msvcrt.dll   wctomb = -1 (42 77)
+  0000 0023 0023 0023 0023 
+  size 0
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 1
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  0000 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 3
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  0000 0000 0000 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb = 4294967295 (42 77)
+byte 97
+msvcrt.dll   btowc = 97 (77 77)
+msvcrt.dll   mbtowc = 1 (77 77)
+  0061
+byte 128
+msvcrt.dll   btowc = 128 (77 77)
+msvcrt.dll   mbtowc = 1 (77 77)
+  0080
+byte 129
+msvcrt.dll   btowc = 129 (77 77)
+msvcrt.dll   mbtowc = 1 (77 77)
+  0081
+byte 228
+msvcrt.dll   btowc = 228 (77 77)
+msvcrt.dll   mbtowc = 1 (77 77)
+  00E4
+byte 255
+msvcrt.dll   btowc = 255 (77 77)
+msvcrt.dll   mbtowc = 1 (77 77)
+  00FF
+byte 0
+msvcrt.dll   btowc = 0 (77 77)
+msvcrt.dll   mbtowc = 0 (77 77)
+  0000
+byte -1
+msvcrt.dll   btowc = 65535 (77 77)
+msvcrt.dll   mbtowc = 1 (77 77)
+  00FF
+byte 256
+msvcrt.dll   btowc = 0 (77 77)
+msvcrt.dll   mbtowc = 0 (77 77)
+  0000
+in .1252
+character 0061
+msvcrt.dll   wctob = 97 (77 77)
+msvcrt.dll   wctomb = 1 (77 77)
+  0061 0023 0023 0023 0023 
+  size 0
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+  size 1
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+  size 3
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0061 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb = 1 (77 77)
+character 0080
+msvcrt.dll   wctob = -1 (42 77)
+msvcrt.dll   wctomb = -1 (42 77)
+  003F 0023 0023 0023 0023 
+  size 0
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 1
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  003F 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  003F 0023 0023 0023 0023 
+  size 3
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  003F 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  003F 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb = 4294967295 (42 77)
+character 00E9
+msvcrt.dll   wctob = -23 (77 77)
+msvcrt.dll   wctomb = 1 (77 77)
+  00E9 0023 0023 0023 0023 
+  size 0
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+  size 1
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  00E9 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00E9 0023 0023 0023 0023 
+  size 3
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  00E9 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00E9 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb = 1 (77 77)
+character 20AC
+msvcrt.dll   wctob = -128 (77 77)
+msvcrt.dll   wctomb = 1 (77 77)
+  0080 0023 0023 0023 0023 
+  size 0
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+  size 1
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  0080 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0080 0023 0023 0023 0023 
+  size 3
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  0080 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0080 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb = 1 (77 77)
+character 0436
+msvcrt.dll   wctob = -1 (42 77)
+msvcrt.dll   wctomb = -1 (42 77)
+  003F 0023 0023 0023 0023 
+  size 0
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 1
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  003F 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  003F 0023 0023 0023 0023 
+  size 3
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  003F 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  003F 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb = 4294967295 (42 77)
+character D83D
+msvcrt.dll   wctob = -1 (42 77)
+msvcrt.dll   wctomb = -1 (42 77)
+  003F 0023 0023 0023 0023 
+  size 0
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 1
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  003F 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  003F 0023 0023 0023 0023 
+  size 3
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  003F 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  003F 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb = 4294967295 (42 77)
+character 0000
+msvcrt.dll   wctob = 0 (77 77)
+msvcrt.dll   wctomb = 1 (77 77)
+  0000 0023 0023 0023 0023 
+  size 0
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+  size 1
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+  size 3
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0000 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb = 1 (77 77)
+character 00FF
+msvcrt.dll   wctob = -1 (77 77)
+msvcrt.dll   wctomb = 1 (77 77)
+  00FF 0023 0023 0023 0023 
+  size 0
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  0023 0023 0023 0023 0023 
+  size 1
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  00FF 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00FF 0023 0023 0023 0023 
+  size 3
+msvcrt.dll   wctomb_s = 0 (77 77)
+  gives 1  00FF 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 0 (77 77)
+  gives 1  00FF 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb = 1 (77 77)
+character FFFF
+msvcrt.dll   wctob = -1 (77 77)
+msvcrt.dll   wctomb = -1 (42 77)
+  003F 0023 0023 0023 0023 
+  size 0
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  0023 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  0023 0023 0023 0023 0023 
+  size 1
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  003F 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  003F 0023 0023 0023 0023 
+  size 3
+msvcrt.dll   wctomb_s = 42 (42 77)
+  gives -1  003F 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb_s = 42 (42 77)
+  gives 4294967295  003F 0023 0023 0023 0023 
+msvcrt.dll   wcrtomb = 4294967295 (42 77)
+byte 97
+msvcrt.dll   btowc = 97 (77 77)
+msvcrt.dll   mbtowc = 1 (77 77)
+  0061
+byte 128
+msvcrt.dll   btowc = 8364 (77 77)
+msvcrt.dll   mbtowc = 1 (77 77)
+  20AC
+byte 129
+msvcrt.dll   btowc = 129 (77 77)
+msvcrt.dll   mbtowc = 1 (77 77)
+  0081
+byte 228
+msvcrt.dll   btowc = 228 (77 77)
+msvcrt.dll   mbtowc = 1 (77 77)
+  00E4
+byte 255
+msvcrt.dll   btowc = 255 (77 77)
+msvcrt.dll   mbtowc = 1 (77 77)
+  00FF
+byte 0
+msvcrt.dll   btowc = 0 (77 77)
+msvcrt.dll   mbtowc = 0 (77 77)
+  0000
+byte -1
+msvcrt.dll   btowc = 65535 (77 77)
+msvcrt.dll   mbtowc = 1 (77 77)
+  00FF
+byte 256
+msvcrt.dll   btowc = 0 (77 77)
+msvcrt.dll   mbtowc = 0 (77 77)
+  0000
+part 3 of msvcrt ends with 0
+size 0
+ucrtbase.dll getenv_s of NULL = 22 (22 77 handler)
+  n 0  0023 0023 
+ucrtbase.dll getenv_s of no letter = 22 (22 77 handler)
+  n 0  0023 0023 
+ucrtbase.dll _wgetenv_s of NULL = 22 (22 77 handler)
+  n 0 0023
+ucrtbase.dll _wgetenv_s of no letter = 22 (22 77 handler)
+  n 0 0023
+size 8
+ucrtbase.dll getenv_s of NULL = 0 (77 77)
+  n 0  0000 0023 
+ucrtbase.dll getenv_s of no letter = 0 (77 77)
+  n 0  0000 0023 
+ucrtbase.dll _wgetenv_s of NULL = 0 (77 77)
+  n 0 0000
+ucrtbase.dll _wgetenv_s of no letter = 0 (77 77)
+  n 0 0000
+ucrtbase.dll _dupenv_s of NULL = 22 (22 77 handler)
+  n 0 NULL
+ucrtbase.dll _wdupenv_s of NULL = 22 (22 77 handler)
+  n 0 NULL
+ucrtbase.dll getenv of NULL = 0 (22 77 handler)
+ucrtbase.dll _wgetenv of NULL = 0 (22 77 handler)
+part 4 of ucrtbase ends with 0
+size 0
+msvcrt.dll getenv_s of NULL = 22 (22 77)
+  n 0  0023 0023 
+msvcrt.dll getenv_s of no letter = 22 (22 77)
+  n 0  0023 0023 
+msvcrt.dll _wgetenv_s of NULL = 22 (22 77)
+  n 0 0023
+msvcrt.dll _wgetenv_s of no letter = 22 (22 77)
+  n 0 0023
+size 8
+msvcrt.dll getenv_s of NULL = 0 (77 77)
+  n 0  0000 0023 
+msvcrt.dll getenv_s of no letter = 0 (77 77)
+  n 0  0000 0023 
+msvcrt.dll _wgetenv_s of NULL = 0 (77 77)
+  n 0 0000
+msvcrt.dll _wgetenv_s of no letter = 0 (77 77)
+  n 0 0000
+msvcrt.dll getenv of NULL = 0 (22 77)
+msvcrt.dll _wgetenv of NULL = 0 (22 77)
+part 4 of msvcrt ends with 0
+in page 0 with 92
+ucrtbase.dll   _mbschr = 1 (77 77)
+  at 2
+ucrtbase.dll   _mbsrchr = 1 (77 77)
+  at 6
+ucrtbase.dll   _mbsset = 1 (77 77)
+  005C 005C 005C 005C 005C 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnset 2 = 1 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset 3 = 1 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsset_s = 0 (77 77)
+  005C 005C 005C 005C 005C 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset_s 3 = 0 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 0 with 33116
+ucrtbase.dll   _mbschr = 1 (77 77)
+  at 2
+ucrtbase.dll   _mbsrchr = 1 (77 77)
+  at 6
+ucrtbase.dll   _mbsset = 1 (77 77)
+  005C 005C 005C 005C 005C 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnset 2 = 1 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset 3 = 1 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsset_s = 0 (77 77)
+  005C 005C 005C 005C 005C 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset_s 3 = 0 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 0 with 348
+ucrtbase.dll   _mbschr = 1 (77 77)
+  at 2
+ucrtbase.dll   _mbsrchr = 1 (77 77)
+  at 6
+ucrtbase.dll   _mbsset = 1 (77 77)
+  005C 005C 005C 005C 005C 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnset 2 = 1 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset 3 = 1 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsset_s = 0 (77 77)
+  005C 005C 005C 005C 005C 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset_s 3 = 0 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 0 with 33024
+ucrtbase.dll   _mbschr = 1 (77 77)
+  at 7
+ucrtbase.dll   _mbsrchr = 1 (77 77)
+  at 7
+ucrtbase.dll   _mbsset = 1 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0000 0023 0023 
+ucrtbase.dll   _mbsnset 2 = 1 (77 77)
+  0000 0000 005C 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset 3 = 1 (77 77)
+  0000 0000 0000 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsset_s = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0000 0023 0023 
+ucrtbase.dll   _mbsnbset_s 3 = 0 (77 77)
+  0000 0000 0000 0062 0081 005C 005C 0000 0023 0023 
+in page 0 with 256
+ucrtbase.dll   _mbschr = 1 (77 77)
+  at 7
+ucrtbase.dll   _mbsrchr = 1 (77 77)
+  at 7
+ucrtbase.dll   _mbsset = 1 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0000 0023 0023 
+ucrtbase.dll   _mbsnset 2 = 1 (77 77)
+  0000 0000 005C 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset 3 = 1 (77 77)
+  0000 0000 0000 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsset_s = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0000 0023 0023 
+ucrtbase.dll   _mbsnbset_s 3 = 0 (77 77)
+  0000 0000 0000 0062 0081 005C 005C 0000 0023 0023 
+in page 0 with 129
+ucrtbase.dll   _mbschr = 1 (77 77)
+  at 1
+ucrtbase.dll   _mbsrchr = 1 (77 77)
+  at 4
+ucrtbase.dll   _mbsset = 1 (77 77)
+  0081 0081 0081 0081 0081 0081 0081 0000 0023 0023 
+ucrtbase.dll   _mbsnset 2 = 1 (77 77)
+  0081 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset 3 = 1 (77 77)
+  0081 0081 0081 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsset_s = 0 (77 77)
+  0081 0081 0081 0081 0081 0081 0081 0000 0023 0023 
+ucrtbase.dll   _mbsnbset_s 3 = 0 (77 77)
+  0081 0081 0081 0062 0081 005C 005C 0000 0023 0023 
+in page 0 with 98652
+ucrtbase.dll   _mbschr = 1 (77 77)
+  at 2
+ucrtbase.dll   _mbsrchr = 1 (77 77)
+  at 6
+ucrtbase.dll   _mbsset = 1 (77 77)
+  005C 005C 005C 005C 005C 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnset 2 = 1 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset 3 = 1 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsset_s = 0 (77 77)
+  005C 005C 005C 005C 005C 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset_s 3 = 0 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 0 with 0
+ucrtbase.dll   _mbschr = 1 (77 77)
+  at 7
+ucrtbase.dll   _mbsrchr = 1 (77 77)
+  at 7
+ucrtbase.dll   _mbsset = 1 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0000 0023 0023 
+ucrtbase.dll   _mbsnset 2 = 1 (77 77)
+  0000 0000 005C 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset 3 = 1 (77 77)
+  0000 0000 0000 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsset_s = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0000 0023 0023 
+ucrtbase.dll   _mbsnbset_s 3 = 0 (77 77)
+  0000 0000 0000 0062 0081 005C 005C 0000 0023 0023 
+in page 932 with 92
+ucrtbase.dll   _mbschr = 1 (77 77)
+  at 6
+ucrtbase.dll   _mbsrchr = 1 (77 77)
+  at 6
+ucrtbase.dll   _mbsset = 1 (77 77)
+  005C 005C 005C 005C 005C 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnset 2 = 1 (77 77)
+  005C 005C 0020 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset 3 = 1 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsset_s = 0 (77 77)
+  005C 005C 005C 005C 005C 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset_s 3 = 0 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 932 with 33116
+ucrtbase.dll   _mbschr = 1 (77 77)
+  at 1
+ucrtbase.dll   _mbsrchr = 1 (77 77)
+  at 4
+ucrtbase.dll   _mbsset = 1 (77 77)
+  0081 005C 0081 005C 0081 005C 0020 0000 0023 0023 
+ucrtbase.dll   _mbsnset 2 = 1 (77 77)
+  0081 005C 0081 005C 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset 3 = 1 (77 77)
+  0081 005C 0020 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsset_s = 42 (42 77)
+  0081 005C 0081 005C 0081 005C 0000 0000 0023 0023 
+ucrtbase.dll   _mbsnbset_s 3 = 42 (42 77)
+  0081 005C 0020 0062 0081 005C 005C 0000 0023 0023 
+in page 932 with 348
+ucrtbase.dll   _mbschr = 0 (77 77)
+  at -1
+ucrtbase.dll   _mbsrchr = 0 (77 77)
+  at -1
+ucrtbase.dll   _mbsset = 1 (77 77)
+  0001 005C 0001 005C 0001 005C 0020 0000 0023 0023 
+ucrtbase.dll   _mbsnset 2 = 1 (77 77)
+  0001 005C 0001 005C 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset 3 = 1 (77 77)
+  0001 005C 0020 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsset_s = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset_s 3 = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 932 with 33024
+ucrtbase.dll   _mbschr = 0 (77 77)
+  at -1
+ucrtbase.dll   _mbsrchr = 0 (77 77)
+  at -1
+ucrtbase.dll   _mbsset = 1 (22 77)
+  0020 0020 0020 0020 0020 0020 0020 0000 0023 0023 
+ucrtbase.dll   _mbsnset 2 = 1 (22 77)
+  0020 0020 0020 0020 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset 3 = 1 (22 77)
+  0020 0020 0020 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsset_s = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset_s 3 = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 932 with 256
+ucrtbase.dll   _mbschr = 0 (77 77)
+  at -1
+ucrtbase.dll   _mbsrchr = 0 (77 77)
+  at -1
+ucrtbase.dll   _mbsset = 1 (22 77)
+  0020 0020 0020 0020 0020 0020 0020 0000 0023 0023 
+ucrtbase.dll   _mbsnset 2 = 1 (22 77)
+  0020 0020 0020 0020 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset 3 = 1 (22 77)
+  0020 0020 0020 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsset_s = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset_s 3 = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 932 with 129
+ucrtbase.dll   _mbschr = 0 (77 77)
+  at -1
+ucrtbase.dll   _mbsrchr = 0 (77 77)
+  at -1
+ucrtbase.dll   _mbsset = 1 (77 77)
+  0081 0081 0081 0081 0081 0081 0081 0000 0023 0023 
+ucrtbase.dll   _mbsnset 2 = 1 (77 77)
+  0081 0081 0020 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset 3 = 1 (77 77)
+  0081 0081 0081 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsset_s = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset_s 3 = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 932 with 98652
+ucrtbase.dll   _mbschr = 0 (77 77)
+  at -1
+ucrtbase.dll   _mbsrchr = 0 (77 77)
+  at -1
+ucrtbase.dll   _mbsset = 1 (77 77)
+  0081 005C 0081 005C 0081 005C 0020 0000 0023 0023 
+ucrtbase.dll   _mbsnset 2 = 1 (77 77)
+  0081 005C 0081 005C 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset 3 = 1 (77 77)
+  0081 005C 0020 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsset_s = 42 (42 77)
+  0081 005C 0081 005C 0081 005C 0000 0000 0023 0023 
+ucrtbase.dll   _mbsnbset_s 3 = 42 (42 77)
+  0081 005C 0020 0062 0081 005C 005C 0000 0023 0023 
+in page 932 with 0
+ucrtbase.dll   _mbschr = 1 (77 77)
+  at 7
+ucrtbase.dll   _mbsrchr = 1 (77 77)
+  at 7
+ucrtbase.dll   _mbsset = 1 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0000 0023 0023 
+ucrtbase.dll   _mbsnset 2 = 1 (77 77)
+  0000 0000 0020 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsnbset 3 = 1 (77 77)
+  0000 0000 0000 0062 0081 005C 005C 0000 0023 0023 
+ucrtbase.dll   _mbsset_s = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0000 0023 0023 
+ucrtbase.dll   _mbsnbset_s 3 = 0 (77 77)
+  0000 0000 0000 0062 0081 005C 005C 0000 0023 0023 
+part 5 of ucrtbase ends with 0
+in page 0 with 92
+msvcrt.dll   _mbschr = 1 (77 77)
+  at 2
+msvcrt.dll   _mbsrchr = 1 (77 77)
+  at 6
+msvcrt.dll   _mbsset = 1 (77 77)
+  005C 005C 005C 005C 005C 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnset 2 = 1 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset 3 = 1 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsset_s = 0 (77 77)
+  005C 005C 005C 005C 005C 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset_s 3 = 0 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 0 with 33116
+msvcrt.dll   _mbschr = 1 (77 77)
+  at 2
+msvcrt.dll   _mbsrchr = 1 (77 77)
+  at 6
+msvcrt.dll   _mbsset = 1 (77 77)
+  005C 005C 005C 005C 005C 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnset 2 = 1 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset 3 = 1 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsset_s = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset_s 3 = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 0 with 348
+msvcrt.dll   _mbschr = 1 (77 77)
+  at 2
+msvcrt.dll   _mbsrchr = 1 (77 77)
+  at 6
+msvcrt.dll   _mbsset = 1 (77 77)
+  005C 005C 005C 005C 005C 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnset 2 = 1 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset 3 = 1 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsset_s = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset_s 3 = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 0 with 33024
+msvcrt.dll   _mbschr = 1 (77 77)
+  at 7
+msvcrt.dll   _mbsrchr = 1 (77 77)
+  at 7
+msvcrt.dll   _mbsset = 1 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0000 0023 0023 
+msvcrt.dll   _mbsnset 2 = 1 (77 77)
+  0000 0000 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset 3 = 1 (77 77)
+  0000 0000 0000 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsset_s = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset_s 3 = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 0 with 256
+msvcrt.dll   _mbschr = 1 (77 77)
+  at 7
+msvcrt.dll   _mbsrchr = 1 (77 77)
+  at 7
+msvcrt.dll   _mbsset = 1 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0000 0023 0023 
+msvcrt.dll   _mbsnset 2 = 1 (77 77)
+  0000 0000 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset 3 = 1 (77 77)
+  0000 0000 0000 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsset_s = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset_s 3 = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 0 with 129
+msvcrt.dll   _mbschr = 1 (77 77)
+  at 1
+msvcrt.dll   _mbsrchr = 1 (77 77)
+  at 4
+msvcrt.dll   _mbsset = 1 (77 77)
+  0081 0081 0081 0081 0081 0081 0081 0000 0023 0023 
+msvcrt.dll   _mbsnset 2 = 1 (77 77)
+  0081 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset 3 = 1 (77 77)
+  0081 0081 0081 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsset_s = 0 (77 77)
+  0081 0081 0081 0081 0081 0081 0081 0000 0023 0023 
+msvcrt.dll   _mbsnbset_s 3 = 0 (77 77)
+  0081 0081 0081 0062 0081 005C 005C 0000 0023 0023 
+in page 0 with 98652
+msvcrt.dll   _mbschr = 1 (77 77)
+  at 2
+msvcrt.dll   _mbsrchr = 1 (77 77)
+  at 6
+msvcrt.dll   _mbsset = 1 (77 77)
+  005C 005C 005C 005C 005C 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnset 2 = 1 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset 3 = 1 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsset_s = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset_s 3 = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 0 with 0
+msvcrt.dll   _mbschr = 1 (77 77)
+  at 7
+msvcrt.dll   _mbsrchr = 1 (77 77)
+  at 7
+msvcrt.dll   _mbsset = 1 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0000 0023 0023 
+msvcrt.dll   _mbsnset 2 = 1 (77 77)
+  0000 0000 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset 3 = 1 (77 77)
+  0000 0000 0000 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsset_s = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0000 0023 0023 
+msvcrt.dll   _mbsnbset_s 3 = 0 (77 77)
+  0000 0000 0000 0062 0081 005C 005C 0000 0023 0023 
+in page 932 with 92
+msvcrt.dll   _mbschr = 1 (77 77)
+  at 6
+msvcrt.dll   _mbsrchr = 1 (77 77)
+  at 6
+msvcrt.dll   _mbsset = 1 (77 77)
+  005C 005C 005C 005C 005C 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnset 2 = 1 (77 77)
+  005C 005C 0020 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset 3 = 1 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsset_s = 0 (77 77)
+  005C 005C 005C 005C 005C 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset_s 3 = 0 (77 77)
+  005C 005C 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 932 with 33116
+msvcrt.dll   _mbschr = 1 (77 77)
+  at 1
+msvcrt.dll   _mbsrchr = 1 (77 77)
+  at 4
+msvcrt.dll   _mbsset = 1 (77 77)
+  0081 005C 0081 005C 0081 005C 0020 0000 0023 0023 
+msvcrt.dll   _mbsnset 2 = 1 (77 77)
+  0081 005C 0081 005C 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset 3 = 1 (77 77)
+  0081 005C 0020 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsset_s = 42 (42 77)
+  0081 005C 0081 005C 0081 005C 0000 0000 0023 0023 
+msvcrt.dll   _mbsnbset_s 3 = 42 (42 77)
+  0081 005C 0020 0062 0081 005C 005C 0000 0023 0023 
+in page 932 with 348
+msvcrt.dll   _mbschr = 0 (77 77)
+  at -1
+msvcrt.dll   _mbsrchr = 0 (77 77)
+  at -1
+msvcrt.dll   _mbsset = 1 (77 77)
+  0001 005C 0001 005C 0001 005C 0020 0000 0023 0023 
+msvcrt.dll   _mbsnset 2 = 1 (77 77)
+  0001 005C 0001 005C 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset 3 = 1 (77 77)
+  0001 005C 0020 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsset_s = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset_s 3 = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 932 with 33024
+msvcrt.dll   _mbschr = 0 (77 77)
+  at -1
+msvcrt.dll   _mbsrchr = 0 (77 77)
+  at -1
+msvcrt.dll   _mbsset = 1 (22 77)
+  0020 0020 0020 0020 0020 0020 0020 0000 0023 0023 
+msvcrt.dll   _mbsnset 2 = 1 (22 77)
+  0020 0020 0020 0020 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset 3 = 1 (22 77)
+  0020 0020 0020 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsset_s = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset_s 3 = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 932 with 256
+msvcrt.dll   _mbschr = 0 (77 77)
+  at -1
+msvcrt.dll   _mbsrchr = 0 (77 77)
+  at -1
+msvcrt.dll   _mbsset = 1 (22 77)
+  0020 0020 0020 0020 0020 0020 0020 0000 0023 0023 
+msvcrt.dll   _mbsnset 2 = 1 (22 77)
+  0020 0020 0020 0020 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset 3 = 1 (22 77)
+  0020 0020 0020 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsset_s = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset_s 3 = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 932 with 129
+msvcrt.dll   _mbschr = 0 (77 77)
+  at -1
+msvcrt.dll   _mbsrchr = 0 (77 77)
+  at -1
+msvcrt.dll   _mbsset = 1 (77 77)
+  0081 0081 0081 0081 0081 0081 0081 0000 0023 0023 
+msvcrt.dll   _mbsnset 2 = 1 (77 77)
+  0081 0081 0020 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset 3 = 1 (77 77)
+  0081 0081 0081 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsset_s = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset_s 3 = 42 (42 77)
+  0000 0081 005C 0062 0081 005C 005C 0000 0023 0023 
+in page 932 with 98652
+msvcrt.dll   _mbschr = 0 (77 77)
+  at -1
+msvcrt.dll   _mbsrchr = 0 (77 77)
+  at -1
+msvcrt.dll   _mbsset = 1 (77 77)
+  0081 005C 0081 005C 0081 005C 0020 0000 0023 0023 
+msvcrt.dll   _mbsnset 2 = 1 (77 77)
+  0081 005C 0081 005C 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset 3 = 1 (77 77)
+  0081 005C 0020 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsset_s = 42 (42 77)
+  0081 005C 0081 005C 0081 005C 0000 0000 0023 0023 
+msvcrt.dll   _mbsnbset_s 3 = 42 (42 77)
+  0081 005C 0020 0062 0081 005C 005C 0000 0023 0023 
+in page 932 with 0
+msvcrt.dll   _mbschr = 1 (77 77)
+  at 7
+msvcrt.dll   _mbsrchr = 1 (77 77)
+  at 7
+msvcrt.dll   _mbsset = 1 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0000 0023 0023 
+msvcrt.dll   _mbsnset 2 = 1 (77 77)
+  0000 0000 0020 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsnbset 3 = 1 (77 77)
+  0000 0000 0000 0062 0081 005C 005C 0000 0023 0023 
+msvcrt.dll   _mbsset_s = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0000 0023 0023 
+msvcrt.dll   _mbsnbset_s 3 = 0 (77 77)
+  0000 0000 0000 0062 0081 005C 005C 0000 0023 0023 
+part 5 of msvcrt ends with 0
+size 7 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No suc.#########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No suc.#########################################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No suc.#########################################
+size 8 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such.########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such.########################################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such.########################################
+size 9 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such .#######################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such .#######################################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such .#######################################
+size 10 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such f.######################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such f.######################################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such f.######################################
+size 11 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such fi.#####################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such fi.#####################################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such fi.#####################################
+size 12 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such fil.####################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such fil.####################################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such fil.####################################
+size 13 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file.###################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file.###################################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such file.###################################
+size 25 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or director.#######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or director.#######################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such file or director.#######################
+size 26 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 27 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 28 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 29 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 30 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 38 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 39 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 40 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 41 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 42 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 68 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 100 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 7 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No suc.#########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No suc.#########################################
+size 8 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such.########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such.########################################
+size 9 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such .#######################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such .#######################################
+size 10 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such f.######################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such f.######################################
+size 11 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such fi.#####################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such fi.#####################################
+size 12 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such fil.####################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such fil.####################################
+size 13 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file.###################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file.###################################
+size 25 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or director.#######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or director.#######################
+size 26 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 27 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 28 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 29 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 30 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 38 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 39 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 40 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 41 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 42 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 68 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 100 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 7 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No suc.#########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No suc.#########################################
+size 8 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such.########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such.########################################
+size 9 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No su.#######################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No su.#######################################
+size 10 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No suc.######################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No suc.######################################
+size 11 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No such.#####################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No such.#####################################
+size 12 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No such .####################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No such .####################################
+size 13 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No such f.###################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No such f.###################################
+size 25 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No such file or direc.#######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No such file or direc.#######################
+size 26 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No such file or direct.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No such file or direct.######################
+size 27 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No such file or directo.#####################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No such file or directo.#####################
+size 28 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No such file or director.####################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No such file or director.####################
+size 29 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No such file or directory.###################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No such file or directory.###################
+size 30 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No such file or directory.###################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No such file or directory.###################
+size 38 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No such file or directory.###################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No such file or directory.###################
+size 39 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No such file or directory.###################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No such file or directory.###################
+size 40 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No such file or directory.###################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No such file or directory.###################
+size 41 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No such file or directory.###################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No such file or directory.###################
+size 42 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No such file or directory.###################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No such file or directory.###################
+size 68 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No such file or directory.###################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No such file or directory.###################
+size 100 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No such file or directory.###################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No such file or directory.###################
+size 7 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No suc.#########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No suc.#########################################
+size 8 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such.########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such.########################################
+size 9 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such .#######################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such .#######################################
+size 10 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such f.######################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such f.######################################
+size 11 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abc: No su.#####################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abc: No su.#####################################
+size 12 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abc: No suc.####################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abc: No suc.####################################
+size 13 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abc: No such.###################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abc: No such.###################################
+size 25 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abc: No such file or dir.#######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abc: No such file or dir.#######################
+size 26 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abc: No such file or dire.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abc: No such file or dire.######################
+size 27 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abc: No such file or direc.#####################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abc: No such file or direc.#####################
+size 28 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abc: No such file or direct.####################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abc: No such file or direct.####################
+size 29 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abc: No such file or directo.###################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abc: No such file or directo.###################
+size 30 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abc: No such file or director.##################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abc: No such file or director.##################
+size 38 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abc: No such file or directory.#################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abc: No such file or directory.#################
+size 39 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abc: No such file or directory.#################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abc: No such file or directory.#################
+size 40 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abc: No such file or directory.#################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abc: No such file or directory.#################
+size 41 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abc: No such file or directory.#################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abc: No such file or directory.#################
+size 42 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abc: No such file or directory.#################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abc: No such file or directory.#################
+size 68 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abc: No such file or directory.#################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abc: No such file or directory.#################
+size 100 with "abc"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abc: No such file or directory.#################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abc: No such file or directory.#################
+size 7 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No suc.#########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No suc.#########################################
+size 8 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such.########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such.########################################
+size 9 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such .#######################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such .#######################################
+size 10 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such f.######################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such f.######################################
+size 11 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such fi.#####################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such fi.#####################################
+size 12 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such fil.####################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such fil.####################################
+size 13 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file.###################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file.###################################
+size 25 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or director.#######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or director.#######################
+size 26 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 27 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 28 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 29 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 30 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 38 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 39 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 40 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 41 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abcdefghijklmnopqrstuvwxyz0123456: No su.#######
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abcdefghijklmnopqrstuvwxyz0123456: No su.#######
+size 42 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abcdefghijklmnopqrstuvwxyz0123456: No suc.######
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abcdefghijklmnopqrstuvwxyz0123456: No suc.######
+size 68 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abcdefghijklmnopqrstuvwxyz0123456: No such file 
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abcdefghijklmnopqrstuvwxyz0123456: No such file 
+size 100 with "abcdefghijklmnopqrstuvwxyz0123456"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  abcdefghijklmnopqrstuvwxyz0123456: No such file 
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  abcdefghijklmnopqrstuvwxyz0123456: No such file 
+ucrtbase.dll No such file or directory
+No such file or directory
+a: No such file or directory
+  0061 003A 0020 004E 006F 0020 0073 0075 0063 0068 0020 0066 0069 006C 0065 0020 006F 0072 0020 0064 0069 0072 0065 0063 0074 006F 0072 0079 000A 
+part 6 of ucrtbase ends with 0
+size 7 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No suc.#########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No suc.#########################################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No suc.#########################################
+size 8 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such.########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such.########################################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such.########################################
+size 9 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such .#######################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such .#######################################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such .#######################################
+size 10 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such f.######################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such f.######################################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such f.######################################
+size 11 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such fi.#####################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such fi.#####################################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such fi.#####################################
+size 12 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such fil.####################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such fil.####################################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such fil.####################################
+size 13 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file.###################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file.###################################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such file.###################################
+size 25 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or director.#######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or director.#######################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such file or director.#######################
+size 26 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 27 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 28 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 29 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 30 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 38 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 39 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 40 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 41 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 42 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 68 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 100 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No such file or directory.######################
+size 7 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No suc.#########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No suc.#########################################
+size 8 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such.########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such.########################################
+size 9 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such .#######################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such .#######################################
+size 10 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such f.######################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such f.######################################
+size 11 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such fi.#####################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such fi.#####################################
+size 12 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such fil.####################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such fil.####################################
+size 13 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file.###################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file.###################################
+size 25 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or director.#######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or director.#######################
+size 26 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 27 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 28 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 29 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 30 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 38 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 39 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 40 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 41 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 42 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 68 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 100 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 7 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No suc.#########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No suc.#########################################
+size 8 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such.########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such.########################################
+size 9 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No su.#######################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No su.#######################################
+size 10 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No suc.######################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No suc.######################################
+size 11 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No such.#####################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No such.#####################################
+size 12 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No such .####################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No such .####################################
+size 13 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No such f.###################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No such f.###################################
+size 25 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No such file or direc.#######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No such file or direc.#######################
+size 26 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No such file or direct.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No such file or direct.######################
+size 27 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No such file or directo.#####################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No such file or directo.#####################
+size 28 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No such file or director.####################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No such file or director.####################
+size 29 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No such file or directory.###################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No such file or directory.###################
+size 30 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No such file or directory.###################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No such file or directory.###################
+size 38 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No such file or directory.###################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No such file or directory.###################
+size 39 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No such file or directory.###################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No such file or directory.###################
+size 40 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No such file or directory.###################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No such file or directory.###################
+size 41 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No such file or directory.###################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No such file or directory.###################
+size 42 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No such file or directory.###################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No such file or directory.###################
+size 68 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No such file or directory.###################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No such file or directory.###################
+size 100 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No such file or directory.###################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No such file or directory.###################
+size 7 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No suc.#########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No suc.#########################################
+size 8 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such.########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such.########################################
+size 9 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such .#######################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such .#######################################
+size 10 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such f.######################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such f.######################################
+size 11 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abc: No su.#####################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abc: No su.#####################################
+size 12 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abc: No suc.####################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abc: No suc.####################################
+size 13 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abc: No such.###################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abc: No such.###################################
+size 25 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abc: No such file or dir.#######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abc: No such file or dir.#######################
+size 26 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abc: No such file or dire.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abc: No such file or dire.######################
+size 27 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abc: No such file or direc.#####################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abc: No such file or direc.#####################
+size 28 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abc: No such file or direct.####################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abc: No such file or direct.####################
+size 29 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abc: No such file or directo.###################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abc: No such file or directo.###################
+size 30 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abc: No such file or director.##################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abc: No such file or director.##################
+size 38 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abc: No such file or directory.#################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abc: No such file or directory.#################
+size 39 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abc: No such file or directory.#################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abc: No such file or directory.#################
+size 40 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abc: No such file or directory.#################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abc: No such file or directory.#################
+size 41 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abc: No such file or directory.#################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abc: No such file or directory.#################
+size 42 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abc: No such file or directory.#################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abc: No such file or directory.#################
+size 68 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abc: No such file or directory.#################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abc: No such file or directory.#################
+size 100 with "abc"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abc: No such file or directory.#################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abc: No such file or directory.#################
+size 7 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No suc.#########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No suc.#########################################
+size 8 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such.########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such.########################################
+size 9 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such .#######################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such .#######################################
+size 10 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such f.######################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such f.######################################
+size 11 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such fi.#####################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such fi.#####################################
+size 12 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such fil.####################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such fil.####################################
+size 13 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file.###################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file.###################################
+size 25 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or director.#######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or director.#######################
+size 26 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 27 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 28 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 29 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 30 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 38 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 39 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 40 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No such file or directory.######################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No such file or directory.######################
+size 41 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abcdefghijklmnopqrstuvwxyz0123456: No su.#######
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abcdefghijklmnopqrstuvwxyz0123456: No su.#######
+size 42 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abcdefghijklmnopqrstuvwxyz0123456: No suc.######
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abcdefghijklmnopqrstuvwxyz0123456: No suc.######
+size 68 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abcdefghijklmnopqrstuvwxyz0123456: No such file 
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abcdefghijklmnopqrstuvwxyz0123456: No such file 
+size 100 with "abcdefghijklmnopqrstuvwxyz0123456"
+msvcrt.dll _strerror_s = 0 (2 77)
+  abcdefghijklmnopqrstuvwxyz0123456: No such file 
+msvcrt.dll __wcserror_s = 0 (2 77)
+  abcdefghijklmnopqrstuvwxyz0123456: No such file 
+msvcrt.dll No such file or directory
+No such file or directory
+a: No such file or directory
+  0061 003A 0020 004E 006F 0020 0073 0075 0063 0068 0020 0066 0069 006C 0065 0020 006F 0072 0020 0064 0069 0072 0065 0063 0074 006F 0072 0079 000A 
+part 6 of msvcrt ends with 0
+from  1102 -14 1 0 0 0 0 0 0
+ucrtbase.dll _mktime64 = 32529945600 (77 77)
+  1100 10 1 0 0 0 6 304 0
+ucrtbase.dll _mkgmtime64 = 32529945600 (77 77)
+  1100 10 1 0 0 0 6 304 0
+from  1102 14 1 0 0 0 0 0 0
+ucrtbase.dll _mktime64 = -1 (22 77)
+  1102 2 1 0 0 0 0 0 0
+ucrtbase.dll _mkgmtime64 = -1 (22 77)
+  1102 2 1 0 0 0 0 0 0
+from  1103 -14 1 0 0 0 0 0 0
+ucrtbase.dll _mktime64 = -1 (22 77)
+  1103 -14 1 0 0 0 0 0 0
+ucrtbase.dll _mkgmtime64 = -1 (22 77)
+  1103 -14 1 0 0 0 0 0 0
+from  1103 14 1 0 0 0 0 0 0
+ucrtbase.dll _mktime64 = -1 (22 77)
+  1103 14 1 0 0 0 0 0 0
+ucrtbase.dll _mkgmtime64 = -1 (22 77)
+  1103 14 1 0 0 0 0 0 0
+from  1104 -14 1 0 0 0 0 0 0
+ucrtbase.dll _mktime64 = -1 (22 77)
+  1104 -14 1 0 0 0 0 0 0
+ucrtbase.dll _mkgmtime64 = -1 (22 77)
+  1104 -14 1 0 0 0 0 0 0
+from  1104 14 1 0 0 0 0 0 0
+ucrtbase.dll _mktime64 = -1 (22 77)
+  1104 14 1 0 0 0 0 0 0
+ucrtbase.dll _mkgmtime64 = -1 (22 77)
+  1104 14 1 0 0 0 0 0 0
+from  1105 -14 1 0 0 0 0 0 0
+ucrtbase.dll _mktime64 = -1 (22 77)
+  1105 -14 1 0 0 0 0 0 0
+ucrtbase.dll _mkgmtime64 = -1 (22 77)
+  1105 -14 1 0 0 0 0 0 0
+from  1105 14 1 0 0 0 0 0 0
+ucrtbase.dll _mktime64 = -1 (22 77)
+  1105 14 1 0 0 0 0 0 0
+ucrtbase.dll _mkgmtime64 = -1 (22 77)
+  1105 14 1 0 0 0 0 0 0
+from  1200 -14 1 0 0 0 0 0 0
+ucrtbase.dll _mktime64 = -1 (22 77)
+  1200 -14 1 0 0 0 0 0 0
+ucrtbase.dll _mkgmtime64 = -1 (22 77)
+  1200 -14 1 0 0 0 0 0 0
+from  1200 14 1 0 0 0 0 0 0
+ucrtbase.dll _mktime64 = -1 (22 77)
+  1200 14 1 0 0 0 0 0 0
+ucrtbase.dll _mkgmtime64 = -1 (22 77)
+  1200 14 1 0 0 0 0 0 0
+from  1999 -14 1 0 0 0 0 0 0
+ucrtbase.dll _mktime64 = -1 (22 77)
+  1999 -14 1 0 0 0 0 0 0
+ucrtbase.dll _mkgmtime64 = -1 (22 77)
+  1999 -14 1 0 0 0 0 0 0
+from  1999 14 1 0 0 0 0 0 0
+ucrtbase.dll _mktime64 = -1 (22 77)
+  1999 14 1 0 0 0 0 0 0
+ucrtbase.dll _mkgmtime64 = -1 (22 77)
+  1999 14 1 0 0 0 0 0 0
+from  68 -14 1 0 0 0 0 0 0
+ucrtbase.dll _mktime64 = -1 (22 77)
+  68 -14 1 0 0 0 0 0 0
+ucrtbase.dll _mkgmtime64 = -1 (22 77)
+  68 -14 1 0 0 0 0 0 0
+from  68 14 1 0 0 0 0 0 0
+ucrtbase.dll _mktime64 = -1 (22 77)
+  68 14 1 0 0 0 0 0 0
+ucrtbase.dll _mkgmtime64 = -1 (22 77)
+  68 14 1 0 0 0 0 0 0
+from  67 -14 1 0 0 0 0 0 0
+ucrtbase.dll _mktime64 = -1 (22 77)
+  67 -14 1 0 0 0 0 0 0
+ucrtbase.dll _mkgmtime64 = -1 (22 77)
+  67 -14 1 0 0 0 0 0 0
+from  67 14 1 0 0 0 0 0 0
+ucrtbase.dll _mktime64 = -1 (22 77)
+  67 14 1 0 0 0 0 0 0
+ucrtbase.dll _mkgmtime64 = -1 (22 77)
+  67 14 1 0 0 0 0 0 0
+from  -1 -14 1 0 0 0 0 0 0
+ucrtbase.dll _mktime64 = -1 (22 77)
+  -1 -14 1 0 0 0 0 0 0
+ucrtbase.dll _mkgmtime64 = -1 (22 77)
+  -1 -14 1 0 0 0 0 0 0
+from  -1 14 1 0 0 0 0 0 0
+ucrtbase.dll _mktime64 = -1 (22 77)
+  -1 14 1 0 0 0 0 0 0
+ucrtbase.dll _mkgmtime64 = -1 (22 77)
+  -1 14 1 0 0 0 0 0 0
+part 7 of ucrtbase ends with 0
+from  1102 -14 1 0 0 0 0 0 0
+msvcrt.dll _mktime64 = -1 (22 77)
+  1102 -14 1 0 0 0 0 0 0
+msvcrt.dll _mkgmtime64 = -1 (22 77)
+  1102 -14 1 0 0 0 0 0 0
+from  1102 14 1 0 0 0 0 0 0
+msvcrt.dll _mktime64 = -1 (22 77)
+  1102 14 1 0 0 0 0 0 0
+msvcrt.dll _mkgmtime64 = -1 (22 77)
+  1102 14 1 0 0 0 0 0 0
+from  1103 -14 1 0 0 0 0 0 0
+msvcrt.dll _mktime64 = -1 (22 77)
+  1103 -14 1 0 0 0 0 0 0
+msvcrt.dll _mkgmtime64 = -1 (22 77)
+  1103 -14 1 0 0 0 0 0 0
+from  1103 14 1 0 0 0 0 0 0
+msvcrt.dll _mktime64 = -1 (22 77)
+  1103 14 1 0 0 0 0 0 0
+msvcrt.dll _mkgmtime64 = -1 (22 77)
+  1103 14 1 0 0 0 0 0 0
+from  1104 -14 1 0 0 0 0 0 0
+msvcrt.dll _mktime64 = -1 (22 77)
+  1104 -14 1 0 0 0 0 0 0
+msvcrt.dll _mkgmtime64 = -1 (22 77)
+  1104 -14 1 0 0 0 0 0 0
+from  1104 14 1 0 0 0 0 0 0
+msvcrt.dll _mktime64 = -1 (22 77)
+  1104 14 1 0 0 0 0 0 0
+msvcrt.dll _mkgmtime64 = -1 (22 77)
+  1104 14 1 0 0 0 0 0 0
+from  1105 -14 1 0 0 0 0 0 0
+msvcrt.dll _mktime64 = -1 (22 77)
+  1105 -14 1 0 0 0 0 0 0
+msvcrt.dll _mkgmtime64 = -1 (22 77)
+  1105 -14 1 0 0 0 0 0 0
+from  1105 14 1 0 0 0 0 0 0
+msvcrt.dll _mktime64 = -1 (22 77)
+  1105 14 1 0 0 0 0 0 0
+msvcrt.dll _mkgmtime64 = -1 (22 77)
+  1105 14 1 0 0 0 0 0 0
+from  1200 -14 1 0 0 0 0 0 0
+msvcrt.dll _mktime64 = -1 (22 77)
+  1200 -14 1 0 0 0 0 0 0
+msvcrt.dll _mkgmtime64 = -1 (22 77)
+  1200 -14 1 0 0 0 0 0 0
+from  1200 14 1 0 0 0 0 0 0
+msvcrt.dll _mktime64 = -1 (22 77)
+  1200 14 1 0 0 0 0 0 0
+msvcrt.dll _mkgmtime64 = -1 (22 77)
+  1200 14 1 0 0 0 0 0 0
+from  1999 -14 1 0 0 0 0 0 0
+msvcrt.dll _mktime64 = -1 (22 77)
+  1999 -14 1 0 0 0 0 0 0
+msvcrt.dll _mkgmtime64 = -1 (22 77)
+  1999 -14 1 0 0 0 0 0 0
+from  1999 14 1 0 0 0 0 0 0
+msvcrt.dll _mktime64 = -1 (22 77)
+  1999 14 1 0 0 0 0 0 0
+msvcrt.dll _mkgmtime64 = -1 (22 77)
+  1999 14 1 0 0 0 0 0 0
+from  68 -14 1 0 0 0 0 0 0
+msvcrt.dll _mktime64 = -1 (22 77)
+  68 -14 1 0 0 0 0 0 0
+msvcrt.dll _mkgmtime64 = -1 (22 77)
+  68 -14 1 0 0 0 0 0 0
+from  68 14 1 0 0 0 0 0 0
+msvcrt.dll _mktime64 = -1 (22 77)
+  68 14 1 0 0 0 0 0 0
+msvcrt.dll _mkgmtime64 = -1 (22 77)
+  68 14 1 0 0 0 0 0 0
+from  67 -14 1 0 0 0 0 0 0
+msvcrt.dll _mktime64 = -1 (22 77)
+  67 -14 1 0 0 0 0 0 0
+msvcrt.dll _mkgmtime64 = -1 (22 77)
+  67 -14 1 0 0 0 0 0 0
+from  67 14 1 0 0 0 0 0 0
+msvcrt.dll _mktime64 = -1 (22 77)
+  67 14 1 0 0 0 0 0 0
+msvcrt.dll _mkgmtime64 = -1 (22 77)
+  67 14 1 0 0 0 0 0 0
+from  -1 -14 1 0 0 0 0 0 0
+msvcrt.dll _mktime64 = -1 (22 77)
+  -1 -14 1 0 0 0 0 0 0
+msvcrt.dll _mkgmtime64 = -1 (22 77)
+  -1 -14 1 0 0 0 0 0 0
+from  -1 14 1 0 0 0 0 0 0
+msvcrt.dll _mktime64 = -1 (22 77)
+  -1 14 1 0 0 0 0 0 0
+msvcrt.dll _mkgmtime64 = -1 (22 77)
+  -1 14 1 0 0 0 0 0 0
+part 7 of msvcrt ends with 0
+"english" is English_United States.1252 en
+"" is English_United States.1252 en
+  numbers English_United States.1252 en
+"" is English_United States.1252 en-US
+"english" is English_United States.1252 en-US
+  numbers English_United States.1252 en-US
+".UTF-8" is English_United States.utf8 en-US
+"american.utf8" is English_United States.utf8 en-US
+  numbers English_United States.utf8 en-US
+"american.utf8" is English_United States.utf8 en
+".UTF-8" is English_United States.utf8 en
+  numbers English_United States.utf8 en
+"en-US" is en-US en-US
+"english" is English_United States.1252 en
+  numbers English_United States.1252 en
+"english" is English_United States.1252 en
+"en-US" is en-US en-US
+  numbers en-US en-US
+"en-US" is en-US en-US
+"EN-us" is EN-us EN-us
+  numbers EN-us EN-us
+"en-US.utf8" is en-US.utf8 en-US
+".UTF-8" is English_United States.utf8 en-US
+  numbers English_United States.utf8 en-US
+"en_US.utf8" is en_US.utf8 en-US
+"en-US.utf8" is en-US.utf8 en-US
+  numbers en-US.utf8 en-US
+"en_US" is en_US en_US
+"en-US" is en-US en-US
+  numbers en-US en-US
+"" is English_United States.1252 en-US
+".1252" is English_United States.1252 en-US
+  numbers English_United States.1252 en-US
+"usa" is English_United States.1252 en
+"USA" is English_United States.1252 en
+  numbers English_United States.1252 en
+part 8 of ucrtbase ends with 0
+part 8 of msvcrt ends with 0
+size 7 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No suc.#########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No suc.#########################################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No suc.#########################################
+size 6 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No su.##########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No su.##########################################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No su.##########################################
+size 5 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No s.###########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No s.###########################################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No s.###########################################
+size 4 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No .############################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No .############################################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No .############################################
+size 3 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No.#############################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No.#############################################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  No.#############################################
+size 2 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  N.##############################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  N.##############################################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  N.##############################################
+size 1 with "NULL"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  .###############################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  .###############################################
+ucrtbase.dll _wcserror_s = 0 (77 77)
+  .###############################################
+size 7 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No suc.#########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No suc.#########################################
+size 6 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: No.##########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: No.##########################################
+size 5 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: N.###########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: N.###########################################
+size 4 with "a"
+ucrtbase.dll _strerror_s = 0 (2 77)
+  a: .############################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  a: .############################################
+size 3 with "a"
+part 9 of ucrtbase ends with 3221226505
+size 7 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No suc.#########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No suc.#########################################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No suc.#########################################
+size 6 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No su.##########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No su.##########################################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No su.##########################################
+size 5 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No s.###########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No s.###########################################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No s.###########################################
+size 4 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No .############################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No .############################################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No .############################################
+size 3 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No.#############################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No.#############################################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  No.#############################################
+size 2 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  N.##############################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  N.##############################################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  N.##############################################
+size 1 with "NULL"
+msvcrt.dll _strerror_s = 0 (2 77)
+  .###############################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  .###############################################
+msvcrt.dll _wcserror_s = 0 (77 77)
+  .###############################################
+size 7 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  No suc.#########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No suc.#########################################
+size 6 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: No.##########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: No.##########################################
+size 5 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: N.###########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: N.###########################################
+size 4 with "a"
+msvcrt.dll _strerror_s = 0 (2 77)
+  a: .############################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  a: .############################################
+size 3 with "a"
+msvcrt.dll _strerror_s = 0 (34 77)
+  Re.#############################################
+msvcrt.dll __wcserror_s = 0 (34 77)
+  Re.#############################################
+size 2 with "a"
+msvcrt.dll _strerror_s = 0 (34 77)
+  R.##############################################
+msvcrt.dll __wcserror_s = 0 (34 77)
+  R.##############################################
+size 1 with "a"
+msvcrt.dll _strerror_s = 0 (34 77)
+  .###############################################
+msvcrt.dll __wcserror_s = 0 (34 77)
+  .###############################################
+part 9 of msvcrt ends with 0
+size 7 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No suc.#########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No suc.#########################################
+size 6 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No su.##########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No su.##########################################
+size 5 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No s.###########################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No s.###########################################
+size 4 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No .############################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No .############################################
+size 3 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  No.#############################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  No.#############################################
+size 2 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  N.##############################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  N.##############################################
+size 1 with ""
+ucrtbase.dll _strerror_s = 0 (2 77)
+  .###############################################
+ucrtbase.dll __wcserror_s = 0 (2 77)
+  .###############################################
+part 10 of ucrtbase ends with 0
+size 7 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No suc.#########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No suc.#########################################
+size 6 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No su.##########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No su.##########################################
+size 5 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No s.###########################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No s.###########################################
+size 4 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No .############################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No .############################################
+size 3 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  No.#############################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  No.#############################################
+size 2 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  N.##############################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  N.##############################################
+size 1 with ""
+msvcrt.dll _strerror_s = 0 (2 77)
+  .###############################################
+msvcrt.dll __wcserror_s = 0 (2 77)
+  .###############################################
+part 10 of msvcrt ends with 0
+ucrtbase.dll _putenv A = 0 (77 77)
+ucrtbase.dll _o__putenv B = 0 (77 77)
+ucrtbase.dll _o__wgetenv A = 1 (77 77)
+ucrtbase.dll _o__wgetenv C = 1 (77 77)
+ucrtbase.dll _o__wgetenv B = 1 (77 77)
+ucrtbase.dll _o_getenv A = 0 (77 77)
+ucrtbase.dll _o_getenv B = 1 (77 77)
+ucrtbase.dll _o_getenv C = 0 (77 77)
+ucrtbase.dll _wgetenv A = 1 (77 77)
+ucrtbase.dll _wgetenv B = 1 (77 77)
+ucrtbase.dll _wgetenv C = 1 (77 77)
+part 11 of ucrtbase ends with 0
+_o__getdcwd of drive 27 = 0 (13 15 handler)
+ucrtbase.dll   the program's = 0 (77 77)
+  its handler ran 2 times
+ucrtbase.dll _getdcwd of drive 27 = 0 (13 15 handler)
+  its handler ran 2 times
+_o__ultoa radix 37 = 1 (77 77)
+ucrtbase.dll   the program's = 0 (77 77)
+_o__ultow radix 37 = 1 (77 77)
+ucrtbase.dll   the program's = 0 (77 77)
+part 12 of ucrtbase ends with 0
+  a fault
+part 12 of msvcrt ends with 0
+done

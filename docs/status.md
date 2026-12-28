@@ -2869,3 +2869,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - Automation's strings, VARIANTs and arrays (oleaut32; D1489), in both widths: a VARIANT is empty before its object is
   released; threads can lock one array at once; the arithmetic functions ask objects for their default property in
   Windows' order, with Windows' errors. Cases `m11_typed_oleaut32` and `m11_wow64_typed_oleaut32`.
+- The C runtime of today's programs (ucrtbase; D1463), in both widths: several threads can use one descriptor or
+  stream, and close or reopen it; `exit` runs every function that is left; the DLL can be unloaded; `setlocale` takes the
+  names Windows takes, `en-US.UTF-8` too. Errors, open modes, wide and multibyte text, code page 932, `printf` and
+  `scanf` answer as native runs C8 to C30 show; the decision lists what stays different. Cases `m11_crt_io_races`,
+  `m11_crt_unload`, `m11_crt_repairs` and their 32-bit twins.

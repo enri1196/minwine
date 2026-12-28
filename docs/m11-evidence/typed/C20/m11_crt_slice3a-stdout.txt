@@ -1,0 +1,70 @@
+rename moves: ok
+rename: the old name gone, the new there: ok
+rename onto an existing file: -1, EEXIST: ok
+rename of a missing file: -1, ENOENT: ok
+_stat64 of the file: ok
+_stat64i32: size 5, a regular file: ok
+_stat64i32 matches _stat64: ok
+_stat32i64: size 5, a regular file: ok
+_stat32i64 times match _stat64: ok
+_stat64i32 of a directory: ok
+_stat32i64 of a directory: ok
+_stat64i32 of a missing file: -1, ENOENT: ok
+_stat32i64 of a missing file: -1, ENOENT: ok
+_fstat64i32: size 5, a regular file: ok
+_wtoi64 INT64_MIN: ok
+_wtoi64 INT64_MAX, spaces, stops: ok
+_wtoi64 sign, no digits: ok
+_itow negative decimal: ok
+_itow hexadecimal: ok
+_itow negative in base 16 is unsigned: ok
+_itow binary: ok
+_itow base 36: ok
+_create_locale C: ok
+_strtod_l C: ok
+_strtod_l NULL locale: ok
+_strtof_l: ok
+_strtol_l base 16: ok
+_strtol_l base 0 prefix: ok
+_strtol_l overflow: LONG_MAX, ERANGE: ok
+_create_locale LC_ALL "C": ok
+_create_locale LC_ALL "": ok
+_create_locale LC_ALL ".1252": ok
+_create_locale LC_ALL "en-US": ok
+_create_locale LC_ALL ".UTF8": ok
+_create_locale LC_ALL "English_United States.1252": ok
+_create_locale one category: ok
+_create_locale unknown name: NULL: ok
+_free_locale NULL: ok
+_mbstrlen C: ok
+_mbstrlen C counts bytes: ok
+setlocale .UTF8: ok
+_mbstrlen UTF-8 characters: ok
+_mbstrlen invalid UTF-8: -1, EILSEQ: ok
+_memicmp equal ignoring case: ok
+_memicmp passes NULs: ok
+_memicmp folds to lowercase: ok
+_memicmp count 0: ok
+_getcwd: ok
+_getcwd NULL allocates: ok
+_getcwd NULL allocates maxlen: ok
+_getcwd too small: NULL, ERANGE: ok
+_wgetdcwd drive 0: ok
+_wgetdcwd the current drive: ok
+_wgetdcwd NULL allocates: ok
+_wgetdcwd too small: NULL, ERANGE: ok
+_creat creates, writes: ok
+_chsize grows: ok
+_chsize shrinks: ok
+_creat truncates: ok
+_wsopen_dispatch opens: ok
+_wsopen_dispatch missing: ENOENT, -1: ok
+_wsopen_dispatch creates: ok
+_heapchk _HEAPOK: ok
+_ftime64 the clock: ok
+_ftime64 timezone in minutes: ok
+_ftime64 dstflag: ok
+type_info list: three nodes: ok
+__std_type_info_destroy_list empties it: ok
+__std_type_info_destroy_list of an empty list: ok
+failures: 0

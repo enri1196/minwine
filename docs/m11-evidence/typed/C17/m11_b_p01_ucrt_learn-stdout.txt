@@ -1,0 +1,64 @@
+c16.ascii: 1 ok
+c16.three: 3 ok
+c16.three_text: [\e2\82\ac#] ok
+c16.high: 0 ok
+c16.high_unwritten: 35 ok
+c16.low: 4 ok
+c16.low_text: [\f0\9f\98\80#] ok
+c16.lone_low: -1 ok
+c16.lone_low_errno: 42 ok
+c16.after: 1 ok
+c16.null: 1 ok
+c16.pending: 0 ok
+c16.pending_null: -1 ok
+c16.pending_null_errno: 42 ok
+c16.pending_gone: 1 ok
+c16.pending_nul_character: -1 ok
+c16.pending_nul_character_text: [##] ok
+c16.pending_nul_gone: 1 ok
+c32.two: 2 ok
+c32.four: 4 ok
+c32.four_text: [\f0\9f\98\80] ok
+c32.surrogate: -1 ok
+c32.surrogate_errno: 42 ok
+c32.too_large: -1 ok
+text.error: 0 ok
+text.error_text: [open: No such file or directory] ok
+text.error_plain: 0 ok
+text.error_plain_text: [No such file or directory] ok
+text.error_null: 22 ok
+text.error_null_handler: 1 ok
+text.count: 2 ok
+text.count_all: 3 ok
+text.symbol: 2 ok
+text.symbol_first: 1 ok
+text.blank: 32 FAIL (want 41)
+text.wide_blank: 41 ok
+text.set_result: 1 ok
+temp.null: 1 ok
+temp.again: 1 ok
+temp.buffer: 1 ok
+temp.wide: 1 ok
+temp.wide_buffer: 1 ok
+temp.tmp_first: 1 ok
+temp.tmp_first_wide: 1 ok
+temp.differ: 1 ok
+temp.dir_next: 1 ok
+temp.tmp_bad_no_dir: 1 ok
+temp.both_bad: 0 FAIL (want 1)
+temp.both_bad_wide: 0 FAIL (want 1)
+temp.no_tmp_bad_dir: 1 ok
+heap.found: 1 ok
+heap.freed: 0 ok
+mode.bad: -1 ok
+mode.bad_errno: 22 ok
+mode.bad_handler: 1 ok
+mode.unchanged: 0 ok
+signal.filter: -1 ok
+signal.during: 1 ok
+signal.after: 1 ok
+unexpected.handler: 7 ok
+unexpected.default: 1 ok
+forward.setjmp: 0 FAIL (want 1)
+forward.unwind: 0 FAIL (want 1)
+failures: 5

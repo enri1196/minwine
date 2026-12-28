@@ -141,6 +141,12 @@ pub fn wide_class(c: u32) -> u32 {
     }
 }
 
+/// [`wide_class`] as ucrtbase's `isw*` functions have it: U+00A0 is space, but not blank
+/// (run 52258090154), unlike the byte of a code page that is this character.
+pub fn ucrt_wide_class(c: u32) -> u32 {
+    if c == 0xa0 { u32::from(ntcrt::SPACE) } else { wide_class(c) }
+}
+
 /// [`wide_class`] in msvcrt: CTYPE1 too, but for five characters, in every
 /// locale (run 51923981536). A tab is blank, so `iswprint` has it.
 pub fn msvcrt_wide_class(c: u32) -> u32 {
@@ -223,6 +229,7 @@ mod tests {
         ] {
             assert_eq!([wide_class(c.into()), msvcrt_wide_class(c.into())], [ucrt, msvcrt], "{c:?}");
         }
+        assert_eq!([0xa0, 0xaa, 0x3000].map(ucrt_wide_class), [0x8, 0x112, 0x48]);
         assert_eq!([0xd800, 0xdfff].map(|c| [wide_class(c), msvcrt_wide_class(c)]), [[0; 2]; 2]);
     }
 

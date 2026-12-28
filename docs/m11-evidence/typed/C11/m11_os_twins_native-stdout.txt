@@ -1,0 +1,77 @@
+names 815 resolved yes
+FAIL os.errno _get_tzname.small
+time_zone done
+FAIL os-env _wgetenv.first-use
+FAIL os.errno _wgetenv_s
+FAIL os.handler _wgetenv_s
+environment done
+FAIL os-locale refused
+FAIL os-locale category
+FAIL os-locale restored
+FAIL ok strtod
+FAIL ok strtof
+FAIL ok wcstod
+FAIL ok towlower.c4
+FAIL ok pctype
+locales done
+k1 done
+convert ends with 0xC0000005 after 674 checks
+strings done
+sorts_paths_time_heap ends with 0xC0000005 after 773 checks
+invalid_and_threads done
+FAIL os.errno _wmkdir.null
+FAIL os.handler _wmkdir.null
+descriptors ends with 0xC0000005 after 994 checks
+streams ends with 0xC0000005 after 1047 checks
+shared_process done
+# m11_os_twins: _o_putchar and _o_puts on stdout
+shared_streams done
+new_handlers done
+own_copies ends with 0xC0000005 after 1243 checks
+terminate_handlers done
+signal_table done
+fmodes done
+FAIL os-mbcs _mbsrchr
+mbcs ends with 0xC0000005 after 1395 checks
+mbstates done
+FAIL os.errno __stdio_common_vfwprintf.eilseq
+FAIL os-printf vfwprintf.os-c
+FAIL ok __stdio_common_vfscanf
+FAIL ok __stdio_common_vfwscanf
+FAIL os-scanf lc
+printfs done
+wide_streams done
+FAIL os.doserrno _findnext64i32.end
+FAIL os.doserrno _findfirst64i32
+narrow_names done
+strftimes done
+narrow_argv done
+abort_behavior done
+end_threads done
+thread_locales done
+slice3_group1 ends with 0xC0000005 after 2053 checks
+FAIL os.errno _mkgmtime32.2038
+FAIL os.handler _difftime32
+FAIL os.errno _strdate_s
+FAIL os.errno _wstrtime_s
+FAIL os.errno _setsystime
+FAIL os.handler _setsystime
+FAIL os.errno _findnext32.null
+FAIL os.handler _findnext32.null
+FAIL os.errno _findnext32i64.null
+FAIL os.handler _findnext32i64.null
+FAIL os.errno _findnext64.null
+FAIL os.handler _findnext64.null
+FAIL os.handler _getdcwd
+slice3_group2 done
+FAIL os-errno _strerror_s
+slice3_group3 ends with 0xC0000005 after 2773 checks
+FAIL os.errno _wctomb_s_l
+FAIL os.handler _wctomb_s_l
+slice3_group4 done
+FAIL os.errno _mbsset.invalid
+FAIL os-mbcs _mbsset.invalid
+slice3_group5 ends with 0xC0000005 after 3231 checks
+r3_twins done
+exits done
+3330 checks, 40 failures

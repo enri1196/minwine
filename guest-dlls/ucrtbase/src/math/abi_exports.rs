@@ -15,20 +15,18 @@ pub extern "C" fn _fdclass(value: f32) -> i16 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _dtest(value: Ptr) -> i16 {
-    let value = nt_types::wide(value);
-    crt::math::private_class::classify(crt::math::Format::Binary64, guest_common::ptr::read_u64(value))
+pub extern "C" fn _dtest(value: GuestPtr<f64>) -> i16 {
+    _dclass(value.read())
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _ldtest(value: Ptr) -> i16 {
+pub extern "C" fn _ldtest(value: GuestPtr<f64>) -> i16 {
     _dtest(value)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _fdtest(value: Ptr) -> i16 {
-    let value = nt_types::wide(value);
-    crt::math::private_class::classify(crt::math::Format::Binary32, u64::from(guest_common::ptr::read_u32(value)))
+pub extern "C" fn _fdtest(value: GuestPtr<f32>) -> i16 {
+    _fdclass(value.read())
 }
 
 #[unsafe(no_mangle)]
@@ -119,88 +117,58 @@ pub extern "C" fn _fdsin(value: f32, quadrant: u32) -> f32 {
     f32::from_bits(private_sin(Format::Binary32, u64::from(value.to_bits()), quadrant, b"_fdsin\0", State::App) as u32)
 }
 
-fn private_scale_pointer(format: Format, value: u64, exponent: i32, name: &[u8], state: State) -> i16 {
-    let input = if format == Format::Binary64 { ptr::read_u64(value) } else { u64::from(ptr::read_u32(value)) };
-    let outcome = crt::math::private_scale::scale(
-        format,
-        input,
-        exponent,
-        crt::math::Environment::from_mxcsr(intrinsics::mxcsr()),
-    );
-    let result = finish_outcome_in(format, Function::Scalbn, [input, 0, 0], exponent, name, outcome, state);
-    if format == Format::Binary64 {
-        ptr::write_u64(value, result)
-    } else {
-        ptr::write_u32(value, result as u32)
-    };
-    crt::math::private_class::classify(
-        format,
-        if format.magnitude(input) >= format.infinity() { input } else { result },
-    )
+/// `_dscale`: `value` times two to the `exponent`, in place.
+fn scale_in_place<T: Float>(value: GuestPtr<T>, exponent: i32, name: &[u8], state: State) -> i16 {
+    let input = value.read().bits();
+    let environment = crt::math::Environment::from_mxcsr(intrinsics::mxcsr());
+    let outcome = crt::math::private_scale::scale(T::FORMAT, input, exponent, environment);
+    let result = finish_outcome_in(T::FORMAT, Function::Scalbn, [input, 0, 0], exponent, name, outcome, state);
+    value.write(T::of(result));
+    let special = T::FORMAT.magnitude(input) >= T::FORMAT.infinity();
+    crt::math::private_class::classify(T::FORMAT, if special { input } else { result })
 }
 
-fn private_unscale_pointer(format: Format, exponent: u64, value: u64) -> i16 {
-    let input = if format == Format::Binary64 { ptr::read_u64(value) } else { u64::from(ptr::read_u32(value)) };
-    let outcome = crt::math::private_scale::unscale(format, input);
-    if format.magnitude(input) != 0 && format.magnitude(input) < format.infinity() {
-        ptr::write_u16(exponent, outcome.integer as u16);
+/// `_dunscale`: `value`'s mantissa in place, its exponent at `exponent` when it
+/// has one.
+fn unscale_in_place<T: Float>(exponent: GuestPtr<i16>, value: GuestPtr<T>) -> i16 {
+    let input = value.read().bits();
+    let outcome = crt::math::private_scale::unscale(T::FORMAT, input);
+    let magnitude = T::FORMAT.magnitude(input);
+    if magnitude != 0 && magnitude < T::FORMAT.infinity() {
+        exponent.write(outcome.integer as i16);
     }
-    if format == Format::Binary64 {
-        ptr::write_u64(value, outcome.bits)
-    } else {
-        ptr::write_u32(value, outcome.bits as u32)
-    };
-    crt::math::private_class::classify(format, outcome.bits)
+    value.write(T::of(outcome.bits));
+    crt::math::private_class::classify(T::FORMAT, outcome.bits)
 }
 
 macro_rules! private_scale_exports {
-    ($scale:ident,$unscale:ident,$os_scale:ident,$format:ident) => {
+    ($scale:ident, $os_scale:ident, $unscale:ident, $type:ty) => {
         #[unsafe(no_mangle)]
-        pub extern "C" fn $scale(value: Ptr, exponent: i32) -> i16 {
-            let value = nt_types::wide(value);
-            private_scale_pointer(
-                Format::$format,
-                value,
-                exponent,
-                concat!(stringify!($scale), "\0").as_bytes(),
-                State::App,
-            )
+        pub extern "C" fn $scale(value: GuestPtr<$type>, exponent: i32) -> i16 {
+            scale_in_place(value, exponent, concat!(stringify!($scale), "\0").as_bytes(), State::App)
         }
         #[unsafe(no_mangle)]
-        pub extern "C" fn $unscale(exponent: Ptr, value: Ptr) -> i16 {
-            let exponent = nt_types::wide(exponent);
-            let value = nt_types::wide(value);
-            private_unscale_pointer(Format::$format, exponent, value)
+        pub extern "C" fn $os_scale(value: GuestPtr<$type>, exponent: i32) -> i16 {
+            scale_in_place(value, exponent, concat!(stringify!($scale), "\0").as_bytes(), State::Os)
         }
         #[unsafe(no_mangle)]
-        pub extern "C" fn $os_scale(value: Ptr, exponent: i32) -> i16 {
-            let value = nt_types::wide(value);
-            private_scale_pointer(
-                Format::$format,
-                value,
-                exponent,
-                concat!(stringify!($scale), "\0").as_bytes(),
-                State::Os,
-            )
+        pub extern "C" fn $unscale(exponent: GuestPtr<i16>, value: GuestPtr<$type>) -> i16 {
+            unscale_in_place(exponent, value)
         }
     };
 }
-private_scale_exports!(_dscale, _dunscale, _o__dscale, Binary64);
-private_scale_exports!(_ldscale, _ldunscale, _o__ldscale, Binary64);
-private_scale_exports!(_fdscale, _fdunscale, _o__fdscale, Binary32);
+private_scale_exports!(_dscale, _o__dscale, _dunscale, f64);
+private_scale_exports!(_ldscale, _o__ldscale, _ldunscale, f64);
+private_scale_exports!(_fdscale, _o__fdscale, _fdunscale, f32);
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__dunscale(exponent: Ptr, value: Ptr) -> i16 {
-    let exponent = nt_types::wide(exponent);
-    let value = nt_types::wide(value);
-    private_unscale_pointer(Format::Binary64, exponent, value)
+pub extern "C" fn _o__dunscale(exponent: GuestPtr<i16>, value: GuestPtr<f64>) -> i16 {
+    unscale_in_place(exponent, value)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__ldunscale(exponent: Ptr, value: Ptr) -> i16 {
-    let exponent = nt_types::wide(exponent);
-    let value = nt_types::wide(value);
-    private_unscale_pointer(Format::Binary64, exponent, value)
+pub extern "C" fn _o__ldunscale(exponent: GuestPtr<i16>, value: GuestPtr<f64>) -> i16 {
+    unscale_in_place(exponent, value)
 }
 
 macro_rules! private_sign_exports {
@@ -219,30 +187,25 @@ private_sign_exports!(_dsign, _o__dsign, f64, Binary64);
 private_sign_exports!(_ldsign, _o__ldsign, f64, Binary64);
 private_sign_exports!(_fdsign, _o__fdsign, f32, Binary32);
 
-fn private_integer_pointer(format: Format, value: u64, exponent: i16) -> i16 {
-    let input = if format == Format::Binary64 { ptr::read_u64(value) } else { u64::from(ptr::read_u32(value)) };
-    let outcome = crt::math::private_scale::integer(format, input, exponent);
-    if format == Format::Binary64 {
-        ptr::write_u64(value, outcome.bits)
-    } else {
-        ptr::write_u32(value, outcome.bits as u32)
-    };
-    crt::math::private_class::classify(format, outcome.bits)
+/// `_d_int`: `value` without the bits below two to the `exponent`, in place.
+fn integer_in_place<T: Float>(value: GuestPtr<T>, exponent: i16) -> i16 {
+    let outcome = crt::math::private_scale::integer(T::FORMAT, value.read().bits(), exponent);
+    value.write(T::of(outcome.bits));
+    crt::math::private_class::classify(T::FORMAT, outcome.bits)
 }
 
 macro_rules! private_integer_exports {
-    ($name:ident,$os:ident,$format:ident) => {
+    ($name:ident, $os:ident, $type:ty) => {
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(value: Ptr, exponent: i16) -> i16 {
-            let value = nt_types::wide(value);
-            private_integer_pointer(Format::$format, value, exponent)
+        pub extern "C" fn $name(value: GuestPtr<$type>, exponent: i16) -> i16 {
+            integer_in_place(value, exponent)
         }
         #[unsafe(no_mangle)]
-        pub extern "C" fn $os(value: Ptr, exponent: i16) -> i16 {
-            $name(value, exponent)
+        pub extern "C" fn $os(value: GuestPtr<$type>, exponent: i16) -> i16 {
+            integer_in_place(value, exponent)
         }
     };
 }
-private_integer_exports!(_d_int, _o__d_int, Binary64);
-private_integer_exports!(_ld_int, _o__ld_int, Binary64);
-private_integer_exports!(_fd_int, _o__fd_int, Binary32);
+private_integer_exports!(_d_int, _o__d_int, f64);
+private_integer_exports!(_ld_int, _o__ld_int, f64);
+private_integer_exports!(_fd_int, _o__fd_int, f32);

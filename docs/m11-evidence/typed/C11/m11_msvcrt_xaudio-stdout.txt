@@ -1,0 +1,12 @@
+exports: yes
+sin and cos: yes
+sqrt, ceil and floor: yes
+exp, log and pow: yes
+float forms: yes
+exception filter: yes
+_purecall is there: yes
+aligned block: yes
+fits: yes
+fits without its NUL: yes
+does not fit: yes
+two-slot arguments: yes

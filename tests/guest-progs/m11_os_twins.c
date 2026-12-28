@@ -65,7 +65,9 @@
 // eight locale-time names in the calling state's LC_TIME locale (en-US
 // against "C"); __std_type_info_name's alias; mbrtoc16 and mbrtoc32 sharing
 // the plain function's internal state, errors in the OS errno; _mbbtombc,
-// _mbctombb and _ismbcspace under each state's page. Every plain
+// _mbctombb and _ismbcspace under each state's page. Errors that no run
+// backed were asked of Windows in runs C11 and C12 (docs/m11-evidence/typed/),
+// by m11_os_twins_native, and are as those have them (D1463). Every plain
 // function and twin is found by name in ucrtbase, so a missing export is a
 // FAIL line, not a load failure.
 //
@@ -179,8 +181,9 @@ static unsigned long dos_of(GetDos get) {
 
 // After a failing twin: the OS errno is want (dos, if nonzero, the OS
 // _doserrno), the OS handler ran when handler, the application's copies
-// are untouched.
+// are untouched. OS_ERRNO and OS_DOS say that a call leaves the error alone.
 static void os_failed(const char *name, int want, int handler, unsigned long dos) {
+    int before = failures;
     check("os.errno", name, *os_errno() == want);
     check("os.app-errno", name, *app_errno() == APP_ERRNO);
     check("os.handler", name, os_hits == (handler ? 1 : 0));
@@ -188,6 +191,8 @@ static void os_failed(const char *name, int want, int handler, unsigned long dos
     check("os.app-doserrno", name, dos_of(app_get_dos) == APP_DOS);
     if (dos)
         check("os.doserrno", name, dos_of(os_get_dos) == dos);
+    if (before != failures)
+        printf("  %s: errno %d, handler %d, _doserrno %lu\n", name, *os_errno(), os_hits, dos_of(os_get_dos));
 }
 
 // After a failing plain function: the mirror image.
@@ -201,16 +206,20 @@ static void app_failed(const char *name, int want, int handler) {
 
 #define P(T, n) ((T)sym(#n))
 #define O(T, n) ((T)sym("_o_" #n))
+// The call of a check; m11_os_twins_native goes on behind one that faults.
+#ifndef GUARDED
+#define GUARDED(n, call) (void)(call)
+#endif
 #define OS_ERR(n, want, h, dos, call) \
     do { \
         seed(); \
-        (void)(call); \
+        GUARDED(n, call); \
         os_failed(#n, want, h, dos); \
     } while (0)
 #define APP_ERR(n, want, h, call) \
     do { \
         seed(); \
-        (void)(call); \
+        GUARDED(n, call); \
         app_failed(#n, want, h); \
     } while (0)
 #define SAME(tag, n, a, b) check(tag, #n, (a) == (b))
@@ -686,7 +695,7 @@ static void sorts_paths_time_heap(void) {
     SAME("ok", _mkgmtime64, P(Mkgmtime, _mkgmtime64)(&ptm), O(Mkgmtime, _mkgmtime64)(&otm));
     OS_ERR(_mkgmtime64, EINVAL, 1, 0, O(Mkgmtime, _mkgmtime64)(NULL));
     SAME("ok", _difftime64, P(Difftime, _difftime64)(10, 4), O(Difftime, _difftime64)(10, 4));
-    OS_ERR(_difftime64, EINVAL, 1, 0, O(Difftime, _difftime64)(-1, 0));
+    OS_ERR(_difftime64, EINVAL, 0, 0, O(Difftime, _difftime64)(-1, 0));
 
     void *p = malloc(24);
     SAME("ok", _msize, P(Msize, _msize)(p), O(Msize, _msize)(p));
@@ -902,7 +911,7 @@ static void descriptors(void) {
     OS_ERR(_wremove, ENOENT, 0, 2, O(WPath, _wremove)(missing));
     OS_ERR(_wunlink, ENOENT, 0, 2, O(WPath, _wunlink)(missing));
     OS_ERR(_wrmdir, ENOENT, 0, 0, O(WPath, _wrmdir)(missing));
-    OS_ERR(_wmkdir.null, EINVAL, 1, 0, O(WPath, _wmkdir)(NULL));
+    OS_ERR(_wmkdir.null, ENOENT, 0, ERROR_PATH_NOT_FOUND, O(WPath, _wmkdir)(NULL));
     OS_ERR(_wgetcwd, EINVAL, 1, 0, O(WGetcwd, _wgetcwd)((wchar_t *)tmp, 0));
     {
         wchar_t small[2];
@@ -1624,7 +1633,8 @@ static void environment(void) {
     // Native run C10 (docs/m11-evidence/typed/C10/): ERANGE only as the result,
     // and no handler for a text without a name or a '='.
     OS_ERR(getenv_s.small, OS_ERRNO, 0, 0, O(GetenvS, getenv_s)(&n, small, sizeof small, "MWOSE"));
-    OS_ERR(_wgetenv_s, EINVAL, 1, 0, O(WgetenvS, _wgetenv_s)(&n, wbuf, 8, NULL));
+    // Native run C16: a NULL name is only one that is not found.
+    OS_ERR(_wgetenv_s, OS_ERRNO, 0, 0, O(WgetenvS, _wgetenv_s)(&n, wbuf, 8, NULL));
     OS_ERR(_dupenv_s, EINVAL, 1, 0, O(DupenvS, _dupenv_s)(NULL, &n, "MWOSE"));
     OS_ERR(_wdupenv_s, EINVAL, 1, 0, O(WdupenvS, _wdupenv_s)(&wdup, &n, NULL));
     OS_ERR(_putenv, EINVAL, 1, 0, op(NULL));
@@ -1728,7 +1738,7 @@ static void time_zone(void) {
     OS_ERR(_get_daylight, EINVAL, 1, 0, O(GetInt, _get_daylight)(NULL));
     OS_ERR(_get_dstbias, EINVAL, 1, 0, O(GetLong, _get_dstbias)(NULL));
     OS_ERR(_get_tzname, EINVAL, 1, 0, O(GetTzname, _get_tzname)(NULL, nb, sizeof nb, 0));
-    OS_ERR(_get_tzname.small, ERANGE, 0, 0, O(GetTzname, _get_tzname)(&need, nb, 2, 0));
+    OS_ERR(_get_tzname.small, OS_ERRNO, 0, OS_DOS, O(GetTzname, _get_tzname)(&need, nb, 2, 0));
     OS_ERR(_localtime64, EINVAL, 1, 0, O(Localtime, _localtime64)(NULL));
     OS_ERR(_localtime64_s, EINVAL, 1, 0, O(LocaltimeS, _localtime64_s)(NULL, &t));
     OS_ERR(_mktime64, EINVAL, 1, 0, O(Mktime, _mktime64)(NULL));
@@ -1932,10 +1942,10 @@ static void locales(void) {
     check("os-locale", "os-set.wcsrtombs",
           O(Wcsrtombs, wcsrtombs)(mb, &src, 4, NULL) == 1 && src == NULL && (unsigned char)mb[0] == 0x80);
     APP_ERR(wctomb, EILSEQ, 0, P(Wctomb, wctomb)(mb, 0x20AC));
-    // A name ours refuses is refused by both, as r1's fr-FR is accepted by
-    // both on Windows: the OS copy reaches exactly what the plain function
-    // reaches (D889). The OS locale stays.
-    check("os-locale", "refused", psl(LC_ALL, "fr-FR") == NULL && osl(LC_ALL, "fr-FR") == NULL &&
+    // A name that is refused is refused by both: the OS copy reaches exactly
+    // what the plain function reaches (D889). The OS locale stays. (Not
+    // "fr-FR", which Windows knows: native run C11.)
+    check("os-locale", "refused", psl(LC_ALL, "x") == NULL && osl(LC_ALL, "x") == NULL &&
                                       is_a(osl(LC_ALL, NULL), "English_United States.1252"));
     // One category: the LC_ALL query lists them (D203's form), the
     // application's stays "C".
@@ -2051,7 +2061,7 @@ static void mbcs(void) {
     // character; the plain functions, single-byte, do not.
     const unsigned char *d = U8("\x81\x5c" "a\\");
     check("os-mbcs", "_mbschr", O(MbsChr, _mbschr)(d, '\\') == d + 3 && P(MbsChr, _mbschr)(d, '\\') == d + 1);
-    check("os-mbcs", "_mbsrchr", O(MbsChr, _mbsrchr)(d, 0x815c) == d && P(MbsChr, _mbsrchr)(d, 0x815c) == NULL);
+    check("os-mbcs", "_mbsrchr", O(MbsChr, _mbsrchr)(d, 0x815c) == d && P(MbsChr, _mbsrchr)(d, 0x815c) == d + 3); // the low byte, native run C16
     check("os-mbcs", "_mbsinc", O(MbsInc, _mbsinc)(d) == d + 2 && P(MbsInc, _mbsinc)(d) == d + 1);
     check("os-mbcs", "_mbscspn", O(MbsSpn, _mbscspn)(d, U8("\\")) == 3 && P(MbsSpn, _mbscspn)(d, U8("\\")) == 1);
     check("os-mbcs", "_mbspbrk", O(MbsPbrk, _mbspbrk)(d, U8("\\")) == d + 3 && P(MbsPbrk, _mbspbrk)(d, U8("\\")) == d + 1);
@@ -2370,8 +2380,9 @@ static void printfs(void) {
         psl(LC_ALL, "en-US");
         r = pr_wf("__stdio_common_vfwprintf", f, L"%lc", 0x20AC);
         check("os-printf", "vfwprintf.app-1252", r == 1 && holds(f, "\x80"));
-        OS_ERR(__stdio_common_vfwprintf.eilseq, EILSEQ, 0, 0, r = pr_wf("_o___stdio_common_vfwprintf", f, L"%lc", 0x20AC));
-        check("os-printf", "vfwprintf.os-c", r == -1 && holds(f, ""));
+        // Native run C16: '?' for a character of an argument, without an error.
+        OS_ERR(__stdio_common_vfwprintf.eilseq, OS_ERRNO, 0, 0, r = pr_wf("_o___stdio_common_vfwprintf", f, L"%lc", 0x20AC));
+        check("os-printf", "vfwprintf.os-c", r == 1 && holds(f, "?"));
         psl(LC_ALL, "C");
 
         // scanf, both in "C".
@@ -2407,10 +2418,11 @@ static void printfs(void) {
                                                   c == pc && i == 42 && c == 'x');
         check("ok", "__stdio_common_vswscanf", sc_ws("_o___stdio_common_vswscanf", L"42 x", L"%d %lc", &i, &wc) == 2 &&
                                                    i == 42 && wc == L'x');
-        // Inferred (D890): %lc widens in the calling state's code page.
+        // Native runs C15 and C16: %lc stores the byte as a signed char, in either
+        // state's locale.
         psl(LC_ALL, "en-US");
-        check("os-scanf", "lc", sc_s("__stdio_common_vsscanf", "\x80", "%lc", &wc) == 1 && wc == 0x20AC &&
-                                    sc_s("_o___stdio_common_vsscanf", "\x80", "%lc", &wc) == 1 && wc == 0x80);
+        check("os-scanf", "lc", sc_s("__stdio_common_vsscanf", "\x80", "%lc", &wc) == 1 && wc == 0xFF80 &&
+                                    sc_s("_o___stdio_common_vsscanf", "\x80", "%lc", &wc) == 1 && wc == 0xFF80);
         psl(LC_ALL, "C");
         OS_ERR(__stdio_common_vsscanf, EINVAL, 1, 0, sc_s("_o___stdio_common_vsscanf", "1", NULL));
         APP_ERR(__stdio_common_vsscanf, EINVAL, 1, sc_s("__stdio_common_vsscanf", "1", NULL));
@@ -2577,7 +2589,7 @@ static void narrow_names(void) {
     check("ok", "_findfirst64i32", oh != -1 && ph != -1 && !strcmp(od.name, pd.name) && od.size == pd.size);
     check("ok", "_findnext64i32", O(Findnext, _findnext64i32)(oh, &od) == 0 && P(Findnext, _findnext64i32)(ph, &pd) == 0 &&
                                       !strcmp(od.name, pd.name));
-    OS_ERR(_findnext64i32.end, ENOENT, 0, 18, O(Findnext, _findnext64i32)(oh, &od));
+    OS_ERR(_findnext64i32.end, ENOENT, 0, OS_DOS, O(Findnext, _findnext64i32)(oh, &od));
     if (oh != -1)
         _findclose(oh);
     if (ph != -1)
@@ -2621,7 +2633,7 @@ static void narrow_names(void) {
     OS_ERR(_utime64, EINVAL, 1, 0, O(Utime64, _utime64)(NULL, NULL));
     OS_ERR(_utime64.missing, ENOENT, 0, 2, O(Utime64, _utime64)(missing, NULL));
     OS_ERR(_mktemp_s, EINVAL, 1, 0, O(MktempS, _mktemp_s)(NULL, 4));
-    OS_ERR(_findfirst64i32, ENOENT, 0, 2, O(Findfirst, _findfirst64i32)(missing, &od));
+    OS_ERR(_findfirst64i32, ENOENT, 0, OS_DOS, O(Findfirst, _findfirst64i32)(missing, &od));
     OS_ERR(_findnext64i32, EINVAL, 1, 0, O(Findnext, _findnext64i32)(-1, &od));
     {
         char small[2];
@@ -3549,9 +3561,9 @@ static void slice3_group2(void) {
     OS_ERR(_localtime32_s, EINVAL, 1, 0, O(G2Tm32S, _localtime32_s)(NULL, &t));
     OS_ERR(_mktime32, EINVAL, 1, 0, O(G2Mk32, _mktime32)(NULL));
     struct tm late = {0};
-    late.tm_year = 138, late.tm_mday = 19;
+    late.tm_year = 138, late.tm_mday = 20; // the 19th still fits (native run C13)
     OS_ERR(_mkgmtime32.2038, EINVAL, 0, 0, O(G2Mk32, _mkgmtime32)(&late));
-    OS_ERR(_difftime32, EINVAL, 1, 0, O(G2Diff32, _difftime32)(-1, 0));
+    OS_ERR(_difftime32, EINVAL, 0, 0, O(G2Diff32, _difftime32)(-1, 0));
     OS_ERR(_ctime32_s, EINVAL, 1, 0, O(G2Ctime32S, _ctime32_s)(NULL, 26, &t));
     OS_ERR(_ctime64_s.small, EINVAL, 1, 0, O(G2Ctime64S, _ctime64_s)(oc, 25, &t64));
     OS_ERR(_wctime32_s, EINVAL, 1, 0, O(G2WCtime32S, _wctime32_s)(owc, 26, NULL));
@@ -3568,13 +3580,13 @@ static void slice3_group2(void) {
     OS_ERR(_wstrdate, EINVAL, 1, 0, O(G2WStrdate, _wstrdate)(NULL));
     OS_ERR(_strtime, EINVAL, 1, 0, O(G2Strdate, _strtime)(NULL));
     OS_ERR(_wstrtime, EINVAL, 1, 0, O(G2WStrdate, _wstrtime)(NULL));
-    OS_ERR(_strdate_s, EINVAL, 1, 0, O(G2StrdateS, _strdate_s)(od, 8));
+    OS_ERR(_strdate_s, ERANGE, 1, OS_DOS, O(G2StrdateS, _strdate_s)(od, 8));
     OS_ERR(_wstrdate_s, EINVAL, 1, 0, O(G2WStrdateS, _wstrdate_s)(NULL, 9));
     OS_ERR(_strtime_s, EINVAL, 1, 0, O(G2StrdateS, _strtime_s)(od, 0));
-    OS_ERR(_wstrtime_s, EINVAL, 1, 0, O(G2WStrdateS, _wstrtime_s)(owd, 3));
+    OS_ERR(_wstrtime_s, ERANGE, 1, OS_DOS, O(G2WStrdateS, _wstrtime_s)(owd, 3));
     APP_ERR(_strtime_s, EINVAL, 1, P(G2StrdateS, _strtime_s)(pd, 0));
     OS_ERR(_getsystime, EINVAL, 1, 0, O(G2Getsystime, _getsystime)(NULL));
-    OS_ERR(_setsystime, EINVAL, 1, 0, O(G2Setsystime, _setsystime)(NULL, 0));
+    OS_ERR(_setsystime, OS_ERRNO, 0, OS_DOS, O(G2Setsystime, _setsystime)(NULL, 0));
     // The current time back (the clock unchanged either way): the plain
     // function's result and errno, in the OS state.
     P(G2Getsystime, _getsystime)(&pm);
@@ -3582,7 +3594,7 @@ static void slice3_group2(void) {
     unsigned pr = P(G2Setsystime, _setsystime)(&pm, 0);
     int pe = *app_errno();
     if (pr != 0) {
-        OS_ERR(_setsystime.refused, pe, 0, pr, O(G2Setsystime, _setsystime)(&pm, 0));
+        OS_ERR(_setsystime.refused, pe, 0, OS_DOS, O(G2Setsystime, _setsystime)(&pm, 0));
     } else {
         check("ok", "_setsystime", O(G2Setsystime, _setsystime)(&pm, 0) == 0);
     }
@@ -3681,7 +3693,11 @@ static void slice3_group2(void) {
         intptr_t ph_ = P(F, first)(fpat, &pf_), oh_ = O(F, first)(fpat, &of_);                                       \
         check("ok", #first, ph_ != -1 && oh_ != -1 && !memcmp(&pf_, &of_, sizeof pf_));                             \
         OS_ERR(next, ENOENT, 0, 0, O(G2Next, next)(oh_, &of_));                                                      \
-        OS_ERR(next.null, EINVAL, 1, 0, O(G2Next, next)(oh_, NULL));                                                 \
+        /* A narrow one asks for the next file first: there is none. */                                              \
+        if (sizeof pf_.name[0] == 1)                                                                                 \
+            OS_ERR(next.null, ENOENT, 0, OS_DOS, O(G2Next, next)(oh_, NULL));                                        \
+        else                                                                                                         \
+            OS_ERR(next.null, EINVAL, 1, 0, O(G2Next, next)(oh_, NULL));                                             \
         _findclose(ph_);                                                                                             \
         _findclose(oh_);                                                                                             \
         OS_ERR(first, ENOENT, 0, 0, O(F, first)(fnopat, &of_));                                                      \
@@ -3966,8 +3982,9 @@ static void slice3_group3(void) {
     check("os-errno", "_strerror", !strcmp(os, "g3: No such file or directory\n") && !strcmp(ps, "g3: Permission denied\n"));
     check("os-state", "_strerror.buffer", ps != os);
     char eb[128];
+    // Native run C14: without a newline.
     check("os-errno", "_strerror_s", O(G3StrerrorS, _strerror_s)(eb, sizeof eb, NULL) == 0 &&
-                                         !strcmp(eb, "No such file or directory\n"));
+                                         !strcmp(eb, "No such file or directory"));
     wchar_t *pw = P(G3WcserrorP, __wcserror)(L"g3"), *ow = O(G3WcserrorP, __wcserror)(L"g3");
     check("os-errno", "__wcserror", !wcscmp(ow, L"g3: No such file or directory\n") && !wcscmp(pw, L"g3: Permission denied\n"));
     check("os-state", "__wcserror.buffer", pw != ow);
@@ -4048,7 +4065,8 @@ static void slice3_group3(void) {
     OS_ERR(_ltoa_s, EINVAL, 1, 0, O(G3LtoaS, _ltoa_s)(1, NULL, 4, 10));
     OS_ERR(_ultoa_s, EINVAL, 1, 0, O(G3UltoaS, _ultoa_s)(1, t1, sizeof t1, 1));
     OS_ERR(_ltow, EINVAL, 1, 0, O(G3Ltow, _ltow)(1, u1, 1));
-    OS_ERR(_ultow, EINVAL, 1, 0, O(G3Ultow, _ultow)(1, u1, 37));
+    // No radix is too large (native run C13).
+    check("ok", "_ultow.radix-37", !wcscmp(O(G3Ultow, _ultow)(36, u1, 37), L"{"));
     OS_ERR(_i64tow, EINVAL, 1, 0, O(G3I64tow, _i64tow)(1, NULL, 10));
     OS_ERR(_ui64tow, EINVAL, 1, 0, O(G3Ui64tow, _ui64tow)(1, u1, 0));
     OS_ERR(_i64tow_s, EINVAL, 1, 0, O(G3I64towS, _i64tow_s)(1, NULL, 4, 10));
@@ -4111,7 +4129,8 @@ static void slice3_group3(void) {
     check("os-locale", "_wsetlocale", pl != ol && !wcscmp(pl, L"C") && !wcscmp(ol, L"English_United States.1252"));
     check("os-locale", "___lc_collate_cp_func", O(G3Cp, ___lc_collate_cp_func)() == 1252 && P(G3Cp, ___lc_collate_cp_func)() == 0);
     check("os-locale", "btowc", O(G3Btowc, btowc)(0x80) == 0x20AC && P(G3Btowc, btowc)(0x80) == 0x80);
-    check("os-locale", "wctob", O(G3Wctob, wctob)(0x20AC) == 0x80 && P(G3Wctob, wctob)(0x20AC) == EOF);
+    check("os-locale", "wctob", O(G3Wctob, wctob)(0x20AC) == -0x80 && // a signed char, C15
+                                        P(G3Wctob, wctob)(0x20AC) == EOF);
     check("os-locale", "mblen", O(G3Mblen, mblen)("\x80", 1) == 1 && P(G3Mblen, mblen)("\x80", 1) == 1);
     wcscpy(u1, L"A\xc4");
     wcscpy(u2, L"A\xc4");
@@ -4133,10 +4152,10 @@ static void slice3_group3(void) {
     OS_ERR(wctomb_s.eilseq, EILSEQ, 0, 0, O(G3WctombS, wctomb_s)(&ir, mb, sizeof mb, 0x3042));
     OS_ERR(wcrtomb_s.eilseq, EILSEQ, 0, 0, O(G3WcrtombS, wcrtomb_s)(&n, mb, sizeof mb, 0x3042, NULL));
     APP_ERR(wctomb_s.eilseq, EILSEQ, 0, P(G3WctombS, wctomb_s)(&ir, mb, sizeof mb, 0x20AC));
-    // Native run C10: a NULL buffer with a size is no error, a buffer without
-    // room is one.
+    // Native run C10: a NULL buffer with a size is no error. C16: in a code page a
+    // buffer without a size is none either, and nothing is written.
     OS_ERR(wctomb_s.null, OS_ERRNO, 0, 0, O(G3WctombS, wctomb_s)(&ir, NULL, 4, L'a'));
-    OS_ERR(wctomb_s, ERANGE, 1, 0, O(G3WctombS, wctomb_s)(&ir, mb, 0, L'a'));
+    OS_ERR(wctomb_s, OS_ERRNO, 0, 0, O(G3WctombS, wctomb_s)(&ir, mb, 0, L'a'));
     OS_ERR(wcsrtombs_s, EINVAL, 1, 0, O(G3WcsrtombsS, wcsrtombs_s)(&n, mb, sizeof mb, NULL, 1, NULL));
     OS_ERR(mbsrtowcs_s, EINVAL, 1, 0, O(G3MbsrtowcsS, mbsrtowcs_s)(&n, u1, 8, NULL, 1, NULL));
     OS_ERR(_wsetlocale, EINVAL, 1, 0, ows(9, NULL));
@@ -4170,13 +4189,16 @@ static void slice3_group3(void) {
         fseek(f, -4, SEEK_END);
         check("ok", "_getw", O(G3File, _getw)(f) == 0x01020304 && P(G3File, _getw)(f) == EOF && feof(f));
         OS_ERR(fread_s, EINVAL, 1, 0, O(G3RwS, fread_s)(NULL, 4, 1, 2, f));
-        OS_ERR(fread_s.range, ERANGE, 1, 0, O(G3RwS, fread_s)(rb, 2, 1, 4, f));
+        // At the end there is nothing that would not fit.
+        OS_ERR(fread_s.end, OS_ERRNO, 0, OS_DOS, O(G3RwS, fread_s)(rb, 2, 1, 4, f));
+        fseek(f, 0, SEEK_SET);
+        OS_ERR(fread_s.range, ERANGE, 1, OS_DOS, O(G3RwS, fread_s)(rb, 2, 1, 4, f));
         OS_ERR(_fread_nolock_s, EINVAL, 1, 0, O(G3RwS, _fread_nolock_s)(NULL, 4, 1, 2, f));
         OS_ERR(_fread_nolock, EINVAL, 1, 0, O(G3Rw, _fread_nolock)(NULL, 1, 2, f));
         OS_ERR(_fwrite_nolock, EINVAL, 1, 0, O(G3Rw, _fwrite_nolock)(NULL, 1, 2, f));
-        OS_ERR(_fseek_nolock, EINVAL, 1, 0, O(G3Seek, _fseek_nolock)(f, 0, 7));
-        OS_ERR(_fseeki64_nolock, EINVAL, 1, 0, O(G3Seeki64, _fseeki64_nolock)(f, 0, 7));
-        APP_ERR(_fseek_nolock, EINVAL, 1, P(G3Seek, _fseek_nolock)(f, 0, 7));
+        OS_ERR(_fseek_nolock, EINVAL, 0, ERROR_INVALID_PARAMETER, O(G3Seek, _fseek_nolock)(f, 0, 7));
+        OS_ERR(_fseeki64_nolock, EINVAL, 0, ERROR_INVALID_PARAMETER, O(G3Seeki64, _fseeki64_nolock)(f, 0, 7));
+        APP_ERR(_fseek_nolock, EINVAL, 0, P(G3Seek, _fseek_nolock)(f, 0, 7));
         check("shared", "_fclose_nolock", O(G3File, _fclose_nolock)(f) == 0);
         remove(name);
     }
@@ -4230,10 +4252,10 @@ static void slice3_group3(void) {
     check("shared", "_fgetwchar", O(G3WintVoid, _fgetwchar)() == L'C' && P(G3WintVoid, getwchar)() == L'\n');
     OS_ERR(gets_s.small, ERANGE, 1, 0, O(G3GetsS, gets_s)(line, 4));
     OS_ERR(gets, EINVAL, 1, 0, O(G3Gets, gets)(NULL));
-    OS_ERR(gets_s, ERANGE, 1, 0, O(G3GetsS, gets_s)(NULL, 4));
+    OS_ERR(gets_s, EINVAL, 1, OS_DOS, O(G3GetsS, gets_s)(NULL, 4));
     OS_ERR(_getws, EINVAL, 1, 0, O(G3Getws, _getws)(NULL));
-    OS_ERR(_getws_s, ERANGE, 1, 0, O(G3GetwsS, _getws_s)(wl, 0));
-    APP_ERR(gets_s, ERANGE, 1, P(G3GetsS, gets_s)(NULL, 4));
+    OS_ERR(_getws_s, EINVAL, 1, OS_DOS, O(G3GetwsS, _getws_s)(wl, 0));
+    APP_ERR(gets_s, EINVAL, 1, P(G3GetsS, gets_s)(NULL, 4));
     check("shared", "gets.end", O(G3Gets, gets)(line) == NULL && feof(stdin));
     if (saved >= 0) {
         _dup2(saved, 0);
@@ -4425,7 +4447,7 @@ static void slice3_group4(void) {
     OS_ERR(_mbstowcs_s_l, EINVAL, 1, 0, O(G4MbstowcsSL, _mbstowcs_s_l)(&n, wb, 8, NULL, 1, c));
     OS_ERR(_wcstombs_s_l, EINVAL, 1, 0, O(G4WcstombsSL, _wcstombs_s_l)(&n, mb, 8, NULL, 1, ansi));
     OS_ERR(_wctomb_s_l.null, OS_ERRNO, 0, 0, O(G4WctombSL, _wctomb_s_l)(&r, NULL, 4, L'a', ansi));
-    OS_ERR(_wctomb_s_l, ERANGE, 1, 0, O(G4WctombSL, _wctomb_s_l)(&r, mb, 0, L'a', ansi));
+    OS_ERR(_wctomb_s_l, OS_ERRNO, 0, 0, O(G4WctombSL, _wctomb_s_l)(&r, mb, 0, L'a', ansi));
     OS_ERR(_wcstombs_s_l.eilseq, EILSEQ, 0, 0, O(G4WcstombsSL, _wcstombs_s_l)(&n, mb, 8, L"\x3042", 1, NULL));
     APP_ERR(_mbstowcs_l, EINVAL, 1, P(G4MbstowcsL, _mbstowcs_l)(wb, NULL, 8, ansi));
 
@@ -4632,10 +4654,12 @@ static void slice3_group5(void) {
     unsigned char e1[4] = "x";
     int copied = 0;
     OS_ERR(_mbccpy_s.eilseq, EILSEQ, 0, 0, O(G5CcpyS, _mbccpy_s)(e1, 4, &copied, U8("\x82")));
-    // A lone lead byte is no character of 932: a space and EINVAL, no
-    // handler (Learn "_mbsnbset", inferred for _mbsset).
+    // A lone lead byte of 932 fills like any other (native runs C15 and C16); two
+    // spaces and EINVAL, without a handler, are for a second byte 0.
     unsigned char f1[4] = "ab";
-    OS_ERR(_mbsset.invalid, EINVAL, 0, 0, O(G5Set, _mbsset)(f1, 0x81));
+    OS_ERR(_mbsset.lead, OS_ERRNO, 0, 0, O(G5Set, _mbsset)(f1, 0x81));
+    check("os-mbcs", "_mbsset.lead", !strcmp((char *)f1, "\x81\x81"));
+    OS_ERR(_mbsset.invalid, EINVAL, 0, 0, O(G5Set, _mbsset)(f1, 0x8100));
     check("os-mbcs", "_mbsset.invalid", !strcmp((char *)f1, "  "));
     check("os-state", "g5.os-restored", os(0) == 0 && og() == 0 && !(ot()[1 + 0x81] & _M1));
 
@@ -4658,7 +4682,7 @@ static void slice3_group5(void) {
     OS_ERR(_mbsnicmp, EINVAL, 1, 0, O(G5NCmp, _mbsnicmp)(s, NULL, 1));
     OS_ERR(_mbsncoll, EINVAL, 1, 0, O(G5NCmp, _mbsncoll)(NULL, s, 1));
     APP_ERR(_mbsnbcmp, EINVAL, 1, P(G5NCmp, _mbsnbcmp)(NULL, s, 1));
-    OS_ERR(_mbslwr, EINVAL, 1, 0, O(G5Case, _mbslwr)(NULL));
+    OS_ERR(_mbslwr, OS_ERRNO, 0, OS_DOS, O(G5Case, _mbslwr)(NULL));
     OS_ERR(_mbsset, EINVAL, 1, 0, O(G5Set, _mbsset)(NULL, 'x'));
     OS_ERR(_mbsnbset, EINVAL, 1, 0, O(G5NSet, _mbsnbset)(NULL, 'x', 1));
     OS_ERR(_mbsset_s, EINVAL, 1, 0, O(G5SetS, _mbsset_s)(NULL, 4, 'x'));

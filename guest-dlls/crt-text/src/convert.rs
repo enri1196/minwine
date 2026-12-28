@@ -95,7 +95,7 @@ pub fn strtof_l_in(st: impl Crt, s: GuestPtr<u8>, end: GuestPtr<GuestPtr<u8>>, _
 
 /// What `st` reads as a floating-point number (D1322).
 pub fn float_syntax<S: Crt>(_st: S) -> strto::Syntax {
-    if S::LEGACY_FLOATS { strto::Syntax::Old { d_exponent: true } } else { strto::Syntax::C99 }
+    if S::LEGACY_FLOATS { strto::Syntax::Old { d_exponent: true } } else { strto::Syntax::Ucrt }
 }
 
 /// The floating conversions. The decimal point is '.' in every locale ours
@@ -206,9 +206,10 @@ struct Text {
 impl Text {
     const EMPTY: Text = Text { units: [0; 65], from: 65 };
 
-    /// Put `digit`, below 36, before the others, in lowercase.
+    /// Put `digit` before the others, in lowercase; those past 35 are the characters
+    /// after `z`.
     fn before(&mut self, digit: u32) {
-        self.put(if digit < 10 { b'0' + digit as u8 } else { b'a' + digit as u8 - 10 });
+        self.put(if digit < 10 { b'0' + digit as u8 } else { (digit as u8).wrapping_add(b'a' - 10) });
     }
 
     fn sign(&mut self) {
@@ -229,9 +230,10 @@ impl Text {
 
 /// Write `v` in `radix` to `buf` (D892): a bad buffer or radix is `st`'s
 /// `EINVAL` and invalid parameter, an empty string left when there is a
-/// buffer.
+/// buffer. A radix past 36 has digits past `z` (native run C13). Windows faults without a buffer
+/// and with a radix below 2.
 fn to_text<U: Unit>(st: impl Crt, v: Digits, buf: GuestPtr<U>, radix: i32) -> GuestPtr<U> {
-    if buf.is_null() || !(2..=36).contains(&radix) {
+    if buf.is_null() || radix < 2 {
         answer(buf, U::NUL);
         return invalid::fail_in(st, buf);
     }
@@ -374,7 +376,9 @@ pub fn atoldbl_in<S: Crt>(st: S, value: GuestPtr<LongDouble>, s: GuestPtr<u8>) -
         let (d, range) = longdouble::old_extended(float_units::<S, u8>(s));
         (d, old_code(range))
     } else {
-        match longdouble::parse(float_units::<S, u8>(s), float_syntax(st)) {
+        // What Windows' writes for `nan` and `inf` is no such value in the 64-bit runtime
+        // (native run C27); this one's are.
+        match longdouble::parse(float_units::<S, u8>(s), strto::Syntax::C99) {
             (d, false) => (d, 0),
             (d, true) => (d, if d.is_infinite() { OVERFLOW } else { UNDERFLOW }),
         }

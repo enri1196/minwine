@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-13
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1463
 - **Superseded by:** —
 
 **Decision.** ucrtbase's printf engine (`crates/crt` `printf`) accepts a

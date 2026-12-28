@@ -12,10 +12,10 @@ use super::Vc;
 
 text! {
     __wcserror => wcserror_prefixed_in(prefix: GuestPtr<u16>) -> GuestPtr<u16>;
-    __wcserror_s => wcserror_prefixed_s_in(buffer: GuestPtr<u16>, size: usize, prefix: GuestPtr<u16>) -> i32;
+    __wcserror_s => error_prefixed_s_in(buffer: GuestPtr<u16>, size: usize, prefix: GuestPtr<u16>) -> i32;
     _memicmp => memicmp_in(a: GuestPtr<u8>, b: GuestPtr<u8>, n: usize) -> i32;
     _strerror => strerror_prefixed_in(prefix: GuestPtr<u8>) -> GuestPtr<u8>;
-    _strerror_s => strerror_prefixed_s_in(buffer: GuestPtr<u8>, size: usize, prefix: GuestPtr<u8>) -> i32;
+    _strerror_s => error_prefixed_s_in(buffer: GuestPtr<u8>, size: usize, prefix: GuestPtr<u8>) -> i32;
     _strlwr => strlwr_in(s: GuestPtr<u8>) -> GuestPtr<u8>;
     _strlwr_l => strlwr_l_in(s: GuestPtr<u8>, locale: LocalePtr) -> GuestPtr<u8>;
     _strlwr_s => strlwr_s_in(s: GuestPtr<u8>, size: usize) -> i32;

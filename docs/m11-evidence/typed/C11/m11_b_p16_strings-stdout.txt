@@ -1,0 +1,76 @@
+case-blind 0: 0 0 0 0 3: 0 0 0 wide: 0 0 0 0 3: 0 0 0
+collated 0: 0 0 0 wide 0 0 0 0
+case-blind 1: 0 0 0 0 3: 0 0 0 wide: 0 0 0 0 3: 0 0 0
+collated 1: -1 -1 -1 wide -1 -1 -1 -1
+case-blind 2: -1 -1 -1 -1 3: 0 0 0 wide: -1 -1 -1 -1 3: 0 0 0
+collated 2: -1 -1 -1 wide -1 -1 -1 -1
+case-blind 3: -1 -1 -1 -1 3: 0 0 0 wide: -1 -1 -1 -1 3: 0 0 0
+collated 3: -1 -1 -1 wide -1 -1 -1 -1
+case-blind 4: -1 -1 -1 -1 3: -1 -1 -1 wide: -1 -1 -1 -1 3: -1 -1 -1
+collated 4: -1 -1 -1 wide -1 -1 -1 -1
+case-blind 5: 1 1 1 1 3: 0 0 0 wide: 1 1 1 1 3: 0 0 0
+collated 5: -1 -1 -1 wide -1 -1 -1 -1
+_memicmp 0: 0 0
+_memicmp 6: 0 0
+_memicmp 7: 1
+wcschr: 2 5 12 -1
+wcsrchr: 8 5 12 -1
+wcsspn: 5 0 12
+wcscspn: 4 12 0
+wcspbrk: 4 -1 -1
+strncat: oatme\00# oatmes\00#
+wcsncat: oatme\0000\2323 wcscat: oatme!\0000\2323
+wcsncpy: rye\0000\0000\0000\2323 bar\0000\0000\0000\2323
+_memccpy: 5 wheat##
+_memccpy none: -1 corat
+_swab: badcfe#
+_wcsdup: spelt\0000 1
+_strrev: desserts cba []
+_wcsrev: reward\0000
+_strset: *****\00# _strnset: --lon\00# +++++\00#
+_wcsset: *****\0000\2323 _wcsnset: --lon\0000\2323
+_strnset_s: 0 ...m\00
+_wcsset_s: 0 ....\0000 _wcsnset_s: 0 ...m\0000
+strcpy_s: 0 wxyz\00
+strcpy_s small: 34 \00
+strcpy_s source: 22 \00
+strcpy_s buffer: 22 ab\00
+strcpy_s size: 22 ab\00
+strcat_s: 0 abwx\00
+strcat_s small: 34 \00
+strcat_s source: 22 \00
+strncpy_s: 0 wxy\00
+strncpy_s small: 34 \00
+strncpy_s truncate: 80 wx\00
+strncat_s: 0 abwx\00
+strncat_s small: 34 \00
+strncat_s truncate: 80 abw\00
+wcscpy_s: 0 wxyz\0000
+wcscpy_s small: 34 \0000
+wcscpy_s source: 22 \0000
+wcscat_s: 0 abwx\0000
+wcscat_s small: 34 \0000
+wcsncpy_s: 0 wxy\0000
+wcsncpy_s small: 34 \0000
+wcsncpy_s truncate: 80 wx\0000
+wcsncat_s: 0 abwx\0000
+wcsncat_s small: 34 \0000
+strtok_s: 1 red
+strtok_s: 6 green
+strtok_s: 13 blue
+wcstok_s: 1 red
+wcstok_s: 6 green
+wcstok_s: 13 blue
+wcstok: 0 5 11 -1
+_strlwr @az[`az{qq\00;_l @az[`az{qq\00;_s @az[`az{qq\00;_s_l @az[`az{qq\00;
+_strupr @AZ[`AZ{QQ\00;_l @AZ[`AZ{QQ\00;_s @AZ[`AZ{QQ\00;_s_l @AZ[`AZ{QQ\00;
+_wcslwr @az[`az{qq\0000;_l @az[`az{qq\0000;_s @az[`az{qq\0000;_s_l @az[`az{qq\0000;
+_wcsupr @AZ[`AZ{QQ\0000;_l @AZ[`AZ{QQ\0000;_s @AZ[`AZ{QQ\0000;_s_l @AZ[`AZ{QQ\0000;
+strxfrm: 3 3 fig\00 4 wcsxfrm: 3 3 fig\0000 4
+_wcserror 1: Operation not permitted _s 0 Operation not permitted
+_wcserror 2: No such file or directory _s 0 No such file or directory
+_wcserror 13: Permission denied _s 0 Permission denied
+_wcserror 22: Invalid argument _s 0 Invalid argument
+_wcserror 999: Unknown error _s 0 Unknown error
+_wcserror -1: Unknown error _s 0 Unknown error
+_strerror: reading: Permission denied\0a none Permission denied\0a

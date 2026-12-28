@@ -1,0 +1,22 @@
+default constructor: ok
+what without a text: ok
+from a text: ok
+from a static text: ok
+what: ok
+copy of its own text: ok
+assignment: ok
+assignment of its own text: ok
+assignment to itself: ok
+copy of a static text: ok
+the copy outlives it: ok
+vftable: what: ok
+vftable: delete: ok
+vftable: destroy: ok
+vftable: delete[]: ok
+run-time type: ok
+observe __badioinfo: its handle, osfile: 128
+  pipech: 10
+  lockinitflag: 0
+observe first descriptor: 4294967295
+two descriptors in a row: FAILED
+_getdrives: ok

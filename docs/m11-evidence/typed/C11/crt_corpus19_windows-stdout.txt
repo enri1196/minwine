@@ -1,0 +1,3 @@
+FAIL gmtime negative NULL
+FAIL gmtime negative handler
+FAIL gmtime negative errno

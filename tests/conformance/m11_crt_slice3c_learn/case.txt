@@ -2,7 +2,7 @@
 # "learn"): every check of m11_crt_slice3c plus the invalid-parameter paths
 # Learn documents for these functions (the handler and EINVAL for NULL
 # buffers, keys and pointers and a zero size, _NLSCMPERROR for _strncoll,
-# ERANGE for memcpy_s, wmemmove_s, mbsrtowcs_s and a gets_s line too long,
+# ERANGE for memcpy_s, wmemmove_s and a gets_s line too long, not for mbsrtowcs_s,
 # the buffer _gcvt_s leaves alone, EILSEQ and -1 from wctomb_s and
 # wcrtomb_s, WEOF from _putws), _gcvt's examples, gets_s at the end,
 # _sleep's wait, _get_wpgmptr, and _strerror_s, _strset_s, mbrtoc16,

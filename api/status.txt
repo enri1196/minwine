@@ -11434,3 +11434,8 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 
 # Typed DLLs, agent D (D1489): oleaut32's lines above stand. New cases over strings, VARIANTs, arrays and default
 # properties: conformance:m11_typed_oleaut32, conformance:m11_wow64_typed_oleaut32.
+
+# Typed DLLs, agent C (D1463): ucrtbase's lines above stand. New cases over descriptors and streams that several
+# threads use: conformance:m11_crt_io_races, conformance:m11_wow64_crt_io_races; over the DLL's unload:
+# conformance:m11_crt_unload, conformance:m11_wow64_crt_unload; over errors, files, locales, conversions, formats,
+# scans, multibyte text and exit: conformance:m11_crt_repairs, conformance:m11_wow64_crt_repairs.

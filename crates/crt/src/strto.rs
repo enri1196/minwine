@@ -137,6 +137,27 @@ pub fn int_in(at: impl Fn(usize) -> u32, base: u32, signed: bool, bits: u32, old
     }
 }
 
+/// What msvcrt's scans make of an integer that [`int`] finds too large: its value
+/// modulo 2^64 (native run C26).
+pub fn wrapped(at: impl Fn(usize) -> u32, base: u32) -> u64 {
+    let start = (0..).find(|&i| !is_space(at(i))).unwrap_or(0);
+    let neg = at(start) == u32::from(b'-');
+    let mut i = start + usize::from(neg || at(start) == u32::from(b'+'));
+    let mut base = u64::from(base);
+    if at(i) == u32::from(b'0') && lower(at(i + 1)) == u32::from(b'x') && matches!(base, 0 | 16) {
+        i += 2;
+        base = 16;
+    } else if base == 0 {
+        base = if at(i) == u32::from(b'0') { 8 } else { 10 };
+    }
+    let mut v = 0u64;
+    while let Some(d) = digit(at(i)).map(u64::from).filter(|&d| d < base) {
+        v = v.wrapping_mul(base).wrapping_add(d);
+        i += 1;
+    }
+    if neg { v.wrapping_neg() } else { v }
+}
+
 fn sext(v: u64, bits: u32) -> u64 {
     if bits == 64 { v } else { v as u32 as i32 as i64 as u64 }
 }
@@ -166,6 +187,10 @@ const OLD_KEEP: usize = 25;
 pub enum Syntax {
     /// C99's: decimal and hexadecimal numbers, infinities and NaNs.
     C99,
+    /// C99's, and a NaN has the bits ucrtbase gives it: every bit of the fraction, or
+    /// those of `nan(ind)`, always negative, or of `nan(snan)` (native runs C24 and
+    /// C26).
+    Ucrt,
     /// The C runtimes' before Visual Studio 2015 (Learn, "Microsoft Visual C++
     /// change history 2003 - 2015"): decimal numbers only. A number in the
     /// middle of two goes to the one nearer 0, and only the first
@@ -178,11 +203,19 @@ pub enum Syntax {
     },
 }
 
+impl Syntax {
+    fn old(self) -> bool {
+        matches!(self, Syntax::Old { .. })
+    }
+}
+
 /// `double` or `float`, as a conversion rounds to it.
 pub trait Real: Copy + PartialEq + core::str::FromStr + core::ops::Neg<Output = Self> {
     const ZERO: Self;
     const INFINITY: Self;
     const NAN: Self;
+    /// ucrtbase's `nan`, `-nan(ind)` and `nan(snan)`.
+    const NANS: [Self; 3];
     /// The bits of the significand, the first one included, and the largest
     /// exponent.
     const DIGITS: u32;
@@ -193,11 +226,15 @@ pub trait Real: Copy + PartialEq + core::str::FromStr + core::ops::Neg<Output = 
 }
 
 macro_rules! real {
-    ($t:ident, $bits:ident) => {
+    ($t:ident, $bits:ident, $nans:expr) => {
         impl Real for $t {
             const ZERO: Self = 0.0;
             const INFINITY: Self = $t::INFINITY;
             const NAN: Self = $t::NAN;
+            const NANS: [Self; 3] = {
+                let [quiet, ind, signaling] = $nans;
+                [$t::from_bits(quiet), $t::from_bits(ind), $t::from_bits(signaling)]
+            };
             const DIGITS: u32 = $t::MANTISSA_DIGITS;
             const MAX_EXP: i64 = $t::MAX_EXP as i64 - 1;
             fn subnormal(self) -> bool {
@@ -209,8 +246,8 @@ macro_rules! real {
         }
     };
 }
-real!(f64, u64);
-real!(f32, u32);
+real!(f64, u64, [0x7fff_ffff_ffff_ffff, 0xfff8_0000_0000_0000, 0x7ff0_0000_0000_0001]);
+real!(f32, u32, [0x7fff_ffff, 0xffc0_0000, 0x7f80_0001]);
 
 /// Parse a floating-point number.
 pub fn float(at: impl Fn(usize) -> u32) -> Float {
@@ -234,7 +271,7 @@ pub fn float_in<T: Real>(at: impl Fn(usize) -> u32, syntax: Syntax) -> Float<T> 
     }
     let sign = |v: T| if neg { -v } else { v };
     let word = |w: &[u8], from: usize| w.iter().enumerate().all(|(k, &c)| lower(at(from + k)) == u32::from(c));
-    let c99 = syntax == Syntax::C99;
+    let c99 = !syntax.old();
     if c99 && word(b"inf", i) {
         let end = if word(b"infinity", i) { i + 8 } else { i + 3 };
         return Float { value: sign(T::INFINITY), end, range: false };
@@ -250,7 +287,14 @@ pub fn float_in<T: Real>(at: impl Fn(usize) -> u32, syntax: Syntax) -> Float<T> 
                 end = k + 1;
             }
         }
-        return Float { value: sign(T::NAN), end, range: false };
+        let [quiet, ind, signaling] = T::NANS;
+        let value = match syntax {
+            Syntax::Ucrt if end > i + 3 && word(b"(ind)", i + 3) => ind,
+            Syntax::Ucrt if end > i + 3 && word(b"(snan)", i + 3) => sign(signaling),
+            Syntax::Ucrt => sign(quiet),
+            _ => sign(T::NAN),
+        };
+        return Float { value, end, range: false };
     }
     if c99 && at(i) == u32::from(b'0') && lower(at(i + 1)) == u32::from(b'x') {
         if let Some(r) = hex::<T>(&at, i + 2) {
@@ -342,7 +386,7 @@ pub fn decimal_in(at: &impl Fn(usize) -> u32, syntax: Syntax) -> Option<Decimal>
     if neg || at(i) == u32::from(b'+') {
         i += 1;
     }
-    if syntax == Syntax::C99 && at(i) == u32::from(b'0') && lower(at(i + 1)) == u32::from(b'x') {
+    if !syntax.old() && at(i) == u32::from(b'0') && lower(at(i + 1)) == u32::from(b'x') {
         return None;
     }
     decimal(at, i, neg, syntax)
@@ -352,7 +396,7 @@ pub fn decimal_in(at: &impl Fn(usize) -> u32, syntax: Syntax) -> Option<Decimal>
 /// [`KEEP`], then one sticky digit) as an integer, and the power of ten that
 /// scales it.
 fn decimal(at: &impl Fn(usize) -> u32, mut i: usize, neg: bool, syntax: Syntax) -> Option<Decimal> {
-    let old = syntax != Syntax::C99;
+    let old = syntax.old();
     let keep = if old { OLD_KEEP } else { KEEP };
     let mut buf = [0u8; KEEP + 1];
     let mut n = 0;
@@ -544,6 +588,39 @@ mod tests {
     fn ul(s: &str, base: u32) -> (u64, usize, bool) {
         let r = int(at(s), base, false, 32);
         (r.value, r.end, r.overflow)
+    }
+
+    #[test]
+    fn ucrt_gives_a_nan_its_bits() {
+        // Native run C26, `%lf` and `%f`; that a minus sign before `nan(ind)` changes
+        // nothing is inferred.
+        let bits = |s: &str| {
+            let at = |i: usize| s.as_bytes().get(i).map_or(0, |&b| b.into());
+            let (d, f) = (float_in::<f64>(at, Syntax::Ucrt), float_in::<f32>(at, Syntax::Ucrt));
+            assert_eq!((d.end, f.end), (s.len(), s.len()));
+            (d.value.to_bits(), f.value.to_bits())
+        };
+        for (text, double, single) in [
+            ("nan", 0x7fff_ffff_ffff_ffff, 0x7fff_ffff),
+            ("-nan", 0xffff_ffff_ffff_ffff, 0xffff_ffff),
+            ("nan(ind)", 0xfff8_0000_0000_0000, 0xffc0_0000),
+            ("-NAN(IND)", 0xfff8_0000_0000_0000, 0xffc0_0000),
+            ("nan(snan)", 0x7ff0_0000_0000_0001, 0x7f80_0001),
+            ("nan(7)", 0x7fff_ffff_ffff_ffff, 0x7fff_ffff),
+        ] {
+            assert_eq!(bits(text), (double, single), "{text}");
+        }
+    }
+
+    #[test]
+    fn integers_wrap_in_msvcrts_scans() {
+        // Native run C26.
+        let get = |s: &str, base| wrapped(|i| s.as_bytes().get(i).map_or(0, |&b| b.into()), base);
+        assert_eq!(get("9223372036854775808", 10), 1 << 63);
+        assert_eq!(get(" -9223372036854775809", 10), 0x7fff_ffff_ffff_ffff);
+        assert_eq!(get("123456789012345678901234567890", 0), 0xc373_e0ee_4e3f_0ad2);
+        assert_eq!(get("123456789012345678901234567890", 16), 0x5678_9012_3456_7890);
+        assert_eq!(get("-0x9223372036854775809", 0), 0xcc8d_fc97_ab88_a7f7);
     }
 
     #[test]

@@ -23,7 +23,9 @@ int main(void) {
     const int unrelated[]={LC_COLLATE,LC_CTYPE,LC_TIME};
     for (unsigned i=0;i<sizeof unrelated/sizeof unrelated[0];i++)
         expect("unrelated category keeps caller mutation",setlocale(unrelated[i],".1252")!=NULL && localeconv()->frac_digits==5);
-    expect("same locale refreshes caller object",setlocale(LC_ALL,"C")!=NULL && lc->frac_digits==fresh && localeconv()==lc);
+    // Native run C14.
+    expect("\"C\" keeps its object as the caller left it",setlocale(LC_ALL,"C")!=NULL && lc->frac_digits==5 && localeconv()==lc);
+    lc->frac_digits=fresh;
     _set_invalid_parameter_handler(handler);errno=0;
     expect("invalid category handler",setlocale(99,"C")==NULL && handler_calls==1 && errno==EINVAL);
     expect("negative category",setlocale(-2,"C")==NULL && handler_calls==2);
@@ -37,7 +39,7 @@ int main(void) {
         expect("D203 UCRT observed result",result && !strcmp(result,results[i]));
         expect("D203 UCRT observed codepage",___lc_codepage_func()==cps[i]);
     }
-    const char *reject[]={"POSIX",".utf-8","c"};
+    const char *reject[]={"POSIX",".UTF-16","c"}; // .utf-8 is one (native run C11)
     errno=123;
     for (unsigned i=0;i<sizeof reject/sizeof reject[0];i++) expect("D107 name restriction",setlocale(LC_ALL,reject[i])==NULL && errno==123 && handler_calls==3);
     setlocale(LC_ALL,".UTF8");
@@ -47,13 +49,17 @@ int main(void) {
     expect("overlong invalid",mbtowc(w,"\xc0\x80",2)==-1);
     expect("truncated invalid",mbtowc(w,"\xe2\x82",2)==-1);
     expect("lone surrogate invalid",wcstombs(b,L"\xd800",16)==(size_t)-1 && errno==EILSEQ);
-    expect("count overflow",mbstowcs(w,"A",(size_t)INT32_MAX+1)==(size_t)-1 && handler_calls==4 && errno==EINVAL);
-    expect("count overflow wide",wcstombs(b,L"A",(size_t)INT32_MAX+1)==(size_t)-1 && handler_calls==5 && errno==EINVAL);
-    expect("NULL source",mbstowcs(w,NULL,8)==(size_t)-1 && handler_calls==6 && errno==EINVAL);
+    // Native run C14.
+    expect("a count past INT_MAX",mbstowcs(w,"A",(size_t)INT32_MAX+1)==1 && handler_calls==3);
+    expect("a count past INT_MAX, wide",wcstombs(b,L"A",(size_t)INT32_MAX+1)==1 && handler_calls==3);
+    expect("NULL source",mbstowcs(w,NULL,8)==(size_t)-1 && handler_calls==4 && errno==EINVAL);
     setlocale(LC_ALL,"C");lc=localeconv();
     expect("numeric locale accepted",setlocale(LC_NUMERIC,".1252")!=NULL);
-    expect("D192 setlocale refreshes retained numeric object",!strcmp(lc->thousands_sep,",") && !*lc->currency_symbol);
-    setlocale(LC_MONETARY,".1252");expect("setlocale refreshes public monetary object",!strcmp(lc->currency_symbol,"$") && lc->frac_digits==2);
+    // "C"'s object stays as it was (native run C14); D192 had it refreshed.
+    struct lconv *numeric=localeconv();
+    expect("other numbers have an object of their own",numeric!=lc && !strcmp(numeric->thousands_sep,",") && !*numeric->currency_symbol && !*lc->thousands_sep);
+    setlocale(LC_MONETARY,".1252");lc=localeconv();
+    expect("other money has an object of its own",lc!=numeric && !strcmp(lc->currency_symbol,"$") && lc->frac_digits==2);
     setlocale(LC_ALL,".1252");lc=localeconv();
     expect("observed int_curr_symbol is USD without a separator (Windows probe, D191)",!strcmp(lc->int_curr_symbol,"USD") && lc->_W_int_curr_symbol[3]==0);
     _set_invalid_parameter_handler(NULL);

@@ -2,7 +2,7 @@
 //! `crt::float`'s digits. `_ecvt` and `_fcvt` return the calling runtime's own
 //! buffer.
 
-use crt::float::{CVT_BUF, OLD_DIGITS, cvt_digits, gcvt, nonfinite};
+use crt::float::{CVT_BUF, OLD_DIGITS, cvt_digits, gcvt, gcvt_room, nonfinite};
 use guest_common::ptr::GuestPtr;
 
 use crate::errno::{self, EINVAL, ERANGE};
@@ -77,13 +77,13 @@ fn ecvt_fcvt_s(
     fraction: bool,
 ) -> i32 {
     if buf.is_null() || size == 0 || size > isize::MAX as usize || to.is_missing() {
-        return invalid::fail_in(st, EINVAL);
+        return invalid::fail_late(st, EINVAL);
     }
     let (out, n, dec, neg) = cvt(st, value, count, fraction);
-    if n + 1 > size {
-        // Inferred: a buffer too small for the digits is emptied, `ERANGE`.
+    if n + 2 > size {
+        // There has to be room for a digit that rounding adds (native run C12).
         buf.write(0);
-        return invalid::fail_with(st, ERANGE, ERANGE);
+        return invalid::fail_late_with(st, ERANGE, ERANGE);
     }
     put_cvt(buf, &out[..n], dec, neg, to);
     0
@@ -143,24 +143,18 @@ pub fn gcvt_in(st: impl Runtime, value: f64, digits: i32, buf: GuestPtr<u8>) -> 
     buf
 }
 
-/// As many digits as the buffer has bytes, or more, are `ERANGE` in msvcrt (native
-/// run 52106714478, D1418).
-pub fn gcvt_s_in<R: Runtime>(st: R, buf: GuestPtr<u8>, size: usize, value: f64, digits: i32) -> i32 {
-    if buf.is_null() || size == 0 {
-        return invalid::fail_in(st, EINVAL);
-    }
-    if R::LEGACY && digits >= 0 && digits as usize >= size {
-        buf.write(0);
-        errno::set_in(st, ERANGE);
-        return ERANGE;
-    }
-    if digits < 0 || digits as usize >= size {
-        return invalid::fail_in(st, EINVAL);
+/// A buffer without room for all the digits is `ERANGE`, also when the text is shorter
+/// for want of the zeros at its end (native runs 52106714478, D1418, C11 and C12). The
+/// handler finds the old `errno`.
+pub fn gcvt_s_in(st: impl Runtime, buf: GuestPtr<u8>, size: usize, value: f64, digits: i32) -> i32 {
+    if buf.is_null() || size == 0 || digits < 0 {
+        return invalid::fail_late(st, EINVAL);
     }
     let (out, n) = gcvt_text(st, value, digits);
-    if n + 1 > size {
+    let room = if value.is_finite() { gcvt_room(value, digits, most(st)) } else { n + 1 };
+    if digits as usize >= size || room > size {
         buf.write(0);
-        return invalid::fail_with(st, ERANGE, ERANGE);
+        return invalid::fail_late_with(st, ERANGE, ERANGE);
     }
     put_text(buf, &out[..n]);
     0

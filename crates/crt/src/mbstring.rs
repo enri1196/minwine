@@ -2,8 +2,8 @@
 //! code page, whose lead bytes `lead` names. A character is one byte, or a
 //! lead byte and the byte after it, whose value is `lead << 8 | trail` (as
 //! `_mbschr` takes it, D796). A lead byte with nothing after it (the
-//! terminator) ends the string, as for `_mbschr` (inferred: Learn does not
-//! say what an incomplete character does).
+//! terminator) is a half character, which most functions leave out; what the
+//! others do with it is native runs C24 and C26 (D1463).
 //!
 //! The DLL reads the guest's bytes up to the terminator (`s`, without it)
 //! and applies the answer; the functions that change a string in place take
@@ -38,63 +38,87 @@ pub fn whole(s: &[u8], lead: impl Fn(u8) -> bool + Copy) -> usize {
     chars(s, lead).last().map_or(0, |(at, c)| at + if c > 0xff { 2 } else { 1 })
 }
 
+/// Whether a character begins at byte `at` of `s`.
+pub fn begins_at(s: &[u8], at: usize, lead: impl Fn(u8) -> bool + Copy) -> bool {
+    let mut i = 0;
+    while i < at.min(s.len()) {
+        i += width(s[i], lead);
+    }
+    i == at
+}
+
+/// Whether `s` ends in half a character.
+pub fn cut(s: &[u8], lead: impl Fn(u8) -> bool + Copy) -> bool {
+    whole(s, lead) < s.len()
+}
+
 /// Whether character `c` is one of the characters of `set`.
 fn in_set(c: u32, set: &[u8], lead: impl Fn(u8) -> bool + Copy) -> bool {
     chars(set, lead).any(|(_, x)| x == c)
 }
 
 /// `_mbsspn` (Learn "strspn, wcsspn, _mbsspn"): the bytes of the leading
-/// characters of `s` that are all in `set`.
+/// characters of `s` that are all in `set`. Half a character in the set of this
+/// function and the next two stands for every one.
 pub fn spn(s: &[u8], set: &[u8], lead: impl Fn(u8) -> bool + Copy) -> usize {
+    if cut(set, lead) {
+        return s.len();
+    }
     chars(s, lead).find(|&(_, c)| !in_set(c, set, lead)).map_or_else(|| whole(s, lead), |(at, _)| at)
 }
 
 /// `_mbscspn` (Learn "strcspn, wcscspn, _mbscspn"): the bytes of the
-/// leading characters of `s` none of which is in `set`.
+/// leading characters of `s` none of which is in `set`, half a one at the end
+/// among them.
 pub fn cspn(s: &[u8], set: &[u8], lead: impl Fn(u8) -> bool + Copy) -> usize {
-    pbrk(s, set, lead).unwrap_or_else(|| whole(s, lead))
+    if cut(set, lead) { 0 } else { pbrk(s, set, lead).unwrap_or(s.len()) }
 }
 
 /// `_mbspbrk` (Learn "strpbrk, wcspbrk, _mbspbrk"): the offset of the first
 /// character of `s` that is in `set`.
 pub fn pbrk(s: &[u8], set: &[u8], lead: impl Fn(u8) -> bool + Copy) -> Option<usize> {
+    if cut(set, lead) {
+        return (!s.is_empty()).then_some(0);
+    }
     chars(s, lead).find(|&(_, c)| in_set(c, set, lead)).map(|(at, _)| at)
 }
 
 /// `_mbsrchr` (Learn "strrchr, wcsrchr, _mbsrchr"): the offset of the last
-/// character equal to `c`; 0 finds the terminator, at `s.len()`.
+/// character equal to `c`; 0 finds the terminator, at `s.len()`, and so does
+/// any that is not there when half a character ends `s`.
 pub fn rchr(s: &[u8], c: u32, lead: impl Fn(u8) -> bool + Copy) -> Option<usize> {
     if c == 0 {
         return Some(s.len());
     }
-    chars(s, lead).filter(|&(_, x)| x == c).last().map(|(at, _)| at)
+    chars(s, lead).filter(|&(_, x)| x == c).last().map(|(at, _)| at).or_else(|| cut(s, lead).then_some(s.len()))
 }
 
 /// `_mbsstr` (Learn "strstr, wcsstr, _mbsstr"): the offset of the first
 /// occurrence of `sub` that starts on a character of `s`; an empty `sub`
-/// is found at 0.
+/// is found at 0. Half a character that ends `sub` is found as the first byte of a whole one
+/// too (native run C26).
 pub fn find(s: &[u8], sub: &[u8], lead: impl Fn(u8) -> bool + Copy) -> Option<usize> {
     if sub.is_empty() {
         return Some(0);
     }
-    let end = whole(s, lead);
-    chars(s, lead).map(|(at, _)| at).find(|&at| s[at..end].starts_with(sub))
+    chars(s, lead).map(|(at, _)| at).chain([whole(s, lead)]).find(|&at| s[at..].starts_with(sub))
 }
 
-/// `_mbscmp` and, with `fold` mapping single bytes to lowercase,
-/// `_mbsicmp` (Learn "strcmp, wcscmp, _mbscmp", "_stricmp, ..., _mbsicmp"):
-/// character by character, by value; -1, 0 or 1. A double-byte character
-/// is compared as it is (inferred).
-pub fn cmp(a: &[u8], b: &[u8], lead: impl Fn(u8) -> bool + Copy, fold: impl Fn(u8) -> u8) -> i32 {
-    let f = |c: u32| if c <= 0xff { u32::from(fold(c as u8)) } else { c };
+/// `_mbscmp` and the functions that compare without case (Learn "strcmp,
+/// wcscmp, _mbscmp", "_stricmp, ..., _mbsicmp"): character by character, by
+/// what `fold` makes of each; -1, 0 or 1. `None` when they come to one of
+/// which it makes nothing.
+pub fn cmp(a: &[u8], b: &[u8], lead: impl Fn(u8) -> bool + Copy, fold: impl Fn(u32) -> Option<u32>) -> Option<i32> {
     let (mut x, mut y) = (chars(a, lead), chars(b, lead));
+    let next = |c: Option<(usize, u32)>| c.map_or(Some(None), |(_, c)| fold(c).map(Some));
     loop {
-        match (x.next().map(|(_, c)| f(c)), y.next().map(|(_, c)| f(c))) {
-            (None, None) => return 0,
-            (None, Some(_)) => return -1,
-            (Some(_), None) => return 1,
-            (Some(p), Some(q)) if p != q => return if p < q { -1 } else { 1 },
-            _ => {}
+        // The end is before every character.
+        let (p, q) = (next(x.next())?, next(y.next())?);
+        if p != q {
+            return Some(if p < q { -1 } else { 1 });
+        }
+        if p.is_none() {
+            return Some(0);
         }
     }
 }
@@ -123,7 +147,7 @@ impl Bytes for [u8] {
 /// `_mbsrev` (Learn "_strrev, _wcsrev, _mbsrev"): the characters of the
 /// `n`-byte string reversed in place, each double-byte character's bytes in
 /// their order. An incomplete last character is cut: its lead byte becomes
-/// the terminator (inferred).
+/// the terminator.
 pub fn rev<B: Bytes + ?Sized>(s: &mut B, n: usize, lead: impl Fn(u8) -> bool) {
     // Swap each pair first, so that reversing the whole puts them back.
     let mut n = n;
@@ -154,31 +178,35 @@ pub fn rev<B: Bytes + ?Sized>(s: &mut B, n: usize, lead: impl Fn(u8) -> bool) {
     }
 }
 
-/// `_mbslwr_s` and `_mbsupr_s` (Learn): each single-byte character of the
-/// `n`-byte string through `map`, in place; double-byte characters keep
-/// their bytes (partial: Windows maps the letters of code pages whose
-/// double-byte characters have case, which minwine's multibyte code pages
-/// do not have, D435).
-pub fn map_case<B: Bytes + ?Sized>(s: &mut B, n: usize, lead: impl Fn(u8) -> bool, map: impl Fn(u8) -> u8) {
+/// `_mbslwr`, `_mbsupr` and their `_s` forms (Learn): each character of the
+/// `n`-byte string through `map`, in place, a double-byte one to a double-byte
+/// one. At one that `page` has not, half a one among them, the string is
+/// emptied and the answer is false; those before it are mapped by then.
+pub fn map_case<B: Bytes + ?Sized>(s: &mut B, n: usize, page: Page, map: impl Fn(u32) -> u32) -> bool {
     let mut i = 0;
     while i < n {
         let b = s.get(i);
-        if lead(b) && i + 1 < n {
-            i += 2;
+        if !page.lead(b) {
+            let m = map(b.into()) as u8;
+            if m != b {
+                s.set(i, m);
+            }
+            i += 1;
             continue;
         }
-        let m = map(b);
-        if m != b {
-            s.set(i, m);
+        let c = u32::from(b) << 8 | if i + 1 < n { u32::from(s.get(i + 1)) } else { 0 };
+        if !page.assigned(c) {
+            s.set(0, 0);
+            return false;
         }
-        i += 1;
+        let m = map(c);
+        if m != c {
+            s.set(i, (m >> 8) as u8);
+            s.set(i + 1, m as u8);
+        }
+        i += 2;
     }
-}
-
-/// `_ismbcspace` (Learn "_ismbc routines"): `c` is 0x20 or 0x09 to 0x0D;
-/// Learn's table names no double-byte white space.
-pub fn mbc_space(c: u32) -> bool {
-    c == 0x20 || (0x09..=0x0d).contains(&c)
+    true
 }
 
 // ------------------------------------------- the multibyte code page (D896)
@@ -308,11 +336,39 @@ impl Page {
         c <= 0xffff && self.lead((c >> 8) as u8) && self.trail(c as u8)
     }
 
-    /// A character of the page: a single byte that is no lead byte, or a
-    /// legal double-byte character (`_mbsnbset`'s "valid multibyte
-    /// character").
+    /// Whether the page has the double-byte character `c`. Of 932 by Microsoft's
+    /// published table: the JIS rows, NEC's row 13 and its selection of IBM's
+    /// characters, IBM's, and the private ones; of the other pages every
+    /// [`legal`](Page::legal) one (inferred).
+    pub fn assigned(self, c: u32) -> bool {
+        self.legal(c) && (!self.kanji() || class_932(c) != 0)
+    }
+
+    /// The other case, as `upper` says, of double-byte letter `c`: 932's wide Latin,
+    /// Greek and Cyrillic ones (native run C26). Windows' `_mbctolower` also gives one of
+    /// two equal characters of NEC and IBM for the other, and this does not.
+    pub fn double_case(self, c: u32, upper: bool) -> u32 {
+        if !self.kanji() {
+            return c;
+        }
+        match (c, upper) {
+            (0x8260..=0x8279, false) => c + 0x21,
+            (0x8281..=0x829a, true) => c - 0x21,
+            (0x839f..=0x83b6, false) => c + 0x20,
+            (0x83bf..=0x83d6, true) => c - 0x20,
+            // The small ones leave out 0x7F.
+            (0x8440..=0x844e, false) => c + 0x30,
+            (0x844f..=0x8460, false) => c + 0x31,
+            (0x8470..=0x847e, true) => c - 0x30,
+            (0x8480..=0x8491, true) => c - 0x31,
+            _ => c,
+        }
+    }
+
+    /// Whether `c` is a character by itself: a byte that is no lead byte, or a lead byte
+    /// and any other but 0, as the `_mbsset_s` forms want it (native runs C16 and C17).
     pub fn valid(self, c: u32) -> bool {
-        if c <= 0xff { !self.lead(c as u8) } else { self.legal(c) }
+        if c <= 0xff { !self.lead(c as u8) } else { self.lead((c >> 8) as u8) && c & 0xff != 0 }
     }
 }
 
@@ -336,22 +392,28 @@ pub fn byte_type(page: Page, b: u8, prev: i32, single: bool) -> i32 {
 
 /// `_mbsbtype` (Learn): the type of byte `count` of the string `at` reads,
 /// each byte typed after the one before it (invalid bytes before it
-/// ignored); a terminator at or before `count` is `_MBC_ILLEGAL`. On a
-/// page without lead bytes every byte is `_MBC_SINGLE`, the terminator too
-/// (D897, r3 `mbcs-0-mbsbtype-*-at-nul result=0`).
-pub fn string_byte_type(at: impl Fn(usize) -> u8, count: usize, page: Page, single: impl Fn(u8) -> bool) -> i32 {
+/// ignored); the terminator at `count` is `_MBC_ILLEGAL`, and one before it
+/// `None`, for the caller to report. On a page without lead bytes every byte is
+/// `_MBC_SINGLE`, the terminator too (D897, r3 `mbcs-0-mbsbtype-*-at-nul
+/// result=0`).
+pub fn string_byte_type(
+    at: impl Fn(usize) -> u8,
+    count: usize,
+    page: Page,
+    single: impl Fn(u8) -> bool,
+) -> Option<i32> {
     if !(0..=255u8).any(|b| page.lead(b)) {
-        return MBC_SINGLE;
+        return Some(MBC_SINGLE);
     }
     let mut t = MBC_ILLEGAL;
     for i in 0..=count {
         let b = at(i);
         if b == 0 {
-            return MBC_ILLEGAL;
+            return (i == count).then_some(MBC_ILLEGAL);
         }
         t = byte_type(page, b, t, single(b));
     }
-    t
+    Some(t)
 }
 
 /// `_mbsnbcnt` (Learn): the bytes of the first `count` characters of `s`.
@@ -408,8 +470,10 @@ pub fn fill<B: Bytes + ?Sized>(s: &mut B, n: usize, c: u32) {
 /// `_mbstok`'s scan of `s` (Learn "strtok, ..., _mbstok"): the token's
 /// start and end offsets and the offset the next scan starts at, or `None`
 /// when only delimiters are left. Delimiters are characters of `set`; a
-/// double-byte delimiter after the token is two bytes the caller clears.
+/// double-byte delimiter after the token is two bytes the caller clears. Half
+/// a character in `set` is none.
 pub fn token(s: &[u8], set: &[u8], lead: impl Fn(u8) -> bool + Copy) -> Option<(usize, usize, usize)> {
+    let set = &set[..whole(set, lead)];
     let start = spn(s, set, lead);
     if start >= whole(s, lead) {
         return None;
@@ -427,10 +491,11 @@ pub fn token(s: &[u8], set: &[u8], lead: impl Fn(u8) -> bool + Copy) -> Option<(
 
 /// `_mbcjistojms` (Learn): a JIS X 0208 character, both bytes 0x21 to
 /// 0x7E, as Shift JIS (code page 932): the standard's row and cell
-/// arithmetic. `None` outside that range (`EILSEQ`).
+/// arithmetic, the upper half of `c` left out (native run C24). `None` outside
+/// that range (`EILSEQ`).
 pub fn jis_to_jms(c: u32) -> Option<u32> {
-    let (h, l) = (c >> 8, c & 0xff);
-    if c > 0xffff || !(0x21..=0x7e).contains(&h) || !(0x21..=0x7e).contains(&l) {
+    let (h, l) = (c >> 8 & 0xff, c & 0xff);
+    if !(0x21..=0x7e).contains(&h) || !(0x21..=0x7e).contains(&l) {
         return None;
     }
     let s1 = ((h + 1) >> 1) + if h <= 0x5e { 0x70 } else { 0xb0 };
@@ -577,33 +642,51 @@ pub const DB_DIGIT: u8 = 0x08;
 pub const DB_SPACE: u8 = 0x10;
 pub const DB_PUNCT: u8 = 0x20;
 pub const DB_BLANK: u8 = 0x40;
+/// `_ismbcprint` alone has it.
+pub const DB_PRINT: u8 = 0x80;
 
 /// The classes of a legal double-byte character of code page 932, as the
-/// `_ismbc*` functions answer for it (D897). r3 observes `_ismbcalpha` and
-/// `_ismbcupper(0x8260)`, `_ismbclower(0x8281)`, `_ismbcdigit(0x824F)`,
-/// `_ismbcspace(0x8140)`, `_ismbcprint(0x8140)`, not `_ismbcgraph(0x8140)`,
-/// and `_ismbcpunct(0x8141)`: the Unicode classes of the characters, which
-/// Learn's tables do not give. The rest is inferred from JIS X 0208's
-/// published layout, each row classed as those samples are: row 1 the
-/// ideographic space (white space and blank) and symbols (punctuation; the
-/// iteration and length marks and the ideographic marks of 0x8152 to
-/// 0x815B letters), row 2's assigned symbols, row 3's full-width digits and
-/// Latin letters, rows 4 and 5 kana, rows 6 and 7 Greek and Cyrillic
-/// letters with their case, row 8 box drawing, and the kanji of levels 1
-/// and 2 letters. Vendor rows (NEC, IBM) are not classed.
+/// `_ismbc*` functions answer for it (native run C30): rows 1 to 8, NEC's row 13, the kanji of
+/// levels 1 and 2, NEC's selection of IBM's characters, the private rows and IBM's own.
 pub fn class_932(c: u32) -> u8 {
     if !Page(932).legal(c) {
         return 0;
     }
     match c {
         0x8140 => DB_SPACE | DB_BLANK,
-        0x8152..=0x8155 | 0x8158..=0x815b => DB_ALPHA,
-        0x8141..=0x81ac | 0x81b8..=0x81bf | 0x81c8..=0x81ce | 0x81da..=0x81e8 | 0x81f0..=0x81f7 | 0x81fc => DB_PUNCT,
+        0x8152..=0x8155 | 0x8157..=0x815b => DB_ALPHA,
+        0x81f0 => DB_ALPHA | DB_UPPER,
+        0x8141..=0x8149
+        | 0x814c
+        | 0x814e
+        | 0x8151
+        | 0x8156
+        | 0x815c..=0x815f
+        | 0x8163..=0x817a
+        | 0x817c..=0x817e
+        | 0x8180
+        | 0x818b..=0x818d
+        | 0x8193..=0x8198
+        | 0x81a6
+        | 0x81f1
+        | 0x81f5..=0x81f7
+        | 0x8780..=0x8781
+        | 0xeefb..=0xeefc
+        | 0xfa56..=0xfa57 => DB_PUNCT,
+        0x814a..=0x81ac | 0x81b8..=0x81bf | 0x81c8..=0x81ce | 0x81da..=0x81e8 | 0x81f2..=0x81f4 | 0x81fc => DB_PRINT,
         0x824f..=0x8258 => DB_DIGIT,
         0x8260..=0x8279 | 0x839f..=0x83b6 | 0x8440..=0x8460 => DB_ALPHA | DB_UPPER,
         0x8281..=0x829a | 0x83bf..=0x83d6 | 0x8470..=0x8491 => DB_ALPHA | DB_LOWER,
         0x829f..=0x82f1 | 0x8340..=0x8396 | 0x889f..=0x9872 | 0x989f..=0xeaa4 => DB_ALPHA,
-        0x849f..=0x84be => DB_PUNCT,
+        0x8754..=0x875d | 0xed40..=0xeeec | 0xeeef..=0xeef8 | 0xfa40..=0xfa53 | 0xfa5c..=0xfc4b => DB_ALPHA,
+        0x849f..=0x84be
+        | 0x8740..=0x8753
+        | 0x875f..=0x8775
+        | 0x877e
+        | 0x8782..=0x879c
+        | 0xeef9..=0xeefa
+        | 0xf040..=0xf9fc
+        | 0xfa54..=0xfa5b => DB_PRINT,
         _ => 0,
     }
 }
@@ -654,9 +737,15 @@ mod tests {
         assert_eq!(pbrk(&s, b"a", none), Some(1));
         assert_eq!(spn(&s, &[0x82, b'a'], sjis), 2);
         assert_eq!(cspn(&s, b"a", sjis), 2);
-        // An incomplete last character is not a character of the string.
+        // Half a character at the end (native runs C24 and C26).
         assert_eq!(spn(&[b'a', 0x82], b"a", sjis), 1);
-        assert_eq!(cspn(&[b'a', 0x82], b"b", sjis), 1);
+        assert_eq!(cspn(&[b'a', 0x82], b"b", sjis), 2);
+        assert_eq!(pbrk(&[b'a', 0x82], b"b", sjis), None);
+        // One in the set stands for every character.
+        for s in [&b"aB\x82"[..], b"aB\x82`zZ", b"\x82", b"\xb1zZ"] {
+            assert_eq!((spn(s, b"q\x82", sjis), cspn(s, b"q\x82", sjis)), (s.len(), 0));
+        }
+        assert_eq!((pbrk(b"aB", b"q\x82", sjis), pbrk(b"\x82", b"q\x82", sjis)), (Some(0), Some(0)));
     }
 
     #[test]
@@ -674,12 +763,26 @@ mod tests {
         // "a" inside a double-byte character does not start a match.
         assert_eq!(find(&s, b"ax", sjis), None);
         assert_eq!(find(&s, b"ax", none), Some(2));
+        // Half a character at the end (native run C26).
+        let cut = b"aB\x82";
+        assert_eq!(
+            (rchr(cut, 0x71, sjis), rchr(cut, 0x61, sjis), rchr(b"\x82", 0x61, sjis)),
+            (Some(3), Some(0), Some(1))
+        );
+        assert_eq!(
+            (find(cut, b"\x82", sjis), find(cut, b"B\x82", sjis), find(b"\x82", b"\x82", sjis)),
+            (Some(2), Some(1), Some(0))
+        );
+        assert_eq!((find(b"aB\x82/zZ", b"\x82", sjis), find(b"\x81\x82", b"\x82", sjis)), (Some(2), None));
     }
 
     #[test]
     fn comparisons() {
-        let id = |b: u8| b;
-        let low = |b: u8| b.to_ascii_lowercase();
+        let id = Some;
+        let low = |c: u32| Some(if (0x41..=0x5a).contains(&c) { c + 0x20 } else { c });
+        let cmp = |a: &[u8], b: &[u8], lead: fn(u8) -> bool, fold: fn(u32) -> Option<u32>| {
+            super::cmp(a, b, lead, fold).unwrap_or(i32::MAX)
+        };
         assert_eq!(cmp(b"abc", b"abc", none, id), 0);
         assert_eq!(cmp(b"abc", b"abd", none, id), -1);
         assert_eq!(cmp(b"abd", b"abc", none, id), 1);
@@ -692,7 +795,15 @@ mod tests {
         assert_eq!(cmp(b"\xff", b"a", none, id), 1, "bytes compare unsigned");
         // A double-byte character is above every single byte.
         assert_eq!(cmp(&[0x82, 0x41], b"\xff", sjis, id), 1);
-        assert_eq!(cmp(&[0x82, 0x41], &[0x82, 0x61], sjis, low), -1, "double-byte characters do not fold");
+        // `_mbsicmp` on 932 (native run C26).
+        let page =
+            |c: u32| if c > 0xff { Page(932).assigned(c).then(|| Page(932).double_case(c, false)) } else { Some(c) };
+        assert_eq!(cmp(b"\x82`z", b"\x82\x81z", sjis, page), 0);
+        assert_eq!(cmp(b"\x82`z", b"\x82\x82z", sjis, page), -1);
+        for bad in [&b"a\x82/"[..], b"a\x81\xad"] {
+            assert_eq!((cmp(b"a\x82", bad, sjis, page), cmp(bad, b"a\x82`", sjis, page)), (i32::MAX, i32::MAX));
+            assert_eq!((cmp(bad, b"", sjis, page), cmp(bad, b"b", sjis, page)), (1, -1), "not reached");
+        }
     }
 
     #[test]
@@ -712,27 +823,45 @@ mod tests {
     }
 
     #[test]
-    fn case_maps_single_bytes_only() {
-        let up = |b: u8| b.to_ascii_uppercase();
-        let mut s = [b'a', 0x82, b'a', b'z', b'!'];
-        map_case(&mut s[..], 5, sjis, up);
-        assert_eq!(s, [b'A', 0x82, b'a', b'Z', b'!']);
+    fn case_in_place() {
+        extern crate alloc;
+        // Native run C26's texts on 932, `_mbslwr` and `_mbsupr`.
+        let page = Page(932);
+        let map = |s: &str, upper: bool| {
+            let mut s: alloc::vec::Vec<u8> = s.chars().map(|c| c as u8).collect();
+            let single = |c: u32| if upper { (c as u8).to_ascii_uppercase() } else { (c as u8).to_ascii_lowercase() };
+            let n = s.len();
+            let whole =
+                map_case(&mut s[..], n, page, |c| if c > 0xff { page.double_case(c, upper) } else { single(c).into() });
+            (whole, s)
+        };
+        assert_eq!(map("aB\u{82}`zZ", false), (true, b"ab\x82\x81zz".to_vec()));
+        assert_eq!(map("aB\u{82}\u{81}zZ", true), (true, b"AB\x82`ZZ".to_vec()));
+        assert_eq!(map("aB\u{82}", false), (false, b"\0b\x82".to_vec()));
+        assert_eq!(map("aB\u{82}/zZ", true), (false, b"\0B\x82/zZ".to_vec()));
+        assert_eq!(map("aB\u{81}\u{ad}zZ", false), (false, b"\0b\x81\xadzZ".to_vec()));
         let mut s = [b'a', 0x82, b'a'];
-        map_case(&mut s[..], 3, none, up);
+        assert!(map_case(&mut s[..], 3, Page(0), |c| (c as u8).to_ascii_uppercase().into()));
         assert_eq!(s, [b'A', 0x82, b'A']);
-        // A lead byte at the end is mapped as a byte.
-        let mut s = [b'q', 0x82];
-        map_case(&mut s[..], 2, sjis, up);
-        assert_eq!(s, [b'Q', 0x82]);
     }
 
     #[test]
-    fn white_space() {
-        for c in [0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20] {
-            assert!(mbc_space(c));
-        }
-        for c in [0x08, 0x0e, 0x1f, 0x21, 0xa0, 0x8140, 0] {
-            assert!(!mbc_space(c));
+    fn double_byte_letters_have_two_cases() {
+        // The ends of the ranges of native run C26's "other cases of page 932".
+        let page = Page(932);
+        for (upper, lower) in [
+            (0x8260, 0x8281),
+            (0x8279, 0x829a),
+            (0x839f, 0x83bf),
+            (0x83b6, 0x83d6),
+            (0x8440, 0x8470),
+            (0x844e, 0x847e),
+            (0x844f, 0x8480),
+            (0x8460, 0x8491),
+        ] {
+            assert_eq!((page.double_case(upper, false), page.double_case(lower, true)), (lower, upper));
+            assert_eq!((page.double_case(upper, true), page.double_case(lower, false)), (upper, lower));
+            assert_eq!(Page(936).double_case(upper, false), upper);
         }
     }
 
@@ -761,7 +890,14 @@ mod tests {
         }
         assert!(p.legal(0x8140) && p.legal(0xfcfc) && p.legal(0xe07e));
         assert!(!p.legal(0x817f) && !p.legal(0x8130) && !p.legal(0xa040) && !p.legal(0x41) && !p.legal(0x18140));
-        assert!(p.valid(0x41) && !p.valid(0x81) && p.valid(0x82a0) && !p.valid(0x827f));
+        assert!(
+            p.valid(0x41)
+                && !p.valid(0x81)
+                && p.valid(0x82a0)
+                && p.valid(0x827f)
+                && !p.valid(0x8200)
+                && !p.valid(0x15c)
+        );
         let none = Page(0);
         assert_eq!((0..=255u8).map(|b| none.bits(b)).max(), Some(0));
         assert!(none.valid(0x81) && !none.valid(0x8140));
@@ -828,13 +964,13 @@ mod tests {
         }
         let s = [b'a', 0x82, 0xa0, b'b'];
         let at = |i: usize| s.get(i).copied().unwrap_or(0);
-        let types: [i32; 5] = core::array::from_fn(|i| string_byte_type(at, i, p, print));
-        assert_eq!(types, [MBC_SINGLE, MBC_LEAD, MBC_TRAIL, MBC_SINGLE, MBC_ILLEGAL]);
+        let types: [Option<i32>; 6] = core::array::from_fn(|i| string_byte_type(at, i, p, print));
+        assert_eq!(types[..5], [MBC_SINGLE, MBC_LEAD, MBC_TRAIL, MBC_SINGLE, MBC_ILLEGAL].map(Some));
+        assert_eq!(types[5], None, "past the end (native run C26)");
         // A page without lead bytes: every byte single, the terminator too
         // (r3 `mbcs-0-mbsbtype-*`, D897).
-        assert_eq!(string_byte_type(at, 2, Page(0), print), MBC_SINGLE);
-        assert_eq!(string_byte_type(at, 4, Page(0), print), MBC_SINGLE);
-        assert_eq!(string_byte_type(at, 4, p, print), MBC_ILLEGAL);
+        assert_eq!(string_byte_type(at, 2, Page(0), print), Some(MBC_SINGLE));
+        assert_eq!(string_byte_type(at, 4, Page(0), print), Some(MBC_SINGLE));
     }
 
     #[test]
@@ -846,6 +982,7 @@ mod tests {
         assert_eq!((nccnt(&s, 0, sjis), nccnt(&s, 1, sjis), nccnt(&s, 2, sjis), nccnt(&s, 3, sjis)), (0, 1, 1, 2));
         assert_eq!(nccnt(&s, 9, sjis), 3);
         assert_eq!((char_count(&s, sjis), char_count(&s, none)), (3, 5));
+        assert!(begins_at(&s, 1, sjis) && !begins_at(&s, 2, sjis) && begins_at(&s, 2, none));
         assert_eq!((dec(&s[..3], sjis), dec(&s[..1], sjis), dec(&s[..3], none)), (1, 0, 2));
     }
 
@@ -866,6 +1003,8 @@ mod tests {
         assert_eq!(token(&s[4..], b",", sjis), Some((0, 1, 2)));
         assert_eq!(token(b",,", b",", none), None);
         assert_eq!(token(b"ab", b",", none), Some((0, 2, 2)));
+        // Half a character in the set is none (native run C26).
+        assert_eq!(token(b"aB\x82/zZ", b"z\x82", sjis), Some((0, 4, 5)));
         // A trail byte equal to a delimiter is not one.
         assert_eq!(token(&[0x81, b',', b'x'], b",", sjis), Some((0, 3, 3)));
     }
@@ -878,9 +1017,10 @@ mod tests {
             assert_eq!(jis_to_jms(jis), Some(jms), "{jis:04x}");
             assert_eq!(jms_to_jis(jms), Some(jis), "{jms:04x}");
         }
-        for bad in [0x2020, 0x217f, 0x7f21, 0x12121, 0x41] {
+        for bad in [0x2020, 0x217f, 0x7f21, 0x41] {
             assert_eq!(jis_to_jms(bad), None);
         }
+        assert_eq!(jis_to_jms(0x12121), Some(0x8140), "the upper half does not count (native run C24)");
         for bad in [0x8130, 0x817f, 0xa040, 0xf040, 0x41] {
             assert_eq!(jms_to_jis(bad), None, "{bad:04x}");
         }
@@ -946,6 +1086,10 @@ mod tests {
         assert_eq!(
             (class_932(0x82a0), class_932(0x889f), class_932(0x817f), class_932(0x8259)),
             (DB_ALPHA, DB_ALPHA, 0, 0)
+        );
+        assert_eq!(
+            (class_932(0x81f0), class_932(0x817b), class_932(0x84a0), class_932(0x81f7)),
+            (DB_ALPHA | DB_UPPER, DB_PRINT, DB_PRINT, DB_PUNCT)
         );
     }
 

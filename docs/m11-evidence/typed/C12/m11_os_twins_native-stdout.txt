@@ -1,0 +1,253 @@
+names 815 resolved yes
+FAIL os.errno _get_tzname.small
+  _get_tzname.small: errno 2222, handler 0, _doserrno 4444
+time_zone done
+FAIL os-env _wgetenv.first-use
+FAIL os.errno _wgetenv_s
+FAIL os.handler _wgetenv_s
+  _wgetenv_s: errno 2222, handler 0, _doserrno 4444
+environment done
+locales done
+k1 done
+faults _itoa
+FAIL os.errno _itoa
+FAIL os.handler _itoa
+  _itoa: errno 2222, handler 0, _doserrno 4444
+faults _ltoa
+FAIL os.errno _ltoa
+FAIL os.handler _ltoa
+  _ltoa: errno 2222, handler 0, _doserrno 4444
+faults _ultoa
+FAIL os.errno _ultoa
+FAIL os.handler _ultoa
+  _ultoa: errno 2222, handler 0, _doserrno 4444
+faults _i64toa
+FAIL os.errno _i64toa
+FAIL os.handler _i64toa
+  _i64toa: errno 2222, handler 0, _doserrno 4444
+faults _ui64toa
+FAIL os.errno _ui64toa
+FAIL os.handler _ui64toa
+  _ui64toa: errno 2222, handler 0, _doserrno 4444
+convert done
+strings done
+faults bsearch
+FAIL os.errno bsearch
+FAIL os.handler bsearch
+  bsearch: errno 2222, handler 0, _doserrno 4444
+FAIL os.handler _difftime64
+  _difftime64: errno 22, handler 0, _doserrno 4444
+sorts_paths_time_heap done
+invalid_and_threads done
+FAIL os.errno _wmkdir.null
+FAIL os.handler _wmkdir.null
+  _wmkdir.null: errno 2, handler 0, _doserrno 3
+faults _findclose
+FAIL os.errno _findclose
+  _findclose: errno 2222, handler 0, _doserrno 4444
+descriptors done
+faults _fputc_nolock
+FAIL os.errno _fputc_nolock
+FAIL os.handler _fputc_nolock
+  _fputc_nolock: errno 2222, handler 0, _doserrno 4444
+faults _lock_file
+FAIL os.errno _lock_file
+FAIL os.handler _lock_file
+  _lock_file: errno 2222, handler 0, _doserrno 4444
+faults _unlock_file
+FAIL os.errno _unlock_file
+FAIL os.handler _unlock_file
+  _unlock_file: errno 2222, handler 0, _doserrno 4444
+streams done
+shared_process done
+# m11_os_twins: _o_putchar and _o_puts on stdout
+shared_streams done
+new_handlers done
+faults strtok
+FAIL os.errno strtok
+FAIL os.handler strtok
+  strtok: errno 2222, handler 0, _doserrno 4444
+faults strtok
+FAIL app.errno strtok
+FAIL app.handler strtok
+faults wcstok
+FAIL os.errno wcstok
+FAIL os.handler wcstok
+  wcstok: errno 2222, handler 0, _doserrno 4444
+own_copies done
+terminate_handlers done
+signal_table done
+fmodes done
+FAIL os-mbcs _mbsrchr
+faults _mbsspn
+FAIL os.errno _mbsspn
+FAIL os.handler _mbsspn
+  _mbsspn: errno 2222, handler 0, _doserrno 4444
+faults _mbscspn
+FAIL os.errno _mbscspn
+FAIL os.handler _mbscspn
+  _mbscspn: errno 2222, handler 0, _doserrno 4444
+faults _mbspbrk
+FAIL os.errno _mbspbrk
+FAIL os.handler _mbspbrk
+  _mbspbrk: errno 2222, handler 0, _doserrno 4444
+faults _mbsstr
+FAIL os.errno _mbsstr
+FAIL os.handler _mbsstr
+  _mbsstr: errno 2222, handler 0, _doserrno 4444
+mbcs done
+mbstates done
+FAIL os.errno __stdio_common_vfwprintf.eilseq
+  __stdio_common_vfwprintf.eilseq: errno 2222, handler 0, _doserrno 4444
+FAIL os-printf vfwprintf.os-c
+FAIL ok __stdio_common_vfscanf
+FAIL ok __stdio_common_vfwscanf
+FAIL os-scanf lc
+printfs done
+wide_streams done
+FAIL os.doserrno _findnext64i32.end
+  _findnext64i32.end: errno 2, handler 0, _doserrno 4444
+FAIL os.doserrno _findfirst64i32
+  _findfirst64i32: errno 2, handler 0, _doserrno 4444
+narrow_names done
+strftimes done
+narrow_argv done
+abort_behavior done
+end_threads done
+thread_locales done
+faults _mbstrlen
+FAIL os.errno _mbstrlen
+FAIL os.handler _mbstrlen
+  _mbstrlen: errno 2222, handler 0, _doserrno 4444
+FAIL os.handler _wgetdcwd
+  _wgetdcwd: errno 13, handler 2, _doserrno 15
+FAIL app.handler _wgetdcwd
+faults _itow
+FAIL os.errno _itow
+FAIL os.handler _itow
+  _itow: errno 2222, handler 0, _doserrno 4444
+slice3_group1 ends with 0xC0000005 after 2558 checks
+FAIL os.errno _mkgmtime32.2038
+  _mkgmtime32.2038: errno 2222, handler 0, _doserrno 4444
+FAIL os.handler _difftime32
+  _difftime32: errno 22, handler 0, _doserrno 4444
+FAIL os.errno _strdate_s
+  _strdate_s: errno 34, handler 1, _doserrno 4444
+FAIL os.errno _wstrtime_s
+  _wstrtime_s: errno 34, handler 1, _doserrno 4444
+FAIL os.errno _setsystime
+FAIL os.handler _setsystime
+  _setsystime: errno 2222, handler 0, _doserrno 4444
+FAIL os.errno _findnext32.null
+FAIL os.handler _findnext32.null
+  _findnext32.null: errno 2, handler 0, _doserrno 4444
+FAIL os.errno _findnext32i64.null
+FAIL os.handler _findnext32i64.null
+  _findnext32i64.null: errno 2, handler 0, _doserrno 4444
+FAIL os.errno _findnext64.null
+FAIL os.handler _findnext64.null
+  _findnext64.null: errno 2, handler 0, _doserrno 4444
+FAIL os.handler _getdcwd
+  _getdcwd: errno 13, handler 2, _doserrno 15
+slice3_group2 done
+FAIL os-errno _strerror_s
+faults _wcsset
+FAIL os.errno _wcsset
+FAIL os.handler _wcsset
+  _wcsset: errno 2222, handler 0, _doserrno 4444
+faults _wcsnset
+FAIL os.errno _wcsnset
+FAIL os.handler _wcsnset
+  _wcsnset: errno 2222, handler 0, _doserrno 4444
+faults _ltow
+FAIL os.errno _ltow
+FAIL os.handler _ltow
+  _ltow: errno 2222, handler 0, _doserrno 4444
+FAIL os.errno _ultow
+FAIL os.handler _ultow
+  _ultow: errno 2222, handler 0, _doserrno 4444
+faults _i64tow
+FAIL os.errno _i64tow
+FAIL os.handler _i64tow
+  _i64tow: errno 2222, handler 0, _doserrno 4444
+faults _ui64tow
+FAIL os.errno _ui64tow
+FAIL os.handler _ui64tow
+  _ui64tow: errno 2222, handler 0, _doserrno 4444
+faults _atoldbl
+FAIL os.errno _atoldbl
+FAIL os.handler _atoldbl
+  _atoldbl: errno 2222, handler 0, _doserrno 4444
+faults bsearch_s
+FAIL os.errno bsearch_s
+FAIL os.handler bsearch_s
+  bsearch_s: errno 2222, handler 0, _doserrno 4444
+FAIL os-locale wctob
+FAIL os.errno wctomb_s
+FAIL os.handler wctomb_s
+  wctomb_s: errno 2222, handler 0, _doserrno 4444
+FAIL os.errno fread_s.range
+FAIL os.handler fread_s.range
+  fread_s.range: errno 2222, handler 0, _doserrno 4444
+FAIL os.handler _fseek_nolock
+  _fseek_nolock: errno 22, handler 0, _doserrno 87
+FAIL os.handler _fseeki64_nolock
+  _fseeki64_nolock: errno 22, handler 0, _doserrno 87
+FAIL app.handler _fseek_nolock
+faults _fgetwc_nolock
+FAIL os.errno _fgetwc_nolock
+FAIL os.handler _fgetwc_nolock
+  _fgetwc_nolock: errno 2222, handler 0, _doserrno 4444
+faults _fputwc_nolock
+FAIL os.errno _fputwc_nolock
+FAIL os.handler _fputwc_nolock
+  _fputwc_nolock: errno 2222, handler 0, _doserrno 4444
+faults _ungetc_nolock
+FAIL os.errno _ungetc_nolock
+FAIL os.handler _ungetc_nolock
+  _ungetc_nolock: errno 2222, handler 0, _doserrno 4444
+faults _ungetwc_nolock
+FAIL os.errno _ungetwc_nolock
+FAIL os.handler _ungetwc_nolock
+  _ungetwc_nolock: errno 2222, handler 0, _doserrno 4444
+# m11_os_twins: _o__fputchar, _o__fputwchar and _o__putws on stdout
+
+FAIL os.errno gets_s
+  gets_s: errno 22, handler 1, _doserrno 4444
+FAIL os.errno _getws_s
+  _getws_s: errno 22, handler 1, _doserrno 4444
+FAIL app.errno gets_s
+slice3_group3 ends with 0xC0000005 after 3731 checks
+FAIL os.errno _wctomb_s_l
+FAIL os.handler _wctomb_s_l
+  _wctomb_s_l: errno 2222, handler 0, _doserrno 4444
+slice3_group4 done
+FAIL os.errno _mbsset.invalid
+  _mbsset.invalid: errno 2222, handler 0, _doserrno 4444
+FAIL os-mbcs _mbsset.invalid
+faults _mbsspnp
+FAIL os.errno _mbsspnp
+FAIL os.handler _mbsspnp
+  _mbsspnp: errno 2222, handler 0, _doserrno 4444
+faults _mbstrlen_l
+FAIL os.errno _mbstrlen_l
+FAIL os.handler _mbstrlen_l
+  _mbstrlen_l: errno 2222, handler 0, _doserrno 4444
+faults _mbsnbcmp
+FAIL os.errno _mbsnbcmp
+FAIL os.handler _mbsnbcmp
+  _mbsnbcmp: errno 2222, handler 0, _doserrno 4444
+faults _mbsnbcmp
+FAIL app.errno _mbsnbcmp
+FAIL app.handler _mbsnbcmp
+FAIL os.errno _mbslwr
+FAIL os.handler _mbslwr
+  _mbslwr: errno 2222, handler 0, _doserrno 4444
+faults _mbsnbset
+FAIL os.errno _mbsnbset
+FAIL os.handler _mbsnbset
+  _mbsnbset: errno 2222, handler 0, _doserrno 4444
+slice3_group5 done
+r3_twins done
+exits done
+4403 checks, 119 failures

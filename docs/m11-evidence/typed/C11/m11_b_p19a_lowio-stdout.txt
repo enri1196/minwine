@@ -1,0 +1,15 @@
+_wopen: 1, _write 4, _commit 0, _close 0, a\0d\0ab\0d\0a
+_O_EXCL: -1 EEXIST
+nothing there: -1 ENOENT
+_wopen to read: 4 a\0ab\0a, _write -1 EBADF
+_wcreat: 2 0, read-only 1, to write -1 EACCES
+_SH_DENYNO: 1 1 inherited 1, _SH_DENYRW: 1 -1 EACCES inherited 0
+_wsopen_s: 0 1, to write -1 EACCES
+_wsopen_s of nothing: 2 -1
+_O_TEMPORARY: gone 1
+_lseek: 10 7 5 4, _tell 4, _filelength 10, _eof 0, at 10 _eof 1, before the start -1 EINVAL, then at 10
+_chsize 5: 0, 5 at 2, 8: 0, 8 at 2, 01234\00\00\00
+_chsize, only read: -1, 8
+_locking: 0 at 2, taken -1, past it 0 0, unlocked 0, free 0 0, not locked -1
+_pipe: 0 1 1 inherited 1 1, 4 4 a\0d\0ab, then 0
+_pipe, text: 0 inherited 0 0, 3 a\0d\0ab, 3 a\0ab

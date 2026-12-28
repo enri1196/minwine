@@ -1,0 +1,38 @@
+_findfirst: 6, then -1 ENOENT, _findclose 0
+  . 0x10
+  .. 0x10
+  dir 0x10 0 bytes, created ok 1, read +1, written -1
+  empty 0x20 0 bytes, created ok 1, read +1, written -1
+  five.txt 0x20 5 bytes, created ok 1, read +1, written -1
+  fixed.bat 0x21 3 bytes, created ok 1, read +1, written -1
+_findfirsti64: 6, then -1 ENOENT, _findclose 0
+_findfirst64: 6, then -1 ENOENT, _findclose 0
+_wfindfirst: 6, then -1 ENOENT, _findclose 0
+_wfindfirsti64: 6, then -1 ENOENT, _findclose 0
+_wfindfirst64: 6, then -1 ENOENT, _findclose 0
+one: 1 five.txt 0
+none: -1 ENOENT
+no directory: -1 ENOENT
+p__stat("five.txt", &s): 0 mode 0100666 links 1 size 5 created ok 1 read +1 written -1
+p__wstat(L"five.txt", &s): 0 mode 0100666 links 1 size 5 created ok 1 read +1 written -1
+p__stati64("five.txt", &i): 0 mode 0100666 links 1 size 5 created ok 1 read +1 written -1
+p__wstati64(L"five.txt", &i): 0 mode 0100666 links 1 size 5 created ok 1 read +1 written -1
+p__wstat64(L"five.txt", &l): 0 mode 0100666 links 1 size 5 created ok 1 read +1 written -1
+p__stat("fixed.bat", &s): 0 mode 0100555 links 1 size 3 created ok 1 read +1 written -1
+p__wstati64(L"dir", &i): 0 mode 040777 links 1 size 0 created ok 1 read +1 written -1
+p__stat("none", &s): -1 ENOENT
+p__wstat64(L"none", &l): -1 ENOENT
+p__fstat(fd, &s): 0 mode 0100666 links 1 size 5 created ok 1 read +1 written -1
+p__fstati64(fd, &i): 0 mode 0100666 links 1 size 5 created ok 1 read +1 written -1
+devices: 1 1
+_utime: 0 read +1 written +2
+_utime32: 0 read +3 written +4
+_wutime: 0 read +11 written +2
+_wutime32: 0 read +13 written +4
+_wutime64: 0 read +15 written +6
+_futime: 0 read +11 written +22
+_futime32: 0 read +13 written +24
+_futime64: 0 read +15 written +26
+_futime, now: 0 1, _utime: 0 read +11 written +22
+_utime, now: 0 1
+_wutime of nothing: -1 ENOENT

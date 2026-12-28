@@ -1,0 +1,1561 @@
+at first
+ucrtbase.dll _getmbcp = 0 (77 77)
+_mbctolower: 8A9A 8C9C 8E9E 9FFF C0E0 C1E1 C2E2 C3E3 C4E4 C5E5 C6E6 C7E7 C8E8 C9E9 CAEA CBEB CCEC CDED CEEE CFEF D0F0 D1F1 D2F2 D3F3 D4F4 D5F5 D6F6 D8F8 D9F9 DAFA DBFB DCFC DDFD DEFE
+_mbctoupper: 9A8A 9C8C 9E8E E0C0 E1C1 E2C2 E3C3 E4C4 E5C5 E6C6 E7C7 E8C8 E9C9 EACA EBCB ECCC EDCD EECE EFCF F0D0 F1D1 F2D2 F3D3 F4D4 F5D5 F6D6 F8D8 F9D9 FADA FBDB FCDC FDDD FEDE FF9F
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00E8 00E8 009A 009A 007A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0041 00C8 00C8 008A 008A 005A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsicmp = -32 (77 77)
+ucrtbase.dll _mbsnbicmp = -1 (77 77)
+ucrtbase.dll _ismbcupper = 1 (77 77)
+ucrtbase.dll _ismbclower = 1 (77 77)
+ucrtbase.dll _mbctolower_l in English = 232 (77 77)
+ucrtbase.dll _mbctolower_l in C = 200 (77 77)
+ucrtbase.dll AT(_mbslwr_l(halves_of, english)) = 0 (77 77)
+  0061 00E8 007A 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr_l(halves_of, c)) = 0 (77 77)
+  0061 00C8 007A 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbctolower_l in English, page 0 = 232 (77 77)
+ucrtbase.dll _mbctolower_l in C, page 0 = 200 (77 77)
+ucrtbase.dll AT(_mbslwr_l(halves_of, english)) = 0 (77 77)
+  0061 00E8 007A 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbctolower_l in a C of page 0 = 200 (77 77)
+page 0
+ucrtbase.dll _getmbcp = 0 (77 77)
+_mbctolower:
+_mbctoupper:
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00C8 00E8 008A 009A 007A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0041 00C8 00E8 008A 009A 005A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsicmp = -32 (77 77)
+ucrtbase.dll _mbsnbicmp = -32 (77 77)
+ucrtbase.dll _ismbcupper = 0 (77 77)
+ucrtbase.dll _ismbclower = 0 (77 77)
+page 0 in English
+ucrtbase.dll _getmbcp = 0 (77 77)
+_mbctolower:
+_mbctoupper:
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00C8 00E8 008A 009A 007A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0041 00C8 00E8 008A 009A 005A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsicmp = 0 (77 77)
+ucrtbase.dll _mbsnbicmp = 0 (77 77)
+ucrtbase.dll _ismbcupper = 0 (77 77)
+ucrtbase.dll _ismbclower = 0 (77 77)
+page 932 in English
+ucrtbase.dll _getmbcp = 932 (77 77)
+_mbctolower:
+_mbctoupper:
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00C8 00E8 008A 009A 007A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0041 00C8 00E8 008A 009A 007A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsicmp = 1 (77 77)
+ucrtbase.dll _mbsnbicmp = 1 (77 77)
+ucrtbase.dll _ismbcupper = 0 (77 77)
+ucrtbase.dll _ismbclower = 0 (77 77)
+the ANSI page in English
+ucrtbase.dll _getmbcp = 0 (77 77)
+_mbctolower: 8A9A 8C9C 8E9E 9FFF C0E0 C1E1 C2E2 C3E3 C4E4 C5E5 C6E6 C7E7 C8E8 C9E9 CAEA CBEB CCEC CDED CEEE CFEF D0F0 D1F1 D2F2 D3F3 D4F4 D5F5 D6F6 D8F8 D9F9 DAFA DBFB DCFC DDFD DEFE
+_mbctoupper: 9A8A 9C8C 9E8E E0C0 E1C1 E2C2 E3C3 E4C4 E5C5 E6C6 E7C7 E8C8 E9C9 EACA EBCB ECCC EDCD EECE EFCF F0D0 F1D1 F2D2 F3D3 F4D4 F5D5 F6D6 F8D8 F9D9 FADA FBDB FCDC FDDD FEDE FF9F
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00E8 00E8 009A 009A 007A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0041 00C8 00C8 008A 008A 005A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsicmp = 0 (77 77)
+ucrtbase.dll _mbsnbicmp = 0 (77 77)
+ucrtbase.dll _ismbcupper = 1 (77 77)
+ucrtbase.dll _ismbclower = 1 (77 77)
+the ANSI page
+ucrtbase.dll _getmbcp = 0 (77 77)
+_mbctolower: 8A9A 8C9C 8E9E 9FFF C0E0 C1E1 C2E2 C3E3 C4E4 C5E5 C6E6 C7E7 C8E8 C9E9 CAEA CBEB CCEC CDED CEEE CFEF D0F0 D1F1 D2F2 D3F3 D4F4 D5F5 D6F6 D8F8 D9F9 DAFA DBFB DCFC DDFD DEFE
+_mbctoupper: 9A8A 9C8C 9E8E E0C0 E1C1 E2C2 E3C3 E4C4 E5C5 E6C6 E7C7 E8C8 E9C9 EACA EBCB ECCC EDCD EECE EFCF F0D0 F1D1 F2D2 F3D3 F4D4 F5D5 F6D6 F8D8 F9D9 FADA FBDB FCDC FDDD FEDE FF9F
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00E8 00E8 009A 009A 007A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0041 00C8 00C8 008A 008A 005A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsicmp = -32 (77 77)
+ucrtbase.dll _mbsnbicmp = -32 (77 77)
+ucrtbase.dll _ismbcupper = 1 (77 77)
+ucrtbase.dll _ismbclower = 1 (77 77)
+page 437
+ucrtbase.dll _getmbcp = 0 (77 77)
+_mbctolower: 8087 8E84 8F86 9082 9291 9994 9A81 A5A4 E23F E4E5 E8ED E93F EA3F
+_mbctoupper: 819A 8290 8341 848E 8541 868F 8780 8845 8945 8A45 8B49 8C49 8D49 9192 934F 9499 954F 9655 9755 9859 A041 A149 A24F A355 A4A5 E5E4 EDE8
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00C8 00ED 008A 0081 007A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0041 00C8 00E8 0045 009A 005A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsicmp = -32 (77 77)
+ucrtbase.dll _mbsnbicmp = -32 (77 77)
+ucrtbase.dll _ismbcupper = 0 (77 77)
+ucrtbase.dll _ismbclower = 0 (77 77)
+part 0 of ucrtbase ends with 0
+at first
+msvcrt.dll _getmbcp = 0 (77 77)
+_mbctolower: 8A9A 8C9C 8E9E 9FFF C0E0 C1E1 C2E2 C3E3 C4E4 C5E5 C6E6 C7E7 C8E8 C9E9 CAEA CBEB CCEC CDED CEEE CFEF D0F0 D1F1 D2F2 D3F3 D4F4 D5F5 D6F6 D8F8 D9F9 DAFA DBFB DCFC DDFD DEFE
+_mbctoupper: 9A8A 9C8C 9E8E E0C0 E1C1 E2C2 E3C3 E4C4 E5C5 E6C6 E7C7 E8C8 E9C9 EACA EBCB ECCC EDCD EECE EFCF F0D0 F1D1 F2D2 F3D3 F4D4 F5D5 F6D6 F8D8 F9D9 FADA FBDB FCDC FDDD FEDE FF9F
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00E8 00E8 009A 009A 007A 0000 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0041 00C8 00C8 008A 008A 005A 0000 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsicmp = -1 (77 77)
+msvcrt.dll _mbsnbicmp = -1 (77 77)
+msvcrt.dll _ismbcupper = 1 (77 77)
+msvcrt.dll _ismbclower = 1 (77 77)
+msvcrt.dll _mbctolower_l in English = 232 (77 77)
+msvcrt.dll _mbctolower_l in C = 200 (77 77)
+msvcrt.dll AT(_mbslwr_l(halves_of, english)) = 0 (77 77)
+  0061 00E8 007A 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbslwr_l(halves_of, c)) = 0 (77 77)
+  0061 00C8 007A 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbctolower_l in English, page 0 = 200 (77 77)
+msvcrt.dll _mbctolower_l in C, page 0 = 200 (77 77)
+msvcrt.dll AT(_mbslwr_l(halves_of, english)) = 0 (77 77)
+  0061 00C8 007A 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbctolower_l in a C of page 0 = 200 (77 77)
+page 0
+msvcrt.dll _getmbcp = 0 (77 77)
+_mbctolower:
+_mbctoupper:
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00C8 00E8 008A 009A 007A 0000 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0041 00C8 00E8 008A 009A 005A 0000 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsicmp = -1 (77 77)
+msvcrt.dll _mbsnbicmp = -1 (77 77)
+msvcrt.dll _ismbcupper = 0 (77 77)
+msvcrt.dll _ismbclower = 0 (77 77)
+page 0 in English
+msvcrt.dll _getmbcp = 0 (77 77)
+_mbctolower:
+_mbctoupper:
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00C8 00E8 008A 009A 007A 0000 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0041 00C8 00E8 008A 009A 005A 0000 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsicmp = -1 (77 77)
+msvcrt.dll _mbsnbicmp = -1 (77 77)
+msvcrt.dll _ismbcupper = 0 (77 77)
+msvcrt.dll _ismbclower = 0 (77 77)
+page 932 in English
+msvcrt.dll _getmbcp = 932 (77 77)
+_mbctolower:
+_mbctoupper:
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00C8 00E8 008A 009A 007A 0000 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0041 00C8 00E8 008A 009A 007A 0000 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsicmp = 1 (77 77)
+msvcrt.dll _mbsnbicmp = 1 (77 77)
+msvcrt.dll _ismbcupper = 0 (77 77)
+msvcrt.dll _ismbclower = 0 (77 77)
+the ANSI page in English
+msvcrt.dll _getmbcp = 0 (77 77)
+_mbctolower: 8A9A 8C9C 8E9E 9FFF C0E0 C1E1 C2E2 C3E3 C4E4 C5E5 C6E6 C7E7 C8E8 C9E9 CAEA CBEB CCEC CDED CEEE CFEF D0F0 D1F1 D2F2 D3F3 D4F4 D5F5 D6F6 D8F8 D9F9 DAFA DBFB DCFC DDFD DEFE
+_mbctoupper: 9A8A 9C8C 9E8E E0C0 E1C1 E2C2 E3C3 E4C4 E5C5 E6C6 E7C7 E8C8 E9C9 EACA EBCB ECCC EDCD EECE EFCF F0D0 F1D1 F2D2 F3D3 F4D4 F5D5 F6D6 F8D8 F9D9 FADA FBDB FCDC FDDD FEDE FF9F
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00E8 00E8 009A 009A 007A 0000 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0041 00C8 00C8 008A 008A 005A 0000 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsicmp = -1 (77 77)
+msvcrt.dll _mbsnbicmp = -1 (77 77)
+msvcrt.dll _ismbcupper = 1 (77 77)
+msvcrt.dll _ismbclower = 1 (77 77)
+the ANSI page
+msvcrt.dll _getmbcp = 0 (77 77)
+_mbctolower: 8A9A 8C9C 8E9E 9FFF C0E0 C1E1 C2E2 C3E3 C4E4 C5E5 C6E6 C7E7 C8E8 C9E9 CAEA CBEB CCEC CDED CEEE CFEF D0F0 D1F1 D2F2 D3F3 D4F4 D5F5 D6F6 D8F8 D9F9 DAFA DBFB DCFC DDFD DEFE
+_mbctoupper: 9A8A 9C8C 9E8E E0C0 E1C1 E2C2 E3C3 E4C4 E5C5 E6C6 E7C7 E8C8 E9C9 EACA EBCB ECCC EDCD EECE EFCF F0D0 F1D1 F2D2 F3D3 F4D4 F5D5 F6D6 F8D8 F9D9 FADA FBDB FCDC FDDD FEDE FF9F
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00E8 00E8 009A 009A 007A 0000 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0041 00C8 00C8 008A 008A 005A 0000 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsicmp = -1 (77 77)
+msvcrt.dll _mbsnbicmp = -1 (77 77)
+msvcrt.dll _ismbcupper = 1 (77 77)
+msvcrt.dll _ismbclower = 1 (77 77)
+page 437
+msvcrt.dll _getmbcp = 0 (77 77)
+_mbctolower: 8087 8E84 8F86 9082 9291 9994 9A81 A5A4 E23F E4E5 E8ED E93F EA3F
+_mbctoupper: 819A 8290 8341 848E 8541 868F 8780 8845 8945 8A45 8B49 8C49 8D49 9192 934F 9499 954F 9655 9755 9859 A041 A149 A24F A355 A4A5 E5E4 EDE8
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00C8 00ED 008A 0081 007A 0000 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0041 00C8 00E8 0045 009A 005A 0000 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsicmp = -1 (77 77)
+msvcrt.dll _mbsnbicmp = -1 (77 77)
+msvcrt.dll _ismbcupper = 0 (77 77)
+msvcrt.dll _ismbclower = 0 (77 77)
+part 0 of msvcrt ends with 0
+text 0 set 0
+ucrtbase.dll _mbsspn = 2 (77 77)
+ucrtbase.dll _mbsspnp = 2 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = 0 (77 77)
+text 0 set 1
+ucrtbase.dll _mbsspn = 1 (77 77)
+ucrtbase.dll _mbsspnp = 1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = 0 (77 77)
+text 0 set 2
+ucrtbase.dll _mbsspn = 0 (77 77)
+ucrtbase.dll _mbsspnp = 0 (77 77)
+ucrtbase.dll _mbspbrk = -1 (77 77)
+ucrtbase.dll _mbsstr = 0 (77 77)
+text 0 set 3
+ucrtbase.dll _mbsspn = 3 (77 77)
+ucrtbase.dll _mbsspnp = -1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = -1 (77 77)
+text 0 set 4
+ucrtbase.dll _mbsspn = 3 (77 77)
+ucrtbase.dll _mbsspnp = -1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = 2 (77 77)
+text 0 set 5
+ucrtbase.dll _mbsspn = 0 (77 77)
+ucrtbase.dll _mbsspnp = 0 (77 77)
+ucrtbase.dll _mbspbrk = -1 (77 77)
+ucrtbase.dll _mbsstr = -1 (77 77)
+text 0 set 6
+ucrtbase.dll _mbsspn = 3 (77 77)
+ucrtbase.dll _mbsspnp = -1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = 1 (77 77)
+text 1 set 0
+ucrtbase.dll _mbsspn = 0 (77 77)
+ucrtbase.dll _mbsspnp = 0 (77 77)
+ucrtbase.dll _mbspbrk = -1 (77 77)
+ucrtbase.dll _mbsstr = -1 (77 77)
+text 1 set 1
+ucrtbase.dll _mbsspn = 0 (77 77)
+ucrtbase.dll _mbsspnp = 0 (77 77)
+ucrtbase.dll _mbspbrk = -1 (77 77)
+ucrtbase.dll _mbsstr = -1 (77 77)
+text 1 set 2
+ucrtbase.dll _mbsspn = 0 (77 77)
+ucrtbase.dll _mbsspnp = 0 (77 77)
+ucrtbase.dll _mbspbrk = -1 (77 77)
+ucrtbase.dll _mbsstr = 0 (77 77)
+text 1 set 3
+ucrtbase.dll _mbsspn = 1 (77 77)
+ucrtbase.dll _mbsspnp = -1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = -1 (77 77)
+text 1 set 4
+ucrtbase.dll _mbsspn = 1 (77 77)
+ucrtbase.dll _mbsspnp = -1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = 0 (77 77)
+text 1 set 5
+ucrtbase.dll _mbsspn = 0 (77 77)
+ucrtbase.dll _mbsspnp = 0 (77 77)
+ucrtbase.dll _mbspbrk = -1 (77 77)
+ucrtbase.dll _mbsstr = -1 (77 77)
+text 1 set 6
+ucrtbase.dll _mbsspn = 1 (77 77)
+ucrtbase.dll _mbsspnp = -1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = -1 (77 77)
+text 2 set 0
+ucrtbase.dll _mbsspn = 2 (77 77)
+ucrtbase.dll _mbsspnp = -1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = 0 (77 77)
+text 2 set 1
+ucrtbase.dll _mbsspn = 1 (77 77)
+ucrtbase.dll _mbsspnp = 1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = 0 (77 77)
+text 2 set 2
+ucrtbase.dll _mbsspn = 0 (77 77)
+ucrtbase.dll _mbsspnp = 0 (77 77)
+ucrtbase.dll _mbspbrk = -1 (77 77)
+ucrtbase.dll _mbsstr = 0 (77 77)
+text 2 set 3
+ucrtbase.dll _mbsspn = 2 (77 77)
+ucrtbase.dll _mbsspnp = -1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = -1 (77 77)
+text 2 set 4
+ucrtbase.dll _mbsspn = 2 (77 77)
+ucrtbase.dll _mbsspnp = -1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = -1 (77 77)
+text 2 set 5
+ucrtbase.dll _mbsspn = 0 (77 77)
+ucrtbase.dll _mbsspnp = 0 (77 77)
+ucrtbase.dll _mbspbrk = -1 (77 77)
+ucrtbase.dll _mbsstr = -1 (77 77)
+text 2 set 6
+ucrtbase.dll _mbsspn = 2 (77 77)
+ucrtbase.dll _mbsspnp = -1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = -1 (77 77)
+text 3 set 0
+ucrtbase.dll _mbsspn = 1 (77 77)
+ucrtbase.dll _mbsspnp = 1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = -1 (77 77)
+text 3 set 1
+ucrtbase.dll _mbsspn = 0 (77 77)
+ucrtbase.dll _mbsspnp = 0 (77 77)
+ucrtbase.dll _mbspbrk = -1 (77 77)
+ucrtbase.dll _mbsstr = -1 (77 77)
+text 3 set 2
+ucrtbase.dll _mbsspn = 0 (77 77)
+ucrtbase.dll _mbsspnp = 0 (77 77)
+ucrtbase.dll _mbspbrk = -1 (77 77)
+ucrtbase.dll _mbsstr = 0 (77 77)
+text 3 set 3
+ucrtbase.dll _mbsspn = 2 (77 77)
+ucrtbase.dll _mbsspnp = -1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = -1 (77 77)
+text 3 set 4
+ucrtbase.dll _mbsspn = 2 (77 77)
+ucrtbase.dll _mbsspnp = -1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = 1 (77 77)
+text 3 set 5
+ucrtbase.dll _mbsspn = 0 (77 77)
+ucrtbase.dll _mbsspnp = 0 (77 77)
+ucrtbase.dll _mbspbrk = -1 (77 77)
+ucrtbase.dll _mbsstr = -1 (77 77)
+text 3 set 6
+ucrtbase.dll _mbsspn = 2 (77 77)
+ucrtbase.dll _mbsspnp = -1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = 0 (77 77)
+text 4 set 0
+ucrtbase.dll _mbsspn = 2 (77 77)
+ucrtbase.dll _mbsspnp = 2 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = 0 (77 77)
+text 4 set 1
+ucrtbase.dll _mbsspn = 1 (77 77)
+ucrtbase.dll _mbsspnp = 1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = 0 (77 77)
+text 4 set 2
+ucrtbase.dll _mbsspn = 0 (77 77)
+ucrtbase.dll _mbsspnp = 0 (77 77)
+ucrtbase.dll _mbspbrk = -1 (77 77)
+ucrtbase.dll _mbsstr = 0 (77 77)
+text 4 set 3
+ucrtbase.dll _mbsspn = 4 (77 77)
+ucrtbase.dll _mbsspnp = -1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = -1 (77 77)
+text 4 set 4
+ucrtbase.dll _mbsspn = 4 (77 77)
+ucrtbase.dll _mbsspnp = -1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = 2 (77 77)
+text 4 set 5
+ucrtbase.dll _mbsspn = 0 (77 77)
+ucrtbase.dll _mbsspnp = 0 (77 77)
+ucrtbase.dll _mbspbrk = 2 (77 77)
+ucrtbase.dll _mbsstr = 2 (77 77)
+text 4 set 6
+ucrtbase.dll _mbsspn = 4 (77 77)
+ucrtbase.dll _mbsspnp = -1 (77 77)
+ucrtbase.dll _mbspbrk = 0 (77 77)
+ucrtbase.dll _mbsstr = 1 (77 77)
+odd 0
+ucrtbase.dll _mbscoll = -1 (77 77)
+ucrtbase.dll _mbsicoll = 1 (77 77)
+ucrtbase.dll _mbsicmp = 1 (77 77)
+ucrtbase.dll _mbsnbicoll = -1 (77 77)
+odd 1
+ucrtbase.dll _mbscoll = 2147483647 (22 77)
+ucrtbase.dll _mbsicoll = 2147483647 (22 77)
+ucrtbase.dll _mbsicmp = 1 (77 77)
+ucrtbase.dll _mbsnbicoll = 2147483647 (77 77)
+odd 2
+ucrtbase.dll _mbscoll = 2147483647 (22 77)
+ucrtbase.dll _mbsicoll = 2147483647 (22 77)
+ucrtbase.dll _mbsicmp = 1 (77 77)
+ucrtbase.dll _mbsnbicoll = 2147483647 (77 77)
+odd 3
+ucrtbase.dll _mbscoll = 2147483647 (22 77)
+ucrtbase.dll _mbsicoll = 2147483647 (22 77)
+ucrtbase.dll _mbsicmp = 1 (77 77)
+ucrtbase.dll _mbsnbicoll = 2147483647 (77 77)
+odd 4
+ucrtbase.dll _mbscoll = 2147483647 (22 77)
+ucrtbase.dll _mbsicoll = 2147483647 (22 77)
+ucrtbase.dll _mbsicmp = 1 (77 77)
+ucrtbase.dll _mbsnbicoll = 2147483647 (77 77)
+odd 5
+ucrtbase.dll _mbscoll = -1 (77 77)
+ucrtbase.dll _mbsicoll = 1 (77 77)
+ucrtbase.dll _mbsicmp = 1 (77 77)
+ucrtbase.dll _mbsnbicoll = -1 (77 77)
+odd 6
+ucrtbase.dll _mbscoll = 2147483647 (22 77)
+ucrtbase.dll _mbsicoll = 2147483647 (22 77)
+ucrtbase.dll _mbsicmp = 2147483647 (22 77)
+ucrtbase.dll _mbsnbicoll = 2147483647 (77 77)
+odd 7
+ucrtbase.dll _mbscoll = 1 (77 77)
+ucrtbase.dll _mbsicoll = -1 (77 77)
+ucrtbase.dll _mbsicmp = 1 (77 77)
+ucrtbase.dll _mbsnbicoll = 1 (77 77)
+count 0
+ucrtbase.dll _mbsncpy_s(halves_of, 12, "ab\x82", (size_t)n) = 0 (77 77)
+  0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 0 (77 77)
+  0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 42 (42 77)
+  0078 0000 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+count 1
+ucrtbase.dll _mbsncpy_s(halves_of, 12, "ab\x82", (size_t)n) = 0 (77 77)
+  0061 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 0 (77 77)
+  0078 0061 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 42 (42 77)
+  0078 0061 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+count 2
+ucrtbase.dll _mbsncpy_s(halves_of, 12, "ab\x82", (size_t)n) = 0 (77 77)
+  0061 0062 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 0 (77 77)
+  0078 0061 0062 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 42 (42 77)
+  0078 0061 0062 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+count 3
+ucrtbase.dll _mbsncpy_s(halves_of, 12, "ab\x82", (size_t)n) = 42 (42 77)
+  0061 0062 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 42 (42 77)
+  0078 0061 0062 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 42 (42 77)
+  0078 0061 0062 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+count 4
+ucrtbase.dll _mbsncpy_s(halves_of, 12, "ab\x82", (size_t)n) = 42 (42 77)
+  0061 0062 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 42 (42 77)
+  0078 0061 0062 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 42 (42 77)
+  0078 0061 0062 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+part 1 of ucrtbase ends with 0
+text 0 set 0
+msvcrt.dll _mbsspn = 2 (77 77)
+msvcrt.dll _mbsspnp = 2 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = 0 (77 77)
+text 0 set 1
+msvcrt.dll _mbsspn = 1 (77 77)
+msvcrt.dll _mbsspnp = 1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = 0 (77 77)
+text 0 set 2
+msvcrt.dll _mbsspn = 0 (77 77)
+msvcrt.dll _mbsspnp = 0 (77 77)
+msvcrt.dll _mbspbrk = -1 (77 77)
+msvcrt.dll _mbsstr = 0 (77 77)
+text 0 set 3
+msvcrt.dll _mbsspn = 3 (77 77)
+msvcrt.dll _mbsspnp = -1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = -1 (77 77)
+text 0 set 4
+msvcrt.dll _mbsspn = 3 (77 77)
+msvcrt.dll _mbsspnp = -1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = 2 (77 77)
+text 0 set 5
+msvcrt.dll _mbsspn = 0 (77 77)
+msvcrt.dll _mbsspnp = 0 (77 77)
+msvcrt.dll _mbspbrk = -1 (77 77)
+msvcrt.dll _mbsstr = -1 (77 77)
+text 0 set 6
+msvcrt.dll _mbsspn = 3 (77 77)
+msvcrt.dll _mbsspnp = -1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = 1 (77 77)
+text 1 set 0
+msvcrt.dll _mbsspn = 0 (77 77)
+msvcrt.dll _mbsspnp = 0 (77 77)
+msvcrt.dll _mbspbrk = -1 (77 77)
+msvcrt.dll _mbsstr = -1 (77 77)
+text 1 set 1
+msvcrt.dll _mbsspn = 0 (77 77)
+msvcrt.dll _mbsspnp = 0 (77 77)
+msvcrt.dll _mbspbrk = -1 (77 77)
+msvcrt.dll _mbsstr = -1 (77 77)
+text 1 set 2
+msvcrt.dll _mbsspn = 0 (77 77)
+msvcrt.dll _mbsspnp = 0 (77 77)
+msvcrt.dll _mbspbrk = -1 (77 77)
+msvcrt.dll _mbsstr = 0 (77 77)
+text 1 set 3
+msvcrt.dll _mbsspn = 1 (77 77)
+msvcrt.dll _mbsspnp = -1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = -1 (77 77)
+text 1 set 4
+msvcrt.dll _mbsspn = 1 (77 77)
+msvcrt.dll _mbsspnp = -1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = 0 (77 77)
+text 1 set 5
+msvcrt.dll _mbsspn = 0 (77 77)
+msvcrt.dll _mbsspnp = 0 (77 77)
+msvcrt.dll _mbspbrk = -1 (77 77)
+msvcrt.dll _mbsstr = -1 (77 77)
+text 1 set 6
+msvcrt.dll _mbsspn = 1 (77 77)
+msvcrt.dll _mbsspnp = -1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = -1 (77 77)
+text 2 set 0
+msvcrt.dll _mbsspn = 2 (77 77)
+msvcrt.dll _mbsspnp = -1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = 0 (77 77)
+text 2 set 1
+msvcrt.dll _mbsspn = 1 (77 77)
+msvcrt.dll _mbsspnp = 1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = 0 (77 77)
+text 2 set 2
+msvcrt.dll _mbsspn = 0 (77 77)
+msvcrt.dll _mbsspnp = 0 (77 77)
+msvcrt.dll _mbspbrk = -1 (77 77)
+msvcrt.dll _mbsstr = 0 (77 77)
+text 2 set 3
+msvcrt.dll _mbsspn = 2 (77 77)
+msvcrt.dll _mbsspnp = -1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = -1 (77 77)
+text 2 set 4
+msvcrt.dll _mbsspn = 2 (77 77)
+msvcrt.dll _mbsspnp = -1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = -1 (77 77)
+text 2 set 5
+msvcrt.dll _mbsspn = 0 (77 77)
+msvcrt.dll _mbsspnp = 0 (77 77)
+msvcrt.dll _mbspbrk = -1 (77 77)
+msvcrt.dll _mbsstr = -1 (77 77)
+text 2 set 6
+msvcrt.dll _mbsspn = 2 (77 77)
+msvcrt.dll _mbsspnp = -1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = -1 (77 77)
+text 3 set 0
+msvcrt.dll _mbsspn = 1 (77 77)
+msvcrt.dll _mbsspnp = 1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = -1 (77 77)
+text 3 set 1
+msvcrt.dll _mbsspn = 0 (77 77)
+msvcrt.dll _mbsspnp = 0 (77 77)
+msvcrt.dll _mbspbrk = -1 (77 77)
+msvcrt.dll _mbsstr = -1 (77 77)
+text 3 set 2
+msvcrt.dll _mbsspn = 0 (77 77)
+msvcrt.dll _mbsspnp = 0 (77 77)
+msvcrt.dll _mbspbrk = -1 (77 77)
+msvcrt.dll _mbsstr = 0 (77 77)
+text 3 set 3
+msvcrt.dll _mbsspn = 2 (77 77)
+msvcrt.dll _mbsspnp = -1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = -1 (77 77)
+text 3 set 4
+msvcrt.dll _mbsspn = 2 (77 77)
+msvcrt.dll _mbsspnp = -1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = 1 (77 77)
+text 3 set 5
+msvcrt.dll _mbsspn = 0 (77 77)
+msvcrt.dll _mbsspnp = 0 (77 77)
+msvcrt.dll _mbspbrk = -1 (77 77)
+msvcrt.dll _mbsstr = -1 (77 77)
+text 3 set 6
+msvcrt.dll _mbsspn = 2 (77 77)
+msvcrt.dll _mbsspnp = -1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = 0 (77 77)
+text 4 set 0
+msvcrt.dll _mbsspn = 2 (77 77)
+msvcrt.dll _mbsspnp = 2 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = 0 (77 77)
+text 4 set 1
+msvcrt.dll _mbsspn = 1 (77 77)
+msvcrt.dll _mbsspnp = 1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = 0 (77 77)
+text 4 set 2
+msvcrt.dll _mbsspn = 0 (77 77)
+msvcrt.dll _mbsspnp = 0 (77 77)
+msvcrt.dll _mbspbrk = -1 (77 77)
+msvcrt.dll _mbsstr = 0 (77 77)
+text 4 set 3
+msvcrt.dll _mbsspn = 4 (77 77)
+msvcrt.dll _mbsspnp = -1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = -1 (77 77)
+text 4 set 4
+msvcrt.dll _mbsspn = 4 (77 77)
+msvcrt.dll _mbsspnp = -1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = 2 (77 77)
+text 4 set 5
+msvcrt.dll _mbsspn = 0 (77 77)
+msvcrt.dll _mbsspnp = 0 (77 77)
+msvcrt.dll _mbspbrk = 2 (77 77)
+msvcrt.dll _mbsstr = 2 (77 77)
+text 4 set 6
+msvcrt.dll _mbsspn = 4 (77 77)
+msvcrt.dll _mbsspnp = -1 (77 77)
+msvcrt.dll _mbspbrk = 0 (77 77)
+msvcrt.dll _mbsstr = 1 (77 77)
+odd 0
+msvcrt.dll _mbscoll = -1 (77 77)
+msvcrt.dll _mbsicoll = 1 (77 77)
+msvcrt.dll _mbsicmp = 1 (77 77)
+msvcrt.dll _mbsnbicoll = -1 (77 77)
+odd 1
+msvcrt.dll _mbscoll = 2147483647 (22 77)
+msvcrt.dll _mbsicoll = 2147483647 (22 77)
+msvcrt.dll _mbsicmp = 1 (77 77)
+msvcrt.dll _mbsnbicoll = 2147483647 (77 77)
+odd 2
+msvcrt.dll _mbscoll = 2147483647 (22 77)
+msvcrt.dll _mbsicoll = 2147483647 (22 77)
+msvcrt.dll _mbsicmp = 1 (77 77)
+msvcrt.dll _mbsnbicoll = 2147483647 (77 77)
+odd 3
+msvcrt.dll _mbscoll = 2147483647 (22 77)
+msvcrt.dll _mbsicoll = 2147483647 (22 77)
+msvcrt.dll _mbsicmp = 1 (77 77)
+msvcrt.dll _mbsnbicoll = 2147483647 (77 77)
+odd 4
+msvcrt.dll _mbscoll = 2147483647 (22 77)
+msvcrt.dll _mbsicoll = 2147483647 (22 77)
+msvcrt.dll _mbsicmp = 1 (77 77)
+msvcrt.dll _mbsnbicoll = 2147483647 (77 77)
+odd 5
+msvcrt.dll _mbscoll = -1 (77 77)
+msvcrt.dll _mbsicoll = 1 (77 77)
+msvcrt.dll _mbsicmp = 1 (77 77)
+msvcrt.dll _mbsnbicoll = -1 (77 77)
+odd 6
+msvcrt.dll _mbscoll = 2147483647 (22 77)
+msvcrt.dll _mbsicoll = 2147483647 (22 77)
+msvcrt.dll _mbsicmp = 2147483647 (22 77)
+msvcrt.dll _mbsnbicoll = 2147483647 (77 77)
+odd 7
+msvcrt.dll _mbscoll = 1 (77 77)
+msvcrt.dll _mbsicoll = -1 (77 77)
+msvcrt.dll _mbsicmp = 1 (77 77)
+msvcrt.dll _mbsnbicoll = 1 (77 77)
+count 0
+msvcrt.dll _mbsncpy_s(halves_of, 12, "ab\x82", (size_t)n) = 0 (77 77)
+  0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 0 (77 77)
+  0078 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 42 (42 77)
+  0078 0000 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+count 1
+msvcrt.dll _mbsncpy_s(halves_of, 12, "ab\x82", (size_t)n) = 0 (77 77)
+  0061 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 0 (77 77)
+  0078 0061 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 42 (42 77)
+  0078 0061 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+count 2
+msvcrt.dll _mbsncpy_s(halves_of, 12, "ab\x82", (size_t)n) = 0 (77 77)
+  0061 0062 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 0 (77 77)
+  0078 0061 0062 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 42 (42 77)
+  0078 0061 0062 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+count 3
+msvcrt.dll _mbsncpy_s(halves_of, 12, "ab\x82", (size_t)n) = 42 (42 77)
+  0061 0062 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 42 (42 77)
+  0078 0061 0062 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 42 (42 77)
+  0078 0061 0062 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+count 4
+msvcrt.dll _mbsncpy_s(halves_of, 12, "ab\x82", (size_t)n) = 42 (42 77)
+  0061 0062 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 42 (42 77)
+  0078 0061 0062 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsncat_s(halves_of, 12, "ab\x82", (size_t)n) = 42 (42 77)
+  0078 0061 0062 0000 0023 0023 0023 0023 0023 0023 0023 0023 
+part 1 of msvcrt ends with 0
+narrow 0 %*3s, = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 0 %*4g%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 0 %e%3s = 1 77
+  0000 0000 0080 00BF 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 0 %*lf%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 0 %4le%3s = 1 77
+  0000 0000 0000 0000 0000 0000 00F0 00BF 
+  0023 0023 0023 0023 
+narrow 0 %g = 1 77
+  0000 0000 0080 00BF 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 1 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 1 %*4g%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 1 %e%3s = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 1 %*lf%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 1 %4le%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 1 %g = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 2 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 2 %*4g%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 2 %e%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 2 %*lf%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 2 %4le%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 2 %g = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 3 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 3 %*4g%3s = 1 77
+  0030 002D 0031 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 3 %e%3s = 2 77
+  0000 0000 0080 007F 0023 0023 0023 0023 
+  002D 0031 0000 0023 
+narrow 3 %*lf%3s = 1 77
+  002D 0031 0000 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 3 %4le%3s = 2 77
+  00A5 005C 00C3 00F1 0029 0063 003D 0048 
+  0030 002D 0031 0000 
+narrow 3 %g = 1 77
+  0000 0000 0080 007F 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 4 %*3s, = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 4 %*4g%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 4 %e%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 4 %*lf%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 4 %4le%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 4 %g = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 5 %*3s, = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 5 %*4g%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 5 %e%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 5 %*lf%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 5 %4le%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 5 %g = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 6 %*3s, = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 6 %*4g%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 6 %e%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 6 %*lf%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 6 %4le%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 6 %g = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 7 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 7 %*4g%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 7 %e%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 7 %*lf%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 7 %4le%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 7 %g = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 8 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 8 %*4g%3s = 1 77
+  0078 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 8 %e%3s = 2 77
+  0000 0050 00C3 0047 0023 0023 0023 0023 
+  0078 0000 0023 0023 
+narrow 8 %*lf%3s = 1 77
+  0078 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 8 %4le%3s = 2 77
+  0000 0000 0000 0000 0000 006A 00F8 0040 
+  0078 0000 0023 0023 
+narrow 8 %g = 1 77
+  0000 0050 00C3 0047 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 9 %*3s, = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 9 %*4g%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 9 %e%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 9 %*lf%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 9 %4le%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 9 %g = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 10 %*3s, = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 10 %*4g%3s = 1 77
+  005A 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 10 %e%3s = 2 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  005A 0000 0023 0023 
+narrow 10 %*lf%3s = 1 77
+  005A 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 10 %4le%3s = 2 77
+  0000 0000 0000 0000 0000 0000 0000 0000 
+  005A 0000 0023 0023 
+narrow 10 %g = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 11 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 11 %*4g%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 11 %e%3s = 1 77
+  0080 0096 0018 004B 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 11 %*lf%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 11 %4le%3s = 1 77
+  0000 0000 0000 0000 00D0 0012 0063 0041 
+  0023 0023 0023 0023 
+narrow 11 %g = 1 77
+  0080 0096 0018 004B 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 0 %*3s, = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 0 %*4g%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 0 %e%3s = 1 77
+  0000 0000 0080 00BF 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 0 %*lf%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 0 %4le%3s = 1 77
+  0000 0000 0000 0000 0000 0000 00F0 00BF 
+  0023 0023 0023 0023 
+wide 0 %g = 1 77
+  0000 0000 0080 00BF 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 1 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 1 %*4g%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 1 %e%3s = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 1 %*lf%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 1 %4le%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 1 %g = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 2 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 2 %*4g%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 2 %e%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 2 %*lf%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 2 %4le%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 2 %g = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 3 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 3 %*4g%3s = 1 77
+  0030 002D 0031 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 3 %e%3s = 2 77
+  0000 0000 0080 007F 0023 0023 0023 0023 
+  002D 0031 0000 0023 
+wide 3 %*lf%3s = 1 77
+  002D 0031 0000 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 3 %4le%3s = 2 77
+  00A5 005C 00C3 00F1 0029 0063 003D 0048 
+  0030 002D 0031 0000 
+wide 3 %g = 1 77
+  0000 0000 0080 007F 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 4 %*3s, = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 4 %*4g%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 4 %e%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 4 %*lf%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 4 %4le%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 4 %g = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 5 %*3s, = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 5 %*4g%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 5 %e%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 5 %*lf%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 5 %4le%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 5 %g = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 6 %*3s, = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 6 %*4g%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 6 %e%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 6 %*lf%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 6 %4le%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 6 %g = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 7 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 7 %*4g%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 7 %e%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 7 %*lf%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 7 %4le%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 7 %g = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 8 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 8 %*4g%3s = 1 77
+  0078 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 8 %e%3s = 2 77
+  0000 0050 00C3 0047 0023 0023 0023 0023 
+  0078 0000 0023 0023 
+wide 8 %*lf%3s = 1 77
+  0078 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 8 %4le%3s = 2 77
+  0000 0000 0000 0000 0000 006A 00F8 0040 
+  0078 0000 0023 0023 
+wide 8 %g = 1 77
+  0000 0050 00C3 0047 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 9 %*3s, = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 9 %*4g%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 9 %e%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 9 %*lf%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 9 %4le%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 9 %g = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 10 %*3s, = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 10 %*4g%3s = 1 77
+  005A 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 10 %e%3s = 2 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  005A 0000 0023 0023 
+wide 10 %*lf%3s = 1 77
+  005A 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 10 %4le%3s = 2 77
+  0000 0000 0000 0000 0000 0000 0000 0000 
+  005A 0000 0023 0023 
+wide 10 %g = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 11 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 11 %*4g%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 11 %e%3s = 1 77
+  0080 0096 0018 004B 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 11 %*lf%3s = -1 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 11 %4le%3s = 1 77
+  0000 0000 0000 0000 00D0 0012 0063 0041 
+  0023 0023 0023 0023 
+wide 11 %g = 1 77
+  0080 0096 0018 004B 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+part 2 of ucrtbase ends with 0
+narrow 0 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 0 %*4g%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 0 %e%3s = 1 77
+  0000 0000 0080 00BF 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 0 %*lf%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 0 %4le%3s = 1 77
+  0000 0000 0000 0000 0000 0000 00F0 00BF 
+  0023 0023 0023 0023 
+narrow 0 %g = 1 77
+  0000 0000 0080 00BF 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 1 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 1 %*4g%3s = 1 77
+  002D 0033 0032 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 1 %e%3s = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 1 %*lf%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 1 %4le%3s = 2 77
+  009A 0099 0099 0099 0099 0099 0013 0040 
+  002D 0033 0032 0000 
+narrow 1 %g = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 2 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 2 %*4g%3s = 1 77
+  0030 002E 0031 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 2 %e%3s = 2 77
+  0000 0000 00B4 0042 0023 0023 0023 0023 
+  0030 002E 0031 0000 
+narrow 2 %*lf%3s = 1 77
+  0030 002E 0031 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 2 %4le%3s = 2 77
+  0000 0000 0000 0000 0000 0080 0056 0040 
+  0030 002E 0031 0000 
+narrow 2 %g = 1 77
+  0000 0000 00B4 0042 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 3 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 3 %*4g%3s = 1 77
+  0030 002D 0031 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 3 %e%3s = 2 77
+  0000 0000 0080 007F 0023 0023 0023 0023 
+  002D 0031 0000 0023 
+narrow 3 %*lf%3s = 1 77
+  002D 0031 0000 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 3 %4le%3s = 2 77
+  00A5 005C 00C3 00F1 0029 0063 003D 0048 
+  0030 002D 0031 0000 
+narrow 3 %g = 1 77
+  0000 0000 0080 007F 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 4 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 4 %*4g%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 4 %e%3s = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 4 %*lf%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 4 %4le%3s = 1 77
+  0000 0000 0000 0000 0000 0000 0000 0000 
+  0023 0023 0023 0023 
+narrow 4 %g = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 5 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 5 %*4g%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 5 %e%3s = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 5 %*lf%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 5 %4le%3s = 1 77
+  0000 0000 0000 0000 0000 0000 0000 0000 
+  0023 0023 0023 0023 
+narrow 5 %g = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 6 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 6 %*4g%3s = 1 77
+  0078 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 6 %e%3s = 2 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0078 0000 0023 0023 
+narrow 6 %*lf%3s = 1 77
+  0078 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 6 %4le%3s = 2 77
+  0000 0000 0000 0000 0000 0000 0000 0000 
+  0078 0000 0023 0023 
+narrow 6 %g = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 7 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 7 %*4g%3s = 1 77
+  0078 0031 0070 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 7 %e%3s = 2 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0078 0031 0070 0000 
+narrow 7 %*lf%3s = 1 77
+  0078 0031 0070 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 7 %4le%3s = 2 77
+  0000 0000 0000 0000 0000 0000 0000 0000 
+  0078 0031 0070 0000 
+narrow 7 %g = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 8 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 8 %*4g%3s = 1 77
+  0078 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 8 %e%3s = 2 77
+  0000 0050 00C3 0047 0023 0023 0023 0023 
+  0078 0000 0023 0023 
+narrow 8 %*lf%3s = 1 77
+  0078 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 8 %4le%3s = 2 77
+  0000 0000 0000 0000 0000 006A 00F8 0040 
+  0078 0000 0023 0023 
+narrow 8 %g = 1 77
+  0000 0050 00C3 0047 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 9 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 9 %*4g%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 9 %e%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 9 %*lf%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 9 %4le%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 9 %g = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 10 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 10 %*4g%3s = 1 77
+  005A 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 10 %e%3s = 2 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  005A 0000 0023 0023 
+narrow 10 %*lf%3s = 1 77
+  005A 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 10 %4le%3s = 2 77
+  0000 0000 0000 0000 0000 0000 0000 0000 
+  005A 0000 0023 0023 
+narrow 10 %g = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 11 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 11 %*4g%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 11 %e%3s = 1 77
+  0080 0096 0018 004B 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 11 %*lf%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+narrow 11 %4le%3s = 1 77
+  0000 0000 0000 0000 00D0 0012 0063 0041 
+  0023 0023 0023 0023 
+narrow 11 %g = 1 77
+  0080 0096 0018 004B 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 0 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 0 %*4g%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 0 %e%3s = 1 77
+  0000 0000 0080 00BF 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 0 %*lf%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 0 %4le%3s = 1 77
+  0000 0000 0000 0000 0000 0000 00F0 00BF 
+  0023 0023 0023 0023 
+wide 0 %g = 1 77
+  0000 0000 0080 00BF 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 1 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 1 %*4g%3s = 1 77
+  002D 0033 0032 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 1 %e%3s = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 1 %*lf%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 1 %4le%3s = 2 77
+  009A 0099 0099 0099 0099 0099 0013 0040 
+  002D 0033 0032 0000 
+wide 1 %g = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 2 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 2 %*4g%3s = 1 77
+  0030 002E 0031 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 2 %e%3s = 2 77
+  0000 0000 00B4 0042 0023 0023 0023 0023 
+  0030 002E 0031 0000 
+wide 2 %*lf%3s = 1 77
+  0030 002E 0031 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 2 %4le%3s = 2 77
+  0000 0000 0000 0000 0000 0080 0056 0040 
+  0030 002E 0031 0000 
+wide 2 %g = 1 77
+  0000 0000 00B4 0042 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 3 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 3 %*4g%3s = 1 77
+  0030 002D 0031 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 3 %e%3s = 2 77
+  0000 0000 0080 007F 0023 0023 0023 0023 
+  002D 0031 0000 0023 
+wide 3 %*lf%3s = 1 77
+  002D 0031 0000 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 3 %4le%3s = 2 77
+  00A5 005C 00C3 00F1 0029 0063 003D 0048 
+  0030 002D 0031 0000 
+wide 3 %g = 1 77
+  0000 0000 0080 007F 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 4 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 4 %*4g%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 4 %e%3s = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 4 %*lf%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 4 %4le%3s = 1 77
+  0000 0000 0000 0000 0000 0000 0000 0000 
+  0023 0023 0023 0023 
+wide 4 %g = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 5 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 5 %*4g%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 5 %e%3s = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 5 %*lf%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 5 %4le%3s = 1 77
+  0000 0000 0000 0000 0000 0000 0000 0000 
+  0023 0023 0023 0023 
+wide 5 %g = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 6 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 6 %*4g%3s = 1 77
+  0078 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 6 %e%3s = 2 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0078 0000 0023 0023 
+wide 6 %*lf%3s = 1 77
+  0078 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 6 %4le%3s = 2 77
+  0000 0000 0000 0000 0000 0000 0000 0000 
+  0078 0000 0023 0023 
+wide 6 %g = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 7 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 7 %*4g%3s = 1 77
+  0078 0031 0070 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 7 %e%3s = 2 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0078 0031 0070 0000 
+wide 7 %*lf%3s = 1 77
+  0078 0031 0070 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 7 %4le%3s = 2 77
+  0000 0000 0000 0000 0000 0000 0000 0000 
+  0078 0031 0070 0000 
+wide 7 %g = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 8 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 8 %*4g%3s = 1 77
+  0078 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 8 %e%3s = 2 77
+  0000 0050 00C3 0047 0023 0023 0023 0023 
+  0078 0000 0023 0023 
+wide 8 %*lf%3s = 1 77
+  0078 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 8 %4le%3s = 2 77
+  0000 0000 0000 0000 0000 006A 00F8 0040 
+  0078 0000 0023 0023 
+wide 8 %g = 1 77
+  0000 0050 00C3 0047 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 9 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 9 %*4g%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 9 %e%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 9 %*lf%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 9 %4le%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 9 %g = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 10 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 10 %*4g%3s = 1 77
+  005A 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 10 %e%3s = 2 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  005A 0000 0023 0023 
+wide 10 %*lf%3s = 1 77
+  005A 0000 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 10 %4le%3s = 2 77
+  0000 0000 0000 0000 0000 0000 0000 0000 
+  005A 0000 0023 0023 
+wide 10 %g = 1 77
+  0000 0000 0000 0000 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 11 %*3s, = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 11 %*4g%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 11 %e%3s = 1 77
+  0080 0096 0018 004B 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 11 %*lf%3s = 0 77
+  0023 0023 0023 0023 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+wide 11 %4le%3s = 1 77
+  0000 0000 0000 0000 00D0 0012 0063 0041 
+  0023 0023 0023 0023 
+wide 11 %g = 1 77
+  0080 0096 0018 004B 0023 0023 0023 0023 
+  0023 0023 0023 0023 
+part 2 of msvcrt ends with 0
+done

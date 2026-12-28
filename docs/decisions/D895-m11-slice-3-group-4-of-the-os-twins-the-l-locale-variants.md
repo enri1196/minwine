@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D1418
+- **Amended by:** D1418, D1463
 - **Superseded by:** —
 
 **Decision.** ucrtbase gains the 66 `_l` locale variants it lacked and

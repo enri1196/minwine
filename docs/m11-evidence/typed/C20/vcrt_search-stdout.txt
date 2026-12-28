@@ -1,0 +1,7 @@
+FAIL copy the marker as vcruntime140.dll
+FAIL copy the marker as ucrtbase.dll
+FAIL   the application's copy first
+FAIL   from the application directory
+FAIL delete the application's copy
+FAIL delete the ucrtbase.dll copy
+failures

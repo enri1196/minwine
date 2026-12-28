@@ -143,7 +143,8 @@ static void test_strerror(void) {
     check(s && strcmp(s, "Permission denied\n") == 0, "_strerror NULL");
     char buf[128];
     errno = ENOENT;
-    LEARN_CHECK(_strerror_s(buf, sizeof buf, "x") == 0 && strcmp(buf, "x: No such file or directory\n") == 0,
+    // Without a newline (native run C14 of the typing work).
+    LEARN_CHECK(_strerror_s(buf, sizeof buf, "x") == 0 && strcmp(buf, "x: No such file or directory") == 0,
                 "_strerror_s");
     wchar_t *w = _wcserror(ENOENT);
     check(w && wcscmp(w, L"No such file or directory") == 0, "_wcserror");
@@ -298,8 +299,8 @@ static void test_convert(void) {
                 "_fcvt_s NULL dec: EINVAL, handler");
     strcpy(cb, "keep");
     arm();
-    LEARN_CHECK(_gcvt_s(cb, 5, 1.0, 5) == EINVAL && handled == 1 && strcmp(cb, "keep") == 0,
-                "_gcvt_s digits not below the size: EINVAL, buffer kept");
+    LEARN_CHECK(_gcvt_s(cb, 5, 1.0, 5) == ERANGE && handled == 1 && cb[0] == 0,
+                "_gcvt_s digits not below the size: ERANGE, empty (C12)");
     arm();
     LEARN_CHECK(_gcvt(1.0, 3, NULL) == NULL && handled == 1 && errno == EINVAL, "_gcvt NULL: EINVAL, handler");
     arm();
@@ -378,7 +379,9 @@ static void test_multibyte(void) {
                 "wcrtomb_s unconvertible: EILSEQ, -1");
     arm();
     p = "abcdef";
-    LEARN_CHECK(mbsrtowcs_s(&n, w, 3, &p, 5, NULL) == ERANGE && handled == 1, "mbsrtowcs_s too small: ERANGE");
+    // Not Learn's ERANGE: native run 52256522220 (docs/m11-evidence/typed/C20).
+    LEARN_CHECK(mbsrtowcs_s(&n, w, 3, &p, 5, NULL) == 0 && handled == 0 && w[0] == 0 && n == 4,
+                "mbsrtowcs_s too small: an empty text");
 
     wchar_t *l = _wsetlocale(LC_ALL, NULL);
     check(l && wcscmp(l, L"C") == 0, "_wsetlocale query: C");

@@ -26,7 +26,8 @@ static void change_on_other_thread(void) {
     if(t) { WaitForSingleObject(t,5000);GetExitCodeThread(t,&code);CloseHandle(t); }
     expect("D192 minwine contract: other thread setlocale",t && code==0);
 }
-static void lconv_lifetime(set_fn set,conv_fn conv) {
+// ucrtbase leaves an object that a program holds alone (native runs C11 and C14, D1463).
+static void lconv_lifetime(set_fn set,conv_fn conv,int rebuilt) {
     expect("D192 set C",set(LC_ALL,"C")!=NULL);
     struct lconv *lc=conv();char fresh=lc->frac_digits;lc->frac_digits=5;
     expect("D192 caller mutation",conv()==lc && lc->frac_digits==5);
@@ -34,7 +35,8 @@ static void lconv_lifetime(set_fn set,conv_fn conv) {
     const int unrelated[]={LC_COLLATE,LC_CTYPE,LC_TIME};
     for(unsigned i=0;i<sizeof unrelated/sizeof unrelated[0];i++)
         expect("D192 unrelated category preserves mutation",set(unrelated[i],".1252")!=NULL && conv()->frac_digits==5);
-    expect("D192 same locale rebuild",set(LC_ALL,"C")!=NULL && lc->frac_digits==fresh && conv()==lc);
+    expect("D192 same locale rebuild",set(LC_ALL,"C")!=NULL && lc->frac_digits==(rebuilt?fresh:5) && conv()==lc);
+    lc->frac_digits=fresh;
 }
 void entry(void) {
     HMODULE m=LoadLibraryW(L"msvcrt.dll"),u=LoadLibraryW(L"ucrtbase.dll");
@@ -69,24 +71,25 @@ void entry(void) {
     ms(0,"C");struct lconv *retained=mc();
     expect("lconv init",init()==0 && (unsigned char)retained->frac_digits==255 && (unsigned char)mc()->frac_digits==255);
     ms(0,".1252");expect("legacy refreshes public object",same(retained->currency_symbol,"$") && retained->frac_digits==2);
-    lconv_lifetime(ms,mc);lconv_lifetime(us,uc);
+    lconv_lifetime(ms,mc,1);lconv_lifetime(us,uc,0);
     // D192 minwine cross-thread contracts; Windows has NOT observed these.
     thread_ms=ms;thread_us=us;
     struct lconv *mlc=mc(),*ulc=uc();mlc->frac_digits=5;ulc->frac_digits=5;
     change_on_other_thread();
     expect("D192 minwine contract: separate thread objects",mlc->frac_digits==5 && ulc->frac_digits==5);
-    expect("D192 minwine contract: global generation refresh",mc()==mlc && uc()==ulc && mlc->frac_digits==2 && ulc->frac_digits==2);
+    expect("D192 minwine contract: global generation refresh",mc()==mlc && mlc->frac_digits==2);
+    expect("D1463 another object after setlocale",uc()!=ulc && uc()->frac_digits==2 && ulc->frac_digits==5);
     config_fn config=(config_fn)(void *)GetProcAddress(u,"_configthreadlocale");
     expect("thread locale export",config!=NULL);if(!config)ExitProcess(1);
     us(LC_ALL,"C");config(1);ulc->frac_digits=5;
     change_on_other_thread();
-    expect("D192 minwine contract: private settings on generation refresh",uc()==ulc && ulc->frac_digits==127 && !*ulc->currency_symbol);
-    ulc->frac_digits=5;config(2);
-    expect("D192 mode switch refreshes retained object",ulc->frac_digits==2 && same(ulc->currency_symbol,"$"));
-    ulc->frac_digits=5;config(1);
-    expect("D192 snapshot refreshes retained object",ulc->frac_digits==2);
-    ulc->frac_digits=5;us(LC_MONETARY,"C");
-    expect("D192 private setlocale refresh",ulc->frac_digits==127 && uc()->frac_digits==127);
+    expect("D1463 a private locale keeps its object",uc()==ulc && ulc->frac_digits==5 && !*ulc->currency_symbol);
+    ulc->frac_digits=127;config(2);
+    expect("D1463 mode switch gives the global object",uc()!=ulc && uc()->frac_digits==2 && same(uc()->currency_symbol,"$"));
+    config(1);
+    expect("D1463 a snapshot keeps it",uc()->frac_digits==2 && ulc->frac_digits==127);
+    us(LC_MONETARY,"C");
+    expect("D1463 private setlocale",uc()->frac_digits==127);
     config(2);
     ms(LC_ALL,"C");mlc=mc();mlc->frac_digits=5;thread_init=init;
     change_on_other_thread();thread_init=NULL;

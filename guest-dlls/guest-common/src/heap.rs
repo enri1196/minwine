@@ -464,6 +464,21 @@ impl<F: Family> Block<F> {
         core::mem::forget(self);
         raw
     }
+
+    /// The first `T` of a fixed block (D1463).
+    pub fn ptr<T>(&self) -> ptr::GuestPtr<T> {
+        ptr::GuestPtr::new(self.addr())
+    }
+
+    /// [`into_raw`](Self::into_raw) of a fixed block, as the `T`s it holds (D1463).
+    pub fn into_ptr<T>(self) -> ptr::GuestPtr<T> {
+        ptr::GuestPtr::new(self.into_raw())
+    }
+
+    /// [`from_raw`](Self::from_raw) of a fixed block; `None` for NULL (D1463).
+    pub fn from_ptr<T>(block: ptr::GuestPtr<T>) -> Option<Self> {
+        Self::from_raw(block.addr())
+    }
 }
 
 impl<F: Family> Drop for Block<F> {

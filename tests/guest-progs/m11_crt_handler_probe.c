@@ -58,11 +58,24 @@ static int *(__cdecl *errno_)(void);
 static DWORD *(__cdecl *doserrno_)(void);
 static int calls, errno_inside, doserrno_inside;
 
+// msvcrt.dll has the variable's address, the _o_ functions of ucrtbase.dll the
+// functions that read and set it.
+static int(__cdecl *get_doserrno)(DWORD *), (__cdecl *set_doserrno)(DWORD);
+
+static int doserrno(void) {
+    DWORD v = 0;
+    if (doserrno_)
+        v = *doserrno_();
+    else
+        get_doserrno(&v);
+    return (int)v;
+}
+
 static void __cdecl invalid(const WCHAR *a, const WCHAR *b, const WCHAR *c, unsigned d, intptr_t e) {
     (void)a, (void)b, (void)c, (void)d, (void)e;
     calls++;
     errno_inside = *errno_();
-    doserrno_inside = (int)*doserrno_();
+    doserrno_inside = doserrno();
 }
 
 // What the calls are given. Each is written anew before a call.
@@ -73,6 +86,8 @@ static const char abc[] = "abc", r[] = "r", path[] = "PATH";
 static const WCHAR wabc[] = {'a', 'b', 'c', 0}, wr[] = {'r', 0}, wpath[] = {'P', 'A', 'T', 'H', 0};
 
 typedef intptr_t A;
+/// In place of an argument: what the last row whose name starts with `=` gave.
+#define KEPT ((A)0x7ead)
 #define P(x) ((A)(x))
 /// The options of a __stdio_common function: 64 bits, two arguments on x86.
 #ifdef __i386__
@@ -85,6 +100,9 @@ static const struct {
     const char *name;
     A args[10];
 } rows[] = {
+#ifdef MORE_ROWS
+#include MORE_ROWS
+#else
     {"strcpy_s", {0, 2, P(abc)}},
     {"strcpy_s", {P(small), 2, P(abc)}},
     {"strcat_s", {0, 2, P(abc)}},
@@ -345,12 +363,25 @@ static const struct {
     {"_fdopen", {1, 0}},
     {"freopen", {P(abc), 0, 0}},
     {"tmpfile_s", {0}},
+#endif
 };
 
 #define ROWS ((int)(sizeof rows / sizeof *rows))
 
-static const char *dll;
+static const char *dll, *prefix = "";
 static HANDLE module;
+static A kept;
+
+static void *find(const char *name) {
+    char full[64];
+    int n = 0;
+    for (const char *s = prefix; *s;)
+        full[n++] = *s++;
+    for (const char *s = name + (*name == '='); *s;)
+        full[n++] = *s++;
+    full[n] = 0;
+    return GetProcAddress(module, full);
+}
 
 /// A call with a bad argument may fault, which ends its thread.
 static long __stdcall fault(void *pointers) {
@@ -368,19 +399,22 @@ static long __stdcall fault(void *pointers) {
 
 static DWORD __stdcall call(void *arg) {
     int i = (int)(intptr_t)arg;
-    A(__cdecl * f)(A, A, A, A, A, A, A, A, A, A) = (void *)GetProcAddress(module, rows[i].name);
+    A(__cdecl * f)(A, A, A, A, A, A, A, A, A, A) = find(rows[i].name);
     if (!f)
         return 0;
     const A *a = rows[i].args;
     say(dll);
     put(' ');
+    say(prefix);
     say(rows[i].name);
     put('(');
     for (int n = 0; n < 4; n++) {
         if (n)
             put(' ');
         // Of an address only that it is one.
-        if (a[n] > 65536 || a[n] < -65536)
+        if (a[n] == KEPT)
+            say("kept");
+        else if (a[n] > 65536 || a[n] < -65536)
             put('p');
         else
             number(a[n]);
@@ -393,9 +427,17 @@ static DWORD __stdcall call(void *arg) {
     calls = 0;
     errno_inside = doserrno_inside = -1;
     *errno_() = 77;
-    *doserrno_() = 77;
-    A result = f(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9]);
-    int e = *errno_(), d = (int)*doserrno_();
+    if (doserrno_)
+        *doserrno_() = 77;
+    else
+        set_doserrno(77);
+    A v[10];
+    for (int n = 0; n < 10; n++)
+        v[n] = a[n] == KEPT ? kept : a[n];
+    A result = f(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9]);
+    int e = *errno_(), d = doserrno();
+    if (rows[i].name[0] == '=')
+        kept = result;
     say(" gives ");
     // An int: the upper half is not part of it.
     if (result > 65536 || result < -65536)
@@ -419,12 +461,15 @@ static DWORD __stdcall call(void *arg) {
     return 0;
 }
 
-static void with(const char *name) {
+static void with(const char *name, const char *of) {
     dll = name;
+    prefix = of;
     module = LoadLibraryA(name);
-    errno_ = (void *)GetProcAddress(module, "_errno");
-    doserrno_ = (void *)GetProcAddress(module, "__doserrno");
-    void(__cdecl * set_handler)(void *) = (void *)GetProcAddress(module, "_set_invalid_parameter_handler");
+    errno_ = find("_errno");
+    doserrno_ = find("__doserrno");
+    get_doserrno = find("_get_doserrno");
+    set_doserrno = find("_set_doserrno");
+    void(__cdecl * set_handler)(void *) = find("_set_invalid_parameter_handler");
     if (set_handler)
         set_handler(invalid);
     for (int i = 0; i < ROWS; i++) {
@@ -438,8 +483,11 @@ static void with(const char *name) {
 
 void entry(void) {
     AddVectoredExceptionHandler(1, fault);
-    with("ucrtbase.dll");
-    with("msvcrt.dll");
+    with("ucrtbase.dll", "");
+    with("msvcrt.dll", "");
+#ifdef MORE_ROWS
+    with("ucrtbase.dll", "_o_");
+#endif
     say("done\n");
     flush();
     ExitProcess(0);

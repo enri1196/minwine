@@ -1,0 +1,2 @@
+FAIL state ucrtbase.dll!tgamma mode=0 x=b4b042aa8cd847 y=0 flags=1fb6 errno=71/72 want=34/72
+FAIL fingerprint ucrtbase.dll!tgamma mode=0 got=d451ca9055b26f95 want=dfc857991ac0f50 count=126 want=129468

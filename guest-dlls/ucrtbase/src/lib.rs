@@ -120,8 +120,9 @@ const DLL_PROCESS_ATTACH: u32 = 1;
 
 /// ucrtbase's entry point: the heap, per-thread data, descriptors and
 /// streams at attach (D104); a final flush at detach, whichever exit path
-/// led to it (D891).
-extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 {
+/// led to it (D891). `reserved` is not NULL when the process ends; an unload
+/// gives the per-thread slot back (D1463).
+extern "system" fn dll_main(_instance: Ptr, reason: u32, reserved: Ptr) -> u32 {
     match reason {
         DLL_PROCESS_ATTACH => {
             heap::init();
@@ -131,7 +132,6 @@ extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 
                 return 0;
             }
             invalid::init();
-            exit::init();
             lowio::init();
             stdio::init();
             utility::init();
@@ -141,7 +141,10 @@ extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 
             mbcs::init();
         }
         DLL_PROCESS_DETACH => {
-            stdio::flush_all();
+            crt_text::stdio::flush_all(errno::State::App);
+            if reserved == 0 {
+                errno::detach();
+            }
         }
         _ => {}
     }

@@ -3,10 +3,41 @@
 
 use crt::abi::{Stat32, Stat32i64, Stat64, Stat64i32};
 use crt::fileinfo::time32;
-use guest_common::ptr::GuestPtr;
+use guest_common::ptr::{GuestPtr, Pod};
 
 use crate::Crt;
 use crate::errno::{self, EINVAL};
+
+/// One of the structures that a `_stat*` function fills.
+pub trait Status: Pod + Default {
+    /// `full` as one of these at `buffer`: 0, or -1 with the error in `st`.
+    fn store(st: impl Crt, full: &Stat64, buffer: GuestPtr<Self>) -> i32;
+}
+
+impl Status for Stat64 {
+    fn store(_: impl Crt, full: &Stat64, buffer: GuestPtr<Stat64>) -> i32 {
+        buffer.write(*full);
+        0
+    }
+}
+
+impl Status for Stat32 {
+    fn store(st: impl Crt, full: &Stat64, buffer: GuestPtr<Stat32>) -> i32 {
+        store_stat32(st, full, buffer)
+    }
+}
+
+impl Status for Stat32i64 {
+    fn store(st: impl Crt, full: &Stat64, buffer: GuestPtr<Stat32i64>) -> i32 {
+        store_stat32i64(st, full, buffer)
+    }
+}
+
+impl Status for Stat64i32 {
+    fn store(st: impl Crt, full: &Stat64, buffer: GuestPtr<Stat64i32>) -> i32 {
+        store_stat64i32(st, full, buffer)
+    }
+}
 
 /// `full` as a `_stat32i64`: each time past 2038 -1 (D892's rule).
 pub fn to_stat32i64(full: &Stat64) -> Stat32i64 {

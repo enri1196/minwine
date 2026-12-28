@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** D1418
+- **Amended by:** D1418, D1463
 - **Superseded by:** —
 
 msvcrt and ucrtbase do what native run 51923981536 shows of them (Windows Server

@@ -948,7 +948,6 @@ pod!(
     crt::abi::Finddata64i32,
     crt::abi::MbState,
     crt::abi::FEnv,
-    crt::abi::OnexitTable,
     crt::abi::Utimbuf64,
     // D892: _stat32i64, _ftime64 and the _locale_t block.
     crt::abi::Stat32i64,
@@ -1247,7 +1246,6 @@ pod!(
     crt::abi::Lconv,
     crt::abi::LocaleObject,
     crt::abi::MbState,
-    crt::abi::OnexitTable,
     crt::abi::Stat32,
     crt::abi::Stat32i64,
     crt::abi::Stat64,
@@ -1545,6 +1543,17 @@ impl<T> GuestPtr<T> {
     /// The `n`th `T` after this one (`p + n` in C).
     pub const fn add(self, n: usize) -> GuestPtr<T> {
         GuestPtr::new(self.addr().wrapping_add((n * size_of::<T>()) as u64))
+    }
+
+    /// The `n`th `T` before this one (`p - n` in C, D1463).
+    pub const fn sub(self, n: usize) -> GuestPtr<T> {
+        GuestPtr::new(self.addr().wrapping_sub((n * size_of::<T>()) as u64))
+    }
+
+    /// How many `T`s there are from `start` to this one (`p - start` in C,
+    /// D1463); 0 when this is not after `start`.
+    pub const fn count_from(self, start: GuestPtr<T>) -> usize {
+        self.addr().saturating_sub(start.addr()) as usize / size_of::<T>()
     }
 
     /// The same address, as a pointer to a `U`.
