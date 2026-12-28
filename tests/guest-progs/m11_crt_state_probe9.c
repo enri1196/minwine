@@ -134,7 +134,11 @@ static void old_wide_scans(void) {
         }
 }
 
-void entry(void) {
+void ninth_round(void) {
     static const PART parts[] = {counted_widths, old_buffers, old_wide_scans};
     in_children(parts, 3, 9);
 }
+
+#ifndef TENTH_ROUND
+void entry(void) { ninth_round(); }
+#endif

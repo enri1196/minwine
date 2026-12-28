@@ -1,0 +1,136 @@
+msvcrt.strtol.errno: 0
+msvcrt.strtol.0x.0: 0
+msvcrt.strtol.end: 0
+msvcrt.strtol.errno: 0
+msvcrt.strtol.0x.16: 0
+msvcrt.strtol.end: 0
+msvcrt.strtol.errno: 0
+msvcrt.strtol.0x.10: 0
+msvcrt.strtol.end: 1
+msvcrt.strtol.errno: 0
+msvcrt.strtol.0xg.0: 0
+msvcrt.strtol.end: 0
+msvcrt.strtol.errno: 0
+msvcrt.strtol.0xg.16: 0
+msvcrt.strtol.end: 0
+msvcrt.strtol.errno: 0
+msvcrt.strtol.0b11.0: 0
+msvcrt.strtol.end: 1
+msvcrt.strtol.errno: 0
+msvcrt.strtol.0b11.16: 2833
+msvcrt.strtol.end: 4
+msvcrt.strtol.errno: 0
+msvcrt.strtol.08.0: 0
+msvcrt.strtol.end: 1
+msvcrt.strtol.errno: 0
+msvcrt.strtol.+-1.10: 0
+msvcrt.strtol.end: 0
+msvcrt.strtoul.-5000000000: 1
+msvcrt.strtoul.-5000000000.errno: 34
+msvcrt.atof.1e999: 1
+msvcrt.atof.1e999.errno: 0
+msvcrt.wcstol.digits: " 30 660 6f0 966 9e6 a66 ae6 b66 c66 ce6 d66 e50 ed0 f20 1040 17e0 1810 ff10"
+msvcrt.wcstol.skips: " 9 a b c d 20 a0 1680 180e 2000 2001 2002 2003 2004 2005 2006 2007 2008 2009 200a 2028 2029 202f 205f 3000"
+msvcrt.C.strcmp: " -1 -1 -1 1 1 -1 -1 1"
+msvcrt.C._stricmp: " -1 -1 -1 -1 -1 -1 -1 -1"
+msvcrt.C._strnicmp: " -1 -1 -1 -1 0 -1 0 -1"
+msvcrt.C._memicmp: " -1 -1 -1 -1 0 -1 0 -1"
+msvcrt.C.strcoll: " -1 -1 -1 1 1 -1 -1 1"
+msvcrt.C._stricoll: " -1 -1 -1 -1 -1 -1 -1 -1"
+msvcrt.C._strncoll: " -1 -25 -33 31 32 -136 0 30"
+msvcrt.C._mbscmp: " -1 -1 -1 1 1 -1 -1 1"
+msvcrt.C._mbsicmp: " -1 -1 -1 -1 -1 -1 -1 -1"
+msvcrt.C.isprint.tab: 0
+msvcrt.setlocale: "English_United States.1252"
+msvcrt.English.strcmp: " -1 -1 -1 1 1 -1 -1 1"
+msvcrt.English._stricmp: " -1 -25 -1 -1 -3 -136 -98 -2"
+msvcrt.English._strnicmp: " -1 -25 -1 -1 0 -136 0 -2"
+msvcrt.English._memicmp: " -1 -25 -1 -1 0 -136 0 -2"
+msvcrt.English.strcoll: " -1 -1 -1 -1 -1 -1 -1 -1"
+msvcrt.English._stricoll: " -1 -1 -1 -1 -1 -1 -1 -1"
+msvcrt.English._strncoll: " -1 -1 -1 -1 -1 -1 0 -1"
+msvcrt.English._mbscmp: " -1 -1 -1 1 1 -1 -1 1"
+msvcrt.English._mbsicmp: " -1 -25 -1 -1 -3 -136 -98 -2"
+msvcrt.English.isprint.tab: 1
+msvcrt.iswprint.tab: 1
+msvcrt.iswprint.line-feed: 0
+msvcrt.iswprint.space: 1
+msvcrt.iswprint.7f: 0
+msvcrt.iswprint.a0: 1
+msvcrt.iswprint.2b9: 0
+msvcrt.fgetws.0: 1
+msvcrt.fgetws.0.errno: 0
+msvcrt.fgetws.0.handler: 0
+msvcrt.fgetws.-1: 1
+msvcrt.fgetws.-1.errno: 22
+msvcrt.fgetws.-1.handler: 0
+msvcrt.fgetws.buffer: L"~~~"
+ucrtbase.strtol.errno: 0
+ucrtbase.strtol.0x.0: 0
+ucrtbase.strtol.end: 0
+ucrtbase.strtol.errno: 0
+ucrtbase.strtol.0x.16: 0
+ucrtbase.strtol.end: 0
+ucrtbase.strtol.errno: 0
+ucrtbase.strtol.0x.10: 0
+ucrtbase.strtol.end: 1
+ucrtbase.strtol.errno: 0
+ucrtbase.strtol.0xg.0: 0
+ucrtbase.strtol.end: 0
+ucrtbase.strtol.errno: 0
+ucrtbase.strtol.0xg.16: 0
+ucrtbase.strtol.end: 0
+ucrtbase.strtol.errno: 0
+ucrtbase.strtol.0b11.0: 0
+ucrtbase.strtol.end: 1
+ucrtbase.strtol.errno: 0
+ucrtbase.strtol.0b11.16: 2833
+ucrtbase.strtol.end: 4
+ucrtbase.strtol.errno: 0
+ucrtbase.strtol.08.0: 0
+ucrtbase.strtol.end: 1
+ucrtbase.strtol.errno: 0
+ucrtbase.strtol.+-1.10: 0
+ucrtbase.strtol.end: 0
+ucrtbase.strtoul.-5000000000: 4294967295
+ucrtbase.strtoul.-5000000000.errno: 34
+ucrtbase.atof.1e999: 1
+ucrtbase.atof.1e999.errno: 0
+ucrtbase.wcstol.digits: " 30 660 6f0 966 9e6 a66 ae6 b66 c66 ce6 d66 e50 ed0 f20 1040 17e0 1810 ff10"
+ucrtbase.wcstol.skips: " 9 a b c d 20 85 a0 1680 180e 2000 2001 2002 2003 2004 2005 2006 2007 2008 2009 200a 2028 2029 202f 205f 3000"
+ucrtbase.C.strcmp: " -1 -1 -1 1 1 -1 -1 1"
+ucrtbase.C._stricmp: " -1 -25 -1 -1 -3 -136 -98 -2"
+ucrtbase.C._strnicmp: " -1 -1 -1 -1 0 -1 0 -1"
+ucrtbase.C._memicmp: " -1 -1 -1 -1 0 -1 0 -1"
+ucrtbase.C.strcoll: " -1 -1 -1 1 1 -1 -1 1"
+ucrtbase.C._stricoll: " -1 -25 -1 -1 -3 -136 -98 -2"
+ucrtbase.C._strncoll: " -1 -1 -1 1 1 -1 0 1"
+ucrtbase.C._mbscmp: " -1 -1 -1 1 1 -1 -1 1"
+ucrtbase.C._mbsicmp: " -1 -25 -1 -1 -3 -136 -98 -2"
+ucrtbase.C.isprint.tab: 0
+ucrtbase.setlocale: "English_United States.1252"
+ucrtbase.English.strcmp: " -1 -1 -1 1 1 -1 -1 1"
+ucrtbase.English._stricmp: " -1 -25 -1 -1 -3 -136 -98 -2"
+ucrtbase.English._strnicmp: " -1 -25 -1 -1 0 -136 0 -2"
+ucrtbase.English._memicmp: " -1 -25 -1 -1 0 -136 0 -2"
+ucrtbase.English.strcoll: " -1 -1 -1 -1 -1 -1 -1 -1"
+ucrtbase.English._stricoll: " -1 -1 -1 -1 -1 -1 -1 -1"
+ucrtbase.English._strncoll: " -1 -1 -1 -1 -1 -1 0 -1"
+ucrtbase.English._mbscmp: " -1 -1 -1 1 1 -1 -1 1"
+ucrtbase.English._mbsicmp: " -1 -25 -1 -1 -3 -136 -98 -2"
+ucrtbase.English.isprint.tab: 1
+ucrtbase.iswprint.line-feed: 0
+ucrtbase.iswprint.space: 1
+ucrtbase.iswprint.7f: 0
+ucrtbase.iswprint.a0: 0 WRONG
+  wanted 1
+ucrtbase.iswprint.2b9: 0
+ucrtbase.fgetws.0: 1
+ucrtbase.fgetws.0.errno: 0
+ucrtbase.fgetws.0.handler: 0
+ucrtbase.fgetws.-1: 1
+ucrtbase.fgetws.-1.errno: 22
+ucrtbase.fgetws.-1.handler: 1
+ucrtbase.fgetws.buffer: L"~~~"
+missing: 0
+failures: 1

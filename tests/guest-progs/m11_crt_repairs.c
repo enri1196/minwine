@@ -909,6 +909,28 @@ static void last_answers(void) {
     seed();
     check("wcstombs_s in 1252 goes on", wcstombs_s(&n, b, 4, other, 3) == 42 && left(42, 77, 0) && is(b, "\0?b#", 4));
     setlocale(0, "C");
+    // Native run C20.
+    F(int, wcsrtombs_s, (size_t *, char *, size_t, const WCHAR **, size_t, void *));
+    F(int, mbsrtowcs_s, (size_t *, WCHAR *, size_t, const char **, size_t, void *));
+    unsigned state[2] = {0};
+    const WCHAR *from = plain;
+    fill(b);
+    seed();
+    check("wcsrtombs_s without room for the NUL", wcsrtombs_s(&n, b, 2, &from, (size_t)-1, state) == 34 && left(34, 77, 1) &&
+          n == (size_t)-1 && from == plain + 2 && is(b, "\0b#", 3));
+    const char *text = "ab", *at = text;
+    WCHAR w[8] = {'#', '#', '#', '#'};
+    seed();
+    check("mbsrtowcs_s without room for the NUL", mbsrtowcs_s(&n, w, 2, &at, 2, state) == 0 && left(77, 77, 0) && n == 3 &&
+          at == text + 2 && w[0] == 0 && w[1] == 'b' && w[2] == '#');
+    at = text, n = 7;
+    check("mbsrtowcs_s without a buffer's size", mbsrtowcs_s(&n, w, 0, &at, 2, state) == 22 && n == (size_t)-1 && at == text);
+    setlocale(0, ".UTF-8");
+    at = text = "a\xf0\x9f\x98\x80";
+    check("mbsrtowcs_s of a surrogate pair", mbsrtowcs_s(&n, w, 8, &at, 7, state) == 0 && n == 4 && !at && w[1] == 0xD83D && w[2] == 0xDE00);
+    at = text;
+    check("mbsrtowcs_s parts no pair", mbsrtowcs_s(&n, w, 8, &at, 2, state) == 0 && n == 2 && at == text + 1 && w[1] == 0);
+    setlocale(0, "C");
 }
 
 /// Without standard handles: what is wrong, as the exit code.

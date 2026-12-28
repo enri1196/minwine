@@ -394,18 +394,16 @@ pub fn store_pending(ps: GuestPtr<MbState>, p: Pending) {
     field!(ps, MbState.state).write(0);
 }
 
-/// `mbrtowc` in CRT state `cs`: its `LC_CTYPE` locale, its `errno`. In UTF-8 a NUL is
-/// stored when there is no character (native run C17).
-fn mbrtowc_at(cs: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, n: usize, ps: GuestPtr<MbState>) -> usize {
-    let (src, n) = if src.is_null() { (GuestPtr::new(c"".as_ptr() as u64), 1) } else { (src, n) };
+/// The character at `src`, of at most `n` bytes behind the ones `ps` has, and the bytes it
+/// takes; or what `mbrtowc` returns when there is none.
+fn next_character(cs: impl Crt, src: GuestPtr<u8>, n: usize, ps: GuestPtr<MbState>) -> Result<(u32, usize), usize> {
     let mut st = load_pending(ps);
     let mut used = 0;
     let ch = if state_in(cs).get(2) == Locale::Utf8 {
         loop {
             if used == n {
                 store_pending(ps, st);
-                answer(out, 0);
-                return INCOMPLETE;
+                return Err(INCOMPLETE);
             }
             let b = src.add(used).read();
             used += 1;
@@ -414,27 +412,42 @@ fn mbrtowc_at(cs: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, n: usize, ps:
                 Step::Incomplete => {}
                 Step::Invalid => {
                     store_pending(ps, Pending::default());
-                    answer(out, 0);
                     errno::set_in(cs, EILSEQ);
-                    return INVALID;
+                    return Err(INVALID);
                 }
             }
         }
     } else {
         if n == 0 {
-            return INCOMPLETE;
+            return Err(INCOMPLETE);
         }
         used = 1;
         let Some((units, _, _)) = mb_to_wide_in(cs, &[src.read()]) else {
             errno::set_in(cs, EILSEQ);
-            return INVALID;
+            return Err(INVALID);
         };
         u32::from(units[0])
     };
     store_pending(ps, Pending::default());
-    let ch = crt::secure::single_wchar(ch);
-    answer(out, ch);
-    if ch == 0 { 0 } else { used }
+    Ok((ch, used))
+}
+
+/// `mbrtowc` in CRT state `cs`: its `LC_CTYPE` locale, its `errno`. In UTF-8 a NUL is
+/// stored when there is no character (native run C17).
+fn mbrtowc_at(cs: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, n: usize, ps: GuestPtr<MbState>) -> usize {
+    let (src, n) = if src.is_null() { (GuestPtr::new(c"".as_ptr() as u64), 1) } else { (src, n) };
+    match next_character(cs, src, n, ps) {
+        Ok((ch, used)) => {
+            answer(out, crt::secure::single_wchar(ch));
+            if ch == 0 { 0 } else { used }
+        }
+        Err(none) => {
+            if state_in(cs).get(2) == Locale::Utf8 {
+                answer(out, 0);
+            }
+            none
+        }
+    }
 }
 
 pub fn mbrtowc_in(st: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, n: usize, ps: GuestPtr<MbState>) -> usize {
@@ -453,35 +466,52 @@ pub fn mbsrtowcs_in(
     if src.is_null() {
         return crate::invalid::fail_late(st, INVALID);
     }
-    let ps = state_at(ps, &MBSRTOWCS_STATE);
-    let mut at = src.read();
+    let at = src.read();
     if at.is_null() {
         return crate::invalid::fail_late(st, INVALID);
     }
+    let ps = state_at(ps, &MBSRTOWCS_STATE);
+    text_widened(st, out, src, at, count, ps).unwrap_or(INVALID)
+}
+
+/// The body of `mbsrtowcs` and `mbsrtowcs_s`: the text `at`, which `src` has, in at most
+/// `count` units; with an `out`, `src` gets the place behind them. A surrogate pair is not
+/// parted (native run C20).
+fn text_widened(
+    st: impl Crt,
+    out: GuestPtr<u16>,
+    src: GuestPtr<GuestPtr<u8>>,
+    mut at: GuestPtr<u8>,
+    count: usize,
+    ps: GuestPtr<MbState>,
+) -> Option<usize> {
     let mut n = 0;
     while out.is_null() || n < count {
-        let mut unit = 0u16;
-        let used = mbrtowc_at(st, GuestPtr::of(&mut unit), at, usize::MAX, ps);
-        if used == INVALID {
+        let Ok((ch, used)) = next_character(st, at, usize::MAX, ps) else {
             if !out.is_null() {
                 src.write(at);
             }
-            return INVALID;
-        }
+            return None;
+        };
+        let mut units = [0; 2];
+        let units = char::from_u32(ch).map_or(&[0xfffd][..], |ch| ch.encode_utf16(&mut units));
         if !out.is_null() {
-            out.add(n).write(unit);
+            if units.len() > count - n {
+                break;
+            }
+            put(out.add(n), units);
         }
-        if unit == 0 {
+        if ch == 0 {
             if !out.is_null() {
                 src.write(GuestPtr::null());
             }
-            return n;
+            return Some(n);
         }
         at = at.add(used);
-        n += 1;
+        n += units.len();
     }
     src.write(at);
-    n
+    Some(n)
 }
 
 /// `wcsrtombs`'s, by CRT state (D888).
@@ -499,18 +529,29 @@ pub fn wcsrtombs_in(
     if src.is_null() {
         return crate::invalid::fail_late(st, INVALID);
     }
-    let ps = state_at(ps, &WCSRTOMBS_STATE[st.index()]);
-    let mut at = src.read();
+    let at = src.read();
     if at.is_null() {
         return crate::invalid::fail_late(st, INVALID);
     }
-    store_pending(ps, Pending::default());
+    store_pending(state_at(ps, &WCSRTOMBS_STATE[st.index()]), Pending::default());
+    text_narrowed(st, out, src, at, count).unwrap_or(INVALID)
+}
+
+/// The body of `wcsrtombs` and `wcsrtombs_s`: the text `at`, which `src` has, in at most
+/// `count` bytes; with an `out`, `src` gets the place behind them.
+fn text_narrowed(
+    st: impl Crt,
+    out: GuestPtr<u8>,
+    src: GuestPtr<GuestPtr<u16>>,
+    mut at: GuestPtr<u16>,
+    count: usize,
+) -> Option<usize> {
     let ctype = state_in(st).get(2);
     let mut n = 0;
     loop {
         if !out.is_null() && n == count && ctype != Locale::Utf8 {
             src.write(at);
-            return n;
+            return Some(n);
         }
         let Some((b, k, used)) = next_wide(ctype, at) else {
             if !out.is_null() {
@@ -520,12 +561,12 @@ pub fn wcsrtombs_in(
                 src.write(at);
             }
             errno::set_in(st, EILSEQ);
-            return INVALID;
+            return None;
         };
         if !out.is_null() {
             if n + k > count {
                 src.write(at);
-                return n;
+                return Some(n);
             }
             put(out.add(n), &b[..k]);
         }
@@ -533,7 +574,7 @@ pub fn wcsrtombs_in(
             if !out.is_null() {
                 src.write(GuestPtr::null());
             }
-            return n;
+            return Some(n);
         }
         n += k;
         at = at.add(used);
@@ -730,6 +771,8 @@ fn ilseq_s<U: Unit>(st: impl Crt, ret: GuestPtr<usize>, dst: GuestPtr<U>, size: 
     fail_s(st, GuestPtr::null(), dst, size, EILSEQ)
 }
 
+/// A text that does not end within `size` leaves an empty buffer and its length in `ret`,
+/// without an error, with `_TRUNCATE` or not (native run C20).
 pub fn mbsrtowcs_s_in(
     st: impl Crt,
     ret: GuestPtr<usize>,
@@ -739,48 +782,24 @@ pub fn mbsrtowcs_s_in(
     count: usize,
     ps: GuestPtr<MbState>,
 ) -> i32 {
-    let mut at = if src.is_null() { GuestPtr::null() } else { src.read() };
+    answer(ret, INVALID);
+    let at = if src.is_null() { GuestPtr::null() } else { src.read() };
     if dst.is_null() != (size == 0) || at.is_null() {
         return fail_s(st, ret, dst, size, EINVAL);
     }
     let ps = state_at(ps, &MBSRTOWCS_S_STATE);
-    let (mut n, mut truncated) = (0, false);
-    loop {
-        if !dst.is_null() && count != TRUNCATE && n == count {
-            break;
-        }
-        let mut unit = 0u16;
-        let used = mbrtowc_at(st, GuestPtr::of(&mut unit), at, usize::MAX, ps);
-        if used == INVALID {
-            return ilseq_s(st, ret, dst, size);
-        }
-        if unit == 0 {
-            if !dst.is_null() {
-                dst.add(n).write(0);
-                src.write(GuestPtr::null());
-            }
-            answer(ret, n + 1);
-            return 0;
-        }
-        if !dst.is_null() {
-            if n + 1 >= size {
-                if count == TRUNCATE {
-                    truncated = true;
-                    break;
-                }
-                return fail_s(st, ret, dst, size, ERANGE);
-            }
-            dst.add(n).write(unit);
-        }
-        n += 1;
-        at = at.add(used);
+    let Some(n) = text_widened(st, dst, src, at, size.min(count), ps) else {
+        return ilseq_s(st, ret, dst, size);
+    };
+    if !dst.is_null() {
+        dst.add(if n < size { n } else { 0 }).write(0);
     }
-    dst.add(n).write(0);
-    src.write(at);
     answer(ret, n + 1);
-    if truncated { STRUNCATE } else { 0 }
+    0
 }
 
+/// `_TRUNCATE` cuts nothing: a text that does not end within `size` is ERANGE (native run
+/// C20).
 pub fn wcsrtombs_s_in(
     st: impl Crt,
     ret: GuestPtr<usize>,
@@ -790,47 +809,23 @@ pub fn wcsrtombs_s_in(
     count: usize,
     ps: GuestPtr<MbState>,
 ) -> i32 {
-    let mut at = if src.is_null() { GuestPtr::null() } else { src.read() };
+    answer(ret, INVALID);
+    let at = if src.is_null() { GuestPtr::null() } else { src.read() };
     if dst.is_null() != (size == 0) || at.is_null() {
         return fail_s(st, ret, dst, size, EINVAL);
     }
     store_pending(state_at(ps, &WCSRTOMBS_S_STATE[st.index()]), Pending::default());
-    let (mut n, mut truncated) = (0, false);
-    loop {
-        if !dst.is_null() && count != TRUNCATE && n == count {
-            break;
+    let Some(n) = text_narrowed(st, dst, src, at, size.min(count)) else {
+        return ilseq_s(st, ret, dst, size);
+    };
+    if !dst.is_null() {
+        if n >= size {
+            return fail_s(st, GuestPtr::null(), dst, size, ERANGE);
         }
-        let Some((b, k, used)) = next_wide(state_in(st).get(2), at) else {
-            return ilseq_s(st, ret, dst, size);
-        };
-        if b[0] == 0 {
-            if !dst.is_null() {
-                dst.add(n).write(0);
-                src.write(GuestPtr::null());
-            }
-            answer(ret, n + 1);
-            return 0;
-        }
-        if !dst.is_null() {
-            if count != TRUNCATE && n + k > count {
-                break;
-            }
-            if n + k >= size {
-                if count == TRUNCATE {
-                    truncated = true;
-                    break;
-                }
-                return fail_s(st, ret, dst, size, ERANGE);
-            }
-            put(dst.add(n), &b[..k]);
-        }
-        n += k;
-        at = at.add(used);
+        dst.add(n).write(0);
     }
-    dst.add(n).write(0);
-    src.write(at);
     answer(ret, n + 1);
-    if truncated { STRUNCATE } else { 0 }
+    0
 }
 
 /// A buffer of size 0 gets the one byte of a character that has one in "C", as on
