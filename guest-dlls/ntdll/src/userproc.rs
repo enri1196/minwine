@@ -1,18 +1,24 @@
 //! `RtlCreateUserStack` and `RtlCreateUserProcess` (D1277): a stack with the
 //! sizes a thread's has, and a process through `NtCreateUserProcess` (D991).
 
+use core::ffi::c_void;
+use core::mem::{ManuallyDrop, size_of};
+
 use guest_common::field;
+use guest_common::handle::Handle;
 use nt_types::abi::{
-    IoStatusBlock, ObjectAttributes, Peb, PsAttribute, PsAttributeList, SectionImageInformation, UnicodeString,
+    ClientId, IoStatusBlock, ObjectAttributes, Peb, PsAttribute, PsAttributeList, RtlUserProcessParameters,
+    SectionImageInformation, UnicodeString,
 };
 use nt_types::create_process::user;
 use nt_types::file::{OBJ_CASE_INSENSITIVE, access, options, share};
 use nt_types::layout::PAGE_SIZE;
 use nt_types::memory::PAGE_READONLY;
-use nt_types::{Handle, NtStatus, Ptr, SPtr, narrow, wide, wide_s};
+use nt_types::{NtStatus, Ptr, narrow, pick};
 
 use crate::image::RtlImageNtHeader;
-use crate::ptr::{self, GuestPtr, addr_of};
+use crate::ownhandle::OwnedHandle;
+use crate::ptr::{self, GuestPtr};
 use crate::{heap, stubs};
 
 nt_types::abi_struct! {
@@ -20,67 +26,97 @@ nt_types::abi_struct! {
     /// `INITIAL_TEB` (phnt).
     #[repr(C)]
     #[derive(Clone, Copy, Default)]
-    pub(crate) struct InitialTeb {
-        old_stack_base: Ptr = 0 | 0,
-        old_stack_limit: Ptr = 8 | 4,
-        stack_base: Ptr = 16 | 8,
-        stack_limit: Ptr = 24 | 12,
-        stack_allocation_base: Ptr = 32 | 16,
+    pub struct InitialTeb {
+        old_stack_base: StackPtr = 0 | 0,
+        old_stack_limit: StackPtr = 8 | 4,
+        stack_base: StackPtr = 16 | 8,
+        stack_limit: StackPtr = 24 | 12,
+        stack_allocation_base: StackPtr = 32 | 16,
+    }
+}
+
+/// A place in a stack.
+type StackPtr = GuestPtr<u8>;
+
+nt_types::abi_struct! {
+    #[layout(size = 16, x86 = 8, no_padding)]
+    /// The sizes asked for a thread's stack, 0 for the program's own.
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct StackSizes {
+        pub(crate) reserve: usize = 0 | 0,
+        pub(crate) commit: usize = 8 | 4,
     }
 }
 
 /// `SEC_IMAGE` (`winnt.h`).
 const SEC_IMAGE: u32 = 0x0100_0000;
 
-/// The executable's `SizeOfStackCommit` and `SizeOfStackReserve`.
-fn image_stack_sizes() -> (u64, u64) {
+/// The executable's `SizeOfStackReserve` and `SizeOfStackCommit`.
+pub(crate) fn image_stack_sizes() -> StackSizes {
     let nt = RtlImageNtHeader(field!(ptr::peb(), Peb.image_base_address).read());
     // As pointers into the headers: the reserve is at 0x60 in both widths.
-    let sizes = GuestPtr::<Ptr>::new(nt).add(0x60 / size_of::<Ptr>());
-    if nt == 0 { (0, 0) } else { (wide(sizes.add(1).read()), wide(sizes.read())) }
+    let sizes = GuestPtr::<u8>::new(nt).add(0x60).cast::<StackSizes>();
+    if nt == 0 { StackSizes::default() } else { sizes.read() }
+}
+
+/// How much `RtlCreateUserStack` reserves: a size of 0 is the image's, a commit size that
+/// is not below the reserve makes it a multiple of 1 MB (Learn, "Thread Stack Size"), and
+/// then the low bits of `alignment` less 1 go, which need not be a power of 2 (native run
+/// A31). `None` when it overflows.
+fn stack_reserve(asked: StackSizes, image: StackSizes, alignment: usize) -> Option<usize> {
+    let or = |asked: usize, image: usize| if asked == 0 { image } else { asked };
+    let (commit, mut reserve) = (or(asked.commit, image.commit), or(asked.reserve, image.reserve));
+    if commit >= reserve {
+        reserve = commit.checked_next_multiple_of(rtl::fiber::RESERVE_ROUND as usize)?;
+    }
+    let low = alignment - 1;
+    (reserve.checked_add(low)? & !low).checked_next_multiple_of(PAGE_SIZE as usize)
 }
 
 /// `NTSTATUS RtlCreateUserStack(SIZE_T CommittedStackSize, SIZE_T
 /// MaximumStackSize, ULONG_PTR ZeroBits, SIZE_T PageSize, ULONG_PTR
-/// ReserveAlignment, PINITIAL_TEB InitialTeb)`: the sizes are those Learn gives
-/// a thread's stack ("Thread Stack Size"), the reservation then rounded up to
-/// `ReserveAlignment`. All of it is committed but the lowest page, as a
+/// ReserveAlignment, PINITIAL_TEB InitialTeb)`: [`stack_reserve`] bytes. All of it is committed but the lowest page, as a
 /// thread's is here (D795): there is no guard page to grow it. A page size or
-/// an alignment of 0 is `STATUS_INVALID_PARAMETER` (seen running Wine).
+/// an alignment of 0 is `STATUS_INVALID_PARAMETER` (native run A31).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCreateUserStack(
-    committed: Ptr,
-    maximum: Ptr,
-    zero_bits: Ptr,
-    page: Ptr,
-    alignment: Ptr,
-    out: Ptr,
-) -> u32 {
+    committed: usize,
+    maximum: usize,
+    zero_bits: usize,
+    page: usize,
+    alignment: usize,
+    out: GuestPtr<InitialTeb>,
+) -> NtStatus {
     if page == 0 || alignment == 0 {
-        return NtStatus::INVALID_PARAMETER.to_raw();
+        return NtStatus::INVALID_PARAMETER;
     }
-    let (image_commit, image_reserve) = image_stack_sizes();
-    let sizes = rtl::fiber::stack_sizes(wide(committed), wide(maximum), image_commit, image_reserve);
-    let Some(reserve) = sizes.and_then(|s| s.reserve.checked_next_multiple_of(wide(alignment).max(PAGE_SIZE))) else {
-        return NtStatus::INVALID_PARAMETER.to_raw();
+    let asked = StackSizes { reserve: maximum, commit: committed };
+    let Some(reserve) = stack_reserve(asked, image_stack_sizes(), alignment) else {
+        return NtStatus::INVALID_PARAMETER;
     };
-    let base = match heap::commit_stack(reserve, zero_bits) {
-        Ok(base) => base,
-        Err(s) => return s,
+    let stack = match heap::OwnedStack::new(reserve, zero_bits) {
+        Ok(stack) => stack,
+        Err(status) => return status,
     };
-    GuestPtr::<InitialTeb>::new(wide(out)).write(InitialTeb {
-        stack_base: narrow(base + reserve),
-        stack_limit: narrow(base + PAGE_SIZE),
-        stack_allocation_base: narrow(base),
+    let base = stack.start();
+    let teb = InitialTeb {
+        stack_base: base.add(reserve),
+        stack_limit: base.add(PAGE_SIZE as usize),
+        stack_allocation_base: base,
         ..Default::default()
-    });
-    NtStatus::SUCCESS.to_raw()
+    };
+    // Freed if it cannot be told of, where Windows leaves it (native run A31).
+    let (stack, ()) = ptr::keeping(stack, |_| out.write(teb));
+    // The program's, for `RtlFreeUserStack`.
+    let _ = ManuallyDrop::new(stack);
+    NtStatus::SUCCESS
 }
 
 /// `NTSTATUS RtlFreeUserStack(PVOID AllocationBase)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFreeUserStack(base: Ptr) -> u32 {
-    heap::free_stack(wide(base))
+pub extern "system" fn RtlFreeUserStack(base: StackPtr) -> NtStatus {
+    heap::free_stack(base)
 }
 
 nt_types::abi_struct! {
@@ -88,164 +124,194 @@ nt_types::abi_struct! {
     /// `RTL_USER_PROCESS_INFORMATION` (phnt).
     #[repr(C)]
     #[derive(Clone, Copy)]
-    pub(crate) struct UserProcessInformation {
+    pub struct UserProcessInformation {
         length: u32 = 0 | 0,
-        _pad: [u8; nt_types::pick(4, 0)] = 4 | 4,
-        process: Ptr = 8 | 4,
-        thread: Ptr = 0x10 | 8,
-        client_id: [Ptr; 2] = 0x18 | 0xC,
+        _pad: [u8; pick(4, 0)] = 4 | 4,
+        process: Handle = 8 | 4,
+        thread: Handle = 0x10 | 8,
+        client_id: ClientId = 0x18 | 0xC,
         image: SectionImageInformation = 0x28 | 0x14,
     }
 }
+
+/// A `SECURITY_DESCRIPTOR`, which the kernel reads.
+type DescriptorPtr = GuestPtr<c_void>;
+type ParamsPtr = GuestPtr<RtlUserProcessParameters>;
 
 nt_types::abi_struct! {
     #[layout(size = 0x38, x86 = 0x1C, no_padding)]
     /// `RTL_USER_PROCESS_EXTENDED_PARAMETERS` (phnt).
     #[repr(C)]
     #[derive(Clone, Copy)]
-    pub(crate) struct ExtendedParameters {
+    pub struct ExtendedParameters {
         version: u16 = 0 | 0,
         node_number: u16 = 2 | 2,
-        _pad: [u8; nt_types::pick(4, 0)] = 4 | 4,
-        process_security_descriptor: Ptr = 8 | 4,
-        thread_security_descriptor: Ptr = 0x10 | 8,
-        parent_process: Ptr = 0x18 | 0xC,
-        debug_port: Ptr = 0x20 | 0x10,
-        token: Ptr = 0x28 | 0x14,
-        job: Ptr = 0x30 | 0x18,
+        _pad: [u8; pick(4, 0)] = 4 | 4,
+        process_descriptor: DescriptorPtr = 8 | 4,
+        thread_descriptor: DescriptorPtr = 0x10 | 8,
+        parent: Handle = 0x18 | 0xC,
+        debug_port: Handle = 0x20 | 0x10,
+        token: Handle = 0x28 | 0x14,
+        job: Handle = 0x30 | 0x18,
     }
 }
 
 /// `RTL_USER_PROCESS_EXTENDED_PARAMETERS_VERSION`.
 const VERSION: u16 = 1;
 
-/// What the image file of the NT path at `path` is.
-fn image_information(path: u64) -> Result<SectionImageInformation, u32> {
+fn checked(status: u32) -> Result<(), NtStatus> {
+    if NtStatus(status) == NtStatus::SUCCESS { Ok(()) } else { Err(NtStatus(status)) }
+}
+
+/// What the image file of the NT path `path` is.
+fn image_information(mut path: UnicodeString) -> Result<SectionImageInformation, NtStatus> {
     /// `SECTION_QUERY`, and the information class.
     const QUERY: u32 = 1;
     const SECTION_IMAGE_INFORMATION: u32 = 1;
-    let checked = |s: u32| if s == 0 { Ok(()) } else { Err(s) };
-    let mut attributes = ObjectAttributes::new(path, OBJ_CASE_INSENSITIVE);
-    let (mut file, mut section, mut iosb) = (0u64, 0u64, IoStatusBlock::default());
-    checked(stubs::NtOpenFile(
-        narrow(addr_of(&mut file)),
-        access::FILE_GENERIC_READ | access::FILE_GENERIC_EXECUTE,
-        narrow(addr_of(&mut attributes)),
-        narrow(addr_of(&mut iosb)),
-        share::READ | share::DELETE,
-        options::FILE_SYNCHRONOUS_IO_NONALERT | options::FILE_NON_DIRECTORY_FILE,
-    ))?;
-    let made = checked(stubs::NtCreateSection(
-        narrow(addr_of(&mut section)),
-        QUERY,
-        0,
-        0,
-        PAGE_READONLY,
-        SEC_IMAGE,
-        narrow(file) as SPtr,
-    ));
-    stubs::NtClose(narrow(file) as SPtr);
-    made?;
+    let name = GuestPtr::of(&mut path).addr(); // raw-address: nt-types' structure takes a number
+    let mut attributes = ObjectAttributes::new(name, OBJ_CASE_INSENSITIVE);
+    let (attributes, mut iosb) = (GuestPtr::of(&mut attributes).arg(), IoStatusBlock::default());
+    let iosb = GuestPtr::of(&mut iosb).arg();
+    let file = OwnedHandle::made(|out| {
+        stubs::NtOpenFile(
+            out,
+            access::FILE_GENERIC_READ | access::FILE_GENERIC_EXECUTE,
+            attributes,
+            iosb,
+            share::READ | share::DELETE,
+            options::FILE_SYNCHRONOUS_IO_NONALERT | options::FILE_NON_DIRECTORY_FILE,
+        )
+    })?;
+    let section =
+        OwnedHandle::made(|out| stubs::NtCreateSection(out, QUERY, 0, 0, PAGE_READONLY, SEC_IMAGE, file.get().arg()))?;
     let mut info = SectionImageInformation::default();
-    let size = narrow(size_of::<SectionImageInformation>() as u64);
-    let asked =
-        stubs::NtQuerySection(narrow(section) as SPtr, SECTION_IMAGE_INFORMATION, narrow(addr_of(&mut info)), size, 0);
-    stubs::NtClose(narrow(section) as SPtr);
-    checked(asked).map(|()| info)
+    let (at, size) = (GuestPtr::of(&mut info).arg(), size_of::<SectionImageInformation>() as Ptr);
+    checked(stubs::NtQuerySection(section.get().arg(), SECTION_IMAGE_INFORMATION, at, size, 0))?;
+    Ok(info)
 }
 
 /// The new process's and its first thread's descriptors, and where to tell of
 /// them.
 struct Wanted {
-    image: u64,
-    parameters: u64,
-    process_descriptor: Ptr,
-    thread_descriptor: Ptr,
+    image: GuestPtr<UnicodeString>,
+    parameters: ParamsPtr,
+    process_descriptor: DescriptorPtr,
+    thread_descriptor: DescriptorPtr,
     inherit: bool,
-    out: u64,
+    out: GuestPtr<UserProcessInformation>,
+}
+
+/// A process that has not run yet, whose creator has not got it: it ends with this.
+struct NewProcess {
+    process: OwnedHandle,
+    thread: OwnedHandle,
+}
+
+impl Drop for NewProcess {
+    fn drop(&mut self) {
+        stubs::NtTerminateProcess(self.process.get().arg(), NtStatus::ACCESS_VIOLATION.0);
+    }
+}
+
+/// `Length` is set before anything is looked at, for a call that fails too (native run
+/// A31).
+fn set_length(out: GuestPtr<UserProcessInformation>) {
+    if !out.is_null() {
+        field!(out, UserProcessInformation.length).write(size_of::<UserProcessInformation>() as u32);
+    }
 }
 
 /// The process, with its first thread suspended.
-fn create(w: Wanted) -> Result<(), u32> {
-    if w.image == 0 || w.parameters == 0 || w.out == 0 {
-        return Err(NtStatus::INVALID_PARAMETER.to_raw());
+fn create(w: Wanted) -> Result<(), NtStatus> {
+    if w.image.is_null() || w.parameters.is_null() || w.out.is_null() {
+        return Err(NtStatus::INVALID_PARAMETER);
     }
-    let information = image_information(w.image)?;
-    let name = GuestPtr::<UnicodeString>::new(w.image).read();
-    crate::procparams::RtlNormalizeProcessParams(GuestPtr::new(w.parameters));
-    let mut client_id = [0 as Ptr; 2];
-    let attribute = |attribute: u64, size: usize, value: u64| PsAttribute {
+    let name = w.image.read();
+    let information = image_information(name)?;
+    crate::procparams::RtlNormalizeProcessParams(w.parameters);
+    let mut client_id = ClientId::default();
+    let attribute = |attribute: u64, size: usize, value: Ptr| PsAttribute {
         attribute: narrow(attribute),
-        size: narrow(size as u64),
-        value: narrow(value),
+        size: size as Ptr,
+        value,
         return_length: 0,
     };
+    let text = GuestPtr::from(name.buffer);
     let mut list = PsAttributeList {
-        total_length: narrow(size_of::<PsAttributeList<2>>() as u64),
+        total_length: size_of::<PsAttributeList<2>>() as Ptr,
         attributes: [
-            attribute(user::ATTRIBUTE_IMAGE_NAME, name.length.into(), name.buffer.addr()),
-            attribute(user::ATTRIBUTE_CLIENT_ID, size_of_val(&client_id), addr_of(&mut client_id)),
+            attribute(user::ATTRIBUTE_IMAGE_NAME, name.length.into(), text.arg()),
+            attribute(user::ATTRIBUTE_CLIENT_ID, size_of::<ClientId>(), GuestPtr::of(&mut client_id).arg()),
         ],
     };
-    let described =
-        |descriptor: Ptr| ObjectAttributes { security_descriptor: descriptor, ..ObjectAttributes::new(0, 0) };
+    let described = |descriptor: DescriptorPtr| ObjectAttributes {
+        security_descriptor: descriptor.arg(),
+        ..ObjectAttributes::new(0, 0)
+    };
     let (mut process_attributes, mut thread_attributes) =
         (described(w.process_descriptor), described(w.thread_descriptor));
     const INFO: u64 = if cfg!(target_arch = "x86") { user::CREATE_INFO_SIZE_X86 } else { user::CREATE_INFO_SIZE };
     let mut info = [0 as Ptr; INFO as usize / size_of::<Ptr>()];
     info[0] = narrow(INFO);
-    let (mut process, mut thread) = (0u64, 0u64);
     /// `MAXIMUM_ALLOWED`.
     const ACCESS: u32 = 0x0200_0000;
-    let s = stubs::NtCreateUserProcess(
-        narrow(addr_of(&mut process)),
-        narrow(addr_of(&mut thread)),
-        ACCESS,
-        ACCESS,
-        narrow(addr_of(&mut process_attributes)),
-        narrow(addr_of(&mut thread_attributes)),
-        if w.inherit { user::PROCESS_INHERIT_HANDLES } else { 0 },
-        user::THREAD_SUSPENDED,
-        narrow(w.parameters),
-        narrow(addr_of(&mut info)),
-        narrow(addr_of(&mut list)),
-    );
-    if s != 0 {
-        return Err(s);
-    }
-    GuestPtr::<UserProcessInformation>::new(w.out).write(UserProcessInformation {
+    let mut first = Err(NtStatus::UNSUCCESSFUL);
+    let process = OwnedHandle::made(|process| {
+        let mut status = 0;
+        first = OwnedHandle::made(|thread| {
+            status = stubs::NtCreateUserProcess(
+                process,
+                thread,
+                ACCESS,
+                ACCESS,
+                GuestPtr::of(&mut process_attributes).arg(),
+                GuestPtr::of(&mut thread_attributes).arg(),
+                if w.inherit { user::PROCESS_INHERIT_HANDLES } else { 0 },
+                user::THREAD_SUSPENDED,
+                w.parameters.arg(),
+                GuestPtr::of(&mut info).arg(),
+                GuestPtr::of(&mut list).arg(),
+            );
+            status
+        });
+        status
+    })?;
+    let new = NewProcess { process, thread: first? };
+    let made = UserProcessInformation {
         length: size_of::<UserProcessInformation>() as u32,
         _pad: Default::default(),
-        process: narrow(process),
-        thread: narrow(thread),
+        process: new.process.get(),
+        thread: new.thread.get(),
         client_id,
         image: information,
-    });
+    };
+    let (new, ()) = ptr::keeping(new, |_| w.out.write(made));
+    // The caller's.
+    let _ = ManuallyDrop::new(new);
     Ok(())
 }
 
 /// Another process as the parent, a port, a token or a job: none is there
 /// (D991). A token or job handle that is none has its own error first; a
 /// pseudo-handle is no token here (native run 51923981536, D1400).
-fn supported(parent: Ptr, port: Ptr, token: Ptr, job: Ptr) -> Result<(), u32> {
+fn supported(parent: Handle, port: Handle, token: Handle, job: Handle) -> Result<(), NtStatus> {
     /// `JobObjectBasicAccountingInformation` and `TokenType`.
     const ACCOUNTING: u32 = 1;
     const TOKEN_TYPE: u32 = 8;
-    let checked = |s: u32| if s == 0 { Ok(()) } else { Err(s) };
     let mut info = [0u64; 6];
-    let at = narrow(addr_of(&mut info));
-    if job != 0 {
-        checked(stubs::NtQueryInformationJobObject(job as SPtr, ACCOUNTING, at, size_of_val(&info) as u32, 0))?;
+    let at = GuestPtr::of(&mut info).arg();
+    if !job.is_null() {
+        checked(stubs::NtQueryInformationJobObject(job.arg(), ACCOUNTING, at, size_of::<[u64; 6]>() as u32, 0))?;
     }
-    if token != 0 {
-        if wide_s(token as SPtr) as i64 <= 0 {
-            return Err(NtStatus::INVALID_HANDLE.to_raw());
+    if !token.is_null() {
+        if (token.wide() as i64) < 0 {
+            return Err(NtStatus::INVALID_HANDLE);
         }
         let mut size = 0u32;
-        checked(stubs::NtQueryInformationToken(token as SPtr, TOKEN_TYPE, at, 4, narrow(addr_of(&mut size))))?;
+        checked(stubs::NtQueryInformationToken(token.arg(), TOKEN_TYPE, at, 4, GuestPtr::of(&mut size).arg()))?;
     }
-    let own = parent == 0 || wide_s(parent as SPtr) == Handle::CURRENT_PROCESS.0;
-    if own && [port, token, job] == [0; 3] { Ok(()) } else { Err(NtStatus::NOT_SUPPORTED.to_raw()) }
+    let own = parent.is_null() || parent == Handle::CURRENT_PROCESS;
+    if own && [port, token, job] == [Handle::NULL; 3] { Ok(()) } else { Err(NtStatus::NOT_SUPPORTED) }
 }
 
 /// `NTSTATUS RtlCreateUserProcess(PCUNICODE_STRING NtImagePathName, ULONG
@@ -254,62 +320,55 @@ fn supported(parent: Ptr, port: Ptr, token: Ptr, job: Ptr) -> Result<(), u32> {
 /// ThreadSecurityDescriptor, HANDLE ParentProcess, BOOLEAN InheritHandles,
 /// HANDLE DebugPort, HANDLE TokenHandle, PRTL_USER_PROCESS_INFORMATION
 /// ProcessInformation)`: the first thread is suspended, and the parameters
-/// become normalized (both seen running Wine). `Length` is set (inferred).
+/// become normalized (seen running Wine).
 #[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlCreateUserProcess(
-    image: Ptr,
+    image: GuestPtr<UnicodeString>,
     _node: u32,
-    parameters: Ptr,
-    process_descriptor: Ptr,
-    thread_descriptor: Ptr,
-    parent: Ptr,
+    parameters: ParamsPtr,
+    process_descriptor: DescriptorPtr,
+    thread_descriptor: DescriptorPtr,
+    parent: Handle,
     inherit: u8,
-    debug_port: Ptr,
-    token: Ptr,
-    out: Ptr,
-) -> u32 {
-    let wanted = Wanted {
-        image: wide(image),
-        parameters: wide(parameters),
-        process_descriptor,
-        thread_descriptor,
-        inherit: inherit != 0,
-        out: wide(out),
-    };
-    supported(parent, debug_port, token, 0).and_then(|()| create(wanted)).err().unwrap_or(0)
+    debug_port: Handle,
+    token: Handle,
+    out: GuestPtr<UserProcessInformation>,
+) -> NtStatus {
+    set_length(out);
+    let wanted = Wanted { image, parameters, process_descriptor, thread_descriptor, inherit: inherit != 0, out };
+    match supported(parent, debug_port, token, Handle::NULL).and_then(|()| create(wanted)) {
+        Ok(()) => NtStatus::SUCCESS,
+        Err(status) => status,
+    }
 }
 
 /// `NTSTATUS RtlCreateUserProcessEx(PCUNICODE_STRING NtImagePathName,
 /// PRTL_USER_PROCESS_PARAMETERS ProcessParameters, BOOLEAN InheritHandles,
 /// PRTL_USER_PROCESS_EXTENDED_PARAMETERS ProcessExtendedParameters,
 /// PRTL_USER_PROCESS_INFORMATION ProcessInformation)`: another version of the
-/// extended parameters is `STATUS_INVALID_PARAMETER` (inferred).
+/// extended parameters is `STATUS_INVALID_PARAMETER` (native run A31).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCreateUserProcessEx(
-    image: Ptr,
-    parameters: Ptr,
+    image: GuestPtr<UnicodeString>,
+    parameters: ParamsPtr,
     inherit: u8,
-    extended: Ptr,
-    out: Ptr,
-) -> u32 {
-    let mut wanted = Wanted {
-        image: wide(image),
-        parameters: wide(parameters),
-        process_descriptor: 0,
-        thread_descriptor: 0,
-        inherit: inherit != 0,
-        out: wide(out),
-    };
-    if extended != 0 {
-        let e = GuestPtr::<ExtendedParameters>::new(wide(extended)).read();
+    extended: GuestPtr<ExtendedParameters>,
+    out: GuestPtr<UserProcessInformation>,
+) -> NtStatus {
+    set_length(out);
+    let (mut process_descriptor, mut thread_descriptor) = (GuestPtr::null(), GuestPtr::null());
+    if !extended.is_null() {
+        let e = extended.read();
         if e.version != VERSION {
-            return NtStatus::INVALID_PARAMETER.to_raw();
+            return NtStatus::INVALID_PARAMETER;
         }
-        if let Err(s) = supported(e.parent_process, e.debug_port, e.token, e.job) {
-            return s;
+        if let Err(status) = supported(e.parent, e.debug_port, e.token, e.job) {
+            return status;
         }
-        wanted.process_descriptor = e.process_security_descriptor;
-        wanted.thread_descriptor = e.thread_security_descriptor;
+        (process_descriptor, thread_descriptor) = (e.process_descriptor, e.thread_descriptor);
     }
-    create(wanted).err().unwrap_or(0)
+    create(Wanted { image, parameters, process_descriptor, thread_descriptor, inherit: inherit != 0, out })
+        .err()
+        .unwrap_or(NtStatus::SUCCESS)
 }

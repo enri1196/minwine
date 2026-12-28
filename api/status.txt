@@ -5160,7 +5160,7 @@ ntdll.dll EtwEventRegister                            partial  tests=conformance
 ntdll.dll EtwEventUnregister                          tested   tests=conformance:m10_witcher_imports,conformance:m11_b_p04_etw_checks,conformance:m11_b_p04_etw_checks_x86   # a live handle; another ERROR_INVALID_HANDLE (D771); ends a classic registration too (D1400)
 ntdll.dll EtwEventWrite                               partial  tests=conformance:m10_witcher_imports   # no session: success, nothing written; a stale handle ERROR_INVALID_HANDLE (inferred) (D771)
 ntdll.dll EtwEventWriteTransfer                       partial  tests=conformance:m10_witcher_imports   # as EtwEventWrite (D771)
-ntdll.dll EtwEventSetInformation                      partial  tests=conformance:m10_witcher_imports,conformance:m11_b_p04_etw_checks,conformance:m11_b_p04_etw_checks_x86   # accepted for the documented classes, else ERROR_NOT_SUPPORTED (D771); damaged provider traits are ERROR_FILE_CORRUPT, and a group trait of another size than 19 bytes ERROR_GEN_FAILURE (run 2, D1416), by one example of the native run (D1400)
+ntdll.dll EtwEventSetInformation                      partial  tests=conformance:m10_witcher_imports,conformance:m11_b_p04_etw_checks,conformance:m11_b_p04_etw_checks_x86   # accepted for the documented classes, else ERROR_NOT_SUPPORTED (D771); damaged provider traits are ERROR_FILE_CORRUPT (D1400), and traits are set once: again is ERROR_GEN_FAILURE (D1427)
 ntdll.dll EtwEventEnabled                             tested   tests=conformance:m10_witcher_imports   # FALSE: no session (D771)
 ntdll.dll EtwEventProviderEnabled                     tested   tests=conformance:m10_witcher_imports   # FALSE: no session (D771)
 kernelbase.dll K32EnumProcesses                       tested  tests=conformance:m10_witcher_imports,conformance:m11_new_process,conformance:m11_wow64_new_process   # the processes of the prefix, as toolhelp lists them (D1220)
@@ -8705,7 +8705,7 @@ ntdll.dll RtlDeregisterWaitEx                        tested   tests=conformance:
 ntdll.dll RtlSetTimer                                tested   tests=conformance:m11_b_p04_pool_checks,conformance:m11_b_p04_pool_checks_x86   # D1277
 ntdll.dll RtlCancelTimer                             tested   tests=conformance:m11_b_p04_pool_checks,conformance:m11_b_p04_pool_checks_x86   # D1277
 ntdll.dll RtlSetThreadPoolStartFunc                  tested   tests=conformance:m11_b_p04_pool_checks,conformance:m11_b_p04_pool_checks_x86   # D1277; D1400: neither routine is ever called, as native run 51923981536 has it of the first
-ntdll.dll TpSetPoolThreadBasePriority                partial  tests=conformance:m11_b_p04_pool_checks,conformance:m11_b_p04_pool_checks_x86   # D1277; D1400: a worker that has started keeps its priority; that a new one starts with the pool's is inferred
+ntdll.dll TpSetPoolThreadBasePriority                partial  tests=conformance:m11_b_p04_pool_checks,conformance:m11_b_p04_pool_checks_x86   # D1277; D1400: a worker that has started keeps its priority, a new one starts with the pool's (D1427)
 ntdll.dll EtwEventWriteEx                            tested   tests=conformance:m11_b_p04_etw_checks,conformance:m11_b_p04_etw_checks_x86   # D1277: no session: nothing is written, as EtwEventWrite
 ntdll.dll EtwEventWriteFull                          tested   tests=conformance:m11_b_p04_etw_checks,conformance:m11_b_p04_etw_checks_x86   # D1277: no session: nothing is written, as EtwEventWrite
 ntdll.dll EtwEventWriteString                        tested   tests=conformance:m11_b_p04_etw_checks,conformance:m11_b_p04_etw_checks_x86   # D1277: no session: nothing is written, as EtwEventWrite
@@ -11454,3 +11454,9 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 # scaling: conformance:m11_shcore_repairs, conformance:m11_wow64_shcore_repairs; with texts that change and bad pointers:
 # conformance:m11_shcore_races, conformance:m11_wow64_shcore_races. What the lines above call inferred of shcore is
 # as native runs C37 to C40 show it, or changed to it.
+
+# Typed DLLs, agent A (D1427): ntdll's lines above stand but for the remarks on EtwEventSetInformation and
+# TpSetPoolThreadBasePriority. New cases over the thread pool, timer queues and registered waits under threads:
+# conformance:m11_ntdll_pool, conformance:m11_ntdll_pool_own, conformance:m11_wow64_ntdll_pool,
+# conformance:m11_wow64_ntdll_pool_own; over what these, threads, stacks, processes, tracing and debug texts answer to
+# unusual arguments: conformance:m11_ntdll_threads, conformance:m11_wow64_ntdll_threads.

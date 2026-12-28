@@ -10,13 +10,20 @@ use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
 /// the pointer-sized storage a program passes and widens with its sign
 /// (D1127), as [`Hwnd`](crate::hwnd::Hwnd) does. It does not own the object:
 /// dropping it closes nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(transparent)]
 pub struct Handle(SPtr);
 
 impl Handle {
     /// No handle.
     pub const NULL: Handle = Handle(0);
+    /// `INVALID_HANDLE_VALUE`, which some functions take for something other
+    /// than a handle. It is [`Handle::CURRENT_PROCESS`] too.
+    pub const INVALID: Handle = Handle::from_wide(u64::MAX);
+    /// `NtCurrentProcess()`.
+    pub const CURRENT_PROCESS: Handle = Handle::from_wide(u64::MAX);
+    /// `NtCurrentThread()`.
+    pub const CURRENT_THREAD: Handle = Handle::from_wide(u64::MAX - 1);
 
     /// A handle in the `u64` form that some imports return.
     pub const fn from_wide(h: u64) -> Handle {
@@ -26,6 +33,11 @@ impl Handle {
     /// The `u64` form.
     pub const fn wide(self) -> u64 {
         wide_s(self.0)
+    }
+
+    /// The pointer-sized form, for a call whose parameters are numbers.
+    pub const fn arg(self) -> SPtr {
+        self.0
     }
 
     pub const fn is_null(self) -> bool {
@@ -64,6 +76,11 @@ impl HModule {
     /// The `u64` form.
     pub const fn wide(self) -> u64 {
         wide(self.0)
+    }
+
+    /// The pointer-sized form, for a call whose parameters are numbers.
+    pub const fn arg(self) -> Ptr {
+        self.0
     }
 
     pub const fn is_null(self) -> bool {

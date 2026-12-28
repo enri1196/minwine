@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1364 entries: 1351 active, 13 superseded.
+1365 entries: 1352 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -99,7 +99,7 @@ is in `claude.md`, section "Decisions".
 | D72 | Process exit with threads running (decided before M6) | active | — | D1106 | — | [D72-process-exit-with-threads-running-decided-before-m6.md](D72-process-exit-with-threads-running-decided-before-m6.md) |
 | D73 | Locking inside the guest process (decided before M6) | active | — | D791, D1425 | — | [D73-locking-inside-the-guest-process-decided-before-m6.md](D73-locking-inside-the-guest-process-decided-before-m6.md) |
 | D74 | Smaller M6 defaults (decided before M6) | active | — | — | — | [D74-smaller-m6-defaults-decided-before-m6.md](D74-smaller-m6-defaults-decided-before-m6.md) |
-| D75 | M6 scope, the thread model in detail, and refinements of D69 to D74 (M6) | active | M6 | D436, D536, D795, D805, D836, D978, D1018, D1106, D1107, D1216 | — | [D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md](D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md) |
+| D75 | M6 scope, the thread model in detail, and refinements of D69 to D74 (M6) | active | M6 | D436, D536, D795, D805, D836, D978, D1018, D1106, D1107, D1216, D1427 | — | [D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md](D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md) |
 | D76 | Host signals become guest exceptions (decided before M7) | active | — | — | — | [D76-host-signals-become-guest-exceptions-decided-before-m7.md](D76-host-signals-become-guest-exceptions-decided-before-m7.md) |
 | D77 | The unwinder and function lookup (decided before M7) | active | — | — | — | [D77-the-unwinder-and-function-lookup-decided-before-m7.md](D77-the-unwinder-and-function-lookup-decided-before-m7.md) |
 | D78 | No new syscalls: continuing, raising and thread contexts stay in the guest (decided before M7) | active | — | D792, D1106 | — | [D78-no-new-syscalls-continuing-raising-and-thread-contexts-stay-in-the-guest-decided-before-m7.md](D78-no-new-syscalls-continuing-raising-and-thread-contexts-stay-in-the-guest-decided-before-m7.md) |
@@ -1262,7 +1262,7 @@ is in `claude.md`, section "Decisions".
 | D1274 | ntdll's security functions: reviewed rules and sources | active | M11 | D1300, D1401, D1417 | — | [D1274-ntdll-security-functions-reviewed-rules-and-sources.md](D1274-ntdll-security-functions-reviewed-rules-and-sources.md) |
 | D1275 | M11: ntdll's containers, locks, memory zones and compression | active | M11 | D1276, D1400, D1416, D1425 | — | [D1275-m11-ntdlls-containers-locks-memory-zones-and-compression.md](D1275-m11-ntdlls-containers-locks-memory-zones-and-compression.md) |
 | D1276 | ntdll's containers and compression: reviewed rules and sources | active | M11 | D1400, D1416 | — | [D1276-m11-ntdll-containers-reviewed-rules-and-sources.md](D1276-m11-ntdll-containers-reviewed-rules-and-sources.md) |
-| D1277 | M11: the rest of ntdll's helpers | active | M11 | D1404, D1400, D1416, D1425, D1426 | — | [D1277-m11-the-rest-of-ntdlls-helpers.md](D1277-m11-the-rest-of-ntdlls-helpers.md) |
+| D1277 | M11: the rest of ntdll's helpers | active | M11 | D1404, D1400, D1416, D1425, D1426, D1427 | — | [D1277-m11-the-rest-of-ntdlls-helpers.md](D1277-m11-the-rest-of-ntdlls-helpers.md) |
 | D1278 | The thread pool counts the workers on their way against the queue | active | M11 | — | — | [D1278-the-thread-pool-counts-the-workers-on-their-way-against-the-queue.md](D1278-the-thread-pool-counts-the-workers-on-their-way-against-the-queue.md) |
 | D1279 | kernel32's calendars, formats, locale changes, scripts and NLS versions | active | M11 | D1280, D1404, D1418 | — | [D1279-kernel32-calendars-formats-locale-changes-scripts-and-nls-versions.md](D1279-kernel32-calendars-formats-locale-changes-scripts-and-nls-versions.md) |
 | D1280 | The user's locale changes in formats and in oleaut32 | active | M11 | D1320, D1404, D1418 | — | [D1280-the-users-locale-changes-in-formats-and-in-oleaut32.md](D1280-the-users-locale-changes-in-formats-and-in-oleaut32.md) |
@@ -1328,7 +1328,7 @@ is in `claude.md`, section "Decisions".
 | D1360 | M11: gameux is typed, and one program changes its list at a time | active | M11 | — | — | [D1360-m11-gameux-is-typed-and-one-program-changes-its-list-at-a-time.md](D1360-m11-gameux-is-typed-and-one-program-changes-its-list-at-a-time.md) |
 | D1361 | M11: hid is typed, and its report functions read arrays and wide values | active | M11 | — | — | [D1361-m11-hid-is-typed-and-its-report-functions-read-arrays-and-wide-values.md](D1361-m11-hid-is-typed-and-its-report-functions-read-arrays-and-wide-values.md) |
 | D1362 | M11: wintrust is typed, and reads the file once | active | M11 | D1417 | — | [D1362-m11-wintrust-is-typed-and-reads-the-file-once.md](D1362-m11-wintrust-is-typed-and-reads-the-file-once.md) |
-| D1400 | ntdll corrected by the native run | active | M11 | D1416 | — | [D1400-ntdll-corrected-by-the-native-run.md](D1400-ntdll-corrected-by-the-native-run.md) |
+| D1400 | ntdll corrected by the native run | active | M11 | D1416, D1427 | — | [D1400-ntdll-corrected-by-the-native-run.md](D1400-ntdll-corrected-by-the-native-run.md) |
 | D1401 | Tokens, security descriptors and objects corrected by the native run | active | M11 | D1417, D1421 | — | [D1401-tokens-security-descriptors-and-objects-corrected-by-the-native-run.md](D1401-tokens-security-descriptors-and-objects-corrected-by-the-native-run.md) |
 | D1402 | The C runtimes corrected by the native run | active | M11 | D1418, D1463, D1465 | — | [D1402-the-c-runtimes-corrected-by-the-native-run.md](D1402-the-c-runtimes-corrected-by-the-native-run.md) |
 | D1403 | ole32 corrected by the native run | active | M11 | D1419, D1484, D1485 | — | [D1403-ole32-corrected-by-the-native-run.md](D1403-ole32-corrected-by-the-native-run.md) |
@@ -1342,7 +1342,7 @@ is in `claude.md`, section "Decisions".
 | D1413 | M11: review of volumes, DOS devices, LZ files and backup streams | active | M11 | D1416 | — | [D1413-m11-review-of-volumes-dos-devices-lz-files-and-backup-streams.md](D1413-m11-review-of-volumes-dos-devices-lz-files-and-backup-streams.md) |
 | D1414 | Metafiles in ole32 | active | M11 | D1419, D1484 | — | [D1414-metafiles-in-ole32.md](D1414-metafiles-in-ole32.md) |
 | D1415 | A call without an OVERLAPPED lasts until its request is over (amends D258, D260, D1412) | active | M11 | — | — | [D1415-a-call-without-an-overlapped-lasts-until-its-request-is-over.md](D1415-a-call-without-an-overlapped-lasts-until-its-request-is-over.md) |
-| D1416 | ntdll and kernel32 corrected by the second native run | active | M11 | D1426 | — | [D1416-ntdll-and-kernel32-corrected-by-the-second-native-run.md](D1416-ntdll-and-kernel32-corrected-by-the-second-native-run.md) |
+| D1416 | ntdll and kernel32 corrected by the second native run | active | M11 | D1426, D1427 | — | [D1416-ntdll-and-kernel32-corrected-by-the-second-native-run.md](D1416-ntdll-and-kernel32-corrected-by-the-second-native-run.md) |
 | D1417 | Debugging, security, crypto, services and the typed DLLs corrected by the second native run | active | M11 | D1421 | — | [D1417-debugging-security-crypto-services-and-installers-corrected-by-the-second-native-run.md](D1417-debugging-security-crypto-services-and-installers-corrected-by-the-second-native-run.md) |
 | D1418 | What the second native run changed in the C runtimes, text, shell functions and drawing | active | M11 | D1462, D1463, D1464, D1466 | — | [D1418-what-the-second-native-run-changed-in-the-c-runtimes-text-shells-and-drawing.md](D1418-what-the-second-native-run-changed-in-the-c-runtimes-text-shells-and-drawing.md) |
 | D1419 | What the second native run changed in ole32, user32 and the typed DLLs | active | M11 | — | — | [D1419-what-the-second-native-run-changed-in-ole32-and-user32.md](D1419-what-the-second-native-run-changed-in-ole32-and-user32.md) |
@@ -1353,6 +1353,7 @@ is in `claude.md`, section "Decisions".
 | D1424 | M11: a bcrypt call keeps to the object it began with | active | M11 | D1433, D1434 | — | [D1424-m11-a-bcrypt-call-keeps-to-the-object-it-began-with.md](D1424-m11-a-bcrypt-call-keeps-to-the-object-it-began-with.md) |
 | D1425 | M11: ntdll's locks and waits hold when a word's memory goes away | active | M11 | — | — | [D1425-m11-ntdlls-locks-and-waits-hold-when-memory-goes-away.md](D1425-m11-ntdlls-locks-and-waits-hold-when-memory-goes-away.md) |
 | D1426 | M11: ntdll's heaps and process state hold under threads and bad pointers | active | M11 | — | — | [D1426-m11-ntdlls-heaps-and-process-state-hold-under-threads-and-bad-pointers.md](D1426-m11-ntdlls-heaps-and-process-state-hold-under-threads-and-bad-pointers.md) |
+| D1427 | M11: ntdll's pool, timers, waits and threads hold under threads and bad pointers | active | M11 | — | — | [D1427-m11-ntdlls-pool-timers-waits-and-threads-hold-under-threads-and-bad-pointers.md](D1427-m11-ntdlls-pool-timers-waits-and-threads-hold-under-threads-and-bad-pointers.md) |
 | D1433 | M11: an algorithm handle names one algorithm, and a fault leaves no key | active | M11 | D1434 | — | [D1433-m11-an-algorithm-handle-names-one-algorithm-and-a-fault-leaves-no-key.md](D1433-m11-an-algorithm-handle-names-one-algorithm-and-a-fault-leaves-no-key.md) |
 | D1434 | M11: a fault leaves no secret in bcrypt's heap, and a freed object is not taken | active | M11 | D1435 | — | [D1434-m11-a-fault-leaves-no-secret-in-bcrypts-heap-and-a-freed-object-is-not-taken.md](D1434-m11-a-fault-leaves-no-secret-in-bcrypts-heap-and-a-freed-object-is-not-taken.md) |
 | D1435 | M11: a bad pointer leaves no object and no copy in bcrypt's heap | active | M11 | — | — | [D1435-m11-a-bad-pointer-leaves-no-object-and-no-copy-in-bcrypts-heap.md](D1435-m11-a-bad-pointer-leaves-no-object-and-no-copy-in-bcrypts-heap.md) |
