@@ -2932,3 +2932,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   destroyed again in its own WM_DESTROY; the style of another thread's window can be changed; a low-level hook that is late
   stays; texts between the character sets fit the program's buffer; the last error is what native runs D35 to D38 show.
   Cases `m11_typed_user32` and `m11_wow64_typed_user32`.
+- `D3DReflect` says of shaders of the models 4 and 5, of level 9 and of 5.1 what Windows says, classes and interfaces
+  included, and refuses a shader that claims more than it has (D1506). The other small DLLs are repaired where two
+  threads or a bad pointer lost something, and `DwmSetWindowAttribute` takes the sizes and values that Windows takes.
+  Cases `m11_typed_small`, `m11_d3dreflect_shaders`, their 32-bit twins, `m11_typed_small_amd` and `m11_dwm_values`.

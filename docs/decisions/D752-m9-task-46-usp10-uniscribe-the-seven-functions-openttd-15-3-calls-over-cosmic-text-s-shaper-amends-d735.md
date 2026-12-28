@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-07
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1506
 - **Superseded by:** —
 
 **Decision.** `usp10.dll` becomes a guest DLL (`guest-dlls/usp10`, base

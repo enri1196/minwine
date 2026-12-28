@@ -11464,3 +11464,10 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 # Typed DLLs, agent D (D1499): user32's lines above stand. New cases over windows, messages, texts, hooks, WinEvents,
 # properties, styles and painting that a program changes while a call runs: conformance:m11_typed_user32,
 # conformance:m11_wow64_typed_user32.
+
+# Typed DLLs, agent D (D1506): the lines above of d3dcompiler_47, usp10, msacm32, atiadlxx, amdxc64, dwmapi, winspool,
+# msftedit, uiautomationcore and the XInput DLLs stand but for these remarks: a NULL output of DwmGetColorizationColor is
+# E_INVALIDARG; DwmSetWindowAttribute and DwmExtendFrameIntoClientArea answer as D1506 has it; ScriptFreeCache of NULL is
+# S_OK; D3DReflect's RDEF and STAT layouts are as native run D43 shows them. New cases:
+# conformance:m11_typed_small, conformance:m11_wow64_typed_small, conformance:m11_typed_small_amd,
+# conformance:m11_d3dreflect_shaders, conformance:m11_wow64_d3dreflect_shaders, conformance:m11_dwm_values.
