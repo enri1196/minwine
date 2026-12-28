@@ -6,15 +6,19 @@
 // the process when one of the program's pointers is bad.
 //
 //   new.*    the pointer for a new handle is bad: the object, which nobody can
-//            destroy, is not to stay. If the program's handler repairs the memory
-//            and goes on, the call gives the handle, and the object works.
+//            destroy, is not to stay.
 //   list.*   the same for a list that BCryptFreeBuffer frees.
+//   gives.*  the call gives the handle or the list, also if the program's handler
+//            repairs the memory at the fault and goes on, and it works.
 //   texts.*  a later pointer is bad: no copy of what was read before is to stay.
+//   kept.*   what the program has when the call faults later stays the program's.
 //
 // Each call is made 64 times with a pointer to memory that has no access. The
 // process heap has no more blocks after them than before.
 //
-// With the argument `own`: the checks that Windows itself does not pass.
+// Without an argument: the checks that Windows passes too, those of `windows`
+// (native runs A25 and A26). With `own`: the others, for Windows leaves an object
+// or a copy in the heap at each such call. With the name of a part: all of it.
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
 #include <bcrypt.h>
@@ -28,10 +32,25 @@
 #define BCRYPT_MULTI_FLAG 0x40
 #endif
 
+/// The checks of new.*, list.* and texts.* that Windows passes.
+static const char *windows[] = {
+    "new.hash-kmac-own-buffer", "new.multi-hash-own-buffer", "new.change-notify",
+    "list.algorithms",          "list.providers",            "list.algorithms-count",
+    "texts.gcm-data",           "texts.chacha20-data",       "texts.hkdf-salt",
+    "texts.open-provider",      "texts.pbkdf2-salt-race",
+};
+/// What is asked for: those, the others, or all.
+static BOOL own, all;
 static int failures;
 
-static void check(int ok, const char *what) {
-    printf("check %s %s\n", what, ok ? "yes" : "no");
+static BOOL wanted(const char *what) {
+    BOOL there = FALSE;
+    for (size_t i = 0; i < sizeof windows / sizeof *windows; i++) there |= !strcmp(windows[i], what);
+    return all || there != own;
+}
+
+static void check(int ok, const char *kind, const char *what) {
+    printf("check %s%s %s\n", kind, what, ok ? "yes" : "no");
     fflush(stdout);
     failures += !ok;
 }
@@ -107,24 +126,27 @@ static void gives(NTSTATUS (*give)(void *), NTSTATUS (*take)(void *), const char
     void *h = NULL, **later = (void **)(page + 64);
     DWORD old;
     call = give;
-    NTSTATUS good = give(&h), taken = good ? good : take(h);
-    *later = NULL;
-    VirtualProtect(page, 4096, PAGE_NOACCESS, &old);
-    repairing = TRUE;
-    DWORD code = caught(later);
-    BOOL repaired = !repairing && !code && !status;
-    if (repairing) VirtualProtect(page, 4096, PAGE_READWRITE, &old), repairing = FALSE;
-    NTSTATUS later_taken = repaired ? take(*later) : -1;
-    SAY(!good && !taken && repaired && !later_taken, "gives %#lx takes %#lx, repaired %d: exception %#lx gives %#lx takes %#lx",
-        good, taken, repaired, code, status, later_taken);
-    BOOL nothing = leaves_nothing();
-    check(!good && !taken && repaired && !later_taken && nothing, what);
+    if (!own) {
+        NTSTATUS good = give(&h), taken = good ? good : take(h);
+        *later = NULL;
+        VirtualProtect(page, 4096, PAGE_NOACCESS, &old);
+        repairing = TRUE;
+        DWORD code = caught(later);
+        BOOL repaired = !repairing && !code && !status;
+        if (repairing) VirtualProtect(page, 4096, PAGE_READWRITE, &old), repairing = FALSE;
+        NTSTATUS later_taken = repaired ? take(*later) : -1;
+        BOOL ok = !good && !taken && repaired && !later_taken;
+        SAY(ok, "gives %#lx takes %#lx, repaired %d: exception %#lx gives %#lx takes %#lx",
+            good, taken, repaired, code, status, later_taken);
+        check(ok, "gives.", strchr(what, '.') + 1);
+    }
+    if (wanted(what)) check(leaves_nothing(), "", what);
 }
 
 /// A call that reads texts of the program's, the last from a bad pointer.
 static void reads(NTSTATUS (*f)(void *), const char *what) {
     call = f;
-    check(leaves_nothing(), what);
+    if (wanted(what)) check(leaves_nothing(), "", what);
 }
 
 // ------------------------------------------------------------- new objects
@@ -282,10 +304,24 @@ static void lists(void) {
     reads(list_unlisted, "list.algorithms-count");
 }
 
-/// The size of the answer is written after the answer.
-static NTSTATUS contexts_size(void *n) {
-    CRYPT_CONTEXTS *list = NULL;
-    return BCryptEnumContexts(CRYPT_LOCAL, n, &list);
+/// The size of an answer that is not asked for.
+static NTSTATUS contexts_size(void *n) { return BCryptEnumContexts(CRYPT_LOCAL, n, NULL); }
+static NTSTATUS contexts_list(void *list) {
+    ULONG n = 0;
+    return BCryptEnumContexts(CRYPT_LOCAL, &n, list);
+}
+
+/// The size is written after the list: when that faults, the program has the list.
+static CRYPT_CONTEXTS *contexts;
+static NTSTATUS contexts_both(void *n) { return BCryptEnumContexts(CRYPT_LOCAL, n, &contexts); }
+
+static void contexts_kept(void) {
+    call = contexts_both;
+    DWORD code = caught(VirtualAlloc(NULL, 4096, MEM_RESERVE, PAGE_NOACCESS));
+    BOOL there = contexts && HeapValidate(GetProcessHeap(), 0, contexts) && contexts->cContexts >= 1;
+    SAY(code == STATUS_ACCESS_VIOLATION && there, "exception %#lx, list %d", code, contexts != NULL);
+    check(code == STATUS_ACCESS_VIOLATION && there, "", "kept.contexts");
+    if (there) BCryptFreeBuffer(contexts);
 }
 
 // ------------------------------------------------------------- texts
@@ -356,16 +392,29 @@ static NTSTATUS open_name(void *unused) {
 }
 
 static NTSTATUS resolve_names(void *bad) {
-    ULONG n;
+    ULONG n = 0;
     CRYPT_PROVIDER_REFS *refs = NULL;
     return BCryptResolveProviders(L"Default", BCRYPT_HASH_INTERFACE, L"SHA256", bad, CRYPT_UM, CRYPT_ALL_PROVIDERS, &n, &refs);
+}
+
+static NTSTATUS query_names(void *bad) {
+    ULONG n = 0;
+    CRYPT_CONTEXT_FUNCTION_PROVIDERS *list = NULL;
+    return BCryptEnumContextFunctionProviders(CRYPT_LOCAL, L"Default", BCRYPT_HASH_INTERFACE, bad, &n, &list);
+}
+
+/// Nothing is written: the name of the function is bad.
+static NTSTATUS add_names(void *bad) {
+    return BCryptAddContextFunction(CRYPT_LOCAL, L"Default", BCRYPT_HASH_INTERFACE, bad, CRYPT_PRIORITY_BOTTOM);
 }
 
 static NTSTATUS register_names(void *bad) {
     typedef NTSTATUS(WINAPI * Register)(const WCHAR *, ULONG, CRYPT_PROVIDER_REG *);
     static Register f;
-    WCHAR *aliases[] = {(WCHAR *)L"MinwineAliasOne", bad};
-    CRYPT_PROVIDER_REG reg = {2, aliases, NULL, NULL};
+    WCHAR *aliases[] = {(WCHAR *)L"MinwineAliasOne", bad}, *functions[] = {(WCHAR *)L"SHA256"};
+    CRYPT_INTERFACE_REG hashes = {BCRYPT_HASH_INTERFACE, CRYPT_LOCAL, 1, functions}, *interfaces[] = {&hashes};
+    CRYPT_IMAGE_REG image = {(WCHAR *)L"minwine-never.dll", 1, interfaces};
+    CRYPT_PROVIDER_REG reg = {2, aliases, &image, NULL};
     if (!f) f = (Register)GetProcAddress(GetModuleHandleW(L"bcrypt.dll"), "BCryptRegisterProvider");
     return f(L"MinwineNever", 0, &reg);
 }
@@ -386,8 +435,12 @@ static void texts(void) {
 static void names(void) {
     reads(open_name, "texts.open-provider");
     reads(resolve_names, "texts.resolve-provider");
+    reads(query_names, "texts.query-function");
+    reads(add_names, "texts.add-function");
     reads(register_names, "texts.register-aliases");
     reads(contexts_size, "list.contexts-size");
+    reads(contexts_list, "list.contexts");
+    if (!own) contexts_kept();
 }
 
 // ------------------------------------------------------------- a race
@@ -415,6 +468,7 @@ static NTSTATUS derive_salted(void *unused) {
 /// Another thread takes the salt away when the call has looked at it and waits for
 /// the heap: the copy of the password does not stay.
 static void salt_race(void) {
+    if (!wanted("texts.pbkdf2-salt-race")) return;
     int left = 0, raised = 0;
     DWORD old;
     salt = VirtualAlloc(NULL, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
@@ -435,7 +489,7 @@ static void salt_race(void) {
     // A call that takes none of the heap's memory does not wait for it.
     if (raised < 12) printf("  %d of 12 calls raise\n", raised);
     SAY(left < 4, "8 calls leave %d", left);
-    check(left < 4, "texts.pbkdf2-salt-race");
+    check(left < 4, "", "texts.pbkdf2-salt-race");
 }
 
 #ifdef _WIN64
@@ -478,30 +532,23 @@ static void routed(void) {
 }
 #endif
 
-/// With an argument, only that part; with `own`, those that Windows fails.
 int main(int argc, char **argv) {
     static const struct {
         const char *name;
         void (*run)(void);
-        BOOL own;
-    } parts[] = {{"hashes", hashes, FALSE},
-                 {"keys", keys, FALSE},
-                 {"pairs", pairs, FALSE},
-                 {"notify", notify, FALSE},
-                 {"lists", lists, FALSE},
-                 {"texts", texts, FALSE},
-                 {"names", names, FALSE},
-                 {"salt-race", salt_race, FALSE},
+    } parts[] = {{"hashes", hashes}, {"keys", keys},   {"pairs", pairs},          {"notify", notify}, {"lists", lists},
+                 {"texts", texts},   {"names", names}, {"salt-race", salt_race},
 #ifdef _WIN64
-                 {"routed", routed, FALSE},
+                 {"routed", routed},
 #endif
     };
-    BOOL own = argc > 1 && !strcmp(argv[1], "own"), all = argc < 2 || own;
+    const char *part = argc > 1 ? argv[1] : "";
+    own = !strcmp(part, "own"), all = !own; // native run A26 asks for all of them
     AddVectoredExceptionHandler(1, handler);
     page = VirtualAlloc(NULL, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     make_all();
     for (size_t i = 0; i < sizeof parts / sizeof *parts; i++)
-        if (all ? parts[i].own == own : !strcmp(argv[1], parts[i].name)) parts[i].run();
+        if (!*part || own || !strcmp(part, "all") || !strcmp(part, parts[i].name)) parts[i].run();
     printf("done failures=%d\n", failures);
     return failures ? 1 : 0;
 }
