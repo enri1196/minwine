@@ -43,7 +43,7 @@
     X(int, __isascii, (int)) X(int, __toascii, (int)) X(int, __iscsym, (int)) X(int, __iscsymf, (int)) \
     X(int, _chvalidator, (int, int)) X(int, _chvalidator_l, (void *, int, int)) \
     X(size_t, __strncnt, (const char *, size_t)) X(size_t, __wcsncnt, (const wchar_t *, size_t)) \
-    X(int, __crtLCMapStringW, (const wchar_t *, DWORD, const wchar_t *, int, wchar_t *, int)) \
+    X(int, __crtLCMapStringW, (void *, LCID, DWORD, const wchar_t *, int, wchar_t *, int)) \
     X(void, _freea, (void *)) X(intptr_t, _get_heap_handle, (void)) X(void *, malloc, (size_t)) X(size_t, _msize, (void *))
 #include <windows.h>
 #include <errno.h>
@@ -272,16 +272,15 @@ static void counts(void) {
 static void map(void) {
     wchar_t w[16];
     FILL(w);
-    // Learn's LCID ended the program on Windows (run 52106714478), so the first
-    // argument is taken for a locale's name (inferred, D1418); nothing from here on
-    // is confirmed. cchSrc counts characters, or is -1 for a string with its end.
-    const wchar_t *us = L"en-US";
-    check("map.upper", p___crtLCMapStringW(us, LCMAP_UPPERCASE, L"abc def", 7, w, 16), 7);
+    // A _locale_t comes before Learn's arguments (native run C33, D1464). cchSrc counts
+    // characters.
+    const LCID us = 0x409;
+    check("map.upper", p___crtLCMapStringW(0, us, LCMAP_UPPERCASE, L"abc def", 7, w, 16), 7);
     wide("map.upper.text", (w[7] = 0, w), L"ABC DEF");
-    check("map.lower", p___crtLCMapStringW(us, LCMAP_LOWERCASE, L"ABC", -1, w, 16), 4);
+    check("map.lower", p___crtLCMapStringW(0, us, LCMAP_LOWERCASE, L"ABC", -1, w, 16), 4);
     wide("map.lower.text", w, L"abc");
-    check("map.measure", p___crtLCMapStringW(us, LCMAP_LOWERCASE, L"ABC", 3, 0, 0), 3);
-    check("map.short", p___crtLCMapStringW(us, LCMAP_LOWERCASE, L"ABC", 3, w, 2), 0);
+    check("map.measure", p___crtLCMapStringW(0, us, LCMAP_LOWERCASE, L"ABC", 3, 0, 0), 3);
+    check("map.short", p___crtLCMapStringW(0, us, LCMAP_LOWERCASE, L"ABC", 3, w, 2), 0);
 }
 
 // The blocks <malloc.h>'s _malloca makes: a marker, room for two pointers, then

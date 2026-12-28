@@ -2,7 +2,7 @@
 // cflags: -fno-builtin
 //
 // What the typed rework repaired in msvcrt.dll (D1464), each line as native runs C11 to
-// C31 (docs/m11-evidence/typed/) have it: formatted text, numbers, names, streams, the
+// C34 (docs/m11-evidence/typed/) have it: formatted text, numbers, names, streams, the
 // texts of errors, and texts that another thread changes or that end with their page.
 // The program checks itself: one line for each thing, and the number of those that are
 // wrong as the exit code.
@@ -96,12 +96,26 @@ static void formats(void) {
     check("%.1a", is(b, "0x1.8p+0", 9));
     sprintf(b, "%012.0A", 1.0);
     check("%012.0A has its zeros before 0X", is(b, "0000000X1P+0", 13));
-    long long n = -1;
-    check("sscanf %lln", sscanf("12", "%*d%lln", &n) == 0 && n == 0);
+    long long n = -1, kept = -1;
+    check("sscanf %lln", sscanf("12x", "%*d%lln", &n) == 0 && n == 0);
+    check("sscanf stops where the input ends", sscanf("12", "%*d%lln", &kept) == 0 && kept == -1 && sscanf("12", "%*d %n", &kept) == 0 &&
+                                                   kept == -1 && sscanf("12", "%*d%n", &kept) == 0 && (int)kept == 2);
+    n = -1;
+    check("but not behind characters by number", sscanf("1", "%*c%hn", &n) == 0 && (short)n == 1);
     fill(b, 64), seed();
     check("_snprintf_c counts without a buffer", _snprintf_c(0, 0, "abc") == 3 && left(77, 77));
     seed();
-    check("_sprintf_p_l in too little", _sprintf_p_l(b, 3, "%2$s%1$s", 0, "a", "bcd") == -1 && left(34, 77));
+    check("_sprintf_p_l in too little", _sprintf_p_l(b, 3, "%2$s%1$s", 0, "a", "bcd") == -1 && left(34, 77) && is(b, "bc\0", 3));
+    fill(b, 64), seed();
+    check("_sprintf_p_l without room for the NUL", _sprintf_p_l(b, 4, "%2$s%1$s", 0, "a", "bcd") == -1 && left(34, 77) && is(b, "bcd\0#", 5));
+    fill(b, 64), seed();
+    check("_sprintf_p_l of one more", _sprintf_p_l(b, 5, "%2$s%1$s", 0, "a", "bcd") == 4 && left(0, 77) && is(b, "bcda\0#", 6));
+    fill(b, 64), seed();
+    check("_sprintf_p_l without a conversion", _sprintf_p_l(b, 5, "a%%b", 0) == 3 && left(77, 77) && is(b, "a%b\0#", 5));
+    fill(b, 64), seed();
+    check("_sprintf_p_l takes one argument as one type", _sprintf_p_l(b, 60, "%1$d%1$s", 0, "ab") == -1 && left(22, 77) && b[0] == '#');
+    fill(b, 64), seed();
+    check("_sprintf_p_l whose first conversion has no number", _sprintf_p_l(b, 60, "%s%1$s", 0, "ab") == -1 && left(22, 77) && is(b, "ab#", 3));
 }
 
 // -------------------------------------------------------------------- numbers
@@ -123,6 +137,23 @@ static void numbers(void) {
     check("_itoa_s in one", _itoa_s(5, b, 1, 10) == 34 && left(34, 77) && is(b, "\0##", 3));
     fill(b, 64), seed();
     check("_itoa_s of a negative number in two", _itoa_s(-5, b, 2, 10) == 34 && left(34, 77) && is(b, "\0##", 3));
+    F(int, atoi, (const char *));
+    F(long, strtol, (const char *, char **, int));
+    F(long long, _atoi64, (const char *));
+    F(long long, _atoi64_l, (const char *, void *));
+    F(double, atof, (const char *));
+    seed();
+    check("atoi clears errno", atoi("12") == 12 && left(0, 77));
+    seed();
+    check("_atoi_l of no text", _atoi_l(0, 0) == 0 && left(22, 77));
+    seed();
+    check("strtol clears errno", strtol("x", 0, 10) == 0 && left(0, 77));
+    seed();
+    check("strtod clears errno", strtod("1.5", 0) == 1.5 && left(0, 77));
+    seed();
+    check("atof and _atoi64 leave it", atof("1.5") == 1.5 && _atoi64("12") == 12 && _atoi64(0) == 0 && left(77, 77));
+    seed();
+    check("_atoi64_l of no text", _atoi64_l(0, 0) == 0 && left(22, 77));
 }
 
 // ----------------------------------------------------------- errors and strings
@@ -143,7 +174,72 @@ static void errors(void) {
     check("wcsncmp gives the difference", wcsncmp(k, a, 2) == 10 && wcsncmp(a, k, 2) == -10);
 }
 
+/// The one case that Windows has beyond 0xFFFF, the Deseret letters'.
+static void two_units(void) {
+    F(const char *, setlocale, (int, const char *));
+    F(WCHAR *, _wcslwr, (WCHAR *));
+    WCHAR big[] = {0xD801, 0xDC00, 'A', 0xDC00, 0};
+    _wcslwr(big);
+    int ok = big[1] == 0xDC00 && big[2] == 'a';
+    setlocale(0, "English_United States.1252");
+    _wcslwr(big);
+    check("_wcslwr of a pair, but not in C", ok && big[0] == 0xD801 && big[1] == 0xDC28 && big[3] == 0xDC00);
+    setlocale(0, "C");
+}
+
 // -------------------------------------------------------------- files and names
+
+/// A name of `tmpnam`'s kind: `letter`, letters or digits, a point and `behind`.
+static int named(const char *name, char letter, const char *behind) {
+    if (name[0] != '\\' || name[1] != letter)
+        return 0;
+    int i = 2;
+    while ((name[i] >= '0' && name[i] <= '9') || (name[i] >= 'a' && name[i] <= 'z'))
+        i++;
+    if (i == 2 || name[i++] != '.')
+        return 0;
+    for (; *behind; behind++)
+        if (name[i++] != *behind)
+            return 0;
+    return !name[i];
+}
+
+static void temporary_names(void) {
+    F(char *, tmpnam, (char *));
+    F(int, tmpnam_s, (char *, size_t));
+    F(char *, _tempnam, (const char *, const char *));
+    F(int, _putenv, (const char *));
+    F(void, free, (void *));
+    int ok = named(tmpnam(0), 's', ""), checked = tmpnam_s(b, 14) == 0 && named(b, 's', "");
+    ok &= named(tmpnam(0), 's', "1");
+    checked &= tmpnam_s(b, 14) == 0 && named(b, 's', "1");
+    check("tmpnam counts for itself", ok);
+    check("tmpnam_s counts for itself", checked);
+    _putenv("TMP=C:\\m11 none");
+    seed();
+    char *name = _tempnam("C:\\Windows\\", "ab");
+    check("_tempnam in the caller's directory", left(2, 2) && name && is(name, "C:\\Windows\\ab", 13) && name[13] != '\\');
+    free(name), seed();
+    name = _tempnam("C:\\m11 none", "ab");
+    check("_tempnam in the root", left(2, 2) && name && is(name, "\\ab", 3));
+    free(name), _putenv("TMP=C:\\Windows\\System32\\kernel32.dll");
+    seed();
+    name = _tempnam("C:\\Windows", "ab");
+    check("_tempnam takes a file for a directory", left(77, 3) && name && is(name, "C:\\Windows\\System32\\kernel32.dll\\ab", 34));
+    free(name), _putenv("TMP=");
+}
+
+/// `errno` of a name that was asked for just before stays.
+static void known_locales(void) {
+    F(const char *, setlocale, (int, const char *));
+    setlocale(0, ".437"), seed();
+    int ok = setlocale(0, "English") && left(0, 77);
+    seed();
+    ok &= setlocale(0, "English_United States.1252") && setlocale(2, "English") && !setlocale(0, "nowhere") && left(77, 77);
+    ok &= setlocale(0, "C") && setlocale(0, "English") && left(77, 77);
+    check("setlocale of the last name again", ok);
+    setlocale(0, "C");
+}
 
 static void files(void) {
     F(void *, fopen, (const char *, const char *));
@@ -157,15 +253,15 @@ static void files(void) {
     F(int, _close, (int));
     F(const char *, setlocale, (int, const char *));
     F(int, fgetc, (void *));
-    static const char *const modes[] = {"rwb", "aw", "ww"};
+    static const char *const modes[] = {"rwb", "aw", "rab", "ww", "wa"};
     int ok = 1;
-    for (int i = 2; i >= 0; i--) {
+    for (int i = 4; i >= 0; i--) {
         void *f = fopen(file, modes[i]);
         ok &= !!f;
         if (f)
             fclose(f);
     }
-    check("fopen in the modes rwb, aw and ww", ok);
+    check("fopen in the modes wa, ww, rab, aw and rwb", ok);
     seed();
     check("fopen of no name", !fopen("", "r") && left(22, 77));
     void *f = fopen(file, "w");
@@ -184,7 +280,7 @@ static void files(void) {
     seed();
     check("_dup2 to a number too large", _dup2(kept, 99999) == -1 && left(9, 0));
     _close(kept);
-    seed();
+    setlocale(0, ".437"), seed();
     check("setlocale leaves errno 0", !!setlocale(0, "English_United States.1252") && left(0, 77));
     setlocale(0, "C");
 }
@@ -242,26 +338,24 @@ static void ends_of_pages(void) {
 // ------------------------------------------------------- texts that change
 
 static volatile char changing[64];
-static volatile WCHAR changing_wide[64];
 
 /// The texts are of 40 characters or of 41: where the first ends, the second goes on.
 static DWORD __stdcall changes(void *unused) {
     (void)unused;
     for (;;) {
-        changing[40] = 0, changing_wide[40] = 0;
-        changing[40] = 'x', changing_wide[40] = 'x';
+        changing[40] = 0;
+        changing[40] = 'x';
     }
 }
 
-/// A copy of a text that another thread changes ends somewhere.
+/// A copy of a text that another thread changes ends somewhere. The wide functions of
+/// Windows do not see to that (native run C32).
 static void changing_texts(void) {
     F(char *, strcpy, (char *, const char *));
     F(char *, strcat, (char *, const char *));
-    F(WCHAR *, wcscpy, (WCHAR *, const WCHAR *));
-    F(WCHAR *, wcscat, (WCHAR *, const WCHAR *));
-    int bad[4] = {0, 0, 0, 0};
+    int bad[2] = {0, 0};
     for (int i = 0; i < 41; i++)
-        changing[i] = 'x', changing_wide[i] = 'x';
+        changing[i] = 'x';
     CreateThread(0, 0, changes, 0, 0, 0);
     for (int i = 0; i < 2000000; i++) {
         b[40] = b[41] = '#';
@@ -270,17 +364,9 @@ static void changing_texts(void) {
         b[0] = 0, b[40] = b[41] = '#';
         strcat(b, (const char *)changing);
         bad[1] += b[40] && b[41];
-        w[40] = w[41] = '#';
-        wcscpy(w, (const WCHAR *)changing_wide);
-        bad[2] += w[40] && w[41];
-        w[0] = 0, w[40] = w[41] = '#';
-        wcscat(w, (const WCHAR *)changing_wide);
-        bad[3] += w[40] && w[41];
     }
     check("strcpy of a text that changes has an end", !bad[0]);
     check("strcat of a text that changes has an end", !bad[1]);
-    check("wcscpy of a text that changes has an end", !bad[2]);
-    check("wcscat of a text that changes has an end", !bad[3]);
 }
 
 // ------------------------------------------------------------- waiting threads
@@ -326,6 +412,9 @@ void entry(void) {
     formats();
     numbers();
     errors();
+    two_units();
+    temporary_names();
+    known_locales();
     files();
     ends_of_pages();
     changing_texts();

@@ -182,10 +182,10 @@ static void status(void) {
     DeleteFileA("a");
 }
 
-// 1 for a name as tmpnam's: "\\s" (_wtmpnam's "\\t", D1328), letters and digits, a dot, digits; `first`
+// 1 for a name as tmpnam's: "\\s", letters and digits, a dot, digits; `first`
 // for one that ends with the dot.
 static int form(const char *s, int first) {
-    if (s[0] != '\\' || (s[1] != 's' && s[1] != 't')) return 0;
+    if (s[0] != '\\' || s[1] != 's') return 0;
     size_t n = strspn(s + 2, "0123456789abcdefghijklmnopqrstuvwxyz");
     s += 2 + n;
     if (!n || *s++ != '.') return 0;
@@ -211,7 +211,8 @@ static void temporary(void) {
     IS(form(two, 1), 1, "_wtmpnam, the first");
     IS(p__wtmpnam(w) == w && wcscmp(w, q) != 0, 1, "_wtmpnam into a buffer");
     IS(p_tmpnam_s(b, 14), 0, "tmpnam_s");
-    IS(form(b, 0), 1, "tmpnam_s");
+    // It counts for itself (native run C34).
+    IS(form(b, 1), 1, "tmpnam_s");
     // "tmpnam_s": ERANGE for a buffer too small, EINVAL for none.
     IS(p_tmpnam_s(b, 3), ERANGE, "tmpnam_s, a small buffer");
     IS(p_tmpnam_s(NULL, 14), EINVAL, "tmpnam_s, no buffer");
@@ -248,7 +249,8 @@ static void temporary(void) {
     n = p__wtempnam(L"tmp\\", NULL);
     IS(wcsncmp(n, L"tmp\\", 4) == 0 && n[4] >= '0' && n[4] <= '9', 1, "_wtempnam, the caller's directory, no prefix");
     p_free(n);
-    FAILS(p__wtempnam(L"none", L"ab") == NULL, 1, "EINVAL", "_wtempnam, both directories missing");
+    // The root then (native run C32).
+    FAILS(wcsncmp(p__wtempnam(L"none", L"ab"), L"\\ab", 3), 0, "ENOENT", "_wtempnam, both directories missing");
     n = p__wtempnam(NULL, L"ab");
     IS(wcsncmp(n, L"\\ab", 3), 0, "_wtempnam, the root");
     p_free(n);

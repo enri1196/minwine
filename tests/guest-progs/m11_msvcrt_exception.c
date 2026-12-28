@@ -238,7 +238,8 @@ static void descriptors(void) {
     stride = find_stride((const char *)table[0], fd, one, two);
     number("size of an ioinfo", (unsigned)stride);
     check("a block of the table", stride != 0);
-    check("__badioinfo", bad->osfhnd == -1 && !bad->osfile && bad->pipech == 10);
+    // In text mode: native run C32.
+    check("__badioinfo", bad->osfhnd == -1 && (bad->osfile & 0xFF) == 0x80 && bad->pipech == 10);
     if (stride) {
         show("open descriptor", info(fd), (intptr_t)one);
         show("free descriptor", info(second + 1), -1);

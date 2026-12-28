@@ -184,7 +184,10 @@ static void beyond_in_utf8(void) {
     setlocale(0, "C");
 }
 
-void entry(void) {
+#ifndef LAST_ENTRY18
+#define LAST_ENTRY18 entry
+#endif
+void LAST_ENTRY18(void) {
     static const char *const dlls[] = {"msvcrt.dll", "ucrtbase.dll"};
     for (int i = 0; i < 2; i++) {
         use(dlls[i]);

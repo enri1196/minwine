@@ -39,6 +39,7 @@ __declspec(dllimport) HANDLE __stdcall CreateThread(void *, size_t, void *, void
 
 __declspec(dllimport) HANDLE __stdcall CreateEventA(void *, int, int, const char *);
 __declspec(dllimport) int __stdcall SetEvent(HANDLE);
+__declspec(dllimport) int __stdcall GetExitCodeThread(HANDLE, DWORD *);
 
 static int wrong;
 
@@ -1248,6 +1249,71 @@ static DWORD child(char how) {
     return code;
 }
 
+// ------------------------------------------- temporary names, set_terminate (C32 to C34)
+
+/// The letter that the last part of `path` begins with, and in `behind` what its point has
+/// behind it.
+static char letter_of(const char *path, const char **behind) {
+    const char *last = path;
+    for (; *path; path++)
+        if (*path == '\\')
+            last = path + 1;
+    for (*behind = last; **behind && **behind != '.';)
+        ++*behind;
+    *behind += **behind == '.';
+    return *last;
+}
+
+static DWORD __stdcall its_terminate(void *unused) {
+    (void)unused;
+    F(void *, _get_terminate, (void));
+    return _get_terminate() == find("abort");
+}
+
+static void of_its_own(void) {}
+
+/// The one case that Windows has beyond 0xFFFF, the Deseret letters'.
+static void beyond_two_bytes(void) {
+    F(const char *, setlocale, (int, const char *));
+    F(char *, _strupr, (char *));
+    char deseret[] = "\xF0\x90\x90\xA8", osage[] = "\xF0\x90\x93\x98";
+    int ok = !!setlocale(0, ".UTF-8");
+    _strupr(deseret), _strupr(osage);
+    check("_strupr of UTF-8 beyond 0xFFFF", ok && is(deseret, "\xF0\x90\x90\x80", 5) && is(osage, "\xF0\x90\x93\x98", 5));
+    setlocale(0, "C");
+}
+
+static void temporary_names(void) {
+    F(char *, tmpnam, (char *));
+    F(int, tmpnam_s, (char *, size_t));
+    F(char *, _tempnam, (const char *, const char *));
+    F(int, _putenv, (const char *));
+    F(void, free, (void *));
+    F(void *, set_terminate, (void *));
+    F(void *, _get_terminate, (void));
+    static char a[300], b[300];
+    const char *x = 0, *y = 0;
+    check("tmpnam and tmpnam_s have letters of their own", tmpnam(a) == a && !tmpnam_s(b, 300) && letter_of(a, &x) == 's' && letter_of(b, &y) == 'u');
+    check("and each counts for itself", same(x, "0") && same(y, "0") && !tmpnam_s(b, 300) && letter_of(b, &y) == 'u' && same(y, "1"));
+    _putenv("TMP=C:\\m11 none"), seed();
+    char *name = _tempnam("C:\\Windows", "ab");
+    check("_tempnam says what it looked for", left(2, 2, 0) && name && is(name, "C:\\Windows\\ab", 13));
+    free(name), _putenv("TMP=C:\\Windows\\System32\\kernel32.dll"), seed();
+    name = _tempnam("C:\\Windows", "ab");
+    check("_tempnam takes a file for a directory", left(77, 3, 0) && name && is(name, "C:\\Windows\\System32\\kernel32.dll\\ab", 34));
+    free(name), _putenv("TMP=\"C:\\Windows\""), seed();
+    name = _tempnam("C:\\Windows\\System32", "ab");
+    check("_tempnam takes quotation marks off TMP", left(22, 2, 0) && name && is(name, "C:\\Windows\\ab", 13));
+    free(name), _putenv("TMP=");
+    void *end = find("abort");
+    check("_get_terminate is abort at the start", _get_terminate() == end);
+    DWORD code = 0;
+    HANDLE t = CreateThread(0, 0, its_terminate, 0, 0, 0);
+    WaitForSingleObject(t, 5000), GetExitCodeThread(t, &code), CloseHandle(t);
+    check("and in a new thread", code == 1);
+    check("set_terminate gives it back", set_terminate(of_its_own) == end && set_terminate(0) == (void *)of_its_own && _get_terminate() == end);
+}
+
 void entry(void) {
     const char *line = GetCommandLineA();
     int n = 0;
@@ -1291,6 +1357,8 @@ void entry(void) {
     signs();
     letters();
     early_ends();
+    beyond_two_bytes();
+    temporary_names();
     make("abc", 3);
     DWORD code = child('n');
     say("without standard handles it ends with "), number(code), say("\n");
