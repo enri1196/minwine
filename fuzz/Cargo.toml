@@ -5,6 +5,7 @@
 #   cd fuzz && cargo fuzz run --debug-assertions pe_parse -- -max_total_time=600
 #   cd fuzz && cargo fuzz run --debug-assertions nt_decode -- -max_total_time=600
 #   cd fuzz && cargo fuzz run --debug-assertions manifest_parse -- -max_total_time=600
+#   cd fuzz && cargo fuzz run --debug-assertions jpeg_parse -- -max_total_time=600
 [package]
 name = "minwine-fuzz"
 version = "0.0.1"
@@ -16,6 +17,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "=0.4.13"
+automation = { path = "../crates/automation" }
 pe = { path = "../crates/pe" }
 nt-abi = { path = "../crates/nt-abi" }
 nt-types = { path = "../crates/nt-types" }
@@ -40,6 +42,13 @@ bench = false
 [[bin]]
 name = "nt_decode"
 path = "fuzz_targets/nt_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jpeg_parse"
+path = "fuzz_targets/jpeg_parse.rs"
 test = false
 doc = false
 bench = false

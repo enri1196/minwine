@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-28
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1492
 - **Superseded by:** —
 
 **Decision.** oleaut32 is converted to D1480's types in three groups. This is the first: strings, VARIANTs, arrays, conversions, arithmetic, formats, locales, names, times, `DispInvoke`'s helpers, the active objects and the class objects (`bstr`, `variant`, `safearray`, `convert`, `arith`, `format`, `locale`, `names`, `time`, `color`, `dispatch`, `active`, `class`, `late`). `handle.rs` names the handles, `system.rs` owns files and registry keys. `old.rs` gives the controls and the type libraries these functions with numbers, and goes away with the last group.

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-28
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1435
 - **Superseded by:** —
 
 **Decision.** Two repairs in bcrypt.dll, which the user approved on 2026-12-28. They end two of the points that D1433 left open, and amend it and D1424.

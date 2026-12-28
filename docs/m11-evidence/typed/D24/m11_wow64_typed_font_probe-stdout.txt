@@ -1,0 +1,451 @@
+-- own-creating
+no description: ok
+it has a handle: ok
+a flag is TRUE or FALSE (inferred): ok
+a weight is normal or bold (inferred here): ok
+so it is when it is put (r2): ok
+own-creating: ok
+-- own-errors
+size 0: FAILED, 0x800a017c and not 0x80004003
+size below 0: FAILED, 0x800a017c and not 0x80004003
+size stays: ok
+no name: FAILED, 0x800a017c and not 0x80004003
+weight below 0: FAILED, 0x800a017c and not 0x80070057
+charset too large: FAILED, 0x800a017c and not 0x80070057
+get name: ok
+get size: ok
+get bold: ok
+get italic: ok
+get underline: ok
+get strike: ok
+get weight: ok
+get charset: ok
+get handle: ok
+metrics: ok
+ratio 0: FAILED, 0x80004005 and not 0x80070057
+ratio of 0: FAILED, 0x80004005 and not 0x80070057
+height stays: ok
+own-errors: ok
+-- own-sizes
+82500 is 11 pixels and 82500: ok
+80000 is 11 pixels and 82500: ok
+97500 is 13 pixels and 97500: ok
+120000 is 16 pixels and 120000: ok
+720000 is 96 pixels and 720000: ok
+own-sizes: ok
+-- own-properties
+the name stays as set (inferred): FAILED
+the charset too (inferred): ok
+a clone has the same handle: ok
+until it changes: ok
+own-properties: ok
+-- own-contexts
+no context: FAILED, 0 and not 0x80070057
+a context in twips: ok
+the height is in twips: FAILED
+a context in pixels: ok
+the height is in pixels: ok
+metrics: ok
+they are this font's: FAILED
+own-contexts: ok
+-- own-handles
+fonts that are the same have one handle: ok
+hold it: ok
+not a font's: FAILED, 0x1 and not 0x80070057
+none: ok
+held, it outlives its fonts: FAILED
+let it go: FAILED, 0x1 and not 0
+it is not held any more: ok
+no handle to let go: ok
+own-handles: ok
+-- own-streams
+loads: ok
+as it says: FAILED
+not changed since: FAILED, 0 and not 0x1
+another version: ok
+no name after its length: ok
+nothing: ok
+the font stays: ok
+changed: ok
+own-streams: ok
+-- own-dispatch
+no such member: ok
+no method: ok
+the reserved interface id: ok
+of names too: ok
+a get with an argument: FAILED, 0 and not 0x8002000e
+text for a flag: FAILED, 0 and not 0x80020005
+text for a size: ok
+is that size: ok
+own-dispatch: ok
+-- own-classes
+its class object: ok
+makes a font: ok
+one: ok
+no aggregation: ok
+and nothing: ok
+no class of its own: FAILED, 0x80004002 and not 0x80040111
+it stays loaded: ok
+own-classes: ok
+-- order
+a new name
+  notify-1 changed 0 
+    dirty then
+  notify-2 changed 0 
+    dirty then
+  event-1 event 9 Name
+    dirty then
+    lcid 0 flags 1 result 0 exception 0 wrong 0
+the same name
+the same flag
+a weight that is the same in the end
+  notify-1 changed 7 
+    dirty then
+  notify-2 changed 7 
+    dirty then
+  event-1 event 9 Weight
+    dirty then
+    lcid 0 flags 1 result 0 exception 0 wrong 0
+a size of the same pixels
+  notify-1 changed 2 
+    dirty then
+  notify-2 changed 2 
+    dirty then
+  event-1 event 9 Size
+    dirty then
+    lcid 0 flags 1 result 0 exception 0 wrong 0
+a wrong charset
+  800a017c
+a ratio
+a load
+  00000000
+  after: 5 'Arial' size 75500 weight 700 charset 204 bold 1 italic 1 underline 0 strike 0, height -151, dirty
+a load that fails
+  notify-1 changed -1 
+    dirty then
+  notify-2 changed -1 
+    dirty then
+  80004005
+  after: 5 'Arial' size 75500 weight 700 charset 204 bold 1 italic 1 underline 0 strike 0, height -151, dirty
+order: ok
+-- meanwhile
+one that changes it meanwhile
+  notify-1 changed 4 
+    dirty then
+    (puts bold)
+  notify-1 changed 3 
+    dirty then
+  notify-2 changed 3 
+    dirty then
+  event-1 event 9 Bold
+    dirty then
+    lcid 0 flags 1 result 0 exception 0 wrong 0
+    (did)
+  notify-2 changed 4 
+    dirty then
+  event-1 event 9 Italic
+    dirty then
+    lcid 0 flags 1 result 0 exception 0 wrong 0
+one that sends the second away
+  notify-1 changed 4 
+    dirty then
+    (the second leaves: 00000000)
+  event-1 event 9 Italic
+    dirty then
+    lcid 0 flags 1 result 0 exception 0 wrong 0
+one that lets it in again
+  notify-1 changed 4 
+    dirty then
+    (another joins: 00000000)
+  notify-2 changed 4 
+    dirty then
+  event-1 event 9 Italic
+    dirty then
+    lcid 0 flags 1 result 0 exception 0 wrong 0
+a load, and one that changes it meanwhile
+  after: 5 'Arial' size 75000 weight 700 charset 204 bold 1 italic 1 underline 0 strike 0, height -10, dirty
+meanwhile: ok
+-- last-reference
+one that lets the font go
+  notify-1 changed 4 
+    dirty then
+    (the font has 0 references left)
+  notify-2 changed 4 
+  event-1 event 9 Italic
+    lcid 0 flags 1 result 0 exception 0 wrong 0
+references: 1 1 1
+last-reference: ok
+-- dirty
+new: dirty
+  write of 11
+  write of 5
+save into 100, clears 0: 00000000
+  after it: dirty
+  write of 11
+save into 4, clears 1: 80030070
+  after it: dirty
+  write of 11
+  write of 5
+save into 100, clears 1: 00000000
+  after it: dirty
+a handle: dirty
+a ratio: dirty
+the same flag: dirty
+  write of 11
+  write of 5
+save into 100, clears 1: 00000000
+  after it: dirty
+a charset that is refused: dirty
+a new flag: dirty
+  write of 11
+  write of 5
+save into 100, clears 1: 00000000
+  after it: dirty
+a clone: dirty
+dirty: ok
+-- create-plain
+plain: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, 
+create-plain: ok
+-- create-no-name
+no name: 800a017c
+create-no-name: ok
+-- create-empty
+an empty name: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, 
+create-empty: ok
+-- create-long
+a long name: 800a017c
+create-long: ok
+-- create-sizes
+size 0: 00000000
+  it: 5 'Arial' size 15000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -1, 
+size -12: 00000000
+  it: 5 'Arial' size -522758880 weight 0 charset 117 bold 0 italic 0 underline 0 strike 1, height -572646, 
+size 1: 00000000
+  it: 5 'Arial' size 15000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -1, 
+size 1000: 00000000
+  it: 5 'Arial' size 9997500 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -1333, 
+a size beyond a long: 00000000
+  it: 5 'Arial' size 15000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -1, 
+create-sizes: ok
+-- create-weights
+a weight: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, 
+a weight: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, 
+a weight: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, 
+a weight: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, 
+a weight: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, 
+a weight: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, 
+a weight: 00000000
+  it: 5 'Arial' size 120000 weight 700 charset 0 bold 1 italic 0 underline 0 strike 0, height -16, 
+a weight: 00000000
+  it: 5 'Arial' size 120000 weight 700 charset 0 bold 1 italic 0 underline 0 strike 0, height -16, 
+a weight: 00000000
+  it: 5 'Arial' size 120000 weight 700 charset 0 bold 1 italic 0 underline 0 strike 0, height -16, 
+a weight: 00000000
+  it: 5 'Arial' size 120000 weight 700 charset 0 bold 1 italic 0 underline 0 strike 0, height -16, 
+a weight: 00000000
+  it: 5 'Arial' size 120000 weight 700 charset 0 bold 1 italic 0 underline 0 strike 0, height -16, 
+create-weights: ok
+-- create-charsets
+a charset: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 255 bold 0 italic 0 underline 0 strike 0, height -16, 
+a charset: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, 
+a charset: 00000000
+  it: 9 'Wingdings' size 120000 weight 400 charset 2 bold 0 italic 0 underline 0 strike 0, height -16, 
+a charset: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 255 bold 0 italic 0 underline 0 strike 0, height -16, 
+a charset: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, 
+a charset: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, 
+create-charsets: ok
+-- create-none
+no description: 00000000
+  it: 13 'MS Sans Serif' size 82500 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -11, 
+create-none: ok
+-- create-class
+the class: 00000000
+  it: 13 'MS Sans Serif' size 82500 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -11, 
+create-class: ok
+-- create-size-field
+another cbSizeofstruct: 00000000
+create-size-field: ok
+-- put-weights
+weight -1: 800a017c, 400, the handle's 400
+weight 0: 00000000, 400, the handle's 0
+weight 1: 00000000, 400, the handle's 1
+weight 500: 00000000, 400, the handle's 500
+weight 549: 00000000, 400, the handle's 549
+weight 550: 00000000, 400, the handle's 550
+weight 551: 00000000, 700, the handle's 551
+weight 600: 00000000, 700, the handle's 600
+weight 699: 00000000, 700, the handle's 699
+weight 1000: 00000000, 700, the handle's 1000
+weight 32767: 800a017c, 400, the handle's 400
+put-weights: ok
+-- put-charsets
+charset -1: 800a017c, 0
+charset 1: 00000000, 0
+charset 2: 00000000, 2
+charset 255: 00000000, 255
+charset 256: 800a017c, 0
+charset 300: 800a017c, 0
+charset 32767: 800a017c, 0
+put-charsets: ok
+-- put-sizes
+size 1: 00000000, 15000, height -1
+size 0: 800a017c, 15000, height -1
+size -120000: 800a017c, 15000, height -1
+size 5000: 00000000, 15000, height -1
+size 7499: 00000000, 15000, height -1
+size 7501: 00000000, 15000, height -1
+size 82500: 00000000, 82500, height -11
+size 10000000: 00000000, 9997500, height -1333
+size 8589934592: 800a0006, 9997500, height -1333
+size 1099511627776: 800a0006, 9997500, height -1333
+size 9223372036854775807: 800a0006, 9997500, height -1333
+put-sizes: ok
+-- put-names
+name 0: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, dirty
+name 1: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, dirty
+name 2: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, dirty
+name 3: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, dirty
+name 4: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, dirty
+name 5: 800a017c
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, dirty
+name 6: 00000000
+  it: 14 '@Malgun Gothic' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, dirty
+a NUL inside: 00000000
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, dirty
+put-names: ok
+-- put-no-name
+no name: 800a017c
+  it: 5 'Arial' size 120000 weight 400 charset 0 bold 0 italic 0 underline 0 strike 0, height -16, dirty
+put-no-name: ok
+-- equal
+equal in capitals: 00000000 00000000
+with another ratio: 00000001
+the handles of the two names: two
+the handles in capitals: two
+equal: ok
+-- outlives
+after a change the old handle lives
+after the last font its handle lives
+the first look again: another
+of 200 handles whose fonts are gone 1 live
+a handle of the program's: hold 00000001, let go 00000001 00000001, it lives
+no handle: hold 80070057, let go 80070057
+its own: let go 00000000 00000001, it lives
+outlives: ok
+-- race-size
+size and handle: 0 wrong
+race-size: ok
+-- race-name
+name: 476 wrong
+race-name: ok
+-- metrics-nowhere
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+(a crash is meant here): CRASHED (c0000005 in ole32.dll)
+GDI objects left: 3
+metrics after it: 00000000
+metrics-nowhere: ok
+-- stream-values
+as it is: 00000000
+  it: 5 'Arial' size 75000 weight 700 charset 204 bold 1 italic 1 underline 0 strike 0, height -10, dirty
+version 0: 00000000
+  it: 5 'Arial' size 620235000 weight 400 charset 204 bold 0 italic 0 underline 1 strike 1, height -82698, dirty
+version 2: 80004005
+  it: 5 'Arial' size 620235000 weight 400 charset 204 bold 0 italic 0 underline 1 strike 1, height -82698, dirty
+every flag: 00000000
+  it: 5 'Arial' size 75000 weight 700 charset 204 bold 1 italic 1 underline 1 strike 1, height -10, dirty
+the flag of bold alone: 00000000
+  it: 5 'Arial' size 75000 weight 400 charset 204 bold 0 italic 0 underline 0 strike 0, height -10, dirty
+charset 0x1CC: 00000000
+  it: 5 'Arial' size 75000 weight 700 charset 204 bold 1 italic 1 underline 0 strike 0, height -10, dirty
+weight 100: 00000000
+  it: 5 'Arial' size 75000 weight 400 charset 204 bold 0 italic 1 underline 0 strike 0, height -10, dirty
+weight 550: 00000000
+  it: 5 'Arial' size 75000 weight 700 charset 204 bold 1 italic 1 underline 0 strike 0, height -10, dirty
+weight 551: 00000000
+  it: 5 'Arial' size 75000 weight 700 charset 204 bold 1 italic 1 underline 0 strike 0, height -10, dirty
+weight -1: 00000000
+  it: 5 'Arial' size 75000 weight 400 charset 204 bold 0 italic 1 underline 0 strike 0, height -10, dirty
+size 0: 00000000
+  it: 5 'Arial' size 15000 weight 700 charset 204 bold 1 italic 1 underline 0 strike 0, height -1, dirty
+size of the highest bit: 00000000
+  it: 5 'Arial' size -45000 weight 7 charset 0 bold 0 italic 0 underline 0 strike 0, height -286341, dirty
+no name: 00000000
+  it: 5 'Arial' size 75000 weight 700 charset 204 bold 1 italic 1 underline 0 strike 0, height -10, dirty
+a name of a NUL: 00000000
+  it: 5 'Arial' size 75000 weight 700 charset 204 bold 1 italic 1 underline 0 strike 0, height -10, dirty
+a longer name than there is: 80004005
+  it: 5 'Arial' size 75000 weight 700 charset 204 bold 1 italic 1 underline 0 strike 0, height -10, dirty
+stream-values: ok
+-- save-values
+name 0: 00000000, 11 bytes, length 0, first 00; most 00000000 43
+name 1: 00000000, 13 bytes, length 2, first 3f; most 00000000 43
+name 2: 00000000, 13 bytes, length 2, first 3f; most 00000000 43
+save-values: ok
+-- points
+points: CRASHED (c0000005 in m11_wow64_typed_font_probe.exe)
+points: FAIL
+-- points-none
+no list's place: 80070057
+points-none: CRASHED (c0000005 in ole32.dll)
+points-none: FAIL
+-- point-alone
+the font's last: 0
+listeners' references 1 1 1
+the container of a point: 00000000 there
+point-alone: ok
+-- members
+type infos: 00000000 1
+type info: 00000000 there
+another: 8002000b
+two names: 00000000 0 -1
+no such: 80020006 -1
+no names: 80070057
+put without a name: 00000000, wrong 99, code 00000000, italic 1, result 0
+put by reference: 80020003, wrong 99, code 00000000, italic 0, result 0
+put and get: 00000000, wrong 99, code 00000000, italic 0, result b
+put of nothing: 8002000e, wrong 99, code 00000000, italic 0, result 0
+put of two: 8002000e, wrong 99, code 00000000, italic 0, result 0
+put of a number: 00000000, wrong 99, code 00000000, italic 1, result 0
+put of NULL: 80020005, wrong 99, code 00000000, italic 0, result 0
+get with an argument: 00000000, wrong 99, code 00000000, italic 0, result b
+get as a method: 80020003, wrong 99, code 00000000, italic 0, result 0
+get or method: 00000000, wrong 99, code 00000000, italic 0, result b
+nothing asked: 80020003, wrong 99, code 00000000, italic 0, result 0
+members: ok
+failures: 2

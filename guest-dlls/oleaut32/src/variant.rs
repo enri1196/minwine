@@ -15,7 +15,7 @@ use nt_types::Ptr;
 use nt_types::abi::{Decimal, SafeArray, Variant};
 
 use crate::base::touch;
-use crate::bstr::Bstr;
+use crate::bstr::{self, Bstr};
 use crate::convert::{self, How};
 use crate::dispatch::{self, Failure};
 use crate::imports::HeapBlock;
@@ -126,6 +126,24 @@ pub extern "system" fn VariantInit(v: GuestPtr<Variant>) {
     v.write(Variant::default());
 }
 
+/// Find a bad object before something is locked for it: its table, and what is
+/// called there first.
+pub fn look_at_object(p: GuestPtr<IUnknown>) {
+    if !p.is_null() {
+        _ = p.cast::<GuestPtr<[Ptr; 2]>>().read_once().cast::<Ptr>().add(1).read_once();
+    }
+}
+
+/// The same for the string or the object in the program's VARIANT.
+pub fn look_at_value(at: GuestPtr<Variant>) {
+    let v = at.read_once();
+    match v.vt {
+        vt::BSTR => bstr::look_at_text(v.pointer()),
+        vt::UNKNOWN | vt::DISPATCH => look_at_object(v.pointer()),
+        _ => {}
+    }
+}
+
 /// Whether a value of type `t` has something to free.
 fn owns(t: u16) -> bool {
     t & vt::BYREF == 0 && (t & vt::ARRAY != 0 || matches!(t, vt::BSTR | vt::UNKNOWN | vt::DISPATCH | vt::RECORD))
@@ -204,6 +222,7 @@ fn replace(at: GuestPtr<Variant>, new: Held) -> Answer {
 /// looked at before there is one: a copy that has no place to go calls none of the
 /// program's code (native run D12), and a bad address keeps no reference.
 fn copy_to(at: GuestPtr<Variant>, v: Variant) -> Answer {
+    described(&v)?;
     if !owns(v.vt) {
         clear(at)?;
         at.write(v);
@@ -214,6 +233,17 @@ fn copy_to(at: GuestPtr<Variant>, v: Variant) -> Answer {
     replace(at, Held::deep(v)?)
 }
 
+/// The same for a `v` whose type is yet to be looked at.
+fn copy_known(at: GuestPtr<Variant>, v: Variant) -> Answer {
+    if cv::known(v.vt) { copy_to(at, v) } else { Err(hr::DISP_E_BADVARTYPE) }
+}
+
+/// A record without a description, or a reference to one, has no copy:
+/// `E_INVALIDARG` (native run D24).
+fn described(v: &Variant) -> Result<(), u32> {
+    if v.vt & !vt::BYREF == vt::RECORD && v.description().is_null() { Err(hr::E_INVALIDARG) } else { Ok(()) }
+}
+
 /// `HRESULT VariantCopy(VARIANTARG *pvargDest, const VARIANTARG *pvargSrc)`.
 /// The copy is whole before it is stored: `pvargDest` may be in the array that
 /// `pvargSrc` has, and keeps its value when there can be no copy.
@@ -221,31 +251,28 @@ pub extern "system" fn VariantCopy(dst: GuestPtr<Variant>, src: GuestPtr<Variant
     if dst == src {
         return hr::S_OK;
     }
-    code((|| {
-        let v = src.read_once();
-        if !cv::known(v.vt) {
-            return Err(hr::DISP_E_BADVARTYPE);
-        }
-        copy_to(dst, v)
-    })())
+    code(copy_known(dst, src.read_once()))
 }
 
-/// What the reference `v` refers to, of which it owns nothing. It may be a
-/// reference itself, but not to one more VARIANT, which could be the first again
-/// (inferred, as is that this is `E_INVALIDARG`).
+/// The program's VARIANT `v`, or the one that it refers to. That may be a
+/// reference itself, but not to one more VARIANT: `E_INVALIDARG`.
+fn inner(v: Variant) -> Result<Variant, u32> {
+    const TO_VARIANT: u16 = vt::BYREF | vt::VARIANT;
+    if v.vt != TO_VARIANT {
+        return Ok(v);
+    }
+    let inner = v.pointer::<Variant>().read_once();
+    if inner.vt == TO_VARIANT { Err(hr::E_INVALIDARG) } else { Ok(inner) }
+}
+
+/// What the reference `v`, which is to no VARIANT, refers to, of which it owns
+/// nothing. A reference to an array is one whatever its elements are said to be,
+/// and one to a type that nobody knows is `E_INVALIDARG` (native run D24).
 fn referred(v: &Variant) -> Result<Variant, u32> {
     fn at<T: Pod>(v: &Variant) -> T {
         v.pointer::<T>().read()
     }
     let base = v.vt & !vt::BYREF;
-    if base == vt::VARIANT {
-        let inner = v.pointer::<Variant>().read_once();
-        return match inner.vt {
-            t if t == vt::BYREF | vt::VARIANT => Err(hr::E_INVALIDARG),
-            t if t & vt::BYREF != 0 => referred(&inner),
-            _ => Ok(inner),
-        };
-    }
     if base & vt::ARRAY != 0 {
         return Ok(with_pointer(base, at::<GuestPtr<SafeArray>>(v)));
     }
@@ -257,7 +284,7 @@ fn referred(v: &Variant) -> Result<Variant, u32> {
         vt::DECIMAL => with_decimal(at(v)),
         _ => with_bits(
             base,
-            match cv::scalar_size(base).ok_or(hr::DISP_E_BADVARTYPE)? {
+            match cv::scalar_size(base).ok_or(hr::E_INVALIDARG)? {
                 1 => at::<u8>(v).into(),
                 2 => at::<u16>(v).into(),
                 4 => at::<u32>(v).into(),
@@ -267,12 +294,15 @@ fn referred(v: &Variant) -> Result<Variant, u32> {
     })
 }
 
-/// The program's VARIANT, or what it refers to.
-fn followed(src: GuestPtr<Variant>) -> Result<Variant, u32> {
-    let v = src.read_once();
-    if !cv::known(v.vt) {
-        return Err(hr::DISP_E_BADVARTYPE);
+/// The program's VARIANT `v`, or what it refers to, as a value to work with: a
+/// type that nobody knows is `DISP_E_BADVARTYPE`, that of a reference too.
+#[inline]
+fn followed(v: Variant) -> Result<Variant, u32> {
+    let value = |v: Variant| if cv::known(v.vt) { Ok(v) } else { Err(hr::DISP_E_BADVARTYPE) };
+    if v.vt & vt::BYREF == 0 {
+        return value(v);
     }
+    let v = value(inner(v)?)?;
     if v.vt & vt::BYREF == 0 { Ok(v) } else { referred(&v) }
 }
 
@@ -280,11 +310,12 @@ fn followed(src: GuestPtr<Variant>) -> Result<Variant, u32> {
 pub extern "system" fn VariantCopyInd(dst: GuestPtr<Variant>, src: GuestPtr<Variant>) -> u32 {
     code((|| {
         let v = src.read_once();
-        if v.vt & vt::BYREF == 0 {
-            return Err(VariantCopy(dst, src));
+        if dst == src && v.vt & vt::BYREF == 0 {
+            return OK;
         }
         // In place too: the reference owned nothing to free.
-        copy_to(dst, followed(src)?)
+        let v = inner(v)?;
+        if v.vt & vt::BYREF != 0 { copy_to(dst, referred(&v)?) } else { copy_known(dst, v) }
     })())
 }
 
@@ -330,6 +361,7 @@ impl Held {
     /// `v` with copies of what it owns. A string that is NULL becomes an empty one
     /// (native run D11).
     fn deep(v: Variant) -> Result<Held, u32> {
+        described(&v)?;
         if v.vt & vt::BYREF != 0 {
             return Ok(Held(v));
         }
@@ -350,7 +382,7 @@ impl Held {
 
     /// A deep copy of the program's VARIANT, or of what it refers to.
     pub fn copy(src: GuestPtr<Variant>) -> Result<Held, u32> {
-        Held::deep(followed(src)?)
+        Held::deep(followed(src.read_once())?)
     }
 
     /// A deep copy of one element of an array, which may be a reference.
@@ -408,15 +440,12 @@ impl Drop for Held {
 fn copy_record(v: &Variant) -> Result<Variant, u32> {
     let (from, info) = (v.pointer::<Record>(), v.description());
     let mut to = GuestPtr::null();
-    if !info.is_null() && !from.is_null() {
+    if !from.is_null() {
         let mut size = 0u32;
         succeeded(info.get_size(GuestPtr::of(&mut size)))?;
         let block = HeapBlock::new_zeroed(size.max(1).into()).ok_or(hr::E_OUTOFMEMORY)?;
         succeeded(info.record_copy(from, GuestPtr::new(block.addr())))?;
         to = GuestPtr::new(block.into_raw());
-    } else if info.is_null() {
-        // Nobody knows how to copy it, and nobody frees it.
-        to = from;
     }
     info.add_ref();
     Ok(with_record(to, info))
@@ -462,7 +491,7 @@ pub struct Side(Variant);
 
 impl Side {
     pub fn read(v: GuestPtr<Variant>) -> Result<Side, u32> {
-        if v.is_null() { Err(hr::E_INVALIDARG) } else { followed(v).map(Side) }
+        if v.is_null() { Err(hr::E_INVALIDARG) } else { followed(v.read_once()).map(Side) }
     }
 
     pub fn vt(&self) -> u16 {
@@ -541,7 +570,7 @@ fn change(v: &Variant, how: &How, ask: u32, to: u16) -> Result<Held, u32> {
     }
     match from {
         vt::DISPATCH if ask > 0 => change(&property(v.pointer(), how.lcid, dispatch::mismatch)?.0, how, ask - 1, to),
-        vt::UNKNOWN | vt::DISPATCH | vt::RECORD => Err(hr::DISP_E_TYPEMISMATCH),
+        vt::UNKNOWN | vt::DISPATCH | vt::RECORD | vt::VARIANT => Err(hr::DISP_E_TYPEMISMATCH),
         vt::BSTR => match to {
             vt::EMPTY => Ok(Held::new()),
             vt::NULL => Ok(Held::of(Val::Null)),
@@ -604,7 +633,11 @@ pub extern "system" fn VariantChangeTypeEx(
             }
         }
         let ask = if has(VARIANT_NOVALUEPROP) { 0 } else { MAX_OBJECTS };
-        replace(dst, change(&followed(src)?, &how, ask, to)?)
+        // Before the reference is followed (native run D24).
+        if cv::known(v.vt) && cv::known(to) && to & vt::BYREF != 0 && v.vt & vt::BYREF != 0 {
+            return Err(hr::DISP_E_TYPEMISMATCH);
+        }
+        replace(dst, change(&followed(v)?, &how, ask, to)?)
     })())
 }
 

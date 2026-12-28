@@ -209,9 +209,9 @@ static void damaged(void) {
     IPicture_get_Type(p, &type);
     check("is none", type == PICTYPE_NONE);
     IPicture_Release(p);
-    // Metafiles, JPEG and PNG pictures are not read: minwine's own answer.
+    // A JPEG's head alone, which is short of a picture (native run D24).
     static const BYTE jpeg[] = {0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0};
-    check_hr("no JPEG", load(jpeg, sizeof jpeg, 0, FALSE, &p), CTL_E_INVALIDPICTURE);
+    check_hr("a JPEG without pixels", load(jpeg, sizeof jpeg, 0, FALSE, &p), E_UNEXPECTED);
 }
 
 static void icons(void) {

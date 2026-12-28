@@ -18,7 +18,7 @@ extern crate alloc;
 use crate::handle::{HBcryptAlg, HBcryptKey, HBcryptSecret, Padding};
 use crate::kdf::param;
 use crate::key::Args;
-use crate::object::{Contents, Header, Layout, NewObject, Object, Retired, block_of};
+use crate::object::{Contents, Header, Layout, NewObject, Object, block_of};
 use crate::ptr::{self, GuestPtr, GuestSlice, copy_in, slice_of};
 use crate::{Get, Set, algorithm, fault, router, units};
 use alloc::vec::Vec;
@@ -91,29 +91,27 @@ fn with_material<R>(key: Object<AsymKey>, f: impl FnOnce(&Key, &[u8]) -> R) -> R
     Ok(found)
 }
 
-/// Make a key object of `k` (and `m`, its material, if it has one) and
-/// publish it in `*out`.
-fn make_key(k: &Key, provider: HBcryptAlg, m: Option<&[u8]>, out: GuestPtr<HBcryptKey>) -> u32 {
-    let Some(key) = NewObject::<AsymKey>::zeroed() else { return NO_MEMORY };
-    let m = m.unwrap_or_default();
-    let block = match block_of(slice_of(m)) {
-        Ok(b) => b,
+/// Make a key object of `k` (and `m`, its material, if it has one) and give the
+/// program its handle at `out`.
+fn make_key(k: &Key, provider: HBcryptAlg, m: Vec<u8>, out: GuestPtr<HBcryptKey>) -> u32 {
+    let key = match block_of(slice_of(&m)).and_then(NewObject::<AsymKey>::zeroed) {
+        Ok(key) => key,
         Err(e) => return e,
     };
-    let size = size_of::<AsymKey>() as u32;
-    key.describe(Header {
-        kind: object_kind::ASYMMETRIC_KEY,
-        alg: k.alg as u32,
-        flags: key.allocated(),
-        used: size,
-        provider,
-        block,
-        count: m.len() as u32,
-        extra: size,
+    let (size, count) = (size_of::<AsymKey>() as u32, m.len() as u32);
+    drop(m);
+    key.give(out, |key| {
+        key.describe(Header {
+            kind: object_kind::ASYMMETRIC_KEY,
+            alg: k.alg as u32,
+            flags: key.allocated(),
+            used: size,
+            provider,
+            count,
+            extra: size,
+        });
+        store_words(key, k);
     });
-    store_words(&key, k);
-    // The program's handle: BCryptDestroyKey takes it back (`destroy`).
-    out.write(key.publish());
     SUCCESS
 }
 
@@ -124,13 +122,6 @@ fn asym_key(h: HBcryptKey, not_asym: u32) -> Result<(Object<AsymKey>, Key), u32>
     let key = Object::named(h, tag::KEY).ok_or(INVALID_HANDLE)?;
     let key = key.downcast::<AsymKey>().ok_or(not_asym)?;
     Ok((key, key_words(key)?))
-}
-
-/// `BCryptDestroyKey`'s kind-5 row (the handle is gone already): the
-/// material and the object are wiped and freed.
-pub fn destroy(key: Retired<AsymKey>) {
-    drop(key.take_block());
-    key.free_block();
 }
 
 // ------------------------------------------------------------ generation and import
@@ -155,7 +146,7 @@ pub extern "system" fn BCryptGenerateKeyPair(alg: HBcryptAlg, out: GuestPtr<HBcr
         return INVALID_PARAMETER;
     }
     match ca::generate(&s, bits, flags) {
-        Ok(k) => make_key(&k, provider, None, out),
+        Ok(k) => make_key(&k, provider, Vec::new(), out),
         Err(e) => e,
     }
 }
@@ -169,7 +160,7 @@ fn generate_capi_rsa(out: GuestPtr<HBcryptKey>, bits: u32, flags: u32) -> u32 {
     }
     let made = algorithm(RSA_ALG).and_then(|(s, provider)| Ok((ca::generate_capi_rsa(&s, bits)?, provider)));
     match made {
-        Ok((k, provider)) => make_key(&k, provider, None, out),
+        Ok((k, provider)) => make_key(&k, provider, Vec::new(), out),
         Err(e) => e,
     }
 }
@@ -282,18 +273,9 @@ pub extern "system" fn BCryptImportKeyPair(
     if input.is_empty() {
         return ca::NTE_BAD_DATA;
     }
-    let mut bytes = match copy_in(input) {
-        Ok(b) => b,
-        Err(e) => return e,
-    };
-    let r = ca::import(&s, blob, &bytes, flags);
-    wipe_vec(&mut bytes);
-    match r {
-        Ok((k, mut m)) => {
-            let st = make_key(&k, provider, Some(&m), out);
-            wipe_vec(&mut m);
-            st
-        }
+    let imported = copy_in(input).and_then(|bytes| ca::import(&s, blob, &bytes, flags));
+    match imported {
+        Ok((k, m)) => make_key(&k, provider, m, out),
         Err(e) => e,
     }
 }
@@ -366,12 +348,6 @@ pub fn export(
         result.write(size);
     }
     st
-}
-
-/// `b` at `out`, which is touched to its end before any of it is written.
-fn write_all(out: GuestPtr<u8>, b: &[u8]) {
-    ptr::probe_write(GuestSlice::new(out, b.len()));
-    ptr::write_bytes(out, b);
 }
 
 // ------------------------------------------------------------ signatures
@@ -541,7 +517,7 @@ fn sign(
     let len = input.len();
     let mut f = fill;
     let mut rng = Rng::new(&mut f);
-    let sig = if k.family.is_rsa() {
+    let mut sig = if k.family.is_rsa() {
         let scheme = rsa_scheme(flags, padding)?;
         with_material(key, |_, m| crsa::sign_check(scheme, m, len))??;
         let msg = copy_in(input)?;
@@ -562,7 +538,8 @@ fn sign(
         let msg = copy_in(input)?;
         with_material(key, |_, m| ecc::sign(id, &m[2 * f..3 * f], &msg, &mut rng))??
     };
-    write_all(output.ptr(), &sig[..size]);
+    sig.truncate(size);
+    ptr::write_secret(output.ptr(), sig);
     Ok(())
 }
 
@@ -613,9 +590,9 @@ pub extern "system" fn BCryptVerifySignature(
     } else {
         None
     };
-    let (msg, s) = match (copy_in(hash), copy_in(sig)) {
-        (Ok(a), Ok(b)) => (a, b),
-        (Err(e), _) | (_, Err(e)) => return e,
+    let [msg, s] = match ptr::copies([hash, sig]) {
+        Ok(v) => v,
+        Err(e) => return e,
     };
     let (k, mut m) = match material(key) {
         Ok(v) => v,
@@ -697,9 +674,9 @@ fn verify_mldsa(
     } else {
         None
     };
-    let (ctx, msg, s) = match (copy_in(ctx), copy_in(input), copy_in(sig)) {
-        (Ok(a), Ok(b), Ok(c)) => (a, b, c),
-        (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return e,
+    let [ctx, msg, s] = match ptr::copies([ctx, input, sig]) {
+        Ok(v) => v,
+        Err(e) => return e,
     };
     let mode = match pq::verify_mode(flags, &ctx, prehash) {
         Ok(m) => m,
@@ -772,26 +749,29 @@ pub extern "system" fn BCryptEncapsulate(
         Ok(pq::KemCall::Run) => {}
         Err(e) => return e,
     }
-    let (_, mut m) = match material(key) {
+    let (_, m) = match material(key) {
         Ok(v) => v,
         Err(e) => return e,
     };
     let mut f = fill;
     let mut rng = Rng::new(&mut f);
     let r = kem.encapsulate(&m, &mut rng);
-    wipe_vec(&mut m);
+    drop(m);
     let (c, mut k) = match r {
         Ok(v) => v,
         Err(e) => return e,
     };
-    // Both touched before either is written.
-    ptr::probe_write(GuestSlice::new(secret, k.len()));
-    ptr::probe_write(GuestSlice::new(ct, c.len()));
-    ptr::write_bytes(secret, &k);
-    ptr::write_bytes(ct, &c);
+    let (_, len) = ptr::keeping(c, |c| {
+        // Both touched before either is written.
+        ptr::probe_write(GuestSlice::new(secret, k.len()));
+        ptr::probe_write(GuestSlice::new(ct, c.len()));
+        ptr::write_bytes(secret, &k);
+        ptr::write_bytes(ct, c);
+        c.len()
+    });
     wipe_vec(&mut k);
     pcb_secret.write(pq::SECRET_LEN as u32);
-    pcb_ct.write(c.len() as u32);
+    pcb_ct.write(len as u32);
     SUCCESS
 }
 
@@ -837,17 +817,18 @@ pub extern "system" fn BCryptDecapsulate(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let (_, mut m) = match material(key) {
+    let (_, m) = match material(key) {
         Ok(v) => v,
         Err(e) => return e,
     };
     let r = kem.decapsulate(&m, &c);
-    wipe_vec(&mut m);
+    drop((m, c));
     let mut out = match r {
         Ok(v) => v,
         Err(e) => return e,
     };
-    write_all(secret, &out);
+    ptr::probe_write(GuestSlice::new(secret, out.len()));
+    ptr::write_bytes(secret, &out);
     wipe_vec(&mut out);
     pcb_secret.write(pq::SECRET_LEN as u32);
     SUCCESS
@@ -929,14 +910,15 @@ fn crypt_rsa(dir: Dir, key: Object<AsymKey>, a: &Args) -> Result<(), u32> {
     if input.is_null() || (dir == Dir::Decrypt && !private) {
         return Err(INVALID_PARAMETER);
     }
-    let data = copy_in(input)?;
+    let (scheme, data) = ptr::keeping(scheme, |_| copy_in(input));
+    let data = data?;
     let mut f = fill;
     let mut rng = Rng::new(&mut f);
     let r = with_material(key, |_, m| match dir {
         Dir::Encrypt => crsa::encrypt(m, &scheme, &data, &mut rng),
         Dir::Decrypt => crsa::decrypt(m, &scheme, &data, &mut rng),
     });
-    drop(data);
+    drop((data, scheme));
     let out = r??;
     let len = out.len();
     let short = !output.is_null() && output.len() < len;
@@ -972,7 +954,7 @@ pub fn get_property(key: Object<AsymKey>, get: &Get) -> u32 {
     if zero {
         get.result.write(0);
     }
-    let (k, mut m) = if k.family.is_ffc() || (k.family.is_rsa() && k.stage != Stage::Pending) {
+    let (k, m) = if k.family.is_ffc() || (k.family.is_rsa() && k.stage != Stage::Pending) {
         match material(key) {
             Ok(v) => v,
             Err(e) => return e,
@@ -981,7 +963,7 @@ pub fn get_property(key: Object<AsymKey>, get: &Get) -> u32 {
         (k, Vec::new())
     };
     let r = ca::key_property(&k, &m, prop, key.provider.wide());
-    wipe_vec(&mut m);
+    drop(m);
     match r {
         Ok(Answered::Fixed(answer)) => fixed(get, &answer, if zero { 0 } else { answer.size() }),
         // DH's parameters (r1 `props-dh DHParameters=len:268:...`), with the
@@ -989,9 +971,9 @@ pub fn get_property(key: Object<AsymKey>, get: &Get) -> u32 {
         Ok(Answered::Bytes(b)) => {
             let out = get.output;
             let status = if out.is_null() || out.len() >= b.len() { SUCCESS } else { BUFFER_TOO_SMALL };
-            get.result.write(b.len() as u32);
+            let (b, ()) = ptr::keeping(b, |b| get.result.write(b.len() as u32));
             if status == SUCCESS && !out.is_null() {
-                write_all(out.ptr(), &b);
+                ptr::write_secret(out.ptr(), b);
             }
             status
         }
@@ -1126,14 +1108,13 @@ pub extern "system" fn BCryptSecretAgreement(
     if kq.family != kp.family || kq.curve_id() != kp.curve_id() {
         return INVALID_PARAMETER;
     }
-    let ((kp, mut mp), (_, mut mq)) = match (material(private), material(public)) {
+    let ((kp, mp), (_, mq)) = match (material(private), material(public)) {
         (Ok(a), Ok(b)) => (a, b),
         (Err(e), _) | (_, Err(e)) => return e,
     };
     let r = agree(&kp, &mp, &mq);
-    wipe_vec(&mut mp);
-    wipe_vec(&mut mq);
-    let mut z = match r {
+    drop((mp, mq));
+    let z = match r {
         Ok(z) => z,
         Err(ACCESS_VIOLATION) => {
             fault();
@@ -1141,24 +1122,23 @@ pub extern "system" fn BCryptSecretAgreement(
         }
         Err(e) => return e,
     };
-    let Some(secret) = NewObject::<Secret>::zeroed() else {
-        wipe_vec(&mut z);
-        return NO_MEMORY;
+    let secret = match NewObject::<Secret>::zeroed(None) {
+        Ok(secret) => secret,
+        Err(e) => return e,
     };
-    secret.describe(Header {
-        kind: Secret::KIND,
-        alg: kp.alg as u32,
-        flags: 0,
-        used: size_of::<Secret>() as u32,
-        provider: private.provider,
-        block: None,
-        count: z.len() as u32,
-        extra: 0,
+    secret.give(out, |secret| {
+        secret.describe(Header {
+            kind: Secret::KIND,
+            alg: kp.alg as u32,
+            flags: secret.allocated(),
+            used: size_of::<Secret>() as u32,
+            provider: private.provider,
+            count: z.len() as u32,
+            extra: 0,
+        });
+        secret.value().copy_from(&z);
+        drop(z);
     });
-    secret.value().copy_from(&z);
-    wipe_vec(&mut z);
-    // The program's handle: BCryptDestroySecret takes it back.
-    out.write(secret.publish());
     SUCCESS
 }
 
@@ -1198,9 +1178,8 @@ pub extern "system" fn BCryptDestroySecret(h: HBcryptSecret) -> u32 {
     if let Some(w) = router::of(h) {
         return router::destroy_secret(&w);
     }
-    let Some(secret) = secret_object(h).and_then(Object::retire) else { return INVALID_HANDLE };
-    secret.free_block();
-    SUCCESS
+    let destroyed = secret_object(h).ok_or(INVALID_HANDLE).and_then(Object::destroy);
+    destroyed.err().unwrap_or(SUCCESS)
 }
 
 /// `BCryptGetProperty` on a secret (r1 `agree-secret-handle`): only
@@ -1220,24 +1199,22 @@ pub fn secret_get_property(h: HBcryptSecret, get: &Get) -> u32 {
 /// Every buffer of a `BCryptBufferDesc`, in order (a NULL list is empty; a
 /// NULL `pBuffers` with a count faults, r1 `derive-list null-buffers=exc`).
 fn read_list(list: GuestPtr<BCryptBufferDesc>) -> Vec<(u32, Param)> {
-    let mut v = Vec::new();
     if list.is_null() {
-        return v;
+        return Vec::new();
     }
     let n = field!(list, BCryptBufferDesc.c_buffers).read();
     let array = ptr::read_pointer::<BCryptBuffer>(field!(list, BCryptBufferDesc.p_buffers));
     if n != 0 && array.is_null() {
         fault();
-        return v;
+        return Vec::new();
     }
-    for i in 0..n as usize {
+    ptr::collect(0..n as usize, |i| {
         let e = array.add(i);
         let ty = field!(e, BCryptBuffer.buffer_type).read();
         let cb = field!(e, BCryptBuffer.cb_buffer).read();
         let at = ptr::read_pointer::<u8>(field!(e, BCryptBuffer.pv_buffer));
-        v.push((ty, Param { cb, addr: at.addr() }));
-    }
-    v
+        Some((ty, Param { cb, addr: at.addr() }))
+    })
 }
 
 /// `NTSTATUS BCryptDeriveKey(BCRYPT_SECRET_HANDLE hSharedSecret, LPCWSTR
@@ -1268,7 +1245,40 @@ pub extern "system" fn BCryptDeriveKey(
         Ok(k) => k,
         Err(e) => return e,
     };
-    let params = read_list(list);
+    let (params, derived) = ptr::keeping(read_list(list), |params| derive(secret, which, params, output, flags));
+    drop(params);
+    let len = match derived {
+        Ok(Derived::Size(len)) => len,
+        Ok(Derived::Bytes(out)) => {
+            let len = out.len() as u32;
+            ptr::write_secret(output.ptr(), out);
+            len
+        }
+        // The call starts over, which refuses the secret.
+        Ok(Derived::Again) => return BCryptDeriveKey(h, kdf, list, output.ptr(), cb_output, result, flags),
+        Err(e) => return e,
+    };
+    result.write(len);
+    SUCCESS
+}
+
+/// What [`derive`] has for the program.
+enum Derived {
+    /// The length it asked for, without a buffer.
+    Size(u32),
+    Bytes(Vec<u8>),
+    /// Nothing: another thread used the secret up meanwhile.
+    Again,
+}
+
+/// The bytes that the KDF `which` makes of `secret` and `params` for `output`.
+fn derive(
+    secret: Object<Secret>,
+    which: Kdf,
+    params: &[(u32, Param)],
+    output: GuestSlice<u8>,
+    flags: u32,
+) -> Result<Derived, u32> {
     let z_len = secret.count;
     let spent = secret.flags & csec::flag::SPENT != 0;
     let concat_default = match z_len {
@@ -1277,42 +1287,27 @@ pub extern "system" fn BCryptDeriveKey(
         _ => cng::hash::HashAlg::Sha512,
     };
     let query = output.is_null() || output.is_empty();
+    let cb = ptr::cb(output);
     let mut read = |p: Param, i: usize| param(p).ptr().cast::<u16>().add(i).read();
     let mut int = |p: Param| param(p).ptr().cast::<u32>().read();
-    let plan =
-        match csec::plan(which, &params, flags, query, cb_output, z_len, concat_default, spent, &mut read, &mut int) {
-            Ok(p) => p,
-            Err(ACCESS_VIOLATION) => {
+    let plan = csec::plan(which, params, flags, query, cb, z_len, concat_default, spent, &mut read, &mut int)
+        .inspect_err(|&e| {
+            if e == ACCESS_VIOLATION {
                 fault();
-                return ACCESS_VIOLATION;
             }
-            Err(e) => return e,
-        };
+        })?;
     if query {
-        result.write(plan.out_len);
-        return SUCCESS;
+        return Ok(Derived::Size(plan.out_len));
     }
-    let mut bytes: Vec<(u32, Vec<u8>)> = Vec::new();
-    for (t, p) in &params {
-        match copy_in(param(*p)) {
-            Ok(b) => bytes.push((*t, b)),
-            Err(e) => return e,
-        }
+    let bytes = ptr::collect(params.iter(), |&(ty, p)| Some((ty, copy_in(param(p)).ok()?)));
+    if bytes.len() != params.len() {
+        return Err(NO_MEMORY);
     }
-    let mut z = Vec::new();
-    if z.try_reserve_exact(z_len as usize).is_err() {
-        return NO_MEMORY;
-    }
-    z.resize(z_len as usize, 0);
-    let state = match secret.lock() {
-        Ok(state) => state,
-        Err(e) => return e,
-    };
+    let mut z = ptr::zeros(z_len as usize)?;
+    let mut out = ptr::zeros(plan.out_len as usize)?;
+    let state = secret.lock()?;
     if state.flags().load() != secret.flags {
-        // Another thread used the secret up meanwhile: the call starts over,
-        // which refuses it.
-        drop(state);
-        return BCryptDeriveKey(h, kdf, list, output.ptr(), cb_output, result, flags);
+        return Ok(Derived::Again);
     }
     state.value().read_into(&mut z);
     if which == Kdf::Concat {
@@ -1321,12 +1316,7 @@ pub extern "system" fn BCryptDeriveKey(
         state.value().wipe();
     }
     drop(state);
-    let mut out = alloc::vec![0u8; plan.out_len as usize];
-    let view: Vec<(u32, &[u8])> = bytes.iter().map(|(t, b)| (*t, b.as_slice())).collect();
+    let view: Vec<(u32, &[u8])> = bytes.iter().map(|(ty, b)| (*ty, b.as_slice())).collect();
     csec::run(&plan, &z, &view, &mut out);
-    drop(z);
-    drop(bytes);
-    ptr::write_secret(output.ptr(), out);
-    result.write(plan.out_len);
-    SUCCESS
+    Ok(Derived::Bytes(out))
 }

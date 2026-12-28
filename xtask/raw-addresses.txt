@@ -4,7 +4,7 @@
 # One `<dll> <pointers made> <raw addresses>` line each, sorted.
 advapi32 5 53
 avrt 0 2
-bcrypt 35 129
+bcrypt 21 119
 bcryptprimitives 0 5
 cfgmgr32 0 0
 combase 31 112
@@ -35,7 +35,7 @@ msi 1 39
 ncrypt 0 0
 ntdsapi 2 9
 ole32 30 98
-oleaut32 110 514
+oleaut32 110 509
 powrprof 0 1
 psapi 0 4
 riched20 7 36

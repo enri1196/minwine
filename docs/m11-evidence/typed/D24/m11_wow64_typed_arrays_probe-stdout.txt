@@ -1,0 +1,245 @@
+-- strings-nowhere
+put of a bad string
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+  answer 0000dead, 1 locks
+  the element: the old one
+put of a VARIANT with a bad string
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+  answer 0000dead, 1 locks
+  the element: type 0
+put of a VARIANT with a reference to one
+  answer 00000000, 1 locks
+copy of an array with a bad string
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+  answer 0000dead, 1 locks
+  a copy: none
+copy of its data
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+  answer 0000dead, 2 locks
+  the destination: 1 locks, first NULL
+get of a bad string
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+  answer 0000dead, 3 locks
+strings-nowhere: ok
+-- strings-cut
+put of a bad string
+(a crash is meant here): CRASHED (c0000005 in ucrtbase.dll)
+  answer 0000dead, 1 locks
+  the element: the old one
+put of a VARIANT with a bad string
+(a crash is meant here): CRASHED (c0000005 in ucrtbase.dll)
+  answer 0000dead, 1 locks
+  the element: type 0
+put of a VARIANT with a reference to one
+  answer 00000000, 1 locks
+copy of an array with a bad string
+(a crash is meant here): CRASHED (c0000005 in ucrtbase.dll)
+  answer 0000dead, 1 locks
+  a copy: none
+copy of its data
+(a crash is meant here): CRASHED (c0000005 in ucrtbase.dll)
+  answer 0000dead, 2 locks
+  the destination: 1 locks, first NULL
+get of a bad string
+(a crash is meant here): CRASHED (c0000005 in ucrtbase.dll)
+  answer 0000dead, 3 locks
+strings-cut: ok
+-- bad-places
+get to nowhere
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+  answer 0000dead, 1 locks
+get of a number to nowhere
+(a crash is meant here): CRASHED (c0000005 in ucrtbase.dll)
+  answer 0000dead, 1 locks
+put of a number from nowhere
+(a crash is meant here): CRASHED (c0000005 in ucrtbase.dll)
+  answer 0000dead, 2 locks
+put of a VARIANT from nowhere
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+  answer 0000dead, 1 locks
+get of a VARIANT to nowhere
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+  answer 0000dead, 2 locks
+put of an object that is none
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+  answer 0000dead, 1 locks
+get of an object that is none
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+  answer 0000dead, 2 locks
+copy with an object that is none
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+  answer 0000dead, 3 locks
+bad-places: ok
+-- destroys
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+destroy of an object that is none: over
+destroys: ok
+-- inner-types
+0000: a VARIANT's 00000000 type 0, to text 00000000, to itself 00000000 type 0; alone 00000000 type 0, its reference 00000000 type 0
+0001: a VARIANT's 00000000 type 1, to text 80020005, to itself 00000000 type 1; alone 00000000 type 1, its reference 00000000 type 1
+0002: a VARIANT's 00000000 type 2, to text 00000000, to itself 00000000 type 2; alone 00000000 type 2, its reference 00000000 type 2
+000c: a VARIANT's 00000000 type c, to text 80020005, to itself 80020005 type 0; alone 00000000 type c, its reference 00000000 type c
+000e: a VARIANT's 00000000 type e, to text 00000000, to itself 00000000 type e; alone 00000000 type e, its reference 00000000 type e
+000f: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+0010: a VARIANT's 00000000 type 10, to text 00000000, to itself 00000000 type 10; alone 00000000 type 10, its reference 00000000 type 10
+0015: a VARIANT's 00000000 type 15, to text 00000000, to itself 00000000 type 15; alone 00000000 type 15, its reference 00000000 type 15
+0016: a VARIANT's 00000000 type 16, to text 00000000, to itself 00000000 type 16; alone 00000000 type 16, its reference 00000000 type 16
+0017: a VARIANT's 00000000 type 17, to text 00000000, to itself 00000000 type 17; alone 00000000 type 17, its reference 00000000 type 17
+0018: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+0019: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+001a: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+001b: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+001c: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+001d: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+001e: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+001f: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+0020: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+0023: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+0024: a VARIANT's 80070057 type 0, to text 80020005, to itself 80070057 type 0; alone 80070057 type 0, its reference 80070057 type 0
+0025: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+0026: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+0040: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+0041: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+0044: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+0048: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+0049: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+0fff: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1003: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1008: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+200f: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+2018: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+7fff: a VARIANT's 00000000 type 3fff, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 3fff
+8003: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+ffff: a VARIANT's 00000000 type bfff, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type bfff
+4000: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+4001: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+4002: a VARIANT's 00000000 type 2, to text 00000000, to itself 80020005 type 0; alone 00000000 type 4002, its reference 00000000 type 2
+400c: a VARIANT's 80070057 type 0, to text 80070057, to itself 80020005 type 0; alone 00000000 type 400c, its reference 00000000 type 0
+400d: a VARIANT's 00000000 type d, to text 80020005, to itself 80020005 type 0; alone 00000000 type 400d, its reference 00000000 type d
+400e: a VARIANT's 00000000 type e, to text 00000000, to itself 80020005 type 0; alone 00000000 type 400e, its reference 00000000 type e
+400f: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+4010: a VARIANT's 00000000 type 10, to text 00000000, to itself 80020005 type 0; alone 00000000 type 4010, its reference 00000000 type 10
+4015: a VARIANT's 00000000 type 15, to text 00000000, to itself 80020005 type 0; alone 00000000 type 4015, its reference 00000000 type 15
+4016: a VARIANT's 00000000 type 16, to text 00000000, to itself 80020005 type 0; alone 00000000 type 4016, its reference 00000000 type 16
+4017: a VARIANT's 00000000 type 17, to text 00000000, to itself 80020005 type 0; alone 00000000 type 4017, its reference 00000000 type 17
+4018: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+4019: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+401a: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+401b: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+401c: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+401d: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+401e: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+401f: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+4020: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+4023: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+4024: a VARIANT's 80070057 type 0, to text 80020005, to itself 80020005 type 0; alone 80070057 type 0, its reference 80070057 type 0
+4025: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+4026: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+4040: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+4041: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+4044: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+4048: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+4049: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+4fff: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+5003: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+5008: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+600f: a VARIANT's 00000000 type 200f, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 200f
+6018: a VARIANT's 00000000 type 2018, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 2018
+7fff: a VARIANT's 00000000 type 3fff, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 3fff
+c003: a VARIANT's 80070057 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80070057 type 0
+ffff: a VARIANT's 00000000 type bfff, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type bfff
+6000: a VARIANT's 00000000 type 2000, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 2000
+6001: a VARIANT's 00000000 type 2001, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 2001
+6002: a VARIANT's 00000000 type 2002, to text 80020005, to itself 80020005 type 0; alone 00000000 type 6002, its reference 00000000 type 2002
+600c: a VARIANT's 00000000 type 200c, to text 80020005, to itself 80020005 type 0; alone 00000000 type 600c, its reference 00000000 type 200c
+600d: a VARIANT's 00000000 type 200d, to text 80020005, to itself 80020005 type 0; alone 00000000 type 600d, its reference 00000000 type 200d
+600e: a VARIANT's 00000000 type 200e, to text 80020005, to itself 80020005 type 0; alone 00000000 type 600e, its reference 00000000 type 200e
+600f: a VARIANT's 00000000 type 200f, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 200f
+6010: a VARIANT's 00000000 type 2010, to text 80020005, to itself 80020005 type 0; alone 00000000 type 6010, its reference 00000000 type 2010
+6015: a VARIANT's 00000000 type 2015, to text 80020005, to itself 80020005 type 0; alone 00000000 type 6015, its reference 00000000 type 2015
+6016: a VARIANT's 00000000 type 2016, to text 80020005, to itself 80020005 type 0; alone 00000000 type 6016, its reference 00000000 type 2016
+6017: a VARIANT's 00000000 type 2017, to text 80020005, to itself 80020005 type 0; alone 00000000 type 6017, its reference 00000000 type 2017
+6018: a VARIANT's 00000000 type 2018, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 2018
+6019: a VARIANT's 00000000 type 2019, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 2019
+601a: a VARIANT's 00000000 type 201a, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 201a
+601b: a VARIANT's 00000000 type 201b, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 201b
+601c: a VARIANT's 00000000 type 201c, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 201c
+601d: a VARIANT's 00000000 type 201d, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 201d
+601e: a VARIANT's 00000000 type 201e, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 201e
+601f: a VARIANT's 00000000 type 201f, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 201f
+6020: a VARIANT's 00000000 type 2020, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 2020
+6023: a VARIANT's 00000000 type 2023, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 2023
+6024: a VARIANT's 00000000 type 2024, to text 80020005, to itself 80020005 type 0; alone 00000000 type 6024, its reference 00000000 type 2024
+6025: a VARIANT's 00000000 type 2025, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 2025
+6026: a VARIANT's 00000000 type 2026, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 2026
+6040: a VARIANT's 00000000 type 2040, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 2040
+6041: a VARIANT's 00000000 type 2041, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 2041
+6044: a VARIANT's 00000000 type 2044, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 2044
+6048: a VARIANT's 00000000 type 2048, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 2048
+6049: a VARIANT's 00000000 type 2049, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 2049
+6fff: a VARIANT's 00000000 type 2fff, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 2fff
+7003: a VARIANT's 00000000 type 3003, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 3003
+7008: a VARIANT's 00000000 type 3008, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 3008
+600f: a VARIANT's 00000000 type 200f, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 200f
+6018: a VARIANT's 00000000 type 2018, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 2018
+7fff: a VARIANT's 00000000 type 3fff, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 3fff
+e003: a VARIANT's 00000000 type a003, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type a003
+ffff: a VARIANT's 00000000 type bfff, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type bfff
+1000: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1001: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1002: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+100c: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+100d: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+100e: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+100f: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1010: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1015: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1016: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1017: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1018: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1019: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+101a: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+101b: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+101c: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+101d: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+101e: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+101f: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1020: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1023: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1024: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1025: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1026: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1040: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1041: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1044: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1048: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1049: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1fff: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1003: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+1008: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+300f: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+3018: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+7fff: a VARIANT's 00000000 type 3fff, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type 3fff
+9003: a VARIANT's 80020008 type 0, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 80020008 type 0
+ffff: a VARIANT's 00000000 type bfff, to text 80020008, to itself 80020008 type 0; alone 80020008 type 0, its reference 00000000 type bfff
+inner-types: ok
+-- byref-levels
+case 0: 80070057 type 0
+case 1: 80070057 type 0
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+case 5: 00000000 type 3
+case 6: 00000000 type 8
+case 7: 00000000 type 3
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+byref-levels: ok
+-- string-sources
+(a crash is meant here): CRASHED (c0000005 in ucrtbase.dll)
+(a crash is meant here): CRASHED (c0000005 in ucrtbase.dll)
+(a crash is meant here): CRASHED (c0000005 in ucrtbase.dll)
+remade from nowhere: the string is the old one
+no unit from nowhere: a string, 0 bytes
+string-sources: ok
+failures: 0

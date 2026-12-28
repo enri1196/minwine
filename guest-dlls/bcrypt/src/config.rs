@@ -18,12 +18,13 @@
 //! `crate`'s `BCryptOpenAlgorithmProvider` and `BCryptEnumProviders` over
 //! [`cng::config::open`] (D639 item 5).
 
-use crate::handle::{HBcryptAlg, HModule, Handle, Owned};
+use crate::handle::{HModule, Handle, Owned};
 use crate::imports::{self as im, HeapBlock};
 use crate::ptr::{self, Entry, GuestPtr, GuestSlice};
-use crate::router;
+use crate::{Opened, router};
 use alloc::vec::Vec;
 use cng::config::block::Block;
+use cng::config::open::Outcome;
 use cng::config::ops::{self, Action, Buffer, Query, deliver};
 use cng::config::resolve::{self, Request};
 use cng::config::{
@@ -31,6 +32,7 @@ use cng::config::{
     OBJECT_NAME_NOT_FOUND, Registration, Registry, W,
 };
 use cng::status::*;
+use core::cell::Cell;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use guest_common::atomic::Atomic;
 use guest_common::field;
@@ -144,13 +146,14 @@ fn query_value(key: &Owned, name: &[u16]) -> Result<Option<(u32, Vec<u8>)>, u32>
 }
 
 /// ntdll's loader for opening through a registered provider (D639 item 5).
-pub struct NtLoader {
-    /// The open's `phAlgorithm` and `dwFlags`, for the router (D641 item 2).
-    pub out: GuestPtr<HBcryptAlg>,
+pub struct NtLoader<'a> {
+    /// Where the router's open leaves the algorithm (D641 item 2).
+    pub opened: &'a Cell<Option<Opened>>,
+    /// The open's `dwFlags`.
     pub flags: u32,
 }
 
-impl cng::config::open::Loader for NtLoader {
+impl cng::config::open::Loader for NtLoader<'_> {
     /// `<NtSystemRoot>\System32\<name>` by full path (D643): the system
     /// directory only, never the program's or the search path.
     fn load(&mut self, name: &[u16]) -> Result<u64, u32> {
@@ -180,8 +183,14 @@ impl cng::config::open::Loader for NtLoader {
     fn unload(&mut self, module: u64) {
         im::LdrUnloadDll(HModule::from_wide(module));
     }
-    fn route(&mut self, module: u64, f: u64, iface: u32, provider: &[u16], alg: &[u16]) -> cng::config::open::Outcome {
-        router::open(self.out, self.flags, HModule::from_wide(module), Entry::new(f), iface, provider, alg)
+    fn route(&mut self, module: u64, f: u64, iface: u32, provider: &[u16], alg: &[u16]) -> Outcome {
+        match router::open(self.flags, HModule::from_wide(module), Entry::new(f), iface, provider, alg) {
+            Ok(w) => {
+                self.opened.set(Some(Opened::Routed(w)));
+                Outcome::of(SUCCESS)
+            }
+            Err(refused) => refused,
+        }
     }
     fn chosen(&mut self, alg: &[u16]) -> Option<W> {
         router::chosen(alg)
@@ -629,7 +638,9 @@ pub extern "system" fn BCryptRegisterConfigChangeNotify(out: GuestPtr<Handle>) -
     }
     // Without the watcher, the event is still set for this process's changes.
     let _ = start_watcher();
-    out.write(h);
+    ptr::give(out, h, || {
+        let _ = BCryptUnregisterConfigChangeNotify(h);
+    });
     SUCCESS
 }
 
@@ -651,7 +662,15 @@ pub extern "system" fn BCryptUnregisterConfigChangeNotify(h: Handle) -> u32 {
 /// The NUL-terminated string at `p`, `None` for NULL; a bad pointer faults
 /// as Windows' string read does (r1 `hazard-pointers create-name=exc:`).
 pub(crate) fn string(p: GuestPtr<u16>) -> Option<W> {
-    (!p.is_null()).then(|| ptr::wide_str(p).iter().collect())
+    (!p.is_null()).then(|| {
+        let text = ptr::wide_str(p);
+        ptr::keeping(alloc::vec![0; text.len()], |copy| text.read_into(copy)).0
+    })
+}
+
+/// [`string`] of each argument, in their order.
+pub(crate) fn strings<const N: usize>(from: [GuestPtr<u16>; N]) -> [Option<W>; N] {
+    ptr::gather(from, string)
 }
 
 /// A `CRYPT_CONTEXT_CONFIG` or `CRYPT_CONTEXT_FUNCTION_CONFIG`.
@@ -660,8 +679,8 @@ fn cfg(p: GuestPtr<CryptContextConfig>) -> Option<(u32, u32)> {
 }
 
 /// The strings of an array of `n` string pointers, the NULL ones left out.
-fn strings(array: GuestPtr<GuestPtr<u16>>, n: u32) -> Vec<W> {
-    (0..n as usize).filter_map(|i| string(array.add(i).read())).collect()
+fn string_array(array: GuestPtr<GuestPtr<u16>>, n: u32) -> Vec<W> {
+    ptr::collect(0..n as usize, |i| string(array.add(i).read()))
 }
 
 /// A `CRYPT_IMAGE_REG`.
@@ -671,18 +690,22 @@ fn image(p: GuestPtr<CryptImageReg>) -> Option<Image> {
     }
     let n = field!(p, CryptImageReg.c_interfaces).read();
     let array = ptr::read_pointer::<GuestPtr<CryptInterfaceReg>>(field!(p, CryptImageReg.rgp_interfaces));
-    let mut interfaces = Vec::new();
-    for i in 0..n as usize {
+    let interfaces = ptr::collect(0..n as usize, |i| {
         let f = array.add(i).read();
-        if f.is_null() {
-            continue;
-        }
-        let count = field!(f, CryptInterfaceReg.c_functions).read();
-        let functions = strings(ptr::read_pointer(field!(f, CryptInterfaceReg.rgpsz_functions)), count);
-        let (id, flags) = (field!(f, CryptInterfaceReg.interface).read(), field!(f, CryptInterfaceReg.flags).read());
-        interfaces.push(Interface { id, flags, functions });
-    }
-    Some(Image { image: string(ptr::read_pointer(field!(p, CryptImageReg.image))).unwrap_or_default(), interfaces })
+        (!f.is_null()).then(|| interface(f))
+    });
+    let (interfaces, image) = ptr::keeping(interfaces, |_| string(ptr::read_pointer(field!(p, CryptImageReg.image))));
+    Some(Image { image: image.unwrap_or_default(), interfaces })
+}
+
+/// A `CRYPT_INTERFACE_REG`.
+fn interface(f: GuestPtr<CryptInterfaceReg>) -> Interface {
+    let count = field!(f, CryptInterfaceReg.c_functions).read();
+    let functions = string_array(ptr::read_pointer(field!(f, CryptInterfaceReg.rgpsz_functions)), count);
+    let (functions, (id, flags)) = ptr::keeping(functions, |_| {
+        (field!(f, CryptInterfaceReg.interface).read(), field!(f, CryptInterfaceReg.flags).read())
+    });
+    Interface { id, flags, functions }
 }
 
 /// A `CRYPT_PROVIDER_REG`.
@@ -691,15 +714,17 @@ fn registration(p: GuestPtr<CryptProviderReg>) -> Option<Registration> {
         return None;
     }
     let n = field!(p, CryptProviderReg.c_aliases).read();
-    let aliases = strings(ptr::read_pointer(field!(p, CryptProviderReg.rgpsz_aliases)), n);
-    let um = image(ptr::read_pointer(field!(p, CryptProviderReg.um)));
-    Some(Registration { aliases, um, km: image(ptr::read_pointer(field!(p, CryptProviderReg.km))) })
+    let aliases = string_array(ptr::read_pointer(field!(p, CryptProviderReg.rgpsz_aliases)), n);
+    let (aliases, [um, km]) = ptr::keeping(aliases, |_| {
+        ptr::gather([field!(p, CryptProviderReg.um), field!(p, CryptProviderReg.km)], |at| image(ptr::read_pointer(at)))
+    });
+    Some(Registration { aliases, um, km })
 }
 
 /// One query (D635 item 5): `pcbBuffer` NULL is `STATUS_INVALID_PARAMETER`;
 /// `ppBuffer` NULL a size query; `*ppBuffer` NULL a process-heap block of
 /// at least 384 bytes; otherwise the program's buffer of `*pcbBuffer`
-/// bytes ([`deliver`]).
+/// bytes ([`deliver`]). `answer` owns the texts that the caller copied.
 fn query<T>(
     q: Query,
     pcb: GuestPtr<u32>,
@@ -711,36 +736,39 @@ fn query<T>(
     if pcb.is_null() {
         return INVALID_PARAMETER;
     }
-    let buf = if pp.is_null() {
-        Buffer::Size
-    } else if pp.read().is_null() {
-        Buffer::Allocate
-    } else {
-        Buffer::Caller(pcb.read())
-    };
+    let (answer, (buf, dst)) = ptr::keeping(answer, |_| {
+        if pp.is_null() {
+            return (Buffer::Size, GuestPtr::null());
+        }
+        let dst = pp.read();
+        (if dst.is_null() { Buffer::Allocate } else { Buffer::Caller(pcb.read()) }, dst)
+    });
     let a = answer(&mut NtRegistry);
     let d = deliver(q, &a, buf);
-    match (d.action, &a) {
+    match (d.action, a) {
         (Action::Allocate(n), Ok(b)) => {
             let Some(p) = HeapBlock::new_zeroed(u64::from(n)) else { return NO_MEMORY };
-            let at = GuestPtr::new(p.addr());
+            let at = p.start();
             if let Err(e) = ptr::copy_out(at, b.bytes.len(), |o| b.write(at.addr(), o)) {
                 return e;
             }
+            drop(b);
+            let (p, ()) = ptr::keeping(p, |_| pp.write(at));
             // The program's: BCryptFreeBuffer frees it.
-            pp.write(GuestPtr::new(p.into_raw()));
+            p.into_raw();
         }
         (Action::Write, Ok(b)) => {
-            let dst = pp.read();
-            ptr::probe_write(GuestSlice::new(dst, b.bytes.len()));
-            if let Err(e) = ptr::copy_out(dst, b.bytes.len(), |o| b.write(dst.addr(), o)) {
+            let (_, written) = ptr::keeping(b, |b| {
+                ptr::probe_write(GuestSlice::new(dst, b.bytes.len()));
+                ptr::copy_out(dst, b.bytes.len(), |o| b.write(dst.addr(), o))
+            });
+            if let Err(e) = written {
                 return e;
             }
         }
-        (Action::Prefix(n), Ok(b)) => {
-            let dst = pp.read();
-            ptr::probe_write(GuestSlice::new(dst, n));
-            ptr::write_bytes(dst, &b.bytes[..n]);
+        (Action::Prefix(n), Ok(mut b)) => {
+            b.bytes.truncate(n);
+            ptr::write_secret(dst, b.bytes);
         }
         _ => {}
     }
@@ -760,7 +788,7 @@ pub extern "system" fn BCryptCreateContext(
     ctx: GuestPtr<u16>,
     config: GuestPtr<CryptContextConfig>,
 ) -> u32 {
-    let (name, c) = (string(ctx), cfg(config));
+    let ([name], c) = ptr::keeping(strings([ctx]), |_| cfg(config));
     write(|r| ops::create_context(r, table, name.as_deref(), c))
 }
 
@@ -780,7 +808,7 @@ pub extern "system" fn BCryptConfigureContext(
     ctx: GuestPtr<u16>,
     config: GuestPtr<CryptContextConfig>,
 ) -> u32 {
-    let (name, c) = (string(ctx), cfg(config));
+    let ([name], c) = ptr::keeping(strings([ctx]), |_| cfg(config));
     write(|r| ops::configure_context(r, table, name.as_deref(), c))
 }
 
@@ -794,14 +822,14 @@ pub extern "system" fn BCryptQueryContextConfiguration(
     pp: GuestPtr<GuestPtr<CryptContextConfig>>,
 ) -> u32 {
     let name = string(ctx);
-    query(Query::ContextConfig, pcb, pp, |r| ops::context_config(r, table, name.as_deref()))
+    query(Query::ContextConfig, pcb, pp, move |r| ops::context_config(r, table, name.as_deref()))
 }
 
 /// `NTSTATUS BCryptEnumContexts(ULONG dwTable, ULONG *pcbBuffer,
 /// PCRYPT_CONTEXTS *ppBuffer)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptEnumContexts(table: u32, pcb: GuestPtr<u32>, pp: GuestPtr<GuestPtr<u8>>) -> u32 {
-    query(Query::Contexts, pcb, pp, |r| ops::enum_contexts(r, table))
+    query(Query::Contexts, pcb, pp, move |r| ops::enum_contexts(r, table))
 }
 
 // ------------------------------------------------------------ functions
@@ -816,7 +844,7 @@ pub extern "system" fn BCryptAddContextFunction(
     func: GuestPtr<u16>,
     pos: u32,
 ) -> u32 {
-    let (c, f) = (string(ctx), string(func));
+    let [c, f] = strings([ctx, func]);
     write(|r| ops::add_function(r, table, c.as_deref(), iface, f.as_deref(), pos))
 }
 
@@ -829,7 +857,7 @@ pub extern "system" fn BCryptRemoveContextFunction(
     iface: u32,
     func: GuestPtr<u16>,
 ) -> u32 {
-    let (c, f) = (string(ctx), string(func));
+    let [c, f] = strings([ctx, func]);
     write(|r| ops::remove_function(r, table, c.as_deref(), iface, f.as_deref()))
 }
 
@@ -845,7 +873,7 @@ pub extern "system" fn BCryptEnumContextFunctions(
     pp: GuestPtr<GuestPtr<u8>>,
 ) -> u32 {
     let c = string(ctx);
-    query(Query::Functions, pcb, pp, |r| ops::enum_functions(r, table, c.as_deref(), iface))
+    query(Query::Functions, pcb, pp, move |r| ops::enum_functions(r, table, c.as_deref(), iface))
 }
 
 /// `NTSTATUS BCryptConfigureContextFunction(ULONG dwTable, LPCWSTR
@@ -859,7 +887,7 @@ pub extern "system" fn BCryptConfigureContextFunction(
     func: GuestPtr<u16>,
     config: GuestPtr<CryptContextConfig>,
 ) -> u32 {
-    let (c, f, k) = (string(ctx), string(func), cfg(config));
+    let ([c, f], k) = ptr::keeping(strings([ctx, func]), |_| cfg(config));
     write(|r| ops::configure_function(r, table, c.as_deref(), iface, f.as_deref(), k))
 }
 
@@ -875,8 +903,8 @@ pub extern "system" fn BCryptQueryContextFunctionConfiguration(
     pcb: GuestPtr<u32>,
     pp: GuestPtr<GuestPtr<CryptContextConfig>>,
 ) -> u32 {
-    let (c, f) = (string(ctx), string(func));
-    query(Query::FunctionConfig, pcb, pp, |r| ops::function_config(r, table, c.as_deref(), iface, f.as_deref()))
+    let [c, f] = strings([ctx, func]);
+    query(Query::FunctionConfig, pcb, pp, move |r| ops::function_config(r, table, c.as_deref(), iface, f.as_deref()))
 }
 
 /// `NTSTATUS BCryptEnumContextFunctionProviders(ULONG dwTable, LPCWSTR
@@ -891,8 +919,8 @@ pub extern "system" fn BCryptEnumContextFunctionProviders(
     pcb: GuestPtr<u32>,
     pp: GuestPtr<GuestPtr<u8>>,
 ) -> u32 {
-    let (c, f) = (string(ctx), string(func));
-    query(Query::FunctionProviders, pcb, pp, |r| {
+    let [c, f] = strings([ctx, func]);
+    query(Query::FunctionProviders, pcb, pp, move |r| {
         ops::enum_function_providers(r, table, c.as_deref(), iface, f.as_deref())
     })
 }
@@ -909,7 +937,7 @@ pub extern "system" fn BCryptAddContextFunctionProvider(
     prov: GuestPtr<u16>,
     pos: u32,
 ) -> u32 {
-    let (c, f, p) = (string(ctx), string(func), string(prov));
+    let [c, f, p] = strings([ctx, func, prov]);
     write(|r| ops::add_function_provider(r, table, c.as_deref(), iface, f.as_deref(), p.as_deref(), pos))
 }
 
@@ -924,7 +952,7 @@ pub extern "system" fn BCryptRemoveContextFunctionProvider(
     func: GuestPtr<u16>,
     prov: GuestPtr<u16>,
 ) -> u32 {
-    let (c, f, p) = (string(ctx), string(func), string(prov));
+    let [c, f, p] = strings([ctx, func, prov]);
     write(|r| ops::remove_function_provider(r, table, c.as_deref(), iface, f.as_deref(), p.as_deref()))
 }
 
@@ -942,8 +970,10 @@ pub extern "system" fn BCryptSetContextFunctionProperty(
     cb: u32,
     value: GuestPtr<u8>,
 ) -> u32 {
-    let (c, f, p) = (string(ctx), string(func), string(prop));
-    let v = match (!value.is_null()).then(|| ptr::copy_in(ptr::buffer(value, cb))).transpose() {
+    let ([c, f, p], v) = ptr::keeping(strings([ctx, func, prop]), |_| {
+        (!value.is_null()).then(|| ptr::copy_in(ptr::buffer(value, cb))).transpose()
+    });
+    let v = match v {
         Ok(v) => v,
         Err(e) => return e,
     };
@@ -964,8 +994,10 @@ pub extern "system" fn BCryptQueryContextFunctionProperty(
     pcb: GuestPtr<u32>,
     pp: GuestPtr<GuestPtr<u8>>,
 ) -> u32 {
-    let (c, f, p) = (string(ctx), string(func), string(prop));
-    query(Query::Property, pcb, pp, |r| ops::query_property(r, table, c.as_deref(), iface, f.as_deref(), p.as_deref()))
+    let [c, f, p] = strings([ctx, func, prop]);
+    query(Query::Property, pcb, pp, move |r| {
+        ops::query_property(r, table, c.as_deref(), iface, f.as_deref(), p.as_deref())
+    })
 }
 
 // ------------------------------------------------------------ providers
@@ -986,9 +1018,9 @@ pub extern "system" fn BCryptResolveProviders(
     pcb: GuestPtr<u32>,
     pp: GuestPtr<GuestPtr<u8>>,
 ) -> u32 {
-    let (c, f, p) = (string(ctx), string(func), string(prov));
+    let [c, f, p] = strings([ctx, func, prov]);
     let q = Query::Resolve { arguments_ok: resolve::mode_and_flags_ok(mode, flags) };
-    query(q, pcb, pp, |r| {
+    query(q, pcb, pp, move |r| {
         let q = Request {
             context: c.as_deref(),
             interface: iface,
@@ -1020,14 +1052,14 @@ pub extern "system" fn BCryptQueryProviderRegistration(
     pp: GuestPtr<GuestPtr<CryptProviderReg>>,
 ) -> u32 {
     let p = string(prov);
-    query(Query::Registration, pcb, pp, |r| ops::query_registration(r, p.as_deref(), mode, iface))
+    query(Query::Registration, pcb, pp, move |r| ops::query_registration(r, p.as_deref(), mode, iface))
 }
 
 /// `NTSTATUS BCryptRegisterProvider(LPCWSTR pszProvider, ULONG dwFlags,
 /// PCRYPT_PROVIDER_REG pReg)` ([`ops::register_provider`]).
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptRegisterProvider(prov: GuestPtr<u16>, flags: u32, reg: GuestPtr<CryptProviderReg>) -> u32 {
-    let (p, g) = (string(prov), registration(reg));
+    let ([p], g) = ptr::keeping(strings([prov]), |_| registration(reg));
     write(|r| ops::register_provider(r, p.as_deref(), flags, g.as_ref()))
 }
 

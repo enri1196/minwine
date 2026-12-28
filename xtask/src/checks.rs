@@ -143,7 +143,7 @@ impl SourceRule {
 }
 
 /// D682's source rules, in the order of the plan's steps, then D688's.
-const SOURCE_RULES: [SourceRule; 4] = [
+const SOURCE_RULES: [SourceRule; 5] = [
     SourceRule {
         name: "path-outside-crate",
         deny: true,
@@ -162,6 +162,14 @@ const SOURCE_RULES: [SourceRule; 4] = [
         check: computed_address,
     },
     SourceRule { name: "byte-offset", deny: true, deny_in: &[], tests: false, marker: true, check: byte_offset },
+    SourceRule {
+        name: "global-allocation",
+        deny: true,
+        deny_in: &[],
+        tests: false,
+        marker: false,
+        check: global_allocation,
+    },
 ];
 
 /// Whether `comment`, the text after a line's first `//`, is `rule`'s allow
@@ -278,6 +286,81 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
             return Some(format!(
                 "raw allocation call `{name}` outside guest-common::heap and the allocator implementations (D682 item 7)"
             ));
+        }
+    }
+    None
+}
+
+/// The sources of oleaut32.dll, whose global allocator is a real one for
+/// zune-jpeg's sake (D1490): its own, and the crates it is made of that are
+/// built for it with `alloc`.
+const GLOBAL_ALLOCATION_IN: [&str; 4] =
+    ["guest-dlls/oleaut32/src/", "crates/automation/src/", "crates/com/src/", "crates/ole-core/src/"];
+
+/// The one of them that calls zune-jpeg.
+const GLOBAL_ALLOCATION_HOME: &str = "crates/automation/src/jpeg.rs";
+
+/// Types that are always in the global allocator, for they are not used with
+/// another one here.
+const GLOBAL_TYPES: [&str; 8] = ["String", "Rc", "Arc", "BTreeMap", "BTreeSet", "BinaryHeap", "VecDeque", "LinkedList"];
+/// What makes a `Vec` or a `Box` without naming an allocator.
+const GLOBAL_MAKERS: [&str; 6] = ["new", "with_capacity", "try_with_capacity", "from", "default", "from_iter"];
+/// Methods that make a `Vec` or a `String` in the global allocator.
+const GLOBAL_METHODS: [&str; 5] = ["to_vec", "to_owned", "to_string", "into_owned", "concat"];
+
+/// D682 item 3 as amended by D1490: in oleaut32 an allocation names its
+/// allocator, although one that does not would work. Sees the names of the
+/// types, the macros and the methods; a `collect()` by the type it is
+/// collected into, when the line has that.
+fn global_allocation(rel: &str, code: &str) -> Option<String> {
+    if rel == GLOBAL_ALLOCATION_HOME || !GLOBAL_ALLOCATION_IN.iter().any(|d| rel.starts_with(d)) {
+        return None;
+    }
+    let code = without_strings(code);
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut rest = code.as_str();
+    while let Some(i) = rest.find(ident) {
+        let before = &code[..code.len() - rest.len() + i];
+        let tail = &rest[i..];
+        let len = tail.find(|c: char| !ident(c)).unwrap_or(tail.len());
+        let (name, after) = tail.split_at(len);
+        rest = after;
+        let hit = match name {
+            // `std::vec!` is a test's: these crates are `no_std`.
+            "vec" | "format" => after.starts_with('!') && !before.ends_with("std::"),
+            "Vec" | "Box" => match after.strip_prefix("::").unwrap_or(after).strip_prefix('<') {
+                // A type with its one argument alone.
+                Some(inner) => type_arguments(inner) == Some(1),
+                None => after
+                    .strip_prefix("::")
+                    .is_some_and(|m| GLOBAL_MAKERS.contains(&m.split(|c| !ident(c)).next().unwrap_or(""))),
+            },
+            _ if GLOBAL_TYPES.contains(&name) => !before.ends_with("::") || before.contains("alloc::"),
+            _ => before.ends_with('.') && after.starts_with('(') && GLOBAL_METHODS.contains(&name),
+        };
+        if hit {
+            return Some(format!(
+                "`{name}` allocates without naming an allocator, which oleaut32 does only in \
+                 {GLOBAL_ALLOCATION_HOME} (D1490)"
+            ));
+        }
+    }
+    None
+}
+
+/// How many arguments the type has whose list `inner` starts in; `None` when
+/// the list goes on in the next line.
+fn type_arguments(inner: &str) -> Option<usize> {
+    let (mut depth, mut n) = (0, 1);
+    for (i, c) in inner.char_indices() {
+        match c {
+            // The arrow of a function's type.
+            '>' if inner[..i].ends_with('-') => {}
+            '>' if depth == 0 => return Some(n),
+            '<' | '(' | '[' => depth += 1,
+            '>' | ')' | ']' => depth -= 1,
+            ',' if depth == 0 => n += 1,
+            _ => {}
         }
     }
     None
@@ -701,12 +784,17 @@ pub fn platform_deps(root: &Path) -> Vec<String> {
     errs
 }
 
-/// The guest sources that may name a Rust `#[global_allocator]`:
-/// bcrypt.dll's real one (D623), and guest-common's `heap.rs`, which
-/// defines the refusing one every other DLL that uses `alloc` installs
-/// (D682 item 3).
-const GLOBAL_ALLOCATOR: &str = "guest-dlls/bcrypt/src/lib.rs";
-const GLOBAL_ALLOCATOR_MACRO: &str = "guest-dlls/guest-common/src/heap.rs";
+/// The guest sources that may name a Rust `#[global_allocator]`: the real
+/// ones, each for a crate that allocates by itself, and guest-common's
+/// `heap.rs`, which defines the refusing one every other DLL that uses `alloc`
+/// installs (D682 item 3).
+const GLOBAL_ALLOCATORS: [&str; 3] = [
+    // The RustCrypto crates' (D623).
+    "guest-dlls/bcrypt/src/lib.rs",
+    // zune-jpeg's; `global_allocation` keeps it to that (D1490).
+    "guest-dlls/oleaut32/src/spare.rs",
+    "guest-dlls/guest-common/src/heap.rs",
+];
 
 /// Guest DLL `unsafe` confinement (plan §2, principle 4, D14 as amended
 /// by D682 item 4): unsafe blocks, unsafe fns, unsafe impls and extern
@@ -715,8 +803,7 @@ const GLOBAL_ALLOCATOR_MACRO: &str = "guest-dlls/guest-common/src/heap.rs";
 /// guest-common. Export attributes (`#[unsafe(no_mangle)]`, also when only
 /// the 64-bit DLL has the export, and `#[unsafe(export_name = ..)]`) are
 /// allowed anywhere. A
-/// `#[global_allocator]` is allowed only in [`GLOBAL_ALLOCATOR`] and
-/// [`GLOBAL_ALLOCATOR_MACRO`].
+/// `#[global_allocator]` is allowed only in [`GLOBAL_ALLOCATORS`].
 pub fn guest_unsafe(root: &Path) -> Vec<String> {
     const ALLOWED_FILES: [&str; 2] = ["ptr.rs", "imports.rs"];
     const ALLOWED_COMMON: [&str; 5] = ["rt.rs", "intrinsics.rs", "heap.rs", "handles.rs", "sync.rs"];
@@ -726,10 +813,14 @@ pub fn guest_unsafe(root: &Path) -> Vec<String> {
             continue;
         }
         let Ok(text) = util::read(&p) else { continue };
-        if p != root.join(GLOBAL_ALLOCATOR) && p != root.join(GLOBAL_ALLOCATOR_MACRO) {
+        if !GLOBAL_ALLOCATORS.iter().any(|a| p == root.join(a)) {
             for (i, line) in text.lines().enumerate() {
                 if line.split("//").next().unwrap_or("").contains("global_allocator") {
-                    errs.push(format!("{}:{}: `#[global_allocator]` outside {GLOBAL_ALLOCATOR}", p.display(), i + 1));
+                    errs.push(format!(
+                        "{}:{}: `#[global_allocator]` outside the files that may have one",
+                        p.display(),
+                        i + 1
+                    ));
                 }
             }
         }
@@ -1703,19 +1794,21 @@ mod tests {
         assert_eq!(documented, ours);
     }
 
-    /// A `#[global_allocator]` passes only in bcrypt.dll's `lib.rs`.
+    /// A `#[global_allocator]` passes only in the files that may have one.
     #[test]
-    fn guest_global_allocator_only_in_bcrypt() {
+    fn guest_global_allocator_only_in_its_dlls() {
         let f = Fixture::new("allocator");
         let put = |rel: &str, text: &str| util::write(&f.0.join(rel), text).unwrap();
-        put(GLOBAL_ALLOCATOR, "#[global_allocator]\nstatic HEAP: ptr::Heap = ptr::Heap;\n");
+        for file in GLOBAL_ALLOCATORS {
+            put(file, "#[global_allocator]\nstatic HEAP: ptr::Heap = ptr::Heap;\n");
+        }
         put("guest-dlls/bcrypt/src/ptr.rs", "// not a #[global_allocator]\n");
         assert_eq!(guest_unsafe(&f.0), Vec::<String>::new());
         put("guest-dlls/ntdll/src/ptr.rs", "#[global_allocator]\n");
         let path = f.0.join("guest-dlls/ntdll/src/ptr.rs");
         assert_eq!(
             guest_unsafe(&f.0),
-            vec![format!("{}:1: `#[global_allocator]` outside {GLOBAL_ALLOCATOR}", path.display())]
+            vec![format!("{}:1: `#[global_allocator]` outside the files that may have one", path.display())]
         );
     }
 
@@ -1806,6 +1899,46 @@ mod tests {
         assert_eq!(computed_address("guest-dlls/guest-common/src/ptr.rs", "read_u8(addr + n)"), None);
         assert_eq!(computed_address("crates/guest-mem/tests/direct.rs", "m.read_u64(addr + 1)"), None);
         assert_eq!(computed_address("crates/crt/src/cxxeh/fh3.rs", "read_u32(m, at)? + 1"), None);
+    }
+
+    #[test]
+    fn global_allocation_rule_finds_what_names_no_allocator() {
+        let hit = |code| global_allocation("guest-dlls/oleaut32/src/font.rs", code).is_some();
+        for code in [
+            "let v = vec![0; 4];",
+            "let s = alloc::format!(\"{n}\");",
+            "let v: Vec<u8> = s.iter().copied().collect();",
+            "let v = s.iter().collect::<Vec<_>>();",
+            "let v = Vec::<(u8, u16)>::new();",
+            "Vec::new()",
+            "Vec::with_capacity(n)",
+            "fn f() -> Box<dyn Fn(u32, u32) -> u32> {",
+            "Box::new(state)",
+            "use alloc::string::String;",
+            "let s: String = x;",
+            "alloc::rc::Rc::new(1)",
+            "let v = s.to_vec();",
+        ] {
+            assert!(hit(code), "{code}");
+        }
+        for code in [
+            "pub type Vector<T> = Vec<T, ProcessHeap>;",
+            "let mut v = Vec::new_in(HEAP);",
+            "Vec::<(u32, Shared<Listener>), ProcessHeap>::new_in(HEAP)",
+            "let v = Vector::new_in(HEAP);",
+            "Box<dyn Fn(u32) -> u32, ProcessHeap>",
+            "use alloc::vec::Vec;",
+            "s.push(\"vec![] format! String\");",
+            "fn to_vec(&self) -> Vector<u16> {",
+            "Kind::String => 8,",
+            "print_format(x)",
+            "let used = std::vec![false; n];",
+        ] {
+            assert!(!hit(code), "{code}");
+        }
+        assert!(global_allocation("crates/automation/src/image.rs", "vec![0]").is_some());
+        assert_eq!(global_allocation(GLOBAL_ALLOCATION_HOME, "vec![0]"), None);
+        assert_eq!(global_allocation("guest-dlls/bcrypt/src/asym.rs", "vec![0]"), None);
     }
 
     /// A warning rule is an error in the files of its deny list only.

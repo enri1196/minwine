@@ -1,11 +1,13 @@
 //! The standard picture object (D1320): `IPicture`, its properties through
 //! `IDispatch` as `IPictureDisp`, picture files, and those who listen.
 //!
-//! Bitmaps, icons, cursors and GIF images are read. JPEG and PNG images and
-//! metafiles are not: `CTL_E_INVALIDPICTURE`, as what is no picture has.
+//! Bitmaps, icons, cursors, GIF and JPEG images are read. PNG images are not, as
+//! on Windows, nor are metafiles: `CTL_E_INVALIDPICTURE`, as what is no picture
+//! has.
 
 use automation::font::{HIMETRIC, himetric};
 use automation::image::{self, Gif, Kind};
+use automation::jpeg::{Jpeg, Refused};
 use com::guid::of;
 use com::hr;
 use com::variant::{Val, vt};
@@ -26,6 +28,7 @@ use crate::handle::HGlobal;
 use crate::imports::{self as k, ProcessHeap};
 use crate::late::{gdi32, user32};
 use crate::members::{Member, Members, What, argument, dispatch};
+use crate::spare::Spare;
 use crate::system::File;
 use crate::variant::Held;
 
@@ -365,6 +368,9 @@ struct Want {
 /// The image in a file. What is none is an "invalid picture" (native run r2;
 /// for a damaged one it is inferred).
 fn decode(b: &[u8], want: &Want) -> Result<Image, u32> {
+    if image::kind(b) == Some(Kind::Jpeg) {
+        return bitmap_of(&dib_of_jpeg(b)?);
+    }
     image_of(b, want).map_err(|e| if e == hr::E_FAIL { CTL_E_INVALIDPICTURE } else { e })
 }
 
@@ -378,8 +384,23 @@ fn image_of(b: &[u8], want: &Want) -> Result<Image, u32> {
             bitmap_of(&dib)
         }
         Some(kind @ (Kind::Icon | Kind::Cursor)) => icon_of(b, kind == Kind::Icon, want),
-        Some(Kind::Other) | None => Err(hr::E_FAIL),
+        Some(Kind::Jpeg | Kind::Other) | None => Err(hr::E_FAIL),
     }
+}
+
+/// A JPEG file's image, with Windows' answers to a file that has none (native
+/// runs D12 and D24). `b` is this DLL's own copy of the file (D1490).
+fn dib_of_jpeg(b: &[u8]) -> Result<Vector<u8>, u32> {
+    let refused = |why| match why {
+        Refused::Memory => hr::E_OUTOFMEMORY,
+        Refused::Short => hr::E_UNEXPECTED,
+        Refused::Colours | Refused::Damaged => hr::E_FAIL,
+    };
+    let _spare = Spare::new().ok_or(hr::E_OUTOFMEMORY)?;
+    let jpeg = Jpeg::parse(b).map_err(refused)?;
+    let mut dib = zeroed(jpeg.dib_size() as usize)?;
+    jpeg.dib(&mut dib).map_err(refused)?;
+    Ok(dib)
 }
 
 /// A bitmap that keeps the file's pixels as they are.

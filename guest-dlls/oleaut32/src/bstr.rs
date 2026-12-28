@@ -27,6 +27,21 @@ pub fn units(p: GuestPtr<BStr>) -> GuestSlice<u16> {
     GuestSlice::new(p.cast(), byte_len(p) as usize / 2)
 }
 
+/// Find a bad address of the program's bytes before there is something that a
+/// crash would lose, or leave locked: the first and the last one are read.
+fn look_at(s: GuestSlice<u8>) {
+    if let Some(last) = s.len().checked_sub(1)
+        && !s.is_null()
+    {
+        _ = (s.ptr().read_once(), s.ptr().add(last).read_once());
+    }
+}
+
+/// The same for the BSTR `p`.
+pub fn look_at_text(p: GuestPtr<BStr>) {
+    look_at(bytes(p));
+}
+
 /// A BSTR of this DLL's own, which is freed when it drops, until it is given
 /// away. It is never NULL.
 #[derive(Debug)]
@@ -36,11 +51,14 @@ impl Bstr {
     /// A BSTR of `len` bytes, of which the first are those at `from`, as many as
     /// there are; the rest is zero, and so is the NUL.
     fn starting(len: u64, from: GuestSlice<u8>) -> Option<Bstr> {
-        let block = HeapBlock::new_zeroed(block_size(len)?)?;
+        let size = block_size(len)?;
+        let from = GuestSlice::new(from.ptr(), from.len().min(len as usize));
+        look_at(from);
+        let block = HeapBlock::new_zeroed(size)?;
         field!(GuestPtr::new(block.addr()), Header.byte_len).write(len as u32);
         let b = Bstr(block);
         if !from.is_null() {
-            ptr::copy(b.ptr().addr(), from.ptr().addr(), len.min(from.len() as u64));
+            ptr::copy(b.ptr().addr(), from.ptr().addr(), from.len() as u64);
         }
         Some(b)
     }
@@ -68,6 +86,7 @@ impl Bstr {
     /// The bytes of two BSTRs.
     pub fn joined(left: GuestPtr<BStr>, right: GuestPtr<BStr>) -> Result<Bstr, u32> {
         let (l, r) = (bytes(left), bytes(right));
+        look_at(r);
         let b = Bstr::starting(l.len() as u64 + r.len() as u64, l).ok_or(hr::E_OUTOFMEMORY)?;
         ptr::copy(b.ptr().addr() + l.len() as u64, r.ptr().addr(), r.len() as u64);
         Ok(b)
