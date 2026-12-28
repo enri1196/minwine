@@ -221,32 +221,26 @@ impl<'s, S: Fn(usize) -> u16> Elements<'s, S> {
         if self.o.numbers && from_string && at >= self.run_end && digit(cp).is_some() {
             // A digit run: the digit primary as a marker, the number of
             // significant digits, then those digits (leading zeros weigh
-            // nothing, D183).
-            let (mut i, mut digits, mut zeros, mut leading) = (at, 0usize, 0usize, true);
+            // nothing, D183). Each digit is read once here, and `cp` not
+            // again: another thread may change the text (D1448).
+            let (mut i, mut next, mut count) = (at, Some((cp, self.pos - at)), 0usize);
+            // All zeros: the last one is significant.
             let mut first_significant = at;
-            while let Some((c, len)) = self.peek_at(i) {
-                let Some(d) = digit(c) else { break };
-                if leading && d == 0 {
-                    zeros += 1;
-                } else if leading {
-                    leading = false;
+            while let Some((c, len)) = next
+                && let Some(d) = digit(c)
+            {
+                if count > 0 {
+                    count += 1;
+                } else {
                     first_significant = i;
+                    count = usize::from(d != 0);
                 }
-                digits += 1;
                 i += len;
-            }
-            if leading {
-                // All zeros: one zero is significant.
-                zeros -= 1;
-                let mut j = at;
-                for _ in 0..zeros {
-                    j += self.peek_at(j).map_or(1, |(_, len)| len);
-                }
-                first_significant = j;
+                next = self.peek_at(i);
             }
             self.run_end = i;
             self.pos = first_significant;
-            let count = (digits - zeros).min(0xFFFF) as u32;
+            let count = count.clamp(1, 0xFFFF) as u32;
             self.set_extra([u32::from(data::DIGIT_ZERO) << 16, count << 16], 2);
             return;
         }
@@ -670,6 +664,27 @@ mod tests {
         assert_eq!(cmp("a.b", "ab", 0), Less);
     }
 
+    /// A comparison ends though another thread changes digits between two looks:
+    /// here each look at a unit gives a digit or a letter at random.
+    #[test]
+    fn digits_that_change_meanwhile() {
+        let seed = core::cell::Cell::new(1u32);
+        let any = |_: usize| {
+            seed.set(seed.get().wrapping_mul(1_103_515_245).wrapping_add(12345));
+            b"000019ax"[(seed.get() >> 16) as usize % 8].into()
+        };
+        for n in 0..2000 {
+            let looks = core::cell::Cell::new(0);
+            let text = |i: usize| {
+                assert!(i < n % 9 + 1);
+                looks.set(looks.get() + 1);
+                assert!(looks.get() < 2000, "no end");
+                any(i)
+            };
+            compare(text, n % 9 + 1, text, n % 9 + 1, SORT_DIGITSASNUMBERS);
+        }
+    }
+
     #[test]
     fn digits_as_numbers() {
         sorted(&["1", "2", "10", "11", "100"], SORT_DIGITSASNUMBERS);
@@ -677,6 +692,8 @@ mod tests {
         assert_eq!(cmp("02", "2", SORT_DIGITSASNUMBERS), Less);
         assert_eq!(cmp("0", "00", SORT_DIGITSASNUMBERS), Greater);
         assert_eq!(cmp("0", "1", SORT_DIGITSASNUMBERS), Less);
+        assert_eq!(cmp("a000", "a0", SORT_DIGITSASNUMBERS), Less);
+        assert_eq!(cmp("a0070", "a69", SORT_DIGITSASNUMBERS), Greater);
         assert_eq!(cmp("9", "a", SORT_DIGITSASNUMBERS), Less);
         // Other scripts' decimal digits have the same values.
         assert_eq!(cmp("\u{661}\u{660}", "10", SORT_DIGITSASNUMBERS), Equal);

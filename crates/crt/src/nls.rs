@@ -320,6 +320,9 @@ pub fn format_parts(pic: impl Fn(usize) -> u16, d: &Parts, out: &mut impl FnMut(
 /// LOCALE_S1159 and LOCALE_S2359 of both locales.
 pub const MARKS: [&[u16]; 2] = [&[b'A' as u16, b'M' as u16], &[b'P' as u16, b'M' as u16]];
 
+/// LOCALE_SSHORTESTAM and LOCALE_SSHORTESTPM of both locales.
+const SHORTEST_MARKS: [&str; 2] = ["a", "p"];
+
 pub const TIME_NOMINUTESORSECONDS: u32 = 0x1;
 pub const TIME_NOSECONDS: u32 = 0x2;
 pub const TIME_NOTIMEMARKER: u32 = 0x4;
@@ -399,11 +402,12 @@ pub fn format_time(
                     b's' => put_num(out, u32::from(s), n),
                     _ => {
                         let text = marks[usize::from(h >= 12)];
-                        // Native ttt is lowercase p for this en-US PM
-                        // input (probe_nls-stdout.txt:806/830). Other long
-                        // marker runs/builds remain unverified (D188).
-                        if n == 3 && h == 13 && text == MARKS[1] {
-                            put_str(out, "p");
+                        // The locale's shortest mark, `LOCALE_SSHORTESTAM` or
+                        // `PM`, which is "a" or "p" in both locales; Turkish
+                        // has "\u{f6}s" (run B37, D1448). That a changed mark does
+                        // not matter is inferred.
+                        if n == 3 {
+                            put_str(out, SHORTEST_MARKS[usize::from(h >= 12)]);
                         } else if n == 1
                             || (flags & TIME_NOSECONDS != 0
                                 && flags & TIME_NOMINUTESORSECONDS == 0
@@ -1004,6 +1008,8 @@ mod tests {
         assert_eq!(time_str(TIME_FORMAT, 13, 5, 9, 0), "1:05:09 PM");
         assert_eq!(time_str(TIME_FORMAT, 0, 0, 0, 0), "12:00:00 AM");
         assert_eq!(time_str("h hh hhh H HH m mm s ss t tt ttt", 13, 5, 9, 0), "1 01 01 13 13 5 05 9 09 P PM p");
+        assert_eq!(time_str("ttt", 14, 41, 28, TIME_NOMINUTESORSECONDS), "p");
+        assert_eq!(time_str("ttt", 2, 2, 22, 0), "a");
         assert_eq!(time_str(TIME_FORMAT, 13, 5, 9, TIME_NOSECONDS), "1:05 PM");
         assert_eq!(time_str(TIME_FORMAT, 13, 5, 9, TIME_NOMINUTESORSECONDS), "1 PM");
         assert_eq!(time_str(TIME_FORMAT, 13, 5, 9, TIME_NOTIMEMARKER), "1:05:09");

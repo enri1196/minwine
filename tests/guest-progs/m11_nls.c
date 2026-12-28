@@ -280,6 +280,9 @@ int main(void) {
     CALL("time-invariant-noseconds", GetTimeFormatEx(L"", TIME_NOSECONDS, &st, NULL, b, 128), 6, any, L"13:05");
     CALL("time-invariant-nominutesorseconds", GetTimeFormatEx(L"", TIME_NOMINUTESORSECONDS, &late, NULL, b, 128), 3,
          any, L"00");
+    // The shortest mark (run B37, m11_kernelbase_text_random).
+    CALL("time-picture-ttt", GetTimeFormatEx(L"en-US", 0, &st, L"ttt", b, 128), 2, any, L"p");
+    CALL("time-picture-ttt-am", GetTimeFormatEx(L"en-US", 0, &late, L"ttt", b, 128), 2, any, L"a");
     CALL("time-picture-tt-invariant", GetTimeFormatEx(L"", 0, &st, L"tt hh:mm", b, 128), 9, any, L"PM 01:05");
     CALL("time-flag-0x80", GetTimeFormatEx(L"en-US", 0x80, &st, NULL, b, 128), 0, 1004, NULL);
     CALL("time-nouseroverride-with-picture", GetTimeFormatEx(L"en-US", LOCALE_NOUSEROVERRIDE, &st, L"h", b, 128), 0,
