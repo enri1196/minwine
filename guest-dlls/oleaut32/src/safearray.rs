@@ -12,8 +12,9 @@
 //!
 //! An array is locked while one of its elements is read, copied or replaced: a
 //! `SafeArrayRedim` on another thread cannot take its memory away meanwhile.
-//! What the program passed is touched before, so that a bad address leaves
-//! nothing locked. Elements that are cleared are cleared without a lock, as on
+//! What the program passed is touched before, a string or an object with it, so
+//! that a bad address leaves nothing locked; Windows leaves its lock (native run
+//! D24). Elements that are cleared are cleared without a lock, as on
 //! Windows (native run D12).
 
 use core::mem::size_of;
@@ -757,24 +758,27 @@ pub extern "system" fn SafeArrayCopyData(from: GuestPtr<SafeArray>, to: GuestPtr
 
 /// A copy of the program's array, deep for elements that own something; none
 /// for NULL. An array without data has a copy without data: Windows' own
-/// crashes (native run D12).
+/// crashes (native run D12). What the prefix is, is asked once: another thread
+/// cannot make an interface's id a description.
 pub fn copy(psa: GuestPtr<SafeArray>) -> Result<Option<New>, u32> {
     let Ok(from) = Array::of(psa) else { return Ok(None) };
     // The reference is the copy's, taken before the array is locked (native
     // run D12).
-    let info = from.has(FADF_RECORD).then(|| Com::of(from.info().read())).flatten();
+    let features = from.features();
+    let records = features & FADF_RECORD != 0;
+    let info = if records { Com::of(from.info().read()) } else { None };
     let _source = from.hold()?;
     let dims = from.dims();
     let new = New::descriptor(dims, 0)?;
     let a = new.0;
     let own = FADF_FOREIGN | FADF_FIXEDSIZE | FADF_CREATEVECTOR;
     field!(a.0, SafeArray.element_size).write(from.element_size() as u32);
-    if let Some(info) = info {
-        a.info().write(info.into_raw());
-    } else if from.has(FADF_HAVEIID | FADF_HAVEVARTYPE) {
+    if records {
+        a.info().write(info.map_or(GuestPtr::null(), Com::into_raw));
+    } else if features & (FADF_HAVEIID | FADF_HAVEVARTYPE) != 0 {
         a.prefix().write(from.prefix().read());
     }
-    field!(a.0, SafeArray.features).write(from.features() & !own);
+    field!(a.0, SafeArray.features).write(features & !own);
     (0..dims).for_each(|i| a.stored(i).write(from.stored(i).read()));
     if !from.data().is_null() {
         a.allocate()?;
@@ -804,11 +808,21 @@ pub extern "system" fn SafeArrayPutElement(
         a.touch_indices(indices)?;
         let (kind, mut given) = (a.kind(), value);
         let from = match kind {
-            Kind::Text | Kind::Object => GuestPtr::of(&mut given).cast(),
+            Kind::Text => {
+                bstr::look_at_text(value.cast());
+                GuestPtr::of(&mut given).cast()
+            }
+            Kind::Object => {
+                variant::look_at_object(value.cast());
+                GuestPtr::of(&mut given).cast()
+            }
             _ if value.is_null() => return Err(hr::E_INVALIDARG),
             _ => {
                 let last = value.add((a.element_size().max(1) - 1) as usize);
                 _ = (value.read_once(), last.read_once());
+                if kind == Kind::Variant {
+                    variant::look_at_value(value.cast());
+                }
                 value
             }
         };
