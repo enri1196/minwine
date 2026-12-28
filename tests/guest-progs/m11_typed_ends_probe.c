@@ -648,6 +648,122 @@ static void addresses(void) {
         }
     }
 }
+/// What a function gets of a value that the caller owns: the caller's place, the
+/// caller's text, object or array in a place of the call's, or copies of both.
+static const void *taken_word;
+static HRESULT STDMETHODCALLTYPE takes_place(Obj *o, void *const *p) { (void)o; return taken = p, taken_word = writable(p) ? *p : NULL, S_OK; }
+static HRESULT STDMETHODCALLTYPE takes_variant(Obj *o, VARIANT v) { (void)o; return taken = NULL, taken_word = V_VT(&v) & VT_BYREF ? (void *)1 : V_BSTR(&v), S_OK; }
+static HRESULT STDMETHODCALLTYPE takes_a_place_of_variant(Obj *o, const VARIANT *v) { (void)o; return taken = v, taken_word = V_VT(v) & VT_BYREF ? (void *)1 : V_BSTR(v), S_OK; }
+#define OWNED 6
+static void copies(void) {
+    static const char *const names[OWNED] = {"a text", "an object", "a dispatch object", "an array", "a decimal", "a record"};
+    static const void *vtbl[3 + 2 * OWNED + 2] = {obj_qi, obj_addref, obj_release};
+    ICreateTypeLib2 *l = NULL;
+    const WCHAR *file = temp_name(L"minwine copies.tlb");
+    made_library(sizeof(void *) == 8 ? SYS_WIN64 : SYS_WIN32, file, &l);
+    ICreateTypeInfo *small = made_type(l, L"Pair%d", 1, TKIND_RECORD), *t = made_type(l, L"Copies%d", 2, TKIND_INTERFACE);
+    add_field(small, 0, L"a", of_vt(VT_I4)), add_field(small, 1, L"b", of_vt(VT_I4)), ICreateTypeInfo_LayOut(small);
+    ITypeLib *standard = NULL;
+    ITypeInfo *unknown = NULL;
+    LoadTypeLibEx(L"stdole2.tlb", REGKIND_NONE, &standard), ITypeLib_GetTypeInfoOfGuid(standard, &IID_IUnknown, &unknown);
+    ICreateTypeInfo_AddImplType(t, 0, to_type(t, unknown));
+    for (int i = 0; i < 2 * OWNED + 2; i++) {
+        TYPEDESC longs = of_vt(VT_I4), array = of_vt(VT_SAFEARRAY), is[OWNED] = {of_vt(VT_BSTR), of_vt(VT_UNKNOWN), of_vt(VT_DISPATCH), array, of_vt(VT_DECIMAL), of_vt(VT_USERDEFINED)};
+        is[3].lptdesc = &longs, is[5].hreftype = to_user(t, small);
+        TYPEDESC any = of_vt(VT_VARIANT), want = i < 2 * OWNED ? is[i % OWNED] : any, place = of_vt(VT_PTR);
+        place.lptdesc = &want;
+        const int by = i < 2 * OWNED ? i < OWNED : i == 2 * OWNED;
+        FUNCDESC f;
+        ELEMDESC param;
+        WCHAR name[8];
+        LPOLESTR all[2] = {name, (WCHAR *)L"x"};
+        swprintf(name, 8, L"C%d", i), memset(&f, 0, sizeof f), memset(&param, 0, sizeof param);
+        f.memid = 200 + i, f.funckind = FUNC_PUREVIRTUAL, f.invkind = INVOKE_FUNC, f.callconv = CC_STDCALL, f.cParams = 1, f.lprgelemdescParam = &param;
+        f.elemdescFunc.tdesc.vt = VT_HRESULT, param.tdesc = by ? place : want;
+        ICreateTypeInfo_AddFuncDesc(t, i, &f), ICreateTypeInfo_SetFuncAndParamNames(t, i, all, 2);
+        // By value a function of one word; a DECIMAL and a record are not passed here.
+        vtbl[3 + i] = i == 2 * OWNED ? (const void *)takes_a_place_of_variant : i > 2 * OWNED ? (const void *)takes_variant : i < OWNED ? (const void *)takes_place : (const void *)takes;
+    }
+    printf("laid out: %08lx", HR(ICreateTypeInfo_LayOut(t))), printf(", saved: %08lx\n", HR(ICreateTypeLib2_SaveAllChanges(l)));
+    const GUID id = numbered(2);
+    ITypeLib *in = load(file);
+    ITypeInfo *info = type_of(in, &id);
+    if (!info) return;
+    words_object.vtbl = vtbl;
+    static Small pair = {1, 2};
+    SAFEARRAY *array = SafeArrayCreate(VT_I4, 1, &(SAFEARRAYBOUND){3, 0});
+    BSTR text = SysAllocString(L"a text");
+    Obj *object = &words_object;
+    for (int m = 0; m < 2 * OWNED + 2; m++)
+        for (int k = 0; k < OWNED + 1; k++) {
+            const int to = m < 2 * OWNED ? m % OWNED : -1;
+            if (to >= 0 && k != to) continue;
+            if (m >= OWNED && m < 2 * OWNED && to >= 4) continue;
+            VARIANT v = var(VT_BSTR, text), before;
+            if (k == 1) v = var(VT_UNKNOWN, object);
+            if (k == 2) v = var(VT_DISPATCH, object);
+            if (k == 3) v = var(VT_ARRAY | VT_I4, array);
+            if (k == 4) memset(&v, 0, sizeof v), V_VT(&v) = VT_DECIMAL, V_DECIMAL(&v).Lo64 = 7;
+            if (k == 5) V_VT(&v) = VT_RECORD, V_RECORD(&v) = &pair, V_RECORDINFO(&v) = record_of(in, 1);
+            if (k == 6) v = var(VT_I4, (void *)5);
+            before = v;
+            DISPPARAMS p = {&v, NULL, 1, 0};
+            UINT wrong = 77;
+            taken = taken_word = NULL;
+            HRESULT hr = ITypeInfo_Invoke(info, &words_object, 200 + m, DISPATCH_METHOD, &p, NULL, NULL, &wrong);
+            printf("%s takes %s%s: %08lx", k < OWNED ? names[k] : "a number", m < OWNED || m == 2 * OWNED ? "a pointer to " : "", m < 2 * OWNED ? "it" : "a VARIANT", HR(hr));
+            if (hr == S_OK && m >= OWNED && m < 2 * OWNED) printf(", %s", taken == V_BSTR(&before) ? "the caller's" : "another");
+            else if (hr == S_OK) {
+                if (m != 2 * OWNED + 1) printf(", the place is %s", taken == &V_BSTR(&v) || taken == &v ? "the caller's" : taken == &pair ? "the record" : "another");
+                if (k < 4) printf(", what is there is %s", taken_word == V_BSTR(&before) ? "the caller's" : "another");
+            }
+            printf(", the VARIANT is %s\n", memcmp(&v, &before, sizeof v) ? "changed" : "as before"), fflush(stdout);
+        }
+}
+/// What is said of a function that takes more or less from the stack than its
+/// description says, and how a CY comes back.
+static HRESULT __stdcall stdcall_of_two(int a, int b) { return a * 10 + b; }
+static HRESULT __cdecl cdecl_of_two(int a, int b) { return a * 10 + b; }
+static HRESULT __stdcall stdcall_of_three(int a, int b, int c) { return a * 10 + b + 0 * c; }
+static HRESULT __stdcall stdcall_of_one(int a) { return a * 10; }
+static CY STDMETHODCALLTYPE a_cy(void *o) { CY c; (void)o; return c.int64 = 12345, c; }
+static void *STDMETHODCALLTYPE a_cy_in_a_place(CY *place, void *o) { (void)o; return writable(place) ? (void)(place->int64 = 12345) : (void)0, place; }
+static const void *callee_fn;
+static ULONG callee_convention, callee_n;
+static VARTYPE callee_result;
+static void one_callee(void) {
+    VARIANT arg[2] = {var(VT_I4, (void *)4), var(VT_I4, (void *)2)}, v = var(VT_EMPTY, NULL);
+    VARIANTARG *args[2] = {&arg[0], &arg[1]};
+    VARTYPE types[2] = {VT_I4, VT_I4};
+    HRESULT hr = DispCallFunc(NULL, (ULONG_PTR)callee_fn, callee_convention, callee_result, callee_n, types, args, &v);
+    printf(": %08lx, type %d, %d\n", HR(hr), V_VT(&v), V_VT(&v) == VT_I4 || V_VT(&v) == VT_CY ? (int)V_I4(&v) : 0);
+}
+static void callees(void) {
+    static const struct { const char *name; const void *f; ULONG convention, n; VARTYPE result; } all[] = {
+        {"stdcall as such", stdcall_of_two, CC_STDCALL, 2, VT_I4}, {"stdcall as cdecl", stdcall_of_two, CC_CDECL, 2, VT_I4}, {"cdecl as such", cdecl_of_two, CC_CDECL, 2, VT_I4},
+        {"cdecl as stdcall", cdecl_of_two, CC_STDCALL, 2, VT_I4}, {"one that takes three", stdcall_of_three, CC_STDCALL, 2, VT_I4}, {"one that takes one", stdcall_of_one, CC_STDCALL, 2, VT_I4},
+        {"a CY as C returns it", a_cy, CC_STDCALL, 1, VT_CY}, {"a CY in a place", a_cy_in_a_place, CC_STDCALL, 1, VT_CY}};
+    for (size_t i = 0; i < COUNT(all); i++) {
+        printf("%s", all[i].name), fflush(stdout);
+        callee_fn = all[i].f, callee_convention = all[i].convention, callee_n = all[i].n, callee_result = all[i].result;
+        part("(it crashes)", one_callee), fails = 0;
+    }
+    // The same through a description, which has to be of an object.
+    ITypeInfo *t = address_type();
+    static const void *vtbl[3 + 3 * TYPES];
+    if (!t) return;
+    memcpy(vtbl, words_object.vtbl, sizeof vtbl), words_object.vtbl = vtbl;
+    for (int way = 0; way < 2; way++) {
+        for (int i = 0; i < TYPES; i++) if (simple[i] == VT_CY) vtbl[3 + TYPES + i] = way ? (const void *)a_cy_in_a_place : (const void *)a_cy;
+        for (int i = 0; i < TYPES; i++) {
+            if (simple[i] != VT_CY) continue;
+            VARIANT v = var(VT_EMPTY, NULL);
+            DISPPARAMS p = {NULL, NULL, 0, 0};
+            HRESULT hr = ITypeInfo_Invoke(t, &words_object, 100 + TYPES + i, DISPATCH_METHOD, &p, &v, NULL, NULL);
+            printf("a CY %s, described: %08lx, type %d, %d\n", way ? "in a place" : "as C returns it", HR(hr), V_VT(&v), V_VT(&v) == VT_CY ? (int)V_CY(&v).int64 : 0), fflush(stdout);
+        }
+    }
+}
 /// A dispinterface that names an interface beside IDispatch: one of its own library,
 /// which derives from either.
 static void stands_for(void) {
@@ -681,7 +797,7 @@ static void stands_for(void) {
 
 static const Part ends_parts[] = {{"as-they-are", as_they_are, 0}, {"of-none", of_none, 0}, {"other-types", other_types, 0}, {"by-guid", by_guid, 0}, {"own-width", own_width, 0}, {"other-width", other_width, 0},
                                   {"other-as-other", other_as_other, 0}, {"own-as-other", own_as_other, 0}, {"other-as-it-is", other_as_it_is, 0}, {"bases", bases, 0}, {"versions", versions, 0},
-                                  {"by-value", by_value, 0}, {"odd-calls", odd_calls, 0}, {"addresses", addresses, 0}, {"stands-for", stands_for, 0}};
+                                  {"by-value", by_value, 0}, {"odd-calls", odd_calls, 0}, {"addresses", addresses, 0}, {"stands-for", stands_for, 0}, {"copies", copies, 0}, {"callees", callees, 0}};
 int main(int argc, char **argv) {
     (void)parts, (void)own_parts, (void)own_main, (void)width_parts, (void)field_parts;
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);

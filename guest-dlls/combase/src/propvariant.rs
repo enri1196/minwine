@@ -92,17 +92,17 @@ fn free(v: &PropVariant, plan: Plan, depth: u32) -> Answer {
     match plan {
         Plan::Nothing => {}
         Plan::Bstr => drop(Bstr::from_raw(pointer(v))),
-        Plan::CoTask => drop(CoTaskBlock::from_raw(wide(v.value))),
-        Plan::Blob => drop(CoTaskBlock::from_raw(wide(v.data))),
+        Plan::CoTask => drop(CoTaskBlock::from_ptr(pointer::<u8>(v))),
+        Plan::Blob => drop(CoTaskBlock::from_ptr(counted::<u8>(v).ptr())),
         Plan::Interface => drop(Com::from_raw(pointer::<IUnknown>(v))),
         Plan::ClipData => {
-            let block = CoTaskBlock::from_raw(wide(v.value));
+            let block = CoTaskBlock::from_ptr(pointer::<ClipData>(v));
             if block.is_some() {
                 free_clip_data(&pointer(v).read());
             }
         }
         Plan::VersionedStream => {
-            let block = CoTaskBlock::from_raw(wide(v.value));
+            let block = CoTaskBlock::from_ptr(pointer::<VersionedStream>(v));
             if block.is_some() {
                 let stream = pointer::<VersionedStream>(v).read().stream;
                 drop(Com::from_raw(GuestPtr::<IUnknown>::new(wide(stream))));
@@ -116,7 +116,7 @@ fn free(v: &PropVariant, plan: Plan, depth: u32) -> Answer {
         // As `VariantClear` does it: without a description nothing is known of it.
         Plan::Record => {
             if let Some(info) = Com::from_raw(description(v))
-                && let Some(block) = CoTaskBlock::from_raw(wide(v.value))
+                && let Some(block) = CoTaskBlock::from_ptr(pointer::<Record>(v))
             {
                 info.ptr().record_clear(pointer(v));
                 drop(block);
@@ -127,17 +127,17 @@ fn free(v: &PropVariant, plan: Plan, depth: u32) -> Answer {
                 Element::Nothing => {}
                 Element::Bstr => counted(v).iter().for_each(|text| drop(Bstr::from_raw(text))),
                 Element::CoTask => {
-                    counted::<GuestPtr<u8>>(v).iter().for_each(|p| drop(CoTaskBlock::from_raw(p.addr())));
+                    counted::<GuestPtr<u8>>(v).iter().for_each(|p| drop(CoTaskBlock::from_ptr(p)));
                 }
                 Element::Blob => {
-                    counted::<BstrBlob>(v).iter().for_each(|b| drop(CoTaskBlock::from_raw(b.data.addr())));
+                    counted::<BstrBlob>(v).iter().for_each(|b| drop(CoTaskBlock::from_ptr(b.data)));
                 }
                 Element::ClipData => counted(v).iter().for_each(|clip| free_clip_data(&clip)),
                 Element::PropVariant => {
                     answer = elements(v).fold(OK, |answer, element| answer.and(clear(element, depth + 1)));
                 }
             }
-            drop(CoTaskBlock::from_raw(wide(v.data)));
+            drop(CoTaskBlock::from_ptr(counted::<u8>(v).ptr()));
         }
     }
     answer
@@ -204,26 +204,21 @@ impl Drop for Copied {
     }
 }
 
-/// The address of a block that the program gets.
-fn raw(block: CoTaskBlock) -> Ptr {
-    nt_types::narrow(block.into_raw())
-}
-
 /// A CoTaskMem copy of `from`; `Err(E_OUTOFMEMORY)` without memory. NULL stays
 /// NULL.
-fn block_copy(from: GuestSlice<u8>) -> Result<Ptr, u32> {
+fn block_copy(from: GuestSlice<u8>) -> Result<GuestPtr<u8>, u32> {
     if from.is_null() {
-        return Ok(0);
+        return Ok(from.ptr());
     }
     let len = from.len() as u64;
     let new = CoTaskBlock::new(len.max(1)).ok_or(hr::E_OUTOFMEMORY)?;
     ptr::copy(new.addr(), from.ptr().addr(), len);
-    Ok(raw(new))
+    Ok(new.into_ptr())
 }
 
 /// A copy of the CoTaskMem string at `p`, UTF-16 for `VT_LPWSTR`, its NUL
 /// included.
-fn string_copy(p: GuestPtr<u8>, vt: u16) -> Result<Ptr, u32> {
+fn string_copy(p: GuestPtr<u8>, vt: u16) -> Result<GuestPtr<u8>, u32> {
     let len = match vt {
         _ if p.is_null() => 0,
         pv::VT_LPWSTR => 2 * (wide_str(p.cast()).len() + 1),
@@ -239,20 +234,20 @@ fn bstr_copy(p: GuestPtr<u16>) -> Result<GuestPtr<u16>, u32> {
 }
 
 /// A record in a block of its own, whose fields the description at `info` copies.
-fn record_copy(from: GuestPtr<Record>, info: GuestPtr<IRecordInfo>) -> Result<Ptr, u32> {
+fn record_copy(from: GuestPtr<Record>, info: GuestPtr<IRecordInfo>) -> Result<GuestPtr<Record>, u32> {
     let succeeded = |answer: u32| if answer & 0x8000_0000 == 0 { Ok(()) } else { Err(answer) };
     let mut size = 0u32;
     succeeded(info.get_size(GuestPtr::of(&mut size)))?;
     let block = CoTaskBlock::new_zeroed(size.max(1).into()).ok_or(hr::E_OUTOFMEMORY)?;
-    succeeded(info.record_copy(from, GuestPtr::new(block.addr())))?;
-    Ok(raw(block))
+    succeeded(info.record_copy(from, block.ptr()))?;
+    Ok(block.into_ptr())
 }
 
 /// A copy of a `CLIPDATA`: its `cbSize` counts the `ulClipFmt` word before the
 /// data (Learn's CLIPDATA).
 fn clip_copy(from: &ClipData) -> Result<ClipData, u32> {
     let data = GuestSlice::new(GuestPtr::new(wide(from.clip_data)), from.size.saturating_sub(4) as usize);
-    Ok(ClipData { clip_data: block_copy(data)?, ..*from })
+    Ok(ClipData { clip_data: block_copy(data)?.arg(), ..*from })
 }
 
 /// A copy of `v`, of type plan `plan`, that owns copies of what `v` owns.
@@ -266,10 +261,10 @@ fn deep_copy(v: &PropVariant, plan: Plan, depth: u32) -> Result<Copied, u32> {
         _ if is_null => with(*v),
         Plan::Nothing => with(*v),
         Plan::Bstr => with_value(bstr_copy(pointer(v))?.arg()),
-        Plan::CoTask if v.vt == pv::VT_CLSID => with_value(block_copy(GuestSlice::new(pointer(v), 16))?),
-        Plan::CoTask => with_value(string_copy(pointer(v), v.vt)?),
+        Plan::CoTask if v.vt == pv::VT_CLSID => with_value(block_copy(GuestSlice::new(pointer(v), 16))?.arg()),
+        Plan::CoTask => with_value(string_copy(pointer(v), v.vt)?.arg()),
         Plan::Blob if v.data == 0 && count(v) != 0 => return Err(hr::STG_E_INVALIDPARAMETER),
-        Plan::Blob => with_data(block_copy(GuestSlice::new(GuestPtr::new(wide(v.data)), count(v) as usize))?),
+        Plan::Blob => with_data(block_copy(counted(v))?.arg()),
         Plan::Interface => {
             pointer::<IUnknown>(v).add_ref();
             with(*v)
@@ -281,7 +276,7 @@ fn deep_copy(v: &PropVariant, plan: Plan, depth: u32) -> Result<Copied, u32> {
             let value = match (v.value, info.is_null()) {
                 (0, _) => 0,
                 (_, true) => return Err(hr::E_INVALIDARG),
-                (_, false) => record_copy(pointer(v), info)?,
+                (_, false) => record_copy(pointer(v), info)?.arg(),
             };
             if !info.is_null() {
                 info.add_ref();
@@ -290,15 +285,15 @@ fn deep_copy(v: &PropVariant, plan: Plan, depth: u32) -> Result<Copied, u32> {
         }
         Plan::ClipData => {
             let block = CoTaskBlock::new(size_of::<ClipData>() as u64).ok_or(hr::E_OUTOFMEMORY)?;
-            GuestPtr::new(block.addr()).write(clip_copy(&pointer(v).read())?);
-            with_value(raw(block))
+            block.ptr().write(clip_copy(&pointer(v).read())?);
+            with_value(block.into_ptr::<ClipData>().arg())
         }
         Plan::VersionedStream => {
             let block = CoTaskBlock::new(size_of::<VersionedStream>() as u64).ok_or(hr::E_OUTOFMEMORY)?;
             let from = pointer::<VersionedStream>(v).read();
             let _the_copy_s = Com::of(GuestPtr::<IUnknown>::new(wide(from.stream))).map(Com::into_raw);
-            GuestPtr::new(block.addr()).write(from);
-            with_value(raw(block))
+            block.ptr().write(from);
+            with_value(block.into_ptr::<VersionedStream>().arg())
         }
         Plan::SafeArray => {
             let copy = oleaut32::<SafeArrayCopy>(c"SafeArrayCopy").ok_or(hr::STG_E_INVALIDPARAMETER)?;
@@ -311,7 +306,7 @@ fn deep_copy(v: &PropVariant, plan: Plan, depth: u32) -> Result<Copied, u32> {
             let len = u64::from(count(v)).checked_mul(size).ok_or(hr::E_OUTOFMEMORY)?;
             // An element that is not copied yet owns nothing.
             let block = CoTaskBlock::new_zeroed(len.max(1)).ok_or(hr::E_OUTOFMEMORY)?;
-            let new = with_data(raw(block));
+            let new = with_data(block.into_ptr::<u8>().arg());
             copy_elements(v, &new.v, size, each, depth)?;
             new
         }
@@ -335,10 +330,10 @@ fn copy_elements(from: &PropVariant, to: &PropVariant, size: u64, each: Element,
             Ok(())
         }
         Element::Bstr => all(from, to, bstr_copy),
-        Element::CoTask => all(from, to, |p| string_copy(p, vt).map(|p| GuestPtr::new(wide(p)))),
+        Element::CoTask => all(from, to, |p| string_copy(p, vt)),
         Element::Blob => all(from, to, |b: BstrBlob| {
             let data = block_copy(GuestSlice::new(b.data, b.len as usize))?;
-            Ok(BstrBlob { data: GuestPtr::new(wide(data)), ..b })
+            Ok(BstrBlob { data, ..b })
         }),
         Element::ClipData => all(from, to, |clip| clip_copy(&clip)),
         Element::PropVariant => all(from, to, |v| copy_of(&v, depth + 1)),

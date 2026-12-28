@@ -613,7 +613,7 @@ impl Shape {
 
     /// Where the descriptor's address is.
     pub fn place(&self) -> GuestPtr<GuestPtr<SafeArray>> {
-        GuestPtr::new(self.place.addr())
+        self.place.ptr()
     }
 }
 
