@@ -94,11 +94,12 @@ pub extern "system" fn DispCallFunc(
         if n != 0 && (types.is_null() || args.is_null()) || !matches!(convention, CC_CDECL | CC_STDCALL) {
             return Err(hr::E_INVALIDARG);
         }
-        // Windows calls nothing that returns a record (native run D29).
-        if result == vt::RECORD {
+        // Windows calls nothing that returns a record, or a type that is only a
+        // library's (native runs D29 and D30).
+        let is_value = |t: u16| matches!(t, vt::EMPTY | vt::NULL) || real::size_of_value(t).is_some();
+        if !is_value(result & !(vt::BYREF | vt::ARRAY)) {
             return Err(hr::E_INVALIDARG);
         }
-        let result = if result == ty::VOID { vt::EMPTY } else { result };
         let f = if this.is_null() { GuestPtr::new(wide(offset)) } else { method(this, offset as usize) };
         if f.is_null() {
             return Err(hr::E_INVALIDARG);
@@ -119,7 +120,9 @@ pub extern "system" fn DispCallFunc(
                 t if t & (vt::BYREF | vt::ARRAY) != 0 => a.pointer(v.pointer::<u8>())?,
                 vt::VARIANT => a.whole(&v, size_of::<Variant>())?,
                 vt::DECIMAL => a.whole(&v, DECIMAL)?,
-                vt::RECORD => a.pointer(v.pointer::<u8>())?,
+                vt::RECORD | vt::EMPTY | vt::NULL => a.pointer(v.pointer::<u8>())?,
+                // As 32-bit Windows; its 64-bit twin passes a word (native run D30).
+                t if !is_value(t) => return Err(hr::E_INVALIDARG),
                 t => a.scalar(t, &v)?,
             }
         }
@@ -128,7 +131,6 @@ pub extern "system" fn DispCallFunc(
             vt::EMPTY => Held::new(),
             vt::VARIANT => room,
             vt::DECIMAL => room.retyped(vt::DECIMAL),
-            ty::HRESULT => returned(vt::ERROR, r),
             t => returned(t, r),
         };
         if !out.is_null() {
@@ -261,7 +263,7 @@ impl Call {
             Kind::Value(vt::DECIMAL) => self.args.whole(v, DECIMAL),
             Kind::Value(t) => self.args.scalar(*t, v),
             Kind::Object(..) => self.args.pointer(v.pointer::<u8>()),
-            // As `perform` says before.
+            // As `give` says before.
             Kind::Record(_) => Err(hr::DISP_E_BADVARTYPE),
         }
     }
@@ -269,7 +271,8 @@ impl Call {
     /// Pass what the program gave for a parameter.
     fn give(&mut self, want: &Real, arg: &Argument) -> Result<(), u32> {
         let t = arg.v.vt;
-        if !known(t) {
+        // Windows passes a record only by reference (native run D29).
+        if !known(t) || !want.byref && want.vartype() == vt::RECORD {
             return Err(hr::DISP_E_BADVARTYPE);
         }
         let inner = Real { byref: false, ..want.clone() };
@@ -372,19 +375,22 @@ struct Given {
     of: Vector<Option<u32>>,
     /// Those of a function that takes any number, in their order.
     more: Vector<u32>,
+    /// Whether an argument has a name that is no free parameter's, or the value of
+    /// an assignment has none.
+    misnamed: bool,
 }
 
 /// Put the program's arguments in the parameters' order. `shown` is how many
 /// parameters it can give; `most` how many there are before those of a
 /// function that takes any number.
-fn arrange(p: &DispParams, shown: usize, most: Option<usize>, put: bool) -> Result<Given, Refused> {
+fn arrange(p: &DispParams, shown: usize, most: Option<usize>, put: bool) -> Result<Given, u32> {
     let (count, named) = (p.arg_count as usize, p.named_count as usize);
-    let mut g = Given { of: Vector::new_in(HEAP), more: Vector::new_in(HEAP) };
+    let mut g = Given { of: Vector::new_in(HEAP), more: Vector::new_in(HEAP), misnamed: false };
     for _ in 0..shown {
         push(&mut g.of, None)?;
     }
     if most.is_none() && count > shown {
-        return Err(hr::DISP_E_BADPARAMCOUNT.into());
+        return Err(hr::DISP_E_BADPARAMCOUNT);
     }
     for i in 0..count - named {
         let at = (count - 1 - i) as u32;
@@ -405,11 +411,12 @@ fn arrange(p: &DispParams, shown: usize, most: Option<usize>, put: bool) -> Resu
         };
         match to.and_then(|to| g.of.get_mut(to)) {
             Some(to @ None) => *to = Some(i as u32),
-            _ => return Err(Refused::at(hr::DISP_E_PARAMNOTFOUND, i as u32)),
+            _ => g.misnamed = true,
         }
     }
     // The value of an assignment has a name (Learn).
-    if value { Ok(g) } else { Err(Refused::at(hr::DISP_E_PARAMNOTFOUND, 0)) }
+    g.misnamed |= !value;
+    Ok(g)
 }
 
 /// The program's arguments, the last one first.
@@ -498,10 +505,9 @@ pub fn invoke(
         Ok(None) => OK,
         Ok(Some(e)) => raise(e, exception),
         Err(Refused { error, argument }) => {
-            // Learn has the first two; the third is a record's (native run D29).
-            if let (Some(i), hr::DISP_E_TYPEMISMATCH | hr::DISP_E_PARAMNOTFOUND | hr::DISP_E_BADVARTYPE) =
-                (argument, error)
-            {
+            // Learn has two errors that say which argument it is. Windows says it whenever it
+            // is one, and never of a name (native run D30).
+            if let Some(i) = argument {
                 put(wrong, i);
             }
             Err(error)
@@ -523,6 +529,12 @@ fn perform(
     // parameter, before the value of an assignment.
     let many_at = (c.optional == -1).then(|| shown.checked_sub(1 + usize::from(c.put))).flatten();
     let given = arrange(p, shown, many_at, c.put)?;
+    if given.misnamed {
+        // That a parameter has nothing is said first (native run D30).
+        let mut all = c.params.iter().filter(|p| p.given()).zip(&given.of);
+        let missing = all.any(|(p, at)| p.needed() && at.is_none());
+        return Err(if missing { hr::DISP_E_BADPARAMCOUNT } else { hr::DISP_E_PARAMNOTFOUND }.into());
+    }
     let mut call =
         Call { args: Args::new(), made: Vector::new_in(HEAP), how: How { lcid: c.lcid, flags: 0, words: false } };
     call.made.try_reserve_exact(2 * c.params.len()).map_err(|_| hr::E_OUTOFMEMORY)?;
@@ -564,10 +576,6 @@ fn perform(
         }
         let at = given.of[next];
         next += 1;
-        // Windows passes a record only by reference (native run D29).
-        if !want.byref && want.vartype() == vt::RECORD {
-            return Err(Refused { error: hr::DISP_E_BADVARTYPE, argument: at });
-        }
         if many_at == Some(next - 1) && at.is_none() {
             let v = call.keep(many(p, &given.more)?);
             call.give(&want, &v)?;

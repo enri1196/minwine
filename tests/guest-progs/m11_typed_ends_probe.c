@@ -287,6 +287,7 @@ static void tell_bases(ITypeInfo *t) {
     TYPEATTR *a = NULL;
     BSTR name = NULL;
     ITypeInfo_GetTypeAttr(t, &a), ITypeInfo_GetDocumentation(t, -1, &name, NULL, NULL, NULL);
+    if (!a) return (void)printf("  %ls: no attributes\n", name);
     printf("  %ls: kind %d, flags %x, bases %u, functions %u, variables %u, vtable %d words\n", name, a->typekind, a->wTypeFlags, a->cImplTypes, a->cFuncs, a->cVars, (int)(a->cbSizeVft / sizeof(void *)));
     for (int i = -1; i < 3; i++) {
         HREFTYPE h = 0x7777;

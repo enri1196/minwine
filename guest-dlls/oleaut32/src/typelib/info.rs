@@ -79,7 +79,9 @@ impl Info {
                 _ => 0,
             };
             let bases = match kind {
-                kind::DISPATCH => 1 + usize::from(!t.dual() && t.bases.len() > 1),
+                // One that was made without a base has none (native run D29).
+                kind::DISPATCH if !t.dual() => t.bases.len().min(2),
+                kind::DISPATCH => 1,
                 kind::INTERFACE if t.dual() => 1,
                 _ => t.bases.len(),
             };
@@ -142,13 +144,27 @@ impl Info {
         other.map(|_| ()).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)
     }
 
+    /// Where a member's name is looked for. A dispinterface that is declared as such
+    /// has `IDispatch`'s methods too, when that is its base (native run D29).
+    fn searched(&self) -> Result<View, u32> {
+        let mut view = self.view()?;
+        let has_base =
+            view.chain.len() == 1 && self.kind()? == kind::DISPATCH && self.read(|_, t| Ok(!t.bases.is_empty()))?;
+        if has_base {
+            let d = super::dispatch()?.view()?;
+            view.chain.try_reserve(d.chain.len()).map_err(|_| hr::E_OUTOFMEMORY)?;
+            view.chain.extend(d.chain);
+        }
+        Ok(view)
+    }
+
     /// `GetIDsOfNames`: the member's number and its parameters' places, in `ids`,
     /// which has as many places as there are `names`, all [`NIL`].
     fn ids(&self, names: &[Vector<u16>], ids: &mut [i32]) -> Answer {
         let dispatch = self.kind()? == kind::DISPATCH;
         let seen = |flags: u16| !dispatch || flags & (param::LCID | param::RETVAL) == 0;
         let ((name, params), (id, places)) = names.split_first().zip(ids.split_first_mut()).ok_or(hr::E_INVALIDARG)?;
-        let found = self.view()?.find(|l, t| {
+        let found = self.searched()?.find(|l, t| {
             let called = |n: Option<&[u16]>| n.is_some_and(|n| same(l.lcid, n, name));
             let mut id = None;
             for f in t.funcs.iter().filter(|f| called(f.name.as_deref())) {
@@ -201,17 +217,19 @@ impl Info {
             let kind = self.kind_of(t);
             Ok(match i {
                 OTHER if t.dual() => special(Which::Other),
-                0 if kind == kind::DISPATCH => match t.bases.first().map(|b| b.target) {
-                    Some(Target::Import(n))
-                        if l.imports.get(n).is_some_and(|i| i.pick == Pick::Guid(standard::DISPATCH)) =>
-                    {
-                        href(0, false)?
+                0 if kind == kind::DISPATCH && (t.dual() || !t.bases.is_empty()) => {
+                    match t.bases.first().map(|b| b.target) {
+                        Some(Target::Import(n))
+                            if l.imports.get(n).is_some_and(|i| i.pick == Pick::Guid(standard::DISPATCH)) =>
+                        {
+                            href(0, false)?
+                        }
+                        Some(Target::Own(n)) if l.types.get(n).is_some_and(|t| t.guid == standard::DISPATCH) => {
+                            href(0, false)?
+                        }
+                        _ => special(Which::Dispatch),
                     }
-                    Some(Target::Own(n)) if l.types.get(n).is_some_and(|t| t.guid == standard::DISPATCH) => {
-                        href(0, false)?
-                    }
-                    _ => special(Which::Dispatch),
-                },
+                }
                 0 if t.dual() && t.bases.is_empty() => special(Which::Dispatch),
                 i if t.dual() && i > 0 => return Err(hr::TYPE_E_ELEMENTNOTFOUND),
                 // A class has the side that `Invoke` has, an interface the other.
@@ -290,14 +308,7 @@ impl Info {
         if kind == kind::COCLASS || kind == kind::ALIAS {
             return Ok(Bound::None);
         }
-        let mut view = i.view()?;
-        // One that is declared as such also has `IDispatch`'s methods.
-        let declared = view.chain.len() == 1 && kind == kind::DISPATCH;
-        if declared {
-            let d = super::dispatch()?.view()?;
-            view.chain.try_reserve(d.chain.len()).map_err(|_| hr::E_OUTOFMEMORY)?;
-            view.chain.extend(d.chain);
-        }
+        let view = i.searched()?;
         let mut wrong = false;
         for (at, c) in view.chain.iter().enumerate() {
             // The functions of a flat view are all the type's own.
@@ -408,9 +419,10 @@ implement! {
             }
             fn get_impl_type_flags(s: Uncounted, i: u32, out: GuestPtr<i32>) {
                 let out = there(out)?;
+                out.write(0);
                 let flags = s.read(|_, t| match t.bases.get(i as usize) {
                     Some(b) => Ok(b.flags),
-                    None if i == 0 && t.kind == kind::DISPATCH => Ok(0),
+                    None if i == 0 && t.dual() => Ok(0),
                     None => Err(hr::TYPE_E_ELEMENTNOTFOUND),
                 })?;
                 out.write(flags as i32);
