@@ -3,9 +3,9 @@
 
 use guest_common::field;
 use nt_types::abi::{PaintStruct, Rect};
-use nt_types::window::{self as op, PaintRecord};
+use nt_types::window::{self as op, PaintRecord, gdi_ext};
 
-use crate::bridge::{Answer, Reply, ask, error, fail, set_last};
+use crate::bridge::{Reply, ask, error, fail, set_last};
 use crate::handle::{HBrush, HDc, HRgn, Hwnd};
 use crate::message::{LParam, LResult, Message, WParam, wm};
 use crate::ptr::GuestPtr;
@@ -224,27 +224,31 @@ pub extern "system" fn RedrawWindow(hwnd: Hwnd, rect: GuestPtr<Rect>, region: HR
     1
 }
 
-/// What was asked about the update region of `hwnd`: the desktop window has none, which is
-/// no error (native run D36 for the rectangle; inferred for the region).
-fn nothing_of_desktop<T: Answer>(hwnd: Hwnd, reply: Reply) -> T {
-    if reply.error() == error::INVALID_WINDOW_HANDLE && hwnd.is_desktop() { reply.quiet() } else { reply.told() }
-}
-
 #[unsafe(no_mangle)]
 pub extern "system" fn GetUpdateRect(hwnd: Hwnd, rect: GuestPtr<Rect>, erase: u32) -> u32 {
     if erase != 0 {
         erase_now(hwnd);
     }
-    nothing_of_desktop(hwnd, ask(op::UPDATE_RECT, (hwnd, rect)))
+    let reply = ask(op::UPDATE_RECT, (hwnd, rect));
+    // The desktop window has none, which is no error (native run D36).
+    if reply.error() == error::INVALID_WINDOW_HANDLE && hwnd.is_desktop() { reply.quiet() } else { reply.told() }
 }
 
-/// The kind of the region, 0 for a failure.
+/// The kind of the region, 0 for a failure. The desktop window's is empty (native run D37).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetUpdateRgn(hwnd: Hwnd, region: HRgn, erase: u32) -> i32 {
     if erase != 0 {
         erase_now(hwnd);
     }
-    nothing_of_desktop(hwnd, ask(op::UPDATE_RGN, (hwnd, region)))
+    let reply = ask(op::UPDATE_RGN, (hwnd, region));
+    if reply.error() != error::INVALID_WINDOW_HANDLE || !hwnd.is_desktop() {
+        return reply.told();
+    }
+    const NULLREGION: i32 = 1;
+    match ask(op::GDI_DC, (gdi_ext::SET_RECT_RGN, region, 0i32, 0i32, 0i32, 0i32)).ok::<u64>() {
+        Ok(_) => NULLREGION,
+        Err(e) => fail(e),
+    }
 }
 
 /// FillRect: user32's, drawn by the host's GDI (a brush handle or `COLOR_* + 1`).

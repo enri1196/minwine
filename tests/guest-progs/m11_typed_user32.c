@@ -5,9 +5,9 @@
 // M11, D1499: user32 keeps nothing of a window over a call of the program's. What a
 // window procedure, a hook, a callback or another thread changes while a call of
 // user32 runs is what the rest of the call works with. The expectations are what
-// native runs D35 and D36 of m11_typed_user_probe and m11_typed_user_probe2 answered
-// (docs/m11-evidence/typed/D35 and D36), and run D37 of this program; the parts
-// marked `ours` ask more than Windows gives.
+// native runs D35 to D37 of m11_typed_user_probe, m11_typed_user_probe2 and
+// m11_typed_user_probe3 answered (docs/m11-evidence/typed/D35 to D37), and runs D37 and D38
+// of this program; the parts marked `ours` ask more than Windows gives.
 #define USER_PROBES_ONLY
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused"
@@ -58,9 +58,7 @@ static void creating(void) {
         DestroyWindow(h), *trace = 0;
     }
 
-    act = NULL, noted_make(NULL, WS_POPUP);
-    is("a popup leaves the last error", " 1/5");
-    noted_make(NULL, WS_OVERLAPPEDWINDOW), noted_make(main_one, WS_CHILD), is("an overlapped window clears it, a child does not", " 1/0 1/5");
+    act = NULL;
     HWND gone[] = {make(NULL, WS_POPUP), make(main_one, WS_CHILD)};
     for (int i = 0; i < 2; i++) {
         SetLastError(5);
@@ -76,6 +74,24 @@ static void creating(void) {
     BOOL ok = DestroyWindow(make(NULL, WS_POPUP));
     note(" %d/%lu", ok, GetLastError()), is("a hook keeps a window", " [kept] 0/0");
     UnhookWindowsHookEx(k);
+}
+
+static void made_error(void) {
+    static const struct {
+        DWORD style, left;
+    } all[] = {
+        {WS_OVERLAPPED, 0}, {WS_CAPTION, 0}, {WS_OVERLAPPEDWINDOW, 0}, {WS_POPUP, 5},
+        {WS_POPUP | WS_BORDER, 5}, {WS_POPUP | WS_DLGFRAME, 5}, {WS_POPUP | WS_THICKFRAME, 5}, {WS_POPUP | WS_CAPTION, 0},
+        {WS_POPUP | WS_CAPTION | WS_SYSMENU, 0}, {WS_POPUP | WS_VSCROLL, 0}, {WS_POPUP | WS_HSCROLL, 0}, {WS_CHILD, 5},
+        {WS_CHILD | WS_THICKFRAME, 5}, {WS_CHILD | WS_VSCROLL, 5}, {WS_CHILD | WS_HSCROLL, 5},
+    };
+    main_one = make(NULL, WS_POPUP);
+    for (size_t i = 0; i < COUNT(all); i++) {
+        char w[20];
+        noted_make(all[i].style & WS_CHILD ? main_one : NULL, all[i].style);
+        snprintf(w, sizeof w, " 1/%lu", all[i].left);
+        printf("%08lx:\n", all[i].style), is("the last error of a window that is made", w);
+    }
 }
 
 static int again(HWND h, UINT m, WPARAM wp UNUSED, LPARAM lp UNUSED, LRESULT *r UNUSED) {
@@ -186,6 +202,13 @@ static void text_sizes(void) {
         note(" %d", GetWindowTextW(a, (WCHAR *)b, 10)), note(" %d", GetWindowTextA(w, b, 10));
         is("an answer longer than the text", want[i]);
     }
+}
+static void text_no_size(void) {
+    char b[4] = "zzz";
+    main_one = make(NULL, WS_POPUP), SetWindowTextW(main_one, L"text");
+    note(" %d", (int)DefWindowProcA(main_one, WM_GETTEXT, 0, (LPARAM)b)), note(" %s", b);
+    note(" %d", (int)DefWindowProcA(main_one, WM_GETTEXT, (WPARAM)-1, (LPARAM)b)), note(" [%s]", b);
+    is("a size of 0 leaves the place, one of -1 empties it", " 0 zzz 0 []");
 }
 static void text_lengths(void) {
     static const int all[] = {4, 0, 100, 70000, -1};
@@ -308,6 +331,14 @@ static void prop_order(void) {
     const int r = EnumPropsW(holder, each_prop);
     note(" %d", r), is("the system's own are not the program's", " -1");
 }
+static void prop_null(void) {
+    main_one = make(NULL, WS_POPUP);
+    SetPropW(main_one, L"Null", NULL);
+#define LEFT(call) (SetLastError(5), (void)(call), note(" %lu", GetLastError()))
+    LEFT(GetPropW(main_one, L"null")), LEFT(GetPropA(main_one, "NULL")), LEFT(GetPropW(main_one, L"none"));
+    LEFT(RemovePropW(main_one, L"none")), LEFT(RemovePropA(main_one, "null")), LEFT(RemovePropW(main_one, L"null")), LEFT(GetPropW(main_one, L"null"));
+    is("a property that is NULL is there", " 5 5 2 2 5 2 2");
+}
 static void reason_life(void) {
     main_one = make(NULL, WS_POPUP), kid = make(main_one, WS_CHILD);
     SetLastError(5);
@@ -407,6 +438,17 @@ static void paint_gone(void) {
     note(" %d/%lu", ok, GetLastError()), is("EndPaint of no window", " 0/1400");
 }
 
+static void desktop_region(void) {
+    HRGN r = CreateRectRgn(1, 2, 3, 4);
+    RECT box = {9, 9, 9, 9};
+    SetLastError(5);
+    const int kind = GetUpdateRgn(GetDesktopWindow(), r, FALSE);
+    note(" %d/%lu", kind, GetLastError());
+    const int now = GetRgnBox(r, &box);
+    note(" %d %ld,%ld,%ld,%ld", now, box.left, box.top, box.right, box.bottom);
+    is("the desktop window has nothing to paint", " 1/5 1 0,0,0,0");
+}
+
 // ------------------------------------------------------------ exceptions
 
 /// The program catches what `f` ends with: its DPI context and the heap are as before.
@@ -443,9 +485,10 @@ AFTER(z_bad_register, b_register, 0)
 AFTER(z_bad_struct, b_create_struct, 0)
 
 static const Part tests[] = {
-    {"creating", creating, 0}, {"destroying", destroying, 0}, {"message-numbers", message_numbers, 0}, {"message-quit", message_quit, 0},
-    {"text-sizes", text_sizes, 0}, {"text-lengths", text_lengths, 0}, {"text-elsewhere", text_elsewhere, 0}, {"text-alters", text_alters, 1},
+    {"creating", creating, 0}, {"made-error", made_error, 0}, {"destroying", destroying, 0}, {"message-numbers", message_numbers, 0}, {"message-quit", message_quit, 0},
+    {"text-sizes", text_sizes, 0}, {"text-no-size", text_no_size, 0}, {"text-lengths", text_lengths, 0}, {"text-elsewhere", text_elsewhere, 0}, {"text-alters", text_alters, 1},
     {"event-threads", event_threads, 0}, {"event-order", event_order, 0}, {"late-hooks", late_hooks, 0}, {"prop-order", prop_order, 0},
+    {"prop-null", prop_null, 0}, {"desktop-region", desktop_region, 0},
     {"reason-life", reason_life, 0}, {"style-changes", style_changes, 0}, {"style-bits", style_bits, 0}, {"enable-cancel", enable_cancel, 0},
     {"paint-gone", paint_gone, 0}, {"raise-send", z_send, 1}, {"raise-call", z_call, 1}, {"raise-settext", z_settext, 1},
     {"raise-gettext", z_gettext, 1}, {"raise-gettext-w", z_gettext_w, 0}, {"raise-list", z_box, 1}, {"raise-props", z_props, 1}, 

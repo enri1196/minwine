@@ -2927,3 +2927,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   key that is replaced while another thread uses it stays open for that thread; names and values are whole in a UTF-8
   process; two threads can close one `HUSKEY`; `RegCopyTree` of a key below itself ends. Cases
   `m11_kernelbase_registry_edges`, `m11_kernelbase_registry_own` and their 32-bit twins.
+- user32's windows, messages, texts, hooks, WinEvents, properties, styles and painting (D1499), in both widths: a window
+  procedure, a hook, a callback or another thread may destroy or change the window while a call runs; a window can be
+  destroyed again in its own WM_DESTROY; the style of another thread's window can be changed; a low-level hook that is late
+  stays; texts between the character sets fit the program's buffer; the last error is what native runs D35 to D38 show.
+  Cases `m11_typed_user32` and `m11_wow64_typed_user32`.

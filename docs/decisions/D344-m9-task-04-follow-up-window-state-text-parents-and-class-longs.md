@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-17
 - **Milestone:** M9
-- **Amended by:** D366, D367, D369, D1103
+- **Amended by:** D366, D367, D369, D1103, D1499
 - **Superseded by:** —
 
 **Decision.** user32 exports the eleven Task 04 rows the ledger still had

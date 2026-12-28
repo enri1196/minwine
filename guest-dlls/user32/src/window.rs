@@ -21,12 +21,17 @@ pub(crate) mod gwl {
 
 /// `WS_*`.
 pub(crate) mod ws {
+    pub(crate) const POPUP: u32 = 0x8000_0000;
     pub(crate) const CHILD: u32 = 0x4000_0000;
     pub(crate) const VISIBLE: u32 = 0x1000_0000;
     pub(crate) const CLIPSIBLINGS: u32 = 0x0400_0000;
     pub(crate) const CLIPCHILDREN: u32 = 0x0200_0000;
+    /// WS_BORDER and WS_DLGFRAME.
+    pub(crate) const CAPTION: u32 = 0x00C0_0000;
     /// WS_DLGFRAME; with WS_BORDER it is WS_CAPTION.
     pub(crate) const DLGFRAME: u32 = 0x0040_0000;
+    pub(crate) const VSCROLL: u32 = 0x0020_0000;
+    pub(crate) const HSCROLL: u32 = 0x0010_0000;
     pub(crate) const THICKFRAME: u32 = 0x0004_0000;
 }
 

@@ -2,7 +2,7 @@
 //! EnumProps(Ex), kept with the window by the host; names are the
 //! process's atoms, matched case-insensitively.
 
-use nt_types::window::{self as op, PropEntry, prop};
+use nt_types::window::{self as op, PropEntry, atom, prop};
 
 use crate::bridge::{Win32, ask, fail, set_last};
 use crate::handle::{HProp, Hwnd};
@@ -45,7 +45,7 @@ fn get<U: Unit>(hwnd: Hwnd, name: GuestPtr<U>) -> HProp {
         Err(e) => return fail(e),
     };
     // One that is not there, whose name is known (native run D36); not one that is NULL.
-    if value.is_null() && !has_null(hwnd) {
+    if value.is_null() && !is_there(hwnd, &name) {
         set_last(Win32::FILE_NOT_FOUND);
     }
     value
@@ -58,9 +58,12 @@ fn set<U: Unit>(hwnd: Hwnd, name: GuestPtr<U>, value: HProp) -> u32 {
 
 fn remove<U: Unit>(hwnd: Hwnd, name: GuestPtr<U>) -> HProp {
     let Some(name) = Name::of(name) else { return fail(Win32::NOT_ENOUGH_MEMORY) };
-    // Not there, on a window or on none (native run D36).
+    // One that is NULL leaves the last error (native run D37).
+    let kept: HProp = ask(op::PROP, (hwnd, prop::GET, name.ptr())).quiet();
+    let null = kept.is_null() && is_there(hwnd, &name);
     match ask(op::PROP, (hwnd, prop::REMOVE, name.ptr())).ok::<HProp>() {
-        Ok(value) if !value.is_null() => value,
+        Ok(value) if null || !value.is_null() => value,
+        // Not there, on a window or on none (native run D36).
         _ => fail(Win32::FILE_NOT_FOUND),
     }
 }
@@ -128,9 +131,12 @@ impl List {
     }
 }
 
-/// Has the window a property that is NULL?
-fn has_null(hwnd: Hwnd) -> bool {
-    matches!(List::of(hwnd), Ok(Some(list)) if list.entries().iter().any(|p| p.value == 0))
+/// Has the window a property of that name, NULL or not?
+fn is_there(hwnd: Hwnd, name: &Name) -> bool {
+    let name = name.ptr();
+    let units = if name.addr() <= 0xFFFF { 0 } else { wide_str(name).len() };
+    let found = ask(op::ATOM, (atom::FIND, atom::GLOBAL, name, units as u64)).ok::<u64>();
+    found.is_ok_and(|atom| has(hwnd, atom))
 }
 
 /// Has the window the property with that atom?

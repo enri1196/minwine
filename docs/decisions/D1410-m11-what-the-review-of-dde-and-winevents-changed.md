@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1499
 - **Superseded by:** —
 
 The review of package P13 changes four rules of D1316. Decided by the agent

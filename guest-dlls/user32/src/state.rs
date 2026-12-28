@@ -198,8 +198,15 @@ pub(crate) fn default_gettext(m: Message, to: Charset) -> usize {
     if !to.is_ansi() {
         return stored_text(m.hwnd, m.lp.ptr(), room);
     }
-    // A size of -1 is none (native run D35).
-    if room == 0 || m.wp.int() == -1 {
+    if room == 0 {
+        return 0;
+    }
+    // A size of -1 has room for the NUL (native runs D35 and D37).
+    if m.wp.int() == -1 {
+        let to = m.lp.ptr::<u8>();
+        if !to.is_null() {
+            to.write(0);
+        }
         return 0;
     }
     stored_ansi(m.hwnd).map_or(0, |text| text.give(GuestSlice::new(m.lp.ptr(), room as usize)))

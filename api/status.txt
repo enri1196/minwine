@@ -11460,3 +11460,7 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 # conformance:m11_ntdll_pool, conformance:m11_ntdll_pool_own, conformance:m11_wow64_ntdll_pool,
 # conformance:m11_wow64_ntdll_pool_own; over what these, threads, stacks, processes, tracing and debug texts answer to
 # unusual arguments: conformance:m11_ntdll_threads, conformance:m11_wow64_ntdll_threads.
+
+# Typed DLLs, agent D (D1499): user32's lines above stand. New cases over windows, messages, texts, hooks, WinEvents,
+# properties, styles and painting that a program changes while a call runs: conformance:m11_typed_user32,
+# conformance:m11_wow64_typed_user32.

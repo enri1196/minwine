@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1499
 - **Superseded by:** —
 
 minwine follows what native run 52106714478 (r2) showed of Windows in ole32 and combase (D1318, D1319, D1403, D1414), in user32's lists, layered windows, DDE, hooks, WinEvents, desktops and pointers (D443, D1314, D1316, D1317), and in uxtheme (D1357). Where the run contradicts one of them, this entry holds; where it and Learn disagree, the run holds. Whatever this entry calls *inferred* was not shown by the run.
