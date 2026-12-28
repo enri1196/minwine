@@ -95,7 +95,21 @@ fn with_decimal(d: Decimal) -> Variant {
 fn with_scalar(v: Val) -> Variant {
     match v {
         Val::Dec(d) => with_decimal(convert::decimal(d)),
-        _ => with_bits(v.vartype(), u64::from_le_bytes(v.bytes())),
+        _ => with_bits(v.vartype(), bits(v)),
+    }
+}
+
+/// The bits of a scalar in a VARIANT's union, but for a DECIMAL's; those that it
+/// does not use are 0.
+pub fn bits(v: Val) -> u64 {
+    match v {
+        Val::Empty | Val::Null | Val::Dec(_) => 0,
+        Val::Int(n, t) => n as u64 & u64::MAX >> (64 - 8 * cv::scalar_size(t).unwrap_or(8)),
+        Val::R4(x) => x.to_bits().into(),
+        Val::R8(x) | Val::Date(x) => x.to_bits(),
+        Val::Cy(n) => n as u64,
+        Val::Bool(n) => u64::from(n as u16),
+        Val::Error(e) => e.into(),
     }
 }
 
@@ -112,11 +126,16 @@ pub extern "system" fn VariantInit(v: GuestPtr<Variant>) {
     v.write(Variant::default());
 }
 
+/// Whether a value of type `t` has something to free.
+fn owns(t: u16) -> bool {
+    t & vt::BYREF == 0 && (t & vt::ARRAY != 0 || matches!(t, vt::BSTR | vt::UNKNOWN | vt::DISPATCH | vt::RECORD))
+}
+
 /// Free what `v` owns. A record's fields are its description's to clear, and
 /// its block and the reference to the description are oleaut32's to free (native
 /// run D11); without a description nothing is known of it.
 fn free(v: &Variant) {
-    if v.vt & vt::BYREF != 0 {
+    if !owns(v.vt) {
         return;
     }
     if v.vt & vt::ARRAY != 0 {
@@ -184,6 +203,11 @@ fn replace(at: GuestPtr<Variant>, new: Held) -> Answer {
 /// looked at before there is one: a copy that has no place to go calls none of the
 /// program's code (native run D12), and a bad address keeps no reference.
 fn copy_to(at: GuestPtr<Variant>, v: Variant) -> Answer {
+    if !owns(v.vt) {
+        clear(at)?;
+        at.write(v);
+        return OK;
+    }
     can_go(&at.read_once())?;
     touch(at);
     replace(at, Held::deep(v)?)
@@ -508,8 +532,10 @@ pub extern "system" fn VariantChangeTypeEx(
     };
     code((|| {
         // The value is made even when there is no place for it: only a bad
-        // address is found before (native run D12).
-        touch(dst);
+        // address is found before (native run D12), where something would be lost.
+        if owns(to) {
+            touch(dst);
+        }
         let ask = if has(VARIANT_NOVALUEPROP) { 0 } else { MAX_OBJECTS };
         replace(dst, change(&followed(src)?, &how, ask, to)?)
     })())

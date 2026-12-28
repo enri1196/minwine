@@ -22,6 +22,7 @@ use crate::dispatch;
 use crate::imports as k;
 use crate::imports::ProcessHeap;
 use crate::locale::{self, Texts};
+use crate::variant::bits;
 
 /// `VAR_*` flags (`oleauto.h`).
 pub mod flag {
@@ -122,7 +123,7 @@ pub fn write_dec(at: GuestPtr<Decimal>, d: Dec) {
 /// Write a value into the out-parameter of its type, a number at once: another
 /// thread that reads it never finds half of it (D1489).
 pub fn store(out: GuestPtr<u8>, v: Val) {
-    let bits = u64::from_le_bytes(v.bytes());
+    let bits = bits(v);
     match (v, cv::scalar_size(v.vartype())) {
         (Val::Dec(d), _) => write_dec(out.cast(), d),
         (_, Some(1)) => out.write(bits as u8),

@@ -27,8 +27,13 @@ static void called(const char *what, const char *want) {
     *calls = 0;
 }
 
-static void observe_calls(const char *what) { printf("%s: %s\n", what, *calls ? calls : "nothing"), *calls = 0; }
-static void observe_hr(const char *what, HRESULT hr) { printf("%s: %08lx\n", what, (unsigned long)hr); }
+/// What Windows loses we do not.
+static void called_or_lost(const char *what, const char *want, int lost) {
+    char ours_too[60];
+    snprintf(ours_too, sizeof ours_too, "%s two-", want);
+    if (lost && !strcmp(calls, ours_too)) printf("%s: released\n", what), *calls = 0;
+    else called(what, want);
+}
 
 typedef struct {
     const void *vtbl;
@@ -350,31 +355,59 @@ static void failed_invoke(void) {
         called("compare-calls", "asks?");
     }
 }
-/// The same of the other functions, and of one that does not fail.
+/// The same of the other functions, and what they do with a property that is an
+/// object: by native run D17, where VarNeg, VarCat and VarFormat lose it.
 static void more_invokes(void) {
-    VARIANT s = var(VT_DISPATCH, &asks), n = var(VT_I4, NULL), d;
+    VARIANT s = var(VT_DISPATCH, &asks), n = var(VT_I4, NULL), none = var(VT_DISPATCH, NULL), d;
     for (int i = 0; i < 2; i++) {
+        const HRESULT mismatch = DISP_E_TYPEMISMATCH, own = i ? DISP_E_TYPEMISMATCH : DISP_E_MEMBERNOTFOUND;
+        const HRESULT two_values = i ? DISP_E_BADVARTYPE : own;
+        const char *left = i ? "asks? two-" : "asks?";
         LONG l = 7;
         BSTR b = NULL;
         answer = i ? S_OK : DISP_E_MEMBERNOTFOUND, VariantInit(&d);
-        observe_hr("negate", VarNeg(&s, &d)), observe_calls("negate-calls");
-        observe_hr("join", VarCat(&n, &s, &d)), observe_calls("join-calls");
-        observe_hr("format", VarFormat(&s, NULL, 0, 0, 0, &b)), observe_calls("format-calls");
-        observe_hr("number", VarI4FromDisp((IDispatch *)&asks, 0x409, &l)), observe_calls("number-calls");
-        observe_hr("text", VarBstrFromDisp((IDispatch *)&asks, 0x409, 0, &b)), observe_calls("text-calls");
-        observe_hr("no-value", VariantChangeType(&d, &s, VARIANT_NOVALUEPROP, VT_I4)), observe_calls("no-value-calls");
-        observe_hr("change", VariantChangeType(&d, &s, 0, VT_I4)), observe_calls("change-calls");
-        observe_hr("add", VarAdd(&s, &n, &d)), observe_calls("add-calls");
-        observe_hr("compare", VarCmp(&n, &s, 0x409, 0)), observe_calls("compare-calls");
-        observe_hr("bool", VariantChangeType(&d, &s, 0, VT_BOOL)), observe_calls("bool-calls");
-        observe_hr("bstr", VariantChangeType(&d, &s, 0, VT_BSTR)), observe_calls("bstr-calls");
+        result("negate", VarNeg(&s, &d), own), called_or_lost("negate-calls", "asks?", i);
+        result("join", VarCat(&n, &s, &d), own), called_or_lost("join-calls", "asks?", i);
+        result("format", VarFormat(&s, NULL, 0, 0, 0, &b), own), called_or_lost("format-calls", "asks?", i);
+        result("number", VarI4FromDisp((IDispatch *)&asks, 0x409, &l), mismatch), called("number-calls", "asks? two-");
+        result("text", VarBstrFromDisp((IDispatch *)&asks, 0x409, 0, &b), mismatch), called("text-calls", "asks? two-");
+        result("no-value", VariantChangeType(&d, &s, VARIANT_NOVALUEPROP, VT_I4), mismatch), called("no-value-calls", "");
+        result("change", VariantChangeType(&d, &s, 0, VT_BSTR), mismatch), called("change-calls", "asks? two-");
+        result("add", VarAdd(&s, &n, &d), two_values), called("add-calls", left);
+        result("compare", VarCmp(&n, &s, 0x409, 0), two_values), called("compare-calls", left);
     }
-    one.count = 1;
-    VARIANT none = var(VT_DISPATCH, NULL);
-    observe_hr("change-none", VariantChangeType(&d, &none, 0, VT_I4));
-    observe_hr("add-none", VarAdd(&none, &n, &d));
-    observe_hr("compare-none", VarCmp(&none, &n, 0x409, 0));
-    observe_hr("number-none", VarI4FromDisp(NULL, 0x409, &one.count));
+    LONG l = 7;
+    result("change-none", VariantChangeType(&d, &none, 0, VT_I4), DISP_E_TYPEMISMATCH);
+    result("add-none", VarAdd(&none, &n, &d), DISP_E_TYPEMISMATCH);
+    result("compare-none", VarCmp(&none, &n, 0x409, 0), DISP_E_TYPEMISMATCH);
+    result("number-none", VarI4FromDisp(NULL, 0x409, &l), DISP_E_TYPEMISMATCH);
+}
+/// What each function answers to a value that is none for it.
+static void operands(void) {
+    typedef HRESULT(STDAPICALLTYPE * Two)(LPVARIANT, LPVARIANT, LPVARIANT);
+    typedef HRESULT(STDAPICALLTYPE * One)(LPVARIANT, LPVARIANT);
+    static const Two joins[] = {VarAdd, VarSub, VarMul, VarDiv, VarIdiv, VarMod, VarPow, VarAnd, VarOr, VarXor, VarEqv, VarImp, VarCat};
+    static const One changes[] = {VarAbs, VarFix, VarInt, VarNeg, VarNot};
+    static const char *const names[] = {"an object", "an array", "a record", "a property that is an object", "no object", "an array by reference"};
+    SAFEARRAY *a = of_type(VT_I4, 1);
+    VARIANT v[] = {var(VT_UNKNOWN, &two), var(VT_ARRAY | VT_I4, a), var(VT_RECORD, NULL), var(VT_DISPATCH, &asks), var(VT_DISPATCH, NULL), var(VT_ARRAY | VT_BYREF | VT_I4, &a)};
+    VARIANT others[] = {var(VT_I4, NULL), var(VT_NULL, NULL), var(VT_EMPTY, NULL), var(VT_BSTR, SysAllocString(L"x"))}, d;
+    answer = S_OK;
+    for (size_t i = 0; i < COUNT(v); i++) {
+        BSTR b = NULL;
+        printf("%s:", names[i]);
+        for (size_t k = 0; k < COUNT(changes); k++) printf(" %04lx", changes[k](&v[i], &d) & 0xFFFF);
+        printf(" %04lx %04lx\n", VarRound(&v[i], 1, &d) & 0xFFFF, VarFormat(&v[i], NULL, 0, 0, 0, &b) & 0xFFFF);
+        for (size_t o = 0; o < COUNT(others); o++) {
+            for (int turn = 0; turn < 2; turn++) {
+                VARIANT *l = turn ? &others[o] : &v[i], *r = turn ? &v[i] : &others[o];
+                printf("  %s %d:", turn ? "right of" : "left of", others[o].vt);
+                for (size_t k = 0; k < COUNT(joins); k++) printf(" %04lx", joins[k](l, r, &d) & 0xFFFF);
+                printf(" %04lx\n", VarCmp(l, r, 0x409, 0) & 0xFFFF);
+            }
+        }
+    }
+    *calls = 0;
 }
 
 static BSTR *read_only;
@@ -438,6 +471,7 @@ static const Part parts[] = {
     {"number-whole", number_whole, 0},
     {"failed-invoke", failed_invoke, 0},
     {"more-invokes", more_invokes, 0},
+    {"operands", operands, 0},
     {"bad-places", bad_places, 0},
     {"old-text", old_text, 1},
 };

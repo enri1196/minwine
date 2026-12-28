@@ -29,10 +29,10 @@ pub fn own_answer(answer: u32, left: Held) -> u32 {
     answer
 }
 
-/// The object's default property.
+/// The object's default property; none has none (native run D17).
 pub fn default_value(object: GuestPtr<IDispatch>, lcid: u32, failed: Failure) -> Result<Held, u32> {
     if object.is_null() {
-        return Err(hr::DISP_E_BADVARTYPE);
+        return Err(hr::DISP_E_TYPEMISMATCH);
     }
     let mut none = DispParams::default();
     let mut v = Held::new();
