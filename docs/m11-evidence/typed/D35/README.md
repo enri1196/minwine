@@ -14,7 +14,8 @@ catches the exception, so what comes after it in that part was not asked.
 - What a procedure writes in WM_NCCREATE's CREATESTRUCT is not in WM_CREATE's, and does not count for the window.
 - DestroyWindow from the window's own WM_DESTROY or WM_NCDESTROY runs the whole sequence once more, inside.
 - A message above 0x1FFFF is refused by every sending and posting call.
-- WM_GETTEXT across the character sets with 65536 bytes or more: 0, without a call and with the buffer untouched.
+- WM_GETTEXT across the character sets with a size larger than the buffer that is there: 0, without a call and with the buffer
+  untouched (run D36 gives a buffer of the full size, and it works).
 - A thread's WinEvent hooks go with it, those that are called in the event's process too.
 - GetMessage answers by the MSG that a WH_GETMESSAGE hook left. EnumProps goes from the oldest property to the newest.
 - A style can be set on a window of another thread and of another process; the messages about it are sent to its thread.
