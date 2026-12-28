@@ -1,0 +1,40 @@
+observe M-guard: after IsBadReadPtr the page is 0x4
+observe S-hold: faults and answers
+observe T-tid: 0xC0000005, the thread runs
+observe P-restart: a bad buffer: exception 0xC0000005, result 0x0
+FAIL P-module another name than the module's (error 6)
+observe P-list: a bad list: exception 0xC0000005, result 5, error 0
+observe W-patch: some writes fail, the page is another
+  UpdateProcThreadAttribute(list, 0, 0x20002, &one, sizeof one, &old, NULL): fails, error 87, not 31
+FAIL UpdateProcThreadAttribute(list, 0, 0x20002, &one, sizeof one, &old, NULL) (error 87)
+  UpdateProcThreadAttribute(list, 0, 0x20002, &one, sizeof one, NULL, &used): fails, error 87, not 31
+FAIL UpdateProcThreadAttribute(list, 0, 0x20002, &one, sizeof one, NULL, &used) (error 87)
+  half a second took more than 3
+FAIL D-apc a wait of half a second (error 777)
+observe D-event: exception 0xC0000005, then 0 with event 0, error 121
+m11_kernelbase_threads asked failed, 18 of 21 parts
+told: P-lost holds
+  20 copies without a place leave 20 regions
+FAIL N-lost a copy (error 87)
+told: N-lost differs
+FAIL N-free ends with 0xC0000005
+told: N-free differs
+  CreateMutexA: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  CreateSemaphoreA: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  CreateFileMappingA: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  CreateJobObjectA: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  CreateProcessW (directory): 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  GetModuleFileNameExA: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  GetMappedFileNameA: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  GetProcessImageFileNameW: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  QueryFullProcessImageNameW: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+told: L-threads differs
