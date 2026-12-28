@@ -1,40 +1,83 @@
 //! Short names and the bandwidth of files (M11, D1304). Files of minwine's
 //! drives have no short names, and no driver reserves bandwidth.
 
-use guest_common::ptr::{self, GuestPtr, addr_of};
+use nt_types::NtStatus;
 use nt_types::abi::{AnsiString, BuffPtr, IoStatusBlock, UnicodeString};
 use nt_types::file::{access as acc, info_class as ic, object_class};
-use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
 
-use crate::imports::{self, HeapBlock};
-use crate::nt::{bool_of, err, fail};
+use crate::error::*;
+use crate::handle::FileHandle;
+use crate::imports;
+use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::text::{Char, Text, put};
 
-/// Is `h` a file's handle? Its last error is set when it is not.
-fn is_file(h: u64) -> bool {
+/// Is `h` a file's handle? The error says why not.
+fn is_file(h: FileHandle) -> R<()> {
     let (mut iosb, mut info) = (IoStatusBlock::default(), [0u64; 3]);
-    let class = ic::FILE_STANDARD_INFORMATION;
-    bool_of(imports::NtQueryInformationFile(h, addr_of(&mut iosb), addr_of(&mut info), 24, class)) != 0
+    let (iosb, info) = (GuestPtr::of(&mut iosb), GuestPtr::of(&mut info).cast());
+    check(imports::NtQueryInformationFile(h, iosb, info, 24, ic::FILE_STANDARD_INFORMATION))
 }
 
-/// Is the name at `name` an 8.3 one? Its OEM form goes to the string at `oem`
-/// (or 0), and whether it has a space to `spaces`.
-fn legal(name: u64, oem: u64, spaces: &mut u8) -> bool {
-    let mut us = UnicodeString::default();
-    imports::RtlInitUnicodeString(addr_of(&mut us), name);
-    imports::RtlIsNameLegalDOS8Dot3(addr_of(&mut us), oem, addr_of(spaces)) != 0
+/// An 8.3 name: its OEM form, as much of it as was asked for, and whether it
+/// has a space.
+struct ShortName {
+    oem: [u8; ShortName::ROOM],
+    len: usize,
+    spaces: bool,
+}
+
+impl ShortName {
+    /// More than eight characters, a point and three.
+    const ROOM: usize = 24;
+
+    /// `name`, with at most `size` bytes of its OEM form; `None` when it is no
+    /// 8.3 name.
+    fn new(name: &Text, size: usize) -> Option<ShortName> {
+        let mut us = UnicodeString::default();
+        imports::RtlInitUnicodeString(GuestPtr::of(&mut us), name.ptr());
+        let mut short = ShortName { oem: [0; _], len: 0, spaces: false };
+        let mut spaces = 0;
+        let mut to = AnsiString {
+            length: 0,
+            maximum_length: size.min(ShortName::ROOM) as u16,
+            buffer: BuffPtr::new(ptr::start_of_mut(&mut short.oem).addr()),
+        };
+        let at = GuestPtr::of(&mut to);
+        let room = if size == 0 { GuestPtr::null() } else { at };
+        let legal = imports::RtlIsNameLegalDOS8Dot3(GuestPtr::of(&mut us), room, GuestPtr::of(&mut spaces)) != 0;
+        short.len = at.read().length.into();
+        short.spaces = spaces != 0;
+        legal.then_some(short)
+    }
 }
 
 /// `BOOL AreShortNamesEnabled(HANDLE Handle, BOOL *Enabled)`: never.
 #[unsafe(no_mangle)]
-pub extern "system" fn AreShortNamesEnabled(h: SPtr, enabled: Ptr) -> u32 {
-    if enabled == narrow(0) {
-        return fail(err::INVALID_PARAMETER);
+pub extern "system" fn AreShortNamesEnabled(h: FileHandle, enabled: GuestPtr<u32>) -> u32 {
+    boolean(given(enabled).and_then(|enabled| is_file(h).map(|()| enabled.write(0))))
+}
+
+/// `SetFileShortName`, in either character.
+fn set_short_name<T: Char + PartialEq>(h: FileHandle, name: GuestPtr<T>) -> R<()> {
+    let name = given(name)?;
+    is_file(h)?;
+    // OBJECT_BASIC_INFORMATION: `GrantedAccess` behind the attributes.
+    let mut basic = [0u32; 14];
+    let size = size_of_val(&basic) as u32;
+    let to = GuestPtr::of(&mut basic).cast();
+    let status = imports::NtQueryObject(h.into(), object_class::BASIC, to, size, GuestPtr::null());
+    if status != NtStatus::SUCCESS {
+        return check(status);
     }
-    if !is_file(wide_s(h)) {
-        return 0;
+    if basic[1] & acc::DELETE == 0 {
+        return Err(Win32::ACCESS_DENIED);
     }
-    ptr::write_u32(wide(enabled), 0);
-    1
+    let name = Text::new(name)?;
+    if name.units().is_empty() {
+        return Ok(());
+    }
+    ShortName::new(&name, 0).ok_or(Win32::INVALID_PARAMETER)?;
+    Err(SHORT_NAMES_NOT_ENABLED_ON_VOLUME)
 }
 
 /// `BOOL SetFileShortNameW(HANDLE hFile, LPCWSTR lpShortName)`: no name takes
@@ -44,39 +87,38 @@ pub extern "system" fn AreShortNamesEnabled(h: SPtr, enabled: Ptr) -> u32 {
 /// (`winerror.h`'s text; that this function gives it is inferred). The handle
 /// needs `DELETE`.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetFileShortNameW(h: SPtr, name: Ptr) -> u32 {
-    let (h, name) = (wide_s(h), wide(name));
-    if name == 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    if !is_file(h) {
-        return 0;
-    }
-    // OBJECT_BASIC_INFORMATION: `GrantedAccess` behind the attributes.
-    let mut basic = [0u32; 14];
-    let s = imports::NtQueryObject(h, object_class::BASIC, addr_of(&mut basic), size_of_val(&basic) as u32, 0);
-    if s != 0 {
-        return bool_of(s);
-    }
-    if basic[1] & acc::DELETE == 0 {
-        return fail(err::ACCESS_DENIED);
-    }
-    if GuestPtr::<u16>::new(name).read() == 0 {
-        return 1;
-    }
-    if !legal(name, 0, &mut 0) {
-        return fail(err::INVALID_PARAMETER);
-    }
-    fail(err::SHORT_NAMES_NOT_ENABLED_ON_VOLUME)
+pub extern "system" fn SetFileShortNameW(h: FileHandle, name: GuestPtr<u16>) -> u32 {
+    boolean(set_short_name(h, name))
 }
 
 /// `BOOL SetFileShortNameA(HANDLE hFile, LPCSTR lpShortName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetFileShortNameA(h: SPtr, name: Ptr) -> u32 {
-    match crate::wide(wide(name)) {
-        Ok(w) => SetFileShortNameW(h, narrow(w.as_ref().map_or(0, HeapBlock::addr))),
-        Err(()) => fail(err::NOT_ENOUGH_MEMORY),
+pub extern "system" fn SetFileShortNameA(h: FileHandle, name: GuestPtr<u8>) -> u32 {
+    boolean(set_short_name(h, name))
+}
+
+/// `CheckNameLegalDOS8Dot3`, in either character. The name is given back before
+/// the program's memory is written.
+fn check_name<T: Char>(
+    name: GuestPtr<T>,
+    oem: GuestSlice<u8>,
+    spaces: GuestPtr<u32>,
+    is_legal: GuestPtr<u32>,
+) -> R<()> {
+    let (name, is_legal) = (given(name)?, given(is_legal)?);
+    if oem.is_null() != oem.is_empty() {
+        return Err(Win32::INVALID_PARAMETER);
     }
+    let short = Text::new(name).map(|name| ShortName::new(&name, oem.len()))?;
+    if let Some(short) = &short {
+        // With the NUL behind it, when there is room.
+        put(oem.ptr(), &short.oem[..(short.len + 1).min(oem.len())]);
+        if !spaces.is_null() {
+            spaces.write(short.spaces.into());
+        }
+    }
+    is_legal.write(short.is_some().into());
+    Ok(())
 }
 
 /// `BOOL CheckNameLegalDOS8Dot3W(LPCWSTR lpName, LPSTR lpOemName, DWORD
@@ -84,46 +126,35 @@ pub extern "system" fn SetFileShortNameA(h: SPtr, name: Ptr) -> u32 {
 /// `RtlIsNameLegalDOS8Dot3`. The OEM name ends in a NUL when there is room; a
 /// longer one is cut (both inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn CheckNameLegalDOS8Dot3W(name: Ptr, oem: Ptr, size: u32, spaces: Ptr, is_legal: Ptr) -> u32 {
-    if name == narrow(0) || is_legal == narrow(0) || (oem == narrow(0)) != (size == 0) {
-        return fail(err::INVALID_PARAMETER);
-    }
-    let size = size.min(0xFFFF) as u16;
-    let mut to = AnsiString { length: 0, maximum_length: size, buffer: BuffPtr::new(wide(oem)) };
-    let mut space = 0u8;
-    let at = if size == 0 { 0 } else { addr_of(&mut to) };
-    let ok = legal(wide(name), at, &mut space);
-    if ok {
-        let end = GuestPtr::<AnsiString>::new(addr_of(&mut to)).read().length;
-        if end < size {
-            GuestPtr::<u8>::new(wide(oem)).add(end.into()).write(0);
-        }
-        if spaces != narrow(0) {
-            ptr::write_u32(wide(spaces), space.into());
-        }
-    }
-    ptr::write_u32(wide(is_legal), ok.into());
-    1
+pub extern "system" fn CheckNameLegalDOS8Dot3W(
+    name: GuestPtr<u16>,
+    oem: GuestPtr<u8>,
+    size: u32,
+    spaces: GuestPtr<u32>,
+    is_legal: GuestPtr<u32>,
+) -> u32 {
+    boolean(check_name(name, GuestSlice::new(oem, size as usize), spaces, is_legal))
 }
 
 /// `BOOL CheckNameLegalDOS8Dot3A(LPCSTR lpName, LPSTR lpOemName, DWORD
 /// OemNameSize, PBOOL pbNameContainsSpaces, PBOOL pbNameLegal)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CheckNameLegalDOS8Dot3A(name: Ptr, oem: Ptr, size: u32, spaces: Ptr, is_legal: Ptr) -> u32 {
-    match crate::wide(wide(name)) {
-        Ok(w) => CheckNameLegalDOS8Dot3W(narrow(w.as_ref().map_or(0, HeapBlock::addr)), oem, size, spaces, is_legal),
-        Err(()) => fail(err::NOT_ENOUGH_MEMORY),
-    }
+pub extern "system" fn CheckNameLegalDOS8Dot3A(
+    name: GuestPtr<u8>,
+    oem: GuestPtr<u8>,
+    size: u32,
+    spaces: GuestPtr<u32>,
+    is_legal: GuestPtr<u32>,
+) -> u32 {
+    boolean(check_name(name, GuestSlice::new(oem, size as usize), spaces, is_legal))
 }
 
 /// A file's handle, on a volume whose driver keeps no reservations:
 /// `ERROR_INVALID_FUNCTION`, what a driver without a request answers
 /// (inferred).
-fn no_reservations(h: SPtr, out: &[Ptr]) -> u32 {
-    if out.contains(&narrow(0)) {
-        return fail(err::INVALID_PARAMETER);
-    }
-    if is_file(wide_s(h)) { fail(err::INVALID_FUNCTION) } else { 0 }
+fn no_reservations(h: FileHandle, out: &[GuestPtr<u32>]) -> u32 {
+    let file = if out.contains(&GuestPtr::null()) { Err(Win32::INVALID_PARAMETER) } else { is_file(h) };
+    boolean(file.and(Err(INVALID_FUNCTION)))
 }
 
 /// `BOOL GetFileBandwidthReservation(HANDLE hFile, LPDWORD
@@ -131,12 +162,12 @@ fn no_reservations(h: SPtr, out: &[Ptr]) -> u32 {
 /// lpTransferSize, LPDWORD lpNumOutstandingRequests)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileBandwidthReservation(
-    h: SPtr,
-    period: Ptr,
-    bytes: Ptr,
-    discardable: Ptr,
-    transfer: Ptr,
-    requests: Ptr,
+    h: FileHandle,
+    period: GuestPtr<u32>,
+    bytes: GuestPtr<u32>,
+    discardable: GuestPtr<u32>,
+    transfer: GuestPtr<u32>,
+    requests: GuestPtr<u32>,
 ) -> u32 {
     no_reservations(h, &[period, bytes, discardable, transfer, requests])
 }
@@ -146,12 +177,12 @@ pub extern "system" fn GetFileBandwidthReservation(
 /// lpNumOutstandingRequests)`
 #[unsafe(no_mangle)]
 pub extern "system" fn SetFileBandwidthReservation(
-    h: SPtr,
+    h: FileHandle,
     _period: u32,
     _bytes: u32,
     _discardable: u32,
-    transfer: Ptr,
-    requests: Ptr,
+    transfer: GuestPtr<u32>,
+    requests: GuestPtr<u32>,
 ) -> u32 {
     no_reservations(h, &[transfer, requests])
 }

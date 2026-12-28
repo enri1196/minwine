@@ -1,0 +1,92 @@
+-- clear-order
+clear of an object: 00000000 one-[type 0]
+  inner 00000000, references 0
+  after: type 0000, value there
+clear of a record: 00000000 clear(1)[type 0] info-[type 0]
+  after: type 0000, value there
+put of an object: 00000000 one+[type 0]
+clear of an array: 00000000 one-[type 0][0 locks]
+  inner 00000000
+  after: type 0000, value there
+  a string after: type 0000, value there
+-- clear-no-record
+clear of no record: 00000000 info-[type 0, NULL]
+-- clear-no-info
+clear of a record without a description: 00000000 nothing
+-- clear-crash
+(a crash is meant here): CRASHED (c0000005 in m11_wow64_typed_values_probe.exe)
+  after the crash: type 0000, value there
+-- copy-order
+copy of an object over another: 00000000 two-[type 0] one+[type d]
+  after: type 000d, value there
+copy of a reference over another: 00000000 two-[type 0] one+[type 0]
+change over another: 00000000 two-[type 0]
+  after: type 0009, value there
+change in place: 00000000 one-[type 0]
+  after: type 000d, value there
+copy of a record over an object: 00000000 two-[type 0] size[type 0] copy(2 over 0)[type 0] info+[type 0]
+  the same record: 0, records 2
+clear of the copy: 00000000 clear(2)[type 0] info-[type 0]
+clear of the first: 00000000 clear(2)[type 0] info-[type 0]
+  records 2
+-- copy-no-record
+copy of no record: 00000000 info+
+  after: type 0024, value NULL
+-- copy-to-bad
+copy over type 7fff: 80020008 nothing
+  after: type 7fff, value there
+change over type 7fff: 80020008 one+ one-
+  after: type 7fff, value there
+copy over type 000f: 80020008 nothing
+  after: type 000f, value there
+change over type 000f: 80020008 one+ one-
+  after: type 000f, value there
+copy over type 0048: 00000000 two- one+
+  after: type 000d, value there
+change over type 0048: 00000000 one+ two-
+  after: type 000d, value there
+copy over type 4000: 80020008 nothing
+  after: type 4000, value there
+change over type 4000: 80020008 one+ one-
+  after: type 4000, value there
+copy over type 1003: 80020008 nothing
+  after: type 1003, value there
+change over type 1003: 80020008 one+ one-
+  after: type 1003, value there
+copy over a locked array: 8002000d nothing
+  after: type 2003, value there
+copy of a locked array: 00000000 two-
+  locks: source 1, copy 0
+-- copy-nowhere
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+copy to no memory: 00000000 nothing
+-- null-text
+VariantCopy: 00000000, type 0008, an empty one
+VariantCopyInd: 00000000, type 0008, an empty one
+VariantCopyInd of a reference: 00000000, type 0008, an empty one
+VariantChangeType of a reference: 00000000, type 0008, an empty one
+VariantCopyInd of a VARIANT: 00000000, type 0008, an empty one
+VariantChangeType: 00000000, type 0008, an empty one
+put: 00000000
+put of NULL: 00000000, NULL
+get of NULL: 00000000, an empty one
+copy of an array: 00000000, NULL
+copy of its data: 00000000, NULL
+copy of an array of VARIANTs: 00000000, type 0008, an empty one
+get of a VARIANT: 00000000, type 0008, an empty one
+put of a VARIANT: 00000000, an empty one
+-- compare-texts
+compare 0: 2 2 0
+compare 1: 2 2 0
+compare 2: 0 0 0
+compare 3: 0 0 2
+compare 4: 2 2 0
+an odd byte: 2, NUL inside: 2
+-- lock-race
+rounds in which two threads lost a lock: some
+-- element-order
+put of an object: 00000000 one+[1 locks]
+put over it: 00000000 one-[1 locks] two+[1 locks]
+get: 00000000 two+[1 locks]
+copy: 00000000 two+[1 locks]
+destroy of the copy: 00000000 two-[0 locks] two-[0 locks]

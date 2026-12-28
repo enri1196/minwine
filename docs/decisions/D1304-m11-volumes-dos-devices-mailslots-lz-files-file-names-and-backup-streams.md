@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-26
 - **Milestone:** M11
-- **Amended by:** D1413, D1416
+- **Amended by:** D1413, D1416, D1443
 - **Superseded by:** —
 
 The first half of package P07 of the base API plan: 51 functions of kernel32,

@@ -3,38 +3,56 @@
 //! file functions (`_lopen` ...), the timer queue functions of the Windows
 //! 2000 betas, and three ANSI or pipe forms.
 
-use guest_common::ptr::{self, GuestPtr, addr_of};
-use nt_types::abi::{FileTime, IoStatusBlock, OfStruct};
-use nt_types::{Ptr, SPtr};
+use nt_types::Ptr;
+use nt_types::abi::{FileTime, OfStruct};
 
-use core::sync::atomic::{AtomicU32, Ordering};
-
-use crate::imports::{self, HeapBlock};
-
-const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
-const ERROR_INVALID_PARAMETER: u32 = 87;
-
-fn fail(e: u32) -> u32 {
-    imports::SetLastError(e);
-    0
-}
+use crate::error::*;
+use crate::handle::{FileHandle, Handle};
+use crate::imports;
+use crate::nt;
+use crate::owned::{CREATE_ALWAYS, File, GENERIC_READ, GENERIC_WRITE, OPEN_EXISTING, SHARE_READ, SHARE_READ_WRITE};
+use crate::ptr::{self, FnPtr, GuestPtr, GuestSlice};
+use crate::text::{self, ACP, Char, copied, copy_in};
 
 // ------------------------------------------------------------ _l* files
 
-/// `HFILE_ERROR`.
-const HFILE_ERROR: i32 = -1;
-const GENERIC_READ: u32 = 0x8000_0000;
-const GENERIC_WRITE: u32 = 0x4000_0000;
-const FILE_SHARE_READ: u32 = 1;
-const FILE_SHARE_WRITE: u32 = 2;
-const CREATE_ALWAYS: u32 = 2;
-const OPEN_EXISTING: u32 = 3;
+/// An `HFILE`: a file's handle in an `int`, for the handle values fit 32 bits.
+/// The functions of this group answer a count or a truth in one too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct HFile(i32);
 
-/// The handle an `HFILE`, an int, stands for: handle values fit 32 bits and
-/// are sign-extended.
-pub(crate) fn handle(h: i32) -> u64 {
-    i64::from(h) as u64
+impl HFile {
+    /// `HFILE_ERROR`.
+    pub const ERROR: HFile = HFile(-1);
+
+    /// The file it stands for: its sign is extended.
+    pub fn file(self) -> FileHandle {
+        FileHandle::from_wide(i64::from(self.0) as u64)
+    }
+
+    /// `h` as an `HFILE`; `INVALID_HANDLE_VALUE` is `HFILE_ERROR`.
+    pub fn of(h: FileHandle) -> HFile {
+        HFile(h.wide() as i32)
+    }
+
+    /// The number, for a function that takes other handles in an `int` too.
+    pub const fn number(self) -> i32 {
+        self.0
+    }
+
+    pub const fn new(number: i32) -> HFile {
+        HFile(number)
+    }
 }
+
+/// What `_lread` and its like answer: a count, or `HFILE_ERROR`.
+fn count(r: R<u32>) -> i32 {
+    or(r.map(|n| n as i32), HFile::ERROR.0)
+}
+
+/// `FILE_SHARE_WRITE`.
+const SHARE_WRITE: u32 = 2;
 
 /// The access and share mode of `OF_READ`, `OF_WRITE` or `OF_READWRITE` with
 /// an `OF_SHARE_*` mode. An access mode of 3 and a sharing mode of 0x50 open
@@ -51,22 +69,30 @@ fn of_mode(mode: u32) -> (u32, u32) {
         // OF_SHARE_EXCLUSIVE.
         0x10 => 0,
         // OF_SHARE_DENY_WRITE.
-        0x20 => FILE_SHARE_READ,
+        0x20 => SHARE_READ,
         // OF_SHARE_DENY_READ.
-        0x30 => FILE_SHARE_WRITE,
+        0x30 => SHARE_WRITE,
         // OF_SHARE_COMPAT, OF_SHARE_DENY_NONE.
-        _ => FILE_SHARE_READ | FILE_SHARE_WRITE,
+        _ => SHARE_READ_WRITE,
     };
     (access, share)
+}
+
+/// `CreateFileA`, without security attributes or a template.
+fn create(name: GuestPtr<u8>, access: u32, share: u32, disposition: u32, attributes: u32) -> R<File> {
+    File::new(imports::CreateFileA(name, access, share, GuestPtr::null(), disposition, attributes, Handle::NULL))
+}
+
+fn opened(file: R<File>) -> HFile {
+    HFile::of(or_invalid(file.map(File::into_handle)))
 }
 
 /// `HFILE _lopen(LPCSTR lpPathName, int iReadWrite)`: `OF_READ`, `OF_WRITE`
 /// or `OF_READWRITE` with an `OF_SHARE_*` mode (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn _lopen(name: Ptr, mode: u32) -> i32 {
-    let name = nt_types::wide(name);
+pub extern "system" fn _lopen(name: GuestPtr<u8>, mode: u32) -> HFile {
     let (access, share) = of_mode(mode);
-    imports::CreateFileA(name, access, share, 0, OPEN_EXISTING, 0, 0) as i32
+    opened(create(name, access, share, OPEN_EXISTING, 0))
 }
 
 /// `HFILE _lcreat(LPCSTR lpPathName, int iAttribute)`: a new file, or an
@@ -75,71 +101,60 @@ pub extern "system" fn _lopen(name: Ptr, mode: u32) -> i32 {
 /// other bits are ignored, and the file is shared for reading and writing
 /// (both inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn _lcreat(name: Ptr, attribute: u32) -> i32 {
-    let name = nt_types::wide(name);
-    let (access, share) = (GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE);
-    imports::CreateFileA(name, access, share, 0, CREATE_ALWAYS, attribute & 7, 0) as i32
+pub extern "system" fn _lcreat(name: GuestPtr<u8>, attribute: u32) -> HFile {
+    opened(create(name, GENERIC_READ | GENERIC_WRITE, SHARE_READ_WRITE, CREATE_ALWAYS, attribute & 7))
 }
 
 /// `long _hread(HFILE hFile, LPVOID lpBuffer, long lBytes)`: the bytes read,
 /// or `HFILE_ERROR`.
 #[unsafe(no_mangle)]
-pub extern "system" fn _hread(file: i32, buffer: Ptr, n: u32) -> i32 {
-    let buffer = nt_types::wide(buffer);
-    let mut done = 0u32;
-    if imports::ReadFile(handle(file), buffer, n, addr_of(&mut done), 0) == 0 {
-        return HFILE_ERROR;
-    }
-    done as i32
+pub extern "system" fn _hread(file: HFile, buffer: GuestPtr<u8>, n: u32) -> i32 {
+    let mut got = 0;
+    let read = imports::ReadFile(file.file(), buffer, n, GuestPtr::of(&mut got), GuestPtr::null());
+    count(done(read).map(|()| got))
 }
 
 /// `long _hwrite(HFILE hFile, LPCCH lpBuffer, long lBytes)`: the bytes
 /// written, or `HFILE_ERROR`. Zero bytes set the file's end at the file
 /// pointer, as MS-DOS' write call did (inferred: Learn does not say).
 #[unsafe(no_mangle)]
-pub extern "system" fn _hwrite(file: i32, buffer: Ptr, n: u32) -> i32 {
-    let buffer = nt_types::wide(buffer);
-    if n == 0 {
-        return if imports::SetEndOfFile(handle(file)) != 0 { 0 } else { HFILE_ERROR };
-    }
-    let mut done = 0u32;
-    if imports::WriteFile(handle(file), buffer, n, addr_of(&mut done), 0) == 0 {
-        return HFILE_ERROR;
-    }
-    done as i32
+pub extern "system" fn _hwrite(file: HFile, buffer: GuestPtr<u8>, n: u32) -> i32 {
+    let mut put = 0;
+    let written = if n == 0 {
+        imports::SetEndOfFile(file.file())
+    } else {
+        imports::WriteFile(file.file(), buffer, n, GuestPtr::of(&mut put), GuestPtr::null())
+    };
+    count(done(written).map(|()| put))
 }
 
 /// `UINT _lread(HFILE hFile, LPVOID lpBuffer, UINT uBytes)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn _lread(file: i32, buffer: Ptr, n: u32) -> i32 {
-    let buffer = nt_types::wide(buffer);
-    _hread(file, nt_types::narrow(buffer), n)
+pub extern "system" fn _lread(file: HFile, buffer: GuestPtr<u8>, n: u32) -> i32 {
+    _hread(file, buffer, n)
 }
 
 /// `UINT _lwrite(HFILE hFile, LPCCH lpBuffer, UINT uBytes)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn _lwrite(file: i32, buffer: Ptr, n: u32) -> i32 {
-    let buffer = nt_types::wide(buffer);
-    _hwrite(file, nt_types::narrow(buffer), n)
+pub extern "system" fn _lwrite(file: HFile, buffer: GuestPtr<u8>, n: u32) -> i32 {
+    _hwrite(file, buffer, n)
 }
 
 /// `LONG _llseek(HFILE hFile, LONG lOffset, int iOrigin)`: the new position,
 /// or `HFILE_ERROR`. Only a position's low 32 bits are returned, as by
 /// `SetFilePointer` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn _llseek(file: i32, offset: i32, origin: u32) -> i32 {
+pub extern "system" fn _llseek(file: HFile, offset: i32, origin: u32) -> i32 {
     let mut at = 0u64;
-    if imports::SetFilePointerEx(handle(file), i64::from(offset), addr_of(&mut at), origin) == 0 {
-        return HFILE_ERROR;
-    }
-    at as i32
+    let moved = imports::SetFilePointerEx(file.file(), i64::from(offset), GuestPtr::of(&mut at), origin);
+    count(done(moved).map(|()| at as u32))
 }
 
 /// `HFILE _lclose(HFILE hFile)`: 0, or `HFILE_ERROR` (Learn's text says
 /// only "handle to file to close"; the values are the 16-bit ones, inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn _lclose(file: i32) -> i32 {
-    if imports::CloseHandle(handle(file)) != 0 { 0 } else { HFILE_ERROR }
+pub extern "system" fn _lclose(file: HFile) -> HFile {
+    or(done(imports::CloseHandle(file.file().into())).map(|()| HFile(0)), HFile::ERROR)
 }
 
 /// `OpenFile`'s style bits (Learn) past the access and share modes.
@@ -150,12 +165,22 @@ const OF_CREATE: u32 = 0x1000;
 const OF_PROMPT: u32 = 0x2000;
 const OF_EXIST: u32 = 0x4000;
 const OF_REOPEN: u32 = 0x8000;
-const ERROR_FILE_NOT_FOUND: u32 = 2;
-const ERROR_INVALID_DATA: u32 = 13;
 const DRIVE_FIXED: u32 = 3;
-const INVALID_HANDLE_VALUE: u64 = u64::MAX;
 /// `OFS_MAXPATHNAME`.
 const PATH_NAME: usize = 128;
+
+/// Why [`open_file`] gives no file.
+enum Refused {
+    Error(Win32),
+    /// `OF_VERIFY` finds the file changed, which sets no error.
+    Changed,
+}
+
+impl From<Win32> for Refused {
+    fn from(e: Win32) -> Refused {
+        Refused::Error(e)
+    }
+}
 
 /// `HFILE OpenFile(LPCSTR lpFileName, LPOFSTRUCT lpReOpenBuff, UINT uStyle)`
 /// (D1202): the handle, or `HFILE_ERROR` with the last error in `nErrCode`
@@ -166,14 +191,13 @@ const PATH_NAME: usize = 128;
 /// a file `OF_VERIFY` finds changed is `HFILE_ERROR` without an error
 /// (observed, native run 51756426351, D1240).
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenFile(name: Ptr, reopen: Ptr, style: u32) -> i32 {
-    let (name, reopen) = (nt_types::wide(name), nt_types::wide(reopen));
-    if reopen == 0 || name == 0 && style & OF_REOPEN == 0 {
-        fail(ERROR_INVALID_PARAMETER);
-        return HFILE_ERROR;
+pub extern "system" fn OpenFile(name: GuestPtr<u8>, reopen: GuestPtr<OfStruct>, style: u32) -> HFile {
+    if reopen.is_null() || name.is_null() && style & OF_REOPEN == 0 {
+        return or(Err(Win32::INVALID_PARAMETER), HFile::ERROR);
     }
-    let to = GuestPtr::<OfStruct>::new(reopen);
-    let before = to.read();
+    let before = reopen.read();
+    // Before there is a file that a fault below would leave open.
+    reopen.probe_write();
     let mut of = OfStruct {
         c_bytes: size_of::<OfStruct>() as u8,
         fixed_disk: 0,
@@ -183,97 +207,103 @@ pub extern "system" fn OpenFile(name: Ptr, reopen: Ptr, style: u32) -> i32 {
         path_name: [0; PATH_NAME],
     };
     let r = open_file(name, &before, &mut of, style);
-    if let Err(e) = r {
-        of.err_code = e as u16;
+    if let Err(Refused::Error(e)) = r {
+        of.err_code = e.0 as u16;
     }
-    to.write(of);
+    reopen.write(of);
     match r {
-        Ok(h) => h,
-        Err(0) => HFILE_ERROR,
-        Err(e) => {
-            fail(e);
-            HFILE_ERROR
-        }
+        Ok(file) => file,
+        Err(Refused::Error(e)) => or(Err(e), HFile::ERROR),
+        Err(Refused::Changed) => HFile::ERROR,
     }
 }
 
 /// `OpenFile`'s work: `of` gets what the structure is to hold, `before` is
-/// what it held. An error of 0 is a failure that sets none.
-fn open_file(name: u64, before: &OfStruct, of: &mut OfStruct, style: u32) -> Result<i32, u32> {
+/// what it held. What only asks about a file answers 0 or 1 for one.
+fn open_file(name: GuestPtr<u8>, before: &OfStruct, of: &mut OfStruct, style: u32) -> Result<HFile, Refused> {
     let mode = of_mode(style & 0x7F);
-    let path = addr_of(&mut of.path_name);
+    let path = GuestPtr::of(&mut of.path_name).cast::<u8>();
+    // Learn: a file that is not there is asked about.
+    let refused = |e: Win32| {
+        if e == Win32::FILE_NOT_FOUND {
+            prompt_refused(style);
+        }
+        Refused::Error(e)
+    };
     if style & OF_REOPEN != 0 {
         // The name the structure holds (Learn).
         of.path_name = before.path_name;
         of.path_name[PATH_NAME - 1] = 0;
     } else {
-        let bare = !ptr::bytes(name, ptr::strlen(name)).iter().any(|c| matches!(c, b'\\' | b'/' | b':'));
+        let mut given = GuestSlice::new(name, u8::length(name)).iter();
+        let bare = !given.any(|c| matches!(c, b'\\' | b'/' | b':'));
+        let (room, null) = (PATH_NAME as u32, GuestPtr::null());
         let n = if bare && style & (OF_CREATE | OF_PARSE) == 0 {
-            imports::SearchPathA(0, name, 0, PATH_NAME as u32, path, 0)
+            imports::SearchPathA(null, name, null, room, path, GuestPtr::null())
         } else {
-            imports::GetFullPathNameA(name, PATH_NAME as u32, path, 0)
+            imports::GetFullPathNameA(name, room, path, GuestPtr::null())
         };
         if n as usize >= PATH_NAME {
             of.path_name = [0; PATH_NAME];
-            return Err(ERROR_INVALID_DATA);
+            return Err(Win32::INVALID_DATA.into());
         }
         if n == 0 {
-            let e = imports::GetLastError();
-            if e == ERROR_FILE_NOT_FOUND {
-                prompt_refused(style);
-            }
-            return Err(e);
+            return Err(refused(last()));
         }
     }
     // "X:\\", or the current directory's drive for a path without one.
     let mut root = [of.path_name[0], of.path_name[1], b'\\', 0];
-    let root = if of.path_name[1] == b':' { addr_of(&mut root) } else { 0 };
+    let root = if of.path_name[1] == b':' { ptr::start_of_mut(&mut root) } else { GuestPtr::null() };
     of.fixed_disk = u8::from(imports::GetDriveTypeA(root) == DRIVE_FIXED);
     if style & OF_PARSE != 0 {
-        return Ok(0);
+        return Ok(HFile(0));
     }
     if style & OF_DELETE != 0 {
-        return if imports::DeleteFileA(path) != 0 { Ok(1) } else { Err(imports::GetLastError()) };
+        done(imports::DeleteFileA(path))?;
+        return Ok(HFile(1));
     }
     let (access, share) = mode;
     let (access, disposition) =
         if style & OF_CREATE != 0 { (GENERIC_READ | GENERIC_WRITE, CREATE_ALWAYS) } else { (access, OPEN_EXISTING) };
-    let h = imports::CreateFileA(path, access, share, 0, disposition, 0, 0);
-    if h == INVALID_HANDLE_VALUE {
-        let e = imports::GetLastError();
-        if e == ERROR_FILE_NOT_FOUND {
-            prompt_refused(style);
-        }
-        return Err(e);
-    }
+    let file = create(path, access, share, disposition, 0).map_err(refused)?;
     let (mut written, mut local) = (FileTime::default(), FileTime::default());
-    if imports::GetFileTime(h, 0, 0, addr_of(&mut written)) != 0
-        && imports::FileTimeToLocalFileTime(addr_of(&mut written), addr_of(&mut local)) != 0
+    let null = GuestPtr::null();
+    if imports::GetFileTime(file.handle(), null, null, GuestPtr::of(&mut written)) != 0
+        && imports::FileTimeToLocalFileTime(GuestPtr::of(&mut written), GuestPtr::of(&mut local)) != 0
     {
-        imports::FileTimeToDosDateTime(addr_of(&mut local), addr_of(&mut of.date), addr_of(&mut of.time));
+        let (date, time) = (GuestPtr::of(&mut of.date), GuestPtr::of(&mut of.time));
+        imports::FileTimeToDosDateTime(GuestPtr::of(&mut local), date, time);
     }
     if style & OF_VERIFY != 0 && (of.date, of.time) != (before.date, before.time) {
-        imports::CloseHandle(h);
-        return Err(0);
+        return Err(Refused::Changed);
     }
     if style & OF_EXIST != 0 {
-        imports::CloseHandle(h);
-        return Ok(1);
+        return Ok(HFile(1));
     }
-    Ok(h as i32)
+    Ok(HFile::of(file.into_handle()))
 }
 
 /// `OF_PROMPT` asks the user about a file that is not there. minwine shows
 /// no such box: the call fails as if Cancel was chosen, and a log line says
 /// so once.
 fn prompt_refused(style: u32) {
-    static LOGGED: AtomicU32 = AtomicU32::new(0);
-    if style & OF_PROMPT != 0 && LOGGED.swap(1, Ordering::Relaxed) == 0 {
-        guest_common::log::log(&[b"kernel32: OpenFile's OF_PROMPT box is not implemented; the call fails (D1202)"]);
+    static LOGGED: guest_common::log::Once = guest_common::log::Once::new();
+    if style & OF_PROMPT != 0 {
+        LOGGED.log(1, &[b"kernel32: OpenFile's OF_PROMPT box is not implemented; the call fails (D1202)"]);
     }
 }
 
 // ------------------------------------------------------------ timer queues
+
+guest_common::handle_types! {
+    /// A timer queue; NULL is the default one.
+    HTimerQueue;
+    /// A timer of a timer queue.
+    HTimer;
+}
+
+/// `WAITORTIMERCALLBACK`.
+pub type TimerCallback = extern "system" fn(Ptr, u8);
 
 /// `WT_EXECUTEINIOTHREAD`.
 const WT_EXECUTEINIOTHREAD: u32 = 1;
@@ -285,32 +315,27 @@ const WT_EXECUTEINIOTHREAD: u32 = 1;
 /// `PreferIo` is `WT_EXECUTEINIOTHREAD`, is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetTimerQueueTimer(
-    queue: SPtr,
-    callback: Ptr,
-    parameter: Ptr,
+    queue: HTimerQueue,
+    callback: FnPtr<TimerCallback>,
+    parameter: Ptr, // raw-address: the program's own value, which its callback gets back
     due: u32,
     period: u32,
     prefer_io: u32,
-) -> u64 {
-    let queue = nt_types::wide_s(queue);
-    let callback = nt_types::wide(callback);
-    let parameter = nt_types::wide(parameter);
-    let mut timer = 0u64;
+) -> HTimer {
+    let mut timer = HTimer::NULL;
     let flags = if prefer_io != 0 { WT_EXECUTEINIOTHREAD } else { 0 };
-    if imports::CreateTimerQueueTimer(addr_of(&mut timer), queue, callback, parameter, due, period, flags) == 0 {
-        return 0;
-    }
-    timer
+    let parameter = nt_types::wide(parameter);
+    let to = GuestPtr::of(&mut timer);
+    let made = imports::CreateTimerQueueTimer(to, queue, callback, parameter, due, period, flags);
+    or(done(made).map(|()| timer), HTimer::NULL)
 }
 
 /// `BOOL CancelTimerQueueTimer(HANDLE TimerQueue, HANDLE Timer)`:
 /// `DeleteTimerQueueTimer` with no completion event (inferred; only the
 /// SDK's prototype is documented).
 #[unsafe(no_mangle)]
-pub extern "system" fn CancelTimerQueueTimer(queue: SPtr, timer: SPtr) -> u32 {
-    let queue = nt_types::wide_s(queue);
-    let timer = nt_types::wide_s(timer);
-    imports::DeleteTimerQueueTimer(queue, timer, 0)
+pub extern "system" fn CancelTimerQueueTimer(queue: HTimerQueue, timer: HTimer) -> u32 {
+    imports::DeleteTimerQueueTimer(queue, timer, Handle::NULL)
 }
 
 // ------------------------------------------------------------ pipes
@@ -323,33 +348,38 @@ pub extern "system" fn CancelTimerQueueTimer(queue: SPtr, timer: SPtr) -> u32 {
 /// then the value (inferred: Learn has no page). The value is kept with this
 /// end of the pipe (D1261).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetNamedPipeAttribute(h: SPtr, kind: u32, name: Ptr, value: Ptr, length: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let name = nt_types::wide(name);
-    let value = nt_types::wide(value);
-    let length = nt_types::wide(length);
-    use nt_types::file::pipe;
-    let code = match kind {
-        0 => pipe::FSCTL_PIPE_SET_PIPE_ATTRIBUTE,
-        1 => pipe::FSCTL_PIPE_SET_CONNECTION_ATTRIBUTE,
-        2 => pipe::FSCTL_PIPE_SET_HANDLE_ATTRIBUTE,
-        _ => return fail(ERROR_INVALID_PARAMETER),
+pub extern "system" fn SetNamedPipeAttribute(
+    pipe: FileHandle,
+    kind: u32,
+    name: GuestPtr<u8>,
+    value: GuestPtr<u8>,
+    length: usize,
+) -> u32 {
+    use nt_types::file::pipe as code;
+    let set = || {
+        let code = match kind {
+            0 => code::FSCTL_PIPE_SET_PIPE_ATTRIBUTE,
+            1 => code::FSCTL_PIPE_SET_CONNECTION_ATTRIBUTE,
+            2 => code::FSCTL_PIPE_SET_HANDLE_ATTRIBUTE,
+            _ => return Err(Win32::INVALID_PARAMETER),
+        };
+        // No attribute is near this size.
+        if name.is_null() || value.is_null() && length != 0 || length > 0x10000 {
+            return Err(Win32::INVALID_PARAMETER);
+        }
+        let (name, value) = (GuestSlice::new(name, u8::length(name)), GuestSlice::new(value, length));
+        text::touch_data(value);
+        let mut input = copy_in(name, 1 + length)?;
+        input.push(0);
+        input.extend(value.iter());
+        let input = GuestSlice::new(ptr::start_of(&input), input.len());
+        // Any other status than success is a failure, a warning too.
+        match nt::control(pipe, code, input, GuestSlice::new(GuestPtr::null(), 0)) {
+            nt_types::NtStatus::SUCCESS => Ok(()),
+            status => Err(imports::RtlNtStatusToDosError(status)),
+        }
     };
-    // No attribute is near the size where the sum below could wrap.
-    if name == 0 || value == 0 && length != 0 || length > 0x10000 {
-        return fail(ERROR_INVALID_PARAMETER);
-    }
-    let head = ptr::strlen(name) as u64 + 1;
-    let Some(input) = HeapBlock::new(head + length) else { return fail(ERROR_NOT_ENOUGH_MEMORY) };
-    ptr::copy(input.addr(), name, head);
-    ptr::copy(input.addr() + head, value, length);
-    let mut iosb = IoStatusBlock::default();
-    let size = (head + length) as u32;
-    let s = imports::NtFsControlFile(h, 0, 0, 0, addr_of(&mut iosb), code, input.addr(), size, 0, 0);
-    if s != 0 {
-        return fail(imports::RtlNtStatusToDosError(s));
-    }
-    1
+    boolean(set())
 }
 
 /// `BOOL GetNamedPipeHandleStateA(HANDLE hNamedPipe, LPDWORD lpState,
@@ -359,31 +389,27 @@ pub extern "system" fn SetNamedPipeAttribute(h: SPtr, kind: u32, name: Ptr, valu
 /// is `ERROR_INSUFFICIENT_BUFFER` (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetNamedPipeHandleStateA(
-    h: SPtr,
-    state: Ptr,
-    cur: Ptr,
-    max_count: Ptr,
-    collect_timeout: Ptr,
-    user: Ptr,
+    pipe: FileHandle,
+    state: GuestPtr<u32>,
+    instances: GuestPtr<u32>,
+    max_count: GuestPtr<u32>,
+    collect_timeout: GuestPtr<u32>,
+    user: GuestPtr<u8>,
     user_size: u32,
 ) -> u32 {
-    let h = nt_types::wide_s(h);
-    let state = nt_types::wide(state);
-    let cur = nt_types::wide(cur);
-    let max_count = nt_types::wide(max_count);
-    let collect_timeout = nt_types::wide(collect_timeout);
-    let user = nt_types::wide(user);
-    let get = |user, size| imports::GetNamedPipeHandleStateW(h, state, cur, max_count, collect_timeout, user, size);
-    if user == 0 {
-        return get(0, 0);
+    let get =
+        |user, size| imports::GetNamedPipeHandleStateW(pipe, state, instances, max_count, collect_timeout, user, size);
+    if user.is_null() {
+        return get(GuestPtr::null(), 0);
     }
     // UNLEN is 256: a longer buffer holds nothing more.
     let mut wide = [0u16; 257];
-    if get(addr_of(&mut wide), user_size.min(257)) == 0 {
+    if get(ptr::start_of_mut(&mut wide), user_size.min(257)) == 0 {
         return 0;
     }
     let size = user_size.min(i32::MAX as u32) as i32;
-    u32::from(imports::WideCharToMultiByte(0, 0, addr_of(&mut wide), -1, user, size, 0, 0) != 0)
+    let (from, null) = (ptr::start_of(&wide), GuestPtr::null());
+    u32::from(imports::WideCharToMultiByte(ACP, 0, from, -1, user, size, null, GuestPtr::null()) != 0)
 }
 
 // ------------------------------------------------------------ environment
@@ -391,22 +417,19 @@ pub extern "system" fn GetNamedPipeHandleStateA(
 /// `BOOL SetEnvironmentStringsA(LPCH NewEnvironment)`: the block through the
 /// ANSI code page (inferred, as `SetEnvironmentVariableA`), then the W form.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetEnvironmentStringsA(new: Ptr) -> u32 {
-    let new = nt_types::wide(new);
-    if new == 0 {
-        return fail(ERROR_INVALID_PARAMETER);
-    }
-    let bytes = GuestPtr::<u8>::new(new);
-    let mut n = 0usize;
-    while bytes.add(n).read() != 0 {
-        n += ptr::strlen(new + n as u64) + 1;
-    }
-    // The strings with their NULs, and the block's last NUL. An empty block
-    // ends in two all the same.
-    let n = n as i32 + 1;
-    let units = imports::MultiByteToWideChar(0, 0, new, n, 0, 0).max(1);
-    let Some(w) = HeapBlock::new(2 * (units as u64 + 1)) else { return fail(ERROR_NOT_ENOUGH_MEMORY) };
-    imports::MultiByteToWideChar(0, 0, new, n, w.addr(), units);
-    GuestPtr::<u16>::new(w.addr()).add(units as usize).write(0);
-    imports::SetEnvironmentStringsW(w.addr())
+pub extern "system" fn SetEnvironmentStringsA(new: GuestPtr<u8>) -> u32 {
+    let set = || {
+        let new = given(new)?;
+        // The strings with their NULs. An empty string ends the block.
+        let mut n = 0;
+        while new.add(n).read() != 0 {
+            n += u8::length(new.add(n)) + 1;
+        }
+        let strings = u8::read(GuestSlice::new(new, n))?;
+        // The copy ends in two NULs, an empty block too.
+        let mut block = copied(&strings, 2)?;
+        block.extend_from_slice(&[0, 0]);
+        done(imports::SetEnvironmentStringsW(ptr::start_of(&block)))
+    };
+    boolean(set())
 }

@@ -1,0 +1,9 @@
+# M11, D1441, self-checking: calls of ws2_32 whose second text is not there leave no block (part N-texts of
+# tests/guest-progs/m11_socket_edges.c). minwine's own check: Windows keeps the blocks (native run B18).
+exe = m11_socket_edges.exe
+args = N-texts
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display
+release-profiles = no-display

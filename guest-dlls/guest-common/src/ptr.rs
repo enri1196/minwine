@@ -438,7 +438,7 @@ pod!(nt_types::winevent::Event);
 // Calendar dates and NLS versions (D1279).
 pod!(nt_types::abi::CalDateTime, nt_types::abi::NlsVersionInfoEx);
 // `LoadModule`'s parameter block (D1305).
-pod!(nt_types::procinfo::LoadParms);
+pod!(nt_types::NtStatus, nt_types::procinfo::IoCounters, nt_types::procinfo::LoadParms);
 // Serial ports (D1305).
 pod!(
     nt_types::serial::CommConfig,
@@ -1700,7 +1700,7 @@ impl<T> GuestSlice<T> {
     }
 
     /// The bytes the elements cover.
-    const fn byte_len(self) -> usize {
+    pub const fn byte_len(self) -> usize {
         self.len * size_of::<T>()
     }
 
