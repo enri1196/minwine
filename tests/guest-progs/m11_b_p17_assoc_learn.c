@@ -187,8 +187,7 @@ static void strings(void) {
     put(L".p17seed", NULL, L"p17seed.class");
     put(L"p17seed.class\\shell\\open\\command", NULL, cmd);
     check("verify", ask_w(ASSOCF_VERIFY, ASSOCSTR_EXECUTABLE, L".p17seed", NULL, self));
-    // Without COM Windows has no name for such a program (inferred: C48, this line, and "string 4
-    // of .m11class" of probe9, which starts COM).
+    // Without COM Windows has no name for such a program (C49, this line: 80070490).
     n = 260;
     observe("app-name-file without COM", AssocQueryStringW(0, ASSOCSTR_FRIENDLYAPPNAME, L".p17seed", NULL, w, &n));
     CoInitialize(NULL);

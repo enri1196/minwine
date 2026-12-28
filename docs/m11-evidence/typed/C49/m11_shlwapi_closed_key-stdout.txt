@@ -1,0 +1,42 @@
+a handle: ok
+closed: ok
+closed, create of bytes: ok
+closed, delete of bytes: ok
+closed, enum of bytes: ok
+closed, info of bytes: ok
+closed, write of bytes: ok
+closed, create of units: ok
+closed, delete of units: ok
+closed, enum of units: ok
+closed, info of units: ok
+closed, write of units: ok
+closed, handles left: ok
+closed, a key below: ok
+closed, values: ok
+its memory again, create of bytes: ok
+its memory again, delete of bytes: ok
+its memory again, enum of bytes: ok
+its memory again, info of bytes: ok
+its memory again, write of bytes: ok
+its memory again, create of units: ok
+its memory again, delete of units: ok
+its memory again, enum of units: ok
+its memory again, info of units: ok
+its memory again, write of units: ok
+its memory again, handles left: ok
+its memory again, a key below: ok
+its memory again, values: ok
+a copy of it, create of bytes: ok
+a copy of it, delete of bytes: ok
+a copy of it, enum of bytes: ok
+a copy of it, info of bytes: ok
+a copy of it, write of bytes: ok
+a copy of it, create of units: ok
+a copy of it, delete of units: ok
+a copy of it, enum of units: ok
+a copy of it, info of units: ok
+a copy of it, write of units: ok
+a copy of it, handles left: ok
+a copy of it, a key below: ok
+a copy of it, values: ok
+failures: 0

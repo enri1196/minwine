@@ -1,0 +1,39 @@
+today: ok
+yesterday: ok
+relative-short: ok
+marks: ok
+null-flags: ok
+marks-rtl: ok
+ansi: ok
+observe two dates: 29
+small: ok
+version: ok
+observe version platform: 1
+observe version whole: 10
+observe version: 1000
+version-size: ok
+guid: ok
+guid-bad: ok
+guid-ordinal: ok
+guid-a: ok
+check-yes: ok
+check-closed: ok
+check-closed-cancel: ok
+check-icon: ok
+check-ticked: ok
+check-stored: ok
+check-default: ok
+check-no-title: ok
+check-no-text: ok
+check-type: ok
+check-no-type: ok
+shell-box: ok
+shell-box-a: ok
+shell-box-owner: ok
+shell-box-no-title: ok
+shell-box-resource: ok
+child: ok
+observe: SHAutoComplete works
+broadcast: ok
+ordinals: ok
+failures: 0
