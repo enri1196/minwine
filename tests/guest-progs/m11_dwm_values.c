@@ -26,11 +26,13 @@ int main(void) {
             DWORD zeros[16] = {0};
             printf(" %lx", DwmSetWindowAttribute(h, id, zeros, SIZES[i]));
         }
+        // Windows takes a large backdrop (38) for an index, and raises an exception (native run D45).
+        size_t values = id == 38 ? 10 : COUNT(VALUES);
         printf("\n%lu values:", id);
-        for (size_t i = 0; i < COUNT(VALUES); i++)
+        for (size_t i = 0; i < values; i++)
             printf(" %lx", DwmSetWindowAttribute(h, id, &VALUES[i], sizeof(DWORD)));
         printf("\n%lu 8 bytes:", id);
-        for (size_t i = 0; i < COUNT(VALUES); i++) {
+        for (size_t i = 0; i < values; i++) {
             DWORD pair[2] = {VALUES[i], 0};
             printf(" %lx", DwmSetWindowAttribute(h, id, pair, sizeof pair));
         }
