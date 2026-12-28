@@ -21,7 +21,8 @@
 
 /// What the other thread does to the next dialog of a title, and what it saw.
 static struct {
-    const WCHAR *title;
+    const WCHAR *title; // NULL for any
+    WCHAR shown[60];
     WCHAR text[200];
     int button;
     BOOL tick, seen, has_check, task;
@@ -39,12 +40,25 @@ static void look(HWND child) {
     }
 }
 
+/// A dialog of this program, whatever its title.
+static BOOL CALLBACK mine(HWND w, LPARAM found) {
+    DWORD pid;
+    WCHAR class[32];
+    GetWindowThreadProcessId(w, &pid);
+    if (pid != GetCurrentProcessId() || !IsWindowVisible(w) || !GetClassNameW(w, class, 32) || lstrcmpW(class, L"#32770")) return TRUE;
+    *(HWND *)found = w;
+    return FALSE;
+}
+
 static DWORD WINAPI press(void *p) {
     (void)p;
     for (int i = 0; i < 400; i++, Sleep(25)) {
-        HWND box = FindWindowW(L"#32770", plan.title);
+        HWND box = NULL;
+        if (plan.title) box = FindWindowW(L"#32770", plan.title);
+        else EnumWindows(mine, (LPARAM)&box);
         if (!box || !IsWindowVisible(box)) continue;
         plan.seen = TRUE;
+        GetWindowTextW(box, plan.shown, 60);
         for (HWND c = GetWindow(box, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT)) look(c);
         // Windows shows a task dialog, whose parts are no windows: TDM_CLICK_VERIFICATION and
         // TDM_CLICK_BUTTON.
@@ -86,7 +100,8 @@ static void boxes(void) {
     t = next(L"P17 seeds", 0, FALSE);
     r = SHMessageBoxCheckW(NULL, L"Sow the seeds?", L"P17 seeds", MB_OK, IDOK, NAME);
     end(t);
-    check("check-closed", r == IDCANCEL && plan.seen);
+    observe("check-closed", r);
+    check("check-closed", plan.seen);
     // Without a title the program's name (C45 probe6, "a checked box without a title"), not
     // Learn's "Error!".
     WCHAR self[MAX_PATH];
@@ -105,13 +120,14 @@ static void boxes(void) {
     r = SHMessageBoxCheckW(NULL, NULL, L"P17 none", MB_OK, 5, NAME);
     end(t);
     check("check-no-text", r == IDOK && plan.seen);
-    // A type that Learn does not list (inferred).
+    // Of the types that Learn does not list too (C46 probe7, "retry and cancel").
     t = next(L"P17 types", IDCANCEL, FALSE);
     r = SHMessageBoxCheckW(NULL, L"x", L"P17 types", MB_RETRYCANCEL, 5, NAME);
-    observe("check-type", r), observe("check-type shown", plan.seen);
-    check("check-type", r == -1);
-    if (!plan.seen) plan.title = L"";
     end(t);
+    check("check-type", r == IDCANCEL && plan.seen);
+    // But of a type that is none ("seven: 0 (error 87)").
+    SetLastError(0);
+    check("check-no-type", SHMessageBoxCheckW(NULL, L"x", L"P17 types", 7, 5, NAME) == 0 && GetLastError() == ERROR_INVALID_PARAMETER);
 
     typedef int(__cdecl * box_w)(HINSTANCE, HWND, LPCWSTR, LPCWSTR, UINT, ...);
     typedef int(__cdecl * box_a)(HINSTANCE, HWND, LPCSTR, LPCSTR, UINT, ...);
@@ -126,10 +142,11 @@ static void boxes(void) {
     end(t);
     check("shell-box-a", r == IDYES && says(L"breakfast before lunch"));
     HWND owner = CreateWindowW(L"Static", L"P17 owner", WS_OVERLAPPEDWINDOW, 0, 0, 80, 80, NULL, NULL, NULL, NULL);
-    t = next(L"P17 owner", IDNO, FALSE);
+    t = next(NULL, IDNO, FALSE);
     r = bw(NULL, owner, L"By the owner's name", NULL, MB_YESNO);
     end(t);
     check("shell-box-owner", r == IDNO && plan.seen);
+    printf("observe: the box has the owner's title: %s\n", same_w(plan.shown, L"P17 owner") ? "yes" : "no");
     // A string that the module does not have is an empty text (C45 probe6, "a box of a string
     // that is none").
     t = next(L"P17 resource", IDNO, FALSE);

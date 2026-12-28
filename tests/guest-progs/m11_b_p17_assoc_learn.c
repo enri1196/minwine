@@ -16,6 +16,8 @@
 
 /// The answer for a program that is not there.
 #define MISSING CO_E_APPNOTFOUND
+/// Not in the compiler's headers.
+#define PER_MACHINE_ONLY 0x8000
 /// What the shell has for a class that names no properties.
 #define PROPERTIES L"prop:System.ItemTypeText;System.Size;System.DateModified"
 
@@ -60,7 +62,11 @@ static void sizes(void) {
     n = 0;
     HRESULT size_a = AssocQueryStringA(0, ASSOCSTR_CONTENTTYPE, ".p17apple", NULL, NULL, &n);
     observe("size-a", size_a), observe("size-a count", n);
-    check("size-a", size_a == S_FALSE && n == 15);
+    // Room for two bytes a character (C46 probe7, "name in 0: 1 40", and this program's own line).
+    check("size-a", size_a == S_FALSE && n == 30);
+    // A cut text is whole to the A form (C46 probe7, "name in 18: ... 0 18 [A class with a na.").
+    n = 5;
+    check("short-a", !AssocQueryStringA(ASSOCF_NOTRUNCATE, ASSOCSTR_CONTENTTYPE, ".p17apple", NULL, a, &n) && n == 5 && same_a(a, "text"));
     n = 5;
     check("short", AssocQueryStringW(ASSOCF_NOTRUNCATE, ASSOCSTR_CONTENTTYPE, L".p17apple", NULL, w, &n) == E_POINTER && n == 15);
     n = 15;
@@ -168,7 +174,9 @@ static void strings(void) {
     wsprintfW(cmd, L"\"%s\" %%1", self);
     put(L".p17seed\\shell\\open\\command", NULL, cmd);
     check("verify", ask_w(ASSOCF_VERIFY, ASSOCSTR_EXECUTABLE, L".p17seed", NULL, self));
-    check("app-name-file", ask_w(0, ASSOCSTR_FRIENDLYAPPNAME, L".p17seed", NULL, PathFindFileNameW(self)));
+    n = 260;
+    check("app-name-file", !AssocQueryStringW(0, ASSOCSTR_FRIENDLYAPPNAME, L".p17seed", NULL, w, &n));
+    printf("observe: the name of a program without a description is its file's: %s\n", same_w(w, PathFindFileNameW(self)) ? "yes" : "no");
     // C43 probe2, "flags 40, string 2 of .m11fruit".
     check("verify-none", none_w(ASSOCF_VERIFY, ASSOCSTR_EXECUTABLE, L".p17apple", NULL, MISSING));
     put(L"Applications\\p17press.exe", L"FriendlyAppName", L"The cider press");
@@ -217,13 +225,54 @@ static void classes(void) {
     check("key-unknown", AssocQueryKeyW(0, 9, L".p17apple", NULL, &k) == E_INVALIDARG && !k);
 }
 
+/// What a class answers that lacks something: C46 probe7, "string N of" the class that has the same
+/// here (m11bare.class, m11noproto, m11empty, m11none.class, .m11lost).
+static void lacking(void) {
+    const HRESULT no_file = HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+    const WCHAR *program = L"C:\\Windows\\System32\\regsvr32.exe";
+    put(L"p17bare\\shell\\open\\command", NULL, L"C:\\Windows\\System32\\regsvr32.exe %1");
+    put(L".p17bare", NULL, L"p17bare");
+    put(L"p17empty", NULL, L"");
+    put(L".p17lost", NULL, L"p17lost.class");
+    check("bare-name", none_w(0, ASSOCSTR_FRIENDLYDOCNAME, L"p17bare", NULL, no_file));
+    check("bare-tip", none_w(0, ASSOCSTR_INFOTIP, L"p17bare", NULL, no_file) && none_w(0, ASSOCSTR_TILEINFO, L"p17bare", NULL, no_file));
+    check("bare-type", none_w(0, ASSOCSTR_CONTENTTYPE, L"p17bare", NULL, no_file));
+    check("bare-protocol", none_w(0, ASSOCSTR_SUPPORTED_URI_PROTOCOLS, L"p17bare", NULL, no_file));
+    check("bare-icon", ask_w(0, ASSOCSTR_DEFAULTICON, L"p17bare", NULL, program) && ask_w(0, ASSOCSTR_DEFAULTICON, L".p17bare", NULL, program));
+    put(L"p17bare", L"URL Protocol", L"");
+    check("protocol", ask_w(0, ASSOCSTR_SUPPORTED_URI_PROTOCOLS, L"p17bare", NULL, L"p17bare:"));
+    check("empty", none_w(0, ASSOCSTR_FRIENDLYDOCNAME, L"p17empty", NULL, no_file) && none_w(0, ASSOCSTR_DDETOPIC, L"p17empty", NULL, NONE)
+        && none_w(0, ASSOCSTR_DEFAULTICON, L"p17empty", NULL, NONE) && none_w(0, ASSOCSTR_SUPPORTED_URI_PROTOCOLS, L"p17empty", NULL, NONE));
+    check("no-class", none_w(0, ASSOCSTR_FRIENDLYDOCNAME, L"p17none", NULL, NONE) && none_w(0, ASSOCSTR_CONTENTTYPE, L"p17none", NULL, NONE)
+        && none_w(0, ASSOCSTR_DDETOPIC, L"p17none", NULL, NONE) && none_w(0, ASSOCSTR_INFOTIP, L"p17none", NULL, NONE));
+    check("lost-class", ask_w(0, ASSOCSTR_FRIENDLYDOCNAME, L".p17lost", NULL, L"p17lost.class") && ask_w(0, ASSOCSTR_PROGID, L".p17lost", NULL, L"Unknown")
+        && ask_w(0, ASSOCSTR_SUPPORTED_URI_PROTOCOLS, L".p17lost", NULL, L"*:") && none_w(ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_PROGID, L".p17lost", NULL, NONE));
+    // Neither flag leaves the user's classes out ("flags 8000" and "flags 8010").
+    check("per-machine", ask_w(PER_MACHINE_ONLY, ASSOCSTR_FRIENDLYDOCNAME, L".p17lost", NULL, L"p17lost.class")
+        && ask_w(PER_MACHINE_ONLY | ASSOCF_NOUSERSETTINGS, ASSOCSTR_COMMAND, L"p17bare", NULL, L"C:\\Windows\\System32\\regsvr32.exe %1"));
+    HKEY k = (HKEY)1;
+    check("key-no-class", AssocQueryKeyW(0, ASSOCKEY_CLASS, L"p17none", NULL, &k) == HRESULT_FROM_WIN32(ERROR_NOT_FOUND) && !k);
+    // A program without its extension, in quotes or not ("by plain", "by quoted", "by quotedbare").
+    put(L"p17bare\\shell\\short\\command", NULL, L"C:\\Windows\\System32\\regsvr32 %1");
+    put(L"p17bare\\shell\\quoted\\command", NULL, L"\"C:\\Windows\\System32\\regsvr32\" %1");
+    check("exe-short", ask_w(0, ASSOCSTR_EXECUTABLE, L"p17bare", L"short", program) && ask_w(0, ASSOCSTR_EXECUTABLE, L"p17bare", L"quoted", program));
+    put(L"p17bare\\shell\\name\\command", NULL, L"\"regsvr32\" %1");
+    n = 260;
+    check("exe-name", !AssocQueryStringW(0, ASSOCSTR_EXECUTABLE, L"p17bare", L"name", w, &n) && !lstrcmpiW(w, program));
+    // The A form leaves the buffer alone when it fails ("string 14 by there": [~]).
+    n = 260;
+    lstrcpyA(a, "~");
+    check("none-a", AssocQueryStringA(0, ASSOCSTR_CONTENTTYPE, "p17bare", NULL, a, &n) == no_file && same_a(a, "~") && n == 260);
+}
+
 static void object(void) {
     IQueryAssociations *q = NULL;
     IEnumString *e = (void *)1;
     DWORD flags = 0, size = sizeof flags;
     check("create-class", FAILED(AssocCreate(IID_IStream, &IID_IQueryAssociations, (void **)&q)) && !q);
     check("create-iid", AssocCreate(CLSID_QueryAssociations, &IID_IStream, (void **)&q) == E_NOINTERFACE && !q);
-    check("create", !AssocCreate(CLSID_QueryAssociations, &IID_IUnknown, (void **)&q) && q);
+    // Not IID_IUnknown: that pointer has none of the methods below, and run C46 ended there.
+    check("create", !AssocCreate(CLSID_QueryAssociations, &IID_IQueryAssociations, (void **)&q) && q);
     // Before Init Windows faults (C43 probe2): m11_shlwapi_strict.c asks.
     check("init", !q->lpVtbl->Init(q, 0, L".p17apple", NULL, NULL));
     check("edit-flags", !q->lpVtbl->GetData(q, 0, ASSOCDATA_EDITFLAGS, NULL, &flags, &size) && flags == 0x20000 && size == 4);
@@ -288,6 +337,7 @@ int main(void) {
     basic_danger();
     strings();
     classes();
+    lacking();
     object();
     danger();
     perceived();

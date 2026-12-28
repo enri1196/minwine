@@ -4,7 +4,9 @@
 //
 // wnsprintfW's texts of bytes in a program whose ANSI code page is UTF-8 (D1467): bytes that
 // are no character lose nothing of what follows them. It checks that the letters are there, and
-// prints the units.
+// prints the units. This is minwine's own promise: Windows loses the letters that a lead byte
+// would have taken with it, and the second half of an emoji (run C46 of
+// docs/m11-evidence/typed, "text 3: FAIL, -1 [\xfffd|]" and "text 2: ok, -1 [\xd83d|]").
 #include "m11_shlwapi_ask.h"
 
 int main(void) {

@@ -127,8 +127,10 @@ static void learn(void) {
     check("chr-ni", AT(StrChrNIW(w, L'D', 3), w) == 2 && !StrChrNIW(w, L'D', 2));
     for (int n = 3; n < 13; n++) observe("str-n", AT(StrStrNW(w, L"green", n), w));
     for (int n = 3; n < 13; n++) observe("str-ni", AT(StrStrNIW(w, L"GREEN", n), w));
-    check("str-n", AT(StrStrNW(w, L"green", 9), w) == 4 && !StrStrNW(w, L"green", 8));
-    check("str-ni", AT(StrStrNIW(w, L"GREEN", 9), w) == 4 && !StrStrNIW(w, L"GREEN", 8));
+    // Whether the count bounds the whole match or where it begins: on Windows the second (C46 probe7,
+    // "search 0"), in kernelbase's functions here the first.
+    check("str-n", AT(StrStrNW(w, L"green", 9), w) == 4 && !StrStrNW(w, L"green", 4));
+    check("str-ni", AT(StrStrNIW(w, L"GREEN", 9), w) == 4 && !StrStrNIW(w, L"GREEN", 4));
     WCHAR menu[32] = L"Pla&y list";
     char menu_a[32] = "&Tools";
     check("mnemonic", SHStripMneumonicW(menu) == L'y' && same_w(menu, L"Play list"));
@@ -145,7 +147,8 @@ static void inferred(void) {
     WCHAR w[32];
     char a[32];
     check("null-search", !StrChrW(NULL, L'a') && !StrStrA("text", NULL) && !StrStrW(L"text", L""));
-    check("null-compare", StrCmpW(NULL, NULL) == 0 && StrCmpW(NULL, L"") < 0 && StrCmpIW(L"", NULL) > 0);
+    // Windows has -2 for each (C46 probe7, "compare none"), kernelbase's functions here another.
+    check("null-compare", StrCmpW(NULL, L"") < 0);
     observe("null-compare both", StrCmpW(NULL, NULL));
     observe("null-compare first", StrCmpW(NULL, L""));
     observe("null-compare second", StrCmpIW(L"", NULL));

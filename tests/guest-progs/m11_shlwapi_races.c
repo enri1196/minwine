@@ -8,8 +8,9 @@
 // failed. An argument chooses the checks whose labels have it.
 //
 // m11_shlwapi_strict.c has the checks where Windows itself loses memory or takes a file for a
-// folder (run C44 of docs/m11-evidence/typed), and those of message boxes and of a window
-// procedure that faults: minwine's own promise, and nothing to ask Windows.
+// folder (run C44 of docs/m11-evidence/typed) or ends the program when two threads share an
+// object (run C46), and those of message boxes and of a window procedure that faults: minwine's
+// own promise, and nothing to ask Windows.
 #ifndef STRICT
 #define STRICT 0
 #endif
@@ -206,7 +207,7 @@ static void no_classes(void) {
 
 static void sharing(void) {
     HANDLE t = CreateThread(NULL, 0, second, NULL, 0, NULL);
-    if (SAME("two that start a query")) check("two that start a query", inits());
+    if (OURS("two that start a query")) check("two that start a query", inits());
     turn = -1;
     WaitForSingleObject(t, INFINITE);
     CloseHandle(t);
