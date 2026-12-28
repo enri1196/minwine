@@ -12,6 +12,7 @@ use guest_common::object::{Answer, OK, code};
 use guest_common::ptr::{GuestPtr, Pod};
 use nt_types::abi::{Decimal, Variant};
 
+use crate::base::touch;
 use crate::bstr::{self, Bstr};
 use crate::convert::{self, How, read_dec, write_dec};
 use crate::locale::LOCALE_USER_DEFAULT;
@@ -32,7 +33,7 @@ fn result(out: GuestPtr<Variant>, f: impl FnOnce() -> Result<Held, u32>) -> u32 
         return hr::E_INVALIDARG;
     }
     // Before there is a text that nobody would free.
-    out.probe_write();
+    touch(out);
     let (v, answer) = f().map_or_else(|e| (Held::new(), e), |v| (v, hr::S_OK));
     v.give(out);
     answer

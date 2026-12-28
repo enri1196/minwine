@@ -330,22 +330,51 @@ static HRESULT STDMETHODCALLTYPE obj_invoke(Obj *o, DISPID id UNUSED, REFIID iid
     return answer;
 }
 static const void *const asked_vtbl[] = {obj_qi, obj_addref, obj_release, obj_no, obj_no, obj_no, obj_invoke};
-/// What a default property that fails leaves in its result is nothing, by COM's
-/// rule: nobody releases it.
+static Obj asks = {asked_vtbl, "asks", 1, NULL};
+/// A default property that fails and has put an object in its result. By native run
+/// D16: VariantChangeType clears that and has one answer for all; VarAdd and VarCmp
+/// leave it alone, as COM's rule for out-parameters has it, and say what Invoke
+/// said, for which they do not hold the object.
 static void failed_invoke(void) {
     static const HRESULT how[] = {E_FAIL, DISP_E_EXCEPTION, DISP_E_MEMBERNOTFOUND, E_NOTIMPL};
-    Obj asks = {asked_vtbl, "asks", 1, NULL};
     VARIANT s = var(VT_DISPATCH, &asks), n = var(VT_I4, NULL), d;
     for (size_t i = 0; i < COUNT(how); i++) {
-        answer = how[i];
-        VariantInit(&d);
-        observe_hr("change", VariantChangeType(&d, &s, 0, VT_I4)), observe("change-type", d.vt);
-        observe_calls("change-calls");
-        observe_hr("add", VarAdd(&s, &n, &d)), observe("add-type", d.vt);
-        observe_calls("add-calls");
-        observe_hr("compare", VarCmp(&s, &n, 0x409, 0));
-        observe_calls("compare-calls");
+        answer = how[i], VariantInit(&d);
+        result("change", VariantChangeType(&d, &s, 0, VT_I4), DISP_E_TYPEMISMATCH);
+        expect("change-empty", d.vt == VT_EMPTY);
+        called("change-calls", "asks? two-");
+        result("add", VarAdd(&s, &n, &d), how[i]);
+        expect("add-empty", d.vt == VT_EMPTY);
+        called("add-calls", "asks?");
+        result("compare", VarCmp(&s, &n, 0x409, 0), how[i]);
+        called("compare-calls", "asks?");
     }
+}
+/// The same of the other functions, and of one that does not fail.
+static void more_invokes(void) {
+    VARIANT s = var(VT_DISPATCH, &asks), n = var(VT_I4, NULL), d;
+    for (int i = 0; i < 2; i++) {
+        LONG l = 7;
+        BSTR b = NULL;
+        answer = i ? S_OK : DISP_E_MEMBERNOTFOUND, VariantInit(&d);
+        observe_hr("negate", VarNeg(&s, &d)), observe_calls("negate-calls");
+        observe_hr("join", VarCat(&n, &s, &d)), observe_calls("join-calls");
+        observe_hr("format", VarFormat(&s, NULL, 0, 0, 0, &b)), observe_calls("format-calls");
+        observe_hr("number", VarI4FromDisp((IDispatch *)&asks, 0x409, &l)), observe_calls("number-calls");
+        observe_hr("text", VarBstrFromDisp((IDispatch *)&asks, 0x409, 0, &b)), observe_calls("text-calls");
+        observe_hr("no-value", VariantChangeType(&d, &s, VARIANT_NOVALUEPROP, VT_I4)), observe_calls("no-value-calls");
+        observe_hr("change", VariantChangeType(&d, &s, 0, VT_I4)), observe_calls("change-calls");
+        observe_hr("add", VarAdd(&s, &n, &d)), observe_calls("add-calls");
+        observe_hr("compare", VarCmp(&n, &s, 0x409, 0)), observe_calls("compare-calls");
+        observe_hr("bool", VariantChangeType(&d, &s, 0, VT_BOOL)), observe_calls("bool-calls");
+        observe_hr("bstr", VariantChangeType(&d, &s, 0, VT_BSTR)), observe_calls("bstr-calls");
+    }
+    one.count = 1;
+    VARIANT none = var(VT_DISPATCH, NULL);
+    observe_hr("change-none", VariantChangeType(&d, &none, 0, VT_I4));
+    observe_hr("add-none", VarAdd(&none, &n, &d));
+    observe_hr("compare-none", VarCmp(&none, &n, 0x409, 0));
+    observe_hr("number-none", VarI4FromDisp(NULL, 0x409, &one.count));
 }
 
 static BSTR *read_only;
@@ -408,6 +437,7 @@ static const Part parts[] = {
     {"lock-race", lock_race, 0},
     {"number-whole", number_whole, 0},
     {"failed-invoke", failed_invoke, 0},
+    {"more-invokes", more_invokes, 0},
     {"bad-places", bad_places, 0},
     {"old-text", old_text, 1},
 };

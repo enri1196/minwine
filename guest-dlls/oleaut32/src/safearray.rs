@@ -16,7 +16,6 @@
 //! nothing locked. Elements that are cleared are cleared without a lock, as on
 //! Windows (native run D12).
 
-use core::hint::black_box;
 use core::mem::size_of;
 
 use com::hr;
@@ -28,6 +27,7 @@ use guest_common::ptr::{self, GuestPtr, GuestSlice, start_of_mut};
 use nt_types::abi::{SafeArray, SafeArrayBound, SafeArrayPrefix, SafeArrayRecordPrefix, Variant};
 use nt_types::{Ptr, narrow, wide};
 
+use crate::base::touch;
 use crate::bstr::{self, Bstr};
 use crate::imports::HeapBlock;
 use crate::variant::{self, Held};
@@ -85,18 +85,26 @@ enum Kind {
     Record(GuestPtr<IRecordInfo>),
 }
 
-/// Take what a pointer element has, and leave nothing there. One that is NULL is
-/// only read: memory that the program never wrote is no memory yet, and an array
-/// can have gigabytes of it.
+/// Take what a pointer element has, and leave nothing there.
 fn take<T>(at: GuestPtr<GuestPtr<T>>) -> GuestPtr<T> {
     let p = at.read_once();
-    if !p.is_null() {
-        at.write(GuestPtr::null());
-    }
+    at.write(GuestPtr::null());
     p
 }
 
 impl Kind {
+    /// Whether the element at `at` has something to free. One that is empty is only
+    /// read: memory that the program never wrote is no memory yet, and an array can
+    /// have gigabytes of it.
+    fn owns(self, at: GuestPtr<u8>) -> bool {
+        match self {
+            Kind::Plain => false,
+            Kind::Text | Kind::Object => !at.cast::<GuestPtr<u8>>().read().is_null(),
+            Kind::Variant => field!(at.cast::<Variant>(), Variant.vt).read() != vt::EMPTY,
+            Kind::Record(_) => true,
+        }
+    }
+
     /// Free what the element at `at` owns. There is nothing in it any more when
     /// an object's own code runs.
     fn clear(self, at: GuestPtr<u8>) {
@@ -105,9 +113,7 @@ impl Kind {
             Kind::Text => drop(Bstr::from_raw(take(at.cast()))),
             Kind::Object => drop(Com::<IUnknown>::from_raw(take(at.cast()))),
             Kind::Variant => {
-                if field!(at.cast::<Variant>(), Variant.vt).read() != vt::EMPTY {
-                    variant::VariantClear(at.cast());
-                }
+                variant::VariantClear(at.cast());
             }
             Kind::Record(info) => {
                 info.record_clear(at.cast());
@@ -303,18 +309,23 @@ impl Array {
         self.has(FADF_CREATEVECTOR) && self.data().addr() == self.0.addr() + SafeArray::descriptor_size(self.dims())
     }
 
-    /// Element `i` in the data, where there is one.
-    fn nth(self, i: u64) -> Option<GuestPtr<u8>> {
-        let data = self.data();
-        (!data.is_null() && i < self.count(0)?).then(|| data.add((i * self.element_size()) as usize))
+    /// The elements from `from` on: how many there are, if there is data, and where.
+    fn elements(self, from: u64) -> impl Iterator<Item = GuestPtr<u8>> {
+        let (data, size) = (self.data(), self.element_size());
+        let n = if data.is_null() { 0 } else { self.count(0).unwrap_or(0) };
+        (from..n).map(move |i| data.add((i * size) as usize))
     }
 
-    /// Clear the elements from `from` on. Each is looked for again: the object
-    /// before it may have changed the array.
-    fn clear(self, from: u64) {
+    /// Clear the elements from `from` on. Behind each that had something the array
+    /// is looked at again: the program's code may have changed it.
+    fn clear(self, mut from: u64) {
         let kind = self.kind();
-        if kind != Kind::Plain {
-            (from..).map_while(|i| self.nth(i)).for_each(|at| kind.clear(at));
+        if kind == Kind::Plain {
+            return;
+        }
+        while let Some((i, at)) = self.elements(from).enumerate().find(|&(_, at)| kind.owns(at)) {
+            kind.clear(at);
+            from += i as u64 + 1;
         }
     }
 
@@ -328,8 +339,7 @@ impl Array {
             return OK;
         }
         let nothing = |at: GuestPtr<u8>| !matches!(kind, Kind::Record(_)) && ptr::is_zero(at.addr(), size);
-        for i in 0.. {
-            let (Some(to), Some(from)) = (self.nth(i), from.nth(i)) else { break };
+        for (to, from) in self.elements(0).zip(from.elements(0)) {
             if !(nothing(from) && nothing(to)) {
                 kind.assign(to, from, size)?;
             }
@@ -401,7 +411,7 @@ impl Array {
             return Err(hr::E_INVALIDARG);
         }
         if let Some(last) = self.dims().checked_sub(1) {
-            black_box((indices.read(), indices.add(last as usize).read()));
+            _ = (indices.read_once(), indices.add(last as usize).read_once());
         }
         Ok(())
     }
@@ -535,7 +545,7 @@ impl New {
     fn with_bounds(t: u16, bounds: GuestSlice<SafeArrayBound>, extra: GuestPtr<u8>) -> Result<New, u32> {
         let n = u16::try_from(bounds.len()).map_err(|_| hr::E_INVALIDARG)?.into();
         // Before there is a descriptor that a bad address would lose.
-        bounds.iter().for_each(|b| _ = black_box(b));
+        (0..bounds.len()).for_each(|i| _ = bounds.ptr().add(i).read_once());
         let new = New::sized(t, n, extra, 0)?;
         for (i, b) in bounds.iter().enumerate() {
             new.0.stored(n - 1 - i as u32).write(b);
@@ -798,7 +808,7 @@ pub extern "system" fn SafeArrayPutElement(
             _ if value.is_null() => return Err(hr::E_INVALIDARG),
             _ => {
                 let last = value.add((a.element_size().max(1) - 1) as usize);
-                black_box((value.read(), last.read()));
+                _ = (value.read_once(), last.read_once());
                 value
             }
         };
@@ -816,8 +826,8 @@ pub extern "system" fn SafeArrayGetElement(psa: GuestPtr<SafeArray>, indices: Gu
         if out.is_null() {
             return Err(hr::E_INVALIDARG);
         }
-        out.probe_write();
-        out.add((a.element_size().max(1) - 1) as usize).probe_write();
+        touch(out);
+        touch(out.add((a.element_size().max(1) - 1) as usize));
         let kind = a.kind();
         let _info = kind.kept();
         let _array = a.hold()?;
@@ -910,7 +920,7 @@ pub extern "system" fn SafeArraySetIID(psa: GuestPtr<SafeArray>, iid: GuestPtr<G
 /// with a reference.
 pub extern "system" fn SafeArrayGetRecordInfo(psa: GuestPtr<SafeArray>, out: GuestPtr<GuestPtr<IRecordInfo>>) -> u32 {
     code(having(psa, FADF_RECORD, out).and_then(|a| {
-        out.probe_write();
+        touch(out);
         out.write(Com::of(a.info().read()).map_or(GuestPtr::null(), Com::into_raw));
         OK
     }))
@@ -948,7 +958,7 @@ pub extern "system" fn SafeArrayAccessData(psa: GuestPtr<SafeArray>, out: GuestP
             return Err(hr::E_INVALIDARG);
         }
         // The program does not unlock an array whose data it did not get.
-        out.probe_write();
+        touch(out);
         a.lock()?;
         out.write(a.data());
         OK

@@ -14,9 +14,10 @@ use guest_common::ptr::{GuestPtr, Pod};
 use nt_types::Ptr;
 use nt_types::abi::{Decimal, SafeArray, Variant};
 
+use crate::base::touch;
 use crate::bstr::Bstr;
 use crate::convert::{self, How};
-use crate::dispatch;
+use crate::dispatch::{self, Failure};
 use crate::imports::HeapBlock;
 use crate::locale::{LOCALE_NOUSEROVERRIDE, LOCALE_USER_DEFAULT};
 use crate::safearray::{self, Array};
@@ -179,12 +180,13 @@ fn replace(at: GuestPtr<Variant>, new: Held) -> Answer {
     OK
 }
 
-/// Look whether the program's VARIANT can take another value, before there is
-/// one: a copy that has no place to go calls none of the program's code (native
-/// run D12), and a bad address keeps no reference.
-fn expects(at: GuestPtr<Variant>) -> Result<(), u32> {
-    at.probe_write();
-    can_go(&at.read_once())
+/// Give the program's VARIANT at `at` a copy of `v`. Whether it can take one is
+/// looked at before there is one: a copy that has no place to go calls none of the
+/// program's code (native run D12), and a bad address keeps no reference.
+fn copy_to(at: GuestPtr<Variant>, v: Variant) -> Answer {
+    can_go(&at.read_once())?;
+    touch(at);
+    replace(at, Held::deep(v)?)
 }
 
 /// `HRESULT VariantCopy(VARIANTARG *pvargDest, const VARIANTARG *pvargSrc)`.
@@ -199,8 +201,7 @@ pub extern "system" fn VariantCopy(dst: GuestPtr<Variant>, src: GuestPtr<Variant
         if !cv::known(v.vt) {
             return Err(hr::DISP_E_BADVARTYPE);
         }
-        expects(dst)?;
-        replace(dst, Held::deep(v)?)
+        copy_to(dst, v)
     })())
 }
 
@@ -257,10 +258,8 @@ pub extern "system" fn VariantCopyInd(dst: GuestPtr<Variant>, src: GuestPtr<Vari
         if v.vt & vt::BYREF == 0 {
             return Err(VariantCopy(dst, src));
         }
-        let v = followed(src)?;
-        expects(dst)?;
         // In place too: the reference owned nothing to free.
-        replace(dst, Held::deep(v)?)
+        copy_to(dst, followed(src)?)
     })())
 }
 
@@ -337,11 +336,6 @@ impl Held {
 
     pub fn vt(&self) -> u16 {
         self.0.vt
-    }
-
-    /// A pointer that it has: its owner is still this VARIANT.
-    pub fn pointer<T>(&self) -> GuestPtr<T> {
-        self.0.pointer()
     }
 
     /// Where it is, for a function that reads it or fills it in.
@@ -421,23 +415,28 @@ impl Operand {
         if v.is_null() {
             return Err(hr::E_INVALIDARG);
         }
-        let mut held = Held::copy(v)?;
-        for _ in 0..MAX_OBJECTS {
-            match held.vt() {
-                vt::BSTR => return held.into_text().map(Operand::Text).ok_or(hr::E_OUTOFMEMORY),
-                vt::DISPATCH => held = property(held.pointer(), LOCALE_USER_DEFAULT)?,
-                t if t & vt::ARRAY != 0 || matches!(t, vt::UNKNOWN | vt::RECORD) => break,
-                _ => return held.val().map(Operand::Val),
+        Operand::of(&followed(v)?, MAX_OBJECTS)
+    }
+
+    /// The value of `v`, which is no reference. The object that is asked is not
+    /// held for it (native run D16).
+    fn of(v: &Variant, ask: u32) -> Result<Operand, u32> {
+        match v.vt {
+            vt::BSTR => Bstr::copy(v.pointer()).map(Operand::Text),
+            vt::DISPATCH if ask > 0 => {
+                Operand::of(&property(v.pointer(), LOCALE_USER_DEFAULT, dispatch::own_answer)?.0, ask - 1)
             }
+            vt::DISPATCH | vt::UNKNOWN | vt::RECORD => Err(hr::DISP_E_TYPEMISMATCH),
+            t if t & vt::ARRAY != 0 => Err(hr::DISP_E_TYPEMISMATCH),
+            _ => scalar(v).map(Operand::Val),
         }
-        Err(hr::DISP_E_TYPEMISMATCH)
     }
 }
 
 /// The object's default property. What a program returns may be a reference: then
 /// it is a copy of what that refers to.
-fn property(p: GuestPtr<IDispatch>, lcid: u32) -> Result<Held, u32> {
-    let mut v = dispatch::default_value(p, lcid)?;
+fn property(p: GuestPtr<IDispatch>, lcid: u32, failed: Failure) -> Result<Held, u32> {
+    let mut v = dispatch::default_value(p, lcid, failed)?;
     if v.vt() & vt::BYREF == 0 && cv::known(v.vt()) { Ok(v) } else { Held::copy(v.at()) }
 }
 
@@ -464,7 +463,7 @@ fn change(v: &Variant, how: &How, ask: u32, to: u16) -> Result<Held, u32> {
         _ => {}
     }
     match from {
-        vt::DISPATCH if ask > 0 => change(&property(v.pointer(), how.lcid)?.0, how, ask - 1, to),
+        vt::DISPATCH if ask > 0 => change(&property(v.pointer(), how.lcid, dispatch::mismatch)?.0, how, ask - 1, to),
         vt::UNKNOWN | vt::DISPATCH | vt::RECORD => Err(hr::DISP_E_TYPEMISMATCH),
         vt::BSTR => match to {
             vt::EMPTY => Ok(Held::new()),
@@ -510,7 +509,7 @@ pub extern "system" fn VariantChangeTypeEx(
     code((|| {
         // The value is made even when there is no place for it: only a bad
         // address is found before (native run D12).
-        dst.probe_write();
+        touch(dst);
         let ask = if has(VARIANT_NOVALUEPROP) { 0 } else { MAX_OBJECTS };
         replace(dst, change(&followed(src)?, &how, ask, to)?)
     })())

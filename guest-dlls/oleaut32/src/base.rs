@@ -60,6 +60,16 @@ pub fn with_nul(s: &[u16]) -> Result<Vector<u16>, u32> {
     Ok(v)
 }
 
+/// Find a bad address of an out-parameter before there is something that nobody
+/// would free. `GuestPtr::probe_write` is for memory that others write meanwhile:
+/// its two locked instructions take longer than most of what is done here.
+pub fn touch<T>(out: GuestPtr<T>) {
+    let first = out.cast::<u8>();
+    for byte in [first, first.add(size_of::<T>().saturating_sub(1))] {
+        ptr::write_u8(byte.addr(), ptr::read_u8(byte.addr()));
+    }
+}
+
 /// Clear the program's out-parameter; `E_POINTER` for none.
 pub fn cleared<T>(out: GuestPtr<GuestPtr<T>>) -> Result<(), u32> {
     if out.is_null() {

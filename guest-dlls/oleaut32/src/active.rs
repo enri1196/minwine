@@ -10,6 +10,7 @@ use guest_common::com::{Com, Guid, IMoniker, IRunningObjectTable, IUnknown, rece
 use guest_common::object::{OK, check, code};
 use guest_common::ptr::{GuestPtr, start_of};
 
+use crate::base::touch;
 use crate::late::ole32;
 
 const ACTIVEOBJECT_STRONG: u32 = 0;
@@ -48,7 +49,7 @@ pub extern "system" fn RegisterActiveObject(
         };
         let clsid = clsid.read();
         // Before there is anything that nobody would release.
-        out.probe_write();
+        touch(out);
         let (table, name) = (table()?, name(&clsid)?);
         check(table.ptr().register(keep, object, name.ptr(), out))
     })())

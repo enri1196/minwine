@@ -162,7 +162,7 @@ pub extern "system" fn string<T: Kind>(s: GuestPtr<u16>, lcid: u32, flags: u32, 
 /// `HRESULT Var<T>FromDisp(IDispatch *pdispIn, LCID lcid, T *pOut)`
 pub extern "system" fn object<T: Kind>(obj: GuestPtr<IDispatch>, lcid: u32, out: GuestPtr<T::Out>) -> u32 {
     answer::<T>(out, || {
-        let v = dispatch::default_value(obj, lcid)?;
+        let v = dispatch::default_value(obj, lcid, dispatch::mismatch)?;
         v.changed(&How { lcid, flags: 0, words: true }, T::VT)?.val()
     })
 }
@@ -181,7 +181,7 @@ pub extern "system" fn object_text(
     out: GuestPtr<GuestPtr<BStr>>,
 ) -> u32 {
     code(give_text(out, || {
-        let v = dispatch::default_value(obj, lcid)?;
+        let v = dispatch::default_value(obj, lcid, dispatch::mismatch)?;
         v.changed(&How { lcid, flags, words: true }, vt::BSTR)?.into_text().ok_or(hr::DISP_E_TYPEMISMATCH)
     }))
 }

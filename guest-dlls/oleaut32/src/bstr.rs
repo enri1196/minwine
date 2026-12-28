@@ -9,6 +9,7 @@ use guest_common::field;
 use guest_common::object::{Answer, OK, code};
 use guest_common::ptr::{self, GuestPtr, GuestSlice, start_of, wide_str};
 
+use crate::base::touch;
 use crate::imports::{self as k, HeapBlock};
 
 /// How many bytes the BSTR `p` has.
@@ -145,7 +146,7 @@ fn exchange(at: GuestPtr<GuestPtr<BStr>>, old: GuestPtr<BStr>, new: Option<Bstr>
 /// stores NULL; the source may lie in the old string. A NULL `pbstr`
 /// faults, as on Windows.
 pub extern "system" fn SysReAllocString(at: GuestPtr<GuestPtr<BStr>>, s: GuestPtr<u16>) -> i32 {
-    at.probe_write();
+    touch(at);
     let old = at.read_once();
     if s.is_null() {
         return exchange(at, old, None);
@@ -156,7 +157,7 @@ pub extern "system" fn SysReAllocString(at: GuestPtr<GuestPtr<BStr>>, s: GuestPt
 /// `INT SysReAllocStringLen(BSTR *pbstr, const OLECHAR *psz, unsigned int len)`:
 /// a NULL source keeps the old content up to `len`.
 pub extern "system" fn SysReAllocStringLen(at: GuestPtr<GuestPtr<BStr>>, s: GuestPtr<u16>, n: u32) -> i32 {
-    at.probe_write();
+    touch(at);
     let (old, len) = (at.read_once(), 2 * u64::from(n));
     let from = if s.is_null() { bytes(old) } else { GuestSlice::new(s.cast(), len as usize) };
     Bstr::starting(len, from).map_or(0, |new| exchange(at, old, Some(new)))
@@ -168,7 +169,7 @@ pub fn give_text(out: GuestPtr<GuestPtr<BStr>>, f: impl FnOnce() -> Result<Bstr,
         return Err(hr::E_INVALIDARG);
     }
     // Before there is a text that nobody would free.
-    out.probe_write();
+    touch(out);
     f()?.give(out);
     OK
 }

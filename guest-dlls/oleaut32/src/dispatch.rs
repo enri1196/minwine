@@ -10,9 +10,27 @@ use crate::variant::Held;
 pub const DISPID_VALUE: i32 = 0;
 pub const DISPATCH_PROPERTYGET: u16 = 2;
 
-/// The object's default property. Learn's list of errors has none for an
-/// object without one, so whatever its `Invoke` says is a type mismatch.
-pub fn default_value(object: GuestPtr<IDispatch>, lcid: u32) -> Result<Held, u32> {
+/// What a default property that failed is to a caller: `Invoke`'s answer and what
+/// it left in the result.
+pub type Failure = fn(u32, Held) -> u32;
+
+/// `VariantChangeType`'s way: the result is cleared, and the answer is always the
+/// same (native run D16).
+pub fn mismatch(_answer: u32, left: Held) -> u32 {
+    drop(left);
+    hr::DISP_E_TYPEMISMATCH
+}
+
+/// The way of `VarAdd` and its kin: the answer is `Invoke`'s, and what it left is
+/// nobody's, as COM has it of the out-parameters of a call that failed (native run
+/// D16).
+pub fn own_answer(answer: u32, left: Held) -> u32 {
+    left.forgotten();
+    answer
+}
+
+/// The object's default property.
+pub fn default_value(object: GuestPtr<IDispatch>, lcid: u32, failed: Failure) -> Result<Held, u32> {
     if object.is_null() {
         return Err(hr::DISP_E_BADVARTYPE);
     }
@@ -28,11 +46,5 @@ pub fn default_value(object: GuestPtr<IDispatch>, lcid: u32) -> Result<Held, u32
         GuestPtr::null(),
         GuestPtr::null(),
     );
-    if answer & 0x8000_0000 != 0 {
-        // What a call that failed leaves there is nobody's (COM's rule for
-        // out-parameters).
-        v.forgotten();
-        return Err(hr::DISP_E_TYPEMISMATCH);
-    }
-    Ok(v)
+    if answer & 0x8000_0000 != 0 { Err(failed(answer, v)) } else { Ok(v) }
 }
