@@ -503,7 +503,10 @@ static void child(char what, int how) {
     say("  ends with "), number((int)code), say("\n");
 }
 
-void entry(void) {
+#ifndef LAST_ENTRY
+#define LAST_ENTRY entry
+#endif
+void LAST_ENTRY(void) {
     const char *line = GetCommandLineA();
     int n = 0;
     while (line[n])

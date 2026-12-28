@@ -1,5 +1,5 @@
 # D1464: what the typed rework repaired in msvcrt.dll in a 32-bit process
-# (tests/guest-progs/m11_msvcrt_repairs.c), as native runs C8 to C31 have it
+# (tests/guest-progs/m11_msvcrt_repairs.c), as native runs C8 to C32 have it
 # (docs/m11-evidence/typed/). 22 of its lines are wrong with the msvcrt.dll from before.
 # Checked by the program itself; no goldens: it must exit 0.
 exe = m11_wow64_msvcrt_repairs.exe

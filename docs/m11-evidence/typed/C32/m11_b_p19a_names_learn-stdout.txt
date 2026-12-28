@@ -1,0 +1,5 @@
+observe _stat of 2.25 GiB: -1879048192
+WRONG: tmpnam_s: 0, not 1
+WRONG: _wtempnam, both directories missing: 0, not 1
+WRONG: _wtempnam, both directories missing: ENOENT, not EINVAL
+124 checks, 3 failures
