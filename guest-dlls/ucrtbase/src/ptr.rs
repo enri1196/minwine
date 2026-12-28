@@ -2,7 +2,7 @@
 //! through `guest_common::ptr`.
 
 // Shared with msvcrt.dll (D1322).
-pub use crt_text::ptr::{cstr, mxcsr, span, strlen};
+pub use crt_text::ptr::{cstr, mxcsr, span};
 
 // SAFETY: three pointers; any address is a value.
 unsafe impl guest_common::ptr::Pod for crate::startup::OnexitTable {}

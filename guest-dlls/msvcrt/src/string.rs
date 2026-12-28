@@ -5,7 +5,7 @@
 //! wrappers over guest memory, which compare bytes as `unsigned char`.
 
 use crt::errtext::message;
-use crt_text::ptr::{cstr, span, strlen};
+use crt_text::ptr::{cstr, span};
 use crt_text::stdio::{self, Usage};
 use crt_text::string::*;
 use crt_text::unit::{clear_units, copy_units};
@@ -63,15 +63,13 @@ pub extern "C" fn memchr(s: GuestPtr<u8>, c: i32, n: usize) -> GuestPtr<u8> {
 /// `char *strcpy(char *dst, const char *src)`
 #[unsafe(no_mangle)]
 pub extern "C" fn strcpy(dst: GuestPtr<u8>, src: GuestPtr<u8>) -> GuestPtr<u8> {
-    copy_units(dst, src, strlen(src) + 1);
-    dst
+    crt_text::string::strcpy(dst, src)
 }
 
 /// `char *strcat(char *dst, const char *src)`
 #[unsafe(no_mangle)]
 pub extern "C" fn strcat(dst: GuestPtr<u8>, src: GuestPtr<u8>) -> GuestPtr<u8> {
-    strcpy(dst.add(strlen(dst)), src);
-    dst
+    crt_text::string::strcat(dst, src)
 }
 
 /// `char *strncpy(char *dst, const char *src, size_t n)`: pads with NULs.
@@ -148,8 +146,7 @@ pub extern "C" fn wcsncmp(a: GuestPtr<u16>, b: GuestPtr<u16>, n: usize) -> i32 {
 /// `wchar_t *wcscpy(wchar_t *dst, const wchar_t *src)`
 #[unsafe(no_mangle)]
 pub extern "C" fn wcscpy(dst: GuestPtr<u16>, src: GuestPtr<u16>) -> GuestPtr<u16> {
-    copy_units(dst, src, wlen(src) + 1);
-    dst
+    crt_text::string::wcscpy(dst, src)
 }
 
 /// `wchar_t *wcsstr(const wchar_t *s, const wchar_t *sub)`

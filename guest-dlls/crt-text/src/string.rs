@@ -1149,9 +1149,34 @@ pub fn wcsrev(s: GuestPtr<u16>) -> GuestPtr<u16> {
     s
 }
 
+/// `strcpy`, of `len` units: the NUL is not `src`'s, which the program may have written over
+/// since they were counted.
+fn copy_whole<U: Unit>(dst: GuestPtr<U>, src: GuestPtr<U>, len: usize) {
+    copy_units(dst, src, len);
+    dst.add(len).write(U::NUL);
+}
+
+/// `strcpy`.
+pub fn strcpy(dst: GuestPtr<u8>, src: GuestPtr<u8>) -> GuestPtr<u8> {
+    copy_whole(dst, src, strlen(src));
+    dst
+}
+
+/// `strcat`.
+pub fn strcat(dst: GuestPtr<u8>, src: GuestPtr<u8>) -> GuestPtr<u8> {
+    strcpy(dst.add(strlen(dst)), src);
+    dst
+}
+
+/// `wcscpy`.
+pub fn wcscpy(dst: GuestPtr<u16>, src: GuestPtr<u16>) -> GuestPtr<u16> {
+    copy_whole(dst, src, wlen(src));
+    dst
+}
+
 /// `wcscat`.
 pub fn wcscat(dst: GuestPtr<u16>, src: GuestPtr<u16>) -> GuestPtr<u16> {
-    copy_units(dst.add(wlen(dst)), src, wlen(src) + 1);
+    wcscpy(dst.add(wlen(dst)), src);
     dst
 }
 
