@@ -1,5 +1,5 @@
 // level: crt
-// link: advapi32
+// link: advapi32 shlwapi
 // cflags: -fms-extensions
 //
 // M11, D1447: kernelbase's registry functions, where a value or a predefined key changes
@@ -14,11 +14,18 @@
 //   check K-self      a tree that is copied below itself
 //   check K-answers   what the functions say of odd arguments
 //   check K-more      sizes and copies that the first run left open
+//   check K-classes   a key of HKEY_CLASSES_ROOT that is open while the root is replaced
+//   check K-link      a link whose parent is not there yet
+//   check K-user      another user's hive that is loaded before the user's own key is opened
+//   check K-ask       sizes and copies that the second run left open
 // minwine's own:
 //   check K-override  a predefined key that is replaced while it is used
 //   check K-count     a list of values that is said to be longer than memory
 //   check L-registry  what stays open or allocated when a pointer is bad
+//   check U-close     an HUSKEY that two threads close
+//   check L-uskey     what the functions of HUSKEYs leave when a pointer is bad
 #include "edges.h"
+#include <shlwapi.h>
 
 static volatile LONG stop;
 #define PATH L"Software\\m11-kernelbase-registry"
@@ -501,6 +508,10 @@ static void bad_call(int which) {
     case 19: RegDeleteKeyValueA(key, "x", (char *)nowhere); break;
     case 20: RegCreateKeyExA(key, "x", 0, (char *)nowhere, 1, KEY_READ, NULL, &k, NULL); break;
     case 21: RegLoadKeyA(key, "x", (char *)nowhere); break;
+    case 22: RegSetValueExA(key, (char *)nowhere, 0, REG_BINARY, d, 4); break;
+    case 23: RegCopyTreeW(key, (WCHAR *)nowhere, key); break;
+    case 24: GetComputerNameW((WCHAR *)nowhere, &n); break;
+    case 25: SetComputerNameA((char *)nowhere); break;
     }
 }
 static void l_registry(void) {
@@ -508,7 +519,8 @@ static void l_registry(void) {
         "RegOpenKeyExW", "RegOpenKeyExA", "RegCreateKeyExW", "RegCreateKeyExW (disposition)", "RegOpenCurrentUser",
         "RegQueryValueExW", "RegQueryValueExA", "RegGetValueW", "RegGetValueA", "RegGetValueW (expanded)", "RegEnumKeyExW",
         "RegEnumKeyExA", "RegEnumValueW", "RegEnumValueA", "RegQueryInfoKeyW", "RegQueryMultipleValuesW",
-        "RegQueryMultipleValuesA", "RegSetValueExA", "RegSetKeyValueW", "RegDeleteKeyValueA", "RegCreateKeyExA", "RegLoadKeyA"};
+        "RegQueryMultipleValuesA", "RegSetValueExA", "RegSetKeyValueW", "RegDeleteKeyValueA", "RegCreateKeyExA", "RegLoadKeyA",
+        "RegSetValueExA (binary)", "RegCopyTreeW", "GetComputerNameW", "SetComputerNameA"};
     HKEY k;
     fresh();
     RegCreateKeyExW(key, L"x", 0, NULL, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, NULL, &k, NULL);
@@ -621,9 +633,299 @@ static void k_more(void) {
     gone();
 }
 
+// ------------------------------------------------------------ which key it is
+
+#define CLASS L"Software\\Classes\\m11-kernelbase"
+static void k_classes(void) {
+    HKEY before = NULL, other, sub, k = NULL;
+    fresh();
+    RegCreateKeyExW(key, L"other", 0, NULL, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, NULL, &other, NULL);
+    RegCreateKeyExW(HKEY_CURRENT_USER, CLASS, 0, NULL, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, NULL, &k, NULL);
+    RegCreateKeyExW(k, L"sub", 0, NULL, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, NULL, &sub, NULL);
+    RegCloseKey(k), RegCloseKey(sub);
+    check(!RegOpenKeyExW(HKEY_CLASSES_ROOT, L"m11-kernelbase", 0, KEY_READ, &before), "K-classes the class is there");
+    check(!RegOverridePredefKey(HKEY_CLASSES_ROOT, other), "K-classes another root");
+    k = NULL;
+    LSTATUS r = RegOpenKeyExW(before, L"sub", 0, KEY_READ, &k);
+    printf("K-classes: a key below the open one: %ld\n", r);
+    check(!r, "K-classes the open key is where it was");
+    RegCloseKey(k);
+    r = RegOpenKeyExW(HKEY_CLASSES_ROOT, L"m11-kernelbase", 0, KEY_READ, &k);
+    printf("K-classes: the class below the other root: %ld\n", r);
+    check(r == ERROR_FILE_NOT_FOUND, "K-classes the root is another");
+    RegOverridePredefKey(HKEY_CLASSES_ROOT, NULL);
+    RegCloseKey(before), RegCloseKey(other);
+    RegDeleteTreeW(HKEY_CURRENT_USER, CLASS);
+    gone();
+}
+static void k_link(void) {
+    HKEY link = NULL, k = NULL;
+    fresh();
+    LSTATUS r = RegCreateKeyExW(key, L"above\\link", 0, NULL, REG_OPTION_VOLATILE | REG_OPTION_CREATE_LINK,
+                                KEY_ALL_ACCESS | KEY_CREATE_LINK, NULL, &link, NULL);
+    printf("K-link: a link below a key that is not there: %ld\n", r);
+    check(!r, "K-link a link");
+    r = RegOpenKeyExW(key, L"above", 0, KEY_ALL_ACCESS, &k);
+    printf("K-link: the key above it: %ld\n", r);
+    check(!r, "K-link the key above it is no link");
+    // The value that makes a link lead somewhere is one like others in a key that is none.
+    static const WCHAR there[] = L"\\Registry\\Machine\\Software\\Microsoft";
+    r = RegSetValueExW(k, L"SymbolicLinkValue", 0, REG_LINK, (BYTE *)there, sizeof there - 2);
+    printf("K-link: its value SymbolicLinkValue: %ld\n", r);
+    RegCloseKey(k);
+    r = RegOpenKeyExW(key, L"above\\link", REG_OPTION_OPEN_LINK, KEY_READ, &k);
+    printf("K-link: the link below it: %ld\n", r);
+    check(!r, "K-link the key above it leads nowhere else");
+    RegCloseKey(k);
+    printf("K-link: the link, which leads nowhere: %ld\n", RegOpenKeyExW(key, L"above\\link", 0, KEY_READ, &k));
+    printf("K-link: the link itself: %ld\n", RegOpenKeyExW(key, L"above\\link", REG_OPTION_OPEN_LINK, KEY_READ, &k));
+    LSTATUS(NTAPI * delete_key)(HANDLE) = (void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtDeleteKey");
+    delete_key(link);
+    RegCloseKey(link);
+    gone();
+}
+static void allow(const WCHAR *name) {
+    HANDLE token;
+    TOKEN_PRIVILEGES p = {.PrivilegeCount = 1, .Privileges[0].Attributes = SE_PRIVILEGE_ENABLED};
+    OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &token);
+    LookupPrivilegeValueW(NULL, name, &p.Privileges[0].Luid);
+    AdjustTokenPrivileges(token, FALSE, &p, 0, NULL, NULL);
+    CloseHandle(token);
+}
+#define ANOTHER L"S-1-5-21-0-0-0-1000"
+static void k_user(void) {
+    HKEY k;
+    fresh_with(0);
+    RegCreateKeyExW(key, L"hive", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &k, NULL);
+    allow(L"SeBackupPrivilege"), allow(L"SeRestorePrivilege");
+    DeleteFileW(L"user.hiv");
+    check(!RegSaveKeyExW(k, L"user.hiv", NULL, REG_LATEST_FORMAT), "K-user a hive");
+    RegCloseKey(k);
+    LSTATUS r = RegLoadKeyW(HKEY_USERS, ANOTHER, L"user.hiv");
+    check(!r, "K-user another user's key");
+    if (!r) {
+        check(!alone("K-user-child"), "K-user the user is the same");
+        check(!RegUnLoadKeyW(HKEY_USERS, ANOTHER), "K-user the hive can go");
+    }
+    DeleteFileW(L"user.hiv");
+    gone();
+}
+static void k_user_child(void) {
+    HKEY user, k;
+    LSTATUS r = RegOpenKeyExW(HKEY_CURRENT_USER, PATH, 0, KEY_READ, &k);
+    printf("K-user: the test's key below HKEY_CURRENT_USER: %ld\n", r);
+    check(!r, "K-user HKEY_CURRENT_USER");
+    r = RegOpenCurrentUser(KEY_READ, &user);
+    check(!r && !RegOpenKeyExW(user, PATH, 0, KEY_READ, &k), "K-user RegOpenCurrentUser");
+}
+
+// What run B30 left open.
+static void k_ask(void) {
+    HKEY a, b, k;
+    BYTE d[100];
+    char text[40], what[100];
+    WCHAR w[40];
+    DWORD n, m, t;
+    fresh_with(0);
+    // The key after a failure.
+    k = (HKEY)5;
+    SAY_KEY("K-ask: RegCreateKeyExW(options 0x100)", RegCreateKeyExW(key, L"x", 0, NULL, 0x100, KEY_READ, NULL, &k, NULL));
+    printf("K-ask: the key is then %s\n", !k ? "NULL" : k == (HKEY)5 ? "as it was" : "another");
+    k = (HKEY)5;
+    SAY_KEY("K-ask: RegCreateKeyExW(a long name)", RegCreateKeyExW(key, name_of(300), 0, NULL, 0, KEY_READ, NULL, &k, NULL));
+    printf("K-ask: the key is then %s\n", !k ? "NULL" : k == (HKEY)5 ? "as it was" : "another");
+    k = (HKEY)5;
+    SAY_KEY("K-ask: RegCreateKeyExW(reserved 1)", RegCreateKeyExW(key, L"x", 1, NULL, 0, KEY_READ, NULL, &k, NULL));
+    printf("K-ask: the key is then %s\n", !k ? "NULL" : k == (HKEY)5 ? "as it was" : "another");
+    k = (HKEY)5;
+    SAY_KEY("K-ask: RegCreateKeyExW(no such key)", RegCreateKeyExW((HKEY)0x12344, L"x", 0, NULL, 0, KEY_READ, NULL, &k, NULL));
+    printf("K-ask: the key is then %s\n", !k ? "NULL" : k == (HKEY)5 ? "as it was" : "another");
+    n = 10;
+    SAY_KEY("K-ask: RegQueryValueExW(missing, nowhere)", RegQueryValueExW(key, L"missing", NULL, NULL, nowhere, &n));
+    n = 10;
+    SAY_KEY("K-ask: RegQueryValueExA(missing, nowhere)", RegQueryValueExA(key, "missing", NULL, NULL, nowhere, &n));
+    t = 9, n = 10;
+    SAY_KEY("K-ask: RegGetValueW(a missing key)", RegGetValueW(key, L"missing", L"v", RRF_RT_ANY, &t, d, &n));
+    printf("K-ask: the type is then %lu, the size %lu\n", t, n);
+    t = 9, n = 10;
+    SAY_KEY("K-ask: RegGetValueW(a missing value)", RegGetValueW(key, NULL, L"missing", RRF_RT_ANY, &t, d, &n));
+    printf("K-ask: the type is then %lu, the size %lu\n", t, n);
+    // A text that becomes longer than what is stored.
+    SetEnvironmentVariableW(L"M11X", L"0123456789");
+    RegSetValueExW(key, L"e", 0, REG_EXPAND_SZ, (BYTE *)L"%M11X%z", 16);
+    RegSetValueExW(key, L"f", 0, REG_EXPAND_SZ, (BYTE *)L"%M11X%z", 14);
+    for (int open = 0; open < 2; open++)
+        for (int room = -1; room < 28; room++) {
+            memset(text, '-', sizeof text), n = room;
+            LSTATUS r = RegGetValueA(key, NULL, open ? "f" : "e", RRF_RT_ANY, &t, room < 0 ? NULL : text, &n);
+            sprintf(what, "K-ask: RegGetValueA(%s, %d), type %lu", open ? "f" : "e", room, t);
+            bytes(what, r, n, text);
+            memset(w, '-', sizeof w), n = room;
+            r = RegGetValueW(key, NULL, open ? L"f" : L"e", RRF_RT_ANY, &t, room < 0 ? NULL : w, &n);
+            sprintf(what, "K-ask: RegGetValueW(%s, %d), type %lu", open ? "f" : "e", room, t);
+            bytes(what, r, n, (char *)w);
+        }
+    // A name that does not fit, whose data does.
+    RegDeleteTreeW(key, NULL);
+    RegSetValueExW(key, L"name", 0, REG_SZ, (BYTE *)L"text", 10);
+    for (int room = 0; room < 6; room++) {
+        n = room, m = 100, t = 9, memset(d, '-', sizeof d), memset(w, '-', sizeof w);
+        LSTATUS r = RegEnumValueW(key, 0, w, &n, NULL, &t, d, &m);
+        sprintf(what, "K-ask: RegEnumValueW(name in %d), type %lu, data's size %lu, first 0x%X", room, t, m, d[0]);
+        bytes(what, r, n, (char *)w);
+        n = room, m = 100, t = 9, memset(d, '-', sizeof d), memset(text, '-', sizeof text);
+        r = RegEnumValueA(key, 0, text, &n, NULL, &t, d, &m);
+        sprintf(what, "K-ask: RegEnumValueA(name in %d), type %lu, data's size %lu, first 0x%X", room, t, m, d[0]);
+        bytes(what, r, n, text);
+    }
+    RegCreateKeyExW(key, L"k", 0, L"class", 0, KEY_ALL_ACCESS, NULL, &k, NULL), RegCloseKey(k);
+    for (int room = 0; room < 8; room++) {
+        n = 40, m = room, memset(d, '-', sizeof d), memset(text, '-', sizeof text);
+        LSTATUS r = RegEnumKeyExA(key, 0, text, &n, NULL, (char *)d, &m, NULL);
+        sprintf(what, "K-ask: RegEnumKeyExA(class in %d), the name's size %lu, first 0x%X", room, n, text[0]);
+        bytes(what, r, m, (char *)d);
+        n = 40, m = room, memset(d, '-', sizeof d), memset(w, '-', sizeof w);
+        r = RegEnumKeyExW(key, 0, w, &n, NULL, (WCHAR *)d, &m, NULL);
+        sprintf(what, "K-ask: RegEnumKeyExW(class in %d), the name's size %lu, first 0x%X", room, n, w[0]);
+        bytes(what, r, m, (char *)d);
+    }
+    VALENTA one_a = {.ve_valuename = (char *)"name"};
+    for (int room = 0; room < 12; room++) {
+        memset(text, '-', sizeof text), n = room, one_a.ve_valuelen = 99;
+        LSTATUS r = RegQueryMultipleValuesA(key, &one_a, 1, text, &n);
+        sprintf(what, "K-ask: RegQueryMultipleValuesA(%d), %lu", room, one_a.ve_valuelen);
+        bytes(what, r, n, text);
+    }
+    static VALENTW many[70000];
+    static BYTE all[700000];
+    for (int i = 0; i < 70000; i++)
+        many[i].ve_valuename = (WCHAR *)L"name";
+    static const DWORD counts[] = {4096, 4097, 5000, 65536, 65537, 70000};
+    for (int i = 0; i < 6; i++) {
+        n = sizeof all;
+        sprintf(what, "K-ask: RegQueryMultipleValuesW(%lu values)", counts[i]);
+        SAY_KEY(what, RegQueryMultipleValuesW(key, many, counts[i], (WCHAR *)all, &n));
+        printf("K-ask: the size is then %lu\n", n);
+    }
+    // Copies of trees near themselves.
+#define COPY(what, from, sub, to)                                                                         \
+    do {                                                                                                  \
+        RegDeleteTreeW(key, NULL);                                                                        \
+        RegCreateKeyExW(key, L"a\\c\\d", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &k, NULL), RegCloseKey(k);     \
+        RegCreateKeyExW(key, L"ab\\e", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &k, NULL), RegCloseKey(k);       \
+        RegCreateKeyExW(key, L"g", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &k, NULL), RegCloseKey(k);           \
+        RegSetKeyValueW(key, L"g", L"v", REG_SZ, L"text", 10);                                            \
+        RegCreateKeyExW(key, from, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &a, NULL);                           \
+        RegCreateKeyExW(key, to, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &b, NULL);                             \
+        SAY_KEY("K-ask: RegCopyTreeW(" what ")", RegCopyTreeW(a, sub, b));                                \
+        DWORD keys_ = 0, values_ = 0;                                                                     \
+        RegQueryInfoKeyW(b, NULL, NULL, NULL, &keys_, NULL, NULL, &values_, NULL, NULL, NULL, NULL);      \
+        printf("K-ask: there are then %lu keys and %lu values\n", keys_, values_);                        \
+        RegCloseKey(a), RegCloseKey(b);                                                                   \
+    } while (0)
+    COPY("the key, to a\\c\\d", L"", NULL, L"a\\c\\d");
+    COPY("a, to the key", L"a", NULL, L"");
+    COPY("a\\c, to the key", L"a\\c", NULL, L"");
+    COPY("a\\c, to a", L"a\\c", NULL, L"a");
+    COPY("a, onto itself", L"a", NULL, L"a");
+    COPY("g without keys, to the key", L"g", NULL, L"");
+    COPY("g without keys, as a subkey, to the key", L"", L"g", L"");
+    COPY("a, as a subkey, to the key", L"", L"a", L"");
+    COPY("a, as a subkey, to a", L"", L"a", L"a");
+    COPY("a, as a subkey, to ab", L"", L"a", L"ab");
+    COPY("ab, to a", L"ab", NULL, L"a");
+    COPY("a, to ab", L"a", NULL, L"ab");
+    COPY("a, to a\\c", L"a", NULL, L"a\\c");
+    COPY("a, to a\\new", L"a", NULL, L"a\\new");
+    gone();
+    // The computer's name.
+    SAY("K-ask: GetComputerNameW(no size)", GetComputerNameW(w, NULL));
+    SAY("K-ask: GetComputerNameW(size nowhere)", GetComputerNameW(w, (DWORD *)nowhere));
+    n = 40;
+    SAY("K-ask: GetComputerNameW(no buffer)", GetComputerNameW(NULL, &n));
+    printf("K-ask: the size is then %s\n", n == 40 ? "as it was" : "another");
+    n = 40;
+    SAY("K-ask: GetComputerNameW(nowhere)", GetComputerNameW((WCHAR *)nowhere, &n));
+    n = 40;
+    SAY("K-ask: GetComputerNameA(nowhere)", GetComputerNameA((char *)nowhere, &n));
+    n = 40;
+    SAY("K-ask: GetComputerNameExW(no type 99)", GetComputerNameExW(99, w, &n));
+    SAY("K-ask: GetComputerNameExW(size nowhere)", GetComputerNameExW(0, w, (DWORD *)nowhere));
+}
+
+// ------------------------------------------------------------ HUSKEYs
+
+static HUSKEY volatile user_key;
+static volatile LONG turn, told;
+static volatile DWORD theirs;
+static DWORD WINAPI closes(void *p) {
+    (void)p;
+    for (LONG seen = 0;; seen++) {
+        while (turn == seen)
+            YieldProcessor();
+        if (stop)
+            return 0;
+        theirs = SHRegCloseUSKey(user_key);
+        InterlockedIncrement(&told);
+    }
+}
+static void u_close(void) {
+    int both = 0, none = 0, rounds = 0;
+    fresh();
+    HANDLE t = run(closes, NULL);
+    for (DWORD end = GetTickCount() + 4000; GetTickCount() < end && !both; rounds++) {
+        HUSKEY k;
+        if (SHRegOpenUSKeyW(PATH, KEY_READ, NULL, &k, FALSE)) {
+            check(0, "U-close a key");
+            break;
+        }
+        user_key = k;
+        LONG before = told;
+        InterlockedIncrement(&turn);
+        for (volatile int i = rounds % 300; i > 0; i--)
+            ;
+        DWORD own = SHRegCloseUSKey(k);
+        while (told == before)
+            YieldProcessor();
+        both += !own && !theirs, none += own && theirs;
+    }
+    stop = 1;
+    InterlockedIncrement(&turn);
+    join(t);
+    printf("  %s by both threads, %d by none\n", both ? "a key was closed" : "no key was closed", none);
+    check(!both && !none, "U-close one thread closes it");
+    check(HeapValidate(GetProcessHeap(), 0, NULL), "U-close the heap is well");
+    gone();
+}
+static void bad_us_call(int which) {
+    DWORD n = 100;
+    BYTE d[100];
+    switch (which) {
+    case 0: SHRegGetUSValueW(PATH, (WCHAR *)nowhere, NULL, d, &n, FALSE, NULL, 0); break;
+    case 1: SHRegGetUSValueW(PATH, L"v", NULL, nowhere, &n, FALSE, NULL, 0); break;
+    case 2: SHRegGetUSValueA("Software\\m11-kernelbase-registry", "v", NULL, nowhere, &n, FALSE, NULL, 0); break;
+    case 3: SHRegGetBoolUSValueW(PATH, (WCHAR *)nowhere, FALSE, FALSE); break;
+    case 4: SHRegSetUSValueW(PATH, (WCHAR *)nowhere, REG_SZ, L"x", 4, SHREGSET_FORCE_HKCU); break;
+    case 5: SHRegSetUSValueW(PATH, L"n", REG_SZ, nowhere, 4, SHREGSET_FORCE_HKCU); break;
+    case 6: SHRegSetUSValueA("Software\\m11-kernelbase-registry", "n", REG_SZ, nowhere, 4, SHREGSET_FORCE_HKCU); break;
+    }
+}
+static void l_uskey(void) {
+    static const char *const names[] = {
+        "SHRegGetUSValueW (name)", "SHRegGetUSValueW (data)", "SHRegGetUSValueA (data)", "SHRegGetBoolUSValueW",
+        "SHRegSetUSValueW (name)", "SHRegSetUSValueW (data)", "SHRegSetUSValueA (data)"};
+    fresh();
+    RegSetValueExW(key, L"v", 0, REG_SZ, (BYTE *)L"text", 10);
+    for (int i = 0; i < (int)(sizeof names / sizeof *names); i++)
+        leaves("L-uskey", names[i], bad_us_call, i);
+    gone();
+}
+
 static const struct part parts[] = {
     {"K-names", k_names, ASKED},       {"K-utf8", k_utf8, ASKED},       {"K-utf8-child", k_utf8_child, INNER},
     {"K-grow", k_grow, ASKED},         {"K-self", k_self, ASKED},       {"K-answers", k_answers, ASKED},   {"K-more", k_more, ASKED},
+    {"K-classes", k_classes, ASKED},   {"K-link", k_link, ASKED},       {"K-user", k_user, ASKED},
+    {"K-user-child", k_user_child, INNER}, {"K-ask", k_ask, ASKED},     {"U-close", u_close, OWN},     {"L-uskey", l_uskey, OWN},
     {"K-override", k_override, OWN},   {"K-count", k_count, OWN},       {"L-registry", l_registry, OWN},
 };
 EDGES("m11_kernelbase_registry", parts)
