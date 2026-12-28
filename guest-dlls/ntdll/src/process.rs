@@ -31,11 +31,11 @@ pub(crate) fn init() -> bool {
     // real one and writes its owner here at each change; nothing in
     // minwine enters this section.
     let loader = loader.into_raw();
-    critsec::RtlInitializeCriticalSection(nt_types::narrow(loader));
+    critsec::RtlInitializeCriticalSection(GuestPtr::new(loader));
     field!(peb, Peb.loader_lock).write(nt_types::narrow(loader));
     // The PEB's for the rest of the process.
     let (lock, bitmaps) = (lock.into_raw(), GuestPtr::<RtlBitmap>::new(bitmaps.into_raw()));
-    critsec::RtlInitializeCriticalSection(nt_types::narrow(lock));
+    critsec::RtlInitializeCriticalSection(GuestPtr::new(lock));
     field!(peb, Peb.fast_peb_lock).write(nt_types::narrow(lock));
     let (tls, expansion) = (bitmaps, bitmaps.add(1));
     let (tls_bits, expansion_bits) = (field!(peb, Peb.tls_bitmap_bits), field!(peb, Peb.tls_expansion_bitmap_bits));
@@ -56,11 +56,16 @@ pub(crate) fn init() -> bool {
 type TlsBitmaps = [RtlBitmap; 2];
 const _: () = assert!(size_of::<TlsBitmaps>() == nt_types::pick(32, 16));
 
+/// The PEB lock, `None` before [`init`].
+pub(crate) fn peb_lock() -> Option<GuestPtr<RtlCriticalSection>> {
+    let lock = GuestPtr::new(nt_types::wide(field!(peb(), Peb.fast_peb_lock).read()));
+    (!lock.is_null()).then_some(lock)
+}
+
 /// `VOID RtlAcquirePebLock(VOID)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAcquirePebLock() {
-    let lock = field!(peb(), Peb.fast_peb_lock).read();
-    if lock != 0 {
+    if let Some(lock) = peb_lock() {
         critsec::RtlEnterCriticalSection(lock);
     }
 }
@@ -68,8 +73,7 @@ pub extern "system" fn RtlAcquirePebLock() {
 /// `VOID RtlReleasePebLock(VOID)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlReleasePebLock() {
-    let lock = field!(peb(), Peb.fast_peb_lock).read();
-    if lock != 0 {
+    if let Some(lock) = peb_lock() {
         critsec::RtlLeaveCriticalSection(lock);
     }
 }
@@ -77,8 +81,7 @@ pub extern "system" fn RtlReleasePebLock() {
 /// `LOGICAL RtlTryAcquirePebLock(VOID)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlTryAcquirePebLock() -> u32 {
-    let lock = field!(peb(), Peb.fast_peb_lock).read();
-    if lock == 0 { 1 } else { critsec::RtlTryEnterCriticalSection(lock) }
+    peb_lock().map_or(1, |lock| critsec::RtlTryEnterCriticalSection(lock))
 }
 
 /// `VOID RtlExitUserProcess(NTSTATUS ExitStatus)`: the other threads end,

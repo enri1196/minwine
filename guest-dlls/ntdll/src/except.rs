@@ -921,10 +921,25 @@ fn raise_nested(status: NtStatus, record: u64) -> ! {
 #[cfg(not(target_arch = "x86"))]
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 extern "system" fn ki_user_exception_dispatcher(record: u64, context: u64) -> ! {
-    if debug::fault(record, context) || dispatch_exception(record, context) {
+    if load_failed(record, context) || debug::fault(record, context) || dispatch_exception(record, context) {
         RtlRestoreContext(context, 0)
     }
     second_chance(record, context)
+}
+
+/// An access violation in one of [`ptr::try_load`]'s loads is its answer, not
+/// an exception: the thread goes on with `context` as it is now.
+#[cfg(not(target_arch = "x86"))]
+#[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
+fn load_failed(record: u64, context: u64) -> bool {
+    let rip = field!(GuestPtr::<Context>::new(context), Context.rip);
+    let Some(failed) = ptr::failed_load(rip.read()) else { return false };
+    let code = field!(record_at(record), ExceptionRecord.exception_code).read();
+    let unreadable = [NtStatus::ACCESS_VIOLATION, NtStatus::IN_PAGE_ERROR].contains(&NtStatus(code));
+    if unreadable {
+        rip.write(failed);
+    }
+    unreadable
 }
 
 /// Nothing handled the exception: log it (and its stack, when `context`
@@ -1793,7 +1808,7 @@ fn add_vectored(list: usize, first: u32, handler: u64) -> u64 {
     let e = GuestPtr::<VectoredEntry>::new(entry);
     field!(e, VectoredEntry.encoded_handler).write(crate::process::RtlEncodePointer(nt_types::narrow(handler)));
     field!(e, VectoredEntry.list).write(list as u64);
-    sync::RtlAcquireSRWLockExclusive(nt_types::narrow(l.lock.as_ptr() as u64));
+    sync::RtlAcquireSRWLockExclusive(GuestPtr::new(l.lock.as_ptr() as u64));
     let n = l.count.load(Ordering::Relaxed) as usize;
     let added = n < MAX_VECTORED;
     if added {
@@ -1804,7 +1819,7 @@ fn add_vectored(list: usize, first: u32, handler: u64) -> u64 {
         l.entries[at].store(entry, Ordering::Relaxed);
         l.count.store(n as u64 + 1, Ordering::Relaxed);
     }
-    sync::RtlReleaseSRWLockExclusive(nt_types::narrow(l.lock.as_ptr() as u64));
+    sync::RtlReleaseSRWLockExclusive(GuestPtr::new(l.lock.as_ptr() as u64));
     if !added {
         return 0;
     }
@@ -1814,7 +1829,7 @@ fn add_vectored(list: usize, first: u32, handler: u64) -> u64 {
 
 fn remove_vectored(list: usize, handle: u64) -> u32 {
     let l = &VECTORED[list];
-    sync::RtlAcquireSRWLockExclusive(nt_types::narrow(l.lock.as_ptr() as u64));
+    sync::RtlAcquireSRWLockExclusive(GuestPtr::new(l.lock.as_ptr() as u64));
     let n = l.count.load(Ordering::Relaxed) as usize;
     let found = (0..n).find(|&i| l.entries[i].load(Ordering::Relaxed) == handle);
     if let Some(i) = found {
@@ -1823,7 +1838,7 @@ fn remove_vectored(list: usize, handle: u64) -> u32 {
         }
         l.count.store(n as u64 - 1, Ordering::Relaxed);
     }
-    sync::RtlReleaseSRWLockExclusive(nt_types::narrow(l.lock.as_ptr() as u64));
+    sync::RtlReleaseSRWLockExclusive(GuestPtr::new(l.lock.as_ptr() as u64));
     match found {
         Some(_) => {
             drop(HeapBlock::from_raw(handle));
@@ -1840,13 +1855,13 @@ fn call_vectored(l: &Vectored, record: u64, context: u64) -> bool {
         return false;
     }
     let mut handlers = [0u64; MAX_VECTORED];
-    sync::RtlAcquireSRWLockShared(nt_types::narrow(l.lock.as_ptr() as u64));
+    sync::RtlAcquireSRWLockShared(GuestPtr::new(l.lock.as_ptr() as u64));
     let n = l.count.load(Ordering::Relaxed) as usize;
     for (h, e) in handlers.iter_mut().zip(&l.entries[..n]) {
         let entry = GuestPtr::<VectoredEntry>::new(e.load(Ordering::Relaxed));
         *h = crate::process::RtlDecodePointer(nt_types::narrow(field!(entry, VectoredEntry.encoded_handler).read()));
     }
-    sync::RtlReleaseSRWLockShared(nt_types::narrow(l.lock.as_ptr() as u64));
+    sync::RtlReleaseSRWLockShared(GuestPtr::new(l.lock.as_ptr() as u64));
     // `EXCEPTION_POINTERS`: two pointers, 4 bytes each on x86 (D1131).
     let mut pointers = [nt_types::narrow(record), nt_types::narrow(context)];
     let p = addr_of(&mut pointers);

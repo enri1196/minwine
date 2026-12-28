@@ -104,8 +104,8 @@ pub(crate) fn locked<R>(lock: &AtomicU64, f: impl FnOnce() -> R) -> R {
 
 /// Run `f` with the SRW lock at `lock` held.
 pub(crate) fn locked_at<R>(lock: u64, f: impl FnOnce() -> R) -> R {
-    RtlAcquireSRWLockExclusive(narrow(lock));
+    RtlAcquireSRWLockExclusive(ptr::GuestPtr::new(lock));
     let r = f();
-    RtlReleaseSRWLockExclusive(narrow(lock));
+    RtlReleaseSRWLockExclusive(ptr::GuestPtr::new(lock));
     r
 }

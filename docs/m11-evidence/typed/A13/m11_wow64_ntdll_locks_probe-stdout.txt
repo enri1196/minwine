@@ -1,0 +1,57 @@
+fls.exit-callback FlsAlloc waits=no
+fls.exit-callback FlsSetValue-first waits=no result=1
+fls.exit-callback FlsGetValue waits=no result=0
+fls.exit-callback thread waits=no
+fls.exit-callback FlsFree waits=yes
+fls.exit-callback calls=1
+fls.free-callback FlsAlloc waits=no
+fls.free-callback FlsAlloc same-index=no
+fls.free-callback FlsSetValue-first waits=no result=1
+fls.free-callback FlsGetValue waits=no result=0
+fls.free-callback FlsSetValue-freed waits=yes
+fls.free-callback FlsFree-again waits=yes
+fls.free-callback owner-exit waits=no
+fls.free-callback calls=2
+fls.order rising=yes
+fls.order exit 10:other 20:there 31:gone 
+fls.order free 20:gone 21:gone 
+fls.many threads=1100 set=1100
+srw.release-exclusive-free raises=0
+srw.release-shared-free raises=0xc0000264
+slist.init-misaligned raises=0
+slist.push-misaligned raises=0
+section.flags 0 status=0 count=-1 debug=none spin=0x20007d0
+section.flags 0x1000000 status=0 count=-1 debug=none spin=0x30007d0
+section.flags 0x2000000 status=0 count=-1 debug=none spin=0x20007d0
+section.flags 0x4000000 status=0 count=-858993460 debug=some spin=0xcccccccc
+section.flags 0x8000000 status=0 count=-1 debug=none spin=0xa0007d0
+section.flags 0x10000000 status=0 count=-1 debug=some spin=0x20007d0
+section.flags 0x20000000 status=0xc00000f1 count=0 debug=- spin=0
+section.flags 0x1 status=0 count=-1 debug=none spin=0x20007d0
+section.flags 0x80000000 status=0xc00000f1 count=0 debug=- spin=0
+section.spins 0 status=0 spin=0x20007d0
+section.set-spins old=0x7d0 now=0x2000010
+section.spins 0x1 status=0 spin=0x1
+section.set-spins old=0x1 now=0x10
+section.spins 0xfa0 status=0 spin=0xfa0
+section.set-spins old=0xfa0 now=0x10
+section.spins 0xffffff status=0 spin=0xffffff
+section.set-spins old=0xffffff now=0x10
+section.spins 0x1000000 status=0xc00000f0 spin=0
+section.set-spins old=0x7d0 now=0x2000010
+section.spins 0x2000fa0 status=0xc00000f0 spin=0
+section.set-spins old=0x7d0 now=0x2000010
+section.spins 0x80000fa0 status=0xc00000f0 spin=0
+section.set-spins old=0x7d0 now=0x2000010
+section.leave-free raises=0
+section.leave-free count=-1 recursion=-1
+section.leave-other count=-1 recursion=0
+section.leave-other then-try=1
+once.complete-before 0xc0000001 0xc0000001
+once.begin-async 0x103
+once.begin-sync-after-async 0xc00000f0
+once.fail-async 0xc00000f0 0xc00000f0
+once.complete-async 0 again 0xc0000001
+once.begin-done 0 context=8
+once.check-async-done 0xc00000f0
+done

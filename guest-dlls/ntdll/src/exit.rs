@@ -17,7 +17,7 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
-use nt_types::abi::{ClientId, ObjectAttributes, Peb, RtlCriticalSection};
+use nt_types::abi::{ClientId, ObjectAttributes, Peb};
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
 
@@ -127,10 +127,6 @@ fn take(attempt: impl Fn() -> bool, owner: impl Fn() -> u64) -> bool {
     true
 }
 
-fn section_owner(section: u64) -> u64 {
-    nt_types::wide(field!(GuestPtr::<RtlCriticalSection>::new(section), RtlCriticalSection.owning_thread).read())
-}
-
 /// Take the loader lock, the PEB lock and the process heap's lock, in this
 /// order. False if one of them will never be free.
 pub(crate) fn take_locks() -> bool {
@@ -146,11 +142,10 @@ pub(crate) fn take_locks() -> bool {
     // The section the guest sees names the owner (D791).
     let loader_owner = || match field!(peb(), Peb.loader_lock).read() {
         0 => 0,
-        section => section_owner(nt_types::wide(section)),
+        section => critsec::owner(GuestPtr::new(nt_types::wide(section))),
     };
-    let peb_lock = field!(peb(), Peb.fast_peb_lock).read();
     take(loader, loader_owner)
-        && (peb_lock == 0
-            || take(|| critsec::RtlTryEnterCriticalSection(peb_lock) != 0, || section_owner(nt_types::wide(peb_lock))))
+        && crate::process::peb_lock()
+            .is_none_or(|lock| take(|| critsec::RtlTryEnterCriticalSection(lock) != 0, || critsec::owner(lock)))
         && take(heap::try_lock_process_heap, heap::process_heap_owner)
 }

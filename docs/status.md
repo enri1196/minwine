@@ -2829,6 +2829,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   both widths: the call keeps to the object it began with or is `STATUS_INVALID_HANDLE`, and a copy or an export
   stays inside its buffer; keys and hashes can be used while the program holds its heap. Cases
   `m11_bcrypt_races`, `m11_bcrypt_own` and their `m11_wow64_` forms.
+- An algorithm handle of bcrypt.dll that another thread closes during `BCryptSetProperty` (D1433), in both widths:
+  the algorithm that has the handle next keeps its settings. A signature or a decryption that a bad pointer ends
+  leaves no copy of the private key in the heap. The same cases.
 - C++ exceptions leave the program's code as native runs show (D1462): which destructors run for a structured
   exception, what a copy constructor or destructor that throws does, and a `throw;` of nothing, which reaches the
   unhandled-exception filter.
@@ -2853,6 +2856,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   32-bit twins.
 - kernel32's own functions (D1443), in both widths, hold with several threads: two programs can write one INI
   file at the same time and no key is lost; resource updates, LZ files, backups and searches of mounted folders
-  have handles that are never used twice; a list of heaps is whole; a bad pointer leaves nothing open. A
+  have handles that name nothing once they are closed; a list of heaps is whole; a bad pointer leaves nothing open. A
   compressed file that is cut short gives what it has. Cases `m11_kernel32_edges`, `m11_kernel32_own`,
   `m11_kernel32_directory` and their 32-bit twins.
+- ntdll's locks and waits (D1425), in both widths: a wait or a barrier whose memory another thread frees, a list
+  entry that is popped and freed during a pop, and any number of threads with fiber-local values; `FlsFree` waits
+  for a callback that an ending thread runs, and each value gets one callback; `TryEnterCriticalSection` of a
+  32-bit program no longer gets a held section; section flags, run-once statuses and wrong releases answer as
+  native runs show. Cases `m11_ntdll_locks` and `m11_wow64_ntdll_locks`.

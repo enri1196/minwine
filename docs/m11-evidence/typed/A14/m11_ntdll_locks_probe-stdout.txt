@@ -1,0 +1,140 @@
+fls.exit-callback FlsAlloc waits=no
+fls.exit-callback FlsSetValue-first waits=no result=1
+fls.exit-callback FlsGetValue waits=no result=0
+fls.exit-callback thread waits=no
+fls.exit-callback FlsFree waits=yes
+fls.exit-callback calls=1
+fls.free-callback FlsAlloc waits=no
+fls.free-callback FlsAlloc same-index=no
+fls.free-callback FlsSetValue-first waits=no result=1
+fls.free-callback FlsGetValue waits=no result=0
+fls.free-callback FlsSetValue-freed waits=yes
+fls.free-callback FlsFree-again waits=yes
+fls.free-callback owner-exit waits=no
+fls.free-callback calls=2
+fls.order rising=yes
+fls.order exit 10:other 20:there 31:gone 
+fls.order free 20:gone 21:gone 
+fls.many threads=1100 set=1100
+srw.release-exclusive-free raises=0
+srw.release-exclusive-free then word=0xffffffff exclusive=0 shared=0
+srw.release-shared-free raises=0xc0000264
+srw.release-shared-free then word=0 exclusive=1 shared=1
+srw.exclusive-as-shared raises=0
+srw.exclusive-as-shared then word=0xfffffff1 exclusive=0 shared=1
+srw.shared-as-exclusive raises=0
+srw.shared-as-exclusive then word=0x10 exclusive=1 shared=1
+slist.init-misaligned raises=0x80000002
+slist.push-misaligned raises=0
+section.flags 0 status=0 count=-1 debug=none spin=0x20007d0
+section.flags 0x1000000 status=0 count=-1 debug=none spin=0x30007d0
+section.flags 0x2000000 status=0 count=-1 debug=none spin=0x20007d0
+section.flags 0x4000000 status=0 count=-858993460 debug=some spin=0xcccccccc
+section.flags 0x8000000 status=0 count=-1 debug=none spin=0xa0007d0
+section.flags 0x10000000 status=0 count=-1 debug=some spin=0x20007d0
+section.flags 0x20000000 status=0xc00000f1 count=0 debug=- spin=0
+section.flags 0x1 status=0 count=-1 debug=none spin=0x20007d0
+section.flags 0x80000000 status=0xc00000f1 count=0 debug=- spin=0
+section.spins 0 status=0 spin=0x20007d0
+section.set-spins old=0x7d0 now=0x2000010
+section.spins 0x1 status=0 spin=0x1
+section.set-spins old=0x1 now=0x10
+section.spins 0xfa0 status=0 spin=0xfa0
+section.set-spins old=0xfa0 now=0x10
+section.spins 0xffffff status=0 spin=0xffffff
+section.set-spins old=0xffffff now=0x10
+section.spins 0x1000000 status=0xc00000f0 spin=0
+section.set-spins old=0x7d0 now=0x2000010
+section.spins 0x2000fa0 status=0xc00000f0 spin=0
+section.set-spins old=0x7d0 now=0x2000010
+section.spins 0x80000fa0 status=0xc00000f0 spin=0
+section.set-spins old=0x7d0 now=0x2000010
+section.leave-free raises=0
+section.leave-free count=-1 recursion=-1
+section.leave-other count=-1 recursion=0
+section.leave-other then-try=1
+section.rtl-spin 0 status=0 count=-1 spin=0x20007d0
+section.k32-spin 0 1 error=0
+section.k32-ex-spin 0 1 error=0
+section.rtl-spin 0xfa0 status=0 count=-1 spin=0xfa0
+section.k32-spin 0xfa0 1 error=0
+section.k32-ex-spin 0xfa0 1 error=0
+section.rtl-spin 0x1000fa0 status=0 count=-1 spin=0xfa0
+section.k32-spin 0x1000fa0 1 error=0
+section.k32-ex-spin 0x1000fa0 0 error=87
+section.rtl-spin 0x2000fa0 status=0 count=-1 spin=0xfa0
+section.k32-spin 0x2000fa0 1 error=0
+section.k32-ex-spin 0x2000fa0 0 error=87
+section.rtl-spin 0x4000fa0 status=0 count=-1 spin=0xfa0
+section.k32-spin 0x4000fa0 1 error=0
+section.k32-ex-spin 0x4000fa0 0 error=87
+section.rtl-spin 0x10000fa0 status=0 count=-1 spin=0xfa0
+section.k32-spin 0x10000fa0 1 error=0
+section.k32-ex-spin 0x10000fa0 0 error=87
+section.rtl-spin 0x20000fa0 status=0 count=-1 spin=0xfa0
+section.k32-spin 0x20000fa0 1 error=0
+section.k32-ex-spin 0x20000fa0 0 error=87
+section.rtl-spin 0x80000fa0 status=0 count=-1 spin=0xfa0
+section.k32-spin 0x80000fa0 1 error=0
+section.k32-ex-spin 0x80000fa0 0 error=87
+section.plain spin=0x20007d0
+section.k32-set-spin old=0x7d0 now=0x2000020
+section.held count=-2 recursion=1
+section.deleted count=0 recursion=0 owner=0 debug=null spin=0
+wait.size 0 different 0xc000000d same 0xc000000d; WaitOnAddress 0 error=87
+wait.size 1 different 0 same 0x102; WaitOnAddress 1 error=0
+wait.size 2 different 0 same 0x102; WaitOnAddress 1 error=0
+wait.size 3 different 0xc000000d same 0xc000000d; WaitOnAddress 0 error=87
+wait.size 4 different 0 same 0x102; WaitOnAddress 1 error=0
+wait.size 5 different 0xc000000d same 0xc000000d; WaitOnAddress 0 error=87
+wait.size 8 different 0 same 0x102; WaitOnAddress 1 error=0
+wait.size 16 different 0xc000000d same 0xc000000d; WaitOnAddress 0 error=87
+wait.misaligned 1 of 8 different 0 same 0x102
+wait.misaligned 1 of 4 different 0 same 0x102
+wait.misaligned 4 of 8 different 0 same 0x102
+wait.misaligned 4 of 4 different 0 same 0x102
+wait.wake-null returns
+once.complete-before 0xc0000001 0xc0000001
+once.begin-async 0x103
+once.begin-sync-after-async 0xc00000f0
+once.fail-async 0xc00000f0 0xc00000f0
+once.complete-async 0 again 0xc0000001
+once.begin-done 0 context=8
+once.check-async-done 0xc00000f0
+once.begin-fresh flags=0 0x103 context=16
+once.begin-fresh flags=1 0xc0000001 context=16
+once.begin-fresh flags=2 0x103 context=16
+once.begin-fresh flags=3 0xc00000f0 context=16
+once.begin-fresh flags=4 0xc00000f0 context=16
+once.begin-fresh flags=5 0xc00000f0 context=16
+once.begin-fresh flags=6 0xc00000f0 context=16
+once.begin-fresh flags=7 0xc00000f0 context=16
+once.begin-fresh flags=8 0xc00000f0 context=16
+once.begin-fresh flags=9 0xc00000f0 context=16
+once.complete flags=0 sync 0 async 0xc00000f0 now sync 2 async 3
+once.complete flags=1 sync 0xc00000f0 async 0xc00000f0 now sync 1 async 3
+once.complete flags=2 sync 0xc00000f0 async 0 now sync 1 async 2
+once.complete flags=3 sync 0xc00000f0 async 0xc00000f0 now sync 1 async 3
+once.complete flags=4 sync 0 async 0xc00000f0 now sync 0 async 3
+once.complete flags=5 sync 0xc00000f0 async 0xc00000f0 now sync 1 async 3
+once.complete flags=6 sync 0xc00000f0 async 0xc00000f0 now sync 1 async 3
+once.complete flags=7 sync 0xc00000f0 async 0xc00000f0 now sync 1 async 3
+once.complete flags=8 sync 0xc00000f0 async 0xc00000f0 now sync 1 async 3
+once.complete flags=9 sync 0xc00000f0 async 0xc00000f0 now sync 1 async 3
+once.complete-context 0 0 word=2
+once.complete-context 1 0xc00000f1 word=1
+once.complete-context 2 0xc00000f1 word=1
+once.complete-context 3 0xc00000f1 word=1
+once.complete-context 4 0 word=6
+once.complete-context 5 0xc00000f1 word=1
+once.complete-context 6 0xc00000f1 word=1
+once.complete-context 7 0xc00000f1 word=1
+once.complete-context 8 0 word=10
+once.check-pending 0xc0000001
+once.async-while-sync 0xc00000f0
+once.check-async-pending 0xc0000001 async-again 0x103
+fls.again exit calls=1
+fls.again free calls=50
+fls.free-inside-exit hangs=yes calls=1 result=9 error=0
+fls.free-inside-free hangs=yes calls=1 result=9 error=0
+done
