@@ -1,0 +1,9 @@
+# M11, D1447, self-checking, in a 32-bit process: a key that is replaced while it is used, an HUSKEY closed twice at once, and what stays when a pointer is bad
+# (tests/guest-progs/m11_kernelbase_registry.c, docs/m11-evidence/typed/B32).
+exe = m11_wow64_kernelbase_registry.exe
+args = own
+since = M11
+oracle = no
+timeout-seconds = 200
+profiles = no-display
+release-profiles = no-display

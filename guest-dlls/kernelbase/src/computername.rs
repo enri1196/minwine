@@ -9,25 +9,23 @@
 //! `COMPUTERNAME`, `USERDOMAIN` and Winsock's `gethostname` do not follow a
 //! change (`limit computer-name-readers`).
 
-use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, write_u32};
 use nt_types::registry::{disposition, options as ko};
-use nt_types::{Ptr, narrow, wide};
 use rtl::computername as rules;
 
 use crate::answer::*;
-use crate::base::{self, TRUE, Wide, err, fail};
 use crate::handle::FileHandle;
 use crate::pipe::{AttributeOf, attribute};
+use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::registry;
+use crate::text::*;
+use crate::touch;
 
 const DEFAULT: &str = "MINWINE";
 
 /// `ERROR_INVALID_COMPUTERNAME`.
-const INVALID_COMPUTERNAME: u32 = 1210;
+const INVALID_COMPUTERNAME: Win32 = Win32(1210);
 /// `ERROR_PIPE_LOCAL`.
-const PIPE_LOCAL: u32 = 229;
-/// `ERROR_NOT_FOUND`.
-const NOT_FOUND: u32 = 1168;
+const PIPE_LOCAL: Win32 = Win32(229);
 
 /// `COMPUTER_NAME_FORMAT`'s physical forms.
 const PHYSICAL_NETBIOS: u32 = 4;
@@ -56,38 +54,31 @@ impl Name {
         &self.units[..self.n]
     }
 
-    /// The caller's NUL-terminated string: `None` for NULL and for one that is
+    /// The program's name at `at`: `ERROR_INVALID_PARAMETER` for NULL and for one that is
     /// longer than any name.
-    fn read(at: u64) -> Option<Name> {
-        if at == 0 {
-            return None;
+    fn read<T: Char>(at: GuestPtr<T>) -> R<Name> {
+        let name = Text::new(given(at)?)?;
+        if name.units().len() > rules::DNS {
+            return Err(Win32::INVALID_PARAMETER);
         }
-        let n = ptr::wcslen(at);
-        (n <= rules::DNS).then(|| Name::new(GuestSlice::new(GuestPtr::<u16>::new(at), n).iter()))
+        Ok(Name::new(name.units().iter().copied()))
     }
 
-    /// The name to `out` with a NUL when the `size` units there hold it. A
-    /// short buffer, or none, fails with `short` and the size needed.
-    fn give(&self, out: u64, size: u64, short: u32) -> u32 {
-        if ptr::read_u32(size) as usize <= self.n || out == 0 {
-            write_u32(size, self.n as u32 + 1);
-            return fail(short);
-        }
-        let out = GuestPtr::<u16>::new(out);
-        for (i, &c) in self.get().iter().chain(&[0]).enumerate() {
-            out.add(i).write(c);
-        }
-        write_u32(size, self.n as u32);
-        TRUE
+    /// The name and a NUL to `room`, and its length to `size`. A short buffer, or none, fails
+    /// with `short`, and the size tells what it needs.
+    fn give<T: Char>(&self, room: GuestSlice<T>, size: GuestPtr<u32>, short: Win32) -> R<()> {
+        let told = answer(self.get(), room)?;
+        size.write(told);
+        if told as usize > room.len() { Err(short) } else { Ok(()) }
     }
+}
 
-    /// As [`Name::give`], in bytes of the ANSI code page.
-    fn give_ansi(&mut self, out: u64, size: u64, short: u32) -> u32 {
-        let have = if out == 0 { 0 } else { ptr::read_u32(size) as usize };
-        let n = base::to_ansi(addr_of(&mut self.units), self.n, out, have);
-        write_u32(size, n as u32);
-        if n >= have { fail(short) } else { TRUE }
-    }
+/// The program's room for a name, whose size is at `size`: both can be written.
+fn room_for<T: Char>(out: GuestPtr<T>, size: GuestPtr<u32>) -> GuestSlice<T> {
+    size.probe_write();
+    let room = room_at(out, size.read());
+    touch_room(room);
+    room
 }
 
 /// The names the registry holds.
@@ -141,14 +132,14 @@ impl Which {
         self.stored(rules::ACTIVE, self.active()).unwrap_or_else(|| self.of_next_start())
     }
 
-    fn set(self, name: &[u16]) -> Result<(), u32> {
+    fn set(self, name: &[u16]) -> R<()> {
         let (key, value) = self.next();
         registry::set_system_text(key, 0, &[(value, name)]).map(|_| ())
     }
 }
 
 /// Before the first change since the start: keep the names in use.
-fn keep_current() -> Result<(), u32> {
+fn keep_current() -> R<()> {
     let names = ALL.map(Which::of_next_start);
     let made = registry::set_system_text(rules::ACTIVE, ko::VOLATILE, &[])?;
     if made == disposition::CREATED_NEW_KEY {
@@ -159,12 +150,9 @@ fn keep_current() -> Result<(), u32> {
 }
 
 /// Change the names of the next start.
-fn change(names: &[(Which, &[u16])]) -> u32 {
-    let r = keep_current().and_then(|()| names.iter().try_for_each(|(which, name)| which.set(name)));
-    match r {
-        Ok(()) => TRUE,
-        Err(e) => fail(e),
-    }
+fn change(names: &[(Which, &[u16])]) -> R<()> {
+    keep_current()?;
+    names.iter().try_for_each(|(which, name)| which.set(name))
 }
 
 /// The name in use of a `COMPUTER_NAME_FORMAT`: no cluster, so the physical
@@ -183,17 +171,30 @@ fn of_format(format: u32) -> Option<Name> {
     })
 }
 
+fn get<T: Char>(out: GuestPtr<T>, size: GuestPtr<u32>) -> R<()> {
+    let room = room_for(out, size);
+    Which::NetBios.current().give(room, size, BUFFER_OVERFLOW)
+}
+
 /// `BOOL GetComputerNameW(LPWSTR lpBuffer, LPDWORD nSize)`: the NetBIOS name;
 /// a short buffer is `ERROR_BUFFER_OVERFLOW` with the size it needs (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetComputerNameW(out: Ptr, size: Ptr) -> u32 {
-    Which::NetBios.current().give(wide(out), wide(size), err::BUFFER_OVERFLOW)
+pub extern "system" fn GetComputerNameW(out: GuestPtr<u16>, size: GuestPtr<u32>) -> u32 {
+    boolean(get(out, size))
 }
 
 /// `BOOL GetComputerNameA(LPSTR lpBuffer, LPDWORD nSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetComputerNameA(out: Ptr, size: Ptr) -> u32 {
-    Which::NetBios.current().give_ansi(wide(out), wide(size), err::BUFFER_OVERFLOW)
+pub extern "system" fn GetComputerNameA(out: GuestPtr<u8>, size: GuestPtr<u32>) -> u32 {
+    boolean(get(out, size))
+}
+
+fn get_ex<T: Char>(format: u32, out: GuestPtr<T>, size: GuestPtr<u32>) -> R<()> {
+    let room = room_for(out, given(size)?);
+    if out.is_null() && size.read() != 0 {
+        return Err(Win32::INVALID_PARAMETER);
+    }
+    of_format(format).ok_or(Win32::INVALID_PARAMETER)?.give(room, size, Win32::MORE_DATA)
 }
 
 /// `BOOL GetComputerNameExW(COMPUTER_NAME_FORMAT NameType, LPWSTR lpBuffer,
@@ -201,79 +202,69 @@ pub extern "system" fn GetComputerNameA(out: Ptr, size: Ptr) -> u32 {
 /// the NUL included (Learn). No size, and a size without a buffer, are
 /// `ERROR_INVALID_PARAMETER` (D1416).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetComputerNameExW(format: u32, out: Ptr, size: Ptr) -> u32 {
-    match of_format(format) {
-        Some(n) if room_is_told(out, size) => n.give(wide(out), wide(size), err::MORE_DATA),
-        _ => fail(err::INVALID_PARAMETER),
-    }
-}
-
-fn room_is_told(out: Ptr, size: Ptr) -> bool {
-    wide(size) != 0 && (wide(out) != 0 || ptr::read_u32(wide(size)) == 0)
+pub extern "system" fn GetComputerNameExW(format: u32, out: GuestPtr<u16>, size: GuestPtr<u32>) -> u32 {
+    boolean(get_ex(format, out, size))
 }
 
 /// `BOOL GetComputerNameExA(COMPUTER_NAME_FORMAT NameType, LPSTR lpBuffer, LPDWORD nSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetComputerNameExA(format: u32, out: Ptr, size: Ptr) -> u32 {
-    match of_format(format) {
-        Some(mut n) if room_is_told(out, size) => n.give_ansi(wide(out), wide(size), err::MORE_DATA),
-        _ => fail(err::INVALID_PARAMETER),
-    }
+pub extern "system" fn GetComputerNameExA(format: u32, out: GuestPtr<u8>, size: GuestPtr<u32>) -> u32 {
+    boolean(get_ex(format, out, size))
 }
 
-/// `BOOL SetComputerNameW(LPCWSTR lpComputerName)`: the NetBIOS name after the
-/// next start. A name too long or with a character no name may have is
-/// `ERROR_INVALID_PARAMETER`; what is only outside Learn's standard set is
-/// taken (D1416). NULL and spaces at an end are refused, the name is kept in
-/// upper case, and the DNS host name stays (all inferred).
-#[unsafe(no_mangle)]
-pub extern "system" fn SetComputerNameW(name: Ptr) -> u32 {
-    match Name::read(wide(name)) {
-        Some(n) if rules::netbios(n.get()) => set_netbios(&n),
-        _ => fail(err::INVALID_PARAMETER),
+/// The NetBIOS name after the next start. A name too long or with a character no name may
+/// have is `ERROR_INVALID_PARAMETER`; what is only outside Learn's standard set is taken
+/// (D1416). NULL and spaces at an end are refused, the name is kept in upper case, and the
+/// DNS host name stays (all inferred).
+fn set_netbios(name: &Name) -> R<()> {
+    if !rules::netbios(name.get()) {
+        return Err(Win32::INVALID_PARAMETER);
     }
-}
-
-fn set_netbios(name: &Name) -> u32 {
     let upper = Name::new(name.get().iter().map(|&c| rtl::case::upcase(c)));
     change(&[(Which::NetBios, upper.get())])
 }
 
+/// `BOOL SetComputerNameW(LPCWSTR lpComputerName)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SetComputerNameW(name: GuestPtr<u16>) -> u32 {
+    boolean(Name::read(name).and_then(|name| set_netbios(&name)))
+}
+
 /// `BOOL SetComputerNameA(LPCSTR lpComputerName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetComputerNameA(name: Ptr) -> u32 {
-    match Wide::from_ansi(wide(name)) {
-        Some(w) => SetComputerNameW(narrow(w.ptr())),
-        None => fail(err::NOT_ENOUGH_MEMORY),
+pub extern "system" fn SetComputerNameA(name: GuestPtr<u8>) -> u32 {
+    boolean(Name::read(name).and_then(|name| set_netbios(&name)))
+}
+
+/// The DNS suffix, the host name with the NetBIOS name it gives, or the NetBIOS name alone,
+/// after the next start. Another type and a name Learn does not allow are
+/// `ERROR_INVALID_PARAMETER`, as is a host name without a NetBIOS name (the code is
+/// inferred).
+fn set_ex<T: Char>(format: u32, name: GuestPtr<T>) -> R<()> {
+    let name = Name::read(name)?;
+    let units = name.get();
+    match format {
+        PHYSICAL_NETBIOS => set_netbios(&name),
+        PHYSICAL_HOST if rules::host(units) => {
+            let short = rtl::shortname::computer_name(units.iter().copied());
+            let (short, n) = short.ok_or(Win32::INVALID_PARAMETER)?;
+            change(&[(Which::Host, units), (Which::NetBios, &short[..n])])
+        }
+        PHYSICAL_DOMAIN if rules::domain(units) => change(&[(Which::Domain, units)]),
+        _ => Err(Win32::INVALID_PARAMETER),
     }
 }
 
-/// `BOOL SetComputerNameExW(COMPUTER_NAME_FORMAT NameType, LPCWSTR lpBuffer)`:
-/// the DNS suffix, the host name with the NetBIOS name it gives, or the
-/// NetBIOS name alone, after the next start. Another type and a name Learn
-/// does not allow are `ERROR_INVALID_PARAMETER`, as is a host name without a
-/// NetBIOS name (the code is inferred).
+/// `BOOL SetComputerNameExW(COMPUTER_NAME_FORMAT NameType, LPCWSTR lpBuffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetComputerNameExW(format: u32, name: Ptr) -> u32 {
-    let Some(n) = Name::read(wide(name)) else { return fail(err::INVALID_PARAMETER) };
-    match format {
-        PHYSICAL_NETBIOS if rules::netbios(n.get()) => set_netbios(&n),
-        PHYSICAL_HOST if rules::host(n.get()) => match rtl::shortname::computer_name(n.get().iter().copied()) {
-            Some((short, k)) => change(&[(Which::Host, n.get()), (Which::NetBios, &short[..k])]),
-            None => fail(err::INVALID_PARAMETER),
-        },
-        PHYSICAL_DOMAIN if rules::domain(n.get()) => change(&[(Which::Domain, n.get())]),
-        _ => fail(err::INVALID_PARAMETER),
-    }
+pub extern "system" fn SetComputerNameExW(format: u32, name: GuestPtr<u16>) -> u32 {
+    boolean(set_ex(format, name))
 }
 
 /// `BOOL SetComputerNameExA(COMPUTER_NAME_FORMAT NameType, LPCSTR lpBuffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetComputerNameExA(format: u32, name: Ptr) -> u32 {
-    match Wide::from_ansi(wide(name)) {
-        Some(w) => SetComputerNameExW(format, narrow(w.ptr())),
-        None => fail(err::NOT_ENOUGH_MEMORY),
-    }
+pub extern "system" fn SetComputerNameExA(format: u32, name: GuestPtr<u8>) -> u32 {
+    boolean(set_ex(format, name))
 }
 
 /// `BOOL SetComputerNameEx2W(COMPUTER_NAME_FORMAT NameType, DWORD Flags,
@@ -281,12 +272,12 @@ pub extern "system" fn SetComputerNameExA(format: u32, name: Ptr) -> u32 {
 /// tells of it. `SCEX2_ALT_NETBIOS_NAME` has no documented meaning and is
 /// `ERROR_NOT_SUPPORTED`; another flag is `ERROR_INVALID_PARAMETER` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetComputerNameEx2W(format: u32, flags: u32, name: Ptr) -> u32 {
-    match flags {
-        0 => SetComputerNameExW(format, name),
-        ALT_NETBIOS_NAME => fail(err::NOT_SUPPORTED),
-        _ => fail(err::INVALID_PARAMETER),
-    }
+pub extern "system" fn SetComputerNameEx2W(format: u32, flags: u32, name: GuestPtr<u16>) -> u32 {
+    boolean(match flags {
+        0 => set_ex(format, name),
+        ALT_NETBIOS_NAME => Err(Win32::NOT_SUPPORTED),
+        _ => Err(Win32::INVALID_PARAMETER),
+    })
 }
 
 /// `BOOL DnsHostnameToComputerNameExW(LPCWSTR Hostname, LPWSTR ComputerName,
@@ -295,19 +286,24 @@ pub extern "system" fn SetComputerNameEx2W(format: u32, flags: u32, name: Ptr) -
 /// `DnsHostnameToComputerName`); a name that is none is
 /// `ERROR_INVALID_COMPUTERNAME`, and so is NULL (D1416).
 #[unsafe(no_mangle)]
-pub extern "system" fn DnsHostnameToComputerNameExW(host: Ptr, out: Ptr, size: Ptr) -> u32 {
-    let (host, size) = (wide(host), wide(size));
-    if host == 0 {
-        return fail(INVALID_COMPUTERNAME);
-    }
-    if size == 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    let units = GuestSlice::new(GuestPtr::<u16>::new(host), ptr::wcslen(host));
-    let Some((name, n)) = rtl::shortname::computer_name(units.iter()) else { return fail(INVALID_COMPUTERNAME) };
-    let r = Name::new(name[..n].iter().copied()).give(wide(out), size, err::MORE_DATA);
-    write_u32(size, n as u32);
-    r
+pub extern "system" fn DnsHostnameToComputerNameExW(
+    host: GuestPtr<u16>,
+    out: GuestPtr<u16>,
+    size: GuestPtr<u32>,
+) -> u32 {
+    let convert = || {
+        if host.is_null() {
+            return Err(INVALID_COMPUTERNAME);
+        }
+        touch!(host);
+        let room = room_for(out, given(size)?);
+        let host = Text::new(host)?;
+        let (name, n) = rtl::shortname::computer_name(host.units().iter().copied()).ok_or(INVALID_COMPUTERNAME)?;
+        let told = answer(&name[..n], room)?;
+        size.write(n as u32);
+        if told as usize > room.len() { Err(Win32::MORE_DATA) } else { Ok(()) }
+    };
+    boolean(convert())
 }
 
 /// `BOOL GetNamedPipeClientComputerNameW(HANDLE Pipe, LPWSTR
@@ -326,7 +322,7 @@ pub extern "system" fn GetNamedPipeClientComputerNameW(pipe: FileHandle, out: Gu
     let process = get(c"ClientProcessId", GuestSlice::new(GuestPtr::of(&mut pid).cast(), size_of::<u32>()));
     boolean(process.and_then(|()| {
         get(c"ClientComputerName", GuestSlice::new(out, length as usize)).map_err(|e| match e {
-            Win32(NOT_FOUND) => Win32(PIPE_LOCAL),
+            Win32::NOT_FOUND => PIPE_LOCAL,
             e => e,
         })
     }))

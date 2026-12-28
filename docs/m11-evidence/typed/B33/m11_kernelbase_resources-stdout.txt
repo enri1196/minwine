@@ -1,0 +1,250 @@
+observe X: dep 1: a context, error 0
+observe X: 2 assemblies
+observe X: dep 1, dep 2 which is optional: none, error 14001
+observe X: dep 2 which is optional, dep 1: none, error 14001
+observe X: another version of itself which is optional: none, error 14001
+observe X: dep 2: none, error 14001
+X-answers as it is: made, error 0
+X-answers size 0: none, error 87
+X-answers size 1: none, error 87
+X-answers size without the module: made, error 777
+X-answers size 100: made, error 777
+X-answers size without the module, its flag: none, error 87
+X-answers flags 0x100: none, error 87
+X-answers source "": none, error 8
+X-answers source missing: none, error 2
+X-answers source nowhere: exception 0xC0000005
+X-answers directory NULL: none, error 87
+X-answers directory "": none, error 87
+X-answers directory missing: none, error 3
+X-answers directory nowhere: exception 0xC0000005
+X-answers language: made, error 0
+X-answers architecture 77: none, error 87
+X-answers application name: made, error 777
+CreateActCtxW(NULL): exception 0xC0000005
+CreateActCtxW(nowhere): exception 0xC0000005
+CreateActCtxA(NULL): exception 0xC0000005
+ActivateActCtx(nowhere): exception 0xC0000005
+ActivateActCtx(NULL place): error 87
+ActivateActCtx(NULL): ok
+DeactivateActCtx: ok
+DeactivateActCtx(flags 2): error 87
+DeactivateActCtx(cookie 0): ok
+GetCurrentActCtx(NULL): error 87
+GetCurrentActCtx(nowhere): exception 0xC0000005
+ZombifyActCtx(NULL): error 87
+ZombifyActCtx(INVALID): error 87
+AddRefActCtx(NULL): ok
+ReleaseActCtx(INVALID): ok
+FindActCtxSectionStringW(NULL): error 87
+FindActCtxSectionStringW(NULL data): error 87
+FindActCtxSectionStringW(nowhere): exception 0xC0000005
+FindActCtxSectionStringW: error 14007
+FindActCtxSectionStringA(NULL): error 87
+FindActCtxSectionStringA(nowhere): exception 0xC0000005
+FindActCtxSectionStringW(0x800F units): error 14007
+FindActCtxSectionStringW(0x7FFF units): error 14007
+FindActCtxSectionStringW(0x7FFE units): error 14007
+FindActCtxSectionStringW(size 4): error 87
+FindActCtxSectionGuid(NULL): error 87
+QueryActCtxW(flags 1): error 87
+QueryActCtxW(class 99): error 87
+QueryActCtxW(no room): error 122
+X-answers needs something: 1
+QueryActCtxW(no room, no place): error 87
+QueryActCtxW(nowhere): exception 0xC0000005
+observe R-strings: LoadStringA(0x3): 5 "three"
+observe R-strings: LoadStringA(0x10003): 5 "three"
+observe R-strings: LoadStringA(0xFFFF0003): 5 "three"
+observe R-strings: LoadStringA(0xFFF3): 4 "last"
+observe R-strings: LoadStringA(0x1FFF3): 4 "last"
+observe R-strings: LoadStringW(0x13): 0, error 1814, units 0 43
+observe R-strings: LoadStringA(0x13): 0, error 1814, bytes 0 43
+observe R-strings: LoadStringW(0x10013): 0, error 1814, units 0 43
+observe R-strings: LoadStringA(0x10013): 0, error 1814, bytes 0 43
+observe R-strings: LoadStringW(0xFFFFF003): 0, error 1814, units 0 43
+observe R-strings: LoadStringA(0xFFFFF003): 0, error 1814, bytes 0 43
+observe R-strings: LoadStringW(0x4): 0, error 777, units 0 43
+observe R-strings: LoadStringA(0x4): 0, error 777, bytes 0 43
+LoadStringW(room -1): exception 0xC0000005
+LoadStringA(room -1): exception 0xC0000005
+observe R-strings: LoadStringW(room 0): 5, error 777, first 11565, in the module 1
+observe R-strings: LoadStringA(room 0): -1, error 777, first 116
+observe R-strings: no string (room 0): 0, error 1814, first 45
+observe R-strings: LoadStringW(room 1): 0, error 777, first 0, in the module 0
+observe R-strings: LoadStringA(room 1): 0, error 777, first 0
+observe R-strings: no string (room 1): 0, error 1814, first 0
+observe R-strings: LoadStringW(room 2): 1, error 777, first 116, in the module 0
+observe R-strings: LoadStringA(room 2): 1, error 777, first 116
+observe R-strings: no string (room 2): 0, error 1814, first 0
+observe R-strings: LoadStringW(room 3): 2, error 777, first 116, in the module 0
+observe R-strings: LoadStringA(room 3): 2, error 777, first 116
+observe R-strings: no string (room 3): 0, error 1814, first 0
+observe R-strings: LoadStringW(room 4): 3, error 777, first 116, in the module 0
+observe R-strings: LoadStringA(room 4): 3, error 777, first 116
+observe R-strings: no string (room 4): 0, error 1814, first 0
+observe R-strings: LoadStringW(room 5): 4, error 777, first 116, in the module 0
+observe R-strings: LoadStringA(room 5): 4, error 777, first 116
+observe R-strings: no string (room 5): 0, error 1814, first 0
+observe R-strings: LoadStringW(room 6): 5, error 777, first 116, in the module 0
+observe R-strings: LoadStringA(room 6): 5, error 777, first 116
+observe R-strings: no string (room 6): 0, error 1814, first 0
+observe R-strings: LoadStringW(an empty one, room 0): 0, in the module 1
+LoadStringW(NULL): error 87
+LoadStringW(NULL, 0): error 87
+LoadStringA(NULL): exception 0xC0000005
+LoadStringW(nowhere): exception 0xC0000005
+LoadStringW(no such module): error 1812
+R-utf8 the types: 1, error 777, 12 bytes
+observe R-utf8: LoadStringA(two characters of 3 bytes, room 1): 0, error 777, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D
+observe R-utf8: LoadStringA(two characters of 3 bytes, room 2): 0, error 777, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D
+observe R-utf8: LoadStringA(two characters of 3 bytes, room 3): 0, error 777, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D
+observe R-utf8: LoadStringA(two characters of 3 bytes, room 4): 3, error 777, bytes E2 82 AC 00 2D 2D 2D 2D 2D
+observe R-utf8: LoadStringA(two characters of 3 bytes, room 5): 3, error 777, bytes E2 82 AC 00 2D 2D 2D 2D 2D
+observe R-utf8: LoadStringA(two characters of 3 bytes, room 6): 3, error 777, bytes E2 82 AC 00 2D 2D 2D 2D 2D
+observe R-utf8: LoadStringA(two characters of 3 bytes, room 7): 6, error 777, bytes E2 82 AC E2 82 AC 00 2D 2D
+observe R-utf8: LoadStringA(two characters of 3 bytes, room 8): 6, error 777, bytes E2 82 AC E2 82 AC 00 2D 2D
+FindResourceW("#7"): ok
+FindResourceW("#07"): ok
+FindResourceW("#"): error 87
+FindResourceW("#x"): error 1814
+FindResourceW("#7x"): ok
+FindResourceW("#65543"): error 87
+FindResourceW("#0x7"): error 1814
+FindResourceW(""): error 1814
+FindResourceW(no such name): error 1814
+FindResourceW(no such type): error 1813
+FindResourceW(name 0): error 1814
+FindResourceW(type 0): error 1813
+FindResourceW(nowhere): error 87
+FindResourceA(nowhere): error 87
+FindResourceExW(language 0x411): ok
+FindResourceW(no such module): error 1812
+LoadResource(NULL): error 87
+LoadResource(nowhere): error 193
+SizeofResource(NULL): error 87
+SizeofResource(nowhere): error 193
+LockResource(NULL): error 777
+FreeResource(NULL): error 777
+EnumResourceTypesW: ok
+R-answers 2 calls
+EnumResourceTypesW(stops): error 15106
+R-answers 1 calls
+EnumResourceTypesW(NULL): error 998
+R-answers 0 calls
+EnumResourceTypesExW(flags 0x10): ok
+R-answers 2 calls
+EnumResourceTypesExW(flags 1): ok
+R-answers 2 calls
+EnumResourceTypesExW(flags 2): error 15100
+R-answers 0 calls
+EnumResourceTypesExW(flags 3): ok
+R-answers 2 calls
+EnumResourceTypesExW(flags 4): error 87
+R-answers 0 calls
+EnumResourceTypesExW(flags 9): ok
+R-answers 2 calls
+EnumResourceNamesW: ok
+R-answers 2 calls
+EnumResourceNamesW(no such type): error 1813
+R-answers 0 calls
+EnumResourceNamesW("#6"): ok
+R-answers 2 calls
+EnumResourceNamesW("#"): error 87
+R-answers 0 calls
+EnumResourceNamesW(type 0): error 1813
+R-answers 0 calls
+EnumResourceNamesW(nowhere): error 87
+R-answers 0 calls
+V-answers: 492 bytes for a block of 242, the handle 0
+GetFileVersionInfoSizeW(NULL): error 1812
+GetFileVersionInfoSizeW(""): error 1812
+GetFileVersionInfoSizeA(NULL): error 1812
+GetFileVersionInfoSizeW(missing): error 2
+GetFileVersionInfoSizeW(nowhere): exception 0xC0000005
+GetFileVersionInfoSizeW(nowhere for the handle): exception 0xC0000005
+GetFileVersionInfoSizeExW(flags 8): ok, the last error changed
+GetFileVersionInfoW(NULL): exception 0xC0000005
+GetFileVersionInfoW(room 0): error 122
+GetFileVersionInfoW(room 1): error 122
+GetFileVersionInfoW(nowhere): exception 0xC0000005
+GetFileVersionInfoW: ok, the last error changed
+VerQueryValueW: ok, the last error changed
+GetFileVersionInfoW(room for half): ok, the last error changed
+GetFileVersionInfoW(room for the block): ok, the last error changed
+GetFileVersionInfoA(room for the block): ok, the last error changed
+VerQueryValueA(from there): error 1813
+VerQueryValueA(of the wide one): ok, the last error changed
+VerQueryValueW(None): ok, the last error changed
+V-answers: the length is then 1
+VerQueryValueW(""): ok, the last error changed
+VerQueryValueW(missing): error 1813
+observe V-answers: then the length is 0
+VerQueryValueW(NULL): exception 0xC0000005
+VerQueryValueW(no text): exception 0xC0000005
+VerQueryValueW(no place): exception 0xC0000005
+VerQueryValueW(no length): ok, the last error changed
+VerQueryValueW(nowhere): exception 0xC0000005
+VerQueryValueW(length nowhere): exception 0xC0000005
+VerQueryValueA(nowhere): exception 0xC0000005
+VerQueryValueW(an empty block): error 13
+GetVersionExW(size 5): error 122
+GetVersionExW(NULL): exception 0xC0000005
+VerifyVersionInfoW(nothing asked): error 160
+VerifyVersionInfoW(no condition): error 1150
+VerifyVersionInfoW(size 5): ok
+GetSystemInfo(nowhere): exception 0xC0000005
+GetProductInfo(nowhere): exception 0xC0000005
+GetProductInfo(NULL): error 777
+observe V-utf8: 0x4, asks for -6 more than the directory and its NUL has
+observe V-utf8: 0x1, the directory is the same
+observe V-utf8: VerQueryValueA(\StringFileInfo\040904B0\Name): 1, error 0, length 6, bytes 76 61 6C 75 65 00
+observe V-utf8: VerQueryValueA(\StringFileInfo\040904B0\Euro): 1, error 0, length 10, bytes E2 82 AC E2 82 AC E2 82 AC 00
+observe V-utf8: VerQueryValueA(\StringFileInfo\040904B0\One): 1, error 0, length 4, bytes E2 82 AC 00
+observe V-utf8: VerQueryValueA(\StringFileInfo\040904B0\None): 1, error 0, length 1, bytes 00
+GetThreadPreferredUILanguages(no count): error 122
+GetThreadPreferredUILanguages(no room): error 87
+GetThreadPreferredUILanguages(room 1): error 122
+GetThreadPreferredUILanguages(nowhere): exception 0xC0000005
+GetUserPreferredUILanguages(nowhere): exception 0xC0000005
+SetThreadPreferredUILanguages(nowhere): exception 0xC0000005
+SetThreadPreferredUILanguages(no list): ok
+GetUILanguageInfo(no language): error 87
+EnumUILanguagesW(NULL): error 87
+observe U-answers: a language of 4 units
+EnumUILanguagesW(stops): ok
+VerLanguageNameW(NULL): error 777
+VerLanguageNameW(nowhere): exception 0xC0000005
+SHLoadIndirectString(text): 0x0, error 777
+SHLoadIndirectString(text, room 3): 0x0, error 777
+SHLoadIndirectString(nowhere): exception 0xC0000005
+SHLoadIndirectString(to nowhere): exception 0xC0000005
+SHLoadIndirectString(NULL): 0x80070057, error 777
+SHLoadIndirectString(4999 units): 0x0, error 777
+U-answers: 4999 units
+SHLoadIndirectString(4095 units): 0x0, error 777
+U-answers: 4095 units
+GetFileMUIInfo(NULL): error 87
+GetFileMUIInfo(no size): error 87
+GetFileMUIInfo(nowhere): exception 0xC0000005
+m11_kernelbase_resources asked ok, 8 of 8 parts
+  505737459 strings, 0 said to be longer than the buffer
+told: R-mui holds
+  CreateActCtxA: 100 calls leave 100 blocks and 0 handles
+FAIL L-resources (error 259)
+  FindActCtxSectionStringA: 100 calls leave 100 blocks and 0 handles
+FAIL L-resources (error 259)
+  GetFileVersionInfoW: 100 calls leave 100 blocks and 0 handles
+FAIL L-resources (error 259)
+  GetFileVersionInfoA: 100 calls leave 200 blocks and 0 handles
+FAIL L-resources (error 259)
+  VerQueryValueA: 100 calls leave 100 blocks and 0 handles
+FAIL L-resources (error 259)
+  VerFindFileA: 100 calls leave 400 blocks and 0 handles
+FAIL L-resources (error 259)
+observe L-resources: FindResourceExA raises nothing
+observe L-resources: EnumResourceLanguagesA raises nothing
+  SHLoadIndirectString: 100 calls leave 300 blocks and 100 handles
+FAIL L-resources (error 259)
+observe L-resources: VerQueryValueW (the block) raises nothing
+told: L-resources differs

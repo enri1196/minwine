@@ -421,6 +421,14 @@ impl Drop for PebLock {
     }
 }
 
+/// The value at `at`, `None` where nothing can be read: unlike a read, it does not fault.
+pub fn peek<T: Pod + Default>(at: GuestPtr<T>) -> Option<T> {
+    let mut value = T::default();
+    let to = GuestPtr::of(&mut value).cast();
+    let status = ntdll::NtReadVirtualMemory(CURRENT_PROCESS, at.cast(), to, size_of::<T>(), GuestPtr::null());
+    (status == NtStatus::SUCCESS).then_some(value)
+}
+
 /// `NtCurrentProcess()`.
 pub const CURRENT_PROCESS: Handle = Handle::from_wide(u64::MAX);
 /// `NtCurrentThread()`.

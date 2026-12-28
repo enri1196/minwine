@@ -12,9 +12,10 @@ use guest_common::log::Once;
 use guest_common::ptr::GuestPtr;
 use nt_types::Ptr;
 
-use crate::base::{TRUE, close, err, fail};
+use crate::answer::{Win32, boolean};
+use crate::base::{err, fail};
 use crate::nls::{self, Which};
-use crate::registry;
+use crate::registry::{self, key::OpenKey};
 
 const LOCALE_NOUSEROVERRIDE: u32 = 0x8000_0000;
 const LOCALE_USE_CP_ACP: u32 = 0x4000_0000;
@@ -34,13 +35,13 @@ const GEO: &str = r"Control Panel\International\Geo";
 pub(crate) type Text = [u16; MAX];
 
 /// The user's changes, or none.
-pub(crate) struct User(Option<u64>);
+pub(crate) struct User(Option<OpenKey>);
 
 impl User {
     /// Those that hold for a locale: none with `LOCALE_NOUSEROVERRIDE`.
     pub(crate) fn of(which: Which, flags: u32) -> User {
         let mine = which == Which::EnUs && flags & LOCALE_NOUSEROVERRIDE == 0;
-        User(if mine { registry::open_user_key(INTERNATIONAL) } else { None })
+        User(if mine { registry::user_key(INTERNATIONAL) } else { None })
     }
 
     /// Those that can alter `lctype`: nothing is read for one that nobody
@@ -51,10 +52,10 @@ impl User {
 
     /// The changed value of `lctype`, or its part of a changed one.
     pub(crate) fn text(&self, lctype: u32, out: &mut Text) -> Option<usize> {
-        let key = self.0?;
+        let key = self.0.as_ref()?;
         let whole = nls_user::part_of(lctype).unwrap_or(lctype);
         let mut value = [0; MAX];
-        let n = registry::user_text(key, nls_user::value_name(whole)?, &mut value)?;
+        let n = key.text(nls_user::value_name(whole)?, &mut value)?;
         let value = value.get(..n).filter(|v| nls_user::valid(whole, v))?;
         if whole != lctype {
             return Some(nls_user::part(lctype, value, out));
@@ -87,14 +88,6 @@ impl User {
     }
 }
 
-impl Drop for User {
-    fn drop(&mut self) {
-        if let Some(h) = self.0 {
-            close(h);
-        }
-    }
-}
-
 /// The program's string at `at` without its terminator; `None` for one
 /// longer than any value.
 pub(crate) fn string(at: u64) -> Option<(Text, usize)> {
@@ -107,11 +100,6 @@ pub(crate) fn string(at: u64) -> Option<(Text, usize)> {
         out[i] = c;
     }
     None
-}
-
-/// TRUE, or FALSE with a registry function's error.
-fn stored(e: u32) -> u32 {
-    if e == 0 { TRUE } else { fail(e) }
 }
 
 /// `BOOL SetLocaleInfoW(LCID Locale, LCTYPE LCType, LPCWSTR lpLCData)`
@@ -133,7 +121,7 @@ pub extern "system" fn SetLocaleInfoW(_lcid: u32, lctype: u32, data: Ptr) -> u32
     }
     if let Some(name) = nls_user::value_name(lctype) {
         return match string(data).filter(|(v, n)| nls_user::valid(lctype, &v[..*n])) {
-            Some((v, n)) => stored(registry::set_user_text(INTERNATIONAL, name, &v[..n])),
+            Some((v, n)) => boolean(registry::set_user_text(INTERNATIONAL, name, &v[..n])),
             None => fail(err::INVALID_PARAMETER),
         };
     }
@@ -147,7 +135,7 @@ pub extern "system" fn SetLocaleInfoW(_lcid: u32, lctype: u32, data: Ptr) -> u32
     };
     let changed = string(data).and_then(|(v, k)| nls_user::with_part(lctype, &old[..n], &v[..k], &mut new));
     match changed {
-        Some(n) => stored(registry::set_user_text(INTERNATIONAL, name, &new[..n])),
+        Some(n) => boolean(registry::set_user_text(INTERNATIONAL, name, &new[..n])),
         None => fail(err::INVALID_PARAMETER),
     }
 }
@@ -177,11 +165,9 @@ fn calendar_name(id: u32) -> Option<&'static str> {
 
 /// The user's last year of a calendar's two-digit years, if changed.
 pub(crate) fn two_digit_year_max(id: u32) -> Option<u32> {
-    let key = registry::open_user_key(TWO_DIGIT_YEARS)?;
     let mut value = [0; MAX];
-    let n = calendar_name(id).and_then(|name| registry::user_text(key, name, &mut value));
-    close(key);
-    nls_user::number(value.get(..n?)?).filter(|y| YEARS.contains(y))
+    let n = registry::user_key(TWO_DIGIT_YEARS)?.text(calendar_name(id)?, &mut value)?;
+    nls_user::number(&value[..n]).filter(|y| YEARS.contains(y))
 }
 
 /// The years `CAL_ITWODIGITYEARMAX` takes (inferred: a century must fit).
@@ -191,17 +177,15 @@ pub(crate) const YEARS: core::ops::RangeInclusive<u32> = 99..=9999;
 pub(crate) fn set_two_digit_year_max(id: u32, year: u32) -> u32 {
     let Some(name) = calendar_name(id) else { return err::INVALID_PARAMETER };
     let (text, n) = decimal(year);
-    registry::set_user_text(TWO_DIGIT_YEARS, name, &text[..n])
+    Win32::from(registry::set_user_text(TWO_DIGIT_YEARS, name, &text[..n])).0
 }
 
 /// The user's location, if changed: the text of `Nation`, a GeoID, or of
 /// `Name`.
 pub(crate) fn geo(name: &str) -> Option<(Text, usize)> {
-    let key = registry::open_user_key(GEO)?;
     let mut value = [0; MAX];
-    let n = registry::user_text(key, name, &mut value);
-    close(key);
-    Some((value, n?))
+    let n = registry::user_key(GEO)?.text(name, &mut value)?;
+    Some((value, n))
 }
 
 /// `ERROR_INVALID_PARAMETER` for a location minwine has no data for, which
@@ -220,6 +204,6 @@ pub(crate) fn set_geo(id: u32, name: &str) -> u32 {
         *to = c;
         len += 1;
     }
-    let e = registry::set_user_text(GEO, "Nation", &nation[..n]);
-    stored(if e == 0 { registry::set_user_text(GEO, "Name", &units[..len]) } else { e })
+    let set = registry::set_user_text(GEO, "Nation", &nation[..n]);
+    boolean(set.and_then(|()| registry::set_user_text(GEO, "Name", &units[..len])))
 }

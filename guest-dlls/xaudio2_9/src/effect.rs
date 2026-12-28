@@ -153,8 +153,8 @@ pub fn create_plain(kind: Kind, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
 /// untouched (r1); `out` is written through, so NULL faults as on Windows.
 pub fn create_fx(clsid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>, init: GuestPtr<u8>, init_bytes: u32) -> u32 {
     let Some(kind) = effect::fx_kind(&clsid.read()) else { return E_OUTOFMEMORY };
-    // Touch `out` first: a NULL out faults before anything is made.
-    out.read();
+    // Touch `out` first: a NULL out faults before anything is made (D1408).
+    out.probe_write();
     create(kind, out, init, init_bytes)
 }
 

@@ -9,7 +9,6 @@
 use nt_types::NtStatus;
 use nt_types::abi::SymlinkReparseHeader;
 use nt_types::file::{access as acc, attribute, disposition as d, info_class as ic, options as opt};
-use nt_types::narrow;
 
 use crate::answer::*;
 use crate::handle::Handle;
@@ -17,6 +16,7 @@ use crate::io::Control;
 use crate::nt::{self, CURRENT_PROCESS, NtPath, OBJ_CASE_INSENSITIVE, TokenPrivileges, imports as ntdll};
 use crate::owned::Owned;
 use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::registry::machine_key;
 use crate::text::*;
 use crate::touch;
 
@@ -41,13 +41,10 @@ const TOKEN_ADJUST_QUERY: u32 = 0x20 | 0x8;
 const PATH_UNC_ABSOLUTE: u32 = 1;
 const PATH_DRIVE_ABSOLUTE: u32 = 2;
 const PATH_LOCAL_DEVICE: u32 = 6;
-/// `HKEY_LOCAL_MACHINE`, `RRF_RT_REG_DWORD`.
-const HKLM: u32 = 0x8000_0002;
-const RRF_RT_REG_DWORD: u32 = 0x10;
 
 /// Developer mode: `HKLM\...\AppModelUnlock`, `AllowDevelopmentWithoutDevLicense`.
-static APP_MODEL_UNLOCK: [u16; 57] = nt::units("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock\0");
-static ALLOW_DEVELOPMENT: [u16; 34] = nt::units("AllowDevelopmentWithoutDevLicense\0");
+const APP_MODEL_UNLOCK: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock";
+const ALLOW_DEVELOPMENT: &str = "AllowDevelopmentWithoutDevLicense";
 
 /// Does the process token hold `SeCreateSymbolicLinkPrivilege`? Asked by
 /// enabling it: `STATUS_NOT_ALL_ASSIGNED` is "not held". A privilege that
@@ -72,17 +69,8 @@ fn privilege_held() -> bool {
 /// Is developer mode on (`AllowDevelopmentWithoutDevLicense` a nonzero
 /// DWORD)?
 fn developer_mode() -> bool {
-    let (mut value, mut size) = (0u32, 4u32);
-    let r = crate::registry::RegGetValueW(
-        narrow(HKLM.into()),
-        ptr::start_of(&APP_MODEL_UNLOCK).arg(),
-        ptr::start_of(&ALLOW_DEVELOPMENT).arg(),
-        RRF_RT_REG_DWORD,
-        0,
-        GuestPtr::of(&mut value).arg(),
-        GuestPtr::of(&mut size).arg(),
-    );
-    r == Win32::SUCCESS.0 && value != 0
+    let value = machine_key(APP_MODEL_UNLOCK).and_then(|key| key.value(&nt::units::<33>(ALLOW_DEVELOPMENT)));
+    value.is_ok_and(|value| value.number().is_some_and(|on| on != 0))
 }
 
 /// The `REPARSE_DATA_BUFFER` of a symbolic link: the print name first,

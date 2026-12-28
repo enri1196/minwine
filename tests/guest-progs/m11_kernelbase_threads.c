@@ -38,6 +38,8 @@
 //   check P-lost      a process that nobody would have a handle of is not started
 //   check N-lost      a process snapshot that has no place to go to is not kept
 //   check N-free      a snapshot and a walk marker that two threads free are freed once
+// Fails until minwine's NT layer asks for the rights (run C38):
+//   check P-rights    the number and the exit code of the own process by a handle that may only wait
 #include "edges.h"
 
 #include <processsnapshot.h>
@@ -1018,6 +1020,23 @@ static void l_threads(void) {
         leaves("L-threads", names[i], bad_call, i);
 }
 
+static void p_rights(void) {
+    static const DWORD RIGHTS[] = {SYNCHRONIZE, PROCESS_TERMINATE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_QUERY_INFORMATION};
+    HANDLE me = GetCurrentProcess(), h;
+    for (int i = 0; i < 4; i++) {
+        DWORD code = 0;
+        DuplicateHandle(me, me, me, &h, RIGHTS[i], FALSE, 0);
+        SetLastError(777);
+        DWORD id = GetProcessId(h), e = GetLastError();
+        printf("P-rights: GetProcessId of a handle for 0x%lX: %s, error %lu\n", RIGHTS[i], id ? "a number" : "none", e);
+        check(!id == (i < 2) && e == (i < 2 ? ERROR_ACCESS_DENIED : 777), "P-rights the number of a process");
+        SetLastError(777);
+        BOOL r = GetExitCodeProcess(h, &code);
+        check(!r == (i < 2), "P-rights its exit code");
+        CloseHandle(h);
+    }
+}
+
 static const struct part parts[] = {
     {"M-count", m_count, ASKED},     {"M-guard", m_guard, ASKED},
     {"M-going", m_going, ASKED},     {"M-answers", m_answers, ASKED},
@@ -1033,7 +1052,7 @@ static const struct part parts[] = {
     {"P-lost", p_lost, OWN},         {"P-mark", p_mark, INNER},
     {"D-apc", d_apc, OWN},         {"D-long", d_long, INNER},
     {"D-event", d_event, ASKED},     {"D-child", d_child, INNER},
-    {"K-answers", k_answers, ASKED},
+    {"K-answers", k_answers, ASKED}, {"P-rights", p_rights, OPEN},
     {"N-lost", n_lost, OWN},         {"N-free", n_free, OWN},
     {"L-threads", l_threads, OWN},
 };

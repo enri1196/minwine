@@ -1601,6 +1601,7 @@ impl<T> GuestPtr<T> {
 
 impl<T: Pod> GuestPtr<T> {
     /// Copy the `T` out of guest memory.
+    #[must_use = "a release build drops a read nobody uses: `read_once`, or `probe_write` for a place to write (D1409)"]
     pub fn read(self) -> T {
         // SAFETY: guest-pointer contract above; any bit pattern is a `T`
         // (`Pod`), and the read is unaligned.
@@ -1754,6 +1755,7 @@ impl<T, const N: usize> From<GuestPtr<[T; N]>> for GuestSlice<T> {
 
 impl<T: Pod> GuestSlice<T> {
     /// Element `i`, copied out.
+    #[must_use = "a release build drops a read nobody uses: `read_once`, or `probe_write` for a place to write (D1409)"]
     pub fn get(self, i: usize) -> T {
         assert!(i < self.len, "GuestSlice index out of range");
         self.ptr.add(i).read()

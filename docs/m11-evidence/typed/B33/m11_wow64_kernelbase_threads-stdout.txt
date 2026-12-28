@@ -1,0 +1,48 @@
+observe M-guard: after IsBadReadPtr the page is 0x4
+observe S-hold: faults and answers
+observe T-tid: 0xC0000005, the thread runs
+observe P-restart: a bad buffer: exception 0xC0000005, result 0x0
+observe P-list: a bad list: exception 0xC0000005, result 5, error 0
+observe W-patch: some writes fail, the page is another
+observe D-event: exception 0xC0000005, then 0 with event 0, error 121
+m11_kernelbase_threads asked ok, 20 of 20 parts
+FAIL P-module another name than the module's (error 6)
+told: P-module differs
+observe W-patch: some writes fail, the page is another
+FAIL W-stays the page has the protection it had (error 0)
+told: W-stays differs
+FAIL D-place the event is still there (error 121)
+told: D-place differs
+told: P-lost holds
+  half a second took more than 3
+FAIL D-apc a wait of half a second (error 777)
+told: D-apc differs
+P-rights: GetProcessId of a handle for 0x100000: none, error 5
+P-rights: GetProcessId of a handle for 0x1: none, error 5
+P-rights: GetProcessId of a handle for 0x1000: a number, error 777
+P-rights: GetProcessId of a handle for 0x400: a number, error 777
+told: P-rights holds
+  20 copies without a place leave 20 regions
+FAIL N-lost a copy (error 87)
+told: N-lost differs
+FAIL N-free ends with 0xC0000005
+told: N-free differs
+  CreateMutexA: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  CreateSemaphoreA: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  CreateFileMappingA: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  CreateJobObjectA: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  GetModuleFileNameExA: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  GetMappedFileNameA: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  GetProcessImageFileNameW: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  QueryFullProcessImageNameW: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+observe L-threads: GetLogicalProcessorInformation raises nothing
+observe L-threads: GetSystemFirmwareTable raises nothing
+told: L-threads differs
