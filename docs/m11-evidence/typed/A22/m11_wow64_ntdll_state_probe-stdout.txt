@@ -1,0 +1,45 @@
+observe RtlGetCurrentDirectory_U buffer: raises 0xc0000005
+observe RtlGetFullPathName_U name: raises 0xc0000005
+observe RtlGetFullPathName_U buffer: raises 0xc0000005
+observe RtlGetFullPathName_U part: raises 0xc0000005
+observe RtlSetCurrentDirectory_U string: raises 0xc0000005
+observe RtlSetCurrentDirectory_U text: raises 0xc0000005
+observe RtlQueryEnvironmentVariable name: 0xc0000005
+observe RtlQueryEnvironmentVariable value: 0xc0000005
+observe RtlQueryEnvironmentVariable length: raises 0xc0000005
+observe RtlQueryEnvironmentVariable no length: raises 0xc0000005
+observe RtlQueryEnvironmentVariable block: 0xc0000005
+observe RtlQueryEnvironmentVariable_U name: raises 0xc0000005
+observe RtlQueryEnvironmentVariable_U name text: 0xc0000005
+observe RtlQueryEnvironmentVariable_U value: raises 0xc0000005
+observe RtlQueryEnvironmentVariable_U value text: 0xc0000005
+observe RtlExpandEnvironmentStrings source: raises 0xc0000005
+observe RtlExpandEnvironmentStrings target: raises 0xc0000005
+observe RtlExpandEnvironmentStrings length: raises 0xc0000005
+observe RtlExpandEnvironmentStrings_U source: raises 0xc0000005
+observe RtlExpandEnvironmentStrings_U target: raises 0xc0000005
+observe RtlExpandEnvironmentStrings_U target text: raises 0xc0000005
+observe RtlExpandEnvironmentStrings_U length: raises 0xc0000005
+observe RtlSetEnvironmentVariable name: raises 0xc0000005
+observe RtlSetEnvironmentVariable name text: raises 0xc0000005
+observe RtlSetEnvironmentVariable value: raises 0xc0000005
+observe RtlSetEnvironmentVariable value text: raises 0xc0000005
+observe RtlSetEnvironmentVariable block: raises 0xc0000005
+observe RtlCreateEnvironment out: raises 0xc0000005
+observe RtlCreateProcessParametersEx out: raises 0xc0000005
+observe RtlCreateProcessParametersEx image: raises 0xc0000005
+observe RtlCreateProcessParametersEx image text: raises 0xc0000005
+observe RtlDosPathNameToNtPathName_U out: raises 0xc0000005
+observe LdrAddDllDirectory cookie: raises 0xc0000005
+observe the variable afterwards: as it was
+observe another thread makes a heap during the callback: 0
+observe another thread ends a heap during the callback: 0
+observe the callback can take the PEB's lock
+observe RtlEnumProcessHeaps: 0
+observe RtlValidateProcessHeaps ends while a heap is held: 0
+observe a heap can be made meanwhile: 0
+observe a heap can be ended meanwhile: 0
+observe it answers then: 1
+observe HeapDestroy of a heap the caller holds: 0x1
+observe 1000 heaps: 1000 made, 1000 listed
+done failures=0
