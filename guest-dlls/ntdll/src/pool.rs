@@ -44,7 +44,7 @@
 
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 use guest_common::atomic::Atomic;
 use guest_common::handle::{HModule, Handle};
@@ -2068,68 +2068,61 @@ fn io_port() -> Option<Handle> {
     start_once(&IO_THREAD, io_thread).then_some(port)
 }
 
-/// The I/O objects there are, which the packets of their files look for. An object
+/// The I/O objects there are, which the packets of their files look for: lists, each
+/// of the objects whose keys have its number as their last bits. An object
 /// leaves before it is freed, and nobody takes a new reference to one that is found
 /// here: a packet takes over the reference of its started operation, and an object
 /// without one may be on its way out.
-static IO_OBJECTS: RwLock<IoObjects> = RwLock::new(IoObjects { first: GuestPtr::null(), last_key: 0 });
+static IO_OBJECTS: [RwLock<ObjPtr>; 64] = [const { RwLock::new(GuestPtr::null()) }; 64];
+/// The key given last.
+static LAST_IO_KEY: AtomicUsize = AtomicUsize::new(0);
 
-struct IoObjects {
-    /// Linked through [`Object::list_next`].
-    first: ObjPtr,
-    /// The key given last.
-    last_key: usize,
+/// The list that an object with `key` is in.
+fn io_list(key: usize) -> &'static RwLock<ObjPtr> {
+    &IO_OBJECTS[key % IO_OBJECTS.len()]
 }
 
-impl IoObjects {
-    /// The object whose key is `key`, NULL if there is none.
-    fn find(&self, key: usize) -> ObjPtr {
-        let mut o = self.first;
-        while !o.is_null() && io_key(o).read() != key as u64 {
-            o = field!(o, Object.list_next).read();
-        }
-        o
-    }
-
-    /// A key that no object here has, and not 0. In a 32-bit process the numbers begin
-    /// again after 2^32 objects: one that a living object has is passed over, and only a
-    /// file still open since then could be taken for another's.
-    fn new_key(&mut self) -> usize {
-        loop {
-            self.last_key = self.last_key.wrapping_add(1);
-            if self.last_key != 0 && (size_of::<usize>() == 8 || self.find(self.last_key).is_null()) {
-                return self.last_key;
-            }
-        }
-    }
-}
-
-/// The key of I/O object `o`, written before it is in the list.
+/// The key of I/O object `o`, written before it is in its list.
 fn io_key(o: ObjPtr) -> GuestPtr<u64> {
     field!(o, Object.due)
 }
 
-/// `o` can be found from now on, by the key that is returned.
+/// The object in the list from `o` on whose key is `key`, NULL if there is none.
+fn find_io(mut o: ObjPtr, key: usize) -> ObjPtr {
+    while !o.is_null() && io_key(o).read() != key as u64 {
+        o = field!(o, Object.list_next).read();
+    }
+    o
+}
+
+/// `o` can be found from now on, by the key that is returned: a number that no object
+/// here has, and not 0. In a 32-bit process the numbers begin again after 2^32 objects:
+/// one that a living object has is passed over, and only a file still open since then
+/// could be taken for another's.
 fn list_io(o: ObjPtr) -> usize {
-    let mut objects = IO_OBJECTS.write();
-    let key = objects.new_key();
-    io_key(o).write(key as u64);
-    field!(o, Object.list_next).write(objects.first);
-    objects.first = o;
-    key
+    loop {
+        let key = LAST_IO_KEY.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+        let mut first = io_list(key).write();
+        if key != 0 && find_io(*first, key).is_null() {
+            io_key(o).write(key as u64);
+            field!(o, Object.list_next).write(*first);
+            *first = o;
+            return key;
+        }
+    }
 }
 
 /// `o` goes: no packet finds it any more. One that was never listed is none here either.
 fn forget_io(o: ObjPtr) {
-    unlist(&mut IO_OBJECTS.write().first, o);
+    unlist(&mut io_list(io_key(o).read() as usize).write(), o);
 }
 
 /// The started operation whose packet came with `key`, and its object. `None` for a
 /// packet that nobody started (ignored, as documented for StartThreadpoolIo), also when
 /// its object has gone.
 fn started_operation(key: usize) -> Option<(ObjPtr, Operation)> {
-    let objects = IO_OBJECTS.read();
-    let o = objects.find(key);
+    let first = io_list(key).read();
+    let o = find_io(*first, key);
     // Under the lock, so that `o` stays until the operation's reference is the caller's.
     if o.is_null() { None } else { end_operation(o, true).map(|operation| (o, operation)) }
 }
