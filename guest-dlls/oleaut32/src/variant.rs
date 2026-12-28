@@ -193,6 +193,7 @@ pub extern "system" fn VariantClear(v: GuestPtr<Variant>) -> u32 {
 
 /// Give the program's VARIANT `new`; it keeps its value when it cannot be
 /// cleared.
+#[inline]
 fn replace(at: GuestPtr<Variant>, new: Held) -> Answer {
     clear(at)?;
     new.give(at);
@@ -583,6 +584,20 @@ pub extern "system" fn VariantChangeTypeEx(
         // address is found before (native run D12), where something would be lost.
         if owns(to) {
             touch(dst);
+        }
+        let v = src.read_once();
+        // The usual cases, made in place.
+        if cv::scalar_size(v.vt).is_some() {
+            let x = scalar(&v)?;
+            if to == vt::BSTR {
+                return replace(dst, Held::of_text(convert::to_text(x, &how)?));
+            }
+            if cv::scalar_size(to).is_some() {
+                let x = if to == v.vt { x } else { cv::convert(x, to)? };
+                clear(dst)?;
+                dst.write(with_scalar(x));
+                return OK;
+            }
         }
         let ask = if has(VARIANT_NOVALUEPROP) { 0 } else { MAX_OBJECTS };
         replace(dst, change(&followed(src)?, &how, ask, to)?)

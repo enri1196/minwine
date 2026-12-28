@@ -523,19 +523,35 @@ static void pairs(void) {
 }
 
 /// Values that are none for some functions beside an object whose property is the
-/// DECIMAL 5: whether it is asked, and what type the result has.
+/// DECIMAL 5, by native run D20: whether it is asked, and what the result is.
 static void beside_decimal(void) {
     HRESULT(STDAPICALLTYPE *const f[])(LPVARIANT, LPVARIANT, LPVARIANT) = {VarAdd, VarSub, VarMul, VarDiv, VarIdiv, VarPow, VarAnd, VarCat};
     static const char *const names[] = {"object", "3.5", "an error", "an I1", "a UI4", "null", "a date"};
+    static const char *const outcomes[] = {
+        "00000000 14 asks? asks?", "00000000 3 asks? asks?", "00000000 5 asks? asks?", "00000000 8 asks? asks?", "00000001 0 asks? asks?",
+        "00000000 14 asks?", "00000000 3 asks?", "00000000 5 asks?", "00000000 8 asks?", "00000002 0 asks?", "00000000 0 asks?", "80020005 0 ",
+        "80020005 0 asks?", "80020008 0 ", "00000000 1 ", "00000000 1 asks?", "00000003 0 asks?", "80020012 0 asks?",
+    };
+    static const char *const want[] = {
+        "aaaabcbde", "aaaabcbde", "ffffghgij", "ffffghgik", "llllllllm", "llllmmmmm", "nnnnghgin", "nnnnghgin", "nnnnghgin", "nnnnghgin",
+        "oooopppiq", "oooopppiq", "ffffghgik", "fffrrhgij",
+    };
     VARIANT v[] = {var(VT_DISPATCH, &asks), var(VT_BSTR, SysAllocString(L"3.5")), var(VT_ERROR, (void *)5), var(VT_I1, (void *)5), var(VT_UI4, (void *)5), var(VT_NULL, NULL), var(VT_DATE, NULL)};
     number_property = 2, answer = S_OK;
-    for (size_t o = 0; o < 2 * COUNT(v); o++) {
+    for (size_t o = 0; o < COUNT(want); o++) {
+        int same = 1;
         for (size_t k = 0; k <= COUNT(f); k++) {
             VARIANT d = var(VT_EMPTY, NULL), *l = &v[o % 2 ? 0 : o / 2], *r = &v[o % 2 ? o / 2 : 0];
+            char got[700];
             *calls = 0;
             HRESULT hr = k < COUNT(f) ? f[k](l, r, &d) : VarCmp(l, r, 0x409, 0);
-            printf("  %s, %s, %d: %08lx %d %s\n", names[o % 2 ? 0 : o / 2], names[o % 2 ? o / 2 : 0], (int)k, hr, d.vt, calls);
+            snprintf(got, sizeof got, "%08lx %d %s", hr, d.vt, calls);
+            const char *wanted = outcomes[want[o][k] - 'a'];
+            if (strcmp(got, wanted)) printf("  function %d: %s, not %s\n", (int)k, got, wanted), same = 0;
         }
+        char what[40];
+        snprintf(what, sizeof what, "%s %s", names[o / 2], o % 2 ? "right" : "left");
+        expect(what, same);
     }
     number_property = 0, *calls = 0;
 }
