@@ -1,0 +1,38 @@
+five arguments for four: ok
+none for one that is needed: ok
+one that is needed is left out: ok
+  Sum(1, 1 dims, 0 0, 0..1: R8 0.5 BSTR '3')
+any number: ok
+  its sum: ok
+any number, without the first: ok
+a name that no parameter has: ok
+the second name is wrong: ok
+a parameter given twice: ok
+an assignment whose value has no name: ok
+  put Item(3, 'x')
+an assignment, all by names: ok
+an assignment without its index: ok
+an assignment with an index too many: ok
+the second of three is wrong: ok
+too large: ok
+no type of a VARIANT: ok
+numbers for objects: ok
+  Change(1, '2', I4 3)
+values for pointers: ok
+  Local(8, 409)
+a reference to a VARIANT: ok
+  its result: ok
+  Local(9, 409)
+a reference to a number: ok
+  get Item(0)
+a reference of another type: ok
+  its result: ok
+a SHORT's address for a LONG's: ok
+a VARIANT's address for its string's: ok
+  nothing is changed: ok
+80020005, argument 2, said: an INT's address for a LONG's: FAILED
+  all are changed: FAILED
+  Change(7, 'a copy', I4 5)
+values, and a reference to a VARIANT: ok
+  the VARIANT is changed: ok
+no object: ok

@@ -136,7 +136,9 @@ int main(void) {
     v.parray = NULL;
     clear(&v, "array-null");
 
-    VARTYPE bad[] = {15, 0x7f, 0x1fff, VT_VARIANT, VT_VECTOR | VT_UNKNOWN, VT_VECTOR | VT_EMPTY};
+    // Windows takes VT_VARIANT and VT_VECTOR | VT_BSTR_BLOB (0x1fff; native run D12),
+    // which m11_typed_combase checks (D1494); Wine refuses both.
+    VARTYPE bad[] = {15, 0x7f, VT_VECTOR | VT_UNKNOWN, VT_VECTOR | VT_EMPTY};
     for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) {
         memset(&v, 0x5a, sizeof v);
         v.vt = bad[i];

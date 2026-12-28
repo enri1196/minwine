@@ -35,7 +35,5 @@ array-bstr (vt 0x2008): hr=S_OK zeroed=yes vt-after=0x0000
 array-null (vt 0x2003): hr=S_OK zeroed=yes vt-after=0x0000
 bad (vt 0x000f): hr=STG_E_INVALIDPARAMETER zeroed=yes vt-after=0x0000
 bad (vt 0x007f): hr=STG_E_INVALIDPARAMETER zeroed=yes vt-after=0x0000
-bad (vt 0x1fff): hr=STG_E_INVALIDPARAMETER zeroed=yes vt-after=0x0000
-bad (vt 0x000c): hr=STG_E_INVALIDPARAMETER zeroed=yes vt-after=0x0000
 bad (vt 0x100d): hr=STG_E_INVALIDPARAMETER zeroed=yes vt-after=0x0000
 bad (vt 0x1000): hr=STG_E_INVALIDPARAMETER zeroed=yes vt-after=0x0000

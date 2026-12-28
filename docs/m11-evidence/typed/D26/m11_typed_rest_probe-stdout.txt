@@ -1,0 +1,171 @@
+-- streams
+a file
+  as it is, in a stream: 00000000, 86 bytes: 6c 74 00 00 4e 00 00 00 42 4d 4e 00 00 00 00 00 00 00 36 00 00 00 28 00; it loads: 00000000, type 1
+  the file is let go, in a stream: 00000000, 86 bytes: 6c 74 00 00 4e 00 00 00 42 4d 4e 00 00 00 00 00 00 00 36 00 00 00 28 00; it loads: 00000000, type 1
+  changed, in a stream: 00000000, 86 bytes: 6c 74 00 00 4e 00 00 00 42 4d 4e 00 00 00 00 00 00 00 36 00 00 00 28 00; it loads: 00000000, type 1
+  and let go, in a stream: 00000000, 86 bytes: 6c 74 00 00 4e 00 00 00 42 4d 4e 00 00 00 00 00 00 00 36 00 00 00 28 00; it loads: 00000000, type 1
+a bitmap
+  as it is, in a stream: 00000000, 86 bytes: 6c 74 00 00 4e 00 00 00 42 4d 4e 00 00 00 00 00 00 00 3e 00 00 00 28 00; it loads: 00000000, type 1
+  the file is let go, in a stream: 00000000, 86 bytes: 6c 74 00 00 4e 00 00 00 42 4d 4e 00 00 00 00 00 00 00 3e 00 00 00 28 00; it loads: 00000000, type 1
+  changed, in a stream: 00000000, 86 bytes: 6c 74 00 00 4e 00 00 00 42 4d 4e 00 00 00 00 00 00 00 3e 00 00 00 28 00; it loads: 00000000, type 1
+  and let go, in a stream: 00000000, 86 bytes: 6c 74 00 00 4e 00 00 00 42 4d 4e 00 00 00 00 00 00 00 3e 00 00 00 28 00; it loads: 00000000, type 1
+a metafile
+  as it is, in a stream: 00000000, 86 bytes: 6c 74 00 00 4e 00 00 00 d7 cd c6 9a 00 00 00 00 00 00 a0 05 d0 02 a0 05; it loads: 00000000, type 2
+  the file is let go, in a stream: 00000000, 86 bytes: 6c 74 00 00 4e 00 00 00 d7 cd c6 9a 00 00 00 00 00 00 a0 05 d0 02 a0 05; it loads: 00000000, type 2
+  changed, in a stream: 00000000, 86 bytes: 6c 74 00 00 4e 00 00 00 d7 cd c6 9a 00 00 00 00 00 00 a0 05 d0 02 a0 05; it loads: 00000000, type 2
+  and let go, in a stream: 00000000, 86 bytes: 6c 74 00 00 4e 00 00 00 d7 cd c6 9a 00 00 00 00 00 00 a0 05 d0 02 a0 05; it loads: 00000000, type 2
+an enhanced metafile
+  as it is, in a stream: 00000000, 160 bytes: 6c 74 00 00 98 00 00 00 01 00 00 00 6c 00 00 00 00 00 00 00 00 00 00 00; it loads: 00000000, type 4
+  the file is let go, in a stream: 00000000, 160 bytes: 6c 74 00 00 98 00 00 00 01 00 00 00 6c 00 00 00 00 00 00 00 00 00 00 00; it loads: 00000000, type 4
+  changed, in a stream: 00000000, 160 bytes: 6c 74 00 00 98 00 00 00 01 00 00 00 6c 00 00 00 00 00 00 00 00 00 00 00; it loads: 00000000, type 4
+  and let go, in a stream: 00000000, 160 bytes: 6c 74 00 00 98 00 00 00 01 00 00 00 6c 00 00 00 00 00 00 00 00 00 00 00; it loads: 00000000, type 4
+an icon
+  as it is, in a stream: 00000000, 294 bytes: 6c 74 00 00 1e 01 00 00 00 00 01 00 01 00 08 08 10 00 00 00 00 00 08 01; it loads: 00000000, type 3
+  the file is let go, in a stream: 00000000, 294 bytes: 6c 74 00 00 1e 01 00 00 00 00 01 00 01 00 08 08 10 00 00 00 00 00 08 01; it loads: 00000000, type 3
+  changed, in a stream: 00000000, 294 bytes: 6c 74 00 00 1e 01 00 00 00 00 01 00 01 00 08 08 10 00 00 00 00 00 08 01; it loads: 00000000, type 3
+  and let go, in a stream: 00000000, 294 bytes: 6c 74 00 00 1e 01 00 00 00 00 01 00 01 00 08 08 10 00 00 00 00 00 08 01; it loads: 00000000, type 3
+no description
+  as it is, in a stream: 00000000, 8 bytes: 6c 74 00 00 00 00 00 00; it loads: 00000000, type 0
+  the file is let go, in a stream: 00000000, 8 bytes: 6c 74 00 00 00 00 00 00; it loads: 00000000, type 0
+  changed, in a stream: 00000000, 8 bytes: 6c 74 00 00 00 00 00 00; it loads: 00000000, type 0
+  and let go, in a stream: 00000000, 8 bytes: 6c 74 00 00 00 00 00 00; it loads: 00000000, type 0
+streams: ok
+-- files
+a file
+  as it is, keep: 00000000 1, copy 0: 00000000 78 bytes 42 4d, copy 1: 00000000 78 bytes 42 4d
+  put FALSE: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put TRUE: 80004005
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put 2: 80004005
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  changed, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+a bitmap
+  as it is, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put FALSE: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put TRUE: 80004005
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put 2: 80004005
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  changed, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+a metafile
+  as it is, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes d7 cd
+  put FALSE: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes d7 cd
+  put TRUE: 80004005
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes d7 cd
+  put 2: 80004005
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes d7 cd
+  changed, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes d7 cd
+an enhanced metafile
+  as it is, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 152 bytes 01 00
+  put FALSE: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 152 bytes 01 00
+  put TRUE: 80004005
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 152 bytes 01 00
+  put 2: 80004005
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 152 bytes 01 00
+  changed, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 152 bytes 01 00
+an icon
+  as it is, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 286 bytes 00 00
+  put FALSE: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 286 bytes 00 00
+  put TRUE: 80004005
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 286 bytes 00 00
+  put 2: 80004005
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 286 bytes 00 00
+  changed, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 286 bytes 00 00
+no description
+  as it is, keep: 00000000 0, copy 0: 00000000 -1 bytes 00 00, copy 1: 00000000 -1 bytes 00 00
+  put FALSE: 00000000
+  then, keep: 00000000 0, copy 0: 00000000 -1 bytes 00 00, copy 1: 00000000 -1 bytes 00 00
+  put TRUE: 80004005
+  then, keep: 00000000 0, copy 0: 00000000 -1 bytes 00 00, copy 1: 00000000 -1 bytes 00 00
+  put 2: 80004005
+  then, keep: 00000000 0, copy 0: 00000000 -1 bytes 00 00, copy 1: 00000000 -1 bytes 00 00
+  changed, keep: 00000000 0, copy 0: 00000000 -1 bytes 00 00, copy 1: 00000000 -1 bytes 00 00
+files: ok
+-- palettes
+own 0, no palette put: 62 more GDI objects of 60, the first palette lives 20 of 20 times, the second 20
+own 0, another put: 60 more GDI objects of 60, the first palette lives 20 of 20 times, the second 20
+own 0, another put, then none: 60 more GDI objects of 60, the first palette lives 20 of 20 times, the second 20
+own 1, no palette put: 21 more GDI objects of 60, the first palette lives 20 of 20 times, the second 20
+own 1, another put: 0 more GDI objects of 60, the first palette lives 20 of 20 times, the second 20
+own 1, another put, then none: 0 more GDI objects of 60, the first palette lives 20 of 20 times, the second 20
+palettes: ok
+-- icons
+an icon of two colours, himetric 847x847
+  as large as it is: 00000000, 320 pixels in 4,4..35,35, corners 000000 000000; as DrawIconEx 1, as DrawIcon 1
+  twice as large: 00000000, 1280 pixels in 4,4..67,67, corners 000000 000000; as DrawIconEx 1, as DrawIcon 0
+  half as large: 00000000, 80 pixels in 4,4..19,19, corners 000000 000000; as DrawIconEx 1, as DrawIcon 0
+  the left half: 00000000, 128 pixels in 4,4..19,35, corners 000000 000000; as DrawIconEx 0, as DrawIcon 0
+  the upper half: 00000000, 128 pixels in 4,4..35,19, corners 000000 000000; as DrawIconEx 0, as DrawIcon 0
+  the lower right quarter: 00000000, 512 pixels in 4,4..35,35, corners 000000 000000; as DrawIconEx 0, as DrawIcon 0
+  upside down: 00000000, 348 pixels in 4,4..35,35, corners ffffff 000000; as DrawIconEx 0, as DrawIcon 0
+  mirrored by its place: 00000000, 320 pixels in 5,4..36,35, corners ffffff ffffff; as DrawIconEx 1, as DrawIcon 0
+  mirrored by its part: 00000000, 348 pixels in 4,4..35,35, corners ffffff 000000; as DrawIconEx 0, as DrawIcon 0
+  more than there is: 00000000, 320 pixels in 20,20..51,51, corners 000000 000000; as DrawIconEx 0, as DrawIcon 0
+  nothing of it: 00000000, nothing; as DrawIconEx 0, as DrawIcon 0
+an icon of colours, himetric 847x847
+  as large as it is: 00000000, 640 pixels in 4,4..35,35, corners 400000 40f8f8; as DrawIconEx 1, as DrawIcon 1
+  twice as large: 00000000, 2560 pixels in 4,4..67,67, corners 400000 40f8f8; as DrawIconEx 1, as DrawIcon 0
+  half as large: 00000000, 160 pixels in 4,4..19,19, corners 400000 40f0f0; as DrawIconEx 0, as DrawIcon 0
+  the left half: 00000000, 256 pixels in 4,4..19,35, corners 400000 40f878; as DrawIconEx 0, as DrawIcon 0
+  the upper half: 00000000, 256 pixels in 4,4..35,19, corners 400000 4078f8; as DrawIconEx 0, as DrawIcon 0
+  the lower right quarter: 00000000, 1024 pixels in 4,4..35,35, corners 408080 40f8f8; as DrawIconEx 0, as DrawIcon 0
+  upside down: 00000000, 664 pixels in 4,4..35,35, corners ffffff 000000; as DrawIconEx 0, as DrawIcon 0
+  mirrored by its place: 00000000, 640 pixels in 5,4..36,35, corners ffffff ffffff; as DrawIconEx 1, as DrawIcon 0
+  mirrored by its part: 00000000, 664 pixels in 4,4..35,35, corners ffffff 000000; as DrawIconEx 0, as DrawIcon 0
+  more than there is: 00000000, 640 pixels in 20,20..51,51, corners 400000 40f8f8; as DrawIconEx 0, as DrawIcon 0
+  nothing of it: 00000000, nothing; as DrawIconEx 0, as DrawIcon 0
+icons: ok
+-- lines
+1: underline 00000000, strikethrough 00000000, get 1 1, in the handle 1 1
+  then, saved: 00000000, 16 bytes, charset 0, flags c, weight 400, size 120000, name of 5
+2: underline 00000000, strikethrough 00000000, get 0 0, in the handle 0 0
+  then, saved: 00000000, 16 bytes, charset 0, flags 0, weight 400, size 120000, name of 5
+-1: underline 00000000, strikethrough 00000000, get 1 1, in the handle 1 1
+  then, saved: 00000000, 16 bytes, charset 0, flags c, weight 400, size 120000, name of 5
+256: underline 00000000, strikethrough 00000000, get 0 0, in the handle 0 0
+  then, saved: 00000000, 16 bytes, charset 0, flags 0, weight 400, size 120000, name of 5
+65536: underline 00000000, strikethrough 00000000, get 0 0, in the handle 0 0
+  then, saved: 00000000, 16 bytes, charset 0, flags 0, weight 400, size 120000, name of 5
+0: underline 00000000, strikethrough 00000000, get 0 0, in the handle 0 0
+  then, saved: 00000000, 16 bytes, charset 0, flags 0, weight 400, size 120000, name of 5
+lines: ok
+-- refused-weights
+weight -1: 800a017c
+  then, it says: weight 400, bold 0, italic 0, charset 0, size 120000
+  then, its handle: 00000000, height -16, weight 400, italic 0
+weight 1: 00000000
+  then, it says: weight 400, bold 0, italic 0, charset 0, size 120000
+  then, its handle: 00000000, height -16, weight 1, italic 0
+weight 1000: 00000000
+  then, it says: weight 700, bold 1, italic 0, charset 0, size 120000
+  then, its handle: 00000000, height -16, weight 1000, italic 0
+weight 1001: 800a017c
+  then, it says: weight 400, bold 0, italic 0, charset 0, size 120000
+  then, its handle: 00000000, height -16, weight 400, italic 0
+weight 32767: 800a017c
+  then, it says: weight 400, bold 0, italic 0, charset 0, size 120000
+  then, its handle: 00000000, height -16, weight 400, italic 0
+weight -32768: 800a017c
+  then, it says: weight 400, bold 0, italic 0, charset 0, size 120000
+  then, its handle: 00000000, height -16, weight 400, italic 0
+charset -1: 800a017c
+  then, it says: weight 400, bold 0, italic 0, charset 0, size 120000
+charset 255: 00000000
+  then, it says: weight 400, bold 0, italic 0, charset 255, size 120000
+charset 256: 800a017c
+  then, it says: weight 400, bold 0, italic 0, charset 0, size 120000
+charset 300: 800a017c
+  then, it says: weight 400, bold 0, italic 0, charset 0, size 120000
+refused-weights: ok
+-- odd-names
+a path without a name: 800c000d, type -9
+a file without a name: 00000000, type 0
+no text at all: 00000000 there
+Null: 80020005 as it was
+odd-names: ok
+failures: 0

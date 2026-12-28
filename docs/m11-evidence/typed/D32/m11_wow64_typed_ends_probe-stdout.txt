@@ -1,0 +1,1456 @@
+-- as-they-are
+lay out: 00000000, save: 00000000
+described: 168 bytes, as here 1
+numbers: 00000000, type 6003, the VARIANT has another, the other is the field
+  again: the VARIANT has the same, the other is the same
+  what the VARIANT refers to:
+    dimensions 1, features 0, elements of 4, locks 0, data NULL, 4 to 6, type 80070057 0
+objects: 00000000, type 600d, the VARIANT has another, the other is the field
+  again: the VARIANT has the same, the other is the same
+  what the VARIANT refers to:
+    dimensions 1, features 200, elements of 4, locks 0, data NULL, 0 to 1, type 80070057 0
+texts: 00000000, type 6008, the VARIANT has another, the other is the field
+  again: the VARIANT has the same, the other is the same
+  what the VARIANT refers to:
+    dimensions 1, features 100, elements of 4, locks 0, data NULL, 0 to 1, type 80070057 0
+small: 00000000, type 6024, the VARIANT has another, the other is the field
+  again: the VARIANT has the same, the other is the same
+  what the VARIANT refers to:
+    dimensions 1, features 20, elements of 8, locks 0, data NULL, 0 to 1, type 00000000 24, record 00000000 1
+any: 00000000, type 600c, the VARIANT has another, the other is the field
+  again: the VARIANT has the same, the other is the same
+  what the VARIANT refers to:
+    dimensions 1, features 0, elements of 16, locks 0, data NULL, 0 to 1, type 80070057 0
+no_numbers: 00000000, type 6003, the VARIANT has the field, the other is NULL
+  again: the VARIANT has the same, the other is the same
+  what the VARIANT refers to:
+    dimensions 1, features 80, elements of 4, locks 0, data NULL, 0 to -1, type 00000000 3
+no_objects: 00000000, type 600d, the VARIANT has the field, the other is NULL
+  again: the VARIANT has the same, the other is the same
+  what the VARIANT refers to:
+    dimensions 1, features 240, elements of 4, locks 0, data NULL, 0 to -1, type 00000000 d, IID 00000000 IUnknown
+no_texts: 00000000, type 6008, the VARIANT has the field, the other is NULL
+  again: the VARIANT has the same, the other is the same
+  what the VARIANT refers to:
+    dimensions 1, features 180, elements of 4, locks 0, data NULL, 0 to -1, type 00000000 8
+no_small: 00000000, type 6024, the VARIANT has the field, the other is NULL
+  again: the VARIANT has the same, the other is the same
+  what the VARIANT refers to:
+    dimensions 1, features 20, elements of 8, locks 0, data NULL, 0 to -1, type 00000000 24, record 00000000 1
+no_any: 00000000, type 600c, the VARIANT has the field, the other is NULL
+  again: the VARIANT has the same, the other is the same
+  what the VARIANT refers to:
+    dimensions 1, features 880, elements of 16, locks 0, data NULL, 0 to -1, type 00000000 c
+grid: 00000000, type 6003, the VARIANT has another, the other is the field
+  again: the VARIANT has the same, the other is the same
+  what the VARIANT refers to:
+    dimensions 2, features 0, elements of 4, locks 0, data NULL, 0 to 2, 0 to 1, type 80070057 0
+text: 00000000, type 4008, the VARIANT has the field, the other is NULL
+  again: the VARIANT has the same, the other is the same
+v: 00000000, type 400c, the VARIANT has the field, the other is NULL
+  again: the VARIANT has the same, the other is the same
+as-they-are: ok
+-- of-none
+lay out: 00000000, save: 00000000
+described: 168 bytes, as here 1
+no_numbers: 00000000, type 2003
+    dimensions 1, features 80, elements of 4, locks 0, data another, 0 to -1, type 00000000 3
+    cleared: 00000000
+no_objects: 00000000, type 200d
+    dimensions 1, features 240, elements of 4, locks 0, data another, 0 to -1, type 00000000 d, IID 00000000 IUnknown
+    cleared: 00000000
+no_texts: 00000000, type 2008
+    dimensions 1, features 180, elements of 4, locks 0, data another, 0 to -1, type 00000000 8
+    cleared: 00000000
+no_small: 00000000, type 2024
+    dimensions 1, features 20, elements of 8, locks 0, data another, 0 to -1, type 00000000 24, record 00000000 1
+    cleared: 00000000
+no_any: 00000000, type 200c
+    dimensions 1, features 880, elements of 16, locks 0, data another, 0 to -1, type 00000000 c
+    cleared: 00000000
+grid: 00000000, type 2003
+    dimensions 2, features 0, elements of 4, locks 0, data another, 0 to 2, 0 to 1, type 80070057 0
+    cleared: 00000000
+no_numbers: 00000000, type 2003
+    dimensions 1, features 80, elements of 4, locks 0, data another, 3 to 2, type 00000000 3
+    cleared: 00000000
+no_objects: 00000000, type 200d
+    dimensions 1, features 240, elements of 4, locks 0, data another, 0 to -1, type 00000000 d, IID 00000000 IUnknown
+    cleared: 00000000
+no_texts: 00000000, type 2008
+    dimensions 1, features 180, elements of 4, locks 0, data another, 3 to 2, type 00000000 8
+    cleared: 00000000
+no_small: 00000000, type 2024
+    dimensions 1, features 20, elements of 8, locks 0, data another, 0 to -1, type 00000000 24, record 00000000 1
+    cleared: 00000000
+no_any: 00000000, type 200c
+    dimensions 1, features 880, elements of 16, locks 0, data another, 0 to -1, type 00000000 c
+    cleared: 00000000
+grid: 00000000, type 2003
+    dimensions 2, features 0, elements of 4, locks 0, data another, 0 to 2, 0 to 1, type 80070057 0
+    cleared: 00000000
+a copy: 00000000, its arrays: none
+of-none: ok
+-- other-types
+lay out: 00000000, save: 00000000
+described: 168 bytes, as here 1
+no_numbers, a number, a value: 80070057, NULL
+no_numbers, a number, a value, itself: 80070057, NULL
+no_numbers, a number, by reference: 80070057, NULL
+no_numbers, a number, by reference, itself: 80070057, NULL
+no_numbers, a short, a value: 80070057, NULL
+no_numbers, a short, a value, itself: 80070057, NULL
+no_numbers, a short, by reference: 80070057, NULL
+no_numbers, a short, by reference, itself: 80070057, NULL
+no_numbers, a text, a value: 80070057, NULL
+no_numbers, a text, a value, itself: 80070057, NULL
+no_numbers, a text, by reference: 80070057, NULL
+no_numbers, a text, by reference, itself: 80070057, NULL
+no_numbers, no text, a value: 80070057, NULL
+no_numbers, no text, a value, itself: 80070057, NULL
+no_numbers, no text, by reference: 80070057, NULL
+no_numbers, no text, by reference, itself: 80070057, NULL
+no_numbers, nothing, a value: 80070057, NULL
+no_numbers, nothing, a value, itself: 80070057, NULL
+no_numbers, nothing, by reference: 80070057, NULL
+no_numbers, nothing, by reference, itself: 80070057, NULL
+no_numbers, null, a value: 80070057, NULL
+no_numbers, null, a value, itself: 80070057, NULL
+no_numbers, null, by reference: 80070057, NULL
+no_numbers, null, by reference, itself: 80070057, NULL
+no_numbers, an error, a value: 80070057, NULL
+no_numbers, an error, a value, itself: 80070057, NULL
+no_numbers, an error, by reference: 80070057, NULL
+no_numbers, an error, by reference, itself: 80070057, NULL
+no_numbers, an object, a value: 80070057, NULL
+no_numbers, an object, a value, itself: 80070057, NULL
+no_numbers, an object, by reference: 80070057, NULL
+no_numbers, an object, by reference, itself: 80070057, NULL
+no_numbers, a dispatch, a value: 80070057, NULL
+no_numbers, a dispatch, a value, itself: 80070057, NULL
+no_numbers, a dispatch, by reference: 80070057, NULL
+no_numbers, a dispatch, by reference, itself: 80070057, NULL
+no_numbers, no object, a value: 80070057, NULL
+no_numbers, no object, a value, itself: 80070057, NULL
+no_numbers, no object, by reference: 80070057, NULL
+no_numbers, no object, by reference, itself: 80070057, NULL
+no_numbers, no dispatch, a value: 80070057, NULL
+no_numbers, no dispatch, a value, itself: (it crashes): CRASHED (c0000005 in OLEAUT32.dll)
+no_numbers, no dispatch, by reference: 80070057, NULL
+no_numbers, no dispatch, by reference, itself: 80070057, NULL
+no_numbers, a record, a value: 80070057, NULL
+no_numbers, a record, a value, itself: 80070057, NULL
+no_numbers, a record, by reference: 80070057, NULL
+no_numbers, a record, by reference, itself: 80070057, NULL
+no_numbers, another record, a value: 80070057, NULL
+no_numbers, another record, a value, itself: 80070057, NULL
+no_numbers, another record, by reference: 80070057, NULL
+no_numbers, another record, by reference, itself: 80070057, NULL
+no_numbers, a record without a description, a value: 80070057, NULL
+no_numbers, a record without a description, a value, itself: 80070057, NULL
+no_numbers, a record without a description, by reference: 80070057, NULL
+no_numbers, a record without a description, by reference, itself: 80070057, NULL
+no_numbers, an array, a value: 00000000, another array
+no_numbers, an array, a value, itself: 00000000, that array
+no_numbers, an array, by reference: 80070057, NULL
+no_numbers, an array, by reference, itself: 80070057, NULL
+no_numbers, no array, a value: 00000000, NULL
+no_numbers, no array, a value, itself: 00000000, NULL
+no_numbers, no array, by reference: 80070057, NULL
+no_numbers, no array, by reference, itself: 80070057, NULL
+no_numbers, another array, a value: 80070057, NULL
+no_numbers, another array, a value, itself: 80070057, NULL
+no_numbers, another array, by reference: 80070057, NULL
+no_numbers, another array, by reference, itself: 80070057, NULL
+no_numbers, a number by reference, a value: 80070057, NULL
+no_numbers, a number by reference, a value, itself: 80070057, NULL
+no_numbers, a number by reference, by reference: 80070057, NULL
+no_numbers, a number by reference, by reference, itself: 80070057, NULL
+no_numbers, an object by reference, a value: 80070057, NULL
+no_numbers, an object by reference, a value, itself: 80070057, NULL
+no_numbers, an object by reference, by reference: 80070057, NULL
+no_numbers, an object by reference, by reference, itself: 80070057, NULL
+no_numbers, a VARIANT by reference, a value: 80070057, NULL
+no_numbers, a VARIANT by reference, a value, itself: 80070057, NULL
+no_numbers, a VARIANT by reference, by reference: 80070057, NULL
+no_numbers, a VARIANT by reference, by reference, itself: 80070057, NULL
+no_numbers, no such type, a value: 80020008, NULL
+no_numbers, no such type, a value, itself: 80070057, NULL
+no_numbers, no such type, by reference: 80020008, NULL
+no_numbers, no such type, by reference, itself: 80020008, NULL
+text, a number, a value: 00000000, 5
+text, a number, a value, itself: 80020005, NULL
+text, a number, by reference: 80070057, NULL
+text, a number, by reference, itself: 80070057, NULL
+text, a short, a value: 00000000, 5
+text, a short, a value, itself: 80020005, NULL
+text, a short, by reference: 80070057, NULL
+text, a short, by reference, itself: 80070057, NULL
+text, a text, a value: 00000000, 6
+text, a text, a value, itself: 00000000, 6, itself
+text, a text, by reference: 80070057, NULL
+text, a text, by reference, itself: 80070057, NULL
+text, no text, a value: 00000000, 
+text, no text, a value, itself: 00000000, NULL
+text, no text, by reference: 80070057, NULL
+text, no text, by reference, itself: 80070057, NULL
+text, nothing, a value: 00000000, 
+text, nothing, a value, itself: 80020005, NULL
+text, nothing, by reference: 80070057, NULL
+text, nothing, by reference, itself: 80070057, NULL
+text, null, a value: 80020005, NULL
+text, null, a value, itself: 80020005, NULL
+text, null, by reference: 80070057, NULL
+text, null, by reference, itself: 80070057, NULL
+text, an error, a value: 80020005, NULL
+text, an error, a value, itself: 80020005, NULL
+text, an error, by reference: 80070057, NULL
+text, an error, by reference, itself: 80070057, NULL
+text, an object, a value: 80020005, NULL
+text, an object, a value, itself: 80020005, NULL
+text, an object, by reference: 80070057, NULL
+text, an object, by reference, itself: 80070057, NULL
+text, a dispatch, a value: 00000000, 
+text, a dispatch, a value, itself: 80020005, NULL
+text, a dispatch, by reference: 80070057, NULL
+text, a dispatch, by reference, itself: 80070057, NULL
+text, no object, a value: 80020005, NULL
+text, no object, a value, itself: 80020005, NULL
+text, no object, by reference: 80070057, NULL
+text, no object, by reference, itself: 80070057, NULL
+text, no dispatch, a value: 80020005, NULL
+text, no dispatch, a value, itself: (it crashes): CRASHED (c0000005 in OLEAUT32.dll)
+text, no dispatch, by reference: 80070057, NULL
+text, no dispatch, by reference, itself: 80070057, NULL
+text, a record, a value: 80020005, NULL
+text, a record, a value, itself: 80020005, NULL
+text, a record, by reference: 80070057, NULL
+text, a record, by reference, itself: 80070057, NULL
+text, another record, a value: 80020005, NULL
+text, another record, a value, itself: 80020005, NULL
+text, another record, by reference: 80070057, NULL
+text, another record, by reference, itself: 80070057, NULL
+text, a record without a description, a value: 80070057, NULL
+text, a record without a description, a value, itself: 80020005, NULL
+text, a record without a description, by reference: 80070057, NULL
+text, a record without a description, by reference, itself: 80070057, NULL
+text, an array, a value: 80020005, NULL
+text, an array, a value, itself: 80020005, NULL
+text, an array, by reference: 80070057, NULL
+text, an array, by reference, itself: 80070057, NULL
+text, no array, a value: 80020005, NULL
+text, no array, a value, itself: 80020005, NULL
+text, no array, by reference: 80070057, NULL
+text, no array, by reference, itself: 80070057, NULL
+text, another array, a value: 80020005, NULL
+text, another array, a value, itself: 80020005, NULL
+text, another array, by reference: 80070057, NULL
+text, another array, by reference, itself: 80070057, NULL
+text, a number by reference, a value: 00000000, 42
+text, a number by reference, a value, itself: 80020005, NULL
+text, a number by reference, by reference: 80070057, NULL
+text, a number by reference, by reference, itself: 80070057, NULL
+text, an object by reference, a value: 80020005, NULL
+text, an object by reference, a value, itself: 80020005, NULL
+text, an object by reference, by reference: 80070057, NULL
+text, an object by reference, by reference, itself: 80070057, NULL
+text, a VARIANT by reference, a value: 00000000, 43
+text, a VARIANT by reference, a value, itself: 80020005, NULL
+text, a VARIANT by reference, by reference: 80070057, NULL
+text, a VARIANT by reference, by reference, itself: 80070057, NULL
+text, no such type, a value: 80020008, NULL
+text, no such type, a value, itself: 80020005, NULL
+text, no such type, by reference: 80020008, NULL
+text, no such type, by reference, itself: 80020008, NULL
+v, a number, a value: 00000000, 3 5
+v, a number, a value, itself: 00000000, 3 5
+v, a number, by reference: 80070057, 0
+v, a number, by reference, itself: 80070057, 0
+v, a short, a value: 00000000, 2 5
+v, a short, a value, itself: 00000000, 2 5
+v, a short, by reference: 80070057, 0
+v, a short, by reference, itself: 80070057, 0
+v, a text, a value: 00000000, 8 6
+v, a text, a value, itself: 00000000, 8 6
+v, a text, by reference: 80070057, 0
+v, a text, by reference, itself: 80070057, 0
+v, no text, a value: 00000000, 8 
+v, no text, a value, itself: 00000000, 8 NULL
+v, no text, by reference: 80070057, 0
+v, no text, by reference, itself: 80070057, 0
+v, nothing, a value: 00000000, 0
+v, nothing, a value, itself: 00000000, 0
+v, nothing, by reference: 80070057, 0
+v, nothing, by reference, itself: 80070057, 0
+v, null, a value: 00000000, 1
+v, null, a value, itself: 00000000, 1
+v, null, by reference: 80070057, 0
+v, null, by reference, itself: 80070057, 0
+v, an error, a value: 00000000, a
+v, an error, a value, itself: 00000000, a
+v, an error, by reference: 80070057, 0
+v, an error, by reference, itself: 80070057, 0
+v, an object, a value: 00000000, d one
+v, an object, a value, itself: 00000000, d one
+v, an object, by reference: 00000000, d one
+v, an object, by reference, itself: 00000000, d one
+v, a dispatch, a value: 00000000, 0
+v, a dispatch, a value, itself: 00000000, 0
+v, a dispatch, by reference: 00000000, 9 valued
+v, a dispatch, by reference, itself: 00000000, 9 valued
+v, no object, a value: 00000000, d NULL
+v, no object, a value, itself: 00000000, d NULL
+v, no object, by reference: 00000000, d NULL
+v, no object, by reference, itself: 00000000, d NULL
+v, no dispatch, a value: 00000000, 9 NULL
+v, no dispatch, a value, itself: (it crashes): CRASHED (c0000005 in OLEAUT32.dll)
+v, no dispatch, by reference: 00000000, 9 NULL
+v, no dispatch, by reference, itself: 00000000, 9 NULL
+v, a record, a value: 00000000, 24
+v, a record, a value, itself: 00000000, 24
+v, a record, by reference: 80070057, 0
+v, a record, by reference, itself: 80070057, 0
+v, another record, a value: 00000000, 24
+v, another record, a value, itself: 00000000, 24
+v, another record, by reference: 80070057, 0
+v, another record, by reference, itself: 80070057, 0
+v, a record without a description, a value: 80070057, 0
+v, a record without a description, a value, itself: 00000000, 24
+v, a record without a description, by reference: 80070057, 0
+v, a record without a description, by reference, itself: 80070057, 0
+v, an array, a value: 00000000, 2003
+v, an array, a value, itself: 00000000, 2003
+v, an array, by reference: 80070057, 0
+v, an array, by reference, itself: 80070057, 0
+v, no array, a value: 00000000, 2003
+v, no array, a value, itself: 00000000, 2003
+v, no array, by reference: 80070057, 0
+v, no array, by reference, itself: 80070057, 0
+v, another array, a value: 00000000, 2002
+v, another array, a value, itself: 00000000, 2002
+v, another array, by reference: 80070057, 0
+v, another array, by reference, itself: 80070057, 0
+v, a number by reference, a value: 00000000, 3 42
+v, a number by reference, a value, itself: 00000000, 3 42
+v, a number by reference, by reference: 80070057, 0
+v, a number by reference, by reference, itself: 80070057, 0
+v, an object by reference, a value: 00000000, d one
+v, an object by reference, a value, itself: 00000000, d one
+v, an object by reference, by reference: 00000000, d one
+v, an object by reference, by reference, itself: 00000000, d one
+v, a VARIANT by reference, a value: 00000000, 3 43
+v, a VARIANT by reference, a value, itself: 00000000, 3 43
+v, a VARIANT by reference, by reference: 80070057, 0
+v, a VARIANT by reference, by reference, itself: 80070057, 0
+v, no such type, a value: 80020008, 0
+v, no such type, a value, itself: 00000000, 77
+v, no such type, by reference: 80020008, 0
+v, no such type, by reference, itself: 80020008, 0
+object, a number, a value: 80020005, d NULL
+object, a number, a value, itself: 80020005, d NULL
+object, a number, by reference: 80020005, d NULL
+object, a number, by reference, itself: 80020005, d NULL
+object, a short, a value: 80020005, d NULL
+object, a short, a value, itself: 80020005, d NULL
+object, a short, by reference: 80020005, d NULL
+object, a short, by reference, itself: 80020005, d NULL
+object, a text, a value: 80020005, d NULL
+object, a text, a value, itself: 80020005, d NULL
+object, a text, by reference: 80020005, d NULL
+object, a text, by reference, itself: 80020005, d NULL
+object, no text, a value: 80020005, d NULL
+object, no text, a value, itself: 80020005, d NULL
+object, no text, by reference: 80020005, d NULL
+object, no text, by reference, itself: 80020005, d NULL
+object, nothing, a value: 80020005, d NULL
+object, nothing, a value, itself: 80020005, d NULL
+object, nothing, by reference: 80020005, d NULL
+object, nothing, by reference, itself: 80020005, d NULL
+object, null, a value: 80020005, d NULL
+object, null, a value, itself: 80020005, d NULL
+object, null, by reference: 80020005, d NULL
+object, null, by reference, itself: 80020005, d NULL
+object, an error, a value: 80020005, d NULL
+object, an error, a value, itself: 80020005, d NULL
+object, an error, by reference: 80020005, d NULL
+object, an error, by reference, itself: 80020005, d NULL
+object, an object, a value: 00000000, d one
+object, an object, a value, itself: 00000000, d one
+object, an object, by reference: 00000000, d one
+object, an object, by reference, itself: 00000000, d one
+object, a dispatch, a value: 80020005, d NULL
+object, a dispatch, a value, itself: 80020005, d NULL
+object, a dispatch, by reference: 00000000, d valued
+object, a dispatch, by reference, itself: 00000000, d valued
+object, no object, a value: 00000000, d NULL
+object, no object, a value, itself: 00000000, d NULL
+object, no object, by reference: 00000000, d NULL
+object, no object, by reference, itself: 00000000, d NULL
+object, no dispatch, a value: 00000000, d NULL
+object, no dispatch, a value, itself: (it crashes): CRASHED (c0000005 in OLEAUT32.dll)
+object, no dispatch, by reference: 00000000, d NULL
+object, no dispatch, by reference, itself: 00000000, d NULL
+object, a record, a value: 80020005, d NULL
+object, a record, a value, itself: 80020005, d NULL
+object, a record, by reference: 80020005, d NULL
+object, a record, by reference, itself: 80020005, d NULL
+object, another record, a value: 80020005, d NULL
+object, another record, a value, itself: 80020005, d NULL
+object, another record, by reference: 80020005, d NULL
+object, another record, by reference, itself: 80020005, d NULL
+object, a record without a description, a value: 80070057, d NULL
+object, a record without a description, a value, itself: 80070057, d NULL
+object, a record without a description, by reference: 80070057, d NULL
+object, a record without a description, by reference, itself: 80070057, d NULL
+object, an array, a value: 80020005, d NULL
+object, an array, a value, itself: 80020005, d NULL
+object, an array, by reference: 80020005, d NULL
+object, an array, by reference, itself: 80020005, d NULL
+object, no array, a value: 80020005, d NULL
+object, no array, a value, itself: 80020005, d NULL
+object, no array, by reference: 80020005, d NULL
+object, no array, by reference, itself: 80020005, d NULL
+object, another array, a value: 80020005, d NULL
+object, another array, a value, itself: 80020005, d NULL
+object, another array, by reference: 80020005, d NULL
+object, another array, by reference, itself: 80020005, d NULL
+object, a number by reference, a value: 80020005, d NULL
+object, a number by reference, a value, itself: 80020005, d NULL
+object, a number by reference, by reference: 80020005, d NULL
+object, a number by reference, by reference, itself: 80020005, d NULL
+object, an object by reference, a value: 00000000, d one
+object, an object by reference, a value, itself: 00000000, d one
+object, an object by reference, by reference: 00000000, d one
+object, an object by reference, by reference, itself: 00000000, d one
+object, a VARIANT by reference, a value: 80020005, d NULL
+object, a VARIANT by reference, a value, itself: 80020005, d NULL
+object, a VARIANT by reference, by reference: 80020005, d NULL
+object, a VARIANT by reference, by reference, itself: 80020005, d NULL
+object, no such type, a value: 80020008, d NULL
+object, no such type, a value, itself: 80020008, d NULL
+object, no such type, by reference: 80020008, d NULL
+object, no such type, by reference, itself: 80020008, d NULL
+disp, a number, a value: 80028029, 9 NULL
+disp, a number, a value, itself: 80028029, 9 NULL
+disp, a number, by reference: 80020005, 9 NULL
+disp, a number, by reference, itself: 80020005, 9 NULL
+disp, a short, a value: 80028029, 9 NULL
+disp, a short, a value, itself: 80028029, 9 NULL
+disp, a short, by reference: 80020005, 9 NULL
+disp, a short, by reference, itself: 80020005, 9 NULL
+disp, a text, a value: 80028029, 9 NULL
+disp, a text, a value, itself: 80028029, 9 NULL
+disp, a text, by reference: 80020005, 9 NULL
+disp, a text, by reference, itself: 80020005, 9 NULL
+disp, no text, a value: 80028029, 9 NULL
+disp, no text, a value, itself: 80028029, 9 NULL
+disp, no text, by reference: 80020005, 9 NULL
+disp, no text, by reference, itself: 80020005, 9 NULL
+disp, nothing, a value: 80028029, 9 NULL
+disp, nothing, a value, itself: 80028029, 9 NULL
+disp, nothing, by reference: 80020005, 9 NULL
+disp, nothing, by reference, itself: 80020005, 9 NULL
+disp, null, a value: 80028029, 9 NULL
+disp, null, a value, itself: 80028029, 9 NULL
+disp, null, by reference: 80020005, 9 NULL
+disp, null, by reference, itself: 80020005, 9 NULL
+disp, an error, a value: 80028029, 9 NULL
+disp, an error, a value, itself: 80028029, 9 NULL
+disp, an error, by reference: 80020005, 9 NULL
+disp, an error, by reference, itself: 80020005, 9 NULL
+disp, an object, a value: 80028029, 9 NULL
+disp, an object, a value, itself: 80028029, 9 NULL
+disp, an object, by reference: 00000000, 9 one
+disp, an object, by reference, itself: 00000000, 9 one
+disp, a dispatch, a value: 80028029, 9 NULL
+disp, a dispatch, a value, itself: 80028029, 9 NULL
+disp, a dispatch, by reference: 00000000, 9 valued
+disp, a dispatch, by reference, itself: 00000000, 9 valued
+disp, no object, a value: 80028029, 9 NULL
+disp, no object, a value, itself: 80028029, 9 NULL
+disp, no object, by reference: 00000000, 9 NULL
+disp, no object, by reference, itself: 00000000, 9 NULL
+disp, no dispatch, a value: 80028029, 9 NULL
+disp, no dispatch, a value, itself: 80028029, 9 NULL
+disp, no dispatch, by reference: 00000000, 9 NULL
+disp, no dispatch, by reference, itself: 00000000, 9 NULL
+disp, a record, a value: 80028029, 9 NULL
+disp, a record, a value, itself: 80028029, 9 NULL
+disp, a record, by reference: 80020005, 9 NULL
+disp, a record, by reference, itself: 80020005, 9 NULL
+disp, another record, a value: 80028029, 9 NULL
+disp, another record, a value, itself: 80028029, 9 NULL
+disp, another record, by reference: 80020005, 9 NULL
+disp, another record, by reference, itself: 80020005, 9 NULL
+disp, a record without a description, a value: 80070057, 9 NULL
+disp, a record without a description, a value, itself: 80070057, 9 NULL
+disp, a record without a description, by reference: 80070057, 9 NULL
+disp, a record without a description, by reference, itself: 80070057, 9 NULL
+disp, an array, a value: 80028029, 9 NULL
+disp, an array, a value, itself: 80028029, 9 NULL
+disp, an array, by reference: 80020005, 9 NULL
+disp, an array, by reference, itself: 80020005, 9 NULL
+disp, no array, a value: 80028029, 9 NULL
+disp, no array, a value, itself: 80028029, 9 NULL
+disp, no array, by reference: 80020005, 9 NULL
+disp, no array, by reference, itself: 80020005, 9 NULL
+disp, another array, a value: 80028029, 9 NULL
+disp, another array, a value, itself: 80028029, 9 NULL
+disp, another array, by reference: 80020005, 9 NULL
+disp, another array, by reference, itself: 80020005, 9 NULL
+disp, a number by reference, a value: 80028029, 9 NULL
+disp, a number by reference, a value, itself: 80028029, 9 NULL
+disp, a number by reference, by reference: 80020005, 9 NULL
+disp, a number by reference, by reference, itself: 80020005, 9 NULL
+disp, an object by reference, a value: 80028029, 9 NULL
+disp, an object by reference, a value, itself: 80028029, 9 NULL
+disp, an object by reference, by reference: 00000000, 9 one
+disp, an object by reference, by reference, itself: 00000000, 9 one
+disp, a VARIANT by reference, a value: 80028029, 9 NULL
+disp, a VARIANT by reference, a value, itself: 80028029, 9 NULL
+disp, a VARIANT by reference, by reference: 80020005, 9 NULL
+disp, a VARIANT by reference, by reference, itself: 80020005, 9 NULL
+disp, no such type, a value: 80020008, 9 NULL
+disp, no such type, a value, itself: 80020008, 9 NULL
+disp, no such type, by reference: 80020008, 9 NULL
+disp, no such type, by reference, itself: 80020008, 9 NULL
+in, a number, a value: 80070057, 0 0
+in, a number, a value, itself: 80070057, 0 0
+in, a number, by reference: 80070057, 0 0
+in, a number, by reference, itself: 80070057, 0 0
+in, a short, a value: 80070057, 0 0
+in, a short, a value, itself: 80070057, 0 0
+in, a short, by reference: 80070057, 0 0
+in, a short, by reference, itself: 80070057, 0 0
+in, a text, a value: 80070057, 0 0
+in, a text, a value, itself: 80070057, 0 0
+in, a text, by reference: 80070057, 0 0
+in, a text, by reference, itself: 80070057, 0 0
+in, no text, a value: 80070057, 0 0
+in, no text, a value, itself: 80070057, 0 0
+in, no text, by reference: 80070057, 0 0
+in, no text, by reference, itself: 80070057, 0 0
+in, nothing, a value: 80070057, 0 0
+in, nothing, a value, itself: 80070057, 0 0
+in, nothing, by reference: 80070057, 0 0
+in, nothing, by reference, itself: 80070057, 0 0
+in, null, a value: 80070057, 0 0
+in, null, a value, itself: 80070057, 0 0
+in, null, by reference: 80070057, 0 0
+in, null, by reference, itself: 80070057, 0 0
+in, an error, a value: 80070057, 0 0
+in, an error, a value, itself: 80070057, 0 0
+in, an error, by reference: 80070057, 0 0
+in, an error, by reference, itself: 80070057, 0 0
+in, an object, a value: 80070057, 0 0
+in, an object, a value, itself: 80070057, 0 0
+in, an object, by reference: 80070057, 0 0
+in, an object, by reference, itself: 80070057, 0 0
+in, a dispatch, a value: 80070057, 0 0
+in, a dispatch, a value, itself: 80070057, 0 0
+in, a dispatch, by reference: 80070057, 0 0
+in, a dispatch, by reference, itself: 80070057, 0 0
+in, no object, a value: 80070057, 0 0
+in, no object, a value, itself: 80070057, 0 0
+in, no object, by reference: 80070057, 0 0
+in, no object, by reference, itself: 80070057, 0 0
+in, no dispatch, a value: 80070057, 0 0
+in, no dispatch, a value, itself: (it crashes): CRASHED (c0000005 in OLEAUT32.dll)
+in, no dispatch, by reference: 80070057, 0 0
+in, no dispatch, by reference, itself: 80070057, 0 0
+in, a record, a value: 00000000, 8 9
+in, a record, a value, itself: 00000000, 8 9
+in, a record, by reference: 80070057, 0 0
+in, a record, by reference, itself: 80070057, 0 0
+in, another record, a value: 80070057, 0 0
+in, another record, a value, itself: 80070057, 0 0
+in, another record, by reference: 80070057, 0 0
+in, another record, by reference, itself: 80070057, 0 0
+in, a record without a description, a value: 80070057, 0 0
+in, a record without a description, a value, itself: 80070057, 0 0
+in, a record without a description, by reference: 80070057, 0 0
+in, a record without a description, by reference, itself: 80070057, 0 0
+in, an array, a value: 80070057, 0 0
+in, an array, a value, itself: 80070057, 0 0
+in, an array, by reference: 80070057, 0 0
+in, an array, by reference, itself: 80070057, 0 0
+in, no array, a value: 80070057, 0 0
+in, no array, a value, itself: 80070057, 0 0
+in, no array, by reference: 80070057, 0 0
+in, no array, by reference, itself: 80070057, 0 0
+in, another array, a value: 80070057, 0 0
+in, another array, a value, itself: 80070057, 0 0
+in, another array, by reference: 80070057, 0 0
+in, another array, by reference, itself: 80070057, 0 0
+in, a number by reference, a value: 80070057, 0 0
+in, a number by reference, a value, itself: 80070057, 0 0
+in, a number by reference, by reference: 80070057, 0 0
+in, a number by reference, by reference, itself: 80070057, 0 0
+in, an object by reference, a value: 80070057, 0 0
+in, an object by reference, a value, itself: 80070057, 0 0
+in, an object by reference, by reference: 80070057, 0 0
+in, an object by reference, by reference, itself: 80070057, 0 0
+in, a VARIANT by reference, a value: 80070057, 0 0
+in, a VARIANT by reference, a value, itself: 80070057, 0 0
+in, a VARIANT by reference, by reference: 80070057, 0 0
+in, a VARIANT by reference, by reference, itself: 80070057, 0 0
+in, no such type, a value: 80020008, 0 0
+in, no such type, a value, itself: 80070057, 0 0
+in, no such type, by reference: 80020008, 0 0
+in, no such type, by reference, itself: 80020008, 0 0
+whole, a number, a value: 00000000, 5
+whole, a number, a value, itself: 00000000, 5
+whole, a number, by reference: 80070057, 7
+whole, a number, by reference, itself: 80070057, 7
+whole, a short, a value: 00000000, 5
+whole, a short, a value, itself: 00000000, 5
+whole, a short, by reference: 80070057, 7
+whole, a short, by reference, itself: 80070057, 7
+whole, a text, a value: 00000000, 6
+whole, a text, a value, itself: 00000000, 6
+whole, a text, by reference: 80070057, 7
+whole, a text, by reference, itself: 80070057, 7
+whole, no text, a value: 80020005, 7
+whole, no text, a value, itself: 80020005, 7
+whole, no text, by reference: 80070057, 7
+whole, no text, by reference, itself: 80070057, 7
+whole, nothing, a value: 00000000, 0
+whole, nothing, a value, itself: 00000000, 0
+whole, nothing, by reference: 80070057, 7
+whole, nothing, by reference, itself: 80070057, 7
+whole, null, a value: 80020005, 7
+whole, null, a value, itself: 80020005, 7
+whole, null, by reference: 80070057, 7
+whole, null, by reference, itself: 80070057, 7
+whole, an error, a value: 80020005, 7
+whole, an error, a value, itself: 80020005, 7
+whole, an error, by reference: 80070057, 7
+whole, an error, by reference, itself: 80070057, 7
+whole, an object, a value: 80020005, 7
+whole, an object, a value, itself: 80020005, 7
+whole, an object, by reference: 80070057, 7
+whole, an object, by reference, itself: 80070057, 7
+whole, a dispatch, a value: 00000000, 0
+whole, a dispatch, a value, itself: 00000000, 0
+whole, a dispatch, by reference: 80070057, 7
+whole, a dispatch, by reference, itself: 80070057, 7
+whole, no object, a value: 80020005, 7
+whole, no object, a value, itself: 80020005, 7
+whole, no object, by reference: 80070057, 7
+whole, no object, by reference, itself: 80070057, 7
+whole, no dispatch, a value: 80020005, 7
+whole, no dispatch, a value, itself: (it crashes): CRASHED (c0000005 in OLEAUT32.dll)
+whole, no dispatch, by reference: 80070057, 7
+whole, no dispatch, by reference, itself: 80070057, 7
+whole, a record, a value: 80020005, 7
+whole, a record, a value, itself: 80020005, 7
+whole, a record, by reference: 80070057, 7
+whole, a record, by reference, itself: 80070057, 7
+whole, another record, a value: 80020005, 7
+whole, another record, a value, itself: 80020005, 7
+whole, another record, by reference: 80070057, 7
+whole, another record, by reference, itself: 80070057, 7
+whole, a record without a description, a value: 80070057, 7
+whole, a record without a description, a value, itself: 80070057, 7
+whole, a record without a description, by reference: 80070057, 7
+whole, a record without a description, by reference, itself: 80070057, 7
+whole, an array, a value: 80020005, 7
+whole, an array, a value, itself: 80020005, 7
+whole, an array, by reference: 80070057, 7
+whole, an array, by reference, itself: 80070057, 7
+whole, no array, a value: 80020005, 7
+whole, no array, a value, itself: 80020005, 7
+whole, no array, by reference: 80070057, 7
+whole, no array, by reference, itself: 80070057, 7
+whole, another array, a value: 80020005, 7
+whole, another array, a value, itself: 80020005, 7
+whole, another array, by reference: 80070057, 7
+whole, another array, by reference, itself: 80070057, 7
+whole, a number by reference, a value: 00000000, 42
+whole, a number by reference, a value, itself: 00000000, 42
+whole, a number by reference, by reference: 80070057, 7
+whole, a number by reference, by reference, itself: 80070057, 7
+whole, an object by reference, a value: 80020005, 7
+whole, an object by reference, a value, itself: 80020005, 7
+whole, an object by reference, by reference: 80070057, 7
+whole, an object by reference, by reference, itself: 80070057, 7
+whole, a VARIANT by reference, a value: 00000000, 43
+whole, a VARIANT by reference, a value, itself: 00000000, 43
+whole, a VARIANT by reference, by reference: 80070057, 7
+whole, a VARIANT by reference, by reference, itself: 80070057, 7
+whole, no such type, a value: 80020008, 7
+whole, no such type, a value, itself: 80020008, 7
+whole, no such type, by reference: 80020008, 7
+whole, no such type, by reference, itself: 80020008, 7
+numbers, a number, a value: 80070057, 0
+numbers, a number, a value, itself: 80070057, 0
+numbers, a number, by reference: 80070057, 0
+numbers, a number, by reference, itself: 80070057, 0
+numbers, a short, a value: 80070057, 0
+numbers, a short, a value, itself: 80070057, 0
+numbers, a short, by reference: 80070057, 0
+numbers, a short, by reference, itself: 80070057, 0
+numbers, a text, a value: 80070057, 0
+numbers, a text, a value, itself: 80070057, 0
+numbers, a text, by reference: 80070057, 0
+numbers, a text, by reference, itself: 80070057, 0
+numbers, no text, a value: 80070057, 0
+numbers, no text, a value, itself: 80070057, 0
+numbers, no text, by reference: 80070057, 0
+numbers, no text, by reference, itself: 80070057, 0
+numbers, nothing, a value: 80070057, 0
+numbers, nothing, a value, itself: 80070057, 0
+numbers, nothing, by reference: 80070057, 0
+numbers, nothing, by reference, itself: 80070057, 0
+numbers, null, a value: 80070057, 0
+numbers, null, a value, itself: 80070057, 0
+numbers, null, by reference: 80070057, 0
+numbers, null, by reference, itself: 80070057, 0
+numbers, an error, a value: 80070057, 0
+numbers, an error, a value, itself: 80070057, 0
+numbers, an error, by reference: 80070057, 0
+numbers, an error, by reference, itself: 80070057, 0
+numbers, an object, a value: 80070057, 0
+numbers, an object, a value, itself: 80070057, 0
+numbers, an object, by reference: 80070057, 0
+numbers, an object, by reference, itself: 80070057, 0
+numbers, a dispatch, a value: 80070057, 0
+numbers, a dispatch, a value, itself: 80070057, 0
+numbers, a dispatch, by reference: 80070057, 0
+numbers, a dispatch, by reference, itself: 80070057, 0
+numbers, no object, a value: 80070057, 0
+numbers, no object, a value, itself: 80070057, 0
+numbers, no object, by reference: 80070057, 0
+numbers, no object, by reference, itself: 80070057, 0
+numbers, no dispatch, a value: 80070057, 0
+numbers, no dispatch, a value, itself: (it crashes): CRASHED (c0000005 in OLEAUT32.dll)
+numbers, no dispatch, by reference: 80070057, 0
+numbers, no dispatch, by reference, itself: 80070057, 0
+numbers, a record, a value: 80070057, 0
+numbers, a record, a value, itself: 80070057, 0
+numbers, a record, by reference: 80070057, 0
+numbers, a record, by reference, itself: 80070057, 0
+numbers, another record, a value: 80070057, 0
+numbers, another record, a value, itself: 80070057, 0
+numbers, another record, by reference: 80070057, 0
+numbers, another record, by reference, itself: 80070057, 0
+numbers, a record without a description, a value: 80070057, 0
+numbers, a record without a description, a value, itself: 80070057, 0
+numbers, a record without a description, by reference: 80070057, 0
+numbers, a record without a description, by reference, itself: 80070057, 0
+numbers, an array, a value: 80070057, 0
+numbers, an array, a value, itself: 80070057, 0
+numbers, an array, by reference: 80070057, 0
+numbers, an array, by reference, itself: 80070057, 0
+numbers, no array, a value: 80070057, 0
+numbers, no array, a value, itself: 80070057, 0
+numbers, no array, by reference: 80070057, 0
+numbers, no array, by reference, itself: 80070057, 0
+numbers, another array, a value: 80070057, 0
+numbers, another array, a value, itself: 80070057, 0
+numbers, another array, by reference: 80070057, 0
+numbers, another array, by reference, itself: 80070057, 0
+numbers, a number by reference, a value: 80070057, 0
+numbers, a number by reference, a value, itself: 80070057, 0
+numbers, a number by reference, by reference: 80070057, 0
+numbers, a number by reference, by reference, itself: 80070057, 0
+numbers, an object by reference, a value: 80070057, 0
+numbers, an object by reference, a value, itself: 80070057, 0
+numbers, an object by reference, by reference: 80070057, 0
+numbers, an object by reference, by reference, itself: 80070057, 0
+numbers, a VARIANT by reference, a value: 80070057, 0
+numbers, a VARIANT by reference, a value, itself: 80070057, 0
+numbers, a VARIANT by reference, by reference: 80070057, 0
+numbers, a VARIANT by reference, by reference, itself: 80070057, 0
+numbers, no such type, a value: 80020008, 0
+numbers, no such type, a value, itself: 80070057, 0
+numbers, no such type, by reference: 80020008, 0
+numbers, no such type, by reference, itself: 80020008, 0
+other-types: ok
+-- by-guid
+library 0: First1, 4 bytes, the same twice 1, its type is the one that was asked 1
+  let go: 2 0
+library 1: Second1, 8 bytes, the same twice 1, its type is the one that was asked 1
+  let go: 2 0
+held: 8 and 8 bytes, the same 1, match 1
+by-guid: ok
+-- own-width
+system 1 with 0: 00000000
+pack 0  Pack0: kind 1, size 24, alignment 4, vtable 0, fields at 0 4 12 16 20, described: 00000000, 24 bytes
+  its fields are at 0 4 12 20
+pack 1  Pack1: kind 1, size 21, alignment 1, vtable 0, fields at 0 4 12 13 17, described: 00000000, 21 bytes
+  its fields are at 0 4 12 17
+pack 2  Pack2: kind 1, size 22, alignment 2, vtable 0, fields at 0 4 12 14 18, described: 00000000, 22 bytes
+  its fields are at 0 4 12 18
+pack 4  Pack3: kind 1, size 24, alignment 4, vtable 0, fields at 0 4 12 16 20, described: 00000000, 24 bytes
+  its fields are at 0 4 12 20
+pack 8  Pack4: kind 1, size 32, alignment 8, vtable 0, fields at 0 8 16 20 24, described: 00000000, 32 bytes
+  its fields are at 0 8 16 24
+pack 16  Pack5: kind 1, size 32, alignment 8, vtable 0, fields at 0 8 16 20 24, described: 00000000, 32 bytes
+  its fields are at 0 8 16 24
+own-width: ok
+-- other-width
+system 3 with 0: 00000000
+pack 0  Pack0: kind 1, size 24, alignment 4, vtable 0, fields at 0 4 12 16 20, described: 00000000, 24 bytes
+  its fields are at 0 4 12 20
+pack 1  Pack1: kind 1, size 21, alignment 1, vtable 0, fields at 0 4 12 13 17, described: 00000000, 21 bytes
+  its fields are at 0 4 12 17
+pack 2  Pack2: kind 1, size 22, alignment 2, vtable 0, fields at 0 4 12 14 18, described: 00000000, 22 bytes
+  its fields are at 0 4 12 18
+pack 4  Pack3: kind 1, size 24, alignment 4, vtable 0, fields at 0 4 12 16 20, described: 00000000, 24 bytes
+  its fields are at 0 4 12 20
+pack 8  Pack4: kind 1, size 32, alignment 8, vtable 0, fields at 0 8 16 20 24, described: 00000000, 32 bytes
+  its fields are at 0 8 16 24
+pack 16  Pack5: kind 1, size 32, alignment 8, vtable 0, fields at 0 8 16 20 24, described: 00000000, 32 bytes
+  its fields are at 0 8 16 24
+other-width: ok
+-- other-as-other
+system 3 with 40: 00000000
+pack 0  Pack0: kind 1, size 28, alignment 4, vtable 0, fields at 0 4 12 16 24, described: 00000000, 28 bytes
+  its fields are at 0 4 12 24
+pack 1  Pack1: kind 1, size 25, alignment 1, vtable 0, fields at 0 4 12 13 21, described: 00000000, 25 bytes
+  its fields are at 0 4 12 21
+pack 2  Pack2: kind 1, size 26, alignment 2, vtable 0, fields at 0 4 12 14 22, described: 00000000, 26 bytes
+  its fields are at 0 4 12 22
+pack 4  Pack3: kind 1, size 28, alignment 4, vtable 0, fields at 0 4 12 16 24, described: 00000000, 28 bytes
+  its fields are at 0 4 12 24
+pack 8  Pack4: kind 1, size 40, alignment 8, vtable 0, fields at 0 8 16 24 32, described: 00000000, 40 bytes
+  its fields are at 0 8 16 32
+pack 16  Pack5: kind 1, size 40, alignment 8, vtable 0, fields at 0 8 16 24 32, described: 00000000, 40 bytes
+  its fields are at 0 8 16 32
+other-as-other: ok
+-- own-as-other
+system 1 with 40: 00000000
+pack 0  Pack0: kind 1, size 40, alignment 8, vtable 0, fields at 0 8 16 24 32, described: 00000000, 40 bytes
+  its fields are at 0 8 16 32
+pack 1  Pack1: kind 1, size 25, alignment 1, vtable 0, fields at 0 4 12 13 21, described: 00000000, 25 bytes
+  its fields are at 0 4 12 21
+pack 2  Pack2: kind 1, size 26, alignment 2, vtable 0, fields at 0 4 12 14 22, described: 00000000, 26 bytes
+  its fields are at 0 4 12 22
+pack 4  Pack3: kind 1, size 40, alignment 8, vtable 0, fields at 0 8 16 24 32, described: 00000000, 40 bytes
+  its fields are at 0 8 16 32
+pack 8  Pack4: kind 1, size 40, alignment 8, vtable 0, fields at 0 8 16 24 32, described: 00000000, 40 bytes
+  its fields are at 0 8 16 32
+pack 16  Pack5: kind 1, size 40, alignment 8, vtable 0, fields at 0 8 16 24 32, described: 00000000, 40 bytes
+  its fields are at 0 8 16 32
+own-as-other: ok
+-- other-as-it-is
+system 3 with 60: 00000000
+pack 0  Pack0: kind 1, size 28, alignment 4, vtable 0, fields at 0 4 12 16 24, described: 00000000, 28 bytes
+  its fields are at 0 4 12 24
+pack 1  Pack1: kind 1, size 25, alignment 1, vtable 0, fields at 0 4 12 13 21, described: 00000000, 25 bytes
+  its fields are at 0 4 12 21
+pack 2  Pack2: kind 1, size 26, alignment 2, vtable 0, fields at 0 4 12 14 22, described: 00000000, 26 bytes
+  its fields are at 0 4 12 22
+pack 4  Pack3: kind 1, size 28, alignment 4, vtable 0, fields at 0 4 12 16 24, described: 00000000, 28 bytes
+  its fields are at 0 4 12 24
+pack 8  Pack4: kind 1, size 40, alignment 8, vtable 0, fields at 0 8 16 24 32, described: 00000000, 40 bytes
+  its fields are at 0 8 16 32
+pack 16  Pack5: kind 1, size 40, alignment 8, vtable 0, fields at 0 8 16 24 32, described: 00000000, 40 bytes
+  its fields are at 0 8 16 32
+other-as-it-is: ok
+-- bases
+0: function 00000000, named 00000000, laid out 00000000
+1 on IDispatch: 00000000
+1: function 00000000, named 00000000, laid out 00000000
+2 on IDispatch: 00000000
+2 on another: 00000000
+2: function 00000000, named 00000000, laid out 800288bd
+dual: 00000000
+3: function 00000000, named 00000000, laid out 00000000
+dual: 00000000
+4 on IDispatch: 00000000
+4: function 00000000, named 00000000, laid out 00000000
+5 on IDispatch: 00000000
+5: function 00000000, named 00000000, laid out 00000000
+6 on IUnknown: 00000000
+6: function 00000000, named 00000000, laid out 00000000
+being made:
+  Based0: kind 4, flags 0, bases 0, functions 1, variables 0, vtable 7 words
+    -1: 8002802b, flags 8002802b 0
+    0: 8002802b, flags 8002802b 0
+    1: 8002802b, flags 8002802b 0
+    2: 8002802b, flags 8002802b 0
+    DoIt: 00000000 1, bound 00000000 1
+    GetTypeInfoCount: 80020006 ffffffff, bound 00000000 0
+    QueryInterface: 80020006 ffffffff, bound 00000000 0
+    Invoke: 80020006 ffffffff, bound 00000000 0
+  Based1: kind 4, flags 1000, bases 1, functions 1, variables 0, vtable 7 words
+    -1: 8002802b, flags 8002802b 0
+    0: 00000000, flags 00000000 0, type 00000000 IDispatch
+    1: 8002802b, flags 8002802b 0
+    2: 8002802b, flags 8002802b 0
+    DoIt: 00000000 1, bound 00000000 1
+    GetTypeInfoCount: 00000000 60010000, bound 00000000 1
+    QueryInterface: 00000000 60000000, bound 00000000 1
+    Invoke: 00000000 60010003, bound 00000000 1
+  Based2: no attributes
+  Based3: kind 3, flags 140, bases 0, functions 1, variables 0, vtable 1 words
+    -1: 00000000, flags 8002802b 0, type 00000000 Based3
+    0: 8002802b, flags 8002802b 0
+    1: 8002802b, flags 8002802b 0
+    2: 8002802b, flags 8002802b 0
+    DoIt: 00000000 1, bound 00000000 1
+    GetTypeInfoCount: 80020006 ffffffff, bound 00000000 0
+    QueryInterface: 80020006 ffffffff, bound 00000000 0
+    Invoke: 80020006 ffffffff, bound 00000000 0
+  Based4: kind 3, flags 1140, bases 1, functions 1, variables 0, vtable 8 words
+    -1: 00000000, flags 8002802b 0, type 00000000 Based4
+    0: 00000000, flags 00000000 0, type 00000000 IDispatch
+    1: 8002802b, flags 8002802b 0
+    2: 8002802b, flags 8002802b 0
+    DoIt: 00000000 1, bound 00000000 1
+    GetTypeInfoCount: 00000000 60010000, bound 00000000 1
+    QueryInterface: 00000000 60000000, bound 00000000 1
+    Invoke: 00000000 60010003, bound 00000000 1
+  Based5: kind 3, flags 1000, bases 1, functions 1, variables 0, vtable 8 words
+    -1: 8002802b, flags 8002802b 0
+    0: 00000000, flags 00000000 0, type 00000000 IDispatch
+    1: 8002802b, flags 8002802b 0
+    2: 8002802b, flags 8002802b 0
+    DoIt: 00000000 1, bound 00000000 1
+    GetTypeInfoCount: 00000000 60010000, bound 00000000 1
+    QueryInterface: 00000000 60000000, bound 00000000 1
+    Invoke: 00000000 60010003, bound 00000000 1
+  Based6: kind 3, flags 0, bases 1, functions 1, variables 0, vtable 4 words
+    -1: 8002802b, flags 8002802b 0
+    0: 00000000, flags 00000000 0, type 00000000 IUnknown
+    1: 8002802b, flags 8002802b 0
+    2: 8002802b, flags 8002802b 0
+    DoIt: 00000000 1, bound 00000000 1
+    GetTypeInfoCount: 80020006 ffffffff, bound 00000000 0
+    QueryInterface: 00000000 60000000, bound 00000000 1
+    Invoke: 80020006 ffffffff, bound 00000000 0
+saved: 80029c84
+  Based0: kind 4, flags 0, bases 0, functions 1, variables 0, vtable 7 words
+    -1: 8002802b, flags 8002802b 0
+    0: 8002802b, flags 8002802b 0
+    1: 8002802b, flags 8002802b 0
+    2: 8002802b, flags 8002802b 0
+    DoIt: 00000000 1, bound 00000000 1
+    GetTypeInfoCount: 80020006 ffffffff, bound 00000000 0
+    QueryInterface: 80020006 ffffffff, bound 00000000 0
+    Invoke: 80020006 ffffffff, bound 00000000 0
+  Based1: kind 4, flags 1000, bases 1, functions 1, variables 0, vtable 7 words
+    -1: 8002802b, flags 8002802b 0
+    0: 00000000, flags 00000000 0, type 00000000 IDispatch
+    1: 8002802b, flags 8002802b 0
+    2: 8002802b, flags 8002802b 0
+    DoIt: 00000000 1, bound 00000000 1
+    GetTypeInfoCount: 00000000 60010000, bound 00000000 1
+    QueryInterface: 00000000 60000000, bound 00000000 1
+    Invoke: 00000000 60010003, bound 00000000 1
+  Based2: no attributes
+  Based3: kind 4, flags 40, bases 0, functions 1, variables 0, vtable 7 words
+    -1: 00000000, flags 8002802b 0, type 00000000 Based3
+    0: 8002802b, flags 8002802b 0
+    1: 8002802b, flags 8002802b 0
+    2: 8002802b, flags 8002802b 0
+    DoIt: 00000000 1, bound 00000000 1
+    GetTypeInfoCount: 80020006 ffffffff, bound 00000000 0
+    QueryInterface: 80020006 ffffffff, bound 00000000 0
+    Invoke: 80020006 ffffffff, bound 00000000 0
+  Based4: kind 4, flags 1040, bases 1, functions 8, variables 0, vtable 7 words
+    -1: 00000000, flags 8002802b 0, type 00000000 Based4
+    0: 00000000, flags 00000000 0, type 00000000 IDispatch
+    1: 8002802b, flags 8002802b 0
+    2: 8002802b, flags 8002802b 0
+    DoIt: 00000000 1, bound 00000000 1
+    GetTypeInfoCount: 00000000 60010000, bound 00000000 1
+    QueryInterface: 00000000 60000000, bound 00000000 1
+    Invoke: 00000000 60010003, bound 00000000 1
+  Based5: kind 3, flags 1000, bases 1, functions 1, variables 0, vtable 8 words
+    -1: 8002802b, flags 8002802b 0
+    0: 00000000, flags 00000000 0, type 00000000 IDispatch
+    1: 8002802b, flags 8002802b 0
+    2: 8002802b, flags 8002802b 0
+    DoIt: 00000000 1, bound 00000000 1
+    GetTypeInfoCount: 00000000 60010000, bound 00000000 1
+    QueryInterface: 00000000 60000000, bound 00000000 1
+    Invoke: 00000000 60010003, bound 00000000 1
+  Based6: kind 3, flags 0, bases 1, functions 1, variables 0, vtable 4 words
+    -1: 8002802b, flags 8002802b 0
+    0: 00000000, flags 00000000 0, type 00000000 IUnknown
+    1: 8002802b, flags 8002802b 0
+    2: 8002802b, flags 8002802b 0
+    DoIt: 00000000 1, bound 00000000 1
+    GetTypeInfoCount: 80020006 ffffffff, bound 00000000 0
+    QueryInterface: 00000000 60000000, bound 00000000 1
+    Invoke: 80020006 ffffffff, bound 00000000 0
+the standard library's FontEvents:
+  FontEvents: kind 4, flags 1010, bases 1, functions 1, variables 0, vtable 7 words
+    -1: 8002802b, flags 8002802b 0
+    0: 00000000, flags 00000000 0, type 00000000 IDispatch
+    1: 8002802b, flags 8002802b 0
+    2: 8002802b, flags 8002802b 0
+    DoIt: 80020006 ffffffff, bound 00000000 0
+    GetTypeInfoCount: 00000000 60010000, bound 00000000 1
+    QueryInterface: 00000000 60000000, bound 00000000 1
+    Invoke: 00000000 60010003, bound 00000000 1
+bases: ok
+-- versions
+1.2 registered: 00000000
+  ffff.ffff in 0: 00000000 1.2, path 00000000 minwine version 1.2.tlb
+  ffff.ffff in 409: 00000000 1.2, path 00000000 minwine version 1.2.tlb
+  ffff.ffff in 410: 00000000 1.2, path 00000000 minwine version 1.2.tlb
+  ffff.0 in 0: 8002801d, path 8002801d 
+  ffff.0 in 409: 8002801d, path 8002801d 
+  ffff.0 in 410: 8002801d, path 8002801d 
+  3.ffff in 0: 8002801d, path 8002801d 
+  3.ffff in 409: 8002801d, path 8002801d 
+  3.ffff in 410: 8002801d, path 8002801d 
+  0.ffff in 0: 8002801d, path 8002801d 
+  0.ffff in 409: 8002801d, path 8002801d 
+  0.ffff in 410: 8002801d, path 8002801d 
+  0.0 in 0: 8002801d, path 8002801d 
+  0.0 in 409: 8002801d, path 8002801d 
+  0.0 in 410: 8002801d, path 8002801d 
+  2.0 in 0: 8002801d, path 8002801d 
+  2.0 in 409: 8002801d, path 8002801d 
+  2.0 in 410: 8002801d, path 8002801d 
+  3.0 in 0: 8002801d, path 8002801d 
+  3.0 in 409: 8002801d, path 8002801d 
+  3.0 in 410: 8002801d, path 8002801d 
+  3.1 in 0: 8002801d, path 8002801d 
+  3.1 in 409: 8002801d, path 8002801d 
+  3.1 in 410: 8002801d, path 8002801d 
+3.1 registered: 00000000
+  ffff.ffff in 0: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  ffff.ffff in 409: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  ffff.ffff in 410: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  ffff.0 in 0: 8002801d, path 8002801d 
+  ffff.0 in 409: 8002801d, path 8002801d 
+  ffff.0 in 410: 8002801d, path 8002801d 
+  3.ffff in 0: 8002801d, path 8002801d 
+  3.ffff in 409: 8002801d, path 8002801d 
+  3.ffff in 410: 8002801d, path 8002801d 
+  0.ffff in 0: 8002801d, path 8002801d 
+  0.ffff in 409: 8002801d, path 8002801d 
+  0.ffff in 410: 8002801d, path 8002801d 
+  0.0 in 0: 8002801d, path 8002801d 
+  0.0 in 409: 8002801d, path 8002801d 
+  0.0 in 410: 8002801d, path 8002801d 
+  2.0 in 0: 8002801d, path 8002801d 
+  2.0 in 409: 8002801d, path 8002801d 
+  2.0 in 410: 8002801d, path 8002801d 
+  3.0 in 0: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  3.0 in 409: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  3.0 in 410: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  3.1 in 0: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  3.1 in 409: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  3.1 in 410: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+2.9 registered: 00000000
+  ffff.ffff in 0: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  ffff.ffff in 409: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  ffff.ffff in 410: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  ffff.0 in 0: 8002801d, path 8002801d 
+  ffff.0 in 409: 8002801d, path 8002801d 
+  ffff.0 in 410: 8002801d, path 8002801d 
+  3.ffff in 0: 8002801d, path 8002801d 
+  3.ffff in 409: 8002801d, path 8002801d 
+  3.ffff in 410: 8002801d, path 8002801d 
+  0.ffff in 0: 8002801d, path 8002801d 
+  0.ffff in 409: 8002801d, path 8002801d 
+  0.ffff in 410: 8002801d, path 8002801d 
+  0.0 in 0: 8002801d, path 8002801d 
+  0.0 in 409: 8002801d, path 8002801d 
+  0.0 in 410: 8002801d, path 8002801d 
+  2.0 in 0: 00000000 2.9, path 00000000 minwine version 2.9.tlb
+  2.0 in 409: 00000000 2.9, path 00000000 minwine version 2.9.tlb
+  2.0 in 410: 00000000 2.9, path 00000000 minwine version 2.9.tlb
+  3.0 in 0: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  3.0 in 409: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  3.0 in 410: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  3.1 in 0: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  3.1 in 409: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  3.1 in 410: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+3.0 registered: 00000000
+  ffff.ffff in 0: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  ffff.ffff in 409: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  ffff.ffff in 410: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  ffff.0 in 0: 8002801d, path 8002801d 
+  ffff.0 in 409: 8002801d, path 8002801d 
+  ffff.0 in 410: 8002801d, path 8002801d 
+  3.ffff in 0: 8002801d, path 8002801d 
+  3.ffff in 409: 8002801d, path 8002801d 
+  3.ffff in 410: 8002801d, path 8002801d 
+  0.ffff in 0: 8002801d, path 8002801d 
+  0.ffff in 409: 8002801d, path 8002801d 
+  0.ffff in 410: 8002801d, path 8002801d 
+  0.0 in 0: 8002801d, path 8002801d 
+  0.0 in 409: 8002801d, path 8002801d 
+  0.0 in 410: 8002801d, path 8002801d 
+  2.0 in 0: 00000000 2.9, path 00000000 minwine version 2.9.tlb
+  2.0 in 409: 00000000 2.9, path 00000000 minwine version 2.9.tlb
+  2.0 in 410: 00000000 2.9, path 00000000 minwine version 2.9.tlb
+  3.0 in 0: 8002801d, path 8002801d 
+  3.0 in 409: 8002801d, path 8002801d 
+  3.0 in 410: 00000000 3.0, path 00000000 minwine version 3.0.tlb
+  3.1 in 0: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  3.1 in 409: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+  3.1 in 410: 00000000 3.1, path 00000000 minwine version 3.1.tlb
+a record of any version: 00000000, 8 bytes
+versions: ok
+-- by-value
+laid out: 00000000, saved: 00000000
+gives a record of 4, given a number
+  80070057, argument 77, type 3 
+  without a place: 80070057
+gives a record of 8, given a number
+  80070057, argument 77, type 3 
+  without a place: 80070057
+gives a record of 24, given a number
+  80070057, argument 77, type 3 
+  without a place: 80070057
+takes long[3], given a number
+  80020008, argument 77, type 3 
+takes long[3], given numbers by reference
+  80020008, argument 77, type 3 
+takes long[3], given an array
+  80020008, argument 77, type 3 
+takes long[3], given an array by reference
+  80020008, argument 77, type 3 
+takes long[3], given a text
+  80020008, argument 77, type 3 
+takes long[3], given a text by reference
+  80020008, argument 77, type 3 
+takes long[3], given a record of 4
+  80020008, argument 77, type 3 
+takes long[3], given a record of 8
+  80020008, argument 77, type 3 
+takes long[3], given a record of 24
+  80020008, argument 77, type 3 
+takes a pointer to long[3], given a number
+  80020008, argument 77, type 3 
+takes a pointer to long[3], given numbers by reference
+  80020008, argument 77, type 3 
+takes a pointer to long[3], given an array
+  80020008, argument 77, type 3 
+takes a pointer to long[3], given an array by reference
+  80020008, argument 77, type 3 
+takes a pointer to long[3], given a text
+  80020008, argument 77, type 3 
+takes a pointer to long[3], given a text by reference
+  80020008, argument 77, type 3 
+takes a pointer to long[3], given a record of 4
+  80020008, argument 77, type 3 
+takes a pointer to long[3], given a record of 8
+  80020008, argument 77, type 3 
+takes a pointer to long[3], given a record of 24
+  80020008, argument 77, type 3 
+takes BSTR[2], given a number
+  80020008, argument 77, type 3 
+takes BSTR[2], given numbers by reference
+  80020008, argument 77, type 3 
+takes BSTR[2], given an array
+  80020008, argument 77, type 3 
+takes BSTR[2], given an array by reference
+  80020008, argument 77, type 3 
+takes BSTR[2], given a text
+  80020008, argument 77, type 3 
+takes BSTR[2], given a text by reference
+  80020008, argument 77, type 3 
+takes BSTR[2], given a record of 4
+  80020008, argument 77, type 3 
+takes BSTR[2], given a record of 8
+  80020008, argument 77, type 3 
+takes BSTR[2], given a record of 24
+  80020008, argument 77, type 3 
+gives long[3], given a number
+  80020008, argument 77, type 3 
+gives long[3], given numbers by reference
+  80020008, argument 77, type 3 
+gives long[3], given an array
+  80020005, argument 0, type 3 
+gives long[3], given an array by reference
+  80020005, argument 0, type 3 
+gives long[3], given a text
+  80020005, argument 0, type 3 
+gives long[3], given a text by reference
+  80020005, argument 0, type 3 
+gives long[3], given a record of 4
+  80020005, argument 0, type 3 
+gives long[3], given a record of 8
+  80020005, argument 0, type 3 
+gives long[3], given a record of 24
+  80020005, argument 0, type 3 
+takes a record of 4, given a number
+  80020008, argument 0, type 3 
+takes a record of 4, given numbers by reference
+  80020008, argument 0, type 3 
+takes a record of 4, given an array
+  80020008, argument 0, type 3 
+takes a record of 4, given an array by reference
+  80020008, argument 0, type 3 
+takes a record of 4, given a text
+  80020008, argument 0, type 3 
+takes a record of 4, given a text by reference
+  80020008, argument 0, type 3 
+takes a record of 4, given a record of 4
+  80020008, argument 0, type 3 
+takes a record of 4, given a record of 8
+  80020008, argument 0, type 3 
+takes a record of 4, given a record of 24
+  80020008, argument 0, type 3 
+takes a record of 8, given a number
+  80020008, argument 0, type 3 
+takes a record of 8, given numbers by reference
+  80020008, argument 0, type 3 
+takes a record of 8, given an array
+  80020008, argument 0, type 3 
+takes a record of 8, given an array by reference
+  80020008, argument 0, type 3 
+takes a record of 8, given a text
+  80020008, argument 0, type 3 
+takes a record of 8, given a text by reference
+  80020008, argument 0, type 3 
+takes a record of 8, given a record of 4
+  80020008, argument 0, type 3 
+takes a record of 8, given a record of 8
+  80020008, argument 0, type 3 
+takes a record of 8, given a record of 24
+  80020008, argument 0, type 3 
+takes a record of 24, given a number
+  80020008, argument 0, type 3 
+takes a record of 24, given numbers by reference
+  80020008, argument 0, type 3 
+takes a record of 24, given an array
+  80020008, argument 0, type 3 
+takes a record of 24, given an array by reference
+  80020008, argument 0, type 3 
+takes a record of 24, given a text
+  80020008, argument 0, type 3 
+takes a record of 24, given a text by reference
+  80020008, argument 0, type 3 
+takes a record of 24, given a record of 4
+  80020008, argument 0, type 3 
+takes a record of 24, given a record of 8
+  80020008, argument 0, type 3 
+takes a record of 24, given a record of 24
+  80020008, argument 0, type 3 
+takes long[1], given a number
+  80020008, argument 77, type 3 
+takes long[1], given numbers by reference
+  80020008, argument 77, type 3 
+takes long[1], given an array
+  80020008, argument 77, type 3 
+takes long[1], given an array by reference
+  80020008, argument 77, type 3 
+takes long[1], given a text
+  80020008, argument 77, type 3 
+takes long[1], given a text by reference
+  80020008, argument 77, type 3 
+takes long[1], given a record of 4
+  80020008, argument 77, type 3 
+takes long[1], given a record of 8
+  80020008, argument 77, type 3 
+takes long[1], given a record of 24
+  80020008, argument 77, type 3 
+DispCallFunc, a record of 4, the result empty
+  80070057, type 0 
+DispCallFunc, a record of 4, the result empty with a place
+  80070057, type 0 
+DispCallFunc, a record of 4, the result a record
+  80070057, type 24, a description 1, the program's place,  0
+DispCallFunc, a record of 8, the result empty
+  80070057, type 0 
+DispCallFunc, a record of 8, the result empty with a place
+  80070057, type 0 
+DispCallFunc, a record of 8, the result a record
+  80070057, type 24, a description 1, the program's place,  0 0
+DispCallFunc, a record of 24, the result empty
+  80070057, type 0 
+DispCallFunc, a record of 24, the result empty with a place
+  80070057, type 0 
+DispCallFunc, a record of 24, the result a record
+  80070057, type 24, a description 1, the program's place,  0 0 0 0 0 0
+by-value: ok
+-- odd-calls
+laid out: 00000000, saved: 00000000
+nothing given to gives a record of 4: 8002000e, argument 77
+an array given to gives a record of 4: 80020005, argument 0
+no type given to gives a record of 4: 80020008, argument 0
+nothing given to gives a record of 8: 8002000e, argument 77
+an array given to gives a record of 8: 80020005, argument 0
+no type given to gives a record of 8: 80020008, argument 0
+nothing given to gives a record of 24: 8002000e, argument 77
+an array given to gives a record of 24: 80020005, argument 0
+no type given to gives a record of 24: 80020008, argument 0
+nothing given to takes long[3]: 80020008, argument 77
+nothing given to takes a pointer to long[3]: 80020008, argument 77
+nothing given to takes BSTR[2]: 80020008, argument 77
+nothing given to gives long[3]: 8002000e, argument 77
+nothing given to takes a record of 4: 8002000e, argument 77
+nothing given to takes a record of 8: 8002000e, argument 77
+nothing given to takes a record of 24: 8002000e, argument 77
+nothing given to takes long[1]: 80020008, argument 77
+DispCallFunc giving 18: 80070057, type 3
+DispCallFunc taking 18: 80070057, type 3
+  function 6 gets the argument; a place with -1;
+DispCallFunc giving 1: 00000000, type 1
+  function 6 gets the argument; a place with -1;
+DispCallFunc taking 1: 00000000, type 3
+  function 6 gets the argument; a place with -1;
+DispCallFunc giving 0: 00000000, type 0
+  function 6 gets a place with -1; a place with 3;
+DispCallFunc taking 0: 00000000, type 3
+  function 6 gets the argument; a place with -1;
+DispCallFunc giving f: 80070057, type 3
+DispCallFunc taking f: 80070057, type 3
+DispCallFunc giving 77: 80070057, type 3
+DispCallFunc taking 77: 80070057, type 3
+DispCallFunc giving 1a: 80070057, type 3
+DispCallFunc taking 1a: 80070057, type 3
+DispCallFunc giving 1b: 80070057, type 3
+DispCallFunc taking 1b: 80070057, type 3
+DispCallFunc giving 1c: 80070057, type 3
+DispCallFunc taking 1c: 80070057, type 3
+DispCallFunc giving 1d: 80070057, type 3
+DispCallFunc taking 1d: 80070057, type 3
+DispCallFunc giving 1e: 80070057, type 3
+DispCallFunc taking 1e: 80070057, type 3
+DispCallFunc giving 40: 80070057, type 3
+DispCallFunc taking 40: 80070057, type 3
+DispCallFunc giving 19: 80070057, type 3
+DispCallFunc taking 19: 80070057, type 3
+DispCallFunc giving 25: 80070057, type 3
+DispCallFunc taking 25: 80070057, type 3
+DispCallFunc giving 24: 80070057, type 3
+  function 6 gets a place with 41; a place with -1;
+DispCallFunc taking 24: 00000000, type 3
+DispCallFunc giving 4024: 80070057, type 3
+  function 6 gets a place with 41; a place with -1;
+DispCallFunc taking 4024: 00000000, type 3
+DispCallFunc giving 2024: 80070057, type 3
+  function 6 gets the argument; a place with -1;
+DispCallFunc taking 2024: 00000000, type 3
+  function 6 gets the argument; a place with -1;
+DispCallFunc giving 2003: 00000000, type 2003
+  function 6 gets the argument; a place with -1;
+DispCallFunc taking 2003: 00000000, type 3
+DispCallFunc giving 4003: 80070057, type 3
+  function 6 gets the argument; a place with -1;
+DispCallFunc taking 4003: 00000000, type 3
+DispCallFunc giving 1003: 80070057, type 3
+DispCallFunc taking 1003: 80070057, type 3
+DispCallFunc giving 4077: 80070057, type 3
+  function 6 gets the argument; a place with -1;
+DispCallFunc taking 4077: 00000000, type 3
+DispCallFunc giving 2077: 80070057, type 3
+  function 6 gets the argument; a place with -1;
+DispCallFunc taking 2077: 00000000, type 3
+DispCallFunc giving 6003: 80070057, type 3
+  function 6 gets the argument; a place with -1;
+DispCallFunc taking 6003: 00000000, type 3
+odd-calls: ok
+-- addresses
+laid out: 00000000, saved: 00000000
+a pointer to 22, given a value of: 22 another 3 another 23 another 19 another 2 another 18 another 11 another 16 another 17 another 4 another 7 another 6 another 10 80020005 20 another
+a pointer to 22, given a reference to: 22 80020005 3 its own 23 80020005 19 80020005 2 80020005 18 80020005 11 80020005 16 80020005 17 80020005 4 80020005 7 80020005 6 80020005 10 80020005 20 80020005
+returning 22: 00000000, type 3
+writing 22: 00000000, type 3
+a pointer to 3, given a value of: 22 another 3 another 23 another 19 another 2 another 18 another 11 another 16 another 17 another 4 another 7 another 6 another 10 80020005 20 another
+a pointer to 3, given a reference to: 22 80020005 3 its own 23 80020005 19 80020005 2 80020005 18 80020005 11 80020005 16 80020005 17 80020005 4 80020005 7 80020005 6 80020005 10 80020005 20 80020005
+returning 3: 00000000, type 3
+writing 3: 00000000, type 3
+a pointer to 23, given a value of: 22 another 3 another 23 another 19 another 2 another 18 another 11 another 16 another 17 another 4 another 7 another 6 another 10 80020005 20 another
+a pointer to 23, given a reference to: 22 80020005 3 80020005 23 80020005 19 its own 2 80020005 18 80020005 11 80020005 16 80020005 17 80020005 4 80020005 7 80020005 6 80020005 10 80020005 20 80020005
+returning 23: 00000000, type 19
+writing 23: 00000000, type 19
+a pointer to 19, given a value of: 22 another 3 another 23 another 19 another 2 another 18 another 11 another 16 another 17 another 4 another 7 another 6 another 10 80020005 20 another
+a pointer to 19, given a reference to: 22 80020005 3 80020005 23 80020005 19 its own 2 80020005 18 80020005 11 80020005 16 80020005 17 80020005 4 80020005 7 80020005 6 80020005 10 80020005 20 80020005
+returning 19: 00000000, type 19
+writing 19: 00000000, type 19
+a pointer to 2, given a value of: 22 another 3 another 23 another 19 another 2 another 18 another 11 another 16 another 17 another 4 another 7 another 6 another 10 80020005 20 another
+a pointer to 2, given a reference to: 22 80020005 3 80020005 23 80020005 19 80020005 2 its own 18 80020005 11 80020005 16 80020005 17 80020005 4 80020005 7 80020005 6 80020005 10 80020005 20 80020005
+returning 2: 00000000, type 2
+writing 2: 00000000, type 2
+a pointer to 18, given a value of: 22 another 3 another 23 another 19 another 2 another 18 another 11 another 16 another 17 another 4 another 7 another 6 another 10 80020005 20 another
+a pointer to 18, given a reference to: 22 80020005 3 80020005 23 80020005 19 80020005 2 80020005 18 its own 11 80020005 16 80020005 17 80020005 4 80020005 7 80020005 6 80020005 10 80020005 20 80020005
+returning 18: 00000000, type 18
+writing 18: 00000000, type 18
+a pointer to 11, given a value of: 22 another 3 another 23 another 19 another 2 another 18 another 11 another 16 another 17 another 4 another 7 another 6 another 10 80020005 20 another
+a pointer to 11, given a reference to: 22 80020005 3 80020005 23 80020005 19 80020005 2 80020005 18 80020005 11 its own 16 80020005 17 80020005 4 80020005 7 80020005 6 80020005 10 80020005 20 80020005
+returning 11: 00000000, type 11
+writing 11: 00000000, type 11
+a pointer to 16, given a value of: 22 another 3 another 23 another 19 another 2 another 18 another 11 another 16 another 17 another 4 another 7 another 6 another 10 80020005 20 another
+a pointer to 16, given a reference to: 22 80020005 3 80020005 23 80020005 19 80020005 2 80020005 18 80020005 11 80020005 16 its own 17 80020005 4 80020005 7 80020005 6 80020005 10 80020005 20 80020005
+returning 16: 00000000, type 16
+writing 16: 00000000, type 16
+a pointer to 17, given a value of: 22 another 3 another 23 another 19 another 2 another 18 another 11 another 16 another 17 another 4 another 7 another 6 another 10 80020005 20 another
+a pointer to 17, given a reference to: 22 80020005 3 80020005 23 80020005 19 80020005 2 80020005 18 80020005 11 80020005 16 80020005 17 its own 4 80020005 7 80020005 6 80020005 10 80020005 20 80020005
+returning 17: 00000000, type 17
+writing 17: 00000000, type 17
+a pointer to 4, given a value of: 22 another 3 another 23 another 19 another 2 another 18 another 11 another 16 another 17 another 4 another 7 another 6 another 10 80020005 20 another
+a pointer to 4, given a reference to: 22 80020005 3 80020005 23 80020005 19 80020005 2 80020005 18 80020005 11 80020005 16 80020005 17 80020005 4 its own 7 80020005 6 80020005 10 80020005 20 80020005
+returning 4: 00000000, type 4
+writing 4: 00000000, type 4
+a pointer to 7, given a value of: 22 another 3 another 23 another 19 another 2 another 18 another 11 another 16 another 17 another 4 another 7 another 6 another 10 80020005 20 another
+a pointer to 7, given a reference to: 22 80020005 3 80020005 23 80020005 19 80020005 2 80020005 18 80020005 11 80020005 16 80020005 17 80020005 4 80020005 7 its own 6 80020005 10 80020005 20 80020005
+returning 7: 00000000, type 7
+writing 7: 00000000, type 7
+a pointer to 6, given a value of: 22 another 3 another 23 another 19 another 2 another 18 another 11 another 16 another 17 another 4 another 7 another 6 another 10 80020005 20 another
+a pointer to 6, given a reference to: 22 80020005 3 80020005 23 80020005 19 80020005 2 80020005 18 80020005 11 80020005 16 80020005 17 80020005 4 80020005 7 80020005 6 its own 10 80020005 20 80020005
+returning 6: 80020010, type 0
+writing 6: 00000000, type 6
+a pointer to 10, given a value of: 22 80020005 3 80020005 23 80020005 19 80020005 2 80020005 18 80020005 11 80020005 16 80020005 17 80020005 4 80020005 7 80020005 6 80020005 10 another 20 80020005
+a pointer to 10, given a reference to: 22 80020005 3 80020005 23 80020005 19 80020005 2 80020005 18 80020005 11 80020005 16 80020005 17 80020005 4 80020005 7 80020005 6 80020005 10 its own 20 80020005
+returning 10: 00000000, type 10
+writing 10: 00000000, type 10
+a pointer to 20, given a value of: 22 80020005 3 another 23 another 19 another 2 another 18 another 11 another 16 another 17 another 4 another 7 another 6 another 10 80020005 20 another
+a pointer to 20, given a reference to: 22 80020005 3 80020005 23 80020005 19 80020005 2 80020005 18 80020005 11 80020005 16 80020005 17 80020005 4 80020005 7 80020005 6 80020005 10 80020005 20 its own
+returning 20: 00000000, type 20
+writing 20: 00000000, type 20
+a pointer to 29, given a value of: 22 another 3 another 23 another 19 another 2 another 18 another 11 another 16 another 17 another 4 another 7 another 6 another 10 80020005 20 another
+a pointer to 29, given a reference to: 22 80020005 3 its own 23 80020005 19 80020005 2 80020005 18 80020005 11 80020005 16 80020005 17 80020005 4 80020005 7 80020005 6 80020005 10 80020005 20 80020005
+returning 29: 00000000, type 3
+writing 29: 00000000, type 3
+addresses: ok
+-- stands-for
+0: the interface 00000000, IDispatch 00000000, the other 00000000, laid out 00000000
+  Stands1: kind 4, flags 1000, bases 1, functions 4, variables 0, vtable 7 words
+    -1: 8002802b, flags 8002802b 0
+    0: 00000000, flags 00000000 0, type 00000000 IDispatch
+    1: 8002802b, flags 8002802b 0
+    2: 8002802b, flags 8002802b 0
+    DoIt: 00000000 1, bound 00000000 1
+    GetTypeInfoCount: 80020006 ffffffff, bound 00000000 0
+    QueryInterface: 00000000 60000000, bound 00000000 1
+    Invoke: 80020006 ffffffff, bound 00000000 0
+1: the interface 00000000, IDispatch 00000000, the other 00000000, laid out 00000000
+  Stands3: kind 4, flags 1000, bases 1, functions 8, variables 0, vtable 7 words
+    -1: 8002802b, flags 8002802b 0
+    0: 00000000, flags 00000000 0, type 00000000 IDispatch
+    1: 8002802b, flags 8002802b 0
+    2: 8002802b, flags 8002802b 0
+    DoIt: 00000000 1, bound 00000000 1
+    GetTypeInfoCount: 00000000 60010000, bound 00000000 1
+    QueryInterface: 00000000 60000000, bound 00000000 1
+    Invoke: 00000000 60010003, bound 00000000 1
+2: the interface 00000000, IDispatch 00000000, the other 00000000, a function 00000000, laid out 800288bd
+  Stands5: no attributes
+3: the interface 00000000, IDispatch 00000000, the other 00000000, a function 00000000, laid out 800288bd
+  Stands7: no attributes
+4: the interface 00000000, flags 00000000, IDispatch 00000000, the other 00000000, a function 00000000, laid out 00000000
+  Stands9: kind 4, flags 1040, bases 1, functions 5, variables 0, vtable 7 words
+    -1: 00000000, flags 8002802b 0, type 00000000 Stands9
+    0: 00000000, flags 00000000 0, type 00000000 IDispatch
+    1: 8002802b, flags 8002802b 0
+    2: 8002802b, flags 8002802b 0
+    DoIt: 00000000 1, bound 00000000 1
+    GetTypeInfoCount: 80020006 ffffffff, bound 00000000 0
+    QueryInterface: 00000000 60000000, bound 00000000 1
+    Invoke: 80020006 ffffffff, bound 00000000 0
+5: the interface 00000000, flags 00000000, IDispatch 00000000, the other 00000000, a function 00000000, laid out 00000000
+  Stands11: kind 4, flags 1040, bases 1, functions 9, variables 0, vtable 7 words
+    -1: 00000000, flags 8002802b 0, type 00000000 Stands11
+    0: 00000000, flags 00000000 0, type 00000000 IDispatch
+    1: 8002802b, flags 8002802b 0
+    2: 8002802b, flags 8002802b 0
+    DoIt: 00000000 1, bound 00000000 1
+    GetTypeInfoCount: 00000000 60010000, bound 00000000 1
+    QueryInterface: 00000000 60000000, bound 00000000 1
+    Invoke: 00000000 60010003, bound 00000000 1
+saved: 80029c84
+stands-for: ok
+failures: 0

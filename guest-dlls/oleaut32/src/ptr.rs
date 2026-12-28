@@ -5,6 +5,9 @@
 pub use guest_common::ptr::*;
 use nt_types::Ptr;
 
+/// A function of the program's whose arguments are only known at run time.
+pub enum Code {}
+
 /// What a function left in the registers.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -131,7 +134,7 @@ unsafe extern "C" {
 
 /// Call the program's function `f` with `args` on its stack, or where the
 /// first ones go. `float` when it returns a floating-point number.
-pub fn call(f: u64, args: &[Ptr], float: bool) -> Returned {
+pub fn call(f: GuestPtr<Code>, args: &[Ptr], float: bool) -> Returned {
     #[cfg(windows)]
     {
         let mut out = Returned::default();
@@ -140,7 +143,7 @@ pub fn call(f: u64, args: &[Ptr], float: bool) -> Returned {
         // convention keeps, and writes only `out`. `f` and what the arguments
         // point at are the program's, called under the guest-pointer contract
         // (D14).
-        unsafe { minwine_oa_call(nt_types::narrow(f), args.as_ptr(), args.len(), &mut out, float.into()) };
+        unsafe { minwine_oa_call(f.arg(), args.as_ptr(), args.len(), &mut out, float.into()) };
         out
     }
     #[cfg(not(windows))]

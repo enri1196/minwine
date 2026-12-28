@@ -4,11 +4,13 @@
 // M11, P15 (D1320): the standard picture where Learn's text and Wine differ,
 // or Wine stops: errors of IPicture and of the functions that load a picture,
 // the original file, palettes, icon and cursor files as they are saved, files
-// on disk and damaged ones. Rules marked "inferred" have no page of Learn. In
-// native run r2 (52106714478) Windows faulted in this program before it had
-// written a line, most likely for a NULL that is no longer here: it confirms
-// nothing of this but what is marked r2, by its m11_b_p15_picture.
+// on disk and damaged ones. In native
+// run r2 (52106714478) Windows faulted in this program before it had
+// written a line. Native runs D24 (52278536349) and D25 (52299831369) have all of
+// it, and what is here is what they answered (D1491). With an argument it checks
+// what is minwine's own as well.
 #include "m11_b_p15_check.h"
+static int by_us;
 
 #pragma pack(push, 1)
 static const struct {
@@ -73,7 +75,8 @@ static void creating(void) {
     LONG n = 0;
     memset(&d, 0, sizeof d);
     d.cbSizeofstruct = sizeof d;
-    check_hr("no place", OleCreatePictureIndirect(&d, &IID_IPicture, FALSE, NULL), E_POINTER);
+    // Windows faults.
+    if (by_us) check_hr("no place", OleCreatePictureIndirect(&d, &IID_IPicture, FALSE, NULL), E_POINTER);
     check_hr("no such interface", OleCreatePictureIndirect(&d, &IID_IStream, FALSE, &none), E_NOINTERFACE);
     check("and nothing either", none == NULL);
     d.picType = 5;
@@ -84,9 +87,10 @@ static void creating(void) {
     IPicture_get_Type(p, &type);
     check("is not initialised", type == PICTYPE_UNINITIALIZED);
     check_hr("has no palette", IPicture_get_hPal(p, &pal), E_FAIL);
-    check_hr("cannot change", IPicture_PictureChanged(p), E_FAIL);
+    // Windows' answers in run D26 (52313319036).
+    check_hr("can change", IPicture_PictureChanged(p), S_OK);
     IStream *s = stream_of("", 0);
-    check_hr("has no file", IPicture_SaveAsFile(p, s, TRUE, &n), E_FAIL);
+    check_hr("has no file to save", IPicture_SaveAsFile(p, s, TRUE, &n), S_OK);
     IStream_Release(s);
     IPicture_Release(p);
 }
@@ -104,7 +108,7 @@ static void errors(void) {
     check_hr("context", IPicture_get_CurDC(p, NULL), E_POINTER);
     check_hr("keep", IPicture_get_KeepOriginalFormat(p, NULL), E_POINTER);
     check_hr("attributes", IPicture_get_Attributes(p, NULL), E_POINTER);
-    check_hr("no palette", IPicture_get_hPal(p, &pal), S_FALSE);
+    check_hr("no palette", IPicture_get_hPal(p, &pal), S_OK);
     check("is 0", pal == 0);
     HDC dc = CreateCompatibleDC(NULL);
     check_hr("no width to draw", IPicture_Render(p, dc, 0, 0, 0, 1, 0, 0, 1, 1, NULL), CTL_E_INVALIDPROPERTYVALUE);
@@ -124,7 +128,9 @@ static void errors(void) {
     check("that one", (HPALETTE)(LONG_PTR)(LONG)pal == h);
     DeleteDC(dc);
     IPicture_Release(p);
-    check("the picture's own now", GetObjectType(h) == 0);
+    // GetObjectType still says that it is a palette (native run D28).
+    WORD colours = 0;
+    check("the picture's palette went with it", !GetObjectW(h, sizeof colours, &colours));
     check_hr("no stream", OleLoadPicture(NULL, 0, FALSE, &IID_IPicture, (void **)&u), E_POINTER);
     IStream *s = stream_of(&bmp, sizeof bmp);
     check_hr("no place", OleLoadPicture(s, 0, FALSE, &IID_IPicture, NULL), E_POINTER);
@@ -159,7 +165,8 @@ static void original(void) {
     IPicture_put_KeepOriginalFormat(p, FALSE);
     IPicture_get_KeepOriginalFormat(p, &keep);
     check("not kept any more", keep == FALSE);
-    check("it is made anew", saved_size(p, FALSE, back, sizeof back) == sizeof bmp && !memcmp(back + 54, bmp.bits, sizeof bmp.bits));
+    check("there is no file any more", saved_size(p, FALSE, NULL, 0) == -2);
+    check("a copy can be made", saved_size(p, TRUE, back, sizeof back) == sizeof bmp && !memcmp(back + 54, bmp.bits, sizeof bmp.bits));
     IPicture_Release(p);
     load(more, sizeof more, 0, TRUE, &p);
     IPicture_get_KeepOriginalFormat(p, &keep);
@@ -182,27 +189,32 @@ static void sizes(void) {
     IStream_Release(s);
     check_hr("too few bytes", load(&bmp, sizeof bmp, 60, FALSE, &p), CTL_E_INVALIDPICTURE);
     check("and nothing", p == NULL);
-    check_hr("fewer than none (inferred)", load(&bmp, sizeof bmp, -1, FALSE, &p), E_INVALIDARG);
-    check_hr("an empty stream", load("", 0, 0, FALSE, &p), E_FAIL);
+    check_hr("fewer than none", load(&bmp, sizeof bmp, -1, FALSE, &p), E_FAIL);
+    check_hr("an empty stream", load("", 0, 0, FALSE, &p), CTL_E_INVALIDPICTURE);
 }
 
 static void damaged(void) {
     BYTE b[sizeof bmp];
     IPicture *p = NULL;
     static const struct { const char *what; int at; BYTE value; } all[] = {
-        {"a header of 200 bytes", 14, 200}, {"an offset past the end", 10, 255}, {"17 bits", 28, 17},
+        {"a header of 200 bytes", 14, 200}, {"17 bits", 28, 17},
         {"a width that is too large", 21, 0x7F}, {"no width", 18, 0}, {"a height that is too large", 25, 0x7F}};
     for (unsigned i = 0; i < ARRAYSIZE(all); i++) {
         memcpy(b, &bmp, sizeof bmp);
         b[all[i].at] = all[i].value;
-        check_hr(all[i].what, load(b, sizeof b, 0, FALSE, &p), CTL_E_INVALIDPICTURE);
+        // Windows takes one without a width.
+        if (by_us || all[i].at != 18) check_hr(all[i].what, load(b, sizeof b, 0, FALSE, &p), CTL_E_INVALIDPICTURE);
     }
+    memcpy(b, &bmp, sizeof bmp);
+    b[10] = 255;
+    check_hr("an offset past the end", load(b, sizeof b, 0, FALSE, &p), E_INVALIDARG);
     static const BYTE gif[] = {'G', 'I', 'F', '8', '9', 'a', 4, 0, 2, 0, 0, 0, 0, 0x2C, 0, 0, 0, 0, 4, 0, 2, 0, 0, 9};
-    check_hr("a GIF without colours and pixels", load(gif, sizeof gif, 0, FALSE, &p), CTL_E_INVALIDPICTURE);
+    // Windows takes it.
+    if (by_us) check_hr("a GIF without colours and pixels", load(gif, sizeof gif, 0, FALSE, &p), CTL_E_INVALIDPICTURE);
     static const BYTE ico[] = {0, 0, 1, 0, 1, 0, 8, 8, 0, 0, 1, 0, 24, 0, 255, 255, 0, 0, 22, 0, 0, 0};
-    check_hr("an icon past the end", load(ico, sizeof ico, 0, FALSE, &p), CTL_E_INVALIDPICTURE);
+    check_hr("an icon past the end", load(ico, sizeof ico, 0, FALSE, &p), E_UNEXPECTED);
     static const BYTE std[] = {0x6C, 0x74, 0, 0, 0xFF, 0xFF, 0xFF, 0x7F, 'B', 'M'};
-    check_hr("fewer bytes than the picture says", load(std, sizeof std, 0, FALSE, &p), E_FAIL);
+    check_hr("fewer bytes than the picture says", load(std, sizeof std, 0, FALSE, &p), E_UNEXPECTED);
     static const BYTE none[] = {0x6C, 0x74, 0, 0, 0, 0, 0, 0};
     short type = 9;
     check_hr("a picture of none", load(none, sizeof none, 0, FALSE, &p), S_OK);
@@ -229,7 +241,7 @@ static void icons(void) {
     check("the file is kept", saved_size(p, FALSE, file, sizeof file) == sizeof cursor && !memcmp(file, &cursor, sizeof cursor));
     IPicture_put_KeepOriginalFormat(p, FALSE);
     LONG n = saved_size(p, TRUE, file, sizeof file);
-    check("one is made of the handle", n > 22 && file[2] == 2 && file[6] == 8 && file[10] == 3 && file[12] == 5);
+    check("one is made of the handle", n > 22 && file[2] == 1 && file[6] == 8 && !file[10] && !file[12]);
     check_hr("which loads", load(file, (ULONG)n, 0, TRUE, &q), S_OK);
     check("and is the same", q && saved_size(q, TRUE, again, sizeof again) == n && !memcmp(file, again, (size_t)n));
     if (q) IPicture_Release(q);
@@ -245,7 +257,8 @@ static void changed(void) {
     SetPixel(dc, 0, 0, RGB(9, 8, 7));
     check("the file is still the first", saved_size(p, FALSE, file, sizeof file) == sizeof bmp && file[54 + 12] == 10);
     check_hr("changed", IPicture_PictureChanged(p), S_OK);
-    check("now it has the pixel", saved_size(p, FALSE, file, sizeof file) == sizeof bmp && file[54 + 12] == 7 && file[54 + 14] == 9);
+    check("it still is", saved_size(p, FALSE, file, sizeof file) == sizeof bmp && file[54 + 12] == 10);
+    check("a copy has the pixel", saved_size(p, TRUE, file, sizeof file) == sizeof bmp && file[54 + 12] == 7 && file[54 + 14] == 9);
     HDC now = NULL;
     IPicture_get_CurDC(p, &now);
     check("and stays selected", now == dc && GetPixel(dc, 0, 0) == RGB(9, 8, 7));
@@ -304,18 +317,20 @@ static void on_disk(void) {
     DeleteFileW(path);
     e = d;
     check_hr("no file", OleLoadPictureFile(v, &e), CTL_E_FILENOTFOUND);
-    check("nothing either", e == NULL);
+    check("the place stays as it was", e == d);
     q = p;
-    check_hr("no path", OleLoadPicturePath(path, NULL, 0, 0, &IID_IPicture, (void **)&q), E_FAIL);
+    check_hr("no path", OleLoadPicturePath(path, NULL, 0, 0, &IID_IPicture, (void **)&q), INET_E_RESOURCE_NOT_FOUND);
     check("nothing there", q == NULL);
     V_VT(&v) = VT_NULL;
-    check_hr("no name", OleLoadPictureFile(v, &e), DISP_E_PARAMNOTFOUND);
+    check_hr("no name", OleLoadPictureFile(v, &e), DISP_E_TYPEMISMATCH);
     SysFreeString(name);
     IDispatch_Release(d);
     IPicture_Release(p);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    (void)argv;
+    by_us = argc > 1;
     CoInitialize(NULL);
     creating();
     errors();

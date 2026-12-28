@@ -271,11 +271,13 @@ static void short_of_memory(void) {
 }
 #endif
 
+// The last ones are more than Windows does in twenty seconds, and without memory it
+// gives other errors (native run D25, 52299831369).
 static const Part parts[] = {
     {"whole", whole, 0},     {"refused", refused, 0},
-    {"damaged", damaged, 0}, {"at-once", at_once, 0},
+    {"damaged", damaged, 1}, {"at-once", at_once, 1},
 #ifndef _WIN64
-    {"short-of-memory", short_of_memory, 0},
+    {"short-of-memory", short_of_memory, 1},
 #endif
 };
 int main(int argc, char **argv) {

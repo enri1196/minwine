@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1356 entries: 1343 active, 13 superseded.
+1363 entries: 1350 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1285,8 +1285,8 @@ is in `claude.md`, section "Decisions".
 | D1317 | M11: window stations, desktops, pointer and touch functions and the shell window | active | M11 | D1419 | — | [D1317-m11-window-stations-desktops-pointers-and-the-shell-window.md](D1317-m11-window-stations-desktops-pointers-and-the-shell-window.md) |
 | D1318 | ole32's structured storage and property sets | active | M11 | D1403, D1419, D1482 | — | [D1318-ole32-structured-storage-and-property-sets.md](D1318-ole32-structured-storage-and-property-sets.md) |
 | D1319 | ole32's monikers, clipboard and embedding | active | M11 | D1403, D1414, D1419, D1480, D1483, D1484, D1485 | — | [D1319-ole32-monikers-clipboard-and-embedding.md](D1319-ole32-monikers-clipboard-and-embedding.md) |
-| D1320 | oleaut32's values, text, arrays, fonts and pictures | active | M11 | D1489, D1490 | — | [D1320-oleaut32-values-text-arrays-fonts-and-pictures.md](D1320-oleaut32-values-text-arrays-fonts-and-pictures.md) |
-| D1321 | oleaut32's type libraries, calls through them, records and property frames | active | M11 | — | — | [D1321-oleaut32-type-libraries-calls-through-them-records-and-property-frames.md](D1321-oleaut32-type-libraries-calls-through-them-records-and-property-frames.md) |
+| D1320 | oleaut32's values, text, arrays, fonts and pictures | active | M11 | D1489, D1490, D1491 | — | [D1320-oleaut32-values-text-arrays-fonts-and-pictures.md](D1320-oleaut32-values-text-arrays-fonts-and-pictures.md) |
+| D1321 | oleaut32's type libraries, calls through them, records and property frames | active | M11 | D1491, D1493, D1497, D1498 | — | [D1321-oleaut32-type-libraries-calls-through-them-records-and-property-frames.md](D1321-oleaut32-type-libraries-calls-through-them-records-and-property-frames.md) |
 | D1322 | msvcrt's text functions share ucrtbase's bodies, in the crate crt-text | active | M11 | D1323, D1328, D1329, D1402, D1418 | — | [D1322-msvcrt-s-text-functions-share-ucrtbase-s-bodies-in-the-crate-crt-text.md](D1322-msvcrt-s-text-functions-share-ucrtbase-s-bodies-in-the-crate-crt-text.md) |
 | D1323 | msvcrt's text functions tested, and what the tests corrected | active | M11 | D1402, D1418 | — | [D1323-msvcrt-s-text-functions-tested-and-what-the-tests-corrected.md](D1323-msvcrt-s-text-functions-tested-and-what-the-tests-corrected.md) |
 | D1324 | shlwapi's functions for programs | active | M11 | D1418 | — | [D1324-shlwapi-s-functions-for-programs.md](D1324-shlwapi-s-functions-for-programs.md) |
@@ -1370,16 +1370,23 @@ is in `claude.md`, section "Decisions".
 | D1464 | msvcrt is typed, and its descriptors, streams and answers hold as ucrtbase's do | active | M11 | — | — | [D1464-msvcrt-is-typed-and-shares-ucrtbases-locks-and-answers.md](D1464-msvcrt-is-typed-and-shares-ucrtbases-locks-and-answers.md) |
 | D1465 | memcmp gives -1, 0 or 1, and the letters are those of Windows' table | active | M11 | — | — | [D1465-memcmp-gives-a-sign-and-the-letter-table-is-windows.md](D1465-memcmp-gives-a-sign-and-the-letter-table-is-windows.md) |
 | D1480 | M11: the two COM layers become one (amends D1319, D1334 and D321) | active | M11 | D1481 | — | [D1480-m11-the-two-com-layers-become-one.md](D1480-m11-the-two-com-layers-become-one.md) |
-| D1481 | M11: the rest of combase is typed, and what native runs D1 to D5 say (amends D318 to D321 and D1480) | active | M11 | D1486 | — | [D1481-m11-the-rest-of-combase-is-typed.md](D1481-m11-the-rest-of-combase-is-typed.md) |
+| D1481 | M11: the rest of combase is typed, and what native runs D1 to D5 say (amends D318 to D321 and D1480) | active | M11 | D1486, D1496 | — | [D1481-m11-the-rest-of-combase-is-typed.md](D1481-m11-the-rest-of-combase-is-typed.md) |
 | D1482 | M11: ole32's storages and property sets are typed, and what native run D6 says (amends D1318) | active | M11 | D1486 | — | [D1482-m11-ole32s-storages-and-property-sets-are-typed.md](D1482-m11-ole32s-storages-and-property-sets-are-typed.md) |
 | D1483 | M11: ole32's monikers, contexts, running objects and classes are typed (amends D1319) | active | M11 | — | — | [D1483-m11-ole32s-monikers-contexts-and-classes-are-typed.md](D1483-m11-ole32s-monikers-contexts-and-classes-are-typed.md) |
 | D1484 | M11: ole32's data, cache, clipboard, drag and drop are typed (amends D1319) | active | M11 | D1486, D1488 | — | [D1484-m11-ole32s-data-cache-and-drag-and-drop-are-typed.md](D1484-m11-ole32s-data-cache-and-drag-and-drop-are-typed.md) |
 | D1485 | M11: ole32's embedded objects and links are typed (amends D1319) | active | M11 | — | — | [D1485-m11-ole32s-embedded-objects-and-links-are-typed.md](D1485-m11-ole32s-embedded-objects-and-links-are-typed.md) |
 | D1486 | M11: what native run D7 says of ole32 and of combase's marshalers (amends D1481, D1482 and D1484) | active | M11 | — | — | [D1486-m11-what-native-run-d7-says-of-ole32-and-of-combases-marshalers.md](D1486-m11-what-native-run-d7-says-of-ole32-and-of-combases-marshalers.md) |
-| D1487 | M11: PropVariantCopy copies a BSTR up to its NUL and leaves the destination after a failure | active | M11 | — | — | [D1487-m11-propvariantcopy-copies-a-bstr-up-to-its-nul-and-leaves-the-destination-after-a-failure.md](D1487-m11-propvariantcopy-copies-a-bstr-up-to-its-nul-and-leaves-the-destination-after-a-failure.md) |
+| D1487 | M11: PropVariantCopy copies a BSTR up to its NUL and leaves the destination after a failure | active | M11 | D1494 | — | [D1487-m11-propvariantcopy-copies-a-bstr-up-to-its-nul-and-leaves-the-destination-after-a-failure.md](D1487-m11-propvariantcopy-copies-a-bstr-up-to-its-nul-and-leaves-the-destination-after-a-failure.md) |
 | D1488 | M11: a drop target is looked for when the pointer comes to its window (amends D449, D1484) | active | M11 | — | — | [D1488-m11-a-drop-target-is-looked-for-when-the-pointer-comes-to-its-window.md](D1488-m11-a-drop-target-is-looked-for-when-the-pointer-comes-to-its-window.md) |
 | D1489 | M11: oleaut32's texts, VARIANTs and arrays are typed, and what native runs D11 to D23 say (amends D321, D1320) | active | M11 | D1492 | — | [D1489-m11-oleaut32s-texts-variants-and-arrays-are-typed.md](D1489-m11-oleaut32s-texts-variants-and-arrays-are-typed.md) |
 | D1490 | M11: JPEG pictures in oleaut32, by zune-jpeg (amends D682, D1320) | active | M11 | — | — | [D1490-m11-jpeg-pictures-in-oleaut32-by-zune-jpeg.md](D1490-m11-jpeg-pictures-in-oleaut32-by-zune-jpeg.md) |
+| D1491 | M11: oleaut32's fonts, pictures and property frame are typed, and answer as native runs D24 to D30 show (amends D1320, D1321) | active | M11 | — | — | [D1491-m11-oleaut32s-fonts-pictures-and-property-frame-are-typed.md](D1491-m11-oleaut32s-fonts-pictures-and-property-frame-are-typed.md) |
 | D1492 | M11: oleaut32 looks at what a program passed before it locks or allocates, and follows a VARIANT as Windows does (amends D1489) | active | M11 | — | — | [D1492-m11-oleaut32-looks-at-what-a-program-passed-before-it-locks-or-allocates.md](D1492-m11-oleaut32-looks-at-what-a-program-passed-before-it-locks-or-allocates.md) |
+| D1493 | M11: oleaut32's type libraries and records are typed, and answer as native runs D26 to D30 show (amends D1321) | active | M11 | D1497 | — | [D1493-m11-oleaut32s-type-libraries-and-records-are-typed.md](D1493-m11-oleaut32s-type-libraries-and-records-are-typed.md) |
+| D1494 | M11: The PROPVARIANT types that were left are copied and cleared | active | M11 | D1495 | — | [D1494-m11-the-propvariant-types-that-were-left-are-copied-and-cleared.md](D1494-m11-the-propvariant-types-that-were-left-are-copied-and-cleared.md) |
+| D1495 | M11: PropVariantCopy refuses a record without a description as Windows does (amends D1494) | active | M11 | — | — | [D1495-m11-a-record-without-a-description-is-refused-as-windows-does.md](D1495-m11-a-record-without-a-description-is-refused-as-windows-does.md) |
+| D1496 | M11: A COM server that an activation is in is not asked whether it can go (amends D1481) | active | M11 | — | — | [D1496-m11-a-com-server-that-an-activation-is-in-is-not-asked-whether-it-can-go.md](D1496-m11-a-com-server-that-an-activation-is-in-is-not-asked-whether-it-can-go.md) |
+| D1497 | M11: Invoke gives a function copies, and takes references of one type | active | M11 | — | — | [D1497-m11-invoke-gives-a-function-copies-and-takes-references-of-one-type.md](D1497-m11-invoke-gives-a-function-copies-and-takes-references-of-one-type.md) |
+| D1498 | M11: GetIDsOfNames looks for no name after an unknown one | active | M11 | — | — | [D1498-m11-getidsofnames-looks-for-no-name-after-an-unknown-one.md](D1498-m11-getidsofnames-looks-for-no-name-after-an-unknown-one.md) |
 
 <!-- index:end -->

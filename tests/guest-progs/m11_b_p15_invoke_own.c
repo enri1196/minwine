@@ -38,7 +38,7 @@ static void counts(void) {
     invoke("five arguments for four", 6, DISPATCH_METHOD, DISP_E_BADPARAMCOUNT, "", 99);
     invoke("none for one that is needed", 6, DISPATCH_METHOD, DISP_E_BADPARAMCOUNT, "", 99);
     arg_missing();
-    invoke("one that is needed is left out", 6, DISPATCH_METHOD, DISP_E_PARAMNOTOPTIONAL, "", 99);
+    invoke("one that is needed is left out", 6, DISPATCH_METHOD, DISP_E_PARAMNOTOPTIONAL, "", 0);
     arg_text(L"3");
     V_R8(arg(VT_R8)) = 0.5;
     arg_i4(1);
@@ -47,22 +47,23 @@ static void counts(void) {
     invoke("any number, without the first", 8, DISPATCH_METHOD, DISP_E_BADPARAMCOUNT, "", 99);
 }
 
+// By native run D30, as which argument is wrong everywhere here.
 static void names(void) {
     arg_i4(1);
     name(9);
-    invoke("a name that no parameter has", 6, DISPATCH_METHOD, DISP_E_PARAMNOTFOUND, "", 0);
+    invoke("a name that no parameter has", 6, DISPATCH_METHOD, DISP_E_BADPARAMCOUNT, "", 99);
     arg_i4(1);
     arg_i4(2);
     name(0);
     name(-20);
-    invoke("the second name is wrong", 6, DISPATCH_METHOD, DISP_E_PARAMNOTFOUND, "", 1);
+    invoke("the second name is wrong", 6, DISPATCH_METHOD, DISP_E_PARAMNOTFOUND, "", 99);
     arg_i4(1);
     arg_i4(2);
     name(0);
-    invoke("a parameter given twice", 6, DISPATCH_METHOD, DISP_E_PARAMNOTFOUND, "", 0);
+    invoke("a parameter given twice", 6, DISPATCH_METHOD, DISP_E_PARAMNOTFOUND, "", 99);
     arg_text(L"x");
     arg_i4(3);
-    invoke("an assignment whose value has no name", 5, DISPATCH_PROPERTYPUT, DISP_E_PARAMNOTFOUND, "", 0);
+    invoke("an assignment whose value has no name", 5, DISPATCH_PROPERTYPUT, DISP_E_PARAMNOTFOUND, "", 99);
     arg_text(L"x");
     arg_i4(3);
     name(DISPID_PROPERTYPUT);
@@ -84,9 +85,9 @@ static void conversions(void) {
     arg_i4(1);
     invoke("the second of three is wrong", 6, DISPATCH_METHOD, DISP_E_TYPEMISMATCH, "", 1);
     arg_i4(70000);
-    invoke("too large", 7, DISPATCH_METHOD, DISP_E_OVERFLOW, "", 99);
+    invoke("too large", 7, DISPATCH_METHOD, DISP_E_OVERFLOW, "", 0);
     arg(0x4D);
-    invoke("no type of a VARIANT", 7, DISPATCH_METHOD, DISP_E_BADVARTYPE, "", 99);
+    invoke("no type of a VARIANT", 7, DISPATCH_METHOD, DISP_E_BADVARTYPE, "", 0);
     arg_i4(1);
     arg_i4(1);
     invoke("numbers for objects", 15, DISPATCH_METHOD, DISP_E_TYPEMISMATCH, "", 1);
@@ -135,7 +136,12 @@ static void references(void) {
     V_VARIANTREF(arg(VT_VARIANT | VT_BYREF)) = &any;
     V_BSTRREF(arg(VT_BSTR | VT_BYREF)) = &s;
     V_INTREF(arg(VT_INT | VT_BYREF)) = (INT *)&n;
-    invoke("an INT's address for a LONG's", 10, DISPATCH_METHOD, S_OK, "  Change(1, 'mine', I4 5)\n", 99);
+    // Native run D30.
+    invoke("an INT's address for a LONG's", 10, DISPATCH_METHOD, DISP_E_TYPEMISMATCH, "", 2);
+    V_VARIANTREF(arg(VT_VARIANT | VT_BYREF)) = &any;
+    V_BSTRREF(arg(VT_BSTR | VT_BYREF)) = &s;
+    V_I4REF(arg(VT_I4 | VT_BYREF)) = &n;
+    invoke("addresses", 10, DISPATCH_METHOD, S_OK, "  Change(1, 'mine', I4 5)\n", 99);
     check("  all are changed", n == 2 && !wcscmp(s, L"changed") && V_VT(&any) == VT_BOOL);
     V_VT(&any) = VT_I4;
     V_I4(&any) = 5;
@@ -295,7 +301,7 @@ static void functions(void) {
     check_hr("a convention that is not called", DispCallFunc(NULL, (ULONG_PTR)half, CC_PASCAL, VT_R4, 1, &r4, which, &r), E_INVALIDARG);
     check_hr("no function", DispCallFunc(NULL, 0, CC_STDCALL, VT_R4, 1, &r4, which, &r), E_INVALIDARG);
     check_hr("arguments without types", DispCallFunc(NULL, (ULONG_PTR)half, CC_STDCALL, VT_R4, 1, NULL, which, &r), E_INVALIDARG);
-    check_hr("no type of an argument", DispCallFunc(NULL, (ULONG_PTR)half, CC_STDCALL, VT_R4, 1, &odd, which, &r), DISP_E_BADVARTYPE);
+    check_hr("no type of an argument", DispCallFunc(NULL, (ULONG_PTR)half, CC_STDCALL, VT_R4, 1, &odd, which, &r), E_INVALIDARG);
 }
 
 static void parameters(void) {
@@ -379,12 +385,22 @@ static void tables(void) {
     IUnknown_Release(u);
 }
 
+// After a name that nobody has the others are not looked for. Native run D34,
+// where m11_b_p15_invoke asked it; Wine gives the place of the last one.
+static void unknown_name(void) {
+    WCHAR *all[] = {(WCHAR *)L"Call", (WCHAR *)L"nothing", (WCHAR *)L"Any"};
+    DISPID ids[3] = {77, 77, 77};
+    check_hr("a name that is not there", DispGetIDsOfNames(info, all, 3, ids), DISP_E_UNKNOWNNAME);
+    check("  what is found", ids[0] == 6 && ids[1] == DISPID_UNKNOWN && ids[2] == DISPID_UNKNOWN);
+}
+
 int main(void) {
     CoInitialize(NULL);
     calc = new_calc();
     ITypeLib *l = sampler();
     if (!l) return 1;
     info = type_of(l, &S_CALC);
+    unknown_name();
     counts();
     names();
     conversions();

@@ -1,0 +1,197 @@
+CreateTypeLib2: ok
+layout of enum: ok
+layout of record: ok
+layout of union: ok
+layout of alias: ok
+layout of interface: ok
+layout of child: ok
+layout of dual: ok
+layout of dispinterface: ok
+layout of module: ok
+layout of coclass: ok
+save: ok
+GetTypeInfoOfGuid: ok
+the record's size: ok
+where its last field is: ok
+GetTypeInfoOfGuid: ok
+custom data of a variable: ok
+is what was set: ok
+GetTypeInfoOfGuid: ok
+an interface's vtable: ok
+its own function comes last: ok
+GetTypeInfoOfGuid: ok
+custom data of a function: ok
+is what was set: ok
+custom data of a parameter: ok
+is what was set: ok
+GetTypeInfoOfGuid: ok
+what a dual interface implements: ok
+its type: ok
+is IDispatch: ok
+GetTypeInfoOfGuid: ok
+custom data of an interface of a class: ok
+is what was set: ok
+GetTypeInfoOfGuid: ok
+an entry by name: ok
+is what was defined: ok
+an entry by number: ok
+is what was defined: ok
+GetTypeInfoOfGuid: ok
+a dispinterface's functions: ok
+it can be asked for names: ok
+its method: ok
+is a method: ok
+no other: ok
+load what was saved: ok
+GetTypeInfoOfGuid: ok
+the record's size: ok
+where its last field is: ok
+GetTypeInfoOfGuid: ok
+custom data of a variable: ok
+is what was set: ok
+GetTypeInfoOfGuid: ok
+an interface's vtable: ok
+its own function comes last: ok
+GetTypeInfoOfGuid: ok
+custom data of a function: ok
+is what was set: ok
+custom data of a parameter: ok
+is what was set: ok
+GetTypeInfoOfGuid: ok
+what a dual interface implements: ok
+its type: ok
+is IDispatch: ok
+GetTypeInfoOfGuid: ok
+custom data of an interface of a class: ok
+is what was set: ok
+GetTypeInfoOfGuid: ok
+an entry by name: ok
+is what was defined: ok
+an entry by number: ok
+is what was defined: ok
+GetTypeInfoOfGuid: ok
+a dispinterface's functions: ok
+it can be asked for names: ok
+its method: ok
+is a method: ok
+no other: ok
+the file says the same as the library that was made: ok
+a library: ok
+a type: ok
+its name again: ok
+a function beyond the end: ok
+a function: ok
+text of no function: ok
+a schema: ok
+delete a type that another needs: FAILED, 0 and not 0x80028029
+delete the other: ok
+and now the first: FAILED, 0x8002802b and not 0
+it is gone: ok
+CreateTypeLib: ok
+its version: ok
+its GUID: ok
+save: ok
+load: FAILED, 0x80028019 and not 0
+a copy of the program: ok
+a library as a resource: ok
+the first library, without a resource 1: ok
+resource 1: ok
+resource 2: ok
+resource 3: ok
+a library as a resource: ok
+the first library, with a resource 1: ok
+resource 1: ok
+resource 2: ok
+resource 3: ok
+layout of its interface: ok
+layout of its interface: ok
+layout of its alias: ok
+layout of its alias: ok
+the alias: ok
+the other library's interface: ok
+is that one: ok
+  of the library that is being made: ok
+save: ok
+the alias: ok
+the other library's interface: ok
+is that one: ok
+  of the library that is being made: ok
+save: ok
+the last reference to the first: FAILED
+the last reference to the second: FAILED
+load one: ok
+the alias: ok
+the other library's interface: ok
+is that one: ok
+the alias: ok
+the other library's interface: ok
+is that one: ok
+the alias: ok
+the other library's interface: ok
+is that one: ok
+there and back is the same library: ok
+and there again: ok
+the last reference to it: FAILED
+the alias: ok
+the other library's interface: ok
+is that one: ok
+it is there again: ok
+the last reference to the other: FAILED
+load one: ok
+the alias: ok
+the other library's interface: ok
+is that one: ok
+the alias: ok
+the other library's interface: ok
+is that one: ok
+the alias: ok
+the other library's interface: ok
+is that one: ok
+there and back is the same library: ok
+and there again: ok
+the last reference to it: FAILED
+the alias: ok
+the other library's interface: ok
+is that one: ok
+it is there again: ok
+the last reference to the other: FAILED
+layout of a record: ok
+layout of a record: ok
+save: ok
+load a library for other pointers: ok
+GetTypeInfoOfGuid: ok
+a record's size: ok
+where its last field is: ok
+GetTypeInfoOfGuid: ok
+a packed record's size: ok
+where its last field is: ok
+load: ok
+a loaded library has a file: ok
+the library's help context: ok
+GetTypeInfoOfGuid: ok
+the library's help file: ok
+is beside its file: ok
+a type's: ok
+is the same: ok
+a method with a locale: ok
+names it: FAILED
+its description: ok
+counts it: FAILED
+describes it: FAILED
+custom data of an interface's base: ok
+a name in another case: ok
+is there, and is corrected: ok
+the same: ok
+of FindName: ok
+a variable is no method: ok
+it is a property: ok
+with a description: ok
+what is not registered: ok
+for the user: ok
+it is in the user's keys: ok
+it is found: ok
+the same object: ok
+in another locale: FAILED, 0x8002801d and not 0
+not for the user any more: ok
+it is not found: ok
+the last reference: ok

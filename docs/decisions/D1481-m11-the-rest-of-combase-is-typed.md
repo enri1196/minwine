@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** D1486
+- **Amended by:** D1486, D1496
 - **Superseded by:** —
 
 **Decision.** combase's apartments, calls, activation, marshaler, class objects and error objects are written with D1480's types. A reference, a stub, marshal data, a server DLL in use and a member of the multithreaded apartment are each an owner that gives back what it has when it drops. The tables have no limit, no program code runs while one of them is locked, and an apartment's number never comes back. Where Learn is silent, native Windows was asked: runs D1 to D5 (`docs/m11-evidence/typed/`).

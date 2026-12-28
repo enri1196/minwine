@@ -1,0 +1,135 @@
+-- clean
+it says 2: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5)  [Apply on, tab 0, page 0 seen, page 1 none]
+it says 100: (no call) [Apply on, tab 0, page 0 seen, page 1 none]
+it says 8: (no call) [Apply on, tab 0, page 0 seen, page 1 none]
+it says 4: (no call) [Apply off, tab 0, page 0 seen, page 1 none]
+it says 6: (no call) [Apply off, tab 0, page 0 seen, page 1 none]
+it says 3: (no call) [Apply on, tab 0, page 0 seen, page 1 none]
+it says 1: (no call) [Apply on, tab 0, page 0 seen, page 1 none]
+it says 4: (no call) [Apply off, tab 0, page 0 seen, page 1 none]
+it says 1: (no call) [Apply on, tab 0, page 0 seen, page 1 none]
+it says 2: (no call) [Apply on, tab 0, page 0 seen, page 1 none]
+Cancel: (no call) [Apply on, tab 0, page 0 seen, page 1 none]
+statuses of a clean page: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+clean: ok
+-- two
+to the second: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) apply0 activate1(1) show1(5)  [Apply off, tab 1, page 0 hidden, page 1 seen]
+the first is changed: (no call) [Apply on, tab 1, page 0 hidden, page 1 seen]
+the second is changed: (no call) [Apply on, tab 1, page 0 hidden, page 1 seen]
+the first says it is clean: (no call) [Apply on, tab 1, page 0 hidden, page 1 seen]
+the second says it is clean: (no call) [Apply off, tab 1, page 0 hidden, page 1 seen]
+the first is changed while it is hidden: (no call) [Apply on, tab 1, page 0 hidden, page 1 seen]
+to the first: apply1  [Apply on, tab 0, page 0 seen, page 1 hidden]
+Apply: apply0 apply0 apply1  [Apply off, tab 0, page 0 seen, page 1 hidden]
+Cancel: (no call) [Apply off, tab 0, page 0 seen, page 1 hidden]
+two pages: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) deactivate1(1) 
+two: ok
+-- help-first
+the first page: Help is on
+Help: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5)  [Apply off, tab 0, page 0 seen, page 1 none]
+to the second: apply0 activate1(1) show1(5)  [Apply off, tab 1, page 0 hidden, page 1 seen]
+the second page: Help is off
+Help: (no call) [Apply off, tab 1, page 0 hidden, page 1 seen]
+to the first: apply1  [Apply off, tab 0, page 0 seen, page 1 hidden]
+the first page: Help is on
+Cancel: (no call) [Apply off, tab 0, page 0 seen, page 1 hidden]
+help: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) deactivate1(1) 
+help-first: ok
+-- help-second
+the first page: Help is off
+Help: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5)  [Apply off, tab 0, page 0 seen, page 1 none]
+to the second: apply0 activate1(1) show1(5)  [Apply off, tab 1, page 0 hidden, page 1 seen]
+the second page: Help is on
+Help: (no call) [Apply off, tab 1, page 0 hidden, page 1 seen]
+to the first: apply1  [Apply off, tab 0, page 0 seen, page 1 hidden]
+the first page: Help is off
+Cancel: (no call) [Apply off, tab 0, page 0 seen, page 1 hidden]
+help: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) deactivate1(1) 
+help-second: ok
+-- help-number
+the first page: Help is hidden
+Help: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5)  [Apply off, tab 0, page 0 seen, page 1 none]
+to the second: apply0 activate1(1) show1(5)  [Apply off, tab 1, page 0 hidden, page 1 seen]
+the second page: Help is hidden
+Help: (no call) [Apply off, tab 1, page 0 hidden, page 1 seen]
+to the first: apply1  [Apply off, tab 0, page 0 seen, page 1 hidden]
+the first page: Help is hidden
+Cancel: (no call) [Apply off, tab 0, page 0 seen, page 1 hidden]
+help: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) deactivate1(1) 
+help-number: ok
+-- hidden-owner
+the frame: #32770 "Things Properties" style 94c820c4, client 460x254, -8,-31 from the owner; the owner is its owner 1, the owner is off
+the page was placed at 0,0 to 440,185
+  #32770 id 0 "" style 50010404 seen on at 10,29 440x185
+    #32770 id 0 "" style 50000004 seen on at 10,29 440x185
+  Button id 1 "OK" style 50030001 seen on at 217,224 75x23
+  Button id 2 "Cancel" style 50010000 seen on at 298,224 75x23
+  Button id 3021 "&Apply" style 58010000 seen off at 379,224 75x23
+  Button id 9 "Help" style 40030000 hidden on at 460,224 75x23
+  SysTabControl32 id 3020 "" style 54030200 seen on at 6,7 448x211
+Cancel: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5)  [Apply off, tab 0, page 0 seen, page 1 none]
+a hidden owner with a frame: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+hidden-owner: ok
+-- popup-owner
+the frame: #32770 "Things Properties" style 94c820c4, client 460x254, 16,16 from the owner; the owner is its owner 1, the owner is off
+the page was placed at 0,0 to 440,185
+  #32770 id 0 "" style 50010404 seen on at 10,29 440x185
+    #32770 id 0 "" style 50000004 seen on at 10,29 440x185
+  Button id 1 "OK" style 50030001 seen on at 217,224 75x23
+  Button id 2 "Cancel" style 50010000 seen on at 298,224 75x23
+  Button id 3021 "&Apply" style 58010000 seen off at 379,224 75x23
+  Button id 9 "Help" style 40030000 hidden on at 460,224 75x23
+  SysTabControl32 id 3020 "" style 54030200 seen on at 6,7 448x211
+Cancel: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5)  [Apply off, tab 0, page 0 seen, page 1 none]
+a popup owner: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+popup-owner: ok
+-- other-keys
+before: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5)  [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: the first
+posted F5 to the page itself
+before: message0(100 74)  [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: the first
+posted F5 to a control that has no focus
+before: message0(100 74)  [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: the first
+posted F5 up
+before: message0(101 74)  [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: the first
+posted Alt+F5
+before: message0(104 74)  [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: the first
+posted Alt+F5 up
+before: message0(105 74)  [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: the first
+posted a dead character
+before: message0(103 5e)  [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: the first
+posted a button of the mouse
+before: (no call) [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: the first
+posted F5 to the frame
+before: message0(100 74)  [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: the first
+posted F5 to the frame's button
+before: (no call) [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: another control
+  its number: 2
+posted F5 to a page's control, the focus elsewhere
+before: (no call) [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: another control
+  its number: 2
+before: (no call) [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: another control
+  its number: 2
+Cancel: (no call) [Apply off, tab 0, page 0 seen, page 1 none]
+other keys: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+other-keys: ok
+failures: 0

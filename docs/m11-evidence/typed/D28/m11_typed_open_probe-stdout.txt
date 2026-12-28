@@ -1,0 +1,308 @@
+-- whose-palettes
+not own, of its own, put: 00000000, 3 colours, then 3, type 5, 0 references
+not own, of its own, selected, let go, put: 00000000, 3 colours, then 3, type 5, 0 references
+not own, of its own, selected, put, let go: 00000000, 3 colours, then 3, type 5, 0 references
+not own, of its own, put, selected, let go: 00000000, 3 colours, then 3, type 5, 0 references
+not own, of its own, selected and put: 00000000, 3 colours, then 3, type 5, 0 references
+not own, of its own, put, and its type asked: 00000000, 3 colours, then 3, type 5, 0 references
+not own, halftone, put: 00000000, 256 colours, then 256, type 5, 0 references
+not own, halftone, selected, let go, put: 00000000, 256 colours, then 256, type 5, 0 references
+not own, halftone, selected, put, let go: 00000000, 256 colours, then 256, type 5, 0 references
+not own, halftone, put, selected, let go: 00000000, 256 colours, then 256, type 5, 0 references
+not own, halftone, selected and put: 00000000, 256 colours, then 256, type 5, 0 references
+not own, halftone, put, and its type asked: 00000000, 256 colours, then 256, type 5, 0 references
+own, of its own, put: 00000000, 3 colours, then 0, type 5, 0 references
+own, of its own, selected, let go, put: 00000000, 3 colours, then 0, type 5, 0 references
+own, of its own, selected, put, let go: 00000000, 3 colours, then 0, type 5, 0 references
+own, of its own, put, selected, let go: 00000000, 3 colours, then 0, type 5, 0 references
+own, of its own, selected and put: 00000000, 3 colours, then 0, type 5, 0 references
+own, of its own, put, and its type asked: 00000000, 3 colours, then 0, type 5, 0 references
+own, halftone, put: 00000000, 256 colours, then 0, type 5, 0 references
+own, halftone, selected, let go, put: 00000000, 256 colours, then 0, type 5, 0 references
+own, halftone, selected, put, let go: 00000000, 256 colours, then 0, type 5, 0 references
+own, halftone, put, selected, let go: 00000000, 256 colours, then 0, type 5, 0 references
+own, halftone, selected and put: 00000000, 256 colours, then 0, type 5, 0 references
+own, halftone, put, and its type asked: 00000000, 256 colours, then 0, type 5, 0 references
+loaded, of its own, put: 00000000, 3 colours, then 0, type 5, 0 references
+loaded, of its own, selected, let go, put: 00000000, 3 colours, then 0, type 5, 0 references
+loaded, of its own, selected, put, let go: 00000000, 3 colours, then 0, type 5, 0 references
+loaded, of its own, put, selected, let go: 00000000, 3 colours, then 0, type 5, 0 references
+loaded, of its own, selected and put: 00000000, 3 colours, then 0, type 5, 0 references
+loaded, of its own, put, and its type asked: 00000000, 3 colours, then 0, type 5, 0 references
+loaded, halftone, put: 00000000, 256 colours, then 0, type 5, 0 references
+loaded, halftone, selected, let go, put: 00000000, 256 colours, then 0, type 5, 0 references
+loaded, halftone, selected, put, let go: 00000000, 256 colours, then 0, type 5, 0 references
+loaded, halftone, put, selected, let go: 00000000, 256 colours, then 0, type 5, 0 references
+loaded, halftone, selected and put: 00000000, 256 colours, then 0, type 5, 0 references
+loaded, halftone, put, and its type asked: 00000000, 256 colours, then 0, type 5, 0 references
+whose-palettes: ok
+-- the-case
+load: 800a01e1
+step 0: 0 references, the palette has type 5
+step 1: 0 references, the palette has type 5
+load: 800a01e1
+step 2: 0 references, the palette has type 5
+step 3: 0 references, the palette has type 5
+step 4: 0 references, the palette has type 5
+step 5: 0 references, the palette has type 5
+the-case: ok
+-- loads-over
+not own, then a file
+  made: 00000000, get 00000000 the first, colours 3 and 5, 1 objects more
+  loaded: 00000000, get 00000000 none, colours 3 and 5, 2 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 2 objects more
+  loaded: 00000000, get 00000000 none, colours 3 and 0, 1 objects more
+  released: 00000000, colours 3 and 0, 0 objects more
+not own, then an empty one
+  made: 00000000, get 00000000 the first, colours 3 and 5, 1 objects more
+  loaded: 00000000, get 80004005 none, colours 3 and 5, 1 objects more
+  put the second: 80004005, get 80004005 none, colours 3 and 5, 1 objects more
+  loaded: 00000000, get 80004005 none, colours 3 and 5, 1 objects more
+  released: 00000000, colours 3 and 5, 1 objects more
+own, then a file
+  made: 00000000, get 00000000 the first, colours 3 and 5, 1 objects more
+  loaded: 00000000, get 00000000 none, colours 0 and 5, 0 objects more
+  put the second: 00000000, get 00000000 the second, colours 0 and 5, 0 objects more
+  loaded: 00000000, get 00000000 none, colours 0 and 0, -1 objects more
+  released: 00000000, colours 0 and 0, -2 objects more
+own, then an empty one
+  made: 00000000, get 00000000 the first, colours 3 and 5, 1 objects more
+  loaded: 00000000, get 80004005 none, colours 3 and 5, 1 objects more
+  put the second: 80004005, get 80004005 none, colours 3 and 5, 1 objects more
+  loaded: 00000000, get 80004005 none, colours 3 and 5, 1 objects more
+  released: 00000000, colours 0 and 5, -1 objects more
+loaded, then a file
+  made: 00000000, get 00000000 the first, colours 3 and 5, 1 objects more
+  loaded: 00000000, get 00000000 none, colours 0 and 5, 0 objects more
+  put the second: 00000000, get 00000000 the second, colours 0 and 5, 0 objects more
+  loaded: 00000000, get 00000000 none, colours 0 and 0, -1 objects more
+  released: 00000000, colours 0 and 0, -2 objects more
+loaded, then an empty one
+  made: 00000000, get 00000000 the first, colours 3 and 5, 1 objects more
+  loaded: 00000000, get 80004005 none, colours 3 and 5, 1 objects more
+  put the second: 80004005, get 80004005 none, colours 3 and 5, 1 objects more
+  loaded: 00000000, get 80004005 none, colours 3 and 5, 1 objects more
+  released: 00000000, colours 0 and 5, -1 objects more
+loads-over: ok
+-- changes-of-nothing
+no description, 0, alone: 00000000
+  changed: 80004005, heard: nothing
+  dirty: 00000000
+  changed again: 80004005, heard: nothing
+no description, 0, heard: 00000000
+listen 00000000
+  changed: 80004005, heard: nothing
+  dirty: 00000000
+  changed again: 80004005, heard: nothing
+no description, 1, alone: 00000000
+  changed: 80004005, heard: nothing
+  dirty: 00000000
+  changed again: 80004005, heard: nothing
+no description, 1, heard: 00000000
+listen 00000000
+  changed: 80004005, heard: nothing
+  dirty: 00000000
+  changed again: 80004005, heard: nothing
+of none, 0, alone: 00000000
+  changed: 00000000, heard: nothing
+  dirty: 00000000
+  changed again: 00000000, heard: nothing
+of none, 0, heard: 00000000
+listen 00000000
+  changed: 00000000, heard: -1
+  dirty: 00000000
+  changed again: 00000000, heard: -1
+of none, 1, alone: 00000000
+  changed: 00000000, heard: nothing
+  dirty: 00000000
+  changed again: 00000000, heard: nothing
+of none, 1, heard: 00000000
+listen 00000000
+  changed: 00000000, heard: -1
+  dirty: 00000000
+  changed again: 00000000, heard: -1
+a bitmap, 0, alone: 00000000
+  changed: 00000000, heard: nothing
+  dirty: 00000000
+  changed again: 00000000, heard: nothing
+a bitmap, 0, heard: 00000000
+listen 00000000
+  changed: 00000000, heard: -1
+  dirty: 00000000
+  changed again: 00000000, heard: -1
+a bitmap, 1, alone: 00000000
+  changed: 00000000, heard: nothing
+  dirty: 00000000
+  changed again: 00000000, heard: nothing
+a bitmap, 1, heard: 00000000
+listen 00000000
+  changed: 00000000, heard: -1
+  dirty: 00000000
+  changed again: 00000000, heard: -1
+loaded, 0, alone: 00000000
+  changed: 00000000, heard: nothing
+  dirty: 00000000
+  changed again: 00000000, heard: nothing
+loaded, 0, heard: 00000000
+listen 00000000
+  changed: 00000000, heard: -1
+  dirty: 00000000
+  changed again: 00000000, heard: -1
+loaded, 1, alone: 00000000
+  changed: 00000000, heard: nothing
+  dirty: 00000000
+  changed again: 00000000, heard: nothing
+loaded, 1, heard: 00000000
+listen 00000000
+  changed: 00000000, heard: -1
+  dirty: 00000000
+  changed again: 00000000, heard: -1
+no description, not kept, 0, alone: 00000000
+  changed: 00000000, heard: nothing
+  dirty: 00000000
+  changed again: 00000000, heard: nothing
+no description, not kept, 0, heard: 00000000
+listen 00000000
+  changed: 00000000, heard: -1
+  dirty: 00000000
+  changed again: 00000000, heard: -1
+no description, not kept, 1, alone: 00000000
+  changed: 00000000, heard: nothing
+  dirty: 00000000
+  changed again: 00000000, heard: nothing
+no description, not kept, 1, heard: 00000000
+listen 00000000
+  changed: 00000000, heard: -1
+  dirty: 00000000
+  changed again: 00000000, heard: -1
+no description, then loaded, 0, alone: 00000000
+  changed: 00000000, heard: nothing
+  dirty: 00000000
+  changed again: 00000000, heard: nothing
+no description, then loaded, 0, heard: 00000000
+listen 00000000
+  changed: 00000000, heard: -1
+  dirty: 00000000
+  changed again: 00000000, heard: -1
+no description, then loaded, 1, alone: 00000000
+  changed: 00000000, heard: nothing
+  dirty: 00000000
+  changed again: 00000000, heard: nothing
+no description, then loaded, 1, heard: 00000000
+listen 00000000
+  changed: 00000000, heard: -1
+  dirty: 00000000
+  changed again: 00000000, heard: -1
+changes-of-nothing: ok
+-- invokes
+listen 00000000
+bold, TRUE: now -1: 00000000, heard: 3
+bold, TRUE again: now -1: 00000000, heard: nothing
+bold, 1: now -1: 00000000, heard: nothing
+bold, 2: now -1: 00000000, heard: nothing
+bold, FALSE: now 0: 00000000, heard: 3
+bold, I4 2: now -1: 00000000, heard: 3
+bold, I4 1: now -1: 00000000, heard: nothing
+bold, text: now -1: 00000000, heard: nothing
+bold, empty: now 0: 00000000, heard: 3
+italic, TRUE: now -1: 00000000, heard: 4
+italic, TRUE again: now -1: 00000000, heard: 4
+italic, 1: now -1: 00000000, heard: nothing
+italic, 2: now 0: 00000000, heard: 4
+italic, FALSE: now 0: 00000000, heard: nothing
+italic, I4 2: now -1: 00000000, heard: 4
+italic, I4 1: now -1: 00000000, heard: 4
+italic, text: now -1: 00000000, heard: 4
+italic, empty: now 0: 00000000, heard: 4
+underline, TRUE: now -1: 00000000, heard: 5
+underline, TRUE again: now -1: 00000000, heard: 5
+underline, 1: now -1: 00000000, heard: nothing
+underline, 2: now 0: 00000000, heard: 5
+underline, FALSE: now 0: 00000000, heard: nothing
+underline, I4 2: now -1: 00000000, heard: 5
+underline, I4 1: now -1: 00000000, heard: 5
+underline, text: now -1: 00000000, heard: 5
+underline, empty: now 0: 00000000, heard: 5
+strikethrough, TRUE: now -1: 00000000, heard: 6
+strikethrough, TRUE again: now -1: 00000000, heard: 6
+strikethrough, 1: now -1: 00000000, heard: nothing
+strikethrough, 2: now 0: 00000000, heard: 6
+strikethrough, FALSE: now 0: 00000000, heard: nothing
+strikethrough, I4 2: now -1: 00000000, heard: 6
+strikethrough, I4 1: now -1: 00000000, heard: 6
+strikethrough, text: now -1: 00000000, heard: 6
+strikethrough, empty: now 0: 00000000, heard: 6
+weight, TRUE: now 400: 800a017c, heard: nothing
+weight, TRUE again: now 400: 800a017c, heard: nothing
+weight, 1: now 400: 00000000, heard: 7
+weight, 2: now 400: 00000000, heard: 7
+weight, FALSE: now 400: 00000000, heard: 7
+weight, I4 2: now 400: 00000000, heard: 7
+weight, I4 1: now 400: 00000000, heard: 7
+weight, text: now 400: 00000000, heard: 7
+weight, empty: now 400: 00000000, heard: 7
+charset, TRUE: now 0: 800a017c, heard: nothing
+charset, TRUE again: now 0: 800a017c, heard: nothing
+charset, 1: now 0: 00000000, heard: 8
+charset, 2: now 2: 00000000, heard: 8
+charset, FALSE: now 0: 00000000, heard: 8
+charset, I4 2: now 2: 00000000, heard: 8
+charset, I4 1: now 2: 00000000, heard: 8
+charset, text: now 2: 00000000, heard: 8
+charset, empty: now 0: 00000000, heard: 8
+name, TRUE: now Arial: 00000000, heard: 0
+name, TRUE again: now Arial: 00000000, heard: 0
+name, 1: now Arial: 00000000, heard: 0
+name, 2: now Arial: 00000000, heard: 0
+name, FALSE: now Arial: 00000000, heard: 0
+name, I4 2: now Arial: 00000000, heard: 0
+name, I4 1: now Arial: 00000000, heard: 0
+name, text: now Arial: 00000000, heard: nothing
+name, empty: now Arial: 00000000, heard: 0
+size, TRUE: now 12: 800a017c, heard: nothing
+size, TRUE again: now 12: 800a017c, heard: nothing
+size, 1: now 1.5: 00000000, heard: 2
+size, 2: now 2.25: 00000000, heard: 2
+size, FALSE: now 2.25: 800a017c, heard: nothing
+size, I4 2: now 2.25: 00000000, heard: 2
+size, I4 1: now 1.5: 00000000, heard: 2
+size, text: now 12: 00000000, heard: 2
+size, empty: now 12: 800a017c, heard: nothing
+invokes: ok
+-- italics-after
+without, put 0: 00000000, says 0
+without, put 2: 00000000, says 0
+without, put -1: 00000000, says 1
+without, put -1: 00000000, says 1
+without, put 1: 00000000, says 1
+without, put -1: 00000000, says 1
+without, put 2: 00000000, says 0
+without, put 1: 00000000, says 1
+without, put 2: 00000000, says 0
+without, put 3: 00000000, says 1
+without, put -1: 00000000, says 1
+without, put 0: 00000000, says 0
+without, put -1: 00000000, says 1
+with its handle, put 0: 00000000, says 0, in the handle 0, says 0
+with its handle, put 2: 00000000, says 0, in the handle 0, says 0
+with its handle, put -1: 00000000, says 1, in the handle 1, says 1
+with its handle, put -1: 00000000, says 1, in the handle 1, says 1
+with its handle, put 1: 00000000, says 1, in the handle 1, says 1
+with its handle, put -1: 00000000, says 1, in the handle 1, says 1
+with its handle, put 2: 00000000, says 0, in the handle 0, says 0
+with its handle, put 1: 00000000, says 1, in the handle 1, says 1
+with its handle, put 2: 00000000, says 0, in the handle 0, says 0
+with its handle, put 3: 00000000, says 1, in the handle 1, says 1
+with its handle, put -1: 00000000, says 1, in the handle 1, says 1
+with its handle, put 0: 00000000, says 0, in the handle 0, says 0
+with its handle, put -1: 00000000, says 1, in the handle 1, says 1
+italics-after: ok
+-- lonely-point
+the font has 2 references, then 1, then 0
+its interface: 00000000 1
+its container: 00000000 there
+a listener: 00000000
+  goes: 00000000
+released: 0
+lonely-point: ok
+failures: 0
