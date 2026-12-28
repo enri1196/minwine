@@ -24,7 +24,7 @@ Until that side is merged, shlwapi reads and writes the block as before. For it 
 
 **Locks.** A lock guards the list of open handles: a walk along the list and a count, and no call to the NT layer or the heap and no access to the program's memory runs under it. A key is adopted without a lock, by one compare-and-swap in the block, which stays while it is used.
 
-**D1444.** `CreateFile` looked twice at the program's name: once to open the file, once to see whether it ends in a backslash. It now looks at the path that was made of the first reading. So a name that ends in `/`, and one that stands for a drive's root, count as ending in a backslash too, and give error 3 for a folder where they gave 5. That is inferred: `m11_kernelbase_files F-ends` asks Windows in the next run.
+**D1444.** `CreateFile` looked twice at the program's name: once to open the file, once to see whether it ends in a backslash. It now copies the name once and looks at the copy for both. What it answers for a folder stays the same: error 3 when the program's text ends in a backslash, else 5, so `there\` and `C:\` give 3, and `there/`, `C:`, `C:/` and `there\.` give 5. Windows does the same for 49 names in four current directories (`docs/m11-evidence/typed/B36`, `m11_kernelbase_files F-ends`). `FindFirstFile` now gives 123 for `//?/C:` and `\??\C:` too, as for `\\?\C:` (run B36).
 
 **What it rules out.** A pointer into an `HUSKEY`'s block outside `shl_reg.rs`, once shlwapi's side is merged. A test of a handle by what its memory holds.
 

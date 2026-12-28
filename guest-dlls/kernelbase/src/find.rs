@@ -126,13 +126,20 @@ const LONGEST: usize = 255;
 const EXTENDED: [u16; 4] = [0x5C, 0x5C, 0x3F, 0x5C];
 /// `\\.\`.
 const DEVICES: [u16; 4] = [0x5C, 0x5C, 0x2E, 0x5C];
+/// `\??\`.
+const OBJECTS: [u16; 4] = [0x5C, 0x3F, 0x3F, 0x5C];
+/// `//?/`.
+const SLASHES: [u16; 4] = [0x2F, 0x2F, 0x3F, 0x2F];
 
 impl Files {
     /// The files of the pattern `name`, a directory and an expression, and the first.
     pub fn new(name: &[u16], class: u32) -> R<(Files, Entry)> {
-        // A device by its name, which is no directory's file (run B31).
+        // A device by its name, which is no directory's file (runs B31 and B36).
         let device = name.strip_prefix(&EXTENDED).or_else(|| name.strip_prefix(&DEVICES));
-        if device.is_some_and(|device| !device.contains(&0x5C)) {
+        let other = name.strip_prefix(&OBJECTS).or_else(|| name.strip_prefix(&SLASHES));
+        if device.is_some_and(|device| !device.contains(&0x5C))
+            || other.is_some_and(|device| !device.contains(&0x5C) && !device.contains(&0x2F))
+        {
             return Err(Win32::INVALID_NAME);
         }
         // The directory ends with the last separator.

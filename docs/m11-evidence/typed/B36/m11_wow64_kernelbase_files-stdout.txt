@@ -1,0 +1,421 @@
+observe F-long: 200 of *: found, error 0
+observe F-long: 200 of ?: found, error 0
+observe F-long: 255 of *: none, error 3
+observe F-long: 255 of ?: none, error 3
+observe F-long: 256 of *: none, error 3
+observe F-long: 256 of ?: none, error 3
+observe F-long: 260 of *: none, error 3
+observe F-long: 260 of ?: none, error 3
+observe F-long: 261 of *: none, error 3
+observe F-long: 261 of ?: none, error 3
+observe F-long: 300 of *: none, error 3
+observe F-long: 300 of ?: none, error 3
+observe F-long: 1000 of *: none, error 3
+observe F-long: 1000 of ?: none, error 3
+observe C-cancel: 0, error 1235; the copy is not there
+observe R-length: a name of 20 bytes where 20 are and a NUL: 1, error 0, exception 0x0; renamed
+observe R-length: a name of 22 bytes where 20 are and a NUL: 1, error 0, exception 0x0; renamed
+observe R-length: a name of 220 bytes where 20 are and a NUL: 1, error 0, exception 0x0; renamed
+observe R-length: a name of 4020 bytes where 20 are and a NUL: 1, error 0, exception 0x0; renamed
+observe R-length: a name of 10 bytes where 20 are and a NUL: 1, error 0, exception 0x0; renamed
+observe R-length: a name of -1980 bytes where 20 are and a NUL: 1, error 0, exception 0x0; renamed
+observe R-length: a name of 20 bytes where 20 are: 0, error 777, exception 0xC0000005; not renamed
+observe R-length: a name of 22 bytes where 20 are: 0, error 777, exception 0xC0000005; not renamed
+observe R-length: a name of 220 bytes where 20 are: 0, error 777, exception 0xC0000005; not renamed
+observe R-length: a name of 4020 bytes where 20 are: 0, error 777, exception 0xC0000005; not renamed
+observe R-length: a name of 10 bytes where 20 are: 0, error 777, exception 0xC0000005; not renamed
+observe R-length: a name of -1980 bytes where 20 are: 0, error 777, exception 0xC0000005; not renamed
+observe A-paths: a flush of NUL: fails, error 1
+observe A-sizes: with room 0 the byte behind it is 0x00
+observe A-names: nul has 0x20; GetFileAttributesExW: 0, error 87, 0x0
+observe A-names: NUL: has 0x20; GetFileAttributesExW: 0, error 87, 0x0
+observe A-names: con has 0x20; GetFileAttributesExW: 0, error 87, 0x0
+observe A-names: com1 has 0x20; GetFileAttributesExW: 0, error 2, 0x0
+observe A-names: C:\Windows\nul has 0x20; GetFileAttributesExW: 0, error 87, 0x0
+observe N-alias: a bad alias gives none, error 0, exception 0xC0000005
+observe E-block: two entries: 1, error 0, exception 0x0; EDGES is 'new', two entries
+observe E-block: nothing: 0, error 87, exception 0x0; EDGES is 'before', many entries
+observe E-block: no equals sign: 0, error 87, exception 0x0; EDGES is 'before', many entries
+observe E-block: an empty name: 0, error 87, exception 0x0; EDGES is 'before', many entries
+observe E-block: a drive's directory: 1, error 0, exception 0x0; EDGES is 'new', two entries
+observe E-block: a name with an equals sign before it: 1, error 0, exception 0x0; EDGES is 'new', two entries
+observe E-block: one twice: 1, error 0, exception 0x0; EDGES is 'one', two entries
+observe E-block: a bad pointer: 7, error 0, exception 0xC0000005; EDGES is 'before', many entries
+observe E-block: an end that is not there: 7, error 0, exception 0xC0000005; EDGES is 'before', many entries
+observe E-block: a value and all of 32765: 1, error 0, exception 0x0; EDGES is '', one entry
+observe E-block: a name of 32765: 1, error 0, exception 0x0; EDGES is '', one entry
+observe E-block: a value and all of 32766: 1, error 0, exception 0x0; EDGES is '', one entry
+observe E-block: a name of 32766: 1, error 0, exception 0x0; EDGES is '', one entry
+observe E-block: a value and all of 32767: 1, error 0, exception 0x0; EDGES is '', one entry
+observe E-block: a name of 32767: 1, error 0, exception 0x0; EDGES is '', one entry
+observe E-block: a value and all of 32768: 1, error 0, exception 0x0; EDGES is '', one entry
+observe E-block: a name of 32768: 0, error 87, exception 0x0; EDGES is 'before', many entries
+observe E-block: a value and all of 40000: 0, error 87, exception 0x0; EDGES is 'before', many entries
+observe E-block: a name of 40000: 0, error 87, exception 0x0; EDGES is 'before', many entries
+observe E-block: a value and all of 65533: 0, error 87, exception 0x0; EDGES is 'before', many entries
+observe E-block: a name of 65533: 0, error 87, exception 0x0; EDGES is 'before', many entries
+observe E-block: a value and all of 65534: 0, error 87, exception 0x0; EDGES is 'before', many entries
+observe E-block: a name of 65534: 0, error 87, exception 0x0; EDGES is 'before', many entries
+observe E-block: a value and all of 65535: 0, error 87, exception 0x0; EDGES is 'before', many entries
+observe E-block: a name of 65535: 0, error 87, exception 0x0; EDGES is 'before', many entries
+observe E-block: a value and all of 65536: 0, error 87, exception 0x0; EDGES is 'before', many entries
+observe E-block: a name of 65536: 0, error 87, exception 0x0; EDGES is 'before', many entries
+observe E-block: a value and all of 70000: 0, error 87, exception 0x0; EDGES is 'before', many entries
+observe E-block: a name of 70000: 0, error 87, exception 0x0; EDGES is 'before', many entries
+observe U-utf8: a file with a long name is not made
+observe U-utf8: FindFirstFileA of it: none, error 2, the name has 260 bytes, the first 07
+observe U-utf8: GetFileAttributesA of it: none, error 3
+observe U-utf8: ExpandEnvironmentStringsA gives 11, without room 12, with room for 7 11, error 777, first byte 00
+observe U-utf8: GetTempFileNameA of 240 bytes: a number, error 0, 252 bytes
+observe U-utf8: GetTempFileNameA of 255 bytes: 0, error 234, 259 bytes
+observe U-utf8: the command line is 'right'
+m11_kernelbase_files asked ok, 15 of 15 parts
+  the UTF-8 process ends with 0xC0000374
+FAIL U-grow (error 0)
+told: U-grow differs
+FAIL F-close ends with 0xC0000374
+told: F-close differs
+FAIL F-gone ends with 0xC0000374
+told: F-gone differs
+  handle 0, function 0: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 0, function 1: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 0, function 2: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 0, function 3: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 1, function 0: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 1, function 1: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 1, function 2: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 1, function 3: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 2, function 0: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 2, function 1: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 2, function 2: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 2, function 3: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 3, function 0: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 3, function 1: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 3, function 2: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 3, function 3: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 4, function 0: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 4, function 1: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 4, function 2: 0, exception 0x0
+FAIL F-wild (error 38)
+  handle 4, function 3: 0, exception 0x0
+FAIL F-wild (error 38)
+  handle 5, function 2: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+  handle 5, function 3: 7, exception 0xC0000005
+FAIL F-wild (error 777)
+FAIL F-wild, a file search read as streams (error 38)
+FAIL F-wild ends with 0xC0000005
+told: F-wild differs
+  of 4000 files 3936 have another name
+FAIL T-name (error 18)
+told: T-name differs
+  of 20000 times both have it 16737 times, neither 0
+FAIL V-next (error 234)
+told: V-next differs
+FAIL V-close ends with 0xC0000374
+told: V-close differs
+FAIL E-heap two threads wait for each other
+told: E-heap differs
+  GetFinalPathNameByHandleW: 100 calls leave 300 blocks and 0 handles
+FAIL L-files (error 259)
+  GetFinalPathNameByHandleA: 100 calls leave 200 blocks and 0 handles
+FAIL L-files (error 259)
+  GetFullPathNameA: 100 calls leave 300 blocks and 0 handles
+FAIL L-files (error 259)
+  GetFullPathNameA, the part: 100 calls leave 200 blocks and 0 handles
+FAIL L-files (error 259)
+  GetTempPathA: 100 calls leave 100 blocks and 0 handles
+FAIL L-files (error 259)
+  SearchPathA: 100 calls leave 200 blocks and 0 handles
+FAIL L-files (error 259)
+  CreateHardLinkA: 100 calls leave 100 blocks and 0 handles
+FAIL L-files (error 259)
+  MoveFileExA: 100 calls leave 100 blocks and 0 handles
+FAIL L-files (error 259)
+  CopyFileA: 100 calls leave 100 blocks and 0 handles
+FAIL L-files (error 259)
+  CreateFileW: 100 calls leave 100 blocks and 0 handles
+FAIL L-files (error 259)
+  CreateDirectoryW: 100 calls leave 100 blocks and 0 handles
+FAIL L-files (error 259)
+  CreatePipe, the reader: 100 calls leave 0 blocks and 200 handles
+FAIL L-files (error 259)
+  CreatePipe, the writer: 100 calls leave 0 blocks and 200 handles
+FAIL L-files (error 259)
+observe L-files: PeekNamedPipe raises nothing
+  FindFirstFileW: 100 calls leave 0 blocks and 100 handles
+FAIL L-files (error 259)
+  FindFirstFileA: 100 calls leave 100 blocks and 100 handles
+FAIL L-files (error 259)
+  FindFirstStreamW: 100 calls leave 200 blocks and 100 handles
+FAIL L-files (error 259)
+  FindFirstFileNameW: 100 calls leave 200 blocks and 100 handles
+FAIL L-files (error 259)
+  GetTempFileNameA: 100 calls leave 300 blocks and 0 handles
+FAIL L-files (error 259)
+  GetTempFileNameA, the prefix: 100 calls leave 100 blocks and 0 handles
+FAIL L-files (error 259)
+  GetEnvironmentVariableA: 100 calls leave 200 blocks and 0 handles
+FAIL L-files (error 259)
+  SetEnvironmentVariableA: 100 calls leave 100 blocks and 0 handles
+FAIL L-files (error 259)
+observe L-files: GetVolumeInformationW raises nothing
+observe L-files: QueryDosDeviceW raises nothing
+  FindFirstVolumeW: 100 calls leave 100 blocks and 0 handles
+FAIL L-files (error 259)
+  CreateNamedPipeW: 100 calls leave 100 blocks and 0 handles
+FAIL L-files (error 259)
+  CreateSymbolicLinkW: 100 calls leave 100 blocks and 100 handles
+FAIL L-files (error 259)
+  GetCompressedFileSizeA: 100 calls leave 100 blocks and 0 handles
+FAIL L-files (error 259)
+observe L-files: ReadFile raises nothing
+  CallNamedPipeW: 100 calls leave 0 blocks and 100 handles
+FAIL L-files (error 259)
+observe L-files: GetFileInformationByHandleEx raises nothing
+  QueryDosDeviceA: 100 calls leave 200 blocks and 0 handles
+FAIL L-files (error 259)
+observe L-files: QueryDosDeviceA, all raises nothing
+  GetVolumeNameForVolumeMountPointW: 100 calls leave 100 blocks and 0 handles
+FAIL L-files (error 259)
+  GetVolumePathNamesForVolumeNameW: 100 calls leave 100 blocks and 0 handles
+FAIL L-files (error 259)
+  GetVolumePathNamesForVolumeNameW, the length: 100 calls leave 100 blocks and 0 handles
+FAIL L-files (error 259)
+  GetDiskFreeSpaceExA: 100 calls leave 100 blocks and 0 handles
+FAIL L-files (error 259)
+  GetDiskFreeSpaceA: 100 calls leave 100 blocks and 0 handles
+FAIL L-files (error 259)
+observe L-files: GetVolumeInformationA, the number raises nothing
+  FindFirstStreamW, NULL: 100 calls leave 200 blocks and 100 handles
+FAIL L-files (error 259)
+told: L-files differs
+F-kept: made with 0x2: 0, attributes 0x22
+F-kept: made again without: 5, attributes 0x22
+F-kept: made again with it: 0, attributes 0x22
+F-kept: set to it: attributes 0x2
+F-kept: made with 0x4: 0, attributes 0x24
+F-kept: made again without: 5, attributes 0x24
+F-kept: made again with it: 0, attributes 0x24
+F-kept: set to it: attributes 0x4
+F-kept: made with 0x100: 0, attributes 0x120
+F-kept: made again without: 0, attributes 0x120
+F-kept: made again with it: 0, attributes 0x120
+F-kept: set to it: attributes 0x100
+F-kept: made with 0x1: 0, attributes 0x21
+F-kept: made again without: 5, attributes 0x21
+F-kept: made again with it: 5, attributes 0x21
+F-kept: set to it: attributes 0x1
+F-kept: with a backslash, disposition 1: a folder 3, a file 267, nothing 267; for backup 80, 267, 267
+F-kept: with a backslash, disposition 2: a folder 3, a file 267, nothing 267; for backup 80, 267, 267
+F-kept: with a backslash, disposition 3: a folder 3, a file 267, nothing 2; for backup 0, 267, 2
+F-kept: with a backslash, disposition 4: a folder 3, a file 267, nothing 267; for backup 0, 267, 267
+F-kept: with a backslash, disposition 5: a folder 3, a file 267, nothing 2; for backup 87, 267, 2
+told: F-kept holds
+F-ends: FindFirstFileW(\\?\C:): error 123
+F-ends: FindFirstFileW(\\.\C:): error 123
+F-ends: FindFirstFileW(\\?\C:\): error 2
+F-ends: FindFirstFileW(\\.\C:\): error 2
+F-ends: FindFirstFileW(C:): error 2
+F-ends: FindFirstFileW(C:\): error 2
+F-ends: FindFirstFileW(\\?\Q:): error 123
+F-ends: FindFirstFileW(\\?\C): error 123
+F-ends: FindFirstFileW(\\?\nothing): error 123
+F-ends: FindFirstFileW(\\.\nothing): error 123
+F-ends: FindFirstFileW(\\?\nul): error 123
+F-ends: FindFirstFileW(\\?\): error 123
+F-ends: FindFirstFileW(\\.\): error 123
+F-ends: FindFirstFileW(\\?\C:*): error 123
+F-ends: FindFirstFileW(//?/C:): error 123
+F-ends: FindFirstFileW(\??\C:): error 123
+F-ends: in the test's folder, CreateFileW(there): error 5
+F-ends: in the test's folder, CreateFileW(there\): error 3
+F-ends: in the test's folder, CreateFileW(there/): error 5
+F-ends: in the test's folder, CreateFileW(there/\): error 3
+F-ends: in the test's folder, CreateFileW(there\/): error 5
+F-ends: in the test's folder, CreateFileW(there\\): error 3
+F-ends: in the test's folder, CreateFileW(there//): error 5
+F-ends: in the test's folder, CreateFileW(there\ ): error 5
+F-ends: in the test's folder, CreateFileW(there\.): error 5
+F-ends: in the test's folder, CreateFileW(there/.): error 5
+F-ends: in the test's folder, CreateFileW(there\. ): error 5
+F-ends: in the test's folder, CreateFileW(there ): error 5
+F-ends: in the test's folder, CreateFileW(there/ ): error 5
+F-ends: in the test's folder, CreateFileW(there\..): error 5
+F-ends: in the test's folder, CreateFileW(there\..\): error 3
+F-ends: in the test's folder, CreateFileW(there/../): error 5
+F-ends: in the test's folder, CreateFileW(.): error 5
+F-ends: in the test's folder, CreateFileW(.\): error 3
+F-ends: in the test's folder, CreateFileW(./): error 5
+F-ends: in the test's folder, CreateFileW(..): error 5
+F-ends: in the test's folder, CreateFileW(..\): error 3
+F-ends: in the test's folder, CreateFileW(../): error 5
+F-ends: in the test's folder, CreateFileW(C:): error 5
+F-ends: in the test's folder, CreateFileW(C:.): error 5
+F-ends: in the test's folder, CreateFileW(C:.\): error 3
+F-ends: in the test's folder, CreateFileW(C:./): error 5
+F-ends: in the test's folder, CreateFileW(C:..): error 5
+F-ends: in the test's folder, CreateFileW(C:..\): error 3
+F-ends: in the test's folder, CreateFileW(C:\): error 3
+F-ends: in the test's folder, CreateFileW(C:/): error 5
+F-ends: in the test's folder, CreateFileW(C:\\): error 3
+F-ends: in the test's folder, CreateFileW(C:\.): error 5
+F-ends: in the test's folder, CreateFileW(C:\..): error 5
+F-ends: in the test's folder, CreateFileW(C:\ ): error 5
+F-ends: in the test's folder, CreateFileW(C:\Windows): error 5
+F-ends: in the test's folder, CreateFileW(C:\Windows\): error 3
+F-ends: in the test's folder, CreateFileW(C:\Windows/): error 5
+F-ends: in the test's folder, CreateFileW(C:/Windows/): error 5
+F-ends: in the test's folder, CreateFileW(C:\Windows\.): error 5
+F-ends: in the test's folder, CreateFileW(C:\Windows\..): error 5
+F-ends: in the test's folder, CreateFileW(\\?\C:\Windows): error 5
+F-ends: in the test's folder, CreateFileW(\\?\C:\Windows\): error 3
+F-ends: in the test's folder, CreateFileW(\\?\C:\Windows/): error 123
+F-ends: in the test's folder, CreateFileW(\\.\C:\Windows\): error 3
+F-ends: in the test's folder, CreateFileW(\\.\C:\Windows/): error 5
+F-ends: in the test's folder, CreateFileW(\\?\C:\): error 3
+F-ends: in the test's folder, CreateFileW(\\.\C:\): error 3
+F-ends: in the test's folder, CreateFileW(\\?\C:): ok 0
+F-ends: in the test's folder, CreateFileW(\): error 3
+F-ends: in the test's folder, CreateFileW(/): error 5
+F-ends: in C:\Windows\System32, CreateFileW(.): error 5
+F-ends: in C:\Windows\System32, CreateFileW(.\): error 3
+F-ends: in C:\Windows\System32, CreateFileW(./): error 5
+F-ends: in C:\Windows\System32, CreateFileW(..): error 5
+F-ends: in C:\Windows\System32, CreateFileW(..\): error 3
+F-ends: in C:\Windows\System32, CreateFileW(../): error 5
+F-ends: in C:\Windows\System32, CreateFileW(C:): error 5
+F-ends: in C:\Windows\System32, CreateFileW(C:.): error 5
+F-ends: in C:\Windows\System32, CreateFileW(C:.\): error 3
+F-ends: in C:\Windows\System32, CreateFileW(C:./): error 5
+F-ends: in C:\Windows\System32, CreateFileW(C:..): error 5
+F-ends: in C:\Windows\System32, CreateFileW(C:..\): error 3
+F-ends: in C:\Windows\System32, CreateFileW(C:\): error 3
+F-ends: in C:\Windows\System32, CreateFileW(C:/): error 5
+F-ends: in C:\Windows\System32, CreateFileW(C:\\): error 3
+F-ends: in C:\Windows\System32, CreateFileW(C:\.): error 5
+F-ends: in C:\Windows\System32, CreateFileW(C:\..): error 5
+F-ends: in C:\Windows\System32, CreateFileW(C:\ ): error 5
+F-ends: in C:\Windows\System32, CreateFileW(C:\Windows): error 5
+F-ends: in C:\Windows\System32, CreateFileW(C:\Windows\): error 3
+F-ends: in C:\Windows\System32, CreateFileW(C:\Windows/): error 5
+F-ends: in C:\Windows\System32, CreateFileW(C:/Windows/): error 5
+F-ends: in C:\Windows\System32, CreateFileW(C:\Windows\.): error 5
+F-ends: in C:\Windows\System32, CreateFileW(C:\Windows\..): error 5
+F-ends: in C:\Windows\System32, CreateFileW(\\?\C:\Windows): error 5
+F-ends: in C:\Windows\System32, CreateFileW(\\?\C:\Windows\): error 3
+F-ends: in C:\Windows\System32, CreateFileW(\\?\C:\Windows/): error 123
+F-ends: in C:\Windows\System32, CreateFileW(\\.\C:\Windows\): error 3
+F-ends: in C:\Windows\System32, CreateFileW(\\.\C:\Windows/): error 5
+F-ends: in C:\Windows\System32, CreateFileW(\\?\C:\): error 3
+F-ends: in C:\Windows\System32, CreateFileW(\\.\C:\): error 3
+F-ends: in C:\Windows\System32, CreateFileW(\\?\C:): ok 0
+F-ends: in C:\Windows\System32, CreateFileW(\): error 3
+F-ends: in C:\Windows\System32, CreateFileW(/): error 5
+F-ends: in C:\Windows, CreateFileW(.): error 5
+F-ends: in C:\Windows, CreateFileW(.\): error 3
+F-ends: in C:\Windows, CreateFileW(./): error 5
+F-ends: in C:\Windows, CreateFileW(..): error 5
+F-ends: in C:\Windows, CreateFileW(..\): error 3
+F-ends: in C:\Windows, CreateFileW(../): error 5
+F-ends: in C:\Windows, CreateFileW(C:): error 5
+F-ends: in C:\Windows, CreateFileW(C:.): error 5
+F-ends: in C:\Windows, CreateFileW(C:.\): error 3
+F-ends: in C:\Windows, CreateFileW(C:./): error 5
+F-ends: in C:\Windows, CreateFileW(C:..): error 5
+F-ends: in C:\Windows, CreateFileW(C:..\): error 3
+F-ends: in C:\Windows, CreateFileW(C:\): error 3
+F-ends: in C:\Windows, CreateFileW(C:/): error 5
+F-ends: in C:\Windows, CreateFileW(C:\\): error 3
+F-ends: in C:\Windows, CreateFileW(C:\.): error 5
+F-ends: in C:\Windows, CreateFileW(C:\..): error 5
+F-ends: in C:\Windows, CreateFileW(C:\ ): error 5
+F-ends: in C:\Windows, CreateFileW(C:\Windows): error 5
+F-ends: in C:\Windows, CreateFileW(C:\Windows\): error 3
+F-ends: in C:\Windows, CreateFileW(C:\Windows/): error 5
+F-ends: in C:\Windows, CreateFileW(C:/Windows/): error 5
+F-ends: in C:\Windows, CreateFileW(C:\Windows\.): error 5
+F-ends: in C:\Windows, CreateFileW(C:\Windows\..): error 5
+F-ends: in C:\Windows, CreateFileW(\\?\C:\Windows): error 5
+F-ends: in C:\Windows, CreateFileW(\\?\C:\Windows\): error 3
+F-ends: in C:\Windows, CreateFileW(\\?\C:\Windows/): error 123
+F-ends: in C:\Windows, CreateFileW(\\.\C:\Windows\): error 3
+F-ends: in C:\Windows, CreateFileW(\\.\C:\Windows/): error 5
+F-ends: in C:\Windows, CreateFileW(\\?\C:\): error 3
+F-ends: in C:\Windows, CreateFileW(\\.\C:\): error 3
+F-ends: in C:\Windows, CreateFileW(\\?\C:): ok 0
+F-ends: in C:\Windows, CreateFileW(\): error 3
+F-ends: in C:\Windows, CreateFileW(/): error 5
+F-ends: in C:\, CreateFileW(.): error 5
+F-ends: in C:\, CreateFileW(.\): error 3
+F-ends: in C:\, CreateFileW(./): error 5
+F-ends: in C:\, CreateFileW(..): error 5
+F-ends: in C:\, CreateFileW(..\): error 3
+F-ends: in C:\, CreateFileW(../): error 5
+F-ends: in C:\, CreateFileW(C:): error 5
+F-ends: in C:\, CreateFileW(C:.): error 5
+F-ends: in C:\, CreateFileW(C:.\): error 3
+F-ends: in C:\, CreateFileW(C:./): error 5
+F-ends: in C:\, CreateFileW(C:..): error 5
+F-ends: in C:\, CreateFileW(C:..\): error 3
+F-ends: in C:\, CreateFileW(C:\): error 3
+F-ends: in C:\, CreateFileW(C:/): error 5
+F-ends: in C:\, CreateFileW(C:\\): error 3
+F-ends: in C:\, CreateFileW(C:\.): error 5
+F-ends: in C:\, CreateFileW(C:\..): error 5
+F-ends: in C:\, CreateFileW(C:\ ): error 5
+F-ends: in C:\, CreateFileW(C:\Windows): error 5
+F-ends: in C:\, CreateFileW(C:\Windows\): error 3
+F-ends: in C:\, CreateFileW(C:\Windows/): error 5
+F-ends: in C:\, CreateFileW(C:/Windows/): error 5
+F-ends: in C:\, CreateFileW(C:\Windows\.): error 5
+F-ends: in C:\, CreateFileW(C:\Windows\..): error 5
+F-ends: in C:\, CreateFileW(\\?\C:\Windows): error 5
+F-ends: in C:\, CreateFileW(\\?\C:\Windows\): error 3
+F-ends: in C:\, CreateFileW(\\?\C:\Windows/): error 123
+F-ends: in C:\, CreateFileW(\\.\C:\Windows\): error 3
+F-ends: in C:\, CreateFileW(\\.\C:\Windows/): error 5
+F-ends: in C:\, CreateFileW(\\?\C:\): error 3
+F-ends: in C:\, CreateFileW(\\.\C:\): error 3
+F-ends: in C:\, CreateFileW(\\?\C:): ok 0
+F-ends: in C:\, CreateFileW(\): error 3
+F-ends: in C:\, CreateFileW(/): error 5
+F-ends: CreateFileW(there, CREATE_NEW): error 5
+F-ends: CreateFileW(there, CREATE_ALWAYS): error 5
+F-ends: CreateFileW(there, OPEN_EXISTING): error 5
+F-ends: CreateFileW(there, OPEN_ALWAYS): error 5
+F-ends: CreateFileW(there, TRUNCATE_EXISTING): error 5
+F-ends: CreateFileW(there\, CREATE_NEW): error 3
+F-ends: CreateFileW(there\, CREATE_ALWAYS): error 3
+F-ends: CreateFileW(there\, OPEN_EXISTING): error 3
+F-ends: CreateFileW(there\, OPEN_ALWAYS): error 3
+F-ends: CreateFileW(there\, TRUNCATE_EXISTING): error 3
+F-ends: CreateFileW(there/, CREATE_NEW): error 5
+F-ends: CreateFileW(there/, CREATE_ALWAYS): error 5
+F-ends: CreateFileW(there/, OPEN_EXISTING): error 5
+F-ends: CreateFileW(there/, OPEN_ALWAYS): error 5
+F-ends: CreateFileW(there/, TRUNCATE_EXISTING): error 5
+F-ends: CreateFileW(there\., CREATE_NEW): error 5
+F-ends: CreateFileW(there\., CREATE_ALWAYS): error 5
+F-ends: CreateFileW(there\., OPEN_EXISTING): error 5
+F-ends: CreateFileW(there\., OPEN_ALWAYS): error 5
+F-ends: CreateFileW(there\., TRUNCATE_EXISTING): error 5
+told: F-ends holds
