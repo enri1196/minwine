@@ -210,8 +210,10 @@ static const Part more_parts[] = {
     {"no-caption", no_caption, 0}, {"framed-owner", framed_owner, 0}, {"child-owner", child_owner, 0}, {"again", again, 0},
     {"none-shown", none_shown, 0}, {"apply-fails", apply_fails, 0},
 };
+#ifndef THIRD_FRAME_PROBE
 int main(int argc, char **argv) {
     (void)parts;
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     return run_parts(more_parts, sizeof more_parts / sizeof *more_parts, argc, argv);
 }
+#endif
