@@ -1,4 +1,4 @@
-# D1489. M11: oleaut32's texts, VARIANTs and arrays are typed, and what native runs D11 to D21 say (amends D321, D1320)
+# D1489. M11: oleaut32's texts, VARIANTs and arrays are typed, and what native runs D11 to D23 say (amends D321, D1320)
 
 - **Status:** active
 - **Recorded:** 2026-12-28
@@ -12,7 +12,7 @@
 
 ## Defects
 
-Each fails in `m11_typed_oleaut32` on the DLL before, in both widths but for the one that is named; Windows passes the same checks (run D21) unless the table says otherwise.
+Each fails in `m11_typed_oleaut32` on the DLL before, in both widths but for the one that is named; Windows passes the same checks (run D23) unless the table says otherwise.
 
 | what was wrong | now | shown by |
 |---|---|---|
@@ -30,23 +30,24 @@ Each fails in `m11_typed_oleaut32` on the DLL before, in both widths but for the
 | An array could be locked more than 65535 times. | `E_UNEXPECTED`. | `lock-limit` |
 | `SafeArrayPtrOfIndex` of an array without data gave an address. | `E_INVALIDARG`. | `without-data` |
 | A default property that fails, and one that is an object: every function said `DISP_E_TYPEMISMATCH`, and held the object while it was asked. | See below. | `failed-invoke`, `more-invokes`, `operands` |
-| Both operands were asked for their property before either was looked at. | See below. | `pairs`, `beside-decimal` |
+| Both operands were asked for their property before either was looked at. | See below. | `pairs`, `beside-decimal`, `two-refused` |
 
 A VARIANT, an array's description and an array of arguments are read once, as a whole: what was looked at is what is used.
 
-## Operands, by runs D16 to D20
+## Operands, by runs D16 to D22
 
 - When the property fails, `VariantChangeType` and the `Var…FromDisp` functions clear what `Invoke` left, and are `DISP_E_TYPEMISMATCH`. The arithmetic functions, `VarCat`, `VarCmp` and `VarFormat` answer `Invoke`'s own error, and do not look at what it left.
 - A property that is a `VT_UNKNOWN`, or such an operand, is `DISP_E_BADVARTYPE` in `VarAdd`, `VarSub`, `VarMul`, `VarDiv` and `VarCmp`, and `DISP_E_TYPEMISMATCH` elsewhere.
-- These five look at the types of both operands before they ask an object: arrays and records first, then `VT_UNKNOWN` and the integers that Basic has not. The four sums also refuse errors, and `VT_NULL` beside a `VT_DISPATCH` is Null without a question; in `VarAdd` beside a string too.
+- These five look at the types of both operands before they ask an object: arrays and records first, then `VT_UNKNOWN` and the integers that Basic has not. The four sums also refuse errors, but only after a string beside one is a number unless it is `VarAdd`; and `VT_NULL` beside a `VT_DISPATCH` is Null without a question; in `VarAdd` beside a string too.
 - Then the left operand has its value taken and the right one after it. What makes the left one no operand, such as a string that is no number, ends it before the right one is asked. `VarAdd`, `VarCat` and `VarCmp` take a string as it is.
+- `VarCmp` takes a `VT_INT` on the left alone. On the right it is `DISP_E_BADVARTYPE` beside anything; `crates/automation` had it on both sides.
 
 ## Deviations
 
 - `VarNeg`, `VarCat` and `VarFormat` lose the object that a default property gives (run D17). Ours release it. A program sees a `Release` more.
 - `SafeArrayLock` does not lose locks.
 
-**Inferred.** That `VarMul` and `VarDiv` ask in `VarAdd`'s order beside every type: run D19 has `VarAdd` and `VarSub`, and runs D18 and D20 the others beside some.
+**Inferred.** That `VarMul` and `VarDiv` ask in `VarAdd`'s order beside every type: run D19 has `VarAdd` and `VarSub`, and runs D18, D20 and D22 the others beside some.
 
 ## What stays
 

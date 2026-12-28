@@ -68,11 +68,12 @@ fn passes(v: &Operand) -> Result<&Operand, u32> {
 }
 
 /// The values of the operands of `op`, or none when the result is Null whatever
-/// they are. Which one is asked, and in what order, is native runs D19's and D20's.
+/// they are. Which one is asked, and in what order, is by native runs D19, D20 and
+/// D22.
 fn operands(op: Op, l: &Side, r: &Side) -> Result<Option<(Operand, Operand)>, u32> {
     let sum = matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div);
     if sum {
-        l.addable(r)?;
+        l.addable(r, op != Op::Add)?;
         // Null beside an object, which is not asked, or in a sum beside a string.
         let hidden = |t: u16| t == vt::DISPATCH || op == Op::Add && t == vt::BSTR;
         if l.vt() == vt::NULL && hidden(r.vt()) || r.vt() == vt::NULL && hidden(l.vt()) {
@@ -81,9 +82,12 @@ fn operands(op: Op, l: &Side, r: &Side) -> Result<Option<(Operand, Operand)>, u3
     }
     let unknown = if sum { hr::DISP_E_BADVARTYPE } else { hr::DISP_E_TYPEMISMATCH };
     let left = l.value(unknown)?;
+    if !sum {
+        passes(&left)?;
+    }
     // The left one is a number before the right object is asked.
     if op != Op::Add && r.vt() == vt::DISPATCH {
-        number(passes(&left)?, &left)?;
+        number(&left, &left)?;
     }
     Ok(Some((left, r.value(unknown)?)))
 }

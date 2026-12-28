@@ -480,25 +480,29 @@ impl Side {
     }
 
     /// Whether `self` and `other` can be compared, by their types alone: what is
-    /// refused here is refused before an object is asked (native runs D19 and D20).
+    /// refused here is refused before an object is asked (native runs D19, D20 and D22). `VT_INT` is
+    /// taken on the left alone.
     #[inline]
     pub fn comparable(&self, other: &Side) -> Result<(), u32> {
         if self.either(other, |t| t & vt::ARRAY != 0 || t == vt::RECORD) {
             Err(hr::DISP_E_TYPEMISMATCH)
-        } else if self.either(other, |t| matches!(t, vt::UNKNOWN | vt::I1 | vt::UI2 | vt::UI4 | vt::UI8 | vt::UINT)) {
+        } else if other.vt() == vt::INT
+            || self.either(other, |t| matches!(t, vt::UNKNOWN | vt::I1 | vt::UI2 | vt::UI4 | vt::UI8 | vt::UINT))
+        {
             Err(hr::DISP_E_BADVARTYPE)
         } else {
             Ok(())
         }
     }
 
-    /// The same for a sum, a product or a quotient.
+    /// The same for a sum, a product or a quotient. An error is refused beside a
+    /// `text` that has yet to become a number only after that.
     #[inline]
-    pub fn addable(&self, other: &Side) -> Result<(), u32> {
+    pub fn addable(&self, other: &Side, text: bool) -> Result<(), u32> {
         self.comparable(other)?;
-        if self.either(other, |t| t == vt::INT) {
+        if self.vt() == vt::INT {
             Err(hr::DISP_E_BADVARTYPE)
-        } else if self.either(other, |t| t == vt::ERROR) {
+        } else if self.either(other, |t| t == vt::ERROR) && !(text && self.either(other, |t| t == vt::BSTR)) {
             Err(hr::DISP_E_TYPEMISMATCH)
         } else {
             Ok(())

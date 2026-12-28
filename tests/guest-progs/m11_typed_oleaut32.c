@@ -556,21 +556,33 @@ static void beside_decimal(void) {
     number_property = 0, *calls = 0;
 }
 
-/// Values that are none for some functions beside each other: which is refused first.
+/// Values that are none for some functions beside each other: which is refused
+/// first, by native run D22. A digit is the end of a DISP_E, or VarCmp's answer.
 static void two_refused(void) {
     HRESULT(STDAPICALLTYPE *const f[])(LPVARIANT, LPVARIANT, LPVARIANT) = {VarAdd, VarSub, VarMul, VarDiv, VarIdiv, VarPow, VarAnd, VarCat};
     static const char *const names[] = {"x", "1e400", "an error", "an I1", "an INT", "null", "no object"};
+    static const char *const want[7][7] = {
+        {"055555501", "055555502", "555555555", "888855508", "888855508", "055555503", "555555555"},
+        {"0aaaaaa00", "0aaaaaa01", "5aaaaaa55", "8888aaa08", "8888aaa08", "0aaaaaa03", "5aaaaaa55"},
+        {"555555555", "5aaa55555", "555555551", "888855558", "888855558", "555555555", "555555555"},
+        {"888855508", "8888aaa08", "888855558", "888800008", "888800008", "888800008", "888855558"},
+        {"888855500", "8888aaa00", "888855555", "888800008", "888800008", "888800003", "888855555"},
+        {"055555503", "0aaaaaa03", "555555555", "888800008", "888800008", "000000003", "000055555"},
+        {"555555555", "555555555", "555555555", "888855558", "888855558", "000055555", "555555555"},
+    };
     VARIANT v[] = {var(VT_BSTR, SysAllocString(L"x")), var(VT_BSTR, SysAllocString(L"1e400")), var(VT_ERROR, (void *)5), var(VT_I1, (void *)5), var(VT_INT, (void *)5), var(VT_NULL, NULL), var(VT_DISPATCH, NULL)};
     for (size_t l = 0; l < COUNT(v); l++) {
+        int same = 1;
         for (size_t r = 0; r < COUNT(v); r++) {
-            printf("  %s, %s:", names[l], names[r]);
+            char got[10] = "";
             for (size_t k = 0; k <= COUNT(f); k++) {
                 VARIANT d = var(VT_EMPTY, NULL);
                 HRESULT hr = k < COUNT(f) ? f[k](&v[l], &v[r], &d) : VarCmp(&v[l], &v[r], 0x409, 0);
-                printf(" %04lx", hr & 0xFFFF);
+                got[k] = "0123456789abcdef"[hr & 0xF];
             }
-            printf("\n");
+            if (strcmp(got, want[l][r])) printf("  beside %s: %s, not %s\n", names[r], got, want[l][r]), same = 0;
         }
+        expect(names[l], same);
     }
 }
 
