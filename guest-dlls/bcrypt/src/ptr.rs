@@ -21,7 +21,10 @@ use alloc::vec::Vec;
 #[cfg(target_arch = "x86")]
 use cng::status::INVALID_PARAMETER;
 use cng::status::NO_MEMORY;
+#[cfg(not(target_arch = "x86"))]
+use core::ffi::c_void;
 use guest_common::field;
+#[cfg(target_arch = "x86")]
 use nt_types::Ptr;
 use nt_types::abi::ExceptionRecord;
 
@@ -186,10 +189,16 @@ impl Answer {
 
 // ------------------------------------------------------------ secrets
 
-/// A secret on its way to the program.
+/// A secret on its way to the program: a local of [`write_secret`]'s.
 struct Handout {
     dst: GuestPtr<u8>,
     secret: Vec<u8>,
+}
+
+impl Handout {
+    fn view(at: GuestPtr<Handout>) -> *mut Handout {
+        at.addr() as *mut Handout // raw-address: a local of ours, not the program's
+    }
 }
 
 /// Write `secret` at `dst`, which is touched to its end before any of it is
@@ -198,7 +207,7 @@ struct Handout {
 /// frees it then (D1434).
 pub fn write_secret(dst: GuestPtr<u8>, secret: Vec<u8>) {
     let mut handout = Handout { dst, secret };
-    let at = &raw mut handout as u64;
+    let at = start_of_mut(core::slice::from_mut(&mut handout));
     #[cfg(all(windows, not(target_arch = "x86")))]
     // SAFETY: the stub calls `hand_out` with `at`, which outlives the call, and
     // returns normally or is unwound with this function's frame.
@@ -208,10 +217,10 @@ pub fn write_secret(dst: GuestPtr<u8>, secret: Vec<u8>) {
     #[cfg(all(windows, target_arch = "x86"))]
     {
         // `unwound` never ends the call, so there is no `Err`.
-        let _ = guarded_call32(unwound, hand_out as *const () as u64, [nt_types::narrow(at)]);
+        let _ = guarded_call32(unwound, hand_out as *const () as u64, [nt_types::narrow(at.addr())]); // raw-address: `guarded_call32` has numbers
     }
     #[cfg(not(windows))]
-    hand_out(nt_types::narrow(at));
+    hand_out(at);
 }
 
 #[cfg(all(windows, not(target_arch = "x86")))]
@@ -219,8 +228,9 @@ core::arch::global_asm!(
     r#"
     .text
 
-    // void minwine_bcrypt_hand_out(u64 at): hand_out(at) under a frame whose
-    // handler runs when the frame is unwound, and finds `at` 0x20 bytes into it.
+    // void minwine_bcrypt_hand_out(Handout *at): hand_out(at) under a frame whose
+    // handler runs when the frame is unwound, and finds `at` in it
+    // (HandOutFrame).
     .globl minwine_bcrypt_hand_out
     .def minwine_bcrypt_hand_out; .scl 2; .type 32; .endef
     .p2align 4
@@ -243,32 +253,61 @@ minwine_bcrypt_hand_out:
 
 #[cfg(all(windows, not(target_arch = "x86")))]
 unsafe extern "system" {
-    fn minwine_bcrypt_hand_out(at: u64);
+    fn minwine_bcrypt_hand_out(at: GuestPtr<Handout>);
 }
 
+/// What the stub's frame has above RSP.
+#[cfg(not(target_arch = "x86"))]
+#[repr(C)]
+struct HandOutFrame {
+    /// The callee's home space.
+    _home: [u64; 4],
+    /// The stub's argument.
+    at: GuestPtr<Handout>,
+}
+#[cfg(not(target_arch = "x86"))]
+const _: () = assert!(core::mem::offset_of!(HandOutFrame, at) == 0x20);
+
 /// Write the secret of the [`Handout`] at `at`.
-extern "system" fn hand_out(at: Ptr) {
+extern "system" fn hand_out(at: GuestPtr<Handout>) {
     // SAFETY: `at` is `write_secret`'s `handout`, which nothing else uses until
     // this returns.
-    let handout = unsafe { &*(at as *const Handout) };
+    let handout = unsafe { &*Handout::view(at) };
     probe_write(GuestSlice::new(handout.dst, handout.secret.len()));
     write_bytes(handout.dst, &handout.secret);
 }
 
-/// The exception handler of [`hand_out`]'s frame: once the frame is given up,
-/// free the secret.
-extern "system" fn unwound(record: Ptr, frame: Ptr, _context: Ptr, _dispatcher: Ptr) -> u32 {
-    let flags = field!(GuestPtr::<ExceptionRecord>::new(nt_types::wide(record)), ExceptionRecord.exception_flags);
-    if flags.read() & ExceptionRecord::UNWIND != 0 {
-        let frame = nt_types::wide(frame);
-        #[cfg(target_arch = "x86")]
-        let at = guarded_arg32(frame, 0);
-        #[cfg(not(target_arch = "x86"))]
-        let at = read_u64(frame + 0x20);
+/// The exception handler of [`hand_out`]'s frame.
+#[cfg(not(target_arch = "x86"))]
+extern "system" fn unwound(
+    record: GuestPtr<ExceptionRecord>,
+    frame: GuestPtr<HandOutFrame>,
+    _context: GuestPtr<c_void>,
+    _dispatcher: GuestPtr<c_void>,
+) -> u32 {
+    give_up(record, || field!(frame, HandOutFrame.at).read())
+}
+
+/// The exception handler of [`hand_out`]'s frame, as `Handler32` has it.
+#[cfg(target_arch = "x86")]
+extern "system" fn unwound(
+    record: Ptr,      // raw-address: `Handler32` has numbers
+    frame: Ptr,       // raw-address: as above
+    _context: Ptr,    // raw-address: as above
+    _dispatcher: Ptr, // raw-address: as above
+) -> u32 {
+    let record = GuestPtr::new(nt_types::wide(record)); // raw-address: as above
+    give_up(record, || GuestPtr::new(nt_types::wide(guarded_arg32(nt_types::wide(frame), 0)))) // raw-address: as above
+}
+
+/// Once the frame is given up, free the secret of its [`Handout`].
+fn give_up(record: GuestPtr<ExceptionRecord>, handout: impl FnOnce() -> GuestPtr<Handout>) -> u32 {
+    if field!(record, ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND != 0 {
+        let at = Handout::view(handout());
         // SAFETY: the stub's frame has the address of `write_secret`'s
         // `handout`, whose frame is above it and not unwound yet; the code that
         // read it is gone.
-        drop(unsafe { core::mem::take(&mut (*(at as *mut Handout)).secret) });
+        drop(unsafe { core::mem::take(&mut (*at).secret) });
     }
     nt_types::abi::disposition::CONTINUE_SEARCH
 }
