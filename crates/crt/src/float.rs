@@ -213,13 +213,13 @@ impl Digits {
         let _ = write!(b, "{:.*e}", sig.clamp(1, SIG_CAP) - 1, x);
         let n = b.n;
         let mut out = Digits::new();
-        let mut i = 0;
-        while i < n && raw[i] != b'e' {
-            if raw[i] != b'.' {
-                out.d[out.len] = raw[i];
-                out.len += 1;
-            }
-            i += 1;
+        // One digit, and a point before the others if there are any.
+        let i = raw[..n].iter().rposition(|&c| c == b'e').unwrap_or(n);
+        out.d[0] = raw[0];
+        out.len = 1;
+        if i > 2 {
+            out.len = i - 1;
+            out.d[1..i - 1].copy_from_slice(&raw[2..i]);
         }
         let mut exp: i32 = 0;
         let mut neg = false;
@@ -238,9 +238,7 @@ impl Digits {
     /// trailing zeros.
     fn exact(x: f64) -> Digits {
         let mut out = Digits::sci_even(x, SIG_CAP);
-        while out.len > 1 && out.d[out.len - 1] == b'0' {
-            out.len -= 1;
-        }
+        out.len = out.d[..out.len].iter().rposition(|&c| c != b'0').map_or(1, |last| last + 1);
         out
     }
 
