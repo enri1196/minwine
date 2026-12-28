@@ -245,8 +245,8 @@ impl Client {
     pub fn audio_notifications_pending(&self) -> bool {
         lock(&self.shared.audio).notifications_pending()
     }
-    /// The SDL instance id of active endpoint `guid` of `direction`: the
-    /// key a fixed stream opens on, inside the platform only (D467).
+    /// The audio service's instance id of active endpoint `guid` of
+    /// `direction`: the key a fixed stream opens on, inside the platform only (D467).
     pub(crate) fn audio_instance(&self, direction: crate::audio::Direction, guid: &crate::audio::Guid) -> Option<u32> {
         lock(&self.shared.audio).instance(direction, guid)
     }
@@ -254,6 +254,11 @@ impl Client {
     /// were dropped ([`crate::audio::stream::StreamTable::apply_events`]).
     pub(crate) fn drain_audio_stream_events(&self) -> (bool, Vec<crate::audio::StreamEvent>) {
         lock(&self.shared.audio).drain_streams()
+    }
+    /// Why the connection to PipeWire broke, once after it did: the
+    /// runtime's waker takes it, to log it.
+    pub fn take_audio_server_lost(&self) -> Option<String> {
+        lock(&self.shared.audio).take_server_lost()
     }
     /// Call `waker` after a pump that queued endpoint notifications or
     /// stream records. It runs on the owner thread with no lock held; the
@@ -408,6 +413,8 @@ pub trait Backend {
 #[derive(Debug)]
 pub struct SdlBackend {
     owner: sys::sdl::Owner,
+    /// The started audio part (D1420).
+    audio: Option<sys::audio::Audio>,
     /// The gamepad test script (D454), when one was given.
     script: Option<crate::gamepad::Script>,
     /// A followed script (D817): its file and the offset read up to.
@@ -415,7 +422,7 @@ pub struct SdlBackend {
 }
 impl SdlBackend {
     pub fn new() -> Result<Self, String> {
-        Ok(Self { owner: sys::sdl::Owner::new()?, script: None, follow: None })
+        Ok(Self { owner: sys::sdl::Owner::new()?, audio: None, script: None, follow: None })
     }
 
     /// Apply the complete lines appended to a followed script since the
@@ -492,23 +499,24 @@ impl Backend for SdlBackend {
         use crate::audio::{AudioEvent, Command as A, Direction};
         match command {
             A::Start { stream_name } => {
-                self.owner.start_audio(&stream_name)?;
-                let mut records: Vec<_> = self.owner.audio_devices().into_iter().map(AudioEvent::Added).collect();
+                let audio = sys::audio::Audio::start(&stream_name)?;
+                let mut records: Vec<_> = audio.devices().into_iter().map(AudioEvent::Added).collect();
                 for direction in [Direction::Playback, Direction::Recording] {
-                    records.push(AudioEvent::DefaultChanged { direction, name: self.owner.audio_default(direction) });
+                    records.push(AudioEvent::DefaultChanged { direction, name: audio.default_name(direction) });
                 }
+                self.audio = Some(audio);
                 Ok(records)
             }
         }
     }
     fn audio_events(&mut self) -> Vec<crate::audio::AudioEvent> {
-        self.owner.drain_audio_events()
+        self.audio.as_ref().map(sys::audio::Audio::drain_events).unwrap_or_default()
     }
     fn audio_on(&self) -> bool {
-        self.owner.audio_started()
+        self.audio.is_some()
     }
     fn stop_audio(&mut self) {
-        self.owner.stop_audio();
+        self.audio = None;
     }
     fn window(&mut self, command: crate::video::Command) -> Result<Vec<u8>, String> {
         command.run(&mut self.owner)
@@ -1553,8 +1561,7 @@ mod tests {
             }
         }
         fn dev(instance: u32, direction: Direction, name: &str) -> AudioDevice {
-            let format =
-                DeviceFormat { sdl_format: 0x8010, format: None, channels: 2, freq: 44100, sample_frames: 1024 };
+            let format = DeviceFormat { format: None, channels: 2, freq: 44100, sample_frames: 1024 };
             AudioDevice { instance, direction, name: name.into(), format }
         }
         let start = || Command::Audio(A::Start { stream_name: "game.exe".into() });

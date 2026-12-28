@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1420
 - **Superseded by:** —
 
 **Decision.** Closing a playback stream (CLOSE, which a WASAPI client's

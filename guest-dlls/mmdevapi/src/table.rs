@@ -91,7 +91,7 @@ impl Table {
         table::endpoint(self.record(i))
     }
 
-    /// SDL's device format in record `i` (D467), as `wasapi::table`
+    /// The device format in record `i` (D467), as `wasapi::table`
     /// reads it.
     pub fn device_format(&self, i: u32) -> Option<DeviceFormat> {
         if i >= self.n {

@@ -7,6 +7,17 @@ xtask = "run --quiet --package xtask --"
 [env]
 PKG_CONFIG_LIBDIR = { value = "target/deps/sdl3-3.4.20/lib/pkgconfig", relative = true, force = true }
 
+# PipeWire for `pipewire-sys` and `libspa-sys` (D1420): the system's, by its
+# usual header folders, since PKG_CONFIG_LIBDIR above hides its pkg-config
+# files. Not forced: a system that keeps it elsewhere sets its own. libspa is
+# headers only.
+SYSTEM_DEPS_LIBPIPEWIRE_NO_PKG_CONFIG = "1"
+SYSTEM_DEPS_LIBPIPEWIRE_LIB = "pipewire-0.3"
+SYSTEM_DEPS_LIBPIPEWIRE_INCLUDE = "/usr/include/pipewire-0.3:/usr/include/spa-0.2"
+SYSTEM_DEPS_LIBSPA_NO_PKG_CONFIG = "1"
+SYSTEM_DEPS_LIBSPA_LIB = "pipewire-0.3"
+SYSTEM_DEPS_LIBSPA_INCLUDE = "/usr/include/spa-0.2"
+
 # FAudio's core archive for `sys` (M9 Task 34, D550): the pinned build installed
 # by `cargo xtask faudio-build` (docs/dependencies.md §5), read by
 # `crates/sys/build.rs`. Forced, so no FAudio outside the pinned prefix is linked.

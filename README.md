@@ -60,6 +60,7 @@ those DLLs.
 - To build the guest DLLs and test programs: [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)
   (pinned version in `docs/decisions/README.md`) with its `bin/` on `PATH`.
 - For windows: a Wayland compositor (SDL3, no X11, D217). For audio: PipeWire.
+- PipeWire's client library, `libpipewire-0.3.so.0`, even without audio (D1420).
 - To record golden outputs: Wine (oracle only; CI never needs it).
 - For benchmarks: the installed Wine and the pinned GE-Proton11-7
   (`cargo xtask bench-engines`).
@@ -155,8 +156,8 @@ read-only page (`0x7FFD_0000`).
           gateway ─▶ nt-abi (decode, copy-in)                memory and write watches (vm),
                  ─▶ nt-layer: handles, objects,              threads, modules (loader),
                     sync engine, files, pipes,               window and platform services
-                    registry, processes                      ─▶ SDL3: Wayland, PipeWire,
-                 ─▶ nt-abi (copy-out)                           gamepads
+                    registry, processes                      ─▶ SDL3: Wayland, gamepads
+                 ─▶ nt-abi (copy-out)                        ─▶ PipeWire: audio
                          │                                                     │
                          └──────────────────────────┬──────────────────────────┘
                                                     ▼
@@ -189,7 +190,8 @@ read-only page (`0x7FFD_0000`).
   capabilities, `doctor`), and the runtime's io_uring reactor, timers, window
   service and audio service.
 - **`sys`** is the only host crate allowed `unsafe` code: system calls,
-  io_uring, futexes, memory mapping, userfaultfd, the gate's assembly, SDL3.
+  io_uring, futexes, memory mapping, userfaultfd, the gate's assembly, SDL3,
+  PipeWire.
 - **`cli`** is the `minwine` command.
 
 Where each kind of new code goes, and the invariants it must keep, are in

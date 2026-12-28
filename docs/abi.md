@@ -4907,7 +4907,7 @@ is read or written through the guarded copy, once; a failed copy answers
 | a write larger than the free space | `STATUS_BUFFER_TOO_SMALL` (0xC0000023), the padding in the high half |
 | a bad gain or factors | `STATUS_INVALID_PARAMETER` (0xC000000D) |
 | no memory for the staging buffer | `STATUS_NO_MEMORY` (0xC0000017) |
-| SDL refused (logged `audio: SDL: <error>`) | `STATUS_IO_DEVICE_ERROR` (0xC0000185) |
+| PipeWire refused (logged `audio: PipeWire: <error>`) | `STATUS_IO_DEVICE_ERROR` (0xC0000185) |
 | START: the audio part could not start | `STATUS_DEVICE_NOT_CONNECTED` (0xC000009D) |
 
 An event handle that is not an event with EVENT_MODIFY_STATE answers as
@@ -4919,7 +4919,8 @@ the handle does not stop the signals.
 OPEN of the process starts the platform's audio part (`Audio(Start)` with
 the guest executable's base name as the stream name, D467). Without a
 platform service or PipeWire, the runtime logs `restriction
-audio-unavailable: <error>` once; START then answers
+audio-unavailable: <error>` once; a connection to PipeWire that breaks later
+is logged the same way, by the next call (D1420). START then answers
 `STATUS_DEVICE_NOT_CONNECTED`, ENDPOINTS an empty table at generation 0,
 FORMAT and OPEN `STATUS_NO_SUCH_DEVICE`. The stream selectors never start
 it.
@@ -4951,17 +4952,17 @@ generation from 1 above it; never 0.
 | 10 `WRITE` | id, data*, frames, flags | queues `frames` of the stream's format from `data`, whole, or refuses them whole (`STATUS_BUFFER_TOO_SMALL`, an overflow counted). Flag `SILENT` (1): silence, `data` not read |
 | 11 `READ` | id, out*, max frames | at most `max frames` (and the capacity) to `out`; high half: bits 32 to 62 the frames, bit 63 `DISCONTINUITY` (data was discarded before them). `out` 0 is refused before anything is taken; a copy that fails loses those frames and the next read reports the discontinuity |
 | 12 `STATUS` | id, out* | the status record; allowed in every state |
-| 13 `GAIN` | id, gain, factors*, count | `gain`: an f32's bits (SDL's scalar stream gain); `count` f32 factors, one per channel (at most 8), applied by the copy, or 0 for none |
-| 14 `EVENT` | id, event handle | the event the stream's relay and the audio waker set from now on, replacing OPEN's or an earlier EVENT's; 0 clears it (D478, for `IAudioClient::SetEventHandle` after `Initialize`). A stale id answers `STATUS_INVALID_HANDLE` before the handle is looked at; a refused handle changes nothing. Allowed in every state, invalidated included; it takes only the runtime's stream-metadata lock (no stream lock, no SDL call). A wake already being handled may set the previous event once |
+| 13 `GAIN` | id, gain, factors*, count | `gain`: an f32's bits (the stream's scalar gain); `count` f32 factors, one per channel (at most 8), applied by the copy, or 0 for none |
+| 14 `EVENT` | id, event handle | the event the stream's relay and the audio waker set from now on, replacing OPEN's or an earlier EVENT's; 0 clears it (D478, for `IAudioClient::SetEventHandle` after `Initialize`). A stale id answers `STATUS_INVALID_HANDLE` before the handle is looked at; a refused handle changes nothing. Allowed in every state, invalidated included; it takes only the runtime's stream-metadata lock (no stream lock, no PipeWire call). A wake already being handled may set the previous event once |
 
 FORMAT's and OPEN's reasons (`audio::REASON_*`): 1 the encoding, 2 the
 channels, 3 the rate, 4 a mask with fewer speakers than channels, 5 a
-speaker SDL's layout lacks, 6 two speakers in one place.
+speaker the service's layout lacks, 6 two speakers in one place.
 
 **Records** (little-endian; offsets in bytes). Each is one `#[repr(C)]`
 struct in `nt_types::window::audio` that the runtime writes and wasapi
 parses (D709): `EndpointsHeader`, `EndpointRecord`, `NotificationRecord`,
-`OpenRecord` and `StatusRecord`, with SDL's format as `DeviceFormat`.
+`OpenRecord` and `StatusRecord`, with the device's format as `DeviceFormat`.
 
 ENDPOINTS' header (16 bytes): u64 generation at 0, u32 total endpoints at
 8, u32 records written at 12. An endpoint record (560 bytes):
@@ -4973,19 +4974,19 @@ ENDPOINTS' header (16 bytes): u64 generation at 0, u32 total endpoints at
 | 20 | u32 state: 0 active, 1 absent (kept so a GUID keeps resolving) |
 | 24 | u32 1 for the direction's default |
 | 28 | u32 the name's full length in UTF-16 units |
-| 32 | SDL's device format, labelled SDL's choice (D467): u32 `SDL_AudioFormat`, u32 channels, u32 rate, u32 buffer frames |
+| 32 | the device format, the service's choice (D467, D1420): u32 sample format (the values of SDL's `SDL_AudioFormat`, kept), u32 channels, u32 rate, u32 buffer frames |
 | 48 | the name: 256 UTF-16 units, NUL-terminated; longer names are cut at 255 units, never inside a surrogate pair |
 
 A notification record (48 bytes): u64 generation at 0 (the table's
 generation the change made), u32 direction at 8, u32 kind at 12 (1 added,
 2 removed, 3 default changed, 4 format changed), the GUID at 16 (all zero
-for "no default"), and for a format change SDL's device format at 32 (as
+for "no default"), and for a format change the device format at 32 (as
 in the endpoint record). The process keeps at most 64; on overflow the
 oldest go and `LOST` is reported once (re-list). A record leaves the
 queue only after it was copied.
 
 OPEN's record (24 bytes): u64 stream id at 0, u32 capacity at 8 (the
-frames granted: at least one SDL device buffer at the stream's rate,
+frames granted: at least one device buffer at the stream's rate,
 D474), u32 minimum at 12 and u32 maximum at 16, written only with
 `STATUS_INVALID_BUFFER_SIZE` (then the id is 0, the capacity is the one
 asked for, and the minimum is 0 when the request exceeded two seconds
@@ -5000,18 +5001,18 @@ STATUS's record (136 bytes; frames are the stream's own):
 | 4 | u32 state: 0 stopped, 1 running, 2 invalidated |
 | 8 | u64 epoch (0, then one more per RESET) |
 | 16 | u32 capacity |
-| 20 | u32 padding: playback, written and not yet taken by SDL; capture, ready to read |
+| 20 | u32 padding: playback, written and not yet taken by PipeWire; capture, ready to read |
 | 24 | u64 written (playback) |
-| 32 | u64 consumed (playback): the position, frames SDL took; not frames played |
+| 32 | u64 consumed (playback): the position, frames PipeWire took; not frames played |
 | 40 | u64 delivered (capture) |
 | 48 | u64 captured (capture), discarded frames included |
-| 56 | u32 SDL's device buffer frames (no latency) |
+| 56 | u32 the device's buffer frames: 10 ms (D939, D1420) (no latency) |
 | 60 | u32 flags: bit 0, the device format below is known |
-| 64 | SDL's device format: u32 `SDL_AudioFormat`, u32 channels, u32 rate, u32 buffer frames |
+| 64 | the device format, as in the endpoint record: u32 sample format, u32 channels, u32 rate, u32 buffer frames |
 | 80 | u64 the latest callback's time, performance-counter units (0 before the first) |
 | 88 | u64 this query's time, performance-counter units |
 | 96 | u64 underflows (exact) |
-| 104 | u64 silent frames (an upper bound) |
+| 104 | u64 silent frames (exact, D1420) |
 | 112 | u64 overflows |
 | 120 | u64 discontinuities |
 | 128 | u64 reroutes |
@@ -5022,13 +5023,12 @@ start, D53, D109): a `CLOCK_MONOTONIC` time `t` is the counter now minus
 overflows, discontinuities and reroutes count over the stream's life;
 the rest is zeroed by RESET (D474).
 
-**Notifications and the relay** (D469, D475). Each stream's SDL callback
+**Notifications and the relay** (D469, D475). Each stream's PipeWire callback
 writes its eventfd. At OPEN the runtime arms a background watch of the io
 reactor (D298) on it; if it cannot, OPEN is undone and answers
-`STATUS_INSUFFICIENT_RESOURCES`. On each wake, on the reactor thread with
-no SDL lock, the wake handler drains the eventfd, trims capture past its
-capacity (a discontinuity), flushes a running playback stream that ran dry
-(D473), and the relay sets the stream's event when a callback ran since
+`STATUS_INSUFFICIENT_RESOURCES`. On each wake, on the reactor thread, the
+wake handler drains the eventfd, trims capture past its capacity (a
+discontinuity), and the relay sets the stream's event when a callback ran since
 the last wake or the stream was found invalidated. After every pump that
 queued records, the audio waker (on the original main thread, no lock
 held) applies the stream records (device loss invalidates a fixed stream,
@@ -5116,22 +5116,22 @@ endpoint's GUID (OPEN, no event), and the last reference closes it
 
 | method | operation 114 |
 |---|---|
-| GetMixFormat, IsFormatSupported, GetDevicePeriod, IAudioClient3's queries | ENDPOINTS (the endpoint's state and SDL's device format), and FORMAT for a format IsFormatSupported supports exactly |
-| Initialize, InitializeSharedAudioStream | OPEN with the stream's format (the six slots read from WAVEFORMATEX or WAVEFORMATEXTENSIBLE) and a capacity of at least two SDL device buffers |
+| GetMixFormat, IsFormatSupported, GetDevicePeriod, IAudioClient3's queries | ENDPOINTS (the endpoint's state and device format), and FORMAT for a format IsFormatSupported supports exactly |
+| Initialize, InitializeSharedAudioStream | OPEN with the stream's format (the six slots read from WAVEFORMATEX or WAVEFORMATEXTENSIBLE) and a capacity of at least two device buffers |
 | GetCurrentPadding, IAudioRenderClient::GetBuffer, the clock | STATUS (padding, `consumed`, the epoch, the query time) |
 | Start, Stop, Reset | START_STREAM, STOP_STREAM, RESET |
 | SetEventHandle | EVENT |
 | IAudioRenderClient::ReleaseBuffer | WRITE of the released frames from the client's own buffer (flag `SILENT` for `AUDCLNT_BUFFERFLAGS_SILENT`) |
-| IAudioStreamVolume's and the session volumes' setters (render) | GAIN: the session's master volume (0 when muted) as SDL's gain, and the stream's times the session's channel levels as one factor per channel (none when all are 1.0) |
+| IAudioStreamVolume's and the session volumes' setters (render) | GAIN: the session's master volume (0 when muted) as the stream's gain, and the stream's times the session's channel levels as one factor per channel (none when all are 1.0) |
 | IAudioCaptureClient::GetBuffer | STATUS (padding, `captured`), then READ of the next packet (at most one engine period) into the client's own buffer; a second STATUS after a discontinuity |
 
 The mix format is a `WAVEFORMATEXTENSIBLE`, 32-bit float at 48000 Hz with
-SDL's channel count (1, 2, 4, 6 or 8, else 2) and its `KSAUDIO_SPEAKER_*`
+the device's channel count (1, 2, 4, 6 or 8, else 2) and its `KSAUDIO_SPEAKER_*`
 mask. IsFormatSupported's closest match is the mix format; a format at the
 mix rate and channels is supported whatever its mask, and opens in the mix
 format's speaker order (D517). GetMixFormat, IsFormatSupported's closest match and
 GetCurrentSharedModeEnginePeriod return fresh `CoTaskMemAlloc` blocks.
-GetDevicePeriod and GetStreamLatency are SDL's device buffer as a duration
+GetDevicePeriod and GetStreamLatency are the device's buffer as a duration
 (no latency is measured). IAudioClock gives bytes and `nAvgBytesPerSec`,
 with STATUS's query time as the QPC position (100 ns, D475 item 9).
 GetService gives IAudioRenderClient (render) or IAudioCaptureClient
@@ -5144,7 +5144,7 @@ ISimpleAudioVolume, IChannelAudioVolume and IAudioSessionControl
 client's session. A refused loopback or rate-adjust stream flag logs
 `restriction wasapi-stream-flag absent: ...` once; an unknown flag answers
 `AUDCLNT_E_INVALID_STREAM_FLAG` (D517). IAudioClock2's device position
-counts across Reset in frames of SDL's device rate (D517). Reset answers
+counts across Reset in frames of the device rate (D517). Reset answers
 `S_OK` also on a stream already reset, and the first capture packet after
 Initialize carries `AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY` (D519).
 

@@ -68,6 +68,7 @@
 compile_error!("minwine runs on Linux x86-64 only (plan §1, host requirements)");
 
 pub mod amdgpu;
+pub mod audio;
 pub mod cpu;
 pub mod cputime;
 pub mod entry;

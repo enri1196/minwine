@@ -311,7 +311,7 @@ fn records_parse_at_the_abi_offsets() {
     assert_eq!(note.channels, 0, "only a format record carries channels");
     n[12..16].copy_from_slice(&table::KIND_FORMAT_CHANGED.to_le_bytes());
     n[36..40].copy_from_slice(&6u32.to_le_bytes());
-    assert_eq!(table::note(&n).unwrap().channels, 6, "SDL's channels at 36");
+    assert_eq!(table::note(&n).unwrap().channels, 6, "the device's channels at 36");
     n[8] = 9;
     assert_eq!(table::note(&n), None, "a bad direction");
     assert_eq!(table::note(&n[..47]), None, "short");

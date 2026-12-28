@@ -156,7 +156,7 @@ fn drain(buf: &mut [u8], deliver: bool, formats: &mut Formats) {
     }
 }
 
-/// The channels SDL reports for endpoint `guid` of `flow` now (0: none).
+/// The channels PipeWire reports for endpoint `guid` of `flow` now (0: none).
 fn channels_now(note: &Note) -> u32 {
     Table::read()
         .and_then(|t| {

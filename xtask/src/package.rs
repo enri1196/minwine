@@ -47,11 +47,20 @@ const OUT: &str = "target/package";
 const ARCH: &str = "x86_64";
 
 /// The libraries the host binaries may name in `NEEDED`: glibc's and
-/// libgcc's (D812: libc, libm and libgcc_s). Vulkan, Wayland, PipeWire and
-/// the rest are opened at run time. The FFmpeg libraries (D1004) ship in
+/// libgcc's (D812: libc, libm and libgcc_s), and PipeWire's client library,
+/// which the `pipewire` crate links (D1420). Vulkan, Wayland and the rest
+/// are opened at run time. The FFmpeg libraries (D1004) ship in
 /// `lib/` and are allowed by [`shipped_lib`].
-const ALLOWED_NEEDED: [&str; 7] =
-    ["libc.so.6", "libm.so.6", "libgcc_s.so.1", "ld-linux-x86-64.so.2", "libdl.so.2", "libpthread.so.0", "librt.so.1"];
+const ALLOWED_NEEDED: [&str; 8] = [
+    "libc.so.6",
+    "libm.so.6",
+    "libgcc_s.so.1",
+    "ld-linux-x86-64.so.2",
+    "libdl.so.2",
+    "libpthread.so.0",
+    "librt.so.1",
+    "libpipewire-0.3.so.0",
+];
 
 /// The host binaries' RUNPATH in the package: `lib/` beside `bin/` (D1008).
 const PACKAGE_RUNPATH: &str = "$ORIGIN/../lib";
@@ -208,7 +217,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     }
     if let Some(bad) = needed.iter().find(|n| !ALLOWED_NEEDED.contains(&n.as_str()) && !shipped_lib(n)) {
         return Err(format!(
-            "package: the host binaries need {bad}, which is not glibc's or libgcc's; a tester's system may lack it"
+            "package: the host binaries need {bad}, which is not glibc's, libgcc's or PipeWire's; a tester's system may lack it"
         ));
     }
     let needed: Vec<String> = needed.into_iter().collect();
@@ -575,7 +584,8 @@ Requirements
   driver) and the Vulkan loader, libvulkan.so.1. OpenGL games need it too:
   minwine's OpenGL is Mesa's Zink, which draws through Vulkan. Without such a
   driver OpenGL is drawn by the processor, slowly, and minwine says so.
-- PipeWire for sound.
+- PipeWire for sound. Its client library, libpipewire-0.3.so.0, must be
+  installed even if you want no sound: minwine does not start without it.
 - For Steam games: the Steam client from your distribution or from Valve,
   not the Flatpak or Snap one.
 
@@ -2527,7 +2537,7 @@ mod tests {
             "early test software",
             "glibc 2.43 or newer",
             "Vulkan",
-            "PipeWire",
+            "libpipewire-0.3.so.0, must be",
             "compatibilitytools.d",
             "bin/minwine run",
             "steamapps/compatdata/<appid>/minwine/",

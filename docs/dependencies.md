@@ -22,7 +22,7 @@ yanked) release at that time, selected by version number, not by upload order.
 
 | Input | Pinned version | Source and identity | Licence | Consumer | Status |
 |---|---|---|---|---|---|
-| SDL3 | 3.4.20 (`release-3.4.20`) | GitHub archive; commit `f00dc919ca35b9756316e86c4777392de442f9b2`; archive SHA-256 `5cb56d4223a41283f3c2baf6f1263fba171692409ae405a50417a7c8e7e28deb` | Zlib | built by `cargo xtask sdl-build` with minwine's verified patch (§5, D497); bindings `sdl3-sys` 0.7.3 (§1a); always linked (D228) | fetched, verified, patched and built: `sdl3.pc` 3.4.20, Wayland and PipeWire on, X11 off, static (§5) |
+| SDL3 | 3.4.20 (`release-3.4.20`) | GitHub archive; commit `f00dc919ca35b9756316e86c4777392de442f9b2`; archive SHA-256 `5cb56d4223a41283f3c2baf6f1263fba171692409ae405a50417a7c8e7e28deb` | Zlib | built by `cargo xtask sdl-build` with minwine's verified patches (§5, D497); bindings `sdl3-sys` 0.7.3 (§1a); always linked (D228) | fetched, verified, patched and built: `sdl3.pc` 3.4.20, Wayland on, X11 and PipeWire off (D1420), static (§5) |
 | SDL3 source, crates.io | `sdl3-src` 3.4.20 | crate SHA-256 `dc5181b85760f18170dbc15b27b00d5aaaa003058bb14333ec7dd280665ef3a4`; same tree as the SDL archive (checked file for file, only `examples/` and `test/` omitted) | Zlib | equivalent source; not a Cargo dependency yet | verified equal to the upstream tag |
 | FAudio | 26.11 | GitHub archive; commit `0c423758079863fc3044ba26dd00fc89c41f469e`; archive SHA-256 `8fcd197678ad1ab5c95f0901c3770d8d76c1d8b1da819f6873db599807ad7d03`; `LICENSE` (1,054 bytes) SHA-256 `18325126e220d6898c4a8d1e3896a7b8c0e10e15b9d08bc6630f403bf4981215` | Zlib | `sys::faudio`, the XAudio2 facade's native side (Task 34, D221, D550) | fetched, verified and built by `cargo xtask faudio-build` (static, against the pinned SDL3); `libFAudio-core.a` (14 core objects, D550) linked static by `crates/sys`; checked by `cargo xtask faudio-check`; licence vendored byte-identical as `crates/sys/data/FAudio-LICENSE.txt` (§5) |
 | DXVK | 3.2.1 (`v3.2.1`, commit `83247ae`) | GitHub release asset `dxvk-3.2.1.tar.gz`, 18,671,440 bytes, SHA-256 `18798917339c189a6b310f7f72a52fb85bbffc3b2c947b7934b5d271e522405c` (equal to GitHub's digest); the five `x64/` DLLs' hashes in `xtask/deps.toml` and `docs/m10-evidence/dxvk/README.md`; the five `x32/` DLLs' in `xtask/deps.toml` (D1170) | Zlib (`docs/third-party/dxvk/`: the tag's `LICENSE`, vendored because the release asset has none, and `SOURCE.txt`, D823) | minwine's Direct3D 8 to 11 and DXGI, loaded unmodified from System32 (D762) | fetched by `cargo xtask fetch-tools`, staged into `target/guest/system32` by `cargo xtask dxvk-stage` (each DLL and the licence hash-checked), the licence into `target/guest/licenses/dxvk` |
@@ -314,6 +314,51 @@ already there.
 |---|---|---|---|---|---|
 | `unicode-normalization` | 0.1.26 (`=0.1.26`, `default-features = false`, feature `std`) | crates.io; crate SHA-256 `75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d` | MIT OR Apache-2.0; its data Unicode-3.0 | `xtask` (`unicode-tables` reads the decompositions and combining classes through it); `crates/rtl`'s tests, which compare with it | Never in the runtime or a guest DLL: `crates/rtl` has its own code over the generated tables. Unicode 18.0.0. Its dependency `tinyvec` was already in `Cargo.lock`, so it adds one package. The data's licence ships (`docs/third-party/unicode-text/LICENSE-UNICODE`). |
 
+## 1o. PipeWire (D1420)
+
+| Crate | Version | Source and identity | Licence | Consumer | Notes |
+|---|---|---|---|---|---|
+| `pipewire` | 0.10.1 (`=0.10.1`, `default-features = false`) | crates.io; crate SHA-256 `bde71084c4e25959d68f1ea54daa75e5ecdb338e5caf0b5510143b79baa32d5c` | MIT | `crates/sys`, `audio` | minwine's sound: the only audio backend. Links the system's `libpipewire-0.3.so.0` at load time; the library is not pinned and not shipped. No version feature is on, so only functions every 0.3 and 1.x library has are used. |
+
+Building it needs the system's PipeWire headers (`libpipewire-0.3-dev`) and
+libclang (`libclang-dev`), which `pipewire-sys` and `libspa-sys` read through
+bindgen; libclang was already needed for FFmpeg's bindings (D1007).
+`PKG_CONFIG_LIBDIR` points at the pinned SDL (§5), so `.cargo/config.toml`
+gives them the library's name and its usual header folders with
+`SYSTEM_DEPS_LIBPIPEWIRE_*` and `SYSTEM_DEPS_LIBSPA_*`. A system that keeps
+the headers elsewhere sets `SYSTEM_DEPS_LIBPIPEWIRE_INCLUDE` and
+`SYSTEM_DEPS_LIBSPA_INCLUDE` in its environment.
+
+The closure adds 22 crates.io packages to `Cargo.lock`. `bindgen`, `nom` and
+`shlex` are second versions beside the ones other crates use. Only
+`pipewire`, `pipewire-sys`, `libspa`, `libspa-sys`, `nom` and
+`cookie-factory` are linked into minwine; the rest runs at build time.
+
+| Crate | Version | Crate SHA-256 | Licence | Pulled by |
+|---|---|---|---|---|
+| `annotate-snippets` | 0.11.5 | `710e8eae58854cdc1790fcb56cca04d712a17be849eeb81da2a724bf4bae2bc4` | MIT OR Apache-2.0 | bindgen |
+| `anstyle` | 1.0.15 | `6c7a9e344b352bef7873e51ff425c2f90d5aa2a252db2b84289c93ff30beb3d7` | MIT OR Apache-2.0 | annotate-snippets |
+| `bindgen` | 0.72.1 | `993776b509cfb49c750f11b8f07a46fa23e0a1386ffc01fb1e7d343efc387895` | BSD-3-Clause | libspa-sys, pipewire-sys (build time) |
+| `cfg-expr` | 0.20.11 | `edd44d82755fb9210fb10d9daf8dd7e522da0efe1d5f263cffc5db07725663ff` | MIT OR Apache-2.0 | system-deps |
+| `cookie-factory` | 0.3.3 | `9885fa71e26b8ab7855e2ec7cae6e9b380edff76cd052e07c683a0319d51b3a2` | MIT | libspa |
+| `either` | 1.19.0 | `0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be` | MIT OR Apache-2.0 | itertools |
+| `equivalent` | 1.0.3 | `00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826` | Apache-2.0 OR MIT | indexmap |
+| `hashbrown` | 0.17.2 | `735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc` | MIT OR Apache-2.0 | indexmap |
+| `heck` | 0.5.0 | `2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea` | MIT OR Apache-2.0 | system-deps |
+| `indexmap` | 2.15.0 | `79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78` | Apache-2.0 OR MIT | toml |
+| `itertools` | 0.13.0 | `413ee7dfc52ee1a4949ceeb7dbc8a33f2d6c088194d9f922fb8318faf1f01186` | MIT OR Apache-2.0 | bindgen |
+| `libspa` | 0.10.1 | `882f7427e7989dcc9d388b7f05c4630390a1d7696f9ffa469cd4a7a48f0b4c40` | MIT | pipewire |
+| `libspa-sys` | 0.10.1 | `3b6e17bdaf63ed0d5e4144022624032b41fd9733112e8c74ac26fc9bf1291924` | MIT | libspa, pipewire |
+| `nom` | 8.0.0 | `df9761775871bdef83bee530e60050f7e54b1105350d6884eb0fb4f46c2f9405` | MIT | libspa |
+| `pipewire` | 0.10.1 | `bde71084c4e25959d68f1ea54daa75e5ecdb338e5caf0b5510143b79baa32d5c` | MIT | `sys` |
+| `pipewire-sys` | 0.10.1 | `9ce653f53e63e5b93853218092ee9a8906a5d082c92f3f1db26316955dd63ce0` | MIT | pipewire |
+| `shlex` | 1.3.0 | `0fda2ff0d084019ba4d7c6f371c95d8fd75ce3524c3cb8fb653a3023f6323e64` | MIT OR Apache-2.0 | bindgen |
+| `system-deps` | 7.0.8 | `396a35feb67335377e0251fcbc1092fc85c484bd4e3a7a54319399da127796e7` | MIT OR Apache-2.0 | the build scripts of libspa, libspa-sys and pipewire-sys |
+| `target-lexicon` | 0.13.5 | `adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca` | Apache-2.0 WITH LLVM-exception | cfg-expr |
+| `toml_writer` | 1.2.0+spec-1.1.0 | `009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a` | MIT OR Apache-2.0 | toml, for system-deps |
+| `unicode-width` | 0.2.3 | `ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557` | MIT OR Apache-2.0 | annotate-snippets |
+| `version-compare` | 0.2.2 | `0d4a1f349e2ec5ca1ec3dcaa1baae4dac542a45b9d7ea1778f88ab1ed96e48c9` | MIT | system-deps |
+
 ## 1e. CI-only test inputs (D477, D511)
 
 Downloaded only inside a GitHub Actions job, never on a development host,
@@ -540,11 +585,11 @@ development host and in CI.
 
 **minwine's patches (D497, D1100, D1105).** SDL is built from the verified archive with
 committed patches, each checked against its own SHA-256 before use (D1026's
-second patch was removed by D1033, with the GLES renderer it fixed):
+second patch was removed by D1033, with the GLES renderer it fixed, and D497's
+by D1420, with SDL's PipeWire driver):
 
 | Patch | SHA-256 | What it changes |
 |---|---|---|
-| `xtask/patches/sdl-3.4.20-pipewire-dont-reconnect.patch` | `1aa61209be761c64eee00e8aadff7ece846f4071d51163e6dcd55d65eece759b` | `src/audio/pipewire/SDL_pipewire.c`, `PIPEWIRE_OpenDevice`: a stream opened on a specific node (`target.object` set) also gets `node.dont-reconnect = true`, so WirePlumber's `linking.follow-default-target` does not move it to the next default; SDL moves the devices opened as a default itself |
 | `xtask/patches/sdl-3.4.20-wayland-released-output.patch` | `6cde329a039c024c376b184274579fb5e34d1e3230b67fd4ee5c79224e017702` | `src/video/wayland/SDL_waylandwindow.c`, `handle_surface_enter` and `handle_surface_leave`: a `wl_surface.enter` or `leave` for an output the client has already released, which libwayland passes as NULL, is ignored; SDL read through it and the program ended (D1100) |
 | `xtask/patches/sdl-3.4.20-wayland-hidden-tile.patch` | `30e5e02a345e04d9d41335de97025277b3f57ff4064d35d7f692edb62aebdeee` | `src/video/wayland/SDL_waylandwindow.c`, `Wayland_HideWindow`: a hidden window is no longer tiled, so a size set while it is hidden is kept as its floating size; the next show assumed an older one and dropped the tile's size when the two were equal (D1105) |
 
@@ -567,6 +612,11 @@ has `SDL_STATIC=ON`, `SDL_SHARED=OFF`, `SDL_WAYLAND=ON`, `SDL_PIPEWIRE=ON`,
 `cargo xtask m9-host-check --probe-display --probe-audio` reports the version
 match and the Wayland and PipeWire drivers as available, and `cargo xtask ci
 --without-math-reference` exits 0.
+
+Since 2026-12-28 (D1420) the build has `SDL_PIPEWIRE=OFF`: of SDL's audio
+drivers only the dummy and disk ones are left, and `libSDL3.a` names no
+PipeWire symbol. minwine uses none of them; FAudio's own tests use the dummy
+one.
 
 CI builds it in the `host` and `guest` jobs of `.github/workflows/ci.yml`, after
 installing `ninja-build build-essential pkg-config libwayland-dev wayland-protocols

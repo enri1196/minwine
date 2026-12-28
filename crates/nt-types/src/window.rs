@@ -322,7 +322,7 @@ pub const GAMEPAD: u32 = 112;
 /// Task 30, D460 to D463). dinput8's and dinput's, not user32's: it gives
 /// the thread no message queue.
 pub const DINPUT: u32 = 113;
-/// `[selector, ...]`: the SDL audio service ([`audio`] selectors, M9
+/// `[selector, ...]`: the audio service ([`audio`] selectors, M9
 /// Task 31, D469, D475; the private `audio-service-bridge`). The audio
 /// DLLs', not user32's: it gives the thread no message queue.
 pub const AUDIO: u32 = 114;
@@ -1227,14 +1227,14 @@ pub mod audio {
     pub const REASON_RATE: u32 = 3;
     /// The mask names fewer speakers than there are channels.
     pub const REASON_MASK_TOO_FEW: u32 = 4;
-    /// A speaker SDL's layout for the channel count lacks.
+    /// A speaker the service's layout for the channel count lacks.
     pub const REASON_SPEAKER: u32 = 5;
-    /// Two of the mask's speakers take one place in SDL's layout.
+    /// Two of the mask's speakers take one place in the service's layout.
     pub const REASON_SAME_PLACE: u32 = 6;
 
     /// The most records ENDPOINTS and NOTIFICATIONS copy in one call.
     pub const MAX_RECORDS: usize = 64;
-    /// The most factors GAIN takes (SDL's layouts end at 7.1).
+    /// The most factors GAIN takes (the service's layouts end at 7.1).
     pub const MAX_FACTORS: usize = 8;
 
     /// [`EndpointsHeader`]'s size.
@@ -1286,18 +1286,19 @@ pub mod audio {
 
     crate::abi_struct! {
         #[layout(size = 16, no_padding, plain)]
-        /// SDL's choice of format for a device (D467), inside
+        /// The service's format for a device (D467, D1420), inside
         /// [`EndpointRecord`], [`NotificationRecord`] and [`StatusRecord`].
         /// Before: runtime `put_format`; wasapi `table::device_format`
         /// (channels 4, rate 8, buffer frames 12 from the record's 32).
         #[repr(C)]
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
         pub struct DeviceFormat {
-            /// `SDL_AudioFormat`.
-            pub sdl_format: u32 = 0,
+            /// The sample's bits, 0x100 for float, 0x8000 for signed; 0:
+            /// none of the known formats (D1420).
+            pub sample_format: u32 = 0,
             pub channels: u32 = 4,
             pub rate: u32 = 8,
-            /// SDL's device buffer, in the device's frames.
+            /// The engine period, in the device's frames.
             pub buffer_frames: u32 = 12,
         }
     }
@@ -1342,7 +1343,7 @@ pub mod audio {
             pub kind: u32 = 12,
             /// The endpoint, or all zero for "no default".
             pub guid: Guid = 16,
-            /// SDL's new format for a [`KIND_FORMAT_CHANGED`]; else zero.
+            /// The new format for a [`KIND_FORMAT_CHANGED`]; else zero.
             pub format: DeviceFormat = 32,
         }
     }
@@ -1380,18 +1381,18 @@ pub mod audio {
             /// 0, then one more per RESET.
             pub epoch: u64 = 8,
             pub capacity: u32 = 16,
-            /// Playback: written and not yet taken by SDL; capture: ready
+            /// Playback: written and not yet taken by PipeWire; capture: ready
             /// to read.
             pub padding: u32 = 20,
             /// Playback: frames written.
             pub written: u64 = 24,
-            /// Playback: frames SDL took (the position).
+            /// Playback: frames PipeWire took (the position).
             pub consumed: u64 = 32,
             /// Capture: frames handed to the guest.
             pub delivered: u64 = 40,
-            /// Capture: frames SDL captured, discarded ones included.
+            /// Capture: frames PipeWire captured, discarded ones included.
             pub captured: u64 = 48,
-            /// SDL's device buffer frames (no latency).
+            /// The device's buffer frames (no latency).
             pub device_buffer_frames: u32 = 56,
             /// [`STATUS_FORMAT_KNOWN`].
             pub flags: u32 = 60,
@@ -1419,7 +1420,7 @@ pub mod audio {
             state: 0,
             default: 0,
             name_len: 0,
-            format: DeviceFormat { sdl_format: 0, channels: 0, rate: 0, buffer_frames: 0 },
+            format: DeviceFormat { sample_format: 0, channels: 0, rate: 0, buffer_frames: 0 },
             name: [0; NAME_UNITS],
         };
     }

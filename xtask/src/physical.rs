@@ -48,7 +48,7 @@ pub const STREAM_PROPS: &str =
     "{ node.dont-reconnect = true state.restore-props = false state.restore-target = false }";
 /// The rehearsal's recorder: the owned sink's monitor.
 pub const REHEARSAL_RECORD_PROPS: &str = "{ stream.capture.sink = true node.dont-reconnect = true state.restore-props = false state.restore-target = false }";
-/// `PIPEWIRE_PROPS` for minwine: extra properties of its SDL stream
+/// `PIPEWIRE_PROPS` for minwine: extra properties of its streams
 /// (`pipewire(1)`), so WirePlumber neither stores nor restores anything.
 pub const MINWINE_PROPS: &str = "{ state.restore-props = false state.restore-target = false }";
 /// Between two snapshots of WirePlumber's state before the run: it has

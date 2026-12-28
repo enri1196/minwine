@@ -23,11 +23,13 @@ jobs:
       - name: Install the pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
       # SDL3 is always linked (D228); `conformance` builds `cli`, which links it.
+      # `sys` links PipeWire, whose bindings need libclang (D1420).
       - name: Install the SDL3 build packages (D228)
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build build-essential pkg-config \
-            libwayland-dev wayland-protocols libxkbcommon-dev libegl-dev libdecor-0-dev libpipewire-0.3-dev
+            libwayland-dev wayland-protocols libxkbcommon-dev libegl-dev libdecor-0-dev libpipewire-0.3-dev \
+            libclang-dev
       - name: Build the pinned SDL3 3.4.20 (docs/dependencies.md §5)
         run: timeout 1200s cargo xtask sdl-build
       # `sys` links FAudio's core archive (M9 Task 34, D550), built against the SDL3 above.

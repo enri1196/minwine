@@ -2,17 +2,15 @@
 //!
 //! Always compiled, against the pinned SDL 3.4.20 build (`docs/dependencies.md`
 //! §5, D228). The version call is always safe. A driver probe
-//! sets the video or audio hint to the driver under test, so a missing backend
+//! sets the video hint to the driver under test, so a missing backend
 //! fails instead of falling back, then initialises that subsystem, reads the
-//! driver name and quits. The probes open a window or a device only through
-//! the library's own init path; they create nothing else.
+//! driver name and quits. The probe creates nothing else.
 
 use std::ffi::CStr;
 
-use sdl3_sys::audio::SDL_GetCurrentAudioDriver;
 use sdl3_sys::error::SDL_GetError;
-use sdl3_sys::hints::{SDL_HINT_AUDIO_DRIVER, SDL_HINT_VIDEO_DRIVER, SDL_SetHint};
-use sdl3_sys::init::{SDL_INIT_AUDIO, SDL_INIT_VIDEO, SDL_InitSubSystem, SDL_QuitSubSystem};
+use sdl3_sys::hints::{SDL_HINT_VIDEO_DRIVER, SDL_SetHint};
+use sdl3_sys::init::{SDL_INIT_VIDEO, SDL_InitSubSystem, SDL_QuitSubSystem};
 use sdl3_sys::version::{SDL_GetRevision, SDL_GetVersion};
 use sdl3_sys::video::SDL_GetCurrentVideoDriver;
 
@@ -103,12 +101,6 @@ pub fn probe_video_wayland() -> Result<String, String> {
     probe(SDL_HINT_VIDEO_DRIVER, c"wayland", SDL_INIT_VIDEO, SDL_GetCurrentVideoDriver)
 }
 
-/// Probe the PipeWire audio driver: `Ok(driver name)` if SDL initialises audio
-/// through it.
-pub fn probe_audio_pipewire() -> Result<String, String> {
-    probe(SDL_HINT_AUDIO_DRIVER, c"pipewire", SDL_INIT_AUDIO, SDL_GetCurrentAudioDriver)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,7 +114,6 @@ mod tests {
     }
 }
 
-pub mod audio;
 mod bars;
 mod drawn;
 mod frame_pace;
@@ -160,8 +151,6 @@ pub struct Owner {
     screen_saver: bool,
     /// The gamepad part (M9 Task 29, D454), once started.
     gamepad: Option<gamepad::Part>,
-    /// The audio part (M9 Task 31, D467), once started.
-    audio: Option<audio::Part>,
     /// Windows a Vulkan surface holds (M10, D754 "Exclusive presentation"):
     /// GDI's frame is never presented on them (D1031 suspends their buffers).
     wsi: std::collections::BTreeSet<u64>,
@@ -198,7 +187,6 @@ impl Owner {
             keymap_sent: false,
             screen_saver: true,
             gamepad: None,
-            audio: None,
             wsi: Default::default(),
             wsi_doomed: Default::default(),
             shm: Default::default(),
@@ -1209,8 +1197,8 @@ impl Owner {
 
     pub fn pump(&mut self) {
         debug_assert_eq!(self.tid, crate::thread::gettid());
-        // Gamepads (D454) and audio (D467) are pumped with or without video.
-        if self.video || self.gamepad.is_some() || self.audio.is_some() {
+        // Gamepads (D454) are pumped with or without video.
+        if self.video || self.gamepad.is_some() {
             let mut displays = false;
             if self.video && !self.keymap_sent {
                 self.keymap_sent = true;
@@ -1230,7 +1218,7 @@ impl Owner {
                 // SAFETY: the event type is the common initial field of every union variant.
                 let kind = unsafe { event.r#type };
                 use sdl3_sys::events::*;
-                if self.gamepad_event(kind, &event) || self.audio_event(kind, &event) {
+                if self.gamepad_event(kind, &event) {
                     continue;
                 }
                 let key_down = std::mem::replace(&mut after_key_down, false);
@@ -1391,7 +1379,6 @@ impl Owner {
             let _ = self.shm.dispatch();
             self.bars.dispatch();
             self.gamepads_polled();
-            self.audio_polled();
             // The display list as it is now, read here on the owner thread.
             if displays {
                 for &id in &self.wsi {
@@ -1515,9 +1502,6 @@ impl Drop for Owner {
     fn drop(&mut self) {
         self.shutdown();
         self.stop_gamepads();
-        // The platform closed its streams first (D232 ObjectsDestroyed,
-        // D469); `stop_audio` stays safe if one is left.
-        self.stop_audio();
         OWNER_TAKEN.store(false, std::sync::atomic::Ordering::Release);
     }
 }

@@ -18,9 +18,9 @@ workspace = true
 name = "sdl_gamepads"
 harness = false
 
-# A real-SDL check of the audio part and its endpoint table (M9 Task 31,
+# A real-PipeWire check of the audio part and its endpoint table (M9 Task 31,
 # D467) on the process's main thread: it runs only with `--ignored`, and
 # only inside an owned PipeWire instance (`MINWINE_AUDIO_LOOPBACK`, D470).
 [[test]]
-name = "sdl_audio"
+name = "pipewire_audio"
 harness = false

@@ -1,30 +1,30 @@
 //! The platform's audio part (M9 Task 31, D467): the `Audio` command, the
 //! endpoint table with stable GUIDs and generations, and the process's
-//! endpoint notifications. SDL runs in `sys`; this module is safe Rust.
+//! endpoint notifications. PipeWire runs in `sys` (D1420); this module is safe Rust.
 //!
-//! **Endpoints.** One record per physical SDL device per direction. A
+//! **Endpoints.** One record per PipeWire sink or source. A
 //! record's identity is its [`Guid`] ([`endpoint_guid`]): a name-based UUID
-//! (version 5, SHA-1, RFC 9562) over the direction, the name SDL reports and
+//! (version 5, SHA-1, RFC 9562) over the direction, the name PipeWire gives and
 //! the device's *occurrence* among the active devices with that direction
 //! and name. A removed device stays in the table as [`State::Absent`]; a
-//! device that comes back (a new SDL instance id) with the same direction,
+//! device that comes back (a new instance) with the same direction,
 //! name and occurrence is the same endpoint again, as Windows gives a
 //! replugged device its endpoint ID back. Nothing is persisted across
 //! processes.
 //!
 //! **Occurrence.** A device that arrives takes the lowest occurrence, from
 //! 0, that no *active* endpoint with its direction and name holds. The
-//! devices present at start arrive in SDL's instance-id order, so there it is
+//! devices present at start arrive in instance-id order, so there it is
 //! D467's "place among the present devices with the same direction and name,
 //! in instance-id order"; later arrivals have higher instance ids, so it is
 //! that place again unless a same-named device left in between, and then the
 //! newcomer takes the freed occurrence (and the GUID of the device that
 //! left) rather than the occurrence of a device still active.
 //!
-//! **Defaults.** SDL gives the default device of a direction only by name.
+//! **Defaults.** `sys` gives the default device of a direction by name.
 //! The default endpoint is the active endpoint of that direction with that
 //! name; with several of the same name, the one with the lowest occurrence.
-//! That choice is a guess SDL cannot settle: it may name the other device.
+//! That choice is a guess: it may name the other device.
 //! The default is resolved again after every pump, so a removal or an
 //! arrival that changes which endpoint the name means is a default change.
 //!
@@ -42,7 +42,7 @@
 //!
 //! **Locking.** The table, the queue and the stream records sit behind one
 //! mutex in the service's shared block. The owner thread takes it only to
-//! apply a pump's records, never across an SDL call, a backend call or a
+//! apply a pump's records, never across a backend call or a
 //! waker; readers take it only to copy out. It is a leaf lock: nothing else
 //! is locked while it is held.
 
@@ -52,7 +52,7 @@ use std::fmt;
 pub mod format;
 pub mod stream;
 
-pub use sys::sdl::audio::{AudioDevice, AudioEvent, DeviceFormat, Direction, SampleFormat};
+pub use sys::audio::{AudioDevice, AudioEvent, DeviceFormat, Direction, SampleFormat};
 
 /// The longest stream name a `Start` takes, in bytes (the guest
 /// executable's base name; like other owned payloads, D231).
@@ -71,12 +71,12 @@ pub const MAX_STREAM_EVENTS: usize = 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
-    /// Start the audio part (D467): SDL's PipeWire driver, the streams
+    /// Start the audio part (D467): connect to PipeWire, the streams
     /// named `stream_name` in mixers (the guest executable's base name, at
     /// most [`MAX_STREAM_NAME`] bytes). The answer comes after the endpoints
     /// present at start are in the table and a first pump. A start after a
     /// success answers at once (the first name stands); a start after a
-    /// failure answers that failure again without touching SDL.
+    /// failure answers that failure again without trying.
     Start { stream_name: String },
 }
 
@@ -219,8 +219,8 @@ pub const ENDPOINT_NAMESPACE: [u8; 16] =
 /// ```
 ///
 /// - `direction` is the ASCII bytes `playback` or `recording`;
-/// - `name` is SDL's device name, its UTF-8 bytes as SDL reports them, not
-///   normalised (an SDL name is a C string, so it has no NUL);
+/// - `name` is the device's name, its UTF-8 bytes as PipeWire reports them, not
+///   normalised (PipeWire's strings are C strings, so it has no NUL);
 /// - `occurrence` is the occurrence in ASCII decimal, no sign, no leading
 ///   zeros (`0`, `1`, ... `10`).
 ///
@@ -246,7 +246,7 @@ pub fn endpoint_guid(direction: Direction, name: &str, occurrence: u32) -> Guid 
     Guid::from_uuid(uuid_v5(&ENDPOINT_NAMESPACE, &canonical_name(direction, name, occurrence)))
 }
 
-/// Whether SDL lists an endpoint's device now.
+/// Whether PipeWire lists an endpoint's device now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Active,
@@ -259,17 +259,17 @@ pub enum State {
 pub struct Endpoint {
     pub guid: Guid,
     pub direction: Direction,
-    /// The name SDL reports (PipeWire's node description).
+    /// PipeWire's node description.
     pub name: String,
     /// Its place among the active endpoints of its direction and name.
     pub occurrence: u32,
     pub state: State,
     /// The current default of its direction.
     pub default: bool,
-    /// **SDL's choice** of format for the device (`SDL_GetAudioDeviceFormat`),
-    /// as last reported; not a measurement of the server or the hardware.
-    pub sdl_format: DeviceFormat,
-    /// SDL's instance id while active: a key for opening a fixed stream,
+    /// The device's format as PipeWire last gave it: the one in use, or its
+    /// default while idle; not a measurement of the hardware.
+    pub device_format: DeviceFormat,
+    /// `sys`'s instance while active: a key for opening a fixed stream,
     /// inside the platform only, never guest-visible (D467).
     instance: Option<u32>,
 }
@@ -290,7 +290,7 @@ pub enum Change {
     Removed(Guid),
     /// The new default, `None` for none.
     DefaultChanged(Option<Guid>),
-    /// SDL's new choice of format for the endpoint's device.
+    /// The new format of the endpoint's device.
     FormatChanged(Guid, DeviceFormat),
 }
 
@@ -319,14 +319,10 @@ pub enum StreamEvent {
     /// The fixed device under stream `key` went (it comes before the
     /// device's own removal in the same pump).
     DeviceLost { key: u32, direction: Direction },
-    /// The device under stream `key` changed format, or a following
-    /// stream moved to a device of another format.
-    FormatChanged { key: u32, direction: Direction },
     /// The default endpoint of `direction` changed in a pump (the same net
-    /// change a [`Change::DefaultChanged`] notification reports). SDL moves
-    /// the following streams of that direction, with a `FormatChanged`
-    /// record only when the format differs (Task 31 spike), so this is how
-    /// the model learns of every such move.
+    /// change a [`Change::DefaultChanged`] notification reports). The
+    /// session manager moves the following streams of that direction, and
+    /// this is how the model learns of it.
     DefaultChanged { direction: Direction },
 }
 
@@ -343,15 +339,21 @@ fn index(d: Direction) -> usize {
 pub(crate) struct Shared {
     generation: u64,
     endpoints: Vec<Endpoint>,
-    /// The default device names SDL last gave, per direction.
+    /// The default device names last given, per direction.
     default_names: [Option<String>; 2],
     queue: VecDeque<Notification>,
     lost: bool,
     streams: VecDeque<StreamEvent>,
     streams_lost: bool,
+    /// The connection to PipeWire broke, for this reason; not yet taken.
+    server_lost: Option<String>,
 }
 
 impl Shared {
+    pub(crate) fn take_server_lost(&mut self) -> Option<String> {
+        self.server_lost.take()
+    }
+
     pub(crate) fn snapshot(&self) -> Snapshot {
         Snapshot { generation: self.generation, endpoints: self.endpoints.clone() }
     }
@@ -371,7 +373,7 @@ impl Shared {
         (std::mem::take(&mut self.streams_lost), self.streams.drain(..).collect())
     }
 
-    /// The SDL instance id of active endpoint `guid` of `direction`: the
+    /// The instance of active endpoint `guid` of `direction`: the
     /// key that opens a fixed stream on it (D467).
     pub(crate) fn instance(&self, direction: Direction, guid: &Guid) -> Option<u32> {
         self.endpoints.iter().find(|e| e.direction == direction && e.guid == *guid).and_then(|e| e.instance)
@@ -396,24 +398,22 @@ impl Shared {
                         queued |= self.changed(notify, direction, Change::Removed(guid));
                     }
                 }
-                AudioEvent::FormatChanged { instance, direction, format: Some(format) } => {
+                AudioEvent::FormatChanged { instance, direction, format } => {
                     let e =
                         self.endpoints.iter_mut().find(|e| e.direction == direction && e.instance == Some(instance));
                     if let Some(e) = e {
-                        e.sdl_format = format;
+                        e.device_format = format;
                         let guid = e.guid;
                         queued |= self.changed(notify, direction, Change::FormatChanged(guid, format));
                     }
                 }
-                // The device went before its format could be read: its
-                // removal follows.
-                AudioEvent::FormatChanged { format: None, .. } => {}
                 AudioEvent::DefaultChanged { direction, name } => self.default_names[index(direction)] = name,
                 AudioEvent::StreamDeviceLost { key, direction } => {
                     queued |= self.stream(StreamEvent::DeviceLost { key, direction });
                 }
-                AudioEvent::StreamFormatChanged { key, direction } => {
-                    queued |= self.stream(StreamEvent::FormatChanged { key, direction });
+                AudioEvent::ServerLost(e) => {
+                    self.server_lost = Some(e);
+                    queued = true;
                 }
             }
         }
@@ -446,7 +446,7 @@ impl Shared {
             Some(e) => {
                 e.state = State::Active;
                 e.instance = Some(d.instance);
-                e.sdl_format = d.format;
+                e.device_format = d.format;
             }
             None => self.endpoints.push(Endpoint {
                 guid,
@@ -455,7 +455,7 @@ impl Shared {
                 occurrence,
                 state: State::Active,
                 default: false,
-                sdl_format: d.format,
+                device_format: d.format,
                 instance: Some(d.instance),
             }),
         }
@@ -475,7 +475,7 @@ impl Shared {
     }
 
     /// Point the default flags of `direction` at the active endpoint named
-    /// as SDL's default, the lowest occurrence among same-named ones.
+    /// as the default, the lowest occurrence among same-named ones.
     fn resolve_default(&mut self, direction: Direction) -> Option<Guid> {
         let name = self.default_names[index(direction)].clone();
         let chosen = name.and_then(|n| {
@@ -573,7 +573,7 @@ mod tests {
     }
 
     fn fmt(freq: u32) -> DeviceFormat {
-        DeviceFormat { sdl_format: 0x8010, format: Some(SampleFormat::S16), channels: 2, freq, sample_frames: 1024 }
+        DeviceFormat { format: Some(SampleFormat::S16), channels: 2, freq, sample_frames: 1024 }
     }
 
     fn dev(instance: u32, direction: Direction, name: &str) -> AudioDevice {
@@ -614,7 +614,7 @@ mod tests {
         assert_eq!(twins[1].guid, endpoint_guid(Direction::Playback, "twin", 1));
         let sink = &snap.endpoints[0];
         assert!(sink.default && sink.state == State::Active);
-        assert_eq!(sink.sdl_format.freq, 44100);
+        assert_eq!(sink.device_format.freq, 44100);
         assert_eq!(snap.endpoints.iter().filter(|e| e.default).count(), 2, "one per direction");
         assert_eq!(s.instance(Direction::Playback, &sink.guid), Some(2));
         assert_eq!(s.instance(Direction::Recording, &sink.guid), None, "the direction counts");
@@ -657,7 +657,7 @@ mod tests {
         assert_eq!(d[1].generation, g0 + 4);
         let snap = s.snapshot();
         assert_eq!(snap.endpoints.len(), 4, "no new record");
-        assert_eq!(snap.endpoints[0].sdl_format.freq, 48000);
+        assert_eq!(snap.endpoints[0].device_format.freq, 48000);
         assert_eq!(s.instance(Direction::Playback, &sink), Some(9));
         // A device announced although listed at start is not added twice.
         assert!(!s.apply(vec![AudioEvent::Added(dev(9, Direction::Playback, "sink"))], true));
@@ -700,7 +700,7 @@ mod tests {
         s.apply(vec![AudioEvent::Removed { instance: 3, direction: Direction::Playback }], true);
         let n = s.drain().notifications;
         assert_eq!(n[1].change, Change::DefaultChanged(Some(guid(&s, 5))));
-        // A name SDL lists nothing for, then none: both are "no default".
+        // A name nothing is listed for, then none: both are "no default".
         assert!(s.apply(vec![set(Some("elsewhere"))], true));
         assert_eq!(s.drain().notifications[0].change, Change::DefaultChanged(None));
         assert!(!s.apply(vec![set(None)], true), "still none");
@@ -714,14 +714,13 @@ mod tests {
     }
 
     #[test]
-    fn a_format_change_updates_sdl_s_choice() {
+    fn a_format_change_updates_the_endpoint() {
         let mut s = started();
         let g0 = s.generation;
         let f = fmt(48000);
-        assert!(s.apply(
-            vec![AudioEvent::FormatChanged { instance: 4, direction: Direction::Recording, format: Some(f) }],
-            true
-        ));
+        assert!(
+            s.apply(vec![AudioEvent::FormatChanged { instance: 4, direction: Direction::Recording, format: f }], true)
+        );
         let mic = guid(&s, 4);
         assert_eq!(
             s.drain().notifications,
@@ -731,15 +730,14 @@ mod tests {
                 change: Change::FormatChanged(mic, f)
             }]
         );
-        assert_eq!(s.snapshot().endpoints.iter().find(|e| e.guid == mic).unwrap().sdl_format, f);
-        // Unreadable (the device went) or unknown: nothing.
-        assert!(!s.apply(
-            vec![
-                AudioEvent::FormatChanged { instance: 4, direction: Direction::Recording, format: None },
-                AudioEvent::FormatChanged { instance: 99, direction: Direction::Recording, format: Some(f) },
-            ],
-            true
-        ));
+        assert_eq!(s.snapshot().endpoints.iter().find(|e| e.guid == mic).unwrap().device_format, f);
+        // An unknown device: nothing.
+        assert!(
+            !s.apply(
+                vec![AudioEvent::FormatChanged { instance: 99, direction: Direction::Recording, format: f }],
+                true
+            )
+        );
         assert_eq!(s.generation, g0 + 1);
     }
 
@@ -748,10 +746,7 @@ mod tests {
         let mut s = started();
         for i in 0..(MAX_NOTIFICATIONS as u32 + 3) {
             let f = fmt(1000 + i);
-            s.apply(
-                vec![AudioEvent::FormatChanged { instance: 2, direction: Direction::Playback, format: Some(f) }],
-                true,
-            );
+            s.apply(vec![AudioEvent::FormatChanged { instance: 2, direction: Direction::Playback, format: f }], true);
         }
         let last = s.generation;
         let d = s.drain();
@@ -783,7 +778,7 @@ mod tests {
             vec![
                 AudioEvent::StreamDeviceLost { key: 40, direction: Direction::Playback },
                 AudioEvent::Removed { instance: 5, direction: Direction::Playback },
-                AudioEvent::StreamFormatChanged { key: 41, direction: Direction::Playback },
+                AudioEvent::StreamDeviceLost { key: 41, direction: Direction::Playback },
             ],
             true
         ));
@@ -795,16 +790,16 @@ mod tests {
                 false,
                 vec![
                     StreamEvent::DeviceLost { key: 40, direction: Direction::Playback },
-                    StreamEvent::FormatChanged { key: 41, direction: Direction::Playback },
+                    StreamEvent::DeviceLost { key: 41, direction: Direction::Playback },
                 ]
             )
         );
         for k in 0..(MAX_STREAM_EVENTS as u32 + 1) {
-            s.apply(vec![AudioEvent::StreamFormatChanged { key: k, direction: Direction::Recording }], true);
+            s.apply(vec![AudioEvent::StreamDeviceLost { key: k, direction: Direction::Recording }], true);
         }
         let (lost, records) = s.drain_streams();
         assert!(lost);
         assert_eq!(records.len(), MAX_STREAM_EVENTS);
-        assert_eq!(records[0], StreamEvent::FormatChanged { key: 1, direction: Direction::Recording });
+        assert_eq!(records[0], StreamEvent::DeviceLost { key: 1, direction: Direction::Recording });
     }
 }

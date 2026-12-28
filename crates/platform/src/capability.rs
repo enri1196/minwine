@@ -134,13 +134,12 @@ pub struct Check {
 }
 
 /// SDL3 as seen by this build. SDL is always linked (D228), so its version is
-/// always known. The driver outcomes are used only when the caller asked for
-/// those probes; otherwise the report says `NotRun`.
+/// always known. The driver outcome is used only when the caller asked for
+/// that probe; otherwise the report says `NotRun`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SdlFacts {
     pub version: String,
     pub video_wayland: Outcome,
-    pub audio_pipewire: Outcome,
 }
 
 /// Which optional probes the caller asked for. Display and audio are
@@ -185,6 +184,8 @@ pub struct HostFacts {
     pub tpm: Outcome,
     pub wayland_socket: Outcome,
     pub sdl: SdlFacts,
+    /// A PipeWire server answered (D1420); used only when asked.
+    pub audio_pipewire: Outcome,
     pub requested: ProbeRequest,
 }
 
@@ -213,7 +214,7 @@ pub mod id {
     pub const WAYLAND_SOCKET: &str = "wayland.socket";
     pub const SDL_VERSION: &str = "sdl.version";
     pub const SDL_VIDEO_WAYLAND: &str = "sdl.video.wayland";
-    pub const SDL_AUDIO_PIPEWIRE: &str = "sdl.audio.pipewire";
+    pub const AUDIO_PIPEWIRE: &str = "audio.pipewire";
 }
 
 /// The io_uring opcodes Task 10's reactor requires (D218): name and check id.
@@ -305,8 +306,7 @@ const AUDIO_CHECKS: &[&str] = &[
     id::SOCKETPAIR,
     id::SCM_RIGHTS,
     id::MMAP_FIXED_NOREPLACE,
-    id::SDL_VERSION,
-    id::SDL_AUDIO_PIPEWIRE,
+    id::AUDIO_PIPEWIRE,
 ];
 
 /// The profiles of M9. `console` needs no display and no audio (D220).
@@ -314,7 +314,7 @@ pub const PROFILES: &[Profile] = &[
     Profile { name: "linux-core", purpose: "kernel facilities every M9 host needs (D216, D218)", checks: LINUX_CORE },
     Profile { name: "console", purpose: "console-only runs: no display, no audio (D220)", checks: LINUX_CORE },
     Profile { name: "gui-wayland", purpose: "native Wayland windows through SDL3 (D217)", checks: GUI_CHECKS },
-    Profile { name: "audio-pipewire", purpose: "audio through SDL3 PipeWire (D217)", checks: AUDIO_CHECKS },
+    Profile { name: "audio-pipewire", purpose: "audio through PipeWire (D217, D1420)", checks: AUDIO_CHECKS },
 ];
 
 /// The classified result of a profile.
@@ -446,13 +446,13 @@ pub fn evaluate(facts: &HostFacts) -> Report {
         Outcome::NotRun("display probe not requested (--probe-display)".into())
     };
     let audio_outcome = if facts.requested.audio {
-        facts.sdl.audio_pipewire.clone()
+        facts.audio_pipewire.clone()
     } else {
         Outcome::NotRun("audio probe not requested (--probe-audio)".into())
     };
     checks.push(check(id::SDL_VERSION, Layer::LibraryVersion, Requirement::Required, version_outcome));
     checks.push(check(id::SDL_VIDEO_WAYLAND, Layer::Backend, Requirement::Required, video_outcome));
-    checks.push(check(id::SDL_AUDIO_PIPEWIRE, Layer::Backend, Requirement::Required, audio_outcome));
+    checks.push(check(id::AUDIO_PIPEWIRE, Layer::Backend, Requirement::Required, audio_outcome));
 
     let profiles = PROFILES
         .iter()
@@ -479,7 +479,7 @@ pub fn evaluate(facts: &HostFacts) -> Report {
 }
 
 /// Facts for a host where everything the M9 core needs is present, with the
-/// pinned SDL and both backends available. Used by the tests and as a reference
+/// pinned SDL, the display and audio available. Used by the tests and as a reference
 /// point.
 #[cfg(test)]
 pub(crate) fn healthy_facts() -> HostFacts {
@@ -501,11 +501,8 @@ pub(crate) fn healthy_facts() -> HostFacts {
         syscall_user_dispatch: Outcome::Available,
         tpm: Outcome::Available,
         wayland_socket: Outcome::Available,
-        sdl: SdlFacts {
-            version: PINNED_SDL.into(),
-            video_wayland: Outcome::Available,
-            audio_pipewire: Outcome::Available,
-        },
+        sdl: SdlFacts { version: PINNED_SDL.into(), video_wayland: Outcome::Available },
+        audio_pipewire: Outcome::Available,
         requested: ProbeRequest { display: true, audio: true },
     }
 }
@@ -546,7 +543,7 @@ mod tests {
         let gui = profile(&r, "gui-wayland");
         assert!(!gui.supported, "no display probe, so no GUI claim");
         assert!(gui.missing.iter().any(|m| m.starts_with("sdl.video.wayland: not_run")));
-        assert!(profile(&r, "audio-pipewire").missing.iter().any(|m| m.starts_with("sdl.audio.pipewire: not_run")));
+        assert!(profile(&r, "audio-pipewire").missing.iter().any(|m| m.starts_with("audio.pipewire: not_run")));
     }
 
     #[test]
@@ -604,7 +601,6 @@ mod tests {
         f.sdl = SdlFacts {
             version: PINNED_SDL.into(),
             video_wayland: Outcome::Missing("no Wayland compositor reachable".into()),
-            audio_pipewire: Outcome::Available,
         };
         let r = evaluate(&f);
         assert!(r.linux_core_supported());
@@ -618,26 +614,18 @@ mod tests {
     #[test]
     fn absent_audio_leaves_core_supported_and_audio_unsupported() {
         let mut f = healthy_facts();
-        f.sdl = SdlFacts {
-            version: PINNED_SDL.into(),
-            video_wayland: Outcome::Available,
-            audio_pipewire: Outcome::Missing("PipeWire is not loadable".into()),
-        };
+        f.audio_pipewire = Outcome::Missing("cannot connect to PipeWire".into());
         let r = evaluate(&f);
         assert!(r.linux_core_supported());
         let audio = profile(&r, "audio-pipewire");
         assert!(!audio.supported);
-        assert!(audio.missing.iter().any(|m| m.starts_with("sdl.audio.pipewire: missing")));
+        assert!(audio.missing.iter().any(|m| m.starts_with("audio.pipewire: missing")));
     }
 
     #[test]
     fn a_pinned_sdl_with_both_backends_supports_the_gui_and_audio_profiles() {
         let mut f = healthy_facts();
-        f.sdl = SdlFacts {
-            version: PINNED_SDL.into(),
-            video_wayland: Outcome::Available,
-            audio_pipewire: Outcome::Available,
-        };
+        f.sdl = SdlFacts { version: PINNED_SDL.into(), video_wayland: Outcome::Available };
         let r = evaluate(&f);
         assert!(profile(&r, "gui-wayland").supported);
         assert!(profile(&r, "audio-pipewire").supported);
@@ -646,11 +634,7 @@ mod tests {
     #[test]
     fn a_different_sdl_build_fails_the_pin() {
         let mut f = healthy_facts();
-        f.sdl = SdlFacts {
-            version: "3.4.18".into(),
-            video_wayland: Outcome::Available,
-            audio_pipewire: Outcome::Available,
-        };
+        f.sdl = SdlFacts { version: "3.4.18".into(), video_wayland: Outcome::Available };
         let r = evaluate(&f);
         assert_eq!(r.check(id::SDL_VERSION).unwrap().outcome.label(), "failed");
         assert!(!profile(&r, "gui-wayland").supported);
@@ -749,11 +733,7 @@ mod tests {
     fn a_not_requested_display_probe_is_not_run_rather_than_passed() {
         let mut f = healthy_facts();
         f.requested = ProbeRequest::default();
-        f.sdl = SdlFacts {
-            version: PINNED_SDL.into(),
-            video_wayland: Outcome::Available,
-            audio_pipewire: Outcome::Available,
-        };
+        f.sdl = SdlFacts { version: PINNED_SDL.into(), video_wayland: Outcome::Available };
         let r = evaluate(&f);
         assert_eq!(r.check(id::SDL_VIDEO_WAYLAND).unwrap().outcome.label(), "not_run");
         assert!(!profile(&r, "gui-wayland").supported);

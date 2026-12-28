@@ -73,7 +73,7 @@ fn formats_parse_plain_and_extensible() {
     // More speakers than channels: the lowest are kept (FL FR FC -> FL FR).
     assert_eq!(format::parse(&ext(2, 48_000, 32, 32, 7, true)).unwrap().mask, Some(3));
     assert_eq!(format::parse(&ext(2, 48_000, 32, 32, 0, true)).unwrap().mask, Some(0));
-    // Fewer: SDL's order (D517, r4 `maskfl`).
+    // Fewer: the service's order (D517, r4 `maskfl`).
     assert_eq!(format::parse(&ext(2, 48_000, 32, 32, 1, true)).unwrap().mask, Some(0));
     // nBlockAlign is not read (D517, r4 `fs-bad-align`).
     let mut align = plain(1, 2, 48_000, 16);
@@ -118,10 +118,10 @@ fn malformed_formats_are_refused() {
 }
 
 #[test]
-fn the_mix_format_is_float_at_48000_with_sdls_channels() {
+fn the_mix_format_is_float_at_48000_with_the_device_s_channels() {
     assert_eq!(format::mix(2), STEREO);
-    assert_eq!(format::mix(0).channels, 2, "no SDL format");
-    assert_eq!(format::mix(3).channels, 2, "SDL's 3-channel layout is not Windows' order");
+    assert_eq!(format::mix(0).channels, 2, "no device format");
+    assert_eq!(format::mix(3).channels, 2, "the service's 3-channel layout is not Windows' order");
     assert_eq!((format::mix(6).channels, format::mix(6).mask), (6, Some(0x3F)));
     assert_eq!((format::mix(8).channels, format::mix(8).mask), (8, Some(0x63F)));
     assert_eq!(format::mix(1).mask, Some(0x4));
@@ -262,7 +262,7 @@ fn durations_and_frames_round_down() {
 }
 
 #[test]
-fn the_engine_period_is_sdls_device_buffer() {
+fn the_engine_period_is_the_device_s_buffer() {
     let e = Engine::of(Some(DeviceFormat { channels: 2, rate: 48_000, buffer_frames: 1024 }));
     assert_eq!(e.period_hns(), 213_334);
     assert_eq!(e.period_frames(48_000), 1024);
@@ -272,7 +272,7 @@ fn the_engine_period_is_sdls_device_buffer() {
     assert_eq!(e.capacity(2_000_000, 48_000), 9600);
     assert_eq!(e.capacity(-5, 48_000), 2048);
     assert_eq!(e.buffer_limits(48_000), (426_667, 20_000_000));
-    // The buffer minwine asks SDL for (D939): Windows' 10 ms period.
+    // The buffer the service's devices have (D939, D1420): Windows' 10 ms period.
     let windows = Engine::of(Some(DeviceFormat { channels: 2, rate: 48_000, buffer_frames: 480 }));
     assert_eq!(windows.period_hns(), 100_000);
     assert_eq!(windows.period_frames(44_100), 441);

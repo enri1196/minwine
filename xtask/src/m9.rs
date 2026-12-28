@@ -27,10 +27,11 @@ pub fn fetched(deps: &Deps) -> [&Pin; 6] {
 }
 
 /// The CMake options of the pinned SDL3 build (docs/dependencies.md §5): static
-/// library, X11 off, Wayland on, PipeWire loaded at runtime, no other audio or
-/// video backend, and no OpenGL or OpenGL ES (D1033: GDI frames go through
+/// library, X11 off, Wayland on, no audio driver but SDL's dummy and disk ones
+/// (D1420: minwine's sound is its own PipeWire client; FAudio's own tests use
+/// the dummy driver), no other video backend, and no OpenGL or OpenGL ES (D1033: GDI frames go through
 /// minwine's wl_shm presenter, D1031).
-pub const SDL_CMAKE_OPTIONS: [&str; 25] = [
+pub const SDL_CMAKE_OPTIONS: [&str; 24] = [
     "-DCMAKE_BUILD_TYPE=Release",
     "-DCMAKE_INSTALL_LIBDIR=lib",
     "-DBUILD_SHARED_LIBS=OFF",
@@ -44,8 +45,7 @@ pub const SDL_CMAKE_OPTIONS: [&str; 25] = [
     "-DSDL_WAYLAND=ON",
     "-DSDL_WAYLAND_LIBDECOR=ON",
     "-DSDL_WAYLAND_LIBDECOR_SHARED=ON",
-    "-DSDL_PIPEWIRE=ON",
-    "-DSDL_PIPEWIRE_SHARED=ON",
+    "-DSDL_PIPEWIRE=OFF",
     "-DSDL_PULSEAUDIO=OFF",
     "-DSDL_ALSA=OFF",
     "-DSDL_JACK=OFF",
@@ -58,13 +58,9 @@ pub const SDL_CMAKE_OPTIONS: [&str; 25] = [
     "-DSDL_RPATH=OFF",
 ];
 
-/// minwine's patches to the pinned SDL source (D497, D1100, D1105), applied in this order
+/// minwine's patches to the pinned SDL source (D1100, D1105; D497's was dropped by D1420), applied in this order
 /// by `sdl-build`: the path under the repository and the file's SHA-256.
-pub const SDL_PATCHES: [(&str, &str); 3] = [
-    (
-        "xtask/patches/sdl-3.4.20-pipewire-dont-reconnect.patch",
-        "1aa61209be761c64eee00e8aadff7ece846f4071d51163e6dcd55d65eece759b",
-    ),
+pub const SDL_PATCHES: [(&str, &str); 2] = [
     (
         "xtask/patches/sdl-3.4.20-wayland-released-output.patch",
         "6cde329a039c024c376b184274579fb5e34d1e3230b67fd4ee5c79224e017702",
@@ -148,7 +144,7 @@ pub fn sdl_build(root: &Path) -> Result<()> {
     let prefix_arg = format!("-DCMAKE_INSTALL_PREFIX={}", prefix.display());
     // `.cargo/config.toml` sets PKG_CONFIG_LIBDIR for every process cargo starts,
     // including this one. That path is the prefix this build has not made yet, so
-    // SDL's configure would see no Wayland, PipeWire or X11 modules. The SDL build
+    // SDL's configure would see no Wayland modules. The SDL build
     // must use the host's pkg-config for its dependencies; `sdl3-sys` reads the
     // pinned prefix later, through the same variable, in its own build.
     util::run(

@@ -1,6 +1,6 @@
 //! Operation 114's selectors over a mock stream backend and a fake reactor
 //! (D469, D475): argument checks, the status of each refusal, the records,
-//! the relay, the audio waker and the bounds. No SDL, no timing.
+//! the relay, the audio waker and the bounds. No PipeWire, no timing.
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
@@ -10,7 +10,7 @@ use guest_mem::{GuestMemoryExt, VecMemory, field, to_bytes};
 use nt_layer::pending::{AsyncJob, CancelTicket};
 use platform::audio::{AudioDevice, AudioEvent, Command as A, SampleFormat};
 use platform::service::{Backend, Owner};
-use sys::sdl::audio::{StreamCounters, StreamSpec, Target};
+use sys::audio::{StreamCounters, StreamSpec, Target};
 
 use super::*;
 
@@ -46,7 +46,7 @@ struct Dev {
     wake: OwnedFd,
 }
 
-/// One mock SDL stream: the test moves its device explicitly.
+/// One mock stream: the test moves its device explicitly.
 #[derive(Clone, Debug)]
 struct Mock(Arc<Mutex<Dev>>);
 
@@ -63,13 +63,7 @@ fn mock(id: u64) -> Mock {
 
 impl Mock {
     fn new(direction: Direction, spec: StreamSpec) -> Self {
-        let format = DeviceFormat {
-            sdl_format: 0x8120,
-            format: Some(SampleFormat::F32),
-            channels: 2,
-            freq: 48000,
-            sample_frames: 480,
-        };
+        let format = DeviceFormat { format: Some(SampleFormat::F32), channels: 2, freq: 48000, sample_frames: 480 };
         Mock(Arc::new(Mutex::new(Dev {
             direction,
             spec,
@@ -139,16 +133,10 @@ impl StreamBackend for Mock {
     fn queued_bytes(&self) -> Result<usize, String> {
         Ok(self.dev().queue.len())
     }
-    fn available_bytes(&self) -> Result<usize, String> {
-        Ok(self.dev().queue.len())
-    }
     fn clear(&self) -> Result<(), String> {
         let mut d = self.dev();
         d.queue.clear();
         d.written = false;
-        Ok(())
-    }
-    fn flush(&self) -> Result<(), String> {
         Ok(())
     }
     fn pause(&self) -> Result<(), String> {
@@ -512,7 +500,7 @@ fn a_playback_stream_through_the_bridge() {
     assert_eq!((u32_at(16), u32_at(20)), (4800, 200), "capacity, padding");
     assert_eq!((u64_at(24), u64_at(32)), (500, 300), "written, consumed");
     assert_eq!((u64_at(40), u64_at(48)), (0, 0));
-    assert_eq!((u32_at(56), u32_at(60)), (480, 1), "SDL's buffer, the format known");
+    assert_eq!((u32_at(56), u32_at(60)), (480, 1), "the period, the format known");
     assert_eq!((u32_at(64), u32_at(68), u32_at(72), u32_at(76)), (0x8120, 2, 48000, 480));
     assert_eq!((u64_at(80), u64_at(88)), (40_000_007, 50_000_007), "QPC units");
     assert_eq!(u64_at(112), 1, "one overflow");
@@ -616,7 +604,7 @@ fn the_records_carry_every_field_at_the_abi_offsets() {
     want[16..20].copy_from_slice(&13u32.to_le_bytes());
     assert_eq!(to_bytes(&open_record(0x0102_0304_0506_0708, 11, 12, 13)), want, "u32 0 at 20");
 
-    let format = DeviceFormat { sdl_format: 0x8120, format: None, channels: 6, freq: 44_100, sample_frames: 512 };
+    let format = DeviceFormat { format: Some(SampleFormat::F32), channels: 6, freq: 44_100, sample_frames: 512 };
     let status = StreamStatus {
         direction: Direction::Recording,
         state: StreamState::Invalidated,
@@ -740,7 +728,7 @@ fn the_event_selector_sets_replaces_and_clears_a_streams_event() {
     wake();
     wake();
     assert_eq!(counts(), (3, 6));
-    // No stream lock, no SDL, no new watch.
+    // No stream lock, no backend, no new watch.
     assert_eq!(fake.count(), 1);
     assert_eq!(m.dev().queue.len(), 0);
     // A stale, closed or malformed id: refused before the handle is looked
@@ -773,13 +761,7 @@ struct Sound {
 }
 
 fn device(instance: u32, direction: Direction, name: &str) -> AudioDevice {
-    let format = DeviceFormat {
-        sdl_format: 0x8010,
-        format: Some(SampleFormat::S16),
-        channels: 2,
-        freq: 44100,
-        sample_frames: 1024,
-    };
+    let format = DeviceFormat { format: Some(SampleFormat::S16), channels: 2, freq: 44100, sample_frames: 1024 };
     AudioDevice { instance, direction, name: name.into(), format }
 }
 
@@ -927,6 +909,14 @@ fn endpoints_notifications_and_device_loss_through_the_waker() {
     });
     assert_eq!(call(&[sel::NOTIFICATIONS, OUT, 64]), 64 << 32 | sel::LOST);
     assert_eq!(call(&[sel::NOTIFICATIONS, OUT, 64]), 0);
+    // PipeWire itself goes: the next call logs it, once.
+    assert!(lock(&h.logs).is_empty());
+    lock(&records).push(AudioEvent::ServerLost("PipeWire went away: x".into()));
+    until("the loss to reach the runtime", || s.server_lost.get().is_some());
+    for _ in 0..2 {
+        assert_eq!(call(&[sel::NOTIFICATIONS, OUT, 64]), 0);
+        assert_eq!(*lock(&h.logs), ["restriction audio-unavailable: PipeWire went away: x"]);
+    }
     // The process ends: every stream closes before the platform stops.
     s.close_all();
     assert!(s.table.is_empty());

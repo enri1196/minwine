@@ -45,8 +45,8 @@ pub const BUFFERFLAGS_TIMESTAMP_ERROR: u32 = 0x4;
 /// 100-ns units per second (`REFERENCE_TIME`).
 pub const HNS_PER_SEC: u64 = 10_000_000;
 
-/// The engine period when SDL reports no device format: 480 frames at the
-/// mix rate, the SDL device buffer minwine asks for (10 ms, Windows'
+/// The engine period when the record has no device format: 480 frames at the
+/// mix rate, the service's device buffer (10 ms, Windows'
 /// shared-mode engine period, D939; D483 item 5).
 pub const FALLBACK_BUFFER_FRAMES: u32 = 480;
 
@@ -91,7 +91,7 @@ pub fn convert_down(frames: u64, from: u32, to: u32) -> u64 {
     u64::try_from(u128::from(frames) * u128::from(to) / u128::from(from)).unwrap_or(u64::MAX)
 }
 
-/// The engine: SDL's device buffer for the endpoint, the period every
+/// The engine: the service's device buffer for the endpoint, the period every
 /// client of it sees (D483 item 5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Engine {
@@ -100,7 +100,7 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// From the endpoint record's SDL device format, or the fallback.
+    /// From the endpoint record's device format, or the fallback.
     pub fn of(device: Option<DeviceFormat>) -> Engine {
         match device {
             Some(d) => Engine { buffer_frames: d.buffer_frames, rate: d.rate },

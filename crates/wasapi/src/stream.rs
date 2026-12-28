@@ -38,14 +38,14 @@ pub struct Status {
     pub capacity: u32,
     pub padding: u32,
     pub written: u64,
-    /// Playback: frames SDL took, the position (D468).
+    /// Playback: frames PipeWire took, the position (D468).
     pub consumed: u64,
     /// Capture: frames handed to the guest since the last Reset.
     pub delivered: u64,
-    /// Capture: frames SDL put into the stream since the last Reset,
+    /// Capture: frames PipeWire put into the stream since the last Reset,
     /// discarded ones included: the capture position (D488).
     pub captured: u64,
-    /// SDL's device rate, when the record says the device format is known.
+    /// The device's rate, when the record says the device format is known.
     pub device_rate: Option<u32>,
     /// The query's time, performance-counter units (100 ns, D475 item 9).
     pub query_time: u64,

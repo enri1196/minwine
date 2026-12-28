@@ -8,23 +8,19 @@ use super::*;
 use crate::audio::SampleFormat;
 use crate::audio::format::{FormatTag, speaker};
 
-/// The mock SDL stream's state.
+/// The mock stream's state.
 #[derive(Debug)]
 struct Dev {
     direction: Direction,
     target: Target,
     spec: StreamSpec,
-    map: Option<Vec<i32>>,
-    /// SDL's side, in bytes.
+    positions: Vec<Position>,
+    /// The backend's side, in bytes.
     queue: VecDeque<u8>,
-    /// Frames SDL's resampler keeps back until a flush (D473).
-    hold: usize,
-    flushed: bool,
     running: bool,
     written: bool,
     counters: StreamCounters,
     wakes: u64,
-    flushes: u64,
     puts: Vec<Vec<u8>>,
     gain: f32,
     format: DeviceFormat,
@@ -64,9 +60,8 @@ impl Mock {
             return;
         }
         let fb = Self::fb(&d);
-        let held = if d.flushed { 0 } else { (d.hold * fb).min(d.queue.len()) };
         let total = frames * fb;
-        let taken = total.min(d.queue.len() - held);
+        let taken = total.min(d.queue.len());
         d.queue.drain(..taken);
         let short = total - taken;
         d.counters.frames += (taken / fb) as u64;
@@ -107,11 +102,10 @@ impl StreamBackend for Mock {
     fn put(&self, bytes: &[u8]) -> Result<(), String> {
         let mut d = self.dev();
         assert_eq!(d.direction, Direction::Playback);
-        assert_eq!(bytes.len() % Self::fb(&d), 0, "whole SDL frames");
+        assert_eq!(bytes.len() % Self::fb(&d), 0, "whole frames");
         d.queue.extend(bytes);
         d.puts.push(bytes.to_vec());
         d.written = true;
-        d.flushed = false;
         Ok(())
     }
     fn get(&self, out: &mut [u8]) -> Result<usize, String> {
@@ -127,19 +121,10 @@ impl StreamBackend for Mock {
     fn queued_bytes(&self) -> Result<usize, String> {
         Ok(self.dev().queue.len())
     }
-    fn available_bytes(&self) -> Result<usize, String> {
-        Ok(self.dev().queue.len())
-    }
     fn clear(&self) -> Result<(), String> {
         let mut d = self.dev();
         d.queue.clear();
         d.written = false;
-        Ok(())
-    }
-    fn flush(&self) -> Result<(), String> {
-        let mut d = self.dev();
-        d.flushed = true;
-        d.flushes += 1;
         Ok(())
     }
     fn pause(&self) -> Result<(), String> {
@@ -178,7 +163,7 @@ struct Fixture {
     table: StreamTable<Mock>,
     opened: Vec<Mock>,
     next_key: u32,
-    /// SDL's device buffer for the next open.
+    /// The device under the next open.
     device: DeviceFormat,
     /// The active endpoints: GUID, direction, instance.
     endpoints: Vec<(Guid, Direction, u32)>,
@@ -188,13 +173,7 @@ const SINK: Guid = Guid { data1: 1, data2: 0, data3: 0, data4: [0; 8] };
 const MIC: Guid = Guid { data1: 2, data2: 0, data3: 0, data4: [0; 8] };
 
 fn device(freq: u32, sample_frames: u32) -> DeviceFormat {
-    DeviceFormat {
-        sdl_format: SampleFormat::F32.sdl(),
-        format: Some(SampleFormat::F32),
-        channels: 2,
-        freq,
-        sample_frames,
-    }
+    DeviceFormat { format: Some(SampleFormat::F32), channels: 2, freq, sample_frames }
 }
 
 impl Fixture {
@@ -217,20 +196,17 @@ impl Fixture {
         let r = self.table.open_with(
             request,
             |d, g| endpoints.iter().find(|e| e.0 == *g && e.1 == d).map(|e| e.2),
-            |direction, target, spec, map| {
+            |direction, target, spec, positions| {
                 let m = Mock(Arc::new(Mutex::new(Dev {
                     direction,
                     target,
                     spec,
-                    map: map.map(<[i32]>::to_vec),
+                    positions: positions.to_vec(),
                     queue: VecDeque::new(),
-                    hold: 0,
-                    flushed: false,
                     running: false,
                     written: false,
                     counters: StreamCounters::default(),
                     wakes: 0,
-                    flushes: 0,
                     puts: Vec::new(),
                     gain: 1.0,
                     format,
@@ -306,7 +282,7 @@ fn ids_are_slot_and_generation_and_never_name_a_new_stream() {
     assert_eq!(c.generation, a.generation + 1);
     assert_eq!(fx.table.start(a), Err(StreamError::BadId));
     assert!(fx.table.status(c).is_ok());
-    assert_eq!(Arc::strong_count(&fx.opened[0].0), 1, "the first stream's SDL side went");
+    assert_eq!(Arc::strong_count(&fx.opened[0].0), 1, "the first stream's backend went");
 }
 
 #[test]
@@ -321,13 +297,13 @@ fn sixty_four_streams_at_most() {
         capacity: 0,
     });
     assert_eq!(r.unwrap_err(), StreamError::TooMany);
-    assert_eq!(fx.opened.len(), MAX_STREAMS, "refused before SDL was asked");
+    assert_eq!(fx.opened.len(), MAX_STREAMS, "refused before the backend was asked");
     fx.table.close(ids[17]).unwrap();
     let (id, _) = fx.playback(f32_stereo(), 0);
     assert_eq!(id.slot, 17);
     fx.table.close_all();
     assert!(fx.table.is_empty());
-    assert!(fx.opened.iter().all(|m| Arc::strong_count(&m.0) == 1), "every SDL stream dropped");
+    assert!(fx.opened.iter().all(|m| Arc::strong_count(&m.0) == 1), "every stream dropped");
 }
 
 #[test]
@@ -348,8 +324,8 @@ fn opening_refuses_bad_formats_endpoints_and_capacities() {
     req.endpoint = Endpoint::Fixed(SINK);
     req.capacity = 96_001;
     assert_eq!(fx.open(&req).unwrap_err(), StreamError::Capacity { requested: 96_001, min: 0, max: 96_000 });
-    assert!(fx.opened.is_empty(), "nothing reached SDL");
-    // A fixed stream opens on the endpoint's SDL instance; a following one
+    assert!(fx.opened.is_empty(), "nothing reached the backend");
+    // A fixed stream opens on the endpoint's instance; a following one
     // on the default.
     req.capacity = 0;
     let (_, m) = fx.open(&req).unwrap();
@@ -363,7 +339,7 @@ fn opening_refuses_bad_formats_endpoints_and_capacities() {
 #[test]
 fn capacity_is_one_device_buffer_to_two_seconds() {
     let mut fx = Fixture::new();
-    // SDL's buffer of 1024 frames at 44100 Hz is 1115 frames at 48000.
+    // A period of 1024 frames at 44100 Hz is 1115 frames at 48000.
     fx.device = device(44100, 1024);
     let req = |capacity| OpenRequest {
         direction: Direction::Playback,
@@ -372,7 +348,7 @@ fn capacity_is_one_device_buffer_to_two_seconds() {
         capacity,
     };
     assert_eq!(fx.open(&req(0)).unwrap().0.capacity, 1115, "0 asks for the minimum");
-    assert_eq!(fx.open(&req(1000)).unwrap().0.capacity, 1115, "raised to at least one SDL buffer");
+    assert_eq!(fx.open(&req(1000)).unwrap().0.capacity, 1115, "raised to at least one period");
     assert_eq!(fx.open(&req(1115)).unwrap().0.capacity, 1115);
     assert_eq!(fx.open(&req(96_000)).unwrap().0.capacity, 96_000, "two seconds");
     // A device buffer longer than two seconds leaves no capacity.
@@ -381,7 +357,7 @@ fn capacity_is_one_device_buffer_to_two_seconds() {
     let r = fx.open(&OpenRequest { format: WaveFormat { rate: 1000, ..f32_stereo() }, ..req(0) });
     assert_eq!(r.unwrap_err(), StreamError::Capacity { requested: 0, min: 4000, max: 2000 });
     assert_eq!(fx.opened.len(), n + 1);
-    assert_eq!(Arc::strong_count(&fx.opened[n].0), 1, "the SDL stream it opened is closed");
+    assert_eq!(Arc::strong_count(&fx.opened[n].0), 1, "the stream it opened is closed");
     assert_eq!(fx.table.len(), 4);
 }
 
@@ -457,7 +433,7 @@ fn reset_only_when_stopped_starts_a_new_epoch() {
     fx.table.reset(id).unwrap();
     let st = fx.table.status(id).unwrap();
     assert_eq!((st.epoch, st.padding, st.written, st.consumed), (1, 0, 0, 0));
-    assert_eq!(m.queued_frames(), 0, "SDL's queue cleared");
+    assert_eq!(m.queued_frames(), 0, "the queue cleared");
     fx.table.write(id, 100, bytes(1)).unwrap();
     fx.table.start(id).unwrap();
     m.take(60);
@@ -498,11 +474,11 @@ fn a_failed_copy_changes_nothing() {
 }
 
 #[test]
-fn packed_24_bit_is_widened_and_padding_counts_sdl_frames() {
+fn packed_24_bit_is_widened_and_padding_counts_whole_frames() {
     let mut fx = Fixture::new();
     let format = WaveFormat { bits_per_sample: 24, valid_bits: 24, ..s16_stereo() };
     let (id, m) = fx.playback(format, 1000);
-    assert_eq!(m.dev().spec.format, SampleFormat::S32, "SDL sees S32");
+    assert_eq!(m.dev().spec.format, SampleFormat::S32, "the stream has S32");
     // Two frames: samples 0x010203, 0x040506, 0x070809, -1.
     let guest = [0x03, 0x02, 0x01, 0x06, 0x05, 0x04, 0x09, 0x08, 0x07, 0xFF, 0xFF, 0xFF];
     fx.table
@@ -515,7 +491,7 @@ fn packed_24_bit_is_widened_and_padding_counts_sdl_frames() {
     let put = m.dev().puts[0].clone();
     let samples: Vec<i32> = put.as_chunks::<4>().0.iter().map(|&c| i32::from_le_bytes(c)).collect();
     assert_eq!(samples, [0x0102_0300, 0x0405_0600, 0x0708_0900, -256]);
-    // SDL queued 16 bytes: 2 frames of SDL's 8, not 16 / 6.
+    // 16 bytes queued: 2 frames of the stream's 8, not 16 / 6.
     assert_eq!(fx.table.status(id).unwrap().padding, 2);
     // 24 valid bits in 32: S32 as it is, nothing widened.
     let format = WaveFormat { bits_per_sample: 32, valid_bits: 24, ..s16_stereo() };
@@ -550,13 +526,13 @@ fn capture_narrows_24_bit_back() {
 }
 
 #[test]
-fn channel_masks_reach_sdl_as_a_channel_map() {
+fn channel_masks_reach_the_backend_as_positions() {
     let mut fx = Fixture::new();
     let format = WaveFormat { channels: 6, channel_mask: Some(0x22F), ..s16_stereo() };
     let (_, m) = fx.playback(format, 1000);
-    assert_eq!(m.dev().map, Some(vec![0, 1, 2, 3, 5, 4]));
+    assert_eq!(m.dev().positions[4..], [Position::BackRight, Position::SideLeft], "the guest's order");
     let (_, m) = fx.playback(WaveFormat { channel_mask: Some(0x3), ..s16_stereo() }, 1000);
-    assert_eq!(m.dev().map, None, "SDL's order needs no map");
+    assert_eq!(m.dev().positions, [Position::FrontLeft, Position::FrontRight]);
     let refused = WaveFormat { channel_mask: Some(speaker::FRONT_LEFT | speaker::TOP_CENTER), ..s16_stereo() };
     let r = fx.open(&OpenRequest {
         direction: Direction::Playback,
@@ -576,7 +552,7 @@ fn gain_and_per_channel_factors() {
     let mut fx = Fixture::new();
     let (id, m) = fx.playback(s16_stereo(), 1000);
     fx.table.set_gain(id, 0.25, Some(&[1.0, 0.5])).unwrap();
-    assert_eq!(m.dev().gain, 0.25, "SDL's scalar gain");
+    assert_eq!(m.dev().gain, 0.25, "the scalar gain");
     let frame: Vec<u8> = [1000i16, 1000].iter().flat_map(|v| v.to_le_bytes()).collect();
     let f = frame.clone();
     fx.table
@@ -607,71 +583,20 @@ fn gain_and_per_channel_factors() {
 }
 
 #[test]
-fn underflows_and_d473_s_flush_of_a_drained_stream() {
+fn a_starved_stream_drains_whole_and_counts_underflows() {
     let mut fx = Fixture::new();
     let (id, m) = fx.playback(f32_stereo(), 4800);
-    // SDL's resampler keeps 7 frames back until a flush.
-    m.dev().hold = 7;
     fx.table.write(id, 480, bytes(1)).unwrap();
     fx.table.start(id).unwrap();
     m.take(256);
-    let w = fx.table.on_wake(id).unwrap();
-    assert_eq!(w, WakeOutcome { signal: true, flushed: false, trimmed: 0 }, "fed: no flush");
+    assert_eq!(fx.table.on_wake(id).unwrap(), WakeOutcome { signal: true, trimmed: 0 });
     m.take(256);
     let st = fx.table.status(id).unwrap();
-    assert_eq!((st.padding, st.underflows), (7, 1), "drained to the held frames, an underflow counted");
-    assert_eq!(st.silent_frames, 256 - (224 - 7));
-    // The relay's wake flushes it; the held frames then play.
-    let w = fx.table.on_wake(id).unwrap();
-    assert!(w.signal && w.flushed);
-    assert_eq!(m.dev().flushes, 1);
-    m.take(256);
-    let st = fx.table.status(id).unwrap();
-    assert_eq!((st.padding, st.written, st.consumed), (0, 480, 480), "padding reached 0");
-    assert_eq!(st.underflows, 2);
-    // Empty and still starving: underflows, but nothing left to flush.
-    let w = fx.table.on_wake(id).unwrap();
-    assert!(w.signal && !w.flushed);
-    assert_eq!(m.dev().flushes, 1);
+    assert_eq!((st.padding, st.written, st.consumed), (0, 480, 480), "the last frames went too");
+    assert_eq!((st.underflows, st.silent_frames), (1, 32));
+    assert!(fx.table.on_wake(id).unwrap().signal);
     // No callback since: nothing to signal.
     assert_eq!(fx.table.on_wake(id).unwrap(), WakeOutcome::default());
-}
-
-#[test]
-fn a_fed_stream_is_never_flushed() {
-    let mut fx = Fixture::new();
-    let (id, m) = fx.playback(f32_stereo(), 4800);
-    m.dev().hold = 7;
-    fx.table.write(id, 1024, bytes(1)).unwrap();
-    fx.table.start(id).unwrap();
-    for _ in 0..50 {
-        m.take(256);
-        fx.table.write(id, 256, bytes(1)).unwrap();
-        let w = fx.table.on_wake(id).unwrap();
-        assert!(w.signal && !w.flushed);
-    }
-    let st = fx.table.status(id).unwrap();
-    assert_eq!((st.underflows, m.dev().flushes), (0, 0));
-    assert_eq!(st.consumed, st.written - u64::from(st.padding));
-}
-
-#[test]
-fn a_stopped_or_unwritten_stream_is_not_flushed() {
-    let mut fx = Fixture::new();
-    let (id, m) = fx.playback(f32_stereo(), 4800);
-    m.dev().hold = 7;
-    fx.table.write(id, 100, bytes(1)).unwrap();
-    fx.table.start(id).unwrap();
-    m.take(256);
-    // The underflow was counted while running, but the stream stopped
-    // before the relay's wake: no flush (D473: running).
-    fx.table.stop(id).unwrap();
-    let w = fx.table.on_wake(id).unwrap();
-    assert!(!w.flushed);
-    assert_eq!(fx.table.status(id).unwrap().padding, 7);
-    // Nor once it runs again without another underflow.
-    fx.table.start(id).unwrap();
-    assert!(!fx.table.on_wake(id).unwrap().flushed);
 }
 
 #[test]
@@ -715,7 +640,7 @@ fn capture_trims_the_oldest_excess_and_flags_one_discontinuity() {
     m.deliver(700, 2);
     // The relay finds 1500 waiting: the oldest 500 go.
     let w = fx.table.on_wake(id).unwrap();
-    assert_eq!(w, WakeOutcome { signal: true, flushed: false, trimmed: 500 });
+    assert_eq!(w, WakeOutcome { signal: true, trimmed: 500 });
     let st = fx.table.status(id).unwrap();
     assert_eq!((st.padding, st.captured, st.discontinuities), (1000, 1500, 1));
     let mut first = None;
@@ -808,7 +733,7 @@ fn a_following_stream_is_rerouted_with_its_counters_and_epoch() {
         OpenRequest { direction: Direction::Playback, endpoint: Endpoint::Default, format: f32_stereo(), capacity: 0 };
     let (o, m) = fx.open(&req).unwrap();
     let id = o.id;
-    let (fixed, fm) = fx.playback(f32_stereo(), 1000);
+    let (fixed, _) = fx.playback(f32_stereo(), 1000);
     let (cap, _) = fx.open(&OpenRequest { direction: Direction::Recording, ..req }).map(|(o, m)| (o.id, m)).unwrap();
     fx.table.write(id, 300, bytes(1)).unwrap();
     fx.table.start(id).unwrap();
@@ -821,19 +746,8 @@ fn a_following_stream_is_rerouted_with_its_counters_and_epoch() {
         |_, _| true,
     );
     assert_eq!(n, [StreamNotice { id, change: StreamChange::Rerouted }]);
-    // SDL's format change of a following stream's device: rerouted; of a
-    // fixed stream's device: nothing to tell.
-    let n = fx.table.apply_stream_events(
-        false,
-        &[
-            StreamEvent::FormatChanged { key: m.key(), direction: Direction::Playback },
-            StreamEvent::FormatChanged { key: fm.key(), direction: Direction::Playback },
-        ],
-        |_, _| true,
-    );
-    assert_eq!(n, [StreamNotice { id, change: StreamChange::Rerouted }]);
     let after = fx.table.status(id).unwrap();
-    assert_eq!(after.reroutes, 2);
+    assert_eq!(after.reroutes, 1);
     assert_eq!(
         (after.state, after.epoch, after.written, after.consumed),
         (before.state, before.epoch, before.written, before.consumed)
@@ -855,7 +769,7 @@ fn an_invalidated_stream_s_wake_signals_once() {
         |_, _| true,
     );
     let w = fx.table.on_wake(id).unwrap();
-    assert!(w.signal && !w.flushed, "found invalidated");
+    assert!(w.signal, "found invalidated");
     assert_eq!(fx.table.on_wake(id).unwrap(), WakeOutcome::default());
 }
 
@@ -875,7 +789,7 @@ fn ran(fx: &mut Fixture, taken: usize) -> (StreamId, Mock) {
 }
 
 #[test]
-fn a_closed_playback_stream_keeps_what_sdl_took_until_its_deadline() {
+fn a_closed_playback_stream_keeps_what_was_taken_until_its_deadline() {
     let mut fx = Fixture::new();
     let (id, m) = ran(&mut fx, 480);
     assert_eq!(m.queued_frames(), 520);
@@ -886,16 +800,16 @@ fn a_closed_playback_stream_keeps_what_sdl_took_until_its_deadline() {
     assert!(fx.table.is_empty());
     // What the engine had not read is gone; the device keeps running, so
     // what it took still plays.
-    assert_eq!(m.queued_frames(), 0, "SDL's queue cleared");
+    assert_eq!(m.queued_frames(), 0, "the queue cleared");
     assert!(m.dev().running, "the logical device is left as it was");
     assert_eq!(
         (fx.table.draining(), Arc::strong_count(&m.0)),
         (1, 3),
-        "the SDL stream is kept (and the fixture's and this test's clones)"
+        "the stream is kept (and the fixture's and this test's clones)"
     );
     // At its deadline (at most MAX_DRAIN away) it goes.
     assert_eq!(fx.table.reap_drained(Instant::now() + MAX_DRAIN), 1);
-    assert_eq!((fx.table.draining(), Arc::strong_count(&m.0)), (0, 2), "the SDL stream went");
+    assert_eq!((fx.table.draining(), Arc::strong_count(&m.0)), (0, 2), "the stream went");
 }
 
 #[test]
@@ -970,7 +884,7 @@ fn close_all_waits_for_the_drains_then_drops_everything() {
     assert_eq!(fx.table.draining(), 0);
     assert_eq!(om.queued_frames(), 0, "the open stream's unread frames cleared");
     for m in [&cm, &om, &idle] {
-        assert_eq!(Arc::strong_count(&m.0), 2, "every SDL stream dropped");
+        assert_eq!(Arc::strong_count(&m.0), 2, "every stream dropped");
     }
     assert!(waited >= Duration::from_millis(20) - Duration::from_millis(1), "its drain time: {waited:?}");
 }

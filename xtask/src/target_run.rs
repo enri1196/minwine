@@ -81,7 +81,8 @@
 //! `MINWINE_LOOKUP_MISSES` naming `<run>/lookup-misses` (a `launch` step's,
 //! `<run>/launched-lookup-misses`), minwine's lookup-miss log (D745), and
 //! `result.json` names the logs that were written. Nothing may play audio:
-//! SDL's audio driver is `dummy`, PulseAudio and PipeWire are out of reach
+//! PulseAudio and PipeWire are out of reach, minwine's own client (D1420)
+//! included, an SDL a program or Proton brings uses its `dummy` driver
 //! (the owned runtime directory has no sockets of theirs; `PULSE_SERVER` and
 //! `PIPEWIRE_REMOTE` name nothing), and Proton's winepulse and winealsa are
 //! disabled.
@@ -135,8 +136,8 @@
 //! with the instance's runtime directory, so the compositor and PipeWire
 //! share it. Engines join through `XDG_RUNTIME_DIR` and
 //! `PIPEWIRE_RUNTIME_DIR`; `PIPEWIRE_REMOTE` is unset and `PULSE_SERVER`
-//! names a missing socket. minwine picks SDL's PipeWire driver itself
-//! (D467); Proton's winepulse is disabled and winealsa reaches the instance
+//! names a missing socket. minwine is a PipeWire client itself
+//! (D1420); Proton's winepulse is disabled and winealsa reaches the instance
 //! through ALSA's default device (pipewire-alsa). At the end the runner
 //! touches `audio/stop` and waits; `audio/sink.wav` and `audio/stats.txt`
 //! stay. The user's own PipeWire is never named.
@@ -1360,7 +1361,8 @@ fn session_env(runtime: &Path, display: &str, token: &str, audio: bool) -> Sessi
     let mut set =
         vec![("XDG_RUNTIME_DIR".to_string(), rt.clone()), ("WAYLAND_DISPLAY".to_string(), display.to_string())];
     if audio {
-        // minwine names SDL's PipeWire driver itself (D467).
+        // minwine is a PipeWire client itself (D1420); these reach only an
+        // SDL the program or Proton brings.
         remove.extend(SDL_AUDIO_VARS.iter().map(|s| s.to_string()));
         set.push(("PIPEWIRE_RUNTIME_DIR".to_string(), rt.clone()));
         set.push(("PULSE_SERVER".to_string(), format!("unix:{rt}/no-audio")));

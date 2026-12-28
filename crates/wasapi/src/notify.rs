@@ -119,11 +119,11 @@ impl Formats {
         }
     }
 
-    /// Record that endpoint `guid` of `flow` has SDL's `sdl_channels` (0
-    /// when SDL reports none); true when the property's value differs from
+    /// Record that endpoint `guid` of `flow` has a device of `device_channels` (0
+    /// when PipeWire reports none); true when the property's value differs from
     /// the one recorded before, or none was.
-    pub fn update(&mut self, flow: Flow, guid: &Guid, sdl_channels: u32) -> bool {
-        let ch = format::mix_channels(sdl_channels);
+    pub fn update(&mut self, flow: Flow, guid: &Guid, device_channels: u32) -> bool {
+        let ch = format::mix_channels(device_channels);
         let f = Self::key(flow);
         if let Some(e) = self.seen[..self.n].iter_mut().find(|e| e.0 == f && e.1 == *guid) {
             let changed = e.2 != ch;
@@ -141,7 +141,7 @@ impl Formats {
 
     /// Remember a value without reporting (the table read when the worker
     /// starts, and an added endpoint).
-    pub fn know(&mut self, flow: Flow, guid: &Guid, sdl_channels: u32) {
-        let _ = self.update(flow, guid, sdl_channels);
+    pub fn know(&mut self, flow: Flow, guid: &Guid, device_channels: u32) {
+        let _ = self.update(flow, guid, device_channels);
     }
 }

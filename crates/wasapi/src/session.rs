@@ -92,7 +92,7 @@ pub fn good_level(level: f32) -> bool {
     (0.0..=1.0).contains(&level)
 }
 
-/// GAIN's arguments for a render stream (D489 item 5): SDL's scalar gain,
+/// GAIN's arguments for a render stream (D489 item 5): the scalar gain,
 /// and the per-channel factors (`count` 0: none).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gain {

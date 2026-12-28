@@ -24,7 +24,7 @@
 //! - `audio-loopback` starts its own PipeWire and WirePlumber, never the
 //!   user's session (`loopback`, D470, D476): it is absent only when the
 //!   tools are missing, and an instance that does not come up is an
-//!   `error`. Inside it run the analyser's self-test, the real-SDL tests of
+//!   `error`. Inside it run the analyser's self-test, the real-PipeWire tests of
 //!   `sys` and `platform`, then the guest cases, each with the recorder and
 //!   injector its `case.txt` declares and the capture analysed (`tone`).
 //! - `physical-audio` joins the user's PipeWire session as a client only
@@ -74,9 +74,9 @@ pub const OUT_DIR: &str = "target/m9/task-05/check";
 pub const UNIT_PACKAGES: [&str; 4] = ["xtask", "nt-layer", "platform", "registry"];
 /// The bound on one `unit-mock` package run.
 const UNIT_TIMEOUT: Duration = Duration::from_secs(1800);
-/// The bound on one real-SDL host test run of `audio-loopback`.
+/// The bound on one real-PipeWire host test run of `audio-loopback`.
 const HOST_TEST_TIMEOUT: Duration = Duration::from_secs(600);
-/// The real-SDL host tests `audio-loopback` runs inside its instance (D470).
+/// The real-PipeWire host tests `audio-loopback` runs inside its instance (D470).
 pub const LOOPBACK_HOST_TESTS: [&str; 2] = ["sys", "platform"];
 /// How long a nested compositor may take to create its socket.
 pub(crate) const COMPOSITOR_START: Duration = Duration::from_secs(15);
@@ -1270,10 +1270,10 @@ fn judge_captures(o: &mut Outcome, grabs: Grabs, reference: Option<&Path>) {
 
 /// The outcomes `audio-loopback` reports before its guest cases (D476 item 1).
 pub const LOOPBACK_OUTCOMES: [&str; 4] =
-    ["host:pipewire-instance", "host:analyser-smoke", "host:sys/sdl_audio", "host:platform/sdl_audio"];
+    ["host:pipewire-instance", "host:analyser-smoke", "host:sys/pipewire_audio", "host:platform/pipewire_audio"];
 
 /// Run `audio-loopback`: start the owned instance, run the analyser's
-/// self-test and the real-SDL host tests inside it, then each guest case
+/// self-test and the PipeWire host tests inside it, then each guest case
 /// with its recorder and injector, and stop the instance (D470, D476).
 fn audio_loopback(
     root: &Path,
@@ -1309,7 +1309,7 @@ fn audio_loopback(
             "-p",
             pkg,
             "--test",
-            "sdl_audio",
+            "pipewire_audio",
             "--no-run",
         ]))?;
     }
@@ -1346,7 +1346,9 @@ fn audio_loopback(
                             Outcome::new(&c.name, Status::Error, Execution::None, c.host.release.contains(&profile))
                         })
                         .collect(),
-                    pkg => vec![Outcome::new(&format!("host:{pkg}/sdl_audio"), Status::Error, Execution::None, true)],
+                    pkg => {
+                        vec![Outcome::new(&format!("host:{pkg}/pipewire_audio"), Status::Error, Execution::None, true)]
+                    }
                 };
                 for o in &mut failed {
                     o.details.push(e.clone());
@@ -1425,16 +1427,16 @@ fn analyser_smoke(root: &Path, inst: &Instance, evidence: &Path, log: &mut Comma
     o
 }
 
-/// Run one real-SDL host test inside the instance. A pass needs exit 0,
-/// its `sdl_audio: ok` line and nothing left behind; a skip is a failure
+/// Run one PipeWire host test inside the instance. A pass needs exit 0,
+/// its `pipewire_audio: ok` line and nothing left behind; a skip is a failure
 /// here (D476 item 1).
 fn host_test(root: &Path, out: &Path, inst: &Instance, pkg: &str, log: &mut CommandLog) -> Result<Outcome> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-    let log_path = out.join("logs").join(format!("host-{pkg}-sdl_audio.log"));
+    let log_path = out.join("logs").join(format!("host-{pkg}-pipewire_audio.log"));
     let file = std::fs::File::create(&log_path).map_err(|e| e.to_string())?;
     let mut cmd = inst.command(&cargo);
     cmd.current_dir(root)
-        .args(["test", "-p", pkg, "--test", "sdl_audio", "--", "--ignored"])
+        .args(["test", "-p", pkg, "--test", "pipewire_audio", "--", "--ignored"])
         .stdin(Stdio::null())
         .stdout(file.try_clone().map_err(|e| e.to_string())?)
         .stderr(file)
@@ -1445,21 +1447,21 @@ fn host_test(root: &Path, out: &Path, inst: &Instance, pkg: &str, log: &mut Comm
     let ended = conformance::run_bounded(&mut child, HOST_TEST_TIMEOUT)?;
     let left = conformance::leftovers(Path::new("/nonexistent-m9-check"), Some(pgid));
     conformance::kill_exact(&left);
-    let command = format!("cargo test -p {pkg} --test sdl_audio -- --ignored (in the owned instance)");
+    let command = format!("cargo test -p {pkg} --test pipewire_audio -- --ignored (in the owned instance)");
     log.record(command, &ended.to_string(), started, &rel(root, &log_path))?;
     let text = std::fs::read_to_string(&log_path).unwrap_or_default();
-    let ran = text.lines().any(|l| l.trim() == "sdl_audio: ok");
+    let ran = text.lines().any(|l| l.trim() == "pipewire_audio: ok");
     let status = match ended {
         Ended::Exit(0) if ran && left.is_empty() => Status::Pass,
         Ended::TimedOut(_) => Status::Timeout,
         _ => Status::Fail,
     };
-    let mut o = Outcome::new(&format!("host:{pkg}/sdl_audio"), status, Execution::Local, true);
+    let mut o = Outcome::new(&format!("host:{pkg}/pipewire_audio"), status, Execution::Local, true);
     if !ran {
-        o.details.push("no `sdl_audio: ok` line: the test failed or skipped".into());
+        o.details.push("no `pipewire_audio: ok` line: the test failed or skipped".into());
     }
     if status != Status::Pass {
-        o.details.push(format!("cargo test -p {pkg} --test sdl_audio: {ended}; log {}", rel(root, &log_path)));
+        o.details.push(format!("cargo test -p {pkg} --test pipewire_audio: {ended}; log {}", rel(root, &log_path)));
     }
     if !left.is_empty() {
         o.details.push(format!("{} process(es) left behind and killed", left.len()));
