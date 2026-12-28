@@ -451,7 +451,8 @@ fn plan<C: Unit, E: Env>(fmt: u64, env: &E) -> Result<Option<Slots>, Error> {
         }
         let conv = at(p);
         if conv == 0 {
-            return Err(Error::Invalid);
+            // `run` finds it, behind the text (native run C19).
+            break;
         }
         p += step;
         if conv == u32::from(b'%') {
@@ -673,8 +674,9 @@ fn run<C: Unit, E: Env, O: Out<C>>(
             env.seek(slots[n - 1].into());
         }
         match conv {
-            // Nothing may stand between the two for ucrtbase's `_s` functions (native run C18).
-            b'%' if cfg.t_size && !cfg.lenient && !cfg.positional && p != start + step => return Err(Error::Invalid),
+            // Nothing may stand between the two for ucrtbase's `_s` and `_p` functions (native
+            // runs C18 and C19).
+            b'%' if cfg.t_size && !cfg.lenient && p != start + step => return Err(Error::Invalid),
             b'%' => w.unit(C::from_u32(u32::from(b'%'))),
             b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p' => {
                 // `0X` before a pointer is msvcrt's alone.

@@ -2,7 +2,7 @@
 // cflags: -fno-builtin
 //
 // What the typed rework repaired in the C runtime's files, streams, locale, times and
-// exit (D1463), each line as native runs C8 and C11 to C18 (docs/m11-evidence/typed/)
+// exit (D1463), each line as native runs C8 and C11 to C19 (docs/m11-evidence/typed/)
 // have it. The program checks itself: one line for each thing, and the number of
 // those that are wrong as the exit code. An exit case and the process without
 // standard handles are children of it.
@@ -879,6 +879,38 @@ static void small_things(void) {
     _setmbcp(0);
 }
 
+// ------------------------------------------------------------ what C19 answered
+
+static void last_answers(void) {
+    F(const char *, setlocale, (int, const char *));
+    F(size_t, wcstombs, (char *, const WCHAR *, size_t));
+    F(int, wcstombs_s, (size_t *, char *, size_t, const WCHAR *, size_t));
+    static const WCHAR other[] = {'a', 0x0436, 'b', 0}, plain[] = {'a', 'b', 0};
+    char b[16];
+    size_t n;
+    seed();
+    check("the length without a buffer", print_in(0, 0, 0, "abc") == 3 && print_in(1, 0, 0, "abc") == 3 && left(77, 77, 0));
+    check("a bad format without a buffer", print_in(0, 0, 0, "abc%hld", 1) == -1 && left(22, 77, 1));
+    fill(b);
+    seed();
+    check("a buffer without any room", print_in(0, b, 0, "abc") == -1 && left(77, 77, 0) && b[0] == '#');
+    check("_vsnprintf_s of an empty text and a count of 0", print_n_s(b, 4, 0, "") == 0 && b[0] == 0);
+    fill(b);
+    check("%If scans an int", scan("1.5", (size_t)-1, "%If", b) == 1 && is(b, "\1\0\0\0#", 5));
+    fill(b);
+    check("a scan for %I64f and %Ld", scan("1.5", (size_t)-1, "%I64f", b) == 0 && scan("1", (size_t)-1, "%Ld", b) == 0 && b[0] == '#');
+    seed();
+    check("wcstombs counts to a character that C has not", wcstombs(0, other, 0) == (size_t)-1 && left(42, 77, 0));
+    fill(b);
+    seed();
+    check("wcstombs_s in two", wcstombs_s(&n, b, 2, plain, 2) == 34 && n == 0 && left(34, 77, 1) && is(b, "\0b#", 3));
+    setlocale(0, ".1252");
+    fill(b);
+    seed();
+    check("wcstombs_s in 1252 goes on", wcstombs_s(&n, b, 4, other, 3) == 42 && left(42, 77, 0) && is(b, "\0?b#", 4));
+    setlocale(0, "C");
+}
+
 /// Without standard handles: what is wrong, as the exit code.
 static void no_handles(void) {
     F(int, _open, (const char *, int, int));
@@ -947,6 +979,7 @@ void entry(void) {
     surrogates();
     texts_in_a_code_page();
     small_things();
+    last_answers();
     make("abc", 3);
     DWORD code = child('n');
     say("without standard handles it ends with "), number(code), say("\n");

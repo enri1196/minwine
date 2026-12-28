@@ -213,8 +213,7 @@ pub fn mbstowcs_in(st: impl Crt, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usi
 }
 
 /// ucrtbase's looks at the count only where Windows converts by a code page of one
-/// byte for each character, and msvcrt's always (native run C14, D1463). In UTF-8 a text
-/// whose first character is invalid leaves an empty string (native run C17).
+/// byte for each character, and msvcrt's always (native run C14, D1463).
 pub fn mbstowcs_l_in<S: Crt>(st: S, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usize, locale: LocalePtr) -> usize {
     if let Some(result) = nothing_to_convert(st, out.is_null(), src.is_null(), max) {
         return result;
@@ -224,14 +223,24 @@ pub fn mbstowcs_l_in<S: Crt>(st: S, out: GuestPtr<u16>, src: GuestPtr<u8>, max: 
         errno::set_in(st, errno::EILSEQ);
         return INVALID;
     }
+    widened(ctype, out, src, max).unwrap_or_else(|| {
+        errno::set_in(st, errno::EILSEQ);
+        INVALID
+    })
+}
+
+/// The text `src`, which is in the code page of `ctype`, up to `max` units at `out`, or only
+/// counted when that is NULL: the units before the NUL, which is written if there is room.
+/// `None` for an invalid character; in UTF-8 one at the start leaves an empty string (native
+/// run C17).
+fn widened(ctype: Locale, out: GuestPtr<u16>, src: GuestPtr<u8>, max: usize) -> Option<usize> {
     let (mut bytes, mut written) = (0, 0);
     while out.is_null() || written < max {
         let Ok((units, n, used)) = read_character(ctype, src.add(bytes), 4) else {
             if ctype == Locale::Utf8 && written == 0 {
                 answer(out, 0);
             }
-            errno::set_in(st, errno::EILSEQ);
-            return INVALID;
+            return None;
         };
         if !out.is_null() {
             if n > max - written {
@@ -245,7 +254,7 @@ pub fn mbstowcs_l_in<S: Crt>(st: S, out: GuestPtr<u16>, src: GuestPtr<u8>, max: 
         written += n;
         bytes += used;
     }
-    written
+    Some(written)
 }
 
 pub fn wcstombs_in(st: impl Crt, out: GuestPtr<u8>, src: GuestPtr<u16>, max: usize) -> usize {
@@ -262,19 +271,28 @@ fn nothing_to_convert<S: Crt>(st: S, no_buffer: bool, no_text: bool, max: usize)
     (no_text || S::LEGACY_TEXT && max > i32::MAX as usize).then(|| crate::invalid::fail_late(st, INVALID))
 }
 
-/// In a code page a character that it has not is written as its [`substitute`], and the
-/// result is -1 with `EILSEQ` in the end; in "C" the first one ends the conversion, and in
-/// UTF-8 one is found behind the last place too (native run C17).
-pub fn wcstombs_l_in(st: impl Crt, out: GuestPtr<u8>, src: GuestPtr<u16>, max: usize, locale: LocalePtr) -> usize {
+pub fn wcstombs_l_in<S: Crt>(st: S, out: GuestPtr<u8>, src: GuestPtr<u16>, max: usize, locale: LocalePtr) -> usize {
     if let Some(result) = nothing_to_convert(st, out.is_null(), src.is_null(), max) {
         return result;
     }
     let ctype = ctype_of(st, locale);
-    if out.is_null() && ctype == Locale::C {
-        // The units are only counted, one with no byte too (run 52106714478
-        // for msvcrt, for ucrtbase inferred).
+    if S::LEGACY_TEXT && out.is_null() && ctype == Locale::C {
+        // The units are only counted, one with no byte too (run 52106714478); ucrtbase
+        // refuses that one (native run C19).
         return u16::length(src);
     }
+    narrowed(ctype, out, src, max).unwrap_or_else(|| {
+        errno::set_in(st, errno::EILSEQ);
+        INVALID
+    })
+}
+
+/// The text `src` in the code page of `ctype`, up to `max` bytes at `out`, or only counted
+/// when that is NULL: the bytes before the NUL, which is written if there is room. `None`
+/// for a character that the code page has not. In a code page of one byte each it is written
+/// as its [`substitute`] and the rest follows; in "C" the first one ends the conversion, and
+/// in UTF-8 one is found behind the last place too (native run C17).
+fn narrowed(ctype: Locale, out: GuestPtr<u8>, src: GuestPtr<u16>, max: usize) -> Option<usize> {
     let (mut units, mut written, mut missing) = (0, 0, false);
     while out.is_null() || written < max || ctype == Locale::Utf8 {
         let (b, n, used) = match next_wide(ctype, src.add(units)) {
@@ -283,10 +301,7 @@ pub fn wcstombs_l_in(st: impl Crt, out: GuestPtr<u8>, src: GuestPtr<u16>, max: u
                 missing = true;
                 ([b'?', 0, 0, 0], 1, 1)
             }
-            None => {
-                errno::set_in(st, errno::EILSEQ);
-                return INVALID;
-            }
+            None => return None,
         };
         if !out.is_null() {
             if n > max - written {
@@ -300,11 +315,7 @@ pub fn wcstombs_l_in(st: impl Crt, out: GuestPtr<u8>, src: GuestPtr<u16>, max: u
         written += n;
         units += used;
     }
-    if missing {
-        errno::set_in(st, errno::EILSEQ);
-        return INVALID;
-    }
-    written
+    (!missing).then_some(written)
 }
 
 pub fn mbstrlen_in(st: impl Crt, s: GuestPtr<u8>) -> usize {
@@ -590,38 +601,7 @@ pub fn mbstowcs_s_l_in(
         return fail_s(st, ret, dst, size, EINVAL);
     }
     let ctype = ctype_of(st, locale);
-    let (mut bytes, mut stored, mut truncated) = (0, 0, false);
-    loop {
-        if !dst.is_null() && count != TRUNCATE && stored == count {
-            break;
-        }
-        let Ok((units, n, used)) = read_character(ctype, src.add(bytes), 4) else {
-            return fail_s(st, ret, dst, size, EILSEQ);
-        };
-        if units[0] == 0 {
-            break;
-        }
-        if !dst.is_null() {
-            if count != TRUNCATE && stored + n > count {
-                break;
-            }
-            if stored + n > size - 1 {
-                if count == TRUNCATE {
-                    truncated = true;
-                    break;
-                }
-                return fail_s(st, ret, dst, size, ERANGE);
-            }
-            put(dst.add(stored), &units[..n]);
-        }
-        stored += n;
-        bytes += used;
-    }
-    if !dst.is_null() {
-        dst.add(stored).write(0);
-    }
-    answer(ret, stored + 1);
-    if truncated { STRUNCATE } else { 0 }
+    ended(st, ret, dst, size, count, widened(ctype, dst, src, count.min(size)))
 }
 
 /// The next character of the UTF-16 string at `src` (a surrogate pair is
@@ -664,43 +644,33 @@ pub fn wcstombs_s_l_in(
         return fail_s(st, ret, dst, size, EINVAL);
     }
     let ctype = ctype_of(st, locale);
-    let (mut units, mut stored) = (0, 0);
-    loop {
-        // Where each character is one byte, the one behind the last place is not looked at.
-        let full = if count == TRUNCATE { ctype != Locale::Utf8 && stored == size } else { stored == count };
-        if !dst.is_null() && full {
-            break;
-        }
-        let Some((b, n, used)) = next_wide(ctype, src.add(units)) else {
-            return fail_s(st, ret, dst, size, EILSEQ);
-        };
-        if b[0] == 0 {
-            break;
-        }
+    ended(st, ret, dst, size, count, narrowed(ctype, dst, src, count.min(size)))
+}
+
+/// The end of `mbstowcs_s` and `wcstombs_s`, which convert at most `size` units first: what
+/// is behind an emptied first one stays (native run C19).
+fn ended<U: Unit>(
+    st: impl Crt,
+    ret: GuestPtr<usize>,
+    dst: GuestPtr<U>,
+    size: usize,
+    count: usize,
+    converted: Option<usize>,
+) -> i32 {
+    let Some(n) = converted else { return fail_s(st, ret, dst, size, EILSEQ) };
+    if dst.is_null() || n < size {
         if !dst.is_null() {
-            if count != TRUNCATE && stored + n > count {
-                break;
-            }
-            let capacity = if count == TRUNCATE { size } else { size - 1 };
-            if !crt::secure::conversion_fits(capacity as u64, stored as u64, n as u64) {
-                if count == TRUNCATE {
-                    break;
-                }
-                return fail_s(st, ret, dst, size, ERANGE);
-            }
-            put(dst.add(stored), &b[..n]);
+            dst.add(n).write(U::NUL);
         }
-        stored += n;
-        units += used;
+        answer(ret, n + 1);
+        return 0;
     }
-    // A character of several bytes that does not fit is no truncation (native run C17).
-    let truncated = !dst.is_null() && stored == size;
-    if !dst.is_null() {
-        stored -= usize::from(truncated);
-        dst.add(stored).write(0);
+    if count != TRUNCATE {
+        return fail_s(st, ret, dst, size, ERANGE);
     }
-    answer(ret, stored + 1);
-    if truncated { STRUNCATE } else { 0 }
+    dst.add(size - 1).write(U::NUL);
+    answer(ret, size);
+    STRUNCATE
 }
 
 /// `btowc`: the character of `c` as a `char`, or `WEOF`, with `EILSEQ` for a byte that

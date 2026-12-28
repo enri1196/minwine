@@ -246,7 +246,11 @@ impl<S: Scan> State<'_, S> {
                 self.text(conv.to_ascii_lowercase(), suppress, width, wide)
             }
             _ if size == Size::Same => Err(Stop::Matching),
+            b'd' | b'i' | b'u' | b'o' | b'x' | b'X' if size == Size::LongDouble && ucrt::<S>() => Err(Stop::Matching),
             b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p' => self.integer(conv, suppress, width, size),
+            // An `I` that is no size is `%i` (native run C19).
+            b'I' if ucrt::<S>() => self.integer(b'i', suppress, width, Size::Default),
+            b'I' if S::MSVCRT => self.integer(b'i', suppress, width, Size::Ptr),
             b'F' | b'a' | b'A' if S::OLD_FLOATS => self.literal(u32::from(conv)),
             b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' if S::FLOATS => self.floating(suppress, width, size),
             // Same rule; the sizes and width before it are dropped.
@@ -272,11 +276,8 @@ impl<S: Scan> State<'_, S> {
     fn text_size(&self, conv: u8, size: Size) -> Result<Size, Stop> {
         match size {
             Size::Int32 | Size::Int64 | Size::LongLong if S::MSVCRT => Ok(Size::Default),
-            Size::Ptr if S::MSVCRT => Err(Stop::Matching),
             Size::Char | Size::Ptr | Size::Int32 | Size::Int64 if ucrt::<S>() => Err(Stop::Matching),
-            Size::Short | Size::LongLong | Size::LongDouble | Size::Same if ucrt::<S>() && conv == b'[' => {
-                Err(Stop::Matching)
-            }
+            Size::Short | Size::LongLong | Size::LongDouble if ucrt::<S>() && conv == b'[' => Err(Stop::Matching),
             _ => Ok(size),
         }
     }
@@ -297,6 +298,9 @@ impl<S: Scan> State<'_, S> {
     }
 
     fn size(&mut self) -> Size {
+        if S::MSVCRT {
+            return self.old_size();
+        }
         let c = |k: usize| self.s.fmt(self.f + k);
         let (size, n) = match u8::try_from(c(0)).unwrap_or(0) {
             b'h' if c(1) == u32::from(b'h') => (Size::Char, 2),
@@ -309,6 +313,7 @@ impl<S: Scan> State<'_, S> {
             b'z' | b't' => (Size::Ptr, 1),
             b'T' if ucrt::<S>() => (Size::Same, 1),
             // The format is read no further than its NUL.
+            b'I' if ucrt::<S>() && !self.sizes(1) => (Size::Default, 0),
             b'I' => {
                 if c(1) == u32::from(b'6') && c(2) == u32::from(b'4') {
                     (Size::Int64, 3)
@@ -322,6 +327,72 @@ impl<S: Scan> State<'_, S> {
         };
         self.f += n;
         size
+    }
+
+    /// Whether the format goes on after the `I` before index `k` as a size does: `64`, `32`
+    /// or an integer conversion.
+    fn sizes(&self, k: usize) -> bool {
+        let c = |k: usize| u8::try_from(self.s.fmt(self.f + k)).unwrap_or(0);
+        match c(k) {
+            b'6' => c(k + 1) == b'4',
+            b'3' => c(k + 1) == b'2',
+            c => matches!(c, b'd' | b'i' | b'o' | b'u' | b'x' | b'X'),
+        }
+    }
+
+    /// msvcrt's size prefixes, any number of them: an `h` and an `l` make up for each other,
+    /// and `F` and `N` mean nothing (native run C19).
+    fn old_size(&mut self) -> Size {
+        let (mut long, mut size) = (0, Size::Default);
+        loop {
+            let c = |k: usize| u8::try_from(self.s.fmt(self.f + k)).unwrap_or(0);
+            let n = match c(0) {
+                b'h' => {
+                    long -= 1;
+                    1
+                }
+                b'l' if c(1) == b'l' => {
+                    size = Size::LongLong;
+                    2
+                }
+                b'l' => {
+                    long += 1;
+                    1
+                }
+                b'L' => {
+                    size = Size::LongDouble;
+                    1
+                }
+                b'w' => {
+                    size = Size::Wide;
+                    1
+                }
+                b'F' | b'N' => 1,
+                b'j' => {
+                    size = Size::Int64;
+                    1
+                }
+                b'I' if c(1) == b'6' && self.sizes(1) => {
+                    size = Size::Int64;
+                    3
+                }
+                b'I' if c(1) == b'3' && self.sizes(1) => 3,
+                b'I' | b'z' | b't' if !matches!(c(1), b'6' | b'3') && self.sizes(1) => {
+                    size = Size::Ptr;
+                    1
+                }
+                _ if size != Size::Default => return size,
+                _ => {
+                    return match long {
+                        0 => Size::Default,
+                        1.. => Size::Long,
+                        -1 => Size::Short,
+                        _ => Size::Char,
+                    };
+                }
+            };
+            self.f += n;
+        }
     }
 
     fn done(&mut self, suppress: bool) {
@@ -401,10 +472,11 @@ impl<S: Scan> State<'_, S> {
         Ok(())
     }
 
-    /// ucrtbase refuses `%hf`, for which msvcrt stores a `double` (native run C18).
+    /// ucrtbase takes no size but `l`, `L` and `w`. msvcrt stores a `double` for `%hf` and
+    /// a `float` for `%llf` and `%I64f` (native runs C18 and C19).
     fn floating(&mut self, suppress: bool, width: usize, size: Size) -> Result<(), Stop> {
-        let short = matches!(size, Size::Short | Size::Char);
-        if short && ucrt::<S>() {
+        let double = matches!(size, Size::Long | Size::LongDouble | Size::Short | Size::Char);
+        if ucrt::<S>() && !matches!(size, Size::Default | Size::Long | Size::LongDouble | Size::Wide) {
             return Err(Stop::Matching);
         }
         self.skip_space();
@@ -420,8 +492,7 @@ impl<S: Scan> State<'_, S> {
             }
         }
         let at = |k| self.at(width, k);
-        let double = matches!(size, Size::Long | Size::LongLong | Size::Int32 | Size::Int64 | Size::LongDouble);
-        let (bits, bytes, end) = if double || short && S::MSVCRT {
+        let (bits, bytes, end) = if double {
             let r = strto::float_in::<f64>(at, syntax);
             (r.value.to_bits(), 8, r.end)
         } else {
@@ -1029,5 +1100,41 @@ mod tests {
         assert_eq!(run("ab", "%*3c").0, EOF);
         assert_eq!(run("1ab", "%1d%3c").0, 1);
         assert_eq!(run("abc", "%3c").0, 1);
+    }
+
+    /// Native run C19: the sizes before numbers, and an `I` that is none.
+    #[test]
+    fn sizes_before_numbers() {
+        for bad in ["%Ld", "%llf", "%I64f", "%I32f", "%jf", "%zf", "%tf", "%Tf", "%lhd", "%hld"] {
+            assert_eq!(run("1.5", bad).0, 0, "{bad}");
+        }
+        for (format, value) in [("%wf", 0x3fc0_0000u64), ("%If", 1), ("%I6d", 1), ("%wd", 1)] {
+            let (r, t) = run("1.5", format);
+            assert_eq!((r, t.int(0, 4), t.mem[4]), (1, value as i64, 0xee), "{format}");
+        }
+        assert_eq!(run("a1", "%T[a]").0, 1);
+        let old = |input: &str, format: &str| {
+            let mut t = OldT(run_cfg(input, "", Config::default(), &[]).1);
+            t.0.fmt = units(format);
+            let r = scan(&mut t);
+            (r, t.0.mem[..9].iter().take_while(|&&b| b != 0xee).count())
+        };
+        for (format, bytes) in [
+            ("%llf", 4),
+            ("%I64f", 4),
+            ("%I32f", 4),
+            ("%jf", 4),
+            ("%hf", 8),
+            ("%If", 8),
+            ("%I6d", 8),
+            ("%lhd", 4),
+            ("%hld", 4),
+            ("%hd", 2),
+            ("%Fd", 4),
+            ("%Ns", 4),
+        ] {
+            assert_eq!(old("1.5", format), (1, bytes), "{format}");
+        }
+        assert_eq!((old("1.5", "%zf").0, old("1.5", "%tf").0), (0, 0));
     }
 }

@@ -104,7 +104,11 @@ static void counted_texts(void) {
     setlocale(0, "C");
 }
 
-void entry(void) {
+void eighth_round(void) {
     static const PART parts[] = {ends_of_buffers, scan_sizes, counted_texts};
     in_children(parts, 3, 0);
 }
+
+#ifndef NINTH_ROUND
+void entry(void) { eighth_round(); }
+#endif

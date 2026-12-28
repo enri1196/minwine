@@ -132,12 +132,26 @@ enum Ending {
     Cut,
 }
 
+impl Ending {
+    /// What the options word asks for.
+    fn of(cfg: &Config) -> Ending {
+        if cfg.options & LEGACY_VSPRINTF_NULL_TERMINATION != 0 {
+            Ending::IfRoom
+        } else if cfg.options & STANDARD_SNPRINTF_BEHAVIOR != 0 {
+            Ending::Always
+        } else {
+            Ending::Cut
+        }
+    }
+}
+
 /// The output and its NUL do not fit.
 const CUT: i32 = -2;
 
 /// Format to the `count` units at `buf`: the length, -1 after an error, or [`CUT`]. Without
-/// [`Ending::Always`] the first unit that does not fit ends the output, and a bad format
-/// behind it is not found (native run C18).
+/// a buffer it is the length alone. Unless `STANDARD_SNPRINTF_BEHAVIOR` is set the first
+/// unit that does not fit ends the output, and a bad format behind it is not found (native
+/// runs C18 and C19).
 fn format_into<C: Unit, S: Crt>(
     st: S,
     cfg: &Config,
@@ -151,26 +165,29 @@ fn format_into<C: Unit, S: Crt>(
     let mut out = BufOut::new(buf, count);
     let r = printf::format::<C, _, _>(format.addr(), &mut GuestEnv::new_in(st, va), &mut out, cfg);
     let n = out.n;
-    if ending == Ending::Always {
-        if count > 0 {
-            terminate(if r.is_err() { 0 } else { n.min(count - 1) });
-        }
-        return to_result(st, r);
+    let whole = buf.is_null() || cfg.options & STANDARD_SNPRINTF_BEHAVIOR != 0;
+    let result = if n > count && !whole && r != Err(Error::Encoding) { -1 } else { to_result(st, r) };
+    if buf.is_null() {
+        return result;
     }
-    let result = if n > count && r != Err(Error::Encoding) { -1 } else { to_result(st, r) };
-    if n < count {
-        // msvcrt empties the buffer after a bad format (native run C16).
-        terminate(if S::LEGACY_TEXT && r == Err(Error::Invalid) { 0 } else { n });
-        result
-    } else if ending == Ending::Cut {
-        if count > 0 {
-            terminate(count - 1);
+    match ending {
+        Ending::Always => {
+            if count > 0 {
+                terminate(if r.is_err() { 0 } else { n.min(count - 1) });
+            }
+            result
         }
-        CUT
-    } else if n == count {
-        result
-    } else {
-        -1
+        _ if n < count => {
+            // msvcrt empties the buffer after a bad format (native run C16).
+            terminate(if S::LEGACY_TEXT && r == Err(Error::Invalid) { 0 } else { n });
+            result
+        }
+        Ending::Cut if count > 0 => {
+            terminate(count - 1);
+            CUT
+        }
+        Ending::IfRoom if n == count => result,
+        _ => -1,
     }
 }
 
@@ -186,12 +203,9 @@ pub fn common_vsprintf_with<C: Unit>(
     if format.is_null() || (buf.is_null() && count != 0) {
         return invalid::fail_late(st, -1);
     }
-    let ending = if cfg.options & STANDARD_SNPRINTF_BEHAVIOR != 0 {
-        Ending::Always
-    } else if cfg.msvcrt || cfg.options & LEGACY_VSPRINTF_NULL_TERMINATION != 0 {
-        Ending::IfRoom
-    } else {
-        Ending::Cut
+    let ending = match Ending::of(cfg) {
+        Ending::Cut if cfg.msvcrt => Ending::IfRoom,
+        ending => ending,
     };
     format_into(st, cfg, ending, buf, count, format, va)
 }
@@ -214,7 +228,7 @@ pub fn common_vsprintf_s<C: Unit, S: Crt>(
     if format.is_null() || buf.is_null() || count == 0 {
         return invalid::fail_late(st, -1);
     }
-    emptied(st, buf, format_into(st, cfg, Ending::Cut, buf, count, format, va))
+    emptied(st, buf, format_into(st, cfg, Ending::of(cfg), buf, count, format, va))
 }
 
 /// The result `n` of an `_s` function: after an error `buf` is empty, and output that did
@@ -251,14 +265,15 @@ pub fn common_vsnprintf_s<C: Unit>(
     if size == 0 {
         return invalid::fail_late(st, -1);
     }
-    if count == 0 {
+    // ucrtbase's goes on: an empty text fits (native run C19).
+    if count == 0 && cfg.msvcrt {
         buf.write(C::NUL);
         return -1;
     }
     let truncate = count == secure::TRUNCATE as usize;
     let limited = !truncate && size > count;
     let room = if limited { count + 1 } else { size };
-    let n = format_into(st, cfg, Ending::Cut, buf, room, format, va);
+    let n = format_into(st, cfg, Ending::of(cfg), buf, room, format, va);
     if !limited {
         buf.add(size - 1).write(C::NUL);
     }
