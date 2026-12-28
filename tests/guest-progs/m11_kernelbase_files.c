@@ -17,13 +17,17 @@
 //   check U-utf8      in UTF-8: names that need more bytes than units, the file part of
 //                     a path, sizes that are needed
 //   check U-line      the command line of such a process
-//   check U-grow      a text that becomes longer in UTF-16 while it is converted
+//   check X-many      eighty data files at the same time that nobody else may write
 // minwine's own:
 //   check F-close     one search closed by two threads at the same time
 //   check F-gone      a search closed while another thread reads it
 //   check F-wild      handles that are no search
 //   check T-name      GetTempFileNameW makes the file it was asked for, whatever
 //                     another thread writes into the buffer
+//   check U-grow      a text that becomes longer in UTF-16 while it is converted, which
+//                     spoils the heap of a process of Windows' too (run B25)
+//   check V-next      one search for volumes read by two threads
+//   check V-close     one closed by two threads at the same time
 //   check L-files     what stays open or allocated when a pointer is bad
 #include "edges.h"
 
@@ -230,22 +234,25 @@ static void r_length(void) {
     BYTE *page = VirtualAlloc(NULL, 8192, MEM_RESERVE, PAGE_NOACCESS);
     VirtualAlloc(page, 4096, MEM_COMMIT, PAGE_READWRITE);
     static const int MORE[] = {0, 2, 200, 4000, -10, -2000};
-    for (int i = 0; i < 6; i++) {
+    // Windows reads as far as a NUL (run B25): without one behind the name, and with.
+    for (int i = 0; i < 12; i++) {
+        int more = MORE[i % 6], nul = i < 6 ? 2 : 0;
         DWORD code = 0, size = offsetof(FILE_RENAME_INFO, FileName) + 20;
         BOOL r = 0;
-        FILE_RENAME_INFO *f = (FILE_RENAME_INFO *)(page + 4096 - size);
+        FILE_RENAME_INFO *f = (FILE_RENAME_INFO *)(page + 4096 - size - nul);
         spill(L"name.txt", "x", 1);
         HANDLE h = CreateFileW(L"name.txt", DELETE | SYNCHRONIZE, 7, NULL, OPEN_EXISTING, 0, NULL);
-        memset(f, 0, size);
+        memset(f, 0, size + nul);
         f->ReplaceIfExists = TRUE;
-        f->FileNameLength = 20 + MORE[i];
+        f->FileNameLength = 20 + more;
         wmemcpy(f->FileName, L"named1.txt", 10);
         SetLastError(777);
-        FAULT_CODE(code, r = SetFileInformationByHandle(h, FileRenameInfo, f, size));
-        printf("observe R-length: a name of %d bytes where 20 are: %d, error %lu, exception 0x%lX; %s\n", 20 + MORE[i], r,
-               r ? 0 : GetLastError(), code, is_there(L"named1.txt") ? "renamed" : is_there(L"name.txt") ? "not renamed" : "gone");
-        check(!code, "R-length");
-        check(MORE[i] <= 0 || !r, "R-length, a longer one");
+        FAULT_CODE(code, r = SetFileInformationByHandle(h, FileRenameInfo, f, size + nul));
+        printf("observe R-length: a name of %d bytes where 20 are%s: %d, error %lu, exception 0x%lX; %s\n", 20 + more,
+               nul ? " and a NUL" : "", r, r ? 0 : GetLastError(), code,
+               is_there(L"named1.txt") ? "renamed" : is_there(L"name.txt") ? "not renamed" : "gone");
+        check(!code || !nul, "R-length");
+        check(more <= 0 || !r || !nul, "R-length, a longer one");
         CloseHandle(h);
         DeleteFileW(L"named1.txt");
     }
@@ -331,6 +338,8 @@ static void e_block(void) {
     block_with(L"nothing", L"\0");
     block_with(L"no equals sign", L"A=1\0plain\0EDGES=new\0");
     block_with(L"an empty name", L"=x\0EDGES=new\0");
+    block_with(L"a drive's directory", L"=C:=C:\\\0EDGES=new\0");
+    block_with(L"a name with an equals sign before it", L"=x=1\0EDGES=new\0");
     block_with(L"one twice", L"EDGES=one\0EDGES=two\0");
     block_with(L"a bad pointer", (WCHAR *)nowhere);
     BYTE *page = VirtualAlloc(NULL, 8192, MEM_RESERVE, PAGE_NOACCESS);
@@ -338,8 +347,8 @@ static void e_block(void) {
     WCHAR *end = (WCHAR *)(page + 4096) - 12;
     wmemcpy(end, L"EDGES=new\0A=", 12);
     block_with(L"an end that is not there", end);
-    static const int SIZES[] = {32766, 32767, 65534, 65535, 65536, 70000};
-    for (int i = 0; i < 6; i++)
+    static const int SIZES[] = {32765, 32766, 32767, 32768, 40000, 65533, 65534, 65535, 65536, 70000};
+    for (int i = 0; i < 10; i++)
         for (int kind = 0; kind < 2; kind++) {
             WCHAR what[60];
             wmemset(big, 'n', 140000);
@@ -347,8 +356,8 @@ static void e_block(void) {
                 big[1] = '=';
             big[SIZES[i]] = kind ? '=' : 0;
             wcscpy(big + SIZES[i] + kind, kind ? L"v" : L"");
-            big[SIZES[i] + 3] = 0;
-            big[SIZES[i] + 2] = 0;
+            // Two NULs behind a value, and behind "=v".
+            big[SIZES[i] + 1 + 2 * kind] = big[SIZES[i] + 2 + 2 * kind] = 0;
             swprintf(what, 60, L"%ls of %d", kind ? L"a name" : L"a value and all", SIZES[i]);
             block_with(what, big);
         }
@@ -474,9 +483,84 @@ static void u_grow(void) { in_utf8("grow-child", "U-grow"); }
 
 // ------------------------------------------------------------ what a bad pointer leaves
 
+// ------------------------------------------------------------ volumes
+
+enum { VOLUMES = 20000 };
+static BOOL(WINAPI *of_volumes)(void);
+static BYTE got_by[2][VOLUMES];
+static BOOL WINAPI next_volume(void) {
+    WCHAR name[60] = L"";
+    BOOL r = FindNextVolumeW(search, name, 60);
+    return r && !wcsncmp(name, L"\\\\?\\Volume{", 11);
+}
+static BOOL WINAPI close_volumes(void) { return FindVolumeClose(search); }
+static DWORD WINAPI does_too(void *p) {
+    (void)p;
+    for (LONG i = 0; i < VOLUMES; i++) {
+        while (go <= i)
+            YieldProcessor();
+        got_by[1][i] = of_volumes() != 0;
+        closed_at = i + 1;
+    }
+    return 0;
+}
+// `f` in two threads at once, of a search that has one volume more to tell: how many
+// times both succeed, and how many times none does.
+static void by_two(BOOL(WINAPI *f)(void), const char *part) {
+    WCHAR name[60];
+    int both = 0, neither = 0;
+    of_volumes = f, go = 0, closed_at = 0;
+    HANDLE t = run(does_too, NULL);
+    for (LONG i = 0; i < VOLUMES; i++) {
+        search = FindFirstVolumeW(name, 60);
+        go = i + 1;
+        for (int k = 0; k < i % 64; k++)
+            YieldProcessor();
+        got_by[0][i] = f() != 0;
+        while (closed_at <= i)
+            YieldProcessor();
+        if (f != close_volumes)
+            FindVolumeClose(search);
+        both += got_by[0][i] && got_by[1][i], neither += !got_by[0][i] && !got_by[1][i];
+    }
+    join(t);
+    if (both || neither)
+        printf("  of %d times both have it %d times, neither %d\n", VOLUMES, both, neither);
+    check(!both && !neither && HeapValidate(GetProcessHeap(), 0, NULL), part);
+}
+static void v_next(void) { by_two(next_volume, "V-next"); }
+static void v_close(void) { by_two(close_volumes, "V-close"); }
+
+static void x_many(void) {
+    static HMODULE m[80];
+    WCHAR self[MAX_PATH];
+    int none = 0;
+    GetModuleFileNameW(NULL, self, MAX_PATH);
+    check(CopyFileW(self, L"data.bin", FALSE), "X-many, a file");
+    for (int i = 0; i < 80; i++)
+        none += !(m[i] = LoadLibraryExW(L".\\data.bin", NULL, LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE));
+    if (none)
+        printf("  %d of 80 are not loaded, error %lu\n", none, GetLastError());
+    check(!none, "X-many");
+    for (int i = 0; i < 79; i++)
+        check(!m[i] || FreeLibrary(m[i]), "X-many, freed");
+    HANDLE h = CreateFileW(L"data.bin", GENERIC_WRITE, 7, NULL, OPEN_EXISTING, 0, NULL);
+    check(!m[79] || h == INVALID_HANDLE_VALUE, "X-many, not to be written while the last is there");
+    if (h != INVALID_HANDLE_VALUE)
+        CloseHandle(h);
+    if (m[79])
+        FreeLibrary(m[79]);
+    h = CreateFileW(L"data.bin", GENERIC_WRITE, 7, NULL, OPEN_EXISTING, 0, NULL);
+    check(h != INVALID_HANDLE_VALUE, "X-many, to be written when none is");
+    CloseHandle(h);
+}
+
+// ------------------------------------------------------------ bad pointers
+
 static char text_a[] = "l.txt";
 static WCHAR text_w[] = L"l.txt";
 static HANDLE file, reader, writer_end;
+static WCHAR volume[60];
 
 static void bad_argument(int which) {
     static char answer[4096];
@@ -533,6 +617,16 @@ static void bad_argument(int which) {
     case 44: GetFileInformationByHandleEx(file, FileNameInfo, nowhere, 600); break;
     case 45: CreateBoundaryDescriptorA(bad_a, 0); break;
     case 46: MoveFileWithProgressA(bad_a, bad_a, NULL, NULL, 0); break;
+    case 47: QueryDosDeviceA("C:", bad_a, 300); break;
+    case 48: QueryDosDeviceA(NULL, bad_a, 3000); break;
+    case 49: GetVolumePathNameA(text_a, bad_a, 300); break;
+    case 50: GetVolumeNameForVolumeMountPointW(L"C:\\", bad_w, 60); break;
+    case 51: GetVolumePathNamesForVolumeNameW(volume, bad_w, 300, &n); break;
+    case 52: GetVolumePathNamesForVolumeNameW(volume, (WCHAR *)answer, 300, (DWORD *)nowhere); break;
+    case 53: GetDiskFreeSpaceExA("C:\\", (PULARGE_INTEGER)nowhere, NULL, NULL); break;
+    case 54: GetDiskFreeSpaceA("C:\\", (DWORD *)nowhere, NULL, NULL, NULL); break;
+    case 55: GetVolumeInformationA("C:\\", NULL, 0, (DWORD *)nowhere, NULL, NULL, NULL, 0); break;
+    case 56: DefineDosDeviceW(0, L"EDGES", bad_w); break;
     }
 }
 static DWORD WINAPI answers_calls(void *p) {
@@ -558,7 +652,11 @@ static void l_files(void) {
         "GetVolumeInformationA", "GetVolumeInformationW", "QueryDosDeviceW", "FindFirstVolumeW", "GetVolumePathNameW",
         "CreateNamedPipeW", "CreateFileMappingW", "CreateFileMappingA", "GetDiskFreeSpaceExW", "GetFileAttributesExW", "CopyFileExW",
         "CreateSymbolicLinkW", "GetCompressedFileSizeA", "ReadFile", "CallNamedPipeW", "ReplaceFileW",
-        "GetFileInformationByHandleEx", "CreateBoundaryDescriptorA", "MoveFileWithProgressA"};
+        "GetFileInformationByHandleEx", "CreateBoundaryDescriptorA", "MoveFileWithProgressA", "QueryDosDeviceA",
+        "QueryDosDeviceA, all", "GetVolumePathNameA", "GetVolumeNameForVolumeMountPointW",
+        "GetVolumePathNamesForVolumeNameW", "GetVolumePathNamesForVolumeNameW, the length", "GetDiskFreeSpaceExA",
+        "GetDiskFreeSpaceA", "GetVolumeInformationA, the number", "DefineDosDeviceW"};
+    GetVolumeNameForVolumeMountPointW(L"C:\\", volume, 60);
     spill(text_w, "text", 4);
     file = CreateFileW(text_w, GENERIC_READ, 7, NULL, OPEN_EXISTING, 0, NULL);
     CreatePipe(&reader, &writer_end, NULL, 0);
@@ -580,8 +678,9 @@ static void l_files(void) {
 
 static const struct part PARTS[] = {
     {"F-next", f_next, ASKED},   {"F-long", f_long, ASKED},   {"C-cancel", c_cancel, ASKED}, {"R-length", r_length, ASKED},
-    {"N-alias", n_alias, ASKED}, {"E-block", e_block, ASKED}, {"U-utf8", u_utf8, ASKED},     {"U-grow", u_grow, ASKED},
+    {"N-alias", n_alias, ASKED}, {"E-block", e_block, ASKED}, {"U-utf8", u_utf8, ASKED},     {"U-grow", u_grow, OWN},
     {"F-close", f_close, OWN},   {"F-gone", f_gone, OWN},     {"F-wild", f_wild, OWN},       {"T-name", t_name, OWN},
+    {"X-many", x_many, ASKED},   {"V-next", v_next, OWN},     {"V-close", v_close, OWN},
     {"L-files", l_files, OWN},   {"utf8-child", utf8_child, INNER}, {"grow-child", grow_child, INNER},
     {"U-line", u_line, ASKED},   {"line-child", line_child, INNER},
 };

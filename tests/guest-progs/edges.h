@@ -35,8 +35,8 @@ static void check(int cond, const char *what) {
 static BYTE *nowhere;
 static WCHAR directory[MAX_PATH];
 
-static HANDLE run(LPTHREAD_START_ROUTINE f, void *p) { return CreateThread(NULL, 0, f, p, 0, NULL); }
-static void join(HANDLE t) {
+static inline HANDLE run(LPTHREAD_START_ROUTINE f, void *p) { return CreateThread(NULL, 0, f, p, 0, NULL); }
+static inline void join(HANDLE t) {
     check(WaitForSingleObject(t, 20000) == WAIT_OBJECT_0, "a thread ends");
     CloseHandle(t);
 }
