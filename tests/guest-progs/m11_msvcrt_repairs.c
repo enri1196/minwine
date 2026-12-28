@@ -2,7 +2,7 @@
 // cflags: -fno-builtin
 //
 // What the typed rework repaired in msvcrt.dll (D1464), each line as native runs C11 to
-// C34 (docs/m11-evidence/typed/) have it: formatted text, numbers, names, streams, the
+// C35 (docs/m11-evidence/typed/) have it: formatted text, numbers, names, streams, the
 // texts of errors, and texts that another thread changes or that end with their page.
 // The program checks itself: one line for each thing, and the number of those that are
 // wrong as the exit code.
@@ -15,6 +15,7 @@ __declspec(dllimport) DWORD __stdcall WaitForSingleObject(HANDLE, DWORD);
 __declspec(dllimport) void *__stdcall VirtualAlloc(void *, size_t, DWORD, DWORD);
 __declspec(dllimport) int __stdcall VirtualProtect(void *, size_t, DWORD, DWORD *);
 __declspec(dllimport) int __stdcall DeleteFileA(const char *);
+__declspec(dllimport) DWORD __stdcall GetCurrentProcessId(void);
 __declspec(dllimport) void __stdcall Sleep(DWORD);
 
 static int wrong;
@@ -102,6 +103,10 @@ static void formats(void) {
                                                    kept == -1 && sscanf("12", "%*d%n", &kept) == 0 && (int)kept == 2);
     n = -1;
     check("but not behind characters by number", sscanf("1", "%*c%hn", &n) == 0 && (short)n == 1);
+    n = -1;
+    check("and not where a field is full", sscanf("12", "%*2d%hn", &n) == 0 && (short)n == 2);
+    n = -1;
+    check("but for a floating one", sscanf("12", "%*2f%hn", &n) == 0 && (short)n == -1);
     fill(b, 64), seed();
     check("_snprintf_c counts without a buffer", _snprintf_c(0, 0, "abc") == 3 && left(77, 77));
     seed();
@@ -215,6 +220,14 @@ static void temporary_names(void) {
     checked &= tmpnam_s(b, 14) == 0 && named(b, 's', "1");
     check("tmpnam counts for itself", ok);
     check("tmpnam_s counts for itself", checked);
+    char digits[8];
+    int n = 0;
+    for (DWORD pid = GetCurrentProcessId(); pid; pid /= 32)
+        digits[n++] = "0123456789abcdefghijklmnopqrstuv"[pid % 32];
+    ok = b[2 + n] == '.';
+    for (int i = 2; n--; i++)
+        ok &= b[i] == digits[n];
+    check("their middle is the process's number in base 32", ok);
     _putenv("TMP=C:\\m11 none");
     seed();
     char *name = _tempnam("C:\\Windows\\", "ab");
