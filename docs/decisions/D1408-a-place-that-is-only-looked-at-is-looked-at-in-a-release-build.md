@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-28
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1409
 - **Superseded by:** —
 
 **Decision.** A look at the program's memory whose value nobody uses is `read_once`,
