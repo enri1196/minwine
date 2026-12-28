@@ -6,6 +6,7 @@ use guest_common::com::{BStr, Guid, ITypeComp, ITypeInfo, ITypeInfo2, ITypeLib, 
 use guest_common::implement;
 use guest_common::object::{Answer, OK, Shared, check};
 use guest_common::ptr::{GuestPtr, GuestSlice, start_of};
+use nt_types::Ptr;
 use nt_types::abi::{self, CustData, DispParams, ExcepInfo, FuncDesc, TypeAttr, VarDesc, Variant};
 
 use super::desc::Described;
@@ -70,10 +71,11 @@ impl Info {
         self.read(|l, t| {
             let kind = self.kind_of(t);
             let word = l.word() as u16;
-            let slots = match kind {
-                // Its own table is `IDispatch`'s.
-                kind::DISPATCH => 7,
-                kind::INTERFACE => t.slots,
+            let vtable_size = match kind {
+                // Its own table is `IDispatch`'s: this process', also of a library that
+                // describes its types for another (native run D28).
+                kind::DISPATCH => 7 * size_of::<Ptr>() as u16,
+                kind::INTERFACE => t.slots.saturating_mul(word),
                 _ => 0,
             };
             let bases = match kind {
@@ -95,7 +97,7 @@ impl Info {
                 funcs,
                 vars: t.vars.len() as u16,
                 impl_types: bases as u16,
-                vtable_size: slots.saturating_mul(word),
+                vtable_size,
                 alignment: t.align,
                 flags: self.flags_of(t),
                 major: t.version[0],

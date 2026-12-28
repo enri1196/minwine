@@ -121,6 +121,15 @@ fn add(to: &mut Vector<Layer<ProcessHeap>>, from: &[Layer<ProcessHeap>]) -> Resu
     })
 }
 
+/// Where a type is asked for. They do not take the same ones (native run D28).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Use {
+    /// A parameter or a result: `int` and `long` are one there.
+    Call,
+    /// A record's field, which is no pointer to a class.
+    Field,
+}
+
 /// What a name stands for.
 enum Meant {
     /// Another type of the same library.
@@ -130,7 +139,7 @@ enum Meant {
     Interface(Kind),
 }
 
-fn meant(i: Shared<Info>) -> Result<Meant, u32> {
+fn meant(i: Shared<Info>, usage: Use) -> Result<Meant, u32> {
     Ok(match i.kind()? {
         kind::ALIAS => {
             let s = i.read(|l, t| t.alias.as_ref().map(|s| Shown::of(l, s)).transpose())?;
@@ -139,7 +148,7 @@ fn meant(i: Shared<Info>) -> Result<Meant, u32> {
         kind::ENUM => Meant::Is(Kind::Value(vt::I4)),
         kind::RECORD | kind::UNION => Meant::Is(Kind::Record(i)),
         kind::INTERFACE | kind::DISPATCH => Meant::Interface(object(&i)?),
-        kind::COCLASS => Meant::Interface(match i.default_interface()? {
+        kind::COCLASS if usage == Use::Call => Meant::Interface(match i.default_interface()? {
             Some(d) => object(&d)?,
             None => Kind::Object(vt::UNKNOWN, IUnknown::IID),
         }),
@@ -157,7 +166,7 @@ fn object(i: &Object<Info>) -> Result<Kind, u32> {
 
 /// What a type is that one in `owner`'s library names. `DISP_E_BADVARTYPE` for
 /// what no VARIANT holds.
-pub fn real(owner: &Shared<Info>, shown: Shown) -> Result<Real, u32> {
+pub fn real(owner: &Shared<Info>, shown: Shown, usage: Use) -> Result<Real, u32> {
     let mut owner = owner.clone();
     let Shown { mut layers, mut leaf } = shown;
     let mut names = 0;
@@ -167,14 +176,14 @@ pub fn real(owner: &Shared<Info>, shown: Shown) -> Result<Real, u32> {
                 break match t {
                     vt::DISPATCH => Kind::Object(t, standard::DISPATCH),
                     vt::UNKNOWN => Kind::Object(t, IUnknown::IID),
-                    vt::INT => Kind::Value(vt::I4),
-                    vt::UINT => Kind::Value(vt::UI4),
+                    vt::INT if usage == Use::Call => Kind::Value(vt::I4),
+                    vt::UINT if usage == Use::Call => Kind::Value(vt::UI4),
                     ty::HRESULT => Kind::Value(vt::ERROR),
                     t if size_of_value(t).is_some() => Kind::Value(t),
                     _ => return Err(hr::DISP_E_BADVARTYPE),
                 };
             }
-            Named::Ref(which) => match meant(owner.follow(which, false)?)? {
+            Named::Ref(which) => match meant(owner.follow(which, false)?, usage)? {
                 Meant::Is(k) => break k,
                 Meant::Interface(k) => match layers.pop() {
                     Some(Layer::Ptr) => break k,

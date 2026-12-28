@@ -482,9 +482,9 @@ const fn bool_of(b: bool) -> Val {
     Val::Bool(if b { -1 } else { 0 })
 }
 
-/// The flag that `v`, a `VT_BOOL`, has.
-fn flag(v: Held) -> Result<bool, u32> {
-    if let Val::Bool(b) = v.val()? { Ok(b != 0) } else { Err(hr::DISP_E_TYPEMISMATCH) }
+/// The `BOOL` that `v`, a `VT_BOOL`, is: all of its bits (native run D28).
+fn flag(v: Held) -> Result<u32, u32> {
+    if let Val::Bool(b) = v.val()? { Ok(i32::from(b) as u32) } else { Err(hr::DISP_E_TYPEMISMATCH) }
 }
 
 /// The number that `v`, a `VT_I2`, has.
@@ -526,19 +526,10 @@ impl Members for Font {
                 Val::Cy(size) => self.put_size(size),
                 _ => Err(hr::DISP_E_TYPEMISMATCH),
             },
-            Property::Bold => self.put_bold(flag(v)?),
-            Property::Italic => {
-                let on = flag(v)?;
-                self.set(id, |l| l.italic = on)
-            }
-            Property::Underline => {
-                let on = flag(v)?;
-                self.set(id, |l| l.underline = on)
-            }
-            Property::Strikethrough => {
-                let on = flag(v)?;
-                self.set(id, |l| l.strike = on)
-            }
+            Property::Bold => self.put_bold(flag(v)? != 0),
+            Property::Italic => self.put_flag(id, flag(v)?, |l| &mut l.italic),
+            Property::Underline => self.put_flag(id, flag(v)?, |l| &mut l.underline),
+            Property::Strikethrough => self.put_flag(id, flag(v)?, |l| &mut l.strike),
             Property::Weight => self.put_weight(short(v)?),
             Property::Charset => self.put_charset(short(v)?),
         }

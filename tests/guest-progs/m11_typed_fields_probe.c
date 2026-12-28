@@ -357,8 +357,10 @@ static void locales(void) {
 
 static const Part field_parts[] = {{"one-field", one_field, 0}, {"seen-from-afar", seen_from_afar, 0}, {"being-made", being_made, 0}, {"same-library", same_library, 0},
                                    {"as-an-array", as_an_array, 0}, {"locales", locales, 0}, {"odd-puts", odd_puts, 0}};
+#ifndef ANOTHER_FIELDS_PROBE
 int main(int argc, char **argv) {
     (void)parts, (void)own_parts, (void)own_main, (void)width_parts;
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     return run_parts(field_parts, COUNT(field_parts), argc, argv);
 }
+#endif

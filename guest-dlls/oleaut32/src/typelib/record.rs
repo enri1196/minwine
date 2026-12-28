@@ -10,7 +10,7 @@ use guest_common::{class, implement};
 use nt_types::Ptr;
 use nt_types::abi::{Decimal, DispParams, SafeArrayBound, Variant};
 
-use super::real::{self, Kind, Real, Shown};
+use super::real::{self, Kind, Real, Shown, Use};
 use super::{Info, as_com, find_type, load, own_info, same, text, there, wanted};
 use crate::base::{HEAP, Vector, copied, push, touch};
 use crate::bstr::{self, Bstr};
@@ -76,11 +76,14 @@ fn described(i: &Shared<Info>, depth: u32, left: &mut u32) -> Result<Shared<Rec>
     for (name, offset, shown) in vars {
         *left = left.checked_sub(1).ok_or(hr::TYPE_E_SIZETOOBIG)?;
         // What no VARIANT holds cannot be in a record of automation's.
-        let real =
-            real::real(i, shown).map_err(|e| if e == hr::DISP_E_BADVARTYPE { hr::TYPE_E_UNSUPFORMAT } else { e })?;
+        let bad = |e| if e == hr::DISP_E_BADVARTYPE { hr::TYPE_E_UNSUPFORMAT } else { e };
+        let real = real::real(i, shown, Use::Field).map_err(bad)?;
         // Nor a pointer to a value (native run D27).
         if real.byref {
             return Err(hr::TYPE_E_UNSUPFORMAT);
+        }
+        if let Kind::Record(r) = &real.kind {
+            is_describable(r)?;
         }
         let inner = match &real.kind {
             Kind::Record(r) if !real.array => Some(described(r, depth + 1, left)?),
@@ -99,6 +102,17 @@ fn described(i: &Shared<Info>, depth: u32, left: &mut u32) -> Result<Shared<Rec>
     }
     let plain = plain(&fields, size)?;
     create(Rec { info: i.clone(), guid, name, size, fields, plain })
+}
+
+/// Windows describes no union, and no record without a GUID to programs: not itself
+/// (run 52106714478), nor in another or as the elements of a field that is an array
+/// (native run D28).
+fn is_describable(i: &Shared<Info>) -> Result<(), u32> {
+    i.read(|_, t| match t.kind {
+        kind::RECORD if t.guid == [0; 16] => Err(hr::E_INVALIDARG),
+        kind::RECORD => Ok(()),
+        _ => Err(hr::TYPE_E_UNSUPFORMAT),
+    })
 }
 
 /// What is between the fields that own something.
@@ -240,7 +254,36 @@ impl Field {
             return Ok(v);
         }
         let v = followed(v)?;
-        if self.is_variant() || self.fits(&v)? { Ok(v) } else { Err(hr::DISP_E_TYPEMISMATCH) }
+        if self.is_variant() || self.fits(&v)? { Ok(v) } else { Err(self.mismatch()) }
+    }
+
+    /// What Windows says of a value of another type (native run D28).
+    fn mismatch(&self) -> u32 {
+        if self.real.array { hr::E_INVALIDARG } else { hr::DISP_E_TYPEMISMATCH }
+    }
+
+    /// A copy of the field. An array that is none is an empty one then (native run
+    /// D28).
+    fn get(&self, record: GuestPtr<Record>) -> Result<Held, u32> {
+        if !self.real.bounds.is_empty() {
+            return self.as_array(record);
+        }
+        let at = within(record, self.offset);
+        if !self.real.array || !at.cast::<GuestPtr<u8>>().read_once().is_null() {
+            return self.copy(at);
+        }
+        let description = match &self.real.kind {
+            Kind::Record(r) => Some(of(r)?),
+            _ => None,
+        };
+        self.new_array(self.real.kind.vartype(), &[SafeArrayBound { elements: 0, lbound: 0 }], description.as_ref())
+    }
+
+    /// An array of elements of type `t`.
+    fn new_array(&self, t: u16, bounds: &[SafeArrayBound], of: Option<&Shared<Rec>>) -> Result<Held, u32> {
+        let description = of.map_or(GuestPtr::null(), |r| r.as_ptr::<IRecordInfo>());
+        let array = SafeArrayCreateEx(t, bounds.len() as u32, start_of(bounds), description.cast());
+        if array.is_null() { Err(hr::E_OUTOFMEMORY) } else { Ok(Held::array(t, array)) }
     }
 
     /// The program's value `v` as the field's type.
@@ -251,7 +294,7 @@ impl Field {
             return Ok(held);
         }
         if self.real.array || self.inner.is_some() || held.vt() & vt::ARRAY != 0 {
-            return if self.fits(held.value())? { Ok(held) } else { Err(hr::DISP_E_TYPEMISMATCH) };
+            return if self.fits(held.value())? { Ok(held) } else { Err(self.mismatch()) };
         }
         if let Kind::Object(to, iid) = &self.real.kind {
             if !matches!(held.vt(), vt::DISPATCH | vt::UNKNOWN) {
@@ -264,9 +307,8 @@ impl Field {
     }
 
     /// The field that is an array, as a `SAFEARRAY` of copies. Its first
-    /// dimension is C's last, so that the elements lie in it as in the record:
-    /// inferred, from run 52106714478, where the first dimension of a
-    /// `[3][5]` did not end at 2 and [2, 4] and [1, 0] were not C's.
+    /// dimension is C's last, so that the elements lie in it as in the record
+    /// (native run D28).
     fn as_array(&self, record: GuestPtr<Record>) -> Result<Held, u32> {
         let bounds = &self.real.bounds;
         let mut b = Vector::new_in(HEAP);
@@ -277,12 +319,8 @@ impl Field {
         if self.real.array {
             return Err(hr::DISP_E_BADVARTYPE);
         }
-        let description = self.inner.as_ref().map_or(GuestPtr::null(), |r| r.as_ptr::<IRecordInfo>());
-        let array = SafeArrayCreateEx(t, b.len() as u32, start_of(&b), description.cast());
-        if array.is_null() {
-            return Err(hr::E_OUTOFMEMORY);
-        }
-        let held = Held::array(t, array);
+        let held = self.new_array(t, &b, self.inner.as_ref())?;
+        let array = held.value().pointer();
         for (n, from) in self.elements(record).enumerate() {
             let mut at = Vector::new_in(HEAP);
             let mut rest = n as u32;
@@ -410,7 +448,9 @@ impl Rec {
             }
         }
         let at = within(record, f.offset);
-        if !copy {
+        // There is nothing to give in a plain value, which is converted in either
+        // method (native run D28).
+        if !copy && f.owns() {
             let v = f.given(v)?;
             // It stays the program's when there is no room for it.
             let old = f.take(at)?;
@@ -508,7 +548,7 @@ implement! {
             has_room(out)?;
             // What is copied and released is the program's, and may be `s`.
             let _held = s.shared();
-            let v = if f.real.bounds.is_empty() { f.copy(within(record, f.offset))? } else { f.as_array(record)? };
+            let v = f.get(record)?;
             replace(out, v)
         }
         fn get_field_no_copy(

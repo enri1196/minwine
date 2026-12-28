@@ -470,18 +470,22 @@ fn version_name(v: [u16; 2]) -> Result<Vector<u16>, u32> {
 
 /// The file of a registered library, by Learn's rule for versions: the same
 /// one, or one with the same major and the largest minor version above. The
-/// locale is the one asked for, its language, none, or (inferred) any.
+/// locale is the one asked for, its language or none, and no other (native run D28).
+/// FFFF.FFFF is any version; that it is the largest is inferred.
 fn registered(g: &Guid, version: [u16; 2], lcid: u32) -> Result<Vector<u16>, u32> {
     let none = hr::TYPE_E_LIBNOTREGISTERED;
     let lib = Key::open(HKey::CLASSES_ROOT, &library_key(g)?).ok_or(none)?;
-    let mut best: Option<(u16, Vector<u16>)> = None;
+    let any = version == [u16::MAX; 2];
+    let mut best: Option<([u16; 2], Vector<u16>)> = None;
     for name in (0..).map_while(|i| lib.child(i)) {
         let Some(dot) = name.iter().position(|&c| c == DOT) else { continue };
         let of = |s: &[u16]| from_hex(s).and_then(|n| u16::try_from(n).ok());
         let (Some(major), Some(minor)) = (of(&name[..dot]), of(&name[dot + 1..])) else { continue };
-        let better = best.as_ref().is_none_or(|(b, _)| *b != version[1] && (minor > *b || minor == version[1]));
-        if major == version[0] && minor >= version[1] && better {
-            best = Some((minor, name));
+        let found = [major, minor];
+        let fits = any || major == version[0] && minor >= version[1];
+        let better = |(b, _): &([u16; 2], _)| *b != version && (found > *b || found == version);
+        if fits && best.as_ref().is_none_or(better) {
+            best = Some((found, name));
         }
     }
     let version = Key::open(lib.handle(), &best.ok_or(none)?.1).ok_or(none)?;
@@ -495,8 +499,7 @@ fn registered(g: &Guid, version: [u16; 2], lcid: u32) -> Result<Vector<u16>, u32
             return Ok(f);
         }
     }
-    let mut any = (0..).map_while(|i| version.child(i)).filter(|n| from_hex(n).is_some());
-    any.find_map(|n| file(&n)).ok_or(none)
+    Err(none)
 }
 
 /// `HRESULT LoadRegTypeLib(REFGUID rguid, WORD wVerMajor, WORD wVerMinor,

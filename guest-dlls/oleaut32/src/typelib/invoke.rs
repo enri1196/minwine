@@ -14,7 +14,7 @@ use nt_types::{Ptr, wide};
 
 use super::args::Args;
 use super::info::{INVOKE_PUT, func_of};
-use super::real::{self, Kind, Real, Shown};
+use super::real::{self, Kind, Real, Shown, Use};
 use super::{Info, Open, desc, put, ready, record, there};
 use crate::base::{HEAP, Vector, push};
 use crate::convert::How;
@@ -522,7 +522,7 @@ fn perform(
     call.args.pointer(this)?;
 
     let is_status = c.result.is(ty::HRESULT);
-    let direct = if is_status || c.result.is(ty::VOID) { None } else { Some(real::real(i, c.result)?) };
+    let direct = if is_status || c.result.is(ty::VOID) { None } else { Some(real::real(i, c.result, Use::Call)?) };
     let own = direct.as_ref().map_or(vt::EMPTY, Real::vartype);
     // The value: of `retval`, or a big one that the function returns.
     let mut room = Held::new();
@@ -539,7 +539,7 @@ fn perform(
             call.args.word(c.lcid as Ptr)?;
             continue;
         }
-        let (must, want) = (f.needed(), real::real(i, f.shown)?);
+        let (must, want) = (f.needed(), real::real(i, f.shown, Use::Call)?);
         if f.flags & param::RETVAL != 0 {
             if !want.byref {
                 return Err(hr::DISP_E_BADVARTYPE.into());

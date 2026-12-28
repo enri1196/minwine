@@ -1,0 +1,661 @@
+-- one-field
+saved: 00000000
+10: 00000000, 12 bytes; get 00000000 10; as it is 00000000 4010 NULL
+11: 00000000, 12 bytes; get 00000000 11; as it is 00000000 4011 NULL
+2: 00000000, 12 bytes; get 00000000 2; as it is 00000000 4002 NULL
+12: 00000000, 12 bytes; get 00000000 12; as it is 00000000 4012 NULL
+3: 00000000, 12 bytes; get 00000000 3; as it is 00000000 4003 NULL
+13: 00000000, 12 bytes; get 00000000 13; as it is 00000000 4013 NULL
+14: 00000000, 16 bytes; get 00000000 14; as it is 00000000 4014 NULL
+15: 00000000, 16 bytes; get 00000000 15; as it is 00000000 4015 NULL
+16: 00000000, 12 bytes; get 00000000 16; as it is 00000000 4016 NULL
+17: 00000000, 12 bytes; get 00000000 17; as it is 00000000 4017 NULL
+4: 00000000, 12 bytes; get 00000000 4; as it is 00000000 4004 NULL
+5: 00000000, 16 bytes; get 00000000 5; as it is 00000000 4005 NULL
+6: 00000000, 16 bytes; get 00000000 6; as it is 00000000 4006 NULL
+7: 00000000, 16 bytes; get 00000000 7; as it is 00000000 4007 NULL
+b: 00000000, 12 bytes; get 00000000 b; as it is 00000000 400b NULL
+a: 00000000, 12 bytes; get 00000000 a; as it is 00000000 400a NULL
+19: 00000000, 12 bytes; get 00000000 a; as it is 00000000 400a NULL
+e: 00000000, 24 bytes; get 00000000 0; as it is 00000000 400e NULL
+c: 00000000, 24 bytes; get 00000000 0; as it is 00000000 400c NULL
+8: 00000000, 12 bytes; get 00000000 8; as it is 00000000 4008 NULL
+d: 00000000, 12 bytes; get 00000000 d; as it is 00000000 400d NULL
+9: 00000000, 12 bytes; get 00000000 9; as it is 00000000 4009 NULL
+1e: 80028019
+1f: 80028019
+18: 00000000, 4 bytes; get 80028027 0; as it is 80028027 18 NULL
+0: 00000000, 8 bytes; get 80028027 0; as it is 00000000 4000 NULL
+1: 00000000, 8 bytes; get 80028027 1; as it is 00000000 4001 NULL
+40: add 80020008, lay out 00000000
+48: add 80020008, lay out 00000000
+25: add 80020008, lay out 00000000
+26: add 80020008, lay out 00000000
+an enum: 00000000, 12 bytes; get 00000000 3; as it is 00000000 4003 NULL
+a record: 00000000, 16 bytes; get 00000000 24; as it is 00000000 4024 NULL
+a union: 80028019
+a name of a number: 00000000, 12 bytes; get 00000000 3; as it is 00000000 4003 NULL
+a name of a text: 00000000, 12 bytes; get 00000000 8; as it is 00000000 4008 NULL
+a name of a pointer: 80028019
+an interface: 00000000, 12 bytes; get 80028019 0; as it is 80028019 0 NULL
+a dispinterface: 00000000, 12 bytes; get 80028019 0; as it is 80028019 0 NULL
+a class: 80028019
+a record without a GUID: 80070057
+pointer to 10: 80028019
+pointer to 11: 80028019
+pointer to 2: 80028019
+pointer to 12: 80028019
+pointer to 3: 80028019
+pointer to 13: 80028019
+pointer to 14: 80028019
+pointer to 15: 80028019
+pointer to 16: 80028019
+pointer to 17: 80028019
+pointer to 4: 80028019
+pointer to 5: 80028019
+pointer to 6: 80028019
+pointer to 7: 80028019
+pointer to b: 80028019
+pointer to a: 80028019
+pointer to 19: 80028019
+pointer to e: 80028019
+pointer to c: 80028019
+pointer to 8: 80028019
+pointer to d: 80028019
+pointer to 9: 80028019
+pointer to 1e: 80028019
+pointer to 1f: 80028019
+pointer to 18: 80028019
+pointer to 0: 80028019
+pointer to 1: 80028019
+pointer to 40: add 80020008, lay out 00000000
+pointer to 48: add 80020008, lay out 00000000
+pointer to 25: add 80020008, lay out 00000000
+pointer to 26: add 80020008, lay out 00000000
+pointer to an enum: 80028019
+pointer to a record: 80028019
+pointer to a union: 80028019
+pointer to a name of a number: 80028019
+pointer to a name of a text: 80028019
+pointer to a name of a pointer: 80028019
+pointer to an interface: 00000000, 12 bytes; get 00000000 d; as it is 00000000 400d NULL
+pointer to a dispinterface: 00000000, 12 bytes; get 00000000 9; as it is 00000000 4009 NULL
+pointer to a class: 80028019
+pointer to a record without a GUID: 80028019
+pointer to a pointer to 10: 80028019
+pointer to a pointer to 11: 80028019
+pointer to a pointer to 2: 80028019
+pointer to a pointer to 12: 80028019
+pointer to a pointer to 3: 80028019
+pointer to a pointer to 13: 80028019
+pointer to a pointer to 14: 80028019
+pointer to a pointer to 15: 80028019
+pointer to a pointer to 16: 80028019
+pointer to a pointer to 17: 80028019
+pointer to a pointer to 4: 80028019
+pointer to a pointer to 5: 80028019
+pointer to a pointer to 6: 80028019
+pointer to a pointer to 7: 80028019
+pointer to a pointer to b: 80028019
+pointer to a pointer to a: 80028019
+pointer to a pointer to 19: 80028019
+pointer to a pointer to e: 80028019
+pointer to a pointer to c: 80028019
+pointer to a pointer to 8: 80028019
+pointer to a pointer to d: 80028019
+pointer to a pointer to 9: 80028019
+pointer to a pointer to 1e: 80028019
+pointer to a pointer to 1f: 80028019
+pointer to a pointer to 18: 80028019
+pointer to a pointer to 0: 80028019
+pointer to a pointer to 1: 80028019
+pointer to a pointer to 40: add 80020008, lay out 00000000
+pointer to a pointer to 48: add 80020008, lay out 00000000
+pointer to a pointer to 25: add 80020008, lay out 00000000
+pointer to a pointer to 26: add 80020008, lay out 00000000
+pointer to a pointer to an enum: 80028019
+pointer to a pointer to a record: 80028019
+pointer to a pointer to a union: 80028019
+pointer to a pointer to a name of a number: 80028019
+pointer to a pointer to a name of a text: 80028019
+pointer to a pointer to a name of a pointer: 80028019
+pointer to a pointer to an interface: 80028019
+pointer to a pointer to a dispinterface: 80028019
+pointer to a pointer to a class: 80028019
+pointer to a pointer to a record without a GUID: 80028019
+SAFEARRAY of 10: 00000000, 12 bytes; get 00000000 2010 of 1; as it is 00000000 6010 NULL
+SAFEARRAY of 11: 00000000, 12 bytes; get 00000000 2011 of 1; as it is 00000000 6011 NULL
+SAFEARRAY of 2: 00000000, 12 bytes; get 00000000 2002 of 1; as it is 00000000 6002 NULL
+SAFEARRAY of 12: 00000000, 12 bytes; get 00000000 2012 of 1; as it is 00000000 6012 NULL
+SAFEARRAY of 3: 00000000, 12 bytes; get 00000000 2003 of 1; as it is 00000000 6003 NULL
+SAFEARRAY of 13: 00000000, 12 bytes; get 00000000 2013 of 1; as it is 00000000 6013 NULL
+SAFEARRAY of 14: 00000000, 12 bytes; get 00000000 2014 of 1; as it is 00000000 6014 NULL
+SAFEARRAY of 15: 00000000, 12 bytes; get 00000000 2015 of 1; as it is 00000000 6015 NULL
+SAFEARRAY of 16: 00000000, 12 bytes; get 00000000 2016 of 1; as it is 00000000 6016 NULL
+SAFEARRAY of 17: 00000000, 12 bytes; get 00000000 2017 of 1; as it is 00000000 6017 NULL
+SAFEARRAY of 4: 00000000, 12 bytes; get 00000000 2004 of 1; as it is 00000000 6004 NULL
+SAFEARRAY of 5: 00000000, 12 bytes; get 00000000 2005 of 1; as it is 00000000 6005 NULL
+SAFEARRAY of 6: 00000000, 12 bytes; get 00000000 2006 of 1; as it is 00000000 6006 NULL
+SAFEARRAY of 7: 00000000, 12 bytes; get 00000000 2007 of 1; as it is 00000000 6007 NULL
+SAFEARRAY of b: 00000000, 12 bytes; get 00000000 200b of 1; as it is 00000000 600b NULL
+SAFEARRAY of a: 00000000, 12 bytes; get 00000000 200a of 1; as it is 00000000 600a NULL
+SAFEARRAY of 19: 00000000, 12 bytes; get 00000000 200a of 1; as it is 00000000 600a NULL
+SAFEARRAY of e: 00000000, 12 bytes; get 00000000 200e of 1; as it is 00000000 600e NULL
+SAFEARRAY of c: 00000000, 12 bytes; get 00000000 200c of 1; as it is 00000000 600c NULL
+SAFEARRAY of 8: 00000000, 12 bytes; get 00000000 2008 of 1; as it is 00000000 6008 NULL
+SAFEARRAY of d: 00000000, 12 bytes; get 00000000 200d of 1; as it is 00000000 600d NULL
+SAFEARRAY of 9: 00000000, 12 bytes; get 00000000 2009 of 1; as it is 00000000 6009 NULL
+SAFEARRAY of 1e: 80028019
+SAFEARRAY of 1f: 80028019
+SAFEARRAY of 18: 00000000, 12 bytes; get 80028027 0; as it is 80028027 18 NULL
+SAFEARRAY of 0: 00000000, 12 bytes; get 00000000 0; as it is 00000000 6000 NULL
+SAFEARRAY of 1: 00000000, 12 bytes; get 00000000 0; as it is 00000000 6001 NULL
+SAFEARRAY of 40: add 80020008, lay out 00000000
+SAFEARRAY of 48: add 80020008, lay out 00000000
+SAFEARRAY of 25: add 80020008, lay out 00000000
+SAFEARRAY of 26: add 80020008, lay out 00000000
+SAFEARRAY of an enum: 00000000, 12 bytes; get 00000000 2003 of 1; as it is 00000000 6003 NULL
+SAFEARRAY of a record: 00000000, 12 bytes; get 00000000 2024 of 1; as it is 00000000 6024 NULL
+SAFEARRAY of a union: 80028019
+SAFEARRAY of a name of a number: 00000000, 12 bytes; get 00000000 2003 of 1; as it is 00000000 6003 NULL
+SAFEARRAY of a name of a text: 00000000, 12 bytes; get 00000000 2008 of 1; as it is 00000000 6008 NULL
+SAFEARRAY of a name of a pointer: 80028019
+SAFEARRAY of an interface: 00000000, 12 bytes(it crashes): CRASHED (c0000005 in OLEAUT32.dll)
+
+SAFEARRAY of a dispinterface: 00000000, 12 bytes(it crashes): CRASHED (c0000005 in OLEAUT32.dll)
+
+SAFEARRAY of a class: 80028019
+SAFEARRAY of a record without a GUID: 80070057
+pointer to a SAFEARRAY of 10: 80028019
+pointer to a SAFEARRAY of 11: 80028019
+pointer to a SAFEARRAY of 2: 80028019
+pointer to a SAFEARRAY of 12: 80028019
+pointer to a SAFEARRAY of 3: 80028019
+pointer to a SAFEARRAY of 13: 80028019
+pointer to a SAFEARRAY of 14: 80028019
+pointer to a SAFEARRAY of 15: 80028019
+pointer to a SAFEARRAY of 16: 80028019
+pointer to a SAFEARRAY of 17: 80028019
+pointer to a SAFEARRAY of 4: 80028019
+pointer to a SAFEARRAY of 5: 80028019
+pointer to a SAFEARRAY of 6: 80028019
+pointer to a SAFEARRAY of 7: 80028019
+pointer to a SAFEARRAY of b: 80028019
+pointer to a SAFEARRAY of a: 80028019
+pointer to a SAFEARRAY of 19: 80028019
+pointer to a SAFEARRAY of e: 80028019
+pointer to a SAFEARRAY of c: 80028019
+pointer to a SAFEARRAY of 8: 80028019
+pointer to a SAFEARRAY of d: 80028019
+pointer to a SAFEARRAY of 9: 80028019
+pointer to a SAFEARRAY of 1e: 80028019
+pointer to a SAFEARRAY of 1f: 80028019
+pointer to a SAFEARRAY of 18: 80028019
+pointer to a SAFEARRAY of 0: 80028019
+pointer to a SAFEARRAY of 1: 80028019
+pointer to a SAFEARRAY of 40: add 80020008, lay out 00000000
+pointer to a SAFEARRAY of 48: add 80020008, lay out 00000000
+pointer to a SAFEARRAY of 25: add 80020008, lay out 00000000
+pointer to a SAFEARRAY of 26: add 80020008, lay out 00000000
+pointer to a SAFEARRAY of an enum: 80028019
+pointer to a SAFEARRAY of a record: 80028019
+pointer to a SAFEARRAY of a union: 80028019
+pointer to a SAFEARRAY of a name of a number: 80028019
+pointer to a SAFEARRAY of a name of a text: 80028019
+pointer to a SAFEARRAY of a name of a pointer: 80028019
+pointer to a SAFEARRAY of an interface: 80028019
+pointer to a SAFEARRAY of a dispinterface: 80028019
+pointer to a SAFEARRAY of a class: 80028019
+pointer to a SAFEARRAY of a record without a GUID: 80028019
+array of 2 10: 00000000, 12 bytes; get 00000000 2010 of 1; as it is 00000000 6010 somewhere
+array of 2 11: 00000000, 12 bytes; get 00000000 2011 of 1; as it is 00000000 6011 somewhere
+array of 2 2: 00000000, 12 bytes; get 00000000 2002 of 1; as it is 00000000 6002 somewhere
+array of 2 12: 00000000, 12 bytes; get 00000000 2012 of 1; as it is 00000000 6012 somewhere
+array of 2 3: 00000000, 16 bytes; get 00000000 2003 of 1; as it is 00000000 6003 somewhere
+array of 2 13: 00000000, 16 bytes; get 00000000 2013 of 1; as it is 00000000 6013 somewhere
+array of 2 14: 00000000, 24 bytes; get 00000000 2014 of 1; as it is 00000000 6014 somewhere
+array of 2 15: 00000000, 24 bytes; get 00000000 2015 of 1; as it is 00000000 6015 somewhere
+array of 2 16: 00000000, 16 bytes; get 00000000 2016 of 1; as it is 00000000 6016 somewhere
+array of 2 17: 00000000, 16 bytes; get 00000000 2017 of 1; as it is 00000000 6017 somewhere
+array of 2 4: 00000000, 16 bytes; get 00000000 2004 of 1; as it is 00000000 6004 somewhere
+array of 2 5: 00000000, 24 bytes; get 00000000 2005 of 1; as it is 00000000 6005 somewhere
+array of 2 6: 00000000, 24 bytes; get 00000000 2006 of 1; as it is 00000000 6006 somewhere
+array of 2 7: 00000000, 24 bytes; get 00000000 2007 of 1; as it is 00000000 6007 somewhere
+array of 2 b: 00000000, 12 bytes; get 00000000 200b of 1; as it is 00000000 600b somewhere
+array of 2 a: 00000000, 16 bytes; get 00000000 200a of 1; as it is 00000000 600a somewhere
+array of 2 19: 00000000, 16 bytes; get 00000000 200a of 1; as it is 00000000 600a somewhere
+array of 2 e: 00000000, 40 bytes; get 00000000 200e of 1; as it is 00000000 600e somewhere
+array of 2 c: 00000000, 40 bytes; get 00000000 200c of 1; as it is 00000000 600c somewhere
+array of 2 8: 00000000, 16 bytes; get 00000000 2008 of 1; as it is 00000000 6008 somewhere
+array of 2 d: 00000000, 16 bytes; get 00000000 200d of 1; as it is 00000000 600d somewhere
+array of 2 9: 00000000, 16 bytes; get 00000000 2009 of 1; as it is 00000000 6009 somewhere
+array of 2 1e: 80028019
+array of 2 1f: 80028019
+array of 2 18: add 00000000, lay out 80028ca0
+array of 2 0: 00000000, 12 bytes; get 80020008 0; as it is 80020008 0 NULL
+array of 2 1: 00000000, 12 bytes; get 80020008 0; as it is 80020008 0 NULL
+array of 2 40: add 80020008, lay out 00000000
+array of 2 48: add 80020008, lay out 00000000
+array of 2 25: add 80020008, lay out 00000000
+array of 2 26: add 80020008, lay out 00000000
+array of 2 an enum: 00000000, 16 bytes; get 00000000 2003 of 1; as it is 00000000 6003 somewhere
+array of 2 a record: 00000000, 24 bytes; get 00000000 2024 of 1; as it is 00000000 6024 somewhere
+array of 2 a union: 80028019
+array of 2 a name of a number: 00000000, 16 bytes; get 00000000 2003 of 1; as it is 00000000 6003 somewhere
+array of 2 a name of a text: 00000000, 16 bytes; get 00000000 2008 of 1; as it is 00000000 6008 somewhere
+array of 2 a name of a pointer: 80028019
+array of 2 an interface: 00000000, 16 bytes; get 80070057 0; as it is 80070057 0 NULL
+array of 2 a dispinterface: 00000000, 16 bytes; get 80070057 0; as it is 80070057 0 NULL
+array of 2 a class: 80028019
+array of 2 a record without a GUID: 80070057
+SAFEARRAY of pointers to 10: 80028019
+SAFEARRAY of pointers to 11: 80028019
+SAFEARRAY of pointers to 2: 80028019
+SAFEARRAY of pointers to 12: 80028019
+SAFEARRAY of pointers to 3: 80028019
+SAFEARRAY of pointers to 13: 80028019
+SAFEARRAY of pointers to 14: 80028019
+SAFEARRAY of pointers to 15: 80028019
+SAFEARRAY of pointers to 16: 80028019
+SAFEARRAY of pointers to 17: 80028019
+SAFEARRAY of pointers to 4: 80028019
+SAFEARRAY of pointers to 5: 80028019
+SAFEARRAY of pointers to 6: 80028019
+SAFEARRAY of pointers to 7: 80028019
+SAFEARRAY of pointers to b: 80028019
+SAFEARRAY of pointers to a: 80028019
+SAFEARRAY of pointers to 19: 80028019
+SAFEARRAY of pointers to e: 80028019
+SAFEARRAY of pointers to c: 80028019
+SAFEARRAY of pointers to 8: 80028019
+SAFEARRAY of pointers to d: 80028019
+SAFEARRAY of pointers to 9: 80028019
+SAFEARRAY of pointers to 1e: 80028019
+SAFEARRAY of pointers to 1f: 80028019
+SAFEARRAY of pointers to 18: 80028019
+SAFEARRAY of pointers to 0: 80028019
+SAFEARRAY of pointers to 1: 80028019
+SAFEARRAY of pointers to 40: add 80020008, lay out 00000000
+SAFEARRAY of pointers to 48: add 80020008, lay out 00000000
+SAFEARRAY of pointers to 25: add 80020008, lay out 00000000
+SAFEARRAY of pointers to 26: add 80020008, lay out 00000000
+SAFEARRAY of pointers to an enum: 80028019
+SAFEARRAY of pointers to a record: 80028019
+SAFEARRAY of pointers to a union: 80028019
+SAFEARRAY of pointers to a name of a number: 80028019
+SAFEARRAY of pointers to a name of a text: 80028019
+SAFEARRAY of pointers to a name of a pointer: 80028019
+SAFEARRAY of pointers to an interface: 00000000, 12 bytes; get 00000000 200d of 1; as it is 00000000 600d NULL
+SAFEARRAY of pointers to a dispinterface: 00000000, 12 bytes; get 00000000 2009 of 1; as it is 00000000 6009 NULL
+SAFEARRAY of pointers to a class: 80028019
+SAFEARRAY of pointers to a record without a GUID: 80028019
+array of 2 pointers to 10: 80028019
+array of 2 pointers to 11: 80028019
+array of 2 pointers to 2: 80028019
+array of 2 pointers to 12: 80028019
+array of 2 pointers to 3: 80028019
+array of 2 pointers to 13: 80028019
+array of 2 pointers to 14: 80028019
+array of 2 pointers to 15: 80028019
+array of 2 pointers to 16: 80028019
+array of 2 pointers to 17: 80028019
+array of 2 pointers to 4: 80028019
+array of 2 pointers to 5: 80028019
+array of 2 pointers to 6: 80028019
+array of 2 pointers to 7: 80028019
+array of 2 pointers to b: 80028019
+array of 2 pointers to a: 80028019
+array of 2 pointers to 19: 80028019
+array of 2 pointers to e: 80028019
+array of 2 pointers to c: 80028019
+array of 2 pointers to 8: 80028019
+array of 2 pointers to d: 80028019
+array of 2 pointers to 9: 80028019
+array of 2 pointers to 1e: 80028019
+array of 2 pointers to 1f: 80028019
+array of 2 pointers to 18: 80028019
+array of 2 pointers to 0: 80028019
+array of 2 pointers to 1: 80028019
+array of 2 pointers to 40: add 80020008, lay out 00000000
+array of 2 pointers to 48: add 80020008, lay out 00000000
+array of 2 pointers to 25: add 80020008, lay out 00000000
+array of 2 pointers to 26: add 80020008, lay out 00000000
+array of 2 pointers to an enum: 80028019
+array of 2 pointers to a record: 80028019
+array of 2 pointers to a union: 80028019
+array of 2 pointers to a name of a number: 80028019
+array of 2 pointers to a name of a text: 80028019
+array of 2 pointers to a name of a pointer: 80028019
+array of 2 pointers to an interface: 00000000, 16 bytes; get 00000000 200d of 1; as it is 00000000 600d somewhere
+array of 2 pointers to a dispinterface: 00000000, 16 bytes; get 00000000 2009 of 1; as it is 00000000 6009 somewhere
+array of 2 pointers to a class: 80028019
+array of 2 pointers to a record without a GUID: 80028019
+one-field: ok
+-- seen-from-afar
+a library of system 1: 00000000
+  saved: 00000000
+  its maker goes: 0
+with 0: 00000000
+  Plain1: kind 1, size 12, alignment 4, vtable 0, fields at 0 4, described: 00000000, 12 bytes
+    a field: 00000000 3 5
+    another: 00000000 14 30064771078
+  Text2: kind 1, size 8, alignment 4, vtable 0, fields at 0 4, described: 00000000, 8 bytes
+    a field: 00000000 3 5
+    another: 80028017 0 0
+  Face3: kind 3, size 4, alignment 4, vtable 32, functions at 28
+    its base: 00000000
+    IDispatch: kind 3, size 4, alignment 4, vtable 28, functions at 12 16 20 24
+    its library: 00000000, the same as stdole2.tlb with
+  Disp4: kind 4, size 4, alignment 4, vtable 28, functions at 0
+    its base: 8002802b
+with 20: 00000000
+  Plain1: kind 1, size 12, alignment 4, vtable 0, fields at 0 4, described: 00000000, 12 bytes
+    a field: 00000000 3 5
+    another: 00000000 14 30064771078
+  Text2: kind 1, size 8, alignment 4, vtable 0, fields at 0 4, described: 00000000, 8 bytes
+    a field: 00000000 3 5
+    another: 80028017 0 0
+  Face3: kind 3, size 4, alignment 4, vtable 32, functions at 28
+    its base: 00000000
+    IDispatch: kind 3, size 4, alignment 4, vtable 28, functions at 12 16 20 24
+    its library: 00000000, the same as stdole2.tlb with
+  Disp4: kind 4, size 4, alignment 4, vtable 28, functions at 0
+    its base: 8002802b
+with 40: 00000000
+  Plain1: kind 1, size 16, alignment 8, vtable 0, fields at 0 8, described: 00000000, 12 bytes
+    a field: 00000000 3 5
+    another: 00000000 14 30064771078
+  Text2: kind 1, size 16, alignment 8, vtable 0, fields at 0 8, described: 00000000, 8 bytes
+    a field: 00000000 3 5
+    another: 80028017 0 0
+  Face3: kind 3, size 8, alignment 8, vtable 64, functions at 56
+    its base: 00000000
+    IDispatch: kind 3, size 8, alignment 8, vtable 56, functions at 24 32 40 48
+    its library: 00000000, the same as stdole2.tlb with 40
+  Disp4: kind 4, size 8, alignment 8, vtable 28, functions at 0
+    its base: 8002802b
+with 60: 00000000
+  Plain1: kind 1, size 12, alignment 4, vtable 0, fields at 0 4, described: 00000000, 12 bytes
+    a field: 00000000 3 5
+    another: 00000000 14 30064771078
+  Text2: kind 1, size 8, alignment 4, vtable 0, fields at 0 4, described: 00000000, 8 bytes
+    a field: 00000000 3 5
+    another: 80028017 0 0
+  Face3: kind 3, size 4, alignment 4, vtable 32, functions at 28
+    its base: 00000000
+    IDispatch: kind 3, size 4, alignment 4, vtable 28, functions at 12 16 20 24
+    its library: 00000000, the same as stdole2.tlb with
+  Disp4: kind 4, size 4, alignment 4, vtable 28, functions at 0
+    its base: 8002802b
+a library of system 3: 00000000
+  saved: 00000000
+  its maker goes: 0
+with 0: 00000000
+  Plain1: kind 1, size 12, alignment 4, vtable 0, fields at 0 4, described: 00000000, 12 bytes
+    a field: 00000000 3 5
+    another: 00000000 14 30064771078
+  Text2: kind 1, size 8, alignment 4, vtable 0, fields at 0 4, described: 00000000, 8 bytes
+    a field: 00000000 3 5
+    another: 80028017 0 0
+  Face3: kind 3, size 4, alignment 4, vtable 32, functions at 28
+    its base: 00000000
+    IDispatch: kind 3, size 4, alignment 4, vtable 28, functions at 12 16 20 24
+    its library: 00000000, the same as stdole2.tlb with
+  Disp4: kind 4, size 4, alignment 4, vtable 28, functions at 0
+    its base: 8002802b
+with 20: 00000000
+  Plain1: kind 1, size 12, alignment 4, vtable 0, fields at 0 4, described: 00000000, 12 bytes
+    a field: 00000000 3 5
+    another: 00000000 14 30064771078
+  Text2: kind 1, size 8, alignment 4, vtable 0, fields at 0 4, described: 00000000, 8 bytes
+    a field: 00000000 3 5
+    another: 80028017 0 0
+  Face3: kind 3, size 4, alignment 4, vtable 32, functions at 28
+    its base: 00000000
+    IDispatch: kind 3, size 4, alignment 4, vtable 28, functions at 12 16 20 24
+    its library: 00000000, the same as stdole2.tlb with
+  Disp4: kind 4, size 4, alignment 4, vtable 28, functions at 0
+    its base: 8002802b
+with 40: 00000000
+  Plain1: kind 1, size 12, alignment 4, vtable 0, fields at 0 4, described: 00000000, 12 bytes
+    a field: 00000000 3 5
+    another: 00000000 14 30064771078
+  Text2: kind 1, size 12, alignment 4, vtable 0, fields at 0 4, described: 00000000, 8 bytes
+    a field: 00000000 3 5
+    another: 80028017 0 0
+  Face3: kind 3, size 8, alignment 4, vtable 64, functions at 56
+    its base: 00000000
+    IDispatch: kind 3, size 8, alignment 8, vtable 56, functions at 24 32 40 48
+    its library: 00000000, the same as stdole2.tlb with 40
+  Disp4: kind 4, size 8, alignment 4, vtable 28, functions at 0
+    its base: 8002802b
+with 60: 00000000
+  Plain1: kind 1, size 12, alignment 4, vtable 0, fields at 0 4, described: 00000000, 12 bytes
+    a field: 00000000 3 5
+    another: 00000000 14 30064771078
+  Text2: kind 1, size 12, alignment 4, vtable 0, fields at 0 4, described: 00000000, 8 bytes
+    a field: 00000000 3 5
+    another: 80028017 0 0
+  Face3: kind 3, size 8, alignment 4, vtable 64, functions at 56
+    its base: 00000000
+    IDispatch: kind 3, size 8, alignment 8, vtable 56, functions at 24 32 40 48
+    its library: 00000000, the same as stdole2.tlb with 40
+  Disp4: kind 4, size 8, alignment 4, vtable 28, functions at 0
+    its base: 8002802b
+seen-from-afar: ok
+-- being-made
+a library of system 0: 00000000
+  system 0, flags 0
+  Plain1: kind 1, size 12, alignment 4, vtable 0, fields at 0 4, described: 00000000, 12 bytes
+    a field: 00000000 3 5
+    another: 00000000 14 30064771078
+  Text2: kind 1, size 8, alignment 4, vtable 0, fields at 0 4, described: 00000000, 8 bytes
+    a field: 00000000 3 5
+    another: 80028017 0 0
+  Face3: kind 3, size 8, alignment 4, vtable 32, functions at 28
+    its base: 00000000
+    IDispatch: kind 3, size 4, alignment 4, vtable 28, functions at 12 16 20 24
+    its library: 00000000, the same as stdole2.tlb with
+  Disp4: kind 4, size 8, alignment 4, vtable 28, functions at 0
+    its base: 8002802b
+a library of system 1: 00000000
+  system 1, flags 0
+  Plain1: kind 1, size 12, alignment 4, vtable 0, fields at 0 4, described: 00000000, 12 bytes
+    a field: 00000000 3 5
+    another: 00000000 14 30064771078
+  Text2: kind 1, size 8, alignment 4, vtable 0, fields at 0 4, described: 00000000, 8 bytes
+    a field: 00000000 3 5
+    another: 80028017 0 0
+  Face3: kind 3, size 4, alignment 4, vtable 32, functions at 28
+    its base: 00000000
+    IDispatch: kind 3, size 4, alignment 4, vtable 28, functions at 12 16 20 24
+    its library: 00000000, the same as stdole2.tlb with 0 20
+  Disp4: kind 4, size 4, alignment 4, vtable 28, functions at 0
+    its base: 8002802b
+a library of system 2: 00000000
+  system 2, flags 0
+  Plain1: kind 1, size 12, alignment 4, vtable 0, fields at 0 4, described: 00000000, 12 bytes
+    a field: 00000000 3 5
+    another: 00000000 14 30064771078
+  Text2: kind 1, size 8, alignment 4, vtable 0, fields at 0 4, described: 00000000, 8 bytes
+    a field: 00000000 3 5
+    another: 80028017 0 0
+  Face3: kind 3, size 8, alignment 4, vtable 32, functions at 28
+    its base: 00000000
+    IDispatch: kind 3, size 4, alignment 4, vtable 28, functions at 12 16 20 24
+    its library: 00000000, the same as stdole2.tlb with
+  Disp4: kind 4, size 8, alignment 4, vtable 28, functions at 0
+    its base: 8002802b
+a library of system 3: 00000000
+  system 3, flags 0
+  Plain1: kind 1, size 12, alignment 4, vtable 0, fields at 0 4, described: 00000000, 12 bytes
+    a field: 00000000 3 5
+    another: 00000000 14 30064771078
+  Text2: kind 1, size 12, alignment 4, vtable 0, fields at 0 4, described: 00000000, 8 bytes
+    a field: 00000000 3 5
+    another: 80028017 0 0
+  Face3: kind 3, size 8, alignment 4, vtable 64, functions at 56
+    its base: 00000000
+    IDispatch: kind 3, size 8, alignment 8, vtable 56, functions at 24 32 40 48
+    its library: 00000000, the same as stdole2.tlb with 40
+  Disp4: kind 4, size 8, alignment 4, vtable 28, functions at 0
+    its base: 8002802b
+being-made: ok
+-- same-library
+a library of system 1: 00000000
+before it is saved: flags 0
+saved: 00000000
+after: flags 0
+the maker is there, the file with 0: 00000000, flags 0, the maker's 1, can be changed 1, 2 references are left
+the maker is there, a copy with 0: 00000000, flags 8, the maker's 0, can be changed 1, 0 references are left
+the maker is there, the file with 20: 00000000, flags 0, the maker's 1, can be changed 1, 2 references are left
+the maker is there, a copy with 20: 00000000, flags 8, the maker's 0, can be changed 1, 0 references are left
+the maker is there, the file with 40: 00000000, flags 8, the maker's 0, can be changed 1, 0 references are left
+the maker is there, a copy with 40: 00000000, flags 8, the maker's 0, can be changed 1, 0 references are left
+the maker is there, the file with 60: 00000000, flags 8, the maker's 0, can be changed 1, 0 references are left
+the maker is there, a copy with 60: 00000000, flags 8, the maker's 0, can be changed 1, 0 references are left
+the maker goes: 1, 0
+the maker is gone, the file with 0: 00000000, flags 8, the maker's 0, can be changed 1, 0 references are left
+the maker is gone, a copy with 0: 00000000, flags 8, the maker's 0, can be changed 1, 0 references are left
+the maker is gone, the file with 20: 00000000, flags 8, the maker's 0, can be changed 1, 0 references are left
+the maker is gone, a copy with 20: 00000000, flags 8, the maker's 0, can be changed 1, 0 references are left
+the maker is gone, the file with 40: 00000000, flags 8, the maker's 0, can be changed 1, 0 references are left
+the maker is gone, a copy with 40: 00000000, flags 8, the maker's 0, can be changed 1, 0 references are left
+the maker is gone, the file with 60: 00000000, flags 8, the maker's 0, can be changed 1, 0 references are left
+the maker is gone, a copy with 60: 00000000, flags 8, the maker's 0, can be changed 1, 0 references are left
+same-library: ok
+-- as-an-array
+add: 00000000, lay out: 00000000
+save: 00000000
+describe: 00000000
+get: 00000000 2003
+dimension 1: -1 to 2
+dimension 2: 5 to 7
+dimension 3: 0 to 1
+ 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23
+as-an-array: ok
+-- locales
+locale 410: 00000000
+locale 810: 00000000
+locale c: 00000000
+locale 0: 00000000
+and 410: 00000000
+  0: 8002801d, path 8002801d 
+  9: 8002801d, path 8002801d 
+  10: 8002801d, path 8002801d 
+  410: 00000000 of 410, path 00000000 minwine locale 410.tlb
+  810: 8002801d, path 8002801d 
+  1410: 8002801d, path 8002801d 
+  40c: 8002801d, path 8002801d 
+  80c: 8002801d, path 8002801d 
+  c: 8002801d, path 8002801d 
+  409: 8002801d, path 8002801d 
+  400: 8002801d, path 8002801d 
+  800: 8002801d, path 8002801d 
+and 810: 00000000
+  0: 8002801d, path 8002801d 
+  9: 8002801d, path 8002801d 
+  10: 8002801d, path 8002801d 
+  410: 00000000 of 410, path 00000000 minwine locale 410.tlb
+  810: 00000000 of 810, path 00000000 minwine locale 810.tlb
+  1410: 8002801d, path 8002801d 
+  40c: 8002801d, path 8002801d 
+  80c: 8002801d, path 8002801d 
+  c: 8002801d, path 8002801d 
+  409: 8002801d, path 8002801d 
+  400: 8002801d, path 8002801d 
+  800: 8002801d, path 8002801d 
+and c: 00000000
+  0: 8002801d, path 8002801d 
+  9: 8002801d, path 8002801d 
+  10: 8002801d, path 8002801d 
+  410: 00000000 of 410, path 00000000 minwine locale 410.tlb
+  810: 00000000 of 810, path 00000000 minwine locale 810.tlb
+  1410: 8002801d, path 8002801d 
+  40c: 00000000 of c, path 00000000 minwine locale c.tlb
+  80c: 00000000 of c, path 00000000 minwine locale c.tlb
+  c: 00000000 of c, path 00000000 minwine locale c.tlb
+  409: 8002801d, path 8002801d 
+  400: 8002801d, path 8002801d 
+  800: 8002801d, path 8002801d 
+and 0: 00000000
+  0: 00000000 of 0, path 00000000 minwine locale 0.tlb
+  9: 00000000 of 0, path 00000000 minwine locale 0.tlb
+  10: 00000000 of 0, path 00000000 minwine locale 0.tlb
+  410: 00000000 of 410, path 00000000 minwine locale 410.tlb
+  810: 00000000 of 810, path 00000000 minwine locale 810.tlb
+  1410: 00000000 of 0, path 00000000 minwine locale 0.tlb
+  40c: 00000000 of c, path 00000000 minwine locale c.tlb
+  80c: 00000000 of c, path 00000000 minwine locale c.tlb
+  c: 00000000 of c, path 00000000 minwine locale c.tlb
+  409: 00000000 of 0, path 00000000 minwine locale 0.tlb
+  400: 00000000 of 0, path 00000000 minwine locale 0.tlb
+  800: 00000000 of 0, path 00000000 minwine locale 0.tlb
+version 7.0: 00000000
+version 7.2: 00000000
+version 7.4: 8002801d
+version 8.0: 8002801d
+version 6.0: 8002801d
+version ffff.ffff: 00000000
+version 7.ffff: 8002801d
+without 410: 00000000
+without 810: 00000000
+without c: 00000000
+without 0: 00000000
+locales: ok
+-- odd-puts
+described: 00000000
+objects, an array of objects, a value: 00000000, now another array, 7; the VARIANT as it was
+objects, an array of objects, a value, itself: 00000000, now that array, 7; the VARIANT as it was
+objects, an array of objects, by reference: 80070057, now NULL, 7; the VARIANT as it was
+objects, an array of objects, by reference, itself: 80070057, now NULL, 7; the VARIANT as it was
+objects, an array of numbers, a value: 80070057, now NULL, 7; the VARIANT as it was
+objects, an array of numbers, a value, itself: 80070057, now NULL, 7; the VARIANT as it was
+objects, an array of numbers, by reference: 80070057, now NULL, 7; the VARIANT as it was
+objects, an array of numbers, by reference, itself: 80070057, now NULL, 7; the VARIANT as it was
+objects, an array by reference, a value: 00000000, now another array, 7; the VARIANT as it was
+objects, an array by reference, a value, itself: 00000000, now that array, 7; the VARIANT as it was
+objects, an array by reference, by reference: 80070057, now NULL, 7; the VARIANT as it was
+objects, an array by reference, by reference, itself: 80070057, now NULL, 7; the VARIANT as it was
+objects, an object, a value: 80070057, now NULL, 7; the VARIANT as it was
+objects, an object, a value, itself: 80070057, now NULL, 7; the VARIANT as it was
+objects, an object, by reference: 80070057, now NULL, 7; the VARIANT as it was
+objects, an object, by reference, itself: 80070057, now NULL, 7; the VARIANT as it was
+objects, nothing, a value: 80070057, now NULL, 7; the VARIANT as it was
+objects, nothing, a value, itself: 80070057, now NULL, 7; the VARIANT as it was
+objects, nothing, by reference: 80070057, now NULL, 7; the VARIANT as it was
+objects, nothing, by reference, itself: 80070057, now NULL, 7; the VARIANT as it was
+n, a number, a value: 00000000, now NULL, 5; the VARIANT as it was
+n, a number, a value, itself: 00000000, now NULL, 5; the VARIANT as it was
+n, a number, by reference: 80070057, now NULL, 7; the VARIANT as it was
+n, a number, by reference, itself: 80070057, now NULL, 7; the VARIANT as it was
+n, a number by reference, a value: 00000000, now NULL, 42; the VARIANT as it was
+n, a number by reference, a value, itself: 00000000, now NULL, 42; the VARIANT as it was
+n, a number by reference, by reference: 80070057, now NULL, 7; the VARIANT as it was
+n, a number by reference, by reference, itself: 80070057, now NULL, 7; the VARIANT as it was
+n, a VARIANT by reference, a value: 00000000, now NULL, 43; the VARIANT as it was
+n, a VARIANT by reference, a value, itself: 00000000, now NULL, 43; the VARIANT as it was
+n, a VARIANT by reference, by reference: 80070057, now NULL, 7; the VARIANT as it was
+n, a VARIANT by reference, by reference, itself: 80070057, now NULL, 7; the VARIANT as it was
+n, a short, a value: 00000000, now NULL, 5; the VARIANT as it was
+n, a short, a value, itself: 00000000, now NULL, 5; the VARIANT as it was
+n, a short, by reference: 80070057, now NULL, 7; the VARIANT as it was
+n, a short, by reference, itself: 80070057, now NULL, 7; the VARIANT as it was
+n, a text, a value: 00000000, now NULL, 6; the VARIANT as it was
+n, a text, a value, itself: 00000000, now NULL, 6; the VARIANT as it was
+n, a text, by reference: 80070057, now NULL, 7; the VARIANT as it was
+n, a text, by reference, itself: 80070057, now NULL, 7; the VARIANT as it was
+n, an object by reference, a value: 00000000, now NULL, 0; the VARIANT as it was
+n, an object by reference, a value, itself: 00000000, now NULL, 0; the VARIANT as it was
+n, an object by reference, by reference: 80070057, now NULL, 7; the VARIANT as it was
+n, an object by reference, by reference, itself: 80070057, now NULL, 7; the VARIANT as it was
+n, an UINT, a value: 00000000, now NULL, 5; the VARIANT as it was
+n, an UINT, a value, itself: 00000000, now NULL, 5; the VARIANT as it was
+n, an UINT, by reference: 80070057, now NULL, 7; the VARIANT as it was
+n, an UINT, by reference, itself: 80070057, now NULL, 7; the VARIANT as it was
+n, an INT, a value: 00000000, now NULL, 5; the VARIANT as it was
+n, an INT, a value, itself: 00000000, now NULL, 5; the VARIANT as it was
+n, an INT, by reference: 80070057, now NULL, 7; the VARIANT as it was
+n, an INT, by reference, itself: 80070057, now NULL, 7; the VARIANT as it was
+odd-puts: ok
+failures: 0
