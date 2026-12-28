@@ -556,6 +556,24 @@ static void beside_decimal(void) {
     number_property = 0, *calls = 0;
 }
 
+/// Values that are none for some functions beside each other: which is refused first.
+static void two_refused(void) {
+    HRESULT(STDAPICALLTYPE *const f[])(LPVARIANT, LPVARIANT, LPVARIANT) = {VarAdd, VarSub, VarMul, VarDiv, VarIdiv, VarPow, VarAnd, VarCat};
+    static const char *const names[] = {"x", "1e400", "an error", "an I1", "an INT", "null", "no object"};
+    VARIANT v[] = {var(VT_BSTR, SysAllocString(L"x")), var(VT_BSTR, SysAllocString(L"1e400")), var(VT_ERROR, (void *)5), var(VT_I1, (void *)5), var(VT_INT, (void *)5), var(VT_NULL, NULL), var(VT_DISPATCH, NULL)};
+    for (size_t l = 0; l < COUNT(v); l++) {
+        for (size_t r = 0; r < COUNT(v); r++) {
+            printf("  %s, %s:", names[l], names[r]);
+            for (size_t k = 0; k <= COUNT(f); k++) {
+                VARIANT d = var(VT_EMPTY, NULL);
+                HRESULT hr = k < COUNT(f) ? f[k](&v[l], &v[r], &d) : VarCmp(&v[l], &v[r], 0x409, 0);
+                printf(" %04lx", hr & 0xFFFF);
+            }
+            printf("\n");
+        }
+    }
+}
+
 static BSTR *read_only;
 static VARIANT text_value;
 static BSTR long_text(void) {
@@ -619,6 +637,7 @@ static const Part parts[] = {
     {"more-invokes", more_invokes, 0},
     {"operands", operands, 0},
     {"beside-decimal", beside_decimal, 0},
+    {"two-refused", two_refused, 0},
     {"pairs", pairs, 0},
     {"bad-places", bad_places, 0},
     {"old-text", old_text, 1},
