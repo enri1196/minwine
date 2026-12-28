@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-06
 - **Milestone:** M8b
-- **Amended by:** —
+- **Amended by:** D1463
 - **Superseded by:** —
 
 Recorded 2026-11-06 on master at dc8a15c8e90fc682c58045325ca28bd5d43b81a4,
