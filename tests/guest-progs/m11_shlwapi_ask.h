@@ -52,7 +52,7 @@ static volatile int ended;
         said();                                                                                                        \
     })
 
-static void said(void) {
+static __attribute__((unused)) void said(void) {
     DWORD e = GetLastError();
     if (fault) printf(" fault %lx", fault);
     else if (answer > 0x7FFFFFFF || answer < -0x7FFFFFFF) printf(" %llx", answer);
@@ -82,7 +82,7 @@ static __attribute__((unused)) void hex(const void *b, int n) {
 
 /// Windows wants each exception frame of 32-bit code below the one before it on the stack,
 /// which only a call makes sure of.
-static __attribute__((noinline)) void run(void (*volatile f)(void)) { f(); }
+static __attribute__((noinline, unused)) void run(void (*volatile f)(void)) { f(); }
 
 /// A part of the program, after which the others still run.
 #define PART(f)                                                                                                        \
