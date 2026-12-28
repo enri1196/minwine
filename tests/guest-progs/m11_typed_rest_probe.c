@@ -220,8 +220,10 @@ static void odd_names(void) {
 
 static const Part parts[] = {{"streams", streams, 0}, {"files", files, 0}, {"palettes", palettes, 0}, {"icons", icons, 0},
                              {"lines", lines, 0}, {"refused-weights", refused_weights, 0}, {"odd-names", odd_names, 0}};
+#ifndef ANOTHER_REST_PROBE
 int main(int argc, char **argv) {
     (void)controls_parts, (void)controls_main;
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     return run_parts(parts, COUNT(parts), argc, argv);
 }
+#endif

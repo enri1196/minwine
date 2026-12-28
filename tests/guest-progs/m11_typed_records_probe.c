@@ -337,8 +337,10 @@ static const Part parts[] = {
     {"own-function-race", function_race, 0}, {"own-crash-in-ids", crash_in_ids, 0}, {"own-clear-again", clear_again, 0}, {"own-put-crash", put_crash, 0},
     {"own-put-changing", put_changing, 0},
 };
+#ifndef ANOTHER_RECORDS_PROBE
 int main(int argc, char **argv) {
     (void)own_parts, (void)own_main;
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     return run_parts(parts, COUNT(parts), argc, argv);
 }
+#endif
