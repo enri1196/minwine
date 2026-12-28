@@ -63,8 +63,8 @@ fn shown_to_hook(hwnd: Hwnd, cs: &mut CreateStructW) -> bool {
 /// back): the window of `cs`, NULL for one that is refused or that the program destroyed
 /// meanwhile.
 ///
-/// The last error is the program's: a window that is made leaves it as its procedure did
-/// (native run D36).
+/// The last error of a window that is made is what its procedure left, or 0 or the
+/// caller's (native run D36).
 pub(crate) fn create(mut cs: CreateStructW) -> Hwnd {
     let hwnd: Hwnd = ask(op::CREATE, (GuestPtr::of(&mut cs),)).told();
     if hwnd.is_null() {
@@ -115,6 +115,11 @@ pub(crate) fn create(mut cs: CreateStructW) -> Hwnd {
     }
     if !ask(op::CREATE_DONE, (hwnd, MADE)).told::<bool>() {
         return Hwnd::NULL;
+    }
+    if bounded {
+        // An overlapped window, seen or not, leaves 0; a popup or a child does not touch it
+        // (native run D36 and r2 of m9_wnd_state_probe).
+        set_last(Win32::SUCCESS);
     }
     if made(hwnd, cs.style as u32) { hwnd } else { Hwnd::NULL }
 }
@@ -421,6 +426,10 @@ pub extern "system" fn DestroyWindow(hwnd: Hwnd) -> u32 {
     focus::plan_of(plan::LEAVE, hwnd.wide(), 0);
     // A clipboard owner renders its delayed formats (M9 Task 26, D368).
     clipboard::owner_destroying(hwnd.wide());
+    if !child {
+        // What its procedure sets from here on stays (native run D36).
+        set_last(Win32::SUCCESS);
+    }
     destroy_pre(hwnd);
     ncdestroy_post(hwnd);
     // The children go without an event of their own (native run r2, D1419).

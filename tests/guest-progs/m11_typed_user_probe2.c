@@ -500,6 +500,7 @@ static void no_window(void) {
     ASK(PrintWindow(main_one, NULL, 0)), ASK(PrintWindow(main_one, NULL, 0x100));
 }
 
+#ifndef USER_PROBES_ONLY
 static const Part more[] = {
     {"send: settext", x_settext, 0}, {"SetWindowTextW", x_settext_w, 0}, {"SetWindowTextA", x_settext_a, 0}, {"send: gettext", x_gettext, 0},
     {"GetWindowTextW", x_gettext_w, 0}, {"DestroyWindow", x_destroy, 0}, {"CreateWindow", x_create, 0}, {"a hook", x_hook, 0}, {"LB_ADDSTRING", x_box, 0},
@@ -523,3 +524,4 @@ int main(int argc, char **argv) {
     run_parts(more, COUNT(more), argc > 1 ? 2 : 1, all);
     return 0;
 }
+#endif

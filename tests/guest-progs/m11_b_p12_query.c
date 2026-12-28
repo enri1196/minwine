@@ -344,7 +344,8 @@ static void actions(void) {
     refuse = FALSE;
     h = CreateWindowExW(0, L"P12Query", L"made", WS_OVERLAPPEDWINDOW, 0, 0, 200, 150, NULL, NULL, self, NULL);
     check("EndTask: a window that closes", end_task(h, FALSE, FALSE) && !IsWindow(h));
-    OWN_FAILS("EndTask: a bad window", end_task(h, FALSE, FALSE), ERROR_INVALID_WINDOW_HANDLE);
+    // Native run D36 (docs/m11-evidence/typed/D36).
+    FAILS("EndTask: a bad window", end_task(h, FALSE, FALSE), ERROR_INVALID_HANDLE);
 
     DWORD info[16] = {40};
     OWN_FAILS("GetAltTabInfoW: no ALT+TAB window", USER32(AltTabW, "GetAltTabInfoW")(main_window, -1, info, NULL, 0), ERROR_INVALID_PARAMETER);

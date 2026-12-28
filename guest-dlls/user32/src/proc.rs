@@ -388,7 +388,14 @@ fn get_text<U: Unit>(m: Message, call: impl Fn(Message) -> LResult) -> LResult {
         to.set(fit, U::default());
     }
     let most = LResult::number(size as u64 + 2);
-    if answer.wide() > most.wide() { most } else { answer }
+    if answer.wide() > most.wide() {
+        most
+    } else if !answer.is_zero() && max_char_size() != 1 {
+        // In UTF-8 the procedure's count is not the caller's (inferred).
+        LResult::number(fit as u64)
+    } else {
+        answer
+    }
 }
 
 /// WM_GETTEXTLENGTH of a procedure of the other set: when it says that there is a text, how
