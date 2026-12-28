@@ -55,9 +55,9 @@ pub extern "system" fn DllGetClassObject(
         if clsid.is_null() || iid.is_null() {
             return Err(hr::E_INVALIDARG);
         }
-        let make = match clsid.read() {
-            CLSID_STDFONT => || font::blank().map(crate::old::typed),
-            CLSID_STDPICTURE => || picture::blank().map(crate::old::typed),
+        let make: fn() -> _ = match clsid.read() {
+            CLSID_STDFONT => font::blank,
+            CLSID_STDPICTURE => picture::blank,
             _ => return Err(hr::CLASS_E_CLASSNOTAVAILABLE),
         };
         hand_out(&create(Factory(make))?.into_com::<IClassFactory>().into_base(), iid, out)

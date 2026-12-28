@@ -1,27 +1,27 @@
 //! `IDispatch` of the objects oleaut32 has itself: a table of their members
-//! (D1320).
+//! (D1320, D1491). What `Invoke` makes of its flags and names is native run D24's.
 
 use com::hr;
-use guest_common::object::{Answer, OK, read_guid};
-use guest_common::ptr::{self, GuestPtr, GuestSlice};
+use guest_common::com::{Guid, ITypeInfo};
+use guest_common::object::{Answer, OK};
+use guest_common::ptr::{GuestPtr, GuestSlice};
 use nt_types::abi::{DispParams, Variant};
-use nt_types::{Ptr, wide};
+use nt_types::wide;
 
+use crate::base::{cleared, there, touch};
 use crate::convert::How;
 use crate::variant::Held;
 
 const DISPATCH_METHOD: u16 = 1;
 const DISPATCH_PROPERTYGET: u16 = 2;
 const DISPATCH_PROPERTYPUT: u16 = 4;
-const DISPATCH_PROPERTYPUTREF: u16 = 8;
-const DISPID_UNKNOWN: u32 = 0xFFFF_FFFF;
-const DISPID_PROPERTYPUT: i32 = -3;
+const DISPID_UNKNOWN: i32 = -1;
 
 /// One member of an object.
 #[derive(Clone, Copy, Debug)]
-pub struct Member {
+pub struct Member<Id> {
     pub name: &'static str,
-    pub id: i32,
+    pub id: Id,
     pub what: What,
 }
 
@@ -35,122 +35,164 @@ pub enum What {
 
 /// An object whose members are [`Member`]s.
 pub trait Members {
-    const MEMBERS: &'static [Member];
-    fn get(&self, id: i32) -> Result<Held, u32>;
+    /// What a member is called by: a `DISPID`.
+    type Id: Copy + Into<i32> + 'static;
+    const MEMBERS: &'static [Member<Self::Id>];
+    fn get(&self, id: Self::Id) -> Result<Held, u32>;
     /// `v` has the property's type.
-    fn put(&self, id: i32, v: Held) -> Answer;
-    /// The arguments are in their order.
-    fn call(&self, id: i32, args: &mut dyn Iterator<Item = u64>, lcid: u32) -> Answer;
+    fn put(&self, id: Self::Id, v: Held) -> Answer;
+    fn call(&self, id: Self::Id, args: Arguments) -> Answer;
+}
+
+/// The arguments of a call, which `DISPPARAMS` has with the last one first.
+#[derive(Debug)]
+pub struct Arguments {
+    /// Those that are left.
+    all: GuestSlice<Variant>,
+    /// How many of them have names.
+    named: u32,
+    lcid: u32,
+}
+
+impl Arguments {
+    fn of(c: &Call) -> Result<Arguments, u32> {
+        let params = if c.params.is_null() { DispParams::default() } else { c.params.read() };
+        let all = GuestSlice::new(GuestPtr::new(wide(params.args)), params.arg_count as usize);
+        if all.is_null() && !all.is_empty() {
+            return Err(hr::E_INVALIDARG);
+        }
+        Ok(Arguments { all, named: params.named_count, lcid: c.lcid })
+    }
+
+    /// `DISP_E_BADPARAMCOUNT` when they are not `n`.
+    fn are(self, n: usize) -> Result<Arguments, u32> {
+        if self.all.len() == n { Ok(self) } else { Err(hr::DISP_E_BADPARAMCOUNT) }
+    }
+
+    /// The next one, as type `t`.
+    pub fn next(&mut self, t: u16) -> Result<Held, u32> {
+        let left = self.all.len().checked_sub(1).ok_or(hr::DISP_E_BADPARAMCOUNT)?;
+        let first = self.all.ptr();
+        self.all = GuestSlice::new(first, left);
+        Held::copy(first.add(left))?.changed(&How { lcid: self.lcid, flags: 0, words: false }, t)
+    }
+}
+
+/// The IID that is reserved has to be null.
+fn reserved(iid: GuestPtr<Guid>) -> Result<(), u32> {
+    if iid.is_null() || iid.read() == Guid::default() { Ok(()) } else { Err(hr::DISP_E_UNKNOWNINTERFACE) }
+}
+
+/// `GetTypeInfoCount`: 0, as this DLL has no description of its own objects.
+/// Windows has one (native run D24).
+pub fn type_info_count(out: GuestPtr<u32>) -> Answer {
+    there(out)?.write(0);
+    OK
+}
+
+/// `GetTypeInfo`.
+pub fn type_info(out: GuestPtr<GuestPtr<ITypeInfo>>) -> Answer {
+    cleared(out)?;
+    Err(hr::DISP_E_BADINDEX)
 }
 
 /// `GetIDsOfNames`: the first name is a member's, the others would be its
-/// arguments', which have none here.
-pub fn ids_of_names<T: Members>(iid: u64, names: u64, n: u32, ids: u64) -> Answer {
-    if iid != 0 && read_guid(iid) != [0; 16] {
-        return Err(hr::DISP_E_UNKNOWNINTERFACE);
-    }
-    if names == 0 || ids == 0 || n == 0 {
+/// arguments', which have none here. That is no error.
+pub fn ids_of_names<T: Members>(
+    iid: GuestPtr<Guid>,
+    names: GuestPtr<GuestPtr<u16>>,
+    n: u32,
+    ids: GuestPtr<i32>,
+) -> Answer {
+    reserved(iid)?;
+    if names.is_null() || ids.is_null() || n == 0 {
         return Err(hr::E_INVALIDARG);
     }
-    let ids = GuestPtr::<u32>::new(ids);
-    let names = GuestSlice::<Ptr>::new(GuestPtr::new(names), n as usize);
-    let mut answer = OK;
-    for (i, name) in names.iter().enumerate() {
-        let name = wide(name);
-        let found = T::MEMBERS.iter().filter(|_| i == 0 && name != 0).find(|m| is_name(name, m.name));
-        ids.add(i).write(found.map_or(DISPID_UNKNOWN, |m| m.id as u32));
-        if found.is_none() {
-            answer = Err(hr::DISP_E_UNKNOWNNAME);
-        }
-    }
-    answer
+    let name = names.read_once();
+    let found = T::MEMBERS.iter().find(|m| is_name(name, m.name));
+    ids.write(found.map_or(DISPID_UNKNOWN, |m| m.id.into()));
+    (1..n as usize).for_each(|i| ids.add(i).write(DISPID_UNKNOWN));
+    if found.is_some() { OK } else { Err(hr::DISP_E_UNKNOWNNAME) }
 }
 
-fn is_name(p: u64, name: &str) -> bool {
-    ptr::wcslen(p) == name.len()
-        && GuestSlice::<u16>::new(GuestPtr::new(p), name.len())
-            .iter()
-            .zip(name.bytes())
-            .all(|(a, b)| u8::try_from(a).is_ok_and(|a| a.eq_ignore_ascii_case(&b)))
+/// Whether the program's text at `p` is `name`, in capitals or not. Each unit is
+/// read once.
+fn is_name(p: GuestPtr<u16>, name: &str) -> bool {
+    !p.is_null()
+        && name.bytes().chain([0]).enumerate().all(|(i, b)| {
+            let unit = p.add(i).read_once();
+            u8::try_from(unit).is_ok_and(|unit| unit.eq_ignore_ascii_case(&b))
+        })
+}
+
+/// What `Invoke` is called with.
+#[derive(Clone, Copy, Debug)]
+pub struct Call {
+    pub id: i32,
+    pub iid: GuestPtr<Guid>,
+    pub lcid: u32,
+    pub flags: u16,
+    pub params: GuestPtr<DispParams>,
+    pub result: GuestPtr<Variant>,
 }
 
 /// `Invoke`.
-pub fn invoke<T: Members>(o: &T, id: i32, iid: u64, lcid: u32, flags: u16, params: u64, result: u64) -> Answer {
-    if iid != 0 && read_guid(iid) != [0; 16] {
-        return Err(hr::DISP_E_UNKNOWNINTERFACE);
-    }
-    let member = T::MEMBERS.iter().find(|m| m.id == id).ok_or(hr::DISP_E_MEMBERNOTFOUND)?;
-    let params = if params == 0 { DispParams::default() } else { GuestPtr::<DispParams>::new(params).read() };
-    let args = GuestSlice::<Variant>::new(GuestPtr::new(wide(params.args)), params.arg_count as usize);
-    if !args.is_empty() && params.args == 0 {
-        return Err(hr::E_INVALIDARG);
-    }
-    let at = |i: usize| args.ptr().add(i).addr();
+pub fn invoke<T: Members>(o: &T, c: &Call) -> Answer {
+    reserved(c.iid)?;
+    let member = T::MEMBERS.iter().find(|m| m.id.into() == c.id).ok_or(hr::DISP_E_MEMBERNOTFOUND)?;
+    let asks = |flag| c.flags & flag != 0;
     match member.what {
-        What::Property(_, _) if flags & DISPATCH_PROPERTYGET != 0 => {
-            if !args.is_empty() {
-                return Err(hr::DISP_E_BADPARAMCOUNT);
-            }
-            if result == 0 {
-                return Err(hr::E_POINTER);
-            }
-            o.get(id)?.give_to(result);
+        // The arguments are not looked at, nor what else is asked for.
+        What::Property(..) if asks(DISPATCH_PROPERTYGET) => {
+            touch(there(c.result)?);
+            o.get(member.id)?.give(c.result);
             OK
         }
-        What::Property(t, true) if flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF) != 0 => {
-            if args.len() != 1 {
-                return Err(hr::DISP_E_BADPARAMCOUNT);
-            }
-            let named = GuestPtr::<i32>::new(wide(params.named));
-            if params.named_count > 1
-                || params.named_count == 1 && (named.is_null() || named.read() != DISPID_PROPERTYPUT)
-            {
-                return Err(hr::DISP_E_NONAMEDARGS);
-            }
-            let how = How { lcid, flags: 0, words: false };
-            o.put(id, Held::copy_of(at(0))?.changed(&how, t)?)
+        // The one argument is the value, whatever its name.
+        What::Property(t, true) if asks(DISPATCH_PROPERTYPUT) => {
+            let mut args = Arguments::of(c)?.are(1)?;
+            o.put(member.id, args.next(t)?)
         }
-        What::Method(n) if flags & DISPATCH_METHOD != 0 => {
-            if params.named_count != 0 {
+        What::Method(n) if asks(DISPATCH_METHOD) => {
+            let args = Arguments::of(c)?;
+            if args.named != 0 {
                 return Err(hr::DISP_E_NONAMEDARGS);
             }
-            if args.len() != n {
-                return Err(hr::DISP_E_BADPARAMCOUNT);
-            }
-            o.call(id, &mut (0..n).rev().map(at), lcid)
+            o.call(member.id, args.are(n)?)
         }
         _ => Err(hr::DISP_E_MEMBERNOTFOUND),
     }
 }
 
-/// The argument at `p` as type `t`.
-pub fn argument(p: u64, t: u16, lcid: u32) -> Result<Held, u32> {
-    Held::copy_of(p)?.changed(&How { lcid, flags: 0, words: false }, t)
-}
-
-/// `IDispatch` as interface `$i` of a class with [`Members`], under the name
-/// of the interface that programs ask for.
+/// `IDispatch` of a class with [`Members`], as the interface that programs ask for.
 macro_rules! dispatch {
-    ($name:ident for $class:ty[$i:literal]) => {
-        guest_common::interface! {
-            /// Its `IDispatch`.
-            pub $name: IDispatchVtbl for $class[$i] {
-                fn get_type_info_count(s, out: P) {
-                    guest_common::ptr::write_u32($crate::base::place(out)?, 0);
-                    guest_common::object::OK
+    ($iface:ident for $class:ident) => {
+        guest_common::implement! {
+            /// Its properties.
+            $iface for $class {
+                IDispatch {
+                    fn get_type_info_count(s, out: GuestPtr<u32>) { $crate::members::type_info_count(out) }
+                    fn get_type_info(
+                        s, index: u32, lcid: u32, out: GuestPtr<GuestPtr<guest_common::com::ITypeInfo>>,
+                    ) {
+                        $crate::members::type_info(out)
+                    }
+                    fn get_ids_of_names(
+                        s, iid: GuestPtr<Guid>, names: GuestPtr<GuestPtr<u16>>, n: u32, lcid: u32, ids: GuestPtr<i32>,
+                    ) {
+                        $crate::members::ids_of_names::<$class>(iid, names, n, ids)
+                    }
+                    fn invoke(
+                        s, id: i32, iid: GuestPtr<Guid>, lcid: u32, flags: u16,
+                        params: GuestPtr<nt_types::abi::DispParams>, result: GuestPtr<nt_types::abi::Variant>,
+                        exception: GuestPtr<nt_types::abi::ExcepInfo>, wrong: GuestPtr<u32>,
+                    ) {
+                        $crate::members::invoke::<$class>(
+                            s, &$crate::members::Call { id, iid, lcid, flags, params, result },
+                        )
+                    }
                 }
-                fn get_type_info(s, index: u32, lcid: u32, out: P) {
-                    $crate::base::clear(out)?;
-                    Err(com::hr::DISP_E_BADINDEX)
-                }
-                fn get_ids_of_names(s, iid: P, names: P, n: u32, lcid: u32, ids: P) {
-                    $crate::members::ids_of_names::<$class>(iid, names, n, ids)
-                }
-                fn invoke(
-                    s, id: i32, iid: P, lcid: u32, flags: u16, params: P, result: P, exception: P, wrong: P,
-                ) {
-                    $crate::members::invoke::<$class>(&s, id, iid, lcid, flags, params, result)
-                }
+                $iface {}
             }
         }
     };

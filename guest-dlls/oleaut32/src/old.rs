@@ -1,19 +1,14 @@
 //! The untyped forms that the controls and the type libraries still use, until
 //! they are converted too (D1489).
 
-use guest_common::com::{Com, IUnknown};
-use guest_common::field;
-use guest_common::object;
+use guest_common::com::Com;
 use guest_common::ptr::GuestPtr;
+use guest_common::{field, object};
 use nt_types::abi::Variant;
 
 use crate::bstr::Bstr;
 use crate::imports::HeapBlock;
 use crate::variant::{Arms, Held};
-
-pub fn typed(c: object::Com) -> Com<IUnknown> {
-    Com::from_raw(GuestPtr::new(c.into_raw())).expect("an object's address")
-}
 
 fn at(v: u64) -> GuestPtr<Variant> {
     GuestPtr::new(v)

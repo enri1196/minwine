@@ -4,10 +4,11 @@
 use alloc::vec::Vec;
 
 use com::hr;
-use guest_common::object::{self, Answer, Com, Item, OK};
-use guest_common::ptr::{self, GuestPtr, addr_of};
+use guest_common::com::{Com, Guid, ISequentialStream};
+use guest_common::object::{self, Enum, Item, check, create};
+use guest_common::ptr::{self, GuestPtr, start_of, start_of_mut};
+use guest_common::sync::SpinLock;
 use nt_types::Ptr;
-use nt_types::abi::ISequentialStreamVtbl;
 
 use crate::imports::ProcessHeap;
 
@@ -53,6 +54,17 @@ pub fn units(p: u64, n: usize) -> Result<Vector<u16>, u32> {
     Ok(v)
 }
 
+/// The program's text, without its NUL. Each unit is read once.
+pub fn read_text(p: GuestPtr<u16>) -> Result<Vector<u16>, u32> {
+    let mut v = Vec::new_in(HEAP);
+    loop {
+        match p.add(v.len()).read_once() {
+            0 => return Ok(v),
+            c => push(&mut v, c)?,
+        }
+    }
+}
+
 /// The text and a NUL, for a call that takes an address.
 pub fn with_nul(s: &[u16]) -> Result<Vector<u16>, u32> {
     let mut v = copied(s)?;
@@ -79,24 +91,37 @@ pub fn cleared<T>(out: GuestPtr<GuestPtr<T>>) -> Result<(), u32> {
     Ok(())
 }
 
-/// `out`, NULL until there is something to give; `E_POINTER` for none.
-pub fn clear(out: u64) -> Result<u64, u32> {
-    if out == 0 {
-        return Err(hr::E_POINTER);
-    }
-    ptr::write_ptr(out, 0);
-    Ok(out)
-}
-
 /// `out`, which is not NULL.
-pub fn place(out: u64) -> Result<u64, u32> {
-    if out == 0 { Err(hr::E_POINTER) } else { Ok(out) }
+pub fn there<T>(out: GuestPtr<T>) -> Result<GuestPtr<T>, u32> {
+    if out.is_null() { Err(hr::E_POINTER) } else { Ok(out) }
 }
 
-/// Interface `iid` of a new object, in `out`.
-pub fn hand_out(object: Com, iid: u64, out: u64) -> Answer {
-    object.query(&object::read_guid(iid))?.give(out);
-    OK
+/// Run `f` with what `lock` guards when `list`, which is in it, has room for one
+/// more. The memory for that is got, and the old given back, while nobody waits for
+/// the lock.
+pub fn with_room<S, T, R>(
+    lock: &SpinLock<S>,
+    list: impl Fn(&mut S) -> &mut Vector<T>,
+    f: impl FnOnce(&mut S) -> R,
+) -> Result<R, u32> {
+    let (mut f, mut larger) = (Some(f), Vector::new_in(HEAP));
+    loop {
+        let done = lock.with(|s| {
+            let all = list(s);
+            if all.len() == all.capacity() {
+                if larger.capacity() <= all.len() {
+                    return Err(all.len());
+                }
+                larger.append(all);
+                core::mem::swap(all, &mut larger);
+            }
+            Ok(f.take().map(|f| f(s)))
+        });
+        match done {
+            Ok(r) => return r.ok_or(hr::E_UNEXPECTED),
+            Err(n) => larger.try_reserve_exact((2 * n).max(4)).map_err(|_| hr::E_OUTOFMEMORY)?,
+        }
+    }
 }
 
 // ------------------------------------------------------------ enumerators
@@ -108,7 +133,7 @@ impl<T: Sync + 'static> object::Class for Items<T> {
     fn heads() -> [Ptr; 1] {
         [object::inner_vtable::<Self>()]
     }
-    fn find(&self, _iid: &[u8; 16]) -> Option<usize> {
+    fn find(&self, _iid: &Guid) -> Option<usize> {
         None
     }
 }
@@ -119,20 +144,19 @@ impl<T: Sync + 'static> AsRef<[T]> for Items<T> {
 }
 
 /// An enumerator of the items, at its start.
-pub fn enumerate<T: Item>(v: Vector<T>) -> Result<Com, u32> {
-    object::Enum::start(object::create(Items(v))?).map(Com::from)
+pub fn enumerate<T: Item>(v: Vector<T>) -> Result<Com<T::Enumerates>, u32> {
+    Enum::<T, _>::start(create(Items(v))?)
 }
 
 // ------------------------------------------------------------ streams
 
 /// Read what a stream has, at most `b.len()` bytes: how many.
-pub fn read_some(stream: u64, b: &mut [u8]) -> Result<usize, u32> {
+pub fn read_some(stream: GuestPtr<ISequentialStream>, b: &mut [u8]) -> Result<usize, u32> {
     let mut n = 0;
     while n < b.len() {
-        let want = u32::try_from(b.len() - n).unwrap_or(u32::MAX);
-        let mut got = 0u32;
-        let at = b[n..].as_mut_ptr() as u64;
-        guest_common::invoke!(stream, ISequentialStreamVtbl.read(at, want, addr_of(&mut got)))?;
+        let part = &mut b[n..];
+        let (want, mut got) = (u32::try_from(part.len()).unwrap_or(u32::MAX), 0u32);
+        check(stream.read_bytes(start_of_mut(part), want, GuestPtr::of(&mut got)))?;
         if got == 0 || got > want {
             break;
         }
@@ -142,29 +166,32 @@ pub fn read_some(stream: u64, b: &mut [u8]) -> Result<usize, u32> {
 }
 
 /// Fill `b`; `E_FAIL` when the stream ends before.
-pub fn read_all(stream: u64, b: &mut [u8]) -> Result<(), u32> {
+pub fn read_all(stream: GuestPtr<ISequentialStream>, b: &mut [u8]) -> Result<(), u32> {
     if read_some(stream, b)? == b.len() { Ok(()) } else { Err(hr::E_FAIL) }
 }
 
-/// Everything from the stream's place to its end.
-pub fn read_rest(stream: u64) -> Result<Vector<u8>, u32> {
+/// At most `most` bytes from the stream's place on. The number can be one that the
+/// stream says itself, so there is memory for what comes and not for what is said.
+pub fn read_part(stream: GuestPtr<ISequentialStream>, mut most: usize) -> Result<Vector<u8>, u32> {
     const STEP: usize = 1 << 16;
     let mut v = Vec::new_in(HEAP);
-    loop {
-        let n = v.len();
-        v.try_reserve(STEP).map_err(|_| hr::E_OUTOFMEMORY)?;
-        v.resize(n + STEP, 0);
-        let got = read_some(stream, &mut v[n..])?;
-        v.truncate(n + got);
-        if got < STEP {
-            return Ok(v);
+    while most != 0 {
+        let (at, step) = (v.len(), most.min(STEP));
+        v.try_reserve(step).map_err(|_| hr::E_OUTOFMEMORY)?;
+        v.resize(at + step, 0);
+        let got = read_some(stream, &mut v[at..])?;
+        v.truncate(at + got);
+        if got < step {
+            break;
         }
+        most -= step;
     }
+    Ok(v)
 }
 
-pub fn write_all(stream: u64, b: &[u8]) -> Result<(), u32> {
+pub fn write_all(stream: GuestPtr<ISequentialStream>, b: &[u8]) -> Result<(), u32> {
     let n = u32::try_from(b.len()).map_err(|_| hr::E_OUTOFMEMORY)?;
     let mut done = 0u32;
-    guest_common::invoke!(stream, ISequentialStreamVtbl.write(b.as_ptr() as u64, n, addr_of(&mut done)))?;
+    check(stream.write_bytes(start_of(b), n, GuestPtr::of(&mut done)))?;
     if done == n { Ok(()) } else { Err(hr::STG_E_MEDIUMFULL) }
 }

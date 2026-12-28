@@ -46,16 +46,37 @@ pub const fn units<const N: usize>(s: &str) -> [u16; N] {
     w
 }
 
-/// `late! { "a.dll"; fn DeleteObject(h: Ptr) -> u32; }`: functions of the
+/// `late! { "a.dll"; fn DeleteObject(h: HGdiObj) -> u32; }`: functions of the
 /// same names, `None` when the DLL has none.
 macro_rules! late {
     ($dll:literal; $(fn $f:ident($($a:ident: $t:ty),* $(,)?) -> $r:ty;)*) => {
+        /// The place of each function in the list.
+        #[allow(non_camel_case_types, clippy::enum_variant_names)]
+        #[derive(Clone, Copy)]
+        enum Place { $($f),* }
+        const NAMES: &[&str] = &[$(concat!(stringify!($f), "\0")),*];
+
+        fn find(place: Place) -> Option<u64> {
+            static DLL: [u16; $dll.len() + 1] = $crate::late::units($dll);
+            static ALL: [$crate::late::Late; NAMES.len()] = [const { $crate::late::Late::new() }; NAMES.len()];
+            ALL[place as usize].get(&DLL, NAMES[place as usize].as_bytes())
+        }
+
+        /// Look for all of them. After that a call takes no lock of the loader's,
+        /// so one can be made while a lock of this DLL's is held.
+        #[allow(dead_code)] // The DLLs that are called without a lock.
+        pub fn ready() {
+            static DONE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+            if !DONE.load(core::sync::atomic::Ordering::Acquire) {
+                [$(Place::$f),*].into_iter().for_each(|f| _ = find(f));
+                DONE.store(true, core::sync::atomic::Ordering::Release);
+            }
+        }
+
         $(
             #[allow(non_snake_case, clippy::too_many_arguments)]
             pub fn $f($($a: $t),*) -> Option<$r> {
-                static DLL: [u16; $dll.len() + 1] = $crate::late::units($dll);
-                static F: $crate::late::Late = $crate::late::Late::new();
-                let f = F.get(&DLL, concat!(stringify!($f), "\0").as_bytes())?;
+                let f = find(Place::$f)?;
                 Some(guest_common::ptr::GuestFn::<extern "system" fn($($t),*) -> $r>::new(f).call(($($a,)*)))
             }
         )*
@@ -77,81 +98,120 @@ pub mod ole32 {
 }
 
 pub mod user32 {
-    use nt_types::{Ptr, SPtr};
+    use guest_common::message::{LParam, LResult, WParam};
+    use guest_common::ptr::{FnPtr, GuestPtr};
+    use nt_types::Ptr;
+    use nt_types::abi::{IconInfo, Msg, NonClientMetricsW, Point, Rect};
 
-    use crate::handle::HImage;
+    use crate::handle::{HBrush, HDc, HIcon, HImage, HModule, Hwnd};
+
+    /// A dialog box's procedure.
+    pub type DlgProc = extern "system" fn(Hwnd, u32, WParam, LParam) -> LResult;
+
     late! { "user32.dll";
-        fn CreateIconFromResourceEx(b: Ptr, n: u32, icon: u32, version: u32, cx: i32, cy: i32, flags: u32) -> SPtr;
-        fn DestroyIcon(icon: SPtr) -> u32;
+        fn CreateIconFromResourceEx(
+            b: GuestPtr<u8>, n: u32, icon: u32, version: u32, cx: i32, cy: i32, flags: u32,
+        ) -> HIcon;
+        fn DestroyIcon(icon: HIcon) -> u32;
         fn DrawIconEx(
-            dc: SPtr, x: i32, y: i32, icon: SPtr, cx: i32, cy: i32, step: u32, brush: SPtr, flags: u32,
+            dc: HDc, x: i32, y: i32, icon: HIcon, cx: i32, cy: i32, step: u32, brush: HBrush, flags: u32,
         ) -> u32;
-        fn GetDC(window: SPtr) -> SPtr;
-        fn GetIconInfo(icon: SPtr, out: Ptr) -> u32;
+        fn GetDC(window: Hwnd) -> HDc;
+        fn GetIconInfo(icon: HIcon, out: GuestPtr<IconInfo>) -> u32;
         fn GetSystemMetrics(index: i32) -> i32;
-        fn ReleaseDC(window: SPtr, dc: SPtr) -> i32;
+        fn ReleaseDC(window: Hwnd, dc: HDc) -> i32;
         fn CopyImage(h: HImage, kind: u32, cx: i32, cy: i32, flags: u32) -> HImage;
         fn GetSysColor(index: i32) -> u32;
         // The property frame's.
-        fn ClientToScreen(window: SPtr, point: Ptr) -> u32;
-        fn CreateDialogIndirectParamW(module: Ptr, template: Ptr, owner: SPtr, proc_: Ptr, param: SPtr) -> SPtr;
-        fn DestroyWindow(window: SPtr) -> u32;
-        fn DispatchMessageW(m: Ptr) -> SPtr;
-        fn EnableWindow(window: SPtr, on: u32) -> u32;
-        fn GetAncestor(window: SPtr, which: u32) -> SPtr;
-        fn GetClientRect(window: SPtr, out: Ptr) -> u32;
-        fn GetDlgItem(window: SPtr, id: i32) -> SPtr;
-        fn GetMessageW(m: Ptr, window: SPtr, first: u32, last: u32) -> i32;
-        fn GetWindowLongPtrW(window: SPtr, i: i32) -> SPtr;
-        fn GetWindowLongW(window: SPtr, i: i32) -> SPtr;
-        fn GetWindowRect(window: SPtr, out: Ptr) -> u32;
-        fn IsDialogMessageW(window: SPtr, m: Ptr) -> u32;
-        fn IsWindow(window: SPtr) -> u32;
-        fn IsWindowEnabled(window: SPtr) -> u32;
-        fn MapDialogRect(window: SPtr, rect: Ptr) -> u32;
-        fn PostMessageW(window: SPtr, message: u32, w: Ptr, l: SPtr) -> u32;
+        fn ClientToScreen(window: Hwnd, point: GuestPtr<Point>) -> u32;
+        fn CreateDialogIndirectParamW(
+            module: HModule, template: GuestPtr<u16>, owner: Hwnd, procedure: FnPtr<DlgProc>, with: LParam,
+        ) -> Hwnd;
+        fn DestroyWindow(window: Hwnd) -> u32;
+        fn DispatchMessageW(m: GuestPtr<Msg>) -> LResult;
+        fn EnableWindow(window: Hwnd, on: u32) -> u32;
+        fn GetAncestor(window: Hwnd, which: u32) -> Hwnd;
+        fn GetClientRect(window: Hwnd, out: GuestPtr<Rect>) -> u32;
+        fn GetDlgItem(window: Hwnd, id: i32) -> Hwnd;
+        fn GetMessageW(m: GuestPtr<Msg>, window: Hwnd, first: u32, last: u32) -> i32;
+        fn GetWindowLongPtrW(window: Hwnd, i: i32) -> Ptr;
+        fn GetWindowLongW(window: Hwnd, i: i32) -> Ptr;
+        fn GetWindowRect(window: Hwnd, out: GuestPtr<Rect>) -> u32;
+        fn IsDialogMessageW(window: Hwnd, m: GuestPtr<Msg>) -> u32;
+        fn IsWindow(window: Hwnd) -> u32;
+        fn IsWindowEnabled(window: Hwnd) -> u32;
+        fn MapDialogRect(window: Hwnd, rect: GuestPtr<Rect>) -> u32;
+        fn PostMessageW(window: Hwnd, message: u32, w: WParam, l: LParam) -> u32;
         fn PostQuitMessage(code: i32) -> ();
-        fn SendMessageW(window: SPtr, message: u32, w: Ptr, l: SPtr) -> SPtr;
-        fn SetWindowLongPtrW(window: SPtr, i: i32, v: SPtr) -> SPtr;
-        fn SetWindowLongW(window: SPtr, i: i32, v: SPtr) -> SPtr;
-        fn SetWindowPos(window: SPtr, after: SPtr, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> u32;
-        fn ShowWindow(window: SPtr, how: i32) -> u32;
-        fn SystemParametersInfoW(what: u32, n: u32, out: Ptr, ini: u32) -> u32;
-        fn TranslateMessage(m: Ptr) -> u32;
+        fn SendMessageW(window: Hwnd, message: u32, w: WParam, l: LParam) -> LResult;
+        fn SetWindowLongPtrW(window: Hwnd, i: i32, v: Ptr) -> Ptr;
+        fn SetWindowLongW(window: Hwnd, i: i32, v: Ptr) -> Ptr;
+        fn SetWindowPos(window: Hwnd, after: Hwnd, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> u32;
+        fn ShowWindow(window: Hwnd, how: i32) -> u32;
+        fn SystemParametersInfoW(what: u32, n: u32, out: GuestPtr<NonClientMetricsW>, ini: u32) -> u32;
+        fn TranslateMessage(m: GuestPtr<Msg>) -> u32;
     }
 }
 
 pub mod comctl32 {
-    use nt_types::Ptr;
+    use guest_common::ptr::GuestPtr;
+    use nt_types::abi::InitCommonControlsEx as Classes;
     late! { "comctl32.dll";
-        fn InitCommonControlsEx(classes: Ptr) -> u32;
+        fn InitCommonControlsEx(classes: GuestPtr<Classes>) -> u32;
     }
 }
 
 pub mod gdi32 {
     use guest_common::ptr::GuestPtr;
-    use nt_types::Ptr;
+    use nt_types::abi::{Bitmap, BitmapInfoHeader, LogFontW, Point, Rect, Size, TextMetricW};
 
-    use crate::handle::HPalette;
+    use crate::handle::{HBitmap, HDc, HEnhMetafile, HFont, HGdiObj, HMetafile, HPalette, Handle};
     late! { "gdi32.dll";
-        fn CreateCompatibleDC(dc: Ptr) -> Ptr;
-        fn CreateDIBSection(dc: Ptr, info: Ptr, usage: u32, bits: Ptr, section: Ptr, offset: u32) -> Ptr;
-        fn CreateDIBitmap(dc: Ptr, head: Ptr, flags: u32, bits: Ptr, info: Ptr, usage: u32) -> Ptr;
-        fn CreateFontIndirectW(font: Ptr) -> Ptr;
-        fn DeleteDC(dc: Ptr) -> u32;
-        fn DeleteObject(h: Ptr) -> u32;
-        fn DPtoLP(dc: Ptr, points: Ptr, n: i32) -> u32;
-        fn GetDIBits(dc: Ptr, bitmap: Ptr, from: u32, n: u32, bits: Ptr, info: Ptr, usage: u32) -> i32;
-        fn GetDeviceCaps(dc: Ptr, index: i32) -> i32;
-        fn GetObjectW(h: Ptr, n: i32, out: Ptr) -> i32;
+        fn CreateCompatibleDC(dc: HDc) -> HDc;
+        fn CreateDIBSection(
+            dc: HDc, info: GuestPtr<BitmapInfoHeader>, colours: u32, bits: GuestPtr<GuestPtr<u8>>, section: Handle,
+            offset: u32,
+        ) -> HBitmap;
+        fn CreateDIBitmap(
+            dc: HDc, head: GuestPtr<BitmapInfoHeader>, init: u32, bits: GuestPtr<u8>,
+            info: GuestPtr<BitmapInfoHeader>, colours: u32,
+        ) -> HBitmap;
+        fn CreateFontIndirectW(font: GuestPtr<LogFontW>) -> HFont;
+        fn DeleteDC(dc: HDc) -> u32;
+        fn DeleteEnhMetaFile(h: HEnhMetafile) -> u32;
+        fn DeleteMetaFile(h: HMetafile) -> u32;
+        fn DeleteObject(h: HGdiObj) -> u32;
+        fn DPtoLP(dc: HDc, points: GuestPtr<Point>, n: i32) -> u32;
+        fn GetDIBits(
+            dc: HDc, bitmap: HBitmap, first: u32, rows: u32, out: GuestPtr<u8>, info: GuestPtr<BitmapInfoHeader>,
+            colours: u32,
+        ) -> u32;
+        fn GetDeviceCaps(dc: HDc, index: i32) -> i32;
+        fn GetEnhMetaFileBits(h: HEnhMetafile, n: u32, out: GuestPtr<u8>) -> u32;
+        fn GetMetaFileBitsEx(h: HMetafile, n: u32, out: GuestPtr<u8>) -> u32;
+        fn GetObjectW(h: HBitmap, n: u32, out: GuestPtr<Bitmap>) -> u32;
         fn GetPaletteEntries(palette: HPalette, first: u32, n: u32, out: GuestPtr<u32>) -> u32;
-        fn GetTextMetricsW(dc: Ptr, out: Ptr) -> u32;
-        fn RealizePalette(dc: Ptr) -> u32;
-        fn SelectObject(dc: Ptr, h: Ptr) -> Ptr;
-        fn SelectPalette(dc: Ptr, palette: Ptr, background: u32) -> Ptr;
-        fn SetStretchBltMode(dc: Ptr, mode: i32) -> i32;
+        fn GetTextFaceW(dc: HDc, n: i32, out: GuestPtr<u16>) -> u32;
+        fn GetTextMetricsW(dc: HDc, out: GuestPtr<TextMetricW>) -> u32;
+        fn IntersectClipRect(dc: HDc, left: i32, top: i32, right: i32, bottom: i32) -> i32;
+        fn LPtoDP(dc: HDc, points: GuestPtr<Point>, n: i32) -> u32;
+        fn PlayEnhMetaFile(dc: HDc, h: HEnhMetafile, to: GuestPtr<Rect>) -> u32;
+        fn PlayMetaFile(dc: HDc, h: HMetafile) -> u32;
+        fn RealizePalette(dc: HDc) -> u32;
+        fn RestoreDC(dc: HDc, saved: i32) -> u32;
+        fn SaveDC(dc: HDc) -> i32;
+        fn SelectObject(dc: HDc, h: HGdiObj) -> HGdiObj;
+        fn SelectPalette(dc: HDc, palette: HPalette, background: u32) -> HPalette;
+        fn SetEnhMetaFileBits(n: u32, data: GuestPtr<u8>) -> HEnhMetafile;
+        fn SetMapMode(dc: HDc, mode: i32) -> i32;
+        fn SetMetaFileBitsEx(n: u32, data: GuestPtr<u8>) -> HMetafile;
+        fn SetStretchBltMode(dc: HDc, mode: i32) -> i32;
+        fn SetViewportExtEx(dc: HDc, width: i32, height: i32, old: GuestPtr<Size>) -> u32;
+        fn SetViewportOrgEx(dc: HDc, x: i32, y: i32, old: GuestPtr<Point>) -> u32;
+        fn SetWindowExtEx(dc: HDc, width: i32, height: i32, old: GuestPtr<Size>) -> u32;
+        fn SetWindowOrgEx(dc: HDc, x: i32, y: i32, old: GuestPtr<Point>) -> u32;
         fn StretchBlt(
-            dc: Ptr, x: i32, y: i32, cx: i32, cy: i32, from: Ptr, sx: i32, sy: i32, sw: i32, sh: i32, rop: u32,
+            dc: HDc, x: i32, y: i32, cx: i32, cy: i32, from: HDc, sx: i32, sy: i32, sw: i32, sh: i32, rop: u32,
         ) -> u32;
     }
 }

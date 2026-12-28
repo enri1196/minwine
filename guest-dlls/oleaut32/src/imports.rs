@@ -8,6 +8,10 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide; // raw-address: guest-common's process_heap! passes numbers
     fn RtlReAllocateHeap(heap: Ptr, flags: u32, block: Ptr, size: Ptr) -> Ptr as wide; // raw-address: guest-common's process_heap! passes numbers
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8; // raw-address: guest-common's process_heap! passes numbers
+    fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();
+    fn RtlReleaseSRWLockExclusive(lock: Ptr) -> ();
+    fn RtlAcquireSRWLockShared(lock: Ptr) -> ();
+    fn RtlReleaseSRWLockShared(lock: Ptr) -> ();
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
@@ -128,3 +132,9 @@ guest_common::imports! { "minwine_combase", raw_combase;
 
 guest_common::process_heap!(RtlAllocateHeap, RtlReAllocateHeap, RtlFreeHeap);
 guest_common::co_task_mem!(CoTaskMemAlloc, CoTaskMemFree);
+guest_common::srw_locks!(
+    RtlAcquireSRWLockExclusive,
+    RtlReleaseSRWLockExclusive,
+    RtlAcquireSRWLockShared,
+    RtlReleaseSRWLockShared
+);
