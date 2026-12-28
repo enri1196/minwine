@@ -273,7 +273,7 @@ impl<S: Scan> State<'_, S> {
 
     /// Whether msvcrt has ended its scan before the `%n` that was just read: it does where a
     /// conversion used up the input, unless the very next units are `%n` (native runs C24, C33
-    /// and C34) or the field was full (C34 for characters, inferred for the others).
+    /// and C34) or the field was full (C34 and C35), which a floating one never is.
     fn is_over(&self) -> bool {
         self.behind.is_some_and(|(f, i)| f + 2 != self.f && i == self.i) && self.s.input(self.i).is_none()
     }
@@ -559,7 +559,8 @@ impl<S: Scan> State<'_, S> {
             let addr = self.s.arg();
             self.s.store(addr, bits, bytes);
         }
-        self.done(suppress, end + begun >= width);
+        // A number that fills its field asks for the unit behind it (native run C35).
+        self.done(suppress, false);
         Ok(())
     }
 
@@ -792,6 +793,10 @@ pub fn scan_with<S: Scan>(s: &mut S, cfg: Config) -> Scanned {
             Err(Stop::Input) if !st.converted || ucrt::<S>() && st.assigned == 0 => {
                 return Scanned { result: EOF, consumed: st.i };
             }
+            // Also at a bad specification (native run C35).
+            Err(_) if ucrt::<S>() && st.assigned == 0 && st.s.input(st.i).is_none() => {
+                return Scanned { result: EOF, consumed: st.i };
+            }
             Err(_) => break,
         }
     }
@@ -922,14 +927,28 @@ mod tests {
         // As the point: a sign alone, and one that a width ends.
         assert_eq!((old("-", "%d").0, old("-", "%f").0, old("-x", "%d").0, old("-", "%1d").0), (EOF, EOF, 0, 0));
         assert_eq!(old("0x1f 2", "%4i%d").0, 2);
-        // A `%n` behind the input's end, by native runs C24, C33 and C34.
+        // A `%n` behind the input's end, by native runs C24 and C33 to C35.
         let counts = |input: &str, fmt: &str| old(input, fmt).1.mem[0] != 0xee;
-        for (input, fmt) in
-            [("1", "%*d%n"), ("1x", "%*d%hn"), ("1 ", "%*d %n"), ("1", "%*c%hn"), ("", " %hn"), ("x", "x%hn")]
-        {
+        for (input, fmt) in [
+            ("1", "%*d%n"),
+            ("1x", "%*d%hn"),
+            ("1 ", "%*d %n"),
+            ("1", "%*c%hn"),
+            ("", " %hn"),
+            ("x", "x%hn"),
+            ("12", "%*2d%hn"),
+            ("123", "%*2f%hn"),
+        ] {
             assert!(counts(input, fmt), "{fmt} of {input:?}");
         }
-        for (input, fmt) in [("1", "%*d%hn"), ("1", "%*d %n"), ("1", "%*d%*n%n"), ("1", "%*2d%hn"), ("ab", "%*3c%hn")] {
+        for (input, fmt) in [
+            ("1", "%*d%hn"),
+            ("1", "%*d %n"),
+            ("1", "%*d%*n%n"),
+            ("1", "%*2d%hn"),
+            ("ab", "%*3c%hn"),
+            ("12", "%*2f%hn"),
+        ] {
             assert!(!counts(input, fmt), "{fmt} of {input:?}");
         }
     }

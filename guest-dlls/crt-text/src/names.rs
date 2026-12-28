@@ -400,8 +400,9 @@ fn base32(mut n: u32, out: &mut [u16], at: usize) -> usize {
 /// characters, a dot and the maker's counter in base 32 from 0 (D897, r3
 /// `form=class:a9aa.9`, `counter=0` first); names that exist are skipped.
 ///
-/// With [`Crt::LEGACY_NAMES`] the directory is the headers' `P_tmpdir`, a `\\`,
-/// and the first name has no number (Learn: "after the first call to tmpnam, a
+/// With [`Crt::LEGACY_NAMES`] the directory is the headers' `P_tmpdir`, a `\\`, the
+/// process's number in base 32 follows the letter (native run C35), and the first name
+/// has no number (Learn: "after the first call to tmpnam, a
 /// file extension of sequential numbers"; native run C34).
 fn next_tmpnam<S: Crt>(out: &mut [u16; 300], maker: Maker) -> Option<usize> {
     let n = if S::LEGACY_NAMES {
@@ -413,11 +414,17 @@ fn next_tmpnam<S: Crt>(out: &mut [u16; 300], maker: Maker) -> Option<usize> {
     if n == 0 || n >= 260 {
         return None;
     }
-    let stem = crt::fileinfo::tmpnam_stem(GetCurrentProcessId(), maker.letter::<S>());
-    for (i, &c) in stem.iter().enumerate() {
-        out[n + i] = u16::from(c);
-    }
-    let dot = n + stem.len();
+    let (pid, letter) = (GetCurrentProcessId(), maker.letter::<S>());
+    let dot = if S::LEGACY_NAMES {
+        out[n] = u16::from(letter);
+        base32(pid, out, n + 1)
+    } else {
+        let stem = crt::fileinfo::tmpnam_stem(pid, letter);
+        for (i, &c) in stem.iter().enumerate() {
+            out[n + i] = u16::from(c);
+        }
+        n + stem.len()
+    };
     out[dot] = u16::from(b'.');
     loop {
         let k = maker.counter().fetch_add(1, Ordering::Relaxed);
