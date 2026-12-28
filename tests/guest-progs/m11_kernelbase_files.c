@@ -1021,22 +1021,42 @@ static void f_ends(void) {
         BOOL found = finds(FOUND[i]);
         printf("F-ends: FindFirstFileW(%ls): %s %lu\n", FOUND[i], found ? "found" : "error", found ? 0 : GetLastError());
     }
-    static const WCHAR *const OPENED[] = {L"there", L"there\\", L"there/", L"there\\\\", L"there\\ ", L"there\\.", L"there\\. ", L"there ",
-                                          L"there\\..", L"there\\..\\", L".", L".\\", L"C:", L"C:\\", L"C:/", L"C:\\.", L"C:\\ ",
-                                          L"\\\\?\\C:\\", L"\\\\?\\C:", L"\\"};
-    CreateDirectoryW(L"there", NULL);
+    // A folder of the test's, and those that a drive's letter stands for. The runner's folder
+    // may be on another drive than C:, so the places on C: are named.
+    static const WCHAR *const OPENED[] = {
+        L"there",     L"there\\",   L"there/",     L"there/\\",  L"there\\/", L"there\\\\", L"there//", L"there\\ ",  L"there\\.",
+        L"there/.",   L"there\\. ", L"there ",     L"there/ ",   L"there\\..", L"there\\..\\", L"there/../",
+        L".",         L".\\",       L"./",         L"..",        L"..\\",     L"../",       L"C:",      L"C:.",       L"C:.\\",
+        L"C:./",      L"C:..",      L"C:..\\",     L"C:\\",      L"C:/",      L"C:\\\\",    L"C:\\.",   L"C:\\..",    L"C:\\ ",
+        L"C:\\Windows", L"C:\\Windows\\", L"C:\\Windows/", L"C:/Windows/", L"C:\\Windows\\.", L"C:\\Windows\\..",
+        L"\\\\?\\C:\\Windows", L"\\\\?\\C:\\Windows\\", L"\\\\?\\C:\\Windows/", L"\\\\.\\C:\\Windows\\", L"\\\\.\\C:\\Windows/",
+        L"\\\\?\\C:\\", L"\\\\.\\C:\\", L"\\\\?\\C:", L"\\", L"/"};
+    static const WCHAR *const PLACES[] = {NULL, L"C:\\Windows\\System32", L"C:\\Windows", L"C:\\"};
     WCHAR here[300];
+    CreateDirectoryW(L"there", NULL);
     GetCurrentDirectoryW(300, here);
-    for (int root = 0; root < 2; root++) {
-        for (size_t i = 0; i < sizeof OPENED / sizeof *OPENED; i++) {
+    for (int place = 0; place < 4; place++) {
+        if (PLACES[place])
+            SetCurrentDirectoryW(PLACES[place]);
+        // The names of the test's own folder are asked in it alone.
+        for (size_t i = place ? 16 : 0; i < sizeof OPENED / sizeof *OPENED; i++) {
             SetLastError(0);
             BOOL opened = opens(OPENED[i]);
-            printf("F-ends: CreateFileW(%ls)%s: %s %lu\n", OPENED[i], root ? " in the root" : "", opened ? "ok" : "error",
-                   opened ? 0 : GetLastError());
+            printf("F-ends: in %ls, CreateFileW(%ls): %s %lu\n", place ? PLACES[place] : L"the test's folder", OPENED[i],
+                   opened ? "ok" : "error", opened ? 0 : GetLastError());
         }
-        SetCurrentDirectoryW(L"C:\\");
     }
     SetCurrentDirectoryW(here);
+    static const WCHAR *const MADE[] = {L"there", L"there\\", L"there/", L"there\\."};
+    static const char *const HOW[] = {"", "CREATE_NEW", "CREATE_ALWAYS", "OPEN_EXISTING", "OPEN_ALWAYS", "TRUNCATE_EXISTING"};
+    for (size_t i = 0; i < 4; i++)
+        for (DWORD how = CREATE_NEW; how <= TRUNCATE_EXISTING; how++) {
+            SetLastError(0);
+            HANDLE h = CreateFileW(MADE[i], GENERIC_READ | GENERIC_WRITE, 0, NULL, how, 0, NULL);
+            printf("F-ends: CreateFileW(%ls, %s): %s %lu\n", MADE[i], HOW[how], h != INVALID_HANDLE_VALUE ? "ok" : "error", GetLastError());
+            if (h != INVALID_HANDLE_VALUE)
+                CloseHandle(h);
+        }
     RemoveDirectoryW(L"there");
 }
 

@@ -374,6 +374,34 @@ static void ask_pages(void) {
     N(WideCharToMultiByte(1252, 0, L"abcd", 4, NOWHERE_A, 6, NULL, NULL));
     N(WideCharToMultiByte(1252, 0, NOWHERE_W, 4, a_out, 6, NULL, NULL));
     N(WideCharToMultiByte(1252, 0, NOWHERE_W, 4, NULL, 0, NULL, NULL));
+    // What run B34 left open.
+    used = 7;
+    A(6, WideCharToMultiByte(CP_UTF8, 0, L"abcd", 4, a_out, 6, NULL, &used));
+    printf("used %d\n", used), used = 7;
+    A(6, WideCharToMultiByte(CP_UTF8, 0, L"a\xD83Dz", 3, a_out, 6, NULL, &used));
+    printf("used %d\n", used), used = 7;
+    A(6, WideCharToMultiByte(CP_UTF8, 0, L"a\xD83Dz", 3, a_out, 6, "x", &used));
+    printf("used %d\n", used), used = 7;
+    A(6, WideCharToMultiByte(CP_UTF8, 0, L"abcd", 4, a_out, 2, NULL, &used));
+    printf("used %d\n", used), used = 7;
+    A(6, WideCharToMultiByte(CP_UTF8, 0, L"abcd", 4, NULL, 0, NULL, &used));
+    printf("used %d\n", used), used = 7;
+    A(6, WideCharToMultiByte(1252, 0, L"ab\x3042", 3, a_out, 2, NULL, &used));
+    printf("used %d, by a character that does not fit\n", used), used = 7;
+    A(6, WideCharToMultiByte(1252, 0, L"abcd", 0, a_out, 6, NULL, &used));
+    printf("used %d, by an error\n", used);
+    A(6, WideCharToMultiByte(CP_UTF8, 0, L"abcd", 4, a_out, 6, NOWHERE_A, NULL));
+    A(6, WideCharToMultiByte(CP_UTF8, 0, L"abcd", 4, a_out, 6, NULL, (BOOL *)nowhere));
+    memcpy(a_out, "abcd", 5);
+    N(MultiByteToWideChar(1252, 0, a_out, 4, (WCHAR *)a_out, 0));
+    N(WideCharToMultiByte(1252, 0, w_out, 4, (char *)w_out, 0, NULL, NULL));
+    N(WideCharToMultiByte(1252, 0, w_out, 4, (char *)w_out, 6, NULL, NULL));
+    N(IsValidCodePage(12345));
+    N(GetACP()), N(GetOEMCP());
+    CPINFOEXA tail;
+    memset(&tail, 0xEE, sizeof tail);
+    GetCPInfoExA(1252, 0, &tail);
+    printf("GetCPInfoExA: behind the name %02X, at its end %02X\n", (BYTE)tail.CodePageName[60], (BYTE)tail.CodePageName[MAX_PATH - 1]);
 }
 
 static void ask_types(void) {
