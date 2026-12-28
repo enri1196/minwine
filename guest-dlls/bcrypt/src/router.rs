@@ -24,6 +24,7 @@ use crate::imports::{self as im, SecretBlock};
 use crate::key::Args;
 use crate::ptr::{self, Entry, GuestPtr, GuestSlice, Pod, args, slice_of, slice_of_mut, start_of, start_of_mut};
 use crate::{Get, Set, classify, tag_at};
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use cng::ObjectHead;
 use cng::cipher::Dir;
@@ -505,20 +506,39 @@ pub fn open(
     Outcome::of(SUCCESS)
 }
 
-/// The process's choices of a provider for an unnamed open (D645 item 7):
-/// (algorithm, provider).
-static CHOICES: SpinLock<Vec<(Vec<u16>, Vec<u16>)>> = SpinLock::new(Vec::new());
+/// A choice of a provider for an unnamed open (D645 item 7), kept for the
+/// process and never changed, so it is read without a lock.
+struct Choice {
+    alg: Vec<u16>,
+    provider: Vec<u16>,
+    before: Option<&'static Choice>,
+}
+
+/// The process's last choice. No memory is taken or freed under this lock: a
+/// thread that has the heap may need it (D1433).
+static CHOICES: SpinLock<Option<&'static Choice>> = SpinLock::new(None);
+
+/// The choice for `alg`, in any case, among `last` and those before it.
+fn choice_for(last: Option<&'static Choice>, alg: &[u16]) -> Option<&'static Choice> {
+    core::iter::successors(last, |c| c.before).find(|c| cng::config::same(&c.alg, alg))
+}
 
 /// The provider this process chose for `alg`, compared in any case.
 pub fn chosen(alg: &[u16]) -> Option<Vec<u16>> {
-    CHOICES.with(|c| c.iter().find(|(a, _)| cng::config::same(a, alg)).map(|(_, p)| p.clone()))
+    let last = CHOICES.with(|last| *last);
+    choice_for(last, alg).map(|c| c.provider.clone())
 }
 
-/// Record `provider` as this process's choice for `alg`.
+/// Record `provider` as this process's choice for `alg`, unless it has one.
 pub fn choose(alg: &[u16], provider: &[u16]) {
-    CHOICES.with(|c| {
-        if !c.iter().any(|(a, _)| cng::config::same(a, alg)) {
-            c.push((alg.to_vec(), provider.to_vec()));
+    let mut choice = Some(Box::new(Choice { alg: alg.to_vec(), provider: provider.to_vec(), before: None }));
+    CHOICES.with(|last| {
+        if choice_for(*last, alg).is_none()
+            && let Some(mut c) = choice.take()
+        {
+            c.before = *last;
+            // The process's from here on.
+            *last = Some(Box::leak(c));
         }
     });
 }

@@ -1,5 +1,6 @@
 // level: crt
 // link: bcrypt
+// cflags: -fms-extensions
 //
 // M11, D1424, self-checking (D49, oracle = no): bcrypt.dll when a handle names
 // another object by the time a call looks at it again, and when a call takes
@@ -20,11 +21,19 @@
 // writes a longer secret past the program's buffer, hashes into an object of
 // another kind, and derives a key from a secret that was used up. minwine refuses
 // that object.
+//
+// D1433 adds: a property set on an algorithm's handle that another one has by
+// then; what BCryptSignHash and BCryptDecrypt leave of a private key in the heap
+// when one of their pointers is bad; and the process's choice of a registered
+// provider while a thread has the heap (64-bit only, as the test's provider is).
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
 #include <bcrypt.h>
 #include <stdio.h>
 #include <string.h>
+#ifndef _WIN64
+#include "seh32.h"
+#endif
 
 typedef BCRYPT_KEY_HANDLE Key;
 typedef BCRYPT_HASH_HANDLE Hash;
@@ -620,6 +629,241 @@ static void customize_both(void) {
     check(n && m == n && !memcmp(got, both, n), "hash.customize-both");
 }
 
+// --------------------------------------------- algorithm handles (D1433)
+// An algorithm's object is bcrypt.dll's own block, as a key pair is.
+
+static BCRYPT_ALG_HANDLE alg1, alg2, spares[8];
+static NTSTATUS alg_closed;
+
+/// The handle is closed and another algorithm has it. The blocks freed after it
+/// are for what opening one takes besides.
+static void algorithm_instead(void) {
+    alg_closed = BCryptCloseAlgorithmProvider(alg1, 0);
+    for (int i = 0; i < 8; i++) BCryptCloseAlgorithmProvider(spares[i], 0);
+    for (int i = 0; !again && i < 4000; i++) {
+        alg2 = provider(public_alg);
+        again = alg1 == alg2;
+    }
+}
+
+/// `BCryptSetProperty` of `name` on an algorithm `before`, whose handle is an
+/// algorithm `after` when `value` is read: that one keeps what it had.
+static void set_which(const WCHAR *before, const WCHAR *after, const WCHAR *name, const void *value, ULONG n, const char *what) {
+    BYTE was[64] = {0}, is[64] = {0};
+    ULONG got;
+    again = FALSE, public_alg = after;
+    BCryptGetProperty(provider(after), name, was, sizeof was, &got, 0);
+    for (int i = 0; i < 8; i++) spares[i] = provider(before);
+    alg1 = provider(before);
+    memcpy(page, value, n);
+    arm(algorithm_instead);
+    NTSTATUS st = BCryptSetProperty(alg1, name, page, n, 0);
+    act = NULL;
+    NTSTATUS get = BCryptGetProperty(alg2, name, is, sizeof is, &got, 0);
+    BOOL ok = faults && !alg_closed && !get && !memcmp(was, is, sizeof is);
+    SAY(again, "the handle was not given again");
+    SAY(ok && st == STATUS_INVALID_HANDLE, "faults %d close %#lx set %#lx get %#lx", faults, alg_closed, st, get);
+    check(ok, what);
+}
+
+static void set_mode_which(void) {
+    set_which(L"AES", L"AES", BCRYPT_CHAINING_MODE, BCRYPT_CHAIN_MODE_ECB, sizeof BCRYPT_CHAIN_MODE_ECB, "algorithm.mode-replaced");
+}
+
+static void set_length_which(void) {
+    ULONG bits = 40;
+    set_which(L"RC2", L"RC2", BCRYPT_EFFECTIVE_KEY_LENGTH, &bits, sizeof bits, "algorithm.length-replaced");
+}
+
+// --------------------------------------------- what a fault leaves (D1433)
+
+/// Calls `f`; the code of the exception that ends it, 0 for none.
+static DWORD caught(void (*f)(void)) {
+#ifdef _WIN64
+    __try {
+        f();
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return GetExceptionCode();
+    }
+    return 0;
+#else
+    struct frame32 frame;
+    if (GUARD32(frame)) f();
+    unguard32(&frame);
+    return frame.code;
+#endif
+}
+
+/// 24 bytes of a private key, inverted: this copy is not to be found.
+static BYTE not_private[24];
+
+/// The places in the process heap where the bytes of `not_private` are.
+static int copies(void) {
+    PROCESS_HEAP_ENTRY e = {0};
+    int found = 0;
+    HeapLock(GetProcessHeap());
+    while (HeapWalk(GetProcessHeap(), &e)) {
+        if (e.wFlags & (PROCESS_HEAP_REGION | PROCESS_HEAP_UNCOMMITTED_RANGE)) continue;
+        const BYTE *b = e.lpData;
+        for (SIZE_T i = 0, k; i + 24 <= e.cbData; i++) {
+            for (k = 0; k < 24 && (b[i + k] ^ not_private[k]) == 0xFF; k++) {}
+            found += k == 24;
+        }
+    }
+    HeapUnlock(GetProcessHeap());
+    return found;
+}
+
+/// `key1` with a private part, and `not_private` from the first prime of an RSA
+/// key, or from the end of an elliptic curve's d.
+static void private_pair(const WCHAR *name, ULONG bits) {
+    static BYTE blob[2048];
+    BCRYPT_RSAKEY_BLOB *r = (void *)blob;
+    ULONG n = 0;
+    BOOL rsa = !wcscmp(name, BCRYPT_RSA_ALGORITHM);
+    key1 = key_pair(name, bits);
+    NTSTATUS st = BCryptExportKey(key1, NULL, rsa ? BCRYPT_RSAPRIVATE_BLOB : BCRYPT_ECCPRIVATE_BLOB, blob, sizeof blob, &n, 0);
+    SAY(!st && n > 48, "no private blob of %ls: %#lx", name, st);
+    const BYTE *at = rsa ? blob + sizeof *r + r->cbPublicExp + r->cbModulus + 4 : blob + n - 24;
+    for (int i = 0; i < 24; i++) not_private[i] = ~at[i];
+    SecureZeroMemory(blob, sizeof blob);
+}
+
+static BYTE *bad_input, *bad_output;
+static ULONG *bad_size;
+static void *bad_padding;
+static ULONG sign_flags, input_len;
+static BYTE plain[512];
+
+static void sign_bad(void) {
+    ULONG n;
+    BCryptSignHash(key1, bad_padding, bad_input ? bad_input : digest, 32, bad_output ? bad_output : shared_out, 512,
+                   bad_size ? bad_size : &n, sign_flags);
+}
+
+static void decrypt_bad(void) {
+    ULONG n;
+    BCryptDecrypt(key1, bad_input ? bad_input : plain, input_len, bad_padding, NULL, 0, bad_output ? bad_output : shared_out, 512,
+                  bad_size ? bad_size : &n, sign_flags);
+}
+
+/// `call` with one bad pointer at a time: the process heap has no more copies of
+/// the private key after it than before it.
+static void faults_with(void (*call)(void), void *padding, ULONG flags, const char *what) {
+    static const char *const names[] = {"none", "input", "output", "size", "padding"};
+    int left = 0, codes = 0;
+    BYTE *bad = VirtualAlloc(NULL, 4096, MEM_RESERVE, PAGE_NOACCESS);
+    for (int i = 0; i < 5; i++) {
+        if (i == 4 && !padding) continue;
+        bad_input = i == 1 ? bad : NULL, bad_output = i == 2 ? bad : NULL;
+        bad_size = i == 3 ? (ULONG *)bad : NULL, bad_padding = i == 4 ? bad : padding;
+        sign_flags = flags;
+        int before = copies();
+        DWORD code = caught(call);
+        int more = copies() - before;
+        SAY(more <= 0, "bad %s: exception %#lx, %d more", names[i], code, more);
+        left += more > 0, codes += code == (i ? STATUS_ACCESS_VIOLATION : 0);
+    }
+    SAY(codes == (padding ? 5 : 4), "%d calls as they should end", codes);
+    check(!left, what);
+}
+
+static void sign_faults(void) {
+    BCRYPT_PKCS1_PADDING_INFO info = {BCRYPT_SHA256_ALGORITHM};
+    private_pair(BCRYPT_RSA_ALGORITHM, 1024);
+    faults_with(sign_bad, &info, BCRYPT_PAD_PKCS1, "keypair.sign-fault-rsa");
+    private_pair(BCRYPT_ECDSA_P256_ALGORITHM, 256);
+    faults_with(sign_bad, NULL, 0, "keypair.sign-fault-ecdsa");
+}
+
+static void decrypt_faults(void) {
+    static BYTE label[] = "label";
+    BCRYPT_OAEP_PADDING_INFO info = {BCRYPT_SHA256_ALGORITHM, label, sizeof label};
+    BYTE text[16] = "text";
+    private_pair(BCRYPT_RSA_ALGORITHM, 1024);
+    NTSTATUS st = BCryptEncrypt(key1, text, sizeof text, &info, NULL, 0, plain, sizeof plain, &input_len, BCRYPT_PAD_OAEP);
+    SAY(!st, "encrypt %#lx", st);
+    faults_with(decrypt_bad, &info, BCRYPT_PAD_OAEP, "keypair.decrypt-fault");
+}
+
+#ifdef _WIN64
+// ------------------------------------ the process's choice of a provider (D1433)
+// An algorithm that only a registered provider has, opened with no provider's
+// name: the process keeps the one it finds, and asks for it at each open.
+// m9_bcrypt_testprov.dll is that provider, in the system directory as Windows
+// wants it. It is no longer registered when the threads start: an open that finds
+// it loads a DLL, and the loader's lock and the heap's are another matter.
+
+#define TOY L"MinwineToyHash"
+#define TOY_IMAGE L"m9_bcrypt_testprov.dll"
+
+/// The provider's name. It is long, so that nothing else the open takes memory
+/// for has its size: what a thread's allocations of other sizes left there is of
+/// no use for a copy of it.
+static WCHAR toy_provider[200];
+
+static NTSTATUS open_toy(const WCHAR *name) {
+    BCRYPT_ALG_HANDLE a;
+    NTSTATUS st = BCryptOpenAlgorithmProvider(&a, name, NULL, 0);
+    if (!st) BCryptCloseAlgorithmProvider(a, 0);
+    return st;
+}
+
+static HANDLE warm;
+
+static DWORD WINAPI toy_opener(void *unused) {
+    (void)unused;
+    open_toy(L"MinwineToyNone");
+    SetEvent(warm);
+    WaitForSingleObject(go, INFINITE);
+    open_toy(TOY);
+    return 0;
+}
+
+static DWORD WINAPI heap_opener(void *unused) {
+    (void)unused;
+    HeapLock(GetProcessHeap());
+    SetEvent(go);
+    Sleep(100);
+    open_toy(TOY);
+    HeapUnlock(GetProcessHeap());
+    return 0;
+}
+
+/// A thread that opens it waits for the heap, and the one that has the heap opens
+/// it too.
+static void choice_heap(void) {
+    typedef NTSTATUS(WINAPI * Register)(const WCHAR *, ULONG, CRYPT_PROVIDER_REG *);
+    typedef NTSTATUS(WINAPI * AddProvider)(ULONG, const WCHAR *, ULONG, const WCHAR *, const WCHAR *, ULONG);
+    typedef NTSTATUS(WINAPI * AddFunction)(ULONG, const WCHAR *, ULONG, const WCHAR *, ULONG);
+    typedef NTSTATUS(WINAPI * Unregister)(const WCHAR *);
+    HMODULE dll = GetModuleHandleW(L"bcrypt.dll");
+    WCHAR *functions[] = {(WCHAR *)TOY};
+    for (int i = 0; i < 199; i++) toy_provider[i] = L'p';
+    CRYPT_INTERFACE_REG hashes = {BCRYPT_HASH_INTERFACE, CRYPT_LOCAL, 1, functions}, *interfaces[] = {&hashes};
+    CRYPT_IMAGE_REG image = {(WCHAR *)TOY_IMAGE, 1, interfaces};
+    CRYPT_PROVIDER_REG reg = {0, NULL, &image, NULL};
+    WCHAR from[MAX_PATH], to[MAX_PATH];
+    GetModuleFileNameW(NULL, from, MAX_PATH);
+    wcscpy(wcsrchr(from, L'\\') + 1, TOY_IMAGE);
+    GetSystemDirectoryW(to, MAX_PATH);
+    wcscat(to, L"\\" TOY_IMAGE);
+    BOOL copied = CopyFileW(from, to, FALSE);
+    NTSTATUS r = ((Register)GetProcAddress(dll, "BCryptRegisterProvider"))(toy_provider, CRYPT_OVERWRITE, &reg);
+    NTSTATUS f = ((AddFunction)GetProcAddress(dll, "BCryptAddContextFunction"))(CRYPT_LOCAL, L"Default", BCRYPT_HASH_INTERFACE, TOY, CRYPT_PRIORITY_TOP);
+    NTSTATUS p = ((AddProvider)GetProcAddress(dll, "BCryptAddContextFunctionProvider"))(CRYPT_LOCAL, L"Default", BCRYPT_HASH_INTERFACE, TOY, toy_provider, CRYPT_PRIORITY_TOP);
+    NTSTATUS st = open_toy(TOY), u = ((Unregister)GetProcAddress(dll, "BCryptUnregisterProvider"))(toy_provider);
+    SAY(copied && !r && !f && !p && !st && !u, "copied %d register %#lx function %#lx provider %#lx open %#lx unregister %#lx", copied, r, f, p, st, u);
+    SAY(open_toy(TOY), "opened without its provider");
+    warm = CreateEventA(NULL, FALSE, FALSE, NULL), go = CreateEventA(NULL, FALSE, FALSE, NULL);
+    HANDLE t[2] = {CreateThread(NULL, 0, toy_opener, NULL, 0, NULL)};
+    WaitForSingleObject(warm, 5000);
+    t[1] = CreateThread(NULL, 0, heap_opener, NULL, 0, NULL);
+    none_waits(2, t, "provider.choice-heap");
+    check(!st && !u, "provider.choice-heap");
+}
+#endif
+
 /// Runs the part of this name in a process of its own: a failing one can end it.
 static void run_part(const char *name) {
     char exe[MAX_PATH], line[MAX_PATH + 40];
@@ -663,7 +907,15 @@ int main(int argc, char **argv) {
                  {"hash-heap", hash_heap, FALSE},
                  {"key-heap", key_heap, FALSE},
                  {"pair-heap", pair_heap, FALSE},
-                 {"secret-heap", secret_heap, FALSE}};
+                 {"secret-heap", secret_heap, FALSE},
+                 {"set-mode", set_mode_which, FALSE},
+                 {"set-length", set_length_which, FALSE},
+                 {"sign-faults", sign_faults, FALSE},
+                 {"decrypt-faults", decrypt_faults, FALSE},
+#ifdef _WIN64
+                 {"choice", choice_heap, FALSE},
+#endif
+    };
     BOOL own = argc > 1 && !strcmp(argv[1], "own"), all = argc < 2 || own;
     AddVectoredExceptionHandler(1, handler);
     SetUnhandledExceptionFilter(last_words);

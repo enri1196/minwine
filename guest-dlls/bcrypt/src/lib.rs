@@ -63,10 +63,11 @@ use cng::status::*;
 use cng::{AlgorithmObject, ObjectHead, fips, random, tag};
 use guest_common::atomic::Atomic;
 use guest_common::field;
+use guest_common::sync::{NoStop, yield_now};
 use handle::{HBcryptAlg, HBcryptHash, HBcryptKey, HBcryptObject, HBcryptSecret, Handle, HandleValue, Owned};
 use imports::{self as im, HeapBlock, SecretBlock};
 use nt_types::abi::{BuffPtr, IoStatusBlock, KeyValuePartialInformation, ObjectAttributes, Plain, UnicodeString};
-use object::tag_at;
+use object::{numbered, tag_at};
 use ptr::{GuestPtr, GuestSlice, buffer};
 
 guest_common::dll_entry!();
@@ -128,11 +129,24 @@ fn units(s: GuestPtr<u16>) -> impl FnMut(usize) -> u16 {
 
 /// One of this DLL's algorithm objects, which a program holds by its address
 /// (D1341): reached through field addresses only, as every
-/// [`object`] is. Its words are set one at a time, so it has no lock.
+/// [`object`] is. Another algorithm may have the address once this one is
+/// closed, so its second word has a number of its own beside its algorithm's
+/// index, as a key's kind word has (D1433).
 #[derive(Clone, Copy)]
-struct Algorithm(GuestPtr<AlgorithmObject>);
+struct Algorithm {
+    at: GuestPtr<AlgorithmObject>,
+    /// The object's second word, without [`Algorithm::HELD`].
+    word: u32,
+}
 
 impl Algorithm {
+    /// The second word's bits that say which algorithm it is.
+    const INDEX: u32 = 0x7F;
+    /// The bit of the second word that a thread sets while it changes or ends
+    /// the object. Taking it checks the object's number in the same step, so a
+    /// block that is something else by then is not written to.
+    const HELD: u32 = 0x80;
+
     /// The algorithm object `h` names: its tag is read first
     /// ([`object::tag_at`]); a wrong tag, or a block not where the heap puts
     /// objects, is `STATUS_INVALID_HANDLE`.
@@ -141,44 +155,94 @@ impl Algorithm {
         if tag_at(at.cast()) != tag::ALGORITHM || !h.wide().is_multiple_of(16) {
             return Err(INVALID_HANDLE);
         }
-        Ok(Algorithm(at))
+        let o = Algorithm { at, word: second_word(at).load() & !Self::HELD };
+        o.there().then_some(o).ok_or(INVALID_HANDLE)
     }
 
     fn tag(self) -> GuestPtr<u32> {
-        field!(field!(self.0, AlgorithmObject.head), ObjectHead.tag)
-    }
-
-    /// The algorithm's index: the head's second word.
-    fn alg(self) -> GuestPtr<u32> {
-        field!(field!(self.0, AlgorithmObject.head), ObjectHead.word1)
+        field!(field!(self.at, AlgorithmObject.head), ObjectHead.tag)
     }
 
     fn flags(self) -> GuestPtr<u32> {
-        field!(self.0, AlgorithmObject.flags)
+        field!(self.at, AlgorithmObject.flags)
     }
 
     fn mode(self) -> GuestPtr<u32> {
-        field!(self.0, AlgorithmObject.mode)
+        field!(self.at, AlgorithmObject.mode)
     }
 
     fn message_block(self) -> GuestPtr<u32> {
-        field!(self.0, AlgorithmObject.message_block)
+        field!(self.at, AlgorithmObject.message_block)
     }
 
     fn effective_key(self) -> GuestPtr<u32> {
-        field!(self.0, AlgorithmObject.effective_key)
+        field!(self.at, AlgorithmObject.effective_key)
     }
 
     fn curve(self) -> GuestPtr<u64> {
-        field!(self.0, AlgorithmObject.curve)
+        field!(self.at, AlgorithmObject.curve)
+    }
+
+    /// Is the object still there, and not another one with its handle?
+    fn there(self) -> bool {
+        second_word(self.at).load() & !Self::HELD == self.word && self.tag().load() == tag::ALGORITHM
     }
 
     fn state(self) -> Result<State, u32> {
-        let words =
-            [self.alg(), self.flags(), self.mode(), self.message_block(), self.effective_key()].map(GuestPtr::load);
-        pseudo::object_state(tag::ALGORITHM, words, self.curve().load()).ok_or(INVALID_HANDLE)
+        let [flags, mode, message_block, effective_key] =
+            [self.flags(), self.mode(), self.message_block(), self.effective_key()].map(GuestPtr::load);
+        let words = [self.word & Self::INDEX, flags, mode, message_block, effective_key];
+        let state = pseudo::object_state(tag::ALGORITHM, words, self.curve().load());
+        // The words are this object's if it is still there after they were read.
+        state.filter(|_| self.there()).ok_or(INVALID_HANDLE)
+    }
+
+    /// Set [`Self::HELD`], waiting while another thread has it set;
+    /// `STATUS_INVALID_HANDLE` once the object is gone.
+    fn hold(self) -> Result<NoStop, u32> {
+        while self.there() {
+            let held = NoStop::new();
+            if second_word(self.at).compare_exchange(self.word, self.word | Self::HELD) {
+                return Ok(held);
+            }
+            drop(held);
+            yield_now();
+        }
+        Err(INVALID_HANDLE)
+    }
+
+    /// Set what a property changes.
+    fn change(self, change: Change) -> Result<(), u32> {
+        let _held = self.hold()?;
+        match change {
+            Change::Mode(m) => self.mode().store(m),
+            Change::MessageBlock(v) => {
+                self.message_block().store(v);
+                self.flags().store(self.flags().load() | state::MESSAGE_BLOCK_SET);
+            }
+            Change::EffectiveKey(v) => self.effective_key().store(v),
+            Change::Curve(c) => self.curve().store(c),
+        }
+        second_word(self.at).store(self.word);
+        Ok(())
+    }
+
+    /// End the object, whose handle names nothing from here on; its block, or
+    /// `STATUS_INVALID_HANDLE` if another thread ended it first. It stays held,
+    /// so that none takes it any more.
+    fn close(self) -> Result<Option<SecretBlock>, u32> {
+        let _held = self.hold()?;
+        self.tag().store(0);
+        Ok(SecretBlock::from_raw(self.at.addr(), size_of::<AlgorithmObject>() as u64))
     }
 }
+
+/// The second word of the algorithm object at `at`.
+fn second_word(at: GuestPtr<AlgorithmObject>) -> GuestPtr<u32> {
+    field!(field!(at, AlgorithmObject.head), ObjectHead.word1)
+}
+
+const _: () = assert!(cng::tables::ALGS.len() <= Algorithm::INDEX as usize + 1);
 
 /// Any algorithm handle's state and the value its `ProviderHandle` answers.
 fn algorithm(h: HBcryptAlg) -> Result<(State, HBcryptAlg), u32> {
@@ -235,9 +299,9 @@ fn open_primitive(out: GuestPtr<HBcryptAlg>, a: usize, flags: u32) -> u32 {
         return e;
     }
     let Some(block) = SecretBlock::new_zeroed(size_of::<AlgorithmObject>() as u64) else { return NO_MEMORY };
-    let o = Algorithm(GuestPtr::new(block.addr()));
     let s = State::open(a, flags);
-    o.alg().store(s.alg as u32);
+    let o = Algorithm { at: GuestPtr::new(block.addr()), word: numbered(s.alg as u32) };
+    second_word(o.at).store(o.word);
     o.flags().store(s.flags);
     o.mode().store(s.mode);
     o.message_block().store(s.message_block);
@@ -254,7 +318,7 @@ fn open_primitive(out: GuestPtr<HBcryptAlg>, a: usize, flags: u32) -> u32 {
 /// ULONG dwFlags)` (D574 items 6 and 7): NULL and pseudo-handles are
 /// `STATUS_INVALID_HANDLE`; an object's tag is cleared first (so a second
 /// close, or one racing it, sees a stale handle), then the object is zeroed
-/// and freed. `dwFlags` is ignored (D576 item 4).
+/// and freed ([`Algorithm::close`]). `dwFlags` is ignored (D576 item 4).
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptCloseAlgorithmProvider(h: HBcryptAlg, flags: u32) -> u32 {
     if let Some(w) = router::of(h) {
@@ -263,15 +327,13 @@ pub extern "system" fn BCryptCloseAlgorithmProvider(h: HBcryptAlg, flags: u32) -
     if let Some(e) = pseudo::close_status(classify(h)) {
         return e;
     }
-    let o = match Algorithm::named(h) {
-        Ok(o) => o,
-        Err(e) => return e,
-    };
-    if !o.tag().compare_exchange(tag::ALGORITHM, 0) {
-        return INVALID_HANDLE;
+    match Algorithm::named(h).and_then(Algorithm::close) {
+        Ok(block) => {
+            drop(block);
+            SUCCESS
+        }
+        Err(e) => e,
     }
-    drop(SecretBlock::from_raw(h.wide(), size_of::<AlgorithmObject>() as u64));
-    SUCCESS
 }
 
 /// `NTSTATUS BCryptGetProperty(BCRYPT_HANDLE hObject, LPCWSTR pszProperty,
@@ -432,17 +494,8 @@ pub extern "system" fn BCryptSetProperty(
             }
         }
     });
-    match change {
-        Ok(Change::Mode(m)) => o.mode().store(m),
-        Ok(Change::MessageBlock(v)) => {
-            o.message_block().store(v);
-            o.flags().store(o.flags().load() | state::MESSAGE_BLOCK_SET);
-        }
-        Ok(Change::EffectiveKey(v)) => o.effective_key().store(v),
-        Ok(Change::Curve(c)) => o.curve().store(c),
-        Err(e) => return e,
-    }
-    SUCCESS
+    // The program's memory was read since the object was looked up.
+    change.and_then(|c| o.change(c)).err().unwrap_or(SUCCESS)
 }
 
 /// `NTSTATUS BCryptEnumAlgorithms(ULONG dwAlgOperations, ULONG
