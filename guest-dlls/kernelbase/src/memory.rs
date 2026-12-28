@@ -311,7 +311,7 @@ pub extern "system" fn VirtualQuery(at: GuestPtr<u8>, info: GuestPtr<MemoryBasic
 /// size 0.
 #[unsafe(no_mangle)]
 pub extern "system" fn VirtualLock(at: GuestPtr<u8>, size: usize) -> u32 {
-    crate::residency::lock(true, at.addr(), size as u64)
+    boolean(crate::residency::lock(true, at, size))
 }
 
 /// `BOOL VirtualUnlock(LPVOID lpAddress, SIZE_T dwSize)` (D1111): one call
@@ -319,7 +319,7 @@ pub extern "system" fn VirtualLock(at: GuestPtr<u8>, size: usize) -> u32 {
 /// is not locked is `ERROR_NOT_LOCKED` (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn VirtualUnlock(at: GuestPtr<u8>, size: usize) -> u32 {
-    crate::residency::lock(false, at.addr(), size as u64)
+    boolean(crate::residency::lock(false, at, size))
 }
 
 // ------------------------------------------------------------ heaps

@@ -116,7 +116,7 @@ fn given_away<T: crate::ptr::Pod>(text: &[T]) -> R<GuestPtr<T>> {
 }
 
 /// A copy of the process's block.
-fn own_block() -> R<Units> {
+pub(crate) fn own_block() -> R<Units> {
     let lock = PebLock::take();
     copy_in(block(&lock), 0)
 }

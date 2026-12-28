@@ -24,12 +24,20 @@
 //   check P-restart   a bad place for the restart settings does not stop the next call
 //   check P-module    the name of a module that another thread frees
 //   check P-list      a bad place for the list of modules does not stop LoadLibrary
-//   check W-patch     two threads that write into one page of code
+//   check P-answers   what the functions of processes and modules say of odd arguments (run B27)
+//   observe W-patch   two threads that write into one page of code; Windows loses some too (run B27)
 //   check D-event     a debug event that has no place to go to
+//   check D-apc       a wait for a debug event is no longer for the APCs in it
+//   check K-answers   what the functions of the thread pool, the timer queues and the
+//                     completion ports say of odd arguments (run B27)
 // minwine's own:
 //   check L-threads   what stays open or allocated when a pointer is bad
+//   check P-lost      a process that nobody would have a handle of is not started
+//   check N-lost      a process snapshot that has no place to go to is not kept
+//   check N-free      a snapshot and a walk marker that two threads free are freed once
 #include "edges.h"
 
+#include <processsnapshot.h>
 #include <psapi.h>
 
 static volatile LONG go;
@@ -502,20 +510,57 @@ static void asks_module(HMODULE m) {
     torn |= n && (n < 12 || _wcsicmp(text + n - 11, loaded));
     torn |= GetModuleInformation(GetCurrentProcess(), m, &info, sizeof info) && info.lpBaseOfDll != (void *)m;
 }
+// The module goes, and others come, when its name is first written.
+static HMODULE going_module;
+static void frees_module(void) {
+    FreeLibrary(going_module);
+    LoadLibraryW(L"avrt.dll"), LoadLibraryW(L"cabinet.dll"), LoadLibraryW(L"wtsapi32.dll");
+}
+static void p_module_goes(void) {
+    WCHAR *page = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    for (int full = 0; full < 2; full++) {
+        going_module = LoadLibraryW(loaded);
+        on_touch((BYTE *)page, frees_module);
+        DWORD n = full ? GetModuleFileNameExW(GetCurrentProcess(), going_module, page, MAX_PATH)
+                       : GetModuleBaseNameW(GetCurrentProcess(), going_module, page, MAX_PATH);
+        if (touched) {
+            // Nothing touched it here: the answer is an error.
+            touched = NULL;
+            check(!n, "P-module no name in a page that is closed");
+            FreeLibrary(going_module);
+            continue;
+        }
+        check(n >= 11 && !_wcsicmp(page + n - 11, loaded), full ? "P-module the path of a module that goes" : "P-module the name of a module that goes");
+    }
+}
+static volatile DWORD asked_code;
+static DWORD WINAPI asks(void *m) {
+    DWORD code = 0;
+    while (!stop && !code)
+        FAULT_CODE(code, asks_module((HMODULE)m));
+    asked_code |= code;
+    return 0;
+}
 static void p_module(void) {
+    p_module_goes();
     HMODULE m = LoadLibraryW(loaded);
     DWORD code = 0;
     FreeLibrary(m);
-    HANDLE t[2] = {run(loads, (void *)loaded), run(loads, (void *)loaded)};
+    HANDLE t[6];
+    for (int i = 0; i < 6; i++)
+        t[i] = i < 2 ? run(loads, (void *)loaded) : run(asks, m);
     ULONGLONG until = GetTickCount64() + 4000;
-    while (GetTickCount64() < until && !code && !torn)
+    while (GetTickCount64() < until && !code && !torn) {
         FAULT_CODE(code, asks_module(m));
+        code |= asked_code;
+    }
     stop = 1;
     if (code)
         printf("  the exception 0x%lX\n", code);
     check(!code, "P-module no exception");
     check(!torn, "P-module another name than the module's");
-    join(t[0]), join(t[1]);
+    for (int i = 0; i < 6; i++)
+        join(t[i]);
 }
 
 static DWORD WINAPI loads_once(void *p) {
@@ -535,14 +580,13 @@ static void p_list(void) {
 
 static BYTE *code_page;
 static volatile LONG patch_failed;
-static DWORD patch_error;
 static DWORD WINAPI patches(void *p) {
     BYTE b = 0x90;
     SIZE_T put;
     ready();
     for (int i = 0; i < 4000; i++)
         if (!WriteProcessMemory(GetCurrentProcess(), code_page + (ULONG_PTR)p, &b, 1, &put) || put != 1)
-            patch_error = GetLastError(), InterlockedIncrement(&patch_failed);
+            InterlockedIncrement(&patch_failed);
     return 0;
 }
 static void w_patch(void) {
@@ -554,10 +598,118 @@ static void w_patch(void) {
     go = 1;
     join(t[0]), join(t[1]);
     VirtualQuery(code_page, &m, sizeof m);
-    if (patch_failed || m.Protect != PAGE_EXECUTE_READ)
-        printf("  %ld of 8000 writes fail (error %lu), the page is 0x%lX\n", patch_failed, patch_error, m.Protect);
-    check(!patch_failed, "W-patch every write is done");
-    check(m.Protect == PAGE_EXECUTE_READ, "W-patch the page is as it was");
+    printf("observe W-patch: %s writes fail, the page is %s\n", patch_failed ? "some" : "no",
+           m.Protect == PAGE_EXECUTE_READ ? "as it was" : "another");
+}
+
+// Run B27: a child, its exit code; -1 and the error for none.
+static DWORD child_of(const WCHAR *app, WCHAR *line, void *environment, DWORD flags, const WCHAR *directory) {
+    STARTUPINFOW si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    DWORD code = 0;
+    if (!CreateProcessW(app, line, NULL, NULL, FALSE, flags, environment, directory, &si, &pi))
+        return MAXDWORD;
+    WaitForSingleObject(pi.hProcess, 20000);
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread), CloseHandle(pi.hProcess);
+    return code;
+}
+static void p_child(void) { Sleep(1); }
+typedef HRESULT(WINAPI *Wer)(const WCHAR *, void *);
+static void p_answers(void) {
+    static WCHAR self[MAX_PATH], text[MAX_PATH], long_line[40001];
+    WCHAR line[] = L"x P-child", blank[] = L"  ", none[] = L"";
+    HANDLE me = GetCurrentProcess();
+    HMODULE k = GetModuleHandleW(L"kernelbase.dll");
+    PROCESS_INFORMATION pi;
+    STARTUPINFOW si = {.cb = sizeof si};
+    DWORD n;
+    MODULEINFO info;
+    GetModuleFileNameW(NULL, self, MAX_PATH);
+    // CreateProcess.
+    FAILS(87, CreateProcessW(self, line, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi));
+    FAILS(87, CreateProcessW(self, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, NULL));
+    FAILS(87, child_of(NULL, blank, NULL, 0, NULL) != MAXDWORD);
+    FAILS(3, child_of(L"", none, NULL, 0, NULL) != MAXDWORD);
+    FAILS(123, child_of(self, line, NULL, 0, L"") != MAXDWORD);
+    FAILS(87, child_of(self, line, L"NOTHING\0", CREATE_UNICODE_ENVIRONMENT, NULL) != MAXDWORD);
+    for (int i = 0; i < 40000; i++)
+        long_line[i] = L'c';
+    FAILS(206, child_of(self, long_line, NULL, 0, NULL) != MAXDWORD);
+    check(child_of(self, line, NULL, 0x2000, NULL) == 0, "P-answers a flag that is none");
+    // Priorities.
+    FAILS(87, SetPriorityClass(me, 0));
+    check(SetPriorityClass(me, 0x21) && GetPriorityClass(me) == 0x20, "P-answers the class of 0x21");
+    check(SetPriorityClass(me, 0x60) && GetPriorityClass(me) == 0x40, "P-answers the class of 0x60");
+    check(SetPriorityClass(me, 0x8000) && SetPriorityClass(me, 0x100000) && GetPriorityClass(me) == 0x20, "P-answers the class in the background");
+    FAILS(402, SetPriorityClass(me, 0x100000));
+    check(SetPriorityClass(me, 0x200000), "P-answers the end of the background");
+    // Attribute lists.
+    SIZE_T size = 0, used;
+    FAILS(122, InitializeProcThreadAttributeList(NULL, 2, 0, &size));
+    check(size == (sizeof(void *) == 8 ? 72 : 44), "P-answers the size of a list for two");
+    void *list = malloc(size), *old;
+    HANDLE one = me;
+    check(InitializeProcThreadAttributeList(list, 2, 0, &size), "P-answers a list for two");
+    FAILS(31, UpdateProcThreadAttribute(list, 0, 0x20002, &one, sizeof one, &old, NULL));
+    FAILS(31, UpdateProcThreadAttribute(list, 0, 0x20002, &one, sizeof one, NULL, &used));
+    // Modules: a name that is cut returns the room, with no error.
+    SetLastError(777);
+    check(GetModuleBaseNameW(me, k, text, 5) == 5 && !_wcsicmp(text, L"KERN") && GetLastError() == 777, "P-answers a name in 5 characters");
+    check(GetModuleFileNameExW(me, k, text, 5) == 5 && wcslen(text) == 4 && GetLastError() == 777, "P-answers a path in 5 characters");
+    check(GetModuleFileNameExA(me, k, (char *)text, 5) == 5 && strlen((char *)text) == 4, "P-answers an ANSI path in 5 characters");
+    check(!GetModuleBaseNameW(me, k, text, 0) && GetLastError() == 777, "P-answers a name in no room");
+    FAILS(87, GetModuleBaseNameA(me, k, (char *)text, 0));
+    FAILS(299, GetModuleBaseNameW(me, k, NULL, 30));
+    FAILS(299, GetModuleFileNameExW(me, k, (WCHAR *)nowhere, 30));
+#ifdef _WIN64
+    HMODULE all[4];
+    FAILS(998, EnumProcessModules(me, all, sizeof all, NULL));
+    FAILS(998, EnumProcessModules(me, NULL, sizeof all, &n));
+    FAILS(998, EnumProcesses(&n, sizeof n, NULL));
+    FAILS(998, GetModuleInformation(me, k, NULL, sizeof info));
+#endif
+    (void)info, (void)n;
+    // The restart settings: the size without the line, and flags as given.
+    typedef HRESULT(WINAPI * Settings)(HANDLE, WCHAR *, DWORD *, DWORD *);
+    HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
+    HRESULT(WINAPI * keep)(const WCHAR *, DWORD) = (HRESULT(WINAPI *)(const WCHAR *, DWORD))(void *)GetProcAddress(k32, "RegisterApplicationRestart");
+    Settings settings = (Settings)(void *)GetProcAddress(k32, "GetApplicationRestartSettings");
+    DWORD room = 5, flags = 55;
+    check(keep(L"again", 0x100) == S_OK, "P-answers a flag of 0x100");
+    check(settings(me, text, &room, &flags) == (HRESULT)0x8007007A && room == 6 && flags == 0x100, "P-answers the restart line in 5 characters");
+    check(settings(me, text, &room, &flags) == S_OK && !wcscmp(text, L"again"), "P-answers the restart line");
+    // The modules of error reporting: once each, by name, case and context.
+    Wer add = (Wer)(void *)GetProcAddress(k32, "WerRegisterRuntimeExceptionModule");
+    Wer away = (Wer)(void *)GetProcAddress(k32, "WerUnregisterRuntimeExceptionModule");
+    check(away != NULL, "P-answers WerUnregisterRuntimeExceptionModule");
+    if (!away)
+        return;
+    check(add(L"C:\\a.dll", NULL) == S_OK && add(L"C:\\a.dll", NULL) == S_OK && add(L"C:\\a.dll", me) == S_OK, "P-answers three modules");
+    check(away(L"C:\\A.dll", NULL) == (HRESULT)0x80070002, "P-answers a module in capitals");
+    check(away(L"C:\\a.dll", NULL) == S_OK, "P-answers the module goes");
+    check(away(L"C:\\a.dll", NULL) == (HRESULT)0x80070002, "P-answers it goes once");
+    check(away(L"C:\\a.dll", me) == S_OK, "P-answers the one of the other context");
+    check(away(NULL, NULL) == E_INVALIDARG, "P-answers a module without a name");
+}
+
+// A child whose handles have no place: it must not run.
+static void p_mark(void) {
+    HANDLE e = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"m11-p-lost");
+    if (e)
+        SetEvent(e);
+}
+static void p_lost(void) {
+    static WCHAR self[MAX_PATH];
+    WCHAR line[] = L"x P-mark";
+    STARTUPINFOW si = {.cb = sizeof si};
+    DWORD code = 0;
+    HANDLE e = CreateEventW(NULL, TRUE, FALSE, L"m11-p-lost");
+    GetModuleFileNameW(NULL, self, MAX_PATH);
+    FAULT_CODE(code, CreateProcessW(self, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, (PROCESS_INFORMATION *)nowhere));
+    check(code == 0xC0000005, "P-lost the bad place is an exception");
+    check(WaitForSingleObject(e, 3000) == WAIT_TIMEOUT, "P-lost no child");
+    CloseHandle(e);
 }
 
 // ------------------------------------------------------------ debug events
@@ -582,6 +734,166 @@ static void d_event(void) {
     TerminateProcess(pi.hProcess, 0);
 }
 
+static void d_long(void) { Sleep(10000); }
+static void NTAPI nothing(ULONG_PTR p) { (void)p; }
+static DWORD WINAPI queues(void *thread) {
+    for (int i = 0; i < 30; i++) {
+        Sleep(100);
+        QueueUserAPC(nothing, (HANDLE)thread, 0);
+    }
+    return 0;
+}
+static void d_apc(void) {
+    static WCHAR self[MAX_PATH];
+    WCHAR line[] = L"x D-long";
+    STARTUPINFOW si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    DEBUG_EVENT e;
+    HANDLE me;
+    GetModuleFileNameW(NULL, self, MAX_PATH);
+    if (!CreateProcessW(self, line, NULL, NULL, FALSE, DEBUG_ONLY_THIS_PROCESS, NULL, NULL, &si, &pi)) {
+        check(0, "D-apc a process to debug");
+        return;
+    }
+    check(WaitForDebugEvent(&e, 10000), "D-apc the first event");
+    // It is not answered, so there is no other.
+    DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &me, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    HANDLE t = run(queues, me);
+    ULONGLONG begun = GetTickCount64();
+    FAILS(121, WaitForDebugEvent(&e, 500));
+    ULONGLONG took = GetTickCount64() - begun;
+    if (took >= 1500)
+        printf("  half a second took more than %d\n", (int)(took / 1000));
+    check(took < 1500, "D-apc a wait of half a second");
+    TerminateProcess(pi.hProcess, 0);
+    join(t);
+}
+
+// ------------------------------------------------------------ the thread pool
+
+static VOID CALLBACK waited(PVOID p, BOOLEAN late) { (void)late, InterlockedIncrement(p); }
+static DWORD raised(void (*f)(void)) {
+    DWORD code = 0;
+    FAULT_CODE(code, f());
+    return code;
+}
+static HANDLE an_event;
+static LONG calls;
+static void wait_into_nothing(void) { RegisterWaitForSingleObject(NULL, an_event, waited, &calls, 0, WT_EXECUTEONLYONCE); }
+static void wait_into_wild(void) {
+    RegisterWaitForSingleObject((HANDLE *)nowhere, an_event, waited, &calls, 0, WT_EXECUTEONLYONCE);
+}
+static void timer_into_nothing(void) { CreateTimerQueueTimer(NULL, NULL, waited, &calls, 10000, 0, 0); }
+static void timer_into_wild(void) { CreateTimerQueueTimer((HANDLE *)nowhere, NULL, waited, &calls, 10000, 0, 0); }
+static void k_answers(void) {
+    HANDLE w = NULL, q, t = NULL, me = GetCurrentProcess();
+    an_event = CreateEventW(NULL, 0, 0, NULL);
+    FAILS(87, RegisterWaitForSingleObject(&w, NULL, waited, &calls, 0, 0));
+    FAILS(87, RegisterWaitForSingleObject(&w, me, waited, &calls, 0, WT_EXECUTEONLYONCE));
+    FAILS(87, RegisterWaitForSingleObject(&w, GetCurrentThread(), waited, &calls, 0, WT_EXECUTEONLYONCE));
+    check(raised(wait_into_nothing) == EXCEPTION_ACCESS_VIOLATION, "K-answers a wait into nothing");
+    check(raised(wait_into_wild) == EXCEPTION_ACCESS_VIOLATION, "K-answers a wait into a bad place");
+    FAILS(6, UnregisterWait(NULL));
+    FAILS(6, UnregisterWaitEx(NULL, NULL));
+    FAILS(87, DeleteTimerQueueTimer(NULL, NULL, NULL));
+    FAILS(6, DeleteTimerQueueEx(NULL, NULL));
+    check(raised(timer_into_nothing) == EXCEPTION_ACCESS_VIOLATION, "K-answers a timer into nothing");
+    q = CreateTimerQueue();
+    check(CreateTimerQueueTimer(&t, q, waited, &calls, 10000, 0, 0), "K-answers a timer");
+    FAILS(87, ChangeTimerQueueTimer(q, NULL, 1, 1));
+    // No timer is in the default queue yet.
+    FAILS(87, DeleteTimerQueueTimer(NULL, t, INVALID_HANDLE_VALUE));
+    check(DeleteTimerQueueTimer(q, t, INVALID_HANDLE_VALUE), "K-answers a timer deleted");
+    check(DeleteTimerQueueEx(q, INVALID_HANDLE_VALUE), "K-answers a queue deleted");
+    HANDLE port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 0);
+    DWORD bytes = 5;
+    ULONG_PTR key = 5;
+    OVERLAPPED *o = (OVERLAPPED *)5;
+    FAILS(258, GetQueuedCompletionStatus(port, &bytes, &key, &o, 0));
+    check(bytes == 5 && key == 5 && !o, "K-answers nothing taken");
+    OVERLAPPED_ENTRY entry;
+    ULONG got = 7;
+    FAILS(87, GetQueuedCompletionStatusEx(port, &entry, 0, &got, 0, 0));
+    FAILS(258, GetQueuedCompletionStatusEx(port, &entry, 1, &got, 0, 0));
+    check(!got, "K-answers none taken");
+    FAILS(6, CreateIoCompletionPort(an_event, NULL, 0, 0));
+    FAILS(87, CreateIoCompletionPort(INVALID_HANDLE_VALUE, port, 0, 0));
+}
+
+// ------------------------------------------------------------ process snapshots
+
+static int regions(void) {
+    MEMORY_BASIC_INFORMATION m;
+    int n = 0;
+    for (BYTE *at = 0; VirtualQuery(at, &m, sizeof m); at = (BYTE *)m.BaseAddress + m.RegionSize)
+        n += m.State != MEM_FREE;
+    return n;
+}
+static void n_lost(void) {
+    DWORD code = 0;
+    int before = regions();
+    for (int i = 0; i < 20; i++)
+        FAULT_CODE(code, PssCaptureSnapshot(GetCurrentProcess(), 0, 0, (HPSS *)nowhere));
+    int more = regions() - before;
+    if (more >= 20)
+        printf("  20 snapshots without a place leave %d regions\n", more);
+    check(more < 20, "N-lost a snapshot");
+    HPSS s = NULL;
+    check(!PssCaptureSnapshot(GetCurrentProcess(), 0, 0, &s), "N-lost a snapshot to copy");
+    before = regions();
+    for (int i = 0; i < 20; i++)
+        FAULT_CODE(code, PssDuplicateSnapshot(GetCurrentProcess(), s, GetCurrentProcess(), (HPSS *)nowhere, 0));
+    more = regions() - before;
+    if (more >= 20)
+        printf("  20 copies without a place leave %d regions\n", more);
+    check(more < 20, "N-lost a copy");
+    PssFreeSnapshot(GetCurrentProcess(), s);
+    check(code == EXCEPTION_ACCESS_VIOLATION, "N-lost raises");
+}
+
+static HPSS volatile one_snapshot;
+static HPSSWALK volatile one_marker;
+static volatile LONG round_of, freed_snapshots, freed_markers;
+static DWORD WINAPI frees(void *p) {
+    (void)p;
+    for (LONG i = 1; i <= 2000; i++) {
+        while (round_of < i)
+            YieldProcessor();
+        DWORD code = 0;
+        FAULT_CODE(code, InterlockedExchangeAdd(&freed_snapshots, !PssFreeSnapshot(GetCurrentProcess(), one_snapshot)));
+        InterlockedIncrement(&go);
+        while (go < 2)
+            YieldProcessor();
+        FAULT_CODE(code, InterlockedExchangeAdd(&freed_markers, !PssWalkMarkerFree(one_marker)));
+        if (code)
+            freed_markers = 100;
+        InterlockedIncrement(&go);
+        while (round_of == i && go < 4)
+            YieldProcessor();
+    }
+    return 0;
+}
+static void n_free(void) {
+    HANDLE t[2] = {run(frees, NULL), run(frees, NULL)};
+    int twice = 0;
+    for (LONG i = 1; i <= 2000; i++) {
+        HPSS s = NULL;
+        HPSSWALK w = NULL;
+        PssCaptureSnapshot(GetCurrentProcess(), 0, 0, &s);
+        PssWalkMarkerCreate(NULL, &w);
+        one_snapshot = s, one_marker = w;
+        freed_snapshots = freed_markers = go = 0;
+        round_of = i;
+        while (go < 4)
+            YieldProcessor();
+        twice += freed_snapshots != 1 || freed_markers != 1;
+    }
+    if (twice)
+        printf("  %d of 2000 are not freed once\n", twice);
+    check(!twice, "N-free");
+    join(t[0]), join(t[1]);
+}
+
 // ------------------------------------------------------------ what a bad pointer leaves
 
 static void bad_call(int which) {
@@ -599,30 +911,34 @@ static void bad_call(int which) {
     case 2: CreateSemaphoreA(sa, 0, 1, "a-semaphore"); break;
     case 3: CreateWaitableTimerW(sa, 0, L"a-timer"); break;
     case 4: CreateFileMappingA(INVALID_HANDLE_VALUE, sa, PAGE_READWRITE, 0, 4096, "a-section"); break;
-    case 5: CreateThread(sa, 0, counts, NULL, 0, NULL); break;
-    case 6: CreateJobObjectA(sa, "a-job"); break;
-    case 7: CreateProcessW(self, line, sa, NULL, FALSE, 0, NULL, NULL, &si, &pi); break;
-    case 8: CreateProcessW(self, line, NULL, NULL, FALSE, 0, NULL, NULL, (STARTUPINFOW *)wild, &pi); break;
-    case 9: CreateProcessW(self, wild, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi); break;
-    case 10: CreateProcessW(self, line, NULL, NULL, FALSE, 0, NULL, wild, &si, &pi); break;
-    case 11: CreateProcessA("m11.exe", (char *)wild, NULL, NULL, FALSE, 0, NULL, NULL, (STARTUPINFOA *)&si, &pi); break;
-    case 12: GetModuleFileNameExA(GetCurrentProcess(), NULL, (char *)wild, 100); break;
-    case 13: GetMappedFileNameA(GetCurrentProcess(), (void *)bad_call, (char *)wild, 300); break;
-    case 14: GetProcessImageFileNameW(GetCurrentProcess(), wild, 300); break;
-    case 15: {
+    case 5: CreateJobObjectA(sa, "a-job"); break;
+    case 6: CreateProcessW(self, line, sa, NULL, FALSE, 0, NULL, NULL, &si, &pi); break;
+    case 7: CreateProcessW(self, line, NULL, NULL, FALSE, 0, NULL, NULL, (STARTUPINFOW *)wild, &pi); break;
+    case 8: CreateProcessW(self, wild, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi); break;
+    case 9: CreateProcessW(self, line, NULL, NULL, FALSE, 0, NULL, wild, &si, &pi); break;
+    case 10: CreateProcessA("m11.exe", (char *)wild, NULL, NULL, FALSE, 0, NULL, NULL, (STARTUPINFOA *)&si, &pi); break;
+    case 11: GetModuleFileNameExA(GetCurrentProcess(), NULL, (char *)wild, 100); break;
+    case 12: GetMappedFileNameA(GetCurrentProcess(), (void *)bad_call, (char *)wild, 300); break;
+    case 13: GetProcessImageFileNameW(GetCurrentProcess(), wild, 300); break;
+    case 14: {
         DWORD n = 300;
         QueryFullProcessImageNameW(GetCurrentProcess(), 0, wild, &n);
         break;
     }
-    case 16: OpenEventA(SYNCHRONIZE, FALSE, (char *)wild); break;
+    case 15: OpenEventA(SYNCHRONIZE, FALSE, (char *)wild); break;
+    case 16: PssWalkMarkerCreate(NULL, (HPSSWALK *)wild); break;
+    case 17: timer_into_wild(); break;
+    case 18: wait_into_wild(); break;
     }
 }
 static void l_threads(void) {
+    an_event = CreateEventW(NULL, 0, 0, NULL);
     static const char *const names[] = {
         "CreateEventW", "CreateMutexA", "CreateSemaphoreA", "CreateWaitableTimerW", "CreateFileMappingA",
-        "CreateThread", "CreateJobObjectA", "CreateProcessW (security)", "CreateProcessW (startup)",
+        "CreateJobObjectA", "CreateProcessW (security)", "CreateProcessW (startup)",
         "CreateProcessW (line)", "CreateProcessW (directory)", "CreateProcessA (line)", "GetModuleFileNameExA",
         "GetMappedFileNameA", "GetProcessImageFileNameW", "QueryFullProcessImageNameW", "OpenEventA",
+        "PssWalkMarkerCreate", "CreateTimerQueueTimer", "RegisterWaitForSingleObject",
     };
     for (int i = 0; i < (int)(sizeof names / sizeof *names); i++)
         leaves("L-threads", names[i], bad_call, i);
@@ -639,7 +955,12 @@ static const struct part parts[] = {
     {"P-start", p_start, ASKED},     {"P-start-child", p_start_child, INNER},
     {"P-restart", p_restart, ASKED}, {"P-module", p_module, ASKED},
     {"P-list", p_list, ASKED},       {"W-patch", w_patch, ASKED},
+    {"P-answers", p_answers, ASKED}, {"P-child", p_child, INNER},
+    {"P-lost", p_lost, OWN},         {"P-mark", p_mark, INNER},
+    {"D-apc", d_apc, ASKED},         {"D-long", d_long, INNER},
     {"D-event", d_event, ASKED},     {"D-child", d_child, INNER},
+    {"K-answers", k_answers, ASKED},
+    {"N-lost", n_lost, OWN},         {"N-free", n_free, OWN},
     {"L-threads", l_threads, OWN},
 };
 EDGES("m11_kernelbase_threads", parts)

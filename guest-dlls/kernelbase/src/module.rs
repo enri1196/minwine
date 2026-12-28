@@ -285,7 +285,7 @@ pub extern "system" fn GetPackageFamilyName(process: SPtr, length: Ptr, _name: P
     let length = nt_types::wide(length);
     let _name = nt_types::wide(_name);
     let saved = guest_common::ptr::last_error();
-    if process != u64::MAX && crate::create::GetProcessId(nt_types::narrow(process)) == 0 {
+    if process != u64::MAX && crate::create::GetProcessId(crate::handle::Handle::from_wide(process)) == 0 {
         let e = guest_common::ptr::last_error();
         base::set_error(saved);
         return e;

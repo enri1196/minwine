@@ -71,6 +71,7 @@ pub mod hooks;
 mod imports;
 mod io;
 pub mod iocp;
+mod list;
 pub mod mapping;
 pub mod memory;
 pub mod mitigation;

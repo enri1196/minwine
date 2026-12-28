@@ -1,0 +1,9 @@
+# M11, D1445, self-checking, in a 64-bit process: what stays open or allocated when a pointer is bad, and no process that nobody has a handle of; minwine's own answers
+# (tests/guest-progs/m11_kernelbase_threads.c, docs/m11-evidence/typed/B27).
+exe = m11_kernelbase_threads.exe
+args = own
+since = M11
+oracle = no
+timeout-seconds = 200
+profiles = no-display
+release-profiles = no-display

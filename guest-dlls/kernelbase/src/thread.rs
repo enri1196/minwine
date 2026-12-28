@@ -12,6 +12,7 @@ use nt_types::sync::thread as th;
 
 use crate::actctx::{Context, HActCtx};
 use crate::answer::{HResult, NOACCESS, R, Win32, boolean, check, of_status, or, or_null, or_zero, success};
+use crate::create::AttributeList;
 use crate::handle::Handle;
 use crate::memory::LocalBlock;
 use crate::nt::{self, CURRENT_PROCESS, CURRENT_THREAD, OBJ_INHERIT, Param, imports as ntdll, set_thread_information};
@@ -123,9 +124,6 @@ fn create(
     }
     Ok((thread, nt_types::wide_s(id.unique_thread) as u32))
 }
-
-/// `LPPROC_THREAD_ATTRIBUTE_LIST`.
-pub enum AttributeList {}
 
 /// `HANDLE CreateRemoteThreadEx(HANDLE hProcess, LPSECURITY_ATTRIBUTES lpThreadAttributes,
 /// SIZE_T dwStackSize, LPTHREAD_START_ROUTINE lpStartAddress, LPVOID lpParameter,

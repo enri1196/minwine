@@ -9,6 +9,12 @@ use guest_common::ptr::{self, GuestPtr};
 use nt_types::NtStatus;
 use nt_types::abi::UnicodeString;
 
+use crate::answer::{R, Win32, boolean, check, of_status};
+use crate::handle::Handle;
+use crate::nt::imports as ntdll;
+use crate::ptr::GuestSlice;
+use crate::text::{Char, Text, answer, room_at, touch_room, zeroed};
+
 use crate::base::{bool_of, fail};
 use crate::imports::{self, HeapBlock};
 use nt_types::{Ptr, SPtr};
@@ -188,6 +194,40 @@ pub extern "system" fn CreateWellKnownSid(ty: u32, domain: Ptr, sid: Ptr, size: 
     1
 }
 
+/// The path of the main image of `process`, as `GetModuleFileNameW(0)` gives
+/// it in that process (D543).
+pub(crate) fn image_name(process: Handle) -> R<Text> {
+    use nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32 as CLASS;
+    // A `UNICODE_STRING`, its text after it in the block.
+    let mut need = 0;
+    let to = GuestPtr::of(&mut need);
+    match ntdll::NtQueryInformationProcess(process, CLASS, GuestPtr::null(), 0, to) {
+        NtStatus::INFO_LENGTH_MISMATCH => {}
+        status => return Err(of_status(if status.is_success() { NtStatus::UNSUCCESSFUL } else { status })),
+    }
+    let mut block = zeroed::<u64>((need as usize).div_ceil(8))?;
+    let at = ptr::start_of_mut(&mut block).cast::<u8>();
+    check(ntdll::NtQueryInformationProcess(process, CLASS, at, need, GuestPtr::null()))?;
+    let name = at.cast::<UnicodeString>().read();
+    Text::counted(GuestSlice::<u16>::new(name.buffer.into(), usize::from(name.length) / 2))
+}
+
+fn full_image_name<T: Char>(process: Handle, flags: u32, out: GuestPtr<T>, size: GuestPtr<u32>) -> R<()> {
+    if flags != 0 || size.is_null() {
+        return Err(Win32::INVALID_PARAMETER);
+    }
+    let room = room_at(out, size.read());
+    touch_room(room);
+    let name = image_name(process)?;
+    match answer(name.units(), room)? {
+        n if n as usize > room.len() => Err(Win32::INSUFFICIENT_BUFFER),
+        n => {
+            size.write(n);
+            Ok(())
+        }
+    }
+}
+
 /// QueryFullProcessImageNameW (D543): the main image's path, as
 /// `GetModuleFileNameW(0)` gives it in that process, through
 /// `NtQueryInformationProcess(ProcessImageFileNameWin32)`. Flags 0 only
@@ -195,42 +235,13 @@ pub extern "system" fn CreateWellKnownSid(ty: u32, domain: Ptr, sid: Ptr, size: 
 /// for the path and its NUL is ERROR_INSUFFICIENT_BUFFER; `*size` becomes
 /// the length without the NUL.
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryFullProcessImageNameW(process: SPtr, flags: u32, out: Ptr, size: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let out = nt_types::wide(out);
-    let size = nt_types::wide(size);
-    use nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32 as CLASS;
-    if flags != 0 || size == 0 {
-        return fail(INVALID_PARAMETER);
-    }
-    // The size first: a 0-length query gives it in ReturnLength.
-    let mut need = 0u32;
-    let s = imports::NtQueryInformationProcess(process, CLASS, 0, 0, ptr::addr_of(&mut need));
-    if s != NtStatus::INFO_LENGTH_MISMATCH.to_raw() {
-        return bool_of(if NtStatus(s).is_success() { NtStatus::UNSUCCESSFUL.to_raw() } else { s });
-    }
-    let Some(name) = HeapBlock::new(u64::from(need)) else {
-        return fail(NOT_ENOUGH_MEMORY);
-    };
-    let buf = name.addr();
-    let s = imports::NtQueryInformationProcess(process, CLASS, buf, need, 0);
-    if !NtStatus(s).is_success() {
-        return bool_of(s);
-    }
-    // A `UNICODE_STRING`, its text after it in the block.
-    let name = GuestPtr::<UnicodeString>::new(buf).read();
-    let units = u32::from(name.length) / 2;
-    let text = name.buffer.addr();
-    if units + 1 > ptr::read_u32(size) {
-        return fail(INSUFFICIENT_BUFFER);
-    }
-    let (text, dst) = (GuestPtr::<u16>::new(text), GuestPtr::<u16>::new(out));
-    for i in 0..units as usize {
-        dst.add(i).write(text.add(i).read());
-    }
-    dst.add(units as usize).write(0);
-    ptr::write_u32(size, units);
-    1
+pub extern "system" fn QueryFullProcessImageNameW(
+    process: Handle,
+    flags: u32,
+    out: GuestPtr<u16>,
+    size: GuestPtr<u32>,
+) -> u32 {
+    boolean(full_image_name(process, flags, out, size))
 }
 
 /// `BOOL QueryFullProcessImageNameA(HANDLE hProcess, DWORD dwFlags, LPSTR
@@ -240,35 +251,13 @@ pub extern "system" fn QueryFullProcessImageNameW(process: SPtr, flags: u32, out
 /// (Learn: `lpdwSize` is the buffer's size in characters on input, the
 /// characters written without the NUL on success).
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryFullProcessImageNameA(process: SPtr, flags: u32, out: Ptr, size: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let out = nt_types::wide(out);
-    let size = nt_types::wide(size);
-    /// `UNICODE_STRING`'s longest text, in units.
-    const MAX_UNITS: u32 = 0x7FFF;
-    if flags != 0 || size == 0 {
-        return fail(INVALID_PARAMETER);
-    }
-    let Some(name) = HeapBlock::new(2 * u64::from(MAX_UNITS) + 2) else {
-        return fail(NOT_ENOUGH_MEMORY);
-    };
-    let mut units = MAX_UNITS + 1;
-    if QueryFullProcessImageNameW(
-        nt_types::narrow(process),
-        flags,
-        nt_types::narrow(name.addr()),
-        nt_types::narrow(ptr::addr_of(&mut units)),
-    ) == 0
-    {
-        return 0;
-    }
-    let room = GuestPtr::<u32>::new(size);
-    let n = crate::base::to_ansi(name.addr(), units as usize, out, room.read() as usize);
-    if n > room.read() as usize || out == 0 {
-        return fail(INSUFFICIENT_BUFFER);
-    }
-    room.write(n as u32);
-    1
+pub extern "system" fn QueryFullProcessImageNameA(
+    process: Handle,
+    flags: u32,
+    out: GuestPtr<u8>,
+    size: GuestPtr<u32>,
+) -> u32 {
+    boolean(full_image_name(process, flags, out, size))
 }
 
 // ---------------------------------------------------------------------------

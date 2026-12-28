@@ -10876,6 +10876,7 @@ kernelbase.dll WerRegisterFile                       partial  tests=conformance:
 kernelbase.dll WerUnregisterFile                     partial  tests=conformance:m11_b_p07_report,conformance:m11_b_p07_wow64_report   # D1305: limit wer-service: no error report is made
 kernelbase.dll WerRegisterMemoryBlock                partial  tests=conformance:m11_b_p07_report,conformance:m11_b_p07_wow64_report   # D1305: limit wer-service: no error report is made
 kernelbase.dll WerUnregisterMemoryBlock              partial  tests=conformance:m11_b_p07_report,conformance:m11_b_p07_wow64_report   # D1305: limit wer-service: no error report is made
+kernelbase.dll WerUnregisterRuntimeExceptionModule   partial  tests=conformance:m11_kernelbase_threads_edges,conformance:m11_wow64_kernelbase_threads_edges   # D1445: limit wer-service: no error report is made
 kernelbase.dll GetApplicationRecoveryCallback        partial  tests=conformance:m11_b_p07_report,conformance:m11_b_p07_wow64_report   # D1305; ERROR_NOT_FOUND without one, zeroes after its end (run 2, D1416): this process's; limit wer-service, restart-other-process
 kernelbase.dll minwine_application_recovery          tested   tests=conformance:m11_b_p07_report,conformance:m11_b_p07_wow64_report   # D1305: private: keeps the callback that kernel32 registers; the program reads it back
 kernel32.dll RegisterApplicationRecoveryCallback     partial  tests=conformance:m11_b_p07_report,conformance:m11_b_p07_wow64_report   # D1305: kept and told, never called (limit wer-service)

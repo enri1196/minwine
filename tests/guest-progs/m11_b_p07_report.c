@@ -55,7 +55,8 @@ static void restart(void) {
     DWORD size = 7, flags = 9;
     HANDLE me = GetCurrentProcess();
     SAME(GetApplicationRestartSettings(me, NULL, &size, &flags), NOT_FOUND);
-    SAME(size, 0);
+    // As it was (native run 52289337856).
+    SAME(size, 7);
     wmemset(line, L'l', 1024);
     SAME(RegisterApplicationRestart(line, 0), E_INVALIDARG);
     line[1023] = 0;

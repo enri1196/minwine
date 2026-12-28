@@ -6,10 +6,11 @@
 
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
-use guest_common::ptr::{GuestPtr, GuestSlice, read_u32, write_u32};
-
-use crate::base::{FALSE, TRUE, err, fail};
-use nt_types::{Ptr, SPtr};
+use crate::answer::{R, Win32, boolean};
+use crate::create::process_id;
+use crate::handle::Handle;
+use crate::ptr::GuestPtr;
+use crate::text::put;
 
 /// `PROCESS_MITIGATION_POLICY` values the run answers.
 const DEP: u32 = 0;
@@ -40,7 +41,7 @@ const DYNAMIC_BASE: u16 = 0x40;
 const NX_COMPAT: u16 = 0x100;
 /// `OptionalHeader.DllCharacteristics`'s offset in `IMAGE_NT_HEADERS64`, and
 /// in `IMAGE_NT_HEADERS32`.
-const DLL_CHARACTERISTICS: u64 = 24 + 70;
+const DLL_CHARACTERISTICS: usize = 24 + 70;
 
 /// What one policy answers once the process is known.
 enum Answer {
@@ -52,9 +53,9 @@ enum Answer {
 
 /// The exe's `DllCharacteristics`.
 fn characteristics() -> u16 {
-    let base = crate::module::GetModuleHandleW(0);
-    let nt = base + u64::from(GuestPtr::<u32>::new(base + 0x3C).read());
-    GuestPtr::<u16>::new(nt + DLL_CHARACTERISTICS).read()
+    let exe = GuestPtr::<u8>::new(crate::module::GetModuleHandleW(0));
+    let headers = exe.add(0x3C).cast::<u32>().read() as usize;
+    exe.add(headers + DLL_CHARACTERISTICS).cast::<u16>().read()
 }
 
 /// Whether data pages do not run: always in a 64-bit process, in a 32-bit one
@@ -77,8 +78,8 @@ fn aslr() -> u32 {
 /// options mask at least one ULONG64 (16 and 20 bytes observed; 8 to 15
 /// inferred); an unknown policy is `ERROR_INVALID_PARAMETER`
 /// (`mitig-policy-19`, `-20`, `-100`, `-minus-1`).
-fn answer(policy: u32, length: u64) -> Result<Answer, u32> {
-    let exact = |size: u64, a: Answer| if length == size { Ok(a) } else { Err(err::INVALID_PARAMETER) };
+fn answer(policy: u32, length: usize) -> R<Answer> {
+    let exact = |size: usize, a: Answer| if length == size { Ok(a) } else { Err(Win32::INVALID_PARAMETER) };
     match policy {
         DEP => exact(8, Answer::Dep),
         ASLR => exact(4, Answer::Flags(aslr())),
@@ -93,7 +94,7 @@ fn answer(policy: u32, length: u64) -> Result<Answer, u32> {
         // payload restriction, child process, side channel isolation,
         // redirection trust: no flag set.
         2..=4 | 6..=14 | 16 => exact(4, Answer::Flags(0)),
-        _ => Err(err::INVALID_PARAMETER),
+        _ => Err(Win32::INVALID_PARAMETER),
     }
 }
 
@@ -108,30 +109,30 @@ fn answer(policy: u32, length: u64) -> Result<Answer, u32> {
 /// answers, its ASLR flags from this process's exe (a limit: every minwine
 /// process answers alike).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessMitigationPolicy(process: SPtr, policy: u32, buffer: Ptr, length: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let buffer = nt_types::wide(buffer);
-    let length = nt_types::wide(length);
-    let a = match answer(policy, length) {
-        Ok(a) => a,
-        Err(e) => return fail(e),
-    };
-    if crate::create::GetProcessId(nt_types::narrow(process)) == 0 {
-        return FALSE;
-    }
-    match a {
-        Answer::Flags(f) => write_u32(buffer, f),
+pub extern "system" fn GetProcessMitigationPolicy(
+    process: Handle,
+    policy: u32,
+    buffer: GuestPtr<u8>,
+    length: usize,
+) -> u32 {
+    boolean(get(process, policy, buffer, length))
+}
+
+fn get(process: Handle, policy: u32, buffer: GuestPtr<u8>, length: usize) -> R<()> {
+    let answer = answer(policy, length)?;
+    process_id(process)?;
+    match answer {
+        Answer::Flags(flags) => buffer.cast::<u32>().write(flags),
         Answer::Dep => {
-            let flags = GuestPtr::<u32>::new(buffer);
-            flags.write(if dep() { DEP_FLAGS } else { 0 });
+            buffer.cast::<u32>().write(if dep() { DEP_FLAGS } else { 0 });
             // `Permanent`, the BOOLEAN after the flags. A process without DEP
             // cannot turn it on either (a limit, D1199).
-            flags.add(1).cast::<u8>().write(1);
+            buffer.add(4).write(1);
         }
-        Answer::Options(n) => GuestSlice::new(GuestPtr::<u64>::new(buffer), n).copy_from(&OPTIONS[..n]),
-        Answer::NotSupported => return fail(err::NOT_SUPPORTED),
+        Answer::Options(n) => put(buffer.cast::<u64>(), &OPTIONS[..n]),
+        Answer::NotSupported => return Err(Win32::NOT_SUPPORTED),
     }
-    TRUE
+    Ok(())
 }
 
 /// `ProcessControlFlowGuardPolicy`.
@@ -144,7 +145,7 @@ const CONTROL_FLOW_GUARD: u32 = 7;
 /// system call filter, payload restriction, pointer authentication and SEHOP
 /// `ERROR_INVALID_PARAMETER`, as the options mask, which is read only
 /// (Learn).
-fn settable(policy: u32) -> Result<u32, u32> {
+fn settable(policy: u32) -> R<u32> {
     Ok(match policy {
         ASLR => 0xF,
         2 => 0xF,       // dynamic code
@@ -155,8 +156,8 @@ fn settable(policy: u32) -> Result<u32, u32> {
         9 | 16 => 0x3,  // fonts, redirection trust
         13 => 0x7,      // child process
         14 => 0x1F,     // side channel isolation
-        CONTROL_FLOW_GUARD | USER_SHADOW_STACK => return Err(err::ACCESS_DENIED),
-        _ => return Err(err::INVALID_PARAMETER),
+        CONTROL_FLOW_GUARD | USER_SHADOW_STACK => return Err(Win32::ACCESS_DENIED),
+        _ => return Err(Win32::INVALID_PARAMETER),
     })
 }
 
@@ -183,28 +184,26 @@ static SET: [AtomicU32; 17] = [const { AtomicU32::new(0) }; 17];
 /// `ERROR_ACCESS_DENIED` (native run 51756426351, D1260). Sizes and unknown
 /// policies as in [`GetProcessMitigationPolicy`].
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessMitigationPolicy(policy: u32, buffer: Ptr, length: Ptr) -> u32 {
-    let buffer = nt_types::wide(buffer);
-    let length = nt_types::wide(length);
-    if let Err(e) = answer(policy, length) {
-        return fail(e);
+pub extern "system" fn SetProcessMitigationPolicy(policy: u32, buffer: GuestPtr<u32>, length: usize) -> u32 {
+    boolean(set(policy, buffer, length))
+}
+
+fn set(policy: u32, buffer: GuestPtr<u32>, length: usize) -> R<()> {
+    answer(policy, length)?;
+    let flags = buffer.read();
+    if policy == DEP {
+        return Err(match flags {
+            _ if cfg!(target_pointer_width = "64") => Win32::NOT_SUPPORTED,
+            flags if flags & !DEP_FLAGS == 0 => Win32::ACCESS_DENIED,
+            _ => Win32::INVALID_PARAMETER,
+        });
     }
-    let flags = read_u32(buffer);
-    match policy {
-        DEP if cfg!(target_pointer_width = "64") => fail(err::NOT_SUPPORTED),
-        DEP if flags & !DEP_FLAGS == 0 => fail(err::ACCESS_DENIED),
-        DEP => fail(err::INVALID_PARAMETER),
-        _ => match settable(policy) {
-            Err(e) => fail(e),
-            Ok(valid) if flags & !valid != 0 => fail(err::INVALID_PARAMETER),
-            Ok(_) => {
-                let given = if policy == ASLR { aslr() } else { 0 };
-                // Every settable policy is below 17.
-                let set = &SET[policy as usize];
-                let more =
-                    set.try_update(Relaxed, Relaxed, |now| (flags & (now | given) == now | given).then_some(flags));
-                if more.is_ok() { TRUE } else { fail(err::ACCESS_DENIED) }
-            }
-        },
+    if flags & !settable(policy)? != 0 {
+        return Err(Win32::INVALID_PARAMETER);
     }
+    let given = if policy == ASLR { aslr() } else { 0 };
+    // Every settable policy is below 17.
+    let more = SET[policy as usize]
+        .try_update(Relaxed, Relaxed, |now| (flags & (now | given) == now | given).then_some(flags));
+    more.map(|_| ()).map_err(|_| Win32::ACCESS_DENIED)
 }

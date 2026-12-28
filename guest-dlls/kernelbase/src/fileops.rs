@@ -37,7 +37,7 @@ pub(crate) fn information(path: &mut NtPath) -> R<NetworkOpen> {
 }
 
 /// The attributes of the file `name`.
-fn attributes<T: Char>(name: GuestPtr<T>) -> R<u32> {
+pub(crate) fn attributes<T: Char>(name: GuestPtr<T>) -> R<u32> {
     Ok(information(&mut T::path(name)?)?.attributes)
 }
 

@@ -4,34 +4,42 @@
 //! `PrefetchVirtualMemory`. The page work is the runtime's
 //! (`crates/runtime/src/vm/residency.rs`).
 
-use guest_common::ptr::{self, addr_of};
 use nt_types::abi::MemoryBasicInformation;
 use nt_types::memory::{
     MEM_COMMIT, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_NOACCESS, PAGE_READONLY,
 };
-use nt_types::procinfo::{VM_PREFETCH_INFORMATION, advise};
-use nt_types::{NtStatus, RawCall, Sysno};
-use nt_types::{Ptr, SPtr};
+use nt_types::procinfo::{MAP_PROCESS, VM_PREFETCH_INFORMATION, advise};
+use nt_types::{NtStatus, RawCall, Sysno, wide};
 
-use crate::base::{self, CURRENT_PROCESS, bool_of, err, fail};
-use crate::imports;
+use crate::answer::{N, NOACCESS, NOT_LOCKED, R, Win32, boolean, check, of_status, set_last};
+use crate::handle::Handle;
+use crate::nt::{CURRENT_PROCESS, MemoryRange, imports as ntdll};
+use crate::process::of_this_process;
+use crate::ptr::{self, GuestPtr};
 
 /// `PROCESS_VM_OPERATION | PROCESS_VM_WRITE` (Learn).
 const WRITE_ACCESS: u32 = 0x8 | 0x20;
 
-/// The committed region at `at` of process `h`: its end and its `PAGE_*` protection; `None`
-/// if nothing is committed there. An address past the user's is
-/// `STATUS_INVALID_PARAMETER`.
-fn region(h: u64, at: u64) -> Result<Option<(u64, u32)>, NtStatus> {
-    if cfg!(target_pointer_width = "32") && at > 0xFFFE_FFFF {
+/// A committed region: where it ends, and its `PAGE_*` protection.
+struct Region {
+    end: u64,
+    protect: u32,
+}
+
+/// The committed region at `at` of `process`; `None` if nothing is committed
+/// there. An address past the user's is `STATUS_INVALID_PARAMETER`.
+fn region(process: Handle, at: GuestPtr<u8>) -> N<Option<Region>> {
+    if cfg!(target_pointer_width = "32") && at.addr() > 0xFFFE_FFFF {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     let mut m = MemoryBasicInformation::default();
-    let size = size_of::<MemoryBasicInformation>() as u64;
-    match NtStatus(imports::NtQueryVirtualMemory(h, at, 0, addr_of(&mut m), size, 0)) {
-        NtStatus::SUCCESS if m.state != MEM_COMMIT => Ok(None),
-        NtStatus::SUCCESS => Ok(Some((nt_types::wide(m.base_address) + nt_types::wide(m.region_size), m.protect))),
-        s => Err(s),
+    let (to, size) = (GuestPtr::of(&mut m).cast(), size_of::<MemoryBasicInformation>());
+    match ntdll::NtQueryVirtualMemory(process, at, 0, to, size, GuestPtr::null()) {
+        NtStatus::SUCCESS => {
+            let region = Region { end: wide(m.base_address) + wide(m.region_size), protect: m.protect };
+            Ok((m.state == MEM_COMMIT).then_some(region))
+        }
+        status => Err(status),
     }
 }
 
@@ -53,56 +61,67 @@ fn region(h: u64, at: u64) -> Result<Option<(u64, u32)>, NtStatus> {
 /// the count is left alone whenever the first page already decides (native
 /// run 52106714478, D1417). Inferred: the opening covers
 /// the run of pages with the first one's protection. While code is open it
-/// stays executable, for the threads running in it.
+/// stays executable, for the threads running in it. A write that began in code
+/// and could not go on past it is a success, with the bytes it wrote (native run
+/// 52289337856, code before a read-only and before an inaccessible page).
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteProcessMemory(h: SPtr, base: Ptr, buffer: Ptr, size: Ptr, written: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let base = nt_types::wide(base);
-    let buffer = nt_types::wide(buffer);
-    let size = nt_types::wide(size);
-    let written = nt_types::wide(written);
-    let own = crate::psapi::own(h).is_ok();
-    // The memory calls take a handle of another process only (D1326).
-    let target = if own { CURRENT_PROCESS } else { h };
-    let (next, code) = match region(target, base) {
-        Ok(None | Some((_, PAGE_READONLY | PAGE_NOACCESS))) => return fail(err::NOACCESS),
-        Ok(Some((next, protect))) => (next, matches!(protect, PAGE_EXECUTE | PAGE_EXECUTE_READ)),
-        // A handle that cannot ask may still write.
-        Err(NtStatus::ACCESS_DENIED) => (base, false),
-        Err(s) => return bool_of(s.to_raw()),
-    };
-    if crate::psapi::granted(h) & WRITE_ACCESS != WRITE_ACCESS {
-        return fail(err::ACCESS_DENIED);
-    }
-    let h = target;
-    if written != 0 {
-        ptr::write_ptr(written, 0);
-    }
-    if !code {
-        return bool_of(imports::NtWriteVirtualMemory(h, base, buffer, size, written));
-    }
-    let mut old = 0u32;
-    let open = |protect: u32, old: &mut u32| {
-        let (mut from, mut len) = (base, size.min(next - base));
-        let (from, len) = (addr_of(&mut from), addr_of(&mut len));
-        imports::NtProtectVirtualMemory(h, from, len, protect, addr_of(old))
-    };
-    let s = open(PAGE_EXECUTE_READWRITE, &mut old);
-    if s != 0 {
-        return bool_of(s);
-    }
-    let s = imports::NtWriteVirtualMemory(h, base, buffer, size, written);
-    let mut opened = 0u32;
-    open(old, &mut opened);
-    bool_of(s)
+pub extern "system" fn WriteProcessMemory(
+    process: Handle,
+    base: GuestPtr<u8>,
+    buffer: GuestPtr<u8>,
+    size: usize,
+    written: GuestPtr<usize>,
+) -> u32 {
+    boolean(write(process, base, buffer, size, written))
 }
 
-/// The private advice call: its status when it succeeds, else the error code
+fn write(process: Handle, base: GuestPtr<u8>, buffer: GuestPtr<u8>, size: usize, written: GuestPtr<usize>) -> R<()> {
+    // The memory calls take a handle of another process only (D1326).
+    let target = if of_this_process(process).is_ok() { CURRENT_PROCESS } else { process };
+    let code = match region(target, base) {
+        Ok(None | Some(Region { protect: PAGE_READONLY | PAGE_NOACCESS, .. })) => return Err(NOACCESS),
+        Ok(Some(region)) => matches!(region.protect, PAGE_EXECUTE | PAGE_EXECUTE_READ).then_some(region),
+        // A handle that cannot ask may still write.
+        Err(NtStatus::ACCESS_DENIED) => None,
+        Err(status) => return Err(of_status(status)),
+    };
+    if crate::psapi::granted(process) & WRITE_ACCESS != WRITE_ACCESS {
+        return Err(Win32::ACCESS_DENIED);
+    }
+    if !written.is_null() {
+        written.write(0);
+    }
+    let Some(code) = code else {
+        return check(ntdll::NtWriteVirtualMemory(target, base, buffer, size, written));
+    };
+    // The run of pages with the first one's protection, in the range.
+    let protect = |new: u32| {
+        let (mut from, mut length, mut old) = (base, size.min((code.end - base.addr()) as usize), 0);
+        let (from, length) = (GuestPtr::of(&mut from), GuestPtr::of(&mut length));
+        check(ntdll::NtProtectVirtualMemory(target, from, length, new, GuestPtr::of(&mut old))).map(|()| old)
+    };
+    let old = protect(PAGE_EXECUTE_READWRITE)?;
+    let mut done = 0;
+    let status = ntdll::NtWriteVirtualMemory(target, base, buffer, size, GuestPtr::of(&mut done));
+    // It was there a moment ago; what else could be done about it?
+    let _ = protect(old);
+    if !written.is_null() {
+        written.write(done);
+    }
+    if status == NtStatus::PARTIAL_COPY && done != 0 { Ok(()) } else { check(status) }
+}
+
+/// The private advice call: its status when it succeeds, else the error that
 /// these three return.
-fn advice(operation: u32, address: u64, size: u64) -> Result<NtStatus, u32> {
-    let call = RawCall::new(Sysno::MinwineAdviseVirtualMemory, &[u64::from(operation), address, size]);
-    let s = ptr::gate_call(&call);
-    if s.is_success() { Ok(s) } else { Err(imports::RtlNtStatusToDosError(s.to_raw())) }
+fn advice(operation: u32, address: GuestPtr<u8>, size: usize) -> R<NtStatus> {
+    let call = RawCall::new(Sysno::MinwineAdviseVirtualMemory, &[operation.into(), address.addr(), size as u64]);
+    let status = ptr::gate_call(&call);
+    check(status).map(|()| status)
+}
+
+/// The error of `advice`, which is the return value.
+fn code(advice: R<NtStatus>) -> Win32 {
+    advice.err().unwrap_or(Win32::SUCCESS)
 }
 
 /// `DWORD DiscardVirtualMemory(PVOID VirtualAddress, SIZE_T Size)`: page
@@ -113,18 +132,12 @@ fn advice(operation: u32, address: u64, size: u64) -> Result<NtStatus, u32> {
 /// (native run 51620172278, D1156): the pages lose their lock, and unless
 /// they all had one the last error of a success is `ERROR_NOT_LOCKED`.
 #[unsafe(no_mangle)]
-pub extern "system" fn DiscardVirtualMemory(address: Ptr, size: Ptr) -> u32 {
-    let address = nt_types::wide(address);
-    let size = nt_types::wide(size);
-    match advice(advise::DISCARD, address, size) {
-        Ok(s) => {
-            if s != NtStatus::WAS_LOCKED {
-                base::set_error(err::NOT_LOCKED);
-            }
-            err::SUCCESS
-        }
-        Err(e) => e,
+pub extern "system" fn DiscardVirtualMemory(address: GuestPtr<u8>, size: usize) -> Win32 {
+    let done = advice(advise::DISCARD, address, size);
+    if done.is_ok_and(|status| status != NtStatus::WAS_LOCKED) {
+        set_last(NOT_LOCKED);
     }
+    code(done)
 }
 
 /// `DWORD OfferVirtualMemory(PVOID VirtualAddress, SIZE_T Size,
@@ -135,13 +148,11 @@ pub extern "system" fn DiscardVirtualMemory(address: Ptr, size: Ptr) -> u32 {
 /// `PAGE_NOACCESS`. Only `PAGE_READWRITE` pages can be offered, once;
 /// anything else is `ERROR_INVALID_PARAMETER` (observed, D1156).
 #[unsafe(no_mangle)]
-pub extern "system" fn OfferVirtualMemory(address: Ptr, size: Ptr, priority: u32) -> u32 {
-    let address = nt_types::wide(address);
-    let size = nt_types::wide(size);
+pub extern "system" fn OfferVirtualMemory(address: GuestPtr<u8>, size: usize, priority: u32) -> Win32 {
     if !(1..=4).contains(&priority) {
-        return err::INVALID_PARAMETER;
+        return Win32::INVALID_PARAMETER;
     }
-    advice(advise::OFFER, address, size).err().unwrap_or(err::SUCCESS)
+    code(advice(advise::OFFER, address, size))
 }
 
 /// `DWORD ReclaimVirtualMemory(PVOID VirtualAddress, SIZE_T Size)`:
@@ -149,10 +160,8 @@ pub extern "system" fn OfferVirtualMemory(address: Ptr, size: Ptr, priority: u32
 /// is for discarded ones. Pages that are not offered are
 /// `ERROR_INVALID_PARAMETER` (observed, D1156).
 #[unsafe(no_mangle)]
-pub extern "system" fn ReclaimVirtualMemory(address: Ptr, size: Ptr) -> u32 {
-    let address = nt_types::wide(address);
-    let size = nt_types::wide(size);
-    advice(advise::RECLAIM, address, size).err().unwrap_or(err::SUCCESS)
+pub extern "system" fn ReclaimVirtualMemory(address: GuestPtr<u8>, size: usize) -> Win32 {
+    code(advice(advise::RECLAIM, address, size))
 }
 
 /// `BOOL PrefetchVirtualMemory(HANDLE hProcess, ULONG_PTR NumberOfEntries,
@@ -160,28 +169,29 @@ pub extern "system" fn ReclaimVirtualMemory(address: Ptr, size: Ptr) -> u32 {
 /// the ranges in; "a strong hint" (Learn). `Flags` is reserved: another
 /// value than 0 changes nothing (observed for 1, D1156).
 #[unsafe(no_mangle)]
-pub extern "system" fn PrefetchVirtualMemory(h: SPtr, count: Ptr, ranges: Ptr, _flags: u32) -> u32 {
-    let h = nt_types::wide_s(h);
-    let count = nt_types::wide(count);
-    let ranges = nt_types::wide(ranges);
-    let mut v = 0u32;
-    let (class, info) = (VM_PREFETCH_INFORMATION, addr_of(&mut v));
-    bool_of(imports::NtSetInformationVirtualMemory(h, class, count, ranges, info, 4))
+pub extern "system" fn PrefetchVirtualMemory(
+    process: Handle,
+    count: usize,
+    ranges: GuestPtr<MemoryRange>,
+    _flags: u32,
+) -> u32 {
+    let mut flags = 0u32;
+    let info = GuestPtr::of(&mut flags);
+    boolean(check(ntdll::NtSetInformationVirtualMemory(process, VM_PREFETCH_INFORMATION, count, ranges, info, 4)))
 }
 
 /// `BOOL VirtualLock(LPVOID lpAddress, SIZE_T dwSize)` and `VirtualUnlock`:
 /// `NtLockVirtualMemory` or `NtUnlockVirtualMemory` with `MAP_PROCESS`.
-pub(crate) fn lock(lock: bool, address: u64, size: u64) -> u32 {
-    let (mut base, mut len) = (address, size);
-    let (base, len) = (addr_of(&mut base), addr_of(&mut len));
-    let map = nt_types::procinfo::MAP_PROCESS;
+pub(crate) fn lock(lock: bool, address: GuestPtr<u8>, size: usize) -> R<()> {
     if size == 0 {
-        return fail(err::INVALID_PARAMETER);
+        return Err(Win32::INVALID_PARAMETER);
     }
+    let (mut address, mut size) = (address, size);
+    let (at, size) = (GuestPtr::of(&mut address), GuestPtr::of(&mut size));
     // STATUS_WAS_LOCKED is a success: there is no lock count (Learn).
-    bool_of(if lock {
-        imports::NtLockVirtualMemory(CURRENT_PROCESS, base, len, map)
+    check(if lock {
+        ntdll::NtLockVirtualMemory(CURRENT_PROCESS, at, size, MAP_PROCESS)
     } else {
-        imports::NtUnlockVirtualMemory(CURRENT_PROCESS, base, len, map)
+        ntdll::NtUnlockVirtualMemory(CURRENT_PROCESS, at, size, MAP_PROCESS)
     })
 }

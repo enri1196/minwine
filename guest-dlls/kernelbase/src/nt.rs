@@ -110,6 +110,11 @@ impl Param {
     pub const fn new(p: Ptr) -> Param {
         Param(p)
     }
+
+    /// As a register holds it.
+    pub const fn wide(self) -> u64 {
+        nt_types::wide(self.0)
+    }
 }
 
 /// What a completion port hands on with each packet: the program's own number
@@ -139,6 +144,14 @@ pub struct OnePrivilege {
     /// The `LUID`, its low half first.
     pub luid: [u32; 2],
     pub attributes: u32,
+}
+
+/// `WIN32_MEMORY_RANGE_ENTRY`, which only ntdll reads.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct MemoryRange {
+    pub at: GuestPtr<u8>,
+    pub size: usize,
 }
 
 /// A `SID`, which only ntdll looks into.
@@ -397,6 +410,25 @@ impl PebLock {
 impl Drop for PebLock {
     fn drop(&mut self) {
         ntdll::RtlReleasePebLock();
+    }
+}
+
+/// The loader's lock, held: no module comes or goes.
+pub struct LoaderLock(Option<usize>);
+
+impl LoaderLock {
+    pub fn take() -> LoaderLock {
+        let mut cookie = 0;
+        let status = ntdll::LdrLockLoaderLock(0, GuestPtr::null(), GuestPtr::of(&mut cookie));
+        LoaderLock((status == NtStatus::SUCCESS).then_some(cookie))
+    }
+}
+
+impl Drop for LoaderLock {
+    fn drop(&mut self) {
+        if let Some(cookie) = self.0 {
+            ntdll::LdrUnlockLoaderLock(0, cookie);
+        }
     }
 }
 

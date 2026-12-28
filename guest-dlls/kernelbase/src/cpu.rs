@@ -154,9 +154,9 @@ pub extern "system" fn GetSystemCpuSetInformation(
     }
     if !process.is_null()
         && process != CURRENT_PROCESS
-        && crate::create::GetProcessId(process.wide() as nt_types::SPtr) == 0
+        && let Err(e) = crate::create::process_id(process)
     {
-        return boolean(Err(crate::answer::last()));
+        return boolean(Err(e));
     }
     // The class takes the handle in 8 bytes (`topology.rs`).
     let (mut wide, mut needed) = (process.wide(), 0);

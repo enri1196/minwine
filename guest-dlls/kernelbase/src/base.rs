@@ -14,7 +14,6 @@ use alloc::vec::Vec;
 pub mod err {
     pub const SUCCESS: u32 = 0;
     pub const FILE_NOT_FOUND: u32 = 2;
-    pub const ACCESS_DENIED: u32 = 5;
     pub const INVALID_HANDLE: u32 = 6;
     pub const NOT_ENOUGH_MEMORY: u32 = 8;
     pub const NOT_SUPPORTED: u32 = 50;
@@ -23,14 +22,12 @@ pub mod err {
     pub const BUFFER_OVERFLOW: u32 = 111;
     pub const INSUFFICIENT_BUFFER: u32 = 122;
     pub const MOD_NOT_FOUND: u32 = 126;
-    pub const NOT_LOCKED: u32 = 158;
     pub const MORE_DATA: u32 = 234;
     pub const FILENAME_EXCED_RANGE: u32 = 206;
     pub const MR_MID_NOT_FOUND: u32 = 317;
     pub const NOACCESS: u32 = 998;
     pub const INVALID_FLAGS: u32 = 1004;
     pub const NO_UNICODE_TRANSLATION: u32 = 1113;
-    pub const PRIVILEGE_NOT_HELD: u32 = 1314;
     pub const APPMODEL_NO_PACKAGE: u32 = 15700;
 }
 

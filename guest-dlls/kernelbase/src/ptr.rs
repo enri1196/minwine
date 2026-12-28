@@ -3,10 +3,14 @@
 
 pub use guest_common::ptr::*;
 
-use crate::{actctx, dosdev, file, file2, find, memory, nt, volume};
+use crate::{actctx, create, dosdev, fiber, file, file2, find, memory, nt, pool, pss, volume};
 
 // SAFETY: `#[repr(C)]`: numbers, and no padding between or behind them.
 unsafe impl Pod for nt::Basic {}
+// SAFETY: as above; the layout is checked where it is.
+unsafe impl Pod for create::AttributeList {}
+// SAFETY: as above.
+unsafe impl Pod for create::AttributeEntry {}
 // SAFETY: as above.
 unsafe impl Pod for nt::Standard {}
 // SAFETY: as above.
@@ -51,3 +55,28 @@ unsafe impl Pod for nt::Param {}
 unsafe impl Pod for actctx::HActCtx {}
 // SAFETY: a number.
 unsafe impl Pod for actctx::Cookie {}
+// SAFETY: as above; the hole before the size is a member.
+unsafe impl Pod for pss::SectionBasic {}
+// SAFETY: a number.
+unsafe impl Pod for pool::HPool {}
+// SAFETY: a number.
+unsafe impl Pod for pool::HWork {}
+// SAFETY: a number.
+unsafe impl Pod for pool::HPoolTimer {}
+// SAFETY: a number.
+unsafe impl Pod for pool::HPoolWait {}
+// SAFETY: a number.
+unsafe impl Pod for pool::HPoolIo {}
+// SAFETY: a number.
+unsafe impl Pod for pool::HCleanupGroup {}
+// SAFETY: a number.
+unsafe impl Pod for pool::HTimerQueue {}
+// SAFETY: a number.
+unsafe impl Pod for pool::HQueueTimer {}
+// SAFETY: a number.
+unsafe impl Pod for pool::HRegisteredWait {}
+// SAFETY: `#[repr(C)]`: numbers, and no padding between or behind them (`abi_struct!`).
+unsafe impl Pod for fiber::FiberContext {}
+// SAFETY: as above; its members before the context are as wide as a pointer, all six,
+// and four of 4 bytes.
+unsafe impl Pod for fiber::Fiber {}
