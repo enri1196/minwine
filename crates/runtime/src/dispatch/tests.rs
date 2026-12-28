@@ -510,6 +510,43 @@ fn the_loader_lock_calls_hand_out_cookies() {
     assert_eq!(t.status(RawCall::new(Sysno::LdrUnlockLoaderLock, &[2, 0])), NtStatus::INVALID_PARAMETER_1);
 }
 
+/// Native run A36: a thread that asks for a reference to a DLL that another one is unloading waits
+/// until that is over, and there is no such DLL then.
+#[test]
+fn a_module_that_another_thread_unloads_gets_no_reference() {
+    let t = T::new("addref-leaving");
+    t.mock();
+    let out = t.page + 0x400;
+    assert_eq!(t.status(RawCall::new(Sysno::LdrLoadDll, &[0, 0, t.unicode("fixdll.dll"), out])), NtStatus::SUCCESS);
+    let base = t.mem.read_u64(out).unwrap();
+    let ask = RawCall::new(Sysno::LdrAddRefDll, &[0, base]);
+    // An unload between its plan and its end, on thread 1.
+    let loader = t.rt.loader.guard(1);
+    let (_, names) = lock(&t.rt.modules).release(base).unwrap();
+    assert_eq!(names, ["fixdll.dll"]);
+    assert_eq!(t.status(ask), NtStatus::SUCCESS, "the detach itself may take one (D1078)");
+    std::thread::scope(|scope| {
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let (rt, at) = (&t.rt, t.page + 0x800);
+        t.mem.write(at, &ask.to_bytes()).unwrap();
+        scope.spawn(move || {
+            let _attached = threads::enter(Current {
+                gw: rt.main_gateway(),
+                ctx: CallCtx { pid: 1, tid: 2 },
+                caller: Arc::new(NoGuest),
+                info: ThreadInfo::new(2, 0),
+            });
+            done_tx.send(rt.dispatch(at)).unwrap();
+        });
+        let early = done_rx.recv_timeout(Duration::from_millis(200));
+        t.rt.with_modules(|m, env| m.finish_unload(env, &names));
+        drop(loader);
+        assert!(early.is_err(), "it answered {early:?} during the unload");
+        let answer = done_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(matches!(answer, GateResult::Return(s) if NtStatus(s) == NtStatus::DLL_NOT_FOUND), "{answer:?}");
+    });
+}
+
 #[test]
 fn alerts_wake_the_thread_they_name() {
     let t = T::new("alerts");

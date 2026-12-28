@@ -1496,7 +1496,16 @@ impl<H: Host> Runtime<H> {
                 }
             },
             LocalRequest::AddRefDll { flags, base } => {
-                status(lock(&self.modules).add_ref(flags, base).err().unwrap_or(NtStatus::SUCCESS))
+                // A module that another thread is unloading is there no longer, once that thread is
+                // done (native run A36); the detach itself may take a reference (D1078).
+                let _loader;
+                let mut modules = lock(&self.modules);
+                if modules.leaving(base) {
+                    drop(modules);
+                    _loader = self.loader.guard(self.tid());
+                    modules = lock(&self.modules);
+                }
+                status(modules.add_ref(flags, base).err().unwrap_or(NtStatus::SUCCESS))
             }
             LocalRequest::DisableThreadCallouts { base } => {
                 status(self.with_modules(|m, env| m.disable_thread_calls(env, base)).err().unwrap_or(NtStatus::SUCCESS))
