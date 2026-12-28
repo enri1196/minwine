@@ -157,6 +157,25 @@ pub fn copies<const N: usize>(from: [GuestSlice<u8>; N]) -> Result<[Vec<u8>; N],
     if got.iter().any(Option::is_none) { Err(NO_MEMORY) } else { Ok(got.map(Option::unwrap_or_default)) }
 }
 
+/// `body` with a copy of each of `from`, copied in their order: on the stack if
+/// all are short, which takes neither the heap nor a frame of [`keeping`]'s.
+/// For texts that are not secret, as the stack's are not wiped.
+pub fn with_copies<const N: usize, R>(from: [GuestSlice<u8>; N], body: impl FnOnce([&[u8]; N]) -> R) -> Result<R, u32> {
+    const SHORT: usize = 64;
+    if from.iter().all(|text| text.len() <= SHORT) {
+        let mut short = [[0; SHORT]; N];
+        for (copy, text) in short.iter_mut().zip(from) {
+            if !text.is_empty() {
+                probe_read(text);
+                text.read_into(&mut copy[..text.len()]);
+            }
+        }
+        return Ok(body(core::array::from_fn(|i| &short[i][..from[i].len()])));
+    }
+    let (_, result) = keeping(copies(from)?, |copies| body(core::array::from_fn(|i| copies[i].as_slice())));
+    Ok(result)
+}
+
 /// `len` bytes built by `f` in an [`Answer`], then copied to `dst`.
 pub fn copy_out<R>(dst: GuestPtr<u8>, len: usize, f: impl FnOnce(&mut [u8]) -> R) -> Result<R, u32> {
     let mut answer = Answer::new(len)?;
