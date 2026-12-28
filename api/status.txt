@@ -11428,3 +11428,6 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 # proxies, the free-threaded marshaler, error objects and server DLLs: conformance:m11_typed_combase,
 # conformance:m11_wow64_typed_combase; over ole32's and oleaut32's enumerators and aggregated objects:
 # conformance:m11_typed_object, conformance:m11_wow64_typed_object.
+
+# Typed DLLs, agent D (D1489): oleaut32's lines above stand. New cases over strings, VARIANTs, arrays and default
+# properties: conformance:m11_typed_oleaut32, conformance:m11_wow64_typed_oleaut32.

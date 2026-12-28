@@ -1,6 +1,7 @@
 # M11, D1489 (tests/guest-progs/m11_typed_oleaut32.c): oleaut32's VARIANTs, arrays and texts, called from the program's own
 # code, from several threads and with bad addresses; by native runs D11 (52180115920), D12 (52181547404), D15
-# (52184841496), D16 (52187753115), D17 (52256940612), D18 (52260275409), D19 (52260592581) and D20 (52261537163).
+# (52184841496), D16 (52187753115), D17 (52256940612), D18 (52260275409), D19 (52260592581), D20 (52261537163) and D21
+# (52268272190).
 # Self-checking: it must exit 0 (D49).
 exe = m11_typed_oleaut32.exe
 args = ours
