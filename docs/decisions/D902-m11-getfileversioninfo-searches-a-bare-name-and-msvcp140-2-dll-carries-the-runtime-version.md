@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1446
 - **Superseded by:** —
 
 The `GetFileVersionInfo` family (`GetFileVersionInfoSize(Ex)W/A`,

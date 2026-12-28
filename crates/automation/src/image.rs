@@ -9,8 +9,13 @@ pub enum Kind {
     Cursor,
     Gif,
     Jpeg,
-    /// Known, and not read: PNG and metafiles.
-    Other,
+    /// Which is not read, as on Windows.
+    Png,
+    /// A Windows metafile after the header that says how large its picture is.
+    Placeable,
+    /// One without that header, of which nobody knows that.
+    Metafile,
+    Enhanced,
 }
 
 pub fn kind(b: &[u8]) -> Option<Kind> {
@@ -21,9 +26,10 @@ pub fn kind(b: &[u8]) -> Option<Kind> {
         [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => Kind::Gif,
         // One whose next byte is not that of a marker is one too (native run D24).
         [0xFF, 0xD8, ..] => Kind::Jpeg,
-        [0x89, b'P', b'N', b'G', ..] => Kind::Other,
-        // A placeable metafile, one without its header, an enhanced one.
-        [0xD7, 0xCD, 0xC6, 0x9A, ..] | [1 | 2, 0, 9, 0, ..] | [1, 0, 0, 0, ..] => Kind::Other,
+        [0x89, b'P', b'N', b'G', ..] => Kind::Png,
+        [0xD7, 0xCD, 0xC6, 0x9A, ..] => Kind::Placeable,
+        [1 | 2, 0, 9, 0, ..] => Kind::Metafile,
+        [1, 0, 0, 0, rest @ ..] if rest.get(36..40) == Some(b" EMF") => Kind::Enhanced,
         _ => return None,
     })
 }
@@ -80,17 +86,17 @@ pub fn choose(file: &[u8], width: u32, height: u32, depth: u32) -> Option<Entry<
 
 /// What is before the rows of an icon file of one image: the directory, the
 /// image's `BITMAPINFOHEADER`, whose height counts the mask too. `bytes` is
-/// the length of the colours and rows; a cursor has a hot spot.
-pub fn icon_head(size: [u32; 2], depth: u16, hot: Option<[u16; 2]>, bytes: u32) -> [u8; 62] {
+/// the length of the colours and rows. The directory says nothing of planes and
+/// bits (native run D25).
+pub fn icon_head(size: [u32; 2], depth: u16, bytes: u32) -> [u8; 62] {
     let [w, h] = size;
     let side = |n: u32| u16::from(u8::try_from(n).unwrap_or(0));
-    let (kind, [x, y]) = hot.map_or((1, [1, depth]), |hot| (2, hot));
     let halves = |n: u32| [n as u16, (n >> 16) as u16];
     let ([l0, l1], [w0, w1], [h0, h1]) = (halves(bytes + 40), halves(w), halves(2 * h));
     #[rustfmt::skip]
     let words = [
-        0, kind, 1,
-        side(w) | side(h) << 8, 0, x, y, l0, l1, 22, 0,
+        0, 1, 1,
+        side(w) | side(h) << 8, 0, 0, 0, l0, l1, 22, 0,
         40, 0, w0, w1, h0, h1, 1, depth, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ];
     let mut out = [0; 62];
@@ -360,6 +366,17 @@ mod tests {
     }
 
     #[test]
+    fn metafiles_are_told_apart() {
+        let mut emf = [0; 44];
+        emf[0] = 1;
+        emf[40..].copy_from_slice(b" EMF");
+        assert_eq!(kind(&emf), Some(Kind::Enhanced));
+        assert_eq!([kind(&emf[..43]), kind(&[1, 0, 0, 0])], [None; 2]);
+        assert_eq!(kind(&[0xD7, 0xCD, 0xC6, 0x9A]), Some(Kind::Placeable));
+        assert_eq!([kind(&[1, 0, 9, 0, 0]), kind(&[2, 0, 9, 0])], [Some(Kind::Metafile); 2]);
+    }
+
+    #[test]
     fn a_gif_is_a_bitmap_of_its_colours() {
         let f = gif(3, 2, (3, 2), (0, 0), 0, &[0, 1, 2, 3, 2, 1]);
         assert_eq!(kind(&f), Some(Kind::Gif));
@@ -453,16 +470,13 @@ mod tests {
 
     #[test]
     fn a_written_icon_is_read_again() {
-        for (hot, k) in [(None, Kind::Icon), (Some([3, 5]), Kind::Cursor)] {
-            let mut f = icon_head([32, 256], 24, hot, 7).to_vec();
-            f.extend([7; 7]);
-            assert_eq!(kind(&f), Some(k));
-            let e = choose(&f, 32, 32, 32).unwrap();
-            assert_eq!((e.width, e.height, e.depth, e.image.len()), (32, 256, 24, 47));
-            assert_eq!(e.hot, hot.unwrap_or([1, 24]));
-            assert_eq!(e.image[..16], [40, 0, 0, 0, 32, 0, 0, 0, 0, 2, 0, 0, 1, 0, 24, 0]);
-            assert_eq!(e.image[16..40], [0; 24]);
-        }
+        let mut f = icon_head([32, 256], 24, 7).to_vec();
+        f.extend([7; 7]);
+        assert_eq!(kind(&f), Some(Kind::Icon));
+        let e = choose(&f, 32, 32, 32).unwrap();
+        assert_eq!((e.width, e.height, e.depth, e.hot, e.image.len()), (32, 256, 24, [0; 2], 47));
+        assert_eq!(e.image[..16], [40, 0, 0, 0, 32, 0, 0, 0, 0, 2, 0, 0, 1, 0, 24, 0]);
+        assert_eq!(e.image[16..40], [0; 24]);
     }
 
     #[test]

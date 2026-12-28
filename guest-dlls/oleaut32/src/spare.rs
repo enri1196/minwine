@@ -93,7 +93,11 @@ impl Drop for Spare {
     }
 }
 
-/// A block of the process heap, or, if it is small, of a reserve.
+/// A block of the process heap, or, if it is small, of a reserve. Only the decoder
+/// gets one here: this file's `ProcessHeap`, below, is no other than the global
+/// allocator, which check-lints keeps everything else of this DLL from. What a
+/// program is given, and frees itself, comes from the `ProcessHeap` and `HeapBlock`
+/// of `imports.rs`, so no place of a reserve is ever a program's.
 fn allocate(_heap: u64, flags: u32, size: u64) -> u64 {
     match k::HeapBlock::with_flags(flags, size) {
         Some(block) => block.into_raw(),

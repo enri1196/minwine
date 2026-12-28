@@ -3,24 +3,34 @@
 //! On Windows both are kernel32's; here kernelbase implements them and
 //! kernel32 forwards.
 
-use guest_common::ptr::{self, GuestPtr};
-use nt_types::Ptr;
 use nt_types::abi::SystemPowerStatus;
 use nt_types::{NtStatus, RawCall, Sysno, window as op};
 
-/// One power operation: the value, or the Win32 error.
-fn call(selector: u64, arg: u64) -> Result<u64, u32> {
-    let mut request = op::WindowCall { args: [selector, arg, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
+use crate::answer::{NOACCESS, R, Win32, boolean, or_zero};
+use crate::ptr::{self, GuestPtr};
+
+/// What `call` asks.
+enum Ask {
+    /// Keep the calling thread's `EXECUTION_STATE`; the answer is the one before.
+    State(u32),
+    /// Fill this in.
+    Status(GuestPtr<SystemPowerStatus>),
+}
+
+fn call(ask: Ask) -> R<u64> {
+    let (selector, argument) = match ask {
+        Ask::State(flags) => (op::power::EXECUTION_STATE, u64::from(flags)),
+        Ask::Status(to) => (op::power::STATUS, to.addr()),
+    };
+    let mut request = op::WindowCall { args: [selector, argument, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
     let mut result = op::WindowResult::default();
-    let status = ptr::gate_call(&RawCall::new(
-        Sysno::MinwineWindow,
-        &[u64::from(op::POWER), ptr::addr_of(&mut request), ptr::addr_of(&mut result)],
-    ));
-    if status != NtStatus::SUCCESS {
-        return Err(998);
+    let (request, answer) = (GuestPtr::of(&mut request).addr(), GuestPtr::of(&mut result).addr());
+    let call = RawCall::new(Sysno::MinwineWindow, &[u64::from(op::POWER), request, answer]);
+    if ptr::gate_call(&call) != NtStatus::SUCCESS {
+        return Err(NOACCESS);
     }
-    match result.error {
-        0 => Ok(result.value),
+    match Win32(result.error) {
+        Win32::SUCCESS => Ok(result.value),
         e => Err(e),
     }
 }
@@ -32,13 +42,7 @@ fn call(selector: u64, arg: u64) -> Result<u64, u32> {
 /// ES_DISPLAY_REQUIRED the host's screen saver is inhibited.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetThreadExecutionState(flags: u32) -> u32 {
-    match call(op::power::EXECUTION_STATE, u64::from(flags)) {
-        Ok(v) => v as u32,
-        Err(e) => {
-            ptr::set_last_error(e);
-            0
-        }
-    }
+    or_zero(call(Ask::State(flags)).map(|before| before as u32))
 }
 
 /// `BOOL GetSystemPowerStatus(LPSYSTEM_POWER_STATUS lpSystemPowerStatus)`:
@@ -47,13 +51,7 @@ pub extern "system" fn SetThreadExecutionState(flags: u32) -> u32 {
 /// local [`SystemPowerStatus`], which is written here, so a bad pointer
 /// faults in the caller's thread.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSystemPowerStatus(out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    let mut s = SystemPowerStatus::default();
-    if let Err(e) = call(op::power::STATUS, ptr::addr_of(&mut s)) {
-        ptr::set_last_error(e);
-        return 0;
-    }
-    GuestPtr::<SystemPowerStatus>::new(out).write(s);
-    1
+pub extern "system" fn GetSystemPowerStatus(out: GuestPtr<SystemPowerStatus>) -> u32 {
+    let mut status = SystemPowerStatus::default();
+    boolean(call(Ask::Status(GuestPtr::of(&mut status))).map(|_| out.write(status)))
 }

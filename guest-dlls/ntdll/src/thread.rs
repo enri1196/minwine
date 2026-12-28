@@ -14,16 +14,26 @@
 //! - `RtlUserFiberStart` (assembly, D795): where a fiber kernelbase made
 //!   starts, with the same `__except` as a thread.
 
+use core::ffi::c_void;
 use core::mem::size_of;
 
 use guest_common::field;
-use nt_types::abi::{PsAttribute, PsAttributeList, Teb};
+use guest_common::handle::Handle;
+#[cfg(not(target_arch = "x86"))]
+use nt_types::abi::Context;
+#[cfg(target_arch = "x86")]
+use nt_types::abi::Context32 as Context;
+use nt_types::abi::{ClientId, ObjectAttributes, PsAttribute, PsAttributeList, Teb};
 use nt_types::sync::thread as th;
-use nt_types::{Handle, NtStatus};
+use nt_types::{NtStatus, Ptr, narrow};
 
-use crate::ptr::{self, addr_of};
+use crate::ownhandle::OwnedHandle;
+use crate::ptr::{self, FnPtr, GuestPtr};
 use crate::stubs;
-use nt_types::{Ptr, SPtr};
+use crate::userproc::InitialTeb;
+
+/// `PUSER_THREAD_START_ROUTINE`.
+pub(crate) type ThreadStart = extern "system" fn(parameter: GuestPtr<c_void>) -> NtStatus;
 
 // `VOID RtlUserThreadStart(PTHREAD_START_ROUTINE Function, PVOID Parameter)`:
 // call the start routine and end the thread with its result, inside the
@@ -123,23 +133,18 @@ RtlUserFiberStart:
 
 /// `VOID RtlExitUserThread(NTSTATUS ExitStatus)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlExitUserThread(status: u32) -> ! {
+pub extern "system" fn RtlExitUserThread(status: NtStatus) -> ! {
     let mut last = 0u32;
-    let s = stubs::NtQueryInformationThread(
-        nt_types::narrow(Handle::CURRENT_THREAD.0),
-        th::AM_I_LAST_THREAD,
-        nt_types::narrow(addr_of(&mut last)),
-        4,
-        0,
-    );
+    let out = GuestPtr::of(&mut last).arg();
+    let s = stubs::NtQueryInformationThread(Handle::CURRENT_THREAD.arg(), th::AM_I_LAST_THREAD, out, 4, 0);
     if s == 0 && last != 0 {
-        crate::process::RtlExitUserProcess(nt_types::NtStatus(status));
+        crate::process::RtlExitUserProcess(status);
     }
     // The FLS callbacks run before `DLL_THREAD_DETACH`, and the values
     // stay until after it (D783): a detach that sets a value, as a static
     // CRT's freeing its per-thread data does, finds the thread's array
     // instead of making a new one that no thread frees.
-    let fls = || ptr::GuestPtr::new(nt_types::wide(field!(ptr::this_teb(), Teb.fls_data).read()));
+    let fls = || GuestPtr::new(nt_types::wide(field!(ptr::this_teb(), Teb.fls_data).read()));
     crate::fls::RtlProcessFlsData(fls(), crate::fls::FLS_RUN_CALLBACKS);
     stubs::LdrShutdownThread();
     crate::fls::RtlProcessFlsData(fls(), crate::fls::FLS_FREE);
@@ -153,7 +158,7 @@ pub extern "system" fn RtlExitUserThread(status: u32) -> ! {
     crate::debug::thread_exits();
     // The thread's heap cache goes back to the heap (D393).
     crate::heap::cache_flush();
-    stubs::NtTerminateThread(nt_types::narrow(Handle::CURRENT_THREAD.0), status);
+    stubs::NtTerminateThread(Handle::CURRENT_THREAD.arg(), status.0);
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }
 
@@ -169,22 +174,16 @@ pub extern "system" fn RtlExitUserThread(status: u32) -> ! {
 /// context or initial TEB is `STATUS_INVALID_PARAMETER` (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn NtCreateThread(
-    handle: Ptr,
+    handle: GuestPtr<Handle>,
     _access: u32,
-    _attributes: Ptr,
-    process: SPtr,
-    client_id: Ptr,
-    context: Ptr,
-    initial_teb: Ptr,
+    _attributes: GuestPtr<ObjectAttributes>,
+    process: Handle,
+    client_id: GuestPtr<ClientId>,
+    context: GuestPtr<Context>,
+    initial_teb: GuestPtr<InitialTeb>,
     suspended: u8,
-) -> u32 {
-    let _attributes = nt_types::wide(_attributes);
-    let handle = nt_types::wide(handle);
-    let process = nt_types::wide_s(process);
-    let client_id = nt_types::wide(client_id);
-    let context = nt_types::wide(context);
-    let initial_teb = nt_types::wide(initial_teb);
-    body_NtCreateThread(handle, _access, _attributes, process, client_id, context, initial_teb, suspended)
+) -> NtStatus {
+    create_from_context(handle, process, client_id, context, initial_teb, suspended)
 }
 
 /// `NtCreateThread` itself, which a raw `syscall` reaches whatever the export's
@@ -193,52 +192,50 @@ pub extern "system" fn NtCreateThread(
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtCreateThread(
-    handle: u64,
+    handle: GuestPtr<Handle>,
     _access: u32,
-    _attributes: u64,
-    process: u64,
-    client_id: u64,
-    context: u64,
-    initial_teb: u64,
+    _attributes: GuestPtr<ObjectAttributes>,
+    process: Handle,
+    client_id: GuestPtr<ClientId>,
+    context: GuestPtr<Context>,
+    initial_teb: GuestPtr<InitialTeb>,
     suspended: u8,
-) -> u32 {
+) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
-    body_NtCreateThread(handle, _access, _attributes, process, client_id, context, initial_teb, suspended)
+    create_from_context(handle, process, client_id, context, initial_teb, suspended)
 }
 
-/// The body `NtCreateThread` and its raw entry share.
-#[allow(non_snake_case)]
+/// What `NtCreateThread` and its raw entry do.
 #[inline(always)]
-extern "system" fn body_NtCreateThread(
-    handle: u64,
-    _access: u32,
-    _attributes: u64,
-    process: u64,
-    client_id: u64,
-    context: u64,
-    initial_teb: u64,
+fn create_from_context(
+    handle: GuestPtr<Handle>,
+    process: Handle,
+    client_id: GuestPtr<ClientId>,
+    context: GuestPtr<Context>,
+    initial_teb: GuestPtr<InitialTeb>,
     suspended: u8,
-) -> u32 {
-    if context == 0 || initial_teb == 0 {
-        return NtStatus::INVALID_PARAMETER.to_raw();
+) -> NtStatus {
+    if context.is_null() || initial_teb.is_null() {
+        return NtStatus::INVALID_PARAMETER;
     }
     // The x86 `CONTEXT` calls are not there yet (D1131).
     #[cfg(target_arch = "x86")]
     {
         let _ = (handle, process, client_id, suspended);
-        NtStatus::NOT_SUPPORTED.to_raw()
+        NtStatus::NOT_SUPPORTED
     }
     #[cfg(not(target_arch = "x86"))]
     {
-        let c = ptr::read_context(context);
+        let c = ptr::read_context(context.addr()); // raw-address: except.rs's (D1431)
         if c.rip != ptr::rtl_user_thread_start() {
-            return NtStatus::NOT_SUPPORTED.to_raw();
+            return NtStatus::NOT_SUPPORTED;
         }
-        if handle == 0 {
-            return NtStatus::ACCESS_VIOLATION.to_raw();
+        if handle.is_null() {
+            return NtStatus::ACCESS_VIOLATION;
         }
-        RtlCreateUserThread(process, 0, suspended, 0, 0, 0, c.rcx, c.rdx, handle, client_id)
+        let (start, parameter) = (FnPtr::new(c.rcx), GuestPtr::new(c.rdx));
+        RtlCreateUserThread(process, GuestPtr::null(), suspended, 0, 0, 0, start, parameter, handle, client_id)
     }
 }
 
@@ -250,37 +247,18 @@ extern "system" fn body_NtCreateThread(
 /// pool runs on minwine's own (pool.rs). `STATUS_NOT_IMPLEMENTED`.
 #[unsafe(no_mangle)]
 pub extern "system" fn NtCreateWorkerFactory(
-    _handle: Ptr,
+    _handle: GuestPtr<Handle>,
     _access: u32,
-    _attributes: Ptr,
-    _port: SPtr,
-    _process: SPtr,
-    _start: Ptr,
-    _parameter: Ptr,
+    _attributes: GuestPtr<ObjectAttributes>,
+    _port: Handle,
+    _process: Handle,
+    _start: FnPtr<ThreadStart>,
+    _parameter: GuestPtr<c_void>,
     _max_threads: u32,
-    _reserve: Ptr,
-    _commit: Ptr,
-) -> u32 {
-    let _handle = nt_types::wide(_handle);
-    let _attributes = nt_types::wide(_attributes);
-    let _port = nt_types::wide_s(_port);
-    let _process = nt_types::wide_s(_process);
-    let _start = nt_types::wide(_start);
-    let _parameter = nt_types::wide(_parameter);
-    let _reserve = nt_types::wide(_reserve);
-    let _commit = nt_types::wide(_commit);
-    body_NtCreateWorkerFactory(
-        _handle,
-        _access,
-        _attributes,
-        _port,
-        _process,
-        _start,
-        _parameter,
-        _max_threads,
-        _reserve,
-        _commit,
-    )
+    _reserve: usize,
+    _commit: usize,
+) -> NtStatus {
+    NtStatus::NOT_IMPLEMENTED
 }
 
 /// `NtCreateWorkerFactory` itself, which a raw `syscall` reaches whatever the export's
@@ -289,49 +267,20 @@ pub extern "system" fn NtCreateWorkerFactory(
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtCreateWorkerFactory(
-    _handle: u64,
+    _handle: GuestPtr<Handle>,
     _access: u32,
-    _attributes: u64,
-    _port: u64,
-    _process: u64,
-    _start: u64,
-    _parameter: u64,
+    _attributes: GuestPtr<ObjectAttributes>,
+    _port: Handle,
+    _process: Handle,
+    _start: FnPtr<ThreadStart>,
+    _parameter: GuestPtr<c_void>,
     _max_threads: u32,
-    _reserve: u64,
-    _commit: u64,
-) -> u32 {
+    _reserve: usize,
+    _commit: usize,
+) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
-    body_NtCreateWorkerFactory(
-        _handle,
-        _access,
-        _attributes,
-        _port,
-        _process,
-        _start,
-        _parameter,
-        _max_threads,
-        _reserve,
-        _commit,
-    )
-}
-
-/// The body `NtCreateWorkerFactory` and its raw entry share.
-#[allow(non_snake_case)]
-#[inline(always)]
-extern "system" fn body_NtCreateWorkerFactory(
-    _handle: u64,
-    _access: u32,
-    _attributes: u64,
-    _port: u64,
-    _process: u64,
-    _start: u64,
-    _parameter: u64,
-    _max_threads: u32,
-    _reserve: u64,
-    _commit: u64,
-) -> u32 {
-    NtStatus::NOT_IMPLEMENTED.to_raw()
+    NtStatus::NOT_IMPLEMENTED
 }
 
 /// `NTSTATUS DbgUiIssueRemoteBreakin(HANDLE Process)` (D1010): a thread in
@@ -339,20 +288,10 @@ extern "system" fn body_NtCreateWorkerFactory(
 /// committed; its handle is closed. Only the current process has threads
 /// here, so another process's handle fails as `NtCreateThreadEx` fails it.
 #[unsafe(no_mangle)]
-pub extern "system" fn DbgUiIssueRemoteBreakin(process: SPtr) -> u32 {
-    let process = nt_types::wide_s(process);
-    RtlCreateUserThread(
-        nt_types::narrow(process),
-        0,
-        0,
-        0,
-        0,
-        0x1000,
-        nt_types::narrow(ptr::dbg_ui_remote_breakin()),
-        0,
-        0,
-        0,
-    )
+pub extern "system" fn DbgUiIssueRemoteBreakin(process: Handle) -> NtStatus {
+    let start = FnPtr::new(ptr::dbg_ui_remote_breakin());
+    let nothing = GuestPtr::null();
+    RtlCreateUserThread(process, nothing, 0, 0, 0, 0x1000, start, nothing, GuestPtr::null(), GuestPtr::null())
 }
 
 /// `NTSTATUS RtlpQueryProcessDebugInformationRemote(PRTL_DEBUG_INFORMATION
@@ -361,77 +300,76 @@ pub extern "system" fn DbgUiIssueRemoteBreakin(process: SPtr) -> u32 {
 /// `RtlQueryProcessDebugInformation`, so the thread ends with
 /// `STATUS_NOT_IMPLEMENTED` and fills nothing.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlpQueryProcessDebugInformationRemote(_buffer: Ptr) -> ! {
-    RtlExitUserThread(NtStatus::NOT_IMPLEMENTED.to_raw())
+pub extern "system" fn RtlpQueryProcessDebugInformationRemote(_buffer: GuestPtr<c_void>) -> ! {
+    RtlExitUserThread(NtStatus::NOT_IMPLEMENTED)
 }
 
 /// `NTSTATUS RtlCreateUserThread(HANDLE Process, PSECURITY_DESCRIPTOR ThreadSecurityDescriptor,
 /// BOOLEAN CreateSuspended, ULONG ZeroBits, SIZE_T MaximumStackSize, SIZE_T CommittedStackSize,
 /// PUSER_THREAD_START_ROUTINE StartAddress, PVOID Parameter, PHANDLE ThreadHandle,
-/// PCLIENT_ID ClientId)`
+/// PCLIENT_ID ClientId)`: without a place for the handle it is closed, and also if
+/// that place cannot be written. The thread runs then all the same, and the ids come
+/// after the handle (native runs A31 and A32).
 #[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlCreateUserThread(
-    process: SPtr,
-    _security: Ptr,
+    process: Handle,
+    _security: GuestPtr<c_void>,
     suspended: u8,
     zero_bits: u32,
-    max_stack: Ptr,
-    commit_stack: Ptr,
-    start: Ptr,
-    parameter: Ptr,
-    handle_out: Ptr,
-    client_id: Ptr,
-) -> u32 {
-    let process = nt_types::wide_s(process);
-    let _security = nt_types::wide(_security);
-    let max_stack = nt_types::wide(max_stack);
-    let commit_stack = nt_types::wide(commit_stack);
-    let start = nt_types::wide(start);
-    let parameter = nt_types::wide(parameter);
-    let handle_out = nt_types::wide(handle_out);
-    let client_id = nt_types::wide(client_id);
-    // The caller's `CLIENT_ID` is filled in by the host (D689).
+    max_stack: usize,
+    commit_stack: usize,
+    start: FnPtr<ThreadStart>,
+    parameter: GuestPtr<c_void>,
+    handle_out: GuestPtr<Handle>,
+    client_id: GuestPtr<ClientId>,
+) -> NtStatus {
+    let mut ids = ClientId::default();
     let mut list = PsAttributeList {
-        total_length: nt_types::narrow(size_of::<PsAttributeList<1>>() as u64),
+        total_length: size_of::<PsAttributeList<1>>() as Ptr,
         attributes: [PsAttribute {
-            attribute: nt_types::narrow(th::ATTRIBUTE_CLIENT_ID),
-            size: nt_types::narrow(nt_types::sync::CLIENT_ID_SIZE as u64),
-            value: nt_types::narrow(client_id),
+            attribute: narrow(th::ATTRIBUTE_CLIENT_ID),
+            size: size_of::<ClientId>() as Ptr,
+            value: GuestPtr::of(&mut ids).arg(),
             return_length: 0,
         }],
     };
-    let attributes = if client_id != 0 { addr_of(&mut list) } else { 0 };
-    let mut h = 0u64;
     let flags = if suspended != 0 { th::CREATE_SUSPENDED } else { 0 };
-    let s = stubs::NtCreateThreadEx(
-        nt_types::narrow(addr_of(&mut h)),
-        th::ALL_ACCESS,
-        0,
-        nt_types::narrow(process),
-        nt_types::narrow(start),
-        nt_types::narrow(parameter),
-        flags,
-        nt_types::narrow(zero_bits as u64),
-        nt_types::narrow(commit_stack),
-        nt_types::narrow(max_stack),
-        nt_types::narrow(attributes),
-    );
-    if s != 0 {
-        return s;
+    let thread = OwnedHandle::made(|out| {
+        stubs::NtCreateThreadEx(
+            out,
+            th::ALL_ACCESS,
+            0,
+            process.arg(),
+            narrow(start.addr()),
+            parameter.arg(),
+            flags,
+            zero_bits as Ptr,
+            commit_stack as Ptr,
+            max_stack as Ptr,
+            GuestPtr::of(&mut list).arg(),
+        )
+    });
+    let thread = match thread {
+        Ok(thread) => thread,
+        Err(status) => return status,
+    };
+    if !handle_out.is_null() {
+        let (thread, ()) = ptr::keeping(thread, |thread| handle_out.write(thread.get()));
+        thread.into_raw();
     }
-    if handle_out != 0 {
-        ptr::write_ptr(handle_out, h);
-    } else {
-        stubs::NtClose(nt_types::narrow(h));
+    if !client_id.is_null() {
+        client_id.write(ids);
     }
-    NtStatus::SUCCESS.to_raw()
+    NtStatus::SUCCESS
 }
 
-/// `NTSTATUS RtlDelayExecution(BOOLEAN Alertable, PLARGE_INTEGER DelayInterval)`
+/// `NTSTATUS RtlDelayExecution(BOOLEAN Alertable, PLARGE_INTEGER DelayInterval)`: a bad
+/// place raises here (native run A31), where `NtDelayExecution` has a status.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDelayExecution(alertable: u8, interval: Ptr) -> u32 {
-    let interval = nt_types::wide(interval);
-    stubs::NtDelayExecution(alertable, nt_types::narrow(interval))
+pub extern "system" fn RtlDelayExecution(alertable: u8, interval: GuestPtr<i64>) -> NtStatus {
+    let mut interval = interval.read_once();
+    NtStatus(stubs::NtDelayExecution(alertable, GuestPtr::of(&mut interval).arg()))
 }
 
 /// `BOOLEAN RtlIsCurrentThreadAttachExempt(VOID)`: whether the thread was

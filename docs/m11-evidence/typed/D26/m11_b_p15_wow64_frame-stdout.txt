@@ -1,0 +1,44 @@
+a page's class: ok
+a page's class: ok
+before the first page is seen: ok
+the caption: ok
+the owner takes no input: ok
+a tab for each page: ok
+  with its title: ok
+a window for the page: ok
+  with room for the largest: ok
+the site's locale: ok
+  is the frame's: ok
+the site's container: ok
+  is not written: ok
+the place is the owner's: ok
+nothing to apply: ok
+a change: ok
+  can be applied, whatever the page says: ok
+no change: ok
+  cannot: ok
+an unknown status: ok
+  is a change: ok
+a change to apply now: ok
+  is not applied: ok
+Apply: ok
+  once: ok
+no help: ok
+a key: ok
+the second tab, and no key of the frame's: ok
+  one page is seen: ok
+the first again: ok
+  is seen: ok
+the second again: ok
+nothing to apply, and the button is off: ok
+Apply: ok
+a page that fails: ok
+  keeps the frame: ok
+  and is not left: ok
+  nor hidden: ok
+OK: ok
+OleCreatePropertyFrame: ok
+the end: ok
+  every step: ok
+  the owner takes input again: ok
+  no reference is left: ok

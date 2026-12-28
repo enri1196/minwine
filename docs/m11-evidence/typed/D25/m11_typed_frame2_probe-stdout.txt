@@ -1,0 +1,175 @@
+-- turn
+opened: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5)  [Apply off, tab 0, page 0 seen, page 1 none]
+to the second page: apply0 activate1(1) show1(5)  [Apply off, tab 1, page 0 hidden, page 1 seen]
+the frame: #32770 "Things Properties" style 94c820c4, client 460x254, 0,0 from the owner; the owner is its owner 1, the owner is off
+the page was placed at 0,0 to 440,185
+  #32770 id 0 "" style 50010404 seen on at 10,29 440x185
+    #32770 id 0 "" style 50000004 seen on at 10,29 440x185
+  Button id 1 "OK" style 50030001 seen on at 217,224 75x23
+  Button id 2 "Cancel" style 50010000 seen on at 298,224 75x23
+  Button id 3021 "&Apply" style 58010000 seen off at 379,224 75x23
+  Button id 9 "Help" style 40030000 hidden on at 460,224 75x23
+  SysTabControl32 id 3020 "" style 54030200 seen on at 6,7 448x211
+  #32770 id 0 "" style 40010404 hidden on at 10,29 440x185
+    #32770 id 0 "" style 50000004 hidden on at 10,29 440x185
+back to the first: apply1  [Apply off, tab 0, page 0 seen, page 1 hidden]
+to the second again: apply0  [Apply off, tab 1, page 0 hidden, page 1 seen]
+to the second, which is there: (no call) [Apply off, tab 1, page 0 hidden, page 1 seen]
+the first is changed: (no call) [Apply on, tab 1, page 0 hidden, page 1 seen]
+Apply: apply1 apply0 apply1  [Apply off, tab 1, page 0 hidden, page 1 seen]
+both are changed: (no call) [Apply on, tab 1, page 0 hidden, page 1 seen]
+both are changed: (no call) [Apply on, tab 1, page 0 hidden, page 1 seen]
+Apply: apply1 apply0 apply1  [Apply off, tab 1, page 0 hidden, page 1 seen]
+the second is changed: (no call) [Apply on, tab 1, page 0 hidden, page 1 seen]
+to the first: apply1  [Apply off, tab 0, page 0 seen, page 1 hidden]
+a change that fails: (no call) [Apply on, tab 0, page 0 seen, page 1 hidden]
+Apply: apply0  [Apply on, tab 0, page 0 seen, page 1 hidden]
+to the second: apply0  [Apply on, tab 0, page 0 seen, page 1 hidden]
+OK: apply0  [Apply on, tab 0, page 0 seen, page 1 hidden]
+OK that works: apply0 apply0 apply1  [Apply off, tab 0, page 0 seen, page 1 hidden]
+turns: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) deactivate1(1) 
+turn: ok
+-- ok-clean
+OK without a change: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) apply0 apply0  [Apply off, tab 0, page 0 seen, page 1 none]
+OK: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+ok-clean: ok
+-- ok-two
+to the second page: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) apply0 activate1(1) show1(5)  [Apply off, tab 1, page 0 hidden, page 1 seen]
+the first is changed: (no call) [Apply on, tab 1, page 0 hidden, page 1 seen]
+OK: apply1 apply0 apply1  [Apply on, tab 1, page 0 hidden, page 1 seen]
+OK with the other one changed: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate1(1) deactivate0(1) 
+ok-two: ok
+-- status
+not dirty, says dirty: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5)  [Apply on, tab 0, page 0 seen, page 1 none]
+not dirty, says clean: (no call) [Apply off, tab 0, page 0 seen, page 1 none]
+dirty, says dirty: (no call) [Apply on, tab 0, page 0 seen, page 1 none]
+dirty, says validate: (no call) [Apply on, tab 0, page 0 seen, page 1 none]
+dirty, says clean: (no call) [Apply off, tab 0, page 0 seen, page 1 none]
+dirty, says nothing: (no call) [Apply off, tab 0, page 0 seen, page 1 none]
+dirty, says dirty and clean: (no call) [Apply off, tab 0, page 0 seen, page 1 none]
+dirty, says 8: (no call) [Apply on, tab 0, page 0 seen, page 1 none]
+dirty, says 0: (no call) [Apply on, tab 0, page 0 seen, page 1 none]
+Cancel: (no call) [Apply on, tab 0, page 0 seen, page 1 none]
+status: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+status: ok
+-- keys
+before: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5)  [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: the first
+posted F5
+before: message0(100 74)  [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: the first
+posted a
+before: message0(102 61)  [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: the first
+posted a tab
+before: message0(100 9)  [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: another control
+  its number: 1
+posted a tab
+before: (no call) [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: another control
+  its number: 2
+posted a tab
+before: (no call) [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: another control
+  its number: 3020
+posted Alt+A
+before: (no call) [Apply off, tab 0, page 0 seen, page 1 none]
+  the focus: the first
+posted Return
+keys: 00000000, the owner is on, references 0 0
+  calls at the end: message0(100 d) apply0 apply0 deactivate0(1) 
+keys: ok
+-- helps
+the frame: #32770 "Things Properties" style 94c820c4, client 460x254, 0,0 from the owner; the owner is its owner 1, the owner is off
+the page was placed at 0,0 to 440,185
+  #32770 id 0 "" style 50010404 seen on at 10,29 440x185
+    #32770 id 0 "" style 50000004 seen on at 10,29 440x185
+  Button id 1 "OK" style 50030001 seen on at 136,224 75x23
+  Button id 2 "Cancel" style 50010000 seen on at 217,224 75x23
+  Button id 3021 "&Apply" style 58010000 seen off at 298,224 75x23
+  Button id 9 "Help" style 50030000 seen on at 379,224 75x23
+  SysTabControl32 id 3020 "" style 54030200 seen on at 6,7 448x211
+Help: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5)  [Apply off, tab 0, page 0 seen, page 1 none]
+Cancel: (no call) [Apply off, tab 0, page 0 seen, page 1 none]
+help: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+helps: ok
+-- no-caption
+the frame: #32770 "Properties" style 94c820c4, client 460x254, 0,0 from the owner; the owner is its owner 1, the owner is off
+the page was placed at 0,0 to 440,185
+  #32770 id 0 "" style 50010404 seen on at 10,29 440x185
+    #32770 id 0 "" style 50000004 seen on at 10,29 440x185
+  Button id 1 "OK" style 50030001 seen on at 217,224 75x23
+  Button id 2 "Cancel" style 50010000 seen on at 298,224 75x23
+  Button id 3021 "&Apply" style 58010000 seen off at 379,224 75x23
+  Button id 9 "Help" style 40030000 hidden on at 460,224 75x23
+  SysTabControl32 id 3020 "" style 54030200 seen on at 6,7 448x211
+Cancel: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5)  [Apply off, tab 0, page 0 seen, page 1 none]
+no caption: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+no-caption: ok
+-- framed-owner
+the frame: #32770 "Things Properties" style 94c820c4, client 460x254, 8,-15 from the owner; the owner is its owner 1, the owner is off
+the page was placed at 0,0 to 440,185
+  #32770 id 0 "" style 50010404 seen on at 10,29 440x185
+    #32770 id 0 "" style 50000004 seen on at 10,29 440x185
+  Button id 1 "OK" style 50030001 seen on at 217,224 75x23
+  Button id 2 "Cancel" style 50010000 seen on at 298,224 75x23
+  Button id 3021 "&Apply" style 58010000 seen off at 379,224 75x23
+  Button id 9 "Help" style 40030000 hidden on at 460,224 75x23
+  SysTabControl32 id 3020 "" style 54030200 seen on at 6,7 448x211
+Cancel: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5)  [Apply off, tab 0, page 0 seen, page 1 none]
+an owner with a frame: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+framed-owner: ok
+-- child-owner
+the frame: #32770 "Things Properties" style 94c820c4, client 460x254, 16,16 from the owner; the owner is its owner 0, the owner is on
+the page was placed at 0,0 to 440,185
+  #32770 id 0 "" style 50010404 seen on at 10,29 440x185
+    #32770 id 0 "" style 50000004 seen on at 10,29 440x185
+  Button id 1 "OK" style 50030001 seen on at 217,224 75x23
+  Button id 2 "Cancel" style 50010000 seen on at 298,224 75x23
+  Button id 3021 "&Apply" style 58010000 seen off at 379,224 75x23
+  Button id 9 "Help" style 40030000 hidden on at 460,224 75x23
+  SysTabControl32 id 3020 "" style 54030200 seen on at 6,7 448x211
+Cancel: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5)  [Apply off, tab 0, page 0 seen, page 1 none]
+a child as the owner: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+child-owner: ok
+-- again
+to a page that turns the frame again: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) apply0 (again activate1(1) show1(5) ) activate1(1) show1(5)  [Apply off, tab 1, page 0 hidden, page 1 seen]
+the frame: #32770 "Things Properties" style 94c820c4, client 460x254, 0,0 from the owner; the owner is its owner 1, the owner is off
+the page was placed at 0,0 to 440,185
+  #32770 id 0 "" style 50010404 seen on at 10,29 440x185
+    #32770 id 0 "" style 50000004 seen on at 10,29 440x185
+    #32770 id 0 "" style 50000404 seen on at 10,29 440x185
+  Button id 1 "OK" style 50030001 seen on at 217,224 75x23
+  Button id 2 "Cancel" style 50010000 seen on at 298,224 75x23
+  Button id 3021 "&Apply" style 58010000 seen off at 379,224 75x23
+  Button id 9 "Help" style 40030000 hidden on at 460,224 75x23
+  SysTabControl32 id 3020 "" style 54030200 seen on at 6,7 448x211
+  #32770 id 0 "" style 40010404 hidden on at 10,29 440x185
+    #32770 id 0 "" style 50000004 hidden on at 10,29 440x185
+Cancel: (no call) [Apply off, tab 1, page 0 hidden, page 1 seen]
+a turn within a turn: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate1(1) deactivate0(1) 
+again: ok
+-- none-shown
+nothing to see: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1)  [Apply is not there, tab -9, page 0 none, page 1 none]
+it stays open
+  calls: (no call)
+it does not close either: (no call)
+none-shown: ok
+-- apply-fails
+a change that fails: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5)  [Apply on, tab 0, page 0 seen, page 1 none]
+to the second: apply0  [Apply on, tab 0, page 0 seen, page 1 none]
+Cancel: (no call) [Apply on, tab 0, page 0 seen, page 1 none]
+a turn from a page that fails: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+apply-fails: ok
+failures: 0

@@ -140,7 +140,8 @@ static void names(void) {
     SAME(p_GetDiskSpaceInformationA("C:\\", &t), S_OK);
     SAME(t.ActualTotalAllocationUnits, s.ActualTotalAllocationUnits);
     SAME(p_GetDiskSpaceInformationA(NULL, &t), S_OK);
-    check("not a root", FAILED(p_GetDiskSpaceInformationW(L"C:\\Windows", &t)));
+    // Any directory will do (run 52280766861, typed/B26).
+    SAME(p_GetDiskSpaceInformationW(L"C:\\Windows", &t), S_OK);
 }
 
 // What a standard user, or anybody, is refused.

@@ -2891,7 +2891,32 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   from what it freed; paths, searches, environments and DLL directories answer as native runs show. Cases
   `m11_ntdll_state`, `m11_ntdll_state_own` and their 32-bit twins, `m11_wow64_ntdll_high_heap` and
   `m11_wow64_ntdll_full_heap`.
+- kernelbase's files, searches, volumes and environment (D1444), in both widths: two threads can read or close one
+  search, and searches have handles that name nothing once they are closed; a cancelled copy deletes its own file only;
+  a UTF-8 process gets its command line and long names whole; any number of data files that nobody else may write; names
+  that are empty or missing, and texts that do not fit, answer as native runs show. Cases `m11_kernelbase_files_edges`,
+  `m11_kernelbase_files_own` and their 32-bit twins.
+- kernelbase's memory, waits, threads, processes and modules (D1445), in both widths: no lock count of `GlobalLock` is
+  lost; a bad pointer stops no later call and loses no process, debug event or snapshot; the name of a module that another
+  thread frees is its own or none. Cases `m11_kernelbase_threads_edges`, `m11_kernelbase_modules_edges`,
+  `m11_kernelbase_security_edges`, those with `_own`, and their 32-bit twins.
+- kernelbase's activation contexts, resources and file versions (D1446), in both widths: `VerQueryValueA` reads the
+  strings of a block that `GetFileVersionInfoW` made; a manifest may name two versions of one private assembly; names of
+  resources may be long in UTF-8. Cases `m11_kernelbase_resources_edges`, `m11_kernelbase_resources_own` and their
+  32-bit twins.
+- Automation's standard fonts and pictures and the property frame (oleaut32; D1491), in both widths: several threads can use
+  one picture; listeners are told as Windows tells them; a picture destroys what it owns. Cases `m11_typed_controls`,
+  `m11_b_p15_frame` and their 32-bit twins.
+- Type libraries, records and calls through them (oleaut32; D1493, D1497), in both widths: libraries can be loaded, read and changed
+  by several threads, for either width; records hold references and arrays as Windows' do; records and C arrays by value are
+  refused as on Windows. Cases `m11_typed_typelib` and `m11_wow64_typed_typelib`.
 - shcore's streams, command lines, registry helpers and thread references (D1466), in both widths: they hold when another
   thread changes a text during the call, and a bad pointer leaves nothing open or locked. Streams over memory, files and
   registry values, cut texts, stored paths and numbers, and `SHReleaseThreadRef` answer as native runs C37 to C40 show; the
   decision lists what stays different. Cases `m11_shcore_repairs`, `m11_shcore_races` and their 32-bit twins.
+- ntdll's thread pool, timer queues, registered waits, threads, stacks, processes and tracing (D1427), in both widths:
+  a pool lives until its last object is closed, a signal is not lost when a wait is armed again, a timer may delete
+  itself while its queue is deleted, a thread that holds the process heap does not stop the pool, and a bad pointer
+  leaves nothing behind; `RtlCreateUserThread` writes a 32-bit program's ids in their size; unusual arguments are
+  answered or raised as native runs A31 to A33 show. Cases `m11_ntdll_pool`, `m11_ntdll_pool_own`,
+  `m11_ntdll_threads` and their 32-bit twins.

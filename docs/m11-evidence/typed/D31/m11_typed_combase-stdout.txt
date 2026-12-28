@@ -1,0 +1,166 @@
+-- variant-more
+record: ok
+as-windows-asks: ok
+record-cleared: ok
+cleared-and-let-go: ok
+undescribed: ok
+  it-stays: ok
+undescribed-cleared: ok
+nothing-at-all: ok
+  a-record: ok
+bytes: ok
+other-bytes: ok
+bytes-cleared: ok
+many-bytes: ok
+other-many: ok
+many-cleared: ok
+not-copied: ok
+but-cleared: ok
+variant-more: ok
+-- variant-texts
+copied-to-the-nul: ok
+in-a-variant: ok
+in-a-vector: ok
+variant-texts: ok
+-- variant-types
+unknown: ok
+unknown-stays: ok
+variant: ok
+variant-stays: ok
+blob-without-bytes: ok
+blob-stays: ok
+vector-of-none: ok
+no-block-for-it: ok
+reference-to-a-string: ok
+array-of-64-bits: ok
+another-array: ok
+array-cleared: ok
+vector-with-one: ok
+vector-stays: ok
+first-copy-let-go: ok
+vector-cleared: ok
+all-let-go: ok
+variant-types: ok
+-- crash-in-register
+bad-cookie: CRASHED (c0000005 in combase.dll)
+others-go-on: ok
+crash-in-register: ok
+-- many-classes
+registered: ok
+given-back: ok
+many-classes: ok
+-- revoke-elsewhere
+revoke-without-apartment: ok
+revoke: ok
+still-registered: ok
+released-with-its-apartment: ok
+own-thread: ok
+revoke-elsewhere: ok
+-- many-apartments
+all-entered: ok
+many-apartments: ok
+-- dying-apartment
+unmarshal: ok
+unmarshal: ok
+apartment-ends: ok
+call-is-answered: ok
+answer-is-a-failure: ok
+dying-apartment: ok
+-- next-mta
+first-ends: ok
+second-ends: ok
+second-unmarshals: ok
+first-released: ok
+second-released: ok
+next-mta: ok
+-- other-apartment
+first: ok
+second: ok
+not-its-proxy: ok
+other-apartment: ok
+-- two-data
+every-one-good: ok
+count: ok
+two-data: ok
+-- disconnect-all
+held: ok
+disconnect: ok
+let-go: ok
+disconnect-all: ok
+-- many-data
+marshalled: ok
+given-back: ok
+many-data: ok
+-- many-proxies
+marshalled: ok
+unmarshalled: ok
+one-identity: ok
+many-proxies: ok
+-- one-proxy
+every-one-good: ok
+apartment-ends: ok
+count: ok
+one-proxy: ok
+-- release-elsewhere
+release: ok
+apartment-ends: ok
+own-thread: ok
+count: ok
+release-elsewhere: ok
+-- free-threaded
+normal: marshal: ok
+normal: holds: ok
+normal: holds-still: ok
+normal: released: ok
+strong: marshal: ok
+strong: holds: ok
+strong: unmarshal: ok
+strong: unmarshal: ok
+strong: holds-still: ok
+strong: released: ok
+weak: marshal: ok
+weak: holds: ok
+weak: unmarshal: ok
+weak: unmarshal: ok
+weak: holds-still: ok
+weak: released: ok
+free-threaded: ok
+-- error-and-apartment
+released-in-it: ok
+released: ok
+sta-ends: ok
+released-in-it: ok
+released: ok
+mta-ends: ok
+error-and-apartment: ok
+-- replies
+no-stray-wake: ok
+replies: ok
+-- one-host
+made: ok
+made: ok
+made: ok
+made: ok
+made: ok
+made: ok
+made: ok
+made: ok
+made: ok
+made: ok
+made: ok
+made: ok
+same-host: ok
+not-this-thread: ok
+one-host: ok
+-- unload
+every-one-made: ok
+unload: ok
+-- asked-meanwhile
+it-is-being-made: ok
+ended: ok
+made: ok
+the-server-stays: ok
+the-object-works: ok
+observe goes-afterwards: no
+asked-meanwhile: ok
+failures: 0

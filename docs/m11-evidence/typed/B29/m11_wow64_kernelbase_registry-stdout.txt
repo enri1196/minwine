@@ -1,0 +1,383 @@
+K-names: RegSetValueExW, 16383: 0
+K-names: RegQueryValueExW, 16383: 0
+K-names: RegGetValueW, 16383: 0
+K-names: RegDeleteValueW, 16383: 0
+K-names: RegSetValueExA, 16383: 0
+K-names: RegDeleteValueA, 16383: 0
+K-names: RegSetValueExW, 16384: 87
+K-names: RegQueryValueExW, 16384: 2
+K-names: RegGetValueW, 16384: 2
+K-names: RegDeleteValueW, 16384: 2
+K-names: RegSetValueExA, 16384: 87
+K-names: RegDeleteValueA, 16384: 2
+K-names: RegSetValueExW, 32766: 87
+K-names: RegQueryValueExW, 32766: 2
+K-names: RegGetValueW, 32766: 2
+K-names: RegDeleteValueW, 32766: 2
+K-names: RegSetValueExA, 32766: 87
+K-names: RegDeleteValueA, 32766: 2
+K-names: RegSetValueExW, 32767: 206
+K-names: RegQueryValueExW, 32767: 206
+K-names: RegGetValueW, 32767: 206
+K-names: RegDeleteValueW, 32767: 206
+K-names: RegSetValueExA, 32767: 8
+K-names: RegDeleteValueA, 32767: 8
+K-names: RegSetValueExW, 32768: 87
+K-names: RegQueryValueExW, 32768: 206
+K-names: RegGetValueW, 32768: 206
+K-names: RegDeleteValueW, 32768: 206
+K-names: RegSetValueExA, 32768: 8
+K-names: RegDeleteValueA, 32768: 8
+K-names: RegSetValueExW, 32769: 87
+K-names: RegQueryValueExW, 32769: 206
+K-names: RegGetValueW, 32769: 206
+K-names: RegDeleteValueW, 32769: 206
+K-names: RegSetValueExA, 32769: 8
+K-names: RegDeleteValueA, 32769: 8
+K-names: RegSetValueExW, 65535: 87
+K-names: RegQueryValueExW, 65535: 206
+K-names: RegGetValueW, 65535: 206
+K-names: RegDeleteValueW, 65535: 206
+K-names: RegSetValueExA, 65535: 8
+K-names: RegDeleteValueA, 65535: 8
+K-names: RegCreateKeyExW, 255: 0
+K-names: RegOpenKeyExW, 255: 0
+K-names: RegOpenKeyExA, 255: 0
+K-names: RegDeleteKeyExW, 255: 0
+K-names: RegDeleteTreeW, 255: 2
+K-names: RegCreateKeyExW, 256: 0
+K-names: RegOpenKeyExW, 256: 0
+K-names: RegOpenKeyExA, 256: 0
+K-names: RegDeleteKeyExW, 256: 0
+K-names: RegDeleteTreeW, 256: 2
+K-names: RegCreateKeyExW, 32767: 206
+K-names: RegOpenKeyExW, 32767: 206
+K-names: RegOpenKeyExA, 32767: 8
+K-names: RegDeleteKeyExW, 32767: 206
+K-names: RegDeleteTreeW, 32767: 8
+K-names: RegCreateKeyExW, 32768: 206
+K-names: RegOpenKeyExW, 32768: 206
+K-names: RegOpenKeyExA, 32768: 8
+K-names: RegDeleteKeyExW, 32768: 206
+K-names: RegDeleteTreeW, 32768: 8
+K-names: RegCreateKeyExW, 32769: 206
+K-names: RegOpenKeyExW, 32769: 206
+K-names: RegOpenKeyExA, 32769: 8
+K-names: RegDeleteKeyExW, 32769: 206
+K-names: RegDeleteTreeW, 32769: 8
+K-utf8: RegQueryValueExA, room 0: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 0: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 0: 234, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 1: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 1: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 1: 234, size 1, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 2: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 2: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 2: 234, size 2, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 3: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 3: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 3: 234, size 3, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 4: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 4: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 4: 234, size 4, bytes E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 5: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 5: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 5: 234, size 5, bytes E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 6: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 6: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 6: 234, size 6, bytes E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 7: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 7: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 7: 234, size 7, bytes E2 82 AC E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 8: 234, size 10, bytes AC 20 AC 20 AC 20 00 00 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 8: 234, size 11, bytes AC 20 AC 20 AC 20 00 00 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 8: 234, size 8, bytes E2 82 AC E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 9: 234, size 10, bytes AC 20 AC 20 AC 20 00 00 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 9: 234, size 11, bytes AC 20 AC 20 AC 20 00 00 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 9: 234, size 9, bytes E2 82 AC E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 10: 0, size 10, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 10: 0, size 10, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 10: 0, size 9, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 11: 0, size 10, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 11: 0, size 10, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 11: 0, size 9, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 12: 0, size 10, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 12: 0, size 10, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 12: 0, size 9, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: without a place: 0, size 10
+K-utf8: RegGetValueA without a place: 0, size 11
+K-utf8: RegEnumKeyExA, room 0: 234, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 0: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 1: 234, size 1, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 1: 234, size 0, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 2: 234, size 2, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 2: 234, size 0, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 3: 234, size 3, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 3: 234, size 0, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 4: 234, size 4, bytes E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 4: 234, size 3, bytes E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 5: 234, size 5, bytes E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 5: 234, size 3, bytes E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 6: 234, size 6, bytes E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 6: 234, size 3, bytes E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 7: 234, size 7, bytes E2 82 AC E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 7: 234, size 6, bytes E2 82 AC E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 8: 234, size 8, bytes E2 82 AC E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 8: 234, size 6, bytes E2 82 AC E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 9: 234, size 9, bytes E2 82 AC E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 9: 234, size 6, bytes E2 82 AC E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 10: 0, size 9, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 10: 0, size 9, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 11: 0, size 9, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 11: 0, size 9, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 12: 0, size 9, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 12: 0, size 9, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegQueryMultipleValuesA: 0, size 4, bytes E2 82 AC 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: its length 3
+K-utf8: the longest key 3, class 3, name 3, data 8
+K-utf8: RegQueryValueExA(multi): 0, size 21, bytes E2 82 AC E2 82 AC E2 82 AC 00 E2 82 AC E2
+K-utf8: RegGetValueA(multi): 0, size 21, bytes E2 82 AC E2 82 AC E2 82 AC 00 E2 82 AC E2
+K-utf8: RegQueryValueExA(open): 0, size 10, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegGetValueA(open): 0, size 10, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegQueryValueExA(odd): 0, size 0, bytes AC 20 AC 20 AC 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA(odd): 0, size 1, bytes 00 20 AC 20 AC 2D 2D 2D 2D 2D 2D 2D 2D 2D
+  747691 reads, 0 said that the buffer is too small, 0 something else
+K-self: RegCopyTreeW: 87
+K-self: 1 keys below each other
+RegOpenKeyExW(no place): 87
+RegOpenKeyExW(nowhere): exception 0xC0000005
+RegOpenKeyExW(name nowhere): exception 0xC0000005
+RegOpenKeyExA(name nowhere): exception 0xC0000005
+RegOpenKeyExW(missing): 2
+K-answers: the key is then NULL
+RegOpenKeyExW("\\x"): 161
+K-answers: the key is then NULL
+RegOpenKeyExW(NULL key): 6
+RegOpenKeyExW(no such key): 6
+RegOpenKeyExW(access 0): 5
+RegOpenKeyExW(options 0x100): 0
+RegOpenKeyExW(0x80000008): 6
+RegCreateKeyExW(no place): 1010
+RegCreateKeyExW(nowhere): exception 0xC0000005
+RegCreateKeyExW(disposition nowhere): exception 0xC0000005
+RegCreateKeyExW(attributes nowhere): exception 0xC0000005
+RegCreateKeyExW(no name): 1010
+RegCreateKeyExW(""): 0
+RegCreateKeyExW(reserved 1): 87
+RegCreateKeyExW(options 0x100): 87
+RegCreateKeyExW("a\\\\b"): 0
+RegOpenKeyExW("a\\b"): 0
+RegOpenKeyExW("a\\b\\"): 0
+RegCloseKey(NULL): 6
+RegCloseKey(no such key): 6
+RegOverridePredefKey(no predefined one): 6
+RegOverridePredefKey(no such key): 6
+RegOpenCurrentUser(no place): 87
+RegOpenCurrentUser(nowhere): 998
+RegDeleteKeyExW(NULL): 87
+RegDeleteKeyExW(missing): 2
+RegDeleteKeyExW(reserved 1): 87
+RegDeleteKeyExW(with keys below): 5
+RegDeleteTreeW(missing): 2
+RegDeleteValueW(missing): 2
+RegDeleteValueW(nowhere): exception 0xC0000005
+RegSetValueExW(no data): 998
+RegSetValueExW(data nowhere): 998
+RegSetValueExW(text nowhere): exception 0xC0000005
+RegSetValueExA(text nowhere): exception 0xC0000005
+RegSetValueExW(name nowhere): exception 0xC0000005
+RegSetValueExW(reserved 1): 87
+RegSetKeyValueW(data nowhere): 998
+RegSetValueExW(short text): 0
+K-answers: its size is 10
+RegSetValueExA(short text): 0
+K-answers: its size is 10
+RegQueryValueExW(no size): 87
+RegQueryValueExW(size nowhere): exception 0xC0000005
+RegQueryValueExW(data nowhere): exception 0xC0000005
+K-answers: the size is then 100
+RegQueryValueExA(data nowhere): exception 0xC0000005
+K-answers: the size is then 100
+RegQueryValueExW(type nowhere): exception 0xC0000005
+RegQueryValueExW(reserved): 87
+RegQueryValueExW(missing): 2
+K-answers: the size is then 100, the type 0
+RegQueryValueExW(room 3): 234
+K-answers: the size is then 10
+RegQueryValueExA(room 3): 234
+K-answers: the size is then 5
+RegGetValueW(flags 0): 87
+RegGetValueW(both views): 87
+RegGetValueW(data nowhere): exception 0xC0000005
+RegGetValueW(expanded to nowhere): exception 0xC0000005
+RegGetValueW(type nowhere): exception 0xC0000005
+RegGetValueW(size nowhere): exception 0xC0000005
+RegGetValueW(another type): 1630
+K-answers: the size is then 10, the type 1, the data there
+K-answers: %SystemRoot%\x in room for 0: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 1: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 2: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 3: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 4: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 5: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 6: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 7: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 8: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 9: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 10: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 11: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 12: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 13: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 14: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 15: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 16: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 17: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 18: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 19: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 20: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 21: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 22: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 23: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 24: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 25: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 26: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 27: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 28: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 29: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 30: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 31: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 32: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 33: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 34: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 35: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 36: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 37: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 38: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 39: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+RegEnumKeyExW(nowhere): exception 0xC0000005
+RegEnumKeyExA(nowhere): exception 0xC0000005
+RegEnumKeyExW(size nowhere): exception 0xC0000005
+RegEnumKeyExW(time nowhere): exception 0xC0000005
+RegEnumKeyExW(room 1): 234
+K-answers: the size is then 1, the first unit as it was
+RegEnumKeyExW(class without room): 234
+RegEnumKeyExW(class without a size): 87
+RegEnumKeyExW(9): 259
+RegEnumValueW(room 1): 234
+K-answers: the size is then 1, the first unit as it was, the data's 10
+RegEnumValueA(room 1): 234
+K-answers: the size is then 1, the first byte 0, the data's 5
+RegEnumValueW(data in 1): 234
+K-answers: the size is then 1, the data's 10
+RegEnumValueW(nowhere): exception 0xC0000005
+RegEnumValueW(data nowhere): exception 0xC0000005
+RegQueryInfoKeyW(class without room): 0
+K-answers: the size is then 0, the first unit as it was
+RegQueryInfoKeyW(class in 3): 234
+K-answers: the size is then 5, the first unit as it was
+RegQueryInfoKeyW(class without a size): 87
+RegQueryInfoKeyW(nowhere): exception 0xC0000005
+RegQueryInfoKeyW(time nowhere): exception 0xC0000005
+RegQueryMultipleValuesW: 0
+K-answers: the size is then 10, the value's 10, type 1
+RegQueryMultipleValuesW(one missing): 2
+RegQueryMultipleValuesW(room 3): 234
+K-answers: the size is then 10
+RegQueryMultipleValuesW(count 0): 0
+RegQueryMultipleValuesW(no buffer): 234
+RegQueryMultipleValuesW(nowhere): 998
+RegQueryMultipleValuesW(list nowhere): exception 0xC0000005
+RegQueryMultipleValuesW(no size): 234
+RegNotifyChangeKeyValue(no event): 87
+RegNotifyChangeKeyValue(filter 0): 6
+RegNotifyChangeKeyValue(no such event): 6
+RegGetKeySecurity(room 0): 122
+RegGetKeySecurity(no size): 87
+RegGetKeySecurity(size nowhere): exception 0xC0000005
+RegSetKeySecurity(NULL): exception 0xC0000005
+RegSetKeySecurity(nowhere): exception 0xC0000005
+RegLoadAppKeyW(no file): 87
+RegLoadAppKeyW(""): 87
+RegLoadAppKeyW(options 2): 0
+RegCopyTreeW(missing): 2
+RegCopyTreeW(no such key): 6
+RegFlushKey(no such key): 6
+RegFlushKey(NULL): 6
+m11_kernelbase_registry asked ok, 5 of 5 parts
+  1031138 reads, 0 of no key (error 0)
+told: K-override holds
+K-count: 14
+K-count: 14
+K-count: 14
+K-count: 14
+K-count: 14
+told: K-count holds
+  RegOpenKeyExA: 100 calls leave 100 blocks and 0 handles
+FAIL L-registry (error 259)
+observe L-registry: RegCreateKeyExW (disposition) raises nothing
+observe L-registry: RegOpenCurrentUser raises nothing
+  RegQueryValueExA: 100 calls leave 100 blocks and 0 handles
+FAIL L-registry (error 259)
+  RegGetValueW: 100 calls leave 0 blocks and 100 handles
+FAIL L-registry (error 259)
+  RegGetValueA: 100 calls leave 100 blocks and 100 handles
+FAIL L-registry (error 259)
+  RegEnumKeyExA: 100 calls leave 100 blocks and 0 handles
+FAIL L-registry (error 259)
+  RegEnumValueA: 100 calls leave 100 blocks and 0 handles
+FAIL L-registry (error 259)
+  RegQueryMultipleValuesW: 100 calls leave 200 blocks and 0 handles
+FAIL L-registry (error 259)
+  RegQueryMultipleValuesA: 100 calls leave 400 blocks and 0 handles
+FAIL L-registry (error 259)
+  RegSetValueExA: 100 calls leave 100 blocks and 0 handles
+FAIL L-registry (error 259)
+  RegSetKeyValueW: 100 calls leave 0 blocks and 100 handles
+FAIL L-registry (error 259)
+  RegDeleteKeyValueA: 100 calls leave 0 blocks and 100 handles
+FAIL L-registry (error 259)
+  RegCreateKeyExA: 100 calls leave 100 blocks and 0 handles
+FAIL L-registry (error 259)
+  RegLoadKeyA: 100 calls leave 100 blocks and 0 handles
+FAIL L-registry (error 259)
+told: L-registry differs

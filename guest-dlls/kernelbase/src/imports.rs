@@ -365,28 +365,34 @@ guest_common::virtual_memory!(NtAllocateVirtualMemory, NtFreeVirtualMemory);
 
 /// The address of ntdll's `RtlUserFiberStart`, where a new fiber's first
 /// switch lands (fiber.rs, D795).
-pub fn user_fiber_start() -> u64 {
+pub fn user_fiber_start() -> crate::ptr::GuestPtr<u8> {
     #[cfg(windows)]
     {
-        raw::RtlUserFiberStart as unsafe extern "system" fn() as usize as u64
+        crate::ptr::GuestPtr::new(raw::RtlUserFiberStart as unsafe extern "system" fn() as usize as u64)
     }
     #[cfg(not(windows))]
     {
-        0
+        crate::ptr::GuestPtr::null()
     }
 }
 
 // The register switch of fiber.rs's assembly (D795).
 #[cfg(windows)]
 unsafe extern "system" {
-    fn minwine_fiber_switch(save: nt_types::Ptr, load: nt_types::Ptr);
+    fn minwine_fiber_switch(
+        save: crate::ptr::GuestPtr<crate::fiber::FiberContext>,
+        load: crate::ptr::GuestPtr<crate::fiber::FiberContext>,
+    );
 }
 
 /// Save the caller's nonvolatile registers, MXCSR and the x87 control
 /// word in the `FiberContext` at `save`, then load those at `load` and
 /// continue where they were saved (fiber.rs, D795). Returns when another
 /// switch loads `save` again.
-pub fn fiber_switch(save: u64, load: u64) {
+pub fn fiber_switch(
+    save: crate::ptr::GuestPtr<crate::fiber::FiberContext>,
+    load: crate::ptr::GuestPtr<crate::fiber::FiberContext>,
+) {
     #[cfg(windows)]
     // SAFETY: `minwine_fiber_switch` writes only the `FiberContext` at
     // `save` and reads the one at `load`, which kernelbase allocated and
@@ -395,7 +401,7 @@ pub fn fiber_switch(save: u64, load: u64) {
     // Win64 convention keeps is as it was when this call returns, which
     // happens when a later switch loads `save`.
     unsafe {
-        minwine_fiber_switch(nt_types::narrow(save), nt_types::narrow(load))
+        minwine_fiber_switch(save, load)
     }
     #[cfg(not(windows))]
     {

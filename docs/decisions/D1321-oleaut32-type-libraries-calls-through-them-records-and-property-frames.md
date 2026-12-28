@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-26
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1491, D1493, D1497, D1498
 - **Superseded by:** —
 
 The second half of package P15 (D1320 has the first and the sources): oleaut32

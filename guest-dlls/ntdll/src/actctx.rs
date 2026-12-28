@@ -547,8 +547,8 @@ pub(crate) struct PoolActivation {
 
 impl PoolActivation {
     /// `None` when nothing could be pushed.
-    pub(crate) fn push(h: u64) -> Option<PoolActivation> {
-        push(ptr::teb(), h, false).map(|cookie| PoolActivation { cookie })
+    pub(crate) fn push(context: GuestPtr<ActCtxObject>) -> Option<PoolActivation> {
+        push(ptr::teb(), context.addr(), false).map(|cookie| PoolActivation { cookie })
     }
 }
 

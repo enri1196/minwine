@@ -8,48 +8,46 @@
 //! program wants of it it reads from the process.
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of};
-#[cfg(not(target_arch = "x86"))]
-use nt_types::abi::Context;
-#[cfg(target_arch = "x86")]
-use nt_types::abi::Context32 as Context;
 use nt_types::abi::{
-    ClientId, KernelUserTimes, MemoryBasicInformation, ObjectBasicInformation, ProcessBasicInformation,
-    ProcessMemoryCountersEx, ThreadBasicInformation, UnicodeString,
+    ClientId, FileTime, KernelUserTimes, MemoryBasicInformation, ObjectBasicInformation, ProcessBasicInformation,
+    ThreadBasicInformation, UnicodeString,
 };
 use nt_types::debug::snapshot::*;
 use nt_types::sync::{process as pr, thread as th};
-use nt_types::{NtStatus, Ptr, SPtr, memory as mm, narrow, pick, wide, wide_s};
+use nt_types::{NtStatus, Ptr, memory as mm, narrow, pick, wide, wide_s};
 
 use pe_core::image::{IMAGE_DOS_SIGNATURE, IMAGE_NT_SIGNATURE, ImageHeaders, Reader};
 
-use crate::base::{CURRENT_PROCESS, close, err};
-use crate::imports::{self, HeapBlock, VirtualRegion};
+use crate::answer::{BAD_LENGTH, N, NO_MORE_ITEMS, R, Win32, check, given, of_status};
+use crate::except::Context;
+use crate::handle::Handle;
+use crate::imports::{HeapBlock, VirtualRegion};
+use crate::nt::{self, CURRENT_PROCESS, CURRENT_THREAD, Param, imports as ntdll};
+use crate::owned::Owned;
+use crate::process::of_this_process;
+use crate::ptr::{self, FnPtr, GuestPtr, GuestSlice, Pod};
+use crate::text::touch_out;
 
-const NOT_FOUND: u32 = 1168;
-const BAD_LENGTH: u32 = 24;
-const NO_MORE_ITEMS: u32 = 259;
+/// `ERROR_NOT_FOUND`, `ERROR_MORE_DATA` and `ERROR_PARTIAL_COPY`.
+const NOT_FOUND: Win32 = Win32(1168);
+const MORE_DATA: Win32 = Win32(234);
+const PARTIAL_COPY: Win32 = Win32(299);
 
 const SNAPSHOT: u64 = u64::from_le_bytes(*b"MWPSSNAP");
 const MARKER: u64 = u64::from_le_bytes(*b"MWPSWALK");
 /// What a snapshot reserves, and what of it is committed at once.
-const RESERVE: u64 = pick(64 << 20, 8 << 20) as u64;
-const STEP: u64 = 0x1_0000;
+const RESERVE: usize = pick(64 << 20, 8 << 20) as usize;
+const STEP: usize = 0x1_0000;
 /// Room for the longest name a `UNICODE_STRING` counts, and its head.
-const NAME_ROOM: u64 = 0x1_0010;
+const NAME_ROOM: usize = 0x1_0010;
 /// So many values in a row that are no handles end the search for them.
 const GAP: u32 = 0x4000;
-const HEAD: u64 = size_of::<PssSnapshot>() as u64;
+const HEAD: usize = size_of::<PssSnapshot>();
 /// `CONTEXT_XSTATE` without its machine.
 const XSTATE: u32 = 0x40;
 
-/// The Win32 error of a status.
-fn nt(status: u32) -> Result<(), u32> {
-    if status == 0 { Ok(()) } else { Err(imports::RtlNtStatusToDosError(status)) }
-}
-
-fn code(r: Result<(), u32>) -> u32 {
-    r.err().unwrap_or(err::SUCCESS)
+fn code(r: R<()>) -> Win32 {
+    r.err().unwrap_or(Win32::SUCCESS)
 }
 
 fn filetime(t: u64) -> [u32; 2] {
@@ -57,9 +55,9 @@ fn filetime(t: u64) -> [u32; 2] {
 }
 
 fn now() -> [u32; 2] {
-    let mut t = 0u64;
-    crate::time::GetSystemTimeAsFileTime(narrow(addr_of(&mut t)));
-    filetime(t)
+    let mut t = FileTime::default();
+    crate::time::GetSystemTimeAsFileTime(GuestPtr::of(&mut t));
+    [t.low_date_time, t.high_date_time]
 }
 
 // ------------------------------------------------------------ its memory
@@ -67,42 +65,48 @@ fn now() -> [u32; 2] {
 /// A snapshot being made; dropped before it is done, it goes.
 struct Making {
     memory: VirtualRegion,
-    low: u64,
-    high: u64,
+    /// Used up to `low` and from `high`, both offsets.
+    low: usize,
+    high: usize,
     /// Committed up to `below` and from `above`.
-    below: u64,
-    above: u64,
+    below: usize,
+    above: usize,
     /// Room for what a query answers with.
     scratch: VirtualRegion,
 }
 
 impl Making {
-    fn new() -> Result<Making, u32> {
-        let none = |_: NtStatus| err::NOT_ENOUGH_MEMORY;
-        let memory = VirtualRegion::reserve(RESERVE).map_err(none)?;
-        let scratch = VirtualRegion::commit(NAME_ROOM).map_err(none)?;
+    fn new() -> R<Making> {
+        let none = |_: NtStatus| Win32::NOT_ENOUGH_MEMORY;
+        let memory = VirtualRegion::reserve(RESERVE as u64).map_err(none)?;
+        let scratch = VirtualRegion::commit(NAME_ROOM as u64).map_err(none)?;
         let mut m = Making { memory, low: 0, high: RESERVE, below: 0, above: RESERVE, scratch };
         m.push(HEAD)?;
         Ok(m)
     }
 
-    fn base(&self) -> u64 {
-        self.memory.addr()
+    /// The place at an offset.
+    fn at<T>(&self, offset: usize) -> GuestPtr<T> {
+        GuestPtr::<u8>::new(self.memory.addr()).add(offset).cast()
     }
 
     fn head(&self) -> GuestPtr<PssSnapshot> {
-        GuestPtr::new(self.base())
+        self.at(0)
     }
 
-    fn commit(&self, from: u64, to: u64) -> Result<(), u32> {
-        self.memory.commit_at(from, to - from).map_err(|_| err::NOT_ENOUGH_MEMORY)
+    fn scratch(&self) -> GuestPtr<u8> {
+        GuestPtr::new(self.scratch.addr())
+    }
+
+    fn commit(&self, from: usize, to: usize) -> R<()> {
+        self.memory.commit_at(from as u64, (to - from) as u64).map_err(|_| Win32::NOT_ENOUGH_MEMORY)
     }
 
     /// The offset of `bytes` more at the start, zero.
-    fn push(&mut self, bytes: u64) -> Result<u64, u32> {
+    fn push(&mut self, bytes: usize) -> R<usize> {
         let (at, end) = (self.low, self.low + bytes);
         if end > self.high {
-            return Err(err::NOT_ENOUGH_MEMORY);
+            return Err(Win32::NOT_ENOUGH_MEMORY);
         }
         if end > self.below {
             let to = end.next_multiple_of(STEP);
@@ -114,9 +118,9 @@ impl Making {
     }
 
     /// The offset of `bytes` more at the end, zero and on 16 bytes.
-    fn room(&mut self, bytes: u64) -> Result<u64, u32> {
+    fn room(&mut self, bytes: usize) -> R<usize> {
         let at = self.high.checked_sub(bytes).map(|a| a & !15).filter(|&a| a >= self.low);
-        let at = at.ok_or(err::NOT_ENOUGH_MEMORY)?;
+        let at = at.ok_or(Win32::NOT_ENOUGH_MEMORY)?;
         if at < self.above {
             let to = at / STEP * STEP;
             self.commit(to, self.above)?;
@@ -127,10 +131,10 @@ impl Making {
     }
 
     /// One more entry of the list that is being made.
-    fn entry<T>(&mut self, list: &mut PssList) -> Result<GuestPtr<T>, u32> {
-        let at = self.push(size_of::<T>() as u64)?;
+    fn entry<T>(&mut self, list: &mut PssList) -> R<GuestPtr<T>> {
+        let at = self.push(size_of::<T>())?;
         list.count += 1;
-        Ok(GuestPtr::new(self.base() + at))
+        Ok(self.at(at))
     }
 
     fn list(&mut self) -> PssList {
@@ -138,48 +142,55 @@ impl Making {
         PssList { at: self.low as u32, count: 0 }
     }
 
-    /// The bytes and the offset of the `UNICODE_STRING` a query left in
-    /// [`Making::scratch`].
-    fn name(&mut self) -> Result<(u16, Ptr), u32> {
-        let name = GuestPtr::<UnicodeString>::new(self.scratch.addr()).read();
-        if name.length == 0 {
-            return Ok((0, 0));
-        }
-        let at = self.room(u64::from(name.length) + 2)?;
-        ptr::copy(self.base() + at, name.buffer.addr(), name.length.into());
-        Ok((name.length, narrow(at)))
+    /// The `UNICODE_STRING` that a query left in [`Making::scratch`].
+    fn answered(&self) -> GuestSlice<u16> {
+        let name = self.scratch().cast::<UnicodeString>().read();
+        GuestSlice::new(name.buffer.into(), usize::from(name.length) / 2)
     }
 
-    fn done(self) -> u64 {
+    /// The bytes and the offset of a copy of [`Making::answered`].
+    fn name(&mut self) -> R<(u16, Ptr)> {
+        let name = self.answered();
+        if name.is_empty() {
+            return Ok((0, 0));
+        }
+        let at = self.room(name.byte_len() + 2)?;
+        ptr::copy(self.at::<u8>(at).addr(), name.ptr().addr(), name.byte_len() as u64);
+        Ok((name.byte_len() as u16, at as Ptr))
+    }
+
+    fn done(self) -> GuestPtr<PssSnapshot> {
         let head = self.head();
-        field!(head, PssSnapshot.size).write(RESERVE);
-        field!(head, PssSnapshot.low).write(self.low);
-        field!(head, PssSnapshot.high).write(self.high);
+        field!(head, PssSnapshot.size).write(RESERVE as u64);
+        field!(head, PssSnapshot.low).write(self.low as u64);
+        field!(head, PssSnapshot.high).write(self.high as u64);
         field!(head, PssSnapshot.magic).write(SNAPSHOT);
-        self.memory.into_raw()
+        GuestPtr::new(self.memory.into_raw())
     }
 }
 
-/// End the snapshot, whose handle is none any more.
-fn release(s: GuestPtr<PssSnapshot>) {
-    field!(s, PssSnapshot.magic).write(0);
+/// End the snapshot, whose handle is none any more; only one thread does.
+fn release(s: GuestPtr<PssSnapshot>) -> R<()> {
+    if !field!(s, PssSnapshot.magic).compare_exchange(SNAPSHOT, 0) {
+        return Err(Win32::INVALID_HANDLE);
+    }
     drop(VirtualRegion::from_raw(s.addr()));
+    Ok(())
 }
 
 // ------------------------------------------------------------ the process
 
-fn process_query<T>(process: u64, class: u32, out: &mut T) -> Result<(), u32> {
-    nt(imports::NtQueryInformationProcess(process, class, addr_of(out), size_of::<T>() as u32, 0))
+fn process_query<T: Pod + Default>(process: Handle, class: u32) -> R<T> {
+    nt::process_information(process, class).map_err(of_status)
 }
 
-fn thread_query<T>(thread: u64, class: u32, out: &mut T) -> Result<(), u32> {
-    nt(imports::NtQueryInformationThread(thread, class, addr_of(out), size_of::<T>() as u32, 0))
+fn thread_query<T: Pod + Default>(thread: Handle, class: u32) -> R<T> {
+    nt::thread_information(thread, class).map_err(of_status)
 }
 
-fn wow64(process: u64) -> u32 {
-    let mut peb: Ptr = 0;
-    let known = process_query(process, mm::PROCESS_WOW64_INFORMATION, &mut peb).is_ok();
-    if known && peb != 0 { PROCESS_WOW64 } else { 0 }
+fn wow64(process: Handle) -> u32 {
+    let peb = process_query::<usize>(process, mm::PROCESS_WOW64_INFORMATION);
+    if peb.is_ok_and(|peb| peb != 0) { PROCESS_WOW64 } else { 0 }
 }
 
 fn times(t: &KernelUserTimes) -> [[u32; 2]; 4] {
@@ -188,11 +199,9 @@ fn times(t: &KernelUserTimes) -> [[u32; 2]; 4] {
 
 /// The memory counts are 0 for another process, as are the sizes of the
 /// address space, the page faults and the execute flags for all (D1326).
-fn process_information(m: &Making, process: u64) -> Result<(), u32> {
-    let mut basic = ProcessBasicInformation::default();
-    process_query(process, mm::PROCESS_BASIC_INFORMATION, &mut basic)?;
-    let mut kernel = KernelUserTimes::default();
-    process_query(process, mm::PROCESS_TIMES, &mut kernel)?;
+fn process_information(m: &Making, process: Handle) -> R<()> {
+    let basic: ProcessBasicInformation = process_query(process, mm::PROCESS_BASIC_INFORMATION)?;
+    let kernel = process_query(process, mm::PROCESS_TIMES)?;
     let at = field!(m.head(), PssSnapshot.process);
     let mut p = at.read();
     p.exit_status = basic.exit_status;
@@ -203,10 +212,8 @@ fn process_information(m: &Making, process: u64) -> Result<(), u32> {
     p.parent_process_id = wide_s(basic.inherited_from_unique_process_id) as u32;
     p.flags = wow64(process);
     p.times = times(&kernel);
-    p.priority_class = crate::create::GetPriorityClass(narrow(process));
-    let mut memory = ProcessMemoryCountersEx::default();
-    let size = size_of::<ProcessMemoryCountersEx>() as u32;
-    if crate::psapi::K32GetProcessMemoryInfo(narrow(process), narrow(addr_of(&mut memory)), size) != 0 {
+    p.priority_class = crate::create::GetPriorityClass(process);
+    if let Ok(memory) = crate::psapi::memory_info(process) {
         p.peak_working_set_size = memory.peak_working_set_size;
         p.working_set_size = memory.working_set_size;
         p.pagefile_usage = memory.pagefile_usage;
@@ -214,10 +221,9 @@ fn process_information(m: &Making, process: u64) -> Result<(), u32> {
         p.private_usage = memory.private_usage;
     }
     let class = mm::PROCESS_IMAGE_FILE_NAME_WIN32;
-    if imports::NtQueryInformationProcess(process, class, m.scratch.addr(), NAME_ROOM as u32, 0) == 0 {
-        let name = GuestPtr::<UnicodeString>::new(m.scratch.addr()).read();
-        let units = usize::from(name.length / 2).min(MAX_PATH - 1);
-        p.image_file_name[..units].copy_from_slice(ptr::units(name.buffer.addr(), units));
+    let asked = ntdll::NtQueryInformationProcess(process, class, m.scratch(), NAME_ROOM as u32, GuestPtr::null());
+    if asked == NtStatus::SUCCESS {
+        p.image_file_name[..MAX_PATH - 1].iter_mut().zip(m.answered().iter()).for_each(|(to, unit)| *to = unit);
     }
     at.write(p);
     Ok(())
@@ -226,31 +232,33 @@ fn process_information(m: &Making, process: u64) -> Result<(), u32> {
 // ------------------------------------------------------------ its memory's regions
 
 /// The headers of an image in the process.
-struct Remote(u64);
+struct Remote(Handle);
 
 impl Reader for Remote {
     type Error = NtStatus;
 
-    fn read_u16(&self, at: u64) -> Result<u16, NtStatus> {
-        fetch(self.0, at)
+    fn read_u16(&self, at: u64) -> N<u16> {
+        fetch(self.0, GuestPtr::new(at))
     }
 
-    fn read_u32(&self, at: u64) -> Result<u32, NtStatus> {
-        fetch(self.0, at)
+    fn read_u32(&self, at: u64) -> N<u32> {
+        fetch(self.0, GuestPtr::new(at))
     }
 }
 
 /// The `T` at `at` in the process.
-fn fetch<T: ptr::Pod + Default>(process: u64, at: u64) -> Result<T, NtStatus> {
+fn fetch<T: Pod + Default>(process: Handle, at: GuestPtr<T>) -> N<T> {
     let mut v = T::default();
-    match imports::NtReadVirtualMemory(process, at, addr_of(&mut v), size_of::<T>() as u64, 0) {
-        0 => Ok(v),
-        s => Err(NtStatus(s)),
+    let to = GuestPtr::of(&mut v).cast();
+    match ntdll::NtReadVirtualMemory(process, at.cast(), to, size_of::<T>(), GuestPtr::null()) {
+        NtStatus::SUCCESS => Ok(v),
+        status => Err(status),
     }
 }
 
 /// The time stamp, the size and the checksum of the image at `base`.
-fn image(process: u64, base: u64) -> Result<Option<[u32; 3]>, NtStatus> {
+fn image(process: Handle, base: GuestPtr<u8>) -> N<Option<[u32; 3]>> {
+    let base = base.addr();
     let r = Remote(process);
     if ImageHeaders::dos_magic(&r, base)? != IMAGE_DOS_SIGNATURE {
         return Ok(None);
@@ -263,8 +271,8 @@ fn image(process: u64, base: u64) -> Result<Option<[u32; 3]>, NtStatus> {
 }
 
 /// What an entry says of the file its allocation is mapped from.
-fn section(m: &mut Making, process: u64, e: &mut PssVaSpaceEntry) -> Result<(), u32> {
-    let base = wide(e.allocation_base);
+fn section(m: &mut Making, process: Handle, e: &mut PssVaSpaceEntry) -> R<()> {
+    let base = GuestPtr::new(wide(e.allocation_base));
     if e.type_ == mm::MEM_IMAGE
         && let Ok(Some(of)) = image(process, base)
     {
@@ -272,26 +280,27 @@ fn section(m: &mut Making, process: u64, e: &mut PssVaSpaceEntry) -> Result<(), 
         e.image_base = e.allocation_base;
     }
     let class = mm::MEMORY_MAPPED_FILENAME_INFORMATION;
-    if imports::NtQueryVirtualMemory(process, base, class, m.scratch.addr(), NAME_ROOM, 0) == 0 {
+    let asked = ntdll::NtQueryVirtualMemory(process, base, class, m.scratch(), NAME_ROOM, GuestPtr::null());
+    if asked == NtStatus::SUCCESS {
         (e.mapped_file_name_length, e.mapped_file_name) = m.name()?;
     }
     Ok(())
 }
 
 /// Every region, the free ones too (inferred).
-fn regions(m: &mut Making, process: u64, sections: bool) -> Result<PssList, u32> {
+fn regions(m: &mut Making, process: Handle, sections: bool) -> R<PssList> {
     let mut list = m.list();
     // The regions of one allocation are of one file.
     let mut last = PssVaSpaceEntry::default();
     let mut at = 0u64;
     loop {
         let mut mbi = MemoryBasicInformation::default();
-        let size = size_of::<MemoryBasicInformation>() as u64;
-        match imports::NtQueryVirtualMemory(process, at, 0, addr_of(&mut mbi), size, 0) {
-            0 if mbi.region_size != 0 => {}
+        let (to, size) = (GuestPtr::of(&mut mbi).cast(), size_of::<MemoryBasicInformation>());
+        match ntdll::NtQueryVirtualMemory(process, GuestPtr::new(at), 0, to, size, GuestPtr::null()) {
+            NtStatus::SUCCESS if mbi.region_size != 0 => {}
             // The call has no answer for a process this one does not debug.
-            s if at == 0 && s == NtStatus::INVALID_HANDLE.0 => return Err(err::NOT_SUPPORTED),
-            s if at == 0 => nt(s)?,
+            NtStatus::INVALID_HANDLE if at == 0 => return Err(Win32::NOT_SUPPORTED),
+            status if at == 0 => check(status)?,
             // Past the end.
             _ => return Ok(list),
         }
@@ -328,19 +337,18 @@ fn regions(m: &mut Making, process: u64, sections: bool) -> Result<PssList, u32>
 // ------------------------------------------------------------ its handles
 
 /// `PSS_OBJECT_TYPE` of an object type's name.
-fn object_type(name: &[u16]) -> u32 {
+fn object_type(name: GuestSlice<u16>) -> u32 {
     const NAMES: [&str; 6] = ["Process", "Thread", "Mutant", "Event", "Section", "Semaphore"];
-    NAMES.iter().position(|n| n.encode_utf16().eq(name.iter().copied())).map_or(0, |i| i as u32 + 1)
+    NAMES.iter().position(|n| n.encode_utf16().eq(name.iter())).map_or(0, |i| i as u32 + 1)
 }
 
 /// What only objects of the handle's type have. The handle may not have the
 /// right to ask.
-fn specific(e: &PssHandleEntry, out: GuestPtr<u8>) -> Result<(), u32> {
-    let h = wide(e.handle);
+fn specific(e: &PssHandleEntry, out: GuestPtr<u8>) -> R<()> {
+    let h = Handle::from_wide(wide(e.handle));
     match e.object_type {
         1 => {
-            let mut b = ProcessBasicInformation::default();
-            process_query(h, mm::PROCESS_BASIC_INFORMATION, &mut b)?;
+            let b: ProcessBasicInformation = process_query(h, mm::PROCESS_BASIC_INFORMATION)?;
             out.cast().write(PssProcessObject {
                 exit_status: b.exit_status,
                 peb_base_address: b.peb_base_address,
@@ -353,11 +361,7 @@ fn specific(e: &PssHandleEntry, out: GuestPtr<u8>) -> Result<(), u32> {
             });
         }
         2 => {
-            let mut b = ThreadBasicInformation::default();
-            thread_query(h, th::BASIC_INFORMATION, &mut b)?;
-            let mut start: Ptr = 0;
-            // With a right more than the rest needs.
-            let _ = thread_query(h, th::QUERY_SET_WIN32_START_ADDRESS, &mut start);
+            let b: ThreadBasicInformation = thread_query(h, th::BASIC_INFORMATION)?;
             out.cast().write(PssThreadObject {
                 exit_status: b.exit_status,
                 teb_base_address: b.teb_base_address,
@@ -366,78 +370,90 @@ fn specific(e: &PssHandleEntry, out: GuestPtr<u8>) -> Result<(), u32> {
                 affinity_mask: b.affinity_mask,
                 priority: b.priority,
                 base_priority: b.base_priority,
-                win32_start_address: start,
+                // With a right more than the rest needs.
+                win32_start_address: thread_query(h, th::QUERY_SET_WIN32_START_ADDRESS).unwrap_or(0),
                 ..Default::default()
             });
         }
         3 => {
             // The count, "the caller owns it" and "abandoned".
-            let (mut b, mut owner) = ([0u32; 2], ClientId::default());
-            nt(imports::NtQueryMutant(h, 0, addr_of(&mut b), 8, 0))?;
-            let size = size_of::<ClientId>() as u32;
-            nt(imports::NtQueryMutant(h, 1, addr_of(&mut owner), size, 0))?;
+            let [count, state] = object_query::<[u32; 2]>(|to, size| ntdll::NtQueryMutant(h, 0, to, size, NONE))?;
+            let owner: ClientId = object_query(|to, size| ntdll::NtQueryMutant(h, 1, to, size, NONE))?;
             let [process, thread] = [owner.unique_process, owner.unique_thread].map(|id| wide_s(id) as u32);
-            let abandoned = u32::from(b[1] >> 8 & 0xFF != 0);
-            out.cast().write([b[0], abandoned, process, thread]);
+            out.cast().write([count, u32::from(state >> 8 & 0xFF != 0), process, thread]);
         }
         4 => {
-            let mut b = [0u32; 2];
-            nt(imports::NtQueryEvent(h, 0, addr_of(&mut b), 8, 0))?;
-            out.cast().write([u32::from(b[0] == 0), b[1]]);
+            let [kind, set] = object_query::<[u32; 2]>(|to, size| ntdll::NtQueryEvent(h, 0, to, size, NONE))?;
+            out.cast().write([u32::from(kind == 0), set]);
         }
         5 => {
-            let mut b = [0u32; 6];
-            const SIZE: u64 = pick(24, 16) as u64;
-            nt(imports::NtQuerySection(h, 0, addr_of(&mut b), SIZE, 0))?;
-            let largest = |i: usize| i64::from(b[i]) | i64::from(b[i + 1]) << 32;
+            let b: SectionBasic =
+                object_query(|to, size| ntdll::NtQuerySection(h, 0, to, size as usize, GuestPtr::null()))?;
             out.cast().write(PssSectionObject {
-                base_address: narrow(if pick(1, 0) == 1 { largest(0) as u64 } else { b[0].into() }),
-                allocation_attributes: b[pick(2, 1)],
-                maximum_size: largest(pick(4, 2)),
+                base_address: b.base,
+                allocation_attributes: b.attributes,
+                maximum_size: b.size,
                 ..Default::default()
             });
         }
         6 => {
-            let mut b = [0u32; 2];
-            nt(imports::NtQuerySemaphore(h, 0, addr_of(&mut b), 8, 0))?;
+            let b = object_query::<[u32; 2]>(|to, size| ntdll::NtQuerySemaphore(h, 0, to, size, NONE))?;
             out.cast().write(b);
         }
-        _ => return Err(err::NOT_SUPPORTED),
+        _ => return Err(Win32::NOT_SUPPORTED),
     }
     Ok(())
 }
 
+const NONE: GuestPtr<u32> = GuestPtr::null();
+
+/// `SECTION_BASIC_INFORMATION`.
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
+pub struct SectionBasic {
+    base: Ptr,
+    attributes: u32,
+    _pad: [u32; pick(1, 0) as usize],
+    size: i64,
+}
+
+/// The `T` that `ask` answers with (a place and its length).
+fn object_query<T: Pod + Default>(ask: impl FnOnce(GuestPtr<u8>, u32) -> NtStatus) -> R<T> {
+    let mut v = T::default();
+    check(ask(GuestPtr::of(&mut v).cast(), size_of::<T>() as u32))?;
+    Ok(v)
+}
+
 /// The handles of this process: each value is tried until as many are found as
 /// there are. An entry's flags say which parts of it could be had.
-fn handles(m: &mut Making, flags: u32) -> Result<PssList, u32> {
+fn handles(m: &mut Making, flags: u32) -> R<PssList> {
     const NAME: u32 = 1;
     const TYPE: u32 = 2;
+    let ask =
+        |h, class, m: &Making| ntdll::NtQueryObject(h, class, m.scratch(), NAME_ROOM as u32, NONE) == NtStatus::SUCCESS;
     let mut list = m.list();
-    let mut open = 0u32;
-    process_query(CURRENT_PROCESS, mm::PROCESS_HANDLE_COUNT, &mut open)?;
-    let (mut h, mut missed) = (0u64, 0);
-    while list.count < open && missed < GAP {
-        h += 4;
-        let mut basic = ObjectBasicInformation::default();
-        let size = size_of::<ObjectBasicInformation>() as u32;
-        if imports::NtQueryObject(h, 0, addr_of(&mut basic), size, 0) != 0 {
+    let open: u32 = process_query(CURRENT_PROCESS, mm::PROCESS_HANDLE_COUNT)?;
+    let mut missed = 0;
+    for h in (4..).step_by(4).map(Handle::from_wide) {
+        if list.count >= open || missed >= GAP {
+            break;
+        }
+        let basic = object_query::<ObjectBasicInformation>(|to, size| ntdll::NtQueryObject(h, 0, to, size, NONE));
+        let Ok(basic) = basic else {
             missed += 1;
             continue;
-        }
+        };
         missed = 0;
         let at = m.entry::<PssHandleEntry>(&mut list)?;
         let mut e = at.read();
-        e.handle = narrow(h);
+        e.handle = narrow(h.wide());
         e.capture_time = now();
-        if imports::NtQueryObject(h, TYPE, m.scratch.addr(), NAME_ROOM as u32, 0) == 0 {
-            let name = GuestPtr::<UnicodeString>::new(m.scratch.addr()).read();
-            e.object_type = object_type(ptr::units(name.buffer.addr(), usize::from(name.length / 2)));
+        if ask(h, TYPE, m) {
+            e.object_type = object_type(m.answered());
             (e.type_name_length, e.type_name) = m.name()?;
             e.flags |= have::TYPE;
         }
-        if flags & capture::HANDLE_NAME != 0
-            && imports::NtQueryObject(h, NAME, m.scratch.addr(), NAME_ROOM as u32, 0) == 0
-        {
+        if flags & capture::HANDLE_NAME != 0 && ask(h, NAME, m) {
             (e.object_name_length, e.object_name) = m.name()?;
             e.flags |= have::NAME;
         }
@@ -462,27 +478,41 @@ fn handles(m: &mut Making, flags: u32) -> Result<PssList, u32> {
 
 // ------------------------------------------------------------ its threads
 
-/// The thread's context at a new offset. Another thread is stopped for it; the
-/// second number is how often it was suspended.
-fn context(m: &mut Making, thread: u64, own: bool, flags: u32) -> Result<(u64, u32), u32> {
-    let at = m.room(size_of::<Context>() as u64)?;
-    let c = GuestPtr::<Context>::new(m.base() + at);
+/// A thread that does not run while this is there.
+struct Stopped {
+    thread: Handle,
+    /// How often it was suspended before.
+    before: u32,
+}
+
+impl Stopped {
+    fn stop(thread: Handle) -> R<Stopped> {
+        let mut before = 0;
+        check(ntdll::NtSuspendThread(thread, GuestPtr::of(&mut before)))?;
+        Ok(Stopped { thread, before })
+    }
+}
+
+impl Drop for Stopped {
+    fn drop(&mut self) {
+        ntdll::NtResumeThread(self.thread, GuestPtr::null());
+    }
+}
+
+/// The offset of the thread's context, and how often it was suspended. Another
+/// thread is stopped for it.
+fn context(m: &mut Making, thread: Handle, own: bool, flags: u32) -> R<(usize, u32)> {
+    let at = m.room(size_of::<Context>())?;
+    let c = m.at::<Context>(at);
     field!(c, Context.context_flags).write(flags);
-    let mut suspended = 0u32;
-    if !own {
-        nt(imports::NtSuspendThread(thread, addr_of(&mut suspended)))?;
-    }
-    let got = imports::NtGetContextThread(thread, c.addr());
-    if !own {
-        imports::NtResumeThread(thread, 0);
-    }
-    nt(got).map(|()| (at, suspended))
+    let stopped = if own { None } else { Some(Stopped::stop(thread)?) };
+    check(ntdll::NtGetContextThread(thread, c))?;
+    Ok((at, stopped.map_or(0, |stopped| stopped.before)))
 }
 
 /// The entry of `thread`. No system call's number is known: 0.
-fn thread_entry(m: &mut Making, list: &mut PssList, thread: u64, flags: Option<u32>) -> Result<(), u32> {
-    let mut basic = ThreadBasicInformation::default();
-    thread_query(thread, th::BASIC_INFORMATION, &mut basic)?;
+fn thread_entry(m: &mut Making, list: &mut PssList, thread: Handle, flags: Option<u32>) -> R<()> {
+    let basic: ThreadBasicInformation = thread_query(thread, th::BASIC_INFORMATION)?;
     let id = wide_s(basic.client_id.unique_thread) as u32;
     let mut e = PssThreadEntry {
         exit_status: basic.exit_status,
@@ -496,26 +526,18 @@ fn thread_entry(m: &mut Making, list: &mut PssList, thread: u64, flags: Option<u
         ..Default::default()
     };
     // A thread may end meanwhile: what is left out then stays 0.
-    let mut kernel = KernelUserTimes::default();
-    if thread_query(thread, th::TIMES, &mut kernel).is_ok() {
+    if let Ok(kernel) = thread_query(thread, th::TIMES) {
         e.times = times(&kernel);
     }
-    let mut start: Ptr = 0;
-    if thread_query(thread, th::QUERY_SET_WIN32_START_ADDRESS, &mut start).is_ok() {
-        e.win32_start_address = start;
-    }
-    let mut suspended = 0u32;
-    let _ = thread_query(thread, th::SUSPEND_COUNT, &mut suspended);
-    let running = || {
-        let mut ended = 0u32;
-        thread_query(thread, th::IS_TERMINATED, &mut ended).is_ok() && ended == 0
-    };
+    e.win32_start_address = thread_query(thread, th::QUERY_SET_WIN32_START_ADDRESS).unwrap_or(0);
+    let mut suspended: u32 = thread_query(thread, th::SUSPEND_COUNT).unwrap_or(0);
+    let running = || thread_query::<u32>(thread, th::IS_TERMINATED).is_ok_and(|ended| ended == 0);
     if let Some(flags) = flags
         && running()
     {
         match context(m, thread, id == crate::process::GetCurrentThreadId(), flags) {
             Ok((at, count)) => {
-                (e.context_record, suspended) = (narrow(at), count);
+                (e.context_record, suspended) = (at as Ptr, count);
                 e.size_of_context_record = size_of::<Context>() as u16;
             }
             Err(e) if running() => return Err(e),
@@ -530,25 +552,17 @@ fn thread_entry(m: &mut Making, list: &mut PssList, thread: u64, flags: Option<u
     Ok(())
 }
 
-fn threads(m: &mut Making, process: u64, flags: Option<u32>) -> Result<PssList, u32> {
+fn threads(m: &mut Making, process: Handle, flags: Option<u32>) -> R<PssList> {
     let mut list = m.list();
-    let mut last = 0u64;
-    let r = loop {
-        let mut next = 0u64;
-        let s = imports::NtGetNextThread(process, last, th::ALL_ACCESS, 0, 0, addr_of(&mut next));
-        if last != 0 {
-            close(last);
+    let mut last: Option<Owned> = None;
+    loop {
+        let (after, mut next) = (last.as_ref().map_or(Handle::NULL, Owned::handle), Handle::NULL);
+        match ntdll::NtGetNextThread(process, after, th::ALL_ACCESS, 0, 0, GuestPtr::of(&mut next)) {
+            NtStatus::NO_MORE_ENTRIES => return Ok(list),
+            status => check(status)?,
         }
-        if s != 0 {
-            break if s == NtStatus::NO_MORE_ENTRIES.0 { Ok(()) } else { nt(s) };
-        }
-        last = next;
-        if let Err(e) = thread_entry(m, &mut list, last, flags) {
-            close(last);
-            break Err(e);
-        }
-    };
-    r.map(|()| list)
+        thread_entry(m, &mut list, last.insert(Owned::new(next)).handle(), flags)?;
+    }
 }
 
 // ------------------------------------------------------------ the snapshot
@@ -556,15 +570,15 @@ fn threads(m: &mut Making, process: u64, flags: Option<u32>) -> Result<PssList, 
 /// The cycles of this thread and the time in microseconds.
 fn clock() -> PssCost {
     let mut c = PssCost::default();
-    crate::cycles::QueryThreadCycleTime(narrow(nt_types::Handle::CURRENT_THREAD.0), narrow(addr_of(&mut c.cycles)));
-    let (mut counter, mut frequency) = (0u64, 0u64);
-    imports::NtQueryPerformanceCounter(addr_of(&mut counter), addr_of(&mut frequency));
+    crate::cycles::QueryThreadCycleTime(CURRENT_THREAD, GuestPtr::of(&mut c.cycles));
+    let (mut counter, mut frequency) = (0, 0);
+    ntdll::NtQueryPerformanceCounter(GuestPtr::of(&mut counter), GuestPtr::of(&mut frequency));
     c.period = (u128::from(counter) * 1_000_000 / u128::from(frequency.max(1))) as u64;
     c
 }
 
 /// Run `f` and put what it took in `cost`.
-fn measured<T>(cost: &mut PssCost, f: impl FnOnce() -> Result<T, u32>) -> Result<T, u32> {
+fn measured<T>(cost: &mut PssCost, f: impl FnOnce() -> R<T>) -> R<T> {
     let from = clock();
     let r = f()?;
     let to = clock();
@@ -577,24 +591,24 @@ fn measured<T>(cost: &mut PssCost, f: impl FnOnce() -> Result<T, u32>) -> Result
 /// nothing, and there is never a handle trace or a processor trace of a process
 /// to capture. Of the others Windows refuses 0x8000 to 0x04000000 (native run
 /// 52106714478, D1417; that the last goes with `BREAKAWAY` is inferred).
-fn check(flags: u32, context_flags: u32) -> Result<(), u32> {
+fn allowed(flags: u32, context_flags: u32) -> R<()> {
     use capture::*;
     const REFUSED: u32 = BREAKAWAY_OPTIONAL - 0x8000;
     if flags & REFUSED != 0 || flags & (BREAKAWAY_OPTIONAL | BREAKAWAY) == BREAKAWAY_OPTIONAL {
-        return Err(err::INVALID_PARAMETER);
+        return Err(Win32::INVALID_PARAMETER);
     }
     let contexts = flags & (THREADS | THREAD_CONTEXT) == THREADS | THREAD_CONTEXT;
     if flags & VA_CLONE != 0 || contexts && context_flags & XSTATE != 0 {
-        return Err(err::NOT_SUPPORTED);
+        return Err(Win32::NOT_SUPPORTED);
     }
     Ok(())
 }
 
-fn snapshot(process: u64, flags: u32, context_flags: u32) -> Result<u64, u32> {
-    check(flags, context_flags)?;
+fn snapshot(process: Handle, flags: u32, context_flags: u32) -> R<GuestPtr<PssSnapshot>> {
+    allowed(flags, context_flags)?;
     // The handles of another process cannot be listed here.
     if flags & capture::HANDLES != 0 {
-        crate::psapi::own(process)?;
+        of_this_process(process)?;
     }
     let mut m = Making::new()?;
     let head = m.head();
@@ -629,66 +643,76 @@ fn snapshot(process: u64, flags: u32, context_flags: u32) -> Result<u64, u32> {
 /// CaptureFlags, DWORD ThreadContextFlags, HPSS *SnapshotHandle)`: of this
 /// process, or one it debugs without the handles (D1326). The threads are read
 /// one after the other, not all at one moment. No place for the handle is an
-/// access violation (native run 52106714478, D1417).
+/// access violation (native run 52106714478, D1417), before anything is captured.
 #[unsafe(no_mangle)]
-pub extern "system" fn PssCaptureSnapshot(process: SPtr, flags: u32, context_flags: u32, out: Ptr) -> u32 {
-    code(snapshot(wide_s(process), flags, context_flags).map(|s| ptr::write_ptr(wide(out), s)))
+pub extern "system" fn PssCaptureSnapshot(
+    process: Handle,
+    flags: u32,
+    context_flags: u32,
+    out: GuestPtr<GuestPtr<PssSnapshot>>,
+) -> Win32 {
+    // Also for NULL (run B30): a snapshot that has no place would be lost.
+    out.probe_write();
+    code(snapshot(process, flags, context_flags).map(|s| out.write(s)))
 }
 
 /// The snapshot of a handle.
-fn taken(handle: Ptr) -> Result<GuestPtr<PssSnapshot>, u32> {
-    let at = wide(handle);
-    if at != 0 && fetch(CURRENT_PROCESS, at) == Ok(SNAPSHOT) { Ok(GuestPtr::new(at)) } else { Err(err::INVALID_HANDLE) }
+fn taken(at: GuestPtr<PssSnapshot>) -> R<GuestPtr<PssSnapshot>> {
+    let is = !at.is_null() && fetch(CURRENT_PROCESS, field!(at, PssSnapshot.magic)) == Ok(SNAPSHOT);
+    if is { Ok(at) } else { Err(Win32::INVALID_HANDLE) }
 }
 
 /// The handle to a process that holds snapshots has the rights Learn asks for.
-fn holder(process: SPtr, need: u32) -> Result<(), u32> {
-    let process = wide_s(process);
-    crate::psapi::own(process)?;
-    if crate::psapi::granted(process) & need == need { Ok(()) } else { Err(err::ACCESS_DENIED) }
+fn holder(process: Handle, need: u32) -> R<()> {
+    of_this_process(process)?;
+    if crate::psapi::granted(process) & need == need { Ok(()) } else { Err(Win32::ACCESS_DENIED) }
 }
 
 /// `DWORD PssFreeSnapshot(HANDLE ProcessHandle, HPSS SnapshotHandle)`: another
 /// process holds none, which is `ERROR_PARTIAL_COPY` (native run 52106714478,
 /// D1417).
 #[unsafe(no_mangle)]
-pub extern "system" fn PssFreeSnapshot(process: SPtr, handle: Ptr) -> u32 {
-    const PARTIAL_COPY: u32 = 299;
+pub extern "system" fn PssFreeSnapshot(process: Handle, handle: GuestPtr<PssSnapshot>) -> Win32 {
     let here = holder(process, pr::VM_READ | pr::VM_OPERATION | pr::DUP_HANDLE);
-    let here = here.map_err(|e| if e == err::NOT_SUPPORTED { PARTIAL_COPY } else { e });
-    code(here.and_then(|()| {
-        let s = taken(handle)?;
-        release(s);
-        Ok(())
-    }))
+    let here = here.map_err(|e| if e == Win32::NOT_SUPPORTED { PARTIAL_COPY } else { e });
+    code(here.and_then(|()| release(taken(handle)?)))
 }
 
 /// `DWORD PssDuplicateSnapshot(HANDLE SourceProcessHandle, HPSS SnapshotHandle,
 /// HANDLE TargetProcessHandle, HPSS *TargetSnapshotHandle, PSS_DUPLICATE_FLAGS
 /// Flags)`: both processes must be this one.
 #[unsafe(no_mangle)]
-pub extern "system" fn PssDuplicateSnapshot(source: SPtr, handle: Ptr, target: SPtr, out: Ptr, flags: u32) -> u32 {
+pub extern "system" fn PssDuplicateSnapshot(
+    source: Handle,
+    handle: GuestPtr<PssSnapshot>,
+    target: Handle,
+    out: GuestPtr<GuestPtr<PssSnapshot>>,
+    flags: u32,
+) -> Win32 {
     const CLOSE_SOURCE: u32 = 1;
     let copy = || {
-        if out == 0 || flags & !CLOSE_SOURCE != 0 {
-            return Err(err::INVALID_PARAMETER);
+        let out = given(out)?;
+        if flags & !CLOSE_SOURCE != 0 {
+            return Err(Win32::INVALID_PARAMETER);
         }
         holder(source, pr::VM_READ | pr::DUP_HANDLE)?;
         holder(target, pr::VM_OPERATION | pr::VM_WRITE | pr::DUP_HANDLE)?;
         let from = taken(handle)?;
+        touch_out(out);
         let s = from.read();
+        let (low, high, size) = (s.low as usize, s.high as usize, s.size as usize);
         let mut new = Making::new()?;
-        let ends = (s.low.next_multiple_of(STEP), s.high / STEP * STEP);
+        let ends = (low.next_multiple_of(STEP), high / STEP * STEP);
         new.commit(0, ends.0)?;
-        if ends.1 < s.size {
-            new.commit(ends.1, s.size)?;
+        if ends.1 < size {
+            new.commit(ends.1, size)?;
         }
-        ptr::copy(new.base(), from.addr(), s.low);
-        ptr::copy(new.base() + s.high, from.addr() + s.high, s.size - s.high);
-        (new.low, new.high) = (s.low, s.high);
-        ptr::write_ptr(wide(out), new.done());
+        ptr::copy(new.head().addr(), from.addr(), s.low);
+        ptr::copy(new.at::<u8>(high).addr(), from.addr() + s.high, s.size - s.high);
+        (new.low, new.high) = (low, high);
+        out.write(new.done());
         if flags & CLOSE_SOURCE != 0 {
-            release(from);
+            release(from)?;
         }
         Ok(())
     };
@@ -706,14 +730,11 @@ mod query {
     pub const PERFORMANCE: u32 = 7;
 }
 
-fn put<T: ptr::Pod>(out: u64, length: u32, value: T) -> Result<(), u32> {
+fn put<T: Pod>(out: GuestPtr<u8>, length: u32, value: T) -> R<()> {
     if length as usize != size_of::<T>() {
         return Err(BAD_LENGTH);
     }
-    if out == 0 {
-        return Err(err::INVALID_PARAMETER);
-    }
-    GuestPtr::<T>::new(out).write(value);
+    given(out)?.cast().write(value);
     Ok(())
 }
 
@@ -721,8 +742,12 @@ fn put<T: ptr::Pod>(out: u64, length: u32, value: T) -> Result<(), u32> {
 /// InformationClass, void *Buffer, DWORD BufferLength)`: what was not captured
 /// is `ERROR_NOT_FOUND`.
 #[unsafe(no_mangle)]
-pub extern "system" fn PssQuerySnapshot(handle: Ptr, class: u32, out: Ptr, length: u32) -> u32 {
-    let out = wide(out);
+pub extern "system" fn PssQuerySnapshot(
+    handle: GuestPtr<PssSnapshot>,
+    class: u32,
+    out: GuestPtr<u8>,
+    length: u32,
+) -> Win32 {
     let answer = || {
         let s = taken(handle)?.read();
         let has = |flag: u32| if s.flags & flag != 0 { Ok(()) } else { Err(NOT_FOUND) };
@@ -736,7 +761,7 @@ pub extern "system" fn PssQuerySnapshot(handle: Ptr, class: u32, out: Ptr, lengt
             query::PERFORMANCE => has(capture::MEASURE_PERFORMANCE).and_then(|()| put(out, length, s.costs)),
             // The clone, the auxiliary pages and the handle trace.
             1 | 2 | 6 => Err(NOT_FOUND),
-            _ => Err(err::INVALID_PARAMETER),
+            _ => Err(Win32::INVALID_PARAMETER),
         }
     };
     code(answer())
@@ -746,44 +771,42 @@ pub extern "system" fn PssQuerySnapshot(handle: Ptr, class: u32, out: Ptr, lengt
 
 type Marker = GuestPtr<PssWalkMarker>;
 
-fn marker(handle: Ptr) -> Result<Marker, u32> {
-    let at = wide(handle);
-    if at != 0 && fetch(CURRENT_PROCESS, at) == Ok(MARKER) { Ok(GuestPtr::new(at)) } else { Err(err::INVALID_HANDLE) }
+fn marker(at: Marker) -> R<Marker> {
+    let is = !at.is_null() && fetch(CURRENT_PROCESS, field!(at, PssWalkMarker.magic)) == Ok(MARKER);
+    if is { Ok(at) } else { Err(Win32::INVALID_HANDLE) }
 }
+
+/// `PSS_ALLOCATOR.AllocRoutine`, with a size, and `FreeRoutine`.
+type AllocRoutine = extern "system" fn(Param, u32) -> GuestPtr<u8>;
+type FreeRoutine = extern "system" fn(Param, GuestPtr<u8>);
 
 /// Memory of the program's allocator, or of the process heap.
-fn new_block(w: &PssWalkMarker, size: u32) -> Result<u64, u32> {
-    let at = match w.alloc_routine {
-        0 => HeapBlock::new(size.into()).map_or(0, HeapBlock::into_raw),
-        f => wide(narrow(ptr::call2(f, w.context, size.into()))),
+fn new_block(w: &PssWalkMarker, size: usize) -> R<GuestPtr<u8>> {
+    let block = match FnPtr::<AllocRoutine>::new(w.alloc_routine).get() {
+        None => HeapBlock::new(size as u64).map_or(GuestPtr::null(), |block| GuestPtr::new(block.into_raw())),
+        Some(allocate) => allocate.call((Param::new(narrow(w.context)), size as u32)),
     };
-    if at == 0 { Err(err::NOT_ENOUGH_MEMORY) } else { Ok(at) }
+    if block.is_null() { Err(Win32::NOT_ENOUGH_MEMORY) } else { Ok(block) }
 }
 
-fn free_block(w: &PssWalkMarker, at: u64) {
-    match w.free_routine {
-        0 => drop(HeapBlock::from_raw(at)),
-        f => {
-            ptr::call2(f, w.context, at);
-        }
+fn free_block(w: &PssWalkMarker, at: GuestPtr<u8>) {
+    match FnPtr::<FreeRoutine>::new(w.free_routine).get() {
+        None => drop(HeapBlock::from_raw(at.addr())),
+        Some(free) => free.call((Param::new(narrow(w.context)), at)),
     }
 }
 
 /// `DWORD PssWalkMarkerCreate(PSS_ALLOCATOR const *Allocator, HPSSWALK
 /// *WalkMarkerHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PssWalkMarkerCreate(allocator: Ptr, out: Ptr) -> u32 {
+pub extern "system" fn PssWalkMarkerCreate(allocator: GuestPtr<PssAllocator>, out: GuestPtr<Marker>) -> Win32 {
     let create = || {
-        if out == 0 {
-            return Err(err::INVALID_PARAMETER);
+        let out = given(out)?;
+        let a = if allocator.is_null() { PssAllocator::default() } else { allocator.read() };
+        if !allocator.is_null() && (a.alloc_routine == 0 || a.free_routine == 0) {
+            return Err(Win32::INVALID_PARAMETER);
         }
-        let a = match wide(allocator) {
-            0 => PssAllocator::default(),
-            at => match GuestPtr::<PssAllocator>::new(at).read() {
-                a if a.alloc_routine == 0 || a.free_routine == 0 => return Err(err::INVALID_PARAMETER),
-                a => a,
-            },
-        };
+        touch_out(out);
         let w = PssWalkMarker {
             magic: MARKER,
             position: 0,
@@ -792,9 +815,9 @@ pub extern "system" fn PssWalkMarkerCreate(allocator: Ptr, out: Ptr) -> u32 {
             alloc_routine: wide(a.alloc_routine),
             free_routine: wide(a.free_routine),
         };
-        let at = new_block(&w, size_of::<PssWalkMarker>() as u32)?;
-        Marker::new(at).write(w);
-        ptr::write_ptr(wide(out), at);
+        let at = new_block(&w, size_of::<PssWalkMarker>())?.cast();
+        at.write(w);
+        out.write(at);
         Ok(())
     };
     code(create())
@@ -803,43 +826,43 @@ pub extern "system" fn PssWalkMarkerCreate(allocator: Ptr, out: Ptr) -> u32 {
 /// `DWORD PssWalkMarkerFree(HPSSWALK WalkMarkerHandle)`: and all its walks'
 /// entries point to.
 #[unsafe(no_mangle)]
-pub extern "system" fn PssWalkMarkerFree(handle: Ptr) -> u32 {
-    code(marker(handle).map(|at| {
+pub extern "system" fn PssWalkMarkerFree(handle: Marker) -> Win32 {
+    code(marker(handle).and_then(|at| {
         let w = at.read();
-        field!(at, PssWalkMarker.magic).write(0);
-        let mut block = w.blocks;
-        while block != 0 {
-            let next = ptr::read_u64(block);
-            free_block(&w, block);
-            block = next;
+        if !field!(at, PssWalkMarker.magic).compare_exchange(MARKER, 0) {
+            return Err(Win32::INVALID_HANDLE);
         }
-        free_block(&w, at.addr());
+        let mut block = GuestPtr::<GuestPtr<u64>>::new(w.blocks);
+        while !block.is_null() {
+            let next = block.read();
+            free_block(&w, block.cast());
+            block = next.cast();
+        }
+        free_block(&w, at.cast());
+        Ok(())
     }))
 }
 
 /// `DWORD PssWalkMarkerGetPosition(HPSSWALK WalkMarkerHandle, ULONG_PTR
 /// *Position)`: the number of the next entry.
 #[unsafe(no_mangle)]
-pub extern "system" fn PssWalkMarkerGetPosition(handle: Ptr, out: Ptr) -> u32 {
-    code(marker(handle).and_then(|w| match wide(out) {
-        0 => Err(err::INVALID_PARAMETER),
-        out => {
-            ptr::write_ptr(out, field!(w, PssWalkMarker.position).read());
-            Ok(())
-        }
+pub extern "system" fn PssWalkMarkerGetPosition(handle: Marker, out: GuestPtr<usize>) -> Win32 {
+    code(marker(handle).and_then(|w| {
+        given(out)?.write(field!(w, PssWalkMarker.position).read() as usize);
+        Ok(())
     }))
 }
 
 /// `DWORD PssWalkMarkerSetPosition(HPSSWALK WalkMarkerHandle, ULONG_PTR
 /// Position)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PssWalkMarkerSetPosition(handle: Ptr, position: Ptr) -> u32 {
-    code(marker(handle).map(|w| field!(w, PssWalkMarker.position).write(wide(position))))
+pub extern "system" fn PssWalkMarkerSetPosition(handle: Marker, position: usize) -> Win32 {
+    code(marker(handle).map(|w| field!(w, PssWalkMarker.position).write(position as u64)))
 }
 
 /// `DWORD PssWalkMarkerSeekToBeginning(HPSSWALK WalkMarkerHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PssWalkMarkerSeekToBeginning(handle: Ptr) -> u32 {
+pub extern "system" fn PssWalkMarkerSeekToBeginning(handle: Marker) -> Win32 {
     PssWalkMarkerSetPosition(handle, 0)
 }
 
@@ -853,17 +876,17 @@ mod walk {
 
 /// A copy of `bytes` of the snapshot at the offset, which lives as long as the
 /// marker.
-fn kept(w: Marker, s: GuestPtr<PssSnapshot>, offset: Ptr, bytes: u64) -> Result<Ptr, u32> {
+fn kept(w: Marker, s: GuestPtr<PssSnapshot>, offset: Ptr, bytes: usize) -> R<Ptr> {
     if offset == 0 {
         return Ok(0);
     }
     // The next block's address before it, and a context on 16 bytes.
-    let block = new_block(&w.read(), bytes as u32 + 32)?;
+    let block = new_block(&w.read(), bytes + 32)?;
     let blocks = field!(w, PssWalkMarker.blocks);
-    ptr::write_u64(block, blocks.read());
-    blocks.write(block);
-    let at = (block + 8).next_multiple_of(16);
-    ptr::copy(at, s.addr() + wide(offset), bytes);
+    block.cast::<u64>().write(blocks.read());
+    blocks.write(block.addr());
+    let at = (block.addr() + 8).next_multiple_of(16);
+    ptr::copy(at, s.addr() + wide(offset), bytes as u64);
     Ok(narrow(at))
 }
 
@@ -872,7 +895,13 @@ fn kept(w: Marker, s: GuestPtr<PssSnapshot>, offset: Ptr, bytes: u64) -> Result<
 /// BufferLength)`: the entry at the marker, which moves on. With no buffer,
 /// `ERROR_MORE_DATA` says that there is one.
 #[unsafe(no_mangle)]
-pub extern "system" fn PssWalkSnapshot(handle: Ptr, class: u32, walk_marker: Ptr, out: Ptr, length: u32) -> u32 {
+pub extern "system" fn PssWalkSnapshot(
+    handle: GuestPtr<PssSnapshot>,
+    class: u32,
+    walk_marker: Marker,
+    out: GuestPtr<u8>,
+    length: u32,
+) -> Win32 {
     let step = || {
         let at = taken(handle)?;
         let s = at.read();
@@ -881,7 +910,7 @@ pub extern "system" fn PssWalkSnapshot(handle: Ptr, class: u32, walk_marker: Ptr
             walk::HANDLES => (capture::HANDLES, s.handles, size_of::<PssHandleEntry>()),
             walk::THREADS => (capture::THREADS, s.threads, size_of::<PssThreadEntry>()),
             walk::AUXILIARY_PAGES => (0, PssList::default(), 0),
-            _ => return Err(err::INVALID_PARAMETER),
+            _ => return Err(Win32::INVALID_PARAMETER),
         };
         let w = marker(walk_marker)?;
         if s.flags & flag == 0 {
@@ -892,32 +921,33 @@ pub extern "system" fn PssWalkSnapshot(handle: Ptr, class: u32, walk_marker: Ptr
         if i >= u64::from(list.count) {
             return Err(NO_MORE_ITEMS);
         }
-        let out = wide(out);
-        if out == 0 {
-            return Err(err::MORE_DATA);
+        if out.is_null() {
+            return Err(MORE_DATA);
         }
         if length as usize != size {
             return Err(BAD_LENGTH);
         }
-        let first = at.addr() + u64::from(list.at);
+        // Before anything is kept for it.
+        touch_out(out);
+        let first = at.cast::<u8>().add(list.at as usize);
         // A name has its NUL after the length it says.
-        let text = |bytes: u16| u64::from(bytes) + 2;
+        let text = |bytes: u16| usize::from(bytes) + 2;
         match class {
             walk::VA_SPACE => {
-                let mut e = GuestPtr::<PssVaSpaceEntry>::new(first).add(i as usize).read();
+                let mut e = first.cast::<PssVaSpaceEntry>().add(i as usize).read();
                 e.mapped_file_name = kept(w, at, e.mapped_file_name, text(e.mapped_file_name_length))?;
-                GuestPtr::new(out).write(e);
+                out.cast().write(e);
             }
             walk::HANDLES => {
-                let mut e = GuestPtr::<PssHandleEntry>::new(first).add(i as usize).read();
+                let mut e = first.cast::<PssHandleEntry>().add(i as usize).read();
                 e.type_name = kept(w, at, e.type_name, text(e.type_name_length))?;
                 e.object_name = kept(w, at, e.object_name, text(e.object_name_length))?;
-                GuestPtr::new(out).write(e);
+                out.cast().write(e);
             }
             _ => {
-                let mut e = GuestPtr::<PssThreadEntry>::new(first).add(i as usize).read();
+                let mut e = first.cast::<PssThreadEntry>().add(i as usize).read();
                 e.context_record = kept(w, at, e.context_record, e.size_of_context_record.into())?;
-                GuestPtr::new(out).write(e);
+                out.cast().write(e);
             }
         }
         position.write(i + 1);

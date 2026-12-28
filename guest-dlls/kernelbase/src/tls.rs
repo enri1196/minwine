@@ -1,176 +1,171 @@
 //! Thread-local storage: TLS slots over the PEB's bitmaps and the TEB's
 //! slots (`TlsSlots`, then `TlsExpansionSlots`), and fiber-local storage
-//! over ntdll's `RtlFls*` (M6).
+//! over ntdll's `RtlFls*` (M6, D1445).
 //!
 //! The PEB lock guards the bitmaps, and each thread's `TlsExpansionSlots`
 //! pointer against the zeroing of a cell in every thread (D1216): only its
 //! own thread changes the pointer, and only with the lock.
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr};
+use nt_types::NtStatus;
 use nt_types::abi::{Peb, Teb};
 use nt_types::sync::thread as th;
-use nt_types::{Handle, NtStatus};
 
-use crate::base::{self, FALSE, TRUE, err, fail};
-use crate::imports::{self, HeapBlock};
-use nt_types::Ptr;
+use crate::answer::{self, NO_MORE_ITEMS, R, Win32, boolean, check, or};
+use crate::imports::HeapBlock;
+use crate::nt::{CURRENT_THREAD, Param, PebLock, imports as ntdll};
+use crate::ptr::{self, FnPtr, GuestPtr};
 
 /// `TLS_OUT_OF_INDEXES`, `FLS_OUT_OF_INDEXES`.
 const OUT_OF_INDEXES: u32 = u32::MAX;
-const ERROR_NO_MORE_ITEMS: u32 = 259;
 const SLOTS: u32 = Teb::TLS_SLOT_COUNT as u32;
 const EXPANSION: u32 = Teb::TLS_EXPANSION_SLOT_COUNT as u32;
 
-/// The bitmap word and bit of TLS index `i`.
-fn bit(i: u32) -> (GuestPtr<u32>, u32) {
-    let p = ptr::peb();
-    if i < SLOTS {
-        (field!(p, Peb.tls_bitmap_bits).cast::<u32>().add((i / 32) as usize), i % 32)
-    } else {
-        let j = i - SLOTS;
-        (field!(p, Peb.tls_expansion_bitmap_bits).cast::<u32>().add((j / 32) as usize), j % 32)
+/// `PFLS_CALLBACK_FUNCTION`.
+pub type FlsCallback = extern "system" fn(Param);
+
+/// What a thread has in a slot: the program's own.
+type Slot = GuestPtr<Param>;
+
+/// A TLS index that there can be.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Index(u32);
+
+impl Index {
+    fn of(index: u32) -> R<Index> {
+        if index < SLOTS + EXPANSION { Ok(Index(index)) } else { Err(Win32::INVALID_PARAMETER) }
     }
-}
 
-fn allocated(i: u32) -> bool {
-    let (w, b) = bit(i);
-    w.read() & (1 << b) != 0
-}
-
-/// Slot `i` of the thread whose TEB is `t`, if it has it: one of
-/// `TlsSlots`, or of the `TlsExpansionSlots` block.
-fn slot_of(t: GuestPtr<Teb>, i: u32) -> Option<GuestPtr<Ptr>> {
-    if i < SLOTS {
-        return Some(field!(t, Teb.tls_slots).cast::<Ptr>().add(i as usize));
+    /// Its place among the expansion slots, if it is one of them.
+    fn expansion(self) -> Option<u32> {
+        self.0.checked_sub(SLOTS)
     }
-    let x = field!(t, Teb.tls_expansion_slots).read();
-    (x != 0).then(|| GuestPtr::<Ptr>::new(nt_types::wide(x)).add((i - SLOTS) as usize))
-}
 
-/// The current thread's slot `i`, allocating the expansion slots if
-/// `create`.
-fn slot(i: u32, create: bool) -> Option<GuestPtr<Ptr>> {
-    let t = ptr::this_teb();
-    if i >= SLOTS && create {
-        let x = field!(t, Teb.tls_expansion_slots);
-        if x.read() == 0 {
-            // The TEB's until the thread ends (`free_expansion_slots`).
-            let slots = HeapBlock::new_zeroed(ptr::PTR_BYTES * EXPANSION as u64)?.into_raw();
-            imports::RtlAcquirePebLock();
-            x.write(nt_types::narrow(slots));
-            imports::RtlReleasePebLock();
+    /// The word of the bitmaps that has its bit, and the bit.
+    fn bit(self) -> (GuestPtr<u32>, u32) {
+        let peb = ptr::peb();
+        let (words, n) = match self.expansion() {
+            None => (field!(peb, Peb.tls_bitmap_bits).cast::<u32>(), self.0),
+            Some(n) => (field!(peb, Peb.tls_expansion_bitmap_bits).cast::<u32>(), n),
+        };
+        (words.add((n / 32) as usize), 1 << (n % 32))
+    }
+
+    fn is_allocated(self, _: &PebLock) -> bool {
+        let (word, bit) = self.bit();
+        word.read() & bit != 0
+    }
+
+    fn mark(self, allocated: bool, _: &PebLock) {
+        let (word, bit) = self.bit();
+        word.write(if allocated { word.read() | bit } else { word.read() & !bit });
+    }
+
+    /// The calling thread's slot, if it has it: one of
+    /// `TlsSlots`, or of the `TlsExpansionSlots` block.
+    fn slot(self) -> Option<Slot> {
+        let teb = ptr::this_teb();
+        let Some(n) = self.expansion() else {
+            return Some(field!(teb, Teb.tls_slots).cast::<Param>().add(self.0 as usize));
+        };
+        let slots = expansion_slots().read();
+        (!slots.is_null()).then(|| slots.add(n as usize))
+    }
+
+    /// The calling thread's slot, which it gets if it has it not.
+    fn slot_made(self) -> R<Slot> {
+        if let Some(slot) = self.slot() {
+            return Ok(slot);
         }
+        // The TEB's until the thread ends (`free_expansion_slots`).
+        let slots = HeapBlock::new_zeroed((size_of::<Param>() * EXPANSION as usize) as u64);
+        let slots = Slot::new(slots.ok_or(Win32::NOT_ENOUGH_MEMORY)?.into_raw());
+        let lock = PebLock::take();
+        expansion_slots().write(slots);
+        drop(lock);
+        Ok(slots.add((self.0 - SLOTS) as usize))
     }
-    slot_of(t, i)
+
+    /// Free the index: the NT layer clears the cell in every
+    /// thread (`ThreadZeroTlsCell`, D1216), and only then is the index free: a
+    /// thread that gets it next finds 0, and no value it sets is cleared.
+    fn free(self) -> R<()> {
+        let mut cell = self.0;
+        let lock = PebLock::take();
+        if !self.is_allocated(&lock) {
+            return Err(Win32::INVALID_PARAMETER);
+        }
+        check(ntdll::NtSetInformationThread(CURRENT_THREAD, th::ZERO_TLS_CELL, GuestPtr::of(&mut cell).cast(), 4))?;
+        self.mark(false, &lock);
+        Ok(())
+    }
+}
+
+/// The place of the calling thread's pointer to its expansion slots.
+fn expansion_slots() -> GuestPtr<Slot> {
+    field!(ptr::this_teb(), Teb.tls_expansion_slots).cast()
 }
 
 /// The calling thread ends (kernelbase's detach): its expansion slots go. A
 /// thread that another one ends keeps them, as it runs no detach.
 pub(crate) fn free_expansion_slots() {
-    let x = field!(ptr::this_teb(), Teb.tls_expansion_slots);
-    if let Some(slots) = HeapBlock::from_raw(nt_types::wide(x.read())) {
+    if let Some(slots) = HeapBlock::from_raw(expansion_slots().read().addr()) {
         // With the lock, so that no `TlsFree` still writes to the block.
-        imports::RtlAcquirePebLock();
-        x.write(0);
-        imports::RtlReleasePebLock();
+        let lock = PebLock::take();
+        expansion_slots().write(Slot::null());
+        drop(lock);
         drop(slots);
     }
+}
+
+fn allocate() -> R<Index> {
+    let lock = PebLock::take();
+    let index = (0..SLOTS + EXPANSION).map(Index).find(|index| !index.is_allocated(&lock)).ok_or(NO_MORE_ITEMS)?;
+    index.mark(true, &lock);
+    drop(lock);
+    match index.slot_made() {
+        Ok(slot) => slot.write(Param::NONE),
+        Err(e) => {
+            // Of an index that is allocated: nothing to say.
+            let _ = index.free();
+            return Err(e);
+        }
+    }
+    Ok(index)
 }
 
 /// `DWORD TlsAlloc(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn TlsAlloc() -> u32 {
-    imports::RtlAcquirePebLock();
-    let found = (0..SLOTS + EXPANSION).find(|&i| !allocated(i));
-    if let Some(i) = found {
-        let (w, b) = bit(i);
-        w.write(w.read() | 1 << b);
-    }
-    imports::RtlReleasePebLock();
-    match found {
-        Some(i) => {
-            match slot(i, true) {
-                Some(s) => s.write(0),
-                None => {
-                    TlsFree(i);
-                    base::set_error(err::NOT_ENOUGH_MEMORY);
-                    return OUT_OF_INDEXES;
-                }
-            }
-            i
-        }
-        None => {
-            base::set_error(ERROR_NO_MORE_ITEMS);
-            OUT_OF_INDEXES
-        }
-    }
+    or(allocate().map(|index| index.0), OUT_OF_INDEXES)
 }
 
-/// `BOOL TlsFree(DWORD dwTlsIndex)`: the NT layer clears the cell in every
-/// thread (`ThreadZeroTlsCell`, D1216), and only then is the index free: a
-/// thread that gets it next finds 0, and no value it sets is cleared.
+/// `BOOL TlsFree(DWORD dwTlsIndex)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TlsFree(i: u32) -> u32 {
-    if i >= SLOTS + EXPANSION {
-        return fail(err::INVALID_PARAMETER);
-    }
-    let mut cell = i;
-    imports::RtlAcquirePebLock();
-    let status = if allocated(i) {
-        imports::NtSetInformationThread(Handle::CURRENT_THREAD.0, th::ZERO_TLS_CELL, ptr::addr_of(&mut cell), 4)
-    } else {
-        NtStatus::INVALID_PARAMETER.to_raw()
-    };
-    if status == 0 {
-        let (w, b) = bit(i);
-        w.write(w.read() & !(1 << b));
-    }
-    imports::RtlReleasePebLock();
-    if status != 0 {
-        base::nt_error(status);
-        return FALSE;
-    }
-    TRUE
+pub extern "system" fn TlsFree(index: u32) -> u32 {
+    boolean(Index::of(index).and_then(Index::free))
 }
 
 /// `LPVOID TlsGetValue2(DWORD dwTlsIndex)`: without touching the last
-/// error.
+/// error, whatever the index (native run 52289337856).
 #[unsafe(no_mangle)]
-pub extern "system" fn TlsGetValue2(i: u32) -> u64 {
-    if i >= SLOTS + EXPANSION {
-        base::set_error(err::INVALID_PARAMETER);
-        return 0;
-    }
-    slot(i, false).map_or(0, |s| nt_types::wide(s.read()))
+pub extern "system" fn TlsGetValue2(index: u32) -> Param {
+    Index::of(index).ok().and_then(Index::slot).map_or(Param::NONE, Slot::read)
 }
 
 /// `LPVOID TlsGetValue(DWORD dwTlsIndex)`: sets the last error to 0 on
 /// success, as documented.
 #[unsafe(no_mangle)]
-pub extern "system" fn TlsGetValue(i: u32) -> u64 {
-    if i >= SLOTS + EXPANSION {
-        base::set_error(err::INVALID_PARAMETER);
-        return 0;
-    }
-    base::set_error(err::SUCCESS);
-    slot(i, false).map_or(0, |s| nt_types::wide(s.read()))
+pub extern "system" fn TlsGetValue(index: u32) -> Param {
+    let index = Index::of(index);
+    answer::set_last(index.as_ref().err().copied().unwrap_or(Win32::SUCCESS));
+    index.ok().and_then(Index::slot).map_or(Param::NONE, Slot::read)
 }
 
 /// `BOOL TlsSetValue(DWORD dwTlsIndex, LPVOID lpTlsValue)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TlsSetValue(i: u32, v: Ptr) -> u32 {
-    let v = nt_types::wide(v);
-    if i >= SLOTS + EXPANSION {
-        return fail(err::INVALID_PARAMETER);
-    }
-    match slot(i, true) {
-        Some(s) => {
-            s.write(nt_types::narrow(v));
-            TRUE
-        }
-        None => fail(err::NOT_ENOUGH_MEMORY),
-    }
+pub extern "system" fn TlsSetValue(index: u32, value: Param) -> u32 {
+    boolean(Index::of(index).and_then(Index::slot_made).map(|slot| slot.write(value)))
 }
 
 // ------------------------------------------------------------ FLS
@@ -179,56 +174,59 @@ pub extern "system" fn TlsSetValue(i: u32, v: Ptr) -> u32 {
 /// `RtlFlsAlloc` (M6), which keeps the values and runs the callbacks when
 /// a thread ends.
 #[unsafe(no_mangle)]
-pub extern "system" fn FlsAlloc(callback: Ptr) -> u32 {
-    let callback = nt_types::wide(callback);
-    let mut i = 0u32;
-    if imports::RtlFlsAlloc(callback, ptr::addr_of(&mut i)) != 0 {
-        base::set_error(ERROR_NO_MORE_ITEMS);
-        return OUT_OF_INDEXES;
-    }
-    i
+pub extern "system" fn FlsAlloc(callback: FnPtr<FlsCallback>) -> u32 {
+    let mut index = 0;
+    let status = ntdll::RtlFlsAlloc(callback, GuestPtr::of(&mut index));
+    or(if status == NtStatus::SUCCESS { Ok(index) } else { Err(NO_MORE_ITEMS) }, OUT_OF_INDEXES)
 }
 
 /// `BOOL FlsFree(DWORD dwFlsIndex)`: the callback runs for every thread's
 /// value that is set.
 #[unsafe(no_mangle)]
-pub extern "system" fn FlsFree(i: u32) -> u32 {
-    if imports::RtlFlsFree(i) != 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    TRUE
+pub extern "system" fn FlsFree(index: u32) -> u32 {
+    boolean(check(ntdll::RtlFlsFree(index)))
 }
 
-/// `PVOID FlsGetValue(DWORD dwFlsIndex)`
-#[unsafe(no_mangle)]
-pub extern "system" fn FlsGetValue(i: u32) -> u64 {
-    let mut v = 0u64;
-    if imports::RtlFlsGetValue(i, ptr::addr_of(&mut v)) != 0 {
-        base::set_error(err::INVALID_PARAMETER);
-        return 0;
+/// `FLS_MAXIMUM_AVAILABLE`.
+const FLS_INDEXES: u32 = 4080;
+
+/// The value, NULL for an index that nobody has allocated; an index that there cannot
+/// be is an error (native run 52289337856).
+fn fls_value(index: u32) -> R<Param> {
+    let mut value = Param::NONE;
+    match ntdll::RtlFlsGetValue(index, GuestPtr::of(&mut value)) {
+        NtStatus::SUCCESS => Ok(value),
+        _ if (1..FLS_INDEXES).contains(&index) => Ok(Param::NONE),
+        _ => Err(Win32::INVALID_PARAMETER),
     }
-    v
 }
 
-/// `PVOID FlsGetValue2(DWORD dwFlsIndex)`
+/// `PVOID FlsGetValue(DWORD dwFlsIndex)`: sets the last error to 0 on success, as
+/// `TlsGetValue` (native run 52289337856).
 #[unsafe(no_mangle)]
-pub extern "system" fn FlsGetValue2(i: u32) -> u64 {
-    FlsGetValue(i)
+pub extern "system" fn FlsGetValue(index: u32) -> Param {
+    let value = fls_value(index);
+    answer::set_last(value.as_ref().err().copied().unwrap_or(Win32::SUCCESS));
+    value.unwrap_or(Param::NONE)
+}
+
+/// `PVOID FlsGetValue2(DWORD dwFlsIndex)`: without touching the last error.
+#[unsafe(no_mangle)]
+pub extern "system" fn FlsGetValue2(index: u32) -> Param {
+    fls_value(index).unwrap_or(Param::NONE)
 }
 
 /// `BOOL FlsSetValue(DWORD dwFlsIndex, PVOID lpFlsData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FlsSetValue(i: u32, v: Ptr) -> u32 {
-    let v = nt_types::wide(v);
-    match imports::RtlFlsSetValue(i, v) {
-        0 => TRUE,
-        s if s == nt_types::NtStatus::NO_MEMORY.to_raw() => fail(err::NOT_ENOUGH_MEMORY),
-        _ => fail(err::INVALID_PARAMETER),
-    }
+pub extern "system" fn FlsSetValue(index: u32, value: Param) -> u32 {
+    boolean(check(ntdll::RtlFlsSetValue(index, value)))
 }
 
 /// The process is detaching: the main thread's FLS callbacks run, as they
 /// do when any other thread ends (`RtlExitUserThread`).
 pub(crate) fn run_fls_callbacks() {
-    imports::RtlProcessFlsData(nt_types::wide(field!(ptr::this_teb(), Teb.fls_data).read()), 1);
+    ntdll::RtlProcessFlsData(field!(ptr::this_teb(), Teb.fls_data).cast::<GuestPtr<FlsData>>().read(), 1);
 }
+
+/// A thread's FLS values, which only ntdll looks into.
+pub enum FlsData {}

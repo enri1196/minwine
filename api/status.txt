@@ -273,26 +273,26 @@ kernelbase.dll CompareFileTime                              tested   tests=confo
 kernelbase.dll CopyFile2                                    tested   tests=conformance:m9_copyfile  # D302; chunks are started and finished in turn (Windows starts up to three ahead)
 kernelbase.dll CopyFileA                                    tested   tests=conformance:k32_basics,rtl::path
 kernelbase.dll CopyFileExA                                  implemented
-kernelbase.dll CopyFileExW                                  tested   tests=conformance:m9_copyfile,conformance:k32_more,rtl::path  # D302: 1 MiB chunks, the routine, actions, cancel and cleanup as native runs r1/r2
+kernelbase.dll CopyFileExW                                  tested   tests=conformance:m9_copyfile,conformance:k32_more,rtl::path,conformance:m11_kernelbase_files_edges  # D302: 1 MiB chunks, the routine, actions, cancel and cleanup as native runs r1/r2
 kernelbase.dll CopyFileW                                    tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll CreateConsoleScreenBuffer                    tested   tests=conformance:k32_more   # console: a second shadow screen buffer, mode 0x7, at most 8 (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
 kernelbase.dll CreateDirectoryA                             tested   tests=conformance:k32_basics,rtl::path
 kernelbase.dll CreateDirectoryExA                           implemented
 kernelbase.dll CreateDirectoryExW                           tested   tests=conformance:k32_more,rtl::path
-kernelbase.dll CreateDirectoryW                             tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll CreateDirectoryW                             tested   tests=conformance:k32_more,rtl::path,conformance:m11_kernelbase_files_edges
 kernelbase.dll CreateFile2                                  implemented
 kernelbase.dll CreateFileA                                  tested   tests=conformance:k32_basics,conformance:k32_more,conformance:k32_selfcheck
-kernelbase.dll CreateFileW                                  tested   tests=conformance:k32_more
+kernelbase.dll CreateFileW                                  tested   tests=conformance:k32_more,conformance:m11_kernelbase_files_edges
 kernelbase.dll CreatePseudoConsole                          partial    tests=nt_layer::tests::m9_console_alloc   # D655 item 4: an owned raw host PTY relayed to two pipe or file handles; E_INVALIDARG for NULL out, a size not positive, another object; no hidden pseudo-window (GetConsoleWindow NULL)
 kernelbase.dll DeleteFileA                                  tested   tests=conformance:k32_basics,rtl::path
-kernelbase.dll DeleteFileW                                  tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll DeleteFileW                                  tested   tests=conformance:k32_more,rtl::path,conformance:m11_kernelbase_files_edges
 kernelbase.dll DeviceIoControl                         partial  tests=conformance:m9_copyfile  # D302: file system codes through NtFsControlFile; other device types ERROR_INVALID_PARAMETER (NtDeviceIoControlFile is later)
 kernelbase.dll DisableThreadLibraryCalls                    tested   tests=conformance:k32_delay,conformance:k32_dllmain,conformance:k32_more
 kernelbase.dll DosDateTimeToFileTime                        tested   tests=conformance:k32_more,rtl::time
 kernelbase.dll DuplicateHandle                              tested   tests=conformance:k32_basics
 kernelbase.dll ExitProcess                                  tested   tests=conformance:hello,conformance:k32_basics,conformance:k32_delay,conformance:k32_dllmain,conformance:k32_selfcheck,conformance:k32_user32
-kernelbase.dll ExpandEnvironmentStringsA                    tested   tests=conformance:k32_basics,rtl::env
-kernelbase.dll ExpandEnvironmentStringsW                    tested   tests=conformance:k32_more,rtl::env
+kernelbase.dll ExpandEnvironmentStringsA                    tested   tests=conformance:k32_basics,rtl::env,conformance:m11_kernelbase_files_edges
+kernelbase.dll ExpandEnvironmentStringsW                    tested   tests=conformance:k32_more,rtl::env,conformance:m11_kernelbase_files_edges
 kernelbase.dll ExpungeConsoleCommandHistoryA                implemented   # no console (D57)
 kernelbase.dll ExpungeConsoleCommandHistoryW                implemented   # no console (D57)
 kernelbase.dll FatalAppExitA                                implemented
@@ -304,13 +304,13 @@ kernelbase.dll FileTimeToSystemTime                         tested   tests=confo
 kernelbase.dll FillConsoleOutputAttribute                   tested   tests=conformance:m9_console   # console: on the shadow, clipped at the end, outside 0 (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
 kernelbase.dll FillConsoleOutputCharacterA                  tested   tests=conformance:k32_more   # console: on the shadow through the output code page, clipped at the end, outside 0 (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
 kernelbase.dll FillConsoleOutputCharacterW                  tested   tests=conformance:m9_console   # console: on the shadow, clipped at the end, outside 0 (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
-kernelbase.dll FindClose                                    tested   tests=conformance:k32_basics,conformance:k32_more,conformance:m8b_selfcheck,rtl::wildcard
+kernelbase.dll FindClose                                    tested   tests=conformance:k32_basics,conformance:k32_more,conformance:m8b_selfcheck,rtl::wildcard,conformance:m11_kernelbase_files_own
 kernelbase.dll FindFirstFileA                               tested   tests=conformance:k32_basics,rtl::wildcard
 kernelbase.dll FindFirstFileExA                             implemented
 kernelbase.dll FindFirstFileExW                             tested   tests=conformance:k32_more,rtl::wildcard
-kernelbase.dll FindFirstFileW                               tested   tests=conformance:k32_more,rtl::wildcard
+kernelbase.dll FindFirstFileW                               tested   tests=conformance:k32_more,rtl::wildcard,conformance:m11_kernelbase_files_edges
 kernelbase.dll FindNextFileA                                tested   tests=conformance:k32_basics,rtl::wildcard
-kernelbase.dll FindNextFileW                                tested   tests=conformance:k32_more,rtl::wildcard
+kernelbase.dll FindNextFileW                                tested   tests=conformance:k32_more,rtl::wildcard,conformance:m11_kernelbase_files_edges
 kernelbase.dll FlsAlloc                                     tested   tests=conformance:k32_basics,conformance:k32_selfcheck
 kernelbase.dll FlsFree                                      tested   tests=conformance:k32_basics,conformance:k32_selfcheck
 kernelbase.dll FlsGetValue                                  tested   tests=conformance:k32_basics
@@ -329,7 +329,7 @@ kernelbase.dll FreeLibraryAndExitThread                     tested   tests=confo
 kernelbase.dll GenerateConsoleCtrlEvent                     tested   tests=conformance:m9_console   # console: Ctrl-C/Break to every attached process (group 0) or a process group's, 87 for another event or no such group (D654 item 3); no console: error 6, not 998 (D651 item 6)
 kernelbase.dll GetACP                                       tested   tests=conformance:k32_basics
 kernelbase.dll GetActiveProcessorCount                 partial    # D179: one processor group; group 0 and ALL_PROCESSOR_GROUPS only; other groups ERROR_INVALID_PARAMETER (unverified)
-kernelbase.dll GetCommandLineA                              tested   tests=conformance:k32_basics,conformance:k32_user32,rtl::env
+kernelbase.dll GetCommandLineA                              tested   tests=conformance:k32_basics,conformance:k32_user32,rtl::env,conformance:m11_kernelbase_files_edges
 kernelbase.dll GetCommandLineW                              tested   tests=conformance:k32_more,rtl::env
 kernelbase.dll GetCompressedFileSizeA                       implemented
 kernelbase.dll GetCompressedFileSizeW                       tested   tests=conformance:k32_more,rtl::path
@@ -389,9 +389,9 @@ kernelbase.dll GetDriveTypeW                                tested   tests=confo
 kernelbase.dll GetDynamicTimeZoneInformation                tested   tests=conformance:k32_selfcheck,rtl::time
 kernelbase.dll GetEnvironmentStrings                        tested   tests=conformance:k32_basics,rtl::env   # (alias of GetEnvironmentStringsA)
 kernelbase.dll GetEnvironmentStringsA                       tested   tests=conformance:k32_basics,rtl::env
-kernelbase.dll GetEnvironmentStringsW                       tested   tests=conformance:k32_more,rtl::env
+kernelbase.dll GetEnvironmentStringsW                       tested   tests=conformance:k32_more,rtl::env,conformance:m11_kernelbase_files_own
 kernelbase.dll GetEnvironmentVariableA                      tested   tests=conformance:k32_basics,conformance:k32_selfcheck,rtl::env
-kernelbase.dll GetEnvironmentVariableW                      tested   tests=conformance:k32_more,rtl::env
+kernelbase.dll GetEnvironmentVariableW                      tested   tests=conformance:k32_more,rtl::env,conformance:m11_kernelbase_files_edges
 kernelbase.dll GetErrorMode                                 tested   tests=conformance:k32_more
 kernelbase.dll GetFileAttributesA                           tested   tests=conformance:k32_basics,rtl::path
 kernelbase.dll GetFileAttributesExA                         tested   tests=conformance:k32_basics,rtl::path
@@ -403,9 +403,9 @@ kernelbase.dll GetFileSize                                  tested   tests=confo
 kernelbase.dll GetFileSizeEx                                tested   tests=conformance:k32_basics
 kernelbase.dll GetFileTime                                  tested   tests=conformance:k32_basics
 kernelbase.dll GetFileType                                  tested   tests=conformance:k32_basics
-kernelbase.dll GetFinalPathNameByHandleA                    tested   tests=conformance:k32_more,conformance:prefix_namespace
+kernelbase.dll GetFinalPathNameByHandleA                    tested   tests=conformance:k32_more,conformance:prefix_namespace,conformance:m11_kernelbase_files_edges
 kernelbase.dll GetFinalPathNameByHandleW                    tested   tests=conformance:k32_more,conformance:prefix_namespace
-kernelbase.dll GetFullPathNameA                             tested   tests=conformance:k32_basics,conformance:k32_selfcheck,rtl::path
+kernelbase.dll GetFullPathNameA                             tested   tests=conformance:k32_basics,conformance:k32_selfcheck,rtl::path,conformance:m11_kernelbase_files_edges
 kernelbase.dll GetFullPathNameW                             tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll GetHandleInformation                         tested   tests=conformance:k32_more
 kernelbase.dll GetLargePageMinimum                          implemented   # KUSER_SHARED_DATA.LargePageMinimum, 0: no large pages (D595, D790)
@@ -417,11 +417,11 @@ kernelbase.dll GetLogicalDriveStringsA                      tested   tests=confo
 kernelbase.dll GetLogicalDriveStringsW                      tested   tests=conformance:prefix_namespace
 kernelbase.dll GetLongPathNameA                             tested   tests=conformance:k32_basics,rtl::path
 kernelbase.dll GetLongPathNameW                             tested   tests=conformance:k32_more,rtl::path
-kernelbase.dll GetModuleFileNameA                           tested   tests=conformance:k32_basics
-kernelbase.dll GetModuleFileNameW                           tested   tests=conformance:k32_basics,conformance:k32_more
+kernelbase.dll GetModuleFileNameA                           tested   tests=conformance:k32_basics,conformance:m11_kernelbase_modules_edges
+kernelbase.dll GetModuleFileNameW                           tested   tests=conformance:k32_basics,conformance:k32_more,conformance:m11_kernelbase_modules_edges
 kernelbase.dll GetModuleHandleA                             tested   tests=conformance:k32_basics,conformance:k32_delay,conformance:k32_dllmain,conformance:k32_selfcheck,conformance:k32_user32
 kernelbase.dll GetModuleHandleExA                           tested   tests=conformance:k32_basics
-kernelbase.dll GetModuleHandleExW                           tested   tests=conformance:k32_more
+kernelbase.dll GetModuleHandleExW                           tested   tests=conformance:k32_more,conformance:m11_kernelbase_modules_edges
 kernelbase.dll GetModuleHandleW                             tested   tests=conformance:k32_basics
 kernelbase.dll GetNativeSystemInfo                          tested   tests=conformance:k32_more,rtl::version
 kernelbase.dll GetNumberOfConsoleInputEvents                tested   tests=conformance:k32_more   # console: the terminal's bytes parsed, then the records counted (D652 item 4); no console: error 6 (D57)
@@ -433,7 +433,7 @@ kernelbase.dll GetProcessHeaps                              tested   tests=confo
 kernelbase.dll GetProductInfo                               implemented
 kernelbase.dll GetShortPathNameA                            implemented
 kernelbase.dll GetShortPathNameW                            implemented
-kernelbase.dll GetStartupInfoA                              tested   tests=conformance:k32_basics
+kernelbase.dll GetStartupInfoA                              tested   tests=conformance:k32_basics,conformance:m11_kernelbase_threads_edges
 kernelbase.dll GetStartupInfoW                              tested   tests=conformance:k32_more
 kernelbase.dll GetStdHandle                                 tested   tests=conformance:hello,conformance:k32_basics,conformance:k32_more
 kernelbase.dll GetSystemDirectoryA                          tested   tests=conformance:k32_more,rtl::path
@@ -449,8 +449,8 @@ kernelbase.dll GetSystemWow64Directory2A               tested   tests=conformanc
 kernelbase.dll GetSystemWow64Directory2W               tested   tests=conformance:m11_wow64_kernel32
 kernelbase.dll GetSystemWow64DirectoryA                tested   tests=conformance:m11_wow64_kernel32
 kernelbase.dll GetSystemWow64DirectoryW                tested   tests=conformance:m11_wow64_kernel32
-kernelbase.dll GetTempFileNameA                             tested   tests=conformance:k32_more,rtl::path
-kernelbase.dll GetTempFileNameW                             tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll GetTempFileNameA                             tested   tests=conformance:k32_more,rtl::path,conformance:m11_kernelbase_files_edges
+kernelbase.dll GetTempFileNameW                             tested   tests=conformance:k32_more,rtl::path,conformance:m11_kernelbase_files_edges
 kernelbase.dll GetTempPath2A                                implemented
 kernelbase.dll GetTempPath2W                                implemented
 kernelbase.dll GetTempPathA                                 implemented
@@ -467,7 +467,7 @@ kernelbase.dll GetVolumeInformationA                        implemented
 kernelbase.dll GetVolumeInformationByHandleW                implemented
 kernelbase.dll GetVolumeInformationW                        tested   tests=conformance:k32_more,conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # with the label SetVolumeLabel gave (D1304); the refused roots and short buffers as run 2 has them (D1416)
 kernelbase.dll GetVolumePathNameA                           tested   tests=conformance:prefix_namespace   # the codes of no path, no room and a defined letter as run 2 has them (D1416)
-kernelbase.dll GetVolumePathNameW                           tested   tests=conformance:k32_more,conformance:prefix_namespace   # the codes of no path, no room and a defined letter as run 2 has them (D1416)
+kernelbase.dll GetVolumePathNameW                           tested   tests=conformance:k32_more,conformance:prefix_namespace,conformance:m11_kernelbase_files_edges   # the codes of no path, no room and a defined letter as run 2 has them (D1416)
 kernelbase.dll GetWindowsDirectoryA                         tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll GetWindowsDirectoryW                         implemented
 kernelbase.dll GlobalAlloc                                  tested   tests=conformance:k32_basics,conformance:k32_more
@@ -476,13 +476,13 @@ kernelbase.dll GlobalFix                                    implemented
 kernelbase.dll GlobalFlags                                  tested   tests=conformance:k32_more
 kernelbase.dll GlobalFree                                   tested   tests=conformance:k32_basics,conformance:k32_more
 kernelbase.dll GlobalHandle                                 tested   tests=conformance:k32_more
-kernelbase.dll GlobalLock                                   tested   tests=conformance:k32_more
+kernelbase.dll GlobalLock                                   tested   tests=conformance:k32_more,conformance:m11_kernelbase_threads_edges
 kernelbase.dll GlobalMemoryStatus                           implemented
 kernelbase.dll GlobalMemoryStatusEx                         tested   tests=conformance:k32_more,rtl::heap
 kernelbase.dll GlobalReAlloc                                tested   tests=conformance:k32_more
 kernelbase.dll GlobalSize                                   tested   tests=conformance:k32_basics,conformance:k32_more
 kernelbase.dll GlobalUnfix                                  implemented
-kernelbase.dll GlobalUnlock                                 tested   tests=conformance:k32_more
+kernelbase.dll GlobalUnlock                                 tested   tests=conformance:k32_more,conformance:m11_kernelbase_threads_edges
 kernelbase.dll GlobalUnWire                                 implemented
 kernelbase.dll GlobalWire                                   implemented
 kernelbase.dll HeapCompact                                  partial  tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1277: RtlCompactHeap; free blocks are never joined (D48); the last error stays on success (run 2, D1416); ERROR_INVALID_HANDLE for what is no heap is inferred
@@ -498,8 +498,8 @@ kernelbase.dll IsBadCodePtr                                 tested   tests=confo
 kernelbase.dll IsBadHugeReadPtr                             tested   tests=conformance:k32_more,rtl::heap
 kernelbase.dll IsBadHugeWritePtr                            tested   tests=conformance:k32_more,rtl::heap
 kernelbase.dll IsBadReadPtr                                 tested   tests=conformance:k32_more,rtl::heap
-kernelbase.dll IsBadStringPtrA                              tested   tests=conformance:k32_more,rtl::heap
-kernelbase.dll IsBadStringPtrW                              tested   tests=conformance:k32_more,rtl::heap
+kernelbase.dll IsBadStringPtrA                              tested   tests=conformance:k32_more,rtl::heap,conformance:m11_kernelbase_threads_edges
+kernelbase.dll IsBadStringPtrW                              tested   tests=conformance:k32_more,rtl::heap,conformance:m11_kernelbase_threads_edges
 kernelbase.dll IsBadWritePtr                                tested   tests=conformance:k32_more,rtl::heap,conformance:k32_rwx
 kernelbase.dll IsDebuggerPresent                            tested   tests=conformance:k32_more,conformance:m11_b_p18_attach,conformance:m11_b_p18_wow64_attach
 kernelbase.dll IsProcessorFeaturePresent                    tested   tests=conformance:k32_more,rtl::version
@@ -509,8 +509,8 @@ kernelbase.dll IsWow64Process                               tested   tests=confo
 kernelbase.dll IsWow64Process2                              tested   tests=conformance:k32_more,conformance:m11_environment_width
 kernelbase.dll LoadLibraryA                                 tested   tests=conformance:k32_basics,conformance:k32_dllmain
 kernelbase.dll LoadLibraryExA                               partial  tests=conformance:k32_more,conformance:image_sections,conformance:m11_k32_datafile   # data-file and image-resource loads mapped behind tagged handles, of any machine (D1119, D1158); DONT_RESOLVE_DLL_REFERENCES NOT_SUPPORTED; LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR searched for dependencies, which take the search flags (D445)
-kernelbase.dll LoadLibraryExW                               partial  tests=conformance:image_sections,conformance:m11_pspc_gaps,runtime::modules,conformance:m11_k32_datafile   # data-file and image-resource loads mapped behind tagged handles, of any machine (D1119, D1158), whose search directories end at a `;` (run 2, D1416); DONT_RESOLVE_DLL_REFERENCES NOT_SUPPORTED; LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR searched for dependencies (a full path required), which take the search flags (D445); LOAD_WITH_ALTERED_SEARCH_PATH with a path searches the DLL's directory, then System32, for them (D957)
-kernelbase.dll LoadLibraryW                                 tested   tests=conformance:k32_more
+kernelbase.dll LoadLibraryExW                               partial  tests=conformance:image_sections,conformance:m11_pspc_gaps,runtime::modules,conformance:m11_k32_datafile,conformance:m11_kernelbase_modules_edges   # data-file and image-resource loads mapped behind tagged handles, of any machine (D1119, D1158), whose search directories end at a `;` (run 2, D1416); DONT_RESOLVE_DLL_REFERENCES NOT_SUPPORTED; LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR searched for dependencies (a full path required), which take the search flags (D445); LOAD_WITH_ALTERED_SEARCH_PATH with a path searches the DLL's directory, then System32, for them (D957)
+kernelbase.dll LoadLibraryW                                 tested   tests=conformance:k32_more,conformance:m11_kernelbase_modules_edges
 kernelbase.dll LoadPackagedLibrary                          tested   tests=conformance:k32_more
 kernelbase.dll LocalAlloc                                   tested   tests=conformance:k32_basics,conformance:k32_more
 kernelbase.dll LocalCompact                                 implemented
@@ -519,12 +519,12 @@ kernelbase.dll LocalFileTimeToLocalSystemTime               tested   tests=confo
 kernelbase.dll LocalFlags                                   tested   tests=conformance:k32_more
 kernelbase.dll LocalFree                                    tested   tests=conformance:k32_basics,conformance:k32_more
 kernelbase.dll LocalHandle                                  tested   tests=conformance:k32_more
-kernelbase.dll LocalLock                                    tested   tests=conformance:k32_more
+kernelbase.dll LocalLock                                    tested   tests=conformance:k32_more,conformance:m11_kernelbase_threads_edges
 kernelbase.dll LocalReAlloc                                 tested   tests=conformance:k32_more
 kernelbase.dll LocalShrink                                  implemented
 kernelbase.dll LocalSize                                    tested   tests=conformance:k32_basics,conformance:k32_more
 kernelbase.dll LocalSystemTimeToLocalFileTime               tested   tests=conformance:k32_selfcheck,rtl::time
-kernelbase.dll LocalUnlock                                  tested   tests=conformance:k32_more
+kernelbase.dll LocalUnlock                                  tested   tests=conformance:k32_more,conformance:m11_kernelbase_threads_edges
 kernelbase.dll LockFile                                     tested   tests=conformance:k32_basics,conformance:k32_selfcheck,conformance:m9_locks
 kernelbase.dll LockFileEx                                   tested   tests=conformance:k32_more,nt_layer::tests::m4,conformance:m9_locks
 # Path helpers (M9 Task 22, D325, D327): shlwapi's legacy set and
@@ -638,7 +638,7 @@ kernelbase.dll ReadConsoleW                                 tested   tests=confo
 kernelbase.dll ReadFile                                  tested   tests=conformance:k32_basics,conformance:k32_selfcheck,conformance:m9_uring,conformance:m9_uring_held   # D260: an OVERLAPPED is the request's IO_STATUS_BLOCK, offset and event (low bit: no port context), ERROR_IO_PENDING only for a pending request; nothing of the wrapper's frame outlives the call (m9_uring_held frame family)
 kernelbase.dll ReadFileEx                                tested   tests=conformance:m9_uring,conformance:m9_uring_held,conformance:m9_uring_disabled   # D260: the completion routine runs on the initiating thread at an alertable wait through kernelbase's APC bridge; a NULL routine is ERROR_INVALID_PARAMETER (minwine's choice); the routine of a thread that exited is lost (D258); native behaviour unverified
 kernelbase.dll RemoveDirectoryA                             tested   tests=conformance:k32_basics,rtl::path
-kernelbase.dll RemoveDirectoryW                             tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll RemoveDirectoryW                             tested   tests=conformance:k32_more,rtl::path,conformance:m11_kernelbase_files_edges
 kernelbase.dll RemoveDllDirectory                      partial    # D179: a live slot cookie removes the directory; any other cookie is ERROR_INVALID_PARAMETER (unverified)
 kernelbase.dll ResizePseudoConsole                          tested   tests=nt_layer::tests::m9_console_alloc   # D655 item 4: the PTY's size and the record's; WINDOW_BUFFER_SIZE_EVENT with ENABLE_WINDOW_INPUT
 kernelbase.dll ScrollConsoleScreenBufferA                   implemented   # console: on the shadow, fill through the output code page, clip (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
@@ -668,18 +668,18 @@ kernelbase.dll SetCurrentDirectoryA                         tested   tests=confo
 kernelbase.dll SetCurrentDirectoryW                         tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll SetDefaultDllDirectories                     tested   tests=conformance:k32_more
 kernelbase.dll SetDllDirectoryA                             partial  tests=conformance:m11_dll_directory   # D908: the directory (kept as given, made absolute at each load) is searched after the application directory and before System32 by loads without search flags, delay loads and later static imports, and by LOAD_LIBRARY_SEARCH_USER_DIRS/_DEFAULT_DIRS; NULL restores the default order with the current directory after System32, "" sets none and leaves the current directory out (D912); observed in native run 49848658812 except the current directory's rank (documented)
-kernelbase.dll SetDllDirectoryW                             partial  tests=conformance:m11_dll_directory,conformance:k32_more   # D908: the directory (kept as given, made absolute at each load) is searched after the application directory and before System32 by loads without search flags, delay loads and later static imports, and by LOAD_LIBRARY_SEARCH_USER_DIRS/_DEFAULT_DIRS; NULL restores the default order with the current directory after System32, "" sets none and leaves the current directory out (D912); observed in native run 49848658812 except the current directory's rank (documented)
+kernelbase.dll SetDllDirectoryW                             partial  tests=conformance:m11_dll_directory,conformance:k32_more,conformance:m11_kernelbase_modules_edges   # D908: the directory (kept as given, made absolute at each load) is searched after the application directory and before System32 by loads without search flags, delay loads and later static imports, and by LOAD_LIBRARY_SEARCH_USER_DIRS/_DEFAULT_DIRS; NULL restores the default order with the current directory after System32, "" sets none and leaves the current directory out (D912); observed in native run 49848658812 except the current directory's rank (documented)
 kernelbase.dll SetDynamicTimeZoneInformation                tested   tests=conformance:k32_selfcheck,rtl::time
 kernelbase.dll SetEndOfFile                                 tested   tests=conformance:k32_basics
-kernelbase.dll SetEnvironmentStringsW                       tested   tests=conformance:k32_more,rtl::env
+kernelbase.dll SetEnvironmentStringsW                       tested   tests=conformance:k32_more,rtl::env,conformance:m11_kernelbase_files_edges
 kernelbase.dll SetEnvironmentVariableA                      tested   tests=conformance:k32_basics,rtl::env
-kernelbase.dll SetEnvironmentVariableW                      tested   tests=conformance:k32_more,rtl::env
+kernelbase.dll SetEnvironmentVariableW                      tested   tests=conformance:k32_more,rtl::env,conformance:m11_kernelbase_files_edges
 kernelbase.dll SetErrorMode                                 tested   tests=conformance:k32_more
 kernelbase.dll SetFileApisToANSI                            tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll SetFileApisToOEM                             tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll SetFileAttributesA                           tested   tests=conformance:k32_basics,rtl::path
 kernelbase.dll SetFileAttributesW                           tested   tests=conformance:k32_more,rtl::path
-kernelbase.dll SetFileInformationByHandle                   partial  tests=conformance:k32_more   # basic, rename (ex), disposition (ex), allocation, end of file
+kernelbase.dll SetFileInformationByHandle                   partial  tests=conformance:k32_more,conformance:m11_kernelbase_files_edges   # basic, rename (ex), disposition (ex), allocation, end of file
 kernelbase.dll SetFilePointer                               tested   tests=conformance:k32_basics,conformance:k32_selfcheck
 kernelbase.dll SetFilePointerEx                             tested   tests=conformance:k32_basics
 kernelbase.dll SetFileTime                                  tested   tests=conformance:k32_basics
@@ -716,7 +716,7 @@ kernelbase.dll UnlockFile                                   tested   tests=confo
 kernelbase.dll UnlockFileEx                                 tested   tests=conformance:k32_more,conformance:m9_locks
 kernelbase.dll VerifyConsoleIoHandle                        implemented   # no console (D57)
 kernelbase.dll VerifyVersionInfoA                           tested   tests=conformance:k32_more,rtl::version
-kernelbase.dll VerifyVersionInfoW                           tested   tests=conformance:k32_more,rtl::version
+kernelbase.dll VerifyVersionInfoW                           tested   tests=conformance:k32_more,rtl::version,conformance:m11_kernelbase_resources_edges
 kernelbase.dll VirtualAlloc                                 tested   tests=conformance:k32_basics,rtl::heap,conformance:k32_rwx
 kernelbase.dll VirtualAllocEx                               tested   tests=conformance:k32_more,rtl::heap
 kernelbase.dll VirtualAllocExNuma                           implemented
@@ -725,7 +725,7 @@ kernelbase.dll VirtualAlloc2FromApp                         partial  tests=confo
 kernelbase.dll VirtualFree                                  tested   tests=conformance:k32_basics,rtl::heap
 kernelbase.dll VirtualFreeEx                                tested   tests=conformance:k32_more,rtl::heap
 kernelbase.dll VirtualLock                                  partial  tests=conformance:m11_k32_memory,conformance:m9_write_watch,runtime::vm::residency,runtime::local::tests,nt_abi::tests   # D1111, D1156: locked on the host within the working set minimum less 6 pages and RLIMIT_MEMLOCK; PAGE_GUARD not emulated
-kernelbase.dll VirtualProtect                               tested   tests=conformance:k32_basics,rtl::heap,conformance:k32_rwx
+kernelbase.dll VirtualProtect                               tested   tests=conformance:k32_basics,rtl::heap,conformance:k32_rwx,conformance:m11_kernelbase_threads_edges
 kernelbase.dll VirtualProtectEx                             tested   tests=conformance:k32_more,rtl::heap
 kernelbase.dll VirtualQuery                                 tested   tests=conformance:k32_basics,rtl::heap,conformance:k32_rwx
 kernelbase.dll VirtualQueryEx                               tested   tests=conformance:k32_more,rtl::heap
@@ -763,7 +763,7 @@ kernelbase.dll CallbackMayRunLong                       tested   tests=conforman
 kernelbase.dll CreateEventA                             tested   tests=conformance:k32_threads
 kernelbase.dll CreateEventExA                           tested   tests=conformance:k32_threads
 kernelbase.dll CreateEventExW                           tested   tests=conformance:k32_threads
-kernelbase.dll CreateEventW                             tested   tests=conformance:k32_threads,conformance:m11_name_race,conformance:m11_wow64_name_race
+kernelbase.dll CreateEventW                             tested   tests=conformance:k32_threads,conformance:m11_name_race,conformance:m11_wow64_name_race,conformance:m11_kernelbase_threads_edges
 kernelbase.dll CreateMutexA                             tested   tests=conformance:k32_threads
 kernelbase.dll CreateMutexExA                           tested   tests=conformance:k32_threads
 kernelbase.dll CreateMutexExW                           tested   tests=conformance:k32_threads
@@ -785,7 +785,7 @@ kernelbase.dll EnterSynchronizationBarrier              tested   tests=conforman
 kernelbase.dll GetCurrentThreadStackLimits              tested   tests=conformance:k32_threads
 kernelbase.dll GetExitCodeThread                        tested   tests=conformance:k32_threads
 kernelbase.dll GetProcessIdOfThread                     tested   tests=conformance:k32_threads
-kernelbase.dll GetThreadDescription                     tested   tests=conformance:k32_threads,conformance:m6_selfcheck,conformance:m11_nd_thread
+kernelbase.dll GetThreadDescription                     tested   tests=conformance:k32_threads,conformance:m6_selfcheck,conformance:m11_nd_thread,conformance:m11_kernelbase_threads_edges
 kernelbase.dll GetThreadIOPendingFlag                   tested   tests=conformance:k32_threads
 kernelbase.dll GetThreadId                              tested   tests=conformance:k32_threads
 kernelbase.dll GetThreadIdealProcessorEx                tested   tests=conformance:k32_threads,conformance:m6_selfcheck
@@ -796,15 +796,15 @@ kernelbase.dll InitOnceComplete                         tested   tests=conforman
 kernelbase.dll InitOnceExecuteOnce                      tested   tests=conformance:k32_locks
 kernelbase.dll InitializeSynchronizationBarrier         tested   tests=conformance:k32_locks
 kernelbase.dll IsThreadAFiber                           tested   tests=conformance:k32_threads,conformance:m11_fibers   # TEB.SameTebFlags.HasFiberData, set from ConvertThreadToFiber to ConvertFiberToThread (inferred, D795)
-kernelbase.dll ConvertThreadToFiber                     tested   tests=conformance:m11_fibers   # as ConvertThreadToFiberEx with no flags (D795)
+kernelbase.dll ConvertThreadToFiber                     tested   tests=conformance:m11_fibers,conformance:m11_kernelbase_threads_edges   # as ConvertThreadToFiberEx with no flags (D795)
 kernelbase.dll ConvertThreadToFiberEx                   partial  tests=conformance:m11_fibers   # the thread's first fiber on its own stack, with its FLS values; a second call ERROR_ALREADY_FIBER, an unknown flag 87 (inferred, D795)
 kernelbase.dll CreateFiber                              tested   tests=conformance:m11_fibers   # CreateFiberEx with dwStackSize the commit size (Learn) (D795)
 kernelbase.dll CreateFiberEx                            partial  tests=conformance:m11_fibers,rtl::fiber   # sizes as Learn's Thread Stack Size; the stack reserved and committed but for its lowest page, as a thread's; starts at ntdll RtlUserFiberStart (D795)
 kernelbase.dll SwitchToFiber                            partial  tests=conformance:m11_fibers   # nonvolatile registers, XMM6-15, MXCSR and the x87 control word on every switch; the TEB stack fields, FlsData, GuaranteedStackBytes and FiberData; not the activation-context stack (D795)
-kernelbase.dll DeleteFiber                              tested   tests=conformance:m11_fibers   # the running fiber: ExitThread(1), the code inferred; another: its FLS callbacks, values, stack and block freed (D795)
+kernelbase.dll DeleteFiber                              tested   tests=conformance:m11_fibers,conformance:m11_kernelbase_threads_edges   # the running fiber: ExitThread(1), the code inferred; another: its FLS callbacks, values, stack and block freed (D795)
 kernelbase.dll ConvertFiberToThread                     partial  tests=conformance:m11_fibers   # frees the running fiber's block (Learn); on a plain thread ERROR_ALREADY_THREAD (inferred, D795)
 kernelbase.dll OpenEventA                               tested   tests=conformance:k32_threads
-kernelbase.dll OpenEventW                               tested   tests=conformance:k32_threads
+kernelbase.dll OpenEventW                               tested   tests=conformance:k32_threads,conformance:m11_kernelbase_threads_edges
 kernelbase.dll OpenMutexA                               tested   tests=conformance:k32_threads
 kernelbase.dll OpenMutexW                               tested   tests=conformance:k32_threads
 kernelbase.dll OpenSemaphoreA                           tested   tests=conformance:k32_threads
@@ -825,7 +825,7 @@ kernelbase.dll SetThreadIdealProcessor                  tested   tests=conforman
 kernelbase.dll SetThreadIdealProcessorEx                tested   tests=conformance:m6_selfcheck
 kernelbase.dll SetThreadPriority                        tested   tests=conformance:k32_threads
 kernelbase.dll SetThreadPriorityBoost                   tested   tests=conformance:k32_threads
-kernelbase.dll SetThreadStackGuarantee                  tested   tests=conformance:k32_threads
+kernelbase.dll SetThreadStackGuarantee                  tested   tests=conformance:k32_threads,conformance:m11_kernelbase_threads_edges
 kernelbase.dll SetThreadpoolStackInformation            tested   tests=conformance:k32_pool
 kernelbase.dll SetThreadpoolThreadMinimum               tested   tests=conformance:k32_pool
 kernelbase.dll SignalObjectAndWait                      tested   tests=conformance:k32_threads,conformance:m9_apc,conformance:m9_apc_unhandled
@@ -2203,7 +2203,7 @@ ntdll.dll LdrFindResourceDirectory_U partial tests=conformance:ntdll_resources_s
 ntdll.dll LdrFindResourceEx_U partial tests=conformance:ntdll_resources_subset,conformance:m9_mui,rtl::mui # D181: loaded images; the language order and an LN image's MUI satellites of m9_mui_probe r2 (D668 item 3, replacing D196's default); no data-file handle (LoadLibraryEx data-file flags, Task 46); undocumented Ldr ABI/errors beyond r2 unverified
 ntdll.dll LdrFindResource_U partial tests=conformance:ntdll_resources_subset,conformance:m9_mui,rtl::mui,conformance:m11_k32_datafile # D181: loaded images; the language order and an LN image's MUI satellites of m9_mui_probe r2 (D668 item 3, replacing D196's default); data-file and image-resource handles without MUI satellites (D1119); undocumented Ldr ABI/errors beyond r2 unverified
 kernelbase.dll FindResourceA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m11_k32_datafile # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); data-file and image-resource handles (D1119), without MUI satellites; no MUI/full language fallback
-kernelbase.dll FindResourceW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m9_mui,conformance:m11_k32_datafile # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); the language order and MUI satellites of m9_mui_probe r2 (D668 item 3); data-file and image-resource handles (D1119), without MUI satellites
+kernelbase.dll FindResourceW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m9_mui,conformance:m11_k32_datafile,conformance:m11_kernelbase_resources_edges # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); the language order and MUI satellites of m9_mui_probe r2 (D668 item 3); data-file and image-resource handles (D1119), without MUI satellites
 kernelbase.dll FindResourceExA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m11_k32_datafile # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); data-file and image-resource handles (D1119), without MUI satellites; no MUI/full language fallback
 kernelbase.dll FindResourceExW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m9_mui,conformance:m11_k32_datafile # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); the language order and MUI satellites of m9_mui_probe r2 (D668 item 3); data-file and image-resource handles (D1119), without MUI satellites
 kernelbase.dll LoadResource partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m11_k32_datafile # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); data-file and image-resource handles (D1119), without MUI satellites; no MUI/full language fallback
@@ -2212,11 +2212,11 @@ kernelbase.dll SizeofResource partial tests=conformance:k32_resources,conformanc
 kernelbase.dll FreeResource tested tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: documented image-data pointer / obsolete FALSE no-op contract; no Windows execution claimed
 kernelbase.dll EnumResourceTypesA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m11_k32_datafile # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); data-file and image-resource handles (D1119), without MUI satellites; no MUI/full language fallback
 kernelbase.dll EnumResourceTypesW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m11_k32_datafile # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); data-file and image-resource handles (D1119), without MUI satellites; no MUI/full language fallback
-kernelbase.dll EnumResourceTypesExA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m11_k32_datafile # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); data-file and image-resource handles (D1119), without MUI satellites; no MUI/full language fallback
+kernelbase.dll EnumResourceTypesExA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m11_k32_datafile,conformance:m11_kernelbase_resources_edges # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); data-file and image-resource handles (D1119), without MUI satellites; no MUI/full language fallback
 kernelbase.dll EnumResourceTypesExW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m11_k32_datafile # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); data-file and image-resource handles (D1119), without MUI satellites; no MUI/full language fallback
 kernelbase.dll EnumResourceNamesA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m11_k32_datafile # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); data-file and image-resource handles (D1119), without MUI satellites; no MUI/full language fallback
 kernelbase.dll EnumResourceNamesW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m11_k32_datafile # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); data-file and image-resource handles (D1119), without MUI satellites; no MUI/full language fallback
-kernelbase.dll EnumResourceNamesExA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m11_k32_datafile # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); data-file and image-resource handles (D1119), without MUI satellites; no MUI/full language fallback
+kernelbase.dll EnumResourceNamesExA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m11_k32_datafile,conformance:m11_kernelbase_resources_edges # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); data-file and image-resource handles (D1119), without MUI satellites; no MUI/full language fallback
 kernelbase.dll EnumResourceNamesExW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m11_k32_datafile # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); data-file and image-resource handles (D1119), without MUI satellites; no MUI/full language fallback
 kernelbase.dll EnumResourceLanguagesA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m11_k32_datafile # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); data-file and image-resource handles (D1119), without MUI satellites; no MUI/full language fallback
 kernelbase.dll EnumResourceLanguagesW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m11_k32_datafile # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); data-file and image-resource handles (D1119), without MUI satellites; no MUI/full language fallback
@@ -2224,14 +2224,14 @@ kernelbase.dll EnumResourceLanguagesExA partial tests=conformance:k32_resources,
 kernelbase.dll EnumResourceLanguagesExW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m11_k32_datafile # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); data-file and image-resource handles (D1119), without MUI satellites; no MUI/full language fallback
 
 # D181 version-file checkpoint, real fixture subset tests; no native Windows run.
-kernelbase.dll GetFileVersionInfoA partial tests=conformance:k32_file_version_subset,conformance:m11_file_version_large,pe_core::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge; a bare name searched in the standard order (D902); A size 2n+4 with ANSI string copies in the room (D767); reads only the headers and the resource section, files of any size (D834); no resource directory 1813 (D834); failure details unverified
-kernelbase.dll GetFileVersionInfoW partial tests=conformance:m11_file_version_search,conformance:k32_file_version_subset,conformance:m11_file_version_large,conformance:m10_dxvk_imports,pe_core::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge; a bare name searched in the standard order (D902); W size 2n+4 as A's, the room after a W copy zeroed (inferred, D768); reads only the headers and the resource section, files of any size (D834); no resource directory 1813 (D834); failure details unverified
-kernelbase.dll GetFileVersionInfoExA partial tests=conformance:k32_file_version_subset,pe_core::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge; a bare name searched in the standard order (D902); A size 2n+4 with ANSI string copies in the room (D767); reads only the headers and the resource section, files of any size (D834); no resource directory 1813 (D834); failure details unverified
-kernelbase.dll GetFileVersionInfoExW partial tests=conformance:k32_file_version_subset,pe_core::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge; a bare name searched in the standard order (D902); W size 2n+4 as A's, the room after a W copy zeroed (inferred, D768); reads only the headers and the resource section, files of any size (D834); no resource directory 1813 (D834); failure details unverified
-kernelbase.dll GetFileVersionInfoSizeA partial tests=conformance:m11_file_version_search,conformance:k32_file_version_subset,conformance:m11_file_version_large,pe_core::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge; a bare name searched in the standard order (D902); A size 2n+4 with ANSI string copies in the room (D767); reads only the headers and the resource section, files of any size (D834); no resource directory 1813 (D834); failure details unverified
-kernelbase.dll GetFileVersionInfoSizeW partial tests=conformance:m11_file_version_search,conformance:k32_file_version_subset,conformance:m11_file_version_large,conformance:m10_dxvk_imports,pe_core::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge; a bare name searched in the standard order (D902); W size 2n+4 as A's, the room after a W copy zeroed (inferred, D768); reads only the headers and the resource section, files of any size (D834); no resource directory 1813 (D834); failure details unverified
-kernelbase.dll GetFileVersionInfoSizeExA partial tests=conformance:k32_file_version_subset,pe_core::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge; a bare name searched in the standard order (D902); A size 2n+4 with ANSI string copies in the room (D767); reads only the headers and the resource section, files of any size (D834); no resource directory 1813 (D834); failure details unverified
-kernelbase.dll GetFileVersionInfoSizeExW partial tests=conformance:m11_file_version_search,conformance:k32_file_version_subset,pe_core::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge; a bare name searched in the standard order (D902); W size 2n+4 as A's, the room after a W copy zeroed (inferred, D768); reads only the headers and the resource section, files of any size (D834); no resource directory 1813 (D834); failure details unverified
+kernelbase.dll GetFileVersionInfoA partial tests=conformance:k32_file_version_subset,conformance:m11_file_version_large,pe_core::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge; a bare name searched in the standard order (D902); size twice n rounded up to 4, plus 4, with ANSI string copies in the room (D767, D1446); reads only the headers and the resource section, files of any size (D834); no resource directory 1813 (D834); failure details unverified
+kernelbase.dll GetFileVersionInfoW partial tests=conformance:m11_file_version_search,conformance:k32_file_version_subset,conformance:m11_file_version_large,conformance:m10_dxvk_imports,pe_core::resource_file::tests,conformance:m11_kernelbase_resources_edges # D181: PE32+ RT_VERSION ID1; no MUI merge; a bare name searched in the standard order (D902); W size and room as A's (D1446); reads only the headers and the resource section, files of any size (D834); no resource directory 1813 (D834); failure details unverified
+kernelbase.dll GetFileVersionInfoExA partial tests=conformance:k32_file_version_subset,pe_core::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge; a bare name searched in the standard order (D902); size twice n rounded up to 4, plus 4, with ANSI string copies in the room (D767, D1446); reads only the headers and the resource section, files of any size (D834); no resource directory 1813 (D834); failure details unverified
+kernelbase.dll GetFileVersionInfoExW partial tests=conformance:k32_file_version_subset,pe_core::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge; a bare name searched in the standard order (D902); W size and room as A's (D1446); reads only the headers and the resource section, files of any size (D834); no resource directory 1813 (D834); failure details unverified
+kernelbase.dll GetFileVersionInfoSizeA partial tests=conformance:m11_file_version_search,conformance:k32_file_version_subset,conformance:m11_file_version_large,pe_core::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge; a bare name searched in the standard order (D902); size twice n rounded up to 4, plus 4, with ANSI string copies in the room (D767, D1446); reads only the headers and the resource section, files of any size (D834); no resource directory 1813 (D834); failure details unverified
+kernelbase.dll GetFileVersionInfoSizeW partial tests=conformance:m11_file_version_search,conformance:k32_file_version_subset,conformance:m11_file_version_large,conformance:m10_dxvk_imports,pe_core::resource_file::tests,conformance:m11_kernelbase_resources_edges # D181: PE32+ RT_VERSION ID1; no MUI merge; a bare name searched in the standard order (D902); W size and room as A's (D1446); reads only the headers and the resource section, files of any size (D834); no resource directory 1813 (D834); failure details unverified
+kernelbase.dll GetFileVersionInfoSizeExA partial tests=conformance:k32_file_version_subset,pe_core::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge; a bare name searched in the standard order (D902); size twice n rounded up to 4, plus 4, with ANSI string copies in the room (D767, D1446); reads only the headers and the resource section, files of any size (D834); no resource directory 1813 (D834); failure details unverified
+kernelbase.dll GetFileVersionInfoSizeExW partial tests=conformance:m11_file_version_search,conformance:k32_file_version_subset,pe_core::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge; a bare name searched in the standard order (D902); W size and room as A's (D1446); reads only the headers and the resource section, files of any size (D834); no resource directory 1813 (D834); failure details unverified
 kernelbase.dll VerFindFileA partial tests=conformance:k32_file_version_subset # D181: private app-directory placement only; no shared-system/search/in-use detection; invalid-argument codes unverified
 kernelbase.dll VerFindFileW partial tests=conformance:k32_file_version_subset # D181: private app-directory placement only; no shared-system/search/in-use detection; invalid-argument codes unverified
 
@@ -2448,9 +2448,9 @@ kernelbase.dll OpenProcessToken                        partial  tests=conformanc
 kernelbase.dll GetTokenInformation                     partial  tests=conformance:m9_second_instance,conformance:m11_token_user,nt_layer::tokens   # NtQueryInformationToken (D543, D794, D1300): the classes without an answer ERROR_CALL_NOT_IMPLEMENTED
 kernelbase.dll GetSidSubAuthority                      implemented   # D543: the address of sub-authority n, unchecked, last error 0 (as on Windows)
 kernelbase.dll GetSidSubAuthorityCount                 implemented   # D543: the address of the count, last error 0
-kernelbase.dll CopySid                                 tested   tests=conformance:m11_security_gaps   # the source's GetLengthSid bytes when they fit, not checked; ERROR_INSUFFICIENT_BUFFER otherwise (D802, D806)
+kernelbase.dll CopySid                                 tested   tests=conformance:m11_security_gaps,conformance:m11_kernelbase_security_own   # the source's GetLengthSid bytes when they fit, not checked; ERROR_INSUFFICIENT_BUFFER otherwise (D802, D806)
 kernelbase.dll CreateWellKnownSid                      tested   tests=conformance:m11_security_gaps   # WELL_KNOWN_SID_TYPE 0-99 as native run 48735496584 showed; a domain type without DomainSid ERROR_INVALID_PARAMETER (D802, D806)
-kernelbase.dll EqualSid                                tested   tests=conformance:m11_token_user   # byte equality of two valid SIDs; ERROR_INVALID_SID otherwise, inferred (D794)
+kernelbase.dll EqualSid                                tested   tests=conformance:m11_token_user,conformance:m11_kernelbase_security_edges   # the bytes of both, valid or not (run B28, D1445)
 kernelbase.dll GetLengthSid                            implemented   # 8 + 4 * SubAuthorityCount, unchecked (D794)
 kernelbase.dll IsValidSid                              implemented   # revision 1, at most 15 sub-authorities (D794)
 kernelbase.dll QueryFullProcessImageNameW              partial  tests=conformance:m9_second_instance,nt_layer::family::tests   # D543: the process itself and family members, as GetModuleFileNameW(0) gives it there; flags 0 only (PROCESS_NAME_NATIVE ERROR_INVALID_PARAMETER); another member's path over 1,023 units ERROR_FILENAME_EXCED_RANGE
@@ -2495,7 +2495,7 @@ kernelbase.dll CreateThreadpoolIo                      tested   tests=conformanc
 # with the child's D94 status record for the full exit code. The native
 # Windows run of m9_createprocess has not happened yet: the D278 choices it
 # would confirm are unverified natively.
-kernelbase.dll CreateProcessW                               partial  tests=conformance:m9_createprocess,conformance:m9_inherit_native,conformance:m11_k32_create,runtime::launch::tests,nt_abi::tests   # D278, D1110, D1157: STARTUPINFO std handles only when inherited (else the host streams), CREATE_NEW_CONSOLE/DETACHED_PROCESS keep the host streams, no 32-bit images; the DEBUG_* flags (D1326); the parent process and job list attributes take effect, the mitigation, audit, child process, desktop app, all application packages, component filter and win32k filter policies are accepted and not enforced, protection levels and XState features ERROR_INVALID_PARAMETER, an AppContainer ERROR_NOT_SUPPORTED, another parent with inheritable handles too
+kernelbase.dll CreateProcessW                               partial  tests=conformance:m9_createprocess,conformance:m9_inherit_native,conformance:m11_k32_create,runtime::launch::tests,nt_abi::tests,conformance:m11_kernelbase_threads_own   # D278, D1110, D1157: STARTUPINFO std handles only when inherited (else the host streams), CREATE_NEW_CONSOLE/DETACHED_PROCESS keep the host streams, no 32-bit images; the DEBUG_* flags (D1326); the parent process and job list attributes take effect, the mitigation, audit, child process, desktop app, all application packages, component filter and win32k filter policies are accepted and not enforced, protection levels and XState features ERROR_INVALID_PARAMETER, an AppContainer ERROR_NOT_SUPPORTED, another parent with inheritable handles too
 kernelbase.dll CreateProcessA                               partial  tests=conformance:m9_createprocess,conformance:m11_k32_create   # strings through code page 1252; as CreateProcessW (D278, D1110)
 kernelbase.dll CreateProcessInternalW                       partial  tests=conformance:m9_createprocess   # a NULL token only; as CreateProcessW (D278, D1110)
 kernelbase.dll GetExitCodeProcess                       tested   tests=conformance:m9_createprocess,conformance:m9_inherit_native,nt_layer::tests::m9_process   # STILL_ACTIVE until reaped; 32-bit codes (D278)
@@ -2879,7 +2879,7 @@ ntdll.dll __wine_dbg_output                          stub     # Wine's debug wri
 kernelbase.dll ActivateActCtx                          partial  tests=conformance:m9_actctx
 kernelbase.dll AddRefActCtx                            partial  tests=conformance:m9_actctx
 kernelbase.dll CreateActCtxA                           partial  tests=conformance:m9_actctx   # kernel32's on Windows; here forwarded to kernelbase (D315)
-kernelbase.dll CreateActCtxW                           partial  tests=conformance:m9_actctx   # manifest files and integer resource IDs; the store and private manifest files only (D316)
+kernelbase.dll CreateActCtxW                           partial  tests=conformance:m9_actctx,conformance:m11_kernelbase_resources_edges   # manifest files and integer resource IDs; the store and private manifest files only (D316)
 kernelbase.dll DeactivateActCtx                        partial  tests=conformance:m9_actctx
 kernelbase.dll FindActCtxSectionGuid                   partial  tests=conformance:m9_actctx
 kernelbase.dll FindActCtxSectionStringA                partial  tests=conformance:m9_actctx   # kernel32's on Windows; here forwarded to kernelbase (D315)
@@ -3492,7 +3492,7 @@ ntdll.dll RtlDeleteTimerQueueEx                    partial  tests=conformance:m9
 kernelbase.dll CreateTimerQueue                    partial  tests=conformance:m9_timerqueue   # (D346)
 kernelbase.dll CreateTimerQueueTimer               partial  tests=conformance:m9_timerqueue   # NULL queue: a default queue made on first use (D346)
 kernelbase.dll ChangeTimerQueueTimer               partial  tests=conformance:m9_timerqueue   # (D346)
-kernelbase.dll DeleteTimerQueueTimer               partial  tests=conformance:m9_timerqueue   # FALSE with ERROR_IO_PENDING while a callback runs (D346)
+kernelbase.dll DeleteTimerQueueTimer               partial  tests=conformance:m9_timerqueue,conformance:m11_kernelbase_threads_edges   # FALSE with ERROR_IO_PENDING while a callback runs (D346)
 kernelbase.dll DeleteTimerQueue                    partial  tests=conformance:m9_timerqueue   # (D346)
 kernelbase.dll DeleteTimerQueueEx                  partial  tests=conformance:m9_timerqueue   # (D346)
 kernel32.dll CreateWaitableTimerA                  tested   tests=conformance:m9_timerqueue   # kernel32's own code, as on Windows; the name through the ANSI code page (D346)
@@ -4451,12 +4451,12 @@ ntdll.dll LdrLoadAlternateResourceModuleEx           tested   tests=conformance:
 ntdll.dll LdrUnloadAlternateResourceModule           tested   tests=conformance:m9_mui   # the module's satellites unmapped and forgotten; TRUE (r2)
 ntdll.dll LdrUnloadAlternateResourceModuleEx         tested   tests=conformance:m9_mui   # as LdrUnloadAlternateResourceModule; whether there were any (r2 ret=0x0 after the plain unload)
 ntdll.dll LdrFlushAlternateResourceModules           tested   tests=conformance:m9_mui   # every satellite unmapped and forgotten; TRUE (r2)
-kernelbase.dll LoadStringW                           tested   tests=conformance:m9_mui   # kernelbase's own (D667 item 1), as user32's
-kernelbase.dll LoadStringA                           tested   tests=conformance:m9_mui   # kernelbase's own, as user32's
+kernelbase.dll LoadStringW                           tested   tests=conformance:m9_mui,conformance:m11_kernelbase_resources_edges   # kernelbase's own (D667 item 1), as user32's
+kernelbase.dll LoadStringA                           tested   tests=conformance:m9_mui,conformance:m11_kernelbase_resources_edges   # kernelbase's own, as user32's
 kernelbase.dll GetFileMUIInfo                        tested   tests=conformance:m9_mui,rtl::mui   # the file read raw; a file without RT_MUI type 1 for a type query, else 1812 or 1813; an LN file type 2, a satellite 4, the checksums, the language name and the type lists of the pairs at 0x5C and 0x54, 122 with the size where a list does not fit; the size query writes no list (r2)
 kernelbase.dll GetFileMUIPath                        partial  tests=conformance:m9_mui,conformance:m9_rtlmuipath,rtl::mui   # ntdll's RtlGetFileMUIPath (D671), its status as BOOL and last error: 87 for both forms, 18 at the end and for any other file (r2, r1 of m9_rtlmuipath_probe); partial: MUI_USE_SEARCH_ALL_LANGUAGES searches minwine's language table and the enumerator's encoding is minwine's (D670 item 4)
 kernelbase.dll SHLoadIndirectString                  partial  tests=conformance:m9_mui   # a literal copied and cut; @file,-id the string of the file found as a module is (E_FAIL when missing, empty or too long, the buffer emptied); a package reference 0x80070490 (r2); partial: the file is mapped as an image and its satellites are not searched, so an LN file's MUI strings are not found (Windows' shell32 strings not compared)
-kernelbase.dll RegLoadMUIStringW                     partial  tests=conformance:m9_mui   # the value's @file,-id (expanded, under the directory given), r2's errors (87, 2, 13, 234, 1168, 1814) and sizes; partial: as SHLoadIndirectString
+kernelbase.dll RegLoadMUIStringW                     partial  tests=conformance:m9_mui,conformance:m11_kernelbase_resources_own   # the value's @file,-id (expanded, under the directory given), r2's errors (87, 2, 13, 234, 1168, 1814) and sizes; partial: as SHLoadIndirectString
 kernelbase.dll RegLoadMUIStringA                     tested   tests=conformance:m9_mui   # ERROR_CALL_NOT_IMPLEMENTED, nothing written (r2)
 kernel32.dll GetFileMUIInfo                          tested   tests=conformance:m9_mui   # kernel32's own entry, kernelbase's code
 kernel32.dll GetFileMUIPath                          partial  tests=conformance:m9_mui   # kernel32's own entry, kernelbase's code; partial as it
@@ -4552,7 +4552,7 @@ shlwapi.dll ColorHLSToRGB                         partial  tests=conformance:t46
 shlwapi.dll ColorAdjustLuma                       partial  tests=conformance:t46_step2,shell::color   # n in 0.1% of the range, added with fScale, clamped to 0..240 (D738 item 11)
 kernelbase.dll AllocateAndInitializeSid           partial  tests=conformance:t46_step2,rtl::sid   # a process-heap SID; more than 8 ERROR_INVALID_SID, inferred (D738 item 12)
 kernelbase.dll FreeSid                            partial  tests=conformance:t46_step2   # the process-heap block freed, NULL; limit freesid-failure: never hands the SID back (D738 item 12)
-kernelbase.dll CheckTokenMembership               partial  tests=conformance:t46_step2,conformance:m11_token_user,rtl::sid,conformance:m11_b_p05_token   # CheckTokenMembershipEx without flags (D738 item 12, D794, D1300): NULL is the token in effect; a primary token's handle ERROR_NO_IMPERSONATION_TOKEN (inferred)
+kernelbase.dll CheckTokenMembership               partial  tests=conformance:t46_step2,conformance:m11_token_user,rtl::sid,conformance:m11_b_p05_token,conformance:m11_kernelbase_security_edges   # CheckTokenMembershipEx without flags (D738 item 12, D794, D1300): NULL is the token in effect; a primary token's handle ERROR_NO_IMPERSONATION_TOKEN (inferred)
 
 # M9 Task 46 step 3 (D739): crypt32's ten functions and wintrust's
 # WinVerifyTrust over crates/certs, hashes and signatures through bcrypt.
@@ -4571,12 +4571,12 @@ wintrust.dll WinVerifyTrust                      partial  tests=conformance:t46_
 
 # M9 Task 46 step 3 (D740): the functions the runs reach after crypt32 and
 # wintrust. No native run yet: the inferred rules are D740's.
-kernelbase.dll VerQueryValueW                    partial  tests=conformance:t46_trust,pe_core::resource_file::tests   # the node the path names in the VS_VERSIONINFO, keys without case; a pointer into the block and wValueLength (D740 item 1)
+kernelbase.dll VerQueryValueW                    partial  tests=conformance:t46_trust,pe_core::resource_file::tests,conformance:m11_kernelbase_resources_edges   # the node the path names in the VS_VERSIONINFO, keys without case; a pointer into the block and wValueLength (D740 item 1)
 kernel32.dll GetPrivateProfileSectionNamesW      partial  tests=conformance:t46_trust,rtl::profile::tests   # the file's [section] names, double-NUL, nSize - 2 when cut; limit profile-ini-mapping (D740 item 2)
 kernel32.dll GetPrivateProfileIntW               partial  tests=conformance:t46_trust,rtl::profile::tests   # the key's value as a decimal or 0x integer, else the default; limit profile-ini-mapping (D740 item 2)
-kernelbase.dll RegisterApplicationRestart        partial  tests=conformance:t46_trust   # kept for the process, nothing restarts it; E_INVALIDARG past 1,023 characters (run 2, D1416) or for other flags (D740 item 3)
+kernelbase.dll RegisterApplicationRestart        partial  tests=conformance:t46_trust,conformance:m11_kernelbase_threads_edges   # kept for the process, nothing restarts it; E_INVALIDARG past 1,023 characters (run 2, D1416); any flags (run B27, D1445)
 kernelbase.dll UnregisterApplicationRestart      partial  tests=conformance:t46_trust   # forgets the registration, S_OK, inferred (D740 item 3)
-kernelbase.dll GetApplicationRestartSettings     partial  tests=conformance:t46_trust   # this process's registration; ERROR_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER; limit restart-other-process (D740 item 3); the size and the flags of a short buffer as run 2 has them (D1416)
+kernelbase.dll GetApplicationRestartSettings     partial  tests=conformance:t46_trust,conformance:m11_kernelbase_threads_edges   # this process's registration; ERROR_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER; limit restart-other-process (D740 item 3); the size and the flags of a short buffer as run 2 has them (D1416)
 shlwapi.dll PathMatchSpecW                       partial  tests=conformance:t46_trust,shell::matchspec   # ;-separated DOS patterns without case, *.* every name, leading spaces skipped, inferred (D740 item 4)
 shlwapi.dll AssocQueryStringW                    partial  tests=conformance:t46_trust,conformance:m11_b_p17_assoc,conformance:m11_b_p17_wow64_assoc,conformance:m11_b_p17_assoc_learn,conformance:m11_b_p17_wow64_assoc_learn,shell::assoc   # the user's default programs, ASSOCSTR_APPID, _APPPUBLISHER, _APPICONREFERENCE and _SUPPORTED_URI_PROTOCOLS are not there (D740 item 5, D1324)
 kernelbase.dll GetStringTypeExW                  partial  tests=conformance:t46_trust   # GetStringTypeW's answer, the locale unused (D740 item 6)
@@ -5086,7 +5086,7 @@ kernel32.dll SetProcessAffinityMask                   partial  tests=conformance
 ntdll.dll NtAllocateLocallyUniqueId                   tested   tests=conformance:m10_dxvk_imports   # in ntdll: HighPart the process id, LowPart a per-process counter from 1; unique among live processes, not system-wide (D764)
 ntdll.dll ZwAllocateLocallyUniqueId                   tested   tests=conformance:m10_dxvk_imports   # (alias of NtAllocateLocallyUniqueId)
 kernelbase.dll AllocateLocallyUniqueId                tested   tests=conformance:m10_dxvk_imports   # NtAllocateLocallyUniqueId, its status as the last error (D764)
-kernelbase.dll VerQueryValueA                         partial  tests=conformance:m10_dxvk_imports,pe_core::resource_file::tests   # the path through the ANSI code page, then VerQueryValueW (D764); a \StringFileInfo string is its ANSI copy in the room GetFileVersionInfoA leaves, failing without it; room layout inferred (D767)
+kernelbase.dll VerQueryValueA                         partial  tests=conformance:m10_dxvk_imports,pe_core::resource_file::tests,conformance:m11_kernelbase_resources_edges   # the path through the ANSI code page, then VerQueryValueW (D764); a \StringFileInfo string is its ANSI copy in the room GetFileVersionInfoA and W leave, failing without it; room layout inferred (D767, D1446)
 user32.dll EnumDisplayDevicesA                        partial  tests=conformance:m10_dxvk_imports   # EnumDisplayDevicesW's answer in a DISPLAY_DEVICEA (D340, D764)
 user32.dll GetDisplayConfigBufferSizes                partial  tests=conformance:m10_dxvk_imports   # one path and two modes per attached display; QDC_ALL_PATHS lists the active paths only (D764)
 user32.dll QueryDisplayConfig                         partial  tests=conformance:m10_dxvk_imports   # one active path per display on ADAPTER_LUID, its target mode then its source mode, from EnumDisplaySettingsW; no virtual-mode paths; ids and mode order minwine's (D764)
@@ -5160,13 +5160,13 @@ ntdll.dll EtwEventRegister                            partial  tests=conformance
 ntdll.dll EtwEventUnregister                          tested   tests=conformance:m10_witcher_imports,conformance:m11_b_p04_etw_checks,conformance:m11_b_p04_etw_checks_x86   # a live handle; another ERROR_INVALID_HANDLE (D771); ends a classic registration too (D1400)
 ntdll.dll EtwEventWrite                               partial  tests=conformance:m10_witcher_imports   # no session: success, nothing written; a stale handle ERROR_INVALID_HANDLE (inferred) (D771)
 ntdll.dll EtwEventWriteTransfer                       partial  tests=conformance:m10_witcher_imports   # as EtwEventWrite (D771)
-ntdll.dll EtwEventSetInformation                      partial  tests=conformance:m10_witcher_imports,conformance:m11_b_p04_etw_checks,conformance:m11_b_p04_etw_checks_x86   # accepted for the documented classes, else ERROR_NOT_SUPPORTED (D771); damaged provider traits are ERROR_FILE_CORRUPT, and a group trait of another size than 19 bytes ERROR_GEN_FAILURE (run 2, D1416), by one example of the native run (D1400)
+ntdll.dll EtwEventSetInformation                      partial  tests=conformance:m10_witcher_imports,conformance:m11_b_p04_etw_checks,conformance:m11_b_p04_etw_checks_x86   # accepted for the documented classes, else ERROR_NOT_SUPPORTED (D771); damaged provider traits are ERROR_FILE_CORRUPT (D1400), and traits are set once: again is ERROR_GEN_FAILURE (D1427)
 ntdll.dll EtwEventEnabled                             tested   tests=conformance:m10_witcher_imports   # FALSE: no session (D771)
 ntdll.dll EtwEventProviderEnabled                     tested   tests=conformance:m10_witcher_imports   # FALSE: no session (D771)
 kernelbase.dll K32EnumProcesses                       tested  tests=conformance:m10_witcher_imports,conformance:m11_new_process,conformance:m11_wow64_new_process   # the processes of the prefix, as toolhelp lists them (D1220)
-kernelbase.dll K32EnumProcessModules                  partial  tests=conformance:m10_witcher_imports   # the calling process's loader list, the program first; another process ERROR_NOT_SUPPORTED (D771)
+kernelbase.dll K32EnumProcessModules                  partial  tests=conformance:m10_witcher_imports,conformance:m11_kernelbase_threads_edges   # the calling process's loader list, the program first; another process ERROR_NOT_SUPPORTED (D771)
 kernelbase.dll K32GetModuleBaseNameA                  partial  tests=conformance:m10_witcher_imports   # the calling process: the base name in the ANSI code page, truncated; a cut name returns nSize (observed) (D771, D778)
-kernelbase.dll K32GetModuleBaseNameW                  partial  tests=conformance:m10_witcher_imports   # the calling process: the base name, truncated (D771)
+kernelbase.dll K32GetModuleBaseNameW                  partial  tests=conformance:m10_witcher_imports,conformance:m11_kernelbase_threads_own   # the calling process: the base name, truncated (D771)
 kernelbase.dll K32GetModuleFileNameExW                partial  tests=conformance:m10_witcher_imports   # the calling process: the full name, truncated (D771)
 kernelbase.dll K32GetModuleInformation                partial  tests=conformance:m10_witcher_imports   # the calling process: base, size, entry point; a short cb ERROR_INSUFFICIENT_BUFFER (inferred) (D771)
 kernelbase.dll K32GetProcessMemoryInfo                partial  tests=conformance:m10_witcher_imports   # the calling process: committed bytes from its address space; no residency or fault counts (D771)
@@ -5330,7 +5330,7 @@ kernelbase.dll GetPriorityClass                         partial  tests=conforman
 kernelbase.dll ImpersonateSelf                          partial  tests=conformance:m11_win32_gaps,conformance:m11_clair_gaps2,nt_layer::tests::m6   # a copy of the process's token at the level, through NtImpersonateThread (D909, D1300); a level above SecurityDelegation ERROR_BAD_IMPERSONATION_LEVEL (inferred) (D798, D909)
 kernelbase.dll QueryFullProcessImageNameA               tested   tests=conformance:m11_win32_gaps   # the W form's path in the ANSI code page, its size rules in bytes (D798)
 kernelbase.dll RevertToSelf                             tested   tests=conformance:m11_win32_gaps,conformance:m11_clair_gaps2,nt_layer::tests::m6   # ThreadImpersonationToken set to NULL; TRUE when not impersonating (D798, D909)
-kernelbase.dll SetPriorityClass                         partial  tests=conformance:m11_win32_gaps   # this process's class recorded, not applied to the host (limit priority-class-not-applied); REALTIME recorded as HIGH (inferred); the background mode's errors; another process ERROR_NOT_SUPPORTED (D798)
+kernelbase.dll SetPriorityClass                         partial  tests=conformance:m11_win32_gaps,conformance:m11_kernelbase_threads_edges   # this process's class recorded, not applied to the host (limit priority-class-not-applied); REALTIME recorded as HIGH (inferred); the background mode's errors; another process ERROR_NOT_SUPPORTED (D798)
 kernel32.dll GetPrivateProfileStringA                 partial  tests=conformance:m11_win32_gaps,rtl::profile::tests   # as the W form, through the ANSI code page (D798)
 kernel32.dll GetPrivateProfileStringW                 partial  tests=conformance:m11_win32_gaps,rtl::profile::tests,conformance:m11_kernel32_edges   # the key's value, quotes discarded; NULL section or key lists names; the default without trailing blanks with ERROR_FILE_NOT_FOUND (inferred); size - 1 and size - 2 rules; limit profile-ini-mapping (D740, D798); D1443: the file is locked
 kernel32.dll GetPrivateProfileIntA                    partial  tests=conformance:m11_win32_gaps,rtl::profile::tests   # as GetPrivateProfileIntW, ANSI names (D798)
@@ -5810,7 +5810,7 @@ kernelbase.dll SetSecurityDescriptorDacl           partial  tests=conformance:m1
 kernelbase.dll SetSecurityDescriptorOwner          partial  tests=conformance:m11_witcher3_gaps,rtl::acl   # owner and SE_OWNER_DEFAULTED (Learn); revision and self-relative refusals inferred (D880)
 kernelbase.dll SetSecurityDescriptorGroup          partial  tests=conformance:m11_witcher3_gaps,rtl::acl   # group and SE_GROUP_DEFAULTED (Learn); revision and self-relative refusals inferred (D880)
 kernelbase.dll InitializeAcl                       partial  tests=conformance:m11_witcher3_gaps,conformance:m11_b_p02_sid_checks,rtl::acl   # an empty ACL header, its size rounded down to a multiple of 4 (D1274); short ERROR_INSUFFICIENT_BUFFER, revision outside 2..4 or over 65532 ERROR_INVALID_PARAMETER (inferred) (D880)
-kernelbase.dll AddAccessAllowedAce                 partial  tests=conformance:m11_witcher3_gaps,rtl::acl   # an allow ACE after the ACL's entries, the revision raised; full ERROR_ALLOTTED_SPACE_EXCEEDED; bad SID, revision and ACL errors inferred (D880)
+kernelbase.dll AddAccessAllowedAce                 partial  tests=conformance:m11_witcher3_gaps,rtl::acl,conformance:m11_kernelbase_security_own   # an allow ACE after the ACL's entries, the revision raised; full ERROR_ALLOTTED_SPACE_EXCEEDED; bad SID, revision and ACL errors inferred (D880)
 kernelbase.dll MapGenericMask                      tested   tests=conformance:m11_witcher3_gaps   # rtl::secdesc::map_generic over the caller's GENERIC_MAPPING (Learn) (D880)
 kernelbase.dll LCMapStringA                        partial  tests=conformance:m11_witcher3_gaps   # LCMapStringW's case mapping (D178) through code page 1252, or the process ACP with LOCALE_USE_CP_ACP (D880)
 kernelbase.dll GetStringTypeA                      partial  tests=conformance:m11_witcher3_gaps   # GetStringTypeW per byte through code page 1252, as GetStringTypeExA (D210, D880)
@@ -7291,7 +7291,7 @@ kernelbase.dll SetProcessDynamicEHContinuationTargets       partial  tests=confo
 kernelbase.dll SetProcessDynamicEnforcedCetCompatibleRanges partial  tests=conformance:m11_k32_process,conformance:m11_wow64_k32_process   # D1112, D1260: no user shadow stacks: ERROR_INVALID_PARAMETER in 32-bit code (observed), ERROR_NOT_SUPPORTED in 64-bit (inferred)
 kernelbase.dll GetMachineTypeAttributes                     tested   tests=conformance:m11_k32_process,conformance:m11_wow64_k32_process   # AMD64: user and kernel; I386: user, in a WoW64 container (D1112, D1154)
 kernelbase.dll SetProcessMitigationPolicy                   partial  tests=conformance:m11_k32_create,conformance:m11_wow64_k32_create   # D1110, D1157, D1260, D89: the policies a program restricts itself with are accepted and not enforced, and the query goes on reporting them off, where Windows reports them on; a policy cannot be taken back; the errors as on Windows
-kernelbase.dll WriteProcessMemory                           partial  tests=conformance:m11_k32_memory,conformance:m9_write_watch,runtime::vm::residency,runtime::local::tests,nt_abi::tests,conformance:m11_b_p18_control,conformance:m11_b_p18_wow64_control   # D1111, D1156, D1326: the calling process or a debuggee, another ERROR_NOT_SUPPORTED; a write that starts in a code page opens it, one that runs into a page it cannot write is ERROR_PARTIAL_COPY with what came before written; PAGE_GUARD not emulated
+kernelbase.dll WriteProcessMemory                           partial  tests=conformance:m11_k32_memory,conformance:m9_write_watch,runtime::vm::residency,runtime::local::tests,nt_abi::tests,conformance:m11_b_p18_control,conformance:m11_b_p18_wow64_control,conformance:m11_kernelbase_threads_own   # D1111, D1156, D1326: the calling process or a debuggee, another ERROR_NOT_SUPPORTED; a write that starts in a code page opens it, one that runs into a page it cannot write is ERROR_PARTIAL_COPY with what came before written; PAGE_GUARD not emulated
 kernelbase.dll DiscardVirtualMemory                         tested   tests=conformance:m11_k32_memory,runtime::vm::residency   # D1111, D1156: private pages read as zero, locked ones too, which lose their lock; write-watched and mapped pages keep their contents
 kernelbase.dll OfferVirtualMemory                           partial  tests=conformance:m11_k32_memory,runtime::vm::residency   # D1111, D1156: the pages are PAGE_NOACCESS until they are reclaimed, keep their contents and are the first the host reclaims
 kernelbase.dll ReclaimVirtualMemory                         tested   tests=conformance:m11_k32_memory,runtime::vm::residency   # D1111, D1156: ERROR_SUCCESS with the contents, as nothing offered is discarded; pages not offered 87
@@ -8039,9 +8039,9 @@ ntdll.dll NtDeletePrivateNamespace                   partial  tests=conformance:
 ntdll.dll ZwDeletePrivateNamespace                   partial  tests=conformance:m11_b_p05_names,conformance:m11_b_p05_wow64_names,nt_layer::base   # (alias of NtDeletePrivateNamespace)
 ntdll.dll NtCompareObjects                           tested   tests=conformance:m11_b_p05_names,conformance:m11_b_p05_wow64_names,nt_layer::base,conformance:m11_b_p05_inherit,conformance:m11_b_p05_wow64_inherit   # D1300
 ntdll.dll ZwCompareObjects                           tested   tests=conformance:m11_b_p05_names,conformance:m11_b_p05_wow64_names,nt_layer::base,conformance:m11_b_p05_inherit,conformance:m11_b_p05_wow64_inherit   # (alias of NtCompareObjects)
-kernelbase.dll CreatePrivateNamespaceW                    partial  tests=conformance:m11_b_p05_names,conformance:m11_b_p05_wow64_names,conformance:m11_b_p05_race,conformance:m11_b_p05_wow64_race   # NtCreatePrivateNamespace and an alias for this process; kernel32's job objects do not take the alias; security descriptors not applied (D1300)
+kernelbase.dll CreatePrivateNamespaceW                    partial  tests=conformance:m11_b_p05_names,conformance:m11_b_p05_wow64_names,conformance:m11_b_p05_race,conformance:m11_b_p05_wow64_race,conformance:m11_kernelbase_threads_edges   # NtCreatePrivateNamespace and an alias for this process; kernel32's job objects do not take the alias; security descriptors not applied (D1300)
 kernelbase.dll CreatePrivateNamespaceA                    partial  tests=conformance:m11_b_p05_names,conformance:m11_b_p05_wow64_names   # CreatePrivateNamespaceW (D1300)
-kernelbase.dll OpenPrivateNamespaceW                      tested   tests=conformance:m11_b_p05_names,conformance:m11_b_p05_wow64_names,conformance:m11_b_p05_race,conformance:m11_b_p05_wow64_race   # D1300
+kernelbase.dll OpenPrivateNamespaceW                      tested   tests=conformance:m11_b_p05_names,conformance:m11_b_p05_wow64_names,conformance:m11_b_p05_race,conformance:m11_b_p05_wow64_race,conformance:m11_kernelbase_threads_edges   # D1300
 kernelbase.dll OpenPrivateNamespaceA                      tested   tests=conformance:m11_b_p05_names,conformance:m11_b_p05_wow64_names   # D1300
 kernelbase.dll ClosePrivateNamespace                      tested   tests=conformance:m11_b_p05_names,conformance:m11_b_p05_wow64_names   # D1300
 kernelbase.dll CreateBoundaryDescriptorW                  tested   tests=conformance:m11_b_p05_names,conformance:m11_b_p05_wow64_names   # D1300
@@ -8705,7 +8705,7 @@ ntdll.dll RtlDeregisterWaitEx                        tested   tests=conformance:
 ntdll.dll RtlSetTimer                                tested   tests=conformance:m11_b_p04_pool_checks,conformance:m11_b_p04_pool_checks_x86   # D1277
 ntdll.dll RtlCancelTimer                             tested   tests=conformance:m11_b_p04_pool_checks,conformance:m11_b_p04_pool_checks_x86   # D1277
 ntdll.dll RtlSetThreadPoolStartFunc                  tested   tests=conformance:m11_b_p04_pool_checks,conformance:m11_b_p04_pool_checks_x86   # D1277; D1400: neither routine is ever called, as native run 51923981536 has it of the first
-ntdll.dll TpSetPoolThreadBasePriority                partial  tests=conformance:m11_b_p04_pool_checks,conformance:m11_b_p04_pool_checks_x86   # D1277; D1400: a worker that has started keeps its priority; that a new one starts with the pool's is inferred
+ntdll.dll TpSetPoolThreadBasePriority                partial  tests=conformance:m11_b_p04_pool_checks,conformance:m11_b_p04_pool_checks_x86   # D1277; D1400: a worker that has started keeps its priority, a new one starts with the pool's (D1427)
 ntdll.dll EtwEventWriteEx                            tested   tests=conformance:m11_b_p04_etw_checks,conformance:m11_b_p04_etw_checks_x86   # D1277: no session: nothing is written, as EtwEventWrite
 ntdll.dll EtwEventWriteFull                          tested   tests=conformance:m11_b_p04_etw_checks,conformance:m11_b_p04_etw_checks_x86   # D1277: no session: nothing is written, as EtwEventWrite
 ntdll.dll EtwEventWriteString                        tested   tests=conformance:m11_b_p04_etw_checks,conformance:m11_b_p04_etw_checks_x86   # D1277: no session: nothing is written, as EtwEventWrite
@@ -10478,7 +10478,7 @@ kernelbase.dll DuplicateTokenEx                      partial  tests=conformance:
 kernelbase.dll SetTokenInformation                   partial  tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi,conformance:m11_b_p18_token_pointers,conformance:m11_b_p18_wow64_token_pointers   # D1301: NtSetInformationToken's classes and refusals (D1300)
 kernelbase.dll PrivilegeCheck                        tested   tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi   # D1301: NtPrivilegeCheck
 kernelbase.dll AdjustTokenGroups                     tested   tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi   # D1301: NtAdjustGroupsToken; the last error on success is inferred
-kernelbase.dll CreateRestrictedToken                 partial  tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi,conformance:m11_b_p18_token_pointers,conformance:m11_b_p18_wow64_token_pointers   # D1301: NtFilterToken; what a write-restricted token checks twice is inferred (D1300)
+kernelbase.dll CreateRestrictedToken                 partial  tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi,conformance:m11_b_p18_token_pointers,conformance:m11_b_p18_wow64_token_pointers,conformance:m11_kernelbase_security_own   # D1301: NtFilterToken; what a write-restricted token checks twice is inferred (D1300)
 kernelbase.dll ImpersonateAnonymousToken             partial  tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi   # D1301: NtImpersonateAnonymousToken; what the token holds beside its user is inferred
 kernelbase.dll AccessCheckByType                     partial  tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi,conformance:m11_b_p18_token_pointers,conformance:m11_b_p18_wow64_token_pointers   # D1301: NtAccessCheckByType; conditional entries are worked out (D1401, limit resource-attributes)
 kernelbase.dll AccessCheckByTypeResultList           partial  tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi,conformance:m11_b_p18_token_pointers,conformance:m11_b_p18_wow64_token_pointers   # D1301, D1401: as AccessCheckByType, with what would be granted of a denied access
@@ -10876,6 +10876,7 @@ kernelbase.dll WerRegisterFile                       partial  tests=conformance:
 kernelbase.dll WerUnregisterFile                     partial  tests=conformance:m11_b_p07_report,conformance:m11_b_p07_wow64_report   # D1305: limit wer-service: no error report is made
 kernelbase.dll WerRegisterMemoryBlock                partial  tests=conformance:m11_b_p07_report,conformance:m11_b_p07_wow64_report   # D1305: limit wer-service: no error report is made
 kernelbase.dll WerUnregisterMemoryBlock              partial  tests=conformance:m11_b_p07_report,conformance:m11_b_p07_wow64_report   # D1305: limit wer-service: no error report is made
+kernelbase.dll WerUnregisterRuntimeExceptionModule   partial  tests=conformance:m11_kernelbase_threads_edges,conformance:m11_wow64_kernelbase_threads_edges   # D1445: limit wer-service: no error report is made
 kernelbase.dll GetApplicationRecoveryCallback        partial  tests=conformance:m11_b_p07_report,conformance:m11_b_p07_wow64_report   # D1305; ERROR_NOT_FOUND without one, zeroes after its end (run 2, D1416): this process's; limit wer-service, restart-other-process
 kernelbase.dll minwine_application_recovery          tested   tests=conformance:m11_b_p07_report,conformance:m11_b_p07_wow64_report   # D1305: private: keeps the callback that kernel32 registers; the program reads it back
 kernel32.dll RegisterApplicationRecoveryCallback     partial  tests=conformance:m11_b_p07_report,conformance:m11_b_p07_wow64_report   # D1305: kept and told, never called (limit wer-service)
@@ -10942,10 +10943,10 @@ kernel32.dll SetDefaultCommConfigW                   stub     # D1305: ERROR_NOT
 kernelbase.dll DefineDosDeviceW                         partial  tests=conformance:m11_b_p07_dosdev,conformance:m11_b_p07_wow64_dosdev,nt_layer::tests::m11_p07   # D1304: for the whole prefix; no WM_SETTINGCHANGE broadcast; minwine's own names, C: and Z: cannot be changed, though Windows lets an administrator define C: once more; the codes as run 2 has them (D1416), but no name is refused
 kernel32.dll DefineDosDeviceA                         partial  tests=conformance:m11_b_p07_dosdev,conformance:m11_b_p07_wow64_dosdev   # D1304: as DefineDosDeviceW
 kernelbase.dll FindFirstVolumeW                         tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304: C: and Z:
-kernelbase.dll FindNextVolumeW                          tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304: C: and Z:
-kernelbase.dll FindVolumeClose                          tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304: C: and Z:
+kernelbase.dll FindNextVolumeW                          tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes,conformance:m11_kernelbase_files_own   # D1304: C: and Z:
+kernelbase.dll FindVolumeClose                          tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes,conformance:m11_kernelbase_files_own   # D1304: C: and Z:
 kernelbase.dll DeleteVolumeMountPointW                  tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304: mounted folders of C:
-kernelbase.dll GetDiskSpaceInformationW                 partial  tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304: the host file system's numbers; what is the storage pool's is 0
+kernelbase.dll GetDiskSpaceInformationW                 partial  tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes,conformance:m11_kernelbase_files_edges   # D1304: the host file system's numbers; what is the storage pool's is 0
 kernelbase.dll GetDiskSpaceInformationA                 partial  tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304: the host file system's numbers; what is the storage pool's is 0
 kernelbase.dll FindFirstFileNameW                       partial  tests=conformance:m11_b_p07_filenames,conformance:m11_b_p07_wow64_filenames,nt_layer::tests::m11_p07   # D1304: of a file of Z: only the names in its directory; the search's next names and end are not confirmed (D1416)
 kernelbase.dll FindNextFileNameW                        partial  tests=conformance:m11_b_p07_filenames,conformance:m11_b_p07_wow64_filenames,nt_layer::tests::m11_p07   # D1304: of a file of Z: only the names in its directory
@@ -11087,7 +11088,7 @@ ntdll.dll DbgUiConvertStateChangeStructureEx   tested   tests=conformance:m11_b_
 ntdll.dll DbgQueryDebugFilterState             tested   tests=conformance:m11_b_p18_print,conformance:m11_b_p18_wow64_print   # D1326: an alias of the Nt call
 ntdll.dll DbgSetDebugFilterState               tested   tests=conformance:m11_b_p18_print,conformance:m11_b_p18_wow64_print   # D1326: an alias of the Nt call
 ntdll.dll minwine_debug_string                 tested   tests=conformance:m11_b_p18_events,conformance:m11_b_p18_wow64_events   # D1326: private, for kernelbase's OutputDebugString
-kernelbase.dll WaitForDebugEvent                    partial  tests=conformance:m11_b_p18_events,conformance:m11_b_p18_wow64_events,conformance:m11_b_p18_attach,conformance:m11_b_p18_wow64_attach,conformance:m11_b_p18_control,conformance:m11_b_p18_wow64_control   # D1326: no hardware watchpoints, no event for a stack overflow or __fastfail; the order of events and the errors as native run 52106714478 (D1417)
+kernelbase.dll WaitForDebugEvent                    partial  tests=conformance:m11_b_p18_events,conformance:m11_b_p18_wow64_events,conformance:m11_b_p18_attach,conformance:m11_b_p18_wow64_attach,conformance:m11_b_p18_control,conformance:m11_b_p18_wow64_control,conformance:m11_kernelbase_threads_own   # D1326: no hardware watchpoints, no event for a stack overflow or __fastfail; the order of events and the errors as native run 52106714478 (D1417)
 kernelbase.dll WaitForDebugEventEx                  partial  tests=conformance:m11_b_p18_events,conformance:m11_b_p18_wow64_events,conformance:m11_b_p18_attach,conformance:m11_b_p18_wow64_attach,conformance:m11_b_p18_control,conformance:m11_b_p18_wow64_control   # D1326: no hardware watchpoints, no event for a stack overflow or __fastfail; the order of events and the errors as native run 52106714478 (D1417)
 kernelbase.dll ContinueDebugEvent                   tested   tests=conformance:m11_b_p18_events,conformance:m11_b_p18_wow64_events,conformance:m11_b_p18_attach,conformance:m11_b_p18_wow64_attach,conformance:m11_b_p18_control,conformance:m11_b_p18_wow64_control   # D1326
 kernelbase.dll DebugActiveProcess                   partial  tests=conformance:m11_b_p18_attach,conformance:m11_b_p18_wow64_attach   # D1326: a process of the same prefix; a 32-bit debugger of a 64-bit one is ERROR_NOT_SUPPORTED
@@ -11120,13 +11121,13 @@ ntdll.dll RtlQueryProcessHeapInformation       partial  tests=conformance:m11_b_
 ntdll.dll RtlQueryProcessLockInformation       partial  tests=conformance:m11_b_p18_query,conformance:m11_b_p18_wow64_query   # always a list of 0: minwine gives critical sections no debug information
 ntdll.dll RtlQueryProcessBackTraceInformation  partial  tests=conformance:m11_b_p18_query,conformance:m11_b_p18_wow64_query   # always no database: there are no gflags
 ntdll.dll RtlSetProcessDebugInformation        stub     tests=conformance:m11_b_p18_query,conformance:m11_b_p18_wow64_query   # STATUS_NOT_SUPPORTED: nothing of it can be set here
-kernelbase.dll PssCaptureSnapshot                   partial  tests=conformance:m11_b_p18_snapshot,conformance:m11_b_p18_wow64_snapshot   # D1326: this process, or a debuggee without its handles; no clone, handle trace, extended contexts or auxiliary pages
+kernelbase.dll PssCaptureSnapshot                   partial  tests=conformance:m11_b_p18_snapshot,conformance:m11_b_p18_wow64_snapshot,conformance:m11_kernelbase_threads_own   # D1326: this process, or a debuggee without its handles; no clone, handle trace, extended contexts or auxiliary pages
 kernelbase.dll PssQuerySnapshot                     partial  tests=conformance:m11_b_p18_snapshot,conformance:m11_b_p18_wow64_snapshot   # D1326: this process, or a debuggee without its handles; no clone, handle trace, extended contexts or auxiliary pages
 kernelbase.dll PssWalkSnapshot                      partial  tests=conformance:m11_b_p18_snapshot,conformance:m11_b_p18_wow64_snapshot   # D1326: this process, or a debuggee without its handles; no clone, handle trace, extended contexts or auxiliary pages
 kernelbase.dll PssDuplicateSnapshot                 partial  tests=conformance:m11_b_p18_snapshot,conformance:m11_b_p18_wow64_snapshot   # only between this process and itself, else ERROR_NOT_SUPPORTED
-kernelbase.dll PssFreeSnapshot                      partial  tests=conformance:m11_b_p18_snapshot,conformance:m11_b_p18_wow64_snapshot   # only between this process and itself, else ERROR_NOT_SUPPORTED
+kernelbase.dll PssFreeSnapshot                      partial  tests=conformance:m11_b_p18_snapshot,conformance:m11_b_p18_wow64_snapshot,conformance:m11_kernelbase_threads_own   # only between this process and itself, else ERROR_NOT_SUPPORTED
 kernelbase.dll PssWalkMarkerCreate                  tested   tests=conformance:m11_b_p18_snapshot,conformance:m11_b_p18_wow64_snapshot
-kernelbase.dll PssWalkMarkerFree                    tested   tests=conformance:m11_b_p18_snapshot,conformance:m11_b_p18_wow64_snapshot
+kernelbase.dll PssWalkMarkerFree                    tested   tests=conformance:m11_b_p18_snapshot,conformance:m11_b_p18_wow64_snapshot,conformance:m11_kernelbase_threads_own
 kernelbase.dll PssWalkMarkerGetPosition             tested   tests=conformance:m11_b_p18_snapshot,conformance:m11_b_p18_wow64_snapshot
 kernelbase.dll PssWalkMarkerSeekToBeginning         tested   tests=conformance:m11_b_p18_snapshot,conformance:m11_b_p18_wow64_snapshot
 kernelbase.dll PssWalkMarkerSetPosition             tested   tests=conformance:m11_b_p18_snapshot,conformance:m11_b_p18_wow64_snapshot
@@ -11453,3 +11454,9 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 # scaling: conformance:m11_shcore_repairs, conformance:m11_wow64_shcore_repairs; with texts that change and bad pointers:
 # conformance:m11_shcore_races, conformance:m11_wow64_shcore_races. What the lines above call inferred of shcore is
 # as native runs C37 to C40 show it, or changed to it.
+
+# Typed DLLs, agent A (D1427): ntdll's lines above stand but for the remarks on EtwEventSetInformation and
+# TpSetPoolThreadBasePriority. New cases over the thread pool, timer queues and registered waits under threads:
+# conformance:m11_ntdll_pool, conformance:m11_ntdll_pool_own, conformance:m11_wow64_ntdll_pool,
+# conformance:m11_wow64_ntdll_pool_own; over what these, threads, stacks, processes, tracing and debug texts answer to
+# unusual arguments: conformance:m11_ntdll_threads, conformance:m11_wow64_ntdll_threads.

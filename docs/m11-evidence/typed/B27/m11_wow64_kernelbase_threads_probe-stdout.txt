@@ -1,0 +1,700 @@
+memory: after 300 locks the count is 255
+memory: 254 unlocks were true, then error 0, count 0
+memory: GlobalUnlock of what is not locked: error 158
+memory: GlobalReAlloc of a locked one, not moveable: error 8
+memory: GlobalReAlloc of a locked one, moveable: ok
+memory: its count is then 1
+memory: GlobalDiscard of a locked one: error 777
+memory: GlobalFree of a locked one: ok
+memory: LocalLock of a fixed one: ok
+memory: LocalUnlock of a fixed one: error 158
+memory: GlobalUnlock of a fixed one: ok
+memory: LocalLock of nothing: error 777
+memory: LocalUnlock of nothing: error 158
+memory: LocalFlags of nothing: exception 0xC0000005
+memory: LocalSize of nothing: exception 0xC0000005
+memory: LocalFree of nothing: ok
+memory: GlobalHandle of nothing: exception 0xC0000005
+memory: GlobalLock of a wild address: ok
+memory: GlobalAlloc of flags that are none: error 87
+memory: a moveable one of no bytes: flags 0x4000
+memory: GlobalLock of it: error 157
+memory: IsBadReadPtr of nothing, 0 bytes: error 777
+memory: IsBadReadPtr over the end of the addresses: ok
+memory: IsBadReadPtr over an end: exception 0xC0000005
+memory: IsBadWritePtr of nothing, 0 bytes: error 777
+memory: IsBadStringPtrW of nothing, 0 characters: error 777
+memory: IsBadCodePtr of nothing: ok
+memory: IsBadCodePtr of data: error 777
+memory: IsBadReadPtr of a guard page, 0 bytes: error 777
+memory: which is then 0x104
+memory: IsBadReadPtr of a guard page: exception 0x80000001
+memory: which is then 0x4
+memory: VirtualQuery with little room: error 24
+memory: VirtualQuery into nothing: ok
+memory: VirtualProtect without a place for the old one: error 998
+memory: which is then 0x4
+memory: VirtualProtect of 0 bytes: error 87
+memory: VirtualFree with a size and MEM_RELEASE: error 87
+memory: VirtualFree of nothing: error 487
+memory: VirtualAlloc of 0 bytes: error 87
+memory: VirtualLock of what is not there: error 998
+memory: VirtualUnlock of what is not locked: error 158
+memory: CreateMemoryResourceNotification 2: error 87
+memory: QueryMemoryResourceNotification of an event: ok
+memory: QueryMemoryResourceNotification of nothing: error 87
+memory: QueryMemoryResourceNotification into nothing: error 87
+memory: SetEvent of that object: error 5
+memory: GetProcessHeaps for none says more than none: 1
+memory: for one: 1, written 1
+memory: HeapSize of nothing: exception 0xC0000005
+memory: HeapValidate of nothing: ok
+memory: HeapDestroy of the process's heap: error 6
+waits: CreateEventW '': ok, the last error changed
+waits: OpenEventW '': error 6
+waits: CreateMutexA '': ok, the last error changed
+waits: CreateEventW 'Global\': error 123
+waits: OpenEventW 'Global\': error 123
+waits: CreateMutexA 'Global\': error 123
+waits: CreateEventW 'Local\': error 123
+waits: OpenEventW 'Local\': error 123
+waits: CreateMutexA 'Local\': error 123
+waits: CreateEventW 'a\b': error 3
+waits: OpenEventW 'a\b': error 3
+waits: CreateMutexA 'a\b': error 3
+waits: CreateEventW 'Global\a\b': error 3
+waits: OpenEventW 'Global\a\b': error 3
+waits: CreateMutexA 'Global\a\b': error 3
+waits: CreateEventW '\': error 161
+waits: OpenEventW '\': error 161
+waits: CreateMutexA '\': error 161
+waits: CreateEventW 'Session\0\edges': ok, the last error changed
+waits: OpenEventW 'Session\0\edges': ok
+waits: CreateMutexA 'Session\0\edges': error 6
+waits: CreateEventW 'local\edges': error 3
+waits: OpenEventW 'local\edges': error 3
+waits: CreateMutexA 'local\edges': error 3
+waits: CreateEventW, a name of 258: ok, the last error changed
+waits: CreateEventA, a name of 258: ok, the last error changed
+waits: CreateEventW, a name of 259: ok, the last error changed
+waits: CreateEventA, a name of 259: ok, the last error changed
+waits: CreateEventW, a name of 260: ok, the last error changed
+waits: CreateEventA, a name of 260: ok, the last error changed
+waits: CreateEventW, a name of 261: ok, the last error changed
+waits: CreateEventA, a name of 261: ok, the last error changed
+waits: CreateEventW, a name of 300: ok, the last error changed
+waits: CreateEventA, a name of 300: ok, the last error changed
+waits: CreateEventW, a name of 32000: ok, the last error changed
+waits: CreateEventA, a name of 32000: ok, the last error changed
+waits: CreateEventW, a name of 32766: ok, the last error changed
+waits: CreateEventA, a name of 32766: ok, the last error changed
+waits: CreateEventW, a name of 32767: ok, the last error changed
+waits: CreateEventA, a name of 32767: error 87
+waits: CreateEventW, a name of 32768: ok, the last error changed
+waits: CreateEventA, a name of 32768: error 87
+waits: OpenEventW without a name: error 87
+waits: OpenMutexA without a name: error 87
+waits: OpenSemaphoreW without a name: error 87
+waits: OpenFileMappingW without a name: error 87
+waits: CreateEventExW, flags that are none: error 87
+waits: CreateMutexExW, flags that are none: error 87
+waits: CreateSemaphoreW, 2 of 1: error 87
+waits: CreateSemaphoreW, 0 of 0: error 87
+waits: ReleaseSemaphore by 0: error 87
+waits: ReleaseSemaphore by 2: error 298
+waits: the count before is 55
+waits: ReleaseSemaphore into a bad place: error 998
+waits: whether it was released: 0
+waits: WaitForMultipleObjects for all of the same twice: 0xFFFFFFFF, error 87
+waits: WaitForMultipleObjects for one of the same twice: 0x102, error 777
+waits: WaitForMultipleObjects for none: 0xFFFFFFFF, error 87
+waits: WaitForMultipleObjects for 65: 0xFFFFFFFF, error 87
+waits: WaitForMultipleObjects from a bad place: exception 0xC0000005
+waits: WaitForSingleObject for nothing: 0xFFFFFFFF, error 6
+waits: InitOnceBeginInitialize, a bad place for pending: exception 0xC0000005
+waits: the same again, only asked: error 31
+waits: the once has begun: 1
+waits: InitOnceBeginInitialize without pending: exception 0xC0000005
+waits: InitOnceBeginInitialize with odd flags: error 87
+waits: InitOnceBeginInitialize, checked and in parallel: error 87
+waits: InitOnceComplete of what has not begun: error 31
+waits: InitOnceComplete with a context at an odd address: error 87
+waits: InitOnceComplete with odd flags: error 87
+waits: InitOnceComplete, failed: ok
+waits: InitOnceExecuteOnce that fails: error 777
+waits: InitOnceExecuteOnce that does it: ok
+waits: a barrier for none: error 87
+waits: a barrier for -1: error 87
+waits: a barrier that spins -2 times: error 87
+waits: a barrier for one: ok
+waits: that enters: ok
+waits: with odd flags: exception 0xC000000D
+waits: and deletes it: ok
+waits: enters what was deleted: ok
+waits: deletes it again: ok
+waits: SetWaitableTimer without a time: error 87
+waits: SetWaitableTimer, a negative period: error 87
+waits: CancelWaitableTimer of an event: error 6
+waits: SleepEx 0: 0x0, error 777
+waits: InitializeCriticalSectionEx with odd flags: ok
+waits: InitializeCriticalSectionEx, a spin count of all bits: error 87
+threads: GetThreadDescription of one without: 0x10000000, error 777
+threads: a text: an empty one
+threads: SetThreadDescription of 0: 0x10000000, error 777
+threads: read 0x10000000, 0 characters
+threads: SetThreadDescription of 1: 0x10000000, error 777
+threads: read 0x10000000, 1 characters
+threads: SetThreadDescription of 32766: 0x10000000, error 777
+threads: read 0x10000000, 32766 characters
+threads: SetThreadDescription of 32767: 0xD0000106, error 777
+threads: read 0x10000000, 32766 characters
+threads: SetThreadDescription of 32768: 0xD0000106, error 777
+threads: read 0x10000000, 32766 characters
+threads: SetThreadDescription of 40000: 0xD0000106, error 777
+threads: read 0x10000000, 32766 characters
+threads: SetThreadDescription of 65535: 0xD0000106, error 777
+threads: read 0x10000000, 32766 characters
+threads: SetThreadDescription of 65536: 0xD0000106, error 777
+threads: read 0x10000000, 32766 characters
+threads: SetThreadDescription of 65537: 0xD0000106, error 777
+threads: read 0x10000000, 32766 characters
+threads: SetThreadDescription of nothing: 0x10000000, error 777
+threads: SetThreadDescription of no thread: 0xD0000008, error 777
+threads: GetThreadDescription of no thread: 0xD0000008, error 777
+threads: the place is nothing
+threads: GetThreadDescription into nothing: exception 0xC0000005
+threads: SetThreadStackGuarantee 0: 1, error 777, was 0
+threads: SetThreadStackGuarantee 1: 1, error 777, was 0
+threads: SetThreadStackGuarantee 0: 1, error 777, was 4096
+threads: SetThreadStackGuarantee 4096: 1, error 777, was 4096
+threads: SetThreadStackGuarantee 0: 1, error 777, was 4096
+threads: SetThreadStackGuarantee 20000: 1, error 777, was 4096
+threads: SetThreadStackGuarantee 0: 1, error 777, was 20480
+threads: SetThreadStackGuarantee 8192: 1, error 777, was 20480
+threads: SetThreadStackGuarantee 0: 1, error 777, was 20480
+threads: SetThreadStackGuarantee 100: 1, error 777, was 20480
+threads: SetThreadStackGuarantee 0: 1, error 777, was 20480
+threads: SetThreadStackGuarantee 200000: 1, error 777, was 20480
+threads: SetThreadStackGuarantee 0: 1, error 777, was 200704
+threads: SetThreadStackGuarantee 2147483647: 0, error 87, was 200704
+threads: SetThreadStackGuarantee 0: 1, error 777, was 200704
+threads: SetThreadStackGuarantee of nothing: exception 0xC0000005
+threads: TlsGetValue of an empty one: ok, the last error changed
+threads: TlsGetValue 5000: error 87
+threads: TlsGetValue 1087: ok, the last error changed
+threads: TlsGetValue 1088: error 87
+threads: TlsSetValue 1088: error 87
+threads: TlsFree 1000, not allocated: error 87
+threads: TlsFree 1088: error 87
+threads: FlsGetValue of an empty one: ok, the last error changed
+threads: FlsGetValue 5000: error 87
+threads: FlsGetValue 0: error 87
+threads: FlsGetValue 100, not allocated: error 0
+threads: FlsSetValue 5000: error 87
+threads: FlsSetValue 100, not allocated: ok
+threads: FlsFree 100, not allocated: error 87
+threads: FlsFree 5000: error 87
+threads: TlsGetValue2 of an empty one: ok
+threads: TlsGetValue2 5000: error 777
+threads: FlsGetValue2 of an empty one: ok
+threads: FlsGetValue2 5000: error 777
+threads: SetThreadIdealProcessor 0: a processor, error 777
+threads: SetThreadIdealProcessor 31: a processor, error 777
+threads: SetThreadIdealProcessor 32: a processor, error 777
+threads: SetThreadIdealProcessor 63: a processor, error 777
+threads: SetThreadIdealProcessor 64: a processor, error 777
+threads: SetThreadIdealProcessor 65: -1, error 87
+threads: SetThreadIdealProcessor 4294967295: -1, error 87
+threads: SetThreadIdealProcessorEx 0: ok
+threads: SetThreadIdealProcessorEx 200: error 87
+threads: SetThreadIdealProcessorEx of group 5: error 87
+threads: SetThreadIdealProcessorEx, reserved 1: error 87
+threads: SetThreadIdealProcessorEx of nothing: exception 0xC0000005
+threads: GetThreadIdealProcessorEx into nothing: exception 0xC0000005
+threads: GetThreadGroupAffinity into nothing: error 87
+threads: SetThreadGroupAffinity of nothing: error 998
+threads: SetThreadGroupAffinity without a processor: ok
+threads: SetThreadGroupAffinity of group 5: error 87
+threads: SetThreadGroupAffinity, reserved 1: error 87
+threads: SetThreadAffinityMask 0: error 87
+threads: SetThreadPriority -16: ok
+threads: GetThreadPriority -15
+threads: SetThreadPriority -15: ok
+threads: GetThreadPriority -15
+threads: SetThreadPriority -14: error 87
+threads: GetThreadPriority -15
+threads: SetThreadPriority -8: error 87
+threads: GetThreadPriority -15
+threads: SetThreadPriority -7: error 87
+threads: GetThreadPriority -15
+threads: SetThreadPriority -3: error 87
+threads: GetThreadPriority -15
+threads: SetThreadPriority -2: ok
+threads: GetThreadPriority -2
+threads: SetThreadPriority 2: ok
+threads: GetThreadPriority 2
+threads: SetThreadPriority 3: error 87
+threads: GetThreadPriority 2
+threads: SetThreadPriority 6: error 87
+threads: GetThreadPriority 2
+threads: SetThreadPriority 7: error 87
+threads: GetThreadPriority 2
+threads: SetThreadPriority 14: error 87
+threads: GetThreadPriority 2
+threads: SetThreadPriority 15: ok
+threads: GetThreadPriority 15
+threads: SetThreadPriority 16: ok
+threads: GetThreadPriority 15
+threads: SetThreadPriority 2147483647: error 87
+threads: GetThreadPriority 15
+threads: SetThreadPriority 65536: ok
+threads: GetThreadPriority -2
+threads: SetThreadPriority 131072: ok
+threads: GetThreadPriority 15
+threads: SetThreadPriority 131072: error 401
+threads: GetThreadPriority 15
+threads: SuspendThread of one that ended: error 5
+threads: ResumeThread of one that ended: ok
+threads: QueueUserAPC to one that ended: error 31
+threads: TerminateThread of one that ended: ok
+threads: GetThreadPriority of one that ended: ok
+threads: GetExitCodeThread into nothing: exception 0xC0000005
+threads: GetThreadId of nothing: error 6
+threads: GetProcessIdOfThread of nothing: error 6
+threads: OpenThread 0: error 87
+threads: QueryThreadCycleTime into nothing: exception 0xC0000005
+threads: QueryThreadCycleTime of nothing: error 6
+threads: QueryProcessCycleTime into nothing: exception 0xC0000005
+threads: QueryIdleProcessorCycleTime for the size: ok
+threads: eight bytes for each processor: 1
+threads: QueryIdleProcessorCycleTime of nothing: exception 0xC0000005
+threads: GetThreadContext of oneself: ok
+threads: GetThreadContext into nothing: error 998
+fibers: IsThreadAFiber before: error 777
+fibers: ConvertFiberToThread of a thread: error 1281
+fibers: ConvertThreadToFiberEx with odd flags: error 87
+fibers: ConvertThreadToFiber: ok
+fibers: IsThreadAFiber then: ok
+fibers: ConvertThreadToFiber again: error 1280
+fibers: CreateFiberEx with odd flags: error 87
+fibers: CreateFiberEx, commit over reserve: ok
+fibers: a new one's control words: 3
+fibers: a thread whose fiber deletes itself ends with 1
+restart: settings of one that has not registered: 0x80070490, error 777
+restart: size 20, flags 55
+restart: unregister of one that has not: 0x0, error 0
+restart: register nothing: 0x0, error 777
+restart: room 0: 0x8007007A, size 1, flags 3, empty
+restart: room 1: 0x0, size 1, flags 3, empty
+restart: room 5: 0x0, size 1, flags 3, empty
+restart: room 6: 0x0, size 1, flags 3, empty
+restart: room 7: 0x0, size 1, flags 3, empty
+restart: without a buffer: exception 0x40010006
+restart: size 1
+restart: without a size: 0x80070057, error 777
+restart: without a place for the flags: 0x0, error 777
+restart: of no process: 0x80070057, error 777
+restart: into a bad place: exception 0xC0000005
+restart: a bad place for the size: exception 0xC0000005
+restart: a bad place for the flags: exception 0xC0000005
+restart: register a line: 0x0, error 777
+restart: room 0: 0x8007007A, size 6, flags 1, empty
+restart: room 1: 0x8007007A, size 6, flags 1, empty
+restart: room 5: 0x8007007A, size 6, flags 1, empty
+restart: room 6: 0x0, size 6, flags 1, a text
+restart: room 7: 0x0, size 6, flags 1, a text
+restart: without a buffer: 0x80070057, error 777
+restart: size 6
+restart: without a size: 0x80070057, error 777
+restart: without a place for the flags: 0x0, error 777
+restart: of no process: 0x80070057, error 777
+restart: into a bad place: exception 0xC0000005
+restart: a bad place for the size: exception 0xC0000005
+restart: a bad place for the flags: exception 0xC0000005
+restart: register a line: 0x0, error 777
+restart: register a line of 1022: 0x0, error 777
+restart: register a line of 1023: 0x0, error 777
+restart: register a line of 1024: 0x80070057, error 777
+restart: register a line of 1025: 0x80070057, error 777
+restart: register a line of 2047: 0x80070057, error 777
+restart: register a line of 2048: 0x80070057, error 777
+restart: register from a bad place: exception 0xC0000005
+restart: flags of 0x100: 0x0, error 777
+restart: WER, a module: 0x0, error 777
+restart: WER, the same again: 0x0, error 777
+restart: WER, the same with another context: 0x0, error 777
+restart: WER, the same in capitals: 0x0, error 777
+restart: WER, no name: 0x80070057, error 777
+restart: WER, an empty name: 0x0, error 777
+restart: WER, a relative name: 0x0, error 777
+restart: WER, a name of 259 and more: 0x0, error 777
+restart: WER, away with it: 0x0, error 777
+restart: WER, a name of 259 and more: 0x0, error 777
+restart: WER, away with it: 0x0, error 777
+restart: WER, a name of 259 and more: 0x0, error 777
+restart: WER, away with it: 0x0, error 777
+restart: WER, away with the same: 0x0, error 777
+restart: WER, away with the same again: 0x80070002, error 777
+restart: WER, away with another context: 0x80070002, error 777
+restart: WER, away with the one of the other context: 0x0, error 777
+restart: WER, away in capitals: 0x0, error 777
+restart: WER, away with no name: 0x80070057, error 777
+restart: WER, away with an empty name: 0x0, error 777
+create: a child: ok, the last error changed
+child: title '(a path or none)', desktop named, flags 0x0, show 0, x 0, fill 0, variables many, EDGES 0
+create: it ends with 0x0
+create: with a title: ok, the last error changed
+child: title 'a title', desktop named, flags 0x0, show 3, x 5, fill 9, variables many, EDGES 0
+create: it ends with 0x0
+create: with a position and a way to show: ok, the last error changed
+child: title '(a path or none)', desktop named, flags 0x5, show 3, x 5, fill 0, variables many, EDGES 0
+create: it ends with 0x0
+create: the startup's size 0: ok, the last error changed
+child: title '(a path or none)', desktop named, flags 0x0, show 0, x 0, fill 0, variables many, EDGES 0
+create: it ends with 0x0
+create: the startup's size 4: ok, the last error changed
+child: title '(a path or none)', desktop named, flags 0x0, show 0, x 0, fill 0, variables many, EDGES 0
+create: it ends with 0x0
+create: the startup's size too large: ok, the last error changed
+child: title '(a path or none)', desktop named, flags 0x0, show 0, x 0, fill 0, variables many, EDGES 0
+create: it ends with 0x0
+create: a reserved text: ok, the last error changed
+child: title '(a path or none)', desktop named, flags 0x0, show 0, x 0, fill 0, variables many, EDGES 0
+create: it ends with 0x0
+create: no startup: error 87
+create: no program and no line: error 87
+create: an empty line: error 87
+create: a blank line: error 87
+create: an empty program: error 3
+create: a program that is not there: error 2
+create: a line whose program is not there: error 2
+create: a line with one quote: error 2
+create: a directory for a program: error 5
+create: a text for a program: error 216
+create: an empty file for a program: error 193
+create: a DLL for a program: error 193
+create: a missing directory: error 267
+create: a file for a directory: error 267
+create: an empty directory: error 123
+create: new console and detached: error 87
+create: two priorities: ok, the last error changed
+child: title '(a path or none)', desktop named, flags 0x0, show 0, x 0, fill 0, variables many, EDGES 0
+create: it ends with 0x0
+create: a flag that is none: ok, the last error changed
+child: title '(a path or none)', desktop named, flags 0x0, show 0, x 0, fill 0, variables many, EDGES 0
+create: it ends with 0x0
+create: an environment of nothing: ok, the last error changed
+child: title '(a path or none)', desktop named, flags 0x0, show 0, x 0, fill 0, variables none, EDGES 0
+create: it ends with 0x0
+create: an environment that begins with nothing: ok, the last error changed
+child: title '(a path or none)', desktop named, flags 0x0, show 0, x 0, fill 0, variables none, EDGES 0
+create: it ends with 0x0
+create: an environment of one: ok, the last error changed
+child: title '(a path or none)', desktop named, flags 0x0, show 0, x 0, fill 0, variables some, EDGES 2
+create: it ends with 0x0
+create: an environment without an =: error 87
+create: an environment of bytes: ok, the last error changed
+child: title '(a path or none)', desktop named, flags 0x0, show 0, x 0, fill 0, variables some, EDGES 2
+create: it ends with 0x0
+create: an environment at an odd address: ok, the last error changed
+child: title '(a path or none)', desktop named, flags 0x0, show 0, x 0, fill 0, variables some, EDGES 2
+create: it ends with 0x0
+create: a line of 32765: ok, the last error changed
+child: title '(a path or none)', desktop named, flags 0x0, show 0, x 0, fill 0, variables many, EDGES 0
+create: it ends with 0x0
+create: a line of 32766: ok, the last error changed
+child: title '(a path or none)', desktop named, flags 0x0, show 0, x 0, fill 0, variables many, EDGES 0
+create: it ends with 0x0
+create: a line of 32767: error 206
+create: a line of 32768: error 206
+create: a line of 40000: error 206
+create: no place for the answer: error 87
+create: a bad place for the answer: exception 0xC0000005
+create: a constant line: ok, the last error changed
+child: title '(a path or none)', desktop named, flags 0x0, show 0, x 0, fill 0, variables many, EDGES 0
+attributes: the size for none: error 122
+attributes: the size for none is 5 words
+attributes: the size for two: error 122
+attributes: the size for two is 11 words
+attributes: odd flags: error 87
+attributes: many: error 87
+attributes: too small a list: error 122
+attributes: no size: exception 0xC0000005
+attributes: a list for two: ok
+attributes: the size told is what it needs
+attributes: update flags of 1: error 87
+attributes: a parent of a wrong size: error 24
+attributes: a parent: ok
+attributes: a parent again: error 698
+attributes: an unknown one: error 50
+attributes: handles, none: error 24
+attributes: handles, no address: ok
+attributes: mitigations without a value: error 31
+attributes: with a place for the old value: error 31
+attributes: with a place for the size: error 31
+attributes: handles: error 31
+attributes: a third: error 31
+attributes: deleted: ok
+attributes: nothing deleted: ok
+attributes: none in the list: exception 0xC0000005
+processes: SetPriorityClass 0x0: error 87
+processes: GetPriorityClass 0x4000
+processes: SetPriorityClass 0x1: error 87
+processes: GetPriorityClass 0x4000
+processes: SetPriorityClass 0x20: ok
+processes: GetPriorityClass 0x20
+processes: SetPriorityClass 0x21: ok
+processes: GetPriorityClass 0x20
+processes: SetPriorityClass 0x40: ok
+processes: GetPriorityClass 0x40
+processes: SetPriorityClass 0x60: ok
+processes: GetPriorityClass 0x40
+processes: SetPriorityClass 0x80: ok
+processes: GetPriorityClass 0x80
+processes: SetPriorityClass 0x4000: ok
+processes: GetPriorityClass 0x4000
+processes: SetPriorityClass 0x8000: ok
+processes: GetPriorityClass 0x8000
+processes: SetPriorityClass 0x200000: error 403
+processes: GetPriorityClass 0x8000
+processes: SetPriorityClass 0x100000: ok
+processes: GetPriorityClass 0x20
+processes: SetPriorityClass 0x100000: error 402
+processes: GetPriorityClass 0x20
+processes: SetPriorityClass 0x20: ok
+processes: GetPriorityClass 0x20
+processes: SetPriorityClass 0x200000: ok
+processes: GetPriorityClass 0x20
+processes: SetPriorityClass 0x100: ok
+processes: GetPriorityClass 0x100
+processes: SetPriorityClass 0x20: ok
+processes: GetPriorityClass 0x20
+processes: GetPriorityClass of nothing: error 6
+processes: GetHandleInformation of ourselves: ok
+processes: GetHandleInformation of nothing: error 6
+processes: GetHandleInformation into nothing: exception 0xC0000005
+processes: SetHandleInformation, a mask of 4: ok
+processes: SetHandleInformation, a flag outside the mask: ok
+processes: its flags are then 0
+processes: CloseHandle of one that is protected: error 6
+processes: CloseHandle of ourselves: ok
+processes: CloseHandle of nothing: error 6
+processes: DuplicateHandle into nothing: ok
+processes: GetProcessShutdownParameters: ok
+processes: level 0x280, flags 0
+processes: GetProcessShutdownParameters into nothing: error 998
+processes: SetProcessShutdownParameters 0x0: ok
+processes: SetProcessShutdownParameters 0xFF: ok
+processes: SetProcessShutdownParameters 0x100: ok
+processes: SetProcessShutdownParameters 0x280: ok
+processes: SetProcessShutdownParameters 0x3FF: ok
+processes: SetProcessShutdownParameters 0x4FF: ok
+processes: SetProcessShutdownParameters 0x500: ok
+processes: SetProcessShutdownParameters 0x1000: ok
+processes: SetProcessShutdownParameters, flags of 2: error 641
+processes: CheckRemoteDebuggerPresent into nothing: error 87
+processes: CheckRemoteDebuggerPresent of nothing: error 87
+processes: GetProcessPriorityBoost into nothing: exception 0xC0000005
+processes: GetExitCodeProcess into nothing: exception 0xC0000005
+processes: GetProcessTimes into nothing: exception 0xC0000005
+processes: GetProcessHandleCount into nothing: exception 0xC0000005
+processes: GetProcessAffinityMask into nothing: exception 0xC0000005
+processes: SetProcessAffinityMask 0: error 87
+processes: OpenProcess 0: error 87
+processes: OpenProcess 4 for everything: error 5
+processes: GetProcessVersion 0: ok
+processes: GetProcessId of nothing: error 6
+processes: DebugActiveProcess of ourselves: error 5
+processes: DebugActiveProcess 0: error 87
+processes: DebugActiveProcessStop of ourselves: error 5
+processes: DebugSetProcessKillOnExit without anything to debug: ok
+processes: WaitForDebugEvent without anything to debug: error 121
+processes: ContinueDebugEvent without anything to debug: error 87
+processes: GetProcessGroupAffinity without a place: error 122
+processes: the count is 1
+processes: GetProcessGroupAffinity for one, without a place: error 998
+processes: GetProcessGroupAffinity without a count: exception 0xC0000005
+processes: GetProcessDefaultCpuSets, room for one: ok
+processes: it needs 0
+processes: GetProcessDefaultCpuSets without a count: exception 0xC0000005
+processes: GetProcessDefaultCpuSets without a place: ok
+processes: SetProcessDefaultCpuSets of nothing: ok
+processes: SetProcessDefaultCpuSets of one at no address: exception 0xC0000005
+processes: SetProcessDefaultCpuSets of 0: error 813
+processes: QueryProcessAffinityUpdateMode into nothing: ok
+processes: SetProcessAffinityUpdateMode 2: error 87
+processes: SetProcessAffinityUpdateMode 1: ok
+processes: SetProcessAffinityUpdateMode 0: ok
+processes: SetProcessAffinityUpdateMode 1 again: error 31
+processes: the options mask of 0 bytes: error 87
+processes: the options mask of 4 bytes: error 87
+processes: the options mask of 5 bytes: error 87
+processes: the options mask of 6 bytes: error 87
+processes: the options mask of 7 bytes: error 87
+processes: the options mask of 8 bytes: ok
+processes: the options mask of 9 bytes: ok
+processes: the options mask of 10 bytes: ok
+processes: the options mask of 11 bytes: ok
+processes: the options mask of 12 bytes: ok
+processes: the options mask of 13 bytes: ok
+processes: the options mask of 14 bytes: ok
+processes: the options mask of 15 bytes: ok
+processes: the options mask of 16 bytes: ok
+processes: the options mask of 20 bytes: ok
+processes: the options mask of 24 bytes: ok
+processes: a mitigation of another process handle: error 6
+processes: a mitigation of a wrong size of nothing: error 87
+processes: a mitigation into nothing: exception 0xC0000005
+processes: set a mitigation of nothing: exception 0xC0000005
+processes: set a mitigation 99: error 87
+processes: set dynamic code: ok
+processes: take dynamic code back: error 5
+modules, room 0: GetModuleBaseNameW 0, error 777, '#'; A 0, error 87, '#'
+modules, room 0: GetModuleFileNameExW 0, error 122, -1 units; A 0, error 122, -1 bytes
+modules, room 0: GetMappedFileNameW 0, error 122, -1 units; A 0, error 122, -1 bytes
+modules, room 0: QueryFullProcessImageNameW 0, error 122, the size is as before; GetProcessImageFileNameW 0, error 122
+modules, room 1: GetModuleBaseNameW 1, error 777, ''; A 1, error 777, ''
+modules, room 1: GetModuleFileNameExW 1, error 777, 0 units; A 1, error 777, 0 bytes
+modules, room 1: GetMappedFileNameW 1, error 122, 0 units; A 1, error 122, 0 bytes
+modules, room 1: QueryFullProcessImageNameW 0, error 122, the size is as before; GetProcessImageFileNameW 0, error 122
+modules, room 2: GetModuleBaseNameW 2, error 777, 'K'; A 2, error 777, 'K'
+modules, room 2: GetModuleFileNameExW 2, error 777, 1 units; A 2, error 777, 1 bytes
+modules, room 2: GetMappedFileNameW 2, error 122, 1 units; A 2, error 122, 1 bytes
+modules, room 2: QueryFullProcessImageNameW 0, error 122, the size is as before; GetProcessImageFileNameW 0, error 122
+modules, room 5: GetModuleBaseNameW 5, error 777, 'KERN'; A 5, error 777, 'KERN'
+modules, room 5: GetModuleFileNameExW 5, error 777, 4 units; A 5, error 777, 4 bytes
+modules, room 5: GetMappedFileNameW 5, error 122, 4 units; A 5, error 122, 4 bytes
+modules, room 5: QueryFullProcessImageNameW 0, error 122, the size is as before; GetProcessImageFileNameW 0, error 122
+modules, room 13: GetModuleBaseNameW 13, error 777, 'KERNELBASE.d'; A 13, error 777, 'KERNELBASE.d'
+modules, room 13: GetModuleFileNameExW 13, error 777, 12 units; A 13, error 777, 12 bytes
+modules, room 13: GetMappedFileNameW 13, error 122, 12 units; A 13, error 122, 12 bytes
+modules, room 13: QueryFullProcessImageNameW 0, error 122, the size is as before; GetProcessImageFileNameW 0, error 122
+modules, room 14: GetModuleBaseNameW 14, error 777, 'KERNELBASE.dl'; A 14, error 777, 'KERNELBASE.dl'
+modules, room 14: GetModuleFileNameExW 14, error 777, 13 units; A 14, error 777, 13 bytes
+modules, room 14: GetMappedFileNameW 14, error 122, 13 units; A 14, error 122, 13 bytes
+modules, room 14: QueryFullProcessImageNameW 0, error 122, the size is as before; GetProcessImageFileNameW 0, error 122
+modules, room 15: GetModuleBaseNameW 14, error 777, 'KERNELBASE.dll'; A 14, error 777, 'KERNELBASE.dll'
+modules, room 15: GetModuleFileNameExW 15, error 777, 14 units; A 15, error 777, 14 bytes
+modules, room 15: GetMappedFileNameW 15, error 122, 14 units; A 15, error 122, 14 bytes
+modules, room 15: QueryFullProcessImageNameW 0, error 122, the size is as before; GetProcessImageFileNameW 0, error 122
+modules, room 30: GetModuleBaseNameW 14, error 777, 'KERNELBASE.dll'; A 14, error 777, 'KERNELBASE.dll'
+modules, room 30: GetModuleFileNameExW 30, error 777, 29 units; A 30, error 777, 29 bytes
+modules, room 30: GetMappedFileNameW 30, error 122, 29 units; A 30, error 122, 29 bytes
+modules, room 30: QueryFullProcessImageNameW 0, error 122, the size is as before; GetProcessImageFileNameW 0, error 122
+modules: EnumProcessModules, 0 bytes: ok
+modules: it needs some: 1
+modules: EnumProcessModules without a place for the size: exception 0xC0000005
+modules: EnumProcessModules at no address: exception 0xC0000005
+modules: EnumProcessModules of nothing: error 6
+modules: EnumProcessModulesEx, a filter of 4: ok
+modules: EnumProcesses, 0 bytes: ok
+modules: EnumProcesses without a place for the size: exception 0xC0000005
+modules: GetModuleInformation, a small one: error 122
+modules: GetModuleInformation into nothing: exception 0xC0000005
+modules: GetModuleInformation of no module: error 6
+modules: GetModuleBaseNameW of no module: error 6
+modules: GetModuleFileNameExW of no module: error 6
+modules: GetModuleBaseNameW of no process: error 6
+modules: GetModuleFileNameExW of no process: error 6
+modules: GetModuleBaseNameW into nothing: error 299
+modules: GetModuleBaseNameW into a bad place: error 299
+modules: GetModuleFileNameExW into a bad place: error 299
+modules: GetMappedFileNameW of memory without a file: error 59
+modules: GetMappedFileNameW of nothing: error 59
+modules: GetMappedFileNameW of a view of the pagefile: error 1006
+modules: GetMappedFileNameW of a view of an image: ok, the last error changed
+modules: GetDeviceDriverBaseNameW of nothing: error 6
+modules: GetDeviceDriverFileNameW of our memory: error 6
+modules: GetWsChanges: error 31
+modules: GetWsChanges of nothing: error 6
+modules: GetProcessMemoryInfo, a small one: error 122
+modules: GetPerformanceInfo, a small one: error 24
+modules: QueryWorkingSetEx, a small one: error 24
+namespaces: a boundary without a name: error 777
+namespaces: a boundary with an empty name: error 777
+namespaces: a boundary with flags of 1: ok
+namespaces: a boundary with flags of 2: error 777
+namespaces: without a SID: ok
+namespaces: without an alias: ok
+namespaces: an empty alias: error 183
+namespaces: an alias with a backslash: error 183
+namespaces: a bad alias: exception 0xC0000005
+namespaces: one: error 183
+namespaces: opened under the same alias: ok
+namespaces: opened under the alias in capitals: error 52
+namespaces: opened under the alias Global: ok
+namespaces: an event in it: ok, the last error changed
+namespaces: an event in it, mixed letters: ok
+namespaces: an event with no name in it: ok, the last error changed
+namespaces: closed with flags of 2: error 6
+namespaces: closed: error 6
+namespaces: closed again: error 6
+namespaces: an event is no namespace: error 6
+namespaces: nothing closed: error 6
+namespaces: the event after it is closed: ok, the last error changed
+writes: over pages 0x20 and 0x4: 1, error 777, 8 bytes; then 0x20 and 0x4
+writes: read over them: 1, error 777, 8 bytes
+writes: over pages 0x20 and 0x20: 1, error 777, 8 bytes; then 0x20 and 0x20
+writes: read over them: 1, error 777, 8 bytes
+writes: over pages 0x20 and 0x2: 1, error 777, 4 bytes; then 0x20 and 0x2
+writes: read over them: 1, error 777, 8 bytes
+writes: over pages 0x20 and 0x1: 1, error 777, 4 bytes; then 0x20 and 0x1
+writes: read over them: 0, error 299, 0 bytes
+writes: over pages 0x4 and 0x2: 0, error 299, 4 bytes; then 0x4 and 0x2
+writes: read over them: 1, error 777, 8 bytes
+writes: over pages 0x2 and 0x4: 0, error 998, 77 bytes; then 0x2 and 0x4
+writes: read over them: 1, error 777, 8 bytes
+writes: over pages 0x10 and 0x10: 1, error 777, 8 bytes; then 0x10 and 0x10
+writes: read over them: 1, error 777, 8 bytes
+writes: over pages 0x8 and 0x8: 1, error 777, 8 bytes; then 0x10 and 0x10
+writes: read over them: 1, error 777, 8 bytes
+writes: over pages 0x4 and 0x104: 0, error 299, 4 bytes; then 0x4 and 0x4
+writes: read over them: 1, error 777, 8 bytes
+writes: from a bad place: error 299
+writes: a bad place for the count: exception 0xC0000005
+writes: nothing: ok
+writes: nothing to a bad place: error 998
+writes: without a process: error 6
+writes: read into a bad place: error 299
+writes: read from a bad place: error 299
+snapshots: into nothing: exception 0xC0000005
+snapshots: into a bad place: exception 0xC0000005
+snapshots: one with nothing: 0x0, error 777
+snapshots: a small question: 0x18, error 777
+snapshots: a question into nothing: 0x18, error 777
+snapshots: a question that is none: 0x57, error 777
+snapshots: a marker into nothing: exception 0xC0000005
+snapshots: a marker: 0x0, error 777
+snapshots: the marker is freed: 0x0, error 777
+snapshots: no marker is freed: 0x6, error 777
+snapshots: freed for no process: 0x6, error 777
+snapshots: freed: 0x0, error 777
+snapshots: nothing freed: 0x6, error 777
+writes: RegisterBadMemoryNotification of nothing: ok
+writes: UnregisterBadMemoryNotification of nothing: exception 0xC0000005
+snapshots: freed again: exception 0xC0000005
+snapshots: the marker is freed again: exception 0xC0000374
+pool: RegisterWaitForSingleObject of nothing: error 87
+pool: of ourselves: error 87
+pool: of this thread: error 87
+pool: of a wild handle: exception 0xC000070A
+pool: into nothing: exception 0xC0000005
+pool: into a bad place: exception 0xC0000005
+pool: UnregisterWait of nothing: error 6
+pool: UnregisterWaitEx of nothing: error 6
+pool: DeleteTimerQueueTimer of nothing: error 87
+pool: DeleteTimerQueueEx of nothing: error 6
+pool: CreateTimerQueueTimer into nothing: exception 0xC0000005
+pool: CreateTimerQueueTimer: ok
+pool: ChangeTimerQueueTimer of nothing: error 87
+pool: DeleteTimerQueueTimer in no queue: error 87
+pool: GetQueuedCompletionStatus, nothing there: error 258
+pool: bytes 5, key 5, the operation 0
+pool: GetQueuedCompletionStatus into a bad place: exception 0xC0000005
+pool: what was there: error 258
+pool: GetQueuedCompletionStatusEx for none: error 87
+pool: GetQueuedCompletionStatusEx, nothing there: error 258
+pool: it got 0
+pool: CreateIoCompletionPort for an event: error 6
+pool: CreateIoCompletionPort for nothing in a port: error 87
+m11_kernelbase_threads_probe asked ok, 12 of 12 parts

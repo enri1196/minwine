@@ -368,7 +368,7 @@ pub extern "system" fn RtlNtPathNameToDosPathName(
     let s = buffer.read();
     let part = if file_part.is_null() { GuestPtr::null() } else { file_part.read_once() };
     let (at, start) = (part.addr(), s.buffer.addr()); // raw-address: compared as numbers
-    if at != 0 && !(start..=start + u64::from(s.length)).contains(&at) {
+    if at != 0 && at.wrapping_sub(start) > u64::from(s.length) {
         return NtStatus::INVALID_PARAMETER;
     }
     let convert = |text: &mut Text| {

@@ -1,8 +1,9 @@
 # M11: m11_b_p15_font_own built for x86.
-# On Windows it did not come to its checks (run 52106714478).
-# Self-checking: it must exit 0 (D49). Rules that the decision marks inferred are
-# checked as minwine's own answers.
+# By native runs D24 (52278536349) and D25 (52299831369), as D1491 says.
+# Self-checking: it must exit 0 (D49). With `ours` it checks minwine's own answers
+# as well.
 exe = m11_b_p15_wow64_font_own.exe
+args = ours
 since = M11
 oracle = no
 profiles = no-display

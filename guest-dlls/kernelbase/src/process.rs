@@ -1,27 +1,34 @@
 //! The process and its handles: ids, exit, startup information, std
-//! handles, handle functions, debugger stubs.
+//! handles, handle functions, error modes.
 
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, write_u16, write_u32};
-use nt_types::abi::{ClientId, ObjectHandleFlagInformation, RtlUserProcessParameters, StartupInfoW, Teb};
+use guest_common::sync::SpinLock;
+use nt_types::NtStatus;
+use nt_types::abi::{
+    ClientId, ObjectHandleFlagInformation, RtlUserProcessParameters, StartupInfoW, Teb, UnicodeString,
+};
 use nt_types::file::duplicate as dup;
-use nt_types::{Handle, NtStatus, Ptr, SPtr};
 
-use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, TRUE, UnicodeString, bool_of, err, fail};
-use crate::imports::{self, HeapBlock};
+use crate::answer::{HResult, R, Win32, boolean, check, of_status, or, set_last};
+use crate::base;
+use crate::handle::Handle;
+use crate::imports::HeapBlock;
+use crate::nt::{self, CURRENT_PROCESS, CURRENT_THREAD, OBJ_INHERIT, imports as ntdll};
+use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::text::{Text, Units, narrowed, put, units_of};
 
 /// `HANDLE GetCurrentProcess(void)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentProcess() -> u64 {
-    Handle::CURRENT_PROCESS.0
+pub extern "system" fn GetCurrentProcess() -> Handle {
+    CURRENT_PROCESS
 }
 
 /// `HANDLE GetCurrentThread(void)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentThread() -> u64 {
-    Handle::CURRENT_THREAD.0
+pub extern "system" fn GetCurrentThread() -> Handle {
+    CURRENT_THREAD
 }
 
 /// `DWORD GetCurrentProcessId(void)`
@@ -36,73 +43,77 @@ pub extern "system" fn GetCurrentThreadId() -> u32 {
     field!(field!(ptr::this_teb(), Teb.client_id), ClientId.unique_thread).read() as u32
 }
 
+/// `Ok` if `process` is a handle of this process; `ERROR_NOT_SUPPORTED` for another's, of
+/// which kernelbase knows nothing it keeps itself.
+pub(crate) fn of_this_process(process: Handle) -> R<()> {
+    let id = crate::create::process_id(process)?;
+    if id == GetCurrentProcessId() { Ok(()) } else { Err(Win32::NOT_SUPPORTED) }
+}
+
 /// `void ExitProcess(UINT uExitCode)`: the DLLs are detached
 /// (`RtlExitUserProcess`), then the process ends.
 #[unsafe(no_mangle)]
 pub extern "system" fn ExitProcess(code: u32) -> ! {
-    imports::RtlExitUserProcess(code);
-    guest_common::rt::fail_fast(nt_types::NtStatus::INTERNAL_ERROR)
+    ntdll::RtlExitUserProcess(code);
+    guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }
 
 /// `BOOL TerminateProcess(HANDLE hProcess, UINT uExitCode)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TerminateProcess(process: SPtr, code: u32) -> u32 {
-    let process = nt_types::wide_s(process);
-    if process == 0 {
-        return fail(err::INVALID_HANDLE);
+pub extern "system" fn TerminateProcess(process: Handle, code: u32) -> u32 {
+    if process.is_null() {
+        return boolean(Err(Win32::INVALID_HANDLE));
     }
-    bool_of(imports::NtTerminateProcess(process, code))
+    boolean(check(ntdll::NtTerminateProcess(process, code)))
 }
 
 /// `void FatalExit(int ExitCode)`
 #[unsafe(no_mangle)]
 pub extern "system" fn FatalExit(code: u32) -> ! {
-    imports::NtTerminateProcess(Handle::CURRENT_PROCESS.0, code);
-    guest_common::rt::fail_fast(nt_types::NtStatus::INTERNAL_ERROR)
+    ntdll::NtTerminateProcess(CURRENT_PROCESS, code);
+    guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }
 
 /// `void FatalAppExitW(UINT uAction, LPCWSTR lpMessageText)`: Windows shows
 /// the message in a box; a console process writes nothing and ends with
 /// exit code 255.
 #[unsafe(no_mangle)]
-pub extern "system" fn FatalAppExitW(_action: u32, _message: Ptr) -> ! {
-    let _message = nt_types::wide(_message);
+pub extern "system" fn FatalAppExitW(_action: u32, _message: GuestPtr<u16>) -> ! {
     FatalExit(255)
 }
 
 /// `void FatalAppExitA(UINT uAction, LPCSTR lpMessageText)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FatalAppExitA(_action: u32, _message: Ptr) -> ! {
-    let _message = nt_types::wide(_message);
+pub extern "system" fn FatalAppExitA(_action: u32, _message: GuestPtr<u8>) -> ! {
     FatalExit(255)
 }
 
-/// `STARTF_USESTDHANDLES`: the std handles are always explicit.
-const STARTF_USESTDHANDLES: u32 = 0x100;
+/// Where a text of the process parameters is.
+fn parameter(text: GuestPtr<UnicodeString>) -> GuestPtr<u16> {
+    GuestPtr::from(text.read().buffer)
+}
 
 /// `void GetStartupInfoW(LPSTARTUPINFOW lpStartupInfo)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetStartupInfoW(si: Ptr) {
-    let si = nt_types::wide(si);
+pub extern "system" fn GetStartupInfoW(si: GuestPtr<StartupInfoW>) {
     type P = RtlUserProcessParameters;
     let p = base::params();
-    let buffer = |s: GuestPtr<UnicodeString>| field!(s, UnicodeString.buffer).read().addr();
     // cbReserved2 and lpReserved2: the creator's C runtime data, from
     // RuntimeData (D674 item 7); 0 and NULL without it.
     let runtime_data = field!(p, P.runtime_data);
     let cb_reserved2 = field!(runtime_data, UnicodeString.length).read();
-    let reserved2 = if cb_reserved2 != 0 { field!(runtime_data, UnicodeString.buffer).read().addr() } else { 0 };
-    // All 104 bytes, `cb` included, the holes and unset members zero.
-    GuestPtr::<StartupInfoW>::new(si).write(StartupInfoW {
+    let reserved2 = if cb_reserved2 != 0 { parameter(runtime_data) } else { GuestPtr::null() };
+    // All of it, `cb` included, the holes and unset members zero.
+    si.write(StartupInfoW {
         cb: size_of::<StartupInfoW>() as u32,
         // lpDesktop "" (the parameters' empty DesktopInfo) and lpTitle, the
         // image path, as the oracle reports.
-        desktop: nt_types::narrow(buffer(field!(p, P.desktop_info))),
-        title: nt_types::narrow(buffer(field!(p, P.window_title))),
-        flags: field!(p, P.window_flags).read() | STARTF_USESTDHANDLES,
+        desktop: parameter(field!(p, P.desktop_info)).arg(),
+        title: parameter(field!(p, P.window_title)).arg(),
+        flags: field!(p, P.window_flags).read(),
         show_window: field!(p, P.show_window_flags).read() as u16,
         cb_reserved2,
-        reserved2: nt_types::narrow(reserved2),
+        reserved2: reserved2.arg(),
         std_input: field!(p, P.standard_input).read(),
         std_output: field!(p, P.standard_output).read(),
         std_error: field!(p, P.standard_error).read(),
@@ -110,31 +121,38 @@ pub extern "system" fn GetStartupInfoW(si: Ptr) {
     });
 }
 
-/// ANSI copies of the startup strings, made once.
-static STARTUP_A: [core::sync::atomic::AtomicU64; 2] =
-    [core::sync::atomic::AtomicU64::new(0), core::sync::atomic::AtomicU64::new(0)];
+/// ANSI copies of the startup strings, made once and kept.
+static DESKTOP_A: AtomicUsize = AtomicUsize::new(0);
+static TITLE_A: AtomicUsize = AtomicUsize::new(0);
+
+/// The ANSI copy of `text` that `kept` is, made by the first who asks. Two threads that are the
+/// first both make one, and both get the one that came first.
+fn startup_text(kept: &AtomicUsize, text: GuestPtr<u16>) -> R<GuestPtr<u8>> {
+    let there = |at: usize| GuestPtr::new(at as u64);
+    match kept.load(Ordering::Acquire) {
+        0 => {}
+        at => return Ok(there(at)),
+    }
+    let bytes = narrowed(Text::optional(text)?.as_ref().map_or(&[], Text::units))?;
+    let copy = HeapBlock::new_zeroed(bytes.len() as u64 + 1).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
+    put(GuestPtr::new(copy.addr()), &bytes);
+    match kept.compare_exchange(0, copy.addr() as usize, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(_) => Ok(GuestPtr::new(copy.into_raw())),
+        Err(at) => Ok(there(at)),
+    }
+}
 
 /// `void GetStartupInfoA(LPSTARTUPINFOA lpStartupInfo)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetStartupInfoA(si: Ptr) {
-    let si = nt_types::wide(si);
-    GetStartupInfoW(nt_types::narrow(si));
+pub extern "system" fn GetStartupInfoA(si: GuestPtr<StartupInfoW>) {
     // STARTUPINFOA has STARTUPINFOW's layout.
-    let si = GuestPtr::<StartupInfoW>::new(si);
-    for (i, member) in [field!(si, StartupInfoW.desktop), field!(si, StartupInfoW.title)].into_iter().enumerate() {
-        let mut a = STARTUP_A[i].load(Ordering::Relaxed);
-        if a == 0 {
-            let w = nt_types::wide(member.read());
-            let n = if w == 0 { 0 } else { ptr::wcslen(w) };
-            if let Some(copy) = HeapBlock::new(n as u64 + 1) {
-                base::to_ansi(w, n, copy.addr(), n + 1);
-                // Kept for the rest of the process.
-                a = copy.into_raw();
-                STARTUP_A[i].store(a, Ordering::Relaxed);
-            }
-        }
-        member.write(nt_types::narrow(a));
-    }
+    GetStartupInfoW(si);
+    let p = base::params();
+    let text = |kept, text| startup_text(kept, parameter(text)).unwrap_or(GuestPtr::null()).arg();
+    let desktop = text(&DESKTOP_A, field!(p, RtlUserProcessParameters.desktop_info));
+    let title = text(&TITLE_A, field!(p, RtlUserProcessParameters.window_title));
+    field!(si, StartupInfoW.desktop).write(desktop);
+    field!(si, StartupInfoW.title).write(title);
 }
 
 /// `BOOL IsDebuggerPresent(void)`
@@ -146,30 +164,20 @@ pub extern "system" fn IsDebuggerPresent() -> u32 {
 /// `BOOL IsWow64Process(HANDLE hProcess, PBOOL Wow64Process)`: whether
 /// `ProcessWow64Information` gives the process a PEB32 (D1128, D1152).
 #[unsafe(no_mangle)]
-pub extern "system" fn IsWow64Process(process: SPtr, wow64: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let wow64 = nt_types::wide(wow64);
-    let Some(is) = is_wow64(process) else { return FALSE };
-    if wow64 != 0 {
-        write_u32(wow64, u32::from(is));
-    }
-    TRUE
+pub extern "system" fn IsWow64Process(process: Handle, wow64: GuestPtr<u32>) -> u32 {
+    boolean(is_wow64(process).map(|is| {
+        if !wow64.is_null() {
+            wow64.write(is.into());
+        }
+    }))
 }
 
-/// Whether `process` is a WoW64 one; `None` with the last error set if it
-/// cannot be asked.
-pub(crate) fn is_wow64(process: u64) -> Option<bool> {
-    /// `ProcessWow64Information`.
+/// Whether `process` is a WoW64 one.
+pub(crate) fn is_wow64(process: Handle) -> R<bool> {
+    /// `ProcessWow64Information`: where its PEB32 is.
     const PROCESS_WOW64_INFORMATION: u32 = 26;
-    let mut peb32 = Ptr::default();
-    let s = imports::NtQueryInformationProcess(
-        process,
-        PROCESS_WOW64_INFORMATION,
-        addr_of(&mut peb32),
-        size_of::<Ptr>() as u32,
-        0,
-    );
-    (bool_of(s) != FALSE).then_some(peb32 != 0)
+    let peb32: usize = nt::process_information(process, PROCESS_WOW64_INFORMATION).map_err(of_status)?;
+    Ok(peb32 != 0)
 }
 
 /// `IMAGE_FILE_MACHINE_I386` and `IMAGE_FILE_MACHINE_AMD64`.
@@ -180,52 +188,58 @@ const MACHINE_AMD64: u16 = 0x8664;
 /// the process machine is `IMAGE_FILE_MACHINE_UNKNOWN` for a native process,
 /// `IMAGE_FILE_MACHINE_I386` for a WoW64 one (D1128).
 #[unsafe(no_mangle)]
-pub extern "system" fn IsWow64Process2(process: SPtr, process_machine: Ptr, native: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let process_machine = nt_types::wide(process_machine);
-    let native = nt_types::wide(native);
-    let Some(wow64) = is_wow64(process) else { return FALSE };
-    if process_machine != 0 {
-        write_u16(process_machine, if wow64 { MACHINE_I386 } else { 0 });
-    }
-    if native != 0 {
-        write_u16(native, MACHINE_AMD64);
-    }
-    TRUE
+pub extern "system" fn IsWow64Process2(process: Handle, process_machine: GuestPtr<u16>, native: GuestPtr<u16>) -> u32 {
+    boolean(is_wow64(process).map(|wow64| {
+        if !process_machine.is_null() {
+            process_machine.write(if wow64 { MACHINE_I386 } else { 0 });
+        }
+        if !native.is_null() {
+            native.write(MACHINE_AMD64);
+        }
+    }))
+}
+
+/// What `Wow64DisableWow64FsRedirection` saves: ntdll's word for whether the thread's
+/// file-system redirection is off.
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+pub struct Redirection(usize);
+
+#[cfg(target_arch = "x86")]
+impl crate::ptr::Arg32 for Redirection {}
+
+impl Redirection {
+    const ON: Redirection = Redirection(0);
+    const OFF: Redirection = Redirection(1);
 }
 
 /// `BOOL Wow64DisableWow64FsRedirection(PVOID *OldValue)`: the calling
 /// thread's file-system redirection off (D1128). A 64-bit process has none:
 /// `ERROR_INVALID_FUNCTION`, from `STATUS_NOT_IMPLEMENTED`.
 #[unsafe(no_mangle)]
-pub extern "system" fn Wow64DisableWow64FsRedirection(old: Ptr) -> u32 {
-    let old = nt_types::wide(old);
-    bool_of(imports::RtlWow64EnableFsRedirectionEx(1, old))
+pub extern "system" fn Wow64DisableWow64FsRedirection(old: GuestPtr<Redirection>) -> u32 {
+    boolean(check(ntdll::RtlWow64EnableFsRedirectionEx(Redirection::OFF, old)))
 }
 
 /// `BOOL Wow64RevertWow64FsRedirection(PVOID OlValue)`: the value
 /// `Wow64DisableWow64FsRedirection` saved, back.
 #[unsafe(no_mangle)]
-pub extern "system" fn Wow64RevertWow64FsRedirection(value: Ptr) -> u32 {
-    let value = nt_types::wide(value);
-    let mut old: Ptr = 0;
-    bool_of(imports::RtlWow64EnableFsRedirectionEx(value, addr_of(&mut old)))
+pub extern "system" fn Wow64RevertWow64FsRedirection(value: Redirection) -> u32 {
+    let mut old = Redirection::ON;
+    boolean(check(ntdll::RtlWow64EnableFsRedirectionEx(value, GuestPtr::of(&mut old))))
 }
 
 /// `BOOLEAN Wow64EnableWow64FsRedirection(BOOLEAN Wow64FsEnableRedirection)`:
 /// kernel32's older switch.
 #[unsafe(no_mangle)]
 pub extern "system" fn Wow64EnableWow64FsRedirection(enable: u8) -> u8 {
-    u8::from(bool_of(imports::RtlWow64EnableFsRedirection(enable)) != FALSE)
+    boolean(check(ntdll::RtlWow64EnableFsRedirection(enable))) as u8
 }
 
 /// `BOOL FlushInstructionCache(HANDLE hProcess, LPCVOID lpBaseAddress, SIZE_T dwSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FlushInstructionCache(process: SPtr, base: Ptr, size: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let base = nt_types::wide(base);
-    let size = nt_types::wide(size);
-    bool_of(imports::NtFlushInstructionCache(process, base, size))
+pub extern "system" fn FlushInstructionCache(process: Handle, base: GuestPtr<u8>, size: usize) -> u32 {
+    boolean(check(ntdll::NtFlushInstructionCache(process, base, size)))
 }
 
 /// `UINT SetHandleCount(UINT uNumber)`: a no-op since Win32.
@@ -255,31 +269,29 @@ pub extern "system" fn MulDiv(n: i32, num: i32, den: i32) -> i32 {
 
 /// `BOOL CloseHandle(HANDLE hObject)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CloseHandle(h: SPtr) -> u32 {
-    let h = nt_types::wide_s(h);
-    bool_of(imports::NtClose(h))
+pub extern "system" fn CloseHandle(h: Handle) -> u32 {
+    boolean(check(ntdll::NtClose(h)))
 }
 
 /// `BOOL DuplicateHandle(HANDLE hSourceProcessHandle, HANDLE hSourceHandle,
 /// HANDLE hTargetProcessHandle, LPHANDLE lpTargetHandle, DWORD dwDesiredAccess,
-/// BOOL bInheritHandle, DWORD dwOptions)`
+/// BOOL bInheritHandle, DWORD dwOptions)`: no place for the new handle is fine, and nobody
+/// has it then (native run 52289337856).
 #[unsafe(no_mangle)]
 pub extern "system" fn DuplicateHandle(
-    sp: SPtr,
-    source: SPtr,
-    tp: SPtr,
-    target: Ptr,
+    source_process: Handle,
+    source: Handle,
+    target_process: Handle,
+    target: GuestPtr<Handle>,
     access: u32,
     inherit: u32,
     options: u32,
 ) -> u32 {
-    let sp = nt_types::wide_s(sp);
-    let source = nt_types::wide_s(source);
-    let tp = nt_types::wide_s(tp);
-    let target = nt_types::wide(target);
-    let attrs = if inherit != 0 { base::OBJ_INHERIT } else { 0 };
-    let opts = options & (dup::CLOSE_SOURCE | dup::SAME_ACCESS);
-    bool_of(imports::NtDuplicateObject(sp, source, tp, target, access, attrs, opts))
+    let attributes = if inherit != 0 { OBJ_INHERIT } else { 0 };
+    let options = options & (dup::CLOSE_SOURCE | dup::SAME_ACCESS);
+    let mut untold = Handle::NULL;
+    let to = if target.is_null() { GuestPtr::of(&mut untold) } else { target };
+    boolean(check(ntdll::NtDuplicateObject(source_process, source, target_process, to, access, attributes, options)))
 }
 
 /// `ObjectHandleFlagInformation`.
@@ -287,83 +299,64 @@ const HANDLE_FLAG_CLASS: u32 = 4;
 const HANDLE_FLAG_INHERIT: u32 = 1;
 const HANDLE_FLAG_PROTECT_FROM_CLOSE: u32 = 2;
 
+fn handle_flags(h: Handle) -> R<ObjectHandleFlagInformation> {
+    let mut f = ObjectHandleFlagInformation::default();
+    let (at, size) = (GuestPtr::of(&mut f).cast(), size_of::<ObjectHandleFlagInformation>() as u32);
+    check(ntdll::NtQueryObject(h, HANDLE_FLAG_CLASS, at, size, GuestPtr::null()))?;
+    Ok(f)
+}
+
 /// `BOOL GetHandleInformation(HANDLE hObject, LPDWORD lpdwFlags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetHandleInformation(h: SPtr, flags: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let flags = nt_types::wide(flags);
-    let mut f = ObjectHandleFlagInformation::default();
-    let size = size_of::<ObjectHandleFlagInformation>() as u32;
-    let s = imports::NtQueryObject(h, HANDLE_FLAG_CLASS, addr_of(&mut f), size, 0);
-    if s != 0 {
-        return bool_of(s);
-    }
-    let v =
-        ((f.inherit as u32) * HANDLE_FLAG_INHERIT) | ((f.protect_from_close as u32) * HANDLE_FLAG_PROTECT_FROM_CLOSE);
-    write_u32(flags, v);
-    TRUE
+pub extern "system" fn GetHandleInformation(h: Handle, flags: GuestPtr<u32>) -> u32 {
+    boolean(handle_flags(h).map(|f| {
+        let inherit = u32::from(f.inherit) * HANDLE_FLAG_INHERIT;
+        flags.write(inherit | (u32::from(f.protect_from_close) * HANDLE_FLAG_PROTECT_FROM_CLOSE));
+    }))
 }
 
 /// `BOOL SetHandleInformation(HANDLE hObject, DWORD dwMask, DWORD dwFlags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetHandleInformation(h: SPtr, mask: u32, flags: u32) -> u32 {
-    let h = nt_types::wide_s(h);
-    let mut f = ObjectHandleFlagInformation::default();
-    let size = size_of::<ObjectHandleFlagInformation>() as u32;
-    let s = imports::NtQueryObject(h, HANDLE_FLAG_CLASS, addr_of(&mut f), size, 0);
-    if s != 0 {
-        return bool_of(s);
-    }
-    if mask & HANDLE_FLAG_INHERIT != 0 {
-        f.inherit = (flags & HANDLE_FLAG_INHERIT != 0) as u8;
-    }
-    if mask & HANDLE_FLAG_PROTECT_FROM_CLOSE != 0 {
-        f.protect_from_close = (flags & HANDLE_FLAG_PROTECT_FROM_CLOSE != 0) as u8;
-    }
-    bool_of(imports::NtSetInformationObject(h, HANDLE_FLAG_CLASS, addr_of(&mut f), size))
+pub extern "system" fn SetHandleInformation(h: Handle, mask: u32, flags: u32) -> u32 {
+    boolean(handle_flags(h).and_then(|mut f| {
+        if mask & HANDLE_FLAG_INHERIT != 0 {
+            f.inherit = (flags & HANDLE_FLAG_INHERIT != 0) as u8;
+        }
+        if mask & HANDLE_FLAG_PROTECT_FROM_CLOSE != 0 {
+            f.protect_from_close = (flags & HANDLE_FLAG_PROTECT_FROM_CLOSE != 0) as u8;
+        }
+        let (at, size) = (GuestPtr::of(&mut f).cast(), size_of::<ObjectHandleFlagInformation>() as u32);
+        check(ntdll::NtSetInformationObject(h, HANDLE_FLAG_CLASS, at, size))
+    }))
+}
+
+/// Where the process parameters have the handle `STD_INPUT_HANDLE`, `STD_OUTPUT_HANDLE` or
+/// `STD_ERROR_HANDLE`; `ERROR_INVALID_HANDLE` for another number.
+pub(crate) fn std_handle(which: u32) -> R<GuestPtr<Handle>> {
+    base::std_handle_slot(which).map(GuestPtr::cast).ok_or(Win32::INVALID_HANDLE)
 }
 
 /// `HANDLE GetStdHandle(DWORD nStdHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetStdHandle(which: u32) -> u64 {
-    match base::std_handle_slot(which) {
-        Some(slot) => nt_types::wide_s(slot.read()),
-        None => {
-            base::set_error(err::INVALID_HANDLE);
-            INVALID_HANDLE_VALUE
-        }
-    }
+pub extern "system" fn GetStdHandle(which: u32) -> Handle {
+    or(std_handle(which).map(GuestPtr::read), CURRENT_PROCESS) // INVALID_HANDLE_VALUE, the same number
 }
 
 /// `BOOL SetStdHandle(DWORD nStdHandle, HANDLE hHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetStdHandle(which: u32, h: SPtr) -> u32 {
-    let h = nt_types::wide_s(h);
-    match base::std_handle_slot(which) {
-        Some(slot) => {
-            slot.write(nt_types::narrow(h));
-            TRUE
-        }
-        None => fail(err::INVALID_HANDLE),
-    }
+pub extern "system" fn SetStdHandle(which: u32, h: Handle) -> u32 {
+    SetStdHandleEx(which, h, GuestPtr::null())
 }
 
 /// `BOOL SetStdHandleEx(DWORD nStdHandle, HANDLE hHandle, PHANDLE phPrevValue)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetStdHandleEx(which: u32, h: SPtr, prev: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let prev = nt_types::wide(prev);
-    match base::std_handle_slot(which) {
-        Some(slot) => {
-            if prev != 0 {
-                // A HANDLE: 4 bytes in the i686 build (D1127).
-                GuestPtr::<SPtr>::new(prev).write(slot.read());
-            }
-            slot.write(nt_types::narrow(h));
-            TRUE
+pub extern "system" fn SetStdHandleEx(which: u32, h: Handle, previous: GuestPtr<Handle>) -> u32 {
+    boolean(std_handle(which).map(|slot| {
+        if !previous.is_null() {
+            previous.write(slot.read());
         }
-        None => fail(err::INVALID_HANDLE),
-    }
+        slot.write(h);
+    }))
 }
 
 // ------------------------------------------------------------ error modes
@@ -382,202 +375,112 @@ pub extern "system" fn SetErrorMode(mode: u32) -> u32 {
     ERROR_MODE.swap(mode, Ordering::Relaxed)
 }
 
-// ------------------------------------------------------------ WER flags
-
-static WER_FLAGS: AtomicU32 = AtomicU32::new(0);
-
-/// `HRESULT_FROM_WIN32`.
-pub(crate) fn hresult_of(e: u32) -> u32 {
-    if e == 0 { 0 } else { 0x8007_0000 | (e & 0xFFFF) }
-}
-
-/// `HRESULT WerSetFlags(DWORD dwFlags)` (D738): the process's Windows
-/// Error Reporting flags, kept by kernelbase as `SetErrorMode`'s mode is.
-/// minwine has no error reporting, so they change nothing else. Every
-/// value is kept (inferred). `S_OK`.
-#[unsafe(no_mangle)]
-pub extern "system" fn WerSetFlags(flags: u32) -> u32 {
-    WER_FLAGS.store(flags, Ordering::Relaxed);
-    0
-}
-
-/// `HRESULT WerGetFlags(HANDLE hProcess, PDWORD pdwFlags)` (D738): this
-/// process's flags (0 until `WerSetFlags`). A NULL `pdwFlags` is
-/// `E_INVALIDARG` and a handle that is not a process's the query's error as
-/// an HRESULT (inferred). Another process's flags are in that process
-/// only, so asking for them is `HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)`
-/// (`limit wer-other-process`).
-#[unsafe(no_mangle)]
-pub extern "system" fn WerGetFlags(h: SPtr, flags: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let flags = nt_types::wide(flags);
-    if flags == 0 {
-        return hresult_of(err::INVALID_PARAMETER);
-    }
-    let pid = crate::create::GetProcessId(nt_types::narrow(h));
-    if pid == 0 {
-        return hresult_of(GetLastError());
-    }
-    if pid != GetCurrentProcessId() {
-        return hresult_of(err::NOT_SUPPORTED);
-    }
-    write_u32(flags, WER_FLAGS.load(Ordering::Relaxed));
-    0
-}
-
-/// `WER_MAX_REGISTERED_RUNTIME_EXCEPTION_MODULES`.
-const WER_MAX_RUNTIME_MODULES: u32 = 16;
-/// Runtime exception modules registered.
-static WER_RUNTIME_MODULES: AtomicU32 = AtomicU32::new(0);
-
-/// `HRESULT WerRegisterRuntimeExceptionModule(PCWSTR
-/// pwszOutOfProcessCallbackDll, PVOID pContext)` (D907): counted as
-/// registered, up to `WER_MAX_REGISTERED_RUNTIME_EXCEPTION_MODULES` (16),
-/// past which it is `HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)` (Learn).
-/// minwine has no WER service, so a module is never loaded or called, as
-/// `WerSetFlags`' flags change nothing (`limit wer-service`). A NULL name
-/// is `E_INVALIDARG` (inferred); the name is not checked against WER's
-/// registry list, which Learn requires only for the crash-time load
-/// (inferred). `WerUnregisterRuntimeExceptionModule` is not exported.
-#[unsafe(no_mangle)]
-pub extern "system" fn WerRegisterRuntimeExceptionModule(dll: Ptr, _context: Ptr) -> u32 {
-    let dll = nt_types::wide(dll);
-    if dll == 0 {
-        return hresult_of(err::INVALID_PARAMETER);
-    }
-    let r = WER_RUNTIME_MODULES
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| (n < WER_MAX_RUNTIME_MODULES).then_some(n + 1));
-    if r.is_err() { hresult_of(err::INSUFFICIENT_BUFFER) } else { 0 }
-}
+// ------------------------------------------------------------ jobs and restarts
 
 /// `BOOL IsProcessInJob(HANDLE ProcessHandle, HANDLE JobHandle, PBOOL
 /// Result)` (D907): `NtIsProcessInJob`'s two success statuses as TRUE and
 /// FALSE; its errors as the last error.
 #[unsafe(no_mangle)]
-pub extern "system" fn IsProcessInJob(process: SPtr, job: SPtr, result: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let job = nt_types::wide_s(job);
-    let result = nt_types::wide(result);
-    let s = imports::NtIsProcessInJob(process, job);
-    let v = match NtStatus(s) {
-        NtStatus::PROCESS_IN_JOB => 1,
-        NtStatus::PROCESS_NOT_IN_JOB => 0,
-        st if st.is_success() => 0,
-        _ => {
-            base::nt_error(s);
-            return 0;
-        }
-    };
-    write_u32(result, v);
-    1
+pub extern "system" fn IsProcessInJob(process: Handle, job: Handle, result: GuestPtr<u32>) -> u32 {
+    let status = ntdll::NtIsProcessInJob(process, job);
+    boolean(check(status).map(|()| result.write((status == NtStatus::PROCESS_IN_JOB).into())))
 }
 
 /// `RESTART_MAX_CMD_LINE`, the NUL counted (D1416).
 const RESTART_MAX_CMD_LINE: usize = 1024;
-/// Each flag up to 0x80 is taken, `RESTART_NO_CRASH` to `RESTART_NO_REBOOT`
-/// (0xF) and those without a name (D1416). More are refused (inferred, D740).
-const RESTART_FLAGS: u32 = 0xFF;
-pub(crate) const E_INVALIDARG: u32 = 0x8007_0057;
-const ERROR_NOT_FOUND: u32 = 1168;
+/// `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`.
+const NOT_FOUND: HResult = HResult(0x8007_0490);
 
-/// This process's restart registration (D740 item 3): the command line
-/// (its units and length) and the flags. minwine has no Restart Manager or
+/// This process's restart registration (D740 item 3). minwine has no Restart Manager or
 /// error reporting to act on it, so it is only kept and reported.
 struct Restart {
-    registered: bool,
+    line: Units,
     flags: u32,
-    len: usize,
-    line: [u16; RESTART_MAX_CMD_LINE],
 }
 
-static RESTART: guest_common::sync::SpinLock<Restart> =
-    guest_common::sync::SpinLock::new(Restart { registered: false, flags: 0, len: 0, line: [0; RESTART_MAX_CMD_LINE] });
+static RESTART: SpinLock<Option<Restart>> = SpinLock::new(None);
 
 /// `HRESULT RegisterApplicationRestart(PCWSTR pwzCommandline, DWORD
 /// dwFlags)` (D740 item 3): kept for the process. A command line that does not
-/// fit `RESTART_MAX_CMD_LINE` characters with its NUL is `E_INVALIDARG`, and
-/// flags without a name are kept as well ([`RESTART_FLAGS`]). NULL is an empty
+/// fit `RESTART_MAX_CMD_LINE` characters with its NUL is `E_INVALIDARG`; all flags are
+/// taken, those without a name too (native run 52289337856). NULL is an empty
 /// command line (doc).
 #[unsafe(no_mangle)]
-pub extern "system" fn RegisterApplicationRestart(line: Ptr, flags: u32) -> u32 {
-    let line = nt_types::wide(line);
-    let units =
-        if line == 0 { ptr::GuestSlice::new(GuestPtr::<u16>::new(0), 0) } else { ptr::wide_str(GuestPtr::new(line)) };
-    if units.len() >= RESTART_MAX_CMD_LINE || flags > RESTART_FLAGS {
-        return E_INVALIDARG;
+pub extern "system" fn RegisterApplicationRestart(line: GuestPtr<u16>, flags: u32) -> HResult {
+    let line = Text::optional(line).and_then(|line| units_of(line.as_ref().map_or(&[], Text::units)));
+    match line {
+        Ok(line) if line.len() < RESTART_MAX_CMD_LINE => {
+            let before = RESTART.lock().replace(Restart { line, flags });
+            drop(before);
+            HResult::OK
+        }
+        Ok(_) => HResult::INVALID_ARG,
+        Err(e) => e.into(),
     }
-    let mut copy = [0u16; RESTART_MAX_CMD_LINE];
-    units.read_into(&mut copy[..units.len()]);
-    let mut r = RESTART.lock();
-    r.registered = true;
-    r.flags = flags;
-    r.len = units.len();
-    r.line = copy;
-    0
 }
 
 /// `HRESULT UnregisterApplicationRestart(void)` (D740 item 3): `S_OK`,
 /// registered or not (D1416).
 #[unsafe(no_mangle)]
-pub extern "system" fn UnregisterApplicationRestart() -> u32 {
-    RESTART.lock().registered = false;
-    0
+pub extern "system" fn UnregisterApplicationRestart() -> HResult {
+    let before = RESTART.lock().take();
+    drop(before);
+    set_last(Win32::SUCCESS);
+    HResult::OK
 }
 
 /// `HRESULT GetApplicationRestartSettings(HANDLE hProcess, PWSTR
 /// pwzCommandline, PDWORD pcchSize, PDWORD pdwFlags)` (D740 item 3): this
 /// process's registration. Not registered: `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`
-/// (doc). A buffer smaller than the line and its NUL:
+/// (doc), and nothing is written. A buffer smaller than the line and its NUL:
 /// `HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)` with the size needed (doc),
-/// the flags, and an empty string even for a size of 0; no buffer asks for the
-/// size, and is a success (D1416). A NULL `pcchSize` is `E_INVALIDARG`
-/// (inferred), and so is no process (D1416).
+/// the flags, and an empty string even for a size of 0. No buffer asks for the
+/// size: a success if the size said 0 (D1416), else `E_INVALIDARG`, the size
+/// written too (native run 52289337856). No place for the size and no process are
+/// `E_INVALIDARG`.
 /// Another process's registration is in that process only:
 /// `HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)` (`limit restart-other-process`).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetApplicationRestartSettings(h: SPtr, out: Ptr, size: Ptr, flags: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let out = nt_types::wide(out);
-    let size = nt_types::wide(size);
-    let flags = nt_types::wide(flags);
-    if size == 0 || h == 0 {
-        return E_INVALIDARG;
+pub extern "system" fn GetApplicationRestartSettings(
+    process: Handle,
+    line: GuestPtr<u16>,
+    size: GuestPtr<u32>,
+    flags: GuestPtr<u32>,
+) -> HResult {
+    if size.is_null() || process.is_null() {
+        return HResult::INVALID_ARG;
     }
-    let pid = crate::create::GetProcessId(nt_types::narrow(h));
-    if pid == 0 {
-        return hresult_of(GetLastError());
+    if let Err(e) = of_this_process(process) {
+        return e.into();
     }
-    if pid != GetCurrentProcessId() {
-        return hresult_of(err::NOT_SUPPORTED);
+    // The program's memory is written after the lock is given back.
+    let mut copy = [0; RESTART_MAX_CMD_LINE];
+    let kept = RESTART.lock().as_ref().map(|r| {
+        copy[..r.line.len()].copy_from_slice(&r.line);
+        (r.line.len(), r.flags)
+    });
+    let Some((length, registered)) = kept else { return NOT_FOUND };
+    // The NUL is in the copy already.
+    let (told, room) = (&copy[..=length], size.read() as usize);
+    size.write(told.len() as u32);
+    if !flags.is_null() {
+        flags.write(registered);
     }
-    let r = RESTART.lock();
-    if !r.registered {
-        write_u32(size, 0);
-        return hresult_of(ERROR_NOT_FOUND);
+    if line.is_null() {
+        return if room == 0 { HResult::OK } else { HResult::INVALID_ARG };
     }
-    let need = r.len + 1;
-    let have = ptr::read_u32(size) as usize;
-    write_u32(size, need as u32);
-    if flags != 0 {
-        write_u32(flags, r.flags);
+    if room < told.len() {
+        line.write(0);
+        return Win32::INSUFFICIENT_BUFFER.into();
     }
-    if out == 0 {
-        return 0;
-    }
-    let p = GuestPtr::<u16>::new(out);
-    if have < need {
-        p.write(0);
-        return hresult_of(err::INSUFFICIENT_BUFFER);
-    }
-    ptr::GuestSlice::new(p, r.len).copy_from(&r.line[..r.len]);
-    p.add(r.len).write(0);
-    0
+    GuestSlice::new(line, told.len()).copy_from(told);
+    HResult::OK
 }
 
 /// `DWORD GetThreadErrorMode(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetThreadErrorMode() -> u32 {
-    sem_of_rtl(imports::RtlGetThreadErrorMode())
+    sem_of_rtl(ntdll::RtlGetThreadErrorMode())
 }
 
 /// `SEM_FAILCRITICALERRORS`, `SEM_NOGPFAULTERRORBOX`,
@@ -591,18 +494,17 @@ fn sem_of_rtl(rtl: u32) -> u32 {
 
 /// `BOOL SetThreadErrorMode(DWORD dwNewMode, LPDWORD lpOldMode)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadErrorMode(mode: u32, old: Ptr) -> u32 {
-    let old = nt_types::wide(old);
+pub extern "system" fn SetThreadErrorMode(mode: u32, old: GuestPtr<u32>) -> u32 {
     if mode & !SEM_THREAD.iter().fold(0, |m, &(s, _)| m | s) != 0 {
-        return fail(err::INVALID_PARAMETER);
+        return boolean(Err(Win32::INVALID_PARAMETER));
     }
     let rtl = SEM_THREAD.iter().filter(|&&(s, _)| mode & s != 0).fold(0, |m, &(_, r)| m | r);
-    let mut previous = 0u32;
-    let s = imports::RtlSetThreadErrorMode(rtl, addr_of(&mut previous));
-    if s == 0 && old != 0 {
-        write_u32(old, sem_of_rtl(previous));
-    }
-    bool_of(s)
+    let mut previous = 0;
+    boolean(check(ntdll::RtlSetThreadErrorMode(rtl, GuestPtr::of(&mut previous))).map(|()| {
+        if !old.is_null() {
+            old.write(sem_of_rtl(previous));
+        }
+    }))
 }
 
 /// `DWORD GetLastError(void)`

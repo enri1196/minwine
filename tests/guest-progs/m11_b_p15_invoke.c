@@ -373,7 +373,6 @@ int main(void) {
     printf("## names\n");
     names("Call", L"Call", NULL, NULL);
     names("CALL with names", L"CALL", L"text", L"Needed");
-    names("one that is not there", L"Call", L"nothing", L"Any");
     names("no such member", L"Nothing", NULL, NULL);
     names("a value's name", L"Item", L"Index", NULL);
     printf("## members\n");

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D1446
 - **Superseded by:** —
 
 **Decision.** `GetFileVersionInfoSize(Ex)W` returns 2n + 4 for a version

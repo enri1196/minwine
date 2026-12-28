@@ -731,6 +731,39 @@ pub extern "system" fn RtlReleaseSRWLockShared(l: GuestPtr<SrwLock>) {
     }
 }
 
+/// The SRW functions for guest-common's lock types, which have a lock's address: the
+/// locks of ntdll's own data and of the objects it gives out (D1427). No heap memory
+/// is taken or freed, no NT call made and nothing of the program's touched while one
+/// is held.
+mod own {
+    use super::{GuestPtr, SrwLock};
+
+    fn at(lock: u64) -> GuestPtr<SrwLock> {
+        GuestPtr::new(lock)
+    }
+
+    pub(super) fn enter(lock: u64) {
+        super::RtlAcquireSRWLockExclusive(at(lock));
+    }
+
+    pub(super) fn leave(lock: u64) {
+        super::RtlReleaseSRWLockExclusive(at(lock));
+    }
+
+    pub(super) fn enter_shared(lock: u64) {
+        super::RtlAcquireSRWLockShared(at(lock));
+    }
+
+    pub(super) fn leave_shared(lock: u64) {
+        super::RtlReleaseSRWLockShared(at(lock));
+    }
+}
+
+guest_common::srw_locks!(own::enter, own::leave, own::enter_shared, own::leave_shared);
+
+/// An [`RwLock`] held to change its value.
+pub(crate) type WriteGuard<'a, T> = guest_common::sync::WriteGuard<'a, T, SrwLocks>;
+
 /// [`RtlReleaseSRWLockShared`] of a lock that has no readers. One held
 /// exclusively is given back all the same: Windows raises nothing then (native
 /// run A14), and counts it wrong.

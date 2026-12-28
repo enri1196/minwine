@@ -1,0 +1,414 @@
+-- told
+a-name: ok
+the-same-name: ok
+the-same-flag: ok
+an-odd-flag: ok
+a-flag: ok
+the-same-flag-again: ok
+the-same-as-minus-1: ok
+an-odd-line: ok
+another: ok
+in-capitals: ok
+not-bold-as-before: ok
+bold: ok
+bold-as-before: ok
+not-bold: ok
+a-weight: ok
+a-size: ok
+a-wrong-charset: ok
+of-it: ok
+a-ratio: ok
+a-load: ok
+of-the-load: ok
+told: ok
+-- meanwhile
+changed-meanwhile: ok
+one-leaves: ok
+it-is-let-go: ok
+one-joins: ok
+meanwhile: ok
+-- point-alone
+the-last-reference: ok
+the-listeners-are-let-go: ok
+its-interface: ok
+point-alone: ok
+-- last-reference
+all-are-told: ok
+nothing-is-left: ok
+last-reference: ok
+-- values
+no-name: ok
+a-long-name: ok
+size-0: ok
+is-a-pixel: ok
+size-1000: ok
+as-pixels: ok
+weight--1: ok
+is-normal: ok
+weight-32767: ok
+is-bold: ok
+charset-255: ok
+is-a-byte: ok
+put-weight--1: ok
+  it says 400, its handle -1
+observe   what-there-is: no
+put-weight-0: ok
+  it says 400, its handle 0
+  what-there-is: ok
+put-weight-1: ok
+  it says 400, its handle 1
+  what-there-is: ok
+put-weight-550: ok
+  it says 400, its handle 550
+  what-there-is: ok
+put-weight-551: ok
+  it says 700, its handle 551
+  what-there-is: ok
+put-weight-1000: ok
+  it says 700, its handle 1000
+  what-there-is: ok
+put-weight-32767: ok
+  it says 400, its handle -1
+observe   what-there-is: no
+put-size: ok
+  what-there-is: ok
+put-size: ok
+  what-there-is: ok
+put-size: ok
+  what-there-is: ok
+put-size: ok
+  what-there-is: ok
+put-size: ok
+  what-there-is: ok
+put-size: ok
+  what-there-is: ok
+put-no-name: ok
+put-a-long-name: ok
+put-charset--1: ok
+ratio-0: ok
+ratio-of-0: ok
+no-context: ok
+no-context-at-all: ok
+the-height-stays: ok
+a-ratio-below-0: ok
+a-pixel: ok
+bold: ok
+bold: ok
+bold: ok
+bold: ok
+bold: ok
+italic-of-2: ok
+italic: 0, 1
+observe italic-of--1: no
+values: ok
+-- realized
+its-name: ok
+its-name: ok
+in-capitals: ok
+equal: ok
+another-ratio: ok
+no-description: ok
+its-size: ok
+no-class: ok
+realized: ok
+-- streams
+dirty: ok
+load: ok
+dirty-after-it: ok
+what-it-says: ok
+version-2: ok
+a-short-name: ok
+a-name-of-32: ok
+it-stays: ok
+550-is-bold-here: ok
+the-largest-size: ok
+streams: ok
+-- dispatch
+two-names: ok
+the-first-and-none: ok
+no-such: ok
+a-longer-one: ok
+put: ok
+put-by-reference: ok
+put-and-get: ok
+put-of-NULL: ok
+put-of-two: ok
+get-with-one: ok
+call: ok
+dispatch: ok
+-- metrics-nowhere
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+metrics-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+observe no-context-is-left: yes
+metrics: ok
+metrics-nowhere: ok
+-- metrics-race
+wrong: 5
+observe each-is-this-font's: no
+metrics-race: ok
+-- race-changed
+wrong: 0, its bitmap gone: 0, more objects: 1
+every-call-worked: ok
+its-bitmap-is-there: ok
+observe nothing-is-left-behind: no
+race-changed: ok
+-- race-load
+wrong: 0, its bitmap gone: 0, more objects: 1
+every-call-worked: ok
+its-bitmap-is-there: ok
+observe nothing-is-left-behind: no
+race-load: ok
+-- race-save
+wrong: 463, its bitmap gone: 0, more objects: 168
+observe every-call-worked: no
+its-bitmap-is-there: ok
+observe nothing-is-left-behind: no
+race-save: ok
+-- race-select
+not in one: 4000, not given back: 1
+observe it-is-in-one: no
+observe each-has-its-own-again: no
+race-select: ok
+-- selected
+select: ok
+no-context-and-the-bitmap-before: ok
+draw: ok
+drawn-and-still-selected: ok
+draw-where-it-is: ok
+saved-and-still-selected: ok
+into-another: ok
+moved: ok
+again: ok
+objects: 2 more, the old one there
+observe a-load-destroys-it: no
+the-last-reference: ok
+selected: ok
+-- metafiles
+a-placeable-one: ok
+its-size: ok
+draw: ok
+black: ok
+its-file: ok
+made-anew-it-loads: ok
+without-its-header: ok
+a-wrong-checksum: ok
+an-enhanced-one: ok
+its-size: ok
+draw: ok
+black: ok
+its-file: ok
+made-anew: ok
+the-program's: ok
+its-size: ok
+draw: ok
+black: ok
+saved: ok
+observe no-more-than-it-has: yes
+observe and-destroyed: no
+metafiles: ok
+-- owned
+make: ok
+there: ok
+there: ok
+make: ok
+there: ok
+there: ok
+make: ok
+gone: ok
+gone: ok
+make: ok
+gone: ok
+gone: ok
+owned: ok
+-- owned-objects
+own 0, a palette 0, refused 0: 20 more
+as-many-as-the-program-has: ok
+own 1, a palette 0, refused 0: 0 more
+as-many-as-the-program-has: ok
+own 0, a palette 1, refused 0: 40 more
+as-many-as-the-program-has: ok
+own 1, a palette 1, refused 0: 0 more
+as-many-as-the-program-has: ok
+own 0, a palette 0, refused 1: 20 more
+as-many-as-the-program-has: ok
+own 1, a palette 0, refused 1: 0 more
+as-many-as-the-program-has: ok
+own 0, a palette 1, refused 1: 40 more
+as-many-as-the-program-has: ok
+own 1, a palette 1, refused 1: 0 more
+as-many-as-the-program-has: ok
+owned-objects: ok
+-- files
+changed: ok
+the-file-stays: ok
+a-copy-has-the-pixel: ok
+not-kept: ok
+it-does-not-come-back: ok
+a-copy-is-made: ok
+a-cursor: ok
+its-file: ok
+a-copy-is-an-icon: ok
+the-program's-icon-has-no-file: ok
+nor-gets-one: ok
+its-palette: ok
+observe is-0: yes
+files: ok
+-- nothing-yet
+make: ok
+save: ok
+has-no-bytes: ok
+load: ok
+is-none: ok
+as-a-file: ok
+says-no-size: ok
+as-a-file: ok
+says-no-size: ok
+a-file-to-come: FAIL (80004005, not 00000000)
+none-to-come: ok
+nor-later: ok
+loaded-into-a-picture: ok
+keeps-its-size: ok
+changed: ok
+nothing-yet: FAIL
+-- paths
+a-path: ok
+a-file: ok
+a-path-with-%20: ok
+a-url: ok
+a-url-with-slashes: ok
+a-name-alone: ok
+no-text: ok
+no-such-file: ok
+the-place-stays: ok
+no-file: ok
+is-a-picture: ok
+no-file: ok
+is-a-picture: ok
+no-file: ok
+is-a-picture: ok
+paths: ok
+-- class-objects
+nobody's: ok
+is-none: ok
+automation's: ok
+IDispatch's: ok
+IFont's: ok
+no-list-of-points: ok
+class-objects: ok
+-- palettes
+none: ok
+is-0: ok
+one: ok
+get: ok
+that-one: ok
+none-again: ok
+it-is-the-program's: ok
+it-went-with-the-picture: ok
+both-are-there: ok
+both-stay: ok
+both-are-there: ok
+both-are-gone: ok
+palettes: ok
+-- picture-told
+a-load: ok
+nothing: ok
+changed: ok
+no-picture: ok
+nothing-either: ok
+it-stays: ok
+dirty: ok
+picture-told: ok
+-- saves-nowhere
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+a-size-to-nowhere: CRASHED (c0000005 in ole32.dll)
+it-crashed: ok
+blocks: 80, of the streams 60
+observe nothing-is-left-behind: no
+saves-nowhere: ok
+-- refused
+an-offset-past-the-end: ok
+an-empty-stream: ok
+fewer-bytes-than-it-says: ok
+an-icon-past-the-end: ok
+fewer-bytes-than-none: ok
+no-file: ok
+no-name: ok
+refused: ok
+failures: 1

@@ -18,7 +18,8 @@
 //   poster posts; no callback of it runs after the wait, and the object
 //   still works afterwards.
 // - pools: private pools with a one-thread maximum, used and closed 200
-//   times while their workers are idle or busy.
+//   times while their workers are idle or busy. What is still queued at the
+//   close is dropped (native run A31, D1427), and the wait returns.
 // - chain: each callback posts the next and blocks until it has run, while
 //   another callback keeps the workers cycling: every post must find a
 //   worker even when every busy one blocks, or the chain hangs (the case a
@@ -256,7 +257,8 @@ static void pools(void) {
         } else {
             CloseThreadpool(pool);
             WaitForThreadpoolWorkCallbacks(w, FALSE);
-            if (ran != n) {
+            LONG seen = ran;
+            if (seen > n || (Sleep(1), ran != seen)) {
                 fail("pools: callbacks run after the close in round", round);
                 bad = 1;
             }
