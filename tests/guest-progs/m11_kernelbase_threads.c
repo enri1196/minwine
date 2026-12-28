@@ -1,0 +1,409 @@
+// level: crt
+// link: psapi
+// cflags: -fms-extensions
+//
+// M11, D1445: kernelbase's memory, waits, threads, processes and what is asked about
+// them, where threads share an object, where the program's memory changes while it is
+// read and where a pointer is bad. Both widths (the 32-bit program,
+// m11_wow64_kernelbase_threads.c, includes this file).
+//
+// Asked of Windows too:
+//   check M-count     two threads that lock and unlock one block lose no lock
+//   check M-guard     a guard page is no page to read, and says so once
+//   check M-odd       a text at an odd address whose last character lies in two pages
+//   check S-barrier   a barrier deleted by the last thread is touched by none after it
+//   check T-name      the name of a thread that changes while it is asked for
+//   check T-tid       a thread whose number cannot be stored
+//   check P-start     two threads that ask GetStartupInfoA for the first time
+//   check P-restart   a bad place for the restart settings does not stop the next call
+//   check P-module    the name of a module that another thread frees
+//   check P-list      a bad place for the list of modules does not stop LoadLibrary
+//   check W-patch     two threads that write into one page of code
+//   check D-event     a debug event that has no place to go to
+// minwine's own:
+//   check L-threads   what stays open or allocated when a pointer is bad
+#include "edges.h"
+
+#include <psapi.h>
+
+static volatile LONG go;
+static void ready(void) {
+    while (!go)
+        YieldProcessor();
+}
+
+// ------------------------------------------------------------ memory
+
+static HGLOBAL shared_block;
+static DWORD WINAPI locks(void *p) {
+    ready();
+    for (int i = 0; i < 100000; i++) {
+        if (p) {
+            GlobalLock(shared_block);
+            GlobalUnlock(shared_block);
+        } else {
+            LocalLock(shared_block);
+            LocalUnlock(shared_block);
+        }
+    }
+    return 0;
+}
+
+static void m_count(void) {
+    for (int global = 0; global < 2; global++) {
+        shared_block = GlobalAlloc(GMEM_MOVEABLE, 100);
+        go = 0;
+        HANDLE t[2] = {run(locks, global ? "" : NULL), run(locks, global ? "" : NULL)};
+        go = 1;
+        join(t[0]), join(t[1]);
+        UINT left = GlobalFlags(shared_block) & GMEM_LOCKCOUNT;
+        if (left)
+            printf("  %u locks are left\n", left);
+        check(!left, global ? "M-count GlobalLock and GlobalUnlock" : "M-count LocalLock and LocalUnlock");
+        GlobalFree(shared_block);
+    }
+}
+
+static void m_guard(void) {
+    BYTE *p = VirtualAlloc(NULL, 8192, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    DWORD old, code = 0;
+    BOOL bad = 5;
+    MEMORY_BASIC_INFORMATION m;
+    VirtualProtect(p, 4096, PAGE_READWRITE | PAGE_GUARD, &old);
+    FAULT_CODE(code, bad = IsBadReadPtr(p, 1));
+    check(!code && bad == TRUE, "M-guard IsBadReadPtr says bad");
+    VirtualQuery(p, &m, sizeof m);
+    printf("observe M-guard: after IsBadReadPtr the page is 0x%lX\n", m.Protect);
+    VirtualProtect(p, 4096, PAGE_READWRITE | PAGE_GUARD, &old);
+    code = 0, bad = 5;
+    FAULT_CODE(code, bad = IsBadStringPtrA((char *)p, 10));
+    check(!code && bad == TRUE, "M-guard IsBadStringPtrA says bad");
+    VirtualProtect(p, 4096, PAGE_READWRITE | PAGE_GUARD, &old);
+    code = 0, bad = 5;
+    FAULT_CODE(code, bad = IsBadWritePtr(p, 1));
+    check(!code && bad == TRUE, "M-guard IsBadWritePtr says bad");
+}
+
+static void m_odd(void) {
+    BYTE *p = VirtualAlloc(NULL, 8192, MEM_RESERVE, PAGE_READWRITE);
+    DWORD code = 0;
+    BOOL bad = 5;
+    VirtualAlloc(p, 4096, MEM_COMMIT, PAGE_READWRITE);
+    memset(p, 'a', 4096);
+    FAULT_CODE(code, bad = IsBadStringPtrW((WCHAR *)(p + 4091), 10));
+    check(!code && bad == TRUE, "M-odd half a character in a page that is not there");
+}
+
+// ------------------------------------------------------------ waits
+
+typedef BOOL(WINAPI *Init)(void *, LONG, LONG);
+typedef BOOL(WINAPI *Enter)(void *, DWORD);
+typedef BOOL(WINAPI *Delete)(void *);
+static Init barrier_init;
+static Enter barrier_enter;
+static Delete barrier_delete;
+static BYTE *barrier;
+
+static DWORD WINAPI enters(void *p) {
+    (void)p;
+    DWORD old;
+    if (barrier_enter(barrier, 0)) {
+        barrier_delete(barrier);
+        VirtualProtect(barrier, 4096, PAGE_NOACCESS, &old);
+    }
+    return 0;
+}
+
+static void s_barrier(void) {
+    HMODULE k = GetModuleHandleW(L"kernelbase.dll");
+    barrier_init = (Init)(void *)GetProcAddress(k, "InitializeSynchronizationBarrier");
+    barrier_enter = (Enter)(void *)GetProcAddress(k, "EnterSynchronizationBarrier");
+    barrier_delete = (Delete)(void *)GetProcAddress(k, "DeleteSynchronizationBarrier");
+    barrier = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    for (int i = 0; i < 300; i++) {
+        DWORD old;
+        HANDLE t[6];
+        VirtualProtect(barrier, 4096, PAGE_READWRITE, &old);
+        if (!barrier_init(barrier, 6, i & 1 ? 0 : 5000)) {
+            check(0, "S-barrier a barrier");
+            return;
+        }
+        for (int k2 = 0; k2 < 6; k2++)
+            t[k2] = run(enters, NULL);
+        for (int k2 = 0; k2 < 6; k2++)
+            join(t[k2]);
+    }
+}
+
+// ------------------------------------------------------------ threads
+
+typedef HRESULT(WINAPI *GetName)(HANDLE, WCHAR **);
+typedef HRESULT(WINAPI *SetName)(HANDLE, const WCHAR *);
+static SetName set_name;
+static HANDLE named_thread;
+static volatile LONG stop;
+static WCHAR long_name[3000];
+
+static DWORD WINAPI renames(void *p) {
+    (void)p;
+    while (!stop) {
+        set_name(named_thread, L"a");
+        set_name(named_thread, long_name);
+    }
+    return 0;
+}
+
+static void t_name(void) {
+    HMODULE k = GetModuleHandleW(L"kernelbase.dll");
+    GetName get_name = (GetName)(void *)GetProcAddress(k, "GetThreadDescription");
+    set_name = (SetName)(void *)GetProcAddress(k, "SetThreadDescription");
+    for (int i = 0; i < 2999; i++)
+        long_name[i] = L'b';
+    DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &named_thread, 0, FALSE,
+                    DUPLICATE_SAME_ACCESS);
+    set_name(named_thread, L"a");
+    HANDLE t = run(renames, NULL);
+    int wrong = 0, failed = 0;
+    HRESULT with = 0;
+    for (int i = 0; i < 30000; i++) {
+        WCHAR *name = NULL;
+        HRESULT r = get_name(named_thread, &name);
+        if (r < 0)
+            failed++, with = r;
+        else if (wcscmp(name, L"a") && wcscmp(name, long_name))
+            wrong++;
+        LocalFree(name);
+    }
+    stop = 1;
+    join(t);
+    if (failed || wrong)
+        printf("  %d calls fail (0x%lX), %d names are torn\n", failed, with, wrong);
+    check(!failed && !wrong, "T-name a name that changes");
+}
+
+static volatile LONG ran;
+static DWORD WINAPI counts(void *p) {
+    (void)p;
+    InterlockedIncrement(&ran);
+    return 0;
+}
+static void t_tid(void) {
+    DWORD code = 0;
+    FAULT_CODE(code, CreateThread(NULL, 0, counts, NULL, 0, (DWORD *)nowhere));
+    Sleep(200);
+    printf("observe T-tid: 0x%lX, the thread %s\n", code, ran ? "runs" : "does not run");
+    check(run(counts, NULL) != NULL, "T-tid the next thread starts");
+}
+
+// ------------------------------------------------------------ processes
+
+static void *start_text[2][2];
+static DWORD WINAPI asks_start(void *p) {
+    STARTUPINFOA si;
+    ready();
+    GetStartupInfoA(&si);
+    ((void **)p)[0] = si.lpDesktop, ((void **)p)[1] = si.lpTitle;
+    return 0;
+}
+static void p_start_child(void) {
+    HANDLE t[2] = {run(asks_start, start_text[0]), run(asks_start, start_text[1])};
+    Sleep(1);
+    go = 1;
+    join(t[0]), join(t[1]);
+    check(start_text[0][0] == start_text[1][0] && start_text[0][1] == start_text[1][1], "P-start one text for all");
+}
+static void p_start(void) {
+    int bad = 0;
+    for (int i = 0; i < 40 && !bad; i++) {
+        char self[MAX_PATH];
+        DWORD code = 1;
+        GetModuleFileNameA(NULL, self, MAX_PATH);
+        HANDLE p = start_with((char[]){"x P-start-child"}, self);
+        WaitForSingleObject(p, 20000);
+        GetExitCodeProcess(p, &code);
+        CloseHandle(p);
+        bad = code != 0;
+    }
+    check(!bad, "P-start forty processes");
+}
+
+typedef HRESULT(WINAPI *Register)(const WCHAR *, DWORD);
+typedef HRESULT(WINAPI *Settings)(HANDLE, WCHAR *, DWORD *, DWORD *);
+static Settings settings;
+static DWORD WINAPI asks_settings(void *p) {
+    WCHAR line[100];
+    DWORD n = 100, flags = 0;
+    HRESULT r = settings(GetCurrentProcess(), line, &n, &flags);
+    *(int *)p = r == S_OK && !wcscmp(line, L"-again") && flags == 1;
+    return 0;
+}
+static void p_restart(void) {
+    HMODULE k = GetModuleHandleW(L"kernel32.dll");
+    Register reg = (Register)(void *)GetProcAddress(k, "RegisterApplicationRestart");
+    settings = (Settings)(void *)GetProcAddress(k, "GetApplicationRestartSettings");
+    DWORD code = 0, n = 100, flags;
+    int ok = 0;
+    check(reg(L"-again", 1) == S_OK, "P-restart registered");
+    HRESULT r = 0;
+    FAULT_CODE(code, r = settings(GetCurrentProcess(), (WCHAR *)nowhere, &n, &flags));
+    printf("observe P-restart: a bad buffer: exception 0x%lX, result 0x%lX\n", code, r);
+    HANDLE t = run(asks_settings, &ok);
+    DWORD w = WaitForSingleObject(t, 3000);
+    check(w == WAIT_OBJECT_0 && ok, "P-restart the next call ends and answers");
+}
+
+static DWORD WINAPI loads(void *p) {
+    while (!stop) {
+        HMODULE m = LoadLibraryW((const WCHAR *)p);
+        FreeLibrary(m);
+    }
+    return 0;
+}
+static const WCHAR loaded[] = L"version.dll";
+static int torn;
+static void asks_module(HMODULE m) {
+    WCHAR text[MAX_PATH];
+    MODULEINFO info;
+    DWORD n = GetModuleBaseNameW(GetCurrentProcess(), m, text, MAX_PATH);
+    torn |= n && _wcsicmp(text, loaded);
+    n = GetModuleFileNameExW(GetCurrentProcess(), m, text, MAX_PATH);
+    torn |= n && (n < 12 || _wcsicmp(text + n - 11, loaded));
+    torn |= GetModuleInformation(GetCurrentProcess(), m, &info, sizeof info) && info.lpBaseOfDll != (void *)m;
+}
+static void p_module(void) {
+    HMODULE m = LoadLibraryW(loaded);
+    DWORD code = 0;
+    FreeLibrary(m);
+    HANDLE t[2] = {run(loads, (void *)loaded), run(loads, (void *)loaded)};
+    ULONGLONG until = GetTickCount64() + 4000;
+    while (GetTickCount64() < until && !code && !torn)
+        FAULT_CODE(code, asks_module(m));
+    stop = 1;
+    if (code)
+        printf("  the exception 0x%lX\n", code);
+    check(!code, "P-module no exception");
+    check(!torn, "P-module another name than the module's");
+    join(t[0]), join(t[1]);
+}
+
+static DWORD WINAPI loads_once(void *p) {
+    (void)p;
+    return LoadLibraryW(L"version.dll") != NULL;
+}
+static void p_list(void) {
+    DWORD code = 0, n;
+    BOOL ok = 5;
+    FAULT_CODE(code, ok = EnumProcessModules(GetCurrentProcess(), (HMODULE *)nowhere, 4096, &n));
+    printf("observe P-list: a bad list: exception 0x%lX, result %d, error %lu\n", code, ok, ok ? 0 : GetLastError());
+    HANDLE t = run(loads_once, NULL);
+    check(WaitForSingleObject(t, 3000) == WAIT_OBJECT_0, "P-list LoadLibrary goes on");
+}
+
+// ------------------------------------------------------------ code that is written
+
+static BYTE *code_page;
+static volatile LONG patch_failed;
+static DWORD patch_error;
+static DWORD WINAPI patches(void *p) {
+    BYTE b = 0x90;
+    SIZE_T put;
+    ready();
+    for (int i = 0; i < 4000; i++)
+        if (!WriteProcessMemory(GetCurrentProcess(), code_page + (ULONG_PTR)p, &b, 1, &put) || put != 1)
+            patch_error = GetLastError(), InterlockedIncrement(&patch_failed);
+    return 0;
+}
+static void w_patch(void) {
+    DWORD old;
+    MEMORY_BASIC_INFORMATION m;
+    code_page = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    VirtualProtect(code_page, 4096, PAGE_EXECUTE_READ, &old);
+    HANDLE t[2] = {run(patches, NULL), run(patches, (void *)100)};
+    go = 1;
+    join(t[0]), join(t[1]);
+    VirtualQuery(code_page, &m, sizeof m);
+    if (patch_failed || m.Protect != PAGE_EXECUTE_READ)
+        printf("  %ld of 8000 writes fail (error %lu), the page is 0x%lX\n", patch_failed, patch_error, m.Protect);
+    check(!patch_failed, "W-patch every write is done");
+    check(m.Protect == PAGE_EXECUTE_READ, "W-patch the page is as it was");
+}
+
+// ------------------------------------------------------------ debug events
+
+static void d_child(void) { Sleep(100); }
+static void d_event(void) {
+    char self[MAX_PATH], line[] = "x D-child";
+    STARTUPINFOA si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    DEBUG_EVENT e;
+    DWORD code = 0;
+    GetModuleFileNameA(NULL, self, MAX_PATH);
+    if (!CreateProcessA(self, line, NULL, NULL, FALSE, DEBUG_ONLY_THIS_PROCESS, NULL, NULL, &si, &pi)) {
+        check(0, "D-event a process to debug");
+        return;
+    }
+    FAULT_CODE(code, WaitForDebugEvent((DEBUG_EVENT *)nowhere, 10000));
+    memset(&e, 0, sizeof e);
+    BOOL ok = WaitForDebugEvent(&e, 1000);
+    printf("observe D-event: exception 0x%lX, then %d with event %lu, error %lu\n", code, ok, e.dwDebugEventCode,
+           ok ? 0 : GetLastError());
+    TerminateProcess(pi.hProcess, 0);
+}
+
+// ------------------------------------------------------------ what a bad pointer leaves
+
+static void bad_call(int which) {
+    SECURITY_ATTRIBUTES *sa = (SECURITY_ATTRIBUTES *)nowhere;
+    WCHAR line[] = L"x D-child";
+    static WCHAR self[MAX_PATH];
+    STARTUPINFOW si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    WCHAR *wild = (WCHAR *)nowhere;
+    if (!*self)
+        GetModuleFileNameW(NULL, self, MAX_PATH);
+    switch (which) {
+    case 0: CreateEventW(sa, 0, 0, L"an-event"); break;
+    case 1: CreateMutexA(sa, 0, "a-mutex"); break;
+    case 2: CreateSemaphoreA(sa, 0, 1, "a-semaphore"); break;
+    case 3: CreateWaitableTimerW(sa, 0, L"a-timer"); break;
+    case 4: CreateFileMappingA(INVALID_HANDLE_VALUE, sa, PAGE_READWRITE, 0, 4096, "a-section"); break;
+    case 5: CreateThread(sa, 0, counts, NULL, 0, NULL); break;
+    case 6: CreateJobObjectA(sa, "a-job"); break;
+    case 7: CreateProcessW(self, line, sa, NULL, FALSE, 0, NULL, NULL, &si, &pi); break;
+    case 8: CreateProcessW(self, line, NULL, NULL, FALSE, 0, NULL, NULL, (STARTUPINFOW *)wild, &pi); break;
+    case 9: CreateProcessW(self, wild, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi); break;
+    case 10: CreateProcessW(self, line, NULL, NULL, FALSE, 0, NULL, wild, &si, &pi); break;
+    case 11: CreateProcessA("m11.exe", (char *)wild, NULL, NULL, FALSE, 0, NULL, NULL, (STARTUPINFOA *)&si, &pi); break;
+    case 12: GetModuleFileNameExA(GetCurrentProcess(), NULL, (char *)wild, 100); break;
+    case 13: GetMappedFileNameA(GetCurrentProcess(), (void *)bad_call, (char *)wild, 300); break;
+    case 14: GetProcessImageFileNameW(GetCurrentProcess(), wild, 300); break;
+    case 15: {
+        DWORD n = 300;
+        QueryFullProcessImageNameW(GetCurrentProcess(), 0, wild, &n);
+        break;
+    }
+    case 16: OpenEventA(SYNCHRONIZE, FALSE, (char *)wild); break;
+    }
+}
+static void l_threads(void) {
+    static const char *const names[] = {
+        "CreateEventW", "CreateMutexA", "CreateSemaphoreA", "CreateWaitableTimerW", "CreateFileMappingA",
+        "CreateThread", "CreateJobObjectA", "CreateProcessW (security)", "CreateProcessW (startup)",
+        "CreateProcessW (line)", "CreateProcessW (directory)", "CreateProcessA (line)", "GetModuleFileNameExA",
+        "GetMappedFileNameA", "GetProcessImageFileNameW", "QueryFullProcessImageNameW", "OpenEventA",
+    };
+    for (int i = 0; i < (int)(sizeof names / sizeof *names); i++)
+        leaves("L-threads", names[i], bad_call, i);
+}
+
+static const struct part parts[] = {
+    {"M-count", m_count, ASKED},     {"M-guard", m_guard, ASKED},
+    {"M-odd", m_odd, ASKED},         {"S-barrier", s_barrier, ASKED},
+    {"T-name", t_name, ASKED},       {"T-tid", t_tid, ASKED},
+    {"P-start", p_start, ASKED},     {"P-start-child", p_start_child, INNER},
+    {"P-restart", p_restart, ASKED}, {"P-module", p_module, ASKED},
+    {"P-list", p_list, ASKED},       {"W-patch", w_patch, ASKED},
+    {"D-event", d_event, ASKED},     {"D-child", d_child, INNER},
+    {"L-threads", l_threads, OWN},
+};
+EDGES("m11_kernelbase_threads", parts)

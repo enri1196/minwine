@@ -58,7 +58,7 @@ static void spill(const WCHAR *name, const void *from, DWORD n) {
     check(h != INVALID_HANDLE_VALUE && WriteFile(h, from, n, &put, NULL) && put == n, "a file for the test");
     CloseHandle(h);
 }
-static int is_there(const WCHAR *name) { return GetFileAttributesW(name) != INVALID_FILE_ATTRIBUTES; }
+static inline int is_there(const WCHAR *name) { return GetFileAttributesW(name) != INVALID_FILE_ATTRIBUTES; }
 
 // The first touch of the page `watched` calls `touched`, in the middle of the
 // function that reads or writes it, and the function goes on.
@@ -137,6 +137,39 @@ static inline void in_utf8(const char *name, const char *what) {
     check(!code, what);
 }
 
+// `call` with the last error 777 before it: whether it was well, its error, or the
+// exception that it raised.
+static inline void said(const char *what, DWORD code, int well, DWORD e) {
+    if (code)
+        printf("%s: exception 0x%lX\n", what, code);
+    else if (well)
+        printf("%s: ok%s\n", what, e == 777 ? "" : ", the last error changed");
+    else
+        printf("%s: error %lu\n", what, e);
+}
+#define SAY(what, call)                           \
+    do {                                          \
+        DWORD c_ = 0, e_;                         \
+        volatile int r_ = 0;                      \
+        SetLastError(777);                        \
+        FAULT_CODE(c_, r_ = (call) ? 1 : 0);      \
+        e_ = GetLastError();                      \
+        said(what, c_, r_, e_);                   \
+    } while (0)
+// The number that `call` gives, an HRESULT say.
+#define SAY_NUMBER(what, call)                                                    \
+    do {                                                                          \
+        DWORD c_ = 0;                                                             \
+        volatile DWORD r_ = 0;                                                    \
+        SetLastError(777);                                                        \
+        FAULT_CODE(c_, r_ = (DWORD)(ULONG_PTR)(call));                            \
+        DWORD e_ = GetLastError();                                                \
+        if (c_)                                                                   \
+            printf("%s: exception 0x%lX\n", what, c_);                            \
+        else                                                                      \
+            printf("%s: 0x%lX, error %lu\n", what, r_, e_);                       \
+    } while (0)
+
 struct part {
     const char *name;
     void (*run)(void);
@@ -166,6 +199,8 @@ static int alone(const char *name) {
 }
 
 static int edges(const char *program, const struct part *parts, int all, int argc, char **argv) {
+    // What a part said before it faulted is kept.
+    setvbuf(stdout, NULL, _IONBF, 0);
     // Only parts run in a UTF-8 process: one that lost its command line would
     // start all of them again.
     if (GetACP() == CP_UTF8 && (argc < 2 || !strstr(argv[1], "-child"))) {
