@@ -309,6 +309,7 @@ static void group_closed(void) {
 NT(LONG, TpAllocPool, void *, void *);
 NT(LONG, TpAllocCleanupGroup, void *);
 NT(LONG, TpAllocWork, void *, void *, void *, void *);
+NT(LONG, TpAllocIoCompletion, void *, HANDLE, void *, void *, void *);
 NT(LONG, RtlCreateTimerQueue, void *);
 NT(LONG, RtlCreateTimer, HANDLE, void *, void *, void *, ULONG, ULONG, ULONG);
 NT(LONG, RtlRegisterWait, void *, HANDLE, void *, void *, ULONG, ULONG);
@@ -325,6 +326,42 @@ static void leaves(void) {
     LEAVES_NOTHING("timer-queue", RtlCreateTimerQueue(bad));
     LEAVES_NOTHING("timer", RtlCreateTimer(q, bad, ticks, NULL, 100000, 0, 0));
     LEAVES_NOTHING("registered-wait", RtlRegisterWait(bad, never_set, ticks, NULL, INFINITE, 0));
+}
+/// An environment with a pool that is none.
+static void leaves_bad_pool(void) {
+    GET(TpAllocWork);
+    TP_CALLBACK_ENVIRON e;
+    InitializeThreadpoolEnvironment(&e);
+    e.Pool = no_page();
+    void *work;
+    LEAVES_NOTHING("bad-pool", TpAllocWork(&work, counted, NULL, &e));
+}
+static void CALLBACK read_done(PTP_CALLBACK_INSTANCE i, void *p, void *o, ULONG result, ULONG_PTR n, PTP_IO io) {
+    (void)i, (void)p, (void)o, (void)io;
+    if (!result && n == 5) InterlockedIncrement(&count);
+}
+/// A file whose I/O object could not be given out has none: another one can be made.
+static void io_place(void) {
+    GET(TpAllocIoCompletion);
+    char path[MAX_PATH], text[8] = "";
+    DWORD n;
+    GetTempPathA(sizeof path - 32, path), strcat(path, "m11_ntdll_pool_io.txt");
+    HANDLE f = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_OVERLAPPED | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    OVERLAPPED o = {.hEvent = (HANDLE)((ULONG_PTR)event(TRUE) | 1)};
+    if (!WriteFile(f, "hello", 5, NULL, &o)) GetOverlappedResult(f, &o, &n, TRUE);
+    void *bad = no_page();
+    LEAVES_NOTHING("io", TpAllocIoCompletion(bad, f, read_done, NULL, NULL));
+    PTP_IO io = CreateThreadpoolIo(f, read_done, NULL, NULL);
+    SAY(io != NULL, "error %lu", GetLastError());
+    check(io != NULL, "io.made-after");
+    if (!io) return;
+    OVERLAPPED r = {0};
+    StartThreadpoolIo(io);
+    ReadFile(f, text, 5, NULL, &r);
+    for (int i = 0; i < 1000 && !count; i++) Sleep(10);
+    WaitForThreadpoolIoCallbacks(io, FALSE);
+    check(count == 1 && !strcmp(text, "hello"), "io.read-after");
+    CloseHandle(f), CloseThreadpoolIo(io);
 }
 /// Windows leaves the stack (native run A31).
 static void leaves_stack(void) {
@@ -439,6 +476,8 @@ int main(int argc, char **argv) {
         {"wait-armed-for-same", wait_armed_for_same, FALSE},
         {"group-closed", group_closed, FALSE},
         {"leaves", leaves, FALSE},
+        {"leaves-bad-pool", leaves_bad_pool, FALSE},
+        {"io-place", io_place, FALSE},
         {"leaves-stack", leaves_stack, TRUE},
         {"queue-and-its-timers", queue_and_its_timers, TRUE},
         {"queue-threads-end", queue_threads_end, FALSE},

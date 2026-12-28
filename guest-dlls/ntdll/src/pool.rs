@@ -1004,6 +1004,7 @@ impl NewObject {
         if pool.is_null() {
             return Err(NtStatus::NO_MEMORY);
         }
+        field!(pool, Pool.users).read_once();
         // Whole before anything else can reach it (D691).
         let block = zeroed::<Object>().ok_or(NtStatus::NO_MEMORY)?;
         let o: ObjPtr = block.start();
@@ -2149,6 +2150,8 @@ pub extern "system" fn TpAllocIoCompletion(
     if out.is_null() || file.is_null() {
         return refuse();
     }
+    // The file keeps the object as its key: a bad place shows itself before.
+    out.probe_write();
     let object = match NewObject::new(Kind::Io, callback, context, e) {
         Ok(object) => object,
         Err(status) => return status,

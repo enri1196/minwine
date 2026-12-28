@@ -354,7 +354,10 @@ pub extern "system" fn RtlCreateUserThread(
         Ok(thread) => thread,
         Err(status) => return status,
     };
-    if !handle_out.is_null() {
+    if handle_out.is_null() {
+        // Before the ids are written, which may raise.
+        drop(thread);
+    } else {
         let (thread, ()) = ptr::keeping(thread, |thread| handle_out.write(thread.get()));
         thread.into_raw();
     }
