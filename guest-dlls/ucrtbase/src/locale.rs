@@ -1,19 +1,24 @@
 //! D107 locale subset; independent categories and per-thread snapshots (D177).
 use crate::errno::{self, Ptd};
-use crate::imports::{RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection};
+use crate::imports::{RtlInitializeCriticalSection, RtlLeaveCriticalSection};
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use crt::abi::{LocaleObject, MbState};
-use crt::locale::{LconvGeneration, Locale, State};
+use crt::abi::{Lconv, LocaleObject, MbState};
+use crt::locale::{Name, Spellings, State, WindowsName};
 use crt::secure::{EILSEQ, EINVAL, Pending, Step, utf8_step};
 // The cores this DLL shares with msvcrt.dll (D1322).
+use crt_text::block::Block;
+use crt_text::conventions::Conventions;
+use crt_text::environ::own_text;
+use crt_text::invalid;
 pub(crate) use crt_text::locale::*;
+use crt_text::lock;
+use crt_text::ptr::cstr;
+use guest_common::atomic::Atomic;
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 use guest_common::sync::CriticalSectionStorage;
-use nt_types::Ptr;
 
 static GLOBAL: AtomicU32 = AtomicU32::new(0);
-static GENERATION: LconvGeneration = LconvGeneration::initial();
 
 /// The OS CRT state's global locale (D888, D889): its own copy, "C" at
 /// start (r1 `locale-os-initial`), changed only by `_o_setlocale`. The OS
@@ -21,7 +26,6 @@ static GENERATION: LconvGeneration = LconvGeneration::initial();
 /// `threadlocale-*`): under it, `_o_setlocale` changes the thread's OS
 /// locale only.
 static OS_GLOBAL: AtomicU32 = AtomicU32::new(0);
-static OS_GENERATION: LconvGeneration = LconvGeneration::initial();
 
 /// The application's locale: the thread's under `_configthreadlocale`'s
 /// per-thread mode, else the global one.
@@ -71,10 +75,7 @@ fn configure_in(st: errno::State, kind: i32) -> i32 {
             slot.write(1);
         }
         2 | -1 => slot.write(2),
-        _ => return crate::invalid::fail_in(st, -1),
-    }
-    if kind != 0 && (if kind == 1 { 1 } else { 2 }) != old {
-        refresh_lconv_in(st, generation_of(st).current());
+        _ => return invalid::fail_in(st, -1),
     }
     old
 }
@@ -86,128 +87,135 @@ static LOCALE_LOCK: CriticalSectionStorage = CriticalSectionStorage::new();
 
 /// Called from `DLL_PROCESS_ATTACH`.
 pub fn init() {
-    RtlInitializeCriticalSection(LOCALE_LOCK.addr());
+    RtlInitializeCriticalSection(LOCALE_LOCK.ptr());
+    for conventions in &CONVENTIONS {
+        conventions.build(false);
+    }
 }
 
 /// `void _lock_locales(void)`: hold the global locale's lock.
 #[unsafe(no_mangle)]
 pub extern "C" fn _lock_locales() {
-    RtlEnterCriticalSection(LOCALE_LOCK.addr());
+    core::mem::forget(lock::hold(&LOCALE_LOCK));
 }
 
 /// `void _unlock_locales(void)`: release what `_lock_locales` took.
 #[unsafe(no_mangle)]
 pub extern "C" fn _unlock_locales() {
-    RtlLeaveCriticalSection(LOCALE_LOCK.addr());
+    RtlLeaveCriticalSection(LOCALE_LOCK.ptr());
 }
 
 twin! {
     /// `char *setlocale(int category, const char *locale)`: the twin sets
     /// and queries the OS state's own locale, with the same names accepted
     /// (D889).
-    setlocale, _o_setlocale => setlocale_in(category: i32, name: Ptr) -> u64
+    setlocale, _o_setlocale => setlocale_in(category: i32, name: GuestPtr<u8>) -> GuestPtr<u8>
 }
 
-fn setlocale_in(st: errno::State, category: i32, name: u64) -> u64 {
-    _lock_locales();
-    let r = set_or_query(st, category, name);
-    _unlock_locales();
-    r
-}
+/// The names that programs gave and that `setlocale` gives back as they were
+/// written, `en-US` for one (native run C11, D1463): both CRT states'.
+static SPELLINGS: Spellings = Spellings::new();
 
-fn set_or_query(st: errno::State, category: i32, name: u64) -> u64 {
+/// The handler runs and the name is read without the lock: both are the
+/// program's.
+fn setlocale_in(st: errno::State, category: i32, name: GuestPtr<u8>) -> GuestPtr<u8> {
     if !(0..=5).contains(&category) {
-        return crate::invalid::fail_in(st, 0);
+        return invalid::fail_in(st, GuestPtr::null());
     }
-    let generation = generation_of(st);
-    if name != 0 {
-        let Some(locale) = Locale::lookup_ucrt(crate::ptr::cstr(GuestPtr::new(name))) else { return 0 };
-        let (mode, slot) = thread_slots(st);
-        if mode.read() == 1 {
-            slot.write(State(slot.read()).set(category, locale).0);
-        } else if let Ok(previous) =
-            global_of(st).try_update(Ordering::AcqRel, Ordering::Acquire, |s| Some(State(s).set(category, locale).0))
-            && matches!(category, 0 | 3 | 4)
-            && previous != State(previous).set(category, locale).0
-        {
-            generation.bump();
-        }
+    if name.is_null() {
+        let _held = lock::hold(&LOCALE_LOCK);
+        return query(st, category);
     }
-    if name != 0 && matches!(category, 0 | 3 | 4) {
-        refresh_lconv_in(st, generation.current());
+    let given = cstr(name);
+    let mut text = [0; 64];
+    if let Some(text) = text.get_mut(..given.len()) {
+        text.copy_from_slice(given);
+        let _held = lock::hold(&LOCALE_LOCK);
+        return set(st, category, text);
     }
-    let s = state_in(st);
-    if name != 0 && category == 0 {
-        // D203 setter result; the unobserved LC_ALL query representation is unchanged.
-        s.get(1).ucrt_set_name(crate::ptr::cstr(GuestPtr::new(name))).as_ptr() as u64
-    } else if category == 0 {
-        let p = errno::ptd();
-        let query = if st == errno::State::Os { field!(p, Ptd.os_locale_query) } else { field!(p, Ptd.locale_query) };
-        guest_common::locale::describe(query.addr(), s)
+    // One that names every category may be of any length (native run C13).
+    let Some(copy) = Block::<_, u8>::zeroed(st, given.len() + 1) else { return GuestPtr::null() };
+    ptr::write_bytes(copy.ptr(), given);
+    let _held = lock::hold(&LOCALE_LOCK);
+    set(st, category, cstr(copy.ptr()))
+}
+
+/// `category` of `st`'s locale to `name`'s, and what `setlocale` answers.
+/// [`LOCALE_LOCK`] is held, so nothing else changes the global locale.
+fn set(st: errno::State, category: i32, name: &[u8]) -> GuestPtr<u8> {
+    let old = state_in(st);
+    let Some(new) = old.set_ucrt(category, name, &SPELLINGS) else { return GuestPtr::null() };
+    if new != State(0) {
+        CHANGED.store(true, Ordering::Relaxed);
+    }
+    let (mode, own) = thread_slots(st);
+    if mode.read() == 1 {
+        own.write(new.0);
     } else {
-        s.get(category).name().as_ptr() as u64
+        global_of(st).store(new.0, Ordering::Release);
     }
+    CONVENTIONS[st.index()].changed(old, new, UNSIGNED_CHAR.load(Ordering::Acquire));
+    query(st, category)
 }
 
-fn generation_of(st: errno::State) -> &'static LconvGeneration {
-    if st == errno::State::Os { &OS_GENERATION } else { &GENERATION }
+/// The name of `category` of `st`'s locale. One name for all categories stays
+/// where it is; the others are written into a buffer of the thread's.
+fn query(st: errno::State, category: i32) -> GuestPtr<u8> {
+    let s = state_in(st);
+    if category != 0 || s.has_one_name() {
+        return match s.name(category.max(1), &SPELLINGS) {
+            Name::Long(name) => ptr::start_of(name),
+            Name::Kept(name) => ptr::start_of(name).cast(),
+        };
+    }
+    let p = errno::ptd();
+    let buf = if st == errno::State::Os { field!(p, Ptd.os_locale_query) } else { field!(p, Ptd.locale_query) };
+    let mut text = [0; 256];
+    let n = s.describe_kept(&SPELLINGS, &mut text);
+    ptr::write_bytes(buf.cast(), &text[..n]);
+    buf.cast()
 }
 
-/// `L"en-US"`: the Windows locale name of minwine's non-"C" locales
-/// (`English_United States.1252` and `.utf8`).
-static EN_US: [u16; 6] = [b'e' as u16, b'n' as u16, b'-' as u16, b'U' as u16, b'S' as u16, 0];
-#[allow(clippy::declare_interior_mutable_const)]
-const NO_NAME: AtomicU64 = AtomicU64::new(0);
 /// `___lc_locale_name_func`'s arrays, by category (`LC_ALL` first): the
 /// application's and the OS state's (D889).
-static LOCALE_NAMES: [[AtomicU64; 6]; 2] = [[NO_NAME; 6], [NO_NAME; 6]];
+static LOCALE_NAMES: [[Atomic<GuestPtr<u16>>; 6]; 2] = [const { [const { Atomic::zero() }; 6] }; 2];
 
 twin! {
     /// `wchar_t **___lc_locale_name_func(void)`: the current locale's Windows
     /// name per category, NULL for a category in the "C" locale (UCRT's
-    /// `locale_name` array). Partial: one array per process and state,
-    /// rewritten from the calling thread's locale at each call.
-    ___lc_locale_name_func, _o____lc_locale_name_func => locale_name_in() -> u64
+    /// `locale_name` array): `en-us` of `en-us.utf8`, as `setlocale` was given it, and
+    /// `en` of `english` (native runs C13 and C14). Partial: one array per
+    /// process and state, rewritten from the calling thread's locale at each call.
+    ___lc_locale_name_func, _o____lc_locale_name_func => locale_name_in() -> GuestPtr<GuestPtr<u16>>
 }
 
-fn locale_name_in(st: errno::State) -> u64 {
+fn locale_name_in(st: errno::State) -> GuestPtr<GuestPtr<u16>> {
     let s = state_in(st);
     let names = &LOCALE_NAMES[st.index()];
     for (category, slot) in names.iter().enumerate().skip(1) {
-        let name = if s.get(category as i32) == Locale::C { 0 } else { EN_US.as_ptr() as u64 };
-        slot.store(name, Ordering::Relaxed);
+        let category = category as i32;
+        let name = match s.windows_name(category, &SPELLINGS) {
+            Some(WindowsName::Known(name)) => ptr::start_of(name),
+            Some(WindowsName::Kept(name)) => ptr::start_of(name).cast(),
+            None => GuestPtr::null(),
+        };
+        slot.store(name);
     }
-    names.as_ptr() as u64
+    names[0].ptr()
 }
 
 twin! {
-    /// `struct lconv *localeconv(void)`: the thread's object, rebuilt when
-    /// its state's locale changed; the OS state has its own (D889).
-    localeconv, _o_localeconv => localeconv_in() -> u64
+    /// `struct lconv *localeconv(void)`: the conventions of the thread's locale; the
+    /// OS state has its own (D889).
+    localeconv, _o_localeconv => localeconv_in() -> GuestPtr<Lconv>
 }
 
-fn localeconv_in(st: errno::State) -> u64 {
-    let (lconv, recorded) = lconv_slots(st);
-    if let Some(generation) = generation_of(st).refresh_generation(recorded.read()) {
-        refresh_lconv_in(st, generation);
-    }
-    lconv
+fn localeconv_in(st: errno::State) -> GuestPtr<Lconv> {
+    CONVENTIONS[st.index()].of(state_in(st))
 }
 
-/// State `st`'s `lconv` in this thread's block, and its generation.
-fn lconv_slots(st: errno::State) -> (u64, GuestPtr<u32>) {
-    let ptd = errno::ptd();
-    match st {
-        errno::State::App => (field!(ptd, Ptd.lconv).addr(), field!(ptd, Ptd.lconv_generation)),
-        errno::State::Os => (field!(ptd, Ptd.os_lconv).addr(), field!(ptd, Ptd.os_lconv_generation)),
-    }
-}
-
-fn refresh_lconv_in(st: errno::State, generation: u32) {
-    let (lconv, recorded) = lconv_slots(st);
-    guest_common::locale::lconv(lconv, state_in(st), UNSIGNED_CHAR.load(Ordering::Acquire));
-    recorded.write(generation);
-}
+/// The conventions of the two CRT states ([`errno::State::index`]).
+static CONVENTIONS: [Conventions; 2] = [const { Conventions::new() }; 2];
 
 /// Set by `__initialize_lconv_for_unsigned_char`: the "C" locale's lconv
 /// char fields are `UCHAR_MAX`, not `CHAR_MAX` (D903). One flag for the
@@ -217,17 +225,13 @@ static UNSIGNED_CHAR: AtomicBool = AtomicBool::new(false);
 /// `int __initialize_lconv_for_unsigned_char(void)` (D903): the startup
 /// of an MSVC `/J` (unsigned `char`) program calls it. The "C" locale's
 /// eight lconv char fields become 255, from now on in every thread and in
-/// both CRT states; a non-"C" `LC_MONETARY` keeps its own values. This
-/// thread's objects are rebuilt at once, so a pointer `localeconv` already
-/// returned shows the change; other threads' at their next `localeconv`.
-/// Always 0. No `_o_` twin exists.
+/// both CRT states; a non-"C" `LC_MONETARY` keeps its own values. A pointer
+/// `localeconv` already returned shows the change. Always 0. No `_o_` twin exists.
 #[unsafe(no_mangle)]
 pub extern "C" fn __initialize_lconv_for_unsigned_char() -> i32 {
     UNSIGNED_CHAR.store(true, Ordering::Release);
-    for st in [errno::State::App, errno::State::Os] {
-        let generation = generation_of(st);
-        generation.bump();
-        refresh_lconv_in(st, generation.current());
+    for conventions in &CONVENTIONS {
+        conventions.build(true);
     }
     0
 }
@@ -271,11 +275,15 @@ pub fn file_codepage_in(st: errno::State) -> u32 {
 
 // ------------------------------------------------ the multibyte code page (D888, D890)
 
-/// `_setmbcp`'s code page of each CRT state ([`errno::State::index`]): 0
-/// (single-byte) at start in both (r1 `settings-app-mbcp 0`,
-/// `settings-os-mbcp 0`); neither state's `_setmbcp` reaches the other (r1
+/// `_setmbcp`'s code page of each CRT state ([`errno::State::index`]); neither state's `_setmbcp` reaches the other (r1
 /// `settings-os-mbcp-after-app-932 0`, `settings-app-mbcp-after-os-932`).
 static MBCP: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
+
+/// Called from `DLL_PROCESS_ATTACH`: the program starts with the ANSI page, whose letters
+/// have case for `_mbslwr` (native run C27; of the OS state inferred), though `_getmbcp` is 0.
+pub fn start_mbcp(st: errno::State) {
+    MBCP[st.index()].store(crate::imports::GetACP(), Ordering::Release);
+}
 
 /// State `st`'s multibyte code page: 0, or a page `_setmbcp` accepted.
 pub fn mbcp_in(st: errno::State) -> u32 {
@@ -311,6 +319,7 @@ fn setmbcp_in(st: errno::State, codepage: i32) -> i32 {
         }
     };
     MBCP[st.index()].store(cp, Ordering::Release);
+    CHANGED.store(true, Ordering::Relaxed);
     crate::mbcs::refresh(st);
     0
 }
@@ -321,8 +330,12 @@ twin! {
     _getmbcp, _o__getmbcp => getmbcp_in() -> i32
 }
 
+/// 0 for a page of single bytes, and for UTF-8 (native run C21).
 fn getmbcp_in(st: errno::State) -> i32 {
-    mbcp_in(st) as i32
+    match mbcp_in(st) {
+        cp @ (932 | 936 | 949 | 950 | 1361) => cp as i32,
+        _ => 0,
+    }
 }
 
 pub fn mb_to_wide(bytes: &[u8]) -> Option<([u16; 2], usize, usize)> {
@@ -424,14 +437,18 @@ twin! {
     /// to `LC_TIME`, with no `errno` and no handler (inferred: Learn names
     /// no error). The caller frees it with `_free_locale`; the twin
     /// allocates in the OS state (its new handler, its `ENOMEM`).
-    _create_locale, _o__create_locale => create_locale_in(category: i32, name: Ptr) -> u64
+    _create_locale, _o__create_locale => create_locale_in(category: i32, name: GuestPtr<u8>) -> LocalePtr
 }
 
-fn create_locale_in(st: errno::State, category: i32, name: u64) -> u64 {
-    if name == 0 {
-        return 0;
+fn create_locale_in(st: errno::State, category: i32, name: GuestPtr<u8>) -> LocalePtr {
+    if name.is_null() {
+        return LocalePtr::null();
     }
-    let Some(state) = crt::locale::create(category, crate::ptr::cstr(GuestPtr::new(name))) else { return 0 };
+    // The program may write the name meanwhile.
+    let Some(name) = own_text(st, name) else { return LocalePtr::null() };
+    let Some(state) = crt::locale::create(category, cstr(name.ptr()), &SPELLINGS) else {
+        return LocalePtr::null();
+    };
     locale_object(st, state)
 }
 
@@ -439,70 +456,59 @@ fn create_locale_in(st: errno::State, category: i32, name: u64) -> u64 {
 /// "_get_current_locale"): a new [`LocaleObject`] of the thread's locale,
 /// freed with `_free_locale`.
 #[unsafe(no_mangle)]
-pub extern "C" fn _get_current_locale() -> u64 {
+pub extern "C" fn _get_current_locale() -> LocalePtr {
     locale_object(errno::State::App, state())
 }
 
-/// A [`LocaleObject`] of `state`, allocated in CRT state `st`; 0 if it
+/// A [`LocaleObject`] of `state`, allocated in CRT state `st`; NULL if it
 /// cannot be.
-fn locale_object(st: errno::State, state: State) -> u64 {
-    let block = crate::heap::alloc_in(st, size_of::<LocaleObject>() as u64, true);
-    if block == 0 {
-        return 0;
-    }
+fn locale_object(st: errno::State, state: State) -> LocalePtr {
+    let Some(object) = Block::<_, LocaleObject>::zeroed(st, 1) else { return LocalePtr::null() };
     let ctype = state.get(2);
-    GuestPtr::<LocaleObject>::new(block).write(LocaleObject {
-        locinfo: nt_types::narrow(block + core::mem::offset_of!(LocaleObject, pctype) as u64),
+    object.ptr().write(LocaleObject {
+        locinfo: field!(object.ptr(), LocaleObject.pctype).arg(),
         mbcinfo: 0,
-        pctype: crate::string::pctype_of(ctype.codepage()).arg(),
+        pctype: crate::string::pctype_of(ctype).arg(),
         mb_cur_max: ctype.mb_max(),
         lc_codepage: ctype.codepage(),
         state: state.0,
         _pad0: [0; nt_types::pick(1, 0)],
     });
-    block
+    object.into_raw()
 }
 
 /// `_wcreate_locale` (D893, Learn "_create_locale, _wcreate_locale"): the
 /// wide name as the narrow one `_create_locale` takes. Every name
 /// `setlocale` accepts is ASCII, so a name with any other character is no
 /// locale: NULL, as an unknown name is. The twin allocates in the OS state.
-fn wcreate_locale_in(st: errno::State, category: i32, name: u64) -> u64 {
-    if name == 0 {
-        return 0;
+fn wcreate_locale_in(st: errno::State, category: i32, name: GuestPtr<u16>) -> LocalePtr {
+    if name.is_null() {
+        return LocalePtr::null();
     }
-    let len = guest_common::ptr::wcslen(name);
-    let w = GuestPtr::<u16>::new(name);
-    if (0..len).any(|i| w.add(i).read() >= 0x80) {
-        return 0;
-    }
-    let narrow = crate::heap::alloc_in(st, len as u64 + 1, false);
-    if narrow == 0 {
-        return 0;
-    }
-    let n = GuestPtr::<u8>::new(narrow);
+    let len = <u16 as crt_text::unit::Unit>::length(name);
+    let Some(narrow) = Block::<_, u8>::zeroed(st, len + 1) else { return LocalePtr::null() };
     for i in 0..len {
-        n.add(i).write(w.add(i).read() as u8);
+        let unit = name.add(i).read();
+        if unit >= 0x80 {
+            return LocalePtr::null();
+        }
+        narrow.ptr().add(i).write(unit as u8);
     }
-    n.add(len).write(0);
-    let r = create_locale_in(st, category, narrow);
-    crate::heap::release(narrow);
-    r
+    create_locale_in(st, category, narrow.ptr())
 }
 
 twin! {
     /// `_locale_t _wcreate_locale(int category, const wchar_t *locale)`: see
     /// [`wcreate_locale_in`].
-    _wcreate_locale, _o__wcreate_locale => wcreate_locale_in(category: i32, name: Ptr) -> u64
+    _wcreate_locale, _o__wcreate_locale => wcreate_locale_in(category: i32, name: GuestPtr<u16>) -> LocalePtr
 }
 
 /// `void _free_locale(_locale_t locale)` (D892): frees a block
 /// `_create_locale` made; NULL does nothing. Its twin is an alias: no CRT
 /// state.
 #[unsafe(no_mangle)]
-pub extern "C" fn _free_locale(locale: Ptr) {
-    let locale = nt_types::wide(locale);
-    crate::heap::release(locale);
+pub extern "C" fn _free_locale(locale: LocalePtr) {
+    crate::heap::release(locale.cast());
 }
 
 // ------------------------------------------------ restartable and bounded (D182)
@@ -824,9 +830,7 @@ twin! {
 }
 
 fn wsetlocale_in(st: errno::State, category: i32, name: GuestPtr<u16>) -> GuestPtr<u16> {
-    crt_text::locale::wsetlocale(category, name, st.wlocale(), |name| {
-        GuestPtr::new(setlocale_in(st, category, name.addr()))
-    })
+    crt_text::locale::wsetlocale(category, name, st.wlocale(), |name| setlocale_in(st, category, name))
 }
 
 twin! {

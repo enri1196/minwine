@@ -1,0 +1,2 @@
+observe _stat of 2.25 GiB: -1879048192
+crashed

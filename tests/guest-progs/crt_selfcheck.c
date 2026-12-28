@@ -65,7 +65,7 @@ int main(void) {
     expect_str("strerror(15)", strerror(15), "Unknown error");
     expect_str("strerror(1000)", strerror(1000), "Unknown error");
     char small[8];
-    expect("strerror_s truncates", strerror_s(small, sizeof small, ENOENT) != 0 && strcmp(small, "No such") == 0);
+    expect("strerror_s truncates", strerror_s(small, sizeof small, ENOENT) == 0 && /* native run C13 */ strcmp(small, "No such") == 0);
 
     // 0x20 is _CRT_INTERNAL_PRINTF_STANDARD_ROUNDING; 2 (always added
     // above) is STANDARD_SNPRINTF_BEHAVIOR.

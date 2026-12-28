@@ -1,0 +1,35 @@
+FAIL scalbn mode=0 bits=fff07e81e17fa168 n=-910922762 got=fff07e81e17fa168 want=fff87e81e17fa168 flags=1f84 want=5
+FAIL scalbn mode=1 bits=46099ba59f713286 n=95393749 got=7ff0000000000000 want=7fefffffffffffff flags=3fac want=2c
+FAIL scalbn mode=2 bits=9e42873c74ed8821 n=1567170947 got=fff0000000000000 want=ffefffffffffffff flags=5fac want=2c
+FAIL scalbn mode=3 bits=46099ba59f713286 n=95393749 got=7ff0000000000000 want=7fefffffffffffff flags=7fac want=2c
+FAIL scalbln mode=0 bits=fff07e81e17fa168 n=-910922762 got=fff07e81e17fa168 want=fff87e81e17fa168 flags=1f84 want=5
+FAIL scalbln mode=1 bits=46099ba59f713286 n=95393749 got=7ff0000000000000 want=7fefffffffffffff flags=3fac want=2c
+FAIL scalbln mode=2 bits=9e42873c74ed8821 n=1567170947 got=fff0000000000000 want=ffefffffffffffff flags=5fac want=2c
+FAIL scalbln mode=3 bits=46099ba59f713286 n=95393749 got=7ff0000000000000 want=7fefffffffffffff flags=7fac want=2c
+FAIL _scalb mode=0 bits=41701345489fdbe9 n=-1780011009 got=0 want=0 flags=1f84 want=34
+FAIL _scalb mode=1 bits=41701345489fdbe9 n=-1780011009 got=0 want=0 flags=3f84 want=34
+FAIL _scalb mode=2 bits=41701345489fdbe9 n=-1780011009 got=0 want=0 flags=5f84 want=34
+FAIL _scalb mode=3 bits=41701345489fdbe9 n=-1780011009 got=0 want=0 flags=7f84 want=34
+FAIL _scalbf mode=0 bits=292a61fc n=-2027715069 got=0 want=0 flags=1f84 want=34
+FAIL _scalbf mode=1 bits=292a61fc n=-2027715069 got=0 want=0 flags=3f84 want=34
+FAIL _scalbf mode=2 bits=292a61fc n=-2027715069 got=0 want=0 flags=5f84 want=34
+FAIL _scalbf mode=3 bits=292a61fc n=-2027715069 got=0 want=0 flags=7f84 want=34
+FAIL logb mode=0 bits=7ffff4e674adbf3c n=0 got=7ffff4e674adbf3c want=7ffff4e674adbf3c flags=1f84 want=4
+FAIL logb mode=1 bits=7ffff4e674adbf3c n=0 got=7ffff4e674adbf3c want=7ffff4e674adbf3c flags=3f84 want=4
+FAIL logb mode=2 bits=7ffff4e674adbf3c n=0 got=7ffff4e674adbf3c want=7ffff4e674adbf3c flags=5f84 want=4
+FAIL logb mode=3 bits=7ffff4e674adbf3c n=0 got=7ffff4e674adbf3c want=7ffff4e674adbf3c flags=7f84 want=4
+FAIL logbf mode=0 bits=ffc52e69 n=0 got=ffc52e69 want=ffc52e69 flags=1f84 want=4
+FAIL logbf mode=1 bits=ffc52e69 n=0 got=ffc52e69 want=ffc52e69 flags=3f84 want=4
+FAIL logbf mode=2 bits=ffc52e69 n=0 got=ffc52e69 want=ffc52e69 flags=5f84 want=4
+FAIL logbf mode=3 bits=ffc52e69 n=0 got=ffc52e69 want=ffc52e69 flags=7f84 want=4
+FAIL _logb mode=0 bits=7ffff4e674adbf3c n=0 got=7ffff4e674adbf3c want=7ffff4e674adbf3c flags=1f84 want=4
+FAIL _logb mode=1 bits=7ffff4e674adbf3c n=0 got=7ffff4e674adbf3c want=7ffff4e674adbf3c flags=3f84 want=4
+FAIL _logb mode=2 bits=7ffff4e674adbf3c n=0 got=7ffff4e674adbf3c want=7ffff4e674adbf3c flags=5f84 want=4
+FAIL _logb mode=3 bits=7ffff4e674adbf3c n=0 got=7ffff4e674adbf3c want=7ffff4e674adbf3c flags=7f84 want=4
+FAIL _logbf mode=0 bits=7fb8ad86 n=0 got=7ff8ad86 want=7ff8ad86 flags=1f84 want=5
+FAIL _logbf mode=1 bits=7fb8ad86 n=0 got=7ff8ad86 want=7ff8ad86 flags=3f84 want=5
+FAIL _logbf mode=2 bits=7fb8ad86 n=0 got=7ff8ad86 want=7ff8ad86 flags=5f84 want=5
+FAIL _logbf mode=3 bits=7fb8ad86 n=0 got=7ff8ad86 want=7ff8ad86 flags=7f84 want=5
+FAIL quiet NaN domain without invalid
+FAIL pole handler override
+FAIL Windows long exponent and handler override

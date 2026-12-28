@@ -8,7 +8,8 @@
 // "_dup, _dup2" (an invalid descriptor runs the handler, EBADF),
 // "_getcwd, _wgetcwd" (maxlen <= 0 runs the handler, EINVAL),
 // "_findfirst functions" (NULL arguments: handler, EINVAL),
-// "_locking" (a locking violation is EACCES; an invalid argument EINVAL).
+// "_locking" (a locking violation is EACCES; an invalid argument EINVAL, but a
+// mode there is none of locks like _LK_NBLCK: native run C11).
 // D204 / run-42213276670-crt-unverified corrects _mkdir(NULL), freopen_s;
 // confirms _dup, _wgetcwd, _wchmod, large stat, and _fsopen unknown mode.
 // Labelled choices, not Windows observations: a negative
@@ -69,7 +70,7 @@ int main(void) {
     r = _locking(b, _LK_UNLCK, 4);
     check("_locking unlock of an unlocked region: EACCES", r == -1 && errno == EACCES);
     r = _locking(a, 9, 4);
-    check("_locking bad mode: handler, EINVAL", r == -1 && handled == 1 && errno == EINVAL);
+    check("_locking bad mode: tries to lock, EACCES", r == -1 && handled == 0 && errno == EACCES);
     r = _locking(a, _LK_NBLCK, -1);
     check("choice: _locking negative count: handler, EINVAL", r == -1 && handled == 1 && errno == EINVAL);
     _locking(a, _LK_UNLCK, 4);

@@ -85,6 +85,12 @@ impl ThreadState {
         field!(self.0, ThreadExceptionBlock.unwinding).read()
     }
 
+    /// Where the low half of that count is, what ucrtbase's
+    /// `__processing_throw` answers.
+    pub fn uncaught_slot(self) -> GuestPtr<i32> {
+        field!(self.0, ThreadExceptionBlock.unwinding).cast()
+    }
+
     /// Take one from the count: the actions of a frame are done, or an
     /// exception or a `longjmp` left one of them for good.
     pub(crate) fn stop_unwinding(self) {

@@ -7,8 +7,6 @@
 
 extern crate alloc;
 
-guest_common::explicit_allocators_only!();
-
 mod active;
 mod arith;
 mod base;
@@ -32,6 +30,7 @@ mod old;
 mod picture;
 mod ptr;
 mod safearray;
+mod spare;
 mod system;
 mod time;
 mod typelib;

@@ -51,8 +51,9 @@ int main(void){
  for(int i=0;i<18;i++)streams[i]=fopen("stdio-limit.bin","wb");
  int opened=0;for(int i=0;i<18;i++)if(streams[i])opened++;verify("maxstdio actual limit",opened==17);
  for(int i=0;i<18;i++)if(streams[i])fclose(streams[i]);verify("restore limit",_setmaxstdio(512)==512);
- before=handlers;errno=0;verify("invalid stream limit",_setmaxstdio(19)==-1&&errno==EINVAL&&handlers==before+1);
- verify("unavailable extension fails",_setmaxstdio(600)==-1&&_getmaxstdio()==512);
+ before=handlers;errno=0;verify("invalid stream limit",_setmaxstdio(2)==-1&&errno==EINVAL&&handlers==before+1);
+ // From 3 to 8192 (native run C13).
+ verify("more streams",_setmaxstdio(600)==600&&_getmaxstdio()==600&&_setmaxstdio(512)==512);
  // Shrinking the allocation limit must not hide live high slots from closeall.
  for(int i=0;i<22;i++)streams[i]=fopen("stdio-limit.bin","wb");
  opened=0;for(int i=0;i<22;i++)if(streams[i])opened++;

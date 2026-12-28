@@ -6,6 +6,7 @@ use crt::secure::{EINVAL, ERANGE};
 use crt::splitpath::{self, Split};
 use guest_common::ptr::GuestPtr;
 
+use crate::mbcs::ismbstrail_in;
 use crate::unit::Unit;
 use crate::{Crt, errno, invalid};
 
@@ -61,10 +62,15 @@ pub fn makepath_s_at<U: Unit>(st: impl Crt, path: GuestPtr<U>, size: usize, part
     if path.is_null() || size == 0 {
         return invalid::fail_in(st, EINVAL);
     }
-    let lens = parts.map(|p| if p.is_null() { 0 } else { U::length(p) });
+    let mut lens = parts.map(|p| if p.is_null() { 0 } else { U::length(p) });
+    let (dir, len) = (parts[1], lens[1]);
+    // The second byte of a character is no separator, though it be a `\` (native run C26).
+    if !U::WIDE && len != 0 && ismbstrail_in(st, dir.cast(), dir.add(len - 1).cast(), GuestPtr::null()) != 0 {
+        lens[1] += 1;
+    }
     let made = splitpath::make_by(
         lens,
-        |k, i| parts[k].add(i).read().code().into(),
+        |k, i| if (k, i) == (1, len) { b'\\'.into() } else { parts[k].add(i).read().code().into() },
         size,
         // The parts are read once for the length and once for the text: one that
         // changes in between can need a separator more.

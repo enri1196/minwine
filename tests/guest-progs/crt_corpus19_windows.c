@@ -10,8 +10,8 @@
 //   Microsoft Learn). Wine leaves the truncated text and calls no handler.
 // - rand_s(NULL) invokes the invalid parameter handler ("rand_s"). Wine
 //   returns EINVAL without it.
-// - _gmtime64 of a negative time invokes the handler and returns NULL with
-//   EINVAL ("gmtime"). Wine returns 1969-12-31.
+// - _gmtime64 goes back to half a day before 1970; an earlier time is NULL with
+//   EINVAL and no handler (native runs C11 and C12, D1463, against "gmtime").
 // - _set_new_handler, which ucrtbase exports; _callnewh calls its handler
 //   ("_set_new_handler", "_callnewh"). Wine's ucrtbase lacks the export.
 // - D204 / run-42213276670-crt-unverified confirms C and English-US
@@ -60,12 +60,14 @@ int main(void) {
         expect("rand_s null handler", handled == 1);
     }
 
-    __time64_t before = -1;
+    __time64_t before = -1, too_early = -43201;
     handled = 0;
     errno = 0;
-    expect("gmtime negative NULL", _gmtime64(&before) == NULL);
-    expect("gmtime negative handler", handled == 1);
-    expect("gmtime negative errno", errno == EINVAL);
+    struct tm *t = _gmtime64(&before);
+    expect("gmtime negative", t && t->tm_year == 69 && t->tm_sec == 59 && errno == 0);
+    expect("gmtime too early NULL", _gmtime64(&too_early) == NULL);
+    expect("gmtime too early handler", handled == 0);
+    expect("gmtime too early errno", errno == EINVAL);
 
     newh_fn callnewh = (newh_fn)(void *)GetProcAddress(ucrt, "_callnewh");
     setnewh_fn setnewh = (setnewh_fn)(void *)GetProcAddress(ucrt, "_set_new_handler");

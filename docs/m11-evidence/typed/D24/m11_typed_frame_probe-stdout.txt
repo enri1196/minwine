@@ -1,0 +1,254 @@
+-- open-plain
+before the page is seen: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) 
+the frame: #32770 "Things Properties" style 94c820c4, client 460x254, 0,0 from the owner; the owner is its owner 1, the owner is off
+the page was placed at 0,0 to 440,185
+  #32770 id 0 "" style 50010404 seen on at 10,29 440x185
+    #32770 id 0 "" style 50000004 seen on at 10,29 440x185
+  Button id 1 "OK" style 50030001 seen on at 217,224 75x23
+  Button id 2 "Cancel" style 50010000 seen on at 298,224 75x23
+  Button id 3021 "&Apply" style 58010000 seen off at 379,224 75x23
+  Button id 9 "Help" style 40030000 hidden on at 460,224 75x23
+  SysTabControl32 id 3020 "" style 54030200 seen on at 6,7 448x211
+press Cancel: on
+  calls: (no call)
+the frame: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+open-plain: ok
+-- open-property
+before the page is seen: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate1(1) show1(5) edit1(7) 
+the frame: #32770 "Things Properties" style 94c820c4, client 460x254, 0,0 from the owner; the owner is its owner 1, the owner is off
+the page was placed at 0,0 to 440,185
+  #32770 id 0 "" style 50010404 seen on at 10,29 440x185
+    #32770 id 0 "" style 50000004 seen on at 10,29 440x185
+  Button id 1 "OK" style 50030001 seen on at 217,224 75x23
+  Button id 2 "Cancel" style 50010000 seen on at 298,224 75x23
+  Button id 3021 "&Apply" style 58010000 seen off at 379,224 75x23
+  Button id 9 "Help" style 40030000 hidden on at 460,224 75x23
+  SysTabControl32 id 3020 "" style 54030200 seen on at 6,7 448x211
+press Cancel: on
+  calls: (no call)
+with a property: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate1(1) 
+open-property: ok
+-- open-other-property
+before the page is seen: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) 
+the frame: #32770 "Things Properties" style 94c820c4, client 460x254, 0,0 from the owner; the owner is its owner 1, the owner is off
+the page was placed at 0,0 to 440,185
+  #32770 id 0 "" style 50010404 seen on at 10,29 440x185
+    #32770 id 0 "" style 50000004 seen on at 10,29 440x185
+  Button id 1 "OK" style 50030001 seen on at 217,224 75x23
+  Button id 2 "Cancel" style 50010000 seen on at 298,224 75x23
+  Button id 3021 "&Apply" style 58010000 seen off at 379,224 75x23
+  Button id 9 "Help" style 40030000 hidden on at 460,224 75x23
+  SysTabControl32 id 3020 "" style 54030200 seen on at 6,7 448x211
+press Cancel: on
+  calls: (no call)
+with a property of no page: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+open-other-property: ok
+-- open-no-owner
+before the page is seen: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) 
+the frame: #32770 "Things Properties" style 94c820c4, client 460x254, 94,84 from the owner; the owner is its owner 0, the owner is on
+the page was placed at 0,0 to 440,185
+  #32770 id 0 "" style 50010404 seen on at 10,29 440x185
+    #32770 id 0 "" style 50000004 seen on at 10,29 440x185
+  Button id 1 "OK" style 50030001 seen on at 217,224 75x23
+  Button id 2 "Cancel" style 50010000 seen on at 298,224 75x23
+  Button id 3021 "&Apply" style 58010000 seen off at 379,224 75x23
+  Button id 9 "Help" style 40030000 hidden on at 460,224 75x23
+  SysTabControl32 id 3020 "" style 54030200 seen on at 6,7 448x211
+press Cancel: on
+  calls: (no call)
+without an owner: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+open-no-owner: ok
+-- open-function
+before the page is seen: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) 
+the frame: #32770 "Other things Properties" style 94c820c4, client 460x254, 0,0 from the owner; the owner is its owner 1, the owner is off
+the page was placed at 0,0 to 440,185
+  #32770 id 0 "" style 50010404 seen on at 10,29 440x185
+    #32770 id 0 "" style 50000004 seen on at 10,29 440x185
+  Button id 1 "OK" style 50030001 seen on at 217,224 75x23
+  Button id 2 "Cancel" style 50010000 seen on at 298,224 75x23
+  Button id 3021 "&Apply" style 58010000 seen off at 379,224 75x23
+  Button id 9 "Help" style 40030000 hidden on at 460,224 75x23
+  SysTabControl32 id 3020 "" style 54030200 seen on at 6,7 448x211
+press Cancel: on
+  calls: (no call)
+the other function: 00000000
+  calls at the end: deactivate0(1) 
+open-function: ok
+-- open-one
+before the page is seen: site0(1) info0(1) objects0(1) activate0(1) show0(5) 
+the frame: #32770 "Things Properties" style 94c820c4, client 421x254, 0,0 from the owner; the owner is its owner 1, the owner is off
+the page was placed at 0,0 to 401,185
+  #32770 id 0 "" style 50010404 seen on at 10,29 401x185
+    #32770 id 0 "" style 50000004 seen on at 10,29 401x185
+  Button id 1 "OK" style 50030001 seen on at 178,224 75x23
+  Button id 2 "Cancel" style 50010000 seen on at 259,224 75x23
+  Button id 3021 "&Apply" style 58010000 seen off at 340,224 75x23
+  Button id 9 "Help" style 40030000 hidden on at 421,224 75x23
+  SysTabControl32 id 3020 "" style 54030200 seen on at 6,7 409x211
+press Cancel: on
+  calls: (no call)
+of one page: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+open-one: ok
+-- use
+before the page is seen: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) 
+locale: 00000000 409, container: 80004001 not written
+status 0: 00000000
+status 1: 00000000
+status 2: 00000000
+status 3: 00000000
+status 4: 00000000
+status 5: 00000000
+status 6: 00000000
+status 7: 00000000
+status 8: 00000000
+status 9: 00000000
+status 10: 00000000
+status 11: 00000000
+status 12: 00000000
+status 13: 00000000
+status 14: 00000000
+status 15: 00000000
+  calls: (no call)
+press Apply: off
+  calls: (no call)
+dirty: 00000000
+press Apply: on
+  calls: apply0 apply0 
+press Apply again: off
+  calls: (no call)
+dirty and validate: 00000000
+  calls: (no call)
+clean: 00000000
+press Apply: off
+  calls: (no call)
+press Help: on
+  calls: (no call)
+it stays open
+  calls: (no call)
+used: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+use: ok
+-- close-box
+before the page is seen: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) 
+closed: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+close-box: ok
+-- quit-loop
+before the page is seen: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) 
+quit meanwhile: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+the program's loop: 42
+quit-loop: ok
+-- cancel-dirty
+before the page is seen: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) 
+press Cancel with a change: on
+  calls: (no call)
+cancelled with a change: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+cancel-dirty: ok
+-- fails-first
+it stays open
+  calls: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) 
+it does not close either: (no call)
+fails-first: ok
+-- fails-second
+a key: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) 
+it stays open
+  calls: apply0 activate1(1) 
+a second page that cannot be shown: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+fails-second: ok
+-- fails-objects
+before the page is seen: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) 
+the frame: #32770 "Things Properties" style 94c820c4, client 460x254, 0,0 from the owner; the owner is its owner 1, the owner is off
+the page was placed at 0,0 to 440,185
+  #32770 id 0 "" style 50010404 seen on at 10,29 440x185
+    #32770 id 0 "" style 50000004 seen on at 10,29 440x185
+  Button id 1 "OK" style 50030001 seen on at 217,224 75x23
+  Button id 2 "Cancel" style 50010000 seen on at 298,224 75x23
+  Button id 3021 "&Apply" style 58010000 seen off at 379,224 75x23
+  Button id 9 "Help" style 40030000 hidden on at 460,224 75x23
+  SysTabControl32 id 3020 "" style 54030200 seen on at 6,7 448x211
+press Cancel: on
+  calls: (no call)
+a page that does not know the object: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+fails-objects: ok
+-- fails-class
+before the page is seen: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) 
+the frame: #32770 "Things Properties" style 94c820c4, client 460x254, 0,0 from the owner; the owner is its owner 1, the owner is off
+the page was placed at 0,0 to 440,185
+  #32770 id 0 "" style 50010404 seen on at 10,29 440x185
+    #32770 id 0 "" style 50000004 seen on at 10,29 440x185
+  Button id 1 "OK" style 50030001 seen on at 217,224 75x23
+  Button id 2 "Cancel" style 50010000 seen on at 298,224 75x23
+  Button id 3021 "&Apply" style 58010000 seen off at 379,224 75x23
+  Button id 9 "Help" style 40030000 hidden on at 460,224 75x23
+  SysTabControl32 id 3020 "" style 54030200 seen on at 6,7 448x211
+press Cancel: on
+  calls: (no call)
+a page that is no class: 00000000, the owner is on, references 0 0
+  calls at the end: deactivate0(1) 
+fails-class: ok
+-- refused-0
+before the page is seen: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) 
+arguments 0: 00000000
+  calls: deactivate0(1) 
+  calls: (no call)
+refused-0: ok
+-- refused-1
+arguments 1: 80070057
+  calls: (no call)
+  calls: (no call)
+refused-1: ok
+-- refused-2
+arguments 2: 80070057
+  calls: (no call)
+  calls: (no call)
+refused-2: ok
+-- refused-3
+before the page is seen: site0(1) info0(1) site1(1) info1(1) objects0(0) objects1(0) activate0(1) show0(5) 
+arguments 3: 00000000
+  calls: deactivate0(1) 
+  calls: (no call)
+refused-3: ok
+-- refused-4
+arguments 4: 80004005
+  calls: (no call)
+  calls: (no call)
+refused-4: ok
+-- refused-5
+before the page is seen: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) 
+arguments 5: 00000000
+  calls: deactivate0(1) 
+  calls: (no call)
+refused-5: ok
+-- refused-6
+before the page is seen: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) 
+arguments 6: 00000000
+  calls: deactivate0(1) 
+  calls: (no call)
+refused-6: ok
+-- refused-7
+arguments 7: 80004003
+  calls: (no call)
+  calls: (no call)
+refused-7: ok
+-- refused-8
+before the page is seen: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) 
+arguments 8: 00000000
+  calls: deactivate0(1) 
+  calls: (no call)
+refused-8: ok
+-- refused-9
+before the page is seen: site0(1) info0(1) site1(1) info1(1) objects0(1) objects1(1) activate0(1) show0(5) 
+arguments 9: 00000000
+  calls: deactivate0(1) 
+  calls: (no call)
+refused-9: ok
+failures: 0

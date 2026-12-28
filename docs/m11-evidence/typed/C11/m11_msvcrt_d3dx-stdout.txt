@@ -1,0 +1,28 @@
+_fpclass: ok
+_finite: ok
+_isnan: ok
+modf: ok
+strtod: ok
+strtod without a number: ok
+strtod out of range: ok
+atol: ok
+_ultoa: ok
+_snprintf: ok
+_snprintf fills without a terminator: ok
+_snprintf cut off: ok
+_strlwr: ok
+wcstombs: ok
+wcstombs, the size: ok
+wcstombs cut off: ok
+wcstombs, no such character: ok
+iswalpha: ok
+iswdigit: ok
+iswpunct: ok
+iswspace: ok
+_strdate: ok
+_strtime: ok
+_tempnam in TMP: ok
+nothing has the name: ok
+the next is another: ok
+else in dir: ok
+else in the root: ok

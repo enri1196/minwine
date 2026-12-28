@@ -1,0 +1,1175 @@
+ucrtbase.dll =_open(p 33538 384 0) gives 3, handler 0, leaves 77 77
+ucrtbase.dll _fstat64(99 p 0 0) gives p, handler 1 finds 9 0, leaves 9 0
+ucrtbase.dll _fstat64(kept 0 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _fstat32(99 p 0 0) gives p, handler 1 finds 9 0, leaves 9 0
+ucrtbase.dll _fstat64i32(99 0 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _futime64(99 0 0 0) gives p, handler 1 finds 9 77, leaves 9 77
+ucrtbase.dll _futime64(kept p 0 0) gives p, handler 0, leaves 22 77
+ucrtbase.dll _futime32(kept p 0 0) gives p, handler 0, leaves 22 77
+ucrtbase.dll _utime64(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _utime64(p 0 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _wutime64(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _chsize_s(99 0 0 0) gives 9, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _chsize_s(kept -1 0 0) gives 22, handler 1 finds 77 77, leaves 22 0
+ucrtbase.dll _chsize(kept -1 0 0) gives p, handler 1 finds 77 77, leaves 22 0
+ucrtbase.dll _read(kept 0 1 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _read(kept p -1 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _read(kept 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _write(kept 0 1 0) gives p, handler 1 finds 77 77, leaves 22 0
+ucrtbase.dll _write(kept 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _write(99 0 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _read(99 0 0 0) gives p, handler 1 finds 9 0, leaves 9 0
+ucrtbase.dll _locking(kept 9 1 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _locking(kept 2 -1 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _locking(kept 0 1 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _lseek(kept -5 0 0) gives p, handler 0, leaves 22 131
+ucrtbase.dll _lseek(kept 0 9 0) gives p, handler 0, leaves 22 87
+ucrtbase.dll _lseek(kept 0 -1 0) gives p, handler 0, leaves 22 87
+ucrtbase.dll _lseeki64(99 0 0 0) gives -1, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _lseeki64(kept 0 9 0) gives -1, handler 0, leaves 22 87
+ucrtbase.dll _lseeki64(kept p 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _lseek(kept 0 1 0) gives p, handler 0, leaves 22 77
+ucrtbase.dll _tell(kept 0 0 0) gives p, handler 0, leaves 22 77
+ucrtbase.dll _telli64(99 0 0 0) gives -1, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _filelengthi64(99 0 0 0) gives -1, handler 1 finds 9 0, leaves 9 0
+ucrtbase.dll _dup2(kept -1 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _dup2(kept p 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _dup2(99 -1 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _dup2(kept kept 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _dup2(99 99 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _close(-1 0 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _close(-2 0 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _read(-2 p 1 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _write(-2 p 1 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _lseek(-2 0 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _tell(-2 0 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _dup(-2 0 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _dup2(-2 1 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _dup2(kept -2 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _get_osfhandle(-1 0 0 0) gives -1, handler 1 finds 9 0, leaves 9 0
+ucrtbase.dll _get_osfhandle(-2 0 0 0) gives -1, handler 0, leaves 9 0
+ucrtbase.dll _isatty(-1 0 0 0) gives 0, handler 1 finds 9 77, leaves 9 77
+ucrtbase.dll _isatty(-2 0 0 0) gives 0, handler 0, leaves 9 77
+ucrtbase.dll _isatty(kept 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _commit(-2 0 0 0) gives p, handler 0, leaves 9 77
+ucrtbase.dll _setmode(-2 32768 0 0) gives p, handler 0, leaves 9 77
+ucrtbase.dll _setmode(kept p 0 0) gives 32768, handler 0, leaves 77 77
+ucrtbase.dll _setmode(kept 32768 0 0) gives 65536, handler 0, leaves 77 77
+ucrtbase.dll _filelength(-2 0 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _eof(-2 0 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _chsize(-2 0 0 0) gives p, handler 0, leaves 77 0
+ucrtbase.dll _chsize_s(-2 0 0 0) gives 9, handler 0, leaves 77 0
+ucrtbase.dll _locking(-2 0 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _fstat64(-2 p 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _futime64(-2 0 0 0) gives p, handler 0, leaves 9 77
+ucrtbase.dll _open_osfhandle(-1 0 0 0) gives p, handler 0, leaves 9 6
+ucrtbase.dll _open_osfhandle(0 0 0 0) gives p, handler 0, leaves 9 6
+ucrtbase.dll _close(kept 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _close(kept 0 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll =_open(p 32768 0 0) gives 3, handler 0, leaves 77 77
+ucrtbase.dll _write(kept p 1 0) gives p, handler 0, leaves 9 5
+ucrtbase.dll _chsize(kept 5 0 0) gives p, handler 0, leaves 13 5
+ucrtbase.dll _chsize_s(kept 5 0 0) gives 13, handler 0, leaves 13 5
+ucrtbase.dll _commit(kept 0 0 0) gives p, handler 0, leaves 9 5
+ucrtbase.dll _close(kept 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll =_open(p 32769 0 0) gives 3, handler 0, leaves 77 77
+ucrtbase.dll _read(kept p 1 0) gives p, handler 0, leaves 9 5
+ucrtbase.dll _close(kept 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _pipe(p 1 1 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _pipe(p 1 p 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _open(p 0 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _open(p 3 0 0) gives p, handler 1 finds 22 77, leaves 2 2
+ucrtbase.dll _open(p 65536 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _open(p 0 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll _wopen(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _sopen(0 0 64 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _sopen(p 0 99 0) gives p, handler 1 finds 22 77, leaves 22 0
+ucrtbase.dll _wsopen(0 0 64 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _sopen_s(p p 0 99) gives 22, handler 1 finds 22 77, leaves 22 0
+ucrtbase.dll _sopen_s(p p 3 64) gives 2, handler 1 finds 22 77, leaves 2 2
+ucrtbase.dll _sopen_s(p p 0 64) gives 2, handler 0, leaves 2 2
+ucrtbase.dll _sopen_s(p p 256 64) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _sopen_s(p 0 0 64) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wsopen_s(0 p 0 64) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _sopen_dispatch(p 0 64 7) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _sopen_dispatch(0 0 64 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _sopen_dispatch(p 0 64 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wsopen_dispatch(0 0 64 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _creat(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wcreat(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _umask_s(0 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _umask_s(7 p 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _rmdir(0 0 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll _rmdir(p 0 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _wrmdir(0 0 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll _wmkdir(0 0 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll _wunlink(0 0 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll _unlink(p 0 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll remove(0 0 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll _wremove(0 0 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll rename(p 0 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll rename(0 0 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll rename(p p 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _wrename(0 p 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll _wrename(p 0 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll _chdir(p 0 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _chdir(p 0 0 0) gives p, handler 0, leaves 22 123
+ucrtbase.dll _wchdir(0 0 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _access(p 0 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _access(p 1 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _access_s(0 0 0 0) gives 22, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _access_s(p 0 0 0) gives 2, handler 0, leaves 2 2
+ucrtbase.dll _waccess(0 0 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _waccess_s(p 99 0 0) gives 22, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _chmod(p 0 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _wchmod(0 0 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _stat64(p 0 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _stat64(0 p 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _stat64(p p 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _stat64(p p 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _stat64(p p 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _stat32(0 0 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _stat64i32(0 p 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _stat32i64(0 p 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _wstat64(0 0 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _wstat64(p 0 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _wstat32(0 p 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _wstat64i32(0 p 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _wfullpath(p p 2 0) gives 0, handler 0, leaves 34 77
+ucrtbase.dll _fullpath(p p 0 0) gives 0, handler 0, leaves 34 77
+ucrtbase.dll _getcwd(p 2 0 0) gives 0, handler 0, leaves 34 77
+ucrtbase.dll _getcwd(p -1 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wgetcwd(p 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _getdcwd(0 p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wmktemp(0 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wmktemp_s(0 2 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _mktemp_s(0 2 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _mktemp(p 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll tmpnam_s(p 2 0 0) gives 34, handler 0, leaves 34 2
+ucrtbase.dll _wtmpnam_s(0 2 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wtmpnam_s(p 2 0 0) gives 34, handler 0, leaves 34 2
+ucrtbase.dll _searchenv(0 p p 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _searchenv_s(p p p 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _searchenv_s(p p p 2) gives 2, handler 0, leaves 2 77
+ucrtbase.dll _searchenv_s(p p p 2) gives 34, handler 0, leaves 34 77
+ucrtbase.dll _searchenv_s(p p p 512) gives 2, handler 0, leaves 2 2
+ucrtbase.dll _searchenv_s(p p p 2) gives 2, handler 0, leaves 2 2
+ucrtbase.dll _findfirst64(p p 0 0) gives -1, handler 0, leaves 2 77
+ucrtbase.dll _findnext64(-1 p 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _findnext64(0 p 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fopen(p p 0 0) gives 0, handler 0, leaves 2 2
+ucrtbase.dll fopen(p p 0 0) gives 0, handler 0, leaves 22 77
+ucrtbase.dll fopen(p p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fopen(p p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wfopen(0 p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fopen_s(p 0 p 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fopen_s(p p 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fopen_s(p p p 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fopen_s(p p p 0) gives 2, handler 0, leaves 2 2
+ucrtbase.dll _wfopen_s(p p 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _fsopen(p p 64 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _fsopen(p p 99 0) gives 0, handler 1 finds 22 77, leaves 22 0
+ucrtbase.dll _fsopen(p 0 64 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wfsopen(0 p 64 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _fdopen(1 p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _fdopen(-2 p 0 0) gives 0, handler 0, leaves 9 77
+ucrtbase.dll _wfdopen(99 p 0 0) gives 0, handler 1 finds 9 77, leaves 9 77
+ucrtbase.dll _wfdopen(1 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll =fopen(p p 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll fwrite(p 1 1 kept) gives 0, handler 0, leaves 9 77
+ucrtbase.dll fputc(97 kept 0 0) gives p, handler 0, leaves 9 77
+ucrtbase.dll fputs(p kept 0 0) gives p, handler 0, leaves 9 77
+ucrtbase.dll fputs(0 kept 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll fputws(0 kept 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll fputwc(97 kept 0 0) gives 65535, handler 0, leaves 9 77
+ucrtbase.dll _putw(1 kept 0 0) gives p, handler 0, leaves 9 77
+ucrtbase.dll fflush(kept 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll fread(0 1 1 kept) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fread(p 1 0 kept) gives 0, handler 0, leaves 77 77
+ucrtbase.dll fread(0 1 0 kept) gives 0, handler 0, leaves 77 77
+ucrtbase.dll fread(p -1 2 kept) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fread_s(p 1 2 1) gives 0, handler 0, leaves 77 77
+ucrtbase.dll fread_s(0 1 1 1) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fread_s(p 1 0 1) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _fread_nolock_s(p 1 2 1) gives 0, handler 0, leaves 77 77
+ucrtbase.dll fwrite(0 1 1 kept) gives 0, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll fwrite(p -1 2 kept) gives 0, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll fgets(0 2 kept 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fgets(0 0 kept 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll fgets(p 0 kept 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll fgets(p -1 kept 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fgetws(0 2 kept 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fgetws(p -1 kept 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fseek(kept 0 9 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll fseek(kept -5 0 0) gives p, handler 0, leaves 22 131
+ucrtbase.dll _fseeki64(kept 0 9 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _fseeki64(0 0 9 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _fseeki64(0 0 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _ftelli64(0 0 0 0) gives -1, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll fgetpos(kept 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fgetpos(0 p 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fsetpos(kept 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fsetpos(0 p 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fsetpos(kept p 0 0) gives p, handler 0, leaves 22 131
+ucrtbase.dll setvbuf(kept 0 9 16) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll setvbuf(kept 0 0 1) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll setvbuf(kept 0 64 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll setvbuf(kept 0 0 -1) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll setvbuf(0 0 4 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll setbuf(0 0 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll ungetc(-1 kept 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll ungetc(-1 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll ungetwc(97 0 0 0) gives 65535, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll ungetwc(65535 0 0 0) gives 65535, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll clearerr_s(kept 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll __stdio_common_vfprintf(0 kept 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll __stdio_common_vfprintf(0 kept p 0) gives p, handler 0, leaves 9 77
+ucrtbase.dll __stdio_common_vfwprintf(0 0 p 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll __stdio_common_vfwprintf(0 kept 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll __stdio_common_vfprintf_s(0 0 p 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll __stdio_common_vfprintf_s(0 kept p 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll __stdio_common_vfprintf_p(0 0 p 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll __stdio_common_vfscanf(0 kept 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll __stdio_common_vfwscanf(0 0 p 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _get_stream_buffer_pointers(0 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fgetwc(0 0 0 0) gives 65535, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll getwc(0 0 0 0) gives 65535, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fputwc(97 0 0 0) gives 65535, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll putwc(97 0 0 0) gives 65535, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll getc(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll putc(97 0 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll fputws(p 0 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll fgetws(p 2 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _getw(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _putw(1 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _fgetc_nolock(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _fputc_nolock(97 0 0 0) fault 0xC0000005
+ucrtbase.dll _getc_nolock(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _putc_nolock(97 0 0 0) fault 0xC0000005
+ucrtbase.dll _fgetwc_nolock(0 0 0 0) fault 0xC0000005
+ucrtbase.dll _fputwc_nolock(97 0 0 0) fault 0xC0000005
+ucrtbase.dll _ungetc_nolock(97 0 0 0) fault 0xC0000005
+ucrtbase.dll _ungetwc_nolock(97 0 0 0) fault 0xC0000005
+ucrtbase.dll _fread_nolock(p 1 1 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _fwrite_nolock(p 1 1 0) gives 0, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _fwrite_nolock(0 1 1 kept) gives 0, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _fread_nolock_s(p 1 1 1) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fread_s(p 1 1 1) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fread(p 1 1 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fwrite(p 1 1 0) gives 0, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll fgets(p 2 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _fclose_nolock(0 0 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _fseek_nolock(0 0 0 0) fault 0xC0000005
+ucrtbase.dll _fseeki64_nolock(0 0 0 0) fault 0xC0000005
+ucrtbase.dll _ftell_nolock(0 0 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _ftelli64_nolock(0 0 0 0) gives -1, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll gets_s(p 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _getws_s(0 2 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _getws_s(p 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll gets(0 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _getws(0 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _putws(0 0 0 0) gives 65535, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _setmaxstdio(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _setmaxstdio(p 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _setmaxstdio(-1 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll freopen(0 p kept 0) gives 0, handler 0, leaves 9 77
+ucrtbase.dll freopen(p 0 kept 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll freopen(p p kept 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll freopen(p p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wfreopen(0 p kept 0) gives 0, handler 0, leaves 9 77
+ucrtbase.dll freopen_s(0 p p kept) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll freopen_s(p p 0 kept) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll freopen_s(p p p kept) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll freopen_s(p p p 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll freopen_s(p 0 p kept) gives 9, handler 0, leaves 9 77
+ucrtbase.dll _wfreopen_s(p p 0 kept) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll =fopen(p p 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll freopen(p p kept 0) gives 0, handler 0, leaves 22 77
+ucrtbase.dll =fopen(p p 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll freopen(p p kept 0) gives 0, handler 0, leaves 2 2
+ucrtbase.dll =fopen(p p 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll fgetc(kept 0 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll fread(p 1 1 kept) gives 0, handler 0, leaves 77 77
+ucrtbase.dll fgetws(p 2 kept 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll ungetc(97 kept 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll fclose(kept 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _unlink(p 0 0 0) gives p, handler 0, leaves 13 32
+ucrtbase.dll _popen(p 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _popen(p p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wpopen(0 p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _loaddll(0 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _loaddll(p 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _unloaddll(0 0 0 0) gives 126, handler 0, leaves 77 77
+ucrtbase.dll _getdllprocaddr(0 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _execve(0 0 0 0) gives -1, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _execvp(p 0 0 0) gives -1, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _spawnvp(0 0 0 0) gives -1, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _spawnvpe(0 p 0 0) gives -1, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _spawnv(0 p p 0) gives -1, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wspawnv(0 p p 0) gives -1, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _spawnv(0 p p 0) gives -1, handler 0, leaves 2 2
+ucrtbase.dll _wexecv(0 0 0 0) gives -1, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _putenv(p 0 0 0) gives p, handler 0, leaves 22 77
+ucrtbase.dll _wputenv(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wputenv_s(p 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wgetenv_s(0 p 2 p) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wgetenv_s(p 0 2 p) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _dupenv_s(p 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wdupenv_s(0 0 p 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _get_wpgmptr(0 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _configure_narrow_argv(99 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _configure_wide_argv(99 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _set_app_type(99 0 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _wsetlocale(99 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wsetlocale(0 p 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll setlocale(0 p 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _create_locale(99 p 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _create_locale(0 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _create_locale(0 p 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _wcreate_locale(99 p 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _wcreate_locale(0 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _configthreadlocale(-2 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _get_tzname(0 p 2 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _get_tzname(p 0 2 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _get_tzname(p p 2 0) gives 34, handler 0, leaves 77 77
+ucrtbase.dll _get_dstbias(0 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _timespec64_get(0 1 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _timespec64_get(p 9 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _getsystime(p 0 0 0) gives 67, handler 0, leaves 77 77
+ucrtbase.dll _setsystime(0 0 0 0) gives 87, handler 0, leaves 77 77
+ucrtbase.dll _difftime64(-1 0 0 0) gives p, handler 0, leaves 22 77
+ucrtbase.dll _mkgmtime32(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _mktime32(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _gmtime32(p 0 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _gmtime64(p 0 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _gmtime32_s(p p 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _localtime32(p 0 0 0) gives 0, handler 0, leaves 22 77
+ucrtbase.dll _localtime32_s(p p 0 0) gives 22, handler 0, leaves 22 77
+ucrtbase.dll _ctime32(p 0 0 0) gives 0, handler 0, leaves 22 77
+ucrtbase.dll _ctime32_s(p 26 p 0) gives 22, handler 0, leaves 22 77
+ucrtbase.dll _wctime64_s(p 26 p 0) gives 22, handler 0, leaves 22 77
+ucrtbase.dll _wctime32(0 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wasctime_s(p 2 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wstrdate_s(0 9 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _wstrdate_s(p 2 0 0) gives 34, handler 1 finds 34 77, leaves 34 77
+ucrtbase.dll _strtime_s(p 2 0 0) gives 34, handler 1 finds 34 77, leaves 34 77
+ucrtbase.dll _gcvt_s(0 9 0 3) gives 22, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _gcvt_s(p 2 0 9) gives 34, handler 1 finds 77 77, leaves 34 77
+ucrtbase.dll _ecvt_s(0 9 0 3) gives 22, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _fcvt_s(p 99 0 3) gives 22, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _i64toa_s(12345 p 2 10) gives 34, handler 1 finds 34 77, leaves 34 77
+ucrtbase.dll _ui64tow_s(1 p 2 99) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _i64toa(1 0 10 0) fault 0xC0000005
+ucrtbase.dll _ltow(1 0 10 0) fault 0xC0000005
+ucrtbase.dll _controlfp_s(0 p p 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _controlfp_s(p 0 p 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _controlfp_s(p p p 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll fesetround(99 0 0 0) gives 1, handler 0, leaves 77 77
+ucrtbase.dll fesetenv(0 0 0 0) fault 0xC0000005
+ucrtbase.dll fegetenv(0 0 0 0) fault 0xC0000005
+ucrtbase.dll feholdexcept(0 0 0 0) fault 0xC0000005
+ucrtbase.dll __fpe_flt_rounds(0 0 0 0) gives 1, handler 0, leaves 77 77
+ucrtbase.dll _set_abort_behavior(-1 0 0 0) gives 2, handler 0, leaves 77 77
+ucrtbase.dll _initialize_onexit_table(0 0 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _register_onexit_function(0 0 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _execute_onexit_table(0 0 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _initterm_e(0 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _get_printf_count_output(0 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _getmaxstdio(0 0 0 0) gives 512, handler 0, leaves 77 77
+ucrtbase.dll _heapwalk(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _aligned_recalloc(0 1 8 3) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _aligned_offset_realloc(0 8 16 9) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _aligned_offset_recalloc(0 1 8 16) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _free_locale(0 0 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _wperror(0 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _strerror(0 0 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _memicmp(0 p 1 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _memicmp_l(0 p 1 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _strdup(0 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _wcsdup(0 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll wcsncpy_s(p 2 p -1) gives 80, handler 0, leaves 77 77
+ucrtbase.dll wcsnlen(0 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll wcsrtombs_s(p p 0 0) gives 22, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _wcstombs_l(p 0 2 0) gives -1, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _mbstowcs_l(p 0 2 0) gives -1, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _ismbslead(0 p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _ismbstrail(0 p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _mbsnextc(0 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _mbsninc(0 1 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _mbslen(0 0 0 0) fault 0xC0000005
+ucrtbase.dll _mbsnlen(0 1 0 0) fault 0xC0000005
+ucrtbase.dll _mbsnbcnt(0 1 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _mbsnccnt(0 1 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _mbsnset(0 97 1 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _mbsnbset_s(0 1 97 1) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _mbsncpy_s(p 2 p 3) gives 34, handler 1 finds 34 77, leaves 34 77
+ucrtbase.dll _mbsncat_s(p 2 p 3) gives 34, handler 1 finds 34 77, leaves 34 77
+ucrtbase.dll _mbsnbcat_s(p 2 p 3) gives 34, handler 1 finds 34 77, leaves 34 77
+ucrtbase.dll _mbslwr(0 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _mbsspnp(0 p 0 0) fault 0xC0000005
+ucrtbase.dll _mbctombb(-1 0 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _mbbtype(-1 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _wsplitpath_s(0 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _splitpath_s(p p 1 0) gives 34, handler 0, leaves 34 77
+ucrtbase.dll _splitpath(0 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _makepath_s(p 2 p p) gives 34, handler 1 finds 34 77, leaves 34 77
+ucrtbase.dll mblen(0 1 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll mbrtowc(0 p 1 0) gives 1, handler 0, leaves 77 77
+ucrtbase.dll mbrlen(p 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll wctob(256 0 0 0) gives 65, handler 0, leaves 77 77
+ucrtbase.dll wcrtomb(p 256 0 0) gives 1, handler 0, leaves 77 77
+ucrtbase.dll c16rtomb(p 55296 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll c32rtomb(p p 0 0) fault 0xC0000005
+ucrtbase.dll _beginthreadex(0 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _get_invalid_parameter_handler(0 0 0 0) gives p, handler 0, leaves 77 77
+msvcrt.dll =_open(p 33538 384 0) gives 3, handler 0, leaves 77 77
+msvcrt.dll _fstat64(99 p 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _fstat64(kept 0 0 0) gives p, handler 0, leaves 22 0
+msvcrt.dll _futime64(99 0 0 0) gives p, handler 0, leaves 9 77
+msvcrt.dll _futime64(kept p 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _futime32(kept p 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _utime64(0 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _utime64(p 0 0 0) gives p, handler 0, leaves 2 2
+msvcrt.dll _wutime64(0 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _chsize_s(99 0 0 0) gives 9, handler 0, leaves 9 0
+msvcrt.dll _chsize_s(kept -1 0 0) gives 22, handler 0, leaves 22 0
+msvcrt.dll _chsize(kept -1 0 0) gives p, handler 0, leaves 22 0
+msvcrt.dll _read(kept 0 1 0) gives p, handler 0, leaves 22 0
+msvcrt.dll _read(kept p -1 0) gives p, handler 0, leaves 22 0
+msvcrt.dll _read(kept 0 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _write(kept 0 1 0) gives p, handler 0, leaves 22 0
+msvcrt.dll _write(kept 0 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _write(99 0 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _read(99 0 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _locking(kept 9 1 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _locking(kept 2 -1 0) gives p, handler 0, leaves 13 33
+msvcrt.dll _locking(kept 0 1 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _lseek(kept -5 0 0) gives p, handler 0, leaves 22 131
+msvcrt.dll _lseek(kept 0 9 0) gives p, handler 0, leaves 22 87
+msvcrt.dll _lseek(kept 0 -1 0) gives p, handler 0, leaves 22 87
+msvcrt.dll _lseeki64(99 0 0 0) gives -1, handler 0, leaves 9 0
+msvcrt.dll _lseeki64(kept 0 9 0) gives -1, handler 0, leaves 22 87
+msvcrt.dll _lseeki64(kept p 0 0) gives p, handler 0, leaves 77 77
+msvcrt.dll _lseek(kept 0 1 0) gives p, handler 0, leaves 77 77
+msvcrt.dll _tell(kept 0 0 0) gives p, handler 0, leaves 77 77
+msvcrt.dll _telli64(99 0 0 0) gives -1, handler 0, leaves 9 0
+msvcrt.dll _filelengthi64(99 0 0 0) gives -1, handler 0, leaves 9 0
+msvcrt.dll _dup2(kept -1 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _dup2(kept p 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _dup2(99 -1 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _dup2(kept kept 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _dup2(99 99 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _close(-1 0 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _close(-2 0 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _read(-2 p 1 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _write(-2 p 1 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _lseek(-2 0 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _tell(-2 0 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _dup(-2 0 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _dup2(-2 1 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _dup2(kept -2 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _get_osfhandle(-1 0 0 0) gives -1, handler 0, leaves 9 77
+msvcrt.dll _get_osfhandle(-2 0 0 0) gives -1, handler 0, leaves 9 0
+msvcrt.dll _isatty(-1 0 0 0) gives 0, handler 0, leaves 9 77
+msvcrt.dll _isatty(-2 0 0 0) gives 0, handler 0, leaves 9 77
+msvcrt.dll _isatty(kept 0 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _commit(-2 0 0 0) gives p, handler 0, leaves 9 77
+msvcrt.dll _setmode(-2 32768 0 0) gives p, handler 0, leaves 9 77
+msvcrt.dll _setmode(kept p 0 0) gives 32768, handler 0, leaves 77 77
+msvcrt.dll _setmode(kept 32768 0 0) gives 65536, handler 0, leaves 77 77
+msvcrt.dll _filelength(-2 0 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _eof(-2 0 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _chsize(-2 0 0 0) gives p, handler 0, leaves 77 0
+msvcrt.dll _chsize_s(-2 0 0 0) gives 9, handler 0, leaves 77 0
+msvcrt.dll _locking(-2 0 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _fstat64(-2 p 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll _futime64(-2 0 0 0) gives p, handler 0, leaves 9 77
+msvcrt.dll _open_osfhandle(-1 0 0 0) gives p, handler 0, leaves 9 6
+msvcrt.dll _open_osfhandle(0 0 0 0) gives p, handler 0, leaves 9 6
+msvcrt.dll _close(kept 0 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _close(kept 0 0 0) gives p, handler 0, leaves 9 0
+msvcrt.dll =_open(p 32768 0 0) gives 3, handler 0, leaves 77 77
+msvcrt.dll _write(kept p 1 0) gives p, handler 0, leaves 9 5
+msvcrt.dll _chsize(kept 5 0 0) gives p, handler 0, leaves 13 5
+msvcrt.dll _chsize_s(kept 5 0 0) gives 13, handler 0, leaves 13 5
+msvcrt.dll _commit(kept 0 0 0) gives p, handler 0, leaves 9 5
+msvcrt.dll _close(kept 0 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll =_open(p 32769 0 0) gives 3, handler 0, leaves 77 77
+msvcrt.dll _read(kept p 1 0) gives p, handler 0, leaves 9 5
+msvcrt.dll _close(kept 0 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _pipe(p 1 1 0) gives p, handler 0, leaves 22 0
+msvcrt.dll _pipe(p 1 p 0) gives p, handler 0, leaves 22 0
+msvcrt.dll _open(p 0 0 0) gives p, handler 0, leaves 2 2
+msvcrt.dll _open(p 3 0 0) gives p, handler 0, leaves 22 0
+msvcrt.dll _open(p 65536 0 0) gives p, handler 0, leaves 2 2
+msvcrt.dll _open(p 0 0 0) gives p, handler 0, leaves 2 3
+msvcrt.dll _wopen(0 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _sopen(0 0 64 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _sopen(p 0 99 0) gives p, handler 0, leaves 22 0
+msvcrt.dll _wsopen(0 0 64 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _sopen_s(p p 0 99) gives 22, handler 0, leaves 22 0
+msvcrt.dll _sopen_s(p p 3 64) gives 22, handler 0, leaves 22 0
+msvcrt.dll _sopen_s(p p 0 64) gives 2, handler 0, leaves 2 2
+msvcrt.dll _sopen_s(p p 256 64) gives 22, handler 0, leaves 22 77
+msvcrt.dll _sopen_s(p 0 0 64) gives 22, handler 0, leaves 22 77
+msvcrt.dll _wsopen_s(0 p 0 64) gives 22, handler 0, leaves 22 77
+msvcrt.dll _creat(0 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _wcreat(0 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _umask_s(0 0 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _umask_s(7 p 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _rmdir(0 0 0 0) gives p, handler 0, leaves 2 3
+msvcrt.dll _rmdir(p 0 0 0) gives p, handler 0, leaves 2 2
+msvcrt.dll _wrmdir(0 0 0 0) gives p, handler 0, leaves 2 3
+msvcrt.dll _wmkdir(0 0 0 0) gives p, handler 0, leaves 2 3
+msvcrt.dll _wunlink(0 0 0 0) gives p, handler 0, leaves 2 3
+msvcrt.dll _unlink(p 0 0 0) gives p, handler 0, leaves 2 2
+msvcrt.dll remove(0 0 0 0) gives p, handler 0, leaves 2 3
+msvcrt.dll _wremove(0 0 0 0) gives p, handler 0, leaves 2 3
+msvcrt.dll rename(p 0 0 0) fault 0xC0000005
+msvcrt.dll rename(0 0 0 0) fault 0xC0000005
+msvcrt.dll rename(p p 0 0) gives p, handler 0, leaves 2 2
+msvcrt.dll _wrename(0 p 0 0) gives p, handler 0, leaves 2 3
+msvcrt.dll _wrename(p 0 0 0) fault 0xC0000005
+msvcrt.dll _chdir(p 0 0 0) gives p, handler 0, leaves 2 2
+msvcrt.dll _chdir(p 0 0 0) gives p, handler 0, leaves 22 123
+msvcrt.dll _wchdir(0 0 0 0) gives p, handler 0, leaves 22 0
+msvcrt.dll _access(p 0 0 0) gives p, handler 0, leaves 2 2
+msvcrt.dll _access(p 1 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _access_s(0 0 0 0) gives 22, handler 0, leaves 22 0
+msvcrt.dll _access_s(p 0 0 0) gives 2, handler 0, leaves 2 2
+msvcrt.dll _waccess(0 0 0 0) gives p, handler 0, leaves 22 0
+msvcrt.dll _waccess_s(p 99 0 0) gives 22, handler 0, leaves 22 0
+msvcrt.dll _chmod(p 0 0 0) gives p, handler 0, leaves 2 2
+msvcrt.dll _wchmod(0 0 0 0) gives p, handler 0, leaves 22 0
+msvcrt.dll _stat64(p 0 0 0) gives p, handler 0, leaves 22 0
+msvcrt.dll _stat64(0 p 0 0) gives p, handler 0, leaves 22 0
+msvcrt.dll _stat64(p p 0 0) gives p, handler 0, leaves 2 2
+msvcrt.dll _stat64(p p 0 0) gives p, handler 0, leaves 2 2
+msvcrt.dll _stat64(p p 0 0) gives p, handler 0, leaves 2 2
+msvcrt.dll _wstat64(0 0 0 0) gives p, handler 0, leaves 22 0
+msvcrt.dll _wstat64(p 0 0 0) gives p, handler 0, leaves 22 0
+msvcrt.dll _wfullpath(p p 2 0) gives 0, handler 0, leaves 34 77
+msvcrt.dll _fullpath(p p 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _getcwd(p 2 0 0) gives 0, handler 0, leaves 34 77
+msvcrt.dll _getcwd(p -1 0 0) gives 0, handler 0, leaves 34 77
+msvcrt.dll _wgetcwd(p 0 0 0) gives 0, handler 0, leaves 34 77
+msvcrt.dll _getdcwd(0 p 0 0) gives 0, handler 0, leaves 34 77
+msvcrt.dll _wmktemp(0 0 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _wmktemp_s(0 2 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _mktemp_s(0 2 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _mktemp(p 0 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll tmpnam_s(p 2 0 0) gives 34, handler 0, leaves 34 2
+msvcrt.dll _wtmpnam_s(0 2 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _wtmpnam_s(p 2 0 0) gives 34, handler 0, leaves 34 2
+msvcrt.dll _searchenv(0 p p 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _searchenv_s(p p p 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _searchenv_s(p p p 2) gives 2, handler 0, leaves 2 77
+msvcrt.dll _searchenv_s(p p p 2) gives 34, handler 0, leaves 34 77
+msvcrt.dll _searchenv_s(p p p 512) gives 2, handler 0, leaves 2 2
+msvcrt.dll _searchenv_s(p p p 2) gives 2, handler 0, leaves 2 2
+msvcrt.dll _findfirst64(p p 0 0) gives -1, handler 0, leaves 2 77
+msvcrt.dll _findnext64(-1 p 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _findnext64(0 p 0 0) fault 0xC0000005
+msvcrt.dll fopen(p p 0 0) gives 0, handler 0, leaves 2 2
+msvcrt.dll fopen(p p 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll fopen(p p 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll fopen(p p 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _wfopen(0 p 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll fopen_s(p 0 p 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll fopen_s(p p 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll fopen_s(p p p 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll fopen_s(p p p 0) gives 2, handler 0, leaves 2 2
+msvcrt.dll _wfopen_s(p p 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _fsopen(p p 64 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _fsopen(p p 99 0) gives 0, handler 0, leaves 22 0
+msvcrt.dll _fsopen(p 0 64 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _wfsopen(0 p 64 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _fdopen(1 p 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _fdopen(-2 p 0 0) gives 0, handler 0, leaves 9 77
+msvcrt.dll _wfdopen(99 p 0 0) gives 0, handler 0, leaves 9 77
+msvcrt.dll _wfdopen(1 0 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll =fopen(p p 0 0) gives p, handler 0, leaves 77 77
+msvcrt.dll fwrite(p 1 1 kept) gives 0, handler 0, leaves 9 77
+msvcrt.dll fputc(97 kept 0 0) gives p, handler 0, leaves 9 77
+msvcrt.dll fputs(p kept 0 0) gives p, handler 0, leaves 9 77
+msvcrt.dll fputs(0 kept 0 0) gives -1, handler 0, leaves 22 77
+msvcrt.dll fputws(0 kept 0 0) gives 65535, handler 0, leaves 22 77
+msvcrt.dll fputwc(97 kept 0 0) gives 65535, handler 0, leaves 9 77
+msvcrt.dll _putw(1 kept 0 0) gives p, handler 0, leaves 9 77
+msvcrt.dll fflush(kept 0 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll fread(0 1 1 kept) gives 0, handler 0, leaves 22 77
+msvcrt.dll fread(p 1 0 kept) gives 0, handler 0, leaves 77 77
+msvcrt.dll fread(0 1 0 kept) gives 0, handler 0, leaves 77 77
+msvcrt.dll fread(p -1 2 kept) gives 0, handler 0, leaves 22 77
+msvcrt.dll fwrite(0 1 1 kept) gives 0, handler 0, leaves 22 77
+msvcrt.dll fwrite(p -1 2 kept) gives 0, handler 0, leaves 22 77
+msvcrt.dll fgets(0 2 kept 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll fgets(0 0 kept 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll fgets(p 0 kept 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll fgets(p -1 kept 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll fgetws(0 2 kept 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll fgetws(p -1 kept 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll fseek(kept 0 9 0) gives p, handler 0, leaves 22 77
+msvcrt.dll fseek(kept -5 0 0) gives p, handler 0, leaves 22 131
+msvcrt.dll _fseeki64(kept 0 9 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _fseeki64(0 0 9 0) fault 0xC0000005
+msvcrt.dll _fseeki64(0 0 0 0) fault 0xC0000005
+msvcrt.dll fgetpos(kept 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll fgetpos(0 p 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll fsetpos(kept 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll fsetpos(0 p 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll fsetpos(kept p 0 0) gives p, handler 0, leaves 22 131
+msvcrt.dll setvbuf(kept 0 9 16) gives p, handler 0, leaves 22 77
+msvcrt.dll setvbuf(kept 0 0 1) gives p, handler 0, leaves 22 77
+msvcrt.dll setvbuf(kept 0 64 0) gives p, handler 0, leaves 22 77
+msvcrt.dll setvbuf(kept 0 0 -1) gives p, handler 0, leaves 22 77
+msvcrt.dll setvbuf(0 0 4 0) gives p, handler 0, leaves 22 77
+msvcrt.dll setbuf(0 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll ungetc(-1 kept 0 0) gives p, handler 0, leaves 77 77
+msvcrt.dll ungetc(-1 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll ungetwc(97 0 0 0) gives 65535, handler 0, leaves 22 77
+msvcrt.dll ungetwc(65535 0 0 0) gives 65535, handler 0, leaves 22 77
+msvcrt.dll clearerr_s(kept 0 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll fgetwc(0 0 0 0) gives 65535, handler 0, leaves 22 77
+msvcrt.dll getwc(0 0 0 0) gives 65535, handler 0, leaves 22 77
+msvcrt.dll fputwc(97 0 0 0) gives 65535, handler 0, leaves 22 77
+msvcrt.dll putwc(97 0 0 0) gives 65535, handler 0, leaves 22 77
+msvcrt.dll getc(0 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll putc(97 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll fputws(p 0 0 0) gives 65535, handler 0, leaves 22 77
+msvcrt.dll fgetws(p 2 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _getw(0 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _putw(1 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _ungetc_nolock(97 0 0 0) fault 0xC0000005
+msvcrt.dll fread(p 1 1 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll fwrite(p 1 1 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll fgets(p 2 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll gets(0 0 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _getws(0 0 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _putws(0 0 0 0) gives 65535, handler 0, leaves 22 77
+msvcrt.dll _setmaxstdio(0 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _setmaxstdio(p 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _setmaxstdio(-1 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll freopen(0 p kept 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll freopen(p 0 kept 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll freopen(p p kept 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll freopen(p p 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _wfreopen(0 p kept 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll freopen_s(0 p p kept) gives 22, handler 0, leaves 22 77
+msvcrt.dll freopen_s(p p 0 kept) gives 22, handler 0, leaves 22 77
+msvcrt.dll freopen_s(p p p kept) gives 22, handler 0, leaves 22 77
+msvcrt.dll freopen_s(p p p 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll freopen_s(p 0 p kept) gives 22, handler 0, leaves 22 77
+msvcrt.dll _wfreopen_s(p p 0 kept) gives 22, handler 0, leaves 22 77
+msvcrt.dll =fopen(p p 0 0) gives p, handler 0, leaves 77 77
+msvcrt.dll freopen(p p kept 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll =fopen(p p 0 0) gives p, handler 0, leaves 77 77
+msvcrt.dll freopen(p p kept 0) gives 0, handler 0, leaves 2 2
+msvcrt.dll =fopen(p p 0 0) gives p, handler 0, leaves 77 77
+msvcrt.dll fgetc(kept 0 0 0) gives p, handler 0, leaves 77 77
+msvcrt.dll fread(p 1 1 kept) gives 0, handler 0, leaves 77 77
+msvcrt.dll fgetws(p 2 kept 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll ungetc(97 kept 0 0) gives p, handler 0, leaves 77 77
+msvcrt.dll fclose(kept 0 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _unlink(p 0 0 0) gives p, handler 0, leaves 13 32
+msvcrt.dll _popen(p 0 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _popen(p p 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _wpopen(0 p 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _execve(0 0 0 0) gives -1, handler 0, leaves 22 77
+msvcrt.dll _execvp(p 0 0 0) gives -1, handler 0, leaves 22 77
+msvcrt.dll _spawnvp(0 0 0 0) gives -1, handler 0, leaves 22 77
+msvcrt.dll _spawnvpe(0 p 0 0) gives -1, handler 0, leaves 22 77
+msvcrt.dll _spawnv(0 p p 0) gives -1, handler 0, leaves 22 77
+msvcrt.dll _wspawnv(0 p p 0) gives -1, handler 0, leaves 22 77
+msvcrt.dll _spawnv(0 p p 0) gives -1, handler 0, leaves 2 2
+msvcrt.dll _wexecv(0 0 0 0) gives -1, handler 0, leaves 22 77
+msvcrt.dll _putenv(p 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _wputenv(0 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _wputenv_s(p 0 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _wgetenv_s(0 p 2 p) gives 22, handler 0, leaves 22 77
+msvcrt.dll _wgetenv_s(p 0 2 p) gives 22, handler 0, leaves 22 77
+msvcrt.dll _get_wpgmptr(0 0 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _wsetlocale(99 0 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _wsetlocale(0 p 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll setlocale(0 p 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _create_locale(99 p 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _create_locale(0 0 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _create_locale(0 p 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _getsystime(p 0 0 0) gives 374, handler 0, leaves 77 77
+msvcrt.dll _setsystime(0 0 0 0) gives 87, handler 0, leaves 77 77
+msvcrt.dll _difftime64(-1 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _mkgmtime32(0 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _mktime32(0 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _gmtime32(p 0 0 0) gives p, handler 0, leaves 77 77
+msvcrt.dll _gmtime64(p 0 0 0) gives p, handler 0, leaves 77 77
+msvcrt.dll _gmtime32_s(p p 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _localtime32(p 0 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _localtime32_s(p p 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _ctime32(p 0 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _ctime32_s(p 26 p 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _wctime64_s(p 26 p 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _wctime32(0 0 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _wasctime_s(p 2 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _wstrdate_s(0 9 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _wstrdate_s(p 2 0 0) gives 34, handler 0, leaves 34 77
+msvcrt.dll _strtime_s(p 2 0 0) gives 34, handler 0, leaves 34 77
+msvcrt.dll _gcvt_s(0 9 0 3) gives 22, handler 0, leaves 22 77
+msvcrt.dll _gcvt_s(p 2 0 9) gives 34, handler 0, leaves 34 77
+msvcrt.dll _ecvt_s(0 9 0 3) gives 22, handler 0, leaves 22 77
+msvcrt.dll _fcvt_s(p 99 0 3) gives 22, handler 0, leaves 22 77
+msvcrt.dll _i64toa_s(12345 p 2 10) gives 34, handler 0, leaves 34 77
+msvcrt.dll _ui64tow_s(1 p 2 99) gives 22, handler 0, leaves 22 77
+msvcrt.dll _i64toa(1 0 10 0) fault 0xC0000005
+msvcrt.dll _ltow(1 0 10 0) fault 0xC0000005
+msvcrt.dll _controlfp_s(0 p p 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _controlfp_s(p 0 p 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _controlfp_s(p p p 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _get_osplatform(0 0 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _get_osver(0 0 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _get_winver(0 0 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _get_winmajor(0 0 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _get_winminor(0 0 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _initterm_e(0 0 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _getmaxstdio(0 0 0 0) gives 512, handler 0, leaves 77 77
+msvcrt.dll _heapwalk(0 0 0 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _aligned_offset_realloc(0 8 16 9) gives 0, handler 0, leaves 22 77
+msvcrt.dll _free_locale(0 0 0 0) gives p, handler 0, leaves 77 77
+msvcrt.dll _wperror(0 0 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _strerror(0 0 0 0) gives p, handler 0, leaves 77 77
+msvcrt.dll _memicmp(0 p 1 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _memicmp_l(0 p 1 0) gives p, handler 0, leaves 22 77
+msvcrt.dll _strdup(0 0 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _wcsdup(0 0 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll wcsncpy_s(p 2 p -1) gives 80, handler 0, leaves 77 77
+msvcrt.dll wcsnlen(0 0 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll wcsrtombs_s(p p 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _wcstombs_l(p 0 2 0) gives -1, handler 0, leaves 22 77
+msvcrt.dll _mbstowcs_l(p 0 2 0) gives -1, handler 0, leaves 22 77
+msvcrt.dll _ismbslead(0 p 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _ismbstrail(0 p 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _mbsnextc(0 0 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _mbsninc(0 1 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _mbslen(0 0 0 0) fault 0xC0000005
+msvcrt.dll _mbsnlen(0 1 0 0) fault 0xC0000005
+msvcrt.dll _mbsnbcnt(0 1 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _mbsnccnt(0 1 0 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _mbsnset(0 97 1 0) gives 0, handler 0, leaves 22 77
+msvcrt.dll _mbsnbset_s(0 1 97 1) gives 22, handler 0, leaves 22 77
+msvcrt.dll _mbsncpy_s(p 2 p 3) gives 34, handler 0, leaves 34 77
+msvcrt.dll _mbsncat_s(p 2 p 3) gives 34, handler 0, leaves 34 77
+msvcrt.dll _mbsnbcat_s(p 2 p 3) gives 34, handler 0, leaves 34 77
+msvcrt.dll _mbslwr(0 0 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll _mbsspnp(0 p 0 0) fault 0xC0000005
+msvcrt.dll _mbctombb(-1 0 0 0) gives p, handler 0, leaves 77 77
+msvcrt.dll _mbbtype(-1 0 0 0) gives p, handler 0, leaves 77 77
+msvcrt.dll _wsplitpath_s(0 0 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _splitpath_s(p p 1 0) gives 34, handler 0, leaves 34 77
+msvcrt.dll _splitpath(0 0 0 0) gives 22, handler 0, leaves 22 77
+msvcrt.dll _makepath_s(p 2 p p) gives 34, handler 0, leaves 34 77
+msvcrt.dll mblen(0 1 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll mbrtowc(0 p 1 0) gives 1, handler 0, leaves 77 77
+msvcrt.dll mbrlen(p 0 0 0) gives 0, handler 0, leaves 77 77
+msvcrt.dll wctob(256 0 0 0) gives p, handler 0, leaves 42 77
+msvcrt.dll wcrtomb(p 256 0 0) gives -1, handler 0, leaves 42 77
+msvcrt.dll _beginthreadex(0 0 0 0) gives -1, handler 0, leaves 22 77
+ucrtbase.dll _o__fstat64(99 p 0 0) gives p, handler 1 finds 9 0, leaves 9 0
+ucrtbase.dll _o__fstat64(kept 0 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__fstat32(99 p 0 0) gives p, handler 1 finds 9 0, leaves 9 0
+ucrtbase.dll _o__fstat64i32(99 0 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__futime64(99 0 0 0) gives p, handler 1 finds 9 77, leaves 9 77
+ucrtbase.dll _o__futime64(kept p 0 0) gives p, handler 1 finds 9 77, leaves 9 77
+ucrtbase.dll _o__futime32(kept p 0 0) gives p, handler 1 finds 9 77, leaves 9 77
+ucrtbase.dll _o__utime64(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__utime64(p 0 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _o__wutime64(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__chsize_s(99 0 0 0) gives 9, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__chsize_s(kept -1 0 0) gives 9, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__chsize(kept -1 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__read(kept 0 1 0) gives p, handler 1 finds 9 0, leaves 9 0
+ucrtbase.dll _o__read(kept p -1 0) gives p, handler 1 finds 9 0, leaves 9 0
+ucrtbase.dll _o__read(kept 0 0 0) gives p, handler 1 finds 9 0, leaves 9 0
+ucrtbase.dll _o__write(kept 0 1 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__write(kept 0 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__write(99 0 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__read(99 0 0 0) gives p, handler 1 finds 9 0, leaves 9 0
+ucrtbase.dll _o__locking(kept 9 1 0) gives p, handler 1 finds 9 0, leaves 9 0
+ucrtbase.dll _o__locking(kept 2 -1 0) gives p, handler 1 finds 9 0, leaves 9 0
+ucrtbase.dll _o__locking(kept 0 1 0) gives p, handler 1 finds 9 0, leaves 9 0
+ucrtbase.dll _o__lseek(kept -5 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__lseek(kept 0 9 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__lseek(kept 0 -1 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__lseeki64(99 0 0 0) gives -1, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__lseeki64(kept 0 9 0) gives -1, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__lseeki64(kept p 0 0) gives -1, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__lseek(kept 0 1 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__tell(kept 0 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__telli64(99 0 0 0) gives -1, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__filelengthi64(99 0 0 0) gives -1, handler 1 finds 9 0, leaves 9 0
+ucrtbase.dll _o__dup2(kept -1 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__dup2(kept p 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__dup2(99 -1 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__dup2(kept kept 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__dup2(99 99 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__close(-1 0 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__close(-2 0 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _o__read(-2 p 1 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _o__write(-2 p 1 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _o__lseek(-2 0 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _o__tell(-2 0 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _o__dup(-2 0 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _o__dup2(-2 1 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _o__dup2(kept -2 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__get_osfhandle(-1 0 0 0) gives -1, handler 1 finds 9 0, leaves 9 0
+ucrtbase.dll _o__get_osfhandle(-2 0 0 0) gives -1, handler 0, leaves 9 0
+ucrtbase.dll _o__isatty(-1 0 0 0) gives 0, handler 1 finds 9 77, leaves 9 77
+ucrtbase.dll _o__isatty(-2 0 0 0) gives 0, handler 0, leaves 9 77
+ucrtbase.dll _o__isatty(kept 0 0 0) gives 0, handler 1 finds 9 77, leaves 9 77
+ucrtbase.dll _o__commit(-2 0 0 0) gives p, handler 0, leaves 9 77
+ucrtbase.dll _o__setmode(-2 32768 0 0) gives p, handler 0, leaves 9 77
+ucrtbase.dll _o__setmode(kept p 0 0) gives p, handler 1 finds 9 77, leaves 9 77
+ucrtbase.dll _o__setmode(kept 32768 0 0) gives p, handler 1 finds 9 77, leaves 9 77
+ucrtbase.dll _o__filelength(-2 0 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _o__eof(-2 0 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _o__chsize(-2 0 0 0) gives p, handler 0, leaves 77 0
+ucrtbase.dll _o__chsize_s(-2 0 0 0) gives 9, handler 0, leaves 77 0
+ucrtbase.dll _o__locking(-2 0 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _o__fstat64(-2 p 0 0) gives p, handler 0, leaves 9 0
+ucrtbase.dll _o__futime64(-2 0 0 0) gives p, handler 0, leaves 9 77
+ucrtbase.dll _o__open_osfhandle(-1 0 0 0) gives p, handler 0, leaves 9 6
+ucrtbase.dll _o__open_osfhandle(0 0 0 0) gives p, handler 0, leaves 9 6
+ucrtbase.dll _o__close(kept 0 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__close(kept 0 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__write(kept p 1 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__chsize(kept 5 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__chsize_s(kept 5 0 0) gives 9, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__commit(kept 0 0 0) gives p, handler 1 finds 9 77, leaves 9 77
+ucrtbase.dll _o__close(kept 0 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__read(kept p 1 0) gives p, handler 1 finds 9 0, leaves 9 0
+ucrtbase.dll _o__close(kept 0 0 0) gives p, handler 1 finds 77 77, leaves 9 0
+ucrtbase.dll _o__pipe(p 1 1 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__pipe(p 1 p 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__sopen(0 0 64 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__sopen(p 0 99 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__sopen_s(p p 0 99) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__sopen_s(p p 3 64) gives 2, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__sopen_s(p p 0 64) gives 2, handler 0, leaves 2 2
+ucrtbase.dll _o__sopen_s(p p 256 64) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__sopen_s(p 0 0 64) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wsopen_s(0 p 0 64) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__sopen_dispatch(p 0 64 7) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__sopen_dispatch(0 0 64 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__sopen_dispatch(p 0 64 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wsopen_dispatch(0 0 64 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__creat(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wcreat(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__umask_s(0 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__umask_s(7 p 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__rmdir(0 0 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll _o__rmdir(p 0 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _o__wrmdir(0 0 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll _o__wmkdir(0 0 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll _o__wunlink(0 0 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll _o__unlink(p 0 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _o_remove(0 0 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll _o__wremove(0 0 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll _o_rename(p 0 0 0) gives p, handler 0, leaves 13 32
+ucrtbase.dll _o_rename(0 0 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll _o_rename(p p 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _o__wrename(0 p 0 0) gives p, handler 0, leaves 2 3
+ucrtbase.dll _o__wrename(p 0 0 0) gives p, handler 0, leaves 13 32
+ucrtbase.dll _o__chdir(p 0 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _o__chdir(p 0 0 0) gives p, handler 0, leaves 22 123
+ucrtbase.dll _o__wchdir(0 0 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__access(p 0 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _o__access(p 1 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__access_s(0 0 0 0) gives 22, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__access_s(p 0 0 0) gives 2, handler 0, leaves 2 2
+ucrtbase.dll _o__waccess(0 0 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__waccess_s(p 99 0 0) gives 22, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__chmod(p 0 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _o__wchmod(0 0 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__stat64(p 0 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__stat64(0 p 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__stat64(p p 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _o__stat64(p p 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _o__stat64(p p 0 0) gives p, handler 0, leaves 2 2
+ucrtbase.dll _o__stat32(0 0 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__stat64i32(0 p 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__stat32i64(0 p 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__wstat64(0 0 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__wstat64(p 0 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__wstat32(0 p 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__wstat64i32(0 p 0 0) gives p, handler 1 finds 22 0, leaves 22 0
+ucrtbase.dll _o__wfullpath(p p 2 0) gives 0, handler 0, leaves 34 77
+ucrtbase.dll _o__fullpath(p p 0 0) gives 0, handler 0, leaves 34 77
+ucrtbase.dll _o__getcwd(p 2 0 0) gives 0, handler 0, leaves 34 77
+ucrtbase.dll _o__getcwd(p -1 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wgetcwd(p 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__getdcwd(0 p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wmktemp(0 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wmktemp_s(0 2 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__mktemp_s(0 2 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__mktemp(p 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_tmpnam_s(p 2 0 0) gives 34, handler 0, leaves 34 2
+ucrtbase.dll _o__wtmpnam_s(0 2 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wtmpnam_s(p 2 0 0) gives 34, handler 0, leaves 34 2
+ucrtbase.dll _o__searchenv(0 p p 0) gives 1, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__searchenv_s(p p p 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__searchenv_s(p p p 2) gives 2, handler 0, leaves 2 77
+ucrtbase.dll _o__searchenv_s(p p p 2) gives 34, handler 0, leaves 34 77
+ucrtbase.dll _o__searchenv_s(p p p 512) gives 2, handler 0, leaves 2 2
+ucrtbase.dll _o__searchenv_s(p p p 2) gives 2, handler 0, leaves 2 2
+ucrtbase.dll _o__findfirst64(p p 0 0) gives -1, handler 0, leaves 2 77
+ucrtbase.dll _o__findnext64(-1 p 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__findnext64(0 p 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fopen(p p 0 0) gives 0, handler 0, leaves 2 2
+ucrtbase.dll _o_fopen(p p 0 0) gives 0, handler 0, leaves 22 77
+ucrtbase.dll _o_fopen(p p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fopen(p p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wfopen(0 p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fopen_s(p 0 p 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fopen_s(p p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fopen_s(p p p 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fopen_s(p p p 0) gives 2, handler 0, leaves 2 2
+ucrtbase.dll _o__wfopen_s(p p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__fsopen(p p 64 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__fsopen(p p 99 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__fsopen(p 0 64 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wfsopen(0 p 64 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__fdopen(1 p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__fdopen(-2 p 0 0) gives 0, handler 0, leaves 9 77
+ucrtbase.dll _o__wfdopen(99 p 0 0) gives 0, handler 1 finds 9 77, leaves 9 77
+ucrtbase.dll _o__wfdopen(1 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_=fopen(p p 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _o_fwrite(p 1 1 kept) gives 0, handler 0, leaves 9 77
+ucrtbase.dll _o_fputc(97 kept 0 0) gives p, handler 0, leaves 9 77
+ucrtbase.dll _o_fputs(p kept 0 0) gives p, handler 0, leaves 9 77
+ucrtbase.dll _o_fputs(0 kept 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_fputws(0 kept 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_fputwc(97 kept 0 0) gives 65535, handler 0, leaves 9 77
+ucrtbase.dll _o__putw(1 kept 0 0) gives p, handler 0, leaves 9 77
+ucrtbase.dll _o_fflush(kept 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o_fread(0 1 1 kept) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fread(p 1 0 kept) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o_fread(0 1 0 kept) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o_fread(p -1 2 kept) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fread_s(p 1 2 1) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o_fread_s(0 1 1 1) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fread_s(p 1 0 1) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o__fread_nolock_s(p 1 2 1) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o_fwrite(0 1 1 kept) gives 0, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_fwrite(p -1 2 kept) gives 0, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_fgets(0 2 kept 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fgets(0 0 kept 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o_fgets(p 0 kept 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o_fgets(p -1 kept 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fgetws(0 2 kept 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fgetws(p -1 kept 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fseek(kept 0 9 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_fseek(kept -5 0 0) gives p, handler 0, leaves 22 131
+ucrtbase.dll _o__fseeki64(kept 0 9 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o__fseeki64(0 0 9 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o__fseeki64(0 0 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o__ftelli64(0 0 0 0) gives -1, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_fgetpos(kept 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fgetpos(0 p 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fsetpos(kept 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fsetpos(0 p 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fsetpos(kept p 0 0) gives p, handler 0, leaves 22 131
+ucrtbase.dll _o_setvbuf(kept 0 9 16) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_setvbuf(kept 0 0 1) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_setvbuf(kept 0 64 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_setvbuf(kept 0 0 -1) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_setvbuf(0 0 4 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_setbuf(0 0 0 0) gives 1, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_ungetc(-1 kept 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _o_ungetc(-1 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_ungetwc(97 0 0 0) gives 65535, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_ungetwc(65535 0 0 0) gives 65535, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_clearerr_s(kept 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o___stdio_common_vfprintf(0 kept 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o___stdio_common_vfprintf(0 kept p 0) gives p, handler 0, leaves 9 77
+ucrtbase.dll _o___stdio_common_vfwprintf(0 0 p 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o___stdio_common_vfwprintf(0 kept 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o___stdio_common_vfprintf_s(0 0 p 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o___stdio_common_vfprintf_s(0 kept p 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o___stdio_common_vfprintf_p(0 0 p 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o___stdio_common_vfscanf(0 kept 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o___stdio_common_vfwscanf(0 0 p 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__get_stream_buffer_pointers(0 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fgetwc(0 0 0 0) gives 65535, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_getwc(0 0 0 0) gives 65535, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fputwc(97 0 0 0) gives 65535, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_putwc(97 0 0 0) gives 65535, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_getc(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_putc(97 0 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_fputws(p 0 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_fgetws(p 2 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__getw(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__putw(1 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__fgetc_nolock(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__fputc_nolock(97 0 0 0) fault 0xC0000005
+ucrtbase.dll _o__getc_nolock(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__putc_nolock(97 0 0 0) fault 0xC0000005
+ucrtbase.dll _o__fgetwc_nolock(0 0 0 0) fault 0xC0000005
+ucrtbase.dll _o__fputwc_nolock(97 0 0 0) fault 0xC0000005
+ucrtbase.dll _o__ungetc_nolock(97 0 0 0) fault 0xC0000005
+ucrtbase.dll _o__ungetwc_nolock(97 0 0 0) fault 0xC0000005
+ucrtbase.dll _o__fread_nolock(p 1 1 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__fwrite_nolock(p 1 1 0) gives 0, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o__fwrite_nolock(0 1 1 kept) gives 0, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o__fread_nolock_s(p 1 1 1) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fread_s(p 1 1 1) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fread(p 1 1 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_fwrite(p 1 1 0) gives 0, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_fgets(p 2 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__fclose_nolock(0 0 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o__fseek_nolock(0 0 0 0) fault 0xC0000005
+ucrtbase.dll _o__fseeki64_nolock(0 0 0 0) fault 0xC0000005
+ucrtbase.dll _o__ftell_nolock(0 0 0 0) gives p, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o__ftelli64_nolock(0 0 0 0) gives -1, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_gets_s(p 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__getws_s(0 2 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__getws_s(p 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_gets(0 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__getws(0 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__putws(0 0 0 0) gives 65535, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o_freopen(0 p kept 0) gives 0, handler 0, leaves 9 77
+ucrtbase.dll _o_freopen(p 0 kept 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_freopen(p p kept 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_freopen(p p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wfreopen(0 p kept 0) gives 0, handler 0, leaves 9 77
+ucrtbase.dll _o_freopen_s(0 p p kept) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_freopen_s(p p 0 kept) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_freopen_s(p p p kept) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_freopen_s(p p p 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_freopen_s(p 0 p kept) gives 9, handler 0, leaves 9 77
+ucrtbase.dll _o__wfreopen_s(p p 0 kept) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o_=fopen(p p 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _o_freopen(p p kept 0) gives 0, handler 0, leaves 22 77
+ucrtbase.dll _o_=fopen(p p 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _o_freopen(p p kept 0) gives 0, handler 0, leaves 2 2
+ucrtbase.dll _o_=fopen(p p 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _o_fgetc(kept 0 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _o_fread(p 1 1 kept) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o_fgetws(p 2 kept 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o_ungetc(97 kept 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _o_fclose(kept 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o__unlink(p 0 0 0) gives p, handler 0, leaves 13 32
+ucrtbase.dll _o__popen(p 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__popen(p p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wpopen(0 p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__loaddll(0 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o__loaddll(p 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o__unloaddll(0 0 0 0) gives 126, handler 0, leaves 77 77
+ucrtbase.dll _o__getdllprocaddr(0 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o__execve(0 0 0 0) gives -1, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__execvp(p 0 0 0) gives -1, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__spawnvp(0 0 0 0) gives -1, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__spawnvpe(0 p 0 0) gives -1, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__spawnv(0 p p 0) gives -1, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wspawnv(0 p p 0) gives -1, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__spawnv(0 p p 0) gives -1, handler 0, leaves 2 2
+ucrtbase.dll _o__wexecv(0 0 0 0) gives -1, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__putenv(p 0 0 0) gives p, handler 0, leaves 22 77
+ucrtbase.dll _o__wputenv(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wputenv_s(p 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wgetenv_s(0 p 2 p) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wgetenv_s(p 0 2 p) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__dupenv_s(p 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wdupenv_s(0 0 p 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__get_wpgmptr(0 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__configure_narrow_argv(99 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__configure_wide_argv(99 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__set_app_type(99 0 0 0) gives 1, handler 0, leaves 77 77
+ucrtbase.dll _o__wsetlocale(99 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wsetlocale(0 p 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _o_setlocale(0 p 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _o__create_locale(99 p 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o__create_locale(0 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o__create_locale(0 p 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _o__wcreate_locale(99 p 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o__wcreate_locale(0 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o__configthreadlocale(-2 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__get_tzname(0 p 2 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__get_tzname(p 0 2 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__get_tzname(p p 2 0) gives 34, handler 0, leaves 77 77
+ucrtbase.dll _o__get_dstbias(0 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__timespec64_get(0 1 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__timespec64_get(p 9 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o__getsystime(p 0 0 0) gives 579, handler 0, leaves 77 77
+ucrtbase.dll _o__setsystime(0 0 0 0) gives 87, handler 0, leaves 77 77
+ucrtbase.dll _o__difftime64(-1 0 0 0) gives 1, handler 0, leaves 22 77
+ucrtbase.dll _o__mkgmtime32(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__mktime32(0 0 0 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__gmtime32(p 0 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _o__gmtime64(p 0 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _o__gmtime32_s(p p 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o__localtime32(p 0 0 0) gives 0, handler 0, leaves 22 77
+ucrtbase.dll _o__localtime32_s(p p 0 0) gives 22, handler 0, leaves 22 77
+ucrtbase.dll _o__ctime32_s(p 26 p 0) gives 22, handler 0, leaves 22 77
+ucrtbase.dll _o__wctime64_s(p 26 p 0) gives 22, handler 0, leaves 22 77
+ucrtbase.dll _o__wctime32(0 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wasctime_s(p 2 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wstrdate_s(0 9 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__wstrdate_s(p 2 0 0) gives 34, handler 1 finds 34 77, leaves 34 77
+ucrtbase.dll _o__strtime_s(p 2 0 0) gives 34, handler 1 finds 34 77, leaves 34 77
+ucrtbase.dll _o__gcvt_s(0 9 0 3) gives 22, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o__gcvt_s(p 2 0 9) gives 34, handler 1 finds 77 77, leaves 34 77
+ucrtbase.dll _o__ecvt_s(0 9 0 3) gives 22, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o__fcvt_s(p 99 0 3) gives 22, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o__i64toa_s(12345 p 2 10) gives 34, handler 1 finds 34 77, leaves 34 77
+ucrtbase.dll _o__ui64tow_s(1 p 2 99) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__i64toa(1 0 10 0) fault 0xC0000005
+ucrtbase.dll _o__ltow(1 0 10 0) fault 0xC0000005
+ucrtbase.dll _o__controlfp_s(0 p p 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__controlfp_s(p 0 p 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o__controlfp_s(p p p 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o___fpe_flt_rounds(0 0 0 0) gives 1, handler 0, leaves 77 77
+ucrtbase.dll _o__set_abort_behavior(-1 0 0 0) gives 2, handler 0, leaves 77 77
+ucrtbase.dll _o__initialize_onexit_table(0 0 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _o__register_onexit_function(0 0 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _o__execute_onexit_table(0 0 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _o__aligned_recalloc(0 1 8 3) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__aligned_offset_realloc(0 8 16 9) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__aligned_offset_recalloc(0 1 8 16) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__free_locale(0 0 0 0) gives 1, handler 0, leaves 77 77
+ucrtbase.dll _o__wperror(0 0 0 0) gives 1, handler 0, leaves 77 77
+ucrtbase.dll _o__strerror(0 0 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _o__memicmp(0 p 1 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__memicmp_l(0 p 1 0) gives p, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__strdup(0 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o__wcsdup(0 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o_wcsncpy_s(p 2 p -1) gives 80, handler 0, leaves 77 77
+ucrtbase.dll _o_wcsrtombs_s(p p 0 0) gives 22, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o__wcstombs_l(p 0 2 0) gives -1, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o__mbstowcs_l(p 0 2 0) gives -1, handler 1 finds 77 77, leaves 22 77
+ucrtbase.dll _o__ismbslead(0 p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__ismbstrail(0 p 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__mbsnextc(0 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__mbsninc(0 1 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o__mbslen(0 0 0 0) fault 0xC0000005
+ucrtbase.dll _o__mbsnlen(0 1 0 0) fault 0xC0000005
+ucrtbase.dll _o__mbsnbcnt(0 1 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__mbsnccnt(0 1 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__mbsnset(0 97 1 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__mbsnbset_s(0 1 97 1) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__mbsncpy_s(p 2 p 3) gives 34, handler 1 finds 34 77, leaves 34 77
+ucrtbase.dll _o__mbsncat_s(p 2 p 3) gives 34, handler 1 finds 34 77, leaves 34 77
+ucrtbase.dll _o__mbsnbcat_s(p 2 p 3) gives 34, handler 1 finds 34 77, leaves 34 77
+ucrtbase.dll _o__mbslwr(0 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o__mbsspnp(0 p 0 0) fault 0xC0000005
+ucrtbase.dll _o__mbctombb(-1 0 0 0) gives p, handler 0, leaves 77 77
+ucrtbase.dll _o__mbbtype(-1 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o__wsplitpath_s(0 0 0 0) gives 22, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__splitpath_s(p p 1 0) gives 34, handler 0, leaves 34 77
+ucrtbase.dll _o__splitpath(0 0 0 0) gives 1, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__makepath_s(p 2 p p) gives 34, handler 1 finds 34 77, leaves 34 77
+ucrtbase.dll _o_mblen(0 1 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o_mbrtowc(0 p 1 0) gives 1, handler 0, leaves 77 77
+ucrtbase.dll _o_mbrlen(p 0 0 0) gives 0, handler 0, leaves 77 77
+ucrtbase.dll _o_wctob(256 0 0 0) gives 65, handler 0, leaves 77 77
+ucrtbase.dll _o_wcrtomb(p 256 0 0) gives 1, handler 0, leaves 77 77
+ucrtbase.dll _o__beginthreadex(0 0 0 0) gives 0, handler 1 finds 22 77, leaves 22 77
+ucrtbase.dll _o__get_invalid_parameter_handler(0 0 0 0) gives p, handler 0, leaves 77 77
+done

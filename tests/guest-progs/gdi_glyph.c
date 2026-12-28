@@ -247,6 +247,14 @@ static void print_otm(const char *what, const OUTLINETEXTMETRICW *o) {
            o->otmsStrikeoutPosition, o->otmsUnderscoreSize, o->otmsUnderscorePosition);
 }
 
+/// The name from `s` to its NUL, in quotes; without the second one if it has none
+/// before `end`, where what the call wrote ends (`otm need-2`).
+static void print_name(const WCHAR *s, const BYTE *end) {
+    int n = 0;
+    while ((const BYTE *)(s + n + 1) <= end && s[n]) n++;
+    printf(" \"%.*ls%s", n, s, (const BYTE *)(s + n + 1) <= end ? "\"" : "");
+}
+
 static void print_names(const OUTLINETEXTMETRICW *o, UINT size) {
     const char *label[4] = {"family", "face", "style", "full"};
     UINT_PTR off[4] = {(UINT_PTR)o->otmpFamilyName, (UINT_PTR)o->otmpFaceName, (UINT_PTR)o->otmpStyleName,
@@ -254,7 +262,7 @@ static void print_names(const OUTLINETEXTMETRICW *o, UINT size) {
     for (int i = 0; i < 4; i++) {
         printf("  %s at %lu", label[i], (unsigned long)off[i]);
         if (off[i] >= sizeof *o && off[i] < size)
-            printf(" \"%ls\"", (const WCHAR *)((const BYTE *)o + off[i]));
+            print_name((const WCHAR *)((const BYTE *)o + off[i]), (const BYTE *)o + size);
         putchar('\n');
     }
 }

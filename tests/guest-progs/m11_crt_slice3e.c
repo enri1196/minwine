@@ -320,7 +320,7 @@ static void bad_arguments(void) {
     arm();
     LEARN_CHECK(_mbsset(NULL, 'x') == NULL && errno == EINVAL && handled == 1, "_mbsset NULL: NULL, EINVAL, handler");
     arm();
-    LEARN_CHECK(_mbslwr(NULL) == NULL && errno == EINVAL && handled == 1, "_mbslwr NULL: NULL, EINVAL, handler");
+    LEARN_CHECK(_mbslwr(NULL) == NULL && handled == 0, "_mbslwr NULL: NULL, no handler (C11)");
     arm();
     LEARN_CHECK(_mbsspnp(NULL, sjis) == NULL && errno == EINVAL && handled == 1, "_mbsspnp NULL: NULL, EINVAL, handler");
     arm();
@@ -357,7 +357,9 @@ int main(int argc, char **argv) {
     kanji_r3();
     locales();
     bad_arguments();
-    check(_setmbcp(_MB_CP_ANSI) == 0 && _getmbcp() == (int)GetACP(), "_setmbcp _MB_CP_ANSI: the ANSI code page");
+    // Native runs 52256522220 and 52258090154 (docs/m11-evidence/typed): a page of single
+    // bytes is no multibyte page, so it is 0.
+    check(_setmbcp(_MB_CP_ANSI) == 0 && _getmbcp() == 0, "_setmbcp _MB_CP_ANSI: the ANSI code page");
     check(!_ismbblead(0x81) && _mbslen(sjis) == 7 && !(_mbctype[1 + 0x81] & _M1), "_MB_CP_ANSI: single-byte");
     // D897: code page 1252's lowercase letters without an uppercase byte
     // are _SBLOW and map to themselves (r3 mbcs-1252-mbctype,

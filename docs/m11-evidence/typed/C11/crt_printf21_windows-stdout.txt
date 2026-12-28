@@ -1,0 +1,11 @@
+_sprintf_p mixing positional and ordinary: -1, handler, EINVAL: ok
+_sprintf_p unused parameter 1: -1, handler, EINVAL: ok
+_sprintf_p position past _ARGMAX: -1, handler, EINVAL: ok
+fprintf_s invalid specification: -1, handler, EINVAL: ok
+fprintf_s NULL format: -1, handler, EINVAL: ok
+_vsnprintf_s buffer NULL, size 0, count 0: 0, no handler: ok
+_vsnprintf_s buffer NULL, size 4: -1, handler, EINVAL: ok
+_vsnprintf_s size 0: -1, handler, EINVAL, nothing written: ok
+_vsnprintf_s count 0: -1, terminated, no handler: ok
+_vsnprintf_s too long, count >= size: -1, handler, ERANGE, emptied: ok
+_vsnprintf_s NULL format: -1, handler, EINVAL: ok

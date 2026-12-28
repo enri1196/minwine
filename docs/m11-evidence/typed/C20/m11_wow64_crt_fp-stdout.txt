@@ -1,0 +1,40 @@
+the default is _CW_DEFAULT yes
+_PC_24 yes
+_PC_64 yes
+_RC_CHOP in both yes
+_controlfp keeps _EM_DENORMAL yes
+_control87 changes it yes
+_fpreset yes
+__control87_2, the x87 unit yes
+_EM_AMBIGUOUS yes
+__control87_2, the SSE unit yes
+_controlfp_s yes
+x87 status yes
+SSE status yes
+_clearfp yes
+ucrtbase
+  _CIsin yes
+  _CIsqrt yes
+  _CIpow yes
+  _CIfmod yes
+  _CIatan2 yes
+  _ftol yes
+  the x87 stack is empty yes
+_libm_sse2_exp_precise yes
+_libm_sse2_pow_precise yes
+__libm_sse2_atan2 yes
+__libm_sse2_cosf yes
+doubles come back in ST0 yes
+msvcrt
+  _CIsin yes
+  _CIsqrt yes
+  _CIpow yes
+  _CIfmod yes
+  _CIatan2 yes
+  _ftol yes
+  the x87 stack is empty yes
+  _controlfp yes
+  __p__fmode yes
+  __p__commode yes
+  _adjust_fdiv yes
+missing ??_7type_info@@6B@

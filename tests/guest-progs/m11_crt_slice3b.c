@@ -126,9 +126,9 @@ static void test_time(void) {
     u.tm_year = 100, u.tm_mon = 1, u.tm_mday = 29;
     check(_mkgmtime32(&u) == t && u.tm_wday == 2, "_mkgmtime32 2000-02-29");
     struct tm late = {0};
-    late.tm_year = 138, late.tm_mon = 0, late.tm_mday = 19;
-    arm();
-    LEARN_CHECK(_mkgmtime32(&late) == -1 && errno == EINVAL, "_mkgmtime32 of 2038-01-19: -1, EINVAL");
+    late.tm_year = 138, late.tm_mon = 0, late.tm_mday = 20;
+    arm(); // the 19th has one, up to 03:14:07 (native run C13)
+    LEARN_CHECK(_mkgmtime32(&late) == -1 && errno == EINVAL, "_mkgmtime32 of 2038-01-20: -1, EINVAL");
     check(_difftime32(10, 4) == 6.0, "_difftime32");
 
     char want[26], got[26];
@@ -148,8 +148,12 @@ static void test_time(void) {
     arm();
     LEARN_CHECK(_ctime32_s(NULL, 26, &t) == EINVAL && handled == 1, "_ctime32_s NULL buffer: EINVAL, handler");
     arm();
-    __time32_t neg = -1;
-    LEARN_CHECK(_gmtime32(&neg) == NULL && errno == EINVAL && handled == 1, "_gmtime32 of -1: NULL, EINVAL, handler");
+    // Against Learn half a day before 1970 is a time, and no handler is called
+    // (native runs C11 and C12, D1463).
+    __time32_t neg = -43201;
+    LEARN_CHECK(_gmtime32(&neg) == NULL && errno == EINVAL && handled == 0, "_gmtime32 of -43201: NULL, EINVAL");
+    neg = -1;
+    LEARN_CHECK(_gmtime32(&neg) != NULL, "_gmtime32 of -1");
     arm();
     LEARN_CHECK(_gmtime32_s(NULL, &t) == EINVAL && handled == 1, "_gmtime32_s NULL: EINVAL, handler");
 
@@ -192,7 +196,7 @@ static void test_time(void) {
     check(_wstrtime_s(wd, 9) == 0 && wcslen(wd) == 8, "_wstrtime_s");
     arm();
     d[0] = 'x';
-    LEARN_CHECK(_strdate_s(d, 8) == EINVAL && d[0] == 0 && handled == 1, "_strdate_s into 8: EINVAL, empty, handler");
+    LEARN_CHECK(_strdate_s(d, 8) == ERANGE && d[0] == 0 && handled == 1, "_strdate_s into 8: ERANGE, empty, handler"); // C12
     arm();
     LEARN_CHECK(_strtime_s(NULL, 9) == EINVAL && handled == 1, "_strtime_s NULL: EINVAL, handler");
 
@@ -207,7 +211,7 @@ static void test_time(void) {
         unsigned r = _setsystime(&st, 0);
         check(r == 0 || r == ERROR_PRIVILEGE_NOT_HELD, "_setsystime: 0 or ERROR_PRIVILEGE_NOT_HELD");
         arm();
-        check(_setsystime(NULL, 0) == EINVAL && handled == 1, "_setsystime NULL: EINVAL, handler");
+        check(_setsystime(NULL, 0) == ERROR_INVALID_PARAMETER && handled == 0, "_setsystime NULL: 87"); // C11
     }
 }
 
@@ -450,7 +454,9 @@ static void test_directories(void) {
           "_wsearchenv_s");
     _wsearchenv(L"m11s3b_env.dat", L"M11S3B_PATH", wfound);
     check(_wcsicmp(wfound, wfile) == 0, "_wsearchenv");
-    check(_searchenv_s("m11s3b_env.dat", "M11S3B_PATH", found, 4) == ERANGE, "_searchenv_s into 4 bytes: ERANGE");
+    // Of a list of one folder ucrtbase answers ENOENT where not even the name fits (native
+    // run 52259299635, docs/m11-evidence/typed/C22).
+    check(_searchenv_s("m11s3b_env.dat", "M11S3B_PATH", found, 15) == ERANGE, "_searchenv_s into 4 bytes: ERANGE");
     arm();
     LEARN_CHECK(_searchenv_s(NULL, "M11S3B_PATH", found, MAX_PATH) == EINVAL && handled == 1,
                 "_searchenv_s NULL name: EINVAL, handler");

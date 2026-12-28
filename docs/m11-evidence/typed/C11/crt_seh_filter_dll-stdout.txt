@@ -1,0 +1,29 @@
+default handlers: c0000005 -> 0
+default handlers: e06d7363 -> 0
+default handlers: c0000094 -> 0
+default handlers: c000008e -> 0
+default handlers: c000001d -> 0
+default handlers: c0000096 -> 0
+default handlers: 80000003 -> 0
+default handlers: c00000fd -> 0
+default handlers: 40010005 -> 0
+handlers set: c0000005 -> 0
+handlers set: e06d7363 -> 0
+handlers set: c0000094 -> 0
+handlers set: c000008e -> 0
+handlers set: c000001d -> 0
+handlers set: c0000096 -> 0
+handlers set: 80000003 -> 0
+handlers set: c00000fd -> 0
+handlers set: 40010005 -> 0
+signals ignored: c0000005 -> 0
+signals ignored: e06d7363 -> 0
+signals ignored: c0000094 -> 0
+signals ignored: c000008e -> 0
+signals ignored: c000001d -> 0
+signals ignored: c0000096 -> 0
+signals ignored: 80000003 -> 0
+signals ignored: c00000fd -> 0
+signals ignored: 40010005 -> 0
+NULL pointers: 0
+handler calls: 0

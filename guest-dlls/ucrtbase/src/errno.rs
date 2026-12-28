@@ -6,20 +6,25 @@
 //! calls must not disturb `GetLastError`.
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use nt_types::Ptr;
 
-use crt::abi::{Lconv, ThreadExceptionBlock, Tm};
-use guest_common::field;
-use guest_common::ptr::{self, GuestPtr};
-
-use crate::imports::{FlsAlloc, FlsGetValue, FlsSetValue, GetLastError, HeapBlock, SetLastError};
+use crt::abi::{ThreadExceptionBlock, Tm};
 use crt_text::environ::{EnvUnit, Environment};
 use crt_text::math::MathErr;
+use crt_text::names::CP_ACP;
 use crt_text::signal::ThreadHandlers;
+use guest_common::field;
 use guest_common::handle::{HModule, Handle};
-use guest_common::ptr::FnPtr;
+use guest_common::ptr::{FnPtr, GuestPtr, start_of};
 use guest_common::sync::CriticalSectionStorage;
 use nt_types::abi::ExceptionPointers;
+use vcruntime_eh::SeTranslator;
+
+use crate::exit::TerminateHandler;
+use crate::imports::{
+    FlsAlloc, FlsFree, FlsGetValue, FlsSetValue, GetLastError, GetLocalTime, HeapBlock, MultiByteToWideChar,
+    SetLastError,
+};
+use crate::invalid::{self, InvalidParameterHandler};
 
 pub const ENOENT: i32 = 2;
 pub const EBADF: i32 = 9;
@@ -33,119 +38,110 @@ pub const ERANGE: i32 = 34;
 pub const EILSEQ: i32 = 42;
 
 nt_types::abi_struct! {
-    // Today's offsets (the `field` constants this struct replaces).
-    #[layout(size = 5696, x86 = 5520, no_padding)]
-    /// The per-thread block, minwine's own layout: a zeroed 5696-byte (5520 on x86) process-heap block a heap walk or `HeapSize`
+    #[layout(size = 5384, x86 = 5296, no_padding)]
+    /// The per-thread block, minwine's own layout: a zeroed process-heap block a heap walk or `HeapSize`
     /// shows (D688 rule 3). The program holds interior pointers into it
-    /// (`_errno`, `__doserrno`, `__fpecode`, `localeconv`, `gmtime`,
+    /// (`_errno`, `__doserrno`, `__fpecode`, `gmtime`,
     /// `asctime`, `_wasctime`) and writes through them, so it is reached only
     /// through `GuestPtr<Ptd>` field projections, never a Rust reference
-    /// (rule 1). The `os_` fields from 632 on are the OS CRT state's own
-    /// copies that native run r1 shows (D888); they grew the block from 632.
-    /// The buffers from 1208 on are D894's.
+    /// (rule 1). The `os_` fields are the OS CRT state's own copies that native
+    /// run r1 shows (D888, D894).
     #[repr(C)]
     pub struct Ptd {
         pub errno: i32 = 0 | 0,
         pub doserrno: u32 = 4 | 4,
         /// `strtok`'s and `wcstok`'s saved positions.
-        pub strtok: u64 = 8 | 8,
-        pub wcstok: u64 = 16 | 16,
+        pub strtok: GuestPtr<u8> = 8 | 8,
+        pub wcstok: GuestPtr<u16> = 16 | 12,
         /// `rand`'s state (per thread in UCRT).
-        pub rand: u32 = 24 | 24,
+        pub rand: u32 = 24 | 16,
         /// The hole before `invalid_handler`; zero.
-        pub _pad0: u32 = 28 | 28,
+        pub _pad0: u32 = 28 | 20,
         /// The thread's invalid-parameter handler.
-        pub invalid_handler: u64 = 32 | 32,
+        pub invalid_handler: FnPtr<InvalidParameterHandler> = 32 | 24,
         /// `_configthreadlocale`'s setting: 0 default, 1 per thread, 2 global.
-        pub locale_mode: u32 = 40 | 40,
+        pub locale_mode: u32 = 40 | 28,
         /// Last floating-point signal code, independently writable per thread.
-        pub fpecode: i32 = 44 | 44,
-        pub os_errno: i32 = 48 | 48,
-        pub os_doserrno: u32 = 52 | 52,
-        pub os_invalid_handler: u64 = 56 | 56,
+        pub fpecode: i32 = 44 | 32,
+        pub os_errno: i32 = 48 | 36,
+        pub os_doserrno: u32 = 52 | 40,
+        pub os_invalid_handler: FnPtr<InvalidParameterHandler> = 56 | 44,
         /// D157 checked large polynomial workspaces, including interrupted calls.
-        pub polynomial_allocations: u64 = 64 | 64,
-        pub locale_state: u32 = 72 | 72,
-        /// D192: generation of the public lconv object; zero means never built.
-        pub lconv_generation: u32 = 76 | 76,
-        /// guest-common's `lconv` writes all of it.
-        pub lconv: Lconv = 80 | 80,
-        pub locale_query: [u8; 256] = 232 | 160,
+        pub polynomial_allocations: GuestPtr<Workspace> = 64 | 48,
+        pub locale_state: u32 = 72 | 52,
+        /// The hole before `locale_query`; zero.
+        pub _pad2: u32 = 76 | 56,
+        pub locale_query: [u8; 256] = 80 | 60,
         /// The handle `_endthread` closes for a `_beginthread` thread (D178).
-        pub thread_handle: u64 = 488 | 416,
+        pub thread_handle: Handle = 336 | 316,
         /// The `tm` that `gmtime`, `localtime` and `mktime` share (D178).
-        pub tm: Tm = 496 | 424,
+        pub tm: Tm = 344 | 320,
         /// The hole before `asctime`; zero.
-        pub _pad1: u32 = 532 | 460,
-        pub asctime: [u8; 32] = 536 | 464,
-        pub wasctime: [u16; 28] = 568 | 496,
+        pub _pad1: u32 = 380 | 356,
+        pub asctime: [u8; 32] = 384 | 360,
+        pub wasctime: [u16; 28] = 416 | 392,
         /// The thread's terminate handler (`set_terminate`, D790); 0 none.
-        pub terminate: u64 = 624 | 552,
+        pub terminate: FnPtr<TerminateHandler> = 472 | 448,
         /// The OS state's `strtok` and `wcstok` positions (r1 `token-*`).
-        pub os_strtok: u64 = 632 | 560,
-        pub os_wcstok: u64 = 640 | 568,
+        pub os_strtok: GuestPtr<u8> = 480 | 452,
+        pub os_wcstok: GuestPtr<u16> = 488 | 456,
         /// The OS state's terminate handler (r1 `terminate-*`); 0 none. It
         /// starts NULL as the application's does here, where Windows
         /// starts both set (D888, the plain function's open defect).
-        pub os_terminate: u64 = 648 | 576,
+        pub os_terminate: FnPtr<TerminateHandler> = 496 | 460,
         /// The OS state's `rand` state, seed 1 (r1 `rand-*`).
-        pub os_rand: u32 = 656 | 584,
+        pub os_rand: u32 = 504 | 464,
         /// The OS state's `gmtime` result and `asctime` texts (r1
         /// `buffers-*`).
-        pub os_tm: Tm = 660 | 588,
-        pub os_asctime: [u8; 32] = 696 | 624,
-        pub os_wasctime: [u16; 28] = 728 | 656,
-        /// The OS state's public `lconv`, its generation and its
-        /// `setlocale(LC_ALL, NULL)` text (r1 `locale-*`: the OS locale is
-        /// its own copy, D889).
-        pub os_lconv_generation: u32 = 784 | 712,
-        /// The hole before `os_lconv`; zero.
-        pub _pad2: u32 = 788 | 716,
-        pub os_lconv: Lconv = 792 | 720,
-        pub os_locale_query: [u8; 256] = 944 | 800,
+        pub os_tm: Tm = 508 | 468,
+        pub os_asctime: [u8; 32] = 544 | 504,
+        pub os_wasctime: [u16; 28] = 576 | 536,
+        /// The OS state's `setlocale(LC_ALL, NULL)` text (r1 `locale-*`: the OS
+        /// locale is its own copy, D889).
+        pub os_locale_query: [u8; 256] = 632 | 592,
         /// The OS state's own `_configthreadlocale` setting and per-thread
         /// locale, as `locale_mode` and `locale_state` are the
         /// application's (D891, r2 `threadlocale-w-os-*`).
-        pub os_locale_mode: u32 = 1200 | 1056,
-        pub os_locale_state: u32 = 1204 | 1060,
+        pub os_locale_mode: u32 = 888 | 848,
+        pub os_locale_state: u32 = 892 | 852,
         /// `_strerror`'s text and the `_wcserror`/`__wcserror` text, each
         /// state's own: Learn's "Global state in the CRT" lists the
         /// `strerror` buffers, and r1 `buffers-strerror-*` shows the OS
         /// state's apart (D888, D894).
-        pub strerror_buf: [u8; 136] = 1208 | 1064,
-        pub os_strerror_buf: [u8; 136] = 1344 | 1200,
-        pub wcserror_buf: [u16; 136] = 1480 | 1336,
-        pub os_wcserror_buf: [u16; 136] = 1752 | 1608,
+        pub strerror_buf: [u8; 136] = 896 | 856,
+        pub os_strerror_buf: [u8; 136] = 1032 | 992,
+        pub wcserror_buf: [u16; 136] = 1168 | 1128,
+        pub os_wcserror_buf: [u16; 136] = 1440 | 1400,
         /// `_ecvt`'s and `_fcvt`'s digits (`_CVTBUFSIZE` 349 and padding),
         /// each state's own (Learn's page lists them, D894).
-        pub cvt_buf: [u8; 352] = 2024 | 1880,
-        pub os_cvt_buf: [u8; 352] = 2376 | 2232,
+        pub cvt_buf: [u8; 352] = 1712 | 1672,
+        pub os_cvt_buf: [u8; 352] = 2064 | 2024,
         /// `_wsetlocale`'s result text, each state's own (D894).
-        pub wlocale: [u16; 512] = 2728 | 2584,
-        pub os_wlocale: [u16; 512] = 3752 | 3608,
+        pub wlocale: [u16; 512] = 2416 | 2376,
+        pub os_wlocale: [u16; 512] = 3440 | 3400,
         /// `_mbstok`'s saved positions, each state's own, apart from
         /// `strtok`'s (D896).
-        pub mbstok: u64 = 4776 | 4632,
-        pub os_mbstok: u64 = 4784 | 4640,
+        pub mbstok: GuestPtr<u8> = 4464 | 4424,
+        pub os_mbstok: GuestPtr<u8> = 4472 | 4428,
         /// ucrtbase's own C++ exception block (D913), vcruntime140's layout:
         /// the current exception of a `_CxxThrowException` ucrtbase's
         /// `__CxxFrameHandler3` caught, its catch-record chain and its
         /// unwinding count (`__uncaught_exception`).
-        pub cxx: ThreadExceptionBlock = 4792 | 4648,
+        pub cxx: ThreadExceptionBlock = 4480 | 4432,
         /// `_set_se_translator`'s function and `_pxcptinfoptrs` (D1271).
-        pub se_translator: u64 = 4832 | 4688,
-        pub exception_pointers: u64 = 4840 | 4696,
+        pub se_translator: FnPtr<SeTranslator> = 4520 | 4472,
+        pub exception_pointers: GuestPtr<ExceptionPointers> = 4528 | 4476,
         /// `tmpnam`'s and `_wtmpnam`'s own buffers (D1271): `L_tmpnam`
         /// characters and padding.
-        pub tmpnam: [u8; 264] = 4848 | 4704,
-        pub wtmpnam: [u16; 260] = 5112 | 4968,
+        pub tmpnam: [u8; 264] = 4536 | 4480,
+        pub wtmpnam: [u16; 260] = 4800 | 4744,
         /// Each state's handlers of the thread's own signals, and the DLL that a
         /// thread of `_beginthreadex` keeps loaded (D1461).
-        pub signals: ThreadHandlers = 5632 | 5488,
-        pub os_signals: ThreadHandlers = 5656 | 5500,
-        pub thread_module: HModule = 5680 | 5512,
-        /// Keeps the block a multiple of 8 bytes on x86 too; zero.
-        pub _pad3: Ptr = 5688 | 5516,
+        pub signals: ThreadHandlers = 5320 | 5264,
+        pub os_signals: ThreadHandlers = 5344 | 5276,
+        pub thread_module: HModule = 5368 | 5288,
+        /// Keeps the block a multiple of 8 bytes on both; zero.
+        pub _pad3: usize = 5376 | 5292,
     }
 }
 
@@ -161,30 +157,49 @@ const FALLBACK_WORDS: usize = size_of::<Ptd>() / 8;
 const _: () = assert!(size_of::<[AtomicU64; FALLBACK_WORDS]>() == size_of::<Ptd>());
 const _: () = assert!(align_of::<AtomicU64>() >= align_of::<Ptd>());
 
-/// The FLS callback: the thread's block (`ptd`) and the polynomial
-/// workspaces it still owns.
-extern "system" fn free_block(block: Ptr) {
-    let block = nt_types::wide(block);
-    if block == fallback().addr() {
+/// `PFLS_CALLBACK_FUNCTION`, of the slot's own values.
+pub type FreeBlock = extern "system" fn(GuestPtr<Ptd>);
+
+/// The head of a polynomial's workspace on the heap, whose words follow it
+/// (D157): the thread's others.
+#[repr(C, align(16))]
+pub struct Workspace {
+    pub next: GuestPtr<Workspace>,
+}
+
+/// The FLS callback: free the thread's block and the workspaces it still owns.
+extern "system" fn free_block(block: GuestPtr<Ptd>) {
+    if block == fallback() {
         return;
     }
-    let Some(block) = HeapBlock::from_raw(block) else { return };
-    let mut allocation = field!(GuestPtr::<Ptd>::new(block.addr()), Ptd.polynomial_allocations).read();
-    while let Some(workspace) = HeapBlock::from_raw(allocation) {
-        allocation = ptr::read_u64(workspace.addr());
-        drop(workspace);
+    let Some(_block) = HeapBlock::from_ptr(block) else { return };
+    let mut workspace = field!(block, Ptd.polynomial_allocations).read();
+    while !workspace.is_null() {
+        let next = field!(workspace, Workspace.next).read();
+        drop(HeapBlock::from_ptr(workspace));
+        workspace = next;
     }
 }
 
 fn fallback() -> GuestPtr<Ptd> {
-    GuestPtr::new(FALLBACK.as_ptr() as u64)
+    start_of(&FALLBACK).cast()
 }
 
 /// Called from `DLL_PROCESS_ATTACH`, after the heap.
 pub fn init() -> bool {
-    let slot = FlsAlloc(free_block as *const () as u64);
+    let slot = FlsAlloc(FnPtr::of(free_block as FreeBlock));
     SLOT.store(slot, Ordering::Relaxed);
     slot != NO_SLOT
+}
+
+/// When the DLL is unloaded: give the slot back, and with it every thread's
+/// block. A thread that ends later would call [`free_block`] where the DLL no
+/// longer is (D1463).
+pub fn detach() {
+    let slot = SLOT.swap(NO_SLOT, Ordering::Relaxed);
+    if slot != NO_SLOT {
+        FlsFree(slot);
+    }
 }
 
 /// This thread's block.
@@ -194,25 +209,29 @@ pub fn ptd() -> GuestPtr<Ptd> {
         return fallback();
     }
     let saved = GetLastError();
-    let mut block = GuestPtr::new(FlsGetValue(slot));
+    let mut block = FlsGetValue(slot);
     if block.is_null() {
-        block = match HeapBlock::new_zeroed(size_of::<Ptd>() as u64) {
-            Some(b) if FlsSetValue(slot, b.addr()) != 0 => {
-                field!(GuestPtr::<Ptd>::new(b.addr()), Ptd.rand).write(1);
-                field!(GuestPtr::<Ptd>::new(b.addr()), Ptd.os_rand).write(1);
-                // The FLS slot's until `free_block`.
-                GuestPtr::new(b.into_raw())
-            }
-            _ => fallback(),
-        };
+        block = new_block(slot).unwrap_or_else(fallback);
     }
     SetLastError(saved);
     block
 }
 
+/// The thread's first block, in the FLS slot `slot` until [`free_block`].
+fn new_block(slot: u32) -> Option<GuestPtr<Ptd>> {
+    let own = HeapBlock::new_zeroed(size_of::<Ptd>() as u64)?;
+    let block = own.ptr::<Ptd>();
+    if FlsSetValue(slot, block) == 0 {
+        return None;
+    }
+    field!(block, Ptd.rand).write(1);
+    field!(block, Ptd.os_rand).write(1);
+    Some(own.into_ptr())
+}
+
 /// This thread's C++ exception block (D913).
-pub fn cxx_block() -> u64 {
-    field!(ptd(), Ptd.cxx).addr()
+pub fn cxx_block() -> GuestPtr<ThreadExceptionBlock> {
+    field!(ptd(), Ptd.cxx)
 }
 
 /// Explicit CRT state ownership; hardware floating state remains per thread.
@@ -236,7 +255,7 @@ impl State {
     }
 
     /// This thread's invalid-parameter handler of the state.
-    pub fn invalid_handler(self) -> GuestPtr<u64> {
+    pub fn invalid_handler(self) -> GuestPtr<FnPtr<InvalidParameterHandler>> {
         let p = ptd();
         if self == Self::App { field!(p, Ptd.invalid_handler) } else { field!(p, Ptd.os_invalid_handler) }
     }
@@ -250,19 +269,19 @@ impl State {
     /// This thread's `strtok` position of the state.
     pub fn strtok(self) -> GuestPtr<GuestPtr<u8>> {
         let p = ptd();
-        if self == Self::App { field!(p, Ptd.strtok).cast() } else { field!(p, Ptd.os_strtok).cast() }
+        if self == Self::App { field!(p, Ptd.strtok) } else { field!(p, Ptd.os_strtok) }
     }
 
     /// This thread's `wcstok` position of the state.
     pub fn wcstok(self) -> GuestPtr<GuestPtr<u16>> {
         let p = ptd();
-        if self == Self::App { field!(p, Ptd.wcstok).cast() } else { field!(p, Ptd.os_wcstok).cast() }
+        if self == Self::App { field!(p, Ptd.wcstok) } else { field!(p, Ptd.os_wcstok) }
     }
 
     /// This thread's `_mbstok` position of the state (D896).
     pub fn mbstok(self) -> GuestPtr<GuestPtr<u8>> {
         let p = ptd();
-        if self == Self::App { field!(p, Ptd.mbstok).cast() } else { field!(p, Ptd.os_mbstok).cast() }
+        if self == Self::App { field!(p, Ptd.mbstok) } else { field!(p, Ptd.os_mbstok) }
     }
 
     /// This thread's `rand` state of the state.
@@ -272,7 +291,7 @@ impl State {
     }
 
     /// This thread's terminate handler of the state.
-    pub fn terminate(self) -> GuestPtr<u64> {
+    pub fn terminate(self) -> GuestPtr<FnPtr<TerminateHandler>> {
         let p = ptd();
         if self == Self::App { field!(p, Ptd.terminate) } else { field!(p, Ptd.os_terminate) }
     }
@@ -333,93 +352,71 @@ pub fn get() -> i32 {
 
 /// `int *_errno(void)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _errno() -> u64 {
-    field!(ptd(), Ptd.errno).addr()
+pub extern "C" fn _errno() -> GuestPtr<i32> {
+    State::App.errno()
+}
+
+/// `_errno`'s OS-mode twin (D154).
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__errno() -> GuestPtr<i32> {
+    State::Os.errno()
 }
 
 /// `unsigned long *__doserrno(void)`
 #[unsafe(no_mangle)]
-pub extern "C" fn __doserrno() -> u64 {
-    field!(ptd(), Ptd.doserrno).addr()
+pub extern "C" fn __doserrno() -> GuestPtr<u32> {
+    State::App.doserrno()
 }
 
-/// `errno_t _get_errno(int *value)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _get_errno(value: Ptr) -> i32 {
-    let value = nt_types::wide(value);
-    if value == 0 {
-        crate::invalid::parameter();
+/// Neither `errno` nor `_doserrno` changes for a NULL `value` (native run C2,
+/// D1461).
+fn get_errno_in(st: State, value: GuestPtr<i32>) -> i32 {
+    if value.is_null() {
+        invalid::parameter_for(st);
         return EINVAL;
     }
-    ptr::write_u32(value, get() as u32);
+    value.write(st.errno().read());
     0
 }
 
-/// `errno_t _set_errno(int value)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _set_errno(value: i32) -> i32 {
-    set(value);
+twin! {
+    /// `errno_t _get_errno(int *value)`: see [`get_errno_in`].
+    _get_errno, _o__get_errno => get_errno_in(value: GuestPtr<i32>) -> i32
+}
+
+fn set_errno_in(st: State, value: i32) -> i32 {
+    set_in(st, value);
     0
 }
 
-/// `errno_t _get_doserrno(unsigned long *value)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _get_doserrno(value: Ptr) -> i32 {
-    let value = nt_types::wide(value);
-    if value == 0 {
-        crate::invalid::parameter();
+twin! {
+    /// `errno_t _set_errno(int value)`
+    _set_errno, _o__set_errno => set_errno_in(value: i32) -> i32
+}
+
+/// As [`get_errno_in`].
+fn get_doserrno_in(st: State, value: GuestPtr<u32>) -> i32 {
+    if value.is_null() {
+        invalid::parameter_for(st);
         return EINVAL;
     }
-    ptr::write_u32(value, field!(ptd(), Ptd.doserrno).read());
+    value.write(st.doserrno().read());
     0
 }
 
-/// `errno_t _set_doserrno(unsigned long value)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _set_doserrno(value: u32) -> i32 {
-    field!(ptd(), Ptd.doserrno).write(value);
+twin! {
+    /// `errno_t _get_doserrno(unsigned long *value)`: see [`get_doserrno_in`].
+    _get_doserrno, _o__get_doserrno => get_doserrno_in(value: GuestPtr<u32>) -> i32
+}
+
+fn set_doserrno_in(st: State, value: u32) -> i32 {
+    st.doserrno().write(value);
     0
 }
 
-// D154 ordinary Microsoft prototypes plus documented OS-mode substitution.
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__errno() -> u64 {
-    field!(ptd(), Ptd.os_errno).addr()
-}
-
-/// `value` NULL is the OS state's invalid parameter; else `*value` is what
-/// `read` reads (after the check, as the thread's block may be made then).
-fn os_get(value: u64, read: impl FnOnce() -> u32) -> i32 {
-    if value == 0 {
-        crate::invalid::parameter_for(State::Os);
-        return EINVAL;
-    }
-    ptr::write_u32(value, read());
-    0
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__get_errno(value: Ptr) -> i32 {
-    let value = nt_types::wide(value);
-    os_get(value, || State::Os.errno().read() as u32)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__set_errno(value: i32) -> i32 {
-    set_in(State::Os, value);
-    0
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__get_doserrno(value: Ptr) -> i32 {
-    let value = nt_types::wide(value);
-    os_get(value, || State::Os.doserrno().read())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__set_doserrno(value: u32) -> i32 {
-    field!(ptd(), Ptd.os_doserrno).write(value);
-    0
+twin! {
+    /// `errno_t _set_doserrno(unsigned long value)`
+    _set_doserrno, _o__set_doserrno => set_doserrno_in(value: u32) -> i32
 }
 
 /// The state as the shared text functions see it (D1322).
@@ -433,11 +430,12 @@ impl crt_text::Crt for State {
     }
 
     fn os_error(self, os: u32) {
-        crate::lowio::set_os_error_in(self, os);
+        self.doserrno().write(os);
+        set_in(self, crt::dosmap::errno_of(os));
     }
 
     fn invalid_parameter(self) {
-        crate::invalid::parameter_for(self);
+        invalid::parameter_for(self);
     }
 
     fn index(self) -> usize {
@@ -481,11 +479,11 @@ impl crt_text::Crt for State {
     }
 
     fn alloc(self, size: usize, zero: bool) -> GuestPtr<u8> {
-        GuestPtr::new(crate::heap::alloc_in(self, size as u64, zero))
+        crate::heap::alloc_in(self, size, zero)
     }
 
     fn free(self, block: GuestPtr<u8>) {
-        crate::heap::release(block.addr());
+        crate::heap::release(block);
     }
 
     fn zone(self) -> (crt::calendar::Zone, [crt_text::clock::ZoneName; 2]) {
@@ -494,13 +492,13 @@ impl crt_text::Crt for State {
 
     fn local_time(self) -> [u16; 6] {
         let mut s = nt_types::abi::SystemTime::default();
-        crate::imports::GetLocalTime(guest_common::ptr::addr_of(&mut s));
+        GetLocalTime(GuestPtr::of(&mut s));
         let f = s.fields();
         [f.month, f.day, f.year, f.hour, f.minute, f.second]
     }
 
     fn ansi_to_wide(self, src: GuestPtr<u8>, n: i32, dst: GuestPtr<u16>, room: i32) -> i32 {
-        crate::imports::MultiByteToWideChar(0, 0, src.addr(), n, dst.addr(), room)
+        MultiByteToWideChar(CP_ACP, 0, src, n, dst, room)
     }
 }
 
@@ -528,7 +526,7 @@ impl crt_text::runtime::Runtime for State {
     }
 
     fn realloc(self, block: GuestPtr<u8>, size: usize) -> GuestPtr<u8> {
-        GuestPtr::new(crate::heap::realloc_in(self, block.addr(), size as u64))
+        crate::heap::realloc_in(self, block, size)
     }
 
     fn environment(self) -> Environment {
@@ -556,7 +554,7 @@ impl crt_text::runtime::Runtime for State {
     }
 
     fn flush_all(self) {
-        crate::stdio::flush_all();
+        crt_text::stdio::flush_all(self);
     }
 
     fn exit_now(self, code: i32) -> ! {
@@ -568,7 +566,7 @@ impl crt_text::runtime::Runtime for State {
     }
 
     fn thread_handle() -> GuestPtr<Handle> {
-        field!(ptd(), Ptd.thread_handle).cast()
+        field!(ptd(), Ptd.thread_handle)
     }
 
     fn thread_module() -> GuestPtr<HModule> {
@@ -586,10 +584,10 @@ impl crt_text::runtime::Runtime for State {
     }
 
     fn fpecode(self) -> GuestPtr<i32> {
-        GuestPtr::new(crate::fp_control::__fpecode())
+        field!(ptd(), Ptd.fpecode)
     }
 
     fn exception_pointers(self) -> GuestPtr<GuestPtr<ExceptionPointers>> {
-        GuestPtr::new(crate::cxxstate::__pxcptinfoptrs())
+        field!(ptd(), Ptd.exception_pointers)
     }
 }

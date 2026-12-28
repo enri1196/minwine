@@ -1,8 +1,9 @@
 //! Checked FILETIME -> __time64_t conversion (D177). UTC only.
 pub const UNIX_EPOCH: u64 = 116_444_736_000_000_000;
 pub const TICKS_PER_SECOND: u64 = 10_000_000;
-/// 3000-12-31 23:59:59 UTC, Microsoft's __time64_t limit.
-pub const MAX_TIME64: i64 = 32_535_215_999;
+/// 3001-01-19 07:59:59 UTC, ucrtbase's `__time64_t` limit (native run C12; Learn says the
+/// end of 3000).
+pub const MAX_TIME64: i64 = 32_536_799_999;
 
 pub fn filetime_to_time64(ticks: u64) -> Option<i64> {
     let seconds = ticks.checked_sub(UNIX_EPOCH)? / TICKS_PER_SECOND;

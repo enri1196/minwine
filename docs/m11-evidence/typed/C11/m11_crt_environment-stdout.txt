@@ -1,0 +1,28 @@
+check export._putenv_s yes
+check export._wputenv_s yes
+check start.absent yes
+check set.ret yes
+check set.getenv yes
+check set.wgetenv yes
+check set.os yes
+check set.input-unchanged yes
+check rep.case-insensitive yes
+check rep.value-with-equals yes
+check wide.all-views yes
+check del.ret yes
+check del.getenv yes
+check del.wgetenv yes
+check del.os yes
+check del.wide-set-again yes
+check del.wide yes
+observe del.absent ret=0 errno=0 handler=0
+check bad.null-name yes
+check bad.null-value yes
+check bad.wide-null-name yes
+check bad.wide-null-value yes
+observe bad.empty-name ret=22 errno=22 handler=0
+observe bad.name-with-equals ret=0 errno=0 handler=0
+observe bad.name-with-equals-os present
+observe bad.wide-empty-name ret=22 errno=22 handler=0
+observe os-only.getenv absent
+done failures=0

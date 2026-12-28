@@ -47,8 +47,9 @@ https://www.unicode.org/Public/5.1.0/ucd/UnicodeData.txt (SHA-256
 `8bd83e9c4e339728ecd532c5b174de5beb9cb4bab5db14e44fcd03ccb2e2c1b5`), which the
 script does not read. The test `ctype1_as_windows` compares the table with
 native run 51923981536: every unit up to U+00FF, and the number of units and the
-first unit of each mask. Three units, not known which, are letters on Windows
-(0x300) and only assigned here (0x200).
+first unit of each mask. `letters_as_windows` compares the letters of U+0300 to
+U+0FFF, U+2000 to U+2FFF and U+A000 to U+AFFF with run 52259299635, which named the
+units that no rule of the script gives (D1465).
 
 # Collation data (D185)
 

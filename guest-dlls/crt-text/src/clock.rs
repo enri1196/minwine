@@ -2,6 +2,7 @@
 //! D897), for the calling runtime (D1329): its time zone ([`ZoneSlots`]), its
 //! `TZ`, its thread's `tm` and text buffers and its errors.
 
+use core::ops::RangeInclusive;
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 
 use crt::abi::{Timeb32, Timeb64};
@@ -99,10 +100,13 @@ pub fn time32_to(out: GuestPtr<i32>) -> i32 {
 /// 18, 2038, UTC (Learn "ctime, ...", "mktime, ...", "_mkgmtime, ...",
 /// "_futime, ...": D893).
 pub const MAX_TIME32: i64 = 2_147_471_999;
-const HALF_DAY: i64 = 12 * 60 * 60;
+const HOUR: i64 = 60 * 60;
 
-/// The latest `__time64_t`, 23:59:59 December 31, 3000, UTC.
-pub const MAX_TIME64: i64 = 32_535_215_999;
+/// The latest `__time64_t` of `R`: 07:59:59 January 19, 3001, UTC, and in msvcrt 07:59:59
+/// January 1 (native run C12; Learn has the end of 3000).
+const fn max_time64<R: Runtime>() -> i64 {
+    if R::LEGACY { 32_535_244_799 } else { crt::time::MAX_TIME64 }
+}
 
 /// A `time_t` as `__time32_t`: -1 when it does not fit (D892's rule,
 /// inferred: the "no time" value).
@@ -112,32 +116,46 @@ pub fn time32(t: i64) -> i32 {
 
 /// A `__time32_t` or a `__time64_t`.
 pub trait Time: Pod {
-    /// The last time its functions convert.
-    const LAST: i64;
+    /// The last time that `R`'s functions convert.
+    fn last<R: Runtime>() -> i64;
     fn seconds(self) -> i64;
 }
 
 impl Time for i32 {
-    const LAST: i64 = MAX_TIME32;
+    fn last<R: Runtime>() -> i64 {
+        MAX_TIME32
+    }
+
     fn seconds(self) -> i64 {
         self.into()
     }
 }
 
 impl Time for i64 {
-    const LAST: i64 = MAX_TIME64;
+    fn last<R: Runtime>() -> i64 {
+        max_time64::<R>()
+    }
+
     fn seconds(self) -> i64 {
         self
     }
 }
 
-/// The time at `src`, or `None` where the plain functions have an invalid
-/// parameter: NULL, or a time before 1970.
-fn time_at<T: Time>(src: GuestPtr<T>) -> Option<i64> {
-    if src.is_null() {
-        return None;
-    }
-    Some(src.read().seconds()).filter(|&t| t >= 0)
+/// The times in UTC, which a time in any zone has: from 12 hours before 1970 to 14 hours
+/// past the last, in msvcrt 13 (native runs C12 and C13).
+const fn utc_times<R: Runtime>() -> RangeInclusive<i64> {
+    -12 * HOUR..=max_time64::<R>() + if R::LEGACY { 13 * HOUR } else { 14 * HOUR }
+}
+
+/// `t` in UTC.
+fn utc<R: Runtime>(_: R, t: i64) -> Option<Tm> {
+    utc_times::<R>().contains(&t).then(|| calendar::utc(t))
+}
+
+/// `t` in the zone `z`, from 1970 to the last time.
+fn local<R: Runtime, T: Time>(_: R, t: T, z: &Zone) -> Option<Tm> {
+    let t = t.seconds();
+    calendar::localtime(t, z).filter(|_| t <= T::last::<R>())
 }
 
 /// What `_ftime*` reports, in `st`: the UTC time, its milliseconds, the
@@ -205,9 +223,7 @@ pub fn local_now() -> (Tm, u32) {
         yday: 0,
         isdst: 0,
     };
-    if let Some((_, n)) = calendar::mkgmtime(&tm) {
-        tm.yday = n.yday;
-    }
+    tm.yday = calendar::mkgmtime(&tm).1.yday;
     let mut tzi = TimeZoneInformation::default();
     // `TIME_ZONE_ID_DAYLIGHT`.
     tm.isdst = i32::from(GetTimeZoneInformation(GuestPtr::of(&mut tzi)) == 2);
@@ -229,44 +245,34 @@ pub fn getsystime_in(st: impl Runtime, tp: GuestPtr<Tm>) -> u32 {
 
 /// `unsigned _setsystime(struct tm *tp, unsigned ms)` (D893; no Learn page,
 /// inferred): `SetLocalTime` of the fields, 0 on success, else the
-/// operating system's error, also recorded in `_doserrno` and `errno`. It
+/// operating system's error, whose `errno` it sets (native run C12). It
 /// goes through kernelbase's `SetLocalTime`, which minwine refuses with
-/// `ERROR_PRIVILEGE_NOT_HELD` (the host clock is never the guest's). NULL,
-/// or fields no `SYSTEMTIME` holds, is an invalid parameter (inferred).
+/// `ERROR_PRIVILEGE_NOT_HELD` (the host clock is never the guest's). NULL is
+/// `ERROR_INVALID_PARAMETER` (native run C11).
 pub fn setsystime_in(st: impl Runtime, tp: GuestPtr<Tm>, ms: u32) -> u32 {
     if tp.is_null() {
-        return invalid::fail_in(st, EINVAL as u32);
+        return ERROR_INVALID_PARAMETER;
     }
     let t = tp.read();
-    let field = |v: i32| u16::try_from(v).ok();
-    let (Some(year), Some(month), Some(day), Some(hour), Some(minute), Some(second), Ok(milliseconds)) = (
-        field(t.year + 1900),
-        field(t.mon + 1),
-        field(t.mday),
-        field(t.hour),
-        field(t.min),
-        field(t.sec),
-        u16::try_from(ms),
-    ) else {
-        return invalid::fail_in(st, EINVAL as u32);
+    let mut s = SystemTime {
+        year: t.year.wrapping_add(1900) as u16,
+        month: t.mon.wrapping_add(1) as u16,
+        day_of_week: t.wday as u16,
+        day: t.mday as u16,
+        hour: t.hour as u16,
+        minute: t.min as u16,
+        second: t.sec as u16,
+        milliseconds: ms as u16,
     };
-    let mut s = SystemTime::from_fields(&rtl::time::TimeFields {
-        year: year as _,
-        month: month as _,
-        day: day as _,
-        hour: hour as _,
-        minute: minute as _,
-        second: second as _,
-        milliseconds: milliseconds as _,
-        weekday: 0,
-    });
     if SetLocalTime(GuestPtr::of(&mut s)) != 0 {
         return 0;
     }
     let e = GetLastError();
-    st.os_error(e);
+    errno::set_in(st, crt::dosmap::errno_of(e));
     e
 }
+
+const ERROR_INVALID_PARAMETER: u32 = 87;
 
 /// The room of a name, its NUL included.
 const NAME_LEN: usize = 64;
@@ -484,7 +490,7 @@ pub fn zone_name_in(st: impl Runtime, i: usize) -> ZoneName {
 /// The `_s` conversions: `EINVAL` for a NULL pointer (with the handler)
 /// or a time outside the range (without), the fields then all -1
 /// ("localtime_s", "gmtime_s", Microsoft Learn), in `st` (D154).
-fn convert_s<T: Time>(st: impl Runtime, dst: GuestPtr<Tm>, src: GuestPtr<T>, f: impl FnOnce(i64) -> Option<Tm>) -> i32 {
+fn convert_s<T: Time>(st: impl Runtime, dst: GuestPtr<Tm>, src: GuestPtr<T>, f: impl FnOnce(T) -> Option<Tm>) -> i32 {
     if dst.is_null() {
         return invalid::fail_in(st, EINVAL);
     }
@@ -492,7 +498,7 @@ fn convert_s<T: Time>(st: impl Runtime, dst: GuestPtr<Tm>, src: GuestPtr<T>, f: 
         dst.write(Tm::INVALID);
         return invalid::fail_in(st, EINVAL);
     }
-    match f(src.read().seconds()) {
+    match f(src.read()) {
         Some(tm) => {
             dst.write(tm);
             0
@@ -506,12 +512,13 @@ fn convert_s<T: Time>(st: impl Runtime, dst: GuestPtr<Tm>, src: GuestPtr<T>, f: 
 }
 
 /// The plain conversions: the thread's `tm`, or NULL with `EINVAL` (a NULL
-/// or negative time is an invalid parameter; a time past year 3000 is not),
-/// in `st` (D154): `st`'s own `tm` of the thread (D888, r1
+/// is an invalid parameter; a time outside the range is not, native runs C11 and C12), in `st` (D154): `st`'s own `tm` of the thread (D888, r1
 /// `buffers-gmtime-*`) and its errors.
-fn convert_in<T: Time>(st: impl Runtime, src: GuestPtr<T>, f: impl FnOnce(i64) -> Option<Tm>) -> GuestPtr<Tm> {
-    let Some(t) = time_at(src) else { return invalid::fail_in(st, GuestPtr::null()) };
-    match f(t) {
+fn convert_in<T: Time>(st: impl Runtime, src: GuestPtr<T>, f: impl FnOnce(T) -> Option<Tm>) -> GuestPtr<Tm> {
+    if src.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
+    }
+    match f(src.read()) {
         Some(tm) => {
             let out = st.tm_buf();
             out.write(tm);
@@ -524,62 +531,71 @@ fn convert_in<T: Time>(st: impl Runtime, src: GuestPtr<T>, f: impl FnOnce(i64) -
     }
 }
 
-/// `_gmtime64` and `_gmtime32`. msvcrt converts a time shortly before 1970 too
-/// (native run 52106714478 shows it for -1; that the limit is 12 hours, the
-/// widest zone's, is inferred; D1418).
-pub fn gmtime_in<R: Runtime, T: Time>(st: R, src: GuestPtr<T>) -> GuestPtr<Tm> {
-    if R::LEGACY && !src.is_null() {
-        let t = src.read().seconds();
-        if (-HALF_DAY..0).contains(&t) {
-            let out = st.tm_buf();
-            out.write(calendar::breakdown(t));
-            return out;
-        }
-    }
-    convert_in(st, src, calendar::gmtime)
+/// `_gmtime64` and `_gmtime32`
+pub fn gmtime_in<T: Time>(st: impl Runtime, src: GuestPtr<T>) -> GuestPtr<Tm> {
+    convert_in(st, src, |t| utc(st, t.seconds()))
 }
 
 pub fn gmtime_s_in<T: Time>(st: impl Runtime, dst: GuestPtr<Tm>, src: GuestPtr<T>) -> i32 {
-    convert_s(st, dst, src, calendar::gmtime)
+    convert_s(st, dst, src, |t| utc(st, t.seconds()))
 }
 
 pub fn localtime_in<T: Time>(st: impl Runtime, src: GuestPtr<T>) -> GuestPtr<Tm> {
     let z = zone_in(st);
-    convert_in(st, src, |t| calendar::localtime(t, &z))
+    convert_in(st, src, |t| local(st, t, &z))
 }
 
 pub fn localtime_s_in<T: Time>(st: impl Runtime, dst: GuestPtr<Tm>, src: GuestPtr<T>) -> i32 {
     let z = zone_in(st);
-    convert_s(st, dst, src, |t| calendar::localtime(t, &z))
+    convert_s(st, dst, src, |t| local(st, t, &z))
 }
 
 /// `mktime` and `_mkgmtime`: the time, with the caller's `tm` normalized;
-/// -1 with `EINVAL` outside the range (the `tm` is then unchanged), in
-/// `st` (D154).
-fn make(st: impl Runtime, tm: GuestPtr<Tm>, max: i64, f: impl FnOnce(&Tm) -> Option<(i64, Tm)>) -> i64 {
+/// -1 with `EINVAL` when it is not one of `times`, in `st` (D154). Of the `tm` only the
+/// month is then brought into its range (native run C13), and not even that for a year
+/// far from `times` (native runs C14 and C15).
+fn make<R: Runtime>(
+    st: R,
+    tm: GuestPtr<Tm>,
+    times: RangeInclusive<i64>,
+    f: impl FnOnce(&Tm) -> Option<(i64, Tm)>,
+) -> i64 {
     if tm.is_null() {
         return invalid::fail_in(st, -1);
     }
-    match f(&tm.read()).filter(|&(t, _)| t <= max) {
+    let given = tm.read();
+    // The year is looked at before the month is added to it (native run C17).
+    let years = 69..=if *times.end() > i32::MAX.into() || R::LEGACY && !cfg!(target_arch = "x86") {
+        if R::LEGACY { 1101 } else { 1102 }
+    } else {
+        139
+    };
+    let made = if years.contains(&given.year) { f(&given) } else { None };
+    match made.filter(|(t, _)| times.contains(t)) {
         Some((t, n)) => {
             tm.write(n);
             t
         }
         None => {
+            if !(0..12).contains(&given.mon) && years.contains(&given.year) {
+                field!(tm, Tm.mon).write(given.mon.rem_euclid(12));
+            }
             errno::set_in(st, EINVAL);
             -1
         }
     }
 }
 
-pub fn mktime64_in(st: impl Runtime, tm: GuestPtr<Tm>) -> i64 {
+pub fn mktime64_in<R: Runtime>(st: R, tm: GuestPtr<Tm>) -> i64 {
     let z = zone_in(st);
-    make(st, tm, MAX_TIME64, |t| calendar::mktime(t, &z))
+    make(st, tm, 0..=max_time64::<R>(), |t| calendar::mktime(t, &z))
 }
 
 pub fn difftime64_in(st: impl Runtime, end: i64, start: i64) -> f64 {
     if end < 0 || start < 0 {
-        return invalid::fail_in(st, 0.0);
+        // No invalid parameter (native run C11).
+        errno::set_in(st, EINVAL);
+        return 0.0;
     }
     (end - start) as f64
 }
@@ -589,42 +605,32 @@ pub fn difftime64_in(st: impl Runtime, end: i64, start: i64) -> f64 {
 pub fn mktime32_in<R: Runtime>(st: R, tm: GuestPtr<Tm>) -> i32 {
     let z = zone_in(st);
     let max = if R::LEGACY { i64::from(i32::MAX) } else { MAX_TIME32 };
-    make(st, tm, max, |t| calendar::mktime(t, &z)) as i32
+    make(st, tm, 0..=max, |t| calendar::mktime(t, &z)) as i32
 }
 
 pub fn mkgmtime32_in(st: impl Runtime, tm: GuestPtr<Tm>) -> i32 {
-    make(st, tm, MAX_TIME32, calendar::mkgmtime) as i32
+    make(st, tm, -12 * HOUR..=i32::MAX.into(), |t| Some(calendar::mkgmtime(t))) as i32
 }
 
 pub fn difftime32_in(st: impl Runtime, end: i32, start: i32) -> f64 {
     difftime64_in(st, i64::from(end), i64::from(start))
 }
 
-/// The local `tm` of the time `t` in `st`'s zone, or `None` past the
-/// width's last time (D893: 23:59:59 January 18, 2038, or December 31,
-/// 3000, UTC; Learn "ctime, ...").
-fn ctime_tm<T: Time>(st: impl Runtime, t: i64) -> Option<Tm> {
-    if t > T::LAST {
-        return None;
-    }
-    calendar::localtime(t, &zone_in(st))
-}
-
 /// `_ctime64_s`, `_ctime32_s` and their wide forms (D893), Learn's error
 /// table: a NULL buffer or a size of 0 is `EINVAL` with the buffer
-/// untouched; a size below 26, a NULL or a negative time `EINVAL` with an
-/// empty string; all through the invalid-parameter handler. A time past
-/// the width's range is `EINVAL` with an empty string and no handler
-/// (inferred, as `_localtime64_s`).
+/// untouched; a size below 26 or a NULL time `EINVAL` with an empty string;
+/// all through the invalid-parameter handler. A time before 1970 (native run
+/// C11) or past the width's range is `EINVAL` with an empty string and no
+/// handler (that inferred, as `_localtime64_s`).
 pub fn ctime_s_in<U: Unit, T: Time>(st: impl Runtime, out: GuestPtr<U>, n: usize, src: GuestPtr<T>) -> i32 {
     if out.is_null() || n == 0 {
         return invalid::fail_in(st, EINVAL);
     }
-    let Some(t) = time_at(src).filter(|_| n >= 26) else {
+    if n < 26 || src.is_null() {
         out.write(U::NUL);
         return invalid::fail_in(st, EINVAL);
-    };
-    let Some(mut tm) = ctime_tm::<T>(st, t) else {
+    }
+    let Some(mut tm) = local(st, src.read(), &zone_in(st)) else {
         out.write(U::NUL);
         errno::set_in(st, EINVAL);
         return EINVAL;
@@ -632,25 +638,11 @@ pub fn ctime_s_in<U: Unit, T: Time>(st: impl Runtime, out: GuestPtr<U>, n: usize
     asctime_s_in(st, out, n, GuestPtr::of(&mut tm))
 }
 
-/// The local time at `src` in the thread's `tm`, for `_ctime32` and the wide
-/// forms (D893). A NULL or negative time is an invalid parameter (NULL,
-/// `EINVAL`); past the width's range NULL with `EINVAL`, no handler.
-fn ctime_tm_buf<T: Time>(st: impl Runtime, src: GuestPtr<T>) -> GuestPtr<Tm> {
-    let Some(t) = time_at(src) else { return invalid::fail_in(st, GuestPtr::null()) };
-    let Some(tm) = ctime_tm::<T>(st, t) else {
-        errno::set_in(st, EINVAL);
-        return GuestPtr::null();
-    };
-    let out = st.tm_buf();
-    out.write(tm);
-    out
-}
-
 /// `_wctime64` and `_wctime32` (D893): `_wasctime(_localtime64(t))`, as
 /// `_ctime64` is, so they share the state's thread `tm` and `_wasctime`
 /// buffer.
 pub fn wctime_in<T: Time>(st: impl Runtime, src: GuestPtr<T>) -> GuestPtr<u16> {
-    let tm = ctime_tm_buf(st, src);
+    let tm = localtime_in(st, src);
     if tm.is_null() { GuestPtr::null() } else { wasctime_in(st, tm) }
 }
 
@@ -852,15 +844,15 @@ pub fn wasctime_in(st: impl Runtime, src: GuestPtr<Tm>) -> GuestPtr<u16> {
 }
 
 /// `_mkgmtime64`: no time zone is read.
-pub fn mkgmtime64_in(st: impl Runtime, tm: GuestPtr<Tm>) -> i64 {
-    make(st, tm, MAX_TIME64, calendar::mkgmtime)
+pub fn mkgmtime64_in<R: Runtime>(st: R, tm: GuestPtr<Tm>) -> i64 {
+    make(st, tm, utc_times::<R>(), |t| Some(calendar::mkgmtime(t)))
 }
 
 /// `_ctime64` (D796), Learn "ctime, ...": `asctime(_localtime64(sourceTime))`,
 /// so it shares the thread's `tm` with `gmtime` and `localtime` and its text
-/// buffer with `asctime`. A NULL or negative time is an invalid parameter
-/// (NULL, `EINVAL`); a time past 23:59:59 December 31, 3000 UTC is NULL with
-/// `EINVAL` without the handler, as `_localtime64` reports it.
+/// buffer with `asctime`. A NULL time is an invalid parameter (NULL, `EINVAL`); one
+/// before 1970 or past 23:59:59 December 31, 3000 UTC is NULL with `EINVAL`
+/// without the handler, as `_localtime64` reports it.
 pub fn ctime64_in(st: impl Runtime, src: GuestPtr<i64>) -> GuestPtr<u8> {
     let tm = localtime_in(st, src);
     if tm.is_null() { GuestPtr::null() } else { asctime_in(st, tm) }
@@ -870,6 +862,6 @@ pub fn ctime64_in(st: impl Runtime, src: GuestPtr<i64>) -> GuestPtr<u8> {
 /// January 18, 2038 UTC NULL with `EINVAL`, no handler (Learn "ctime, ...", as
 /// `_wctime32`, D893).
 pub fn ctime32_in(st: impl Runtime, src: GuestPtr<i32>) -> GuestPtr<u8> {
-    let tm = ctime_tm_buf(st, src);
+    let tm = localtime_in(st, src);
     if tm.is_null() { GuestPtr::null() } else { asctime_in(st, tm) }
 }

@@ -1,0 +1,116 @@
+_create_locale C, .1252, en-US, .UTF8: ok
+_atoi_l: ok
+_atol_l: ok
+_atoll_l: ok
+_atoi64_l: ok
+_wtoi_l, _wtol_l: ok
+_wtoi64_l, _wtoll_l: ok
+_atof_l: ok
+_wtof_l: ok
+_wcstod_l: ok
+_wcstof_l: ok
+_strtoul_l base 16: ok
+_strtoll_l: ok
+_strtoull_l: ok
+_strtoi64_l base 0: ok
+_strtoui64_l base 8: ok
+_wcstol_l: ok
+_wcstoul_l base 36: ok
+_wcstoll_l: ok
+_wcstoull_l: ok
+_wcstoi64_l: ok
+_wcstoui64_l: ok
+_strtoul_l overflow: ERANGE: ok
+_wcstoll_l overflow: ERANGE: ok
+_atodbl_l: ok
+_atoflt_l: ok
+_atoldbl_l: ok
+_atodbl_l overflow: _OVERFLOW: ok
+_isctype_l ASCII: ok
+_isctype_l .1252 a-umlaut: ok
+_isctype_l C a-umlaut: no class: ok
+_isctype_l NULL: the current C: ok
+_isleadbyte_l: no lead bytes in C and 1252: ok
+_iswctype_l: ok
+_iswctype_l not upper: ok
+_tolower_l, _toupper_l .1252: ok
+_tolower_l, _toupper_l C: unmapped: ok
+_tolower_l, _toupper_l ASCII: ok
+_toupper_l NULL: the current C: ok
+_towlower_l, _towupper_l .1252, en-US: ok
+_towlower_l, _towupper_l ASCII: ok
+_towupper_l WEOF: ok
+_towlower_l, _towupper_l C: unmapped: ok
+setlocale .1252: ok
+_isctype_l passed C over .1252: ok
+_tolower_l passed C over .1252: ok
+_toupper_l passed .1252 over C: ok
+_mbtowc_l .1252: euro: ok
+_mbtowc_l C: the byte: ok
+_mbtowc_l NULL: the current C: ok
+_mbtowc_l terminator, NULL: ok
+_mblen_l: ok
+_wctomb_l .1252: euro: ok
+_wctomb_l C: euro EILSEQ: ok
+_mbstowcs_l .1252: ok
+_mbstowcs_l count only: ok
+_wcstombs_l .1252: ok
+_wcstombs_l C: EILSEQ: ok
+_mbstowcs_s_l .1252: ok
+_mbstowcs_s_l NULL: ok
+_wcstombs_s_l .1252: ok
+_wctomb_s_l .1252: ok
+_wctomb_s_l C: EILSEQ: ok
+_mbtowc_l .UTF8: ok
+_wctomb_l .UTF8: ok
+_mbstowcs_l .UTF8: ok
+setlocale .UTF8: ok
+_mbtowc_l passed .1252 over UTF-8: ok
+_mbtowc_l NULL: the current UTF-8: ok
+_stricmp_l: ok
+_strnicmp_l: ok
+_memicmp_l: ok
+_strcoll_l: ok
+_stricoll_l: ok
+_strncoll_l: ok
+_strnicoll_l: ok
+_wcsicmp_l: ok
+_wcsnicmp_l: ok
+_wcscoll_l: ok
+_wcsicoll_l: ok
+_wcsncoll_l: ok
+_wcsnicoll_l: ok
+_strxfrm_l C: identity: ok
+_strxfrm_l length only: ok
+_wcsxfrm_l C: identity: ok
+_wcsxfrm_l NULL: the current C: ok
+_strlwr_l .1252: ok
+_strlwr_l C: ASCII only: ok
+_strupr_l .1252: ok
+_strupr_l NULL: the current C: ok
+_strlwr_s_l .1252: ok
+_strupr_s_l en-US: ok
+_wcslwr_l .1252: ok
+_wcsupr_l en-US: ok
+_wcslwr_s_l .1252: ok
+_wcsupr_s_l .1252: ok
+_wcsupr_l C ASCII: ok
+_wcsupr_l C: ASCII only: ok
+_wcslwr_s_l NULL: the current C: ok
+setlocale .1252: ok
+_strupr_l passed C over .1252: ok
+_strupr_l NULL: the current .1252: ok
+_strftime_l C names: ok
+_strftime_l en-US names: ok
+_strftime_l C %x %X: ok
+_strftime_l NULL: the current C: ok
+_wcsftime_l C: ok
+_wcsftime_l en-US: ok
+_strftime_l en-US %x %X: ok
+_wcsftime_l .1252 %x: ok
+setlocale en-US: ok
+_strftime_l passed C over en-US: ok
+_strftime_l NULL: the current en-US: ok
+_strftime_l too small: 0, ERANGE: ok
+the current locale ends C: ok
+failures: 0

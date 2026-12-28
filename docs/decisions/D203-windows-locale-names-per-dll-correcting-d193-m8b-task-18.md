@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-06
 - **Milestone:** M8b
-- **Amended by:** —
+- **Amended by:** D1463
 - **Superseded by:** —
 
 Recorded 2026-11-06. Authority: Windows Server 2025 build 26100.33674,

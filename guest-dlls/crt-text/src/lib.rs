@@ -53,20 +53,25 @@ pub use nt_types;
 pub mod block;
 pub mod clock;
 pub mod conio;
+pub mod conventions;
 pub mod convert;
 pub mod cvt;
 pub mod environ;
 pub mod errno;
+pub mod files;
 pub mod findfile;
 #[allow(non_snake_case)]
-mod imports;
+pub mod imports;
+pub mod initterm;
 pub mod invalid;
 pub mod locale;
 pub mod lock;
+pub mod lowio;
 pub mod math;
 pub mod mbcs;
 pub mod memory;
 pub mod names;
+pub mod pipes;
 pub mod printf;
 pub mod process;
 pub mod ptr;
@@ -77,6 +82,7 @@ pub mod secure;
 pub mod signal;
 pub mod splitpath;
 pub mod stat;
+pub mod stdio;
 pub mod string;
 pub mod thread;
 pub mod time;
@@ -104,7 +110,7 @@ pub trait Crt: Copy {
 
     /// The class bits of the UTF-16 unit `c`.
     fn wide_class(c: u32) -> u32 {
-        crt::classification::wide_class(c)
+        crt::classification::ucrt_wide_class(c)
     }
 
     /// This thread's `errno`.

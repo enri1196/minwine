@@ -596,6 +596,11 @@ impl CriticalSectionStorage {
     pub fn addr(&self) -> u64 {
         self.0.as_ptr() as u64
     }
+
+    /// Where it is, for the section functions of ntdll (D1463).
+    pub fn ptr(&self) -> GuestPtr<nt_types::abi::RtlCriticalSection> {
+        GuestPtr::new(self.addr())
+    }
 }
 
 impl Default for CriticalSectionStorage {

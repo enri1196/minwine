@@ -10,38 +10,42 @@
 
 use core::sync::atomic::{AtomicU16, Ordering};
 
-use guest_common::atomic::Atomic;
+use guest_common::atomic::{Atomic, variable};
 use guest_common::ptr::{self, GuestPtr};
 // The cores this DLL shares with msvcrt.dll (D1322).
-use crt::errtext::{MESSAGES, message};
+use crt::errtext::MESSAGES;
+use crt::locale::Locale;
 use crt_text::locale::LocalePtr;
 use crt_text::names::narrow_text;
+use crt_text::stdio;
 pub(crate) use crt_text::string::*;
+use crt_text::unit::{clear_units, copy_units};
 
 use crate::errno::{self, State};
-use crate::ptr::{cstr, strlen};
+use crate::ptr::{cstr, span, strlen};
 
-/// `__pctype_func`'s tables, indexed from -128 to 255 as UCRT's: the
-/// "C" locale's and code page 1252's, both from [`narrow`]'s classes.
-/// Entry -1 (EOF) and the negative ones a signed `char` reaches are 0, as
-/// for bytes above 0x7F in the "C" locale.
-const PCTYPE_LEN: usize = 384;
-#[allow(clippy::declare_interior_mutable_const)]
-const PCTYPE_ZERO: AtomicU16 = AtomicU16::new(0);
-static PCTYPE_C: [AtomicU16; PCTYPE_LEN] = [PCTYPE_ZERO; PCTYPE_LEN];
-static PCTYPE_1252: [AtomicU16; PCTYPE_LEN] = [PCTYPE_ZERO; PCTYPE_LEN];
+/// The tables of `__pctype_func`, indexed from -128 to 255 as UCRT's, both from
+/// [`narrow_at`]'s classes, by locale ([`table_of`]). Entry -1 (EOF) and the negative
+/// ones a signed `char` reaches are 0, as for bytes above 0x7F in the "C" locale.
+static PCTYPE: [[AtomicU16; 384]; 4] = [const { [const { AtomicU16::new(0) }; 384] }; 4];
+
+fn table_of(ctype: Locale) -> &'static [AtomicU16; 384] {
+    &PCTYPE[match ctype {
+        Locale::C => 0,
+        Locale::Ansi => 1,
+        Locale::Oem => 2,
+        Locale::Utf8 => 3,
+    }]
+}
 
 /// Called from `DLL_PROCESS_ATTACH`: fills the `__pctype_func` tables and
 /// `__pwctype_func`'s (D894).
 pub fn init() {
-    for c in 0..256usize {
-        let ascii = if c < 0x80 { class(c as u32) } else { 0 };
-        PCTYPE_C[128 + c].store(ascii as u16, Ordering::Relaxed);
-        let cp1252 = if c < 0x80 { ascii } else { wide_class(u32::from(rtl::cp1252::to_unicode(c as u8))) };
-        // A tab is blank there (D1418).
-        let cp1252 = cp1252 | if c == 0x09 { BLANK } else { 0 };
-        PCTYPE_1252[128 + c].store(cp1252 as u16, Ordering::Relaxed);
-        PWCTYPE[c].store(wide_class(c as u32) as u16, Ordering::Relaxed);
+    for (c, wide) in PWCTYPE.iter().enumerate().take(256) {
+        for ctype in [Locale::C, Locale::Ansi, Locale::Oem, Locale::Utf8] {
+            table_of(ctype)[128 + c].store(narrow_at(State::App, ctype, c as i32, u32::MAX) as u16, Ordering::Relaxed);
+        }
+        wide.store(wide_class(c as u32) as u16, Ordering::Relaxed);
     }
 }
 
@@ -52,14 +56,13 @@ twin! {
 }
 
 fn pctype_in(st: State) -> GuestPtr<u16> {
-    pctype_of(crate::locale::codepage_in(st))
+    pctype_of(crate::locale::state_in(st).get(2))
 }
 
-/// The `__pctype_func` table of an `LC_CTYPE` code page (a `_locale_t`'s
+/// The `__pctype_func` table of an `LC_CTYPE` locale (a `_locale_t`'s
 /// too, D892): entry 0 at the address, -128 to -1 before it.
-pub(crate) fn pctype_of(codepage: u32) -> GuestPtr<u16> {
-    let table = if codepage == 1252 { &PCTYPE_1252 } else { &PCTYPE_C };
-    GuestPtr::new(table[128].as_ptr() as u64)
+pub(crate) fn pctype_of(ctype: Locale) -> GuestPtr<u16> {
+    ptr::start_of(&table_of(ctype)[128..]).cast()
 }
 
 /// Each narrow class function and its OS-mode twin, which reads the OS
@@ -116,9 +119,8 @@ twin! {
 twin! {
     /// `int _isleadbyte_l(int c, _locale_t locale)` (D895, Learn
     /// "isleadbyte, _isleadbyte_l"): the `_LEADBYTE` bit of `(unsigned
-    /// char)c` in the locale's class table. No `LC_CTYPE` code page minwine
-    /// has ("C", 1252, UTF-8) is a double-byte one, so no byte has it
-    /// (inferred for UTF-8: its `GetCPInfo` names no lead-byte ranges).
+    /// char)c` in the locale's class table: of the locales minwine has, only
+    /// UTF-8 has it, for 0xC2 to 0xF4 (native run C13).
     _isleadbyte_l, _o__isleadbyte_l => isleadbyte_l_in(c: i32, locale: LocalePtr) -> i32
 }
 
@@ -306,7 +308,7 @@ pub extern "C" fn __strncnt(s: GuestPtr<u8>, count: usize) -> usize {
 /// `char *strcpy(char *dst, const char *src)`
 #[unsafe(no_mangle)]
 pub extern "C" fn strcpy(dst: GuestPtr<u8>, src: GuestPtr<u8>) -> GuestPtr<u8> {
-    ptr::copy(dst.addr(), src.addr(), strlen(src) as u64 + 1);
+    copy_units(dst, src, strlen(src) + 1);
     dst
 }
 
@@ -314,8 +316,8 @@ pub extern "C" fn strcpy(dst: GuestPtr<u8>, src: GuestPtr<u8>) -> GuestPtr<u8> {
 #[unsafe(no_mangle)]
 pub extern "C" fn strncpy(dst: GuestPtr<u8>, src: GuestPtr<u8>, n: usize) -> GuestPtr<u8> {
     let k = bounded(src, n).len();
-    ptr::copy(dst.addr(), src.addr(), k as u64);
-    ptr::fill(dst.add(k).addr(), (n - k) as u64, 0);
+    copy_units(dst, src, k);
+    clear_units(dst.add(k), n - k);
     dst
 }
 
@@ -370,7 +372,7 @@ pub extern "C" fn memchr(s: GuestPtr<u8>, c: i32, n: usize) -> GuestPtr<u8> {
     if n == 0 {
         return GuestPtr::null();
     }
-    ptr::bytes(s.addr(), n).iter().position(|&b| b == c as u8).map_or(GuestPtr::null(), |i| s.add(i))
+    span(s, n).iter().position(|&b| b == c as u8).map_or(GuestPtr::null(), |i| s.add(i))
 }
 
 /// `size_t strspn(const char *s, const char *accept)`
@@ -481,7 +483,7 @@ twin! {
 /// `char *strerror(int errnum)`
 #[unsafe(no_mangle)]
 pub extern "C" fn strerror(errnum: i32) -> GuestPtr<u8> {
-    ptr::start_of(message(errnum))
+    ptr::start_of(message(State::App, errnum))
 }
 
 twin! {
@@ -506,9 +508,9 @@ twin! {
 
 twin! {
     /// `errno_t _strerror_s(char *buffer, size_t sizeInBytes, const char
-    /// *strErrMsg)` (D894): `_strerror`'s text in the caller's buffer, with
-    /// `strerror_s`'s checks; the state's `errno`.
-    _strerror_s, _o__strerror_s => strerror_prefixed_s_in(buffer: GuestPtr<u8>, size: usize, prefix: GuestPtr<u8>) -> i32
+    /// *strErrMsg)` (D894): `_strerror`'s text without its newline in the
+    /// caller's buffer, with `strerror_s`'s checks; the state's `errno`.
+    _strerror_s, _o__strerror_s => error_prefixed_s_in(buffer: GuestPtr<u8>, size: usize, prefix: GuestPtr<u8>) -> i32
 }
 
 twin! {
@@ -528,7 +530,7 @@ twin! {
 /// *strErrMsg)` (D1271): `_strerror_s` in UTF-16 units.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wcserror_s(buffer: GuestPtr<u16>, size: usize, prefix: GuestPtr<u16>) -> i32 {
-    wcserror_prefixed_s_in(State::App, buffer, size, prefix)
+    error_prefixed_s_in(State::App, buffer, size, prefix)
 }
 
 twin! {
@@ -537,21 +539,25 @@ twin! {
     _wcserror_s, _o__wcserror_s => wcserror_s_in(buffer: GuestPtr<u16>, size: usize, errnum: i32) -> i32
 }
 
+/// `errno`'s message on stderr, after `prefix` and a colon if there is one.
+fn report(st: State, prefix: &[u8]) {
+    let m = message(st, errno::get_in(st));
+    stdio::with(st, stdio::stderr(st), stdio::Usage::WRITE, (), |s| {
+        if !prefix.is_empty() {
+            s.put(prefix);
+            s.put(b": ");
+        }
+        s.put(&m[..m.len() - 1]);
+        s.put(b"\n");
+        s.flush();
+    });
+}
+
 /// `void perror(const char *prefix)`: "prefix: message\n" on stderr.
 #[unsafe(no_mangle)]
 pub extern "C" fn perror(prefix: GuestPtr<u8>) {
-    let m = message(errno::get());
-    let err = crate::stdio::__acrt_iob_func(2);
-    crate::stdio::with(err, (), |s| {
-        let text = if prefix.is_null() { &[][..] } else { cstr(prefix) };
-        if !text.is_empty() {
-            s.write(prefix.addr(), text.len() as u64);
-            s.write(b": ".as_ptr() as u64, 2);
-        }
-        s.write(m.as_ptr() as u64, m.len() as u64 - 1);
-        s.write_byte(b'\n');
-        s.flush();
-    });
+    let text = if prefix.is_null() { &[] } else { cstr(prefix) };
+    report(State::App, text);
 }
 
 /// `_wperror` (D893, Learn "perror, _wperror"): `perror` with a wide
@@ -560,21 +566,8 @@ pub extern "C" fn perror(prefix: GuestPtr<u8>) {
 /// form). The message is the one for `st`'s `errno`; the twin reads the OS
 /// state's. Written to `stderr`, the one stream table (D888).
 fn wperror_in(st: State, prefix: GuestPtr<u16>) {
-    let m = message(errno::get_in(st));
-    let err = crate::stdio::__acrt_iob_func(2);
     let text = if prefix.is_null() { None } else { narrow_text(st, crate::locale::codepage_in(st), prefix) };
-    crate::stdio::with_in(st, err, (), |s| {
-        if let Some(text) = &text {
-            let text = cstr(text.ptr());
-            if !text.is_empty() {
-                s.write_in(st, text.as_ptr() as u64, text.len() as u64);
-                s.write_in(st, b": ".as_ptr() as u64, 2);
-            }
-        }
-        s.write_in(st, m.as_ptr() as u64, m.len() as u64 - 1);
-        s.write_in(st, b"\n".as_ptr() as u64, 1);
-        s.flush_in(st);
-    });
+    report(st, text.as_ref().map_or(&[], |text| cstr(text.ptr())));
 }
 
 twin! {
@@ -599,13 +592,13 @@ pub extern "C" fn wcsnlen(s: GuestPtr<u16>, n: usize) -> usize {
 /// `int wcscmp(const wchar_t *a, const wchar_t *b)`
 #[unsafe(no_mangle)]
 pub extern "C" fn wcscmp(a: GuestPtr<u16>, b: GuestPtr<u16>) -> i32 {
-    wcmp(a, b, usize::MAX)
+    wcmp(a, b)
 }
 
 /// `int wcsncmp(const wchar_t *a, const wchar_t *b, size_t n)`
 #[unsafe(no_mangle)]
 pub extern "C" fn wcsncmp(a: GuestPtr<u16>, b: GuestPtr<u16>, n: usize) -> i32 {
-    wcmp(a, b, n)
+    wncmp(a, b, n)
 }
 
 twin! {
@@ -889,14 +882,14 @@ pub extern "C" fn iswblank(c: u16) -> i32 {
 
 /// `__pwctype_func`'s table: `_pwctype`, the classes of the wide
 /// characters 0 to 255 (D894), filled at attach from `iswctype`'s classes.
-static PWCTYPE: [AtomicU16; 256] = [PCTYPE_ZERO; 256];
+static PWCTYPE: [AtomicU16; 256] = [const { AtomicU16::new(0) }; 256];
 
 /// `const unsigned short *__pwctype_func(void)` (D894): `_pwctype`, the
 /// class bits of the wide characters 0 to 255; the same in every locale, as
 /// `iswctype` (D889).
 #[unsafe(no_mangle)]
 pub extern "C" fn __pwctype_func() -> GuestPtr<u16> {
-    GuestPtr::new(PWCTYPE[0].as_ptr() as u64)
+    ptr::start_of(&PWCTYPE).cast()
 }
 
 twin! {
@@ -980,5 +973,5 @@ pub extern "C" fn __sys_errlist() -> GuestPtr<GuestPtr<u8>> {
 /// `int *__sys_nerr(void)`: the number of entries of `_sys_errlist`.
 #[unsafe(no_mangle)]
 pub extern "C" fn __sys_nerr() -> GuestPtr<i32> {
-    GuestPtr::new(NERR.as_ptr() as u64)
+    variable(&NERR)
 }

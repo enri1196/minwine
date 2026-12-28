@@ -1,0 +1,3 @@
+observe _wfopen, ccs=: 1
+observe _wsopen, Unicode text: 1
+119 checks, 0 failures

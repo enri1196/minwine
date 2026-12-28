@@ -1,0 +1,5 @@
+FAIL legacy refreshes public object
+FAIL D192 same locale rebuild
+FAIL D192 minwine contract: global generation refresh
+FAIL D192 minwine contract: init generation
+failures 0x4

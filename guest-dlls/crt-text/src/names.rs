@@ -12,11 +12,11 @@ use guest_common::field;
 use guest_common::ptr::{GuestPtr, start_of, start_of_mut};
 
 use crate::block::Block;
-use crate::environ::NoMemory;
+use crate::environ::{NoMemory, own_text};
 use crate::errno::{self, EACCES, EEXIST, EINVAL, ENOENT, ERANGE};
 use crate::imports::*;
 use crate::locale::file_codepage_in;
-use crate::unit::{Unit, copy_units, length_within};
+use crate::unit::{Unit, copy_units, length_within, touch};
 use crate::{Crt, invalid};
 
 const INVALID_ATTRIBUTES: u32 = u32::MAX;
@@ -76,6 +76,9 @@ pub trait NameUnit: Unit {
     /// ([`with_wide_in`]), a wide one is used as it is. `None`, recorded in `st`,
     /// when it does not convert.
     fn with_wide<T>(st: impl Crt, name: GuestPtr<Self>, f: impl FnOnce(GuestPtr<u16>) -> T) -> Option<T>;
+    /// A copy of `name` in UTF-16, which the program cannot change; `None`, recorded in
+    /// `st`, when it does not convert.
+    fn wide_copy<S: Crt>(st: S, name: GuestPtr<Self>) -> Option<Block<S, u16>>;
     /// The units `text` takes in this width with its NUL, in the code page `cp`;
     /// 0 when it does not convert.
     fn needed(cp: u32, text: GuestPtr<u16>) -> usize;
@@ -87,6 +90,10 @@ pub trait NameUnit: Unit {
 impl NameUnit for u8 {
     fn with_wide<T>(st: impl Crt, name: GuestPtr<u8>, f: impl FnOnce(GuestPtr<u16>) -> T) -> Option<T> {
         widen_in(st, name).map(|wide| f(wide.ptr()))
+    }
+
+    fn wide_copy<S: Crt>(st: S, name: GuestPtr<u8>) -> Option<Block<S, u16>> {
+        widen_in(st, name)
     }
 
     fn needed(cp: u32, text: GuestPtr<u16>) -> usize {
@@ -103,6 +110,10 @@ impl NameUnit for u8 {
 impl NameUnit for u16 {
     fn with_wide<T>(_: impl Crt, name: GuestPtr<u16>, f: impl FnOnce(GuestPtr<u16>) -> T) -> Option<T> {
         Some(f(name))
+    }
+
+    fn wide_copy<S: Crt>(st: S, name: GuestPtr<u16>) -> Option<Block<S, u16>> {
+        own_text(st, name)
     }
 
     fn needed(_: u32, text: GuestPtr<u16>) -> usize {
@@ -397,8 +408,8 @@ fn next_tmpnam<S: Crt>(out: &mut [u16; 300], wide: bool) -> Option<usize> {
 
 /// `tmpnam_s` and `_wtmpnam_s` (D893, Learn "tmpnam_s, _wtmpnam_s") in CRT
 /// state `st`: a NULL `str` is an invalid parameter (`EINVAL`); a buffer
-/// too small for the name is `ERANGE`, the buffer unchanged and no handler
-/// (Learn's table names no handler for it; inferred). The narrow name is
+/// too small for the name is `ERANGE` with an empty string and no handler
+/// (native run C12). The narrow name is
 /// in the file code page of `st`'s locale. The twins share the plain
 /// functions' counters (D897).
 pub fn tmpnam_s_at<S: Crt, U: NameUnit>(st: S, str: GuestPtr<U>, size: usize) -> i32 {
@@ -413,38 +424,49 @@ pub fn tmpnam_s_at<S: Crt, U: NameUnit>(st: S, str: GuestPtr<U>, size: usize) ->
     // Asked first: a conversion that does not fit writes a part.
     let cp = file_codepage_in(st);
     let need = U::needed(cp, start_of(&name));
+    // What Windows leaves of its question whether there is such a file (native run C11,
+    // for a buffer that is too small).
+    st.doserrno().write(ERROR_FILE_NOT_FOUND);
     if need == 0 || need > size || !U::store(cp, str, need, start_of(&name)) {
+        if size > 0 {
+            str.write(U::NUL);
+        }
         errno::set_in(st, ERANGE);
         return ERANGE;
     }
     0
 }
 
+const ERROR_FILE_NOT_FOUND: u32 = 2;
+
 /// The longest path `_searchenv` composes, in UTF-16 units.
 const SEARCH_MAX: usize = 1024;
-
-/// What a search for a file found.
-enum Search {
-    /// The path is in the buffer.
-    Found,
-    /// Not in the current directory, and the variable is not defined.
-    NoVariable,
-    NotFound,
-}
 
 /// Look for the wide name `file` (D893, Learn "_searchenv_s"): first in
 /// the current directory (its full path), then in each `;`-separated
 /// directory of the wide list `dirs` (that directory, a `\` when it has no
 /// separator at its end, and the name). `dirs` is NULL when the variable is
-/// not defined.
-fn search_wide(file: GuestPtr<u16>, dirs: GuestPtr<u16>, out: &mut [u16; SEARCH_MAX]) -> Search {
+/// not defined. Whether the path is in `out`.
+fn search_wide(
+    file: GuestPtr<u16>,
+    dirs: GuestPtr<u16>,
+    out: &mut [u16; SEARCH_MAX],
+    missed: &mut Option<u32>,
+) -> bool {
     let at = start_of_mut(out);
+    let mut there = || {
+        let found = GetFileAttributesW(at) != INVALID_ATTRIBUTES;
+        if !found {
+            *missed = Some(GetLastError());
+        }
+        found
+    };
     let n = GetFullPathNameW(file, SEARCH_MAX as u32, at, GuestPtr::null()) as usize;
-    if n > 0 && n < SEARCH_MAX && GetFileAttributesW(at) != INVALID_ATTRIBUTES {
-        return Search::Found;
+    if n > 0 && n < SEARCH_MAX && there() {
+        return true;
     }
     if dirs.is_null() {
-        return Search::NoVariable;
+        return false;
     }
     let flen = u16::length(file);
     let mut i = 0usize;
@@ -469,13 +491,13 @@ fn search_wide(file: GuestPtr<u16>, dirs: GuestPtr<u16>, out: &mut [u16; SEARCH_
                     out[end - start + sep + k] = file.add(k).read();
                 }
                 out[len] = 0;
-                if GetFileAttributesW(at) != INVALID_ATTRIBUTES {
-                    return Search::Found;
+                if there() {
+                    return true;
                 }
             }
         }
         if dirs.add(i).read() == 0 {
-            return Search::NotFound;
+            return false;
         }
         i += 1;
     }
@@ -484,12 +506,11 @@ fn search_wide(file: GuestPtr<u16>, dirs: GuestPtr<u16>, out: &mut [u16; SEARCH_
 /// `_searchenv_s` and `_wsearchenv_s` in `st` (D893, Learn "_searchenv_s,
 /// _wsearchenv_s"). A NULL `pathname` or `filename`, or a size of 0, is an
 /// invalid parameter (`EINVAL`, the buffer unchanged). An empty `filename`
-/// is `ENOENT`. `value` is the variable's, a copy; `None`, one that is
-/// not defined, leaves `pathname` unchanged and returns 0 (Learn), but in msvcrt
-/// is a file found nowhere (native run 52106714478, D1418). A file found nowhere
-/// leaves an empty string and returns `ENOENT` (inferred: Learn says only
-/// the empty string). A path too long for `pathname` leaves an empty
-/// string and is `ERANGE` through the handler (inferred, as `_wmakepath_s`).
+/// is `ENOENT`. `value` is the variable's, a copy; `None` when that is not defined.
+/// A file found nowhere, without the variable too (native runs 52106714478, D1418,
+/// and C11; Learn has 0 for that), leaves an empty string and returns `ENOENT`. A
+/// path too long for `pathname` leaves an empty string and is `ERANGE`, no invalid
+/// parameter (native run C11).
 /// Narrow names convert with the file code page of `st`'s locale (D890).
 pub fn searchenv_s_at<S: Crt, U: NameUnit>(
     st: S,
@@ -502,6 +523,7 @@ pub fn searchenv_s_at<S: Crt, U: NameUnit>(
         return invalid::fail_in(st, EINVAL);
     }
     let empty = || path.write(U::NUL);
+    touch(file);
     if file.read() == U::NUL {
         empty();
         errno::set_in(st, ENOENT);
@@ -512,22 +534,25 @@ pub fn searchenv_s_at<S: Crt, U: NameUnit>(
         return errno::ENOMEM;
     };
     let mut out = [0u16; SEARCH_MAX];
+    let mut missed = None;
     let found = U::with_wide(st, file, |file| match &value {
-        None => Some(search_wide(file, GuestPtr::null(), &mut out)),
-        Some(value) => U::with_wide(st, value.ptr(), |dirs| search_wide(file, dirs, &mut out)),
+        None => Some(search_wide(file, GuestPtr::null(), &mut out, &mut missed)),
+        Some(value) => U::with_wide(st, value.ptr(), |dirs| search_wide(file, dirs, &mut out, &mut missed)),
     });
-    match found.flatten().unwrap_or(Search::NotFound) {
-        Search::Found => {}
-        Search::NoVariable if !S::LEGACY_TEXT => return 0,
-        Search::NoVariable | Search::NotFound => {
-            empty();
-            errno::set_in(st, ENOENT);
-            return ENOENT;
-        }
+    // What the last place without the file answered stays in `_doserrno`, also when a later
+    // one has it (native run C22).
+    if let Some(e) = missed {
+        st.doserrno().write(e);
+    }
+    if found.flatten() != Some(true) {
+        empty();
+        errno::set_in(st, ENOENT);
+        return ENOENT;
     }
     if !U::store(file_codepage_in(st), path, size, start_of(&out)) {
         empty();
-        return invalid::fail_with(st, ERANGE, ERANGE);
+        errno::set_in(st, ERANGE);
+        return ERANGE;
     }
     0
 }

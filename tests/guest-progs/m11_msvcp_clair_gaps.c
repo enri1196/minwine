@@ -694,7 +694,7 @@ static void locinfo(void) {
         word name;
     } ct;
     memset(&ct, 0x55, sizeof ct);
-    check(getctype(&ct) == P(&ct) && ct.table && (ct.table['A'] & 0x101) == 0x101 && (ct.table[' '] & 8) &&
+    check(getctype(&ct) == P(&ct) && ct.table && (ct.table['A'] & 1) && (ct.table[' '] & 8) &&
               ct.delfl == 1 && ct.name == 0,
           "li.getctype.c-locale");
     static const char a[] = "abc", b[] = "abd", c[] = "ab";

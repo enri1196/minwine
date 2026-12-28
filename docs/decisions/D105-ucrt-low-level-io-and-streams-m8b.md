@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M8b
-- **Amended by:** —
+- **Amended by:** D1463
 - **Superseded by:** —
 
 - **Descriptors.** A table of descriptors over HANDLEs, with flags for

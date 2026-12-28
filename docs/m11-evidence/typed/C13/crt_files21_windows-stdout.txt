@@ -1,0 +1,21 @@
+_dup bad descriptor: handler, EBADF: ok
+_dup2 bad target: handler, EBADF: ok
+_wgetcwd maxlen 0: NULL, handler, EINVAL: ok
+_findfirst64i32 NULL: -1, handler, EINVAL: ok
+_findfirst64i32 NULL data: -1, handler, EINVAL: ok
+_findnext64i32 handle -1: handler, EINVAL: ok
+run 42213276670: _mkdir(NULL): ENOENT, error 3, no handler: ok
+run 42213276670: _mkdir existing EEXIST: ok
+_locking conflict: EACCES, no handler: ok
+_locking unlock of an unlocked region: EACCES: ok
+_locking bad mode: tries to lock, EACCES: ok
+choice: _locking negative count: handler, EINVAL: ok
+choice: _fsopen unknown share flag: NULL, handler, EINVAL: ok
+native fixture created: ok
+run 42213276670: unknown flag string: ok
+run 42213276670: freopen_s NULL path EBADF: ok
+run 42213276670: wchmod independent attribute: ok
+run 42213276670: wchmod independent attribute: ok
+run 42213276670: wchmod independent attribute: ok
+3 GiB independent file size: ok
+run 42213276670: wstat64i32 overflow zero size: ok

@@ -1,8 +1,10 @@
 // level: crt
 // D214, D49. Windows Server 2025 build 26100: CMP run 42263530257
 // (source dc8a15c); all 40 XFRM keys/required/ret from run 42259262682.
-// Exact/short copies below test the user-selected D212 default, not native
-// evidence. Other locales and nonzero CompareStringW flags retain behavior.
+// A key that does not fit with its NUL leaves an empty text and ERANGE: run
+// 52264620469 (docs/m11-evidence/typed/C26), which replaces the D212 default
+// that stood here. Other locales and nonzero CompareStringW flags retain behavior.
+#include <errno.h>
 #include <locale.h>
 #include <stdio.h>
 #include <wchar.h>
@@ -92,17 +94,19 @@ int main(void) {
             for (unsigned c=0;c<sizeof counts/sizeof counts[0];++c) {
                 size_t count=counts[c];
                 for(unsigned j=0;j<66;++j)dst[j]=0xbeef;
+                errno=77;
                 check("ret",i,wcsxfrm(dst,keys[i].input,count)==keys[i].ret);
-                size_t copied=count<n?count:n;
-                for(size_t j=0;j<copied;++j)check("key",i,dst[j]==keys[i].key[j]);
-                if(count>n)check("NUL default",i,dst[n]==0);
-                for(size_t j=count;j<66;++j)check("guard",i,dst[j]==0xbeef);
+                const int fits=count>n;
+                check("errno",i,errno==(fits?77:ERANGE));
+                if(fits)for(size_t j=0;j<n;++j)check("key",i,dst[j]==keys[i].key[j]);
+                check("NUL",i,dst[fits?n:0]==0);
+                for(size_t j=fits?count:1;j<66;++j)check("guard",i,dst[j]==0xbeef);
             }
         }
     }
     // A category reset restores identity independently of CTYPE.
     check("reset COLLATE",0,setlocale(LC_COLLATE,"C")!=NULL);
     check("identity restored",0,wcsxfrm(dst,L"abc",64)==3 && wcscmp(dst,L"abc")==0);
-    printf("D214: 14 CMP pairs, 40 keys, sizing defaults and scope: %s\n",failed?"FAILED":"ok");
+    printf("D214: 14 CMP pairs, 40 keys, sizing and scope: %s\n",failed?"FAILED":"ok");
     return failed;
 }

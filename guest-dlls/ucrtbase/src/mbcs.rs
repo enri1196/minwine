@@ -75,8 +75,10 @@ pub fn casemap(st: State) -> &'static [AtomicU8; 256] {
 
 /// Called from `DLL_PROCESS_ATTACH`: both states' tables for page 0.
 pub fn init() {
-    refresh(State::App);
-    refresh(State::Os);
+    for st in [State::App, State::Os] {
+        crate::locale::start_mbcp(st);
+        refresh(st);
+    }
 }
 
 twin! {
@@ -323,14 +325,14 @@ mb_l! {
 
 mb_l! {
     /// `int _mbscoll(const unsigned char *string1, const unsigned char
-    /// *string2)`: `_mbscmp`'s order.
-    _mbscoll, _o__mbscoll, _mbscoll_l, _o__mbscoll_l => mbscmp_in(a: GuestPtr<u8>, b: GuestPtr<u8>) -> i32
+    /// *string2)`: `strcoll`'s order.
+    _mbscoll, _o__mbscoll, _mbscoll_l, _o__mbscoll_l => mbscoll_in(a: GuestPtr<u8>, b: GuestPtr<u8>) -> i32
 }
 
 mb_l! {
     /// `int _mbsicoll(const unsigned char *string1, const unsigned char
-    /// *string2)`: `_mbsicmp`'s order.
-    _mbsicoll, _o__mbsicoll, _mbsicoll_l, _o__mbsicoll_l => mbsicmp_in(a: GuestPtr<u8>, b: GuestPtr<u8>) -> i32
+    /// *string2)`: `_stricoll`'s order.
+    _mbsicoll, _o__mbsicoll, _mbsicoll_l, _o__mbsicoll_l => mbsicoll_in(a: GuestPtr<u8>, b: GuestPtr<u8>) -> i32
 }
 
 macro_rules! ncompares {

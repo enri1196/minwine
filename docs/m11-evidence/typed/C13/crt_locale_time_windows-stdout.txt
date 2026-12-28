@@ -1,0 +1,7 @@
+FAIL same locale refreshes caller object
+FAIL count overflow
+FAIL count overflow wide
+FAIL NULL source
+FAIL D192 setlocale refreshes retained numeric object
+FAIL setlocale refreshes public monetary object
+failures 6
