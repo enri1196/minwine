@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-28
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1495
 - **Superseded by:** —
 
 combase's `PropVariantCopy` and `PropVariantClear` take the types that D1487 had left, as Windows does with real values
