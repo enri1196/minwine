@@ -36,6 +36,7 @@ fn matches(name: &(impl Text + ?Sized), n_len: usize, spec: &(impl Text + ?Sized
 const STAR: u16 = b'*' as u16;
 const ANY: u16 = b'?' as u16;
 const DOT: u16 = b'.' as u16;
+const SPACE: u16 = b' ' as u16;
 
 fn is_wild(c: u16) -> bool {
     c == STAR || c == ANY
@@ -47,7 +48,8 @@ fn is_everything(spec: &(impl Text + ?Sized), from: usize, end: usize) -> bool {
 }
 
 /// Whether the whole `name` matches `spec[from..end]`. A `*` that is not the
-/// last one starts what follows it at a character of the name, never at its end.
+/// last one starts what follows it at a character of the name, never at its end,
+/// and with a last `.*` after it takes the rest of the name, dot or not.
 fn glob(
     name: &(impl Text + ?Sized),
     spec: &(impl Text + ?Sized),
@@ -63,16 +65,19 @@ fn glob(
         let s = if p < end { Some(spec.at(p)) } else { None };
         match s {
             Some(STAR) if c != NUL => {
-                if p + 1 == end || is_everything(spec, p + 1, end) {
+                if p + 1 == end || is_everything(spec, p, end) || is_everything(spec, p + 1, end) {
                     return true;
                 }
                 p += 1;
                 star = Some((p, n));
                 continue;
             }
-            // Nothing is left of the name.
+            // Nothing is left of the name: a last `*` of the pattern is not missed,
+            // nor is the space of a last `*. `.
             _ if c == NUL => {
-                return s.is_none() || (p + 1 == end && s == Some(STAR) && (p == from || spec.at(p - 1) != STAR));
+                let before = |n, c| p >= from + n && spec.at(p - n) == c;
+                let missed = |s| (s == STAR && !before(1, STAR)) || (s == SPACE && before(1, DOT) && before(2, STAR));
+                return s.is_none_or(|s| p + 1 == end && missed(s));
             }
             Some(s) if s == ANY || s == c || fold(s) == fold(c) => (n, p) = (n + 1, p + 1),
             _ => {
@@ -110,7 +115,7 @@ fn matches_one(
 /// `PathMatchSpec`: whether `name` matches one of the `;`-separated patterns of
 /// `spec`, each without its leading spaces; an empty list matches every name, an
 /// empty pattern the empty one. These rules give every answer of runs
-/// 52351796023 and 52354630882; `fold` makes the cases of a letter one.
+/// 52351796023, 52354630882 and 52358195642; `fold` makes the cases of a letter one.
 pub fn path_match_spec(name: &(impl Text + ?Sized), spec: &(impl Text + ?Sized), fold: impl Fn(u16) -> u16) -> bool {
     if spec.at(0) == NUL {
         return true;

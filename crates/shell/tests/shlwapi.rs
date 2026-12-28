@@ -112,6 +112,7 @@ const KEYS: Probe = run!("C42", "m11_shlwapi_probe2");
 const NAMES: Probe = run!("C43", "m11_shlwapi_probe2");
 const C43: Probe = run!("C43", "m11_shlwapi_probe4");
 const C44: Probe = run!("C44", "m11_shlwapi_probe5");
+const C45: Probe = run!("C45", "m11_shlwapi_probe6");
 
 fn hex(words: &str) -> Vec<u32> {
     words.split_whitespace().map(|w| u32::from_str_radix(w, 16).unwrap()).collect()
@@ -176,6 +177,9 @@ fn patterns() {
     }
     for form in ["endsA", "endsW"] {
         table(&C44.list("*const files[] ="), &C44.list("*const specs[] ="), &C44.answers(form, "end "));
+    }
+    for form in ["patternsA", "patternsW"] {
+        table(&C45.list("T *const files[] ="), &C45.list("T *const specs[] ="), &C45.answers(form, "pattern "));
     }
     let pairs = C41.list("*const specs[][2] =");
     let ours: Vec<_> =
@@ -291,6 +295,10 @@ enum Arg {
     /// A text of the call's own width.
     Own(&'static str),
     Other(&'static str),
+    /// The text of a structure with a count, and whether that text is wide.
+    Counted(&'static str, bool),
+    /// A text whose reading ends the test.
+    Bad,
 }
 
 struct Print<'a> {
@@ -313,7 +321,8 @@ impl Call for Print<'_> {
     fn text(&mut self, wide: bool) -> Option<Vec<u16>> {
         let (text, is_wide) = match *self.args.next().expect("an argument") {
             Arg::Null => return None,
-            Arg::N(_) => panic!("a text asked where a number is"),
+            Arg::N(_) | Arg::Counted(..) => panic!("a text asked where something else is"),
+            Arg::Bad => panic!("a text read after the end of the room"),
             Arg::Narrow(t) => (t, false),
             Arg::Wide(t) => (t, true),
             Arg::Own(t) => (t, self.wide),
@@ -324,6 +333,18 @@ impl Call for Print<'_> {
         Some(
             text.encode_utf16().flat_map(|c| if is_wide && !wide { vec![c & 0xFF, c >> 8] } else { vec![c] }).collect(),
         )
+    }
+    fn counted(&mut self, wide: bool) -> Option<(Vec<u16>, usize)> {
+        let (text, is_wide) = match *self.args.next().expect("an argument") {
+            Arg::Null => return None,
+            Arg::Counted(text, is_wide) => (text, is_wide),
+            _ => panic!("a counted text asked where something else is"),
+        };
+        assert!(is_wide || !wide);
+        let bytes = |c| if is_wide && !wide { vec![c & 0xFF, c >> 8] } else { vec![c] };
+        let text: Vec<u16> = text.encode_utf16().flat_map(bytes).collect();
+        let n = text.len();
+        Some((text, n))
     }
     fn unit(&self, text: &Vec<u16>, i: usize) -> u16 {
         text.get(i).copied().unwrap_or(0)
@@ -353,7 +374,7 @@ fn printed(format: &str, args: &[Arg], wide: bool, room: usize) -> (i32, String)
 
 #[test]
 fn formats() {
-    use Arg::{N, Narrow, Null, Other, Own, Wide};
+    use Arg::{Bad, Counted, N, Narrow, Null, Other, Own, Wide};
     let t = Own("text");
     let n = N(42);
     let cases: &[(&str, &[Arg])] = &[
@@ -454,6 +475,31 @@ fn formats() {
         assert!(C41.answers(form, "%#010x: ")[0].starts_with("19 [0x000000ab|000000AB."));
     }
     assert_eq!(seen, 2 * cases.len());
+    let (bytes, units) = (Counted("abc", false), Counted("uvw", true));
+    let more: &[(&str, &str, &[Arg], usize)] = &[
+        ("%Z of bytes", "%Z|", &[bytes], 40),
+        ("%hZ", "%hZ|", &[bytes], 40),
+        ("%wZ", "%wZ|", &[units], 40),
+        ("%lZ", "%lZ|", &[units], 40),
+        ("%5.2Z", "%5.2Z|", &[bytes], 40),
+        ("%Z of NULL", "%Z|%d", &[Null, N(7)], 40),
+        ("%N", "%N|%d", &[N(5)], 40),
+        ("%n", "a%n|%d", &[N(0)], 40),
+        ("%#.0o", "%#.0o|%#.0x|%d", &[N(0), N(0), N(7)], 40),
+        ("%05.2s", "%05.2s|%05c|", &[t, N(0x63)], 40),
+        ("out of room, then bad", "abcdef%s", &[Bad], 3),
+        ("a text that ends the room", "%s", &[Own("abcd")], 4),
+        ("a width beyond the room", "%8d", &[N(5)], 4),
+        ("a pointer", "%p|%P|", &[N(0xAB)], 40),
+    ];
+    for (form, wide) in [("printsA", false), ("printsW", true)] {
+        for (what, format, args, room) in more {
+            // The probe gave `%N|%d` a second number that nothing asked for.
+            let (n, text) = printed(format, args, wide, *room);
+            let native = C45.answers(form, &format!("{what}: "))[0];
+            assert!(native.starts_with(format!("{n} {}", &text[..text.len() - 1]).as_str()), "{what}: {native}");
+        }
+    }
     // The address has the digits of the program's width.
     let mut call = Print { args: [N(0xABCD)].iter(), wide: true, out: Vec::new(), room: 40 };
     let format: Vec<u16> = "%#p".encode_utf16().collect();
@@ -484,6 +530,17 @@ fn times_ago() {
             seen += 1;
         }
         assert_eq!(seen, 38);
+    }
+    for (form, marks) in [("hoursA", "??"), ("hoursW", "\\x200f\\x200e")] {
+        for line in C45.part(form) {
+            let (clock, rest) = line.split_once(" less ").unwrap();
+            let clock = clock.split(':').fold(0, |s, part| s * 60 + part.parse::<u64>().unwrap());
+            let (minutes, native) = rest.split_once(" minutes: ").unwrap();
+            let now = day + clock * SECOND + SECOND / 2;
+            let (n, unit) = dates::ago(now - minutes.parse::<u64>().unwrap() * 60 * SECOND, now).unwrap();
+            assert!(native.ends_with(&format!("[{marks}{n}{unit}]")), "{line}");
+        }
+        assert_eq!(C45.part(form).len(), 42);
     }
     for (flags, date, time) in [
         (0, "\u{200E}", "\u{200F}\u{200E}"),
@@ -570,4 +627,41 @@ fn deletions() {
         n += 1;
     }
     assert_eq!(n, 24);
+}
+
+/// The programs of the verbs' commands, on a machine that has Windows' own and no other.
+#[test]
+fn programs() {
+    let (_, verbs) = C45.source.split_once("verbs[][2] = {").unwrap();
+    let mut n = 0;
+    for verb in verbs[..verbs.find("};").unwrap()].lines().filter_map(|l| l.trim().strip_prefix("{L\"")) {
+        let (name, command) = verb.split_once("\", L\"").unwrap();
+        let command = command.strip_suffix("\"},").unwrap().replace("\\\"", "\"").replace("\\\\", "\\");
+        let command = wide(&command.replace("%SystemRoot%", "C:\\Windows"));
+        let native = |what: u32| C45.answers("strings", &format!("flags 0, string {what} of .m11cmd by {name}: "))[0];
+        let program = assoc::program(&command);
+        let file = String::from_utf16(&command[program.name.clone()]).unwrap();
+        let found = match file.as_str() {
+            "cmd" | "cmd.exe" => Some(r"C:\Windows\system32\cmd.exe".to_owned()),
+            "shell32.dll" => Some(r"C:\Windows\system32\shell32.dll".to_owned()),
+            f if f.starts_with(r"C:\Windows") => Some(file.clone()),
+            _ => None,
+        };
+        let answer = |text: Option<String>, error: u32| match text {
+            _ if command.is_empty() => ("80070483".to_owned(), "[]".to_owned()),
+            Some(text) => ("0".into(), format!("[{text}]")),
+            None => (format!("{error:x}"), "[]".into()),
+        };
+        let stem = found.as_ref().map(|f| String::from_utf16(assoc::stem(&wide(f))).unwrap());
+        // The verb `plain` names its DDE application.
+        let stem = if name == "plain" { Some("m11app".into()) } else { stem };
+        let icon = found.clone().or(program.quoted.then(|| file.clone()));
+        for (what, text) in [(2, found), (9, stem), (23, icon)] {
+            let (status, text) = answer(text, program.error());
+            let line = native(what);
+            assert!(line.starts_with(&format!("{status} (")) && line.ends_with(&text), "{name} {what}: {line}");
+            n += 1;
+        }
+    }
+    assert_eq!(n, 33);
 }

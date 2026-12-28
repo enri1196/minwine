@@ -1,7 +1,7 @@
-//! `wnsprintf`'s formats (D1467), as runs 52348517945 and 52354630882 show them: the
+//! `wnsprintf`'s formats (D1467), as runs 52348517945, 52354630882 and 52358195642 show them: the
 //! flags `-`, `+`, a space, `0` and `#`, a width and a precision with their `*`, the
 //! sizes `h`, `l`, `ll`, `w`, `I`, `I32`, `I64`, `j`, `t` and `z`, and the types c, C, d,
-//! i, o, p, s, S, u, x and X. The caller fetches the arguments, reads the texts and
+//! i, o, p, s, S, u, x, X and Z. The caller fetches the arguments, reads the texts and
 //! keeps the output's limit. user32's `wsprintf` knows fewer: [`crate::printf`].
 
 use core::ops::ControlFlow;
@@ -25,6 +25,9 @@ pub trait Call {
     fn pointer(&mut self) -> u64;
     /// The next argument as a text of UTF-16 or of bytes, `None` for NULL.
     fn text(&mut self, wide: bool) -> Option<Self::Source>;
+    /// The next argument as the text of an `ANSI_STRING` or a `UNICODE_STRING`, with its
+    /// count of units; `None` for no structure or no text in it.
+    fn counted(&mut self, wide: bool) -> Option<(Self::Source, usize)>;
     fn unit(&self, text: &Self::Source, i: usize) -> u16;
     /// Write a character, a UTF-16 unit or a byte of the ANSI code page.
     fn push(&mut self, c: u16, wide: bool) -> Room;
@@ -53,6 +56,8 @@ struct Spec {
     short: bool,
     /// `l` and `w`.
     long: bool,
+    /// `w`, which alone makes a counted text wide.
+    wide: bool,
     big: bool,
 }
 
@@ -110,10 +115,11 @@ fn spec(fmt: &(impl Text + ?Sized), f: &mut usize, form: Form, call: &mut impl C
                 s.big = true;
                 *f += 1;
             }
-            Ok(b'l' | b'w') => s.long = true,
+            Ok(b'l') => s.long = true,
+            Ok(b'w') => (s.long, s.wide) = (true, true),
             Ok(b'j') => s.big = true,
             Ok(b't' | b'z') => s.big |= form.wide_pointers,
-            // Modifiers without a meaning here; that `N` is one is inferred from `F`.
+            // Modifiers without a meaning here.
             Ok(b'L' | b'F' | b'N') => {}
             Ok(b'I') if holds(fmt, *f + 1, "64") => {
                 s.big = true;
@@ -159,6 +165,7 @@ pub fn format(fmt: &(impl Text + ?Sized), form: Form, call: &mut impl Call) -> R
         match u8::try_from(kind) {
             Ok(b'c' | b'C') => character(wide(b'C'), &s, form, call)?,
             Ok(b's' | b'S') => string(wide(b'S'), &s, form, call)?,
+            Ok(b'Z') => counted(&s, form, call)?,
             Ok(kind @ (b'd' | b'i' | b'o' | b'u' | b'x' | b'X' | b'p')) => integer(kind, &s, form, call)?,
             _ => call.push(kind, form.wide)?,
         }
@@ -180,15 +187,32 @@ fn character(wide: bool, s: &Spec, form: Form, call: &mut impl Call) -> Room {
     fill(false, 1, s, form, call)
 }
 
+/// What stands for a text that is not there, `most` characters of it.
+fn no_text(most: usize, s: &Spec, form: Form, call: &mut impl Call) -> Room {
+    let null = "(null)".as_bytes();
+    let null = &null[..most.min(null.len())];
+    fill(true, null.len(), s, form, call)?;
+    null.iter().try_for_each(|&b| call.push(ch(b), form.wide))?;
+    fill(false, null.len(), s, form, call)
+}
+
+/// A text with a count: the precision is not looked at, and a NUL is a character like
+/// others, but ends the call where a byte becomes a UTF-16 unit.
+fn counted(s: &Spec, form: Form, call: &mut impl Call) -> Room {
+    let Some((text, n)) = call.counted(s.wide) else { return no_text(usize::MAX, s, form, call) };
+    fill(true, n, s, form, call)?;
+    for i in 0..n {
+        match call.unit(&text, i) {
+            NUL if form.wide && !s.wide => return Room::Break(()),
+            c => call.push(c, s.wide)?,
+        }
+    }
+    fill(false, n, s, form, call)
+}
+
 fn string(wide: bool, s: &Spec, form: Form, call: &mut impl Call) -> Room {
     let most = s.precision.unwrap_or(usize::MAX);
-    let Some(text) = call.text(wide) else {
-        let null = "(null)".as_bytes();
-        let null = &null[..most.min(null.len())];
-        fill(true, null.len(), s, form, call)?;
-        null.iter().try_for_each(|&b| call.push(ch(b), form.wide))?;
-        return fill(false, null.len(), s, form, call);
-    };
+    let Some(text) = call.text(wide) else { return no_text(most, s, form, call) };
     // The characters up to the precision, and none after it: the text need not
     // be terminated then. They are counted first only where blanks precede them.
     if s.width > 0 && !s.left {

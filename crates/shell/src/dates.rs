@@ -64,8 +64,8 @@ pub fn day(time: u64, now: u64) -> Day {
 
 /// How long ago a time of today is: a number and its unit. `None` for the minute
 /// that is, for what is to come and for another day, which show the time. The
-/// minutes are the clock's, so 30 seconds may be one, and 90 minutes are 2 hours (run
-/// 52354630882; that 30 minutes round up is inferred from it).
+/// minutes are the clock's, so 30 seconds may be one, and 90 minutes are 2 hours (runs
+/// 52354630882 and 52358195642).
 pub fn ago(time: u64, now: u64) -> Option<(u64, &'static str)> {
     let minutes = (now / MINUTE).checked_sub(time / MINUTE).filter(|&m| m > 0 && time / DAY == now / DAY)?;
     Some(match (minutes, (minutes + 30) / 60) {
