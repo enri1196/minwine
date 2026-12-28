@@ -77,7 +77,7 @@ otm need-2: ret=360 size=362
   family at 232 "Minwine Test"
   face at 274 "Minwine Test Full"
   style at 258 "Regular"
-  full at 310 "
+  full at 310 "Minwine Test Unique 1.000
 otm bad dc: 0
 A at 32: ret=1 box=14x20 origin=(4,20) inc=(22,0)
 B native at 32: 44 bytes
