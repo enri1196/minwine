@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use com::hr;
 use guest_common::com::{Com, Guid, ISequentialStream};
 use guest_common::object::{self, Enum, Item, check, create};
-use guest_common::ptr::{self, GuestPtr, start_of, start_of_mut};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, Pod, start_of, start_of_mut};
 use guest_common::sync::SpinLock;
 use nt_types::Ptr;
 
@@ -42,27 +42,30 @@ pub fn zeroed(n: usize) -> Result<Vector<u8>, u32> {
     Ok(v)
 }
 
-/// The program's text at `p`, without its NUL.
-pub fn text(p: u64) -> Result<Vector<u16>, u32> {
-    units(p, ptr::wcslen(p))
+/// A copy of the program's `s`.
+pub fn copied_in<T: Pod>(s: GuestSlice<T>) -> Result<Vector<T>, u32> {
+    guest_common::to_vec_in!(s, HEAP).ok_or(hr::E_OUTOFMEMORY)
 }
 
-pub fn units(p: u64, n: usize) -> Result<Vector<u16>, u32> {
-    let mut v = Vec::new_in(HEAP);
-    v.try_reserve_exact(n).map_err(|_| hr::E_OUTOFMEMORY)?;
-    v.extend(ptr::GuestSlice::<u16>::new(ptr::GuestPtr::new(p), n).iter());
-    Ok(v)
-}
-
-/// The program's text, without its NUL. Each unit is read once.
-pub fn read_text(p: GuestPtr<u16>) -> Result<Vector<u16>, u32> {
-    let mut v = Vec::new_in(HEAP);
-    loop {
-        match p.add(v.len()).read_once() {
-            0 => return Ok(v),
-            c => push(&mut v, c)?,
-        }
+/// How many units the program's text has. All are read: a bad address is found
+/// here, before there is something that a crash would lose. Of two texts, both are
+/// measured before the first is copied.
+pub fn text_len(p: GuestPtr<u16>) -> usize {
+    let mut n = 0;
+    while p.add(n).read_once() != 0 {
+        n += 1;
     }
+    n
+}
+
+/// The program's text, without its NUL. Another thread may change it meanwhile:
+/// no more is read than what was measured, and it ends at the first NUL.
+pub fn read_text(p: GuestPtr<u16>) -> Result<Vector<u16>, u32> {
+    let mut v = copied_in(GuestSlice::new(p, text_len(p)))?;
+    if let Some(end) = v.iter().position(|&c| c == 0) {
+        v.truncate(end);
+    }
+    Ok(v)
 }
 
 /// The text and a NUL, for a call that takes an address.

@@ -4,17 +4,17 @@
 use automation::typelib::{Layer, Leaf, Shape, kind, standard, ty};
 use com::hr;
 use com::variant::{scalar_size, vt};
+use guest_common::com::{Guid, IUnknown, Identified};
 use guest_common::object::{Object, Shared};
 use nt_types::Ptr;
 use nt_types::abi::Variant;
 
-use super::Info;
+use super::{Info, Open, Which};
 use crate::base::{HEAP, Vector, copied, push};
 use crate::imports::ProcessHeap;
 
 /// How many names may stand for each other.
 const DEEPEST: usize = 32;
-const IID_IUNKNOWN: [u8; 16] = com::guid::ole(0);
 
 /// A `SAFEARRAY`'s elements or a value.
 #[derive(Clone)]
@@ -22,7 +22,7 @@ pub enum Kind {
     /// A scalar, a `BSTR`, a `DECIMAL` or a `VARIANT`.
     Value(u16),
     /// A pointer to an interface: `VT_DISPATCH` or `VT_UNKNOWN`, and which.
-    Object(u16, [u8; 16]),
+    Object(u16, Guid),
     /// A record or a union.
     Record(Shared<Info>),
 }
@@ -74,11 +74,35 @@ impl Real {
     }
 }
 
-/// A copy of a type, to look at when the library is not locked.
-pub fn copy(s: &Shape<ProcessHeap>) -> Result<Shape<ProcessHeap>, u32> {
-    let mut layers = Vector::new_in(HEAP);
-    add(&mut layers, &s.layers)?;
-    Ok(Shape { layers, leaf: s.leaf })
+/// A described type, to look at when the library is not locked: what it names has a
+/// number, as its place may be another's by then.
+#[derive(Clone)]
+pub struct Shown {
+    layers: Vector<Layer<ProcessHeap>>,
+    leaf: Named,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Named {
+    Simple(u16),
+    Ref(Which),
+}
+
+impl Shown {
+    pub fn of(l: &Open, s: &Shape<ProcessHeap>) -> Result<Shown, u32> {
+        let mut layers = Vector::new_in(HEAP);
+        add(&mut layers, &s.layers)?;
+        let leaf = match s.leaf {
+            Leaf::Simple(t) => Named::Simple(t),
+            Leaf::Ref(t) => Named::Ref(l.which(t)),
+        };
+        Ok(Shown { layers, leaf })
+    }
+
+    /// Whether it is a value of type `t`.
+    pub fn is(&self, t: u16) -> bool {
+        self.layers.is_empty() && self.leaf == Named::Simple(t)
+    }
 }
 
 fn add(to: &mut Vector<Layer<ProcessHeap>>, from: &[Layer<ProcessHeap>]) -> Result<(), u32> {
@@ -98,26 +122,26 @@ fn add(to: &mut Vector<Layer<ProcessHeap>>, from: &[Layer<ProcessHeap>]) -> Resu
 }
 
 /// What a name stands for.
-enum Named {
-    /// Another type of `owner`'s library.
-    Alias(Shape<ProcessHeap>, Shared<Info>),
+enum Meant {
+    /// Another type of the same library.
+    Alias(Shown, Shared<Info>),
     Is(Kind),
     /// An interface: what there is is a pointer to it.
     Interface(Kind),
 }
 
-fn named(i: Shared<Info>) -> Result<Named, u32> {
+fn meant(i: Shared<Info>) -> Result<Meant, u32> {
     Ok(match i.kind()? {
         kind::ALIAS => {
-            let s = i.read(|_, t| t.alias.as_ref().map(copy).transpose())?.ok_or(hr::TYPE_E_INVALIDSTATE)?;
-            Named::Alias(s, i)
+            let s = i.read(|l, t| t.alias.as_ref().map(|s| Shown::of(l, s)).transpose())?;
+            Meant::Alias(s.ok_or(hr::TYPE_E_INVALIDSTATE)?, i)
         }
-        kind::ENUM => Named::Is(Kind::Value(vt::I4)),
-        kind::RECORD | kind::UNION => Named::Is(Kind::Record(i)),
-        kind::INTERFACE | kind::DISPATCH => Named::Interface(object(&i)?),
-        kind::COCLASS => Named::Interface(match i.default_interface()? {
+        kind::ENUM => Meant::Is(Kind::Value(vt::I4)),
+        kind::RECORD | kind::UNION => Meant::Is(Kind::Record(i)),
+        kind::INTERFACE | kind::DISPATCH => Meant::Interface(object(&i)?),
+        kind::COCLASS => Meant::Interface(match i.default_interface()? {
             Some(d) => object(&d)?,
-            None => Kind::Object(vt::UNKNOWN, IID_IUNKNOWN),
+            None => Kind::Object(vt::UNKNOWN, IUnknown::IID),
         }),
         _ => return Err(hr::DISP_E_BADVARTYPE),
     })
@@ -126,23 +150,23 @@ fn named(i: Shared<Info>) -> Result<Named, u32> {
 /// A pointer to interface `i`.
 fn object(i: &Object<Info>) -> Result<Kind, u32> {
     let iid = i.read(|_, t| Ok(t.guid))?;
-    let dispatch =
-        i.kind()? == kind::DISPATCH || i.view()?.find(|t| (t.guid == standard::DISPATCH).then_some(()))?.is_some();
+    let is_dispatch = |t: &super::Type| (t.guid == standard::DISPATCH).then_some(());
+    let dispatch = i.kind()? == kind::DISPATCH || i.view()?.find(|_, t| Ok(is_dispatch(t)))?.is_some();
     Ok(Kind::Object(if dispatch { vt::DISPATCH } else { vt::UNKNOWN }, iid))
 }
 
-/// What `shape` of a type in `owner`'s library is. `DISP_E_BADVARTYPE` for
+/// What a type is that one in `owner`'s library names. `DISP_E_BADVARTYPE` for
 /// what no VARIANT holds.
-pub fn real(owner: &Shared<Info>, shape: Shape<ProcessHeap>) -> Result<Real, u32> {
+pub fn real(owner: &Shared<Info>, shown: Shown) -> Result<Real, u32> {
     let mut owner = owner.clone();
-    let Shape { mut layers, mut leaf } = shape;
+    let Shown { mut layers, mut leaf } = shown;
     let mut names = 0;
     let kind = loop {
         match leaf {
-            Leaf::Simple(t) => {
+            Named::Simple(t) => {
                 break match t {
                     vt::DISPATCH => Kind::Object(t, standard::DISPATCH),
-                    vt::UNKNOWN => Kind::Object(t, IID_IUNKNOWN),
+                    vt::UNKNOWN => Kind::Object(t, IUnknown::IID),
                     vt::INT => Kind::Value(vt::I4),
                     vt::UINT => Kind::Value(vt::UI4),
                     ty::HRESULT => Kind::Value(vt::ERROR),
@@ -150,13 +174,13 @@ pub fn real(owner: &Shared<Info>, shape: Shape<ProcessHeap>) -> Result<Real, u32
                     _ => return Err(hr::DISP_E_BADVARTYPE),
                 };
             }
-            Leaf::Ref(target) => match named(owner.follow(target, false)?)? {
-                Named::Is(k) => break k,
-                Named::Interface(k) => match layers.pop() {
+            Named::Ref(which) => match meant(owner.follow(which, false)?)? {
+                Meant::Is(k) => break k,
+                Meant::Interface(k) => match layers.pop() {
                     Some(Layer::Ptr) => break k,
                     _ => return Err(hr::DISP_E_BADVARTYPE),
                 },
-                Named::Alias(s, i) => {
+                Meant::Alias(s, i) => {
                     add(&mut layers, &s.layers)?;
                     (leaf, owner) = (s.leaf, i);
                     names += 1;

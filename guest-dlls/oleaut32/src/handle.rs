@@ -7,7 +7,10 @@ pub use guest_common::handles::Key as Number;
 pub use guest_common::hwnd::Hwnd;
 
 use com::hr;
+use guest_common::ptr::start_of;
 
+use crate::base::with_nul;
+use crate::imports as k;
 use crate::late::{gdi32, user32};
 
 guest_common::handle_types! {
@@ -93,6 +96,33 @@ impl<H: Freed> Owned<H> {
 impl<H: Freed> Drop for Owned<H> {
     fn drop(&mut self) {
         self.0.free();
+    }
+}
+
+/// A DLL or a program that this keeps loaded.
+#[derive(Debug)]
+pub struct Loaded(HModule);
+
+impl Loaded {
+    /// `LoadLibraryExW`; `None` when there is no such module.
+    pub fn new(name: &[u16], flags: u32) -> Result<Option<Loaded>, u32> {
+        let module = k::LoadLibraryExW(start_of(&with_nul(name)?), Handle::NULL, flags);
+        Ok((!module.is_null()).then_some(Loaded(module)))
+    }
+
+    pub fn get(&self) -> HModule {
+        self.0
+    }
+
+    /// It stays for as long as the process.
+    pub fn keep(self) {
+        core::mem::forget(self);
+    }
+}
+
+impl Drop for Loaded {
+    fn drop(&mut self) {
+        k::FreeLibrary(self.0);
     }
 }
 

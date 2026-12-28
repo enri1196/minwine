@@ -120,6 +120,8 @@ static DWORD WINAPI protects(void *data UNUSED) {
 }
 static __attribute__((noinline)) void one_try(void) {
     if (!__builtin_setjmp(part_back)) ITypeInfo_GetIDsOfNames(made_info, do_names, 1 + PARAMS, page);
+    // No tail call: the frame must be there when a crash comes back to it.
+    __asm__ volatile("");
 }
 /// The program's memory goes while the numbers are written to it: the library
 /// can be used after that crash.
@@ -160,6 +162,7 @@ static void finds(void) {
 static void containing(void) { ITypeInfo_GetContainingTypeLib(thing, &lib, nowhere); }
 static ULONG n_fields;
 static void field_names(void) { n_fields = 3, IRecordInfo_GetFieldNames(mixed_info, &n_fields, nowhere); }
+static void crashes(void) { *(volatile int *)16 = 1; }
 /// `f` crashes, and nothing is lost by it.
 static void loses_nothing(const char *what, void (*f)(void)) {
     static char line[100];
@@ -176,6 +179,8 @@ static void loses_nothing(const char *what, void (*f)(void)) {
 static void nowhere_to_go(void) {
     open_record();
     lib = load(library_file = save_library(L"minwine typed nowhere.tlb")), thing = type_of(lib, &GUID_Thing);
+    // What a first crash allocates.
+    caught("a first crash", crashes);
     loses_nothing("documentation", documents);
     loses_nothing("help-file", documents_file);
     loses_nothing("member", documents_member);
@@ -215,7 +220,6 @@ static void put_order(void) {
     ours("not-there-meanwhile", object_then != UNK(one));
     expect("put-there", mixed->object == UNK(two) && one.count == 0 && two.count == 2);
 }
-static void crashes(void) { *(volatile int *)16 = 1; }
 static void puts_two(void) {
     VARIANT v = var(VT_UNKNOWN, &two);
     IRecordInfo_PutField(mixed_info, INVOKE_PROPERTYPUTREF, mixed, L"object", &v);

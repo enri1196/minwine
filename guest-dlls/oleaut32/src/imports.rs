@@ -20,6 +20,9 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn CompareStringW(
         lcid: u32, flags: u32, a: (crate::ptr::GuestPtr<u16>), an: i32, b: (crate::ptr::GuestPtr<u16>), bn: i32,
     ) -> i32;
+    fn CompareStringOrdinal(
+        a: (crate::ptr::GuestPtr<u16>), an: i32, b: (crate::ptr::GuestPtr<u16>), bn: i32, any_case: u32,
+    ) -> i32;
     fn GetCalendarInfoW(
         lcid: u32, calendar: u32, what: u32, buf: (crate::ptr::GuestPtr<u16>), n: i32,
         value: (crate::ptr::GuestPtr<u32>),
@@ -98,7 +101,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
         n: u32, buf: (crate::ptr::GuestPtr<u16>), file: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<u16>>),
     ) -> u32;
     fn SizeofResource(module: (crate::handle::HModule), resource: (crate::handle::HRsrc)) -> u32;
-    fn GetProcAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>)) -> Ptr as wide;
+    fn GetProcAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>)) -> crate::ptr::GuestPtr<crate::ptr::Code>;
     fn LoadLibraryExW(
         name: (crate::ptr::GuestPtr<u16>), file: (crate::handle::Handle), flags: u32,
     ) -> crate::handle::HModule;

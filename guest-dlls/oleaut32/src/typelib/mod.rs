@@ -28,37 +28,22 @@ use core::ops::Deref;
 use core::sync::atomic::AtomicU32;
 
 use automation::typelib::{self as tl, CodePage, Pick, Target, kind, standard};
-use com::guid::ole;
 use com::hr;
-use guest_common::object::{self, Class, Com, Shared, create as new};
-use guest_common::ptr::{self, GuestPtr, start_of, start_of_mut};
-use guest_common::sync::SpinLock;
+use guest_common::com::{
+    BStr, Com, Guid, ICreateTypeInfo2, ICreateTypeLib2, ITypeComp, ITypeInfo, ITypeInfo2, ITypeLib, ITypeLib2,
+    Identified,
+};
+use guest_common::object::{Class, Implements, Shared, Table, create as new};
+use guest_common::ptr::{GuestPtr, Pod, start_of, start_of_mut};
 use nt_types::Ptr;
 
-use crate::base::{HEAP, Vector, copied, push};
+use crate::base::{HEAP, Vector, copied, push, read_text, touch};
 use crate::bstr::Bstr;
-use crate::imports::{self as k, ProcessHeap};
+use crate::imports::{self as k, ProcessHeap, RwLock};
 
 pub type Library = tl::Library<ProcessHeap>;
 pub type Type = tl::Type<ProcessHeap>;
 pub type Func = tl::Func<ProcessHeap>;
-
-const IID_ITYPEINFO: [u8; 16] = ole(0x0002_0401);
-const IID_ITYPEINFO2: [u8; 16] = ole(0x0002_0412);
-const IID_ITYPELIB: [u8; 16] = ole(0x0002_0402);
-const IID_ITYPELIB2: [u8; 16] = ole(0x0002_0411);
-const IID_ITYPECOMP: [u8; 16] = ole(0x0002_0403);
-const IID_ICREATETYPEINFO: [u8; 16] = ole(0x0002_0405);
-const IID_ICREATETYPEINFO2: [u8; 16] = ole(0x0002_040E);
-const IID_ICREATETYPELIB: [u8; 16] = ole(0x0002_0406);
-const IID_ICREATETYPELIB2: [u8; 16] = ole(0x0002_040F);
-/// What only our own objects answer: that they are a [`Lib`], an [`Info`].
-const OWN_LIB: [u8; 16] = own(0xB1);
-const OWN_INFO: [u8; 16] = own(0xB2);
-
-const fn own(n: u8) -> [u8; 16] {
-    com::guid::of(0x4D57_1321, 0x8C3E, 0x4A07, [0x9B, 0x5E, 0x6D, 0x21, 0x77, 0xF0, 0x3C, n])
-}
 
 /// How many interfaces may derive from each other, one below the other: what
 /// an `HREFTYPE` can say of it.
@@ -72,12 +57,21 @@ pub struct Made {
     pub l: Library,
     pub keys: Vector<u32>,
     pub last: u32,
+    /// How many types are gone: a [`Target::Own`] from before names another type.
+    pub gone: u32,
+}
+
+impl Made {
+    /// Where the type with a number is.
+    pub fn index(&self, key: u32) -> Result<usize, u32> {
+        self.keys.iter().position(|&k| k == key).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)
+    }
 }
 
 enum Body {
     /// One that was read, and does not change.
     Fixed(Library),
-    Made(SpinLock<Made>),
+    Made(RwLock<Made>),
 }
 
 /// The type that import `n` is.
@@ -96,15 +90,20 @@ enum To {
 }
 
 /// Held while a link is made: two threads could close a circle together.
-static LINKING: SpinLock<()> = SpinLock::new(());
+static LINKING: RwLock<()> = RwLock::new(());
 
 /// `ITypeLib2`, its `ITypeComp`, and `ICreateTypeLib2`.
+///
+/// Its locks are taken in this order: `LINKING`, `links`, `body`; the list of the
+/// libraries that are loaded comes after `LINKING`. What is done under them calls
+/// nothing of the program's and touches none of its memory; it may allocate and
+/// compare names.
 pub struct Lib {
     body: Body,
     /// The types that the library's imports are, once they are known.
-    links: SpinLock<Vector<Link>>,
+    links: RwLock<Vector<Link>>,
     /// The full name of its file, or nothing.
-    path: SpinLock<Vector<u16>>,
+    path: Vector<u16>,
     /// Its number among those that are loaded, or 0.
     listed: AtomicU32,
 }
@@ -136,39 +135,39 @@ impl Open<'_> {
         }
         .then_some(key as usize)
     }
+
+    /// `t` by its number, which stays right when another type goes.
+    pub fn which(&self, t: Target) -> Which {
+        match t {
+            Target::Own(i) => Which::Own(self.key(i)),
+            Target::Import(i) => Which::Import(i as u32),
+        }
+    }
 }
 
 impl Lib {
     pub fn fixed(l: Library, path: Vector<u16>) -> Result<Shared<Lib>, u32> {
-        new(Lib {
-            body: Body::Fixed(l),
-            links: SpinLock::new(Vector::new_in(HEAP)),
-            path: SpinLock::new(path),
-            listed: AtomicU32::new(0),
-        })
+        Lib::with(Body::Fixed(l), path)
     }
 
+    /// An empty library, to be made.
     pub fn made(l: Library, path: Vector<u16>) -> Result<Shared<Lib>, u32> {
-        let mut m = Made { l, keys: Vector::new_in(HEAP), last: 0 };
-        for _ in 0..m.l.types.len() {
-            push(&mut m.keys, m.last)?;
-            m.last += 1;
-        }
-        let body = Body::Made(SpinLock::new(m));
-        new(Lib {
-            body,
-            links: SpinLock::new(Vector::new_in(HEAP)),
-            path: SpinLock::new(path),
-            listed: AtomicU32::new(0),
-        })
+        Lib::with(Body::Made(RwLock::new(Made { l, keys: Vector::new_in(HEAP), last: 0, gone: 0 })), path)
     }
 
-    /// Look at what it says. `f` calls nothing of the program's and no other
-    /// library: a library that is being made is locked meanwhile.
+    fn with(body: Body, path: Vector<u16>) -> Result<Shared<Lib>, u32> {
+        new(Lib { body, links: RwLock::new(Vector::new_in(HEAP)), path, listed: AtomicU32::new(0) })
+    }
+
+    /// Look at what it says. `f` calls nothing of the program's, touches none of
+    /// its memory and asks no library: one that is being made is locked meanwhile.
     pub fn read<R>(&self, f: impl FnOnce(&Open) -> R) -> R {
         match &self.body {
             Body::Fixed(l) => f(&Open { l, keys: None }),
-            Body::Made(m) => m.with(|m| f(&Open { l: &m.l, keys: Some(&m.keys) })),
+            Body::Made(m) => {
+                let m = m.read();
+                f(&Open { l: &m.l, keys: Some(&m.keys) })
+            }
         }
     }
 
@@ -176,23 +175,27 @@ impl Lib {
     pub fn change<R>(&self, f: impl FnOnce(&mut Made) -> Result<R, u32>) -> Result<R, u32> {
         match &self.body {
             Body::Fixed(_) => Err(hr::TYPE_E_INVALIDSTATE),
-            Body::Made(m) => m.with(f),
+            Body::Made(m) => {
+                let mut m = m.write();
+                f(&mut m)
+            }
         }
     }
 
-    pub fn path(&self) -> Result<Vector<u16>, u32> {
-        self.path.with(|p| copied(p))
+    pub fn path(&self) -> &[u16] {
+        &self.path
     }
 
     /// What import `n` is.
     fn link(&self, n: usize) -> Result<Shared<Info>, u32> {
-        let there = self.links.with(|l| {
-            l.iter().find(|l| l.n == n).map(|l| match &l.to {
+        let known = {
+            let links = self.links.read();
+            links.iter().find(|l| l.n == n).map(|l| match &l.to {
                 To::Kept(i) => Ok(i.clone()),
                 To::Named(lib, key, partner) => Err((*lib, *key, *partner)),
             })
-        });
-        match there {
+        };
+        match known {
             Some(Ok(i)) => return Ok(i),
             Some(Err((id, key, partner))) => {
                 if let Some(lib) = load::listed(id) {
@@ -201,53 +204,59 @@ impl Lib {
             }
             None => {}
         }
-        let (what, file) = self.read(|l| {
+        let (guid, version, lcid, pick, file) = self.read(|l| {
             let i = l.imports.get(n).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
-            Ok::<_, u32>(((i.library, i.version, i.lcid, i.pick), copied(&i.file)?))
+            Ok::<_, u32>((i.library, i.version, i.lcid, i.pick, copied(&i.file)?))
         })?;
-        let (guid, version, lcid, pick) = what;
-        let lib = load::imported(&guid, version, lcid, &file, &self.path()?)?;
-        let i = lib.read(|l| match pick {
+        let lib = load::imported(&guid, version, lcid, &file, &self.path)?;
+        let info = find_type(&lib, |l| match pick {
             _ if l.guid == standard::GUID => standard::find(l, pick),
             Pick::Guid(g) => l.types.iter().position(|t| t.guid == g),
             Pick::Index(i) => Some(i as usize),
-        });
-        let info = info(&lib, i.ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?)?;
+        })?;
+        let info = info.ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
         self.join(n, &info)?;
         Ok(info)
     }
 
+    /// Whether import `n` is linked to a type that this library keeps.
+    fn keeps(&self, n: usize) -> bool {
+        self.links.read().iter().any(|l| l.n == n && matches!(l.to, To::Kept(_)))
+    }
+
     /// Remember what import `n` is.
     fn join(&self, n: usize, i: &Shared<Info>) -> Result<(), u32> {
-        // The libraries that `i`'s keeps, itself first. They are released when
-        // nothing is locked.
-        let mut kept: Vector<Shared<Lib>> = Vector::new_in(HEAP);
         let is = |l: &Shared<Lib>, other: &Lib| core::ptr::eq::<Lib>(&***l, other);
-        LINKING.with(|()| {
-            push(&mut kept, i.lib.clone())?;
-            let mut at = 0;
-            while at < kept.len() && !is(&kept[at], self) {
-                let l = kept[at].clone();
-                l.links.with(|links| {
-                    links.iter().try_for_each(|l| match &l.to {
-                        To::Kept(i) if !kept.iter().any(|k| is(k, &i.lib)) => push(&mut kept, i.lib.clone()),
-                        _ => Ok(()),
-                    })
-                })?;
-                at += 1;
-            }
-            let to =
-                if at < kept.len() { To::Named(load::number(&i.lib)?, i.key, i.partner) } else { To::Kept(i.clone()) };
-            self.links.with(|l| match l.iter_mut().find(|l| l.n == n) {
-                // Another thread was first. What is kept cannot go here.
-                Some(Link { to: To::Kept(_), .. }) => Ok(()),
-                Some(l) => {
-                    l.to = to;
-                    Ok(())
+        // The libraries that `i`'s keeps, itself first. They are released when
+        // nothing is locked: this drops after the lock's guard.
+        let mut kept: Vector<Shared<Lib>> = Vector::new_in(HEAP);
+        push(&mut kept, i.lib.clone())?;
+        let _one = LINKING.write();
+        let mut at = 0;
+        while at < kept.len() && !is(&kept[at], self) {
+            let l = kept[at].clone();
+            for link in l.links.read().iter() {
+                if let To::Kept(i) = &link.to
+                    && !kept.iter().any(|k| is(k, &i.lib))
+                {
+                    push(&mut kept, i.lib.clone())?;
                 }
-                None => push(l, Link { n, to }),
-            })
-        })
+            }
+            at += 1;
+        }
+        let circle = at < kept.len();
+        let to = if circle { To::Named(load::number(&i.lib)?, i.key, i.partner) } else { To::Kept(i.clone()) };
+        let mut links = self.links.write();
+        match links.iter_mut().find(|l| l.n == n) {
+            // Another thread was first. What is kept cannot go here: the caller has
+            // it too.
+            Some(Link { to: To::Kept(_), .. }) => Ok(()),
+            Some(l) => {
+                l.to = to;
+                Ok(())
+            }
+            None => push(&mut links, Link { n, to }),
+        }
     }
 
     fn is_made(&self) -> bool {
@@ -255,19 +264,46 @@ impl Lib {
     }
 }
 
+/// The interfaces of a [`Class`], the last of which only some of its objects have.
+macro_rules! heads {
+    ($class:ident { $a:ident, $b:ident, $made:ident }) => {
+        impl Implements<$a> for $class {
+            const PLACE: usize = 0;
+        }
+        impl Implements<$b> for $class {
+            const PLACE: usize = 1;
+        }
+        impl Implements<$made> for $class {
+            const PLACE: usize = 2;
+        }
+        impl $class {
+            fn tables() -> [Ptr; 3] {
+                [<$class as Table<$a>>::vtable(), <$class as Table<$b>>::vtable(), <$class as Table<$made>>::vtable()]
+            }
+
+            fn place(iid: &Guid, made: bool) -> Option<usize> {
+                if $a::is(iid) {
+                    Some(0)
+                } else if $b::is(iid) {
+                    Some(1)
+                } else {
+                    (made && $made::is(iid)).then_some(2)
+                }
+            }
+        }
+    };
+}
+heads! { Lib { ITypeLib2, ITypeComp, ICreateTypeLib2 } }
+heads! { Info { ITypeInfo2, ITypeComp, ICreateTypeInfo2 } }
+
 impl Class for Lib {
     type Heads = [Ptr; 3];
     type Heap = ProcessHeap;
     fn heads() -> [Ptr; 3] {
-        [library::LibVt::vtable(), library::CompVt::vtable(), create::MakeLib::vtable()]
+        Lib::tables()
     }
-    fn find(&self, iid: &[u8; 16]) -> Option<usize> {
-        match *iid {
-            IID_ITYPELIB | IID_ITYPELIB2 | OWN_LIB => Some(0),
-            IID_ITYPECOMP => Some(1),
-            IID_ICREATETYPELIB | IID_ICREATETYPELIB2 if self.is_made() => Some(2),
-            _ => None,
-        }
+    fn find(&self, iid: &Guid) -> Option<usize> {
+        Lib::place(iid, self.is_made())
     }
     fn end(&self) {
         load::forget(self);
@@ -275,15 +311,20 @@ impl Class for Lib {
 }
 
 /// Our own library behind the program's `ITypeLib`.
-pub fn own_lib(p: u64) -> Option<Shared<Lib>> {
-    let p = object::query(p, &OWN_LIB).ok()?;
-    Some(object::at::<Lib, 0>(nt_types::narrow(p.addr())))
+pub fn own_lib(p: GuestPtr<ITypeLib>) -> Option<Shared<Lib>> {
+    let p = p.query::<ITypeLib2>().ok()?;
+    Shared::of_ptr(p.ptr())
 }
 
 /// Our own type behind the program's `ITypeInfo`.
-pub fn own_info(p: u64) -> Option<Shared<Info>> {
-    let p = object::query(p, &OWN_INFO).ok()?;
-    Some(object::at::<Info, 0>(nt_types::narrow(p.addr())))
+pub fn own_info(p: GuestPtr<ITypeInfo>) -> Option<Shared<Info>> {
+    let p = p.query::<ITypeInfo2>().ok()?;
+    Shared::of_ptr(p.ptr())
+}
+
+/// `l`'s interface for the program.
+pub fn lib_com(l: Shared<Lib>) -> Com<ITypeLib> {
+    l.into_com::<ITypeLib2>().into_base()
 }
 
 // ------------------------------------------------------------ types
@@ -302,35 +343,36 @@ impl Class for Info {
     type Heads = [Ptr; 3];
     type Heap = ProcessHeap;
     fn heads() -> [Ptr; 3] {
-        [info::InfoVt::vtable(), info::CompVt::vtable(), create::MakeInfo::vtable()]
+        Info::tables()
     }
-    fn find(&self, iid: &[u8; 16]) -> Option<usize> {
-        match *iid {
-            IID_ITYPEINFO | IID_ITYPEINFO2 | OWN_INFO => Some(0),
-            IID_ITYPECOMP => Some(1),
-            IID_ICREATETYPEINFO | IID_ICREATETYPEINFO2 if self.lib.is_made() => Some(2),
-            _ => None,
-        }
+    fn find(&self, iid: &Guid) -> Option<usize> {
+        Info::place(iid, self.lib.is_made())
     }
+}
+
+/// The type of a library that `f` finds.
+pub fn find_type(lib: &Shared<Lib>, f: impl FnOnce(&Open) -> Option<usize>) -> Result<Option<Shared<Info>>, u32> {
+    // Its place and its number at one time: another type may go meanwhile.
+    let key = lib.read(|l| f(l).filter(|&i| i < l.types.len()).map(|i| l.key(i)));
+    key.map(|key| Info::new(lib, key)).transpose()
 }
 
 /// The type at `i` of a library.
 pub fn info(lib: &Shared<Lib>, i: usize) -> Result<Shared<Info>, u32> {
-    let key = lib.read(|l| (i < l.types.len()).then(|| l.key(i))).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
-    new(Info { lib: lib.clone(), key, partner: false })
+    find_type(lib, |_| Some(i))?.ok_or(hr::TYPE_E_ELEMENTNOTFOUND)
 }
 
 /// `IDispatch` of the standard library.
 pub fn dispatch() -> Result<Shared<Info>, u32> {
-    let lib = load::standard()?;
-    let i = lib.read(|l| l.types.iter().position(|t| t.guid == standard::DISPATCH));
-    info(&lib, i.ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?)
+    let i = find_type(&load::standard()?, |l| l.types.iter().position(|t| t.guid == standard::DISPATCH))?;
+    i.ok_or(hr::TYPE_E_ELEMENTNOTFOUND)
 }
 
 /// An `HREFTYPE`: which type, seen from the type at the end of so many steps
 /// to a base.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Which {
+    /// A type of the library itself, by its number.
     Own(u32),
     Import(u32),
     /// `IDispatch`, when the library names none.
@@ -373,11 +415,7 @@ impl Href {
     }
 
     pub fn to(l: &Open, t: Target, partner: bool, depth: u32) -> Href {
-        let which = match t {
-            Target::Own(i) => Which::Own(l.key(i)),
-            Target::Import(i) => Which::Import(i as u32),
-        };
-        Href { which, partner, depth }
+        Href { which: l.which(t), partner, depth }
     }
 }
 
@@ -389,31 +427,42 @@ pub struct View {
 }
 
 impl View {
-    /// How many functions it shows.
-    pub fn count(&self) -> Result<usize, u32> {
-        let shown = if self.flat { &self.chain[..] } else { &self.chain[..1] };
-        shown.iter().try_fold(0, |n, i| Ok(n + i.read(|_, t| Ok(t.funcs.len()))?))
+    fn shown(&self) -> &[Shared<Info>] {
+        if self.flat { &self.chain } else { &self.chain[..1] }
     }
 
-    /// Function `n` of it: where in the chain, and which there.
-    pub fn at(&self, n: u32) -> Result<(usize, usize), u32> {
-        let mut n = n as usize;
-        let shown = if self.flat { &self.chain[..] } else { &self.chain[..1] };
-        for (at, i) in shown.iter().enumerate().rev() {
-            let here = i.read(|_, t| Ok(t.funcs.len()))?;
-            if n < here {
-                return Ok((at, n));
+    /// How many functions it shows.
+    pub fn count(&self) -> Result<usize, u32> {
+        self.shown().iter().try_fold(0, |n, i| Ok(n + i.read(|_, t| Ok(t.funcs.len()))?))
+    }
+
+    /// What `f` makes of function `n` of it, and of where in the chain that is. It
+    /// is found and looked at at one time: another thread may delete it.
+    pub fn function<R>(&self, n: u32, f: impl FnOnce(usize, &Open, &Func) -> Result<R, u32>) -> Result<R, u32> {
+        let (mut n, mut f) = (n as usize, Some(f));
+        for (at, i) in self.shown().iter().enumerate().rev() {
+            let r = i.read(|l, t| match t.funcs.get(n) {
+                Some(here) => f.take().map(|f| f(at, l, here)).transpose(),
+                None => {
+                    n -= t.funcs.len();
+                    Ok(None)
+                }
+            })?;
+            if let Some(r) = r {
+                return Ok(r);
             }
-            n -= here;
         }
         Err(hr::TYPE_E_ELEMENTNOTFOUND)
     }
 
     /// The first type of the chain for which `f` has something to say, and
     /// what it says.
-    pub fn find<R>(&self, mut f: impl FnMut(&Type) -> Option<R>) -> Result<Option<(usize, R)>, u32> {
+    pub fn find<R>(
+        &self,
+        mut f: impl FnMut(&Open, &Type) -> Result<Option<R>, u32>,
+    ) -> Result<Option<(usize, R)>, u32> {
         for (at, i) in self.chain.iter().enumerate() {
-            if let Some(r) = i.read(|_, t| Ok(f(t)))? {
+            if let Some(r) = i.read(&mut f)? {
                 return Ok(Some((at, r)));
             }
         }
@@ -422,6 +471,10 @@ impl View {
 }
 
 impl Info {
+    pub fn new(lib: &Shared<Lib>, key: u32) -> Result<Shared<Info>, u32> {
+        new(Info { lib: lib.clone(), key, partner: false })
+    }
+
     /// Look at the type and its library, on [`Lib::read`]'s terms.
     pub fn read<R>(&self, f: impl FnOnce(&Open, &Type) -> Result<R, u32>) -> Result<R, u32> {
         self.lib.read(|l| {
@@ -440,11 +493,17 @@ impl Info {
         if self.partner { kind::INTERFACE } else { t.kind }
     }
 
-    /// What `target` is, the interface side of a dual one if it is to be.
-    fn follow(&self, target: Target, partner: bool) -> Result<Shared<Info>, u32> {
-        let to = match target {
-            Target::Own(i) => info(&self.lib, i)?,
-            Target::Import(n) => self.lib.link(n)?,
+    /// What this type's library names, the interface side of a dual one if it is to
+    /// be.
+    fn follow(&self, which: Which, partner: bool) -> Result<Shared<Info>, u32> {
+        let to = match which {
+            Which::Own(key) => {
+                self.lib.read(|l| l.index(key)).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
+                Info::new(&self.lib, key)?
+            }
+            Which::Import(n) => self.lib.link(n as usize)?,
+            Which::Dispatch => return dispatch(),
+            Which::Other => return new(Info { lib: self.lib.clone(), key: self.key, partner: !self.partner }),
         };
         if partner { to.other_side() } else { Ok(to) }
     }
@@ -468,16 +527,16 @@ impl Info {
     /// The interface it derives from. For a dispinterface that was declared
     /// with an interface's name, that interface.
     fn base(&self) -> Result<Option<Shared<Info>>, u32> {
-        let (first, second, k, dual) = self.read(|_, t| {
-            let at = |i: usize| t.bases.get(i).map(|b| b.target);
-            Ok((at(0), at(1), t.kind, t.dual()))
+        let base = self.read(|l, t| {
+            let at = |i: usize| t.bases.get(i).map(|b| l.which(b.target));
+            Ok(match t.kind {
+                kind::INTERFACE => at(0),
+                kind::DISPATCH if t.dual() => at(0).or(Some(Which::Dispatch)),
+                kind::DISPATCH => at(1),
+                _ => None,
+            })
         })?;
-        match k {
-            kind::INTERFACE => first.map(|t| self.follow(t, true)).transpose(),
-            kind::DISPATCH if dual => first.map_or_else(dispatch, |t| self.follow(t, true)).map(Some),
-            kind::DISPATCH => second.map(|t| self.follow(t, true)).transpose(),
-            _ => Ok(None),
-        }
+        base.map(|b| self.follow(b, true)).transpose()
     }
 
     pub fn view(&self) -> Result<View, u32> {
@@ -500,21 +559,13 @@ impl Info {
         for _ in 0..h.depth {
             from = from.base()?.ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
         }
-        match h.which {
-            Which::Own(key) => {
-                let i = from.lib.read(|l| l.index(key)).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
-                from.follow(Target::Own(i), h.partner)
-            }
-            Which::Import(n) => from.follow(Target::Import(n as usize), h.partner),
-            Which::Dispatch => dispatch(),
-            Which::Other => new(Info { lib: from.lib.clone(), key: from.key, partner: !from.partner }),
-        }
+        from.follow(h.which, h.partner)
     }
 }
 
 /// `t`'s interface for the program.
-pub fn as_com(t: Shared<Info>) -> Com {
-    t.into_interface(0)
+pub fn as_com(t: Shared<Info>) -> Com<ITypeInfo> {
+    t.into_com::<ITypeInfo2>().into_base()
 }
 
 // ------------------------------------------------------------ texts
@@ -590,23 +641,48 @@ pub fn bstr(s: Option<&[u16]>) -> Result<Option<Bstr>, u32> {
 }
 
 /// Give a text to the program, if it wants it.
-pub fn give(out: u64, s: Option<Bstr>) {
-    if out != 0 {
-        ptr::write_ptr(out, s.map_or(0, Bstr::into_addr));
+pub fn give(out: GuestPtr<GuestPtr<BStr>>, s: Option<Bstr>) {
+    if !out.is_null() {
+        out.write(s.map_or(GuestPtr::null(), Bstr::into_raw));
     }
 }
 
-/// `out`, NULL until there is something to give; without one the argument is
-/// wrong (Learn).
-pub fn wanted(out: u64) -> Result<u64, u32> {
-    if out == 0 {
-        return Err(hr::E_INVALIDARG);
+/// Give a value to the program, if it wants it.
+pub fn put<T: Pod>(out: GuestPtr<T>, v: T) {
+    if !out.is_null() {
+        out.write(v);
     }
-    ptr::write_ptr(out, 0);
-    Ok(out)
+}
+
+/// Find a bad address of an out-parameter that may be NULL, before there is
+/// something that a crash would lose.
+pub fn ready<T>(out: GuestPtr<T>) {
+    if !out.is_null() {
+        touch(out);
+    }
+}
+
+/// Clear the program's out-parameter, NULL until there is something to give;
+/// without one the argument is wrong (Learn).
+pub fn wanted<T>(out: GuestPtr<GuestPtr<T>>) -> Result<(), u32> {
+    there(out)?.write(GuestPtr::null());
+    Ok(())
 }
 
 /// A pointer that must be there.
-pub fn there(p: u64) -> Result<u64, u32> {
-    if p == 0 { Err(hr::E_INVALIDARG) } else { Ok(p) }
+pub fn there<T>(p: GuestPtr<T>) -> Result<GuestPtr<T>, u32> {
+    if p.is_null() { Err(hr::E_INVALIDARG) } else { Ok(p) }
+}
+
+/// The program's text, which must be there.
+pub fn text(p: GuestPtr<u16>) -> Result<Vector<u16>, u32> {
+    read_text(there(p)?)
+}
+
+/// Whether two names of files, or of what the system names, are the same: only the
+/// letters' case does not matter, as for the file system itself.
+pub fn same_file(a: &[u16], b: &[u16]) -> bool {
+    const EQUAL: i32 = 2;
+    let (Ok(an), Ok(bn)) = (i32::try_from(a.len()), i32::try_from(b.len())) else { return false };
+    k::CompareStringOrdinal(start_of(a), an, start_of(b), bn, 1) == EQUAL
 }

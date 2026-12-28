@@ -1,25 +1,25 @@
 //! `IRecordInfo`: a record that a library describes, as a value (D1321).
 
-use automation::typelib::{Place, kind};
+use automation::typelib::{Leaf, Place, kind};
 use com::hr;
 use com::variant::vt;
-use guest_common::interface;
-use guest_common::object::{self, Class, Com, OK, Shared, code, create, read_guid};
-use guest_common::ptr::{self, GuestPtr, addr_of, read_ptr, read_u32, start_of, start_of_mut, write_ptr, write_u32};
-use nt_types::abi::{DispParams, Guid, IDispatchVtbl, IRecordInfoVtbl, SafeArrayBound, Variant};
-use nt_types::{Ptr, narrow, wide};
+use guest_common::com::{BStr, Com, Guid, IDispatch, IRecordInfo, ITypeInfo, IUnknown, Record, guid_at};
+use guest_common::object::{Answer, OK, Shared, check, code, create};
+use guest_common::ptr::{self, GuestPtr, start_of, start_of_mut};
+use guest_common::{class, implement};
+use nt_types::Ptr;
+use nt_types::abi::{Decimal, DispParams, SafeArrayBound, Variant};
 
-use super::real::{self, Kind, Real};
-use super::{Info, as_com, desc, load, own_info, there, wanted};
-use crate::base::{HEAP, Vector, copied, push, text};
-use crate::bstr::Bstr;
+use super::real::{self, Kind, Real, Shown};
+use super::{Info, as_com, find_type, load, own_info, same, text, there, wanted};
+use crate::base::{HEAP, Vector, copied, push, touch};
+use crate::bstr::{self, Bstr};
 use crate::convert::How;
+use crate::dispatch::{self, DISPID_VALUE};
 use crate::imports::{HeapBlock, ProcessHeap};
-use crate::old::{self, ptr_value, record_info, vt_of};
-use crate::safearray::{SafeArrayCreateEx, SafeArrayDestroy, SafeArrayPtrOfIndex};
-use crate::variant::{Held, VariantClear};
+use crate::safearray::{SafeArrayCreateEx, SafeArrayPtrOfIndex};
+use crate::variant::{Arms, Held, can_go, has_room, replace, with_bits};
 
-const IID_IRECORDINFO: [u8; 16] = com::guid::ole(0x2F);
 const INVOKE_PROPERTYPUT: u32 = 4;
 const INVOKE_PROPERTYPUTREF: u32 = 8;
 /// How many records may be in each other, and how many fields all have.
@@ -39,22 +39,15 @@ struct Field {
 /// A record's description.
 pub struct Rec {
     info: Shared<Info>,
-    guid: [u8; 16],
+    guid: Guid,
     name: Vector<u16>,
     size: u32,
     fields: Vector<Field>,
+    /// The bytes that no field owns something with: from where, and how many.
+    plain: Vector<(u32, u32)>,
 }
 
-impl Class for Rec {
-    type Heads = [Ptr; 1];
-    type Heap = ProcessHeap;
-    fn heads() -> [Ptr; 1] {
-        [RecVt::vtable()]
-    }
-    fn find(&self, iid: &[u8; 16]) -> Option<usize> {
-        (*iid == IID_IRECORDINFO).then_some(0)
-    }
-}
+class! { Rec in ProcessHeap { IRecordInfo } }
 
 /// `IRecordInfo` of a type.
 pub fn of(i: &Shared<Info>) -> Result<Shared<Rec>, u32> {
@@ -67,7 +60,7 @@ fn described(i: &Shared<Info>, depth: u32, left: &mut u32) -> Result<Shared<Rec>
     if depth > DEEPEST {
         return Err(hr::TYPE_E_CIRCULARTYPE);
     }
-    let (guid, name, size, vars) = i.read(|_, t| {
+    let (guid, name, size, vars) = i.read(|l, t| {
         match t.kind {
             kind::RECORD => {}
             _ => return Err(hr::TYPE_E_UNSUPFORMAT),
@@ -79,16 +72,16 @@ fn described(i: &Shared<Info>, depth: u32, left: &mut u32) -> Result<Shared<Rec>
         let mut vars = Vector::new_in(HEAP);
         for v in &t.vars {
             let Place::At(offset) = v.place else { continue };
-            push(&mut vars, (copied(v.name.as_deref().unwrap_or(&[]))?, offset, real::copy(&v.shape)?))?;
+            push(&mut vars, (copied(v.name.as_deref().unwrap_or(&[]))?, offset, Shown::of(l, &v.shape)?))?;
         }
         Ok((t.guid, copied(&t.name)?, t.size, vars))
     })?;
     let mut fields = Vector::new_in(HEAP);
-    for (name, offset, shape) in vars {
+    for (name, offset, shown) in vars {
         *left = left.checked_sub(1).ok_or(hr::TYPE_E_SIZETOOBIG)?;
         // What no VARIANT holds cannot be in a record of automation's.
         let real =
-            real::real(i, shape).map_err(|e| if e == hr::DISP_E_BADVARTYPE { hr::TYPE_E_UNSUPFORMAT } else { e })?;
+            real::real(i, shown).map_err(|e| if e == hr::DISP_E_BADVARTYPE { hr::TYPE_E_UNSUPFORMAT } else { e })?;
         let inner = match &real.kind {
             Kind::Record(r) if !real.byref && !real.array => Some(described(r, depth + 1, left)?),
             _ => None,
@@ -104,136 +97,157 @@ fn described(i: &Shared<Info>, depth: u32, left: &mut u32) -> Result<Shared<Rec>
         }
         push(&mut fields, Field { name, offset, real, size: one, inner })?;
     }
-    create(Rec { info: i.clone(), guid, name, size, fields })
+    let plain = plain(&fields, size)?;
+    create(Rec { info: i.clone(), guid, name, size, fields, plain })
+}
+
+/// What is between the fields that own something.
+fn plain(fields: &[Field], size: u32) -> Result<Vector<(u32, u32)>, u32> {
+    let mut owned = Vector::new_in(HEAP);
+    for f in fields.iter().filter(|f| f.owns()) {
+        push(&mut owned, (f.offset, f.size * f.real.times))?;
+    }
+    owned.sort_unstable();
+    let (mut plain, mut at) = (Vector::new_in(HEAP), 0);
+    for (from, n) in owned {
+        if from > at {
+            push(&mut plain, (at, from - at))?;
+        }
+        at = at.max(from + n);
+    }
+    if size > at {
+        push(&mut plain, (at, size - at))?;
+    }
+    Ok(plain)
 }
 
 // ------------------------------------------------------------ values in a record
 
-impl Field {
-    fn at(&self, record: u64) -> u64 {
-        record + u64::from(self.offset)
-    }
+/// `n` bytes into a record.
+fn within(record: GuestPtr<Record>, n: u32) -> GuestPtr<u8> {
+    record.cast::<u8>().add(n as usize)
+}
 
-    fn elements(&self, record: u64) -> impl Iterator<Item = u64> {
-        let (at, size) = (self.at(record), u64::from(self.size));
-        (0..u64::from(self.real.times)).map(move |i| at + i * size)
+impl Field {
+    fn elements(&self, record: GuestPtr<Record>) -> impl Iterator<Item = GuestPtr<u8>> {
+        let (at, size) = (within(record, self.offset), self.size as usize);
+        (0..self.real.times as usize).map(move |i| at.add(i * size))
     }
 
     /// Whether the field owns something: a pointer to a value is not known to.
     fn owns(&self) -> bool {
-        self.real.array
-            || !self.real.byref && !matches!(self.real.kind, Kind::Value(t) if !matches!(t, vt::BSTR | vt::VARIANT))
+        !self.real.byref
+            && (self.real.array || !matches!(self.real.kind, Kind::Value(t) if !matches!(t, vt::BSTR | vt::VARIANT)))
     }
 
-    /// Release what one element has.
-    fn clear(&self, at: u64) -> Result<(), u32> {
+    fn is_variant(&self) -> bool {
+        !self.real.array && matches!(self.real.kind, Kind::Value(vt::VARIANT))
+    }
+
+    /// Take what one element has out of it: the element is empty before anything is
+    /// released, as the program's code finds it then (native run D11). It keeps an
+    /// array that is locked. The fields of a record in it are cleared one by one.
+    fn take(&self, at: GuestPtr<u8>) -> Result<Held, u32> {
         // Nothing is read only: an array of many records that were never
         // written must not take memory as it goes.
-        if !self.owns() || self.real.byref || ptr::is_zero(at, self.size.into()) {
-            return Ok(());
+        if !self.owns() || ptr::is_zero(at.addr(), self.size.into()) {
+            return Ok(Held::new());
         }
         if let Some(r) = &self.inner {
-            return r.clear(at);
+            return r.clear(at.cast()).map(|()| Held::new());
         }
-        if let Kind::Value(vt::VARIANT) = self.real.kind
-            && !self.real.array
-        {
-            return object::check(VariantClear(GuestPtr::new(at))).map(drop);
+        if self.is_variant() {
+            return Held::take(at.cast());
         }
-        let p = read_ptr(at);
-        if self.real.array {
-            object::check(SafeArrayDestroy(GuestPtr::new(p)))?;
-        } else if let Kind::Object(..) = self.real.kind {
-            drop(Com::from_raw(p));
-        } else {
-            old::free(p);
+        let place = at.cast::<GuestPtr<u8>>();
+        let old = with_bits(self.real.vartype(), place.read_once().addr());
+        can_go(&old)?;
+        place.write(GuestPtr::null());
+        Ok(Held::owning(old))
+    }
+
+    /// Give `v`, which has the field's type, to an element that has nothing.
+    fn store(&self, at: GuestPtr<u8>, v: Held) {
+        if let Some(r) = &self.inner {
+            // The record moves out of its block, which goes empty.
+            let from = v.value().pointer::<Record>().addr();
+            ptr::copy(at.addr(), from, r.size.into());
+            ptr::fill(from, r.size.into(), 0);
+            return;
         }
-        write_ptr(at, 0);
+        if self.is_variant() {
+            return v.give(at.cast());
+        }
+        let v = v.forgotten();
+        // As one value: another thread may look.
+        match self.size {
+            1 => at.write(v.value as u8),
+            2 => at.cast().write(v.value as u16),
+            4 => at.cast().write(v.value as u32),
+            16 => at.cast::<Decimal>().write(v.decimal()),
+            _ => at.cast().write(v.value),
+        }
+    }
+
+    /// Give `v` to an element. What was there goes when `v` is in its place.
+    fn fill(&self, at: GuestPtr<u8>, v: Held) -> Result<(), u32> {
+        let old = self.take(at)?;
+        self.store(at, v);
+        drop(old);
         Ok(())
     }
 
     /// A VARIANT that refers to one element.
-    fn refer(&self, at: u64) -> Held {
+    fn refer(&self, at: GuestPtr<u8>) -> Held {
         match &self.inner {
-            Some(r) => {
-                // It has no reference of its own: Learn says that the caller
-                // frees nothing.
-                Held::record_reference(GuestPtr::new(at), GuestPtr::new(r.head(0)))
-            }
-            None if self.real.byref => Held::bits(self.real.vartype(), read_ptr(at)),
-            None => Held::bits(self.real.vartype() | vt::BYREF, at),
+            // It has no reference of its own: Learn says that the caller frees
+            // nothing.
+            Some(r) => Held::record_reference(at.cast(), r.as_ptr()),
+            None if self.real.byref => Held::bits(self.real.vartype(), at.cast::<GuestPtr<u8>>().read_once().addr()),
+            None => Held::bits(self.real.vartype() | vt::BYREF, at.addr()),
         }
     }
 
     /// A copy of one element.
-    fn copy(&self, at: u64) -> Result<Held, u32> {
+    fn copy(&self, at: GuestPtr<u8>) -> Result<Held, u32> {
+        if let Some(r) = &self.inner {
+            return Ok(Held::record(r.duplicate(at.cast())?, r.as_com()));
+        }
+        // A pointer that is NULL, and a text that is none (native run D11).
+        let text = matches!(self.real.kind, Kind::Value(vt::BSTR)) && !self.real.array;
+        if (self.real.byref || text) && at.cast::<GuestPtr<u8>>().read_once().is_null() {
+            return Ok(if self.real.byref { Held::new() } else { Held::bits(vt::BSTR, 0) });
+        }
+        Held::copy_value(*self.refer(at).value())
+    }
+
+    /// Whether `v` has the field's type as it is.
+    fn fits(&self, v: &Variant) -> Result<bool, u32> {
         match &self.inner {
-            Some(r) => Ok(Held::record_of(r.duplicate(at)?, r.interface(0))),
-            None if self.real.byref && read_ptr(at) == 0 => Ok(Held::new()),
-            None => Held::copy_of(self.refer(at).addr()),
+            Some(r) if v.vt == vt::RECORD => {
+                let theirs = v.description();
+                Ok(!theirs.is_null() && !v.pointer::<Record>().is_null() && r.matches(theirs)?)
+            }
+            _ => Ok(v.vt == self.real.vartype()),
         }
     }
 
-    /// Give `v`, which has the field's type, to one element.
-    fn fill(&self, at: u64, mut v: Held) -> Result<(), u32> {
-        self.clear(at)?;
-        let a = v.addr();
-        match (&self.inner, &self.real.kind) {
-            (Some(r), _) => {
-                // The record moves out of its block, which goes empty.
-                let from = ptr_value(a);
-                ptr::copy(at, from, r.size.into());
-                ptr::fill(from, r.size.into(), 0);
-                return Ok(());
-            }
-            (None, Kind::Value(vt::VARIANT)) if !self.real.array => {
-                v.give_to(at);
-                return Ok(());
-            }
-            (None, Kind::Value(vt::DECIMAL)) if !self.real.array => {
-                ptr::copy(at, a, 16);
-                ptr::write_u16(at, 0);
-            }
-            _ => {
-                ptr::copy(at, guest_common::field!(GuestPtr::<Variant>::new(a), Variant.value).addr(), self.size.into())
-            }
-        }
-        core::mem::forget(v);
-        Ok(())
-    }
-
-    /// Whether the VARIANT at `v` has the field's type as it is.
-    fn fits(&self, v: u64) -> Result<bool, u32> {
+    /// The program's value `v` as the field's type.
+    fn wants(&self, v: Variant) -> Result<Held, u32> {
         let t = self.real.vartype();
-        match &self.inner {
-            Some(r) if vt_of(v) == vt::RECORD => {
-                let theirs = record_info(v);
-                Ok(theirs != 0 && ptr_value(v) != 0 && r.matches(theirs)?)
-            }
-            _ => Ok(vt_of(v) == t),
-        }
-    }
-
-    /// The value of the program's VARIANT at `v` as the field's type.
-    fn wants(&self, v: u64) -> Result<Held, u32> {
-        let t = self.real.vartype();
-        let mut held = Held::copy_of(v)?;
-        let from = vt_of(held.addr());
+        let held = Held::copy_value(v)?;
         if t == vt::VARIANT {
             return Ok(held);
         }
-        if self.real.byref || self.real.array || self.inner.is_some() || from & vt::ARRAY != 0 {
-            return if self.fits(held.addr())? { Ok(held) } else { Err(hr::DISP_E_TYPEMISMATCH) };
+        if self.real.byref || self.real.array || self.inner.is_some() || held.vt() & vt::ARRAY != 0 {
+            return if self.fits(held.value())? { Ok(held) } else { Err(hr::DISP_E_TYPEMISMATCH) };
         }
         if let Kind::Object(to, iid) = &self.real.kind {
-            let p = match (from, ptr_value(held.addr())) {
-                (vt::DISPATCH | vt::UNKNOWN, 0) => 0,
-                (vt::DISPATCH | vt::UNKNOWN, p) => {
-                    object::query(p, iid).map_err(|_| hr::DISP_E_TYPEMISMATCH)?.into_raw()
-                }
-                _ => return Err(hr::DISP_E_TYPEMISMATCH),
-            };
-            return Ok(Held::bits(*to, p));
+            if !matches!(held.vt(), vt::DISPATCH | vt::UNKNOWN) {
+                return Err(hr::DISP_E_TYPEMISMATCH);
+            }
+            let p = held.value().pointer::<IUnknown>().non_null().map(|p| p.query_as(iid)).transpose();
+            return Ok(Held::object(*to, p.map_err(|_| hr::DISP_E_TYPEMISMATCH)?));
         }
         held.changed(&How { lcid: USER_LOCALE, flags: 0, words: false }, t)
     }
@@ -242,7 +256,7 @@ impl Field {
     /// dimension is C's last, so that the elements lie in it as in the record:
     /// inferred, from run 52106714478, where the first dimension of a
     /// `[3][5]` did not end at 2 and [2, 4] and [1, 0] were not C's.
-    fn as_array(&self, record: u64) -> Result<Held, u32> {
+    fn as_array(&self, record: GuestPtr<Record>) -> Result<Held, u32> {
         let bounds = &self.real.bounds;
         let mut b = Vector::new_in(HEAP);
         for &(elements, lbound) in bounds.iter().rev() {
@@ -252,12 +266,12 @@ impl Field {
         if self.real.byref || self.real.array {
             return Err(hr::DISP_E_BADVARTYPE);
         }
-        let extra = self.inner.as_ref().map_or(GuestPtr::null(), |r| GuestPtr::new(r.head(0)));
-        let array = SafeArrayCreateEx(t, b.len() as u32, start_of(&b), extra);
+        let description = self.inner.as_ref().map_or(GuestPtr::null(), |r| r.as_ptr::<IRecordInfo>());
+        let array = SafeArrayCreateEx(t, b.len() as u32, start_of(&b), description.cast());
         if array.is_null() {
             return Err(hr::E_OUTOFMEMORY);
         }
-        let held = Held::bits(t | vt::ARRAY, array.addr());
+        let held = Held::array(t, array);
         for (n, from) in self.elements(record).enumerate() {
             let mut at = Vector::new_in(HEAP);
             let mut rest = n as u32;
@@ -265,9 +279,9 @@ impl Field {
                 push(&mut at, low.wrapping_add((rest % count.max(1)) as i32))?;
                 rest /= count.max(1);
             }
-            let mut to: Ptr = 0;
-            object::check(SafeArrayPtrOfIndex(array, start_of_mut(&mut at), GuestPtr::of(&mut to).cast()))?;
-            self.fill(wide(to), self.copy(from)?)?;
+            let mut to = GuestPtr::null();
+            check(SafeArrayPtrOfIndex(array, start_of_mut(&mut at), GuestPtr::of(&mut to)))?;
+            self.fill(to, self.copy(from)?)?;
         }
         Ok(held)
     }
@@ -277,38 +291,43 @@ impl Field {
 const USER_LOCALE: u32 = 0x400;
 
 impl Rec {
-    fn field(&self, name: u64) -> Result<&Field, u32> {
-        let name = text(there(name)?)?;
+    fn field(&self, name: GuestPtr<u16>) -> Result<&Field, u32> {
+        let name = text(name)?;
         let lcid = self.info.lib.read(|l| l.lcid);
-        self.fields.iter().find(|f| super::same(lcid, &f.name, &name)).ok_or(hr::TYPE_E_FIELDNOTFOUND)
+        self.fields.iter().find(|f| same(lcid, &f.name, &name)).ok_or(hr::TYPE_E_FIELDNOTFOUND)
     }
 
-    fn clear(&self, record: u64) -> Result<(), u32> {
-        for f in &self.fields {
-            if f.owns() {
-                f.elements(record).try_for_each(|at| f.clear(at))?;
-            }
+    /// The program's record. A bad address is found here, before anything has a
+    /// reference that a crash would lose.
+    fn there(&self, record: GuestPtr<Record>) -> Result<GuestPtr<Record>, u32> {
+        let record = there(record)?;
+        if let Some(last) = self.size.checked_sub(1) {
+            _ = (within(record, 0).read_once(), within(record, last).read_once());
         }
-        Ok(())
+        Ok(record)
+    }
+
+    fn clear(&self, record: GuestPtr<Record>) -> Result<(), u32> {
+        let mut owned = self.fields.iter().filter(|f| f.owns());
+        owned.try_for_each(|f| f.elements(record).try_for_each(|at| f.take(at).map(drop)))
     }
 
     /// Copy a record to another place, whose record is released first. When a
     /// field cannot be copied, all are empty (Learn).
-    fn copy(&self, from: u64, to: u64) -> Result<(), u32> {
-        let nothing = |at| ptr::is_zero(at, self.size.into());
+    fn copy(&self, from: GuestPtr<Record>, to: GuestPtr<Record>) -> Result<(), u32> {
+        let nothing = |at: GuestPtr<Record>| ptr::is_zero(at.addr(), self.size.into());
         if from == to || nothing(from) && nothing(to) {
             return Ok(());
         }
         self.clear(to)?;
-        ptr::copy(to, from, self.size.into());
-        // Nothing there is the copy's own yet.
-        for f in self.fields.iter().filter(|f| f.owns() && !f.real.byref) {
-            ptr::fill(f.at(to), u64::from(f.size) * u64::from(f.real.times), 0);
+        // Never what is owned: the copy's is its own.
+        for &(at, n) in &self.plain {
+            ptr::copy(within(to, at).addr(), within(from, at).addr(), n.into());
         }
-        for f in self.fields.iter().filter(|f| f.owns() && !f.real.byref) {
+        for f in self.fields.iter().filter(|f| f.owns()) {
             for (a, b) in f.elements(from).zip(f.elements(to)) {
                 let copied = match &f.inner {
-                    Some(r) => r.copy(a, b),
+                    Some(r) => r.copy(a.cast(), b.cast()),
                     None => f.copy(a).and_then(|v| f.fill(b, v)),
                 };
                 if let Err(e) = copied {
@@ -321,45 +340,45 @@ impl Rec {
     }
 
     /// Room for a record, all 0.
-    pub fn make(&self) -> Result<u64, u32> {
-        Ok(HeapBlock::new_zeroed(self.size.max(1).into()).ok_or(hr::E_OUTOFMEMORY)?.into_raw())
+    pub fn make(&self) -> Result<HeapBlock, u32> {
+        HeapBlock::new_zeroed(self.size.max(1).into()).ok_or(hr::E_OUTOFMEMORY)
     }
 
-    fn duplicate(&self, from: u64) -> Result<u64, u32> {
+    fn duplicate(&self, from: GuestPtr<Record>) -> Result<HeapBlock, u32> {
         let new = self.make()?;
-        match self.copy(from, new) {
-            Ok(()) => Ok(new),
-            Err(e) => {
-                desc::free(new);
-                Err(e)
-            }
-        }
+        self.copy(from, GuestPtr::new(new.addr()))?;
+        Ok(new)
     }
 
     /// Whether the program's `IRecordInfo` is of the same record: its GUID, or
     /// without one its name and size (inferred). Such a record is only there
     /// as a field of another.
-    pub fn matches(&self, other: u64) -> Result<bool, u32> {
+    pub fn matches(&self, other: GuestPtr<IRecordInfo>) -> Result<bool, u32> {
         let mut guid = [0u8; 16];
-        guest_common::invoke!(other, IRecordInfoVtbl.get_guid(addr_of(&mut guid)))?;
+        check(other.get_guid(GuestPtr::of(&mut guid)))?;
         if guid != self.guid || guid != [0; 16] {
             return Ok(guid == self.guid);
         }
         let mut size = 0u32;
-        guest_common::invoke!(other, IRecordInfoVtbl.get_size(addr_of(&mut size)))?;
-        let mut name: Ptr = 0;
-        guest_common::invoke!(other, IRecordInfoVtbl.get_name(addr_of(&mut name)))?;
-        let name = Bstr::take(wide(name));
-        let theirs = match &name {
-            Some(n) => crate::base::units(n.addr(), old::byte_len(n.addr()) as usize / 2)?,
-            None => Vector::new_in(HEAP),
-        };
-        Ok(size == self.size && theirs == self.name)
+        check(other.get_size(GuestPtr::of(&mut size)))?;
+        let mut name = GuestPtr::null();
+        check(other.get_name(GuestPtr::of(&mut name)))?;
+        let name = Bstr::from_raw(name);
+        let units = bstr::units(name.as_ref().map_or(GuestPtr::null(), Bstr::ptr));
+        Ok(size == self.size && units.iter().eq(self.name.iter().copied()))
     }
 
-    /// `PutField` and `PutFieldNoCopy` by Learn's rules.
-    fn put(&self, flags: u32, record: u64, name: u64, v: u64, copy: bool) -> Result<(), u32> {
-        if !matches!(flags, INVOKE_PROPERTYPUT | INVOKE_PROPERTYPUTREF) || record == 0 || v == 0 {
+    /// `PutField` and `PutFieldNoCopy` by Learn's rules. The program's VARIANT is
+    /// read once: its code runs before the value is in the field.
+    fn put(
+        &self,
+        flags: u32,
+        record: GuestPtr<Record>,
+        name: GuestPtr<u16>,
+        v: Variant,
+        copy: bool,
+    ) -> Result<(), u32> {
+        if !matches!(flags, INVOKE_PROPERTYPUT | INVOKE_PROPERTYPUTREF) {
             return Err(hr::E_INVALIDARG);
         }
         let f = self.field(name)?;
@@ -372,169 +391,191 @@ impl Rec {
         if flags == INVOKE_PROPERTYPUTREF {
             let object = match &f.real.kind {
                 Kind::Object(..) => !f.real.array,
-                Kind::Value(vt::VARIANT) => !f.real.array && matches!(vt_of(v), vt::DISPATCH | vt::UNKNOWN),
+                Kind::Value(vt::VARIANT) => !f.real.array && matches!(v.vt, vt::DISPATCH | vt::UNKNOWN),
                 _ => false,
             };
             if !object {
                 return Err(hr::E_INVALIDARG);
             }
         }
-        let at = f.at(record);
+        let at = within(record, f.offset);
         if !copy {
             // Its value goes to the field as it is.
-            if f.real.vartype() != vt::VARIANT && !f.fits(v)? {
+            if f.real.vartype() != vt::VARIANT && !f.fits(&v)? {
                 return Err(hr::DISP_E_TYPEMISMATCH);
             }
             // It stays the program's when there is no room for it.
-            f.clear(at)?;
-            let theirs = GuestPtr::<Variant>::new(v).read();
-            let mut own = Held::new();
-            GuestPtr::<Variant>::new(own.addr()).write(theirs);
-            return f.fill(at, own);
+            let old = f.take(at)?;
+            f.store(at, Held::owning(v));
+            drop(old);
+            return Ok(());
         }
         if flags == INVOKE_PROPERTYPUT {
             if let Kind::Object(to, _) = f.real.kind {
                 // The value goes to the default property of the object there.
-                let object = read_ptr(at);
                 if to != vt::DISPATCH {
                     return Err(hr::E_INVALIDARG);
                 }
-                if object == 0 {
-                    return Err(hr::TYPE_E_INVALIDSTATE);
-                }
-                return put_default(object, v);
+                // Its code may put another object in the field.
+                let object = Com::of(at.cast::<GuestPtr<IDispatch>>().read_once());
+                return put_default(object.ok_or(hr::TYPE_E_INVALIDSTATE)?.ptr(), v);
             }
-            let mut held = Held::copy_of(v)?;
-            if f.real.vartype() == vt::VARIANT && vt_of(held.addr()) == vt::DISPATCH {
-                let value = crate::dispatch::default_value(
-                    GuestPtr::new(ptr_value(held.addr())),
-                    USER_LOCALE,
-                    crate::dispatch::mismatch,
-                )?;
-                return f.fill(at, value);
+            if f.is_variant() {
+                let held = Held::copy_value(v)?;
+                if held.vt() == vt::DISPATCH {
+                    let object = held.value().pointer();
+                    return f.fill(at, dispatch::default_value(object, USER_LOCALE, dispatch::mismatch)?);
+                }
+                return f.fill(at, held);
             }
         }
         f.fill(at, f.wants(v)?)
     }
 }
 
-/// Put the VARIANT at `v` to the object's default property.
-fn put_default(object: u64, v: u64) -> Result<(), u32> {
+/// Put `v` to the object's default property.
+fn put_default(object: GuestPtr<IDispatch>, mut v: Variant) -> Result<(), u32> {
     const DISPATCH_PROPERTYPUT: u16 = 4;
-    let (mut id, mut none) = (-3i32, [0u8; 16]);
-    let mut params = DispParams { args: narrow(v), named: narrow(addr_of(&mut id)), arg_count: 1, named_count: 1 };
-    guest_common::invoke!(
-        object,
-        IDispatchVtbl.invoke(
-            crate::dispatch::DISPID_VALUE,
-            addr_of(&mut none),
-            USER_LOCALE,
-            DISPATCH_PROPERTYPUT,
-            addr_of(&mut params),
-            0u64,
-            0u64,
-            0u64
-        )
-    )
-    .map(drop)
+    let mut id = super::invoke::PROPERTYPUT;
+    let mut params = DispParams {
+        args: GuestPtr::of(&mut v).arg(),
+        named: GuestPtr::of(&mut id).arg(),
+        arg_count: 1,
+        named_count: 1,
+    };
+    let answer = object.invoke(
+        DISPID_VALUE,
+        guid_at(&[0; 16]),
+        USER_LOCALE,
+        DISPATCH_PROPERTYPUT,
+        GuestPtr::of(&mut params),
+        GuestPtr::null(),
+        GuestPtr::null(),
+        GuestPtr::null(),
+    );
+    check(answer).map(drop)
 }
 
-interface! {
+implement! {
     /// `IRecordInfo`.
-    RecVt: IRecordInfoVtbl for Rec[0] {
-        fn record_init(s, new: P) {
-            ptr::fill(there(new)?, s.size.into(), 0);
+    IRecordInfo for Rec {
+        fn record_init(s: Uncounted, new: GuestPtr<Record>) {
+            ptr::fill(there(new)?.addr(), s.size.into(), 0);
             OK
         }
-        fn record_clear(s, record: P) {
-            s.clear(there(record)?)?;
+        fn record_clear(s: Uncounted, record: GuestPtr<Record>) {
+            let record = s.there(record)?;
+            // What is released is the program's, and may be `s`.
+            let s = s.shared();
+            s.clear(record)?;
             OK
         }
-        fn record_copy(s, from: P, to: P) {
-            s.copy(there(from)?, there(to)?)?;
+        fn record_copy(s: Uncounted, from: GuestPtr<Record>, to: GuestPtr<Record>) {
+            let (from, to) = (s.there(from)?, s.there(to)?);
+            let s = s.shared();
+            s.copy(from, to)?;
             OK
         }
-        fn get_guid(s, out: P) {
-            GuestPtr::<Guid>::new(there(out)?).write(desc::guid(&s.guid));
+        fn get_guid(s: Uncounted, out: GuestPtr<Guid>) {
+            there(out)?.write(s.guid);
             OK
         }
-        fn get_name(s, out: P) {
-            let out = wanted(out)?;
-            write_ptr(out, Bstr::new(&s.name)?.into_addr());
+        fn get_name(s: Uncounted, out: GuestPtr<GuestPtr<BStr>>) {
+            wanted(out)?;
+            Bstr::new(&s.name)?.give(out);
             OK
         }
-        fn get_size(s, out: P) {
-            write_u32(there(out)?, s.size);
+        fn get_size(s: Uncounted, out: GuestPtr<u32>) {
+            there(out)?.write(s.size);
             OK
         }
-        fn get_type_info(s, out: P) {
-            let out = wanted(out)?;
+        fn get_type_info(s: Uncounted, out: GuestPtr<GuestPtr<ITypeInfo>>) {
+            wanted(out)?;
             as_com(s.info.clone()).give(out);
             OK
         }
-        fn get_field(s, record: P, name: P, out: P) {
-            let (record, out) = (there(record)?, there(out)?);
+        fn get_field(s: Uncounted, record: GuestPtr<Record>, name: GuestPtr<u16>, out: GuestPtr<Variant>) {
+            let (record, out) = (s.there(record)?, there(out)?);
             let f = s.field(name)?;
-            object::check(VariantClear(GuestPtr::new(out)))?;
-            let v = if f.real.bounds.is_empty() { f.copy(f.at(record))? } else { f.as_array(record)? };
-            v.give_to(out);
-            OK
+            has_room(out)?;
+            // What is copied and released is the program's, and may be `s`.
+            let _held = s.shared();
+            let v = if f.real.bounds.is_empty() { f.copy(within(record, f.offset))? } else { f.as_array(record)? };
+            replace(out, v)
         }
-        fn get_field_no_copy(s, record: P, name: P, out: P, data: P) {
+        fn get_field_no_copy(
+            s: Uncounted, record: GuestPtr<Record>, name: GuestPtr<u16>, out: GuestPtr<Variant>,
+            data: GuestPtr<GuestPtr<Record>>,
+        ) {
             let (record, out, data) = (there(record)?, there(out)?, there(data)?);
             let f = s.field(name)?;
-            object::check(VariantClear(GuestPtr::new(out)))?;
+            has_room(out)?;
+            touch(data);
             // Of an array the first element; what follows it is the program's
             // to find. Only there `data` is the field's address, as its name
             // says ("CArray"): inferred, from two fields that are none, where
             // Windows gave something else (run 52106714478).
-            f.refer(f.at(record)).give_to(out);
-            write_ptr(data, if f.real.bounds.is_empty() { 0 } else { f.at(record) });
-            OK
+            let at = within(record, f.offset);
+            let (v, array) = (f.refer(at), !f.real.bounds.is_empty());
+            data.write(if array { at.cast() } else { GuestPtr::null() });
+            // What `out` had is released now: `s` is not used after this.
+            replace(out, v)
         }
-        fn put_field(s, flags: u32, record: P, name: P, v: P) {
+        fn put_field(
+            s: Uncounted, flags: u32, record: GuestPtr<Record>, name: GuestPtr<u16>, v: GuestPtr<Variant>,
+        ) {
+            let (record, v) = (s.there(record)?, there(v)?.read_once());
+            let s = s.shared();
             s.put(flags, record, name, v, true)?;
             OK
         }
-        fn put_field_no_copy(s, flags: u32, record: P, name: P, v: P) {
+        fn put_field_no_copy(
+            s: Uncounted, flags: u32, record: GuestPtr<Record>, name: GuestPtr<u16>, v: GuestPtr<Variant>,
+        ) {
+            let (record, v) = (s.there(record)?, there(v)?.read_once());
+            let s = s.shared();
             s.put(flags, record, name, v, false)?;
             OK
         }
-        fn get_field_names(s, count: P, names: P) {
+        fn get_field_names(s: Uncounted, count: GuestPtr<u32>, names: GuestPtr<GuestPtr<BStr>>) {
             let count = there(count)?;
             let all = s.fields.len() as u32;
-            if names == 0 {
-                write_u32(count, all);
+            if names.is_null() {
+                count.write(all);
                 return OK;
             }
-            let n = read_u32(count).min(all);
-            let to = GuestPtr::<Ptr>::new(names);
-            for (i, f) in s.fields.iter().take(n as usize).enumerate() {
-                match Bstr::new(&f.name) {
-                    Ok(b) => to.add(i).write(narrow(b.into_addr())),
-                    Err(e) => {
-                        (0..i).for_each(|i| old::free(wide(to.add(i).read())));
-                        write_u32(count, 0);
-                        return Err(e);
-                    }
-                }
+            let n = count.read().min(all);
+            touch(count);
+            (0..n as usize).for_each(|i| touch(names.add(i)));
+            let mut made = Vector::new_in(HEAP);
+            let done = s.fields.iter().take(n as usize).try_for_each(|f| push(&mut made, Bstr::new(&f.name)?));
+            if let Err(e) = done {
+                count.write(0);
+                return Err(e);
             }
-            write_u32(count, n);
+            made.into_iter().enumerate().for_each(|(i, b)| b.give(names.add(i)));
+            count.write(n);
             OK
         }
-        fn is_matching_type(s, other: P) {
-            Ok((other != 0 && s.matches(other)?).into())
+        // A number, not an HRESULT: one that cannot be asked is not the same.
+        fn is_matching_type(s, other: GuestPtr<IRecordInfo>) -> u32 {
+            (!other.is_null() && s.matches(other).unwrap_or(false)).into()
         }
-        fn record_create(s) -> P { s.make().unwrap_or(0) }
-        fn record_create_copy(s, from: P, out: P) {
-            let (from, out) = (there(from)?, wanted(out)?);
-            write_ptr(out, s.duplicate(from)?);
+        fn record_create(s: Uncounted) -> GuestPtr<Record> {
+            s.make().map_or(GuestPtr::null(), |b| GuestPtr::new(b.into_raw()))
+        }
+        fn record_create_copy(s: Uncounted, from: GuestPtr<Record>, out: GuestPtr<GuestPtr<Record>>) {
+            let from = s.there(from)?;
+            wanted(out)?;
+            let s = s.shared();
+            out.write(GuestPtr::new(s.duplicate(from)?.into_raw()));
             OK
         }
-        fn record_destroy(s, record: P) {
-            let record = there(record)?;
+        fn record_destroy(s: Uncounted, record: GuestPtr<Record>) {
+            let record = s.there(record)?;
+            let s = s.shared();
             s.clear(record)?;
-            desc::free(record);
+            drop(HeapBlock::from_raw(record.addr()));
             OK
         }
     }
@@ -544,12 +585,11 @@ interface! {
 
 /// The record that a type is, through the names it has.
 fn record_type(mut i: Shared<Info>) -> Result<Shared<Info>, u32> {
-    use automation::typelib::Leaf;
     for _ in 0..DEEPEST {
-        let next = i.read(|_, t| {
+        let next = i.read(|l, t| {
             Ok(match (t.kind, &t.alias) {
                 (kind::ALIAS, Some(s)) if s.layers.is_empty() => match s.leaf {
-                    Leaf::Ref(to) => Some(to),
+                    Leaf::Ref(to) => Some(l.which(to)),
                     Leaf::Simple(_) => None,
                 },
                 _ => None,
@@ -564,34 +604,44 @@ fn record_type(mut i: Shared<Info>) -> Result<Shared<Info>, u32> {
 }
 
 /// Windows describes no record without a GUID to programs (run 52106714478).
-fn hand_out(i: Shared<Info>, out: u64) -> object::Answer {
+fn hand_out(i: Shared<Info>, out: GuestPtr<GuestPtr<IRecordInfo>>) -> Answer {
     let i = record_type(i)?;
     if !i.read(|_, t| Ok(t.kind == kind::RECORD && t.guid != [0; 16]))? {
         return Err(hr::E_INVALIDARG);
     }
-    of(&i)?.into_interface(0).give(out);
+    of(&i)?.into_com().give(out);
     OK
 }
 
 /// `HRESULT GetRecordInfoFromTypeInfo(ITypeInfo *pTypeInfo, IRecordInfo
 /// **ppRecInfo)`
-pub extern "system" fn GetRecordInfoFromTypeInfo(info: Ptr, out: Ptr) -> u32 {
+pub extern "system" fn GetRecordInfoFromTypeInfo(
+    info: GuestPtr<ITypeInfo>,
+    out: GuestPtr<GuestPtr<IRecordInfo>>,
+) -> u32 {
     code((|| {
-        let out = wanted(wide(out))?;
-        hand_out(own_info(there(wide(info))?).ok_or(hr::TYPE_E_UNSUPFORMAT)?, out)
+        wanted(out)?;
+        hand_out(own_info(there(info)?).ok_or(hr::TYPE_E_UNSUPFORMAT)?, out)
     })())
 }
 
 /// `HRESULT GetRecordInfoFromGuids(REFGUID rGuidTypeLib, ULONG uVerMajor,
 /// ULONG uVerMinor, LCID lcid, REFGUID rGuidTypeInfo, IRecordInfo
 /// **ppRecInfo)`
-pub extern "system" fn GetRecordInfoFromGuids(lib: Ptr, major: u32, minor: u32, lcid: u32, guid: Ptr, out: Ptr) -> u32 {
+pub extern "system" fn GetRecordInfoFromGuids(
+    lib: GuestPtr<Guid>,
+    major: u32,
+    minor: u32,
+    lcid: u32,
+    guid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IRecordInfo>>,
+) -> u32 {
     code((|| {
-        let out = wanted(wide(out))?;
-        let (lib, guid) = (read_guid(there(wide(lib))?), read_guid(there(wide(guid))?));
+        wanted(out)?;
+        let (lib, guid) = (there(lib)?.read(), there(guid)?.read());
         let version = |n: u32| u16::try_from(n).map_err(|_| hr::TYPE_E_LIBNOTREGISTERED);
         let lib = load::own_registered(&lib, [version(major)?, version(minor)?], lcid)?;
-        let i = lib.read(|l| l.types.iter().position(|t| t.guid == guid)).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
-        hand_out(super::info(&lib, i)?, out)
+        let i = find_type(&lib, |l| l.types.iter().position(|t| t.guid == guid))?;
+        hand_out(i.ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?, out)
     })())
 }

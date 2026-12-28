@@ -2,51 +2,50 @@
 //! `ITypeInfo::Invoke`, and the helpers for an object's own `IDispatch`
 //! (D1321).
 
-use automation::typelib::{FUNC_DISPATCH, Leaf, Shape, kind, param, ty};
+use automation::typelib::{FUNC_DISPATCH, Func, kind, param, ty};
 use com::hr;
 use com::variant::{Val, known, vt};
+use guest_common::com::{IDispatch, IRecordInfo, ITypeInfo, IUnknown, guid_at, received};
 use guest_common::field;
-use guest_common::object::{self, Answer, OK, Object, Shared, code, received};
-use guest_common::ptr::{GuestPtr, GuestSlice, addr_of, read_ptr, write_u32};
-use nt_types::abi::{DispParams, ExcepInfo, IDispatchVtbl, IErrorInfoVtbl, ITypeInfo2Vtbl, Variant};
+use guest_common::object::{Answer, OK, Object, Shared, check, code};
+use guest_common::ptr::{GuestPtr, GuestSlice};
+use nt_types::abi::{DispParams, ExcepInfo, Variant};
 use nt_types::{Ptr, wide};
 
 use super::args::Args;
 use super::info::{INVOKE_PUT, func_of};
-use super::real::{self, Kind, Real};
-use super::{Info, desc, record, there};
+use super::real::{self, Kind, Real, Shown};
+use super::{Info, Open, desc, put, ready, record, there};
 use crate::base::{HEAP, Vector, push};
 use crate::convert::How;
 use crate::imports::{self as k, ProcessHeap};
-use crate::old::{ptr_value, record_info, set_vt, vt_of};
+use crate::ptr::{Code, Returned};
 use crate::safearray::{SafeArrayCreateVector, SafeArrayPutElement};
-use crate::variant::{Held, VariantChangeTypeEx};
+use crate::variant::{Arms, Held, VariantChangeTypeEx};
 
 /// `DISPID_PROPERTYPUT`.
-const PROPERTYPUT: i32 = -3;
+pub const PROPERTYPUT: i32 = -3;
 /// `FUNCFLAG_FRESTRICTED`.
 const RESTRICTED: u16 = 1;
 
-fn value_at(v: u64) -> u64 {
-    field!(GuestPtr::<Variant>::new(v), Variant.value).addr()
+/// The method `offset` bytes into the table of the object at `this`.
+fn method(this: GuestPtr<IUnknown>, offset: usize) -> GuestPtr<Code> {
+    this.cast::<GuestPtr<u8>>().read().add(offset).cast::<GuestPtr<Code>>().read()
 }
 
-/// Method `offset` bytes into the table of the object at `this`.
-fn method(this: u64, offset: usize) -> u64 {
-    read_ptr(GuestPtr::<u8>::new(read_ptr(this)).add(offset).addr())
+/// The first `n` bytes of a value.
+fn low(v: u64, n: u32) -> u64 {
+    if n < 8 { v & ((1 << (8 * n)) - 1) } else { v }
 }
 
 /// The value of type `t` that a function returned.
-fn returned(t: u16, r: crate::ptr::Returned) -> Held {
+fn returned(t: u16, r: Returned) -> Held {
     let bits = match t {
         // On x86 the value was stored as a double.
         vt::R4 if size_of::<Ptr>() == 4 => (f64::from_bits(r.float) as f32).to_bits().into(),
-        vt::R4 => r.float & u64::from(u32::MAX),
+        vt::R4 => low(r.float, 4),
         vt::R8 | vt::DATE => r.float,
-        t => match real::size_of_value(t).unwrap_or(size_of::<Ptr>() as u32) {
-            n @ 1..8 => r.value & ((1 << (8 * n)) - 1),
-            _ => r.value,
-        },
+        t => low(r.value, real::size_of_value(t).unwrap_or(size_of::<Ptr>() as u32)),
     };
     Held::bits(t, bits)
 }
@@ -61,99 +60,172 @@ fn is_big(t: u16) -> bool {
     matches!(t, vt::VARIANT | vt::DECIMAL)
 }
 
+impl Args {
+    /// The value in `v`, as a scalar of type `t` or a pointer that is one.
+    fn scalar(&mut self, t: u16, v: &Variant) -> Result<(), u32> {
+        let n = real::size_of_value(t).ok_or(hr::DISP_E_BADVARTYPE)?;
+        self.bits(low(v.value, n), n as usize)
+    }
+
+    /// `v` itself: a VARIANT, or the DECIMAL that its first `n` bytes are.
+    fn whole(&mut self, v: &Variant, n: usize) -> Result<(), u32> {
+        self.value(GuestPtr::of(&mut { *v }).cast(), n)
+    }
+}
+
 /// `HRESULT DispCallFunc(void *pvInstance, ULONG_PTR oVft, CALLCONV cc,
 /// VARTYPE vtReturn, UINT cActuals, VARTYPE *prgvt, VARIANTARG **prgpvarg,
 /// VARIANT *pvargResult)`. Without an object `offset` is the function itself
 /// (inferred: Learn does not say it).
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn DispCallFunc(
-    this: Ptr,
+    this: GuestPtr<IUnknown>,
     offset: Ptr,
     convention: u32,
     result: u16,
     n: u32,
-    types: Ptr,
-    args: Ptr,
-    out: Ptr,
+    types: GuestPtr<u16>,
+    args: GuestPtr<GuestPtr<Variant>>,
+    out: GuestPtr<Variant>,
 ) -> u32 {
     const CC_CDECL: u32 = 1;
     const CC_STDCALL: u32 = 4;
     code((|| {
-        let (this, out) = (wide(this), wide(out));
-        if n != 0 && (types == 0 || args == 0) || !matches!(convention, CC_CDECL | CC_STDCALL) {
+        if n != 0 && (types.is_null() || args.is_null()) || !matches!(convention, CC_CDECL | CC_STDCALL) {
             return Err(hr::E_INVALIDARG);
         }
         let result = if result == ty::VOID { vt::EMPTY } else { result };
-        let f = if this == 0 { wide(offset) } else { method(this, offset as usize) };
-        if f == 0 {
+        let f = if this.is_null() { GuestPtr::new(wide(offset)) } else { method(this, offset as usize) };
+        if f.is_null() {
             return Err(hr::E_INVALIDARG);
         }
+        // Before there is a result that nobody would free.
+        ready(out);
         let mut a = Args::new();
-        if this != 0 {
-            a.word(this)?;
+        if !this.is_null() {
+            a.pointer(this)?;
         }
         let mut room = Held::new();
         if is_big(result) {
-            a.word(room.addr())?;
+            a.pointer(room.at())?;
         }
-        let types = GuestSlice::<u16>::new(GuestPtr::new(wide(types)), n as usize);
-        let args = GuestSlice::<Ptr>::new(GuestPtr::new(wide(args)), n as usize);
-        for (t, v) in types.iter().zip(args.iter()) {
-            let v = wide(v);
+        for (t, v) in GuestSlice::new(types, n as usize).iter().zip(GuestSlice::new(args, n as usize).iter()) {
+            let v = v.read_once();
             match t {
-                t if t & (vt::BYREF | vt::ARRAY) != 0 => a.word(ptr_value(v))?,
-                vt::VARIANT => a.value(v, size_of::<Variant>())?,
-                vt::DECIMAL => a.value(v, 16)?,
-                vt::RECORD => a.word(ptr_value(v))?,
-                t => a.value(value_at(v), real::size_of_value(t).ok_or(hr::DISP_E_BADVARTYPE)? as usize)?,
+                t if t & (vt::BYREF | vt::ARRAY) != 0 => a.pointer(v.pointer::<u8>())?,
+                vt::VARIANT => a.whole(&v, size_of::<Variant>())?,
+                vt::DECIMAL => a.whole(&v, DECIMAL)?,
+                vt::RECORD => a.pointer(v.pointer::<u8>())?,
+                t => a.scalar(t, &v)?,
             }
         }
         let r = a.call(f, is_float(result));
         let v = match result {
             vt::EMPTY => Held::new(),
             vt::VARIANT => room,
-            vt::DECIMAL => {
-                set_vt(room.addr(), vt::DECIMAL);
-                room
-            }
+            vt::DECIMAL => room.retyped(vt::DECIMAL),
             ty::HRESULT => returned(vt::ERROR, r),
             t => returned(t, r),
         };
-        if out != 0 {
-            v.give_to(out);
+        if !out.is_null() {
+            v.give(out);
         }
         OK
     })())
 }
 
+/// The bytes of a DECIMAL.
+const DECIMAL: usize = size_of::<nt_types::abi::Decimal>();
+
 // ------------------------------------------------------------ ITypeInfo::Invoke
 
 /// A parameter, and what is passed when the program gives nothing.
 struct Formal {
-    shape: Shape<ProcessHeap>,
+    shown: Shown,
     flags: u16,
     default: Option<Held>,
+}
+
+impl Formal {
+    /// Whether a call must have it.
+    fn needed(&self) -> bool {
+        self.flags & (param::LCID | param::RETVAL | param::OPT | param::HAS_DEFAULT) == 0 && self.default.is_none()
+    }
+
+    /// Whether the program gives it: not the locale or the place of the result.
+    fn given(&self) -> bool {
+        self.flags & (param::LCID | param::RETVAL) == 0
+    }
 }
 
 /// The function that is called.
 struct Called {
     slot: usize,
-    result: Shape<ProcessHeap>,
+    result: Shown,
     params: Vector<Formal>,
     optional: i16,
     lcid: u32,
+    /// An assignment.
+    put: bool,
 }
 
-fn called(i: &Info, n: usize) -> Result<Called, u32> {
-    i.read(|l, t| {
-        let f = &t.funcs[n];
+impl Called {
+    fn of(l: &Open, f: &Func<ProcessHeap>) -> Result<Called, u32> {
         let mut params = Vector::new_in(HEAP);
         for p in &f.params {
             let default = p.default.as_ref().map(desc::value).transpose()?;
-            push(&mut params, Formal { shape: real::copy(&p.shape)?, flags: p.flags, default })?;
+            push(&mut params, Formal { shown: Shown::of(l, &p.shape)?, flags: p.flags, default })?;
         }
-        Ok(Called { slot: f.slot.into(), result: real::copy(&f.result)?, params, optional: f.optional, lcid: l.lcid })
-    })
+        let put = f.invoke & INVOKE_PUT != 0;
+        let result = Shown::of(l, &f.result)?;
+        Ok(Called { slot: f.slot.into(), result, params, optional: f.optional, lcid: l.lcid, put })
+    }
+}
+
+/// Why a function could not be called, and which of the program's arguments is
+/// wrong.
+struct Refused {
+    error: u32,
+    argument: Option<u32>,
+}
+
+impl From<u32> for Refused {
+    fn from(error: u32) -> Refused {
+        Refused { error, argument: None }
+    }
+}
+
+impl Refused {
+    fn at(error: u32, argument: u32) -> Refused {
+        Refused { error, argument: Some(argument) }
+    }
+}
+
+/// An argument: the program's VARIANT, or one that was made for it. It is read
+/// once; what a pointer to it is passed for is the VARIANT itself.
+struct Argument {
+    at: GuestPtr<Variant>,
+    v: Variant,
+}
+
+impl Argument {
+    fn read(at: GuestPtr<Variant>) -> Argument {
+        Argument { at, v: at.read_once() }
+    }
+
+    /// Whether the program left it out by giving "parameter not found".
+    fn left_out(&self) -> bool {
+        self.v.vt == vt::ERROR && self.v.value as u32 == hr::DISP_E_PARAMNOTFOUND
+    }
+
+    /// Where the value is, for a pointer to it.
+    fn place(&self, want: &Real) -> GuestPtr<u8> {
+        match &want.kind {
+            Kind::Value(vt::VARIANT | vt::DECIMAL) if !want.array => self.at.cast(),
+            Kind::Record(_) if !want.array => self.v.pointer(),
+            _ => field!(self.at, Variant.value).cast(),
+        }
+    }
 }
 
 /// The arguments of a call, and what is made for it.
@@ -167,41 +239,31 @@ struct Call {
 
 impl Call {
     /// Keep a value until the call is over.
-    fn keep(&mut self, v: Held) -> u64 {
+    fn keep(&mut self, v: Held) -> Argument {
         // One more would move the others.
         debug_assert!(self.made.len() < self.made.capacity());
         self.made.push(v);
-        self.made.last_mut().map_or(0, Held::addr)
+        Argument::read(self.made.last_mut().map_or(GuestPtr::null(), Held::at))
     }
 
-    /// Pass the VARIANT at `v`, which has the type that is wanted.
-    fn same(&mut self, want: &Real, v: u64) -> Result<(), u32> {
+    /// Pass the value of `arg`, which has the type that is wanted.
+    fn same(&mut self, want: &Real, arg: &Argument) -> Result<(), u32> {
+        let v = &arg.v;
         if want.array {
-            return self.args.word(ptr_value(v));
+            return self.args.pointer(v.pointer::<u8>());
         }
         match &want.kind {
-            Kind::Value(vt::VARIANT) => self.args.value(v, size_of::<Variant>()),
-            Kind::Value(vt::DECIMAL) => self.args.value(v, 16),
-            Kind::Value(t) => {
-                self.args.value(value_at(v), real::size_of_value(*t).ok_or(hr::DISP_E_BADVARTYPE)? as usize)
-            }
-            Kind::Object(..) => self.args.word(ptr_value(v)),
-            Kind::Record(_) => self.args.value(ptr_value(v), want.kind.size()? as usize),
-        }
-    }
-
-    /// Where the value of the VARIANT at `v` is, for a pointer to it.
-    fn place(want: &Real, v: u64) -> u64 {
-        match &want.kind {
-            Kind::Value(vt::VARIANT | vt::DECIMAL) if !want.array => v,
-            Kind::Record(_) if !want.array => ptr_value(v),
-            _ => value_at(v),
+            Kind::Value(vt::VARIANT) => self.args.whole(v, size_of::<Variant>()),
+            Kind::Value(vt::DECIMAL) => self.args.whole(v, DECIMAL),
+            Kind::Value(t) => self.args.scalar(*t, v),
+            Kind::Object(..) => self.args.pointer(v.pointer::<u8>()),
+            Kind::Record(_) => self.args.value(v.pointer(), want.kind.size()? as usize),
         }
     }
 
     /// Pass what the program gave for a parameter.
-    fn give(&mut self, want: &Real, arg: u64) -> Result<(), u32> {
-        let t = vt_of(arg);
+    fn give(&mut self, want: &Real, arg: &Argument) -> Result<(), u32> {
+        let t = arg.v.vt;
         if !known(t) {
             return Err(hr::DISP_E_BADVARTYPE);
         }
@@ -209,8 +271,8 @@ impl Call {
         let plain = inner.vartype();
         if let (Kind::Record(r), true) = (&inner.kind, t & !vt::BYREF == vt::RECORD) {
             // Another record has other fields and another size.
-            let theirs = record_info(arg);
-            if theirs == 0 || !record::of(r)?.matches(theirs)? {
+            let theirs = arg.v.description();
+            if theirs.is_null() || !record::of(r)?.matches(theirs)? {
                 return Err(hr::DISP_E_TYPEMISMATCH);
             }
         }
@@ -222,11 +284,11 @@ impl Call {
                 to => to,
             };
             if t & vt::BYREF != 0 && to == plain {
-                return self.args.word(ptr_value(arg));
+                return self.args.pointer(arg.v.pointer::<u8>());
             }
             // What is changed there stays the program's.
             if plain == vt::VARIANT || t == plain && !matches!(want.kind, Kind::Object(..)) {
-                return self.args.word(Self::place(&inner, arg));
+                return self.args.pointer(arg.place(&inner));
             }
             // A reference to something else is refused, also one to a VARIANT
             // that has the right type (Microsoft's KB 244012 and Learn's "In,
@@ -235,45 +297,34 @@ impl Call {
             if t & vt::BYREF != 0 {
                 return Err(hr::DISP_E_TYPEMISMATCH);
             }
-            let v = self.convert(&inner, arg)?;
-            return self.args.word(Self::place(&inner, v));
+            let v = self.convert(&inner, arg.v)?;
+            return self.args.pointer(v.place(&inner));
         }
-        if plain == vt::VARIANT {
-            let of = if t == vt::BYREF | vt::VARIANT { ptr_value(arg) } else { arg };
-            return self.same(&inner, of);
+        if plain == vt::VARIANT && t == vt::BYREF | vt::VARIANT {
+            return self.same(&inner, &Argument::read(arg.v.pointer()));
         }
-        if t == plain && !matches!(want.kind, Kind::Object(..)) {
+        if plain == vt::VARIANT || t == plain && !matches!(want.kind, Kind::Object(..)) {
             return self.same(&inner, arg);
         }
-        let v = self.convert(&inner, arg)?;
-        self.same(&inner, v)
+        let v = self.convert(&inner, arg.v)?;
+        self.same(&inner, &v)
     }
 
-    /// The program's VARIANT as the type that is wanted.
-    fn convert(&mut self, want: &Real, arg: u64) -> Result<u64, u32> {
-        let mut v = Held::copy_of(arg)?;
-        let t = vt_of(v.addr());
-        if want.array || t & vt::ARRAY != 0 || matches!(want.kind, Kind::Record(_)) {
-            return if t == want.vartype() { Ok(self.keep(v)) } else { Err(hr::DISP_E_TYPEMISMATCH) };
+    /// The program's value `v` as the type that is wanted.
+    fn convert(&mut self, want: &Real, v: Variant) -> Result<Argument, u32> {
+        let v = Held::copy_value(v)?;
+        if want.array || v.vt() & vt::ARRAY != 0 || matches!(want.kind, Kind::Record(_)) {
+            return if v.vt() == want.vartype() { Ok(self.keep(v)) } else { Err(hr::DISP_E_TYPEMISMATCH) };
         }
-        match &want.kind {
-            Kind::Object(to, iid) => {
-                let p = match t {
-                    vt::DISPATCH | vt::UNKNOWN => ptr_value(v.addr()),
-                    _ => return Err(hr::DISP_E_TYPEMISMATCH),
-                };
-                let p = match p {
-                    0 => 0,
-                    p => object::query(p, iid).map_err(|_| hr::DISP_E_TYPEMISMATCH)?.into_raw(),
-                };
-                Ok(self.keep(Held::bits(*to, p)))
+        let made = match &want.kind {
+            Kind::Object(to, iid) if matches!(v.vt(), vt::DISPATCH | vt::UNKNOWN) => {
+                let p = v.value().pointer::<IUnknown>().non_null().map(|p| p.query_as(iid)).transpose();
+                Held::object(*to, p.map_err(|_| hr::DISP_E_TYPEMISMATCH)?)
             }
-            Kind::Value(to) => {
-                let v = v.changed(&self.how, *to)?;
-                Ok(self.keep(v))
-            }
-            Kind::Record(_) => Err(hr::DISP_E_TYPEMISMATCH),
-        }
+            Kind::Value(to) => v.changed(&self.how, *to)?,
+            Kind::Object(..) | Kind::Record(_) => return Err(hr::DISP_E_TYPEMISMATCH),
+        };
+        Ok(self.keep(made))
     }
 
     /// Pass what stands for an argument that was left out: its default, or
@@ -282,37 +333,30 @@ impl Call {
         let v = match default {
             Some(v) => v,
             None if want.kind.vartype() == vt::VARIANT && !want.array => Held::of(Val::Error(hr::DISP_E_PARAMNOTFOUND)),
+            None if want.byref => return self.args.word(0),
             None => {
-                let zero = Held::bits(want.vartype() & !vt::BYREF, 0);
-                let at = self.keep(zero);
-                return if want.byref { self.args.word(0) } else { self.same(want, at) };
+                let zero = self.keep(Held::bits(want.vartype(), 0));
+                return self.same(want, &zero);
             }
         };
-        let at = self.keep(v);
-        self.give(want, at)
+        let v = self.keep(v);
+        self.give(want, &v)
     }
-}
-
-/// The arguments that the program left out by giving "parameter not found".
-fn left_out(v: u64) -> bool {
-    vt_of(v) == vt::ERROR && guest_common::ptr::read_u32(value_at(v)) == hr::DISP_E_PARAMNOTFOUND
 }
 
 /// The error object of the function that failed, as the program's
 /// `EXCEPINFO`.
-fn raise(e: u32, exception: u64) -> Answer {
-    if exception != 0 {
+fn raise(e: u32, exception: GuestPtr<ExcepInfo>) -> Answer {
+    if !exception.is_null() {
         let mut x = ExcepInfo { scode: e, ..Default::default() };
-        if let Ok(i) = received(|o| if k::GetErrorInfo(0, GuestPtr::new(o)) == hr::S_OK { OK } else { Err(hr::E_FAIL) })
-        {
-            let i = i.addr();
+        if let Ok(i) = received(|out| k::GetErrorInfo(0, out)) {
             // What one of them cannot say stays empty.
-            let _ = guest_common::invoke!(i, IErrorInfoVtbl.get_source(addr_of(&mut x.source)));
-            let _ = guest_common::invoke!(i, IErrorInfoVtbl.get_description(addr_of(&mut x.description)));
-            let _ = guest_common::invoke!(i, IErrorInfoVtbl.get_help_file(addr_of(&mut x.help_file)));
-            let _ = guest_common::invoke!(i, IErrorInfoVtbl.get_help_context(addr_of(&mut x.help_context)));
+            _ = i.ptr().get_source(GuestPtr::of(&mut x.source).cast());
+            _ = i.ptr().get_description(GuestPtr::of(&mut x.description).cast());
+            _ = i.ptr().get_help_file(GuestPtr::of(&mut x.help_file).cast());
+            _ = i.ptr().get_help_context(GuestPtr::of(&mut x.help_context));
         }
-        GuestPtr::<ExcepInfo>::new(exception).write(x);
+        exception.write(x);
     }
     Err(hr::DISP_E_EXCEPTION)
 }
@@ -327,27 +371,26 @@ struct Given {
 
 /// Put the program's arguments in the parameters' order. `shown` is how many
 /// parameters it can give; `most` how many there are before those of a
-/// function that takes any number. `Err` has the index of the wrong one.
-fn arrange(p: &DispParams, shown: usize, most: Option<usize>, put: bool) -> Result<Given, (u32, Option<u32>)> {
+/// function that takes any number.
+fn arrange(p: &DispParams, shown: usize, most: Option<usize>, put: bool) -> Result<Given, Refused> {
     let (count, named) = (p.arg_count as usize, p.named_count as usize);
-    let memory = |_| (hr::E_OUTOFMEMORY, None);
     let mut g = Given { of: Vector::new_in(HEAP), more: Vector::new_in(HEAP) };
     for _ in 0..shown {
-        push(&mut g.of, None).map_err(memory)?;
+        push(&mut g.of, None)?;
     }
     if most.is_none() && count > shown {
-        return Err((hr::DISP_E_BADPARAMCOUNT, None));
+        return Err(hr::DISP_E_BADPARAMCOUNT.into());
     }
     for i in 0..count - named {
         let at = (count - 1 - i) as u32;
         if i < most.unwrap_or(shown) {
             g.of[i] = Some(at);
         } else {
-            push(&mut g.more, at).map_err(memory)?;
+            push(&mut g.more, at)?;
         }
     }
     let mut value = !put;
-    for (i, id) in GuestSlice::<i32>::new(GuestPtr::new(wide(p.named)), named).iter().enumerate() {
+    for (i, id) in names(p).iter().enumerate() {
         let to = match id {
             PROPERTYPUT if put => {
                 value = true;
@@ -357,11 +400,29 @@ fn arrange(p: &DispParams, shown: usize, most: Option<usize>, put: bool) -> Resu
         };
         match to.and_then(|to| g.of.get_mut(to)) {
             Some(to @ None) => *to = Some(i as u32),
-            _ => return Err((hr::DISP_E_PARAMNOTFOUND, Some(i as u32))),
+            _ => return Err(Refused::at(hr::DISP_E_PARAMNOTFOUND, i as u32)),
         }
     }
     // The value of an assignment has a name (Learn).
-    if value { Ok(g) } else { Err((hr::DISP_E_PARAMNOTFOUND, Some(0))) }
+    if value { Ok(g) } else { Err(Refused::at(hr::DISP_E_PARAMNOTFOUND, 0)) }
+}
+
+/// The program's arguments, the last one first.
+fn arguments(p: &DispParams) -> GuestSlice<Variant> {
+    GuestSlice::new(GuestPtr::new(wide(p.args)), p.arg_count as usize)
+}
+
+/// The numbers of those that have a name, which come first.
+fn names(p: &DispParams) -> GuestSlice<i32> {
+    GuestSlice::new(GuestPtr::new(wide(p.named)), p.named_count as usize)
+}
+
+/// Whether `p` is what a program may give.
+fn whole(p: &DispParams) -> bool {
+    let there = |none: bool, n: u32| n == 0 || !none;
+    there(arguments(p).is_null(), p.arg_count)
+        && there(names(p).is_null(), p.named_count)
+        && p.named_count <= p.arg_count
 }
 
 /// The arguments beyond the last parameter's place, as an array of VARIANTs.
@@ -370,149 +431,146 @@ fn many(p: &DispParams, more: &[u32]) -> Result<Held, u32> {
     if array.is_null() {
         return Err(hr::E_OUTOFMEMORY);
     }
-    let held = Held::bits(vt::ARRAY | vt::VARIANT, array.addr());
+    let held = Held::array(vt::VARIANT, array);
     for (i, &at) in more.iter().enumerate() {
         let mut i = i as i32;
-        let from = GuestPtr::<Variant>::new(wide(p.args)).add(at as usize);
-        object::check(SafeArrayPutElement(array, GuestPtr::of(&mut i), from.cast()))?;
+        let from = arguments(p).ptr().add(at as usize);
+        check(SafeArrayPutElement(array, GuestPtr::of(&mut i), from.cast()))?;
     }
     Ok(held)
 }
 
-/// `ITypeInfo::Invoke`: call member `id` of the object at `this`.
+/// `ITypeInfo::Invoke`: call member `id` of the object at `this`. `s` is only the
+/// caller's until the program's code runs, and is not used after that.
 #[allow(clippy::too_many_arguments)]
 pub fn invoke(
     s: &Object<Info>,
-    this: u64,
+    this: GuestPtr<IUnknown>,
     id: i32,
     flags: u16,
-    params: u64,
-    result: u64,
-    exception: u64,
-    wrong: u64,
+    params: GuestPtr<DispParams>,
+    result: GuestPtr<Variant>,
+    exception: GuestPtr<ExcepInfo>,
+    wrong: GuestPtr<u32>,
 ) -> Answer {
-    if this == 0 || params == 0 {
-        return Err(hr::E_INVALIDARG);
-    }
-    let p = GuestPtr::<DispParams>::new(params).read();
-    if p.arg_count != 0 && p.args == 0 || p.named_count != 0 && p.named == 0 || p.named_count > p.arg_count {
+    there(this)?;
+    let p = there(params)?.read();
+    if !whole(&p) {
         return Err(hr::E_INVALIDARG);
     }
     let kinds = (flags & 0xF) as u8;
     let kind = s.kind()?;
-    let view = s.view()?;
     // What a dispinterface has, only its object's own `Invoke` can call.
     if kind == kind::DISPATCH && !s.read(|_, t| Ok(t.dual()))? {
-        let there =
+        let has =
             s.read(|_, t| Ok(kinds != 0 && func_of(t, id, kinds).is_some() || t.vars.iter().any(|v| v.id == id)))?;
-        if !there {
+        if !has {
             return Err(hr::DISP_E_MEMBERNOTFOUND);
         }
-        let (mut none, lcid) = ([0u8; 16], s.lib.read(|l| l.lcid));
-        return guest_common::invoke!(
-            this,
-            IDispatchVtbl.invoke(id, addr_of(&mut none), lcid, flags, params, result, exception, wrong)
-        );
+        let lcid = s.lib.read(|l| l.lcid);
+        let this = this.cast::<IDispatch>();
+        return check(this.invoke(id, guid_at(&[0; 16]), lcid, flags, params, result, exception, wrong));
     }
-    let found = match kind {
-        kind::INTERFACE | kind::DISPATCH if kinds != 0 => view.find(|t| {
-            let i = func_of(t, id, kinds)?;
-            let f = &t.funcs[i];
-            (f.flags & RESTRICTED == 0 && f.kind != FUNC_DISPATCH).then_some((i, f.invoke))
-        })?,
-        _ => None,
-    };
-    let (at, (n, invoked)) = found.ok_or(hr::DISP_E_MEMBERNOTFOUND)?;
-    let put = invoked & INVOKE_PUT != 0;
-    let result = if put { 0 } else { result };
-    match perform(&view.chain[at], n, this, &p, put, result) {
+    // Bad addresses, before there is anything that a crash would lose.
+    ready(result);
+    ready(exception);
+    ready(wrong);
+    if let (Some(last), args) = ((p.arg_count as usize).checked_sub(1), arguments(&p)) {
+        _ = (args.get(0), args.get(last));
+    }
+    if kinds == 0 || !matches!(kind, kind::INTERFACE | kind::DISPATCH) {
+        return Err(hr::DISP_E_MEMBERNOTFOUND);
+    }
+    let view = s.view()?;
+    let found = view.find(|l, t| {
+        let f = func_of(t, id, kinds).map(|i| &t.funcs[i]);
+        let f = f.filter(|f| f.flags & RESTRICTED == 0 && f.kind != FUNC_DISPATCH);
+        f.map(|f| Called::of(l, f)).transpose()
+    })?;
+    let (at, c) = found.ok_or(hr::DISP_E_MEMBERNOTFOUND)?;
+    let result = if c.put { GuestPtr::null() } else { result };
+    match perform(&view.chain[at], c, this, &p, result) {
         Ok(None) => OK,
         Ok(Some(e)) => raise(e, exception),
-        Err((e, i)) => {
+        Err(Refused { error, argument }) => {
             // Learn: only these two errors say which argument it is.
-            let says = matches!(e, hr::DISP_E_TYPEMISMATCH | hr::DISP_E_PARAMNOTFOUND);
-            if let (Some(i), true) = (i, says && wrong != 0) {
-                write_u32(wrong, i);
+            if let (Some(i), hr::DISP_E_TYPEMISMATCH | hr::DISP_E_PARAMNOTFOUND) = (argument, error) {
+                put(wrong, i);
             }
-            Err(e)
+            Err(error)
         }
     }
 }
 
-/// Call function `n` of `i`: the error that it returned, or why it could not
-/// be called and which argument is wrong.
+/// Call the function `c` of `i`: the error that it returned, or why it could not
+/// be called.
 fn perform(
     i: &Shared<Info>,
-    n: usize,
-    this: u64,
+    c: Called,
+    this: GuestPtr<IUnknown>,
     p: &DispParams,
-    put: bool,
-    result: u64,
-) -> Result<Option<u32>, (u32, Option<u32>)> {
-    let all = |e: u32| (e, None);
-    let c = called(i, n).map_err(all)?;
-    let hidden = |f: u16| f & (param::LCID | param::RETVAL) != 0;
-    let shown = c.params.iter().filter(|p| !hidden(p.flags)).count();
+    result: GuestPtr<Variant>,
+) -> Result<Option<u32>, Refused> {
+    let shown = c.params.iter().filter(|p| p.given()).count();
     // The array of a function that takes any number of arguments is its last
     // parameter, before the value of an assignment.
-    let many_at = (c.optional == -1).then(|| shown.checked_sub(1 + usize::from(put))).flatten();
-    let given = arrange(p, shown, many_at, put)?;
+    let many_at = (c.optional == -1).then(|| shown.checked_sub(1 + usize::from(c.put))).flatten();
+    let given = arrange(p, shown, many_at, c.put)?;
     let mut call =
         Call { args: Args::new(), made: Vector::new_in(HEAP), how: How { lcid: c.lcid, flags: 0, words: false } };
-    call.made.try_reserve_exact(2 * c.params.len()).map_err(|_| all(hr::E_OUTOFMEMORY))?;
-    call.args.word(this).map_err(all)?;
+    call.made.try_reserve_exact(2 * c.params.len()).map_err(|_| hr::E_OUTOFMEMORY)?;
+    call.args.pointer(this)?;
 
-    let is_status = c.result.layers.is_empty() && c.result.leaf == Leaf::Simple(ty::HRESULT);
-    let is_void = c.result.layers.is_empty() && c.result.leaf == Leaf::Simple(ty::VOID);
-    let direct = if is_status || is_void { None } else { Some(real::real(i, c.result).map_err(all)?) };
+    let is_status = c.result.is(ty::HRESULT);
+    let direct = if is_status || c.result.is(ty::VOID) { None } else { Some(real::real(i, c.result)?) };
     let own = direct.as_ref().map_or(vt::EMPTY, Real::vartype);
     // The value: of `retval`, or a big one that the function returns.
     let mut room = Held::new();
     let mut answer: Option<Real> = None;
     if is_big(own) {
-        call.args.word(room.addr()).map_err(all)?;
+        call.args.pointer(room.at())?;
     }
 
-    let too_few = p.arg_count as usize + usize::from(many_at.is_some()) < c.params.iter().filter(|p| needed(p)).count();
+    let too_few =
+        p.arg_count as usize + usize::from(many_at.is_some()) < c.params.iter().filter(|p| p.needed()).count();
     let mut next = 0;
     for f in c.params {
         if f.flags & param::LCID != 0 {
-            call.args.value(addr_of(&mut { c.lcid }), 4).map_err(all)?;
+            call.args.word(c.lcid as Ptr)?;
             continue;
         }
-        let (must, want) = (needed(&f), real::real(i, f.shape).map_err(all)?);
+        let (must, want) = (f.needed(), real::real(i, f.shown)?);
         if f.flags & param::RETVAL != 0 {
             if !want.byref {
-                return Err(all(hr::DISP_E_BADVARTYPE));
+                return Err(hr::DISP_E_BADVARTYPE.into());
             }
             let want = Real { byref: false, ..want };
             if let (Kind::Record(r), false) = (&want.kind, want.array) {
-                let info = record::of(r).map_err(all)?;
-                room = Held::record_of(info.make().map_err(all)?, info.into_interface(0));
+                let info = record::of(r)?;
+                room = Held::record(info.make()?, info.into_com::<IRecordInfo>());
             }
-            call.args.word(Call::place(&want, room.addr())).map_err(all)?;
+            call.args.pointer(Argument::read(room.at()).place(&want))?;
             answer = Some(want);
             continue;
         }
         let at = given.of[next];
         next += 1;
         if many_at == Some(next - 1) && at.is_none() {
-            let v = many(p, &given.more).map_err(all)?;
-            let v = call.keep(v);
-            call.give(&want, v).map_err(all)?;
+            let v = call.keep(many(p, &given.more)?);
+            call.give(&want, &v)?;
             continue;
         }
-        let address = |i: u32| GuestPtr::<Variant>::new(wide(p.args)).add(i as usize).addr();
-        match at {
+        let arg = at.map(|i| (i, Argument::read(arguments(p).ptr().add(i as usize))));
+        match arg {
             // A VARIANT can say by itself that it was left out.
-            Some(i) if !left_out(address(i)) || f.default.is_none() && want.kind.vartype() == vt::VARIANT => {
-                call.give(&want, address(i)).map_err(|e| (e, Some(i)))?;
+            Some((i, a)) if !a.left_out() || f.default.is_none() && want.kind.vartype() == vt::VARIANT => {
+                call.give(&want, &a).map_err(|e| Refused::at(e, i))?;
             }
             _ if must => {
-                let e = if too_few { hr::DISP_E_BADPARAMCOUNT } else { hr::DISP_E_PARAMNOTOPTIONAL };
-                return Err((e, at));
+                let error = if too_few { hr::DISP_E_BADPARAMCOUNT } else { hr::DISP_E_PARAMNOTOPTIONAL };
+                return Err(Refused { error, argument: at });
             }
-            _ => call.absent(&want, f.default).map_err(all)?,
+            _ => call.absent(&want, f.default)?,
         }
     }
 
@@ -522,37 +580,25 @@ fn perform(
     if is_status && r.value as u32 >> 31 != 0 {
         // What a function that fails leaves in its out parameters is nothing
         // (COM's rule); a record is ours.
-        if vt_of(room.addr()) != vt::RECORD {
-            core::mem::forget(room);
+        if room.vt() != vt::RECORD {
+            _ = room.forgotten();
         }
         return Ok(Some(r.value as u32));
     }
     let v = match (answer, direct) {
-        (Some(w), _) => {
-            let t = w.vartype();
-            if t != vt::VARIANT {
-                set_vt(room.addr(), t);
-            }
-            room
-        }
-        (None, Some(d)) if is_big(own) => {
-            if d.vartype() == vt::DECIMAL {
-                set_vt(room.addr(), vt::DECIMAL);
-            }
-            room
-        }
+        (Some(w), _) => match w.vartype() {
+            vt::VARIANT => room,
+            t => room.retyped(t),
+        },
+        (None, Some(_)) if own == vt::VARIANT => room,
+        (None, Some(_)) if own == vt::DECIMAL => room.retyped(vt::DECIMAL),
         (None, Some(_)) => returned(own, r),
         (None, None) => room,
     };
-    if result != 0 {
-        v.give_to(result);
+    if !result.is_null() {
+        v.give(result);
     }
     Ok(None)
-}
-
-/// Whether a call must have it.
-fn needed(f: &Formal) -> bool {
-    f.flags & (param::LCID | param::RETVAL | param::OPT | param::HAS_DEFAULT) == 0 && f.default.is_none()
 }
 
 // ------------------------------------------------------------ for an object's own IDispatch
@@ -562,59 +608,58 @@ fn needed(f: &Formal) -> bool {
 /// *pexcepinfo, UINT *puArgErr)`
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn DispInvoke(
-    this: Ptr,
-    info: Ptr,
+    this: GuestPtr<IUnknown>,
+    info: GuestPtr<ITypeInfo>,
     id: i32,
     flags: u16,
-    params: Ptr,
-    result: Ptr,
-    exception: Ptr,
-    wrong: Ptr,
+    params: GuestPtr<DispParams>,
+    result: GuestPtr<Variant>,
+    exception: GuestPtr<ExcepInfo>,
+    wrong: GuestPtr<u32>,
 ) -> u32 {
-    if this == 0 || info == 0 || params == 0 {
+    if this.is_null() || info.is_null() || params.is_null() {
         return hr::E_INVALIDARG;
     }
-    let (this, params, result) = (wide(this), wide(params), wide(result));
-    code(guest_common::invoke!(
-        wide(info),
-        ITypeInfo2Vtbl.invoke(this, id, flags, params, result, wide(exception), wide(wrong))
-    ))
+    info.invoke(this, id, flags, params, result, exception, wrong)
 }
 
 /// `HRESULT DispGetIDsOfNames(ITypeInfo *ptinfo, OLECHAR **rgszNames, UINT
 /// cNames, DISPID *rgdispid)`
-pub extern "system" fn DispGetIDsOfNames(info: Ptr, names: Ptr, n: u32, ids: Ptr) -> u32 {
-    if info == 0 {
-        return hr::E_INVALIDARG;
-    }
-    code(guest_common::invoke!(wide(info), ITypeInfo2Vtbl.get_ids_of_names(wide(names), n, wide(ids))))
+pub extern "system" fn DispGetIDsOfNames(
+    info: GuestPtr<ITypeInfo>,
+    names: GuestPtr<GuestPtr<u16>>,
+    n: u32,
+    ids: GuestPtr<i32>,
+) -> u32 {
+    if info.is_null() { hr::E_INVALIDARG } else { info.get_ids_of_names(names, n, ids) }
 }
 
 /// `HRESULT DispGetParam(DISPPARAMS *pdispparams, UINT position, VARTYPE
 /// vtTarg, VARIANT *pvarResult, UINT *puArgErr)`
-pub extern "system" fn DispGetParam(params: Ptr, position: u32, to: u16, out: Ptr, wrong: Ptr) -> u32 {
+pub extern "system" fn DispGetParam(
+    params: GuestPtr<DispParams>,
+    position: u32,
+    to: u16,
+    out: GuestPtr<Variant>,
+    wrong: GuestPtr<u32>,
+) -> u32 {
     code((|| {
-        there(wide(params))?;
-        there(wide(out))?;
-        let p = GuestPtr::<DispParams>::new(wide(params)).read();
-        let (count, named) = (p.arg_count, p.named_count);
-        if count != 0 && p.args == 0 || named != 0 && p.named == 0 || named > count {
+        let (p, out) = (there(params)?.read(), there(out)?);
+        if !whole(&p) {
             return Err(hr::E_INVALIDARG);
         }
-        let at = if position < count - named {
-            count - 1 - position
+        let at = if position < p.arg_count - p.named_count {
+            p.arg_count - 1 - position
         } else {
-            let ids = GuestSlice::<i32>::new(GuestPtr::new(wide(p.named)), named as usize);
             // The value of an assignment is `DISPID_PROPERTYPUT`'s (Learn).
-            let i = ids.iter().position(|id| id as u32 == position);
+            let i = names(&p).iter().position(|id| id as u32 == position);
             i.ok_or(hr::DISP_E_PARAMNOTFOUND)? as u32
         };
-        let from = GuestPtr::<Variant>::new(wide(p.args)).add(at as usize);
-        let r = VariantChangeTypeEx(GuestPtr::new(wide(out)), from, USER_LOCALE, 0, to);
-        if r == hr::DISP_E_TYPEMISMATCH && wrong != 0 {
-            write_u32(wide(wrong), at);
+        let r = VariantChangeTypeEx(out, arguments(&p).ptr().add(at as usize), USER_LOCALE, 0, to);
+        if r == hr::DISP_E_TYPEMISMATCH {
+            put(wrong, at);
         }
-        object::check(r)
+        check(r)
     })())
 }
 

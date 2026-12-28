@@ -30,7 +30,7 @@ impl Late {
         if module.is_null() {
             return None;
         }
-        let f = k::GetProcAddress(module, start_of(name));
+        let f = k::GetProcAddress(module, start_of(name)).addr();
         self.0.store(f, Ordering::Release);
         (f != 0).then_some(f)
     }

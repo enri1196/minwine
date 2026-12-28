@@ -4,15 +4,16 @@
 use automation::typelib::{Doc, Func, Layer, Leaf, Param, Shape, Type, WIN64, kind, ty};
 use com::hr;
 use com::variant::vt;
-use guest_common::interface;
-use guest_common::object::{self, Class, Com, OK, code, create, read_guid};
-use guest_common::ptr::{GuestPtr, GuestSlice, write_u32};
-use nt_types::abi::{IDispatchVtbl, InterfaceData, MethodData, ParamData};
-use nt_types::{Ptr, narrow, wide};
+use guest_common::com::{Com, Guid, IDispatch, ITypeInfo, IUnknown};
+use guest_common::object::{OK, check, code, create};
+use guest_common::ptr::{GuestPtr, GuestSlice};
+use guest_common::{class, implement};
+use nt_types::abi::{DispParams, ExcepInfo, InterfaceData, MethodData, ParamData, Variant};
+use nt_types::{Ptr, wide};
 
 use super::invoke::{DispGetIDsOfNames, DispInvoke};
-use super::{Lib, Library, as_com, info, real, there, wanted};
-use crate::base::{HEAP, Vector, push, text};
+use super::{Lib, Library, as_com, info, real, text, there, wanted};
+use crate::base::{HEAP, Vector, push, text_len};
 use crate::imports::{self as k, ProcessHeap};
 
 /// A `VARTYPE` of the table as a type.
@@ -31,15 +32,28 @@ fn shape(t: u16) -> Result<Shape<ProcessHeap>, u32> {
     Ok(Shape { layers, leaf: Leaf::Simple(t) })
 }
 
+fn parameters(m: &MethodData) -> GuestSlice<ParamData> {
+    GuestSlice::new(GuestPtr::new(wide(m.params)), m.arg_count as usize)
+}
+
+/// Find a bad address of a name before there is something that a crash would lose.
+fn look_at_names(m: &MethodData) -> Result<(), u32> {
+    text_len(there(GuestPtr::new(wide(m.name)))?);
+    if !parameters(m).is_null() {
+        parameters(m).iter().filter(|p| p.name != 0).for_each(|p| _ = text_len(GuestPtr::new(wide(p.name))));
+    }
+    Ok(())
+}
+
 fn method(m: &MethodData) -> Result<Func<ProcessHeap>, u32> {
     const DISPATCH_FLAGS: u16 = 0xF;
-    let name = text(there(wide(m.name))?)?;
-    if m.flags & DISPATCH_FLAGS == 0 || m.arg_count != 0 && m.params == 0 {
+    let name = text(GuestPtr::new(wide(m.name)))?;
+    if m.flags & DISPATCH_FLAGS == 0 || m.arg_count != 0 && parameters(m).is_null() {
         return Err(hr::E_INVALIDARG);
     }
     let mut params = Vector::new_in(HEAP);
-    for p in GuestSlice::<ParamData>::new(GuestPtr::new(wide(m.params)), m.arg_count as usize).iter() {
-        let name = (p.name != 0).then(|| text(wide(p.name))).transpose()?;
+    for p in parameters(m).iter() {
+        let name = if p.name == 0 { None } else { Some(text(GuestPtr::new(wide(p.name)))?) };
         push(&mut params, Param { name, shape: shape(p.vt)?, flags: 0, default: None, custom: Vector::new_in(HEAP) })?;
     }
     let result = if m.return_type == vt::EMPTY { Shape::simple(&HEAP, ty::VOID) } else { shape(m.return_type)? };
@@ -63,20 +77,28 @@ fn method(m: &MethodData) -> Result<Func<ProcessHeap>, u32> {
 
 /// `HRESULT CreateDispTypeInfo(INTERFACEDATA *pidata, LCID lcid, ITypeInfo
 /// **pptinfo)`
-pub extern "system" fn CreateDispTypeInfo(data: Ptr, lcid: u32, out: Ptr) -> u32 {
+pub extern "system" fn CreateDispTypeInfo(
+    data: GuestPtr<InterfaceData>,
+    lcid: u32,
+    out: GuestPtr<GuestPtr<ITypeInfo>>,
+) -> u32 {
     const LCID_SUPPORTED: u32 = 2;
     const DEFAULTS: [u32; 3] = [0, 0x400, 0x800];
     code((|| {
-        let out = wanted(wide(out))?;
-        let d = GuestPtr::<InterfaceData>::new(there(wide(data))?).read();
-        if d.count != 0 && d.methods == 0 || !DEFAULTS.contains(&lcid) && k::IsValidLocale(lcid, LCID_SUPPORTED) == 0 {
+        wanted(out)?;
+        let d = there(data)?.read();
+        let methods = GuestSlice::<MethodData>::new(GuestPtr::new(wide(d.methods)), d.count as usize);
+        if !methods.is_empty() && methods.is_null()
+            || !DEFAULTS.contains(&lcid) && k::IsValidLocale(lcid, LCID_SUPPORTED) == 0
+        {
             return Err(hr::E_INVALIDARG);
         }
+        methods.iter().try_for_each(|m| look_at_names(&m))?;
         let system = if size_of::<Ptr>() == 8 { WIN64 } else { 1 };
         let mut lib = Library::new(&HEAP, system);
         lib.lcid = lcid;
         let mut t = Type::new(&HEAP, Vector::new_in(HEAP), kind::INTERFACE);
-        for m in GuestSlice::<MethodData>::new(GuestPtr::new(wide(d.methods)), d.count as usize).iter() {
+        for m in methods.iter() {
             let f = method(&m)?;
             t.slots = t.slots.max(f.slot.saturating_add(1));
             push(&mut t.funcs, f)?;
@@ -89,67 +111,70 @@ pub extern "system" fn CreateDispTypeInfo(data: Ptr, lcid: u32, out: Ptr) -> u32
 
 /// The `IDispatch` of an object, over a description of it.
 struct Std {
-    outer: u64,
+    outer: GuestPtr<IUnknown>,
     /// The object that the description is of. The outer object keeps it.
-    object: u64,
-    info: Com,
+    object: GuestPtr<IUnknown>,
+    info: Com<ITypeInfo>,
 }
 
-impl Class for Std {
-    type Heads = [Ptr; 2];
-    type Heap = ProcessHeap;
-    fn heads() -> [Ptr; 2] {
-        [object::inner_vtable::<Std>(), StdVt::vtable()]
-    }
-    fn find(&self, iid: &[u8; 16]) -> Option<usize> {
-        (*iid == com::guid::ole(0x0002_0400)).then_some(1)
-    }
+class! { Std in ProcessHeap { IUnknown, IDispatch }
     fn outer(&self) -> u64 {
-        self.outer
+        self.outer.addr()
     }
     /// `Invoke` takes no reference on Windows (native run D1, 52144094260).
     const HOLDS_OUTER: bool = false;
 }
 
-fn no_interface(iid: u64) -> Result<(), u32> {
-    if iid != 0 && read_guid(iid) != [0; 16] { Err(hr::DISP_E_UNKNOWNINTERFACE) } else { Ok(()) }
+fn no_interface(iid: GuestPtr<Guid>) -> Result<(), u32> {
+    if !iid.is_null() && iid.read() != [0; 16] { Err(hr::DISP_E_UNKNOWNINTERFACE) } else { Ok(()) }
 }
 
-interface! {
+implement! {
     /// Its `IDispatch`.
-    StdVt: IDispatchVtbl for Std[1] {
-        fn get_type_info_count(s, out: P) {
-            write_u32(there(out)?, 1);
+    IDispatch for Std {
+        fn get_type_info_count(s: Uncounted, out: GuestPtr<u32>) {
+            there(out)?.write(1);
             OK
         }
-        fn get_type_info(s, index: u32, lcid: u32, out: P) {
-            let out = wanted(out)?;
+        fn get_type_info(s: Uncounted, index: u32, lcid: u32, out: GuestPtr<GuestPtr<ITypeInfo>>) {
+            wanted(out)?;
             if index != 0 {
                 return Err(hr::DISP_E_BADINDEX);
             }
+            // The description may be the program's.
+            let s = s.shared();
             s.info.clone().give(out);
             OK
         }
-        fn get_ids_of_names(s, iid: P, names: P, n: u32, lcid: u32, ids: P) {
+        fn get_ids_of_names(
+            s, iid: GuestPtr<Guid>, names: GuestPtr<GuestPtr<u16>>, n: u32, lcid: u32, ids: GuestPtr<i32>,
+        ) {
             no_interface(iid)?;
-            object::check(DispGetIDsOfNames(narrow(s.info.addr()), narrow(names), n, narrow(ids)))
+            check(DispGetIDsOfNames(s.info.ptr(), names, n, ids))
         }
-        fn invoke(s, id: i32, iid: P, lcid: u32, flags: u16, params: P, result: P, exception: P, wrong: P) {
+        fn invoke(
+            s, id: i32, iid: GuestPtr<Guid>, lcid: u32, flags: u16, params: GuestPtr<DispParams>,
+            result: GuestPtr<Variant>, exception: GuestPtr<ExcepInfo>, wrong: GuestPtr<u32>,
+        ) {
             no_interface(iid)?;
-            let (this, info, params) = (narrow(s.object), narrow(s.info.addr()), narrow(params));
-            object::check(DispInvoke(this, info, id, flags, params, narrow(result), narrow(exception), narrow(wrong)))
+            check(DispInvoke(s.object, s.info.ptr(), id, flags, params, result, exception, wrong))
         }
     }
 }
 
 /// `HRESULT CreateStdDispatch(IUnknown *punkOuter, void *pvThis, ITypeInfo
 /// *ptinfo, IUnknown **ppunkStdDisp)`
-pub extern "system" fn CreateStdDispatch(outer: Ptr, object: Ptr, info: Ptr, out: Ptr) -> u32 {
+pub extern "system" fn CreateStdDispatch(
+    outer: GuestPtr<IUnknown>,
+    object: GuestPtr<IUnknown>,
+    info: GuestPtr<ITypeInfo>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+) -> u32 {
     code((|| {
-        let out = wanted(wide(out))?;
-        let (outer, object) = (there(wide(outer))?, there(wide(object))?);
-        let info = Com::of(wide(info)).ok_or(hr::E_INVALIDARG)?;
-        create(Std { outer, object, info })?.into_interface(0).give(out);
+        wanted(out)?;
+        let (outer, object) = (there(outer)?, there(object)?);
+        let info = Com::of(info).ok_or(hr::E_INVALIDARG)?;
+        create(Std { outer, object, info })?.into_com::<IUnknown>().give(out);
         OK
     })())
 }
