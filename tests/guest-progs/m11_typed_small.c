@@ -348,10 +348,16 @@ static void open_nowhere(void) {
 
 /// What the last call answered: a `BOOL`, a code or an `HRESULT`.
 static DWORD answer;
+/// The 32-bit minwine has no uiautomationcore.
+enum { ABSENT = 0x0AB5E417 };
+static void answers(const char *what, DWORD wanted) {
+    if (answer != ABSENT) expect(what, answer == wanted);
+}
 #define CALL(dll, name, types, ...)                                                                                   \
     do {                                                                                                               \
         DWORD(WINAPI * f) types = (void *)GetProcAddress(LoadLibraryA(dll), name);                                     \
         SetLastError(1234);                                                                                            \
+        answer = ABSENT;                                                                                               \
         if (!f) printf("observe %s: absent\n", name);                                                                  \
         else {                                                                                                         \
             answer = f(__VA_ARGS__);                                                                                   \
@@ -413,14 +419,14 @@ static void bad_arguments(void) {
         else if (calls[i].wanted != ANY) {
             char line[32];
             snprintf(line, sizeof line, "call %u", (unsigned)i);
-            expect(line, answer == calls[i].wanted);
+            answers(line, calls[i].wanted);
         }
     *(DWORD *)timing = 292;
     CALL("dwmapi", "DwmGetCompositionTimingInfo", (HWND, void *), own_window, timing);
-    expect("timing of a window", answer == E_INVALIDARG);
+    if (own_window) answers("timing of a window", E_INVALIDARG);
     *(DWORD *)timing = 288;
     CALL("dwmapi", "DwmGetCompositionTimingInfo", (HWND, void *), NULL, timing);
-    expect("timing of another size", answer == 0x88980090);
+    answers("timing of another size", 0x88980090);
     CALL("winspool.drv", "EnumPrintersW", (DWORD, void *, DWORD, void *, DWORD, void *, void *), 2, NULL, 3, NULL, 0,
          &first, &second);
     CALL("winspool.drv", "EnumPrintersW", (DWORD, void *, DWORD, void *, DWORD, void *, void *), 2, NULL, 9, NULL, 0,
@@ -433,7 +439,7 @@ static void bad_arguments(void) {
     CALL("uiautomationcore", "UiaHostProviderFromHwnd", (HWND, void *), NULL, &provider);
     observe("  a provider", provider != NULL);
     CALL("uiautomationcore", "UiaHostProviderFromHwnd", (HWND, void *), (HWND)8, &provider);
-    expect("host provider of no window", answer == 0x80040201);
+    answers("host provider of no window", 0x80040201);
     observe("  a provider", provider != NULL);
     CALL("uiautomationcore", "UiaHostProviderFromHwnd", (HWND, void *), own_window, &provider);
     observe("  a provider", provider != NULL);

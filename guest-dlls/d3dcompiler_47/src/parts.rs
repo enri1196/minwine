@@ -26,8 +26,10 @@ use crate::{E_FAIL, E_INVALIDARG, E_OUTOFMEMORY, Reflection, S_FALSE, S_OK, text
 /// The most objects one reflection makes; a container that would need more is
 /// refused.
 const MOST: usize = 1 << 16;
-/// How deep structure members nest before their types are left out.
+/// How deep types nest (members, base classes, interfaces) before they are left out.
 const MAX_DEPTH: u32 = 32;
+/// `D3D_SVC_INTERFACE_POINTER`.
+const INTERFACE_POINTER: u16 = 7;
 /// `D3D11_SHADER_VARIABLE_DESC::StartTexture` of a variable without one.
 const NO_START: u32 = u32::MAX;
 
@@ -117,6 +119,11 @@ pub struct Type {
     offset: u32,
     /// Where its members' types begin among the reflection's.
     members: Option<usize>,
+    /// Which of the reflection's the interface is of, and which the class's base is.
+    sub_type: Option<usize>,
+    base_class: Option<usize>,
+    /// Where the class's interfaces begin.
+    interfaces: Option<usize>,
 }
 
 static BUFFER: VTable<3> = VTable([
@@ -136,10 +143,10 @@ static TYPE: VTable<11> = VTable([
     TypeVtbl::get_member_type_by_name(type_member_named),
     TypeVtbl::get_member_type_name(type_member_name),
     TypeVtbl::is_equal(type_is_equal),
-    TypeVtbl::get_sub_type(no_type),
-    TypeVtbl::get_base_class(no_type),
-    TypeVtbl::get_num_interfaces(no_interfaces),
-    TypeVtbl::get_interface_by_index(no_interface),
+    TypeVtbl::get_sub_type(type_sub),
+    TypeVtbl::get_base_class(type_base),
+    TypeVtbl::get_num_interfaces(type_interfaces),
+    TypeVtbl::get_interface_by_index(type_interface),
     TypeVtbl::is_of_type(type_is_equal),
     TypeVtbl::implements_interface(type_implements),
 ]);
@@ -156,7 +163,7 @@ impl Variable {
 }
 impl Type {
     const fn new(at: u32, offset: u32) -> Type {
-        Type { head: Head::new(&TYPE), at, offset, members: None }
+        Type { head: Head::new(&TYPE), at, offset, members: None, sub_type: None, base_class: None, interfaces: None }
     }
 }
 
@@ -219,8 +226,7 @@ impl Parts {
         for buffer in buffers() {
             left = left.checked_sub(1 + buffer.variable_count as usize).ok_or(E_OUTOFMEMORY)?;
         }
-        // How deep each type is: variables' first, then the members' of each type, one
-        // after the other.
+        // How deep each type is: the variables' first, then those that each one names.
         let mut levels: List<u32> = Vec::new_in(ProcessHeap::new());
         for (i, buffer) in (0..).zip(buffers()) {
             push(&mut self.buffers, Buffer::new(i, self.variables.len()))?;
@@ -233,17 +239,41 @@ impl Parts {
         }
         let mut next = 0;
         while let (Some(of), Some(&level)) = (self.types.get(next), levels.get(next)) {
-            let described = rdef.type_at(of.at).filter(|(t, _)| t.members > 0 && level < MAX_DEPTH);
-            if let Some((t, _)) = described {
-                let first = self.types.len();
-                if self.buffers.len() + self.variables.len() + first + usize::from(t.members) > MOST {
+            let at = of.at;
+            if let Some(t) = rdef.type_at(at).filter(|_| level < MAX_DEPTH) {
+                let sm5 = t.sm5;
+                let have = self.buffers.len() + self.variables.len() + self.types.len();
+                let named = usize::from(t.base.members) + 2;
+                if sm5.interface_count as usize > MOST || have + named + sm5.interface_count as usize > MOST {
                     return Err(E_OUTOFMEMORY);
                 }
-                self.types[next].members = Some(first);
-                for m in 0..u32::from(t.members) {
-                    let member = rdef.sound_member(&t, m).ok_or(E_INVALIDARG)?;
-                    push(&mut self.types, Type::new(member.type_offset, member.offset))?;
+                let mut add = |types: &mut List<Type>, at: u32, offset: u32| {
+                    rdef.type_at(at).ok_or(E_INVALIDARG)?;
+                    push(types, Type::new(at, offset))?;
                     push(&mut levels, level + 1)?;
+                    Ok::<usize, u32>(types.len() - 1)
+                };
+                if t.base.members > 0 {
+                    self.types[next].members = Some(self.types.len());
+                }
+                for m in 0..u32::from(t.base.members) {
+                    let member = rdef.sound_member(&t.base, m).ok_or(E_INVALIDARG)?;
+                    add(&mut self.types, member.type_offset, member.offset)?;
+                }
+                // An interface is of its own type.
+                self.types[next].sub_type = match sm5.sub_type {
+                    0 => None,
+                    own if own == at => Some(next),
+                    other => Some(add(&mut self.types, other, 0)?),
+                };
+                if sm5.base_class != 0 {
+                    self.types[next].base_class = Some(add(&mut self.types, sm5.base_class, 0)?);
+                }
+                if sm5.interface_count > 0 {
+                    self.types[next].interfaces = Some(self.types.len());
+                }
+                for i in 0..sm5.interface_count {
+                    add(&mut self.types, rdef.interface(&t, i).ok_or(E_INVALIDARG)?, 0)?;
                 }
             }
             next += 1;
@@ -368,10 +398,18 @@ extern "system" fn variable_buffer(this: GuestPtr<IVariable>) -> GuestPtr<IBuffe
     }
 }
 
-/// `GetInterfaceSlot`: no variable of a shader minwine reflects is an
-/// interface: -1 (inferred).
-extern "system" fn variable_interface_slot(_this: GuestPtr<IVariable>, _index: u32) -> u32 {
-    u32::MAX
+/// `GetInterfaceSlot`: the variable's place counts the slots, and each element of an array
+/// has one; -1 for a variable that is no interface (native run D42).
+extern "system" fn variable_interface_slot(this: GuestPtr<IVariable>, index: u32) -> u32 {
+    let this = This::<Variable>::of(this);
+    let slot = this.head.owner().and_then(|owner| {
+        let rdef = owner.rdef()?;
+        let v = rdef.constant_buffer(this.buffer).and_then(|b| rdef.variable(&b, this.index))?;
+        let t = rdef.type_at(v.base.type_offset)?.base;
+        let is_one = t.class == INTERFACE_POINTER && index < u32::from(t.elements.max(1));
+        is_one.then(|| v.base.start_offset.wrapping_add(index))
+    });
+    slot.unwrap_or(u32::MAX)
 }
 
 // ------------------------------------------------------------ types
@@ -382,7 +420,8 @@ extern "system" fn type_desc(this: GuestPtr<IType>, out: GuestPtr<D3d11ShaderTyp
     if out.is_null() {
         return E_FAIL;
     }
-    let Some((t, name)) = owner.rdef().and_then(|rdef| rdef.type_at(this.at)) else { return E_FAIL };
+    let Some(described) = owner.rdef().and_then(|rdef| rdef.type_at(this.at)) else { return E_FAIL };
+    let t = described.base;
     out.write(D3d11ShaderTypeDesc {
         class: t.class.into(),
         kind: t.kind.into(),
@@ -392,7 +431,7 @@ extern "system" fn type_desc(this: GuestPtr<IType>, out: GuestPtr<D3d11ShaderTyp
         members: t.members.into(),
         offset: this.offset,
         pad0: Default::default(),
-        name: owner.name(name).arg(),
+        name: owner.name(described.name).arg(),
     });
     S_OK
 }
@@ -402,7 +441,7 @@ impl Type {
     fn member(&self, which: impl FnOnce(&Rdef<'_>, &nt_types::abi::RdefType) -> Option<u32>) -> GuestPtr<IType> {
         let Some(owner) = self.head.owner() else { return NO_TYPE.ptr() };
         let index = owner.rdef().and_then(|rdef| {
-            let (t, _) = rdef.type_at(self.at)?;
+            let t = rdef.type_at(self.at)?.base;
             which(&rdef, &t).filter(|&m| m < u32::from(t.members))
         });
         owner.parts.type_at(index.and_then(|m| Some(self.members? + m as usize)))
@@ -428,34 +467,64 @@ extern "system" fn type_member_name(this: GuestPtr<IType>, index: u32) -> GuestP
     let this = This::<Type>::of(this);
     let Some(owner) = this.head.owner() else { return GuestPtr::null() };
     owner.name(owner.rdef().and_then(|rdef| {
-        let (t, _) = rdef.type_at(this.at)?;
+        let t = rdef.type_at(this.at)?.base;
         rdef.chunk.string(rdef.member(&t, index)?.name_offset)
     }))
 }
 
-/// `IsEqual`: the same type of the same reflection, S_OK; another,
-/// S_FALSE; none, E_INVALIDARG (inferred).
+/// `IsEqual`: the same type of the same reflection, S_OK; another, S_FALSE; E_FAIL when
+/// asked of the type of nothing (native run D42). `IsOfType` is the same, for a class
+/// derived from the other too.
 extern "system" fn type_is_equal(this: GuestPtr<IType>, other: GuestPtr<IType>) -> u32 {
     if other.is_null() {
         return E_INVALIDARG;
     }
     let (a, b) = (This::<Type>::of(this), This::<Type>::of(other));
     let owner = a.head.owner.load();
-    if !owner.is_null() && owner == b.head.owner.load() && a.at == b.at { S_OK } else { S_FALSE }
+    if owner.is_null() {
+        return E_FAIL;
+    }
+    if owner == b.head.owner.load() && a.at == b.at { S_OK } else { S_FALSE }
 }
 
-extern "system" fn no_type(_this: GuestPtr<IType>) -> GuestPtr<IType> {
-    NO_TYPE.ptr()
+impl Type {
+    /// The type that this one names at `which`; NULL when it names none, and the type of
+    /// nothing for that of nothing (native run D42).
+    fn named(&self, which: impl FnOnce(&Type) -> Option<usize>) -> GuestPtr<IType> {
+        match self.head.owner() {
+            None => NO_TYPE.ptr(),
+            Some(owner) => which(self).map_or(GuestPtr::null(), |i| owner.parts.type_at(Some(i))),
+        }
+    }
 }
 
-extern "system" fn no_interfaces(_this: GuestPtr<IType>) -> u32 {
-    0
+extern "system" fn type_sub(this: GuestPtr<IType>) -> GuestPtr<IType> {
+    This::<Type>::of(this).named(|t| t.sub_type)
 }
 
-extern "system" fn no_interface(_this: GuestPtr<IType>, _index: u32) -> GuestPtr<IType> {
-    NO_TYPE.ptr()
+extern "system" fn type_base(this: GuestPtr<IType>) -> GuestPtr<IType> {
+    This::<Type>::of(this).named(|t| t.base_class)
 }
 
-extern "system" fn type_implements(_this: GuestPtr<IType>, base: GuestPtr<IType>) -> u32 {
-    if base.is_null() { E_INVALIDARG } else { S_FALSE }
+extern "system" fn type_interfaces(this: GuestPtr<IType>) -> u32 {
+    let this = This::<Type>::of(this);
+    this.head.owner().and_then(|owner| Some(owner.rdef()?.type_at(this.at)?.sm5.interface_count)).unwrap_or(0)
+}
+
+/// `GetInterfaceByIndex`: the type of nothing past the last.
+extern "system" fn type_interface(this: GuestPtr<IType>, index: u32) -> GuestPtr<IType> {
+    let n = type_interfaces(this);
+    let this = This::<Type>::of(this);
+    let Some(owner) = this.head.owner().filter(|_| index < n) else { return NO_TYPE.ptr() };
+    owner.parts.type_at(this.interfaces.map(|first| first + index as usize))
+}
+
+/// `ImplementsInterface`: S_FALSE, for a class that does too, and E_FAIL when asked of the
+/// type of nothing (native run D42).
+extern "system" fn type_implements(this: GuestPtr<IType>, base: GuestPtr<IType>) -> u32 {
+    match This::<Type>::of(this).head.owner() {
+        _ if base.is_null() => E_INVALIDARG,
+        None => E_FAIL,
+        Some(_) => S_FALSE,
+    }
 }

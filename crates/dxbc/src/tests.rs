@@ -195,13 +195,13 @@ fn a_shader_model_5_container_reads_back() {
     assert_eq!(r.variable_named(b"tint"), Some((0, 1)));
     let world = r.variable(&cb, 0).unwrap();
     assert_eq!(world.sm5.start_texture, u32::MAX);
-    let (s, name) = r.type_at(world.base.type_offset).unwrap();
-    assert_eq!((s.class, s.members), (5, 2));
-    assert_eq!(text(name.unwrap()), b"S");
-    let b = r.member(&s, 1).unwrap();
+    let s = r.type_at(world.base.type_offset).unwrap();
+    assert_eq!((s.base.class, s.base.members), (5, 2));
+    assert_eq!(text(s.name.unwrap()), b"S");
+    let b = r.member(&s.base, 1).unwrap();
     assert_eq!(b.offset, 16);
     assert_eq!(text(r.chunk.string(b.name_offset).unwrap()), b"b");
-    let (f4, _) = r.type_at(b.type_offset).unwrap();
+    let f4 = r.type_at(b.type_offset).unwrap().base;
     assert_eq!((f4.rows, f4.columns), (1, 4));
 
     let input = Signature::new(&c, Which::Input).unwrap();
@@ -249,7 +249,7 @@ fn sound_with(at: usize, value: u32) -> bool {
     let c = Container::parse(&blob).unwrap();
     let r = Rdef::new(&c).unwrap();
     let whole = |v: Variable| {
-        let (t, _) = r.type_at(v.base.type_offset).unwrap();
+        let t = r.type_at(v.base.type_offset).unwrap().base;
         r.variable_sound(&v) && (0..u32::from(t.members)).all(|m| r.sound_member(&t, m).is_some())
     };
     r.sound()
@@ -293,4 +293,22 @@ fn a_claim_past_the_chunk_is_not_sound() {
     ] {
         assert!(!sound_with(at, value), "{what}: {value:#x}");
     }
+}
+
+/// Native run D42.
+#[test]
+fn an_output_of_a_pixel_shader_goes_by_its_name() {
+    assert_eq!(pixel_output(b"SV_Target"), 64);
+    assert_eq!(pixel_output(b"sv_depth"), 65);
+    assert_eq!(pixel_output(b"SV_Position"), 0);
+}
+
+/// The `Aon9` of vs_4_0_level_9_1 and vs_4_0_level_9_3 (native run D42).
+#[test]
+fn a_shader_for_level_9_says_so() {
+    let with = |version| container(&[(*b"Aon9", words(&[0xA8, version]))]);
+    let level = |blob: &[u8]| level_9(&Container::parse(blob).unwrap());
+    assert_eq!(level(&with(0xFFFE_0200)), Some(0x9100));
+    assert_eq!(level(&with(0xFFFE_0201)), Some(0x9300));
+    assert_eq!(level(&container(&[])), None);
 }

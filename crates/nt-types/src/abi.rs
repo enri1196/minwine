@@ -161,7 +161,7 @@ pub use console::{
 pub use d3dcompiler::{
     D3d11ShaderBufferDesc, D3d11ShaderDesc, D3d11ShaderInputBindDesc, D3d11ShaderTypeDesc, D3d11ShaderVariableDesc,
     D3d11SignatureParameterDesc, DxbcChunk, DxbcHeader, Rd11, RdefBinding, RdefConstantBuffer, RdefHeader, RdefMember,
-    RdefType, RdefVariable, RdefVariable5, SignatureElement, SignatureHeader, StatChunk, StatChunk5,
+    RdefType, RdefType5, RdefVariable, RdefVariable5, SignatureElement, SignatureHeader, StatChunk, StatChunk5,
 };
 #[cfg(target_pointer_width = "64")]
 pub use delayload::{DelayloadInfo, DelayloadProcDescriptor, ImageDelayloadDescriptor};

@@ -10,9 +10,9 @@
 //! are made with it, so their addresses are stable for its life.
 //!
 //! What it answers for invalid arguments and for a container that claims what is not
-//! in it is Windows' (native run D39, D1506), but the checksum is not looked at. The STAT
-//! fields behind the instruction counts are inferred; `GetBitwiseInstructionCount`
-//! answers 0.
+//! in it is Windows' (native run D39, D1506), but the checksum is not looked at. What it
+//! says of shaders that Microsoft's compiler made is what Windows says of them (native
+//! run D42).
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -119,8 +119,7 @@ fn rdef_of(shader: &[u8]) -> Result<Option<Rdef<'_>>, u32> {
     Rdef::new(&c).map(Some).ok_or(E_INVALIDARG)
 }
 
-/// The minimum feature level of shader model `major.minor` (inferred:
-/// 5.x is 11_0, 4.1 is 10_1, 4.0 is 10_0, an earlier one 9_1).
+/// The minimum feature level of shader model `major.minor` (native run D42).
 fn min_level(major: u32, minor: u32) -> u32 {
     match (major, minor) {
         (5.., _) => LEVEL_11_0,
@@ -164,11 +163,17 @@ impl Reflection {
         let c = self.container().ok_or(E_FAIL)?;
         let p = Signature::new(&c, which).and_then(|s| s.parameter(index)).ok_or(E_INVALIDARG)?;
         let e = p.element;
+        let system_value =
+            if e.system_value == 0 && which == Which::Output && dxbc::code(&c).is_some_and(|c| c.is_pixel()) {
+                dxbc::pixel_output(text(self.name(Some(p.name))))
+            } else {
+                e.system_value
+            };
         out.write(D3d11SignatureParameterDesc {
             semantic_name: self.name(Some(p.name)).arg(),
             semantic_index: e.semantic_index,
             register: e.register,
-            system_value_type: e.system_value,
+            system_value_type: system_value,
             component_type: e.component_type,
             mask: e.mask,
             read_write_mask: e.rw_mask,
@@ -313,7 +318,7 @@ implement! {
             s.stat().sm4.input_primitive
         }
         fn is_sample_frequency_shader(s: Uncounted) -> u32 {
-            u32::from(s.code().is_some_and(|c| c.sample_frequency))
+            u32::from(s.stat().sm4.sample_frequency != 0)
         }
         fn get_num_interface_slots(s: Uncounted) -> u32 {
             s.rdef().map_or(0, |r| r.interface_slots())
@@ -323,7 +328,8 @@ implement! {
                 return Err(E_INVALIDARG);
             }
             let code = s.code().unwrap_or_default();
-            out.write(min_level(code.major(), code.minor()));
+            let level_9 = s.container().and_then(|c| dxbc::level_9(&c));
+            out.write(level_9.unwrap_or_else(|| min_level(code.major(), code.minor())));
             OK
         }
         fn get_thread_group_size(s: Uncounted, x: GuestPtr<u32>, y: GuestPtr<u32>, z: GuestPtr<u32>) -> u32 {

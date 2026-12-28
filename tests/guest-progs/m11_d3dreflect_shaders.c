@@ -213,17 +213,17 @@ static const struct {
     {"vs_4_0_level_9_1", "vs_4_0_level_9_1",
      "float4x4 world; float4 main(float4 p : POSITION) : SV_Position { return mul(p, world); }"},
     {"ps_5_0 outputs", "ps_5_0",
-     "float4 main(float4 p : SV_Position, uint c : SV_Coverage, out float d : SV_DepthGreaterEqual, out uint o : SV_Coverage,\n"
+     "float4 main(linear noperspective centroid float4 p : SV_Position, uint c : SV_Coverage, out float d : SV_DepthGreaterEqual, out uint o : SV_Coverage,\n"
      "  out float4 two : SV_Target3) : sv_target0 { d = p.z; o = c; two = 2; return p; }"},
     {"ps_4_0 depth", "ps_4_0", "float main(float4 p : SV_Position) : SV_Depth { return p.z * 2; }"},
     {"ps_5_0 less", "ps_5_0",
-     "RWBuffer<float> b : register(u1); [earlydepthstencil] void main(float4 p : SV_Position, out float d : SV_DepthLessEqual) {\n"
+     "RWBuffer<float> b : register(u1); [earlydepthstencil] void main(linear noperspective centroid float4 p : SV_Position, out float d : SV_DepthLessEqual) {\n"
      "  b[1] = p.x; d = p.z; }"},
     {"vs_5_0 uav", "vs_5_0",
-     "RWTexture1D<float4> u : register(u9); float4 main(double2 d : D, out uint l : SV_ViewportArrayIndex) : SV_Position {\n"
-     "  u[3] = 1; l = 1; return float4((float2)(d / 3), 0, 1); }"},
+     "RWTexture1D<float4> u : register(u9); float4 main(uint4 i : I, out float2 c : SV_CullDistance) : SV_Position {\n"
+     "  double2 d = asdouble(i.xz, i.yw); u[3] = 1; c = 1; return float4((float2)(d / 3), 0, 1); }"},
     {"cs_5_0 load", "cs_5_0",
-     "RWTexture2D<unorm float4> u; cbuffer Named { float3x4 m[2]; row_major float2x3 n; half h = 2; int2 i = {4, 5}; };\n"
+     "RWTexture2D<unorm float4> u; cbuffer Named { float3x4 m[2]; row_major float2x3 n; float h = 2; int2 i = {4, 5}; };\n"
      "[numthreads(1, 1, 1)] void main(uint3 i : SV_GroupID) { uint s; u[i.xy] = u[i.yx + 1] * m[1][2] + n[1].xyzz + h; u.GetDimensions(s, s); }"},
     {"vs_4_0_level_9_3", "vs_4_0_level_9_3", "float4 main(float4 p : POSITION) : SV_Position { return p; }"},
     {"ps_4_0_level_9_1", "ps_4_0_level_9_1",
