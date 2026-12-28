@@ -1,499 +1,550 @@
 //! Resource wrappers over ntdll (D181). The language order and MUI
 //! satellites are ntdll's (M9 Task 41 slice 3, D668 item 3); the string
 //! loaders `LoadStringA/W` are kernelbase's own (D667 item 1).
-use crate::base::{self, Wide, err};
-use crate::imports::{self, HeapBlock};
+
+use alloc::vec::Vec;
+
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, write_ptr, write_u8};
 use nt_types::abi::{LdrEnumResourceEntry, LdrResourceInfo};
-use nt_types::{Ptr, SPtr};
+use nt_types::{NtStatus, Ptr, narrow, wide};
 use pe_core::image::ImageResourceDirStringU;
 
-fn module(h: u64) -> u64 {
-    if h == 0 { crate::module::exe().wide() } else { h }
-}
-fn id(p: u64) -> Option<u64> {
-    if p >> 16 == 0 || read_u16(p) != b'#' as u16 {
-        return Some(p);
-    }
-    let mut n = 0u64;
-    let mut i = 1;
-    loop {
-        let c = GuestPtr::<u16>::new(p).add(i as usize).read();
-        if c == 0 {
-            return (i > 1).then_some(n);
-        }
-        if !(48..=57).contains(&c) {
-            return None;
-        }
-        n = n.checked_mul(10)?.checked_add((c - 48) as u64)?;
-        if n > 65535 {
-            return None;
-        }
-        i += 1;
+use crate::answer::*;
+use crate::handle::HModule;
+use crate::imports::ProcessHeap;
+use crate::nt::{Param, imports as ntdll};
+use crate::ptr::{self, FnPtr, GuestPtr, GuestSlice};
+use crate::text::*;
+
+/// The type or the name of a resource as a program gives it: a number below 0x10000
+/// (`MAKEINTRESOURCE`), or a text.
+#[derive(Debug)]
+#[repr(transparent)]
+pub struct ResourceId<T>(GuestPtr<T>);
+
+impl<T> Clone for ResourceId<T> {
+    fn clone(&self) -> Self {
+        *self
     }
 }
-fn find(h: u64, t: u64, n: u64, l: u16) -> u64 {
-    let (Some(t), Some(n)) = (id(t), id(n)) else {
-        base::set_error(err::INVALID_PARAMETER);
-        return 0;
-    };
-    let mut info = LdrResourceInfo {
-        type_: nt_types::narrow(t),
-        name: nt_types::narrow(n),
-        language: nt_types::narrow(u64::from(l)),
-    };
-    let mut entry = 0u64;
-    let s = imports::LdrFindResource_U(module(h), addr_of(&mut info), 3, addr_of(&mut entry));
-    if s != 0 {
-        base::nt_error(s);
-        return 0;
+impl<T> Copy for ResourceId<T> {}
+#[cfg(target_arch = "x86")]
+impl<T> crate::ptr::Arg32 for ResourceId<T> {}
+
+impl<T: Char> ResourceId<T> {
+    fn number(self) -> Option<u16> {
+        u16::try_from(self.0.addr()).ok()
     }
-    entry
-}
-#[unsafe(no_mangle)]
-pub extern "system" fn FindResourceExW(h: Ptr, t: Ptr, n: Ptr, l: u16) -> u64 {
-    let h = nt_types::wide(h);
-    let t = nt_types::wide(t);
-    let n = nt_types::wide(n);
-    find(h, t, n, l)
-}
-#[unsafe(no_mangle)]
-pub extern "system" fn FindResourceW(h: Ptr, n: Ptr, t: Ptr) -> u64 {
-    let h = nt_types::wide(h);
-    let n = nt_types::wide(n);
-    let t = nt_types::wide(t);
-    find(h, t, n, 0)
+
+    /// Read a text to its end.
+    fn touch(self) {
+        if self.number().is_none() {
+            touch(self.0);
+        }
+    }
 }
 
-struct AnsiId(Option<Wide>, u64);
-impl AnsiId {
-    fn new(p: u64) -> Option<Self> {
-        if p >> 16 == 0 {
-            Some(Self(None, p))
-        } else {
-            let w = Wide::from_ansi(p)?;
-            let a = w.ptr();
-            Some(Self(Some(w), a))
+/// `HRSRC`: a resource's entry in its module.
+pub enum DataEntry {}
+
+/// The type or the name that is looked for: a copy of a text, a number for `"#123"`.
+enum Id {
+    Number(u16),
+    Named(Text),
+}
+
+impl Id {
+    fn new<T: Char>(id: ResourceId<T>) -> R<Id> {
+        if let Some(number) = id.number() {
+            return Ok(Id::Number(number));
+        }
+        let text = Text::new(id.0)?;
+        let digits = match text.units().split_first() {
+            Some((&first, digits)) if first == u16::from(b'#') => digits,
+            _ => return Ok(Id::Named(text)),
+        };
+        let number = digits.iter().try_fold(0u16, |n, &c| {
+            let digit = char::from_u32(c.into())?.to_digit(10)? as u16;
+            n.checked_mul(10)?.checked_add(digit)
+        });
+        number.filter(|_| !digits.is_empty()).map(Id::Number).ok_or(Win32::INVALID_PARAMETER)
+    }
+
+    /// As ntdll takes it.
+    fn key(&self) -> Ptr {
+        match self {
+            Id::Number(number) => narrow((*number).into()),
+            Id::Named(text) => text.ptr().arg(),
         }
     }
-    fn ptr(&self) -> u64 {
-        let _keep = &self.0;
-        self.1
-    }
 }
-#[unsafe(no_mangle)]
-pub extern "system" fn FindResourceExA(h: Ptr, t: Ptr, n: Ptr, l: u16) -> u64 {
-    let h = nt_types::wide(h);
-    let t = nt_types::wide(t);
-    let n = nt_types::wide(n);
-    let (Some(t), Some(n)) = (AnsiId::new(t), AnsiId::new(n)) else {
-        base::set_error(err::NOT_ENOUGH_MEMORY);
-        return 0;
-    };
-    find(h, t.ptr(), n.ptr(), l)
+
+/// The module that `module` names: the executable for NULL.
+fn of(module: HModule) -> HModule {
+    if module.is_null() { crate::module::exe() } else { module }
 }
-#[unsafe(no_mangle)]
-pub extern "system" fn FindResourceA(h: Ptr, n: Ptr, t: Ptr) -> u64 {
-    let h = nt_types::wide(h);
-    let n = nt_types::wide(n);
-    let t = nt_types::wide(t);
-    FindResourceExA(nt_types::narrow(h), nt_types::narrow(t), nt_types::narrow(n), 0)
+
+fn find<T: Char>(module: HModule, kind: ResourceId<T>, name: ResourceId<T>, language: u16) -> R<GuestPtr<DataEntry>> {
+    kind.touch();
+    name.touch();
+    find_id(module, &Id::new(kind)?, &Id::new(name)?, language)
 }
+
+fn find_id(module: HModule, kind: &Id, name: &Id, language: u16) -> R<GuestPtr<DataEntry>> {
+    let mut info = LdrResourceInfo { type_: kind.key(), name: name.key(), language: narrow(u64::from(language)) };
+    let mut entry = GuestPtr::null();
+    const LEVELS: u32 = 3;
+    check(ntdll::LdrFindResource_U(of(module), GuestPtr::of(&mut info), LEVELS, GuestPtr::of(&mut entry)))?;
+    Ok(entry)
+}
+
+/// `HRSRC FindResourceExW(HMODULE hModule, LPCWSTR lpType, LPCWSTR lpName, WORD wLanguage)`
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadResource(h: Ptr, r: Ptr) -> u64 {
-    let h = nt_types::wide(h);
-    let r = nt_types::wide(r);
-    if r == 0 {
-        base::set_error(err::INVALID_PARAMETER);
-        return 0;
-    }
-    let mut data = 0u64;
-    let s = imports::LdrAccessResource(module(h), r, addr_of(&mut data), 0);
-    if s != 0 {
-        base::nt_error(s);
-        return 0;
-    }
+pub extern "system" fn FindResourceExW(
+    module: HModule,
+    kind: ResourceId<u16>,
+    name: ResourceId<u16>,
+    language: u16,
+) -> GuestPtr<DataEntry> {
+    or(find(module, kind, name, language), GuestPtr::null())
+}
+
+/// `HRSRC FindResourceW(HMODULE hModule, LPCWSTR lpName, LPCWSTR lpType)`
+#[unsafe(no_mangle)]
+pub extern "system" fn FindResourceW(
+    module: HModule,
+    name: ResourceId<u16>,
+    kind: ResourceId<u16>,
+) -> GuestPtr<DataEntry> {
+    or(find(module, kind, name, 0), GuestPtr::null())
+}
+
+/// `HRSRC FindResourceExA(HMODULE hModule, LPCSTR lpType, LPCSTR lpName, WORD wLanguage)`
+#[unsafe(no_mangle)]
+pub extern "system" fn FindResourceExA(
+    module: HModule,
+    kind: ResourceId<u8>,
+    name: ResourceId<u8>,
+    language: u16,
+) -> GuestPtr<DataEntry> {
+    or(find(module, kind, name, language), GuestPtr::null())
+}
+
+/// `HRSRC FindResourceA(HMODULE hModule, LPCSTR lpName, LPCSTR lpType)`
+#[unsafe(no_mangle)]
+pub extern "system" fn FindResourceA(
+    module: HModule,
+    name: ResourceId<u8>,
+    kind: ResourceId<u8>,
+) -> GuestPtr<DataEntry> {
+    or(find(module, kind, name, 0), GuestPtr::null())
+}
+
+/// Where the resource is, and its size.
+fn access(module: HModule, resource: GuestPtr<DataEntry>) -> R<GuestSlice<u8>> {
+    let (mut data, mut size) = (GuestPtr::null(), 0u32);
+    let resource = given(resource)?;
+    check(ntdll::LdrAccessResource(of(module), resource, GuestPtr::of(&mut data), GuestPtr::of(&mut size)))?;
+    Ok(GuestSlice::new(data, size as usize))
+}
+
+/// `HGLOBAL LoadResource(HMODULE hModule, HRSRC hResInfo)`: where its bytes are.
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadResource(module: HModule, resource: GuestPtr<DataEntry>) -> GuestPtr<u8> {
+    or(access(module, resource).map(GuestSlice::ptr), GuestPtr::null())
+}
+
+/// `DWORD SizeofResource(HMODULE hModule, HRSRC hResInfo)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SizeofResource(module: HModule, resource: GuestPtr<DataEntry>) -> u32 {
+    or_zero(access(module, resource).map(|data| data.len() as u32))
+}
+
+/// `LPVOID LockResource(HGLOBAL hResData)`
+#[unsafe(no_mangle)]
+pub extern "system" fn LockResource(data: GuestPtr<u8>) -> GuestPtr<u8> {
     data
 }
+
+/// `BOOL FreeResource(HGLOBAL hResData)`: nothing is freed, and FALSE is a success.
 #[unsafe(no_mangle)]
-pub extern "system" fn SizeofResource(h: Ptr, r: Ptr) -> u32 {
-    let h = nt_types::wide(h);
-    let r = nt_types::wide(r);
-    if r == 0 {
-        return base::fail(err::INVALID_PARAMETER);
-    }
-    let mut size = 0u32;
-    let s = imports::LdrAccessResource(module(h), r, 0, addr_of(&mut size));
-    if s != 0 {
-        base::nt_error(s);
-        return 0;
-    }
-    size
-}
-#[unsafe(no_mangle)]
-pub extern "system" fn LockResource(r: Ptr) -> u64 {
-    nt_types::wide(r)
-}
-#[unsafe(no_mangle)]
-pub extern "system" fn FreeResource(_r: Ptr) -> u32 {
-    let _r = nt_types::wide(_r);
+pub extern "system" fn FreeResource(_data: GuestPtr<u8>) -> u32 {
     0
 }
 
-/// Convert a counted resource key into a temporary, writable, terminated
-/// callback argument. The string never aliases the module's read-only pages.
-fn callback_key(key: u64, ansi: bool) -> Option<(Option<HeapBlock>, u64)> {
-    if key >> 16 == 0 {
-        return Some((None, key));
-    }
-    let key = GuestPtr::<ImageResourceDirStringU>::new(key);
-    let n = u64::from(field!(key, ImageResourceDirStringU.length).read());
-    let name = GuestSlice::new(field!(key, ImageResourceDirStringU.name_string).cast::<u16>(), n as usize);
-    let b = HeapBlock::new(2 * (n + 1))?;
-    let copy = GuestSlice::new(GuestPtr::<u16>::new(b.addr()), n as usize + 1);
-    for (i, c) in name.iter().enumerate() {
-        copy.set(i, c);
-    }
-    copy.set(n as usize, 0);
-    if !ansi {
-        let p = b.addr();
-        return Some((Some(b), p));
-    }
-    let a = HeapBlock::new(n + 1)?;
-    base::to_ansi(b.addr(), n as usize, a.addr(), (n + 1) as usize);
-    let p = a.addr();
-    Some((Some(a), p))
+// ------------------------------------------------------------ what there is
+
+/// `ENUMRESTYPEPROC`, `ENUMRESNAMEPROC` and `ENUMRESLANGPROC`.
+pub type TypesProc<T> = extern "system" fn(HModule, ResourceId<T>, Param) -> i32;
+pub type NamesProc<T> = extern "system" fn(HModule, ResourceId<T>, ResourceId<T>, Param) -> i32;
+pub type LanguagesProc<T> = extern "system" fn(HModule, ResourceId<T>, ResourceId<T>, u16, Param) -> i32;
+
+/// `RESOURCE_ENUM_LN`, `_MUI`, `_MUI_SYSTEM` and `_VALIDATE`.
+const ENUM_LN: u32 = 1;
+const ENUM_MUI: u32 = 2;
+const ENUM_MUI_SYSTEM: u32 = 4;
+const ENUM_VALIDATE: u32 = 8;
+
+const RESOURCE_DATA_NOT_FOUND: Win32 = Win32(1812);
+const RESOURCE_TYPE_NOT_FOUND: Win32 = Win32(1813);
+const RESOURCE_NAME_NOT_FOUND: Win32 = Win32(1814);
+const RESOURCE_ENUM_USER_STOP: Win32 = Win32(15106);
+
+/// What is enumerated: ntdll's level of the resource tree.
+#[derive(Clone, Copy, PartialEq)]
+enum Level {
+    Types = 0,
+    Names = 1,
+    Languages = 2,
 }
-#[allow(clippy::too_many_arguments)]
+
+/// A key of the resource tree: a number, or a string in the module.
+#[derive(Clone, Copy, PartialEq)]
+struct Key(Ptr);
+
+/// A key as a callback gets it: a text is a copy of its own, which the callback may
+/// write to.
+struct Argument<T>(Vec<T, ProcessHeap>, Key);
+
+impl<T: Char> Argument<T> {
+    fn id(&self) -> ResourceId<T> {
+        ResourceId(if self.0.is_empty() { GuestPtr::new(wide(self.1.0)) } else { ptr::start_of(&self.0) })
+    }
+}
+
+impl Key {
+    /// The units of the string.
+    fn text(self) -> Option<GuestSlice<u16>> {
+        let at = wide(self.0);
+        if at >> 16 == 0 {
+            return None;
+        }
+        let string = GuestPtr::<ImageResourceDirStringU>::new(at);
+        let length = field!(string, ImageResourceDirStringU.length).read();
+        Some(GuestSlice::new(field!(string, ImageResourceDirStringU.name_string).cast(), length.into()))
+    }
+
+    fn argument<T: Char>(self) -> R<Argument<T>> {
+        let Some(units) = self.text() else { return Ok(Argument(with_room(0)?, self)) };
+        let units = copy_in(units, 0)?;
+        let mut text = zeroed(T::count(&units) + 1)?;
+        T::put(&units, ptr::start_of_mut(&mut text))?;
+        Ok(Argument(text, self))
+    }
+
+    fn language(self) -> u16 {
+        wide(self.0) as u16
+    }
+}
+
+/// Call `each` with the keys at `level` below `kind` and `name`, while it wants more.
 fn enumerate(
-    h: u64,
-    t: u64,
-    n: u64,
-    cb: u64,
-    param: u64,
+    module: HModule,
+    (kind, name): (&Id, &Id),
+    level: Level,
     flags: u32,
-    _lang: u16,
-    level: u32,
-    ansi: bool,
-    original: (u64, u64),
-) -> u32 {
-    if cb == 0 {
-        return base::fail(err::INVALID_PARAMETER);
-    }
-    if flags & !0xf != 0 {
-        return base::fail(err::INVALID_PARAMETER);
-    }
+    mut each: impl FnMut(Key) -> R<bool>,
+) -> R<()> {
     // MUI-only/system-MUI searches cannot be satisfied by a loaded-image scan.
-    if flags & 4 != 0 || flags & 3 == 2 {
-        return base::fail(err::CALL_NOT_IMPLEMENTED);
+    if flags & ENUM_MUI_SYSTEM != 0 || flags & (ENUM_LN | ENUM_MUI) == ENUM_MUI {
+        return Err(Win32::CALL_NOT_IMPLEMENTED);
     }
-    let (Some(tid), Some(nid)) = (id(t), id(n)) else {
-        return base::fail(err::INVALID_PARAMETER);
-    };
-    let h = module(h);
-    let mut info = LdrResourceInfo { type_: nt_types::narrow(tid), name: nt_types::narrow(nid), language: 0 };
+    let mut info = LdrResourceInfo { type_: kind.key(), name: name.key(), language: 0 };
+    let info = GuestPtr::of(&mut info);
     let mut count = 0u32;
-    let s = imports::LdrEnumResources(h, addr_of(&mut info), level, addr_of(&mut count), 0);
-    if s != 0 && s != nt_types::NtStatus::INFO_LENGTH_MISMATCH.to_raw() {
-        return base::fail(base::nt_error(s));
+    let status = ntdll::LdrEnumResources(module, info, level as u32, GuestPtr::of(&mut count), GuestPtr::null());
+    if status != NtStatus::INFO_LENGTH_MISMATCH {
+        check(status)?;
     }
     if count == 0 {
-        return base::fail(if level == 0 {
-            1812
-        } else if level == 1 {
-            1813
-        } else {
-            1814
+        return Err(match level {
+            Level::Types => RESOURCE_DATA_NOT_FOUND,
+            Level::Names => RESOURCE_TYPE_NOT_FOUND,
+            Level::Languages => RESOURCE_NAME_NOT_FOUND,
         });
     }
-    let Some(entries) = HeapBlock::new(size_of::<LdrEnumResourceEntry>() as u64 * u64::from(count)) else {
-        return base::fail(err::NOT_ENOUGH_MEMORY);
-    };
-    let s = imports::LdrEnumResources(h, addr_of(&mut info), level, addr_of(&mut count), entries.addr());
-    if s != 0 {
-        return base::fail(base::nt_error(s));
-    }
+    let mut entries: Vec<LdrEnumResourceEntry, ProcessHeap> = zeroed(count as usize)?;
+    let at = ptr::start_of_mut(&mut entries);
+    check(ntdll::LdrEnumResources(module, info, level as u32, GuestPtr::of(&mut count), at))?;
     let mut previous = None;
-    let first = GuestPtr::<LdrEnumResourceEntry>::new(entries.addr());
-    for i in 0..count {
-        let e = first.add(i as usize);
-        // The key at this level: the type, the name or the language.
-        let key = GuestSlice::from(field!(e, LdrEnumResourceEntry.path)).get(level as usize);
+    for entry in entries.iter().take(count as usize) {
+        let key = Key(entry.path[level as usize]);
         // Traversal emits adjacent languages/names for each directory key.
-        if level < 2 && previous == Some(key) {
+        if level != Level::Languages && previous.replace(key) == Some(key) {
             continue;
         }
-        previous = Some(key);
-        if flags & 8 != 0
-            && level < 2
-            && key >> 16 != 0
-            && field!(GuestPtr::<ImageResourceDirStringU>::new(nt_types::wide(key)), ImageResourceDirStringU.length)
-                .read()
-                > 260
-        {
-            return base::fail(13);
+        if flags & ENUM_VALIDATE != 0 && level != Level::Languages && key.text().is_some_and(|text| text.len() > 260) {
+            return Err(Win32::INVALID_DATA);
         }
-        let Some((_storage, arg)) = callback_key(nt_types::wide(key), ansi) else {
-            return base::fail(err::NOT_ENOUGH_MEMORY);
-        };
-        let result = match level {
-            0 => ptr::call3(cb, h, arg, param),
-            1 => ptr::call4(cb, h, original.0, arg, param),
-            _ => ptr::call5(cb, h, original.0, original.1, nt_types::wide(key), param),
-        };
-        if result as u32 == 0 {
-            return base::fail(15106);
+        if !each(key)? {
+            return Err(RESOURCE_ENUM_USER_STOP);
         }
     }
-    1
+    Ok(())
 }
-#[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceTypesExA(h: Ptr, cb: Ptr, param: SPtr, flags: u32, lang: u16) -> u32 {
-    let h = nt_types::wide(h);
-    let cb = nt_types::wide(cb);
-    let param = nt_types::wide_s(param);
-    enumerate(h, 0, 0, cb, param, flags, lang, 0, true, (0, 0))
+
+/// The callback and the flags, checked in Windows' order.
+fn asked<F: ptr::Signature>(callback: FnPtr<F>, flags: u32) -> R<ptr::GuestFn<F>> {
+    let callback = callback.get().ok_or(Win32::INVALID_PARAMETER)?;
+    if flags & !(ENUM_LN | ENUM_MUI | ENUM_MUI_SYSTEM | ENUM_VALIDATE) != 0 {
+        return Err(Win32::INVALID_PARAMETER);
+    }
+    Ok(callback)
 }
-#[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceTypesA(h: Ptr, cb: Ptr, param: SPtr) -> u32 {
-    let h = nt_types::wide(h);
-    let cb = nt_types::wide(cb);
-    let param = nt_types::wide_s(param);
-    EnumResourceTypesExA(nt_types::narrow(h), nt_types::narrow(cb), nt_types::narrow(param), 0, 0)
+
+const ALL: Id = Id::Number(0);
+
+fn types<T: Char>(module: HModule, callback: FnPtr<TypesProc<T>>, param: Param, flags: u32) -> R<()> {
+    let callback = asked(callback, flags)?;
+    let module = of(module);
+    enumerate(module, (&ALL, &ALL), Level::Types, flags, |key| {
+        let kind = key.argument()?;
+        Ok(callback.call((module, kind.id(), param)) != 0)
+    })
 }
-#[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceTypesExW(h: Ptr, cb: Ptr, param: SPtr, flags: u32, lang: u16) -> u32 {
-    let h = nt_types::wide(h);
-    let cb = nt_types::wide(cb);
-    let param = nt_types::wide_s(param);
-    enumerate(h, 0, 0, cb, param, flags, lang, 0, false, (0, 0))
+
+fn names<T: Char>(
+    module: HModule,
+    kind: ResourceId<T>,
+    callback: FnPtr<NamesProc<T>>,
+    param: Param,
+    flags: u32,
+) -> R<()> {
+    let callback = asked(callback, flags)?;
+    let module = of(module);
+    enumerate(module, (&Id::new(kind)?, &ALL), Level::Names, flags, |key| {
+        let name = key.argument()?;
+        Ok(callback.call((module, kind, name.id(), param)) != 0)
+    })
 }
-#[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceTypesW(h: Ptr, cb: Ptr, param: SPtr) -> u32 {
-    let h = nt_types::wide(h);
-    let cb = nt_types::wide(cb);
-    let param = nt_types::wide_s(param);
-    EnumResourceTypesExW(nt_types::narrow(h), nt_types::narrow(cb), nt_types::narrow(param), 0, 0)
+
+fn languages<T: Char>(
+    module: HModule,
+    (kind, name): (ResourceId<T>, ResourceId<T>),
+    callback: FnPtr<LanguagesProc<T>>,
+    param: Param,
+    flags: u32,
+) -> R<()> {
+    let callback = asked(callback, flags)?;
+    let module = of(module);
+    kind.touch();
+    name.touch();
+    enumerate(module, (&Id::new(kind)?, &Id::new(name)?), Level::Languages, flags, |key| {
+        Ok(callback.call((module, kind, name, key.language(), param)) != 0)
+    })
 }
+
+/// `BOOL EnumResourceTypesExA(HMODULE hModule, ENUMRESTYPEPROCA lpEnumFunc, LONG_PTR lParam,
+/// DWORD dwFlags, LANGID LangId)`
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceNamesExA(h: Ptr, t: Ptr, cb: Ptr, param: SPtr, flags: u32, lang: u16) -> u32 {
-    let h = nt_types::wide(h);
-    let t = nt_types::wide(t);
-    let cb = nt_types::wide(cb);
-    let param = nt_types::wide_s(param);
-    let Some(tw) = AnsiId::new(t) else {
-        return base::fail(err::NOT_ENOUGH_MEMORY);
-    };
-    enumerate(h, tw.ptr(), 0, cb, param, flags, lang, 1, true, (t, 0))
+pub extern "system" fn EnumResourceTypesExA(
+    module: HModule,
+    callback: FnPtr<TypesProc<u8>>,
+    param: Param,
+    flags: u32,
+    _language: u16,
+) -> u32 {
+    boolean(types(module, callback, param, flags))
 }
+
+/// `BOOL EnumResourceTypesA(HMODULE hModule, ENUMRESTYPEPROCA lpEnumFunc, LONG_PTR lParam)`
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceNamesA(h: Ptr, t: Ptr, cb: Ptr, param: SPtr) -> u32 {
-    let h = nt_types::wide(h);
-    let t = nt_types::wide(t);
-    let cb = nt_types::wide(cb);
-    let param = nt_types::wide_s(param);
-    EnumResourceNamesExA(nt_types::narrow(h), nt_types::narrow(t), nt_types::narrow(cb), nt_types::narrow(param), 0, 0)
+pub extern "system" fn EnumResourceTypesA(module: HModule, callback: FnPtr<TypesProc<u8>>, param: Param) -> u32 {
+    boolean(types(module, callback, param, 0))
 }
+
+/// `BOOL EnumResourceNamesExA(HMODULE hModule, LPCSTR lpType, ENUMRESNAMEPROCA lpEnumFunc,
+/// LONG_PTR lParam, DWORD dwFlags, LANGID LangId)`
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceNamesExW(h: Ptr, t: Ptr, cb: Ptr, param: SPtr, flags: u32, lang: u16) -> u32 {
-    let h = nt_types::wide(h);
-    let t = nt_types::wide(t);
-    let cb = nt_types::wide(cb);
-    let param = nt_types::wide_s(param);
-    enumerate(h, t, 0, cb, param, flags, lang, 1, false, (t, 0))
+pub extern "system" fn EnumResourceNamesExA(
+    module: HModule,
+    kind: ResourceId<u8>,
+    callback: FnPtr<NamesProc<u8>>,
+    param: Param,
+    flags: u32,
+    _language: u16,
+) -> u32 {
+    boolean(names(module, kind, callback, param, flags))
 }
+
+/// `BOOL EnumResourceNamesA(HMODULE hModule, LPCSTR lpType, ENUMRESNAMEPROCA lpEnumFunc,
+/// LONG_PTR lParam)`
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceNamesW(h: Ptr, t: Ptr, cb: Ptr, param: SPtr) -> u32 {
-    let h = nt_types::wide(h);
-    let t = nt_types::wide(t);
-    let cb = nt_types::wide(cb);
-    let param = nt_types::wide_s(param);
-    EnumResourceNamesExW(nt_types::narrow(h), nt_types::narrow(t), nt_types::narrow(cb), nt_types::narrow(param), 0, 0)
+pub extern "system" fn EnumResourceNamesA(
+    module: HModule,
+    kind: ResourceId<u8>,
+    callback: FnPtr<NamesProc<u8>>,
+    param: Param,
+) -> u32 {
+    boolean(names(module, kind, callback, param, 0))
 }
+
+/// `BOOL EnumResourceLanguagesExA(HMODULE hModule, LPCSTR lpType, LPCSTR lpName,
+/// ENUMRESLANGPROCA lpEnumFunc, LONG_PTR lParam, DWORD dwFlags, LANGID LangId)`
 #[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
 pub extern "system" fn EnumResourceLanguagesExA(
-    h: Ptr,
-    t: Ptr,
-    n: Ptr,
-    cb: Ptr,
-    param: SPtr,
+    module: HModule,
+    kind: ResourceId<u8>,
+    name: ResourceId<u8>,
+    callback: FnPtr<LanguagesProc<u8>>,
+    param: Param,
     flags: u32,
-    lang: u16,
+    _language: u16,
 ) -> u32 {
-    let h = nt_types::wide(h);
-    let t = nt_types::wide(t);
-    let n = nt_types::wide(n);
-    let cb = nt_types::wide(cb);
-    let param = nt_types::wide_s(param);
-    let Some(tw) = AnsiId::new(t) else {
-        return base::fail(err::NOT_ENOUGH_MEMORY);
-    };
-    let Some(nw) = AnsiId::new(n) else {
-        return base::fail(err::NOT_ENOUGH_MEMORY);
-    };
-    enumerate(h, tw.ptr(), nw.ptr(), cb, param, flags, lang, 2, true, (t, n))
+    boolean(languages(module, (kind, name), callback, param, flags))
 }
+
+/// `BOOL EnumResourceLanguagesA(HMODULE hModule, LPCSTR lpType, LPCSTR lpName,
+/// ENUMRESLANGPROCA lpEnumFunc, LONG_PTR lParam)`
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceLanguagesA(h: Ptr, t: Ptr, n: Ptr, cb: Ptr, param: SPtr) -> u32 {
-    let h = nt_types::wide(h);
-    let t = nt_types::wide(t);
-    let n = nt_types::wide(n);
-    let cb = nt_types::wide(cb);
-    let param = nt_types::wide_s(param);
-    EnumResourceLanguagesExA(
-        nt_types::narrow(h),
-        nt_types::narrow(t),
-        nt_types::narrow(n),
-        nt_types::narrow(cb),
-        nt_types::narrow(param),
-        0,
-        0,
-    )
+pub extern "system" fn EnumResourceLanguagesA(
+    module: HModule,
+    kind: ResourceId<u8>,
+    name: ResourceId<u8>,
+    callback: FnPtr<LanguagesProc<u8>>,
+    param: Param,
+) -> u32 {
+    boolean(languages(module, (kind, name), callback, param, 0))
 }
+
+/// `BOOL EnumResourceTypesExW(HMODULE hModule, ENUMRESTYPEPROCW lpEnumFunc, LONG_PTR lParam,
+/// DWORD dwFlags, LANGID LangId)`
 #[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
+pub extern "system" fn EnumResourceTypesExW(
+    module: HModule,
+    callback: FnPtr<TypesProc<u16>>,
+    param: Param,
+    flags: u32,
+    _language: u16,
+) -> u32 {
+    boolean(types(module, callback, param, flags))
+}
+
+/// `BOOL EnumResourceTypesW(HMODULE hModule, ENUMRESTYPEPROCW lpEnumFunc, LONG_PTR lParam)`
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumResourceTypesW(module: HModule, callback: FnPtr<TypesProc<u16>>, param: Param) -> u32 {
+    boolean(types(module, callback, param, 0))
+}
+
+/// `BOOL EnumResourceNamesExW(HMODULE hModule, LPCWSTR lpType, ENUMRESNAMEPROCW lpEnumFunc,
+/// LONG_PTR lParam, DWORD dwFlags, LANGID LangId)`
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumResourceNamesExW(
+    module: HModule,
+    kind: ResourceId<u16>,
+    callback: FnPtr<NamesProc<u16>>,
+    param: Param,
+    flags: u32,
+    _language: u16,
+) -> u32 {
+    boolean(names(module, kind, callback, param, flags))
+}
+
+/// `BOOL EnumResourceNamesW(HMODULE hModule, LPCWSTR lpType, ENUMRESNAMEPROCW lpEnumFunc,
+/// LONG_PTR lParam)`
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumResourceNamesW(
+    module: HModule,
+    kind: ResourceId<u16>,
+    callback: FnPtr<NamesProc<u16>>,
+    param: Param,
+) -> u32 {
+    boolean(names(module, kind, callback, param, 0))
+}
+
+/// `BOOL EnumResourceLanguagesExW(HMODULE hModule, LPCWSTR lpType, LPCWSTR lpName,
+/// ENUMRESLANGPROCW lpEnumFunc, LONG_PTR lParam, DWORD dwFlags, LANGID LangId)`
+#[unsafe(no_mangle)]
 pub extern "system" fn EnumResourceLanguagesExW(
-    h: Ptr,
-    t: Ptr,
-    n: Ptr,
-    cb: Ptr,
-    param: SPtr,
+    module: HModule,
+    kind: ResourceId<u16>,
+    name: ResourceId<u16>,
+    callback: FnPtr<LanguagesProc<u16>>,
+    param: Param,
     flags: u32,
-    lang: u16,
+    _language: u16,
 ) -> u32 {
-    let h = nt_types::wide(h);
-    let t = nt_types::wide(t);
-    let n = nt_types::wide(n);
-    let cb = nt_types::wide(cb);
-    let param = nt_types::wide_s(param);
-    enumerate(h, t, n, cb, param, flags, lang, 2, false, (t, n))
+    boolean(languages(module, (kind, name), callback, param, flags))
 }
+
+/// `BOOL EnumResourceLanguagesW(HMODULE hModule, LPCWSTR lpType, LPCWSTR lpName,
+/// ENUMRESLANGPROCW lpEnumFunc, LONG_PTR lParam)`
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceLanguagesW(h: Ptr, t: Ptr, n: Ptr, cb: Ptr, param: SPtr) -> u32 {
-    let h = nt_types::wide(h);
-    let t = nt_types::wide(t);
-    let n = nt_types::wide(n);
-    let cb = nt_types::wide(cb);
-    let param = nt_types::wide_s(param);
-    EnumResourceLanguagesExW(
-        nt_types::narrow(h),
-        nt_types::narrow(t),
-        nt_types::narrow(n),
-        nt_types::narrow(cb),
-        nt_types::narrow(param),
-        0,
-        0,
-    )
+pub extern "system" fn EnumResourceLanguagesW(
+    module: HModule,
+    kind: ResourceId<u16>,
+    name: ResourceId<u16>,
+    callback: FnPtr<LanguagesProc<u16>>,
+    param: Param,
+) -> u32 {
+    boolean(languages(module, (kind, name), callback, param, 0))
 }
 
 // ------------------------------------------------------------ string tables
 
-const RT_STRING: u64 = 6;
+const RT_STRING: Id = Id::Number(6);
 
-/// String `id` of `h`'s RT_STRING block `id / 16 + 1` in language `lang`
-/// (the lookup's order, satellites included): its units and their count
-/// (0 for an empty slot). `None` when the block is missing, the error set
-/// by `FindResourceExW`.
-pub(crate) fn string_of(h: u64, id: u32, lang: u16) -> Option<(u64, u32)> {
-    let r = FindResourceExW(
-        nt_types::narrow(h),
-        nt_types::narrow(RT_STRING),
-        nt_types::narrow(u64::from((id >> 4) + 1)),
-        lang,
-    );
-    if r == 0 {
-        return None;
-    }
-    let size = u64::from(SizeofResource(nt_types::narrow(h), nt_types::narrow(r)));
-    let mut p = LoadResource(nt_types::narrow(h), nt_types::narrow(r));
-    if p == 0 {
-        return None;
-    }
-    let end = p + size;
-    for _ in 0..(id & 15) {
-        if p + 2 > end {
-            return Some((0, 0));
-        }
-        p += 2 + 2 * u64::from(read_u16(p));
-    }
-    if p + 2 > end {
-        return Some((0, 0));
-    }
-    let n = u32::from(read_u16(p));
-    if p + 2 + 2 * u64::from(n) > end {
-        return Some((0, 0));
-    }
-    Some((p + 2, n))
-}
-
-/// `LoadStringW` with a language: a NULL buffer is
-/// `ERROR_INVALID_PARAMETER`; a missing block is 0 with FindResource's
-/// error; an empty string is 0 with the last error untouched (r2
-/// `fallback-*-lsw-*`: `2:0!0`); a zero size gives the string's read-only
-/// address and its length.
-pub(crate) fn load_string_w(h: u64, id: u32, buf: u64, max: i32, lang: u16) -> i32 {
-    if buf == 0 {
-        base::set_error(err::INVALID_PARAMETER);
-        return 0;
-    }
-    let Some((s, n)) = string_of(h, id, lang) else { return 0 };
-    if max == 0 {
-        write_ptr(buf, s);
-        return n as i32;
-    }
-    if max < 0 {
-        return 0;
-    }
-    let k = (n as i32).min(max - 1);
-    ptr::copy(buf, s, 2 * k as u64);
-    GuestPtr::<u16>::new(buf).add(k as usize).write(0);
-    k
+/// The string `id`, of which only the low 16 bits count (run B21), of `module`'s
+/// RT_STRING block `id / 16 + 1` in the lookup's language order, satellites included:
+/// none for an empty slot. The error is FindResource's when the block is missing.
+pub(crate) fn string_of(module: HModule, id: u32) -> R<Option<GuestSlice<u16>>> {
+    let id = id as u16;
+    let entry = find_id(module, &RT_STRING, &Id::Number((id >> 4) + 1), 0)?;
+    let block = access(module, entry)?;
+    let units = GuestSlice::new(block.ptr().cast::<u16>(), block.len() / 2);
+    let length_at = |at| if at < units.len() { usize::from(units.get(at)) } else { 0 };
+    let at = (0..id & 15).fold(0, |at, _| at + 1 + length_at(at));
+    let length = length_at(at);
+    let there = length > 0 && at + 1 + length <= units.len();
+    Ok(there.then(|| GuestSlice::new(units.ptr().add(at + 1), length)))
 }
 
 /// `int LoadStringW(HINSTANCE hInstance, UINT uID, LPWSTR lpBuffer, int
 /// cchBufferMax)`: kernelbase's own (D667 item 1), as user32's.
+///
+/// A NULL buffer is `ERROR_INVALID_PARAMETER`; a missing block is 0 with FindResource's
+/// error; an empty string is 0 with the last error untouched (r2
+/// `fallback-*-lsw-*`: `2:0!0`); both empty the buffer (run B21). A zero size gives the
+/// string's read-only address and its length.
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadStringW(h: Ptr, id: u32, buf: Ptr, max: i32) -> i32 {
-    let h = nt_types::wide(h);
-    let buf = nt_types::wide(buf);
-    load_string_w(h, id, buf, max, 0)
+pub extern "system" fn LoadStringW(module: HModule, id: u32, buffer: GuestPtr<u16>, max: i32) -> i32 {
+    if buffer.is_null() {
+        return or(Err(Win32::INVALID_PARAMETER), 0);
+    }
+    let string = string_of(module, id);
+    if max == 0 {
+        let string = or(string, None);
+        if let Some(string) = string {
+            buffer.cast::<GuestPtr<u16>>().write(string.ptr());
+        }
+        return string.map_or(0, |string| string.len() as i32);
+    }
+    let Some(most) = usize::try_from(max).ok().and_then(|max| max.checked_sub(1)) else { return 0 };
+    let mut taken = 0;
+    if let Ok(Some(string)) = string {
+        taken = string.len().min(most);
+        string.iter().take(taken).enumerate().for_each(|(i, unit)| buffer.add(i).write(unit));
+    }
+    buffer.add(taken).write(0);
+    or(string.map(|_| taken as i32), 0)
 }
 
 /// `int LoadStringA(HINSTANCE hInstance, UINT uID, LPSTR lpBuffer, int
 /// cchBufferMax)`: the string converted whole in the ANSI code page, then
 /// cut to the buffer.
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadStringA(h: Ptr, id: u32, buf: Ptr, max: i32) -> i32 {
-    let h = nt_types::wide(h);
-    let buf = nt_types::wide(buf);
-    if buf == 0 || max <= 0 {
-        base::set_error(err::INVALID_PARAMETER);
-        return 0;
+pub extern "system" fn LoadStringA(module: HModule, id: u32, buffer: GuestPtr<u8>, max: i32) -> i32 {
+    let most = usize::try_from(max).ok().and_then(|max| max.checked_sub(1));
+    let (false, Some(most)) = (buffer.is_null(), most) else { return or(Err(Win32::INVALID_PARAMETER), 0) };
+    touch_out(buffer);
+    let text = string_of(module, id).and_then(|string| match string {
+        Some(string) => narrowed(&copy_in(string, 0)?),
+        None => with_room(0),
+    });
+    let taken = text.as_ref().map_or(0, |text| text.len().min(most));
+    if let Ok(text) = &text {
+        put(buffer, &text[..taken]);
     }
-    let Some((s, n)) = string_of(h, id, 0) else { return 0 };
-    if n == 0 {
-        write_u8(buf, 0);
-        return 0;
-    }
-    let Some(t) = HeapBlock::new(2 * u64::from(n)) else {
-        base::set_error(err::NOT_ENOUGH_MEMORY);
-        return 0;
-    };
-    let all = crate::string::WideCharToMultiByte(
-        0,
-        0,
-        nt_types::narrow(s),
-        n as i32,
-        nt_types::narrow(t.addr()),
-        2 * n as i32,
-        0,
-        0,
-    )
-    .max(0);
-    let bytes = all.min(max - 1);
-    ptr::copy(buf, t.addr(), bytes as u64);
-    GuestPtr::<u8>::new(buf).add(bytes as usize).write(0);
-    bytes
+    buffer.add(taken).write(0);
+    or(text.map(|_| taken as i32), 0)
 }

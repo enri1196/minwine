@@ -13,7 +13,6 @@ use alloc::vec::Vec;
 /// Win32 error codes (`winerror.h`).
 pub mod err {
     pub const SUCCESS: u32 = 0;
-    pub const FILE_NOT_FOUND: u32 = 2;
     pub const INVALID_HANDLE: u32 = 6;
     pub const NOT_ENOUGH_MEMORY: u32 = 8;
     pub const NOT_SUPPORTED: u32 = 50;
@@ -22,7 +21,6 @@ pub mod err {
     pub const BUFFER_OVERFLOW: u32 = 111;
     pub const INSUFFICIENT_BUFFER: u32 = 122;
     pub const MORE_DATA: u32 = 234;
-    pub const FILENAME_EXCED_RANGE: u32 = 206;
     pub const MR_MID_NOT_FOUND: u32 = 317;
     pub const NOACCESS: u32 = 998;
     pub const INVALID_FLAGS: u32 = 1004;
@@ -124,25 +122,6 @@ pub const OBJ_INHERIT: u32 = 0x02;
 pub fn inherit(sa: u64) -> u32 {
     let sa = GuestPtr::<SecurityAttributes>::new(sa);
     if !sa.is_null() && field!(sa, SecurityAttributes.inherit_handle).read() != 0 { OBJ_INHERIT } else { 0 }
-}
-
-/// Open an NT path with `NtOpenFile`.
-pub fn open_nt(nt: &mut UnicodeString, access: u32, share: u32, options: u32) -> Result<u64, u32> {
-    let mut oa = ObjectAttributes::new(addr_of(nt), OBJ_CASE_INSENSITIVE);
-    let (mut h, mut iosb) = (0u64, IoStatusBlock::default());
-    let s = imports::NtOpenFile(addr_of(&mut h), access, addr_of(&mut oa), addr_of(&mut iosb), share, options);
-    if s != 0 { Err(s) } else { Ok(h) }
-}
-
-/// Open a DOS path: synchronous I/O, all sharing.
-pub fn open_dos(dos: u64, access: u32, options: u32) -> Result<u64, u32> {
-    let mut p = NtPath::new(dos)?;
-    open_nt(
-        &mut p.us,
-        access | nt_types::file::access::SYNCHRONIZE,
-        nt_types::file::share::VALID,
-        options | nt_types::file::options::FILE_SYNCHRONOUS_IO_NONALERT,
-    )
 }
 
 /// Close a handle, ignoring errors.

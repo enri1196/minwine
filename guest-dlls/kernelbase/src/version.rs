@@ -10,15 +10,15 @@
 use core::mem::{offset_of, size_of};
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of};
+use nt_types::NtStatus;
 use nt_types::abi::{
     OsVersionInfoExA, OsVersionInfoExW, SystemBasicInformation, SystemInfo, SystemProcessorInformation,
 };
 use rtl::version::Version;
 
-use crate::base::{TRUE, err, fail, set_error};
-use crate::imports;
-use nt_types::Ptr;
+use crate::answer::*;
+use crate::nt::imports as ntdll;
+use crate::ptr::{self, GuestPtr, GuestSlice};
 
 /// What a program without a manifest is told: Windows 8, 6.2.9200.
 const WIN8: Version =
@@ -27,7 +27,6 @@ const WIN8: Version =
 /// The executable's `MajorOperatingSystemVersion` and
 /// `MinorOperatingSystemVersion`, (0, 0) without a readable header.
 fn image_os_version() -> (u16, u16) {
-    use guest_common::field;
     use nt_types::abi::Peb;
     use pe_core::image::{ImageDosHeader, ImageNtHeaders64};
     let image = field!(ptr::peb(), Peb.image_base_address).read();
@@ -81,10 +80,8 @@ fn compat() -> Version {
 /// `DWORD GetVersion(void)`: build << 16 | minor << 8 | major.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetVersion() -> u32 {
-    {
-        let c = compat();
-        c.build << 16 | c.minor << 8 | c.major
-    }
+    let c = compat();
+    c.build << 16 | c.minor << 8 | c.major
 }
 
 /// `sizeof(OSVERSIONINFOW)` (276): the EX form up to `wServicePackMajor`.
@@ -96,107 +93,84 @@ const OSVERSIONINFOA_SIZE: u32 = offset_of!(OsVersionInfoExA, service_pack_major
 /// `sizeof(OSVERSIONINFOEXA)` (156).
 const OSVERSIONINFOEXA_SIZE: u32 = size_of::<OsVersionInfoExA>() as u32;
 
-/// `BOOL GetVersionExW(LPOSVERSIONINFOW lpVersionInformation)`. Field by
-/// field, up to the size the caller gave: `dwOSVersionInfoSize` is not
-/// written, nor the EX fields of the short form.
+/// The version to the structure at `$info`, field by field, up to the size the caller
+/// gave: `dwOSVersionInfoSize` is not written, nor the EX fields of the short form.
+macro_rules! version_ex {
+    ($info:expr, $S:ident, $short:expr, $long:expr) => {{
+        let i = $info;
+        let size = field!(i, $S.os_version_info_size).read();
+        if size != $short && size != $long {
+            return boolean(Err(Win32::INSUFFICIENT_BUFFER));
+        }
+        let c = compat();
+        field!(i, $S.major_version).write(c.major);
+        field!(i, $S.minor_version).write(c.minor);
+        field!(i, $S.build_number).write(c.build);
+        field!(i, $S.platform_id).write(c.platform);
+        GuestSlice::from(field!(i, $S.csd_version)).fill(0);
+        if size == $long {
+            field!(i, $S.service_pack_major).write(0);
+            field!(i, $S.service_pack_minor).write(0);
+            field!(i, $S.suite_mask).write(c.suite);
+            field!(i, $S.product_type).write(c.product_type);
+            field!(i, $S.reserved).write(0);
+        }
+        1
+    }};
+}
+
+/// `BOOL GetVersionExW(LPOSVERSIONINFOW lpVersionInformation)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetVersionExW(info: Ptr) -> u32 {
-    let info = nt_types::wide(info);
-    let i = GuestPtr::<OsVersionInfoExW>::new(info);
-    let size = field!(i, OsVersionInfoExW.os_version_info_size).read();
-    if size != OSVERSIONINFOW_SIZE && size != OSVERSIONINFOEXW_SIZE {
-        return fail(err::INSUFFICIENT_BUFFER);
-    }
-    let c = compat();
-    field!(i, OsVersionInfoExW.major_version).write(c.major);
-    field!(i, OsVersionInfoExW.minor_version).write(c.minor);
-    field!(i, OsVersionInfoExW.build_number).write(c.build);
-    field!(i, OsVersionInfoExW.platform_id).write(c.platform);
-    GuestSlice::from(field!(i, OsVersionInfoExW.csd_version)).fill(0);
-    if size == OSVERSIONINFOEXW_SIZE {
-        field!(i, OsVersionInfoExW.service_pack_major).write(0);
-        field!(i, OsVersionInfoExW.service_pack_minor).write(0);
-        field!(i, OsVersionInfoExW.suite_mask).write(c.suite);
-        field!(i, OsVersionInfoExW.product_type).write(c.product_type);
-        field!(i, OsVersionInfoExW.reserved).write(0);
-    }
-    TRUE
+pub extern "system" fn GetVersionExW(info: GuestPtr<OsVersionInfoExW>) -> u32 {
+    version_ex!(info, OsVersionInfoExW, OSVERSIONINFOW_SIZE, OSVERSIONINFOEXW_SIZE)
 }
 
 /// `BOOL GetVersionExA(LPOSVERSIONINFOA lpVersionInformation)`: as
 /// [`GetVersionExW`], over the ANSI layout.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetVersionExA(info: Ptr) -> u32 {
-    let info = nt_types::wide(info);
-    let i = GuestPtr::<OsVersionInfoExA>::new(info);
-    let size = field!(i, OsVersionInfoExA.os_version_info_size).read();
-    if size != OSVERSIONINFOA_SIZE && size != OSVERSIONINFOEXA_SIZE {
-        return fail(err::INSUFFICIENT_BUFFER);
-    }
-    let c = compat();
-    field!(i, OsVersionInfoExA.major_version).write(c.major);
-    field!(i, OsVersionInfoExA.minor_version).write(c.minor);
-    field!(i, OsVersionInfoExA.build_number).write(c.build);
-    field!(i, OsVersionInfoExA.platform_id).write(c.platform);
-    GuestSlice::from(field!(i, OsVersionInfoExA.csd_version)).fill(0);
-    if size == OSVERSIONINFOEXA_SIZE {
-        field!(i, OsVersionInfoExA.service_pack_major).write(0);
-        field!(i, OsVersionInfoExA.service_pack_minor).write(0);
-        field!(i, OsVersionInfoExA.suite_mask).write(c.suite);
-        field!(i, OsVersionInfoExA.product_type).write(c.product_type);
-        field!(i, OsVersionInfoExA.reserved).write(0);
-    }
-    TRUE
+pub extern "system" fn GetVersionExA(info: GuestPtr<OsVersionInfoExA>) -> u32 {
+    version_ex!(info, OsVersionInfoExA, OSVERSIONINFOA_SIZE, OSVERSIONINFOEXA_SIZE)
 }
 
 /// `ERROR_OLD_WIN_VERSION`: what a failed `VerifyVersionInfo` sets.
-const ERROR_OLD_WIN_VERSION: u32 = 1150;
-const ERROR_BAD_ARGUMENTS: u32 = 160;
+const OLD_WIN_VERSION: Win32 = Win32(1150);
 
-fn verify(wanted: Version, type_mask: u32, conditions: u64) -> u32 {
-    match rtl::version::verify(&compat(), &wanted, type_mask, conditions) {
-        Ok(()) => TRUE,
-        Err(nt_types::NtStatus::REVISION_MISMATCH) => fail(ERROR_OLD_WIN_VERSION),
+fn verify(wanted: &Version, type_mask: u32, conditions: u64) -> u32 {
+    boolean(rtl::version::verify(&compat(), wanted, type_mask, conditions).map_err(|status| match status {
+        NtStatus::REVISION_MISMATCH => OLD_WIN_VERSION,
         // An empty type mask or condition.
-        Err(_) => fail(ERROR_BAD_ARGUMENTS),
-    }
+        _ => BAD_ARGUMENTS,
+    }))
+}
+
+/// The version in the structure at `$info`.
+macro_rules! wanted {
+    ($info:expr, $S:ident) => {{
+        let i = $info;
+        Version {
+            major: field!(i, $S.major_version).read(),
+            minor: field!(i, $S.minor_version).read(),
+            build: field!(i, $S.build_number).read(),
+            platform: field!(i, $S.platform_id).read(),
+            sp_major: field!(i, $S.service_pack_major).read(),
+            sp_minor: field!(i, $S.service_pack_minor).read(),
+            suite: field!(i, $S.suite_mask).read(),
+            product_type: field!(i, $S.product_type).read(),
+        }
+    }};
 }
 
 /// `BOOL VerifyVersionInfoW(LPOSVERSIONINFOEXW lpVersionInformation, DWORD dwTypeMask,
 /// DWORDLONG dwlConditionMask)`
 #[unsafe(no_mangle)]
-pub extern "system" fn VerifyVersionInfoW(info: Ptr, type_mask: u32, conditions: u64) -> u32 {
-    let info = nt_types::wide(info);
-    let i = GuestPtr::<OsVersionInfoExW>::new(info);
-    let wanted = Version {
-        major: field!(i, OsVersionInfoExW.major_version).read(),
-        minor: field!(i, OsVersionInfoExW.minor_version).read(),
-        build: field!(i, OsVersionInfoExW.build_number).read(),
-        platform: field!(i, OsVersionInfoExW.platform_id).read(),
-        sp_major: field!(i, OsVersionInfoExW.service_pack_major).read(),
-        sp_minor: field!(i, OsVersionInfoExW.service_pack_minor).read(),
-        suite: field!(i, OsVersionInfoExW.suite_mask).read(),
-        product_type: field!(i, OsVersionInfoExW.product_type).read(),
-    };
-    verify(wanted, type_mask, conditions)
+pub extern "system" fn VerifyVersionInfoW(info: GuestPtr<OsVersionInfoExW>, type_mask: u32, conditions: u64) -> u32 {
+    verify(&wanted!(info, OsVersionInfoExW), type_mask, conditions)
 }
 
 /// `BOOL VerifyVersionInfoA(LPOSVERSIONINFOEXA lpVersionInformation, ...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn VerifyVersionInfoA(info: Ptr, type_mask: u32, conditions: u64) -> u32 {
-    let info = nt_types::wide(info);
-    let i = GuestPtr::<OsVersionInfoExA>::new(info);
-    let wanted = Version {
-        major: field!(i, OsVersionInfoExA.major_version).read(),
-        minor: field!(i, OsVersionInfoExA.minor_version).read(),
-        build: field!(i, OsVersionInfoExA.build_number).read(),
-        platform: field!(i, OsVersionInfoExA.platform_id).read(),
-        sp_major: field!(i, OsVersionInfoExA.service_pack_major).read(),
-        sp_minor: field!(i, OsVersionInfoExA.service_pack_minor).read(),
-        suite: field!(i, OsVersionInfoExA.suite_mask).read(),
-        product_type: field!(i, OsVersionInfoExA.product_type).read(),
-    };
-    verify(wanted, type_mask, conditions)
+pub extern "system" fn VerifyVersionInfoA(info: GuestPtr<OsVersionInfoExA>, type_mask: u32, conditions: u64) -> u32 {
+    verify(&wanted!(info, OsVersionInfoExA), type_mask, conditions)
 }
 
 /// `PROCESSOR_AMD_X8664`.
@@ -213,25 +187,33 @@ const PROCESSOR_ARCHITECTURE_INTEL: u16 = 0;
 /// 48 is written (`wReserved` zero), as one store. 32-bit code sees an x86
 /// processor (D1128).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSystemInfo(si: Ptr) {
-    let si = nt_types::wide(si);
+pub extern "system" fn GetSystemInfo(si: GuestPtr<SystemInfo>) {
     system_info(si, false);
+}
+
+/// `SystemBasicInformation` and `SystemProcessorInformation`.
+const BASIC: u32 = 0;
+const PROCESSOR: u32 = 1;
+
+/// What `NtQuerySystemInformation` says of `class`, whose answer is a `T`.
+fn system<T: ptr::Pod + Default>(class: u32) -> T {
+    let mut answer = T::default();
+    let at = GuestPtr::of(&mut answer).cast();
+    ntdll::NtQuerySystemInformation(class, at, size_of::<T>() as u32, GuestPtr::null());
+    answer
 }
 
 /// The `SYSTEM_INFO` at `si`: the native machine's, or the one the calling
 /// code's architecture sees.
-fn system_info(si: u64, native: bool) {
-    let mut b = SystemBasicInformation::default();
-    let mut p = SystemProcessorInformation::default();
-    imports::NtQuerySystemInformation(0, addr_of(&mut b), size_of::<SystemBasicInformation>() as u32, 0);
-    imports::NtQuerySystemInformation(1, addr_of(&mut p), size_of::<SystemProcessorInformation>() as u32, 0);
+fn system_info(si: GuestPtr<SystemInfo>, native: bool) {
+    let (b, p) = (system::<SystemBasicInformation>(BASIC), system::<SystemProcessorInformation>(PROCESSOR));
     let (mut architecture, mut processor_type) = (p.processor_architecture, PROCESSOR_AMD_X8664);
     #[cfg(target_arch = "x86")]
     if !native {
         (architecture, processor_type) = (PROCESSOR_ARCHITECTURE_INTEL, PROCESSOR_INTEL_PENTIUM);
     }
     let _ = (&mut architecture, &mut processor_type, native);
-    GuestPtr::<SystemInfo>::new(si).write(SystemInfo {
+    si.write(SystemInfo {
         processor_architecture: architecture,
         reserved: 0,
         page_size: b.page_size,
@@ -249,22 +231,21 @@ fn system_info(si: u64, native: bool) {
 /// `void GetNativeSystemInfo(LPSYSTEM_INFO lpSystemInfo)`: x64 is native,
 /// for 32-bit code too.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNativeSystemInfo(si: Ptr) {
-    let si = nt_types::wide(si);
+pub extern "system" fn GetNativeSystemInfo(si: GuestPtr<SystemInfo>) {
     system_info(si, true);
 }
 
 /// `BOOL IsProcessorFeaturePresent(DWORD ProcessorFeature)`
 #[unsafe(no_mangle)]
 pub extern "system" fn IsProcessorFeaturePresent(feature: u32) -> u32 {
-    imports::RtlIsProcessorFeaturePresent(feature) as u32
+    ntdll::RtlIsProcessorFeaturePresent(feature).into()
 }
 
 /// `BOOL GetProductInfo(DWORD dwOSMajorVersion, DWORD dwOSMinorVersion,
 /// DWORD dwSpMajorVersion, DWORD dwSpMinorVersion, PDWORD pdwReturnedProductType)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProductInfo(major: u32, minor: u32, sp_major: u32, sp_minor: u32, out: Ptr) -> u32 {
-    imports::RtlGetProductInfo(major, minor, sp_major, sp_minor, nt_types::wide(out)).into()
+pub extern "system" fn GetProductInfo(major: u32, minor: u32, sp_major: u32, sp_minor: u32, out: GuestPtr<u32>) -> u32 {
+    ntdll::RtlGetProductInfo(major, minor, sp_major, sp_minor, out).into()
 }
 
 /// `DWORD GetActiveProcessorCount(WORD GroupNumber)`. Minwine has one
@@ -276,10 +257,7 @@ pub extern "system" fn GetActiveProcessorCount(group: u32) -> u32 {
     const ALL_PROCESSOR_GROUPS: u32 = 0xffff;
     let group = group & 0xffff;
     if group != ALL_PROCESSOR_GROUPS && group != 0 {
-        set_error(err::INVALID_PARAMETER);
-        return 0;
+        return or_zero(Err(Win32::INVALID_PARAMETER));
     }
-    let mut b = SystemBasicInformation::default();
-    imports::NtQuerySystemInformation(0, addr_of(&mut b), size_of::<SystemBasicInformation>() as u32, 0);
-    b.number_of_processors as u32
+    system::<SystemBasicInformation>(BASIC).number_of_processors as u32
 }

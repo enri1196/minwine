@@ -15,12 +15,13 @@
 //!   `EnumLanguageGroupLocales` gives minwine's one locale (D107) in its
 //!   group; `VerLanguageName` and `GetAcceptLanguages` as r1 shows.
 
-use guest_common::ptr::{self, GuestPtr, read_u32, write_u32};
+use nt_types::NtStatus;
 use rtl::uilang::{self, Form};
 
-use crate::base::{FALSE, TRUE, err, fail, nt_error, set_error};
-use crate::imports;
-use nt_types::{Ptr, SPtr};
+use crate::answer::*;
+use crate::nt::{Param, imports as ntdll};
+use crate::ptr::{self, FnPtr, GuestPtr, GuestSlice};
+use crate::text::*;
 
 /// `MUI_*` flags (`winnls.h`).
 const MUI_LANGUAGE_ID: u32 = uilang::MUI_LANGUAGE_ID;
@@ -38,30 +39,30 @@ const DOCUMENTED_ATTRIBUTES: u32 = 0x67;
 /// `LANGID GetUserDefaultUILanguage(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetUserDefaultUILanguage() -> u16 {
-    let mut v = 0u16;
-    imports::NtQueryDefaultUILanguage(ptr::addr_of(&mut v));
-    v
+    let mut language = 0u16;
+    ntdll::NtQueryDefaultUILanguage(GuestPtr::of(&mut language));
+    language
 }
 
 /// `LANGID GetSystemDefaultUILanguage(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSystemDefaultUILanguage() -> u16 {
-    let mut v = 0u16;
-    imports::NtQueryInstallUILanguage(ptr::addr_of(&mut v));
-    v
+    let mut language = 0u16;
+    ntdll::NtQueryInstallUILanguage(GuestPtr::of(&mut language));
+    language
 }
 
 /// The first LANGID of the thread list `flags` selects (0: none).
 fn first_of(flags: u32) -> u16 {
     let mut units = [0u16; 5 * uilang::MAX_LIST + 1];
-    let (mut num, mut len) = (0u32, units.len() as u32);
-    let s = imports::RtlGetThreadPreferredUILanguages(
+    let (mut count, mut size) = (0u32, units.len() as u32);
+    let status = ntdll::RtlGetThreadPreferredUILanguages(
         flags | MUI_LANGUAGE_ID,
-        ptr::addr_of(&mut num),
-        ptr::addr_of(&mut units),
-        ptr::addr_of(&mut len),
+        GuestPtr::of(&mut count),
+        ptr::start_of_mut(&mut units),
+        GuestPtr::of(&mut size),
     );
-    if s != 0 || num == 0 {
+    if status != NtStatus::SUCCESS || count == 0 {
         return 0;
     }
     uilang::parse_one(&units[..4], Form::Id).unwrap_or(0)
@@ -84,140 +85,122 @@ pub extern "system" fn GetThreadUILanguage() -> u16 {
 #[unsafe(no_mangle)]
 pub extern "system" fn SetThreadUILanguage(id: u16) -> u16 {
     if id != 0 {
-        if uilang::by_id(id).is_none() {
-            set_error(err::FILE_NOT_FOUND);
-        } else {
-            let mut one = [0u16; 16];
-            uilang::write_one(id, Form::Id, &mut one);
-            let s = imports::RtlSetThreadPreferredUILanguages(MUI_LANGUAGE_ID, ptr::addr_of(&mut one), 0);
-            if s != 0 {
-                nt_error(s);
-            }
-        }
+        boolean(set_thread(id));
     }
     GetThreadUILanguage()
 }
 
-/// The units a buffer of `*cch` units at `buf` holds (0 for none).
-fn capacity(buf: u64, cch: u64) -> u32 {
-    if buf == 0 { 0 } else { read_u32(cch) }
+fn set_thread(id: u16) -> R<()> {
+    if uilang::by_id(id).is_none() {
+        return Err(Win32::FILE_NOT_FOUND);
+    }
+    let mut one = [0u16; 16];
+    uilang::write_one(id, Form::Id, &mut one);
+    check(ntdll::RtlSetThreadPreferredUILanguages(MUI_LANGUAGE_ID, ptr::start_of(&one), GuestPtr::null()))
 }
 
 /// `BOOL GetThreadPreferredUILanguages(DWORD dwFlags, PULONG
 /// pulNumLanguages, PZZWSTR pwszLanguagesBuffer, PULONG pcchLanguagesBuffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThreadPreferredUILanguages(flags: u32, num: Ptr, buf: Ptr, cch: Ptr) -> u32 {
-    let num = nt_types::wide(num);
-    let buf = nt_types::wide(buf);
-    let cch = nt_types::wide(cch);
-    if num == 0 || cch == 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    let cap = capacity(buf, cch);
-    let s = imports::RtlGetThreadPreferredUILanguages(flags, num, buf, cch);
-    if s == 0 {
-        return TRUE;
-    }
-    for i in 0..cap.min(2) {
-        GuestPtr::<u16>::new(buf).add(i as usize).write(0);
-    }
-    nt_error(s);
-    FALSE
+pub extern "system" fn GetThreadPreferredUILanguages(
+    flags: u32,
+    count: GuestPtr<u32>,
+    list: GuestPtr<u16>,
+    size: GuestPtr<u32>,
+) -> u32 {
+    let query = || {
+        let (count, size) = (given(count)?, given(size)?);
+        let room = room_at(list, size.read());
+        check(ntdll::RtlGetThreadPreferredUILanguages(flags, count, list, size))
+            .inspect_err(|_| GuestSlice::new(list, room.len().min(2)).fill(0))
+    };
+    boolean(query())
 }
 
 /// `BOOL GetProcessPreferredUILanguages(DWORD dwFlags, PULONG
 /// pulNumLanguages, PZZWSTR pwszLanguagesBuffer, PULONG pcchLanguagesBuffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessPreferredUILanguages(flags: u32, num: Ptr, buf: Ptr, cch: Ptr) -> u32 {
-    let num = nt_types::wide(num);
-    let buf = nt_types::wide(buf);
-    let cch = nt_types::wide(cch);
-    if num == 0 || cch == 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    match imports::RtlGetProcessPreferredUILanguages(flags, num, buf, cch) {
-        0 => TRUE,
-        s => {
-            nt_error(s);
-            FALSE
-        }
-    }
+pub extern "system" fn GetProcessPreferredUILanguages(
+    flags: u32,
+    count: GuestPtr<u32>,
+    list: GuestPtr<u16>,
+    size: GuestPtr<u32>,
+) -> u32 {
+    let query = || check(ntdll::RtlGetProcessPreferredUILanguages(flags, given(count)?, list, given(size)?));
+    boolean(query())
 }
 
+/// ntdll's query of the user's or the system's list.
+type Query = fn(u32, GuestPtr<u16>, GuestPtr<u32>, GuestPtr<u16>, GuestPtr<u32>) -> NtStatus;
+
 /// The user or system query: the count reaches the caller on success only.
-fn user_or_system(system: bool, flags: u32, num: u64, buf: u64, cch: u64) -> u32 {
-    if num == 0 || cch == 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    let mut n = 0u32;
-    let s = if system {
-        imports::RtlGetSystemPreferredUILanguages(flags, 0, ptr::addr_of(&mut n), buf, cch)
-    } else {
-        imports::RtlGetUserPreferredUILanguages(flags, 0, ptr::addr_of(&mut n), buf, cch)
-    };
-    if s != 0 {
-        nt_error(s);
-        return FALSE;
-    }
-    write_u32(num, n);
-    TRUE
+fn user_or_system(query: Query, flags: u32, count: GuestPtr<u32>, list: GuestPtr<u16>, size: GuestPtr<u32>) -> R<()> {
+    let (count, size) = (given(count)?, given(size)?);
+    let mut there = 0u32;
+    check(query(flags, GuestPtr::null(), GuestPtr::of(&mut there), list, size))?;
+    count.write(there);
+    Ok(())
 }
 
 /// `BOOL GetUserPreferredUILanguages(DWORD dwFlags, PULONG
 /// pulNumLanguages, PZZWSTR pwszLanguagesBuffer, PULONG pcchLanguagesBuffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetUserPreferredUILanguages(flags: u32, num: Ptr, buf: Ptr, cch: Ptr) -> u32 {
-    let num = nt_types::wide(num);
-    let buf = nt_types::wide(buf);
-    let cch = nt_types::wide(cch);
-    user_or_system(false, flags, num, buf, cch)
+pub extern "system" fn GetUserPreferredUILanguages(
+    flags: u32,
+    count: GuestPtr<u32>,
+    list: GuestPtr<u16>,
+    size: GuestPtr<u32>,
+) -> u32 {
+    boolean(user_or_system(ntdll::RtlGetUserPreferredUILanguages, flags, count, list, size))
 }
 
 /// `BOOL GetSystemPreferredUILanguages(DWORD dwFlags, PULONG
 /// pulNumLanguages, PZZWSTR pwszLanguagesBuffer, PULONG pcchLanguagesBuffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSystemPreferredUILanguages(flags: u32, num: Ptr, buf: Ptr, cch: Ptr) -> u32 {
-    let num = nt_types::wide(num);
-    let buf = nt_types::wide(buf);
-    let cch = nt_types::wide(cch);
-    user_or_system(true, flags, num, buf, cch)
+pub extern "system" fn GetSystemPreferredUILanguages(
+    flags: u32,
+    count: GuestPtr<u32>,
+    list: GuestPtr<u16>,
+    size: GuestPtr<u32>,
+) -> u32 {
+    boolean(user_or_system(ntdll::RtlGetSystemPreferredUILanguages, flags, count, list, size))
 }
 
 // ------------------------------------------------------------ sets
 
+/// `HSAVEDUILANGUAGES`: the lists that a thread had, kept by ntdll.
+pub enum SavedLanguages {}
+
 /// `BOOL SetThreadPreferredUILanguages(DWORD dwFlags, PCZZWSTR
 /// pwszLanguagesBuffer, PULONG pulNumLanguages)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadPreferredUILanguages(flags: u32, list: Ptr, num: Ptr) -> u32 {
-    let list = nt_types::wide(list);
-    let num = nt_types::wide(num);
-    crate::base::bool_of(imports::RtlSetThreadPreferredUILanguages(flags, list, num))
+pub extern "system" fn SetThreadPreferredUILanguages(flags: u32, list: GuestPtr<u16>, count: GuestPtr<u32>) -> u32 {
+    boolean(check(ntdll::RtlSetThreadPreferredUILanguages(flags, list, count)))
 }
 
 /// `BOOL SetThreadPreferredUILanguages2(ULONG flags, PCZZWSTR languages,
 /// PULONG numLanguagesSet, PHSAVEDUILANGUAGES snapshot)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadPreferredUILanguages2(flags: u32, list: Ptr, num: Ptr, snapshot: Ptr) -> u32 {
-    let list = nt_types::wide(list);
-    let num = nt_types::wide(num);
-    let snapshot = nt_types::wide(snapshot);
-    crate::base::bool_of(imports::RtlSetThreadPreferredUILanguages2(flags, list, num, snapshot))
+pub extern "system" fn SetThreadPreferredUILanguages2(
+    flags: u32,
+    list: GuestPtr<u16>,
+    count: GuestPtr<u32>,
+    snapshot: GuestPtr<GuestPtr<SavedLanguages>>,
+) -> u32 {
+    boolean(check(ntdll::RtlSetThreadPreferredUILanguages2(flags, list, count, snapshot)))
 }
 
 /// `void RestoreThreadPreferredUILanguages(const HSAVEDUILANGUAGES snapshot)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RestoreThreadPreferredUILanguages(snapshot: Ptr) {
-    let snapshot = nt_types::wide(snapshot);
-    imports::RtlRestoreThreadPreferredUILanguages(snapshot);
+pub extern "system" fn RestoreThreadPreferredUILanguages(snapshot: GuestPtr<SavedLanguages>) {
+    ntdll::RtlRestoreThreadPreferredUILanguages(snapshot);
 }
 
 /// `BOOL SetProcessPreferredUILanguages(DWORD dwFlags, PCZZWSTR
 /// pwszLanguagesBuffer, PULONG pulNumLanguages)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessPreferredUILanguages(flags: u32, list: Ptr, num: Ptr) -> u32 {
-    let list = nt_types::wide(list);
-    let num = nt_types::wide(num);
-    crate::base::bool_of(imports::RtlSetProcessPreferredUILanguages(flags, list, num))
+pub extern "system" fn SetProcessPreferredUILanguages(flags: u32, list: GuestPtr<u16>, count: GuestPtr<u32>) -> u32 {
+    boolean(check(ntdll::RtlSetProcessPreferredUILanguages(flags, list, count)))
 }
 
 // ------------------------------------------------------------ information
@@ -227,25 +210,32 @@ pub extern "system" fn SetProcessPreferredUILanguages(flags: u32, list: Ptr, num
 /// flags other than one form are ERROR_INVALID_PARAMETER with nothing
 /// written (r1 `0xc`, `0x10`, `0x1008`).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetUILanguageInfo(flags: u32, langs: Ptr, fallback: Ptr, cch: Ptr, attrs: Ptr) -> u32 {
-    let langs = nt_types::wide(langs);
-    let fallback = nt_types::wide(fallback);
-    let cch = nt_types::wide(cch);
-    let attrs = nt_types::wide(attrs);
-    if !matches!(flags, 0 | MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME) || cch == 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    let mut a = 0u32;
-    let s = imports::RtlGetUILanguageInfo(flags, langs, fallback, cch, ptr::addr_of(&mut a));
-    if s != 0 {
-        nt_error(s);
-        return FALSE;
-    }
-    if attrs != 0 {
-        write_u32(attrs, a & DOCUMENTED_ATTRIBUTES);
-    }
-    TRUE
+pub extern "system" fn GetUILanguageInfo(
+    flags: u32,
+    languages: GuestPtr<u16>,
+    fallback: GuestPtr<u16>,
+    size: GuestPtr<u32>,
+    attributes: GuestPtr<u32>,
+) -> u32 {
+    let information = || {
+        if !matches!(flags, 0 | MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME) {
+            return Err(Win32::INVALID_PARAMETER);
+        }
+        let mut all = 0u32;
+        check(ntdll::RtlGetUILanguageInfo(flags, languages, fallback, given(size)?, GuestPtr::of(&mut all)))?;
+        if !attributes.is_null() {
+            attributes.write(all & DOCUMENTED_ATTRIBUTES);
+        }
+        Ok(())
+    };
+    boolean(information())
 }
+
+/// `UILANGUAGE_ENUMPROCW` and `LANGGROUPLOCALE_ENUMPROCW`.
+pub type LanguagesProc = extern "system" fn(GuestPtr<u16>, Param) -> i32;
+pub type GroupLocalesProc = extern "system" fn(u32, u32, GuestPtr<u16>, Param) -> i32;
+
+const INVALID_FLAGS: Win32 = Win32(1004);
 
 /// The flags `EnumUILanguages` takes: one form, `MUI_ALL_INSTALLED_LANGUAGES`
 /// (0x20), `MUI_LICENSED_LANGUAGES` (0x40) and 0x10 (r1); others are
@@ -256,20 +246,19 @@ const ENUM_UI_FLAGS: u32 = 0x7C;
 /// dwFlags, LONG_PTR lParam)`: the installed language, by name with
 /// `MUI_LANGUAGE_NAME`, else as four hex digits (r1 `info-EnumUILanguages*`).
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumUILanguagesW(proc_: Ptr, flags: u32, lparam: SPtr) -> u32 {
-    let proc_ = nt_types::wide(proc_);
-    let lparam = nt_types::wide_s(lparam);
-    if proc_ == 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    if flags & !ENUM_UI_FLAGS != 0 || flags & 0xC == 0xC {
-        return fail(err::INVALID_FLAGS);
-    }
-    let form = if flags & MUI_LANGUAGE_NAME != 0 { Form::Name } else { Form::Id };
-    let mut one = [0u16; 16];
-    uilang::write_one(GetSystemDefaultUILanguage(), form, &mut one);
-    ptr::call2(proc_, ptr::addr_of(&mut one), lparam);
-    TRUE
+pub extern "system" fn EnumUILanguagesW(callback: FnPtr<LanguagesProc>, flags: u32, param: Param) -> u32 {
+    let enumerate = || {
+        let callback = callback.get().ok_or(Win32::INVALID_PARAMETER)?;
+        if flags & !ENUM_UI_FLAGS != 0 || flags & 0xC == 0xC {
+            return Err(INVALID_FLAGS);
+        }
+        let form = if flags & MUI_LANGUAGE_NAME != 0 { Form::Name } else { Form::Id };
+        let mut one = [0u16; 16];
+        uilang::write_one(GetSystemDefaultUILanguage(), form, &mut one);
+        callback.call((ptr::start_of_mut(&mut one), param));
+        Ok(())
+    };
+    boolean(enumerate())
 }
 
 /// `LGRPID_WESTERN_EUROPE` to `LGRPID_ARMENIAN`.
@@ -282,7 +271,7 @@ fn known_group(group: u32) -> bool {
 /// last error is left alone (r1 `info-IsValidLanguageGroup-*`).
 #[unsafe(no_mangle)]
 pub extern "system" fn IsValidLanguageGroup(group: u32, flags: u32) -> u32 {
-    if known_group(group) && flags <= 2 { TRUE } else { FALSE }
+    (known_group(group) && flags <= 2).into()
 }
 
 /// `BOOL EnumLanguageGroupLocalesW(LANGGROUPLOCALE_ENUMPROCW
@@ -291,72 +280,97 @@ pub extern "system" fn IsValidLanguageGroup(group: u32, flags: u32) -> u32 {
 /// than 0 ERROR_INVALID_FLAGS (r1). minwine's one locale, English (United
 /// States) (D107), is the only one, in group 1.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumLanguageGroupLocalesW(proc_: Ptr, group: u32, flags: u32, lparam: SPtr) -> u32 {
-    let proc_ = nt_types::wide(proc_);
-    let lparam = nt_types::wide_s(lparam);
-    if proc_ == 0 || !known_group(group) {
-        return fail(err::INVALID_PARAMETER);
-    }
-    if flags != 0 {
-        return fail(err::INVALID_FLAGS);
-    }
-    if group == 1 {
-        let mut name = [0x30u16, 0x30, 0x30, 0x30, 0x30, 0x34, 0x30, 0x39, 0];
-        ptr::call4(proc_, 1, 0x409, ptr::addr_of(&mut name), lparam);
-    }
-    TRUE
+pub extern "system" fn EnumLanguageGroupLocalesW(
+    callback: FnPtr<GroupLocalesProc>,
+    group: u32,
+    flags: u32,
+    param: Param,
+) -> u32 {
+    let enumerate = || {
+        let callback = callback.get().filter(|_| known_group(group)).ok_or(Win32::INVALID_PARAMETER)?;
+        if flags != 0 {
+            return Err(INVALID_FLAGS);
+        }
+        if group == 1 {
+            let mut name = b"00000409\0".map(u16::from);
+            callback.call((group, 0x409, ptr::start_of_mut(&mut name), param));
+        }
+        Ok(())
+    };
+    boolean(enumerate())
+}
+
+/// The name of the language `language`, a LANGID, to `room`, as much of it as fits
+/// with its NUL: its length.
+fn language_name<T: Char>(language: u32, room: GuestSlice<T>) -> R<u32> {
+    // All of them are ASCII: a unit is a byte.
+    let name = uilang::display_name(u16::try_from(language).unwrap_or(0));
+    let n = name.len().min(room.len() - 1);
+    let mut units = units_with(&[], n)?;
+    units.extend(name.bytes().take(n).map(u16::from));
+    T::put(&units, room.ptr())?;
+    room.set(n, T::default());
+    Ok(n as u32)
 }
 
 /// `DWORD VerLanguageNameW(DWORD wLang, LPWSTR szLang, DWORD cchLang)`:
 /// as much of the name as fits with its NUL; its length. A buffer of one
 /// unit gets nothing (r1 `-1`: `r=0 data=[]`).
 #[unsafe(no_mangle)]
-pub extern "system" fn VerLanguageNameW(lang: u32, buf: Ptr, cch: u32) -> u32 {
-    let buf = nt_types::wide(buf);
-    let name = uilang::display_name(if lang > 0xFFFF { 0 } else { lang as u16 });
-    if buf == 0 || cch <= 1 {
-        return 0;
-    }
-    let n = name.len().min(cch as usize - 1);
-    for (i, b) in name.bytes().take(n).enumerate() {
-        GuestPtr::<u16>::new(buf).add(i).write(u16::from(b));
-    }
-    GuestPtr::<u16>::new(buf).add(n).write(0);
-    n as u32
+pub extern "system" fn VerLanguageNameW(language: u32, name: GuestPtr<u16>, size: u32) -> u32 {
+    let room = room_at(name, size);
+    if room.len() <= 1 { 0 } else { or_zero(language_name(language, room)) }
 }
 
 /// `DWORD VerLanguageNameA(DWORD wLang, LPSTR szLang, DWORD cchLang)`: as
 /// the W form, but a buffer of one byte gets its NUL (r1 `-1`:
 /// `data=[\0]`).
 #[unsafe(no_mangle)]
-pub extern "system" fn VerLanguageNameA(lang: u32, buf: Ptr, cch: u32) -> u32 {
-    let buf = nt_types::wide(buf);
-    let name = uilang::display_name(if lang > 0xFFFF { 0 } else { lang as u16 });
-    if buf == 0 || cch == 0 {
-        return 0;
-    }
-    let n = name.len().min(cch as usize - 1);
-    for (i, b) in name.bytes().take(n).enumerate() {
-        GuestPtr::<u8>::new(buf).add(i).write(b);
-    }
-    GuestPtr::<u8>::new(buf).add(n).write(0);
-    n as u32
+pub extern "system" fn VerLanguageNameA(language: u32, name: GuestPtr<u8>, size: u32) -> u32 {
+    let room = room_at(name, size);
+    if room.is_empty() { 0 } else { or_zero(language_name(language, room)) }
 }
 
-/// `E_INVALIDARG`, `HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)` and
-/// `HRESULT_FROM_WIN32(ERROR_CANNOT_COPY)`.
-const E_INVALIDARG: u32 = 0x8007_0057;
-const HR_FILE_NOT_FOUND: u32 = 0x8007_0002;
-const HR_CANNOT_COPY: u32 = 0x8007_010A;
-const ERROR_CANNOT_COPY: u32 = 266;
+const CANNOT_COPY: Win32 = Win32(266);
 /// What a NULL buffer sets the size to (r1 `nullbuf`: `cch=85`).
 const NULL_BUFFER_SIZE: u32 = 85;
 
-/// The accept-language list: the user's UI language ("en-US", r1).
-fn accept_language() -> ([u16; 16], usize) {
+/// The accept-language list, the user's UI language ("en-US", r1), to `list`, whose size
+/// is at `size`. What does not fit is `ERROR_CANNOT_COPY`, the size then 0. The room is
+/// also given to `fits` or to `short`, for what this form does with it.
+fn accept_languages<T: Char>(
+    list: GuestPtr<T>,
+    size: GuestPtr<u32>,
+    fits: impl FnOnce(GuestSlice<T>),
+    short: impl FnOnce(GuestSlice<T>, &[u16]),
+) -> R<HResult> {
+    if size.is_null() {
+        return Ok(HResult::INVALID_ARG);
+    }
+    if list.is_null() {
+        size.write(NULL_BUFFER_SIZE);
+        return Ok(Win32::FILE_NOT_FOUND.into());
+    }
     let mut one = [0u16; 16];
-    let n = uilang::write_one(GetUserDefaultUILanguage(), Form::Name, &mut one);
-    (one, n)
+    let length = uilang::write_one(GetUserDefaultUILanguage(), Form::Name, &mut one);
+    let room = GuestSlice::new(list, size.read() as usize);
+    if length >= room.len() {
+        short(room, &one[..length]);
+        size.write(0);
+        return Err(CANNOT_COPY);
+    }
+    T::put(&one[..=length], list)?;
+    fits(room);
+    size.write(length as u32);
+    Ok(HResult::OK)
+}
+
+/// The result, or the error's with that last error.
+fn result(answer: R<HResult>) -> HResult {
+    answer.unwrap_or_else(|e| {
+        set_last(e);
+        e.into()
+    })
 }
 
 /// `HRESULT GetAcceptLanguagesW(LPWSTR pszLanguages, DWORD *pcchLanguages)`:
@@ -364,61 +378,20 @@ fn accept_language() -> ([u16; 16], usize) {
 /// the result `HRESULT_FROM_WIN32(ERROR_CANNOT_COPY)` with that last error
 /// (r1 `info-GetAcceptLanguagesW-*`).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetAcceptLanguagesW(buf: Ptr, cch: Ptr) -> u32 {
-    let buf = nt_types::wide(buf);
-    let cch = nt_types::wide(cch);
-    if cch == 0 {
-        return E_INVALIDARG;
-    }
-    if buf == 0 {
-        write_u32(cch, NULL_BUFFER_SIZE);
-        return HR_FILE_NOT_FOUND;
-    }
-    let (s, n) = accept_language();
-    let cap = read_u32(cch) as usize;
-    if n + 1 > cap {
-        if cap > 0 {
-            for (i, &u) in s.iter().take(cap - 1).enumerate() {
-                GuestPtr::<u16>::new(buf).add(i).write(u);
-            }
-            GuestPtr::<u16>::new(buf).add(cap - 1).write(0);
+pub extern "system" fn GetAcceptLanguagesW(list: GuestPtr<u16>, size: GuestPtr<u32>) -> HResult {
+    let short = |room: GuestSlice<u16>, languages: &[u16]| {
+        if let Some(most) = room.len().checked_sub(1) {
+            put(room.ptr(), &languages[..most]);
+            room.set(most, 0);
         }
-        write_u32(cch, 0);
-        set_error(ERROR_CANNOT_COPY);
-        return HR_CANNOT_COPY;
-    }
-    for (i, &u) in s.iter().take(n + 1).enumerate() {
-        GuestPtr::<u16>::new(buf).add(i).write(u);
-    }
-    write_u32(cch, n as u32);
-    0
+    };
+    result(accept_languages(list, size, |_| {}, short))
 }
 
 /// `HRESULT GetAcceptLanguagesA(LPSTR pszLanguages, DWORD *pcchLanguages)`:
 /// a buffer too small gets nothing; one large enough also gets a NUL in
 /// its last byte (r1 `info-GetAcceptLanguagesA-*-64`).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetAcceptLanguagesA(buf: Ptr, cch: Ptr) -> u32 {
-    let buf = nt_types::wide(buf);
-    let cch = nt_types::wide(cch);
-    if cch == 0 {
-        return E_INVALIDARG;
-    }
-    if buf == 0 {
-        write_u32(cch, NULL_BUFFER_SIZE);
-        return HR_FILE_NOT_FOUND;
-    }
-    let (s, n) = accept_language();
-    let cap = read_u32(cch) as usize;
-    if n + 1 > cap {
-        write_u32(cch, 0);
-        set_error(ERROR_CANNOT_COPY);
-        return HR_CANNOT_COPY;
-    }
-    for (i, &u) in s.iter().take(n + 1).enumerate() {
-        GuestPtr::<u8>::new(buf).add(i).write(u as u8);
-    }
-    GuestPtr::<u8>::new(buf).add(cap as usize - 1).write(0);
-    write_u32(cch, n as u32);
-    0
+pub extern "system" fn GetAcceptLanguagesA(list: GuestPtr<u8>, size: GuestPtr<u32>) -> HResult {
+    result(accept_languages(list, size, |room| room.set(room.len() - 1, 0), |_, _| {}))
 }

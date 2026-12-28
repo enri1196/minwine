@@ -176,6 +176,21 @@ fn expand(source: GuestSlice<u16>, room: GuestSlice<u16>) -> R<usize> {
     Ok(needed)
 }
 
+/// `source` with the variables' values.
+pub(crate) fn expanded(source: &[u16]) -> R<Text> {
+    let source = GuestSlice::new(ptr::start_of(source), source.len());
+    let mut units: Units = zeroed(256)?;
+    loop {
+        let n = expand(source, GuestSlice::new(ptr::start_of_mut(&mut units), units.len()))?;
+        if n <= units.len() {
+            units.truncate(n - 1);
+            return Ok(Text::ended(units));
+        }
+        // Another thread may set a longer value before it is asked again.
+        units = zeroed(n)?;
+    }
+}
+
 /// `DWORD ExpandEnvironmentStringsW(LPCWSTR lpSrc, LPWSTR lpDst, DWORD nSize)`: the
 /// units needed with the NUL, written or not. Neither text has a limit of 32,767
 /// units (run B26).
@@ -196,19 +211,9 @@ pub extern "system" fn ExpandEnvironmentStringsA(src: GuestPtr<u8>, dst: GuestPt
     touch_room(room);
     let expanded = || {
         let source = Text::optional(src)?;
-        let source = source.as_ref().map_or(&[][..], Text::units);
-        let source = GuestSlice::new(ptr::start_of(source), source.len());
-        let mut units: Units = zeroed(256)?;
-        loop {
-            let n = expand(source, GuestSlice::new(ptr::start_of_mut(&mut units), units.len()))?;
-            if n <= units.len() {
-                units.truncate(n - 1);
-                break;
-            }
-            // Another thread may set a longer value before it is asked again.
-            units = zeroed(n)?;
-        }
-        let bytes = u8::count(&units) + 1;
+        let expanded = expanded(source.as_ref().map_or(&[], Text::units))?;
+        let units = expanded.units();
+        let bytes = u8::count(units) + 1;
         let one_more = room.len() <= units.len() + 1;
         if one_more || room.len() < bytes {
             if !room.is_empty() {
@@ -216,7 +221,7 @@ pub extern "system" fn ExpandEnvironmentStringsA(src: GuestPtr<u8>, dst: GuestPt
             }
             return Ok(bytes as u32 + u32::from(one_more));
         }
-        answer(&units, room).map(|n| n + 1)
+        answer(units, room).map(|n| n + 1)
     };
     or_zero(expanded())
 }

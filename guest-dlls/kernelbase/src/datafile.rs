@@ -177,7 +177,7 @@ fn open(path: &Text) -> R<File> {
 }
 
 /// A view of a file, unmapped when dropped.
-struct View {
+pub(crate) struct View {
     base: GuestPtr<u8>,
     size: usize,
 }
@@ -190,7 +190,7 @@ impl Drop for View {
 
 impl View {
     /// A read-only one with the section attributes `attributes`.
-    fn new(file: &File, attributes: u32) -> R<View> {
+    pub fn new(file: &File, attributes: u32) -> R<View> {
         let mut section = Handle::NULL;
         check(ntdll::NtCreateSection(
             GuestPtr::of(&mut section),
@@ -217,6 +217,11 @@ impl View {
         );
         // An image not at its base, or of another machine, is a success (D445).
         if status.is_error() { Err(of_status(status)) } else { Ok(View { base, size }) }
+    }
+
+    /// An image for the resource functions, while it is mapped.
+    pub fn module(&self) -> HModule {
+        HModule::from_wide(self.base.addr())
     }
 
     /// Where it is, to be unmapped by `FreeLibrary`.
