@@ -1,21 +1,21 @@
 //! The DLL's effect objects (D560 items 1 to 3): CreateAudioReverb,
 //! CreateAudioReverbV2_8, CreateAudioVolumeMeter and CreateFX make a COM
 //! object with IUnknown and IXAPO at one pointer and IXAPOParameters at
-//! another (native run r1), backed by an FAudio effect the runtime holds
-//! under an operation 115 effect id.
+//! another (native run r1), backed by an FAudio effect that [`graph`]
+//! has under an id.
 //!
 //! **The object** is a heap block ([`Effect`]): the IXAPO vtable, the
 //! IXAPOParameters vtable, the program's reference count, the effect id and
 //! its kind.
 //! AddRef and Release answer the program's references plus two per chain
 //! that holds the effect (r1's custom XAPO counts); the program's last
-//! Release frees the block and tells the runtime, which keeps the effect
+//! Release frees the block and tells the graph, which keeps the effect
 //! while a chain holds it.
 //!
 //! **The calls**: GetRegistrationProperties, IsInputFormatSupported,
 //! IsOutputFormatSupported, CalcInputFrames and CalcOutputFrames answer
 //! r1's values (`xaudio2::effect`); IXAPOParameters reaches the effect
-//! through the runtime; Initialize, Reset, LockForProcess,
+//! through the graph; Initialize, Reset, LockForProcess,
 //! UnlockForProcess and Process answer as D549 item 5 says.
 
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -23,15 +23,15 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::com::{Guid, IUnknown, IXAPOParameters};
 use guest_common::field;
 use nt_types::abi::{Plain, WaveFormatEx, WaveFormatExtensible, XapoRegistrationProperties};
-use nt_types::window::xaudio2 as sel;
 use xaudio2::effect::{self, FormatAnswer, Kind};
 use xaudio2::format::{EXTENSIBLE_CB, WAVE_FORMAT_EXTENSIBLE, WAVEFORMATEX_SIZE};
 use xaudio2::guid;
 use xaudio2::hr::*;
 
-use crate::base::{self, x, xh};
+use crate::base;
 use crate::com::CoTaskBlock;
 use crate::f;
+use crate::graph;
 use crate::imports::HeapBlock;
 use crate::ptr::{GuestPtr, read_bytes_into};
 
@@ -49,7 +49,7 @@ pub struct Effect {
     pub vtbl_params: u64,
     /// The program's references.
     pub refs: u32,
-    /// The operation 115 effect id.
+    /// Its id in [`graph`].
     pub id: u32,
     /// `Kind::code`.
     pub kind: u64,
@@ -67,9 +67,9 @@ fn of_params(this: GuestPtr<IXAPOParameters>) -> GuestPtr<Effect> {
     GuestPtr::new(this.addr() - core::mem::offset_of!(Effect, vtbl_params) as u64)
 }
 
-/// Effect `o`'s id, as operation 115 takes it.
-fn id(o: GuestPtr<Effect>) -> u64 {
-    u64::from(field!(o, Effect.id).read())
+/// Effect `o`'s id in [`graph`].
+fn id(o: GuestPtr<Effect>) -> u32 {
+    field!(o, Effect.id).read()
 }
 
 static VT_X: AtomicU64 = AtomicU64::new(0);
@@ -102,7 +102,7 @@ pub fn init() -> bool {
 
 /// The effect id of `p` when it is one of this DLL's effect objects (its
 /// IUnknown/IXAPO pointer or its IXAPOParameters pointer).
-pub fn id_of(p: GuestPtr<IUnknown>) -> Option<u64> {
+pub fn id_of(p: GuestPtr<IUnknown>) -> Option<u32> {
     if p.is_null() {
         return None;
     }
@@ -120,12 +120,12 @@ pub fn id_of(p: GuestPtr<IUnknown>) -> Option<u64> {
 /// Make an effect of `kind` (CreateFX's initial parameters at `init`) into
 /// `out`.
 fn create(kind: Kind, out: GuestPtr<GuestPtr<IUnknown>>, init: GuestPtr<u8>, init_bytes: u32) -> u32 {
-    let (h, eid) = x(sel::EFFECT_CREATE, &[kind.code(), init.addr(), u64::from(init_bytes)]);
-    if h != S_OK {
-        return h;
-    }
+    let eid = match graph::create_effect(kind, init, init_bytes) {
+        Ok(id) => id,
+        Err(h) => return h,
+    };
     let Some(object) = HeapBlock::new_zeroed(size_of::<Effect>() as u64) else {
-        xh(sel::EFFECT_RELEASE, &[u64::from(eid)]);
+        graph::release_effect(eid);
         return E_OUTOFMEMORY;
     };
     // The program's until its last `Release`.
@@ -164,8 +164,7 @@ fn kind_of(o: GuestPtr<Effect>) -> Kind {
 
 /// Two references per chain that holds the effect (r1 `xapo-refs-*`).
 fn chain_refs(o: GuestPtr<Effect>) -> u32 {
-    let (h, uses) = x(sel::EFFECT_USES, &[id(o)]);
-    if h == S_OK { 2 * uses } else { 0 }
+    2 * graph::chain_uses(id(o))
 }
 
 // ------------------------------------------------------------ IUnknown / IXAPO
@@ -197,11 +196,11 @@ extern "system" fn release(this: GuestPtr<Effect>) -> u32 {
     if n != 0 {
         return n + chain_refs(this);
     }
-    // The program's last reference: the runtime keeps the effect while a
+    // The program's last reference: the graph keeps the effect while a
     // chain holds it; nothing refers to this block any more.
-    let (h, uses) = x(sel::EFFECT_RELEASE, &[id(this)]);
+    let uses = graph::release_effect(id(this));
     drop(HeapBlock::from_raw(this.addr()));
-    if h == S_OK { 2 * uses } else { 0 }
+    2 * uses
 }
 
 /// r1's properties in a CoTaskMemAlloc block the caller frees.
@@ -345,54 +344,10 @@ extern "system" fn p_release(this: GuestPtr<IXAPOParameters>) -> u32 {
 
 /// As SetEffectParameters (D560 item 5); a refused call does nothing.
 extern "system" fn set_parameters(this: GuestPtr<IXAPOParameters>, params: GuestPtr<u8>, size: u32) {
-    xh(sel::EFFECT_PARAMS_SET, &[id(of_params(this)), params.addr(), u64::from(size)]);
+    let _ = graph::parameters_set(id(of_params(this)), params, size);
 }
 
 /// As GetEffectParameters (D560 item 5).
 extern "system" fn get_parameters(this: GuestPtr<IXAPOParameters>, params: GuestPtr<u8>, size: u32) {
-    let o = of_params(this);
-    levels(
-        params,
-        size,
-        || kind_of(o) == Kind::VolumeMeter,
-        |params, size| xh(sel::EFFECT_PARAMS_GET, &[id(o), params.addr(), size]),
-    );
-}
-
-/// `get` with the parameters' address and size. A 32-bit program's volume
-/// meter levels (XAUDIO2FX_VOLUMEMETER_LEVELS) are 12 bytes with two 4-byte
-/// pointers, which the runtime is given in its own form (D1185); `meter`
-/// says whether the effect is one. The levels themselves go straight to the
-/// program's arrays.
-#[cfg(target_pointer_width = "32")]
-pub fn levels(
-    at: GuestPtr<u8>,
-    size: u32,
-    meter: impl FnOnce() -> bool,
-    get: impl FnOnce(GuestPtr<u8>, u64) -> u32,
-) -> u32 {
-    const X86: usize = size_of::<nt_types::abi::VolumeMeterLevels>();
-    if at.is_null() || (size as usize) < X86 || !meter() {
-        return get(at, u64::from(size));
-    }
-    let mut x86 = [0u8; X86];
-    read_bytes_into(at, &mut x86);
-    let mut words = [[0u8; 4]; X86 / 4];
-    words.copy_from_slice(x86.as_chunks::<4>().0);
-    let [peak, rms, channels] = words;
-    let mut wide = [0u8; 20];
-    wide[..4].copy_from_slice(&peak);
-    wide[8..12].copy_from_slice(&rms);
-    wide[16..].copy_from_slice(&channels);
-    get(GuestPtr::of(&mut wide).cast(), wide.len() as u64)
-}
-
-#[cfg(not(target_pointer_width = "32"))]
-pub fn levels(
-    at: GuestPtr<u8>,
-    size: u32,
-    _meter: impl FnOnce() -> bool,
-    get: impl FnOnce(GuestPtr<u8>, u64) -> u32,
-) -> u32 {
-    get(at, u64::from(size))
+    let _ = graph::parameters_get(id(of_params(this)), params, size);
 }

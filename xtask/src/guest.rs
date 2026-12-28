@@ -377,6 +377,8 @@ pub fn build_dlls_into(
     target_dir: Option<&Path>,
     adjust: &dyn Fn(&mut Command),
 ) -> Result<()> {
+    // Both widths of xaudio2_9.dll link it (D1421).
+    crate::faudio::build(root)?;
     let ws = root.join("guest-dlls");
     let meta = guest_metadata(&ws, adjust)?;
     let group = alloc_group(&meta)?;

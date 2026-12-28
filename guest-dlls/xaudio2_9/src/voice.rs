@@ -1,27 +1,22 @@
 //! IXAudio2SourceVoice, IXAudio2SubmixVoice and IXAudio2MasteringVoice:
 //! full vtables in `xaudio2.h`'s order (`xaudio2::slots`). Voices are not
 //! COM objects. A voice object is a heap block: its vtable, its engine, its
-//! operation 115 id, its kind, channels, rate, the last volume set
-//! (GetVolume answers it, D554 item 10, D558 item 4) and its creation
-//! flags ([`Voice`]).
+//! id in [`graph`], its kind, channels, rate, the last volume set (GetVolume
+//! answers it, D554 item 10, D558 item 4) and its creation flags ([`Voice`]).
 //!
-//! The facade turns the program's voice pointers (send lists, the
-//! destinations of SetOutputMatrix and the output filters) into operation
-//! 115 ids: a pointer that is not one of this DLL's voices of the same
-//! engine is `XAUDIO2_E_INVALID_CALL` (Windows faults on another engine's,
-//! D554 item 7). The rules themselves (D558) are the runtime's, through
+//! The methods turn the program's voice pointers (send lists, the
+//! destinations of SetOutputMatrix and the output filters) into ids: a
+//! pointer that is not one of this DLL's voices of the same engine is
+//! `XAUDIO2_E_INVALID_CALL` (Windows faults on another engine's, D554 item
+//! 7). The rules themselves (D558) are the graph's, through
 //! `crates/xaudio2`.
 //!
-//! Effect chains (D560 item 4) reach the runtime as effect ids: only this
+//! Effect chains (D560 item 4) reach the graph as effect ids: only this
 //! DLL's effect objects ([`crate::effect`]); a program's own XAPO is
 //! refused with `E_NOTIMPL` and one `restriction xaudio2-custom-xapo
-//! absent` line (D549 item 5). EnableEffect, DisableEffect,
-//! GetEffectState and Set/GetEffectParameters are the runtime's (D560 item
-//! 5).
+//! absent` line (D549 item 5).
 
 use core::sync::atomic::{AtomicU64, Ordering};
-
-use alloc::vec::Vec;
 
 use guest_common::com::{IUnknown, IXAudio2VoiceCallback};
 use guest_common::field;
@@ -30,14 +25,13 @@ use nt_types::abi::{
     WaveFormatEx, Xaudio2Buffer, Xaudio2BufferWma,
 };
 use nt_types::wide;
-use nt_types::window::xaudio2::{self as sel, ChainEntry, SendEntry};
-use xaudio2::effect::Kind;
 use xaudio2::flags::XAUDIO2_VOICE_NOPITCH;
 use xaudio2::hr::*;
 
-use crate::base::{self, answer, check, x, xh};
+use crate::base::{self, answer};
 use crate::engine::{self, Engine};
-use crate::imports::{HeapBlock, ProcessHeap};
+use crate::graph::{self, ChainEntry, List, Sends, SourceRequest, SubmixRequest, list};
+use crate::imports::HeapBlock;
 use crate::ptr::{GuestPtr, read_bytes_into};
 use crate::{effect, f};
 
@@ -56,7 +50,7 @@ pub struct Voice {
     /// The IXAudio2*Voice vtable, which tells the kind apart.
     pub vtbl: u64,
     pub engine: GuestPtr<Engine>,
-    /// The operation 115 voice id.
+    /// Its id in [`graph`].
     pub id: u32,
     /// `SOURCE`, `MASTER` or `SUBMIX`.
     pub kind: u32,
@@ -134,9 +128,9 @@ pub fn init() -> bool {
     s != 0 && m != 0 && x != 0
 }
 
-/// Voice `v`'s id, as operation 115 takes it.
-pub fn id(v: GuestPtr<Voice>) -> u64 {
-    u64::from(field!(v, Voice.id).read())
+/// Voice `v`'s id in [`graph`].
+pub fn id(v: GuestPtr<Voice>) -> u32 {
+    field!(v, Voice.id).read()
 }
 
 /// A voice object, the program's (or, for the mastering voice, the
@@ -175,9 +169,9 @@ fn is_voice(p: GuestPtr<Voice>) -> bool {
     [&VT_SOURCE, &VT_MASTER, &VT_SUBMIX].iter().any(|ours| vt == ours.load(Ordering::Acquire))
 }
 
-/// The operation 115 id of the program's voice pointer `p`, a voice of
+/// The id of the program's voice pointer `p`, a voice of
 /// engine `e`: 0 for NULL, `XAUDIO2_E_INVALID_CALL` for anything else.
-fn voice_id(e: GuestPtr<Engine>, p: GuestPtr<Voice>) -> Result<u64, u32> {
+fn voice_id(e: GuestPtr<Engine>, p: GuestPtr<Voice>) -> Result<u32, u32> {
     if p.is_null() {
         return Ok(0);
     }
@@ -189,97 +183,56 @@ fn voice_id(e: GuestPtr<Engine>, p: GuestPtr<Voice>) -> Result<u64, u32> {
     Ok(id(p))
 }
 
-/// A send list as operation 115 takes it: [`SendEntry`]s (D715), or the
-/// count `SENDS_DEFAULT` for a NULL list (D558 item 2).
-struct SendIds {
-    ids: Vec<SendEntry, ProcessHeap>,
-    count: u64,
-}
+/// The most sends of one list (XAudio2 sets no limit).
+const MAX_SENDS: usize = 1024;
 
-impl SendIds {
-    fn empty(count: u64) -> SendIds {
-        SendIds { ids: Vec::new_in(ProcessHeap::new()), count }
-    }
-
-    /// The list's address for operation 115 (0: none).
-    fn at(&self) -> u64 {
-        if self.ids.is_empty() { 0 } else { self.ids.as_ptr() as u64 }
-    }
-}
-
-/// The program's `XAUDIO2_VOICE_SENDS *` of a voice of engine `e`.
-fn send_ids(e: GuestPtr<Engine>, sends: GuestPtr<VoiceSends>) -> Result<SendIds, u32> {
+/// The program's `XAUDIO2_VOICE_SENDS *` of a voice of engine `e`: each
+/// send's voice and flags; `None` for a NULL list (D558 item 2).
+fn send_ids(e: GuestPtr<Engine>, sends: GuestPtr<VoiceSends>) -> Result<Option<Sends>, u32> {
     if sends.is_null() {
-        return Ok(SendIds::empty(sel::SENDS_DEFAULT));
+        return Ok(None);
     }
-    let count = u64::from(field!(sends, VoiceSends.send_count).read());
-    let list = GuestPtr::<SendDescriptor>::new(wide(field!(sends, VoiceSends.sends).read()));
-    if count == 0 {
-        return Ok(SendIds::empty(0));
-    }
-    if list.is_null() {
+    let count = field!(sends, VoiceSends.send_count).read() as usize;
+    let given = GuestPtr::<SendDescriptor>::new(wide(field!(sends, VoiceSends.sends).read()));
+    if count != 0 && (given.is_null() || count > MAX_SENDS) {
         return Err(XAUDIO2_E_INVALID_CALL);
     }
-    let mut out = SendIds::empty(count);
-    out.ids.try_reserve_exact(count as usize).map_err(|_| E_OUTOFMEMORY)?;
-    for i in 0..count as usize {
-        // `pOutputVoice` first, then the flags, as before.
-        let d = list.add(i);
-        let target = GuestPtr::<Voice>::new(wide(field!(d, SendDescriptor.output_voice).read()));
+    let mut out = list(count)?;
+    for i in 0..count {
+        let d = given.add(i).read();
+        let target = GuestPtr::<Voice>::new(wide(d.output_voice));
         if target.is_null() {
             return Err(XAUDIO2_E_INVALID_CALL);
         }
-        out.ids
-            .push(SendEntry { voice: voice_id(e, target)?, flags: u64::from(field!(d, SendDescriptor.flags).read()) });
+        out.push((voice_id(e, target)?, d.flags));
     }
-    Ok(out)
+    Ok(Some(out))
 }
 
-/// An effect chain as operation 115 takes it: [`ChainEntry`]s (D715); a
-/// NULL chain or a count of 0 is none.
-pub struct ChainIds {
-    ids: Vec<ChainEntry, ProcessHeap>,
-}
-
-impl ChainIds {
-    fn empty() -> ChainIds {
-        ChainIds { ids: Vec::new_in(ProcessHeap::new()) }
-    }
-
-    /// The chain's address for operation 115 (0: none).
-    pub fn at(&self) -> u64 {
-        if self.ids.is_empty() { 0 } else { self.ids.as_ptr() as u64 }
-    }
-
-    pub fn count(&self) -> u64 {
-        self.ids.len() as u64
-    }
-}
-
-/// The most effects one chain may have (the runtime's bound).
-const MAX_CHAIN: u64 = 64;
+/// The most effects one chain may have (XAudio2 sets no limit).
+const MAX_CHAIN: usize = 64;
 /// [`base::restriction`]'s bit for the custom XAPO line.
 const BIT_CUSTOM_XAPO: u32 = 41;
 
-/// The program's `XAUDIO2_EFFECT_CHAIN *` (D560 item 4).
-pub fn chain_ids(chain: GuestPtr<EffectChain>) -> Result<ChainIds, u32> {
-    let count = if chain.is_null() { 0 } else { u64::from(field!(chain, EffectChain.effect_count).read()) };
+/// The program's `XAUDIO2_EFFECT_CHAIN *` (D560 item 4); a NULL chain or a
+/// count of 0 is none.
+pub fn chain_entries(chain: GuestPtr<EffectChain>) -> Result<List<ChainEntry>, u32> {
+    let count = if chain.is_null() { 0 } else { field!(chain, EffectChain.effect_count).read() as usize };
     if count == 0 {
-        return Ok(ChainIds::empty());
+        return list(0);
     }
-    let list = GuestPtr::<EffectDescriptor>::new(wide(field!(chain, EffectChain.effect_descriptors).read()));
-    if list.is_null() || count > MAX_CHAIN {
+    let given = GuestPtr::<EffectDescriptor>::new(wide(field!(chain, EffectChain.effect_descriptors).read()));
+    if given.is_null() || count > MAX_CHAIN {
         return Err(XAUDIO2_E_INVALID_CALL);
     }
-    let mut out = ChainIds::empty();
-    out.ids.try_reserve_exact(count as usize).map_err(|_| E_OUTOFMEMORY)?;
-    for i in 0..count as usize {
-        let d = list.add(i);
-        let p = GuestPtr::<IUnknown>::new(wide(field!(d, EffectDescriptor.effect).read()));
+    let mut out = list(count)?;
+    for i in 0..count {
+        let d = given.add(i).read();
+        let p = GuestPtr::<IUnknown>::new(wide(d.effect));
         if p.is_null() {
             return Err(XAUDIO2_E_INVALID_CALL);
         }
-        let Some(eid) = effect::id_of(p) else {
+        let Some(effect) = effect::id_of(p) else {
             base::restriction(
                 BIT_CUSTOM_XAPO,
                 &[b"restriction xaudio2-custom-xapo absent: a program's own XAPO in an effect chain (E_NOTIMPL, \
@@ -287,22 +240,21 @@ pub fn chain_ids(chain: GuestPtr<EffectChain>) -> Result<ChainIds, u32> {
             );
             return Err(E_NOTIMPL);
         };
-        out.ids.push(ChainEntry {
-            effect: eid,
-            initial_state: u64::from(field!(d, EffectDescriptor.initial_state).read()),
-            output_channels: u64::from(field!(d, EffectDescriptor.output_channels).read()),
-        });
+        out.push(ChainEntry { effect, enabled: d.initial_state != 0, output_channels: d.output_channels });
     }
     Ok(out)
 }
 
-/// The voice object of the new voice `vid`, from its details; `out` gets
-/// it.
-fn finish(e: GuestPtr<Engine>, out: GuestPtr<GuestPtr<Voice>>, vt: &AtomicU64, kind: u32, vid: u32) -> Result<(), u32> {
-    let mut details = VoiceDetails::default();
-    xh(sel::VOICE_DETAILS, &[u64::from(vid), GuestPtr::of(&mut details).addr()]);
+/// The voice object of the new voice `vid`; `out` gets it.
+fn finish(
+    e: GuestPtr<Engine>,
+    out: GuestPtr<GuestPtr<Voice>>,
+    vt: &AtomicU64,
+    kind: u32,
+    (vid, details): (u32, VoiceDetails),
+) -> Result<(), u32> {
     let Some(v) = make(e, vt.load(Ordering::Acquire), kind, vid, details) else {
-        xh(sel::VOICE_DESTROY, &[u64::from(vid)]);
+        let _ = graph::destroy(vid);
         return Err(E_OUTOFMEMORY);
     };
     out.write(v);
@@ -324,31 +276,17 @@ pub fn create_source(
     if out.is_null() || format.is_null() {
         return Err(XAUDIO2_E_INVALID_CALL);
     }
-    let fx = chain_ids(chain)?;
-    let ids = send_ids(e, sends)?;
+    let chain = chain_entries(chain)?;
+    let sends = send_ids(e, sends)?;
     // The WAVEFORMATEX, then as much of the format as it says (copies in).
     let mut head = [0u8; xaudio2::format::WAVEFORMATEX_SIZE];
     read_bytes_into(format.cast(), &mut head);
     let n = xaudio2::format::size_to_read(&head);
     let mut fmt = [0u8; xaudio2::format::MAX_SIZE];
     read_bytes_into(format.cast(), &mut fmt[..n]);
-    let (h, vid) = x(
-        sel::SOURCE_CREATE,
-        &[
-            engine::id(e),
-            fmt.as_ptr() as u64,
-            n as u64,
-            u64::from(flags),
-            u64::from(max_ratio.to_bits()),
-            callback.addr(),
-            ids.at(),
-            ids.count,
-            fx.at(),
-            fx.count(),
-        ],
-    );
-    check(h)?;
-    finish(e, out, &VT_SOURCE, SOURCE, vid)
+    let request = SourceRequest { flags, max_ratio, callback, chain: &chain };
+    let made = graph::create_source(engine::id(e), &fmt[..n], request, sends)?;
+    finish(e, out, &VT_SOURCE, SOURCE, made)
 }
 
 /// IXAudio2::CreateSubmixVoice (D558 item 1).
@@ -366,24 +304,11 @@ pub fn create_submix(
     if out.is_null() || engine::in_callback(e) {
         return Err(XAUDIO2_E_INVALID_CALL);
     }
-    let fx = chain_ids(chain)?;
-    let ids = send_ids(e, sends)?;
-    let (h, vid) = x(
-        sel::SUBMIX_CREATE,
-        &[
-            engine::id(e),
-            u64::from(channels),
-            u64::from(rate),
-            u64::from(flags),
-            u64::from(stage),
-            ids.at(),
-            ids.count,
-            fx.at(),
-            fx.count(),
-        ],
-    );
-    check(h)?;
-    finish(e, out, &VT_SUBMIX, SUBMIX, vid)
+    let chain = chain_entries(chain)?;
+    let sends = send_ids(e, sends)?;
+    let request = SubmixRequest { channels, rate, flags, stage, chain: &chain };
+    let made = graph::create_submix(engine::id(e), request, sends)?;
+    finish(e, out, &VT_SUBMIX, SUBMIX, made)
 }
 
 fn flags(v: GuestPtr<Voice>) -> u32 {
@@ -401,8 +326,10 @@ fn is_master(v: GuestPtr<Voice>) -> bool {
 // ------------------------------------------------------------ IXAudio2Voice
 
 extern "system" fn get_voice_details(this: GuestPtr<Voice>, out: GuestPtr<VoiceDetails>) {
-    if !out.is_null() {
-        xh(sel::VOICE_DETAILS, &[id(this), out.addr()]);
+    if !out.is_null()
+        && let Ok(details) = graph::voice_details(id(this))
+    {
+        out.write(details);
     }
 }
 
@@ -412,33 +339,32 @@ extern "system" fn set_output_voices(this: GuestPtr<Voice>, sends: GuestPtr<Voic
         return XAUDIO2_E_INVALID_CALL;
     }
     answer(|| {
-        let ids = send_ids(engine_of(this), sends)?;
-        check(xh(sel::OUTPUT_VOICES, &[id(this), ids.at(), ids.count]))
+        let sends = send_ids(engine_of(this), sends)?;
+        graph::set_outputs(id(this), sends)
     })
 }
 
 /// D560 item 4.
 extern "system" fn set_effect_chain(this: GuestPtr<Voice>, chain: GuestPtr<EffectChain>) -> u32 {
     answer(|| {
-        let fx = chain_ids(chain)?;
-        check(xh(sel::CHAIN, &[id(this), fx.at(), fx.count()]))
+        let chain = chain_entries(chain)?;
+        graph::set_chain(id(this), &chain)
     })
 }
 
 /// D560 item 5 (r1 `enable-1`).
 extern "system" fn enable_effect(this: GuestPtr<Voice>, index: u32, set: u32) -> u32 {
-    xh(sel::EFFECT_ENABLE, &[id(this), u64::from(index), 1, u64::from(set)])
+    answer(|| graph::effect_enable(id(this), index, true, set))
 }
 
 extern "system" fn disable_effect(this: GuestPtr<Voice>, index: u32, set: u32) -> u32 {
-    xh(sel::EFFECT_ENABLE, &[id(this), u64::from(index), 0, u64::from(set)])
+    answer(|| graph::effect_enable(id(this), index, false, set))
 }
 
 /// Nothing written for an index past the chain.
 extern "system" fn get_effect_state(this: GuestPtr<Voice>, index: u32, enabled: GuestPtr<u32>) {
-    let (h, on) = x(sel::EFFECT_STATE, &[id(this), u64::from(index)]);
-    if h == S_OK {
-        enabled.write(on);
+    if let Ok(on) = graph::effect_state(id(this), index) {
+        enabled.write(u32::from(on));
     }
 }
 
@@ -452,19 +378,14 @@ extern "system" fn set_effect_parameters(
     if p.is_null() {
         return XAUDIO2_E_INVALID_CALL;
     }
-    xh(sel::EFFECT_SET, &[id(this), u64::from(index), p.addr(), u64::from(size), u64::from(set)])
+    answer(|| graph::effect_set(id(this), index, p, size, set))
 }
 
 extern "system" fn get_effect_parameters(this: GuestPtr<Voice>, index: u32, p: GuestPtr<u8>, size: u32) -> u32 {
     if p.is_null() {
         return XAUDIO2_E_INVALID_CALL;
     }
-    effect::levels(
-        p,
-        size,
-        || x(sel::EFFECT_KIND, &[id(this), u64::from(index)]) == (S_OK, Kind::VolumeMeter.code() as u32),
-        |p, size| xh(sel::EFFECT_GET, &[id(this), u64::from(index), p.addr(), size]),
-    )
+    answer(|| graph::effect_get(id(this), index, p, size))
 }
 
 /// D558 item 6 (r1 `par-filter-*`).
@@ -472,14 +393,16 @@ extern "system" fn set_filter_parameters(this: GuestPtr<Voice>, p: GuestPtr<Filt
     if p.is_null() {
         return XAUDIO2_E_INVALID_CALL;
     }
-    xh(sel::FILTER, &[id(this), p.addr(), u64::from(set)])
+    answer(|| graph::set_filter(id(this), p, set))
 }
 
 /// The parameters in effect; without `XAUDIO2_VOICE_USEFILTER` nothing is
 /// written (r1 `par-filter-get-nouse-values`).
 extern "system" fn get_filter_parameters(this: GuestPtr<Voice>, out: GuestPtr<FilterParameters>) {
-    if !out.is_null() {
-        xh(sel::FILTER_GET, &[id(this), out.addr()]);
+    if !out.is_null()
+        && let Ok(filter) = graph::filter(id(this))
+    {
+        out.write(filter);
     }
 }
 
@@ -494,8 +417,8 @@ extern "system" fn set_output_filter_parameters(
         return XAUDIO2_E_INVALID_CALL;
     }
     answer(|| {
-        let d = voice_id(engine_of(this), dest)?;
-        check(xh(sel::OUTPUT_FILTER, &[id(this), d, p.addr(), u64::from(set)]))
+        let target = voice_id(engine_of(this), dest)?;
+        graph::set_output_filter(id(this), target, p, set)
     })
 }
 
@@ -505,15 +428,16 @@ extern "system" fn get_output_filter_parameters(
     out: GuestPtr<FilterParameters>,
 ) {
     if !out.is_null()
-        && let Ok(d) = voice_id(engine_of(this), dest)
+        && let Ok(target) = voice_id(engine_of(this), dest)
+        && let Ok(filter) = graph::output_filter(id(this), target)
     {
-        xh(sel::OUTPUT_FILTER_GET, &[id(this), d, out.addr()]);
+        out.write(filter);
     }
 }
 
 /// Every voice kind, the mastering voice's included (D558 item 4).
 extern "system" fn set_volume(this: GuestPtr<Voice>, volume: f32, set: u32) -> u32 {
-    let h = xh(sel::VOLUME, &[id(this), u64::from(volume.to_bits()), u64::from(set)]);
+    let h = answer(|| graph::set_volume(id(this), volume, set));
     if h == S_OK {
         field!(this, Voice.volume).store(volume);
     }
@@ -530,14 +454,14 @@ extern "system" fn set_channel_volumes(this: GuestPtr<Voice>, channels: u32, vol
     if volumes.is_null() {
         return XAUDIO2_E_INVALID_CALL;
     }
-    xh(sel::CHANNEL_VOLUMES, &[id(this), u64::from(channels), volumes.addr(), u64::from(set)])
+    answer(|| graph::set_channel_volumes(id(this), channels, volumes, set))
 }
 
 /// The levels most recently set (D558 item 4); a wrong count writes
 /// nothing.
 extern "system" fn get_channel_volumes(this: GuestPtr<Voice>, channels: u32, out: GuestPtr<f32>) {
     if !out.is_null() {
-        xh(sel::CHANNEL_VOLUMES_GET, &[id(this), u64::from(channels), out.addr()]);
+        let _ = graph::channel_volumes(id(this), channels, out);
     }
 }
 
@@ -554,8 +478,8 @@ extern "system" fn set_output_matrix(
         return XAUDIO2_E_INVALID_CALL;
     }
     answer(|| {
-        let d = voice_id(engine_of(this), dest)?;
-        check(xh(sel::OUTPUT_MATRIX, &[id(this), d, u64::from(src), u64::from(dst), m.addr(), u64::from(set)]))
+        let target = voice_id(engine_of(this), dest)?;
+        graph::set_matrix(id(this), target, src, dst, m, set)
     })
 }
 
@@ -570,9 +494,9 @@ extern "system" fn get_output_matrix(
 ) {
     if !out.is_null()
         && !is_master(this)
-        && let Ok(d) = voice_id(engine_of(this), dest)
+        && let Ok(target) = voice_id(engine_of(this), dest)
     {
-        xh(sel::OUTPUT_MATRIX_GET, &[id(this), d, u64::from(src), u64::from(dst), out.addr()]);
+        let _ = graph::matrix(id(this), target, src, dst, out);
     }
 }
 
@@ -582,11 +506,9 @@ extern "system" fn destroy_voice(this: GuestPtr<Voice>) {
         engine::destroy_master(e);
         return;
     }
-    // From a callback the runtime defers FAudio's destruction to the end
-    // of the pass and calls the voice's callback no more (D550 item 7); a
-    // voice that is a send target stays (D558 item 3), and so does its
+    // A voice that is a send target stays (D558 item 3), and so does its
     // object. Nothing refers to a destroyed voice's object after it.
-    if xh(sel::VOICE_DESTROY, &[id(this)]) == S_OK {
+    if graph::destroy(id(this)).is_ok() {
         free(this);
     }
 }
@@ -594,11 +516,11 @@ extern "system" fn destroy_voice(this: GuestPtr<Voice>) {
 // ------------------------------------------------------------ IXAudio2SourceVoice
 
 extern "system" fn start(this: GuestPtr<Voice>, flags: u32, set: u32) -> u32 {
-    xh(sel::SOURCE_START, &[id(this), u64::from(flags), u64::from(set)])
+    answer(|| graph::start(id(this), flags, set))
 }
 
 extern "system" fn stop(this: GuestPtr<Voice>, flags: u32, set: u32) -> u32 {
-    xh(sel::SOURCE_STOP, &[id(this), u64::from(flags), u64::from(set)])
+    answer(|| graph::stop(id(this), flags, set))
 }
 
 extern "system" fn submit_source_buffer(
@@ -609,27 +531,27 @@ extern "system" fn submit_source_buffer(
     if buffer.is_null() {
         return XAUDIO2_E_INVALID_CALL;
     }
-    xh(sel::SUBMIT, &[id(this), buffer.addr(), wma.addr()])
+    answer(|| graph::submit(id(this), buffer.read(), !wma.is_null()))
 }
 
 extern "system" fn flush_source_buffers(this: GuestPtr<Voice>) -> u32 {
-    xh(sel::FLUSH, &[id(this)])
+    answer(|| graph::flush(id(this)))
 }
 
 extern "system" fn discontinuity(this: GuestPtr<Voice>) -> u32 {
-    xh(sel::DISCONTINUITY, &[id(this)])
+    answer(|| graph::discontinuity(id(this)))
 }
 
 extern "system" fn exit_loop(this: GuestPtr<Voice>, set: u32) -> u32 {
-    xh(sel::EXIT_LOOP, &[id(this), u64::from(set)])
+    answer(|| graph::exit_loop(id(this), set))
 }
 
 extern "system" fn get_state(this: GuestPtr<Voice>, out: GuestPtr<VoiceState>, flags: u32) {
-    xh(sel::STATE, &[id(this), out.addr(), u64::from(flags)]);
+    graph::state(id(this), out, flags);
 }
 
 extern "system" fn set_frequency_ratio(this: GuestPtr<Voice>, ratio: f32, set: u32) -> u32 {
-    xh(sel::FREQ_RATIO, &[id(this), u64::from(ratio.to_bits()), u64::from(set)])
+    answer(|| graph::set_frequency_ratio(id(this), ratio, set))
 }
 
 /// The ratio in effect after the last pass (D558 item 5); with
@@ -639,15 +561,14 @@ extern "system" fn get_frequency_ratio(this: GuestPtr<Voice>, out: GuestPtr<f32>
     if flags(this) & XAUDIO2_VOICE_NOPITCH != 0 {
         return;
     }
-    let (h, bits) = x(sel::FREQ_RATIO_GET, &[id(this)]);
-    if h == S_OK {
-        out.write(f32::from_bits(bits));
+    if let Ok(ratio) = graph::frequency_ratio(id(this)) {
+        out.write(ratio);
     }
 }
 
 /// D558 item 5 (r1 `par-srcrate-*`).
 extern "system" fn set_source_sample_rate(this: GuestPtr<Voice>, rate: u32) -> u32 {
-    let h = xh(sel::SOURCE_RATE, &[id(this), u64::from(rate)]);
+    let h = answer(|| graph::set_source_rate(id(this), rate));
     if h == S_OK {
         field!(this, Voice.rate).store(rate);
     }

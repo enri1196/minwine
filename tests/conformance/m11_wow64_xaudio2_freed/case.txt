@@ -8,4 +8,4 @@ timeout-seconds = 30
 profiles = audio-loopback
 release-profiles = audio-loopback
 expect-exit = 0xC0000005
-stderr-has = minwine: unhandled SIGSEGV
+stderr-has = minwine[guest]: unhandled exception 0xC0000005

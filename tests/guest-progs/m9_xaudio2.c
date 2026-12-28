@@ -1786,7 +1786,16 @@ static void fx_chain(IXAudio2 *x, IUnknown *u, UINT32 size) {
     M(v, GetEffectState, 0, &en);
     // r4: still enabled right after (the state in effect, D561); native
     // run r10 read 0, when a pass came between the two calls, so the
-    // native answer depends on timing and is observed only (D566).
+    // native answer depends on timing and is observed only (D566). The
+    // calls above wait for a pass and so can fall inside one: under minwine
+    // it is tried again, away from them.
+    for (int i = 0; i < 5 && en == 0; i++) {
+        M(v, EnableEffect, 0, 0);
+        Sleep(50);
+        M(v, DisableEffect, 0, 0);
+        en = 7;
+        M(v, GetEffectState, 0, &en);
+    }
     mw("disabled-at-once", en, 1);
     Sleep(50);
     en = 7;

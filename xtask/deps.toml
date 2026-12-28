@@ -5,15 +5,15 @@
 # `xtask/src/deps.rs` reads and checks it for these commands:
 #   fetch-tools                              CMake, SDL3, FAudio, DXVK,
 #                                            vkd3d-proton, DXVK-NVAPI, Mesa
-#   sdl-build, faudio-build, faudio-check,
-#   faudio-tests                             CMake, SDL3, FAudio
+#   sdl-build, faudio-tests                  CMake, SDL3, FAudio
+#   faudio-check                             FAudio
 #   nasm-build, ffmpeg-build                 NASM, FFmpeg
 #   dxvk-stage, vkd3d-stage, nvapi-stage,
 #   nvapi-check                              the Direct3D and NVAPI DLLs
 #   mesa-stage                               Mesa's OpenGL DLLs, CMake
 #   message-table                            the pages of the system messages
 #   unicode-tables                           RFC 3454
-#   guest-dlls                               the notices of the two above
+#   guest-dlls                               FAudio, the notices of the two above
 #   package, compat-tool                     what they ship
 #   m9-check                                 SDL3's version, for its report
 #
@@ -42,7 +42,7 @@
 #   - docs/third-party/<name>/ for DXVK, vkd3d-proton, DXVK-NVAPI and Mesa: the
 #     licence files and SOURCE.txt;
 #   - what xtask's sources say about the pinned version: SDL's patches and
-#     FAudio's core source list (m9.rs), DXVK-NVAPI's test count (nvapi.rs).
+#     FAudio's core source list (faudio.rs), DXVK-NVAPI's test count (nvapi.rs).
 # `cargo test -p xtask` fails while the first three disagree with this file.
 
 # The build tool of SDL3 and FAudio (D225), which also unpacks Mesa's .7z
@@ -72,8 +72,8 @@ file = "sdl-3.4.20.tar.gz"
 unpack_dir = "target/deps"
 check_path = "SDL-release-3.4.20/CMakeLists.txt"
 
-# The native XAudio2 implementation behind the PE facade (D221). Source archive
-# of the upstream tag, hashed locally.
+# The engine inside our xaudio2_9.dll, which `guest-dlls` builds (D221, D1421).
+# Source archive of the upstream tag, hashed locally.
 [faudio]
 prefix = "target/deps/faudio-26.11"
 

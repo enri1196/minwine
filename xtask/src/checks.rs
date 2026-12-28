@@ -799,7 +799,7 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 81] = [
     ("dinput.dll", 0x3ff8_1800_0000, &["ntdll.dll", "kernelbase.dll", "user32.dll"]),
     ("mmdevapi.dll", 0x3ff8_1900_0000, &["ntdll.dll", "kernelbase.dll", "combase.dll"]),
     ("winmm.dll", 0x3ff8_1a00_0000, &["ntdll.dll", "kernelbase.dll"]),
-    ("xaudio2_9.dll", 0x3ff8_1b00_0000, &["ntdll.dll", "kernelbase.dll"]),
+    ("xaudio2_9.dll", 0x3ff8_1b00_0000, &["ntdll.dll", "kernelbase.dll", "ucrtbase.dll"]),
     ("bcrypt.dll", 0x3ff8_1c00_0000, &["ntdll.dll"]),
     ("version.dll", 0x3ff8_1d00_0000, &["ntdll.dll"]),
     ("msimg32.dll", 0x3ff8_1e00_0000, &[]),

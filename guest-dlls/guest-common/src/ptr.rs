@@ -1414,6 +1414,18 @@ pod!(
 pod!(nt_types::abi::PolyText);
 pod!(nt_types::abi::KerningPair);
 
+// XAudio2's and X3DAudio's packed structures that xaudio2_9.dll reads and
+// writes whole (D1421).
+pod!(
+    nt_types::abi::FilterParameters,
+    nt_types::abi::VoiceState,
+    nt_types::abi::VolumeMeterLevels,
+    nt_types::abi::WaveFormatExtensible,
+    nt_types::abi::X3dAudioDistanceCurve,
+    nt_types::abi::X3dAudioDspSettings,
+    nt_types::abi::X3dAudioEmitter,
+    nt_types::abi::Xaudio2Buffer,
+);
 // XAudio2's and X3DAudio's packed structures, ported to i686 (D1185).
 #[cfg(target_pointer_width = "32")]
 pod!(

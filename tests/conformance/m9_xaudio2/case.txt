@@ -1,6 +1,6 @@
 # M9 Task 34 slices 3 to 7 (D550, D551, D552, D554, D556 to D558, D560,
 # D561, D563):
-# XAudio2 2.9 through our xaudio2_9.dll over FAudio's core
+# XAudio2 2.9 through our xaudio2_9.dll, over the FAudio inside it (D1421)
 # (tests/guest-progs/m9_xaudio2.c). Self-checking: Wine's XAudio2 is not
 # Windows'. Every expected value is Windows' answer from native run r1 of
 # m9_xaudio2_probe (run 46284068247, D554), native run r2 of this program
@@ -36,7 +36,8 @@
 # ran this program on VB-CABLE's endpoints with no differs line (`m9
 # xaudio2: pass`, exit 0), which is the case's windows-evidence (D521: the
 # replay skips stderr-has and stderr-lacks; the source is unchanged since
-# 0d439fd).
+# 0d439fd, except that disabled-at-once, a [minwine] line, is tried again
+# when a pass came between its two calls, D1421).
 exe = m9_xaudio2.exe
 since = M9
 oracle = no
