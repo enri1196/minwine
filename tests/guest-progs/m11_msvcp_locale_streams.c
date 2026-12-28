@@ -138,7 +138,7 @@ static void ctype(void) {
     char s[] = "HeLLo, W0RLD";
     check(tolowerr(f, P(s), P(s + 12)) == P(s + 12) && strcmp(s, "hello, w0rld") == 0, "ctype.tolower.range");
     const short *t = *(const short **)((char *)f + AT(0x18, 0xC));
-    check(t && (t['A'] & 0x101) == 0x101 && (t['a'] & 0x102) == 0x102 && (t['5'] & 0x4) && (t[' '] & 0x8) &&
+    check(t && t['A'] == 0x81 && t['a'] == 0x82 && (t['5'] & 0x4) && (t[' '] & 0x8) &&
               (t[','] & 0x10) && t[0xC4] == 0,
           "ctype.table.c-classes");
     word *vt = *(word **)f;

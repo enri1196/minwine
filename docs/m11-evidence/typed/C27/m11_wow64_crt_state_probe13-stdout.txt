@@ -1,0 +1,568 @@
+at first: -1 -1 -1 -1 -1 -24 -24 -24
+after setlocale(LC_ALL, NULL): -1 -1 -1 -1 -1 -24 -24 -24
+after setlocale(LC_ALL, "C"): -1 -1 -1 -1 -1 -24 -24 -24
+after setlocale of no locale: -1 -1 -1 -1 -1 -24 -24 -24
+on page 932: -24 -24 -24 -1 -1 -24 -24 -24
+on page 0: -24 -24 -24 -24 -24 -24 -24 -24
+with an English LC_NUMERIC: -24 -24 -24 -24 -24 -24 -24 -24
+in English: -24 -24 -1 -24 -24 -24 -24 -24
+in C again: -24 -24 -24 -24 -24 -24 -24 -24
+part 0 of ucrtbase ends with 0
+at first: -1 -1 -1 -1 -1 -1 -1 -1
+after setlocale(LC_ALL, NULL): -1 -1 -1 -1 -1 -1 -1 -1
+after setlocale(LC_ALL, "C"): -1 -1 -1 -1 -1 -1 -1 -1
+after setlocale of no locale: -1 -1 -1 -1 -1 -1 -1 -1
+on page 932: -1 -1 -1 -1 -1 -1 -1 -1
+on page 0: -1 -1 -1 -1 -1 -1 -1 -1
+with an English LC_NUMERIC: -1 -1 -1 -1 -1 -1 -1 -1
+in English: -1 -1 -1 -1 -1 -1 -1 -1
+in C again: -1 -1 -1 -1 -1 -1 -1 -1
+part 0 of msvcrt ends with 0
+ucrtbase.dll _setmbcp(932) = 0 (77 77)
+pair 0
+ucrtbase.dll _mbsicmp = 0 (77 77)
+ucrtbase.dll _mbsnicmp = 0 (77 77)
+ucrtbase.dll _mbsnbicmp = 0 (77 77)
+ucrtbase.dll _mbsicoll = 0 (77 77)
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0082 0081 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0082 0060 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0082 0081 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsnextc = 33376 (77 77)
+pair 1
+ucrtbase.dll _mbsicmp = 0 (77 77)
+ucrtbase.dll _mbsnicmp = -1 (77 77)
+ucrtbase.dll _mbsnbicmp = -1 (77 77)
+ucrtbase.dll _mbsicoll = 0 (77 77)
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0083 00BF 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0083 009F 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0083 00BF 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsnextc = 33695 (77 77)
+pair 2
+ucrtbase.dll _mbsicmp = 0 (77 77)
+ucrtbase.dll _mbsnicmp = -1 (77 77)
+ucrtbase.dll _mbsnbicmp = -1 (77 77)
+ucrtbase.dll _mbsicoll = 0 (77 77)
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0084 0070 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0084 0040 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0084 0070 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsnextc = 33856 (77 77)
+pair 3
+ucrtbase.dll _mbsicmp = 0 (77 77)
+ucrtbase.dll _mbsnicmp = -1 (77 77)
+ucrtbase.dll _mbsnbicmp = -1 (77 77)
+ucrtbase.dll _mbsicoll = 0 (77 77)
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0084 0080 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0084 004F 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0084 0080 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsnextc = 33871 (77 77)
+pair 4
+ucrtbase.dll _mbsicmp = 0 (77 77)
+ucrtbase.dll _mbsnicmp = -1 (77 77)
+ucrtbase.dll _mbsnbicmp = -1 (77 77)
+ucrtbase.dll _mbsicoll = 0 (77 77)
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  00FA 0040 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0087 0054 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  00FA 0040 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsnextc = 34644 (77 77)
+pair 5
+ucrtbase.dll _mbsicmp = 0 (77 77)
+ucrtbase.dll _mbsnicmp = -1 (77 77)
+ucrtbase.dll _mbsnbicmp = -1 (77 77)
+ucrtbase.dll _mbsicoll = 0 (77 77)
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  00FA 005C 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  00FA 005C 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  00FA 005C 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsnextc = 60736 (77 77)
+pair 6
+ucrtbase.dll _mbsicmp = 2147483647 (22 77)
+ucrtbase.dll _mbsnicmp = -1 (77 77)
+ucrtbase.dll _mbsnbicmp = -1 (77 77)
+ucrtbase.dll _mbsicoll = 2147483647 (22 77)
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  00FC 004B 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbsupr(halves_of)) = -1 (42 77)
+  0000 004C 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr(halves_of)) = -1 (42 77)
+  0000 004C 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsnextc = 64587 (77 77)
+pair 7
+ucrtbase.dll _mbsicmp = -1 (77 77)
+ucrtbase.dll _mbsnicmp = -1 (77 77)
+ucrtbase.dll _mbsnbicmp = -1 (77 77)
+ucrtbase.dll _mbsicoll = -1 (77 77)
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  00F0 0040 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  00F9 00FC 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  00F9 00FC 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbsnextc = 61504 (77 77)
+ucrtbase.dll _mbsbtype at the end = -1 (77 77)
+ucrtbase.dll _mbsbtype behind it = -1 (22 77 handler)
+ucrtbase.dll _mbctoupper(12345) = 74565 (77 77)
+not on the page: 817F-817F 81AD-81B7 81C0-81C7 81CF-81D9 81E9-81EF 81F8-81FB 81FD-81FF 8201-824E 8259-825F 827A-8280 829B-829E 82F2-82FF 8301-833F 837F-837F 8397-839E 83B7-83BE 83D7-83FF 8401-843F 8461-846F 847F-847F 8492-849E 84BF-84FF 8501-85FF 8601-86FF 8701-873F 875E-875E 8776-877D 877F-877F 879D-87FF 8801-889E 88FD-88FF 8901-893F 897F-897F 89FD-89FF 8A01-8A3F 8A7F-8A7F 8AFD-8AFF 8B01-8B3F 8B7F-8B7F 8BFD-8BFF 8C01-8C3F 8C7F-8C7F 8CFD-8CFF 8D01-8D3F 8D7F-8D7F 8DFD-8DFF 8E01-8E3F 8E7F-8E7F 8EFD-8EFF 8F01-8F3F 8F7F-8F7F 8FFD-8FFF 9001-903F 907F-907F 90FD-90FF 9101-913F 917F-917F 91FD-91FF 9201-923F 927F-927F 92FD-92FF 9301-933F 937F-937F 93FD-93FF 9401-943F 947F-947F 94FD-94FF 9501-953F 957F-957F 95FD-95FF 9601-963F 967F-967F 96FD-96FF 9701-973F 977F-977F 97FD-97FF 9801-983F 9873-989E 98FD-98FF 9901-993F 997F-997F 99FD-99FF 9A01-9A3F 9A7F-9A7F 9AFD-9AFF 9B01-9B3F 9B7F-9B7F 9BFD-9BFF 9C01-9C3F 9C7F-9C7F 9CFD-9CFF 9D01-9D3F 9D7F-9D7F 9DFD-9DFF 9E01-9E3F 9E7F-9E7F 9EFD-9EFF 9F01-9F3F 9F7F-9F7F 9FFD-9FFF E001-E03F E07F-E07F E0FD-E0FF E101-E13F E17F-E17F E1FD-E1FF E201-E23F E27F-E27F E2FD-E2FF E301-E33F E37F-E37F E3FD-E3FF E401-E43F E47F-E47F E4FD-E4FF E501-E53F E57F-E57F E5FD-E5FF E601-E63F E67F-E67F E6FD-E6FF E701-E73F E77F-E77F E7FD-E7FF E801-E83F E87F-E87F E8FD-E8FF E901-E93F E97F-E97F E9FD-E9FF EA01-EA3F EA7F-EA7F EAA5-EAFF EB01-EBFF EC01-ECFF ED01-ED3F ED7F-ED7F EDFD-EDFF EE01-EE3F EE7F-EE7F EEED-EEEE EEFD-EEFF EF01-EFFF F001-F03F F07F-F07F F0FD-F0FF F101-F13F F17F-F17F F1FD-F1FF F201-F23F F27F-F27F F2FD-F2FF F301-F33F F37F-F37F F3FD-F3FF F401-F43F F47F-F47F F4FD-F4FF F501-F53F F57F-F57F F5FD-F5FF F601-F63F F67F-F67F F6FD-F6FF F701-F73F F77F-F77F F7FD-F7FF F801-F83F F87F-F87F F8FD-F8FF F901-F93F F97F-F97F F9FD-F9FF FA01-FA3F FA7F-FA7F FAFD-FAFF FB01-FB3F FB7F-FB7F FBFD-FBFF FC01-FC3F FC4C-FCFF
+part 1 of ucrtbase ends with 0
+msvcrt.dll _setmbcp(932) = 0 (77 77)
+pair 0
+msvcrt.dll _mbsicmp = 0 (77 77)
+msvcrt.dll _mbsnicmp = 0 (77 77)
+msvcrt.dll _mbsnbicmp = 0 (77 77)
+msvcrt.dll _mbsicoll = 0 (77 77)
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0082 0081 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0082 0060 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0082 0081 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsnextc = 33376 (77 77)
+pair 1
+msvcrt.dll _mbsicmp = 0 (77 77)
+msvcrt.dll _mbsnicmp = -1 (77 77)
+msvcrt.dll _mbsnbicmp = -1 (77 77)
+msvcrt.dll _mbsicoll = 0 (77 77)
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0083 00BF 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0083 009F 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0083 00BF 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsnextc = 33695 (77 77)
+pair 2
+msvcrt.dll _mbsicmp = 0 (77 77)
+msvcrt.dll _mbsnicmp = -1 (77 77)
+msvcrt.dll _mbsnbicmp = -1 (77 77)
+msvcrt.dll _mbsicoll = 0 (77 77)
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0084 0070 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0084 0040 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0084 0070 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsnextc = 33856 (77 77)
+pair 3
+msvcrt.dll _mbsicmp = 0 (77 77)
+msvcrt.dll _mbsnicmp = -1 (77 77)
+msvcrt.dll _mbsnbicmp = -1 (77 77)
+msvcrt.dll _mbsicoll = 0 (77 77)
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0084 0080 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0084 004F 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0084 0080 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsnextc = 33871 (77 77)
+pair 4
+msvcrt.dll _mbsicmp = 0 (77 77)
+msvcrt.dll _mbsnicmp = -1 (77 77)
+msvcrt.dll _mbsnbicmp = -1 (77 77)
+msvcrt.dll _mbsicoll = 0 (77 77)
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  00FA 0040 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  0087 0054 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  00FA 0040 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsnextc = 34644 (77 77)
+pair 5
+msvcrt.dll _mbsicmp = 0 (77 77)
+msvcrt.dll _mbsnicmp = -1 (77 77)
+msvcrt.dll _mbsnbicmp = -1 (77 77)
+msvcrt.dll _mbsicoll = 0 (77 77)
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  00FA 005C 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  00FA 005C 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  00FA 005C 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsnextc = 60736 (77 77)
+pair 6
+msvcrt.dll _mbsicmp = 2147483647 (22 77)
+msvcrt.dll _mbsnicmp = -1 (77 77)
+msvcrt.dll _mbsnbicmp = -1 (77 77)
+msvcrt.dll _mbsicoll = 2147483647 (22 77)
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  00FC 004B 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbsupr(halves_of)) = -1 (42 77)
+  0000 004C 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbslwr(halves_of)) = -1 (42 77)
+  0000 004C 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsnextc = 64587 (77 77)
+pair 7
+msvcrt.dll _mbsicmp = -1 (77 77)
+msvcrt.dll _mbsnicmp = -1 (77 77)
+msvcrt.dll _mbsnbicmp = -1 (77 77)
+msvcrt.dll _mbsicoll = -1 (77 77)
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  00F0 0040 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbsupr(halves_of)) = 0 (77 77)
+  00F9 00FC 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  00F9 00FC 0000 0023 0023 0023 0023 0023 0023 0023 0023 0023 
+msvcrt.dll _mbsnextc = 61504 (77 77)
+msvcrt.dll _mbsbtype at the end = -1 (77 77)
+msvcrt.dll _mbsbtype behind it = -1 (22 77)
+msvcrt.dll _mbctoupper(12345) = 74565 (77 77)
+not on the page: 817F-817F 81AD-81B7 81C0-81C7 81CF-81D9 81E9-81EF 81F8-81FB 81FD-81FF 8201-824E 8259-825F 827A-8280 829B-829E 82F2-82FF 8301-833F 837F-837F 8397-839E 83B7-83BE 83D7-83FF 8401-843F 8461-846F 847F-847F 8492-849E 84BF-84FF 8501-85FF 8601-86FF 8701-873F 875E-875E 8776-877D 877F-877F 879D-87FF 8801-889E 88FD-88FF 8901-893F 897F-897F 89FD-89FF 8A01-8A3F 8A7F-8A7F 8AFD-8AFF 8B01-8B3F 8B7F-8B7F 8BFD-8BFF 8C01-8C3F 8C7F-8C7F 8CFD-8CFF 8D01-8D3F 8D7F-8D7F 8DFD-8DFF 8E01-8E3F 8E7F-8E7F 8EFD-8EFF 8F01-8F3F 8F7F-8F7F 8FFD-8FFF 9001-903F 907F-907F 90FD-90FF 9101-913F 917F-917F 91FD-91FF 9201-923F 927F-927F 92FD-92FF 9301-933F 937F-937F 93FD-93FF 9401-943F 947F-947F 94FD-94FF 9501-953F 957F-957F 95FD-95FF 9601-963F 967F-967F 96FD-96FF 9701-973F 977F-977F 97FD-97FF 9801-983F 9873-989E 98FD-98FF 9901-993F 997F-997F 99FD-99FF 9A01-9A3F 9A7F-9A7F 9AFD-9AFF 9B01-9B3F 9B7F-9B7F 9BFD-9BFF 9C01-9C3F 9C7F-9C7F 9CFD-9CFF 9D01-9D3F 9D7F-9D7F 9DFD-9DFF 9E01-9E3F 9E7F-9E7F 9EFD-9EFF 9F01-9F3F 9F7F-9F7F 9FFD-9FFF E001-E03F E07F-E07F E0FD-E0FF E101-E13F E17F-E17F E1FD-E1FF E201-E23F E27F-E27F E2FD-E2FF E301-E33F E37F-E37F E3FD-E3FF E401-E43F E47F-E47F E4FD-E4FF E501-E53F E57F-E57F E5FD-E5FF E601-E63F E67F-E67F E6FD-E6FF E701-E73F E77F-E77F E7FD-E7FF E801-E83F E87F-E87F E8FD-E8FF E901-E93F E97F-E97F E9FD-E9FF EA01-EA3F EA7F-EA7F EAA5-EAFF EB01-EBFF EC01-ECFF ED01-ED3F ED7F-ED7F EDFD-EDFF EE01-EE3F EE7F-EE7F EEED-EEEE EEFD-EEFF EF01-EFFF F001-F03F F07F-F07F F0FD-F0FF F101-F13F F17F-F17F F1FD-F1FF F201-F23F F27F-F27F F2FD-F2FF F301-F33F F37F-F37F F3FD-F3FF F401-F43F F47F-F47F F4FD-F4FF F501-F53F F57F-F57F F5FD-F5FF F601-F63F F67F-F67F F6FD-F6FF F701-F73F F77F-F77F F7FD-F7FF F801-F83F F87F-F87F F8FD-F8FF F901-F93F F97F-F97F F9FD-F9FF FA01-FA3F FA7F-FA7F FAFD-FAFF FB01-FB3F FB7F-FB7F FBFD-FBFF FC01-FC3F FC4C-FCFF
+part 1 of msvcrt ends with 0
+in .UTF8
+text 0
+ucrtbase.dll AT(_strlwr(halves_of)) = 0 (77 77)
+  0061 00E2 00B1 00A5 007A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_strupr(halves_of)) = 0 (77 77)
+  0041 00C8 00BA 005A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strlwr_s(halves_of, 20) = 0 (77 77)
+  0061 00E2 00B1 00A5 007A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strlwr_s(halves_of, (size_t)n) = 34 (34 77 handler)
+  0000 00C8 00BA 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strupr_s(halves_of, (size_t)n) = 0 (77 77)
+  0041 00C8 00BA 005A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00E8 00BA 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbslwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00E8 00BA 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+text 1
+ucrtbase.dll AT(_strlwr(halves_of)) = 0 (77 77)
+  0061 00E2 00B1 00A5 007A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_strupr(halves_of)) = 0 (77 77)
+  0041 00C8 00BA 005A 0000 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strlwr_s(halves_of, 20) = 0 (77 77)
+  0061 00E2 00B1 00A5 007A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strlwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00E2 00B1 00A5 007A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strupr_s(halves_of, (size_t)n) = 0 (77 77)
+  0041 00C8 00BA 005A 0000 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00E2 00B1 00A5 007A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbslwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00E2 00B1 00A5 007A 0000 0023 0023 0023 0023 0023 0023 
+text 2
+ucrtbase.dll AT(_strlwr(halves_of)) = 0 (77 77)
+  0061 00C4 00B0 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_strupr(halves_of)) = 0 (77 77)
+  0041 00C4 00B0 005A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strlwr_s(halves_of, 20) = 0 (77 77)
+  0061 00C4 00B0 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strlwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00C4 00B0 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strupr_s(halves_of, (size_t)n) = 0 (77 77)
+  0041 00C4 00B0 005A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00E4 00B0 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbslwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00E4 00B0 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+text 3
+ucrtbase.dll AT(_strlwr(halves_of)) = 0 (77 77)
+  0061 00C4 00B1 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_strupr(halves_of)) = 0 (77 77)
+  0041 00C4 00B1 005A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strlwr_s(halves_of, 20) = 0 (77 77)
+  0061 00C4 00B1 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strlwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00C4 00B1 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strupr_s(halves_of, (size_t)n) = 0 (77 77)
+  0041 00C4 00B1 005A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00E4 00B1 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbslwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00E4 00B1 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+text 4
+ucrtbase.dll AT(_strlwr(halves_of)) = 0 (77 77)
+  0061 00E1 00BA 009E 007A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_strupr(halves_of)) = 0 (77 77)
+  0041 00E1 00BA 009E 005A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strlwr_s(halves_of, 20) = 0 (77 77)
+  0061 00E1 00BA 009E 007A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strlwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00E1 00BA 009E 007A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strupr_s(halves_of, (size_t)n) = 0 (77 77)
+  0041 00E1 00BA 009E 005A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00E1 00BA 009E 007A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbslwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00E1 00BA 009E 007A 0000 0023 0023 0023 0023 0023 0023 
+text 5
+ucrtbase.dll AT(_strlwr(halves_of)) = 0 (77 77)
+  0061 00E2 0084 00AA 007A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_strupr(halves_of)) = 0 (77 77)
+  0041 00E2 0084 00AA 005A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strlwr_s(halves_of, 20) = 0 (77 77)
+  0061 00E2 0084 00AA 007A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strlwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00E2 0084 00AA 007A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strupr_s(halves_of, (size_t)n) = 0 (77 77)
+  0041 00E2 0084 00AA 005A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00E2 0084 00AA 007A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbslwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00E2 0084 00AA 007A 0000 0023 0023 0023 0023 0023 0023 
+text 6
+ucrtbase.dll AT(_strlwr(halves_of)) = 0 (77 77)
+  0061 00C3 00BF 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_strupr(halves_of)) = 0 (77 77)
+  0041 00C5 00B8 005A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strlwr_s(halves_of, 20) = 0 (77 77)
+  0061 00C3 00BF 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strlwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00C3 00BF 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _strupr_s(halves_of, (size_t)n) = 0 (77 77)
+  0041 00C5 00B8 005A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00E3 00BF 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbslwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00E3 00BF 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+text 7
+ucrtbase.dll AT(_strlwr(halves_of)) = 0 (77 77)
+  0061 00F0 0090 0090 00A8 007A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_strupr(halves_of)) = 0 (77 77)
+  0041 00F0 0090 0090 0080 005A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll _strlwr_s(halves_of, 20) = 0 (77 77)
+  0061 00F0 0090 0090 00A8 007A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll _strlwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00F0 0090 0090 00A8 007A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll _strupr_s(halves_of, (size_t)n) = 0 (77 77)
+  0041 00F0 0090 0090 0080 005A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00F0 0090 0090 0080 007A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbslwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00F0 0090 0090 0080 007A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 0062 00E3 007A 007A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _setmbcp(65001) = 0 (77 77)
+text 0
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 0000 00BA 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbslwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 0000 00BA 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+text 1
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00E2 00B1 00A5 007A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbslwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00E2 00B1 00A5 007A 0000 0023 0023 0023 0023 0023 0023 
+text 2
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 0000 00B0 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbslwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 0000 00B0 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+text 3
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 0000 00B1 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbslwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 0000 00B1 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+text 4
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00E1 00BA 009E 007A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbslwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00E1 00BA 009E 007A 0000 0023 0023 0023 0023 0023 0023 
+text 5
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00E2 0084 00AA 007A 0000 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbslwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00E2 0084 00AA 007A 0000 0023 0023 0023 0023 0023 0023 
+text 6
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 0000 00BF 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbslwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 0000 00BF 007A 0000 0023 0023 0023 0023 0023 0023 0023 
+text 7
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 00F0 0090 0090 0080 007A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll _mbslwr_s(halves_of, (size_t)n) = 0 (77 77)
+  0061 00F0 0090 0090 0080 007A 0000 0023 0023 0023 0023 0023 
+ucrtbase.dll AT(_mbslwr(halves_of)) = 0 (77 77)
+  0061 0062 0000 007A 007A 0000 0023 0023 0023 0023 0023 0023 
+part 2 of ucrtbase ends with 0
+part 2 of msvcrt ends with 0
+ucrtbase.dll strtok = 0 (77 77)
+ucrtbase.dll strtok goes on = 2 (77 77)
+ucrtbase.dll _mbstok = 0 (77 77)
+ucrtbase.dll _mbstok goes on = 2 (77 77)
+ucrtbase.dll strtok_s = 0 (77 77)
+ucrtbase.dll strtok_s context = 2 (77 77)
+ucrtbase.dll strtok_s goes on = 0 (77 77)
+ucrtbase.dll _mbstok_s = 0 (77 77)
+ucrtbase.dll _mbstok_s context = 2 (77 77)
+ucrtbase.dll _mbstok_s goes on = 0 (77 77)
+ucrtbase.dll wcstok_s = 0 (77 77)
+ucrtbase.dll wcstok_s context = 1 (77 77)
+ucrtbase.dll wcstok_s goes on = 0 (77 77)
+ucrtbase.dll strtok of a = 0 (77 77)
+ucrtbase.dll strtok then = -1 (77 77)
+ucrtbase.dll strtok goes on behind it = 1 (77 77)
+part 3 of ucrtbase ends with 0
+msvcrt.dll strtok = 0 (77 77)
+msvcrt.dll strtok goes on = 2 (77 77)
+msvcrt.dll _mbstok = 0 (77 77)
+msvcrt.dll _mbstok goes on = 2 (77 77)
+msvcrt.dll strtok_s = 0 (77 77)
+msvcrt.dll strtok_s context = 2 (77 77)
+msvcrt.dll strtok_s goes on = 0 (77 77)
+msvcrt.dll _mbstok_s = 0 (77 77)
+msvcrt.dll _mbstok_s context = 2 (77 77)
+msvcrt.dll _mbstok_s goes on = 0 (77 77)
+msvcrt.dll wcstok_s = 0 (77 77)
+msvcrt.dll wcstok_s context = 1 (77 77)
+msvcrt.dll wcstok_s goes on = 0 (77 77)
+msvcrt.dll strtok of a = 0 (77 77)
+msvcrt.dll strtok then = -1 (77 77)
+msvcrt.dll strtok goes on behind it = 1 (77 77)
+part 3 of msvcrt ends with 0
+nan
+  00FF 00FF 00FF 00FF 00FF 00FF 00FF 007F 
+  00FF 00FF 00FF 00FF 00FF 00FF 00FF 007F 
+  00FF 00FF 00FF 00FF 00FF 00FF 00FF 007F 
+  00FF 00FF 00FF 007F 
+ucrtbase.dll _atodbl = 0 (77 77)
+  00FF 00FF 00FF 00FF 00FF 00FF 00FF 007F 
+ucrtbase.dll _atoflt = 0 (77 77)
+  00FF 00FF 00FF 007F 
+ucrtbase.dll _atoldbl = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0080 0000 0080 
+-nan
+  00FF 00FF 00FF 00FF 00FF 00FF 00FF 00FF 
+  00FF 00FF 00FF 00FF 00FF 00FF 00FF 00FF 
+  00FF 00FF 00FF 00FF 00FF 00FF 00FF 00FF 
+  00FF 00FF 00FF 00FF 
+ucrtbase.dll _atodbl = 0 (77 77)
+  00FF 00FF 00FF 00FF 00FF 00FF 00FF 00FF 
+ucrtbase.dll _atoflt = 0 (77 77)
+  00FF 00FF 00FF 00FF 
+ucrtbase.dll _atoldbl = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0080 0000 0080 
+nan(ind)
+  0000 0000 0000 0000 0000 0000 00F8 00FF 
+  0000 0000 0000 0000 0000 0000 00F8 00FF 
+  0000 0000 0000 0000 0000 0000 00F8 00FF 
+  0000 0000 00C0 00FF 
+ucrtbase.dll _atodbl = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 00F8 00FF 
+ucrtbase.dll _atoflt = 0 (77 77)
+  0000 0000 00C0 00FF 
+ucrtbase.dll _atoldbl = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 00C0 00FF 00FF 
+-nan(ind)
+  0000 0000 0000 0000 0000 0000 00F8 00FF 
+  0000 0000 0000 0000 0000 0000 00F8 00FF 
+  0000 0000 0000 0000 0000 0000 00F8 00FF 
+  0000 0000 00C0 00FF 
+ucrtbase.dll _atodbl = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 00F8 00FF 
+ucrtbase.dll _atoflt = 0 (77 77)
+  0000 0000 00C0 00FF 
+ucrtbase.dll _atoldbl = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 00C0 00FF 00FF 
+nan(snan)
+  0001 0000 0000 0000 0000 0000 00F8 007F 
+  0001 0000 0000 0000 0000 0000 00F8 007F 
+  0001 0000 0000 0000 0000 0000 00F8 007F 
+  0001 0000 00C0 007F 
+ucrtbase.dll _atodbl = 0 (77 77)
+  0001 0000 0000 0000 0000 0000 00F0 007F 
+ucrtbase.dll _atoflt = 0 (77 77)
+  0001 0000 0080 007F 
+ucrtbase.dll _atoldbl = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 00C0 00FF 007F 
+-nan(snan)
+  0001 0000 0000 0000 0000 0000 00F8 00FF 
+  0001 0000 0000 0000 0000 0000 00F8 00FF 
+  0001 0000 0000 0000 0000 0000 00F8 00FF 
+  0001 0000 00C0 00FF 
+ucrtbase.dll _atodbl = 0 (77 77)
+  0001 0000 0000 0000 0000 0000 00F0 00FF 
+ucrtbase.dll _atoflt = 0 (77 77)
+  0001 0000 0080 00FF 
+ucrtbase.dll _atoldbl = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 00C0 00FF 00FF 
+nan(7)
+  00FF 00FF 00FF 00FF 00FF 00FF 00FF 007F 
+  00FF 00FF 00FF 00FF 00FF 00FF 00FF 007F 
+  00FF 00FF 00FF 00FF 00FF 00FF 00FF 007F 
+  00FF 00FF 00FF 007F 
+ucrtbase.dll _atodbl = 0 (77 77)
+  00FF 00FF 00FF 00FF 00FF 00FF 00FF 007F 
+ucrtbase.dll _atoflt = 0 (77 77)
+  00FF 00FF 00FF 007F 
+ucrtbase.dll _atoldbl = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0080 0000 0080 
+nan(
+  00FF 00FF 00FF 00FF 00FF 00FF 00FF 007F 
+  00FF 00FF 00FF 00FF 00FF 00FF 00FF 007F 
+  00FF 00FF 00FF 00FF 00FF 00FF 00FF 007F 
+  00FF 00FF 00FF 007F 
+ucrtbase.dll _atodbl = 0 (77 77)
+  00FF 00FF 00FF 00FF 00FF 00FF 00FF 007F 
+ucrtbase.dll _atoflt = 0 (77 77)
+  00FF 00FF 00FF 007F 
+ucrtbase.dll _atoldbl = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0080 0000 0080 
+inf
+  0000 0000 0000 0000 0000 0000 00F0 007F 
+  0000 0000 0000 0000 0000 0000 00F0 007F 
+  0000 0000 0000 0000 0000 0000 00F0 007F 
+  0000 0000 0080 007F 
+ucrtbase.dll _atodbl = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 00F0 007F 
+ucrtbase.dll _atoflt = 0 (77 77)
+  0000 0000 0080 007F 
+ucrtbase.dll _atoldbl = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0000 00FF 007F 
+-1e-400
+  0000 0000 0000 0000 0000 0000 0000 0080 
+  0000 0000 0000 0000 0000 0000 0000 0080 
+  0000 0000 0000 0000 0000 0000 0000 0080 
+  0000 0000 0000 0080 
+ucrtbase.dll _atodbl = 4 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0080 
+ucrtbase.dll _atoflt = 4 (77 77)
+  0000 0000 0000 0080 
+ucrtbase.dll _atoldbl = 0 (77 77)
+  00FA 00FA 001E 00C9 0007 007E 00FE 0095 00CE 00BA 
+1e400
+  0000 0000 0000 0000 0000 0000 00F0 007F 
+  0000 0000 0000 0000 0000 0000 00F0 007F 
+  0000 0000 0000 0000 0000 0000 00F0 007F 
+  0000 0000 0080 007F 
+ucrtbase.dll _atodbl = 3 (77 77)
+  0000 0000 0000 0000 0000 0000 00F0 007F 
+ucrtbase.dll _atoflt = 3 (77 77)
+  0000 0000 0080 007F 
+ucrtbase.dll _atoldbl = 0 (77 77)
+  00E6 00F9 009F 00CB 00C8 003F 0076 00DA 002F 0045 
+-0
+  0000 0000 0000 0000 0000 0000 0000 0080 
+  0000 0000 0000 0000 0000 0000 0000 0080 
+  0000 0000 0000 0000 0000 0000 0000 0080 
+  0000 0000 0000 0080 
+ucrtbase.dll _atodbl = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0080 
+ucrtbase.dll _atoflt = 0 (77 77)
+  0000 0000 0000 0080 
+ucrtbase.dll _atoldbl = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0000 0000 0080 
+part 4 of ucrtbase ends with 0
+nan
+  0000 0000 0000 0000 0000 0000 0000 0000 
+  0000 0000 0000 0000 0000 0000 0000 0000 
+  0000 0000 0000 0000 0000 0000 0000 0000 
+msvcrt.dll _atodbl = 0 (77 77)
+  0000 0000 0000 0000 0000 0000 0000 0000 
+  a fault
+part 4 of msvcrt ends with 0
+done

@@ -633,6 +633,19 @@ pub fn legacy_nonfinite(bits: u64, conv: u8, prec: Option<usize>, style: Style) 
     body
 }
 
+/// The bytes `_gcvt_s` wants for [`gcvt`]'s text of the finite `x`: those of all `count`
+/// digits, with a point, before the zeros at the end go, and of a NUL (native run C12).
+pub fn gcvt_room(x: f64, count: i32, most: usize) -> usize {
+    let before = cvt_digits(x, i32::MIN, false, most, &mut [0u8; CVT_BUF]).1;
+    let form = if before - 1 < -1 || before > count {
+        "e+000".len()
+    } else {
+        // The zero before the point of a value below 1.
+        usize::from(before <= 0)
+    };
+    usize::from(x.is_sign_negative()) + count.max(0) as usize + 1 + form + 1
+}
+
 /// `_CVTBUFSIZE`: `_ecvt`'s and `_fcvt`'s buffer, its terminator included
 /// (309 + 40).
 pub const CVT_BUF: usize = 349;
@@ -781,6 +794,15 @@ mod tests {
         let mut out = [0u8; CVT_BUF];
         let n = gcvt(x, count, most, &mut out);
         String::from_utf8(out[..n].to_vec()).unwrap()
+    }
+
+    #[test]
+    fn the_room_of_gcvt_as_the_native_run_has_it() {
+        for (x, count, fits) in [(123.456, 6, true), (1e100, 5, false), (-1.5, 7, false), (-1.5, 5, true)] {
+            assert_eq!(gcvt_room(x, count, usize::MAX) <= 8, fits, "{x} {count}");
+        }
+        assert_eq!(gcvt_room(0.5, 3, usize::MAX), "0.500".len() + 1);
+        assert_eq!(gcvt_room(-1e100, 2, usize::MAX), "-1.0e+100".len() + 1);
     }
 
     /// The `ecvt` section of the filed native run, whose lines are

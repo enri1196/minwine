@@ -6,152 +6,147 @@
 //! The OS CRT state has its own new mode and handler, which its `_o_`
 //! twins and every allocation made in it use (D888).
 
-use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
-use nt_types::Ptr;
+use core::sync::atomic::{AtomicI32, Ordering};
 
+use crt::abi::StdExceptionData;
 use crt::allocation::HEAP_MAXREQ;
+use crt_text::invalid;
 use crt_text::memory::{HeapInfo, expand_in, heapchk, heapwalk_in, msize_in};
-use guest_common::ptr::GuestPtr;
+use crt_text::unit::clear_units;
+use guest_common::atomic::Atomic;
+use guest_common::field;
+use guest_common::handle::Handle;
+use guest_common::ptr::{self, FnPtr, GuestPtr};
+use guest_common::typeinfo::{self, NameList, TypeInfoData};
 use nt_types::abi::Teb;
 
-use crate::errno::{self, ENOMEM};
-use crate::imports::{GetProcessHeap, RtlAllocateHeap, RtlFreeHeap, RtlReAllocateHeap, RtlSizeHeap};
-use crate::invalid;
+use crate::errno::{self, ENOMEM, State};
+use crate::imports::{
+    GetProcessHeap, RtlAllocateHeap, RtlFreeHeap, RtlInterlockedFlushSList, RtlInterlockedPushEntrySList,
+    RtlReAllocateHeap, RtlSizeHeap,
+};
 
 /// `HEAP_ZERO_MEMORY`.
 const ZERO: u32 = 0x8;
 
-static HEAP: AtomicU64 = AtomicU64::new(0);
-/// `_set_new_mode`'s mode of each CRT state ([`errno::State::index`]): the
+/// `_PNH`: called with the size that could not be had; nonzero asks for another
+/// attempt.
+pub type NewHandler = extern "C" fn(usize) -> i32;
+
+/// The process heap.
+static HEAP: Atomic<Handle> = Atomic::zero();
+/// `_set_new_mode`'s mode of each CRT state ([`State::index`]): the
 /// OS state has its own, starting at 0 (D888, r1 `newh-*`).
 static NEW_MODE: [AtomicI32; 2] = [const { AtomicI32::new(0) }; 2];
-/// `_set_new_handler`'s handler, `int (*)(size_t)`, or 0, of each CRT
-/// state: the OS state's starts at none (D888).
-static NEW_HANDLER: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+/// `_set_new_handler`'s handler of each CRT state: the OS state's starts at
+/// none (D888).
+static NEW_HANDLER: [Atomic<FnPtr<NewHandler>>; 2] = [const { Atomic::zero() }; 2];
 
 /// Called from `DLL_PROCESS_ATTACH`.
 pub fn init() {
-    HEAP.store(GetProcessHeap(), Ordering::Relaxed);
+    HEAP.store(GetProcessHeap());
 }
 
-pub fn heap() -> u64 {
-    HEAP.load(Ordering::Relaxed)
+/// Whether the heap is asked for `size` bytes: no more than [`HEAP_MAXREQ`].
+fn fits(size: usize) -> bool {
+    size as u64 <= HEAP_MAXREQ
 }
 
-/// Internal allocation: `size` bytes (at least one), or 0 with `ENOMEM`.
-pub fn alloc(size: u64, zero: bool) -> u64 {
-    alloc_in(errno::State::App, size, zero)
-}
-
-/// Is the heap asked for `size`? On x86 a product of two can be more than a
-/// `size_t` (D1150).
-fn fits(size: u64) -> bool {
-    size <= HEAP_MAXREQ
-}
-
-/// [`alloc`] in `state` (D154): a failure retries under `state`'s new mode
-/// and handler and sets `ENOMEM` in its `errno` (D888).
-pub fn alloc_in(state: errno::State, size: u64, zero: bool) -> u64 {
-    let p = crt::allocation::retry(
-        || if fits(size) { RtlAllocateHeap(heap(), if zero { ZERO } else { 0 }, size.max(1)) } else { 0 },
-        || retry_in(state, size),
-    );
-    if p == 0 {
-        errno::set_in(state, ENOMEM);
-    }
-    p
-}
-
-pub fn release(p: u64) {
-    if p != 0 {
-        RtlFreeHeap(heap(), 0, p);
+/// `attempt` until it gives a block or `state`'s new handler gives up; then
+/// `ENOMEM` in `state` (D154, D888). `errno` is left alone until then, so a
+/// handler that finds memory never sees one (D211).
+fn try_in(state: State, size: usize, attempt: impl Fn(Handle) -> GuestPtr<u8>) -> GuestPtr<u8> {
+    loop {
+        let block = if fits(size) { attempt(HEAP.load()) } else { GuestPtr::null() };
+        if !block.is_null() {
+            return block;
+        }
+        if NEW_MODE[state.index()].load(Ordering::Relaxed) == 0 || callnewh_in(state, size) == 0 {
+            errno::set_in(state, ENOMEM);
+            return block;
+        }
     }
 }
 
-/// Whether a failed allocation of `size` bytes in `state` is tried again:
-/// `state`'s new mode is 1 and its new handler returned nonzero (D888: the
-/// OS state's own mode and handler, never the application's).
-fn retry_in(state: errno::State, size: u64) -> bool {
-    NEW_MODE[state.index()].load(Ordering::Relaxed) != 0 && callnewh_in(state, size) != 0
+/// `size` bytes, at least one, zeroed if asked, or NULL with `ENOMEM` in
+/// `state`.
+pub fn alloc_in(state: State, size: usize, zero: bool) -> GuestPtr<u8> {
+    let flags = if zero { ZERO } else { 0 };
+    try_in(state, size, |heap| RtlAllocateHeap(heap, flags, size.max(1)))
 }
 
-fn malloc_in(st: errno::State, size: u64) -> u64 {
+/// Give back a block of [`alloc_in`]; NULL is none.
+pub fn release(block: GuestPtr<u8>) {
+    if !block.is_null() {
+        RtlFreeHeap(HEAP.load(), 0, block);
+    }
+}
+
+fn malloc_in(st: State, size: usize) -> GuestPtr<u8> {
     alloc_in(st, size, false)
 }
 
 twin! {
     /// `void *malloc(size_t size)`
-    malloc, _o_malloc => malloc_in(size: Ptr) -> u64
+    malloc, _o_malloc => malloc_in(size: usize) -> GuestPtr<u8>
 }
 
 twin! {
     /// `void *_malloc_base(size_t size)`
-    _malloc_base, _o__malloc_base => malloc_in(size: Ptr) -> u64
+    _malloc_base, _o__malloc_base => malloc_in(size: usize) -> GuestPtr<u8>
 }
 
-fn calloc_in(st: errno::State, count: u64, size: u64) -> u64 {
-    match count.checked_mul(size) {
-        Some(n) => alloc_in(st, n, true),
-        None => {
-            errno::set_in(st, ENOMEM);
-            0
-        }
-    }
+fn calloc_in(st: State, count: usize, size: usize) -> GuestPtr<u8> {
+    let Some(n) = count.checked_mul(size) else {
+        errno::set_in(st, ENOMEM);
+        return GuestPtr::null();
+    };
+    alloc_in(st, n, true)
 }
 
 twin! {
     /// `void *calloc(size_t count, size_t size)`
-    calloc, _o_calloc => calloc_in(count: Ptr, size: Ptr) -> u64
+    calloc, _o_calloc => calloc_in(count: usize, size: usize) -> GuestPtr<u8>
 }
 
 twin! {
     /// `void *_calloc_base(size_t count, size_t size)`
-    _calloc_base, _o__calloc_base => calloc_in(count: Ptr, size: Ptr) -> u64
+    _calloc_base, _o__calloc_base => calloc_in(count: usize, size: usize) -> GuestPtr<u8>
 }
 
 /// `void free(void *block)`
 #[unsafe(no_mangle)]
-pub extern "C" fn free(block: Ptr) {
-    let block = nt_types::wide(block);
+pub extern "C" fn free(block: GuestPtr<u8>) {
     release(block);
 }
 
 /// `void _free_base(void *block)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _free_base(block: Ptr) {
-    let block = nt_types::wide(block);
+pub extern "C" fn _free_base(block: GuestPtr<u8>) {
     release(block);
 }
 
-twin! {
-    /// `void *realloc(void *block, size_t size)`: NULL allocates; size 0
-    /// frees and returns NULL; failure leaves the block alone.
-    realloc, _o_realloc => realloc_in(block: Ptr, size: Ptr) -> u64
-}
-
-/// [`realloc`] in `state` (D154): a failure retries under `state`'s new
-/// mode and handler and sets `ENOMEM` in its `errno` (D888).
-pub fn realloc_in(state: errno::State, block: u64, size: u64) -> u64 {
-    if block == 0 {
+/// [`alloc_in`] for NULL; size 0 frees and gives NULL; a failure leaves the
+/// block alone.
+pub fn realloc_in(state: State, block: GuestPtr<u8>, size: usize) -> GuestPtr<u8> {
+    if block.is_null() {
         return alloc_in(state, size, false);
     }
     if size == 0 {
         release(block);
-        return 0;
+        return GuestPtr::null();
     }
-    let p = crt::allocation::retry(
-        || if fits(size) { RtlReAllocateHeap(heap(), 0, block, size) } else { 0 },
-        || retry_in(state, size),
-    );
-    if p == 0 {
-        errno::set_in(state, ENOMEM);
-    }
-    p
+    try_in(state, size, |heap| RtlReAllocateHeap(heap, 0, block, size))
+}
+
+twin! {
+    /// `void *realloc(void *block, size_t size)`: see [`realloc_in`].
+    realloc, _o_realloc => realloc_in(block: GuestPtr<u8>, size: usize) -> GuestPtr<u8>
 }
 
 twin! {
     /// `void *_realloc_base(void *block, size_t size)`
-    _realloc_base, _o__realloc_base => realloc_in(block: Ptr, size: Ptr) -> u64
+    _realloc_base, _o__realloc_base => realloc_in(block: GuestPtr<u8>, size: usize) -> GuestPtr<u8>
 }
 
 twin! {
@@ -165,26 +160,24 @@ twin! {
 /// `_HEAP_MAXREQ` is `ENOMEM` without the handler; a size of 0 frees the
 /// block and returns NULL, as `realloc`. Its twin (D154, D888) reports in
 /// the OS state and retries under the OS new mode and handler.
-fn recalloc_in(st: errno::State, block: u64, count: u64, size: u64) -> u64 {
-    let Some(n) = crt::allocation::array_bytes(count, size) else {
+fn recalloc_in(st: State, block: GuestPtr<u8>, count: usize, size: usize) -> GuestPtr<u8> {
+    let Some(n) = count.checked_mul(size).filter(|&n| fits(n)) else {
         errno::set_in(st, ENOMEM);
-        return 0;
+        return GuestPtr::null();
     };
-    let old = if block == 0 { 0 } else { RtlSizeHeap(heap(), 0, block) };
-    let p = realloc_in(st, block, n);
-    if p != 0
-        && old != usize::MAX as u64
-        && let Some((at, len)) = crt::allocation::grown(old, n)
-    {
-        guest_common::ptr::fill(p + at, len, 0);
+    // `usize::MAX`, for what is no block of the heap's, is more than any size.
+    let old = if block.is_null() { 0 } else { RtlSizeHeap(HEAP.load(), 0, block) };
+    let resized = realloc_in(st, block, n);
+    if !resized.is_null() && n > old {
+        clear_units(resized.add(old), n - old);
     }
-    p
+    resized
 }
 
 twin! {
     /// `void *_recalloc(void *block, size_t count, size_t size)`: see
     /// [`recalloc_in`].
-    _recalloc, _o__recalloc => recalloc_in(block: Ptr, count: Ptr, size: Ptr) -> u64
+    _recalloc, _o__recalloc => recalloc_in(block: GuestPtr<u8>, count: usize, size: usize) -> GuestPtr<u8>
 }
 
 twin! {
@@ -193,7 +186,7 @@ twin! {
 }
 
 /// The page size.
-const PAGE: u64 = 0x1000;
+const PAGE: usize = 0x1000;
 
 /// `int _resetstkoflw(void)` (D865, Learn "_resetstkoflw"): restores the
 /// stack's guard page after a stack overflow; nonzero on success, 0 when
@@ -204,19 +197,18 @@ const PAGE: u64 = 0x1000;
 /// answer is only the room left (inferred).
 #[unsafe(no_mangle)]
 pub extern "C" fn _resetstkoflw() -> i32 {
-    let mut here = 0u8;
-    let sp = guest_common::ptr::addr_of(&mut here);
-    let limit = guest_common::field!(guest_common::ptr::this_teb(), Teb.stack_limit).read();
-    i32::from(sp >= nt_types::wide(limit.saturating_add(nt_types::narrow(PAGE))))
+    let here = GuestPtr::of(&mut 0u8);
+    let limit = GuestPtr::<u8>::new(nt_types::wide(field!(ptr::this_teb(), Teb.stack_limit).read())); // raw-address: the TEB's plain field
+    i32::from(here.count_from(limit) >= PAGE)
 }
 
 /// `intptr_t _get_heap_handle(void)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _get_heap_handle() -> u64 {
-    heap()
+pub extern "C" fn _get_heap_handle() -> Handle {
+    HEAP.load()
 }
 
-fn set_new_mode_in(st: errno::State, mode: i32) -> i32 {
+fn set_new_mode_in(st: State, mode: i32) -> i32 {
     if mode != 0 && mode != 1 {
         return invalid::fail_in(st, -1);
     }
@@ -232,37 +224,37 @@ twin! {
 /// `int _query_new_mode(void)`: the application's mode.
 #[unsafe(no_mangle)]
 pub extern "C" fn _query_new_mode() -> i32 {
-    NEW_MODE[errno::State::App.index()].load(Ordering::Relaxed)
+    NEW_MODE[State::App.index()].load(Ordering::Relaxed)
 }
 
-fn set_new_handler_in(st: errno::State, handler: u64) -> u64 {
-    NEW_HANDLER[st.index()].swap(handler, Ordering::AcqRel)
+fn set_new_handler_in(st: State, handler: FnPtr<NewHandler>) -> FnPtr<NewHandler> {
+    NEW_HANDLER[st.index()].swap(handler)
 }
 
 twin! {
     /// `_PNH _set_new_handler(_PNH handler)`: returns the previous handler.
     /// The twin sets the OS state's own handler (D888).
-    _set_new_handler, _o__set_new_handler => set_new_handler_in(handler: Ptr) -> u64
+    _set_new_handler, _o__set_new_handler => set_new_handler_in(handler: FnPtr<NewHandler>) -> FnPtr<NewHandler>
 }
 
 /// `_PNH _query_new_handler(void)`: the application's handler.
 #[unsafe(no_mangle)]
-pub extern "C" fn _query_new_handler() -> u64 {
-    NEW_HANDLER[errno::State::App.index()].load(Ordering::Acquire)
+pub extern "C" fn _query_new_handler() -> FnPtr<NewHandler> {
+    NEW_HANDLER[State::App.index()].load()
 }
 
 /// 0 when `st` has no new handler or it returned 0, else 1 (the caller
 /// retries the allocation).
-fn callnewh_in(st: errno::State, size: u64) -> i32 {
-    let h = NEW_HANDLER[st.index()].load(Ordering::Acquire);
-    if h == 0 || guest_common::ptr::cdecl::call1(h, size) as u32 == 0 { 0 } else { 1 }
+fn callnewh_in(st: State, size: usize) -> i32 {
+    let answer = NEW_HANDLER[st.index()].load().get().map_or(0, |handler| handler.call((size,)));
+    i32::from(answer != 0)
 }
 
 twin! {
     /// `int _callnewh(size_t size)`: the application's handler; the twin
     /// calls only the OS state's (D888, r1 `newh-o-callnewh-app-handler`,
     /// `newh-callnewh-os-handler`).
-    _callnewh, _o__callnewh => callnewh_in(size: Ptr) -> i32
+    _callnewh, _o__callnewh => callnewh_in(size: usize) -> i32
 }
 
 /// `int _heapmin(void)`: a success stub (D182). Nothing is returned to the
@@ -285,7 +277,7 @@ pub extern "C" fn _heapchk() -> i32 {
 /// [`crt_text::memory::heapwalk_in`].
 #[unsafe(no_mangle)]
 pub extern "C" fn _heapwalk(info: GuestPtr<HeapInfo>) -> i32 {
-    heapwalk_in(errno::State::App, info)
+    heapwalk_in(State::App, info)
 }
 
 /// `void __std_type_info_destroy_list(__type_info_node *root)` (D892):
@@ -293,14 +285,8 @@ pub extern "C" fn _heapwalk(info: GuestPtr<HeapInfo>) -> i32 {
 /// `SLIST_HEADER`, is flushed at once and each node freed (they are
 /// `malloc`'s). No CRT state: the twin is an alias.
 #[unsafe(no_mangle)]
-pub extern "C" fn __std_type_info_destroy_list(root: Ptr) {
-    let root = nt_types::wide(root);
-    let mut node = crate::imports::RtlInterlockedFlushSList(root);
-    while node != 0 {
-        let next = guest_common::ptr::read_ptr(node);
-        release(node);
-        node = next;
-    }
+pub extern "C" fn __std_type_info_destroy_list(root: GuestPtr<NameList>) {
+    typeinfo::free_names(RtlInterlockedFlushSList(root), |node| release(node.cast()));
 }
 
 /// `const char *__std_type_info_name(__std_type_info_data *data,
@@ -309,16 +295,14 @@ pub extern "C" fn __std_type_info_destroy_list(root: Ptr) {
 /// twin is an alias (r3 `typeinfo-same-object-*-then-* second=same`, the
 /// second call's depth change 0).
 #[unsafe(no_mangle)]
-pub extern "C" fn __std_type_info_name(data: Ptr, root: Ptr) -> u64 {
-    let data = nt_types::wide(data);
-    let root = nt_types::wide(root);
-    guest_common::typeinfo::name(
+pub extern "C" fn __std_type_info_name(data: GuestPtr<TypeInfoData>, root: GuestPtr<NameList>) -> GuestPtr<u8> {
+    typeinfo::name(
         data,
         root,
-        |n| alloc(n, false),
-        release,
-        |h, e| {
-            crate::imports::RtlInterlockedPushEntrySList(h, e);
+        |size| alloc_in(State::App, size, false).cast(),
+        |node| release(node.cast()),
+        |list, node| {
+            RtlInterlockedPushEntrySList(list, node);
         },
     )
 }
@@ -329,16 +313,13 @@ pub extern "C" fn __std_type_info_name(data: Ptr, root: Ptr) -> u64 {
 /// message copied with `malloc`. The twin is an alias: `malloc` reads no
 /// state the OS copy owns (inferred).
 #[unsafe(no_mangle)]
-pub extern "C" fn __std_exception_copy(from: Ptr, to: Ptr) {
-    let from = nt_types::wide(from);
-    let to = nt_types::wide(to);
-    guest_common::stdexcept::copy(from, to, |n| alloc_in(errno::State::App, n, false));
+pub extern "C" fn __std_exception_copy(from: GuestPtr<StdExceptionData>, to: GuestPtr<StdExceptionData>) {
+    guest_common::stdexcept::copy(from, to, |size| alloc_in(State::App, size, false));
 }
 
 /// `void __std_exception_destroy(__std_exception_data *data)` (D894): an
 /// owned message freed, then `{NULL, false}`; the twin an alias.
 #[unsafe(no_mangle)]
-pub extern "C" fn __std_exception_destroy(data: Ptr) {
-    let data = nt_types::wide(data);
+pub extern "C" fn __std_exception_destroy(data: GuestPtr<StdExceptionData>) {
     guest_common::stdexcept::destroy(data, release);
 }

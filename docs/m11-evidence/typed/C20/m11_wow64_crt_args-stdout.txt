@@ -1,0 +1,9 @@
+FormatMessageW, an array yes
+FormatMessageW, a va_list yes
+FormatMessageA, a va_list yes
+_snwprintf_s yes
+_snwprintf_s truncates yes
+_vsnprintf_s yes
+sscanf_s yes
+_spawnl yes
+the child wrote the descriptor yes

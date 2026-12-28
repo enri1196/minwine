@@ -9,6 +9,7 @@
 //!   Visual Basic;
 //! - [`font`]: what a font object keeps and saves;
 //! - [`image`]: icon and GIF files;
+//! - [`jpeg`]: JPEG files, by zune-jpeg (D1490);
 //! - [`hash`]: the hash of a name;
 //! - [`date`]: the calendar parts of a DATE, and date text in;
 //! - [`picture`]: dates and times by a locale's pictures;
@@ -31,6 +32,7 @@ pub mod format;
 pub mod hash;
 mod hash_tables;
 pub mod image;
+pub mod jpeg;
 pub mod locale;
 pub mod number;
 pub mod picture;

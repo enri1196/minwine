@@ -43,5 +43,10 @@ pub fn strlen(s: GuestPtr<u8>) -> usize {
 
 /// The NUL-terminated string `s`, without the NUL.
 pub fn cstr<'a>(s: GuestPtr<u8>) -> &'a [u8] {
-    guest_common::ptr::bytes(s.addr(), strlen(s))
+    span(s, strlen(s))
+}
+
+/// The `n` bytes at `s`.
+pub fn span<'a>(s: GuestPtr<u8>, n: usize) -> &'a [u8] {
+    guest_common::ptr::bytes(s.addr(), n)
 }

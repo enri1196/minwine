@@ -55,6 +55,17 @@ pub fn length_within<U: Unit>(s: GuestPtr<U>, max: usize) -> usize {
     n
 }
 
+/// Read all of `s`, before another of the program's texts is copied: a fault at `s` after
+/// that would leave the copy.
+pub fn touch<U: Unit>(s: GuestPtr<U>) {
+    core::hint::black_box(U::length(s));
+}
+
+/// Set the `n` units at `dst` to NUL.
+pub fn clear_units<U: Unit>(dst: GuestPtr<U>, n: usize) {
+    guest_common::ptr::fill(dst.addr(), n.saturating_mul(size_of::<U>()) as u64, 0);
+}
+
 /// Copy `n` units from `src` to `dst`; the two may overlap.
 pub fn copy_units<U: Unit>(dst: GuestPtr<U>, src: GuestPtr<U>, n: usize) {
     guest_common::ptr::copy(dst.addr(), src.addr(), n.saturating_mul(size_of::<U>()) as u64);

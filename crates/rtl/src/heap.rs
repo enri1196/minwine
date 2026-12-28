@@ -8,6 +8,8 @@
 //! - Blocks up to [`LARGE`] bytes come from size classes: multiples of 16
 //!   up to 1 KiB, then four classes per power of two up to 512 KiB. A freed
 //!   block goes on its class's free list and is reused for the same class.
+//!   Only when no more memory is to be had are free blocks of other sizes cut
+//!   or joined for a request (D1426).
 //! - New blocks are carved from segments: [`SEGMENT`] bytes of reserved
 //!   address space, committed 64 KiB at a time.
 //! - Larger blocks get their own reservation, on a doubly linked list so
@@ -116,6 +118,8 @@ const LARGE_BUSY: u64 = 3;
 /// the cache's list.
 const CACHED: u64 = 4;
 
+/// The smallest block, header included.
+const MIN_BLOCK: u64 = 32;
 /// Small classes: 16 * n bytes for n in 2..=64, index n.
 const SMALL_MAX: u64 = 1024;
 /// Then 4 classes per power of two from 2^10 to 2^20; those above 2^19 are
@@ -234,7 +238,7 @@ fn free_list(class: usize) -> HeapField {
 /// 16): its index and size.
 fn class_of(total: u64) -> (usize, u64) {
     if total <= SMALL_MAX {
-        let size = total.max(32);
+        let size = total.max(MIN_BLOCK);
         return ((size / 16) as usize, size);
     }
     let k = 63 - (total - 1).leading_zeros() as u64; // 2^k < total <= 2^(k+1)
@@ -261,6 +265,23 @@ fn tag(state: u64, class: usize) -> u64 {
 fn next_segment(newest: u64, size: u64) -> u64 {
     let grown = newest.saturating_mul(2).clamp(SEGMENT, MAX_SEGMENT);
     grown.max((size + SEGMENT_HEADER).next_multiple_of(COMMIT_STEP))
+}
+
+/// Reserve a segment of `wanted` bytes, or of the half, and so on down to what a
+/// block of `size` needs, for the address space may be nearly full: how many
+/// they are, and where.
+fn reserve_segment<M: Memory>(m: &mut M, wanted: u64, size: u64) -> Option<(u64, u64)> {
+    let least = (size + SEGMENT_HEADER).next_multiple_of(COMMIT_STEP);
+    let mut bytes = wanted;
+    loop {
+        if let Some(base) = m.reserve(bytes) {
+            return Some((bytes, base));
+        }
+        if bytes == least {
+            return None;
+        }
+        bytes = (bytes / 2).next_multiple_of(COMMIT_STEP).max(least);
+    }
 }
 
 /// A heap at `base`, valid if its header says so.
@@ -338,6 +359,9 @@ fn index_byte(n: u64) -> u8 {
 
 /// Set in the stored flags of a fixed-size heap.
 const FIXED: u64 = 1 << 63;
+/// Set in the stored flags of a heap that is said to have the low-fragmentation
+/// front end.
+const LOW_FRAGMENTATION: u64 = 1 << 62;
 
 /// `RtlCreateHeap`: a heap in fresh memory, growable unless `flags` lacks
 /// `HEAP_GROWABLE` and `reserve` is not 0 (then it is `reserve` bytes,
@@ -445,6 +469,22 @@ impl Heap {
         self.get(m, H_FLAGS) & FIXED != 0
     }
 
+    /// Is the heap said to have the low-fragmentation front end? Its blocks come
+    /// from size classes either way.
+    pub fn low_fragmentation<M: Memory>(self, m: &M) -> bool {
+        self.get(m, H_FLAGS) & LOW_FRAGMENTATION != 0
+    }
+
+    /// Say so from now on, under the heap's lock. False for a heap that cannot
+    /// have it: one of fixed size or without a lock (Learn, `HeapSetInformation`).
+    pub fn set_low_fragmentation<M: Memory>(self, m: &mut M) -> bool {
+        let can = !self.fixed(m) && self.serialized(m, 0);
+        if can {
+            self.set(m, H_FLAGS, self.get(m, H_FLAGS) | LOW_FRAGMENTATION);
+        }
+        can
+    }
+
     fn executable<M: Memory>(self, m: &M) -> bool {
         self.get(m, H_FLAGS) & HEAP_CREATE_ENABLE_EXECUTE as u64 != 0
     }
@@ -464,8 +504,7 @@ impl Heap {
                 0 => end - self.0,
                 seg => m.read_u64(seg + offset_of!(SegmentHeader, size) as u64),
             };
-            let seg_size = next_segment(newest, size);
-            let seg = m.reserve(seg_size)?;
+            let (seg_size, seg) = reserve_segment(m, next_segment(newest, size), size)?;
             if !m.commit(seg, COMMIT_STEP, self.executable(m)) {
                 m.release(seg);
                 return None;
@@ -536,13 +575,12 @@ impl Heap {
         }
         let (class, csize) = class_of(total);
         let list = free_list(class);
-        let block = match self.get(m, list) {
-            0 => self.bump(m, csize)?,
-            b => {
-                self.set(m, list, m.read_u64(Heap::link_word(b)));
-                Heap::reused(m, b, class);
-                b
-            }
+        let (block, class) = match self.get(m, list) {
+            0 => match self.bump(m, csize) {
+                Some(b) => (b, class),
+                None => self.spare(m, class)?,
+            },
+            _ => (self.pop(m, class), class),
         };
         m.write_u64(Heap::size_word(block), size);
         m.write_u64(Heap::tag_word(block), tag(BUSY, class));
@@ -550,6 +588,108 @@ impl Heap {
             m.zero(block + HEADER, size);
         }
         Some(block + HEADER)
+    }
+
+    /// The first block of `class`'s free list, which has one, off it.
+    fn pop<M: Memory>(self, m: &mut M, class: usize) -> u64 {
+        let list = free_list(class);
+        let block = self.get(m, list);
+        self.set(m, list, m.read_u64(Heap::link_word(block)));
+        Heap::reused(m, block, class);
+        block
+    }
+
+    /// Put the block of `class` at `block` on its free list.
+    fn push<M: Memory>(self, m: &mut M, block: u64, class: usize) {
+        let list = free_list(class);
+        Heap::freed(m, block, class);
+        m.write_u64(Heap::tag_word(block), tag(FREE, class));
+        m.write_u64(Heap::link_word(block), self.get(m, list));
+        self.set(m, list, block);
+    }
+
+    /// A free block for a request of `class` that the heap has no memory for: one
+    /// of a larger class, or free blocks side by side made one (D1426). With the
+    /// class it is of, which is a larger one when the rest is too small for a
+    /// block.
+    #[cold]
+    fn spare<M: Memory>(self, m: &mut M, class: usize) -> Option<(u64, usize)> {
+        let larger = |m: &M| (class..CLASSES).find(|&c| self.get(m, free_list(c)) != 0);
+        let found = match larger(m) {
+            Some(c) => c,
+            None if self.join(m) => larger(m)?,
+            None => return None,
+        };
+        let block = self.pop(m, found);
+        let (size, all) = (class_size(class), class_size(found));
+        if all - size < MIN_BLOCK {
+            return Some((block, found));
+        }
+        self.cut(m, block + size, all - size);
+        Some((block, class))
+    }
+
+    /// Make free blocks of the `len` free bytes at `at`: the largest that fit,
+    /// one after another.
+    fn cut<M: Memory>(self, m: &mut M, mut at: u64, mut len: u64) {
+        let largest = if self.fixed(m) { class_size(CLASSES - 1) } else { LARGE };
+        while len >= MIN_BLOCK {
+            let (mut class, size) = class_of(len.min(largest));
+            // The class may be larger than what there is, and what is left must be
+            // nothing or a block.
+            if size > len {
+                class -= 1;
+            }
+            if (1..MIN_BLOCK).contains(&(len - class_size(class))) {
+                class -= 1;
+            }
+            self.push(m, at, class);
+            at += class_size(class);
+            len -= class_size(class);
+        }
+    }
+
+    /// Make each run of free blocks new blocks, as large as there can be. False
+    /// if the heap is damaged; nothing is changed then.
+    fn join<M: Memory>(self, m: &mut M) -> bool {
+        // By number: the segments stay the same.
+        let segments = 1 + self.later_segments(m).count();
+        let segment = |m: &M, i: usize| match i {
+            0 => Some(self.first_segment(m)),
+            i => self.later_segments(m).nth(i - 1).map(|(base, _)| self.later_segment(m, base)),
+        };
+        let next = |m: &M, at: u64| {
+            let t = m.read_u64(Heap::tag_word(at));
+            small_tag(t).map(|(_, class)| (t == tag(FREE, class), at + class_size(class)))
+        };
+        for i in 0..segments {
+            let Some(s) = segment(m, i) else { return false };
+            let mut at = s.first;
+            while at < s.carved {
+                let Some((_, end)) = next(m, at) else { return false };
+                at = end;
+            }
+            if at != s.carved {
+                return false;
+            }
+        }
+        for class in 0..CLASSES {
+            self.set(m, free_list(class), 0);
+        }
+        for i in 0..segments {
+            let Some(s) = segment(m, i) else { return false };
+            let (mut run, mut at) = (s.first, s.first);
+            while at < s.carved {
+                let Some((free, end)) = next(m, at) else { return false };
+                if !free {
+                    self.cut(m, run, at - run);
+                    run = end;
+                }
+                at = end;
+            }
+            self.cut(m, run, at - run);
+        }
+        true
     }
 
     /// Is `block` where a block of this heap can start: in the carved part
@@ -653,11 +793,7 @@ impl Heap {
             m.release(base);
             return true;
         }
-        let list = free_list(class);
-        m.write_u64(Heap::tag_word(block), tag(FREE, class));
-        Heap::freed(m, block, class);
-        m.write_u64(Heap::link_word(block), self.get(m, list));
-        self.set(m, list, block);
+        self.push(m, block, class);
         true
     }
 
@@ -1043,6 +1179,8 @@ mod tests {
         x86: bool,
         /// Overwrite freed blocks, as ntdll's test build does (D1406).
         fill: bool,
+        /// How much can be reserved at a time, all together.
+        room: Option<u64>,
     }
 
     const FILL: u8 = 0xEE;
@@ -1087,7 +1225,8 @@ mod tests {
         }
         fn reserve(&mut self, size: u64) -> Option<u64> {
             let size = if self.x86 { size & u64::from(u32::MAX) } else { size };
-            if size > MOCK_ROOM {
+            let used: u64 = self.mem.values().map(|r| r.0).sum();
+            if size > MOCK_ROOM || self.room.is_some_and(|room| used + size > room) {
                 return None;
             }
             let base = 0x10_0000 + self.next;
@@ -1159,6 +1298,143 @@ mod tests {
             }
             assert_eq!(h.realloc(&mut m, 0, beside, size * 3).map(|q| m.read_u64(q)), Some(7));
         }
+    }
+
+    /// The free lists have each free block once, and the blocks of every segment
+    /// follow one another to its end.
+    fn check(m: &Mock, h: Heap) {
+        assert!(h.validate(m, 0));
+        let (mut free, mut entry) = (0, RtlHeapWalkEntry::default());
+        while let Some(e) = h.walk(m, &entry).expect("a whole heap") {
+            let block =
+                u64::from(e.flags & (RtlHeapWalkEntry::BUSY | RtlHeapWalkEntry::SEGMENT) == 0 && e.data_size != 0);
+            let is_block = block != 0 && {
+                let t = m.read_u64(Heap::tag_word(nt_types::wide(e.data_address) - HEADER));
+                small_tag(t).is_some_and(|(_, class)| t == tag(FREE, class))
+            };
+            free += u64::from(is_block);
+            entry = e;
+        }
+        let mut listed = 0;
+        for class in 0..CLASSES {
+            let mut b = h.get(m, free_list(class));
+            while b != 0 {
+                listed += 1;
+                b = m.read_u64(Heap::link_word(b));
+            }
+        }
+        assert_eq!(listed, free);
+    }
+
+    /// D1426: once the address space is full, memory that was freed in one size
+    /// serves another, smaller or larger, and blocks in use are left alone.
+    #[test]
+    fn a_full_address_space_does_not_refuse_what_was_freed_in_another_size() {
+        let sizes =
+            [(100_000, 40), (100_000, 24), (40, 100_000), (24, 1000), (1008, 992), (1000, 5000), (300, 300_000)];
+        for (fixed, sizes) in [(false, &sizes[..1]), (true, &sizes)] {
+            for &(freed, wanted) in sizes {
+                let mut m = Mock { fill: fixed, room: Some(SEGMENT), ..Mock::default() };
+                let h = create(&mut m, if fixed { 0 } else { HEAP_GROWABLE }, 768 << 10).unwrap();
+                let kept = h.alloc(&mut m, 0, 24).unwrap();
+                m.write_u64(kept, 77);
+                let blocks: std::vec::Vec<u64> = std::iter::from_fn(|| h.alloc(&mut m, 0, freed)).collect();
+                // What the last segment has left.
+                while h.alloc(&mut m, 0, wanted).is_some() {}
+                let (beside, rest) = blocks.split_last().unwrap();
+                m.write_u64(*beside, 78);
+                for &p in rest {
+                    assert!(h.free(&mut m, p));
+                }
+                check(&m, h);
+                let got: std::vec::Vec<u64> = std::iter::from_fn(|| h.alloc(&mut m, 0, wanted)).collect();
+                check(&m, h);
+                let bytes = |n: usize, size: u64| n as u64 * class_of((size + HEADER).next_multiple_of(HEADER)).1;
+                assert!(
+                    bytes(got.len(), wanted) * 10 >= bytes(rest.len(), freed) * 6,
+                    "{freed} to {wanted}: {} of {} bytes",
+                    bytes(got.len(), wanted),
+                    bytes(rest.len(), freed)
+                );
+                assert_eq!((m.read_u64(kept), m.read_u64(*beside)), (77, 78));
+                assert!(got.iter().all(|&p| h.size(&m, p) == Some(wanted) && h.free(&mut m, p)));
+                check(&m, h);
+            }
+        }
+    }
+
+    #[test]
+    fn a_heap_with_a_lock_that_grows_can_have_the_front_end() {
+        for (flags, reserve, can) in [
+            (HEAP_GROWABLE, 0, true),
+            (HEAP_GROWABLE | HEAP_CREATE_ENABLE_EXECUTE, 0, true),
+            (HEAP_GROWABLE | HEAP_NO_SERIALIZE, 0, false),
+            (0, 0x4_0000, false),
+        ] {
+            let mut m = Mock::default();
+            let h = create(&mut m, flags, reserve).unwrap();
+            assert!(!h.low_fragmentation(&m));
+            assert_eq!(h.set_low_fragmentation(&mut m), can);
+            assert_eq!(h.low_fragmentation(&m), can);
+            assert_eq!(h.serialized(&m, 0), flags & HEAP_NO_SERIALIZE == 0);
+        }
+    }
+
+    /// Every number of bytes that can be left over is cut into blocks that fill
+    /// it.
+    #[test]
+    fn what_is_left_over_is_cut_into_blocks_without_a_gap() {
+        let mut m = Mock::default();
+        let h = create(&mut m, HEAP_GROWABLE, 0).unwrap();
+        for len in (MIN_BLOCK..6000).step_by(16).chain([
+            LARGE - 16,
+            LARGE,
+            LARGE + 16,
+            LARGE + 32,
+            LARGE + 1040,
+            3 * LARGE + 48,
+        ]) {
+            let at = h.0 + 0x1_0000;
+            assert!(m.commit(at, len, false));
+            h.cut(&mut m, at, len);
+            let mut end = at;
+            while end < at + len {
+                let (_, class) = small_tag(m.read_u64(Heap::tag_word(end))).expect("a block");
+                assert!(class_size(class) <= LARGE);
+                end += class_size(class);
+            }
+            assert_eq!(end, at + len);
+            for class in 0..CLASSES {
+                h.set(&mut m, free_list(class), 0);
+            }
+        }
+    }
+
+    /// A segment as large as the last one doubled may have no room where a smaller
+    /// one has.
+    #[test]
+    fn a_segment_is_as_small_as_the_address_space_asks_for() {
+        let mut m = Mock { room: Some(SEGMENT + (3 << 20)), ..Mock::default() };
+        let h = create(&mut m, HEAP_GROWABLE, 0).unwrap();
+        let n = std::iter::from_fn(|| h.alloc(&mut m, 0, 100_000)).count() as u64;
+        assert!(n * 100_000 > 6 << 20, "{n} blocks");
+        check(&m, h);
+    }
+
+    /// Nothing is moved when a block's header is damaged.
+    #[test]
+    fn a_damaged_heap_is_not_joined() {
+        let mut m = Mock { room: Some(SEGMENT), ..Mock::default() };
+        let h = create(&mut m, HEAP_GROWABLE, 0).unwrap();
+        let blocks: std::vec::Vec<u64> = std::iter::from_fn(|| h.alloc(&mut m, 0, 100)).collect();
+        for p in &blocks[..100] {
+            assert!(h.free(&mut m, *p));
+        }
+        let stamp = blocks[200] - 8;
+        m.write_u64(stamp, 0);
+        assert_eq!(h.alloc(&mut m, 0, 5000), None);
+        assert!(h.validate(&m, 0));
+        assert_eq!(h.alloc(&mut m, 0, 100), Some(blocks[99]));
     }
 
     #[test]

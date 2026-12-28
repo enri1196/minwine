@@ -96,8 +96,8 @@ pub fn wctrans(name: &[u8]) -> u16 {
 
 /// CTYPE1 mask of one UTF-16 unit; never `None` (D1402). The table is computed
 /// from Unicode; native run 51923981536 has the same mask for each unit up to
-/// U+00FF and the same number of units per mask, but for three units, not known
-/// which, that are letters there and only assigned here.
+/// U+00FF and the same number of units per mask, and run 52259299635 the same
+/// letters in the three pages it asked for (D1465).
 pub fn ctype1(unit: u16) -> Option<u16> {
     Some(observed_mask(ctype1_data::CTYPE1, unit))
 }
@@ -139,6 +139,12 @@ pub fn wide_class(c: u32) -> u32 {
         Ok(unit) => u32::from(ctype1(unit).unwrap_or(0) & 0x1ff),
         Err(_) => 0,
     }
+}
+
+/// [`wide_class`] as ucrtbase's `isw*` functions have it: U+00A0 is space, but not blank
+/// (run 52258090154), unlike the byte of a code page that is this character.
+pub fn ucrt_wide_class(c: u32) -> u32 {
+    if c == 0xa0 { u32::from(ntcrt::SPACE) } else { wide_class(c) }
 }
 
 /// [`wide_class`] in msvcrt: CTYPE1 too, but for five characters, in every
@@ -223,6 +229,7 @@ mod tests {
         ] {
             assert_eq!([wide_class(c.into()), msvcrt_wide_class(c.into())], [ucrt, msvcrt], "{c:?}");
         }
+        assert_eq!([0xa0, 0xaa, 0x3000].map(ucrt_wide_class), [0x8, 0x112, 0x48]);
         assert_eq!([0xd800, 0xdfff].map(|c| [wide_class(c), msvcrt_wide_class(c)]), [[0; 2]; 2]);
     }
 
@@ -339,13 +346,7 @@ mod tests {
             let (mask, rest) = item.trim().split_once(": ").unwrap();
             let (count, first) = rest.split_once(" from ").unwrap();
             let (mask, count) = (hex(mask), count.parse::<usize>().unwrap());
-            // Three letters more, among the units that are only assigned here.
-            let ours = match mask {
-                0x300 => count - 3,
-                0x200 => count + 3,
-                _ => count,
-            };
-            assert_eq!(all.iter().filter(|&&m| m == mask).count(), ours, "{mask:#x}");
+            assert_eq!(all.iter().filter(|&&m| m == mask).count(), count, "{mask:#x}");
             assert_eq!(all.iter().position(|&m| m == mask), Some(usize::from(hex(first))), "{mask:#x}");
             units += count;
         }
@@ -353,6 +354,32 @@ mod tests {
         // Run 42221195630's own CTYPE1 samples.
         for (u, mask) in [(9, 0x268), (0x20, 0x248), (0x30, 0x284), (0x41, 0x381), (0x301, 0x200), (0x3a9, 0x301)] {
             assert_eq!(ctype1(u), Some(mask), "U+{u:04X}");
+        }
+    }
+
+    /// The letters of U+0300 to U+0FFF, U+2000 to U+2FFF and U+A000 to U+AFFF in run
+    /// 52259299635 (D1465), by `GetStringTypeW` and by `iswctype` of both runtimes.
+    #[test]
+    fn letters_as_windows() {
+        let run = include_str!("../../../docs/m11-evidence/typed/C22/m11_crt_state_probe11-stdout.txt");
+        let hex = |s: &str| u32::from_str_radix(s, 16).unwrap();
+        let pages = [0x300..0x1000u32, 0x2000..0x3000, 0xA000..0xB000];
+        for name in ["letters: ", "letters of GetStringTypeW: "] {
+            let lines: Vec<&str> = run.lines().filter_map(|l| l.strip_prefix(name)).collect();
+            assert_eq!(lines.len(), 6, "three pages of ucrtbase and of msvcrt");
+            for (line, page) in lines.iter().zip(pages.iter().cycle()) {
+                let windows: Vec<u32> = line
+                    .split_whitespace()
+                    .flat_map(|run| {
+                        let (first, last) = run.split_once('-').unwrap_or((run, run));
+                        hex(first)..=hex(last)
+                    })
+                    .collect();
+                for class in [wide_class, ucrt_wide_class, msvcrt_wide_class] {
+                    let ours: Vec<u32> = page.clone().filter(|&c| class(c) & 0x100 != 0).collect();
+                    assert_eq!(ours, windows, "{name}{page:x?}");
+                }
+            }
         }
     }
 

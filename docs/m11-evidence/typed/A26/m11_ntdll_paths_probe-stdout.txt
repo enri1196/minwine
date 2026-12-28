@@ -1,0 +1,54 @@
+observe plain absolute: 0, writes 32 of a structure of 32; path set, part set; name 0 of 22 units, directory null, count null
+observe plain relative: 0, writes 32 of a structure of 32; path set, part set; name 7 of 22 units in the path, directory null, count null
+observe plain below: 0, writes 32 of a structure of 32; path set, part set; name 11 of 26 units in the path, directory null, count null
+observe plain above: 0, writes 32 of a structure of 32; path set, part set; name 0 of 14 units, directory null, count null
+observe plain device: 0, writes 32 of a structure of 32; path set, part set; name 0 of 7 units, directory null, count null
+observe plain empty: 0xc0000033, writes 0 of a structure of 32; path untouched, part null;
+observe plain null: 0xc0000033, writes 0 of a structure of 32; path untouched, part null;
+observe relative absolute: 0, writes 32 of a structure of 32; path set, part set; name 0 of 22 units, directory null, count null
+observe relative relative: 0, writes 32 of a structure of 32; path set, part set; name 7 of 22 units in the path, directory set, count set
+observe relative below: 0, writes 32 of a structure of 32; path set, part set; name 11 of 26 units in the path, directory set, count set
+observe relative above: 0, writes 32 of a structure of 32; path set, part set; name 0 of 14 units, directory null, count null
+observe relative device: 0, writes 32 of a structure of 32; path set, part set; name 0 of 7 units, directory null, count null
+observe relative empty: 0xc0000033, writes 0 of a structure of 32; path untouched, part null;
+observe relative null: 0xc0000033, writes 0 of a structure of 32; path untouched, part null;
+observe type of a name that is only a: raises 0xc0000005
+observe type of a name that is only \: raises 0xc0000005
+observe type of a name that is only \\: raises 0xc0000005
+observe type of a name that is only \\?: raises 0xc0000005
+observe type of a name that is only \\.: raises 0xc0000005
+observe type of a name that is only \\?\: 0x6
+observe type of a name that is only \\.\: 0x6
+observe type of a name that is only \\a: 0x1
+observe type of a name that is only C: raises 0xc0000005
+observe type of a name that is only C:: raises 0xc0000005
+observe type of a name that is only C:a: 0x3
+observe type of a name that is only C:\: 0x2
+observe type of a name that is only ab: 0x5
+observe full path of a name without an end: raises 0xc0000005
+observe a full path in its name's buffer: 0x40 "C:\Windows\C:\Windows\C:\Windows"
+observe a longer one: 0x24 "C:\Windows\C:\Wind"
+observe a value in its name's buffer: 0 "a longer value"
+observe an expansion in its source's buffer: 0 "<a longer valuealuealuealuea"
+observe a value set from its own block: 0 "34567"
+observe setting an empty name: 0xc000000d, then the query: 0xc0000100, 0 units
+observe setting a name that begins with =: 0, then the query: 0, 10 units
+observe setting a name with = in it: 0xc000000d, then the query: 0xc0000100, 0 units
+observe setting an empty value: 0, then the query: 0, 0 units
+observe setting no value: 0, then the query: 0xc0000100, 0 units
+observe setting no value for a name that is not there: 0, then the query: 0xc0000100, 0 units
+observe a value for a short buffer: 0xc0000023, 11 units, the buffer written
+observe a value for no buffer: 0xc0000023, 11 units
+observe a value for a buffer without room for its end: 0xc0000023, 11 units, ""
+observe a bad RtlDosPathNameToNtPathName_U path: raises 0xc0000005, 64 leave blocks
+observe a bad RtlDosPathNameToNtPathName_U part: raises 0xc0000005, 64 leave no block
+observe a bad RtlDosPathNameToNtPathName_U relative: raises 0xc0000005, 64 leave blocks
+observe a bad RtlDosPathNameToRelativeNtPathName_U relative: raises 0xc0000005, 64 leave blocks
+observe a bad RtlCreateEnvironment out: raises 0xc0000005, 64 leave blocks
+observe a bad RtlCreateProcessParametersEx out: raises 0xc0000005, 64 leave blocks
+observe a bad RtlCreateProcessParametersEx title: raises 0xc0000005, 64 leave blocks
+observe a bad LdrAddDllDirectory cookie: raises 0xc0000005, 64 leave blocks
+observe a bad RtlGetFullPathName_UstrEx dynamic: raises 0xc0000005, 64 leave blocks
+observe a bad RtlGetFullPathName_UstrEx which: raises 0xc0000005, 64 leave no block
+observe a bad RtlGetFullPathName_UstrEx part: raises 0xc0000005, 64 leave no block
+done failures=0

@@ -1,0 +1,3 @@
+FAIL invalid stream limit
+FAIL unavailable extension fails
+task21 CRT failures=2

@@ -10,7 +10,7 @@
 //!   `MachinePreferredUILanguages`, that is installed; else the system
 //!   language. Both are read once per process, as 26100 reads them at
 //!   logon.
-//! - **Process** list: ntdll's own, under the PEB lock.
+//! - **Process** list: ntdll's own ([`PROCESS`]).
 //! - **Thread** list: the TEB's `PreferredLanguages` (0x17D0), a block of
 //!   the default process heap. A merged query also fills
 //!   `UserPrefLanguages` (0x17D8, once), a new `MergedPrefLanguages`
@@ -29,24 +29,16 @@ use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use guest_common::field;
+use guest_common::handle::Handle;
+use guest_common::sync::SpinLock;
+use nt_types::NtStatus;
 use nt_types::abi::{BuffPtr, KeyBasicInformation, KeyValuePartialInformation, ObjectAttributes, Teb, UnicodeString};
 use nt_types::registry::{key_class, value_class};
 use rtl::uilang::{self, Form, Ids};
 
 use crate::heap::HeapBlock;
-use crate::process::{RtlAcquirePebLock, RtlReleasePebLock};
-use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, read_u32, write_ptr, write_u16, write_u32};
+use crate::ptr::{self, GuestPtr, GuestSlice, addr_of};
 use crate::stubs;
-use nt_types::Ptr;
-
-const SUCCESS: u32 = 0;
-const UNSUCCESSFUL: u32 = 0xC000_0001;
-const ACCESS_VIOLATION: u32 = 0xC000_0005;
-const INVALID_PARAMETER: u32 = 0xC000_000D;
-const NO_MEMORY: u32 = 0xC000_0017;
-const ACCESS_DENIED: u32 = 0xC000_0022;
-const BUFFER_TOO_SMALL: u32 = 0xC000_0023;
-const OBJECT_NAME_NOT_FOUND: u32 = 0xC000_0034;
 
 /// `MUI_*` flags (`winnls.h`).
 const MUI_RESET_FILTERS: u32 = 0x1;
@@ -63,7 +55,7 @@ const MUI_MACHINE_LANGUAGE_SETTINGS: u32 = 0x400;
 /// through `GuestPtr` only.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub(crate) struct LangBlock<const N: usize> {
+pub struct LangBlock<const N: usize> {
     count: u16,
     ids: [u16; N],
 }
@@ -74,7 +66,8 @@ const THREAD_IDS: usize = 46;
 const USER_IDS: usize = 7;
 const MERGED_IDS: usize = 106;
 
-type ThreadBlock = LangBlock<THREAD_IDS>;
+/// `HSAVEDUILANGUAGES` points at one too.
+pub type ThreadBlock = LangBlock<THREAD_IDS>;
 nt_types::assert_layout!(ThreadBlock, size = 94, no_padding, { count: 0, ids: 2 });
 nt_types::assert_layout!(LangBlock<USER_IDS>, size = 16, no_padding, { count: 0, ids: 2 });
 nt_types::assert_layout!(LangBlock<MERGED_IDS>, size = 214, no_padding, { count: 0, ids: 2 });
@@ -93,12 +86,11 @@ fn teb() -> GuestPtr<Teb> {
 // A thread block holds a whole list.
 const _: () = assert!(uilang::MAX_LIST <= THREAD_IDS);
 
-/// The LANGIDs of the thread block at `p` (0: none): the count, then that
+/// The LANGIDs of the thread block at `b` (NULL: none): the count, then that
 /// many, at most `MAX_LIST`.
-fn read_block(p: u64) -> Ids {
+fn read_block(b: GuestPtr<ThreadBlock>) -> Ids {
     let mut out = Ids::new();
-    if p != 0 {
-        let b = GuestPtr::<ThreadBlock>::new(p);
+    if !b.is_null() {
         let n = usize::from(field!(b, ThreadBlock.count).read()).min(uilang::MAX_LIST);
         for id in GuestSlice::from(field!(b, ThreadBlock.ids)).iter().take(n) {
             out.push(id);
@@ -118,26 +110,35 @@ fn new_block<const N: usize>(ids: &[u16]) -> Option<HeapBlock> {
     Some(b)
 }
 
-/// Free a list block a TEB slot or a snapshot held.
-fn free_block(p: u64) {
-    drop(HeapBlock::from_raw(p));
+/// A slot of the TEB that holds a list block, as a slot of its type.
+fn slot_of<const N: usize>(slot: GuestPtr<nt_types::Ptr>) -> GuestPtr<GuestPtr<LangBlock<N>>> {
+    slot.cast()
 }
 
-/// Put a new block of `N` LANGIDs holding `ids` (none when empty) in TEB
-/// slot `slot`, then free the old one unless `keep_old`; the old block.
-fn replace<const N: usize>(slot: GuestPtr<nt_types::Ptr>, ids: &[u16], keep_old: bool) -> Result<u64, u32> {
-    let new = if ids.is_empty() { None } else { Some(new_block::<N>(ids).ok_or(NO_MEMORY)?) };
+/// Put a new block of `N` LANGIDs holding `ids` (none when empty) in `slot`:
+/// the old block, NULL for none, which is the caller's now.
+fn replace<const N: usize>(
+    slot: GuestPtr<GuestPtr<LangBlock<N>>>,
+    ids: &[u16],
+) -> Result<GuestPtr<LangBlock<N>>, NtStatus> {
+    let new = if ids.is_empty() { None } else { Some(new_block::<N>(ids).ok_or(NtStatus::NO_MEMORY)?) };
     let old = slot.read();
     // The thread's (its TEB's) until replaced or cleaned up.
-    slot.write(nt_types::narrow(new.map_or(0, HeapBlock::into_raw)));
-    if !keep_old {
-        free_block(nt_types::wide(old));
-    }
-    Ok(nt_types::wide(old))
+    slot.write(new.map_or(GuestPtr::null(), |b| GuestPtr::new(b.into_raw())));
+    Ok(old)
+}
+
+/// Free a list block that a slot of the TEB or a snapshot held.
+fn free_block<const N: usize>(block: GuestPtr<LangBlock<N>>) {
+    drop(HeapBlock::from_raw(block.addr()));
+}
+
+fn thread_slot() -> GuestPtr<GuestPtr<ThreadBlock>> {
+    slot_of(field!(teb(), Teb.preferred_languages))
 }
 
 fn thread_list() -> Ids {
-    read_block(nt_types::wide(field!(teb(), Teb.preferred_languages).read()))
+    read_block(thread_slot().read())
 }
 
 // ------------------------------------------------------------ the registry
@@ -176,12 +177,12 @@ const KEY_READ: u32 = 0x2_0019;
 const OBJ_CASE_INSENSITIVE: u32 = 0x40;
 
 /// Open the key at NT path `p`.
-fn open(p: &mut Path) -> Option<u64> {
+fn open(p: &mut Path) -> Option<Handle> {
     let mut name = unicode(&p.units, p.len);
     let mut oa = ObjectAttributes::new(addr_of(&mut name), OBJ_CASE_INSENSITIVE);
     let mut h = 0u64;
     let s = stubs::NtOpenKey(nt_types::narrow(addr_of(&mut h)), KEY_READ, nt_types::narrow(addr_of(&mut oa)));
-    (s == SUCCESS).then_some(h)
+    (s == 0).then_some(Handle::from_wide(h))
 }
 
 /// The first string of value `name` of the key at `p` (REG_SZ or
@@ -198,16 +199,16 @@ fn first_language(p: &mut Path, name: &str, form: Form) -> Option<u16> {
     let mut answer = ValueAnswer { info: KeyValuePartialInformation::default(), data: [0; 122] };
     let mut got = 0u32;
     let s = stubs::NtQueryValueKey(
-        nt_types::narrow(h),
+        nt_types::narrow(h.wide()),
         nt_types::narrow(addr_of(&mut us)),
         value_class::PARTIAL,
         nt_types::narrow(addr_of(&mut answer)),
         size_of::<ValueAnswer>() as u32,
         nt_types::narrow(addr_of(&mut got)),
     );
-    stubs::NtClose(nt_types::narrow(h));
+    stubs::NtClose(nt_types::narrow(h.wide()));
     // REG_SZ or REG_MULTI_SZ.
-    if s != SUCCESS || !(answer.info.type_ == 1 || answer.info.type_ == 7) {
+    if s != 0 || !(answer.info.type_ == 1 || answer.info.type_ == 7) {
         return None;
     }
     let units = (answer.info.data_length as usize / 2).min(answer.data.len());
@@ -246,13 +247,13 @@ fn user_root() -> Option<Path> {
         let mut got = 0u32;
         let (class, len) = (key_class::BASIC, size_of::<KeyAnswer>() as u32);
         if stubs::NtEnumerateKey(
-            nt_types::narrow(h),
+            nt_types::narrow(h.wide()),
             i,
             class,
             nt_types::narrow(addr_of(&mut answer)),
             len,
             nt_types::narrow(addr_of(&mut got)),
-        ) != SUCCESS
+        ) != 0
         {
             break;
         }
@@ -270,7 +271,7 @@ fn user_root() -> Option<Path> {
             break;
         }
     }
-    stubs::NtClose(nt_types::narrow(h));
+    stubs::NtClose(nt_types::narrow(h.wide()));
     found
 }
 
@@ -329,64 +330,67 @@ fn user_language() -> u16 {
 
 // ------------------------------------------------------------ the process list
 
-/// The process list: its count, then up to `MAX_SET` LANGIDs (under the
-/// PEB lock).
-static PROCESS: [AtomicU32; 1 + uilang::MAX_SET] = [const { AtomicU32::new(0) }; 1 + uilang::MAX_SET];
+/// The process list, at most `MAX_SET` LANGIDs.
+static PROCESS: SpinLock<Ids> = SpinLock::new(Ids::new());
 
 fn process_list() -> Ids {
-    RtlAcquirePebLock();
-    let n = (PROCESS[0].load(Ordering::Relaxed) as usize).min(uilang::MAX_SET);
-    let mut out = Ids::new();
-    for slot in PROCESS.iter().skip(1).take(n) {
-        out.push(slot.load(Ordering::Relaxed) as u16);
-    }
-    RtlReleasePebLock();
-    out
+    PROCESS.with(|ids| *ids)
 }
 
-fn set_process_list(ids: &[u16]) {
-    RtlAcquirePebLock();
-    let n = ids.len().min(uilang::MAX_SET);
-    for (i, &id) in ids.iter().take(n).enumerate() {
-        PROCESS[1 + i].store(u32::from(id), Ordering::Relaxed);
-    }
-    PROCESS[0].store(n as u32, Ordering::Relaxed);
-    RtlReleasePebLock();
+fn set_process_list(ids: &Ids) {
+    let ids = Ids::from_slice(&ids.as_slice()[..ids.len().min(uilang::MAX_SET)]);
+    PROCESS.with(|list| *list = ids);
 }
 
 // ------------------------------------------------------------ output
 
-/// Write `ids` in `form` as a multi-string to `buf` of `*len` units
-/// (`buf` 0 asks for the size): `*len` becomes the size, `*num` the count
-/// (when `write_num`). A buffer too small takes the whole items that fit
-/// with room for the final NUL, then two NULs at its start when it holds
-/// two units (r1 `query-GetThreadPreferredUILanguages-0x0-short`), and the
-/// status is `STATUS_BUFFER_TOO_SMALL`.
-fn out_list(ids: &[u16], form: Form, num: u64, write_num: bool, buf: u64, len: u64) -> u32 {
-    let (m, need) = uilang::multi(ids, form);
-    let cap = read_u32(len) as usize;
-    if write_num {
-        write_u32(num, ids.len() as u32);
+/// Where a query puts its list: how many languages, the multi-string, and its
+/// size in units, in and out.
+struct ListOut {
+    count: GuestPtr<u32>,
+    text: GuestPtr<u16>,
+    units: GuestPtr<u32>,
+}
+
+impl ListOut {
+    /// Must the call refuse these arguments? The text may be missing.
+    fn is_bad(&self) -> bool {
+        self.count.is_null() || self.units.is_null()
     }
-    write_u32(len, need as u32);
-    if buf == 0 {
-        return SUCCESS;
+
+    /// Write `ids` in `form` as a multi-string (no buffer asks for the size),
+    /// its size, and the count. A buffer too small takes the whole items that fit
+    /// with room for the final NUL, then two NULs at its start when it holds
+    /// two units (r1 `query-GetThreadPreferredUILanguages-0x0-short`), and the
+    /// status is `STATUS_BUFFER_TOO_SMALL`.
+    fn put(&self, ids: &[u16], form: Form) -> NtStatus {
+        let room = self.units.read() as usize;
+        self.count.write(ids.len() as u32);
+        self.put_text(ids, form, room)
     }
-    let out = GuestPtr::<u16>::new(buf);
-    if cap < need {
-        let k = uilang::fitting_prefix(&m[..need], cap);
-        for (i, &u) in m.iter().take(k).enumerate() {
-            out.add(i).write(u);
+
+    /// [`ListOut::put`] of a list whose count is not written.
+    fn put_uncounted(&self, ids: &[u16], form: Form) -> NtStatus {
+        self.put_text(ids, form, self.units.read() as usize)
+    }
+
+    fn put_text(&self, ids: &[u16], form: Form, room: usize) -> NtStatus {
+        let (list, need) = uilang::multi(ids, form);
+        self.units.write(need as u32);
+        if self.text.is_null() {
+            return NtStatus::SUCCESS;
         }
-        if cap >= 2 {
-            write_u32(buf, 0);
+        let write = |units: &[u16]| GuestSlice::new(self.text, units.len()).copy_from(units);
+        if room < need {
+            write(&list[..uilang::fitting_prefix(&list[..need], room)]);
+            if room >= 2 {
+                self.text.cast::<u32>().write(0);
+            }
+            return NtStatus::BUFFER_TOO_SMALL;
         }
-        return BUFFER_TOO_SMALL;
+        write(&list[..need]);
+        NtStatus::SUCCESS
     }
-    for (i, &u) in m.iter().take(need).enumerate() {
-        out.add(i).write(u);
-    }
-    SUCCESS
 }
 
 /// Both forms, or a bit outside `allowed`.
@@ -403,17 +407,17 @@ pub(crate) fn resource_order() -> Ids {
 
 /// The thread's resolved list (`merged`: with every neutral parent); a
 /// merged one is also kept in the TEB (r1 `teb-query-thread-merged`).
-fn resolved(merged: bool) -> Result<Ids, u32> {
+fn resolved(merged: bool) -> Result<Ids, NtStatus> {
     let thread = thread_list();
     let process = process_list();
     let user = [user_language()];
     let ids = uilang::resolve(thread.as_slice(), process.as_slice(), &user, &installed(), merged);
     if merged {
-        let user_slot = field!(teb(), Teb.user_pref_languages);
-        if user_slot.read() == 0 {
-            replace::<USER_IDS>(user_slot, &user, false)?;
+        let user_slot = slot_of::<USER_IDS>(field!(teb(), Teb.user_pref_languages));
+        if user_slot.read().is_null() {
+            replace(user_slot, &user)?;
         }
-        replace::<MERGED_IDS>(field!(teb(), Teb.merged_pref_languages), ids.as_slice(), false)?;
+        free_block(replace(slot_of::<MERGED_IDS>(field!(teb(), Teb.merged_pref_languages)), ids.as_slice())?);
         field!(teb(), Teb.mui_impersonation).write(1);
     }
     Ok(ids)
@@ -424,8 +428,7 @@ fn resolved(merged: bool) -> Result<Ids, u32> {
 /// `NTSTATUS NtQueryDefaultUILanguage(LANGID *DefaultUILanguageId)`: the
 /// user's UI language (handled in ntdll, D667 item 2).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryDefaultUILanguage(out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
+pub extern "system" fn NtQueryDefaultUILanguage(out: GuestPtr<u16>) -> NtStatus {
     body_NtQueryDefaultUILanguage(out)
 }
 
@@ -434,7 +437,7 @@ pub extern "system" fn NtQueryDefaultUILanguage(out: Ptr) -> u32 {
 #[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
-pub(crate) extern "system" fn raw_NtQueryDefaultUILanguage(out: u64) -> u32 {
+pub(crate) extern "system" fn raw_NtQueryDefaultUILanguage(out: GuestPtr<u16>) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtQueryDefaultUILanguage(out)
@@ -443,18 +446,17 @@ pub(crate) extern "system" fn raw_NtQueryDefaultUILanguage(out: u64) -> u32 {
 /// The body `NtQueryDefaultUILanguage` and its raw entry share.
 #[allow(non_snake_case)]
 #[inline(always)]
-extern "system" fn body_NtQueryDefaultUILanguage(out: u64) -> u32 {
-    if out == 0 {
-        return ACCESS_VIOLATION;
+fn body_NtQueryDefaultUILanguage(out: GuestPtr<u16>) -> NtStatus {
+    if out.is_null() {
+        return NtStatus::ACCESS_VIOLATION;
     }
-    write_u16(out, user_language());
-    SUCCESS
+    out.write(user_language());
+    NtStatus::SUCCESS
 }
 
 /// `NTSTATUS NtQueryInstallUILanguage(LANGID *InstallUILanguageId)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryInstallUILanguage(out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
+pub extern "system" fn NtQueryInstallUILanguage(out: GuestPtr<u16>) -> NtStatus {
     body_NtQueryInstallUILanguage(out)
 }
 
@@ -463,7 +465,7 @@ pub extern "system" fn NtQueryInstallUILanguage(out: Ptr) -> u32 {
 #[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
-pub(crate) extern "system" fn raw_NtQueryInstallUILanguage(out: u64) -> u32 {
+pub(crate) extern "system" fn raw_NtQueryInstallUILanguage(out: GuestPtr<u16>) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtQueryInstallUILanguage(out)
@@ -472,19 +474,19 @@ pub(crate) extern "system" fn raw_NtQueryInstallUILanguage(out: u64) -> u32 {
 /// The body `NtQueryInstallUILanguage` and its raw entry share.
 #[allow(non_snake_case)]
 #[inline(always)]
-extern "system" fn body_NtQueryInstallUILanguage(out: u64) -> u32 {
-    if out == 0 {
-        return ACCESS_VIOLATION;
+fn body_NtQueryInstallUILanguage(out: GuestPtr<u16>) -> NtStatus {
+    if out.is_null() {
+        return NtStatus::ACCESS_VIOLATION;
     }
-    write_u16(out, install_language());
-    SUCCESS
+    out.write(install_language());
+    NtStatus::SUCCESS
 }
 
 /// `NTSTATUS NtSetDefaultUILanguage(LANGID DefaultUILanguageId)`: the
 /// current value succeeds (r1); minwine changes no other, as only the
 /// install language is installed (`STATUS_INVALID_PARAMETER`).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSetDefaultUILanguage(id: u32) -> u32 {
+pub extern "system" fn NtSetDefaultUILanguage(id: u32) -> NtStatus {
     body_NtSetDefaultUILanguage(id)
 }
 
@@ -493,7 +495,7 @@ pub extern "system" fn NtSetDefaultUILanguage(id: u32) -> u32 {
 #[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
-pub(crate) extern "system" fn raw_NtSetDefaultUILanguage(id: u32) -> u32 {
+pub(crate) extern "system" fn raw_NtSetDefaultUILanguage(id: u32) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtSetDefaultUILanguage(id)
@@ -502,15 +504,15 @@ pub(crate) extern "system" fn raw_NtSetDefaultUILanguage(id: u32) -> u32 {
 /// The body `NtSetDefaultUILanguage` and its raw entry share.
 #[allow(non_snake_case)]
 #[inline(always)]
-extern "system" fn body_NtSetDefaultUILanguage(id: u32) -> u32 {
-    if id as u16 == user_language() { SUCCESS } else { INVALID_PARAMETER }
+fn body_NtSetDefaultUILanguage(id: u32) -> NtStatus {
+    if id as u16 == user_language() { NtStatus::SUCCESS } else { NtStatus::INVALID_PARAMETER }
 }
 
 /// `NTSTATUS NtFlushInstallUILanguage(LANGID InstallUILanguage, ULONG
 /// SetComittedFlag)`: an administrator's; minwine has none
 /// (`STATUS_ACCESS_DENIED`, as r1's standard user got).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtFlushInstallUILanguage(_id: u32, _committed: u32) -> u32 {
+pub extern "system" fn NtFlushInstallUILanguage(_id: u32, _committed: u32) -> NtStatus {
     body_NtFlushInstallUILanguage(_id, _committed)
 }
 
@@ -519,7 +521,7 @@ pub extern "system" fn NtFlushInstallUILanguage(_id: u32, _committed: u32) -> u3
 #[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
-pub(crate) extern "system" fn raw_NtFlushInstallUILanguage(_id: u32, _committed: u32) -> u32 {
+pub(crate) extern "system" fn raw_NtFlushInstallUILanguage(_id: u32, _committed: u32) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtFlushInstallUILanguage(_id, _committed)
@@ -528,13 +530,13 @@ pub(crate) extern "system" fn raw_NtFlushInstallUILanguage(_id: u32, _committed:
 /// The body `NtFlushInstallUILanguage` and its raw entry share.
 #[allow(non_snake_case)]
 #[inline(always)]
-extern "system" fn body_NtFlushInstallUILanguage(_id: u32, _committed: u32) -> u32 {
-    ACCESS_DENIED
+fn body_NtFlushInstallUILanguage(_id: u32, _committed: u32) -> NtStatus {
+    NtStatus::ACCESS_DENIED
 }
 
 /// `NTSTATUS NtIsUILanguageComitted(VOID)`: success (r1).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtIsUILanguageComitted() -> u32 {
+pub extern "system" fn NtIsUILanguageComitted() -> NtStatus {
     body_NtIsUILanguageComitted()
 }
 
@@ -543,7 +545,7 @@ pub extern "system" fn NtIsUILanguageComitted() -> u32 {
 #[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
-pub(crate) extern "system" fn raw_NtIsUILanguageComitted() -> u32 {
+pub(crate) extern "system" fn raw_NtIsUILanguageComitted() -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtIsUILanguageComitted()
@@ -552,8 +554,8 @@ pub(crate) extern "system" fn raw_NtIsUILanguageComitted() -> u32 {
 /// The body `NtIsUILanguageComitted` and its raw entry share.
 #[allow(non_snake_case)]
 #[inline(always)]
-extern "system" fn body_NtIsUILanguageComitted() -> u32 {
-    SUCCESS
+fn body_NtIsUILanguageComitted() -> NtStatus {
+    NtStatus::SUCCESS
 }
 
 /// `NTSTATUS RtlGetThreadPreferredUILanguages(ULONG Flags, PULONG
@@ -561,14 +563,16 @@ extern "system" fn body_NtIsUILanguageComitted() -> u32 {
 /// `MUI_THREAD_LANGUAGES` gives the thread's own list; otherwise the
 /// resolved list, merged with `MUI_MERGE_*`.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetThreadPreferredUILanguages(flags: u32, num: Ptr, buf: Ptr, len: Ptr) -> u32 {
-    let num = nt_types::wide(num);
-    let buf = nt_types::wide(buf);
-    let len = nt_types::wide(len);
+pub extern "system" fn RtlGetThreadPreferredUILanguages(
+    flags: u32,
+    num: GuestPtr<u32>,
+    buf: GuestPtr<u16>,
+    len: GuestPtr<u32>,
+) -> NtStatus {
+    let out = ListOut { count: num, text: buf, units: len };
     let allowed = MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME | MUI_MERGE | MUI_THREAD_LANGUAGES;
-    if bad_flags(flags, allowed) || flags & MUI_THREAD_LANGUAGES != 0 && flags & MUI_MERGE != 0 || num == 0 || len == 0
-    {
-        return INVALID_PARAMETER;
+    if bad_flags(flags, allowed) || flags & MUI_THREAD_LANGUAGES != 0 && flags & MUI_MERGE != 0 || out.is_bad() {
+        return NtStatus::INVALID_PARAMETER;
     }
     let ids = if flags & MUI_THREAD_LANGUAGES != 0 {
         thread_list()
@@ -578,52 +582,62 @@ pub extern "system" fn RtlGetThreadPreferredUILanguages(flags: u32, num: Ptr, bu
             Err(s) => return s,
         }
     };
-    out_list(ids.as_slice(), uilang::form(flags), num, true, buf, len)
+    out.put(ids.as_slice(), uilang::form(flags))
 }
 
 /// `NTSTATUS RtlGetProcessPreferredUILanguages(ULONG Flags, PULONG
 /// NumberOfLanguages, PZZWSTR Languages, PULONG ReturnLength)`: an empty
 /// list leaves the count alone (r1 `n=3435973836`).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetProcessPreferredUILanguages(flags: u32, num: Ptr, buf: Ptr, len: Ptr) -> u32 {
-    let num = nt_types::wide(num);
-    let buf = nt_types::wide(buf);
-    let len = nt_types::wide(len);
-    if bad_flags(flags, MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME) || num == 0 || len == 0 {
-        return INVALID_PARAMETER;
+pub extern "system" fn RtlGetProcessPreferredUILanguages(
+    flags: u32,
+    num: GuestPtr<u32>,
+    buf: GuestPtr<u16>,
+    len: GuestPtr<u32>,
+) -> NtStatus {
+    let out = ListOut { count: num, text: buf, units: len };
+    if bad_flags(flags, MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME) || out.is_bad() {
+        return NtStatus::INVALID_PARAMETER;
     }
     let ids = process_list();
-    out_list(ids.as_slice(), uilang::form(flags), num, !ids.is_empty(), buf, len)
+    let form = uilang::form(flags);
+    if ids.is_empty() { out.put_uncounted(&[], form) } else { out.put(ids.as_slice(), form) }
 }
 
 /// `NTSTATUS RtlGetSystemPreferredUILanguages(ULONG Flags, PCWSTR
 /// LocaleName, PULONG NumberOfLanguages, PZZWSTR Languages, PULONG
 /// ReturnLength)`: the install language. `LocaleName` is not read.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetSystemPreferredUILanguages(flags: u32, _locale: Ptr, num: Ptr, buf: Ptr, len: Ptr) -> u32 {
-    let _locale = nt_types::wide(_locale);
-    let num = nt_types::wide(num);
-    let buf = nt_types::wide(buf);
-    let len = nt_types::wide(len);
-    if bad_flags(flags, MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME | MUI_MACHINE_LANGUAGE_SETTINGS) || num == 0 || len == 0 {
-        return INVALID_PARAMETER;
+pub extern "system" fn RtlGetSystemPreferredUILanguages(
+    flags: u32,
+    _locale: GuestPtr<u16>,
+    num: GuestPtr<u32>,
+    buf: GuestPtr<u16>,
+    len: GuestPtr<u32>,
+) -> NtStatus {
+    let out = ListOut { count: num, text: buf, units: len };
+    if bad_flags(flags, MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME | MUI_MACHINE_LANGUAGE_SETTINGS) || out.is_bad() {
+        return NtStatus::INVALID_PARAMETER;
     }
-    out_list(&[install_language()], uilang::form(flags), num, true, buf, len)
+    out.put(&installed(), uilang::form(flags))
 }
 
 /// `NTSTATUS RtlGetUserPreferredUILanguages(ULONG Flags, PCWSTR
 /// LocaleName, PULONG NumberOfLanguages, PZZWSTR Languages, PULONG
 /// ReturnLength)`: the user's language.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetUserPreferredUILanguages(flags: u32, _locale: Ptr, num: Ptr, buf: Ptr, len: Ptr) -> u32 {
-    let _locale = nt_types::wide(_locale);
-    let num = nt_types::wide(num);
-    let buf = nt_types::wide(buf);
-    let len = nt_types::wide(len);
-    if bad_flags(flags, MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME) || num == 0 || len == 0 {
-        return INVALID_PARAMETER;
+pub extern "system" fn RtlGetUserPreferredUILanguages(
+    flags: u32,
+    _locale: GuestPtr<u16>,
+    num: GuestPtr<u32>,
+    buf: GuestPtr<u16>,
+    len: GuestPtr<u32>,
+) -> NtStatus {
+    let out = ListOut { count: num, text: buf, units: len };
+    if bad_flags(flags, MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME) || out.is_bad() {
+        return NtStatus::INVALID_PARAMETER;
     }
-    out_list(&[user_language()], uilang::form(flags), num, true, buf, len)
+    out.put(&[user_language()], uilang::form(flags))
 }
 
 /// `NTSTATUS RtlGetUILanguageInfo(ULONG Flags, PCZZWSTR Languages, PZZWSTR
@@ -634,28 +648,30 @@ pub extern "system" fn RtlGetUserPreferredUILanguages(flags: u32, _locale: Ptr, 
 /// attrs=0x0`); a language not in the table is `STATUS_INVALID_PARAMETER`,
 /// one not installed `STATUS_OBJECT_NAME_NOT_FOUND`.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetUILanguageInfo(flags: u32, langs: Ptr, fallback: Ptr, num: Ptr, attrs: Ptr) -> u32 {
-    let langs = nt_types::wide(langs);
-    let fallback = nt_types::wide(fallback);
-    let num = nt_types::wide(num);
-    let attrs = nt_types::wide(attrs);
-    if bad_flags(flags, MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME) || langs == 0 || read_u16(langs) == 0 || num == 0 {
-        return INVALID_PARAMETER;
+pub extern "system" fn RtlGetUILanguageInfo(
+    flags: u32,
+    langs: GuestPtr<u16>,
+    fallback: GuestPtr<u16>,
+    num: GuestPtr<u32>,
+    attrs: GuestPtr<u32>,
+) -> NtStatus {
+    if bad_flags(flags, MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME) || langs.is_null() || langs.read() == 0 || num.is_null() {
+        return NtStatus::INVALID_PARAMETER;
     }
-    if attrs != 0 {
-        write_u32(attrs, 0);
+    if !attrs.is_null() {
+        attrs.write(0);
     }
-    let cap = read_u32(num);
-    write_u32(num, 2);
-    if fallback != 0 {
-        if cap < 2 {
-            return BUFFER_TOO_SMALL;
+    let room = num.read();
+    num.write(2);
+    if !fallback.is_null() {
+        if room < 2 {
+            return NtStatus::BUFFER_TOO_SMALL;
         }
-        write_u32(fallback, 0);
+        fallback.cast::<u32>().write(0);
     }
     let form = uilang::form(flags);
-    let mut at = GuestPtr::<u16>::new(langs);
-    let mut status = SUCCESS;
+    let mut at = langs;
+    let mut status = NtStatus::SUCCESS;
     loop {
         let s = ptr::wide_str(at);
         let n = s.len();
@@ -664,18 +680,18 @@ pub extern "system" fn RtlGetUILanguageInfo(flags: u32, langs: Ptr, fallback: Pt
         }
         let mut item = [0u16; 86];
         if n > item.len() {
-            return INVALID_PARAMETER;
+            return NtStatus::INVALID_PARAMETER;
         }
         s.read_into(&mut item[..n]);
         match uilang::parse_one(&item[..n], form) {
-            None => return INVALID_PARAMETER,
-            Some(id) if !installed().contains(&id) => status = OBJECT_NAME_NOT_FOUND,
+            None => return NtStatus::INVALID_PARAMETER,
+            Some(id) if !installed().contains(&id) => status = NtStatus::OBJECT_NAME_NOT_FOUND,
             Some(_) => {}
         }
         at = at.add(n + 1);
     }
-    if status == SUCCESS && attrs != 0 {
-        write_u32(attrs, INSTALLED_ATTRIBUTES);
+    if status == NtStatus::SUCCESS && !attrs.is_null() {
+        attrs.write(INSTALLED_ATTRIBUTES);
     }
     status
 }
@@ -684,35 +700,33 @@ pub extern "system" fn RtlGetUILanguageInfo(flags: u32, langs: Ptr, fallback: Pt
 /// their fields (r1 `teb-cleanup`).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCleanUpTEBLangLists() {
-    let t = teb();
-    for slot in
-        [field!(t, Teb.preferred_languages), field!(t, Teb.user_pref_languages), field!(t, Teb.merged_pref_languages)]
-    {
-        let p = slot.read();
-        if p != 0 {
-            slot.write(0);
-            free_block(nt_types::wide(p));
-        }
+    fn clear<const N: usize>(slot: GuestPtr<GuestPtr<LangBlock<N>>>) {
+        let block = slot.read();
+        slot.write(GuestPtr::null());
+        free_block(block);
     }
+    let t = teb();
+    clear(thread_slot());
+    clear(slot_of::<USER_IDS>(field!(t, Teb.user_pref_languages)));
+    clear(slot_of::<MERGED_IDS>(field!(t, Teb.merged_pref_languages)));
     field!(t, Teb.mui_impersonation).write(0);
 }
 
 // ------------------------------------------------------------ the set routines
 
 /// The languages of the multi-string at `list` (at most what one holds).
-fn read_list(list: u64, form: Form) -> Result<Ids, u32> {
-    let src = GuestPtr::<u16>::new(list);
+fn read_list(list: GuestPtr<u16>, form: Form) -> Result<Ids, NtStatus> {
     let mut units = [0u16; 512];
     let mut n = 0;
     while n + 1 < units.len() {
-        let u = src.add(n).read();
+        let u = list.add(n).read();
         units[n] = u;
         n += 1;
         if u == 0 && (n == 1 || units[n - 2] == 0) {
             break;
         }
     }
-    uilang::parse_list(&units[..n], form).map_err(|_| UNSUCCESSFUL)
+    uilang::parse_list(&units[..n], form).map_err(|_| NtStatus::UNSUCCESSFUL)
 }
 
 /// The thread setter: `flags`, the multi-string `list`, the count out, and
@@ -722,56 +736,72 @@ fn read_list(list: u64, form: Form) -> Result<Ids, u32> {
 /// filter flags and undefined bits are `STATUS_INVALID_PARAMETER`; a
 /// language not in the table `STATUS_UNSUCCESSFUL` (r1 `set-*`, r2
 /// `rtlset-guess-setthread*`).
-fn set_thread(flags: u32, list: u64, num: u64, snapshot: u64) -> u32 {
+fn set_thread(
+    flags: u32,
+    list: GuestPtr<u16>,
+    num: GuestPtr<u32>,
+    snapshot: GuestPtr<GuestPtr<ThreadBlock>>,
+) -> Result<(), NtStatus> {
     if bad_flags(flags, MUI_RESET_FILTERS | MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME) {
-        return INVALID_PARAMETER;
+        return Err(NtStatus::INVALID_PARAMETER);
     }
-    if flags & MUI_RESET_FILTERS != 0 && list == 0 {
-        return SUCCESS;
+    if flags & MUI_RESET_FILTERS != 0 && list.is_null() {
+        return Ok(());
     }
-    let ids = if list == 0 || read_u16(list) == 0 {
-        Ids::new()
+    let ids = given_list(flags, list)?;
+    let old = replace(thread_slot(), ids.as_slice())?;
+    if snapshot.is_null() {
+        free_block(old);
     } else {
-        match read_list(list, uilang::form(flags)) {
-            Ok(ids) => ids,
-            Err(s) => return s,
-        }
-    };
-    let old = match replace::<THREAD_IDS>(field!(teb(), Teb.preferred_languages), ids.as_slice(), snapshot != 0) {
-        Ok(old) => old,
-        Err(s) => return s,
-    };
-    if snapshot != 0 {
         // The previous block is the snapshot; an empty list gets an empty
         // block, so a snapshot is never NULL (r1 `set2-null`: snap=set).
         // The caller's, for `RtlRestoreThreadPreferredUILanguages`.
-        let snap = if old != 0 { old } else { new_block::<THREAD_IDS>(&[]).map_or(0, HeapBlock::into_raw) };
-        write_ptr(snapshot, snap);
+        let empty = || new_block::<THREAD_IDS>(&[]).map_or(GuestPtr::null(), |b| GuestPtr::new(b.into_raw()));
+        let saved = if old.is_null() { empty() } else { old };
+        ptr::give(snapshot, saved, move || free_block(saved));
     }
-    if num != 0 && !ids.is_empty() {
-        write_u32(num, ids.len() as u32);
+    tell_count(num, &ids);
+    Ok(())
+}
+
+/// The languages a setter is given: none for NULL or an empty list.
+fn given_list(flags: u32, list: GuestPtr<u16>) -> Result<Ids, NtStatus> {
+    if list.is_null() || list.read() == 0 { Ok(Ids::new()) } else { read_list(list, uilang::form(flags)) }
+}
+
+/// A setter's count, which is not written for an empty list.
+fn tell_count(num: GuestPtr<u32>, ids: &Ids) {
+    if !num.is_null() && !ids.is_empty() {
+        num.write(ids.len() as u32);
     }
-    SUCCESS
+}
+
+fn status(r: Result<(), NtStatus>) -> NtStatus {
+    r.err().unwrap_or(NtStatus::SUCCESS)
 }
 
 /// `NTSTATUS RtlSetThreadPreferredUILanguages(ULONG Flags, PCZZWSTR
 /// Languages, PULONG NumLanguages)` (D668 item 4)
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetThreadPreferredUILanguages(flags: u32, list: Ptr, num: Ptr) -> u32 {
-    let list = nt_types::wide(list);
-    let num = nt_types::wide(num);
-    set_thread(flags, list, num, 0)
+pub extern "system" fn RtlSetThreadPreferredUILanguages(
+    flags: u32,
+    list: GuestPtr<u16>,
+    num: GuestPtr<u32>,
+) -> NtStatus {
+    status(set_thread(flags, list, num, GuestPtr::null()))
 }
 
 /// `NTSTATUS RtlSetThreadPreferredUILanguages2(ULONG Flags, PCZZWSTR
 /// Languages, PULONG NumLanguages, PHSAVEDUILANGUAGES Snapshot)` (D668
 /// item 4)
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetThreadPreferredUILanguages2(flags: u32, list: Ptr, num: Ptr, snapshot: Ptr) -> u32 {
-    let list = nt_types::wide(list);
-    let num = nt_types::wide(num);
-    let snapshot = nt_types::wide(snapshot);
-    set_thread(flags, list, num, snapshot)
+pub extern "system" fn RtlSetThreadPreferredUILanguages2(
+    flags: u32,
+    list: GuestPtr<u16>,
+    num: GuestPtr<u32>,
+    snapshot: GuestPtr<GuestPtr<ThreadBlock>>,
+) -> NtStatus {
+    status(set_thread(flags, list, num, snapshot))
 }
 
 /// `BOOLEAN RtlRestoreThreadPreferredUILanguages(HSAVEDUILANGUAGES
@@ -779,20 +809,19 @@ pub extern "system" fn RtlSetThreadPreferredUILanguages2(flags: u32, list: Ptr, 
 /// `rtlset-guess-restore ret=0x1`, D668 item 4). A NULL snapshot changes
 /// nothing (FALSE).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlRestoreThreadPreferredUILanguages(snapshot: Ptr) -> u8 {
-    let snapshot = nt_types::wide(snapshot);
-    if snapshot == 0 {
+pub extern "system" fn RtlRestoreThreadPreferredUILanguages(snapshot: GuestPtr<ThreadBlock>) -> u8 {
+    if snapshot.is_null() {
         return 0;
     }
-    let slot = field!(teb(), Teb.preferred_languages);
+    let slot = thread_slot();
     let old = slot.read();
     let keep = !read_block(snapshot).is_empty();
-    slot.write(if keep { nt_types::narrow(snapshot) } else { 0 });
+    slot.write(if keep { snapshot } else { GuestPtr::null() });
     if !keep {
         free_block(snapshot);
     }
-    if old != nt_types::narrow(snapshot) {
-        free_block(nt_types::wide(old));
+    if old != snapshot {
+        free_block(old);
     }
     1
 }
@@ -801,28 +830,22 @@ pub extern "system" fn RtlRestoreThreadPreferredUILanguages(snapshot: Ptr) -> u8
 /// Languages, PULONG NumLanguages)`: as the thread setter, for the process
 /// list (r1 `set-proc-*`, r2 `rtlset-guess-setprocess-*`; D668 item 4).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetProcessPreferredUILanguages(flags: u32, list: Ptr, num: Ptr) -> u32 {
-    let list = nt_types::wide(list);
-    let num = nt_types::wide(num);
+pub extern "system" fn RtlSetProcessPreferredUILanguages(
+    flags: u32,
+    list: GuestPtr<u16>,
+    num: GuestPtr<u32>,
+) -> NtStatus {
     if bad_flags(flags, MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME) {
-        return INVALID_PARAMETER;
+        return NtStatus::INVALID_PARAMETER;
     }
-    let ids = if list == 0 || read_u16(list) == 0 {
-        Ids::new()
-    } else {
-        match read_list(list, uilang::form(flags)) {
-            Ok(ids) => ids,
-            Err(s) => return s,
-        }
+    let ids = match given_list(flags, list) {
+        Ok(ids) => ids,
+        Err(s) => return s,
     };
-    set_process_list(ids.as_slice());
-    if num != 0 && !ids.is_empty() {
-        write_u32(num, ids.len() as u32);
-    }
-    SUCCESS
+    set_process_list(&ids);
+    tell_count(num, &ids);
+    NtStatus::SUCCESS
 }
-
-const NOT_FOUND: u32 = 0xC000_0225;
 
 /// `NTSTATUS RtlGetThreadLangIdByIndex(ULONG Flags, ULONG Index, LANGID
 /// *LangId, PULONG Count)` (D668 item 4): entry `Index` of the thread's own
@@ -832,24 +855,20 @@ const NOT_FOUND: u32 = 0xC000_0225;
 /// written as 32 bits (r2 `rtlset-guess-byindex-*`: the slot's low four
 /// bytes). `Flags` is not checked (r2 passed 0).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetThreadLangIdByIndex(_flags: u32, index: u32, langid: Ptr, count: Ptr) -> u32 {
-    let langid = nt_types::wide(langid);
-    let count = nt_types::wide(count);
-    if langid == 0 {
-        return INVALID_PARAMETER;
+pub extern "system" fn RtlGetThreadLangIdByIndex(
+    _flags: u32,
+    index: u32,
+    langid: GuestPtr<u32>,
+    count: GuestPtr<u32>,
+) -> NtStatus {
+    if langid.is_null() {
+        return NtStatus::INVALID_PARAMETER;
     }
     let ids = thread_list();
-    if count != 0 {
-        write_u32(count, ids.len() as u32);
+    if !count.is_null() {
+        count.write(ids.len() as u32);
     }
-    match ids.as_slice().get(index as usize) {
-        Some(&id) => {
-            write_u32(langid, u32::from(id));
-            SUCCESS
-        }
-        None => {
-            write_u32(langid, 0);
-            NOT_FOUND
-        }
-    }
+    let found = ids.as_slice().get(index as usize);
+    langid.write(found.copied().unwrap_or_default().into());
+    if found.is_some() { NtStatus::SUCCESS } else { NtStatus::NOT_FOUND }
 }

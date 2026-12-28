@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1463
 - **Superseded by:** —
 
 **Decision.** crt-text, the functions that ucrtbase and msvcrt share, is converted as

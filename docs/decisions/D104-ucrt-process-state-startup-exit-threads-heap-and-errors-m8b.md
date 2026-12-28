@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M8b
-- **Amended by:** D891, D1461
+- **Amended by:** D891, D1461, D1463
 - **Superseded by:** —
 
 Behaviour follows Microsoft's documentation of the UCRT. Where it is

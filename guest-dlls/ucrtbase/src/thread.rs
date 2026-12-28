@@ -31,11 +31,14 @@ pub extern "C" fn __threadid() -> u32 {
     crate::imports::GetCurrentThreadId()
 }
 
+/// What `GetCurrentThread` gives.
+const CURRENT_THREAD: Handle = Handle::from_wide(-2i64 as u64);
+
 /// `uintptr_t __threadhandle(void)` (D1271, `_threadhandle` of `stddef.h`):
 /// `GetCurrentThread()`, the pseudo-handle -2.
 #[unsafe(no_mangle)]
 pub extern "C" fn __threadhandle() -> Handle {
-    Handle::from_wide(-2i64 as u64)
+    CURRENT_THREAD
 }
 
 /// `void _endthreadex(unsigned retval)`: closes a `_beginthread` thread's

@@ -13,74 +13,37 @@
 //! entry point has an `_o_` twin over the same core (D154, D888, D890).
 
 use guest_common::ptr::GuestPtr;
-use nt_types::Ptr;
 
-use crt::scanf::{Config, EOF};
+use crt::scanf::Config;
 use crt_text::locale::LocalePtr;
 use crt_text::printf::VaPtr;
+use crt_text::stdio::{self, FilePtr};
 use crt_text::unit::Unit;
 // The cores this DLL shares with msvcrt.dll (D1322).
 pub(crate) use crt_text::scanf::*;
 
 use crate::errno::State;
-use crate::stdio::{self, Stream};
-use crate::{invalid, locale};
 
-/// A stream as the scanner's input: a byte, or for a wide format the
-/// character of the locale's code page the next bytes make.
-struct StreamInput<'a> {
+/// The `_CRT_INTERNAL_SCANF_...` bits of `corecrt_stdio_config.h`.
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+pub struct ScanfOptions(u64);
+
+impl ScanfOptions {
+    pub(crate) fn config<U: Unit>(self) -> Config {
+        Config::ucrt(self.0, U::WIDE)
+    }
+}
+
+fn vfscanf_in<U: Unit>(
     st: State,
-    stream: &'a Stream,
-    wide: bool,
-}
-
-impl Source for StreamInput<'_> {
-    fn next(&self) -> Option<Read> {
-        let first = self.stream.read_byte_in(self.st)?;
-        if !self.wide {
-            return Some(Read { unit: u32::from(first), bytes: [first, 0, 0, 0], len: 1 });
-        }
-        let mut bytes = [first, 0, 0, 0];
-        let mut n = 1usize;
-        // Read the rest of a multibyte character, one byte at a time.
-        loop {
-            if let Some((u, 1, used)) = locale::mb_to_wide_in(self.st, &bytes[..n])
-                && used == n
-            {
-                return Some(Read { unit: u32::from(u[0]), bytes, len: n as u8 });
-            }
-            let next = if n < 4 { self.stream.read_byte_in(self.st) } else { None };
-            let Some(b) = next else {
-                // Not one convertible character: the input ends here and
-                // the bytes go back to the stream.
-                for &b in bytes[..n].iter().rev() {
-                    let _ = self.stream.unread_byte(b);
-                }
-                return None;
-            };
-            bytes[n] = b;
-            n += 1;
-        }
-    }
-
-    /// The last character first. Only one byte is guaranteed (C); our
-    /// buffer usually takes more.
-    fn give_back(&self, reads: impl DoubleEndedIterator<Item = Read>) {
-        for r in reads.rev() {
-            for &b in r.bytes[..usize::from(r.len)].iter().rev() {
-                let _ = self.stream.unread_byte(b);
-            }
-        }
-    }
-}
-
-fn vfscanf_in<U: Unit>(st: State, options: u64, file: u64, format: GuestPtr<U>, _locale: LocalePtr, va: VaPtr) -> i32 {
-    if file == 0 || format.is_null() {
-        return invalid::fail_in(st, EOF);
-    }
-    stdio::with_in(st, file, EOF, |stream| {
-        scan_source(st, Config::ucrt(options, U::WIDE), &StreamInput { st, stream, wide: U::WIDE }, format, va)
-    })
+    options: ScanfOptions,
+    file: FilePtr,
+    format: GuestPtr<U>,
+    _locale: LocalePtr,
+    va: VaPtr,
+) -> i32 {
+    stdio::vfscanf_in(st, options.config::<U>(), file, format, va)
 }
 
 // Each entry point and its OS-mode twin run one core with the CRT state
@@ -89,40 +52,40 @@ fn vfscanf_in<U: Unit>(st: State, options: u64, file: u64, format: GuestPtr<U>, 
 
 fn vsscanf_in<U: Unit>(
     st: State,
-    options: u64,
+    options: ScanfOptions,
     input: GuestPtr<U>,
     count: usize,
     format: GuestPtr<U>,
     _locale: LocalePtr,
     va: VaPtr,
 ) -> i32 {
-    common_vsscanf(st, Config::ucrt(options, U::WIDE), input, count, format, va)
+    common_vsscanf(st, options.config::<U>(), input, count, format, va)
 }
 
 twin! {
     /// `int __stdio_common_vsscanf(unsigned __int64 options, const char *input,
     /// size_t count, const char *format, _locale_t locale, va_list args)`
     __stdio_common_vsscanf, _o___stdio_common_vsscanf =>
-        vsscanf_in(options: u64, input: GuestPtr<u8>, count: usize, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
+        vsscanf_in(options: ScanfOptions, input: GuestPtr<u8>, count: usize, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 twin! {
     /// `int __stdio_common_vswscanf(unsigned __int64 options, const wchar_t
     /// *input, size_t count, const wchar_t *format, _locale_t locale, va_list args)`
     __stdio_common_vswscanf, _o___stdio_common_vswscanf =>
-        vsscanf_in(options: u64, input: GuestPtr<u16>, count: usize, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
+        vsscanf_in(options: ScanfOptions, input: GuestPtr<u16>, count: usize, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 twin! {
     /// `int __stdio_common_vfscanf(unsigned __int64 options, FILE *stream,
     /// const char *format, _locale_t locale, va_list args)`
     __stdio_common_vfscanf, _o___stdio_common_vfscanf =>
-        vfscanf_in(options: u64, file: Ptr, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
+        vfscanf_in(options: ScanfOptions, file: FilePtr, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 twin! {
     /// `int __stdio_common_vfwscanf(unsigned __int64 options, FILE *stream,
     /// const wchar_t *format, _locale_t locale, va_list args)`
     __stdio_common_vfwscanf, _o___stdio_common_vfwscanf =>
-        vfscanf_in(options: u64, file: Ptr, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
+        vfscanf_in(options: ScanfOptions, file: FilePtr, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
 }

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-06
 - **Milestone:** M8b
-- **Amended by:** —
+- **Amended by:** D1463
 - **Superseded by:** —
 
 Recorded 2026-11-06. Scoped follow-up to D191 at master e27e960; no new

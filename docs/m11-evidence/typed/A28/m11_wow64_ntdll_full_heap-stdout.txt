@@ -1,0 +1,8 @@
+start
+check heap.full yes
+check heap.small-from-large yes
+check heap.large-from-small yes
+check heap.contents yes
+check heap.valid yes
+small blocks 2355, large ones after them 40
+done failures=0

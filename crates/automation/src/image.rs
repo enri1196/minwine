@@ -8,7 +8,8 @@ pub enum Kind {
     Icon,
     Cursor,
     Gif,
-    /// Known, and not read: JPEG, PNG and metafiles.
+    Jpeg,
+    /// Known, and not read: PNG and metafiles.
     Other,
 }
 
@@ -18,7 +19,9 @@ pub fn kind(b: &[u8]) -> Option<Kind> {
         [0, 0, 1, 0, ..] => Kind::Icon,
         [0, 0, 2, 0, ..] => Kind::Cursor,
         [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => Kind::Gif,
-        [0xFF, 0xD8, 0xFF, ..] | [0x89, b'P', b'N', b'G', ..] => Kind::Other,
+        // One whose next byte is not that of a marker is one too (native run D24).
+        [0xFF, 0xD8, ..] => Kind::Jpeg,
+        [0x89, b'P', b'N', b'G', ..] => Kind::Other,
         // A placeable metafile, one without its header, an enhanced one.
         [0xD7, 0xCD, 0xC6, 0x9A, ..] | [1 | 2, 0, 9, 0, ..] | [1, 0, 0, 0, ..] => Kind::Other,
         _ => return None,
@@ -112,7 +115,7 @@ pub struct Gif<'a> {
 }
 
 /// The size of a `BITMAPINFOHEADER`.
-const INFO: u32 = 40;
+pub(crate) const INFO: u32 = 40;
 /// It and 256 colours.
 const DIB_HEAD: usize = INFO as usize + 256 * 4;
 /// More than any picture a program shows, and less than memory.

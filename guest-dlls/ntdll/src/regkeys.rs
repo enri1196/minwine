@@ -10,9 +10,9 @@ use rtl::regquery::{self, HANDLE, OPTIONAL, Registry, Target, USER, Which};
 
 use crate::env::RtlExpandEnvironmentStrings_U;
 use crate::mem::{Guest, alloc, release};
-use crate::path::{Scratch, scratch};
 use crate::ptr::{self, GuestPtr, addr_of, call6, write_ptr, write_u32};
-use crate::strings::{caller_buffer, counted, set, units};
+use crate::strings::{caller_buffer, counted, set};
+use crate::text::{self, Text};
 use crate::{stubs, uilang};
 
 fn raw(r: Result<(), NtStatus>) -> u32 {
@@ -60,15 +60,10 @@ fn key(root: u64, mut name: UnicodeString, access: u32, create: bool) -> Result<
 }
 
 /// `base`, a `\` when both have text, and the text of `tail`.
-fn join(base: impl ExactSizeIterator<Item = u16>, tail: UnicodeString) -> Result<Scratch, NtStatus> {
-    let n = usize::from(tail.length) / 2;
-    let separator = usize::from(base.len() != 0 && n != 0);
-    let mut out = scratch(base.len() + separator + n).ok_or(NtStatus::NO_MEMORY)?;
-    let separator = core::iter::repeat_n(b'\\'.into(), separator);
-    for (o, u) in out.iter_mut().zip(base.chain(separator).chain(units(tail.buffer.addr(), n))) {
-        *o = u;
-    }
-    Ok(out)
+fn join(base: impl ExactSizeIterator<Item = u16> + Clone, tail: UnicodeString) -> Result<Text, NtStatus> {
+    let tail = text::counted(tail);
+    let separator = (base.len() != 0 && !tail.is_empty()).then_some(b'\\'.into());
+    text::collected(base.chain(separator).chain(tail.iter()))
 }
 
 fn at_path(path: &[u16], access: u32, create: bool) -> Result<Key, NtStatus> {
@@ -79,7 +74,7 @@ fn at_path(path: &[u16], access: u32, create: bool) -> Result<Key, NtStatus> {
 }
 
 /// `path` under the current user's key: Learn's `\Registry\User\CurrentUser`.
-fn user_path(path: UnicodeString) -> Result<Scratch, NtStatus> {
+fn user_path(path: UnicodeString) -> Result<Text, NtStatus> {
     let (user, n) = uilang::user_key().ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
     join(user[..n].iter().copied(), path)
 }
@@ -140,15 +135,15 @@ impl Registry for Guest {
         let mut need = 0u32;
         // First for the size; the environment may grow before the second.
         loop {
-            let (source, out) = (narrow(addr_of(&mut source)), narrow(addr_of(&mut to)));
-            let s = RtlExpandEnvironmentStrings_U(narrow(environment), source, out, narrow(addr_of(&mut need)));
-            if s == NtStatus::SUCCESS.to_raw() {
+            let (source, out) = (GuestPtr::of(&mut source), GuestPtr::of(&mut to));
+            let s = RtlExpandEnvironmentStrings_U(GuestPtr::new(environment), source, out, GuestPtr::of(&mut need));
+            if s == NtStatus::SUCCESS {
                 return Ok((to.buffer.addr(), need));
             }
             release(to.buffer.addr());
             let grows = need > to.maximum_length.into() && need <= 0xFFFE;
-            if s != NtStatus::BUFFER_TOO_SMALL.to_raw() || !grows {
-                return Err(NtStatus(s));
+            if s != NtStatus::BUFFER_TOO_SMALL || !grows {
+                return Err(s);
             }
             let block = alloc(need.into());
             if block == 0 {
@@ -294,14 +289,14 @@ pub extern "system" fn RtlQueryRegistryValueWithFallback(
 ) -> u32 {
     let name = GuestPtr::<UnicodeString>::new(wide(name)).read();
     // The query names a value by terminated text.
-    let Some(mut text) = scratch(usize::from(name.length) / 2 + 1) else { return NtStatus::NO_MEMORY.to_raw() };
-    let units = units(name.buffer.addr(), usize::from(name.length) / 2);
-    for (o, u) in text.iter_mut().zip(units) {
-        *o = u;
-    }
+    let name = match text::collected(text::counted(name).iter().chain([0])) {
+        Ok(name) => name,
+        Err(s) => return s.to_raw(),
+    };
     let to = Target { buffer: wide(data), room, kind: wide(kind), returned: wide(returned) };
     let keys = [wide_s(primary), wide_s(fallback)];
-    raw(regquery::with_fallback(&mut Guest, keys, BuffPtr::of(&text).addr(), to))
+    let ask = |name: &mut Text| regquery::with_fallback(&mut Guest, keys, BuffPtr::of(name).addr(), to);
+    raw(ptr::keeping(name, ask).1)
 }
 
 /// `NTSTATUS RtlFormatCurrentUserKeyPath(PUNICODE_STRING
@@ -338,7 +333,7 @@ const IMAGE_OPTIONS: &str =
 fn image_options(path: Ptr) -> Result<Key, NtStatus> {
     let path = GuestPtr::<UnicodeString>::new(wide(path)).read();
     let n = usize::from(path.length) / 2;
-    let start = units(path.buffer.addr(), n).enumerate().filter(|&(_, u)| u == u16::from(b'\\')).last();
+    let start = text::counted(path).iter().enumerate().filter(|&(_, u)| u == u16::from(b'\\')).last();
     let start = start.map_or(0, |(i, _)| i + 1);
     if start == n {
         return Err(NtStatus::OBJECT_NAME_NOT_FOUND);

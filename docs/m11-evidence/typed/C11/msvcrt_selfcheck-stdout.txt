@@ -1,0 +1,2 @@
+FAIL end before begin returns NULL
+FAIL end before begin leaves the table

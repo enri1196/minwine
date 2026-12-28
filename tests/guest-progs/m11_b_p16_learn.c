@@ -388,10 +388,11 @@ static void conversions(void) {
     mbstate_t st = {0};
     S s = "abcd", at = s;
     FILL(w);
-    check("conv.mbsrtowcs_s.truncate", p_mbsrtowcs_s(&n, w, 3, &at, _TRUNCATE, &st), 80);
-    same("conv.mbsrtowcs_s.buffer", w, L"ab\0", 6);
-    check("conv.mbsrtowcs_s.count", n, 3);
-    check("conv.mbsrtowcs_s.source", OFF(at, s), 2);
+    // Not the STRUNCATE of `mbstowcs_s`: native run 52256522220 (docs/m11-evidence/typed/C20).
+    check("conv.mbsrtowcs_s.truncate", p_mbsrtowcs_s(&n, w, 3, &at, _TRUNCATE, &st), 0);
+    same("conv.mbsrtowcs_s.buffer", w, L"\0bc", 6);
+    check("conv.mbsrtowcs_s.count", n, 4);
+    check("conv.mbsrtowcs_s.source", OFF(at, s), 3);
     w[0] = 'x', b[0] = 'x';
     ERR("conv.mbstowcs_s.short", p_mbstowcs_s(&n, w, 3, s, 9), 34, 34)
     check("conv.mbstowcs_s.emptied", w[0], 0);

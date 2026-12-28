@@ -10,8 +10,8 @@
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
-    fn RtlLockHeap(heap: (crate::handle::HHeap)) -> u8;
-    fn RtlUnlockHeap(heap: (crate::handle::HHeap)) -> u8;
+    fn RtlLockHeap(heap: (guest_common::handle::HHeap)) -> u8;
+    fn RtlUnlockHeap(heap: (guest_common::handle::HHeap)) -> u8;
     fn RtlNtStatusToDosError(status: (nt_types::NtStatus)) -> crate::Win32;
     fn RtlDosPathNameToNtPathName_U_WithStatus(
         name: (crate::ptr::GuestPtr<u16>), nt: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>),

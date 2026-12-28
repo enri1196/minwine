@@ -1,0 +1,27 @@
+ints 19 [-5 6 7 ff FF 10 q %]
+floats first 39 [1.500000 -2.250000 1.000000e+010 0.0001]
+mixed 81 [str 3.14 42 -6.500000e-007 Z 1.23457e+008 -9000000000 0.667 beef  10.0|left  |+17]
+twenty 111 [1 2 3 4 5 6 7 8 9 10 1.000000 2.000000 3.000000 4.000000 5.000000 6.000000 7.000000 8.000000 9.000000 10.000000]
+odd stack 5 [1 2 3]
+even stack 7 [1 2 3 4]
+star 32 [[    42|7    |3.14|  3.142e+004]]
+sizes 53 [-1 123456789ab 123456789012345 4464 1ff 2147483647 -2]
+pointer 33 [0000000000001234 0000000000000000]
+strings 39 [[abc|     right|left      |tru|wide|ab]]
+null string 8 [[(null)]]
+empty 0 []
+callee-saved registers kept yes
+1 1.000000 2 2.000000 3 3.000000 4 4.000000
+sscanf 9 a=-12 b=31 x=ff d=350 f=2.25 s=word c=! set=abc big=9876543210 n=49
+sscanf empty -1
+sscanf no match 0
+sscanf literal 2 15
+_vsnprintf short -1 abcde#
+_vsnprintf exact 4 1234e
+_vsnprintf fits 4 v2.5
+_vsnprintf size query 20
+_vscprintf 27
+fprintf 51
+vfprintf 20
+read: file|-1|0.13|k|1099511627776|3.333333e-001|abc|end
+read: 9 0.500000 va 1 2 3

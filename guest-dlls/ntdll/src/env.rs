@@ -2,199 +2,211 @@
 //! `Environment == NULL` means the process's block
 //! (`RTL_USER_PROCESS_PARAMETERS.Environment`), used under the PEB lock. A
 //! changed process block is a new allocation; the old one is freed.
+//!
+//! What the program gives is read before the lock is taken and what it gets is
+//! written after, and memory is taken and given back without it
+//! ([`hold_peb`], D1426).
 
 use guest_common::field;
 use nt_types::NtStatus;
+use nt_types::Ptr;
 use nt_types::abi::{RtlUserProcessParameters, UnicodeString};
 use rtl::env;
 
 use crate::convert::{RtlMultiByteToUnicodeN, RtlOemToUnicodeN};
 use crate::heap::VirtualRegion;
-use crate::path::{Scratch, copy_in, scratch};
-use crate::process::{RtlAcquirePebLock, RtlReleasePebLock};
-use crate::ptr::{self, GuestPtr, GuestSlice, write_ptr};
-use crate::strings::set;
-use nt_types::Ptr;
+use crate::process::hold_peb;
+use crate::ptr::{self, GuestPtr, GuestSlice, Pod};
+use crate::text::{self, Text, copied, copied_all, counted, gathered};
 
 /// Longest block followed, in units (bounds a corrupt block).
 const MAX_BLOCK_UNITS: usize = 1 << 20;
 
-/// The size in units of the block at `addr`, up to and with the final NUL.
-pub(crate) fn block_units(addr: u64) -> usize {
-    let units = GuestPtr::<u16>::new(addr);
-    let mut i = 0usize;
-    while i + 1 < MAX_BLOCK_UNITS {
-        if units.add(i).read() == 0 && units.add(i + 1).read() == 0 {
-            return i + 2;
+/// The block at `at`, up to and with the two NULs that end it. An empty one is
+/// these alone.
+fn ended<T: Pod + Default + PartialEq>(at: GuestPtr<T>) -> Option<GuestSlice<T>> {
+    let mut before_is_nul = false;
+    for i in 0..MAX_BLOCK_UNITS {
+        let is_nul = at.add(i).read() == T::default();
+        if is_nul && before_is_nul {
+            return Some(GuestSlice::new(at, i + 1));
         }
-        i += 1;
+        before_is_nul = is_nul;
     }
-    MAX_BLOCK_UNITS
+    None
 }
 
-/// The block's bytes. An empty block is a lone NUL pair.
-fn block<'a>(addr: u64) -> &'a [u8] {
-    ptr::bytes(addr, 2 * block_units(addr))
+/// The block at `at`, or its first [`MAX_BLOCK_UNITS`].
+pub(crate) fn whole(at: GuestPtr<u16>) -> GuestSlice<u16> {
+    ended(at).unwrap_or(GuestSlice::new(at, MAX_BLOCK_UNITS))
 }
 
-/// `RTL_USER_PROCESS_PARAMETERS.Environment`: the process's block.
-fn process_environment() -> GuestPtr<nt_types::Ptr> {
-    field!(ptr::process_parameters(), RtlUserProcessParameters.environment)
+/// `block` as `rtl::env` reads it.
+fn view<'a>(block: GuestSlice<u16>) -> &'a [u8] {
+    ptr::bytes(block.ptr().addr(), block.byte_len()) // raw-address: `ptr::bytes` has numbers
 }
 
-/// The process's block, or `env` if given.
-fn which(env: u64) -> u64 {
-    if env != 0 { env } else { nt_types::wide(process_environment().read()) }
+/// `RTL_USER_PROCESS_PARAMETERS.Environment`: where the process's block is, for
+/// the holder of the PEB lock.
+fn process_environment() -> GuestPtr<GuestPtr<u16>> {
+    field!(ptr::process_parameters(), RtlUserProcessParameters.environment).cast()
 }
 
-/// The units of a `UNICODE_STRING` (an odd last byte left out), copied
-/// into a heap scratch buffer.
-fn name_units(s: UnicodeString) -> Option<Scratch> {
-    let n = s.length as usize / 2;
-    let mut out = scratch(n)?;
-    GuestSlice::new(GuestPtr::from(s.buffer), n).read_into(&mut out);
-    Some(out)
+/// The process's block, for the holder of the PEB lock; an empty one if there is
+/// none.
+fn process_block() -> GuestSlice<u16> {
+    static EMPTY: [u16; 2] = [0; 2];
+    let at = process_environment().read();
+    whole(if at.is_null() { ptr::start_of(&EMPTY) } else { at })
 }
 
-/// UTF-16 units of guest bytes, into a heap scratch buffer.
-fn to_units(b: &[u8]) -> Option<Scratch> {
-    let mut s = scratch(b.len() / 2)?;
-    for (i, u) in s.iter_mut().enumerate() {
-        *u = u16::from_le_bytes([b[2 * i], b[2 * i + 1]]);
-    }
-    Some(s)
+/// `RTL_USER_PROCESS_PARAMETERS.EnvironmentSize`, in bytes.
+fn environment_size() -> GuestPtr<Ptr> {
+    field!(ptr::process_parameters(), RtlUserProcessParameters.environment_size)
 }
 
-/// Find the name `n` in the block at `env`: the value's start address and
-/// units.
-fn lookup(env: u64, n: Option<Scratch>) -> Result<Option<(u64, usize)>, NtStatus> {
-    let n = n.ok_or(NtStatus::NO_MEMORY)?;
-    let b = block(env);
-    Ok(env::find(b, &n).map(|(start, len)| (env + 2 * start as u64, len)))
+/// How many units the process's block has, as far as it can be said without the
+/// PEB lock.
+fn likely_units() -> usize {
+    (environment_size().read() as usize / 2).clamp(2, MAX_BLOCK_UNITS)
 }
 
-/// The value of the variable `name` in the process's block, copied under
-/// the PEB lock; `None` without one.
-pub(crate) fn query(name: &[u16]) -> Result<Option<Scratch>, NtStatus> {
-    RtlAcquirePebLock();
-    let env = which(0);
-    let r = match env::find(block(env), name) {
-        None => Ok(None),
-        Some((start, len)) => match scratch(len) {
-            None => Err(NtStatus::NO_MEMORY),
-            Some(mut v) => {
-                GuestSlice::new(GuestPtr::new(env + 2 * start as u64), len).read_into(&mut v);
-                Ok(Some(v))
-            }
-        },
+/// The process's block, copied.
+pub(crate) fn of_process() -> Result<Text, NtStatus> {
+    gathered(|room| {
+        let _peb = hold_peb();
+        text::fit(process_block(), room)
+    })
+}
+
+/// The value of the variable `name` in the process's block; `None` without one.
+pub(crate) fn query(name: &[u16]) -> Result<Option<Text>, NtStatus> {
+    let mut found = None;
+    let value = gathered(|room| {
+        let _peb = hold_peb();
+        let block = process_block();
+        found = env::find(view(block), name);
+        let (start, len) = found.unwrap_or_default();
+        text::fit(GuestSlice::new(block.ptr().add(start), len), room)
+    })?;
+    Ok(found.map(|_| value))
+}
+
+/// The value of the variable `name` in the block `environment`, or in the
+/// process's for NULL.
+fn value_in(environment: GuestPtr<u16>, name: Text) -> Result<Text, NtStatus> {
+    let value = if environment.is_null() {
+        query(&name)?
+    } else {
+        let find = |name: &mut Text| {
+            env::find(view(whole(environment)), name)
+                .map(|(start, len)| copied(GuestSlice::new(environment.add(start), len)))
+        };
+        ptr::keeping(name, find).1.transpose()?
     };
-    RtlReleasePebLock();
-    r
+    value.ok_or(NtStatus::VARIABLE_NOT_FOUND)
 }
 
 /// `NTSTATUS RtlQueryEnvironmentVariable_U(PVOID Environment, PCUNICODE_STRING Name,
-/// PUNICODE_STRING Value)`: `STATUS_BUFFER_TOO_SMALL` with `Value->Length`
-/// set to what is needed.
+/// PUNICODE_STRING Value)`: `Value->Length` is the value's, 0 without one. A
+/// buffer without room for the value and a NUL is `STATUS_BUFFER_TOO_SMALL`, and
+/// has an empty text then (native run 52290304004).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlQueryEnvironmentVariable_U(environment: Ptr, name: Ptr, value: Ptr) -> u32 {
-    let environment = nt_types::wide(environment);
-    let name = GuestPtr::<UnicodeString>::new(nt_types::wide(name));
-    let value = GuestPtr::<UnicodeString>::new(nt_types::wide(value));
-    let lock = environment == 0;
-    if lock {
-        RtlAcquirePebLock();
+pub extern "system" fn RtlQueryEnvironmentVariable_U(
+    environment: GuestPtr<u16>,
+    name: GuestPtr<UnicodeString>,
+    value: GuestPtr<UnicodeString>,
+) -> NtStatus {
+    let found = copied(counted(name.read())).and_then(|name| value_in(environment, name));
+    if found.is_err() {
+        field!(value, UnicodeString.length).write(0);
     }
-    let r = (|| {
-        let found = lookup(which(environment), name_units(name.read()))?;
-        let (at, len) = found.ok_or(NtStatus::VARIABLE_NOT_FOUND)?;
-        let mut v = value.read();
-        let bytes = 2 * len;
-        if bytes > 0xFFFE {
-            return Err(NtStatus::BUFFER_TOO_SMALL);
-        }
-        v.length = bytes as u16;
-        set(value, v);
-        if bytes > v.maximum_length as usize {
-            return Err(NtStatus::BUFFER_TOO_SMALL);
-        }
-        ptr::copy(v.buffer.addr(), at, bytes as u64);
-        if bytes + 2 <= v.maximum_length as usize {
-            GuestPtr::from(v.buffer.add(len)).write(0);
-        }
-        Ok(())
-    })();
-    if lock {
-        RtlReleasePebLock();
-    }
-    match r {
-        Ok(()) => NtStatus::SUCCESS.to_raw(),
-        Err(s) => s.to_raw(),
-    }
+    let give = |text: &mut Text| {
+        let to = value.read();
+        let length = u16::try_from(2 * text.len()).map_err(|_| NtStatus::BUFFER_TOO_SMALL)?;
+        field!(value, UnicodeString.length).write(length);
+        give_text(to.buffer.into(), usize::from(to.maximum_length) / 2, text)
+    };
+    status(found.and_then(|text| ptr::keeping(text, give).1))
 }
 
 /// `NTSTATUS RtlQueryEnvironmentVariable(PVOID Environment, PCWSTR Name, SIZE_T NameLength,
 /// PWSTR Value, SIZE_T ValueLength, PSIZE_T ReturnLength)`: lengths in
-/// units; `ReturnLength` is the value's length without the NUL.
+/// units; `ReturnLength` is the value's length without the NUL, or for a buffer
+/// that is too small what it needs with it, or 0 without a value. A buffer that
+/// is too small has an empty text then (native run 52278967522).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlQueryEnvironmentVariable(
-    environment: Ptr,
-    name: Ptr,
-    name_len: Ptr,
-    value: Ptr,
-    value_len: Ptr,
-    ret: Ptr,
-) -> u32 {
-    let environment = nt_types::wide(environment);
-    let name = nt_types::wide(name);
-    let name_len = nt_types::wide(name_len);
-    let value = nt_types::wide(value);
-    let value_len = nt_types::wide(value_len);
-    let ret = nt_types::wide(ret);
-    let lock = environment == 0;
-    if lock {
-        RtlAcquirePebLock();
+    environment: GuestPtr<u16>,
+    name: GuestPtr<u16>,
+    name_len: usize,
+    value: GuestPtr<u16>,
+    value_len: usize,
+    ret: GuestPtr<usize>,
+) -> NtStatus {
+    let found = copied(GuestSlice::new(name, name_len)).and_then(|name| value_in(environment, name));
+    if found.is_err() && !ret.is_null() {
+        ret.write(0);
     }
-    let r = (|| {
-        let n = ptr::bytes(name, 2 * name_len as usize);
-        let (at, len) = lookup(which(environment), to_units(n))?.ok_or(NtStatus::VARIABLE_NOT_FOUND)?;
-        if ret != 0 {
-            write_ptr(ret, len as u64);
+    let give = |text: &mut Text| {
+        let fits = text.len() < value_len;
+        if !ret.is_null() {
+            ret.write(text.len() + usize::from(!fits));
         }
-        if len as u64 >= value_len {
-            return Err(NtStatus::BUFFER_TOO_SMALL);
-        }
-        ptr::copy(value, at, 2 * len as u64);
-        GuestPtr::<u16>::new(value).add(len).write(0);
-        Ok(())
-    })();
-    if lock {
-        RtlReleasePebLock();
-    }
-    match r {
-        Ok(()) => NtStatus::SUCCESS.to_raw(),
-        Err(s) => s.to_raw(),
-    }
+        give_text(value, value_len, text)
+    };
+    status(found.and_then(|text| ptr::keeping(text, give).1))
 }
 
-/// A block of `units` units in fresh pages, as Windows allocates
+/// Write `text` and a NUL to the `room` units at `to`; an empty text if they are
+/// too few.
+fn give_text(to: GuestPtr<u16>, room: usize, text: &[u16]) -> Result<(), NtStatus> {
+    if text.len() < room {
+        write_text(to, text);
+        return Ok(());
+    }
+    if room != 0 {
+        to.write(0);
+    }
+    Err(NtStatus::BUFFER_TOO_SMALL)
+}
+
+fn status(r: Result<(), NtStatus>) -> NtStatus {
+    r.err().unwrap_or(NtStatus::SUCCESS)
+}
+
+/// A block of `units` units, all 0, in fresh pages, as Windows allocates
 /// environments.
-fn allocate(units: usize) -> Option<VirtualRegion> {
-    VirtualRegion::commit(2 * units as u64).ok()
+fn allocate(units: usize) -> Result<VirtualRegion, NtStatus> {
+    VirtualRegion::commit(2 * units as u64).map_err(|_| NtStatus::NO_MEMORY)
+}
+
+/// The units of a block that [`allocate`] made.
+fn start(block: &VirtualRegion) -> GuestPtr<u16> {
+    GuestPtr::new(block.addr()) // raw-address: `VirtualRegion` has numbers
 }
 
 /// Release an environment block the caller or the PEB handed back.
-fn release(block: u64) {
-    drop(VirtualRegion::from_raw(block));
+fn release(block: GuestPtr<u16>) {
+    drop(VirtualRegion::from_raw(block.addr())); // raw-address: as above
+}
+
+/// Give the program `block` at `out`, for `RtlDestroyEnvironment`.
+fn give(out: GuestPtr<GuestPtr<u16>>, block: VirtualRegion) {
+    let (block, ()) = ptr::keeping(block, |block| out.write(start(block)));
+    let _ = block.into_raw();
 }
 
 /// `NTSTATUS RtlSetEnvironmentVariable(PVOID *Environment, PCUNICODE_STRING Name,
 /// PCUNICODE_STRING Value)`: a NULL `Value` removes the variable.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetEnvironmentVariable(environment: Ptr, name: Ptr, value: Ptr) -> u32 {
-    let name = GuestPtr::<UnicodeString>::new(nt_types::wide(name));
-    let value = GuestPtr::<UnicodeString>::new(nt_types::wide(value));
-    let value = (!value.is_null()).then(|| name_units(value.read()));
-    set_variable(nt_types::wide(environment), name_units(name.read()), value)
+pub extern "system" fn RtlSetEnvironmentVariable(
+    environment: GuestPtr<GuestPtr<u16>>,
+    name: GuestPtr<UnicodeString>,
+    value: GuestPtr<UnicodeString>,
+) -> NtStatus {
+    let text = (!value.is_null()).then(|| counted(value.read()));
+    status(set_variable(environment, counted(name.read()), text))
 }
 
 /// `NTSTATUS RtlSetEnvironmentVar(PVOID *Environment, PCWSTR Name, SIZE_T
@@ -202,102 +214,146 @@ pub extern "system" fn RtlSetEnvironmentVariable(environment: Ptr, name: Ptr, va
 /// NULL `Value` removes the variable.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlSetEnvironmentVar(
-    environment: Ptr,
-    name: Ptr,
-    name_len: Ptr,
-    value: Ptr,
-    value_len: Ptr,
-) -> u32 {
-    let (name_len, value_len) = (nt_types::wide(name_len) as usize, nt_types::wide(value_len) as usize);
-    if name_len > MAX_BLOCK_UNITS || (value != 0 && value_len > MAX_BLOCK_UNITS) {
-        return NtStatus::INVALID_PARAMETER.to_raw();
+    environment: GuestPtr<GuestPtr<u16>>,
+    name: GuestPtr<u16>,
+    name_len: usize,
+    value: GuestPtr<u16>,
+    value_len: usize,
+) -> NtStatus {
+    if name_len > MAX_BLOCK_UNITS || (!value.is_null() && value_len > MAX_BLOCK_UNITS) {
+        return NtStatus::INVALID_PARAMETER;
     }
-    let value = (value != 0).then(|| copy_in(nt_types::wide(value), value_len));
-    set_variable(nt_types::wide(environment), copy_in(nt_types::wide(name), name_len), value)
+    let value = (!value.is_null()).then_some(GuestSlice::new(value, value_len));
+    status(set_variable(environment, GuestSlice::new(name, name_len), value))
 }
 
 /// Set the variable `name` to `value`, or remove it for `None`, in the block
-/// `*environment`, or the process's for NULL. A text that is itself `None`
-/// found no memory.
-fn set_variable(environment: u64, name: Option<Scratch>, value: Option<Option<Scratch>>) -> u32 {
-    let Some(nu) = name else { return NtStatus::NO_MEMORY.to_raw() };
-    if !env::valid_name(&nu) {
-        return NtStatus::INVALID_PARAMETER.to_raw();
+/// `*environment`, or in the process's for NULL. A NUL in either is refused
+/// (native run 52290304004, for a value).
+fn set_variable(
+    environment: GuestPtr<GuestPtr<u16>>,
+    name: GuestSlice<u16>,
+    value: Option<GuestSlice<u16>>,
+) -> Result<(), NtStatus> {
+    let is_set = value.is_some();
+    let texts = copied_all([value.unwrap_or(GuestSlice::new(GuestPtr::null(), 0)), name])?;
+    if !env::valid_name(&texts[1]) || texts[0].contains(&0) {
+        return Err(NtStatus::INVALID_PARAMETER);
     }
-    let vu = match value {
-        Some(None) => return NtStatus::NO_MEMORY.to_raw(),
-        Some(text) => text,
-        None => None,
-    };
-    let process = environment == 0;
-    if process {
-        RtlAcquirePebLock();
+    if environment.is_null() {
+        let [value, name] = &texts;
+        return set_in_process(name, is_set.then_some(value));
     }
-    let slot = if process { process_environment() } else { GuestPtr::new(environment) };
-    let old = slot.read();
-    let r = (|| -> Result<(), NtStatus> {
-        let b = block(nt_types::wide(old));
-        let v = vu.as_deref();
-        let units = env::set_len(b, &nu, v);
-        let mut new = allocate(units).ok_or(NtStatus::NO_MEMORY)?;
-        // The new block, still only `new`'s: its `2 * units` bytes.
-        let used = env::set(b, &nu, v, new.as_mut_bytes());
-        // The slot's environment now (the PEB's or the caller's).
-        slot.write(nt_types::narrow(new.into_raw()));
-        if process {
-            field!(ptr::process_parameters(), RtlUserProcessParameters.environment_size)
-                .write(nt_types::narrow(2 * used as u64));
-        }
-        release(nt_types::wide(old));
+    let change = |[value, name]: &mut [Text; 2]| {
+        let old = environment.read();
+        let block = copy_of(old)?;
+        let value = is_set.then_some(&**value);
+        let mut new = allocate(env::set_len(text::bytes(&block), name, value))?;
+        env::set(text::bytes(&block), name, value, new.as_mut_bytes());
+        drop(block);
+        give(environment, new);
+        release(old);
         Ok(())
-    })();
-    if process {
-        RtlReleasePebLock();
+    };
+    ptr::keeping(texts, change).1
+}
+
+/// The program's block at `at`, copied.
+fn copy_of(at: GuestPtr<u16>) -> Result<Text, NtStatus> {
+    let mut block = copied(whole(at))?;
+    // It may have changed since its end was looked for.
+    let end = block.len() - 2;
+    block[end..].fill(0);
+    Ok(block)
+}
+
+/// [`set_variable`] for the process's block.
+fn set_in_process(name: &[u16], value: Option<&[u16]>) -> Result<(), NtStatus> {
+    let mut units = env::set_len(&[], name, value) + likely_units();
+    loop {
+        let mut new = allocate(units)?;
+        let mut swap = || {
+            let _peb = hold_peb();
+            let old = process_environment().read();
+            let block = view(process_block());
+            let needed = env::set_len(block, name, value);
+            if needed > units {
+                return Err(needed);
+            }
+            let used = env::set(block, name, value, new.as_mut_bytes());
+            process_environment().write(start(&new));
+            environment_size().write(2 * used as Ptr);
+            Ok(old)
+        };
+        match swap() {
+            Ok(old) => {
+                // The process's now.
+                let _ = new.into_raw();
+                release(old);
+                return Ok(());
+            }
+            Err(needed) => units = needed,
+        }
     }
-    match r {
-        Ok(()) => NtStatus::SUCCESS.to_raw(),
-        Err(s) => s.to_raw(),
+}
+
+/// `source` with its `%NAME%` references replaced from the block `environment`,
+/// or from the process's for NULL, as far as it goes in `room` units with a NUL
+/// after it; and how many units all of it has.
+fn expanded(environment: GuestPtr<u16>, source: GuestSlice<u16>, room: usize) -> Result<(Text, usize), NtStatus> {
+    let source = copied(source)?;
+    let expand = |source: &[u16], block: GuestSlice<u16>, out: &mut [u16]| {
+        let block = view(block);
+        env::expand(source, |name| env::find(block, name), block, out)
+    };
+    let out = text::zeroed(room.saturating_sub(1))?;
+    let (mut out, (n, written)) = if environment.is_null() {
+        let mut out = out;
+        let _peb = hold_peb();
+        let ends = expand(&source, process_block(), &mut out);
+        (out, ends)
+    } else {
+        let expand = |(source, out): &mut (Text, Text)| expand(source, whole(environment), out);
+        let ((_, out), ends) = ptr::keeping((source, out), expand);
+        (out, ends)
+    };
+    out.truncate(written);
+    Ok((out, n))
+}
+
+/// Give the program what [`expanded`] made, `room` units with the NUL at `to`: is
+/// it all? A part of it stays there if not (native run 52290304004).
+fn give_expanded(to: GuestPtr<u16>, room: usize, (out, n): (&[u16], usize)) -> Result<(), NtStatus> {
+    if room != 0 && !to.is_null() {
+        write_text(to, out);
     }
+    if n < room && !to.is_null() { Ok(()) } else { Err(NtStatus::BUFFER_TOO_SMALL) }
 }
 
 /// `NTSTATUS RtlExpandEnvironmentStrings_U(PVOID Environment, PCUNICODE_STRING Source,
 /// PUNICODE_STRING Destination, PULONG ReturnedLength)`: `ReturnedLength`
 /// in bytes with the NUL.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlExpandEnvironmentStrings_U(environment: Ptr, source: Ptr, dest: Ptr, ret: Ptr) -> u32 {
-    let environment = nt_types::wide(environment);
-    let source = GuestPtr::<UnicodeString>::new(nt_types::wide(source));
-    let dest = GuestPtr::<UnicodeString>::new(nt_types::wide(dest));
-    let ret = nt_types::wide(ret);
-    let Some(su) = name_units(source.read()) else { return NtStatus::NO_MEMORY.to_raw() };
-    let lock = environment == 0;
-    if lock {
-        RtlAcquirePebLock();
-    }
-    let b = block(which(environment));
-    let d = dest.read();
-    let room = d.maximum_length as usize / 2;
-    let Some(mut out) = scratch(room) else {
-        if lock {
-            RtlReleasePebLock();
-        }
-        return NtStatus::NO_MEMORY.to_raw();
+pub extern "system" fn RtlExpandEnvironmentStrings_U(
+    environment: GuestPtr<u16>,
+    source: GuestPtr<UnicodeString>,
+    dest: GuestPtr<UnicodeString>,
+    ret: GuestPtr<u32>,
+) -> NtStatus {
+    let (source, to) = (counted(source.read()), dest.read());
+    let room = usize::from(to.maximum_length) / 2;
+    let give = |(out, n): (Text, usize)| {
+        let write = |out: &mut Text| {
+            if !ret.is_null() {
+                ret.write(2 * (n as u32 + 1));
+            }
+            give_expanded(to.buffer.into(), room, (out, n))?;
+            field!(dest, UnicodeString.length).write(2 * n as u16);
+            Ok(())
+        };
+        ptr::keeping(out, write).1
     };
-    let n = env::expand(&su, |name| env::find(b, name), b, &mut out);
-    if lock {
-        RtlReleasePebLock();
-    }
-    if ret != 0 {
-        ptr::write_u32(ret, 2 * (n as u32 + 1));
-    }
-    if n + 1 > room || 2 * n > 0xFFFE {
-        return NtStatus::BUFFER_TOO_SMALL.to_raw();
-    }
-    let to = GuestPtr::from(d.buffer);
-    GuestSlice::new(to, n).copy_from(&out[..n]);
-    to.add(n).write(0);
-    set(dest, UnicodeString { length: 2 * n as u16, ..d });
-    NtStatus::SUCCESS.to_raw()
+    status(expanded(environment, source, room).and_then(give))
 }
 
 /// `NTSTATUS RtlExpandEnvironmentStrings(PVOID Environment, PCWSTR Source,
@@ -308,104 +364,114 @@ pub extern "system" fn RtlExpandEnvironmentStrings_U(environment: Ptr, source: P
 /// `runtime.dll`) finds it by walking ntdll's exports.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlExpandEnvironmentStrings(
-    environment: Ptr,
-    source: Ptr,
-    source_len: Ptr,
-    dest: Ptr,
-    dest_len: Ptr,
-    ret: Ptr,
-) -> u32 {
-    let environment = nt_types::wide(environment);
-    let source = nt_types::wide(source);
-    let source_len = nt_types::wide(source_len);
-    let dest = nt_types::wide(dest);
-    let dest_len = nt_types::wide(dest_len);
-    let ret = nt_types::wide(ret);
-    let n = source_len as usize;
-    if n > MAX_BLOCK_UNITS || (source == 0 && n != 0) {
-        return NtStatus::INVALID_PARAMETER.to_raw();
+    environment: GuestPtr<u16>,
+    source: GuestPtr<u16>,
+    source_len: usize,
+    dest: GuestPtr<u16>,
+    dest_len: usize,
+    ret: GuestPtr<usize>,
+) -> NtStatus {
+    if source_len > MAX_BLOCK_UNITS || (source.is_null() && source_len != 0) {
+        return NtStatus::INVALID_PARAMETER;
     }
-    let Some(su) = to_units(ptr::bytes(source, 2 * n)) else { return NtStatus::NO_MEMORY.to_raw() };
-    let room = (dest_len as usize).min(MAX_BLOCK_UNITS);
-    let Some(mut out) = scratch(room) else { return NtStatus::NO_MEMORY.to_raw() };
-    let lock = environment == 0;
-    if lock {
-        RtlAcquirePebLock();
-    }
-    let b = block(which(environment));
-    let n = env::expand(&su, |name| env::find(b, name), b, &mut out);
-    if lock {
-        RtlReleasePebLock();
-    }
-    if ret != 0 {
-        ptr::write_ptr(ret, n as u64 + 1);
-    }
-    if n + 1 > room || dest == 0 {
-        return NtStatus::BUFFER_TOO_SMALL.to_raw();
-    }
-    let to = GuestPtr::<u16>::new(dest);
-    GuestSlice::new(to, n).copy_from(&out[..n]);
-    to.add(n).write(0);
-    NtStatus::SUCCESS.to_raw()
+    let room = dest_len.min(MAX_BLOCK_UNITS);
+    let give = |(out, n): (Text, usize)| {
+        let write = |out: &mut Text| {
+            if !ret.is_null() {
+                ret.write(n + 1);
+            }
+            give_expanded(dest, room, (out, n))
+        };
+        ptr::keeping(out, write).1
+    };
+    status(expanded(environment, GuestSlice::new(source, source_len), room).and_then(give))
+}
+
+/// Write `text` and a NUL at `to`.
+fn write_text(to: GuestPtr<u16>, text: &[u16]) {
+    GuestSlice::new(to, text.len()).copy_from(text);
+    to.add(text.len()).write(0);
 }
 
 /// `NTSTATUS RtlCreateEnvironment(BOOLEAN CloneCurrentEnvironment, PVOID *Environment)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCreateEnvironment(clone: u8, environment: Ptr) -> u32 {
-    RtlCreateEnvironmentEx(0, environment, if clone != 0 { 0 } else { CREATE_EMPTY })
+pub extern "system" fn RtlCreateEnvironment(clone: u8, environment: GuestPtr<GuestPtr<u16>>) -> NtStatus {
+    RtlCreateEnvironmentEx(GuestPtr::null(), environment, if clone != 0 { 0 } else { CREATE_EMPTY })
 }
 
 /// `RTL_CREATE_ENVIRONMENT_TRANSLATE`: the source has ANSI characters.
 const CREATE_TRANSLATE: u32 = 1;
 /// `RTL_CREATE_ENVIRONMENT_TRANSLATE_FROM_OEM`: with it, OEM ones.
 const CREATE_FROM_OEM: u32 = 2;
+const CREATE_TRANSLATED_OEM: u32 = CREATE_TRANSLATE | CREATE_FROM_OEM;
 /// `RTL_CREATE_ENVIRONMENT_EMPTY`.
 const CREATE_EMPTY: u32 = 4;
 
 /// `NTSTATUS RtlCreateEnvironmentEx(PVOID SourceEnvironment, PVOID
 /// *Environment, ULONG Flags)`: a copy of the source, or of the process's
-/// block for NULL. phnt has the flags; an unknown one and
-/// `TRANSLATE_FROM_OEM` without `TRANSLATE` are taken (run 52106714478, D1416),
-/// and change nothing (inferred). The process's own block is never translated.
+/// block for NULL. phnt has the flags. `TRANSLATE` wants a source and `EMPTY`
+/// none, or they are `STATUS_INVALID_PARAMETER_MIX`; an unknown flag, both of
+/// these and `TRANSLATE_FROM_OEM` without `TRANSLATE` are
+/// `STATUS_INVALID_PARAMETER_3` (native runs 52290304004 and 52296322397).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCreateEnvironmentEx(source: Ptr, environment: Ptr, flags: u32) -> u32 {
-    let (source, environment) = (nt_types::wide(source), nt_types::wide(environment));
-    let new = if flags & CREATE_EMPTY != 0 {
-        allocate(2)
-    } else if source != 0 && flags & CREATE_TRANSLATE != 0 {
-        translated(source, flags & CREATE_FROM_OEM != 0)
-    } else {
-        let lock = source == 0;
-        if lock {
-            RtlAcquirePebLock();
+pub extern "system" fn RtlCreateEnvironmentEx(
+    source: GuestPtr<u16>,
+    environment: GuestPtr<GuestPtr<u16>>,
+    flags: u32,
+) -> NtStatus {
+    let made = match (flags, source.is_null()) {
+        (0, true) => block_of_process(),
+        (0, false) => {
+            // Without its two NULs: the new pages have them, whatever becomes of
+            // the source meanwhile.
+            let units = whole(source).len() - 2;
+            block_from(GuestSlice::new(source, units))
         }
-        let source = which(source);
-        let units = block_units(source);
-        let new = allocate(units);
-        if let Some(new) = &new {
-            ptr::copy(new.addr(), source, 2 * units as u64);
-        }
-        if lock {
-            RtlReleasePebLock();
-        }
-        new
+        (CREATE_TRANSLATE | CREATE_TRANSLATED_OEM, false) => translated(source.cast(), flags & CREATE_FROM_OEM != 0),
+        (CREATE_EMPTY, true) => allocate(2),
+        (CREATE_TRANSLATE | CREATE_TRANSLATED_OEM | CREATE_EMPTY, _) => Err(NtStatus::INVALID_PARAMETER_MIX),
+        _ => Err(NtStatus::INVALID_PARAMETER_3),
     };
-    let Some(new) = new else { return NtStatus::NO_MEMORY.to_raw() };
-    // The caller's, for `RtlDestroyEnvironment`.
-    write_ptr(environment, new.into_raw());
-    NtStatus::SUCCESS.to_raw()
+    status(made.map(|block| give(environment, block)))
+}
+
+/// A block with the program's `units`, and the two NULs that end it.
+fn block_from(units: GuestSlice<u16>) -> Result<VirtualRegion, NtStatus> {
+    let block = allocate(units.len() + 2)?;
+    // In place: the pages are not the program's yet.
+    let copy = |block: &mut VirtualRegion| ptr::copy(block.addr(), units.ptr().addr(), units.byte_len() as u64); // raw-address: `ptr::copy` has numbers
+    Ok(ptr::keeping(block, copy).0)
+}
+
+/// A new block like the process's.
+fn block_of_process() -> Result<VirtualRegion, NtStatus> {
+    let mut units = likely_units();
+    loop {
+        let new = allocate(units)?;
+        let needed = {
+            let _peb = hold_peb();
+            let block = process_block();
+            if block.len() <= units {
+                ptr::copy(new.addr(), block.ptr().addr(), block.byte_len() as u64); // raw-address: as above
+            }
+            block.len()
+        };
+        if needed <= units {
+            return Ok(new);
+        }
+        units = needed;
+    }
 }
 
 /// The UTF-16 block of the ANSI, or OEM, block at `source`.
-fn translated(source: u64, oem: bool) -> Option<VirtualRegion> {
-    let bytes = GuestPtr::<u8>::new(source);
-    let ends = |i: &usize| bytes.add(*i).read() == 0 && bytes.add(i + 1).read() == 0;
-    let n = (0..MAX_BLOCK_UNITS - 1).find(ends)? + 2;
-    // A character of either code page is at most a unit a byte.
-    let new = allocate(n)?;
+fn translated(source: GuestPtr<u8>, oem: bool) -> Result<VirtualRegion, NtStatus> {
+    let bytes = ended(source).ok_or(NtStatus::NO_MEMORY)?;
+    let n = bytes.len();
     let convert = if oem { RtlOemToUnicodeN } else { RtlMultiByteToUnicodeN };
-    convert(nt_types::narrow(new.addr()), 2 * n as u32, 0, nt_types::narrow(source), n as u32);
-    Some(new)
+    // A character of either code page is at most a unit a byte. Two units more
+    // end the block, whatever becomes of the source meanwhile.
+    let write = |block: &mut VirtualRegion| convert(start(block).arg(), 2 * n as u32, 0, source.arg(), n as u32);
+    Ok(ptr::keeping(allocate(n + 2)?, write).0)
 }
 
 /// `NTSTATUS RtlSetEnvironmentStrings(PCWSTR NewEnvironment, SIZE_T
@@ -413,41 +479,47 @@ fn translated(source: u64, oem: bool) -> Option<VirtualRegion> {
 /// is in bytes; Windows takes a block without its last NUL (run 52106714478,
 /// D1416), which the copy then has.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetEnvironmentStrings(new: Ptr, size: Ptr) -> u32 {
-    let (new, size) = (nt_types::wide(new), nt_types::wide(size) as usize);
-    if new == 0 || !size.is_multiple_of(2) || !(2..=2 * MAX_BLOCK_UNITS).contains(&size) {
-        return NtStatus::INVALID_PARAMETER.to_raw();
+pub extern "system" fn RtlSetEnvironmentStrings(new: GuestPtr<u16>, size: usize) -> NtStatus {
+    if new.is_null() || !size.is_multiple_of(2) || !(2..=2 * MAX_BLOCK_UNITS).contains(&size) {
+        return NtStatus::INVALID_PARAMETER;
     }
-    // Fresh pages: two NULs end the copy whatever the caller's block has.
-    let Some(copy) = allocate(size / 2 + 2) else { return NtStatus::NO_MEMORY.to_raw() };
-    ptr::copy(copy.addr(), new, size as u64);
-    RtlSetCurrentEnvironment(nt_types::narrow(copy.into_raw()), 0)
+    match block_from(GuestSlice::new(new, size / 2)) {
+        Ok(copy) => RtlSetCurrentEnvironment(GuestPtr::new(copy.into_raw()), GuestPtr::null()), // raw-address: `VirtualRegion` has numbers
+        Err(s) => s,
+    }
 }
 
 /// `NTSTATUS RtlDestroyEnvironment(PVOID Environment)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDestroyEnvironment(environment: Ptr) -> u32 {
-    let environment = nt_types::wide(environment);
+pub extern "system" fn RtlDestroyEnvironment(environment: GuestPtr<u16>) -> NtStatus {
     release(environment);
-    NtStatus::SUCCESS.to_raw()
+    NtStatus::SUCCESS
 }
 
-/// `NTSTATUS RtlSetCurrentEnvironment(PVOID Environment, PVOID *PreviousEnvironment)`
+/// `NTSTATUS RtlSetCurrentEnvironment(PVOID Environment, PVOID *PreviousEnvironment)`:
+/// the block becomes the process's; the one before is the program's then, or is
+/// freed for NULL.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetCurrentEnvironment(environment: Ptr, previous: Ptr) -> u32 {
-    let environment = nt_types::wide(environment);
-    let previous = nt_types::wide(previous);
-    RtlAcquirePebLock();
-    let slot = process_environment();
-    let old = slot.read();
-    slot.write(nt_types::narrow(environment));
-    field!(ptr::process_parameters(), RtlUserProcessParameters.environment_size)
-        .write(nt_types::narrow(2 * block_units(environment) as u64));
-    RtlReleasePebLock();
-    if previous != 0 {
-        write_ptr(previous, nt_types::wide(old));
-    } else {
-        release(nt_types::wide(old));
+pub extern "system" fn RtlSetCurrentEnvironment(
+    environment: GuestPtr<u16>,
+    previous: GuestPtr<GuestPtr<u16>>,
+) -> NtStatus {
+    // Both pointers of the program's fault here or not at all.
+    let size = whole(environment).byte_len();
+    if !previous.is_null() {
+        previous.probe_write();
     }
-    NtStatus::SUCCESS.to_raw()
+    let old = {
+        let _peb = hold_peb();
+        let old = process_environment().read();
+        process_environment().write(environment);
+        environment_size().write(size as Ptr);
+        old
+    };
+    if previous.is_null() {
+        release(old);
+    } else {
+        previous.write(old);
+    }
+    NtStatus::SUCCESS
 }

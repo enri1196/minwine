@@ -11,24 +11,24 @@
 //! Every path that reaches `ExitProcess` has its streams flushed at
 //! ucrtbase's process detach, cleanup or not (D891, native run r2
 //! `child-fl-*`: `_exit`, `_o__exit`, `_Exit`, `quick_exit` and a bare
-//! `ExitProcess` flush, `TerminateProcess` does not). The C termination runs
-//! once; a second `exit` (from an `atexit` function, or another thread) goes
-//! straight to `ExitProcess`.
+//! `ExitProcess` flush, `TerminateProcess` does not).
+//!
+//! A thread that ends the process waits for one that does so already, and for
+//! the exit functions of `_cexit` (native run C8, D1463). An exit function may
+//! call `exit` itself: that one runs the functions left and ends the process
+//! with its code. `_cexit` may be called again, for what was registered since.
 
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use nt_types::Ptr;
+use core::sync::atomic::{AtomicU32, Ordering};
 
-use guest_common::ptr;
-use guest_common::sync::CriticalSectionStorage;
+use crt_text::stdio;
+use guest_common::ptr::FnPtr;
 
 use crate::errno::State;
-use crate::imports::{ExitProcess, RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection};
-use crate::startup::{EXE_ATEXIT, EXE_QUICK_EXIT, TLS_EXIT_CALLBACK, table_addr};
-use crate::stdio;
+use crate::imports::ExitProcess;
+use crate::startup::{self, AT_QUICK_EXIT, ATEXIT};
 
-/// `CRITICAL_SECTION` guarding the onexit tables and the termination.
-static LOCK: CriticalSectionStorage = CriticalSectionStorage::new();
-static TERMINATED: AtomicBool = AtomicBool::new(false);
+/// `terminate_handler` (`eh.h`).
+pub type TerminateHandler = extern "C" fn();
 
 /// `_WRITE_ABORT_MSG`, `_CALL_REPORTFAULT`.
 const CALL_REPORTFAULT: u32 = 2;
@@ -39,22 +39,7 @@ static ABORT_BEHAVIOR: AtomicU32 = AtomicU32::new(CALL_REPORTFAULT);
 /// `FAST_FAIL_FATAL_APP_EXIT`.
 const FAST_FAIL_FATAL_APP_EXIT: u32 = 7;
 
-fn lock_addr() -> u64 {
-    LOCK.addr()
-}
-
-pub fn init() {
-    RtlInitializeCriticalSection(lock_addr());
-}
-
-pub fn lock() {
-    RtlEnterCriticalSection(lock_addr());
-}
-
-pub fn unlock() {
-    RtlLeaveCriticalSection(lock_addr());
-}
-
+/// What a way out does before the process ends.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Cleanup {
     Full,
@@ -62,49 +47,37 @@ enum Cleanup {
     None,
 }
 
-fn terminate_c(cleanup: Cleanup) {
-    terminate_c_in(State::App, cleanup);
-}
-
 /// The C termination over the one set of on-exit tables and the one stream
-/// table of both CRT states (D888); a flush's write errors go to `st`.
-fn terminate_c_in(st: State, cleanup: Cleanup) {
-    lock();
-    let first = !TERMINATED.swap(true, Ordering::AcqRel);
-    unlock();
-    if !first {
-        return;
-    }
+/// table of both CRT states (D888); a flush's write errors go to `st`. The
+/// caller holds the tables.
+fn clean_up(st: State, cleanup: Cleanup) {
     match cleanup {
         Cleanup::Full => {
-            let cb = TLS_EXIT_CALLBACK.load(Ordering::Acquire);
-            if cb != 0 {
-                ptr::call3(cb, 0, 0, 0);
-            }
-            crate::startup::_execute_onexit_table(nt_types::narrow(table_addr(&EXE_ATEXIT)));
-            stdio::flush_all_in(st);
+            startup::run_tls_callback();
+            ATEXIT.run();
+            stdio::flush_all(st);
         }
-        Cleanup::Quick => {
-            crate::startup::_execute_onexit_table(nt_types::narrow(table_addr(&EXE_QUICK_EXIT)));
-        }
+        Cleanup::Quick => AT_QUICK_EXIT.run(),
         Cleanup::None => {}
     }
 }
 
-fn end(code: i32, cleanup: Cleanup) -> ! {
-    end_in(State::App, code, cleanup)
-}
-
+/// Clean up and end the process. Another thread's `atexit` or `exit` waits for the
+/// tables until the cleaning up is done, and may get them before the process ends.
 fn end_in(st: State, code: i32, cleanup: Cleanup) -> ! {
-    terminate_c_in(st, cleanup);
-    ExitProcess(code as u32);
-    crate::ptr::fastfail(FAST_FAIL_FATAL_APP_EXIT)
+    {
+        let _tables = startup::hold_tables();
+        clean_up(st, cleanup);
+    }
+    // Not with the lock: this takes the loader's, and a thread that unloads a DLL has
+    // that one when it runs the DLL's table.
+    ExitProcess(code as u32)
 }
 
 /// `void exit(int status)`
 #[unsafe(no_mangle)]
 pub extern "C" fn exit(status: i32) -> ! {
-    end(status, Cleanup::Full)
+    end_in(State::App, status, Cleanup::Full)
 }
 
 /// `exit`'s OS-mode twin (D154, D888): the application's `atexit`
@@ -117,38 +90,36 @@ pub extern "C" fn _o_exit(status: i32) -> ! {
 /// `void _exit(int status)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _exit(status: i32) -> ! {
-    end(status, Cleanup::None)
+    end_in(State::App, status, Cleanup::None)
 }
 
 /// `void _Exit(int status)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _Exit(status: i32) -> ! {
-    end(status, Cleanup::None)
+    end_in(State::App, status, Cleanup::None)
 }
 
 /// `void quick_exit(int status)`
 #[unsafe(no_mangle)]
 pub extern "C" fn quick_exit(status: i32) -> ! {
-    end(status, Cleanup::Quick)
+    end_in(State::App, status, Cleanup::Quick)
 }
 
-/// `void _cexit(void)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _cexit() {
-    terminate_c(Cleanup::Full);
+fn cexit_in(st: State) {
+    let _tables = startup::hold_tables();
+    clean_up(st, Cleanup::Full);
 }
 
-/// `_cexit`'s OS-mode twin (D154, D888): as [`_o_exit`], then returns.
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__cexit() {
-    terminate_c_in(State::Os, Cleanup::Full);
+twin! {
+    /// `void _cexit(void)`: `exit`'s cleanup, then returns; the twin as
+    /// [`_o_exit`] (D154, D888).
+    _cexit, _o__cexit => cexit_in()
 }
 
-/// `void _c_exit(void)`
+/// `void _c_exit(void)`: no cleanup; the exit functions stay for `exit`
+/// (native run C8, D1463).
 #[unsafe(no_mangle)]
-pub extern "C" fn _c_exit() {
-    terminate_c(Cleanup::None);
-}
+pub extern "C" fn _c_exit() {}
 
 /// `unsigned int _set_abort_behavior(unsigned int flags, unsigned int mask)`
 #[unsafe(no_mangle)]
@@ -208,9 +179,8 @@ twin! {
 /// `abort` if it returns; with none, `abort`, C++'s default (Learn
 /// `terminate`, `set_terminate`).
 fn terminate_in(st: State) -> ! {
-    let handler = st.terminate().read();
-    if handler != 0 {
-        ptr::cdecl::call0(handler);
+    if let Some(handler) = st.terminate().read().get() {
+        handler.call(());
     }
     abort_in(st)
 }
@@ -231,10 +201,10 @@ pub extern "C" fn _o_terminate() -> ! {
 /// `set_terminate` in `st` (D790): the calling thread's handler of `st`
 /// (Learn: each thread keeps its own), the previous one returned; NULL
 /// restores the default.
-fn set_terminate_in(st: State, func: u64) -> u64 {
+fn set_terminate_in(st: State, handler: FnPtr<TerminateHandler>) -> FnPtr<TerminateHandler> {
     let slot = st.terminate();
     let old = slot.read();
-    slot.write(func);
+    slot.write(handler);
     old
 }
 
@@ -242,10 +212,10 @@ twin! {
     /// `terminate_handler set_terminate(terminate_handler func)`: see
     /// [`set_terminate_in`]. The two states' handlers are separate (D888,
     /// r1 `terminate-*`).
-    set_terminate, _o_set_terminate => set_terminate_in(func: Ptr) -> u64
+    set_terminate, _o_set_terminate => set_terminate_in(handler: FnPtr<TerminateHandler>) -> FnPtr<TerminateHandler>
 }
 
-fn get_terminate_in(st: State) -> u64 {
+fn get_terminate_in(st: State) -> FnPtr<TerminateHandler> {
     st.terminate().read()
 }
 
@@ -254,5 +224,5 @@ twin! {
     /// thread's handler of the state, NULL for the default. Both start
     /// NULL here; Windows starts both set (D888: the plain function's open
     /// defect).
-    _get_terminate, _o__get_terminate => get_terminate_in() -> u64
+    _get_terminate, _o__get_terminate => get_terminate_in() -> FnPtr<TerminateHandler>
 }

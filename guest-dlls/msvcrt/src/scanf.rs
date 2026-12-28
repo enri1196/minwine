@@ -49,7 +49,7 @@ impl Source for Input {
 
     /// The last character first; C guarantees one, our buffer usually takes
     /// more.
-    fn give_back(&self, reads: impl DoubleEndedIterator<Item = Read>) {
+    fn give_back(&self, reads: &mut dyn DoubleEndedIterator<Item = Read>) {
         for r in reads.rev() {
             if !self.s.unread(&r.bytes[..usize::from(r.len)]) {
                 break;

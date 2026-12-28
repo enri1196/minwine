@@ -5,6 +5,7 @@ use crt::abi::{
     Finddata32, Finddata32i64, Finddata64, Finddata64i32, Wfinddata32, Wfinddata32i64, Wfinddata64, Wfinddata64i32,
 };
 use crt::fileinfo::{self, time32};
+use crt::printf::Unit as _;
 use guest_common::field;
 use guest_common::handle::Handle;
 use guest_common::ptr::{GuestPtr, GuestSlice};
@@ -122,18 +123,15 @@ fn fill<D: FindData>(st: impl Crt, out: GuestPtr<D>, data: &mut Win32FindDataW) 
     D::Name::store(file_codepage_in(st), to.ptr(), to.len(), name)
 }
 
-/// Learn's `errno` for a failed search, in `st`: no match is `ENOENT`.
+/// Learn's `errno` for a failed search, in `st`: no match is `ENOENT`. `_doserrno` stays
+/// (native run C11).
 fn search_error(st: impl Crt) {
-    let e = GetLastError();
-    st.os_error(e);
-    errno::set_in(
-        st,
-        match e {
-            2 | 3 | 18 => ENOENT,
-            8 => ENOMEM,
-            _ => EINVAL,
-        },
-    );
+    let e = match GetLastError() {
+        2 | 3 | 18 => ENOENT,
+        8 => ENOMEM,
+        _ => EINVAL,
+    };
+    errno::set_in(st, e);
 }
 
 /// The `intptr_t` that a search's handle is to the program; -1 is none.
@@ -158,15 +156,19 @@ pub fn find_first<D: FindData>(st: impl Crt, spec: GuestPtr<D::Name>, out: Guest
     search.into_raw().wide() as SearchHandle
 }
 
-/// `_findnext*` filling `out` (D893).
+/// `_findnext*` filling `out` (D893). A narrow one asks for the next file before it looks
+/// at `out` (native run C12).
 pub fn find_next<D: FindData>(st: impl Crt, handle: SearchHandle, out: GuestPtr<D>) -> i32 {
-    if out.is_null() || handle == -1 {
+    if matches!(handle, 0 | -1) || (D::Name::WIDE && out.is_null()) {
         return invalid::fail_in(st, -1);
     }
     let mut data = Win32FindDataW::default();
     if FindNextFileW(Handle::from_wide(handle as u64), GuestPtr::of(&mut data)) == 0 {
         search_error(st);
         return -1;
+    }
+    if out.is_null() {
+        return invalid::fail_in(st, -1);
     }
     if !fill(st, out, &mut data) {
         errno::set_in(st, EINVAL);

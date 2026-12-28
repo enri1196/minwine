@@ -472,6 +472,38 @@ fn find<U: Unit>(table: Table<U>, len: usize, name: impl Fn(usize) -> u16) -> Op
     })
 }
 
+const SHORT: usize = 40;
+
+/// A variable's name as a program gave it, read before the lock is held: what is the
+/// program's may be gone the next moment, and a fault then would leave the lock.
+struct Key<'a, S: Crt, U> {
+    len: usize,
+    short: &'a [U; SHORT],
+    long: Option<Block<S, U>>,
+}
+
+impl<'a, S: Crt, U: Unit> Key<'a, S, U> {
+    /// `None` with `ENOMEM` for a long name when there is no memory. A short name
+    /// stays where it is written first: moving it at once cost `getenv` 9 ns.
+    fn new(st: S, name: GuestPtr<U>, short: &'a mut [U; SHORT]) -> Option<Self> {
+        for len in 0..SHORT {
+            let unit = name.add(len).read();
+            if unit == U::NUL {
+                return Some(Key { len, short, long: None });
+            }
+            short[len] = unit;
+        }
+        let long = own_text(st, name)?;
+        Some(Key { len: U::length(long.ptr()), short, long: Some(long) })
+    }
+
+    /// The value of the variable in `table`.
+    fn value(&self, table: Table<U>) -> Option<GuestPtr<U>> {
+        let name = self.long.as_ref().map_or(ptr::start_of(self.short), |long| long.ptr());
+        find(table, self.len, |i| name.add(i).read().code()).map(|entry| entry.add(self.len + 1))
+    }
+}
+
 /// `st`'s table of the width, made on first use; NULL if it cannot be made. The
 /// caller holds the lock.
 fn table_held<U: EnvUnit>(st: impl Runtime) -> Table<U> {
@@ -492,9 +524,10 @@ pub fn getenv_in<U: EnvUnit>(st: impl Runtime, name: GuestPtr<U>) -> GuestPtr<U>
     if name.is_null() {
         return invalid::fail_in(st, name);
     }
-    let len = U::length(name);
+    let mut short = [U::NUL; SHORT];
+    let Some(name) = Key::new(st, name, &mut short) else { return GuestPtr::null() };
     let _held = hold(st.environment_lock());
-    find(table_held(st), len, |i| name.add(i).read().code()).map_or(GuestPtr::null(), |entry| entry.add(len + 1))
+    name.value(table_held(st)).unwrap_or(GuestPtr::null())
 }
 
 /// Run `f` on the value of the ASCII `name`, `None` when it is not defined,
@@ -511,17 +544,19 @@ pub struct NoMemory;
 
 /// A copy of the value of `name`, `None` when it is not defined.
 pub fn value_copy<S: Runtime, U: EnvUnit>(st: S, name: GuestPtr<U>) -> Result<Option<Block<S, U>>, NoMemory> {
-    let len = U::length(name);
+    let mut short = [U::NUL; SHORT];
+    let name = Key::new(st, name, &mut short).ok_or(NoMemory)?;
     let _held = hold(st.environment_lock());
-    match find(table_held(st), len, |i| name.add(i).read().code()) {
-        Some(entry) => own_text(st, entry.add(len + 1)).map(Some).ok_or(NoMemory),
+    match name.value(table_held(st)) {
+        Some(value) => own_text(st, value).map(Some).ok_or(NoMemory),
         None => Ok(None),
     }
 }
 
 /// `getenv_s` and `_wgetenv_s`: `ERANGE` for a buffer too small, without setting
 /// `errno` (native runs 52106714478 for msvcrt's wide form, D1418, and C4 for
-/// both runtimes, D1461).
+/// both runtimes, D1461). A buffer without a size, or a size without one, is an invalid
+/// parameter, and `required` then 0; a NULL name is only one that is not found (C16).
 pub fn getenv_s_in<U: EnvUnit>(
     st: impl Runtime,
     required: GuestPtr<usize>,
@@ -529,12 +564,18 @@ pub fn getenv_s_in<U: EnvUnit>(
     size: usize,
     name: GuestPtr<U>,
 ) -> i32 {
-    if required.is_null() || name.is_null() || (buffer.is_null() && size != 0) {
+    if required.is_null() {
         return invalid::fail_in(st, EINVAL);
     }
     required.write(0);
+    if buffer.is_null() != (size == 0) {
+        return invalid::fail_in(st, EINVAL);
+    }
     if size > 0 {
         buffer.write(U::NUL);
+    }
+    if name.is_null() {
+        return 0;
     }
     let value = match value_copy(st, name) {
         Ok(Some(value)) => value,
@@ -599,7 +640,9 @@ impl<S: Runtime, U: EnvUnit> Update<S, U> {
     /// the variable when the value is empty.
     fn new(st: S, old: Table<U>, text: GuestPtr<U>, name_len: usize) -> Option<Update<S, U>> {
         let replaced = find(old, name_len, |i| text.add(i).read().code()).unwrap_or(GuestPtr::null());
-        let table = Block::zeroed(st, entries(old).count() + 2)?;
+        // The program may write its table meanwhile: no more go into the new one than this.
+        let count = entries(old).count();
+        let table = Block::zeroed(st, count + 2)?;
         let added = if U::length(text) == name_len + 1 { None } else { Some(own_text(st, text)?) };
         let mut pending = added.as_ref().map(Block::ptr);
         let mut at = table.ptr();
@@ -607,7 +650,7 @@ impl<S: Runtime, U: EnvUnit> Update<S, U> {
             at.write(s);
             at = at.add(1);
         };
-        for s in entries(old) {
+        for s in entries(old).take(count) {
             // A new value takes the old one's place.
             if let Some(s) = if s == replaced { pending.take() } else { Some(s) } {
                 put(s);

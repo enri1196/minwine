@@ -205,6 +205,21 @@ pub struct SecretHeap<I>(PhantomData<fn() -> I>);
 allocator!(SecretHeap, Free::Wiped);
 
 // SAFETY: as for `Allocator` above; `GlobalAlloc` callers pass `dealloc`
+// the pointer and layout of an earlier `alloc`. oleaut32.dll's global
+// allocator, for zune-jpeg (D1490).
+unsafe impl<I: Imports> GlobalAlloc for ProcessHeap<I> {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let (size, align) = sizes(layout);
+        heap_core::allocate(&raw::<I>(), size, align, false) as *mut u8
+    }
+
+    unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
+        let (size, align) = sizes(layout);
+        heap_core::deallocate(&raw::<I>(), p as u64, size, align, Free::Plain)
+    }
+}
+
+// SAFETY: as for `Allocator` above; `GlobalAlloc` callers pass `dealloc`
 // the pointer and layout of an earlier `alloc`. bcrypt.dll's global
 // allocator (D623 item 3).
 unsafe impl<I: Imports> GlobalAlloc for SecretHeap<I> {
@@ -443,6 +458,11 @@ impl<F: Family> Block<F> {
         self.raw.get()
     }
 
+    /// The start of a fixed block, which a `T` is at.
+    pub fn start<T>(&self) -> ptr::GuestPtr<T> {
+        ptr::GuestPtr::new(self.addr())
+    }
+
     /// Resize the block to `len` bytes with `flags`; false, and the block
     /// unchanged, when it cannot be.
     pub fn reallocate(&mut self, flags: u32, len: u64) -> bool {
@@ -463,6 +483,21 @@ impl<F: Family> Block<F> {
         let raw = self.raw.get();
         core::mem::forget(self);
         raw
+    }
+
+    /// The first `T` of a fixed block (D1463).
+    pub fn ptr<T>(&self) -> ptr::GuestPtr<T> {
+        ptr::GuestPtr::new(self.addr())
+    }
+
+    /// [`into_raw`](Self::into_raw) of a fixed block, as the `T`s it holds (D1463).
+    pub fn into_ptr<T>(self) -> ptr::GuestPtr<T> {
+        ptr::GuestPtr::new(self.into_raw())
+    }
+
+    /// [`from_raw`](Self::from_raw) of a fixed block; `None` for NULL (D1463).
+    pub fn from_ptr<T>(block: ptr::GuestPtr<T>) -> Option<Self> {
+        Self::from_raw(block.addr())
     }
 }
 
@@ -508,6 +543,11 @@ impl<I: Imports> SecretBlock<I> {
     /// The block's guest address.
     pub fn addr(&self) -> u64 {
         self.block.addr()
+    }
+
+    /// The start of the block, which a `T` is at.
+    pub fn start<T>(&self) -> ptr::GuestPtr<T> {
+        self.block.start()
     }
 
     /// Hand the block to the object that owns it.

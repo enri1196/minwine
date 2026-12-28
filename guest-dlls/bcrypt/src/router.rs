@@ -19,10 +19,10 @@
 //!   provider fails ([`destroy`]).
 //! - No lock is held across a provider call (D641 item 8).
 
-use crate::handle::{HBcryptAlg, HBcryptHash, HBcryptKey, HBcryptSecret, HModule, HProvider, HandleValue, Padding};
+use crate::handle::{HBcryptHash, HBcryptKey, HBcryptSecret, HModule, HProvider, HandleValue, Padding};
 use crate::imports::{self as im, SecretBlock};
 use crate::key::Args;
-use crate::ptr::{self, Entry, GuestPtr, GuestSlice, Pod, args, slice_of, slice_of_mut, start_of, start_of_mut};
+use crate::ptr::{self, Entry, GuestPtr, GuestSlice, Pod, args, slice_of, slice_of_mut, start_of};
 use crate::{Get, Set, classify, tag_at};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -81,6 +81,22 @@ impl W {
     /// The provider's own handle.
     fn handle(&self) -> HProvider {
         own_handle(&self.r)
+    }
+
+    /// The wrapper's address, which is the program's handle but for an object in
+    /// the program's buffer.
+    pub fn addr(&self) -> u64 {
+        self.at.addr()
+    }
+
+    /// End an object that was just made and that the program does not have.
+    fn undo(&self) {
+        let _ = match self.r.kind {
+            Kind::Algorithm => close(self, 0),
+            Kind::Hash => destroy(self, Op::DestroyHash),
+            Kind::Key => destroy(self, Op::DestroyKey),
+            Kind::Secret => destroy(self, Op::DestroySecret),
+        };
     }
 }
 
@@ -238,13 +254,13 @@ fn algorithm_of(r: &Routed) -> Routed {
 }
 
 /// A new wrapper of `r`, its tag last; `None` when the heap is exhausted.
-/// Its handle is the program's, and [`WrapperPtr::free`] takes it back.
+/// [`WrapperPtr::free`] ends it.
 fn new_wrapper(
     r: &Routed,
     block: Option<&SecretBlock>,
     alg: Option<WrapperPtr>,
     fwd: Option<ForwarderPtr>,
-) -> Option<WrapperPtr> {
+) -> Option<W> {
     let w = WrapperPtr(GuestPtr::new(SecretBlock::new_zeroed(size_of::<Wrapper>() as u64)?.into_raw()));
     let p = w.0;
     field!(field!(p, Wrapper.head), ObjectHead.word1).store(r.kind as u32);
@@ -259,7 +275,7 @@ fn new_wrapper(
     field!(p, Wrapper.forward).store(fwd.map_or(0, |f| f.0.addr()));
     // The tag last: the wrapper is a handle only once it is whole.
     w.name();
-    Some(w)
+    Some(W { at: w, r: *r, alg, fwd })
 }
 
 /// The router's object block a wrapper held, taken back to be wiped (it
@@ -314,7 +330,7 @@ fn own_block(alg: &Routed, iface: u32, length: Option<u32>) -> Result<(GuestSlic
     };
     let (size, at, n) = cr::own_block(iface, length).ok_or(NO_MEMORY)?;
     let block = SecretBlock::new_zeroed(u64::from(size)).ok_or(NO_MEMORY)?;
-    Ok((ptr::buffer(GuestPtr::new(block.addr()).add(at as usize), n), block))
+    Ok((ptr::buffer(block.start::<u8>().add(at as usize), n), block))
 }
 
 /// The object buffer an entry hands the provider (D644 item 5, D645 items
@@ -361,7 +377,9 @@ fn make<H: HandleValue + Pod, const N: usize>(
         return INVALID_PARAMETER;
     }
     let mut h = HProvider::NULL;
-    let st = ptr::call(f, &args(GuestPtr::of(&mut h), theirs));
+    let args = args(GuestPtr::of(&mut h), theirs);
+    // The provider reads the program's memory.
+    let (block, st) = ptr::keeping(block, |_| ptr::call(f, &args));
     if st != SUCCESS {
         return st;
     }
@@ -380,14 +398,17 @@ fn make<H: HandleValue + Pod, const N: usize>(
     if let Some(alg) = alg {
         alg.update_children(|c| c + 1);
     }
-    let handle = match fwd {
-        Some(fwd) => {
-            fwd.name(wrapped);
-            fwd.0.addr()
-        }
-        None => wrapped.addr(),
+    let give = || {
+        let handle = match fwd {
+            Some(fwd) => {
+                fwd.name(wrapped.at);
+                fwd.0.addr()
+            }
+            None => wrapped.addr(),
+        };
+        out.write(H::from_wide(handle));
     };
-    out.write(H::from_wide(handle));
+    ptr::give_by(give, || wrapped.undo());
     SUCCESS
 }
 
@@ -462,19 +483,11 @@ impl cr::Provider for Image {
 
 /// The router's open (D641 item 2, D644 items 2 to 4, D645 items 6 and 7)
 /// of `alg` through `Get*Interface` at `f` of `module` (loaded once for
-/// this open), its wrapper written to `out`. A module kept already drops
+/// this open): its wrapper. A module kept already drops
 /// this open's extra loader reference; a new one is kept for the process,
 /// unless the open fails before the provider's open is called. A refused
 /// open-time property stops an open with no name.
-pub fn open(
-    out: GuestPtr<HBcryptAlg>,
-    flags: u32,
-    module: HModule,
-    f: Entry,
-    iface: u32,
-    provider: &[u16],
-    alg: &[u16],
-) -> Outcome {
+pub fn open(flags: u32, module: HModule, f: Entry, iface: u32, provider: &[u16], alg: &[u16]) -> Result<W, Outcome> {
     let new = match MODULES.with(|m| m.keep(module.wide())) {
         Ok(Retained::New) => true,
         Ok(Retained::Existing) => {
@@ -483,7 +496,7 @@ pub fn open(
         }
         Err(e) => {
             im::LdrUnloadDll(module);
-            return Outcome::of(e);
+            return Err(Outcome::of(e));
         }
     };
     let r = match cr::open(&mut Image, f.addr(), iface, provider, alg, flags) {
@@ -493,17 +506,13 @@ pub fn open(
                 MODULES.with(|m| m.forget(module.wide()));
                 im::LdrUnloadDll(module);
             }
-            return Outcome { status: e.status, stop: e.stage == Stage::Property };
+            return Err(Outcome { status: e.status, stop: e.stage == Stage::Property });
         }
     };
-    let Some(wrapped) = new_wrapper(&r, None, None, None) else {
+    new_wrapper(&r, None, None, None).ok_or_else(|| {
         undo(&r);
-        return Outcome::of(NO_MEMORY);
-    };
-    // The program's handle: BCryptCloseAlgorithmProvider takes it back
-    // ([`close`]).
-    out.write(HBcryptAlg::from_wide(wrapped.addr()));
-    Outcome::of(SUCCESS)
+        Outcome::of(NO_MEMORY)
+    })
 }
 
 /// A choice of a provider for an unnamed open (D645 item 7), kept for the
@@ -822,17 +831,16 @@ pub fn verify_signature(
     flags: u32,
 ) -> u32 {
     if w.r.iface == cng::class::ASYMMETRIC_ENCRYPTION && w.r.kind == Kind::Key {
-        let mut buf: Vec<u8> = alloc::vec![0; sig.len()];
-        let mut res = 0u32;
-        let a = Args {
-            input: sig,
-            padding: GuestPtr::null(),
-            iv: ptr::no_buffer(),
-            output: GuestSlice::new(start_of_mut(&mut buf), sig.len()),
-            result: GuestPtr::of(&mut res),
-            flags: 0,
+        let buf = match ptr::zeros(sig.len()) {
+            Ok(b) => b,
+            Err(e) => return e,
         };
-        let st = crypt(w, Dir::Encrypt, &a);
+        let mut res = 0u32;
+        let result = GuestPtr::of(&mut res);
+        let (_, st) = ptr::keeping(buf, |buf| {
+            let (padding, iv, output) = (GuestPtr::null(), ptr::no_buffer(), slice_of_mut(buf));
+            crypt(w, Dir::Encrypt, &Args { input: sig, padding, iv, output, result, flags: 0 })
+        });
         if st != SUCCESS {
             return st;
         }
@@ -893,12 +901,25 @@ fn dword_property(r: &Routed, name: &[u16]) -> Result<u32, u32> {
     if st != SUCCESS { Err(st) } else { Ok(v) }
 }
 
-/// A hash the router makes on the provider's algorithm `alg` for itself,
-/// keyed with `secret`, in its own block (D645 item 5: `ObjectLength`,
-/// then `CreateHash … obj=ext/…`): the hash's contents and its block.
-fn own_hash(alg: &Routed, secret: GuestSlice<u8>) -> Result<(Routed, SecretBlock), u32> {
+/// A hash the router makes on a provider's algorithm for itself, in its own
+/// block, which is wiped and freed after the hash is destroyed.
+struct OwnHash {
+    hash: Routed,
+    _block: SecretBlock,
+}
+
+impl Drop for OwnHash {
+    fn drop(&mut self) {
+        let _ = call(&self.hash, Op::DestroyHash, &args![own_handle(&self.hash)]);
+    }
+}
+
+/// The router's own hash on `alg`, keyed with `secret` (D645 item 5:
+/// `ObjectLength`, then `CreateHash … obj=ext/…`).
+fn own_hash(alg: &Routed, secret: GuestSlice<u8>) -> Result<OwnHash, u32> {
     let (b, block) = own_block(alg, alg.iface, None)?;
-    Ok((new_hash(alg, b, secret)?, block))
+    let (block, hash) = ptr::keeping(block, |_| new_hash(alg, b, secret));
+    Ok(OwnHash { hash: hash?, _block: block })
 }
 
 /// `CreateHash` on the provider's algorithm `alg`, keyed with `secret`, in
@@ -925,21 +946,11 @@ fn feed(hash: &Routed, parts: &[GuestSlice<u8>], out: GuestSlice<u8>) -> u32 {
     call(hash, Op::FinishHash, &args![h, out.ptr(), ptr::cb(out), 0u32])
 }
 
-/// Destroy the router's own hash, then wipe and free its block.
-fn drop_hash(hash: &Routed, block: SecretBlock) {
-    let _ = call(hash, Op::DestroyHash, &args![own_handle(hash)]);
-    drop(block);
-}
-
 /// One hash over `parts` into `out` (the router's own hash, destroyed
 /// after); the first failure.
 fn hash_once(alg: &Routed, secret: GuestSlice<u8>, parts: &[GuestSlice<u8>], out: GuestSlice<u8>) -> u32 {
     match own_hash(alg, secret) {
-        Ok((hash, block)) => {
-            let st = feed(&hash, parts, out);
-            drop_hash(&hash, block);
-            st
-        }
+        Ok(own) => ptr::keeping(own, |own| feed(&own.hash, parts, out)).1,
         Err(e) => e,
     }
 }
@@ -977,16 +988,17 @@ pub fn pbkdf2(w: &W, password: GuestSlice<u8>, salt: GuestSlice<u8>, rounds: u64
         Err(e) => return e,
     };
     let Some(n) = length.checked_add(cr::PBKDF2_EXTRA) else { return NO_MEMORY };
-    let Some(own) = SecretBlock::new_zeroed(u64::from(n)) else { return NO_MEMORY };
-    let block = ptr::buffer(GuestPtr::new(own.addr()), n);
     ptr::probe_read(password);
     ptr::probe_read(salt);
     ptr::probe_write(out);
-    let s = match ptr::copy_in(salt) {
-        Ok(s) => s,
+    let ([pw, s], mut buf) = match ptr::copies([password, salt]).and_then(|texts| Ok((texts, ptr::zeros(out.len())?))) {
+        Ok(v) => v,
         Err(e) => return e,
     };
-    let mut buf: Vec<u8> = alloc::vec![0; out.len()];
+    let Some(own) = SecretBlock::new_zeroed(u64::from(n)) else { return NO_MEMORY };
+    let block = ptr::buffer(own.start(), n);
+    // An empty password stays the program's: NULL is none.
+    let password = if pw.is_empty() { password } else { slice_of(&pw) };
     let r = cr::pbkdf2(hlen, &s, rounds, &mut buf, |parts, o| {
         let p: Vec<GuestSlice<u8>> = parts.iter().map(|x| slice_of(x)).collect();
         let hash = new_hash(&w.r, block, password)?;
@@ -994,7 +1006,7 @@ pub fn pbkdf2(w: &W, password: GuestSlice<u8>, salt: GuestSlice<u8>, rounds: u64
         let _ = call(&hash, Op::DestroyHash, &args![own_handle(&hash)]);
         if st == SUCCESS { Ok(()) } else { Err(st) }
     });
-    drop(own);
+    drop((own, pw, s));
     if r.is_ok() {
         ptr::write_secret(out.ptr(), buf);
     }
@@ -1040,25 +1052,23 @@ pub fn derive_key_capi(w: &W, aes: bool, out: GuestSlice<u8>, flags: u32) -> u32
             b2[i] ^= v[i];
         }
         let no_secret = ptr::no_buffer();
-        let (h1, k1) = match own_hash(&alg, no_secret) {
+        let h1 = match own_hash(&alg, no_secret) {
             Ok(v) => v,
             Err(e) => return e,
         };
-        let mut st = feed(&h1, &[slice_of(&b1)], slice_of_mut(&mut x[..k]));
+        let mut st = feed(&h1.hash, &[slice_of(&b1)], slice_of_mut(&mut x[..k]));
         let mut second = None;
         if st == SUCCESS {
             match own_hash(&alg, no_secret) {
-                Ok((h2, k2)) => {
-                    st = feed(&h2, &[slice_of(&b2)], slice_of_mut(&mut x[k..2 * k]));
-                    second = Some((h2, k2));
+                Ok(h2) => {
+                    st = feed(&h2.hash, &[slice_of(&b2)], slice_of_mut(&mut x[k..2 * k]));
+                    second = Some(h2);
                 }
                 Err(e) => st = e,
             }
         }
-        drop_hash(&h1, k1);
-        if let Some((h2, k2)) = second {
-            drop_hash(&h2, k2);
-        }
+        drop(h1);
+        drop(second);
         cng::hash::wipe(&mut b1);
         cng::hash::wipe(&mut b2);
         if st != SUCCESS {

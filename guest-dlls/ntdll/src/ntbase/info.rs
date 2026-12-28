@@ -5,7 +5,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::field;
 use nt_types::abi::{ClientId, IoStatusBlock, Teb};
 use nt_types::file::{access, fs_class, info_class as ic, options as opt, share};
-use nt_types::{Handle, NtStatus, Ptr, SPtr, Sysno, narrow, wide, wide_s};
+use nt_types::{Handle, NtStatus, Ptr, SPtr, Sysno, wide, wide_s};
 
 use super::{code, put};
 use crate::ptr::{addr_of, this_teb};
@@ -205,9 +205,8 @@ super::calls! {
     /// `NTSTATUS NtGetCurrentProcessorNumberEx(PPROCESSOR_NUMBER
     /// ProcessorNumber)`
     fn NtGetCurrentProcessorNumberEx raw_NtGetCurrentProcessorNumberEx(number: Ptr) {
-        let mut n = [0u8; 4];
-        crate::process::RtlGetCurrentProcessorNumberEx(narrow(addr_of(&mut n)));
-        code(put(wide(number), &n))
+        // `RtlGetCurrentProcessorNumberEx`'s: number 0 of group 0.
+        code(put(wide(number), &[0u8; 4]))
     }
     /// `NTSTATUS NtQueryInformationByName(POBJECT_ATTRIBUTES ObjectAttributes,
     /// PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation, ULONG Length,

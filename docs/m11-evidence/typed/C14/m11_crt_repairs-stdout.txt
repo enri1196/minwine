@@ -1,0 +1,58 @@
+fopen(NULL) sets errno before the handler: ok
+_read(99) sets errno before the handler: ok
+_unlink(NULL) finds no path: ok
+rename(NULL) finds no path: ok
+_mkdir(NULL) finds no path: ok
+_isatty(99): ok
+_lseek from nowhere: ok
+_stat64 of a missing file clears the structure: ok
+fopen("rbb"): ok
+fopen("NUL") is a device: ok
+a file that grew is read on: ok
+fopen("a+") takes the Ctrl+Z from the end: ok
+fopen_s lets nobody else write: ok
+_dup2 changes a console program's standard output: ok
+_close leaves it none: ok
+setlocale keeps en-US.UTF-8 and its like as written: ok
+setlocale gives the long names: ok
+setlocale("nowhere") leaves the locale: ok
+setlocale takes a list: ok
+_wcsupr by Windows' table: ok
+towupper(U+00FF): ok
+setlocale's handler runs without its lock: WRONG
+_dpoly leaves the thread's locale: ok
+the program's locale is its own: ok
+_gmtime64 half a day before 1970: ok
+_gmtime64 of its last time: ok
+_localtime64(-1) calls no handler: ok
+_gcvt_s in just enough: ok
+remquo without a quotient: ok
+strcat_s clears a string without an end: ok
+strncat_s of NULL clears: ok
+strncat_s of none of NULL: ok
+strncpy_s of none of NULL: ok
+strcpy_s leaves what fitted: ok
+strerror_s cuts without an error: ok
+a secure scan of a word into 4: ok
+a scan of nothing: ok
+_itoa in radix 37: ok
+the class of A in C: ok
+bytes of page 437 without a capital: ok
+towupper by page 437's bytes: ok
+lead bytes of UTF-8: ok
+_mbstrlen in UTF-8: ok
+strcoll of no text: ok
+the locale's Windows name: ok
+setlocale of a long text: ok
+fopen("rNN"): ok
+fgetc of a stream whose descriptor is closed: ok
+fclose of it: ok
+_setmaxstdio(8192): ok
+_setmaxstdio(3): ok
+_mkgmtime64 of 1969's last second: ok
+_mkgmtime64 out of range has the month: WRONG
+without standard handles it ends with 40
+a process without standard handles: ok
+exit in an exit function runs the rest: ok
+_exit of another thread waits for exit: WRONG
+wrong: 3

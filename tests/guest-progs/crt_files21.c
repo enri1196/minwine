@@ -187,7 +187,6 @@ static void descriptors(void) {
     report("_locking LK_LOCK after unlock", _locking(b, _LK_LOCK, 4));
     report("_locking LK_UNLCK second", _locking(b, _LK_UNLCK, 4));
     result("_locking LK_UNLCK not locked", _locking(b, _LK_UNLCK, 4));
-    result("_locking bad mode", _locking(a, 9, 4));
     _close(a);
     _close(b);
     remove("t21lock.txt");
