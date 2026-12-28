@@ -58,14 +58,14 @@ pub extern "C" fn _get_purecall_handler() -> FnPtr<PurecallHandler> {
 /// core is guest-common's, which ucrtbase's export shares (D894).
 #[unsafe(no_mangle)]
 pub extern "C" fn __std_exception_copy(from: GuestPtr<StdExceptionData>, to: GuestPtr<StdExceptionData>) {
-    guest_common::stdexcept::copy(from.addr(), to.addr(), |size| imports::malloc(size as usize).addr());
+    guest_common::stdexcept::copy(from, to, |size| imports::malloc(size).cast());
 }
 
 /// `void __std_exception_destroy(__std_exception_data *data)`: free an owned
 /// message, then `{NULL, false}`.
 #[unsafe(no_mangle)]
 pub extern "C" fn __std_exception_destroy(data: GuestPtr<StdExceptionData>) {
-    guest_common::stdexcept::destroy(data.addr(), |what| imports::free(GuestPtr::new(what)));
+    guest_common::stdexcept::destroy(data, |what| imports::free(what.cast()));
 }
 
 /// `void __telemetry_main_invoke_trigger(HINSTANCE)` (D913): a no-op. The

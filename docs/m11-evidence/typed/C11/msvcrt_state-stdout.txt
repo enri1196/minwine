@@ -1,0 +1,28 @@
+msvcrt loaded yes
+commode 0
+commode export is the imported variable yes
+commode write visible through the export yes
+lconv_init 0
+getmainargs 0
+argc 1
+argv0 names the program yes
+argv[argc] is NULL yes
+envp has entries yes
+envp entries starting with = 0
+envp USERNAME "USERNAME=runneradmin"
+envp is the environment without = entries yes
+second call gives the same arguments and environment yes
+initenv export is the imported variable yes
+initenv holds envp after startup stores it yes
+argv export is the imported variable yes
+argv export holds the table getmainargs returned last yes
+acmdln export is the imported variable yes
+acmdln is the command line yes
+mb_cur_max export is the imported variable yes
+mb_cur_max 1
+initterm
+init 1
+init 2
+initterm empty
+initterm last before first
+initterm done

@@ -1,0 +1,42 @@
+main
+by-reference no-copy yes
+by-reference value yes
+by-reference destroyed yes
+by-value copied yes
+by-value both destroyed yes
+base class yes
+second base adjusted yes
+virtual base adjusted yes
+pointer to base yes
+const pointer not matched by non-const yes
+int not matched by long; catch-all yes
+cleanup order 41 then 31 yes
+cleanup caught yes
+inner try skipped, outer caught yes
+inner try caught, continued yes
+rethrow same object yes
+rethrow destroyed once yes
+new exception from catch yes
+nested handled, then rethrow first yes
+thread created yes
+thread
+by-reference no-copy yes
+by-reference value yes
+by-reference destroyed yes
+by-value copied yes
+by-value both destroyed yes
+base class yes
+second base adjusted yes
+virtual base adjusted yes
+pointer to base yes
+const pointer not matched by non-const yes
+int not matched by long; catch-all yes
+cleanup order 41 then 31 yes
+cleanup caught yes
+inner try skipped, outer caught yes
+inner try caught, continued yes
+rethrow same object yes
+rethrow destroyed once yes
+new exception from catch yes
+nested handled, then rethrow first yes
+failures 0

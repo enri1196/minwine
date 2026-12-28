@@ -138,12 +138,12 @@ mb! {
     _mbscat_s, _mbscat_s_l => mbscat_s_in(dst: GuestPtr<u8>, size: usize, src: GuestPtr<u8>) -> i32;
     _mbschr, _mbschr_l => mbschr_in(s: GuestPtr<u8>, c: u32) -> GuestPtr<u8>;
     _mbscmp, _mbscmp_l => mbscmp_in(a: GuestPtr<u8>, b: GuestPtr<u8>) -> i32;
-    _mbscoll, _mbscoll_l => mbscmp_in(a: GuestPtr<u8>, b: GuestPtr<u8>) -> i32;
+    _mbscoll, _mbscoll_l => mbscoll_in(a: GuestPtr<u8>, b: GuestPtr<u8>) -> i32;
     _mbscpy_s, _mbscpy_s_l => mbscpy_s_in(dst: GuestPtr<u8>, size: usize, src: GuestPtr<u8>) -> i32;
     _mbscspn, _mbscspn_l => mbscspn_in(s: GuestPtr<u8>, set: GuestPtr<u8>) -> usize;
     _mbsdec, _mbsdec_l => mbsdec_in(start: GuestPtr<u8>, current: GuestPtr<u8>) -> GuestPtr<u8>;
     _mbsicmp, _mbsicmp_l => mbsicmp_in(a: GuestPtr<u8>, b: GuestPtr<u8>) -> i32;
-    _mbsicoll, _mbsicoll_l => mbsicmp_in(a: GuestPtr<u8>, b: GuestPtr<u8>) -> i32;
+    _mbsicoll, _mbsicoll_l => mbsicoll_in(a: GuestPtr<u8>, b: GuestPtr<u8>) -> i32;
     _mbsinc, _mbsinc_l => mbsinc_in(s: GuestPtr<u8>) -> GuestPtr<u8>;
     _mbslen, _mbslen_l => mbslen_in(s: GuestPtr<u8>) -> usize;
     _mbslwr, _mbslwr_l => mbslwr_in(s: GuestPtr<u8>) -> GuestPtr<u8>;

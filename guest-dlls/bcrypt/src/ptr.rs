@@ -21,12 +21,8 @@ use alloc::vec::Vec;
 #[cfg(target_arch = "x86")]
 use cng::status::INVALID_PARAMETER;
 use cng::status::NO_MEMORY;
-#[cfg(not(target_arch = "x86"))]
-use core::ffi::c_void;
-use guest_common::field;
 #[cfg(target_arch = "x86")]
 use nt_types::Ptr;
-use nt_types::abi::ExceptionRecord;
 
 use crate::handle::{HBcryptAlg, HBcryptHash, HBcryptKey, HBcryptObject, HBcryptSecret, HProvider, HandleValue};
 
@@ -131,17 +127,49 @@ pub fn with_state<T, R>(at: GuestPtr<T>, end: GuestPtr<u8>, f: impl FnOnce(&mut 
     r
 }
 
+/// `len` bytes of 0, or `STATUS_NO_MEMORY`.
+pub fn zeros(len: usize) -> Result<Vec<u8>, u32> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(len).map_err(|_| NO_MEMORY)?;
+    v.resize(len, 0);
+    Ok(v)
+}
+
 /// The bytes of the program's memory at `src` copied into a `Vec`
 /// (copy-in, D688 rule 7): touched first, so a fault there allocates
 /// nothing (D593); `STATUS_NO_MEMORY` if the heap refuses. A length of 0
 /// touches nothing.
 pub fn copy_in(src: GuestSlice<u8>) -> Result<Vec<u8>, u32> {
+    if src.is_empty() {
+        return Ok(Vec::new());
+    }
     probe_read(src);
-    let mut v = Vec::new();
-    v.try_reserve_exact(src.len()).map_err(|_| NO_MEMORY)?;
-    v.resize(src.len(), 0);
-    src.read_into(&mut v);
-    Ok(v)
+    Ok(keeping(zeros(src.len())?, |v| src.read_into(v)).0)
+}
+
+/// [`copy_in`] of several texts, in their order.
+pub fn copies<const N: usize>(from: [GuestSlice<u8>; N]) -> Result<[Vec<u8>; N], u32> {
+    let got = gather(from, |src| copy_in(src).ok());
+    if got.iter().any(Option::is_none) { Err(NO_MEMORY) } else { Ok(got.map(Option::unwrap_or_default)) }
+}
+
+/// `body` with a copy of each of `from`, copied in their order: on the stack if
+/// all are short, which takes neither the heap nor a frame of [`keeping`]'s.
+/// For texts that are not secret, as the stack's are not wiped.
+pub fn with_copies<const N: usize, R>(from: [GuestSlice<u8>; N], body: impl FnOnce([&[u8]; N]) -> R) -> Result<R, u32> {
+    const SHORT: usize = 64;
+    if from.iter().all(|text| text.len() <= SHORT) {
+        let mut short = [[0; SHORT]; N];
+        for (copy, text) in short.iter_mut().zip(from) {
+            if !text.is_empty() {
+                probe_read(text);
+                text.read_into(&mut copy[..text.len()]);
+            }
+        }
+        return Ok(body(core::array::from_fn(|i| &short[i][..from[i].len()])));
+    }
+    let (_, result) = keeping(copies(from)?, |copies| body(core::array::from_fn(|i| copies[i].as_slice())));
+    Ok(result)
 }
 
 /// `len` bytes built by `f` in an [`Answer`], then copied to `dst`.
@@ -187,129 +215,40 @@ impl Answer {
     }
 }
 
-// ------------------------------------------------------------ secrets
+// ------------------------------------------------------------ what a call owns
 
-/// A secret on its way to the program: a local of [`write_secret`]'s.
-struct Handout {
-    dst: GuestPtr<u8>,
-    secret: Vec<u8>,
+// Everything that a call has in the heap while it uses the program's memory is in the
+// `owned` of a `keeping` (D1434, D1435); `give` and `give_by` give out a new handle.
+guest_common::keeping!();
+
+/// What `each` makes of every one of `from`, in their order. Those that are made
+/// are the call's while the next one is.
+pub fn gather<A, B: Default, const N: usize>(from: [A; N], mut each: impl FnMut(A) -> B) -> [B; N] {
+    let mut got = [const { None }; N];
+    for (i, one) in from.into_iter().enumerate() {
+        let (mut all, made) = keeping(got, |_| each(one));
+        all[i] = Some(made);
+        got = all;
+    }
+    got.map(Option::unwrap_or_default)
 }
 
-impl Handout {
-    fn view(at: GuestPtr<Handout>) -> *mut Handout {
-        at.addr() as *mut Handout // raw-address: a local of ours, not the program's
-    }
+/// [`gather`] for as many as the program says, but for those that are `None`.
+pub fn collect<A, B>(from: impl Iterator<Item = A>, mut each: impl FnMut(A) -> Option<B>) -> Vec<B> {
+    from.fold(Vec::new(), |got, one| {
+        let (mut got, made) = keeping(got, |_| each(one));
+        got.extend(made);
+        got
+    })
 }
 
 /// Write `secret` at `dst`, which is touched to its end before any of it is
-/// written, and free ours, which wipes it. A fault at `dst` is the program's to
-/// handle, as on Windows, and abandons the frames of the call: [`unwound`]
-/// frees it then (D1434).
+/// written, and free ours, which wipes it.
 pub fn write_secret(dst: GuestPtr<u8>, secret: Vec<u8>) {
-    let mut handout = Handout { dst, secret };
-    let at = start_of_mut(core::slice::from_mut(&mut handout));
-    #[cfg(all(windows, not(target_arch = "x86")))]
-    // SAFETY: the stub calls `hand_out` with `at`, which outlives the call, and
-    // returns normally or is unwound with this function's frame.
-    unsafe {
-        minwine_bcrypt_hand_out(at);
-    }
-    #[cfg(all(windows, target_arch = "x86"))]
-    {
-        // `unwound` never ends the call, so there is no `Err`.
-        let _ = guarded_call32(unwound, hand_out as *const () as u64, [nt_types::narrow(at.addr())]); // raw-address: `guarded_call32` has numbers
-    }
-    #[cfg(not(windows))]
-    hand_out(at);
-}
-
-#[cfg(all(windows, not(target_arch = "x86")))]
-core::arch::global_asm!(
-    r#"
-    .text
-
-    // void minwine_bcrypt_hand_out(Handout *at): hand_out(at) under a frame whose
-    // handler runs when the frame is unwound, and finds `at` in it
-    // (HandOutFrame).
-    .globl minwine_bcrypt_hand_out
-    .def minwine_bcrypt_hand_out; .scl 2; .type 32; .endef
-    .p2align 4
-minwine_bcrypt_hand_out:
-    .seh_proc minwine_bcrypt_hand_out
-    .seh_handler {unwound}, @unwind
-    sub rsp, 0x38
-    .seh_stackalloc 0x38
-    .seh_endprologue
-    mov [rsp + 0x20], rcx
-    call {hand_out}
-    nop
-    add rsp, 0x38
-    ret
-    .seh_endproc
-"#,
-    unwound = sym unwound,
-    hand_out = sym hand_out,
-);
-
-#[cfg(all(windows, not(target_arch = "x86")))]
-unsafe extern "system" {
-    fn minwine_bcrypt_hand_out(at: GuestPtr<Handout>);
-}
-
-/// What the stub's frame has above RSP.
-#[cfg(not(target_arch = "x86"))]
-#[repr(C)]
-struct HandOutFrame {
-    /// The callee's home space.
-    _home: [u64; 4],
-    /// The stub's argument.
-    at: GuestPtr<Handout>,
-}
-#[cfg(not(target_arch = "x86"))]
-const _: () = assert!(core::mem::offset_of!(HandOutFrame, at) == 0x20);
-
-/// Write the secret of the [`Handout`] at `at`.
-extern "system" fn hand_out(at: GuestPtr<Handout>) {
-    // SAFETY: `at` is `write_secret`'s `handout`, which nothing else uses until
-    // this returns.
-    let handout = unsafe { &*Handout::view(at) };
-    probe_write(GuestSlice::new(handout.dst, handout.secret.len()));
-    write_bytes(handout.dst, &handout.secret);
-}
-
-/// The exception handler of [`hand_out`]'s frame.
-#[cfg(not(target_arch = "x86"))]
-extern "system" fn unwound(
-    record: GuestPtr<ExceptionRecord>,
-    frame: GuestPtr<HandOutFrame>,
-    _context: GuestPtr<c_void>,
-    _dispatcher: GuestPtr<c_void>,
-) -> u32 {
-    give_up(record, || field!(frame, HandOutFrame.at).read())
-}
-
-/// The exception handler of [`hand_out`]'s frame, as `Handler32` has it.
-#[cfg(target_arch = "x86")]
-extern "system" fn unwound(
-    record: Ptr,      // raw-address: `Handler32` has numbers
-    frame: Ptr,       // raw-address: as above
-    _context: Ptr,    // raw-address: as above
-    _dispatcher: Ptr, // raw-address: as above
-) -> u32 {
-    let record = GuestPtr::new(nt_types::wide(record)); // raw-address: as above
-    give_up(record, || GuestPtr::new(nt_types::wide(guarded_arg32(nt_types::wide(frame), 0)))) // raw-address: as above
-}
-
-/// Once the frame is given up, free the secret of its [`Handout`].
-fn give_up(record: GuestPtr<ExceptionRecord>, handout: impl FnOnce() -> GuestPtr<Handout>) -> u32 {
-    if field!(record, ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND != 0 {
-        let at = Handout::view(handout());
-        // SAFETY: the stub's frame has the address of `write_secret`'s
-        // `handout`, whose frame is above it and not unwound yet; the code that
-        // read it is gone.
-        drop(unsafe { core::mem::take(&mut (*at).secret) });
-    }
-    nt_types::abi::disposition::CONTINUE_SEARCH
+    keeping(secret, |secret| {
+        probe_write(GuestSlice::new(dst, secret.len()));
+        write_bytes(dst, secret);
+    });
 }
 
 /// The bytes of the program's output buffer at `output`, handed to `f`,

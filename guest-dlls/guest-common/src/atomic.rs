@@ -10,6 +10,7 @@
 
 use core::fmt;
 use core::marker::PhantomData;
+use core::sync::atomic::AtomicI32;
 
 use crate::handle::Handle;
 use crate::ptr::{self, FnPtr, GuestPtr, Pod};
@@ -98,6 +99,21 @@ impl<T: Word> GuestPtr<T> {
     pub fn store(self, v: T) {
         T::store_at(self.addr(), v);
     }
+}
+
+impl<T> GuestPtr<GuestPtr<T>> {
+    /// `new` in place of `old` in an object of the program's, and `Ok`; or the
+    /// pointer that is there instead, left alone (D1463): a text that the first
+    /// of several threads makes.
+    pub fn compare_exchange_seen(self, old: GuestPtr<T>, new: GuestPtr<T>) -> Result<(), GuestPtr<T>> {
+        ptr::cas_ptr_seen(self.addr(), old.addr(), new.addr()).map_err(GuestPtr::new)
+    }
+}
+
+/// Where an `int` of the DLL's own is, for a program that reads and writes it:
+/// `_fmode`, `_timezone` (D1463).
+pub fn variable(v: &'static AtomicI32) -> GuestPtr<i32> {
+    GuestPtr::new(v.as_ptr() as u64)
 }
 
 /// A [`Word`] in a DLL's own `static` that several threads use at once

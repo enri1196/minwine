@@ -4,13 +4,13 @@
 # One `<dll> <pointers made> <raw addresses>` line each, sorted.
 advapi32 5 53
 avrt 0 2
-bcrypt 35 129
+bcrypt 21 119
 bcryptprimitives 0 5
 cfgmgr32 0 0
 combase 31 112
 comctl32 77 304
 comdlg32 13 89
-crt-text 14 75
+crt-text 12 74
 crypt32 33 97
 cryptsp 0 0
 dbghelp 16 49
@@ -33,6 +33,7 @@ mmdevapi 31 83
 mpr 0 0
 msi 1 39
 ncrypt 0 0
+ntdll 533 5270
 ntdsapi 2 9
 ole32 30 98
 oleaut32 49 160
@@ -46,10 +47,11 @@ setupapi 1 15
 shell32 33 84
 shfolder 0 0
 tbs 1 11
+ucrtbase 0 7
 userenv 0 0
 uxtheme 2 4
 vcruntime-eh 47 58
-vcruntime140 7 15
+vcruntime140 2 8
 vcruntime140_1 0 0
 version 0 0
 winhttp 1 18

@@ -1,0 +1,197 @@
+default.timezone: 28800
+default.daylight: 1
+default.name0: "PST"
+default.name1: "PDT"
+default.dstbias: -3600
+zone.ahead.timezone: -9000
+zone.ahead.daylight: 0
+zone.ahead.name0: "XYZ"
+zone.ahead.name1: ""
+zone.east.timezone: 18000
+zone.east.daylight: 1
+zone.east.name0: "EST"
+zone.east.name1: "EDT"
+zone.utc.timezone: 0
+zone.utc.daylight: 0
+zone.utc.name0: "UTC"
+zone.utc.name1: ""
+utc.gmtime: "1970-01-01 00:00:00 wday 4 yday 0 dst 0"
+utc.gmtime32: "1970-01-01 00:00:00 wday 4 yday 0 dst 0"
+utc.gmtime64: "1970-01-01 00:00:00 wday 4 yday 0 dst 0"
+utc.mkgmtime: 0
+utc.mkgmtime64: 0
+utc.gmtime: "1970-01-01 23:59:59 wday 4 yday 0 dst 0"
+utc.gmtime32: "1970-01-01 23:59:59 wday 4 yday 0 dst 0"
+utc.gmtime64: "1970-01-01 23:59:59 wday 4 yday 0 dst 0"
+utc.mkgmtime: 86399
+utc.mkgmtime64: 86399
+utc.gmtime: "2000-02-29 00:00:00 wday 2 yday 59 dst 0"
+utc.gmtime32: "2000-02-29 00:00:00 wday 2 yday 59 dst 0"
+utc.gmtime64: "2000-02-29 00:00:00 wday 2 yday 59 dst 0"
+utc.mkgmtime: 951782400
+utc.mkgmtime64: 951782400
+utc.gmtime: "2009-01-01 00:00:00 wday 4 yday 0 dst 0"
+utc.gmtime32: "2009-01-01 00:00:00 wday 4 yday 0 dst 0"
+utc.gmtime64: "2009-01-01 00:00:00 wday 4 yday 0 dst 0"
+utc.mkgmtime: 1230768000
+utc.mkgmtime64: 1230768000
+utc.gmtime: "2038-01-18 23:59:59 wday 1 yday 17 dst 0"
+utc.gmtime32: "2038-01-18 23:59:59 wday 1 yday 17 dst 0"
+utc.gmtime64: "2038-01-18 23:59:59 wday 1 yday 17 dst 0"
+utc.mkgmtime: 2147471999
+utc.mkgmtime64: 2147471999
+utc.last: "3000-12-31 23:59:59 wday 3 yday 364 dst 0"
+utc.before: 1
+utc.before.errno: 0
+utc.before.text: "1969-12-31 23:59:59 wday 4 yday 364 dst 0"
+utc.before32: 1
+utc.before32.errno: 0
+utc.day-before: 0
+utc.day-before.errno: 22
+utc.null: 0
+utc.null.errno: 22
+utc.mkgmtime-null: -1
+utc.mkgmtime-null.errno: 22
+utc.difftime: 60
+utc.difftime32: 1999999995
+local.localtime: "2007-03-11 01:59:59 wday 0 yday 69 dst 0"
+local.localtime32: "2007-03-11 01:59:59 wday 0 yday 69 dst 0"
+local.localtime64: "2007-03-11 01:59:59 wday 0 yday 69 dst 0"
+local.mktime: 1173596399
+local.mktime32: 1173596399
+local.mktime64: 1173596399
+local.localtime: "2007-03-11 03:00:00 wday 0 yday 69 dst 1"
+local.localtime32: "2007-03-11 03:00:00 wday 0 yday 69 dst 1"
+local.localtime64: "2007-03-11 03:00:00 wday 0 yday 69 dst 1"
+local.mktime: 1173596400
+local.mktime32: 1173596400
+local.mktime64: 1173596400
+local.localtime: "2007-11-04 01:59:59 wday 0 yday 307 dst 1"
+local.localtime32: "2007-11-04 01:59:59 wday 0 yday 307 dst 1"
+local.localtime64: "2007-11-04 01:59:59 wday 0 yday 307 dst 1"
+local.mktime: 1194155999
+local.mktime32: 1194155999
+local.mktime64: 1194155999
+local.localtime: "2007-11-04 01:00:00 wday 0 yday 307 dst 0"
+local.localtime32: "2007-11-04 01:00:00 wday 0 yday 307 dst 0"
+local.localtime64: "2007-11-04 01:00:00 wday 0 yday 307 dst 0"
+local.mktime: 1194156000
+local.mktime32: 1194156000
+local.mktime64: 1194156000
+local.july: 1183564800
+local.july.dst: 1
+local.january: 1167930000
+local.january.dst: 0
+make.value: 1706749201
+make.fields: "2024-02-01 01:00:01 wday 4 yday 31 dst 0"
+make.last32: 2147471999
+make.past32: 2147472000
+make.past32-as-64: 2147483648
+make.1960: -1
+make.null: -1
+make.null.errno: 22
+text.asctime: "Mon Feb 07 05:04:09 1994\0a"
+text.wasctime: L"Mon Feb 07 05:04:09 1994\000a"
+text.asctime-null: 0
+text.asctime-null.errno: 22
+text.wasctime-null: 0
+text.wasctime-null.errno: 22
+text.ctime: "Sun Sep 09 01:46:40 2001\0a"
+text.ctime32: "Sun Sep 09 01:46:40 2001\0a"
+text.ctime64: "Fri Jan 01 00:00:00 2100\0a"
+text.wctime: L"Sun Sep 09 01:46:40 2001\000a"
+text.wctime32: L"Sun Sep 09 01:46:40 2001\000a"
+text.wctime64: L"Fri Jan 01 00:00:00 2100\000a"
+text.one-buffer: yes
+text.ctime32-negative: 0
+text.ctime32-negative.errno: 22
+text.wctime64-null: 0
+text.wctime64-null.errno: 22
+now.time64.stored: 0
+now.time.stored: 0
+now.time32.stored: 0
+now.time.near: yes
+now.time32.near: yes
+now.time.null: yes
+now.ftime32.time: yes
+now.ftime64.time: yes
+now.ftime32.timezone: 300
+now.ftime64.timezone: 300
+now.ftime.time: yes
+now.ftime64.dstflag: 0
+now.ftime32_s: 0
+now.ftime64_s: 0
+now.ftime32_s-null: 22
+now.ftime32_s-null.errno: 22
+now.ftime64_s-null: 22
+now.ftime64_s-null.errno: 22
+now.getsystime.ms: yes
+now.getsystime.minute: yes
+now.getsystime.date: yes
+set.setsystime: yes
+set.clock-stays: yes
+now.wstrdate: yes
+now.wstrtime: yes
+names.days: ":Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday"
+names.months: ":Jan:January:Feb:February:Mar:March:Apr:April:May:May:Jun:June:Jul:July:Aug:August:Sep:September:Oct:October:Nov:November:Dec:December"
+names.wdays: L":Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday"
+names.wmonths: L":Jan:January:Feb:February:Mar:March:Apr:April:May:May:Jun:June:Jul:July:Aug:August:Sep:September:Oct:October:Nov:November:Dec:December"
+names.strftime: 21
+names.strftime.text: "Monday Feb 07 1994 AM"
+names.wcsftime: 24
+names.wcsftime.text: L"Mon February 05 02/07/94"
+names.strftime-short: 0
+old.block.strings-at: 704
+old.block.language: 1033
+old.block.calendar: 1
+old.block.wednesday: "Wednesday"
+old.block.time: "HH:mm:ss"
+old.block.wide-first: L"Sun"
+old.block.wide-wednesday: L"Wednesday"
+old.block.wide-last: L"HH:mm:ss"
+old.own-block: "mer mercredi"
+old.own-block: "nov novembre"
+old.own-block: "12 matin"
+old.own-block: "23-11-2011"
+old.own-block: "mercredi 23 novembre 2011"
+old.own-block: "0h07"
+old.own-block: "23-11-2011 0h07"
+old.own-block: "mercredi 23 novembre 2011 0h07"
+old.own-block: "23.11.2011"
+old.picture: "23 11 11"
+old.picture: "mer nov"
+old.picture: "12:7:3 m"
+old.picture: "12:03 matin"
+old.picture: "Mnovembre"
+old.picture: "y11 y"
+old.picture: "d M 23"
+old.picture: "%23/d"
+old.its-block: "11/23/11 00:07:03"
+old.no-tm: 9
+old.no-tm.text: "no fields"
+old.no-tm.empty: 0
+old.no-tm.conversion: 0
+old.no-tm.conversion.errno: 22
+old.no-tm.conversion-text: "it is lds"
+old.no-tm.short: 0
+old.no-tm.short.errno: 34
+old.no-tm.wide: 4
+old.no-tm.wide-text: L"none"
+old.no-tm.wide-conversion: 0
+old.no-tm.wide-conversion.errno: 22
+old.asctime.february-30: 0
+old.asctime.february-30.errno: 22
+old.asctime.no-leap-year: 0
+old.asctime.no-leap-year.errno: 22
+old.asctime.leap-year: "Tue Feb 29 01:02:03 2012\0a"
+old.asctime.september-31: 0
+old.asctime.september-31.errno: 22
+old.asctime.year-10000: "Tue Sep 30 01:02:03 :000\0a"
+old.tzset.daylight: 68
+old.tzset.dstbias: -1800
+old.tzset.july: 30
+old.tzset.no-daylight: 0
+old.tzset.no-dstbias: -1800
+write.timezone: "1970-01-01 01:00:00 wday 4 yday 0 dst 0"
+missing: 0
+failures: 0

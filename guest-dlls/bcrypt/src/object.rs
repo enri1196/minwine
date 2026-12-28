@@ -10,9 +10,10 @@
 //! - [`Contents`], the parts that change (the hash state, the key and IV, the
 //!   settings, the secret, the block an object owns): only from the guard that
 //!   `lock` returns, which holds the object ([`Held`]) until it is dropped,
-//!   or from the two below;
-//! - [`NewObject`] and [`Retired`], an object that no other thread has yet,
-//!   or has any more: its contents without the lock.
+//!   or from the one below;
+//! - [`NewObject`], an object that no other thread has yet, and
+//!   [`Object::destroy`], after which none has it any more: its contents
+//!   without the lock.
 //!
 //! A handle is an address, so another object may have it as soon as this one
 //! is destroyed. Each object has a number of its own, in the upper bits of its
@@ -53,6 +54,10 @@ pub trait Layout: Sized {
     const KIND: u32;
     /// The length of `block`, which the object with contents `o` owns.
     fn block_len(o: &Contents<Self>, block: GuestPtr<u8>) -> u64;
+    /// The bytes from the object's address that its end wipes.
+    fn extent(o: &Contents<Self>) -> u32 {
+        o.used()
+    }
 }
 
 /// A hash or multi-hash object: the header, then a hash's state, whose type
@@ -79,12 +84,16 @@ impl Layout for KdfKey {
     }
 }
 
-/// A cipher key, `count` bytes of it, which owns no block.
+/// A cipher key, `count` bytes of it, which owns no block. Its whole buffer is
+/// wiped, as Windows leaves it zero to its end (D613 item 3).
 impl Layout for CipherKey {
     const TAG: u32 = tag::KEY;
     const KIND: u32 = object_kind::CIPHER_KEY;
     fn block_len(_: &Contents<CipherKey>, _: GuestPtr<u8>) -> u64 {
         0
+    }
+    fn extent(o: &Contents<CipherKey>) -> u32 {
+        o.extra().load()
     }
 }
 
@@ -147,8 +156,7 @@ pub fn block_of(bytes: GuestSlice<u8>) -> Result<Option<SecretBlock>, u32> {
         return Ok(None);
     }
     let block = SecretBlock::new(bytes.len() as u64).ok_or(NO_MEMORY)?;
-    ptr::move_bytes(GuestPtr::new(block.addr()), bytes);
-    Ok(Some(block))
+    Ok(Some(ptr::keeping(block, |block| ptr::move_bytes(block.start(), bytes)).0))
 }
 
 /// The bits of an object's second word that say its [`object_kind`], or which
@@ -338,22 +346,23 @@ impl<T> Object<T> {
         let held = Held::take(head(self.at), self.tag, self.words.kind)?;
         Ok(ObjectGuard { contents: Contents { at: self.at }, held })
     }
-
-    /// End the object: from here on its handle names nothing, and no thread has
-    /// it locked. `None` if another thread ended it first.
-    pub fn retire(self) -> Option<Retired<T>> {
-        let ObjectGuard { contents, held } = self.lock().ok()?;
-        held.end();
-        Some(Retired { contents })
-    }
 }
 
-/// `len` bytes of 0, or `STATUS_NO_MEMORY`.
-fn zeros(len: usize) -> Result<Vec<u8>, u32> {
-    let mut v = Vec::new();
-    v.try_reserve_exact(len).map_err(|_| NO_MEMORY)?;
-    v.resize(len, 0);
-    Ok(v)
+impl<T: Layout> Object<T> {
+    /// End the object, whose handle names nothing from here on: its block and its
+    /// bytes are wiped, and what is not in the program's buffer is freed.
+    /// `STATUS_INVALID_HANDLE` if another thread ended it first.
+    pub fn destroy(self) -> Result<(), u32> {
+        let ObjectGuard { contents: o, held } = self.lock()?;
+        held.end();
+        drop(o.take_block());
+        let (flags, len) = (o.flags().load(), T::extent(&o));
+        GuestSlice::new(o.at.cast::<u8>(), len as usize).wipe();
+        if flags & object_flag::PROVIDER_ALLOCATED != 0 {
+            drop(HeapBlock::from_raw(o.at.addr()));
+        }
+        Ok(())
+    }
 }
 
 /// The bytes an object uses, its tag 0, and its block's, as they were in one
@@ -363,10 +372,18 @@ pub struct Copied {
     block: Vec<u8>,
 }
 
+impl Copied {
+    /// A block for the copy to own. `STATUS_INVALID_HANDLE` for an object that is
+    /// longer than the copy's `room`: none of its kind is.
+    pub fn block_for(&self, room: u32) -> Result<Option<SecretBlock>, u32> {
+        if self.object.len() > room as usize { Err(INVALID_HANDLE) } else { block_of(ptr::slice_of(&self.block)) }
+    }
+}
+
 impl<T: Layout> Object<T> {
-    /// A copy of the object, for [`NewObject::copy_of`].
+    /// A copy of the object, for [`NewObject::describe_copy`].
     pub fn copied(self) -> Result<Copied, u32> {
-        let mut object = zeros(self.used as usize)?;
+        let mut object = ptr::zeros(self.used as usize)?;
         let (block, ()) = self.look(|o| GuestSlice::new(o.at.cast(), object.len()).read_into(&mut object))?;
         object[..size_of::<u32>()].fill(0);
         Ok(Copied { object, block })
@@ -378,7 +395,7 @@ impl<T: Layout> Object<T> {
     pub fn look<R>(self, mut also: impl FnMut(&Contents<T>) -> R) -> Result<(Vec<u8>, R), u32> {
         let mut len = self.lock()?.block().len();
         loop {
-            let mut copy = zeros(len)?;
+            let mut copy = ptr::zeros(len)?;
             let state = self.lock()?;
             let block = state.block();
             if block.len() == len {
@@ -596,42 +613,46 @@ pub struct Header {
     pub flags: u32,
     pub used: u32,
     pub provider: HBcryptAlg,
-    pub block: Option<SecretBlock>,
     pub count: u32,
     pub extra: u32,
 }
 
-/// An object being made, in the caller's buffer or a process-heap block,
-/// which is wiped and freed if the object is never published (D593).
+/// An object being made, in the caller's buffer or a process-heap block, and
+/// the block it is to own. Both are wiped and freed if the program does not get
+/// the object's handle (D593, D1435).
 pub struct NewObject<T> {
     contents: Contents<T>,
     /// The bytes from the object's address to the end of its buffer or block.
     room: u32,
     heap: Option<SecretBlock>,
+    block: Option<SecretBlock>,
 }
 
 impl<T: Layout> NewObject<T> {
     /// The object `place` says, in the program's `buffer` or a heap block of
-    /// `len` bytes; `STATUS_NO_MEMORY` if the heap refuses.
-    pub fn new(place: Place, buffer: GuestSlice<u8>, len: u32) -> Result<NewObject<T>, u32> {
+    /// `len` bytes, which owns `block`; `STATUS_NO_MEMORY` if the heap refuses.
+    pub fn new(
+        place: Place,
+        buffer: GuestSlice<u8>,
+        len: u32,
+        block: Option<SecretBlock>,
+    ) -> Result<NewObject<T>, u32> {
         let room = room(place, buffer, len);
-        match place {
-            Place::Caller(at) => Ok(NewObject::at(at, None, room)),
+        let (at, heap) = match place {
+            Place::Caller(at) => (at, None),
             Place::Heap => {
                 let b = SecretBlock::new(u64::from(len)).ok_or(NO_MEMORY)?;
-                Ok(NewObject::at(b.addr(), Some(b), room))
+                (b.addr(), Some(b))
             }
-        }
+        };
+        Ok(NewObject { contents: Contents { at: GuestPtr::new(at) }, room, heap, block })
     }
 
-    /// A process-heap block of a `T`'s size, all zero.
-    pub fn zeroed() -> Option<NewObject<T>> {
-        let b = SecretBlock::new_zeroed(size_of::<T>() as u64)?;
-        Some(NewObject::at(b.addr(), Some(b), size_of::<T>() as u32))
-    }
-
-    fn at(at: u64, heap: Option<SecretBlock>, room: u32) -> NewObject<T> {
-        NewObject { contents: Contents { at: GuestPtr::new(at) }, room, heap }
+    /// A process-heap block of a `T`'s size, all zero, which owns `block`.
+    pub fn zeroed(block: Option<SecretBlock>) -> Result<NewObject<T>, u32> {
+        let b = SecretBlock::new_zeroed(size_of::<T>() as u64).ok_or(NO_MEMORY)?;
+        let contents = Contents { at: b.start() };
+        Ok(NewObject { contents, room: size_of::<T>() as u32, heap: Some(b), block })
     }
 
     /// The bytes from the object's address to the end of its buffer or block.
@@ -644,6 +665,10 @@ impl<T: Layout> NewObject<T> {
         if self.heap.is_some() { object_flag::PROVIDER_ALLOCATED } else { 0 }
     }
 
+    fn block_addr(&self) -> u64 {
+        self.block.as_ref().map_or(0, SecretBlock::addr)
+    }
+
     /// Write the header, its tag still 0: no handle yet.
     pub fn describe(&self, h: Header) {
         let o = self.header();
@@ -654,8 +679,7 @@ impl<T: Layout> NewObject<T> {
         field!(o, ObjectHeader.busy).store(0);
         field!(o, ObjectHeader.used).store(h.used);
         field!(o, ObjectHeader.provider).store(h.provider.wide());
-        // The object's from here on: the destroy takes it back.
-        self.set_block(h.block);
+        self.block_word().store(self.block_addr());
         self.count().store(h.count);
         self.extra().store(h.extra);
     }
@@ -666,64 +690,46 @@ impl<T: Layout> NewObject<T> {
     }
 
     /// Make this one a copy of `from`, with a number and a block of its own.
-    /// The tag stays 0. `STATUS_INVALID_HANDLE`, and nothing is written, for
-    /// an object that is longer than the room: none of its kind is.
-    pub fn copy_of(&self, from: &Copied) -> Result<(), u32> {
-        if from.object.len() > self.room as usize {
-            return Err(INVALID_HANDLE);
-        }
-        let block = block_of(ptr::slice_of(&from.block))?;
+    /// The tag stays 0.
+    pub fn describe_copy(&self, from: &Copied) {
         let o = self.header();
         ptr::write_bytes(o.cast(), &from.object);
         kind_word(o).store(numbered(T::KIND));
         self.flags().store(self.flags().load() & !object_flag::PROVIDER_ALLOCATED | self.allocated());
-        // The copy's: its destroy takes it back.
-        self.set_block(block);
-        Ok(())
+        self.block_word().store(self.block_addr());
     }
 
-    /// The handle to the object, one from here on: its tag is written last,
-    /// and the object is the program's until its destroy.
-    pub fn publish<H: HandleValue>(self) -> H {
-        tag_word(self.at).store(T::TAG);
-        if let Some(b) = self.heap {
-            b.into_raw();
+    /// Have `write` make the object, and give the program its handle at `out`.
+    ///
+    /// If the program's memory is bad, nothing of the object is left (D1435): not
+    /// when it is the object's, which other threads may take away, and not when it
+    /// is `out`'s, where nobody has the handle yet.
+    pub fn give<H: HandleValue + ptr::Pod>(self, out: GuestPtr<H>, write: impl FnOnce(&NewObject<T>)) {
+        // The tag last: the object is a handle's only once it is whole.
+        let make = |new: &NewObject<T>| {
+            write(new);
+            let object = Object { at: new.at, tag: T::TAG, words: Words::at(new.at) };
+            tag_word(new.at).store(T::TAG);
+            object
+        };
+        let (new, object) = if self.heap.is_some() {
+            let object = make(&self);
+            (self, object)
+        } else {
+            ptr::keeping(self, |new| make(new))
+        };
+        // The object's from here on: its destroy takes them back.
+        for block in [new.heap, new.block].into_iter().flatten() {
+            block.into_raw();
         }
-        H::from_wide(self.contents.at.addr())
+        ptr::give(out, H::from_wide(object.at.addr()), || {
+            // Ended by another thread that had no handle: nothing is left either.
+            let _ = object.destroy();
+        });
     }
 }
 
 impl<T> Deref for NewObject<T> {
-    type Target = Contents<T>;
-    fn deref(&self) -> &Contents<T> {
-        &self.contents
-    }
-}
-
-/// An object whose handle is gone, for its destroy.
-#[must_use = "the object is still to be wiped and freed"]
-pub struct Retired<T> {
-    contents: Contents<T>,
-}
-
-impl<T> Retired<T> {
-    /// Wipe the object's first `len` bytes, and free it unless it is in the
-    /// program's buffer.
-    pub fn free(self, len: u32) {
-        let flags = self.flags().load();
-        GuestSlice::new(self.at.cast::<u8>(), len as usize).wipe();
-        if flags & object_flag::PROVIDER_ALLOCATED != 0 {
-            drop(HeapBlock::from_raw(self.at.addr()));
-        }
-    }
-
-    /// Wipe and free the object, which [`NewObject::zeroed`] made.
-    pub fn free_block(self) {
-        drop(SecretBlock::from_raw(self.at.addr(), size_of::<T>() as u64));
-    }
-}
-
-impl<T> Deref for Retired<T> {
     type Target = Contents<T>;
     fn deref(&self) -> &Contents<T> {
         &self.contents

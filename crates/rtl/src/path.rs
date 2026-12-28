@@ -39,9 +39,10 @@ pub enum PathType {
 /// Why a conversion failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PathError {
-    /// An empty name (`STATUS_OBJECT_NAME_INVALID`).
+    /// An empty name, or one whose full path does not fit `UNICODE_STRING`
+    /// (`STATUS_OBJECT_NAME_INVALID`).
     Invalid,
-    /// The result does not fit `UNICODE_STRING` (`STATUS_NAME_TOO_LONG`).
+    /// The name itself, or its NT path, does not (`STATUS_NAME_TOO_LONG`).
     TooLong,
     /// The output buffer is shorter than [`scratch_len`].
     Scratch,
@@ -62,29 +63,33 @@ fn sep(c: u16) -> bool {
     c == BS || c == FS
 }
 
-fn at(p: &[u16], i: usize) -> u16 {
-    p.get(i).copied().unwrap_or(0)
+/// The type of the path `p`.
+pub fn path_type(p: &[u16]) -> PathType {
+    type_of(p.iter().copied())
 }
 
-/// `RtlDetermineDosPathNameType_U`.
-pub fn path_type(p: &[u16]) -> PathType {
-    let (c0, c1, c2, c3) = (at(p, 0), at(p, 1), at(p, 2), at(p, 3));
-    if sep(c0) {
-        if !sep(c1) {
+/// `RtlDetermineDosPathNameType_U`: the type of the path that starts with
+/// `units`, of which it takes no more than it needs. They may end, or go on
+/// after a NUL.
+pub fn type_of(units: impl IntoIterator<Item = u16>) -> PathType {
+    let mut units = units.into_iter().take_while(|&u| u != 0);
+    let mut next = || units.next().unwrap_or(0);
+    let first = next();
+    if sep(first) {
+        if !sep(next()) {
             return PathType::Rooted;
         }
-        if c2 == DOT || c2 == QM {
-            if sep(c3) {
-                return PathType::LocalDevice;
-            }
-            if c3 == 0 {
-                return PathType::RootLocalDevice;
+        if matches!(next(), DOT | QM) {
+            match next() {
+                0 => return PathType::RootLocalDevice,
+                u if sep(u) => return PathType::LocalDevice,
+                _ => {}
             }
         }
         return PathType::UncAbsolute;
     }
-    if c0 != 0 && c1 == COLON {
-        return if sep(c2) { PathType::DriveAbsolute } else { PathType::DriveRelative };
+    if first != 0 && next() == COLON {
+        return if sep(next()) { PathType::DriveAbsolute } else { PathType::DriveRelative };
     }
     PathType::Relative
 }
@@ -228,10 +233,15 @@ impl Out<'_> {
 
 /// `RtlGetFullPathName_U`: `name` made absolute against the current
 /// directory `cwd` (a DOS path ending in `\`, as
-/// `RTL_USER_PROCESS_PARAMETERS.CurrentDirectory` holds it), into `out`.
+/// `RTL_USER_PROCESS_PARAMETERS.CurrentDirectory` holds it), into `out`. A name
+/// of spaces is as bad as an empty one (native run 52290304004), and so is one
+/// that is too long only once it is made absolute (native run 52300446164).
 pub fn full_path(name: &[u16], cwd: &[u16], out: &mut [u16]) -> Result<Full, PathError> {
-    if name.is_empty() {
+    if trim_spaces(name).is_empty() {
         return Err(PathError::Invalid);
+    }
+    if name.len() > MAX_PATH_UNITS {
+        return Err(PathError::TooLong);
     }
     if out.len() < name.len() + cwd.len() + FULL_SLACK {
         return Err(PathError::Scratch);
@@ -252,7 +262,10 @@ pub fn full_path(name: &[u16], cwd: &[u16], out: &mut [u16]) -> Result<Full, Pat
         PathType::DriveRelative => {
             if cwd_drive && ascii_upper(name[0]) == ascii_upper(cwd[0]) {
                 o.extend(cwd);
-                if !o.ends_with_sep() {
+                // `C:` alone is the directory without its separator.
+                if name.len() == 2 {
+                    o.len -= usize::from(o.len > 3 && o.ends_with_sep());
+                } else if !o.ends_with_sep() {
                     o.push(BS);
                 }
             } else {
@@ -336,8 +349,12 @@ pub fn full_path(name: &[u16], cwd: &[u16], out: &mut [u16]) -> Result<Full, Pat
         if !o.ends_with_sep() {
             o.push(BS);
         }
-    } else if last_was_dot && o.ends_with_sep() && o.len > root.max(3) {
-        o.len -= 1;
+    } else if last_was_dot {
+        o.len -= usize::from(o.ends_with_sep() && o.len > root.max(3));
+        // What is last now ends as a last component does.
+        while o.len > root && matches!(o.buf[o.len - 1], DOT | SPACE) {
+            o.len -= 1;
+        }
     }
     if unc && unc_parts == 2 && !ends_with_sep && o.ends_with_sep() && !last_was_dot {
         // `\\server\share` names the share itself, without the separator
@@ -345,7 +362,7 @@ pub fn full_path(name: &[u16], cwd: &[u16], out: &mut [u16]) -> Result<Full, Pat
         o.len -= 1;
     }
     if o.len > MAX_PATH_UNITS {
-        return Err(PathError::TooLong);
+        return Err(PathError::Invalid);
     }
     let file_part = if o.ends_with_sep() {
         None
@@ -448,6 +465,31 @@ mod tests {
             ("", Relative),
         ] {
             assert_eq!(path_type(&w(p)), t, "{p}");
+        }
+    }
+
+    /// As native run A26 has it (`docs/m11-evidence/typed`): `true` where Windows
+    /// reads the unit after `p`.
+    #[test]
+    fn a_type_takes_no_more_units_than_it_needs() {
+        for (p, more) in [
+            ("a", true),
+            (r"\\", true),
+            (r"\\?", true),
+            (r"\\.\", false),
+            (r"\\a", false),
+            ("C:", true),
+            ("C:a", false),
+            (r"C:\", false),
+            ("ab", false),
+        ] {
+            let after = core::cell::Cell::new(false);
+            let units = w(p).into_iter().chain(core::iter::from_fn(|| {
+                after.set(true);
+                None
+            }));
+            type_of(units);
+            assert_eq!(after.get(), more, "{p}");
         }
     }
 
@@ -572,7 +614,11 @@ mod tests {
             ("D:x", r"D:\x"),
             ("a:", r"a:\"),
             ("1:", r"1:\"),
-            ("C:", r"C:\work\"),
+            // Native run 52296322397, and the two with a space below.
+            ("C:", r"C:\work"),
+            ("C: ", r"C:\work\"),
+            (r" \.", r"C:\work\"),
+            (r"C:\work \.", r"C:\work"),
             ("C:.", r"C:\work"),
             ("C:..", r"C:\"),
             (".", r"C:\work"),
@@ -699,12 +745,17 @@ mod tests {
         let cwd = w(CWD);
         let mut out = [0u16; 64];
         assert_eq!(full_path(&[], &cwd, &mut out), Err(PathError::Invalid));
+        assert_eq!(full_path(&w("  "), &cwd, &mut out), Err(PathError::Invalid));
         assert_eq!(nt_path(&[], &cwd, &mut out), Err(PathError::Invalid));
         let long = w(&"x".repeat(100));
         assert_eq!(full_path(&long, &cwd, &mut out), Err(PathError::Scratch));
         let huge = w(&"a\\".repeat(20_000));
         let mut big = std::vec![0u16; scratch_len(&huge, &cwd)];
         assert_eq!(full_path(&huge, &cwd, &mut big), Err(PathError::TooLong));
+        let name = &huge[..MAX_PATH_UNITS - 1];
+        assert_eq!(full_path(name, &cwd, &mut big), Err(PathError::Invalid));
+        assert_eq!(nt_path(name, &cwd, &mut big), Err(PathError::Invalid));
+        assert_eq!(nt_path(&huge[..MAX_PATH_UNITS - 9], &cwd, &mut big), Err(PathError::TooLong));
     }
 
     /// D902: only a name with no separator and no drive is searched for.

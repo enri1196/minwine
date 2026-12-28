@@ -2,7 +2,10 @@
 //! through `guest_common::ptr`.
 
 // Shared with msvcrt.dll (D1322).
-pub use crt_text::ptr::{cstr, mxcsr, strlen};
+pub use crt_text::ptr::{cstr, mxcsr, span, strlen};
+
+// SAFETY: three pointers; any address is a value.
+unsafe impl guest_common::ptr::Pod for crate::startup::OnexitTable {}
 
 /// `__fastfail(code)`: `int 0x29` with the code in ECX ends the process
 /// with `STATUS_STACK_BUFFER_OVERRUN`, as on Windows 8 and later.

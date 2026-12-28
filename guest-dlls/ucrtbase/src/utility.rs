@@ -4,14 +4,15 @@
 use core::ffi::c_void;
 
 use crt::sort;
+use crt_text::invalid;
 use crt_text::search::{
     Compare, CompareWith, bsearch_in, bsearch_s_in, lfind_in, lfind_s_in, lsearch_in, lsearch_s_in, qsort_in,
     qsort_s_in,
 };
-use guest_common::ptr::{self, FnPtr, GuestPtr};
+use crt_text::stdio;
+use guest_common::ptr::{FnPtr, GuestPtr};
 
 use crate::errno::{self, ENOMEM, State};
-use crate::invalid;
 
 fn rand_in(st: State) -> i32 {
     let slot = st.rand();
@@ -126,7 +127,7 @@ static CLOCK_START: core::sync::atomic::AtomicI64 = core::sync::atomic::AtomicI6
 /// Called from `DLL_PROCESS_ATTACH`.
 pub fn init() {
     let mut now = 0i64;
-    crate::imports::QueryPerformanceCounter(ptr::addr_of(&mut now));
+    crate::imports::QueryPerformanceCounter(GuestPtr::of(&mut now));
     CLOCK_START.store(now, core::sync::atomic::Ordering::Relaxed);
 }
 
@@ -135,8 +136,8 @@ pub fn init() {
 #[unsafe(no_mangle)]
 pub extern "C" fn clock() -> i32 {
     let (mut now, mut freq) = (0i64, 0i64);
-    if crate::imports::QueryPerformanceCounter(ptr::addr_of(&mut now)) == 0
-        || crate::imports::QueryPerformanceFrequency(ptr::addr_of(&mut freq)) == 0
+    if crate::imports::QueryPerformanceCounter(GuestPtr::of(&mut now)) == 0
+        || crate::imports::QueryPerformanceFrequency(GuestPtr::of(&mut freq)) == 0
     {
         return -1;
     }
@@ -219,7 +220,7 @@ pub extern "C" fn _set_error_mode(mode: i32) -> i32 {
     match mode {
         0..=OUT_TO_MSGBOX => ERROR_MODE.swap(mode, core::sync::atomic::Ordering::Relaxed),
         REPORT_ERRMODE => ERROR_MODE.load(core::sync::atomic::Ordering::Relaxed),
-        _ => crate::invalid::fail_in(State::App, -1),
+        _ => invalid::fail_in(State::App, -1),
     }
 }
 
@@ -227,11 +228,9 @@ pub extern "C" fn _set_error_mode(mode: i32) -> i32 {
 /// message, file file, line line" and a blank line. `text(put, file)`
 /// writes the message (`file` false) or the file name (true) through `put`.
 fn assert_report(line: u32, text: impl Fn(&dyn Fn(&[u8]), bool)) -> ! {
-    let err = crate::stdio::__acrt_iob_func(2);
-    crate::stdio::with(err, (), |s| {
-        let put = |t: &[u8]| {
-            s.write(t.as_ptr() as u64, t.len() as u64);
-        };
+    let st = State::App;
+    stdio::with(st, stdio::stderr(st), stdio::Usage::WRITE, (), |s| {
+        let put = |t: &[u8]| _ = s.put(t);
         put(b"Assertion failed: ");
         text(&put, false);
         put(b", file ");

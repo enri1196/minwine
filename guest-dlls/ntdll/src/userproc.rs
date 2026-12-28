@@ -172,7 +172,7 @@ fn create(w: Wanted) -> Result<(), u32> {
     }
     let information = image_information(w.image)?;
     let name = GuestPtr::<UnicodeString>::new(w.image).read();
-    crate::procparams::RtlNormalizeProcessParams(narrow(w.parameters));
+    crate::procparams::RtlNormalizeProcessParams(GuestPtr::new(w.parameters));
     let mut client_id = [0 as Ptr; 2];
     let attribute = |attribute: u64, size: usize, value: u64| PsAttribute {
         attribute: narrow(attribute),

@@ -13,9 +13,9 @@
 use core::ffi::c_void;
 
 use crt::abi::{ThreadExceptionBlock, ThrowInfo};
-use guest_common::field;
-use guest_common::ptr::{FnPtr, GuestPtr};
-use nt_types::Ptr;
+#[cfg(not(target_arch = "x86"))]
+use guest_common::handle::HModule;
+use guest_common::ptr::{FnPtr, GuestPtr, write_bytes};
 use nt_types::abi::ExceptionRecord;
 
 use vcruntime_eh::Runtime;
@@ -27,7 +27,7 @@ pub struct Ucrt;
 
 impl Runtime for Ucrt {
     fn block() -> GuestPtr<ThreadExceptionBlock> {
-        GuestPtr::new(crate::errno::cxx_block())
+        crate::errno::cxx_block()
     }
     fn terminate() -> ! {
         crate::exit::terminate()
@@ -36,11 +36,11 @@ impl Runtime for Ucrt {
         crate::exit::abort()
     }
     fn se_translator() -> FnPtr<vcruntime_eh::SeTranslator> {
-        FnPtr::new(crate::cxxstate::se_translator())
+        crate::cxxstate::se_translator()
     }
     #[cfg(target_arch = "x86")]
     fn rtl_unwind(frame: GuestPtr<vcruntime_eh::eh32::Registration>, record: GuestPtr<ExceptionRecord>) {
-        imports::RtlUnwind(frame.addr(), 0, record.addr(), 0)
+        imports::RtlUnwind(frame, GuestPtr::null(), record, 0)
     }
     #[cfg(not(target_arch = "x86"))]
     fn rtl_unwind_ex(
@@ -51,21 +51,11 @@ impl Runtime for Ucrt {
         context: GuestPtr<vcruntime_eh::Context>,
         history: GuestPtr<vcruntime_eh::UnwindHistoryTable>,
     ) {
-        imports::RtlUnwindEx(
-            frame.addr(),
-            target_ip.addr(),
-            record.addr(),
-            return_value,
-            context.addr(),
-            history.addr(),
-        )
+        imports::RtlUnwindEx(frame, target_ip, record, return_value, context, history)
     }
     #[cfg(not(target_arch = "x86"))]
-    fn rtl_pc_to_file_header(
-        address: GuestPtr<c_void>,
-        base: GuestPtr<guest_common::handle::HModule>,
-    ) -> guest_common::handle::HModule {
-        guest_common::handle::HModule::from_wide(imports::RtlPcToFileHeader(address.addr(), base.addr()))
+    fn rtl_pc_to_file_header(address: GuestPtr<c_void>, base: GuestPtr<HModule>) -> HModule {
+        imports::RtlPcToFileHeader(address, base)
     }
 }
 
@@ -89,7 +79,7 @@ pub extern "system" fn __CxxFrameHandler3(
 /// C++ exception (D165); `(NULL, NULL)` is `throw;`.
 #[unsafe(no_mangle)]
 pub extern "system" fn _CxxThrowException(object: GuestPtr<c_void>, info: GuestPtr<ThrowInfo>) -> ! {
-    vcruntime_eh::throw::<Ucrt>(object, info, |record| imports::RtlRaiseException(record.addr()))
+    vcruntime_eh::throw::<Ucrt>(object, info, imports::RtlRaiseException)
 }
 
 /// `void __stdcall __CxxLongjmpUnwind(_JUMP_BUFFER *)` (D1150): what
@@ -105,27 +95,30 @@ pub extern "system" fn __CxxLongjmpUnwind(buffer: GuestPtr<vcruntime_eh::eh32::J
 /// dispatching, as vcruntime140's (D796) counts its own.
 #[unsafe(no_mangle)]
 pub extern "C" fn __uncaught_exception() -> u8 {
-    let unwinding =
-        field!(GuestPtr::<ThreadExceptionBlock>::new(crate::errno::cxx_block()), ThreadExceptionBlock.unwinding);
-    u8::from(unwinding.read() != 0)
+    u8::from(crate::cxxstate::state().uncaught() != 0)
 }
 
 /// The decorated name at `mangled`, at most [`MAX_NAME`] bytes.
 const MAX_NAME: usize = 1024;
 
+/// `malloc_func_t` and `free_func_t` (`undname.h`): the caller's heap.
+pub type MemGet = extern "C" fn(usize) -> GuestPtr<u8>;
+pub type MemFree = extern "C" fn(GuestPtr<u8>);
+/// `char *(*GetParameter)(long)`: the text of a template's parameter.
+pub type GetParameter = extern "C" fn(i32) -> GuestPtr<u8>;
+
 /// `char *__unDName(char *buffer, const char *mangled, int buflen,
 /// malloc_func_t memget, free_func_t memfree, unsigned short flags)`
-/// (D913): `crt::cxxeh::undname::symbol`'s text of `mangled`. A NULL
-/// `buffer` gets a block of the text's length and its NUL from `memget`;
-/// a given buffer holds at most `buflen - 1` bytes and a NUL. NULL for a
-/// name outside the grammar the undecorator reads, an unsupported flag,
-/// a NULL `mangled` or `memget`, or a failed allocation (inferred: the
-/// failure answers are not observed).
+/// (D913): see [`undname`].
 #[unsafe(no_mangle)]
-pub extern "C" fn __unDName(buffer: Ptr, mangled: Ptr, buflen: i32, memget: Ptr, _memfree: Ptr, flags: u16) -> u64 {
-    let buffer = nt_types::wide(buffer);
-    let mangled = nt_types::wide(mangled);
-    let memget = nt_types::wide(memget);
+pub extern "C" fn __unDName(
+    buffer: GuestPtr<u8>,
+    mangled: GuestPtr<u8>,
+    buflen: i32,
+    memget: FnPtr<MemGet>,
+    _memfree: FnPtr<MemFree>,
+    flags: u16,
+) -> GuestPtr<u8> {
     undname(buffer, mangled, buflen, memget, u32::from(flags))
 }
 
@@ -136,57 +129,59 @@ pub extern "C" fn __unDName(buffer: Ptr, mangled: Ptr, buflen: i32, memget: Ptr,
 /// parameter placeholders.
 #[unsafe(no_mangle)]
 pub extern "C" fn __unDNameEx(
-    buffer: Ptr,
-    mangled: Ptr,
+    buffer: GuestPtr<u8>,
+    mangled: GuestPtr<u8>,
     buflen: i32,
-    memget: Ptr,
-    _memfree: Ptr,
-    _get_parameter: Ptr,
+    memget: FnPtr<MemGet>,
+    _memfree: FnPtr<MemFree>,
+    _get_parameter: FnPtr<GetParameter>,
     flags: u32,
-) -> u64 {
-    let buffer = nt_types::wide(buffer);
-    let mangled = nt_types::wide(mangled);
-    let memget = nt_types::wide(memget);
+) -> GuestPtr<u8> {
     undname(buffer, mangled, buflen, memget, flags)
 }
 
-fn undname(buffer: u64, mangled: u64, buflen: i32, memget: u64, flags: u32) -> u64 {
-    if mangled == 0 || memget == 0 {
-        return 0;
+/// `crt::cxxeh::undname::symbol`'s text of `mangled`. A NULL `buffer` gets a
+/// block of the text's length and its NUL from `memget`; a given buffer holds
+/// at most `buflen - 1` bytes and a NUL. NULL for a name outside the grammar
+/// the undecorator reads, an unsupported flag, a NULL `mangled` or `memget`,
+/// or a failed allocation (inferred: the failure answers are not observed).
+fn undname(
+    buffer: GuestPtr<u8>,
+    mangled: GuestPtr<u8>,
+    buflen: i32,
+    memget: FnPtr<MemGet>,
+    flags: u32,
+) -> GuestPtr<u8> {
+    let Some(memget) = memget.get() else { return GuestPtr::null() };
+    if mangled.is_null() {
+        return GuestPtr::null();
     }
     let mut name = [0u8; MAX_NAME];
-    let src = GuestPtr::<u8>::new(mangled);
     let mut n = 0;
     loop {
-        let c = src.add(n).read();
+        let c = mangled.add(n).read();
         if c == 0 {
             break;
         }
         if n == MAX_NAME {
-            return 0;
+            return GuestPtr::null();
         }
         name[n] = c;
         n += 1;
     }
     let mut text = [0u8; crt::cxxeh::undname::SYMBOL_CAP];
-    let Some(len) = crt::cxxeh::undname::symbol(&name[..n], flags, &mut text) else { return 0 };
-    let (out, room) = if buffer == 0 {
-        // `void *(*memget)(size_t)`.
-        let p = guest_common::ptr::cdecl::call1(memget, len as u64 + 1);
-        if p == 0 {
-            return 0;
-        }
-        (p, len)
-    } else {
-        if buflen <= 0 {
-            return 0;
-        }
+    let Some(len) = crt::cxxeh::undname::symbol(&name[..n], flags, &mut text) else { return GuestPtr::null() };
+    let (out, room) = if buffer.is_null() {
+        (memget.call((len + 1,)), len)
+    } else if buflen > 0 {
         (buffer, len.min(buflen as usize - 1))
+    } else {
+        return GuestPtr::null();
     };
-    let dst = GuestPtr::<u8>::new(out);
-    for (i, &c) in text[..room].iter().enumerate() {
-        dst.add(i).write(c);
+    if out.is_null() {
+        return out;
     }
-    dst.add(room).write(0);
+    write_bytes(out, &text[..room]);
+    out.add(room).write(0);
     out
 }

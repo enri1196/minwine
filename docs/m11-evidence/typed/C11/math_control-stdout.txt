@@ -1,0 +1,1 @@
+math_control double compare state 1: 00001f82 != 00001f80

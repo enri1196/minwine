@@ -523,7 +523,7 @@ impl<U: Unit> Source for Keys<U> {
         Some(Read { unit, ..Read::default() })
     }
 
-    fn give_back(&self, reads: impl DoubleEndedIterator<Item = Read>) {
+    fn give_back(&self, reads: &mut dyn DoubleEndedIterator<Item = Read>) {
         for r in reads {
             if U::WIDE {
                 ungetwch_impl(r.unit as u16);

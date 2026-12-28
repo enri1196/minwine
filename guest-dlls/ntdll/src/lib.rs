@@ -131,6 +131,7 @@ pub mod stubs;
 pub mod sync;
 pub mod system;
 pub mod table;
+mod text;
 pub mod thread;
 pub mod time;
 pub mod token;
@@ -174,11 +175,8 @@ extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt
     if reason == DLL_PROCESS_ATTACH {
         let slot = guest_common::field!(ptr::peb(), Peb.process_heap);
         if slot.read() == 0 {
-            let h = heap::create(rtl::heap::HEAP_GROWABLE, 0);
-            if h == 0 {
-                return 0;
-            }
-            slot.write(nt_types::narrow(h));
+            let Some(h) = heap::create_process_heap() else { return 0 };
+            slot.write(h.raw());
         }
         if !process::init() {
             return 0;

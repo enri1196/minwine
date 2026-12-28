@@ -1,0 +1,21 @@
+_strrev("") = "" same-pointer=yes
+_strrev("a") = "a" same-pointer=yes
+_strrev("ab") = "ba" same-pointer=yes
+_strrev("abcde") = "edcba" same-pointer=yes
+_strlwr("MiXeD 123 ABC_Z@[") = "mixed 123 abc_z@[" same-pointer=yes
+_strupr("MiXeD 123 abc_z`{") = "MIXED 123 ABC_Z`{" same-pointer=yes
+_strlwr high bytes = c0 e9 71
+_ismbblead(0x7e) nonzero=no
+_ismbblead(0x7f) nonzero=no
+_ismbblead(0x80) nonzero=no
+_ismbblead(0x81) nonzero=no
+_ismbblead(0x82) nonzero=no
+_ismbblead(0xe0) nonzero=no
+__p__acmdln stable=yes
+_acmdln matches GetCommandLineA=yes
+_wrename to-new = 0 errno=0
+after: a=0 b=1
+_wrename onto-existing = -1 errno=17
+after: b=1 c=1
+_wrename missing-source = -1 errno=2
+_wrename missing-directory = -1 errno=2

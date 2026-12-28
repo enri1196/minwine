@@ -1,0 +1,130 @@
+locale C
+mblen "a" 1: 1
+mbtowc: 1 a\2323
+mblen "a" 2: 1
+mbtowc: 1 a\2323
+mblen "\00" 1: 0
+mbtowc: 0 \0000\2323
+mblen "\00" 2: 0
+mbtowc: 0 \0000\2323
+mblen "\80" 1: 1
+mbtowc: 1 \0080\2323
+mblen "\80" 2: 1
+mbtowc: 1 \0080\2323
+mblen "\e9" 1: 1
+mbtowc: 1 \00e9\2323
+mblen "\e9" 2: 1
+mbtowc: 1 \00e9\2323
+mbstowcs length 4
+wcstombs length 4
+wcstombs U+20AC: -1 errno 42
+mbstowcs 0: 0 \2323\2323\2323\2323\2323\2323\2323
+wcstombs: 0 #######
+mbstowcs 1: 1 a\2323\2323\2323\2323\2323\2323
+wcstombs: 1 a######
+mbstowcs 2: 2 a\00e9\2323\2323\2323\2323\2323
+wcstombs: 2 a\e9#####
+mbstowcs 3: 3 a\00e9\0080\2323\2323\2323\2323
+wcstombs: 3 a\e9y####
+mbstowcs 4: 4 a\00e9\0080z\2323\2323\2323
+wcstombs: 4 a\e9yz###
+mbstowcs 5: 4 a\00e9\0080z\0000\2323\2323
+wcstombs: 4 a\e9yz\00##
+mbstowcs 6: 4 a\00e9\0080z\0000\2323\2323
+wcstombs: 4 a\e9yz\00##
+_mbstrlen: 4
+_mbstrlen "": 0
+mbstowcs_s 5 4: 0 n 5 ab\00e9z\0000\2323
+wcstombs_s: 0 n 5 ab\e9z\00#
+mbsrtowcs_s: 0 n 5 ab\00e9z\0000\2323 source 4
+wcsrtombs_s: 0 n 5 ab\e9z\00# source 4
+mbstowcs_s 9 9: 0 n 5 ab\00e9z\0000\2323
+wcstombs_s: 0 n 5 ab\e9z\00#
+mbsrtowcs_s: 0 n 5 ab\00e9z\0000\2323 source -1
+wcsrtombs_s: 0 n 5 ab\e9z\00# source -1
+mbstowcs_s 5 -1: 0 n 5 ab\00e9z\0000\2323
+wcstombs_s: 0 n 5 ab\e9z\00#
+mbsrtowcs_s: 0 n 5 ab\00e9z\0000\2323 source -1
+wcsrtombs_s: 0 n 5 ab\e9z\00# source -1
+mbstowcs_s 3 2: 0 n 3 ab\0000\2323\2323\2323
+wcstombs_s: 0 n 3 ab\00###
+mbsrtowcs_s: 0 n 3 ab\0000\2323\2323\2323 source 2
+wcsrtombs_s: 0 n 3 ab\00### source 2
+mbstowcs_s 3 -1: 80 n 3 ab\0000\2323\2323\2323
+wcstombs_s: 80 n 3 ab\00###
+mbstowcs_s 1 0: 0 n 1 \0000\2323\2323\2323\2323\2323
+wcstombs_s: 0 n 1 \00#####
+mbsrtowcs_s: 0 n 1 \0000\2323\2323\2323\2323\2323 source 0
+wcsrtombs_s: 0 n 1 \00##### source 0
+mbstowcs_s 9 2: 0 n 3 ab\0000\2323\2323\2323
+wcstombs_s: 0 n 3 ab\00###
+mbsrtowcs_s: 0 n 3 ab\0000\2323\2323\2323 source 2
+wcsrtombs_s: 0 n 3 ab\00### source 2
+mbstowcs_s length: 0 n 5
+wcstombs_s length: 0 n 5
+no count: 0 0
+locale 1252
+mblen "a" 1: 1
+mbtowc: 1 a\2323
+mblen "a" 2: 1
+mbtowc: 1 a\2323
+mblen "\00" 1: 0
+mbtowc: 0 \0000\2323
+mblen "\00" 2: 0
+mbtowc: 0 \0000\2323
+mblen "\80" 1: 1
+mbtowc: 1 \20ac\2323
+mblen "\80" 2: 1
+mbtowc: 1 \20ac\2323
+mblen "\e9" 1: 1
+mbtowc: 1 \00e9\2323
+mblen "\e9" 2: 1
+mbtowc: 1 \00e9\2323
+mbstowcs length 4
+wcstombs length 4
+wcstombs U+20AC: 3 errno 0
+mbstowcs 0: 0 \2323\2323\2323\2323\2323\2323\2323
+wcstombs: 0 #######
+mbstowcs 1: 1 a\2323\2323\2323\2323\2323\2323
+wcstombs: 1 a######
+mbstowcs 2: 2 a\00e9\2323\2323\2323\2323\2323
+wcstombs: 2 a\e9#####
+mbstowcs 3: 3 a\00e9\20ac\2323\2323\2323\2323
+wcstombs: 3 a\e9y####
+mbstowcs 4: 4 a\00e9\20acz\2323\2323\2323
+wcstombs: 4 a\e9yz###
+mbstowcs 5: 4 a\00e9\20acz\0000\2323\2323
+wcstombs: 4 a\e9yz\00##
+mbstowcs 6: 4 a\00e9\20acz\0000\2323\2323
+wcstombs: 4 a\e9yz\00##
+_mbstrlen: 4
+_mbstrlen "": 0
+mbstowcs_s 5 4: 0 n 5 ab\00e9z\0000\2323
+wcstombs_s: 0 n 5 ab\e9z\00#
+mbsrtowcs_s: 0 n 5 ab\00e9z\0000\2323 source 4
+wcsrtombs_s: 0 n 5 ab\e9z\00# source 4
+mbstowcs_s 9 9: 0 n 5 ab\00e9z\0000\2323
+wcstombs_s: 0 n 5 ab\e9z\00#
+mbsrtowcs_s: 0 n 5 ab\00e9z\0000\2323 source -1
+wcsrtombs_s: 0 n 5 ab\e9z\00# source -1
+mbstowcs_s 5 -1: 0 n 5 ab\00e9z\0000\2323
+wcstombs_s: 0 n 5 ab\e9z\00#
+mbsrtowcs_s: 0 n 5 ab\00e9z\0000\2323 source -1
+wcsrtombs_s: 0 n 5 ab\e9z\00# source -1
+mbstowcs_s 3 2: 0 n 3 ab\0000\2323\2323\2323
+wcstombs_s: 0 n 3 ab\00###
+mbsrtowcs_s: 0 n 3 ab\0000\2323\2323\2323 source 2
+wcsrtombs_s: 0 n 3 ab\00### source 2
+mbstowcs_s 3 -1: 80 n 3 ab\0000\2323\2323\2323
+wcstombs_s: 80 n 3 ab\00###
+mbstowcs_s 1 0: 0 n 1 \0000\2323\2323\2323\2323\2323
+wcstombs_s: 0 n 1 \00#####
+mbsrtowcs_s: 0 n 1 \0000\2323\2323\2323\2323\2323 source 0
+wcsrtombs_s: 0 n 1 \00##### source 0
+mbstowcs_s 9 2: 0 n 3 ab\0000\2323\2323\2323
+wcstombs_s: 0 n 3 ab\00###
+mbsrtowcs_s: 0 n 3 ab\0000\2323\2323\2323 source 2
+wcsrtombs_s: 0 n 3 ab\00### source 2
+mbstowcs_s length: 0 n 5
+wcstombs_s length: 0 n 5
+no count: 0 0

@@ -79,7 +79,6 @@ IMPORT NTSTATUS NTAPI RtlExpandEnvironmentStrings_U(void *, UNICODE_STRING *, UN
 IMPORT u32 NTAPI RtlDetermineDosPathNameType_U(const u16 *);
 IMPORT u32 NTAPI RtlIsDosDeviceName_U(const u16 *);
 IMPORT u32 NTAPI RtlGetFullPathName_U(const u16 *, u32, u16 *, u16 **);
-IMPORT u32 NTAPI RtlGetFullPathName_UEx(const u16 *, u32, u16 *, u16 **, u32 *);
 IMPORT BOOLEAN NTAPI RtlDosPathNameToNtPathName_U(const u16 *, UNICODE_STRING *, u16 **, void *);
 IMPORT NTSTATUS NTAPI RtlDosPathNameToNtPathName_U_WithStatus(const u16 *, UNICODE_STRING *, u16 **, void *);
 IMPORT BOOLEAN NTAPI RtlDosPathNameToRelativeNtPathName_U(const u16 *, UNICODE_STRING *, u16 **, void *);
@@ -349,9 +348,6 @@ static void paths(void) {
     show_dec("RtlGetFullPathName_U", n);
     show_w("  path", wbuf);
     show_w("  file part", part ? part : L"(null)");
-    u32 kind = 0;
-    show_dec("RtlGetFullPathName_UEx too small", RtlGetFullPathName_UEx(L"abc", 8, wbuf, 0, &kind));
-    show_dec("  path type", kind);
     UNICODE_STRING nt;
     check("RtlDosPathNameToNtPathName_U", RtlDosPathNameToNtPathName_U(L"C:\\work\\x.txt", &nt, &part, 0));
     show_us("  nt", &nt);

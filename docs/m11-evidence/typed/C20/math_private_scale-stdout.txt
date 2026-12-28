@@ -1,0 +1,1 @@
+math_private_scale _dscale app errno input=41701345489fdbe9 exponent=1908859389 got=0000000000000047 expected=0000000000000022

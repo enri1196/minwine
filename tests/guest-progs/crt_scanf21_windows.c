@@ -64,10 +64,10 @@ int main(void) {
     memset(s, '#', sizeof s);
     int r = sscanf_s("toolong 7", "%s %d", s, 4u, &a);
     check("sscanf_s too small: field not counted, scan ends", r == 0 && a == 5);
-    check("sscanf_s too small: nothing written", s[0] == '#');
+    check("sscanf_s too small: an empty string over what was read", s[0] == 0 && s[1] == 'o' && s[3] == '#'); // C13
     memset(s, '#', sizeof s);
     r = sscanf_s("abcd", "%3c", s, 2u);
-    check("sscanf_s %3c into 2: nothing written", r == 0 && s[0] == '#');
+    check("sscanf_s %3c into 2: an empty string over what was read", r == 0 && s[0] == 0 && s[1] == 'b' && s[2] == '#');
 
     const char *volatile no_text = NULL;
     FILE *volatile no_file = NULL;
@@ -78,7 +78,7 @@ int main(void) {
     r = fscanf(no_file, "%d", &a);
     check("NULL stream: EOF, handler, EINVAL", r == EOF && handled == 1 && errno == EINVAL);
     r = _snscanf("12", 0, "%d", &a);
-    check("_snscanf length 0: EOF, handler, EINVAL", r == EOF && handled == 1 && errno == EINVAL);
+    check("_snscanf length 0: EOF, no error", r == EOF && handled == 0 && errno == 0); // native run C13
 
     memset(s, 0, sizeof s);
     r = sw(0, L"iso wide", (size_t)-1, L"%s %ls", s, w);

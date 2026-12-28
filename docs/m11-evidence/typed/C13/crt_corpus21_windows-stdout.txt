@@ -1,0 +1,37 @@
+strcat_s unterminated: EINVAL, handler, unchanged: FAILED
+strncpy_s too small: ERANGE, handler, cleared: ok
+wcsncpy_s too small: ERANGE, handler, cleared: ok
+wcscat_s too small: ERANGE, handler, cleared: ok
+wcscat_s NULL src: EINVAL, handler, cleared: ok
+wcscat_s NULL dest: EINVAL, handler: ok
+choice: size 0 is EINVAL and writes nothing: ok
+_sys_errlist[ERANGE] is Result too large: ok
+UTF-8 mbrtowc: no character stored for a prefix: ok
+UTF-8 mbrtowc stepwise: -2, -2, 1 and U+20AC: ok
+UTF-8 mbrtowc stray continuation: -1 EILSEQ: ok
+UTF-8 mbrlen: -2 for a prefix, then 1: ok
+UTF-8 mbrlen count 0: 0: ok
+UTF-8 mbstowcs_s invalid: EILSEQ, *ret 0, empty, no handler: ok
+run 42213276670: mbstowcs_s too small stores 0 in *ret: ok
+D204 wcstombs_s terminates within a full byte capacity: ok
+UTF-8 wcstombs_s lone surrogate: EILSEQ, *ret 0, empty: ok
+run 42213276670: lone high surrogate EILSEQ, initial state: ok
+UTF-8 wcrtomb lone low surrogate: -1 EILSEQ: ok
+run 42213276670: split non-BMP prefix: ok
+run 42213276670: split non-BMP replacement: ok
+run 42213276670: mbtowc non-BMP replacement: ok
+run 42213276670: mbtowc NULL output: ok
+run 42213276670: mbstowcs_s boundary output/count: ok
+run 42213276670: wcstombs_s boundary output/count: ok
+run 42213276670: mbstowcs_s boundary output/count: ok
+run 42213276670: wcstombs_s boundary output/count: ok
+run 42213276670: mbstowcs_s boundary output/count: ok
+run 42213276670: wcstombs_s boundary output/count: ok
+run 42213276670: mbstowcs_s failure count/handler: ok
+run 42213276670: wcstombs_s failure count/handler: ok
+run 42213276670: mbstowcs_s failure count/handler: ok
+run 42213276670: wcstombs_s failure count/handler: ok
+run 42213276670: mbstowcs_s failure count/handler: ok
+run 42213276670: wcstombs_s failure count/handler: ok
+run 42213276670: mbstowcs_s failure count/handler: ok
+run 42213276670: wcstombs_s failure count/handler: ok

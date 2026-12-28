@@ -792,7 +792,7 @@ const GLOBAL_ALLOCATORS: [&str; 3] = [
     // The RustCrypto crates' (D623).
     "guest-dlls/bcrypt/src/lib.rs",
     // zune-jpeg's; `global_allocation` keeps it to that (D1490).
-    "guest-dlls/oleaut32/src/lib.rs",
+    "guest-dlls/oleaut32/src/spare.rs",
     "guest-dlls/guest-common/src/heap.rs",
 ];
 
@@ -817,7 +817,7 @@ pub fn guest_unsafe(root: &Path) -> Vec<String> {
             for (i, line) in text.lines().enumerate() {
                 if line.split("//").next().unwrap_or("").contains("global_allocator") {
                     errs.push(format!(
-                        "{}:{}: `#[global_allocator]` outside the lib.rs of the DLLs that have one",
+                        "{}:{}: `#[global_allocator]` outside the files that may have one",
                         p.display(),
                         i + 1
                     ));
@@ -1794,14 +1794,13 @@ mod tests {
         assert_eq!(documented, ours);
     }
 
-    /// A `#[global_allocator]` passes only in the `lib.rs` of the DLLs that
-    /// have a real one.
+    /// A `#[global_allocator]` passes only in the files that may have one.
     #[test]
     fn guest_global_allocator_only_in_its_dlls() {
         let f = Fixture::new("allocator");
         let put = |rel: &str, text: &str| util::write(&f.0.join(rel), text).unwrap();
-        for dll in ["bcrypt", "oleaut32"] {
-            put(&format!("guest-dlls/{dll}/src/lib.rs"), "#[global_allocator]\nstatic HEAP: ptr::Heap = ptr::Heap;\n");
+        for file in GLOBAL_ALLOCATORS {
+            put(file, "#[global_allocator]\nstatic HEAP: ptr::Heap = ptr::Heap;\n");
         }
         put("guest-dlls/bcrypt/src/ptr.rs", "// not a #[global_allocator]\n");
         assert_eq!(guest_unsafe(&f.0), Vec::<String>::new());
@@ -1809,7 +1808,7 @@ mod tests {
         let path = f.0.join("guest-dlls/ntdll/src/ptr.rs");
         assert_eq!(
             guest_unsafe(&f.0),
-            vec![format!("{}:1: `#[global_allocator]` outside the lib.rs of the DLLs that have one", path.display())]
+            vec![format!("{}:1: `#[global_allocator]` outside the files that may have one", path.display())]
         );
     }
 

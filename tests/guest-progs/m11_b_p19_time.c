@@ -123,9 +123,9 @@ static void utc(void) {
     long long at = 32535215999LL; // 23:59:59 December 31, 3000 UTC
     text("utc.last", show(p__gmtime64(&at)), "3000-12-31 23:59:59 wday 3 yday 364 dst 0");
     at = -1;
-    // msvcrt converts the second before 1970 (run 52106714478); the text is inferred.
+    // msvcrt converts the second before 1970 (run 52106714478), and calls that day a Thursday (run C13).
     ERR("utc.before", p__gmtime64(&at) != 0, 1, 0);
-    text("utc.before.text", show(p__gmtime64(&at)), "1969-12-31 23:59:59 wday 3 yday 364 dst 0");
+    text("utc.before.text", show(p__gmtime64(&at)), "1969-12-31 23:59:59 wday 4 yday 364 dst 0");
     long early = -1;
     ERR("utc.before32", p__gmtime32(&early) != 0, 1, 0);
     at = -86400;

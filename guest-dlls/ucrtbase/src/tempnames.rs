@@ -1,5 +1,5 @@
 //! `tmpnam`, `_tempnam` and their wide forms (D1271), over the names
-//! [`crate::stdio::next_tmpnam`] makes (D893, D897) and the application's
+//! [`tmpnam_s_at`] makes (D893, D897) and the application's
 //! environment.
 
 use guest_common::field;
@@ -9,7 +9,7 @@ use crt_text::block::Block;
 use crt_text::environ::{EnvUnit, own_text, with_value};
 use crt_text::names::{NameUnit, narrow_text, tmpnam_s_at};
 use crt_text::process::widen;
-use crt_text::unit::{Unit, copy_units};
+use crt_text::unit::{Unit, copy_units, touch};
 
 use crate::errno::{self, EINVAL, Ptd, State};
 use crate::imports::GetFileAttributesW;
@@ -41,7 +41,7 @@ const DIRECTORY: u32 = 0x10;
 
 /// Is the NUL-terminated `path` a directory?
 fn is_directory(path: GuestPtr<u16>) -> bool {
-    let a = GetFileAttributesW(path.addr());
+    let a = GetFileAttributesW(path);
     a != INVALID_ATTRIBUTES && a & DIRECTORY != 0
 }
 
@@ -71,8 +71,7 @@ fn optional<U: EnvUnit>(s: GuestPtr<U>) -> Option<Option<Name>> {
 
 /// A `malloc` block with a name no file has: the directory, a backslash, the
 /// prefix and a number. Learn's rules give the directory: the one the `TMP`
-/// variable names if it exists, else `dir` if it does; when both name
-/// directories that do not exist the call fails (`EINVAL`, inferred).
+/// variable names if it exists, else `dir` if it does (native run C17: neither has to).
 /// Otherwise it is "the current working directory", for which the name
 /// starts with a backslash, as `stdio.h`'s `_P_tmpdir` (inferred from Learn's
 /// `\fname21`, D1272). The number counts up from 1 in one sequence for the
@@ -80,18 +79,17 @@ fn optional<U: EnvUnit>(s: GuestPtr<U>) -> Option<Option<Name>> {
 /// sequential).
 fn tempnam<U: EnvUnit>(dir: GuestPtr<U>, prefix: GuestPtr<U>) -> Option<Name> {
     static NOTHING: [u16; 1] = [0];
+    if !prefix.is_null() {
+        touch(prefix);
+    }
     let (dir, prefix) = (optional(dir)?, optional(prefix)?);
     // A copy: another thread may change the variable meanwhile.
     let tmp = with_value(State::App, b"TMP", |value| match value {
         Some(value) => own_text(State::App, value).map(Some),
         None => Some(None),
     })?;
-    let given = tmp.is_some() && dir.is_some();
+    // Without one that exists it is the root (native run C17).
     let dir = [tmp, dir].into_iter().flatten().find(|d| is_directory(d.ptr()));
-    if dir.is_none() && given {
-        errno::set_in(State::App, EINVAL);
-        return None;
-    }
     let text = |name: &Option<Name>| name.as_ref().map_or(start_of(&NOTHING), Block::ptr);
     let (dir, prefix) = (text(&dir), text(&prefix));
     let (d, p) = (u16::length(dir), u16::length(prefix));
@@ -112,7 +110,7 @@ fn tempnam<U: EnvUnit>(dir: GuestPtr<U>, prefix: GuestPtr<U>) -> Option<Name> {
             out.add(n + i).write(c.into());
         }
         out.add(n + digits.len() - first).write(0);
-        if GetFileAttributesW(out.addr()) == INVALID_ATTRIBUTES {
+        if GetFileAttributesW(out) == INVALID_ATTRIBUTES {
             return Some(name);
         }
     }

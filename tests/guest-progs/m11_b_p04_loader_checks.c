@@ -456,7 +456,8 @@ static void api_sets(void) {
         BOOLEAN known, present;
     } sets[] = {
         {"api-ms-win-core-file-l1-2-0", 0, 0, 1, 1},
-        {"API-MS-Win-Core-File-L1-2-1.dll", 0, 0, 1, 1},
+        // With the ending one function refuses it (native run 52290304004).
+        {"API-MS-Win-Core-File-L1-2-1.dll", 0, ST_INVALID_PARAMETER, 1, 1},
         {"api-ms-win-no-such-contract-l1-1-0", 0, ST_NOT_FOUND, 0, 0},
         // The schema has it, without a host.
         {"api-ms-win-coremessaging-host-l1-1-0", 0, ST_NOT_FOUND, 1, 0},

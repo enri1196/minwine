@@ -10,6 +10,7 @@
 //! process is `STATUS_NOT_SUPPORTED`.
 
 use guest_common::field;
+use guest_common::handle::HHeap;
 use nt_types::abi::{ClientId, LdrDataTableEntry, ObjectAttributes, RtlHeapWalkEntry, Teb};
 use nt_types::debug::query::{
     AuxModuleExtendedInfo, HEAPS_AT, MODULES_AT, RtlDebugInformation, RtlHeapEntry, RtlHeapInformation,
@@ -21,7 +22,7 @@ use pe_core::image::{ImageHeaders, Infallibly};
 use rtl::heap::{BadEntry, Heap};
 
 use crate::dllnotify::LoaderLock;
-use crate::heap::{Guest, VirtualRegion, heaps, locked};
+use crate::heap::{Guest, VirtualRegion, heaps, held_heaps};
 use crate::image::{RtlImageNtHeader, entries};
 use crate::ptr::{self, GuestImage, GuestPtr, addr_of};
 use crate::stubs;
@@ -241,10 +242,10 @@ fn modules_ex(b: Buffer) -> Result<(), NtStatus> {
 // ------------------------------------------------------------ the heaps
 
 /// Call `f` with each entry of the heap `h`, whose lock is held.
-fn walk(h: u64, mut f: impl FnMut(&RtlHeapWalkEntry) -> Result<(), NtStatus>) -> Result<(), NtStatus> {
+fn walk(h: HHeap, mut f: impl FnMut(&RtlHeapWalkEntry) -> Result<(), NtStatus>) -> Result<(), NtStatus> {
     let mut at = RtlHeapWalkEntry::default();
     loop {
-        match Heap(h).walk(&Guest, &at) {
+        match Heap(h.wide()).walk(&Guest, &at) {
             Ok(Some(next)) => at = next,
             Ok(None) => return Ok(()),
             Err(BadEntry) => return Err(NtStatus::INVALID_PARAMETER),
@@ -275,12 +276,12 @@ fn heap_entry(e: &RtlHeapWalkEntry) -> RtlHeapEntry {
 }
 
 /// The heap `h`, and with `list` its entries in the buffer.
-fn heap(b: Buffer, h: u64, list: bool) -> Result<RtlHeapInformation, NtStatus> {
+fn heap(b: Buffer, h: HHeap, list: bool) -> Result<RtlHeapInformation, NtStatus> {
     /// What goes before each block.
     const OVERHEAD: u16 = 16;
     /// `HEAP_CLASS_1`: a heap `RtlCreateHeap` made for the program.
     const PRIVATE: u32 = 0x1000;
-    let u = Heap(h).usage(&Guest).map_err(|BadEntry| NtStatus::INVALID_HANDLE)?;
+    let u = Heap(h.wide()).usage(&Guest).map_err(|BadEntry| NtStatus::INVALID_HANDLE)?;
     let (mut n, mut allocated) = (0u32, 0);
     walk(h, |e| {
         n += 1;
@@ -298,8 +299,8 @@ fn heap(b: Buffer, h: u64, list: bool) -> Result<RtlHeapInformation, NtStatus> {
         })?;
     }
     Ok(RtlHeapInformation {
-        base_address: narrow(h),
-        flags: Heap(h).flags(&Guest) | if h == crate::heap::process_heap() { 0 } else { PRIVATE },
+        base_address: h.raw(),
+        flags: Heap(h.wide()).flags(&Guest) | if h == crate::heap::process_heap() { 0 } else { PRIVATE },
         entry_overhead: OVERHEAD,
         bytes_allocated: narrow(allocated),
         bytes_committed: narrow(u.committed),
@@ -323,10 +324,11 @@ fn query_heaps(b: Buffer) -> Result<(), NtStatus> {
     let at = room(b, (HEAPS_AT + most * size_of::<RtlHeapInformation>()) as u64)?;
     let first = GuestPtr::<RtlHeapInformation>::new(at + HEAPS_AT as u64);
     let mut n = 0;
-    for h in heaps().take(most) {
-        match locked(h, 0, || heap(b, h, list)) {
+    for held in held_heaps().take(most) {
+        // Bad memory in the buffer lets the heap go.
+        match ptr::keeping(held, |held| heap(b, held.heap, list)).1 {
             Ok(info) => first.add(n).write(info),
-            // Destroyed in the meantime.
+            // Overwritten by the program.
             Err(NtStatus::INVALID_HANDLE) => continue,
             Err(s) => return Err(s),
         }
@@ -334,7 +336,7 @@ fn query_heaps(b: Buffer) -> Result<(), NtStatus> {
     }
     ptr::write_u32(at, n as u32);
     field!(b, RtlDebugInformation.heaps).write(narrow(at));
-    field!(b, RtlDebugInformation.process_heap).write(narrow(crate::heap::process_heap()));
+    field!(b, RtlDebugInformation.process_heap).write(crate::heap::process_heap().raw());
     Ok(())
 }
 

@@ -1,0 +1,4 @@
+observe _mktemp_s m11cga07412, thread id 7412
+FAIL strncat_s NULL source: EINVAL, unchanged
+FAIL strncat_s size 0: EINVAL
+2 failures

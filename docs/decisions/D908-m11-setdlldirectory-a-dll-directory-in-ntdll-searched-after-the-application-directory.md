@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D912, D1210
+- **Amended by:** D912, D1210, D1426
 - **Superseded by:** —
 
 `SetDllDirectoryW/A` set a process DLL directory that ntdll keeps

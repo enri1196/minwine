@@ -3,21 +3,22 @@
 
 use core::sync::atomic::{AtomicU16, AtomicU32, Ordering};
 
+use guest_common::handle::{HModule, Handle};
 use guest_common::log::log;
 use nt_types::abi::{BuffPtr, UnicodeString};
 use nt_types::sync::SESSION_OBJECTS;
-use nt_types::{NtStatus, Ptr, SPtr, narrow, wide};
+use nt_types::{NtStatus, narrow};
 
-use crate::path::scratch;
-use crate::ptr::{self, addr_of};
+use crate::ptr::{self, GuestPtr, addr_of};
+use crate::secabi::SidHead;
 use crate::strings::RtlCreateUnicodeString;
-use crate::stubs;
+use crate::{stubs, text};
 
 /// `VOID RtlAssert(PVOID VoidFailedAssertion, PVOID VoidFileName, ULONG
 /// LineNumber, PSTR MutableMessage)`: a line in minwine's log. The program
 /// goes on: without a debugger Windows raises nothing (run 52106714478, D1416).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAssert(assertion: Ptr, file: Ptr, line: u32, message: Ptr) {
+pub extern "system" fn RtlAssert(assertion: GuestPtr<u8>, file: GuestPtr<u8>, line: u32, message: GuestPtr<u8>) {
     let mut digits = [0u8; 16];
     let line = number(line.into(), 10, &mut digits);
     let note = text(message);
@@ -27,8 +28,8 @@ pub extern "system" fn RtlAssert(assertion: Ptr, file: Ptr, line: u32, message: 
 }
 
 /// The NUL-terminated bytes at `at`; none for NULL.
-fn text<'a>(at: Ptr) -> &'a [u8] {
-    if at == 0 { &[] } else { ptr::bytes(wide(at), ptr::strlen(wide(at)) as usize) }
+fn text<'a>(at: GuestPtr<u8>) -> &'a [u8] {
+    if at.is_null() { &[] } else { ptr::bytes(at.addr(), ptr::strlen(at.addr()) as usize) } // raw-address: both take numbers
 }
 
 /// `v` in base `base`, 10 or 16.
@@ -53,25 +54,25 @@ fn number(mut v: u64, base: u64, digits: &mut [u8; 16]) -> &[u8] {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlApplicationVerifierStop(
-    code: Ptr,
-    message: Ptr,
-    param1: Ptr,
-    description1: Ptr,
-    param2: Ptr,
-    description2: Ptr,
-    param3: Ptr,
-    description3: Ptr,
-    param4: Ptr,
-    description4: Ptr,
+    code: usize,
+    message: GuestPtr<u8>,
+    param1: usize,
+    description1: GuestPtr<u8>,
+    param2: usize,
+    description2: GuestPtr<u8>,
+    param3: usize,
+    description3: GuestPtr<u8>,
+    param4: usize,
+    description4: GuestPtr<u8>,
 ) {
     let mut digits = [0u8; 16];
-    log(&[b"RtlApplicationVerifierStop: stop 0x", number(wide(code), 16, &mut digits), b": ", text(message)]);
+    log(&[b"RtlApplicationVerifierStop: stop 0x", number(code as u64, 16, &mut digits), b": ", text(message)]);
     for (value, description) in
         [(param1, description1), (param2, description2), (param3, description3), (param4, description4)]
     {
         // One without a description is not there.
-        if description != 0 {
-            log(&[b"    0x", number(wide(value), 16, &mut digits), b": ", text(description)]);
+        if !description.is_null() {
+            log(&[b"    0x", number(value as u64, 16, &mut digits), b": ", text(description)]);
         }
     }
 }
@@ -104,7 +105,7 @@ pub extern "system" fn RtlOsDeploymentState(_flags: u32) -> u32 {
 
 /// `LDR_FAILURE_DATA` (phnt).
 #[repr(C)]
-struct Failure {
+pub struct Failure {
     status: AtomicU32,
     dll_name: [AtomicU16; 32],
     additional_info: [AtomicU16; 32],
@@ -121,8 +122,8 @@ static FAILURE: Failure = Failure {
 /// DLL (run 52106714478, D1416); that a failed start of the process fills it
 /// is inferred, and no program runs then.
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrGetFailureData() -> u64 {
-    core::ptr::from_ref(&FAILURE) as u64
+pub extern "system" fn LdrGetFailureData() -> &'static Failure {
+    &FAILURE
 }
 
 /// `NTSTATUS RtlReportSilentProcessExit(HANDLE ProcessHandle, NTSTATUS
@@ -132,26 +133,29 @@ pub extern "system" fn LdrGetFailureData() -> u64 {
 /// one Windows succeeds too (run 52106714478, D1416); there is no monitor here
 /// to report to, which the log says.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlReportSilentProcessExit(process: Ptr, _status: u32) -> u32 {
+pub extern "system" fn RtlReportSilentProcessExit(process: Handle, _status: NtStatus) -> NtStatus {
     const MONITOR_SILENT_PROCESS_EXIT: u32 = 0x200;
     const REG_DWORD: u32 = 4;
     // A `UNICODE_STRING` and the longest path after it.
-    let Some(mut image) = scratch(0x8000 + size_of::<UnicodeString>()) else { return NtStatus::NO_MEMORY.to_raw() };
-    let at = image.as_mut_ptr() as u64;
+    let mut image = match text::zeroed(0x8000 + size_of::<UnicodeString>()) {
+        Ok(image) => image,
+        Err(s) => return s,
+    };
+    let at = narrow(image.as_mut_ptr() as u64);
     let s = stubs::NtQueryInformationProcess(
-        process as SPtr,
+        narrow(process.wide()),
         nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32,
-        narrow(at),
+        at,
         2 * image.len() as u32,
         0,
     );
     if s != 0 {
-        return s;
+        return NtStatus(s);
     }
     let mut option = b"GlobalFlag\0".map(u16::from);
     let mut flags = 0u32;
     let found = crate::regkeys::LdrQueryImageFileExecutionOptions(
-        narrow(at),
+        at,
         narrow(addr_of(&mut option)),
         REG_DWORD,
         narrow(addr_of(&mut flags)),
@@ -159,18 +163,18 @@ pub extern "system" fn RtlReportSilentProcessExit(process: Ptr, _status: u32) ->
         0,
     );
     if found != 0 || flags & MONITOR_SILENT_PROCESS_EXIT == 0 {
-        return NtStatus::SUCCESS.to_raw();
+        return NtStatus::SUCCESS;
     }
     log(&[b"ntdll: RtlReportSilentProcessExit: there is no monitor to report the exit to"]);
-    NtStatus::SUCCESS.to_raw()
+    NtStatus::SUCCESS
 }
 
 /// Is there a package's SID at `sid`? They are `S-1-15-2-` and seven more
 /// numbers.
-fn package_sid(sid: Ptr) -> bool {
+fn package_sid(sid: GuestPtr<SidHead>) -> bool {
     const PACKAGE: [u8; 12] = [1, 8, 0, 0, 0, 0, 0, 15, 2, 0, 0, 0];
     // One with fewer numbers may end before the first.
-    ptr::bytes(wide(sid), 2) == &PACKAGE[..2] && ptr::bytes(wide(sid), PACKAGE.len()) == PACKAGE
+    sid.cast::<[u8; 2]>().read() == PACKAGE[..2] && sid.cast::<[u8; 12]>().read() == PACKAGE
 }
 
 /// [`SESSION_OBJECTS`]' sibling.
@@ -183,22 +187,26 @@ const APP_CONTAINER_OBJECTS: &str = r"\Sessions\1\AppContainerNamedObjects\";
 /// a SID that is no package's, and one of revision 0, but not for that
 /// directory (run 52106714478, D1416): that it is the ordinary one is inferred.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetTokenNamedObjectPath(token: Ptr, sid: Ptr, out: Ptr) -> u32 {
+pub extern "system" fn RtlGetTokenNamedObjectPath(
+    token: Handle,
+    sid: GuestPtr<SidHead>,
+    out: GuestPtr<UnicodeString>,
+) -> NtStatus {
     // The token is only checked: every process is in the one session there is.
     const TOKEN_TYPE: u32 = 8;
     let (mut kind, mut returned) = (0u32, 0u32);
     let s = stubs::NtQueryInformationToken(
-        token as SPtr,
+        narrow(token.wide()),
         TOKEN_TYPE,
         narrow(addr_of(&mut kind)),
         4,
         narrow(addr_of(&mut returned)),
     );
     if s != 0 {
-        return s;
+        return NtStatus(s);
     }
     // The longest SID's text has 184 units.
-    let Some(mut path) = scratch(0x100) else { return NtStatus::NO_MEMORY.to_raw() };
+    let mut path = [0u16; 0x100];
     let mut n = 0;
     let mut put = |text: &str| {
         for u in text.encode_utf16() {
@@ -206,22 +214,22 @@ pub extern "system" fn RtlGetTokenNamedObjectPath(token: Ptr, sid: Ptr, out: Ptr
             n += 1;
         }
     };
-    if sid == 0 || !package_sid(sid) {
+    if sid.is_null() || !package_sid(sid) {
         put(SESSION_OBJECTS.trim_end_matches('\\'));
     } else {
         put(APP_CONTAINER_OBJECTS);
         let at = path[n..].as_mut_ptr() as u64;
         let mut text =
             UnicodeString { length: 0, maximum_length: 2 * (path.len() - n) as u16, buffer: BuffPtr::new(at) };
-        let s = crate::sid::RtlConvertSidToUnicodeString(narrow(addr_of(&mut text)), sid, 0);
+        let s = crate::sid::RtlConvertSidToUnicodeString(narrow(addr_of(&mut text)), sid.arg(), 0);
         if s != 0 {
-            return s;
+            return NtStatus(s);
         }
     }
-    if RtlCreateUnicodeString(out, narrow(path.as_ptr() as u64)) == 0 {
-        return NtStatus::NO_MEMORY.to_raw();
+    if RtlCreateUnicodeString(out.arg(), ptr::start_of(&path).arg()) == 0 {
+        return NtStatus::NO_MEMORY;
     }
-    NtStatus::SUCCESS.to_raw()
+    NtStatus::SUCCESS
 }
 
 /// Refuse a call there is nothing behind, and say so once in the log.
@@ -229,12 +237,12 @@ macro_rules! refused {
     ($($(#[$doc:meta])* $name:ident($($arg:ident: $ty:ty),*) = $status:ident: $why:literal;)*) => {$(
         $(#[$doc])*
         #[unsafe(no_mangle)]
-        pub extern "system" fn $name($($arg: $ty),*) -> u32 {
+        pub extern "system" fn $name($($arg: $ty),*) -> NtStatus {
             static SAID: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
             if !SAID.swap(true, Ordering::Relaxed) {
                 log(&[concat!("ntdll: ", stringify!($name), " refused: ", $why).as_bytes()]);
             }
-            NtStatus::$status.to_raw()
+            NtStatus::$status
         }
     )*};
 }
@@ -243,12 +251,14 @@ refused! {
     /// `NTSTATUS RtlSetImageMitigationPolicy(PCWSTR ImagePath,
     /// IMAGE_MITIGATION_POLICY Policy, ULONG Flags, PVOID Buffer, ULONG
     /// BufferSize)`
-    RtlSetImageMitigationPolicy(_image: Ptr, _policy: u32, _flags: u32, _buffer: Ptr, _size: u32) = NOT_SUPPORTED:
+    RtlSetImageMitigationPolicy(
+        _image: GuestPtr<u16>, _policy: u32, _flags: u32, _buffer: GuestPtr<u8>, _size: u32) = NOT_SUPPORTED:
         "no program is started with a mitigation policy";
     /// `NTSTATUS RtlQueryImageMitigationPolicy(PCWSTR ImagePath,
     /// IMAGE_MITIGATION_POLICY Policy, ULONG Flags, PVOID Buffer, ULONG
     /// BufferSize)`
-    RtlQueryImageMitigationPolicy(_image: Ptr, _policy: u32, _flags: u32, _buffer: Ptr, _size: u32) = NOT_SUPPORTED:
+    RtlQueryImageMitigationPolicy(
+        _image: GuestPtr<u16>, _policy: u32, _flags: u32, _buffer: GuestPtr<u8>, _size: u32) = NOT_SUPPORTED:
         "no program is started with a mitigation policy";
     /// `NTSTATUS RtlLockCurrentThread(VOID)`
     RtlLockCurrentThread() = NOT_SUPPORTED: "what it locks is not documented";
@@ -260,15 +270,16 @@ refused! {
     /// DefaultLocaleId, PLARGE_INTEGER DefaultCasingTableSize)`: phnt has a
     /// fourth argument, a pointer, and llvm-mingw's i686 library takes 12
     /// bytes as here (D1127).
-    RtlGetLocaleFileMappingAddress(_base: Ptr, _locale: Ptr, _size: Ptr) = NOT_SUPPORTED: "there is no locale.nls";
+    RtlGetLocaleFileMappingAddress(_base: GuestPtr<GuestPtr<u8>>, _locale: GuestPtr<u32>, _size: GuestPtr<i64>) = NOT_SUPPORTED:
+        "there is no locale.nls";
     /// `NTSTATUS LdrSetImplicitPathOptions(PVOID DllHandle, ULONG
     /// ImplicitPathOptions)`
-    LdrSetImplicitPathOptions(_dll: Ptr, _options: u32) = NOT_SUPPORTED: "the options are not documented";
+    LdrSetImplicitPathOptions(_dll: HModule, _options: u32) = NOT_SUPPORTED: "the options are not documented";
     /// `NTSTATUS LdrProcessInitializationComplete(VOID)`
     LdrProcessInitializationComplete() = NOT_SUPPORTED: "the loader waits for no such word";
     /// `NTSTATUS RtlComputeImportTableHash(HANDLE FileHandle, PUCHAR Hash,
     /// ULONG ImportTableHashRevision)`: 16 bytes, of revision 1 (phnt).
-    RtlComputeImportTableHash(_file: Ptr, _hash: Ptr, _revision: u32) = NOT_SUPPORTED:
+    RtlComputeImportTableHash(_file: Handle, _hash: GuestPtr<[u8; 16]>, _revision: u32) = NOT_SUPPORTED:
         "how the hash is computed is not documented";
 }
 
@@ -276,6 +287,6 @@ refused! {
 /// the shim engine was not loaded (phnt), and there is none. Two arguments on
 /// Windows (run r1, D1400).
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrInitShimEngineDynamic(_image: Ptr, _data: Ptr) -> u32 {
+pub extern "system" fn LdrInitShimEngineDynamic(_image: HModule, _data: GuestPtr<u8>) -> u32 {
     0
 }

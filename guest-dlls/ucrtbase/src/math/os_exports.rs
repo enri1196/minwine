@@ -40,56 +40,33 @@ macro_rules! os_fma {
     };
 }
 
-fn os_pointer(format: Format, function: Function, args: [u64; 3], output: u64, name: &[u8]) -> u64 {
-    if output == 0 {
-        crate::invalid::parameter_for(State::Os);
-        crate::errno::set_in(State::Os, crate::errno::EINVAL);
-        return 0;
-    }
-    let out = guest_common::math::evaluate(format, function, args, 0);
-    if matches!(function, Function::Frexp | Function::Remquo) {
-        ptr::write_u32(output, out.integer as u32);
-    } else if format == Format::Binary32 {
-        ptr::write_u32(output, out.extra as u32);
-    } else {
-        ptr::write_u64(output, out.extra);
-    }
-    finish_outcome_in(format, function, args, 0, name, out, State::Os)
+#[unsafe(no_mangle)]
+pub extern "C" fn _o_frexp(x: f64, exponent: GuestPtr<i32>) -> f64 {
+    crt_text::math::frexp(State::Os, x, exponent)
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn _o_frexp(x: f64, output: Ptr) -> f64 {
-    let output = nt_types::wide(output);
-    f64::from_bits(os_pointer(Format::Binary64, Function::Frexp, [x.to_bits(), 0, 0], output, b"frexp\0"))
+pub extern "C" fn _o_modf(x: f64, whole: GuestPtr<f64>) -> f64 {
+    crt_text::math::modf(State::Os, x, whole)
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn _o_modf(x: f64, output: Ptr) -> f64 {
-    let output = nt_types::wide(output);
-    f64::from_bits(os_pointer(Format::Binary64, Function::Modf, [x.to_bits(), 0, 0], output, b"modf\0"))
+pub extern "C" fn _o_modff(x: f32, whole: GuestPtr<f32>) -> f32 {
+    crt_text::math::modf(State::Os, x, whole)
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn _o_modff(x: f32, output: Ptr) -> f32 {
-    let output = nt_types::wide(output);
-    f32::from_bits(os_pointer(Format::Binary32, Function::Modf, [u64::from(x.to_bits()), 0, 0], output, b"modff\0") as u32)
+pub extern "C" fn _o_remquo(x: f64, y: f64, quotient: GuestPtr<i32>) -> f64 {
+    remquo_in(State::Os, x, y, quotient, b"remquo\0")
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn _o_remquo(x: f64, y: f64, output: Ptr) -> f64 {
-    let output = nt_types::wide(output);
-    f64::from_bits(os_pointer(Format::Binary64, Function::Remquo, [x.to_bits(), y.to_bits(), 0], output, b"remquo\0"))
+pub extern "C" fn _o_remquof(x: f32, y: f32, quotient: GuestPtr<i32>) -> f32 {
+    remquo_in(State::Os, x, y, quotient, b"remquof\0")
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn _o_remquof(x: f32, y: f32, output: Ptr) -> f32 {
-    let output = nt_types::wide(output);
-    f32::from_bits(os_pointer(Format::Binary32, Function::Remquo, [u64::from(x.to_bits()), u64::from(y.to_bits()), 0], output, b"remquof\0") as u32)
+pub extern "C" fn _o_nan(tag: GuestPtr<u8>) -> f64 {
+    nan_in(tag)
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn _o_nan(tag: Ptr) -> f64 {
-    let tag = nt_types::wide(tag);
-    f64::from_bits(construct_nan(Format::Binary64, tag))
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn _o_nanf(tag: Ptr) -> f32 {
-    let tag = nt_types::wide(tag);
-    f32::from_bits(construct_nan(Format::Binary32, tag) as u32)
+pub extern "C" fn _o_nanf(tag: GuestPtr<u8>) -> f32 {
+    nan_in(tag)
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn _o__cabs(value: Complex64) -> f64 {

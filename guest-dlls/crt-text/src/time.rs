@@ -47,15 +47,16 @@ fn strdate_at<U: Unit>(st: impl Crt, out: GuestPtr<U>, time: bool) -> GuestPtr<U
 }
 
 /// The `_s` forms (D893, Learn's error tables): NULL or size 0 is
-/// `EINVAL` with the buffer untouched; a size below 9 `EINVAL` with an
-/// empty string; all through the invalid-parameter handler.
+/// `EINVAL` with the buffer untouched; a size below 9 `ERANGE` (native run C11;
+/// Learn has `EINVAL`) with an empty string; all through the invalid-parameter
+/// handler.
 fn strdate_s_at<U: Unit>(st: impl Crt, out: GuestPtr<U>, size: usize, time: bool) -> i32 {
     if out.is_null() || size == 0 {
         return invalid::fail_in(st, EINVAL);
     }
     if size < 9 {
         out.write(U::NUL);
-        return invalid::fail_in(st, EINVAL);
+        return invalid::fail_with(st, ERANGE, ERANGE);
     }
     put_ascii(out, &date_or_time(st, time));
     0

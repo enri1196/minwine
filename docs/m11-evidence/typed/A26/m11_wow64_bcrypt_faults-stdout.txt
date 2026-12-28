@@ -1,0 +1,93 @@
+check gives.algorithm yes
+  64 calls leave 128
+check new.algorithm no
+check gives.hash yes
+  64 calls leave 64
+check new.hash no
+check gives.hash-hmac yes
+  64 calls leave 64
+check new.hash-hmac no
+check gives.hash-kmac yes
+  64 calls leave 64
+check new.hash-kmac no
+check gives.hash-kmac-own-buffer yes
+check new.hash-kmac-own-buffer yes
+check gives.hash-copy yes
+  64 calls leave 64
+check new.hash-copy no
+check gives.multi-hash yes
+  64 calls leave 64
+check new.multi-hash no
+check gives.multi-hash-own-buffer yes
+check new.multi-hash-own-buffer yes
+check gives.key yes
+  64 calls leave 64
+check new.key no
+check gives.key-imported yes
+  64 calls leave 64
+check new.key-imported no
+check gives.key-copy yes
+  64 calls leave 64
+check new.key-copy no
+check gives.kdf-key yes
+  64 calls leave 128
+check new.kdf-key no
+check gives.kdf-key-own-buffer yes
+  64 calls leave 64
+check new.kdf-key-own-buffer no
+check gives.kdf-key-imported yes
+  64 calls leave 128
+check new.kdf-key-imported no
+check gives.kdf-key-copy yes
+  64 calls leave 128
+check new.kdf-key-copy no
+check gives.kdf-key-copy-own-buffer yes
+  64 calls leave 64
+check new.kdf-key-copy-own-buffer no
+check gives.key-pair yes
+  64 calls leave 128
+check new.key-pair no
+check gives.key-pair-imported yes
+  64 calls leave 192
+check new.key-pair-imported no
+check gives.secret yes
+  64 calls leave 128
+check new.secret no
+check gives.change-notify yes
+check new.change-notify yes
+check gives.algorithms yes
+check list.algorithms yes
+check gives.providers yes
+check list.providers yes
+check list.algorithms-count yes
+  64 calls leave 64
+check texts.hash-input no
+  64 calls leave 64
+check texts.hash-output no
+  64 calls leave 64
+check texts.verify-signature no
+  64 calls leave 64
+check texts.sign-output no
+  64 calls leave 64
+check texts.oaep-input no
+  64 calls leave 64
+check texts.oaep-output no
+  64 calls leave 192
+check texts.derive-list no
+check texts.gcm-data yes
+check texts.chacha20-data yes
+check texts.hkdf-salt yes
+check texts.open-provider yes
+  0 of 64 calls raise, status 0xc0000023
+check texts.resolve-provider no
+check texts.query-function yes
+check texts.add-function yes
+  0 of 64 calls raise, status 0xc000000d
+check texts.register-aliases no
+check list.contexts-size yes
+check list.contexts yes
+  exception 0xc0000005, list 0
+check kept.contexts no
+  0 of 12 calls raise
+check texts.pbkdf2-salt-race yes
+done failures=27

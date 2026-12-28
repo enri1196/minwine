@@ -1,0 +1,313 @@
+observe the kind of a heap, the process's: new 0 2 (4 bytes); set to 2 0, is 2; set to 0 0xc0000001, is 2; set to 2 0, is 2; set to 1 0xc0000001, is 2; set to 3 0xc0000001, is 2; set to 77 0xc0000001, is 2
+observe the kind of a heap, growing: new 0 0 (4 bytes); set to 2 0, is 2; set to 0 0xc0000001, is 2; set to 2 0, is 2; set to 1 0xc0000001, is 2; set to 3 0xc0000001, is 2; set to 77 0xc0000001, is 2
+observe the kind of a heap, without a lock: new 0 0 (4 bytes); set to 2 0xc000000d, is 0; set to 0 0xc0000001, is 0; set to 2 0xc000000d, is 0; set to 1 0xc0000001, is 0; set to 3 0xc0000001, is 0; set to 77 0xc0000001, is 0
+observe the kind of a heap, fixed: new 0 0 (4 bytes); set to 2 0xc000000d, is 0; set to 0 0xc0000001, is 0; set to 2 0xc000000d, is 0; set to 1 0xc0000001, is 0; set to 3 0xc0000001, is 0; set to 77 0xc0000001, is 0
+observe the kind of a heap, executable: new 0 0 (4 bytes); set to 2 0, is 2; set to 0 0xc0000001, is 2; set to 2 0, is 2; set to 1 0xc0000001, is 2; set to 3 0xc0000001, is 2; set to 77 0xc0000001, is 2
+observe a query of the kind with 2 bytes: 0xc0000023, length 4
+observe a query of the kind with 8 bytes: 0, length 4
+observe a query of class 1: 0, length 4
+observe a query of class 99: 0xc000000d, length 77
+observe a query of no heap: 0xc0000005, length 77
+observe the kind set with 2 bytes: 0xc0000023
+observe the kind set with 8 bytes: 0
+observe class 1 set for no heap: 0
+observe class 1 set with 4 bytes: 0
+observe class 3 set for all heaps: 0
+observe class 3 set for a heap: 0
+observe class 99 set: 0
+observe a routine for 3 heaps that answers 0: 0 after 3 calls
+observe a routine for 3 heaps that answers 0x1: 0 after 3 calls
+observe a routine for 3 heaps that answers 0x103: 0 after 3 calls
+observe a routine for 3 heaps that answers 0x40000000: 0 after 3 calls
+observe a routine for 3 heaps that answers 0x80000005: 0x80000005 after 1 calls
+observe a routine for 3 heaps that answers 0xc0000001: 0xc0000001 after 1 calls
+  exception 0xc0000005 in ?
+part heap-statuses: exit code 0x1
+observe a usage of no heap: raises 0xc0000005
+observe a walk of no heap: raises 0xc0000005
+observe the free memory of no heap: raises 0xc0000005
+observe a counted value of 20 bytes for 0: 0xc0000023, length 20, text "###############"
+observe a counted value of 20 bytes for 4: 0xc0000023, length 20, text ""
+observe a counted value of 20 bytes for 18: 0xc0000023, length 20, text ""
+observe a counted value of 20 bytes for 19: 0xc0000023, length 20, text ""
+observe a counted value of 20 bytes for 20: 0xc0000023, length 20, text ""
+observe a counted value of 20 bytes for 21: 0xc0000023, length 20, text ""
+observe a counted value of 20 bytes for 22: 0, length 20, text "0123456789"
+observe a counted value of 20 bytes for 24: 0, length 20, text "0123456789"
+observe a counted value that is not there: 0xc0000100, length 0, text "##########"
+observe an expansion of 12 characters for 0: 0xc0000023, 13, text "################"
+observe the same counted: 0xc0000023, 26, length 77, text "################"
+observe an expansion of 12 characters for 1: 0xc0000023, 13, text ""
+observe the same counted: 0xc0000023, 26, length 77, text ""
+observe an expansion of 12 characters for 5: 0xc0000023, 13, text "<"
+observe the same counted: 0xc0000023, 26, length 77, text "<"
+observe an expansion of 12 characters for 11: 0xc0000023, 13, text "<"
+observe the same counted: 0xc0000023, 26, length 77, text "<"
+observe an expansion of 12 characters for 12: 0xc0000023, 13, text "<0123456789"
+observe the same counted: 0xc0000023, 26, length 77, text "<0123456789"
+observe an expansion of 12 characters for 13: 0, 13, text "<0123456789>"
+observe the same counted: 0, 26, length 24, text "<0123456789>"
+observe an expansion of 12 characters for 16: 0, 13, text "<0123456789>"
+observe the same counted: 0, 26, length 24, text "<0123456789>"
+observe the expansion of "%m11none%": 0, 10, "%m11none%"
+observe the expansion of "%": 0, 2, "%"
+observe the expansion of "%%": 0, 3, "%%"
+observe the expansion of "%m11v": 0, 6, "%m11v"
+observe the expansion of "a%%m11v%b": 0, 14, "a%0123456789b"
+observe the expansion of "%m11v%%m11v%": 0, 21, "01234567890123456789"
+observe the expansion of "%M11V%": 0, 11, "0123456789"
+observe the expansion of "": 0, 1, ""
+observe a name of no characters: 0xc000000d
+observe a NULL name: 0xc000000d
+observe a value with an end in it: 0xc000000d, the query 0xc0000100, 0 characters
+observe a name with an end in it: 0xc000000d
+observe a name set again in capitals: "m11up=b"
+observe an environment made with flags: 0 for 0, made, 4 units, the first 0x3d61
+observe an environment made with flags: 0 for 1, made, 7 units, the first 0x61
+observe an environment made with flags: 0xc00000f1 for 2, none
+observe an environment made with flags: 0 for 3, made, 7 units, the first 0x61
+observe an environment made with flags: 0xc0000030 for 4, none
+observe an environment made with flags: 0xc00000f1 for 5, none
+observe an environment made with flags: 0xc00000f1 for 8, none
+  exception 0xc0000005 in ntdll.dll
+part dll-directory: exit code 0x1
+observe a full path of "win.ini" to a short buffer: 0xc0000023, used none, prefix 0, invalid 0, type 5, needs 38, lengths 77 77
+observe a full path of "win.ini" to a buffer or a new one: 0, used the buffer, prefix 11, invalid 0, type 5, needs 0, lengths 36 77
+observe a full path of "win.ini" to no buffer or a new one: 0, used the new one, prefix 11, invalid 0, type 5, needs 0, lengths 77 36
+observe a full path of "win.ini" to no buffer: 0xc0000023, used none, prefix 0, invalid 0, type 5, needs 36, lengths 77 77
+observe a full path of "C:\Windows\" to a short buffer: 0xc0000023, used none, prefix 0, invalid 0, type 2, needs 24, lengths 77 77
+observe a full path of "C:\Windows\" to a buffer or a new one: 0, used the buffer, prefix 0, invalid 0, type 2, needs 0, lengths 22 77
+observe a full path of "C:\Windows\" to no buffer or a new one: 0, used the new one, prefix 0, invalid 0, type 2, needs 0, lengths 77 22
+observe a full path of "C:\Windows\" to no buffer: 0xc0000023, used none, prefix 0, invalid 0, type 2, needs 22, lengths 77 77
+observe a full path of "C:\" to a short buffer: 0xc0000023, used none, prefix 0, invalid 0, type 2, needs 8, lengths 77 77
+observe a full path of "C:\" to a buffer or a new one: 0, used the buffer, prefix 0, invalid 0, type 2, needs 0, lengths 6 77
+observe a full path of "C:\" to no buffer or a new one: 0, used the new one, prefix 0, invalid 0, type 2, needs 0, lengths 77 6
+observe a full path of "C:\" to no buffer: 0xc0000023, used none, prefix 0, invalid 0, type 2, needs 6, lengths 77 77
+observe a full path of "" to a short buffer: 0xc0000033, used none, prefix 0, invalid 0, type 0, needs 0, lengths 77 77
+observe a full path of "" to a buffer or a new one: 0xc0000033, used none, prefix 0, invalid 0, type 0, needs 0, lengths 77 77
+observe a full path of "" to no buffer or a new one: 0xc0000033, used none, prefix 0, invalid 0, type 0, needs 0, lengths 77 77
+observe a full path of "" to no buffer: 0xc0000033, used none, prefix 0, invalid 0, type 0, needs 0, lengths 77 77
+observe a full path of " " to a short buffer: 0xc0000033, used none, prefix 0, invalid 0, type 0, needs 0, lengths 77 77
+observe a full path of " " to a buffer or a new one: 0xc0000033, used none, prefix 0, invalid 0, type 0, needs 0, lengths 77 77
+observe a full path of " " to no buffer or a new one: 0xc0000033, used none, prefix 0, invalid 0, type 0, needs 0, lengths 77 77
+observe a full path of " " to no buffer: 0xc0000033, used none, prefix 0, invalid 0, type 0, needs 0, lengths 77 77
+observe a full path of "NUL" to a short buffer: 0xc0000023, used none, prefix 0, invalid 0, type 0, needs 16, lengths 77 77
+observe a full path of "NUL" to a buffer or a new one: 0, used the buffer, prefix 0, invalid 0, type 0, needs 0, lengths 14 77
+observe a full path of "NUL" to no buffer or a new one: 0, used the new one, prefix 0, invalid 0, type 0, needs 0, lengths 77 14
+observe a full path of "NUL" to no buffer: 0xc0000023, used none, prefix 0, invalid 0, type 0, needs 14, lengths 77 77
+observe a full path of "C:\a" to a short buffer: 0xc0000023, used none, prefix 0, invalid 0, type 2, needs 14, lengths 77 77
+observe a full path of "C:\a" to a buffer or a new one: 0, used the buffer, prefix 3, invalid 0, type 2, needs 0, lengths 12 77
+observe a full path of "C:\a" to no buffer or a new one: 0, used the new one, prefix 3, invalid 0, type 2, needs 0, lengths 77 12
+observe a full path of "C:\a" to no buffer: 0xc0000023, used none, prefix 0, invalid 0, type 2, needs 12, lengths 77 77
+observe a full path of "\\.\x" to a short buffer: 0xc0000023, used none, prefix 0, invalid 0, type 6, needs 12, lengths 77 77
+observe a full path of "\\.\x" to a buffer or a new one: 0, used the buffer, prefix 4, invalid 0, type 6, needs 0, lengths 10 77
+observe a full path of "\\.\x" to no buffer or a new one: 0, used the new one, prefix 4, invalid 0, type 6, needs 0, lengths 77 10
+observe a full path of "\\.\x" to no buffer: 0xc0000023, used none, prefix 0, invalid 0, type 6, needs 10, lengths 77 77
+observe a search for "win.ini" with .ini in "C:\;C:\Windows": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 1: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "win" with .ini in "C:\;C:\Windows": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 1: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "C:\Windows\win" with .ini in "C:\;C:\Windows": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 1: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "C:\Windows\win.ini" with .ini in "C:\;C:\Windows": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 1: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for ".\win.ini" with .ini in "C:\;C:\Windows": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 1: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "..\Windows\win.ini" with .ini in "C:\;C:\Windows": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 1: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "m11none" with .ini in "C:\;C:\Windows": 0 ""; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "" with .ini in "C:\;C:\Windows": 0 ""; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "win." with .ini in "C:\;C:\Windows": 0 ""; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "\Windows\win.ini" with .ini in "C:\;C:\Windows": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 1: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "system32" with .ini in "C:\;C:\Windows": 0 ""; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "win.x" with .ini in "C:\;C:\Windows": 0 ""; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "win.ini" with .ini in "C:\": 0 ""; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "win" with .ini in "C:\": 0 ""; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "C:\Windows\win" with .ini in "C:\": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 1: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "C:\Windows\win.ini" with .ini in "C:\": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 1: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for ".\win.ini" with .ini in "C:\": 0 ""; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "..\Windows\win.ini" with .ini in "C:\": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 1: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "m11none" with .ini in "C:\": 0 ""; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "" with .ini in "C:\": 0 ""; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "win." with .ini in "C:\": 0 ""; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "\Windows\win.ini" with .ini in "C:\": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 1: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "system32" with .ini in "C:\": 0 ""; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "win.x" with .ini in "C:\": 0 ""; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "win.ini" with .ini in "": 36 "C:\Windows\win.ini"; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "win" with .ini in "": 36 "C:\Windows\win.ini"; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "C:\Windows\win" with .ini in "": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 1: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "C:\Windows\win.ini" with .ini in "": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 1: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for ".\win.ini" with .ini in "": 36 "C:\Windows\win.ini"; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "..\Windows\win.ini" with .ini in "": 36 "C:\Windows\win.ini"; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "m11none" with .ini in "": 0 ""; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "" with .ini in "": 0 ""; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "win." with .ini in "": 0 ""; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "\Windows\win.ini" with .ini in "": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 1: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "system32" with .ini in "": 0 ""; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a search for "win.x" with .ini in "": 0 ""; counted 0: 0xc000000f 0 0 "" 1: 0xc000000f 0 520 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 "" 8: 0xc000000d 0 0 "" 16: 0xc000000d 0 0 ""
+observe a found file for a short buffer: 0xc0000023, prefix 0, needs 38
+observe the DOS form of "\??\C:\Windows\win.ini", no part: raises 0 0, "C:\Windows\win.ini", kind 3, part "(none)"
+observe the DOS form of "\??\C:\Windows\win.ini", a NULL part: raises 0 0, "C:\Windows\win.ini", kind 3, part "(none)"
+observe the DOS form of "\??\C:\Windows\win.ini", its part: raises 0 0, "C:\Windows\win.ini", kind 3, part "win.ini"
+observe the DOS form of "\??\UNC\server\share\x", no part: raises 0 0, "\\server\share\x", kind 2, part "(none)"
+observe the DOS form of "\??\UNC\server\share\x", a NULL part: raises 0 0, "\\server\share\x", kind 2, part "(none)"
+observe the DOS form of "\??\UNC\server\share\x", its part: raises 0 0, "\\server\share\x", kind 2, part "x"
+observe the DOS form of "C:\Windows\win.ini", no part: raises 0 0, "C:\Windows\win.ini", kind 4, part "(none)"
+observe the DOS form of "C:\Windows\win.ini", a NULL part: raises 0 0, "C:\Windows\win.ini", kind 4, part "(none)"
+observe the DOS form of "C:\Windows\win.ini", its part: raises 0 0, "C:\Windows\win.ini", kind 4, part "win.ini"
+observe the DOS form of "\\server\share\x", no part: raises 0 0, "\\server\share\x", kind 4, part "(none)"
+observe the DOS form of "\\server\share\x", a NULL part: raises 0 0, "\\server\share\x", kind 4, part "(none)"
+observe the DOS form of "\\server\share\x", its part: raises 0 0, "\\server\share\x", kind 4, part "x"
+observe the DOS form of "\\?\C:\Windows\x", no part: raises 0 0, "\\?\C:\Windows\x", kind 4, part "(none)"
+observe the DOS form of "\\?\C:\Windows\x", a NULL part: raises 0 0, "\\?\C:\Windows\x", kind 4, part "(none)"
+observe the DOS form of "\\?\C:\Windows\x", its part: raises 0 0, "\\?\C:\Windows\x", kind 4, part "x"
+observe the DOS form of "\Device\Null", no part: raises 0 0, "\Device\Null", kind 1, part "(none)"
+observe the DOS form of "\Device\Null", a NULL part: raises 0 0, "\Device\Null", kind 1, part "(none)"
+observe the DOS form of "\Device\Null", its part: raises 0 0, "\Device\Null", kind 1, part "Null"
+observe the DOS form of "\\.\C:\x", no part: raises 0 0, "\\.\C:\x", kind 4, part "(none)"
+observe the DOS form of "\\.\C:\x", a NULL part: raises 0 0, "\\.\C:\x", kind 4, part "(none)"
+observe the DOS form of "\\.\C:\x", its part: raises 0 0, "\\.\C:\x", kind 4, part "x"
+observe the DOS form of "win.ini", no part: raises 0 0, "win.ini", kind 1, part "(none)"
+observe the DOS form of "win.ini", a NULL part: raises 0 0, "win.ini", kind 1, part "(none)"
+observe the DOS form of "\??\C:", no part: raises 0 0, "C:", kind 3, part "(none)"
+observe the DOS form of "\??\C:", a NULL part: raises 0 0, "C:", kind 3, part "(none)"
+observe the DOS form of "\??\C:", its part: raises 0 0, "C:", kind 3, part "C:"
+observe the DOS form of "\??\", no part: raises 0 0, "", kind 3, part "(none)"
+observe the DOS form of "\??\", a NULL part: raises 0 0, "", kind 3, part "(none)"
+observe the DOS form of "\??\", its part: raises 0 0xc000000d, "\??\", kind 0, part ""
+observe the DOS form of "\??\x", no part: raises 0 0, "x", kind 3, part "(none)"
+observe the DOS form of "\??\x", a NULL part: raises 0 0, "x", kind 3, part "(none)"
+observe the DOS form of "\??\x", its part: raises 0 0, "x", kind 3, part "x"
+observe the private names of "x.dll": 0, "\x.dll", "\x.dll", room for 1 more
+observe the private names of "x": 0, "\x.DLL", "\x.DLL", room for 1 more
+observe the private names of "C:\Windows\x.dll": 0, "\x.dll", "\x.dll", room for 1 more
+observe the private names of ".x": 0, "\.x.DLL", "\.x.DLL", room for 1 more
+observe the private names of "x.": 0, "\x.", "\x.", room for 1 more
+observe the private names of "a.b": 0, "\a.b", "\a.b", room for 1 more
+observe the private names of "": 0, "\.DLL", "\.DLL", room for 1 more
+observe the API set: 0 for "api-ms-win-core-file-l1-1-0"
+observe the API set: 0xc000000d for "api-ms-win-core-file-l1-1-0.dll"
+observe the API set: 0xc0000225 for "api-ms-win-m11-none-l1-1-0"
+observe the API set: 0xc0000225 for "ext-ms-win-m11-none-l1-1-0"
+observe the API set: 0xc000000d for "kernel32.dll"
+observe the API set: 0xc000000d for ""
+observe the API set: 0xc0000225 for "api-ms-win-core-file-l1-99-0"
+observe the API set: 0 for "ext-ms-win-ntuser-window-l1-1-0"
+observe the device in "NUL": 0x6
+observe the device in "nul.txt": 0
+observe the device in "C:\x\NUL": 0xa0006
+observe the device in "COM1": 0x8
+observe the device in "COM0": 0
+observe the device in "COM1:": 0x8
+observe the device in "LPT9": 0x8
+observe the device in "CON": 0x6
+observe the device in "CONIN$": 0xc
+observe the device in "CONOUT$": 0xe
+observe the device in "AUX": 0x6
+observe the device in "PRN ": 0x6
+observe the device in "\\.\NUL": 0
+observe the device in "COM(superscript 1)": 0x8
+observe the device in "NUL:": 0x6
+observe the current directory for 0 bytes: 22 "####"
+observe the current directory for 2 bytes: 22 "####"
+observe the current directory for 20 bytes: 22 "####"
+observe the current directory for 21 bytes: 22 "####"
+observe the current directory for 22 bytes: 20 "C:\Windows"
+observe the current directory for 40 bytes: 20 "C:\Windows"
+observe the deployment state for 0: 1
+observe the deployment state for 0x1: 1
+observe the deployment state for 0x2: 1
+observe the deployment state for 0x80000000: 1
+observe parameters with the image alone, offsets: 0, flags 0, the size is more than the structure's
+  directory: 22 of 520, after the last by 708, "C:\Windows\"
+  DLL path empty
+  image: 16 of 18, after the last by 1228, "C:\x.exe"
+  command line: 16 of 18, after the last by 2, "C:\x.exe"
+  title: 0 of 2, after the last by 2, ""
+  desktop: 0 of 2, after the last by 2, ""
+  shell: 0 of 2, after the last by 2, ""
+  runtime data: 0 of 0, no buffer
+  environment in the block
+observe parameters with all strings, offsets: 0, flags 0, the size is more than the structure's
+  directory: 10 of 520, after the last by 708, "text\"
+  DLL path: 4 of 40, after the last by 0, "ab"
+  image: 16 of 18, after the last by 0, "C:\x.exe"
+  command line: 4 of 6, after the last by 2, "ab"
+  title: 4 of 40, after the last by 2, "ab"
+  desktop: 4 of 40, after the last by 0, "ab"
+  shell: 4 of 40, after the last by 0, "ab"
+  runtime data: 4 of 40, after the last by 0, "ab"
+  environment in the block
+observe parameters with the image alone, normalized: 0, flags 0x1, the size is more than the structure's
+  directory: 22 of 520, after the last by 708, "C:\Windows\"
+  DLL path empty
+  image: 16 of 18, before the last by 18299524, "C:\x.exe"
+  command line: 16 of 18, after the last by 2, "C:\x.exe"
+  title: 0 of 2, after the last by 2, ""
+  desktop: 0 of 2, after the last by 2, ""
+  shell: 0 of 2, after the last by 2, ""
+  runtime data: 0 of 0, no buffer
+  environment in the block
+observe parameters with all strings, normalized: 0, flags 0x1, the size is more than the structure's
+  directory: 10 of 520, after the last by 708, "text\"
+  DLL path: 4 of 40, after the last by 0, "ab"
+  image: 16 of 18, after the last by 0, "C:\x.exe"
+  command line: 4 of 6, after the last by 2, "ab"
+  title: 4 of 40, after the last by 2, "ab"
+  desktop: 4 of 40, after the last by 0, "ab"
+  shell: 4 of 40, after the last by 0, "ab"
+  runtime data: 4 of 40, after the last by 0, "ab"
+  environment in the block
+observe strcmp: -1 1 1 -1 1 -1 1 -1 -1 1 1 -1 1
+observe _stricmp: -1 1 -1 -1 1 -1 1 -1 -1 -1 1 -1 0
+observe _strcmpi: -1 1 -1 -1 1 -1 1 -1 -1 -1 1 -1 0
+observe strncmp: -2 2 30 -34 99 -99 200 -200 -6 30 23 0 32
+observe _strnicmp: -1 1 -1 -1 1 -1 1 -1 -1 -1 1 0 0
+observe memcmp: -1 1 1 -1 1 -1 1 -1 -1 1 1 0 1
+observe _memicmp: -1 1 -1 -1 1 -1 1 -1 -1 -1 1 0 0
+observe wcscmp: -1 1 1 -1 1 -1 1 -1 -1 1 1 -1 1
+observe _wcsicmp: -2 2 -2 -2 99 -99 200 -200 -6 -2 23 -23 0
+observe wcsncmp: -2 2 30 -34 99 -99 200 -200 -6 30 23 0 32
+observe _wcsnicmp: -2 2 -2 -2 99 -99 200 -200 -6 -2 23 0 0
+observe wide texts far apart: 65533 -65533 1 -1
+observe print 0 [%ls]: 5, 5b 61 62 63 5d
+observe wide print 0: 5, 005b 0061 0062 0063 005d
+observe print 1 [%S]: 5, 5b 61 62 63 5d
+observe wide print 1: 3, 005b 0061 005d
+observe print 2 [%6ls]: 8, 5b 20 20 20 61 e9 7a 5d
+observe wide print 2: 8, 005b 0020 0020 0020 0061 00e9 007a 005d
+observe print 3 [%-6ls]: 8, 5b 61 e9 7a 20 20 20 5d
+observe wide print 3: 8, 005b 0061 00e9 007a 0020 0020 0020 005d
+observe print 4 [%.2ls]: 4, 5b 61 e9 5d
+observe wide print 4: 4, 005b 0061 00e9 005d
+observe print 5 [%6.2ls]: 8, 5b 20 20 20 20 61 e9 5d
+observe wide print 5: 8, 005b 0020 0020 0020 0020 0061 00e9 005d
+observe print 6 [%ls]: 4, 5b 61 80 5d
+observe wide print 6: 4, 005b 0061 20ac 005d
+observe print 7 [%.2ls]: 4, 5b 61 80 5d
+observe wide print 7: 4, 005b 0061 20ac 005d
+observe print 8 [%6ls]: 8, 5b 20 20 20 20 61 80 5d
+observe wide print 8: 8, 005b 0020 0020 0020 0020 0061 20ac 005d
+observe print 9 [%ls]: 5, 5b 61 3f 7a 5d
+observe wide print 9: 5, 005b 0061 4e00 007a 005d
+observe print 10 [%.2ls]: 4, 5b 61 3f 5d
+observe wide print 10: 4, 005b 0061 4e00 005d
+observe print 11 [%6ls]: 8, 5b 20 20 20 20 3f 3f 5d
+observe wide print 11: 8, 005b 0020 0020 0020 0020 d83d de00 005d
+observe print 12 [%.1ls]: 3, 5b 3f 5d
+observe wide print 12: 3, 005b d83d 005d
+observe print 13 [%ls]: 8, 5b 28 6e 75 6c 6c 29 5d
+observe wide print 13: 8, 005b 0028 006e 0075 006c 006c 0029 005d
+observe print 14 [%.3ls]: 5, 5b 28 6e 75 5d
+observe wide print 14: 5, 005b 0028 006e 0075 005d
+observe wide print of bytes 0 with [%hs]: 5, 005b 0061 0062 0063 005d
+observe wide print of bytes 0 with [%6hs]: 8, 005b 0020 0020 0020 0061 0062 0063 005d
+observe wide print of bytes 0 with [%.2hs]: 4, 005b 0061 0062 005d
+observe wide print of bytes 0 with [%S]: 5, 005b 0061 0062 0063 005d
+observe wide print of bytes 1 with [%hs]: 5, 005b 0061 00e9 007a 005d
+observe wide print of bytes 1 with [%6hs]: 8, 005b 0020 0020 0020 0061 00e9 007a 005d
+observe wide print of bytes 1 with [%.2hs]: 4, 005b 0061 00e9 005d
+observe wide print of bytes 1 with [%S]: 5, 005b 0061 00e9 007a 005d
+observe wide print of bytes 2 with [%hs]: 4, 005b 0061 20ac 005d
+observe wide print of bytes 2 with [%6hs]: 8, 005b 0020 0020 0020 0020 0061 20ac 005d
+observe wide print of bytes 2 with [%.2hs]: 4, 005b 0061 20ac 005d
+observe wide print of bytes 2 with [%S]: 4, 005b 0061 20ac 005d
+observe wide print of bytes 3 with [%hs]: 3, 005b 0081 005d
+observe wide print of bytes 3 with [%6hs]: 8, 005b 0020 0020 0020 0020 0020 0081 005d
+observe wide print of bytes 3 with [%.2hs]: 3, 005b 0081 005d
+observe wide print of bytes 3 with [%S]: 3, 005b 0081 005d
+done failures=2

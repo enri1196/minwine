@@ -6,13 +6,13 @@
 //! of System32, as a contract whose host minwine does not have cannot be
 //! called.
 
+use nt_types::NtStatus;
 use nt_types::abi::UnicodeString;
-use nt_types::{NtStatus, Ptr, narrow, wide};
 
-use crate::path::{RtlDoesFileExists_U, scratch};
-use crate::ptr::{self, GuestPtr, GuestSlice, write_u8};
-use crate::searchpath::RtlGetNtSystemRoot;
-use crate::strings::us_units;
+use crate::path;
+use crate::ptr::{GuestPtr, GuestSlice, strlen};
+use crate::searchpath::system_root;
+use crate::text::{collected, counted};
 
 /// The longest contract name looked at; none in the schema comes near.
 const MAX_NAME: usize = 256;
@@ -32,48 +32,48 @@ fn presence(n: usize, name: impl Iterator<Item = u16>) -> Option<(bool, bool)> {
 
 /// Is there a DLL `name` in System32?
 fn in_system32(name: &str) -> bool {
-    let root = wide(RtlGetNtSystemRoot());
-    let (n, dir) = (ptr::wcslen(root), r"\system32\");
-    let Some(mut path) = scratch(n + dir.len() + name.len() + 1) else { return false };
-    GuestSlice::new(GuestPtr::new(root), n).read_into(&mut path[..n]);
-    for (o, u) in path[n..].iter_mut().zip(dir.bytes().chain(name.bytes()).chain([0])) {
-        *o = u.into();
-    }
-    RtlDoesFileExists_U(narrow(path.as_ptr() as u64)) != 0
+    let units = system_root().iter().chain(r"\system32\".encode_utf16()).chain(name.encode_utf16());
+    collected(units).is_ok_and(|path| path::exists(&path))
 }
 
 /// `NTSTATUS ApiSetQueryApiSetPresence(PCUNICODE_STRING Namespace, PBOOLEAN
 /// Present)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ApiSetQueryApiSetPresence(name: Ptr, present: Ptr) -> u32 {
+pub extern "system" fn ApiSetQueryApiSetPresence(name: GuestPtr<UnicodeString>, present: GuestPtr<u8>) -> NtStatus {
     let mut known = 0u8;
-    ApiSetQueryApiSetPresenceEx(name, narrow(ptr::addr_of(&mut known)), present)
+    ApiSetQueryApiSetPresenceEx(name, GuestPtr::of(&mut known), present)
 }
 
 /// `NTSTATUS ApiSetQueryApiSetPresenceEx(PCUNICODE_STRING Namespace, PBOOLEAN
 /// IsInSchema, PBOOLEAN Present)`: a name that is no contract's is
 /// `STATUS_INVALID_PARAMETER`, both answers FALSE (phnt).
 #[unsafe(no_mangle)]
-pub extern "system" fn ApiSetQueryApiSetPresenceEx(name: Ptr, in_schema: Ptr, present: Ptr) -> u32 {
-    let name = GuestPtr::<UnicodeString>::new(wide(name)).read();
-    let found = presence(usize::from(name.length) / 2, us_units(name));
+pub extern "system" fn ApiSetQueryApiSetPresenceEx(
+    name: GuestPtr<UnicodeString>,
+    in_schema: GuestPtr<u8>,
+    present: GuestPtr<u8>,
+) -> NtStatus {
+    let name = counted(name.read());
+    let found = presence(name.len(), name.iter());
     let (known, here) = found.unwrap_or_default();
-    write_u8(wide(in_schema), known.into());
-    write_u8(wide(present), here.into());
-    if found.is_some() { NtStatus::SUCCESS.to_raw() } else { NtStatus::INVALID_PARAMETER.to_raw() }
+    in_schema.write(known.into());
+    present.write(here.into());
+    if found.is_some() { NtStatus::SUCCESS } else { NtStatus::INVALID_PARAMETER }
 }
 
 /// `NTSTATUS RtlIsApiSetImplemented(PCSTR ApiSetName)`: `STATUS_NOT_FOUND`
-/// for a contract that is not here (inferred; phnt says only "an errant
-/// status").
+/// for a contract that is not here, `STATUS_INVALID_PARAMETER` for what is no
+/// contract's name, which one with `.dll` is not (native run 52290304004).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlIsApiSetImplemented(name: Ptr) -> u32 {
-    let name = wide(name);
-    let n = ptr::strlen(name);
-    let units = GuestSlice::new(GuestPtr::<u8>::new(name), n).iter().map(u16::from);
+pub extern "system" fn RtlIsApiSetImplemented(name: GuestPtr<u8>) -> NtStatus {
+    let n = strlen(name.addr()); // raw-address: `strlen` has numbers
+    let units = GuestSlice::new(name, n).iter().map(u16::from);
+    if units.clone().any(|u| u == u16::from(b'.')) {
+        return NtStatus::INVALID_PARAMETER;
+    }
     match presence(n, units) {
-        Some((_, true)) => NtStatus::SUCCESS.to_raw(),
-        Some(_) => NtStatus::NOT_FOUND.to_raw(),
-        None => NtStatus::INVALID_PARAMETER.to_raw(),
+        Some((_, true)) => NtStatus::SUCCESS,
+        Some(_) => NtStatus::NOT_FOUND,
+        None => NtStatus::INVALID_PARAMETER,
     }
 }

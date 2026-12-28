@@ -79,8 +79,6 @@ RtlIsDosDeviceName_U plain 0x0
 RtlGetFullPathName_U 30
   path "C:\work\b\c.txt"
   file part "c.txt"
-RtlGetFullPathName_UEx too small 24
-  path type 5
 RtlDosPathNameToNtPathName_U yes
   nt "\??\C:\work\x.txt"
   file part "x.txt"

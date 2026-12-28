@@ -1,0 +1,21 @@
+sqrt 1.4142135623731
+floor -2
+ceil -1
+trunc -1
+round 1
+nearbyint 0
+rint 0
+fabs 1.75
+fmod 1
+remainder -1
+fmin 2
+fmax 7
+fdim 5
+copysign 7
+nextafter 7
+fma 5
+modf 0.75 1
+msvcrt frexp 0.75 1
+msvcrt ldexp 3
+ntdll sqrt 1.4142135623731
+sqrtf 1.41421353816986

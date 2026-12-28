@@ -514,6 +514,21 @@ pub(crate) fn lock_recursive(lock: GuestPtr<RecursiveLock>) {
     count.store_release(1);
 }
 
+/// Tries at something that only yield, before those a millisecond apart.
+pub(crate) const YIELDS: u32 = 32;
+
+/// Wait a little before the next try at something that nobody wakes us for,
+/// `tries` of which have failed.
+pub(crate) fn pause(tries: &mut u32) {
+    if *tries < YIELDS {
+        *tries += 1;
+        stubs::NtYieldExecution();
+    } else {
+        let mut ms = -10_000i64;
+        stubs::NtDelayExecution(0, GuestPtr::of(&mut ms).arg());
+    }
+}
+
 /// [`lock_recursive`] if that needs no waiting.
 pub(crate) fn try_lock_recursive(lock: GuestPtr<RecursiveLock>) -> bool {
     let (word, count) = (owner_word(lock), count_word(lock));
