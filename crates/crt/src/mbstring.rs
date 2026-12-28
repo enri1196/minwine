@@ -416,9 +416,18 @@ pub fn string_byte_type(
     Some(t)
 }
 
-/// `_mbsnbcnt` (Learn): the bytes of the first `count` characters of `s`.
-pub fn nbcnt(s: &[u8], count: usize, lead: impl Fn(u8) -> bool + Copy) -> usize {
-    chars(s, lead).take(count).last().map_or(0, |(at, c)| at + if c > 0xff { 2 } else { 1 })
+/// `_mbsnbcnt` (Learn): the bytes of the first `count` characters of the string whose bytes
+/// `at` gives. None behind them is read: the string may have no terminator there.
+pub fn nbcnt(at: impl Fn(usize) -> u8, count: usize, lead: impl Fn(u8) -> bool) -> usize {
+    let mut n = 0;
+    for _ in 0..count {
+        let c = at(n);
+        if c == 0 || lead(c) && at(n + 1) == 0 {
+            break;
+        }
+        n += width(c, &lead);
+    }
+    n
 }
 
 /// `_mbsnccnt` (Learn): the characters wholly in the first `count` bytes
@@ -976,7 +985,10 @@ mod tests {
     #[test]
     fn counts_and_steps() {
         let s = [b'a', 0x82, 0xa0, b'b', 0x83];
-        assert_eq!((nbcnt(&s, 0, sjis), nbcnt(&s, 1, sjis), nbcnt(&s, 2, sjis), nbcnt(&s, 9, sjis)), (0, 1, 3, 4));
+        let bytes = |count| nbcnt(|i| s.get(i).copied().unwrap_or(0), count, sjis);
+        assert_eq!((bytes(0), bytes(1), bytes(2), bytes(9)), (0, 1, 3, 4));
+        // Nothing behind the last character is looked at.
+        assert_eq!(nbcnt(|i| s[..4][i], 3, sjis), 4);
         // A character whose lead byte is the last counted does not count
         // (r3 `mbcs-932-mbsnccnt-lead-last result=1`, D897).
         assert_eq!((nccnt(&s, 0, sjis), nccnt(&s, 1, sjis), nccnt(&s, 2, sjis), nccnt(&s, 3, sjis)), (0, 1, 1, 2));
