@@ -26,6 +26,11 @@
 // then (`own`: Windows goes on in the freed block); what BCryptSignHash and BCryptDecrypt leave of a private key in the heap
 // when one of their pointers is bad; and the process's choice of a registered
 // provider while a thread has the heap (64-bit only, as the test's provider is).
+//
+// D1434 adds: what a bad output pointer leaves in the heap of a secret given out
+// (`own` for an RSA plaintext and an agreement's derived key, of which Windows
+// leaves a copy too), and writes to a key's buffer after BCryptDestroyKey (`own`:
+// Windows ends in an access violation there). Native run 52269941660.
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
 #include <bcrypt.h>
@@ -833,7 +838,11 @@ static void leaves(NTSTATUS (*f)(BYTE *), enum when when, const char *what) {
         act = NULL;
     }
     int more = copies() - before;
-    ok = more <= 0 && bad_code == STATUS_ACCESS_VIOLATION;
+    // A call that needs none of the heap's memory is over before the access is
+    // taken away (Windows' BCryptDeriveKeyPBKDF2, run 52269941660).
+    BOOL over = when == HEAP_WAITS && !bad_code && !bad_status;
+    if (over) printf("  the call did not wait for the heap\n");
+    ok = more <= 0 && (over || bad_code == STATUS_ACCESS_VIOLATION);
     SAY(ok, "exception %#lx status %#lx, %d more", bad_code, bad_status, more);
     check(ok, what);
 }
@@ -852,13 +861,17 @@ static NTSTATUS give_derived(BYTE *to) {
     return BCryptDeriveKey(agreed, BCRYPT_KDF_HASH, &list, to, 64, &given_len, 0);
 }
 
+static void private_given(void) {
+    key1 = key_pair(BCRYPT_RSA_ALGORITHM, 1024);
+    leaves(give_rsa_private, AT_FIRST, "given.rsa-private");
+}
+
 static void secrets_given(void) {
     BYTE text[90];
     for (int i = 0; i < 90; i++) text[i] = i * 37 + 11;
     key1 = key_pair(BCRYPT_RSA_ALGORITHM, 1024);
     BCryptEncrypt(key1, text, sizeof text, NULL, NULL, 0, plain, sizeof plain, &input_len, BCRYPT_PAD_PKCS1);
     leaves(give_decrypted, AT_FIRST, "given.rsa-decrypted");
-    leaves(give_rsa_private, AT_FIRST, "given.rsa-private");
     agree();
     leaves(give_derived, AT_FIRST, "given.derived");
 }
@@ -1069,10 +1082,11 @@ int main(int argc, char **argv) {
                  {"set-length", set_length_which, TRUE},
                  {"sign-faults", sign_faults, FALSE},
                  {"decrypt-faults", decrypt_faults, FALSE},
-                 {"secrets-given", secrets_given, FALSE},
+                 {"private-given", private_given, FALSE},
+                 {"secrets-given", secrets_given, TRUE},
                  {"derived-given", derived_given, FALSE},
                  {"chacha-given", chacha_given, FALSE},
-                 {"after-destroy", buffer_after_destroy, FALSE},
+                 {"after-destroy", buffer_after_destroy, TRUE},
 #ifdef _WIN64
                  {"choice", choice_heap, FALSE},
 #endif
