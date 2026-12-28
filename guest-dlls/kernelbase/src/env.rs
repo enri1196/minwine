@@ -183,33 +183,31 @@ pub extern "system" fn SetEnvironmentStringsW(new: GuestPtr<u16>) -> u32 {
     boolean(set())
 }
 
-/// `source` with the variables' values, as far as `room` goes: the units that it
-/// takes with the NUL.
-fn expand(source: &mut UnicodeString, room: GuestSlice<u16>) -> N<usize> {
-    let (mut to, mut bytes) = (space(room), 0u32);
-    let status = ntdll::RtlExpandEnvironmentStrings_U(
-        GuestPtr::null(),
-        GuestPtr::of(source),
-        GuestPtr::of(&mut to),
-        GuestPtr::of(&mut bytes),
-    );
+/// `source` with the variables' values, if it fits `room`: the units that it takes
+/// with the NUL.
+fn expand(source: GuestSlice<u16>, room: GuestSlice<u16>) -> R<usize> {
+    let mut needed = 0usize;
+    let (none, count) = (GuestPtr::null(), GuestPtr::of(&mut needed));
+    let status = ntdll::RtlExpandEnvironmentStrings(none, source.ptr(), source.len(), room.ptr(), room.len(), count);
     if status != NtStatus::BUFFER_TOO_SMALL {
-        success(status)?;
+        check(status)?;
     }
-    Ok(bytes as usize / 2)
+    Ok(needed)
 }
 
 /// `DWORD ExpandEnvironmentStringsW(LPCWSTR lpSrc, LPWSTR lpDst, DWORD nSize)`: the
-/// units needed with the NUL, written or not.
+/// units needed with the NUL, written or not. Neither text has a limit of 32,767
+/// units (run B26).
 #[unsafe(no_mangle)]
 pub extern "system" fn ExpandEnvironmentStringsW(src: GuestPtr<u16>, dst: GuestPtr<u16>, size: u32) -> u32 {
-    let room = GuestSlice::new(dst, size as usize);
-    or_zero(expand(&mut counted(src), room).map(|n| n as u32).map_err(of_status))
+    let length = if src.is_null() { 0 } else { u16::length(src) };
+    or_zero(expand(GuestSlice::new(src, length), GuestSlice::new(dst, size as usize)).map(|n| n as u32))
 }
 
 /// `DWORD ExpandEnvironmentStringsA(LPCSTR lpSrc, LPSTR lpDst, DWORD nSize)`: the
-/// bytes needed with the NUL. Without room it is one more (run B25, in UTF-8), and
-/// where the room is too small, the text there is empty.
+/// bytes with the NUL, or as many and an empty text where they do not fit. Where not
+/// even one more than the UTF-16 units would fit, it says one more (run B26, in 1252
+/// and UTF-8).
 #[unsafe(no_mangle)]
 pub extern "system" fn ExpandEnvironmentStringsA(src: GuestPtr<u8>, dst: GuestPtr<u8>, size: u32) -> u32 {
     let room = GuestSlice::new(dst, size as usize);
@@ -217,28 +215,27 @@ pub extern "system" fn ExpandEnvironmentStringsA(src: GuestPtr<u8>, dst: GuestPt
     touch_room(room);
     let expanded = || {
         let source = Text::optional(src)?;
-        let source = &mut counted(ptr_of(&source));
+        let source = source.as_ref().map_or(&[][..], Text::units);
+        let source = GuestSlice::new(ptr::start_of(source), source.len());
         let mut units: Units = zeroed(256)?;
         loop {
-            let n = expand(source, GuestSlice::new(ptr::start_of_mut(&mut units), units.len())).map_err(of_status)?;
+            let n = expand(source, GuestSlice::new(ptr::start_of_mut(&mut units), units.len()))?;
             if n <= units.len() {
                 units.truncate(n - 1);
                 break;
             }
-            if n > MOST {
-                return Ok(n as u32);
-            }
+            // Another thread may set a longer value before it is asked again.
             units = zeroed(n)?;
         }
-        let n = answer(&units, room)?;
-        if n < size {
-            return Ok(n + 1);
+        let bytes = u8::count(&units) + 1;
+        let one_more = room.len() <= units.len() + 1;
+        if one_more || room.len() < bytes {
+            if !room.is_empty() {
+                room.set(0, 0);
+            }
+            return Ok(bytes as u32 + u32::from(one_more));
         }
-        if room.is_empty() {
-            return Ok(n + 1);
-        }
-        room.set(0, 0);
-        Ok(n)
+        answer(&units, room).map(|n| n + 1)
     };
     or_zero(expanded())
 }

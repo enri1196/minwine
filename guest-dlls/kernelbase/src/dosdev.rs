@@ -170,10 +170,18 @@ pub(crate) fn volume_at(mount: GuestPtr<impl Char>) -> R<u8> {
         MountPoint::NoTrailingBackslash => return Err(Win32::INVALID_NAME),
         MountPoint::Other => {}
     }
-    if let [letter, COLON, _] = *mount.units()
-        && is_defined(letter)
-    {
-        return volume_of_letter(letter).ok_or(Win32::INVALID_PARAMETER);
+    // The whole path, `\??\C:\...`, of one below the current directory or drive.
+    let full = u16::path(mount.ptr())?;
+    let full = copy_in(full.text(), 0)?;
+    if let Some(&[letter, COLON, BACKSLASH]) = full.get(4..) {
+        if is_defined(letter) {
+            return volume_of_letter(letter).ok_or(Win32::INVALID_PARAMETER);
+        }
+        // A letter that is no drive's is a file that is not there (run B26).
+        return match vol::mount_point([letter, COLON, BACKSLASH].into_iter()) {
+            MountPoint::Volume(drive) => Ok(drive),
+            _ => Err(Win32::FILE_NOT_FOUND),
+        };
     }
     let folder = open_folder(&mount, acc::FILE_READ_ATTRIBUTES).map_err(of_status)?;
     mounted_in(&folder).ok_or(NOT_A_REPARSE_POINT)
@@ -203,9 +211,14 @@ fn define(flags: u32, name: GuestPtr<u16>, target: GuestPtr<u16>) -> R<()> {
     let remove = flags & REMOVE_DEFINITION != 0;
     let exact = flags & EXACT_MATCH_ON_REMOVE != 0;
     touch!(name, target);
-    let target = Text::optional(target)?.filter(|target| !target.units().is_empty());
+    let target = Text::optional(target)?;
     if flags & !known != 0 || name.is_null() || !remove && (exact || target.is_none()) {
         return Err(Win32::INVALID_PARAMETER);
+    }
+    let target = target.filter(|target| !target.units().is_empty());
+    if !remove && target.is_none() {
+        // Run B26.
+        return Err(Win32::INVALID_NAME);
     }
     let name = Text::new(name)?;
     if let Some(at) = name.units().iter().position(|&c| c == BACKSLASH) {
@@ -256,6 +269,13 @@ fn devices(name: Option<&[u16]>) -> R<Units> {
         extend(&mut out, &[&[0]])?;
         return Ok(out);
     };
+    // Run B26.
+    if name.first() == Some(&BACKSLASH) {
+        return Err(BAD_PATHNAME);
+    }
+    if name.is_empty() || name.contains(&BACKSLASH) {
+        return Err(Win32::INVALID_HANDLE);
+    }
     if let Some(target) = vol::own_device(name) {
         ascii(&mut out, target)?;
         extend(&mut out, &[&[0]])?;
@@ -429,17 +449,24 @@ const _: () = assert!(size_of::<DiskSpace>() == 96);
 
 /// The space of the volume whose root is `root`, NULL for the current directory's.
 /// minwine's volumes are in no storage pool and reserve nothing, so those counts
-/// are 0. A path that is not the root of a volume is refused (Learn) with
-/// `ERROR_DIR_NOT_ROOT` (inferred).
-fn disk_space(root: GuestPtr<impl Char>, info: GuestPtr<DiskSpace>) -> R<()> {
-    given(info)?;
-    if !root.is_null() {
-        volume_at(root).map_err(|e| match e {
-            NOT_A_REPARSE_POINT | Win32::INVALID_PARAMETER => DIR_NOT_ROOT,
-            e => e,
-        })?;
+/// are 0. Any directory will do, and what fails is told as ntdll has it (run B26).
+fn disk_space(root: GuestPtr<impl Char>, info: GuestPtr<DiskSpace>) -> HResult {
+    let failed = |e: Win32, result: HResult| {
+        set_last(e);
+        result
+    };
+    if info.is_null() {
+        return failed(Win32::INVALID_PARAMETER, HResult::INVALID_ARG);
     }
-    let size = crate::volume::full_size(root)?;
+    touch!(root);
+    touch_out(info);
+    if !root.is_null() && root.read() == Default::default() {
+        return failed(Win32::PATH_NOT_FOUND, Win32::PATH_NOT_FOUND.into());
+    }
+    let size = match crate::volume::full_size(root) {
+        Ok(size) => size,
+        Err(status) => return failed(of_status(status), status.into()),
+    };
     info.write(DiskSpace {
         actual_total: size.total,
         actual_available: size.free,
@@ -450,18 +477,7 @@ fn disk_space(root: GuestPtr<impl Char>, info: GuestPtr<DiskSpace>) -> R<()> {
         sector_bytes: size.sector_bytes,
         ..Default::default()
     });
-    Ok(())
-}
-
-/// The `HRESULT` of a result, whose error is the last one too.
-fn hresult(r: R<()>) -> HResult {
-    match r {
-        Ok(()) => HResult::OK,
-        Err(e) => {
-            set_last(e);
-            e.into()
-        }
-    }
+    HResult::OK
 }
 
 /// `HRESULT GetDiskSpaceInformationW(LPCWSTR rootPath,
@@ -469,11 +485,11 @@ fn hresult(r: R<()>) -> HResult {
 /// what follows from them.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDiskSpaceInformationW(root: GuestPtr<u16>, info: GuestPtr<DiskSpace>) -> HResult {
-    hresult(disk_space(root, info))
+    disk_space(root, info)
 }
 
 /// `HRESULT GetDiskSpaceInformationA(LPCSTR rootPath, ...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDiskSpaceInformationA(root: GuestPtr<u8>, info: GuestPtr<DiskSpace>) -> HResult {
-    hresult(disk_space(root, info))
+    disk_space(root, info)
 }

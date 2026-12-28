@@ -26,6 +26,8 @@ pub const BAD_PATHNAME: Win32 = Win32(161);
 pub const BAD_EXE_FORMAT: Win32 = Win32(193);
 pub const FILENAME_EXCED_RANGE: Win32 = Win32(206);
 pub const PIPE_BUSY: Win32 = Win32(231);
+/// `ERROR_DIRECTORY`: what should be a directory is none.
+pub const DIRECTORY: Win32 = Win32(267);
 pub const ABANDONED_WAIT_0: Win32 = Win32(735);
 pub const OPERATION_ABORTED: Win32 = Win32(995);
 pub const IO_INCOMPLETE: Win32 = Win32(996);
@@ -51,6 +53,13 @@ impl HResult {
 impl From<Win32> for HResult {
     fn from(e: Win32) -> HResult {
         if e.is_success() { HResult::OK } else { HResult(0x8007_0000 | (e.0 & 0xFFFF)) }
+    }
+}
+
+/// `HRESULT_FROM_NT`.
+impl From<NtStatus> for HResult {
+    fn from(status: NtStatus) -> HResult {
+        HResult(status.to_raw() | 0x1000_0000)
     }
 }
 

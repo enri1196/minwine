@@ -261,9 +261,19 @@ pub fn delete(path: &mut NtPath, directory: bool) -> NtStatus {
 /// Mark `file` (open with `DELETE`) for deletion: POSIX semantics first, then the
 /// classic disposition, as Windows 10's `DeleteFileW` does. The POSIX delete asks
 /// for the image section check, so a mapped image still refuses it
-/// (`ERROR_ACCESS_DENIED`, D445).
+/// (`ERROR_ACCESS_DENIED`, D445). A file that is only for reading is refused too.
 pub fn mark_deleted(file: &File) -> NtStatus {
+    dispose(file, 0)
+}
+
+/// [`mark_deleted`], also of a file that is only for reading.
+pub fn mark_moved(file: &File) -> NtStatus {
+    dispose(file, disposition_ex::IGNORE_READONLY_ATTRIBUTE)
+}
+
+fn dispose(file: &File, more: u32) -> NtStatus {
     let flags = disposition_ex::DELETE | disposition_ex::POSIX_SEMANTICS | disposition_ex::FORCE_IMAGE_SECTION_CHECK;
+    let flags = flags | more;
     match file.set(ic::FILE_DISPOSITION_INFORMATION_EX, flags) {
         NtStatus::NOT_IMPLEMENTED | NtStatus::INVALID_PARAMETER => file.set(ic::FILE_DISPOSITION_INFORMATION, 1u8),
         status => status,

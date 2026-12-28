@@ -233,7 +233,7 @@ pub extern "system" fn CreateHardLinkA(
 /// what is deleted there after a copy is the file that was asked for or nothing
 /// (D1444).
 fn move_file<T: Char>(from: GuestPtr<T>, to: GuestPtr<T>, reporter: Reporter, flags: u32) -> R<()> {
-    if flags & MOVEFILE_DELAY_UNTIL_REBOOT != 0 || to.is_null() {
+    if flags & MOVEFILE_DELAY_UNTIL_REBOOT != 0 {
         // There is no reboot to wait for.
         return Err(Win32::ACCESS_DENIED);
     }
@@ -260,7 +260,8 @@ fn move_file<T: Char>(from: GuestPtr<T>, to: GuestPtr<T>, reporter: Reporter, fl
     if copy::id(&file) != Ok(id) {
         return Err(Win32::FILE_NOT_FOUND);
     }
-    check(nt::mark_deleted(&file))
+    // As a rename, which a file that is only for reading does not refuse (run B26).
+    check(nt::mark_moved(&file))
 }
 
 /// `BOOL MoveFileWithProgressW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName,
@@ -658,20 +659,29 @@ const MAX_PATH: usize = 260;
 /// what it does); with `unique` 0 the file is created. The program's buffer gets
 /// the name that was made, and is not read back (D1444).
 fn temp_file_name<T: Char>(path: GuestPtr<T>, prefix: GuestPtr<T>, unique: u32, out: GuestPtr<T>) -> R<u32> {
-    touch!(prefix);
-    T::length(path);
+    touch!(path, prefix);
     touch_out(out);
-    let (path, prefix) = (Text::new(path)?, Text::optional(prefix)?);
-    if path.units().len() > MAX_PATH - 14 {
+    let (path, prefix) = (Text::optional(path)?, Text::optional(prefix)?);
+    let path = path.as_ref().map_or(&[][..], Text::units);
+    if path.len() > MAX_PATH - 13 {
         return Err(BUFFER_OVERFLOW);
+    }
+    // The program gets the name also when no file can be made with it.
+    let give = |name: &[u16]| answer(name, GuestSlice::new(out, MAX_PATH));
+    let mut folder = units_with(path, 2)?;
+    if folder.last() != Some(&BACKSLASH) {
+        folder.push(BACKSLASH);
+    }
+    let folder = Text::ended(folder);
+    let options = opt::FILE_DIRECTORY_FILE | opt::FILE_OPEN_FOR_BACKUP_INTENT;
+    if nt::open(folder.ptr(), acc::FILE_READ_ATTRIBUTES, options).is_err() {
+        give(path)?;
+        return Err(DIRECTORY);
     }
     let prefix = prefix.as_ref().map_or(&[][..], Text::units);
     let name = |number: u32| {
         let mut name: Units = with_room(MAX_PATH)?;
-        name.extend_from_slice(path.units());
-        if name.last().is_some_and(|&c| c != BACKSLASH) {
-            name.push(BACKSLASH);
-        }
+        name.extend_from_slice(folder.units());
         name.extend_from_slice(&prefix[..prefix.len().min(3)]);
         let digit = |shift: u32| u16::from(b"0123456789ABCDEF"[((number >> shift) & 0xF) as usize]);
         name.extend([12, 8, 4, 0].into_iter().filter(|&shift| shift == 0 || number >> shift != 0).map(digit));
@@ -679,10 +689,9 @@ fn temp_file_name<T: Char>(path: GuestPtr<T>, prefix: GuestPtr<T>, unique: u32, 
         // In a multi-byte code page it may be longer than the buffer (run B25).
         if T::count(&name) >= MAX_PATH { Err(Win32::MORE_DATA) } else { Ok(Text::ended(name)) }
     };
-    let give = |name: &Text, number| answer(name.units(), GuestSlice::new(out, MAX_PATH)).map(|_| number);
     let unique = unique & 0xFFFF;
     if unique != 0 {
-        return give(&name(unique)?, unique);
+        return give(name(unique)?.units()).map(|_| unique);
     }
     let start = ntdll::NtGetTickCount() ^ TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     for i in 0..0x1_0000 {
@@ -696,9 +705,12 @@ fn temp_file_name<T: Char>(path: GuestPtr<T>, prefix: GuestPtr<T>, unique: u32, 
             options: opt::FILE_SYNCHRONOUS_IO_NONALERT | opt::FILE_NON_DIRECTORY_FILE,
         };
         match create.file(&mut u16::path(name.ptr())?.attributes(OBJ_CASE_INSENSITIVE)) {
-            Ok(_) => return give(&name, number),
+            Ok(_) => return give(name.units()).map(|_| number),
             Err(NtStatus::OBJECT_NAME_COLLISION) => {}
-            Err(status) => return Err(of_status(status)),
+            Err(status) => {
+                give(name.units())?;
+                return Err(of_status(status));
+            }
         }
     }
     Err(FILE_EXISTS)
@@ -935,8 +947,16 @@ pub extern "system" fn SetFileApisToOEM() {
 /// any directory), or of the current directory.
 pub(crate) fn volume_handle(root: GuestPtr<u16>) -> N<File> {
     let options = opt::FILE_DIRECTORY_FILE | opt::FILE_OPEN_FOR_BACKUP_INTENT;
-    if !root.is_null() && root.read() != 0 {
-        return nt::open(root, acc::FILE_READ_ATTRIBUTES, options);
+    if !root.is_null() {
+        if root.read() == 0 {
+            return Err(NtStatus::OBJECT_PATH_NOT_FOUND);
+        }
+        let mut path = NtPath::new(root)?;
+        // `\??\X:`, from `\\?\X:`, is the volume itself and no directory (run B26).
+        if path.text().len() == 6 && path.text().get(5) == u16::from(b':') {
+            return Err(NtStatus::INVALID_DEVICE_REQUEST);
+        }
+        return path.open(acc::FILE_READ_ATTRIBUTES, options);
     }
     let current = current().map_err(|_| NtStatus::NO_MEMORY)?;
     nt::open(Text::ended(current).ptr(), acc::FILE_READ_ATTRIBUTES, options)

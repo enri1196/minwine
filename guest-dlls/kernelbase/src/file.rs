@@ -729,16 +729,14 @@ fn set_class(class: u32) -> Option<u32> {
 }
 
 /// A `FILE_RENAME_INFO` of `size` bytes: its members, and the name behind them, both
-/// read once. A target that is a DOS path is converted to its NT path.
+/// read once. The name goes on to its NUL, whatever `FileNameLength` and `size` say
+/// (run B26). A target that is a DOS path is converted to its NT path.
 fn rename(file: FileHandle, class: u32, info: GuestPtr<FileRenameInformation>, size: u32) -> R<()> {
-    let room = (size as usize).checked_sub(size_of::<FileRenameInformation>()).ok_or(Win32::INVALID_PARAMETER)?;
-    let head = info.read();
-    let bytes = head.file_name_length as usize;
-    // The name is in the program's buffer, or it is none.
-    if bytes > room || !bytes.is_multiple_of(2) {
+    if (size as usize) < size_of::<FileRenameInformation>() {
         return Err(Win32::INVALID_PARAMETER);
     }
-    let name = Text::counted(GuestSlice::new(info.add(1).cast::<u16>(), bytes / 2))?;
+    let head = info.read();
+    let name = Text::new(info.add(1).cast::<u16>())?;
     if head.root_directory == 0 && name.units().contains(&u16::from(b'\\')) {
         return check(nt::set_name(file, class, head, u16::path(name.ptr())?.text()));
     }
@@ -961,7 +959,10 @@ fn final_path(file: FileHandle, flags: u32) -> R<Units> {
 fn final_path_name<T: Char>(file: FileHandle, out: GuestPtr<T>, size: u32, flags: u32) -> u32 {
     let room = GuestSlice::new(out, size as usize);
     touch_room(room);
-    or_zero(final_path(file, flags).and_then(|path| answer(&path, room)))
+    or_zero(final_path(file, flags).and_then(|path| answer(&path, room)).map(|n| {
+        // A size in bytes leaves the NUL out, one in units has it (run B26).
+        if size_of::<T>() == 1 && n as usize > room.len() { n - 1 } else { n }
+    }))
 }
 
 /// `DWORD GetFinalPathNameByHandleW(HANDLE hFile, LPWSTR lpszFilePath, DWORD cchFilePath,

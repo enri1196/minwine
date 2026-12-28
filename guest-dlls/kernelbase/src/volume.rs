@@ -78,25 +78,25 @@ const _: () = assert!(LABEL_AT.0 == 18 && size_of::<Volume>() == 88 && NAME_AT.0
 
 /// The first `length` bytes of the information `class` of `file`'s volume, which is
 /// a `T`; the rest of it is 0.
-fn volume<T: Pod + Default>(file: FileHandle, class: u32, length: usize) -> R<T> {
+fn volume<T: Pod + Default>(file: FileHandle, class: u32, length: usize) -> N<T> {
     let (mut info, mut iosb) = (T::default(), IoStatusBlock::default());
     let at = GuestPtr::of(&mut info).cast();
     match ntdll::NtQueryVolumeInformationFile(file, GuestPtr::of(&mut iosb), at, length as u32, class) {
         NtStatus::SUCCESS | NtStatus::BUFFER_OVERFLOW => Ok(info),
-        status => Err(of_status(status)),
+        status => Err(status),
     }
 }
 
 /// The information `class` of the volume of the directory at `root`, NULL for the
 /// current one.
-fn of_volume<T: Pod + Default>(root: GuestPtr<impl Char>, class: u32) -> R<T> {
-    let root = Text::optional(root)?;
-    let file = volume_handle(ptr_of(&root)).map_err(of_status)?;
+fn of_volume<T: Pod + Default>(root: GuestPtr<impl Char>, class: u32) -> N<T> {
+    let root = Text::optional(root).map_err(|_| NtStatus::NO_MEMORY)?;
+    let file = volume_handle(ptr_of(&root))?;
     volume(file.handle(), class, size_of::<T>())
 }
 
 /// `FileFsFullSizeInformation` of `root`'s volume.
-pub(crate) fn full_size(root: GuestPtr<impl Char>) -> R<FullSize> {
+pub(crate) fn full_size(root: GuestPtr<impl Char>) -> N<FullSize> {
     of_volume(root, fs_class::FULL_SIZE)
 }
 
@@ -115,7 +115,11 @@ fn free_bytes(
     total: GuestPtr<u64>,
     free: GuestPtr<u64>,
 ) -> R<()> {
-    let size = full_size(directory)?;
+    let size = full_size(directory).map_err(|e| match of_status(e) {
+        // `GetDiskFreeSpace` says that there is no such file (run B26).
+        Win32::FILE_NOT_FOUND => Win32::PATH_NOT_FOUND,
+        e => e,
+    })?;
     let bytes = |units: u64| units * u64::from(size.sectors) * u64::from(size.sector_bytes);
     tell([(available, bytes(size.available)), (total, bytes(size.total)), (free, bytes(size.free))]);
     Ok(())
@@ -151,7 +155,7 @@ fn free_units(
     free: GuestPtr<u32>,
     total: GuestPtr<u32>,
 ) -> R<()> {
-    let size: Size = of_volume(root, fs_class::SIZE)?;
+    let size: Size = of_volume(root, fs_class::SIZE).map_err(of_status)?;
     // As many as a DWORD holds, where there are more.
     let capped = |units: u64| u32::try_from(units).unwrap_or(u32::MAX);
     tell([
@@ -274,8 +278,9 @@ impl Facts {
     /// Those of an open file's volume. The `label` is looked for when asked only.
     fn of(file: FileHandle, label: bool) -> R<Facts> {
         let length = if label { size_of::<Volume>() } else { LABEL_AT.1 };
-        let volume = volume(file, fs_class::VOLUME, length)?;
-        Ok(Facts { volume, system: self::volume(file, fs_class::ATTRIBUTE, size_of::<System>())? })
+        let volume = volume(file, fs_class::VOLUME, length).map_err(of_status)?;
+        let system = self::volume(file, fs_class::ATTRIBUTE, size_of::<System>()).map_err(of_status)?;
+        Ok(Facts { volume, system })
     }
 
     fn label(&self) -> &[u16] {
@@ -517,7 +522,8 @@ pub extern "system" fn GetVolumeNameForVolumeMountPointW(mount: GuestPtr<u16>, o
 /// copied. A short buffer keeps the whole strings that fit (Learn's "as
 /// much of the list as possible"; the cut is inferred). Inferred: NULL name
 /// `ERROR_INVALID_PARAMETER`, a GUID path of no volume `ERROR_FILE_NOT_FOUND`,
-/// any other string `ERROR_INVALID_NAME`; a NULL buffer counts as no room
+/// any other name `ERROR_INVALID_PARAMETER` with a backslash at its end and
+/// `ERROR_INVALID_NAME` without (run B26); a NULL buffer counts as no room
 /// and a NULL length pointer is not written.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetVolumePathNamesForVolumeNameW(
@@ -535,8 +541,10 @@ fn path_names(name: GuestPtr<u16>, room: GuestSlice<u16>, length: GuestPtr<u32>)
     touch_out(length);
     let name = Text::new(name)?;
     let name = name.units().iter().copied();
+    let ended = name.clone().last() == Some(BACKSLASH);
     let drive = vol::drive_of_guid_path(name.clone()).ok_or(match vol::is_guid_path_form(name) {
         true => Win32::FILE_NOT_FOUND,
+        false if ended => Win32::INVALID_PARAMETER,
         false => Win32::INVALID_NAME,
     })?;
     let list = dosdev::path_names(drive)?;

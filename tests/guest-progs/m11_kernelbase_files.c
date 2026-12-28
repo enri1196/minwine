@@ -11,7 +11,10 @@
 //   check F-long      a pattern longer than 260 characters
 //   check C-cancel    a cancelled copy takes away its own file, whatever the
 //                     program's text says by then
-//   check R-length    a new name that is longer than the structure it is in
+//   check R-length    a new name goes on to its NUL, whatever its length says
+//   check A-paths     what no name, an empty one and one that is no directory give
+//   check A-sizes     what is said where a text does not fit, and long texts
+//   check A-volumes   which names the functions for volumes and devices take
 //   check N-alias     a bad alias of a private namespace does not stop the next call
 //   check E-block     SetEnvironmentStringsW of odd blocks
 //   check U-utf8      in UTF-8: names that need more bytes than units, the file part of
@@ -251,11 +254,148 @@ static void r_length(void) {
         printf("observe R-length: a name of %d bytes where 20 are%s: %d, error %lu, exception 0x%lX; %s\n", 20 + more,
                nul ? " and a NUL" : "", r, r ? 0 : GetLastError(), code,
                is_there(L"named1.txt") ? "renamed" : is_there(L"name.txt") ? "not renamed" : "gone");
-        check(!code || !nul, "R-length");
-        check(more <= 0 || !r || !nul, "R-length, a longer one");
+        check(!nul || (r && !code && is_there(L"named1.txt")), "R-length");
         CloseHandle(h);
         DeleteFileW(L"named1.txt");
     }
+}
+
+// ------------------------------------------------------------ Windows' answers
+
+// The error of a call that must fail, by its number.
+static void fails(BOOL r, DWORD wanted, const char *what) {
+    DWORD error = GetLastError();
+    if (r || error != wanted)
+        printf("  %s: %s, error %lu, not %lu\n", what, r ? "ok" : "fails", error, wanted);
+    check(!r && error == wanted, what);
+    SetLastError(777);
+}
+#define FAILS(wanted, call) fails((SetLastError(777), (call)), wanted, #call)
+static BOOL opens(const WCHAR *name) {
+    HANDLE h = CreateFileW(name, GENERIC_READ, 7, NULL, OPEN_EXISTING, 0, NULL);
+    return h != INVALID_HANDLE_VALUE && CloseHandle(h);
+}
+static BOOL finds(const WCHAR *pattern) {
+    WIN32_FIND_DATAW d;
+    HANDLE h = FindFirstFileW(pattern, &d);
+    return h != INVALID_HANDLE_VALUE && FindClose(h);
+}
+static BOOL flushes(const WCHAR *name, DWORD access) {
+    HANDLE h = CreateFileW(name, access, 7, NULL, OPEN_EXISTING, 0, NULL);
+    check(h != INVALID_HANDLE_VALUE, "A-paths, a file to flush");
+    BOOL r = FlushFileBuffers(h);
+    DWORD error = GetLastError();
+    CloseHandle(h);
+    SetLastError(error);
+    return r;
+}
+static BOOL temp_in(const WCHAR *path, UINT number, WCHAR *out) { return GetTempFileNameW(path, L"ab", number, out) != 0; }
+
+static void a_paths(void) {
+    static WCHAR out[300], pattern[700];
+    spill(L"a.txt", "a", 1);
+    // The C runtime's calls in run C11, which give the error of these.
+    FAILS(3, opens(L""));
+    FAILS(3, CreateDirectoryW(NULL, NULL));
+    FAILS(3, RemoveDirectoryW(NULL));
+    FAILS(3, DeleteFileW(NULL));
+    FAILS(3, MoveFileExW(NULL, L"b.txt", MOVEFILE_COPY_ALLOWED));
+    FAILS(3, MoveFileExW(L"a.txt", NULL, MOVEFILE_COPY_ALLOWED));
+    FAILS(126, FreeLibrary(NULL));
+    // Windows: 1 (C11, _commit). Ours is the NT layer's answer, and it is a success.
+    BOOL flushed = flushes(L"NUL", GENERIC_READ | GENERIC_WRITE);
+    printf("observe A-paths: a flush of NUL: %s, error %lu\n", flushed ? "ok" : "fails", flushed ? 0 : GetLastError());
+    FAILS(5, flushes(L"a.txt", GENERIC_READ));
+    // Run B26.
+    FAILS(267, temp_in(L".\\missing", 0, out));
+    FAILS(267, temp_in(L".\\missing", 7, out));
+    check(!wcscmp(out, L".\\missing"), "A-paths, the directory is in the buffer");
+    FAILS(267, temp_in(L".\\a.txt", 7, out));
+    check(temp_in(L"", 7, out) && !wcscmp(out, L"\\ab7.tmp"), "A-paths, an empty path");
+    check(temp_in(NULL, 7, out) && !wcscmp(out, L"\\ab7.tmp"), "A-paths, no path");
+    wmemset(pattern, 'x', 300)[248] = 0;
+    wcscpy(out, L"kept");
+    FAILS(111, temp_in(pattern, 7, out));
+    check(!wcscmp(out, L"kept"), "A-paths, a long one leaves the buffer");
+    pattern[247] = 0;
+    FAILS(267, temp_in(pattern, 7, out));
+    GetFullPathNameW(L".", 300, out, NULL);
+    swprintf(pattern, 700, L"\\\\?\\%ls\\", out);
+    size_t n = wcslen(pattern);
+    wmemset(pattern + n, '*', 255)[255] = 0;
+    check(finds(pattern), "A-paths, a pattern of 255");
+    wmemset(pattern + n, '*', 256)[256] = 0;
+    FAILS(87, finds(pattern));
+}
+
+static void a_sizes(void) {
+    static WCHAR in[60002], out[60002];
+    char narrow[300], narrow2[300];
+    // ten bytes and the NUL
+    for (DWORD room = 0; room < 14; room++) {
+        memset(narrow, '#', sizeof narrow);
+        DWORD n = ExpandEnvironmentStringsA("0123456789", narrow, room);
+        check(n == (room < 12 ? 12 : 11), "A-sizes, ExpandEnvironmentStringsA");
+        check(narrow[0] == (!room ? '#' : room < 12 ? 0 : '0') && narrow[room] == '#', "A-sizes, its buffer");
+    }
+    wmemset(in, 'x', 60000);
+    check(ExpandEnvironmentStringsW(in, out, 60001) == 60001 && !wcscmp(in, out), "A-sizes, ExpandEnvironmentStringsW");
+    spill(L"a.txt", "a", 1);
+    HANDLE h = CreateFileW(L"a.txt", 0, 7, NULL, OPEN_EXISTING, 0, NULL);
+    DWORD n = GetFinalPathNameByHandleW(h, out, 300, 0), w = GetFinalPathNameByHandleW(h, out, 0, 0);
+    check(n && w == n + 1, "A-sizes, GetFinalPathNameByHandleW");
+    n = GetFinalPathNameByHandleA(h, narrow, 300, 0);
+    check(n == strlen(narrow), "A-sizes, GetFinalPathNameByHandleA");
+    check(GetFinalPathNameByHandleA(h, narrow2, 0, 0) == n && GetFinalPathNameByHandleA(h, narrow2, n, 0) == n,
+          "A-sizes, GetFinalPathNameByHandleA without the NUL");
+    check(GetFinalPathNameByHandleA(h, narrow2, n + 1, 0) == n && !strcmp(narrow, narrow2), "A-sizes, the room it takes");
+    CloseHandle(h);
+}
+
+typedef HRESULT(WINAPI *DiskSpace)(const WCHAR *, void *);
+static void a_volumes(void) {
+    static WCHAR out[1000];
+    ULARGE_INTEGER bytes;
+    DWORD n, a, b, c;
+    BYTE space[96];
+    DiskSpace disk_space = (DiskSpace)(void *)GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "GetDiskSpaceInformationW");
+    if (!disk_space)
+        disk_space = (DiskSpace)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetDiskSpaceInformationW");
+    static const struct {
+        const WCHAR *name;
+        DWORD ex, units, space;
+    } ROWS[] = {{L"C:\\", 0, 0, 0},
+                {L"C:", 0, 0, 0},
+                {L"C:\\Windows", 0, 0, 0},
+                {L".", 0, 0, 0},
+                {L"\\", 0, 0, 0},
+                {L"C:\\missing", 3, 2, 0xD0000034},
+                {L"\\\\?\\C:", 1, 1, 0xD0000010},
+                {L"", 3, 3, 0x80070003},
+                {L"1:\\", 3, 3, 0xD000003A},
+                {L"NUL", 1, 1, 0xD0000010},
+                {L"a|b", 123, 123, 0xD0000033}};
+    check(disk_space != NULL, "A-volumes, GetDiskSpaceInformationW is there");
+    for (int i = 0; i < (int)(sizeof ROWS / sizeof *ROWS); i++) {
+        DWORD ex = GetDiskFreeSpaceExW(ROWS[i].name, &bytes, NULL, NULL) ? 0 : GetLastError();
+        DWORD units = GetDiskFreeSpaceW(ROWS[i].name, &n, &a, &b, &c) ? 0 : GetLastError();
+        DWORD result = disk_space ? (DWORD)disk_space(ROWS[i].name, space) : 0;
+        if (ex != ROWS[i].ex || units != ROWS[i].units || result != ROWS[i].space)
+            printf("  '%ls': %lu, %lu, 0x%lX\n", ROWS[i].name, ex, units, result);
+        check(ex == ROWS[i].ex && units == ROWS[i].units && result == ROWS[i].space, "A-volumes, the space");
+    }
+    check(GetVolumeNameForVolumeMountPointW(L"\\", out, 60), "A-volumes, the volume's name of \\");
+    FAILS(2, GetVolumeNameForVolumeMountPointW(L"1:\\", out, 60));
+    FAILS(2, GetVolumeNameForVolumeMountPointW(L"B:\\", out, 60));
+    FAILS(4390, GetVolumeNameForVolumeMountPointW(L"C:\\Windows\\", out, 60));
+    FAILS(87, GetVolumePathNamesForVolumeNameW(L"C:\\", out, 100, &n));
+    FAILS(123, GetVolumePathNamesForVolumeNameW(L"C:", out, 100, &n));
+    FAILS(6, QueryDosDeviceW(L"", out, 1000));
+    FAILS(6, QueryDosDeviceW(L"C:\\", out, 1000));
+    FAILS(161, QueryDosDeviceW(L"\\\\.\\C:", out, 1000));
+    FAILS(2, QueryDosDeviceW(L"MISSING", out, 1000));
+    FAILS(123, DefineDosDeviceW(0, L"EDGES:", L""));
+    FAILS(87, DefineDosDeviceW(0, L"EDGES:", NULL));
 }
 
 static WCHAR temp[MAX_PATH];
@@ -678,6 +818,7 @@ static void l_files(void) {
 
 static const struct part PARTS[] = {
     {"F-next", f_next, ASKED},   {"F-long", f_long, ASKED},   {"C-cancel", c_cancel, ASKED}, {"R-length", r_length, ASKED},
+    {"A-paths", a_paths, ASKED}, {"A-sizes", a_sizes, ASKED}, {"A-volumes", a_volumes, ASKED},
     {"N-alias", n_alias, ASKED}, {"E-block", e_block, ASKED}, {"U-utf8", u_utf8, ASKED},     {"U-grow", u_grow, OWN},
     {"F-close", f_close, OWN},   {"F-gone", f_gone, OWN},     {"F-wild", f_wild, OWN},       {"T-name", t_name, OWN},
     {"X-many", x_many, ASKED},   {"V-next", v_next, OWN},     {"V-close", v_close, OWN},

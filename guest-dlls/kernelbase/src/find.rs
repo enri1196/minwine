@@ -117,8 +117,11 @@ fn translate(p: &[u16]) -> R<Units> {
     Ok(out)
 }
 
-/// An expression this long finds nothing: `ERROR_PATH_NOT_FOUND` (run B25).
-const MAX_PATH: usize = 260;
+/// The longest expression. A longer one is `ERROR_INVALID_PARAMETER` below `\\?\`
+/// (run B26), else its whole path is too long: `ERROR_PATH_NOT_FOUND` (run B25).
+const LONGEST: usize = 255;
+/// `\\?\`.
+const EXTENDED: [u16; 4] = [0x5C, 0x5C, 0x3F, 0x5C];
 
 impl Files {
     /// The files of the pattern `name`, a directory and an expression, and the first.
@@ -129,8 +132,9 @@ impl Files {
         if expression.is_empty() {
             return Err(Win32::FILE_NOT_FOUND);
         }
-        if expression.len() > MAX_PATH {
-            return Err(Win32::PATH_NOT_FOUND);
+        if expression.len() > LONGEST {
+            let extended = name.starts_with(&EXTENDED);
+            return Err(if extended { Win32::INVALID_PARAMETER } else { Win32::PATH_NOT_FOUND });
         }
         let expression = translate(expression)?;
         let here = [u16::from(b'.')];

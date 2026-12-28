@@ -298,7 +298,8 @@ pub extern "system" fn GetPackageFamilyName(process: SPtr, length: Ptr, _name: P
 pub extern "system" fn FreeLibrary(h: Ptr) -> u32 {
     let h = nt_types::wide(h);
     if h == 0 {
-        return fail(err::INVALID_HANDLE);
+        // Run 52165447545.
+        return fail(err::MOD_NOT_FOUND);
     }
     match HModule::from_wide(h) {
         module if datafile::is_tagged(module) => boolean(datafile::free(module)),

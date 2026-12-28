@@ -126,6 +126,10 @@ impl Char for u16 {
     }
 
     fn path(at: GuestPtr<u16>) -> R<NtPath> {
+        if at.is_null() || at.read() == 0 {
+            // Runs 52165447545 and 52280766861.
+            return Err(Win32::PATH_NOT_FOUND);
+        }
         NtPath::new(at).map_err(of_status)
     }
 }

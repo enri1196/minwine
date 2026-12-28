@@ -18,9 +18,9 @@ guest_common::imports! { "minwine_ntdll", raw_typed;
         value: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>),
     ) -> (nt_types::NtStatus);
     fn RtlSetEnvironmentStrings(block: (crate::ptr::GuestPtr<u16>), bytes: usize) -> (nt_types::NtStatus);
-    fn RtlExpandEnvironmentStrings_U(
-        environment: (crate::ptr::GuestPtr<u16>), source: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>),
-        to: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>), bytes: (crate::ptr::GuestPtr<u32>),
+    fn RtlExpandEnvironmentStrings(
+        environment: (crate::ptr::GuestPtr<u16>), source: (crate::ptr::GuestPtr<u16>), source_len: usize,
+        to: (crate::ptr::GuestPtr<u16>), to_len: usize, needed: (crate::ptr::GuestPtr<usize>),
     ) -> (nt_types::NtStatus);
     fn RtlDosPathNameToNtPathName_U_WithStatus(
         name: (crate::ptr::GuestPtr<u16>), nt: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>),
