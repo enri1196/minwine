@@ -76,9 +76,12 @@ static void pool_closed_early(void) {
     check(ok, "pool.closed-early");
 }
 
-/// What is posted, set or armed after its pool was closed does not run, and a wait for it
-/// returns. On Windows it does not return (native run A31).
-static void pool_used_after(void) {
+static void CALLBACK simple(PTP_CALLBACK_INSTANCE i, void *p) { (void)i, (void)p, InterlockedIncrement(&count); }
+
+/// What is posted, set or armed after its pool was closed does not run, and nobody is told
+/// (native run A32). A wait for the timer and the wait returns, for the work one that cancels.
+/// With `plain` one that does not cancel: on Windows it stands for ever.
+static void used_after(BOOL plain, const char *what) {
     BOOL ok = TRUE;
     for (int round = 0; round < 50 && ok; round++) {
         TP_CALLBACK_ENVIRON e;
@@ -96,14 +99,16 @@ static void pool_used_after(void) {
         FILETIME f;
         SubmitThreadpoolWork(w), SubmitThreadpoolWork(w);
         SetThreadpoolTimer(t, in(1, &f), 0, 0), SetThreadpoolWait(a, set_, NULL);
-        ok = !TrySubmitThreadpoolCallback((PTP_SIMPLE_CALLBACK)(void *)counted, NULL, &e);
+        ok = TrySubmitThreadpoolCallback(simple, NULL, &e);
         Sleep(20);
-        WaitForThreadpoolWorkCallbacks(w, FALSE), WaitForThreadpoolTimerCallbacks(t, FALSE), WaitForThreadpoolWaitCallbacks(a, FALSE);
+        WaitForThreadpoolWorkCallbacks(w, !plain), WaitForThreadpoolTimerCallbacks(t, FALSE), WaitForThreadpoolWaitCallbacks(a, FALSE);
         ok &= !count;
         CloseThreadpoolWork(w), CloseThreadpoolTimer(t), CloseThreadpoolWait(a), CloseHandle(set_);
     }
-    check(ok && HeapValidate(GetProcessHeap(), 0, NULL), "pool.used-after");
+    check(ok && HeapValidate(GetProcessHeap(), 0, NULL), what);
 }
+static void pool_used_after(void) { used_after(FALSE, "pool.used-after"); }
+static void pool_waited_after(void) { used_after(TRUE, "pool.waited-after"); }
 
 /// The threads of pools that are closed end.
 static void pool_threads_end(void) {
@@ -318,7 +323,8 @@ static void CALLBACK deletes_itself(void *p, BOOLEAN fired) {
     if (t) CAUGHT(DeleteTimerQueueTimer(queue, t, NULL));
 }
 
-/// A timer whose callback deletes it, while another thread deletes the queue.
+/// A timer whose callback deletes it, while another thread deletes the queue and waits.
+/// Windows stands for ever once the callback's deletion has raised (native run A32).
 static void queue_and_its_timers(void) {
     BOOL ok = TRUE;
     for (int round = 0; round < 1500 && ok; round++) {
@@ -347,7 +353,7 @@ static void queue_threads_end(void) {
     check(ok && after <= before + 6, "queue.threads-end");
 }
 
-/// A callback that sets its own timer again while the queue is deleted, which raises
+/// A callback that sets its own timer again while the queue is deleted, which may raise
 /// (native run A31): none comes after that.
 static void CALLBACK sets_itself(void *p, BOOLEAN fired) {
     (void)fired;
@@ -400,7 +406,8 @@ static void waits_unregistered(void) {
 int main(int argc, char **argv) {
     static const Part parts[] = {
         {"pool-closed-early", pool_closed_early, FALSE},
-        {"pool-used-after", pool_used_after, TRUE},
+        {"pool-used-after", pool_used_after, FALSE},
+        {"pool-waited-after", pool_waited_after, TRUE},
         {"pool-threads-end", pool_threads_end, FALSE},
         {"heap-held-timer", heap_held_timer, FALSE},
         {"heap-held-wait", heap_held_wait, FALSE},
@@ -410,7 +417,7 @@ int main(int argc, char **argv) {
         {"group-closed", group_closed, FALSE},
         {"leaves", leaves, FALSE},
         {"leaves-stack", leaves_stack, TRUE},
-        {"queue-and-its-timers", queue_and_its_timers, FALSE},
+        {"queue-and-its-timers", queue_and_its_timers, TRUE},
         {"queue-threads-end", queue_threads_end, FALSE},
         {"queue-timers-set", queue_timers_set, FALSE},
         {"waits-unregistered", waits_unregistered, FALSE},

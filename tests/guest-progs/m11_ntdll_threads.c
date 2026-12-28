@@ -2,8 +2,8 @@
 // cflags: -fms-extensions
 //
 // M11, D1427: what ntdll's thread pool, threads, stacks, processes, event tracing and
-// debug texts answer, and which of them raise, as native run A31 (docs/m11-evidence/typed)
-// showed it. Self-checking: Windows passes the same checks.
+// debug texts answer, and which of them raise, as native runs A31 and A32
+// (docs/m11-evidence/typed) showed it. Self-checking: Windows passes the same checks.
 #include "m11_ntdll_parts.h"
 
 #define NT(ret, name, ...) typedef ret(NTAPI *name##_t)(__VA_ARGS__)
@@ -67,6 +67,20 @@ NT(void, TpWaitForWork, void *, ULONG);
 NT(void, TpReleaseWork, void *);
 NT(ULONG, TpSetTimerEx, void *, void *, ULONG, ULONG);
 NT(ULONG, TpSetWaitEx, void *, HANDLE, void *, void *);
+NT(ULONG, TpIsTimerSet, void *);
+NT(void, TpReleaseTimer, void *);
+NT(void, TpReleaseWait, void *);
+NT(void, TpReleaseIoCompletion, void *);
+NT(void, TpReleaseCleanupGroup, void *);
+NT(void, TpReleaseCleanupGroupMembers, void *, ULONG, void *);
+NT(void, TpWaitForTimer, void *, ULONG);
+NT(void, TpWaitForWait, void *, ULONG);
+NT(void, TpWaitForIoCompletion, void *, ULONG);
+NT(void, TpStartAsyncIoOperation, void *);
+NT(void, TpCancelAsyncIoOperation, void *);
+NT(LONG, TpSetPoolThreadBasePriority, void *, LONG);
+NT(LONG, TpSetPoolStackInformation, void *, void *);
+NT(LONG, TpQueryPoolStackInformation, void *, void *);
 
 static void pool_refuses(void) {
     GET(TpAllocPool); GET(TpAllocCleanupGroup); GET(TpAllocWork); GET(TpAllocTimer); GET(TpAllocWait); GET(TpAllocIoCompletion);
@@ -90,6 +104,25 @@ static void pool_refuses(void) {
     RAISES("refuses.min-no-pool", INVALID, TpSetPoolMinThreads(NULL, 1));
     RAISES("refuses.timer-set", INVALID, TpSetTimerEx(NULL, NULL, 0, 0));
     RAISES("refuses.wait-set", FAULT, TpSetWaitEx(NULL, NULL, NULL, NULL));
+    GET(TpIsTimerSet); GET(TpReleaseTimer); GET(TpReleaseWait); GET(TpReleaseIoCompletion); GET(TpReleaseCleanupGroup);
+    GET(TpReleaseCleanupGroupMembers); GET(TpWaitForTimer); GET(TpWaitForWait); GET(TpWaitForIoCompletion);
+    GET(TpStartAsyncIoOperation); GET(TpCancelAsyncIoOperation); GET(TpSetPoolThreadBasePriority);
+    GET(TpSetPoolStackInformation); GET(TpQueryPoolStackInformation);
+    SIZE_T sizes[2] = {0x10000, 0x1000};
+    RAISES("refuses.timer-asked", INVALID, TpIsTimerSet(NULL));
+    RAISES("refuses.timer-release", INVALID, TpReleaseTimer(NULL));
+    RAISES("refuses.wait-release", FAULT, TpReleaseWait(NULL));
+    RAISES("refuses.io-release", INVALID, TpReleaseIoCompletion(NULL));
+    RAISES("refuses.group-release", INVALID, TpReleaseCleanupGroup(NULL));
+    RAISES("refuses.members-release", INVALID, TpReleaseCleanupGroupMembers(NULL, FALSE, NULL));
+    RAISES("refuses.timer-wait", INVALID, TpWaitForTimer(NULL, FALSE));
+    RAISES("refuses.wait-wait", FAULT, TpWaitForWait(NULL, FALSE));
+    RAISES("refuses.io-wait", INVALID, TpWaitForIoCompletion(NULL, FALSE));
+    RAISES("refuses.io-start", INVALID, TpStartAsyncIoOperation(NULL));
+    RAISES("refuses.io-cancel", INVALID, TpCancelAsyncIoOperation(NULL));
+    ANSWERS("refuses.priority", INVALID, TpSetPoolThreadBasePriority(NULL, 0));
+    ANSWERS("refuses.stack-set", INVALID, TpSetPoolStackInformation(NULL, sizes));
+    ANSWERS("refuses.stack-asked", INVALID, TpQueryPoolStackInformation(NULL, sizes));
     ANSWERS("pool.made", 0, TpAllocPool(&o, NULL));
     RAISES("refuses.max-negative", INVALID, TpSetPoolMaxThreads(o, -1));
     RAISES("refuses.min-negative", INVALID, TpSetPoolMinThreads(o, -1));
@@ -132,6 +165,50 @@ static void maximum_raised(void) {
     check(count == 5, "maximum.all-ran");
 }
 
+// ------------------------------------------------------- callback instances
+
+static HANDLE twice[4];
+static void CALLBACK asks(PTP_CALLBACK_INSTANCE i, void *p, PTP_WORK w) {
+    (void)p, (void)w;
+    RAISES("instance.event", 0, SetEventWhenCallbackReturns(i, twice[0]));
+    RAISES("instance.event-twice", INVALID, SetEventWhenCallbackReturns(i, twice[1]));
+    RAISES("instance.semaphore", 0, ReleaseSemaphoreWhenCallbackReturns(i, twice[2], 1));
+    RAISES("instance.semaphore-twice", INVALID, ReleaseSemaphoreWhenCallbackReturns(i, twice[3], 1));
+    ANSWERS("instance.long", TRUE, CallbackMayRunLong(i));
+    RAISES("instance.long-twice", INVALID, CallbackMayRunLong(i));
+    RAISES("instance.leaves", 0, DisassociateCurrentThreadFromCallback(i));
+    RAISES("instance.leaves-twice", INVALID, DisassociateCurrentThreadFromCallback(i));
+}
+/// Each once: the first stays.
+static void instances(void) {
+    for (int i = 0; i < 4; i++) twice[i] = i < 2 ? event(TRUE) : CreateSemaphoreA(NULL, 0, 9, NULL);
+    PTP_WORK w = CreateThreadpoolWork(asks, NULL, NULL);
+    SubmitThreadpoolWork(w), WaitForThreadpoolWorkCallbacks(w, FALSE);
+    check(ends(twice[0], 10000) && ends(twice[2], 10000) && !ends(twice[1], 100) && !ends(twice[3], 0), "instance.the-first-stays");
+}
+
+static void CALLBACK priority(PTP_CALLBACK_INSTANCE i, void *p, PTP_WORK w) { (void)i, (void)w, *(volatile int *)p = GetThreadPriority(GetCurrentThread()); }
+/// A thread has the priority that its pool had when it started, and keeps it.
+static void priorities(void) {
+    GET(TpSetPoolThreadBasePriority);
+    static const struct { LONG set; int is; } cases[] = {{0, 0}, {1, 1}, {2, 2}, {-1, -1}, {15, 15}, {-15, -15}, {1000, 15}, {3, 0}};
+    BOOL ok = TRUE;
+    for (size_t i = 0; i < ARRAYSIZE(cases); i++) {
+        TP_CALLBACK_ENVIRON e;
+        volatile int is = 77, later = 77;
+        InitializeThreadpoolEnvironment(&e), SetThreadpoolCallbackPool(&e, CreateThreadpool(NULL));
+        SetThreadpoolThreadMaximum(e.Pool, 1);
+        ok &= !TpSetPoolThreadBasePriority(e.Pool, cases[i].set);
+        PTP_WORK w = CreateThreadpoolWork(priority, (void *)&is, &e), again = CreateThreadpoolWork(priority, (void *)&later, &e);
+        SubmitThreadpoolWork(w), WaitForThreadpoolWorkCallbacks(w, FALSE);
+        ok &= !TpSetPoolThreadBasePriority(e.Pool, 1);
+        SubmitThreadpoolWork(again), WaitForThreadpoolWorkCallbacks(again, FALSE);
+        SAY(is == cases[i].is && later == is, "priority %ld: %d, then %d", cases[i].set, is, later);
+        ok &= is == cases[i].is && later == is;
+    }
+    check(ok, "pool.priorities");
+}
+
 // ------------------------------------------------------- waits
 
 static void CALLBACK none(PTP_CALLBACK_INSTANCE i, void *p, PTP_WAIT w, TP_WAIT_RESULT r) { (void)i, (void)p, (void)w, (void)r; }
@@ -152,6 +229,7 @@ static void wait_set_now(void) {
     check(ok, "wait.signaled-with-no-time");
 }
 #define HANDLE_REFUSED 0xC000070AUL
+static void wait_port(void) { GET(TpSetWaitEx); RAISES("wait.port", HANDLE_REFUSED, TpSetWaitEx(CreateThreadpoolWait(none, NULL, NULL), CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 0), NULL, NULL)); }
 static void wait_mutex(void) { GET(TpSetWaitEx); RAISES("wait.mutex", HANDLE_REFUSED, TpSetWaitEx(CreateThreadpoolWait(none, NULL, NULL), CreateMutexA(NULL, FALSE, NULL), NULL, NULL)); }
 static void wait_key(void) {
     GET(TpSetWaitEx);
@@ -174,6 +252,7 @@ static void wait_closed(void) {
 NT(LONG, RtlCreateTimerQueue, void *);
 NT(LONG, RtlCreateTimer, HANDLE, void *, void *, void *, ULONG, ULONG, ULONG);
 NT(LONG, RtlDeleteTimer, HANDLE, HANDLE, HANDLE);
+NT(LONG, RtlDeleteTimerQueueEx, HANDLE, HANDLE);
 NT(LONG, RtlRegisterWait, void *, HANDLE, void *, void *, ULONG, ULONG);
 NT(LONG, RtlQueueWorkItem, void *, void *, ULONG);
 
@@ -186,13 +265,13 @@ static void CALLBACK deletes(void *p, BOOLEAN fired) {
     CAUGHT(RtlDeleteTimer(queue, timer, NULL));
     in_callback = raised;
 }
-/// The callback deletes its timer, which was deleted while it ran.
+/// The callback deletes its timer, whose queue was deleted while it ran.
 static void timer_deleted_twice(void) {
-    GET(RtlDeleteTimer);
+    GET(RtlDeleteTimerQueueEx);
     go = event(TRUE), queue = CreateTimerQueue();
     CreateTimerQueueTimer(&timer, queue, deletes, NULL, 0, 0, 0);
     Sleep(300);
-    ANSWERS("timer.deleted-while-it-runs", 0x103, RtlDeleteTimer(queue, timer, NULL));
+    ANSWERS("timer.deleted-while-it-runs", 0x103, RtlDeleteTimerQueueEx(queue, NULL));
     SetEvent(go);
     for (int i = 0; i < 500 && in_callback == 77; i++) Sleep(10);
     SAY(in_callback == INVALID, "it raises %#lx", in_callback);
@@ -233,9 +312,11 @@ static void threads(void) {
     check(ends(h, 5000) && id[0] == GetCurrentProcessId() && id[1] == GetThreadId(h), "thread.ids");
     check(id[2] == 77 && id[3] == 77, "thread.nothing-behind-the-ids");
     ANSWERS("thread.no-places", 0, RtlCreateUserThread(me, NULL, FALSE, 0, 0, 0, counts, NULL, NULL, NULL));
-    // It runs, though nobody can be told of it.
+    // It runs, though nobody can be told of it: of its handle first.
     RAISES("thread.bad-place", FAULT, RtlCreateUserThread(me, NULL, FALSE, 0, 0, 0, counts, NULL, no_page(), NULL));
+    h = NULL;
     RAISES("thread.bad-place-for-ids", FAULT, RtlCreateUserThread(me, NULL, FALSE, 0, 0, 0, counts, NULL, &h, no_page()));
+    check(h && ends(h, 10000), "thread.handle-before-the-ids");
     check(becomes(&count, 4), "thread.all-ran");
     ANSWERS("thread.no-process", 0xC0000008, RtlCreateUserThread(NULL, NULL, FALSE, 0, 0, 0, counts, NULL, &h, NULL));
     RAISES("delay.no-time", FAULT, RtlDelayExecution(FALSE, NULL));
@@ -317,6 +398,7 @@ static void tracing(void) {
     ANSWERS("provider.made", 0, EtwEventRegister(&provider, NULL, NULL, &h));
     ANSWERS("traits.set", 0, EtwEventSetInformation(h, 2, traits, 7));
     ANSWERS("traits.set-again", 31, EtwEventSetInformation(h, 2, traits, 7));
+    ANSWERS("traits.set-again-from-a-bad-place", 31, EtwEventSetInformation(h, 2, no_page(), 7));
     ANSWERS("provider.ended", 0, EtwEventUnregister(h));
     ANSWERS("provider.ended-twice", 6, EtwEventUnregister(h));
     // Those whose place was bad are not left: more than there can be at once.
@@ -364,6 +446,7 @@ static void debug_texts(void) {
 int main(int argc, char **argv) {
     static const Part parts[] = {
         {"pool-refuses", pool_refuses, FALSE}, {"environments", environments, FALSE}, {"maximum-raised", maximum_raised, FALSE},
+        {"instances", instances, FALSE}, {"priorities", priorities, FALSE}, {"wait-port", wait_port, FALSE},
         {"wait-set-now", wait_set_now, FALSE}, {"wait-mutex", wait_mutex, FALSE}, {"wait-key", wait_key, FALSE}, {"wait-closed", wait_closed, FALSE},
         {"timer-deleted-twice", timer_deleted_twice, FALSE}, {"queue-arguments", queue_arguments, FALSE},
         {"threads", threads, FALSE}, {"stacks", stacks, FALSE}, {"processes", processes, FALSE},
