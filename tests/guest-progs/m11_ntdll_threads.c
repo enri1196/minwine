@@ -2,7 +2,7 @@
 // cflags: -fms-extensions
 //
 // M11, D1427: what ntdll's thread pool, threads, stacks, processes, event tracing and
-// debug texts answer, and which of them raise, as native runs A31 and A32
+// debug texts answer, and which of them raise, as native runs A31 to A33
 // (docs/m11-evidence/typed) showed it. Self-checking: Windows passes the same checks.
 #include "m11_ntdll_parts.h"
 
@@ -186,6 +186,71 @@ static void instances(void) {
     SubmitThreadpoolWork(w), WaitForThreadpoolWorkCallbacks(w, FALSE);
     check(ends(twice[0], 10000) && ends(twice[2], 10000) && !ends(twice[1], 100) && !ends(twice[3], 0), "instance.the-first-stays");
 }
+
+static CRITICAL_SECTION section[2];
+static void once(PTP_WORK_CALLBACK f, PTP_CALLBACK_ENVIRON e) {
+    PTP_WORK w = CreateThreadpoolWork(f, NULL, e);
+    SubmitThreadpoolWork(w), WaitForThreadpoolWorkCallbacks(w, FALSE);
+    Sleep(100);
+}
+static void CALLBACK asks_others(PTP_CALLBACK_INSTANCE i, void *p, PTP_WORK w) {
+    (void)p, (void)w;
+    HMODULE one = LoadLibraryA("version.dll"), two = LoadLibraryA("winmm.dll");
+    WaitForSingleObject(twice[0], 0), WaitForSingleObject(twice[1], 0), EnterCriticalSection(&section[0]), EnterCriticalSection(&section[1]);
+    RAISES("instance.no-event", INVALID, SetEventWhenCallbackReturns(i, NULL));
+    RAISES("instance.no-library", INVALID, FreeLibraryWhenCallbackReturns(i, NULL));
+    RAISES("instance.no-section", INVALID, LeaveCriticalSectionWhenCallbackReturns(i, NULL));
+    RAISES("instance.mutex", 0, ReleaseMutexWhenCallbackReturns(i, twice[0]));
+    RAISES("instance.mutex-twice", INVALID, ReleaseMutexWhenCallbackReturns(i, twice[1]));
+    RAISES("instance.section", 0, LeaveCriticalSectionWhenCallbackReturns(i, &section[0]));
+    RAISES("instance.section-twice", INVALID, LeaveCriticalSectionWhenCallbackReturns(i, &section[1]));
+    RAISES("instance.library", 0, FreeLibraryWhenCallbackReturns(i, one));
+    RAISES("instance.library-twice", INVALID, FreeLibraryWhenCallbackReturns(i, two));
+}
+static void instance_others(void) {
+    for (int i = 0; i < 2; i++) twice[i] = CreateMutexA(NULL, FALSE, NULL), InitializeCriticalSection(&section[i]);
+    once(asks_others, NULL);
+    check(ends(twice[0], 0) && !ends(twice[1], 0), "instance.the-first-mutex");
+    check(TryEnterCriticalSection(&section[0]) && !TryEnterCriticalSection(&section[1]), "instance.the-first-section");
+    check(!GetModuleHandleA("version.dll") && GetModuleHandleA("winmm.dll"), "instance.the-first-library");
+}
+
+static void CALLBACK long_when_full(PTP_CALLBACK_INSTANCE i, void *p, PTP_WORK w) {
+    (void)p, (void)w;
+    ANSWERS("instance.full-pool", FALSE, CallbackMayRunLong(i));
+    RAISES("instance.full-pool-again", INVALID, CallbackMayRunLong(i));
+}
+static void CALLBACK long_told(PTP_CALLBACK_INSTANCE i, void *p, PTP_WORK w) { (void)p, (void)w; RAISES("instance.long-already", INVALID, CallbackMayRunLong(i)); }
+static void instance_long(void) {
+    TP_CALLBACK_ENVIRON e;
+    InitializeThreadpoolEnvironment(&e);
+    SetThreadpoolCallbackPool(&e, CreateThreadpool(NULL)), SetThreadpoolThreadMaximum(e.Pool, 1);
+    once(long_when_full, &e);
+    InitializeThreadpoolEnvironment(&e);
+    SetThreadpoolCallbackRunsLong(&e), once(long_told, &e);
+}
+
+/// An action that fails raises in the pool's thread, when the callback has returned.
+static DWORD wanted;
+static LONG CALLBACK sees(EXCEPTION_POINTERS *e) {
+    DWORD code = e->ExceptionRecord->ExceptionCode;
+    if (code >> 16 != 0xC000) return EXCEPTION_CONTINUE_SEARCH;
+    SAY(code == wanted, "it raises %#lx, not %#lx", code, wanted);
+    check(code == wanted, "instance.failed-action");
+    TerminateProcess(GetCurrentProcess(), failures != 0);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+static void CALLBACK bad_event(PTP_CALLBACK_INSTANCE i, void *p, PTP_WORK w) { (void)p, (void)w, SetEventWhenCallbackReturns(i, (HANDLE)0x7778); }
+static void CALLBACK full_semaphore(PTP_CALLBACK_INSTANCE i, void *p, PTP_WORK w) { (void)p, (void)w, ReleaseSemaphoreWhenCallbackReturns(i, CreateSemaphoreA(NULL, 1, 1, NULL), 1); }
+static void CALLBACK free_mutex(PTP_CALLBACK_INSTANCE i, void *p, PTP_WORK w) { (void)p, (void)w, ReleaseMutexWhenCallbackReturns(i, CreateMutexA(NULL, FALSE, NULL)); }
+static void fails(PTP_WORK_CALLBACK f, DWORD code) {
+    wanted = code, AddVectoredExceptionHandler(1, sees);
+    once(f, NULL), Sleep(1000);
+    check(FALSE, "instance.failed-action-raises");
+}
+static void action_event(void) { fails(bad_event, 0xC000070B); }
+static void action_semaphore(void) { fails(full_semaphore, 0xC000070C); }
+static void action_mutex(void) { fails(free_mutex, 0xC000070D); }
 
 static void CALLBACK priority(PTP_CALLBACK_INSTANCE i, void *p, PTP_WORK w) { (void)i, (void)w, *(volatile int *)p = GetThreadPriority(GetCurrentThread()); }
 /// A thread has the priority that its pool had when it started, and keeps it.
@@ -446,7 +511,9 @@ static void debug_texts(void) {
 int main(int argc, char **argv) {
     static const Part parts[] = {
         {"pool-refuses", pool_refuses, FALSE}, {"environments", environments, FALSE}, {"maximum-raised", maximum_raised, FALSE},
-        {"instances", instances, FALSE}, {"priorities", priorities, FALSE}, {"wait-port", wait_port, FALSE},
+        {"instances", instances, FALSE}, {"instance-others", instance_others, FALSE}, {"instance-long", instance_long, FALSE},
+        {"action-event", action_event, FALSE}, {"action-semaphore", action_semaphore, FALSE}, {"action-mutex", action_mutex, FALSE},
+        {"priorities", priorities, FALSE}, {"wait-port", wait_port, FALSE},
         {"wait-set-now", wait_set_now, FALSE}, {"wait-mutex", wait_mutex, FALSE}, {"wait-key", wait_key, FALSE}, {"wait-closed", wait_closed, FALSE},
         {"timer-deleted-twice", timer_deleted_twice, FALSE}, {"queue-arguments", queue_arguments, FALSE},
         {"threads", threads, FALSE}, {"stacks", stacks, FALSE}, {"processes", processes, FALSE},

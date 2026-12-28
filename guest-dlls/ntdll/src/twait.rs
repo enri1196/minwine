@@ -64,7 +64,7 @@ fn arm(r: WaitPtr) -> bool {
     let ms = field!(r, RegisteredWait.ms).read();
     let mut due = -(i64::from(ms) * 10_000);
     let due = if ms == u32::MAX { GuestPtr::null() } else { GuestPtr::of(&mut due) };
-    arm_for(field!(r, RegisteredWait.wait).read(), field!(r, RegisteredWait.object).read(), due)
+    arm_for(field!(r, RegisteredWait.wait).read(), field!(r, RegisteredWait.object).read(), due).is_armed
 }
 
 /// The pool callback of a registration.

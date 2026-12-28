@@ -271,7 +271,9 @@ nt_types::abi_struct! {
         win32_callback: u64 = 168 | 168,
         /// 1 if its environment says that its callbacks run long.
         runs_long: u32 = 176 | 176,
-        _pad2: u32 = 180 | 180,
+        /// Waits: which arming it is, under the wait thread's lock. What a wait thread
+        /// finds out counts for the arming it looked at.
+        arming: u32 = 180 | 180,
     }
 }
 
@@ -1621,9 +1623,8 @@ fn new_wake_event() -> Option<OwnedHandle> {
     OwnedHandle::made(|out| stubs::NtCreateEvent(out, ALL_ACCESS, 0, 1, 0)).ok()
 }
 
-/// Take `o` out of the slot it is armed in: whose, if it was armed. The reference
-/// of the armed wait is the caller's then.
-fn take_out(_waiters: &WriteGuard<'_, WaiterPtr>, o: ObjPtr) -> Option<WaiterPtr> {
+/// The wait thread that `o` is armed in, and the lock of its slots.
+fn armed_in(_waiters: &WriteGuard<'_, WaiterPtr>, o: ObjPtr) -> Option<(WaiterPtr, SlotGuard)> {
     let w = field!(o, Object.waiter).load();
     if w.is_null() {
         return None;
@@ -1631,17 +1632,22 @@ fn take_out(_waiters: &WriteGuard<'_, WaiterPtr>, o: ObjPtr) -> Option<WaiterPtr
     let slots = field!(w, Waiter.slots).lock();
     // Its thread may have fired it before the lock was had: then it is
     // not armed, and holds no slot.
-    if field!(o, Object.waiter).load() != w {
-        return None;
-    }
-    clear_slot(&slots, o);
-    Some(w)
+    (field!(o, Object.waiter).load() == w).then_some((w, slots))
 }
 
 /// Empty the slot of `o`, which is armed in the wait thread of `slots`.
 fn clear_slot(slots: &SlotGuard, o: ObjPtr) {
     slot(slots, field!(o, Object.slot).read() as usize).write(GuestPtr::null());
     field!(o, Object.waiter).store(GuestPtr::null());
+}
+
+/// What `o` waits for from now on. It is a new arming, unless it `goes_on` with one for
+/// the same handle.
+fn wait_for(_slots: &SlotGuard, o: ObjPtr, handle: Handle, deadline: u64, goes_on: bool) {
+    let arming = field!(o, Object.arming);
+    arming.write(arming.read().wrapping_add((!goes_on).into()));
+    field!(o, Object.handle).write(handle);
+    field!(o, Object.deadline).write(deadline);
 }
 
 /// Put `o`, which is not armed, into a free slot: whose.
@@ -1651,8 +1657,7 @@ fn put_in(waiters: &WriteGuard<'_, WaiterPtr>, o: ObjPtr, handle: Handle, deadli
         let slots = field!(w, Waiter.slots).lock();
         if let Some(i) = (0..WAIT_SLOTS).find(|&i| slot(&slots, i).read().is_null()) {
             hold(o);
-            field!(o, Object.handle).write(handle);
-            field!(o, Object.deadline).write(deadline);
+            wait_for(&slots, o, handle, deadline, false);
             field!(o, Object.slot).write(i as u32);
             field!(o, Object.waiter).store(w);
             slot(&slots, i).write(o);
@@ -1666,31 +1671,41 @@ fn put_in(waiters: &WriteGuard<'_, WaiterPtr>, o: ObjPtr, handle: Handle, deadli
 /// Disarm wait `o` if it is armed. Returns whether it was.
 fn disarm_wait(o: ObjPtr) -> bool {
     let waiters = WAITERS.write();
-    let was = take_out(&waiters, o);
+    let Some((w, slots)) = armed_in(&waiters, o) else { return false };
+    clear_slot(&slots, o);
+    drop(slots);
     drop(waiters);
-    let Some(w) = was else { return false };
     wake(w);
     release(o);
     true
 }
 
-/// Arm wait `o`, in place of whatever another thread armed it for meanwhile. False
-/// without memory for another wait thread.
-fn arm_wait(o: ObjPtr, handle: Handle, deadline: u64) -> bool {
+/// What [`arm_wait`] did.
+pub(crate) struct Armament {
+    /// False without memory for another wait thread.
+    pub(crate) is_armed: bool,
+    was_armed: bool,
+}
+
+/// Arm wait `o`. If it is armed it stays in its slot, and a signal of the same object that
+/// its wait thread has taken and not told yet ends the new wait.
+fn arm_wait(o: ObjPtr, handle: Handle, deadline: u64) -> Armament {
     loop {
         let waiters = WAITERS.write();
-        let was = take_out(&waiters, o);
-        let now = put_in(&waiters, o, handle, deadline);
+        let (w, was_armed) = match armed_in(&waiters, o) {
+            Some((w, slots)) => {
+                let goes_on = field!(o, Object.handle).read() == handle;
+                wait_for(&slots, o, handle, deadline, goes_on);
+                (Some(w), true)
+            }
+            None => (put_in(&waiters, o, handle, deadline), false),
+        };
         drop(waiters);
-        if let Some(w) = was {
+        if let Some(w) = w {
             wake(w);
-            release(o);
+            return Armament { is_armed: true, was_armed };
         }
-        if let Some(w) = now {
-            wake(w);
-            return true;
-        }
-        let Some(new) = new_waiter() else { return false };
+        let Some(new) = new_waiter() else { return Armament { is_armed: false, was_armed } };
         let mut waiters = WAITERS.write();
         field!(new, Waiter.next).write(*waiters);
         *waiters = new;
@@ -1703,6 +1718,14 @@ struct Armed {
     object: ObjPtr,
     handle: Handle,
     deadline: u64,
+    arming: u32,
+}
+
+impl Armed {
+    /// Is it still this arming, in wait thread `w`?
+    fn stands(&self, _slots: &SlotGuard, w: WaiterPtr) -> bool {
+        field!(self.object, Object.waiter).load() == w && field!(self.object, Object.arming).read() == self.arming
+    }
 }
 
 /// The waits armed in a wait thread, each with a reference of this one's: they stay
@@ -1718,8 +1741,12 @@ impl ArmedWaits {
         let slots = field!(w, Waiter.slots).lock();
         for object in (0..WAIT_SLOTS).map(|i| slot(&slots, i).read()).filter(|o| !o.is_null()) {
             hold(object);
-            let (handle, deadline) = (field!(object, Object.handle).read(), field!(object, Object.deadline).read());
-            armed.waits[armed.n] = Armed { object, handle, deadline };
+            armed.waits[armed.n] = Armed {
+                object,
+                handle: field!(object, Object.handle).read(),
+                deadline: field!(object, Object.deadline).read(),
+                arming: field!(object, Object.arming).read(),
+            };
             armed.n += 1;
         }
         armed
@@ -1736,15 +1763,12 @@ impl Drop for ArmedWaits {
 
 /// Wait `a` of wait thread `w` has ended with `result`: it is not armed any more and
 /// its callback is queued, with the reference of the armed wait. Nothing happens if
-/// it was disarmed meanwhile, or armed again for another object or, where the time
-/// ended it, for another time.
+/// it was disarmed meanwhile, also if it was armed again after that, or armed for
+/// another object or, where the time ended it, for another time.
 fn end_wait(w: WaiterPtr, a: Armed, result: u32) {
     let o = a.object;
     let slots = field!(w, Waiter.slots).lock();
-    if field!(o, Object.waiter).load() != w
-        || field!(o, Object.handle).read() != a.handle
-        || result == WAIT_TIMEOUT && field!(o, Object.deadline).read() != a.deadline
-    {
+    if !a.stands(&slots, w) || result == WAIT_TIMEOUT && field!(o, Object.deadline).read() != a.deadline {
         return;
     }
     count(o);
@@ -1774,10 +1798,9 @@ fn drop_bad_handles(w: WaiterPtr, waits: &[Armed]) {
         match test(a.handle) {
             NtStatus(s @ (0 | WAIT_ABANDONED)) => end_wait(w, a, s),
             s if s.is_error() => {
-                let _slots = field!(w, Waiter.slots).lock();
-                let handle = field!(a.object, Object.handle);
-                if field!(a.object, Object.waiter).load() == w && handle.read() == a.handle {
-                    handle.write(Handle::NULL);
+                let slots = field!(w, Waiter.slots).lock();
+                if a.stands(&slots, w) {
+                    field!(a.object, Object.handle).write(Handle::NULL);
                 }
             }
             _ => continue,
@@ -1860,17 +1883,24 @@ pub extern "system" fn TpAllocWait(
 
 const STATUS_THREADPOOL_HANDLE_EXCEPTION: u32 = 0xC000_070A;
 
-/// Raise `STATUS_THREADPOOL_HANDLE_EXCEPTION`, in the caller, for a handle that is
-/// not open or names what a wait object does not wait for: a mutex, whose owner a pool
-/// thread would be, and the types below (native runs A31 and A32).
+/// Raise `STATUS_THREADPOOL_HANDLE_EXCEPTION`, in the caller, if `h` is not
+/// [waitable](is_waitable).
 pub(crate) fn check_waitable(h: Handle) {
+    if !is_waitable(h) {
+        crate::except::RtlRaiseStatus(STATUS_THREADPOOL_HANDLE_EXCEPTION);
+    }
+}
+
+/// Can a wait object wait for `h`? Not if it is not open or names a mutex, whose owner a
+/// pool thread would be, or one of the types below (native runs A31 and A32).
+fn is_waitable(h: Handle) -> bool {
     /// `ObjectTypeInformation`.
     const TYPE: u32 = 2;
     const REFUSED: [&str; 8] =
         ["Mutant", "Key", "Section", "Token", "Directory", "SymbolicLink", "IoCompletion", "KeyedEvent"];
     // The pseudo-handles of the process and the thread are none that is looked up.
     if h.wide() as i64 <= 0 {
-        return;
+        return true;
     }
     // Room for the names of all types, which follow.
     let mut info = [0u64; 32];
@@ -1879,9 +1909,7 @@ pub(crate) fn check_waitable(h: Handle) {
     // `TypeName` is the first field in both widths.
     let name = at.cast::<UnicodeString>();
     let is = |refused: &&str| counted(name.read()).iter().eq(refused.encode_utf16());
-    if status == NtStatus::INVALID_HANDLE || status == NtStatus::SUCCESS && REFUSED.iter().any(is) {
-        crate::except::RtlRaiseStatus(STATUS_THREADPOOL_HANDLE_EXCEPTION);
-    }
+    !(status == NtStatus::INVALID_HANDLE || status == NtStatus::SUCCESS && REFUSED.iter().any(is))
 }
 
 /// A place that is no wait, NULL too, faults here (native runs A31 and A32), not under a
@@ -1892,7 +1920,7 @@ fn touch(o: GuestPtr<Wait>) {
 
 /// `LOGICAL TpSetWaitEx(PTP_WAIT Wait, HANDLE Handle, PLARGE_INTEGER Timeout, PVOID Reserved)`:
 /// arm the wait (a NULL handle only disarms it); whether it was armed before.
-/// See [`check_waitable`] for a handle it raises an exception for.
+/// A handle that is not [waitable](is_waitable) disarms it too, and raises (native run A32).
 #[unsafe(no_mangle)]
 pub extern "system" fn TpSetWaitEx(
     o: GuestPtr<Wait>,
@@ -1901,16 +1929,18 @@ pub extern "system" fn TpSetWaitEx(
     _reserved: GuestPtr<c_void>,
 ) -> u32 {
     touch(o);
+    if !h.is_null() && is_waitable(h) {
+        return arm_for(o, h, timeout).was_armed.into();
+    }
     let was = disarm_wait(o.cast());
     if !h.is_null() {
-        check_waitable(h);
-        arm_for(o, h, timeout);
+        crate::except::RtlRaiseStatus(STATUS_THREADPOOL_HANDLE_EXCEPTION);
     }
     was.into()
 }
 
-/// Arm wait `o` for the object of `h`. False without memory for another wait thread.
-pub(crate) fn arm_for(o: GuestPtr<Wait>, h: Handle, timeout: GuestPtr<i64>) -> bool {
+/// Arm wait `o` for the object of `h`, which was checked.
+pub(crate) fn arm_for(o: GuestPtr<Wait>, h: Handle, timeout: GuestPtr<i64>) -> Armament {
     let deadline = if timeout.is_null() { NO_DEADLINE } else { due_time(timeout) };
     arm_wait(o.cast(), h, deadline)
 }

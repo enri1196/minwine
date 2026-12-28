@@ -255,6 +255,28 @@ static void wait_armed_again(void) {
     check(ok, "wait.armed-again");
 }
 
+/// A wait that is armed again and again for the event it waits for hears each signal.
+static volatile LONG stop;
+static DWORD WINAPI arms_first(void *p) {
+    while (!stop) SetThreadpoolWait(armed, p, NULL);
+    return 0;
+}
+static void wait_armed_for_same(void) {
+    BOOL ok = TRUE;
+    HANDLE e = event(FALSE);
+    armed = CreateThreadpoolWait(waited, NULL, NULL);
+    HANDLE t = start(arms_first, e);
+    for (int round = 0; round < 3000 && ok; round++) {
+        LONG before = count;
+        SetEvent(e);
+        for (int i = 0; i < 3000 && count == before; i++) Sleep(i > 20);
+        ok = count > before;
+        SAY(ok, "round %d: no callback, the event is %s", round, signaled(e) ? "set" : "not set");
+    }
+    stop = 1, ends(t, 10000);
+    check(ok, "wait.armed-for-same");
+}
+
 // ------------------------------------------------------- cleanup groups
 
 /// No callback runs after the members of a group are closed, also when what is queued
@@ -414,6 +436,7 @@ int main(int argc, char **argv) {
         {"heap-held-work", heap_held_work, FALSE},
         {"wait-armed-by-two", wait_armed_by_two, FALSE},
         {"wait-armed-again", wait_armed_again, FALSE},
+        {"wait-armed-for-same", wait_armed_for_same, FALSE},
         {"group-closed", group_closed, FALSE},
         {"leaves", leaves, FALSE},
         {"leaves-stack", leaves_stack, TRUE},
