@@ -306,7 +306,7 @@ fn an_output_of_a_pixel_shader_goes_by_its_name() {
 /// The `Aon9` of vs_4_0_level_9_1 and vs_4_0_level_9_3 (native run D42).
 #[test]
 fn a_shader_for_level_9_says_so() {
-    let with = |version| container(&[(*b"Aon9", words(&[0xA8, version]))]);
+    let with = |version| container(&[(*b"Aon9", words(&[24, 0xFFFE_0200, 4, 20, 0, version]))]);
     let level = |blob: &[u8]| level_9(&Container::parse(blob).unwrap());
     assert_eq!(level(&with(0xFFFE_0200)), Some(0x9100));
     assert_eq!(level(&with(0xFFFE_0201)), Some(0x9300));

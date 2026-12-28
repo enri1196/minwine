@@ -363,11 +363,12 @@ pub fn pixel_output(name: &[u8]) -> u32 {
     NAMES.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map_or(0, |&(_, value)| value)
 }
 
-/// The feature level 9 that a shader was compiled for as well (`Aon9`, whose second word is
-/// the version of Direct3D 9's shader model: 2.0 for `D3D_FEATURE_LEVEL_9_1`, 2.1 for
-/// `9_3`; native run D42).
+/// The feature level 9 that a shader was compiled for as well: `Aon9` has a shader of
+/// Direct3D 9 at the offset in its fourth word, which begins with its version, 2.0 for
+/// `D3D_FEATURE_LEVEL_9_1` and 2.1 for `9_3` (native run D42).
 pub fn level_9(c: &Container<'_>) -> Option<u32> {
-    let version: u32 = c.chunk(b"Aon9")?.read(4)?;
+    let chunk = c.chunk(b"Aon9")?;
+    let version: u32 = chunk.read(chunk.read(12)?)?;
     Some(if version & 0xFFFF > 0x200 { 0x9300 } else { 0x9100 })
 }
 
@@ -383,9 +384,13 @@ pub fn stat(c: &Container<'_>) -> Stat {
     Stat { sm4: chunk.read(0).unwrap_or_default(), sm5: chunk.read(StatChunk::SIZE as u32).unwrap_or_default() }
 }
 
-/// `D3D10_SB_OPCODE_CUSTOMDATA`, `D3D11_SB_OPCODE_DCL_THREAD_GROUP` (WDK).
+/// `D3D10_SB_OPCODE_CUSTOMDATA`, `D3D10_SB_OPCODE_DCL_GLOBAL_FLAGS`,
+/// `D3D11_SB_OPCODE_DCL_THREAD_GROUP` (WDK).
 const OPCODE_CUSTOMDATA: u32 = 35;
+const OPCODE_DCL_GLOBAL_FLAGS: u32 = 106;
 const OPCODE_DCL_THREAD_GROUP: u32 = 155;
+/// `D3D11_SB_GLOBAL_FLAG_FORCE_EARLY_DEPTH_STENCIL`.
+const FORCE_EARLY_DEPTH_STENCIL: u32 = 1 << 13;
 
 /// What the instruction stream (SHEX or SHDR) declares.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -395,6 +400,8 @@ pub struct Code {
     pub version: u32,
     /// `dcl_thread_group`'s x, y, z.
     pub thread_group: Option<[u32; 3]>,
+    /// `[earlydepthstencil]`.
+    pub early_depth_stencil: bool,
 }
 
 impl Code {
@@ -414,7 +421,7 @@ pub fn code(c: &Container<'_>) -> Option<Code> {
     let (_, chunk) = c.any_chunk(&[*b"SHEX", *b"SHDR"])?;
     let version: u32 = chunk.read(0)?;
     let length: u32 = chunk.read(4)?;
-    let mut out = Code { version, thread_group: None };
+    let mut out = Code { version, ..Code::default() };
     let mut i = 2u32;
     while i < length {
         let Some(token) = chunk.read::<u32>(i * 4) else { break };
@@ -431,6 +438,7 @@ pub fn code(c: &Container<'_>) -> Option<Code> {
                     out.thread_group = Some([x, y, z]);
                 }
             }
+            OPCODE_DCL_GLOBAL_FLAGS => out.early_depth_stencil = token & FORCE_EARLY_DEPTH_STENCIL != 0,
             _ => {}
         }
         if len == 0 {

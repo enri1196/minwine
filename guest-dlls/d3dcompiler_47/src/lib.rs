@@ -46,11 +46,17 @@ const E_INVALIDARG: u32 = 0x8007_0057;
 const E_OUTOFMEMORY: u32 = 0x8007_000E;
 const D3DERR_INVALIDCALL: u32 = 0x8876_086C;
 
-/// `D3D_FEATURE_LEVEL_9_1`, `10_0`, `10_1`, `11_0`.
+/// `D3D_FEATURE_LEVEL_9_1`, `10_0`, `10_1`, `11_0`, `11_1`.
 const LEVEL_9_1: u32 = 0x9100;
 const LEVEL_10_0: u32 = 0xa000;
 const LEVEL_10_1: u32 = 0xa100;
 const LEVEL_11_0: u32 = 0xb000;
+const LEVEL_11_1: u32 = 0xb100;
+
+/// Three of `D3D_SHADER_REQUIRES_*`.
+const REQUIRES_EARLY_DEPTH_STENCIL: u64 = 2;
+const REQUIRES_UAVS_AT_EVERY_STAGE: u64 = 4;
+const REQUIRES_64_UAVS: u64 = 8;
 
 /// The program's NUL-terminated string, without its NUL.
 fn text<'a>(name: GuestPtr<u8>) -> &'a [u8] {
@@ -148,6 +154,25 @@ impl Reflection {
 
     fn chunk(&self, name: &[u8; 4]) -> Option<Chunk<'_>> {
         self.container()?.chunk(name)
+    }
+
+    /// `D3D_SHADER_REQUIRES_*`: the SFI0 chunk's flags, 0 without one, and that the depth
+    /// test comes first, which only the instructions say (native run D43).
+    fn requires(&self) -> u64 {
+        let flags = self.chunk(b"SFI0").and_then(|c| c.read(0)).unwrap_or(0);
+        let early = self.code().is_some_and(|c| c.early_depth_stencil);
+        flags | if early { REQUIRES_EARLY_DEPTH_STENCIL } else { 0 }
+    }
+
+    /// What it runs on at least (native runs D42 and D43; that one of the two flags is
+    /// enough for 11_1 is inferred).
+    fn min_level(&self) -> u32 {
+        let level_9 = self.container().and_then(|c| dxbc::level_9(&c));
+        if self.requires() & (REQUIRES_UAVS_AT_EVERY_STAGE | REQUIRES_64_UAVS) != 0 {
+            return LEVEL_11_1;
+        }
+        let code = self.code().unwrap_or_default();
+        level_9.unwrap_or_else(|| min_level(code.major(), code.minor()))
     }
 
     /// What is at `at` in the container, for the program; NULL for nothing.
@@ -327,9 +352,7 @@ implement! {
             if out.is_null() {
                 return Err(E_INVALIDARG);
             }
-            let code = s.code().unwrap_or_default();
-            let level_9 = s.container().and_then(|c| dxbc::level_9(&c));
-            out.write(level_9.unwrap_or_else(|| min_level(code.major(), code.minor())));
+            out.write(s.min_level());
             OK
         }
         fn get_thread_group_size(s: Uncounted, x: GuestPtr<u32>, y: GuestPtr<u32>, z: GuestPtr<u32>) -> u32 {
@@ -341,10 +364,8 @@ implement! {
             }
             group.into_iter().fold(1, u32::wrapping_mul)
         }
-        /// The SFI0 chunk's flags, which name the same requirements as
-        /// `D3D_SHADER_REQUIRES_*` (inferred), 0 without one.
         fn get_requires_flags(s: Uncounted) -> Arg64 {
-            Arg64(s.chunk(b"SFI0").and_then(|c| c.read::<u64>(0)).unwrap_or(0))
+            Arg64(s.requires())
         }
     }
 }

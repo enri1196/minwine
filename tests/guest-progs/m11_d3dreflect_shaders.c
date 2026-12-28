@@ -20,6 +20,7 @@ typedef HRESULT(WINAPI *Compile)(const void *, SIZE_T, const char *, const void 
 typedef HRESULT(WINAPI *Strip)(const void *, SIZE_T, UINT, ID3DBlob **);
 static const GUID iid_reflection = {0x8d536ca1, 0x0cca, 0x4956, {0xa8, 0x37, 0x78, 0x69, 0x63, 0x75, 0x55, 0x84}};
 static Reflect reflect;
+static int failures;
 
 #include "m11_d3dreflect_shaders.h"
 
@@ -294,7 +295,8 @@ static void differs(const char *got, const char *want, int all) {
     }
 }
 
-/// Types that are none: a crash of Windows' own ends the program, at the last.
+/// Types that are none. Windows does not survive NULL, nor an interface that a type does
+/// not have.
 static void nothing(void) {
     ID3D11ShaderReflection *r = NULL;
     for (size_t i = 0; i < sizeof shaders / sizeof *shaders; i++)
@@ -302,31 +304,30 @@ static void nothing(void) {
     if (!r) return;
     ID3D11ShaderReflectionVariable *v = r->lpVtbl->GetVariableByName(r, "world");
     ID3D11ShaderReflectionType *t = v->lpVtbl->GetType(v), *none = t->lpVtbl->GetMemberTypeByIndex(t, 999);
-#define ASK(call) printf("observe " #call), fflush(stdout), printf(": %x\n", (unsigned)(call)), fflush(stdout)
-    ASK(t->lpVtbl->IsEqual(t, none));
-    ASK(none->lpVtbl->IsEqual(none, none));
-    ASK(none->lpVtbl->IsEqual(none, t));
-    ASK(none->lpVtbl->IsOfType(none, t));
-    ASK(none->lpVtbl->GetNumInterfaces(none));
-    ASK(none->lpVtbl->GetSubType(none) == none);
-    ASK(none->lpVtbl->GetBaseClass(none) == none);
-    ASK(none->lpVtbl->GetInterfaceByIndex(none, 0) == none);
-    ASK(t->lpVtbl->GetSubType(t) == none);
-    ASK(t->lpVtbl->GetSubType(t) == NULL);
-    ASK(t->lpVtbl->GetBaseClass(t) == none);
-    ASK(t->lpVtbl->GetBaseClass(t) == NULL);
-    ASK(t->lpVtbl->IsOfType(t, none));
-    ASK(t->lpVtbl->ImplementsInterface(t, none));
-    ASK(t->lpVtbl->IsEqual(t, NULL));
-    ASK(t->lpVtbl->IsOfType(t, NULL));
-    ASK(t->lpVtbl->ImplementsInterface(t, NULL));
-    ASK(t->lpVtbl->GetInterfaceByIndex(t, 0) == none);
+#define ASK(call, wanted)                                                                                              \
+    do {                                                                                                               \
+        const DWORD got = (DWORD)(call);                                                                               \
+        printf("%s: %s\n", #call, got == (DWORD)(wanted) ? "ok" : "FAIL"), failures += got != (DWORD)(wanted);         \
+    } while (0)
+    ASK(t->lpVtbl->IsEqual(t, none), S_FALSE);
+    ASK(none->lpVtbl->IsEqual(none, none), E_FAIL);
+    ASK(none->lpVtbl->IsEqual(none, t), E_FAIL);
+    ASK(none->lpVtbl->IsOfType(none, t), E_FAIL);
+    ASK(none->lpVtbl->GetNumInterfaces(none), 0);
+    ASK(none->lpVtbl->GetSubType(none) == none, 1);
+    ASK(none->lpVtbl->GetBaseClass(none) == none, 1);
+    ASK(none->lpVtbl->GetInterfaceByIndex(none, 0) == none, 1);
+    ASK(t->lpVtbl->GetSubType(t) == none, 0);
+    ASK(t->lpVtbl->GetSubType(t) == NULL, 1);
+    ASK(t->lpVtbl->GetBaseClass(t) == none, 0);
+    ASK(t->lpVtbl->GetBaseClass(t) == NULL, 1);
+    ASK(t->lpVtbl->IsOfType(t, none), S_FALSE);
+    ASK(t->lpVtbl->ImplementsInterface(t, none), S_FALSE);
     r->lpVtbl->Release(r);
 }
 
 int main(int argc, char **argv) {
     const int all = argc > 1 && !strcmp(argv[1], "all");
-    int failures = 0;
     HMODULE m = LoadLibraryA("d3dcompiler_47.dll");
     reflect = m ? (Reflect)(void *)GetProcAddress(m, "D3DReflect") : NULL;
     if (!reflect) return printf("FAIL no D3DReflect\n"), 1;
@@ -337,8 +338,8 @@ int main(int argc, char **argv) {
         failures += !ok;
         if (!ok) differs(text, shaders[i].says, all);
     }
+    nothing();
     printf("d3dreflect shaders: %s\n", failures ? "fail" : "pass");
     compile_all(m);
-    nothing();
     return failures != 0;
 }
