@@ -56,6 +56,9 @@ fn answer(r: Result<(), Error>) -> u32 {
 const NOTIFY_FOR_ALL_SESSIONS: u32 = 1;
 
 /// The registered windows of this process, each as often as it is registered.
+///
+/// While it is held, `owner` is called, a query that the runtime answers at once. No call that waits for another
+/// thread, sends a message or loads a DLL belongs there.
 static REGISTERED: RwLock<Option<Vec<Hwnd, ProcessHeap>>> = RwLock::new(None);
 
 /// The process whose window `hwnd` is, if it is one.

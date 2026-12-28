@@ -1,0 +1,131 @@
+observe P-made: an edit that changes nothing gives 1, error 0, and the file is there
+observe P-made: files were made
+observe P-held: a reader, sharing 0: a write gives 0, error 32, at once; a read ?
+observe P-held: a writer, sharing 0: a write gives 0, error 32, at once; a read ?
+observe P-held: a reader, sharing 1: a write gives 0, error 32, at once; a read v
+observe P-held: a writer, sharing 1: a write gives 0, error 32, at once; a read v
+observe P-held: a reader, sharing 2: a write gives 0, error 32, at once; a read ?
+observe P-held: a writer, sharing 2: a write gives 0, error 32, at once; a read ?
+observe P-held: a reader, sharing 3: a write gives 1, error 0, at once; a read v
+observe P-held: a writer, sharing 3: a write gives 1, error 0, at once; a read v
+observe P-held: a reader, sharing 7: a write gives 1, error 0, at once; a read v
+observe P-held: a writer, sharing 7: a write gives 1, error 0, at once; a read v
+observe P-locked: a shared lock, a write: 1, error 0, after the lock, 
+observe P-locked: a shared lock, a read: 1, error 0, at once, v
+observe P-locked: an exclusive lock, a write: 1, error 0, after the lock, 
+observe P-locked: an exclusive lock, a read: 1, error 0, after the lock, v
+observe P-locked: another reader is let in (error 0), its read is refused at times (error 33), and it finds half a file
+observe a structure of 2 GB: 0, error 87, exception 0x0
+observe GetBinaryTypeW of no name: 0, error 123, exception 0x0
+observe modules for error reports: 16 are taken, then 0x8007007A
+observe the same module again: 0x0
+observe its end: 0x0
+observe the end of one that is not there: 0x80070002
+observe C-names: the last error of adding is 0
+  22 of 24 names are there
+FAIL C-names, added (error 0)
+observe C-names: the last error of removing is 1168
+  5 names are still there
+FAIL C-names, removed (error 0)
+m11_kernel32_edges asked ok, 9 of 9 parts
+observe U-handle: the handle is used again, the update gives 1
+FAIL U-handle, the other file is as it was (error 0)
+told: C-names differs
+told: U-handle differs
+FAIL Z-again ends with 0xC0000005
+observe Z-close: LZCopy gives -1
+told: Z-again differs
+FAIL V-wild, next (error 87)
+FAIL V-wild, close (error 87)
+FAIL V-wild, next (error 87)
+FAIL V-wild, close (error 87)
+  FindNextVolumeMountPointW of handle 2 raises 0xC0000005
+FAIL V-wild, next (error 0)
+  FindVolumeMountPointClose of handle 2 raises 0xC0000005
+FAIL V-wild, close (error 0)
+  FindNextVolumeMountPointW of handle 3 raises 0xC0000005
+FAIL V-wild, next (error 0)
+  FindVolumeMountPointClose of handle 3 raises 0xC0000005
+FAIL V-wild, close (error 0)
+FAIL V-wild, next (error 87)
+  FindVolumeMountPointClose of handle 5 raises 0xC0000374
+FAIL V-wild, close (error 87)
+told: Z-close holds
+told: V-wild differs
+observe B-fault: it gives 1 and goes on at the next header
+told: V-twice holds
+FAIL B-stale, a context given back (error 5)
+  the wild context 0 raises 0xC0000005
+FAIL B-stale, a wild context (error 5)
+FAIL B-stale, a wild context (error 5)
+  the wild context 2 raises 0xC0000005
+FAIL B-stale, a wild context (error 5)
+told: B-fault holds
+  GetBinaryTypeW: 50 calls leave 50 handles
+FAIL G-files (error 0)
+  GetBinaryTypeA: 50 calls leave 50 handles
+FAIL G-files (error 0)
+told: B-stale differs
+  Process32FirstW: 50 calls leave 50 views
+FAIL H-views (error 87)
+  Thread32First: 50 calls leave 50 views
+FAIL H-views (error 87)
+  Module32FirstW: 50 calls leave 50 views
+FAIL H-views (error 87)
+  Heap32ListFirst: 50 calls leave 50 views
+FAIL H-views (error 87)
+told: G-files differs
+  ReplaceFileA: 100 calls leave 100 blocks
+FAIL L-texts (error 259)
+  GetPrivateProfileSectionA: 100 calls leave 200 blocks
+FAIL L-texts (error 259)
+  GetPrivateProfileSectionA: 100 calls leave 100 handles
+FAIL L-texts, the handles (error 259)
+  GetPrivateProfileSectionW: 100 calls leave 200 blocks
+FAIL L-texts (error 259)
+  GetPrivateProfileSectionW: 100 calls leave 100 handles
+FAIL L-texts, the handles (error 259)
+  GetPrivateProfileSectionNamesA: 100 calls leave 200 blocks
+FAIL L-texts (error 259)
+  GetPrivateProfileSectionNamesA: 100 calls leave 100 handles
+FAIL L-texts, the handles (error 259)
+  GetCurrencyFormatA: 100 calls leave 200 blocks
+FAIL L-texts (error 259)
+  DefineDosDeviceA: 100 calls leave 100 blocks
+FAIL L-texts (error 259)
+  SetVolumeMountPointA: 100 calls leave 100 blocks
+FAIL L-texts (error 259)
+  SetVolumeLabelA: 100 calls leave 100 blocks
+FAIL L-texts (error 259)
+  SetNamedPipeAttribute: 100 calls leave 100 blocks
+FAIL L-texts (error 259)
+  UpdateResourceA: 100 calls leave 100 blocks
+FAIL L-texts (error 259)
+  UpdateResourceW, the data: 100 calls leave 500 blocks
+FAIL L-texts (error 259)
+  CreateJobObjectA: 100 calls leave 100 blocks
+FAIL L-texts (error 259)
+  CreateMailslotW: 100 calls leave 100 blocks
+FAIL L-texts (error 259)
+  CreateMailslotA: 100 calls leave 200 blocks
+FAIL L-texts (error 259)
+  FindFirstVolumeA: 100 calls leave 200 blocks
+FAIL L-texts (error 259)
+  CheckNameLegalDOS8Dot3A: 100 calls leave 100 blocks
+FAIL L-texts (error 259)
+  DnsHostnameToComputerNameA: 100 calls leave 100 blocks
+FAIL L-texts (error 259)
+  EnumerateLocalComputerNamesA: 100 calls leave 100 blocks
+FAIL L-texts (error 259)
+  GetVolumeNameForVolumeMountPointA: 100 calls leave 200 blocks
+FAIL L-texts (error 259)
+  GetVolumePathNamesForVolumeNameA: 100 calls leave 200 blocks
+FAIL L-texts (error 259)
+  CreateWaitableTimerExA: 100 calls leave 100 blocks
+FAIL L-texts (error 259)
+  CreateFileMappingNumaA: 100 calls leave 100 blocks
+FAIL L-texts (error 259)
+  GetStringTypeExA: 100 calls leave 100 blocks
+FAIL L-texts (error 259)
+told: H-views differs
+told: L-texts differs

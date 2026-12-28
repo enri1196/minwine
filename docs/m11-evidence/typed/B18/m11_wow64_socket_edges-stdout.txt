@@ -1,0 +1,9 @@
+observe N-again: the handle is another, error 0
+  getaddrinfo: 200 calls leave 200 blocks
+FAIL N-texts (error 259)
+  GetAddrInfoExA: 200 calls leave 200 blocks
+FAIL N-texts (error 259)
+  WSAConnectByNameA: 200 calls leave 200 blocks
+FAIL N-texts (error 259)
+FAIL N-texts ends with 0xC0000005
+m11_socket_edges failed, 38 of 39 parts
