@@ -312,7 +312,7 @@ fn first_file<T: Char>(
     if level > 1 || kind > 1 || !filter.is_null() {
         return Err(Win32::INVALID_PARAMETER);
     }
-    given(name)?;
+    named(name)?;
     FindData::touch(data);
     let class = if level == 1 { ic::FILE_FULL_DIRECTORY_INFORMATION } else { ic::FILE_BOTH_DIRECTORY_INFORMATION };
     let (files, first) = Files::new(Text::new(name)?.units(), class)?;
@@ -445,6 +445,7 @@ impl Stream {
 
 fn first_stream(name: GuestPtr<u16>, data: GuestPtr<Win32FindStreamData>) -> R<SearchHandle> {
     touch_out(data);
+    named(name)?;
     let file = nt::open(name, acc::FILE_READ_ATTRIBUTES, opt::FILE_OPEN_FOR_BACKUP_INTENT).map_err(of_status)?;
     let entries = grown(|to| {
         let (mut iosb, class) = (IoStatusBlock::default(), ic::FILE_STREAM_INFORMATION);
@@ -566,9 +567,10 @@ impl NameRoom {
 }
 
 fn first_name(name: GuestPtr<u16>, flags: u32, room: NameRoom) -> R<SearchHandle> {
-    if given(name).is_err() || flags != 0 {
+    if flags != 0 {
         return Err(Win32::INVALID_PARAMETER);
     }
+    named(name)?;
     let units = room.units()?;
     let options = opt::FILE_OPEN_FOR_BACKUP_INTENT | opt::FILE_OPEN_REPARSE_POINT;
     let mut names = Names::of(&nt::open(name, acc::FILE_READ_ATTRIBUTES, options).map_err(of_status)?)?;

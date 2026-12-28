@@ -8,14 +8,13 @@ guest_common::imports! { "minwine_ntdll", raw_typed;
     fn RtlNtStatusToDosError(status: (nt_types::NtStatus)) -> (crate::answer::Win32);
     fn RtlAcquirePebLock() -> ();
     fn RtlReleasePebLock() -> ();
-    fn RtlQueryEnvironmentVariable_U(
-        environment: (crate::ptr::GuestPtr<u16>), name: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>),
-        value: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>),
+    fn RtlQueryEnvironmentVariable(
+        environment: (crate::ptr::GuestPtr<u16>), name: (crate::ptr::GuestPtr<u16>), name_len: usize,
+        value: (crate::ptr::GuestPtr<u16>), room: usize, value_len: (crate::ptr::GuestPtr<usize>),
     ) -> (nt_types::NtStatus);
-    fn RtlSetEnvironmentVariable(
-        environment: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<u16>>),
-        name: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>),
-        value: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>),
+    fn RtlSetEnvironmentVar(
+        environment: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<u16>>), name: (crate::ptr::GuestPtr<u16>),
+        name_len: usize, value: (crate::ptr::GuestPtr<u16>), value_len: usize,
     ) -> (nt_types::NtStatus);
     fn RtlSetEnvironmentStrings(block: (crate::ptr::GuestPtr<u16>), bytes: usize) -> (nt_types::NtStatus);
     fn RtlExpandEnvironmentStrings(

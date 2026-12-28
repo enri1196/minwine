@@ -110,7 +110,7 @@ fn reparse_buffer(substitute: GuestSlice<u16>, print: GuestSlice<u16>, relative:
 
 /// Make the link, as [`CreateSymbolicLinkW`] says.
 fn create<T: Char>(link: GuestPtr<T>, target: GuestPtr<T>, flags: u32) -> R<()> {
-    given(link)?;
+    named(given(link)?)?;
     given(target)?;
     if !privilege_held() && !(flags & FLAG_ALLOW_UNPRIVILEGED_CREATE != 0 && developer_mode()) {
         return Err(PRIVILEGE_NOT_HELD);

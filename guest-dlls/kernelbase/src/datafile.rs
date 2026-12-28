@@ -16,19 +16,22 @@
 //! both kinds, as is a second `FreeLibrary` of a handle, and a load that
 //! succeeds leaves the last error alone.
 //!
-//! Inferred: a plain data file is opened with all sharing;
-//! a data-file flag with `LOAD_LIBRARY_AS_IMAGE_RESOURCE` maps an image and
+//! Seen in run B27 (D1444): no kind loads a file that somebody has open for writing; a
+//! directory is `ERROR_ACCESS_DENIED`, an empty file as an image resource no image.
+//!
+//! Inferred: a data-file flag with `LOAD_LIBRARY_AS_IMAGE_RESOURCE` maps an image and
 //! falls back to a data file ("the loader chooses", Learn).
 
 use guest_common::sync::SpinLock;
 use nt_types::NtStatus;
-use nt_types::file::{access, options as opt, share};
+use nt_types::file::{access, attribute, options as opt, share};
 use nt_types::memory::PAGE_READONLY;
 use nt_types::section::{self, sec};
 
 use alloc::vec::Vec;
 
 use crate::answer::*;
+use crate::fileops::GetFileAttributesW;
 use crate::handle::{HModule, Handle};
 use crate::imports::ProcessHeap;
 use crate::nt::{self, CURRENT_PROCESS, Create, NtPath, OBJ_CASE_INSENSITIVE, imports as ntdll};
@@ -111,7 +114,11 @@ pub(crate) fn load(name: GuestPtr<u16>, kind: Kind, search: u32) -> R<HModule> {
     } else {
         what.in_directory(&[])
     };
-    let file = open(&found?.ok_or(Win32::FILE_NOT_FOUND)?, kind.exclusive)?;
+    let missing = || match GetFileAttributesW(name.ptr()) {
+        a if a != u32::MAX && a & attribute::DIRECTORY != 0 => Win32::ACCESS_DENIED,
+        _ => Win32::FILE_NOT_FOUND,
+    };
+    let file = open(&found?.ok_or_else(missing)?)?;
     let (view, tag) = map(&file, kind)?;
     if kind.exclusive {
         keep(Exclusive { base: view.base, file })?;
@@ -167,12 +174,14 @@ fn directories(name: &Text, search: u32) -> R<Units> {
     Ok(all)
 }
 
-fn open(path: &Text, exclusive: bool) -> R<File> {
+/// Open the file at `path`, which nobody may have open for writing, whatever the kind
+/// (run B27).
+fn open(path: &Text) -> R<File> {
     let mut path = NtPath::new(path.ptr()).map_err(of_status)?;
     let create = Create {
         access: access::FILE_GENERIC_READ | access::SYNCHRONIZE,
         attributes: 0,
-        share: if exclusive { share::READ | share::DELETE } else { share::VALID },
+        share: share::READ | share::DELETE,
         disposition: nt_types::file::disposition::FILE_OPEN,
         options: opt::FILE_SYNCHRONOUS_IO_NONALERT | opt::FILE_NON_DIRECTORY_FILE,
     };
@@ -235,7 +244,7 @@ fn map(file: &File, kind: Kind) -> R<(View, u64)> {
             Ok(view) => return Ok((view, IMAGE)),
             Err(_) if kind.data => {}
             // Whatever the section call finds wrong with the image.
-            Err(EXE_MACHINE_TYPE_MISMATCH) => return Err(BAD_EXE_FORMAT),
+            Err(EXE_MACHINE_TYPE_MISMATCH | FILE_INVALID) => return Err(BAD_EXE_FORMAT),
             Err(e) => return Err(e),
         }
     }

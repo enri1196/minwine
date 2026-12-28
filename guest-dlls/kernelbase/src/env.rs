@@ -6,7 +6,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::abi::{BuffPtr, RtlUserProcessParameters, UnicodeString};
+use nt_types::abi::{RtlUserProcessParameters, UnicodeString};
 
 use crate::answer::*;
 use crate::base;
@@ -17,39 +17,27 @@ use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::text::*;
 use crate::touch;
 
-/// `BOOL`'s 1.
-const TRUE: u32 = 1;
 const EQUALS: u16 = b'=' as u16;
-/// The most units that a counted string has, a NUL among them.
+/// The most units of a name, and of a value, that `SetEnvironmentStringsW` takes (run B27).
 const MOST: usize = 0x7FFF;
 
-/// The program's text at `at`, where it is, as ntdll takes it: it is measured
-/// once, and NULL is an empty one.
-fn counted(at: GuestPtr<u16>) -> UnicodeString {
-    if at.is_null() {
-        return UnicodeString::default();
-    }
-    UnicodeString::terminated(BuffPtr::new(at.addr()), u16::length(at))
+/// The program's text at `at`, measured once; NULL is an empty one.
+fn measured(at: GuestPtr<u16>) -> GuestSlice<u16> {
+    GuestSlice::new(at, if at.is_null() { 0 } else { u16::length(at) })
 }
 
-/// `room`, as ntdll takes a buffer for a string.
-fn space(room: GuestSlice<u16>) -> UnicodeString {
-    let bytes = (2 * room.len()).min(2 * MOST) as u16;
-    UnicodeString { length: 0, maximum_length: bytes, buffer: BuffPtr::new(room.ptr().addr()) }
-}
-
-/// The value of the variable `name`.
-fn value(name: &mut UnicodeString) -> N<Units> {
+/// The value of the variable `name`. It is as long as it was set (run B27): no counted
+/// string holds one of more than 32,767 units.
+fn value(name: GuestSlice<u16>) -> N<Units> {
     let mut room = 256;
     loop {
         let mut units = zeroed::<u16>(room).map_err(|_| NtStatus::NO_MEMORY)?;
-        let mut to = space(GuestSlice::new(ptr::start_of_mut(&mut units), room));
-        let status = ntdll::RtlQueryEnvironmentVariable_U(GuestPtr::null(), GuestPtr::of(name), GuestPtr::of(&mut to));
-        let n = usize::from(to.length) / 2;
-        match status {
+        let (to, mut n) = (ptr::start_of_mut(&mut units), 0usize);
+        let (none, length) = (GuestPtr::null(), GuestPtr::of(&mut n));
+        match ntdll::RtlQueryEnvironmentVariable(none, name.ptr(), name.len(), to, room, length) {
             // Another thread may set a longer one before it is asked again.
             NtStatus::BUFFER_TOO_SMALL if n >= room => room = n + 1,
-            _ => {
+            status => {
                 success(status)?;
                 units.truncate(n);
                 return Ok(units);
@@ -63,61 +51,51 @@ fn value(name: &mut UnicodeString) -> N<Units> {
 pub(crate) fn variable(name: &str) -> Option<Units> {
     let mut units: Units = with_room(name.len()).ok()?;
     units.extend(name.encode_utf16());
-    value(&mut UnicodeString::counted(BuffPtr::of(&units), units.len())).ok().filter(|v| !v.is_empty())
+    value(GuestSlice::new(ptr::start_of(&units), units.len())).ok().filter(|v| !v.is_empty())
+}
+
+/// The value of `name` to `room`: its length, or the size it needs.
+fn get<T: Char>(name: GuestPtr<T>, room: GuestSlice<T>) -> R<u32> {
+    touch!(name);
+    touch_room(room);
+    let name = Text::optional(name)?;
+    let n = answer(&value(measured(ptr_of(&name))).map_err(of_status)?, room)?;
+    set_last(Win32::SUCCESS);
+    Ok(n)
 }
 
 /// `DWORD GetEnvironmentVariableW(LPCWSTR lpName, LPWSTR lpBuffer, DWORD nSize)`: the
 /// length without the NUL, or the size needed with it.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetEnvironmentVariableW(name: GuestPtr<u16>, buffer: GuestPtr<u16>, size: u32) -> u32 {
-    let mut name = counted(name);
-    let room = GuestSlice::new(buffer, size as usize);
-    let mut to = space(room);
-    let status = ntdll::RtlQueryEnvironmentVariable_U(GuestPtr::null(), GuestPtr::of(&mut name), GuestPtr::of(&mut to));
-    let n = usize::from(to.length) / 2;
-    if status == NtStatus::BUFFER_TOO_SMALL || status == NtStatus::SUCCESS && n >= room.len() {
-        return n as u32 + 1;
-    }
-    or_zero(check(status).map(|()| {
-        room.set(n, 0);
-        set_last(Win32::SUCCESS);
-        n as u32
-    }))
+    or_zero(get(name, GuestSlice::new(buffer, size as usize)))
 }
 
 /// `DWORD GetEnvironmentVariableA(LPCSTR lpName, LPSTR lpBuffer, DWORD nSize)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetEnvironmentVariableA(name: GuestPtr<u8>, buffer: GuestPtr<u8>, size: u32) -> u32 {
-    let room = GuestSlice::new(buffer, size as usize);
-    touch!(name);
-    touch_room(room);
-    let get = || {
-        let name = Text::optional(name)?;
-        let value = value(&mut counted(ptr_of(&name))).map_err(of_status)?;
-        let n = answer(&value, room)?;
-        set_last(Win32::SUCCESS);
-        Ok(n)
-    };
-    or_zero(get())
+    or_zero(get(name, GuestSlice::new(buffer, size as usize)))
 }
 
-/// `BOOL SetEnvironmentVariableW(LPCWSTR lpName, LPCWSTR lpValue)`: NULL removes it.
+/// Set `name`; NULL for `value` removes it.
+fn set<T: Char>(name: GuestPtr<T>, value: GuestPtr<T>) -> R<()> {
+    touch!(name, value);
+    let (name, value) = (Text::optional(name)?, Text::optional(value)?);
+    let (name, value) = (measured(ptr_of(&name)), measured(ptr_of(&value)));
+    check(ntdll::RtlSetEnvironmentVar(GuestPtr::null(), name.ptr(), name.len(), value.ptr(), value.len()))
+}
+
+/// `BOOL SetEnvironmentVariableW(LPCWSTR lpName, LPCWSTR lpValue)`: NULL removes it. No
+/// name is error 87, where Windows raises an exception (run B27).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetEnvironmentVariableW(name: GuestPtr<u16>, value: GuestPtr<u16>) -> u32 {
-    let (mut name, mut to) = (counted(name), counted(value));
-    let to = if value.is_null() { GuestPtr::null() } else { GuestPtr::of(&mut to) };
-    boolean(check(ntdll::RtlSetEnvironmentVariable(GuestPtr::null(), GuestPtr::of(&mut name), to)))
+    boolean(set(name, value))
 }
 
 /// `BOOL SetEnvironmentVariableA(LPCSTR lpName, LPCSTR lpValue)`
 #[unsafe(no_mangle)]
 pub extern "system" fn SetEnvironmentVariableA(name: GuestPtr<u8>, value: GuestPtr<u8>) -> u32 {
-    touch!(name, value);
-    let set = || {
-        let (name, value) = (Text::optional(name)?, Text::optional(value)?);
-        if SetEnvironmentVariableW(ptr_of(&name), ptr_of(&value)) == TRUE { Ok(()) } else { Err(last()) }
-    };
-    boolean(set())
+    boolean(set(name, value))
 }
 
 /// The process's block, its two NULs at the end among it, for as long as the PEB
@@ -173,7 +151,10 @@ pub extern "system" fn SetEnvironmentStringsW(new: GuestPtr<u16>) -> u32 {
         let mut block = copy_in(GuestSlice::new(at, end), 1)?;
         let entries = block.split(|&c| c == 0).take_while(|entry| !entry.is_empty());
         // The name of a drive's directory begins with an equals sign.
-        let named = |entry: &[u16]| entry.iter().skip(1).position(|&c| c == EQUALS).is_some_and(|i| i < MOST);
+        let named = |entry: &[u16]| {
+            let name = entry.iter().skip(1).position(|&c| c == EQUALS).map(|i| i + 1);
+            name.is_some_and(|name| name <= MOST && entry.len() - name - 1 <= MOST)
+        };
         if end == 0 || !entries.into_iter().all(named) {
             return Err(Win32::INVALID_PARAMETER);
         }

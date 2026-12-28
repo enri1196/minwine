@@ -31,6 +31,7 @@ pub const DIRECTORY: Win32 = Win32(267);
 pub const ABANDONED_WAIT_0: Win32 = Win32(735);
 pub const OPERATION_ABORTED: Win32 = Win32(995);
 pub const IO_INCOMPLETE: Win32 = Win32(996);
+pub const FILE_INVALID: Win32 = Win32(1006);
 pub const IO_PENDING: Win32 = Win32(997);
 pub const UNABLE_TO_REMOVE_REPLACED: Win32 = Win32(1175);
 pub const UNABLE_TO_MOVE_REPLACEMENT: Win32 = Win32(1176);

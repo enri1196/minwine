@@ -355,8 +355,13 @@ impl<T: Char> Wanted<T> {
 
 fn facts_of_root(root: GuestPtr<impl Char>, label: bool) -> R<Facts> {
     let root = Text::optional(root)?;
-    if let Some(path) = root.as_ref().map(Text::units).filter(|path| !ends_with_separator(path)) {
-        return Err(if path.is_empty() { Win32::PATH_NOT_FOUND } else { Win32::INVALID_NAME });
+    if let Some(path) = root.as_ref().filter(|path| !ends_with_separator(path.units())) {
+        // `C:` is one where the drive's current directory is its root (run B27):
+        // `\??\C:\`.
+        let full = copy_in(u16::path(path.ptr())?.text(), 0)?;
+        if !matches!(full.get(4..), Some([_, COLON, BACKSLASH])) {
+            return Err(Win32::INVALID_NAME);
+        }
     }
     let file = volume_handle(ptr_of(&root)).map_err(of_status)?;
     if !root.as_ref().is_none_or(is_root) {
@@ -486,6 +491,12 @@ fn volume_path(name: &[u16]) -> R<Units> {
     {
         return units_of(guid);
     }
+    // `\\?\` and `\\.\` stay in front of the answer (run B27).
+    let device: &[u16] = match name {
+        [BACKSLASH, BACKSLASH, QUESTION | 0x2E, BACKSLASH, ..] => &name[..4],
+        [BACKSLASH, BACKSLASH, ..] => return Err(Win32::INVALID_NAME),
+        _ => &[],
+    };
     let path = NtPath::new(Text::ended(units_with(name, 1)?).ptr()).map_err(of_status)?;
     let path = copy_in(path.text(), 0)?;
     // `\??\X:\...`
@@ -493,12 +504,19 @@ fn volume_path(name: &[u16]) -> R<Units> {
     let letter = u8::try_from(*drive).unwrap_or(0).to_ascii_uppercase();
     let root = letter.is_ascii_uppercase() && *colon == COLON && matches!(rest, [] | [BACKSLASH, ..]);
     if !root || GetLogicalDrives() >> (letter - b'A') & 1 == 0 {
-        return Err(Win32::PATH_NOT_FOUND);
+        return Err(Win32::FILE_NOT_FOUND);
     }
     if dosdev::is_defined(*drive) && dosdev::volume_of_letter(*drive).is_none() {
         return Err(Win32::INVALID_PARAMETER);
     }
-    dosdev::volume_path(path)
+    let volume = dosdev::volume_path(path)?;
+    let mut answer = units_with(device, volume.len())?;
+    answer.extend_from_slice(&volume);
+    // The drive's letter as the name has it.
+    if let [letter, COLON, BACKSLASH] = &mut answer[device.len()..] {
+        *letter = *drive;
+    }
+    Ok(answer)
 }
 
 /// `BOOL GetVolumeNameForVolumeMountPointW(LPCWSTR lpszVolumeMountPoint, LPWSTR lpszVolumeName,
@@ -512,7 +530,17 @@ fn volume_path(name: &[u16]) -> R<Units> {
 /// (as `GetVolumePathNameW`).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetVolumeNameForVolumeMountPointW(mount: GuestPtr<u16>, out: GuestPtr<u16>, size: u32) -> u32 {
-    boolean(dosdev::volume_at(mount).and_then(|drive| dosdev::put_volume(drive, GuestSlice::new(out, size as usize))))
+    let room = GuestSlice::new(out, size as usize);
+    let put = |drive| {
+        given(out)?;
+        if room.is_empty() {
+            return Err(Win32::INVALID_PARAMETER);
+        }
+        // One that does not fit leaves an empty text (run B27).
+        room.set(0, 0);
+        dosdev::put_volume(drive, room)
+    };
+    boolean(dosdev::volume_at(mount).and_then(put))
 }
 
 /// `BOOL GetVolumePathNamesForVolumeNameW(LPCWSTR lpszVolumeName, LPWCH lpszVolumePathNames,

@@ -1,0 +1,32 @@
+FAIL M-guard IsBadReadPtr says bad (error 0)
+observe M-guard: after IsBadReadPtr the page is 0x4
+FAIL M-guard IsBadStringPtrA says bad (error 0)
+FAIL M-guard IsBadWritePtr says bad (error 0)
+FAIL M-odd half a character in a page that is not there (error 0)
+observe T-tid: 0xC0000005, the thread runs
+observe P-restart: a bad buffer: exception 0xC0000005, result 0x0
+observe P-list: a bad list: exception 0xC0000005, result 5, error 0
+  1 of 8000 writes fail (error 299), the page is 0x40
+FAIL W-patch every write is done (error 0)
+FAIL W-patch the page is as it was (error 0)
+observe D-event: exception 0xC0000005, then 0 with event 0, error 121
+m11_kernelbase_threads asked failed, 9 of 12 parts
+  CreateMutexA: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  CreateSemaphoreA: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  CreateFileMappingA: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  CreateJobObjectA: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  CreateProcessW (directory): 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  GetModuleFileNameExA: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  GetMappedFileNameA: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  GetProcessImageFileNameW: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+  QueryFullProcessImageNameW: 100 calls leave 100 blocks and 0 handles
+FAIL L-threads (error 259)
+told: L-threads differs

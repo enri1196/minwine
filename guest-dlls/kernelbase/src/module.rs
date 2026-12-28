@@ -122,7 +122,7 @@ const STATUS_BUFFER_TOO_SMALL: u32 = 0xC000_0023;
 pub extern "system" fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64 {
     let name = nt_types::wide(name);
     let file = nt_types::wide_s(file);
-    if name == 0 || file != 0 {
+    if name == 0 || file != 0 || GuestPtr::<u16>::new(name).read() == 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
@@ -131,6 +131,7 @@ pub extern "system" fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64 
     // lpFileName parameter must specify a fully qualified path" (D445): a
     // UNC, drive-absolute or device path.
     if flags & ALTERED_SEARCH_PATH != 0 && flags & SEARCH_FLAGS != 0
+        || flags & AS_DATAFILE != 0 && flags & AS_DATAFILE_EXCLUSIVE != 0
         || flags & SEARCH_DLL_LOAD_DIR != 0 && !matches!(imports::RtlDetermineDosPathNameType_U(name), 1 | 2 | 6)
     {
         base::set_error(err::INVALID_PARAMETER);

@@ -103,6 +103,16 @@ static inline void leaves(const char *part, const char *name, void (*f)(int), in
     check(blocks <= 20 && more <= 20, part);
 }
 
+// The error of a call that must fail, by its number.
+static inline void fails(BOOL r, DWORD wanted, const char *what) {
+    DWORD error = GetLastError();
+    if (r || error != wanted)
+        printf("  %s: %s, error %lu, not %lu\n", what, r ? "ok" : "fails", error, wanted);
+    check(!r && error == wanted, what);
+    SetLastError(777);
+}
+#define FAILS(wanted, call) fails((SetLastError(777), !!(call)), wanted, #call)
+
 static HANDLE start_with(char *line, const char *program) {
     STARTUPINFOA si = {.cb = sizeof si};
     PROCESS_INFORMATION pi;

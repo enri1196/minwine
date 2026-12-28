@@ -126,10 +126,7 @@ impl Char for u16 {
     }
 
     fn path(at: GuestPtr<u16>) -> R<NtPath> {
-        if at.is_null() || at.read() == 0 {
-            // Runs 52165447545 and 52280766861.
-            return Err(Win32::PATH_NOT_FOUND);
-        }
+        named(at)?;
         NtPath::new(at).map_err(of_status)
     }
 }
@@ -168,6 +165,11 @@ impl Text {
     pub fn ptr(&self) -> GuestPtr<u16> {
         ptr::start_of(&self.0)
     }
+}
+
+/// `ERROR_PATH_NOT_FOUND` for no name and for an empty one (run B27).
+pub fn named<T: Char>(name: GuestPtr<T>) -> R<()> {
+    if name.is_null() || name.read() == T::default() { Err(Win32::PATH_NOT_FOUND) } else { Ok(()) }
 }
 
 /// Where a text is, NULL for none.

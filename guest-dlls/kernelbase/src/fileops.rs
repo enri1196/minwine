@@ -155,6 +155,14 @@ fn create_directory<T: Char>(name: GuestPtr<T>) -> R<()> {
     create.file(&mut T::path(name)?.attributes(OBJ_CASE_INSENSITIVE)).map(drop).map_err(of_status)
 }
 
+/// Make the directory `name`, where the directory `template` is one that is there. What
+/// it has is not copied.
+fn create_like<T: Char>(template: GuestPtr<T>, name: GuestPtr<T>) -> R<()> {
+    let options = opt::FILE_DIRECTORY_FILE | opt::FILE_OPEN_FOR_BACKUP_INTENT;
+    T::path(template)?.open(acc::FILE_READ_ATTRIBUTES, options).map_err(of_status)?;
+    create_directory(name)
+}
+
 /// `BOOL CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecurityAttributes)`
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateDirectoryW(name: GuestPtr<u16>, _security: GuestPtr<SecurityAttributes>) -> u32 {
@@ -172,21 +180,21 @@ pub extern "system" fn CreateDirectoryA(name: GuestPtr<u8>, _security: GuestPtr<
 /// are not copied.
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateDirectoryExW(
-    _template: GuestPtr<u16>,
+    template: GuestPtr<u16>,
     name: GuestPtr<u16>,
     _security: GuestPtr<SecurityAttributes>,
 ) -> u32 {
-    boolean(create_directory(name))
+    boolean(create_like(template, name))
 }
 
 /// `BOOL CreateDirectoryExA(...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateDirectoryExA(
-    _template: GuestPtr<u8>,
+    template: GuestPtr<u8>,
     name: GuestPtr<u8>,
     _security: GuestPtr<SecurityAttributes>,
 ) -> u32 {
-    boolean(create_directory(name))
+    boolean(create_like(template, name))
 }
 
 /// `MOVEFILE_*`.
@@ -764,8 +772,8 @@ pub extern "system" fn GetCurrentDirectoryA(size: u32, buffer: GuestPtr<u8>) -> 
 }
 
 fn set_current<T: Char>(name: GuestPtr<T>) -> R<()> {
-    let name = Text::optional(name)?;
-    let mut name = nt::string(name.as_ref().map_or(&[], Text::units)).map_err(of_status)?;
+    let name = Text::new(given(name)?)?;
+    let mut name = nt::string(name.units()).map_err(of_status)?;
     check(ntdll::RtlSetCurrentDirectory_U(GuestPtr::of(&mut name)))
 }
 
