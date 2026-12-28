@@ -100,8 +100,17 @@ static void boxes(void) {
     t = next(L"P17 seeds", 0, FALSE);
     r = SHMessageBoxCheckW(NULL, L"Sow the seeds?", L"P17 seeds", MB_OK, IDOK, NAME);
     end(t);
-    observe("check-closed", r);
-    check("check-closed", plan.seen);
+    // Closing it is Cancel, or OK where that is the only button (C47 probe8, "ok: 1").
+    check("check-closed", r == IDOK && plan.seen);
+    t = next(L"P17 seeds", 0, FALSE);
+    r = SHMessageBoxCheckW(NULL, L"Sow the seeds?", L"P17 seeds", MB_YESNOCANCEL, IDOK, NAME);
+    end(t);
+    check("check-closed-cancel", r == IDCANCEL && plan.seen);
+    // An icon that is none does not show ("another icon: 2").
+    t = next(L"P17 seeds", 0, FALSE);
+    r = SHMessageBoxCheckW(NULL, L"Sow the seeds?", L"P17 seeds", MB_OKCANCEL | 0x50, IDOK, NAME);
+    end(t);
+    check("check-icon", r == IDCANCEL && plan.seen);
     // Without a title the program's name (C45 probe6, "a checked box without a title"), not
     // Learn's "Error!".
     WCHAR self[MAX_PATH];
@@ -145,8 +154,13 @@ static void boxes(void) {
     t = next(NULL, IDNO, FALSE);
     r = bw(NULL, owner, L"By the owner's name", NULL, MB_YESNO);
     end(t);
-    check("shell-box-owner", r == IDNO && plan.seen);
-    printf("observe: the box has the owner's title: %s\n", same_w(plan.shown, L"P17 owner") ? "yes" : "no");
+    // The program's name, and not the owner's as Learn has it (C47 probe8, "of an owner"), also for
+    // an empty title and a string that is none ("of an owner, a string that is none").
+    check("shell-box-owner", r == IDNO && same_w(plan.shown, PathFindFileNameW(self)));
+    t = next(NULL, IDNO, FALSE);
+    r = bw(NULL, owner, L"By the program's name", MAKEINTRESOURCEW(77), MB_YESNO);
+    end(t);
+    check("shell-box-no-title", r == IDNO && same_w(plan.shown, PathFindFileNameW(self)));
     // A string that the module does not have is an empty text (C45 probe6, "a box of a string
     // that is none").
     t = next(L"P17 resource", IDNO, FALSE);

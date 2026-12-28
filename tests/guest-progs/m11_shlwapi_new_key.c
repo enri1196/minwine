@@ -33,6 +33,10 @@ static const struct {
     {"a write makes the user's key", "two that make the user's key", SHREGSET_FORCE_HKLM, SHREGSET_FORCE_HKCU, SHREGENUM_HKCU},
 };
 
+/// Windows opens the key that a write makes with these, and refuses the write itself without the
+/// right to set a value (run C47); minwine has it work.
+#define RIGHTS (KEY_READ | KEY_SET_VALUE)
+
 static HUSKEY shared;
 static DWORD lacks;
 static volatile LONG turn, done;
@@ -69,7 +73,7 @@ int main(void) {
         lacks = roots[r].lacks;
         clean();
         DWORD values = 77;
-        LONG made = pSHRegCreateUSKeyW(KEY, KEY_READ, NULL, &shared, roots[r].has);
+        LONG made = pSHRegCreateUSKeyW(KEY, RIGHTS, NULL, &shared, roots[r].has);
         LONG before = made ? made : pSHRegQueryInfoUSKeyW(shared, NULL, NULL, &values, NULL, roots[r].reads);
         LONG written = made ? made : write_one();
         LONG after = made ? made : pSHRegQueryInfoUSKeyW(shared, NULL, NULL, &values, NULL, roots[r].reads);
@@ -79,7 +83,7 @@ int main(void) {
         DWORD had = handles();
         for (int i = 0; i < 2000 && !made; i++) {
             clean();
-            made = pSHRegCreateUSKeyW(KEY, KEY_READ, NULL, &shared, roots[r].has);
+            made = pSHRegCreateUSKeyW(KEY, RIGHTS, NULL, &shared, roots[r].has);
             if (made) break;
             done = 0;
             InterlockedIncrement(&turn);

@@ -169,14 +169,16 @@ static void strings(void) {
         && AssocQueryStringW(0, ASSOCSTR_COMMAND, L".p17apple", NULL, w, NULL) == E_INVALIDARG);
 
     // The name of a program: FriendlyAppName, the version's description, the
-    // file's name.
+    // file's name without its extension (C47 probe8, "string 4 of .m11own").
     GetModuleFileNameW(NULL, self, MAX_PATH);
     wsprintfW(cmd, L"\"%s\" %%1", self);
-    put(L".p17seed\\shell\\open\\command", NULL, cmd);
+    put(L".p17seed", NULL, L"p17seed.class");
+    put(L"p17seed.class\\shell\\open\\command", NULL, cmd);
     check("verify", ask_w(ASSOCF_VERIFY, ASSOCSTR_EXECUTABLE, L".p17seed", NULL, self));
-    n = 260;
-    check("app-name-file", !AssocQueryStringW(0, ASSOCSTR_FRIENDLYAPPNAME, L".p17seed", NULL, w, &n));
-    printf("observe: the name of a program without a description is its file's: %s\n", same_w(w, PathFindFileNameW(self)) ? "yes" : "no");
+    PathRemoveExtensionW(self);
+    check("app-name-file", ask_w(0, ASSOCSTR_FRIENDLYAPPNAME, L".p17seed", NULL, PathFindFileNameW(self)));
+    // "string 22 of .m11own".
+    check("no-publisher", none_w(0, ASSOCSTR_APPPUBLISHER, L".p17seed", NULL, HRESULT_FROM_WIN32(ERROR_NOT_FOUND)));
     // C43 probe2, "flags 40, string 2 of .m11fruit".
     check("verify-none", none_w(ASSOCF_VERIFY, ASSOCSTR_EXECUTABLE, L".p17apple", NULL, MISSING));
     put(L"Applications\\p17press.exe", L"FriendlyAppName", L"The cider press");
@@ -187,7 +189,7 @@ static void strings(void) {
     check("app-path", ask_w(ASSOCF_INIT_BYEXENAME, ASSOCSTR_COMMAND, L"D:\\x\\p17press.exe", NULL, L"C:\\p17\\p17press.exe"));
 
     // A name without a folder is searched for (inferred).
-    put(L".p17seed\\shell\\open\\command", NULL, L"rundll32.exe C:\\p17\\press.dll,Run");
+    put(L"p17seed.class\\shell\\open\\command", NULL, L"rundll32.exe C:\\p17\\press.dll,Run");
     n = 260;
     if (AssocQueryStringW(0, ASSOCSTR_EXECUTABLE, L".p17seed", NULL, w, &n) == S_OK)
         printf("observe: a bare name has a folder: %s\n", PathIsFileSpecW(w) ? "no" : "yes");
@@ -229,8 +231,14 @@ static void classes(void) {
 /// here (m11bare.class, m11noproto, m11empty, m11none.class, .m11lost).
 static void lacking(void) {
     const HRESULT no_file = HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
-    const WCHAR *program = L"C:\\Windows\\System32\\regsvr32.exe";
     put(L"p17bare\\shell\\open\\command", NULL, L"C:\\Windows\\System32\\regsvr32.exe %1");
+    // Windows puts SysWow64 for System32 into what a 32-bit program writes here (C47, "bare-icon"
+    // of the 32-bit program), so the path is what the registry has.
+    WCHAR program[60] = L"", command[60];
+    n = sizeof program;
+    RegGetValueW(HKEY_CLASSES_ROOT, L"p17bare\\shell\\open\\command", NULL, RRF_RT_REG_SZ, NULL, program, &n);
+    lstrcpyW(command, program);
+    program[max(lstrlenW(program), 3) - 3] = 0;
     put(L".p17bare", NULL, L"p17bare");
     put(L"p17empty", NULL, L"");
     put(L".p17lost", NULL, L"p17lost.class");
@@ -249,8 +257,33 @@ static void lacking(void) {
         && ask_w(0, ASSOCSTR_SUPPORTED_URI_PROTOCOLS, L".p17lost", NULL, L"*:") && none_w(ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_PROGID, L".p17lost", NULL, NONE));
     // Neither flag leaves the user's classes out ("flags 8000" and "flags 8010").
     check("per-machine", ask_w(PER_MACHINE_ONLY, ASSOCSTR_FRIENDLYDOCNAME, L".p17lost", NULL, L"p17lost.class")
-        && ask_w(PER_MACHINE_ONLY | ASSOCF_NOUSERSETTINGS, ASSOCSTR_COMMAND, L"p17bare", NULL, L"C:\\Windows\\System32\\regsvr32.exe %1"));
+        && ask_w(PER_MACHINE_ONLY | ASSOCF_NOUSERSETTINGS, ASSOCSTR_COMMAND, L"p17bare", NULL, command));
+    // The icon is the program of open, whatever the verb asked for, the default one and the
+    // program's own key (C47 probe8, "string 15 of .m11icon by lost", "of .m11self by none"; C45
+    // probe6, "string 15 of .m11cmd", which has no open).
+    put(L"p17icon\\shell\\other\\command", NULL, command);
+    put(L"p17icon", NULL, L"A class");
+    check("icon-other", none_w(0, ASSOCSTR_DEFAULTICON, L"p17icon", NULL, NONE));
+    put(L"p17icon\\shell\\open\\command", NULL, command);
+    put(L"Applications\\regsvr32.exe\\DefaultIcon", NULL, L"C:\\p17\\own.dll,1");
+    check("icon-open", ask_w(0, ASSOCSTR_DEFAULTICON, L"p17icon", L"none", program) && ask_w(0, ASSOCSTR_DEFAULTICON, L"p17icon", L"other", program));
+    // Nor has the program itself one ("flags 2, string 15 of regsvr32.exe").
+    check("icon-program", none_w(ASSOCF_INIT_BYEXENAME, ASSOCSTR_DEFAULTICON, L"regsvr32.exe", NULL, NONE));
+    // What takes a command, without one ("of .m11self by none", "of .m11none" with 400).
+    check("protocol-none", none_w(0, ASSOCSTR_SUPPORTED_URI_PROTOCOLS, L".p17bare", L"none", NONE)
+        && none_w(ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_SUPPORTED_URI_PROTOCOLS, L".p17none", NULL, NONE)
+        && none_w(ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_DDETOPIC, L".p17none", NULL, NONE));
+    // "flags 2, string 19 of m11look.exe".
+    put(L"Applications\\p17press.exe\\shell\\open\\command", NULL, command);
+    check("protocol-program", ask_w(ASSOCF_INIT_BYEXENAME, ASSOCSTR_SUPPORTED_URI_PROTOCOLS, L"p17press.exe", NULL, L"file:"));
+    // "string 21 of m11icon.class", "string 11 of m11icon.class by none".
+    check("bare-id", none_w(0, ASSOCSTR_APPID, L"p17bare", NULL, no_file) && none_w(0, ASSOCSTR_INFOTIP, L"p17bare", L"none", no_file));
     HKEY k = (HKEY)1;
+    // "keys of m11none.exe", "keys of {A9B1C2D3-0117-".
+    check("key-no-program", AssocQueryKeyW(ASSOCF_INIT_BYEXENAME, ASSOCKEY_CLASS, L"p17none.exe", NULL, &k) == HRESULT_FROM_WIN32(ERROR_NOT_FOUND) && !k);
+    k = (HKEY)1;
+    check("key-no-id", AssocQueryKeyW(0, ASSOCKEY_CLASS, L"{A9B1C2D3-0017-4A5B-8C6D-000000000002}", NULL, &k) == HRESULT_FROM_WIN32(ERROR_NOT_FOUND) && !k);
+    k = (HKEY)1;
     check("key-no-class", AssocQueryKeyW(0, ASSOCKEY_CLASS, L"p17none", NULL, &k) == HRESULT_FROM_WIN32(ERROR_NOT_FOUND) && !k);
     // A program without its extension, in quotes or not ("by plain", "by quoted", "by quotedbare").
     put(L"p17bare\\shell\\short\\command", NULL, L"C:\\Windows\\System32\\regsvr32 %1");
