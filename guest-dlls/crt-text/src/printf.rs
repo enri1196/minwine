@@ -274,7 +274,8 @@ fn old_format_s<C: Unit>(
     va: VaPtr,
 ) -> Old {
     let mut out = BufOut::new(buf, room);
-    let r = printf::format::<C, _, _>(format.addr(), &mut GuestEnv::new_in(st, va), &mut out, cfg);
+    let format = format.addr(); // raw-address: `crt::printf` reads the format by number
+    let r = printf::format::<C, _, _>(format, &mut GuestEnv::new_in(st, va), &mut out, cfg);
     let n = out.n;
     if r.is_ok() && n < room {
         buf.add(n).write(C::NUL);
