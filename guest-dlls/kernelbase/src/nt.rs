@@ -306,6 +306,8 @@ pub fn name(file: &File, to: &NtPath, replace: bool, class: u32) -> NtStatus {
 /// of `name`, then `name`: `STATUS_NO_MEMORY` when that cannot be built.
 pub fn set_name(file: FileHandle, class: u32, head: FileRenameInformation, name: GuestSlice<u16>) -> NtStatus {
     let start = size_of::<FileRenameInformation>();
+    // Where `FILE_RENAME_INFORMATION.FileName` is.
+    const { assert!(size_of::<FileRenameInformation>() == if size_of::<usize>() == 8 { 20 } else { 12 }) }
     let Ok(mut info) = zeroed::<u8>(start + name.byte_len()) else { return NtStatus::NO_MEMORY };
     let (length, at) = (info.len(), start_of_mut(&mut info));
     at.cast().write(FileRenameInformation { file_name_length: name.byte_len() as u32, ..head });

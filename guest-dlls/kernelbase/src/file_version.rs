@@ -387,6 +387,14 @@ pub extern "system" fn VerFindFileA(
 /// strings may be behind it ([`ANSI_ROOM`]).
 pub enum VersionBlock {}
 
+impl VersionBlock {
+    /// Fault now if the block cannot be read to its end.
+    fn touch(block: GuestPtr<VersionBlock>) {
+        let size = block.cast::<u16>().read();
+        block.cast::<u8>().add(usize::from(size.max(1)) - 1).read();
+    }
+}
+
 /// A value of a block: a copy of the block, where the value is in it, and its
 /// `wValueLength`.
 struct Value {
@@ -433,6 +441,8 @@ fn query<T: Char>(
     let query = || {
         touch_out(out);
         touch_out(length);
+        touch!(path);
+        VersionBlock::touch(block);
         let path = Text::new(path)?;
         let found = Value::find(block, path.units())?;
         let found = found.map(|found| value(&found, path.units())).transpose()?;

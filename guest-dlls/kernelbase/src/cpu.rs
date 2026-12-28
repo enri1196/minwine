@@ -26,7 +26,7 @@ use crate::cpu_sets::give_groups;
 use crate::handle::Handle;
 use crate::nt::{self, CURRENT_PROCESS, imports as ntdll};
 use crate::ptr::{self, GuestPtr, GuestSlice};
-use crate::text::{Bytes, zeroed};
+use crate::text::{Bytes, room_at, touch_out, touch_room, zeroed};
 use crate::thread;
 
 /// `THREAD_INFORMATION_CLASS`.
@@ -324,6 +324,8 @@ pub extern "system" fn GetLogicalProcessorInformation(
         return boolean(Err(Win32::INVALID_PARAMETER));
     }
     let length = returned.read();
+    touch_out(returned);
+    touch_room(room_at(buffer, length / size_of::<SystemLogicalProcessorInformation>() as u32));
     boolean(all_records().and_then(|records| {
         let size = size_of::<SystemLogicalProcessorInformation>() as u32;
         let room = if buffer.is_null() { 0 } else { length / size };

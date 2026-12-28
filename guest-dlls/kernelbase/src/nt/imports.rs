@@ -25,6 +25,7 @@ guest_common::imports! { "minwine_ntdll", raw_typed;
         name: (crate::ptr::GuestPtr<u16>), nt: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>),
         file_part: (crate::ptr::GuestPtr<u16>), relative: (crate::ptr::GuestPtr<u8>),
     ) -> (nt_types::NtStatus);
+    fn RtlIsDosDeviceName_U(name: (crate::ptr::GuestPtr<u16>)) -> u32;
     fn RtlFreeUnicodeString(s: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>)) -> ();
     fn NtCreateFile(
         file: (crate::ptr::GuestPtr<crate::handle::FileHandle>), access: u32,

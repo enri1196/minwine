@@ -10,6 +10,8 @@
 
 use alloc::vec::Vec;
 
+use nt_types::NtStatus;
+
 use crate::ansi;
 use crate::answer::*;
 use crate::imports::ProcessHeap;
@@ -147,7 +149,11 @@ impl Char for u16 {
 
     fn path(at: GuestPtr<u16>) -> R<NtPath> {
         named(at)?;
-        NtPath::new(at).map_err(of_status)
+        // A name that can be none, like one of spaces alone (runs A28 and C35).
+        NtPath::new(at).map_err(|status| match status {
+            NtStatus::OBJECT_NAME_INVALID => Win32::PATH_NOT_FOUND,
+            status => of_status(status),
+        })
     }
 }
 

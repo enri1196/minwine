@@ -41,16 +41,27 @@ pub(crate) fn attributes<T: Char>(name: GuestPtr<T>) -> R<u32> {
     Ok(information(&mut T::path(name)?)?.attributes)
 }
 
+/// The attributes of the file `name`, or of the DOS device: `NUL`, `CON` and `COM1` are
+/// there, whether they can be opened or not (runs A28 and C35; that theirs are
+/// `FILE_ATTRIBUTE_ARCHIVE` is inferred).
+fn attributes_or_device<T: Char>(name: GuestPtr<T>) -> R<u32> {
+    let name = Text::optional(name)?;
+    attributes(ptr_of(&name)).or_else(|e| {
+        let device = e != Win32::PATH_NOT_FOUND && ntdll::RtlIsDosDeviceName_U(ptr_of(&name)) != 0;
+        if device { Ok(attribute::ARCHIVE) } else { Err(e) }
+    })
+}
+
 /// `DWORD GetFileAttributesW(LPCWSTR lpFileName)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileAttributesW(name: GuestPtr<u16>) -> u32 {
-    or(attributes(name), INVALID_FILE_ATTRIBUTES)
+    or(attributes_or_device(name), INVALID_FILE_ATTRIBUTES)
 }
 
 /// `DWORD GetFileAttributesA(LPCSTR lpFileName)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileAttributesA(name: GuestPtr<u8>) -> u32 {
-    or(attributes(name), INVALID_FILE_ATTRIBUTES)
+    or(attributes_or_device(name), INVALID_FILE_ATTRIBUTES)
 }
 
 /// The two halves of a file's size.
@@ -582,8 +593,7 @@ pub extern "system" fn GetFullPathNameA(
 
 /// `GetLongPathName` and `GetShortPathName`: there are no 8.3 names, so the path of
 /// a file that is there is its long and its short one. The two buffers may be one.
-fn same_path<T: Char>(path: GuestPtr<T>, buffer: GuestPtr<T>, size: u32) -> R<u32> {
-    let room = GuestSlice::new(buffer, size as usize);
+fn same_path<T: Char>(path: GuestPtr<T>, room: GuestSlice<T>) -> R<u32> {
     touch!(given(path)?);
     touch_room(room);
     let path = Text::new(path)?;
@@ -594,25 +604,26 @@ fn same_path<T: Char>(path: GuestPtr<T>, buffer: GuestPtr<T>, size: u32) -> R<u3
 /// `DWORD GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWORD cchBuffer)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetLongPathNameW(short: GuestPtr<u16>, long: GuestPtr<u16>, size: u32) -> u32 {
-    or_zero(same_path(short, long, size))
+    or_zero(same_path(short, GuestSlice::new(long, size as usize)))
 }
 
 /// `DWORD GetShortPathNameW(LPCWSTR lpszLongPath, LPWSTR lpszShortPath, DWORD cchBuffer)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetShortPathNameW(long: GuestPtr<u16>, short: GuestPtr<u16>, size: u32) -> u32 {
-    or_zero(same_path(long, short, size))
+    // No place is one without room here (run B30).
+    or_zero(same_path(long, room_at(short, size)))
 }
 
 /// `DWORD GetLongPathNameA(...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetLongPathNameA(short: GuestPtr<u8>, long: GuestPtr<u8>, size: u32) -> u32 {
-    or_zero(same_path(short, long, size))
+    or_zero(same_path(short, GuestSlice::new(long, size as usize)))
 }
 
 /// `DWORD GetShortPathNameA(...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetShortPathNameA(long: GuestPtr<u8>, short: GuestPtr<u8>, size: u32) -> u32 {
-    or_zero(same_path(long, short, size))
+    or_zero(same_path(long, GuestSlice::new(short, size as usize)))
 }
 
 /// `GetTempPath`: `TMP`, `TEMP`, `USERPROFILE`, then the Windows directory, as a
@@ -668,7 +679,8 @@ const MAX_PATH: usize = 260;
 /// the name that was made, and is not read back (D1444).
 fn temp_file_name<T: Char>(path: GuestPtr<T>, prefix: GuestPtr<T>, unique: u32, out: GuestPtr<T>) -> R<u32> {
     touch!(path, prefix);
-    touch_out(out);
+    // Also for NULL: the file would stay (run B30).
+    out.probe_write();
     let (path, prefix) = (Text::optional(path)?, Text::optional(prefix)?);
     let path = path.as_ref().map_or(&[][..], Text::units);
     if path.len() > MAX_PATH - 13 {

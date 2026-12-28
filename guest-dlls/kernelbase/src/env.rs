@@ -68,7 +68,8 @@ fn get<T: Char>(name: GuestPtr<T>, room: GuestSlice<T>) -> R<u32> {
 /// length without the NUL, or the size needed with it.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetEnvironmentVariableW(name: GuestPtr<u16>, buffer: GuestPtr<u16>, size: u32) -> u32 {
-    or_zero(get(name, GuestSlice::new(buffer, size as usize)))
+    // No place is one without room, but not in ANSI (run B30).
+    or_zero(get(name, room_at(buffer, size)))
 }
 
 /// `DWORD GetEnvironmentVariableA(LPCSTR lpName, LPSTR lpBuffer, DWORD nSize)`
@@ -115,10 +116,23 @@ fn given_away<T: crate::ptr::Pod>(text: &[T]) -> R<GuestPtr<T>> {
     Ok(at)
 }
 
-/// A copy of the process's block.
+/// A copy of the process's block. Nothing is allocated under the PEB lock: a thread that
+/// has the process's heap locked may wait for it.
 pub(crate) fn own_block() -> R<Units> {
-    let lock = PebLock::take();
-    copy_in(block(&lock), 0)
+    let mut copy: Units = zeroed(0)?;
+    loop {
+        let lock = PebLock::take();
+        let block = block(&lock);
+        if block.len() <= copy.len() {
+            copy.truncate(block.len());
+            block.read_into(&mut copy);
+            return Ok(copy);
+        }
+        let needed = block.len();
+        drop(lock);
+        // Another thread may make it longer before it is looked at again.
+        copy = zeroed(needed)?;
+    }
 }
 
 /// `LPWCH GetEnvironmentStringsW(void)`: a copy, freed with
@@ -149,6 +163,10 @@ pub extern "system" fn SetEnvironmentStringsW(new: GuestPtr<u16>) -> u32 {
             end += u16::length(at.add(end)) + 1;
         }
         let mut block = copy_in(GuestSlice::new(at, end), 1)?;
+        // Another thread may have written over the last entry's end since.
+        if let Some(end) = block.last_mut() {
+            *end = 0;
+        }
         let entries = block.split(|&c| c == 0).take_while(|entry| !entry.is_empty());
         // The name of a drive's directory begins with an equals sign.
         let named = |entry: &[u16]| {
@@ -216,7 +234,7 @@ pub extern "system" fn ExpandEnvironmentStringsA(src: GuestPtr<u8>, dst: GuestPt
         let bytes = u8::count(units) + 1;
         let one_more = room.len() <= units.len() + 1;
         if one_more || room.len() < bytes {
-            if !room.is_empty() {
+            if !room.is_empty() && !room.is_null() {
                 room.set(0, 0);
             }
             return Ok(bytes as u32 + u32::from(one_more));

@@ -211,7 +211,10 @@ static void r_strings(void) {
         e = GetLastError();
         printf("observe R-strings: LoadStringA(0x%X): %d, error %lu, bytes %d %d\n", none[i], n, e, a[0], a[1]);
     }
-    for (int room = -1; room < 7; room++) {
+    // Windows faults (runs B29 and B30).
+    SAY("LoadStringW(room -1)", p_LoadStringW(m, 3, w, -1));
+    SAY("LoadStringA(room -1)", p_LoadStringA(m, 3, a, -1));
+    for (int room = 0; room < 7; room++) {
         const WCHAR *in = NULL;
         memset(w, 0x2D, sizeof w), memset(a, 0x2D, sizeof a);
         SetLastError(777);
@@ -543,7 +546,18 @@ static void u_answers(void) {
 
 static HMODULE loaded;
 static BYTE version_block[8000];
+// A version block that ends before its length says.
+static void *half_block(void) {
+    static BYTE *page;
+    if (!page) {
+        page = VirtualAlloc(NULL, 8192, MEM_RESERVE, PAGE_NOACCESS);
+        VirtualAlloc(page, 4096, MEM_COMMIT, PAGE_READWRITE);
+        memcpy(page + 4096 - 100, version_block, 100);
+    }
+    return page + 4096 - 100;
+}
 static void bad_call(int which) {
+    static void *at;
     static const WCHAR *const file = L"versioned.exe";
     ACTCTXA a = {.cbSize = sizeof a, .lpSource = "alone.manifest", .dwFlags = ACTCTX_FLAG_ASSEMBLY_DIRECTORY_VALID, .lpAssemblyDirectory = (char *)nowhere};
     ACTCTXW w = {.cbSize = sizeof w, .lpSource = L"alone.manifest", .dwFlags = ACTCTX_FLAG_ASSEMBLY_DIRECTORY_VALID, .lpAssemblyDirectory = (WCHAR *)nowhere};
@@ -571,13 +585,16 @@ static void bad_call(int which) {
     case 12: p_LoadStringA(loaded, 3, (char *)nowhere, 40); break;
     case 13: p_SHLoadIndirectString(L"@strings.exe,-3", (WCHAR *)nowhere, 40, NULL); break;
     case 14: GetFileMUIInfo(0, file, (FILEMUIINFO *)nowhere, &size); break;
+    case 15: VerQueryValueW(half_block(), L"\\", (void **)&at, &n); break;
+    case 16: VerLanguageNameW(0x409, (WCHAR *)nowhere, 40); break;
     }
 }
 static void l_resources(void) {
     static const char *const names[] = {
         "CreateActCtxA", "CreateActCtxW (directory)", "CreateActCtxW (source)", "FindActCtxSectionStringA",
         "GetFileVersionInfoW", "GetFileVersionInfoA", "VerQueryValueW", "VerQueryValueA", "VerFindFileW", "VerFindFileA",
-        "FindResourceExA", "EnumResourceLanguagesA", "LoadStringA", "SHLoadIndirectString", "GetFileMUIInfo"};
+        "FindResourceExA", "EnumResourceLanguagesA", "LoadStringA", "SHLoadIndirectString", "GetFileMUIInfo",
+        "VerQueryValueW (the block)", "VerLanguageNameW"};
     text_file(L"alone.manifest", MANIFEST(ASSEMBLY("alone", "1.0.0.0")));
     loaded = with_resources(L"strings.exe", L"NAMED");
     versioned(L"versioned.exe");

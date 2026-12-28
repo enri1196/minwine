@@ -100,11 +100,12 @@ fn write(process: Handle, base: GuestPtr<u8>, buffer: GuestPtr<u8>, size: usize,
         let (from, length) = (GuestPtr::of(&mut from), GuestPtr::of(&mut length));
         check(ntdll::NtProtectVirtualMemory(target, from, length, new, GuestPtr::of(&mut old))).map(|()| old)
     };
-    let old = protect(PAGE_EXECUTE_READWRITE)?;
+    protect(PAGE_EXECUTE_READWRITE)?;
     let mut done = 0;
     let status = ntdll::NtWriteVirtualMemory(target, base, buffer, size, GuestPtr::of(&mut done));
-    // It was there a moment ago; what else could be done about it?
-    let _ = protect(old);
+    // What was seen before the first call: another thread's write may have the page
+    // open, and its protection would stay. That it fails cannot be helped.
+    let _ = protect(code.protect);
     if !written.is_null() {
         written.write(done);
     }

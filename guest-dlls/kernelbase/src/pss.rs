@@ -651,9 +651,8 @@ pub extern "system" fn PssCaptureSnapshot(
     context_flags: u32,
     out: GuestPtr<GuestPtr<PssSnapshot>>,
 ) -> Win32 {
-    if !out.is_null() {
-        touch_out(out);
-    }
+    // Also for NULL (run B30): a snapshot that has no place would be lost.
+    out.probe_write();
     code(snapshot(process, flags, context_flags).map(|s| out.write(s)))
 }
 

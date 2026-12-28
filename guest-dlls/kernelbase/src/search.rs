@@ -158,6 +158,7 @@ pub extern "system" fn SearchPathW(
     file_part: GuestPtr<GuestPtr<u16>>,
 ) -> u32 {
     touch_room(GuestSlice::new(buffer, size as usize));
+    touch_out(file_part);
     let found = search_for(path, name, extension);
     or_zero(found.map(|found| fileops::GetFullPathNameW(found.ptr(), size, buffer, file_part)))
 }

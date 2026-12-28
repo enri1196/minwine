@@ -20,7 +20,7 @@ use crate::imports::HeapBlock;
 use crate::nt::{Timeout, imports as ntdll};
 use crate::owned::Owned;
 use crate::ptr::{self, GuestPtr};
-use crate::text::{Bytes, Text, narrowed, touch_out};
+use crate::text::{Bytes, Text, narrowed};
 use crate::time::GetTickCount64;
 
 /// `ERROR_SEM_TIMEOUT`, `WaitForDebugEvent`'s when no event comes.
@@ -103,8 +103,11 @@ fn follow(e: &DebugEvent) {
 // ------------------------------------------------------------ the events
 
 fn wait(out: GuestPtr<DebugEvent>, milliseconds: u32, unicode: bool) -> R<()> {
-    // An event that has no place would be lost, and its handles with it.
-    touch_out(out);
+    // An event that has no place, NULL too, would be lost, and its handles with it. A
+    // thread that debugs nothing is told so whatever the place (run B30).
+    if !ntdll::DbgUiGetThreadDebugObject().is_null() {
+        out.probe_write();
+    }
     let begun = GetTickCount64();
     let mut change = WaitStateChange::default();
     let at = GuestPtr::of(&mut change);

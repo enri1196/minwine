@@ -444,7 +444,9 @@ pub extern "system" fn SwitchToFiber(fiber: GuestPtr<Fiber>) {
 /// stays.
 #[unsafe(no_mangle)]
 pub extern "system" fn DeleteFiber(fiber: GuestPtr<Fiber>) {
-    if fiber.addr() == running(ptr::this_teb()).read().addr() {
+    let teb = ptr::this_teb();
+    // A thread that is none has NULL there, which faults below, as on Windows (run B30).
+    if is_fiber(teb) && fiber.addr() == running(teb).read().addr() {
         crate::thread::exit_thread(DELETED_SELF_EXIT_CODE);
     }
     let fls = field!(fiber, Fiber.fls_data).read();

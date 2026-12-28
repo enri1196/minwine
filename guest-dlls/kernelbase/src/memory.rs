@@ -25,7 +25,7 @@ use crate::answer::{
 };
 use crate::base;
 use crate::handle::Handle;
-use crate::nt::imports;
+use crate::nt::{CURRENT_PROCESS, imports};
 use crate::ptr::{self, GuestPtr, GuestSlice};
 
 guest_common::handle_types! {
@@ -667,15 +667,18 @@ impl Local {
     }
 }
 
-/// Is `at` in one of the regions of the process's heap, which is held?
+/// Is `at` in one of the regions of the process's heap, which is held? A region is an
+/// allocation of its own, and the heap's walk goes on from one that is its, without a
+/// look at the others' blocks.
 fn in_heap(at: GuestPtr<u8>) -> bool {
-    let mut e = RtlHeapWalkEntry::default();
-    while imports::RtlWalkHeap(process_heap(), GuestPtr::of(&mut e)).is_success() {
-        if e.flags == RtlHeapWalkEntry::SEGMENT && (e.data_address..e.last_entry).contains(&at.arg()) {
-            return true;
-        }
+    let mut m = MemoryBasicInformation::default();
+    let (to, size) = (GuestPtr::of(&mut m).cast(), size_of::<MemoryBasicInformation>());
+    if !imports::NtQueryVirtualMemory(CURRENT_PROCESS, at, 0, to, size, GuestPtr::null()).is_success() {
+        return false;
     }
-    false
+    let mut e =
+        RtlHeapWalkEntry { data_address: m.allocation_base, flags: RtlHeapWalkEntry::SEGMENT, ..Default::default() };
+    m.allocation_base != 0 && imports::RtlWalkHeap(process_heap(), GuestPtr::of(&mut e)).is_success()
 }
 
 /// The two families, where they differ (native runs r2 and 52289337856).
@@ -968,18 +971,22 @@ pub extern "system" fn GlobalCompact(_least: u32) -> usize {
     FREE
 }
 
-/// `void GlobalFix(HGLOBAL hMem)`: obsolete.
+/// `void GlobalFix(HGLOBAL hMem)`: obsolete, it counts as `GlobalLock` does (run B30).
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalFix(_h: HLocal) {}
+pub extern "system" fn GlobalFix(h: HLocal) {
+    GlobalLock(h);
+}
 
-/// `void GlobalUnfix(HGLOBAL hMem)`: obsolete.
+/// `void GlobalUnfix(HGLOBAL hMem)`: obsolete, `GlobalUnlock`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalUnfix(_h: HLocal) {}
+pub extern "system" fn GlobalUnfix(h: HLocal) {
+    GlobalUnlock(h);
+}
 
 /// `LPVOID GlobalWire(HGLOBAL hMem)`: obsolete, `GlobalLock`.
 #[unsafe(no_mangle)]
 pub extern "system" fn GlobalWire(h: HLocal) -> GuestPtr<u8> {
-    h.address()
+    GlobalLock(h)
 }
 
 /// `BOOL GlobalUnWire(HGLOBAL hMem)`: obsolete, `GlobalUnlock`.

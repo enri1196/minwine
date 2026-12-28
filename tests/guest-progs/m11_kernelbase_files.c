@@ -19,6 +19,7 @@
 //   check A-long      variables of more than 32767 characters
 //   check N-alias     a bad alias of a private namespace does not stop the next call
 //   check E-block     SetEnvironmentStringsW of odd blocks
+//   check T-place     a temporary file whose name has no place is not made
 //   check U-utf8      in UTF-8: names that need more bytes than units, the file part of
 //                     a path, sizes that are needed
 //   check U-line      the command line of such a process
@@ -33,6 +34,8 @@
 //                     spoils the heap of a process of Windows' too (run B25)
 //   check V-next      one search for volumes read by two threads
 //   check V-close     one closed by two threads at the same time
+//   check E-heap      a thread that has the heap locked asks for a variable while
+//                     another copies the whole environment
 //   check L-files     what stays open or allocated when a pointer is bad
 #include "edges.h"
 
@@ -444,6 +447,17 @@ static void a_names(void) {
         FAILS(87, LoadLibraryExW(w, NULL, 0) != NULL);
         FAILS(87, LoadLibraryExW(w, NULL, LOAD_LIBRARY_AS_DATAFILE) != NULL);
     }
+    // The DOS devices are there (runs A28 and C35).
+    static const WCHAR *const DEVICES[] = {L"nul", L"NUL:", L"con", L"com1", L"C:\\Windows\\nul"};
+    for (int i = 0; i < 5; i++) {
+        DWORD had = GetFileAttributesW(DEVICES[i]);
+        WIN32_FILE_ATTRIBUTE_DATA data = {0};
+        check(had != INVALID_FILE_ATTRIBUTES, "A-names a device has attributes");
+        SetLastError(777);
+        BOOL ex = GetFileAttributesExW(DEVICES[i], GetFileExInfoStandard, &data);
+        printf("observe A-names: %ls has 0x%lX; GetFileAttributesExW: %d, error %lu, 0x%lX\n", DEVICES[i], had, ex,
+               GetLastError(), data.dwFileAttributes);
+    }
     FAILS(123, SetCurrentDirectoryW(L""));
     FAILS(87, SetCurrentDirectoryW(NULL));
     // Kinds of data file.
@@ -779,7 +793,51 @@ static void x_many(void) {
     CloseHandle(h);
 }
 
+// ------------------------------------------------------------ the heap that is locked
+
+static volatile LONG asks;
+static DWORD WINAPI asks_for_the_block(void *p) {
+    (void)p;
+    while (asks)
+        FreeEnvironmentStringsW(GetEnvironmentStringsW());
+    return 0;
+}
+static DWORD WINAPI has_the_heap(void *p) {
+    WCHAR value[100];
+    (void)p;
+    for (int i = 0; i < 300; i++) {
+        HeapLock(GetProcessHeap());
+        // The other thread comes to where it wants the heap.
+        Sleep(1);
+        GetEnvironmentVariableW(L"SystemRoot", value, 100);
+        HeapUnlock(GetProcessHeap());
+    }
+    return 0;
+}
+static void e_heap(void) {
+    asks = 1;
+    HANDLE block = run(asks_for_the_block, NULL), heap = run(has_the_heap, NULL);
+    if (WaitForSingleObject(heap, 15000) != WAIT_OBJECT_0) {
+        // Both hang, and the end of the process would with them.
+        static const char said[] = "FAIL E-heap two threads wait for each other\n";
+        DWORD n;
+        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), said, sizeof said - 1, &n, NULL);
+        TerminateProcess(GetCurrentProcess(), 1);
+    }
+    asks = 0;
+    join(block);
+    CloseHandle(heap);
+}
+
 // ------------------------------------------------------------ bad pointers
+
+static void t_place(void) {
+    WIN32_FIND_DATAW d;
+    DWORD code = 0;
+    FAULT_CODE(code, GetTempFileNameW(L".", L"zzq", 0, NULL));
+    check(code == EXCEPTION_ACCESS_VIOLATION, "T-place a temporary file whose name has no place");
+    check(FindFirstFileW(L"zzq*.tmp", &d) == INVALID_HANDLE_VALUE, "T-place is not made");
+}
 
 static char text_a[] = "l.txt";
 static WCHAR text_w[] = L"l.txt";
@@ -851,6 +909,8 @@ static void bad_argument(int which) {
     case 54: GetDiskFreeSpaceA("C:\\", (DWORD *)nowhere, NULL, NULL, NULL); break;
     case 55: GetVolumeInformationA("C:\\", NULL, 0, (DWORD *)nowhere, NULL, NULL, NULL, 0); break;
     case 56: DefineDosDeviceW(0, L"EDGES", bad_w); break;
+    case 57: FindFirstStreamW(text_w, FindStreamInfoStandard, NULL, 0); break;
+    case 58: SearchPathW(NULL, L"kernel32.dll", NULL, 1000, (WCHAR *)answer, (WCHAR **)nowhere); break;
     }
 }
 static DWORD WINAPI answers_calls(void *p) {
@@ -879,7 +939,8 @@ static void l_files(void) {
         "GetFileInformationByHandleEx", "CreateBoundaryDescriptorA", "MoveFileWithProgressA", "QueryDosDeviceA",
         "QueryDosDeviceA, all", "GetVolumePathNameA", "GetVolumeNameForVolumeMountPointW",
         "GetVolumePathNamesForVolumeNameW", "GetVolumePathNamesForVolumeNameW, the length", "GetDiskFreeSpaceExA",
-        "GetDiskFreeSpaceA", "GetVolumeInformationA, the number", "DefineDosDeviceW"};
+        "GetDiskFreeSpaceA", "GetVolumeInformationA, the number", "DefineDosDeviceW",
+        "FindFirstStreamW, NULL", "SearchPathW, the file part"};
     GetVolumeNameForVolumeMountPointW(L"C:\\", volume, 60);
     spill(text_w, "text", 4);
     file = CreateFileW(text_w, GENERIC_READ, 7, NULL, OPEN_EXISTING, 0, NULL);
@@ -906,6 +967,7 @@ static const struct part PARTS[] = {
     {"N-alias", n_alias, ASKED}, {"E-block", e_block, ASKED}, {"U-utf8", u_utf8, ASKED},     {"U-grow", u_grow, OWN},
     {"F-close", f_close, OWN},   {"F-gone", f_gone, OWN},     {"F-wild", f_wild, OWN},       {"T-name", t_name, OWN},
     {"X-many", x_many, ASKED},   {"V-next", v_next, OWN},     {"V-close", v_close, OWN},
+    {"T-place", t_place, ASKED}, {"E-heap", e_heap, OWN},
     {"L-files", l_files, OWN},   {"utf8-child", utf8_child, INNER}, {"grow-child", grow_child, INNER},
     {"U-line", u_line, ASKED},   {"line-child", line_child, INNER},
 };

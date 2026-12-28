@@ -309,6 +309,7 @@ pub extern "system" fn EnumLanguageGroupLocalesW(
 /// The name of the language `language`, a LANGID, to `room`, as much of it as fits
 /// with its NUL: its length.
 fn language_name<T: Char>(language: u32, room: GuestSlice<T>) -> R<u32> {
+    touch_room(room);
     // All of them are ASCII: a unit is a byte.
     let name = uilang::display_name(u16::try_from(language).unwrap_or(0));
     let n = name.len().min(room.len() - 1);

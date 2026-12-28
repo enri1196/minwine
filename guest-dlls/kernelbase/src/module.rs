@@ -164,25 +164,43 @@ pub struct DllPath(usize);
 /// `*DllCharacteristics` of `LdrLoadDll` that leaves the imports alone.
 const NO_IMPORTS: u32 = 2;
 
+/// How much of `units` stays without what `goes` says at its end.
+fn without_end(units: &[u16], goes: impl Fn(u16) -> bool) -> &[u16] {
+    &units[..units.iter().rposition(|&c| !goes(c)).map_or(0, |last| last + 1)]
+}
+
+const SPACE: u16 = b' ' as u16;
+const DOT: u16 = b'.' as u16;
+
+/// `name` without the spaces behind it; one of nothing else is an error (run B29).
+fn spaces_trimmed(name: Text) -> R<Text> {
+    let kept = without_end(name.units(), |c| c == SPACE);
+    match kept.len() {
+        0 => Err(Win32::INVALID_PARAMETER),
+        n if n == name.units().len() => Ok(name),
+        _ => Ok(Text::ended(units_with(kept, 1)?)),
+    }
+}
+
 /// `name` without the spaces and dots behind it, as Windows loads a module (run B29); a
-/// data file's name is a path like any other. One dot stays where it says that the name
-/// has no extension.
-fn ends_trimmed(name: Text) -> R<Text> {
+/// data file's dots stay. One dot stays also here where it says that the name has no
+/// extension.
+fn dots_trimmed(name: Text) -> R<Text> {
     let units = name.units();
-    let is = |unit: u16, c: u8| unit == u16::from(c);
-    let kept = units.iter().rposition(|&c| !is(c, b' ') && !is(c, b'.')).map_or(0, |last| last + 1);
-    if kept == units.len() {
+    let kept = without_end(units, |c| c == SPACE || c == DOT);
+    if kept.len() == units.len() {
         return Ok(name);
     }
-    if kept == 0 {
-        return Err(Win32::INVALID_PARAMETER);
+    if kept.is_empty() {
+        // The names of directories (run B30).
+        return Err(if units.contains(&SPACE) { Win32::ACCESS_DENIED } else { Win32::INVALID_HANDLE });
     }
-    let file = units[..kept].rsplit(|&c| is(c, b'\\') || is(c, b'/')).next();
-    let extension = file.is_some_and(|file| file.contains(&u16::from(b'.')));
-    let dot = !extension && units[kept..].contains(&u16::from(b'.'));
-    let mut trimmed = units_with(&units[..kept], 2)?;
+    let file = kept.rsplit(|&c| c == u16::from(b'\\') || c == u16::from(b'/')).next();
+    let extension = file.is_some_and(|file| file.contains(&DOT));
+    let dot = !extension && units[kept.len()..].contains(&DOT);
+    let mut trimmed = units_with(kept, 2)?;
     if dot {
-        trimmed.push(b'.'.into());
+        trimmed.push(DOT);
     }
     Ok(Text::ended(trimmed))
 }
@@ -191,7 +209,7 @@ fn load<T: Char>(name: GuestPtr<T>, file: Handle, flags: u32) -> R<HModule> {
     if name.is_null() || !file.is_null() || name.read() == T::default() {
         return Err(Win32::INVALID_PARAMETER);
     }
-    let name = name_at(name)?;
+    let name = spaces_trimmed(name_at(name)?)?;
     let kind = ntdll::RtlDetermineDosPathNameType_U(name.ptr());
     // LOAD_WITH_ALTERED_SEARCH_PATH "cannot be combined with any
     // LOAD_LIBRARY_SEARCH flag"; with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR "the
@@ -214,7 +232,7 @@ fn load<T: Char>(name: GuestPtr<T>, file: Handle, flags: u32) -> R<HModule> {
         };
         return datafile::load(&name, kind, flags & SEARCH_FLAGS);
     }
-    let name = ends_trimmed(name)?;
+    let name = dots_trimmed(name)?;
     let has_directory = name.units().iter().any(|&c| c == u16::from(b'\\') || c == u16::from(b'/'));
     // A relative path with a directory part is made absolute here, as
     // Windows does; the loader only takes names and absolute paths. A

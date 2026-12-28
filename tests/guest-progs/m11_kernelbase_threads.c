@@ -25,6 +25,8 @@
 //   check P-restart   a bad place for the restart settings does not stop the next call
 //   check P-list      a bad place for the list of modules does not stop LoadLibrary
 //   check P-answers   what the functions of processes and modules say of odd arguments (run B27)
+//   check W-stays     and the page has its old protection behind them
+//   check D-place     no place for a debug event does not lose the event
 //   observe W-patch   two threads that write into one page of code; Windows loses some too (run B27)
 //   check D-event     a debug event that has no place to go to
 //   check K-answers   what the functions of the thread pool, the timer queues and the
@@ -152,6 +154,16 @@ static void m_answers(void) {
     check(LocalLock(f) == f, "M-answers LocalLock of a fixed one");
     FAILS(158, LocalUnlock(f));
     check(GlobalUnlock(f), "M-answers GlobalUnlock of a fixed one");
+    // The obsolete names of GlobalLock and GlobalUnlock count too (run B30).
+    h = GlobalAlloc(GMEM_MOVEABLE, 10);
+    check(GlobalWire(h) == GlobalLock(h) && (GlobalFlags(h) & GMEM_LOCKCOUNT) == 2, "M-answers GlobalWire locks");
+    GlobalFix(h);
+    check((GlobalFlags(h) & GMEM_LOCKCOUNT) == 3, "M-answers GlobalFix locks");
+    GlobalUnfix(h);
+    check(GlobalUnWire(h) && (GlobalFlags(h) & GMEM_LOCKCOUNT) == 1, "M-answers GlobalUnfix and GlobalUnWire unlock");
+    GlobalUnlock(h);
+    GlobalFree(h);
+    FAILS(6, GlobalWire(h));
     FAILS(777, LocalLock(NULL));
     FAILS(158, LocalUnlock(NULL));
     check(GlobalLock((HGLOBAL)nowhere) == nowhere, "M-answers GlobalLock of an address that is no block");
@@ -382,6 +394,12 @@ static void t_tid(void) {
 
 // Threads that become fibers and end as they are.
 static DWORD WINAPI converts(void *p) { return ConvertThreadToFiber(p) != NULL; }
+static DWORD WINAPI deletes_nothing(void *p) {
+    DWORD code = 0;
+    (void)p;
+    FAULT_CODE(code, DeleteFiber(NULL));
+    return code;
+}
 static void t_fiber(void) {
     SIZE_T before = 0;
     for (int i = 0; i < 110; i++) {
@@ -393,6 +411,12 @@ static void t_fiber(void) {
     if (stay > 20)
         printf("  100 threads leave %d blocks\n", stay);
     check(stay <= 20, "T-fiber a thread that ends frees its fiber");
+    // NULL is no fiber, also for a thread that is none itself (run B30).
+    DWORD end = 1;
+    HANDLE t = run(deletes_nothing, NULL);
+    WaitForSingleObject(t, 20000);
+    GetExitCodeThread(t, &end);
+    check(end == EXCEPTION_ACCESS_VIOLATION, "T-fiber DeleteFiber of nothing");
 }
 
 // Run B27.
@@ -617,6 +641,12 @@ static void w_patch(void) {
     printf("observe W-patch: %s writes fail, the page is %s\n", patch_failed ? "some" : "no",
            m.Protect == PAGE_EXECUTE_READ ? "as it was" : "another");
 }
+static void w_stays(void) {
+    MEMORY_BASIC_INFORMATION m;
+    w_patch();
+    VirtualQuery(code_page, &m, sizeof m);
+    check(m.Protect == PAGE_EXECUTE_READ, "W-stays the page has the protection it had");
+}
 
 // Run B27: a child, its exit code; -1 and the error for none.
 static DWORD child_of(const WCHAR *app, WCHAR *line, void *environment, DWORD flags, const WCHAR *directory) {
@@ -749,6 +779,24 @@ static void d_event(void) {
     BOOL ok = WaitForDebugEvent(&e, 1000);
     printf("observe D-event: exception 0x%lX, then %d with event %lu, error %lu\n", code, ok, e.dwDebugEventCode,
            ok ? 0 : GetLastError());
+    TerminateProcess(pi.hProcess, 0);
+}
+static void d_place(void) {
+    char self[MAX_PATH], line[] = "x D-child";
+    STARTUPINFOA si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    DEBUG_EVENT e = {0};
+    DWORD code = 0;
+    FAILS(6, WaitForDebugEvent(NULL, 0));
+    FAILS(6, WaitForDebugEvent((DEBUG_EVENT *)nowhere, 0));
+    GetModuleFileNameA(NULL, self, MAX_PATH);
+    if (!CreateProcessA(self, line, NULL, NULL, FALSE, DEBUG_ONLY_THIS_PROCESS, NULL, NULL, &si, &pi)) {
+        check(0, "D-place a process to debug");
+        return;
+    }
+    FAULT_CODE(code, WaitForDebugEvent(NULL, 10000));
+    check(code == EXCEPTION_ACCESS_VIOLATION, "D-place no place for the event");
+    check(WaitForDebugEvent(&e, 10000) && e.dwDebugEventCode == CREATE_PROCESS_DEBUG_EVENT, "D-place the event is still there");
     TerminateProcess(pi.hProcess, 0);
 }
 
@@ -947,6 +995,13 @@ static void bad_call(int which) {
     case 16: PssWalkMarkerCreate(NULL, (HPSSWALK *)wild); break;
     case 17: timer_into_wild(); break;
     case 18: wait_into_wild(); break;
+    case 19: PssCaptureSnapshot(GetCurrentProcess(), PSS_CAPTURE_HANDLES, 0, NULL); break;
+    case 20: {
+        DWORD n = 100000;
+        GetLogicalProcessorInformation((SYSTEM_LOGICAL_PROCESSOR_INFORMATION *)wild, &n);
+        break;
+    }
+    case 21: GetSystemFirmwareTable('RSMB', 0, wild, 100000); break;
     }
 }
 static void l_threads(void) {
@@ -957,6 +1012,7 @@ static void l_threads(void) {
         "CreateProcessW (line)", "CreateProcessW (directory)", "CreateProcessA (line)", "GetModuleFileNameExA",
         "GetMappedFileNameA", "GetProcessImageFileNameW", "QueryFullProcessImageNameW", "OpenEventA",
         "PssWalkMarkerCreate", "CreateTimerQueueTimer", "RegisterWaitForSingleObject",
+        "PssCaptureSnapshot", "GetLogicalProcessorInformation", "GetSystemFirmwareTable",
     };
     for (int i = 0; i < (int)(sizeof names / sizeof *names); i++)
         leaves("L-threads", names[i], bad_call, i);
@@ -972,7 +1028,7 @@ static const struct part parts[] = {
     {"T-answers", t_answers, ASKED}, {"T-fiber", t_fiber, ASKED},
     {"P-start", p_start, ASKED},     {"P-start-child", p_start_child, INNER},
     {"P-restart", p_restart, ASKED}, {"P-module", p_module, OWN},
-    {"P-list", p_list, ASKED},       {"W-patch", w_patch, ASKED},
+    {"P-list", p_list, ASKED},       {"W-patch", w_patch, ASKED},     {"W-stays", w_stays, OWN},       {"D-place", d_place, OWN},
     {"P-answers", p_answers, ASKED}, {"P-child", p_child, INNER},
     {"P-lost", p_lost, OWN},         {"P-mark", p_mark, INNER},
     {"D-apc", d_apc, OWN},         {"D-long", d_long, INNER},

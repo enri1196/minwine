@@ -153,6 +153,13 @@ static void f_names(void) {
     SAY("F-names: LoadLibraryW of nothing", LoadLibraryW(L""));
     SAY("F-names: LoadLibraryW of a space", LoadLibraryW(L" "));
     SAY("F-names: LoadLibraryW with a space behind", LoadLibraryW(L"version.dll "));
+    // The names of directories, and a data file's name (run B30).
+    FAILS(6, LoadLibraryW(L"."));
+    FAILS(6, LoadLibraryW(L".."));
+    FAILS(5, LoadLibraryW(L". ."));
+    FAILS(5, LoadLibraryExW(L". .", NULL, LOAD_LIBRARY_AS_DATAFILE));
+    check(LoadLibraryExW(L"version ", NULL, LOAD_LIBRARY_AS_DATAFILE) != NULL, "F-names a data file with a space behind its name");
+    FAILS(2, LoadLibraryExW(L"version.", NULL, LOAD_LIBRARY_AS_DATAFILE));
     SAY("F-names: LoadLibraryW with a space before", LoadLibraryW(L" version.dll"));
     SAY("F-names: LoadLibraryW with a dot behind", LoadLibraryW(L"version.dll."));
     SAY("F-names: GetModuleHandleW with a space behind", GetModuleHandleW(L"kernel32.dll "));

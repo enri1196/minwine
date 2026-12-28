@@ -1,0 +1,240 @@
+observe Q-names: GetFullPathNameW(C:): 10 "C:\Windows"
+observe Q-names: GetFullPathNameW(c:): 10 "C:\Windows"
+observe Q-names: GetFullPathNameW(C:.): 10 "C:\Windows"
+observe Q-names: GetFullPathNameW(C:x): 12 "C:\Windows\x"
+observe Q-names: GetFullPathNameW(C:\): 3 "C:\"
+observe Q-names: GetFullPathNameW(C: ): 11 "C:\Windows\"
+observe Q-names: GetFullPathNameW(C:..): 3 "C:\"
+observe Q-names: GetFullPathNameW(\\?\C:): 6 "\\?\C:"
+observe Q-names: GetFullPathNameW(D:): 3 "D:\"
+observe Q-names: in C:\, C: is "C:\"
+OpenMutexW(""): error 6
+OpenMutexW(NULL): error 87
+OpenMutexA(""): error 6
+OpenSemaphoreW(""): error 6
+OpenSemaphoreW(NULL): error 87
+OpenWaitableTimerW(""): error 6
+OpenWaitableTimerW(NULL): error 87
+OpenFileMappingW(""): error 6
+OpenFileMappingW(NULL): error 87
+CreateMutexW(""): ok, the last error changed
+CreateEventW("\\"): error 161
+CreateEventW("a\\b"): error 3
+observe Q-names: a namespace called ""
+CreatePrivateNamespaceW: ok
+OpenPrivateNamespaceW: error 52
+observe Q-names: a namespace called "a\b"
+CreatePrivateNamespaceW: ok
+OpenPrivateNamespaceW: error 52
+observe Q-names: a namespace called "\"
+CreatePrivateNamespaceW: ok
+OpenPrivateNamespaceW: error 52
+observe Q-names: a namespace called "a\"
+CreatePrivateNamespaceW: ok
+OpenPrivateNamespaceW: error 52
+observe Q-names: a namespace called " "
+CreatePrivateNamespaceW: ok
+OpenPrivateNamespaceW: error 52
+CreateEventW(299 characters): ok, the last error changed
+CreateEventW(260 characters): ok, the last error changed
+CreateEventW(259 characters): ok, the last error changed
+observe Q-class: SetPriorityClass(0x60): 1, error 777, class 0x40
+observe Q-class: SetPriorityClass(0xA0): 1, error 777, class 0x20
+observe Q-class: SetPriorityClass(0x4020): 1, error 777, class 0x4000
+observe Q-class: SetPriorityClass(0x8020): 1, error 777, class 0x20
+observe Q-class: SetPriorityClass(0x10020): 1, error 777, class 0x20
+observe Q-class: SetPriorityClass(0xC0): 1, error 777, class 0x40
+observe Q-class: SetPriorityClass(0x4040): 1, error 777, class 0x40
+observe Q-class: SetPriorityClass(0x8040): 1, error 777, class 0x40
+observe Q-class: SetPriorityClass(0x10040): 1, error 777, class 0x40
+observe Q-class: SetPriorityClass(0x4080): 1, error 777, class 0x4000
+observe Q-class: SetPriorityClass(0x8080): 1, error 777, class 0x8000
+observe Q-class: SetPriorityClass(0x10080): 1, error 777, class 0x80
+observe Q-class: SetPriorityClass(0xC000): 1, error 777, class 0x4000
+observe Q-class: SetPriorityClass(0x14000): 1, error 777, class 0x4000
+observe Q-class: SetPriorityClass(0x18000): 1, error 777, class 0x8000
+observe Q-class: SetPriorityClass(0x40000000): 0, error 87, class 0x20
+observe Q-class: SetPriorityClass(0x40000020): 1, error 777, class 0x20
+observe Q-class: SetPriorityClass(0x100020): 1, error 777, class 0x20
+observe Q-class: SetPriorityClass(0x300000): 0, error 87, class 0x20
+observe Q-class: SetPriorityClass(0x2000000): 0, error 87, class 0x20
+observe Q-start: flags 0x1: 1, error 0, the child ends with 33
+observe Q-start: flags 0x2: 1, error 0, the child ends with 33
+observe Q-start: flags 0x4: 1, error 0, the child ends with 33
+observe Q-start: flags 0x8: 1, error 0, the child ends with 33
+observe Q-start: flags 0x20: 1, error 0, the child ends with 33
+observe Q-start: flags 0x40: 1, error 0, the child ends with 33
+observe Q-start: flags 0x80: 1, error 0, the child ends with 33
+observe Q-start: flags 0x100: 1, error 0, the child ends with 33
+observe Q-start: flags 0x200: 1, error 0, the child ends with 33
+observe Q-start: flags 0x400: 1, error 0, the child ends with 33
+observe Q-start: flags 0x800: 1, error 0, the child ends with 33
+observe Q-start: flags 0x1000: 1, error 0, the child ends with 33
+observe Q-start: flags 0x2000: 1, error 0, the child ends with 33
+observe Q-start: flags 0x4000: 1, error 0, the child ends with 33
+observe Q-start: flags 0x8000: 1, error 0, the child ends with 33
+observe Q-start: flags 0x10000: 1, error 0, the child ends with 33
+observe Q-start: flags 0x20000: 1, error 0, the child ends with 33
+FAIL Q-start ends with 0xC0000005
+GetModuleFileNameExW(NULL, room): 0x0, error 122
+observe Q-modules: room 0: units 0 0 0 0 0
+GetModuleBaseNameW(room): 0x0, error 777
+GetProcessImageFileNameW(room): 0x0, error 122
+GetMappedFileNameW(room): 0x0, error 122
+GetModuleFileNameExW(NULL, room): 0x0, error 777
+observe Q-modules: room 1: units 1 0 0 0 0
+GetModuleBaseNameW(room): 0x1, error 777
+GetProcessImageFileNameW(room): 0x0, error 122
+GetMappedFileNameW(room): 0x1, error 122
+GetModuleFileNameExW(NULL, room): 0x1, error 777
+observe Q-modules: room 2: units 1 1 0 0 0
+GetModuleBaseNameW(room): 0x2, error 777
+GetProcessImageFileNameW(room): 0x0, error 122
+GetMappedFileNameW(room): 0x2, error 122
+GetModuleFileNameExW(NULL, room): 0x4, error 777
+observe Q-modules: room 5: units 1 1 1 1 0
+GetModuleBaseNameW(room): 0x5, error 777
+GetProcessImageFileNameW(room): 0x0, error 122
+GetMappedFileNameW(room): 0x5, error 122
+GetMappedFileNameW(nowhere): exception 0xC0000005
+GetMappedFileNameA(nowhere): exception 0xC0000005
+GetMappedFileNameW(NULL): exception 0xC0000005
+GetProcessImageFileNameW(nowhere): exception 0xC0000005
+GetProcessImageFileNameA(nowhere): exception 0xC0000005
+GetModuleFileNameExW(NULL, nowhere): exception 0xC0000005
+GetModuleBaseNameW(nowhere): 0x0, error 299
+GetModuleFileNameW(nowhere): exception 0xC0000005
+GetModuleFileNameA(nowhere): exception 0xC0000005
+observe Q-restart: none set, no buffer, size 0: 0x80070490, size 0, flags 9
+observe Q-restart: set: 0x0, no buffer, size 0: 0x0, size 5, flags 1
+observe Q-restart: size 3: 0x8007007A, size 5, flags 1, written 1
+observe Q-restart: size 4: 0x8007007A, size 5, flags 1, written 1
+observe Q-restart: size 5: 0x0, size 5, flags 1, written 1
+observe Q-restart: size 6: 0x0, size 5, flags 1, written 1
+FAIL Q-modules ends with 0x40010006
+CreateTimerQueueTimer(default): ok
+CreateTimerQueueTimer(own): ok
+DeleteTimerQueueTimer(NULL, the own queue's): ok
+DeleteTimerQueueTimer(own, the default queue's): ok
+DeleteTimerQueueEx(own): ok
+CreateTimerQueueTimer(no routine): ok
+CreateThreadpoolWork(no routine): exception 0xC000000D
+CreateThreadpoolTimer(no routine): exception 0xC000000D
+CreateThreadpoolWait(no routine): exception 0xC000000D
+SubmitThreadpoolWork: ok
+observe Q-pool: 200 threads that do nothing: 0 blocks stay
+observe Q-pool: 200 threads that convert to a fiber: 0 blocks stay
+WaitForMultipleObjects(0): 0xFFFFFFFF, error 87
+WaitForMultipleObjects(65): 0xFFFFFFFF, error 87
+WaitForMultipleObjects(all, one twice): 0xFFFFFFFF, error 87
+WaitForMultipleObjects(nowhere): exception 0xC0000005
+WaitForSingleObject(NULL): 0xFFFFFFFF, error 6
+ReleaseSemaphore(0): error 87
+ReleaseSemaphore(-1): error 87
+ReleaseSemaphore(nowhere): error 998
+observe Q-waits: the semaphore then had 1
+CreateSemaphoreW(6 of 5): error 87
+CreateSemaphoreW(0 of 0): error 87
+SetWaitableTimer(nowhere): exception 0xC0000005
+SetWaitableTimer(period -1): error 87
+SetWaitableTimer(resume): ok, the last error changed
+SetEvent(a semaphore): error 6
+SignalObjectAndWait(a file): error 6
+WaitOnAddress(size 3): error 87
+WaitOnAddress(changed): ok
+WaitOnAddress(same): error 1460
+Q-places: said to have 2 characters
+Q-places: GetTempPathW: 0, exception 0xC0000005
+Q-places: GetTempPathA: 1, exception 0x0
+Q-places: GetSystemDirectoryW: 20, exception 0x0
+Q-places: GetSystemDirectoryA: 20, exception 0x0
+Q-places: GetWindowsDirectoryW: 11, exception 0x0
+Q-places: GetCurrentDirectoryW: 1, exception 0x0
+Q-places: GetCurrentDirectoryA: 1, exception 0x0
+Q-places: GetFullPathNameW: 0, exception 0xC0000005
+Q-places: GetFullPathNameA: 13, exception 0x0
+Q-places: GetLongPathNameW: 20, exception 0x0
+Q-places: GetShortPathNameW: 1, exception 0x0
+Q-places: SearchPathW: 0, exception 0xC0000005
+Q-places: SearchPathA: 33, exception 0x0
+Q-places: GetModuleFileNameW: 0, exception 0xC0000005
+Q-places: GetModuleFileNameA: 0, exception 0xC0000005
+Q-places: GetEnvironmentVariableW: 8, exception 0x0
+Q-places: GetEnvironmentVariableA: 8, exception 0x0
+Q-places: ExpandEnvironmentStringsW: 8, exception 0x0
+Q-places: ExpandEnvironmentStringsA: 1, exception 0x0
+Q-places: GetDllDirectoryA: 0, exception 0xC0000005
+Q-places: GetProcessImageFileNameW: 0, exception 0x0
+Q-places: GetMappedFileNameW: 0, exception 0xC0000005
+Q-places: GetFinalPathNameByHandleW: 1, exception 0x0
+Q-places: GetVolumePathNameW: 0, exception 0x0
+Q-places: GetVolumeNameForVolumeMountPointW: 0, exception 0x0
+Q-places: QueryDosDeviceW: 0, exception 0x0
+Q-places: GetComputerNameExW: 0, exception 0x0
+Q-places: said to have 300 characters
+Q-places: GetTempPathW: 0, exception 0xC0000005
+Q-places: GetTempPathA: 0, exception 0xC0000005
+Q-places: GetSystemDirectoryW: 0, exception 0xC0000005
+Q-places: GetSystemDirectoryA: 0, exception 0xC0000005
+Q-places: GetWindowsDirectoryW: 0, exception 0xC0000005
+Q-places: GetCurrentDirectoryW: 0, exception 0xC0000005
+Q-places: GetCurrentDirectoryA: 0, exception 0xC0000005
+Q-places: GetFullPathNameW: 0, exception 0xC0000005
+Q-places: GetFullPathNameA: 0, exception 0xC0000005
+Q-places: GetLongPathNameW: 0, exception 0xC0000005
+Q-places: GetShortPathNameW: 1, exception 0x0
+Q-places: SearchPathW: 0, exception 0xC0000005
+Q-places: SearchPathA: 0, exception 0xC0000005
+Q-places: GetModuleFileNameW: 0, exception 0xC0000005
+Q-places: GetModuleFileNameA: 0, exception 0xC0000005
+Q-places: GetEnvironmentVariableW: 8, exception 0x0
+Q-places: GetEnvironmentVariableA: 0, exception 0xC0000005
+Q-places: ExpandEnvironmentStringsW: 8, exception 0x0
+Q-places: ExpandEnvironmentStringsA: 0, exception 0xC0000005
+Q-places: GetDllDirectoryA: 0, exception 0xC0000005
+Q-places: GetProcessImageFileNameW: 0, exception 0xC0000005
+Q-places: GetMappedFileNameW: 0, exception 0xC0000005
+Q-places: GetFinalPathNameByHandleW: 0, exception 0xC0000005
+Q-places: GetVolumePathNameW: 0, exception 0x0
+Q-places: GetVolumeNameForVolumeMountPointW: 0, exception 0x0
+Q-places: QueryDosDeviceW: 0, exception 0x0
+Q-places: GetComputerNameExW: 0, exception 0x0
+Q-places: GetTempFileNameW: 0, exception 0xC0000005, 0 files are left
+FindFirstStreamW(no place): exception 0xC0000005
+PssCaptureSnapshot(no place): exception 0xC0000005
+PssCaptureSnapshot(no process, no place): exception 0xC0000005
+PssCaptureSnapshot(no process): 0x6, error 777
+WaitForDebugEvent(no place): error 6
+Q-review: GlobalLock: 1 locks
+Q-review: GlobalWire: the same address, 2 locks
+Q-review: GlobalUnWire: ok
+Q-review: then 1 locks
+Q-review: GlobalUnWire again: error 0
+Q-review: GlobalUnWire once more: error 158
+Q-review: GlobalFix: 1 locks
+Q-review: GlobalUnfix: 0 locks
+Q-review: GlobalWire of fixed memory: its address
+Q-review: GlobalUnWire of fixed memory: ok
+Q-review: GlobalWire of NULL: error 777
+Q-review: GlobalWire of freed memory: error 6
+Q-review: DeleteFiber(NULL) in a thread that is no fiber: the thread ends with 0xC0000005
+Q-review: LoadLibraryW("."): not loaded, error 6
+Q-review: the same as data: not loaded, error 5
+Q-review: LoadLibraryW(".."): not loaded, error 6
+Q-review: the same as data: not loaded, error 5
+Q-review: LoadLibraryW(". ."): not loaded, error 5
+Q-review: the same as data: not loaded, error 5
+Q-review: LoadLibraryW(" ."): not loaded, error 5
+Q-review: the same as data: not loaded, error 5
+Q-review: LoadLibraryW("no-such."): not loaded, error 126
+Q-review: the same as data: not loaded, error 2
+Q-review: LoadLibraryW("version"): loaded, error 0
+Q-review: the same as data: loaded, error 0
+Q-review: LoadLibraryW("version."): not loaded, error 126
+Q-review: the same as data: not loaded, error 2
+Q-review: LoadLibraryW("version "): loaded, error 0
+Q-review: the same as data: loaded, error 0
+Q-review: LoadLibraryW("version. "): not loaded, error 126
+Q-review: the same as data: not loaded, error 2
+Q-review: GetCurrentFiber of such a thread is a small number
+m11_kernelbase_questions asked failed, 6 of 8 parts

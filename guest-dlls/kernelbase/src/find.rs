@@ -444,7 +444,8 @@ impl Stream {
 }
 
 fn first_stream(name: GuestPtr<u16>, data: GuestPtr<Win32FindStreamData>) -> R<SearchHandle> {
-    touch_out(data);
+    // Also for NULL: the search would be lost.
+    data.probe_write();
     named(name)?;
     let file = nt::open(name, acc::FILE_READ_ATTRIBUTES, opt::FILE_OPEN_FOR_BACKUP_INTENT).map_err(of_status)?;
     let entries = grown(|to| {

@@ -20,7 +20,8 @@ use nt_types::memory::{FIRMWARE_TABLE_ENUMERATE, FIRMWARE_TABLE_GET, SYSTEM_FIRM
 use crate::answer::{Win32, of_status, or_zero, set_last};
 use crate::imports::HeapBlock;
 use crate::nt::imports as ntdll;
-use crate::ptr::{self, GuestPtr};
+use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::text::touch_room;
 
 const HEAD: u32 = size_of::<Head>() as u32;
 
@@ -28,6 +29,8 @@ const HEAD: u32 = size_of::<Head>() as u32;
 /// is short (the last error set), or 0 with the last error.
 fn query(provider: u32, action: u32, id: u32, buffer: GuestPtr<u8>, size: u32) -> u32 {
     let size = if buffer.is_null() { 0 } else { size.min(u32::MAX - HEAD) };
+    // Before there is a block of ours to lose.
+    touch_room(GuestSlice::new(buffer, size as usize));
     let Some(block) = HeapBlock::new(u64::from(size + HEAD)) else {
         return or_zero(Err(Win32::NOT_ENOUGH_MEMORY));
     };
