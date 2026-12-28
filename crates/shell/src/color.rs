@@ -1,8 +1,9 @@
 //! shlwapi's `ColorRGBToHLS`, `ColorHLSToRGB` and `ColorAdjustLuma` (M9
 //! Task 46 step 2, D738): hue, luminance and saturation from 0 to 240
 //! (Learn). The integer formulas are those of Microsoft's published sample
-//! for converting between RGB and HLS (Knowledge Base article 29240):
-//! that Windows computes exactly these values is inferred.
+//! for converting between RGB and HLS (Knowledge Base article 29240). What
+//! Windows makes of values out of the range, and its steps of a luminance, are
+//! worked out from run 52351796023, whose every line they give (D1467).
 
 /// The HLS range.
 pub const HLSMAX: i32 = 240;
@@ -75,19 +76,55 @@ pub fn hls_to_rgb(h: u16, l: u16, s: u16) -> u32 {
     ch(h + HLSMAX / 3) | ch(h) << 8 | ch(h - HLSMAX / 3) << 16
 }
 
-/// `ColorAdjustLuma(rgb, n, scale)`: `n` is in units of 0.1 percent of the
-/// luminance range (Learn); with `scale` it is added to the colour's
-/// luminance, without it it is the luminance. The result is clamped to
-/// 0..=240 (Learn). `n` of 0 with `scale` returns the colour unchanged,
-/// not a round trip through HLS (inferred).
+/// `ColorHLSToRGB`: [`hls_to_rgb`] as shlwapi has it, whose sums are 16 bits
+/// wide and wrap. A grey is one of hue 160: any other hue without a saturation
+/// is black.
+pub fn hls_to_colorref(h: u16, l: u16, s: u16) -> u32 {
+    const MAX: u32 = HLSMAX as u32;
+    let (light, full) = (u32::from(l), u32::from(s));
+    if s == 0 {
+        let grey = if i32::from(h) == UNDEFINED { light * RGBMAX as u32 / MAX & 0xFF } else { 0 };
+        return grey | grey << 8 | grey << 16;
+    }
+    let half = MAX / 2;
+    let upper = if light <= half {
+        light.wrapping_mul(MAX + full).wrapping_add(half) / MAX
+    } else {
+        (light + full).wrapping_sub(light.wrapping_mul(full).wrapping_add(half) / MAX)
+    } as u16;
+    let lower = l.wrapping_mul(2).wrapping_sub(upper);
+    let channel = |hue: u16| {
+        let hue = i32::from(if hue > HLSMAX as u16 { hue - HLSMAX as u16 } else { hue });
+        let span = i32::from(upper) - i32::from(lower);
+        let part = |hue: i32| i32::from(lower) + (span * hue + HLSMAX / 12) / (HLSMAX / 6);
+        let value = match hue {
+            0..40 => part(hue),
+            40..120 => i32::from(upper),
+            120..160 => part(HLSMAX * 2 / 3 - hue),
+            _ => i32::from(lower),
+        } as u16;
+        u32::from(value.wrapping_mul(RGBMAX as u16).wrapping_add(half as u16)) / MAX & 0xFF
+    };
+    let third = HLSMAX as u16 / 3;
+    channel(h.wrapping_add(third)) | channel(h) << 8 | channel(h.wrapping_sub(third)) << 16
+}
+
+/// `ColorAdjustLuma(rgb, n, scale)`, `n` in thousandths. With `scale` the
+/// luminance goes that part of the way to 241 (to 0 when `n` is negative), and
+/// without it `n` thousandths of the range are added: Learn has the two the
+/// other way round. `n` of 0 is the colour itself, its high byte included.
 pub fn adjust_luma(rgb: u32, n: i32, scale: bool) -> u32 {
-    if scale && n == 0 {
-        return rgb & 0xFF_FFFF;
+    if n == 0 {
+        return rgb;
     }
     let (h, l, s) = rgb_to_hls(rgb);
-    let step = (i64::from(n) * i64::from(HLSMAX) / 1000) as i32;
-    let l = if scale { i32::from(l).saturating_add(step) } else { step };
-    hls_to_rgb(h, l.clamp(0, HLSMAX) as u16, s)
+    let light = i32::from(l);
+    let l = match scale {
+        true if n > 0 => light.wrapping_mul(1000i32.wrapping_sub(n)).wrapping_add(n.wrapping_mul(HLSMAX + 1)) / 1000,
+        true => light.wrapping_mul(n.wrapping_add(1000)) / 1000,
+        false => (light + n.wrapping_mul(HLSMAX) / 1000).clamp(0, HLSMAX),
+    };
+    hls_to_colorref(h, l as u16, s)
 }
 
 #[cfg(test)]
@@ -124,10 +161,22 @@ mod tests {
     #[test]
     fn luma() {
         assert_eq!(adjust_luma(0x123456, 0, true), 0x123456);
-        assert_eq!(adjust_luma(0x0000FF, 1000, true), 0xFFFFFF);
+        assert_eq!(adjust_luma(0xFF12_3456, 0, false), 0xFF12_3456);
         assert_eq!(adjust_luma(0x0000FF, -1000, true), 0);
-        assert_eq!(adjust_luma(0x0000FF, 500, false), 0x0000FF);
-        assert_eq!(adjust_luma(0x808080, 0, false), 0);
         assert_eq!(adjust_luma(0x0000FF, 2000, false), 0xFFFFFF);
+        assert_eq!(adjust_luma(0x0000FF, -2000, false), 0);
+    }
+
+    /// In the range the two conversions are one, but for a grey's hue.
+    #[test]
+    fn one_formula_in_range() {
+        for h in 0..=240 {
+            for l in 0..=240 {
+                for s in (1..=240).step_by(7) {
+                    assert_eq!(hls_to_colorref(h, l, s), hls_to_rgb(h, l, s), "{h} {l} {s}");
+                }
+            }
+        }
+        assert_eq!((hls_to_colorref(160, 120, 0), hls_to_colorref(161, 120, 0)), (0x7F7F7F, 0));
     }
 }

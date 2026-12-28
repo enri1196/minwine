@@ -265,31 +265,40 @@ pub fn bounded(t: &(impl Text + ?Sized), n: usize) -> usize {
     (0..n).find(|&i| t.at(i) == NUL).unwrap_or(n)
 }
 
-/// `SHStripMneumonic`: the character marked with `&` in a menu text, 0 for
-/// none, and the text without the marker (Learn's table). With `suffix` (the
-/// W form) a whole ` (&S)` goes too. `&&` becomes the `&` it stands for, only
-/// the first marker counts, and an `&` at the very end goes (inferred).
+/// `SHStripMneumonic`: the character marked with `&` in a menu text, the first
+/// one of the text for none, and the text without its markers (Learn's table).
+/// With `suffix` (the W form) a whole `(&S)` goes too, with the spaces before
+/// it, or after it where the text starts with it. `&&` becomes the `&` it stands
+/// for, the last marker counts, and an `&` at the very end stays (runs
+/// 52348517945 and 52351796023).
 pub fn strip_mnemonic(t: &mut (impl TextMut + ?Sized), suffix: bool) -> u16 {
     const AMP: u16 = b'&' as u16;
-    let mut key = NUL;
+    const BLANK: u16 = b' ' as u16;
+    let mut key = t.at(0);
     let (mut from, mut to) = (0, 0);
     loop {
         let mut c = t.at(from);
-        if c == AMP {
+        let next = if c == AMP { t.at(from + 1) } else { NUL };
+        if next != NUL {
             from += 1;
-            c = t.at(from);
-            if c != AMP && c != NUL && key == NUL {
-                key = c;
-                let enclosed = to > 0 && t.at(to - 1) == u16::from(b'(') && t.at(from + 1) == u16::from(b')');
-                if suffix && enclosed {
-                    // The text before the parenthesis, then what follows it.
-                    to -= 1;
-                    if to > 0 && t.at(to - 1) == u16::from(b' ') {
-                        to -= 1;
+            c = next;
+        }
+        if next != NUL && next != AMP {
+            key = next;
+            let enclosed = to > 0 && t.at(to - 1) == u16::from(b'(') && t.at(from + 1) == u16::from(b')');
+            if suffix && enclosed {
+                // The text before the parenthesis, then what follows it.
+                from += 2;
+                to -= 1;
+                if to == 0 {
+                    while t.at(from) == BLANK {
+                        from += 1;
                     }
-                    from += 2;
-                    c = t.at(from);
                 }
+                while to > 0 && t.at(to - 1) == BLANK {
+                    to -= 1;
+                }
+                c = t.at(from);
             }
         }
         t.put(to, c);
@@ -533,9 +542,10 @@ mod tests {
         assert_eq!(strip("Str&ing", false), ('i', "String".into()));
         assert_eq!(strip("String (&S)", true), ('S', "String".into()));
         assert_eq!(strip("String (&S)", false), ('S', "String (S)".into()));
-        assert_eq!(strip("Quit", true), ('\0', "Quit".into()));
+        // Without a marker it is the first character.
+        assert_eq!(strip("Quit", true), ('Q', "Quit".into()));
         assert_eq!(strip("Cut && &paste", true), ('p', "Cut & paste".into()));
-        assert_eq!(strip("End&", true), ('\0', "End".into()));
+        assert_eq!(strip("End&", true), ('E', "End&".into()));
         assert_eq!(strip("(&F)...", true), ('F', "...".into()));
         assert_eq!(strip("", true), ('\0', String::new()));
     }

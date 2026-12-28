@@ -22,7 +22,8 @@
 //! - [`uskey`]: its user-specific registry keys (D1324);
 //! - [`stgm`]: the flags of its streams over files (D1324);
 //! - [`idlist`]: how long an item ID list is (D1324);
-//! - [`dates`]: the pictures of `SHFormatDateTime` (D1324).
+//! - [`dates`]: the pictures of `SHFormatDateTime` (D1324);
+//! - [`nprintf`]: `wnsprintf`'s formats (D1467).
 
 #![no_std]
 
@@ -41,6 +42,7 @@ pub mod known;
 pub mod legacy;
 pub mod lnk;
 pub mod matchspec;
+pub mod nprintf;
 pub mod paths;
 pub mod printf;
 pub mod regsvr;

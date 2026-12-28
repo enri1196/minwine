@@ -1,0 +1,19 @@
+a path to shorten: ok
+a folder that becomes a file: FAIL (4918)
+a value that grows: ok
+no place for a size: ok
+no place for a size in KB: ok
+no place for a date: ok
+no place for an item's name: ok
+no place for a name of its own: FAIL (6600)
+no place for a shorter path: ok
+a folder of the list that is bad: ok
+no place for a command: FAIL (17000)
+no place for a command's length: FAIL (17000)
+a verb that is bad: ok
+no place for a class's key: ok
+no place for a type: ok
+shared data that is bad: FAIL (5800)
+a key's name that is bad: FAIL (27600)
+no place for an object's command: ok
+the object after all that: ok

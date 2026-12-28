@@ -1,11 +1,14 @@
-//! `PathMatchSpecW` (D740 item 4): DOS wildcards, `*` and `?`, matched
+//! `PathMatchSpec` (D740 item 4, D1467): DOS wildcards, `*` and `?`, matched
 //! without regard to case, against a list of patterns separated by `;`.
+//! [`match_spec`] is kernelbase's, with the older rules.
 
 fn fold(c: u16) -> u16 {
     if (u16::from(b'a')..=u16::from(b'z')).contains(&c) { c - 32 } else { c }
 }
 
-use crate::text::Text;
+use crate::text::{NUL, Text};
+
+const SEMICOLON: u16 = b';' as u16;
 
 /// Whether `name` (`n_len` units) matches the pattern `spec[ps..pe]`.
 fn matches(name: &(impl Text + ?Sized), n_len: usize, spec: &(impl Text + ?Sized), ps: usize, pe: usize) -> bool {
@@ -30,19 +33,112 @@ fn matches(name: &(impl Text + ?Sized), n_len: usize, spec: &(impl Text + ?Sized
     (p..pe).all(|i| spec.at(i) == u16::from(b'*'))
 }
 
-/// `PathMatchSpecW(pszFile, pszSpec)`: whether `name` matches one of the
-/// `;`-separated patterns of `spec`, each with its leading spaces skipped
-/// (inferred); `*.*` matches every name, a dot or none (inferred: the DOS
-/// convention); an empty pattern matches nothing (inferred).
-pub fn path_match_spec(name: &(impl Text + ?Sized), spec: &(impl Text + ?Sized)) -> bool {
-    match_spec(name, spec, PMSF_MULTIPLE)
+const STAR: u16 = b'*' as u16;
+const ANY: u16 = b'?' as u16;
+const DOT: u16 = b'.' as u16;
+
+fn is_wild(c: u16) -> bool {
+    c == STAR || c == ANY
+}
+
+/// Is `spec[from..end]` the `*.*` that every name matches?
+fn is_everything(spec: &(impl Text + ?Sized), from: usize, end: usize) -> bool {
+    end.checked_sub(from) == Some(3) && [STAR, DOT, STAR].into_iter().enumerate().all(|(i, c)| spec.at(from + i) == c)
+}
+
+/// Whether the whole `name` matches `spec[from..end]`. A `*` that is not the
+/// last one starts what follows it at a character of the name, never at its end.
+fn glob(
+    name: &(impl Text + ?Sized),
+    spec: &(impl Text + ?Sized),
+    from: usize,
+    end: usize,
+    fold: &impl Fn(u16) -> u16,
+) -> bool {
+    let (mut n, mut p) = (0, from);
+    // What follows the last `*`, and where in the name it was tried.
+    let mut star: Option<(usize, usize)> = None;
+    loop {
+        let c = name.at(n);
+        let s = if p < end { Some(spec.at(p)) } else { None };
+        match s {
+            Some(STAR) if c != NUL => {
+                if p + 1 == end || is_everything(spec, p + 1, end) {
+                    return true;
+                }
+                p += 1;
+                star = Some((p, n));
+                continue;
+            }
+            // Nothing is left of the name.
+            _ if c == NUL => {
+                return s.is_none() || (p + 1 == end && s == Some(STAR) && (p == from || spec.at(p - 1) != STAR));
+            }
+            Some(s) if s == ANY || s == c || fold(s) == fold(c) => (n, p) = (n + 1, p + 1),
+            _ => {
+                let Some((after, tried)) = star else { return false };
+                (n, p) = (tried + 1, after);
+                star = Some((after, n));
+                if name.at(n) == NUL {
+                    return false;
+                }
+            }
+        }
+    }
+}
+
+/// Whether `name` matches the pattern `spec[from..end]`. At the end of the name
+/// a last `?` is not missed, nor are two wildcards with a dot between them.
+fn matches_one(
+    name: &(impl Text + ?Sized),
+    spec: &(impl Text + ?Sized),
+    from: usize,
+    end: usize,
+    fold: &impl Fn(u16) -> u16,
+) -> bool {
+    let wild = |back: usize| from + back <= end && is_wild(spec.at(end - back));
+    let without = |back: usize| {
+        let cut = end - back;
+        (cut == from || spec.at(cut - 1) != STAR) && glob(name, spec, from, cut, fold)
+    };
+    is_everything(spec, from, end)
+        || glob(name, spec, from, end, fold)
+        || (wild(1) && spec.at(end - 1) == ANY && without(1))
+        || (wild(1) && wild(3) && spec.at(end - 2) == DOT && without(3))
+}
+
+/// `PathMatchSpec`: whether `name` matches one of the `;`-separated patterns of
+/// `spec`, each without its leading spaces; an empty list matches every name, an
+/// empty pattern the empty one. These rules give every answer of runs
+/// 52351796023 and 52354630882; `fold` makes the cases of a letter one.
+pub fn path_match_spec(name: &(impl Text + ?Sized), spec: &(impl Text + ?Sized), fold: impl Fn(u16) -> u16) -> bool {
+    if spec.at(0) == NUL {
+        return true;
+    }
+    let mut from = 0;
+    loop {
+        while spec.at(from) == u16::from(b' ') {
+            from += 1;
+        }
+        let mut end = from;
+        while !matches!(spec.at(end), NUL | SEMICOLON) {
+            end += 1;
+        }
+        if matches_one(name, spec, from, end, &fold) {
+            return true;
+        }
+        if spec.at(end) == NUL {
+            return false;
+        }
+        from = end + 1;
+    }
 }
 
 /// `PathMatchSpecEx`'s flags. `PMSF_NORMAL` is 0.
 pub const PMSF_MULTIPLE: u32 = 1;
 pub const PMSF_DONT_STRIP_SPACES: u32 = 0x1_0000;
 
-/// [`path_match_spec`] by `PathMatchSpecEx`'s flags (D1324): one pattern, in
+/// A match by `PathMatchSpecEx`'s flags (D1324): one pattern, in
 /// which `;` is a character like others, or a list, and leading spaces
 /// ignored or not.
 pub fn match_spec(name: &(impl Text + ?Sized), spec: &(impl Text + ?Sized), flags: u32) -> bool {
@@ -76,7 +172,7 @@ mod tests {
 
     fn m(name: &str, spec: &str) -> bool {
         let w = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
-        path_match_spec(&w(name)[..], &w(spec)[..])
+        path_match_spec(&w(name)[..], &w(spec)[..], fold)
     }
 
     #[test]
@@ -91,7 +187,7 @@ mod tests {
         assert!(m("abcabd", "a*d"));
         assert!(!m("abcabe", "a*d"));
         assert!(m("", "*"));
-        assert!(!m("x", ""));
+        assert!(m("x", ""));
         assert!(!m("x", ";"));
     }
 
