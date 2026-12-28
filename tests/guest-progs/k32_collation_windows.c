@@ -3,7 +3,7 @@
 // (source dc8a15c); all 40 XFRM keys/required/ret from run 42259262682.
 // A key that does not fit with its NUL leaves an empty text and ERANGE: run
 // 52264620469 (docs/m11-evidence/typed/C26), which replaces the D212 default
-// that stood here. Other locales and nonzero CompareStringW flags retain behavior.
+// that stood here. The flags and the invariant locale follow runs C32 and B34 (D1448).
 #include <errno.h>
 #include <locale.h>
 #include <stdio.h>
@@ -76,10 +76,10 @@ static const struct { wchar_t input[16], key[64]; size_t required, ret; } keys[]
 int main(void) {
     for (unsigned i=0; i<sizeof pairs/sizeof pairs[0]; ++i)
         check("CMP", i, CompareStringW(0x409,0,pairs[i].a,-1,pairs[i].b,-1)==pairs[i].result);
-    check("nonzero flags preserved",0,CompareStringW(0x409,NORM_IGNORECASE,L"_",-1,L"!",-1)==1);
-    check("ligature with flags preserved",0,CompareStringW(0x409,NORM_IGNORECASE,L"\x00df",-1,L"ss",-1)==3);
-    check("invariant preserved",0,CompareStringW(0x7f,0,L"_",-1,L"!",-1)==1);
-    check("kana flag preserved",0,CompareStringW(0x409,NORM_IGNOREKANATYPE,L"\x3042",-1,L"\x30a2",-1)==2);
+    check("ignoring case",0,CompareStringW(0x409,NORM_IGNORECASE,L"_",-1,L"!",-1)==3);
+    check("ligature ignoring case",0,CompareStringW(0x409,NORM_IGNORECASE,L"\x00df",-1,L"ss",-1)==2);
+    check("invariant",0,CompareStringW(0x7f,0,L"_",-1,L"!",-1)==3);
+    check("ignoring kana",0,CompareStringW(0x409,NORM_IGNOREKANATYPE,L"\x3042",-1,L"\x30a2",-1)==2);
     // LC_CTYPE alone must not enable collation keys.
     check("C locale",0,setlocale(LC_ALL,"C")!=NULL);
     check("CTYPE English",0,setlocale(LC_CTYPE,"en-US")!=NULL);

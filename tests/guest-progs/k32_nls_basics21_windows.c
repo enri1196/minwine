@@ -10,10 +10,10 @@
 //   and following the marker (Wine keeps the one that follows);
 // - flags outside the documented ones are ERROR_INVALID_FLAGS (Wine
 //   ignores them).
-// D183 subset choices (not Windows observations): the invariant locale's
-// GetLocaleInfo data (its dates and times format since D838), other
-// locales, unretained LCTYPEs and reading-layout marks fail
-// visibly. CompareStringW orders every character since D185
+// The invariant locale's data and the marks of reading direction are those of
+// native run B35 (docs/m11-evidence/typed/B35, D1448).
+// D183 subset choices (not Windows observations): other locales and
+// LOCALE_FONTSIGNATURE fail visibly. CompareStringW orders every character since D185
 // (k32_collation21, k32_collation21_windows).
 #include <stdio.h>
 #include <windows.h>
@@ -47,10 +47,10 @@ int main(void) {
     check("unknown time flag: ERROR_INVALID_FLAGS",
           fails_with(GetTimeFormatW(0x409, 0x10, &st, NULL, b, 64), ERROR_INVALID_FLAGS));
 
-    check("subset: invariant locale data not retained",
-          fails_with(GetLocaleInfoW(LOCALE_INVARIANT, LOCALE_SNAME, b, 64), ERROR_CALL_NOT_IMPLEMENTED));
-    check("subset: invariant locale name not retained",
-          fails_with(GetLocaleInfoEx(L"", LOCALE_SNAME, b, 64), ERROR_CALL_NOT_IMPLEMENTED));
+    check("Windows: the invariant locale's name is empty",
+          GetLocaleInfoW(LOCALE_INVARIANT, LOCALE_SNAME, b, 64) == 1 && !*b && GetLocaleInfoEx(L"", LOCALE_SNAME, b, 64) == 1 && !*b);
+    check("Windows: the invariant locale's currency",
+          GetLocaleInfoW(LOCALE_INVARIANT, LOCALE_SINTLSYMBOL, b, 64) == 4 && !wcscmp(b, L"XDR"));
     check("subset: other locales are not installed",
           fails_with(GetLocaleInfoW(0x407, LOCALE_SNAME, b, 64), ERROR_INVALID_PARAMETER));
     check("subset: other locale names", fails_with(GetLocaleInfoEx(L"de-DE", LOCALE_SNAME, b, 64), ERROR_INVALID_PARAMETER));
@@ -58,7 +58,8 @@ int main(void) {
           fails_with(GetLocaleInfoW(0x409, LOCALE_FONTSIGNATURE, b, 64), ERROR_CALL_NOT_IMPLEMENTED));
     check("Windows: genitive flag accepted on day name",
           GetLocaleInfoW(0x409, LOCALE_SDAYNAME1 | LOCALE_RETURN_GENITIVE_NAMES, b, 64) == 7 && lstrcmpW(b, L"Monday") == 0);
-    check("subset: DATE_LTRREADING marks", fails_with(GetDateFormatW(0x409, DATE_LTRREADING, &st, NULL, b, 64), ERROR_CALL_NOT_IMPLEMENTED));
+    check("Windows: DATE_LTRREADING marks",
+          GetDateFormatW(0x409, DATE_LTRREADING, &st, L"d", b, 64) == 4 && !wcscmp(b, L"\x200E" L"29"));
     check("Windows: DATE_MONTHDAY invalid for W", fails_with(GetDateFormatW(0x409, DATE_MONTHDAY, &st, NULL, b, 64), ERROR_INVALID_FLAGS));
     // D838: the invariant pictures of native run 48995863837 (m11_nls_probe).
     check("Windows: invariant dates",

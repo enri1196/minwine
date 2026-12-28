@@ -15,6 +15,10 @@
 //   check T-lstr, T-pages, T-types, T-map, T-sort, T-locale, T-formats
 //   check T-items, T-names, T-marks, T-page
 //                     what the functions say of odd arguments, and what they write
+//   check T-answers   what they say where minwine said something else before D1448
+//   check T-flags     how pairs of texts compare under each flag
+//   check T-words     more words, their keys and orders: scripts, digits, controls, long texts
+//   check T-weights   a sum of the sort keys of every 16 units under each flag
 //   check T-units     what becomes of each unit, and of each byte of a code page
 // minwine's own:
 //   check L-text      what stays open or allocated when a pointer is bad
@@ -923,6 +927,214 @@ ANSWERS(t_items, ask_items)
 ANSWERS(t_names, ask_names)
 ANSWERS(t_marks, ask_marks)
 
+// ------------------------------------------------------------ answers that were others
+
+enum { FAULTS = -7777 };
+#define SAYS(want, error, call)                                                                             \
+    do {                                                                                                    \
+        DWORD c_ = 0;                                                                                       \
+        volatile int r_ = FAULTS;                                                                           \
+        SetLastError(777);                                                                                  \
+        FAULT_CODE(c_, r_ = (int)(call));                                                                   \
+        DWORD e_ = GetLastError();                                                                          \
+        if (r_ != (want) || (!c_ && e_ != (error)))                                                         \
+            printf("  %s: %d, error %lu, exception 0x%lX\n", #call, r_, e_, c_);                            \
+        check(r_ == (want) && (c_ || e_ == (error)), "T-answers");                                          \
+    } while (0)
+// The same, and `n` units or bytes that it wrote, a NUL and what was there before among them.
+#define WRITES_W(want, error, n, text, call) \
+    do { unset(); SAYS(want, error, call); check(!memcmp(w_out, text, 2 * (n)), "T-answers, the text: " #call); } while (0)
+#define WRITES_A(want, error, n, text, call) \
+    do { unset(); SAYS(want, error, call); check(!memcmp(a_out, text, n), "T-answers, the text: " #call); } while (0)
+
+// What runs B34 to B36 say where kernelbase said something else before D1448.
+static void t_answers(void) {
+#ifdef _WIN64
+    const int nowhere_is = 0; // The 64-bit functions catch the fault.
+#else
+    const int nowhere_is = FAULTS;
+#endif
+    SAYS(nowhere_is, 777, lstrlenW(NOWHERE_W));
+    SAYS(nowhere_is, 777, lstrlenA(NOWHERE_A));
+    SAYS(0, 777, lstrlenW(NULL));
+    WRITES_W(nowhere_is, 777, 2, L"\xEEEE\xEEEE", lstrcpyW(w_out, NOWHERE_W) != 0);
+    WRITES_W(nowhere_is, 777, 2, L"\xEEEE\xEEEE", lstrcpyW(w_out, NULL) != 0);
+    WRITES_A(nowhere_is, 777, 2, "\xEE\xEE", lstrcpyA(a_out, NOWHERE_A) != 0);
+    SAYS(nowhere_is, 777, lstrcpynW(NOWHERE_W, L"ab", 2) != 0);
+    SAYS(nowhere_is, 777, lstrcatA(NOWHERE_A, "a") != 0);
+    SAYS(FAULTS, 0, lstrcmpW(NOWHERE_W, L"a"));
+    SAYS(0, 87, lstrcmpW(NULL, NULL));
+    SAYS(-1, 87, lstrcmpW(NULL, L""));
+    SAYS(1, 87, lstrcmpiA("", NULL));
+    WRITES_W(1, 777, 2, L"\xEEEE\xEEEE", lstrcpynW(w_out, L"abcdef", 0) != 0);
+    WRITES_W(1, 777, 7, L"abcdef", lstrcpynW(w_out, L"abcdef", -1) != 0);
+    SAYS(1, 777, lstrcmpW(L"_", L"!"));
+    SAYS(0, 777, lstrcmpW(L"\xDF", L"ss"));
+    SAYS(1, 777, lstrcmpA("_", "!"));
+    // Code pages.
+    WRITES_W(0, 122, 3, L"ab\xEEEE", MultiByteToWideChar(1252, 0, "abcd", 4, w_out, 2));
+    WRITES_W(0, 1113, 5, L"ab\xFFFD" L"d\xEEEE", MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, "ab\xFF" "d", 4, w_out, 5));
+    SAYS(0, 1004, MultiByteToWideChar(1252, 0x100, "ab", 2, w_out, 8));
+    SAYS(4, 777, MultiByteToWideChar(1252, 0, NOWHERE_A, 4, NULL, 0));
+    WRITES_A(0, 122, 3, "ab\xEE", WideCharToMultiByte(1252, 0, L"abcd", 4, a_out, 2, NULL, NULL));
+    WRITES_A(0, 122, 2, "a\xEE", WideCharToMultiByte(CP_UTF8, 0, L"a\x20AC" L"b", 3, a_out, 3, NULL, NULL));
+    BOOL used = 7;
+    SAYS(5, 777, WideCharToMultiByte(CP_UTF8, 0, L"a\xD83Dz", 3, a_out, 6, "x", &used));
+    check(used == 1, "T-answers a character of UTF-8's own was used"), used = 7;
+    SAYS(0, 122, WideCharToMultiByte(CP_UTF8, 0, L"abcd", 4, a_out, 2, NULL, &used));
+    check(used == 7, "T-answers it is not said of a part");
+    SAYS(4, 777, WideCharToMultiByte(CP_UTF8, 0, L"abcd", 4, a_out, 6, NOWHERE_A, NULL));
+    SAYS(4, 777, WideCharToMultiByte(1252, 0, w_out, 4, (char *)w_out, 0, NULL, NULL));
+    SAYS(0, 87, WideCharToMultiByte(1252, 0, w_out, 4, (char *)w_out, 6, NULL, NULL));
+    SAYS(0, 777, IsValidCodePage(12345));
+    CPINFOEXA page;
+    memset(&page, 0xEE, sizeof page);
+    SAYS(1, 777, GetCPInfoExA(437, 0, &page));
+    check(!strcmp(page.CodePageName, "437   (OEM - United States)"), "T-answers the name of page 437");
+    check((BYTE)page.CodePageName[MAX_PATH - 1] == 0xEE, "T-answers nothing is written behind a name");
+    // Locales, dates and numbers.
+    SAYS(0, 87, CompareStringOrdinal(L"a", -2, L"a", -1, TRUE));
+    SAYS(3, 777, CompareStringW(LOCALE_INVARIANT, 0, L"_", -1, L"!", -1));
+    SAYS(2, 777, CompareStringA(EN, 0, "\xDF", 1, "ss", 2));
+    WRITES_W(5, 777, 5, L"0.00", GetNumberFormatW(EN, 0, L"", NULL, w_out, 12));
+    WRITES_W(1, 777, 1, L"", GetLocaleInfoW(LOCALE_INVARIANT, LOCALE_SNAME, w_out, 20));
+    WRITES_W(12, 777, 12, L"\x200E" L"2/\x200E" L"1/\x200E" L"2024", GetDateFormatW(EN, DATE_LTRREADING, &(SYSTEMTIME){2024, 2, 4, 1}, NULL, w_out, 20));
+    WRITES_A(0, 122, 2, ".\xEE", GetLocaleInfoA(EN, LOCALE_SDECIMAL, a_out, 1));
+    WRITES_W(0, 122, 2, L"\xEEEE\xEEEE", LCMapStringW(EN, LCMAP_UPPERCASE, L"abcd", 4, w_out, 2));
+}
+
+// ------------------------------------------------------------ the order under each flag
+
+// How two texts compare under the flags of `compares` in their order, those with
+// SORT_DIGITSASNUMBERS left out: run B34, a pair for each pattern of answers it has. Where a `?`
+// stands Windows' answer contradicts its own sort keys.
+static const struct {
+    const WCHAR *a, *b;
+    const char *orders;
+} ordered[] = {
+    {L"_", L"!", ">>>=>>>>>>>"},
+    {L"\xDF", L"ss", "==========="},
+    {L"co-op", L"coop", ">>>=>><>>>>"},
+    {L"co-op", L"co_op", ">>>=>><>>>>"},
+    {L"a", L"A", "<=<<<<<=<<="},
+    {L"a", L"\xE1", "<<=<<<<<=<="},
+    {L"a\x301", L"\xE1", "==========="},
+    {L"\x3042", L"\x30A2", ">>>>=>>>>>="},
+    {L"\x30A2", L"\xFF71", ">>>>>=>>>>="},
+    {L"A", L"\xFF21", "<<<<<=<=<<="},
+    {L"\x3B1", L"\x391", "<=<<<<<=<<="},
+    {L"I", L"\x130", "<<=<<<<<=<="},
+    {L"-", L"'", ">>>=>>>>>>>"},
+    {L"it's", L"its", ">>>=>><>>>>"},
+    {L"a b", L"ab", "<<<=<<<<<<<"},
+    {L"2", L"10", ">>>>>>>>>>>"},
+    {L"1", L"\x2460", "<<<<<<<=<<="},
+    {L"A", L"\xE1", "<<><<<<<><="},
+    {L"a2", L"a b", ">>><>>>>>>>"},
+    {L"a", L"\xC1", "<<<<<<<<<<="},
+    {L"-", L"\x301", "<<><<<?<><>"},
+    {L"coop", L"CO-OP", "<<<<<<><<<<"},
+    {L"A", L"\xFF41", "><>>>>>=>>="},
+};
+static int sign(int n) { return (n > 0) - (n < 0); }
+static void t_flags(void) {
+    for (int i = 0; i < (int)(sizeof ordered / sizeof *ordered); i++) {
+        const WCHAR *a = ordered[i].a, *b = ordered[i].b;
+        char narrow[2][8] = {{0}};
+        int latin = 1;
+        for (int k = 0; a[k]; k++) narrow[0][k] = (char)a[k], latin &= a[k] < 0x100;
+        for (int k = 0; b[k]; k++) narrow[1][k] = (char)b[k], latin &= b[k] < 0x100;
+        const char *want = ordered[i].orders;
+        for (int f = 0; f < (int)(sizeof compares / sizeof *compares); f++) {
+            const DWORD flags = compares[f].flags;
+            if (flags & SORT_DIGITSASNUMBERS || *want++ == '?') continue;
+            const int order = want[-1] == '<' ? CSTR_LESS_THAN : want[-1] == '=' ? CSTR_EQUAL : CSTR_GREATER_THAN;
+            const int got[] = {CompareStringW(EN, flags, a, -1, b, -1), 4 - CompareStringW(LOCALE_INVARIANT, flags, b, -1, a, -1),
+                               CompareStringEx(L"en-US", flags, a, -1, b, -1, NULL, NULL, 0),
+                               latin ? CompareStringA(EN, flags, narrow[0], -1, narrow[1], -1) : order};
+            for (int k = 0; k < 4; k++) {
+                if (got[k] != order) printf("  pair %d, %s, form %d: %d, not %d\n", i, compares[f].name, k, got[k], order);
+                check(got[k] == order, "T-flags CompareString");
+            }
+            if (flags > NORM_IGNORECASE) continue;
+            const int l = sign(flags ? lstrcmpiW(a, b) : lstrcmpW(a, b)) + 2;
+            const int n = latin ? sign(flags ? lstrcmpiA(narrow[0], narrow[1]) : lstrcmpA(narrow[0], narrow[1])) + 2 : order;
+            if (l != order || n != order) printf("  pair %d, lstrcmp%s: W %d, A %d, not %d\n", i, flags ? "i" : "", l, n, order);
+            check(l == order && n == order, "T-flags lstrcmp");
+        }
+    }
+}
+
+// ------------------------------------------------------------ more of the order
+
+#define LONG_ONE L"C:\\Program Files (x86)\\Some Company\\Some Game\\Content\\Textures\\Environment\\Rocks\\"
+static const WCHAR *const more[] = {
+    L"file1", L"File2", L"FILE10", L"file01", L"file_1", L"file-1", L"file 1", L"file.1", L"v1.2.3", L"V1.2.10", L"1a", L"1A",
+    L"I", L"i", L"\x130", L"\x131", L"i\x307", L"I\x307", L"TITLE", L"t\x130tle", L"t\x131tle",
+    L"\x1", L"\x2", L"\t", L"\n", L"a\tb", L"A B", L"a\x1" L"b", L"\x7F", L"\x85", L"\xA0", L"\x2003",
+    L"\x3C3", L"\x3C2", L"\x3A3", L"\x3AC\x3BD", L"\x386\x39D", L"\x439", L"\x419", L"\x438\x306", L"\x5D0", L"\x5D0\x5B0", L"\x627", L"\x622",
+    L"\x627\x653", L"\x905", L"\x915\x94D", L"\xE01", L"\xE40\xE01", L"\xE01\xE40", L"\x10D0", L"\x1C90", L"\x531", L"\x561",
+    L"\x304B", L"\x304C", L"\x304B\x3099", L"\x30AB", L"\xFF76", L"\xFF76\xFF9E", L"\x30FC", L"\x30AB\x30FC", L"\x30AB\x30A2", L"\x309D", L"\x304B\x309D", L"\x3041", L"\x3042",
+    L"\x3042\x30A2\xFF71", L"\x30A2\x3042\xFF71", L"\x4E00", L"\x4E8C", L"\x3400", L"\xD840\xDC00", L"\xAC01", L"\x1100\x1161", L"\x3131", L"\xF900", L"\x8C48",
+    L"-", L"--", L"-a-b", L"a--b", L"a-b-", L"a'-b", L"a-'b", L"co-op-s", L"coop-s", L"\xFF0D", L"\xFF07", L"\x2010", L"\x2019", L"\xAD",
+    L"\xFB01", L"fi", L"FI", L"\x1C4", L"\x1C5", L"\x1C6", L"d\x17E", L"\x149", L"\x2BCn", L"\xBD", L"1\x2044\x32", L"\x2167", L"viii", L"\x33A1", L"\x2122", L"tm",
+    L"e\x301\x323", L"e\x323\x301", L"\x1EB9\x301", L"\x301" L"e", L"a\x301\x301", L"\xD834\xDD5E", L"\xE9\xE9", L"e\xE9", L"\xE9" L"e",
+    LONG_ONE L"a.dds", LONG_ONE L"A.DDS", LONG_ONE L"b.dds", L"C:/Program Files (x86)/Some Company", L"\x40", L"~", L"[", L"^", L"\x60", L"+", L"<", L"=", L"|",
+};
+#define MORE (int)(sizeof more / sizeof *more)
+// Asked of the 64-bit functions alone: T-flags shows that the others say the same.
+#ifdef _WIN64
+static void ask_words(void) {
+    static const DWORD flags[] = {0, NORM_IGNORECASE, NORM_IGNORENONSPACE, NORM_IGNORESYMBOLS, NORM_IGNOREKANATYPE, NORM_IGNOREWIDTH, SORT_STRINGSORT, LINGUISTIC_IGNORECASE,
+                                  LINGUISTIC_IGNOREDIACRITIC, NORM_IGNORECASE | NORM_IGNOREKANATYPE | NORM_IGNOREWIDTH, NORM_IGNORECASE | NORM_IGNORESYMBOLS, NORM_IGNORECASE | SORT_STRINGSORT};
+    for (int f = 0; f < 12; f++) {
+        for (int i = 0; i < MORE; i++) {
+            static BYTE key[2000];
+            const int n = LCMapStringW(EN, LCMAP_SORTKEY | flags[f], more[i], -1, (WCHAR *)key, sizeof key);
+            printf("key, %lX, word %d:", flags[f], i);
+            for (int k = 0; k < n; k++) printf(" %02X", key[k]);
+            printf("\n");
+        }
+        printf("order, %lX:", flags[f]);
+        for (int i = 0; i < MORE; i++) {
+            printf(" ");
+            for (int k = 0; k < MORE; k++) printf("%c", "0<=>"[CompareStringW(EN, flags[f], more[i], -1, more[k], -1) & 3]);
+        }
+        printf("\n");
+    }
+    for (int i = 0; i < MORE; i++) {
+        printf("lstrcmpi %d:", i);
+        for (int k = 0; k < MORE; k++) printf("%c", "<=>"[(lstrcmpiW(more[i], more[k]) & 3) == 3 ? 0 : lstrcmpiW(more[i], more[k]) + 1]);
+        printf("\n");
+    }
+}
+// FNV of the keys, their lengths and bytes; `-` where every key is empty.
+static void ask_weights(void) {
+    for (int f = 0; f < (int)(sizeof compares / sizeof *compares); f++) {
+        printf("weights, %s:", compares[f].name);
+        for (unsigned start = 0; start < 0x10000; start += 16) {
+            DWORD sum = 2166136261u, filled = 0;
+            for (unsigned u = start; u < start + 16; u++) {
+                const WCHAR unit = (WCHAR)u;
+                BYTE key[200];
+                const int n = LCMapStringW(EN, LCMAP_SORTKEY | compares[f].flags, &unit, 1, (WCHAR *)key, sizeof key);
+                filled |= n > 5;
+                sum = (sum ^ (DWORD)n) * 16777619u;
+                for (int k = 0; k < n; k++) sum = (sum ^ key[k]) * 16777619u;
+            }
+            if (start % 0x400 == 0) printf("\n%04X", start);
+            printf(filled ? " %04lX" : " -", (sum ^ sum >> 16) & 0xFFFF);
+        }
+        printf("\n");
+    }
+}
+ANSWERS(t_words, ask_words)
+ANSWERS(t_weights, ask_weights)
+#else
+static void t_words(void) { check(sizeof more / sizeof *more > 0, "T-words"); }
+static void t_weights(void) {}
+#endif
+
 // ------------------------------------------------------------ bad pointers
 
 static void bad_call(int which) {
@@ -972,6 +1184,7 @@ static const struct part parts[] = {
     {"T-types", t_types, ASKED},     {"T-map", t_map, ASKED},     {"T-sort", t_sort, ASKED},       {"T-locale", t_locale, ASKED},
     {"T-formats", t_formats, ASKED}, {"T-units", t_units, ASKED}, {"T-items", t_items, ASKED},   {"T-names", t_names, ASKED},
     {"T-marks", t_marks, ASKED},     {"T-page", t_page, ASKED},   {"T-page-child", t_page_child, INNER},
-    {"L-text", l_text, OWN},
+    {"T-answers", t_answers, ASKED}, {"T-flags", t_flags, ASKED},  {"T-words", t_words, ASKED},
+    {"T-weights", t_weights, ASKED}, {"L-text", l_text, OWN},
 };
 EDGES("m11_kernelbase_text", parts)
