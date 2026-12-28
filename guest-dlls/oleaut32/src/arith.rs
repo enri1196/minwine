@@ -62,12 +62,17 @@ fn number(v: &Operand, beside: &Operand) -> Result<Val, u32> {
     }
 }
 
+/// `v`, unless it is an error, which is no operand.
+fn passes(v: &Operand) -> Result<&Operand, u32> {
+    if matches!(v, Operand::Val(Val::Error(_))) { Err(hr::DISP_E_TYPEMISMATCH) } else { Ok(v) }
+}
+
 /// The values of the operands of `op`, or none when the result is Null whatever
-/// they are. Which one is asked, and in what order, is native run D19's.
+/// they are. Which one is asked, and in what order, is native runs D19's and D20's.
 fn operands(op: Op, l: &Side, r: &Side) -> Result<Option<(Operand, Operand)>, u32> {
     let sum = matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div);
     if sum {
-        l.beside(r)?;
+        l.addable(r)?;
         // Null beside an object, which is not asked, or in a sum beside a string.
         let hidden = |t: u16| t == vt::DISPATCH || op == Op::Add && t == vt::BSTR;
         if l.vt() == vt::NULL && hidden(r.vt()) || r.vt() == vt::NULL && hidden(l.vt()) {
@@ -78,9 +83,27 @@ fn operands(op: Op, l: &Side, r: &Side) -> Result<Option<(Operand, Operand)>, u3
     let left = l.value(unknown)?;
     // The left one is a number before the right object is asked.
     if op != Op::Add && r.vt() == vt::DISPATCH {
-        number(&left, &left)?;
+        number(passes(&left)?, &left)?;
     }
     Ok(Some((left, r.value(unknown)?)))
+}
+
+fn operate(op: Op, l: GuestPtr<Variant>, r: GuestPtr<Variant>) -> Result<Held, u32> {
+    let Some((l, r)) = operands(op, &Side::read(l)?, &Side::read(r)?)? else {
+        return Ok(Held::of(Val::Null));
+    };
+    if let (Op::Add, Operand::Text(a), Operand::Text(b)) = (op, &l, &r) {
+        return Ok(Held::of_text(Bstr::joined(a.ptr(), b.ptr())?));
+    }
+    // EMPTY and a string: the string, unchanged.
+    let (l, r) = match (op, l, r) {
+        (Op::Add, Operand::Val(Val::Empty), Operand::Text(s))
+        | (Op::Add, Operand::Text(s), Operand::Val(Val::Empty)) => {
+            return Ok(Held::of_text(s));
+        }
+        (_, l, r) => (l, r),
+    };
+    arith::binary(op, number(&l, &r)?, number(&r, &l)?, pow).map(Held::of)
 }
 
 /// `HRESULT Var<Op>(LPVARIANT pvarLeft, LPVARIANT pvarRight, LPVARIANT
@@ -88,24 +111,7 @@ fn operands(op: Op, l: &Side, r: &Side) -> Result<Option<(Operand, Operand)>, u3
 pub extern "system" fn binary<const OP: u8>(l: GuestPtr<Variant>, r: GuestPtr<Variant>, out: GuestPtr<Variant>) -> u32 {
     const OPS: [Op; 12] =
         [Op::Add, Op::Sub, Op::Mul, Op::Div, Op::Idiv, Op::Mod, Op::Pow, Op::And, Op::Or, Op::Xor, Op::Eqv, Op::Imp];
-    let op = OPS[usize::from(OP)];
-    result(out, || {
-        let Some((l, r)) = operands(op, &Side::read(l)?, &Side::read(r)?)? else {
-            return Ok(Held::of(Val::Null));
-        };
-        if let (Op::Add, Operand::Text(a), Operand::Text(b)) = (op, &l, &r) {
-            return Ok(Held::of_text(Bstr::joined(a.ptr(), b.ptr())?));
-        }
-        // EMPTY and a string: the string, unchanged.
-        let (l, r) = match (op, l, r) {
-            (Op::Add, Operand::Val(Val::Empty), Operand::Text(s))
-            | (Op::Add, Operand::Text(s), Operand::Val(Val::Empty)) => {
-                return Ok(Held::of_text(s));
-            }
-            (_, l, r) => (l, r),
-        };
-        arith::binary(op, number(&l, &r)?, number(&r, &l)?, pow).map(Held::of)
-    })
+    result(out, || operate(OPS[usize::from(OP)], l, r))
 }
 
 /// `HRESULT Var<Op>(LPVARIANT pvarIn, LPVARIANT pvarResult)`
@@ -135,7 +141,9 @@ pub extern "system" fn VarCat(l: GuestPtr<Variant>, r: GuestPtr<Variant>, out: G
         Operand::Val(v) => convert::to_text(v, &USER),
     };
     result(out, || {
-        let (l, r) = (Operand::read(l)?, Operand::read(r)?);
+        let l = Operand::read(l)?;
+        passes(&l)?;
+        let r = Operand::read(r)?;
         if let (Operand::Val(Val::Null), Operand::Val(Val::Null)) = (&l, &r) {
             return Ok(Held::of(Val::Null));
         }
@@ -158,7 +166,7 @@ fn order(o: Ordering) -> u32 {
 pub extern "system" fn VarCmp(l: GuestPtr<Variant>, r: GuestPtr<Variant>, lcid: u32, flags: u32) -> u32 {
     let f = || -> Answer {
         let (l, r) = (Side::read(l)?, Side::read(r)?);
-        l.beside(&r)?;
+        l.comparable(&r)?;
         let (l, r) = (l.value(hr::DISP_E_BADVARTYPE)?, r.value(hr::DISP_E_BADVARTYPE)?);
         // Refuses what cannot be compared.
         let above = |v: Val| arith::compare(v, Val::Empty).map(|_| Ordering::Greater);

@@ -469,18 +469,36 @@ impl Side {
     }
 
     /// Its value; `unknown` is the answer to a `VT_UNKNOWN`.
+    #[inline]
     pub fn value(&self, unknown: u32) -> Result<Operand, u32> {
-        Operand::of(&self.0, unknown, MAX_OBJECTS)
+        if owns(self.vt()) { Operand::of(&self.0, unknown, MAX_OBJECTS) } else { scalar(&self.0).map(Operand::Val) }
     }
 
-    /// Whether `self` and `other` can be added or compared, by their types alone:
-    /// what is refused here is refused before an object is asked (native run D19).
-    pub fn beside(&self, other: &Side) -> Result<(), u32> {
-        let either = |f: fn(u16) -> bool| f(self.vt()) || f(other.vt());
-        if either(|t| t & vt::ARRAY != 0 || t == vt::RECORD) {
+    fn either(&self, other: &Side, f: fn(u16) -> bool) -> bool {
+        f(self.vt()) || f(other.vt())
+    }
+
+    /// Whether `self` and `other` can be compared, by their types alone: what is
+    /// refused here is refused before an object is asked (native runs D19 and D20).
+    #[inline]
+    pub fn comparable(&self, other: &Side) -> Result<(), u32> {
+        if self.either(other, |t| t & vt::ARRAY != 0 || t == vt::RECORD) {
             Err(hr::DISP_E_TYPEMISMATCH)
-        } else if either(|t| t == vt::UNKNOWN) {
+        } else if self.either(other, |t| matches!(t, vt::UNKNOWN | vt::I1 | vt::UI2 | vt::UI4 | vt::UI8 | vt::UINT)) {
             Err(hr::DISP_E_BADVARTYPE)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// The same for a sum, a product or a quotient.
+    #[inline]
+    pub fn addable(&self, other: &Side) -> Result<(), u32> {
+        self.comparable(other)?;
+        if self.either(other, |t| t == vt::INT) {
+            Err(hr::DISP_E_BADVARTYPE)
+        } else if self.either(other, |t| t == vt::ERROR) {
+            Err(hr::DISP_E_TYPEMISMATCH)
         } else {
             Ok(())
         }
