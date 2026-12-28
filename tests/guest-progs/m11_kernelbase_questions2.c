@@ -60,6 +60,7 @@ static void q_devices(void) {
         TRY("Q-devices", "FindFirstFileW", name, (h = FindFirstFileW(name, &f)) != INVALID_HANDLE_VALUE);
         if (h != INVALID_HANDLE_VALUE) {
             printf("observe Q-devices: found \"%ls\", attributes 0x%lX\n", f.cFileName, f.dwFileAttributes);
+            TRY("Q-devices", "FindNextFileW", name, FindNextFileW(h, &f));
             FindClose(h);
         }
     }
@@ -81,6 +82,15 @@ static void q_files(void) {
         DWORD n = GetFullPathNameW(name, 300, out, NULL);
         printf("observe Q-files: GetFullPathNameW(\"%ls\"): %s, error %lu\n", name, n ? "a path" : "none", GetLastError());
     }
+    CreateDirectoryW(L"there", NULL);
+    static const WCHAR *const folders[] = {L"there", L"there\\", L"there/", L"there\\."};
+    for (int i = 0; i < 4; i++) {
+        TRY("Q-files", "CreateFileW(a folder)", folders[i],
+            CreateFileW(folders[i], GENERIC_READ, 7, NULL, OPEN_EXISTING, 0, NULL) != INVALID_HANDLE_VALUE);
+        TRY("Q-files", "DeleteFileW(a folder)", folders[i], DeleteFileW(folders[i]));
+        TRY("Q-files", "CreateDirectoryW(a folder)", folders[i], CreateDirectoryW(folders[i], NULL));
+    }
+    RemoveDirectoryW(L"there");
     WCHAR out[300];
     SetCurrentDirectoryW(L"C:\\Windows");
     GetFullPathNameW(L"C:", 300, out, NULL);

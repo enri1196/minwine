@@ -18,7 +18,7 @@ use crate::answer::*;
 use crate::env;
 use crate::handle::HKey;
 use crate::nt::{self, imports as ntdll};
-use crate::ptr::{self, GuestPtr, GuestSlice, start_of, start_of_mut};
+use crate::ptr::{self, GuestPtr, GuestSlice, keeping, start_of, start_of_mut};
 use crate::text::*;
 use crate::touch;
 
@@ -40,11 +40,15 @@ pub trait Form: Char {
     fn data(value: &Value) -> R<Data<'_>>;
 
     /// The room in bytes that the expanded `text` takes with its NUL, as
-    /// `ExpandEnvironmentStrings` says it of `room` when it is `asked` with that.
-    fn expanded(text: &[u16], room: usize, asked: bool) -> usize;
+    /// `ExpandEnvironmentStrings` says it of `room`.
+    fn expanded(text: &[u16], room: usize) -> usize;
 
-    /// As much of `name`, which does not fit `room`, as Windows leaves there.
-    fn cut(name: &[u16], room: GuestSlice<Self>) -> R<()>;
+    /// What `ExpandEnvironmentStrings` leaves in a `room` that is too small for `text`.
+    fn cut_expanded(text: &[u16], room: GuestSlice<Self>);
+
+    /// As much of `name`, which does not fit `room`, as Windows leaves there: whether it is
+    /// anything, and the value's data is given too (run B31).
+    fn cut(name: &[u16], room: GuestSlice<Self>) -> R<bool>;
 
     /// The same of a key's class, and the size that the program is told (run B30).
     fn cut_class(class: &[u16], room: GuestSlice<Self>) -> R<usize>;
@@ -61,12 +65,21 @@ impl Form for u16 {
         Ok(Data::Stored(value.bytes()))
     }
 
-    fn expanded(text: &[u16], _room: usize, _asked: bool) -> usize {
+    fn expanded(text: &[u16], _room: usize) -> usize {
         2 * (text.len() + 1)
     }
 
-    fn cut(_name: &[u16], _room: GuestSlice<u16>) -> R<()> {
-        Ok(())
+    fn cut_expanded(text: &[u16], room: GuestSlice<u16>) {
+        // Only the NUL that does not fit is missing.
+        if room.len() == text.len() {
+            put(room.ptr(), text);
+        } else if !room.is_empty() {
+            room.set(0, 0);
+        }
+    }
+
+    fn cut(_name: &[u16], _room: GuestSlice<u16>) -> R<bool> {
+        Ok(false)
     }
 
     fn cut_class(class: &[u16], _room: GuestSlice<u16>) -> R<usize> {
@@ -88,15 +101,22 @@ impl Form for u8 {
         if is_text(value.kind) { narrowed(value.units()).map(Data::Converted) } else { Ok(Data::Stored(value.bytes())) }
     }
 
-    fn expanded(text: &[u16], room: usize, asked: bool) -> usize {
-        u8::count(text) + 1 + usize::from(asked && room <= text.len() + 1)
+    fn expanded(text: &[u16], room: usize) -> usize {
+        u8::count(text) + 1 + usize::from(room <= text.len() + 1)
     }
 
-    fn cut(name: &[u16], room: GuestSlice<u8>) -> R<()> {
-        if !room.is_empty() && room.len() >= name.len() {
+    fn cut_expanded(_text: &[u16], room: GuestSlice<u8>) {
+        if !room.is_empty() {
+            room.set(0, 0);
+        }
+    }
+
+    fn cut(name: &[u16], room: GuestSlice<u8>) -> R<bool> {
+        let some = !room.is_empty() && room.len() >= name.len();
+        if some {
             u8::cut_class(name, room)?;
         }
-        Ok(())
+        Ok(some)
     }
 
     fn cut_class(class: &[u16], room: GuestSlice<u8>) -> R<usize> {
@@ -297,25 +317,31 @@ pub fn query<T: Form>(
     touch_out(kind);
     touch_out(size);
     let room = room_of(data, size);
-    touch_room(room);
     let value = Key::of(key)?.value(name(value)?.units()).inspect_err(|&e| {
         if e == Win32::FILE_NOT_FOUND {
             tell(kind, ty::NONE);
         }
     })?;
-    tell(kind, value.kind);
-    let shown = T::data(&value)?;
-    tell(size, shown.len() as u32);
-    if data.is_null() {
-        return Ok(());
-    }
-    value.put(&shown, room)?;
-    // A converted text that is not empty gets a NUL that it does not have, where there is
-    // room, and its size does not count it.
-    if matches!(shown, Data::Converted(_)) && shown.last().is_some_and(|&last| last != 0) && shown.len() < room.len() {
-        room.set(shown.len(), 0);
-    }
-    Ok(())
+    // The room is not looked at before there is a value for it (run B31).
+    keeping(value, |value| {
+        tell(kind, value.kind);
+        keeping(T::data(value)?, |shown| {
+            tell(size, shown.len() as u32);
+            if data.is_null() {
+                return Ok(());
+            }
+            value.put(shown, room)?;
+            // A converted text that is not empty gets a NUL that it does not have, where there
+            // is room, and its size does not count it.
+            let open = shown.last().is_some_and(|&last| last != 0);
+            if open && matches!(shown, Data::Converted(_)) && shown.len() < room.len() {
+                room.set(shown.len(), 0);
+            }
+            Ok(())
+        })
+        .1
+    })
+    .1
 }
 
 /// `LSTATUS RegQueryValueExW(HKEY hKey, LPCWSTR lpValueName, LPDWORD lpReserved,
@@ -403,7 +429,8 @@ struct Wanted {
 }
 
 impl Wanted {
-    fn get<T: Form>(self, key: HKey, sub: GuestPtr<T>, value: GuestPtr<T>) -> R<()> {
+    /// The value `value` of `sub` below `key`.
+    fn find<T: Form>(self, key: HKey, sub: GuestPtr<T>, value: GuestPtr<T>) -> R<Value> {
         let mut access = ka::QUERY_VALUE;
         if self.flags & rrf::SUBKEY_WOW6464KEY != 0 {
             access |= ka::WOW64_64KEY;
@@ -412,52 +439,61 @@ impl Wanted {
             access |= ka::WOW64_32KEY;
         }
         let (sub, value) = (name(sub)?, name(value)?);
-        let value = Key::of(key)?.at(sub.units(), access)?.value(value.units()).inspect_err(|&e| {
+        Key::of(key)?.at(sub.units(), access)?.value(value.units())
+    }
+
+    fn get<T: Form>(self, key: HKey, sub: GuestPtr<T>, value: GuestPtr<T>) -> R<()> {
+        let value = self.find(key, sub, value).inspect_err(|&e| {
             if e == Win32::FILE_NOT_FOUND {
                 tell(self.kind, ty::NONE);
             }
         })?;
-        self.answer::<T>(&value)
+        keeping(value, |value| self.answer::<T>(value)).1
     }
 
     fn answer<T: Form>(self, value: &Value) -> R<()> {
         let expand = value.kind == ty::EXPAND_SZ && self.flags & rrf::NOEXPAND == 0;
         let expanded = if expand { Some(env::expanded(value.text())?) } else { None };
-        let kind = if expand { ty::SZ } else { value.kind };
-        tell(self.kind, kind);
-        let (data, room) = (T::data(value)?, self.room.len());
-        let fits = !self.data.is_null() && data.len() <= room;
-        let (kept, whole) = terminated::<T>(kind, &data);
-        let needed = match &expanded {
-            // As large as what is stored, or as what it becomes when that is more.
-            Some(text) => data.len().max(T::expanded(text.units(), room, fits)),
-            None if fits => whole,
-            // One that does not fit is not looked at: it may need the NULs.
-            None => {
-                let nuls = if kind == ty::MULTI_SZ { 2 } else { usize::from(is_text(kind)) };
-                data.len() + nuls * size_of::<T>()
+        let given = keeping((T::data(value)?, expanded), |(data, expanded)| {
+            let (kind, room) = (if expand { ty::SZ } else { value.kind }, self.room.len());
+            tell(self.kind, kind);
+            let fits = !self.data.is_null() && data.len() <= room;
+            let (kept, whole) = terminated::<T>(kind, data);
+            let needed = match expanded {
+                // As large as what is stored, or as what it becomes when that is more. One that
+                // does not fit is expanded elsewhere, with room for a NUL more than it has.
+                Some(text) => {
+                    let room = if fits { room } else { data.len() + size_of::<T>() };
+                    data.len().max(T::expanded(text.units(), room))
+                }
+                None if fits => whole,
+                // One that does not fit is not looked at: it may need the NULs.
+                None => {
+                    let nuls = if kind == ty::MULTI_SZ { 2 } else { usize::from(is_text(kind)) };
+                    data.len() + nuls * size_of::<T>()
+                }
+            };
+            tell(self.size, needed as u32);
+            if !taken(self.flags, kind) {
+                return Err(UNSUPPORTED_TYPE);
             }
-        };
-        tell(self.size, needed as u32);
-        if !taken(self.flags, kind) {
-            return Err(UNSUPPORTED_TYPE);
-        }
-        if self.data.is_null() {
-            return Ok(());
-        }
-        value.put(&data, self.room)?;
-        if needed > room {
-            return Err(Win32::MORE_DATA);
-        }
-        match &expanded {
-            Some(text) => {
-                let (to, n) = (self.data.cast::<T>(), T::count(text.units()));
-                T::put(text.units(), to)?;
-                to.add(n).write(T::default());
+            if self.data.is_null() {
+                return Ok(());
             }
-            None => GuestSlice::new(self.data.add(kept), whole - kept).fill(0),
-        }
-        Ok(())
+            value.put(data, self.room)?;
+            let characters = GuestSlice::new(self.data.cast::<T>(), room / size_of::<T>());
+            match expanded {
+                Some(text) if needed > room => T::cut_expanded(text.units(), characters),
+                Some(text) => {
+                    T::put(text.units(), characters.ptr())?;
+                    characters.set(T::count(text.units()), T::default());
+                }
+                None if whole <= room => GuestSlice::new(self.data.add(kept), whole - kept).fill(0),
+                None => {}
+            }
+            if needed > room { Err(Win32::MORE_DATA) } else { Ok(()) }
+        });
+        given.1
     }
 }
 
@@ -479,7 +515,6 @@ fn get<T: Form>(
     touch_out(kind);
     touch_out(size);
     let room = room_of(data, size);
-    touch_room(room);
     Wanted { flags, kind, data, room, size }.get(key, sub, value).inspect_err(|_| {
         if flags & rrf::ZEROONFAILURE != 0 {
             room.fill(0);
@@ -520,7 +555,7 @@ pub extern "system" fn RegGetValueA(
 // ------------------------------------------------------------ several values
 
 /// The most values that are looked at; the NT call takes fewer (D305).
-const MOST_VALUES: u32 = 0x1_0000;
+const MOST_VALUES: u32 = 0xFFFF;
 
 /// The values that `RegQueryMultipleValues` is asked for.
 struct Several {
@@ -647,22 +682,28 @@ pub extern "system" fn RegQueryMultipleValuesA(
                 Err(e) => return Err(e),
             }
         };
-        let mut all: Bytes = with_room(0)?;
+        // The last one needs no room for the bytes that make its length a multiple of 4.
+        let (mut all, mut needed): (Bytes, _) = (with_room(0)?, 0);
         let mut places = with_room(entries.len())?;
         for entry in &entries {
-            let (from, n) = (entry.data_offset as usize / 2, entry.data_length as usize);
-            let data = GuestSlice::new(start_of(&values).add(from).cast::<u8>(), n);
-            let data: Bytes =
-                if is_text(entry.type_) { narrowed(&values[from..from + n / 2])? } else { copy_in(data, 0)? };
+            // A text may begin at an odd byte, behind data of an odd size.
+            let (from, n) =
+                (start_of(&values).cast::<u8>().add(entry.data_offset as usize), entry.data_length as usize);
+            let data: Bytes = if is_text(entry.type_) {
+                narrowed(&copy_in(GuestSlice::new(from.cast::<u16>(), n / 2), 0)?)?
+            } else {
+                copy_in(GuestSlice::new(from, n), 0)?
+            };
             places.push((all.len(), data.len()));
-            let end = (all.len() + data.len()).next_multiple_of(4);
+            needed = all.len() + data.len();
+            let end = needed.next_multiple_of(4);
             all.try_reserve(end - all.len()).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
             all.extend_from_slice(&data);
             all.resize(end, 0);
         }
-        if all.len() > room.len() {
-            let stored: u32 = entries.iter().map(|entry| entry.data_length.next_multiple_of(4)).sum();
-            total.write(stored.max(all.len() as u32));
+        if needed > room.len() {
+            let stored = entries.iter().fold(0, |at: u32, entry| at.next_multiple_of(4) + entry.data_length);
+            total.write(stored.max(needed as u32));
             return Err(Win32::MORE_DATA);
         }
         total.write(all.len() as u32);

@@ -217,16 +217,21 @@ fn enum_value<T: Form>(key: HKey, index: u32, to: Places<T>, reserved: GuestPtr<
     let data = T::data(&value)?;
     tell(to.kind, value.kind);
     tell(to.size, data.len() as u32);
-    // The name stays when only the data does not fit (run B30).
-    give(value.name(), name, to.name_size)?;
-    if to.data.is_null() {
-        return Ok(());
-    }
-    if data.len() > room.len() {
+    // The name stays when only the data does not fit (run B30), and the data when only the
+    // end of the name does not (run B31).
+    let named = if T::count(value.name()) < name.len() {
+        to.name_size.write(answer(value.name(), name)?);
+        true
+    } else if T::cut(value.name(), name)? {
+        false
+    } else {
         return Err(Win32::MORE_DATA);
+    };
+    let fits = to.data.is_null() || data.len() <= room.len();
+    if fits && !to.data.is_null() {
+        put(to.data, &data);
     }
-    put(room.ptr(), &data);
-    Ok(())
+    if named && fits { Ok(()) } else { Err(Win32::MORE_DATA) }
 }
 
 /// `LSTATUS RegEnumValueW(HKEY hKey, DWORD dwIndex, LPWSTR lpValueName,

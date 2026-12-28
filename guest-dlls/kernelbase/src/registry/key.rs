@@ -202,15 +202,12 @@ impl OpenKey {
     pub fn create_path(root: HKey, path: &[u16], new: &New<'_>) -> R<(OpenKey, u32)> {
         // The whole path first: the common case, and links and views stay the NT layer's.
         match OpenKey::create(root, path, new) {
-            Err(Win32::FILE_NOT_FOUND | Win32::PATH_NOT_FOUND) => {}
+            // No keys are made above a link (run B31).
+            Err(Win32::FILE_NOT_FOUND | Win32::PATH_NOT_FOUND) if new.options & ko::CREATE_LINK == 0 => {}
             made => return made,
         }
-        // Only the key itself is a link; the keys above it are ones that it is below.
-        let above = New {
-            access: ka::CREATE_SUB_KEY | new.access & ka::WOW64_RES,
-            options: new.options & !ko::CREATE_LINK,
-            ..New::default()
-        };
+        let access = ka::CREATE_SUB_KEY | new.access & ka::WOW64_RES;
+        let above = New { access, options: new.options, ..New::default() };
         let mut parent: Option<OpenKey> = None;
         let mut names = path.split(|&c| c == BACKSLASH).filter(|name| !name.is_empty()).peekable();
         while let Some(name) = names.next() {

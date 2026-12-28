@@ -660,26 +660,32 @@ static void k_classes(void) {
 }
 static void k_link(void) {
     HKEY link = NULL, k = NULL;
+    LSTATUS(NTAPI * delete_key)(HANDLE) = (void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtDeleteKey");
     fresh();
     LSTATUS r = RegCreateKeyExW(key, L"above\\link", 0, NULL, REG_OPTION_VOLATILE | REG_OPTION_CREATE_LINK,
                                 KEY_ALL_ACCESS | KEY_CREATE_LINK, NULL, &link, NULL);
     printf("K-link: a link below a key that is not there: %ld\n", r);
-    check(!r, "K-link a link");
+    check(r == ERROR_FILE_NOT_FOUND, "K-link no keys above a link");
     r = RegOpenKeyExW(key, L"above", 0, KEY_ALL_ACCESS, &k);
     printf("K-link: the key above it: %ld\n", r);
-    check(!r, "K-link the key above it is no link");
-    // The value that makes a link lead somewhere is one like others in a key that is none.
-    static const WCHAR there[] = L"\\Registry\\Machine\\Software\\Microsoft";
-    r = RegSetValueExW(k, L"SymbolicLinkValue", 0, REG_LINK, (BYTE *)there, sizeof there - 2);
-    printf("K-link: its value SymbolicLinkValue: %ld\n", r);
-    RegCloseKey(k);
-    r = RegOpenKeyExW(key, L"above\\link", REG_OPTION_OPEN_LINK, KEY_READ, &k);
-    printf("K-link: the link below it: %ld\n", r);
-    check(!r, "K-link the key above it leads nowhere else");
-    RegCloseKey(k);
+    check(r == ERROR_FILE_NOT_FOUND, "K-link the key above it");
+    // Windows leaves a link there that leads nowhere, and that RegDeleteTree cannot delete
+    // (run B31).
+    r = RegOpenKeyExW(key, L"above", REG_OPTION_OPEN_LINK, KEY_ALL_ACCESS, &k);
+    printf("observe K-link: a link above it: %ld\n", r);
+    if (!r)
+        delete_key(k), RegCloseKey(k);
+    // One whose key above is there.
+    RegCreateKeyExW(key, L"above", 0, NULL, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, NULL, &k, NULL), RegCloseKey(k);
+    r = RegCreateKeyExW(key, L"above\\link", 0, NULL, REG_OPTION_VOLATILE | REG_OPTION_CREATE_LINK,
+                        KEY_ALL_ACCESS | KEY_CREATE_LINK, NULL, &link, NULL);
+    printf("K-link: a link below a key that is there: %ld\n", r);
+    check(!r, "K-link a link");
     printf("K-link: the link, which leads nowhere: %ld\n", RegOpenKeyExW(key, L"above\\link", 0, KEY_READ, &k));
-    printf("K-link: the link itself: %ld\n", RegOpenKeyExW(key, L"above\\link", REG_OPTION_OPEN_LINK, KEY_READ, &k));
-    LSTATUS(NTAPI * delete_key)(HANDLE) = (void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtDeleteKey");
+    r = RegOpenKeyExW(key, L"above\\link", REG_OPTION_OPEN_LINK, KEY_READ, &k);
+    printf("K-link: the link itself: %ld\n", r);
+    if (!r)
+        RegCloseKey(k);
     delete_key(link);
     RegCloseKey(link);
     gone();
@@ -796,6 +802,34 @@ static void k_ask(void) {
         sprintf(what, "K-ask: RegQueryMultipleValuesA(%d), %lu", room, one_a.ve_valuelen);
         bytes(what, r, n, text);
     }
+    // A text behind data of an odd size.
+    RegSetValueExW(key, L"odd", 0, REG_BINARY, (BYTE *)"abc", 3);
+    VALENTA two[2] = {{.ve_valuename = (char *)"odd"}, {.ve_valuename = (char *)"name"}};
+    for (int room = 6; room < 16; room += 3) {
+        memset(text, '-', sizeof text), n = room, two[1].ve_valuelen = 99;
+        LSTATUS r = RegQueryMultipleValuesA(key, two, 2, text, &n);
+        sprintf(what, "K-ask: RegQueryMultipleValuesA(odd and text, %d), %lu", room, two[1].ve_valuelen);
+        bytes(what, r, n, text);
+    }
+    VALENTW two_w[2] = {{.ve_valuename = (WCHAR *)L"odd"}, {.ve_valuename = (WCHAR *)L"name"}};
+    memset(d, '-', sizeof d), n = 40;
+    LSTATUS r_w = RegQueryMultipleValuesW(key, two_w, 2, (WCHAR *)d, &n);
+    bytes("K-ask: RegQueryMultipleValuesW(odd and text)", r_w, n, (char *)d);
+    // Places that nobody may touch, when there is nothing for them or when it does not fit.
+    n = 3;
+    SAY_KEY("K-ask: RegQueryValueExW(short, nowhere)", RegQueryValueExW(key, L"name", NULL, NULL, nowhere, &n));
+    n = 3;
+    SAY_KEY("K-ask: RegQueryValueExA(short, nowhere)", RegQueryValueExA(key, "name", NULL, NULL, nowhere, &n));
+    n = 40;
+    SAY_KEY("K-ask: RegGetValueW(missing, nowhere)", RegGetValueW(key, NULL, L"missing", RRF_RT_ANY, NULL, nowhere, &n));
+    n = 40;
+    SAY_KEY("K-ask: RegGetValueA(missing, nowhere)", RegGetValueA(key, NULL, "missing", RRF_RT_ANY, NULL, nowhere, &n));
+    n = 40, m = 40;
+    SAY_KEY("K-ask: RegEnumValueW(9, nowhere)", RegEnumValueW(key, 9, (WCHAR *)nowhere, &n, NULL, NULL, nowhere, &m));
+    n = 40, m = 40;
+    SAY_KEY("K-ask: RegEnumKeyExW(9, nowhere)", RegEnumKeyExW(key, 9, (WCHAR *)nowhere, &n, NULL, NULL, NULL, NULL));
+    SAY_KEY("K-ask: RegQueryValueExW(missing, size nowhere)", RegQueryValueExW(key, L"missing", NULL, NULL, d, (DWORD *)nowhere));
+    SAY_KEY("K-ask: RegQueryValueExW(missing, type nowhere)", RegQueryValueExW(key, L"missing", NULL, (DWORD *)nowhere, NULL, NULL));
     static VALENTW many[70000];
     static BYTE all[700000];
     for (int i = 0; i < 70000; i++)

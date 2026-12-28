@@ -15,6 +15,9 @@
 #include <wchar.h>
 
 #include "fault_code.h"
+#ifdef __i386__
+#include "seh32.h"
+#endif
 
 static int failures;
 
@@ -86,6 +89,21 @@ static inline void on_touch(BYTE *page, void (*f)(void)) {
     VirtualProtect(page, 4096, PAGE_NOACCESS, &old);
 }
 
+// `f(which)` in a `__try`, whose handler unwinds the frames of the call: the exception.
+static inline DWORD guarded(void (*f)(int), int which) {
+#ifdef __i386__
+    struct frame32 frame;
+    if (GUARD32(frame))
+        f(which);
+    unguard32(&frame);
+    return frame.code;
+#else
+    DWORD code = 0;
+    FAULT_CODE(code, f(which));
+    return code;
+#endif
+}
+
 // What `n` calls of `f(which)`, each with a bad pointer, leave behind.
 static inline void leaves(const char *part, const char *name, void (*f)(int), int which) {
     SIZE_T before = 0;
@@ -93,7 +111,7 @@ static inline void leaves(const char *part, const char *name, void (*f)(int), in
     for (int i = 0; i < 110; i++) {
         if (i == 10)
             before = heap_blocks(), open = handles();
-        FAULT_CODE(code, f(which));
+        code |= guarded(f, which);
     }
     int blocks = (int)(heap_blocks() - before), more = (int)(handles() - open);
     if (!code)
