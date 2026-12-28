@@ -4,9 +4,10 @@
 // M11, D1491: what the typing of oleaut32's font and picture found. Each part
 // runs in a process of its own, which has twenty seconds (m11_typed.h).
 //
-// The answers of Windows are those of native run D24 (52278536349,
-// m11_typed_font_probe and m11_typed_picture_probe). `ours` is what we do and
-// Windows does not, or has not shown.
+// The answers of Windows are those of native runs D24 (52278536349,
+// m11_typed_font_probe and m11_typed_picture_probe) and D25 (52299831369, this
+// program and m11_typed_controls_probe). `ours` is what we do and Windows does
+// not, or has not shown.
 #include "m11_typed.h"
 #include <ocidl.h>
 #include <oleauto.h>
@@ -144,6 +145,8 @@ static void told(void) {
     IFont_put_Name(font, (BSTR)L"Courier New"), called("a-name", "n1:0 n2:0 e1:9Name");
     IFont_put_Name(font, (BSTR)L"Courier New"), called("the-same-name", "");
     IFont_put_Italic(font, FALSE), called("the-same-flag", "");
+    // Of "bold" they always do (run r2, 52106714478).
+    IFont_put_Bold(font, FALSE), called("not-bold-as-before", "n1:3 n2:3 e1:9Bold");
     IFont_put_Weight(font, 401), called("a-weight", "n1:7 n2:7 e1:9Weight");
     IFont_put_Size(font, (CY){.int64 = 120001}), called("a-size", "n1:2 n2:2 e1:9Size");
     result("a-wrong-charset", IFont_put_Charset(font, 300), CTL_E_INVALIDPROPERTYVALUE), called("of-it", "");
@@ -223,7 +226,12 @@ static void values(void) {
         IFont_put_Weight(font, 400);
         snprintf(what, sizeof what, "put-weight-%d", w[i].put);
         result(what, IFont_put_Weight(font, w[i].put), w[i].hr);
-        expect("  what-there-is", weight_of() == w[i].get && logfont(font).lfWeight == w[i].handle);
+        const SHORT get = weight_of();
+        const LONG handle = logfont(font).lfWeight;
+        printf("  it says %d, its handle %ld\n", get, handle);
+        // What a refused one leaves Windows has answered in two ways.
+        if (w[i].hr) ours("  what-there-is", get == w[i].get && handle == w[i].handle);
+        else expect("  what-there-is", get == w[i].get && handle == w[i].handle);
     }
     static const struct { LONGLONG put; HRESULT hr; LONG get; } s[] = {
         {1, S_OK, 15000}, {0, CTL_E_INVALIDPROPERTYVALUE, 15000}, {-120000, CTL_E_INVALIDPROPERTYVALUE, 15000}, {82500, S_OK, 82500},
@@ -238,6 +246,19 @@ static void values(void) {
     result("ratio-0", IFont_SetRatio(font, 0, 2540), E_FAIL);
     result("ratio-of-0", IFont_SetRatio(font, 96, 0), E_FAIL);
     result("no-context", IFont_SetHdc(font, NULL), S_OK);
+    result("no-context-at-all", IFont_SetHdc(font, nowhere), S_OK);
+    expect("the-height-stays", logfont(font).lfHeight == -11);
+    result("a-ratio-below-0", IFont_SetRatio(font, -96, 2540), S_OK), expect("a-pixel", logfont(font).lfHeight == -1);
+    // "Bold" is a weight that is written whatever there was.
+    static const struct { SHORT was; BOOL bold; LONG is; } b[] = {{800, TRUE, 700}, {300, FALSE, 400}, {300, TRUE, 700}, {800, FALSE, 400}, {400, 2, 700}};
+    for (size_t i = 0; i < COUNT(b); i++) {
+        IFont_put_Weight(font, b[i].was), IFont_put_Bold(font, b[i].bold);
+        expect("bold", logfont(font).lfWeight == b[i].is);
+    }
+    // Of the others the lowest bit counts.
+    BOOL is = 9;
+    IFont_put_Italic(font, 2), IFont_get_Italic(font, &is), expect("italic-of-2", !is && !logfont(font).lfItalic);
+    IFont_put_Italic(font, -1), IFont_get_Italic(font, &is), expect("italic-of--1", is && logfont(font).lfItalic);
 }
 /// A font's name is that of the font which GDI has for it. Where there is no Arial
 /// it stays what the program said.
@@ -267,6 +288,9 @@ static void streams(void) {
     memcpy(b, abcd, sizeof b), b[0] = 2;
     result("version-2", load_into(saver, b, sizeof b), E_FAIL);
     result("a-short-name", load_into(saver, abcd, 13), E_FAIL);
+    static BYTE longer[11 + 32] = {1, 0, 0, 0, 0x90, 1, 0xC0, 0xD4, 1, 0, 32};
+    memset(longer + 11, 'A', 32);
+    result("a-name-of-32", load_into(saver, longer, sizeof longer), E_FAIL);
     expect("it-stays", size_of(font) == 75000);
     memcpy(b, abcd, sizeof b), b[4] = 0x26, b[5] = 2;
     load_into(saver, b, sizeof b), expect("550-is-bold-here", weight_of() == 700);
@@ -322,7 +346,8 @@ static void measured(int r UNUSED) {
 static void metrics_race(void) {
     a_font(), IFont_put_Size(font, (CY){.int64 = 400000}), logfont(font);
     together(3000, resizes, measured, NULL, NULL);
-    printf("wrong: %ld\n", bad), expect("each-is-this-font's", bad == 0);
+    // 22 are another font's on Windows.
+    printf("wrong: %ld\n", bad), ours("each-is-this-font's", bad == 0);
 }
 
 // ------------------------------------------------------------ pictures
@@ -393,22 +418,24 @@ static void saves_it(int r UNUSED) {
     if (saved(pic, TRUE, NULL, 0) != sizeof bmp) InterlockedIncrement(&bad);
 }
 static void still_there(int r UNUSED) { gone += GetObjectType(handle_of(pic)) != OBJ_BITMAP; }
-static void picture_race(void (*a)(int), void (*b)(int)) {
+static void picture_race(void (*a)(int), void (*b)(int), int windows) {
     DWORD *px;
     a_picture(), mine[0] = surface(&px), mine[1] = CreateCompatibleDC(NULL);
     draws(pic, mine[0]), seen = px;
     const LONG before = objects();
     together(4000, a, b, NULL, still_there);
     printf("wrong: %ld, its bitmap gone: %ld, more objects: %ld\n", bad, gone, objects() - before);
-    expect("every-call-worked", bad == 0);
+    if (windows) expect("every-call-worked", bad == 0);
+    else ours("every-call-worked", bad == 0);
     expect("its-bitmap-is-there", gone == 0);
     ours("nothing-is-left-behind", objects() == before);
 }
 /// "It changed" does not bring back a bitmap that a load has destroyed.
-static void race_changed(void) { picture_race(loads_it, changes_it); }
-static void race_load(void) { picture_race(loads_it, draws_it); }
-static void race_loads(void) { picture_race(loads_it, loads_it); }
-static void race_save(void) { picture_race(loads_it, saves_it); }
+static void race_changed(void) { picture_race(loads_it, changes_it, 1); }
+static void race_load(void) { picture_race(loads_it, draws_it, 1); }
+static void race_loads(void) { picture_race(loads_it, loads_it, 1); }
+/// Windows refuses 55 of 4000, and leaves 487 GDI objects.
+static void race_save(void) { picture_race(loads_it, saves_it, 0); }
 
 static HGDIOBJ first[2];
 static LONG lost;
@@ -452,8 +479,9 @@ static void selected(void) {
     expect("moved", was == dc && IS_IN(other) && !IS_IN(dc) && GetCurrentObject(dc, OBJ_BITMAP) == before);
     result("again", IPicture_SelectPicture(pic, other, NULL, NULL), S_OK);
     const HANDLE old = handle_of(pic);
+    const LONG there = objects();
     load_into(saver, &bmp, sizeof bmp);
-    expect("a-load-destroys-it", !GetObjectType(old) && GetCurrentObject(other, OBJ_BITMAP) != old);
+    expect("a-load-destroys-it", objects() == there && GetCurrentObject(other, OBJ_BITMAP) != old);
     IPicture_SelectPicture(pic, dc, NULL, NULL);
     const HANDLE last = handle_of(pic);
     IPersistStream_Release(saver);
@@ -502,7 +530,9 @@ static void metafiles(void) {
     result("draw", draws(p, to), S_OK), GdiFlush();
     is_drawn("black", px, 3);
     expect("its-file", saved(p, FALSE, back, sizeof back) == (LONG)n + 22 && !memcmp(b, back, n + 22));
-    expect("made-anew-it-loads", saved(p, TRUE, back, sizeof back) >= (LONG)n + 22 && loads(back, n + 22, &q) == S_OK);
+    // Windows' has 20 bytes more than the first.
+    const LONG anew = saved(p, TRUE, back, sizeof back);
+    expect("made-anew-it-loads", anew >= (LONG)n + 22 && loads(back, (ULONG)anew, &q) == S_OK);
     result("without-its-header", loads(b + 22, n, &p), E_FAIL);
     b[20] ^= 1, result("a-wrong-checksum", loads(b, n + 22, &p), S_OK);
     n = GetEnhMetaFileBits(an_enhanced(), sizeof b, b);
@@ -517,9 +547,11 @@ static void metafiles(void) {
     shows("its-size", p, PICTYPE_METAFILE, 2540, 1270);
     PatBlt(to, 0, 0, 8, 8, WHITENESS), result("draw", draws(p, to), S_OK), GdiFlush();
     is_drawn("black", px, 3);
-    expect("saved", saved(p, TRUE, back, sizeof back) == 100 && back[0] == 0xD7 && back[1] == 0xCD);
+    const LONG whole = saved(p, TRUE, back, sizeof back);
+    expect("saved", back[0] == 0xD7 && back[1] == 0xCD), ours("no-more-than-it-has", whole == 100);
     IPicture_Release(p);
-    expect("and-destroyed", !GetMetaFileBitsEx(m, 0, NULL));
+    // D24 has it gone, D25 not.
+    ours("and-destroyed", !GetMetaFileBitsEx(m, 0, NULL));
 }
 /// An own handle is destroyed with the picture, also when there was no such
 /// interface; one of the program's is not.
@@ -541,6 +573,108 @@ static void owned(void) {
         }
     }
 }
+/// The same of bitmaps and palettes, by the number of GDI objects.
+static void owned_objects(void) {
+    LOGPALETTE l = {0x300, 1, {{1, 2, 3, 0}}};
+    // Windows' first picture makes one or two for itself.
+    a_picture(), IPersistStream_Release(saver), IPicture_Release(pic);
+    for (int k = 0; k < 8; k++) {
+        const int own = k & 1, palette = k >> 1 & 1, refused = k >> 2 & 1;
+        const LONG before = objects();
+        for (int i = 0; i < 20; i++) {
+            IPicture *p = NULL;
+            PICTDESC d = {sizeof d, PICTYPE_BITMAP, {.bmp = {CreateBitmap(5, 4, 1, 1, NULL), palette ? CreatePalette(&l) : NULL}}};
+            OleCreatePictureIndirect(&d, refused ? &IID_IStream : &IID_IPicture, own, (void **)&p);
+            if (p) IPicture_Release(p);
+        }
+        const LONG more = objects() - before, want = own ? 0 : palette ? 40 : 20;
+        printf("own %d, a palette %d, refused %d: %ld more\n", own, palette, refused, more);
+        expect("as-many-as-the-program-has", more >= want && more <= want + 2);
+    }
+}
+/// Which file is saved, and when there is none.
+static void files(void) {
+    BYTE b[256];
+    HDC dc = CreateCompatibleDC(NULL);
+    a_picture(), IPicture_SelectPicture(pic, dc, NULL, NULL);
+    SetPixel(dc, 0, 0, RGB(0x99, 0x88, 0x77)), GdiFlush();
+    result("changed", IPicture_PictureChanged(pic), S_OK);
+    expect("the-file-stays", saved(pic, FALSE, b, sizeof b) == sizeof bmp && !memcmp(b, &bmp, sizeof bmp));
+    expect("a-copy-has-the-pixel", saved(pic, TRUE, b, sizeof b) == sizeof bmp && b[54 + 12] == 0x77);
+    IPicture_put_KeepOriginalFormat(pic, FALSE);
+    IStream *s = stream_of("", 0);
+    LONG n = 7;
+    result("not-kept", IPicture_SaveAsFile(pic, s, FALSE, &n), E_FAIL);
+    expect("a-copy-is-made", saved(pic, TRUE, b, sizeof b) == sizeof bmp && b[54 + 12] == 0x77);
+    // A cursor is saved as an icon.
+    BYTE file[22 + 40 + 8 + 64] = {0, 0, 2, 0, 1, 0, 8, 8, 0, 0, 3, 0, 2, 0, 112, 0, 0, 0, 22};
+    BITMAPINFOHEADER h = {40, 8, 16, 1, 1, 0, 0, 0, 0, 0, 0};
+    IPicture *p;
+    static const BYTE icon[] = {0, 0, 1, 0, 1, 0, 8, 8};
+    memcpy(file + 22, &h, 40), file[66] = file[67] = file[68] = 0xFF, memset(file + 70, 0xF0, 64);
+    result("a-cursor", loads(file, sizeof file, &p), S_OK);
+    expect("its-file", saved(p, FALSE, b, sizeof b) == sizeof file && !memcmp(b, file, sizeof file));
+    expect("a-copy-is-an-icon", saved(p, TRUE, b, sizeof b) > 22 && !memcmp(b, icon, sizeof icon) && !(b[10] | b[11] | b[12] | b[13]));
+    PICTDESC d = {sizeof d, PICTYPE_ICON, {.icon = {CreateIcon(NULL, 8, 8, 1, 1, bmp.bits, bmp.bits)}}};
+    BOOL keep = 9;
+    OLE_HANDLE pal = 9;
+    OleCreatePictureIndirect(&d, &IID_IPicture, TRUE, (void **)&p);
+    IPicture_get_KeepOriginalFormat(p, &keep), expect("the-program's-icon-has-no-file", !keep);
+    result("its-palette", IPicture_get_hPal(p, &pal), E_FAIL), expect("is-0", !pal);
+}
+static HRESULT picture_of(const WCHAR *path) {
+    IPicture *p = nowhere;
+    HRESULT hr = OleLoadPicturePath((LPOLESTR)path, NULL, 0, 0, &IID_IPicture, (void **)&p);
+    if (!hr) IPicture_Release(p);
+    return hr;
+}
+static HRESULT file_of(VARTYPE t, const WCHAR *path, IDispatch **d) {
+    VARIANT v = {{{.vt = t}}};
+    if (t == VT_BSTR) V_BSTR(&v) = SysAllocString(path);
+    if (t == VT_ERROR) V_ERROR(&v) = DISP_E_PARAMNOTFOUND;
+    *d = nowhere;
+    HRESULT hr = OleLoadPictureFile(v, d);
+    VariantClear(&v);
+    return hr;
+}
+static void paths(void) {
+    WCHAR folder[MAX_PATH], text[2 * MAX_PATH], *c;
+    DWORD n;
+    IDispatch *d;
+    GetTempPathW(MAX_PATH, folder), SetCurrentDirectoryW(folder);
+    HANDLE f = CreateFileW(L"m11 typed picture.bmp", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    WriteFile(f, &bmp, sizeof bmp, &n, NULL), CloseHandle(f);
+    swprintf(text, COUNT(text), L"%lsm11 typed picture.bmp", folder), result("a-path", picture_of(text), S_OK);
+    result("a-file", file_of(VT_BSTR, text, &d), S_OK), IDispatch_Release(d);
+    swprintf(text, COUNT(text), L"%lsm11%%20typed%%20picture.bmp", folder), result("a-path-with-%20", picture_of(text), S_OK);
+    swprintf(text, COUNT(text), L"file:///%lsm11%%20typed%%20picture.bmp", folder), result("a-url", picture_of(text), S_OK);
+    for (c = text; *c; c++) *c = *c == '\\' ? '/' : *c;
+    result("a-url-with-slashes", picture_of(text), S_OK);
+    result("a-name-alone", picture_of(L"m11 typed picture.bmp"), INET_E_UNKNOWN_PROTOCOL);
+    result("no-text", picture_of(L""), INET_E_UNKNOWN_PROTOCOL);
+    result("no-such-file", file_of(VT_BSTR, L"C:\\no such picture.bmp", &d), 0x800A0035), expect("the-place-stays", d == nowhere);
+    static const VARTYPE none[] = {VT_BSTR, VT_ERROR, VT_EMPTY};
+    for (int i = 0; i < 3; i++) {
+        result("no-file", file_of(none[i], L"", &d), S_OK), expect("is-a-picture", d && d != nowhere);
+        if (d && d != nowhere) IDispatch_Release(d);
+    }
+    DeleteFileW(L"m11 typed picture.bmp");
+}
+static void class_objects(void) {
+    typedef HRESULT(WINAPI * GetClass)(REFCLSID, REFIID, void **);
+    GetClass get = (GetClass)(void *)GetProcAddress(GetModuleHandleW(L"oleaut32.dll"), "DllGetClassObject");
+    static const GUID nobody = {0x12345678, 0x1234, 0x1234, {1, 2, 3, 4, 5, 6, 7, 8}}, automation = {0x00020424, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+    void *p = nowhere;
+    result("nobody's", get(&nobody, &IID_IClassFactory, &p), CLASS_E_CLASSNOTAVAILABLE), expect("is-none", !p);
+    // Those of the proxies are there, and no class factories.
+    result("automation's", get(&automation, &IID_IClassFactory, &p), E_NOINTERFACE);
+    result("IDispatch's", get(&IID_IDispatch, &IID_IClassFactory, &p), E_NOINTERFACE);
+    result("IFont's", get(&IID_IFont, &IID_IClassFactory, &p), E_NOINTERFACE);
+    IConnectionPointContainer *c = NULL;
+    IEnumConnectionPoints *e = nowhere;
+    a_font(), IFont_QueryInterface(font, &IID_IConnectionPointContainer, (void **)&c);
+    result("no-list-of-points", IConnectionPointContainer_EnumConnectionPoints(c, &e), E_NOTIMPL);
+}
 static void palettes(void) {
     LOGPALETTE l = {0x300, 1, {{1, 2, 3, 0}}};
     HPALETTE a = CreatePalette(&l);
@@ -549,9 +683,10 @@ static void palettes(void) {
     result("none", IPicture_get_hPal(pic, &h), S_OK), expect("is-0", h == 0);
     result("one", IPicture_set_hPal(pic, (OLE_HANDLE)(ULONG_PTR)a), S_OK);
     result("get", IPicture_get_hPal(pic, &h), S_OK), expect("that-one", h == (OLE_HANDLE)(ULONG_PTR)a);
-    result("none-again", IPicture_set_hPal(pic, 0), S_OK), expect("it-is-the-program's", GetObjectType(a) == OBJ_PAL);
+    WORD entries = 0;
+    result("none-again", IPicture_set_hPal(pic, 0), S_OK), expect("it-is-the-program's", GetObjectW(a, sizeof entries, &entries) && entries == 1);
     IPicture_set_hPal(pic, (OLE_HANDLE)(ULONG_PTR)a), IPersistStream_Release(saver), IPicture_Release(pic);
-    expect("after-the-picture-too", GetObjectType(a) == OBJ_PAL);
+    ours("after-the-picture-too", GetObjectW(a, sizeof entries, &entries) != 0);
 }
 /// A picture's listeners hear that it changed, and nothing else.
 static void picture_told(void) {
@@ -607,7 +742,8 @@ static const Part parts[] = {
     {"values", values, 0}, {"realized", realized, 0}, {"streams", streams, 0}, {"dispatch", dispatch, 0},
     {"metrics-nowhere", metrics_nowhere, 0}, {"metrics-race", metrics_race, 0}, {"race-changed", race_changed, 0},
     {"race-load", race_load, 0}, {"race-loads", race_loads, 1}, {"race-save", race_save, 0}, {"race-select", race_select, 0},
-    {"selected", selected, 0}, {"metafiles", metafiles, 0}, {"owned", owned, 0}, {"palettes", palettes, 0},
+    {"selected", selected, 0}, {"metafiles", metafiles, 0}, {"owned", owned, 0}, {"owned-objects", owned_objects, 0}, {"files", files, 0}, {"paths", paths, 0},
+    {"class-objects", class_objects, 0}, {"palettes", palettes, 0},
     {"picture-told", picture_told, 0}, {"saves-nowhere", saves_nowhere, 0}, {"refused", refused, 0},
 };
 int main(int argc, char **argv) {

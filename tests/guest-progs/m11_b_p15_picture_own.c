@@ -6,10 +6,11 @@
 // the original file, palettes, icon and cursor files as they are saved, files
 // on disk and damaged ones. In native
 // run r2 (52106714478) Windows faulted in this program before it had
-// written a line, most likely for a NULL that is no longer here: it confirms
-// nothing of this but what is marked r2, by its m11_b_p15_picture. Native run
-// D24 has all of it (D1491).
+// written a line. Native runs D24 (52278536349) and D25 (52299831369) have all of
+// it, and what is here is what they answered (D1491). With an argument it checks
+// what is minwine's own as well.
 #include "m11_b_p15_check.h"
+static int by_us;
 
 #pragma pack(push, 1)
 static const struct {
@@ -74,7 +75,8 @@ static void creating(void) {
     LONG n = 0;
     memset(&d, 0, sizeof d);
     d.cbSizeofstruct = sizeof d;
-    check_hr("no place", OleCreatePictureIndirect(&d, &IID_IPicture, FALSE, NULL), E_POINTER);
+    // Windows faults.
+    if (by_us) check_hr("no place", OleCreatePictureIndirect(&d, &IID_IPicture, FALSE, NULL), E_POINTER);
     check_hr("no such interface", OleCreatePictureIndirect(&d, &IID_IStream, FALSE, &none), E_NOINTERFACE);
     check("and nothing either", none == NULL);
     d.picType = 5;
@@ -161,7 +163,8 @@ static void original(void) {
     IPicture_put_KeepOriginalFormat(p, FALSE);
     IPicture_get_KeepOriginalFormat(p, &keep);
     check("not kept any more", keep == FALSE);
-    check("it is made anew", saved_size(p, FALSE, back, sizeof back) == sizeof bmp && !memcmp(back + 54, bmp.bits, sizeof bmp.bits));
+    check("there is no file any more", saved_size(p, FALSE, NULL, 0) == -2);
+    check("a copy can be made", saved_size(p, TRUE, back, sizeof back) == sizeof bmp && !memcmp(back + 54, bmp.bits, sizeof bmp.bits));
     IPicture_Release(p);
     load(more, sizeof more, 0, TRUE, &p);
     IPicture_get_KeepOriginalFormat(p, &keep);
@@ -197,13 +200,15 @@ static void damaged(void) {
     for (unsigned i = 0; i < ARRAYSIZE(all); i++) {
         memcpy(b, &bmp, sizeof bmp);
         b[all[i].at] = all[i].value;
-        check_hr(all[i].what, load(b, sizeof b, 0, FALSE, &p), CTL_E_INVALIDPICTURE);
+        // Windows takes one without a width.
+        if (by_us || all[i].at != 18) check_hr(all[i].what, load(b, sizeof b, 0, FALSE, &p), CTL_E_INVALIDPICTURE);
     }
     memcpy(b, &bmp, sizeof bmp);
     b[10] = 255;
     check_hr("an offset past the end", load(b, sizeof b, 0, FALSE, &p), E_INVALIDARG);
     static const BYTE gif[] = {'G', 'I', 'F', '8', '9', 'a', 4, 0, 2, 0, 0, 0, 0, 0x2C, 0, 0, 0, 0, 4, 0, 2, 0, 0, 9};
-    check_hr("a GIF without colours and pixels", load(gif, sizeof gif, 0, FALSE, &p), CTL_E_INVALIDPICTURE);
+    // Windows takes it.
+    if (by_us) check_hr("a GIF without colours and pixels", load(gif, sizeof gif, 0, FALSE, &p), CTL_E_INVALIDPICTURE);
     static const BYTE ico[] = {0, 0, 1, 0, 1, 0, 8, 8, 0, 0, 1, 0, 24, 0, 255, 255, 0, 0, 22, 0, 0, 0};
     check_hr("an icon past the end", load(ico, sizeof ico, 0, FALSE, &p), E_UNEXPECTED);
     static const BYTE std[] = {0x6C, 0x74, 0, 0, 0xFF, 0xFF, 0xFF, 0x7F, 'B', 'M'};
@@ -234,7 +239,7 @@ static void icons(void) {
     check("the file is kept", saved_size(p, FALSE, file, sizeof file) == sizeof cursor && !memcmp(file, &cursor, sizeof cursor));
     IPicture_put_KeepOriginalFormat(p, FALSE);
     LONG n = saved_size(p, TRUE, file, sizeof file);
-    check("one is made of the handle", n > 22 && file[2] == 2 && file[6] == 8 && file[10] == 3 && file[12] == 5);
+    check("one is made of the handle", n > 22 && file[2] == 1 && file[6] == 8 && !file[10] && !file[12]);
     check_hr("which loads", load(file, (ULONG)n, 0, TRUE, &q), S_OK);
     check("and is the same", q && saved_size(q, TRUE, again, sizeof again) == n && !memcmp(file, again, (size_t)n));
     if (q) IPicture_Release(q);
@@ -250,7 +255,8 @@ static void changed(void) {
     SetPixel(dc, 0, 0, RGB(9, 8, 7));
     check("the file is still the first", saved_size(p, FALSE, file, sizeof file) == sizeof bmp && file[54 + 12] == 10);
     check_hr("changed", IPicture_PictureChanged(p), S_OK);
-    check("now it has the pixel", saved_size(p, FALSE, file, sizeof file) == sizeof bmp && file[54 + 12] == 7 && file[54 + 14] == 9);
+    check("it still is", saved_size(p, FALSE, file, sizeof file) == sizeof bmp && file[54 + 12] == 10);
+    check("a copy has the pixel", saved_size(p, TRUE, file, sizeof file) == sizeof bmp && file[54 + 12] == 7 && file[54 + 14] == 9);
     HDC now = NULL;
     IPicture_get_CurDC(p, &now);
     check("and stays selected", now == dc && GetPixel(dc, 0, 0) == RGB(9, 8, 7));
@@ -309,7 +315,7 @@ static void on_disk(void) {
     DeleteFileW(path);
     e = d;
     check_hr("no file", OleLoadPictureFile(v, &e), CTL_E_FILENOTFOUND);
-    check("nothing either", e == NULL);
+    check("the place stays as it was", e == d);
     q = p;
     check_hr("no path", OleLoadPicturePath(path, NULL, 0, 0, &IID_IPicture, (void **)&q), INET_E_RESOURCE_NOT_FOUND);
     check("nothing there", q == NULL);
@@ -320,7 +326,9 @@ static void on_disk(void) {
     IPicture_Release(p);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    (void)argv;
+    by_us = argc > 1;
     CoInitialize(NULL);
     creating();
     errors();

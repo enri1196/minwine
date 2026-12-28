@@ -6,9 +6,11 @@
 // handles that fonts share, damaged streams and oleaut32's own class objects.
 // In native run r2
 // (52106714478) Windows faulted in this program before it had written a line,
-// most likely for a NULL that is no longer here: it confirms nothing of this
-// but the weights, by its m11_b_p15_font. Native run D24 has all of it (D1491).
+// most likely for a NULL that is no longer here. Native runs D24 (52278536349)
+// and D25 (52299831369) have all of it, and what is here is what they answered
+// (D1491). With an argument it checks what is minwine's own as well.
 #include "m11_b_p15_check.h"
+static int by_us;
 
 static IFont *make(const WCHAR *name, LONGLONG size) {
     FONTDESC d = {sizeof d, (LPOLESTR)name, {{0}}, 400, 0, FALSE, FALSE, FALSE};
@@ -137,10 +139,17 @@ static void contexts(void) {
     SetViewportExtEx(dc, 96, 96, NULL);
     check_hr("a context in twips", IFont_SetHdc(f, dc), S_OK);
     LONG h = height(f);
-    check("the height is in twips", h <= -238 && h >= -242);
+    check("the height stays in pixels", h == -16);
     SetMapMode(dc, MM_TEXT);
     check_hr("a context in pixels", IFont_SetHdc(f, dc), S_OK);
-    check("the height is in pixels", height(f) == -16);
+    check("and here", height(f) == -16);
+    check_hr("no context at all", IFont_SetHdc(f, (HDC)(LONG_PTR)0x1234), S_OK);
+    check("is no fault either", height(f) == -16);
+    IFont_put_Size(f, (CY){.int64 = 240000});
+    check_hr("a ratio below 0", IFont_SetRatio(f, -96, 2540), S_OK);
+    check("is of a pixel", height(f) == -1);
+    IFont_Release(f);
+    f = make(L"Arial", 120000);
     TEXTMETRICOLE m;
     memset(&m, 0, sizeof m);
     check_hr("metrics", IFont_QueryTextMetrics(f, &m), S_OK);
@@ -167,10 +176,16 @@ static void handles(void) {
         IFont_get_hFont(f, &h);
         IFont_Release(f);
     }
-    check("held, it outlives its fonts", GetObjectW(a, sizeof l, &l) != 0 && l.lfHeight == -24);
+    // Windows has let it go: two fonts had it.
+    const int lives = GetObjectW(a, sizeof l, &l) != 0 && l.lfHeight == -24;
     f = make(L"Arial", 120000);
-    check_hr("let it go", IFont_ReleaseHfont(f, a), S_OK);
+    const HRESULT let_go = IFont_ReleaseHfont(f, a);
+    if (by_us) check("held, it outlives its fonts", lives), check_hr("let it go", let_go, S_OK);
     check_hr("it is not held any more", IFont_ReleaseHfont(f, a), S_FALSE);
+    IFont_get_hFont(f, &b);
+    check_hr("hold the font's", IFont_AddRefHfont(f, b), S_OK);
+    for (int i = 0; i < 3; i++) check_hr("let it go as often as one likes", IFont_ReleaseHfont(f, b), S_OK);
+    check("it is the font's still", height(f) == -16);
     check_hr("no handle to let go", IFont_ReleaseHfont(f, NULL), E_INVALIDARG);
     IFont_Release(f);
 }
@@ -208,7 +223,13 @@ static void streams(void) {
     check_hr("another version", load(p, bad, sizeof bad), E_FAIL);
     check_hr("no name after its length", load(p, good, 12), E_FAIL);
     check_hr("nothing", load(p, good, 0), E_FAIL);
+    static BYTE longer[11 + 32] = {1, 0, 0, 0, 0x90, 1, 0xC0, 0xD4, 1, 0, 32};
+    memset(longer + 11, 'A', 32);
+    check_hr("a name of 32", load(p, longer, sizeof longer), E_FAIL);
+    longer[10] = 31;
     check("the font stays", size_of(f) == 75000);
+    check_hr("one of 31", load(p, longer, sizeof longer - 1), S_OK);
+    check_hr("the first again", load(p, good, sizeof good), S_OK);
     IFont_put_Italic(f, FALSE);
     check_hr("changed", IPersistStream_IsDirty(p), S_OK);
     IPersistStream_Release(p);
@@ -261,7 +282,8 @@ static void classes(void) {
     check("and nothing", none == NULL);
     IClassFactory_Release(c);
     none = &c;
-    check_hr("no class of its own", get(&IID_IFont, &IID_IClassFactory, &none), CLASS_E_CLASSNOTAVAILABLE);
+    check_hr("the proxies' is no class factory", get(&IID_IFont, &IID_IClassFactory, &none), E_NOINTERFACE);
+    check_hr("nobody's", get(&IID_IStream, &IID_IClassFactory, &none), CLASS_E_CLASSNOTAVAILABLE);
     check_hr("it stays loaded", unload(), S_FALSE);
 }
 
@@ -276,7 +298,10 @@ static void registration(void) {
     Plain on = (Plain)(void *)GetProcAddress(m, "DllRegisterServer"), off = (Plain)(void *)GetProcAddress(m, "DllUnregisterServer");
     WCHAR name[MAX_PATH] = L"";
     IFont *f = NULL;
-    check_hr("register", on(), S_OK);
+    // Its keys are Windows' own there: 80070005.
+    const HRESULT hr = on();
+    if (!by_us && hr == E_ACCESSDENIED) return;
+    check_hr("register", hr, S_OK);
     check("the class has its server", server(name, sizeof name) == ERROR_SUCCESS && !_wcsicmp(name, L"oleaut32.dll"));
     check_hr("a font of it", CoCreateInstance(&CLSID_StdFont, NULL, CLSCTX_INPROC_SERVER, &IID_IFont, (void **)&f), S_OK);
     if (f) IFont_Release(f);
@@ -285,7 +310,9 @@ static void registration(void) {
     check_hr("twice", off(), S_OK);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    (void)argv;
+    by_us = argc > 1;
     CoInitialize(NULL);
     creating();
     errors();

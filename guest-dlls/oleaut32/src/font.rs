@@ -261,10 +261,14 @@ impl Font {
     /// Change a property, and tell the listeners.
     fn set(&self, what: Property, f: impl FnOnce(&mut Look)) -> Answer {
         if self.become_one(f) {
-            let name = Font::MEMBERS.iter().find(|m| m.id == what).map_or("", |m| m.name);
-            self.points.iter().for_each(|p| p.changed(what.into(), name));
+            self.tell(what);
         }
         OK
+    }
+
+    fn tell(&self, what: Property) {
+        let name = Font::MEMBERS.iter().find(|m| m.id == what).map_or("", |m| m.name);
+        self.points.iter().for_each(|p| p.changed(what.into(), name));
     }
 
     fn scale(&self, ratio: Ratio) -> Answer {
@@ -330,9 +334,12 @@ impl Font {
         self.set(Property::Charset, |l| l.charset = charset)
     }
 
-    /// Another weight that is bold already is the usual one then (native run D25).
+    /// Another weight that is bold already is the usual one then (native run D25),
+    /// and the listeners hear of it although it was bold (native run r2).
     fn put_bold(&self, bold: bool) -> Answer {
-        self.set(Property::Bold, |l| l.weight = weight_of(bold))
+        self.become_one(|l| l.weight = weight_of(bold));
+        self.tell(Property::Bold);
+        OK
     }
 
     fn put_weight(&self, weight: i16) -> Answer {
