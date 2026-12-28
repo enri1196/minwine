@@ -355,7 +355,10 @@ static void modes_more(void) {
     DeleteFileA(file);
 }
 
-void entry(void) {
+#ifndef LAST_ENTRY17
+#define LAST_ENTRY17 entry
+#endif
+void LAST_ENTRY17(void) {
     const char *line = GetCommandLineA();
     int n = 0;
     while (line[n])
