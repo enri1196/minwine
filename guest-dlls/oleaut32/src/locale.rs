@@ -2,13 +2,13 @@
 
 use automation::locale::{Item, LONGEST, Locale};
 use com::hr;
-use guest_common::ptr;
+use guest_common::ptr::{GuestPtr, start_of_mut};
 use nt_types::abi::SystemTime;
 
 use crate::imports as k;
 
 pub const LOCALE_NOUSEROVERRIDE: u32 = 0x8000_0000;
-const LOCALE_USER_DEFAULT: u32 = 0x400;
+pub const LOCALE_USER_DEFAULT: u32 = 0x400;
 const LOCALE_SYSTEM_DEFAULT: u32 = 0x800;
 const LCID_INSTALLED: u32 = 1;
 
@@ -42,9 +42,9 @@ impl Texts {
             self.lcid,
             CAL_GREGORIAN,
             TWO_DIGIT_YEAR_MAX_NUMBER | self.flags,
+            GuestPtr::null(),
             0,
-            0,
-            ptr::addr_of(&mut max),
+            GuestPtr::of(&mut max),
         );
         let max = if r == 0 || max < 99 { 2049 } else { max as u16 };
         let y = max - max % 100 + year;
@@ -55,7 +55,7 @@ impl Texts {
 impl Locale for Texts {
     fn text(&self, lctype: u32) -> Item {
         let mut item = Item::EMPTY;
-        let n = k::GetLocaleInfoW(self.lcid, lctype | self.flags, ptr::addr_of(&mut item.units), LONGEST as i32);
+        let n = k::GetLocaleInfoW(self.lcid, lctype | self.flags, start_of_mut(&mut item.units), LONGEST as i32);
         item.len = (n.max(1) - 1) as usize;
         item
     }
@@ -64,6 +64,6 @@ impl Locale for Texts {
 /// The year it is.
 pub fn this_year() -> u16 {
     let mut now = SystemTime::default();
-    k::GetLocalTime(ptr::addr_of(&mut now));
+    k::GetLocalTime(GuestPtr::of(&mut now));
     now.year
 }

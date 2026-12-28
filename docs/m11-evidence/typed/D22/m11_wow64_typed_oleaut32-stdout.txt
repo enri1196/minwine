@@ -1,0 +1,334 @@
+-- clear-again
+clear: ok
+clear-meanwhile: ok
+released-once: ok
+clear-array: ok
+clear-array-meanwhile: ok
+element-released-once: ok
+clear-again: ok
+-- clear-crash
+a crash in Release: CRASHED (c0000005 in m11_wow64_typed_oleaut32.exe)
+it-crashed: ok
+empty-after: ok
+clear-again: ok
+released-once: ok
+clear-crash: ok
+-- records
+copy: ok
+copy-calls: ok
+another-block: ok
+clear: ok
+clear-calls: ok
+clear-first: ok
+clear-first-calls: ok
+clear-none: ok
+clear-none-calls: ok
+records: ok
+-- refused
+copy: ok
+copy-ind: ok
+as-it-was: ok
+copy: ok
+copy-ind: ok
+as-it-was: ok
+copy: ok
+copy-ind: ok
+as-it-was: ok
+copy: ok
+copy-ind: ok
+as-it-was: ok
+copy-over-locked: ok
+nothing-called: ok
+refused: ok
+-- copy-nowhere
+no destination: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+no-reference-lost: ok
+copy-nowhere: ok
+-- null-texts
+copy-ind: ok
+copy-ind-empty: ok
+change: ok
+change-empty: ok
+copy-ind: ok
+copy-ind-empty: ok
+change: ok
+change-empty: ok
+copy-ind: ok
+copy-ind-empty: ok
+copy: ok
+copy-empty: ok
+put-null: ok
+put-stays-null: ok
+get-null: ok
+get-empty: ok
+array-copy: ok
+array-copy-stays-null: ok
+put-variant: ok
+put-variant-empty: ok
+array-of-variants: ok
+array-of-variants-empty: ok
+null-texts: ok
+-- odd-texts
+odd-greater: ok
+even-less: ok
+odd-same: ok
+one-byte-none: ok
+one-byte-one-unit: ok
+odd-in-english: ok
+odd-texts: ok
+-- destroy-unlocked
+redim: ok
+redim-unlocked: ok
+a crash in Release: CRASHED (c0000005 in m11_wow64_typed_oleaut32.exe)
+it-crashed: ok
+no-lock-stays: ok
+destroy-then: ok
+destroy-unlocked: ok
+-- record-elements
+create: ok
+put: ok
+put-calls: ok
+get: ok
+get-calls: ok
+destroy: ok
+destroy-calls: ok
+record-elements: ok
+-- lock-limit
+lock: ok
+access: ok
+as-many: ok
+lock: ok
+access: ok
+as-many: ok
+the-last: ok
+unlock-none: ok
+lock-limit: ok
+-- without-data
+address: ok
+address-not-written: ok
+get: ok
+get-not-written: ok
+put: ok
+access: ok
+access-null: ok
+without-data: ok
+-- lock-race
+observe no-lock-lost: no
+lock-race: ok
+-- number-whole
+observe half-a-number: 00000001
+number-whole: ok
+-- failed-invoke
+change: ok
+change-empty: ok
+change-calls: ok
+add: ok
+add-empty: ok
+add-calls: ok
+compare: ok
+compare-calls: ok
+change: ok
+change-empty: ok
+change-calls: ok
+add: ok
+add-empty: ok
+add-calls: ok
+compare: ok
+compare-calls: ok
+change: ok
+change-empty: ok
+change-calls: ok
+add: ok
+add-empty: ok
+add-calls: ok
+compare: ok
+compare-calls: ok
+change: ok
+change-empty: ok
+change-calls: ok
+add: ok
+add-empty: ok
+add-calls: ok
+compare: ok
+compare-calls: ok
+failed-invoke: ok
+-- more-invokes
+negate: ok
+negate-calls: ok
+join: ok
+join-calls: ok
+format: ok
+format-calls: ok
+number: ok
+number-calls: ok
+text: ok
+text-calls: ok
+no-value: ok
+no-value-calls: ok
+change: ok
+change-calls: ok
+add: ok
+add-calls: ok
+compare: ok
+compare-calls: ok
+negate: ok
+negate-calls: ok
+join: ok
+join-calls: ok
+format: ok
+format-calls: ok
+number: ok
+number-calls: ok
+text: ok
+text-calls: ok
+no-value: ok
+no-value-calls: ok
+change: ok
+change-calls: ok
+add: ok
+add-calls: ok
+compare: ok
+compare-calls: ok
+change-none: ok
+add-none: ok
+compare-none: ok
+number-none: ok
+more-invokes: ok
+-- operands
+an object: ok
+an array: ok
+a record: ok
+a property that is an object: ok
+no object: ok
+an array by reference: ok
+operands: ok
+-- beside-decimal
+object left: ok
+object right: ok
+3.5 left: ok
+3.5 right: ok
+an error left: ok
+an error right: ok
+an I1 left: ok
+an I1 right: ok
+a UI4 left: ok
+a UI4 right: ok
+null left: ok
+null right: ok
+a date left: ok
+a date right: ok
+beside-decimal: ok
+-- two-refused
+  x, x: 0000 0005 0005 0005 0005 0005 0005 0000 0001
+  x, 1e400: 0000 0005 0005 0005 0005 0005 0005 0000 0002
+  x, an error: 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  x, an I1: 0008 0008 0008 0008 0005 0005 0005 0000 0008
+  x, an INT: 0008 0008 0008 0008 0005 0005 0005 0000 0008
+  x, null: 0000 0005 0005 0005 0005 0005 0005 0000 0003
+  x, no object: 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  1e400, x: 0000 000a 000a 000a 000a 000a 000a 0000 0000
+  1e400, 1e400: 0000 000a 000a 000a 000a 000a 000a 0000 0001
+  1e400, an error: 0005 000a 000a 000a 000a 000a 000a 0005 0005
+  1e400, an I1: 0008 0008 0008 0008 000a 000a 000a 0000 0008
+  1e400, an INT: 0008 0008 0008 0008 000a 000a 000a 0000 0008
+  1e400, null: 0000 000a 000a 000a 000a 000a 000a 0000 0003
+  1e400, no object: 0005 000a 000a 000a 000a 000a 000a 0005 0005
+  an error, x: 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  an error, 1e400: 0005 000a 000a 000a 0005 0005 0005 0005 0005
+  an error, an error: 0005 0005 0005 0005 0005 0005 0005 0005 0001
+  an error, an I1: 0008 0008 0008 0008 0005 0005 0005 0005 0008
+  an error, an INT: 0008 0008 0008 0008 0005 0005 0005 0005 0008
+  an error, null: 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  an error, no object: 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  an I1, x: 0008 0008 0008 0008 0005 0005 0005 0000 0008
+  an I1, 1e400: 0008 0008 0008 0008 000a 000a 000a 0000 0008
+  an I1, an error: 0008 0008 0008 0008 0005 0005 0005 0005 0008
+  an I1, an I1: 0008 0008 0008 0008 0000 0000 0000 0000 0008
+  an I1, an INT: 0008 0008 0008 0008 0000 0000 0000 0000 0008
+  an I1, null: 0008 0008 0008 0008 0000 0000 0000 0000 0008
+  an I1, no object: 0008 0008 0008 0008 0005 0005 0005 0005 0008
+  an INT, x: 0008 0008 0008 0008 0005 0005 0005 0000 0000
+  an INT, 1e400: 0008 0008 0008 0008 000a 000a 000a 0000 0000
+  an INT, an error: 0008 0008 0008 0008 0005 0005 0005 0005 0005
+  an INT, an I1: 0008 0008 0008 0008 0000 0000 0000 0000 0008
+  an INT, an INT: 0008 0008 0008 0008 0000 0000 0000 0000 0008
+  an INT, null: 0008 0008 0008 0008 0000 0000 0000 0000 0003
+  an INT, no object: 0008 0008 0008 0008 0005 0005 0005 0005 0005
+  null, x: 0000 0005 0005 0005 0005 0005 0005 0000 0003
+  null, 1e400: 0000 000a 000a 000a 000a 000a 000a 0000 0003
+  null, an error: 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  null, an I1: 0008 0008 0008 0008 0000 0000 0000 0000 0008
+  null, an INT: 0008 0008 0008 0008 0000 0000 0000 0000 0008
+  null, null: 0000 0000 0000 0000 0000 0000 0000 0000 0003
+  null, no object: 0000 0000 0000 0000 0005 0005 0005 0005 0005
+  no object, x: 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  no object, 1e400: 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  no object, an error: 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  no object, an I1: 0008 0008 0008 0008 0005 0005 0005 0005 0008
+  no object, an INT: 0008 0008 0008 0008 0005 0005 0005 0005 0008
+  no object, null: 0000 0000 0000 0000 0005 0005 0005 0005 0005
+  no object, no object: 0005 0005 0005 0005 0005 0005 0005 0005 0005
+two-refused: ok
+-- pairs
+5-+: ok
+5--: ok
+5-\: ok
+5-and: ok
+5-&: ok
+5-cmp: ok
+object-+: ok
+object--: ok
+object-\: ok
+object-and: ok
+object-&: ok
+object-cmp: ok
+failure-+: ok
+failure--: ok
+failure-\: ok
+failure-and: ok
+failure-&: ok
+failure-cmp: ok
+pairs: ok
+-- bad-places
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe nothing-lost: no
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe nothing-lost: no
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe nothing-lost: no
+bad-places: ok
+failures: 0

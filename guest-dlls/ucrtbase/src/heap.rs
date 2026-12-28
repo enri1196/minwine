@@ -173,7 +173,7 @@ fn recalloc_in(st: errno::State, block: u64, count: u64, size: u64) -> u64 {
     let old = if block == 0 { 0 } else { RtlSizeHeap(heap(), 0, block) };
     let p = realloc_in(st, block, n);
     if p != 0
-        && old != u64::MAX
+        && old != usize::MAX as u64
         && let Some((at, len)) = crt::allocation::grown(old, n)
     {
         guest_common::ptr::fill(p + at, len, 0);

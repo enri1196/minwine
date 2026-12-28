@@ -7,11 +7,13 @@
 // as an array shrinks, arrays in memory of the program's own, an array that
 // is put into itself, and arrays of many elements that nobody wrote.
 //
-// Inferred: a record in a VARIANT is copied with RecordCreateCopy and freed
-// with RecordDestroy, which Learn says belong together. In native run r2
-// (52106714478) Windows faulted in it before it had written a line, as an array
-// of strings was made of a descriptor whose elements have no size yet (its
-// m11_b_p15_arrays shows that they have none), so it says nothing of the rest.
+// A record in a VARIANT is copied with RecordCopy into a block of oleaut32's own,
+// and cleared with RecordClear (native runs 52180115920 and 52181547404, D1489;
+// until then this program had RecordCreateCopy and RecordDestroy, inferred). In
+// native run r2 (52106714478) Windows faulted in it before it had written a line,
+// as an array of strings was made of a descriptor whose elements have no size yet
+// (its m11_b_p15_arrays shows that they have none), so it says nothing of the
+// rest.
 #include "m11_b_p15_check.h"
 #include <psapi.h>
 #include <stdlib.h>
@@ -215,16 +217,16 @@ int main(void) {
     copy(&me, &x, V_RECORD(&v));
     said[0] = 0;
     check_hr("copy a record's VARIANT", VariantCopy(&w, &v), S_OK);
-    asked("a new record", "create-copy3 ");
+    asked("a new record", "copy3 ");
     check("another one", V_RECORD(&w) != V_RECORD(&v) && !wcscmp(((Rec *)V_RECORD(&w))->text, L"one") && refs == 3);
     check_hr("clear it", VariantClear(&w), S_OK);
-    asked("it is destroyed", "destroy3 ");
+    asked("its fields go", "clear3 ");
     VARIANT r;
     VariantInit(&r);
     V_VT(&r) = VT_RECORD | VT_BYREF, V_RECORDINFO(&r) = &me, V_RECORD(&r) = V_RECORD(&v);
     check_hr("copy through a reference", VariantCopyInd(&w, &r), S_OK);
     check("a record of its own", V_VT(&w) == VT_RECORD && V_RECORD(&w) != V_RECORD(&v));
-    asked("copied", "create-copy3 ");
+    asked("copied", "copy3 ");
     VariantClear(&w), said[0] = 0;
     check_hr("clear the reference", VariantClear(&r), S_OK);
     asked("the record stays", "");

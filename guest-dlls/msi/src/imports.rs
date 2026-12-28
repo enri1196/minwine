@@ -6,7 +6,7 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
     fn RtlAcquireSRWLockShared(lock: Ptr) -> ();
     fn RtlReleaseSRWLockShared(lock: Ptr) -> ();
@@ -82,7 +82,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn LoadLibraryExW(
         name: (crate::ptr::GuestPtr<u16>), file: (crate::handle::Handle), flags: u32,
     ) -> crate::handle::HModule;
-    fn GetProcAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>)) -> u64;
+    fn GetProcAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>)) -> Ptr as wide;
     fn FreeLibrary(module: (crate::handle::HModule)) -> u32;
     fn CreatePipe(
         read: (crate::ptr::GuestPtr<crate::handle::Handle>), write: (crate::ptr::GuestPtr<crate::handle::Handle>),

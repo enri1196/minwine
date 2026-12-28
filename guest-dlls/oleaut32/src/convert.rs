@@ -11,17 +11,18 @@ use automation::{number, picture};
 use com::decimal::{Dec, MAX_SCALE};
 use com::hr;
 use com::variant::{self as cv, EN_US, Val, vt};
+use guest_common::com::{BStr, IDispatch};
 use guest_common::field;
-use guest_common::object::{Answer, OK, code};
-use guest_common::ptr::{self, GuestPtr, write_ptr};
-use nt_types::Ptr;
+use guest_common::object::{OK, code};
+use guest_common::ptr::{GuestPtr, start_of, start_of_mut};
 use nt_types::abi::Decimal;
 
-use crate::bstr::{self, Bstr};
+use crate::bstr::{self, Bstr, give_text};
 use crate::dispatch;
 use crate::imports as k;
 use crate::imports::ProcessHeap;
 use crate::locale::{self, Texts};
+use crate::variant::bits;
 
 /// `VAR_*` flags (`oleauto.h`).
 pub mod flag {
@@ -51,20 +52,23 @@ impl How {
 /// `DECIMAL_NEG`.
 const DECIMAL_NEG: u8 = 0x80;
 
-/// A type of the grid: how an argument or an out-parameter holds it.
+/// A type of the grid: how an argument and an out-parameter hold it.
 pub trait Kind {
     /// The argument by value.
     type Raw;
+    /// What an out-parameter points at.
+    type Out;
     const VT: u16;
     fn val(raw: Self::Raw) -> Result<Val, u32>;
 }
 
 macro_rules! kinds {
-    ($($name:ident: $raw:ty, $vt:expr, |$v:ident| $val:expr;)*) => { $(
+    ($($name:ident: $raw:ty => $out:ty, $vt:expr, |$v:ident| $val:expr;)*) => { $(
         #[derive(Clone, Copy, Debug)]
         pub struct $name;
         impl Kind for $name {
             type Raw = $raw;
+            type Out = $out;
             const VT: u16 = $vt;
             fn val($v: $raw) -> Result<Val, u32> { $val }
         }
@@ -72,116 +76,115 @@ macro_rules! kinds {
 }
 
 kinds! {
-    I1: i8, vt::I1, |v| Ok(Val::Int(v.into(), vt::I1));
-    UI1: u8, vt::UI1, |v| Ok(Val::Int(v.into(), vt::UI1));
-    I2: i16, vt::I2, |v| Ok(Val::Int(v.into(), vt::I2));
-    UI2: u16, vt::UI2, |v| Ok(Val::Int(v.into(), vt::UI2));
-    I4: i32, vt::I4, |v| Ok(Val::Int(v.into(), vt::I4));
-    UI4: u32, vt::UI4, |v| Ok(Val::Int(v.into(), vt::UI4));
-    I8: i64, vt::I8, |v| Ok(Val::Int(v.into(), vt::I8));
-    UI8: u64, vt::UI8, |v| Ok(Val::Int(v.into(), vt::UI8));
-    R4: f32, vt::R4, |v| Ok(Val::R4(v));
-    R8: f64, vt::R8, |v| Ok(Val::R8(v));
-    Cy: i64, vt::CY, |v| Ok(Val::Cy(v));
-    Date: f64, vt::DATE, |v| Ok(Val::Date(v));
-    Bool: i16, vt::BOOL, |v| Ok(Val::Bool(v));
+    I1: i8 => i8, vt::I1, |v| Ok(Val::Int(v.into(), vt::I1));
+    UI1: u8 => u8, vt::UI1, |v| Ok(Val::Int(v.into(), vt::UI1));
+    I2: i16 => i16, vt::I2, |v| Ok(Val::Int(v.into(), vt::I2));
+    UI2: u16 => u16, vt::UI2, |v| Ok(Val::Int(v.into(), vt::UI2));
+    I4: i32 => i32, vt::I4, |v| Ok(Val::Int(v.into(), vt::I4));
+    UI4: u32 => u32, vt::UI4, |v| Ok(Val::Int(v.into(), vt::UI4));
+    I8: i64 => i64, vt::I8, |v| Ok(Val::Int(v.into(), vt::I8));
+    UI8: u64 => u64, vt::UI8, |v| Ok(Val::Int(v.into(), vt::UI8));
+    R4: f32 => f32, vt::R4, |v| Ok(Val::R4(v));
+    R8: f64 => f64, vt::R8, |v| Ok(Val::R8(v));
+    Cy: i64 => i64, vt::CY, |v| Ok(Val::Cy(v));
+    Date: f64 => f64, vt::DATE, |v| Ok(Val::Date(v));
+    Bool: i16 => i16, vt::BOOL, |v| Ok(Val::Bool(v));
     // By reference, as every DECIMAL of the interface.
-    Decimals: Ptr, vt::DECIMAL, |v| read_dec(nt_types::wide(v)).map(Val::Dec);
+    Decimals: GuestPtr<Decimal> => Decimal, vt::DECIMAL, |v| read_dec(v).map(Val::Dec);
 }
 
-/// The DECIMAL at `p`. A power of ten above 28 or an unknown sign is none
+/// The value of a DECIMAL. A power of ten above 28 or an unknown sign is none
 /// ([MS-OAUT] 2.2.26).
-pub fn read_dec(p: u64) -> Result<Dec, u32> {
-    if p == 0 {
-        return Err(hr::E_INVALIDARG);
-    }
-    let d = GuestPtr::<Decimal>::new(p).read();
+pub fn dec(d: Decimal) -> Result<Dec, u32> {
     if d.scale > MAX_SCALE || d.sign & !DECIMAL_NEG != 0 {
         return Err(hr::E_INVALIDARG);
     }
     Ok(Dec { neg: d.sign != 0, scale: d.scale, mant: u128::from(d.hi) << 64 | u128::from(d.lo) })
 }
 
+pub fn decimal(d: Dec) -> Decimal {
+    let sign = if d.neg { DECIMAL_NEG } else { 0 };
+    Decimal { reserved: 0, scale: d.scale, sign, hi: (d.mant >> 64) as u32, lo: d.mant as u64 }
+}
+
+/// The program's DECIMAL.
+pub fn read_dec(p: GuestPtr<Decimal>) -> Result<Dec, u32> {
+    if p.is_null() { Err(hr::E_INVALIDARG) } else { dec(p.read_once()) }
+}
+
 /// Write a DECIMAL but for its reserved field, which is `vt` in a VARIANT.
-pub fn write_dec(p: u64, d: Dec) {
-    let at = GuestPtr::<Decimal>::new(p);
-    field!(at, Decimal.scale).write(d.scale);
-    field!(at, Decimal.sign).write(if d.neg { DECIMAL_NEG } else { 0 });
-    field!(at, Decimal.hi).write((d.mant >> 64) as u32);
-    field!(at, Decimal.lo).write(d.mant as u64);
+pub fn write_dec(at: GuestPtr<Decimal>, d: Dec) {
+    let d = decimal(d);
+    field!(at, Decimal.scale).cast().write(u16::from_le_bytes([d.scale, d.sign]));
+    field!(at, Decimal.hi).write(d.hi);
+    field!(at, Decimal.lo).write(d.lo);
 }
 
-/// Write a value into the out-parameter of its type.
-pub fn store(out: u64, v: Val) {
-    if let Val::Dec(d) = v {
-        return write_dec(out, d);
-    }
-    let n = cv::scalar_size(v.vartype()).unwrap_or(0);
-    let at = GuestPtr::<u8>::new(out);
-    for (i, &b) in v.bytes().iter().take(n).enumerate() {
-        at.add(i).write(b);
+/// Write a value into the out-parameter of its type, a number at once: another
+/// thread that reads it never finds half of it (D1489).
+pub fn store(out: GuestPtr<u8>, v: Val) {
+    let bits = bits(v);
+    match (v, cv::scalar_size(v.vartype())) {
+        (Val::Dec(d), _) => write_dec(out.cast(), d),
+        (_, Some(1)) => out.write(bits as u8),
+        (_, Some(2)) => out.cast().write(bits as u16),
+        (_, Some(4)) => out.cast().write(bits as u32),
+        (_, Some(8)) => out.cast().write(bits),
+        _ => {}
     }
 }
 
-fn answer(out: Ptr, v: impl FnOnce() -> Result<Val, u32>) -> u32 {
-    let out = nt_types::wide(out);
-    code(if out == 0 {
-        Err(hr::E_INVALIDARG)
-    } else {
-        v().and_then(|v| {
-            store(out, v);
-            OK
-        })
-    })
+/// Give the program what `v` makes, whose type is `T`'s.
+fn answer<T: Kind>(out: GuestPtr<T::Out>, v: impl FnOnce() -> Result<Val, u32>) -> u32 {
+    code((|| {
+        if out.is_null() {
+            return Err(hr::E_INVALIDARG);
+        }
+        store(out.cast(), v()?);
+        OK
+    })())
 }
 
 /// `HRESULT Var<T>From<S>(S in, T *pOut)`
-pub extern "system" fn value<S: Kind, T: Kind>(v: S::Raw, out: Ptr) -> u32 {
-    answer(out, || cv::convert(S::val(v)?, T::VT))
+pub extern "system" fn value<S: Kind, T: Kind>(v: S::Raw, out: GuestPtr<T::Out>) -> u32 {
+    answer::<T>(out, || cv::convert(S::val(v)?, T::VT))
 }
 
 /// `HRESULT Var<T>FromStr(LPCOLESTR strIn, LCID lcid, ULONG dwFlags, T *pOut)`
-pub extern "system" fn string<T: Kind>(s: Ptr, lcid: u32, flags: u32, out: Ptr) -> u32 {
-    answer(out, || {
-        let s = nt_types::wide(s);
-        if s == 0 {
+pub extern "system" fn string<T: Kind>(s: GuestPtr<u16>, lcid: u32, flags: u32, out: GuestPtr<T::Out>) -> u32 {
+    answer::<T>(out, || {
+        if s.is_null() {
             return Err(hr::DISP_E_TYPEMISMATCH);
         }
-        let at = GuestPtr::<u16>::new(s);
-        from_text(|i| at.add(i).read(), &How { lcid, flags, words: true }, T::VT)
+        from_text(|i| s.add(i).read(), &How { lcid, flags, words: true }, T::VT)
     })
 }
 
 /// `HRESULT Var<T>FromDisp(IDispatch *pdispIn, LCID lcid, T *pOut)`
-pub extern "system" fn object<T: Kind>(obj: Ptr, lcid: u32, out: Ptr) -> u32 {
-    answer(out, || {
-        let v = dispatch::default_value(nt_types::wide(obj), lcid)?;
+pub extern "system" fn object<T: Kind>(obj: GuestPtr<IDispatch>, lcid: u32, out: GuestPtr<T::Out>) -> u32 {
+    answer::<T>(out, || {
+        let v = dispatch::default_value(obj, lcid, dispatch::mismatch)?;
         v.changed(&How { lcid, flags: 0, words: true }, T::VT)?.val()
     })
 }
 
 /// `HRESULT VarBstrFrom<S>(S in, LCID lcid, ULONG dwFlags, BSTR *pbstrOut)`
-pub extern "system" fn text<S: Kind>(v: S::Raw, lcid: u32, flags: u32, out: Ptr) -> u32 {
+pub extern "system" fn text<S: Kind>(v: S::Raw, lcid: u32, flags: u32, out: GuestPtr<GuestPtr<BStr>>) -> u32 {
     code(give_text(out, || to_text(S::val(v)?, &How { lcid, flags, words: true })))
 }
 
 /// `HRESULT VarBstrFromDisp(IDispatch *pdispIn, LCID lcid, ULONG dwFlags,
 /// BSTR *pbstrOut)`
-pub extern "system" fn object_text(obj: Ptr, lcid: u32, flags: u32, out: Ptr) -> u32 {
+pub extern "system" fn object_text(
+    obj: GuestPtr<IDispatch>,
+    lcid: u32,
+    flags: u32,
+    out: GuestPtr<GuestPtr<BStr>>,
+) -> u32 {
     code(give_text(out, || {
-        let v = dispatch::default_value(nt_types::wide(obj), lcid)?;
+        let v = dispatch::default_value(obj, lcid, dispatch::mismatch)?;
         v.changed(&How { lcid, flags, words: true }, vt::BSTR)?.into_text().ok_or(hr::DISP_E_TYPEMISMATCH)
     }))
-}
-
-/// Store the BSTR that `f` makes at `out`.
-pub fn give_text(out: Ptr, f: impl FnOnce() -> Result<Bstr, u32>) -> Answer {
-    let out = nt_types::wide(out);
-    if out == 0 {
-        return Err(hr::E_INVALIDARG);
-    }
-    write_ptr(out, f()?.into_raw());
-    OK
 }
 
 /// The value of a text whose unit `i` is `at(i)`, 0 behind its end.
@@ -260,8 +263,15 @@ fn currency_text(number: &[u16], texts: &Texts) -> Result<Bstr, u32> {
     let mut plain = [0u16; 72];
     plain[..number.len()].copy_from_slice(number);
     let mut out = [0u16; 128];
-    let (from, to) = (ptr::addr_of(&mut plain), ptr::addr_of(&mut out));
-    let n = k::GetCurrencyFormatW(texts.lcid, texts.flags, from, 0, to, out.len() as i32);
+    let room = out.len() as i32;
+    let n = k::GetCurrencyFormatW(
+        texts.lcid,
+        texts.flags,
+        start_of(&plain),
+        GuestPtr::null(),
+        start_of_mut(&mut out),
+        room,
+    );
     if n <= 0 { Err(hr::E_INVALIDARG) } else { Bstr::new(&out[..n as usize - 1]) }
 }
 
@@ -292,7 +302,7 @@ pub fn date_text(d: f64, texts: &Texts, flags: u32) -> Result<Bstr, u32> {
 }
 
 /// The text of the BSTR `s`, whose unit `i` is 0 behind its end.
-pub fn units_of(s: u64) -> impl Fn(usize) -> u16 {
-    let n = (bstr::byte_len(s) / 2) as usize;
-    move |i| if i < n { GuestPtr::<u16>::new(s).add(i).read() } else { 0 }
+pub fn units_of(s: GuestPtr<BStr>) -> impl Fn(usize) -> u16 {
+    let units = bstr::units(s);
+    move |i| if i < units.len() { units.get(i) } else { 0 }
 }

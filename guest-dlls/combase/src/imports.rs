@@ -8,10 +8,10 @@
 //! the owners of blocks out of them.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
-    fn RtlReAllocateHeap(heap: SPtr, flags: u32, ptr: Ptr, size: Ptr) -> u64;
-    fn RtlSizeHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u64;
+    fn RtlReAllocateHeap(heap: SPtr, flags: u32, ptr: Ptr, size: Ptr) -> Ptr as wide;
+    fn RtlSizeHeap(heap: SPtr, flags: u32, ptr: Ptr) -> Ptr as wide;
     fn RtlValidateHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u8;
     fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();
     fn RtlReleaseSRWLockExclusive(lock: Ptr) -> ();
@@ -36,7 +36,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll_x86;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn GetProcessHeap() -> u64;
+    fn GetProcessHeap() -> Ptr as wide;
     fn GetLastError() -> u32;
     fn SetLastError(e: u32) -> ();
     fn TlsAlloc() -> u32;
@@ -65,7 +65,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
         name: (crate::ptr::GuestPtr<u16>), file: (crate::handle::Handle), flags: u32,
     ) -> crate::handle::HModule;
     // `handle::export` gives the address its type.
-    fn GetProcAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>)) -> u64;
+    fn GetProcAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>)) -> Ptr as wide;
     fn GetModuleHandleW(name: (crate::ptr::GuestPtr<u16>)) -> crate::handle::HModule;
     fn FreeLibrary(module: (crate::handle::HModule)) -> u32;
     fn RegOpenKeyExW(
@@ -90,12 +90,12 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
         name: (crate::ptr::GuestPtr<u16>), data: (crate::ptr::GuestPtr<nt_types::abi::ActCtxSectionKeyedData>),
     ) -> u32;
     fn RaiseFailFastException(record: Ptr, context: Ptr, flags: u32) -> ();
-    fn GlobalAlloc(flags: u32, size: Ptr) -> u64;
-    fn GlobalReAlloc(h: Ptr, size: Ptr, flags: u32) -> u64;
-    fn GlobalSize(h: (crate::handle::HGlobal)) -> u64;
-    fn GlobalLock(h: (crate::handle::HGlobal)) -> u64;
+    fn GlobalAlloc(flags: u32, size: Ptr) -> Ptr as wide;
+    fn GlobalReAlloc(h: Ptr, size: Ptr, flags: u32) -> Ptr as wide;
+    fn GlobalSize(h: (crate::handle::HGlobal)) -> Ptr as wide;
+    fn GlobalLock(h: (crate::handle::HGlobal)) -> Ptr as wide;
     fn GlobalUnlock(h: (crate::handle::HGlobal)) -> u32;
-    fn GlobalFree(h: Ptr) -> u64;
+    fn GlobalFree(h: Ptr) -> Ptr as wide;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

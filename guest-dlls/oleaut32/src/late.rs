@@ -3,6 +3,9 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::ptr::start_of;
+
+use crate::handle::Handle;
 use crate::imports as k;
 
 const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
@@ -22,11 +25,12 @@ impl Late {
         if known != 0 {
             return Some(known);
         }
-        let module = k::LoadLibraryExW(dll.as_ptr() as u64, 0, LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if module == 0 {
+        // The DLL stays: each function that is looked for keeps it once more.
+        let module = k::LoadLibraryExW(start_of(dll), Handle::NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if module.is_null() {
             return None;
         }
-        let f = k::GetProcAddress(module, name.as_ptr() as u64);
+        let f = k::GetProcAddress(module, start_of(name));
         self.0.store(f, Ordering::Release);
         (f != 0).then_some(f)
     }
@@ -59,17 +63,23 @@ macro_rules! late {
 }
 
 pub mod ole32 {
-    use nt_types::Ptr;
+    use guest_common::com::{IBindCtx, IMoniker, IRunningObjectTable};
+    use guest_common::ptr::GuestPtr;
     late! { "ole32.dll";
-        fn GetRunningObjectTable(reserved: u32, out: Ptr) -> u32;
-        fn CreateBindCtx(reserved: u32, out: Ptr) -> u32;
-        fn MkParseDisplayName(context: Ptr, name: Ptr, eaten: Ptr, out: Ptr) -> u32;
-        fn CreateItemMoniker(delimiter: Ptr, item: Ptr, out: Ptr) -> u32;
+        fn GetRunningObjectTable(reserved: u32, out: GuestPtr<GuestPtr<IRunningObjectTable>>) -> u32;
+        fn CreateBindCtx(reserved: u32, out: GuestPtr<GuestPtr<IBindCtx>>) -> u32;
+        fn MkParseDisplayName(
+            context: GuestPtr<IBindCtx>, name: GuestPtr<u16>, eaten: GuestPtr<u32>,
+            out: GuestPtr<GuestPtr<IMoniker>>,
+        ) -> u32;
+        fn CreateItemMoniker(delimiter: GuestPtr<u16>, item: GuestPtr<u16>, out: GuestPtr<GuestPtr<IMoniker>>) -> u32;
     }
 }
 
 pub mod user32 {
     use nt_types::{Ptr, SPtr};
+
+    use crate::handle::HImage;
     late! { "user32.dll";
         fn CreateIconFromResourceEx(b: Ptr, n: u32, icon: u32, version: u32, cx: i32, cy: i32, flags: u32) -> SPtr;
         fn DestroyIcon(icon: SPtr) -> u32;
@@ -80,7 +90,7 @@ pub mod user32 {
         fn GetIconInfo(icon: SPtr, out: Ptr) -> u32;
         fn GetSystemMetrics(index: i32) -> i32;
         fn ReleaseDC(window: SPtr, dc: SPtr) -> i32;
-        fn CopyImage(h: SPtr, kind: u32, cx: i32, cy: i32, flags: u32) -> SPtr;
+        fn CopyImage(h: HImage, kind: u32, cx: i32, cy: i32, flags: u32) -> HImage;
         fn GetSysColor(index: i32) -> u32;
         // The property frame's.
         fn ClientToScreen(window: SPtr, point: Ptr) -> u32;
@@ -119,7 +129,10 @@ pub mod comctl32 {
 }
 
 pub mod gdi32 {
+    use guest_common::ptr::GuestPtr;
     use nt_types::Ptr;
+
+    use crate::handle::HPalette;
     late! { "gdi32.dll";
         fn CreateCompatibleDC(dc: Ptr) -> Ptr;
         fn CreateDIBSection(dc: Ptr, info: Ptr, usage: u32, bits: Ptr, section: Ptr, offset: u32) -> Ptr;
@@ -131,7 +144,7 @@ pub mod gdi32 {
         fn GetDIBits(dc: Ptr, bitmap: Ptr, from: u32, n: u32, bits: Ptr, info: Ptr, usage: u32) -> i32;
         fn GetDeviceCaps(dc: Ptr, index: i32) -> i32;
         fn GetObjectW(h: Ptr, n: i32, out: Ptr) -> i32;
-        fn GetPaletteEntries(palette: Ptr, first: u32, n: u32, out: Ptr) -> u32;
+        fn GetPaletteEntries(palette: HPalette, first: u32, n: u32, out: GuestPtr<u32>) -> u32;
         fn GetTextMetricsW(dc: Ptr, out: Ptr) -> u32;
         fn RealizePalette(dc: Ptr) -> u32;
         fn SelectObject(dc: Ptr, h: Ptr) -> Ptr;

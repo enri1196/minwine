@@ -1,0 +1,395 @@
+-- clear-again
+clear: ok
+clear-meanwhile: ok
+released-once: ok
+clear-array: ok
+clear-array-meanwhile: ok
+element-released-once: ok
+clear-again: ok
+-- clear-crash
+a crash in Release: CRASHED (c0000005 in m11_typed_oleaut32.exe)
+it-crashed: ok
+empty-after: ok
+clear-again: ok
+released-once: ok
+clear-crash: ok
+-- records
+copy: ok
+copy-calls: ok
+another-block: ok
+clear: ok
+clear-calls: ok
+clear-first: ok
+clear-first-calls: ok
+clear-none: ok
+clear-none-calls: ok
+records: ok
+-- refused
+copy: ok
+copy-ind: ok
+as-it-was: ok
+copy: ok
+copy-ind: ok
+as-it-was: ok
+copy: ok
+copy-ind: ok
+as-it-was: ok
+copy: ok
+copy-ind: ok
+as-it-was: ok
+copy-over-locked: ok
+nothing-called: ok
+refused: ok
+-- copy-nowhere
+no destination: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+no-reference-lost: ok
+copy-nowhere: ok
+-- null-texts
+copy-ind: ok
+copy-ind-empty: ok
+change: ok
+change-empty: ok
+copy-ind: ok
+copy-ind-empty: ok
+change: ok
+change-empty: ok
+copy-ind: ok
+copy-ind-empty: ok
+copy: ok
+copy-empty: ok
+put-null: ok
+put-stays-null: ok
+get-null: ok
+get-empty: ok
+array-copy: ok
+array-copy-stays-null: ok
+put-variant: ok
+put-variant-empty: ok
+array-of-variants: ok
+array-of-variants-empty: ok
+null-texts: ok
+-- odd-texts
+odd-greater: ok
+even-less: ok
+odd-same: ok
+one-byte-none: ok
+one-byte-one-unit: ok
+odd-in-english: ok
+odd-texts: ok
+-- destroy-unlocked
+redim: ok
+redim-unlocked: ok
+a crash in Release: CRASHED (c0000005 in m11_typed_oleaut32.exe)
+it-crashed: ok
+no-lock-stays: ok
+destroy-then: ok
+destroy-unlocked: ok
+-- record-elements
+create: ok
+put: ok
+put-calls: ok
+get: ok
+get-calls: ok
+destroy: ok
+destroy-calls: ok
+record-elements: ok
+-- lock-limit
+lock: ok
+access: ok
+as-many: ok
+lock: ok
+access: ok
+as-many: ok
+the-last: ok
+unlock-none: ok
+lock-limit: ok
+-- without-data
+address: ok
+address-not-written: ok
+get: ok
+get-not-written: ok
+put: ok
+access: ok
+access-null: ok
+without-data: ok
+-- lock-race
+observe no-lock-lost: no
+lock-race: ok
+-- number-whole
+never-half: ok
+number-whole: ok
+-- failed-invoke
+change: ok
+change-empty: ok
+change-calls: ok
+add: ok
+add-empty: ok
+add-calls: ok
+compare: ok
+compare-calls: ok
+change: ok
+change-empty: ok
+change-calls: ok
+add: ok
+add-empty: ok
+add-calls: ok
+compare: ok
+compare-calls: ok
+change: ok
+change-empty: ok
+change-calls: ok
+add: ok
+add-empty: ok
+add-calls: ok
+compare: ok
+compare-calls: ok
+change: ok
+change-empty: ok
+change-calls: ok
+add: ok
+add-empty: ok
+add-calls: ok
+compare: ok
+compare-calls: ok
+failed-invoke: ok
+-- more-invokes
+negate: ok
+negate-calls: ok
+join: ok
+join-calls: ok
+format: ok
+format-calls: ok
+number: ok
+number-calls: ok
+text: ok
+text-calls: ok
+no-value: ok
+no-value-calls: ok
+change: ok
+change-calls: ok
+add: ok
+add-calls: ok
+compare: ok
+compare-calls: ok
+negate: ok
+negate-calls: ok
+join: ok
+join-calls: ok
+format: ok
+format-calls: ok
+number: ok
+number-calls: ok
+text: ok
+text-calls: ok
+no-value: ok
+no-value-calls: ok
+change: ok
+change-calls: ok
+add: ok
+add-calls: ok
+compare: ok
+compare-calls: ok
+change-none: ok
+add-none: ok
+compare-none: ok
+number-none: ok
+more-invokes: ok
+-- operands
+an object: ok
+an array: ok
+a record: ok
+a property that is an object: ok
+no object: ok
+an array by reference: ok
+operands: ok
+-- beside-decimal
+  object, object, 0: 00000000 14 asks? asks?
+  object, object, 1: 00000000 14 asks? asks?
+  object, object, 2: 00000000 14 asks? asks?
+  object, object, 3: 00000000 14 asks? asks?
+  object, object, 4: 00000000 3 asks? asks?
+  object, object, 5: 00000000 5 asks? asks?
+  object, object, 6: 00000000 3 asks? asks?
+  object, object, 7: 00000000 8 asks? asks?
+  object, object, 8: 00000001 0 asks? asks?
+  object, object, 0: 00000000 14 asks? asks?
+  object, object, 1: 00000000 14 asks? asks?
+  object, object, 2: 00000000 14 asks? asks?
+  object, object, 3: 00000000 14 asks? asks?
+  object, object, 4: 00000000 3 asks? asks?
+  object, object, 5: 00000000 5 asks? asks?
+  object, object, 6: 00000000 3 asks? asks?
+  object, object, 7: 00000000 8 asks? asks?
+  object, object, 8: 00000001 0 asks? asks?
+  3.5, object, 0: 00000000 14 asks?
+  3.5, object, 1: 00000000 14 asks?
+  3.5, object, 2: 00000000 14 asks?
+  3.5, object, 3: 00000000 14 asks?
+  3.5, object, 4: 00000000 3 asks?
+  3.5, object, 5: 00000000 5 asks?
+  3.5, object, 6: 00000000 3 asks?
+  3.5, object, 7: 00000000 8 asks?
+  3.5, object, 8: 00000002 0 asks?
+  object, 3.5, 0: 00000000 14 asks?
+  object, 3.5, 1: 00000000 14 asks?
+  object, 3.5, 2: 00000000 14 asks?
+  object, 3.5, 3: 00000000 14 asks?
+  object, 3.5, 4: 00000000 3 asks?
+  object, 3.5, 5: 00000000 5 asks?
+  object, 3.5, 6: 00000000 3 asks?
+  object, 3.5, 7: 00000000 8 asks?
+  object, 3.5, 8: 00000000 0 asks?
+  an error, object, 0: 80020005 0 
+  an error, object, 1: 80020005 0 
+  an error, object, 2: 80020005 0 
+  an error, object, 3: 80020005 0 
+  an error, object, 4: 80020005 0 
+  an error, object, 5: 80020005 0 
+  an error, object, 6: 80020005 0 
+  an error, object, 7: 80020005 0 
+  an error, object, 8: 80020005 0 asks?
+  object, an error, 0: 80020005 0 
+  object, an error, 1: 80020005 0 
+  object, an error, 2: 80020005 0 
+  object, an error, 3: 80020005 0 
+  object, an error, 4: 80020005 0 asks?
+  object, an error, 5: 80020005 0 asks?
+  object, an error, 6: 80020005 0 asks?
+  object, an error, 7: 80020005 0 asks?
+  object, an error, 8: 80020005 0 asks?
+  an I1, object, 0: 80020008 0 
+  an I1, object, 1: 80020008 0 
+  an I1, object, 2: 80020008 0 
+  an I1, object, 3: 80020008 0 
+  an I1, object, 4: 00000000 3 asks?
+  an I1, object, 5: 00000000 5 asks?
+  an I1, object, 6: 00000000 3 asks?
+  an I1, object, 7: 00000000 8 asks?
+  an I1, object, 8: 80020008 0 
+  object, an I1, 0: 80020008 0 
+  object, an I1, 1: 80020008 0 
+  object, an I1, 2: 80020008 0 
+  object, an I1, 3: 80020008 0 
+  object, an I1, 4: 00000000 3 asks?
+  object, an I1, 5: 00000000 5 asks?
+  object, an I1, 6: 00000000 3 asks?
+  object, an I1, 7: 00000000 8 asks?
+  object, an I1, 8: 80020008 0 
+  a UI4, object, 0: 80020008 0 
+  a UI4, object, 1: 80020008 0 
+  a UI4, object, 2: 80020008 0 
+  a UI4, object, 3: 80020008 0 
+  a UI4, object, 4: 00000000 3 asks?
+  a UI4, object, 5: 00000000 5 asks?
+  a UI4, object, 6: 00000000 3 asks?
+  a UI4, object, 7: 00000000 8 asks?
+  a UI4, object, 8: 80020008 0 
+  object, a UI4, 0: 80020008 0 
+  object, a UI4, 1: 80020008 0 
+  object, a UI4, 2: 80020008 0 
+  object, a UI4, 3: 80020008 0 
+  object, a UI4, 4: 00000000 3 asks?
+  object, a UI4, 5: 00000000 5 asks?
+  object, a UI4, 6: 00000000 3 asks?
+  object, a UI4, 7: 00000000 8 asks?
+  object, a UI4, 8: 80020008 0 
+  null, object, 0: 00000000 1 
+  null, object, 1: 00000000 1 
+  null, object, 2: 00000000 1 
+  null, object, 3: 00000000 1 
+  null, object, 4: 00000000 1 asks?
+  null, object, 5: 00000000 1 asks?
+  null, object, 6: 00000000 1 asks?
+  null, object, 7: 00000000 8 asks?
+  null, object, 8: 00000003 0 asks?
+  object, null, 0: 00000000 1 
+  object, null, 1: 00000000 1 
+  object, null, 2: 00000000 1 
+  object, null, 3: 00000000 1 
+  object, null, 4: 00000000 1 asks?
+  object, null, 5: 00000000 1 asks?
+  object, null, 6: 00000000 1 asks?
+  object, null, 7: 00000000 8 asks?
+  object, null, 8: 00000003 0 asks?
+  a date, object, 0: 00000000 14 asks?
+  a date, object, 1: 00000000 14 asks?
+  a date, object, 2: 00000000 14 asks?
+  a date, object, 3: 00000000 14 asks?
+  a date, object, 4: 00000000 3 asks?
+  a date, object, 5: 00000000 5 asks?
+  a date, object, 6: 00000000 3 asks?
+  a date, object, 7: 00000000 8 asks?
+  a date, object, 8: 00000000 0 asks?
+  object, a date, 0: 00000000 14 asks?
+  object, a date, 1: 00000000 14 asks?
+  object, a date, 2: 00000000 14 asks?
+  object, a date, 3: 80020012 0 asks?
+  object, a date, 4: 80020012 0 asks?
+  object, a date, 5: 00000000 5 asks?
+  object, a date, 6: 00000000 3 asks?
+  object, a date, 7: 00000000 8 asks?
+  object, a date, 8: 00000002 0 asks?
+beside-decimal: ok
+-- pairs
+5-+: ok
+5--: ok
+5-\: ok
+5-and: ok
+5-&: ok
+5-cmp: ok
+object-+: ok
+object--: ok
+object-\: ok
+object-and: ok
+object-&: ok
+object-cmp: ok
+failure-+: ok
+failure--: ok
+failure-\: ok
+failure-and: ok
+failure-&: ok
+failure-cmp: ok
+pairs: ok
+-- bad-places
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe nothing-lost: no
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe nothing-lost: no
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe nothing-lost: no
+bad-places: ok
+failures: 0

@@ -3,7 +3,7 @@
 //! `exports.def`.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, block: Ptr) -> u32;
 }
 
@@ -17,9 +17,9 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     ) -> crate::Handle;
     fn FindResourceExW(
         module: (crate::HModule), ty: (crate::GuestPtr<u16>), name: (crate::GuestPtr<u16>), language: u32,
-    ) -> u64;
+    ) -> Ptr as wide;
     fn FreeLibrary(module: (crate::HModule)) -> u32;
-    fn LoadLibraryExW(name: (crate::GuestPtr<u16>), file: (crate::Handle), flags: u32) -> u64;
+    fn LoadLibraryExW(name: (crate::GuestPtr<u16>), file: (crate::Handle), flags: u32) -> Ptr as wide;
     fn RegCloseKey(key: (crate::Handle)) -> crate::error::Win32;
     fn RegCreateKeyExW(
         key: (crate::Handle), sub: (crate::GuestPtr<u16>), reserved: u32, class: (crate::GuestPtr<u16>), options: u32,

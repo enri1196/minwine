@@ -7,7 +7,7 @@ use com::hr;
 use com::variant::{Val, vt};
 use guest_common::interface;
 use guest_common::object::{Answer, Class, Com, OK, Shared, code, create, write_guid};
-use guest_common::ptr::{GuestPtr, addr_of, write_ptr, write_u16, write_u32, write_u64};
+use guest_common::ptr::{GuestPtr, addr_of, start_of, start_of_mut, write_ptr, write_u16, write_u32, write_u64};
 use guest_common::sync::SpinLock;
 use nt_types::abi::{
     DispParams, FontDesc, IConnectionPointContainerVtbl, IDispatchVtbl, IFontVtbl, IPersistStreamVtbl,
@@ -271,7 +271,7 @@ interface! {
     FontVt: IFontVtbl for Font[0] {
         fn get_name(s, out: P) {
             let out = clear(out)?;
-            write_ptr(out, Bstr::new(&s.copy()?.name)?.into_raw());
+            write_ptr(out, Bstr::new(&s.copy()?.name)?.into_addr());
             OK
         }
         fn put_name(s, name: P) { s.put_name(name) }
@@ -518,7 +518,8 @@ interface! {
 fn to_bytes(s: &[u16]) -> Result<Vector<u8>, u32> {
     let mut b = zeroed(4 * s.len())?;
     let (len, room) = (s.len() as i32, b.len() as i32);
-    let n = k::WideCharToMultiByte(0, 0, s.as_ptr() as u64, len, b.as_mut_ptr() as u64, room, 0, 0);
+    let n =
+        k::WideCharToMultiByte(0, 0, start_of(s), len, start_of_mut(&mut b), room, GuestPtr::null(), GuestPtr::null());
     b.truncate(usize::try_from(n).unwrap_or(0));
     Ok(b)
 }
@@ -528,7 +529,7 @@ fn to_units(s: &[u8]) -> Result<Vector<u16>, u32> {
     u.try_reserve_exact(s.len()).map_err(|_| hr::E_OUTOFMEMORY)?;
     u.resize(s.len(), 0);
     let n = s.len() as i32;
-    let n = k::MultiByteToWideChar(0, 0, s.as_ptr() as u64, n, u.as_mut_ptr() as u64, n);
+    let n = k::MultiByteToWideChar(0, 0, start_of(s), n, start_of_mut(&mut u), n);
     u.truncate(usize::try_from(n).unwrap_or(0));
     Ok(u)
 }

@@ -1,10 +1,11 @@
 # M11, D1424: bcrypt.dll when a handle names another object by the time a call
 # looks at it again, and when a call takes memory while the thread that has the
 # heap needs the same object; and D1433: what a fault in a signature or a
-# decryption leaves of the private key, and the process's choice of a provider
+# decryption leaves of the private key, and the process's choice of a provider;
+# and D1434: what a fault leaves of a secret given out
 # (tests/guest-progs/m11_bcrypt_races.c). Self-checking,
-# no golden: Windows passes the same checks (native run 52177719874,
-# docs/m11-evidence/typed/A12). What Windows fails is in m11_bcrypt_own.
+# no golden: Windows passes the same checks (native runs 52177719874
+# and 52270390640, docs/m11-evidence/typed/A12 and A24). What Windows fails is in m11_bcrypt_own.
 exe = m11_bcrypt_races.exe
 files = m9_bcrypt_testprov.dll
 since = M11

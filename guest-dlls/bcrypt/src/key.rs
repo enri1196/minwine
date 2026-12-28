@@ -9,7 +9,7 @@
 //! ([`crate::kdf`], Task 36), cipher keys (here, over `cng::cipher`), and
 //! asymmetric keys, Task 38's row ([`crate::asym`], D616 item 3, D624). A cipher key is `cng::cipher`'s
 //! layout in the caller's buffer or a process-heap block of the
-//! algorithm's `ObjectLength`; its busy word is held around reads and
+//! algorithm's `ObjectLength`; it is held around reads and
 //! writes of the key only, never across the caller's data (D586 item 6,
 //! D610 item 7).
 
@@ -398,8 +398,9 @@ fn export_kdf(key: Object<KdfKey>, blob: Blob, output: GuestSlice<u8>, result: G
         Ok((s, ())) => s,
         Err(e) => return e,
     };
+    // The secret first: a fault at the header would leave it.
+    ptr::write_secret(key_data(output.ptr()), secret);
     ptr::write_bytes(output.ptr(), &ck::key_data_header(n));
-    ptr::write_bytes(key_data(output.ptr()), &secret);
     result.write(size);
     SUCCESS
 }
@@ -994,7 +995,7 @@ fn chacha(
     };
     match aead::chacha(key, &nonce, &aad, dir, &mut data, expect) {
         Ok(_) => {
-            ptr::write_bytes(out.ptr(), &data);
+            ptr::write_secret(out.ptr(), data);
             SUCCESS
         }
         Err(e) => e,

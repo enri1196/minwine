@@ -8,7 +8,7 @@
 //! A kind-5 key is always a process-heap `cng::asym::AsymKey` of 64
 //! bytes (asymmetric keys take no caller buffer, D616 item 3), its key
 //! material a second process-heap block named by the header's `BLOCK` and
-//! `COUNT`, read and replaced under the busy word and wiped before it is
+//! `COUNT`, read and replaced while the key is held and wiped before it is
 //! freed. A secret is a process-heap object holding the agreement's value
 //! (`cng::asym::secret::Secret`). The rules are `cng::asym`'s; this module
 //! reads the program's arguments and writes the answers.
@@ -339,13 +339,11 @@ pub fn export(
     if zero {
         result.write(0);
     }
-    let (k, mut m) = match material(key) {
+    let (k, b) = match with_material(key, |k, m| (*k, ca::export(k, m, blob))) {
         Ok(v) => v,
         Err(e) => return e,
     };
-    let r = ca::export(&k, &m, blob);
-    wipe_vec(&mut m);
-    let mut b = match r {
+    let b = match b {
         Ok(b) => b,
         Err(e) => return e,
     };
@@ -353,6 +351,7 @@ pub fn export(
     // and DSA CAPI names (r1 `dhblob-dh-CAPIDHPUBLICBLOB-export larger-res=432
     // ... wrote=446`); minwine writes the reported size only (a recorded
     // difference, `cng::asym::capi`).
+    let size = b.len() as u32;
     let st = if output.is_null() {
         SUCCESS
     } else if output.len() < b.len() {
@@ -360,11 +359,9 @@ pub fn export(
     } else if let Some(e) = ca::refused_on_write(&k, blob) {
         e
     } else {
-        write_all(output.ptr(), &b);
+        ptr::write_secret(output.ptr(), b);
         SUCCESS
     };
-    let size = b.len() as u32;
-    wipe_vec(&mut b);
     if !(zero && st != SUCCESS) {
         result.write(size);
     }
@@ -932,21 +929,23 @@ fn crypt_rsa(dir: Dir, key: Object<AsymKey>, a: &Args) -> Result<(), u32> {
     if input.is_null() || (dir == Dir::Decrypt && !private) {
         return Err(INVALID_PARAMETER);
     }
-    let mut data = copy_in(input)?;
+    let data = copy_in(input)?;
     let mut f = fill;
     let mut rng = Rng::new(&mut f);
     let r = with_material(key, |_, m| match dir {
         Dir::Encrypt => crsa::encrypt(m, &scheme, &data, &mut rng),
         Dir::Decrypt => crsa::decrypt(m, &scheme, &data, &mut rng),
     });
-    wipe_vec(&mut data);
-    let mut out = r??;
-    let short = !output.is_null() && output.len() < out.len();
+    drop(data);
+    let out = r??;
+    let len = out.len();
+    let short = !output.is_null() && output.len() < len;
     if !short && !output.is_null() {
-        write_all(output.ptr(), &out);
+        ptr::write_secret(output.ptr(), out);
+    } else {
+        drop(out);
     }
-    wipe_vec(&mut out);
-    result.write(out.len() as u32);
+    result.write(len as u32);
     if short { Err(BUFFER_TOO_SMALL) } else { Ok(()) }
 }
 
@@ -1325,12 +1324,9 @@ pub extern "system" fn BCryptDeriveKey(
     let mut out = alloc::vec![0u8; plan.out_len as usize];
     let view: Vec<(u32, &[u8])> = bytes.iter().map(|(t, b)| (*t, b.as_slice())).collect();
     csec::run(&plan, &z, &view, &mut out);
-    wipe_vec(&mut z);
-    for (_, b) in bytes.iter_mut() {
-        wipe_vec(b);
-    }
-    write_all(output.ptr(), &out);
-    wipe_vec(&mut out);
+    drop(z);
+    drop(bytes);
+    ptr::write_secret(output.ptr(), out);
     result.write(plan.out_len);
     SUCCESS
 }

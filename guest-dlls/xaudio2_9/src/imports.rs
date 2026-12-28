@@ -7,7 +7,7 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, block: Ptr) -> u32;
     fn RtlInitializeCriticalSection(section: Ptr) -> u32;
     fn RtlEnterCriticalSection(section: Ptr) -> u32;
@@ -23,13 +23,13 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn CreateThread(attributes: Ptr, stack: Ptr, start: Ptr, param: Ptr, flags: u32, tid: Ptr) -> u64;
+    fn CreateThread(attributes: Ptr, stack: Ptr, start: Ptr, param: Ptr, flags: u32, tid: Ptr) -> SPtr as wide_s;
     fn SetThreadPriority(thread: (crate::Handle), priority: i32) -> u32;
     fn GetCurrentThreadId() -> u32;
     fn GetModuleHandleExW(flags: u32, name: Ptr, out: (crate::ptr::GuestPtr<nt_types::Ptr>)) -> u32;
-    fn LoadLibraryW(name: (crate::ptr::GuestPtr<u16>)) -> u64;
-    fn GetProcAddress(module: Ptr, name: (crate::ptr::GuestPtr<u8>)) -> u64;
-    fn CreateEventW(attributes: Ptr, manual: u32, initial: u32, name: Ptr) -> u64;
+    fn LoadLibraryW(name: (crate::ptr::GuestPtr<u16>)) -> Ptr as wide;
+    fn GetProcAddress(module: Ptr, name: (crate::ptr::GuestPtr<u8>)) -> Ptr as wide;
+    fn CreateEventW(attributes: Ptr, manual: u32, initial: u32, name: Ptr) -> SPtr as wide_s;
     fn WaitForSingleObject(handle: (crate::Handle), ms: u32) -> u32;
     fn WaitForMultipleObjects(count: u32, handles: (crate::ptr::GuestPtr<crate::Handle>), all: u32, ms: u32) -> u32;
     fn SetEvent(event: (crate::Handle)) -> u32;

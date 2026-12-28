@@ -18,7 +18,7 @@ pub use create::{CreateTypeLib, CreateTypeLib2};
 pub use custom::ClearCustData;
 pub use invoke::{DispCallFunc, DispGetIDsOfNames, DispGetParam, DispInvoke};
 pub use load::{
-    Key, LoadRegTypeLib, LoadTypeLib, LoadTypeLibEx, QueryPathOfRegTypeLib, RegisterTypeLib, RegisterTypeLibForUser,
+    LoadRegTypeLib, LoadTypeLib, LoadTypeLibEx, QueryPathOfRegTypeLib, RegisterTypeLib, RegisterTypeLibForUser,
     UnRegisterTypeLib, UnRegisterTypeLibForUser,
 };
 pub use record::{GetRecordInfoFromGuids, GetRecordInfoFromTypeInfo};
@@ -31,7 +31,7 @@ use automation::typelib::{self as tl, CodePage, Pick, Target, kind, standard};
 use com::guid::ole;
 use com::hr;
 use guest_common::object::{self, Class, Com, Shared, create as new};
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr, start_of, start_of_mut};
 use guest_common::sync::SpinLock;
 use nt_types::Ptr;
 
@@ -527,7 +527,8 @@ fn code_page(lcid: u32) -> u32 {
     const LOCALE_RETURN_NUMBER: u32 = 0x2000_0000;
     const WESTERN: u32 = 1252;
     let mut n = 0u32;
-    let got = k::GetLocaleInfoW(lcid, LOCALE_IDEFAULTANSICODEPAGE | LOCALE_RETURN_NUMBER, ptr::addr_of(&mut n), 2);
+    let got =
+        k::GetLocaleInfoW(lcid, LOCALE_IDEFAULTANSICODEPAGE | LOCALE_RETURN_NUMBER, GuestPtr::of(&mut n).cast(), 2);
     if got == 0 || n == 0 { WESTERN } else { n }
 }
 
@@ -540,8 +541,8 @@ impl CodePage<ProcessHeap> for Page {
             return Ok(v);
         }
         v.resize(b.len(), 0);
-        let (from, n) = (b.as_ptr() as u64, i32::try_from(b.len()).map_err(|_| hr::TYPE_E_INVDATAREAD)?);
-        let got = k::MultiByteToWideChar(code_page(lcid), 0, from, n, v.as_mut_ptr() as u64, n);
+        let n = i32::try_from(b.len()).map_err(|_| hr::TYPE_E_INVDATAREAD)?;
+        let got = k::MultiByteToWideChar(code_page(lcid), 0, start_of(b), n, start_of_mut(&mut v), n);
         if got <= 0 {
             return Err(hr::TYPE_E_UNKNOWNLCID);
         }
@@ -559,8 +560,8 @@ impl CodePage<ProcessHeap> for Page {
         let size = i32::try_from(t.len()).ok().and_then(|n| n.checked_mul(4)).ok_or(hr::TYPE_E_SIZETOOBIG)?;
         v.try_reserve_exact(size as usize).map_err(|_| hr::E_OUTOFMEMORY)?;
         v.resize(size as usize, 0);
-        let (from, to) = (t.as_ptr() as u64, v.as_mut_ptr() as u64);
-        let got = k::WideCharToMultiByte(code_page(lcid), 0, from, size / 4, to, size, 0, 0);
+        let (from, to, none) = (start_of(t), start_of_mut(&mut v), GuestPtr::null());
+        let got = k::WideCharToMultiByte(code_page(lcid), 0, from, size / 4, to, size, none, GuestPtr::null());
         if got <= 0 {
             return Err(hr::TYPE_E_UNKNOWNLCID);
         }
@@ -580,7 +581,7 @@ pub fn same(lcid: u32, a: &[u16], b: &[u16]) -> bool {
         return a.len() == b.len() && a.iter().map(low).eq(b.iter().map(low));
     }
     let (Ok(an), Ok(bn)) = (i32::try_from(a.len()), i32::try_from(b.len())) else { return false };
-    k::CompareStringW(lcid, IGNORE, a.as_ptr() as u64, an, b.as_ptr() as u64, bn) == EQUAL
+    k::CompareStringW(lcid, IGNORE, start_of(a), an, start_of(b), bn) == EQUAL
 }
 
 /// A text for the program, or NULL.
@@ -591,7 +592,7 @@ pub fn bstr(s: Option<&[u16]>) -> Result<Option<Bstr>, u32> {
 /// Give a text to the program, if it wants it.
 pub fn give(out: u64, s: Option<Bstr>) {
     if out != 0 {
-        ptr::write_ptr(out, s.map_or(0, Bstr::into_raw));
+        ptr::write_ptr(out, s.map_or(0, Bstr::into_addr));
     }
 }
 

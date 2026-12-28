@@ -21,7 +21,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtClose(handle: SPtr) -> u32;
     fn RtlGetFullPathName_U(name: Ptr, size: u32, buffer: Ptr, file_part: Ptr) -> u32;
     fn RtlUTF8ToUnicodeN(dst: Ptr, dst_bytes: u32, actual: Ptr, src: Ptr, src_bytes: u32) -> u32;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
 }
 

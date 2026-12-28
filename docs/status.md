@@ -2832,6 +2832,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - An algorithm handle of bcrypt.dll that another thread closes during `BCryptSetProperty` (D1433), in both widths:
   the algorithm that has the handle next keeps its settings. A signature or a decryption that a bad pointer ends
   leaves no copy of the private key in the heap. The same cases.
+- A bad output pointer leaves no plaintext, private key or derived key of bcrypt.dll's in the heap, and nothing is
+  written to a key's buffer once `BCryptDestroyKey` has returned (D1434), in both widths. The same cases.
 - C++ exceptions leave the program's code as native runs show (D1462): which destructors run for a structured
   exception, what a copy constructor or destructor that throws does, and a `throw;` of nothing, which reaches the
   unhandled-exception filter.
@@ -2864,3 +2866,6 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   for a callback that an ending thread runs, and each value gets one callback; `TryEnterCriticalSection` of a
   32-bit program no longer gets a held section; section flags, run-once statuses and wrong releases answer as
   native runs show. Cases `m11_ntdll_locks` and `m11_wow64_ntdll_locks`.
+- Automation's strings, VARIANTs and arrays (oleaut32; D1489), in both widths: a VARIANT is empty before its object is
+  released; threads can lock one array at once; the arithmetic functions ask objects for their default property in
+  Windows' order, with Windows' errors. Cases `m11_typed_oleaut32` and `m11_wow64_typed_oleaut32`.

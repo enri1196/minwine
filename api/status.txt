@@ -11431,3 +11431,6 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 
 # Typed DLLs, agent A (D1425): ntdll's lines above stand. New cases over its waits, sections, SRW locks, run-once,
 # barriers, lists and fiber-local storage: conformance:m11_ntdll_locks, conformance:m11_wow64_ntdll_locks.
+
+# Typed DLLs, agent D (D1489): oleaut32's lines above stand. New cases over strings, VARIANTs, arrays and default
+# properties: conformance:m11_typed_oleaut32, conformance:m11_wow64_typed_oleaut32.

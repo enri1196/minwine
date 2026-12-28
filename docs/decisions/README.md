@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1344 entries: 1331 active, 13 superseded.
+1346 entries: 1333 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -345,7 +345,7 @@ is in `claude.md`, section "Decisions".
 | D318 | M9 Task 21: the COM runtime: DLLs, apartments, memory and GUID text | active | M9 | D1481 | — | [D318-m9-task-21-the-com-runtime-dlls-apartments-memory-and-guid-text.md](D318-m9-task-21-the-com-runtime-dlls-apartments-memory-and-guid-text.md) |
 | D319 | M9 Task 21: activation: class objects, threading models and unloading (amends D313) | active | M9 | D322, D1481 | — | [D319-m9-task-21-activation-class-objects-threading-models-and-unloading-amends-d313.md](D319-m9-task-21-activation-class-objects-threading-models-and-unloading-amends-d313.md) |
 | D320 | M9 Task 21: cross-apartment calls: the standard marshaling subset, call queues and CoWait | active | M9 | D322, D333, D1481 | — | [D320-m9-task-21-cross-apartment-calls-standard-marshaling-subset-and-cowait.md](D320-m9-task-21-cross-apartment-calls-standard-marshaling-subset-and-cowait.md) |
-| D321 | M9 Task 21: oleaut32's BSTR, VARIANT and SAFEARRAY subset, and the ole32 functions programs reach | active | M9 | D373, D399, D693, D1480, D1481 | — | [D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md](D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md) |
+| D321 | M9 Task 21: oleaut32's BSTR, VARIANT and SAFEARRAY subset, and the ole32 functions programs reach | active | M9 | D373, D399, D693, D1480, D1481, D1489 | — | [D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md](D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md) |
 | D322 | M9 Task 21: server DLLs, host apartments and table marshal data (amends D319, D320) | active | M9 | — | — | [D322-m9-task-21-server-dlls-host-apartments-and-table-marshal-data-amends-d319-d320.md](D322-m9-task-21-server-dlls-host-apartments-and-table-marshal-data-amends-d319-d320.md) |
 | D323 | The wait and wake paths: polling waits, a lock-free shutdown check and reused wait outcomes (M9) | active | M9 | — | — | [D323-the-wait-and-wake-paths-polling-waits-a-lock-free-shutdown-check-and-reused-wait-outcomes-m9.md](D323-the-wait-and-wake-paths-polling-waits-a-lock-free-shutdown-check-and-reused-wait-outcomes-m9.md) |
 | D324 | SRW locks spin before waiting, and the thread pool keeps one polling worker and its nodes (M9) | active | M9 | D424, D1278 | — | [D324-srw-locks-spin-before-waiting-and-the-thread-pool-keeps-one-polling-worker-and-its-nodes-m9.md](D324-srw-locks-spin-before-waiting-and-the-thread-pool-keeps-one-polling-worker-and-its-nodes-m9.md) |
@@ -1285,7 +1285,7 @@ is in `claude.md`, section "Decisions".
 | D1317 | M11: window stations, desktops, pointer and touch functions and the shell window | active | M11 | D1419 | — | [D1317-m11-window-stations-desktops-pointers-and-the-shell-window.md](D1317-m11-window-stations-desktops-pointers-and-the-shell-window.md) |
 | D1318 | ole32's structured storage and property sets | active | M11 | D1403, D1419, D1482 | — | [D1318-ole32-structured-storage-and-property-sets.md](D1318-ole32-structured-storage-and-property-sets.md) |
 | D1319 | ole32's monikers, clipboard and embedding | active | M11 | D1403, D1414, D1419, D1480, D1483, D1484, D1485 | — | [D1319-ole32-monikers-clipboard-and-embedding.md](D1319-ole32-monikers-clipboard-and-embedding.md) |
-| D1320 | oleaut32's values, text, arrays, fonts and pictures | active | M11 | — | — | [D1320-oleaut32-values-text-arrays-fonts-and-pictures.md](D1320-oleaut32-values-text-arrays-fonts-and-pictures.md) |
+| D1320 | oleaut32's values, text, arrays, fonts and pictures | active | M11 | D1489 | — | [D1320-oleaut32-values-text-arrays-fonts-and-pictures.md](D1320-oleaut32-values-text-arrays-fonts-and-pictures.md) |
 | D1321 | oleaut32's type libraries, calls through them, records and property frames | active | M11 | — | — | [D1321-oleaut32-type-libraries-calls-through-them-records-and-property-frames.md](D1321-oleaut32-type-libraries-calls-through-them-records-and-property-frames.md) |
 | D1322 | msvcrt's text functions share ucrtbase's bodies, in the crate crt-text | active | M11 | D1323, D1328, D1329, D1402, D1418 | — | [D1322-msvcrt-s-text-functions-share-ucrtbase-s-bodies-in-the-crate-crt-text.md](D1322-msvcrt-s-text-functions-share-ucrtbase-s-bodies-in-the-crate-crt-text.md) |
 | D1323 | msvcrt's text functions tested, and what the tests corrected | active | M11 | D1402, D1418 | — | [D1323-msvcrt-s-text-functions-tested-and-what-the-tests-corrected.md](D1323-msvcrt-s-text-functions-tested-and-what-the-tests-corrected.md) |
@@ -1350,9 +1350,10 @@ is in `claude.md`, section "Decisions".
 | D1421 | M11: advapi32 is typed, and its stores have one writer at a time | active | M11 | — | — | [D1421-m11-advapi32-is-typed-and-its-stores-have-one-writer-at-a-time.md](D1421-m11-advapi32-is-typed-and-its-stores-have-one-writer-at-a-time.md) |
 | D1422 | M11: BCryptGenRandom goes on after a repaired fault | active | M11 | — | — | [D1422-m11-bcryptgenrandom-goes-on-after-a-repaired-fault.md](D1422-m11-bcryptgenrandom-goes-on-after-a-repaired-fault.md) |
 | D1423 | M11: what Windows answered about the first small DLLs | active | M11 | — | — | [D1423-m11-what-windows-answered-about-the-first-small-dlls.md](D1423-m11-what-windows-answered-about-the-first-small-dlls.md) |
-| D1424 | M11: a bcrypt call keeps to the object it began with | active | M11 | D1433 | — | [D1424-m11-a-bcrypt-call-keeps-to-the-object-it-began-with.md](D1424-m11-a-bcrypt-call-keeps-to-the-object-it-began-with.md) |
+| D1424 | M11: a bcrypt call keeps to the object it began with | active | M11 | D1433, D1434 | — | [D1424-m11-a-bcrypt-call-keeps-to-the-object-it-began-with.md](D1424-m11-a-bcrypt-call-keeps-to-the-object-it-began-with.md) |
 | D1425 | M11: ntdll's locks and waits hold when a word's memory goes away | active | M11 | — | — | [D1425-m11-ntdlls-locks-and-waits-hold-when-memory-goes-away.md](D1425-m11-ntdlls-locks-and-waits-hold-when-memory-goes-away.md) |
-| D1433 | M11: an algorithm handle names one algorithm, and a fault leaves no key | active | M11 | — | — | [D1433-m11-an-algorithm-handle-names-one-algorithm-and-a-fault-leaves-no-key.md](D1433-m11-an-algorithm-handle-names-one-algorithm-and-a-fault-leaves-no-key.md) |
+| D1433 | M11: an algorithm handle names one algorithm, and a fault leaves no key | active | M11 | D1434 | — | [D1433-m11-an-algorithm-handle-names-one-algorithm-and-a-fault-leaves-no-key.md](D1433-m11-an-algorithm-handle-names-one-algorithm-and-a-fault-leaves-no-key.md) |
+| D1434 | M11: a fault leaves no secret in bcrypt's heap, and a freed object is not taken | active | M11 | — | — | [D1434-m11-a-fault-leaves-no-secret-in-bcrypts-heap-and-a-freed-object-is-not-taken.md](D1434-m11-a-fault-leaves-no-secret-in-bcrypts-heap-and-a-freed-object-is-not-taken.md) |
 | D1440 | M11: thirteen small system DLLs are typed, and a thread's MMCSS association is its own | active | M11 | D1442 | — | [D1440-m11-thirteen-small-system-dlls-are-typed.md](D1440-m11-thirteen-small-system-dlls-are-typed.md) |
 | D1441 | M11: ws2_32 is typed, its overlapped calls wait in the order they were made, and it answers as Windows was seen to | active | M11 | — | — | [D1441-m11-ws2-32-is-typed-and-its-overlapped-calls-wait-in-order.md](D1441-m11-ws2-32-is-typed-and-its-overlapped-calls-wait-in-order.md) |
 | D1442 | M11: the small system DLLs answer as Windows was seen to, and an MMCSS association is not its thread's own | active | M11 | — | — | [D1442-m11-the-small-system-dlls-answer-as-windows-was-seen-to.md](D1442-m11-the-small-system-dlls-answer-as-windows-was-seen-to.md) |
@@ -1369,5 +1370,6 @@ is in `claude.md`, section "Decisions".
 | D1486 | M11: what native run D7 says of ole32 and of combase's marshalers (amends D1481, D1482 and D1484) | active | M11 | — | — | [D1486-m11-what-native-run-d7-says-of-ole32-and-of-combases-marshalers.md](D1486-m11-what-native-run-d7-says-of-ole32-and-of-combases-marshalers.md) |
 | D1487 | M11: PropVariantCopy copies a BSTR up to its NUL and leaves the destination after a failure | active | M11 | — | — | [D1487-m11-propvariantcopy-copies-a-bstr-up-to-its-nul-and-leaves-the-destination-after-a-failure.md](D1487-m11-propvariantcopy-copies-a-bstr-up-to-its-nul-and-leaves-the-destination-after-a-failure.md) |
 | D1488 | M11: a drop target is looked for when the pointer comes to its window (amends D449, D1484) | active | M11 | — | — | [D1488-m11-a-drop-target-is-looked-for-when-the-pointer-comes-to-its-window.md](D1488-m11-a-drop-target-is-looked-for-when-the-pointer-comes-to-its-window.md) |
+| D1489 | M11: oleaut32's texts, VARIANTs and arrays are typed, and what native runs D11 to D23 say (amends D321, D1320) | active | M11 | — | — | [D1489-m11-oleaut32s-texts-variants-and-arrays-are-typed.md](D1489-m11-oleaut32s-texts-variants-and-arrays-are-typed.md) |
 
 <!-- index:end -->
