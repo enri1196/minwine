@@ -648,7 +648,7 @@ static void u_handle(void) {
 }
 
 // 100 resources of 40,000 bytes, from the number `first` on.
-static DWORD WINAPI adds(void *first) {
+static DWORD WINAPI adds_resources(void *first) {
     static BYTE data[40000];
     int bad = 0;
     for (int i = 0; i < 100; i++)
@@ -660,7 +660,7 @@ static void u_both(void) {
     GetModuleFileNameW(NULL, self, MAX_PATH);
     CopyFileW(self, L"both.exe", FALSE);
     update = BeginUpdateResourceW(L"both.exe", FALSE);
-    HANDLE t[2] = {run(adds, (void *)1000), run(adds, (void *)2000)};
+    HANDLE t[2] = {run(adds_resources, (void *)1000), run(adds_resources, (void *)2000)};
     for (int i = 0; i < 2; i++) {
         DWORD bad = 1;
         WaitForSingleObject(t[i], 20000);
