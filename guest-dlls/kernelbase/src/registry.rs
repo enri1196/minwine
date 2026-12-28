@@ -1194,7 +1194,7 @@ fn get_value(hkey: u64, sub: u64, name: u64, flags: u32, t: u64, data: u64, size
         let mut src = Buf::new();
         src.push(raw, n & !1);
         src.push_u16(0);
-        let need = 2 * crate::env::ExpandEnvironmentStringsW(nt_types::narrow(src.p()), 0, 0) as usize;
+        let need = 2 * crate::env::ExpandEnvironmentStringsW(GuestPtr::new(src.p()), GuestPtr::null(), 0) as usize;
         let report = n.max(need);
         if t != 0 {
             write_u32(t, ty::SZ);
@@ -1207,7 +1207,7 @@ fn get_value(hkey: u64, sub: u64, name: u64, flags: u32, t: u64, data: u64, size
             if need > cap {
                 return e::MORE_DATA;
             }
-            crate::env::ExpandEnvironmentStringsW(nt_types::narrow(src.p()), nt_types::narrow(data), (cap / 2) as u32);
+            crate::env::ExpandEnvironmentStringsW(GuestPtr::new(src.p()), GuestPtr::new(data), (cap / 2) as u32);
         }
         return if type_ok(rt, ty::SZ) { e::SUCCESS } else { e::UNSUPPORTED_TYPE };
     }

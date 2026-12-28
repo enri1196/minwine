@@ -2505,7 +2505,7 @@ api-ms-win-core-windowserrorreporting-l1-1-0.dll	WerRegisterRuntimeExceptionModu
 api-ms-win-core-windowserrorreporting-l1-1-0.dll	WerSetFlags	core	M9	partial	T46	M9	target-blockers	t46-kernel
 api-ms-win-core-windowserrorreporting-l1-1-0.dll	WerUnregisterFile	core	later	partial	POST	post-M9	broad-api-p07-m11-post-m9	m11-breadth-p07-kernel32
 api-ms-win-core-windowserrorreporting-l1-1-0.dll	WerUnregisterMemoryBlock	core	later	partial	POST	post-M9	broad-api-p07-m11-post-m9	m11-breadth-p07-kernel32
-api-ms-win-core-windowserrorreporting-l1-1-0.dll	WerUnregisterRuntimeExceptionModule	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-windowserrorreporting-l1-1-0.dll	WerUnregisterRuntimeExceptionModule	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-windowserrorreporting-l1-1-0.dll	WerpNotifyLoadStringResource	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-windowserrorreporting-l1-1-0.dll	WerpNotifyUseStringResource	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-windowserrorreporting-l1-1-1.dll	WerRegisterAdditionalProcess	core	later	partial	POST	post-M9	broad-api-p07-m11-post-m9	m11-breadth-p07-kernel32
@@ -11378,7 +11378,7 @@ kernel32.dll	WerUnregisterFile	core	M11	partial	POST	post-M9	broad-api-p07-m11-p
 kernel32.dll	WerUnregisterFileWorker	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	WerUnregisterMemoryBlock	core	M11	partial	POST	post-M9	broad-api-p07-m11-post-m9	m11-breadth-p07-kernel32
 kernel32.dll	WerUnregisterMemoryBlockWorker	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	WerUnregisterRuntimeExceptionModule	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	WerUnregisterRuntimeExceptionModule	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	WerUnregisterRuntimeExceptionModuleWorker	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	WerpCleanupMessageMapping	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	WerpGetDebugger	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -12734,6 +12734,7 @@ kernelbase.dll	WerUnregisterCustomMetadata	core	later	partial	POST	post-M9	broad
 kernelbase.dll	WerUnregisterExcludedMemoryBlock	core	later	partial	POST	post-M9	broad-api-p07-m11-post-m9	m11-breadth-p07-kernel32
 kernelbase.dll	WerUnregisterFile	core	later	partial	POST	post-M9	broad-api-p07-m11-post-m9	m11-breadth-p07-kernel32
 kernelbase.dll	WerUnregisterMemoryBlock	core	later	partial	POST	post-M9	broad-api-p07-m11-post-m9	m11-breadth-p07-kernel32
+kernelbase.dll	WerUnregisterRuntimeExceptionModule	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	WideCharToMultiByte	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	Wow64DisableWow64FsRedirection	core	wontfix	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	Wow64EnableWow64FsRedirection	core	wontfix	tested	POST	post-M9	tier-default-post-m9	post-tracked

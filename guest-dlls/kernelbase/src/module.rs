@@ -4,47 +4,89 @@
 //! `LoadLibrary` never synthesizes a missing DLL and `GetProcAddress`
 //! never returns a fail-closed thunk (plan M4): a program probing for an
 //! optional API gets NULL and falls back.
+//!
+//! None of the functions that only ask takes the loader's lock: a `DllMain` may wait for
+//! a thread that calls them (part `F-lock` of `m11_kernelbase_modules.c`).
 
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, write_ptr, write_u16};
-use nt_types::abi::{AnsiString, BuffPtr, LdrDataTableEntry, Peb, UnicodeString};
+use guest_common::field;
+use nt_types::abi::{AnsiString, BuffPtr, Peb, UnicodeString};
+use nt_types::{NtStatus, wide};
 
-use crate::base::{self, FALSE, TRUE, Wide, bool_of, err, fail};
+use crate::answer::*;
+use crate::create::basic;
 use crate::datafile;
-use crate::imports::{self, HeapBlock};
-use nt_types::{Ptr, SPtr};
+use crate::fileops::{attributes, full_path};
+use crate::handle::{HModule, Handle};
+use crate::nt::{self, imports as ntdll};
+use crate::psapi::{self, Name};
+use crate::ptr::{self, FnPtr, GuestPtr, GuestSlice};
+use crate::text::*;
 
-fn exe_base() -> u64 {
-    nt_types::wide(guest_common::field!(ptr::peb(), Peb.image_base_address).read())
+/// The program's own module.
+pub(crate) fn exe() -> HModule {
+    HModule::from_wide(wide(field!(ptr::peb(), Peb.image_base_address).read()))
+}
+
+/// No function takes a module's name of 32,766 units or more (run B28).
+fn not_too_long(name: &Text) -> R<()> {
+    if name.units().len() < 32_766 { Ok(()) } else { Err(FILENAME_EXCED_RANGE) }
+}
+
+/// A module's name: one in ANSI that is too long only as a UTF-16 string is
+/// `ERROR_INVALID_PARAMETER` (run B29).
+fn name_at<T: Char>(name: GuestPtr<T>) -> R<Text> {
+    let ansi = size_of::<T>() == 1;
+    if ansi && (32_767..65_535).contains(&T::length(name)) {
+        return Err(Win32::INVALID_PARAMETER);
+    }
+    Text::new(name)
+}
+
+/// The loaded module `name`.
+fn by_name(name: &Text) -> R<HModule> {
+    not_too_long(name)?;
+    let mut name = nt::string(name.units()).map_err(of_status)?;
+    let mut module = HModule::NULL;
+    let (name, at) = (GuestPtr::of(&mut name), GuestPtr::of(&mut module));
+    check(ntdll::LdrGetDllHandle(GuestPtr::null(), GuestPtr::null(), name, at))?;
+    Ok(module)
+}
+
+/// The module that `find` finds, with one reference more. The one it found may go, and
+/// another come to its place, before the reference is counted: so it is found once more.
+fn referenced(find: impl Fn() -> R<HModule>) -> R<HModule> {
+    loop {
+        let module = find()?;
+        let counted = check(ntdll::LdrAddRefDll(0, module));
+        let same = find().is_ok_and(|again| again == module);
+        match counted {
+            Ok(()) if same => return Ok(module),
+            Ok(()) => _ = ntdll::LdrUnloadDll(module),
+            Err(e) if same => return Err(e),
+            Err(_) => {}
+        }
+    }
+}
+
+/// The loaded module `name`, with one reference more.
+pub(crate) fn referenced_by_name(name: &Text) -> R<HModule> {
+    referenced(|| by_name(name))
+}
+
+fn handle<T: Char>(name: GuestPtr<T>) -> R<HModule> {
+    if name.is_null() { Ok(exe()) } else { by_name(&name_at(name)?) }
 }
 
 /// `HMODULE GetModuleHandleW(LPCWSTR lpModuleName)`: NULL is the exe.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetModuleHandleW(name: Ptr) -> u64 {
-    let name = nt_types::wide(name);
-    if name == 0 {
-        return exe_base();
-    }
-    let mut us = base::unicode_string(name);
-    let mut h = 0u64;
-    let s = imports::LdrGetDllHandle(0, 0, addr_of(&mut us), addr_of(&mut h));
-    if s != 0 {
-        base::nt_error(s);
-        return 0;
-    }
-    h
+pub extern "system" fn GetModuleHandleW(name: GuestPtr<u16>) -> HModule {
+    or(handle(name), HModule::NULL)
 }
 
 /// `HMODULE GetModuleHandleA(LPCSTR lpModuleName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetModuleHandleA(name: Ptr) -> u64 {
-    let name = nt_types::wide(name);
-    match Wide::from_ansi(name) {
-        Some(w) => GetModuleHandleW(nt_types::narrow(w.ptr())),
-        None => {
-            base::set_error(err::NOT_ENOUGH_MEMORY);
-            0
-        }
-    }
+pub extern "system" fn GetModuleHandleA(name: GuestPtr<u8>) -> HModule {
+    or(handle(name), HModule::NULL)
 }
 
 /// `GET_MODULE_HANDLE_EX_FLAG_*`.
@@ -52,53 +94,48 @@ const GMH_PIN: u32 = 1;
 const GMH_UNCHANGED_REFCOUNT: u32 = 2;
 const GMH_FROM_ADDRESS: u32 = 4;
 
+/// The module whose image has `address`.
+fn of_address(address: GuestPtr<u8>) -> R<HModule> {
+    let mut base = HModule::NULL;
+    ntdll::RtlPcToFileHeader(address, GuestPtr::of(&mut base));
+    if base.is_null() { Err(MOD_NOT_FOUND) } else { Ok(base) }
+}
+
+/// No module is stored for what is refused, and the address 0 is refused (run B28).
+fn handle_ex<T: Char>(flags: u32, name: GuestPtr<T>, out: GuestPtr<HModule>) -> R<()> {
+    let known = GMH_PIN | GMH_UNCHANGED_REFCOUNT | GMH_FROM_ADDRESS;
+    given(out)?.write(HModule::NULL);
+    let from_address = flags & GMH_FROM_ADDRESS != 0;
+    if flags & !known != 0
+        || flags & GMH_PIN != 0 && flags & GMH_UNCHANGED_REFCOUNT != 0
+        || from_address && name.is_null()
+    {
+        return Err(Win32::INVALID_PARAMETER);
+    }
+    let text = if from_address { None } else { Text::optional(name)? };
+    let find = || match &text {
+        _ if from_address => of_address(name.cast()),
+        Some(name) => by_name(name),
+        None => Ok(exe()),
+    };
+    let module = if flags & GMH_UNCHANGED_REFCOUNT != 0 { find()? } else { referenced(find)? };
+    if flags & GMH_PIN != 0 {
+        check(ntdll::LdrAddRefDll(GMH_PIN, module))?;
+    }
+    out.write(module);
+    Ok(())
+}
+
 /// `BOOL GetModuleHandleExW(DWORD dwFlags, LPCWSTR lpModuleName, HMODULE *phModule)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetModuleHandleExW(flags: u32, name: Ptr, out: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    let out = nt_types::wide(out);
-    if out == 0 || flags & !7 != 0 || flags & GMH_PIN != 0 && flags & GMH_UNCHANGED_REFCOUNT != 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    write_ptr(out, 0);
-    let h = if flags & GMH_FROM_ADDRESS != 0 {
-        let mut b = 0u64;
-        imports::RtlPcToFileHeader(name, addr_of(&mut b));
-        if b == 0 {
-            return fail(err::MOD_NOT_FOUND);
-        }
-        b
-    } else if name == 0 {
-        exe_base()
-    } else {
-        let h = GetModuleHandleW(nt_types::narrow(name));
-        if h == 0 {
-            return FALSE;
-        }
-        h
-    };
-    if flags & GMH_UNCHANGED_REFCOUNT == 0 {
-        let s = imports::LdrAddRefDll((flags & GMH_PIN != 0) as u32, h);
-        if s != 0 {
-            return bool_of(s);
-        }
-    }
-    write_ptr(out, h);
-    TRUE
+pub extern "system" fn GetModuleHandleExW(flags: u32, name: GuestPtr<u16>, out: GuestPtr<HModule>) -> u32 {
+    boolean(handle_ex(flags, name, out))
 }
 
 /// `BOOL GetModuleHandleExA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetModuleHandleExA(flags: u32, name: Ptr, out: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    let out = nt_types::wide(out);
-    if flags & GMH_FROM_ADDRESS != 0 {
-        return GetModuleHandleExW(flags, nt_types::narrow(name), nt_types::narrow(out));
-    }
-    match Wide::from_ansi(name) {
-        Some(w) => GetModuleHandleExW(flags, nt_types::narrow(w.ptr()), nt_types::narrow(out)),
-        None => fail(err::NOT_ENOUGH_MEMORY),
-    }
+pub extern "system" fn GetModuleHandleExA(flags: u32, name: GuestPtr<u8>, out: GuestPtr<HModule>) -> u32 {
+    boolean(handle_ex(flags, name, out))
 }
 
 /// `LOAD_LIBRARY_*` flags.
@@ -112,28 +149,80 @@ const ALTERED_SEARCH_PATH: u32 = 0x8;
 /// `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR`.
 const SEARCH_DLL_LOAD_DIR: u32 = 0x100;
 
-/// `STATUS_BUFFER_TOO_SMALL`.
-const STATUS_BUFFER_TOO_SMALL: u32 = 0xC000_0023;
+/// What `RtlDetermineDosPathNameType_U` says of a path.
+mod path_type {
+    pub const UNC: u32 = 1;
+    pub const DRIVE_ABSOLUTE: u32 = 2;
+    pub const RELATIVE: u32 = 5;
+    pub const DEVICE: u32 = 6;
+}
 
-/// `HMODULE LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags)`
-#[unsafe(no_mangle)]
-pub extern "system" fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64 {
-    let name = nt_types::wide(name);
-    let file = nt_types::wide_s(file);
-    if name == 0 || file != 0 {
-        base::set_error(err::INVALID_PARAMETER);
-        return 0;
+/// `DllPath` of `LdrLoadDll`: 0, or `LOAD_LIBRARY_SEARCH_*` flags with bit 0 set.
+#[repr(transparent)]
+pub struct DllPath(usize);
+
+/// `*DllCharacteristics` of `LdrLoadDll` that leaves the imports alone.
+const NO_IMPORTS: u32 = 2;
+
+/// How much of `units` stays without what `goes` says at its end.
+fn without_end(units: &[u16], goes: impl Fn(u16) -> bool) -> &[u16] {
+    &units[..units.iter().rposition(|&c| !goes(c)).map_or(0, |last| last + 1)]
+}
+
+const SPACE: u16 = b' ' as u16;
+const DOT: u16 = b'.' as u16;
+
+/// `name` without the spaces behind it; one of nothing else is an error (run B29).
+fn spaces_trimmed(name: Text) -> R<Text> {
+    let kept = without_end(name.units(), |c| c == SPACE);
+    match kept.len() {
+        0 => Err(Win32::INVALID_PARAMETER),
+        n if n == name.units().len() => Ok(name),
+        _ => Ok(Text::ended(units_with(kept, 1)?)),
     }
+}
+
+/// `name` without the spaces and dots behind it, as Windows loads a module (run B29); a
+/// data file's dots stay. One dot stays also here where it says that the name has no
+/// extension.
+fn dots_trimmed(name: Text) -> R<Text> {
+    let units = name.units();
+    let kept = without_end(units, |c| c == SPACE || c == DOT);
+    if kept.len() == units.len() {
+        return Ok(name);
+    }
+    if kept.is_empty() {
+        // The names of directories (run B30).
+        return Err(if units.contains(&SPACE) { Win32::ACCESS_DENIED } else { Win32::INVALID_HANDLE });
+    }
+    let file = kept.rsplit(|&c| c == u16::from(b'\\') || c == u16::from(b'/')).next();
+    let extension = file.is_some_and(|file| file.contains(&DOT));
+    let dot = !extension && units[kept.len()..].contains(&DOT);
+    let mut trimmed = units_with(kept, 2)?;
+    if dot {
+        trimmed.push(DOT);
+    }
+    Ok(Text::ended(trimmed))
+}
+
+fn load<T: Char>(name: GuestPtr<T>, file: Handle, flags: u32) -> R<HModule> {
+    if name.is_null() || !file.is_null() || name.read() == T::default() {
+        return Err(Win32::INVALID_PARAMETER);
+    }
+    let name = spaces_trimmed(name_at(name)?)?;
+    let kind = ntdll::RtlDetermineDosPathNameType_U(name.ptr());
     // LOAD_WITH_ALTERED_SEARCH_PATH "cannot be combined with any
     // LOAD_LIBRARY_SEARCH flag"; with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR "the
     // lpFileName parameter must specify a fully qualified path" (D445): a
     // UNC, drive-absolute or device path.
+    let full = matches!(kind, path_type::UNC | path_type::DRIVE_ABSOLUTE | path_type::DEVICE);
     if flags & ALTERED_SEARCH_PATH != 0 && flags & SEARCH_FLAGS != 0
-        || flags & SEARCH_DLL_LOAD_DIR != 0 && !matches!(imports::RtlDetermineDosPathNameType_U(name), 1 | 2 | 6)
+        || flags & AS_DATAFILE != 0 && flags & AS_DATAFILE_EXCLUSIVE != 0
+        || flags & SEARCH_DLL_LOAD_DIR != 0 && !full
     {
-        base::set_error(err::INVALID_PARAMETER);
-        return 0;
+        return Err(Win32::INVALID_PARAMETER);
     }
+    not_too_long(&name)?;
     // A file mapped for its resources alone (D1119).
     if flags & (AS_DATAFILE | AS_IMAGE_RESOURCE | AS_DATAFILE_EXCLUSIVE) != 0 {
         let kind = datafile::Kind {
@@ -141,90 +230,70 @@ pub extern "system" fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64 
             exclusive: flags & AS_DATAFILE_EXCLUSIVE != 0,
             image: flags & AS_IMAGE_RESOURCE != 0,
         };
-        return match datafile::load(name, kind, flags & SEARCH_FLAGS) {
-            Ok(h) => h,
-            Err(e) => {
-                base::set_error(e);
-                0
-            }
-        };
+        return datafile::load(&name, kind, flags & SEARCH_FLAGS);
     }
-    let n = ptr::wcslen(name);
-    let has_sep = (0..n).any(|i| matches!(GuestPtr::<u16>::new(name).add(i).read(), 0x5C | 0x2F));
+    let name = dots_trimmed(name)?;
+    let has_directory = name.units().iter().any(|&c| c == u16::from(b'\\') || c == u16::from(b'/'));
     // A relative path with a directory part is made absolute here, as
     // Windows does; the loader only takes names and absolute paths. A
     // drive-absolute path is normalised the same way, so that `/` and
     // repeated separators (Streamline's `dir\/sl.common.dll`) reach the
     // loader as one `\` (D1016).
-    let full = if has_sep && matches!(imports::RtlDetermineDosPathNameType_U(name), 2 | 5) {
-        let Some(b) = HeapBlock::new(2 * 32800) else {
-            base::set_error(err::NOT_ENOUGH_MEMORY);
-            return 0;
-        };
-        if imports::RtlGetFullPathName_U(name, 2 * 32800, b.addr(), 0) == 0 {
-            base::set_error(err::MOD_NOT_FOUND);
-            return 0;
-        }
-        Some(b)
+    let name = if has_directory && matches!(kind, path_type::DRIVE_ABSOLUTE | path_type::RELATIVE) {
+        let whole = full_path(name.ptr());
+        Text::ended(whole.map_err(|_| MOD_NOT_FOUND)?.0)
     } else {
-        None
+        name
     };
-    let mut us = base::unicode_string(full.as_ref().map_or(name, |b| b.addr()));
+    let mut name = nt::string(name.units()).map_err(of_status)?;
     // LOAD_WITH_ALTERED_SEARCH_PATH with a path: the loader gets the flag,
     // and the DLL's directory takes the application directory's place for
     // its dependencies (D957). Without a path it is the standard order. The
     // user directories and the default flags are ntdll's (D1277).
     let search = match flags & SEARCH_FLAGS {
-        0 if flags & ALTERED_SEARCH_PATH != 0 && has_sep => ALTERED_SEARCH_PATH,
+        0 if flags & ALTERED_SEARCH_PATH != 0 && has_directory => ALTERED_SEARCH_PATH,
         f => f,
     };
-    let path = if search != 0 { search as u64 | 1 } else { 0 };
-    let mut chars = if flags & DONT_RESOLVE_DLL_REFERENCES != 0 { 2u32 } else { 0 };
-    let chars_ptr = if chars != 0 { addr_of(&mut chars) } else { 0 };
-    let mut h = 0u64;
-    let s = imports::LdrLoadDll(path, chars_ptr, addr_of(&mut us), addr_of(&mut h));
-    if s != 0 {
-        base::nt_error(s);
-        return 0;
-    }
-    h
+    let path = DllPath(if search != 0 { search as usize | 1 } else { 0 });
+    let mut characteristics = NO_IMPORTS;
+    let characteristics = match flags & DONT_RESOLVE_DLL_REFERENCES {
+        0 => GuestPtr::null(),
+        _ => GuestPtr::of(&mut characteristics),
+    };
+    let mut module = HModule::NULL;
+    check(ntdll::LdrLoadDll(path, characteristics, GuestPtr::of(&mut name), GuestPtr::of(&mut module)))?;
+    Ok(module)
+}
+
+/// `HMODULE LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags)`
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadLibraryExW(name: GuestPtr<u16>, file: Handle, flags: u32) -> HModule {
+    or(load(name, file, flags), HModule::NULL)
 }
 
 /// `HMODULE LoadLibraryExA(LPCSTR lpLibFileName, HANDLE hFile, DWORD dwFlags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadLibraryExA(name: Ptr, file: SPtr, flags: u32) -> u64 {
-    let name = nt_types::wide(name);
-    let file = nt_types::wide_s(file);
-    match Wide::from_ansi(name) {
-        Some(w) => LoadLibraryExW(nt_types::narrow(w.ptr()), nt_types::narrow(file), flags),
-        None => {
-            base::set_error(err::NOT_ENOUGH_MEMORY);
-            0
-        }
-    }
+pub extern "system" fn LoadLibraryExA(name: GuestPtr<u8>, file: Handle, flags: u32) -> HModule {
+    or(load(name, file, flags), HModule::NULL)
 }
 
 /// `HMODULE LoadLibraryW(LPCWSTR lpLibFileName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadLibraryW(name: Ptr) -> u64 {
-    let name = nt_types::wide(name);
-    LoadLibraryExW(nt_types::narrow(name), 0, 0)
+pub extern "system" fn LoadLibraryW(name: GuestPtr<u16>) -> HModule {
+    LoadLibraryExW(name, Handle::NULL, 0)
 }
 
 /// `HMODULE LoadLibraryA(LPCSTR lpLibFileName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadLibraryA(name: Ptr) -> u64 {
-    let name = nt_types::wide(name);
-    LoadLibraryExA(nt_types::narrow(name), 0, 0)
+pub extern "system" fn LoadLibraryA(name: GuestPtr<u8>) -> HModule {
+    LoadLibraryExA(name, Handle::NULL, 0)
 }
 
 /// `HMODULE LoadPackagedLibrary(LPCWSTR lpwLibFileName, DWORD Reserved)`: no
 /// package.
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadPackagedLibrary(_name: Ptr, _reserved: u32) -> u64 {
-    let _name = nt_types::wide(_name);
-    base::set_error(err::APPMODEL_NO_PACKAGE);
-    0
+pub extern "system" fn LoadPackagedLibrary(_name: GuestPtr<u16>, _reserved: u32) -> HModule {
+    or(Err(APPMODEL_NO_PACKAGE), HModule::NULL)
 }
 
 // The package identity calls (D832): a minwine process is never packaged.
@@ -235,46 +304,40 @@ pub extern "system" fn LoadPackagedLibrary(_name: Ptr, _reserved: u32) -> u64 {
 // `ERROR_INVALID_PARAMETER` (observed for `GetCurrentPackageId`, inferred
 // for the others).
 
+/// `APPMODEL_ERROR_NO_PACKAGE`.
+const APPMODEL_NO_PACKAGE: Win32 = Win32(15700);
 /// `APPMODEL_ERROR_NO_APPLICATION`.
-const APPMODEL_NO_APPLICATION: u32 = 15703;
+const APPMODEL_NO_APPLICATION: Win32 = Win32(15703);
 
 /// The answer of a package query with length pointer `length`.
-fn no_package(length: u64, error: u32) -> u32 {
-    if length == 0 { err::INVALID_PARAMETER } else { error }
+fn no_package(length: GuestPtr<u32>, error: Win32) -> Win32 {
+    if length.is_null() { Win32::INVALID_PARAMETER } else { error }
 }
 
 /// `LONG GetCurrentPackageId(UINT32 *bufferLength, BYTE *buffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentPackageId(length: Ptr, _buffer: Ptr) -> u32 {
-    let length = nt_types::wide(length);
-    let _buffer = nt_types::wide(_buffer);
-    no_package(length, err::APPMODEL_NO_PACKAGE)
+pub extern "system" fn GetCurrentPackageId(length: GuestPtr<u32>, _buffer: GuestPtr<u8>) -> Win32 {
+    no_package(length, APPMODEL_NO_PACKAGE)
 }
 
 /// `LONG GetCurrentPackageFullName(UINT32 *packageFullNameLength, PWSTR
 /// packageFullName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentPackageFullName(length: Ptr, _name: Ptr) -> u32 {
-    let length = nt_types::wide(length);
-    let _name = nt_types::wide(_name);
-    no_package(length, err::APPMODEL_NO_PACKAGE)
+pub extern "system" fn GetCurrentPackageFullName(length: GuestPtr<u32>, _name: GuestPtr<u16>) -> Win32 {
+    no_package(length, APPMODEL_NO_PACKAGE)
 }
 
 /// `LONG GetCurrentPackageFamilyName(UINT32 *packageFamilyNameLength, PWSTR
 /// packageFamilyName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentPackageFamilyName(length: Ptr, _name: Ptr) -> u32 {
-    let length = nt_types::wide(length);
-    let _name = nt_types::wide(_name);
-    no_package(length, err::APPMODEL_NO_PACKAGE)
+pub extern "system" fn GetCurrentPackageFamilyName(length: GuestPtr<u32>, _name: GuestPtr<u16>) -> Win32 {
+    no_package(length, APPMODEL_NO_PACKAGE)
 }
 
 /// `LONG GetCurrentApplicationUserModelId(UINT32
 /// *applicationUserModelIdLength, PWSTR applicationUserModelId)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentApplicationUserModelId(length: Ptr, _id: Ptr) -> u32 {
-    let length = nt_types::wide(length);
-    let _id = nt_types::wide(_id);
+pub extern "system" fn GetCurrentApplicationUserModelId(length: GuestPtr<u32>, _id: GuestPtr<u16>) -> Win32 {
     no_package(length, APPMODEL_NO_APPLICATION)
 }
 
@@ -283,161 +346,147 @@ pub extern "system" fn GetCurrentApplicationUserModelId(length: Ptr, _id: Ptr) -
 /// runs is packaged. A handle that names no process is
 /// `ERROR_INVALID_HANDLE` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetPackageFamilyName(process: SPtr, length: Ptr, _name: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let length = nt_types::wide(length);
-    let _name = nt_types::wide(_name);
-    let saved = guest_common::ptr::last_error();
-    if process != u64::MAX && crate::create::GetProcessId(nt_types::narrow(process)) == 0 {
-        let e = guest_common::ptr::last_error();
-        base::set_error(saved);
-        return e;
-    }
-    no_package(length, err::APPMODEL_NO_PACKAGE)
+pub extern "system" fn GetPackageFamilyName(process: Handle, length: GuestPtr<u32>, _name: GuestPtr<u16>) -> Win32 {
+    basic(process).map_or_else(|e| e, |_| no_package(length, APPMODEL_NO_PACKAGE))
 }
 
 /// `BOOL FreeLibrary(HMODULE hLibModule)`: a data file's or an image
 /// resource's handle is unmapped (D1119).
 #[unsafe(no_mangle)]
-pub extern "system" fn FreeLibrary(h: Ptr) -> u32 {
-    let h = nt_types::wide(h);
-    if h == 0 {
-        return fail(err::INVALID_HANDLE);
-    }
-    bool_of(if h & datafile::TAGS != 0 { datafile::free(h) } else { imports::LdrUnloadDll(h) })
+pub extern "system" fn FreeLibrary(module: HModule) -> u32 {
+    boolean(if module.is_null() {
+        // Run 52165447545.
+        Err(MOD_NOT_FOUND)
+    } else if datafile::is_tagged(module) {
+        datafile::free(module)
+    } else {
+        check(ntdll::LdrUnloadDll(module))
+    })
 }
 
 /// `void FreeLibraryAndExitThread(HMODULE hLibModule, DWORD dwExitCode)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FreeLibraryAndExitThread(h: Ptr, code: u32) -> ! {
-    let h = nt_types::wide(h);
-    FreeLibrary(nt_types::narrow(h));
+pub extern "system" fn FreeLibraryAndExitThread(module: HModule, code: u32) -> ! {
+    FreeLibrary(module);
     crate::thread::exit_thread(code)
 }
 
 /// `FARPROC GetProcAddress(HMODULE hModule, LPCSTR lpProcName)`: by name, or
-/// by ordinal when the high bits are 0.
+/// by ordinal when the high bits are 0. The ordinal 0 is `ERROR_INVALID_PARAMETER` (run B28).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcAddress(module: Ptr, name: Ptr) -> u64 {
-    let module = nt_types::wide(module);
-    let name = nt_types::wide(name);
-    let module = if module == 0 { exe_base() } else { module };
-    let mut addr = 0u64;
-    let s = if name >> 16 == 0 {
-        imports::LdrGetProcedureAddress(module, 0, name as u32, addr_of(&mut addr))
+pub extern "system" fn GetProcAddress(module: HModule, name: GuestPtr<u8>) -> GuestPtr<u8> {
+    if name.is_null() {
+        return or(Err(Win32::INVALID_PARAMETER), GuestPtr::null());
+    }
+    let module = if module.is_null() { exe() } else { module };
+    let mut address = GuestPtr::null();
+    let at = GuestPtr::of(&mut address);
+    let status = if name.addr() >> 16 == 0 {
+        ntdll::LdrGetProcedureAddress(module, GuestPtr::null(), name.addr() as u32, at)
     } else {
         // An ANSI_STRING.
-        let n = ptr::strlen(name).min(0xFFFE) as u16;
-        let mut a = AnsiString { length: n, maximum_length: n + 1, buffer: BuffPtr::new(name) };
-        imports::LdrGetProcedureAddress(module, addr_of(&mut a), 0, addr_of(&mut addr))
+        let n = ptr::strlen(name.addr()).min(0xFFFE) as u16;
+        let mut name = AnsiString { length: n, maximum_length: n + 1, buffer: BuffPtr::new(name.addr()) };
+        ntdll::LdrGetProcedureAddress(module, GuestPtr::of(&mut name), 0, at)
     };
-    if s != 0 {
-        base::nt_error(s);
-        return 0;
-    }
-    addr
+    or(check(status).map(|()| address), GuestPtr::null())
 }
 
-/// The LDR entry of the module at `base` (NULL: the exe).
-fn entry_of(module: u64) -> Option<GuestPtr<LdrDataTableEntry>> {
-    let base = if module == 0 { exe_base() } else { module };
-    let mut e = 0u64;
-    if imports::LdrFindEntryForAddress(base, addr_of(&mut e)) != 0 {
-        return None;
-    }
-    let e = GuestPtr::<LdrDataTableEntry>::new(e);
-    (guest_common::field!(e, LdrDataTableEntry.dll_base).read() == nt_types::narrow(base)).then_some(e)
+/// The file name of `module` (NULL: the exe) to `room`; one that is cut ends in a NUL,
+/// and the last error says so.
+fn file_name<T: Char>(module: HModule, room: GuestSlice<T>) -> R<u32> {
+    psapi::Module::is_there(module).map_err(|_| MOD_NOT_FOUND)?;
+    // Before the name is copied: a place that is bad takes nothing with it.
+    touch_room(room);
+    let name = match psapi::Module::find(module, Name::Full) {
+        Ok(module) => module.name,
+        Err(Win32::INVALID_HANDLE) => return Err(MOD_NOT_FOUND),
+        Err(e) => return Err(e),
+    };
+    let most = room.len().checked_sub(1).ok_or(Win32::INSUFFICIENT_BUFFER)?;
+    let part = T::start_of(name.units(), most);
+    let whole = part.len() == name.units().len();
+    T::put(part, room.ptr())?;
+    let n = T::count(part);
+    room.set(n, T::default());
+    set_last(if whole { Win32::SUCCESS } else { Win32::INSUFFICIENT_BUFFER });
+    Ok(if whole { n } else { room.len() } as u32)
 }
 
 /// `DWORD GetModuleFileNameW(HMODULE hModule, LPWSTR lpFilename, DWORD nSize)`: a cut
 /// name returns `nSize` with `ERROR_INSUFFICIENT_BUFFER`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetModuleFileNameW(module: Ptr, out: Ptr, size: u32) -> u32 {
-    let module = nt_types::wide(module);
-    let out = nt_types::wide(out);
-    let Some(e) = entry_of(module) else {
-        base::set_error(err::MOD_NOT_FOUND);
-        return 0;
-    };
-    let name = guest_common::field!(e, LdrDataTableEntry.full_dll_name).read();
-    let (len, buf) = (u32::from(name.length) / 2, name.buffer.addr());
-    if size == 0 {
-        base::set_error(err::INSUFFICIENT_BUFFER);
-        return 0;
-    }
-    if len < size {
-        ptr::copy(out, buf, 2 * len as u64);
-        GuestPtr::<u16>::new(out).add(len as usize).write(0);
-        base::set_error(err::SUCCESS);
-        return len;
-    }
-    ptr::copy(out, buf, 2 * (size as u64 - 1));
-    GuestPtr::<u16>::new(out).add(size as usize - 1).write(0);
-    base::set_error(err::INSUFFICIENT_BUFFER);
-    size
+pub extern "system" fn GetModuleFileNameW(module: HModule, out: GuestPtr<u16>, size: u32) -> u32 {
+    or_zero(file_name(module, GuestSlice::new(out, size as usize)))
 }
 
-/// `DWORD GetModuleFileNameA(HMODULE hModule, LPSTR lpFilename, DWORD nSize)`
+/// `DWORD GetModuleFileNameA(HMODULE hModule, LPSTR lpFilename, DWORD nSize)`: no
+/// character is cut in two (run B28).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetModuleFileNameA(module: Ptr, out: Ptr, size: u32) -> u32 {
-    let module = nt_types::wide(module);
-    let out = nt_types::wide(out);
-    let Some(w) = HeapBlock::new(2 * 1024) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let n = GetModuleFileNameW(nt_types::narrow(module), nt_types::narrow(w.addr()), 1024);
-    if n == 0 {
-        return 0;
-    }
-    if size == 0 {
-        base::set_error(err::INSUFFICIENT_BUFFER);
-        return 0;
-    }
-    if n < size {
-        base::to_ansi(w.addr(), n as usize, out, size as usize);
-        return n;
-    }
-    base::to_ansi(w.addr(), size as usize - 1, out, size as usize);
-    base::set_error(err::INSUFFICIENT_BUFFER);
-    size
+pub extern "system" fn GetModuleFileNameA(module: HModule, out: GuestPtr<u8>, size: u32) -> u32 {
+    or_zero(file_name(module, GuestSlice::new(out, size as usize)))
 }
 
 /// `BOOL DisableThreadLibraryCalls(HMODULE hLibModule)`
 #[unsafe(no_mangle)]
-pub extern "system" fn DisableThreadLibraryCalls(h: Ptr) -> u32 {
-    let h = nt_types::wide(h);
-    bool_of(imports::LdrDisableThreadCalloutsForDll(h))
+pub extern "system" fn DisableThreadLibraryCalls(module: HModule) -> u32 {
+    boolean(check(ntdll::LdrDisableThreadCalloutsForDll(module)))
 }
 
 /// `BOOL SetDefaultDllDirectories(DWORD DirectoryFlags)`
 #[unsafe(no_mangle)]
 pub extern "system" fn SetDefaultDllDirectories(flags: u32) -> u32 {
-    bool_of(imports::LdrSetDefaultDllDirectories(flags))
+    boolean(check(ntdll::LdrSetDefaultDllDirectories(flags)))
+}
+
+guest_common::handle_types! {
+    /// `DLL_DIRECTORY_COOKIE`.
+    DllDirectory;
+}
+
+/// The text at `name` as a counted string: `ERROR_INVALID_PARAMETER` when it is too long
+/// for one (run B28).
+fn counted(name: GuestPtr<u16>) -> R<UnicodeString> {
+    let n = ptr::wide_str(name).len();
+    if n > 0x7FFE { Err(Win32::INVALID_PARAMETER) } else { Ok(UnicodeString::terminated(BuffPtr::new(name.addr()), n)) }
 }
 
 /// `DLL_DIRECTORY_COOKIE AddDllDirectory(PCWSTR NewDirectory)`. A path that is
-/// not absolute is `ERROR_INVALID_PARAMETER`, as on Windows (D179).
+/// not absolute is `ERROR_INVALID_PARAMETER`, as on Windows (D179); one of 260 characters
+/// or more `ERROR_FILENAME_EXCED_RANGE`, and what is not there has its own error (run B29).
 #[unsafe(no_mangle)]
-pub extern "system" fn AddDllDirectory(dir: Ptr) -> u64 {
-    let dir = nt_types::wide(dir);
-    if dir == 0 || ptr::wcslen(dir) > 0x7FFE {
-        base::set_error(err::INVALID_PARAMETER);
-        return 0;
-    }
-    let mut us = base::unicode_string(dir);
-    let mut cookie = 0u64;
-    match imports::LdrAddDllDirectory(addr_of(&mut us), addr_of(&mut cookie)) {
-        0 => cookie,
-        s => {
-            base::nt_error(s);
-            0
+pub extern "system" fn AddDllDirectory(directory: GuestPtr<u16>) -> DllDirectory {
+    let add = |directory| {
+        let name = Text::new(given(directory)?)?;
+        let kind = ntdll::RtlDetermineDosPathNameType_U(name.ptr());
+        if !matches!(kind, path_type::UNC | path_type::DRIVE_ABSOLUTE | path_type::DEVICE) {
+            return Err(Win32::INVALID_PARAMETER);
         }
-    }
+        if name.units().len() >= 260 {
+            return Err(FILENAME_EXCED_RANGE);
+        }
+        attributes(name.ptr())?;
+        let mut name = counted(name.ptr())?;
+        let mut cookie = DllDirectory::NULL;
+        check(ntdll::LdrAddDllDirectory(GuestPtr::of(&mut name), GuestPtr::of(&mut cookie)))?;
+        Ok(cookie)
+    };
+    or(add(directory), DllDirectory::NULL)
 }
 
 /// `BOOL RemoveDllDirectory(DLL_DIRECTORY_COOKIE Cookie)`. A cookie that is not
 /// in use is `ERROR_INVALID_PARAMETER` (D179).
 #[unsafe(no_mangle)]
-pub extern "system" fn RemoveDllDirectory(cookie: Ptr) -> u32 {
-    bool_of(imports::LdrRemoveDllDirectory(nt_types::wide(cookie)))
+pub extern "system" fn RemoveDllDirectory(cookie: DllDirectory) -> u32 {
+    boolean(check(ntdll::LdrRemoveDllDirectory(cookie)))
+}
+
+fn set_directory(path: GuestPtr<u16>) -> R<()> {
+    if path.is_null() {
+        return check(ntdll::LdrSetDllDirectory(GuestPtr::null()));
+    }
+    let mut path = counted(path)?;
+    check(ntdll::LdrSetDllDirectory(GuestPtr::of(&mut path)))
 }
 
 /// `BOOL SetDllDirectoryW(LPCWSTR lpPathName)` (D908, D912): ntdll's
@@ -448,34 +497,14 @@ pub extern "system" fn RemoveDllDirectory(cookie: Ptr) -> u32 {
 /// current directory out (native run 49848658812). The string is kept as
 /// given; it is made absolute at each load.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetDllDirectoryW(path: Ptr) -> u32 {
-    let path = nt_types::wide(path);
-    if path == 0 {
-        return bool_of(imports::LdrSetDllDirectory(0));
-    }
-    if read_u16(path) == 0 {
-        let mut empty = UnicodeString { length: 0, maximum_length: 2, buffer: BuffPtr::new(path) };
-        return bool_of(imports::LdrSetDllDirectory(addr_of(&mut empty)));
-    }
-    // A UNICODE_STRING's limit (RtlInitUnicodeStringEx's NAME_TOO_LONG).
-    if ptr::wcslen(path) > 0x7FFE {
-        return fail(err::FILENAME_EXCED_RANGE);
-    }
-    let mut us = base::unicode_string(path);
-    bool_of(imports::LdrSetDllDirectory(addr_of(&mut us)))
+pub extern "system" fn SetDllDirectoryW(path: GuestPtr<u16>) -> u32 {
+    boolean(set_directory(path))
 }
 
 /// `BOOL SetDllDirectoryA(LPCSTR lpPathName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetDllDirectoryA(path: Ptr) -> u32 {
-    let path = nt_types::wide(path);
-    if path == 0 {
-        return SetDllDirectoryW(0);
-    }
-    match Wide::from_ansi(path) {
-        Some(w) => SetDllDirectoryW(nt_types::narrow(w.ptr())),
-        None => fail(err::NOT_ENOUGH_MEMORY),
-    }
+pub extern "system" fn SetDllDirectoryA(path: GuestPtr<u8>) -> u32 {
+    boolean(Text::optional(path).and_then(|path| set_directory(ptr_of(&path))))
 }
 
 /// The DLL directory into the UTF-16 buffer `buffer` of `size` units
@@ -483,19 +512,19 @@ pub extern "system" fn SetDllDirectoryA(path: Ptr) -> u32 {
 /// with it when it does not fit, an empty string then stored when the
 /// buffer has room for one unit; `Err(0)` for another failure, the error
 /// set.
-pub(crate) fn dll_directory(size: u32, buffer: u64) -> Result<u32, u32> {
-    let max = if buffer == 0 { 0 } else { (u64::from(size) * 2).min(0xFFFE) as u16 };
-    let mut us = UnicodeString { length: 0, maximum_length: max, buffer: BuffPtr::new(buffer) };
-    match imports::LdrGetDllDirectory(addr_of(&mut us)) {
-        0 => Ok(u32::from(us.length) / 2),
-        STATUS_BUFFER_TOO_SMALL => {
-            if size > 0 && buffer != 0 {
-                write_u16(buffer, 0);
+fn dll_directory(room: GuestSlice<u16>) -> Result<u32, u32> {
+    let most = (2 * room.len()).min(0xFFFE) as u16;
+    let mut directory = UnicodeString { length: 0, maximum_length: most, buffer: BuffPtr::new(room.ptr().addr()) };
+    match ntdll::LdrGetDllDirectory(GuestPtr::of(&mut directory)) {
+        NtStatus::SUCCESS => Ok(u32::from(directory.length) / 2),
+        NtStatus::BUFFER_TOO_SMALL => {
+            if !room.is_empty() {
+                room.set(0, 0);
             }
-            Err(u32::from(us.length) / 2 + 1)
+            Err(u32::from(directory.length) / 2 + 1)
         }
-        s => {
-            base::nt_error(s);
+        status => {
+            set_last(of_status(status));
             Err(0)
         }
     }
@@ -508,44 +537,48 @@ pub(crate) fn dll_directory(size: u32, buffer: u64) -> Result<u32, u32> {
 /// buffer answers 1 (D912). An empty string is stored when the buffer is
 /// too small but has room for one unit (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDllDirectoryW(size: u32, buffer: Ptr) -> u32 {
-    let buffer = nt_types::wide(buffer);
-    match dll_directory(size, buffer) {
+pub extern "system" fn GetDllDirectoryW(size: u32, buffer: GuestPtr<u16>) -> u32 {
+    match dll_directory(room_at(buffer, size)) {
         Err(0) => 0,
         Ok(n) | Err(n) => {
-            base::set_error(err::SUCCESS);
+            set_last(Win32::SUCCESS);
             n
         }
     }
+}
+
+fn directory_a(room: GuestSlice<u8>) -> R<u32> {
+    touch_room(room);
+    let mut units = zeroed(32768)?;
+    let n = match dll_directory(GuestSlice::new(ptr::start_of_mut(&mut units), units.len())) {
+        Ok(n) => n as usize,
+        Err(n) => return Ok(n),
+    };
+    let needed = answer(&units[..n], room)?;
+    if needed as usize > room.len() && !room.is_empty() {
+        room.set(0, 0);
+    }
+    Ok(needed)
 }
 
 /// `DWORD GetDllDirectoryA(DWORD nBufferLength, LPSTR lpBuffer)`: as
 /// [`GetDllDirectoryW`], in bytes of the ANSI code page, but the last error
 /// is left as it was (native run 49848658812, D912).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDllDirectoryA(size: u32, buffer: Ptr) -> u32 {
-    let buffer = nt_types::wide(buffer);
-    let Some(w) = HeapBlock::new(2 * 32768) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let n = match dll_directory(32768, w.addr()) {
-        Ok(n) => n,
-        Err(n) => return n,
-    };
-    // None set: an empty string, or the one unit it needs (as the W call).
-    if n == 0 {
-        if size > 0 && buffer != 0 {
-            ptr::write_u8(buffer, 0);
-            return 0;
-        }
-        return 1;
-    }
-    let r = base::to_ansi(w.addr(), n as usize, buffer, size as usize) as u32;
-    if r > size && size > 0 && buffer != 0 {
-        ptr::write_u8(buffer, 0);
-    }
-    r
+pub extern "system" fn GetDllDirectoryA(size: u32, buffer: GuestPtr<u8>) -> u32 {
+    or_zero(directory_a(room_at(buffer, size)))
 }
 
 // ------------------------------------------------------------ delay loads
+
+/// `IMAGE_DELAYLOAD_DESCRIPTOR`, which ntdll reads.
+pub enum DelayLoad {}
+/// `DELAYLOAD_INFO`.
+pub enum DelayLoadInfo {}
+/// `PDELAYLOAD_FAILURE_DLL_CALLBACK(NotificationReason, DelayloadInfo)`.
+pub type FailureDll = extern "system" fn(u32, GuestPtr<DelayLoadInfo>) -> GuestPtr<u8>;
+/// `PDELAYLOAD_FAILURE_SYSTEM_ROUTINE(DllName, ProcName)`.
+pub type FailureSystem = extern "system" fn(GuestPtr<u8>, GuestPtr<u8>) -> GuestPtr<u8>;
 
 /// `PVOID ResolveDelayLoadedAPI(PVOID ParentModuleBase,
 /// PCIMAGE_DELAYLOAD_DESCRIPTOR DelayloadDescriptor,
@@ -556,26 +589,19 @@ pub extern "system" fn GetDllDirectoryA(size: u32, buffer: Ptr) -> u32 {
 /// forwards there). The last error is left alone (native run r1: `e=0`).
 #[unsafe(no_mangle)]
 pub extern "system" fn ResolveDelayLoadedAPI(
-    base: Ptr,
-    descriptor: Ptr,
-    dll_hook: Ptr,
-    sys_hook: Ptr,
-    thunk: Ptr,
+    parent: HModule,
+    descriptor: GuestPtr<DelayLoad>,
+    dll_hook: FnPtr<FailureDll>,
+    system_hook: FnPtr<FailureSystem>,
+    thunk: GuestPtr<GuestPtr<u8>>,
     flags: u32,
-) -> u64 {
-    let base = nt_types::wide(base);
-    let descriptor = nt_types::wide(descriptor);
-    let dll_hook = nt_types::wide(dll_hook);
-    let sys_hook = nt_types::wide(sys_hook);
-    let thunk = nt_types::wide(thunk);
-    imports::LdrResolveDelayLoadedAPI(base, descriptor, dll_hook, sys_hook, thunk, flags)
+) -> GuestPtr<u8> {
+    ntdll::LdrResolveDelayLoadedAPI(parent, descriptor, dll_hook, system_hook, thunk, flags)
 }
 
 /// `NTSTATUS ResolveDelayLoadsFromDll(PVOID ParentBase, LPCSTR TargetDllName,
 /// ULONG Flags)`: ntdll's `LdrResolveDelayLoadsFromDll` (D667 item 4).
 #[unsafe(no_mangle)]
-pub extern "system" fn ResolveDelayLoadsFromDll(base: Ptr, name: Ptr, flags: u32) -> u32 {
-    let base = nt_types::wide(base);
-    let name = nt_types::wide(name);
-    imports::LdrResolveDelayLoadsFromDll(base, name, flags)
+pub extern "system" fn ResolveDelayLoadsFromDll(parent: HModule, name: GuestPtr<u8>, flags: u32) -> NtStatus {
+    ntdll::LdrResolveDelayLoadsFromDll(parent, name, flags)
 }

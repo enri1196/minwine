@@ -26,7 +26,7 @@ http-host 1 9
 imagehlp 0 3
 imm32 1 27
 iphlpapi 1 5
-kernel32 12 67
+kernel32 12 65
 mfplat 14 86
 mfreadwrite 2 32
 mmdevapi 31 83

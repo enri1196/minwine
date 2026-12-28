@@ -1305,6 +1305,7 @@ WerUnregisterCustomMetadata = k32_WerUnregisterCustomMetadata
 WerUnregisterExcludedMemoryBlock = k32_WerUnregisterExcludedMemoryBlock
 WerUnregisterFile = k32_WerUnregisterFile
 WerUnregisterMemoryBlock = k32_WerUnregisterMemoryBlock
+WerUnregisterRuntimeExceptionModule = k32_WerUnregisterRuntimeExceptionModule
 ; D1305: serial ports: kernelbase's, and device definitions (comm.rs).
 ClearCommBreak = k32_ClearCommBreak
 ClearCommError = k32_ClearCommError

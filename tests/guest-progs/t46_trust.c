@@ -382,7 +382,8 @@ static void restart(void) {
     expect("restart-short", GetApplicationRestartSettings(GetCurrentProcess(), buf, &size, &flags),
            HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER));
     expect("restart-short-size", size, 9);
-    expect("restart-bad-flags", RegisterApplicationRestart(L"/x", 0x100), E_INVALIDARG);
+    // Windows takes flags without a name (native run 52289337856).
+    expect("restart-odd-flags", RegisterApplicationRestart(L"/x", 0x100), S_OK);
     expect("restart-unregister", UnregisterApplicationRestart(), S_OK);
     size = 64;
     expect("restart-gone", GetApplicationRestartSettings(GetCurrentProcess(), buf, &size, &flags),

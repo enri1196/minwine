@@ -35,8 +35,8 @@ static void check(int cond, const char *what) {
 static BYTE *nowhere;
 static WCHAR directory[MAX_PATH];
 
-static HANDLE run(LPTHREAD_START_ROUTINE f, void *p) { return CreateThread(NULL, 0, f, p, 0, NULL); }
-static void join(HANDLE t) {
+static inline HANDLE run(LPTHREAD_START_ROUTINE f, void *p) { return CreateThread(NULL, 0, f, p, 0, NULL); }
+static inline void join(HANDLE t) {
     check(WaitForSingleObject(t, 20000) == WAIT_OBJECT_0, "a thread ends");
     CloseHandle(t);
 }
@@ -58,7 +58,7 @@ static void spill(const WCHAR *name, const void *from, DWORD n) {
     check(h != INVALID_HANDLE_VALUE && WriteFile(h, from, n, &put, NULL) && put == n, "a file for the test");
     CloseHandle(h);
 }
-static int is_there(const WCHAR *name) { return GetFileAttributesW(name) != INVALID_FILE_ATTRIBUTES; }
+static inline int is_there(const WCHAR *name) { return GetFileAttributesW(name) != INVALID_FILE_ATTRIBUTES; }
 
 // The first touch of the page `watched` calls `touched`, in the middle of the
 // function that reads or writes it, and the function goes on.
@@ -103,6 +103,16 @@ static inline void leaves(const char *part, const char *name, void (*f)(int), in
     check(blocks <= 20 && more <= 20, part);
 }
 
+// The error of a call that must fail, by its number.
+static inline void fails(BOOL r, DWORD wanted, const char *what) {
+    DWORD error = GetLastError();
+    if (r || error != wanted)
+        printf("  %s: %s, error %lu, not %lu\n", what, r ? "ok" : "fails", error, wanted);
+    check(!r && error == wanted, what);
+    SetLastError(777);
+}
+#define FAILS(wanted, call) fails((SetLastError(777), !!(call)), wanted, #call)
+
 static HANDLE start_with(char *line, const char *program) {
     STARTUPINFOA si = {.cb = sizeof si};
     PROCESS_INFORMATION pi;
@@ -137,10 +147,44 @@ static inline void in_utf8(const char *name, const char *what) {
     check(!code, what);
 }
 
+// `call` with the last error 777 before it: whether it was well, its error, or the
+// exception that it raised.
+static inline void said(const char *what, DWORD code, int well, DWORD e) {
+    if (code)
+        printf("%s: exception 0x%lX\n", what, code);
+    else if (well)
+        printf("%s: ok%s\n", what, e == 777 ? "" : ", the last error changed");
+    else
+        printf("%s: error %lu\n", what, e);
+}
+#define SAY(what, call)                           \
+    do {                                          \
+        DWORD c_ = 0, e_;                         \
+        volatile int r_ = 0;                      \
+        SetLastError(777);                        \
+        FAULT_CODE(c_, r_ = (call) ? 1 : 0);      \
+        e_ = GetLastError();                      \
+        said(what, c_, r_, e_);                   \
+    } while (0)
+// The number that `call` gives, an HRESULT say.
+#define SAY_NUMBER(what, call)                                                    \
+    do {                                                                          \
+        DWORD c_ = 0;                                                             \
+        volatile DWORD r_ = 0;                                                    \
+        SetLastError(777);                                                        \
+        FAULT_CODE(c_, r_ = (DWORD)(ULONG_PTR)(call));                            \
+        DWORD e_ = GetLastError();                                                \
+        if (c_)                                                                   \
+            printf("%s: exception 0x%lX\n", what, c_);                            \
+        else                                                                      \
+            printf("%s: 0x%lX, error %lu\n", what, r_, e_);                       \
+    } while (0)
+
 struct part {
     const char *name;
     void (*run)(void);
-    enum { ASKED, OWN, INNER } kind;
+    // OPEN: it fails until something outside the DLL is repaired, and is a case of its own.
+    enum { ASKED, OWN, INNER, OPEN } kind;
 };
 
 // The part `name` in a process of its own: whether it fails.
@@ -166,6 +210,8 @@ static int alone(const char *name) {
 }
 
 static int edges(const char *program, const struct part *parts, int all, int argc, char **argv) {
+    // What a part said before it faulted is kept.
+    setvbuf(stdout, NULL, _IONBF, 0);
     // Only parts run in a UTF-8 process: one that lost its command line would
     // start all of them again.
     if (GetACP() == CP_UTF8 && (argc < 2 || !strstr(argv[1], "-child"))) {
@@ -181,7 +227,7 @@ static int edges(const char *program, const struct part *parts, int all, int arg
                 bad += alone(parts[i].name), n++;
         printf("%s %s %s, %d of %d parts\n", program, group == OWN ? "own" : "asked", bad ? "failed" : "ok", n - bad, n);
         for (int i = 0; argc < 2 && i < all; i++)
-            if (parts[i].kind == OWN)
+            if (parts[i].kind == OWN || parts[i].kind == OPEN)
                 printf("told: %s %s\n", parts[i].name, alone(parts[i].name) ? "differs" : "holds");
         return bad;
     }

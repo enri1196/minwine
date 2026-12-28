@@ -1672,6 +1672,14 @@ static void two_names(int which, SOCKET s, char *name, WCHAR *wide) {
     case 5: WSAConnectByNameA(s, name, nowhere, NULL, NULL, NULL, NULL, NULL, NULL); break;
     case 6: WSAConnectByNameW(s, wide, nowhere, NULL, NULL, NULL, NULL, NULL, NULL); break;
     case 7: WSAAsyncGetServByName(NULL, 0, name, nowhere, NULL, 0); break;
+    case 8: { // a good name, and a list of protocols that is not there
+        static GUID hostname = {0x0002A800, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+        WSAQUERYSETW q = {.dwSize = sizeof q, .lpszServiceInstanceName = wide, .lpServiceClassId = &hostname,
+                          .dwNameSpace = NS_DNS, .dwNumberOfProtocols = 100, .lpafpProtocols = nowhere};
+        HANDLE h;
+        WSALookupServiceBeginW(&q, LUP_RETURN_NAME, &h);
+        break;
+    }
     }
 }
 
@@ -1680,11 +1688,11 @@ static void n_texts(void) {
     static char narrow[4000];
     static const char *const NAMES[] = {"getaddrinfo", "GetAddrInfoW", "GetAddrInfoExA", "GetAddrInfoExW",
                                         "getservbyname", "WSAConnectByNameA", "WSAConnectByNameW",
-                                        "WSAAsyncGetServByName"};
+                                        "WSAAsyncGetServByName", "WSALookupServiceBeginW"};
     SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
     for (int i = 0; i < 3999; i++)
         wide[i] = narrow[i] = 'a';
-    for (int which = 0; which < 8; which++) {
+    for (int which = 0; which < 9; which++) {
         SIZE_T before = 0;
         for (int i = 0; i < 220; i++) {
             DWORD code = 0;

@@ -1,0 +1,9 @@
+# M11, D1444, self-checking, in a 64-bit process: handles used by two threads, wild handles, and what a bad pointer leaves; minwine's own answers
+# (tests/guest-progs/m11_kernelbase_files.c).
+exe = m11_kernelbase_files.exe
+args = own
+since = M11
+oracle = no
+timeout-seconds = 200
+profiles = no-display
+release-profiles = no-display

@@ -194,7 +194,8 @@ static void wer(void) {
     for (int i = 1; i < 16; i++)
         all &= reg(L"C:\\nowhere\\clairwer.dll", (PVOID)(ULONG_PTR)i) == S_OK;
     if (all)
-        check("wer-17th", reg(L"C:\\nowhere\\clairwer.dll", NULL) == HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER));
+        // One that is there already is not registered again (native run 52289337856).
+        check("wer-17th", reg(L"C:\\nowhere\\clairwer.dll", (PVOID)16) == HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER));
 }
 
 // ------------------------------------------------------------ ole32
