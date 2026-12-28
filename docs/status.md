@@ -2927,3 +2927,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   key that is replaced while another thread uses it stays open for that thread; names and values are whole in a UTF-8
   process; two threads can close one `HUSKEY`; `RegCopyTree` of a key below itself ends. Cases
   `m11_kernelbase_registry_edges`, `m11_kernelbase_registry_own` and their 32-bit twins.
+- shlwapi's paths, texts, associations, message boxes and shared memory (D1467), in both widths: they hold when another
+  thread changes a text or a key during the call, and a bad pointer leaves nothing behind. What a file type's command,
+  program, icon and name are, dates, sizes, colours, short paths, patterns and the boxes with "do not show me this again"
+  are as native runs C41 to C49 show; the decision lists what stays different. Cases `m11_shlwapi_races`,
+  `m11_shlwapi_strict`, `m11_shlwapi_closed_key`, `m11_shlwapi_new_key`, `m11_shlwapi_utf8`, the `m11_b_p17_*_learn` cases
+  and their 32-bit twins.

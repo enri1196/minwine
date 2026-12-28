@@ -11462,3 +11462,9 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 # conformance:m11_ntdll_pool, conformance:m11_ntdll_pool_own, conformance:m11_wow64_ntdll_pool,
 # conformance:m11_wow64_ntdll_pool_own; over what these, threads, stacks, processes, tracing and debug texts answer to
 # unusual arguments: conformance:m11_ntdll_threads, conformance:m11_wow64_ntdll_threads.
+
+# Typed DLLs, agent C (D1467): shlwapi's lines above stand. New cases with texts that change and bad pointers:
+# conformance:m11_shlwapi_races, conformance:m11_shlwapi_strict, conformance:m11_shlwapi_utf8; over an HUSKEY that is
+# closed or gets a new key: conformance:m11_shlwapi_closed_key, conformance:m11_shlwapi_new_key; and their 32-bit
+# twins, conformance:m11_wow64_shlwapi_*. What the lines above call inferred of shlwapi is as native runs C41 to C49
+# show it, or changed to it.
