@@ -245,7 +245,8 @@ impl Files for Msvcrt {
                 return None;
             }
             let file = slot.handle();
-            if slot.status().flags == flags {
+            // Both again: a new file may have the same flags.
+            if slot.status().flags == flags && slot.handle() == file {
                 return Some((file, flags));
             }
         }
