@@ -10,20 +10,6 @@
 // PEB's lock, and blocks stay when the pointer for them is bad.
 #include "m11_ntdll_parts.h"
 
-/// GUARD, for a call whose frames are to be unwound, which 32-bit GUARD does not do.
-#ifdef _WIN64
-#define CAUGHT(statement) GUARD(statement)
-#else
-#include "seh32.h"
-#define CAUGHT(statement)                                                       \
-    do {                                                                        \
-        struct frame32 frame_;                                                  \
-        if (GUARD32(frame_)) statement;                                         \
-        unguard32(&frame_);                                                     \
-        raised = frame_.code;                                                   \
-    } while (0)
-#endif
-
 typedef struct { USHORT Length, MaximumLength; WCHAR *Buffer; } STRING16;
 
 #define NT(ret, name, ...) typedef ret(NTAPI *name##_t)(__VA_ARGS__)
@@ -614,38 +600,6 @@ static void answers_directories(void) {
 }
 
 // ------------------------------------------------------- what a bad pointer leaves
-
-static int blocks(void) {
-    PROCESS_HEAP_ENTRY e = {0};
-    int n = 0;
-    HeapLock(GetProcessHeap());
-    while (HeapWalk(GetProcessHeap(), &e)) n += (e.wFlags & PROCESS_HEAP_ENTRY_BUSY) != 0;
-    HeapUnlock(GetProcessHeap());
-    return n;
-}
-
-/// The regions of private memory: an environment has one of its own.
-static int regions(void) {
-    MEMORY_BASIC_INFORMATION m;
-    int n = 0;
-    for (BYTE *at = NULL; VirtualQuery(at, &m, sizeof m); at = (BYTE *)m.BaseAddress + m.RegionSize) n += m.State != MEM_FREE && m.Type == MEM_PRIVATE;
-    return n;
-}
-
-/// 64 calls that raise leave nothing. The first ones may make what stays.
-#define LEAVES_NOTHING(what, call)                                                                      \
-    do {                                                                                                \
-        for (int i_ = 0; i_ < 8; i_++) CAUGHT(call);                                                    \
-        int blocks_ = blocks(), regions_ = regions(), raises_ = 0;                                      \
-        for (int i_ = 0; i_ < 64; i_++) {                                                               \
-            CAUGHT(call);                                                                               \
-            raises_ += raised == STATUS_ACCESS_VIOLATION;                                               \
-        }                                                                                               \
-        blocks_ = blocks() - blocks_, regions_ = regions() - regions_;                                  \
-        BOOL ok_ = raises_ == 64 && blocks_ < 48 && regions_ < 48;                                      \
-        SAY(ok_, "%d of 64 raise, they leave %d blocks and %d regions", raises_, blocks_, regions_);    \
-        check(ok_, "leaves." what);                                                                     \
-    } while (0)
 
 static void leaves_part(void) {
     GET(RtlDosPathNameToNtPathName_U_WithStatus); GET(RtlGetFullPathName_UstrEx);
