@@ -168,8 +168,10 @@ static int file_wrong(void) {
     if (pSHCreateStreamOnFileEx(file, STGM_READ, 0, FALSE, NULL, &s) != S_OK) return 1;
     s->lpVtbl->Stat(s, &stat, STATFLAG_DEFAULT);
     s->lpVtbl->Release(s);
+    // Windows gives the name without its folder (run C37).
     WCHAR *last = stat.pwcsName ? wcsrchr(stat.pwcsName, '\\') : NULL;
-    int wrong = !last || stat.cbSize.QuadPart != (last[1] == 'a' ? 1 : 2);
+    last = last ? last + 1 : stat.pwcsName;
+    int wrong = !last || stat.cbSize.QuadPart != (last[0] == 'a' ? 1 : 2);
     free_it(stat.pwcsName);
     return wrong;
 }
@@ -188,8 +190,8 @@ static void changing(void) {
 
     for (int i = 0; i < 64; i++) text[i] = 'x', ansi[i] = 'x';
     if (WANTED("a text to copy")) check("a text to copy", during(dup_wrong, 100000, &text[4], 0, 'x'));
-    // Two characters at once.
-    if (WANTED("an ANSI text to copy")) check("an ANSI text to copy", during(dup_ansi_wrong, 100000, (WCHAR *)&ansi[4], 0, 'x' | 'x' << 8));
+    // Two characters are written and the first of them changes.
+    if (WANTED("an ANSI text to copy")) check("an ANSI text to copy", during(dup_ansi_wrong, 100000, (WCHAR *)&ansi[4], 'x' << 8, 'x' | 'x' << 8));
 
     RegCreateKeyExW(HKEY_CURRENT_USER, KEY, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &key, NULL);
     text[0] = 'Z', text[1] = ':', text[2] = '\\';

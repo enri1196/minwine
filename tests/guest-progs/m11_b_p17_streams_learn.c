@@ -5,8 +5,9 @@
 // differ or Wine has nothing, and what minwine infers where Learn is silent.
 // The "observe" lines, and every check whose name begins "inferred", are for a
 // native run to confirm.
-// Native run 52106714478 confirmed the checks up to "fault-2-after", where the
-// program hung on Windows; what follows is not confirmed (D1418).
+// The checks of bad addresses are the last, since a stream stays locked after
+// them on Windows and the program hangs there (run 52106714478, D1418). Those
+// before them were corrected by runs 52335025985 and 52336642996 (D1466).
 #define COBJMACROS
 #define _WIN32_IE 0x0700
 #include <initguid.h>
@@ -40,30 +41,27 @@ static void memory(void) {
     check("mem-end", n == 0 && IStream_Reset(s) == S_OK);
     observe("mem-end some", some);
     observe("mem-end none", end);
-    // A clone has its own position in the same bytes; it starts at their end
-    // (run 52106714478).
+    // A clone has its own position in the same bytes, which starts where the
+    // stream's is (runs 52106714478 and 52335025985).
     IStream_Read(s, a, 2);
     check("clone", IStream_Clone(s, &twin) == S_OK && twin);
     memset(a, 0, sizeof a);
-    check("clone-place", IStream_Read(twin, a, 2) != S_OK && IStream_Size(twin, &at) == S_OK && at.QuadPart == 6);
+    check("clone-place", IStream_Read(twin, a, 2) == S_OK && same_a(a, "cd"));
     check("clone-write", IStream_Write(twin, "XY", 2) == S_OK && IStream_Seek(s, by(4), STREAM_SEEK_SET, NULL) == S_OK
-        && IStream_Read(s, a, 2) == S_OK && same_a(a, "ef")
         && IStream_Read(s, a, 2) == S_OK && same_a(a, "XY"));
     // Copying into a clone: neither may wait for the other.
     IStream_Seek(s, by(0), STREAM_SEEK_SET, NULL);
     ULARGE_INTEGER got, put;
     check("copy-to-clone", IStream_CopyTo(s, twin, (ULARGE_INTEGER){.QuadPart = 3}, &got, &put) == S_OK && got.QuadPart == 3
-        && put.QuadPart == 3 && IStream_Size(s, &at) == S_OK && at.QuadPart == 11);
-    // Another error, or another place, on Windows.
-    observe("seek-before", IStream_Seek(s, by(-20), STREAM_SEEK_CUR, &at));
+        && put.QuadPart == 3 && IStream_Size(s, &at) == S_OK && at.QuadPart == 9);
+    check("seek-before", IStream_Seek(s, by(-20), STREAM_SEEK_CUR, &at) == STG_E_INVALIDFUNCTION);
     IStream_Seek(s, by(3), STREAM_SEEK_SET, NULL);
     check("seek-after", IStream_Seek(s, by(12), STREAM_SEEK_SET, &at) == S_OK && IStream_Write(s, "!", 1) == S_OK
         && IStream_Size(s, &at) == S_OK && at.QuadPart == 13);
     memset(a, 7, sizeof a);
-    check("inferred gap", IStream_Seek(s, by(9), STREAM_SEEK_SET, NULL) == S_OK && IStream_Read(s, a, 4) == S_OK
-        && !memcmp(a, "bc\0!", 4));
-    // Another error on Windows.
-    observe("locks", IStream_LockRegion(s, at, at, LOCK_WRITE));
+    check("gap", IStream_Seek(s, by(9), STREAM_SEEK_SET, NULL) == S_OK && IStream_Read(s, a, 4) == S_OK
+        && !memcmp(a, "\0\0\0!", 4));
+    check("locks", IStream_LockRegion(s, at, at, LOCK_WRITE) == E_NOTIMPL);
     HGLOBAL global;
     check("no-hglobal", GetHGlobalFromStream(s, &global) != S_OK);
     check("released", IStream_Release(s) == 0);
@@ -207,11 +205,10 @@ static void files(void) {
     CoTaskMemFree(stat.pwcsName);
     check("stat-no-name", IStream_Stat(s, &stat, STATFLAG_NONAME) == S_OK && stat.type == STGTY_STREAM && !stat.pwcsName);
     memset(a, 0, sizeof a);
-    check("inferred file-clone", IStream_Seek(s, by(4), STREAM_SEEK_SET, NULL) == S_OK && IStream_Clone(s, &twin) == S_OK
-        && IStream_Release(s) == 0 && twin->lpVtbl->Read(twin, a, 9, &n) == S_FALSE && n == 3 && same_a(a, "ite"));
-    if (twin) IStream_Release(twin);
+    check("file-clone", IStream_Clone(s, &twin) == E_NOTIMPL && !twin && IStream_Release(s) == 0);
+    // The flag is accepted and does nothing.
     check("temporary", SHCreateStreamOnFileEx(file, STGM_CREATE | STGM_READWRITE | STGM_DELETEONRELEASE, 0, FALSE, NULL, &s) == S_OK
-        && IStream_Release(s) == 0 && GetFileAttributesW(file) == INVALID_FILE_ATTRIBUTES);
+        && IStream_Release(s) == 0 && GetFileAttributesW(file) != INVALID_FILE_ATTRIBUTES);
     // minwine has no transacted streams, and says so.
     s = NULL;
     HRESULT r = SHCreateStreamOnFileEx(file, STGM_CREATE | STGM_WRITE | STGM_TRANSACTED, 0, FALSE, NULL, &s);
@@ -225,23 +222,29 @@ static void values(void) {
     DWORD size = sizeof a;
     static const WCHAR name[] = L"Software\\p17-streams-learn";
     IStream *s = SHOpenRegStream2W(HKEY_CURRENT_USER, name, L"v", STGM_WRITE);
-    check("inferred reg-key-made", s && RegOpenKeyExW(HKEY_CURRENT_USER, name, 0, KEY_ALL_ACCESS, &key) == 0);
+    check("reg-key-made", s && RegOpenKeyExW(HKEY_CURRENT_USER, name, 0, KEY_ALL_ACCESS, &key) == 0);
     if (!s) return;
     IStream_Write(s, "12", 2);
-    check("inferred reg-commit", IStream_Commit(s, STGC_DEFAULT) == S_OK && RegQueryValueExW(key, L"v", NULL, NULL, (BYTE *)a, &size) == 0
-        && size == 2);
+    // Only the last Release writes the value.
+    check("reg-commit", IStream_Commit(s, STGC_DEFAULT) == S_OK && RegQueryValueExW(key, L"v", NULL, NULL, NULL, NULL) == ERROR_FILE_NOT_FOUND);
     IStream_Release(s);
     s = SHOpenRegStream2W(key, NULL, L"v", STGM_READWRITE);
     check("reg-both", s && IStream_Size(s, &at) == S_OK && at.QuadPart == 2 && IStream_Read(s, a, 2) == S_OK
         && IStream_Write(s, "34", 2) == S_OK && IStream_Release(s) == 0);
     size = sizeof a;
     check("reg-both-written", RegQueryValueExW(key, L"v", NULL, NULL, (BYTE *)a, &size) == 0 && size == 4 && !memcmp(a, "1234", 4));
-    check("reg-no-value", !SHOpenRegStream2W(key, NULL, L"none", STGM_READ));
+    s = SHOpenRegStream2W(key, NULL, L"none", STGM_READ);
+    check("reg-no-value", s && IStream_Size(s, &at) == S_OK && at.QuadPart == 0);
+    if (s) IStream_Release(s);
     s = SHOpenRegStreamW(key, NULL, L"none", STGM_READ);
     check("reg-old-no-value", s && IStream_Size(s, &at) == S_OK && at.QuadPart == 0);
     if (s) IStream_Release(s);
     RegCloseKey(key);
-    check("reg-bad-key", !SHOpenRegStreamW((HKEY)0x12344, L"x", L"v", STGM_READ));
+    // The old function answers with a stream of nothing, which has no size.
+    s = SHOpenRegStreamW(HKEY_CURRENT_USER, L"Software\\p17-streams-learn\\none", L"v", STGM_READ);
+    check("reg-old-no-key", s && IStream_Size(s, &at) != S_OK && IStream_Release(s) == 1);
+    s = SHOpenRegStreamW((HKEY)0x12344, L"x", L"v", STGM_READ);
+    check("reg-bad-key", s && IStream_Size(s, &at) != S_OK);
     SHDeleteKeyW(HKEY_CURRENT_USER, name);
 }
 
@@ -323,8 +326,9 @@ static void threads(void) {
     WaitForSingleObject(thread, 10000);
     check("lets-go", alive == 1);
     CloseHandle(thread);
-    check("release-ref", SHReleaseThreadRef() == S_OK && alive == 0);
-    observe("release of nothing", SHReleaseThreadRef());
+    // It gives back what CTF_THREAD_REF gave this thread, not what was set.
+    check("release-ref", SHReleaseThreadRef() == S_FALSE && alive == 1);
+    check("release-ref-last", SHSetThreadRef(NULL) == S_OK && IUnknown_Release(ref) == 0 && alive == 0);
 
     // "The message will get to the intended window" while the caller waits.
     WNDCLASSW class = {.lpfnWndProc = proc, .hInstance = GetModuleHandleW(NULL), .lpszClassName = L"p17-streams"};
@@ -345,12 +349,12 @@ static void threads(void) {
 
 static void others(int argc) {
     WCHAR w[8] = L"old", *copy = w;
-    check("inferred no-source", SHAnsiToUnicode(NULL, w, 8) == 0 && !w[0]);
+    check("no-source", SHAnsiToUnicode(NULL, w, 8) == 1 && !w[0]);
     check("no-room", SHUnicodeToAnsi(L"x", a, 0) == 0 && SHUnicodeToUnicode(L"x", w, 0) == 0);
     check("a-to-w-cut", SHAnsiToUnicode("willow", w, 4) == 4 && same_w(w, L"wil"));
     memset(a, 0, sizeof a);
-    check("a-to-a-cut", SHAnsiToAnsi("rowan", a, 3) == 3 && same_a(a, "ro"));
-    check("w-to-w-cut", SHUnicodeToUnicode(L"rowan", w, 5) == 5 && same_w(w, L"rowa"));
+    check("a-to-a-cut", SHAnsiToAnsi("rowan", a, 3) == 0 && same_a(a, "ro"));
+    check("w-to-w-cut", SHUnicodeToUnicode(L"rowan", w, 5) == 0 && same_w(w, L"rowa"));
     check("inferred dup-none", SHStrDupW(NULL, &copy) == E_INVALIDARG && !copy);
 
     // Memory of another process, and what is not memory.
@@ -386,12 +390,12 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     memory();
     large();
-    faults();
     strings();
     files();
     values();
     threads();
     others(argc);
+    faults();
     printf("failures: %d\n", fails);
     return fails != 0;
 }
