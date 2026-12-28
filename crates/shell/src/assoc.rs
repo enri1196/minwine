@@ -184,42 +184,213 @@ pub fn perceived_name(name: &[u16]) -> i32 {
     PERCEIVED.iter().position(|p| same(name, p)).map_or(CUSTOM, |i| i as i32 + 1)
 }
 
-/// The type that minwine knows an extension by itself, with its name. Windows'
-/// own list is not published: these are the formats of the parts of Windows
-/// that minwine has (GDI+, Media Foundation, the loader, the command
-/// interpreter), so the list is inferred.
-pub fn perceived_builtin(ext: &[u16]) -> Option<(i32, &'static str)> {
-    let kind = match () {
-        () if any(ext, &[".txt"]) => 1,
-        () if any(ext, &[".bmp", ".gif", ".ico", ".jpeg", ".jpg", ".png", ".tif", ".tiff"]) => 2,
-        () if any(ext, &[".aac", ".m4a", ".mid", ".mp3", ".wav", ".wma"]) => 3,
-        () if any(ext, &[".avi", ".m4v", ".mov", ".mp4", ".mpeg", ".mpg", ".wmv"]) => 4,
-        () if any(ext, &[".cab", ".zip"]) => 5,
-        () if any(ext, &[".dll", ".sys"]) => 7,
-        () if any(ext, &[".bat", ".cmd", ".com", ".exe", ".msi"]) => 8,
-        () => return None,
-    };
-    Some((kind, PERCEIVED[kind as usize - 1]))
+/// `PERCEIVEDFLAG_SOFTCODED` of [`Perceived::flags`]: the registry says it.
+pub const SOFTCODED: u32 = 0x1;
+
+/// What `AssocGetPerceivedType` answers of an extension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Perceived {
+    /// The `PERCEIVED` number.
+    pub kind: i32,
+    /// `PERCEIVEDFLAG_*`.
+    pub flags: u32,
+}
+
+impl Perceived {
+    /// The type's name, `None` for one that has no name.
+    pub fn name(&self) -> Option<&'static str> {
+        PERCEIVED.get(usize::try_from(self.kind).ok()?.checked_sub(1)?).copied()
+    }
+}
+
+/// `PERCEIVEDFLAG_HARDCODED`, with what the flags after it say of the formats that parts of
+/// Windows read: `_NATIVESUPPORT` (4), `_GDIPLUS` (0x10), `_WMSDK` (0x20), `_ZIPFOLDER` (0x40).
+const HARD: u32 = 0x2;
+const GDIPLUS: u32 = HARD | 0x14;
+const WMSDK: u32 = HARD | 0x24;
+const ZIP: u32 = HARD | 0x44;
+/// Text of the registry's is native too.
+const SOFT_TEXT: u32 = SOFTCODED | 0x4;
+
+/// The types that the shell knows by itself, before the registry (run 52351796023, D1467).
+const HARDCODED: [(i32, u32, &[&str]); 9] = [
+    (
+        2,
+        GDIPLUS,
+        &[".bmp", ".dib", ".emf", ".gif", ".ico", ".jfif", ".jpe", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".wmf"],
+    ),
+    (
+        3,
+        WMSDK,
+        &[
+            ".aif", ".aifc", ".aiff", ".au", ".m3u", ".mid", ".midi", ".mp2", ".mp3", ".rmi", ".snd", ".wav", ".wax",
+            ".wma",
+        ],
+    ),
+    (4, WMSDK, &[".asf", ".asx", ".avi", ".m1v", ".mpa", ".mpe", ".mpeg", ".mpg", ".wm", ".wmv", ".wmx", ".wvx"]),
+    (5, ZIP, &[".zip"]),
+    (6, HARD, &[".htm", ".html", ".mht"]),
+    (7, HARD, &[".cpl"]),
+    (8, HARD, &[".bat", ".cmd", ".com", ".exe", ".hta", ".msi", ".pif", ".reg", ".scr"]),
+    // Of no type, with `E_FAIL`.
+    (UNSPECIFIED, HARD, &[".lnk"]),
+    (UNSPECIFIED, HARD, &[".search-ms"]),
+];
+
+/// The types that Windows' own registry gives, which minwine's has no keys for: asked after the
+/// registry (the same run).
+const DEFAULTS: [(i32, u32, &[&str]); 7] = [
+    (
+        1,
+        SOFT_TEXT,
+        &[
+            ".asm", ".c", ".cpp", ".cs", ".css", ".csv", ".diz", ".h", ".hxx", ".idl", ".ini", ".java", ".js", ".mak",
+            ".py", ".rc", ".sql", ".ts", ".txt", ".xml", ".xsl",
+        ],
+    ),
+    (2, SOFTCODED, &[".dds", ".heic", ".jxr", ".wdp", ".webp"]),
+    (3, SOFTCODED, &[".aac", ".flac", ".m4a", ".ogg", ".wpl"]),
+    (4, SOFTCODED, &[".3gp", ".m2v", ".m4v", ".mkv", ".mov", ".mp4", ".vob", ".webm"]),
+    (5, SOFTCODED, &[".7z", ".bz2", ".cab", ".gz", ".rar", ".tar", ".tgz", ".wmz", ".wsz", ".z"]),
+    (6, SOFTCODED, &[".doc", ".docx", ".dot", ".odt", ".ppt", ".rtf", ".wri", ".xls"]),
+    (7, SOFTCODED, &[".ocx", ".sys"]),
+];
+
+fn listed(ext: &[u16], of: &[(i32, u32, &[&str])]) -> Option<Perceived> {
+    of.iter().find(|(_, _, exts)| any(ext, exts)).map(|&(kind, flags, _)| Perceived { kind, flags })
+}
+
+/// The type that no registry changes.
+pub fn perceived_builtin(ext: &[u16]) -> Option<Perceived> {
+    listed(ext, &HARDCODED)
+}
+
+/// The type of an extension whose `PerceivedType` the registry does not have.
+pub fn perceived_default(ext: &[u16]) -> Option<Perceived> {
+    listed(ext, &DEFAULTS)
+}
+
+/// The type that a `PerceivedType` value names.
+pub fn perceived_registered(name: &[u16]) -> Perceived {
+    let kind = perceived_name(name);
+    Perceived { kind, flags: if kind == 1 { SOFT_TEXT } else { SOFTCODED } }
 }
 
 /// `FTA_AlwaysUnsafe` of a class's `EditFlags`.
 pub const FTA_ALWAYS_UNSAFE: u32 = 0x0002_0000;
 
-/// The extensions of files that run code: the examples of
-/// `SaferiIsExecutableFileType`'s page (which says that it is not the whole
-/// list), then the kinds of file that hold programs and installations for
-/// Windows' own interpreters (inferred).
-const DANGEROUS: [&str; 20] = [
-    ".bat", ".cmd", ".com", ".exe", ".js", ".lnk", ".pif", ".pl", ".shs", ".url", ".vbs", //
-    ".dll", ".hta", ".jse", ".msi", ".msp", ".ps1", ".reg", ".scr", ".wsf",
+/// The extensions of files that run code, as Windows' `AssocIsDangerous` answered of 122 of
+/// them in run 52351796023 (D1467).
+const DANGEROUS: [&str; 100] = [
+    ".ade",
+    ".adp",
+    ".app",
+    ".appref-ms",
+    ".asp",
+    ".bas",
+    ".bat",
+    ".cer",
+    ".chm",
+    ".cmd",
+    ".cnt",
+    ".com",
+    ".cpl",
+    ".crt",
+    ".csh",
+    ".der",
+    ".exe",
+    ".fxp",
+    ".gadget",
+    ".grp",
+    ".hlp",
+    ".hpj",
+    ".hta",
+    ".img",
+    ".inf",
+    ".ins",
+    ".iso",
+    ".isp",
+    ".its",
+    ".js",
+    ".jse",
+    ".ksh",
+    ".library-ms",
+    ".lnk",
+    ".mad",
+    ".maf",
+    ".mag",
+    ".mam",
+    ".maq",
+    ".mar",
+    ".mas",
+    ".mat",
+    ".mau",
+    ".mav",
+    ".maw",
+    ".mcf",
+    ".mda",
+    ".mdb",
+    ".mde",
+    ".mdt",
+    ".mdw",
+    ".mdz",
+    ".msc",
+    ".msh",
+    ".mshxml",
+    ".msi",
+    ".msp",
+    ".mst",
+    ".msu",
+    ".ocx",
+    ".ops",
+    ".pcd",
+    ".pif",
+    ".pl",
+    ".plg",
+    ".prf",
+    ".prg",
+    ".printerexport",
+    ".ps1",
+    ".ps1xml",
+    ".ps2",
+    ".psc1",
+    ".psd1",
+    ".psm1",
+    ".pst",
+    ".reg",
+    ".scf",
+    ".scr",
+    ".sct",
+    ".settingcontent-ms",
+    ".shb",
+    ".shs",
+    ".theme",
+    ".tmp",
+    ".url",
+    ".vb",
+    ".vbe",
+    ".vbp",
+    ".vbs",
+    ".vhd",
+    ".vhdx",
+    ".vsmacros",
+    ".vsw",
+    ".webpnp",
+    ".website",
+    ".ws",
+    ".wsc",
+    ".wsf",
+    ".wsh",
+    ".xnk",
 ];
 
 pub fn dangerous() -> impl Iterator<Item = &'static str> {
     DANGEROUS.into_iter()
 }
 
+/// A name without an extension is one, as Windows answers: no text, and only the dot.
 pub fn is_dangerous(ext: &[u16]) -> bool {
-    any(ext, &DANGEROUS)
+    matches!(ext, [] | [0x2E]) || any(ext, &DANGEROUS)
 }
 
 /// Whether a class is named like Windows' own of such an extension: Learn's
@@ -286,7 +457,10 @@ mod tests {
         assert_eq!(perceived_name(&w("Video")), 4);
         assert_eq!(perceived_name(&w("contacts")), 10);
         assert_eq!(perceived_name(&w("orchard")), CUSTOM);
-        assert_eq!(perceived_builtin(&w(".PNG")), Some((2, "image")));
+        let png = perceived_builtin(&w(".PNG")).unwrap();
+        assert_eq!((png.kind, png.name()), (2, Some("image")));
+        assert_eq!(perceived_builtin(&w(".lnk")).unwrap().name(), None);
+        assert_eq!(perceived_registered(&w("orchard")).name(), None);
         assert_eq!(perceived_builtin(&w(".orchard")), None);
         assert_eq!(perceived_builtin(&[]), None);
         assert!(is_dangerous(&w(".ExE")) && !is_dangerous(&w("exe")) && !is_dangerous(&w(".txt")));

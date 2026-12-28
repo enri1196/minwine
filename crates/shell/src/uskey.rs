@@ -76,6 +76,19 @@ pub fn reads(flags: u32, user: u64, machine: u64) -> Option<u64> {
     }
 }
 
+/// Delete an item by `SHREGDEL_*`: `user` and `machine` delete it below one root and answer the
+/// error. `None` for flags without a root. Windows takes the bits, not the four values: the
+/// machine's is deleted for its bit, and for the others when the user's could not be; the last
+/// that was tried answers (run 52349965858, D1467).
+pub fn delete(flags: u32, user: impl FnOnce() -> u32, machine: impl FnOnce() -> u32) -> Option<u32> {
+    let user = (flags == 0 || flags & 0x01 != 0).then(user);
+    match user {
+        Some(0) if flags & 0x10 == 0 => Some(0),
+        None if flags & 0x10 == 0 => None,
+        _ => Some(machine()),
+    }
+}
+
 /// The truth of a registry string: "yes", "true" and a number that is not 0,
 /// or "no", "false" and 0 (inferred; Learn only says "a Boolean value").
 pub fn truth(t: &(impl Text + ?Sized)) -> Option<bool> {

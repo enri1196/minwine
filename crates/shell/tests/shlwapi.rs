@@ -8,7 +8,7 @@ use shell::matchspec::path_match_spec;
 use shell::nprintf::{self, Call, Form, Room};
 use shell::paths::{self, Fit};
 use shell::text::{NUL, Text, TextMut, upper};
-use shell::{legacy, strs};
+use shell::{assoc, legacy, strs, uskey};
 
 macro_rules! run {
     ($run:literal, $probe:literal) => {
@@ -108,6 +108,8 @@ impl TextMut for Buf {
 }
 
 const C41: Probe = run!("C41", "m11_shlwapi_probe");
+const KEYS: Probe = run!("C42", "m11_shlwapi_probe2");
+const NAMES: Probe = run!("C43", "m11_shlwapi_probe2");
 const C43: Probe = run!("C43", "m11_shlwapi_probe4");
 const C44: Probe = run!("C44", "m11_shlwapi_probe5");
 
@@ -506,4 +508,66 @@ fn times_ago() {
             assert!(native.contains(&line), "{native} has not {line}");
         }
     }
+}
+
+fn wide(t: &str) -> Vec<u16> {
+    t.encode_utf16().collect()
+}
+
+#[test]
+fn dangers() {
+    // What the runner's registry said is not here: `.m11run` has the class `exefile`.
+    let line = NAMES.answers("dangers", "dangerous:")[0];
+    let mut n = 0;
+    for word in line.split(' ').skip(1).filter(|w| !w.starts_with(".m11run")) {
+        let (name, native) = word.rsplit_once('=').expect("name=answer");
+        let ours = assoc::is_dangerous(&wide(name)) || assoc::is_dangerous_class(&wide(name));
+        assert_eq!(u32::from(ours).to_string(), native, "{name}");
+        n += 1;
+    }
+    assert!(n > 130, "{n}");
+}
+
+#[test]
+fn perceived() {
+    let mut n = 0;
+    for line in NAMES.answers("dangers", "perceived ") {
+        let (ext, native) = line.split_once(": ").expect("the extension");
+        // The probe's own keys, and the call without a text.
+        if ext.starts_with(".m11") || ext == "NULL" {
+            continue;
+        }
+        let ext = wide(ext);
+        let ours = match assoc::perceived_builtin(&ext).or_else(|| assoc::perceived_default(&ext)) {
+            None => "80070002 type -2, flags 0, NULL".into(),
+            Some(p) => match p.name() {
+                None => format!("80004005 type {}, flags {:x}, NULL", p.kind, p.flags),
+                Some(name) => format!("0 type {}, flags {:x}, [{name}]", p.kind, p.flags),
+            },
+        };
+        assert_eq!(ours, native.replace(" (error 0)", ""), "{line}");
+        n += 1;
+    }
+    assert!(n > 100, "{n}");
+}
+
+#[test]
+fn deletions() {
+    let mut n = 0;
+    for line in KEYS.answers("usersW", "delete, flags ") {
+        let (flags, rest) = line.split_once(", there ").expect("which are there");
+        let (there, native) = rest.split_once(": ").expect("the answer");
+        let flags = u32::from_str_radix(flags, 16).unwrap();
+        let there: u32 = there.parse().unwrap();
+        let left = std::cell::Cell::new(there);
+        let one = |root: u32| {
+            let had = left.replace(left.get() & !root) & root != 0;
+            if had { 0 } else { 2 }
+        };
+        let r = uskey::delete(flags, || one(1), || one(2)).unwrap_or(87);
+        let sign = |root| if left.get() & root != 0 { '+' } else { '-' };
+        assert_eq!(format!("{r} user{} machine{}", sign(1), sign(2)), native, "{line}");
+        n += 1;
+    }
+    assert_eq!(n, 24);
 }
